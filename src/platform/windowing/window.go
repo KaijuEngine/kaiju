@@ -440,6 +440,8 @@ func (w *Window) ShowCursor()        { w.showCursor() }
 func (w *Window) HideCursor()        { w.hideCursor() }
 func (w *Window) IsFullScreen() bool { return w.isFullScreen }
 func (w *Window) UnlockCursor()      { w.unlockCursor() }
+func (w *Window) ConfineCursor()     { w.confineCursor() }
+func (w *Window) ReleaseCursor()     { w.releaseCursor() }
 
 func (w *Window) LockCursor(x, y int) {
 	debug.Assert(w.width > 0, "cannot lock cursor: window width must be greater than zero")

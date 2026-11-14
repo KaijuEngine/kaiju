@@ -36,6 +36,8 @@ package windowing
 #cgo noescape window_set_windowed
 #cgo noescape window_lock_cursor
 #cgo noescape window_unlock_cursor
+#cgo noescape window_confine_cursor
+#cgo noescape window_release_cursor
 #cgo noescape window_set_cursor_position
 #cgo noescape window_set_icon
 #cgo noescape window_invalidate_monitor_cache
@@ -232,6 +234,14 @@ func (w Window) lockCursor(x, y int) {
 
 func (w Window) unlockCursor() {
 	C.window_unlock_cursor(w.handle)
+}
+
+func (w Window) confineCursor() {
+	C.window_confine_cursor(w.handle)
+}
+
+func (w Window) releaseCursor() {
+	C.window_release_cursor(w.handle)
 }
 
 func (w *Window) removeBorder() {

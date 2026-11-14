@@ -235,6 +235,9 @@ func (w *Window) unlockCursor() {
 	C.window_unlock_cursor(w.handle)
 }
 
+func (w *Window) confineCursor() {}
+func (w *Window) releaseCursor() {}
+
 func (w *Window) setFullscreen() {
 	C.window_set_fullscreen(w.handle)
 }

@@ -396,6 +396,9 @@ void window_poll(void* x11State) {
 				});
 				break;
 			case FocusOut:
+				if (e.xfocus.mode == NotifyNormal) {
+					XUngrabPointer(s->d, CurrentTime);
+				}
 				shared_mem_add_event(&s->sm, (WindowEvent) {
 					.type = WINDOW_EVENT_TYPE_ACTIVITY,
 					.windowActivity = {
@@ -742,6 +745,21 @@ void window_lock_cursor(void* state, int x, int y) {
 void window_unlock_cursor(void* state) {
 	X11State* s = state;
 	s->sm.lockCursor.active = false;
+}
+
+void window_confine_cursor(void* state) {
+	X11State* s = state;
+	XSetInputFocus(s->d, s->w, RevertToParent, CurrentTime);
+	XGrabPointer(s->d, s->w, True,
+		ButtonPressMask | ButtonReleaseMask | PointerMotionMask,
+		GrabModeAsync, GrabModeAsync, s->w, None, CurrentTime);
+	XFlush(s->d);
+}
+
+void window_release_cursor(void* state) {
+	X11State* s = state;
+	XUngrabPointer(s->d, CurrentTime);
+	XFlush(s->d);
 }
 
 void window_set_cursor_position(void* state, int x, int y) {
