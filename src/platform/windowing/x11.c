@@ -52,6 +52,7 @@
 #include <X11/Xcursor/Xcursor.h>
 #include <X11/XKBlib.h>
 #include <X11/Xatom.h>
+#include <X11/Xutil.h>
 #include <X11/extensions/Xrandr.h>
 #include <linux/joystick.h>
 
@@ -105,10 +106,6 @@ void window_main(const char* windowTitle,
 {
 	X11State* x11State = calloc(1, sizeof(X11State));
 	x11State->sm.goWindow = (void*)goWindow;
-	x11State->sm.x = x;
-	x11State->sm.y = y;
-	x11State->sm.windowWidth = width;
-	x11State->sm.windowHeight = height;
 	XInitThreads();
 	Display* d = XOpenDisplay(NULL);
 	if (d == NULL) {
@@ -120,13 +117,24 @@ void window_main(const char* windowTitle,
 		free(x11State);
 		return;
 	}
-	if (x < 0 || y < 0) {
-		int screen = DefaultScreen(d);               // primary screen
-		int screenWidth = DisplayWidth(d, screen);   // primary screen
-		int screenHeight = DisplayHeight(d, screen); // primary screen
+	int screen = -1;
+	if (x < 0) {
+		screen = DefaultScreen(d);
+		int screenWidth = DisplayWidth(d, screen);
 		x = (screenWidth - width) / 2;
+	}
+	if (y < 0) {
+		if (screen < 0) {
+			screen = DefaultScreen(d);
+		}
+		int screenHeight = DisplayHeight(d, screen);
 		y = (screenHeight - height) / 2;
 	}
+	x11State->sm.x = x;
+	x11State->sm.y = y;
+	x11State->sm.windowWidth = width;
+	x11State->sm.windowHeight = height;
+
 	Window w = XCreateSimpleWindow(d, RootWindow(d, DefaultScreen(d)), x, y,
 		width, height, 1, BlackPixel(d, DefaultScreen(d)), WhitePixel(d, DefaultScreen(d)));
 	if (w == None) {
@@ -140,6 +148,53 @@ void window_main(const char* windowTitle,
 	}
 	XStoreName(d, w, windowTitle);
 	XSetIconName(d, w, windowTitle);
+
+	// Set WM_CLASS so window managers (KWin, i3, GNOME, etc.) can match window rules
+	XClassHint* classHint = XAllocClassHint();
+	if (classHint) {
+		char resName[128];
+		char resClass[128];
+		strncpy(resName, windowTitle, sizeof(resName) - 1);
+		resName[sizeof(resName) - 1] = '\0';
+		for (int i = 0; resName[i]; i++) {
+			if (resName[i] >= 'A' && resName[i] <= 'Z') {
+				resName[i] += 32;
+			} else if (resName[i] == ' ') {
+				resName[i] = '-';
+			}
+		}
+		strncpy(resClass, windowTitle, sizeof(resClass) - 1);
+		resClass[sizeof(resClass) - 1] = '\0';
+		int dst = 0;
+		for (int i = 0; resClass[i]; i++) {
+			if (resClass[i] != ' ') {
+				resClass[dst++] = resClass[i];
+			}
+		}
+		resClass[dst] = '\0';
+		classHint->res_name = resName;
+		classHint->res_class = resClass;
+		XSetClassHint(d, w, classHint);
+		XFree(classHint);
+	}
+
+	// Set WM_NORMAL_HINTS so window managers respect initial position & size
+	XSizeHints* sizeHints = XAllocSizeHints();
+	if (sizeHints) {
+		sizeHints->flags = PSize | PMinSize;
+		sizeHints->min_width = 320;
+		sizeHints->min_height = 200;
+		sizeHints->width = width;
+		sizeHints->height = height;
+		if (x >= 0 || y >= 0) {
+			sizeHints->flags |= USPosition | PPosition | USSize;
+			sizeHints->x = x;
+			sizeHints->y = y;
+		}
+		XSetWMNormalHints(d, w, sizeHints);
+		XFree(sizeHints);
+	}
+
 	XSelectInput(d, w, EVT_MASK);
 	XMapWindow(d, w);
 	x11State->w = w;
