@@ -199,6 +199,7 @@ func (g *GPULogicalDevice) remakeSwapChainImpl(window RenderingContainer, inst *
 	if err := g.SwapChain.SetupSyncObjects(device); err != nil {
 		return err
 	}
+	device.Painter.combinedTargets.Destroy(device)
 	passes := make([]*RenderPass, 0, len(g.renderPassCache))
 	for _, v := range g.renderPassCache {
 		passes = append(passes, v)

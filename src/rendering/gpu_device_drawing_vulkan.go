@@ -142,18 +142,27 @@ func (g *GPUDevice) blitTargetsImpl(passes []*RenderPass) {
 	cmd.Begin()
 	defer cmd.End()
 	g.Painter.forceQueueCommand(*cmd, false)
+	defer g.cleanupCombined(cmd, combined)
+
 	frame := g.Painter.currentFrame
 	idxSF := g.Painter.imageIndex[frame]
-	swapChain := g.LogicalDevice.SwapChain
+	swapChain := &g.LogicalDevice.SwapChain
+	if !swapChain.IsValid() || idxSF >= uint32(len(swapChain.Images)) {
+		return
+	}
+	extentWidth := swapChain.Extent.Width()
+	extentHeight := swapChain.Extent.Height()
+	if extentWidth == 0 || extentHeight == 0 || img.Width == 0 || img.Height == 0 {
+		return
+	}
+
 	g.TransitionImageLayout(&swapChain.Images[idxSF],
 		gpu_types.ImageLayoutTransferDstOptimal, gpu_types.ImageAspectColorBit,
 		gpu_types.AccessTransferWriteBit, cmd)
 	area := matrix.Vec4{0, 0, 1, 1}
 	region := vk.ImageBlit{}
-	extentWidth := swapChain.Extent.Width()
-	extentHeight := swapChain.Extent.Height()
-	region.SrcOffsets[1].X = int32(extentWidth)
-	region.SrcOffsets[1].Y = int32(extentHeight)
+	region.SrcOffsets[1].X = int32(img.Width)
+	region.SrcOffsets[1].Y = int32(img.Height)
 	region.SrcOffsets[1].Z = 1
 	region.DstOffsets[0].X = int32(matrix.Float(extentWidth) * area[0])
 	region.DstOffsets[0].Y = int32(matrix.Float(extentHeight) * area[1])
@@ -168,12 +177,11 @@ func (g *GPUDevice) blitTargetsImpl(passes []*RenderPass) {
 		gpu_types.ImageAspectColorBit, gpu_types.AccessTransferReadBit, cmd)
 	vk.CmdBlitImage(cmd.buffer, vk.Image(img.Image.Handle), img.Layout.ToVulkan(),
 		vk.Image(swapChain.Images[idxSF].Image.Handle), vulkan_const.ImageLayoutTransferDstOptimal,
-		1, &region, vulkan_const.FilterNearest)
+		1, &region, vulkan_const.FilterLinear)
 	g.TransitionImageLayout(img, gpu_types.ImageLayoutColorAttachmentOptimal,
 		gpu_types.ImageAspectColorBit, gpu_types.AccessColorAttachmentReadBit|gpu_types.AccessColorAttachmentWriteBit, cmd)
 	g.TransitionImageLayout(&swapChain.Images[idxSF], gpu_types.ImageLayoutPresentSrc,
 		gpu_types.ImageAspectColorBit, gpu_types.AccessTransferWriteBit, cmd)
-	g.cleanupCombined(cmd, combined)
 }
 
 func (g *GPUDevice) blitTargetsToRenderTargetImpl(passes []*RenderPass, target *RenderTarget, view RenderViewFrame) {
@@ -554,6 +562,8 @@ func writeCombinedTextureSignature(builder *strings.Builder, texture *Texture) {
 	builder.WriteString(texture.Key)
 	builder.WriteByte('@')
 	builder.WriteString(strconv.FormatUint(uint64(uintptr(unsafe.Pointer(texture))), 16))
+	builder.WriteByte(':')
+	builder.WriteString(strconv.FormatUint(uint64(uintptr(texture.TextureId.View.Handle)), 16))
 }
 
 func (g *GPUDevice) prepCombinedTargets(passes []*RenderPass) *combinedTargetDrawEntry {

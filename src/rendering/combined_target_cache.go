@@ -38,6 +38,15 @@ func (c *combinedTargetDrawCache) Prepare(device *GPUDevice, signature string, s
 	if entry, ok := c.entries[signature]; ok && entry.HasDrawings() {
 		return entry, nil
 	}
+	// Evict older entries if the cache grows (e.g. from dynamic window/target resizing)
+	if len(c.entries) > 4 {
+		for key, old := range c.entries {
+			if old != nil {
+				old.Destroy(device)
+			}
+			delete(c.entries, key)
+		}
+	}
 	entry := &combinedTargetDrawEntry{
 		signature: signature,
 		drawings:  NewDrawings(),
