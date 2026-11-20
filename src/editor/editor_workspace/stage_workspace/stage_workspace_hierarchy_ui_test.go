@@ -12,6 +12,28 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+func TestHierarchyNameMatchesIgnoresCaseAndPadding(t *testing.T) {
+	cases := []struct {
+		name   string
+		search string
+		want   bool
+	}{
+		{"Weapon Mount", "", true},
+		{"Weapon Mount", "   ", true},
+		{"Weapon Mount", "mount", true},
+		{"Weapon Mount", "  WEAPON ", true},
+		{"Weapon Mount", "pon mo", true},
+		{"Weapon Mount", "camera", false},
+	}
+	for _, tc := range cases {
+		got := hierarchyNameMatches(tc.name, normalizeHierarchySearch(tc.search))
+		if got != tc.want {
+			t.Errorf("hierarchyNameMatches(%q, %q) = %v, want %v",
+				tc.name, tc.search, got, tc.want)
+		}
+	}
+}
+
 func TestViewAlignedRotationMatchesCameraAxes(t *testing.T) {
 	view := matrix.Mat4Identity()
 	view.Rotate(matrix.NewVec3(20, 35, 10))

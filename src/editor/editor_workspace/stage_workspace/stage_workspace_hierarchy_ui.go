@@ -32,6 +32,7 @@ type WorkspaceHierarchyUI struct {
 	entityTemplate       *document.Element
 	entityList           *document.Element
 	hierarchyDragPreview *document.Element
+	searchQuery          string
 }
 
 const (
@@ -87,16 +88,77 @@ func (hui *WorkspaceHierarchyUI) open() {
 
 func (hui *WorkspaceHierarchyUI) hierarchySearch(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.hierarchySearch").End()
-	q := strings.ToLower(e.UI.ToInput().Text())
-	for i := range hui.entityList.Children[1:] {
-		lbl := entryNameLabel(hui.entityList.Children[i+1])
-		if strings.Contains(strings.ToLower(lbl.Text()), q) {
-			hui.entityList.Children[i+1].UI.Show()
+	hui.searchQuery = normalizeHierarchySearch(e.UI.ToInput().Text())
+	hui.refreshRowVisibility()
+}
+
+func (hui *WorkspaceHierarchyUI) isSearching() bool { return hui.searchQuery != "" }
+
+// refreshRowVisibility recomputes which hierarchy rows are shown. While a
+// search is active a row is shown when it, or any of its descendants, matches
+// the search, regardless of its collapsed state. Without a search, rows follow
+// the collapsed state of their parents.
+func (hui *WorkspaceHierarchyUI) refreshRowVisibility() {
+	defer tracing.NewRegion("WorkspaceHierarchyUI.refreshRowVisibility").End()
+	hui.forEachChildRow(hui.entityList, func(row *document.Element) {
+		if hui.isSearching() {
+			hui.applySearchVisibility(row)
 		} else {
-			hui.entityList.Children[i+1].UI.Hide()
+			row.UI.Show()
+			hui.applyChildrenVisibility(row)
+			hui.refreshHierarchyToggleTree(row)
+		}
+	})
+	hui.entityList.UI.SetDirty(ui.DirtyTypeLayout)
+}
+
+// applySearchVisibility shows the row when it or one of its descendants
+// matches the active search and reports whether the row is shown. The expand
+// arrow reflects the search result instead of the stored collapsed state so
+// clearing the search can restore it untouched.
+func (hui *WorkspaceHierarchyUI) applySearchVisibility(row *document.Element) bool {
+	visible := hierarchyNameMatches(entryNameLabel(row).Text(), hui.searchQuery)
+	anyChildVisible := false
+	hui.forEachChildRow(row, func(child *document.Element) {
+		if hui.applySearchVisibility(child) {
+			anyChildVisible = true
+		}
+	})
+	visible = visible || anyChildVisible
+	row.UI.SetVisibility(visible)
+	if toggle := entryToggle(row); toggle != nil && hui.hasHierarchyChildren(row) {
+		if anyChildVisible {
+			toggle.InnerLabel().SetText(hierarchyToggleExpanded)
+		} else {
+			toggle.InnerLabel().SetText(hierarchyToggleCollapsed)
 		}
 	}
-	hui.entityList.UI.SetDirty(ui.DirtyTypeLayout)
+	return visible
+}
+
+func (hui *WorkspaceHierarchyUI) refreshHierarchyToggleTree(row *document.Element) {
+	hui.refreshHierarchyToggle(row)
+	hui.forEachChildRow(row, hui.refreshHierarchyToggleTree)
+}
+
+// forEachChildRow calls fn for every direct child hierarchy row of parent,
+// which is either the entity list or another hierarchy row.
+func (hui *WorkspaceHierarchyUI) forEachChildRow(parent *document.Element, fn func(*document.Element)) {
+	for _, child := range parent.Children {
+		if child != hui.entityTemplate && child.HasClass("hierarchyEntry") {
+			fn(child)
+		}
+	}
+}
+
+func normalizeHierarchySearch(text string) string {
+	return strings.ToLower(strings.TrimSpace(text))
+}
+
+// hierarchyNameMatches reports if name matches a query that has already been
+// normalized with normalizeHierarchySearch.
+func hierarchyNameMatches(name, query string) bool {
+	return query == "" || strings.Contains(strings.ToLower(name), query)
 }
 
 func (hui *WorkspaceHierarchyUI) selectEntity(e *document.Element) {
@@ -323,6 +385,11 @@ func (hui *WorkspaceHierarchyUI) entityToggleChildren(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.entityToggleChildren").End()
 	row := hierarchyRow(e)
 	if row == nil || row.Attribute("id") == "" || !hui.hasHierarchyChildren(row) {
+		return
+	}
+	// Search results always show every match, the stored collapsed state
+	// is kept as-is and comes back when the search is cleared
+	if hui.isSearching() {
 		return
 	}
 	collapsed := row.Attribute("data-collapsed") == "true"
