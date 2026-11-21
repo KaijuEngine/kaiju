@@ -610,6 +610,10 @@ func (hui *WorkspaceHierarchyUI) entityCreated(e *editor_stage_manager.StageEnti
 		e.OnActivate.Remove(activateEvtId)
 		e.OnDeactivate.Remove(deactivateEvtId)
 	})
+	if hui.isSearching() {
+		hui.applySearchVisibility(cpy)
+		hui.entityList.UI.SetDirty(ui.DirtyTypeLayout)
+	}
 }
 
 func (hui *WorkspaceHierarchyUI) entityLockChanged(e *editor_stage_manager.StageEntity) {
@@ -626,7 +630,9 @@ func (hui *WorkspaceHierarchyUI) entityDestroyed(e *editor_stage_manager.StageEn
 	if elm, ok := hui.doc.GetElementById(e.StageData.Description.Id); ok {
 		parent := elm.Parent.Value()
 		hui.doc.RemoveElement(elm)
-		if parent != nil && parent != hui.entityList {
+		if hui.isSearching() {
+			hui.refreshRowVisibility()
+		} else if parent != nil && parent != hui.entityList {
 			hui.refreshHierarchyToggle(parent)
 			hui.applyChildrenVisibility(parent)
 		}
@@ -681,6 +687,10 @@ func (hui *WorkspaceHierarchyUI) entityChangedParent(e *editor_stage_manager.Sta
 	}
 	hui.doc.ChangeElementParent(child, parent)
 	hui.setIndent(child)
+	if hui.isSearching() {
+		hui.refreshRowVisibility()
+		return
+	}
 	if oldParent != nil && oldParent != hui.entityList {
 		hui.refreshHierarchyToggle(oldParent)
 		hui.applyChildrenVisibility(oldParent)
@@ -778,6 +788,9 @@ func (hui *WorkspaceHierarchyUI) updateEntityName(id, name string) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.updateEntityName").End()
 	if e, ok := hui.doc.GetElementById(id); ok {
 		entryNameLabel(e).SetText(name)
+		if hui.isSearching() {
+			hui.refreshRowVisibility()
+		}
 	}
 }
 
