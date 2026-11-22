@@ -43,6 +43,7 @@ const (
 	hierarchyLockLocked      = "\ue897"
 	hierarchyLockUnlocked    = "\ue898"
 	hierarchyEntryChildStart = 1
+	hierarchyIndentStep      = 10
 )
 
 func (hui *WorkspaceHierarchyUI) setupFuncs() map[string]func(*document.Element) {
@@ -706,17 +707,28 @@ func (hui *WorkspaceHierarchyUI) entityChangedParent(e *editor_stage_manager.Sta
 	hui.entityList.UI.SetDirty(ui.DirtyTypeLayout)
 }
 
+// setIndent indents the row for its depth in the tree. Every descendant is
+// re-indented as well, since moving a row changes their depth too.
 func (hui *WorkspaceHierarchyUI) setIndent(row *document.Element) {
-	parent := row.Parent.Value()
-	if parent == nil {
-		return
+	hui.setIndentDepth(row, hui.rowDepth(row))
+}
+
+func (hui *WorkspaceHierarchyUI) setIndentDepth(row *document.Element, depth int) {
+	entryNameSpan(row).Base().Layout().SetPadding(
+		float32(depth*hierarchyIndentStep), 0, 0, 0)
+	hui.forEachChildRow(row, func(child *document.Element) {
+		hui.setIndentDepth(child, depth+1)
+	})
+}
+
+// rowDepth returns how many hierarchy rows are above the given row, a row
+// directly inside the entity list has a depth of 0
+func (hui *WorkspaceHierarchyUI) rowDepth(row *document.Element) int {
+	depth := 0
+	for p := row.Parent.Value(); p != nil && p != hui.entityList; p = p.Parent.Value() {
+		depth++
 	}
-	parentCount := 0
-	for parent != hui.entityList {
-		parentCount++
-		parent = parent.Parent.Value()
-	}
-	entryNameSpan(row).Base().Layout().SetPadding(float32(parentCount*10), 0, 0, 0)
+	return depth
 }
 
 func (hui *WorkspaceHierarchyUI) refreshHierarchyToggle(row *document.Element) {
