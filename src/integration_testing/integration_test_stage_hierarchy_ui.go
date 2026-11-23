@@ -14,7 +14,6 @@ import (
 	"log/slog"
 	"os"
 
-	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
@@ -42,23 +41,12 @@ func IntegrationTestStageHierarchyUI(host *engine.Host) {
 	uiMan := ui.Manager{}
 	uiMan.Init(host)
 	stageHierarchyTestUIMan = &uiMan
-	pageData := stage_workspace.WorkspaceUIData{
-		Filters: map[string]int{
-			"Mesh":     3,
-			"Material": 2,
-			"Texture":  4,
-			"Stage":    1,
-		},
-		Tags: map[string]int{
-			"environment": 2,
-			"gameplay":    1,
-		},
-		CameraMode: "3D",
-	}
+	// The hierarchy is its own document, separate from the stage workspace
+	// shell, so load it the same way the stage workspace does
 	doc, err := markup.DocumentFromHTMLAsset(&uiMan,
-		"editor/ui/workspace/stage_workspace.go.html", pageData, stageHierarchyNoopFuncs())
+		"editor/ui/workspace/stage_workspace_hierarchy.go.html", nil, stageHierarchyNoopFuncs())
 	if err != nil {
-		slog.Error("failed to load stage workspace UI", "error", err)
+		slog.Error("failed to load stage hierarchy UI", "error", err)
 		os.Exit(1)
 	}
 	if err = populateStageHierarchyMock(doc); err != nil {
@@ -94,14 +82,7 @@ func populateStageHierarchyMock(doc *document.Document) error {
 		return fmt.Errorf("missing #hierarchyArea")
 	}
 	doc.SetElementClasses(hierarchyArea, "edPanelBg", "sideBarTall")
-	hideStageHierarchyElement(doc, "contentArea")
-	hideStageHierarchyElement(doc, "detailsArea")
-	hideStageHierarchyElement(doc, "ftdePrompt")
-	hideStageHierarchyElement(doc, "dimensionToggle")
-	hideStageHierarchyElement(doc, "dragPreview")
 	hideStageHierarchyElement(doc, "hierarchyDragPreview")
-	hideStageHierarchyElement(doc, "entityDataSelectorOverlay")
-	hideStageHierarchyElement(doc, "tooltip")
 
 	entityList, ok := doc.GetElementById("entityList")
 	if !ok {
@@ -161,18 +142,14 @@ func addMockHierarchyRow(doc *document.Document, template, parent *document.Elem
 	if parent != template.Parent.Value() {
 		doc.ChangeElementParent(row, parent)
 	}
-	header := stageHierarchyEntryHeader(row)
-	headerClasses := []string{"entryHeader"}
 	if entity.selected {
-		headerClasses = append(headerClasses, "entryHeaderSelected")
+		doc.SetElementClasses(row, "hierarchyEntry", "hierarchyEntrySelected")
 	}
-	doc.SetElementClasses(header, headerClasses...)
 	row.SetAttribute("data-collapsed", "false")
 	stageHierarchyActionLabel(row, 0).SetText(stageHierarchyEyeIcon(entity.hidden))
 	stageHierarchyActionLabel(row, 1).SetText(stageHierarchyLockIcon(entity.locked))
-	stageHierarchyActionLabel(row, 2).SetText(stageHierarchyToggleIcon(len(entity.children) > 0, depth > 0))
+	stageHierarchyActionLabel(row, 2).SetText(stageHierarchyToggleIcon(len(entity.children) > 0))
 	stageHierarchyNameLabel(row).SetText(entity.name)
-	stageHierarchyNameLabel(row).Base().Layout().SetOffsetX(0)
 	for i := range entity.children {
 		addMockHierarchyRow(doc, template, row, entity.children[i], depth+1)
 	}
@@ -219,12 +196,9 @@ func stageHierarchyLockIcon(locked bool) string {
 	return "\ue898"
 }
 
-func stageHierarchyToggleIcon(hasChildren, isChild bool) string {
+func stageHierarchyToggleIcon(hasChildren bool) string {
 	if hasChildren {
 		return "\ue5c5"
-	}
-	if isChild {
-		return "\ue5da"
 	}
 	return ""
 }
