@@ -44,6 +44,10 @@ const (
 	hierarchyLockUnlocked    = "\ue898"
 	hierarchyEntryChildStart = 1
 	hierarchyIndentStep      = 10
+	// Match the left offsets of .hierarchyToggle and .entryName in
+	// stage_workspace_hierarchy.css, rows at depth 0 use those as-is
+	hierarchyToggleLeft = 40
+	hierarchyNameLeft   = 58
 )
 
 func (hui *WorkspaceHierarchyUI) setupFuncs() map[string]func(*document.Element) {
@@ -686,7 +690,8 @@ func (hui *WorkspaceHierarchyUI) entityChangedParent(e *editor_stage_manager.Sta
 	} else {
 		parent = hui.entityList
 	}
-	hui.doc.ChangeElementParent(child, parent)
+	// setIndent applies the document styles for both changes
+	hui.doc.ChangeElementParentWithoutApply(child, parent)
 	hui.setIndent(child)
 	if hui.isSearching() {
 		hui.refreshRowVisibility()
@@ -711,14 +716,29 @@ func (hui *WorkspaceHierarchyUI) entityChangedParent(e *editor_stage_manager.Sta
 // re-indented as well, since moving a row changes their depth too.
 func (hui *WorkspaceHierarchyUI) setIndent(row *document.Element) {
 	hui.setIndentDepth(row, hui.rowDepth(row))
+	hui.doc.ApplyStyles()
 }
 
 func (hui *WorkspaceHierarchyUI) setIndentDepth(row *document.Element, depth int) {
-	entryNameSpan(row).Base().Layout().SetPadding(
-		float32(depth*hierarchyIndentStep), 0, 0, 0)
+	SetHierarchyRowDepth(hui.doc, row, depth)
 	hui.forEachChildRow(row, func(child *document.Element) {
 		hui.setIndentDepth(child, depth+1)
 	})
+}
+
+// SetHierarchyRowDepth moves a hierarchy row's expand arrow and name in for
+// its depth in the tree, the visibility and lock icons keep their columns.
+// Styles are not applied, call [document.Document.ApplyStyles] once all of
+// the rows are updated.
+func SetHierarchyRowDepth(doc *document.Document, row *document.Element, depth int) {
+	indent := depth * hierarchyIndentStep
+	nameLeft := hierarchyNameLeft + indent
+	doc.SetElementStylePropertyWithoutApply(entryToggle(row),
+		"left", strconv.Itoa(hierarchyToggleLeft+indent)+"px")
+	name := entryName(row)
+	doc.SetElementStylePropertyWithoutApply(name, "left", strconv.Itoa(nameLeft)+"px")
+	doc.SetElementStylePropertyWithoutApply(name, "width",
+		"calc(100% - "+strconv.Itoa(nameLeft)+"px)")
 }
 
 // rowDepth returns how many hierarchy rows are above the given row, a row
@@ -824,12 +844,12 @@ func entryLock(row *document.Element) *document.Element {
 	return entryHeader(row).Children[1]
 }
 
-func entryNameSpan(row *document.Element) *ui.Panel {
-	return entryHeader(row).Children[3].Children[0].UI.ToPanel()
+func entryName(row *document.Element) *document.Element {
+	return entryHeader(row).Children[3]
 }
 
 func entryNameLabel(row *document.Element) *ui.Label {
-	return entryHeader(row).Children[3].Children[0].InnerLabel()
+	return entryName(row).Children[0].InnerLabel()
 }
 
 func entryHeader(row *document.Element) *document.Element {

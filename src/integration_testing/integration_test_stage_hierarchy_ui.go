@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"os"
 
+	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
@@ -131,6 +132,7 @@ func populateStageHierarchyMock(doc *document.Document) error {
 	for i := range mockEntities {
 		addMockHierarchyRow(doc, template, entityList, mockEntities[i], 0)
 	}
+	doc.ApplyStyles()
 	template.UI.Hide()
 	entityList.UI.SetDirty(ui.DirtyTypeLayout)
 	return nil
@@ -150,6 +152,7 @@ func addMockHierarchyRow(doc *document.Document, template, parent *document.Elem
 	stageHierarchyActionLabel(row, 1).SetText(stageHierarchyLockIcon(entity.locked))
 	stageHierarchyActionLabel(row, 2).SetText(stageHierarchyToggleIcon(len(entity.children) > 0))
 	stageHierarchyNameLabel(row).SetText(entity.name)
+	stage_workspace.SetHierarchyRowDepth(doc, row, depth)
 	for i := range entity.children {
 		addMockHierarchyRow(doc, template, row, entity.children[i], depth+1)
 	}
