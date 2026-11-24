@@ -404,9 +404,24 @@ func (hui *WorkspaceHierarchyUI) entityToggleChildren(e *document.Element) {
 func (hui *WorkspaceHierarchyUI) setHierarchyCollapsed(row *document.Element, collapsed bool) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.setHierarchyCollapsed").End()
 	row.SetAttribute("data-collapsed", strconv.FormatBool(collapsed))
+	// While searching the results decide what is shown, the collapsed state
+	// is only stored so it applies once the search is cleared
+	if hui.isSearching() {
+		return
+	}
 	hui.refreshHierarchyToggle(row)
 	hui.applyChildrenVisibility(row)
 	hui.entityList.UI.SetDirty(ui.DirtyTypeLayout)
+}
+
+// revealRow expands every collapsed ancestor of the row so it can be seen
+func (hui *WorkspaceHierarchyUI) revealRow(row *document.Element) {
+	defer tracing.NewRegion("WorkspaceHierarchyUI.revealRow").End()
+	for p := row.Parent.Value(); p != nil && p != hui.entityList; p = p.Parent.Value() {
+		if p.Attribute("data-collapsed") == "true" {
+			hui.setHierarchyCollapsed(p, false)
+		}
+	}
 }
 
 func (hui *WorkspaceHierarchyUI) textureFromString(key string) *rendering.Texture {
@@ -650,6 +665,9 @@ func (hui *WorkspaceHierarchyUI) entitySelected(e *editor_stage_manager.StageEnt
 	entries := hui.doc.GetElementsByClass("hierarchyEntry")
 	for _, elm := range entries {
 		if elm.Attribute("id") == e.StageData.Description.Id {
+			// Entities selected in the viewport can sit under collapsed
+			// parents, expand them so the row can be seen and scrolled to
+			hui.revealRow(elm)
 			hui.doc.SetElementClasses(
 				elm, hui.buildEntityClasses(elm)...)
 			w.Host.RunAfterNextUIClean(func() {
