@@ -14,6 +14,7 @@ import (
 
 	"kaijuengine.com/editor/editor_overlay/context_menu"
 	"kaijuengine.com/editor/editor_stage_manager"
+	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
@@ -551,17 +552,58 @@ func (hui *WorkspaceHierarchyUI) entityDrop(e *document.Element) {
 	if !ok {
 		return
 	}
-	for i := range dd.ids {
-		child, ok := man.EntityById(dd.ids[i])
-		if !ok {
-			return
+	hui.reparentDragged(dd.ids, parent)
+	hui.clearElementDragEnterColor(e)
+}
+
+// reparentDragged moves the dragged entities under parent, a nil parent
+// moves them to the root of the stage
+func (hui *WorkspaceHierarchyUI) reparentDragged(draggedIds []string, parent *editor_stage_manager.StageEntity) {
+	defer tracing.NewRegion("WorkspaceHierarchyUI.reparentDragged").End()
+	man := hui.workspace.Value().stageView.Manager()
+	dragged := make([]*editor_stage_manager.StageEntity, 0, len(draggedIds))
+	for _, id := range draggedIds {
+		if e, ok := man.EntityById(id); ok {
+			dragged = append(dragged, e)
 		}
-		if !hierarchyCanParent(child, parent) {
-			continue
-		}
+	}
+	for _, child := range hierarchyReparentTargets(dragged, parent) {
 		man.SetEntityParent(child, parent)
 	}
-	hui.clearElementDragEnterColor(e)
+}
+
+// hierarchyReparentTargets returns which of the dragged entities to move
+// under parent. Entities that can't be placed under parent are skipped, so
+// are entities with a dragged ancestor, they stay inside of that ancestor's
+// subtree. Entities already directly under parent are skipped last, so that
+// their dragged children don't get pulled out of them.
+func hierarchyReparentTargets(dragged []*editor_stage_manager.StageEntity, parent *editor_stage_manager.StageEntity) []*editor_stage_manager.StageEntity {
+	valid := make([]*editor_stage_manager.StageEntity, 0, len(dragged))
+	for _, child := range dragged {
+		if hierarchyCanParent(child, parent) {
+			valid = append(valid, child)
+		}
+	}
+	var parentEntity *engine.Entity
+	if parent != nil {
+		parentEntity = &parent.Entity
+	}
+	targets := make([]*editor_stage_manager.StageEntity, 0, len(valid))
+	for _, child := range valid {
+		if child.Parent != parentEntity && !hierarchyHasAncestorIn(child, valid) {
+			targets = append(targets, child)
+		}
+	}
+	return targets
+}
+
+func hierarchyHasAncestorIn(e *editor_stage_manager.StageEntity, others []*editor_stage_manager.StageEntity) bool {
+	for _, other := range others {
+		if other != e && e.HasParent(&other.Entity) {
+			return true
+		}
+	}
+	return false
 }
 
 // hierarchyCanParent reports if child may be placed under parent. An entity
@@ -626,15 +668,7 @@ func (hui *WorkspaceHierarchyUI) hierarchyDrop(*document.Element) {
 		return
 	}
 	windowing.SetDragData(nil)
-	w := hui.workspace.Value()
-	man := w.stageView.Manager()
-	for i := range dd.ids {
-		child, ok := man.EntityById(dd.ids[i])
-		if !ok || child.Parent == nil {
-			return
-		}
-		man.SetEntityParent(child, nil)
-	}
+	hui.reparentDragged(dd.ids, nil)
 }
 
 func (hui *WorkspaceHierarchyUI) clearElementDragEnterColor(e *document.Element) {

@@ -7,6 +7,7 @@
 package stage_workspace
 
 import (
+	"slices"
 	"testing"
 
 	"kaijuengine.com/editor/editor_stage_manager"
@@ -66,6 +67,71 @@ func TestHierarchyCanParentRejectsSelfAndDescendants(t *testing.T) {
 	for _, tc := range cases {
 		if got := hierarchyCanParent(tc.child, tc.parent); got != tc.want {
 			t.Errorf("%s: hierarchyCanParent = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestHierarchyReparentTargetsKeepsDraggedSubtreesTogether(t *testing.T) {
+	root := newHierarchyTestEntity(nil)
+	parent := newHierarchyTestEntity(root)
+	child := newHierarchyTestEntity(parent)
+	grandchild := newHierarchyTestEntity(child)
+	sibling := newHierarchyTestEntity(parent)
+	target := newHierarchyTestEntity(nil)
+	cases := []struct {
+		name    string
+		dragged []*editor_stage_manager.StageEntity
+		parent  *editor_stage_manager.StageEntity
+		want    []*editor_stage_manager.StageEntity
+	}{
+		{
+			name:    "parent and descendants only move the parent",
+			dragged: []*editor_stage_manager.StageEntity{grandchild, parent, child},
+			parent:  target,
+			want:    []*editor_stage_manager.StageEntity{parent},
+		},
+		{
+			name:    "unrelated entities all move",
+			dragged: []*editor_stage_manager.StageEntity{child, sibling},
+			parent:  target,
+			want:    []*editor_stage_manager.StageEntity{child, sibling},
+		},
+		{
+			name:    "invalid ancestor doesn't hold back its child",
+			dragged: []*editor_stage_manager.StageEntity{parent, child},
+			parent:  sibling,
+			want:    []*editor_stage_manager.StageEntity{child},
+		},
+		{
+			name:    "entities already under the parent stay put",
+			dragged: []*editor_stage_manager.StageEntity{child, sibling},
+			parent:  parent,
+			want:    []*editor_stage_manager.StageEntity{},
+		},
+		{
+			name:    "child of a no-op parent stays in its subtree",
+			dragged: []*editor_stage_manager.StageEntity{child, grandchild},
+			parent:  parent,
+			want:    []*editor_stage_manager.StageEntity{},
+		},
+		{
+			name:    "root entities dropped on the root stay put",
+			dragged: []*editor_stage_manager.StageEntity{root, target},
+			parent:  nil,
+			want:    []*editor_stage_manager.StageEntity{},
+		},
+		{
+			name:    "nested entity dropped on the root moves out",
+			dragged: []*editor_stage_manager.StageEntity{target, child},
+			parent:  nil,
+			want:    []*editor_stage_manager.StageEntity{child},
+		},
+	}
+	for _, tc := range cases {
+		got := hierarchyReparentTargets(tc.dragged, tc.parent)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %d targets %v, want %d %v",
+				tc.name, len(got), got, len(tc.want), tc.want)
 		}
 	}
 }
