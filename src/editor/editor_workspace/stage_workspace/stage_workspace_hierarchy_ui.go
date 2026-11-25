@@ -545,21 +545,52 @@ func (hui *WorkspaceHierarchyUI) entityDrop(e *document.Element) {
 	}
 	windowing.SetDragData(nil)
 	id := e.Attribute("id")
-	dd.ids = klib.SlicesRemoveElement(dd.ids, id)
 	w := hui.workspace.Value()
 	man := w.stageView.Manager()
+	parent, ok := man.EntityById(id)
+	if !ok {
+		return
+	}
 	for i := range dd.ids {
 		child, ok := man.EntityById(dd.ids[i])
 		if !ok {
 			return
 		}
-		parent, ok := man.EntityById(id)
-		if !ok {
-			return
+		if !hierarchyCanParent(child, parent) {
+			continue
 		}
 		man.SetEntityParent(child, parent)
 	}
 	hui.clearElementDragEnterColor(e)
+}
+
+// hierarchyCanParent reports if child may be placed under parent. An entity
+// can't be placed under itself or under one of its own descendants, a nil
+// parent (the root of the stage) is always allowed.
+func hierarchyCanParent(child, parent *editor_stage_manager.StageEntity) bool {
+	if child == nil || child.IsDeleted() {
+		return false
+	}
+	if parent == nil {
+		return true
+	}
+	return child != parent && !parent.HasParent(&child.Entity)
+}
+
+// dropAccepted reports if at least one of the dragged entities may be
+// placed under the entity with the given id
+func (hui *WorkspaceHierarchyUI) dropAccepted(draggedIds []string, parentId string) bool {
+	man := hui.workspace.Value().stageView.Manager()
+	parent, ok := man.EntityById(parentId)
+	if !ok {
+		return false
+	}
+	for _, id := range draggedIds {
+		if child, ok := man.EntityById(id); ok && hierarchyCanParent(child, parent) {
+			return true
+		}
+	}
+	return false
 }
 
 func (hui *WorkspaceHierarchyUI) entityDragEnter(e *document.Element) {
@@ -568,8 +599,8 @@ func (hui *WorkspaceHierarchyUI) entityDragEnter(e *document.Element) {
 	if !ok {
 		return
 	}
-	id := e.Attribute("id")
-	if slices.Contains(dd.ids, id) {
+	// Only highlight rows the dragged entities can actually be dropped on
+	if !hui.dropAccepted(dd.ids, e.Attribute("id")) {
 		return
 	}
 	hui.doc.SetElementClasses(

@@ -9,6 +9,7 @@ package stage_workspace
 import (
 	"testing"
 
+	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/matrix"
 )
 
@@ -30,6 +31,41 @@ func TestHierarchyNameMatchesIgnoresCaseAndPadding(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("hierarchyNameMatches(%q, %q) = %v, want %v",
 				tc.name, tc.search, got, tc.want)
+		}
+	}
+}
+
+func newHierarchyTestEntity(parent *editor_stage_manager.StageEntity) *editor_stage_manager.StageEntity {
+	e := &editor_stage_manager.StageEntity{}
+	e.Init(nil)
+	if parent != nil {
+		e.SetParent(&parent.Entity)
+	}
+	return e
+}
+
+func TestHierarchyCanParentRejectsSelfAndDescendants(t *testing.T) {
+	root := newHierarchyTestEntity(nil)
+	child := newHierarchyTestEntity(root)
+	grandchild := newHierarchyTestEntity(child)
+	other := newHierarchyTestEntity(nil)
+	cases := []struct {
+		name          string
+		child, parent *editor_stage_manager.StageEntity
+		want          bool
+	}{
+		{"onto itself", root, root, false},
+		{"onto its child", root, child, false},
+		{"onto its grandchild", root, grandchild, false},
+		{"onto an unrelated entity", root, other, true},
+		{"onto its own ancestor", grandchild, root, true},
+		{"child onto a different root", child, other, true},
+		{"to the stage root", grandchild, nil, true},
+		{"missing entity", nil, root, false},
+	}
+	for _, tc := range cases {
+		if got := hierarchyCanParent(tc.child, tc.parent); got != tc.want {
+			t.Errorf("%s: hierarchyCanParent = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
