@@ -545,29 +545,35 @@ func (hui *WorkspaceHierarchyUI) entityDrop(e *document.Element) {
 		return
 	}
 	windowing.SetDragData(nil)
-	id := e.Attribute("id")
+	hui.clearElementDragEnterColor(e)
 	w := hui.workspace.Value()
 	man := w.stageView.Manager()
-	parent, ok := man.EntityById(id)
+	parent, ok := man.EntityById(e.Attribute("id"))
 	if !ok {
 		return
 	}
 	hui.reparentDragged(dd.ids, parent)
-	hui.clearElementDragEnterColor(e)
 }
 
 // reparentDragged moves the dragged entities under parent, a nil parent
-// moves them to the root of the stage
+// moves them to the root of the stage. The whole drop is one undo step.
 func (hui *WorkspaceHierarchyUI) reparentDragged(draggedIds []string, parent *editor_stage_manager.StageEntity) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.reparentDragged").End()
-	man := hui.workspace.Value().stageView.Manager()
+	w := hui.workspace.Value()
+	man := w.stageView.Manager()
 	dragged := make([]*editor_stage_manager.StageEntity, 0, len(draggedIds))
 	for _, id := range draggedIds {
 		if e, ok := man.EntityById(id); ok {
 			dragged = append(dragged, e)
 		}
 	}
-	for _, child := range hierarchyReparentTargets(dragged, parent) {
+	targets := hierarchyReparentTargets(dragged, parent)
+	if len(targets) == 0 {
+		return
+	}
+	w.ed.History().BeginTransaction()
+	defer w.ed.History().CommitTransaction()
+	for _, child := range targets {
 		man.SetEntityParent(child, parent)
 	}
 }
@@ -662,7 +668,7 @@ func (hui *WorkspaceHierarchyUI) entityDragExit(e *document.Element) {
 }
 
 func (hui *WorkspaceHierarchyUI) hierarchyDrop(*document.Element) {
-	defer tracing.NewRegion("WorkspaceHierarchyUI.entityDragExit").End()
+	defer tracing.NewRegion("WorkspaceHierarchyUI.hierarchyDrop").End()
 	dd, ok := windowing.DragData().(HierarchyEntityDragData)
 	if !ok {
 		return
