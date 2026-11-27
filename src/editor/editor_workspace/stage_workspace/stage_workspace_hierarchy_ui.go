@@ -732,34 +732,35 @@ func (hui *WorkspaceHierarchyUI) entityDestroyed(e *editor_stage_manager.StageEn
 
 func (hui *WorkspaceHierarchyUI) entitySelected(e *editor_stage_manager.StageEntity) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.entitySelected").End()
-	w := hui.workspace.Value()
-	entries := hui.doc.GetElementsByClass("hierarchyEntry")
-	for _, elm := range entries {
-		if elm.Attribute("id") == e.StageData.Description.Id {
-			// Entities selected in the viewport can sit under collapsed
-			// parents, expand them so the row can be seen and scrolled to
-			hui.revealRow(elm)
-			hui.doc.SetElementClasses(
-				elm, hui.buildEntityClasses(elm)...)
-			w.Host.RunAfterNextUIClean(func() {
-				if elm.UI.IsActive() {
-					hui.entityList.UI.ToPanel().ScrollToChild(elm.UI)
-				}
-			})
-			break
-		}
+	elm, ok := hui.entityRow(e)
+	if !ok {
+		return
 	}
+	// Entities selected in the viewport can sit under collapsed parents,
+	// expand them so the row can be seen and scrolled to
+	hui.revealRow(elm)
+	hui.doc.SetElementClasses(elm, hui.buildEntityClasses(elm)...)
+	hui.workspace.Value().Host.RunAfterNextUIClean(func() {
+		if elm.UI.IsActive() {
+			hui.entityList.UI.ToPanel().ScrollToChild(elm.UI)
+		}
+	})
+}
+
+// entityRow finds the hierarchy row for the entity through the document's
+// id lookup rather than scanning every row
+func (hui *WorkspaceHierarchyUI) entityRow(e *editor_stage_manager.StageEntity) (*document.Element, bool) {
+	elm, ok := hui.doc.GetElementById(e.StageData.Description.Id)
+	if !ok || !elm.HasClass("hierarchyEntry") {
+		return nil, false
+	}
+	return elm, true
 }
 
 func (hui *WorkspaceHierarchyUI) entityDeselected(e *editor_stage_manager.StageEntity) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.entityDeselected").End()
-	entries := hui.doc.GetElementsByClass("hierarchyEntry")
-	for _, elm := range entries {
-		if elm.Attribute("id") == e.StageData.Description.Id {
-			hui.doc.SetElementClasses(
-				elm, hui.buildEntityClasses(elm)...)
-			break
-		}
+	if elm, ok := hui.entityRow(e); ok {
+		hui.doc.SetElementClasses(elm, hui.buildEntityClasses(elm)...)
 	}
 }
 
