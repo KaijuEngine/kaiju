@@ -34,6 +34,7 @@ type WorkspaceHierarchyUI struct {
 	entityList           *document.Element
 	hierarchyDragPreview *document.Element
 	searchQuery          string
+	stylesQueued         bool
 }
 
 const (
@@ -711,8 +712,7 @@ func (hui *WorkspaceHierarchyUI) entityLockChanged(e *editor_stage_manager.Stage
 	defer tracing.NewRegion("WorkspaceHierarchyUI.entityLockChanged").End()
 	if elm, ok := hui.doc.GetElementById(e.StageData.Description.Id); ok {
 		hui.refreshEntityLock(elm, e.IsLocked())
-		hui.doc.SetElementClasses(
-			elm, hui.buildEntityClasses(elm)...)
+		hui.refreshRowClasses(elm)
 	}
 }
 
@@ -739,7 +739,7 @@ func (hui *WorkspaceHierarchyUI) entitySelected(e *editor_stage_manager.StageEnt
 	// Entities selected in the viewport can sit under collapsed parents,
 	// expand them so the row can be seen and scrolled to
 	hui.revealRow(elm)
-	hui.doc.SetElementClasses(elm, hui.buildEntityClasses(elm)...)
+	hui.refreshRowClasses(elm)
 	hui.workspace.Value().Host.RunAfterNextUIClean(func() {
 		if elm.UI.IsActive() {
 			hui.entityList.UI.ToPanel().ScrollToChild(elm.UI)
@@ -760,8 +760,42 @@ func (hui *WorkspaceHierarchyUI) entityRow(e *editor_stage_manager.StageEntity) 
 func (hui *WorkspaceHierarchyUI) entityDeselected(e *editor_stage_manager.StageEntity) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.entityDeselected").End()
 	if elm, ok := hui.entityRow(e); ok {
-		hui.doc.SetElementClasses(elm, hui.buildEntityClasses(elm)...)
+		hui.refreshRowClasses(elm)
 	}
+}
+
+// refreshRowClasses updates the selection classes of a row. Selecting many
+// entities at once fires an event for each of them, and applying the
+// document styles for every one made large selections slow, so the styles
+// are applied once on the next frame instead.
+func (hui *WorkspaceHierarchyUI) refreshRowClasses(row *document.Element) {
+	hui.doc.SetElementClassesWithoutApply(row, hui.buildEntityClasses(row)...)
+	hui.queueApplyStyles()
+}
+
+func (hui *WorkspaceHierarchyUI) queueApplyStyles() {
+	w := hui.workspace.Value()
+	if w == nil {
+		hui.doc.ApplyStyles()
+		return
+	}
+	if hui.stylesQueued {
+		return
+	}
+	hui.stylesQueued = true
+	doc := hui.doc
+	ww := hui.workspace
+	w.Host.RunNextFrame(func() {
+		w := ww.Value()
+		if w == nil {
+			return
+		}
+		w.hierarchyUI.stylesQueued = false
+		// The workspace may have closed its documents since this was queued
+		if w.hierarchyDoc == doc {
+			doc.ApplyStyles()
+		}
+	})
 }
 
 func (hui *WorkspaceHierarchyUI) entityChangedParent(e *editor_stage_manager.StageEntity) {
