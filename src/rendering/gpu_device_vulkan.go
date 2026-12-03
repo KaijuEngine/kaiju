@@ -341,6 +341,7 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 
 func (g *GPUDevice) flushQueuedCommandsImpl() bool {
 	defer tracing.NewRegion("Vulkan.flushQueuedCommandsImpl").End()
+	g.flushPendingImageWritesSync()
 	return g.queuedCommandSubmitter().SubmitAndWaitForReadback()
 }
 
@@ -375,6 +376,7 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 		return false
 	}
 	ld.bufferTrash.Cycle()
+	g.recordPendingImageWrites(frame)
 	err := g.updateGlobalUniformBuffers(views, camera, uiCamera, lights, runtime)
 	if err != nil {
 		return false
