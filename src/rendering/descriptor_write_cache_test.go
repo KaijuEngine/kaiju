@@ -6,7 +6,12 @@
 
 package rendering
 
-import "testing"
+import (
+	"testing"
+	"unsafe"
+
+	"kaijuengine.com/rendering/gpu_types"
+)
 
 func TestDescriptorWriteCacheSkipsUnchangedSignature(t *testing.T) {
 	var cache DescriptorWriteCache
@@ -37,5 +42,31 @@ func TestDescriptorWriteCacheInvalidates(t *testing.T) {
 	cache.Invalidate()
 	if !cache.ShouldWrite(1, signature) {
 		t.Fatalf("invalidated descriptor signature should write again")
+	}
+}
+
+func TestDescriptorSignatureChangesAcrossDescriptorGenerationOnReusedHandle(t *testing.T) {
+	var cache DescriptorWriteCache
+	var state DrawInstanceViewState
+	set := gpu_types.DescriptorSet{GpuHandle: gpu_types.GpuHandle{Handle: unsafe.Pointer(uintptr(0x1000))}}
+	globalBuffer := gpu_types.Buffer{GpuHandle: gpu_types.GpuHandle{Handle: unsafe.Pointer(uintptr(0x2000))}}
+	var device GPUDevice
+
+	sig0 := descriptorSignatureForDrawGroup(nil, nil, &state, 1, device.descriptorGeneration, set, globalBuffer, nil, nil, nil)
+	if !cache.ShouldWrite(1, sig0) {
+		t.Fatalf("initial descriptor signature should write")
+	}
+	if cache.ShouldWrite(1, sig0) {
+		t.Fatalf("identical descriptor signature in same generation should hit cache")
+	}
+
+	// Simulate swapchain rebuild destroying and reallocating the exact same VkBuffer handle (ABA).
+	device.invalidateDescriptorCache()
+	sig1 := descriptorSignatureForDrawGroup(nil, nil, &state, 1, device.descriptorGeneration, set, globalBuffer, nil, nil, nil)
+	if sig0.Equal(sig1) {
+		t.Fatalf("expected descriptor signature to change when descriptorGeneration advances even with identical handles")
+	}
+	if !cache.ShouldWrite(1, sig1) {
+		t.Fatalf("descriptor cache must rewrite descriptors after swapchain rebuild even when handles match (ABA)")
 	}
 }

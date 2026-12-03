@@ -217,6 +217,7 @@ func (g *GPULogicalDevice) remakeSwapChainImpl(window RenderingContainer, inst *
 		}
 	}
 	device.Painter.currentFrame = 0
+	device.invalidateDescriptorCache()
 	return nil
 }
 
