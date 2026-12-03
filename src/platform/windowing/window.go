@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"kaijuengine.com/debug"
@@ -69,6 +70,7 @@ type Window struct {
 	fatalFromNativeAPI       bool
 	resizedFromNativeAPI     bool
 	isFullScreen             bool
+	resizeSettleUntilNano    atomic.Int64
 }
 
 type FileSearch struct {
@@ -531,7 +533,21 @@ func (w *Window) requestSync() {
 
 func (w *Window) canChangeCursor() bool { return w.cursorChangeCount == 0 }
 
+func (w *Window) MarkResizeActive(duration time.Duration) {
+	target := time.Now().Add(duration).UnixNano()
+	for {
+		current := w.resizeSettleUntilNano.Load()
+		if current >= target {
+			break
+		}
+		if w.resizeSettleUntilNano.CompareAndSwap(current, target) {
+			break
+		}
+	}
+}
+
 func (w *Window) processWindowResizeEvent(evt *WindowResizeEvent) {
+	w.MarkResizeActive(120 * time.Millisecond)
 	w.width = int(evt.width)
 	w.height = int(evt.height)
 	w.left = int(evt.left)
@@ -751,6 +767,7 @@ func goProcessEventsCommon(goWindow uint64, events unsafe.Pointer, eventCount ui
 			win.processWindowMoveEvent(asWindowMoveEvent(body))
 		case windowEventTypeResize:
 			win.processWindowResizeEvent(asWindowResizeEvent(body))
+			win.MarkResizeActive(120 * time.Millisecond)
 			win.resizedFromNativeAPI = true
 		case windowEventTypeMouseMove:
 			win.processMouseMoveEvent(asMouseMoveWindowEvent(body))

@@ -8,6 +8,8 @@
 
 package windowing
 
+import "time"
+
 // RenderLock / RenderUnlock are a no-op off macOS. The render/resize
 // serialization they provide is only needed for AppKit + CAMetalLayer + MoltenVK;
 // other backends do not resize the rendering surface from a separate thread while
@@ -15,5 +17,13 @@ package windowing
 func (w *Window) RenderLock()   {}
 func (w *Window) RenderUnlock() {}
 
-// IsInLiveResize is always false off macOS (no AppKit live-resize concept).
-func (w *Window) IsInLiveResize() bool { return false }
+// IsInLiveResize reports whether the window is currently undergoing an active resize
+// or settling from recent resize events. During resize settling, the render thread pauses
+// to prevent swapchain thrashing, presentation tearing, and GPU device lost errors.
+func (w *Window) IsInLiveResize() bool {
+	settle := w.resizeSettleUntilNano.Load()
+	if settle == 0 {
+		return false
+	}
+	return time.Now().UnixNano() < settle
+}

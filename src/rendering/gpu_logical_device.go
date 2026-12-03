@@ -83,6 +83,7 @@ func (g *GPULogicalDevice) FreeTexture(texId *TextureId) {
 
 func (g *GPULogicalDevice) RemakeSwapChain(window RenderingContainer, inst *GPUApplicationInstance, device *GPUDevice) error {
 	defer tracing.NewRegion("GPULogicalDevice.RemakeSwapChain").End()
+	g.WaitIdle()
 	return g.remakeSwapChainImpl(window, inst, device)
 }
 
