@@ -34,3 +34,17 @@ type GameInterface interface {
 	// implement [assets.Database], or you can create your own.
 	ContentDatabase() (assets.Database, error)
 }
+
+// WindowGeometryProvider is an optional interface that a GameInterface can implement
+// to specify its initial window dimensions and placement on screen.
+// Non-positive width or height will fall back to engine defaults (1280x720).
+// Negative x or y will center the window along that axis.
+type WindowGeometryProvider interface {
+	WindowGeometry() (width, height, x, y int)
+}
+
+// WindowTitleProvider is an optional interface that a GameInterface can implement
+// to specify its window title and application class name.
+type WindowTitleProvider interface {
+	WindowTitle() string
+}

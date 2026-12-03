@@ -31,7 +31,13 @@ func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformSta
 		slog.Error("failed to start the game, could not access the content database")
 		return
 	}
-	container := host_container.New(build.Title.String(), logStream, adb)
+	title := build.Title.String()
+	if tp, ok := game.(WindowTitleProvider); ok {
+		if t := tp.WindowTitle(); t != "" {
+			title = t
+		}
+	}
+	container := host_container.New(title, logStream, adb)
 	container.RunFunction(func() {
 		container.Host.Window.EnableRawMouseInput()
 		initExternalGameService()
@@ -52,6 +58,21 @@ func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformSta
 			runtime.AddCleanup(container.Host.Window, func(s struct{}) { windowCleanedUp = true }, struct{}{})
 		}
 	})
+	width := engine.DefaultWindowWidth
+	height := engine.DefaultWindowHeight
+	x := -1
+	y := -1
+	if geo, ok := game.(WindowGeometryProvider); ok {
+		gw, gh, gx, gy := geo.WindowGeometry()
+		if gw > 0 {
+			width = gw
+		}
+		if gh > 0 {
+			height = gh
+		}
+		x = gx
+		y = gy
+	}
 	if runtime.GOOS == "android" {
 		go func() {
 			<-container.PrepLock    // Flush the prep lock
@@ -59,11 +80,11 @@ func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformSta
 		}()
 		// ALooper controls this thread and needs to be bound to this thread,
 		// so the container needs to run on this thread.
-		container.Run(engine.DefaultWindowWidth, engine.DefaultWindowHeight,
-			-1, -1, platformState)
+		container.Run(width, height,
+			x, y, platformState)
 	} else {
-		go container.Run(engine.DefaultWindowWidth, engine.DefaultWindowHeight,
-			-1, -1, platformState)
+		go container.Run(width, height,
+			x, y, platformState)
 		<-container.PrepLock
 		<-container.Host.Done()
 	}
