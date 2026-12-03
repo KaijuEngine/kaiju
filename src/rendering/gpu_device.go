@@ -28,6 +28,8 @@ type GPUDevice struct {
 	globalUniformBuffersMemory [maxFramesInFlight]gpu_types.DeviceMemory
 	globalUniforms             map[*RenderView]*globalUniformBufferSet
 	singleTimeCommandPool      pooling.PoolGroup[CommandRecorder]
+	pendingImageWrites         []pendingImageWrite
+	imageWriteRing             [maxFramesInFlight]imageWriteFrameRing
 }
 
 type globalUniformBufferSet struct {
