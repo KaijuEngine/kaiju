@@ -233,6 +233,9 @@ func (w *Window) unlockCursor() {
 	}
 }
 
+func (w *Window) confineCursor() {}
+func (w *Window) releaseCursor() {}
+
 // Fullscreen/windowed (private) — window.go calls setWindowed(width, height)
 func (w *Window) setFullscreen() {
 	if w.instance != nil {
