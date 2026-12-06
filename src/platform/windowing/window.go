@@ -69,6 +69,10 @@ type Window struct {
 	fatalFromNativeAPI       bool
 	resizedFromNativeAPI     bool
 	isFullScreen             bool
+	isCursorLocked           bool
+	lockX                    uint32
+	lockY                    uint32
+	isRawMouseEnabled        bool
 }
 
 type FileSearch struct {
@@ -239,6 +243,14 @@ func (w *Window) EndUpdate() {
 			SetDragData(nil)
 		}
 	}
+	if w.isCursorLocked {
+		w.SetCursorPosition(w.lockX, w.lockY)
+	}
+}
+
+func (w *Window) SetCursorPosition(x, y uint32) {
+	w.setCursorPosition(int(w.lockX), int(w.lockY))
+	w.Mouse.TeleportTo(matrix.Float(w.lockX), matrix.Float(w.lockY), matrix.Float(w.width), matrix.Float(w.height))
 }
 
 func (w *Window) SwapBuffers() {
@@ -439,13 +451,45 @@ func (w *Window) AddBorder()         { w.addBorder() }
 func (w *Window) ShowCursor()        { w.showCursor() }
 func (w *Window) HideCursor()        { w.hideCursor() }
 func (w *Window) IsFullScreen() bool { return w.isFullScreen }
-func (w *Window) UnlockCursor()      { w.unlockCursor() }
 
-func (w *Window) LockCursor(x, y int) {
-	debug.Assert(w.width > 0, "cannot lock cursor: window width must be greater than zero")
-	debug.Assert(w.height > 0, "cannot lock cursor: window height must be greater than zero")
-	w.lockCursor(x, y)
-	w.Mouse.SetPosition(float32(x), float32(y), float32(w.width), float32(w.height))
+func (w *Window) UnlockCursor() {
+	w.unlockCursor()
+	w.Mouse.DX = 0
+	w.Mouse.DY = 0
+	w.isCursorLocked = false
+}
+
+func (w *Window) LockCursorAt(x, y uint32) {
+	if w.isRawMouseEnabled {
+		w.lockCursor(int(x), int(y))
+	}
+	w.setCursorPosition(int(x), int(y))
+	w.Mouse.TeleportTo(matrix.Float(x), matrix.Float(y), matrix.Float(w.width), matrix.Float(w.height))
+	w.Mouse.DX = 0
+	w.Mouse.DY = 0
+	w.isCursorLocked = true
+	w.lockX = x
+	w.lockY = y
+}
+
+func (w *Window) LockCursor() {
+	pos := w.Cursor.ScreenPosition()
+	if w.isRawMouseEnabled {
+		w.lockCursor(int(pos.X()), int(pos.Y()))
+	}
+	w.Mouse.DX = 0
+	w.Mouse.DY = 0
+	w.isCursorLocked = true
+	w.lockX = uint32(pos.X())
+	w.lockY = uint32(pos.Y())
+}
+
+func (w *Window) LockCursorCenter() {
+	w.LockCursorAt(uint32(w.width/2), uint32(w.height/2))
+}
+
+func (w *Window) IsCursorLocked() bool {
+	return w.isCursorLocked
 }
 
 func (w *Window) SetFullscreen() {
@@ -470,12 +514,12 @@ func (w *Window) Center() (x int, y int) {
 
 func (w *Window) OpenFileDialog(startPath string, extensions []filesystem.DialogExtension, ok func(path string), cancel func()) error {
 	debug.Assert(ok != nil, "OpenFileDialog requires a non-nil ok callback")
-	w.disableRawMouse()
+	w.DisableRawMouseInput()
 	return filesystem.OpenFileDialogWindow(startPath, extensions, func(path string) {
-		w.enableRawMouse()
+		w.EnableRawMouseInput()
 		ok(path)
 	}, func() {
-		w.enableRawMouse()
+		w.EnableRawMouseInput()
 		if cancel != nil {
 			cancel()
 		}
@@ -484,20 +528,41 @@ func (w *Window) OpenFileDialog(startPath string, extensions []filesystem.Dialog
 
 func (w *Window) SaveFileDialog(startPath string, fileName string, extensions []filesystem.DialogExtension, ok func(path string), cancel func()) error {
 	debug.Assert(ok != nil, "SaveFileDialog requires a non-nil ok callback")
-	w.disableRawMouse()
+	w.DisableRawMouseInput()
 	return filesystem.OpenSaveFileDialogWindow(startPath, fileName, extensions, func(path string) {
-		w.enableRawMouse()
+		w.EnableRawMouseInput()
 		ok(path)
 	}, func() {
-		w.enableRawMouse()
+		w.EnableRawMouseInput()
 		if cancel != nil {
 			cancel()
 		}
 	}, w.handle)
 }
 
-func (w *Window) EnableRawMouseInput()  { w.enableRawMouse() }
-func (w *Window) DisableRawMouseInput() { w.disableRawMouse() }
+func (w *Window) EnableRawMouseInput() {
+	w.enableRawMouse()
+	if w.isCursorLocked {
+		w.lockCursor(int(w.lockX), int(w.lockY))
+	}
+	w.Mouse.DX = 0
+	w.Mouse.DY = 0
+	w.isRawMouseEnabled = true
+}
+
+func (w *Window) DisableRawMouseInput() {
+	w.disableRawMouse()
+	if w.isCursorLocked {
+		w.unlockCursor()
+	}
+	w.Mouse.DX = 0
+	w.Mouse.DY = 0
+	w.isRawMouseEnabled = false
+}
+
+func (w *Window) IsRawMouseEnabled() bool {
+	return w.isRawMouseEnabled
+}
 
 func (w *Window) SetTitle(name string) { w.setTitle(name) }
 
@@ -515,8 +580,6 @@ func (w *Window) SetIcon(img image.Image) {
 	}
 	w.setIcon(img)
 }
-
-func (w *Window) SetCursorPosition(x, y int) { w.setCursorPosition(x, y) }
 
 // ReadApplicationAsset will read an asset bound to the application. This is
 // typically only useful on mobile platforms like Android. Platforms like Linux,
@@ -575,7 +638,8 @@ func (w *Window) processWindowActivityEvent(evt *WindowActivityEvent) {
 
 func (w *Window) processMouseMoveEvent(evt *MouseMoveWindowEvent) {
 	defer tracing.NewRegion("Window.processMouseMoveEvent").End()
-	w.Mouse.SetPosition(float32(evt.x), float32(evt.y), float32(w.width), float32(w.height))
+	// slog.Info(fmt.Sprintf("[%d, %d]", evt.x, evt.y))
+	w.Mouse.MoveTo(float32(evt.x), float32(evt.y), float32(w.width), float32(w.height))
 	UpdateDragData(w, int(evt.x), int(evt.y))
 }
 
@@ -705,7 +769,7 @@ func (w *Window) removeFromActiveWindows() {
 
 func (w *Window) becameInactive() {
 	defer tracing.NewRegion("Window.becameInactive").End()
-	w.disableRawMouse()
+	w.DisableRawMouseInput()
 	w.Keyboard.Reset()
 	w.Mouse.Reset()
 	w.Touch.Reset()
@@ -727,7 +791,7 @@ func (w *Window) becameActive() {
 	if idx >= 0 {
 		klib.SliceMove(activeWindows, idx, 0)
 	}
-	w.enableRawMouse()
+	w.EnableRawMouseInput()
 	w.OnActivate.Execute()
 }
 

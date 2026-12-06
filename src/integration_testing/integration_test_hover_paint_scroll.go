@@ -47,7 +47,7 @@ func IntegrationTestHoverPaintScroll(host *engine.Host) {
 	})
 	host.RunAfterFrames(14, func() {
 		pos := target.UI.Entity().Transform.WorldPosition()
-		host.Window.Mouse.SetPosition(
+		host.Window.Mouse.MoveTo(
 			float32(pos.X())+float32(host.Window.Width())*0.5,
 			float32(host.Window.Height())*0.5-float32(pos.Y()),
 			float32(host.Window.Width()), float32(host.Window.Height()),

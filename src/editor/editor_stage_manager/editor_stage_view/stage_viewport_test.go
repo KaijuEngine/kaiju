@@ -55,7 +55,7 @@ func TestStageViewDetectsCameraPanStartInsideViewport(t *testing.T) {
 	t.Parallel()
 
 	window := &windowing.Window{Mouse: hid.NewMouse()}
-	window.Mouse.SetPosition(50, 50, 200, 100)
+	window.Mouse.MoveTo(50, 50, 200, 100)
 	window.Mouse.SetDown(hid.MouseButtonMiddle)
 	view := StageView{
 		host:     &engine.Host{Window: window},

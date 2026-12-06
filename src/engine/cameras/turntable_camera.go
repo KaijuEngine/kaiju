@@ -121,8 +121,8 @@ func (c *TurntableCamera) Orbit(delta matrix.Vec3) {
 
 func (c *TurntableCamera) FlyRotate(yawDelta, pitchDelta float32) {
 	defer tracing.NewRegion("TurntableCamera.FlyRotate").End()
-	c.yaw += matrix.Deg2Rad(yawDelta)
-	c.pitch += matrix.Deg2Rad(pitchDelta)
+	c.yaw += yawDelta
+	c.pitch += pitchDelta
 	const maxPitch = 89.0 * matrix.DegToRadVal
 	const minPitch = -89.0 * matrix.DegToRadVal
 	if c.pitch > maxPitch {

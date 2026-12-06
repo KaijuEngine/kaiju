@@ -215,7 +215,7 @@ func (c *inputCommand) apply(d *driver) {
 		case actionMouseMove:
 			lx, ly, _ := convert(*a.X, *a.Y)
 			f := cursor
-			schedule(f, func() { host.Window.Mouse.SetPosition(lx, ly, fwinW, fwinH) })
+			schedule(f, func() { host.Window.Mouse.MoveTo(lx, ly, fwinW, fwinH) })
 			cursor = f + 1
 		case actionMouseDown, actionMouseUp:
 			btn, _ := lookupButton(a.Button)
@@ -224,7 +224,7 @@ func (c *inputCommand) apply(d *driver) {
 			f := cursor
 			schedule(f, func() {
 				if hasPos {
-					host.Window.Mouse.SetPosition(lx, ly, fwinW, fwinH)
+					host.Window.Mouse.MoveTo(lx, ly, fwinW, fwinH)
 				}
 				if down {
 					host.Window.Mouse.SetDown(btn)
@@ -240,7 +240,7 @@ func (c *inputCommand) apply(d *driver) {
 			f := cursor
 			schedule(f, func() {
 				if hasPos {
-					host.Window.Mouse.SetPosition(lx, ly, fwinW, fwinH)
+					host.Window.Mouse.MoveTo(lx, ly, fwinW, fwinH)
 				}
 				host.Window.Mouse.SetDown(btn)
 			})
@@ -252,7 +252,7 @@ func (c *inputCommand) apply(d *driver) {
 			f := cursor
 			schedule(f, func() {
 				if hasPos {
-					host.Window.Mouse.SetPosition(lx, ly, fwinW, fwinH)
+					host.Window.Mouse.MoveTo(lx, ly, fwinW, fwinH)
 				}
 				host.Window.Mouse.SetScroll(dx, dy)
 			})

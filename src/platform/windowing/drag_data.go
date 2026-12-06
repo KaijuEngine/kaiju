@@ -43,7 +43,7 @@ func UpdateDragData(sender *Window, x, y int) {
 			if !w.Mouse.Held(hid.MouseButtonLeft) {
 				w.Mouse.ForceHeld(hid.MouseButtonLeft)
 			}
-			w.Mouse.SetPosition(float32(lx), float32(ly),
+			w.Mouse.TeleportTo(float32(lx), float32(ly),
 				float32(w.width), float32(w.height))
 		}
 	}
@@ -59,7 +59,7 @@ func UpdateDragDrop(sender *Window, x, y int) {
 			w.requestSync()
 			<-w.windowSync
 			lx, ly := w.ToLocalPosition(sx, sy)
-			w.Mouse.SetPosition(float32(lx), float32(ly),
+			w.Mouse.TeleportTo(float32(lx), float32(ly),
 				float32(w.width), float32(w.height))
 			w.Mouse.SetUp(hid.MouseButtonLeft)
 			w.windowSync <- struct{}{}
