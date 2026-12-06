@@ -64,6 +64,7 @@ type Window struct {
 	titleBarMode             TitleBarMode
 	syncRequest              bool
 	isClosed                 bool
+	isFocused                bool
 	isDestroyed              bool
 	isCrashed                bool
 	fatalFromNativeAPI       bool
@@ -243,7 +244,7 @@ func (w *Window) EndUpdate() {
 			SetDragData(nil)
 		}
 	}
-	if w.isCursorLocked {
+	if w.isCursorLocked && w.isFocused && !w.isClosed {
 		w.SetCursorPosition(w.lockX, w.lockY)
 	}
 }
@@ -769,6 +770,9 @@ func (w *Window) removeFromActiveWindows() {
 
 func (w *Window) becameInactive() {
 	defer tracing.NewRegion("Window.becameInactive").End()
+	if w.isCursorLocked {
+		w.unlockCursor()
+	}
 	w.DisableRawMouseInput()
 	w.Keyboard.Reset()
 	w.Mouse.Reset()
@@ -776,6 +780,7 @@ func (w *Window) becameInactive() {
 	w.Stylus.Reset()
 	w.Controller.Reset()
 	w.OnDeactivate.Execute()
+	w.isFocused = false
 }
 
 func (w *Window) becameActive() {
@@ -792,7 +797,15 @@ func (w *Window) becameActive() {
 		klib.SliceMove(activeWindows, idx, 0)
 	}
 	w.EnableRawMouseInput()
+	if w.isCursorLocked {
+		w.lockCursor(int(w.lockX), int(w.lockY))
+	}
 	w.OnActivate.Execute()
+	w.isFocused = true
+}
+
+func (w *Window) IsFocused() bool {
+	return w.isFocused
 }
 
 func goProcessEventsCommon(goWindow uint64, events unsafe.Pointer, eventCount uint32) {

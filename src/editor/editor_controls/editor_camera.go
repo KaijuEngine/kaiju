@@ -258,26 +258,6 @@ func (e *EditorCamera) OnWindowResize() {
 func (e *EditorCamera) Update(host *engine.Host, delta float64) (changed bool) {
 	defer tracing.NewRegion("EditorCamera.Update").End()
 
-	if host.Window.Keyboard.KeyDown(hid.KeyboardKeyU) {
-		if host.Window.IsCursorLocked() {
-			slog.Info("CURSOR UNLOCKED")
-			host.Window.UnlockCursor()
-		} else {
-			slog.Info("CURSOR LOCKED")
-			host.Window.LockCursor()
-		}
-	}
-
-	if host.Window.Keyboard.KeyDown(hid.KeyboardKeyO) {
-		if host.Window.IsRawMouseEnabled() {
-			slog.Info("RAW MOUSE OFF")
-			host.Window.DisableRawMouseInput()
-		} else {
-			slog.Info("RAW MOUSE ON")
-			host.Window.EnableRawMouseInput()
-		}
-	}
-
 	switch e.mode {
 	case EditorCameraMode3d:
 		win := host.Window

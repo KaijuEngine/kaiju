@@ -91,23 +91,6 @@ func (m *Mouse) MoveTo(x, y, windowWidth, windowHeight float32) {
 	m.CY = windowHeight/2.0 - y
 }
 
-// Move offsets the current cursor position by the given delta.
-// This method is to be called as a direct result of user input.
-func (m *Mouse) Move(dx, dy, windowWidth, windowHeight float32) {
-	if matrix.Abs(dx) <= 0.001 && matrix.Abs(dy) <= 0.001 {
-		return
-	}
-	m.DX -= dx
-	m.DY -= dy
-	m.moved = true
-	m.SX += dx
-	m.SY += dy
-	m.X = m.SX
-	m.Y = windowHeight - m.SY
-	m.CX = m.SX - windowWidth/2.0
-	m.CY = windowHeight/2.0 - m.SY
-}
-
 // Teleport allows manupulation of the mouse cursor in a way that isn't strictly
 // tied to mouse movement. Teleport, unlike MoveTo, doesn't track mouse deltas.
 // and won't flag the cursor as having moved for this frame.
@@ -200,6 +183,8 @@ func (m *Mouse) SetScroll(x, y float32) {
 }
 
 func (m *Mouse) Reset() {
+	m.DX = 0
+	m.DY = 0
 	for i := 0; i < MouseButtonLast; i++ {
 		if m.buttonStates[i] == MousePress || m.buttonStates[i] == MouseRepeat {
 			m.buttonStates[i] = MouseRelease
