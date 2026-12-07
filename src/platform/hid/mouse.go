@@ -95,14 +95,15 @@ func (m *Mouse) MoveTo(x, y, windowWidth, windowHeight float32) {
 // tied to mouse movement. Teleport, unlike MoveTo, doesn't track mouse deltas.
 // and won't flag the cursor as having moved for this frame.
 func (m *Mouse) TeleportTo(x, y, windowWidth, windowHeight float32) {
-	if m.SX != x || m.SY != y {
-		m.X = x
-		m.Y = windowHeight - y
-		m.SX = x
-		m.SY = y
-		m.CX = x - windowWidth/2.0
-		m.CY = windowHeight/2.0 - y
+	if m.SX == x && m.SY == y {
+		return
 	}
+	m.X = x
+	m.Y = windowHeight - y
+	m.SX = x
+	m.SY = y
+	m.CX = x - windowWidth/2.0
+	m.CY = windowHeight/2.0 - y
 }
 
 func (m *Mouse) SetDown(index int) {
