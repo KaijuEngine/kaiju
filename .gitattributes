@@ -4,3 +4,6 @@
 *.renderpass linguist-detectable=false
 *.shaderpipeline linguist-detectable=false
 src/engine/ui/markup/css/testdata/nes.min.css text eol=lf
+src/integration_testing/html/**/*.txt text eol=lf
+src/integration_testing/html/**/*.html text eol=lf
+src/integration_testing/html/**/*.json text eol=lf

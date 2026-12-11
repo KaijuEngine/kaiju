@@ -27,6 +27,7 @@ func TestDialogButtonCommands(t *testing.T) {
 	var sheet style.StyleSheet
 	sheet.Add("dialog{display:block}dialog:not([open]){display:none}", style.OriginUserAgent, "")
 	sheet.Add("button:focus{opacity:.5}", style.OriginAuthor, "")
+	sheet.Add("dialog[open]{position:fixed;inset:0;margin:auto;width:288px;height:168px}", style.OriginAuthor, "")
 	doc.SetupStyle(sheet, host, Stylizer{})
 	get := func(id string) *document.Element {
 		t.Helper()
@@ -66,6 +67,9 @@ func TestDialogButtonCommands(t *testing.T) {
 			t.Fatal("show-modal failed to open the dialog and focus its first button")
 		}
 		settle()
+		if offset := dialog.UI.Layout().InnerOffset(); offset.Left() != 0 || offset.Top() != 0 {
+			t.Fatalf("modal centering retained an extra CSS inset: %v", offset)
+		}
 		if opener.UIPanel.CSSOpacity() != 1 || get("close").UIPanel.CSSOpacity() != .5 {
 			t.Fatal("the :focus styles do not reflect the modal focus transfer")
 		}

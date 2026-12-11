@@ -1,0 +1,1237 @@
+{
+  "schema": 1,
+  "stylesheet": "engine/ui/markup/css/testdata/nes.min.css",
+  "stylesheetSHA256": "566f9d53f7d651de7069d37ff056bd701752713054afa580a9bd9e9e9864e2d3",
+  "font": {
+    "family": "Press Start 2P",
+    "source": "integration_testing/html/fonts/PressStart2P-Regular.ttf",
+    "license": "integration_testing/html/nes/OFL-PressStart2P.txt",
+    "licenseSHA256": "705960c3281a5765ecc0b59bd4ed7ca59eed165748076bc2fc3e8fdbfeb944b0",
+    "sha256": "034c77f1f05ec89421e4a63f0e3a4ca1ecf852cc6d2bf611f126f275728e017d"
+  },
+  "capabilities": "kaiju-nes-chromium-v1",
+  "cases": [
+    {
+      "id": "motion-geometry",
+      "html": "integration_testing/html/nes/primitives/motion.html",
+      "width": 500,
+      "height": 320,
+      "dpr": 1,
+      "clockMs": 500,
+      "actions": [],
+      "measure": ["meter", "clip", "child"],
+      "reference": "references/motion-geometry.png"
+    },
+    {
+      "id": "buttons-default",
+      "html": "integration_testing/html/nes/buttons.html",
+      "width": 900,
+      "height": 700,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "default",
+        "primary",
+        "success",
+        "warning",
+        "error",
+        "disabled",
+        "container",
+        "title",
+        "message"
+      ],
+      "reference": "references/buttons-default.png"
+    },
+    {
+      "id": "containers-default",
+      "html": "integration_testing/html/nes/containers.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "probe"
+      ],
+      "reference": "references/containers-default.png"
+    },
+    {
+      "id": "balloons-default",
+      "html": "integration_testing/html/nes/balloons.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "probe"
+      ],
+      "reference": "references/balloons-default.png"
+    },
+    {
+      "id": "badges-default",
+      "html": "integration_testing/html/nes/badges.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "probe"
+      ],
+      "reference": "references/badges-default.png"
+    },
+    {
+      "id": "fields-default",
+      "html": "integration_testing/html/nes/fields.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "probe",
+        "field",
+        "input0",
+        "input1"
+      ],
+      "reference": "references/fields-default.png"
+    },
+    {
+      "id": "checks-default",
+      "html": "integration_testing/html/nes/checks.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "probe",
+        "check0",
+        "check1",
+        "radio0",
+        "radio1"
+      ],
+      "reference": "references/checks-default.png"
+    },
+    {
+      "id": "selects-default",
+      "html": "integration_testing/html/nes/selects.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "probe",
+        "select0",
+        "select1"
+      ],
+      "reference": "references/selects-default.png"
+    },
+    {
+      "id": "progress-default",
+      "html": "integration_testing/html/nes/progress.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "probe"
+      ],
+      "reference": "references/progress-default.png"
+    },
+    {
+      "id": "tables-default",
+      "html": "integration_testing/html/nes/tables.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "probe"
+      ],
+      "reference": "references/tables-default.png"
+    },
+    {
+      "id": "lists-default",
+      "html": "integration_testing/html/nes/lists.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "probe"
+      ],
+      "reference": "references/lists-default.png"
+    },
+    {
+      "id": "text-default",
+      "html": "integration_testing/html/nes/text.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "probe"
+      ],
+      "reference": "references/text-default.png"
+    },
+    {
+      "id": "avatars-default",
+      "html": "integration_testing/html/nes/avatars.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "probe"
+      ],
+      "reference": "references/avatars-default.png"
+    },
+    {
+      "id": "icons-default",
+      "html": "integration_testing/html/nes/icons.html",
+      "width": 1400,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "probe"
+      ],
+      "reference": "references/icons-default.png"
+    },
+    {
+      "id": "characters-default",
+      "html": "integration_testing/html/nes/characters.html",
+      "width": 1400,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "probe"
+      ],
+      "reference": "references/characters-default.png"
+    },
+    {
+      "id": "dialogs-default",
+      "html": "integration_testing/html/nes/dialogs.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "probe",
+        "closed",
+        "dialog3"
+      ],
+      "reference": "references/dialogs-default.png"
+    },
+    {
+      "id": "primitives-paint-default",
+      "html": "integration_testing/html/nes/primitives/paint.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "probe"
+      ],
+      "reference": "references/primitives-paint-default.png"
+    },
+    {
+      "id": "primitives-layout-default",
+      "html": "integration_testing/html/nes/primitives/layout.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "probe"
+      ],
+      "reference": "references/primitives-layout-default.png"
+    },
+    {
+      "id": "primitives-cursors-default",
+      "html": "integration_testing/html/nes/primitives/cursors.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "probe"
+      ],
+      "reference": "references/primitives-cursors-default.png"
+    },
+    {
+      "id": "buttons-primary-hover",
+      "html": "integration_testing/html/nes/buttons.html",
+      "width": 900,
+      "height": 700,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "hover",
+          "target": "primary"
+        }
+      ],
+      "measure": [
+        "primary"
+      ],
+      "reference": "references/buttons-primary-hover.png"
+    },
+    {
+      "id": "buttons-primary-focus",
+      "html": "integration_testing/html/nes/buttons.html",
+      "width": 900,
+      "height": 700,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "focus",
+          "target": "primary"
+        }
+      ],
+      "measure": [
+        "primary"
+      ],
+      "reference": "references/buttons-primary-focus.png"
+    },
+    {
+      "id": "buttons-primary-active",
+      "html": "integration_testing/html/nes/buttons.html",
+      "width": 900,
+      "height": 700,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "down",
+          "target": "primary"
+        }
+      ],
+      "measure": [
+        "primary"
+      ],
+      "reference": "references/buttons-primary-active.png"
+    },
+    {
+      "id": "buttons-primary-hover-focus",
+      "html": "integration_testing/html/nes/buttons.html",
+      "width": 900,
+      "height": 700,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "hover",
+          "target": "primary"
+        },
+        {
+          "op": "focus",
+          "target": "primary"
+        }
+      ],
+      "measure": [
+        "primary"
+      ],
+      "reference": "references/buttons-primary-hover-focus.png"
+    },
+    {
+      "id": "fields-inline-767",
+      "html": "integration_testing/html/nes/fields.html",
+      "width": 767,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "probe",
+        "field"
+      ],
+      "reference": "references/fields-inline-767.png"
+    },
+    {
+      "id": "fields-inline-768",
+      "html": "integration_testing/html/nes/fields.html",
+      "width": 768,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "probe",
+        "field"
+      ],
+      "reference": "references/fields-inline-768.png"
+    },
+    {
+      "id": "fields-inline-769",
+      "html": "integration_testing/html/nes/fields.html",
+      "width": 769,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "probe",
+        "field"
+      ],
+      "reference": "references/fields-inline-769.png"
+    },
+    {
+      "id": "checks-toggle",
+      "html": "integration_testing/html/nes/checks.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "set-checked",
+          "target": "check0",
+          "value": true
+        },
+        {
+          "op": "focus",
+          "target": "check0"
+        }
+      ],
+      "measure": [
+        "probe",
+        "check0"
+      ],
+      "reference": "references/checks-toggle.png"
+    },
+    {
+      "id": "dialogs-modal",
+      "html": "integration_testing/html/nes/dialogs.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "dialog-open",
+          "target": "modal",
+          "value": "modal"
+        }
+      ],
+      "measure": [
+        "modal"
+      ],
+      "reference": "references/dialogs-modal.png"
+    },
+    {
+      "id": "progress-changed",
+      "html": "integration_testing/html/nes/progress.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "set-value",
+          "target": "progress0",
+          "value": 50
+        }
+      ],
+      "measure": [
+        "progress0"
+      ],
+      "reference": "references/progress-changed.png"
+    },
+    {
+      "id": "selects-valid",
+      "html": "integration_testing/html/nes/selects.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "set-value",
+          "target": "select0",
+          "value": "a"
+        }
+      ],
+      "measure": [
+        "select0"
+      ],
+      "reference": "references/selects-valid.png"
+    },
+    {
+      "id": "characters-wave-249",
+      "html": "integration_testing/html/nes/characters.html",
+      "width": 1400,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 249,
+      "actions": [],
+      "measure": [
+        "animated"
+      ],
+      "reference": "references/characters-wave-249.png"
+    },
+    {
+      "id": "characters-wave-250",
+      "html": "integration_testing/html/nes/characters.html",
+      "width": 1400,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 250,
+      "actions": [],
+      "measure": [
+        "animated"
+      ],
+      "reference": "references/characters-wave-250.png"
+    },
+    {
+      "id": "characters-wave-499",
+      "html": "integration_testing/html/nes/characters.html",
+      "width": 1400,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 499,
+      "actions": [],
+      "measure": [
+        "animated"
+      ],
+      "reference": "references/characters-wave-499.png"
+    },
+    {
+      "id": "characters-wave-500",
+      "html": "integration_testing/html/nes/characters.html",
+      "width": 1400,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 500,
+      "actions": [],
+      "measure": [
+        "animated"
+      ],
+      "reference": "references/characters-wave-500.png"
+    },
+    {
+      "id": "characters-wave-999",
+      "html": "integration_testing/html/nes/characters.html",
+      "width": 1400,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 999,
+      "actions": [],
+      "measure": [
+        "animated"
+      ],
+      "reference": "references/characters-wave-999.png"
+    },
+    {
+      "id": "characters-wave-1000",
+      "html": "integration_testing/html/nes/characters.html",
+      "width": 1400,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 1000,
+      "actions": [],
+      "measure": [
+        "animated"
+      ],
+      "reference": "references/characters-wave-1000.png"
+    },
+    {
+      "id": "buttons-dpr2",
+      "html": "integration_testing/html/nes/buttons.html",
+      "width": 900,
+      "height": 700,
+      "dpr": 2,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "default",
+        "primary",
+        "success",
+        "warning",
+        "error",
+        "disabled",
+        "container",
+        "title",
+        "message"
+      ],
+      "reference": "references/buttons-dpr2.png"
+    },
+    {
+      "id": "progress-scroll-800",
+      "html": "integration_testing/html/nes/progress.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "scroll",
+          "target": "viewport",
+          "y": 800
+        }
+      ],
+      "measure": [
+        "probe"
+      ],
+      "reference": "references/progress-scroll-800.png"
+    },
+    {
+      "id": "progress-scroll-1600",
+      "html": "integration_testing/html/nes/progress.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "scroll",
+          "target": "viewport",
+          "y": 1600
+        }
+      ],
+      "measure": [
+        "probe"
+      ],
+      "reference": "references/progress-scroll-1600.png"
+    },
+    {
+      "id": "icons-scroll-800",
+      "html": "integration_testing/html/nes/icons.html",
+      "width": 1400,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "scroll",
+          "target": "viewport",
+          "y": 800
+        }
+      ],
+      "measure": [
+        "probe"
+      ],
+      "reference": "references/icons-scroll-800.png"
+    },
+    {
+      "id": "icons-scroll-1600",
+      "html": "integration_testing/html/nes/icons.html",
+      "width": 1400,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "scroll",
+          "target": "viewport",
+          "y": 1600
+        }
+      ],
+      "measure": [
+        "probe"
+      ],
+      "reference": "references/icons-scroll-1600.png"
+    },
+    {
+      "id": "tables-scroll-800",
+      "html": "integration_testing/html/nes/tables.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "scroll",
+          "target": "viewport",
+          "y": 800
+        }
+      ],
+      "measure": [
+        "probe"
+      ],
+      "reference": "references/tables-scroll-800.png"
+    },
+    {
+      "id": "containers-scroll-800",
+      "html": "integration_testing/html/nes/containers.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "scroll",
+          "target": "viewport",
+          "y": 800
+        }
+      ],
+      "measure": [
+        "probe"
+      ],
+      "reference": "references/containers-scroll-800.png"
+    },
+    {
+      "id": "fields-scroll-800",
+      "html": "integration_testing/html/nes/fields.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "scroll",
+          "target": "viewport",
+          "y": 800
+        }
+      ],
+      "measure": [
+        "probe"
+      ],
+      "reference": "references/fields-scroll-800.png"
+    },
+    {
+      "id": "checks-blink-499",
+      "html": "integration_testing/html/nes/checks.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 499,
+      "actions": [
+        {
+          "op": "set-checked",
+          "target": "radio0",
+          "value": true
+        },
+        {
+          "op": "focus",
+          "target": "radio0"
+        }
+      ],
+      "measure": [
+        "probe",
+        "radio0"
+      ],
+      "reference": "references/checks-blink-499.png"
+    },
+    {
+      "id": "checks-blink-500",
+      "html": "integration_testing/html/nes/checks.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 500,
+      "actions": [
+        {
+          "op": "set-checked",
+          "target": "radio0",
+          "value": true
+        },
+        {
+          "op": "focus",
+          "target": "radio0"
+        }
+      ],
+      "measure": [
+        "probe",
+        "radio0"
+      ],
+      "reference": "references/checks-blink-500.png"
+    },
+    {
+      "id": "opacity-overlap",
+      "html": "integration_testing/html/nes/compositing.html",
+      "width": 900,
+      "height": 700,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "group",
+        "second",
+        "nested"
+      ],
+      "reference": "references/opacity-overlap.png"
+    },
+    {
+      "id": "badge-variants",
+      "html": "integration_testing/html/nes/badge-variants.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "badge-0-is-success-0",
+        "badge-1-is-error-1"
+      ],
+      "reference": "references/badge-variants.png"
+    },
+    {
+      "id": "reset-screen",
+      "html": "integration_testing/html/nes/reset.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": [
+        "reset",
+        "link",
+        "search"
+      ],
+      "reference": "references/reset-screen.png"
+    },
+    {
+      "id": "buttons-default-hover",
+      "html": "integration_testing/html/nes/buttons.html",
+      "width": 900,
+      "height": 700,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "hover",
+          "target": "default"
+        }
+      ],
+      "measure": [
+        "default"
+      ],
+      "reference": "references/buttons-default-hover.png"
+    },
+    {
+      "id": "buttons-default-focus",
+      "html": "integration_testing/html/nes/buttons.html",
+      "width": 900,
+      "height": 700,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "focus",
+          "target": "default"
+        }
+      ],
+      "measure": [
+        "default"
+      ],
+      "reference": "references/buttons-default-focus.png"
+    },
+    {
+      "id": "buttons-default-active",
+      "html": "integration_testing/html/nes/buttons.html",
+      "width": 900,
+      "height": 700,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "hover",
+          "target": "default"
+        },
+        {
+          "op": "down",
+          "target": "default"
+        }
+      ],
+      "measure": [
+        "default"
+      ],
+      "reference": "references/buttons-default-active.png"
+    },
+    {
+      "id": "buttons-success-hover",
+      "html": "integration_testing/html/nes/buttons.html",
+      "width": 900,
+      "height": 700,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "hover",
+          "target": "success"
+        }
+      ],
+      "measure": [
+        "success"
+      ],
+      "reference": "references/buttons-success-hover.png"
+    },
+    {
+      "id": "buttons-success-focus",
+      "html": "integration_testing/html/nes/buttons.html",
+      "width": 900,
+      "height": 700,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "focus",
+          "target": "success"
+        }
+      ],
+      "measure": [
+        "success"
+      ],
+      "reference": "references/buttons-success-focus.png"
+    },
+    {
+      "id": "buttons-success-active",
+      "html": "integration_testing/html/nes/buttons.html",
+      "width": 900,
+      "height": 700,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "hover",
+          "target": "success"
+        },
+        {
+          "op": "down",
+          "target": "success"
+        }
+      ],
+      "measure": [
+        "success"
+      ],
+      "reference": "references/buttons-success-active.png"
+    },
+    {
+      "id": "buttons-warning-hover",
+      "html": "integration_testing/html/nes/buttons.html",
+      "width": 900,
+      "height": 700,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "hover",
+          "target": "warning"
+        }
+      ],
+      "measure": [
+        "warning"
+      ],
+      "reference": "references/buttons-warning-hover.png"
+    },
+    {
+      "id": "buttons-warning-focus",
+      "html": "integration_testing/html/nes/buttons.html",
+      "width": 900,
+      "height": 700,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "focus",
+          "target": "warning"
+        }
+      ],
+      "measure": [
+        "warning"
+      ],
+      "reference": "references/buttons-warning-focus.png"
+    },
+    {
+      "id": "buttons-warning-active",
+      "html": "integration_testing/html/nes/buttons.html",
+      "width": 900,
+      "height": 700,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "hover",
+          "target": "warning"
+        },
+        {
+          "op": "down",
+          "target": "warning"
+        }
+      ],
+      "measure": [
+        "warning"
+      ],
+      "reference": "references/buttons-warning-active.png"
+    },
+    {
+      "id": "buttons-error-hover",
+      "html": "integration_testing/html/nes/buttons.html",
+      "width": 900,
+      "height": 700,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "hover",
+          "target": "error"
+        }
+      ],
+      "measure": [
+        "error"
+      ],
+      "reference": "references/buttons-error-hover.png"
+    },
+    {
+      "id": "buttons-error-focus",
+      "html": "integration_testing/html/nes/buttons.html",
+      "width": 900,
+      "height": 700,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "focus",
+          "target": "error"
+        }
+      ],
+      "measure": [
+        "error"
+      ],
+      "reference": "references/buttons-error-focus.png"
+    },
+    {
+      "id": "buttons-error-active",
+      "html": "integration_testing/html/nes/buttons.html",
+      "width": 900,
+      "height": 700,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "hover",
+          "target": "error"
+        },
+        {
+          "op": "down",
+          "target": "error"
+        }
+      ],
+      "measure": [
+        "error"
+      ],
+      "reference": "references/buttons-error-active.png"
+    },
+    {
+      "id": "radio0-checked-focus",
+      "html": "integration_testing/html/nes/checks.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "set-checked",
+          "target": "radio0",
+          "value": true
+        },
+        {
+          "op": "focus",
+          "target": "radio0"
+        }
+      ],
+      "measure": [
+        "radio0"
+      ],
+      "reference": "references/radio0-checked-focus.png"
+    },
+    {
+      "id": "radio2-checked-focus",
+      "html": "integration_testing/html/nes/checks.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "set-checked",
+          "target": "radio2",
+          "value": true
+        },
+        {
+          "op": "focus",
+          "target": "radio2"
+        }
+      ],
+      "measure": [
+        "radio2"
+      ],
+      "reference": "references/radio2-checked-focus.png"
+    },
+    {
+      "id": "check2-checked-focus",
+      "html": "integration_testing/html/nes/checks.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "set-checked",
+          "target": "check2",
+          "value": true
+        },
+        {
+          "op": "focus",
+          "target": "check2"
+        }
+      ],
+      "measure": [
+        "check2"
+      ],
+      "reference": "references/check2-checked-focus.png"
+    },
+    {
+      "id": "reset-link-hover",
+      "html": "integration_testing/html/nes/reset.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "hover",
+          "target": "link"
+        }
+      ],
+      "measure": [
+        "link"
+      ],
+      "reference": "references/reset-link-hover.png"
+    },
+    {
+      "id": "reset-bare-focus",
+      "html": "integration_testing/html/nes/reset.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "focus",
+          "target": "bare"
+        }
+      ],
+      "measure": [
+        "bare"
+      ],
+      "reference": "references/reset-bare-focus.png"
+    },
+    {
+      "id": "fields-resize-767-to-769",
+      "html": "integration_testing/html/nes/fields.html",
+      "width": 767,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "resize",
+          "width": 769,
+          "height": 900
+        }
+      ],
+      "measure": [
+        "probe",
+        "field"
+      ],
+      "reference": "references/fields-resize-767-to-769.png"
+    },
+    {
+      "id": "dialog-escape",
+      "html": "integration_testing/html/nes/dialogs.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "dialog-open",
+          "target": "modal",
+          "value": "modal"
+        },
+        {
+          "op": "key",
+          "key": "Escape"
+        }
+      ],
+      "measure": [
+        "modal",
+        "probe"
+      ],
+      "reference": "references/dialog-escape.png"
+    },
+    {
+      "id": "reset-anchor-hover",
+      "html": "integration_testing/html/nes/reset.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "hover",
+          "target": "plain-link"
+        }
+      ],
+      "measure": [
+        "plain-link"
+      ],
+      "reference": "references/reset-anchor-hover.png"
+    },
+    {
+      "id": "reset-button-focus",
+      "html": "integration_testing/html/nes/reset.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "focus",
+          "target": "plain-button"
+        }
+      ],
+      "measure": [
+        "plain-button"
+      ],
+      "reference": "references/reset-button-focus.png"
+    },
+    {
+      "id": "check-unchecked-focus",
+      "html": "integration_testing/html/nes/checks.html",
+      "width": 1100,
+      "height": 900,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "focus",
+          "target": "check0"
+        }
+      ],
+      "measure": [
+        "check0"
+      ],
+      "reference": "references/check-unchecked-focus.png"
+    }
+  ]
+}

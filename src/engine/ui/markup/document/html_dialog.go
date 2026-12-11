@@ -145,6 +145,8 @@ func (e *Element) layoutDialog() {
 		e.UI.Layout().SetPositioning(ui.PositioningFixed)
 		size := e.UI.Layout().PixelSize()
 		e.UI.Layout().SetRowLayoutOffset(matrix.Vec2{})
+		// Top-layer centering replaces the CSS offsets from the original containing block.
+		e.UI.Layout().SetInnerOffset(0, 0, 0, 0)
 		e.UI.Layout().SetOffset((float32(w.Width())-size.X())/2, (float32(w.Height())-size.Y())/2)
 	}
 }

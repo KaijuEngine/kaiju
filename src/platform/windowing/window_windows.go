@@ -21,6 +21,7 @@ import (
 
 /*
 #cgo LDFLAGS: -lgdi32 -lXInput -ldwmapi
+#cgo uiconform CFLAGS: -DKAIJU_UICONFORM
 #cgo noescape get_toggle_key_state
 #cgo noescape window_main
 #cgo noescape window_show

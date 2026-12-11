@@ -8,6 +8,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
 )
 
 func cssNumber(n float32) string { return strconv.FormatFloat(float64(n), 'g', 6, 32) }
@@ -81,13 +82,18 @@ func (e *Element) cssValues(key string, inherit bool) style.Values {
 	return nil
 }
 
-// RenderMetrics reads layout and paint state after a submitted frame. Generated
+// RenderMetrics reports a submitted frame in CSS pixels. The viewport arguments
+// and paint transforms are in physical pixels, including at DPR 2. Generated
 // boxes stay under the authored owner in the diagnostic tree.
 func (e *Element) RenderMetrics(w, h int) map[string]any {
 	p := e.UIPanel
+	scale := rendering.UIScale
 	m := e.UI.PaintModel()
 	width, height := matrix.Abs(m[0])+matrix.Abs(m[4]), matrix.Abs(m[1])+matrix.Abs(m[5])
 	rect := map[string]float32{"x": float32(w)/2 + m[12] - width/2, "y": float32(h)/2 - m[13] - height/2, "width": width, "height": height}
+	for k, v := range rect {
+		rect[k] = v / scale
+	}
 	if !e.UI.IsActive() {
 		for k := range rect {
 			rect[k] = 0
@@ -95,8 +101,8 @@ func (e *Element) RenderMetrics(w, h int) map[string]any {
 	}
 	s := map[string]string{
 		"display": e.CSSDisplayName(), "position": e.cssUsedDeclaration("position", "static", false),
-		"color": cssColor(p.ForegroundColor()), "background-color": cssColor(p.CSSBackgroundColor()), "font-size": cssNumber(e.CSSFontSize()) + "px",
-		"line-height": cssNumber(e.CSSLineHeight()) + "px", "font-family": e.cssValues("font-family", true).FontFamilyCSS(), "opacity": cssNumber(p.CSSOpacity()),
+		"color": cssColor(p.ForegroundColor()), "background-color": cssColor(p.CSSBackgroundColor()), "font-size": cssNumber(e.CSSFontSize()/scale) + "px",
+		"line-height": cssNumber(e.CSSLineHeight()/scale) + "px", "font-family": e.cssValues("font-family", true).FontFamilyCSS(), "opacity": cssNumber(p.CSSOpacity()),
 		"border-image-source": "none", "border-image-width": e.cssUsedDeclaration("border-image-width", "1", false), "transform": "none", "box-shadow": "none",
 	}
 	if doc := e.doc.Value(); doc != nil && doc.modal == e && e.UI.Layout().Positioning() == ui.PositioningFixed {
@@ -116,7 +122,7 @@ func (e *Element) RenderMetrics(w, h int) map[string]any {
 		}
 	}
 	if a := p.CSSAffine(); a != ([6]float32{1, 0, 0, 1, 0, 0}) || e.cssUsedDeclaration("transform", "none", false) != "none" {
-		s["transform"] = fmt.Sprintf("matrix(%s, %s, %s, %s, %s, %s)", cssNumber(a[0]), cssNumber(a[1]), cssNumber(a[2]), cssNumber(a[3]), cssNumber(a[4]), cssNumber(a[5]))
+		s["transform"] = fmt.Sprintf("matrix(%s, %s, %s, %s, %s, %s)", cssNumber(a[0]), cssNumber(a[1]), cssNumber(a[2]), cssNumber(a[3]), cssNumber(a[4]/scale), cssNumber(a[5]/scale))
 	}
 	if shadows := p.BoxShadows(); len(shadows) > 0 {
 		parts := make([]string, 0, len(shadows))
@@ -125,7 +131,7 @@ func (e *Element) RenderMetrics(w, h int) map[string]any {
 			if a.CurrentColor {
 				color = p.ForegroundColor()
 			}
-			v := fmt.Sprintf("%s %spx %spx 0px %spx", cssColor(color), cssNumber(a.X), cssNumber(a.Y), cssNumber(a.Spread))
+			v := fmt.Sprintf("%s %spx %spx 0px %spx", cssColor(color), cssNumber(a.X/scale), cssNumber(a.Y/scale), cssNumber(a.Spread/scale))
 			if a.Inset {
 				v += " inset"
 			}

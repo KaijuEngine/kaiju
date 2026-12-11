@@ -54,9 +54,9 @@ func (paintTestWindow) Width() int                 { return 900 }
 func (paintTestWindow) Height() int                { return 700 }
 func (paintTestWindow) DotsPerMillimeter() float64 { return 96 / 25.4 }
 
-// Use the shipped smartphone rule so the cache and cold raster measurements
+// Use the test grid rule so the cache and cold raster measurements
 // continue to characterize the actual workload when the stylesheet changes.
-func BenchmarkNESSmartphoneShadow(b *testing.B) {
+func BenchmarkNESGridShadow(b *testing.B) {
 	data, err := os.ReadFile("../testdata/nes.min.css")
 	if err != nil {
 		b.Fatal(err)

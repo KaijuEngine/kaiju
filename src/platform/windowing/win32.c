@@ -267,6 +267,17 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 			shared_mem_flush_events(sm);
 			break;
 		}
+#ifdef KAIJU_UICONFORM
+		// A test viewport can be larger than the monitor, especially at DPR 2.
+		case WM_GETMINMAXINFO:
+		{
+			LRESULT result = DefWindowProc(hwnd, uMsg, wParam, lParam);
+			MINMAXINFO* limits = (MINMAXINFO*)lParam;
+			limits->ptMaxTrackSize.x = 32768;
+			limits->ptMaxTrackSize.y = 32768;
+			return result;
+		}
+#endif
 		case WM_SIZE:
 		{
 			if (sm != NULL) {

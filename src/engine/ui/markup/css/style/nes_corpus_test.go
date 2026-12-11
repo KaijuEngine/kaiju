@@ -7,12 +7,12 @@ import (
 	"testing"
 )
 
-func TestNESSmartphoneHas401Shadows(t *testing.T) {
+func TestNESGridHas401Shadows(t *testing.T) {
 	b, err := os.ReadFile("../testdata/nes.min.css")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := fmt.Sprintf("%x", sha256.Sum256(b)); got != "c0b52769a408118ac6ca92d8940e77dba8ab92e97809c43658484f81ea83b756" {
+	if got := fmt.Sprintf("%x", sha256.Sum256(b)); got != "566f9d53f7d651de7069d37ff056bd701752713054afa580a9bd9e9e9864e2d3" {
 		t.Fatalf("source changed: %s", got)
 	}
 	s := StyleSheet{}
@@ -21,7 +21,7 @@ func TestNESSmartphoneHas401Shadows(t *testing.T) {
 	for _, g := range s.Groups {
 		for _, sel := range g.Selectors {
 			for _, part := range sel.Parts {
-				if part.Kind != SelectorClass || part.Name != "nes-smartphone" {
+				if part.Kind != SelectorClass || part.Name != "shadow-grid" {
 					continue
 				}
 				for _, r := range g.Rules {
@@ -36,15 +36,15 @@ func TestNESSmartphoneHas401Shadows(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatal("smartphone shadows disappeared")
+		t.Fatal("grid shadows disappeared")
 	}
-	if len(s.Groups) != 529 || s.sourceOrder != 1328 {
+	if len(s.Groups) != 427 || s.sourceOrder != 951 {
 		t.Fatalf("NES stylesheet has %d branches and %d declarations", len(s.Groups), s.sourceOrder)
 	}
 	if len(s.Keyframes) != 2 {
 		t.Fatalf("named timelines=%d want 2", len(s.Keyframes))
 	}
-	t.Logf("parsed %d selector groups, %d timelines from unchanged stylesheet", len(s.Groups), len(s.Keyframes))
+	t.Logf("parsed %d selector groups, %d timelines from test stylesheet", len(s.Groups), len(s.Keyframes))
 }
 
 // Source spelling and the decoded string are both available to consumers.
