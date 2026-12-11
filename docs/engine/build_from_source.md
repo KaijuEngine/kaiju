@@ -24,6 +24,11 @@ The native calls target amd64 and arm64. Linux builds with CGO disabled still re
 ## Windows Development
 ### Windows Requirements (Important)
 
+Kaiju looks for `vulkan-1.dll` in System32 first. If the system loader is
+unavailable, set `KAIJU_VULKAN_LOADER` to the absolute path of a trusted loader
+such as `C:\msys64\mingw64\bin\vulkan-1.dll`. When this variable is unset,
+Kaiju tries `%VULKAN_SDK%\Bin\vulkan-1.dll` if the SDK is configured.
+
 Kaiju requires a **64-bit Go toolchain** on Windows.
 
 Do **not** install the legacy 32-bit `windows-386` version of Go, as it will
