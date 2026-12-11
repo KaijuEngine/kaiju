@@ -64,6 +64,9 @@
 				margin: 0.5em 0;
 			}
 			.entry {
+				display: inline-block;
+				position: relative;
+				overflow: hidden;
 				width: 10em;
 				height: 12em;
 				margin-right: 5px;
@@ -95,7 +98,11 @@
 				background-color: #575757;
 				color: white;
 			}
+			.preview, .entryLabel, .typeThumb {
+				pointer-events: none;
+			}
 			.preview {
+				display: block;
 				width: 10em;
 				height: 10em;
 			}

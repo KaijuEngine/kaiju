@@ -878,11 +878,13 @@ func (ui *UI) containedCheck(cursor *hid.Cursor, entity *engine.Entity) {
 		if ui.IsDisabled() {
 			return
 		}
-		// This is to resolve the parent not getting it's exit call when the
-		// cursor enters a child element, effectively taking focus from the
-		// parent
+		// Native widgets transfer hover to their interactive children. A CSS
+		// parent stays hovered as the pointer moves across its descendants.
 		if ui.requestEvent(EventTypeEnter) && ui.entity.Parent != nil {
-			FirstOnEntity(ui.entity.Parent).requestEvent(EventTypeExit)
+			parent := FirstOnEntity(ui.entity.Parent)
+			if !parent.usesCSSHover() {
+				parent.requestEvent(EventTypeExit)
+			}
 		}
 		if windowing.HasDragData() {
 			if ui.requestEvent(EventTypeDropEnter) && ui.entity.Parent != nil {
@@ -895,10 +897,12 @@ func (ui *UI) containedCheck(cursor *hid.Cursor, entity *engine.Entity) {
 			return
 		}
 		ui.requestEvent(EventTypeExit)
-		// This is to resolve the parent not getting enter call when the
-		// cursor exits a child element puttin focus back on the parent
+		// A native parent that yielded hover can now receive enter again.
 		if !ui.events[EventTypeEnter].IsEmpty() && ui.entity.Parent != nil {
-			FirstOnEntity(ui.entity.Parent).flags.resetHovering()
+			parent := FirstOnEntity(ui.entity.Parent)
+			if !parent.usesCSSHover() {
+				parent.flags.resetHovering()
+			}
 		}
 		if windowing.HasDragData() {
 			ui.requestEvent(EventTypeDropExit)

@@ -163,6 +163,35 @@ func sortRequests(a *groupRequest, b *groupRequest) bool {
 	return sortElements(a.target, b.target)
 }
 
+func (u *UI) usesCSSHover() bool {
+	return u != nil && !u.IsType(ElementTypeLabel) && u.ToPanel().UsesCSSPaint()
+}
+
+// In HTML, entering a child also enters its containing ancestors. Deliver
+// these requests outside-in so the deepest element sets the final cursor.
+func dispatchHover(requests []groupRequest, top *UI) {
+	front := top
+	for i := range requests {
+		target := requests[i].target
+		if front == nil || target.IsInFrontOf(front) {
+			front = target
+			break
+		}
+	}
+	if front == nil {
+		return
+	}
+	for i := len(requests) - 1; i >= 0; i-- {
+		r := requests[i]
+		if r.target.disabledBlocksEvent(r.eventType) {
+			continue
+		}
+		if r.target == front || r.target.usesCSSHover() && front.Entity().HasParent(r.target.Entity()) {
+			r.target.ExecuteEvent(r.eventType)
+		}
+	}
+}
+
 func (group *Group) lateUpdate() {
 	defer tracing.NewRegion("ui.Group.lateUpdate").End()
 	if len(group.requests) > 0 {
@@ -202,7 +231,17 @@ func (group *Group) lateUpdate() {
 			group.requests = klib.WipeSlice(group.requests)
 			group.isProcessing = false
 		}()
+		for _, req := range requestSets[EventTypeExit] {
+			if !req.target.disabledBlocksEvent(EventTypeExit) {
+				req.target.ExecuteEvent(EventTypeExit)
+			}
+		}
+		dispatchHover(requestSets[EventTypeEnter], top)
+		dispatchHover(requestSets[EventTypeMove], top)
 		for i := range requestSets {
+			if i == EventTypeEnter || i == EventTypeMove || i == EventTypeExit {
+				continue
+			}
 			g := requestSets[i]
 			shouldContinue := true
 			for j := range g {
@@ -219,7 +258,7 @@ func (group *Group) lateUpdate() {
 						EventTypeKeyDown, EventTypeKeyUp, EventTypeChange,
 						EventTypeSubmit:
 						req.target.ExecuteEvent(req.eventType)
-					case EventTypeEnter, EventTypeMove, EventTypeDown, EventTypeUp,
+					case EventTypeDown, EventTypeUp,
 						EventTypeRightDown, EventTypeRightUp, EventTypeDropEnter,
 						EventTypeDragStart:
 						if top == nil || req.target.IsInFrontOf(top) {
@@ -227,7 +266,7 @@ func (group *Group) lateUpdate() {
 								shouldContinue = false
 							}
 						}
-					case EventTypeExit, EventTypeDropExit:
+					case EventTypeDropExit:
 						req.target.ExecuteEvent(req.eventType)
 					case EventTypeClick, EventTypeRightClick, EventTypeDoubleClick,
 						EventTypeDragEnd, EventTypeDrop, EventTypeScroll:
