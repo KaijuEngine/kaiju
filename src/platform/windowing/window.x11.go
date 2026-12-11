@@ -1,270 +1,393 @@
 //go:build linux && !android
 
-/******************************************************************************/
-/* window.x11.go                                                              */
-/******************************************************************************/
-/* MIT License, Copyright (c) 2015-present Brent Farris, (John 4:13-14)       */
-/******************************************************************************/
-
 package windowing
 
-/*
-#cgo CFLAGS: -I/usr/include
-#cgo LDFLAGS: -lX11 -lXcursor -lXrandr
-#cgo noescape get_toggle_key_state
-#cgo noescape window_main
-#cgo noescape window_poll_gamepad
-#cgo noescape window_poll
-#cgo noescape window_show
-#cgo noescape window_destroy
-#cgo noescape window_focus
-#cgo noescape window_position
-#cgo noescape window_set_position
-#cgo noescape window_set_size
-#cgo noescape window_width_mm
-#cgo noescape window_height_mm
-#cgo noescape window_cursor_standard
-#cgo noescape window_cursor_ibeam
-#cgo noescape window_cursor_size_all
-#cgo noescape window_cursor_size_ns
-#cgo noescape window_cursor_size_we
-#cgo noescape window_show_cursor
-#cgo noescape window_hide_cursor
-#cgo noescape window_dpi
-#cgo noescape window_set_title
-#cgo noescape window_set_full_screen
-#cgo noescape window_set_windowed
-#cgo noescape window_lock_cursor
-#cgo noescape window_unlock_cursor
-#cgo noescape window_set_cursor_position
-#cgo noescape window_set_icon
-#cgo noescape window_invalidate_monitor_cache
-#cgo noescape screen_count
-#cgo noescape screen_resolutions
-
-#include <stdlib.h>
-#include "windowing.h"
-*/
-import "C"
 import (
 	"errors"
 	"image"
+	"image/color"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
 	"unsafe"
 
-	"kaijuengine.com/klib"
+	"kaijuengine.com/platform/dynlib"
 	"kaijuengine.com/platform/hid"
-
-	"golang.design/x/clipboard"
 )
 
-//export goProcessEvents
-func goProcessEvents(goWindow C.uint64_t, events unsafe.Pointer, eventCount C.uint32_t) {
-	goProcessEventsCommon(uint64(goWindow), events, uint32(eventCount))
+// Xlib uses long-sized slots for XIDs, atoms and 32-bit properties on LP64.
+var xlib = map[string]uintptr{}
+var loadX11 = sync.OnceValue(func() error {
+	for name, symbols := range map[string]string{
+		"libX11.so.6": `XInitThreads XOpenDisplay XCloseDisplay XDefaultScreen XDefaultRootWindow XDisplayWidth
+            XDisplayHeight XDisplayWidthMM XDisplayHeightMM XCreateSimpleWindow XDestroyWindow
+            XMapRaised XRaiseWindow XSelectInput XInternAtom XSetWMProtocols XStoreName XPending
+            XNextEvent XCheckTypedEvent XkbGetIndicatorState XkbKeycodeToKeysym XTranslateCoordinates
+            XMoveWindow XResizeWindow XWarpPointer XFlush XSendEvent XDefineCursor XFreeCursor
+            XCreateBitmapFromData XCreatePixmapCursor XFreePixmap XChangeProperty XGetWindowProperty
+            XFree XGetSelectionOwner XSetSelectionOwner XConvertSelection XSetInputFocus`,
+		"libXcursor.so.1": "XcursorLibraryLoadCursor",
+		"libXrandr.so.2":  "XRRGetMonitors XRRFreeMonitors",
+	} {
+		lib, err := dynlib.Open(name)
+		if err != nil {
+			return err
+		}
+		for _, sym := range strings.Fields(symbols) {
+			fn, err := lib.Lookup(sym)
+			if err != nil {
+				return err
+			}
+			xlib[sym] = fn
+		}
+	}
+	if dynlib.Call0(xlib["XInitThreads"]) == 0 {
+		return errors.New(`XInitThreads failed`)
+	}
+	return nil
+})
+
+type xWindow struct {
+	width, height                              int32
+	d, id, root, screen, wmDelete, wmProtocols uintptr
+	cursors                                    map[string]uintptr
+	cursor                                     string
+	hidden                                     bool
+	lockX, lockY                               int
+	monitors                                   []xMonitor
+	pads                                       [4]joystick
+	clipboard                                  xClipboard
 }
 
+func (w *Window) x11() *xWindow { return (*xWindow)(w.handle) }
+func (s *xWindow) atom(name string) uintptr {
+	buf := append([]byte(name), 0)
+	return dynlib.Call3(xlib["XInternAtom"], s.d, uintptr(unsafe.Pointer(&buf[0])), 0)
+}
 func (w *Window) checkToggleKeyState() map[hid.KeyboardKey]bool {
-	mask := C.get_toggle_key_state()
-
-	caps := (mask & 1) != 0
-	num := (mask & 2) != 0
-	scroll := (mask & 4) != 0
-
-	return map[hid.KeyboardKey]bool{
-		hid.KeyboardKeyCapsLock:   caps,
-		hid.KeyboardKeyNumLock:    num,
-		hid.KeyboardKeyScrollLock: scroll,
-	}
-}
-
-func (w *Window) createWindow(windowName string, x, y int, _ any) {
-	title := C.CString(windowName)
-	defer C.free(unsafe.Pointer(title))
-	w.lookupId = nextLookupId.Add(1)
-	windowLookup.Store(w.lookupId, w)
-	C.window_main(title, C.int(w.width), C.int(w.height),
-		C.int(x), C.int(y), C.uint64_t(w.lookupId))
-}
-
-func (w *Window) showWindow() {
-	C.window_show(w.handle)
-}
-
-func destroyWindow(handle unsafe.Pointer) {
-	C.window_destroy(handle)
-}
-
-func (w *Window) poll() {
-	C.window_poll_gamepad(w.handle)
-	C.window_poll(w.handle)
-}
-
-func (w *Window) cursorStandard() {
-	C.window_cursor_standard(w.handle)
-}
-
-func (w *Window) cursorHand() {
-	C.window_cursor_standard(w.handle) // fallback
-}
-
-func (w *Window) cursorIbeam() {
-	C.window_cursor_ibeam(w.handle)
-}
-
-func (w *Window) cursorSizeAll() {
-	C.window_cursor_size_all(w.handle)
-}
-
-func (w *Window) cursorSizeNS() {
-	C.window_cursor_size_ns(w.handle)
-}
-
-func (w *Window) cursorSizeWE() {
-	C.window_cursor_size_we(w.handle)
-}
-
-func (w *Window) copyToClipboard(text string) {
-	clipboard.Write(clipboard.FmtText, []byte(text))
-}
-
-func (w *Window) clipboardContents() string {
-	return string(clipboard.Read(clipboard.FmtText))
-}
-
-func (w *Window) sizeMM() (int, int, error) {
-	dpmm := float64(C.window_dpi(w.handle))
-	if dpmm <= 0 {
-		return 0, 0, errors.New("invalid dpmm")
-	}
-	return int(float64(w.width) / dpmm), int(float64(w.height) / dpmm), nil
-}
-
-func (w *Window) cHandle() unsafe.Pointer   { return C.window(w.handle) }
-func (w *Window) cInstance() unsafe.Pointer { return C.display(w.handle) }
-
-func (w *Window) focus() {
-	C.window_focus(w.handle)
-}
-
-func (w *Window) position() (x, y int) {
-	C.window_position(w.handle, (*C.int)(unsafe.Pointer(&x)), (*C.int)(unsafe.Pointer(&y)))
-	return x, y
-}
-
-func (w *Window) setPosition(x, y int) {
-	C.window_set_position(w.handle, C.int(x), C.int(y))
-}
-
-func (w *Window) setSize(width, height int) {
-	C.window_set_size(w.handle, C.int(width), C.int(height))
-}
-
-func (w *Window) showCursor() {
-	C.window_show_cursor(w.handle)
-}
-
-func (w *Window) hideCursor() {
-	C.window_hide_cursor(w.handle)
-}
-
-func (w *Window) invalidateMonitorCache() {
-	C.window_invalidate_monitor_cache(w.handle)
-}
-
-func (w *Window) monitorCount() int {
-	return int(C.screen_count(w.handle))
-}
-
-func (w *Window) monitorResolutions() []MonitorResolution {
-	count := int(C.screen_resolutions(w.handle, nil, 0))
-	if count <= 0 {
+	if loadX11() != nil {
 		return nil
 	}
-
-	native := make([]C.MonitorResolution, count)
-	found := int(C.screen_resolutions(
-		w.handle, &native[0], C.int(len(native))))
-	if found > len(native) {
-		native = make([]C.MonitorResolution, found)
-		found = int(C.screen_resolutions(
-			w.handle, &native[0], C.int(len(native))))
+	d := dynlib.Call1(xlib["XOpenDisplay"], 0)
+	if d == 0 {
+		return nil
 	}
-	found = min(found, len(native))
-
-	resolutions := make([]MonitorResolution, found)
-	for i := range found {
-		resolutions[i] = MonitorResolution{
-			Width:  int(native[i].width),
-			Height: int(native[i].height),
+	defer dynlib.Call1(xlib["XCloseDisplay"], d)
+	var mask uint32
+	dynlib.Call3(xlib["XkbGetIndicatorState"], d, 0x100, uintptr(unsafe.Pointer(&mask)))
+	return map[hid.KeyboardKey]bool{hid.KeyboardKeyCapsLock: mask&1 != 0, hid.KeyboardKeyNumLock: mask&2 != 0, hid.KeyboardKeyScrollLock: mask&4 != 0}
+}
+func (w *Window) createWindow(name string, x, y int, _ any) {
+	fail := func(err error) {
+		slog.Error("X11 window creation failed", "error", err)
+		w.fatalFromNativeAPI = true
+		w.removeFromActiveWindows()
+	}
+	if err := loadX11(); err != nil {
+		fail(err)
+		return
+	}
+	s := &xWindow{d: dynlib.Call1(xlib["XOpenDisplay"], 0), cursors: make(map[string]uintptr)}
+	if s.d == 0 {
+		fail(errors.New("cannot open DISPLAY"))
+		return
+	}
+	s.screen = dynlib.Call1(xlib["XDefaultScreen"], s.d)
+	s.root = dynlib.Call1(xlib["XDefaultRootWindow"], s.d)
+	if x < 0 || y < 0 {
+		x = (s.metric("Width") - w.width) / 2
+		y = (s.metric("Height") - w.height) / 2
+	}
+	s.id = dynlib.Call9(xlib["XCreateSimpleWindow"], s.d, s.root, uintptr(x), uintptr(y), uintptr(w.width), uintptr(w.height), 0, 0, 0)
+	if s.id == 0 {
+		dynlib.Call1(xlib["XCloseDisplay"], s.d)
+		fail(errors.New("XCreateSimpleWindow failed"))
+		return
+	}
+	s.width, s.height = int32(w.width), int32(w.height)
+	w.handle = unsafe.Pointer(s)
+	s.wmDelete = s.atom("WM_DELETE_WINDOW")
+	s.wmProtocols = s.atom("WM_PROTOCOLS")
+	dynlib.Call4(xlib["XSetWMProtocols"], s.d, s.id, uintptr(unsafe.Pointer(&s.wmDelete)), 1)
+	// Key and button transitions, motion, exposure, structure, focus, property changes.
+	dynlib.Call3(xlib["XSelectInput"], s.d, s.id, 15|1<<6|1<<15|1<<17|1<<21|1<<22)
+	s.initClipboard()
+	w.setTitle(name)
+}
+func (s *xWindow) metric(name string) int {
+	return int(dynlib.Call2(xlib["XDisplay"+name], s.d, s.screen))
+}
+func (s *xWindow) flush()     { dynlib.Call1(xlib["XFlush"], s.d) }
+func (w *Window) showWindow() { s := w.x11(); dynlib.Call2(xlib["XMapRaised"], s.d, s.id); s.flush() }
+func destroyWindow(p unsafe.Pointer) {
+	s := (*xWindow)(p)
+	if s == nil {
+		return
+	}
+	for i := range s.pads {
+		s.pads[i].close()
+	}
+	for _, c := range s.cursors {
+		if c != 0 {
+			dynlib.Call2(xlib["XFreeCursor"], s.d, c)
 		}
 	}
-	return resolutions
+	if s.id != 0 {
+		dynlib.Call2(xlib["XDestroyWindow"], s.d, s.id)
+	}
+	dynlib.Call1(xlib["XCloseDisplay"], s.d)
 }
-
-func (w *Window) dotsPerMillimeter() float64 {
-	return float64(C.window_dpi(w.handle))
+func (w *Window) cHandle() unsafe.Pointer   { return unsafe.Pointer(&w.x11().id) }
+func (w *Window) cInstance() unsafe.Pointer { return unsafe.Pointer(w.x11().d) }
+func (w *Window) focus() {
+	s := w.x11()
+	dynlib.Call2(xlib["XRaiseWindow"], s.d, s.id)
+	dynlib.Call4(xlib["XSetInputFocus"], s.d, s.id, 2, 0)
+	s.flush()
 }
-
-func (w *Window) screenSizeMM() (int, int, error) {
-	return int(C.window_width_mm(w.handle)), int(C.window_height_mm(w.handle)), nil
+func (w *Window) position() (int, int) {
+	s := w.x11()
+	var x, y int32
+	var child uintptr
+	dynlib.Call8(xlib["XTranslateCoordinates"], s.d, s.id, s.root, 0, 0, uintptr(unsafe.Pointer(&x)), uintptr(unsafe.Pointer(&y)), uintptr(unsafe.Pointer(&child)))
+	return int(x), int(y)
 }
-
-func (w Window) setTitle(name string) {
-	title := C.CString(name)
-	defer C.free(unsafe.Pointer(title))
-	C.window_set_title(w.handle, title)
+func (w *Window) setPosition(x, y int) {
+	s := w.x11()
+	dynlib.Call4(xlib["XMoveWindow"], s.d, s.id, uintptr(x), uintptr(y))
+	s.flush()
 }
-
-// TODO: placeholder
-func (w *Window) setTitleBarMode(mode TitleBarMode) {}
-func (w *Window) getTitleBarMode() TitleBarMode     { return w.titleBarMode }
-
-func (w Window) setFullscreen() {
-	C.window_set_full_screen(w.handle)
+func (w *Window) setSize(x, y int) {
+	s := w.x11()
+	dynlib.Call4(xlib["XResizeWindow"], s.d, s.id, uintptr(max(1, x)), uintptr(max(1, y)))
+	s.flush()
 }
-
-func (w Window) setWindowed(width, height int) {
-	C.window_set_windowed(w.handle, C.int(width), C.int(height))
-}
-
-func (w Window) lockCursor(x, y int) {
-	C.window_lock_cursor(w.handle, C.int(x), C.int(y))
-}
-
-func (w Window) unlockCursor() {
-	C.window_unlock_cursor(w.handle)
-}
-
-func (w *Window) removeBorder() {
-	klib.NotYetImplemented(234)
-}
-
-func (w *Window) addBorder() {
-	klib.NotYetImplemented(234)
-}
-
-func (w Window) disableRawMouse() { /* Don't think this is needed for X11 */ }
-func (w Window) enableRawMouse()  { /* Don't think this is needed for X11 */ }
-
 func (w *Window) setCursorPosition(x, y int) {
-	C.window_set_cursor_position(w.handle, C.int(x), C.int(y))
+	s := w.x11()
+	dynlib.Call9(xlib["XWarpPointer"], s.d, 0, s.id, 0, 0, 0, 0, uintptr(x), uintptr(y))
+	s.flush()
 }
-
+func (w *Window) lockCursor(x, y int) {
+	s := w.x11()
+	w.cursorLocked = true
+	s.lockX = x
+	s.lockY = y
+	w.setCursorPosition(x, y)
+}
+func (w *Window) unlockCursor() { w.cursorLocked = false }
+func (w *Window) setTitle(text string) {
+	s := w.x11()
+	buf := append([]byte(strings.TrimRight(text, "\x00")), 0)
+	dynlib.Call3(xlib["XStoreName"], s.d, s.id, uintptr(unsafe.Pointer(&buf[0])))
+	dynlib.Call8(xlib["XChangeProperty"], s.d, s.id, s.atom("_NET_WM_NAME"), s.clipboard.utf8, 8, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)-1))
+	s.flush()
+}
 func (w *Window) setIcon(img image.Image) {
+	s := w.x11()
 	b := img.Bounds()
-	width := b.Dx()
-	height := b.Dy()
-	rgba := image.NewRGBA(image.Rect(0, 0, width, height))
-	for y := 0; y < height; y++ {
-		for x := 0; x < width; x++ {
-			rgba.Set(x, y, img.At(x+b.Min.X, y+b.Min.Y))
+	pixels := []uintptr{uintptr(b.Dx()), uintptr(b.Dy())}
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			c := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
+			pixels = append(pixels, uintptr(c.A)<<24|uintptr(c.R)<<16|uintptr(c.G)<<8|uintptr(c.B))
 		}
 	}
-	C.window_set_icon(w.handle, C.int(width), C.int(height), (*C.uchar)(&rgba.Pix[0]))
+	dynlib.Call8(xlib["XChangeProperty"], s.d, s.id, s.atom("_NET_WM_ICON"), 6, 32, 0, uintptr(unsafe.Pointer(&pixels[0])), uintptr(len(pixels)))
+	s.flush()
+}
+func (w *Window) setXFullscreen(action uintptr) {
+	s := w.x11()
+	e := xEvent{0: 33, 3: s.d, 4: s.id, 5: s.atom("_NET_WM_STATE"), 6: 32, 7: action, 8: s.atom("_NET_WM_STATE_FULLSCREEN"), 10: 1}
+	dynlib.Call5(xlib["XSendEvent"], s.d, s.root, 0, 1<<19|1<<20, uintptr(unsafe.Pointer(&e)))
+	s.flush()
+}
+func (w *Window) setFullscreen()                { w.setXFullscreen(1) }
+func (w *Window) setWindowed(width, height int) { w.setXFullscreen(0); w.setSize(width, height) }
+func (w *Window) setXBorder(enabled uintptr) {
+	s := w.x11()
+	hints := [5]uintptr{2, 0, enabled}
+	a := s.atom("_MOTIF_WM_HINTS")
+	dynlib.Call8(xlib["XChangeProperty"], s.d, s.id, a, a, 32, 0, uintptr(unsafe.Pointer(&hints)), 5)
+	s.flush()
+}
+func (w *Window) removeBorder()                 { w.setXBorder(0) }
+func (w *Window) addBorder()                    { w.setXBorder(1) }
+func (w *Window) setTitleBarMode(TitleBarMode)  {}
+func (w *Window) getTitleBarMode() TitleBarMode { return w.titleBarMode }
+func (w *Window) enableRawMouse()               {}
+func (w *Window) disableRawMouse()              {}
+func (w *Window) setFileDropEnabled(bool)       {}
+func (w *Window) readApplicationAsset(string) ([]byte, error) {
+	return nil, errors.New("linux doesn't support application assets")
 }
 
-// TODO: placeholder
-func (w *Window) setFileDropEnabled(enabled bool) {}
+func (s *xWindow) defineCursor(name string) {
+	s.cursor = name
+	if s.hidden {
+		name = ""
+	}
+	c, ok := s.cursors[name]
+	if !ok {
+		if name != "" {
+			buf := append([]byte(name), 0)
+			c = dynlib.Call2(xlib["XcursorLibraryLoadCursor"], s.d, uintptr(unsafe.Pointer(&buf[0])))
+		} else {
+			var zero [16]byte
+			pix := dynlib.Call5(xlib["XCreateBitmapFromData"], s.d, s.id, uintptr(unsafe.Pointer(&zero)), 1, 1)
+			c = dynlib.Call7(xlib["XCreatePixmapCursor"], s.d, pix, pix, uintptr(unsafe.Pointer(&zero)), uintptr(unsafe.Pointer(&zero)), 0, 0)
+			dynlib.Call2(xlib["XFreePixmap"], s.d, pix)
+		}
+		s.cursors[name] = c
+	}
+	dynlib.Call3(xlib["XDefineCursor"], s.d, s.id, c)
+	s.flush()
+}
+func (w *Window) cursorStandard() { w.x11().defineCursor("arrow") }
+func (w *Window) cursorHand()     { w.x11().defineCursor("hand2") }
+func (w *Window) cursorIbeam()    { w.x11().defineCursor("xterm") }
+func (w *Window) cursorSizeAll()  { w.x11().defineCursor("sizing") }
+func (w *Window) cursorSizeNS()   { w.x11().defineCursor("sb_v_double_arrow") }
+func (w *Window) cursorSizeWE()   { w.x11().defineCursor("sb_h_double_arrow") }
+func (w *Window) showCursor() {
+	s := w.x11()
+	s.hidden = false
+	if s.cursor == "" {
+		s.cursor = "arrow"
+	}
+	s.defineCursor(s.cursor)
+}
+func (w *Window) hideCursor() { s := w.x11(); s.hidden = true; s.defineCursor(s.cursor) }
 
-func (w *Window) readApplicationAsset(path string) ([]byte, error) {
-	return []byte{}, errors.New("linux doesn't support application assets")
+// XRRMonitorInfo, including the trailing pointer to the output array.
+type xMonitor struct {
+	name                                                                uintptr
+	primary, automatic, outputs, x, y, width, height, mmWidth, mmHeight int32
+	ids                                                                 uintptr
+}
+
+func (w *Window) invalidateMonitorCache() { w.x11().monitors = nil }
+func (s *xWindow) screens() []xMonitor {
+	if s.monitors == nil {
+		var n int32
+		p := dynlib.Call4(xlib["XRRGetMonitors"], s.d, s.root, 1, uintptr(unsafe.Pointer(&n)))
+		if p != 0 {
+			s.monitors = append(s.monitors, unsafe.Slice((*xMonitor)(unsafe.Pointer(p)), n)...)
+			dynlib.Call1(xlib["XRRFreeMonitors"], p)
+		}
+		if len(s.monitors) == 0 {
+			s.monitors = []xMonitor{{width: int32(s.metric("Width")), height: int32(s.metric("Height")), mmWidth: int32(s.metric("WidthMM")), mmHeight: int32(s.metric("HeightMM"))}}
+		}
+	}
+	return s.monitors
+}
+func (w *Window) monitorCount() int { return len(w.x11().screens()) }
+func (w *Window) monitorResolutions() (out []MonitorResolution) {
+	for _, m := range w.x11().screens() {
+		out = append(out, MonitorResolution{int(m.width), int(m.height)})
+	}
+	return
+}
+func (w *Window) monitor() xMonitor {
+	screens := w.x11().screens()
+	x, y := int32(w.x+w.width/2), int32(w.y+w.height/2)
+	for _, m := range screens {
+		if x >= m.x && x < m.x+m.width && y >= m.y && y < m.y+m.height {
+			return m
+		}
+	}
+	return screens[0]
+}
+func (w *Window) dotsPerMillimeter() float64 {
+	m := w.monitor()
+	if m.mmWidth <= 0 {
+		return 96 / 25.4
+	}
+	return float64(m.width) / float64(m.mmWidth)
+}
+func (w *Window) screenSizeMM() (int, int, error) {
+	m := w.monitor()
+	return int(m.mmWidth), int(m.mmHeight), nil
+}
+func (w *Window) sizeMM() (int, int, error) {
+	d := w.dotsPerMillimeter()
+	return int(float64(w.width) / d), int(float64(w.height) / d), nil
+}
+
+// XEvent is a union padded to 24 longs. Read the event-specific fields only
+// after dispatching on type. XKeyEvent, XButtonEvent and XMotionEvent share
+// their coordinate and state offsets.
+type xEvent [24]uintptr
+
+func (w *Window) poll() {
+	s := w.x11()
+	for i := range s.pads {
+		s.pads[i].poll(w, i)
+	}
+	for key, tr := range s.clipboard.outgoing {
+		if time.Now().After(tr.deadline) {
+			delete(s.clipboard.outgoing, key)
+		}
+	}
+	var e xEvent
+	for !w.isDestroyed && dynlib.Call1(xlib["XPending"], s.d) > 0 {
+		dynlib.Call2(xlib["XNextEvent"], s.d, uintptr(unsafe.Pointer(&e)))
+		if s.clipEvent(&e) {
+			continue
+		}
+		fields := (*[48]int32)(unsafe.Pointer(&e))
+		x, y, code := fields[16], fields[17], fields[21]
+		switch fields[0] {
+		case 2, 3:
+			key := dynlib.Call4(xlib["XkbKeycodeToKeysym"], s.d, uintptr(code), 0, 0)
+			w.processKeyboardButtonEvent(&KeyboardButtonWindowEvent{buttonId: int32(key), action: WindowEventButtonType(fields[0] - 1)})
+		case 4, 5:
+			if code >= 4 && code <= 7 {
+				if fields[0] == 4 {
+					d := [4][2]int32{{0, 1}, {0, -1}, {-1, 0}, {1, 0}}[code-4]
+					w.processMouseScrollEvent(&MouseScrollWindowEvent{d[0], d[1], x, y})
+				}
+				continue
+			}
+			if code == 8 || code == 9 {
+				code -= 4
+			}
+			if code >= 1 && code <= 5 {
+				w.processMouseButtonEvent(&MouseButtonWindowEvent{code - 1, WindowEventButtonType(fields[0] - 3), x, y})
+			}
+		case 6:
+			if w.cursorLocked {
+				if int(x) != s.lockX || int(y) != s.lockY {
+					w.Mouse.SetMoveDelta(float32(int(x)-s.lockX), float32(s.lockY-int(y)))
+					w.setCursorPosition(s.lockX, s.lockY)
+				}
+			} else {
+				w.processMouseMoveEvent(&MouseMoveWindowEvent{x, y})
+			}
+		case 9:
+			w.becameActive()
+		case 10:
+			w.becameInactive()
+		case 17:
+			w.isClosed = true
+			s.id = 0
+			return
+		case 22:
+			px, py := w.position()
+			width, height := fields[14], fields[15]
+			if px != w.x || py != w.y {
+				w.processWindowMoveEvent(&WindowMoveEvent{int32(px), int32(py)})
+			}
+			if width != s.width || height != s.height {
+				s.width, s.height = width, height
+				w.invalidateMonitorCache()
+				w.processWindowResizeEvent(&WindowResizeEvent{width, height, int32(px), int32(py), int32(px) + width, int32(py) + height})
+				w.resizedFromNativeAPI = true
+			}
+		case 33:
+			if e[5] == s.wmProtocols && e[7] == s.wmDelete {
+				w.isClosed = true
+			}
+		}
+	}
 }

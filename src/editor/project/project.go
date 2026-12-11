@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"kaijuengine.com/editor/codegen"
+	"kaijuengine.com/editor/internal/gobuild"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/assets/content_archive"
@@ -247,7 +248,7 @@ func (p *Project) CompileWithTags(tags ...string) {
 		args = append(args, `-ldflags=-s -w`)
 	}
 	args = append(args, "./src")
-	cmd := exec.Command("go", args...)
+	cmd := gobuild.Command(args...)
 	cmd.Dir = p.fileSystem.Name()
 	var stderr, stdout bytes.Buffer
 	cmd.Stderr, cmd.Stdout = &stderr, &stdout

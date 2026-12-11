@@ -8,27 +8,21 @@
 
 package vulkan
 
-/*
-#cgo CFLAGS: -DVK_USE_PLATFORM_XLIB_KHR
-
-#include "vk_wrapper.h"
-#include "vk_bridge.h"
-#include "vulkan/vulkan_xlib.h"
-*/
-import "C"
 import (
 	"unsafe"
 
 	"kaijuengine.com/rendering/vulkan_const"
 )
 
+type xlibInfo struct {
+	SType   vulkan_const.StructureType
+	PNext   unsafe.Pointer
+	Flags   uint32
+	Display unsafe.Pointer
+	Window  uintptr
+}
+
 func XlibSurfaceCreateInfoKHRHelper(window, display unsafe.Pointer, instance Instance, surface *Surface) vulkan_const.Result {
-	cinstance := *(*C.VkInstance)(unsafe.Pointer(&instance))
-	createInfo := C.VkXlibSurfaceCreateInfoKHR{}
-	createInfo.sType = C.VkStructureType(vulkan_const.StructureTypeXlibSurfaceCreateInfo)
-	createInfo.dpy = (*C.Display)(display)
-	createInfo.window = *(*C.Window)(window)
-	cSurface := (*C.VkSurfaceKHR)(unsafe.Pointer(surface))
-	__ret := C.callVkCreateXlibSurfaceKHR(cinstance, &createInfo, nil, cSurface)
-	return (vulkan_const.Result)(__ret)
+	info := xlibInfo{SType: vulkan_const.StructureTypeXlibSurfaceCreateInfo, Display: display, Window: *(*uintptr)(window)}
+	return createSurface(instance, vkCreateXlibSurfaceKHR, unsafe.Pointer(&info), nil, surface)
 }
