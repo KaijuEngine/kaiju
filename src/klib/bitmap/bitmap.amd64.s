@@ -61,18 +61,20 @@ TEXT   ·Check(SB),NOSPLIT,$0-32
 	RET
 
 // func CountASM(b Bitmap) int
-TEXT   ·CountASM(SB),NOSPLIT,$0-28
-	MOVQ b+0(FP), DX       // Head address to slice data 
-	MOVWLZX b+8(FP), CX    // Byte length
+TEXT   ·CountASM(SB),NOSPLIT,$0-32
+	MOVQ b_base+0(FP), DX       // Head address to slice data
+	MOVQ b_len+8(FP), CX    // Byte length
 	XORQ R8, R8            // 0
 	XORQ AX, AX            // 0
-	MOVL AX, index+24(FP)  // Return int
+	MOVQ AX, ret+24(FP)  // Return int
+	TESTQ CX, CX
+	JE exit
 count:
 	MOVB (DX), R8          // Read the next byte of the slice
 	INCQ DX                // Move the pointer to the next byte address
 	POPCNTW R8, AX         // Population count of 1s in word
-	ADDL AX, index+24(FP)  // Add the calculated pop count to return
-	SUBL $1, CX            // Decrement our counter
+	ADDQ AX, ret+24(FP)  // Add the calculated pop count to return
+	SUBQ $1, CX            // Decrement our counter
 	JNE count              // If our counter is not 0, continue loop
 exit:
 	RET
@@ -144,19 +146,21 @@ DATA poptab<>+0xFC(SB)/4, $0x08070706
 GLOBL poptab<>(SB), RODATA, $256
 
 // func CountASMUsingTable(b Bitmap) int
-TEXT   ·CountASMUsingTable(SB),NOSPLIT,$0-28
-	MOVQ b+0(FP), DX       // Head address to slice data 
-	MOVL b+8(FP), CX       // Byte length
-	MOVL $0, index+24(FP)  // Return int
+TEXT   ·CountASMUsingTable(SB),NOSPLIT,$0-32
+	MOVQ b_base+0(FP), DX       // Head address to slice data
+	MOVQ b_len+8(FP), CX       // Byte length
+	MOVQ $0, ret+24(FP)  // Return int
 	XORQ R8, R8
 	LEAQ poptab<>(SB), R9
 	XORQ AX, AX
+	TESTQ CX, CX
+	JE exit
 count:
 	MOVB (DX), R8
 	INCQ DX
 	MOVB (R9)(R8*1), AX
-	ADDL AX, index+24(FP)
-	SUBL $1, CX
+	ADDQ AX, ret+24(FP)
+	SUBQ $1, CX
 	JNE count
 exit:
 	RET

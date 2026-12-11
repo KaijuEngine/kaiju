@@ -9,7 +9,7 @@ package editor_stage_manager
 import (
 	"testing"
 
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/registry/shader_data_registry"
 )
@@ -19,7 +19,7 @@ func TestSelectionBoundsUsesWorldBVHCenter(t *testing.T) {
 
 	entity := newSelectionBoundsTestEntity(
 		matrix.NewVec3(10, 0, -4),
-		graviton.NewAABB(matrix.Vec3Zero(), matrix.NewVec3(1, 1, 1)),
+		geometry.NewAABB(matrix.Vec3Zero(), matrix.NewVec3(1, 1, 1)),
 	)
 	manager := StageManager{selected: []*StageEntity{entity}}
 
@@ -35,7 +35,7 @@ func TestSelectionBoundsPreservesLocalBVHCenterOffset(t *testing.T) {
 
 	entity := newSelectionBoundsTestEntity(
 		matrix.NewVec3(10, 0, 0),
-		graviton.NewAABB(matrix.NewVec3(2, 0, 0), matrix.NewVec3(1, 1, 1)),
+		geometry.NewAABB(matrix.NewVec3(2, 0, 0), matrix.NewVec3(1, 1, 1)),
 	)
 	manager := StageManager{selected: []*StageEntity{entity}}
 
@@ -51,11 +51,11 @@ func TestSelectionBoundsUnionsSelectedWorldBounds(t *testing.T) {
 
 	a := newSelectionBoundsTestEntity(
 		matrix.NewVec3(10, 0, 0),
-		graviton.NewAABB(matrix.Vec3Zero(), matrix.NewVec3(1, 1, 1)),
+		geometry.NewAABB(matrix.Vec3Zero(), matrix.NewVec3(1, 1, 1)),
 	)
 	b := newSelectionBoundsTestEntity(
 		matrix.NewVec3(20, 0, 0),
-		graviton.NewAABB(matrix.Vec3Zero(), matrix.NewVec3(1, 1, 1)),
+		geometry.NewAABB(matrix.Vec3Zero(), matrix.NewVec3(1, 1, 1)),
 	)
 	manager := StageManager{selected: []*StageEntity{a, b}}
 
@@ -117,10 +117,10 @@ func selectionOutlineGroup(e *StageEntity) shader_data_registry.StandardShaderDa
 		shader_data_registry.ShaderDataStandardOutlineGroupMask
 }
 
-func newSelectionBoundsTestEntity(position matrix.Vec3, localBounds graviton.AABB) *StageEntity {
+func newSelectionBoundsTestEntity(position matrix.Vec3, localBounds geometry.AABB) *StageEntity {
 	entity := &StageEntity{}
 	entity.Init(nil)
-	entity.StageData.Bvh = graviton.NewBVH([]graviton.HitObject{localBounds}, &entity.Transform, entity)
+	entity.StageData.Bvh = geometry.NewBVH([]geometry.HitObject{localBounds}, &entity.Transform, entity)
 	entity.Transform.SetPosition(position)
 	return entity
 }

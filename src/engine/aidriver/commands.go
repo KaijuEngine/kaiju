@@ -67,7 +67,7 @@ func coordErr(x, y float32, w, h int, space string) *apiError {
 }
 
 // toLogical converts a coordinate from the given space into logical window
-// points (what hid.Mouse.SetPosition expects), validating bounds. In framebuffer
+// points (what hid.Mouse.MoveTo expects), validating bounds. In framebuffer
 // space the coordinate is in screenshot pixels and is divided by the per-axis
 // scale (framebuffer/window) so a client can use raw pixels off the screenshot;
 // in window space it is passed through unchanged.

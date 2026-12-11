@@ -1,0 +1,12 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+body { margin: 0; background-color: #182234; color: white; font-size: 20px; }
+#stage { position: absolute; left: 50px; top: 45px; width: 400px; height: 250px; }
+#meter { width: 10%; height: 16px; background-color: #62dfbc; animation: grow 1s linear both; }
+@keyframes grow { to { width: calc(80% - 20px); } }
+#clip { position: absolute; left: 55px; top: 80px; width: 190px; height: 85px; background-color: #2c5887;
+        overflow: hidden; transform-origin: 50% 50%; animation: turn 1s linear both; }
+@keyframes turn { from { transform: rotate(0deg); } to { transform: rotate(60deg); } }
+#child { position: absolute; left: 22px; top: 20px; width: 205px; height: 36px;
+         background-color: #e8bb57; color: #142237; border: 0; }
+</style></head><body><div id="stage"><div id="meter"></div><div id="clip"><button id="child">Play now</button></div></div></body></html>

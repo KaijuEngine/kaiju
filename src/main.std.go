@@ -19,6 +19,10 @@ import (
 
 func _main(platformState any) {
 	engine.LoadLaunchParams()
+	if engine.LaunchParams.Win32Test {
+		integration_testing.RunWindowOnlyTest()
+		return
+	}
 	var game bootstrap.GameInterface
 	if build.Debug && engine.LaunchParams.IntegrationTest != "" {
 		var err error

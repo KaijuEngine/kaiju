@@ -8,38 +8,30 @@ package properties
 
 import (
 	"fmt"
-	"strings"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/helpers"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p MinWidth) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
+func (p MinWidth) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) != 1 {
 		return fmt.Errorf("MinWidth requires exactly 1 value")
 	}
 
-	if values[0].Str == "initial" {
+	if values[0].Str == "initial" || values[0].Str == "unset" || values[0].Str == "auto" {
 		disableMinWidth(panel)
 		return nil
 	}
 
-	minW := helpers.NumFromLength(values[0].Str, host.Window)
-	if strings.HasSuffix(values[0].Str, "%") {
-		layout := panel.Base().Layout()
-		if layout.Ui().Entity().IsRoot() {
-			minW = float32(host.Window.Width()) * minW
-		} else if pUI := ui.FirstOnEntity(layout.Ui().Entity().Parent); pUI != nil {
-			pLayout := pUI.Layout()
-			s := pLayout.PixelSize().X() - pLayout.Padding().Horizontal() - pLayout.Border().Horizontal()
-			if s < 0 {
-				s = 0
-			}
-			minW = s * minW
-		}
+	basis, _ := cssContainingSize(panel)
+	if panel.Base().Entity().IsRoot() && host != nil && host.Window != nil {
+		basis = float32(host.Window.Width())
+	}
+	minW, err := values[0].ResolveLength(cssLengthContext(elm, host, basis))
+	if err != nil {
+		return err
 	}
 	enableMinWidth(panel, minW)
 

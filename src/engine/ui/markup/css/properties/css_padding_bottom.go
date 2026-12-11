@@ -11,22 +11,18 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
 )
 
-func (PaddingBottom) Preprocess(values []rules.PropertyValue, rules []rules.Rule) ([]rules.PropertyValue, []rules.Rule) {
-	return preprocLeftTopRightBottom(values, rules, "padding")
-}
-
 // length|initial|inherit
-func (PaddingBottom) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
+func (PaddingBottom) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) != 1 {
 		return errors.New("PaddingBottom: Expecting exactly one value")
 	}
 
-	padding, err := paddingSizeFromString(elm, values[0].Str, matrix.Vw, host.Window)
+	padding, err := paddingSize(elm, values[0], matrix.Vw, host)
 	if err != nil {
 		return err
 	}

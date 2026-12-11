@@ -1,60 +1,34 @@
 //go:build android
 
-/******************************************************************************/
-/* logger.android.go                                                          */
-/******************************************************************************/
-/* MIT License, Copyright (c) 2015-present Brent Farris, (John 4:13-14)       */
-/******************************************************************************/
-
 package logging
 
-/*
-#cgo noescape log_verbose
-#cgo noescape log_info
-#cgo noescape log_warn
-#cgo noescape log_error
-#include <stdlib.h>
-#include <android/log.h>
+import (
+	"kaijuengine.com/platform/dynlib"
+	"os"
+	"sync"
+	"unsafe"
+)
 
-void log_verbose(const char* message) {
-	__android_log_print(ANDROID_LOG_VERBOSE, "KaijuEngineLog", message);
-}
+var androidWrite = sync.OnceValue(func() uintptr {
+	lib, err := dynlib.Open("liblog.so")
+	if err != nil {
+		return 0
+	}
+	fn, _ := lib.Lookup("__android_log_write")
+	return fn
+})
 
-void log_info(const char* message) {
-	__android_log_print(ANDROID_LOG_INFO, "KaijuEngineLog", message);
+func androidLog(priority uintptr, message string) {
+	fn := androidWrite()
+	if fn == 0 {
+		os.Stderr.WriteString(message + "\n")
+		return
+	}
+	tag := []byte("KaijuEngineLog\x00")
+	data := append([]byte(message), 0)
+	dynlib.Call3(fn, priority, uintptr(unsafe.Pointer(&tag[0])), uintptr(unsafe.Pointer(&data[0])))
 }
-
-void log_warn(const char* message) {
-	__android_log_print(ANDROID_LOG_WARN, "KaijuEngineLog", message);
-}
-
-void log_error(const char* message) {
-	__android_log_print(ANDROID_LOG_ERROR, "KaijuEngineLog", message);
-}
-*/
-import "C"
-import "unsafe"
-
-func ExtPlatformLogVerbose(message string) {
-	msg := C.CString(message)
-	defer C.free(unsafe.Pointer(msg))
-	C.log_verbose(msg)
-}
-
-func ExtPlatformLogInfo(message string) {
-	msg := C.CString(message)
-	defer C.free(unsafe.Pointer(msg))
-	C.log_info(msg)
-}
-
-func ExtPlatformLogWarn(message string) {
-	msg := C.CString(message)
-	defer C.free(unsafe.Pointer(msg))
-	C.log_warn(msg)
-}
-
-func ExtPlatformLogError(message string) {
-	msg := C.CString(message)
-	defer C.free(unsafe.Pointer(msg))
-	C.log_error(msg)
-}
+func ExtPlatformLogVerbose(message string) { androidLog(2, message) }
+func ExtPlatformLogInfo(message string)    { androidLog(4, message) }
+func ExtPlatformLogWarn(message string)    { androidLog(5, message) }
+func ExtPlatformLogError(message string)   { androidLog(6, message) }

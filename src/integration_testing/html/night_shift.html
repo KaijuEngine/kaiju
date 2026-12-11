@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Night Shift | Splice House Cinema</title>
+  <style>
+    @font-face {
+      font-family: "Press Start 2P";
+      src: url("../../integration_testing/html/fonts/PressStart2P-Regular.ttf") format("truetype");
+    }
+    :root {
+      --ink: #252239;
+      --paper: #fff6df;
+      --orange: #ff865f;
+      --violet: #65557d;
+      --rule: #c8bda9;
+      --mint: #c8e4cc;
+      --gutter: 48px;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; color: var(--ink); background-color: var(--paper);
+      font-family: "Press Start 2P", monospace; font-size: 8px; line-height: 16px;
+    }
+    /* Composite the printed program and its top-layer ticket separately so
+       Chromium paints the pixel lettering without LCD color fringes. */
+    body, dialog { filter: opacity(1); }
+    header, main, section, aside, form, figure, figcaption, footer, nav { display: block; }
+    h1, h2, p, figure { margin: 0; font-weight: normal; }
+    h1 { font-size: 40px; line-height: 56px; }
+    h2 { font-size: 16px; line-height: 24px; }
+    a { color: inherit; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .row { display: flex; align-items: center; }
+    .spread { justify-content: space-between; }
+    .mast {
+      position: relative; padding: 0 var(--gutter);
+      background-color: var(--ink); color: var(--paper);
+    }
+    .mast-line { height: 64px; }
+    .brand { gap: 12px; font-size: 16px; line-height: 24px; }
+    .mark { display: flex; gap: 4px; }
+    .mark i { display: block; width: 8px; height: 24px; border-top: 4px solid var(--orange); border-bottom: 4px solid var(--orange); background-color: var(--paper); }
+    .nav-links { gap: 32px; }
+    .switch, .menu-button, .menu-links { display: none; }
+    main { padding: 32px var(--gutter) 0; }
+    /* Set the text measures in type cells. The poster and timetable take
+       the remaining track space as the program is resized. */
+    .marquee { display: grid; grid-template-columns: 54em 1fr; background-color: #f4e6c8; }
+    .intro { width: 100%; padding: 32px; }
+    .season { color: #74443f; }
+    .title { margin: 16px 0; }
+    .title span { display: block; }
+    .date { margin-top: 8px; }
+    .poster { width: 100%; color: var(--paper); background-color: var(--ink); }
+    .scene { position: relative; height: 232px; overflow: hidden; background-color: var(--orange); }
+    .scene i { display: block; position: absolute; }
+    .sky-band { left: 0; width: 100%; }
+    .sky-a { top: 0; height: 24%; background-color: #e46566; }
+    .sky-b { top: 24%; height: 16%; background-color: #ef7563; }
+    .sun { top: 16%; right: 24%; width: 80px; height: 80px; }
+    .sun i { background-color: #ffe39b; }
+    .sun .core { top: 0; left: 24px; width: 32px; height: 80px; }
+    .sun .middle { top: 8px; left: 12px; width: 56px; height: 64px; }
+    .sun .outer { top: 20px; left: 4px; width: 72px; height: 40px; }
+    .sun .rim { top: 28px; left: 0; width: 80px; height: 24px; }
+    .distant { bottom: 0; width: 100%; height: 44%; background-color: #a46476; }
+    .distant i { bottom: 100%; background-color: #a46476; }
+    .b1 { left: 0; width: 12%; height: 10px; }
+    .b2 { left: 16%; width: 12%; height: 28px; }
+    .b3 { left: 28%; width: 10%; height: 14px; }
+    .b4 { left: 58%; width: 8%; height: 24px; }
+    .b5 { left: 84%; width: 16%; height: 32px; }
+    .tower { bottom: 0; width: 14%; background-color: var(--violet); }
+    .tower::before { content: ""; display: block; width: 8px; height: 8px; margin: 8px; background-color: #e9a580; }
+    .t1 { left: 4%; height: 52%; }
+    .t2 { left: 22%; height: 33%; }
+    .t3 { left: 44%; height: 40%; }
+    .t4 { left: 72%; height: 30%; }
+    .t5 { left: 90%; height: 50%; }
+    .bridge { left: 0; bottom: 12%; width: 100%; height: 12px; background-color: var(--ink); }
+    .pier { top: 100%; height: 40px; width: 12px; background-color: var(--ink); }
+    .west { left: 14%; } .east { right: 18%; }
+    .train { bottom: 100%; height: 24px; width: 72px; border: 4px solid var(--ink); background-color: var(--paper); }
+    .car-a { left: 24%; } .car-b { left: calc(24% + 76px); }
+    .train .windows { left: 4px; top: 3px; width: 12px; height: 8px; background-color: var(--violet); box-shadow: 20px 0 0 var(--violet), 40px 0 0 var(--violet); }
+    .credit { height: 36px; padding: 0 16px; }
+    .credit span + span { color: var(--orange); }
+    .program { display: grid; grid-template-columns: 1fr 44em; gap: 24px; margin-top: 32px; }
+    .list, .picks { width: 100%; }
+    .list { border-top: 4px solid var(--ink); }
+    .list-head { height: 52px; }
+    table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+    th, td { padding: 12px 8px; text-align: left; vertical-align: top; font-weight: normal; }
+    th { padding: 4px 8px; background-color: var(--ink); color: var(--paper); }
+    td { border-bottom: 1px solid var(--rule); }
+    .time { width: 88px; }
+    .format { width: 72px; }
+    .length { width: 80px; }
+    .picks { padding: 16px 20px; background-color: var(--mint); border-top: 4px solid var(--ink); }
+    .pick { display: flex; align-items: center; gap: 10px; height: 28px; cursor: pointer; }
+    .choices { margin: 8px 0; }
+    input { font-family: inherit; font-size: inherit; line-height: inherit; }
+    .pick-input, .switch { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
+    .tick { display: block; width: 12px; height: 12px; border: 2px solid var(--ink); background-color: var(--paper); }
+    .pick-input:checked + .pick .tick { background-color: var(--ink); }
+    .pick-input:focus + .pick .tick { border-color: #9f3c25; }
+    button {
+      display: block; border: 0; padding: 0; margin: 0; width: 112px; height: 28px;
+      font-family: "Press Start 2P", monospace; font-size: 8px; line-height: 28px;
+      color: var(--paper); background-color: var(--ink); text-align: center; cursor: pointer;
+    }
+    button:hover, button:focus { background-color: #534665; }
+    .colophon { margin-top: 24px; height: 44px; border-top: 1px solid var(--rule); }
+    .venue-button { width: 104px; border: 2px solid var(--ink); line-height: 24px; background-color: var(--paper); color: var(--ink); }
+    .venue-button:hover, .venue-button:focus { background-color: var(--orange); }
+    dialog {
+      position: fixed; inset: 0; margin: auto; width: 288px; height: 168px; padding: 16px;
+      border: 0; border-top: 8px solid var(--orange); background-color: var(--paper); color: var(--ink);
+    }
+    dialog::backdrop { background-color: var(--ink); }
+    dialog h2 { margin-bottom: 12px; }
+    dialog button { margin-top: 16px; }
+    @media (max-width: 850px) {
+      :root { --gutter: 24px; }
+      .marquee { grid-template-columns: 32em 1fr; }
+      .program { grid-template-columns: 1fr 24em; }
+      .intro { padding: 24px; }
+      .time, .length { width: 64px; }
+      .format { width: 60px; }
+    }
+    @media (max-width: 700px) {
+      :root { --gutter: 16px; }
+      html { scrollbar-width: none; }
+      .mast-line { height: 48px; }
+      .brand { font-size: 8px; }
+      .nav-links { display: none; }
+      .switch { display: block; top: 8px; right: var(--gutter); }
+      .menu-button { display: flex; position: absolute; top: 6px; right: var(--gutter); width: 40px; height: 36px; align-items: center; justify-content: center; cursor: pointer; }
+      .burger { display: block; width: 20px; height: 3px; background-color: var(--paper); box-shadow: 0 -6px 0 var(--paper), 0 6px 0 var(--paper); }
+      .switch:focus + .menu-button { background-color: var(--violet); }
+      .switch:checked ~ .menu-links { display: flex; }
+      .menu-links { align-items: center; justify-content: space-between; height: 40px; border-top: 1px solid var(--violet); }
+      main { padding-top: 16px; }
+      .marquee, .program { grid-template-columns: 1fr; }
+      .intro { padding: 16px; }
+      .title { display: flex; gap: 16px; margin: 8px 0; font-size: 24px; line-height: 32px; }
+      .date { margin-top: 0; }
+      .scene { height: 132px; }
+      .credit { height: 28px; padding: 0 12px; }
+      .program { gap: 16px; margin-top: 16px; }
+      .list-head { height: 40px; }
+      th, td { padding: 8px 4px; }
+      th { padding: 4px; }
+      .time { width: 56px; } .length { width: 60px; } .format { width: 52px; }
+      .picks { padding: 12px 16px; }
+      .pick { height: 24px; }
+      .colophon { margin-top: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <header id="masthead" class="mast">
+    <div class="mast-line row spread">
+      <div class="brand row"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span>SPLICE HOUSE</span></div>
+      <nav class="nav-links row" aria-label="Cinema"><a href="#feature">Feature</a><a href="#screenings">Screenings</a><a href="#picks">My picks</a></nav>
+    </div>
+    <input id="menu-toggle" class="switch" type="checkbox" aria-label="Show navigation" aria-controls="mobile-nav">
+    <label id="hamburger" class="menu-button" for="menu-toggle" aria-label="Show navigation"><span class="burger" aria-hidden="true"></span></label>
+    <nav id="mobile-nav" class="menu-links" aria-label="Cinema"><a href="#feature">Feature</a><a href="#screenings">Screenings</a><a id="menu-picks" href="#picks">My picks</a></nav>
+  </header>
+  <main>
+    <section id="feature" class="marquee" aria-labelledby="title">
+      <div class="intro">
+        <p class="season">AFTER DARK / VOL. 04</p>
+        <h1 id="title" class="title"><span>Night</span> <span>Shift</span></h1>
+        <p>Three films on the last train home.</p>
+        <p class="date">FRI 20 NOV &nbsp;/&nbsp; SCREEN ONE</p>
+      </div>
+      <figure class="poster">
+        <div id="skyline" class="scene" role="img" aria-label="A two-car train crosses a violet skyline under a setting sun.">
+          <i class="sky-band sky-a"></i><i class="sky-band sky-b"></i>
+          <i class="sun"><i class="core"></i><i class="middle"></i><i class="outer"></i><i class="rim"></i></i>
+          <i class="distant"><i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i><i class="b5"></i></i>
+          <i class="tower t1"></i><i class="tower t2"></i><i class="tower t3"></i><i class="tower t4"></i><i class="tower t5"></i>
+          <i class="bridge"><i class="pier west"></i><i class="pier east"></i><i class="train car-a"><i class="windows"></i></i><i class="train car-b"><i class="windows"></i></i></i>
+        </div>
+        <figcaption id="credit" class="credit row spread"><span>THE LAST LOCAL</span><span>35MM / 1984</span></figcaption>
+      </figure>
+    </section>
+    <div class="program">
+      <section id="screenings" class="list" aria-labelledby="lineup">
+        <div class="list-head row spread"><h2 id="lineup">Screenings</h2><span>FRIDAY</span></div>
+        <table id="schedule" aria-labelledby="lineup">
+          <thead><tr><th class="time" scope="col">TIME</th><th scope="col">FILM</th><th class="format" scope="col">FORMAT</th><th class="length" scope="col">RUN</th></tr></thead>
+          <tbody>
+            <tr><td>18:30</td><td id="first-film">Signal Fire</td><td>16mm</td><td>72 min</td></tr>
+            <tr><td>20:15</td><td>The Last Local</td><td>35mm</td><td>86 min</td></tr>
+            <tr><td>22:00</td><td>Blue Hour</td><td>DCP</td><td>94 min</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <form id="picks" class="picks" aria-labelledby="pick-title">
+        <h2 id="pick-title">My picks</h2>
+        <div class="choices">
+          <input class="pick-input" id="pick-a" type="checkbox"><label class="pick" for="pick-a" id="pick-first"><i class="tick" aria-hidden="true"></i><span>Signal Fire</span></label>
+          <input class="pick-input" id="pick-b" type="checkbox"><label class="pick" for="pick-b"><i class="tick" aria-hidden="true"></i><span>The Last Local</span></label>
+          <input class="pick-input" id="pick-c" type="checkbox"><label class="pick" for="pick-c"><i class="tick" aria-hidden="true"></i><span>Blue Hour</span></label>
+        </div>
+        <button id="clear" type="reset">Clear picks</button>
+      </form>
+    </div>
+    <footer class="colophon row spread"><span>PORTLAND, OR</span><button id="venue-button" class="venue-button" type="button" commandfor="venue" command="show-modal">Venue info</button></footer>
+  </main>
+  <dialog id="venue" aria-labelledby="venue-title">
+    <h2 id="venue-title">Splice House</h2>
+    <p>Screen One / East Hall</p><p>Doors open at 18:00.</p><p>Step-free entry on Oak Street.</p>
+    <form method="dialog"><button id="venue-close">Close</button></form>
+  </dialog>
+</body>
+</html>

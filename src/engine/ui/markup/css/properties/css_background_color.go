@@ -8,28 +8,31 @@ package properties
 
 import (
 	"fmt"
+	"path"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/functions"
-	"kaijuengine.com/engine/ui/markup/css/helpers"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/matrix"
 )
 
-func (p BackgroundColor) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
+func (p BackgroundColor) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) != 1 {
 		return fmt.Errorf("Expected exactly 1 value but got %d", len(values))
 	}
 
+	if k := values.Keyword(); k == "initial" || k == "unset" {
+		return p.Reset(panel, elm, host)
+	}
 	isLabel := elm.UI.IsType(ui.ElementTypeLabel)
 	// Images used for background are not colored
 	applyPanelColor := false
 	if !isLabel {
 		bg := elm.UI.ToPanel().Background()
-		applyPanelColor = bg == nil || bg.Key == assets.TextureSquare
+		// load.Texture caches the shared solid fill as "square.png". A
+		// subsequent class or hover change must be able to recolor that fill.
+		applyPanelColor = bg == nil || bg.Key == assets.TextureSquare || string(bg.Key) == path.Base(assets.TextureSquare)
 	}
 
 	hex := values[0].Str
@@ -53,24 +56,17 @@ func (p BackgroundColor) Process(panel *ui.Panel, elm *document.Element, values 
 		return nil
 	}
 
-	switch values[0].Str {
-	case "rgb":
-		hex, _ = functions.Rgb{}.Process(panel, elm, values[0])
-	case "rgba":
-		hex, _ = functions.Rgba{}.Process(panel, elm, values[0])
-	}
-
-	if newHex, ok := helpers.ColorMap[hex]; ok {
-		hex = newHex
-	}
-
-	color, err := matrix.ColorFromHexString(hex)
+	color, err := paintColor(values[0], panel.ForegroundColor())
 	if err != nil {
 		return err
 	}
 
 	if isLabel {
 		elm.UI.ToLabel().SetBGColor(color)
+		return nil
+	}
+	if panel.Base().IsType(ui.ElementTypeCheckbox) {
+		panel.SetCheckBackground(color)
 		return nil
 	}
 	if applyPanelColor || panel.Base().Type() == ui.ElementTypeImage {

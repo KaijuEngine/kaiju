@@ -13,6 +13,30 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+func TestViewportHiddenScrollbarPreservesScrollRange(t *testing.T) {
+	panel := testLayoutUI(200, 100).ToPanel()
+	panel.SetCSSDisplay(CSSDisplayBlock)
+	panel.DontFitContent()
+	panel.PanelData().cssViewport = true
+	content := testLayoutUI(100, 150)
+	panel.AddChild(content)
+	content.ToPanel().SetCSSDisplay(CSSDisplayBlock)
+	content.Layout().Scale(100, 150)
+	for _, state := range []struct {
+		visible bool
+		gutter  float32
+	}{{true, 15}, {false, 0}, {true, 15}} {
+		panel.SetScrollbarsVisible(state.visible)
+		panel.panelPostLayoutUpdate()
+		if got := panel.PanelData().cssGutter; got != state.gutter {
+			t.Fatalf("visible=%t: gutter=%g, want %g", state.visible, got, state.gutter)
+		}
+		if got := panel.MaxScroll().Y(); got != 50 {
+			t.Fatalf("visible=%t: scroll range=%g, want 50", state.visible, got)
+		}
+	}
+}
+
 func testLayoutUI(width, height float32) *UI {
 	entity := engine.NewEntity(nil)
 	target := &UI{

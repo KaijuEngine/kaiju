@@ -1,5 +1,3 @@
-//go:build windows
-
 /******************************************************************************/
 /* high_resolution_timer.win.go                                               */
 /******************************************************************************/
@@ -8,27 +6,19 @@
 
 package chrono
 
-/*
-#cgo noescape get_freq
-#cgo nocallback get_freq
-#cgo noescape get_counter
-#cgo nocallback get_counter
-#include <stdint.h>
-#include <windows.h>
+import (
+	"unsafe"
 
-int64_t get_freq() {
-	LARGE_INTEGER freq;
-	QueryPerformanceFrequency(&freq);
-	return freq.QuadPart;
-}
+	"golang.org/x/sys/windows"
+)
 
-int64_t get_counter() {
-	LARGE_INTEGER counter;
-	QueryPerformanceCounter(&counter);
-	return counter.QuadPart;
-}
-*/
-import "C"
+var kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+
+// Cached function pointers: resolved lazily exactly once, never per call.
+var (
+	procQueryPerformanceCounter   = kernel32.NewProc("QueryPerformanceCounter")
+	procQueryPerformanceFrequency = kernel32.NewProc("QueryPerformanceFrequency")
+)
 
 type HighResolutionTimer struct {
 	freq  int64
@@ -36,12 +26,17 @@ type HighResolutionTimer struct {
 }
 
 func (t *HighResolutionTimer) start() {
-	t.freq = int64(C.get_freq())
-	t.begin = int64(C.get_counter())
+	var freq int64
+	procQueryPerformanceFrequency.Call(uintptr(unsafe.Pointer(&freq)))
+	t.freq = freq
+	var counter int64
+	procQueryPerformanceCounter.Call(uintptr(unsafe.Pointer(&counter)))
+	t.begin = counter
 }
 
 func (t *HighResolutionTimer) stop() (seconds float64) {
-	end := int64(C.get_counter())
+	var end int64
+	procQueryPerformanceCounter.Call(uintptr(unsafe.Pointer(&end)))
 	elapsedTicks := end - t.begin
 	return float64(elapsedTicks) / float64(t.freq)
 }

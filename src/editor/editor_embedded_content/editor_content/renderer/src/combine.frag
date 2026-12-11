@@ -100,7 +100,12 @@ void main() {
 	}
 	float outlineAlpha = max(
 		clamp(outlineWidth + 1.0 - sqrt(nearest), 0.0, 1.0), innerCoverage);
-	vec4 sceneColor = texture(textures[0], fragTexCoords) * fragColor;
+	vec4 sceneColor = texture(textures[0], fragTexCoords);
+    if (fragColor.a < 0.0) {
+        outColor = sceneColor.a > 0.0 ? vec4(sceneColor.rgb/sceneColor.a,sceneColor.a) : vec4(0.0);
+        return;
+    }
+    sceneColor *= fragColor;
 	// Composite the outline over the scene color, output is blended with
 	// straight alpha so un-premultiply the result
 	float alpha = outlineAlpha + sceneColor.a * (1.0 - outlineAlpha);

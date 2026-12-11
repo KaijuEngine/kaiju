@@ -10,7 +10,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_types"
 )
@@ -32,10 +32,10 @@ func (d *testDrawInstance) InstanceBoundDataSize() int       { return int(unsafe
 type testViewCuller struct {
 	inView      bool
 	viewChanged bool
-	seen        graviton.AABB
+	seen        geometry.AABB
 }
 
-func (c *testViewCuller) IsInView(box graviton.AABB) bool {
+func (c *testViewCuller) IsInView(box geometry.AABB) bool {
 	c.seen = box
 	return c.inView
 }
@@ -50,7 +50,7 @@ type testMeshLodCamera struct {
 
 func (c *testMeshLodCamera) Position() matrix.Vec3 { return c.position }
 func (c *testMeshLodCamera) IsOrthographic() bool  { return c.orthographic }
-func (c *testMeshLodCamera) IsInView(graviton.AABB) bool {
+func (c *testMeshLodCamera) IsInView(geometry.AABB) bool {
 	return c.inView
 }
 func (c *testMeshLodCamera) ViewChanged() bool { return true }
@@ -137,7 +137,7 @@ func TestShaderDataBaseActivationAndDestroy(t *testing.T) {
 
 func TestShaderDataBaseTransformModelAndBounds(t *testing.T) {
 	base := NewShaderDataBase()
-	container := graviton.AABBFromMinMax(matrix.Vec3{-1, -1, -1}, matrix.Vec3{1, 1, 1})
+	container := geometry.AABBFromMinMax(matrix.Vec3{-1, -1, -1}, matrix.Vec3{1, 1, 1})
 	base.UpdateModel(nil, container)
 	if base.renderBounds() != container {
 		t.Fatalf("no-transform bounds = %+v, want %+v", base.renderBounds(), container)
@@ -161,7 +161,7 @@ func TestShaderDataBaseTransformModelAndBounds(t *testing.T) {
 
 func TestShaderDataBaseTransformBoundsUsesAllCorners(t *testing.T) {
 	base := NewShaderDataBase()
-	container := graviton.AABBFromMinMax(matrix.Vec3{-1, -1, -1}, matrix.Vec3{1, 1, 1})
+	container := geometry.AABBFromMinMax(matrix.Vec3{-1, -1, -1}, matrix.Vec3{1, 1, 1})
 
 	var transform matrix.Transform
 	transform.SetupRawTransform()
@@ -183,12 +183,12 @@ func TestShaderDataBaseTransformBoundsUsesAllCorners(t *testing.T) {
 func TestShaderDataBaseCulling(t *testing.T) {
 	base := NewShaderDataBase()
 	culler := &testViewCuller{inView: false, viewChanged: true}
-	base.UpdateModel(culler, graviton.AABBFromWidth(matrix.Vec3Zero(), 1))
+	base.UpdateModel(culler, geometry.AABBFromWidth(matrix.Vec3Zero(), 1))
 	if !base.viewCulled || base.IsInView() {
 		t.Fatalf("out-of-view culling was not applied")
 	}
 	culler.inView = true
-	base.UpdateModel(culler, graviton.AABBFromWidth(matrix.Vec3Zero(), 1))
+	base.UpdateModel(culler, geometry.AABBFromWidth(matrix.Vec3Zero(), 1))
 	if base.viewCulled || !base.IsInView() {
 		t.Fatalf("in-view culling was not applied")
 	}
@@ -198,7 +198,7 @@ func TestShaderDataBaseCullingIsPerRenderView(t *testing.T) {
 	base := NewShaderDataBase()
 	left := newRenderView(RenderViewOptions{Name: "left"}, 0)
 	right := newRenderView(RenderViewOptions{Name: "right"}, 1)
-	box := graviton.AABBFromWidth(matrix.Vec3Zero(), 1)
+	box := geometry.AABBFromWidth(matrix.Vec3Zero(), 1)
 
 	base.UpdateModelForView(left, &testViewCuller{inView: false, viewChanged: true}, box)
 	base.UpdateModelForView(right, &testViewCuller{inView: true, viewChanged: true}, box)
@@ -269,7 +269,7 @@ func TestSelectMeshLodUsesScaleAwareDistance(t *testing.T) {
 	tests := []struct {
 		name   string
 		camera any
-		bounds graviton.AABB
+		bounds geometry.AABB
 		want   *Mesh
 	}{
 		{name: "missing camera", bounds: bounds, want: base},
@@ -277,9 +277,9 @@ func TestSelectMeshLodUsesScaleAwareDistance(t *testing.T) {
 		{name: "first transition", camera: &testMeshLodCamera{position: matrix.Vec3{0, 0, 10}}, bounds: bounds, want: lod1},
 		{name: "second transition", camera: &testMeshLodCamera{position: matrix.Vec3{0, 0, 20}}, bounds: bounds, want: lod2},
 		{name: "clamped far", camera: &testMeshLodCamera{position: matrix.Vec3{0, 0, 100}}, bounds: bounds, want: lod2},
-		{name: "scaled object remains near", camera: &testMeshLodCamera{position: matrix.Vec3{0, 0, 15}}, bounds: graviton.NewAABB(matrix.Vec3Zero(), matrix.Vec3{2, 2, 2}), want: base},
+		{name: "scaled object remains near", camera: &testMeshLodCamera{position: matrix.Vec3{0, 0, 15}}, bounds: geometry.NewAABB(matrix.Vec3Zero(), matrix.Vec3{2, 2, 2}), want: base},
 		{name: "orthographic uses source", camera: &testMeshLodCamera{position: matrix.Vec3{0, 0, 100}, orthographic: true}, bounds: bounds, want: base},
-		{name: "zero size uses source", camera: &testMeshLodCamera{position: matrix.Vec3{0, 0, 100}}, bounds: graviton.NewAABB(matrix.Vec3Zero(), matrix.Vec3Zero()), want: base},
+		{name: "zero size uses source", camera: &testMeshLodCamera{position: matrix.Vec3{0, 0, 100}}, bounds: geometry.NewAABB(matrix.Vec3Zero(), matrix.Vec3Zero()), want: base},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

@@ -26,7 +26,6 @@ type EngineFileSystem struct{ EngineFileSystemInterface }
 var EngineFS EngineFileSystem
 
 func (efs EngineFileSystem) CopyFolder(pfs *FileSystem, from, to string, skipExt []string) error {
-	var err error
 	var copyFolder func(path string) error
 	copyFolder = func(path string) error {
 		if strings.EqualFold(path, "editor") {
@@ -39,8 +38,8 @@ func (efs EngineFileSystem) CopyFolder(pfs *FileSystem, from, to string, skipExt
 				return err
 			}
 		}
-		var dir []fs.DirEntry
-		if dir, err = efs.ReadDir(path); err != nil {
+		dir, err := efs.ReadDir(path)
+		if err != nil {
 			return err
 		}
 		for i := range dir {
@@ -53,7 +52,7 @@ func (efs EngineFileSystem) CopyFolder(pfs *FileSystem, from, to string, skipExt
 			}
 			entryPath := filepath.ToSlash(filepath.Join(path, name))
 			if dir[i].IsDir() {
-				if copyFolder(entryPath); err != nil {
+				if err := copyFolder(entryPath); err != nil {
 					return err
 				} else {
 					continue
@@ -78,6 +77,5 @@ func (efs EngineFileSystem) CopyFolder(pfs *FileSystem, from, to string, skipExt
 		}
 		return nil
 	}
-	copyFolder(from)
-	return err
+	return copyFolder(from)
 }

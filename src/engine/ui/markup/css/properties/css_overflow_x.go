@@ -12,11 +12,11 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p OverflowX) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
+func (p OverflowX) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) != 1 {
 		return errors.New("Overflow expects 1 value")
 	}
@@ -40,7 +40,9 @@ func (p OverflowX) Process(panel *ui.Panel, elm *document.Element, values []rule
 		panel.SetScrollDirection(panel.ScrollDirection() | ui.PanelScrollDirectionHorizontal)
 		panel.SetOverflow(ui.OverflowScroll)
 		panel.Base().GenerateScissor()
-		panel.DontFitContentWidth()
+		if panel.CSSDisplay() == ui.CSSDisplayLegacy {
+			panel.DontFitContentWidth()
+		}
 	case "inherit":
 		if elm.Parent.Value() != nil {
 			parentPanel := elm.Parent.Value().UIPanel
@@ -62,5 +64,14 @@ func (p OverflowX) Process(panel *ui.Panel, elm *document.Element, values []rule
 		return fmt.Errorf("OverflowX expected a valid value, but got: %s", s)
 	}
 
+	if s == "inherit" {
+		if parent := elm.Parent.Value(); parent != nil && parent.UIPanel != nil {
+			s = parent.UIPanel.CSSOverflowAxis(0)
+		}
+	}
+	if s == "initial" || s == "inherit" {
+		s = "visible"
+	}
+	panel.SetCSSOverflowAxis(0, s)
 	return nil
 }

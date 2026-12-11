@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Release catalog | Formant Records</title>
+  <style>
+    @font-face {
+      font-family: "OpenSans-Regular";
+      src: url("../../integration_testing/html/fonts/OpenSans-Regular.ttf") format("truetype");
+    }
+    :root {
+      --paper: #f8f7f2;
+      --ink: #211e26;
+      --muted: #625f66;
+      --rule: #ccc9c4;
+      --plum: #382d41;
+      --lilac: #d4c2fd;
+      --coral: #ed956f;
+      --gutter: 48px;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background-color: var(--paper); color: var(--ink);
+      font: 15px/22px "OpenSans-Regular", sans-serif; }
+    html { scrollbar-width: none; }
+    header, main, section, article, figure, footer, nav, details { display: block; }
+    h1, h2, h3, p, figure { margin: 0; font-weight: normal; }
+    a { color: inherit; text-decoration: none; }
+    a:hover, a:focus-visible { text-decoration: underline; }
+    .row { display: flex; align-items: center; }
+    .spread { justify-content: space-between; }
+    .mast { position: relative; padding: 0 var(--gutter); border-bottom: 1px solid var(--rule); }
+    .mast-bar { height: 64px; }
+    .mark { gap: 9px; font-size: 25px; line-height: 32px; letter-spacing: -1px; }
+    .signal { display: flex; align-items: center; gap: 3px; height: 24px; }
+    .signal i { display: block; width: 5px; height: 24px; background-color: var(--ink); }
+    .signal i:first-child, .signal i:last-child { height: 12px; }
+    .primary-links { gap: 28px; font-size: 14px; }
+    .menu { display: none; }
+    main { padding: 0 var(--gutter); }
+    .intro { height: 124px; }
+    h1 { font-size: 68px; line-height: 80px; }
+    .range { color: var(--muted); font-size: 17px; line-height: 24px; }
+    .feature { display: grid; grid-template-columns: 3fr 2fr; }
+    .cover { position: relative; width: 100%; height: 240px; overflow: hidden;
+      background-color: var(--lilac); }
+
+    /* Horizontal strips pass in front of alternate vertical strips as on a loom. */
+    .warp, .weft, .over { display: block; position: absolute; }
+    .warp { top: 0; bottom: 0; width: 12%; background-color: var(--plum); }
+    .w1 { left: 12%; }
+    .w2 { left: 32%; }
+    .w3 { left: 52%; }
+    .w4 { left: 72%; }
+    .weft { left: 0; right: 0; height: 20%; background-color: var(--coral); }
+    .s1 { top: 15%; }
+    .s2 { top: 47%; }
+    .s3 { top: 79%; }
+    .over { width: 12%; height: 20%; background-color: var(--plum); }
+    .thread-light { background-color: #674f73; }
+    .splice { display: block; position: absolute; right: 0; top: 0; bottom: 0; width: 4%;
+      background-color: #f9ddba; }
+    .feature-copy { width: 100%; padding: 22px 28px; color: var(--paper); background-color: var(--plum); }
+    .eyebrow { font-size: 11px; line-height: 16px; letter-spacing: 1.5px; }
+    .feature-copy .eyebrow { color: #e0c9e9; }
+    .record-title { margin-top: 12px; font-size: 46px; line-height: 54px; }
+    .artist { font-size: 20px; line-height: 28px; }
+    .format { margin-top: 10px; color: #e0c9e9; font-size: 13px; line-height: 20px; }
+    .release-link { display: block; width: 126px; height: 34px; margin-top: 12px;
+      color: var(--plum); background-color: #f9ddba; text-align: center; font-size: 14px; line-height: 34px; }
+    .records { margin-top: 24px; }
+    .index-head { height: 54px; border-top: 2px solid var(--ink); }
+    h2 { font-size: 26px; line-height: 34px; }
+    button { display: block; appearance: none; margin: 0; padding: 0; border: 1px solid var(--ink);
+      width: 110px; height: 30px; cursor: pointer; color: var(--ink); background-color: var(--paper);
+      font-family: "OpenSans-Regular", sans-serif; font-size: 13px; line-height: 28px; text-align: center; }
+    button:hover, button:focus-visible { background-color: var(--lilac); }
+    table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+    th, td { padding: 8px 0; text-align: left; font-weight: normal; vertical-align: top;
+      border-bottom: 1px solid var(--rule); }
+    th { border-top: 1px solid var(--rule); color: var(--muted); font-size: 11px; line-height: 16px; letter-spacing: 1px; }
+    .number { width: 18%; }
+    .musician { width: 30%; }
+    .medium { width: 16%; text-align: right; }
+    td:first-child { color: var(--muted); font-size: 13px; }
+    .footer { margin-top: 20px; height: 46px; color: var(--muted); font-size: 12px; }
+    dialog { position: fixed; inset: 0; margin: auto; width: 296px; height: 264px; padding: 22px;
+      border: 0; border-top: 6px solid var(--coral); color: var(--ink); background-color: var(--paper); }
+    dialog::backdrop { background-color: var(--plum); }
+    dialog p { margin: 12px 0; }
+    @media (max-width: 940px) {
+      :root { --gutter: 24px; }
+      .feature { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 720px) {
+      :root { --gutter: 16px; }
+      .mast-bar { position: absolute; left: var(--gutter); top: 0; height: 52px; }
+      .mark { font-size: 22px; }
+      .primary-links { display: none; }
+      .menu { display: block; }
+      summary { display: flex; margin-left: auto; width: 44px; height: 52px; align-items: center;
+        justify-content: center; list-style: none; cursor: pointer; }
+      summary::-webkit-details-marker { display: none; }
+      summary:focus { background-color: var(--lilac); outline: none; }
+      .hamburger { display: block; width: 22px; height: 12px; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink); }
+      .hamburger::before { content: ""; display: block; height: 2px; margin-top: 3px; background-color: var(--ink); }
+      .mobile-links { height: 44px; border-top: 1px solid var(--rule); font-size: 14px; }
+      .intro { height: 78px; }
+      h1 { font-size: 36px; line-height: 44px; }
+      .range { font-size: 12px; line-height: 18px; }
+      .feature { grid-template-columns: 1fr; }
+      .cover { height: 140px; }
+      .feature-copy { padding: 14px 16px; }
+      .record-title { margin-top: 4px; font-size: 32px; line-height: 38px; }
+      .artist { font-size: 17px; line-height: 24px; }
+      .format { margin-top: 4px; }
+      .release-link { margin-top: 8px; }
+      .records { margin-top: 18px; }
+      .index-head { height: 48px; }
+      h2 { font-size: 21px; line-height: 28px; }
+      th, td { padding: 8px 0; }
+      td { font-size: 13px; line-height: 18px; }
+      td:first-child { font-size: 12px; }
+      th { font-size: 10px; line-height: 14px; letter-spacing: 0.5px; }
+      .number { width: 58px; }
+      .musician { width: 88px; }
+      .medium { width: 44px; }
+      .footer { margin-top: 10px; }
+    }
+    @media (max-width: 355px) {
+      h1 { font-size: 30px; line-height: 40px; }
+      .number { width: 50px; }
+      .musician { width: 76px; }
+    }
+  </style>
+</head>
+<body>
+  <header id="catalog-mast" class="mast">
+    <div class="mast-bar row spread">
+      <a class="mark row" href="#catalog-main" aria-label="Formant Records"><span class="signal" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>formant</span></a>
+      <nav class="primary-links row" aria-label="Catalog navigation"><a href="#catalog-feature">Featured pressing</a><a href="#catalog-records">Release index</a></nav>
+    </div>
+    <details id="catalog-menu" class="menu">
+      <summary id="catalog-toggle" aria-label="Catalog navigation"><span class="hamburger" aria-hidden="true"></span></summary>
+      <nav id="catalog-mobile-links" class="mobile-links row spread" aria-label="Catalog navigation"><a href="#catalog-feature">Featured pressing</a><a id="catalog-index-link" href="#catalog-records">Release index</a></nav>
+    </details>
+  </header>
+  <main id="catalog-main">
+    <div class="intro row spread"><h1 id="catalog-title">Release catalog</h1><span class="range">2024–2026</span></div>
+    <article id="catalog-feature" class="feature" aria-labelledby="featured-title">
+      <figure id="catalog-art" class="cover" role="img" aria-label="A woven pattern of plum, lilac and coral bands with a narrow cream selvage.">
+        <i class="warp w1"></i><i class="warp w2 thread-light"></i><i class="warp w3"></i><i class="warp w4 thread-light"></i>
+        <i class="weft s1"></i><i class="weft s2"></i><i class="weft s3"></i>
+        <i class="over w1 s1"></i><i class="over w3 s1"></i><i class="over w2 s2 thread-light"></i><i class="over w4 s2 thread-light"></i>
+        <i class="over w1 s3"></i><i class="over w3 s3"></i><i class="splice"></i>
+      </figure>
+      <div class="feature-copy">
+        <p class="eyebrow">FEATURED PRESSING / FM 024</p>
+        <h2 id="featured-title" class="record-title">Soft Focus</h2>
+        <p class="artist">Mara Vale</p>
+        <p class="format">Four pieces for tape and synthesizer.</p>
+        <a id="catalog-release-link" class="release-link" href="formant.html">View release</a>
+      </div>
+    </article>
+    <section id="catalog-records" class="records" aria-labelledby="index-title">
+      <div class="index-head row spread"><h2 id="index-title">Selected releases</h2>
+        <button id="catalog-info" type="button" command="show-modal" commandfor="label-notes">About the label</button>
+      </div>
+      <table id="catalog-table" aria-labelledby="index-title">
+        <thead><tr><th id="catalog-col-number" class="number" scope="col">CAT. NO.</th><th id="catalog-col-title" scope="col">TITLE</th><th id="catalog-col-artist" class="musician" scope="col">ARTIST</th><th id="catalog-col-format" class="medium" scope="col">FORMAT</th></tr></thead>
+        <tbody>
+          <tr><td>FM 024</td><td><a href="formant.html">Soft Focus</a></td><td>Mara Vale</td><td class="medium">EP</td></tr>
+          <tr><td>FM 022</td><td>Low Receiver</td><td>North Relay</td><td class="medium">LP</td></tr>
+          <tr><td>FM 019</td><td>Glass Hours</td><td>Elin Moss</td><td class="medium">Tape</td></tr>
+          <tr><td>FM 016</td><td>Tide Table</td><td>Sela Park</td><td class="medium">LP</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <footer id="catalog-footer" class="footer row spread"><span>Formant Records</span><a href="#catalog-mast">Back to top</a></footer>
+  </main>
+  <dialog id="label-notes" aria-labelledby="label-title">
+    <h2 id="label-title">Formant Records</h2>
+    <p>We publish small editions of ambient music and field recordings on vinyl and cassette.</p>
+    <p>Each catalog number follows the recording across its formats.</p>
+    <form method="dialog"><button id="catalog-close">Close</button></form>
+  </dialog>
+</body>
+</html>

@@ -6,7 +6,7 @@
 
 package cameras
 
-import "kaijuengine.com/engine/graviton"
+import "kaijuengine.com/engine/geometry"
 
 type Container struct {
 	Camera Camera
@@ -18,6 +18,6 @@ func (c *Container) IsValid() bool              { return c.Camera != nil }
 func (c *Container) Equal(other Camera) bool    { return c.Camera == other }
 func (c *Container) ViewChanged() bool          { return c.Camera.IsDirty() }
 
-func (c *Container) IsInView(box graviton.AABB) bool {
+func (c *Container) IsInView(box geometry.AABB) bool {
 	return box.IntersectsFrustum(c.Camera.Frustum())
 }

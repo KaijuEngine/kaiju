@@ -15,7 +15,7 @@ import (
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/cameras"
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/engine/systems/console"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/klib"
@@ -266,7 +266,7 @@ func (e *EditorCamera) Update(host *engine.Host, delta float64) (changed bool) {
 		if !kb.HasAlt() && e.mouseInViewport(host) && m.Pressed(hid.MouseButtonRight) {
 			e.isMovingCamera = true
 			return true
-		} else if e.isMovingCamera && !kb.HasAlt() && m.Released(hid.MouseButtonRight) {
+		} else if e.isMovingCamera && m.Released(hid.MouseButtonRight) {
 			e.isMovingCamera = false
 			return false
 		} else if e.isMovingCamera && !kb.HasAlt() && m.Held(hid.MouseButtonRight) {
@@ -287,7 +287,7 @@ func (e *EditorCamera) Update(host *engine.Host, delta float64) (changed bool) {
 	}
 }
 
-func (e *EditorCamera) RayCast(mouse *hid.Mouse) graviton.Ray {
+func (e *EditorCamera) RayCast(mouse *hid.Mouse) geometry.Ray {
 	defer tracing.NewRegion("EditorCamera.RayCast").End()
 	if e.mode == EditorCameraMode2d {
 		return e.camera.RayCast(e.mouseScreenPositionForRay(mouse))
@@ -296,7 +296,7 @@ func (e *EditorCamera) RayCast(mouse *hid.Mouse) graviton.Ray {
 	}
 }
 
-func (e *EditorCamera) Focus(bounds graviton.AABB) {
+func (e *EditorCamera) Focus(bounds geometry.AABB) {
 	defer tracing.NewRegion("EditorCamera.Focus").End()
 	z := bounds.Extent.Length()
 	if z <= 0.01 {
@@ -357,8 +357,8 @@ func (e *EditorCamera) update3dFly(host *engine.Host, deltaTime float64) (change
 	tc := e.camera.(*cameras.TurntableCamera)
 	mouse := &host.Window.Mouse
 	kb := &host.Window.Keyboard
-	if mouse.Moved() {
-		tc.FlyRotate(mouse.DX*0.01*xSensitivity, mouse.DY*0.01*ySensitivity)
+	if mouse.DX != 0 || mouse.DY != 0 {
+		tc.FlyRotate(-mouse.DX*xSensitivity, mouse.DY*ySensitivity)
 	}
 	cp := e.camera.Position()
 	cl := e.camera.LookAt()
@@ -446,8 +446,8 @@ func (e *EditorCamera) update3d(host *engine.Host, _ float64) (changed bool) {
 		}
 	} else if e.dragging && mouse.Held(hid.MouseButtonLeft) {
 		if kb.HasAlt() {
-			x := mouse.DX * -rotScale
-			y := mouse.DY * e.yawScale
+			x := mouse.DY * rotScale
+			y := -mouse.DX * e.yawScale
 			tc.Orbit(matrix.Vec3{x, y, 0.0})
 			changed = true
 		} else if kb.KeyHeld(hid.KeyboardKeySpace) {
@@ -458,7 +458,7 @@ func (e *EditorCamera) update3d(host *engine.Host, _ float64) (changed bool) {
 		e.pan3d(tc, mp)
 		changed = true
 	} else if e.dragging && mouse.Held(hid.MouseButtonRight) && kb.HasAlt() {
-		dragDelta := mouse.DX + mouse.DY
+		dragDelta := mouse.DX - mouse.DY
 		zoom := tc.Zoom()
 		scale := zoomScale3D
 		if zoom < 1.0 {
@@ -520,7 +520,7 @@ func (e *EditorCamera) update2d(host *engine.Host, _ float64) (changed bool) {
 		w := oc.Width()
 		h := oc.Height()
 		r := cw / ch
-		dragDelta := mouse.DX + mouse.DY
+		dragDelta := mouse.DX - mouse.DY
 		w += (cw / cw) * r * -zoomScale2D * dragDelta
 		h += (ch / cw) * r * -zoomScale2D * dragDelta
 		if w > matrix.FloatSmallestNonzero && h > matrix.FloatSmallestNonzero {
@@ -594,7 +594,7 @@ func (e *EditorCamera) updateFixedOrthographic(host *engine.Host, _ float64) (ch
 		e.panFixedOrthographic(oc, mouse, host)
 		changed = true
 	} else if e.dragging && mouse.Held(hid.MouseButtonRight) && kb.HasAlt() {
-		dragDelta := mouse.DX + mouse.DY
+		dragDelta := mouse.DX - mouse.DY
 		r := oc.Width() / oc.Height()
 		newW := oc.Width() + r*-zoomScale2D*dragDelta
 		newH := oc.Height() + -zoomScale2D*dragDelta
@@ -629,8 +629,8 @@ func (e *EditorCamera) updateFixedOrthographic(host *engine.Host, _ float64) (ch
 func (e *EditorCamera) panFixedOrthographic(oc *cameras.StandardCamera, mouse *hid.Mouse, host *engine.Host) {
 	defer tracing.NewRegion("EditorCamera.panFixedOrthographic").End()
 	vw, vh := e.viewportSize(host)
-	dx := mouse.DX * oc.Width() / vw
-	dy := mouse.DY * oc.Height() / vh
+	dx := -mouse.DX * oc.Width() / vw
+	dy := -mouse.DY * oc.Height() / vh
 	delta := oc.Right().Scale(dx).Add(oc.Up().Scale(dy))
 	oc.SetPositionAndLookAt(oc.Position().Add(delta), oc.LookAt().Add(delta))
 }

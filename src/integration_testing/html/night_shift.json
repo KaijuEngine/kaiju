@@ -1,0 +1,118 @@
+{
+  "schema": 1,
+  "font": {
+    "family": "Press Start 2P",
+    "source": "integration_testing/html/fonts/PressStart2P-Regular.ttf",
+    "license": "integration_testing/html/nes/OFL-PressStart2P.txt",
+    "sha256": "034c77f1f05ec89421e4a63f0e3a4ca1ecf852cc6d2bf611f126f275728e017d",
+    "licenseSHA256": "705960c3281a5765ecc0b59bd4ed7ca59eed165748076bc2fc3e8fdbfeb944b0"
+  },
+  "capabilities": "standalone-html",
+  "cases": [
+    {
+      "id": "night-desktop", "html": "integration_testing/html/night_shift.html",
+      "width": 1200, "height": 800, "dpr": 1, "clockMs": 0,
+      "actions": [],
+      "measure": ["masthead","mobile-nav","feature","title","skyline","credit","screenings","schedule","first-film","picks","clear"],
+      "reference": "references/night-desktop.png"
+    },
+    {
+      "id": "night-mobile", "html": "integration_testing/html/night_shift.html",
+      "width": 390, "height": 844, "dpr": 1, "clockMs": 0,
+      "actions": [],
+      "measure": ["masthead","mobile-nav","feature","title","skyline","credit","screenings","schedule","first-film","picks","clear"],
+      "reference": "references/night-mobile.png"
+    },
+    {
+      "id": "night-menu-open", "html": "integration_testing/html/night_shift.html",
+      "width": 390, "height": 844, "dpr": 1, "clockMs": 0,
+      "actions": [{"op":"click","target":"hamburger"}],
+      "measure": ["masthead","mobile-nav","feature","title","skyline","credit","screenings","schedule","first-film","picks","clear","menu-toggle"],
+      "reference": "references/night-menu-open.png"
+    },
+    {
+      "id": "night-menu-close", "html": "integration_testing/html/night_shift.html",
+      "width": 390, "height": 844, "dpr": 1, "clockMs": 0,
+      "actions": [{"op":"click","target":"hamburger"},{"op":"click","target":"hamburger"}],
+      "measure": ["masthead","mobile-nav","feature","title","skyline","credit","screenings","schedule","first-film","picks","clear","menu-toggle"],
+      "reference": "references/night-menu-close.png"
+    },
+    {
+      "id": "night-pick", "html": "integration_testing/html/night_shift.html",
+      "width": 1200, "height": 800, "dpr": 1, "clockMs": 0,
+      "actions": [{"op":"click","target":"pick-first"}],
+      "measure": ["masthead","mobile-nav","feature","title","skyline","credit","screenings","schedule","first-film","picks","clear","pick-a"],
+      "reference": "references/night-pick.png"
+    },
+    {
+      "id": "night-reset", "html": "integration_testing/html/night_shift.html",
+      "width": 1200, "height": 800, "dpr": 1, "clockMs": 0,
+      "actions": [{"op":"click","target":"pick-first"},{"op":"click","target":"clear"}],
+      "measure": ["masthead","mobile-nav","feature","title","skyline","credit","screenings","schedule","first-film","picks","clear","pick-a"],
+      "reference": "references/night-reset.png"
+    },
+    {
+      "id": "night-navigate", "html": "integration_testing/html/night_shift.html",
+      "width": 390, "height": 480, "dpr": 1, "clockMs": 0,
+      "actions": [{"op":"click","target":"hamburger"},{"op":"click","target":"menu-picks"}],
+      "measure": ["masthead","mobile-nav","feature","screenings","schedule","picks","clear","menu-toggle"],
+      "reference": "references/night-navigate.png"
+    },
+    {
+      "id": "night-narrow", "html": "integration_testing/html/night_shift.html",
+      "width": 320, "height": 844, "dpr": 1, "clockMs": 0,
+      "actions": [],
+      "measure": ["masthead","mobile-nav","feature","title","skyline","credit","screenings","schedule","first-film","picks","clear"],
+      "reference": "references/night-narrow.png"
+    },
+    {
+      "id": "night-breakpoint", "html": "integration_testing/html/night_shift.html",
+      "width": 700, "height": 844, "dpr": 1, "clockMs": 0,
+      "actions": [],
+      "measure": ["masthead","mobile-nav","feature","title","skyline","credit","screenings","schedule","first-film","picks","clear"],
+      "reference": "references/night-breakpoint.png"
+    },
+    {
+      "id": "night-above-breakpoint", "html": "integration_testing/html/night_shift.html",
+      "width": 701, "height": 844, "dpr": 1, "clockMs": 0,
+      "actions": [],
+      "measure": ["masthead","mobile-nav","feature","title","skyline","credit","screenings","schedule","first-film","picks","clear"],
+      "reference": "references/night-above-breakpoint.png"
+    },
+    {
+      "id": "night-to-mobile", "html": "integration_testing/html/night_shift.html",
+      "width": 1200, "height": 800, "dpr": 1, "clockMs": 0,
+      "actions": [{"op":"resize","width":390,"height":844}],
+      "measure": ["masthead","mobile-nav","feature","title","skyline","credit","screenings","schedule","first-film","picks","clear"],
+      "reference": "references/night-to-mobile.png"
+    },
+    {
+      "id": "night-to-desktop", "html": "integration_testing/html/night_shift.html",
+      "width": 390, "height": 844, "dpr": 1, "clockMs": 0,
+      "actions": [{"op":"resize","width":1200,"height":800}],
+      "measure": ["masthead","mobile-nav","feature","title","skyline","credit","screenings","schedule","first-film","picks","clear"],
+      "reference": "references/night-to-desktop.png"
+    },
+    {
+      "id": "night-venue", "html": "integration_testing/html/night_shift.html",
+      "width": 1200, "height": 800, "dpr": 1, "clockMs": 0,
+      "actions": [{"op":"click","target":"venue-button"}],
+      "measure": ["venue","venue-button","screenings","picks","venue-close"],
+      "reference": "references/night-venue.png"
+    },
+    {
+      "id": "night-venue-mobile", "html": "integration_testing/html/night_shift.html",
+      "width": 390, "height": 844, "dpr": 1, "clockMs": 0,
+      "actions": [{"op":"click","target":"venue-button"}],
+      "measure": ["venue","venue-button","screenings","picks","venue-close"],
+      "reference": "references/night-venue-mobile.png"
+    },
+    {
+      "id": "night-venue-close", "html": "integration_testing/html/night_shift.html",
+      "width": 390, "height": 844, "dpr": 1, "clockMs": 0,
+      "actions": [{"op":"click","target":"venue-button"},{"op":"click","target":"venue-close"}],
+      "measure": ["venue","venue-button","screenings","picks"],
+      "reference": "references/night-venue-close.png"
+    }
+  ]
+}

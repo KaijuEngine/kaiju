@@ -24,10 +24,27 @@ float screenPxRange() {
 	return max(0.5 * dot(unitRange, screenTexSize), 1.0);
 }
 
+#ifdef CSS_PAINT
+layout(location=5) in vec2 paintPoint;
+layout(push_constant) uniform ClipPlanes {vec4 axes[8];} paintClip;
+#endif
+
 void main() {
+#ifdef CSS_PAINT
+	for (int i=0; i<8; i++) {
+		vec4 axis = paintClip.axes[i];
+		if (abs(dot(axis.xy,paintPoint)+axis.z)>axis.w) discard;
+	}
+#endif
 	vec3 msdfColor = texture(texSampler, fragTexCoord).rgb;
 	float dist = median(msdfColor.r, msdfColor.g, msdfColor.b) - 0.5;
 	float opacity = clamp(dist * screenPxRange() + 0.5, 0.0, 1.0);
+#ifdef CSS_PAINT
+    if (fragPxRange.x == 0.0) {
+        outColor = vec4(fragColor.rgb, fragColor.a * texture(texSampler,fragTexCoord).a);
+        return;
+    }
+#endif
 
 	// A negative background alpha marks opaque cutout text. Discard the quad
 	// outside the MSDF glyph boundary and write a fully opaque foreground pixel
@@ -41,5 +58,8 @@ void main() {
 	}
 
 	vec4 unWeightedColor = mix(fragBGColor, fragColor, opacity);
+#ifdef CSS_PAINT
+    if (fragBGColor.a <= 0.0) unWeightedColor = vec4(fragColor.rgb, fragColor.a * opacity);
+#endif
 #include "inc_fragment_oit_block.inl"
 }

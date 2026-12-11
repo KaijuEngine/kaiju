@@ -150,7 +150,8 @@ Read the [Kaiju Engine blog](blog/index.md) for project updates and engineering 
 
 <div class="indexHighlight">
 	<div>
-		Play sounds and music, including audio positioned in 3D space, powered by SoLoud.
+		Play music and position sounds in 3D with Kaiju’s Go port of SoLoud.
+		<a href="engine/build_from_source/#audio">Check audio output support for your platform.</a>
 	</div>
 	<div>
 		<video autoplay muted loop playsinline poster="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/audio.apng">

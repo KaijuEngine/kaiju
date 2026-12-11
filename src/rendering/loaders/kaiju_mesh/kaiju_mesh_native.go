@@ -13,7 +13,7 @@ import (
 	"math"
 	"unsafe"
 
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 )
@@ -210,7 +210,7 @@ func writeRawSlice[T any](w *nativeMeshWriter, values []T) {
 	w.bytes(unsafe.Slice((*byte)(unsafe.Pointer(&values[0])), size))
 }
 
-func (w *nativeMeshWriter) triangleBVH(bvh *graviton.TriangleBVH) {
+func (w *nativeMeshWriter) triangleBVH(bvh *geometry.TriangleBVH) {
 	w.bool(bvh != nil)
 	if w.err != nil || bvh == nil {
 		return
@@ -383,7 +383,7 @@ func readRawSlice[T any](r *nativeMeshReader) ([]T, error) {
 	return values, nil
 }
 
-func (r *nativeMeshReader) triangleBVH() (*graviton.TriangleBVH, error) {
+func (r *nativeMeshReader) triangleBVH() (*geometry.TriangleBVH, error) {
 	hasBVH, err := r.bool()
 	if err != nil {
 		return nil, err
@@ -391,7 +391,7 @@ func (r *nativeMeshReader) triangleBVH() (*graviton.TriangleBVH, error) {
 	if !hasBVH {
 		return nil, nil
 	}
-	bvh := &graviton.TriangleBVH{}
+	bvh := &geometry.TriangleBVH{}
 	if err := readRaw(r, &bvh.Bounds); err != nil {
 		return nil, err
 	}

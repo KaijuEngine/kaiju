@@ -14,18 +14,9 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/klib"
 )
-
-func normalizedTextNodeData(data string) string {
-	data = strings.TrimSpace(data)
-	data = strings.ReplaceAll(data, "\r", "")
-	data = strings.ReplaceAll(data, "\n", " ")
-	data = strings.ReplaceAll(data, "\t", " ")
-	return klib.ReplaceStringRecursive(data, "  ", " ")
-}
 
 func capitalizeText(text string) string {
 	out := []rune(text)
@@ -76,7 +67,10 @@ func transformText(text, transform string) (string, error) {
 
 func setChildrenTextTransform(elm *document.Element, transform string) error {
 	if elm.IsText() {
-		text, err := transformText(normalizedTextNodeData(elm.Data), transform)
+		if elm.UI == nil {
+			return nil
+		}
+		text, err := transformText(elm.LayoutText(), transform)
 		if err != nil {
 			return err
 		}
@@ -92,7 +86,7 @@ func setChildrenTextTransform(elm *document.Element, transform string) error {
 }
 
 // none|capitalize|uppercase|lowercase|full-width|initial|inherit|unset
-func (p TextTransform) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
+func (p TextTransform) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) != 1 {
 		return fmt.Errorf("TextTransform requires exactly 1 value but got %d", len(values))
 	}

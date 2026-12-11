@@ -8,15 +8,14 @@ package properties
 
 import (
 	"fmt"
-	"strconv"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p Order) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
+func (p Order) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) == 0 {
 		return nil
 	}
@@ -24,8 +23,8 @@ func (p Order) Process(panel *ui.Panel, elm *document.Element, values []rules.Pr
 		panel.Base().Layout().SetFlexOrder(0)
 		return nil
 	}
-	order, err := strconv.Atoi(values[0].Str)
-	if err != nil {
+	order, ok := values[0].Integer()
+	if len(values) != 1 || !ok {
 		return fmt.Errorf("invalid order value %q", values[0].Str)
 	}
 	panel.Base().Layout().SetFlexOrder(order)

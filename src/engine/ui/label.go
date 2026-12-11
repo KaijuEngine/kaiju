@@ -8,10 +8,12 @@ package ui
 
 import (
 	"slices"
+	"time"
 	"unicode/utf8"
 
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
 )
@@ -25,7 +27,26 @@ type colorRange struct {
 	hue, bgHue matrix.Color
 }
 
+type glyphBox struct{ Model matrix.Mat4 }
+
 type labelData struct {
+	decoration      *textDecoration
+	sortKey         float32
+	runeInstances   []*glyphBox
+	highlightRects  []matrix.Vec4
+	selectable      bool
+	selStart        int
+	selEnd          int
+	dragAnchorStart int
+	dragAnchorEnd   int
+	selectionColor  matrix.Color
+	clickCount      int
+	lastClickTime   time.Time
+	renderedText    string
+	keyCallbackId   hid.KeyCallbackId
+	selEvtIds       labelSelectionEventIds
+	selHooksSet     bool
+
 	colorRanges          []colorRange
 	text                 string
 	textLength           int
@@ -63,9 +84,10 @@ func (l *Label) LabelData() *labelData { return l.elmData.(*labelData) }
 func (label *Label) Init(text string) {
 	defer tracing.NewRegion("Label.Init").End()
 	label.elmData = &labelData{
-		text:       text,
-		textLength: utf8.RuneCountInString(text),
-		fgColor:    matrix.ColorWhite(),
+		text:           text,
+		selectionColor: defaultLabelSelectionColor,
+		textLength:     utf8.RuneCountInString(text),
+		fgColor:        matrix.ColorWhite(),
 		// Transparent (alpha 0) by default so the font renderer blends glyph
 		// edges against the label's calculated surface (the real opaque color
 		// behind the text) instead of a fixed color, avoiding halos. An opaque
@@ -147,7 +169,7 @@ func (label *Label) clearDrawings() {
 
 func (label *Label) labelPostLayoutUpdate() {
 	defer tracing.NewRegion("Label.labelPostLayoutUpdate").End()
-	if label.layout.stylizerControlsHeight() {
+	if label.layout.stylizerControlsHeight() || label.htmlInlineParent() != nil {
 		return
 	}
 	maxWidth := label.MaxWidth()
@@ -160,6 +182,19 @@ func (label *Label) labelPostLayoutUpdate() {
 	label.updateHeight(maxWidth)
 }
 
+// HTML line layout measures and positions each text run alongside its siblings.
+// Native controls manage their own captions and editable text.
+func (label *Label) htmlInlineParent() *Panel {
+	if label.entity.Parent == nil || label.LabelData().overrideMaxWidth > 0 {
+		return nil
+	}
+	parent := FirstPanelOnEntity(label.entity.Parent)
+	if parent != nil && parent.Base().IsType(ElementTypePanel) && parent.usesHTMLFlow() {
+		return parent
+	}
+	return nil
+}
+
 func (label *Label) updateHeight(maxWidth float32) {
 	if label.layout.stylizerControlsHeight() {
 		return
@@ -168,10 +203,26 @@ func (label *Label) updateHeight(maxWidth float32) {
 	label.layout.ScaleHeight(m.Y())
 }
 
+func (label *Label) layoutFontFace() rendering.FontFace {
+	ld := label.LabelData()
+	if ld.baseline == rendering.FontBaselineLineBox && label.Base().Host().HasRenderer() {
+		return label.Base().Host().FontCache().CSSFace(ld.fontFace)
+	}
+	return ld.fontFace
+}
+func (label *Label) displayText() string {
+	d := label.LabelData()
+	host := label.Base().Host()
+	if d.baseline != rendering.FontBaselineLineBox || d.letterSpacing != 0 || d.selectable || len(d.colorRanges) > 0 || !host.HasRenderer() {
+		return d.text
+	}
+	return host.FontCache().ShapeStaticText(label.layoutFontFace(), d.text)
+}
+
 func (label *Label) measure(maxWidth float32) matrix.Vec2 {
 	ld := label.LabelData()
-	return label.man.Value().Host.FontCache().MeasureStringWithinWithLetterSpacing(ld.fontFace,
-		ld.text, ld.fontSize, maxWidth, ld.lineHeight, ld.letterSpacing)
+	return label.man.Value().Host.FontCache().MeasureStringWithinWithLetterSpacing(label.layoutFontFace(),
+		label.displayText(), ld.fontSize, maxWidth, ld.lineHeight, ld.letterSpacing)
 }
 
 func (label *Label) renderText() {
@@ -180,7 +231,22 @@ func (label *Label) renderText() {
 	label.clearDrawings()
 	if ld.textLength > 0 {
 		maxWidth := label.MaxWidth()
-		if label.entity.Parent != nil && !matrix.Approx(label.entity.Transform.Scale().X(), 0) {
+		inlineParent := label.htmlInlineParent()
+		if inlineParent != nil {
+			// Scale() accepts subpixel differences. Allow that same tolerance
+			// when fitting (or ellipsizing) text in the measured inline box.
+			maxWidth = label.layout.PixelSize().X() + fractionOfPixel
+			if ld.wordWrap {
+				// Use the same line breaks as layoutHTMLChildren, including
+				// when an unbreakable word overflows the available width.
+				lineWidth := inlineParent.htmlAvailableWidth() + fractionOfPixel
+				if ld.justify == rendering.FontJustifyRight {
+					// The font cache also uses this width as the right edge.
+					lineWidth = min(lineWidth, maxWidth)
+				}
+				maxWidth = lineWidth
+			}
+		} else if label.entity.Parent != nil && !matrix.Approx(label.entity.Transform.Scale().X(), 0) {
 			pl := &FirstPanelOnEntity(label.entity.Parent).layout
 			contentWidth := label.entity.Parent.Transform.WorldScale().X() -
 				pl.padding.Horizontal() - pl.border.Horizontal()
@@ -204,22 +270,22 @@ func (label *Label) renderText() {
 			}
 		}
 		renderMaxWidth := maxWidth
-		if !ld.wordWrap {
+		if inlineParent == nil && !ld.wordWrap {
 			renderMaxWidth = matrix.FloatMax
 		}
-		if !label.layout.stylizerControlsHeight() {
+		if inlineParent == nil && !label.layout.stylizerControlsHeight() {
 			label.layout.ScaleHeight(label.measure(renderMaxWidth).Height())
 		}
 		host := label.man.Value().Host
 
-		renderText := ld.text
+		renderText := label.displayText()
 		if ld.textOverflowEllipsis && !ld.wordWrap && maxWidth > 0 {
-			m := host.FontCache().MeasureStringWithinWithLetterSpacing(ld.fontFace, renderText, ld.fontSize, matrix.FloatMax, ld.lineHeight, ld.letterSpacing)
+			m := host.FontCache().MeasureStringWithinWithLetterSpacing(label.layoutFontFace(), renderText, ld.fontSize, matrix.FloatMax, ld.lineHeight, ld.letterSpacing)
 			if m.Width() > maxWidth {
 				runes := []rune(renderText)
 				for len(runes) > 0 {
 					testText := string(runes) + "..."
-					m = host.FontCache().MeasureStringWithinWithLetterSpacing(ld.fontFace, testText, ld.fontSize, matrix.FloatMax, ld.lineHeight, ld.letterSpacing)
+					m = host.FontCache().MeasureStringWithinWithLetterSpacing(label.layoutFontFace(), testText, ld.fontSize, matrix.FloatMax, ld.lineHeight, ld.letterSpacing)
 					if m.Width() <= maxWidth {
 						renderText = testText
 						break
@@ -236,11 +302,18 @@ func (label *Label) renderText() {
 		// crisp non-OIT material (both colors opaque) instead of fringing the
 		// edges over solid backgrounds.
 		fg, bg := label.resolveFontColors(ld.fgColor, ld.bgColor)
-		ld.runeDrawings = host.FontCache().RenderMeshesWithLetterSpacing(
+		var grid *matrix.Vec2
+		if label.Base().cssPaintOwner() != nil && ld.baseline == rendering.FontBaselineLineBox {
+			pos := label.entity.Transform.WorldPosition()
+			center := matrix.Vec2{float32(host.Window.Width())/2 + pos.X(), float32(host.Window.Height())/2 - pos.Y()}
+			grid = &center
+		}
+		ld.runeDrawings = host.FontCache().RenderMeshesOnPixelGrid(
 			host, renderText, 0, 0, 0, ld.fontSize,
 			renderMaxWidth, fg, bg, ld.justify,
 			ld.baseline, label.entity.Transform.WorldScale(),
-			true, false, ld.fontFace, ld.lineHeight, ld.letterSpacing, &host.Cameras.UI)
+			true, false, label.layoutFontFace(), ld.lineHeight, ld.letterSpacing, &host.Cameras.UI, grid)
+		ld.renderedText = renderText
 		ld.runeShaderData = make([]*rendering.TextShaderData, len(ld.runeDrawings))
 		for i := range ld.runeDrawings {
 			rd := &ld.runeDrawings[i]
@@ -405,6 +478,7 @@ func (label *Label) SetText(text string) {
 		return
 	}
 	ld.text = text
+	ld.selStart, ld.selEnd = 0, 0
 	ld.renderRequired = true
 	// TODO:  Put a cap on the length of the string
 	ld.textLength = utf8.RuneCountInString(ld.text)
@@ -716,4 +790,14 @@ func (label *Label) Clone(to *Label) {
 	to.SetBaseline(ld.baseline)
 	// TODO:  Set font face?
 	to.SetWrap(ld.wordWrap)
+}
+
+func (label *Label) SetSortKey(sortKey float32) {
+	ld := label.LabelData()
+	if ld.sortKey == sortKey {
+		return
+	}
+	ld.sortKey = sortKey
+	// Rebuild the cached glyph draws so they carry the new key.
+	label.Base().SetDirty(DirtyTypeGenerated)
 }

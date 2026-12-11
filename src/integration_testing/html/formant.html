@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Soft Focus by Mara Vale | Formant Records</title>
+  <style>
+    @font-face {
+      font-family: "OpenSans-Regular";
+      src: url("../../integration_testing/html/fonts/OpenSans-Regular.ttf") format("truetype");
+    }
+    :root {
+      --paper: #f8f7f2;
+      --ink: #211e26;
+      --muted: #625f66;
+      --rule: #ccc9c4;
+      --apricot: #f5a27b;
+      --violet: #d4c2fd;
+      --gutter: 48px;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background-color: var(--paper); color: var(--ink);
+      font-family: "OpenSans-Regular", sans-serif; font-size: 15px; line-height: 22px; }
+    html { scrollbar-width: none; }
+    header, main, article, aside, section, footer, nav, figure, details { display: block; }
+    h1, h2, h3, p, figure { margin: 0; font-weight: normal; }
+    a { color: inherit; text-decoration: none; }
+    a:hover, a:focus-visible { text-decoration: underline; }
+    .row { display: flex; align-items: center; }
+    .spread { justify-content: space-between; }
+    .kicker { font-size: 11px; line-height: 16px; letter-spacing: 1.5px; }
+    .top { position: relative; padding: 0 var(--gutter); border-bottom: 1px solid var(--rule); }
+    .bar { height: 70px; }
+    .wordmark { gap: 9px; font-size: 25px; line-height: 32px; letter-spacing: -1px; }
+    .logo { display: flex; gap: 3px; height: 24px; align-items: center; }
+    .logo i { display: block; width: 5px; height: 24px; background-color: var(--ink); border-radius: 3px; }
+    .logo i:first-child, .logo i:last-child { height: 12px; }
+    .links { gap: 28px; font-size: 14px; }
+    .menu { display: none; }
+    main { padding: 28px var(--gutter) 0; }
+    .release { display: grid; grid-template-columns: 1fr 1fr; }
+    .copy { width: 100%; padding: 34px 32px; background-color: #eae4f5; }
+    .identity { gap: 10px; }
+    .dot { display: block; width: 8px; height: 8px; background-color: #674690; border-radius: 4px; }
+    h1 { margin-top: 22px; font-size: 66px; line-height: 76px; letter-spacing: -3px; }
+    .artist { margin-top: 2px; font-size: 24px; line-height: 34px; }
+    .medium { margin-top: 20px; color: #544b60; font-size: 14px; }
+    button { display: block; appearance: none; margin: 0; padding: 0; border: 0;
+      border-radius: 20px; width: 140px; height: 38px; font-family: "OpenSans-Regular", sans-serif;
+      font-size: 14px; line-height: 38px; text-align: center; color: white;
+      background-color: var(--ink); cursor: pointer; }
+    button:hover, button:focus-visible { background-color: #503969; }
+    .notes-button { margin-top: 22px; }
+    .art { width: 100%; display: flex; justify-content: center; align-items: center;
+      background-color: var(--apricot); overflow: hidden; }
+    .pressing { position: relative; width: 352px; height: 228px; }
+    .disc, .groove, .sticker, .hole, .jacket, .print, .sleeve-label { position: absolute; }
+    .disc { right: 0; top: 8px; width: 212px; height: 212px; border-radius: 50%; background-color: #22212a; }
+    .groove { width: 92%; height: 92%; top: 4%; left: 4%; border-radius: 50%; border: 1px solid #55525c; }
+    .g2 { width: 78%; height: 78%; top: 11%; left: 11%; }
+    .g3 { width: 62%; height: 62%; top: 19%; left: 19%; }
+    .sticker { left: 30%; top: 30%; width: 40%; height: 40%; border-radius: 50%; background-color: var(--violet); }
+    .hole { top: 50%; left: 50%; margin: -3px 0 0 -3px; width: 6px; height: 6px; border-radius: 3px; background-color: #272230; }
+    .jacket { top: 0; left: 0; width: 228px; height: 228px; background-color: #49365c; overflow: hidden; }
+    .print { top: 18px; left: 22px; width: 184px; height: 155px; }
+    .print i { display: block; position: absolute; top: 0; height: 155px; width: 70px; border-radius: 50%; background-color: var(--violet); }
+    .print i:nth-child(2) { left: 28px; background-color: #987bba; }
+    .print i:nth-child(3) { left: 56px; background-color: #c6aadf; }
+    .print i:nth-child(4) { left: 84px; background-color: #e0c9e9; }
+    .print i:nth-child(5) { left: 112px; background-color: #ffe4cb; }
+    .sleeve-label { bottom: 14px; right: 16px; left: 16px; padding-top: 7px;
+      border-top: 1px solid #ae9ab9; color: #fff1df; font-size: 12px; line-height: 18px; }
+    .collection { display: grid; grid-template-columns: 2fr 1fr; gap: 32px; margin-top: 28px; }
+    .tracks, .edition { width: 100%; }
+    .section-title { height: 48px; }
+    h2 { font-size: 24px; line-height: 32px; letter-spacing: -0.6px; }
+    .duration, .spec-name { color: var(--muted); font-size: 13px; }
+    table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+    th, td { padding: 7px 4px; text-align: left; font-weight: normal; vertical-align: top; border-bottom: 1px solid var(--rule); }
+    th { padding-top: 5px; padding-bottom: 5px; font-size: 11px; line-height: 16px; letter-spacing: 1px; color: var(--muted); border-top: 1px solid var(--rule); }
+    .side { width: 60px; }
+    .time { width: 70px; text-align: right; }
+    td:first-child { color: var(--muted); }
+    .edition { padding: 12px 20px; background-color: #eaece4; }
+    .edition .section-title { height: 42px; }
+    .spec { min-height: 42px; gap: 12px; border-top: 1px solid #c3c7ba; font-size: 14px; }
+    .swatch { width: 12px; height: 12px; background-color: #27242b; border-radius: 50%; }
+    .variant { display: flex; flex-direction: row-reverse; align-items: center; gap: 7px; }
+    .footer { height: 52px; margin-top: 24px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 12px; }
+    dialog { position: fixed; inset: 0; margin: auto; width: 300px; height: 226px; padding: 22px;
+      color: var(--ink); background-color: var(--paper); border: 0; border-top: 5px solid var(--apricot); }
+    dialog::backdrop { background-color: #382f40; }
+    dialog p { margin: 12px 0 16px; }
+    @media (max-width: 940px) {
+      :root { --gutter: 24px; }
+      .copy { padding: 26px 22px; }
+      h1 { font-size: 52px; line-height: 64px; }
+      .collection { gap: 20px; }
+    }
+    @media (max-width: 720px) {
+      :root { --gutter: 16px; }
+      .bar { position: absolute; left: var(--gutter); top: 0; height: 52px; }
+      .wordmark { font-size: 22px; }
+      .links { display: none; }
+      .menu { display: block; }
+      summary { display: flex; margin-left: auto; width: 44px; height: 52px;
+        align-items: center; justify-content: center; list-style: none; cursor: pointer; }
+      summary::-webkit-details-marker { display: none; }
+      summary:focus { background-color: var(--violet); outline: none; }
+      .burger { display: block; width: 22px; height: 12px; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink); }
+      .burger::before { content: ""; display: block; height: 2px; margin-top: 3px; background-color: var(--ink); }
+      .mobile-links { justify-content: space-between; height: 44px; border-top: 1px solid var(--rule); }
+      main { padding-top: 16px; }
+      .release, .collection { grid-template-columns: 1fr; }
+      .copy { padding: 18px 20px; }
+      h1 { margin-top: 7px; font-size: 42px; line-height: 48px; letter-spacing: -2px; }
+      .artist { font-size: 18px; line-height: 24px; }
+      .medium { margin-top: 8px; font-size: 13px; line-height: 18px; }
+      .notes-button { margin-top: 12px; }
+      .art { height: 194px; }
+      .pressing { width: 244px; height: 156px; }
+      .disc { width: 146px; height: 146px; top: 5px; }
+      .jacket { width: 156px; height: 156px; }
+      .print { top: 12px; left: 16px; width: 124px; height: 102px; }
+      .print i { width: 48px; height: 102px; }
+      .print i:nth-child(2) { left: 19px; } .print i:nth-child(3) { left: 38px; }
+      .print i:nth-child(4) { left: 57px; } .print i:nth-child(5) { left: 76px; }
+      .sleeve-label { left: 10px; right: 10px; bottom: 7px; font-size: 10px; line-height: 14px; }
+      .collection { margin-top: 12px; gap: 16px; }
+      .section-title { height: 42px; }
+      h2 { font-size: 20px; line-height: 28px; }
+      .side { width: 44px; }
+      th, td { padding-top: 5px; padding-bottom: 5px; }
+      .edition { padding: 8px 16px; }
+      .spec { min-height: 34px; }
+      .footer { margin-top: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <header id="mast" class="top">
+    <div class="bar row spread">
+      <a class="wordmark row" href="formant-catalog.html" aria-label="Formant Records catalog"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>formant</span></a>
+      <nav class="links row" aria-label="Release navigation"><a href="#release">Release</a><a href="#tracks">Track list</a><a href="#edition">Edition</a></nav>
+    </div>
+    <details id="menu" class="menu">
+      <summary id="menu-button" aria-label="Release navigation"><span class="burger" aria-hidden="true"></span></summary>
+      <nav id="mobile-links" class="mobile-links row" aria-label="Release navigation"><a href="#release">Release</a><a href="#tracks">Track list</a><a id="edition-link" href="#edition">Edition</a></nav>
+    </details>
+  </header>
+  <main>
+    <article id="release" class="release" aria-labelledby="title">
+      <div id="copy" class="copy">
+        <div class="identity row"><i class="dot" aria-hidden="true"></i><span class="kicker">RELEASE FM 024</span></div>
+        <h1 id="title">Soft Focus</h1>
+        <p class="artist">Mara Vale</p>
+        <p class="medium">Ambient / Electronic &nbsp;·&nbsp; 12-inch EP</p>
+        <button id="notes-button" class="notes-button" type="button" command="show-modal" commandfor="notes">Pressing notes</button>
+      </div>
+      <figure id="art" class="art" role="img" aria-label="Soft Focus sleeve with five overlapping lavender and cream ellipses, and a black record with a lilac center label.">
+        <div class="pressing" aria-hidden="true">
+          <div id="disc" class="disc"><i class="groove"></i><i class="groove g2"></i><i class="groove g3"></i><i class="sticker"></i><i class="hole"></i></div>
+          <div id="jacket" class="jacket"><div class="print"><i></i><i></i><i></i><i></i><i></i></div><div id="sleeve-label" class="sleeve-label row spread"><span>Soft Focus</span><span>FM 024</span></div></div>
+        </div>
+      </figure>
+    </article>
+    <div id="collection" class="collection">
+      <section id="tracks" class="tracks" aria-labelledby="track-title">
+        <div class="section-title row spread"><h2 id="track-title">Track list</h2><span class="duration">4 tracks · 22:16</span></div>
+        <table id="track-table" aria-labelledby="track-title">
+          <thead><tr><th scope="col" class="side">SIDE</th><th scope="col">TITLE</th><th scope="col" class="time">TIME</th></tr></thead>
+          <tbody>
+            <tr><td>A1</td><td id="first-track">Folding Light</td><td class="time">5:12</td></tr>
+            <tr><td>A2</td><td>Soft Focus</td><td class="time">6:08</td></tr>
+            <tr><td>B1</td><td>Half Awake</td><td class="time">4:39</td></tr>
+            <tr><td>B2</td><td>Room Tone</td><td class="time">6:17</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <aside id="edition" class="edition" aria-labelledby="edition-title">
+        <div class="section-title row"><h2 id="edition-title">Edition</h2></div>
+        <div class="spec row spread"><span class="spec-name">Vinyl</span><span class="variant"><span>Carbon black</span><i class="swatch" aria-hidden="true"></i></span></div>
+        <div class="spec row spread"><span class="spec-name">Speed</span><span>45 rpm</span></div>
+        <div class="spec row spread"><span class="spec-name">First pressing</span><span>350 copies</span></div>
+        <div class="spec row spread"><span class="spec-name">Released</span><span>16 Oct 2026</span></div>
+      </aside>
+    </div>
+    <footer id="foot" class="footer row spread"><span>Formant Records</span><a href="#release">Back to release</a></footer>
+  </main>
+  <dialog id="notes" aria-labelledby="note-title"><h2 id="note-title">Pressing notes</h2>
+    <p>Cut at 45 rpm on both sides. The first 350 copies come in a matte, two-color sleeve.</p>
+    <form method="dialog"><button id="close-notes">Close</button></form>
+  </dialog>
+</body>
+</html>

@@ -7,7 +7,7 @@
 package cameras
 
 import (
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 )
@@ -121,8 +121,8 @@ func (c *TurntableCamera) Orbit(delta matrix.Vec3) {
 
 func (c *TurntableCamera) FlyRotate(yawDelta, pitchDelta float32) {
 	defer tracing.NewRegion("TurntableCamera.FlyRotate").End()
-	c.yaw += yawDelta
-	c.pitch += pitchDelta
+	c.yaw += matrix.Deg2Rad(yawDelta)
+	c.pitch += matrix.Deg2Rad(pitchDelta)
 	const maxPitch = 89.0 * matrix.DegToRadVal
 	const minPitch = -89.0 * matrix.DegToRadVal
 	if c.pitch > maxPitch {
@@ -192,7 +192,7 @@ func (c *TurntableCamera) SetYawPitchZoom(yaw, pitch, zoom float32) {
 
 // RayCast will project a ray from the camera's position given a screen position
 // using the camera's view and projection matrices.
-func (c *TurntableCamera) RayCast(cursorPosition matrix.Vec2) graviton.Ray {
+func (c *TurntableCamera) RayCast(cursorPosition matrix.Vec2) geometry.Ray {
 	defer tracing.NewRegion("TurntableCamera.RayCast").End()
 	return c.internalRayCast(cursorPosition, c.iView.ExtractPosition())
 }

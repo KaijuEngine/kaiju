@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/lua"
 	"kaijuengine.com/matrix"
 )
 
@@ -111,19 +112,61 @@ result = helper.answer == 42
 	and thing:Number() == 7
 `,
 	})
-	vm, err := launchPlugin(testPluginDB(), entry)
+	db, err := assets.NewFileDatabase(filepath.Join("..", "editor", "editor_embedded_content", "editor_content"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if vm.runtime.PinnedPointerCount() == 0 {
+	defer db.Close()
+	vms, err := LaunchPlugins(db, filepath.Dir(filepath.Dir(entry)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(vms) != 1 {
+		t.Fatalf("loaded %d plugins, want 1", len(vms))
+	}
+	vm := vms[0]
+	defer vm.Close()
+	if len(vm.pointers) == 0 {
 		t.Fatal("expected reflected objects to be pinned for the VM lifetime")
 	}
-	defer vm.Close()
 
-	vm.runtime.Global("result")
-	defer vm.runtime.Pop(1)
-	if !vm.runtime.IsBoolean(-1) || !vm.runtime.ToBoolean(-1) {
+	lua.GetGlobal(vm.runtime, lua.StringToBytes("result"))
+	defer lua.Pop(vm.runtime, 1)
+	if !lua.IsBoolean(vm.runtime, -1) || lua.ToBoolean(vm.runtime, -1) == 0 {
 		t.Fatal("lua reflection round-trip result was false")
+	}
+}
+
+func TestLuaHostCallbacks(t *testing.T) {
+	vm, err := NewScriptVM(testPluginDB(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer vm.Close()
+	for _, name := range []string{"first", "second"} {
+		vm.SetGlobalGoFunction(name, func(L *lua.State) int {
+			lua.PushGoString(L, name+lua.ToGoString(L, 1))
+			return 1
+		})
+	}
+	vm.SetGlobalGoFunction("fail", func(*lua.State) int { panic("host failure") })
+	err = vm.DoStringNamed(`
+local ok, err = coroutine.resume(coroutine.create(function()
+	assert(first("!") == "first!" and second("\0") == "second\0")
+	assert(Vec3.New(3, 4, 5):Y() == 4)
+	local ok, err = pcall(fail)
+	assert(not ok and err == "host failure")
+end))
+assert(ok, err)
+`, "callbacks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := vm.DoStringNamed("\x1bLua", "binary chunk"); err == nil || !strings.Contains(err.Error(), "binary chunk") {
+		t.Fatalf("expected a named load error, got %v", err)
+	}
+	if n := lua.GetTop(vm.runtime); n != 0 {
+		t.Fatalf("stack depth after callbacks and failed load = %d", n)
 	}
 }
 

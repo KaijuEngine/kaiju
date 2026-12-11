@@ -7,11 +7,11 @@
 package pseudos
 
 import (
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p PlaceholderShown) Process(elm *document.Element, value rules.SelectorPart) ([]*document.Element, error) {
+func (p PlaceholderShown) Process(elm *document.Element, value style.SelectorPart) ([]*document.Element, error) {
 	if isValidationControl(elm) && elm.HasAttribute("placeholder") {
 		return []*document.Element{elm}, nil
 	}

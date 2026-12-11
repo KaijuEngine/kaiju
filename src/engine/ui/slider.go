@@ -12,7 +12,7 @@ import (
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
-	"kaijuengine.com/rendering/textures"
+	"kaijuengine.com/rendering"
 )
 
 type sliderData struct {
@@ -42,8 +42,7 @@ func (s *Slider) Init() {
 	p.Init(nil, ElementTypeSlider)
 	man := p.man.Value()
 	host := man.Host
-	tex, _ := host.TextureCache().Texture(
-		assets.TextureSquare, textures.TextureFilterLinear)
+	tex := controlTexture(host, assets.TextureSquare)
 	ld.bgPanel = man.Add().ToPanel()
 	ld.bgPanel.Init(tex, ElementTypePanel)
 	ld.bgPanel.layout.Stylizer = LeftStylizer{BasicStylizer{weak.Make(p.Base())}}
@@ -53,6 +52,9 @@ func (s *Slider) Init() {
 	ld.fgPanel.layout.SetPositioning(PositioningAbsolute)
 	ld.fgPanel.layout.SetZ(0.2)
 	ld.fgPanel.SetColor(matrix.ColorWhite())
+	// The slider owns pointer gestures across both the track and the thumb.
+	ld.bgPanel.SetPointerEvents(-1)
+	ld.fgPanel.SetPointerEvents(-1)
 	ld.bgPanel.entity.SetParent(&p.entity)
 	ld.fgPanel.entity.SetParent(&p.entity)
 	p.Base().AddEvent(EventTypeDown, s.onDown)
@@ -94,12 +96,13 @@ func (slider *Slider) update(deltaTime float64) {
 
 func (slider *Slider) Delta() float32 {
 	host := slider.man.Value().Host
-	ww := float32(host.Window.Width())
-	w := slider.entity.Transform.WorldScale().X()
-	xPos := slider.entity.Transform.WorldPosition().X() + (ww * 0.5)
-	xPos -= w * 0.5
-	mp := host.Window.Cursor.Position()
-	return (mp.X() - xPos) / w
+	width := slider.entity.Transform.WorldScale().X()
+	if width <= 0 {
+		return 0
+	}
+	center := slider.entity.Transform.WorldPosition().X()
+	cursor := slider.Base().cursorPos(&host.Window.Cursor).X()
+	return .5 + (cursor-center)/width
 }
 
 func (slider *Slider) Value() float32 {
@@ -125,6 +128,28 @@ func (slider *Slider) SetFGColor(fgColor matrix.Color) {
 
 func (slider *Slider) SetBGColor(bgColor matrix.Color) {
 	slider.SliderData().bgPanel.SetColor(bgColor)
+}
+
+// SetUniqueBackgrounds swaps the shared square texture for private copies
+// on the track and knob panels. Hosts that hide-then-show the slider (the
+// debug menu hides all its elements on close) need DISTINCT texture
+// objects per hidden-then-shown element or the draws drop (the texCopy
+// gotcha — Init loads one shared assets.TextureSquare for both panels).
+// track and knob must be distinct textures.
+func (slider *Slider) SetUniqueBackgrounds(track, knob *rendering.Texture) {
+	ld := slider.SliderData()
+	ld.bgPanel.SetBackground(track)
+	ld.fgPanel.SetBackground(knob)
+}
+
+// SetChromeSortKey lifts the track and knob panels above sort-key-0 draws.
+// The internals are created at the default key 0, which ties with the town
+// map's ground batch — over the map they paint UNDER it (the same rule the
+// Input's internal label/cursor follow).
+func (slider *Slider) SetChromeSortKey(sortKey float32) {
+	ld := slider.SliderData()
+	ld.bgPanel.SetSortKey(sortKey)
+	ld.fgPanel.SetSortKey(sortKey)
 }
 
 func (slider *Slider) submit() {

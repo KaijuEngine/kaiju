@@ -1,0 +1,6 @@
+file=mpeg2_22050_mono_48.mp3
+channels=1
+sampleRate=22050
+totalPCMFrameCount=14976
+totalMP3FrameCount=26
+seekTarget=4992

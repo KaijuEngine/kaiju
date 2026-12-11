@@ -11,51 +11,43 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/helpers"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func fontSizeFromStr(size string, host *engine.Host, emSize float32) float32 {
-	return helpers.NumFromLengthWithFont(size, host.Window, emSize)
-}
-
-func setChildrenFontSize(elm *document.Element, size string, host *engine.Host) {
-	if elm.Stylizer.HasRule("font-size") {
-		return
-	}
-	if elm.IsText() {
-		lbl := elm.UI.ToLabel()
-		lbl.SetFontSize(fontSizeFromStr(size, host, host.FontCache().EMSize(lbl.FontFace())))
-	} else if elm.UI.IsType(ui.ElementTypeInput) {
-		input := elm.UI.ToInput()
-		input.SetFontSize(fontSizeFromStr(size, host, host.FontCache().EMSize(input.FontFace())))
-	} else if elm.UI.IsType(ui.ElementTypeTextArea) {
-		textarea := elm.UI.ToTextArea()
-		textarea.SetFontSize(fontSizeFromStr(size, host, host.FontCache().EMSize(textarea.FontFace())))
-	} else {
-		for _, child := range elm.Children {
-			setChildrenFontSize(child, size, host)
-		}
-	}
-}
-
-func (p FontSize) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
+func (p FontSize) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) != 1 {
 		return errors.New("FontSize requires exactly 1 value")
 	}
-	if elm.UI.IsType(ui.ElementTypeInput) {
-		input := elm.UI.ToInput()
-		input.SetFontSize(fontSizeFromStr(values[0].Str, host, host.FontCache().EMSize(input.FontFace())))
-		return nil
+	size := elm.ResolveFontSize(values[0])
+	applyComputedFontSize(elm, size, elm.CSSRootFontSize())
+	return nil
+}
+
+func applyComputedFontSize(elm *document.Element, size, root float32) {
+	if elm == nil {
+		return
 	}
-	if elm.UI.IsType(ui.ElementTypeTextArea) {
-		textarea := elm.UI.ToTextArea()
-		textarea.SetFontSize(fontSizeFromStr(values[0].Str, host, host.FontCache().EMSize(textarea.FontFace())))
-		return nil
+	if elm.UI != nil {
+		switch elm.UI.Type() {
+		case ui.ElementTypeLabel:
+			elm.UI.ToLabel().SetFontSize(size)
+		case ui.ElementTypeInput:
+			elm.UI.ToInput().SetFontSize(size)
+		case ui.ElementTypeTextArea:
+			elm.UI.ToTextArea().SetFontSize(size)
+		case ui.ElementTypeSelect:
+			elm.UI.ToSelect().Caption().SetFontSize(size)
+		}
 	}
 	for _, child := range elm.Children {
-		setChildrenFontSize(child, values[0].Str, host)
+		if child != nil {
+			applyComputedFontSize(child, child.InheritedFontSize(size, root), root)
+		}
 	}
-	return nil
+	for _, child := range elm.Generated {
+		if child != nil {
+			applyComputedFontSize(child, child.InheritedFontSize(size, root), root)
+		}
+	}
 }

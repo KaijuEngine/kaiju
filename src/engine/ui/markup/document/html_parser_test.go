@@ -6,7 +6,9 @@
 
 package document
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestClassifyHTMLInputType(t *testing.T) {
 	t.Parallel()
@@ -188,4 +190,56 @@ func validationElementByTag(t *testing.T, html string, tag string) *Element {
 		t.Fatalf("failed to parse %s element", tag)
 	}
 	return elm
+}
+
+func TestParseScriptElement(t *testing.T) {
+	t.Parallel()
+
+	root := NewHTML(`<html><head><script>local x = 1</script></head><body><script src="foo.lua"></script><script>print("hi")</script></body></html>`)
+	scripts := root.FindElementsByTag("script")
+	if len(scripts) != 3 {
+		t.Fatalf("expected 3 script elements, got %d", len(scripts))
+	}
+	for _, s := range scripts {
+		if !s.IsScript() {
+			t.Fatalf("element %q should be identified as a script element", s.Data)
+		}
+	}
+	if got := scripts[0].textContent(); got != "local x = 1" {
+		t.Fatalf("inline head script textContent() = %q, want %q", got, "local x = 1")
+	}
+	if got := scripts[1].Attribute("src"); got != "foo.lua" {
+		t.Fatalf("src attribute = %q, want %q", got, "foo.lua")
+	}
+	if got := scripts[2].textContent(); got != `print("hi")` {
+		t.Fatalf("inline body script textContent() = %q, want %q", got, `print("hi")`)
+	}
+}
+
+func TestResolveScriptSrc(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		basePath string
+		src      string
+		want     string
+	}{
+		{"absolute rooted", "editor/ui/workspace/page.go.html", "/scripts/foo.lua", "scripts/foo.lua"},
+		{"editor prefix", "editor/ui/workspace/page.go.html", "editor/scripts/foo.lua", "editor/scripts/foo.lua"},
+		{"url stays url", "editor/ui/workspace/page.go.html", "https://example.com/a.lua", "https://example.com/a.lua"},
+		{"relative joins base dir", "editor/ui/workspace/page.go.html", "scripts/foo.lua", "editor/ui/workspace/scripts/foo.lua"},
+		{"relative empty base", "", "scripts/foo.lua", ""},
+		{"dot slash normalized", "editor/ui/workspace/page.go.html", "./scripts/foo.lua", "editor/ui/workspace/scripts/foo.lua"},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := resolveScriptSrc(tt.basePath, tt.src)
+			if got != tt.want {
+				t.Fatalf("resolveScriptSrc(%q, %q) = %q, want %q", tt.basePath, tt.src, got, tt.want)
+			}
+		})
+	}
 }

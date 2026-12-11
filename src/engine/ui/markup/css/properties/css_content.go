@@ -11,12 +11,19 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p Content) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
-	problems := []error{errors.New("Content not implemented")}
-
-	return problems[0]
+func (p Content) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
+	if len(values) == 1 {
+		switch values[0].Str {
+		case "", `""`, `''`, "none", "normal", "initial":
+			return nil
+		}
+	}
+	if elm.GeneratedOwner.Value() != nil && len(values) == 1 {
+		return nil
+	}
+	return errors.New("unsupported generated content")
 }

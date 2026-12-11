@@ -11,12 +11,16 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p ListStylePosition) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
-	problems := []error{errors.New("ListStylePosition not implemented")}
-
-	return problems[0]
+func (p ListStylePosition) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
+	switch values.Keyword() {
+	case "inside", "outside":
+		panel.SetListMarkerInside(values.Keyword() == "inside", elm.CSSFontSize())
+		return nil
+	default:
+		return errors.New("expected list-style-position inside or outside")
+	}
 }

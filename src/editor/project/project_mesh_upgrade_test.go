@@ -15,7 +15,7 @@ import (
 
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_file_system"
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
@@ -95,7 +95,7 @@ func TestUpgradeMeshContentToGLBRewritesLegacyContentInPlace(t *testing.T) {
 		t.Fatal("expected upgraded GLB mesh to omit triangle BVH")
 	}
 	bvh := km.GenerateBVH(nil, nil, "hit")
-	target, _, ok := bvh.RayIntersect(graviton.Ray{
+	target, _, ok := bvh.RayIntersect(geometry.Ray{
 		Origin:    matrix.Vec3{0.25, 0.25, 1},
 		Direction: matrix.Vec3{0, 0, -1},
 	}, 2)

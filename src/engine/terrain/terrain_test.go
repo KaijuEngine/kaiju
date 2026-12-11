@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 )
 
@@ -162,7 +162,7 @@ func TestTerrainRayHitUsesHeightField(t *testing.T) {
 		t.Fatal(err)
 	}
 	model.HeightField.SetHeight(1, 1, 4)
-	hit, ok := model.RayHitLocal(graviton.Ray{
+	hit, ok := model.RayHitLocal(geometry.Ray{
 		Origin:    matrix.NewVec3(0, 8, 0),
 		Direction: matrix.Vec3Down(),
 	})
@@ -314,11 +314,7 @@ func TestTerrainCollisionUsesConfiguredHeightBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	collision, err := model.Collision()
-	if err != nil {
-		t.Fatal(err)
-	}
-	bounds := collision.LocalBounds()
+	bounds := model.CollisionBounds()
 	if !matrix.Vec3ApproxTo(bounds.Center, matrix.NewVec3(0, 3, 0), 0.0001) {
 		t.Fatalf("expected configured bounds center 0,3,0, got %v", bounds.Center)
 	}
@@ -327,97 +323,16 @@ func TestTerrainCollisionUsesConfiguredHeightBounds(t *testing.T) {
 	}
 }
 
-func TestTerrainNewCollisionSharesHeightStorage(t *testing.T) {
-	model, err := NewModel(TerrainConfig{
-		Resolution:    2,
-		WorldSize:     matrix.NewVec2(8, 6),
-		MinHeight:     -3,
-		MaxHeight:     9,
-		InitialHeight: 0,
-	})
+func TestHeightRevisionSurvivesRendererUpload(t *testing.T) {
+	model, err := NewModel(TerrainConfig{Resolution: 5, WorldSize: matrix.NewVec2(4, 4), MinHeight: 0, MaxHeight: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
-	collision := model.NewCollision()
-	if collision == nil {
-		t.Fatal("expected terrain collision")
-	}
-	if &collision.Heights[0] != &model.HeightField.Heights[0] {
-		t.Fatal("expected terrain collision to share height storage")
-	}
-	model.HeightField.SetHeight(1, 1, 5)
-	if got := collision.Height(1, 1); got != 5 {
-		t.Fatalf("expected shared collision height to update to 5, got %f", got)
-	}
-	if got, want := model.CollisionBounds(), collision.LocalBounds(); got != want {
-		t.Fatalf("expected collision bounds %v, got %v", want, got)
-	}
-}
-
-func TestTerrainNewCollisionMatchesConfig(t *testing.T) {
-	config := TerrainConfig{
-		Resolution:    7,
-		WorldSize:     matrix.NewVec2(12, 8),
-		MinHeight:     -4,
-		MaxHeight:     16,
-		InitialHeight: 3,
-		ChunkSize:     3,
-	}
-	model, err := NewModel(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	collision := model.NewCollision()
-	if collision == nil {
-		t.Fatal("expected terrain collision")
-	}
-	if collision.Resolution != model.Config.Resolution {
-		t.Fatalf("expected collision resolution %d, got %d", model.Config.Resolution, collision.Resolution)
-	}
-	if collision.WorldSize != model.Config.WorldSize {
-		t.Fatalf("expected collision world size %v, got %v", model.Config.WorldSize, collision.WorldSize)
-	}
-	if collision.MinHeight != model.Config.MinHeight || collision.MaxHeight != model.Config.MaxHeight {
-		t.Fatalf("expected collision height range [%f,%f], got [%f,%f]",
-			model.Config.MinHeight, model.Config.MaxHeight, collision.MinHeight, collision.MaxHeight)
-	}
-	if got, want := collision.LocalBounds(), model.CollisionBounds(); got != want {
-		t.Fatalf("expected collision bounds %v, got %v", want, got)
-	}
-	if got := collision.HeightAtLocal(matrix.Vec2Zero()); !matrix.ApproxTo(got, config.InitialHeight, matrix.Roughly) {
-		t.Fatalf("expected collision to sample initial height %f, got %f", config.InitialHeight, got)
-	}
-}
-
-func TestTerrainPaintingUpdatesSharedCollisionSampleHeight(t *testing.T) {
-	model, err := NewModel(TerrainConfig{
-		Resolution:    5,
-		WorldSize:     matrix.NewVec2(4, 4),
-		MinHeight:     0,
-		MaxHeight:     10,
-		InitialHeight: 0,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	collision := model.NewCollision()
-	if collision == nil {
-		t.Fatal("expected terrain collision")
-	}
-	before := collision.HeightAtLocal(matrix.Vec2Zero())
-	model.Paint(PaintStroke{
-		Mode:     BrushRaise,
-		Center:   matrix.Vec2Zero(),
-		Radius:   0.75,
-		Strength: 4,
-		Falloff:  FalloffConstant,
-	})
-	after := collision.HeightAtLocal(matrix.Vec2Zero())
-	if !matrix.ApproxTo(before, 0, matrix.Roughly) {
-		t.Fatalf("expected initial collision sample to be 0, got %f", before)
-	}
-	if !matrix.ApproxTo(after, 4, matrix.Roughly) {
-		t.Fatalf("expected painted shared collision sample to be 4, got %f", after)
+	revision := model.HeightField.revision
+	model.Paint(PaintStroke{Mode: BrushRaise, Center: matrix.Vec2Zero(), Radius: 0.75, Strength: 4, Falloff: FalloffConstant})
+	model.HeightField.ClearDirty()
+	if model.HeightField.revision == revision || model.HeightAtLocal(matrix.Vec2Zero()) != 4 {
+		t.Fatal("sculpt revision lost")
 	}
 }
 

@@ -41,7 +41,7 @@
 <div class="inputItem">
 	<div data-tooltip="{{.TipKey}}" onmouseenter="showTooltip" class="inputLabel">{{.DisplayName}}:</div>
 	{{if .IsStatic}}
-	<span>{{.Value}}</span>
+	<span class="input">{{.Value}}</span>
 	{{else}}
 	<input data-path="{{.FullPath}}" class="input" type="text" value="{{.Value}}" onchange="valueChanged" />
 	{{end}}
@@ -82,8 +82,9 @@
 {{end}}
 
 <!DOCTYPE html>
-<html>
+<html data-kaiju-trim-indent>
 	<head>
+		<link rel="stylesheet" href="kaiju:theme" />
 		<style>
 			h2 {
 				display: block;
@@ -98,24 +99,28 @@
 			}
 			.topFields {
 				width: 100%;
-				height: calc(80% - 20px);
-				overflow-y: scroll;
+				flex: 1;
+				min-height: 0;
+				overflow-y: auto;
 			}
 			.bottomTooltip {
 				width: 100%;
-				height: calc(20% - 31px);
+				max-height: 20%;
+				flex-shrink: 0;
 				margin-top: 10px;
-				overflow-y: scroll;
+				overflow-y: auto;
+			}
+			.inputItem, .inputItemFlags {
+				display: flex;
+				width: 100%;
+				margin-top: 5px;
 			}
 			.inputItem {
-				width: 100%;
-				height: 18px;
-				margin-top: 5px;
+				align-items: center;
+				min-height: 1.8em;
 			}
 			.inputItemFlags {
-				width: 100%;
-				height: 70px;
-				margin-top: 5px;
+				align-items: flex-start;
 			}
 			.addButton {
 				width: 18px;
@@ -141,15 +146,20 @@
 			}
 			.inputLabel {
 				width: 30%;
-				height: 100%;
 			}
-			.input {
-				width: 69%;
-				height: 100%;
+			.input, .inputFlags {
+				width: 70%;
+				min-width: 0;
+				box-sizing: border-box;
+			}
+			input.input, select.input {
+				height: 1.8em;
+			}
+			.edContentPickInput {
+				padding: 0.15em 0.3em;
 			}
 			.inputFlags {
-				width: 69%;
-				height: 100%;
+				height: 70px;
 				overflow-y: auto;
 			}
 			.inputCheck {
@@ -163,19 +173,24 @@
 				margin-top: 15px;
 			}
 			.checkboxListEntry {
+				display: flex;
+				align-items: center;
 				width: 100%;
 			}
-            .rightPanel {
+			.rightPanel {
+				display: flex;
+				flex-direction: column;
 				position: absolute;
 				top: var(--ed-menu-bar-height);
-				height: calc(100% - var(--ed-status-bar-height));
+				right: 0;
+				height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height));
 				width: 25em;
+				box-sizing: border-box;
 				color: white;
-				overflow-y: scroll;
+				overflow: hidden;
 				padding: 5px;
 				border-left: 2px solid black;
 			}
-			.rightPanel { right: 0; }
 			.lightDarkBG {
 				background-color: #313232;
 			}
