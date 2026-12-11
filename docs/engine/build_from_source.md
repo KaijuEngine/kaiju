@@ -38,8 +38,14 @@ Expected output: amd64
 - To build the exe, run:
   - `go build -ldflags="-s -w" -tags="editor" -o ../ ./`
 
-**NOTE:** If you get an error stating "`XINPUT1_3.dll` was not found", then
-you'll need to install the [DirectX runtime from Microsoft](https://www.microsoft.com/en-us/download/details.aspx?id=35). This is required for console controller support on Windows.
+Run `..\kaijuengine.com.exe -win32test` from `src` to test the Win32 window
+and input loop independently of GPU and audio initialization. Close the window
+to exit. Gamepad input uses the first available system XInput DLL.
+
+The native Win32 backend and HID packages support `CGO_ENABLED=0`. With that
+setting, run `go test -tags=filedrop ./platform/windowing/internal/win32 ./platform/hid`
+from `src`. The full Windows build still uses cgo for Vulkan, file dialogs and
+the high-resolution timer.
 
 ## Linux development
 - Ensure you've got `gcc` installed

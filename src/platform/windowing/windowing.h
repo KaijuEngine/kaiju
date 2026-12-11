@@ -38,9 +38,7 @@
 #ifndef WINDOWING_H
 #define WINDOWING_H
 
-#if defined(_WIN32) || defined(_WIN64)
-#include "win32.h"
-#elif defined(__android__) || defined(__ANDROID__)
+#if defined(__android__) || defined(__ANDROID__)
 #include "android.h"
 #elif defined(__APPLE__)
 #include "cocoa_window.h"

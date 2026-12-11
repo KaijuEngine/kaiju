@@ -45,8 +45,8 @@
 #include <stdbool.h>
 #include "shared_mem.h"
 
-#ifndef MAX_CONTROLLERS
-#define MAX_CONTROLLERS 4
+#ifndef MAX_GAMEPADS
+#define MAX_GAMEPADS 4
 #endif
 
 #ifndef EVIOCGABS
@@ -65,7 +65,7 @@ typedef struct {
 	uint8_t numButtons;
 	uint16_t buttonState;
 	int16_t axisState[8];
-} ControllerInfo;
+} GamepadInfo;
 
 typedef struct {
 	float dpmm;
@@ -94,14 +94,14 @@ typedef struct {
 	Atom CLIPBOARD;
 	MonitorInfo monitorCache;
 	int monitorCacheDirty;
-	ControllerInfo controllers[MAX_CONTROLLERS];
+	GamepadInfo gamepads[MAX_GAMEPADS];
 } X11State;
 
 unsigned int get_toggle_key_state();
 void window_main(const char* windowTitle,
 	int width, int height, int x, int y, uint64_t goWindow);
 void window_show(void* x11State);
-void window_poll_controller(void* x11State);
+void window_poll_gamepad(void* x11State);
 void window_poll(void* x11State);
 void window_destroy(void* x11State);
 void* display(void* x11State);

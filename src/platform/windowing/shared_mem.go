@@ -11,7 +11,7 @@ import "unsafe"
 type WindowEventType = uint8
 type WindowEventActivityType = uint32
 type WindowEventButtonType = uint32
-type WindowEventControllerConnectionType = uint32
+type WindowEventGamepadConnectionType = uint32
 type TouchActionState = int32
 type StylusActionState = int32
 
@@ -34,18 +34,18 @@ const (
 )
 
 const (
-	windowEventTypeSetHandle       = WindowEventType(1)
-	windowEventTypeActivity        = WindowEventType(2)
-	windowEventTypeMove            = WindowEventType(3)
-	windowEventTypeResize          = WindowEventType(4)
-	windowEventTypeMouseMove       = WindowEventType(5)
-	windowEventTypeMouseScroll     = WindowEventType(6)
-	windowEventTypeMouseButton     = WindowEventType(7)
-	windowEventTypeKeyboardButton  = WindowEventType(8)
-	windowEventTypeControllerState = WindowEventType(9)
-	windowEventTypeTouchState      = WindowEventType(10)
-	windowEventTypeStylusState     = WindowEventType(11)
-	windowEventTypeFatal           = WindowEventType(12)
+	windowEventTypeSetHandle      = WindowEventType(1)
+	windowEventTypeActivity       = WindowEventType(2)
+	windowEventTypeMove           = WindowEventType(3)
+	windowEventTypeResize         = WindowEventType(4)
+	windowEventTypeMouseMove      = WindowEventType(5)
+	windowEventTypeMouseScroll    = WindowEventType(6)
+	windowEventTypeMouseButton    = WindowEventType(7)
+	windowEventTypeKeyboardButton = WindowEventType(8)
+	windowEventTypeGamepadState   = WindowEventType(9)
+	windowEventTypeTouchState     = WindowEventType(10)
+	windowEventTypeStylusState    = WindowEventType(11)
+	windowEventTypeFatal          = WindowEventType(12)
 )
 
 const (
@@ -62,8 +62,8 @@ const (
 )
 
 const (
-	windowEventControllerConnectionTypeDisconnected = WindowEventControllerConnectionType(1)
-	windowEventControllerConnectionTypeConnected    = WindowEventControllerConnectionType(2)
+	windowEventGamepadConnectionTypeDisconnected = WindowEventGamepadConnectionType(1)
+	windowEventGamepadConnectionTypeConnected    = WindowEventGamepadConnectionType(2)
 )
 
 const (
@@ -130,12 +130,12 @@ type KeyboardButtonWindowEvent struct {
 	action   WindowEventButtonType
 }
 
-type ControllerStateWindowEvent struct {
-	controllerId   uint8
+type GamepadStateWindowEvent struct {
+	gamepadId      uint8
 	leftTrigger    uint8
 	rightTrigger   uint8
 	_              byte
-	connectionType WindowEventControllerConnectionType
+	connectionType WindowEventGamepadConnectionType
 	buttons        uint16
 	thumbLX        int16
 	thumbLY        int16
@@ -169,7 +169,7 @@ const evtUnionSize = max(
 	unsafe.Sizeof(MouseScrollWindowEvent{}),
 	unsafe.Sizeof(MouseButtonWindowEvent{}),
 	unsafe.Sizeof(KeyboardButtonWindowEvent{}),
-	unsafe.Sizeof(ControllerStateWindowEvent{}),
+	unsafe.Sizeof(GamepadStateWindowEvent{}),
 )
 
 func readType(head unsafe.Pointer) (WindowEventType, unsafe.Pointer) {
@@ -209,8 +209,8 @@ func asKeyboardButtonWindowEvent(data unsafe.Pointer) *KeyboardButtonWindowEvent
 	return (*KeyboardButtonWindowEvent)(data)
 }
 
-func asControllerStateWindowEvent(data unsafe.Pointer) *ControllerStateWindowEvent {
-	return (*ControllerStateWindowEvent)(data)
+func asGamepadStateWindowEvent(data unsafe.Pointer) *GamepadStateWindowEvent {
+	return (*GamepadStateWindowEvent)(data)
 }
 
 func asTouchStateWindowEvent(data unsafe.Pointer) *TouchStateWindowEvent {

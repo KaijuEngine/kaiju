@@ -138,8 +138,15 @@ type keyCallback struct {
 	fn func(keyId int, keyState KeyState)
 }
 
+// KeyPress records a down edge and the modifier state at the time of the press.
+type KeyPress struct {
+	Key              KeyboardKey
+	Shift, Ctrl, Alt bool
+}
+
 type Keyboard struct {
 	keyStates      [KeyboardKeyMaximum]KeyState
+	presses        []KeyPress
 	lastClicked    [KeyboardKeyMaximum]time.Time
 	nextCallbackId KeyCallbackId
 	keyCallbacks   []keyCallback
@@ -186,6 +193,16 @@ func (k Keyboard) KeyUp(key KeyboardKey) bool {
 
 func (k Keyboard) KeyDown(key KeyboardKey) bool {
 	return k.keyStates[key] == KeyStateDown
+}
+
+// KeyPresses returns this frame's presses in event order, including completed
+// taps. The slice belongs to the keyboard and is reused after EndUpdate.
+func (k *Keyboard) KeyPresses() []KeyPress {
+	return k.presses
+}
+
+func (k *Keyboard) recordPress(key KeyboardKey) {
+	k.presses = append(k.presses, KeyPress{Key: key, Shift: k.HasShift(), Ctrl: k.HasCtrl(), Alt: k.HasAlt()})
 }
 
 func (k Keyboard) KeyHeld(key KeyboardKey) bool {
@@ -237,6 +254,7 @@ func (k Keyboard) IsToggleKeyOn(key KeyboardKey) bool {
 }
 
 func (k *Keyboard) EndUpdate() {
+	k.presses = k.presses[:0]
 	for i := 0; i < KeyboardKeyMaximum; i++ {
 		switch k.keyStates[i] {
 		case KeyStateDown:
@@ -260,13 +278,18 @@ func (k *Keyboard) doKeyCallbacks(key int, state KeyState) {
 func (k *Keyboard) SetKeyDownUp(key KeyboardKey) {
 	if key != KeyBoardKeyInvalid {
 		k.keyStates[key] = KeyStatePressedAndReleased
+		k.recordPress(key)
 		k.doKeyCallbacks(key, KeyStatePressedAndReleased)
 	}
 }
 
 func (k *Keyboard) SetKeyDown(key KeyboardKey) {
 	if key != KeyBoardKeyInvalid && k.keyStates[key] != KeyStateHeld {
+		fresh := k.keyStates[key] != KeyStateDown
 		k.keyStates[key] = KeyStateDown
+		if fresh {
+			k.recordPress(key)
+		}
 		k.doKeyCallbacks(key, KeyStateDown)
 		k.lastClicked[key] = time.Now()
 	}
@@ -297,6 +320,7 @@ func (k *Keyboard) SetToggleKeyState(key KeyboardKey, state KeyState) {
 }
 
 func (k *Keyboard) Reset() {
+	k.presses = k.presses[:0]
 	for i := 0; i < KeyboardKeyMaximum; i++ {
 		if k.keyStates[i] == KeyStateDown || k.keyStates[i] == KeyStateHeld {
 			k.keyStates[i] = KeyStateUp

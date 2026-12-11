@@ -74,13 +74,13 @@ func (t *Touch) newPointer(id int64) (*TouchPointer, bool) {
 }
 
 func (t *Touch) point(id int64) *TouchPointer {
-	var p *TouchPointer
-	for i := 0; i < MaxTouchPointersAvailable && p == nil; i++ {
-		if t.Pool[i].Id == id {
-			p = &t.Pool[i]
+	// A second tap may reuse the ID before the first release is cleared.
+	for _, p := range t.Pointers {
+		if p.Id == id && p.State != TouchActionUp && p.State != TouchActionCancel {
+			return p
 		}
 	}
-	return p
+	return nil
 }
 
 func (p *TouchPointer) setPosition(x, y, windowHeight float32) {
@@ -94,7 +94,7 @@ func (t *Touch) SetDown(id int64, x, y, windowHeight float32) {
 	if p, found := t.newPointer(id); found {
 		p.State = TouchActionDown
 		t.Pointers = append(t.Pointers, p)
-		t.SetMoved(id, x, y, windowHeight)
+		p.setPosition(x, y, windowHeight)
 	}
 }
 
@@ -164,7 +164,10 @@ func (t *Touch) EndUpdate() {
 		case TouchActionUp:
 			t.Pool[i].State = TouchActionNone
 			t.Pool[i].Id = -1
-			t.Pointers = slices.Delete(t.Pointers, i, i+1)
+			// Pool slots and active-list indices diverge after a release.
+			if j := slices.Index(t.Pointers, &t.Pool[i]); j >= 0 {
+				t.Pointers = slices.Delete(t.Pointers, j, j+1)
+			}
 		case TouchActionCancel:
 			t.Pool[i].State = TouchActionNone
 			t.Pool[i].Id = -1
