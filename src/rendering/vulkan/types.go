@@ -6,21 +6,13 @@
 
 package vulkan
 
-/*
-#cgo CFLAGS: -I. -DVK_NO_PROTOTYPES
-#include "kaiju_vulkan.h"
-#include "vk_wrapper.h"
-#include "vk_bridge.h"
-#include <stdlib.h>
-*/
-import "C"
 import (
 	"unsafe"
 
 	"kaijuengine.com/rendering/vulkan_const"
 )
 
-type Char = C.char
+type Char = byte
 
 // Flags type as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkFlags.html
 type Flags uint32
@@ -35,79 +27,79 @@ type DeviceSize uint64
 type SampleMask uint32
 
 // Instance as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkInstance.html
-type Instance C.VkInstance
+type Instance unsafe.Pointer
 
 // PhysicalDevice as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkPhysicalDevice.html
-type PhysicalDevice C.VkPhysicalDevice
+type PhysicalDevice unsafe.Pointer
 
 // Device as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkDevice.html
-type Device C.VkDevice
+type Device unsafe.Pointer
 
 // Queue as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkQueue.html
-type Queue C.VkQueue
+type Queue unsafe.Pointer
 
 // Semaphore as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkSemaphore.html
-type Semaphore C.VkSemaphore
+type Semaphore unsafe.Pointer
 
 // CommandBuffer as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkCommandBuffer.html
-type CommandBuffer C.VkCommandBuffer
+type CommandBuffer unsafe.Pointer
 
 // Fence as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkFence.html
-type Fence C.VkFence
+type Fence unsafe.Pointer
 
 // DeviceMemory as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkDeviceMemory.html
-type DeviceMemory C.VkDeviceMemory
+type DeviceMemory unsafe.Pointer
 
 // Buffer as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkBuffer.html
-type Buffer C.VkBuffer
+type Buffer unsafe.Pointer
 
 // Image as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkImage.html
-type Image C.VkImage
+type Image unsafe.Pointer
 
 // Event as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkEvent.html
-type Event C.VkEvent
+type Event unsafe.Pointer
 
 // QueryPool as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkQueryPool.html
-type QueryPool C.VkQueryPool
+type QueryPool unsafe.Pointer
 
 // BufferView as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkBufferView.html
-type BufferView C.VkBufferView
+type BufferView unsafe.Pointer
 
 // ImageView as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkImageView.html
-type ImageView C.VkImageView
+type ImageView unsafe.Pointer
 
 // ShaderModule as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkShaderModule.html
-type ShaderModule C.VkShaderModule
+type ShaderModule unsafe.Pointer
 
 // PipelineCache as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkPipelineCache.html
-type PipelineCache C.VkPipelineCache
+type PipelineCache unsafe.Pointer
 
 // PipelineLayout as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkPipelineLayout.html
-type PipelineLayout C.VkPipelineLayout
+type PipelineLayout unsafe.Pointer
 
 // RenderPass as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkRenderPass.html
-type RenderPass C.VkRenderPass
+type RenderPass unsafe.Pointer
 
 // Pipeline as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkPipeline.html
-type Pipeline C.VkPipeline
+type Pipeline unsafe.Pointer
 
 // DescriptorSetLayout as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkDescriptorSetLayout.html
-type DescriptorSetLayout C.VkDescriptorSetLayout
+type DescriptorSetLayout unsafe.Pointer
 
 // Sampler as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkSampler.html
-type Sampler C.VkSampler
+type Sampler unsafe.Pointer
 
 // DescriptorPool as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkDescriptorPool.html
-type DescriptorPool C.VkDescriptorPool
+type DescriptorPool unsafe.Pointer
 
 // DescriptorSet as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkDescriptorSet.html
-type DescriptorSet C.VkDescriptorSet
+type DescriptorSet unsafe.Pointer
 
 // Framebuffer as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkFramebuffer.html
-type Framebuffer C.VkFramebuffer
+type Framebuffer unsafe.Pointer
 
 // CommandPool as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkCommandPool.html
-type CommandPool C.VkCommandPool
+type CommandPool unsafe.Pointer
 
 // InstanceCreateFlags type as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkInstanceCreateFlags.html
 type InstanceCreateFlags uint32
@@ -287,9 +279,9 @@ type StencilFaceFlags uint32
 type ApplicationInfo struct {
 	SType              vulkan_const.StructureType
 	PNext              unsafe.Pointer
-	PApplicationName   *C.char
+	PApplicationName   *Char
 	ApplicationVersion uint32
-	PEngineName        *C.char
+	PEngineName        *Char
 	EngineVersion      uint32
 	ApiVersion         uint32
 }
@@ -301,43 +293,30 @@ type InstanceCreateInfo struct {
 	Flags                   InstanceCreateFlags
 	PApplicationInfo        *ApplicationInfo
 	enabledLayerCount       uint32
-	ppEnabledLayerNames     **C.char
+	ppEnabledLayerNames     **Char
 	enabledExtensionCount   uint32
-	ppEnabledExtensionNames **C.char
+	ppEnabledExtensionNames **Char
 }
 
 func (s *InstanceCreateInfo) SetEnabledLayerNames(names []string) {
 	s.enabledLayerCount = uint32(len(names))
-	strs := make([]*C.char, len(names))
-	for i := range names {
-		strs[i] = C.CString(names[i])
-	}
-	s.ppEnabledLayerNames = &strs[0]
+	s.ppEnabledLayerNames = namesArray(names)
 }
 
 func (s *InstanceCreateInfo) SetEnabledExtensionNames(names []string) {
 	s.enabledExtensionCount = uint32(len(names))
-	strs := make([]*C.char, len(names))
-	for i := range names {
-		strs[i] = C.CString(names[i])
-	}
-	s.ppEnabledExtensionNames = &strs[0]
+	s.ppEnabledExtensionNames = namesArray(names)
 }
 
-func (s *InstanceCreateInfo) Free() {
-	const stride = unsafe.Sizeof((*C.char)(nil))
-	for i := uintptr(0); i < stride*uintptr(s.enabledLayerCount); i += stride {
-		cPtr := (**C.char)(unsafe.Pointer(uintptr(unsafe.Pointer(s.ppEnabledLayerNames)) + i))
-		C.free(unsafe.Pointer(*cPtr))
-	}
-	for i := uintptr(0); i < stride*uintptr(s.enabledExtensionCount); i += stride {
-		cPtr := (**C.char)(unsafe.Pointer(uintptr(unsafe.Pointer(s.ppEnabledExtensionNames)) + i))
-		C.free(unsafe.Pointer(*cPtr))
-	}
-}
+// Free is retained for compatibility. All name storage is owned by Go.
+func (s *InstanceCreateInfo) Free() {}
 
 // AllocationCallbacks as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkAllocationCallbacks.html
-type AllocationCallbacks C.VkAllocationCallbacks
+type AllocationCallbacks struct {
+	PUserData                               unsafe.Pointer
+	PfnAllocation, PfnReallocation, PfnFree uintptr
+	PfnInternalAllocation, PfnInternalFree  uintptr
+}
 
 // PhysicalDeviceFeatures as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkPhysicalDeviceFeatures.html
 type PhysicalDeviceFeatures struct {
@@ -599,43 +578,24 @@ type DeviceCreateInfo struct {
 	QueueCreateInfoCount    uint32
 	PQueueCreateInfos       *DeviceQueueCreateInfo
 	enabledLayerCount       uint32
-	ppEnabledLayerNames     **C.char
+	ppEnabledLayerNames     **Char
 	enabledExtensionCount   uint32
-	ppEnabledExtensionNames **C.char
+	ppEnabledExtensionNames **Char
 	PEnabledFeatures        *PhysicalDeviceFeatures
 }
 
 func (s *DeviceCreateInfo) SetEnabledLayerNames(names []string) {
 	s.enabledLayerCount = uint32(len(names))
-	strs := make([]*C.char, len(names))
-	for i := range names {
-		strs[i] = C.CString(names[i])
-	}
-	if len(strs) > 0 {
-		s.ppEnabledLayerNames = &strs[0]
-	}
+	s.ppEnabledLayerNames = namesArray(names)
 }
 
 func (s *DeviceCreateInfo) SetEnabledExtensionNames(names []string) {
 	s.enabledExtensionCount = uint32(len(names))
-	strs := make([]*C.char, len(names))
-	for i := range names {
-		strs[i] = C.CString(names[i])
-	}
-	s.ppEnabledExtensionNames = &strs[0]
+	s.ppEnabledExtensionNames = namesArray(names)
 }
 
-func (s *DeviceCreateInfo) Free() {
-	const stride = unsafe.Sizeof((*C.char)(nil))
-	for i := uintptr(0); i < stride*uintptr(s.enabledLayerCount); i += stride {
-		cPtr := (**C.char)(unsafe.Pointer(uintptr(unsafe.Pointer(s.ppEnabledLayerNames)) + i))
-		C.free(unsafe.Pointer(*cPtr))
-	}
-	for i := uintptr(0); i < stride*uintptr(s.enabledExtensionCount); i += stride {
-		cPtr := (**C.char)(unsafe.Pointer(uintptr(unsafe.Pointer(s.ppEnabledExtensionNames)) + i))
-		C.free(unsafe.Pointer(*cPtr))
-	}
-}
+// Free is retained for compatibility. All name storage is owned by Go.
+func (s *DeviceCreateInfo) Free() {}
 
 // ExtensionProperties as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkExtensionProperties.html
 type ExtensionProperties struct {
@@ -925,7 +885,7 @@ type PipelineShaderStageCreateInfo struct {
 	Flags               PipelineShaderStageCreateFlags
 	Stage               vulkan_const.ShaderStageFlagBits
 	Module              ShaderModule
-	PName               *C.char
+	PName               *Char
 	PSpecializationInfo *SpecializationInfo
 }
 
@@ -1409,9 +1369,7 @@ type BufferImageCopy struct {
 }
 
 // ClearColorValue as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkClearColorValue.html
-const sizeofClearColorValue = unsafe.Sizeof(C.VkClearColorValue{})
-
-type ClearColorValue [sizeofClearColorValue]byte
+type ClearColorValue [4]uint32
 
 // ClearDepthStencilValue as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkClearDepthStencilValue.html
 type ClearDepthStencilValue struct {
@@ -1420,9 +1378,7 @@ type ClearDepthStencilValue struct {
 }
 
 // ClearValue as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkClearValue.html
-const sizeofClearValue = unsafe.Sizeof(C.VkClearValue{})
-
-type ClearValue [sizeofClearValue]byte
+type ClearValue [4]uint32
 
 // ClearAttachment as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkClearAttachment.html
 type ClearAttachment struct {
@@ -1530,10 +1486,10 @@ type BaseInStructure struct {
 }
 
 // SamplerYcbcrConversion as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkSamplerYcbcrConversion.html
-type SamplerYcbcrConversion C.VkSamplerYcbcrConversion
+type SamplerYcbcrConversion unsafe.Pointer
 
 // DescriptorUpdateTemplate as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkDescriptorUpdateTemplate.html
-type DescriptorUpdateTemplate C.VkDescriptorUpdateTemplate
+type DescriptorUpdateTemplate unsafe.Pointer
 
 // SubgroupFeatureFlags type as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkSubgroupFeatureFlags.html
 type SubgroupFeatureFlags uint32
@@ -2127,7 +2083,7 @@ type PhysicalDeviceShaderDrawParameterFeatures struct {
 }
 
 // Surface as declared in https://www.khronos.org/registry/vulkan/specs/1.0-wsi_extensions/xhtml/vkspec.html#VkSurfaceKHR
-type Surface C.VkSurfaceKHR
+type Surface unsafe.Pointer
 
 // SurfaceTransformFlags type as declared in https://www.khronos.org/registry/vulkan/specs/1.0-wsi_extensions/xhtml/vkspec.html#VkSurfaceTransformFlagsKHR
 type SurfaceTransformFlags uint32
@@ -2156,7 +2112,7 @@ type SurfaceFormat struct {
 }
 
 // Swapchain as declared in https://www.khronos.org/registry/vulkan/specs/1.0-wsi_extensions/xhtml/vkspec.html#VkSwapchainKHR
-type Swapchain C.VkSwapchainKHR
+type Swapchain unsafe.Pointer
 
 // SwapchainCreateFlags type as declared in https://www.khronos.org/registry/vulkan/specs/1.0-wsi_extensions/xhtml/vkspec.html#VkSwapchainCreateFlagsKHR
 type SwapchainCreateFlags uint32
@@ -2249,10 +2205,10 @@ type DeviceGroupSwapchainCreateInfo struct {
 }
 
 // Display as declared in https://www.khronos.org/registry/vulkan/specs/1.0-wsi_extensions/xhtml/vkspec.html#VkDisplayKHR
-type Display C.VkDisplayKHR
+type Display unsafe.Pointer
 
 // DisplayMode as declared in https://www.khronos.org/registry/vulkan/specs/1.0-wsi_extensions/xhtml/vkspec.html#VkDisplayModeKHR
-type DisplayMode C.VkDisplayModeKHR
+type DisplayMode unsafe.Pointer
 
 // DisplayPlaneAlphaFlags type as declared in https://www.khronos.org/registry/vulkan/specs/1.0-wsi_extensions/xhtml/vkspec.html#VkDisplayPlaneAlphaFlagsKHR
 type DisplayPlaneAlphaFlags uint32
@@ -2266,7 +2222,7 @@ type DisplaySurfaceCreateFlags uint32
 // DisplayProperties as declared in https://www.khronos.org/registry/vulkan/specs/1.0-wsi_extensions/xhtml/vkspec.html#VkDisplayPropertiesKHR
 type DisplayProperties struct {
 	Display              Display
-	DisplayName          *C.char
+	DisplayName          *Char
 	PhysicalDimensions   Extent2D
 	PhysicalResolution   Extent2D
 	SupportedTransforms  SurfaceTransformFlags
@@ -2622,7 +2578,7 @@ type PhysicalDeviceVulkanMemoryModelFeatures struct {
 }
 
 // DebugReportCallback as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkDebugReportCallbackEXT.html
-type DebugReportCallback C.VkDebugReportCallbackEXT
+type DebugReportCallback unsafe.Pointer
 
 // DebugReportFlags type as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkDebugReportFlagsEXT.html
 type DebugReportFlags uint32
@@ -2652,7 +2608,7 @@ type DebugMarkerObjectNameInfo struct {
 	PNext       unsafe.Pointer
 	ObjectType  vulkan_const.DebugReportObjectType
 	Object      uint64
-	PObjectName *C.char
+	PObjectName *Char
 }
 
 // DebugMarkerObjectTagInfo as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkDebugMarkerObjectTagInfoEXT.html
@@ -2670,7 +2626,7 @@ type DebugMarkerObjectTagInfo struct {
 type DebugMarkerMarkerInfo struct {
 	SType       vulkan_const.StructureType
 	PNext       unsafe.Pointer
-	PMarkerName *C.char
+	PMarkerName *Char
 	Color       [4]float32
 }
 
@@ -3130,7 +3086,7 @@ type DebugUtilsObjectNameInfo struct {
 	PNext        unsafe.Pointer
 	ObjectType   vulkan_const.ObjectType
 	ObjectHandle uint64
-	PObjectName  *C.char
+	PObjectName  *Char
 }
 
 // DebugUtilsObjectTagInfo as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkDebugUtilsObjectTagInfoEXT.html
@@ -3148,7 +3104,7 @@ type DebugUtilsObjectTagInfo struct {
 type DebugUtilsLabel struct {
 	SType      vulkan_const.StructureType
 	PNext      unsafe.Pointer
-	PLabelName *C.char
+	PLabelName *Char
 	Color      [4]float32
 }
 
@@ -3369,7 +3325,7 @@ type ImageDrmFormatModifierProperties struct {
 }
 
 // ValidationCache as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkValidationCacheEXT.html
-type ValidationCache C.VkValidationCacheEXT
+type ValidationCache unsafe.Pointer
 
 // ValidationCacheCreateFlags type as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/VkValidationCacheCreateFlagsEXT.html
 type ValidationCacheCreateFlags uint32
@@ -3528,7 +3484,7 @@ type PipelineViewportCoarseSampleOrderStateCreateInfoNV struct {
 }
 
 // AccelerationStructureNVX as declared in https://www.khronos.org/registry/vulkan/specs/1.0-extensions/xhtml/vkspec.html#VkAccelerationStructureNVX
-type AccelerationStructureNVX C.VkAccelerationStructureNVX
+type AccelerationStructureNVX unsafe.Pointer
 
 // GeometryFlagsNVX type as declared in https://www.khronos.org/registry/vulkan/specs/1.0-extensions/xhtml/vkspec.html#VkGeometryFlagsNVX
 type GeometryFlagsNVX uint32

@@ -34,7 +34,7 @@ func vkInstanceExtensions() []string {
 	// The portability-enumeration flag (vkInstanceFlags = 1) alone is tolerated by
 	// MoltenVK reached directly (the default path). But when routing through the
 	// real Vulkan loader so validation layers can be injected (opt-in via
-	// KAIJU_VULKAN_USE_LOADER, matching vk_default_loader.c), the loader hides the
+	// KAIJU_VULKAN_USE_LOADER), the loader hides the
 	// MoltenVK portability ICD unless VK_KHR_portability_enumeration is actually
 	// enabled — otherwise vkCreateInstance returns VK_ERROR_INCOMPATIBLE_DRIVER
 	// (-9). Only request it in that opt-in mode so the default/release path is

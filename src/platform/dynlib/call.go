@@ -1,0 +1,53 @@
+package dynlib
+
+// CallN functions use fixed arities because //go:uintptrescapes on a
+// variadic function forces the entire argument slice onto the heap.
+// Pass pointers directly as uintptr(unsafe.Pointer(p)) in the call
+// expression. The compiler then keeps their storage stable and reachable
+// until the native call returns. Never store converted pointers in locals.
+
+//go:uintptrescapes
+func Call0(fn uintptr) uintptr { return call(fn) }
+
+//go:uintptrescapes
+func Call1(fn, a0 uintptr) uintptr { return call(fn, a0) }
+
+//go:uintptrescapes
+func Call2(fn, a0, a1 uintptr) uintptr { return call(fn, a0, a1) }
+
+//go:uintptrescapes
+func Call3(fn, a0, a1, a2 uintptr) uintptr { return call(fn, a0, a1, a2) }
+
+//go:uintptrescapes
+func Call4(fn, a0, a1, a2, a3 uintptr) uintptr { return call(fn, a0, a1, a2, a3) }
+
+//go:uintptrescapes
+func Call5(fn, a0, a1, a2, a3, a4 uintptr) uintptr { return call(fn, a0, a1, a2, a3, a4) }
+
+//go:uintptrescapes
+func Call6(fn, a0, a1, a2, a3, a4, a5 uintptr) uintptr { return call(fn, a0, a1, a2, a3, a4, a5) }
+
+//go:uintptrescapes
+func Call7(fn, a0, a1, a2, a3, a4, a5, a6 uintptr) uintptr {
+	return call(fn, a0, a1, a2, a3, a4, a5, a6)
+}
+
+//go:uintptrescapes
+func Call8(fn, a0, a1, a2, a3, a4, a5, a6, a7 uintptr) uintptr {
+	return call(fn, a0, a1, a2, a3, a4, a5, a6, a7)
+}
+
+//go:uintptrescapes
+func Call9(fn, a0, a1, a2, a3, a4, a5, a6, a7, a8 uintptr) uintptr {
+	return call(fn, a0, a1, a2, a3, a4, a5, a6, a7, a8)
+}
+
+//go:uintptrescapes
+func Call10(fn, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9 uintptr) uintptr {
+	return call(fn, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9)
+}
+
+//go:uintptrescapes
+func Call11(fn, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10 uintptr) uintptr {
+	return call(fn, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10)
+}

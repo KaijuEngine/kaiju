@@ -75,8 +75,6 @@ func (g *GPULogicalDevice) setupImpl(inst *GPUApplicationInstance, physicalDevic
 	}
 	g.Handle = unsafe.Pointer(device)
 	g.dbg.track(g.Handle)
-	// Passing vr.device directly into vk.CreateDevice will cause
-	// cgo argument has Go pointer to Go pointer panic
 	var graphicsQueue vk.Queue
 	var computeQueue vk.Queue
 	var presentQueue vk.Queue

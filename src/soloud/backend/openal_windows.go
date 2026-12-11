@@ -2,14 +2,6 @@
 
 package backend
 
-import "golang.org/x/sys/windows"
+import "kaijuengine.com/platform/dynlib"
 
-func openALLibrary() (windows.Handle, error) {
-	if h, err := windows.LoadLibrary("soft_oal.dll"); err == nil {
-		return h, nil
-	}
-	return windows.LoadLibrary("OpenAL32.dll")
-}
-
-var openALSymbol = windows.GetProcAddress
-var closeOpenALLibrary = windows.FreeLibrary
+func openALLibrary() (dynlib.Library, error) { return dynlib.Open("soft_oal.dll", "OpenAL32.dll") }
