@@ -51,13 +51,15 @@ var loadX11 = sync.OnceValue(func() error {
 type xWindow struct {
 	width, height                              int32
 	d, id, root, screen, wmDelete, wmProtocols uintptr
-	cursors                                    map[string]uintptr
-	cursor                                     string
-	hidden                                     bool
-	lockX, lockY                               int
-	monitors                                   []xMonitor
-	pads                                       [4]joystick
-	clipboard                                  xClipboard
+	// UI workers can change the same window's cursor concurrently.
+	cursorMu     sync.Mutex
+	cursors      map[string]uintptr
+	cursor       string
+	hidden       bool
+	lockX, lockY int
+	monitors     []xMonitor
+	pads         [4]joystick
+	clipboard    xClipboard
 }
 
 func (w *Window) x11() *xWindow { return (*xWindow)(w.handle) }
@@ -128,6 +130,8 @@ func destroyWindow(p unsafe.Pointer) {
 	for i := range s.pads {
 		s.pads[i].close()
 	}
+	s.cursorMu.Lock()
+	defer s.cursorMu.Unlock()
 	for _, c := range s.cursors {
 		if c != 0 {
 			dynlib.Call2(xlib["XFreeCursor"], s.d, c)
@@ -135,6 +139,7 @@ func destroyWindow(p unsafe.Pointer) {
 	}
 	if s.id != 0 {
 		dynlib.Call2(xlib["XDestroyWindow"], s.d, s.id)
+		s.id = 0
 	}
 	dynlib.Call1(xlib["XCloseDisplay"], s.d)
 }
@@ -223,9 +228,29 @@ func (w *Window) readApplicationAsset(string) ([]byte, error) {
 }
 
 func (s *xWindow) defineCursor(name string) {
+	s.cursorMu.Lock()
+	defer s.cursorMu.Unlock()
 	s.cursor = name
+	s.applyCursorLocked()
+}
+
+func (s *xWindow) setCursorHidden(hidden bool) {
+	s.cursorMu.Lock()
+	defer s.cursorMu.Unlock()
+	s.hidden = hidden
+	s.applyCursorLocked()
+}
+
+// Keep the native cursor in sync with the cached selection and visibility.
+func (s *xWindow) applyCursorLocked() {
+	if s.id == 0 {
+		return
+	}
+	name := s.cursor
 	if s.hidden {
 		name = ""
+	} else if name == "" {
+		name = "arrow"
 	}
 	c, ok := s.cursors[name]
 	if !ok {
@@ -249,15 +274,8 @@ func (w *Window) cursorIbeam()    { w.x11().defineCursor("xterm") }
 func (w *Window) cursorSizeAll()  { w.x11().defineCursor("sizing") }
 func (w *Window) cursorSizeNS()   { w.x11().defineCursor("sb_v_double_arrow") }
 func (w *Window) cursorSizeWE()   { w.x11().defineCursor("sb_h_double_arrow") }
-func (w *Window) showCursor() {
-	s := w.x11()
-	s.hidden = false
-	if s.cursor == "" {
-		s.cursor = "arrow"
-	}
-	s.defineCursor(s.cursor)
-}
-func (w *Window) hideCursor() { s := w.x11(); s.hidden = true; s.defineCursor(s.cursor) }
+func (w *Window) showCursor()     { w.x11().setCursorHidden(false) }
+func (w *Window) hideCursor()     { w.x11().setCursorHidden(true) }
 
 // XRRMonitorInfo, including the trailing pointer to the output array.
 type xMonitor struct {
@@ -370,7 +388,9 @@ func (w *Window) poll() {
 			w.becameInactive()
 		case 17:
 			w.isClosed = true
+			s.cursorMu.Lock()
 			s.id = 0
+			s.cursorMu.Unlock()
 			return
 		case 22:
 			px, py := w.position()

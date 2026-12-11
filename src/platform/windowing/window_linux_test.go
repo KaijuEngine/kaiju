@@ -3,10 +3,12 @@
 package windowing
 
 import (
-	"kaijuengine.com/engine/assets"
 	"os"
+	"sync"
 	"testing"
 	"time"
+
+	"kaijuengine.com/engine/assets"
 )
 
 func TestJoystickMapping(t *testing.T) {
@@ -16,6 +18,59 @@ func TestJoystickMapping(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestX11ConcurrentCursors(t *testing.T) {
+	if os.Getenv("KAIJU_TEST_WINDOW") != "1" {
+		t.Skip("requires isolated X server")
+	}
+	w := &Window{width: 100, height: 100}
+	w.createWindow("cursors", 0, 0, nil)
+	if w.fatalFromNativeAPI {
+		t.Fatal("cannot open test display")
+	}
+	defer destroyWindow(w.handle)
+
+	// Hover handlers on different UI workers can request uncached cursors
+	// on the same window during a single frame.
+	cursors := []*CSSCursor{nil, {Fallback: "pointer"}, {Fallback: "text"}, {Fallback: "move"}}
+	start := make(chan struct{})
+	var workers, firstUse sync.WaitGroup
+	firstUse.Add(len(cursors))
+	for i := range 16 {
+		workers.Go(func() {
+			<-start
+			if i < len(cursors) {
+				w.ApplyCSSCursor(cursors[i])
+				firstUse.Done()
+			}
+			for j := range 32 {
+				w.ApplyCSSCursor(cursors[(i+j)%len(cursors)])
+			}
+		})
+	}
+	workers.Go(func() {
+		firstUse.Wait()
+		for range 16 {
+			w.hideCursor()
+			w.showCursor()
+		}
+	})
+	close(start)
+	workers.Wait()
+
+	for _, name := range []string{"arrow", "hand2", "xterm", "sizing", ""} {
+		if _, ok := w.x11().cursors[name]; !ok {
+			t.Errorf("missing cached cursor %q", name)
+		}
+	}
+	w.hideCursor()
+	w.ApplyCSSCursor(&CSSCursor{Fallback: "pointer"})
+	w.showCursor()
+	if s := w.x11(); s.hidden || s.cursor != "hand2" {
+		t.Errorf("cursor after show = %q, hidden = %t", s.cursor, s.hidden)
+	}
+}
+
 func TestX11Window(t *testing.T) {
 	if os.Getenv("KAIJU_TEST_WINDOW") != "1" {
 		t.Skip("requires isolated X server")
