@@ -13,8 +13,8 @@ import (
 	"strings"
 
 	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/lua"
 	"kaijuengine.com/plugins"
-	"kaijuengine.com/plugins/lua"
 )
 
 type luaRunScriptArgs struct {
@@ -77,14 +77,16 @@ func (ed *Editor) actionRunLuaScript(ctx editor_action.Context, req editor_actio
 		return editor_action.Failure(err.Error())
 	}
 	defer vm.Close()
-	ed.installLuaActionBridge(vm)
+	if err := ed.installLuaActionBridge(vm); err != nil {
+		return editor_action.Failure(err.Error())
+	}
 	if err := vm.DoStringNamed(code, name); err != nil {
 		return editor_action.Failure(err.Error())
 	}
 	return editor_action.Success("lua script completed")
 }
 
-func (ed *Editor) installLuaActionBridge(vm *plugins.LuaVM) {
+func (ed *Editor) installLuaActionBridge(vm *plugins.LuaVM) error {
 	vm.SetGlobalGoFunction("__kaiju_editor_action_run", func(state *lua.State) int {
 		req := editor_action.Request{
 			ID:     editor_action.ActionID(luaStringArg(state, 1)),
@@ -93,7 +95,7 @@ func (ed *Editor) installLuaActionBridge(vm *plugins.LuaVM) {
 		}
 		result := ed.Actions().Run(req)
 		data, _ := json.Marshal(result)
-		state.PushString(string(data))
+		lua.PushGoString(state, string(data))
 		return 1
 	})
 	vm.SetGlobalGoFunction("__kaiju_editor_action_can_run", func(state *lua.State) int {
@@ -103,21 +105,21 @@ func (ed *Editor) installLuaActionBridge(vm *plugins.LuaVM) {
 			Source: editor_action.SourceLua,
 		}
 		result := ed.Actions().CanRun(req)
-		state.PushBoolean(result.OK)
+		lua.PushGoBoolean(state, result.OK)
 		if result.OK {
-			state.PushString(result.Message)
+			lua.PushGoString(state, result.Message)
 		} else {
-			state.PushString(result.Error)
+			lua.PushGoString(state, result.Error)
 		}
 		return 2
 	})
 	vm.SetGlobalGoFunction("__kaiju_editor_action_list", func(state *lua.State) int {
 		entries := ed.Actions().Search(luaStringArg(state, 1))
 		data, _ := json.Marshal(entries)
-		state.PushString(string(data))
+		lua.PushGoString(state, string(data))
 		return 1
 	})
-	_ = vm.DoStringNamed(`
+	return vm.DoStringNamed(`
 actions = {
 	run = function(id, argsJson)
 		return __kaiju_editor_action_run(id, argsJson or "")
@@ -132,8 +134,8 @@ actions = {
 }
 
 func luaStringArg(state *lua.State, idx int) string {
-	if state.Top() < idx || state.IsNil(idx) {
+	if lua.GetTop(state) < idx || lua.IsNil(state, idx) {
 		return ""
 	}
-	return state.ToString(idx)
+	return lua.ToGoString(state, idx)
 }

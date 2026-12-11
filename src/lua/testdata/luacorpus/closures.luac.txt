@@ -1,0 +1,76 @@
+
+main <closures.lua:0,0> (16 instructions at 0000021251eb94c0)
+0+ params, 6 slots, 1 upvalue, 4 locals, 0 constants, 2 functions
+	1	[1]	VARARGPREP	0
+	2	[6]	CLOSURE  	0 0	; 0000021251eb9770
+	3	[7]	MOVE     	1 0
+	4	[7]	CALL     	1 1 2	; 0 in 1 out
+	5	[8]	MOVE     	2 1
+	6	[8]	CALL     	2 1 1	; 0 in 0 out
+	7	[9]	MOVE     	2 1
+	8	[9]	CALL     	2 1 1	; 0 in 0 out
+	9	[13]	CLOSURE  	2 1	; 0000021251eb9a60
+	10	[14]	MOVE     	3 2
+	11	[14]	CALL     	3 1 2	; 0 in 1 out
+	12	[15]	MOVE     	4 3
+	13	[15]	LOADI    	5 5
+	14	[15]	TAILCALL 	4 2 1	; 1 in
+	15	[15]	RETURN   	4 0 1	; all out
+	16	[15]	RETURN   	4 1 1	; 0 out
+constants (0) for 0000021251eb94c0:
+locals (4) for 0000021251eb94c0:
+	0	counter	3	17
+	1	f	5	17
+	2	outer	10	17
+	3	g	12	17
+upvalues (1) for 0000021251eb94c0:
+	0	_ENV	1	0
+
+function <closures.lua:3,6> (4 instructions at 0000021251eb9770)
+0 params, 2 slots, 0 upvalues, 1 local, 0 constants, 1 function
+	1	[4]	LOADI    	0 0
+	2	[5]	CLOSURE  	1 0	; 0000021251eb9920
+	3	[5]	RETURN   	1 2 0k	; 1 out
+	4	[6]	RETURN   	1 1 0k	; 0 out
+constants (0) for 0000021251eb9770:
+locals (1) for 0000021251eb9770:
+	0	c	2	5
+upvalues (0) for 0000021251eb9770:
+
+function <closures.lua:5,5> (7 instructions at 0000021251eb9920)
+0 params, 2 slots, 1 upvalue, 0 locals, 0 constants, 0 functions
+	1	[5]	GETUPVAL 	0 0	; c
+	2	[5]	ADDI     	0 0 1
+	3	[5]	MMBINI   	0 1 6 0	; __add
+	4	[5]	SETUPVAL 	0 0	; c
+	5	[5]	GETUPVAL 	0 0	; c
+	6	[5]	RETURN1  	0
+	7	[5]	RETURN0  	
+constants (0) for 0000021251eb9920:
+locals (0) for 0000021251eb9920:
+upvalues (1) for 0000021251eb9920:
+	0	c	1	0
+
+function <closures.lua:10,13> (4 instructions at 0000021251eb9a60)
+0 params, 2 slots, 0 upvalues, 1 local, 0 constants, 1 function
+	1	[11]	LOADI    	0 10
+	2	[12]	CLOSURE  	1 0	; 0000021251eb9c00
+	3	[12]	RETURN   	1 2 0k	; 1 out
+	4	[13]	RETURN   	1 1 0k	; 0 out
+constants (0) for 0000021251eb9a60:
+locals (1) for 0000021251eb9a60:
+	0	x	2	5
+upvalues (0) for 0000021251eb9a60:
+
+function <closures.lua:12,12> (5 instructions at 0000021251eb9c00)
+1 param, 2 slots, 1 upvalue, 1 local, 0 constants, 0 functions
+	1	[12]	GETUPVAL 	1 0	; x
+	2	[12]	ADD      	1 1 0
+	3	[12]	MMBIN    	1 0 6	; __add
+	4	[12]	RETURN1  	1
+	5	[12]	RETURN0  	
+constants (0) for 0000021251eb9c00:
+locals (1) for 0000021251eb9c00:
+	0	y	1	6
+upvalues (1) for 0000021251eb9c00:
+	0	x	1	0
