@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"kaijuengine.com/engine/encoding/pod"
@@ -69,7 +70,7 @@ func TestWalk(t *testing.T) {
 	}
 }
 
-func TestWalkRigidBodyShapeEnumIncludesTerrain(t *testing.T) {
+func TestWalkBox3DPhysicsBindings(t *testing.T) {
 	srcPath, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -93,14 +94,20 @@ func TestWalkRigidBodyShapeEnumIncludesTerrain(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rigidBody GeneratedType
+	joints := make(map[string]bool)
 	for i := range gens {
-		if gens[i].Name == "RigidBodyEntityData" {
+		if strings.HasPrefix(gens[i].Name, "Box3D") && strings.HasSuffix(gens[i].Name, "Joint") && gens[i].RegisterKey != "" {
+			joints[gens[i].Name] = true
+		}
+		if gens[i].Name == "Box3DBodyEntityData" {
 			rigidBody = gens[i]
-			break
 		}
 	}
+	if len(joints) != 13 {
+		t.Fatalf("expected all 13 Box3D joint bindings in the editor, got %v", joints)
+	}
 	if !rigidBody.IsValid() {
-		t.Fatal("expected generated RigidBodyEntityData")
+		t.Fatal("expected generated Box3DBodyEntityData")
 	}
 	for i := range rigidBody.Fields {
 		if rigidBody.Fields[i].Name != "Shape" {
@@ -114,5 +121,5 @@ func TestWalkRigidBodyShapeEnumIncludesTerrain(t *testing.T) {
 		}
 		return
 	}
-	t.Fatal("expected RigidBodyEntityData.Shape field")
+	t.Fatal("expected Box3DBodyEntityData.Shape field")
 }

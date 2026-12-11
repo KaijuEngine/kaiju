@@ -1,0 +1,9 @@
+file=f32_1ch.wav
+container=riff
+totalPCMFrameCount=997
+channels=1
+sampleRate=44100
+bitsPerSample=32
+translatedFormatTag=3
+dataChunkDataSize=3988
+seekTarget=332

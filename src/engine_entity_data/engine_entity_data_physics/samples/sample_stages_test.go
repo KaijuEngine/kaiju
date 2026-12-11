@@ -11,11 +11,11 @@ import (
 	"encoding/json"
 	"testing"
 
+	"kaijuengine.com/box3d"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/matrix"
-	"kaijuengine.com/platform/concurrent"
 )
 
 func TestConstraintSampleStagesLoadArchiveAndRemainStable(t *testing.T) {
@@ -87,8 +87,10 @@ func TestConstraintSampleStagesLoadArchiveAndRemainStable(t *testing.T) {
 			assertSampleStageMinimizedJSON(t, tt.stage)
 			assertSampleStageArchive(t, tt.stage)
 			host := engine.NewHost("sample-stage-test", nil, nil)
+			host.Physics().Start()
+			t.Cleanup(host.Physics().Destroy)
 			res := tt.stage.Load(host)
-			if got := len(host.Physics().World().Constraints()); got != tt.wantConstraints {
+			if got := box3d.WorldGetCounters(host.Physics().World()).JointCount; got != tt.wantConstraints {
 				t.Fatalf("expected %d constraints, got %d", tt.wantConstraints, got)
 			}
 			stepSampleStage(t, host, 180)
@@ -174,15 +176,9 @@ func stripEditorBindingsForArchive(desc *stages.EntityDescription) {
 
 func stepSampleStage(t *testing.T, host *engine.Host, steps int) {
 	t.Helper()
-	workGroup := concurrent.WorkGroup{}
-	workGroup.Init()
-	threads := concurrent.Threads{}
-	threads.Initialize()
-	threads.Start()
-	defer threads.Stop()
 	host.Physics().SetMaxSubSteps(1)
 	for range steps {
-		host.Physics().Update(&workGroup, &threads, host.Physics().FixedTimeStep())
+		host.Physics().Update(host.Physics().FixedTimeStep())
 	}
 }
 

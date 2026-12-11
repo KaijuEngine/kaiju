@@ -3,7 +3,7 @@ package document
 import (
 	"log/slog"
 
-	"kaijuengine.com/plugins/lua"
+	"kaijuengine.com/lua"
 )
 
 func (d *Document) bindLuaListeners(documentTarget bool) {
@@ -12,33 +12,33 @@ func (d *Document) bindLuaListeners(documentTarget bool) {
 		name string
 		add  bool
 	}{{"addEventListener", true}, {"removeEventListener", false}} {
-		vm.PushGoFunction(func(L *lua.State) int {
+		lua.PushGoFunction(vm, func(L *lua.State) int {
 			arg := 1
 			var target *Element
 			if !documentTarget {
 				var ok bool
-				target, _, ok = d.receiverElement(L)
+				target, ok = d.elementAt(L, 1)
 				if !ok {
-					return vm.ArgError(1, "expected Element")
+					return lua.LuaL_ArgError(L, 1, lua.StringToBytes("expected Element"))
 				}
 				arg = 2
-			} else if vm.IsTable(1) {
+			} else if lua.Type(L, 1) == lua.LUA_TTABLE {
 				arg = 2
 			}
-			t := CSSEventType(vm.ToString(arg))
+			t := CSSEventType(lua.ToGoString(L, arg))
 			if !t.valid() {
-				return vm.ArgError(arg, "expected CSS animation or transition event type")
+				return lua.LuaL_ArgError(L, arg, lua.StringToBytes("expected CSS animation or transition event type"))
 			}
-			if !vm.IsFunction(arg + 1) {
-				return vm.ArgError(arg+1, "expected a listener function")
+			if !lua.IsFunction(L, arg+1) {
+				return lua.LuaL_ArgError(L, arg+1, lua.StringToBytes("expected a listener function"))
 			}
 			for _, l := range d.motionEvents.listeners[target] {
 				if l.kind != t || l.luaRef == 0 {
 					continue
 				}
-				vm.PushReference(l.luaRef)
-				same := L.RawEqual(-1, arg+1)
-				vm.Pop(1)
+				lua.RawGetI(L, lua.LUA_REGISTRYINDEX, int64(l.luaRef))
+				same := lua.RawEqual(L, -1, arg+1) != 0
+				lua.Pop(L, 1)
 				if same {
 					if !entry.add {
 						d.removeListener(target, t, l.id)
@@ -47,36 +47,36 @@ func (d *Document) bindLuaListeners(documentTarget bool) {
 				}
 			}
 			if entry.add {
-				vm.PushValue(arg + 1)
-				ref := L.Reference()
+				lua.PushValue(L, arg+1)
+				ref := lua.LuaL_Ref(L, lua.LUA_REGISTRYINDEX)
 				d.addListener(target, t, func(ev CSSEvent) {
-					vm.PushReference(ref)
-					vm.NewTable()
-					vm.PushString(string(ev.Type))
-					vm.SetField(-2, "type")
-					d.pushElementObject(ev.Target)
-					vm.SetField(-2, "target")
+					lua.RawGetI(vm, lua.LUA_REGISTRYINDEX, int64(ref))
+					lua.NewTable(vm, 0, 7)
+					lua.PushGoString(vm, string(ev.Type))
+					lua.SetField(vm, -2, lua.StringToBytes("type"))
+					d.pushElementObject(vm, ev.Target)
+					lua.SetField(vm, -2, lua.StringToBytes("target"))
 					if e, ok := ev.CurrentTarget.(*Element); ok {
-						d.pushElementObject(e)
+						d.pushElementObject(vm, e)
 					} else {
-						vm.Global("document")
+						lua.GetGlobal(vm, lua.StringToBytes("document"))
 					}
-					vm.SetField(-2, "currentTarget")
-					vm.PushString(ev.AnimationName)
-					vm.SetField(-2, "animationName")
-					vm.PushString(ev.PropertyName)
-					vm.SetField(-2, "propertyName")
-					vm.PushString(ev.PseudoElement)
-					vm.SetField(-2, "pseudoElement")
-					vm.PushNumber(ev.ElapsedTime)
-					vm.SetField(-2, "elapsedTime")
-					if err := vm.Call(1, 0); err != nil {
+					lua.SetField(vm, -2, lua.StringToBytes("currentTarget"))
+					lua.PushGoString(vm, ev.AnimationName)
+					lua.SetField(vm, -2, lua.StringToBytes("animationName"))
+					lua.PushGoString(vm, ev.PropertyName)
+					lua.SetField(vm, -2, lua.StringToBytes("propertyName"))
+					lua.PushGoString(vm, ev.PseudoElement)
+					lua.SetField(vm, -2, lua.StringToBytes("pseudoElement"))
+					lua.PushNumber(vm, ev.ElapsedTime)
+					lua.SetField(vm, -2, lua.StringToBytes("elapsedTime"))
+					if err := lua.ProtectedCall(vm, 1, 0); err != nil {
 						slog.Error("CSS event listener", "event", ev.Type, "error", err)
 					}
 				}, ref)
 			}
 			return 0
 		})
-		vm.SetField(-2, entry.name)
+		lua.SetField(vm, -2, lua.StringToBytes(entry.name))
 	}
 }

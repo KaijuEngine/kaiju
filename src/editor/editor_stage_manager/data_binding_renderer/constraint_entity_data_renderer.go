@@ -35,17 +35,24 @@ type constraintGizmoKind int
 
 const (
 	constraintGizmoDistance constraintGizmoKind = iota
-	constraintGizmoRope
 	constraintGizmoPoint
 	constraintGizmoHinge
 )
 
-var constraintDataKeys = map[string]constraintGizmoKind{
-	pod.QualifiedNameForLayout(engine_entity_data_physics.DistanceJointEntityData{}): constraintGizmoDistance,
-	pod.QualifiedNameForLayout(engine_entity_data_physics.RopeJointEntityData{}):     constraintGizmoRope,
-	pod.QualifiedNameForLayout(engine_entity_data_physics.PointJointEntityData{}):    constraintGizmoPoint,
-	pod.QualifiedNameForLayout(engine_entity_data_physics.HingeJointEntityData{}):    constraintGizmoHinge,
-}
+var constraintDataKeys = func() map[string]constraintGizmoKind {
+	keys := make(map[string]constraintGizmoKind)
+	for _, binding := range engine_entity_data_physics.JointBindings() {
+		kind := constraintGizmoPoint
+		switch binding.(type) {
+		case engine_entity_data_physics.Box3DDistanceJoint:
+			kind = constraintGizmoDistance
+		case engine_entity_data_physics.Box3DRevoluteJoint:
+			kind = constraintGizmoHinge
+		}
+		keys[pod.QualifiedNameForLayout(binding)] = kind
+	}
+	return keys
+}()
 
 type constraintGizmoData struct {
 	kind              constraintGizmoKind
@@ -431,10 +438,11 @@ func constraintGizmoDataFromEntry(data *entity_data_binding.EntityDataEntry) con
 		hingeAxis:         matrix.Vec3Right(),
 	}
 	if g.kind == constraintGizmoHinge {
-		g.hingeAxis = data.FieldValueByName("HingeAxis").(matrix.Vec3)
-		g.enableLimits = data.FieldValueByName("EnableLimits").(bool)
-		g.minAngleDegrees = data.FieldValueByName("MinAngleDegrees").(matrix.Float)
-		g.maxAngleDegrees = data.FieldValueByName("MaxAngleDegrees").(matrix.Float)
+		frame := matrix.QuaternionFromEuler(data.FieldValueByName("FrameRotationA").(matrix.Vec3))
+		g.hingeAxis = frame.MultiplyVec3(matrix.Vec3Backward())
+		g.enableLimits = data.FieldValueByName("EnableLimit").(bool)
+		g.minAngleDegrees = data.FieldValueByName("LowerAngleDegrees").(matrix.Float)
+		g.maxAngleDegrees = data.FieldValueByName("UpperAngleDegrees").(matrix.Float)
 	}
 	return g
 }

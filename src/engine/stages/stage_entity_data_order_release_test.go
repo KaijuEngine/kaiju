@@ -10,6 +10,7 @@ package stages
 
 import (
 	"bytes"
+	"kaijuengine.com/box3d"
 	"testing"
 
 	"kaijuengine.com/engine"
@@ -62,7 +63,9 @@ func (d stageOrderConstraintData) Init(e *engine.Entity, host *engine.Host) {
 		stageOrderFailures = append(stageOrderFailures, "target body was not staged")
 		return
 	}
-	if host.Physics().AddDistanceJoint(e, target, matrix.Vec3Zero(), matrix.Vec3Zero()) == nil {
+	dJoint := engine_entity_data_physics.Box3DDistanceJoint{ConnectedEntityId: engine.EntityId(d.Target), Length: 1}
+	dJoint.Init(e, host)
+	if len(e.NamedData(engine.PhysicsJointNamedData)) != 1 {
 		stageOrderFailures = append(stageOrderFailures, "distance joint was not created")
 	}
 }
@@ -76,14 +79,14 @@ func TestStageLoadRawDataBindingOrdersConstraintAfterLaterRigidBody(t *testing.T
 	stage := Stage{
 		Entities: []EntityDescription{
 			{
-				Id: "source",
+				Id: "source", Scale: matrix.Vec3One(),
 				RawDataBinding: []any{
 					stageOrderConstraintData{Target: "target"},
 					releaseTestRigidBodyData(),
 				},
 			},
 			{
-				Id: "target",
+				Id: "target", Scale: matrix.Vec3One(),
 				RawDataBinding: []any{
 					releaseTestRigidBodyData(),
 				},
@@ -92,13 +95,15 @@ func TestStageLoadRawDataBindingOrdersConstraintAfterLaterRigidBody(t *testing.T
 	}
 
 	host := engine.NewHost("test", nil, nil)
+	host.Physics().Start()
+	t.Cleanup(host.Physics().Destroy)
 	stage.Load(host)
 
 	if len(stageOrderFailures) > 0 {
 		t.Fatalf("expected constraint to find staged rigid bodies, got %v", stageOrderFailures)
 	}
-	if len(host.Physics().World().Constraints()) != 1 {
-		t.Fatalf("expected 1 constraint, got %d", len(host.Physics().World().Constraints()))
+	if box3d.WorldGetCounters(host.Physics().World()).JointCount != 1 {
+		t.Fatalf("expected 1 constraint, got %d", box3d.WorldGetCounters(host.Physics().World()).JointCount)
 	}
 	if len(stageOrderLog) != 1 || stageOrderLog[0] != "constraint" {
 		t.Fatalf("expected constraint init to run once, got %v", stageOrderLog)
@@ -134,14 +139,14 @@ func TestStageArchiveDeserializerPreservesRawDataBindingPhaseOrder(t *testing.T)
 	stage := Stage{
 		Entities: []EntityDescription{
 			{
-				Id: "source",
+				Id: "source", Scale: matrix.Vec3One(),
 				RawDataBinding: []any{
 					stageOrderConstraintData{Target: "target"},
 					releaseTestRigidBodyData(),
 				},
 			},
 			{
-				Id: "target",
+				Id: "target", Scale: matrix.Vec3One(),
 				RawDataBinding: []any{
 					releaseTestRigidBodyData(),
 				},
@@ -158,20 +163,22 @@ func TestStageArchiveDeserializerPreservesRawDataBindingPhaseOrder(t *testing.T)
 	}
 
 	host := engine.NewHost("test", nil, nil)
+	host.Physics().Start()
+	t.Cleanup(host.Physics().Destroy)
 	loaded.Load(host)
 
 	if len(stageOrderFailures) > 0 {
 		t.Fatalf("expected archive-loaded constraint to find staged rigid bodies, got %v", stageOrderFailures)
 	}
-	if len(host.Physics().World().Constraints()) != 1 {
-		t.Fatalf("expected 1 archive-loaded constraint, got %d", len(host.Physics().World().Constraints()))
+	if box3d.WorldGetCounters(host.Physics().World()).JointCount != 1 {
+		t.Fatalf("expected 1 archive-loaded constraint, got %d", box3d.WorldGetCounters(host.Physics().World()).JointCount)
 	}
 }
 
-func releaseTestRigidBodyData() engine_entity_data_physics.RigidBodyEntityData {
-	return engine_entity_data_physics.RigidBodyEntityData{
+func releaseTestRigidBodyData() engine_entity_data_physics.Box3DBodyEntityData {
+	return engine_entity_data_physics.Box3DBodyEntityData{
 		Extent:   matrix.Vec3One(),
-		IsStatic: true,
+		BodyType: engine_entity_data_physics.BodyDynamic,
 	}
 }
 

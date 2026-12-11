@@ -258,9 +258,14 @@ func (host *Host) InitializeRenderer() error {
 	return nil
 }
 
-func (host *Host) InitializeAudio() (err error) {
-	host.audio, err = audio.New()
-	return err
+func (host *Host) InitializeAudio() error {
+	device, err := audio.New()
+	if err != nil {
+		return err
+	}
+	host.audio.Close()
+	host.audio = device
+	return nil
 }
 
 // WorkGroup returns the work group for this instance of host
@@ -435,7 +440,7 @@ func (host *Host) Update(deltaTime float64) {
 	host.Updater.Update(deltaTime)
 	if !build.Editor {
 		if host.physics.IsActive() {
-			host.physics.Update(host.WorkGroup(), &host.threads, deltaTime)
+			host.physics.Update(deltaTime)
 		}
 	}
 	host.LateUpdater.Update(deltaTime)
@@ -563,6 +568,7 @@ func (host *Host) RunAfterTime(wait time.Duration, call func()) {
 func (host *Host) Teardown() {
 	host.OnClose.Execute()
 	host.processDestroyedEntities()
+	host.physics.Destroy()
 	host.UIUpdater.Destroy()
 	host.UILateUpdater.Destroy()
 	host.Updater.Destroy()
@@ -579,6 +585,7 @@ func (host *Host) Teardown() {
 		host.plugins[i].Close()
 	}
 	host.plugins = nil
+	host.audio.Close()
 	host.assetDatabase.Close()
 	host.Window.Destroy()
 	host.threads.Stop()

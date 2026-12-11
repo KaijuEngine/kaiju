@@ -3,3 +3,4 @@
 *.shader linguist-detectable=false
 *.renderpass linguist-detectable=false
 *.shaderpipeline linguist-detectable=false
+src/engine/ui/markup/css/testdata/nes.min.css text eol=lf

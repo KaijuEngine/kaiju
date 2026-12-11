@@ -7,12 +7,12 @@
 package document
 
 import (
-	"reflect"
+	"errors"
 	"slices"
 	"weak"
 
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/plugins/lua"
+	"kaijuengine.com/lua"
 )
 
 // luaGoPtrField is the table field that carries a VM-local handle on a Lua
@@ -37,332 +37,300 @@ func (d *Document) registerDOMBindings() {
 	}
 
 	// document global.
-	vm.NewTable()
-	vm.PushGoFunction(d.docGetElementById)
-	vm.SetField(-2, "getElementById")
-	vm.PushGoFunction(d.docGetElementsByClassName)
-	vm.SetField(-2, "getElementsByClassName")
-	vm.PushGoFunction(d.docGetElementsByTagName)
-	vm.SetField(-2, "getElementsByTagName")
+	lua.NewTable(vm, 0, 0)
+	lua.PushGoFunction(vm, d.docGetElementById)
+	lua.SetField(vm, -2, lua.StringToBytes("getElementById"))
+	lua.PushGoFunction(vm, d.docGetElementsByClassName)
+	lua.SetField(vm, -2, lua.StringToBytes("getElementsByClassName"))
+	lua.PushGoFunction(vm, d.docGetElementsByTagName)
+	lua.SetField(vm, -2, lua.StringToBytes("getElementsByTagName"))
 	d.bindLuaListeners(true)
-	vm.SetGlobal("document")
+	lua.SetGlobal(vm, lua.StringToBytes("document"))
 
 	// Element type table. The type table itself is just a method holder; each
-	// element instance is a table that carries its pinned *Element in _goPtr.
-	vm.NewTable()
-	vm.PushGoFunction(func(L *lua.State) int {
+	// element instance carries a document-local userdata token in _goPtr.
+	lua.NewTable(vm, 0, 0)
+	lua.PushGoFunction(vm, func(L *lua.State) int {
 		a, ok := d.elementAt(L, 1)
 		b, other := d.elementAt(L, 2)
-		vm.PushBoolean(ok && other && a == b)
+		lua.PushGoBoolean(L, ok && other && a == b)
 		return 1
 	})
-	vm.SetField(-2, "__eq")
-	vm.PushGoFunction(d.elmGetElementById)
-	vm.SetField(-2, "getElementById")
-	vm.PushGoFunction(d.elmGetElementsByClassName)
-	vm.SetField(-2, "getElementsByClassName")
-	vm.PushGoFunction(d.elmGetElementsByTagName)
-	vm.SetField(-2, "getElementsByTagName")
-	vm.PushGoFunction(d.elmGetParent)
-	vm.SetField(-2, "getParent")
-	vm.PushGoFunction(d.elmGetChildren)
-	vm.SetField(-2, "getChildren")
-	vm.PushGoFunction(d.elmGetFirstChild)
-	vm.SetField(-2, "getFirstChild")
-	vm.PushGoFunction(d.elmGetLastChild)
-	vm.SetField(-2, "getLastChild")
-	vm.PushGoFunction(d.elmGetNextSibling)
-	vm.SetField(-2, "getNextSibling")
-	vm.PushGoFunction(d.elmGetPreviousSibling)
-	vm.SetField(-2, "getPreviousSibling")
-	vm.PushGoFunction(d.elmGetAttribute)
-	vm.SetField(-2, "getAttribute")
-	vm.PushGoFunction(d.elmHasAttribute)
-	vm.SetField(-2, "hasAttribute")
-	vm.PushGoFunction(d.elmHasClass)
-	vm.SetField(-2, "hasClass")
-	vm.PushGoFunction(d.elmGetText)
-	vm.SetField(-2, "getText")
-	vm.PushGoFunction(d.elmGetTextContent)
-	vm.SetField(-2, "getTextContent")
-	vm.PushGoFunction(d.elmGetTagName)
-	vm.SetField(-2, "getTagName")
-	vm.PushGoFunction(d.elmSetAttribute)
-	vm.SetField(-2, "setAttribute")
-	vm.PushGoFunction(d.elmRemoveAttribute)
-	vm.SetField(-2, "removeAttribute")
-	vm.PushGoFunction(d.elmSetText)
-	vm.SetField(-2, "setText")
-	vm.PushGoFunction(d.elmAppendChild)
-	vm.SetField(-2, "appendChild")
-	vm.PushGoFunction(d.elmRemoveChild)
-	vm.SetField(-2, "removeChild")
+	lua.SetField(vm, -2, lua.StringToBytes("__eq"))
+	lua.PushGoFunction(vm, d.elmGetElementById)
+	lua.SetField(vm, -2, lua.StringToBytes("getElementById"))
+	lua.PushGoFunction(vm, d.elmGetElementsByClassName)
+	lua.SetField(vm, -2, lua.StringToBytes("getElementsByClassName"))
+	lua.PushGoFunction(vm, d.elmGetElementsByTagName)
+	lua.SetField(vm, -2, lua.StringToBytes("getElementsByTagName"))
+	lua.PushGoFunction(vm, d.elmGetParent)
+	lua.SetField(vm, -2, lua.StringToBytes("getParent"))
+	lua.PushGoFunction(vm, d.elmGetChildren)
+	lua.SetField(vm, -2, lua.StringToBytes("getChildren"))
+	lua.PushGoFunction(vm, d.elmGetFirstChild)
+	lua.SetField(vm, -2, lua.StringToBytes("getFirstChild"))
+	lua.PushGoFunction(vm, d.elmGetLastChild)
+	lua.SetField(vm, -2, lua.StringToBytes("getLastChild"))
+	lua.PushGoFunction(vm, d.elmGetNextSibling)
+	lua.SetField(vm, -2, lua.StringToBytes("getNextSibling"))
+	lua.PushGoFunction(vm, d.elmGetPreviousSibling)
+	lua.SetField(vm, -2, lua.StringToBytes("getPreviousSibling"))
+	lua.PushGoFunction(vm, d.elmGetAttribute)
+	lua.SetField(vm, -2, lua.StringToBytes("getAttribute"))
+	lua.PushGoFunction(vm, d.elmHasAttribute)
+	lua.SetField(vm, -2, lua.StringToBytes("hasAttribute"))
+	lua.PushGoFunction(vm, d.elmHasClass)
+	lua.SetField(vm, -2, lua.StringToBytes("hasClass"))
+	lua.PushGoFunction(vm, d.elmGetText)
+	lua.SetField(vm, -2, lua.StringToBytes("getText"))
+	lua.PushGoFunction(vm, d.elmGetTextContent)
+	lua.SetField(vm, -2, lua.StringToBytes("getTextContent"))
+	lua.PushGoFunction(vm, d.elmGetTagName)
+	lua.SetField(vm, -2, lua.StringToBytes("getTagName"))
+	lua.PushGoFunction(vm, d.elmSetAttribute)
+	lua.SetField(vm, -2, lua.StringToBytes("setAttribute"))
+	lua.PushGoFunction(vm, d.elmRemoveAttribute)
+	lua.SetField(vm, -2, lua.StringToBytes("removeAttribute"))
+	lua.PushGoFunction(vm, d.elmSetText)
+	lua.SetField(vm, -2, lua.StringToBytes("setText"))
+	lua.PushGoFunction(vm, d.elmAppendChild)
+	lua.SetField(vm, -2, lua.StringToBytes("appendChild"))
+	lua.PushGoFunction(vm, d.elmRemoveChild)
+	lua.SetField(vm, -2, lua.StringToBytes("removeChild"))
 	d.bindLuaListeners(false)
-	vm.PushValue(-1)
-	vm.SetField(-2, "__index")
-	vm.SetGlobal("Element")
+	lua.PushValue(vm, -1)
+	lua.SetField(vm, -2, lua.StringToBytes("__index"))
+	lua.SetGlobal(vm, lua.StringToBytes("Element"))
 }
 
-// pushElementObject wraps a *Element into a Lua object that carries its VM-local
-// handle in the luaGoPtrField. It mirrors the reflection bridge object
-// model: the Element metatable supplies methods, and the
-// element's pointer is stored on it as _goPtr. A nil element pushes nil.
-func (d *Document) pushElementObject(elm *Element) {
-	vm := d.scriptVM
+// Go retains the element and Lua retains its opaque token in the registry.
+func (d *Document) pushElementObject(L *lua.State, elm *Element) {
 	if elm == nil {
-		vm.PushNil()
+		lua.PushNil(L)
 		return
 	}
-	vm.NewTable()
-	vm.Global("Element")
-	vm.SetMetatable(-2)
-	vm.PushUserData(reflect.ValueOf(elm))
-	vm.SetField(-2, luaGoPtrField)
+	lua.NewTable(L, 0, 1)
+	lua.GetGlobal(L, lua.StringToBytes("Element"))
+	lua.SetMetatable(L, -2)
+	ref, ok := d.scriptElementRefs[elm]
+	if !ok {
+		if d.scriptElementRefs == nil {
+			d.scriptElementRefs = make(map[*Element]int)
+		}
+		d.scriptElements = append(d.scriptElements, elm)
+		lua.NewUserdataUV(L, 0, 1)
+		lua.PushInteger(L, int64(len(d.scriptElements)))
+		lua.SetIUserValue(L, -2, 1)
+		lua.PushValue(L, -1)
+		d.scriptElementRefs[elm] = lua.LuaL_Ref(L, lua.LUA_REGISTRYINDEX)
+	} else {
+		lua.RawGetI(L, lua.LUA_REGISTRYINDEX, int64(ref))
+	}
+	lua.SetField(L, -2, lua.StringToBytes(luaGoPtrField))
 }
 
-// pushElementArray pushes a Lua array (1-indexed) of wrapped elements.
-func (d *Document) pushElementArray(elms []*Element) {
-	vm := d.scriptVM
-	vm.CreateTable(len(elms), 0)
+func (d *Document) pushElementArray(L *lua.State, elms []*Element) {
+	lua.NewTable(L, len(elms), 0)
 	for i, e := range elms {
-		d.pushElementObject(e)
-		vm.RawSetI(-2, i+1)
+		d.pushElementObject(L, e)
+		lua.RawSetI(L, -2, int64(i+1))
 	}
 }
 
-// receiverElement extracts the wrapped *Element from the method receiver at
-// stack index 1 (the self argument). It returns the element, the argument index
-// to report on failure, and whether extraction succeeded.
-func (d *Document) receiverElement(L *lua.State) (*Element, int, bool) {
-	state := d.scriptVM
-	if !state.IsTable(1) {
-		return nil, 1, false
-	}
-	state.Field(1, luaGoPtrField)
-	defer state.Pop(1)
-	if !state.IsUserData(-1) {
-		return nil, 1, false
-	}
-	ptr := state.ToUserData(-1)
-	elm, ok := ptr.(*Element)
-	if !ok || elm == nil {
-		return nil, 1, false
-	}
-	return elm, 1, true
-}
-
-// elementAt extracts the wrapped *Element from a Lua table at the given
-// (absolute) stack index. Used to resolve a child argument to append/remove.
 func (d *Document) elementAt(L *lua.State, idx int) (*Element, bool) {
-	state := d.scriptVM
-	if !state.IsTable(idx) {
+	if lua.Type(L, idx) != lua.LUA_TTABLE {
 		return nil, false
 	}
-	state.Field(idx, luaGoPtrField)
-	defer state.Pop(1)
-	if !state.IsUserData(-1) {
+	lua.GetField(L, idx, lua.StringToBytes(luaGoPtrField))
+	defer lua.Pop(L, 1)
+	if lua.Type(L, -1) != lua.LUA_TUSERDATA {
 		return nil, false
 	}
-	ptr := state.ToUserData(-1)
-	elm, ok := ptr.(*Element)
-	if !ok || elm == nil {
+	lua.GetIUserValue(L, -1, 1)
+	defer lua.Pop(L, 1)
+	id := lua.ToIntegerX(L, -1, nil)
+	if id < 1 || id > int64(len(d.scriptElements)) {
 		return nil, false
 	}
-	return elm, true
+	return d.scriptElements[id-1], true
 }
 
 // ---- document query methods -------------------------------------------
 
 func (d *Document) docGetElementById(L *lua.State) int {
-	state := d.scriptVM
-	if state.Top() < 2 || !state.IsString(2) {
-		return state.ArgError(2, "getElementById expects an id string")
+	if lua.GetTop(L) < 2 || lua.IsString(L, 2) == 0 {
+		return lua.LuaL_ArgError(L, 2, lua.StringToBytes("getElementById expects an id string"))
 	}
-	if elm, ok := d.GetElementById(state.ToString(2)); ok {
-		d.pushElementObject(elm)
+	if elm, ok := d.GetElementById(lua.ToGoString(L, 2)); ok {
+		d.pushElementObject(L, elm)
 	} else {
-		d.scriptVM.PushNil()
+		lua.PushNil(L)
 	}
 	return 1
 }
 
 func (d *Document) docGetElementsByClassName(L *lua.State) int {
-	state := d.scriptVM
-	if state.Top() < 2 || !state.IsString(2) {
-		return state.ArgError(2, "getElementsByClassName expects a class string")
+	if lua.GetTop(L) < 2 || lua.IsString(L, 2) == 0 {
+		return lua.LuaL_ArgError(L, 2, lua.StringToBytes("getElementsByClassName expects a class string"))
 	}
-	d.pushElementArray(d.GetElementsByClass(state.ToString(2)))
+	d.pushElementArray(L, d.GetElementsByClass(lua.ToGoString(L, 2)))
 	return 1
 }
 
 func (d *Document) docGetElementsByTagName(L *lua.State) int {
-	state := d.scriptVM
-	if state.Top() < 2 || !state.IsString(2) {
-		return state.ArgError(2, "getElementsByTagName expects a tag string")
+	if lua.GetTop(L) < 2 || lua.IsString(L, 2) == 0 {
+		return lua.LuaL_ArgError(L, 2, lua.StringToBytes("getElementsByTagName expects a tag string"))
 	}
-	d.pushElementArray(d.GetElementsByTagName(state.ToString(2)))
+	d.pushElementArray(L, d.GetElementsByTagName(lua.ToGoString(L, 2)))
 	return 1
 }
 
 // ---- Element traversal / read methods ----------------------------------
 
 func (d *Document) elmGetElementById(L *lua.State) int {
-	state := d.scriptVM
-	elm, _, ok := d.receiverElement(L)
+	elm, ok := d.elementAt(L, 1)
 	if !ok {
-		return state.ArgError(1, "expected Element receiver")
+		return lua.LuaL_ArgError(L, 1, lua.StringToBytes("expected Element receiver"))
 	}
-	if state.Top() < 2 || !state.IsString(2) {
-		return state.ArgError(2, "getElementById expects an id string")
+	if lua.GetTop(L) < 2 || lua.IsString(L, 2) == 0 {
+		return lua.LuaL_ArgError(L, 2, lua.StringToBytes("getElementById expects an id string"))
 	}
-	if result := elm.FindElementById(state.ToString(2)); result != nil {
-		d.pushElementObject(result)
+	if result := elm.FindElementById(lua.ToGoString(L, 2)); result != nil {
+		d.pushElementObject(L, result)
 	} else {
-		d.scriptVM.PushNil()
+		lua.PushNil(L)
 	}
 	return 1
 }
 
 func (d *Document) elmGetElementsByClassName(L *lua.State) int {
-	state := d.scriptVM
-	elm, _, ok := d.receiverElement(L)
+	elm, ok := d.elementAt(L, 1)
 	if !ok {
-		return state.ArgError(1, "expected Element receiver")
+		return lua.LuaL_ArgError(L, 1, lua.StringToBytes("expected Element receiver"))
 	}
-	if state.Top() < 2 || !state.IsString(2) {
-		return state.ArgError(2, "getElementsByClassName expects a class string")
+	if lua.GetTop(L) < 2 || lua.IsString(L, 2) == 0 {
+		return lua.LuaL_ArgError(L, 2, lua.StringToBytes("getElementsByClassName expects a class string"))
 	}
-	d.pushElementArray(d.collectElementsByClass(elm, state.ToString(2)))
+	d.pushElementArray(L, d.collectElementsByClass(elm, lua.ToGoString(L, 2)))
 	return 1
 }
 
 func (d *Document) elmGetElementsByTagName(L *lua.State) int {
-	state := d.scriptVM
-	elm, _, ok := d.receiverElement(L)
+	elm, ok := d.elementAt(L, 1)
 	if !ok {
-		return state.ArgError(1, "expected Element receiver")
+		return lua.LuaL_ArgError(L, 1, lua.StringToBytes("expected Element receiver"))
 	}
-	if state.Top() < 2 || !state.IsString(2) {
-		return state.ArgError(2, "getElementsByTagName expects a tag string")
+	if lua.GetTop(L) < 2 || lua.IsString(L, 2) == 0 {
+		return lua.LuaL_ArgError(L, 2, lua.StringToBytes("getElementsByTagName expects a tag string"))
 	}
-	d.pushElementArray(d.collectElementsByTag(elm, state.ToString(2)))
+	d.pushElementArray(L, d.collectElementsByTag(elm, lua.ToGoString(L, 2)))
 	return 1
 }
 
 func (d *Document) elmGetParent(L *lua.State) int {
-	state := d.scriptVM
-	elm, _, ok := d.receiverElement(L)
+	elm, ok := d.elementAt(L, 1)
 	if !ok {
-		return state.ArgError(1, "expected Element receiver")
+		return lua.LuaL_ArgError(L, 1, lua.StringToBytes("expected Element receiver"))
 	}
-	d.pushElementObject(elm.Parent.Value())
+	d.pushElementObject(L, elm.Parent.Value())
 	return 1
 }
 
 func (d *Document) elmGetChildren(L *lua.State) int {
-	state := d.scriptVM
-	elm, _, ok := d.receiverElement(L)
+	elm, ok := d.elementAt(L, 1)
 	if !ok {
-		return state.ArgError(1, "expected Element receiver")
+		return lua.LuaL_ArgError(L, 1, lua.StringToBytes("expected Element receiver"))
 	}
-	d.pushElementArray(elm.Children)
+	d.pushElementArray(L, elm.Children)
 	return 1
 }
 
 func (d *Document) elmGetFirstChild(L *lua.State) int {
-	state := d.scriptVM
-	elm, _, ok := d.receiverElement(L)
+	elm, ok := d.elementAt(L, 1)
 	if !ok {
-		return state.ArgError(1, "expected Element receiver")
+		return lua.LuaL_ArgError(L, 1, lua.StringToBytes("expected Element receiver"))
 	}
 	var child *Element
 	if len(elm.Children) > 0 {
 		child = elm.Children[0]
 	}
-	d.pushElementObject(child)
+	d.pushElementObject(L, child)
 	return 1
 }
 
 func (d *Document) elmGetLastChild(L *lua.State) int {
-	state := d.scriptVM
-	elm, _, ok := d.receiverElement(L)
+	elm, ok := d.elementAt(L, 1)
 	if !ok {
-		return state.ArgError(1, "expected Element receiver")
+		return lua.LuaL_ArgError(L, 1, lua.StringToBytes("expected Element receiver"))
 	}
 	var child *Element
 	if n := len(elm.Children); n > 0 {
 		child = elm.Children[n-1]
 	}
-	d.pushElementObject(child)
+	d.pushElementObject(L, child)
 	return 1
 }
 
 func (d *Document) elmGetNextSibling(L *lua.State) int {
-	state := d.scriptVM
-	elm, _, ok := d.receiverElement(L)
+	elm, ok := d.elementAt(L, 1)
 	if !ok {
-		return state.ArgError(1, "expected Element receiver")
+		return lua.LuaL_ArgError(L, 1, lua.StringToBytes("expected Element receiver"))
 	}
-	d.pushElementObject(d.siblingOf(elm, 1))
+	d.pushElementObject(L, d.siblingOf(elm, 1))
 	return 1
 }
 
 func (d *Document) elmGetPreviousSibling(L *lua.State) int {
-	state := d.scriptVM
-	elm, _, ok := d.receiverElement(L)
+	elm, ok := d.elementAt(L, 1)
 	if !ok {
-		return state.ArgError(1, "expected Element receiver")
+		return lua.LuaL_ArgError(L, 1, lua.StringToBytes("expected Element receiver"))
 	}
-	d.pushElementObject(d.siblingOf(elm, -1))
+	d.pushElementObject(L, d.siblingOf(elm, -1))
 	return 1
 }
 
 func (d *Document) elmGetAttribute(L *lua.State) int {
-	state := d.scriptVM
-	elm, _, ok := d.receiverElement(L)
+	elm, ok := d.elementAt(L, 1)
 	if !ok {
-		return state.ArgError(1, "expected Element receiver")
+		return lua.LuaL_ArgError(L, 1, lua.StringToBytes("expected Element receiver"))
 	}
-	if state.Top() < 2 || !state.IsString(2) {
-		return state.ArgError(2, "getAttribute expects an attribute name string")
+	if lua.GetTop(L) < 2 || lua.IsString(L, 2) == 0 {
+		return lua.LuaL_ArgError(L, 2, lua.StringToBytes("getAttribute expects an attribute name string"))
 	}
-	state.PushString(elm.Attribute(state.ToString(2)))
+	lua.PushGoString(L, elm.Attribute(lua.ToGoString(L, 2)))
 	return 1
 }
 
 func (d *Document) elmHasAttribute(L *lua.State) int {
-	state := d.scriptVM
-	elm, _, ok := d.receiverElement(L)
+	elm, ok := d.elementAt(L, 1)
 	if !ok {
-		return state.ArgError(1, "expected Element receiver")
+		return lua.LuaL_ArgError(L, 1, lua.StringToBytes("expected Element receiver"))
 	}
-	if state.Top() < 2 || !state.IsString(2) {
-		return state.ArgError(2, "hasAttribute expects an attribute name string")
+	if lua.GetTop(L) < 2 || lua.IsString(L, 2) == 0 {
+		return lua.LuaL_ArgError(L, 2, lua.StringToBytes("hasAttribute expects an attribute name string"))
 	}
-	state.PushBoolean(elm.HasAttribute(state.ToString(2)))
+	lua.PushGoBoolean(L, elm.HasAttribute(lua.ToGoString(L, 2)))
 	return 1
 }
 
 func (d *Document) elmHasClass(L *lua.State) int {
-	state := d.scriptVM
-	elm, _, ok := d.receiverElement(L)
+	elm, ok := d.elementAt(L, 1)
 	if !ok {
-		return state.ArgError(1, "expected Element receiver")
+		return lua.LuaL_ArgError(L, 1, lua.StringToBytes("expected Element receiver"))
 	}
-	if state.Top() < 2 || !state.IsString(2) {
-		return state.ArgError(2, "hasClass expects a class string")
+	if lua.GetTop(L) < 2 || lua.IsString(L, 2) == 0 {
+		return lua.LuaL_ArgError(L, 2, lua.StringToBytes("hasClass expects a class string"))
 	}
-	state.PushBoolean(elm.HasClass(state.ToString(2)))
+	lua.PushGoBoolean(L, elm.HasClass(lua.ToGoString(L, 2)))
 	return 1
 }
 
 func (d *Document) elmGetText(L *lua.State) int {
-	state := d.scriptVM
-	elm, _, ok := d.receiverElement(L)
+	elm, ok := d.elementAt(L, 1)
 	if !ok {
-		return state.ArgError(1, "expected Element receiver")
+		return lua.LuaL_ArgError(L, 1, lua.StringToBytes("expected Element receiver"))
 	}
-	state.PushString(elm.textContent())
+	lua.PushGoString(L, elm.textContent())
 	return 1
 }
 
@@ -371,28 +339,26 @@ func (d *Document) elmGetTextContent(L *lua.State) int {
 }
 
 func (d *Document) elmGetTagName(L *lua.State) int {
-	state := d.scriptVM
-	elm, _, ok := d.receiverElement(L)
+	elm, ok := d.elementAt(L, 1)
 	if !ok {
-		return state.ArgError(1, "expected Element receiver")
+		return lua.LuaL_ArgError(L, 1, lua.StringToBytes("expected Element receiver"))
 	}
-	state.PushString(elm.Data)
+	lua.PushGoString(L, elm.Data)
 	return 1
 }
 
 // ---- Element mutation methods ------------------------------------------
 
 func (d *Document) elmSetAttribute(L *lua.State) int {
-	state := d.scriptVM
-	elm, _, ok := d.receiverElement(L)
+	elm, ok := d.elementAt(L, 1)
 	if !ok {
-		return state.ArgError(1, "expected Element receiver")
+		return lua.LuaL_ArgError(L, 1, lua.StringToBytes("expected Element receiver"))
 	}
-	if state.Top() < 3 || !state.IsString(2) || !state.IsString(3) {
-		return state.ArgError(2, "setAttribute expects name and value strings")
+	if lua.GetTop(L) < 3 || lua.IsString(L, 2) == 0 || lua.IsString(L, 3) == 0 {
+		return lua.LuaL_ArgError(L, 2, lua.StringToBytes("setAttribute expects name and value strings"))
 	}
-	name := state.ToString(2)
-	elm.SetAttribute(name, state.ToString(3))
+	name := lua.ToGoString(L, 2)
+	elm.SetAttribute(name, lua.ToGoString(L, 3))
 	if name == "class" || name == "id" {
 		d.reloadElementCaches()
 	}
@@ -403,15 +369,14 @@ func (d *Document) elmSetAttribute(L *lua.State) int {
 }
 
 func (d *Document) elmRemoveAttribute(L *lua.State) int {
-	state := d.scriptVM
-	elm, _, ok := d.receiverElement(L)
+	elm, ok := d.elementAt(L, 1)
 	if !ok {
-		return state.ArgError(1, "expected Element receiver")
+		return lua.LuaL_ArgError(L, 1, lua.StringToBytes("expected Element receiver"))
 	}
-	if state.Top() < 2 || !state.IsString(2) {
-		return state.ArgError(2, "removeAttribute expects an attribute name string")
+	if lua.GetTop(L) < 2 || lua.IsString(L, 2) == 0 {
+		return lua.LuaL_ArgError(L, 2, lua.StringToBytes("removeAttribute expects an attribute name string"))
 	}
-	name := state.ToString(2)
+	name := lua.ToGoString(L, 2)
 	elm.RemoveAttribute(name)
 	if name == "class" || name == "id" {
 		d.reloadElementCaches()
@@ -423,41 +388,38 @@ func (d *Document) elmRemoveAttribute(L *lua.State) int {
 }
 
 func (d *Document) elmSetText(L *lua.State) int {
-	state := d.scriptVM
-	elm, _, ok := d.receiverElement(L)
+	elm, ok := d.elementAt(L, 1)
 	if !ok {
-		return state.ArgError(1, "expected Element receiver")
+		return lua.LuaL_ArgError(L, 1, lua.StringToBytes("expected Element receiver"))
 	}
-	if state.Top() < 2 || !state.IsString(2) {
-		return state.ArgError(2, "setText expects a text string")
+	if lua.GetTop(L) < 2 || lua.IsString(L, 2) == 0 {
+		return lua.LuaL_ArgError(L, 2, lua.StringToBytes("setText expects a text string"))
 	}
-	d.setElementText(elm, state.ToString(2))
+	d.setElementText(elm, lua.ToGoString(L, 2))
 	return 0
 }
 
 func (d *Document) elmAppendChild(L *lua.State) int {
-	state := d.scriptVM
-	elm, _, ok := d.receiverElement(L)
+	elm, ok := d.elementAt(L, 1)
 	if !ok {
-		return state.ArgError(1, "expected Element receiver")
+		return lua.LuaL_ArgError(L, 1, lua.StringToBytes("expected Element receiver"))
 	}
 	child, ok := d.elementAt(L, 2)
 	if !ok {
-		return state.ArgError(2, "appendChild expects an Element child")
+		return lua.LuaL_ArgError(L, 2, lua.StringToBytes("appendChild expects an Element child"))
 	}
 	d.appendElementChild(elm, child)
 	return 0
 }
 
 func (d *Document) elmRemoveChild(L *lua.State) int {
-	state := d.scriptVM
-	elm, _, ok := d.receiverElement(L)
+	elm, ok := d.elementAt(L, 1)
 	if !ok {
-		return state.ArgError(1, "expected Element receiver")
+		return lua.LuaL_ArgError(L, 1, lua.StringToBytes("expected Element receiver"))
 	}
 	child, ok := d.elementAt(L, 2)
 	if !ok {
-		return state.ArgError(2, "removeChild expects an Element child")
+		return lua.LuaL_ArgError(L, 2, lua.StringToBytes("removeChild expects an Element child"))
 	}
 	d.removeElementChild(elm, child)
 	return 0
@@ -606,11 +568,15 @@ func (d *Document) collectElementsByTag(elm *Element, tag string) []*Element {
 }
 
 func newDocumentVM() (*lua.State, error) {
-	vm := lua.New()
-	if err := vm.OpenLibraries(); err != nil {
-		vm.Close()
-		return nil, err
+	vm := lua.LuaL_NewState()
+	if vm == nil {
+		return nil, errors.New("failed to create document Lua state")
 	}
-	vm.SandboxLibraries()
-	return &vm, nil
+	const libs = lua.LUA_GLIBK | lua.LUA_COLIBK | lua.LUA_MATHLIBK | lua.LUA_STRLIBK | lua.LUA_TABLIBK | lua.LUA_UTF8LIBK
+	lua.OpenSelectedLibs(vm, libs, 0)
+	for _, name := range []string{"load", "loadfile", "dofile"} {
+		lua.PushNil(vm)
+		lua.SetGlobal(vm, lua.StringToBytes(name))
+	}
+	return vm, nil
 }

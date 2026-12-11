@@ -7,6 +7,7 @@
 package document
 
 import (
+	"kaijuengine.com/lua"
 	"testing"
 )
 
@@ -59,15 +60,15 @@ func (d *Document) indexElementTree(root *Element) {
 // global `result`.
 func runLuaScript(t *testing.T, doc *Document, script string) bool {
 	t.Helper()
-	if err := doc.scriptVM.DoStringNamed(script, "@test"); err != nil {
+	if err := lua.DoStringNamed(doc.scriptVM, script, "@test"); err != nil {
 		t.Fatalf("lua script failed to run: %v", err)
 	}
-	doc.scriptVM.Global("result")
-	defer doc.scriptVM.Pop(1)
-	if !doc.scriptVM.IsBoolean(-1) {
-		t.Fatalf("expected boolean result, got %q", doc.scriptVM.ToString(-1))
+	lua.GetGlobal(doc.scriptVM, lua.StringToBytes("result"))
+	defer lua.Pop(doc.scriptVM, 1)
+	if !lua.IsBoolean(doc.scriptVM, -1) {
+		t.Fatalf("expected boolean result, got %q", lua.ToGoString(doc.scriptVM, -1))
 	}
-	return doc.scriptVM.ToBoolean(-1)
+	return lua.ToBoolean(doc.scriptVM, -1) != 0
 }
 
 func TestLuaDOMGetElementById(t *testing.T) {
@@ -89,6 +90,25 @@ local elm = document:getElementById("nope")
 result = elm == nil
 	`); !ok {
 		t.Fatal("document:getElementById for a missing id should return nil")
+	}
+}
+
+func TestLuaDOMCoroutineUsesCallingStack(t *testing.T) {
+	doc := newLuaDOMDocument(t, `<div id="app"></div>`)
+	if !runLuaScript(t, doc, `
+local app = document:getElementById("app")
+local thread = coroutine.create(function()
+    local target = document:getElementById("app")
+    target:setAttribute("data-thread", "ready")
+    coroutine.yield(target)
+    return target:getAttribute("data-thread")
+end)
+local started, target = coroutine.resume(thread)
+collectgarbage()
+local finished, value = coroutine.resume(thread)
+result = started and target == app and finished and value == "ready"
+`) {
+		t.Fatal("expected a document element to retain its identity across coroutine calls")
 	}
 }
 
@@ -225,16 +245,16 @@ result = #a:getChildren() == 2 and #b:getChildren() == 0
 func TestLuaDOMBadArgumentsRaiseError(t *testing.T) {
 	doc := newLuaDOMDocument(t, `<div id="app"></div>`)
 
-	if err := doc.scriptVM.DoStringNamed(`
+	if err := lua.DoStringNamed(doc.scriptVM, `
 local elm = document:getElementById("app")
 local ok, err = pcall(function() elm:getAttribute() end)
 result = not ok and string.find(tostring(err), "getAttribute", 1, true) ~= nil
 	`, "@test"); err != nil {
 		t.Fatalf("lua pcall should have caught the error, got %v", err)
 	}
-	doc.scriptVM.Global("result")
-	defer doc.scriptVM.Pop(1)
-	if !doc.scriptVM.IsBoolean(-1) || !doc.scriptVM.ToBoolean(-1) {
+	lua.GetGlobal(doc.scriptVM, lua.StringToBytes("result"))
+	defer lua.Pop(doc.scriptVM, 1)
+	if !lua.IsBoolean(doc.scriptVM, -1) || lua.ToBoolean(doc.scriptVM, -1) == 0 {
 		t.Fatal("expected an error when calling getAttribute with no arguments")
 	}
 }
@@ -258,9 +278,9 @@ func TestLuaDOMRunScriptsInline(t *testing.T) {
 	scriptElm := NewHTML(`<script>result = document:getElementById("title") ~= nil</script>`).FindElementByTag("script")
 	doc.runScripts([]*Element{scriptElm})
 
-	doc.scriptVM.Global("result")
-	defer doc.scriptVM.Pop(1)
-	if !doc.scriptVM.IsBoolean(-1) || !doc.scriptVM.ToBoolean(-1) {
+	lua.GetGlobal(doc.scriptVM, lua.StringToBytes("result"))
+	defer lua.Pop(doc.scriptVM, 1)
+	if !lua.IsBoolean(doc.scriptVM, -1) || lua.ToBoolean(doc.scriptVM, -1) == 0 {
 		t.Fatal("inline <script> should have the document global available")
 	}
 }
@@ -270,9 +290,9 @@ func TestLuaDOMRunScriptsInline(t *testing.T) {
 func TestLuaDOMDocumentGlobalIsTable(t *testing.T) {
 	doc := newLuaDOMDocument(t, `<div id="app"></div>`)
 	doc.registerDOMBindings()
-	doc.scriptVM.Global("document")
-	defer doc.scriptVM.Pop(1)
-	if !doc.scriptVM.IsTable(-1) {
+	lua.GetGlobal(doc.scriptVM, lua.StringToBytes("document"))
+	defer lua.Pop(doc.scriptVM, 1)
+	if lua.Type(doc.scriptVM, -1) != lua.LUA_TTABLE {
 		t.Fatal("the document global should be a table")
 	}
 }

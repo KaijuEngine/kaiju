@@ -16,7 +16,7 @@ import (
 	"sort"
 
 	"kaijuengine.com/engine/assets"
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	meshloaders "kaijuengine.com/rendering/loaders"
@@ -750,7 +750,7 @@ func decodeGLB(data []byte) ([]byte, glbDocument, []byte, error) {
 	return jsonBytes, doc, data[pos : pos+binLen], nil
 }
 
-func glbTriangleBVH(doc *glbDocument, bin []byte) (*graviton.TriangleBVH, error) {
+func glbTriangleBVH(doc *glbDocument, bin []byte) (*geometry.TriangleBVH, error) {
 	if doc.Extras == nil || doc.Extras.Kaiju.Blobs == nil ||
 		doc.Extras.Kaiju.Blobs.TriangleBVH == nil ||
 		doc.Extras.Kaiju.Blobs.TriangleBVH.BufferView == nil {
@@ -772,7 +772,7 @@ func glbTriangleBVH(doc *glbDocument, bin []byte) (*graviton.TriangleBVH, error)
 	return deserializeTriangleBVHBlob(bin[view.ByteOffset:end])
 }
 
-func glbTriangleBVHRef(ref *glbBlobRef, doc *glbDocument, bin []byte) (*graviton.TriangleBVH, error) {
+func glbTriangleBVHRef(ref *glbBlobRef, doc *glbDocument, bin []byte) (*geometry.TriangleBVH, error) {
 	if ref == nil || ref.BufferView == nil {
 		return nil, nil
 	}

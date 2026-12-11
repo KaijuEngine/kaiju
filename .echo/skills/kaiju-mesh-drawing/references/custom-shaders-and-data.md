@@ -121,7 +121,7 @@ Study `shader_data_standard_skinned.go`, `shader_data_pbr_skinned.go`, and `skin
 
 ```go
 type ViewCuller interface {
-	IsInView(graviton.AABB) bool
+	IsInView(geometry.AABB) bool
 	ViewChanged() bool
 }
 ```

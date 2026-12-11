@@ -14,7 +14,7 @@ import (
 
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/engine/assets"
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -37,7 +37,7 @@ type stagePickingRequest struct {
 	area         matrix.Vec4
 	viewportSize matrix.Vec2
 	mode         editor_stage_manager.SelectionMode
-	ray          graviton.Ray
+	ray          geometry.Ray
 }
 
 type StagePicking struct {
@@ -97,7 +97,7 @@ func (p *StagePicking) Update() {
 	p.view.manager.SelectEntities(entities, req.mode)
 }
 
-func (p *StagePicking) RequestClick(point matrix.Vec2, mode editor_stage_manager.SelectionMode, ray graviton.Ray) bool {
+func (p *StagePicking) RequestClick(point matrix.Vec2, mode editor_stage_manager.SelectionMode, ray geometry.Ray) bool {
 	defer tracing.NewRegion("StagePicking.RequestClick").End()
 	return p.request(stagePickingRequest{
 		kind:         stagePickingRequestClick,

@@ -1,0 +1,45 @@
+
+main <literals.lua:0,0> (23 instructions at 00000272a5d894c0)
+0+ params, 20 slots, 1 upvalue, 10 locals, 5 constants, 0 functions
+	1	[1]	VARARGPREP	0
+	2	[3]	LOADI    	0 10
+	3	[4]	LOADK    	1 0	; 3.14
+	4	[5]	LOADI    	2 16
+	5	[6]	LOADK    	3 1	; 10000000000.0
+	6	[7]	LOADK    	4 2	; "hello"
+	7	[8]	LOADK    	5 3	; "world"
+	8	[9]	LOADK    	6 4	; "long string"
+	9	[10]	LOADTRUE 	7
+	10	[11]	LOADFALSE	8
+	11	[12]	LOADNIL  	9 0	; 1 out
+	12	[13]	MOVE     	10 0
+	13	[13]	MOVE     	11 1
+	14	[13]	MOVE     	12 2
+	15	[13]	MOVE     	13 3
+	16	[13]	MOVE     	14 4
+	17	[13]	MOVE     	15 5
+	18	[13]	MOVE     	16 6
+	19	[13]	MOVE     	17 7
+	20	[13]	MOVE     	18 8
+	21	[13]	MOVE     	19 9
+	22	[13]	RETURN   	10 11 1	; 10 out
+	23	[13]	RETURN   	10 1 1	; 0 out
+constants (5) for 00000272a5d894c0:
+	0	F	3.14
+	1	F	10000000000.0
+	2	S	"hello"
+	3	S	"world"
+	4	S	"long string"
+locals (10) for 00000272a5d894c0:
+	0	a	3	24
+	1	b	4	24
+	2	c	5	24
+	3	d	6	24
+	4	e	7	24
+	5	f	8	24
+	6	g	9	24
+	7	h	10	24
+	8	i	11	24
+	9	j	12	24
+upvalues (1) for 00000272a5d894c0:
+	0	_ENV	1	0

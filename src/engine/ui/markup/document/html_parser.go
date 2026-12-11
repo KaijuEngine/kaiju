@@ -28,11 +28,11 @@ import (
 	"kaijuengine.com/engine/ui/markup/css/syntax"
 	"kaijuengine.com/engine/ui/markup/elements"
 	"kaijuengine.com/klib"
+	"kaijuengine.com/lua"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/platform/windowing"
-	"kaijuengine.com/plugins/lua"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/textures"
 )
@@ -152,8 +152,10 @@ type Document struct {
 	// first time a <script> element is encountered and is closed by Destroy.
 	// basePath is the directory of the originating HTML file, used to resolve
 	// relative <script src="..."> paths against the asset database.
-	scriptVM *lua.State
-	basePath string
+	scriptVM          *lua.State
+	scriptElementRefs map[*Element]int
+	scriptElements    []*Element
+	basePath          string
 	//Debug      struct {
 	//	ReloadEventId events.Id
 	//}
@@ -756,7 +758,7 @@ func (d *Document) runScripts(scripts []*Element) {
 		} else {
 			code = script.textContent()
 		}
-		if err := d.scriptVM.DoStringNamed(code, name); err != nil {
+		if err := lua.DoStringNamed(d.scriptVM, code, name); err != nil {
 			slog.Error("failed to execute document script", "script", name, "error", err)
 		}
 	}

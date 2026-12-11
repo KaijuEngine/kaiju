@@ -1,0 +1,6 @@
+file=l1_stereo_48000.mp3
+channels=2
+sampleRate=48000
+totalPCMFrameCount=1920
+totalMP3FrameCount=5
+seekTarget=640

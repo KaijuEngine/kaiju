@@ -7,7 +7,7 @@
 package rendering
 
 import (
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
 )
@@ -35,7 +35,7 @@ type GPUPainter struct {
 
 type combinedDrawingCuller struct{}
 
-func (combinedDrawingCuller) IsInView(graviton.AABB) bool { return true }
+func (combinedDrawingCuller) IsInView(geometry.AABB) bool { return true }
 func (combinedDrawingCuller) ViewChanged() bool           { return true }
 
 type ComputeTask struct {

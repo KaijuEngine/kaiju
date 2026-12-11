@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"kaijuengine.com/engine/systems/events"
+	"kaijuengine.com/lua"
 )
 
 type CSSEventType string
@@ -106,7 +107,7 @@ func (d *Document) removeListener(e *Element, t CSSEventType, id events.Id) {
 
 func (d *Document) unref(l cssListener) {
 	if l.luaRef > 0 && d.scriptVM != nil {
-		d.scriptVM.Unreference(l.luaRef)
+		lua.LuaL_Unref(d.scriptVM, lua.LUA_REGISTRYINDEX, l.luaRef)
 	}
 }
 

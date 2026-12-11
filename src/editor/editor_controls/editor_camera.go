@@ -15,7 +15,7 @@ import (
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/cameras"
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/engine/systems/console"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/klib"
@@ -291,7 +291,7 @@ func (e *EditorCamera) Update(host *engine.Host, delta float64) (changed bool) {
 	}
 }
 
-func (e *EditorCamera) RayCast(mouse *hid.Mouse) graviton.Ray {
+func (e *EditorCamera) RayCast(mouse *hid.Mouse) geometry.Ray {
 	defer tracing.NewRegion("EditorCamera.RayCast").End()
 	if e.mode == EditorCameraMode2d {
 		return e.camera.RayCast(e.mouseScreenPositionForRay(mouse))
@@ -300,7 +300,7 @@ func (e *EditorCamera) RayCast(mouse *hid.Mouse) graviton.Ray {
 	}
 }
 
-func (e *EditorCamera) Focus(bounds graviton.AABB) {
+func (e *EditorCamera) Focus(bounds geometry.AABB) {
 	defer tracing.NewRegion("EditorCamera.Focus").End()
 	z := bounds.Extent.Length()
 	if z <= 0.01 {
