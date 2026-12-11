@@ -1,0 +1,6 @@
+file=l2_mono_48000.mp3
+channels=1
+sampleRate=48000
+totalPCMFrameCount=3456
+totalMP3FrameCount=3
+seekTarget=1152

@@ -202,8 +202,7 @@ jobs:
             mesa-common-dev \
             mesa-vulkan-drivers \
             vulkan-tools \
-            libvulkan-dev \
-            libasound2-dev
+            libvulkan-dev
 
       - name: Install Vulkan SDK
         run: |
