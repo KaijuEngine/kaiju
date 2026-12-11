@@ -13,7 +13,7 @@ import (
 	"unsafe"
 
 	"kaijuengine.com/build"
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -26,12 +26,12 @@ var drawDiag = build.Debug
 var drawDiagCount atomic.Int64
 
 type ViewCuller interface {
-	IsInView(box graviton.AABB) bool
+	IsInView(box geometry.AABB) bool
 	ViewChanged() bool
 }
 
 type renderViewFrustumCamera interface {
-	Frustum() graviton.Frustum
+	Frustum() geometry.Frustum
 	IsDirty() bool
 }
 
@@ -39,7 +39,7 @@ type renderViewCameraCuller struct {
 	camera renderViewFrustumCamera
 }
 
-func (c renderViewCameraCuller) IsInView(box graviton.AABB) bool {
+func (c renderViewCameraCuller) IsInView(box geometry.AABB) bool {
 	return box.IntersectsFrustum(c.camera.Frustum())
 }
 
@@ -88,7 +88,7 @@ type DrawInstance interface {
 	IsInView() bool
 	Size() int
 	SetModel(model matrix.Mat4)
-	UpdateModel(viewCuller ViewCuller, container graviton.AABB)
+	UpdateModel(viewCuller ViewCuller, container geometry.AABB)
 	DataPointer() unsafe.Pointer
 	// Returns true if it should write the data, otherwise false
 	UpdateBoundData() bool
@@ -97,7 +97,7 @@ type DrawInstance interface {
 	setTransform(transform *matrix.Transform)
 	SelectLights(lights LightsForRender)
 	addShadow(shadow DrawInstance)
-	renderBounds() graviton.AABB
+	renderBounds() geometry.AABB
 }
 
 func ReflectDuplicateDrawInstance(target DrawInstance) DrawInstance {
@@ -126,7 +126,7 @@ func LinkDrawInstanceLifecycle(owner, follower DrawInstance) {
 const ShaderBaseDataSize = unsafe.Sizeof(ShaderDataBase{}.model)
 
 type ShaderDataBase struct {
-	aabb           graviton.AABB
+	aabb           geometry.AABB
 	destroyed      bool
 	deactivated    bool
 	viewCulled     bool
@@ -227,11 +227,11 @@ func (s *ShaderDataBase) forceUpdateTransformModel() {
 	s.model = matrix.Mat4Multiply(s.InitModel, s.transform.WorldMatrix())
 }
 
-func (s *ShaderDataBase) UpdateModel(viewCuller ViewCuller, container graviton.AABB) {
+func (s *ShaderDataBase) UpdateModel(viewCuller ViewCuller, container geometry.AABB) {
 	s.UpdateModelForView(nil, viewCuller, container)
 }
 
-func (s *ShaderDataBase) UpdateModelForView(view *RenderView, viewCuller ViewCuller, container graviton.AABB) bool {
+func (s *ShaderDataBase) UpdateModelForView(view *RenderView, viewCuller ViewCuller, container geometry.AABB) bool {
 	recalcCulling := false
 	if viewCuller != nil {
 		recalcCulling = viewCuller.ViewChanged()
@@ -267,7 +267,7 @@ func (s *ShaderDataBase) UpdateModelForView(view *RenderView, viewCuller ViewCul
 	return !s.deactivated && !culled
 }
 
-func (s *ShaderDataBase) renderBounds() graviton.AABB { return s.aabb }
+func (s *ShaderDataBase) renderBounds() geometry.AABB { return s.aabb }
 
 func (s *ShaderDataBase) DataPointer() unsafe.Pointer {
 	return unsafe.Pointer(&s.model[0])
@@ -504,7 +504,7 @@ type orthographicMeshLodCamera interface {
 	IsOrthographic() bool
 }
 
-func selectMeshLod(mesh *Mesh, bounds graviton.AABB, camera any) *Mesh {
+func selectMeshLod(mesh *Mesh, bounds geometry.AABB, camera any) *Mesh {
 	if mesh == nil || !mesh.lods.IsValid() || len(mesh.lods.Levels) < 2 {
 		return mesh
 	}

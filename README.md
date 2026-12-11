@@ -108,7 +108,7 @@ A very fast, completely custom-built, retained-mode UI with the option of using 
 [ui.mp4](https://github.com/user-attachments/assets/468b64c9-fb30-4b8a-83cf-1c7feee1a119)
 
 ## Physics
-Simulate your worlds with 3D physics.
+Kaiju uses a cgo-free Go port of Box3D for rigid bodies, collision queries, and joints. See [physics authoring and runtime APIs](docs/engine/physics_constraints.md).
 
 [physics.mp4](https://github.com/user-attachments/assets/3bd43af8-169e-405b-bd6a-44fbfc939afd)
 

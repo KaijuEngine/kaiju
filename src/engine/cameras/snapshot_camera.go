@@ -7,7 +7,7 @@
 package cameras
 
 import (
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 )
 
@@ -16,7 +16,7 @@ type SnapshotCamera struct {
 	iView            matrix.Mat4
 	projection       matrix.Mat4
 	iProjection      matrix.Mat4
-	frustum          graviton.Frustum
+	frustum          geometry.Frustum
 	position         matrix.Vec3
 	lookAt           matrix.Vec3
 	nearPlane        float32
@@ -88,12 +88,12 @@ func (c *SnapshotCamera) Up() matrix.Vec3 {
 	return matrix.Vec3{c.iView[matrix.Mat4x0y1], c.iView[matrix.Mat4x1y1], c.iView[matrix.Mat4x2y1]}
 }
 
-func (c *SnapshotCamera) RayCast(cursorPosition matrix.Vec2) graviton.Ray {
+func (c *SnapshotCamera) RayCast(cursorPosition matrix.Vec2) geometry.Ray {
 	x := (2.0*cursorPosition.X())/c.viewport.Z() - 1.0
 	y := 1.0 - (2.0*cursorPosition.Y())/c.viewport.W()
 	if c.orthographic {
 		origin := c.position.Add(c.Right().Scale(x * c.width / 2.0)).Add(c.Up().Scale(y * c.height / 2.0))
-		return graviton.Ray{Origin: origin, Direction: c.Forward()}
+		return geometry.Ray{Origin: origin, Direction: c.Forward()}
 	}
 	rayNds := matrix.Vec3{x, y, 1}
 	rayClip := matrix.Vec4{rayNds.X(), rayNds.Y(), -1, 1}
@@ -102,7 +102,7 @@ func (c *SnapshotCamera) RayCast(cursorPosition matrix.Vec2) graviton.Ray {
 	res := matrix.Vec4MultiplyMat4(rayEye, c.view)
 	direction := matrix.Vec3{res.X(), res.Y(), res.Z()}
 	direction.Normalize()
-	return graviton.Ray{Origin: c.position, Direction: direction}
+	return geometry.Ray{Origin: c.position, Direction: direction}
 }
 
 func (c *SnapshotCamera) TryPlaneHit(cursorPosition matrix.Vec2, planePos, planeNml matrix.Vec3) (matrix.Vec3, bool) {
@@ -133,7 +133,7 @@ func (c *SnapshotCamera) NearPlane() float32                        { return c.n
 func (c *SnapshotCamera) FarPlane() float32                         { return c.farPlane }
 func (c *SnapshotCamera) IsOrthographic() bool                      { return c.orthographic }
 func (c *SnapshotCamera) Viewport() matrix.Vec4                     { return c.viewport }
-func (c *SnapshotCamera) Frustum() graviton.Frustum                 { return c.frustum }
+func (c *SnapshotCamera) Frustum() geometry.Frustum                 { return c.frustum }
 func (c *SnapshotCamera) LightFrustumCSMProjections() []matrix.Mat4 { return c.csmProjections }
 func (c *SnapshotCamera) NumCSMCascades() uint8                     { return c.cascadeCount }
 func (c *SnapshotCamera) CSMCascadeDistances() [4]float32           { return c.cascadeDistances }

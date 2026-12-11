@@ -9,12 +9,13 @@ package data_binding_renderer
 import (
 	"errors"
 	"log/slog"
+	"reflect"
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/engine/terrain"
 	"kaijuengine.com/engine_entity_data/content_id"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_physics"
@@ -28,15 +29,13 @@ import (
 type rigidBodyGizmo struct {
 	ShaderData rendering.DrawInstance
 	Extent     matrix.Vec3
-	Mass       float32
 	Radius     float32
 	Height     float32
-	IsStatic   bool
 	Shape      engine_entity_data_physics.Shape
 	AssetKey   content_id.Mesh
-	Mesh       graviton.AABB
+	Mesh       geometry.AABB
 	HasMesh    bool
-	Terrain    graviton.AABB
+	Terrain    geometry.AABB
 	HasTerrain bool
 }
 
@@ -125,8 +124,8 @@ func rigidBodyLoadWireframe(host *engine.Host, g rigidBodyGizmo, transform *matr
 	case engine_entity_data_physics.ShapeCapsule:
 		wireframe = rendering.NewMeshCapsule(host.MeshCache(), g.Radius, g.Height, 10, 3)
 	case engine_entity_data_physics.ShapeCylinder:
-		rad := g.Extent.X() / 2
-		height := g.Extent.Y()
+		rad := max(g.Extent.X(), g.Extent.Z())
+		height := 2 * g.Extent.Y()
 		wireframe = rendering.NewMeshWireCylinder(host.MeshCache(), rad, height, 5, 1)
 	case engine_entity_data_physics.ShapeCone:
 		wireframe = rendering.NewMeshWireCone(host.MeshCache(), g.Radius, g.Height, 5, 1)
@@ -172,34 +171,34 @@ func rigidBodyLoadWireframe(host *engine.Host, g rigidBodyGizmo, transform *matr
 	return gsd, nil
 }
 
-func rigidBodyTerrainBounds(target *editor_stage_manager.StageEntity) (graviton.AABB, bool) {
+func rigidBodyTerrainBounds(target *editor_stage_manager.StageEntity) (geometry.AABB, bool) {
 	if target != nil {
 		for _, data := range target.NamedData("Terrain") {
 			model, ok := data.(*terrain.Terrain)
 			if !ok {
 				continue
 			}
-			if collision := model.NewCollision(); collision != nil {
-				return collision.LocalBounds(), true
+			if model.HeightField != nil {
+				return model.CollisionBounds(), true
 			}
 		}
 	}
-	return graviton.NewAABB(matrix.Vec3Zero(), matrix.NewVec3XYZ(0.5)), false
+	return geometry.NewAABB(matrix.Vec3Zero(), matrix.NewVec3XYZ(0.5)), false
 }
 
-func rigidBodyMeshBounds(host *engine.Host, assetKey content_id.Mesh) (graviton.AABB, bool) {
+func rigidBodyMeshBounds(host *engine.Host, assetKey content_id.Mesh) (geometry.AABB, bool) {
 	if host == nil || assetKey == "" {
-		return graviton.NewAABB(matrix.Vec3Zero(), matrix.NewVec3XYZ(0.5)), false
+		return geometry.NewAABB(matrix.Vec3Zero(), matrix.NewVec3XYZ(0.5)), false
 	}
 	km, err := kaiju_mesh.ReadMesh(string(assetKey), host)
 	if err != nil || len(km.Verts) == 0 {
-		return graviton.NewAABB(matrix.Vec3Zero(), matrix.NewVec3XYZ(0.5)), false
+		return geometry.NewAABB(matrix.Vec3Zero(), matrix.NewVec3XYZ(0.5)), false
 	}
 	points := make([]matrix.Vec3, len(km.Verts))
 	for i := range km.Verts {
 		points[i] = km.Verts[i].Position
 	}
-	return graviton.AABBFromPoints(points), true
+	return geometry.AABBFromPoints(points), true
 }
 
 func (g *rigidBodyGizmo) reloadData(data *entity_data_binding.EntityDataEntry, target *editor_stage_manager.StageEntity, hosts ...*engine.Host) bool {
@@ -209,16 +208,14 @@ func (g *rigidBodyGizmo) reloadData(data *entity_data_binding.EntityDataEntry, t
 	}
 	assetKey := data.FieldValueByName("AssetKey").(content_id.Mesh)
 	e := data.FieldValueByName("Extent").(matrix.Vec3)
-	m := data.FieldValueByName("Mass").(float32)
 	r := data.FieldValueByName("Radius").(float32)
 	height := data.FieldValueByName("Height").(float32)
-	i := data.FieldValueByName("IsStatic").(bool)
-	s := engine_entity_data_physics.Shape(data.FieldValueByName("Shape").(int))
-	meshBounds, hasMesh := graviton.NewAABB(matrix.Vec3Zero(), matrix.NewVec3XYZ(0.5)), false
+	s := engine_entity_data_physics.Shape(reflect.ValueOf(data.FieldValueByName("Shape")).Int())
+	meshBounds, hasMesh := geometry.NewAABB(matrix.Vec3Zero(), matrix.NewVec3XYZ(0.5)), false
 	if s == engine_entity_data_physics.ShapeMesh {
 		meshBounds, hasMesh = rigidBodyMeshBounds(host, assetKey)
 	}
-	terrainBounds, hasTerrain := graviton.NewAABB(matrix.Vec3Zero(), matrix.NewVec3XYZ(0.5)), false
+	terrainBounds, hasTerrain := geometry.NewAABB(matrix.Vec3Zero(), matrix.NewVec3XYZ(0.5)), false
 	if s == engine_entity_data_physics.ShapeTerrain {
 		terrainBounds, hasTerrain = rigidBodyTerrainBounds(target)
 	}
@@ -239,10 +236,8 @@ func (g *rigidBodyGizmo) reloadData(data *entity_data_binding.EntityDataEntry, t
 		(s == engine_entity_data_physics.ShapeTerrain &&
 			(g.HasTerrain != hasTerrain || g.Terrain != terrainBounds))
 	g.Extent = e
-	g.Mass = m
 	g.Radius = r
 	g.Height = height
-	g.IsStatic = i
 	g.Shape = s
 	g.AssetKey = assetKey
 	g.Mesh = meshBounds

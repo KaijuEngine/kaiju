@@ -11,7 +11,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/cameras"
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/registry/shader_data_registry"
@@ -39,7 +39,7 @@ type TranslationToolCircle struct {
 	shaderData rendering.DrawInstance
 	pickData   rendering.DrawInstance
 	transform  matrix.Transform
-	hitCircle  graviton.Circle
+	hitCircle  geometry.Circle
 }
 
 func (t *RotationTool) Initialize(host *engine.Host, stage StageInterface) {
@@ -194,17 +194,17 @@ func (t *RotationTool) updateHitCircles() {
 	scale := t.root.Scale().LargestAxis()
 	r := matrix.Float((rotationGizmoRadius + clickPadding) * scale)
 	for i := range t.circles {
-		t.circles[i].hitCircle = graviton.Circle{
+		t.circles[i].hitCircle = geometry.Circle{
 			Point:  t.root.Position(),
 			Radius: r,
 		}
 		switch i {
 		case matrix.Vx:
-			t.circles[i].hitCircle.Axis = graviton.AxisX
+			t.circles[i].hitCircle.Axis = geometry.AxisX
 		case matrix.Vy:
-			t.circles[i].hitCircle.Axis = graviton.AxisY
+			t.circles[i].hitCircle.Axis = geometry.AxisY
 		case matrix.Vz:
-			t.circles[i].hitCircle.Axis = graviton.AxisZ
+			t.circles[i].hitCircle.Axis = geometry.AxisZ
 		}
 	}
 }

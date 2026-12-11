@@ -11,7 +11,7 @@ import (
 
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/engine/cameras"
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 )
 
@@ -34,7 +34,7 @@ func TestEditorCameraFocusPreservesFixedOrthographicView(t *testing.T) {
 			forward := camera.Forward()
 			up := camera.Up()
 			offset := camera.Position().Subtract(camera.LookAt())
-			bounds := graviton.NewAABB(
+			bounds := geometry.NewAABB(
 				matrix.NewVec3(3, 4, 5),
 				matrix.NewVec3(1, 2, 3),
 			)
