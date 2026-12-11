@@ -148,6 +148,7 @@ func (g *GPUApplicationInstance) Destroy() {
 			device.Painter.blitCmds[i].Destroy(device)
 		}
 		device.Painter.destroyTargetBlitCommands(device)
+		device.destroyImageWriteRing()
 		device.singleTimeCommandPool.All(func(elm *CommandRecorder) {
 			if elm.buffer != vk.NullCommandBuffer {
 				elm.Destroy(device)

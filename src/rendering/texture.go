@@ -145,6 +145,14 @@ func (t *Texture) ReadPendingDataForTransparency() bool {
 	return t.hasTransparency == transparencyReadStateFound
 }
 
+func (t *Texture) SetPendingColorFormat(format textures.ColorFormat) {
+	t.pendingDataMutex.Lock()
+	if t.pendingData != nil {
+		t.pendingData.Format = format
+	}
+	t.pendingDataMutex.Unlock()
+}
+
 func (t *Texture) DelayedCreate(device *GPUDevice) {
 	defer tracing.NewRegion("Texture.DelayedCreate").End()
 	t.delayedCreate(device, nil)

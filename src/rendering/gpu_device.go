@@ -29,6 +29,8 @@ type GPUDevice struct {
 	globalUniforms             map[*RenderView]*globalUniformBufferSet
 	descriptorGeneration       uint64
 	singleTimeCommandPool      pooling.PoolGroup[CommandRecorder]
+	pendingImageWrites         []pendingImageWrite
+	imageWriteRing             [maxFramesInFlight]imageWriteFrameRing
 }
 
 type globalUniformBufferSet struct {
