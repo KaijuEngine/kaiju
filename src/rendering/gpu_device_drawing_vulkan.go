@@ -335,7 +335,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			}
 		}
 		signature := descriptorSignatureForDrawGroup(material, group, state, g.Painter.currentFrame,
-			set, globalBuffer, boundBufferInfos, shadowMaps[:], shadowCubeMaps[:])
+			g.descriptorGeneration, set, globalBuffer, boundBufferInfos, shadowMaps[:], shadowCubeMaps[:])
 		shouldDraw = true
 		if !state.descriptorCache.ShouldWrite(g.Painter.currentFrame, signature) {
 			continue
@@ -366,8 +366,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 }
 
 func descriptorSignatureForDrawGroup(material *Material, group *DrawInstanceGroup, state *DrawInstanceViewState, frame int,
-	set gpu_types.DescriptorSet, globalBuffer gpu_types.Buffer, boundBufferInfos []boundBufferInfo, shadowMaps []*TextureId, shadowCubeMaps []*TextureId) DescriptorWriteSignature {
+	descriptorGeneration uint64, set gpu_types.DescriptorSet, globalBuffer gpu_types.Buffer, boundBufferInfos []boundBufferInfo, shadowMaps []*TextureId, shadowCubeMaps []*TextureId) DescriptorWriteSignature {
 	signature := NewDescriptorWriteSignature()
+	signature.AddUint64(descriptorGeneration)
 	signature.AddHandle(set.GpuHandle)
 	signature.AddHandle(globalBuffer.GpuHandle)
 	signature.AddPointer(unsafe.Pointer(material))

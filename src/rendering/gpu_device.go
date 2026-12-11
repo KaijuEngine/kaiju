@@ -27,6 +27,7 @@ type GPUDevice struct {
 	globalUniformBuffers       [maxFramesInFlight]gpu_types.Buffer
 	globalUniformBuffersMemory [maxFramesInFlight]gpu_types.DeviceMemory
 	globalUniforms             map[*RenderView]*globalUniformBufferSet
+	descriptorGeneration       uint64
 	singleTimeCommandPool      pooling.PoolGroup[CommandRecorder]
 }
 
@@ -194,6 +195,10 @@ func (g *GPUDevice) createGlobalUniformBufferSet() (*globalUniformBufferSet, err
 	return state, nil
 }
 
+func (g *GPUDevice) invalidateDescriptorCache() {
+	g.descriptorGeneration++
+}
+
 func (g *GPUDevice) destroyGlobalUniforms() {
 	for _, state := range g.globalUniforms {
 		g.destroyGlobalUniformBufferSet(state)
@@ -201,6 +206,7 @@ func (g *GPUDevice) destroyGlobalUniforms() {
 	g.globalUniforms = nil
 	g.globalUniformBuffers = [maxFramesInFlight]gpu_types.Buffer{}
 	g.globalUniformBuffersMemory = [maxFramesInFlight]gpu_types.DeviceMemory{}
+	g.invalidateDescriptorCache()
 }
 
 func (g *GPUDevice) destroyGlobalUniformBufferSet(state *globalUniformBufferSet) {
