@@ -9,7 +9,9 @@
 				display: flex;
 				position: absolute;
 				width: 50%;
+				min-width: 34em;
 				height: 50%;
+				min-height: 18em;
 				left: 50%;
 				top: 50%;
 				transform: translate(-50% -50%);
@@ -23,18 +25,44 @@
 				height: 100%;
 			}
 			.right {
+				position: relative;
 				width: 40%;
 				height: 100%;
+				padding: 1em;
 			}
-			.right > div { display: flex; }
+			.field {
+				display: flex;
+				height: 2em;
+				margin-bottom: 0.5em;
+				align-items: center;
+			}
 			.inputLabel {
-				width: 30%;
-				height: 2em;
+				width: 3em;
+				text-align: right;
+				margin-right: 0.5em;
 			}
-			input {
-				width: 60%;
+			.field input[type="text"] {
+				width: calc(100% - 3.5em);
 				height: 2em;
+				padding-left: 0.5em;
+				background-color: #1D1D1F;
+				border: 1px solid #57575B;
+				border-radius: 2px;
+				color: white;
 			}
+			.field input[type="text"]:focus { border: 1px solid #C7655D; }
+			.actions {
+				position: absolute;
+				right: 1em;
+				bottom: 1em;
+				width: 11.5em;
+				height: 2.25em;
+				display: flex;
+				gap: 0.5em;
+			}
+			.actions button { width: 5.5em; height: 100%; }
+			.accept { background-color: #682A2D; }
+			.accept:hover { background-color: #881E1E; }
 			#colorPicker, #colorPickerValue { position: relative; }
 			#colorPicker {
 				width: 100%;
@@ -51,6 +79,8 @@
 				left: 0;
 				top: 0;
 				border: 2px solid black;
+				outline: 1px solid white;
+				pointer-events: none;
 			}
 			#cursorHue {
 				width: 10px;
@@ -68,34 +98,34 @@
 	<body>
 		<div class="overlay">
 			<div class="left">
-				<div id="colorPicker" onmousemove="dragHueCursor">
+				<div id="colorPicker" onmousedown="pickColor" onmousemove="pickColor" onmouseexit="pickColor">
 					<div id="cursorHue"></div>
 				</div>
-				<div id="colorPickerValue" onmousemove="dragValueCursor">
+				<div id="colorPickerValue" onmousedown="pickColor" onmousemove="pickColor" onmouseexit="pickColor">
 					<div id="colorPickerValueCursor"></div>
 				</div>
 			</div>
 			<div class="right">
-				<div>
-					<span class="inputLabel">R: </span>
+				<div class="field">
+					<span class="inputLabel">R:</span>
 					<input id="r" type="text" placeholder="R..." onchange="inputChangeUpdatePreview" />
 				</div>
-				<div>
-					<span class="inputLabel">G: </span>
+				<div class="field">
+					<span class="inputLabel">G:</span>
 					<input id="g" type="text" placeholder="G..." onchange="inputChangeUpdatePreview" />
 				</div>
-				<div>
-					<span class="inputLabel">B: </span>
+				<div class="field">
+					<span class="inputLabel">B:</span>
 					<input id="b" type="text" placeholder="B..." onchange="inputChangeUpdatePreview" />
 				</div>
-				<div>
-					<span class="inputLabel">Hex: </span>
-					<input id="hex" type="text" placeholder="Hex..." onsubmit="inputChangeUpdatePreview" />
+				<div class="field">
+					<span class="inputLabel">Hex:</span>
+					<input id="hex" type="text" placeholder="Hex..." onchange="inputChangeUpdatePreview" />
 				</div>
 				<div id="preview"></div>
-				<div>
+				<div class="actions">
 					<button onclick="clickCancel">Cancel</button>
-					<button onclick="clickAccept">Accept</button>
+					<button class="accept" onclick="clickAccept">Accept</button>
 				</div>
 			</div>
 		</div>

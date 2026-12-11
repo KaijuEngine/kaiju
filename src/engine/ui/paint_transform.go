@@ -187,6 +187,15 @@ func (p *Panel) PaintTransform() (matrix.Vec2, matrix.Vec2) {
 	return matrix.Vec2{1, 1}, matrix.Vec2{}
 }
 
+// CursorPositionInBox returns the cursor relative to the painted border box.
+// The top left is (0, 0) and the bottom right is (1, 1). Drags can extend
+// outside the box. A non-invertible transform has no local cursor position.
+func (u *UI) CursorPositionInBox() (matrix.Vec2, bool) {
+	point := u.cursorPos(&u.Host().Window.Cursor)
+	x, y, ok := localPaintPoint(u.paintBoxModel(), point)
+	return matrix.Vec2{x + 0.5, 0.5 - y}, ok
+}
+
 // PaintContainsPoint tests the inverse world transform and each clipping ancestor.
 // Visual shadow/outset ink never enlarges this border-box hit region.
 func (u *UI) PaintContainsPoint(point matrix.Vec2) bool {
