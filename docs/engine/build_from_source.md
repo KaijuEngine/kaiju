@@ -9,8 +9,25 @@ Below are instructions on how to build the editor from source
 ## Prerequisites
 To start, make sure you have the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) installed for your system.
 
+The Vulkan bindings load the system driver at runtime. They build without a C compiler or Vulkan headers. Other editor dependencies may still require a C toolchain.
+
+To exercise a real driver without opening a window, run the following from the src directory on Linux or macOS.
+
+~~~sh
+CGO_ENABLED=0 KAIJU_TEST_VULKAN=1 go test -count=1 ./platform/dynlib ./rendering/vulkan ./rendering
+~~~
+
+On Windows, set both environment variables in PowerShell before running the same Go command. The driver test creates an instance and device, maps memory, submits command buffers and tears down the device.
+
+The native calls target amd64 and arm64. Linux builds with CGO disabled still require glibc, pthreads and the Vulkan loader. The Go runtime normally starts threads without the thread-local storage that graphics drivers expect. `src/platform/dynlib` supplies pthread startup hooks for Go 1.26 and 1.27. Run the driver test and `TestPthreadCalls` (included above) when upgrading Go. Linux builds with CGO enabled use the toolchain's thread support and locate the system loader through `/proc/self/maps`.
+
 ## Windows Development
 ### Windows Requirements (Important)
+
+Kaiju looks for `vulkan-1.dll` in System32 first. If the system loader is
+unavailable, set `KAIJU_VULKAN_LOADER` to the absolute path of a trusted loader
+such as `C:\msys64\mingw64\bin\vulkan-1.dll`. When this variable is unset,
+Kaiju tries `%VULKAN_SDK%\Bin\vulkan-1.dll` if the SDK is configured.
 
 Kaiju requires a **64-bit Go toolchain** on Windows.
 
@@ -68,9 +85,9 @@ the high-resolution timer.
 - Pull the repository
 - Go into src: `cd src`
 - To build the editor in debug mode, run:
-  - `CGO_ENABLED=1 CGO_CFLAGS="-I$VULKAN_SDK/include" CGO_LDFLAGS="-L$VULKAN_SDK/lib -lMoltenVK -Wl,-rpath,$VULKAN_SDK/lib" go build -tags="debug,editor,filedrop" -o ../bin/kaiju`
+  - `go build -tags="debug,editor,filedrop" -o ../bin/kaiju`
 - To build the editor, run:
-  - `CGO_ENABLED=1 CGO_CFLAGS="-I$VULKAN_SDK/include" CGO_LDFLAGS="-L$VULKAN_SDK/lib -lMoltenVK -Wl,-rpath,$VULKAN_SDK/lib" go build -ldflags="-s -w" -tags="editor" -o ../bin/kaiju`
+  - `go build -ldflags="-s -w" -tags="editor" -o ../bin/kaiju`
 
 **Note:** On macOS, the engine uses Cocoa/AppKit for windowing and MoltenVK for Vulkan support. Keyboard shortcuts use the Cmd key (not Ctrl) for operations like copy/paste (Cmd+C/Cmd+V).
 

@@ -2,11 +2,6 @@
 
 package backend
 
-import "github.com/ebitengine/purego"
+import "kaijuengine.com/platform/dynlib"
 
-func openALLibrary() (uintptr, error) {
-	return purego.Dlopen("libopenal.so.1", purego.RTLD_NOW|purego.RTLD_LOCAL)
-}
-
-var openALSymbol = purego.Dlsym
-var closeOpenALLibrary = purego.Dlclose
+func openALLibrary() (dynlib.Library, error) { return dynlib.Open("libopenal.so.1") }

@@ -7,8 +7,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
-	"github.com/ebitengine/purego"
+	"kaijuengine.com/platform/dynlib"
 	"kaijuengine.com/soloud"
 )
 
@@ -17,10 +18,10 @@ const numBuffers = 2
 
 // OpenAL constants (<AL/al.h> / <AL/alc.h>).
 const (
-	alFormatStereo16   = 0x1107 // AL_FORMAT_STEREO16
+	alFormatStereo16   = 0x1103 // AL_FORMAT_STEREO16
 	alBuffersProcessed = 0x1016 // AL_BUFFERS_PROCESSED
 	alSourceState      = 0x1010 // AL_SOURCE_STATE
-	alPlaying          = 0x1013 // AL_PLAYING
+	alPlaying          = 0x1012 // AL_PLAYING
 	alcTrue            = 1      // ALC_TRUE
 )
 
@@ -41,52 +42,90 @@ var (
 // OpenAL uses one current context for the process.
 var openalDeviceLock sync.Mutex
 
-var (
-	alcOpenDevice          func(uintptr) uintptr
-	alcCloseDevice         func(uintptr) bool
-	alcCreateContext       func(uintptr, uintptr) uintptr
-	alcDestroyContext      func(uintptr)
-	alcMakeContextCurrent  func(uintptr) bool
-	alGetSourcei           func(uint32, int32, *int32)
-	alSourceQueueBuffers   func(uint32, int32, *uint32)
-	alSourceUnqueueBuffers func(uint32, int32, *uint32)
-	alBufferData           func(uint32, uint32, *int16, int32, int32)
-	alSourcePlay           func(uint32)
-	alSourceStop           func(uint32)
-	alGenBuffers           func(int32, *uint32)
-	alDeleteBuffers        func(int32, *uint32)
-	alGenSources           func(int32, *uint32)
-	alDeleteSources        func(int32, *uint32)
-)
+var procs struct {
+	alcOpenDevice          uintptr
+	alcCloseDevice         uintptr
+	alcCreateContext       uintptr
+	alcDestroyContext      uintptr
+	alcMakeContextCurrent  uintptr
+	alGetSourcei           uintptr
+	alSourceQueueBuffers   uintptr
+	alSourceUnqueueBuffers uintptr
+	alBufferData           uintptr
+	alSourcePlay           uintptr
+	alSourceStop           uintptr
+	alGenBuffers           uintptr
+	alDeleteBuffers        uintptr
+	alGenSources           uintptr
+	alDeleteSources        uintptr
+}
+
+func alcOpenDevice(name uintptr) uintptr { return dynlib.Call1(procs.alcOpenDevice, name) }
+func alcCloseDevice(device uintptr) bool {
+	return byte(dynlib.Call1(procs.alcCloseDevice, device)) != 0
+}
+func alcCreateContext(device uintptr, attrs uintptr) uintptr {
+	return dynlib.Call2(procs.alcCreateContext, device, attrs)
+}
+func alcDestroyContext(context uintptr) { dynlib.Call1(procs.alcDestroyContext, context) }
+func alcMakeContextCurrent(context uintptr) bool {
+	return byte(dynlib.Call1(procs.alcMakeContextCurrent, context)) != 0
+}
+func alGetSourcei(source uint32, key int32, value *int32) {
+	dynlib.Call3(procs.alGetSourcei, uintptr(source), uintptr(key), uintptr(unsafe.Pointer(value)))
+}
+func alSourceQueueBuffers(source uint32, count int32, buffers *uint32) {
+	dynlib.Call3(procs.alSourceQueueBuffers, uintptr(source), uintptr(count), uintptr(unsafe.Pointer(buffers)))
+}
+func alSourceUnqueueBuffers(source uint32, count int32, buffers *uint32) {
+	dynlib.Call3(procs.alSourceUnqueueBuffers, uintptr(source), uintptr(count), uintptr(unsafe.Pointer(buffers)))
+}
+func alBufferData(buffer uint32, format uint32, samples *int16, size int32, frequency int32) {
+	dynlib.Call5(procs.alBufferData, uintptr(buffer), uintptr(format), uintptr(unsafe.Pointer(samples)), uintptr(size), uintptr(frequency))
+}
+func alSourcePlay(source uint32) { dynlib.Call1(procs.alSourcePlay, uintptr(source)) }
+func alSourceStop(source uint32) { dynlib.Call1(procs.alSourceStop, uintptr(source)) }
+func alGenBuffers(count int32, buffers *uint32) {
+	dynlib.Call2(procs.alGenBuffers, uintptr(count), uintptr(unsafe.Pointer(buffers)))
+}
+func alDeleteBuffers(count int32, buffers *uint32) {
+	dynlib.Call2(procs.alDeleteBuffers, uintptr(count), uintptr(unsafe.Pointer(buffers)))
+}
+func alGenSources(count int32, sources *uint32) {
+	dynlib.Call2(procs.alGenSources, uintptr(count), uintptr(unsafe.Pointer(sources)))
+}
+func alDeleteSources(count int32, sources *uint32) {
+	dynlib.Call2(procs.alDeleteSources, uintptr(count), uintptr(unsafe.Pointer(sources)))
+}
 
 var loadOpenAL = sync.OnceValue(func() bool {
 	library, err := openALLibrary()
 	if err != nil {
 		return false
 	}
-	for name, target := range map[string]any{
-		"alcOpenDevice":          &alcOpenDevice,
-		"alcCloseDevice":         &alcCloseDevice,
-		"alcCreateContext":       &alcCreateContext,
-		"alcDestroyContext":      &alcDestroyContext,
-		"alcMakeContextCurrent":  &alcMakeContextCurrent,
-		"alGetSourcei":           &alGetSourcei,
-		"alSourceQueueBuffers":   &alSourceQueueBuffers,
-		"alSourceUnqueueBuffers": &alSourceUnqueueBuffers,
-		"alBufferData":           &alBufferData,
-		"alSourcePlay":           &alSourcePlay,
-		"alSourceStop":           &alSourceStop,
-		"alGenBuffers":           &alGenBuffers,
-		"alDeleteBuffers":        &alDeleteBuffers,
-		"alGenSources":           &alGenSources,
-		"alDeleteSources":        &alDeleteSources,
+	for name, target := range map[string]*uintptr{
+		"alcOpenDevice":          &procs.alcOpenDevice,
+		"alcCloseDevice":         &procs.alcCloseDevice,
+		"alcCreateContext":       &procs.alcCreateContext,
+		"alcDestroyContext":      &procs.alcDestroyContext,
+		"alcMakeContextCurrent":  &procs.alcMakeContextCurrent,
+		"alGetSourcei":           &procs.alGetSourcei,
+		"alSourceQueueBuffers":   &procs.alSourceQueueBuffers,
+		"alSourceUnqueueBuffers": &procs.alSourceUnqueueBuffers,
+		"alBufferData":           &procs.alBufferData,
+		"alSourcePlay":           &procs.alSourcePlay,
+		"alSourceStop":           &procs.alSourceStop,
+		"alGenBuffers":           &procs.alGenBuffers,
+		"alDeleteBuffers":        &procs.alDeleteBuffers,
+		"alGenSources":           &procs.alGenSources,
+		"alDeleteSources":        &procs.alDeleteSources,
 	} {
-		address, err := openALSymbol(library, name)
+		address, err := library.Lookup(name)
 		if err != nil {
-			closeOpenALLibrary(library)
+			library.Close()
 			return false
 		}
-		purego.RegisterFunc(target, address)
+		*target = address
 	}
 	return true
 })

@@ -283,7 +283,7 @@ jobs:
       - name: Build editor (debug mode)
         working-directory: ./src
         run: |
-          CGO_ENABLED=1 CGO_CFLAGS="-I$VULKAN_SDK/include" CGO_LDFLAGS="-L$VULKAN_SDK/lib -lMoltenVK -Wl,-rpath,$VULKAN_SDK/lib" go build -v -tags="debug,editor" -o ../kaiju-macos ./
+          go build -v -tags="debug,editor" -o ../kaiju-macos ./
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4

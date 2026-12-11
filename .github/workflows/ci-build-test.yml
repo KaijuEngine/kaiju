@@ -122,6 +122,13 @@ jobs:
           C:\msys64\usr\bin\pacman.exe -Syu --noconfirm
           C:\msys64\usr\bin\pacman.exe -S --noconfirm mingw-w64-x86_64-mesa mingw-w64-x86_64-vulkan-loader
 
+          # Make the loader available to both the driver test and the editor.
+          $loader = "C:\msys64\mingw64\bin\vulkan-1.dll"
+          if (-not (Test-Path -LiteralPath $loader -PathType Leaf)) {
+            throw "MSYS2 Vulkan loader missing at $loader"
+          }
+          "KAIJU_VULKAN_LOADER=$loader" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
           # Locate the lavapipe ICD JSON
           $icdPath = Get-ChildItem -Recurse "C:\msys64\mingw64\share\vulkan\icd.d" -Filter "lvp_icd.x86_64.json" |
                      Select-Object -First 1 -ExpandProperty FullName
@@ -151,6 +158,13 @@ jobs:
           "C:\msys64\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           Write-Host "✅ Added C:\msys64\mingw64\bin to PATH"
 
+
+      - name: Test Vulkan without CGO
+        working-directory: ./src
+        env:
+          CGO_ENABLED: '0'
+          KAIJU_TEST_VULKAN: '1'
+        run: go test -count=1 ./platform/dynlib ./rendering/vulkan ./rendering
 
       - name: Build editor (debug mode)
         working-directory: ./src
@@ -283,10 +297,17 @@ jobs:
           echo "VK_SDK_PATH: $VK_SDK_PATH"
           echo "VULKAN_SDK: $VULKAN_SDK"
 
+      - name: Test Vulkan without CGO
+        working-directory: ./src
+        env:
+          CGO_ENABLED: '0'
+          KAIJU_TEST_VULKAN: '1'
+        run: go test -count=1 ./platform/dynlib ./rendering/vulkan ./rendering
+
       - name: Build editor (debug mode)
         working-directory: ./src
         run: |
-          CGO_ENABLED=1 CGO_CFLAGS="-I$VULKAN_SDK/include" CGO_LDFLAGS="-L$VULKAN_SDK/lib -lMoltenVK -Wl,-rpath,$VULKAN_SDK/lib" go build -v -tags="debug,editor" -o ../kaiju ./
+          go build -v -tags="debug,editor" -o ../kaiju ./
           ls -lh ../kaiju
 
       - name: Run editor E2E test
@@ -375,6 +396,13 @@ jobs:
           vulkaninfo --summary || echo "vulkaninfo failed, but continuing..."
           echo "VK_SDK_PATH: $VK_SDK_PATH"
           echo "VULKAN_SDK: $VULKAN_SDK"
+
+      - name: Test Vulkan without CGO
+        working-directory: ./src
+        env:
+          CGO_ENABLED: '0'
+          KAIJU_TEST_VULKAN: '1'
+        run: go test -count=1 ./platform/dynlib ./rendering/vulkan ./rendering
 
       - name: Build editor (debug mode)
         working-directory: ./src
