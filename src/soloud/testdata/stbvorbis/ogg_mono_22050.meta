@@ -1,0 +1,10 @@
+error=0
+channels=1
+sampleRate=22050
+totalSamples=11025
+maxFrameSize=512
+setupMemoryRequired=169600
+setupTempMemoryRequired=128
+tempMemoryRequired=2048
+frameCount=22
+seekTarget2=3675

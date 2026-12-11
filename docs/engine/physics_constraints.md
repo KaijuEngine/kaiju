@@ -1,64 +1,53 @@
-# Physics Constraint Entity Data
+# Box3D physics
 
-Kaiju's physics joints are authored as entity data on the source body. The
-source entity must also have `RigidBodyEntityData`. `ConnectedEntityId` points to
-the other body; leave it empty to anchor the source body to a world-space point.
+Kaiju embeds Adventure's cgo-free Go port of Box3D. Game code imports `kaijuengine.com/box3d`. Existing Graviton projects need to replace their physics bindings in the editor and rebuild their stage archives. Mesh assets and their saved bounding volumes retain their existing formats.
 
-All distances, anchors, lengths, corrections, forces, and torques are in engine
-world units. Angles exposed on entity data use degrees. Runtime graviton APIs use
-radians where their names do not explicitly say degrees.
+## Runtime
 
-## Shared Fields
+Call `host.StartPhysics()` in a game. The host advances its world at 60 Hz, with up to five fixed ticks per update and four Box3D solver substeps per tick. Gravity defaults to 9.81 units per second squared along negative Y. The stage's fixed-step and catch-up settings control elapsed game time. Native Box3D calls accept radians.
 
-- `ConnectedEntityId`: target entity id. Empty means body-to-world constraint.
-- `LocalAnchorA`: source-body local anchor, in source local units.
-- `TargetAnchorB`: target-body local anchor when `ConnectedEntityId` is set, or
-  a world-space anchor when it is empty.
-- `Stiffness`: solver stiffness multiplier. `1` is the usual rigid setting.
-- `Bias`: positional bias factor applied during solving.
-- `Correction`: positional correction factor.
-- `Slop`: allowed positional error in world units before correction is applied.
-- `MaxCorrection`: largest positional correction per solve step in world units.
-- `WarmStarting`: reuse previous impulses for faster convergence.
-- `Enabled`: whether the constraint starts active.
-- `BreakForce`: linear break threshold. `0` disables force breaking.
-- `BreakTorque`: angular break threshold. `0` disables torque breaking.
+For an entity-owned body, pass a native definition to `AddEntity` and attach shapes to the returned body ID. The entity supplies the initial world pose. Kaiju writes dynamic poses back to the entity and syncs static and kinematic bodies from their entities. Entity teardown removes its body and attached joints. Host teardown releases the world.
 
-## Joint-Specific Fields
+```go
+host.StartPhysics()
+physics := host.Physics()
+def := box3d.DefaultBodyDef()
+def.Type = box3d.DynamicBody
+entry := physics.AddEntity(entity, def)
+if entry != nil {
+    shape := box3d.DefaultShapeDef()
+    box3d.CreateSphereShape(entry.Body, &shape, &box3d.Sphere{Radius: 0.5})
+}
+```
 
-- `DistanceJointEntityData.RestLength`: target distance in world units.
-- `DistanceJointEntityData.AutoRestLength`: derive `RestLength` from the initial
-  anchor separation.
-- `RopeJointEntityData.MaxLength`: maximum allowed distance in world units.
-- `RopeJointEntityData.AutoMaxLength`: derive `MaxLength` from the initial anchor
-  separation.
-- `PointJointEntityData`: keeps the two anchors coincident.
-- `HingeJointEntityData.HingeAxis`: local hinge axis on the source body.
-- `HingeJointEntityData.EnableLimits`: clamps hinge angle when true.
-- `HingeJointEntityData.MinAngleDegrees` / `MaxAngleDegrees`: angular limits in
-  degrees.
-- `HingeJointEntityData.EnableMotor`: enables motorized hinge motion.
-- `HingeJointEntityData.MotorSpeedDegrees`: motor target speed in degrees per
-  second.
-- `HingeJointEntityData.MaxMotorTorque`: torque cap. When this is positive it is
-  used instead of `MaxMotorImpulse`.
-- `HingeJointEntityData.MaxMotorImpulse`: per-step motor impulse cap.
+Pass `physics.World()` to native queries such as `WorldCastRayClosest` or `WorldCastShape`. `physics.FindHit(result)` resolves a ray hit to its owning entity. For shape callbacks, use `physics.FindBody(box3d.ShapeGetBody(shapeID))`. Authored native joint IDs are available through `entity.NamedData(engine.PhysicsJointNamedData)`. Check native IDs for validity if retaining them across removal. A physics world belongs to its stage. Use `physics.Destroy()` to stop it.
 
-## Editor Helpers
+## Bodies and terrain in the editor
 
-The Create menu includes:
+Add `Box3DBodyEntityData` to the entity and choose static, kinematic, or dynamic. Density and collider geometry determine mass. Friction, restitution, and the sensor flag apply to the shape. Box extents are half sizes. Capsule height measures the distance between its hemisphere centers. Cylinder and cone colliders use 16-sided hulls. Mesh colliders read the indexed geometry from the selected mesh asset.
 
-- `Connect selected as distance chain`
-- `Connect selected as rope`
-- `Connect selected as hinge chain`
+Terrain requires terrain data on the same entity and creates a static body. Physics uses the rendered grid's origin, spacing, and triangle diagonal. Sculpting and height undo rebuild the compressed collider before the next physics update. Texture painting affects the weight map independently.
 
-The helpers use deterministic hierarchy order for the current selection and add
-one constraint data binding for each adjacent pair. Distance and rope helpers
-connect body centers and derive rest/max length from the current layout. The
-hinge helper places each hinge at the midpoint between adjacent bodies and uses
-the local backward axis so chains laid out along X can swing in the XY plane.
+## Joints in the editor
 
-Sample stages are available from
-`kaijuengine.com/engine_entity_data/engine_entity_data_physics/samples` via
-`samples.ConstraintSampleStages()`: chain, rope, bridge, hinge pendulum, and
-body-world anchor.
+Add a joint binding on the source body's entity. Set `ConnectedEntityId` to another body, or leave it empty to connect to the world's fixed body. `LocalAnchorA` and `FrameRotationA` are relative to the source entity. `TargetAnchorB` and `FrameRotationB` are relative to the target entity, or in world space for a world anchor. Editor rotations, angles, and angular speeds use degrees.
+
+| Binding | Use |
+| --- | --- |
+| `Box3DDistanceJoint` | Hold a distance or configure a spring, length range, or linear motor. |
+| `Box3DSphericalJoint` | Keep two points together, with optional swing and twist limits. |
+| `Box3DRevoluteJoint` | Hinge around the frames' local Z axes, with angular limits and a motor. |
+| `Box3DPrismaticJoint` | Slide along an axis with translation limits and a motor. |
+| `Box3DWeldJoint` | Hold the relative position and orientation. |
+| `Box3DParallelJoint` | Align the joint axes. |
+| `Box3DMotionLockJoint` | Lock selected degrees of freedom. |
+| `Box3DFilterJoint` | Control collision between the endpoints. |
+| `Box3DMotorJoint` | Drive relative linear and angular motion. |
+| `Box3DMoverJoint` | Drive a target linear velocity with a force limit. |
+| `Box3DPogoJoint` | Apply suspension along a contact normal. |
+| `Box3DTireJoint` | Configure tire contact, suspension, friction, and braking. |
+| `Box3DWheelJoint` | Configure wheel suspension, spin, and steering. |
+
+The inspector exposes each native joint's tuning fields. Force and torque thresholds produce native joint events. Game code can consume those events and destroy a joint when it should break.
+
+The Create menu can connect a selection as a distance chain, rope, or hinge chain. A rope uses a distance joint with a maximum length, spring and limits enabled, and zero spring hertz so it can go slack. A spherical joint provides the former point connection. Runnable examples for the chain, rope, bridge, hinge pendulum, and world anchor are available from `samples.ConstraintSampleStages()`.

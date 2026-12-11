@@ -12,7 +12,7 @@ import (
 
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/cameras"
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/registry/shader_data_registry"
@@ -125,7 +125,7 @@ func adjustMeshSetColorAndLocation(cam cameras.Camera, set *kaiju_mesh.KaijuMesh
 	for i := range points {
 		points[i].AddAssign(centerOffset)
 	}
-	box := graviton.AABBFromPoints(points)
+	box := geometry.AABBFromPoints(points)
 	previewOffset := cam.Position()
 	previewOffset.AddAssign(cam.Forward().Scale(box.Size().Length() * 1.35))
 	for meshIndex := range set.Meshes {

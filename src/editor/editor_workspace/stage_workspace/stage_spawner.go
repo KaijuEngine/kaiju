@@ -19,7 +19,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/assets"
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/engine_entity_data/content_id"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_light"
@@ -188,10 +188,10 @@ func (w *StageWorkspace) spawnLODMeshEntity(mesh *rendering.Mesh, name string, p
 	// Use the mesh bounds as a pickable BVH so the entity can be selected in
 	// the editor.
 	b := mesh.Bounds()
-	box := graviton.AABB{}
+	box := geometry.AABB{}
 	box.Center = b.Center
 	box.Extent = b.Extent
-	e.StageData.Bvh = graviton.NewBVH([]graviton.HitObject{box}, &e.Transform, e)
+	e.StageData.Bvh = geometry.NewBVH([]geometry.HitObject{box}, &e.Transform, e)
 	man.AddBVH(e)
 	man.RefitBVH(e)
 	w.Host.RunOnMainThread(func() {

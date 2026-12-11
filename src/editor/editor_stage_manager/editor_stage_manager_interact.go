@@ -9,7 +9,7 @@ package editor_stage_manager
 import (
 	"slices"
 
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -143,14 +143,14 @@ func (m *StageManager) DeselectEntity(e *StageEntity) {
 	}
 }
 
-func (m *StageManager) TryHitEntity(ray graviton.Ray) (*StageEntity, matrix.Vec3, bool) {
+func (m *StageManager) TryHitEntity(ray geometry.Ray) (*StageEntity, matrix.Vec3, bool) {
 	if target, pt, ok := m.worldBVH.RayIntersect(ray, 1000); ok {
 		return target.(*StageEntity), pt, ok
 	}
 	return nil, matrix.Vec3{}, false
 }
 
-func (m *StageManager) TrySelect(ray graviton.Ray) (*StageEntity, bool) {
+func (m *StageManager) TrySelect(ray geometry.Ray) (*StageEntity, bool) {
 	defer tracing.NewRegion("StageManager.TrySelect").End()
 	m.ClearSelection()
 	return m.TryAppendSelect(ray)
@@ -224,7 +224,7 @@ func (m *StageManager) SelectEntities(entities []*StageEntity, mode SelectionMod
 	}
 }
 
-func (m *StageManager) TryAppendSelect(ray graviton.Ray) (*StageEntity, bool) {
+func (m *StageManager) TryAppendSelect(ray geometry.Ray) (*StageEntity, bool) {
 	defer tracing.NewRegion("StageManager.TryAppendSelect").End()
 	if e, _, ok := m.TryHitEntity(ray); ok && !e.IsLocked() {
 		m.SelectEntity(e)
@@ -233,7 +233,7 @@ func (m *StageManager) TryAppendSelect(ray graviton.Ray) (*StageEntity, bool) {
 	return nil, false
 }
 
-func (m *StageManager) TryToggleSelect(ray graviton.Ray) (*StageEntity, bool) {
+func (m *StageManager) TryToggleSelect(ray geometry.Ray) (*StageEntity, bool) {
 	defer tracing.NewRegion("StageManager.TryToggleSelect").End()
 	if e, _, ok := m.TryHitEntity(ray); ok && !e.IsLocked() {
 		if m.IsSelected(e) {
@@ -265,30 +265,30 @@ func (m *StageManager) SelectionPivotCenter() matrix.Vec3 {
 	return center
 }
 
-func (m *StageManager) SelectionBounds() graviton.AABB {
+func (m *StageManager) SelectionBounds() geometry.AABB {
 	defer tracing.NewRegion("StageManager.SelectionBounds").End()
-	var bounds graviton.AABB
+	var bounds geometry.AABB
 	hasBounds := false
 	for _, e := range m.selected {
 		if e == nil || e.IsDeleted() {
 			continue
 		}
-		var b graviton.AABB
+		var b geometry.AABB
 		if e.StageData.Bvh != nil {
 			e.StageData.Bvh.Refit()
 			b = e.StageData.Bvh.Bounds()
 		} else {
-			b = graviton.AABBFromTransform(&e.Transform)
+			b = geometry.AABBFromTransform(&e.Transform)
 		}
 		if !hasBounds {
 			bounds = b
 			hasBounds = true
 		} else {
-			bounds = graviton.AABBUnion(bounds, b)
+			bounds = geometry.AABBUnion(bounds, b)
 		}
 	}
 	if !hasBounds {
-		return graviton.NullAABB
+		return geometry.NullAABB
 	}
 	return bounds
 }

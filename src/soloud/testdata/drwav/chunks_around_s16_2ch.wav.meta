@@ -1,0 +1,9 @@
+file=chunks_around_s16_2ch.wav
+container=riff
+totalPCMFrameCount=997
+channels=2
+sampleRate=44100
+bitsPerSample=16
+translatedFormatTag=1
+dataChunkDataSize=3988
+seekTarget=332

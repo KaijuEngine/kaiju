@@ -11,7 +11,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/cameras"
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/registry/shader_data_registry"
@@ -55,14 +55,14 @@ type TranslationToolArrow struct {
 	shaderData rendering.DrawInstance
 	pickData   rendering.DrawInstance
 	transform  matrix.Transform
-	hitBox     graviton.AABB
+	hitBox     geometry.AABB
 }
 
 type TranslationToolPlane struct {
 	shaderData rendering.DrawInstance
 	pickData   rendering.DrawInstance
 	transform  matrix.Transform
-	hitBox     graviton.AABB
+	hitBox     geometry.AABB
 }
 
 func (t *TranslationTool) Initialize(host *engine.Host, stage StageInterface) {
@@ -233,7 +233,7 @@ func (t *TranslationTool) updateHitBoxes() {
 	arrowLen := translationGizmoTotalHeight * scale * 0.5
 	r := matrix.Float(translationGizmoTotalRadius) * scale
 	for i := range t.arrows {
-		t.arrows[i].hitBox = graviton.AABB{
+		t.arrows[i].hitBox = geometry.AABB{
 			Center: t.root.Position(),
 			Extent: matrix.NewVec3(r, r, r),
 		}
@@ -252,7 +252,7 @@ func (t *TranslationTool) updateHitBoxes() {
 	r = 0
 	for i := range t.planes {
 		len := matrix.Float(translationGizmoPlaneSideLen * scale)
-		t.planes[i].hitBox = graviton.AABB{
+		t.planes[i].hitBox = geometry.AABB{
 			Center: t.planes[i].transform.WorldPosition(),
 			Extent: matrix.NewVec3(len, len, len),
 		}

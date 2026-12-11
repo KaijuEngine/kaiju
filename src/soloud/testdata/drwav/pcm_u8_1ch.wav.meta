@@ -1,0 +1,9 @@
+file=pcm_u8_1ch.wav
+container=riff
+totalPCMFrameCount=997
+channels=1
+sampleRate=22050
+bitsPerSample=8
+translatedFormatTag=1
+dataChunkDataSize=997
+seekTarget=332
