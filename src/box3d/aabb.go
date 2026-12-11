@@ -8,7 +8,7 @@ func b3Perimeter(a AABB) float32 {
 	wx := a.UpperBound.X - a.LowerBound.X
 	wy := a.UpperBound.Y - a.LowerBound.Y
 	wz := a.UpperBound.Z - a.LowerBound.Z
-	return 2.0 * (wx*wz + wy*wx + wz*wy)
+	return 2.0 * (float32(wx*wz) + float32(wy*wx) + float32(wz*wy))
 }
 
 // b3EnlargeAABB enlarges a to contain b. Returns true if the AABB grew.

@@ -199,7 +199,7 @@ func b3SolveParallelJoint(base *b3JointSim, context *b3StepContext) {
 
 	if !fixedRotation && joint.maxTorque > 0.0 {
 		c := Vec2{X: relQ.V.X, Y: relQ.V.Y}
-		bias := Vec2{X: joint.softness.biasRate * c.X, Y: joint.softness.biasRate * c.Y}
+		bias := Vec2{X: float32(joint.softness.biasRate * c.X), Y: float32(joint.softness.biasRate * c.Y)}
 		massScale := joint.softness.massScale
 		impulseScale := joint.softness.impulseScale
 
@@ -223,8 +223,8 @@ func b3SolveParallelJoint(base *b3JointSim, context *b3StepContext) {
 		cdotPlusBias := Vec2{X: cdot.X + bias.X, Y: cdot.Y + bias.Y}
 		sol := b3Solve2(k, cdotPlusBias)
 		deltaImpulse := Vec2{
-			X: -massScale*sol.X - impulseScale*oldImpulse.X,
-			Y: -massScale*sol.Y - impulseScale*oldImpulse.Y,
+			X: float32(-massScale*sol.X) - float32(impulseScale*oldImpulse.X),
+			Y: float32(-massScale*sol.Y) - float32(impulseScale*oldImpulse.Y),
 		}
 		joint.perpImpulse = Vec2{X: oldImpulse.X + deltaImpulse.X, Y: oldImpulse.Y + deltaImpulse.Y}
 		if b3LengthSquared2(joint.perpImpulse) > maxImpulse*maxImpulse {

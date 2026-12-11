@@ -496,9 +496,9 @@ func createRagdollGroup(data *fallingRagdollData, worldId WorldId, rowIndex, col
 	groupDistance := 1.0 * span / float32(ragdollGridCount)
 
 	position := Pos{
-		X: -0.5*span + groupDistance*(float32(columnIndex)+0.5),
+		X: -0.5*span + float32(groupDistance*(float32(columnIndex)+0.5)),
 		Y: 15.0,
-		Z: -0.5*span + groupDistance*(float32(rowIndex)+0.5),
+		Z: -0.5*span + float32(groupDistance*(float32(rowIndex)+0.5)),
 	}
 
 	const frictionTorque float32 = 5.0
@@ -629,9 +629,9 @@ func createWavePile(worldId WorldId) wavePileData {
 		for i := 0; i < wavePileGrid; i++ {
 			for j := 0; j < wavePileGrid; j++ {
 				jitter := testRandomVec3Uniform(-0.3, 0.3)
-				bodyDef.Position.X = spacing*(float32(i)-0.5*float32(wavePileGrid-1)) + jitter.X
-				bodyDef.Position.Y = 2.5 + 1.6*float32(layer) + 0.3*jitter.Y
-				bodyDef.Position.Z = spacing*(float32(j)-0.5*float32(wavePileGrid-1)) + jitter.Z
+				bodyDef.Position.X = float32(spacing*(float32(i)-0.5*float32(wavePileGrid-1))) + jitter.X
+				bodyDef.Position.Y = 2.5 + float32(1.6*float32(layer)) + float32(0.3*jitter.Y)
+				bodyDef.Position.Z = float32(spacing*(float32(j)-0.5*float32(wavePileGrid-1))) + jitter.Z
 				bodyDef.Rotation = testRandomQuat()
 
 				bodyId := CreateBody(worldId, &bodyDef)
@@ -785,7 +785,7 @@ func querySpawnOnce(worldId WorldId, data *querySpawnData) {
 
 	data.castFraction = fraction
 
-	size := 0.3 + 0.2*fraction
+	size := 0.3 + float32(0.2*fraction)
 
 	bodyDef := DefaultBodyDef()
 	bodyDef.Type = DynamicBody
@@ -900,9 +900,9 @@ func createMeshDrop(worldId WorldId, origin Pos) meshDropData {
 				angularVelocity := testRandomVec3Uniform(-5.0, 5.0)
 
 				bodyDef.Position = OffsetPos(origin, Vec3{
-					0.5 * (float32(i) - 0.5*float32(gridCount)),
+					float32(0.5 * (float32(i) - 0.5*float32(gridCount))),
 					5.0,
-					0.5 * (float32(j) - 0.5*float32(gridCount)),
+					float32(0.5 * (float32(j) - 0.5*float32(gridCount))),
 				})
 				bodyDef.LinearVelocity = linearVelocity
 				bodyDef.AngularVelocity = angularVelocity
@@ -1282,7 +1282,7 @@ func singleMeshMixTest(t *testing.T, workerCount int, reference *determinismResu
 
 		bodyDef := DefaultBodyDef()
 		bodyDef.Type = DynamicBody
-		bodyDef.Position = Pos{2.2*float32(column) - 7.7, 1.2, 2.2*float32(row) - 7.7}
+		bodyDef.Position = Pos{float32(2.2*float32(column)) - 7.7, 1.2, float32(2.2*float32(row)) - 7.7}
 		bodyIds[i] = CreateBody(worldId, &bodyDef)
 
 		seed = seed*1664525 + 1013904223

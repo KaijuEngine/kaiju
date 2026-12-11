@@ -184,7 +184,7 @@ func b3QueryTriangleAndCapsuleEdges(vertices []Vec3, plane Plane, capsule *Capsu
 
 		b := Dot(capsuleEdge, sideNormal)
 
-		if a*a+b*b < squaredTolerance*LengthSquared(capsuleEdge) {
+		if float32(a*a)+float32(b*b) < squaredTolerance*LengthSquared(capsuleEdge) {
 			v1 = v2
 			edgeIndex = index
 			continue
@@ -282,7 +282,7 @@ func b3BuildTriangleAndCapsuleEdgeContact(manifold *LocalManifold, triangle []Ve
 	b := Dot(capsuleEdge, sideNormal)
 
 	const squaredTolerance = float32(0.005 * 0.005)
-	if a*a+b*b < squaredTolerance*LengthSquared(capsuleEdge) {
+	if float32(a*a)+float32(b*b) < squaredTolerance*LengthSquared(capsuleEdge) {
 		return
 	}
 

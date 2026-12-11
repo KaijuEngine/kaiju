@@ -14,6 +14,32 @@ on:
 
 jobs:
 
+  box3d:
+    name: Box3D (${{ matrix.os }}, Go ${{ matrix.go }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            go: '1.26.x'
+          - os: macos-15
+            go: '1.26.x'
+          - os: macos-15
+            go: '1.27.x'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go }}
+          cache-dependency-path: src/go.sum
+      - name: Test Box3D against the reference simulation hashes
+        working-directory: src
+        env:
+          CGO_ENABLED: '0'
+          GOTOOLCHAIN: local
+        run: go test -count=1 ./box3d
+
   # Quick smoke test - runs on every commit for fast feedback
   build-and-test-windows:
     name: Build and E2E Test on Windows (${{ matrix.os }})

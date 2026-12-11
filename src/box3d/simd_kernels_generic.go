@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Erin Catto
 // SPDX-License-Identifier: MIT
 //
-// Pure-Go scalar kernel dispatch fallback for platforms without SIMD assembly.
+// The ARM64 NEON kernels use assembler instructions introduced in Go 1.27.
 
-//go:build !amd64 && !arm64
+//go:build !amd64 && (!arm64 || !go1.27)
 
 package box3d
 

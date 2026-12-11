@@ -64,10 +64,10 @@ func b3GetFaceDotsW8Scalar(nx, ny, nz []float32, wideFaceCount int, d Vec3, dots
 }
 
 func b3GetFaceSeparationW8(direction Vec3, planeSeparation float32, vx, vy, vz []float32, n int, center, extents Vec3, vertexIndex *int) float32 {
-	bias := Dot(direction, center) + 1.0625*Dot(Abs(direction), extents)
+	bias := Dot(direction, center) + float32(1.0625*Dot(Abs(direction), extents))
 	vi := b3GetSupportWideW8(direction, vx, vy, vz, n, bias)
 	*vertexIndex = vi
-	support := direction.X*vx[vi] + direction.Y*vy[vi] + direction.Z*vz[vi]
+	support := float32(direction.X*vx[vi]) + float32(direction.Y*vy[vi]) + float32(direction.Z*vz[vi])
 	return planeSeparation - support
 }
 
@@ -139,7 +139,7 @@ func b3ComputeSeparatingAxisW8(hullA, hullB *HullData, xfB Transform, earlyRetur
 	deltaCenter := Sub(Add(MulMV(R, hullB.Center), xfB.P), hullA.Center)
 	centerDistance := Length(deltaCenter)
 	radius := hullA.InnerRadius + hullB.InnerRadius
-	radiusBound := radius - (LinearSlop() + 0.001*(centerDistance+radius))
+	radiusBound := radius - (LinearSlop() + float32(0.001*(centerDistance+radius)))
 
 	var dotA [b3HullNF8]float32
 	b3GetFaceDotsW8(hullA, deltaCenter, dotA[:])
@@ -306,7 +306,7 @@ func b3ComputeSeparatingAxisW8(hullA, hullB *HullData, xfB Transform, earlyRetur
 	}
 
 	if earlyReturn && nb*((na+3)>>2) >= b3EdgeProbeMinTests {
-		probeBound := maxFaceSeparation - (0.1*LinearSlop() + 0.001*AbsFloat(centerDistance+radius))
+		probeBound := maxFaceSeparation - (float32(0.1*LinearSlop()) + float32(0.001*AbsFloat(centerDistance+radius)))
 
 		vertexB := seedVertexB
 		if res.faceA.indexB != NullIndex {
@@ -373,7 +373,7 @@ func b3ComputeSeparatingAxisW8(hullA, hullB *HullData, xfB Transform, earlyRetur
 		aV0y[k] = vyA[v0]
 		aV0z[k] = vzA[v0]
 
-		aTol[k] = squaredTol * (aDx[k]*aDx[k] + aDy[k]*aDy[k] + aDz[k]*aDz[k])
+		aTol[k] = squaredTol * (float32(aDx[k]*aDx[k]) + float32(aDy[k]*aDy[k]) + float32(aDz[k]*aDz[k]))
 	}
 
 	// Zero the tail lanes.

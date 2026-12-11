@@ -12,22 +12,23 @@ func ComputeCapsuleMass(shape *Capsule, density float32) MassData {
 	// Cylinder
 	cylinderHeight := Distance(c1, c2)
 	cylinderVolume := PI * r * r * cylinderHeight
-	cylinderMass := cylinderVolume * density
+	cylinderMass := float32(cylinderVolume * density)
 
 	// Sphere
 	sphereVolume := (float32(4.0) / float32(3.0)) * PI * r * r * r
-	sphereMass := sphereVolume * density
+	sphereMass := float32(sphereVolume * density)
 
 	// Local accumulated inertia
 	inertia := AddMM(b3CylinderInertia(cylinderMass, r, cylinderHeight), b3SphereInertia(sphereMass, r))
 
-	steiner := float32(0.125) * sphereMass * (3.0*r + 2.0*cylinderHeight) * cylinderHeight
+	endOffset := float32(3.0*r) + float32(2.0*cylinderHeight)
+	steiner := float32(0.125 * sphereMass * endOffset * cylinderHeight)
 	inertia.CX.X += steiner
 	inertia.CZ.Z += steiner
 
 	// Align capsule axis with chosen up-axis
 	rotation := Mat3Identity
-	if cylinderHeight*cylinderHeight > 1000.0*fltMin {
+	if float32(cylinderHeight*cylinderHeight) > 1000.0*fltMin {
 		direction := Normalize(Sub(c2, c1))
 		q := ComputeQuatBetweenUnitVectors(Vec3AxisY, direction)
 		rotation = MakeMatrixFromQuat(q)
@@ -132,7 +133,8 @@ func RayCastCapsule(shape *Capsule, input *RayCastInput) CastOutput {
 	sc2 := LengthSquared(sc)
 
 	// Is the ray origin within the infinite cylinder along the capsule axis?
-	if sc2 < r*r {
+	radiusSquared := float32(r * r)
+	if sc2 < radiusSquared {
 		// Clamped barycentric coordinate of ray origin projected onto capsule axis.
 		uClamped := ClampFloat(u, 0.0, length)
 
@@ -146,7 +148,7 @@ func RayCastCapsule(shape *Capsule, input *RayCastInput) CastOutput {
 		scp2 := LengthSquared(scp)
 
 		// Is the ray origin within the capsule?
-		if scp2 < r*r {
+		if scp2 < radiusSquared {
 			output.Hit = true
 			output.Point = input.Origin
 			return output
@@ -171,7 +173,7 @@ func RayCastCapsule(shape *Capsule, input *RayCastInput) CastOutput {
 	}
 
 	// Barycentric coordinate of ray end point.
-	v := u + input.MaxFraction*Dot(dr, axis)
+	v := u + float32(input.MaxFraction*Dot(dr, axis))
 
 	// Early out: does the projected ray fall outside the capsule?
 	if (u < -r && v < -r) || (length+r < u && length+r < v) {
@@ -217,7 +219,7 @@ func RayCastCapsule(shape *Capsule, input *RayCastInput) CastOutput {
 	// Ray distance to the near intersection with the infinite cylinder. Length units.
 	var tr float32
 
-	det := float32(1.0) - a12*a12
+	det := float32(1.0) - float32(a12*a12)
 	if det < fltEps {
 		// Solve the 2D problem of ray versus circle starting at the ray origin, where the circle is
 		// the axial view of the infinite capsule cylinder. This works well when the ray origin is
@@ -231,10 +233,10 @@ func RayCastCapsule(shape *Capsule, input *RayCastInput) CastOutput {
 		beta := Dot(sc, perp)
 
 		// Setup quadratic root finder.
-		gamma := sc2 - r*r
+		gamma := sc2 - radiusSquared
 
 		// Discriminant
-		disc := beta*beta - perp2*gamma
+		disc := float32(beta*beta) - float32(perp2*gamma)
 
 		// Casting away from the axis, or the perpendicular gap never closes to the radius.
 		if beta >= 0.0 || disc < 0.0 {
@@ -252,8 +254,8 @@ func RayCastCapsule(shape *Capsule, input *RayCastInput) CastOutput {
 		sa1 := u
 		sa2 := Dot(s, a2)
 
-		t1 := (sa1 - a12*sa2) * invDet
-		t2 := (a12*sa1 - sa2) * invDet
+		t1 := (sa1 - float32(a12*sa2)) * invDet
+		t2 := float32((float32(a12*sa1) - sa2) * invDet)
 
 		// Closest points
 		p1 := MulSV(t1, a1)
@@ -263,7 +265,7 @@ func RayCastCapsule(shape *Capsule, input *RayCastInput) CastOutput {
 		g := Sub(p2, p1)
 
 		g2 := LengthSquared(g)
-		if g2 > r*r {
+		if g2 > radiusSquared {
 			// Early out: closest point on infinite ray is outside infinite cylinder.
 			return output
 		}
@@ -271,7 +273,7 @@ func RayCastCapsule(shape *Capsule, input *RayCastInput) CastOutput {
 		// Intersect the infinite ray with the infinite cylinder. Like ray versus sphere this is done
 		// relative to the closest point to avoid round-off errors. Length units, not a fraction.
 		// https://en.wikipedia.org/wiki/Line-cylinder_intersection
-		h := b3Sqrtf((r*r - g2) * invDet)
+		h := b3Sqrtf((radiusSquared - g2) * invDet)
 
 		tr = t2 - h
 	}
@@ -282,7 +284,7 @@ func RayCastCapsule(shape *Capsule, input *RayCastInput) CastOutput {
 	}
 
 	// The corresponding distance on the capsule axis. Length units.
-	tc := u + tr*a12
+	tc := u + float32(tr*a12)
 
 	// Outside c1 end?
 	if tc < 0.0 {

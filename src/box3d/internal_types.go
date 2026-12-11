@@ -489,8 +489,9 @@ func b3MakeSoft(hertz, zeta, h float32) b3Softness {
 		return b3Softness{}
 	}
 	omega := 2.0 * PI * hertz
-	a1 := 2.0*zeta + h*omega
-	a2 := h * omega * a1
+	hOmega := float32(h * omega)
+	a1 := float32(2.0*zeta) + hOmega
+	a2 := float32(hOmega * a1)
 	a3 := float32(1.0) / (1.0 + a2)
 	return b3Softness{
 		biasRate:     omega / a1,

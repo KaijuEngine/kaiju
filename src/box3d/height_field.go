@@ -214,7 +214,7 @@ func CreateHeightField(data *HeightFieldDef) *HeightFieldData {
 	// Use decompressed heights for accurate convexity metrics.
 	heights := make([]float32, heightCount)
 	for i := 0; i < heightCount; i++ {
-		heights[i] = hf.MinHeight + hf.HeightScale*float32(compressedHeights[i])
+		heights[i] = hf.MinHeight + float32(hf.HeightScale*float32(compressedHeights[i]))
 	}
 
 	if len(data.MaterialIndices) > 0 {
@@ -545,10 +545,10 @@ func b3GetHeightFieldCellCorners(hf *HeightFieldData, row, column int, corners *
 	heightScale := hf.HeightScale
 	heights := hf.CompressedHeights
 
-	height11 := minHeight + heightScale*float32(heights[index11])
-	height12 := minHeight + heightScale*float32(heights[index12])
-	height21 := minHeight + heightScale*float32(heights[index21])
-	height22 := minHeight + heightScale*float32(heights[index22])
+	height11 := minHeight + float32(heightScale*float32(heights[index11]))
+	height12 := minHeight + float32(heightScale*float32(heights[index12]))
+	height21 := minHeight + float32(heightScale*float32(heights[index21]))
+	height22 := minHeight + float32(heightScale*float32(heights[index22]))
 
 	x1 := float32(column)
 	x2 := float32(column + 1)
@@ -805,12 +805,12 @@ func ShapeCastHeightField(heightField *HeightFieldData, input *ShapeCastInput) C
 	if columnStart < columnEnd {
 		b3Assert(absClampedDelta.X > 0.0, "absClampedDelta.X > 0")
 		deltaAlphaX = scale.X / absClampedDelta.X
-		nextFractionX = (scale.X*float32(columnStart+1) - clampedStart.X) / absClampedDelta.X
+		nextFractionX = (float32(scale.X*float32(columnStart+1)) - clampedStart.X) / absClampedDelta.X
 		deltaColumn = 1
 	} else if columnEnd < columnStart {
 		b3Assert(absClampedDelta.X > 0.0, "absClampedDelta.X > 0")
 		deltaAlphaX = scale.X / absClampedDelta.X
-		nextFractionX = (clampedStart.X - scale.X*float32(columnStart)) / absClampedDelta.X
+		nextFractionX = (clampedStart.X - float32(scale.X*float32(columnStart))) / absClampedDelta.X
 		deltaColumn = -1
 	} else {
 		deltaAlphaX = 0.0
@@ -823,12 +823,12 @@ func ShapeCastHeightField(heightField *HeightFieldData, input *ShapeCastInput) C
 	if rowStart < rowEnd {
 		b3Assert(absClampedDelta.Z > 0.0, "absClampedDelta.Z > 0")
 		deltaAlphaZ = scale.Z / absClampedDelta.Z
-		nextFractionZ = (scale.Z*float32(rowStart+1) - clampedStart.Z) / absClampedDelta.Z
+		nextFractionZ = (float32(scale.Z*float32(rowStart+1)) - clampedStart.Z) / absClampedDelta.Z
 		deltaRow = 1
 	} else if rowEnd < rowStart {
 		b3Assert(absClampedDelta.Z > 0.0, "absClampedDelta.Z > 0")
 		deltaAlphaZ = scale.Z / absClampedDelta.Z
-		nextFractionZ = (clampedStart.Z - scale.Z*float32(rowStart)) / absClampedDelta.Z
+		nextFractionZ = (clampedStart.Z - float32(scale.Z*float32(rowStart))) / absClampedDelta.Z
 		deltaRow = -1
 	} else {
 		deltaAlphaZ = 0.0
@@ -838,13 +838,15 @@ func ShapeCastHeightField(heightField *HeightFieldData, input *ShapeCastInput) C
 
 	boxColumnHead := columnStart
 	boxRowHead := rowStart
-	boxColumnTail := int(math.Floor(float64((clampedStart.X - 2.0*signX*shapeExtents.X) / scale.X)))
-	boxRowTail := int(math.Floor(float64((clampedStart.Z - 2.0*signZ*shapeExtents.Z) / scale.Z)))
+	tailOffsetX := float32(2.0 * signX * shapeExtents.X)
+	tailOffsetZ := float32(2.0 * signZ * shapeExtents.Z)
+	boxColumnTail := int(math.Floor(float64((clampedStart.X - tailOffsetX) / scale.X)))
+	boxRowTail := int(math.Floor(float64((clampedStart.Z - tailOffsetZ) / scale.Z)))
 
 	bestFraction := input.MaxFraction
 
 	gridFractionScale := input.MaxFraction * (maxFraction - minFraction)
-	gridFractionOffset := input.MaxFraction * minFraction
+	gridFractionOffset := float32(input.MaxFraction * minFraction)
 
 	rowCount := int(heightField.RowCount)
 	columnCount := int(heightField.ColumnCount)
@@ -1006,11 +1008,11 @@ func ShapeCastHeightField(heightField *HeightFieldData, input *ShapeCastInput) C
 
 		inputFractionX := fltMax
 		if nextFractionX != fltMax {
-			inputFractionX = gridFractionOffset + nextFractionX*gridFractionScale
+			inputFractionX = gridFractionOffset + float32(nextFractionX*gridFractionScale)
 		}
 		inputFractionZ := fltMax
 		if nextFractionZ != fltMax {
-			inputFractionZ = gridFractionOffset + nextFractionZ*gridFractionScale
+			inputFractionZ = gridFractionOffset + float32(nextFractionZ*gridFractionScale)
 		}
 		if inputFractionX > bestFraction && inputFractionZ > bestFraction {
 			break
@@ -1025,8 +1027,8 @@ func ShapeCastHeightField(heightField *HeightFieldData, input *ShapeCastInput) C
 			if shapeExtents.Z == 0.0 {
 				boxRowTail = boxRowHead
 			} else {
-				rowIntercept := clampedStart.Z + nextFractionX*clampedDelta.Z
-				boxRowTail = int(math.Floor(float64((rowIntercept - 2.0*signZ*shapeExtents.Z) / scale.Z)))
+				rowIntercept := clampedStart.Z + float32(nextFractionX*clampedDelta.Z)
+				boxRowTail = int(math.Floor(float64((rowIntercept - tailOffsetZ) / scale.Z)))
 			}
 			nextFractionX += deltaAlphaX
 		} else {
@@ -1038,8 +1040,8 @@ func ShapeCastHeightField(heightField *HeightFieldData, input *ShapeCastInput) C
 			if shapeExtents.X == 0.0 {
 				boxColumnTail = boxColumnHead
 			} else {
-				columnIntercept := clampedStart.X + nextFractionZ*clampedDelta.X
-				boxColumnTail = int(math.Floor(float64((columnIntercept - 2.0*signX*shapeExtents.X) / scale.X)))
+				columnIntercept := clampedStart.X + float32(nextFractionZ*clampedDelta.X)
+				boxColumnTail = int(math.Floor(float64((columnIntercept - tailOffsetX) / scale.X)))
 			}
 			nextFractionZ += deltaAlphaZ
 		}

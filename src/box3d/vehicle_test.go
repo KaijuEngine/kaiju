@@ -187,7 +187,7 @@ func runVehicleDeterminismScene(workerCount int) uint32 {
 	for i := 0; i < 3; i++ {
 		bodyDef := DefaultBodyDef()
 		bodyDef.Type = DynamicBody
-		bodyDef.Position = Pos{4.0 + 1.5*float32(i), 0.08, 0.725}
+		bodyDef.Position = Pos{4.0 + float32(1.5*float32(i)), 0.08, 0.725}
 		boxId := CreateBody(worldId, &bodyDef)
 		shapeDef := DefaultShapeDef()
 		shapeDef.Density = 150.0

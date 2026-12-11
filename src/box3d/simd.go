@@ -34,19 +34,29 @@ type b3FloatW4 struct {
 	X, Y, Z, W float32
 }
 
-func b3ZeroW4() b3FloatW4                       { return b3FloatW4{} }
-func b3SplatW4(s float32) b3FloatW4             { return b3FloatW4{s, s, s, s} }
-func b3SetW4(a, b, c, d float32) b3FloatW4      { return b3FloatW4{a, b, c, d} }
-func b3LoadW4(data []float32) b3FloatW4         { return b3FloatW4{data[0], data[1], data[2], data[3]} }
-func b3StoreW4(data []float32, a b3FloatW4)     { data[0], data[1], data[2], data[3] = a.X, a.Y, a.Z, a.W }
-func b3NegW4(a b3FloatW4) b3FloatW4             { return b3FloatW4{-a.X, -a.Y, -a.Z, -a.W} }
-func b3AbsW4(a b3FloatW4) b3FloatW4             { return b3FloatW4{AbsFloat(a.X), AbsFloat(a.Y), AbsFloat(a.Z), AbsFloat(a.W)} }
-func b3AddW4(a, b b3FloatW4) b3FloatW4          { return b3FloatW4{a.X + b.X, a.Y + b.Y, a.Z + b.Z, a.W + b.W} }
-func b3SubW4(a, b b3FloatW4) b3FloatW4          { return b3FloatW4{a.X - b.X, a.Y - b.Y, a.Z - b.Z, a.W - b.W} }
-func b3MulW4(a, b b3FloatW4) b3FloatW4          { return b3FloatW4{a.X * b.X, a.Y * b.Y, a.Z * b.Z, a.W * b.W} }
-func b3DivW4(a, b b3FloatW4) b3FloatW4          { return b3FloatW4{a.X / b.X, a.Y / b.Y, a.Z / b.Z, a.W / b.W} }
-func b3SqrtW4(a b3FloatW4) b3FloatW4            { return b3FloatW4{b3Sqrtf(a.X), b3Sqrtf(a.Y), b3Sqrtf(a.Z), b3Sqrtf(a.W)} }
-func b3MulAddW4(a, b, c b3FloatW4) b3FloatW4    { return b3FloatW4{a.X + b.X*c.X, a.Y + b.Y*c.Y, a.Z + b.Z*c.Z, a.W + b.W*c.W} }
+func b3ZeroW4() b3FloatW4                   { return b3FloatW4{} }
+func b3SplatW4(s float32) b3FloatW4         { return b3FloatW4{s, s, s, s} }
+func b3SetW4(a, b, c, d float32) b3FloatW4  { return b3FloatW4{a, b, c, d} }
+func b3LoadW4(data []float32) b3FloatW4     { return b3FloatW4{data[0], data[1], data[2], data[3]} }
+func b3StoreW4(data []float32, a b3FloatW4) { data[0], data[1], data[2], data[3] = a.X, a.Y, a.Z, a.W }
+func b3NegW4(a b3FloatW4) b3FloatW4 {
+	return b3FloatW4{float32(-a.X), float32(-a.Y), float32(-a.Z), float32(-a.W)}
+}
+func b3AbsW4(a b3FloatW4) b3FloatW4 {
+	return b3FloatW4{AbsFloat(a.X), AbsFloat(a.Y), AbsFloat(a.Z), AbsFloat(a.W)}
+}
+func b3AddW4(a, b b3FloatW4) b3FloatW4 { return b3FloatW4{a.X + b.X, a.Y + b.Y, a.Z + b.Z, a.W + b.W} }
+func b3SubW4(a, b b3FloatW4) b3FloatW4 { return b3FloatW4{a.X - b.X, a.Y - b.Y, a.Z - b.Z, a.W - b.W} }
+func b3MulW4(a, b b3FloatW4) b3FloatW4 {
+	return b3FloatW4{float32(a.X * b.X), float32(a.Y * b.Y), float32(a.Z * b.Z), float32(a.W * b.W)}
+}
+func b3DivW4(a, b b3FloatW4) b3FloatW4 { return b3FloatW4{a.X / b.X, a.Y / b.Y, a.Z / b.Z, a.W / b.W} }
+func b3SqrtW4(a b3FloatW4) b3FloatW4 {
+	return b3FloatW4{b3Sqrtf(a.X), b3Sqrtf(a.Y), b3Sqrtf(a.Z), b3Sqrtf(a.W)}
+}
+func b3MulAddW4(a, b, c b3FloatW4) b3FloatW4 {
+	return b3FloatW4{a.X + float32(b.X*c.X), a.Y + float32(b.Y*c.Y), a.Z + float32(b.Z*c.Z), a.W + float32(b.W*c.W)}
+}
 
 func b3MinW4(a, b b3FloatW4) b3FloatW4 {
 	var r b3FloatW4
@@ -343,9 +353,11 @@ var (
 	b3OneVConst  = b3V32{1.0, 1.0, 1.0}
 )
 
-func b3AddV(a, b b3V32) b3V32           { return b3V32{a.X + b.X, a.Y + b.Y, a.Z + b.Z} }
-func b3SubV(a, b b3V32) b3V32           { return b3V32{a.X - b.X, a.Y - b.Y, a.Z - b.Z} }
-func b3MulV(a, b b3V32) b3V32           { return b3V32{a.X * b.X, a.Y * b.Y, a.Z * b.Z} }
+func b3AddV(a, b b3V32) b3V32 { return b3V32{a.X + b.X, a.Y + b.Y, a.Z + b.Z} }
+func b3SubV(a, b b3V32) b3V32 { return b3V32{a.X - b.X, a.Y - b.Y, a.Z - b.Z} }
+func b3MulV(a, b b3V32) b3V32 {
+	return b3V32{float32(a.X * b.X), float32(a.Y * b.Y), float32(a.Z * b.Z)}
+}
 func b3DivV(a, b b3V32) b3V32           { return b3V32{a.X / b.X, a.Y / b.Y, a.Z / b.Z} }
 func b3NegV(a b3V32) b3V32              { return b3V32{-a.X, -a.Y, -a.Z} }
 func b3ZeroV() b3V32                    { return b3V32{} }
@@ -364,7 +376,7 @@ func b3AnyGreater3V(a, b b3V32) bool    { return a.X > b.X || a.Y > b.Y || a.Z >
 func b3AnyGreaterEq3V(a, b b3V32) bool  { return a.X >= b.X || a.Y >= b.Y || a.Z >= b.Z }
 func b3AllLessEq3V(a, b b3V32) bool     { return a.X <= b.X && a.Y <= b.Y && a.Z <= b.Z }
 func b3Dot3V(a, b b3V32) b3V32 {
-	d := a.X*b.X + a.Y*b.Y + a.Z*b.Z
+	d := float32(a.X*b.X) + float32(a.Y*b.Y) + float32(a.Z*b.Z)
 	return b3V32{d, d, d}
 }
 

@@ -497,7 +497,7 @@ func b3SplitBinnedSah(primitives []b3Primitive) b3Split {
 
 			b3Assert(leftCount+rightCount == count, "leftCount + rightCount == count")
 			if leftCount > 0 && rightCount > 0 {
-				cost := float32(leftCount)*AABBArea(leftBounds) + float32(rightCount)*AABBArea(rightBounds)
+				cost := float32(float32(leftCount)*AABBArea(leftBounds)) + float32(float32(rightCount)*AABBArea(rightBounds))
 				if cost < bestCost {
 					bestBucket = i
 					bestCost = cost
@@ -1024,7 +1024,7 @@ func b3GetQuantizedCosSin(code int) CosSin {
 }
 
 func b3QuantizeEdgeAngle(radians float32) int8 {
-	scaled := radians * (b3EdgeAngleSteps / PI)
+	scaled := float32(radians * (b3EdgeAngleSteps / PI))
 	var quantized int
 	if scaled >= 0.0 {
 		quantized = int(scaled + 0.5)
@@ -1051,8 +1051,8 @@ func b3FoldOctahedral(x, y float32) Vec3 {
 }
 
 func b3DecodeRingDirection(code uint16) Vec3 {
-	x := float32(code&0xFF)*(2.0/255.0) - 1.0
-	y := float32(code>>8)*(2.0/255.0) - 1.0
+	x := float32(float32(code&0xFF)*(2.0/255.0)) - 1.0
+	y := float32(float32(code>>8)*(2.0/255.0)) - 1.0
 	z := 1.0 - AbsFloat(x) - AbsFloat(y)
 	if z < 0.0 {
 		folded := b3FoldOctahedral(x, y)
@@ -1276,7 +1276,7 @@ func b3IsInMeshVertexRing(mesh *Mesh, triangleIndex, vertexIndex int, normal Vec
 		faceNormal := b3MakeNormalFromPoints(vertices[triangle.Index1], vertices[triangle.Index2], vertices[triangle.Index3])
 		faceNormal = Normalize(Mul(cliffScale, faceNormal))
 		cosAngle := Dot(normal, faceNormal)
-		return cosAngle > 0.0 && cosAngle*cosAngle >= 1.0-tolerance*tolerance
+		return cosAngle > 0.0 && cosAngle*cosAngle >= 1.0-float32(tolerance*tolerance)
 	}
 
 	entryCount := int(hdr.Count)
@@ -2072,8 +2072,8 @@ func CreateTorusMesh(radialResolution, tubularResolution int, radius, thickness 
 			u := float32(tubularIndex) / float32(tubularResolution) * twoPI
 			v := float32(radialIndex) / float32(radialResolution) * twoPI
 
-			x := (radius + thickness*Cos(v)) * Cos(u)
-			y := (radius + thickness*Cos(v)) * Sin(u)
+			x := (radius + float32(thickness*Cos(v))) * Cos(u)
+			y := (radius + float32(thickness*Cos(v))) * Sin(u)
 			z := thickness * Sin(v)
 
 			vertices = append(vertices, Vec3{X: x, Y: y, Z: z})
@@ -2257,7 +2257,7 @@ func CreateMesh(def *MeshDef, degenerateTriangleIndices []int) *MeshData {
 		vertex3 := vertices[index3]
 
 		normal := Cross(Sub(vertex2, vertex1), Sub(vertex3, vertex1))
-		area := 0.5 * Length(normal)
+		area := float32(0.5 * Length(normal))
 
 		if area < minArea {
 			if index1 != index2 && index1 != index3 && index2 != index3 {

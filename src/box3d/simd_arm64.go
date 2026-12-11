@@ -9,7 +9,7 @@ func b3DetectSIMDWidth() int {
 	return b3SIMDWidth4
 }
 
-// IsAVX2Available reports false on ARM64 (NEON 4-wide SIMD is used instead).
+// IsAVX2Available reports false on ARM64.
 func IsAVX2Available() bool {
 	return false
 }

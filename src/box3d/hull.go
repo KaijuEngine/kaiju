@@ -534,9 +534,9 @@ func b3NewellPlane(face *b3QHFace) bool {
 
 		count++
 		centroid = Add(centroid, v1)
-		normal.X += (v1.Y - v2.Y) * (v1.Z + v2.Z)
-		normal.Y += (v1.Z - v2.Z) * (v1.X + v2.X)
-		normal.Z += (v1.X - v2.X) * (v1.Y + v2.Y)
+		normal.X += float32((v1.Y - v2.Y) * (v1.Z + v2.Z))
+		normal.Y += float32((v1.Z - v2.Z) * (v1.X + v2.X))
+		normal.Z += float32((v1.X - v2.X) * (v1.Y + v2.Y))
 
 		edge = edge.next
 		if edge == face.edge {
@@ -614,10 +614,10 @@ func b3HullBuilderComputeTolerance(b *b3HullBuilder, points []Vec3) {
 	maxCoord := MaxFloat(maxAbs.X, MaxFloat(maxAbs.Y, maxAbs.Z))
 	maxDistance := MinFloat(sqrt3*maxCoord, maxSum)
 
-	tolerance := (3.0*maxDistance*1.01 + maxCoord) * fltEps
+	tolerance := (float32(3.0*maxDistance*1.01) + maxCoord) * fltEps
 
 	b.tolerance = tolerance
-	b.minRadius = 4.0 * b.tolerance
+	b.minRadius = float32(4.0 * b.tolerance)
 	b.minOutside = 2.0 * b.minRadius
 	b3Assert(b.minRadius < b.minOutside+3.0*fltEps, "b.minRadius < b.minOutside + 3.0 * fltEps")
 }
@@ -2135,15 +2135,15 @@ func CreateRock(radius float32) *HullData {
 		// Z coordinate
 		z := 1.0 - (2.0*float32(i)+1.0)/float32(pointCount)
 		// Radius in xy-plane
-		radiusXY := b3Sqrtf(1.0 - z*z)
+		radiusXY := b3Sqrtf(1.0 - float32(z*z))
 
 		points[i].X = radius * radiusXY * cs.Cosine
 		points[i].Y = radius * radiusXY * cs.Sine
 		points[i].Z = radius * z
 
 		cs0 := cs
-		cs.Cosine = deltaCS.Cosine*cs0.Cosine - deltaCS.Sine*cs0.Sine
-		cs.Sine = deltaCS.Sine*cs0.Cosine + deltaCS.Cosine*cs0.Sine
+		cs.Cosine = float32(deltaCS.Cosine*cs0.Cosine) - float32(deltaCS.Sine*cs0.Sine)
+		cs.Sine = float32(deltaCS.Sine*cs0.Cosine) + float32(deltaCS.Cosine*cs0.Sine)
 	}
 
 	return CreateHull(points[:], pointCount)
@@ -2251,12 +2251,12 @@ func b3UpdateHullBulkProperties(hull *HullData) bool {
 			v4 := Add(v1, Add(v2, v3))
 			center = Add(center, MulSV(det, v4))
 
-			xx += det * (v1.X*v1.X + v2.X*v2.X + v3.X*v3.X + v4.X*v4.X)
-			yy += det * (v1.Y*v1.Y + v2.Y*v2.Y + v3.Y*v3.Y + v4.Y*v4.Y)
-			zz += det * (v1.Z*v1.Z + v2.Z*v2.Z + v3.Z*v3.Z + v4.Z*v4.Z)
-			xy += det * (v1.X*v1.Y + v2.X*v2.Y + v3.X*v3.Y + v4.X*v4.Y)
-			xz += det * (v1.X*v1.Z + v2.X*v2.Z + v3.X*v3.Z + v4.X*v4.Z)
-			yz += det * (v1.Y*v1.Z + v2.Y*v2.Z + v3.Y*v3.Z + v4.Y*v4.Z)
+			xx += float32(det * (float32(v1.X*v1.X) + float32(v2.X*v2.X) + float32(v3.X*v3.X) + float32(v4.X*v4.X)))
+			yy += float32(det * (float32(v1.Y*v1.Y) + float32(v2.Y*v2.Y) + float32(v3.Y*v3.Y) + float32(v4.Y*v4.Y)))
+			zz += float32(det * (float32(v1.Z*v1.Z) + float32(v2.Z*v2.Z) + float32(v3.Z*v3.Z) + float32(v4.Z*v4.Z)))
+			xy += float32(det * (float32(v1.X*v1.Y) + float32(v2.X*v2.Y) + float32(v3.X*v3.Y) + float32(v4.X*v4.Y)))
+			xz += float32(det * (float32(v1.X*v1.Z) + float32(v2.X*v2.Z) + float32(v3.X*v3.Z) + float32(v4.X*v4.Z)))
+			yz += float32(det * (float32(v1.Y*v1.Z) + float32(v2.Y*v2.Z) + float32(v3.Y*v3.Z) + float32(v4.Y*v4.Z)))
 
 			edge2Idx = edge3Idx
 			edge3Idx = int(edges[edge3Idx].Next)
@@ -2648,9 +2648,9 @@ func CloneAndTransformHull(original *HullData, transform Transform, scale Vec3) 
 
 			count++
 			centroid = Add(centroid, v1)
-			normal.X += (v1.Y - v2.Y) * (v1.Z + v2.Z)
-			normal.Y += (v1.Z - v2.Z) * (v1.X + v2.X)
-			normal.Z += (v1.X - v2.X) * (v1.Y + v2.Y)
+			normal.X += float32((v1.Y - v2.Y) * (v1.Z + v2.Z))
+			normal.Y += float32((v1.Z - v2.Z) * (v1.X + v2.X))
+			normal.Z += float32((v1.X - v2.X) * (v1.Y + v2.Y))
 
 			currentEdgeIndex = edge.Next
 			if currentEdgeIndex == startEdgeIndex {
@@ -2943,8 +2943,7 @@ func MakeTransformedBoxHull(hx, hy, hz float32, transform Transform) BoxHull {
 	minH := 0.2 * LinearSlop()
 	h := Max(Vec3{minH, minH, minH}, Vec3{hx, hy, hz})
 
-	boxHull.Base.AABB = AABBTransform(transform, AABB{LowerBound: Neg(h), UpperBound: h})
-	boxHull.Base.SurfaceArea = 8.0 * (h.X*h.Y + h.X*h.Z + h.Y*h.Z)
+	boxHull.Base.SurfaceArea = 8.0 * (float32(h.X*h.Y) + float32(h.X*h.Z) + float32(h.Y*h.Z))
 	boxHull.Base.Volume = 8.0 * h.X * h.Y * h.Z
 	boxHull.Base.InnerRadius = MinFloat(h.X, MinFloat(h.Y, h.Z))
 	boxHull.Base.Center = transform.P
@@ -2970,6 +2969,7 @@ func MakeTransformedBoxHull(hx, hy, hz float32, transform Transform) BoxHull {
 	boxHull.BoxPoints[5] = TransformPoint(transform, Vec3{-h.X, h.Y, -h.Z})
 	boxHull.BoxPoints[6] = TransformPoint(transform, Vec3{-h.X, -h.Y, -h.Z})
 	boxHull.BoxPoints[7] = TransformPoint(transform, Vec3{h.X, -h.Y, -h.Z})
+	boxHull.Base.AABB = MakeAABB(boxHull.BoxPoints[:], 0)
 
 	// SOA
 	boxHull.VX[0] = boxHull.BoxPoints[0].X
@@ -3135,7 +3135,7 @@ func MakeScaledBoxHull(halfWidths Vec3, transform Transform, postScale Vec3) Box
 
 // b3Cross2D computes cross(b - a, c - a).
 func b3Cross2D(a, b, c Vec2) float32 {
-	return (b.X-a.X)*(c.Y-a.Y) - (b.Y-a.Y)*(c.X-a.X)
+	return float32((b.X-a.X)*(c.Y-a.Y)) - float32((b.Y-a.Y)*(c.X-a.X))
 }
 
 // SimplifyHull2D iteratively removes vertices contributing the least area until count <= target.
@@ -3147,7 +3147,7 @@ func SimplifyHull2D(hull []Point2D, count1 int, target int) int {
 	}
 
 	linearSlop := LinearSlop()
-	areaTol := 0.25 * linearSlop * linearSlop
+	areaTol := float32(0.25 * linearSlop * linearSlop)
 	count2 := count1
 
 	for {

@@ -78,8 +78,8 @@ func b3SqrtW8(a b3FloatW8) b3FloatW8 {
 
 func b3MulAddW8(a, b, c b3FloatW8) b3FloatW8 {
 	return b3FloatW8{
-		a[0] + b[0]*c[0], a[1] + b[1]*c[1], a[2] + b[2]*c[2], a[3] + b[3]*c[3],
-		a[4] + b[4]*c[4], a[5] + b[5]*c[5], a[6] + b[6]*c[6], a[7] + b[7]*c[7],
+		a[0] + float32(b[0]*c[0]), a[1] + float32(b[1]*c[1]), a[2] + float32(b[2]*c[2]), a[3] + float32(b[3]*c[3]),
+		a[4] + float32(b[4]*c[4]), a[5] + float32(b[5]*c[5]), a[6] + float32(b[6]*c[6]), a[7] + float32(b[7]*c[7]),
 	}
 }
 

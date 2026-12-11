@@ -461,25 +461,25 @@ func b3SolveRevoluteJoint(base *b3JointSim, context *b3StepContext, useBias bool
 			angle := GetTwistAngle(relQ)
 			c := UnwindAngle(angle - targetAngle)
 
-			bias := joint.springSoftness.biasRate * c
+			bias := float32(joint.springSoftness.biasRate * c)
 			massScale := joint.springSoftness.massScale
 			impulseScale := joint.springSoftness.impulseScale
 
-			deltaImpulse := -massScale*joint.axialMass*(axialCdot+bias) - impulseScale*joint.springImpulse
+			deltaImpulse := float32(-massScale*joint.axialMass*(axialCdot+bias)) - float32(impulseScale*joint.springImpulse)
 			joint.springImpulse += deltaImpulse
 
-			axialCdot += k * deltaImpulse
+			axialCdot += float32(k * deltaImpulse)
 			axialImpulse += deltaImpulse
 		}
 
 		if joint.enableMotor {
 			cdot := axialCdot - joint.motorSpeed
 			oldImpulse := joint.motorImpulse
-			maxImpulse := joint.maxMotorTorque * context.h
-			deltaImpulse := ClampFloat(-joint.axialMass*cdot, -maxImpulse-oldImpulse, maxImpulse-oldImpulse)
+			maxImpulse := float32(joint.maxMotorTorque * context.h)
+			deltaImpulse := ClampFloat(-joint.axialMass*cdot, float32(-maxImpulse)-oldImpulse, maxImpulse-oldImpulse)
 			joint.motorImpulse = oldImpulse + deltaImpulse
 
-			axialCdot += k * deltaImpulse
+			axialCdot += float32(k * deltaImpulse)
 			axialImpulse += deltaImpulse
 		}
 
@@ -502,10 +502,10 @@ func b3SolveRevoluteJoint(base *b3JointSim, context *b3StepContext, useBias bool
 				}
 
 				oldImpulse := joint.lowerImpulse
-				deltaImpulse := MaxFloat(-massScale*joint.axialMass*(axialCdot+bias)-impulseScale*oldImpulse, -oldImpulse)
+				deltaImpulse := MaxFloat(float32(-massScale*joint.axialMass*(axialCdot+bias))-float32(impulseScale*oldImpulse), -oldImpulse)
 				joint.lowerImpulse = oldImpulse + deltaImpulse
 
-				axialCdot += k * deltaImpulse
+				axialCdot += float32(k * deltaImpulse)
 				axialImpulse += deltaImpulse
 			}
 
@@ -527,7 +527,7 @@ func b3SolveRevoluteJoint(base *b3JointSim, context *b3StepContext, useBias bool
 				// sign flipped on Cdot
 				cdot := -axialCdot
 				oldImpulse := joint.upperImpulse
-				deltaImpulse := MaxFloat(-massScale*joint.axialMass*(cdot+bias)-impulseScale*oldImpulse, -oldImpulse)
+				deltaImpulse := MaxFloat(float32(-massScale*joint.axialMass*(cdot+bias))-float32(impulseScale*oldImpulse), -oldImpulse)
 				joint.upperImpulse = oldImpulse + deltaImpulse
 
 				// sign flipped on applied impulse
@@ -647,10 +647,10 @@ func b3DrawRevoluteJoint(draw *DebugDraw, base *b3JointSim, transformA, transfor
 
 		wedgeRadius := float32(0.2) * scale
 		for index := 0; index < kSliceCount; index++ {
-			t1 := float32(index+0) / float32(kSliceCount)
-			alpha1 := (1.0-t1)*joint.lowerAngle + t1*joint.upperAngle
-			t2 := float32(index+1) / float32(kSliceCount)
-			alpha2 := (1.0-t2)*joint.lowerAngle + t2*joint.upperAngle
+			t1 := float32(float32(index+0) / float32(kSliceCount))
+			alpha1 := float32((1.0-t1)*joint.lowerAngle) + float32(t1*joint.upperAngle)
+			t2 := float32(float32(index+1) / float32(kSliceCount))
+			alpha2 := float32((1.0-t2)*joint.lowerAngle) + float32(t2*joint.upperAngle)
 
 			vertex1 := Vec3{X: wedgeRadius * Cos(alpha1), Y: wedgeRadius * Sin(alpha1), Z: 0.0}
 			vertex2 := Vec3{X: wedgeRadius * Cos(alpha2), Y: wedgeRadius * Sin(alpha2), Z: 0.0}

@@ -497,13 +497,13 @@ func b3SolvePrismaticJoint(base *b3JointSim, context *b3StepContext, useBias boo
 		// Get the substep relative rotation
 		c := jointTranslation - targetTranslation
 
-		bias := joint.springSoftness.biasRate * c
+		bias := float32(joint.springSoftness.biasRate * c)
 		massScale := joint.springSoftness.massScale
 		impulseScale := joint.springSoftness.impulseScale
 
 		vRel := Sub(Sub(Add(vB, Cross(wB, rB)), vA), Cross(wA, Add(rA, d)))
 		cdot := Dot(vRel, jointAxis)
-		deltaImpulse := -massScale*axialMass*(cdot+bias) - impulseScale*joint.springImpulse
+		deltaImpulse := float32(-massScale*axialMass*(cdot+bias)) - float32(impulseScale*joint.springImpulse)
 		joint.springImpulse += deltaImpulse
 
 		P := MulSV(deltaImpulse, jointAxis)
@@ -520,7 +520,7 @@ func b3SolvePrismaticJoint(base *b3JointSim, context *b3StepContext, useBias boo
 		vRel := Sub(Sub(Add(vB, Cross(wB, rB)), vA), Cross(wA, Add(rA, d)))
 		cdot := Dot(vRel, jointAxis) - joint.motorSpeed
 
-		deltaImpulse := -axialMass * cdot
+		deltaImpulse := float32(-axialMass * cdot)
 		newImpulse := joint.motorImpulse + deltaImpulse
 		maxImpulse := joint.maxMotorForce * context.h
 		newImpulse = ClampFloat(newImpulse, -maxImpulse, maxImpulse)
@@ -560,7 +560,7 @@ func b3SolvePrismaticJoint(base *b3JointSim, context *b3StepContext, useBias boo
 				vRel := Sub(Sub(Add(vB, Cross(wB, rB)), vA), Cross(wA, Add(rA, d)))
 				cdot := Dot(vRel, jointAxis)
 				oldImpulse := joint.lowerImpulse
-				deltaImpulse := -massScale*axialMass*(cdot+bias) - impulseScale*oldImpulse
+				deltaImpulse := float32(-massScale*axialMass*(cdot+bias)) - float32(impulseScale*oldImpulse)
 				joint.lowerImpulse = MaxFloat(oldImpulse+deltaImpulse, 0.0)
 				deltaImpulse = joint.lowerImpulse - oldImpulse
 
@@ -598,7 +598,7 @@ func b3SolvePrismaticJoint(base *b3JointSim, context *b3StepContext, useBias boo
 				vRel := Sub(Sub(Add(vB, Cross(wB, rB)), vA), Cross(wA, Add(rA, d)))
 				cdot := -Dot(vRel, jointAxis)
 				oldImpulse := joint.upperImpulse
-				deltaImpulse := -massScale*axialMass*(cdot+bias) - impulseScale*oldImpulse
+				deltaImpulse := float32(-massScale*axialMass*(cdot+bias)) - float32(impulseScale*oldImpulse)
 				joint.upperImpulse = MaxFloat(oldImpulse+deltaImpulse, 0.0)
 
 				// sign flipped on applied impulse

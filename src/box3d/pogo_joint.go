@@ -345,7 +345,7 @@ func b3SolvePogoJoint(base *b3JointSim, context *b3StepContext, useBias bool) {
 	maxTensionImpulse := context.h * joint.maxTensionForce
 	maxCompressionImpulse := context.h * joint.maxCompressionForce
 	oldImpulse := joint.impulse
-	impulse := -joint.linearMass * (cdot + bias)
+	impulse := float32(-joint.linearMass * (cdot + bias))
 	joint.impulse = ClampFloat(joint.impulse+impulse, -maxTensionImpulse, maxCompressionImpulse)
 	impulse = joint.impulse - oldImpulse
 

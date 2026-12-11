@@ -1344,7 +1344,7 @@ func b3GetJointReaction(world *b3World, sim *b3JointSim, invTimeStep float32, fo
 		joint := &sim.wheelJoint
 		perpImpulse := joint.linearImpulse
 		axialImpulse := joint.suspensionSpringImpulse + joint.lowerSuspensionImpulse - joint.upperSuspensionImpulse
-		linearImpulse = b3Sqrtf(perpImpulse.X*perpImpulse.X + perpImpulse.Y*perpImpulse.Y + axialImpulse*axialImpulse)
+		linearImpulse = b3Sqrtf(float32(perpImpulse.X*perpImpulse.X) + float32(perpImpulse.Y*perpImpulse.Y) + float32(axialImpulse*axialImpulse))
 	case MoverJoint:
 		linearImpulse = b3Length2(sim.moverJoint.impulse)
 	case PogoJoint:
@@ -1480,7 +1480,7 @@ func JointGetLinearSeparation(jointId JointId) float32 {
 				limitSeparation = translation - prismaticJoint.upperTranslation
 			}
 		}
-		return b3Sqrtf(perpendicularSeparation*perpendicularSeparation + limitSeparation*limitSeparation)
+		return b3Sqrtf(float32(perpendicularSeparation*perpendicularSeparation) + float32(limitSeparation*limitSeparation))
 	case RevoluteJoint, SphericalJoint:
 		return Length(dp)
 	case WeldJoint:
@@ -1503,7 +1503,7 @@ func JointGetLinearSeparation(jointId JointId) float32 {
 				limitSeparation = translation - wheelJoint.upperSuspensionLimit
 			}
 		}
-		return b3Sqrtf(perpendicularSeparation*perpendicularSeparation + limitSeparation*limitSeparation)
+		return b3Sqrtf(float32(perpendicularSeparation*perpendicularSeparation) + float32(limitSeparation*limitSeparation))
 	default:
 		b3Assert(false, "invalid joint type")
 		return 0.0
@@ -1577,38 +1577,38 @@ func JointGetAngularSeparation(jointId JointId) float32 {
 
 // b3SolvePointConstraint solves K = [(1/m1 + 1/m2)*eye(3) - skew(r1)*invI1*skew(r1) - skew(r2)*invI2*skew(r2)]
 func b3SolvePointConstraint(mA, mB float32, iA, iB Matrix3, rA, rB, rhs Vec3) Vec3 {
-	axy := rA.Z*iA.CY.Y - rA.Y*iA.CZ.Y
-	axz := rA.Z*iA.CY.Z - rA.Y*iA.CZ.Z
+	axy := float32(rA.Z*iA.CY.Y) - float32(rA.Y*iA.CZ.Y)
+	axz := float32(rA.Z*iA.CY.Z) - float32(rA.Y*iA.CZ.Z)
 	ay := Sub(MulSV(rA.X, iA.CZ), MulSV(rA.Z, iA.CX))
 	az := Sub(MulSV(rA.Y, iA.CX), MulSV(rA.X, iA.CY))
 
-	bxy := rB.Z*iB.CY.Y - rB.Y*iB.CZ.Y
-	bxz := rB.Z*iB.CY.Z - rB.Y*iB.CZ.Z
+	bxy := float32(rB.Z*iB.CY.Y) - float32(rB.Y*iB.CZ.Y)
+	bxz := float32(rB.Z*iB.CY.Z) - float32(rB.Y*iB.CZ.Z)
 	by := Sub(MulSV(rB.X, iB.CZ), MulSV(rB.Z, iB.CX))
 	bz := Sub(MulSV(rB.Y, iB.CX), MulSV(rB.X, iB.CY))
 
 	m := mA + mB
-	kxx := (axy*rA.Z - axz*rA.Y) + (bxy*rB.Z - bxz*rB.Y) + m
-	kyy := (ay.Z*rA.X - ay.X*rA.Z) + (by.Z*rB.X - by.X*rB.Z) + m
-	kzz := (az.X*rA.Y - az.Y*rA.X) + (bz.X*rB.Y - bz.Y*rB.X) + m
-	kxy := (ay.Y*rA.Z - ay.Z*rA.Y) + (by.Y*rB.Z - by.Z*rB.Y)
-	kxz := (az.Y*rA.Z - az.Z*rA.Y) + (bz.Y*rB.Z - bz.Z*rB.Y)
-	kyz := (az.Z*rA.X - az.X*rA.Z) + (bz.Z*rB.X - bz.X*rB.Z)
+	kxx := (float32(axy*rA.Z) - float32(axz*rA.Y)) + (float32(bxy*rB.Z) - float32(bxz*rB.Y)) + m
+	kyy := (float32(ay.Z*rA.X) - float32(ay.X*rA.Z)) + (float32(by.Z*rB.X) - float32(by.X*rB.Z)) + m
+	kzz := (float32(az.X*rA.Y) - float32(az.Y*rA.X)) + (float32(bz.X*rB.Y) - float32(bz.Y*rB.X)) + m
+	kxy := (float32(ay.Y*rA.Z) - float32(ay.Z*rA.Y)) + (float32(by.Y*rB.Z) - float32(by.Z*rB.Y))
+	kxz := (float32(az.Y*rA.Z) - float32(az.Z*rA.Y)) + (float32(bz.Y*rB.Z) - float32(bz.Z*rB.Y))
+	kyz := (float32(az.Z*rA.X) - float32(az.X*rA.Z)) + (float32(bz.Z*rB.X) - float32(bz.X*rB.Z))
 
-	cxx := kyy*kzz - kyz*kyz
-	cyy := kxx*kzz - kxz*kxz
-	czz := kxx*kyy - kxy*kxy
-	cxy := kxz*kyz - kxy*kzz
-	cxz := kxy*kyz - kyy*kxz
-	cyz := kxy*kxz - kxx*kyz
+	cxx := float32(kyy*kzz) - float32(kyz*kyz)
+	cyy := float32(kxx*kzz) - float32(kxz*kxz)
+	czz := float32(kxx*kyy) - float32(kxy*kxy)
+	cxy := float32(kxz*kyz) - float32(kxy*kzz)
+	cxz := float32(kxy*kyz) - float32(kyy*kxz)
+	cyz := float32(kxy*kxz) - float32(kxx*kyz)
 
-	det := kxx*cxx + kxy*cxy + kxz*cxz
+	det := float32(kxx*cxx) + float32(kxy*cxy) + float32(kxz*cxz)
 	if AbsFloat(det) > 1000.0*fltMin {
 		invDet := float32(1.0) / det
 		return Vec3{
-			X: invDet * (cxx*rhs.X + cxy*rhs.Y + cxz*rhs.Z),
-			Y: invDet * (cxy*rhs.X + cyy*rhs.Y + cyz*rhs.Z),
-			Z: invDet * (cxz*rhs.X + cyz*rhs.Y + czz*rhs.Z),
+			X: invDet * (float32(cxx*rhs.X) + float32(cxy*rhs.Y) + float32(cxz*rhs.Z)),
+			Y: invDet * (float32(cxy*rhs.X) + float32(cyy*rhs.Y) + float32(cyz*rhs.Z)),
+			Z: invDet * (float32(cxz*rhs.X) + float32(cyz*rhs.Y) + float32(czz*rhs.Z)),
 		}
 	}
 

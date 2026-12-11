@@ -7,7 +7,13 @@ Imported from Adventure revision `b6d61cf`. Phase history below describes the do
 ## Package & Build
 - Package home: `src/box3d` (import path `kaijuengine.com/box3d`)
 - Pure Go (zero cgo), builds on `windows/amd64`, `linux/amd64`, `darwin/amd64`, `linux/arm64`, `darwin/arm64`, `js/wasm`
-- Precision & SIMD mode: single-precision float32 with hardware Go Plan 9 assembly on `amd64` (SSE2 4-wide + AVX2 8-wide via `golang.org/x/sys/cpu` runtime detection and `WorldEnableSSE2Fallback`) and `arm64` (NEON 4-wide), plus pure-Go scalar fallback on other architectures (`!amd64 && !arm64`) and non-AVX2 CPUs. Strictly non-FMA (`MUL` + `ADD`) preserves bit-exact (`W4 == W8 == Scalar`) determinism across widths, platforms, and worker counts.
+- Box3D uses single-precision floats. On ARM64, Go 1.26 builds the scalar Go kernels and Go 1.27 or newer builds the 4-wide NEON kernels. On AMD64, `golang.org/x/sys/cpu` detects 8-wide AVX2 at runtime and `WorldEnableSSE2Fallback` selects 4-wide SSE2. Other architectures use the scalar Go kernels. The SIMD assembly keeps multiplication and addition separate to preserve float32 rounding.
+
+## Determinism
+
+The Go kernels use explicit floating-point conversions where an intermediate product must round before addition or subtraction. For example, `a + float32(s*b)` matches the separate multiply and add in the reference solver. A temporary variable alone permits the compiler to fuse the operations. Apply the same rounding when generating initial conditions for a reference scene.
+
+Run `go test -count=1 ./box3d` from `src` to check the reference hashes, sleep steps, and query results. CI runs the suite on AMD64 and on both ARM64 kernel implementations.
 
 ## Conventions
 - Public API (from `include/box3d/*.h`): exported Go types/functions/constants with `b3` / `b3_` prefix stripped and PascalCase (`CreateWorld`, `WorldStep`, `BodyGetPosition`, `Vec3`, `Quat`, `StaticBody`, `DynamicBody`, etc.).

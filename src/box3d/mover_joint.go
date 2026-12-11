@@ -269,8 +269,8 @@ func b3DrawMoverJoint(draw *DebugDraw, world *b3World, base *b3JointSim, transfo
 	x1, y1 := float32(1.0), float32(0.0)
 	p1 := OffsetPos(frameB.P, rx)
 	for i := 0; i < segmentCount; i++ {
-		x2 := cs.Cosine*x1 - cs.Sine*y1
-		y2 := cs.Sine*x1 + cs.Cosine*y1
+		x2 := float32(cs.Cosine*x1) - float32(cs.Sine*y1)
+		y2 := float32(cs.Sine*x1) + float32(cs.Cosine*y1)
 		p2 := OffsetPos(frameB.P, Blend2(x2, rx, y2, rz))
 		draw.DrawSegmentFcn(p1, p2, color, draw.Context)
 		x1 = x2

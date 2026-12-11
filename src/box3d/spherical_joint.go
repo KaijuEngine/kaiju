@@ -375,7 +375,7 @@ func b3PrepareSphericalJoint(base *b3JointSim, context *b3StepContext) {
 
 	if joint.enableTwistLimit {
 		relQ := InvMulQuat(joint.frameA.Q, joint.frameB.Q)
-		tanThetaOver2 := b3Sqrtf((relQ.V.X*relQ.V.X + relQ.V.Y*relQ.V.Y) / (relQ.V.Z*relQ.V.Z + relQ.S*relQ.S))
+		tanThetaOver2 := b3Sqrtf((float32(relQ.V.X*relQ.V.X) + float32(relQ.V.Y*relQ.V.Y)) / (float32(relQ.V.Z*relQ.V.Z) + float32(relQ.S*relQ.S)))
 
 		swingAxis := Normalize(Cross(coneAxis, twistAxis))
 		perpAxis := Cross(swingAxis, coneAxis)
@@ -557,7 +557,7 @@ func b3SolveSphericalJoint(base *b3JointSim, context *b3StepContext, useBias boo
 
 				twistCdot := Dot(cdot, twistJacobian)
 				oldImpulse := joint.lowerTwistImpulse
-				deltaImpulse := MaxFloat(-massScale*joint.twistMass*(twistCdot+bias)-impulseScale*oldImpulse, -oldImpulse)
+				deltaImpulse := MaxFloat(float32(-massScale*joint.twistMass*(twistCdot+bias))-float32(impulseScale*oldImpulse), -oldImpulse)
 				joint.lowerTwistImpulse = oldImpulse + deltaImpulse
 
 				cdot = MulAdd(cdot, deltaImpulse, twistResponse)
@@ -582,7 +582,7 @@ func b3SolveSphericalJoint(base *b3JointSim, context *b3StepContext, useBias boo
 				// sign flipped on Cdot
 				twistCdot := -Dot(cdot, twistJacobian)
 				oldImpulse := joint.upperTwistImpulse
-				deltaImpulse := MaxFloat(-massScale*joint.twistMass*(twistCdot+bias)-impulseScale*oldImpulse, -oldImpulse)
+				deltaImpulse := MaxFloat(float32(-massScale*joint.twistMass*(twistCdot+bias))-float32(impulseScale*oldImpulse), -oldImpulse)
 				joint.upperTwistImpulse = oldImpulse + deltaImpulse
 
 				// sign flipped on applied impulse
@@ -612,7 +612,7 @@ func b3SolveSphericalJoint(base *b3JointSim, context *b3StepContext, useBias boo
 			// sign flipped on Cdot
 			swingCdot := -Dot(cdot, swingAxis)
 			oldImpulse := joint.swingImpulse
-			deltaImpulse := MaxFloat(-massScale*joint.swingMass*(swingCdot+bias)-impulseScale*oldImpulse, -oldImpulse)
+			deltaImpulse := MaxFloat(float32(-massScale*joint.swingMass*(swingCdot+bias))-float32(impulseScale*oldImpulse), -oldImpulse)
 			joint.swingImpulse = oldImpulse + deltaImpulse
 
 			// sign flipped on applied impulse
@@ -697,10 +697,10 @@ func b3DrawSphericalJoint(draw *DebugDraw, base *b3JointSim, transformA, transfo
 
 		wedgeRadius := float32(0.1) * scale
 		for index := 0; index < kSliceCount; index++ {
-			t1 := float32(index+0) / float32(kSliceCount)
-			alpha1 := (1.0-t1)*joint.lowerTwistAngle + t1*joint.upperTwistAngle
-			t2 := float32(index+1) / float32(kSliceCount)
-			alpha2 := (1.0-t2)*joint.lowerTwistAngle + t2*joint.upperTwistAngle
+			t1 := float32(float32(index+0) / float32(kSliceCount))
+			alpha1 := float32((1.0-t1)*joint.lowerTwistAngle) + float32(t1*joint.upperTwistAngle)
+			t2 := float32(float32(index+1) / float32(kSliceCount))
+			alpha2 := float32((1.0-t2)*joint.lowerTwistAngle) + float32(t2*joint.upperTwistAngle)
 
 			vertex1 := Vec3{X: wedgeRadius * Cos(alpha1), Y: wedgeRadius * Sin(alpha1), Z: 0.0}
 			vertex2 := Vec3{X: wedgeRadius * Cos(alpha2), Y: wedgeRadius * Sin(alpha2), Z: 0.0}

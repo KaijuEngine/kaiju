@@ -48,7 +48,7 @@ func b3ComputeShapeMargin(shape *b3Shape) float32 {
 		margin = shape.sphere.Radius
 
 	case CapsuleShape:
-		margin = 0.5*Distance(shape.capsule.Center2, shape.capsule.Center1) + shape.capsule.Radius
+		margin = float32(0.5*Distance(shape.capsule.Center2, shape.capsule.Center1)) + shape.capsule.Radius
 
 	case HullShape:
 		hull := shape.hull
@@ -719,7 +719,7 @@ func b3GetShapeCentroid(shape *b3Shape) Vec3 {
 func b3GetShapeArea(shape *b3Shape) float32 {
 	switch shape.shapeType {
 	case CapsuleShape:
-		return 2.0*Length(Sub(shape.capsule.Center1, shape.capsule.Center2)) + 2.0*PI*shape.capsule.Radius
+		return 2.0*Length(Sub(shape.capsule.Center1, shape.capsule.Center2)) + float32(2.0*PI*shape.capsule.Radius)
 
 	case HullShape:
 		return shape.hull.SurfaceArea
@@ -739,8 +739,8 @@ func b3GetShapeProjectedArea(shape *b3Shape, planeNormal Vec3) float32 {
 		radius := shape.capsule.Radius
 		axis := Sub(shape.capsule.Center2, shape.capsule.Center1)
 		projectedLength := Length(Cross(axis, planeNormal))
-		cylinderArea := 2.0 * radius * projectedLength
-		sphereArea := PI * radius * radius
+		cylinderArea := float32(2.0 * radius * projectedLength)
+		sphereArea := float32(PI * radius * radius)
 		return sphereArea + cylinderArea
 
 	case HullShape:
@@ -1989,7 +1989,7 @@ func ShapeApplyWind(shapeId ShapeId, wind Vec3, drag, lift, maxSpeed float32, wa
 		d = RotateVector(transform.Q, d)
 
 		radius := shape.capsule.Radius
-		projectedArea := PI*radius*radius + 2.0*radius*Length(Cross(d, direction))
+		projectedArea := float32(PI*radius*radius) + float32(2.0*radius*Length(Cross(d, direction)))
 
 		// Normal that opposes the wind
 		e := Normalize(d)

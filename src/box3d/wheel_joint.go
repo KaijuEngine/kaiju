@@ -465,7 +465,7 @@ func b3GetWheelJointTorque(world *b3World, base *b3JointSim) Vec3 {
 	if joint.enableSteering {
 		cs := Dot(matrixB.CZ, matrixA.CZ)
 		ss := -Dot(matrixB.CZ, matrixA.CY)
-		den := cs*cs + ss*ss
+		den := float32(cs*cs) + float32(ss*ss)
 		if den > 0.0 {
 			den = 1.0 / den
 		} else {
@@ -575,7 +575,7 @@ func b3PrepareWheelJoint(base *b3JointSim, context *b3StepContext) {
 		// Twist constraint around x-axis
 		cs := Dot(matrixB.CZ, matrixA.CZ)
 		ss := -Dot(matrixB.CZ, matrixA.CY)
-		den := cs*cs + ss*ss
+		den := float32(cs*cs) + float32(ss*ss)
 		if den > 0.0 {
 			den = 1.0 / den
 		} else {
@@ -672,7 +672,7 @@ func b3WarmStartWheelJoint(base *b3JointSim, context *b3StepContext) {
 		// Twist constraint around x-axis
 		cs := Dot(matrixB.CZ, matrixA.CZ)
 		ss := -Dot(matrixB.CZ, matrixA.CY)
-		den := cs*cs + ss*ss
+		den := float32(cs*cs) + float32(ss*ss)
 		if den > 0.0 {
 			den = 1.0 / den
 		} else {
@@ -759,7 +759,7 @@ func b3SolveWheelJoint(base *b3JointSim, context *b3StepContext, useBias bool) {
 	// Steering param ib = cz_b, ia = cz_a, ja = -cy_a
 	cs := Dot(matrixB.CZ, matrixA.CZ)
 	ss := -Dot(matrixB.CZ, matrixA.CY)
-	den := cs*cs + ss*ss
+	den := float32(cs*cs) + float32(ss*ss)
 	if den > 0.0 {
 		den = 1.0 / den
 	} else {
@@ -771,7 +771,7 @@ func b3SolveWheelJoint(base *b3JointSim, context *b3StepContext, useBias bool) {
 	if joint.enableSpinMotor && !fixedRotation {
 		spinAxis := matrixB.CZ
 		cdot := Dot(Sub(wB, wA), spinAxis) - joint.spinSpeed
-		impulse := -joint.spinMass * cdot
+		impulse := float32(-joint.spinMass * cdot)
 		oldImpulse := joint.spinImpulse
 		maxImpulse := context.h * joint.maxSpinTorque
 		joint.spinImpulse = ClampFloat(joint.spinImpulse+impulse, -maxImpulse, maxImpulse)
@@ -785,12 +785,12 @@ func b3SolveWheelJoint(base *b3JointSim, context *b3StepContext, useBias bool) {
 	if joint.enableSuspensionSpring {
 		// This is a real spring and should be applied even during relax
 		c := translation
-		bias := joint.suspensionSoftness.biasRate * c
+		bias := float32(joint.suspensionSoftness.biasRate * c)
 		massScale := joint.suspensionSoftness.massScale
 		impulseScale := joint.suspensionSoftness.impulseScale
 
 		cdot := Dot(matrixA.CX, Sub(vB, vA)) + Dot(sBx, wB) - Dot(sAx, wA)
-		impulse := -massScale*joint.suspensionMass*(cdot+bias) - impulseScale*joint.suspensionSpringImpulse
+		impulse := float32(-massScale*joint.suspensionMass*(cdot+bias)) - float32(impulseScale*joint.suspensionSpringImpulse)
 		joint.suspensionSpringImpulse += impulse
 
 		linearImpulse := MulSV(impulse, matrixA.CX)
@@ -810,13 +810,13 @@ func b3SolveWheelJoint(base *b3JointSim, context *b3StepContext, useBias bool) {
 		{
 			// This is a real spring and should be applied even during relax
 			c := UnwindAngle(steeringAngle - joint.targetSteeringAngle)
-			bias := joint.steeringSoftness.biasRate * c
+			bias := float32(joint.steeringSoftness.biasRate * c)
 			massScale := joint.steeringSoftness.massScale
 			impulseScale := joint.steeringSoftness.impulseScale
 
 			cdot := Dot(steeringAxis, Sub(wB, wA))
 			oldImpulse := joint.steeringSpringImpulse
-			impulse := -massScale*joint.steeringMass*(cdot+bias) - impulseScale*oldImpulse
+			impulse := float32(-massScale*joint.steeringMass*(cdot+bias)) - float32(impulseScale*oldImpulse)
 			maxImpulse := context.h * joint.maxSteeringTorque
 			joint.steeringSpringImpulse = ClampFloat(oldImpulse+impulse, -maxImpulse, maxImpulse)
 			impulse = joint.steeringSpringImpulse - oldImpulse
@@ -844,7 +844,7 @@ func b3SolveWheelJoint(base *b3JointSim, context *b3StepContext, useBias bool) {
 
 				cdot := Dot(steeringAxis, Sub(wB, wA))
 				oldImpulse := joint.lowerSteeringImpulse
-				impulse := -massScale*joint.steeringMass*(cdot+bias) - impulseScale*oldImpulse
+				impulse := float32(-massScale*joint.steeringMass*(cdot+bias)) - float32(impulseScale*oldImpulse)
 				joint.lowerSteeringImpulse = MaxFloat(oldImpulse+impulse, 0.0)
 				impulse = joint.lowerSteeringImpulse - oldImpulse
 
@@ -874,7 +874,7 @@ func b3SolveWheelJoint(base *b3JointSim, context *b3StepContext, useBias bool) {
 				// sign flipped on cdot
 				cdot := Dot(steeringAxis, Sub(wA, wB))
 				oldImpulse := joint.upperSteeringImpulse
-				impulse := -massScale*joint.steeringMass*(cdot+bias) - impulseScale*oldImpulse
+				impulse := float32(-massScale*joint.steeringMass*(cdot+bias)) - float32(impulseScale*oldImpulse)
 				joint.upperSteeringImpulse = MaxFloat(oldImpulse+impulse, 0.0)
 				impulse = joint.upperSteeringImpulse - oldImpulse
 
@@ -903,7 +903,7 @@ func b3SolveWheelJoint(base *b3JointSim, context *b3StepContext, useBias bool) {
 			}
 
 			cdot := Dot(matrixA.CX, Sub(vB, vA)) + Dot(sBx, wB) - Dot(sAx, wA)
-			impulse := -massScale*joint.suspensionMass*(cdot+bias) - impulseScale*joint.lowerSuspensionImpulse
+			impulse := float32(-massScale*joint.suspensionMass*(cdot+bias)) - float32(impulseScale*joint.lowerSuspensionImpulse)
 			oldImpulse := joint.lowerSuspensionImpulse
 			joint.lowerSuspensionImpulse = MaxFloat(oldImpulse+impulse, 0.0)
 			impulse = joint.lowerSuspensionImpulse - oldImpulse
@@ -939,7 +939,7 @@ func b3SolveWheelJoint(base *b3JointSim, context *b3StepContext, useBias bool) {
 
 			// sign flipped on cdot
 			cdot := Dot(matrixA.CX, Sub(vA, vB)) + Dot(sAx, wA) - Dot(sBx, wB)
-			impulse := -massScale*joint.suspensionMass*(cdot+bias) - impulseScale*joint.upperSuspensionImpulse
+			impulse := float32(-massScale*joint.suspensionMass*(cdot+bias)) - float32(impulseScale*joint.upperSuspensionImpulse)
 			oldImpulse := joint.upperSuspensionImpulse
 			joint.upperSuspensionImpulse = MaxFloat(oldImpulse+impulse, 0.0)
 			impulse = joint.upperSuspensionImpulse - oldImpulse
@@ -980,7 +980,7 @@ func b3SolveWheelJoint(base *b3JointSim, context *b3StepContext, useBias bool) {
 				perpMass = 1.0 / k
 			}
 
-			deltaImpulse := -massScale*perpMass*(cdot+bias) - impulseScale*joint.angularImpulse.X
+			deltaImpulse := float32(-massScale*perpMass*(cdot+bias)) - float32(impulseScale*joint.angularImpulse.X)
 			joint.angularImpulse.X += deltaImpulse
 
 			wA = MulSub(wA, deltaImpulse, MulMV(iA, u))
@@ -1014,8 +1014,8 @@ func b3SolveWheelJoint(base *b3JointSim, context *b3StepContext, useBias bool) {
 			cdotPlusBias := Vec2{X: cdot.X + bias.X, Y: cdot.Y + bias.Y}
 			sol := b3Solve2(k, cdotPlusBias)
 			deltaImpulse := Vec2{
-				X: -massScale*sol.X - impulseScale*oldImpulse.X,
-				Y: -massScale*sol.Y - impulseScale*oldImpulse.Y,
+				X: float32(-massScale*sol.X) - float32(impulseScale*oldImpulse.X),
+				Y: float32(-massScale*sol.Y) - float32(impulseScale*oldImpulse.Y),
 			}
 			joint.angularImpulse = Vec2{X: oldImpulse.X + deltaImpulse.X, Y: oldImpulse.Y + deltaImpulse.Y}
 
@@ -1053,8 +1053,8 @@ func b3SolveWheelJoint(base *b3JointSim, context *b3StepContext, useBias bool) {
 		cdotPlusBias := Vec2{X: cdot.X + bias.X, Y: cdot.Y + bias.Y}
 		sol := b3Solve2(k, cdotPlusBias)
 		deltaImpulse := Vec2{
-			X: -massScale*sol.X - impulseScale*oldImpulse.X,
-			Y: -massScale*sol.Y - impulseScale*oldImpulse.Y,
+			X: float32(-massScale*sol.X) - float32(impulseScale*oldImpulse.X),
+			Y: float32(-massScale*sol.Y) - float32(impulseScale*oldImpulse.Y),
 		}
 		joint.linearImpulse = Vec2{X: oldImpulse.X + deltaImpulse.X, Y: oldImpulse.Y + deltaImpulse.Y}
 
@@ -1118,8 +1118,8 @@ func b3DrawWheelJoint(draw *DebugDraw, base *b3JointSim, transformA, transformB 
 		vertex1 := TransformWorldPoint(frame, Vec3{X: 0.0, Y: -radius * cs.Sine, Z: radius * cs.Cosine})
 
 		for index := 0; index < sliceCount; index++ {
-			cosine := delta.Cosine*cs.Cosine - delta.Sine*cs.Sine
-			sine := delta.Sine*cs.Cosine + delta.Cosine*cs.Sine
+			cosine := float32(delta.Cosine*cs.Cosine) - float32(delta.Sine*cs.Sine)
+			sine := float32(delta.Sine*cs.Cosine) + float32(delta.Cosine*cs.Sine)
 			cs.Cosine = cosine
 			cs.Sine = sine
 

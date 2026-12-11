@@ -64,15 +64,15 @@ func createFallingHinges(worldId WorldId) fallingHingeData {
 	xBase := -0.5 * dx * float32(columnCount-1.0)
 
 	for j := 0; j < columnCount; j++ {
-		x := xBase + float32(j)*dx
+		x := xBase + float32(float32(j)*dx)
 
 		prevBodyId := NullBodyId
 
 		for i := 0; i < rowCount; i++ {
 			bodyDef := DefaultBodyDef()
 			bodyDef.Type = DynamicBody
-			bodyDef.Position.X = x + offset*float32(i)
-			bodyDef.Position.Y = h + 2.0*h*float32(i)
+			bodyDef.Position.X = x + float32(offset*float32(i))
+			bodyDef.Position.Y = h + float32(2.0*h*float32(i))
 
 			angle := float32(0.1)
 			if (i & 1) == 0 {
@@ -676,7 +676,7 @@ func createMixedScene(workerCount int) WorldId {
 		for col := 0; col < 10-row; col++ {
 			bodyDef := DefaultBodyDef()
 			bodyDef.Type = DynamicBody
-			bodyDef.Position = Pos{-5.0 + float32(col)*1.05 + float32(row)*0.525, 0.5 + float32(row)*1.0, 0.0}
+			bodyDef.Position = Pos{-5.0 + float32(float32(col)*1.05) + float32(float32(row)*0.525), 0.5 + float32(row)*1.0, 0.0}
 			bodyId := CreateBody(worldId, &bodyDef)
 			CreateHullShape(bodyId, &boxDef, &box.Base)
 		}

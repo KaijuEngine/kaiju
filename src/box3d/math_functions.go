@@ -5,6 +5,10 @@ package box3d
 
 import "math"
 
+// Explicit float32 and float64 conversions on products round the result before
+// an addition or subtraction. Go otherwise permits a fused multiply-add, even
+// across assignments or inlined calls. The reference solver rounds twice.
+
 // Math constants matching include/box3d/math_functions.h and src/math_internal.h.
 const (
 	PI        float32 = 3.14159265359
@@ -173,7 +177,7 @@ func ClampFloat(a, lower, upper float32) float32 {
 }
 
 func LerpFloat(a, b, alpha float32) float32 {
-	return (1.0-alpha)*a + alpha*b
+	return float32((1.0-alpha)*a) + float32(alpha*b)
 }
 
 // Atan2 computes a deterministic approximate arctangent in [-pi, pi].
@@ -190,10 +194,10 @@ func Atan2(y, x float32) float32 {
 	s := a * a
 	c := s * a
 	q := s * s
-	r := float32(0.024840285)*q + float32(0.18681418)
-	t := float32(-0.094097948)*q - float32(0.33213072)
-	r = r*s + t
-	r = r*c + a
+	r := float32(float32(0.024840285)*q) + float32(0.18681418)
+	t := float32(float32(-0.094097948)*q) - float32(0.33213072)
+	r = float32(r*s) + t
+	r = float32(r*c) + a
 
 	if ay > ax {
 		r = float32(1.57079637) - r
@@ -220,26 +224,26 @@ func ComputeCosSin(radians float32) CosSin {
 	var c float32
 	if x < -0.5*PI {
 		y := x + PI
-		y2 := y * y
-		c = -(pi2 - 4.0*y2) / (pi2 + y2)
+		y2 := float32(y * y)
+		c = -(pi2 - float32(4.0*y2)) / (pi2 + y2)
 	} else if x > 0.5*PI {
 		y := x - PI
-		y2 := y * y
-		c = -(pi2 - 4.0*y2) / (pi2 + y2)
+		y2 := float32(y * y)
+		c = -(pi2 - float32(4.0*y2)) / (pi2 + y2)
 	} else {
-		y2 := x * x
-		c = (pi2 - 4.0*y2) / (pi2 + y2)
+		y2 := float32(x * x)
+		c = (pi2 - float32(4.0*y2)) / (pi2 + y2)
 	}
 
 	var s float32
 	if x < 0.0 {
 		y := x + PI
-		s = -16.0 * y * (PI - y) / (5.0*pi2 - 4.0*y*(PI-y))
+		s = -16.0 * y * (PI - y) / (5.0*pi2 - float32(4.0*y*(PI-y)))
 	} else {
-		s = 16.0 * x * (PI - x) / (5.0*pi2 - 4.0*x*(PI-x))
+		s = 16.0 * x * (PI - x) / (5.0*pi2 - float32(4.0*x*(PI-x)))
 	}
 
-	mag := b3Sqrtf(s*s + c*c)
+	mag := b3Sqrtf(float32(s*s) + float32(c*c))
 	invMag := float32(0.0)
 	if mag > 0.0 {
 		invMag = 1.0 / mag
@@ -252,11 +256,11 @@ func Cos(radians float32) float32 { return ComputeCosSin(radians).Cosine }
 
 func Add(a, b Vec3) Vec3           { return Vec3{a.X + b.X, a.Y + b.Y, a.Z + b.Z} }
 func Sub(a, b Vec3) Vec3           { return Vec3{a.X - b.X, a.Y - b.Y, a.Z - b.Z} }
-func Mul(a, b Vec3) Vec3           { return Vec3{a.X * b.X, a.Y * b.Y, a.Z * b.Z} }
-func Neg(a Vec3) Vec3              { return Vec3{-a.X, -a.Y, -a.Z} }
-func Dot(a, b Vec3) float32        { return a.X*b.X + a.Y*b.Y + a.Z*b.Z }
+func Mul(a, b Vec3) Vec3           { return Vec3{float32(a.X * b.X), float32(a.Y * b.Y), float32(a.Z * b.Z)} }
+func Neg(a Vec3) Vec3              { return Vec3{float32(-a.X), float32(-a.Y), float32(-a.Z)} }
+func Dot(a, b Vec3) float32        { return float32(a.X*b.X) + float32(a.Y*b.Y) + float32(a.Z*b.Z) }
 func Length(v Vec3) float32        { return b3Sqrtf(Dot(v, v)) }
-func LengthSquared(a Vec3) float32 { return a.X*a.X + a.Y*a.Y + a.Z*a.Z }
+func LengthSquared(a Vec3) float32 { return Dot(a, a) }
 
 func Distance(a, b Vec3) float32 {
 	dv := Vec3{b.X - a.X, b.Y - a.Y, b.Z - a.Z}
@@ -265,11 +269,11 @@ func Distance(a, b Vec3) float32 {
 
 func DistanceSquared(a, b Vec3) float32 {
 	dv := Vec3{b.X - a.X, b.Y - a.Y, b.Z - a.Z}
-	return dv.X*dv.X + dv.Y*dv.Y + dv.Z*dv.Z
+	return LengthSquared(dv)
 }
 
 func Normalize(a Vec3) Vec3 {
-	lengthSquared := a.X*a.X + a.Y*a.Y + a.Z*a.Z
+	lengthSquared := LengthSquared(a)
 	if lengthSquared > 1000.0*fltMin {
 		s := float32(1.0) / b3Sqrtf(lengthSquared)
 		return Vec3{s * a.X, s * a.Y, s * a.Z}
@@ -278,7 +282,7 @@ func Normalize(a Vec3) Vec3 {
 }
 
 func GetLengthAndNormalize(length *float32, a Vec3) Vec3 {
-	lengthSquared := a.X*a.X + a.Y*a.Y + a.Z*a.Z
+	lengthSquared := LengthSquared(a)
 	if lengthSquared > 1000.0*fltMin {
 		l := b3Sqrtf(lengthSquared)
 		*length = l
@@ -305,47 +309,47 @@ func IsNormalized(a Vec3) bool {
 }
 
 func MulAdd(a Vec3, s float32, b Vec3) Vec3 {
-	return Vec3{a.X + s*b.X, a.Y + s*b.Y, a.Z + s*b.Z}
+	return Vec3{a.X + float32(s*b.X), a.Y + float32(s*b.Y), a.Z + float32(s*b.Z)}
 }
 
 func MulSub(a Vec3, s float32, b Vec3) Vec3 {
-	return Vec3{a.X - s*b.X, a.Y - s*b.Y, a.Z - s*b.Z}
+	return Vec3{a.X - float32(s*b.X), a.Y - float32(s*b.Y), a.Z - float32(s*b.Z)}
 }
 
 func MulSV(s float32, a Vec3) Vec3 {
-	return Vec3{s * a.X, s * a.Y, s * a.Z}
+	return Vec3{float32(s * a.X), float32(s * a.Y), float32(s * a.Z)}
 }
 
 func Cross(a, b Vec3) Vec3 {
 	return Vec3{
-		X: a.Y*b.Z - a.Z*b.Y,
-		Y: a.Z*b.X - a.X*b.Z,
-		Z: a.X*b.Y - a.Y*b.X,
+		X: float32(a.Y*b.Z) - float32(a.Z*b.Y),
+		Y: float32(a.Z*b.X) - float32(a.X*b.Z),
+		Z: float32(a.X*b.Y) - float32(a.Y*b.X),
 	}
 }
 
 func Lerp(a, b Vec3, alpha float32) Vec3 {
 	b3Assert(0.0 <= alpha && alpha <= 1.0, "0 <= alpha <= 1")
 	return Vec3{
-		X: (1.0-alpha)*a.X + alpha*b.X,
-		Y: (1.0-alpha)*a.Y + alpha*b.Y,
-		Z: (1.0-alpha)*a.Z + alpha*b.Z,
+		X: float32((1.0-alpha)*a.X) + float32(alpha*b.X),
+		Y: float32((1.0-alpha)*a.Y) + float32(alpha*b.Y),
+		Z: float32((1.0-alpha)*a.Z) + float32(alpha*b.Z),
 	}
 }
 
 func Blend2(s float32, a Vec3, t float32, b Vec3) Vec3 {
 	return Vec3{
-		X: s*a.X + t*b.X,
-		Y: s*a.Y + t*b.Y,
-		Z: s*a.Z + t*b.Z,
+		X: float32(s*a.X) + float32(t*b.X),
+		Y: float32(s*a.Y) + float32(t*b.Y),
+		Z: float32(s*a.Z) + float32(t*b.Z),
 	}
 }
 
 func Blend3(s float32, a Vec3, t float32, b Vec3, u float32, c Vec3) Vec3 {
 	return Vec3{
-		X: s*a.X + t*b.X + u*c.X,
-		Y: s*a.Y + t*b.Y + u*c.Y,
-		Z: s*a.Z + t*b.Z + u*c.Z,
+		X: float32(s*a.X) + float32(t*b.X) + float32(u*c.X),
+		Y: float32(s*a.Y) + float32(t*b.Y) + float32(u*c.Y),
+		Z: float32(s*a.Z) + float32(t*b.Z) + float32(u*c.Z),
 	}
 }
 
@@ -390,7 +394,7 @@ func SafeScale(a Vec3) Vec3 {
 }
 
 func IsNormalizedQuat(q Quat) bool {
-	qq := q.V.X*q.V.X + q.V.Y*q.V.Y + q.V.Z*q.V.Z + q.S*q.S
+	qq := float32(q.V.X*q.V.X) + float32(q.V.Y*q.V.Y) + float32(q.V.Z*q.V.Z) + float32(q.S*q.S)
 	return 1.0-20.0*fltEps < qq && qq < 1.0+20.0*fltEps
 }
 
@@ -409,21 +413,21 @@ func InvRotateVector(q Quat, v Vec3) Vec3 {
 }
 
 func DotQuat(a, b Quat) float32 {
-	return a.V.X*b.V.X + a.V.Y*b.V.Y + a.V.Z*b.V.Z + a.S*b.S
+	return Dot(a.V, b.V) + float32(a.S*b.S)
 }
 
 func MulQuat(q1, q2 Quat) Quat {
 	t1 := Cross(q1.V, q2.V)
 	t2 := MulAdd(t1, q1.S, q2.V)
 	t3 := MulAdd(t2, q2.S, q1.V)
-	return Quat{V: t3, S: q1.S*q2.S - Dot(q1.V, q2.V)}
+	return Quat{V: t3, S: float32(q1.S*q2.S) - Dot(q1.V, q2.V)}
 }
 
 func InvMulQuat(q1, q2 Quat) Quat {
 	t1 := Cross(q2.V, q1.V)
 	t2 := MulAdd(t1, q1.S, q2.V)
 	t3 := MulSub(t2, q2.S, q1.V)
-	return Quat{V: t3, S: q1.S*q2.S + Dot(q1.V, q2.V)}
+	return Quat{V: t3, S: float32(q1.S*q2.S) + Dot(q1.V, q2.V)}
 }
 
 func Conjugate(q Quat) Quat {
@@ -450,7 +454,7 @@ func MakeQuatFromAxisAngle(axis Vec3, radians float32) Quat {
 }
 
 func GetAxisAngle(radians *float32, q Quat) Vec3 {
-	length := b3Sqrtf(q.V.X*q.V.X + q.V.Y*q.V.Y + q.V.Z*q.V.Z)
+	length := Length(q.V)
 	*radians = 2.0 * Atan2(length, q.S)
 	if length > 0.0 {
 		invLength := float32(1.0) / length
@@ -460,7 +464,7 @@ func GetAxisAngle(radians *float32, q Quat) Vec3 {
 }
 
 func GetQuatAngle(q Quat) float32 {
-	length := b3Sqrtf(q.V.X*q.V.X + q.V.Y*q.V.Y + q.V.Z*q.V.Z)
+	length := Length(q.V)
 	return 2.0 * Atan2(length, q.S)
 }
 
@@ -529,8 +533,8 @@ func GetTwistAngle(q Quat) float32 {
 }
 
 func GetSwingAngle(q Quat) float32 {
-	x := b3Sqrtf(q.V.Z*q.V.Z + q.S*q.S)
-	y := b3Sqrtf(q.V.X*q.V.X + q.V.Y*q.V.Y)
+	x := b3Sqrtf(float32(q.V.Z*q.V.Z) + float32(q.S*q.S))
+	y := b3Sqrtf(float32(q.V.X*q.V.X) + float32(q.V.Y*q.V.Y))
 	swing := 2.0 * Atan2(y, x)
 	b3Assert(0.0 <= swing && swing <= PI, "0 <= swing <= PI")
 	return swing
@@ -543,7 +547,7 @@ func NLerp(q1, q2 Quat, alpha float32) Quat {
 	}
 	q := Quat{
 		V: Lerp(q1.V, q2.V, alpha),
-		S: (1.0-alpha)*q1.S + alpha*q2.S,
+		S: float32((1.0-alpha)*q1.S) + float32(alpha*q2.S),
 	}
 	return NormalizeQuat(q)
 }
@@ -577,19 +581,23 @@ func InvTransformPoint(t Transform, v Vec3) Vec3 {
 	return InvRotateVector(t.Q, Sub(v, t.P))
 }
 
-func ToPos(v Vec3) Pos                                               { return v }
-func ToVec3(p Pos) Vec3                                              { return p }
-func RoundDownFloat(x float64) float32                               { return float32(x) }
-func RoundUpFloat(x float64) float32                                 { return float32(x) }
-func SubPos(a, b Pos) Vec3                                           { return Vec3{a.X - b.X, a.Y - b.Y, a.Z - b.Z} }
-func OffsetPos(p Pos, d Vec3) Pos                                    { return Pos{p.X + d.X, p.Y + d.Y, p.Z + d.Z} }
-func LerpPosition(a, b Pos, t float32) Pos                           { return Pos{(1.0-t)*a.X + t*b.X, (1.0-t)*a.Y + t*b.Y, (1.0-t)*a.Z + t*b.Z} }
-func TransformWorldPoint(t WorldTransform, p Vec3) Pos               { return TransformPoint(t, p) }
-func InvTransformWorldPoint(t WorldTransform, p Pos) Vec3            { return InvTransformPoint(t, p) }
+func ToPos(v Vec3) Pos                 { return v }
+func ToVec3(p Pos) Vec3                { return p }
+func RoundDownFloat(x float64) float32 { return float32(x) }
+func RoundUpFloat(x float64) float32   { return float32(x) }
+func SubPos(a, b Pos) Vec3             { return Vec3{a.X - b.X, a.Y - b.Y, a.Z - b.Z} }
+func OffsetPos(p Pos, d Vec3) Pos      { return Pos{p.X + d.X, p.Y + d.Y, p.Z + d.Z} }
+func LerpPosition(a, b Pos, t float32) Pos {
+	return Pos{float32((1.0-t)*a.X) + float32(t*b.X), float32((1.0-t)*a.Y) + float32(t*b.Y), float32((1.0-t)*a.Z) + float32(t*b.Z)}
+}
+func TransformWorldPoint(t WorldTransform, p Vec3) Pos                { return TransformPoint(t, p) }
+func InvTransformWorldPoint(t WorldTransform, p Pos) Vec3             { return InvTransformPoint(t, p) }
 func MulWorldTransforms(a WorldTransform, b Transform) WorldTransform { return MulTransforms(a, b) }
-func InvMulWorldTransforms(a, b WorldTransform) Transform            { return InvMulTransforms(a, b) }
-func ToRelativeTransform(t WorldTransform, base Pos) Transform       { return Transform{P: SubPos(t.P, base), Q: t.Q} }
-func MakeWorldTransform(t Transform) WorldTransform                  { return t }
+func InvMulWorldTransforms(a, b WorldTransform) Transform             { return InvMulTransforms(a, b) }
+func ToRelativeTransform(t WorldTransform, base Pos) Transform {
+	return Transform{P: SubPos(t.P, base), Q: t.Q}
+}
+func MakeWorldTransform(t Transform) WorldTransform { return t }
 
 func OffsetAABB(localBox AABB, origin Pos) AABB {
 	return AABB{
@@ -604,9 +612,9 @@ func Det(m Matrix3) float32 {
 
 func MulMV(m Matrix3, a Vec3) Vec3 {
 	return Vec3{
-		X: m.CX.X*a.X + m.CY.X*a.Y + m.CZ.X*a.Z,
-		Y: m.CX.Y*a.X + m.CY.Y*a.Y + m.CZ.Y*a.Z,
-		Z: m.CX.Z*a.X + m.CY.Z*a.Y + m.CZ.Z*a.Z,
+		X: float32(m.CX.X*a.X) + float32(m.CY.X*a.Y) + float32(m.CZ.X*a.Z),
+		Y: float32(m.CX.Y*a.X) + float32(m.CY.Y*a.Y) + float32(m.CZ.Y*a.Z),
+		Z: float32(m.CX.Z*a.X) + float32(m.CY.Z*a.Y) + float32(m.CZ.Z*a.Z),
 	}
 }
 
@@ -712,15 +720,15 @@ func AbsMatrix3(m Matrix3) Matrix3 {
 }
 
 func MakeMatrixFromQuat(q Quat) Matrix3 {
-	xx := q.V.X * q.V.X
-	yy := q.V.Y * q.V.Y
-	zz := q.V.Z * q.V.Z
-	xy := q.V.X * q.V.Y
-	xz := q.V.X * q.V.Z
-	xw := q.V.X * q.S
-	yz := q.V.Y * q.V.Z
-	yw := q.V.Y * q.S
-	zw := q.V.Z * q.S
+	xx := float32(q.V.X * q.V.X)
+	yy := float32(q.V.Y * q.V.Y)
+	zz := float32(q.V.Z * q.V.Z)
+	xy := float32(q.V.X * q.V.Y)
+	xz := float32(q.V.X * q.V.Z)
+	xw := float32(q.V.X * q.S)
+	yz := float32(q.V.Y * q.V.Z)
+	yw := float32(q.V.Y * q.S)
+	zw := float32(q.V.Z * q.S)
 	return Matrix3{
 		CX: Vec3{1.0 - 2.0*(yy+zz), 2.0 * (xy + zw), 2.0 * (xz - yw)},
 		CY: Vec3{2.0 * (xy - zw), 1.0 - 2.0*(xx+zz), 2.0 * (yz + xw)},
@@ -729,9 +737,10 @@ func MakeMatrixFromQuat(q Quat) Matrix3 {
 }
 
 func Steiner(mass float32, origin Vec3) Matrix3 {
-	ixx := mass * (origin.Y*origin.Y + origin.Z*origin.Z)
-	iyy := mass * (origin.X*origin.X + origin.Z*origin.Z)
-	izz := mass * (origin.X*origin.X + origin.Y*origin.Y)
+	squared := Mul(origin, origin)
+	ixx := mass * (squared.Y + squared.Z)
+	iyy := mass * (squared.X + squared.Z)
+	izz := mass * (squared.X + squared.Y)
 	ixy := -mass * origin.X * origin.Y
 	ixz := -mass * origin.X * origin.Z
 	iyz := -mass * origin.Y * origin.Z
@@ -770,7 +779,7 @@ func AABBContains(a, b AABB) bool {
 
 func AABBArea(a AABB) float32 {
 	delta := Sub(a.UpperBound, a.LowerBound)
-	return 2.0 * (delta.X*delta.Y + delta.Y*delta.Z + delta.Z*delta.X)
+	return 2.0 * (float32(delta.X*delta.Y) + float32(delta.Y*delta.Z) + float32(delta.Z*delta.X))
 }
 
 func AABBCenter(a AABB) Vec3 {
@@ -823,7 +832,7 @@ func ClosestPointToAABB(point Vec3, a AABB) Vec3 {
 func SpringDamper(hertz, dampingRatio, position, velocity, timeStep float32) float32 {
 	omega := 2.0 * PI * hertz
 	omegaH := omega * timeStep
-	return (velocity - omega*omegaH*position) / (1.0 + 2.0*dampingRatio*omegaH + omegaH*omegaH)
+	return (velocity - float32(omega*omegaH*position)) / (1.0 + float32(2.0*dampingRatio*omegaH) + float32(omegaH*omegaH))
 }
 
 func LineDistance(p1, d1, p2, d2 Vec3) SegmentDistanceResult {
@@ -837,7 +846,7 @@ func LineDistance(p1, d1, p2, d2 Vec3) SegmentDistanceResult {
 	b1 := -Dot(d1, w)
 	b2 := -Dot(d2, w)
 
-	det := a11*a22 - a12*a21
+	det := float32(a11*a22) - float32(a12*a21)
 	if det*det < 1000.0*fltMin {
 		s1 := Dot(Sub(p2, p1), d1) / Dot(d1, d1)
 		s2 := float32(0.0)
@@ -848,8 +857,8 @@ func LineDistance(p1, d1, p2, d2 Vec3) SegmentDistanceResult {
 		return result
 	}
 
-	s1 := (a22*b1 - a12*b2) / det
-	s2 := (a11*b2 - a21*b1) / det
+	s1 := (float32(a22*b1) - float32(a12*b2)) / det
+	s2 := (float32(a11*b2) - float32(a21*b1)) / det
 	result.Point1 = MulAdd(p1, s1, d1)
 	result.Fraction1 = s1
 	result.Point2 = MulAdd(p2, s2, d2)
@@ -893,12 +902,12 @@ func SegmentDistance(p1, q1, p2, q2 Vec3) SegmentDistanceResult {
 		return result
 	}
 
-	denom := a*e - b*b
+	denom := float32(a*e) - float32(b*b)
 	var s1 float32
 	if denom > 1000.0*fltMin {
-		s1 = ClampFloat((b*f-c*e)/denom, 0.0, 1.0)
+		s1 = ClampFloat((float32(b*f)-float32(c*e))/denom, 0.0, 1.0)
 	}
-	s2 := (b*s1 + f) / e
+	s2 := (float32(b*s1) + f) / e
 
 	if s2 < 0.0 {
 		s1 = ClampFloat(-c/a, 0.0, 1.0)
@@ -1013,7 +1022,7 @@ func b3ClosestPointOnTriangle(a, b, c, p Vec3) b3TrianglePoint {
 		return b3TrianglePoint{Point: b, Feature: FeatureVertex2}
 	}
 
-	vc := d1*d4 - d3*d2
+	vc := float32(d1*d4) - float32(d3*d2)
 	if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
 		t := d1 / (d1 - d3)
 		return b3TrianglePoint{Point: MulAdd(a, t, ab), Feature: FeatureEdge1}
@@ -1026,13 +1035,13 @@ func b3ClosestPointOnTriangle(a, b, c, p Vec3) b3TrianglePoint {
 		return b3TrianglePoint{Point: c, Feature: FeatureVertex3}
 	}
 
-	vb := d5*d2 - d1*d6
+	vb := float32(d5*d2) - float32(d1*d6)
 	if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
 		t := d2 / (d2 - d6)
 		return b3TrianglePoint{Point: MulAdd(a, t, ac), Feature: FeatureEdge3}
 	}
 
-	va := d3*d6 - d5*d4
+	va := float32(d3*d6) - float32(d5*d4)
 	if va <= 0.0 && d4 >= d3 && d5 >= d6 {
 		bc := Sub(c, b)
 		t := (d4 - d3) / ((d4 - d3) + (d5 - d6))
@@ -1052,16 +1061,17 @@ func b3SphereInertia(mass, radius float32) Matrix3 {
 }
 
 func b3CylinderInertia(mass, radius, height float32) Matrix3 {
-	ixx := mass * (3*radius*radius + height*height) / 12.0
+	ixx := mass * (float32(3*radius*radius) + float32(height*height)) / 12.0
 	iyy := 0.5 * mass * radius * radius
 	return b3MakeDiagonalMatrix(ixx, iyy, ixx)
 }
 
 func b3BoxInertia(mass float32, minV, maxV Vec3) Matrix3 {
 	delta := Sub(maxV, minV)
-	ixx := mass * (delta.Y*delta.Y + delta.Z*delta.Z) / 12.0
-	iyy := mass * (delta.X*delta.X + delta.Z*delta.Z) / 12.0
-	izz := mass * (delta.X*delta.X + delta.Y*delta.Y) / 12.0
+	squared := Mul(delta, delta)
+	ixx := mass * (squared.Y + squared.Z) / 12.0
+	iyy := mass * (squared.X + squared.Z) / 12.0
+	izz := mass * (squared.X + squared.Y) / 12.0
 	return b3MakeDiagonalMatrix(ixx, iyy, izz)
 }
 
@@ -1077,26 +1087,30 @@ func b3CeilingPow2(numerator, denominator, exponent int) int {
 	return (numerator + denominator - 1) >> exponent
 }
 
-func b3Dot2(v1, v2 Vec2) float32             { return v1.X*v2.X + v1.Y*v2.Y }
-func b3Length2(v Vec2) float32               { return b3Sqrtf(b3Dot2(v, v)) }
-func b3LengthSquared2(v Vec2) float32        { return b3Dot2(v, v) }
-func b3MinVec2(v1, v2 Vec2) Vec2             { return Vec2{MinFloat(v1.X, v2.X), MinFloat(v1.Y, v2.Y)} }
-func b3MaxVec2(v1, v2 Vec2) Vec2             { return Vec2{MaxFloat(v1.X, v2.X), MaxFloat(v1.Y, v2.Y)} }
-func b3Add2(a, b Vec2) Vec2                  { return Vec2{a.X + b.X, a.Y + b.Y} }
-func b3Sub2(a, b Vec2) Vec2                  { return Vec2{a.X - b.X, a.Y - b.Y} }
-func b3Neg2(v Vec2) Vec2                     { return Vec2{-v.X, -v.Y} }
-func b3MulSV2(s float32, v Vec2) Vec2        { return Vec2{s * v.X, s * v.Y} }
-func b3MulAdd2(a Vec2, s float32, b Vec2) Vec2 { return Vec2{a.X + s*b.X, a.Y + s*b.Y} }
-func b3MulSub2(a Vec2, s float32, b Vec2) Vec2 { return Vec2{a.X - s*b.X, a.Y - s*b.Y} }
-func b3Cross2(a, b Vec2) float32             { return a.X*b.Y - a.Y*b.X }
+func b3Dot2(v1, v2 Vec2) float32      { return float32(v1.X*v2.X) + float32(v1.Y*v2.Y) }
+func b3Length2(v Vec2) float32        { return b3Sqrtf(b3Dot2(v, v)) }
+func b3LengthSquared2(v Vec2) float32 { return b3Dot2(v, v) }
+func b3MinVec2(v1, v2 Vec2) Vec2      { return Vec2{MinFloat(v1.X, v2.X), MinFloat(v1.Y, v2.Y)} }
+func b3MaxVec2(v1, v2 Vec2) Vec2      { return Vec2{MaxFloat(v1.X, v2.X), MaxFloat(v1.Y, v2.Y)} }
+func b3Add2(a, b Vec2) Vec2           { return Vec2{a.X + b.X, a.Y + b.Y} }
+func b3Sub2(a, b Vec2) Vec2           { return Vec2{a.X - b.X, a.Y - b.Y} }
+func b3Neg2(v Vec2) Vec2              { return Vec2{-v.X, -v.Y} }
+func b3MulSV2(s float32, v Vec2) Vec2 { return Vec2{float32(s * v.X), float32(s * v.Y)} }
+func b3MulAdd2(a Vec2, s float32, b Vec2) Vec2 {
+	return Vec2{a.X + float32(s*b.X), a.Y + float32(s*b.Y)}
+}
+func b3MulSub2(a Vec2, s float32, b Vec2) Vec2 {
+	return Vec2{a.X - float32(s*b.X), a.Y - float32(s*b.Y)}
+}
+func b3Cross2(a, b Vec2) float32 { return float32(a.X*b.Y) - float32(a.Y*b.X) }
 func b3DistanceSquared2(a, b Vec2) float32 {
 	dx := b.X - a.X
 	dy := b.Y - a.Y
-	return dx*dx + dy*dy
+	return float32(dx*dx) + float32(dy*dy)
 }
 
 func b3MulMV2(m b3Matrix2, a Vec2) Vec2 {
-	return Vec2{m.CX.X*a.X + m.CY.X*a.Y, m.CX.Y*a.X + m.CY.Y*a.Y}
+	return Vec2{float32(m.CX.X*a.X) + float32(m.CY.X*a.Y), float32(m.CX.Y*a.X) + float32(m.CY.Y*a.Y)}
 }
 
 func b3MulMM2(m1, m2 b3Matrix2) b3Matrix2 {
@@ -1104,7 +1118,7 @@ func b3MulMM2(m1, m2 b3Matrix2) b3Matrix2 {
 }
 
 func b3Det2(m b3Matrix2) float32 {
-	return m.CX.X*m.CY.Y - m.CX.Y*m.CY.X
+	return float32(m.CX.X*m.CY.Y) - float32(m.CX.Y*m.CY.X)
 }
 
 func b3Invert2(m b3Matrix2) b3Matrix2 {
@@ -1124,8 +1138,8 @@ func b3Solve2(m b3Matrix2, b Vec2) Vec2 {
 	if det > 1000.0*fltMin {
 		invDet := float32(1.0) / det
 		return Vec2{
-			X: invDet*m.CY.Y*b.X - invDet*m.CY.X*b.Y,
-			Y: -invDet*m.CX.Y*b.X + invDet*m.CX.X*b.Y,
+			X: float32(invDet*m.CY.Y*b.X) - float32(invDet*m.CY.X*b.Y),
+			Y: float32(-invDet*m.CX.Y*b.X) + float32(invDet*m.CX.X*b.Y),
 		}
 	}
 	return Vec2{}
@@ -1144,14 +1158,14 @@ func b3ArbitraryPerp(v Vec3) Vec3 {
 	var p Vec3
 	if v.X < -0.5 || 0.5 < v.X {
 		a, b := float32(0.67), float32(-0.42)
-		p = Vec3{a*v.Y + b*v.Z, -a * v.X, -b * v.X}
+		p = Vec3{float32(a*v.Y) + float32(b*v.Z), -a * v.X, -b * v.X}
 	} else if v.Y < -0.5 || 0.5 < v.Y {
 		a, c := float32(0.67), float32(-0.42)
-		p = Vec3{a * v.Y, -a*v.X + c*v.Z, -c * v.Y}
+		p = Vec3{a * v.Y, float32(-a*v.X) + float32(c*v.Z), -c * v.Y}
 	} else {
 		b3Validate(v.Z < -0.5 || 0.5 < v.Z, "unit vector")
 		a, b := float32(0.67), float32(-0.42)
-		p = Vec3{a * v.Z, b * v.Z, -a*v.X - b*v.Y}
+		p = Vec3{a * v.Z, b * v.Z, float32(-a*v.X) - float32(b*v.Y)}
 	}
 	return Normalize(p)
 }
@@ -1187,11 +1201,11 @@ func b3DeltaQuatToRotation(q, target Quat) Vec3 {
 
 func b3ScalarTripleProduct(a, b, c Vec3) float32 {
 	d := Vec3{
-		X: b.Y*c.Z - b.Z*c.Y,
-		Y: b.Z*c.X - b.X*c.Z,
-		Z: b.X*c.Y - b.Y*c.X,
+		X: float32(b.Y*c.Z) - float32(b.Z*c.Y),
+		Y: float32(b.Z*c.X) - float32(b.X*c.Z),
+		Z: float32(b.X*c.Y) - float32(b.Y*c.X),
 	}
-	return a.X*d.X + a.Y*d.Y + a.Z*d.Z
+	return float32(a.X*d.X) + float32(a.Y*d.Y) + float32(a.Z*d.Z)
 }
 
 func b3GetByIndex(v Vec3, index int) float32 {
@@ -1225,17 +1239,17 @@ func b3MaxElementIndex(v Vec3) int { return b3MajorAxis(v) }
 
 func b3Blend3(s float32, a Vec3, t float32, b Vec3, u float32, c Vec3) Vec3 {
 	return Vec3{
-		X: s*a.X + t*b.X + u*c.X,
-		Y: s*a.Y + t*b.Y + u*c.Y,
-		Z: s*a.Z + t*b.Z + u*c.Z,
+		X: float32(s*a.X) + float32(t*b.X) + float32(u*c.X),
+		Y: float32(s*a.Y) + float32(t*b.Y) + float32(u*c.Y),
+		Z: float32(s*a.Z) + float32(t*b.Z) + float32(u*c.Z),
 	}
 }
 
 func b3ModifiedCross(a, b Vec3) Vec3 {
 	return Vec3{
-		X: a.Y*b.Z + a.Z*b.Y,
-		Y: a.Z*b.X + a.X*b.Z,
-		Z: a.X*b.Y + a.Y*b.X,
+		X: float32(a.Y*b.Z) + float32(a.Z*b.Y),
+		Y: float32(a.Z*b.X) + float32(a.X*b.Z),
+		Z: float32(a.X*b.Y) + float32(a.Y*b.X),
 	}
 }
 

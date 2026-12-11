@@ -79,8 +79,8 @@ func TireJointGetBrakeForce(jointId JointId) float32 {
 // when lean is zero.
 func b3GetTireContactRadius(joint *b3TireJoint, normal, axle Vec3) float32 {
 	lean := Dot(normal, axle)
-	upright := b3Sqrtf(MaxFloat(0.0, 1.0-lean*lean))
-	return (joint.radius-joint.halfWidth)*upright + joint.halfWidth
+	upright := b3Sqrtf(MaxFloat(0.0, 1.0-float32(lean*lean)))
+	return float32((joint.radius-joint.halfWidth)*upright) + joint.halfWidth
 }
 
 func b3ComputeTireSuspensionLength(base *b3JointSim, transformA, transformB WorldTransform) float32 {
@@ -341,7 +341,7 @@ func b3SolveTireJoint(base *b3JointSim, context *b3StepContext, useBias bool) {
 		newImpulse := float32(0.0)
 
 		if joint.hertz > 0.0 && length <= joint.maxLength {
-			c := clearance - joint.restLength*joint.cosine
+			c := clearance - float32(joint.restLength*joint.cosine)
 			vn := Dot(Sub(Add(vB, Cross(wB, anchorB)), Add(vA, Cross(wA, anchorA))), normal)
 
 			// Used different softness for compression and extension. Lower damping on compression to smooth the ride.
@@ -349,7 +349,7 @@ func b3SolveTireJoint(base *b3JointSim, context *b3StepContext, useBias bool) {
 			if vn < 0.0 {
 				softness = joint.bumpSoftness
 			}
-			impulse := -softness.massScale*joint.normalMass*(vn+softness.biasRate*c) - softness.impulseScale*oldImpulse
+			impulse := float32(-softness.massScale*joint.normalMass*(vn+float32(softness.biasRate*c))) - float32(softness.impulseScale*oldImpulse)
 			maxImpulse := context.h * joint.maxSuspensionForce
 			newImpulse = ClampFloat(oldImpulse+impulse, 0.0, maxImpulse)
 		}
@@ -391,7 +391,7 @@ func b3SolveTireJoint(base *b3JointSim, context *b3StepContext, useBias bool) {
 		}
 
 		vn := Dot(Sub(Add(vB, Cross(wB, anchorB)), Add(vA, Cross(wA, anchorA))), normal)
-		impulse := -joint.normalMass*(massScale*vn+bias) - impulseScale*joint.stopImpulse
+		impulse := float32(-joint.normalMass*(float32(massScale*vn)+bias)) - float32(impulseScale*joint.stopImpulse)
 		newImpulse := float32(0.0)
 		if active {
 			newImpulse = MaxFloat(joint.stopImpulse+impulse, 0.0)
@@ -416,11 +416,11 @@ func b3SolveTireJoint(base *b3JointSim, context *b3StepContext, useBias bool) {
 		normalImpulse := joint.suspensionImpulse + joint.stopImpulse
 
 		dv := Sub(Add(vB, Cross(wB, frictionAnchorB)), Add(vA, Cross(wA, anchorA)))
-		lateralImpulse := joint.lateralImpulse - joint.lateralMass*Dot(dv, lateral)
-		rollingImpulse := joint.rollingImpulse - joint.rollingMass*Dot(dv, rolling)
+		lateralImpulse := joint.lateralImpulse - float32(joint.lateralMass*Dot(dv, lateral))
+		rollingImpulse := joint.rollingImpulse - float32(joint.rollingMass*Dot(dv, rolling))
 
 		// Braking.
-		maxBrakeImpulse := context.h*joint.brakeForce + joint.rollingResistance*normalImpulse
+		maxBrakeImpulse := float32(context.h*joint.brakeForce) + float32(joint.rollingResistance*normalImpulse)
 		rollingImpulse = ClampFloat(rollingImpulse, -maxBrakeImpulse, maxBrakeImpulse)
 
 		// Lateral and longitudinal friction. Restricted to an ellipse.
@@ -430,7 +430,7 @@ func b3SolveTireJoint(base *b3JointSim, context *b3StepContext, useBias bool) {
 		if maxLateral > 0.0 && maxRolling > 0.0 {
 			x := lateralImpulse / maxLateral
 			y := rollingImpulse / maxRolling
-			s2 := x*x + y*y
+			s2 := float32(x*x) + float32(y*y)
 			if s2 > 1.0 {
 				s := float32(1.0) / b3Sqrtf(s2)
 				lateralImpulse *= s

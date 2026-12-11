@@ -3,7 +3,7 @@
 //
 // ARM64 NEON 3-vector (b3V32) geometry kernels matching src/simd_neon.h and src/simd.c.
 
-//go:build arm64
+//go:build arm64 && go1.27
 
 #include "textflag.h"
 
@@ -382,7 +382,7 @@ TEXT ·b3IntersectRayTriangleAsm(SB), NOSPLIT, $0-44
 	CROSSV(V5, V6, V7, V8, V9, V10, V20, V21)
 
 	DOT3V(V7, V1, V8, V9, V10)
-	VFCMGE V8.S4, V15.S4, V9.S4   // 0 >= denom
+	VFCMGE V15.S4, V8.S4, V9.S4   // denom >= 0: back-facing or parallel
 	VMOV   V9.D[0], R6
 	VMOV   V9.D[1], R7
 	MOVWU  R7, R7

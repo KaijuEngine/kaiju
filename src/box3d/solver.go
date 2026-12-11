@@ -44,8 +44,8 @@ func b3IntegrateVelocitiesTask(block b3SolverBlock, context *b3StepContext) {
 		// v2 = exp(-c * dt) * v1
 		// Pade approximation:
 		// v2 = v1 * 1 / (1 + c * dt)
-		linearDamping := float32(1.0) / (1.0 + h*sim.linearDamping)
-		angularDamping := float32(1.0) / (1.0 + h*sim.angularDamping)
+		linearDamping := float32(1.0) / (1.0 + float32(h*sim.linearDamping))
+		angularDamping := float32(1.0) / (1.0 + float32(h*sim.angularDamping))
 
 		// Gravity scale will be zero for kinematic bodies
 		gravityScale := float32(0.0)
@@ -82,42 +82,27 @@ func b3IntegrateVelocitiesTask(block b3SolverBlock, context *b3StepContext) {
 			i12 := sim.inertia.CZ.Y
 			i22 := sim.inertia.CZ.Z
 
+			inertia := Matrix3{
+				CX: Vec3{i00, i01, i02}, CY: Vec3{i01, i11, i12}, CZ: Vec3{i02, i12, i22},
+			}
 			for gyroIteration := 0; gyroIteration < GyroscopicIterations; gyroIteration++ {
-				w1 := omega2.X
-				w2 := omega2.Y
-				w3 := omega2.Z
+				Iw := MulMV(inertia, omega2)
+				b := MulAdd(MulMV(inertia, Sub(omega2, omega1)), h, Cross(omega2, Iw))
 
-				// Iw = I * omega2 (shared between residual and Jacobian)
-				Iw1 := i00*w1 + i01*w2 + i02*w3
-				Iw2 := i01*w1 + i11*w2 + i12*w3
-				Iw3 := i02*w1 + i12*w2 + i22*w3
-
-				// Residual: b = I * (omega2 - omega1) + h * cross(omega2, I * omega2)
-				dw := Sub(omega2, omega1)
-				b := Vec3{
-					X: i00*dw.X + i01*dw.Y + i02*dw.Z + h*(w2*Iw3-w3*Iw2),
-					Y: i01*dw.X + i11*dw.Y + i12*dw.Z + h*(w3*Iw1-w1*Iw3),
-					Z: i02*dw.X + i12*dw.Y + i22*dw.Z + h*(w1*Iw2-w2*Iw1),
-				}
-
-				// Jacobian J = I + h * (skew(omega2) * I - skew(I * omega2))
-				// Doubled inertia terms above fold into Iw, e.g. row 2 col 1: i00*w3 - i02*w1 - Iw3.
+				// J = I + h * (skew(omega2) * I - skew(Iw)).
+				cx := Cross(omega2, inertia.CX)
+				cy := Cross(omega2, inertia.CY)
+				cz := Cross(omega2, inertia.CZ)
+				cx.Y -= Iw.Z
+				cx.Z += Iw.Y
+				cy.X += Iw.Z
+				cy.Z -= Iw.X
+				cz.X -= Iw.Y
+				cz.Y += Iw.X
 				J := Matrix3{
-					CX: Vec3{
-						X: i00 + h*(w2*i02-w3*i01),
-						Y: i01 + h*(w3*i00-w1*i02-Iw3),
-						Z: i02 + h*(w1*i01-w2*i00+Iw2),
-					},
-					CY: Vec3{
-						X: i01 + h*(w2*i12-w3*i11+Iw3),
-						Y: i11 + h*(w3*i01-w1*i12),
-						Z: i12 + h*(w1*i11-w2*i01-Iw1),
-					},
-					CZ: Vec3{
-						X: i02 + h*(w2*i22-w3*i12-Iw2),
-						Y: i12 + h*(w3*i02-w1*i22+Iw1),
-						Z: i22 + h*(w1*i12-w2*i02),
-					},
+					CX: MulAdd(inertia.CX, h, cx),
+					CY: MulAdd(inertia.CY, h, cy),
+					CZ: MulAdd(inertia.CZ, h, cz),
 				}
 
 				omega2 = Sub(omega2, Solve3(J, b))
@@ -374,7 +359,7 @@ func b3IsShapeFast(shape *b3Shape, centroid1, centroid2 Vec3, rotationChord, saf
 		radius = shape.sphere.Radius
 
 	case CapsuleShape:
-		radius = 0.5*Distance(shape.capsule.Center1, shape.capsule.Center2) + shape.capsule.Radius
+		radius = float32(0.5*Distance(shape.capsule.Center1, shape.capsule.Center2)) + shape.capsule.Radius
 
 	case HullShape:
 		farthestPoint := b3FarthestPointOnAABB(shape.hull.AABB, shape.localCentroid)
@@ -385,7 +370,7 @@ func b3IsShapeFast(shape *b3Shape, centroid1, centroid2 Vec3, rotationChord, saf
 	}
 
 	minExtent := b3ComputeShapeMinExtent(shape, shape.localCentroid)
-	maxMotion := Distance(centroid1, centroid2) + rotationChord*radius
+	maxMotion := Distance(centroid1, centroid2) + float32(rotationChord*radius)
 	return maxMotion > safetyFactor*minExtent
 }
 

@@ -1088,9 +1088,9 @@ func b3StoreConstraintImpulsesW4(c *b3ContactConstraintWideW4, manifolds []b3Con
 			f1 := b3LaneW4(cm.frictionImpulse.X, lane)
 			f2 := b3LaneW4(cm.frictionImpulse.Y, lane)
 			m.FrictionImpulse = Vec3{
-				X: f1*b3LaneW4(cm.tangent1.X, lane) + f2*b3LaneW4(cm.tangent2.X, lane),
-				Y: f1*b3LaneW4(cm.tangent1.Y, lane) + f2*b3LaneW4(cm.tangent2.Y, lane),
-				Z: f1*b3LaneW4(cm.tangent1.Z, lane) + f2*b3LaneW4(cm.tangent2.Z, lane),
+				X: float32(f1*b3LaneW4(cm.tangent1.X, lane)) + float32(f2*b3LaneW4(cm.tangent2.X, lane)),
+				Y: float32(f1*b3LaneW4(cm.tangent1.Y, lane)) + float32(f2*b3LaneW4(cm.tangent2.Y, lane)),
+				Z: float32(f1*b3LaneW4(cm.tangent1.Z, lane)) + float32(f2*b3LaneW4(cm.tangent2.Z, lane)),
 			}
 			m.TwistImpulse = b3LaneW4(cm.twistImpulse, lane)
 			m.RollingImpulse = Vec3{

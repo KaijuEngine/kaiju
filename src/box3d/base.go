@@ -74,7 +74,7 @@ func Huge() float32 {
 
 // LinearSlop returns the small collision and constraint tolerance in length units.
 func LinearSlop() float32 {
-	return 0.005 * b3LengthUnitsPerMeter
+	return float32(0.005 * b3LengthUnitsPerMeter)
 }
 
 // MinCapsuleLength returns the minimum length of a capsule.
@@ -89,7 +89,7 @@ func OverlapSlop() float32 {
 
 // SpeculativeDistance returns the speculative collision distance.
 func SpeculativeDistance() float32 {
-	return 4.0 * LinearSlop()
+	return float32(4.0 * LinearSlop())
 }
 
 // MeshRestOffset returns the mesh contact rest offset.
@@ -104,7 +104,7 @@ func ContactRecycleDistance() float32 {
 
 // MaxAABBMargin returns the maximum AABB fattening margin.
 func MaxAABBMargin() float32 {
-	return 0.05 * b3LengthUnitsPerMeter
+	return float32(0.05 * b3LengthUnitsPerMeter)
 }
 
 // AssertFcn is the callback for internal assertions. Return 0 to suppress panicking.

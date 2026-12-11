@@ -9,7 +9,7 @@
 //
 // Strictly non-FMA (VFMUL + VFADD) for bit-exact determinism with W4/W8/Scalar.
 
-//go:build arm64
+//go:build arm64 && go1.27
 
 #include "textflag.h"
 

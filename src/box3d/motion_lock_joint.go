@@ -263,8 +263,8 @@ func b3SolveMotionLockJoint(base *b3JointSim, context *b3StepContext, useBias bo
 
 		oldImpulse := joint.angularImpulse
 		impulse := Vec2{
-			X: -massScale*solution.X - impulseScale*oldImpulse.X,
-			Y: -massScale*solution.Y - impulseScale*oldImpulse.Y,
+			X: float32(-massScale*solution.X) - float32(impulseScale*oldImpulse.X),
+			Y: float32(-massScale*solution.Y) - float32(impulseScale*oldImpulse.Y),
 		}
 		joint.angularImpulse = b3Add2(oldImpulse, impulse)
 
@@ -309,7 +309,7 @@ func b3SolveMotionLockJoint(base *b3JointSim, context *b3StepContext, useBias bo
 			axes[i] = axis
 			sA[i] = Cross(rAd, axis)
 			sB[i] = Cross(rB, axis)
-			rhs[i] = Dot(vRel, axis) + biasRate*Dot(d, axis)
+			rhs[i] = Dot(vRel, axis) + float32(biasRate*Dot(d, axis))
 		}
 
 		m := mA + mB
@@ -320,7 +320,7 @@ func b3SolveMotionLockJoint(base *b3JointSim, context *b3StepContext, useBias bo
 				invM = 1.0 / m
 			}
 			for i := 0; i < count; i++ {
-				impulses[i] = -massScale*invM*rhs[i] - impulseScale*oldImpulses[axisIndices[i]]
+				impulses[i] = float32(-massScale*invM*rhs[i]) - float32(impulseScale*oldImpulses[axisIndices[i]])
 			}
 		} else {
 			var kd [3][3]float32
@@ -363,7 +363,7 @@ func b3SolveMotionLockJoint(base *b3JointSim, context *b3StepContext, useBias bo
 			}
 
 			for i := 0; i < count; i++ {
-				impulses[i] = -massScale*solution[i] - impulseScale*oldImpulses[axisIndices[i]]
+				impulses[i] = float32(-massScale*solution[i]) - float32(impulseScale*oldImpulses[axisIndices[i]])
 			}
 		}
 
@@ -405,7 +405,7 @@ func b3DrawMotionLockJoint(draw *DebugDraw, base *b3JointSim, transformA, transf
 	frameA := MulWorldTransforms(transformA, base.localFrameA)
 	frameB := MulWorldTransforms(transformB, base.localFrameB)
 
-	length := 0.1 * scale
+	length := float32(0.1 * scale)
 	axesA := MakeMatrixFromQuat(frameA.Q)
 	axes := [3]Vec3{axesA.CX, axesA.CY, axesA.CZ}
 	colors := [3]HexColor{ColorRed, ColorGreen, ColorBlue}

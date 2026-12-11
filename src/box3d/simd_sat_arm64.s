@@ -3,7 +3,7 @@
 //
 // ARM64 NEON 4-wide kernels for Convex SAT, Hull support, and Mesh preprocessing/culling.
 
-//go:build arm64
+//go:build arm64 && go1.27
 
 #include "textflag.h"
 

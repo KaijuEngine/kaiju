@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Erin Catto
 // SPDX-License-Identifier: MIT
 
-//go:build arm64
+//go:build arm64 && go1.27
 
 package box3d
 

@@ -73,11 +73,11 @@ func b3GetSupportWideW4Scalar(normal Vec3, vx, vy, vz []float32, n int, bias flo
 func b3GetSupportWideW4(normal Vec3, vx, vy, vz []float32, n int, bias float32, support *float32, vertexIndex *int) {
 	vi := b3GetSupportWideW4Idx(normal, vx, vy, vz, n, bias)
 	*vertexIndex = vi
-	*support = normal.X*vx[vi] + normal.Y*vy[vi] + normal.Z*vz[vi]
+	*support = float32(normal.X*vx[vi]) + float32(normal.Y*vy[vi]) + float32(normal.Z*vz[vi])
 }
 
 func b3GetFaceSeparationW4(direction Vec3, planeSeparation float32, vx, vy, vz []float32, n int, center, extents Vec3, vertexIndex *int) float32 {
-	bias := Dot(direction, center) + 1.0625*Dot(Abs(direction), extents)
+	bias := Dot(direction, center) + float32(1.0625*Dot(Abs(direction), extents))
 	var support float32
 	b3GetSupportWideW4(direction, vx, vy, vz, n, bias, &support, vertexIndex)
 	return planeSeparation - support
@@ -113,13 +113,13 @@ func b3TestEdgeCandidateSorted(a1, a2, c, bound float32) int {
 		exterior = 1
 	}
 
-	u := lo - c*hi
+	u := lo - float32(c*hi)
 	maxIsInterior := 0
 	if u >= 0.0 {
 		maxIsInterior = 1
 	}
 
-	s := 1.0 - c*c
+	s := 1.0 - float32(c*c)
 	boundTerm := (bound - hi) * (bound + hi)
 	lhs := u * u
 	rhs := boundTerm * s
@@ -216,7 +216,7 @@ func b3ComputeSeparatingAxisW4(hullA, hullB *HullData, xfB Transform, earlyRetur
 	radius := hullA.InnerRadius + hullB.InnerRadius
 
 	// Adjust the radius to ensure the best axis isn't skipped.
-	radiusBound := radius - (LinearSlop() + 0.001*(centerDistance+radius))
+	radiusBound := radius - (LinearSlop() + float32(0.001*(centerDistance+radius)))
 
 	// Compute dot(normalA, centerDelta) for all face normals of hullA.
 	var dotA [b3HullNF]float32
@@ -392,7 +392,7 @@ func b3ComputeSeparatingAxisW4(hullA, hullB *HullData, xfB Transform, earlyRetur
 	}
 
 	if earlyReturn && nb*((na+3)>>2) >= b3EdgeProbeMinTests {
-		probeBound := maxFaceSeparation - (0.1*LinearSlop() + 0.001*AbsFloat(centerDistance+radius))
+		probeBound := maxFaceSeparation - (float32(0.1*LinearSlop()) + float32(0.001*AbsFloat(centerDistance+radius)))
 
 		vertexB := seedVertexB
 		if res.faceA.indexB != NullIndex {
@@ -462,7 +462,7 @@ func b3ComputeSeparatingAxisW4(hullA, hullB *HullData, xfB Transform, earlyRetur
 		aV0y[k] = vyA[v0]
 		aV0z[k] = vzA[v0]
 
-		aTol[k] = squaredTol * (aDx[k]*aDx[k] + aDy[k]*aDy[k] + aDz[k]*aDz[k])
+		aTol[k] = squaredTol * (float32(aDx[k]*aDx[k]) + float32(aDy[k]*aDy[k]) + float32(aDz[k]*aDz[k]))
 	}
 
 	// Zero the tail lanes.
@@ -1300,7 +1300,7 @@ func b3ReduceManifoldPoints(manifold *LocalManifold, capacity int, points []Loca
 		v := MulSub(d, Dot(d, normal), normal)
 		distanceSquared := LengthSquared(v)
 		separation := MaxFloat(0.0, -points[index].Separation)
-		score := distanceSquared + 4.0*separation*separation
+		score := distanceSquared + float32(4.0*separation*separation)
 		if bias*score > bestScore {
 			bestScore = score
 			bestIndex = index

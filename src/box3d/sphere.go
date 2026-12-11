@@ -65,7 +65,7 @@ func RayCastSphere(shape *Sphere, input *RayCastInput) CastOutput {
 	s := Sub(input.Origin, p)
 
 	r := shape.Radius
-	rr := r * r
+	rr := float32(r * r)
 
 	var length float32
 	d := GetLengthAndNormalize(&length, input.Translation)
@@ -150,7 +150,7 @@ func RayCastHollowSphere(sphere *Sphere, input *RayCastInput) CastOutput {
 
 	cc := Dot(c, c)
 	r := sphere.Radius
-	rr := r * r
+	rr := float32(r * r)
 
 	if cc > rr {
 		// closest point is outside the sphere

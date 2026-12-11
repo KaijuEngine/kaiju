@@ -871,11 +871,11 @@ func b3UpdateIsotropicInertia(world *b3World, body *b3Body, bodySim *b3BodySim) 
 	dx := inertia.CX.X - mean
 	dy := inertia.CY.Y - mean
 	dz := inertia.CZ.Z - mean
-	offDiagonal := inertia.CY.X*inertia.CY.X + inertia.CZ.X*inertia.CZ.X + inertia.CZ.Y*inertia.CZ.Y
+	offDiagonal := float32(inertia.CY.X*inertia.CY.X) + float32(inertia.CZ.X*inertia.CZ.X) + float32(inertia.CZ.Y*inertia.CZ.Y)
 
 	// This is the square of the Frobenius matrix norm.
 	// https://en.wikipedia.org/wiki/Matrix_norm
-	deviation := dx*dx + dy*dy + dz*dz + 2.0*offDiagonal
+	deviation := float32(dx*dx) + float32(dy*dy) + float32(dz*dz) + 2.0*offDiagonal
 
 	tolerance := world.isotropicInertiaTolerance
 

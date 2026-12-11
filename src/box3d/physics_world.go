@@ -967,7 +967,7 @@ func b3PrepareStepContext(world *b3World, context *b3StepContext) {
 	// Hertz values get reduced for large time steps
 	contactHertz := MinFloat(world.contactHertz, 0.125*context.invH)
 	context.contactSoftness = b3MakeSoft(contactHertz, world.contactDampingRatio, context.h)
-	context.staticSoftness = b3MakeSoft(2.0*contactHertz, 0.5*world.contactDampingRatio, context.h)
+	context.staticSoftness = b3MakeSoft(2.0*contactHertz, float32(0.5*world.contactDampingRatio), context.h)
 
 	context.maxLinearVelocity = world.maxLinearSpeed
 	context.enableWarmStarting = world.enableWarmStarting
@@ -1644,7 +1644,7 @@ func WorldDraw(worldId WorldId, draw *DebugDraw, maskBits uint64) {
 								p := OffsetPos(contactCenter, anchor)
 
 								// See similar friction anchor weights in b3PrepareContacts_Mesh.
-								weight := ClampFloat(2.0-mp.Separation*invTau, MinFrictionWeight, 1.0)
+								weight := ClampFloat(2.0-float32(mp.Separation*invTau), MinFrictionWeight, 1.0)
 								frictionAnchor = MulAdd(frictionAnchor, weight, anchor)
 								totalWeight += weight
 
@@ -1752,8 +1752,8 @@ func WorldDraw(worldId WorldId, draw *DebugDraw, maskBits uint64) {
 		}
 	}
 
-	lengthUnits := GetLengthUnitsPerMeter()
-	offset := Vec3{X: 0.002 * lengthUnits, Y: 0.002 * lengthUnits, Z: 0.002 * lengthUnits}
+	slop := float32(0.002 * GetLengthUnitsPerMeter())
+	offset := Vec3{X: slop, Y: slop, Z: slop}
 	for i := 0; i < world.workerCount; i++ {
 		pointCount := world.taskContexts.data[i].pointCount
 		points := &world.taskContexts.data[i].points

@@ -426,11 +426,11 @@ func b3SolveDistanceJoint(base *b3JointSim, context *b3StepContext, useBias bool
 			vr := Add(Sub(vB, vA), Sub(Cross(wB, rB), Cross(wA, rA)))
 			Cdot := Dot(axis, vr)
 			C := length - joint.length
-			bias := joint.distanceSoftness.biasRate * C
+			bias := float32(joint.distanceSoftness.biasRate * C)
 
 			m := joint.distanceSoftness.massScale * joint.axialMass
 			oldImpulse := joint.impulse
-			impulse := -m*(Cdot+bias) - joint.distanceSoftness.impulseScale*oldImpulse
+			impulse := float32(-m*(Cdot+bias)) - float32(joint.distanceSoftness.impulseScale*oldImpulse)
 			h := context.h
 			joint.impulse = ClampFloat(joint.impulse+impulse, joint.lowerSpringForce*h, joint.upperSpringForce*h)
 			impulse = joint.impulse - oldImpulse
@@ -461,7 +461,7 @@ func b3SolveDistanceJoint(base *b3JointSim, context *b3StepContext, useBias bool
 					impulseCoeff = base.constraintSoftness.impulseScale
 				}
 
-				impulse := -massCoeff*joint.axialMass*(Cdot+bias) - impulseCoeff*joint.lowerImpulse
+				impulse := float32(-massCoeff*joint.axialMass*(Cdot+bias)) - float32(impulseCoeff*joint.lowerImpulse)
 				newImpulse := MaxFloat(0.0, joint.lowerImpulse+impulse)
 				impulse = newImpulse - joint.lowerImpulse
 				joint.lowerImpulse = newImpulse
@@ -491,7 +491,7 @@ func b3SolveDistanceJoint(base *b3JointSim, context *b3StepContext, useBias bool
 					impulseScale = base.constraintSoftness.impulseScale
 				}
 
-				impulse := -massScale*joint.axialMass*(Cdot+bias) - impulseScale*joint.upperImpulse
+				impulse := float32(-massScale*joint.axialMass*(Cdot+bias)) - float32(impulseScale*joint.upperImpulse)
 				newImpulse := MaxFloat(0.0, joint.upperImpulse+impulse)
 				impulse = newImpulse - joint.upperImpulse
 				joint.upperImpulse = newImpulse
@@ -507,7 +507,7 @@ func b3SolveDistanceJoint(base *b3JointSim, context *b3StepContext, useBias bool
 		if joint.enableMotor {
 			vr := Add(Sub(vB, vA), Sub(Cross(wB, rB), Cross(wA, rA)))
 			Cdot := Dot(axis, vr)
-			impulse := joint.axialMass * (joint.motorSpeed - Cdot)
+			impulse := float32(joint.axialMass * (joint.motorSpeed - Cdot))
 			oldImpulse := joint.motorImpulse
 			maxImpulse := context.h * joint.maxMotorForce
 			joint.motorImpulse = ClampFloat(joint.motorImpulse+impulse, -maxImpulse, maxImpulse)
@@ -535,7 +535,7 @@ func b3SolveDistanceJoint(base *b3JointSim, context *b3StepContext, useBias bool
 			impulseScale = base.constraintSoftness.impulseScale
 		}
 
-		impulse := -massScale*joint.axialMass*(Cdot+bias) - impulseScale*joint.impulse
+		impulse := float32(-massScale*joint.axialMass*(Cdot+bias)) - float32(impulseScale*joint.impulse)
 		joint.impulse += impulse
 
 		P := MulSV(impulse, axis)

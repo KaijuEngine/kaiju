@@ -233,8 +233,8 @@ func b3CullPoints(points []Point2D, count int, sweep bool) int {
 	}
 
 	linearSlop := LinearSlop()
-	tol := float32(0.25) * linearSlop
-	tolSqr := tol * tol
+	tol := float32(float32(0.25) * linearSlop)
+	tolSqr := float32(tol * tol)
 	separationTol := linearSlop
 
 	var finalPoints [4]Point2D
@@ -441,7 +441,7 @@ func b3DropInteriorPoints(points []Point2D, count int, margin float32) int {
 		}
 
 		normals[edgeCount] = normal
-		offsets[edgeCount] = b3Dot2(normal, a) + margin*length
+		offsets[edgeCount] = b3Dot2(normal, a) + float32(margin*length)
 		edgeCount++
 	}
 
@@ -1362,7 +1362,7 @@ func b3CollideMeshTriangles(shapeA *b3MeshColliderA, shapeB *b3MeshColliderB, tr
 			}
 
 			// Padding.
-			hullBottom = MinFloat(hullBottom, hullBottom-restingSeparation+0.25*linearSlop)
+			hullBottom = MinFloat(hullBottom, hullBottom-restingSeparation+float32(0.25*linearSlop))
 
 			for i := 0; i < survivorCount; i++ {
 				if survivorManifolds[i] == NullIndex {

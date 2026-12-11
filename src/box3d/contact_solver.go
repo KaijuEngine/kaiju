@@ -12,7 +12,7 @@ func b3ToiRigidSeparation() float32 {
 // This is used in combination with b3ToiRigidSeparation to avoid making a deeper contact point rigid in a
 // secondary TOI (inner sphere fallback or second triangle). These deeper contact points need the push out.
 func b3ToiRigidSeparationLimit() float32 {
-	return -MeshRestOffset() - LinearSlop()
+	return float32(-MeshRestOffset()) - LinearSlop()
 }
 
 // contact separation for sub-stepping
@@ -215,7 +215,7 @@ func b3PrepareContactsOverflow(context *b3StepContext) {
 				}
 
 				// C0 friction center decay. Needed to prevent spinning top drift (GyroscopicPrecession sample).
-				weight := ClampFloat(2.0-s*invTau, MinFrictionWeight, 1.0)
+				weight := ClampFloat(2.0-float32(s*invTau), MinFrictionWeight, 1.0)
 				centerA = MulAdd(centerA, weight, rA)
 				centerB = MulAdd(centerB, weight, rB)
 				totalFrictionWeight += weight
@@ -437,7 +437,7 @@ func b3PushContactsOverflow(context *b3StepContext) {
 				vn := Dot(Sub(vrB, vrA), normal)
 
 				// incremental normal impulse
-				deltaImpulse := -cp.normalMass*(massScale*vn+velocityBias) - impulseScale*cp.normalImpulse
+				deltaImpulse := float32(-cp.normalMass*(float32(massScale*vn)+velocityBias)) - float32(impulseScale*cp.normalImpulse)
 
 				// clamp the accumulated impulse
 				newImpulse := MaxFloat(cp.normalImpulse+deltaImpulse, 0.0)
@@ -545,7 +545,7 @@ func b3SolveContactsOverflow(context *b3StepContext) {
 				vn := Dot(Sub(vrB, vrA), normal)
 
 				// incremental normal impulse
-				deltaImpulse := -cp.normalMass * (vn + velocityBias)
+				deltaImpulse := float32(-cp.normalMass * (vn + velocityBias))
 
 				// clamp the accumulated impulse
 				newImpulse := MaxFloat(cp.normalImpulse+deltaImpulse, 0.0)
@@ -553,7 +553,7 @@ func b3SolveContactsOverflow(context *b3StepContext) {
 				cp.normalImpulse = newImpulse
 				cp.totalNormalImpulse += newImpulse
 				totalNormalImpulse += newImpulse
-				totalTwistLimit += cp.leverArm * newImpulse
+				totalTwistLimit += float32(cp.leverArm * newImpulse)
 
 				// apply normal impulse
 				P := MulSV(deltaImpulse, normal)
@@ -568,7 +568,7 @@ func b3SolveContactsOverflow(context *b3StepContext) {
 			{
 				twistSpeed := Dot(constraint.normal, Sub(wB, wA))
 				maxImpulse := friction * totalTwistLimit
-				deltaImpulse := -constraint.twistMass * twistSpeed
+				deltaImpulse := float32(-constraint.twistMass * twistSpeed)
 				oldImpulse := constraint.twistImpulse
 				constraint.twistImpulse = ClampFloat(oldImpulse+deltaImpulse, -maxImpulse, maxImpulse)
 				deltaImpulse = constraint.twistImpulse - oldImpulse
@@ -585,7 +585,7 @@ func b3SolveContactsOverflow(context *b3StepContext) {
 
 				maxImpulse := rollingResistance * totalNormalImpulse
 				magSqr := Dot(constraint.rollingImpulse, constraint.rollingImpulse)
-				if magSqr > maxImpulse*maxImpulse+fltEps {
+				if magSqr > float32(maxImpulse*maxImpulse)+fltEps {
 					constraint.rollingImpulse = MulSV(maxImpulse/b3Sqrtf(magSqr), constraint.rollingImpulse)
 				}
 
@@ -737,7 +737,7 @@ func b3ApplyRestitutionOverflow(context *b3StepContext) {
 				vrB := Add(vB, Cross(wB, rB))
 				vn := Dot(Sub(vrB, vrA), normal)
 
-				impulse := -cp.normalMass * (vn + velocityBias)
+				impulse := float32(-cp.normalMass * (vn + velocityBias))
 
 				newImpulse := MaxFloat(cp.normalImpulse+impulse, 0.0)
 				impulse = newImpulse - cp.normalImpulse
@@ -746,7 +746,7 @@ func b3ApplyRestitutionOverflow(context *b3StepContext) {
 
 				if armed {
 					// Poisson kinetic restitution guarantees no energy gain.
-					allowance := restitution*(compressionImpulse+approachImpulse) - cp.restitutionImpulse
+					allowance := float32(restitution*(compressionImpulse+approachImpulse)) - cp.restitutionImpulse
 					impulse = MinFloat(impulse, approachImpulse+MaxFloat(allowance, 0.0))
 				}
 

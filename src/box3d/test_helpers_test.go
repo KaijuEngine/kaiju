@@ -21,7 +21,7 @@ func testRandomIntRange(lo, hi int) int {
 func testRandomFloatRange(lo, hi float32) float32 {
 	r := float32(testRandomInt() & testRandLimit)
 	r /= testRandLimit
-	r = (hi-lo)*r + lo
+	r = float32((hi-lo)*r) + lo
 	return r
 }
 

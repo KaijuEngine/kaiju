@@ -947,7 +947,7 @@ func ShapeCast(input *ShapeCastPairInput) CastOutput {
 	linearSlop := LinearSlop()
 	totalRadius := input.ProxyA.Radius + input.ProxyB.Radius
 	target := MaxFloat(linearSlop, totalRadius-linearSlop)
-	tolerance := float32(0.25) * linearSlop
+	tolerance := float32(float32(0.25) * linearSlop)
 
 	b3Assert(target > tolerance, "target > tolerance")
 
@@ -989,7 +989,7 @@ func ShapeCast(input *ShapeCastPairInput) CastOutput {
 					// Near-target start without overlap: advance by first order while
 					// retaining a rest separation. Sweeps that cannot consume the free
 					// gap (receding, tangential, grazing) miss.
-					retained := float32(0.5) * linearSlop
+					retained := float32(float32(0.5) * linearSlop)
 					needed := distanceOutput.Distance - retained
 					approach := -Dot(delta2, distanceOutput.Normal)
 					if approach <= MaxFloat(needed, 0.0) {
@@ -1524,7 +1524,7 @@ func TimeOfImpact(input *TOIInput) TOIOutput {
 
 	// Bring it to just touch then the contact will be made rigid in the solver.
 	target := MaxFloat(linearSlop, totalRadius)
-	tolerance := float32(0.25) * linearSlop
+	tolerance := float32(float32(0.25) * linearSlop)
 	b3Assert(target > tolerance, "target > tolerance")
 
 	t1 := float32(0.0)

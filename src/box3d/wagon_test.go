@@ -244,9 +244,9 @@ func wagonSpringToward(value, rate *float32, target, hertz, dampingRatio, timeSt
 
 	omega := 2.0 * PI * hertz
 	h := timeStep
-	*rate = (*rate + h*omega*omega*(target-*value)) /
-		(1.0 + 2.0*dampingRatio*omega*h + omega*omega*h*h)
-	*value += h * *rate
+	*rate = (*rate + float32(h*omega*omega*(target-*value))) /
+		(1.0 + float32(2.0*dampingRatio*omega*h) + float32(omega*omega*h*h))
+	*value += float32(h * *rate)
 }
 
 func updateWagonHorse(wagon *testWagon, timeStep float32) {
@@ -293,7 +293,7 @@ func updateWagonHorse(wagon *testWagon, timeStep float32) {
 		} else {
 			hind = heights[0]
 		}
-		groundHeight = 0.5 * (fore + hind)
+		groundHeight = float32(0.5 * (fore + hind))
 
 		sine := ClampFloat((groundHeight+wagon.tugHeight)/wagon.tugDistance, -maxSine, maxSine)
 		pitch = float32(math.Asin(float64(sine)))
@@ -306,8 +306,8 @@ func updateWagonHorse(wagon *testWagon, timeStep float32) {
 	pitch = ClampFloat(wagon.shaftPitch, -wagon.maxShaftPitch, wagon.maxShaftPitch)
 	wagon.shaftDirection = Blend2(float32(math.Cos(float64(pitch))), heading, float32(math.Sin(float64(pitch))), up)
 
-	reach := wagon.tugDistance * float32(math.Cos(float64(pitch)))
-	rootHeight := wagon.tugDistance*float32(math.Sin(float64(pitch))) - wagon.tugHeight
+	reach := float32(wagon.tugDistance * float32(math.Cos(float64(pitch))))
+	rootHeight := float32(wagon.tugDistance*float32(math.Sin(float64(pitch)))) - wagon.tugHeight
 	root := OffsetPos(kingbolt, MulAdd(MulSV(reach, heading), rootHeight, up))
 
 	yaw := float32(math.Atan2(float64(-heading.Z), float64(heading.X)))
@@ -325,7 +325,7 @@ func updateWagonHorse(wagon *testWagon, timeStep float32) {
 			side = 1.0
 			height = fore
 		}
-		wagon.hooves[i] = OffsetPos(kingbolt, MulAdd(MulSV(reach+side*wagon.halfStride, heading), height, up))
+		wagon.hooves[i] = OffsetPos(kingbolt, MulAdd(MulSV(reach+float32(side*wagon.halfStride), heading), height, up))
 		wagon.hoofGrounded[i] = grounded[i]
 	}
 }
@@ -528,14 +528,14 @@ func castWagonWheel(wagon *testWagon, wheel *wagonWheel, transform WorldTransfor
 		points[i] = p
 
 		radial = Vec2{
-			X: cs.Cosine*radial.X - cs.Sine*radial.Y,
-			Y: cs.Sine*radial.X + cs.Cosine*radial.Y,
+			X: float32(cs.Cosine*radial.X) - float32(cs.Sine*radial.Y),
+			Y: float32(cs.Sine*radial.X) + float32(cs.Cosine*radial.Y),
 		}
 	}
 
 	proxy := ShapeProxy{Points: points[:], Radius: wheel.halfWidth}
 
-	lift := 0.5 * wheel.radius
+	lift := float32(0.5 * wheel.radius)
 	travel := wagon.tuning.suspensionTravel
 	reach := lift + travel + 0.05
 
@@ -570,12 +570,12 @@ func castWagonWheel(wagon *testWagon, wheel *wagonWheel, transform WorldTransfor
 		var distance float32
 		inPlane := GetLengthAndNormalize(&distance, toHub)
 		lean := Dot(normal, axle)
-		upright := b3Sqrtf(MaxFloat(0.0, 1.0-lean*lean))
+		upright := b3Sqrtf(MaxFloat(0.0, 1.0-float32(lean*lean)))
 		if distance > 0.5*wheel.radius {
 			normal = Blend2(upright, inPlane, lean, axle)
 		}
 
-		contactRadius := ringRadius*upright + wheel.halfWidth
+		contactRadius := float32(ringRadius*upright) + wheel.halfWidth
 		point = OffsetPos(hub, MulSV(-contactRadius, normal))
 	}
 
@@ -815,7 +815,7 @@ func updateWagon(wagon *testWagon, input wagonInput, timeStep float32) {
 		if tuning.strainRecovery > 0.0 {
 			recoveryRate = tuning.strainDuration / tuning.strainRecovery
 		}
-		wagon.strainTime = MaxFloat(wagon.strainTime-recoveryRate*timeStep, 0.0)
+		wagon.strainTime = MaxFloat(wagon.strainTime-float32(recoveryRate*timeStep), 0.0)
 		wagon.strainSpent = wagon.strainSpent && wagon.strainTime > 0.0
 	}
 
@@ -828,7 +828,7 @@ func updateWagon(wagon *testWagon, input wagonInput, timeStep float32) {
 
 	if moving {
 		draft := tuning.draft[input.gait]
-		draft += wagon.strain * MaxFloat(tuning.strainDraft-draft, 0.0)
+		draft += float32(wagon.strain * MaxFloat(tuning.strainDraft-draft, 0.0))
 		force := wagon.mass * tuning.draftGain * (target - wagon.speed)
 		force = ClampFloat(force, -tuning.holdback*wagon.weight, draft*wagon.weight)
 		wagon.draftForce = force
@@ -857,7 +857,7 @@ func updateWagonResults(wagon *testWagon, timeStep float32) {
 			wheel.rollingForce = 0.0
 			wheel.saturated = false
 			wheel.suspensionLength = wagon.tuning.suspensionTravel
-			wheel.spinAngle = UnwindAngle(wheel.spinAngle + wheel.spinSpeed*timeStep)
+			wheel.spinAngle = UnwindAngle(wheel.spinAngle + float32(wheel.spinSpeed*timeStep))
 			continue
 		}
 
@@ -889,7 +889,7 @@ func updateWagonResults(wagon *testWagon, timeStep float32) {
 		} else {
 			wheel.spinSpeed = -groundSpeed / wheel.radius
 		}
-		wheel.spinAngle = UnwindAngle(wheel.spinAngle + wheel.spinSpeed*timeStep)
+		wheel.spinAngle = UnwindAngle(wheel.spinAngle + float32(wheel.spinSpeed*timeStep))
 	}
 }
 
