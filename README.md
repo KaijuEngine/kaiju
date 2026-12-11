@@ -33,7 +33,7 @@ For the latest updates, please join the [Discord](https://discord.gg/HYj7Dh7ke3)
 Please review the Ad-Hoc [editor readme](https://github.com/KaijuEngine/kaiju/blob/master/src/editor/README.md)
 
 ## Getting started building the engine/editor
-You can choose to get running quickly by recursively cloning the repository. This will also download the [src/libs submodule](https://github.com/KaijuEngine/kaiju_prebuilts) that includes all the pre-built library files needed to compile. Or, you can build the dependency libraries yourself.
+Clone recursively to include the editor content tools and platform support files.
 
 **NOTE:** On Windows, If you get an error with something like `libstdc++-6.dll` missing when you try to run, you may need to install mingw to get those libraries. We'll be looking at adding these to the prebuilts with [this issue](https://github.com/KaijuEngine/kaiju/issues/669).
 
@@ -51,14 +51,14 @@ go build -tags="debug,editor,filedrop" -o ../bin/ ./
 
 *Or just open the repository in VSCode (or other IDE) and begin debugging it.*
 
-If your environment isn't setup, check out [this doc](https://github.com/KaijuEngine/kaiju/blob/master/docs/engine/build_from_source.md#prerequisites) on getting it setup. You can skip the library building steps (Soloud and Bullet3), you already have this libs from the submodule clone.
+See the [build prerequisites](docs/engine/build_from_source.md#prerequisites) to set up the toolchain.
 
-### Clone the Repository without pre-built libaries
+### Clone the repository without submodules
 ```sh
 git clone https://github.com/KaijuEngine/kaiju.git
 ```
 
-If you clone in this way, you'll need to manually build the library dependencies yourself. Please view [this doc](https://github.com/KaijuEngine/kaiju/blob/master/docs/engine/build_from_source.md#building-soloud) for how to build Soloud and [this doc](https://github.com/KaijuEngine/kaiju/blob/master/docs/engine/build_from_source.md#building-bullet3) for how to build Bullet3.
+You can fetch the editor tools and support files later with `git submodule update --init --recursive`. Audio builds directly from Go source.
 
 ## Documentation
 To run the documentation locally, you need to install `mkdocs` and `mkdocs-material`.

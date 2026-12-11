@@ -1,0 +1,5 @@
+# PCM reference data must retain identical bytes across checkouts.
+* -text
+*.meta text
+api_coverage.txt text
+.gitattributes text

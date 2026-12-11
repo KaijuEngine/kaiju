@@ -68,68 +68,9 @@ you'll need to install the [DirectX runtime from Microsoft](https://www.microsof
 
 **Note:** On macOS, the engine uses Cocoa/AppKit for windowing and MoltenVK for Vulkan support. Keyboard shortcuts use the Cmd key (not Ctrl) for operations like copy/paste (Cmd+C/Cmd+V).
 
-## Building Soloud
-Currently the engine uses Soloud for playing music and sound effects. Below are instructions on how to build the library for the engine.
+## Audio
 
-### Soloud Windows
-```sh
-git clone https://github.com/jarikomppa/soloud.git
-cd soloud/contrib
-mkdir build
-cd build
-cmake .. -G "MinGW Makefiles" .. -DSOLOUD_BACKEND_SDL2=OFF -DSOLOUD_BACKEND_WASAPI=ON -DSOLOUD_C_API=ON
-cmake --build . --config Release
-```
-
-### Soloud Linux
-```sh
-git clone https://github.com/jarikomppa/soloud.git
-cd soloud/contrib
-mkdir build
-cd build
-cmake .. -G "Unix Makefiles" -DSOLOUD_BACKEND_SDL2=OFF -DSOLOUD_BACKEND_ALSA=ON -DSOLOUD_C_API=ON
-cmake --build . --config Release
-```
-
-### Soloud Steam OS
-```sh
-git clone https://github.com/jarikomppa/soloud.git
-cd soloud/build
-nano genie.lua
-```
-Now, find the project "SoloudStatic", and locate `files` in that project. Add the following file:
-```lua
-"../src/c_api/soloud_c.cpp"
-```
-Then run:
-```
-genie --with-miniaudio-only gmake
-make -C gmake config=release -j"$(nproc)"
-```
-You can then copy `soloud/lib/libsoloud_static.a` as `libsoloud_steamos.a`
-
-### Soloud MacOS
-```sh
-git clone https://github.com/jarikomppa/soloud.git
-cd soloud/contrib
-mkdir build
-cd build
-cmake .. -G "Unix Makefiles" -DSOLOUD_BACKEND_SDL2=OFF -DSOLOUD_BACKEND_COREAUDIO=ON -DSOLOUD_C_API=ON -DSOLOUD_STATIC=ON -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-cmake --build . --config Release
-# Copy the library to kaiju
-cp build/libsoloud.a /path/to/kaiju/src/libs/libsoloud_darwin.a
-```
-
-### Soloud Android (on Windows)
-```sh
-git clone https://github.com/jarikomppa/soloud.git
-cd soloud
-cd contrib
-mkdir build
-cd build
-cmake .. -G "MinGW Makefiles" .. -DCMAKE_TOOLCHAIN_FILE=%NDK_HOME%/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-21 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DSOLLOUD_STATIC=1 -DSOLLOUD_BUILD_DEMOS=OFF -DSOLOUD_BACKEND_OPENSLES=ON -DSOLOUD_BACKEND_SDL2=OFF -DSOLOUD_C_API=ON -DSOLOUD_BACKEND_NULL=OFF -DSOLOUD_BACKEND_MINIAUDIO=OFF -DSOLOUD_BACKEND_WAVEOUT=OFF -DSOLOUD_BACKEND_XAUDIO2=OFF -DSOLOUD_BACKEND_WINMM=OFF -DSOLOUD_BACKEND_WASAPI=OFF -DSOLOUD_BACKEND_ALSA=OFF -DSOLOUD_BACKEND_COREAUDIO=OFF -DSOLOUD_BACKEND_OPENAL=OFF -DSOLOUD_WAV=ON -DSOLOUD_OGG=ON -DSOLOUD_MP3=ON -DSOLOUD_FLAC=OFF -DSOLOUD_OPUS=OFF -DSOLOUD_SPEECH=OFF -DSOLOUD_SFXR=OFF -DSOLOUD_AY=OFF -DSOLOUD_SID=OFF -DSOLOUD_VIC=OFF -DSOLOUD_TEDSID=OFF -DSOLOUD_MONOTONE=OFF -DSOLOUD_VIC=OFF -DSOLOUD_BASSBOOST=OFF -DSOLOUD_BIQUAD=OFF -DSOLOUD_DCREMOVAL=OFF -DSOLOUD_ECHO=OFF -DSOLOUD_FFT=OFF -DSOLOUD_FREEVERB=OFF -DSOLOUD_LOFI=OFF -DSOLOUD_WAVESHAPER=OFF
-cmake --build . --config Release
-```
+Kaiju builds its SoLoud mixer and decoders from Go source. See the [audio backend matrix](../../src/soloud/README.md) for device support and optional build tags.
 
 ## Compiling Android
 To compile for android, you can go to the engine root folder and run:
