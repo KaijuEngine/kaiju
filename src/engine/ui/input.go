@@ -36,11 +36,8 @@ const (
 )
 
 const (
-	horizontalPadding      float32 = 12.0
 	cursorWidth            float32 = 2.0
 	cursorBlinkRate        float32 = 0.75
-	verticalPadding        float32 = 3.0
-	cursorY                float32 = 2
 	holdKeyPressedDuration int64   = 500
 )
 
@@ -129,7 +126,7 @@ func (input *Input) Init(placeholderText string) {
 	// Label
 	data.label = man.Add().ToLabel()
 	data.label.Init("")
-	data.label.layout.Stylizer = LeftStylizer{BasicStylizer{weak.Make(p.Base())}}
+	data.label.layout.Stylizer = StretchCenterStylizer{BasicStylizer{weak.Make(p.Base())}}
 	p.AddChild(data.label.Base())
 	data.label.SetBaseline(rendering.FontBaselineCenter)
 	data.label.SetMaxWidth(100000.0)
@@ -139,7 +136,7 @@ func (input *Input) Init(placeholderText string) {
 	// Placeholder
 	data.placeholder = man.Add().ToLabel()
 	data.placeholder.Init(placeholderText)
-	data.placeholder.layout.Stylizer = LeftStylizer{BasicStylizer{weak.Make(p.Base())}}
+	data.placeholder.layout.Stylizer = data.label.layout.Stylizer
 	p.AddChild(data.placeholder.Base())
 	data.placeholder.SetBaseline(rendering.FontBaselineCenter)
 	data.placeholder.SetMaxWidth(100000.0)
@@ -206,33 +203,34 @@ func (input *Input) SetFontStyle(style string) {
 }
 
 func (input *Input) onLayoutUpdating() {
-	data := input.elmData.(*inputData)
-
-	// Label
-	ll := &data.label.layout
-	ll.SetOffset(horizontalPadding+data.labelShift, 0)
-	pLayout := FirstOnEntity(ll.Ui().Entity().Parent).Layout()
-	contentSize := pLayout.ContentSize()
-	labelWidth := contentSize.Width() - (horizontalPadding * 2.0)
-	ll.ScaleWidth(max(0.001, labelWidth))
-
-	// Placeholder
-	pl := &data.placeholder.layout
-	pl.SetOffset(horizontalPadding+cursorWidth+2.0, 0)
-	pl.ScaleWidth(max(0.001, labelWidth))
-
-	if data.highlight.entity.IsActive() {
-		startX := input.charX(data.selectStart)
-		endX := input.charX(data.selectEnd)
-		width := endX - startX
-		h := data.label.FontSize() + 4.0
-		data.highlight.layout.Scale(width, h)
-		data.highlight.layout.SetOffset(startX+data.labelShift, (input.layout.PixelSize().Height()-h)*0.5)
+	data := input.InputData()
+	// Absolute children already start inside the border. Apply the content
+	// padding once for both text states and the editing decorations.
+	pad := input.layout.Padding()
+	data.label.layout.SetOffset(pad.Left()+data.labelShift, pad.Top())
+	data.placeholder.layout.SetOffset(pad.Left(), pad.Top())
+	input.layoutHighlight()
+	h := min(data.label.FontSize(), max(1, input.layout.ContentSize().Height()))
+	data.cursor.layout.Scale(cursorWidth, h)
+	data.cursor.layout.SetOffsetY(input.centeredContentY(h))
+	if data.isActive {
+		input.updateCursorPosition()
 	}
+}
 
-	// Cursor
-	data.cursor.layout.Scale(cursorWidth, data.label.FontSize())
-	data.cursor.layout.SetOffsetY((input.layout.PixelSize().Height() - data.label.FontSize()) * 0.5)
+func (input *Input) centeredContentY(height float32) float32 {
+	return input.layout.Padding().Top() + (input.layout.ContentSize().Height()-height)*0.5
+}
+
+func (input *Input) layoutHighlight() {
+	data := input.InputData()
+	if !data.highlight.entity.IsActive() {
+		return
+	}
+	start, end := input.charX(data.selectStart), input.charX(data.selectEnd)
+	h := min(data.label.FontSize()+4, max(1, input.layout.ContentSize().Height()))
+	data.highlight.layout.Scale(end-start, h)
+	data.highlight.layout.SetOffset(start+data.labelShift, input.centeredContentY(h))
 }
 
 func (input *Input) showCursor() {
@@ -302,7 +300,7 @@ func (input *Input) change() { (*UI)(input).requestEvent(EventTypeChange) }
 
 func (input *Input) charX(index int) float32 {
 	data := input.InputData()
-	left := horizontalPadding
+	left := input.layout.Padding().Left()
 	strWidth := float32(0)
 	tmp := editableTextSlice(data.label.LabelData().text, 0, index)
 	if len(tmp) == 0 {
@@ -339,13 +337,7 @@ func (input *Input) setSelect(start, end int) {
 		} else if start != end && !data.highlight.entity.IsActive() {
 			input.showHighlight()
 		}
-		if data.highlight.entity.IsActive() {
-			startX := input.charX(data.selectStart)
-			endX := input.charX(data.selectEnd)
-			width := endX - startX
-			data.highlight.layout.Scale(width, input.layout.PixelSize().Height())
-			data.highlight.layout.SetOffset(startX, 0)
-		}
+		input.layoutHighlight()
 		input.setBgColors()
 	}
 }
@@ -498,7 +490,7 @@ func (input *Input) pointerPosWithin() int {
 		pos[matrix.Vx] -= data.labelShift
 		wp := input.entity.Transform.WorldPosition()
 		ws := input.entity.Transform.WorldScale()
-		pos.SetX(pos.X() - (wp.X() - ws.X()*0.5) - horizontalPadding)
+		pos.SetX(pos.X() - (wp.X() - ws.X()*0.5) - input.layout.Border().Left() - input.layout.Padding().Left())
 		pos.SetY(pos.Y() - (wp.Y() - ws.Y()*0.5))
 		return host.FontCache().PointOffsetWithin(
 			ld.fontFace, ld.text, pos, ld.fontSize, data.label.MaxWidth())
@@ -554,30 +546,20 @@ func (input *Input) update(deltaTime float64) {
 	}
 }
 
-func (input *Input) cursorWindow() (float32, float32) {
-	data := input.InputData()
-	bounds := input.layout.PixelSize()
-	return horizontalPadding - data.labelShift,
-		-data.labelShift + (bounds.X() - horizontalPadding)
-}
-
 func (input *Input) updateCursorPosition() {
 	data := input.InputData()
-	x := input.charX(data.cursorOffset)
-	left, right := input.cursorWindow()
+	x := input.charX(data.cursorOffset) + data.labelShift
+	left := input.layout.Padding().Left()
+	right := left + input.layout.ContentSize().Width() - cursorWidth
 	if right > left {
-		if x < left {
-			data.labelShift = min(data.labelShift+left-x, 0)
-			data.label.layout.SetOffset(data.labelShift+horizontalPadding, 0)
-		} else if x > right {
-			data.labelShift += right - x
-			data.label.layout.SetOffset(data.labelShift+horizontalPadding, 0)
+		if visible := matrix.Clamp(x, left, right); visible != x {
+			data.labelShift += visible - x
+			data.label.layout.SetOffsetX(left + data.labelShift)
+			input.layoutHighlight()
+			x = visible
 		}
 	}
-	x = x + data.labelShift
-	bounds := input.layout.PixelSize()
-	cursorYPos := (bounds.Y() - data.label.FontSize()) * 0.5
-	data.cursor.layout.SetOffset(x, cursorYPos)
+	data.cursor.layout.SetOffsetX(x)
 }
 
 func (input *Input) onRebuild() {
@@ -1093,19 +1075,6 @@ func (input *Input) keyPressed(keyId int, keyState hid.KeyState) {
 			}
 		}
 	}
-}
-
-func labelFit(layout *Layout) {
-	base := FirstOnEntity(layout.ui.Entity())
-	input := (*Input)(base)
-	layout.SetOffset(horizontalPadding+input.InputData().labelShift, 0)
-	ps := input.layout.PixelSize()
-	layout.ScaleWidth(ps.Width())
-}
-
-func cursorFit(layout *Layout) {
-	inputUI := FirstOnEntity(layout.ui.Entity().Parent)
-	layout.Scale(cursorWidth, inputUI.Layout().PixelSize().Height()-5)
 }
 
 func (input *Input) deleteSelection(skipEvent bool) {

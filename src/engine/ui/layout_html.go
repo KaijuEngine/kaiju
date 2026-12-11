@@ -405,6 +405,11 @@ func (p *Panel) layoutHTMLChildren(offset matrix.Vec2) matrix.Vec2 {
 			continue
 		}
 		if u.IsType(ElementTypeLabel) {
+			// A stretched, absolute control label gets both dimensions from
+			// its parent. Measuring it as inline text would undo that layout.
+			if _, stretched := u.layout.Stylizer.(StretchCenterStylizer); stretched && u.layout.Positioning() == PositioningAbsolute {
+				continue
+			}
 			label := u.ToLabel()
 			width := area + fractionOfPixel
 			if !label.LabelData().wordWrap {
