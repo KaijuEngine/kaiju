@@ -42,9 +42,9 @@ package decoders
 //
 // Naming: public C functions drmp3_x_y map to exported Drmp3XY; internal
 // statics keep their verbatim drmp3__underscore names (legal Go
-// identifiers). Constants keep their verbatim names. All integer math keeps
-// explicit C widths; float math stays float32 exactly as written
-// (bit-exactness with the C oracle depends on it).
+// identifiers). Constants keep their verbatim names. Integer math uses C widths.
+// Explicit float32 conversions round products before addition, matching the
+// reference decoder on architectures that fuse multiply-add instructions.
 
 import (
 	"math"
@@ -859,7 +859,8 @@ func drmp3_L3_pow_43(x int) float32 {
 
 	sign = 2 * x & 64
 	frac = float32((x&63)-sign) / float32((x&^63)+sign)
-	return drmp3_g_pow43[16+((x+sign)>>6)] * (1 + frac*((4.0/3)+frac*(2.0/9))) * float32(mult)
+	poly := (4.0 / 3) + float32(frac*(2.0/9))
+	return drmp3_g_pow43[16+((x+sign)>>6)] * (1 + float32(frac*poly)) * float32(mult)
 }
 
 func drmp3_L3_huffman(dst []float32, bs *drmp3Bs, grInfo *drmp3L3GrInfo, scf []float32, layer3grLimit int) {
@@ -1218,8 +1219,8 @@ func drmp3_L3_antialias(grbuf []float32, nbands int) {
 			for i := 0; i < 8; i++ {
 				u := grbuf[grbufOfs+18+i]
 				d := grbuf[grbufOfs+17-i]
-				grbuf[grbufOfs+18+i] = u*drmp3_g_aa[0][i] - d*drmp3_g_aa[1][i]
-				grbuf[grbufOfs+17-i] = u*drmp3_g_aa[1][i] + d*drmp3_g_aa[0][i]
+				grbuf[grbufOfs+18+i] = float32(u*drmp3_g_aa[0][i]) - float32(d*drmp3_g_aa[1][i])
+				grbuf[grbufOfs+17-i] = float32(u*drmp3_g_aa[1][i]) + float32(d*drmp3_g_aa[0][i])
 			}
 		}
 		grbufOfs += 18
@@ -1232,14 +1233,14 @@ func drmp3_L3_dct3_9(y []float32) {
 	s4 := y[4]
 	s6 := y[6]
 	s8 := y[8]
-	t0 := s0 + s6*0.5
+	t0 := s0 + float32(s6*0.5)
 	s0 -= s6
-	t4 := (s4 + s2) * 0.93969262
-	t2 := (s8 + s2) * 0.76604444
-	s6 = (s4 - s8) * 0.17364818
+	t4 := float32((s4 + s2) * 0.93969262)
+	t2 := float32((s8 + s2) * 0.76604444)
+	s6 = float32((s4 - s8) * 0.17364818)
 	s4 += s8 - s2
 
-	s2 = s0 - s4*0.5
+	s2 = s0 - float32(s4*0.5)
 	y[4] = s4 + s0
 	s8 = t0 - t2 + s6
 	s0 = t0 - t4 + t2
@@ -1250,11 +1251,11 @@ func drmp3_L3_dct3_9(y []float32) {
 	s5 := y[5]
 	s7 := y[7]
 
-	s3 *= 0.86602540
-	t0 = (s5 + s1) * 0.98480775
-	t4 = (s5 - s7) * 0.34202014
-	t2 = (s1 + s7) * 0.64278761
-	s1 = (s1 - s5 - s7) * 0.86602540
+	s3 = float32(s3 * 0.86602540)
+	t0 = float32((s5 + s1) * 0.98480775)
+	t4 = float32((s5 - s7) * 0.34202014)
+	t2 = float32((s1 + s7) * 0.64278761)
+	s1 = float32((s1 - s5 - s7) * 0.86602540)
 
 	s5 = t0 - s3 - t2
 	s7 = t4 - s3 - t0
@@ -1300,10 +1301,10 @@ func drmp3_L3_imdct36(grbuf []float32, overlap []float32, window []float32, nban
 		}
 		for ; i < 9; i++ {
 			ovl := overlap[overlapOfs+i]
-			sum := co[i]*drmp3_g_twid9[9+i] + si[i]*drmp3_g_twid9[0+i]
-			overlap[overlapOfs+i] = co[i]*drmp3_g_twid9[0+i] - si[i]*drmp3_g_twid9[9+i]
-			grbuf[grbufOfs+i] = ovl*window[0+i] - sum*window[9+i]
-			grbuf[grbufOfs+17-i] = ovl*window[9+i] + sum*window[0+i]
+			sum := float32(co[i]*drmp3_g_twid9[9+i]) + float32(si[i]*drmp3_g_twid9[0+i])
+			overlap[overlapOfs+i] = float32(co[i]*drmp3_g_twid9[0+i]) - float32(si[i]*drmp3_g_twid9[9+i])
+			grbuf[grbufOfs+i] = float32(ovl*window[0+i]) - float32(sum*window[9+i])
+			grbuf[grbufOfs+17-i] = float32(ovl*window[9+i]) + float32(sum*window[0+i])
 		}
 		grbufOfs += 18
 		overlapOfs += 9
@@ -1311,8 +1312,8 @@ func drmp3_L3_imdct36(grbuf []float32, overlap []float32, window []float32, nban
 }
 
 func drmp3_L3_idct3(x0 float32, x1 float32, x2 float32, dst []float32) {
-	m1 := x1 * 0.86602540
-	a1 := x0 - x2*0.5
+	m1 := float32(x1 * 0.86602540)
+	a1 := x0 - float32(x2*0.5)
 	dst[1] = x0 + x2
 	dst[0] = a1 + m1
 	dst[2] = a1 - m1
@@ -1327,10 +1328,10 @@ func drmp3_L3_imdct12(x []float32, dst []float32, overlap []float32) {
 
 	for i := 0; i < 3; i++ {
 		ovl := overlap[i]
-		sum := co[i]*drmp3_g_twid3[3+i] + si[i]*drmp3_g_twid3[0+i]
-		overlap[i] = co[i]*drmp3_g_twid3[0+i] - si[i]*drmp3_g_twid3[3+i]
-		dst[i] = ovl*drmp3_g_twid3[2-i] - sum*drmp3_g_twid3[5-i]
-		dst[5-i] = ovl*drmp3_g_twid3[5-i] + sum*drmp3_g_twid3[2-i]
+		sum := float32(co[i]*drmp3_g_twid3[3+i]) + float32(si[i]*drmp3_g_twid3[0+i])
+		overlap[i] = float32(co[i]*drmp3_g_twid3[0+i]) - float32(si[i]*drmp3_g_twid3[3+i])
+		dst[i] = float32(ovl*drmp3_g_twid3[2-i]) - float32(sum*drmp3_g_twid3[5-i])
+		dst[5-i] = float32(ovl*drmp3_g_twid3[5-i]) + float32(sum*drmp3_g_twid3[2-i])
 	}
 }
 
@@ -1449,25 +1450,25 @@ func drmp3d_scale_pcm(sample float32) float32 {
 }
 
 func drmp3d_synth_pair(pcm []float32, nch int, z []float32) {
-	a := (z[14*64] - z[0]) * 29
-	a += (z[1*64] + z[13*64]) * 213
-	a += (z[12*64] - z[2*64]) * 459
-	a += (z[3*64] + z[11*64]) * 2037
-	a += (z[10*64] - z[4*64]) * 5153
-	a += (z[5*64] + z[9*64]) * 6574
-	a += (z[8*64] - z[6*64]) * 37489
-	a += z[7*64] * 75038
+	a := float32((z[14*64] - z[0]) * 29)
+	a += float32((z[1*64] + z[13*64]) * 213)
+	a += float32((z[12*64] - z[2*64]) * 459)
+	a += float32((z[3*64] + z[11*64]) * 2037)
+	a += float32((z[10*64] - z[4*64]) * 5153)
+	a += float32((z[5*64] + z[9*64]) * 6574)
+	a += float32((z[8*64] - z[6*64]) * 37489)
+	a += float32(z[7*64] * 75038)
 	pcm[0] = drmp3d_scale_pcm(a)
 
 	z = z[2:]
-	a = z[14*64] * 104
-	a += z[12*64] * 1567
-	a += z[10*64] * 9727
-	a += z[8*64] * 64019
-	a += z[6*64] * -9975
-	a += z[4*64] * -45
-	a += z[2*64] * 146
-	a += z[0*64] * -5
+	a = float32(z[14*64] * 104)
+	a += float32(z[12*64] * 1567)
+	a += float32(z[10*64] * 9727)
+	a += float32(z[8*64] * 64019)
+	a += float32(z[6*64] * -9975)
+	a += float32(z[4*64] * -45)
+	a += float32(z[2*64] * 146)
+	a += float32(z[0*64] * -5)
 	pcm[16*nch] = drmp3d_scale_pcm(a)
 }
 
@@ -1502,8 +1503,8 @@ func drmp3d_synth(xl []float32, dstl []float32, nch int, lins []float32) {
 		vz := zlinOfs + 4*i - 0*64
 		vy := zlinOfs + 4*i - 15*64
 		for j := 0; j < 4; j++ {
-			b[j] = lins[vz+j]*w1 + lins[vy+j]*w0
-			a[j] = lins[vz+j]*w0 - lins[vy+j]*w1
+			b[j] = float32(lins[vz+j]*w1) + float32(lins[vy+j]*w0)
+			a[j] = float32(lins[vz+j]*w0) - float32(lins[vy+j]*w1)
 		}
 	}
 	s1 := func(i, k int, a, b []float32) {
@@ -1513,8 +1514,8 @@ func drmp3d_synth(xl []float32, dstl []float32, nch int, lins []float32) {
 		vz := zlinOfs + 4*i - k*64
 		vy := zlinOfs + 4*i - (15-k)*64
 		for j := 0; j < 4; j++ {
-			b[j] += lins[vz+j]*w1 + lins[vy+j]*w0
-			a[j] += lins[vz+j]*w0 - lins[vy+j]*w1
+			b[j] += float32(lins[vz+j]*w1) + float32(lins[vy+j]*w0)
+			a[j] += float32(lins[vz+j]*w0) - float32(lins[vy+j]*w1)
 		}
 	}
 	s2 := func(i, k int, a, b []float32) {
@@ -1524,8 +1525,8 @@ func drmp3d_synth(xl []float32, dstl []float32, nch int, lins []float32) {
 		vz := zlinOfs + 4*i - k*64
 		vy := zlinOfs + 4*i - (15-k)*64
 		for j := 0; j < 4; j++ {
-			b[j] += lins[vz+j]*w1 + lins[vy+j]*w0
-			a[j] += lins[vy+j]*w1 - lins[vz+j]*w0
+			b[j] += float32(lins[vz+j]*w1) + float32(lins[vy+j]*w0)
+			a[j] += float32(lins[vy+j]*w1) - float32(lins[vz+j]*w0)
 		}
 	}
 
@@ -1625,8 +1626,8 @@ func drmp3d_DCT_II_scalar(grbuf []float32, n int) {
 			x3 := grbuf[yOfs+(31-i)*18]
 			t0 := x0 + x3
 			t1 := x1 + x2
-			t2 := (x1 - x2) * drmp3_g_sec[3*i+0]
-			t3 := (x0 - x3) * drmp3_g_sec[3*i+1]
+			t2 := float32((x1 - x2) * drmp3_g_sec[3*i+0])
+			t3 := float32((x0 - x3) * drmp3_g_sec[3*i+1])
 			t[i+0] = t0 + t1
 			t[i+8] = (t0 - t1) * drmp3_g_sec[3*i+2]
 			t[i+16] = t3 + t2
@@ -1657,12 +1658,12 @@ func drmp3d_DCT_II_scalar(grbuf []float32, n int) {
 			t[i*8+0] = x0 + x1
 			t[i*8+4] = (x0 - x1) * 0.70710677
 			x5 = x5 + x6
-			x6 = (x6 + x7) * 0.70710677
+			x6 = float32((x6 + x7) * 0.70710677)
 			x7 = x7 + xt
-			x3 = (x3 + x4) * 0.70710677
-			x5 -= x7 * 0.198912367 /* rotate by PI/8 */
-			x7 += x5 * 0.382683432
-			x5 -= x7 * 0.198912367
+			x3 = float32((x3 + x4) * 0.70710677)
+			x5 -= float32(x7 * 0.198912367) /* rotate by PI/8 */
+			x7 += float32(x5 * 0.382683432)
+			x5 -= float32(x7 * 0.198912367)
 			x0 = xt - x6
 			xt += x6
 			t[i*8+1] = (xt + x7) * 0.50979561
@@ -1858,7 +1859,7 @@ func Drmp3decF32ToS16(in []float32, out []int16, numSamples int) {
 			i = drmp3__simd_f32_to_s16(in, out, numSamples)
 		}
 		for ; i < numSamples; i++ {
-			sample := in[i] * 32768.0
+			sample := float32(in[i] * 32768.0)
 			if sample >= 32766.5 {
 				out[i] = 32767
 			} else if sample <= -32767.5 {
@@ -1880,7 +1881,7 @@ func Drmp3decF32ToS16(in []float32, out []int16, numSamples int) {
 
 // drmp3_mix_f32 / drmp3_blend_f32 mirror the C helpers.
 func drmp3_mix_f32(x float32, y float32, a float32) float32 {
-	return x*(1-a) + y*a
+	return float32(x*(1-a)) + float32(y*a)
 }
 
 func drmp3_blend_f32(pOut []float32, pInA []float32, pInB []float32, factor float32, channels uint32) {

@@ -13,9 +13,29 @@ package decoders
 // .f32simdref/.s16simdref fixture replays instead.
 
 import (
+	"math"
 	"math/rand"
 	"testing"
 )
+
+func TestDrmp3SimdPCM16Rounding(t *testing.T) {
+	if !drmp3HaveSIMD {
+		t.Skip("scalar target")
+	}
+	const unit = 1.0 / 32768
+	input := []float32{
+		-2.5 * unit, -1.5 * unit, -0.5 * unit, 0.5 * unit,
+		2.5 * unit, 1.5 * unit, 3.5 * unit, -3.5 * unit,
+		-2, -1, 1, 2,
+		float32(math.Inf(-1)), float32(math.Inf(1)), float32(math.NaN()), 0,
+	}
+	want := [...]int16{-2, -2, 0, 0, 2, 2, 4, -4, -32768, -32768, 32767, 32767, -32768, 32767, 32767, 0}
+	var got [len(want)]int16
+	Drmp3decF32ToS16(input, got[:], len(input))
+	if got != want {
+		t.Fatalf("PCM16 samples = %v, want %v", got, want)
+	}
+}
 
 func lcgF32(r *rand.Rand, n int) []float32 {
 	out := make([]float32, n)
@@ -88,8 +108,8 @@ func TestDrmp3SimdAntialias(t *testing.T) {
 		for i := 0; i < 8; i++ {
 			u := sca[ofs+18+i]
 			d := sca[ofs+17-i]
-			sca[ofs+18+i] = u*drmp3_g_aa[0][i] - d*drmp3_g_aa[1][i]
-			sca[ofs+17-i] = u*drmp3_g_aa[1][i] + d*drmp3_g_aa[0][i]
+			sca[ofs+18+i] = float32(u*drmp3_g_aa[0][i]) - float32(d*drmp3_g_aa[1][i])
+			sca[ofs+17-i] = float32(u*drmp3_g_aa[1][i]) + float32(d*drmp3_g_aa[0][i])
 		}
 	}
 
@@ -130,10 +150,10 @@ func TestDrmp3SimdImdct36Tail(t *testing.T) {
 		drmp3__simd_imdct36_tail(simGr[ofs:], simOv[j*9:], window, co[:], si[:], drmp3_g_twid9[:])
 		for i := 8; i < 9; i++ {
 			ovl := simOv[j*9+i]
-			sum := co[i]*drmp3_g_twid9[9+i] + si[i]*drmp3_g_twid9[0+i]
-			simOv[j*9+i] = co[i]*drmp3_g_twid9[0+i] - si[i]*drmp3_g_twid9[9+i]
-			simGr[ofs+i] = ovl*window[0+i] - sum*window[9+i]
-			simGr[ofs+17-i] = ovl*window[9+i] + sum*window[0+i]
+			sum := float32(co[i]*drmp3_g_twid9[9+i]) + float32(si[i]*drmp3_g_twid9[0+i])
+			simOv[j*9+i] = float32(co[i]*drmp3_g_twid9[0+i]) - float32(si[i]*drmp3_g_twid9[9+i])
+			simGr[ofs+i] = float32(ovl*window[0+i]) - float32(sum*window[9+i])
+			simGr[ofs+17-i] = float32(ovl*window[9+i]) + float32(sum*window[0+i])
 		}
 	}
 
@@ -166,8 +186,8 @@ func TestDrmp3SimdSynthRow(t *testing.T) {
 			vz := zlinOfs + 4*i - 0*64
 			vy := zlinOfs + 4*i - 15*64
 			for j := 0; j < 4; j++ {
-				b[j] = lins[vz+j]*w1 + lins[vy+j]*w0
-				a[j] = lins[vz+j]*w0 - lins[vy+j]*w1
+				b[j] = float32(lins[vz+j]*w1) + float32(lins[vy+j]*w0)
+				a[j] = float32(lins[vz+j]*w0) - float32(lins[vy+j]*w1)
 			}
 		}
 		s1 := func(i, k int, a, b []float32) {
@@ -177,8 +197,8 @@ func TestDrmp3SimdSynthRow(t *testing.T) {
 			vz := zlinOfs + 4*i - k*64
 			vy := zlinOfs + 4*i - (15-k)*64
 			for j := 0; j < 4; j++ {
-				b[j] += lins[vz+j]*w1 + lins[vy+j]*w0
-				a[j] += lins[vz+j]*w0 - lins[vy+j]*w1
+				b[j] += float32(lins[vz+j]*w1) + float32(lins[vy+j]*w0)
+				a[j] += float32(lins[vz+j]*w0) - float32(lins[vy+j]*w1)
 			}
 		}
 		s2 := func(i, k int, a, b []float32) {
@@ -188,8 +208,8 @@ func TestDrmp3SimdSynthRow(t *testing.T) {
 			vz := zlinOfs + 4*i - k*64
 			vy := zlinOfs + 4*i - (15-k)*64
 			for j := 0; j < 4; j++ {
-				b[j] += lins[vz+j]*w1 + lins[vy+j]*w0
-				a[j] += lins[vy+j]*w1 - lins[vz+j]*w0
+				b[j] += float32(lins[vz+j]*w1) + float32(lins[vy+j]*w0)
+				a[j] += float32(lins[vy+j]*w1) - float32(lins[vz+j]*w0)
 			}
 		}
 		s0(i, a[:], b[:])

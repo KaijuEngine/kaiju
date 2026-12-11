@@ -218,6 +218,10 @@ jobs:
           go-version: '1.25'
           cache-dependency-path: src/go.sum
 
+      - name: Test MP3 decoder
+        working-directory: ./src
+        run: go test -count=1 -run '^TestDrmp3' ./soloud/decoders
+
       - name: Install GNU timeout
         run: brew install coreutils
 
