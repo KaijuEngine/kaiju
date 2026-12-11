@@ -200,16 +200,21 @@ func (g *GPUSwapChain) SetupSyncObjects(device *GPUDevice) error {
 
 func (g *GPUSwapChain) resetSyncObjects(device *GPUDevice) {
 	ld := &device.LogicalDevice
+	for i := range g.renderFinishedSemaphores {
+		if g.renderFinishedSemaphores[i].IsValid() {
+			ld.dbg.remove(g.renderFinishedSemaphores[i].Handle)
+			ld.DestroySemaphore(&g.renderFinishedSemaphores[i])
+		}
+	}
+	g.renderFinishedSemaphores = g.renderFinishedSemaphores[:0]
 	for i := range maxFramesInFlight {
 		if g.imageSemaphores[i].IsValid() {
-			ld.DestroySemaphore(&g.imageSemaphores[i])
 			ld.dbg.remove(g.imageSemaphores[i].Handle)
+			ld.DestroySemaphore(&g.imageSemaphores[i])
 		}
 		if g.renderFences[i].IsValid() {
-			ld.DestroyFence(&g.renderFences[i])
 			ld.dbg.remove(g.renderFences[i].Handle)
+			ld.DestroyFence(&g.renderFences[i])
 		}
-		g.imageSemaphores[i].Reset()
-		g.renderFences[i].Reset()
 	}
 }

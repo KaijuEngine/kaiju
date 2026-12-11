@@ -297,7 +297,10 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 	waitSemaphores := [...]vk.Semaphore{
 		vk.Semaphore(g.LogicalDevice.SwapChain.imageSemaphores[g.Painter.currentFrame].Handle),
 	}
-	waitStages := [...]vk.PipelineStageFlags{vk.PipelineStageFlags(vulkan_const.PipelineStageColorAttachmentOutputBit)}
+	// The acquired image can first be used as a blit destination.
+	waitStages := [...]vk.PipelineStageFlags{
+		vk.PipelineStageFlags(vulkan_const.PipelineStageColorAttachmentOutputBit | vulkan_const.PipelineStageTransferBit),
+	}
 	signalSemaphores := [...]vk.Semaphore{
 		vk.Semaphore(g.LogicalDevice.SwapChain.renderFinishedSemaphores[g.Painter.imageIndex[g.Painter.currentFrame]].Handle),
 	}
@@ -408,6 +411,7 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 		return false
 	}
 	ld.bufferTrash.Cycle()
+	painter.combinedTargets.beginFrame(g)
 	g.recordPendingImageWrites(frame)
 	err := g.updateGlobalUniformBuffers(views, camera, uiCamera, lights, runtime)
 	if err != nil {

@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"kaijuengine.com/debug"
@@ -76,6 +77,7 @@ type Window struct {
 	fatalFromNativeAPI       bool
 	resizedFromNativeAPI     bool
 	isFullScreen             bool
+	lastResize               atomic.Pointer[time.Time]
 }
 
 type FileSearch struct {
@@ -640,7 +642,12 @@ func (w *Window) requestSync() {
 func (w *Window) canChangeCursor() bool { return w.cursorChangeCount == 0 }
 
 func (w *Window) processWindowResizeEvent(evt *WindowResizeEvent) {
-	w.updateClientSize(int(evt.width), int(evt.height))
+	width, height := int(evt.width), int(evt.height)
+	if w.width != width || w.height != height {
+		now := time.Now()
+		w.lastResize.Store(&now)
+		w.updateClientSize(width, height)
+	}
 	w.left = int(evt.left)
 	w.top = int(evt.top)
 	w.right = int(evt.right)

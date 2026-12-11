@@ -125,6 +125,23 @@ func (g *GPUDevice) createTextureSamplerImpl(mipLevels uint32, filter gpu_types.
 	return sampler, nil
 }
 
+func imageBarrierSource(vt *TextureId, next gpu_types.ImageLayout) (gpu_types.AccessFlags, gpu_types.PipelineStageFlags) {
+	// Presentation and discarded contents have no prior device access to flush.
+	switch vt.Layout {
+	case gpu_types.ImageLayoutPresentSrc:
+		return 0, gpu_types.PipelineStageColorAttachmentOutputBit
+	case gpu_types.ImageLayoutUndefined:
+		// A newly acquired swapchain image starts undefined. Its first
+		// transition must still be ordered after the acquire semaphore wait.
+		if next == gpu_types.ImageLayoutTransferDstOptimal {
+			return 0, gpu_types.PipelineStageTransferBit
+		}
+		return 0, gpu_types.PipelineStageTopOfPipeBit
+	default:
+		return vt.Access, makeAccessMaskPipelineStageFlags(vt.Access)
+	}
+}
+
 func (g *GPUDevice) transitionImageLayoutImpl(vt *TextureId, newLayout gpu_types.ImageLayout, aspectMask gpu_types.ImageAspectFlags, newAccess gpu_types.AccessFlags, cmd *CommandRecorder) {
 	defer tracing.NewRegion("GPUDevice.transitionImageLayoutImpl").End()
 	if vt.Layout == newLayout {
@@ -154,6 +171,7 @@ func (g *GPUDevice) transitionImageLayoutImpl(vt *TextureId, newLayout gpu_types
 		commandBuffer = g.beginSingleTimeCommands()
 		defer g.endSingleTimeCommands(commandBuffer)
 	}
+	srcAccess, sourceStage := imageBarrierSource(vt, newLayout)
 	barrier := vk.ImageMemoryBarrier{
 		SType:               vulkan_const.StructureTypeImageMemoryBarrier,
 		OldLayout:           vt.Layout.ToVulkan(),
@@ -168,10 +186,9 @@ func (g *GPUDevice) transitionImageLayoutImpl(vt *TextureId, newLayout gpu_types
 			BaseArrayLayer: 0,
 			LayerCount:     uint32(vt.LayerCount),
 		},
-		SrcAccessMask: vt.Access.ToVulkan(),
+		SrcAccessMask: srcAccess.ToVulkan(),
 		DstAccessMask: newAccess.ToVulkan(),
 	}
-	sourceStage := makeAccessMaskPipelineStageFlags(vt.Access)
 	destinationStage := makeAccessMaskPipelineStageFlags(newAccess)
 	vk.CmdPipelineBarrier(commandBuffer.buffer, vk.PipelineStageFlags(sourceStage), vk.PipelineStageFlags(destinationStage), 0, 0, nil, 0, nil, 1, &barrier)
 	vt.Layout = newLayout

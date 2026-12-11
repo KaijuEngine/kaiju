@@ -240,7 +240,6 @@ func (g *GPUDevice) recordImageWriteCommands(cmd *CommandRecorder, stagingBuf gp
 				filter = gpu_types.FilterNearest
 			}
 			if err := g.generateMipMapsWithCommand(cmd, id, id.Format, uint32(id.Width), uint32(id.Height), id.MipLevels, filter); err == nil {
-				id.Access = gpu_types.AccessShaderReadBit
 				continue
 			}
 		}

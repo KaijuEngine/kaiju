@@ -172,8 +172,10 @@ func (g *GPULogicalDevice) freeTextureImpl(texId *TextureId) {
 func (g *GPULogicalDevice) remakeSwapChainImpl(window RenderingContainer, inst *GPUApplicationInstance, device *GPUDevice) error {
 	defer tracing.NewRegion("GPULogicalDevice.remakeSwapChainImpl").End()
 
-	// This will destroy and replace the existing swap chain when possible
+	// CreateSwapChain waits for the old device work before tearing down the
+	// chain. Drop cached draws even if minimization prevents a new chain.
 	_ = device.CreateSwapChain(window, inst)
+	device.Painter.combinedTargets.Destroy(device)
 	if !g.SwapChain.IsValid() {
 		// minimized/invalid extents can leave the swap chain invalid
 		// Keep previous uniform handles intact until we can complete a valid rebuild

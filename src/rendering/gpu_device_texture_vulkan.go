@@ -156,7 +156,7 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 	}
 	g.TransitionImageLayout(&texture.TextureId,
 		gpu_types.ImageLayoutTransferDstOptimal, gpu_types.ImageAspectColorBit,
-		texture.Access, cmd)
+		gpu_types.AccessTransferWriteBit, cmd)
 	g.copyBufferToImageWithCommand(cmd, stagingBuffer, texture.Image,
 		uint32(width), uint32(height), int(layerCount))
 	err = g.generateMipMapsWithCommand(cmd, &texture.TextureId, format,
@@ -273,6 +273,7 @@ func (g *GPUDevice) generateMipMapsWithCommand(cmd *CommandRecorder, texId *Text
 	vk.CmdPipelineBarrier(cmd.buffer, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit),
 		vk.PipelineStageFlags(vulkan_const.PipelineStageFragmentShaderBit), 0, 0, nil, 0, nil, 1, &barrier)
 	texId.Layout.FromVulkan(barrier.NewLayout)
+	texId.Access = gpu_types.AccessShaderReadBit
 	return nil
 }
 

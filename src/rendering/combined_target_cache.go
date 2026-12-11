@@ -15,6 +15,7 @@ import (
 
 type combinedTargetDrawCache struct {
 	entries map[string]*combinedTargetDrawEntry
+	frame   uint64
 }
 
 // Entries are retained across frames so multiple stage viewports/picking views
@@ -22,6 +23,19 @@ type combinedTargetDrawCache struct {
 type combinedTargetDrawEntry struct {
 	signature string
 	drawings  Drawings
+	lastUsed  uint64
+}
+
+// Retire inactive signatures at a frame boundary. Evicting during Prepare
+// can discard draws already recorded for another view in the same frame.
+func (c *combinedTargetDrawCache) beginFrame(device *GPUDevice) {
+	c.frame++
+	for key, entry := range c.entries {
+		if c.frame-entry.lastUsed > maxFramesInFlight {
+			entry.Destroy(device)
+			delete(c.entries, key)
+		}
+	}
 }
 
 func (c *combinedTargetDrawCache) Prepare(device *GPUDevice, signature string, specs []combinedTargetSpec, combineMat *Material, culler ViewCuller) (*combinedTargetDrawEntry, error) {
@@ -36,11 +50,13 @@ func (c *combinedTargetDrawCache) Prepare(device *GPUDevice, signature string, s
 		c.entries = make(map[string]*combinedTargetDrawEntry)
 	}
 	if entry, ok := c.entries[signature]; ok && entry.HasDrawings() {
+		entry.lastUsed = c.frame
 		return entry, nil
 	}
 	entry := &combinedTargetDrawEntry{
 		signature: signature,
 		drawings:  NewDrawings(),
+		lastUsed:  c.frame,
 	}
 	entry.build(device, specs, combineMat, culler)
 	c.entries[signature] = entry

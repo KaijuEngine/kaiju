@@ -172,21 +172,7 @@ func (g *GPUSwapChain) destroyImpl(device *GPUDevice) {
 	defer tracing.NewRegion("GPUSwapChain.destroyImpl").End()
 	vkDevice := vk.Device(device.LogicalDevice.Handle)
 	dbg := &device.LogicalDevice.dbg
-	for i := range g.renderFinishedSemaphores {
-		vk.DestroySemaphore(vkDevice, vk.Semaphore(g.renderFinishedSemaphores[i].Handle), nil)
-		dbg.remove(g.renderFinishedSemaphores[i].Handle)
-		g.renderFinishedSemaphores[i].Reset()
-	}
-	for i := range g.imageSemaphores {
-		vk.DestroySemaphore(vkDevice, vk.Semaphore(g.imageSemaphores[i].Handle), nil)
-		dbg.remove(g.imageSemaphores[i].Handle)
-		g.imageSemaphores[i].Reset()
-	}
-	for i := range g.renderFences {
-		vk.DestroyFence(vkDevice, vk.Fence(g.renderFences[i].Handle), nil)
-		dbg.remove(g.renderFences[i].Handle)
-		g.renderFences[i].Reset()
-	}
+	g.resetSyncObjects(device)
 	for i := range g.FrameBuffers {
 		vk.DestroyFramebuffer(vkDevice, vk.Framebuffer(g.FrameBuffers[i].Handle), nil)
 		dbg.remove(g.FrameBuffers[i].Handle)
@@ -202,7 +188,6 @@ func (g *GPUSwapChain) destroyImpl(device *GPUDevice) {
 		dbg.remove(g.Handle)
 		g.Reset()
 	}
-	g.renderFinishedSemaphores = g.renderFinishedSemaphores[:0]
 	g.FrameBuffers = g.FrameBuffers[:0]
 	g.Images = g.Images[:0]
 }
@@ -223,7 +208,6 @@ func (g *GPUSwapChain) createFrameBufferImpl(device *GPUDevice) error {
 
 func (g *GPUSwapChain) setupSyncObjectsImpl(device *GPUDevice) error {
 	defer tracing.NewRegion("GPUSwapChain.setupSyncObjectsImpl").End()
-	var err error
 	dbg := &device.LogicalDevice.dbg
 	sInfo := vk.SemaphoreCreateInfo{
 		SType: vulkan_const.StructureTypeSemaphoreCreateInfo,
@@ -238,13 +222,15 @@ func (g *GPUSwapChain) setupSyncObjectsImpl(device *GPUDevice) error {
 	for i := range swapImgCount {
 		var imgSemaphore vk.Semaphore
 		var fence vk.Fence
-		if vk.CreateSemaphore(vkDevice, &sInfo, nil, &imgSemaphore) != vulkan_const.Success || vk.CreateFence(vkDevice, &fInfo, nil, &fence) != vulkan_const.Success {
-			slog.Error("Failed to create semaphores")
-			return errors.New("failed to create semaphores")
+		if vk.CreateSemaphore(vkDevice, &sInfo, nil, &imgSemaphore) != vulkan_const.Success {
+			return errors.New("failed to create image semaphore")
 		}
 		dbg.track(unsafe.Pointer(imgSemaphore))
-		dbg.track(unsafe.Pointer(fence))
 		g.imageSemaphores[i].Handle = unsafe.Pointer(imgSemaphore)
+		if vk.CreateFence(vkDevice, &fInfo, nil, &fence) != vulkan_const.Success {
+			return errors.New("failed to create render fence")
+		}
+		dbg.track(unsafe.Pointer(fence))
 		g.renderFences[i].Handle = unsafe.Pointer(fence)
 		var finishedSemaphore vk.Semaphore
 		if vk.CreateSemaphore(vkDevice, &sInfo, nil, &finishedSemaphore) != vulkan_const.Success {
@@ -254,5 +240,5 @@ func (g *GPUSwapChain) setupSyncObjectsImpl(device *GPUDevice) error {
 		dbg.track(unsafe.Pointer(finishedSemaphore))
 		g.renderFinishedSemaphores[i].Handle = unsafe.Pointer(finishedSemaphore)
 	}
-	return err
+	return nil
 }
