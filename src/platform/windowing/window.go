@@ -58,7 +58,12 @@ type Window struct {
 	left, top, right, bottom int // Full window including title and borders
 	resetDragDataInFrames    int
 	cursorChangeCount        int
-	cursorLocked             bool
+	cursorLocked             bool // Native capture is active.
+	lockRequested            bool // Survives focus loss and modal dialogs.
+	lockX, lockY             int
+	rawMouseEnabled          bool
+	isFocused                bool
+	dialogOpen               bool
 	cachedScreenSizeWidthMM  int
 	cacheScreenSizeHeightMM  int
 	dpmmCache                atomic.Uint64 // cached DotsPerMillimeter (float bits); 0 = recompute
@@ -126,6 +131,8 @@ func New(windowName string, width, height, x, y int, adb assets.Database, platfo
 		bottom:     y + height,
 		title:      windowName,
 		windowSync: make(chan struct{}),
+
+		rawMouseEnabled: true,
 	}
 	keys := w.checkToggleKeyState()
 	for key, pressed := range keys {
@@ -388,6 +395,7 @@ func (w *Window) Destroy() {
 	}
 	w.isDestroyed = true
 	w.isClosed = true
+	w.suspendMouse()
 	w.removeFromActiveWindows()
 	w.DestroyGPU()
 	// TODO:  Pass both to not have this if statement
@@ -435,8 +443,15 @@ func (w *Window) SetSize(width, height int) {
 	debug.Assert(width >= 0, "window width cannot be negative")
 	debug.Assert(height >= 0, "window height cannot be negative")
 	w.setSize(width, height)
-	w.width = width
-	w.height = height
+	w.updateClientSize(width, height)
+}
+
+func (w *Window) updateClientSize(width, height int) {
+	if w.width == width && w.height == height {
+		return
+	}
+	w.width, w.height = width, height
+	w.applyCursorLock()
 }
 
 func (w *Window) RemoveBorder()      { w.removeBorder() }
@@ -444,13 +459,56 @@ func (w *Window) AddBorder()         { w.addBorder() }
 func (w *Window) ShowCursor()        { w.showCursor() }
 func (w *Window) HideCursor()        { w.hideCursor() }
 func (w *Window) IsFullScreen() bool { return w.isFullScreen }
-func (w *Window) UnlockCursor()      { w.unlockCursor() }
 
+func (w *Window) IsFocused() bool { return w.isFocused }
+
+// IsCursorLocked reports the requested lock, even while capture is suspended.
+func (w *Window) IsCursorLocked() bool { return w.lockRequested }
+
+func (w *Window) UnlockCursor() {
+	if !w.lockRequested {
+		return
+	}
+	w.lockRequested = false
+	if w.cursorLocked {
+		w.unlockCursor()
+		// The physical cursor can drift inside the clip rect during raw input.
+		w.SetCursorPosition(w.lockX, w.lockY)
+	}
+	w.Mouse.ClearMotion()
+}
+
+func (w *Window) LockCursorHere() { w.LockCursor(int(w.Mouse.SX), int(w.Mouse.SY)) }
+
+func (w *Window) LockCursorCenter() { w.LockCursor(w.width/2, w.height/2) }
+
+// LockCursor pins the logical cursor to client coordinates in either input mode.
 func (w *Window) LockCursor(x, y int) {
 	debug.Assert(w.width > 0, "cannot lock cursor: window width must be greater than zero")
 	debug.Assert(w.height > 0, "cannot lock cursor: window height must be greater than zero")
-	w.lockCursor(x, y)
-	w.Mouse.SetPosition(float32(x), float32(y), float32(w.width), float32(w.height))
+	w.lockRequested = true
+	w.lockX, w.lockY = x, y
+	w.applyCursorLock()
+}
+
+func (w *Window) applyCursorLock() {
+	if !w.lockRequested || w.isClosed {
+		return
+	}
+	if w.IsMinimized() {
+		if w.cursorLocked {
+			w.unlockCursor()
+		}
+		w.Mouse.ClearMotion()
+		return
+	}
+	w.lockX = min(max(0, w.lockX), w.width-1)
+	w.lockY = min(max(0, w.lockY), w.height-1)
+	if w.isFocused && !w.dialogOpen {
+		w.lockCursor(w.lockX, w.lockY)
+	}
+	w.Mouse.TeleportTo(float32(w.lockX), float32(w.lockY), float32(w.width), float32(w.height))
+	w.Mouse.ClearMotion()
 }
 
 func (w *Window) SetFullscreen() {
@@ -475,42 +533,72 @@ func (w *Window) Center() (x int, y int) {
 
 func (w *Window) OpenFileDialog(startPath string, extensions []filesystem.DialogExtension, ok func(path string), cancel func()) error {
 	debug.Assert(ok != nil, "OpenFileDialog requires a non-nil ok callback")
-	w.disableRawMouse()
-	err := filesystem.OpenFileDialogWindow(startPath, extensions, func(path string) {
-		w.enableRawMouse()
-		ok(path)
-	}, func() {
-		w.enableRawMouse()
-		if cancel != nil {
-			cancel()
-		}
-	}, w.handle)
-	if err != nil {
-		w.enableRawMouse()
-	}
-	return err
+	return w.withMouseSuspended(func() error {
+		return filesystem.OpenFileDialogWindow(startPath, extensions, ok, cancel, w.handle)
+	})
 }
 
 func (w *Window) SaveFileDialog(startPath string, fileName string, extensions []filesystem.DialogExtension, ok func(path string), cancel func()) error {
 	debug.Assert(ok != nil, "SaveFileDialog requires a non-nil ok callback")
-	w.disableRawMouse()
-	err := filesystem.OpenSaveFileDialogWindow(startPath, fileName, extensions, func(path string) {
-		w.enableRawMouse()
-		ok(path)
-	}, func() {
-		w.enableRawMouse()
-		if cancel != nil {
-			cancel()
-		}
-	}, w.handle)
-	if err != nil {
-		w.enableRawMouse()
-	}
-	return err
+	return w.withMouseSuspended(func() error {
+		return filesystem.OpenSaveFileDialogWindow(startPath, fileName, extensions, ok, cancel, w.handle)
+	})
 }
 
-func (w *Window) EnableRawMouseInput()  { w.enableRawMouse() }
-func (w *Window) DisableRawMouseInput() { w.disableRawMouse() }
+// Native file dialogs are synchronous and may pump focus events before returning.
+func (w *Window) withMouseSuspended(dialog func() error) error {
+	if w.dialogOpen {
+		return dialog()
+	}
+	w.dialogOpen = true
+	w.suspendMouse()
+	defer func() {
+		w.dialogOpen = false
+		w.resumeMouse()
+	}()
+	return dialog()
+}
+
+func (w *Window) suspendMouse() {
+	if w.cursorLocked {
+		w.unlockCursor()
+	}
+	w.disableRawMouse()
+	w.Mouse.ClearMotion()
+}
+
+func (w *Window) resumeMouse() {
+	if !w.isFocused || w.dialogOpen || w.isClosed {
+		return
+	}
+	if w.rawMouseEnabled {
+		w.enableRawMouse()
+	}
+	w.applyCursorLock()
+}
+
+// IsRawMouseEnabled reports the preference. Backends without raw input use
+// their normal relative motion fallback while locked.
+func (w *Window) IsRawMouseEnabled() bool { return w.rawMouseEnabled }
+func (w *Window) EnableRawMouseInput()    { w.setRawMouseInput(true) }
+func (w *Window) DisableRawMouseInput()   { w.setRawMouseInput(false) }
+
+func (w *Window) setRawMouseInput(enabled bool) {
+	if enabled == w.rawMouseEnabled {
+		return
+	}
+	w.rawMouseEnabled = enabled
+	if !w.isFocused || w.dialogOpen {
+		return
+	}
+	if enabled {
+		w.enableRawMouse()
+	} else {
+		w.disableRawMouse()
+	}
+	// Reset the native sampling baseline, including the legacy warp point.
+	w.applyCursorLock()
+}
 
 func (w *Window) SetTitle(name string) { w.setTitle(name) }
 
@@ -529,7 +617,14 @@ func (w *Window) SetIcon(img image.Image) {
 	w.setIcon(img)
 }
 
-func (w *Window) SetCursorPosition(x, y int) { w.setCursorPosition(x, y) }
+func (w *Window) SetCursorPosition(x, y int) {
+	if w.lockRequested {
+		w.LockCursor(x, y)
+		return
+	}
+	w.setCursorPosition(x, y)
+	w.Mouse.TeleportTo(float32(x), float32(y), float32(w.width), float32(w.height))
+}
 
 // ReadApplicationAsset will read an asset bound to the application. This is
 // typically only useful on mobile platforms like Android. Platforms like Linux,
@@ -545,8 +640,7 @@ func (w *Window) requestSync() {
 func (w *Window) canChangeCursor() bool { return w.cursorChangeCount == 0 }
 
 func (w *Window) processWindowResizeEvent(evt *WindowResizeEvent) {
-	w.width = int(evt.width)
-	w.height = int(evt.height)
+	w.updateClientSize(int(evt.width), int(evt.height))
 	w.left = int(evt.left)
 	w.top = int(evt.top)
 	w.right = int(evt.right)
@@ -588,7 +682,7 @@ func (w *Window) processWindowActivityEvent(evt *WindowActivityEvent) {
 
 func (w *Window) processMouseMoveEvent(evt *MouseMoveWindowEvent) {
 	defer tracing.NewRegion("Window.processMouseMoveEvent").End()
-	w.Mouse.SetPosition(float32(evt.x), float32(evt.y), float32(w.width), float32(w.height))
+	w.Mouse.MoveTo(float32(evt.x), float32(evt.y), float32(w.width), float32(w.height))
 	UpdateDragData(w, int(evt.x), int(evt.y))
 }
 
@@ -718,7 +812,8 @@ func (w *Window) removeFromActiveWindows() {
 
 func (w *Window) becameInactive() {
 	defer tracing.NewRegion("Window.becameInactive").End()
-	w.disableRawMouse()
+	w.isFocused = false
+	w.suspendMouse()
 	w.Keyboard.Reset()
 	w.Mouse.Reset()
 	w.Touch.Reset()
@@ -740,7 +835,8 @@ func (w *Window) becameActive() {
 	if idx >= 0 {
 		klib.SliceMove(activeWindows, idx, 0)
 	}
-	w.enableRawMouse()
+	w.isFocused = true
+	w.resumeMouse()
 	w.OnActivate.Execute()
 }
 

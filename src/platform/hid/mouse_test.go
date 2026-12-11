@@ -6,7 +6,46 @@
 
 package hid
 
-import "testing"
+import (
+	"testing"
+
+	"kaijuengine.com/matrix"
+)
+
+func TestMouseDeltaTracksInputOnly(t *testing.T) {
+	m := NewMouse()
+	m.MoveTo(100, 140, 800, 600)
+	if !m.Moved() || m.Delta() != matrix.Vec2Zero() {
+		t.Fatal("first sample should establish a baseline")
+	}
+	m.MoveTo(104, 138, 800, 600)
+	m.TeleportTo(200, 100, 800, 600)
+	m.MoveTo(203, 105, 800, 600)
+	if got := m.Delta(); got != matrix.NewVec2(7, -3) || m.RelativeMotion() != matrix.Vec2Zero() {
+		t.Fatalf("unlocked delta = %v, locked motion = %v", got, m.RelativeMotion())
+	}
+	m.EndUpdate()
+	m.TeleportTo(400, 300, 800, 600)
+	m.MoveTo(400, 300, 800, 600)
+	if m.Moved() || m.Delta() != matrix.Vec2Zero() {
+		t.Fatal("warp or its echo produced motion")
+	}
+	m.MoveTo(400, 300, 1000, 700)
+	if m.Delta() != matrix.Vec2Zero() || m.CenteredPosition() != matrix.NewVec2(-100, 50) {
+		t.Fatal("resize should refresh coordinates without adding travel")
+	}
+	m.SetMoveDelta(4, -1)
+	m.SetMoveDelta(4, -1)
+	if got := m.Delta(); got != matrix.NewVec2(8, -2) || got != m.RelativeMotion() ||
+		m.ScreenPosition() != matrix.NewVec2(400, 300) {
+		t.Fatalf("locked motion = %v at %v", got, m.ScreenPosition())
+	}
+	m.Reset()
+	m.MoveTo(12, 14, 800, 600)
+	if m.Delta() != matrix.Vec2Zero() || m.RelativeMotion() != matrix.Vec2Zero() {
+		t.Fatal("focus change leaked motion")
+	}
+}
 
 func TestRelativeMotionIgnoresCursorPlacement(t *testing.T) {
 	m := NewMouse()

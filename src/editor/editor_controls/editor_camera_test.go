@@ -10,10 +10,63 @@ import (
 	"testing"
 
 	"kaijuengine.com/editor/editor_settings"
+	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/platform/windowing"
 )
+
+func TestEditorCameraFlyUsesFrameDelta(t *testing.T) {
+	win := &windowing.Window{Mouse: hid.NewMouse(), Keyboard: hid.NewKeyboard()}
+	host := &engine.Host{Window: win}
+	e := EditorCamera{Settings: &editor_settings.EditorCameraSettings{FlyXSensitivity: 2, FlyYSensitivity: 3}}
+	e.SetViewportBounds(0, 0, 800, 600)
+	e.SetModeForRenderView(EditorCameraMode3d, nil)
+	camera := e.Camera().(*cameras.TurntableCamera)
+	win.Mouse.MoveTo(300, 150, 800, 600)
+	win.Mouse.SetDown(hid.MouseButtonRight)
+	e.Update(host, 0)
+	win.Mouse.EndUpdate()
+	for _, locked := range []bool{false, true} {
+		yaw, pitch := camera.Yaw(), camera.Pitch()
+		if locked {
+			win.Mouse.SetMoveDelta(2, 1)
+			win.Mouse.SetMoveDelta(2, 1)
+		} else {
+			win.Mouse.MoveTo(304, 148, 800, 600)
+		}
+		e.Update(host, 0)
+		if matrix.Abs(camera.Yaw()-yaw+matrix.Deg2Rad(8)) > 0.0001 ||
+			matrix.Abs(camera.Pitch()-pitch-matrix.Deg2Rad(6)) > 0.0001 {
+			t.Fatalf("locked = %v, yaw and pitch changes = %v, %v", locked, camera.Yaw()-yaw, camera.Pitch()-pitch)
+		}
+		win.Mouse.EndUpdate()
+	}
+}
+
+func TestEditorCameraOrbitAxes(t *testing.T) {
+	win := &windowing.Window{Mouse: hid.NewMouse(), Keyboard: hid.NewKeyboard()}
+	host := &engine.Host{Window: win}
+	e := EditorCamera{}
+	e.SetViewportBounds(0, 0, 800, 600)
+	e.SetModeForRenderView(EditorCameraMode3d, nil)
+	camera := e.Camera().(*cameras.TurntableCamera)
+	win.Keyboard.SetKeyDown(hid.KeyboardKeyLeftAlt)
+	win.Mouse.MoveTo(300, 150, 800, 600)
+	win.Mouse.SetDown(hid.MouseButtonLeft)
+	e.Update(host, 0)
+	win.Mouse.EndUpdate()
+	win.Keyboard.EndUpdate()
+	yaw, pitch := camera.Yaw(), camera.Pitch()
+	win.Mouse.MoveTo(310, 146, 800, 600)
+	e.Update(host, 0)
+	if matrix.Abs(camera.Yaw()-yaw+10*rotScale) > 0.0001 ||
+		matrix.Abs(camera.Pitch()-pitch-4*rotScale) > 0.0001 {
+		t.Fatalf("orbit yaw and pitch changes = %v, %v", camera.Yaw()-yaw, camera.Pitch()-pitch)
+	}
+}
 
 func TestEditorCameraFocusPreservesFixedOrthographicView(t *testing.T) {
 	t.Parallel()
@@ -83,7 +136,10 @@ func TestEditorCameraPanMovesFixedOrthographicCamera(t *testing.T) {
 			dy := (from.Y() - to.Y()) * camera.Height() / 600
 			wantDelta := camera.Right().Scale(dx).Add(camera.Up().Scale(dy))
 
-			editorCamera.panFixedOrthographic(camera, from, to, nil)
+			mouse := hid.NewMouse()
+			mouse.TeleportTo(from.X(), 600-from.Y(), 800, 600)
+			mouse.MoveTo(to.X(), 600-to.Y(), 800, 600)
+			editorCamera.panFixedOrthographic(camera, &mouse, nil)
 
 			if !matrix.Vec3ApproxTo(camera.LookAt(), beforeLookAt.Add(wantDelta), 0.0001) {
 				t.Fatalf("look at = %v, want %v", camera.LookAt(), beforeLookAt.Add(wantDelta))
@@ -135,7 +191,7 @@ func TestEditorCameraReportsActiveFlyCamera(t *testing.T) {
 		t.Fatalf("fly camera should start inactive")
 	}
 
-	editorCamera.flyCamStarted = true
+	editorCamera.isMovingCamera = true
 	if !editorCamera.IsFlyCameraActive() {
 		t.Fatalf("fly camera should report active after it starts")
 	}

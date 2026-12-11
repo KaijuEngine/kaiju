@@ -70,7 +70,7 @@ func (w *Window) processWin32Event(e win32.Event) {
 	case win32.MouseButton:
 		if !e.Down && !w.cursorLocked {
 			// The last sampled move can be several pixels short of the drop.
-			w.Mouse.SetPosition(float32(e.X), float32(e.Y), float32(w.width), float32(w.height))
+			w.Mouse.MoveTo(float32(e.X), float32(e.Y), float32(w.width), float32(w.height))
 		}
 		w.processMouseButtonEvent(&MouseButtonWindowEvent{buttonId: e.Button, action: buttonAction(e.Down), x: e.X, y: e.Y})
 	case win32.Key:

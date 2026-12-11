@@ -65,20 +65,18 @@ type EditorCamera struct {
 	Settings         *editor_settings.EditorCameraSettings
 	camera           cameras.Camera
 	viewport         EditorCameraViewport
-	lastMousePos     matrix.Vec2
-	lastFlyCamMD     matrix.Vec2 // last fly cam mouse delta (MD)
 	mouseDown        matrix.Vec2
-	lastHit          matrix.Vec3
+	focusPoint       matrix.Vec3
 	yawScale         matrix.Float
 	dragging         bool
 	mode             EditorCameraMode
 	resizeId         events.Id
-	flyCamStarted    bool
 	flySpeedModifier float32
+	isMovingCamera   bool
 }
 
 func (e *EditorCamera) Mode() EditorCameraMode  { return e.mode }
-func (e *EditorCamera) IsFlyCameraActive() bool { return e.flyCamStarted }
+func (e *EditorCamera) IsFlyCameraActive() bool { return e.isMovingCamera }
 func (e *EditorCamera) ModeString() string {
 	if e.mode < 0 || e.mode >= len(cameraModeStrings) {
 		return cameraModeStrings[EditorCameraModeNone]
@@ -259,21 +257,19 @@ func (e *EditorCamera) OnWindowResize() {
 
 func (e *EditorCamera) Update(host *engine.Host, delta float64) (changed bool) {
 	defer tracing.NewRegion("EditorCamera.Update").End()
+
 	switch e.mode {
 	case EditorCameraMode3d:
 		win := host.Window
 		m := &win.Mouse
 		kb := &win.Keyboard
 		if !kb.HasAlt() && e.mouseInViewport(host) && m.Pressed(hid.MouseButtonRight) {
-			e.lastFlyCamMD = matrix.Vec2{0, 0}
-			e.flyCamStarted = true
+			e.isMovingCamera = true
 			return true
-		} else if e.flyCamStarted && !kb.HasAlt() && m.Released(hid.MouseButtonRight) {
-			e.flyCamStarted = false
-			e.lastMousePos = m.ScreenPosition()
-			e.lastFlyCamMD = matrix.Vec2{0, 0}
+		} else if e.isMovingCamera && m.Released(hid.MouseButtonRight) {
+			e.isMovingCamera = false
 			return false
-		} else if e.flyCamStarted && !kb.HasAlt() && m.Held(hid.MouseButtonRight) {
+		} else if e.isMovingCamera && !kb.HasAlt() && m.Held(hid.MouseButtonRight) {
 			e.update3dFly(host, delta)
 			return true
 		} else {
@@ -328,30 +324,30 @@ func (e *EditorCamera) Focus(bounds geometry.AABB) {
 func (e *EditorCamera) pan3d(tc *cameras.TurntableCamera, mp matrix.Vec2) {
 	defer tracing.NewRegion("EditorCamera.pan3d").End()
 	if hitPoint, ok := tc.ForwardPlaneHit(mp, tc.LookAt()); ok {
-		if matrix.Vec3Approx(e.lastHit, matrix.Vec3Zero()) {
-			e.lastHit = hitPoint
+		if matrix.Vec3Approx(e.focusPoint, matrix.Vec3Zero()) {
+			e.focusPoint = hitPoint
 		}
-		delta := e.lastHit.Subtract(hitPoint)
+		delta := e.focusPoint.Subtract(hitPoint)
 		if delta.Equals(matrix.Vec3Zero()) {
 			return
 		}
 		tc.SetLookAt(tc.LookAt().Add(delta))
-		e.lastHit, _ = tc.ForwardPlaneHit(mp, tc.LookAt())
+		e.focusPoint, _ = tc.ForwardPlaneHit(mp, tc.LookAt())
 	}
 }
 
 func (e *EditorCamera) pan2d(oc *cameras.StandardCamera, mp matrix.Vec2, host *engine.Host) {
 	defer tracing.NewRegion("EditorCamera.pan2d").End()
 	hitPoint := matrix.NewVec3(mp.X(), mp.Y(), 0)
-	if matrix.Vec3Approx(e.lastHit, matrix.Vec3Zero()) {
-		e.lastHit = hitPoint
+	if matrix.Vec3Approx(e.focusPoint, matrix.Vec3Zero()) {
+		e.focusPoint = hitPoint
 	}
 	vw, vh := e.viewportSize(host)
 	cw := oc.Width() / vw
 	ch := oc.Height() / vh
-	delta := e.lastHit.Subtract(hitPoint).Multiply(matrix.NewVec3(cw, ch, 0))
+	delta := e.focusPoint.Subtract(hitPoint).Multiply(matrix.NewVec3(cw, ch, 0))
 	oc.SetPositionAndLookAt(oc.Position().Add(delta), oc.LookAt().Add(delta))
-	e.lastHit = hitPoint.Add(delta)
+	e.focusPoint = hitPoint.Add(delta)
 }
 
 func (e *EditorCamera) update3dFly(host *engine.Host, deltaTime float64) (changed bool) {
@@ -361,14 +357,8 @@ func (e *EditorCamera) update3dFly(host *engine.Host, deltaTime float64) (change
 	tc := e.camera.(*cameras.TurntableCamera)
 	mouse := &host.Window.Mouse
 	kb := &host.Window.Keyboard
-	if mouse.Moved() {
-		mp := e.mousePosition(host)
-		curMD := e.lastMousePos.Subtract(mp) // current mouse delta
-		// difference between cur and last mouse delta , this allows us to get
-		// the signed changed in rotation
-		mdDiff := curMD.Subtract(e.lastFlyCamMD)
-		tc.FlyRotate(mdDiff.X()*xSensitivity, -mdDiff.Y()*ySensitivity)
-		e.lastFlyCamMD = curMD
+	if mouse.DX != 0 || mouse.DY != 0 {
+		tc.FlyRotate(-mouse.DX*xSensitivity, mouse.DY*ySensitivity)
 	}
 	cp := e.camera.Position()
 	cl := e.camera.LookAt()
@@ -456,8 +446,8 @@ func (e *EditorCamera) update3d(host *engine.Host, _ float64) (changed bool) {
 		}
 	} else if e.dragging && mouse.Held(hid.MouseButtonLeft) {
 		if kb.HasAlt() {
-			x := (e.lastMousePos.Y() - mp.Y()) * -rotScale
-			y := (e.lastMousePos.X() - mp.X()) * e.yawScale
+			x := mouse.DY * rotScale
+			y := -mouse.DX * e.yawScale
 			tc.Orbit(matrix.Vec3{x, y, 0.0})
 			changed = true
 		} else if kb.KeyHeld(hid.KeyboardKeySpace) {
@@ -468,9 +458,7 @@ func (e *EditorCamera) update3d(host *engine.Host, _ float64) (changed bool) {
 		e.pan3d(tc, mp)
 		changed = true
 	} else if e.dragging && mouse.Held(hid.MouseButtonRight) && kb.HasAlt() {
-		dragDeltaY := e.lastMousePos.Y() - mp.Y()
-		dragDeltaX := mp.X() - e.lastMousePos.X()
-		dragDelta := dragDeltaY + dragDeltaX
+		dragDelta := mouse.DX - mouse.DY
 		zoom := tc.Zoom()
 		scale := zoomScale3D
 		if zoom < 1.0 {
@@ -480,7 +468,7 @@ func (e *EditorCamera) update3d(host *engine.Host, _ float64) (changed bool) {
 		changed = true
 	} else if mouse.Released(hid.MouseButtonLeft) || mouse.Released(hid.MouseButtonMiddle) ||
 		mouse.Released(hid.MouseButtonRight) {
-		e.lastHit = matrix.Vec3Zero()
+		e.focusPoint = matrix.Vec3Zero()
 		if mouse.Released(hid.MouseButtonMiddle) {
 			changed = true
 		}
@@ -505,7 +493,6 @@ func (e *EditorCamera) update3d(host *engine.Host, _ float64) (changed bool) {
 		}
 		changed = true
 	}
-	e.lastMousePos = mp
 	return changed
 }
 
@@ -533,9 +520,7 @@ func (e *EditorCamera) update2d(host *engine.Host, _ float64) (changed bool) {
 		w := oc.Width()
 		h := oc.Height()
 		r := cw / ch
-		dragDeltaY := e.lastMousePos.Y() - mp.Y()
-		dragDeltaX := mp.X() - e.lastMousePos.X()
-		dragDelta := dragDeltaY + dragDeltaX
+		dragDelta := mouse.DX - mouse.DY
 		w += (cw / cw) * r * -zoomScale2D * dragDelta
 		h += (ch / cw) * r * -zoomScale2D * dragDelta
 		if w > matrix.FloatSmallestNonzero && h > matrix.FloatSmallestNonzero {
@@ -544,7 +529,7 @@ func (e *EditorCamera) update2d(host *engine.Host, _ float64) (changed bool) {
 		}
 	} else if mouse.Released(hid.MouseButtonMiddle) ||
 		mouse.Released(hid.MouseButtonRight) {
-		e.lastHit = matrix.Vec3Zero()
+		e.focusPoint = matrix.Vec3Zero()
 		if mouse.Released(hid.MouseButtonMiddle) {
 			changed = true
 		}
@@ -588,7 +573,6 @@ func (e *EditorCamera) update2d(host *engine.Host, _ float64) (changed bool) {
 			changed = true
 		}
 	}
-	e.lastMousePos = mp
 	return changed
 }
 
@@ -603,17 +587,14 @@ func (e *EditorCamera) updateFixedOrthographic(host *engine.Host, _ float64) (ch
 		(mouse.Pressed(hid.MouseButtonRight) && kb.HasAlt())) {
 		e.dragging = true
 		e.mouseDown = mp
-		e.lastMousePos = mp
 		if mouse.Pressed(hid.MouseButtonMiddle) {
 			changed = true
 		}
 	} else if e.dragging && mouse.Held(hid.MouseButtonMiddle) {
-		e.panFixedOrthographic(oc, e.lastMousePos, mp, host)
+		e.panFixedOrthographic(oc, mouse, host)
 		changed = true
 	} else if e.dragging && mouse.Held(hid.MouseButtonRight) && kb.HasAlt() {
-		dragDeltaY := e.lastMousePos.Y() - mp.Y()
-		dragDeltaX := mp.X() - e.lastMousePos.X()
-		dragDelta := dragDeltaY + dragDeltaX
+		dragDelta := mouse.DX - mouse.DY
 		r := oc.Width() / oc.Height()
 		newW := oc.Width() + r*-zoomScale2D*dragDelta
 		newH := oc.Height() + -zoomScale2D*dragDelta
@@ -623,13 +604,13 @@ func (e *EditorCamera) updateFixedOrthographic(host *engine.Host, _ float64) (ch
 		}
 	} else if mouse.Released(hid.MouseButtonMiddle) ||
 		mouse.Released(hid.MouseButtonRight) {
-		e.lastHit = matrix.Vec3Zero()
+		e.focusPoint = matrix.Vec3Zero()
 		if mouse.Released(hid.MouseButtonMiddle) {
 			changed = true
 		}
 		e.dragging = false
 	} else if mouseInside && kb.KeyHeld(hid.KeyboardKeySpace) && mouse.Moved() {
-		e.panFixedOrthographic(oc, e.lastMousePos, mp, host)
+		e.panFixedOrthographic(oc, mouse, host)
 		changed = true
 	}
 	if mouseInside && mouse.Scrolled() {
@@ -642,15 +623,14 @@ func (e *EditorCamera) updateFixedOrthographic(host *engine.Host, _ float64) (ch
 			changed = true
 		}
 	}
-	e.lastMousePos = mp
 	return changed
 }
 
-func (e *EditorCamera) panFixedOrthographic(oc *cameras.StandardCamera, from, to matrix.Vec2, host *engine.Host) {
+func (e *EditorCamera) panFixedOrthographic(oc *cameras.StandardCamera, mouse *hid.Mouse, host *engine.Host) {
 	defer tracing.NewRegion("EditorCamera.panFixedOrthographic").End()
 	vw, vh := e.viewportSize(host)
-	dx := (from.X() - to.X()) * oc.Width() / vw
-	dy := (from.Y() - to.Y()) * oc.Height() / vh
+	dx := -mouse.DX * oc.Width() / vw
+	dy := -mouse.DY * oc.Height() / vh
 	delta := oc.Right().Scale(dx).Add(oc.Up().Scale(dy))
 	oc.SetPositionAndLookAt(oc.Position().Add(delta), oc.LookAt().Add(delta))
 }

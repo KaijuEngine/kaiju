@@ -91,7 +91,6 @@ func (w *Window) poll() {
 		if focus {
 			w.becameActive()
 		} else {
-			w.unlockCursor()
 			w.becameInactive()
 		}
 	}
@@ -243,25 +242,21 @@ func (w *Window) setCursorPosition(x, y int) {
 }
 func (w *Window) lockCursor(x, y int) {
 	w.setCursorPosition(x, y)
-	w.cursorLocked = true
-	w.enableRawMouse()
+	// AppKit supplies event deltas in both modes. Disassociation is what
+	// keeps the cursor fixed, independent of the raw input preference.
+	if !w.cursorLocked {
+		onMain(func() { dynlib.Call1(associateMouse, 0) })
+		w.cursorLocked = true
+	}
 }
 func (w *Window) unlockCursor() {
 	if w.cursorLocked {
-		w.disableRawMouse()
+		onMain(func() { dynlib.Call1(associateMouse, 1) })
 		w.cursorLocked = false
 	}
 }
-func (w *Window) enableRawMouse() {
-	if w.cursorLocked {
-		onMain(func() { dynlib.Call1(associateMouse, 0) })
-	}
-}
-func (w *Window) disableRawMouse() {
-	if w.cursorLocked {
-		onMain(func() { dynlib.Call1(associateMouse, 1) })
-	}
-}
+func (w *Window) enableRawMouse()  {}
+func (w *Window) disableRawMouse() {}
 func (w *Window) readApplicationAsset(name string) ([]byte, error) {
 	var root string
 	onMain(func() { root = dynlib.GoString(send(send(class("NSBundle"), "mainBundle"), "resourcePath")) })

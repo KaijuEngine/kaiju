@@ -24,7 +24,7 @@ var loadX11 = sync.OnceValue(func() error {
             XDisplayHeight XDisplayWidthMM XDisplayHeightMM XCreateSimpleWindow XDestroyWindow
             XMapRaised XRaiseWindow XSelectInput XInternAtom XSetWMProtocols XStoreName XPending
             XNextEvent XCheckTypedEvent XkbGetIndicatorState XkbKeycodeToKeysym XTranslateCoordinates
-            XMoveWindow XResizeWindow XWarpPointer XFlush XSendEvent XDefineCursor XFreeCursor
+            XMoveWindow XResizeWindow XWarpPointer XGrabPointer XUngrabPointer XFlush XSendEvent XDefineCursor XFreeCursor
             XCreateBitmapFromData XCreatePixmapCursor XFreePixmap XChangeProperty XGetWindowProperty
             XFree XGetSelectionOwner XSetSelectionOwner XConvertSelection XSetInputFocus`,
 		"libXcursor.so.1": "XcursorLibraryLoadCursor",
@@ -52,14 +52,13 @@ type xWindow struct {
 	width, height                              int32
 	d, id, root, screen, wmDelete, wmProtocols uintptr
 	// UI workers can change the same window's cursor concurrently.
-	cursorMu     sync.Mutex
-	cursors      map[string]uintptr
-	cursor       string
-	hidden       bool
-	lockX, lockY int
-	monitors     []xMonitor
-	pads         [4]joystick
-	clipboard    xClipboard
+	cursorMu  sync.Mutex
+	cursors   map[string]uintptr
+	cursor    string
+	hidden    bool
+	monitors  []xMonitor
+	pads      [4]joystick
+	clipboard xClipboard
 }
 
 func (w *Window) x11() *xWindow { return (*xWindow)(w.handle) }
@@ -175,12 +174,27 @@ func (w *Window) setCursorPosition(x, y int) {
 }
 func (w *Window) lockCursor(x, y int) {
 	s := w.x11()
+	// Confine to the client window between warps. Keep both devices
+	// asynchronous and continue delivering button and motion events.
+	const pointerMask = 1<<2 | 1<<3 | 1<<6
+	const grabModeAsync = 1
+	if !w.cursorLocked {
+		status := dynlib.Call9(xlib["XGrabPointer"], s.d, s.id, 1, pointerMask,
+			grabModeAsync, grabModeAsync, s.id, 0, 0)
+		if status != 0 {
+			slog.Warn("XGrabPointer failed", "status", status)
+			return
+		}
+	}
 	w.cursorLocked = true
-	s.lockX = x
-	s.lockY = y
 	w.setCursorPosition(x, y)
 }
-func (w *Window) unlockCursor() { w.cursorLocked = false }
+func (w *Window) unlockCursor() {
+	s := w.x11()
+	dynlib.Call2(xlib["XUngrabPointer"], s.d, 0)
+	s.flush()
+	w.cursorLocked = false
+}
 func (w *Window) setTitle(text string) {
 	s := w.x11()
 	buf := append([]byte(strings.TrimRight(text, "\x00")), 0)
@@ -375,9 +389,9 @@ func (w *Window) poll() {
 			}
 		case 6:
 			if w.cursorLocked {
-				if int(x) != s.lockX || int(y) != s.lockY {
-					w.Mouse.SetMoveDelta(float32(int(x)-s.lockX), float32(s.lockY-int(y)))
-					w.setCursorPosition(s.lockX, s.lockY)
+				if int(x) != w.lockX || int(y) != w.lockY {
+					w.Mouse.SetMoveDelta(float32(int(x)-w.lockX), float32(w.lockY-int(y)))
+					w.setCursorPosition(w.lockX, w.lockY)
 				}
 			} else {
 				w.processMouseMoveEvent(&MouseMoveWindowEvent{x, y})

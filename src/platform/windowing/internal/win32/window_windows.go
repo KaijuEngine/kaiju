@@ -1053,6 +1053,12 @@ func (s *Window) Poll() {
 			syscall.Syscall(addrDispatchMessageW(), 1, uintptr(unsafe.Pointer(&m)), 0, 0)
 		}
 	}
+	s.confineCursor()
+	s.flushMotion()
+	s.flushEvents()
+}
+
+func (s *Window) confineCursor() {
 	// Locked-cursor confinement: clip the cursor to the client rect while
 	// the game is foreground so the (hidden) cursor cannot drift out over
 	// other applications. Skip empty bounds and release the clip on blur.
@@ -1072,9 +1078,6 @@ func (s *Window) Poll() {
 			procClipCursor.Call(0)
 		}
 	}
-
-	s.flushMotion()
-	s.flushEvents()
 }
 
 func (s *Window) flushMotion() {
@@ -1367,11 +1370,9 @@ func (s *Window) LockCursor(x, y int) {
 	s.lockCursor.dy = 0
 	s.lockCursor.absolute = rawAbsolutePointer{}
 	s.lockCursor.active = true
-	// Only the legacy fallback measures offsets from the physical lock
-	// point. A warp on entering raw capture can itself generate motion.
-	if !s.rawInputRegistered {
-		s.setCursorPositionRelativeToWindow(x, y)
-	}
+	// Confine immediately so a fast click cannot escape before the next poll.
+	// Only the legacy fallback warps. A raw warp can itself generate motion.
+	s.confineCursor()
 }
 
 func (s *Window) UnlockCursor() {
