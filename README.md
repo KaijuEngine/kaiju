@@ -130,7 +130,7 @@ Deploy to Windows, Linux, Mac, and Android (more platforms added soon).
 <img width="1280" height="720" alt="cross_platform" src="https://github.com/user-attachments/assets/75e56325-54aa-4133-8902-f1fd987c44f3" />
 
 ## Audio
-Play sounds and music, even in 3D space, powered by Soloud.
+Use `host.Audio()` to play music and position sounds in 3D. Kaiju builds its Go port of SoLoud from source. Check [audio backends and build tags](src/soloud/README.md) for device support on your platform.
 
 ## Editor overview
 [(YouTube) Kaiju Engine Editor Introduction](https://www.youtube.com/watch?v=cmjX_M6lEZE)

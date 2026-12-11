@@ -70,7 +70,17 @@ you'll need to install the [DirectX runtime from Microsoft](https://www.microsof
 
 ## Audio
 
-Kaiju builds its SoLoud mixer and decoders from Go source. See the [audio backend matrix](../../src/soloud/README.md) for device support and optional build tags.
+Kaiju builds its SoLoud mixer and decoders from Go source. You can skip the native SoLoud build and remove any old `libsoloud` link flags from your build scripts.
+
+Windows uses WASAPI by default. Linux, SteamOS, macOS and Android default to `NoSound`, which advances playback silently. On Linux and SteamOS, add `soloud_openal` (amd64) or `soloud_oss` to your build tags to enable device output.
+
+To build the editor with OpenAL on Linux amd64, install `libopenal.so.1` and run the following command from `src`.
+
+```sh
+go build -tags="debug,editor,filedrop,soloud_openal" -o ../ ./
+```
+
+Check `host.Audio().BackendName()` at runtime to see which backend initialized. See the [SoLoud README](https://github.com/KaijuEngine/kaiju/blob/master/src/soloud/README.md) for the full backend matrix and audio tests.
 
 ## Compiling Android
 To compile for android, you can go to the engine root folder and run:
