@@ -31,6 +31,11 @@ Use 64-bit Go. The window backend loads XInput from the system. Run
 `..\kaijuengine.com.exe -win32test` to test the window and input loop independently
 of GPU and audio initialization. Close the window to exit.
 
+Kaiju looks for `vulkan-1.dll` in System32 first. If the system loader is
+unavailable, set `KAIJU_VULKAN_LOADER` to the absolute path of a trusted loader
+such as `C:\msys64\mingw64\bin\vulkan-1.dll`. When this variable is unset,
+Kaiju tries `%VULKAN_SDK%\Bin\vulkan-1.dll` if the SDK is configured.
+
 ## Linux development
 
 Linux and SteamOS require glibc, pthreads, an X11 display (or XWayland),
@@ -46,9 +51,21 @@ loader before MoltenVK.
 
 ## Native bindings and upgrades
 
-The Linux thread startup hooks in `platform/dynlib` supply pthread storage to graphics
-drivers. When changing Go versions, set `KAIJU_TEST_VULKAN=1` and run
-`go test -count=1 ./platform/dynlib ./rendering/vulkan ./rendering` on each desktop.
+When changing Go versions, run the driver tests from `src` on each desktop.
+Set `$env:KAIJU_TEST_VULKAN = "1"` in PowerShell or `export KAIJU_TEST_VULKAN=1`
+in a POSIX shell, then run the following with CGO disabled.
+
+```sh
+go test -count=1 ./platform/dynlib ./rendering/vulkan ./rendering
+```
+
+The driver test creates a Vulkan instance and device, maps memory, submits command
+buffers and tears down the device without opening a window. On Linux this command
+also runs `TestPthreadCalls`. The thread startup hooks in `platform/dynlib` supply
+the thread-local storage graphics drivers expect on Go 1.26 and 1.27. Linux builds
+with CGO enabled use the toolchain's thread support and locate the system loader
+through `/proc/self/maps`.
+
 Exercise live resizing, input and file drops in the editor on both macOS architectures.
 
 The `steam` build tag loads the Steamworks runtime dynamically. Ship
