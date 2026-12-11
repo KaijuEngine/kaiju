@@ -61,7 +61,7 @@ func (w *Window) createWindow(_ string, _, _ int, platformState any) {
 func destroyWindow(handle unsafe.Pointer) {
 }
 
-func (w *Window) pollController() {
+func (w *Window) pollGamepad() {
 }
 
 func (w *Window) pollEvents() {
@@ -70,7 +70,7 @@ func (w *Window) pollEvents() {
 }
 
 func (w *Window) poll() {
-	w.pollController()
+	w.pollGamepad()
 	w.pollEvents()
 }
 

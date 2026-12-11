@@ -13,7 +13,7 @@ package windowing
 #cgo LDFLAGS: -lX11 -lXcursor -lXrandr
 #cgo noescape get_toggle_key_state
 #cgo noescape window_main
-#cgo noescape window_poll_controller
+#cgo noescape window_poll_gamepad
 #cgo noescape window_poll
 #cgo noescape window_show
 #cgo noescape window_destroy
@@ -94,7 +94,7 @@ func destroyWindow(handle unsafe.Pointer) {
 }
 
 func (w *Window) poll() {
-	C.window_poll_controller(w.handle)
+	C.window_poll_gamepad(w.handle)
 	C.window_poll(w.handle)
 }
 

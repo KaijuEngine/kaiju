@@ -43,7 +43,7 @@ type Window struct {
 	Keyboard                 hid.Keyboard
 	Touch                    hid.Touch
 	Stylus                   hid.Stylus
-	Controller               hid.Controller
+	Gamepad                  hid.Gamepad
 	Cursor                   hid.Cursor
 	GpuHost                  rendering.GPUApplication
 	GpuInstance              *rendering.GPUApplicationInstance
@@ -58,6 +58,7 @@ type Window struct {
 	left, top, right, bottom int // Full window including title and borders
 	resetDragDataInFrames    int
 	cursorChangeCount        int
+	cursorLocked             bool
 	cachedScreenSizeWidthMM  int
 	cacheScreenSizeHeightMM  int
 	dpmmCache                atomic.Uint64 // cached DotsPerMillimeter (float bits); 0 = recompute
@@ -114,7 +115,7 @@ func New(windowName string, width, height, x, y int, adb assets.Database, platfo
 		Mouse:      hid.NewMouse(),
 		Touch:      hid.NewTouch(),
 		Stylus:     hid.NewStylus(),
-		Controller: hid.NewController(),
+		Gamepad:    hid.NewGamepad(),
 		width:      width,
 		height:     height,
 		x:          x,
@@ -232,7 +233,7 @@ func (w *Window) EndUpdate() {
 	w.Mouse.EndUpdate()
 	w.Touch.EndUpdate()
 	w.Stylus.EndUpdate()
-	w.Controller.EndUpdate()
+	w.Gamepad.EndUpdate()
 	if w.resetDragDataInFrames > 0 {
 		// We wait a number of frames to allow for cross-window communication
 		w.resetDragDataInFrames--
@@ -634,32 +635,32 @@ func (w *Window) processKeyboardButtonEvent(evt *KeyboardButtonWindowEvent) {
 	}
 }
 
-func (w *Window) processControllerStateEvent(evt *ControllerStateWindowEvent) {
-	defer tracing.NewRegion("Window.processControllerStateEvent").End()
-	if evt.connectionType == windowEventControllerConnectionTypeDisconnected {
-		w.Controller.Disconnected(int(evt.controllerId))
+func (w *Window) processGamepadStateEvent(evt *GamepadStateWindowEvent) {
+	defer tracing.NewRegion("Window.processGamepadStateEvent").End()
+	if evt.connectionType == windowEventGamepadConnectionTypeDisconnected {
+		w.Gamepad.Disconnected(int(evt.gamepadId))
 	} else {
-		w.Controller.Connected(int(evt.controllerId))
+		w.Gamepad.Connected(int(evt.gamepadId))
 	}
 	for i := 0; i < int(unsafe.Sizeof(evt.buttons)*8); i++ {
 		buttonId := evt.buttons & (1 << i)
-		btn, err := hid.ToControllerButton(i)
+		btn, err := hid.ToGamepadButton(i)
 		if err != nil {
 			continue
 		}
 		if buttonId != 0 {
-			w.Controller.SetButtonDown(int(evt.controllerId), btn)
+			w.Gamepad.SetButtonDown(int(evt.gamepadId), btn)
 		} else {
-			w.Controller.SetButtonUp(int(evt.controllerId), btn)
+			w.Gamepad.SetButtonUp(int(evt.gamepadId), btn)
 		}
 	}
-	id := int(evt.controllerId)
-	w.Controller.SetAxis(id, hid.ControllerAxisLeftHorizontal, float32(evt.thumbLX)/math.MaxInt16)
-	w.Controller.SetAxis(id, hid.ControllerAxisLeftVertical, float32(evt.thumbLY)/math.MaxInt16)
-	w.Controller.SetAxis(id, hid.ControllerAxisRightHorizontal, float32(evt.thumbRX)/math.MaxInt16)
-	w.Controller.SetAxis(id, hid.ControllerAxisRightVertical, float32(evt.thumbRY)/math.MaxInt16)
-	w.Controller.SetAxis(id, hid.ControllerAxisLeftTrigger, float32(evt.leftTrigger)/math.MaxUint8)
-	w.Controller.SetAxis(id, hid.ControllerAxisRightTrigger, float32(evt.rightTrigger)/math.MaxUint8)
+	id := int(evt.gamepadId)
+	w.Gamepad.SetAxis(id, hid.GamepadAxisLeftHorizontal, float32(evt.thumbLX)/math.MaxInt16)
+	w.Gamepad.SetAxis(id, hid.GamepadAxisLeftVertical, float32(evt.thumbLY)/math.MaxInt16)
+	w.Gamepad.SetAxis(id, hid.GamepadAxisRightHorizontal, float32(evt.thumbRX)/math.MaxInt16)
+	w.Gamepad.SetAxis(id, hid.GamepadAxisRightVertical, float32(evt.thumbRY)/math.MaxInt16)
+	w.Gamepad.SetAxis(id, hid.GamepadAxisLeftTrigger, float32(evt.leftTrigger)/math.MaxUint8)
+	w.Gamepad.SetAxis(id, hid.GamepadAxisRightTrigger, float32(evt.rightTrigger)/math.MaxUint8)
 }
 
 func (w *Window) processTouchStateEvent(evt *TouchStateWindowEvent) {
@@ -714,7 +715,7 @@ func (w *Window) becameInactive() {
 	w.Mouse.Reset()
 	w.Touch.Reset()
 	w.Stylus.Reset()
-	w.Controller.Reset()
+	w.Gamepad.Reset()
 	w.OnDeactivate.Execute()
 }
 
@@ -764,8 +765,8 @@ func goProcessEventsCommon(goWindow uint64, events unsafe.Pointer, eventCount ui
 			win.processMouseButtonEvent(asMouseButtonWindowEvent(body))
 		case windowEventTypeKeyboardButton:
 			win.processKeyboardButtonEvent(asKeyboardButtonWindowEvent(body))
-		case windowEventTypeControllerState:
-			win.processControllerStateEvent(asControllerStateWindowEvent(body))
+		case windowEventTypeGamepadState:
+			win.processGamepadStateEvent(asGamepadStateWindowEvent(body))
 		case windowEventTypeTouchState:
 			win.processTouchStateEvent(asTouchStateWindowEvent(body))
 		case windowEventTypeStylusState:
