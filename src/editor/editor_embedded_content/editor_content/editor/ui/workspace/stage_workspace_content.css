@@ -26,6 +26,8 @@
 	padding: 10px;
 }
 .entry {
+	display: inline-block;
+	position: relative;
 	overflow: hidden;
 	width: 5em;
 	height: 6em;
@@ -33,7 +35,6 @@
 	color: #AAA;
 	margin-top: 5px;
 	margin-right: 5px;
-	font-size: 0.7em;
 }
 .entrySelected {
 	background-color: #575757;
@@ -44,8 +45,14 @@
 	color: white;
 }
 .preview {
+	display: block;
 	width: 5em;
 	height: 5em;
+}
+.entryLabel {
+	font-size: 0.7em;
+	line-height: 1.4;
+	white-space: nowrap;
 }
 .typeThumb {
 	position: absolute;
@@ -65,6 +72,8 @@
 	background-color: #121212;
 	color: #AAA;
 	text-align: center;
+	font-size: 0.7em;
+	line-height: 16px;
 }
 .meshExpand:hover {
 	background-color: #575757;

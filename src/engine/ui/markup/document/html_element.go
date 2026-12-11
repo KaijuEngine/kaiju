@@ -360,6 +360,10 @@ func (e *Element) Clone(parent *Element) *Element {
 		Data:      e.Data,
 		namespace: e.namespace,
 		inlineSVG: e.inlineSVG,
+		// The UI clone carries the live label. Preserve its formatting cache
+		// so the first restyle doesn't replace bound text with template data.
+		formattedText:    e.formattedText,
+		hasFormattedText: e.hasFormattedText,
 	}
 	elm.attr = append(elm.attr, e.attr...)
 	for i := range e.UIEventIds {
