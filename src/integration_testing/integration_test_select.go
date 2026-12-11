@@ -100,15 +100,20 @@ func assertSelectPixels(host *engine.Host, doc *document.Document, img *image.RG
 	}
 	left, top, _, bottom = elementBoundsPixels(host, img.Bounds(), expanded.UI)
 	rowHeight := bottom - top
-	selectedFill := selectPixelAt(img, left+10, top+(rowHeight*0.5))
+	// The popup opens below the control. Sample the gutter beside the
+	// option marker so the fill check is independent of the marker's scale.
+	if !selectNeutralInRange(selectPixelAt(img, left+5, top+rowHeight*0.5), 50, 105) {
+		return fmt.Errorf("expanded list covered the select control")
+	}
+	selectedFill := selectPixelAt(img, left+5, bottom+rowHeight*0.5)
 	if !selectAccent(selectedFill) {
 		return fmt.Errorf("expanded selected option was %#v, expected selected accent fill", selectedFill)
 	}
-	unselectedFill := selectPixelAt(img, left+10, top+(rowHeight*1.5))
+	unselectedFill := selectPixelAt(img, left+5, bottom+rowHeight*1.5)
 	if !selectNeutralInRange(unselectedFill, 15, 60) {
 		return fmt.Errorf("expanded unselected option was %#v, expected dark neutral fill", unselectedFill)
 	}
-	if !selectHasWhitePixel(img, left+6, top+4, left+30, top+rowHeight-4) {
+	if !selectHasWhitePixel(img, left+6, bottom+4, left+30, bottom+rowHeight-4) {
 		return fmt.Errorf("expanded selected option did not render a white check icon")
 	}
 	return nil

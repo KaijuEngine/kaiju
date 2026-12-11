@@ -72,7 +72,7 @@ func (s SelectTextStylizer) ProcessStyle(layout *Layout) []error {
 		return []error{}
 	}
 	size := parent.layout.PixelSize()
-	layout.ScaleWidth(max(1, size.X()-selectTextPaddingLeft-selectTextPaddingRight))
+	layout.Scale(max(1, size.X()-selectTextPaddingLeft-selectTextPaddingRight), max(1, size.Y()))
 	layout.SetOffset(selectTextPaddingLeft, 0)
 	return []error{}
 }

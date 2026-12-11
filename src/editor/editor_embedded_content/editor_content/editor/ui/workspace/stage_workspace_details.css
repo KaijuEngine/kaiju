@@ -14,8 +14,8 @@
 #detailsName {
 	margin-top: 0.5em;
 }
-.tformInput { margin-left: 0; }
 .tformX, .tformY, .tformZ {
+	vertical-align: top;
 	height: 1.2em;
 	padding-left: 3px;
 	margin-left: 0.25em;
@@ -46,12 +46,6 @@
 .dataEntityIdInvalid {
 	color: #FFB3B3;
 	border-color: #A33;
-}
-.dataEntityIdClear {
-	width: 1.5em;
-	height: 1.5em;
-	font-size: 0.7em;
-	font-family: 'MaterialIcons-Regular';
 }
 .dataTable {
 	width: calc(100% - 0.5em);
@@ -87,7 +81,7 @@
 }
 .dataInput {
 	width: 100%;
-	height: 1.2em;
+	height: 1.6em;
 	font-size: 0.8em;
 	margin-bottom: 0.2em;
 }
@@ -97,10 +91,18 @@
 	margin-left: 5px;
 	margin-bottom: 0.2em;
 }
-.smallInput, .smallerInput, .tformInput {
+.smallInput, .smallerInput {
 	width: 4.3em;
-	height: 1.2em;
+	height: 1.6em;
 	font-size: 0.8em;
+}
+.tformInput {
+	margin-left: 0;
+	width: calc(33% - 9px);
+	max-width: 5.375em;
+	height: 1.5em;
+	font-size: 0.8em;
+	vertical-align: top;
 }
 .smallerInput {
 	width: 3.15em;
@@ -137,7 +139,9 @@
 	width: 4.5em;
 	height: 1.5em;
 }
-.deleteButton, .copyIcon, .pasteIcon {
+.dataEntityIdClear, .deleteButton, .copyIcon, .pasteIcon {
+	padding: 0;
+	line-height: 1em;
 	width: 1.5em;
 	height: 1.5em;
 	font-size: 0.7em;
@@ -166,6 +170,7 @@
 	padding: 1em;
 }
 #entityDataSelectorHeader {
+	position: relative;
 	height: 2em;
 	margin-bottom: 0.5em;
 }
@@ -174,8 +179,13 @@
 	font-size: 1.1em;
 }
 #entityDataSelectorHeader button {
+	position: absolute;
+	top: 0;
+	right: 0;
 	width: 2em;
-	height: 2em;
+	height: 100%;
+	font-size: 1em;
+	line-height: 1em;
 	font-family: 'MaterialIcons-Regular';
 	background-color: #282828;
 	color: #AAA;

@@ -807,7 +807,7 @@ func (ui *UI) eventUpdates() {
 				ui.requestEvent(EventTypeDragEnd)
 				if ui.flags.hovering() && !dragged {
 					rt := host.Runtime()
-					if rt-ui.lastClick < dblCLickTime && !ui.events[EventTypeDoubleClick].IsEmpty() {
+					if ui.lastClick > 0 && rt-ui.lastClick < dblCLickTime && !ui.events[EventTypeDoubleClick].IsEmpty() {
 						ui.requestEvent(EventTypeDoubleClick)
 						ui.lastClick = 0
 					} else {
