@@ -5,6 +5,7 @@
 	z-index: 10;
 }
 #contentArea {
+				display: flex;
 	position: absolute;
 	bottom: var(--ed-status-bar-height);
 	width: 100%;

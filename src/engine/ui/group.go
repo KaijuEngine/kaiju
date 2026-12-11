@@ -8,7 +8,7 @@ package ui
 
 import (
 	"log/slog"
-	"sort"
+	"slices"
 	"sync"
 	"weak"
 
@@ -38,6 +38,11 @@ type Group struct {
 	hadRequests  requestState
 	isThreaded   bool
 	isProcessing bool
+	// requestScratch is the persistent per-event-type grouping used by
+	// lateUpdate (wiped with [:0] each run — no per-run allocation). Only
+	// touched inside lateUpdate, which never runs re-entrantly for one
+	// group (re-entrant requests are deferred while isProcessing).
+	requestScratch [EventTypeEnd][]groupRequest
 }
 
 func (group *Group) HasRequests() bool {
@@ -107,6 +112,38 @@ func (group *Group) ClearFocus() {
 	group.setFocus(nil)
 }
 
+func (group *Group) Focused() *UI { return group.focus }
+
+// Focus changes keyboard focus without activating a button or toggling a checkbox.
+func (group *Group) Focus(target *UI) {
+	if group.focus == target || target != nil && (!target.IsActive() || target.IsDisabled()) {
+		return
+	}
+	if old := group.focus; old != nil {
+		group.focus = nil
+		switch old.Type() {
+		case ElementTypeInput:
+			old.ToInput().RemoveFocus()
+		case ElementTypeTextArea:
+			old.ToTextArea().RemoveFocus()
+		default:
+			old.ExecuteEvent(EventTypeBlur)
+		}
+	}
+	if target == nil {
+		return
+	}
+	switch target.Type() {
+	case ElementTypeInput:
+		target.ToInput().Focus()
+	case ElementTypeTextArea:
+		target.ToTextArea().Focus()
+	default:
+		group.focus = target
+		target.ExecuteEvent(EventTypeFocus)
+	}
+}
+
 func (group *Group) Attach(host *engine.Host) {
 	wGroup := weak.Make(group)
 	group.updateId = host.UILateUpdater.AddUpdate(func(dt float64) {
@@ -129,10 +166,18 @@ func sortRequests(a *groupRequest, b *groupRequest) bool {
 func (group *Group) lateUpdate() {
 	defer tracing.NewRegion("ui.Group.lateUpdate").End()
 	if len(group.requests) > 0 {
-		sort.Slice(group.requests, func(i, j int) bool {
-			return sortRequests(&group.requests[i], &group.requests[j])
+		// slices.SortStableFunc is allocation-free; sort.Slice builds a
+		// reflect swapper every call.
+		slices.SortStableFunc(group.requests, func(a, b groupRequest) int {
+			if sortRequests(&a, &b) {
+				return -1
+			}
+			return 1
 		})
-		requestSets := [EventTypeEnd][]groupRequest{}
+		requestSets := group.requestScratch
+		for i := range requestSets {
+			requestSets[i] = requestSets[i][:0]
+		}
 		for i := range group.requests {
 			r := &group.requests[i]
 			requestSets[r.eventType] = append(requestSets[r.eventType], *r)
@@ -140,8 +185,11 @@ func (group *Group) lateUpdate() {
 		var top *UI
 		{
 			hovered := group.requests[0].target.man.Value().Hovered()
-			sort.Slice(hovered, func(i, j int) bool {
-				return sortElements(hovered[i], hovered[j])
+			slices.SortStableFunc(hovered, func(a, b *UI) int {
+				if sortElements(a, b) {
+					return -1
+				}
+				return 1
 			})
 			for i := 0; i < len(hovered) && top == nil; i++ {
 				if !hovered[i].IsType(ElementTypeLabel) && !hovered[i].ToPanel().PanelData().flags.allowClickThrough() {

@@ -35,6 +35,18 @@ float processAxis(float coord, float border, float ratio) {
 }
 
 //https://www.shadertoy.com/view/tltXDl
+#ifdef CSS_PAINT
+// Native UI fills have a spare background-color attribute. Ordered panels
+// store ry-rx there to preserve the original UI instance stride.
+float ellipseBoxSDF(vec2 point, vec2 halfSize, vec4 rx, vec4 ry) {
+    int corner = point.x > 0.0 ? (point.y < 0.0 ? 0 : 3) : (point.y < 0.0 ? 1 : 2);
+    vec2 r = vec2(rx[corner], ry[corner]);
+    vec2 edge = abs(point) - halfSize;
+    if (min(r.x,r.y) <= 0.0 || edge.x <= -r.x || edge.y <= -r.y) return max(edge.x,edge.y);
+    vec2 q = (edge+r)/r;
+    return (length(q)-1.0) / max(length(normalize(q)/r),0.00001);
+}
+#endif
 float roundedBoxSDF(vec2 centerPosition, vec2 size, vec4 radius) {
 	radius.xy = (centerPosition.x > 0.0) ? radius.xw : radius.yz;
     radius.x  = (centerPosition.y < 0.0) ? radius.x  : radius.y;
@@ -61,7 +73,18 @@ float sdfOutsideAlpha(float dist, float scale) {
 	return smoothstep(-aa, aa, dist);
 }
 
+#ifdef CSS_PAINT
+layout(location=14) in vec2 paintPoint;
+layout(push_constant) uniform ClipPlanes {vec4 axes[8];} paintClip;
+#endif
+
 void main(void) {
+#ifdef CSS_PAINT
+	for (int i=0; i<8; i++) {
+		vec4 axis = paintClip.axes[i];
+		if (abs(dot(axis.xy,paintPoint)+axis.z)>axis.w) discard;
+	}
+#endif
 	vec2 normUV = (fragTexCoord - fragUvs.xy) / fragUvs.zw;
 	float outlineWidth = max(0.0, fragOutlineSize.x);
 	float outlineOffset = max(0.0, fragOutlineSize.y);
@@ -81,6 +104,14 @@ void main(void) {
 		);
 		vec2 newUV = fragUvs.xy + scaledNormUV * fragUvs.zw;
 		unWeightedColor = texture(texSampler, newUV) * fragColor;
+#ifdef CSS_PAINT
+        if (fragSize2D.z < 0.0) {
+            // An isolated surface stores premultiplied color.
+            vec4 layer = texture(texSampler, fragTexCoord);
+            outColor = vec4(layer.a > 0.0 ? layer.rgb/layer.a : vec3(0.0),layer.a * fragColor.a);
+            return;
+        }
+#endif
 		// Border
 		vec2 size = dimensions / 2.0;
 		vec2 centerPixPos = size-pixPos;
@@ -108,7 +139,11 @@ void main(void) {
 		float smoothedAlpha = 1.0;
 		float dist = -1.0;
 		if (hasRoundedCorners) {
-			dist = roundedBoxSDF(centerPixPos, size, fragBorderRadius);
+			#ifdef CSS_PAINT
+            dist = ellipseBoxSDF(centerPixPos,size,fragBorderRadius,fragBorderRadius+fragBGColor);
+#else
+            dist = roundedBoxSDF(centerPixPos, size, fragBorderRadius);
+#endif
 			smoothedAlpha = sdfInsideAlpha(dist, pixelScale);
 		}
 
@@ -130,7 +165,12 @@ void main(void) {
 		float smoothedBorderAlpha = 0.0;
 		if (fragBorderSize.x + fragBorderSize.y + fragBorderSize.z + fragBorderSize.w > 0.0) {
 			if (hasRoundedCorners) {
-				innerDist = roundedBoxSDF(innerCenterPixPos, innerSize, innerBorderRadius);
+				#ifdef CSS_PAINT
+                vec4 innerY=max(vec4(0.0),fragBorderRadius+fragBGColor-vec4(fragBorderSize.w,fragBorderSize.w,fragBorderSize.y,fragBorderSize.y));
+                innerDist=ellipseBoxSDF(innerCenterPixPos,innerSize,innerBorderRadius,innerY);
+#else
+                innerDist = roundedBoxSDF(innerCenterPixPos, innerSize, innerBorderRadius);
+#endif
 				smoothedBorderAlpha = smoothedAlpha * sdfOutsideAlpha(innerDist, pixelScale);
 			} else {
 				smoothedBorderAlpha = closestSide <= 1.0 ? 1.0 : 0.0;

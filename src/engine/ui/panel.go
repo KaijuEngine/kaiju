@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 
+	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/matrix"
@@ -122,6 +123,20 @@ type requestScroll struct {
 }
 
 type panelData struct {
+	customMaterial   bool
+	cssViewport      bool
+	cssGutter        float32
+	cssTable         *tableLayoutState
+	cssDisplay       CSSDisplay
+	cssPaint         bool
+	cssMarginAuto    [4]bool
+	cssAllocatedSize matrix.Vec2 // assigned flex/table border box or containing grid area
+	cssPreferredSize matrix.Vec2 // CSS border-box size before track or flex distribution
+	paint            PaintHandle
+	scrollGutter     float32
+	useBlending      bool
+	sortKey          float32
+
 	scrollBarX, scrollBarY    *Panel
 	scrollBarsHidden          bool
 	scrollBarStart            float32
@@ -181,6 +196,8 @@ func (p *panelData) HasMaxWidth() bool          { return p.maxSize.X() >= 0 }
 func (p *panelData) HasMinHeight() bool         { return p.minSize.Y() >= 0 }
 func (p *panelData) HasMaxHeight() bool         { return p.maxSize.Y() >= 0 }
 
+const scrollThumbThickness = 12
+
 type Panel UI
 
 func (u *UI) ToPanel() *Panel { return (*Panel)(u) }
@@ -223,6 +240,11 @@ func (panel *Panel) Init(texture *rendering.Texture, elmType ElementType) {
 	base.init(ts)
 	panel.shaderData.FgColor = matrix.Color{1.0, 1.0, 1.0, 1.0}
 	panel.entity.SetChildrenOrdered()
+	panel.entity.OnDestroy.Add(func() {
+		if man := panel.man.Value(); man != nil {
+			man.paint.release(pd.paint)
+		}
+	})
 	if texture != nil {
 		panel.ensureBGExists(texture)
 	}
@@ -577,7 +599,7 @@ func (p *Panel) panelPostLayoutUpdate() {
 	if !p.Base().IsActive() {
 		return
 	}
-	if p.PanelData().drawing.IsValid() {
+	if p.HasBackground() {
 		p.shaderData.setSize2d(p.Base())
 	}
 	if len(p.entity.Children) == 0 {
@@ -597,12 +619,25 @@ func (p *Panel) panelPostLayoutUpdate() {
 	offsetStart := matrix.Vec2{-pd.scroll.X(), pd.scroll.Y()}
 	ps := p.layout.PixelSize()
 	maxSize := matrix.Vec2{}
+	var preferredColumnHeight float32
 	maxRowsX := matrix.Float(0)
 	if p.IsGrid() && pd.gridColumns > 0 {
 		maxSize = p.layoutGridChildren(pd, offsetStart, ps)
 		maxRowsX = maxSize.X()
 	} else if p.IsFlex() {
-		maxSize = p.layoutFlexChildren(pd, offsetStart, ps)
+		maxSize, preferredColumnHeight = p.layoutFlexChildren(pd, offsetStart, ps)
+		maxRowsX = maxSize.X()
+	} else if pd.cssDisplay == CSSDisplayTable {
+		maxSize = p.layoutTable(offsetStart)
+		maxRowsX = maxSize.X()
+	} else if pd.cssDisplay == CSSDisplayTableRow || pd.cssDisplay == CSSDisplayTableRowGroup {
+		// The enclosing table computes row and column tracks together.
+		return
+	} else if pd.cssDisplay != CSSDisplayLegacy {
+		if w, ok := p.htmlAutoBlockWidth(); ok {
+			p.layout.ScaleWidth(w)
+		}
+		maxSize = p.layoutHTMLChildren(offsetStart)
 		maxRowsX = maxSize.X()
 	} else {
 		rows := make([]rowBuilder, 0)
@@ -646,9 +681,22 @@ func (p *Panel) panelPostLayoutUpdate() {
 	}
 	bounds := matrix.Vec2{maxSize.X(), maxSize.Y()}
 	if p.FittingContent() {
-		p.boundsChildren(&bounds)
+		if pd.cssDisplay == CSSDisplayLegacy {
+			p.boundsChildren(&bounds)
+		}
 		w := bounds.X() + p.layout.padding.Horizontal() + p.layout.border.Horizontal()
 		h := bounds.Y() + p.layout.padding.Bottom() + p.layout.border.Bottom()
+		if p.IsFlex() && pd.cssDisplay != CSSDisplayLegacy {
+			// Flex lines already include both container insets.
+			w, h = bounds.X(), bounds.Y()
+			if preferredColumnHeight > 0 {
+				h = preferredColumnHeight
+			}
+		}
+		intrinsicWidth := w
+		if blockWidth, ok := p.htmlAutoBlockWidth(); ok {
+			w = blockWidth
+		}
 		if pd.HasMinWidth() && w < pd.minSize.X() {
 			w = pd.minSize.X()
 		}
@@ -685,29 +733,36 @@ func (p *Panel) panelPostLayoutUpdate() {
 				// grow to fit this child on the next convergence pass.
 				parentFitsHeight := pu.ToPanel().FittingContentHeight()
 				parentFitsWidth := pu.ToPanel().FittingContentWidth()
-				// A flex container with align-items:stretch fills its parent on the
-				// CROSS axis (column -> width, row -> height). When it is ALSO
-				// fit-content on that axis, make the cross size DEFINITE (= parent
-				// available) rather than content-derived. Otherwise it fits to
-				// children that are themselves stretched / width|height:100% to
-				// fill it -> a circular dependency that drifts on sub-pixel float
-				// error so Clean() never converges. Making it definite propagates a
-				// concrete cross size down through nested stretch-flex containers
-				// (and matches CSS: an auto-size block/flex box fills its container
-				// on the block axis). An explicit min-size still wins.
-				stretch := p.IsFlex() && pd.flexAlignItems == FlexAlignStretch
+				// Native stretch layouts fill their parent on the cross axis.
+				// In CSS, align-items stretches only the container's children.
+				stretch := pd.cssDisplay == CSSDisplayLegacy && p.IsFlex() && pd.flexAlignItems == FlexAlignStretch
 				colCross := pd.flexDirection == FlexDirectionColumn || pd.flexDirection == FlexDirectionColumnReverse
 				switch {
 				case stretch && colCross && availW > 0 && !(pd.HasMinWidth() && pd.minSize.X() > availW):
 					w = availW // cross = width: fill definitely
-				case !parentFitsWidth && availW > 0 && w > availW && !(pd.HasMinWidth() && pd.minSize.X() > availW):
+				case pd.cssDisplay != CSSDisplayTable && !parentFitsWidth && availW > 0 && w > availW && !(pd.HasMinWidth() && pd.minSize.X() > availW):
 					w = availW // clamp to container
 				}
 				switch {
 				case stretch && !colCross && availH > 0 && !(pd.HasMinHeight() && pd.minSize.Y() > availH):
 					h = availH // cross = height: fill definitely
-				case !parentFitsHeight && availH > 0 && h > availH && !(pd.HasMinHeight() && pd.minSize.Y() > availH):
+				case (pd.cssDisplay == CSSDisplayLegacy || pu.ToPanel().IsFlex()) && !parentFitsHeight && availH > 0 && h > availH && !(pd.HasMinHeight() && pd.minSize.Y() > availH):
 					h = availH // clamp to container
+				}
+			}
+		}
+		if pd.cssDisplay != CSSDisplayLegacy {
+			used := p.cssUsedSize()
+			if p.FittingContentWidth() {
+				pd.cssPreferredSize.SetX(max(1, intrinsicWidth))
+				if used.X() > 0 {
+					w = used.X()
+				}
+			}
+			if p.FittingContentHeight() {
+				pd.cssPreferredSize.SetY(max(1, h))
+				if used.Y() > 0 {
+					h = used.Y()
 				}
 			}
 		}
@@ -722,9 +777,22 @@ func (p *Panel) panelPostLayoutUpdate() {
 	} else {
 		bounds.SetX(maxRowsX)
 	}
+	if pd.cssViewport {
+		gutter := float32(0)
+		if !pd.scrollBarsHidden && bounds.Y()+p.layout.padding.Bottom() > ps.Y()+fractionOfPixel {
+			gutter = 15
+		}
+		if gutter != pd.cssGutter {
+			pd.cssGutter = gutter
+			p.Base().SetDirty(DirtyTypeLayout)
+		}
+	}
 	last := pd.maxScroll
 	ws := p.entity.Transform.WorldScale()
 	yScroll := bounds.Y() - ws.Y()
+	if pd.cssViewport {
+		yScroll += p.layout.padding.Bottom()
+	}
 	if pd.scrollBarX != nil {
 		yScroll += scrollBarWidth
 	}
@@ -772,11 +840,19 @@ func (p *Panel) AddChild(target *UI) {
 
 func (p *Panel) InsertChild(target *UI, idx int) {
 	p.AddChild(target)
-	kidLen := len(p.entity.Children)
-	idx = max(idx, 0)
-	for i := idx; i < kidLen-1; i++ {
-		p.entity.Children[i], p.entity.Children[kidLen-1] = p.entity.Children[kidLen-1], p.entity.Children[i]
+	children := p.entity.Children
+	old := slices.Index(children, target.Entity())
+	idx = max(0, min(len(children)-1, idx))
+	if old < 0 || old == idx {
+		return
 	}
+	if old > idx {
+		copy(children[idx+1:old+1], children[idx:old])
+	} else {
+		copy(children[old:idx], children[old+1:idx+1])
+	}
+	children[idx] = target.Entity()
+	p.Base().SetDirty(DirtyTypeGenerated)
 }
 
 func (p *Panel) RemoveChild(target *UI) {
@@ -913,11 +989,17 @@ func (p *Panel) ResetScroll() {
 func (p *Panel) ensureBGExists(tex *rendering.Texture) {
 	pd := p.PanelData()
 	host := p.man.Value().Host
+	if !host.HasRenderer() {
+		return
+	}
 	if !pd.drawing.IsValid() {
 		defer tracing.NewRegion("Panel.ensureBGExists").End()
 		if tex == nil {
 			tex, _ = host.TextureCache().Texture(
 				assets.TextureSquare, textures.TextureFilterLinear)
+		}
+		if tex == nil {
+			return
 		}
 		tex.MipLevels = 1
 		material, err := host.MaterialCache().Material(assets.MaterialDefinitionUI)
@@ -979,6 +1061,11 @@ func (p *Panel) SetMaterial(mat *rendering.Material) {
 	if !pd.drawing.IsValid() {
 		p.ensureBGExists(nil)
 	}
+	if !pd.drawing.IsValid() {
+		return
+	}
+	pd.customMaterial = true
+	p.shaderData.SetUIPaintReplaced(false)
 	textures := pd.drawing.Material.Textures
 	pd.drawing.Material = mat.SelectRoot().CreateInstance(textures)
 	p.ensureBGExists(textures[0])
@@ -991,6 +1078,9 @@ func (p *Panel) SetBackground(tex *rendering.Texture) {
 		p.recreateDrawing()
 		t := []*rendering.Texture{tex}
 		// TODO:  Should this setting of mips be here?
+		if tex == nil {
+			return
+		}
 		tex.MipLevels = 1
 		p.textureSize = matrix.NewVec2(float32(tex.Width), float32(tex.Height))
 		p.shaderData.resetSize2D(p.Base())
@@ -1078,7 +1168,11 @@ func (p *Panel) ClearLayoutStyles() {
 	pd.aspectRatio = 0
 	pd.usesBorderBox = false
 	pd.fitContent = ContentFitBoth
+	pd.cssAllocatedSize = matrix.Vec2{}
+	pd.cssPreferredSize = matrix.Vec2{}
+	pd.cssMarginAuto = [4]bool{}
 	p.layout.ClearStyles()
+	p.shaderData.BorderSize = p.layout.Border()
 	p.Base().SetDirty(DirtyTypeLayout)
 }
 
@@ -1131,7 +1225,11 @@ func (p *Panel) GridCellWidth() float32 {
 func (p *Panel) SetGrid(columns int) {
 	pd := p.PanelData()
 	if columns <= 0 {
-		columns = 3 // default for display: grid or auto
+		columns = 3
+		if pd.cssPaint {
+			// With no explicit tracks, grid-auto-flow:row starts in one column.
+			columns = 1
+		}
 	}
 	if pd.layoutMode == LayoutModeGrid && pd.gridColumns == columns {
 		return
@@ -1141,8 +1239,8 @@ func (p *Panel) SetGrid(columns int) {
 	if len(pd.gridTemplateColumns) != columns {
 		pd.gridTemplateColumns = nil
 	}
-	if pd.gridGap.X() == 0 && pd.gridGap.Y() == 0 {
-		pd.gridGap = matrix.NewVec2(8, 8) // sensible default gap like CSS
+	if !pd.cssPaint && pd.gridGap.X() == 0 && pd.gridGap.Y() == 0 {
+		pd.gridGap = matrix.NewVec2(8, 8)
 	}
 	p.Base().SetDirty(DirtyTypeLayout)
 }
@@ -1166,7 +1264,7 @@ func (p *Panel) SetGridTemplateColumns(columns []float32) {
 	pd.gridTemplateColumns = append(pd.gridTemplateColumns[:0], columns...)
 	pd.layoutMode = LayoutModeGrid
 	pd.gridColumns = len(columns)
-	if pd.gridGap.X() == 0 && pd.gridGap.Y() == 0 {
+	if !pd.cssPaint && pd.gridGap.X() == 0 && pd.gridGap.Y() == 0 {
 		pd.gridGap = matrix.NewVec2(8, 8)
 	}
 	p.Base().SetDirty(DirtyTypeLayout)
@@ -1316,6 +1414,18 @@ func flexCrossMargin(margin matrix.Vec4, row bool) float32 {
 }
 
 func flexSetMainSize(kui *UI, row bool, size float32) {
+	if !kui.IsType(ElementTypeLabel) && kui.ToPanel().CSSDisplay() != CSSDisplayLegacy {
+		s := kui.Layout().PixelSize()
+		if row {
+			s.SetX(max(1, size))
+			kui.ToPanel().PanelData().cssAllocatedSize.SetX(s.X())
+		} else {
+			s.SetY(max(1, size))
+			kui.ToPanel().PanelData().cssAllocatedSize.SetY(s.Y())
+		}
+		kui.Layout().Scale(s.X(), s.Y())
+		return
+	}
 	if size < 1 {
 		size = 1
 	}
@@ -1327,6 +1437,18 @@ func flexSetMainSize(kui *UI, row bool, size float32) {
 }
 
 func flexSetCrossSize(kui *UI, row bool, size float32) {
+	if !kui.IsType(ElementTypeLabel) && kui.ToPanel().CSSDisplay() != CSSDisplayLegacy {
+		s := kui.Layout().PixelSize()
+		if row {
+			s.SetY(max(1, size))
+			kui.ToPanel().PanelData().cssAllocatedSize.SetY(s.Y())
+		} else {
+			s.SetX(max(1, size))
+			kui.ToPanel().PanelData().cssAllocatedSize.SetX(s.X())
+		}
+		kui.Layout().Scale(s.X(), s.Y())
+		return
+	}
 	if size < 1 {
 		size = 1
 	}
@@ -1372,18 +1494,41 @@ func (p *Panel) collectFlexItems(pd *panelData, row bool, containerMain float32)
 			slog.Error("No UI component on entity")
 			continue
 		}
+		// Whitespace between tags does not generate an anonymous flex item.
+		if pd.cssDisplay != CSSDisplayLegacy && isWhitespaceLabel(kui) {
+			continue
+		}
 		kLayout := kui.Layout()
 		switch kLayout.Positioning() {
 		case PositioningAbsolute, PositioningFixed, PositioningSticky:
 			continue
 		}
 		size := flexItemSize(kui)
+		if !kui.IsType(ElementTypeLabel) && kui.ToPanel().CSSDisplay() != CSSDisplayLegacy {
+			// The last used flex size includes the previous pass's grow,
+			// shrink or stretch. Resolve against the current preferred size
+			// so changes to the containing block can redistribute the line.
+			preferred := kui.ToPanel().PanelData().cssPreferredSize
+			if preferred.X() > 0 {
+				size.SetX(preferred.X())
+			}
+			if preferred.Y() > 0 {
+				size.SetY(preferred.Y())
+			}
+		}
 		baseMain := flexMainSize(size, row)
 		if !kLayout.FlexBasisAuto() {
 			baseMain = kLayout.FlexBasis()
 			if kLayout.FlexBasisPercent() {
 				baseMain *= containerMain
 			}
+		}
+		if !kui.IsType(ElementTypeLabel) && kui.ToPanel().CSSDisplay() != CSSDisplayLegacy {
+			edges := flexMainMargin(kLayout.Padding().Add(kLayout.Border()), row)
+			if !kLayout.FlexBasisAuto() && !kui.ToPanel().GetUsesBorderBox() {
+				baseMain += edges
+			}
+			baseMain = max(baseMain, edges)
 		}
 		baseMain = clampFlexItemSize(kui, row, baseMain)
 		items = append(items, &flexLayoutItem{
@@ -1398,10 +1543,8 @@ func (p *Panel) collectFlexItems(pd *panelData, row bool, containerMain float32)
 	sort.SliceStable(items, func(i, j int) bool {
 		return items[i].order < items[j].order
 	})
-	if pd.flexDirection == FlexDirectionRowReverse || pd.flexDirection == FlexDirectionColumnReverse {
-		for i, j := 0, len(items)-1; i < j; i, j = i+1, j-1 {
-			items[i], items[j] = items[j], items[i]
-		}
+	if pd.cssDisplay == CSSDisplayLegacy && (pd.flexDirection == FlexDirectionRowReverse || pd.flexDirection == FlexDirectionColumnReverse) {
+		slices.Reverse(items)
 	}
 	return items
 }
@@ -1437,7 +1580,7 @@ func buildFlexLines(items []*flexLayoutItem, row, wrap bool, containerMain, gapM
 	return lines
 }
 
-func distributeFlexLine(line *flexLayoutLine, row bool, containerMain, gapMain float32) {
+func (p *Panel) distributeFlexLine(line *flexLayoutLine, row bool, containerMain, gapMain float32) float32 {
 	totalOuter := float32(0)
 	totalGrow := float32(0)
 	totalShrink := float32(0)
@@ -1451,13 +1594,40 @@ func distributeFlexLine(line *flexLayoutLine, row bool, containerMain, gapMain f
 		totalOuter += float32(len(line.items)-1) * gapMain
 	}
 	free := containerMain - totalOuter
+	growing := free > 0
+	weightLeft := totalShrink
+	if growing {
+		weightLeft = totalGrow
+	}
+	css := p.CSSDisplay() != CSSDisplayLegacy
+	// Blink resolves each share on a 1/64 CSS-pixel grid, with the
+	// earliest flex item receiving the residual. Distributing the
+	// remaining space preserves shared edges and the line's total size.
+	spaceLeft := matrix.Round(free*64) / 64
 	for i := range line.items {
-		item := line.items[i]
+		index := i
+		if css {
+			index = len(line.items) - 1 - i
+		}
+		item := line.items[index]
 		item.finalMain = item.baseMain
-		if free > 0 && totalGrow > 0 {
+		if css && weightLeft > 0 {
+			weight := item.ui.Layout().FlexShrink() * item.baseMain
+			if growing {
+				weight = item.ui.Layout().FlexGrow()
+			}
+			share := matrix.Round(spaceLeft*(weight/weightLeft)*64) / 64
+			item.finalMain += share
+			spaceLeft -= share
+			weightLeft -= weight
+		} else if !css && free > 0 && totalGrow > 0 {
 			item.finalMain += free * (item.ui.Layout().FlexGrow() / totalGrow)
-		} else if free < 0 && totalShrink > 0 {
+		} else if !css && free < 0 && totalShrink > 0 {
 			item.finalMain += free * ((item.ui.Layout().FlexShrink() * item.baseMain) / totalShrink)
+		}
+		if !item.ui.IsType(ElementTypeLabel) && item.ui.ToPanel().CSSDisplay() != CSSDisplayLegacy {
+			layout := item.ui.Layout()
+			item.finalMain = max(item.finalMain, flexMainMargin(layout.Padding().Add(layout.Border()), row))
 		}
 		item.finalMain = clampFlexItemSize(item.ui, row, item.finalMain)
 		flexSetMainSize(item.ui, row, item.finalMain)
@@ -1467,14 +1637,17 @@ func distributeFlexLine(line *flexLayoutLine, row bool, containerMain, gapMain f
 	for i := range line.items {
 		item := line.items[i]
 		size := flexItemSize(item.ui)
-		item.finalMain = flexMainSize(size, row)
-		item.cross = flexCrossSize(size, row)
+		if item.ui.IsType(ElementTypeLabel) || item.ui.ToPanel().CSSDisplay() == CSSDisplayLegacy {
+			item.finalMain = flexMainSize(size, row)
+			item.cross = flexCrossSize(size, row)
+		}
 		line.main += item.finalMain + flexMainMargin(item.margin, row)
 		line.cross = max(line.cross, item.cross+flexCrossMargin(item.margin, row))
 	}
 	if len(line.items) > 1 {
 		line.main += float32(len(line.items)-1) * gapMain
 	}
+	return totalOuter
 }
 
 func flexDistributedStart(free float32, count int, justify FlexJustify) (float32, float32) {
@@ -1552,9 +1725,10 @@ func flexItemCrossOffset(lineCross, itemCross float32, margin matrix.Vec4, row b
 	}
 }
 
-func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps matrix.Vec2) matrix.Vec2 {
+func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps matrix.Vec2) (matrix.Vec2, float32) {
 	defer tracing.NewRegion("Panel.layoutFlexChildren").End()
 	row := pd.flexDirection == FlexDirectionRow || pd.flexDirection == FlexDirectionRowReverse
+	reverse := pd.cssDisplay != CSSDisplayLegacy && (pd.flexDirection == FlexDirectionRowReverse || pd.flexDirection == FlexDirectionColumnReverse)
 	innerLeft := p.layout.padding.Left() + p.layout.border.Left()
 	innerTop := p.layout.padding.Top() + p.layout.border.Top()
 	startX := offsetStart.X() + innerLeft
@@ -1586,12 +1760,28 @@ func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 	items := p.collectFlexItems(pd, row, containerMain)
 	if len(items) == 0 {
 		return matrix.NewVec2(innerLeft+p.layout.padding.Right()+p.layout.border.Right(),
-			innerTop+p.layout.padding.Bottom()+p.layout.border.Bottom())
+			innerTop+p.layout.padding.Bottom()+p.layout.border.Bottom()), 0
 	}
 	wrap := pd.flexWrap != FlexWrapNoWrap
+	intrinsicMain := pd.cssDisplay != CSSDisplayLegacy && ((!row && p.FittingContentHeight() && p.CSSFlexSize().Y() == 0) ||
+		(row && p.FittingContentWidth() && !p.htmlDefiniteWidth()))
+	if intrinsicMain {
+		// An indefinite main axis is content-sized. Last frame's height
+		// or width must not shrink the children used to determine it.
+		containerMain = float32(len(items)-1) * gapMain
+		for _, item := range items {
+			containerMain += item.baseMain + flexMainMargin(item.margin, row)
+		}
+	}
 	lines := buildFlexLines(items, row, wrap, containerMain, gapMain)
+	var preferredHeight float32
 	for i := range lines {
-		distributeFlexLine(&lines[i], row, containerMain, gapMain)
+		baseMain := p.distributeFlexLine(&lines[i], row, containerMain, gapMain)
+		// An auto-height column can itself be a flex item. Its parent needs
+		// the children's unflexed height even after allocating it a shorter box.
+		if !row && !wrap && pd.cssDisplay != CSSDisplayLegacy && p.FittingContentHeight() {
+			preferredHeight = baseMain + p.layout.padding.Vertical() + p.layout.border.Vertical()
+		}
 	}
 	if pd.flexWrap == FlexWrapWrapReverse {
 		for i, j := 0, len(lines)-1; i < j; i, j = i+1, j-1 {
@@ -1608,9 +1798,28 @@ func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 	fittingCrossContent := (row && p.FittingContentHeight()) || (!row && p.FittingContentWidth())
 	if fittingCrossContent {
 		containerCross = totalCross
+		if pd.cssDisplay != CSSDisplayLegacy {
+			// The parent may stretch an auto-sized item. Min/max sizes can
+			// also make the space for alignment differ from the natural lines.
+			insets := flexCrossMargin(p.layout.padding.Add(p.layout.border), row)
+			used := flexCrossSize(p.cssUsedSize(), row)
+			if used == 0 && !row {
+				used, _ = p.htmlAutoBlockWidth()
+			}
+			if used == 0 {
+				used = totalCross + insets
+			}
+			containerCross = max(0, clampFlexItemSize(p.Base(), !row, used)-insets)
+		}
 	}
 	extraCross := containerCross - totalCross
 	if extraCross < 0 {
+		extraCross = 0
+	}
+	if !wrap && pd.cssDisplay != CSSDisplayLegacy {
+		// align-content only distributes multiple flex lines. A nowrap
+		// line occupies the full inner cross size, even if an item overflows.
+		lines[0].cross = containerCross
 		extraCross = 0
 	}
 	if pd.flexAlignContent == FlexAlignContentStretch && len(lines) > 0 {
@@ -1636,34 +1845,50 @@ func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 				align = pd.flexAlignItems
 			}
 			itemCross := item.cross
-			if align == FlexAlignStretch {
+			stretch := align == FlexAlignStretch
+			if stretch && pd.cssDisplay != CSSDisplayLegacy && !item.ui.IsType(ElementTypeLabel) {
+				child := item.ui.ToPanel()
+				stretch = (row && child.FittingContentHeight()) || (!row && child.FittingContentWidth())
+			}
+			if stretch {
 				itemCross = line.cross - flexCrossMargin(item.margin, row)
 				flexSetCrossSize(item.ui, row, itemCross)
 				item.cross = flexCrossSize(flexItemSize(item.ui), row)
 			}
 			crossOffset := flexItemCrossOffset(line.cross, item.cross, item.margin, row, align)
+			outerMain := item.finalMain + flexMainMargin(item.margin, row)
+			physicalMain := mainPos
+			if reverse {
+				// Form lines in order-modified document order. Only the
+				// physical origin changes when main-start is right/bottom.
+				physicalMain = containerMain - mainPos - outerMain
+			}
 			if row {
-				x := startX + mainPos + item.margin.Left()
+				x := startX + physicalMain + item.margin.Left()
 				y := startY + crossPos + crossOffset
 				item.ui.Layout().SetRowLayoutOffset(matrix.NewVec2(x, y))
-				mainPos += item.finalMain + item.margin.Horizontal() + gapMain + extraMainGap
 			} else {
 				x := startX + crossPos + crossOffset
-				y := startY + mainPos + item.margin.Top()
+				y := startY + physicalMain + item.margin.Top()
 				item.ui.Layout().SetRowLayoutOffset(matrix.NewVec2(x, y))
-				mainPos += item.finalMain + item.margin.Vertical() + gapMain + extraMainGap
 			}
+			mainPos += outerMain + gapMain + extraMainGap
 		}
 		maxMainUsed = max(maxMainUsed, line.main)
 		maxCrossUsed = max(maxCrossUsed, crossPos+line.cross)
 		crossPos += line.cross + gapCross + lineExtraGap
 	}
+	if fittingCrossContent && pd.cssDisplay != CSSDisplayLegacy {
+		// Report the intrinsic contribution to the parent independently of
+		// today's allocation, so stretched grid tracks can shrink on resize.
+		maxCrossUsed = totalCross
+	}
 	if row {
 		return matrix.NewVec2(maxMainUsed+innerLeft+p.layout.padding.Right()+p.layout.border.Right(),
-			maxCrossUsed+innerTop+p.layout.padding.Bottom()+p.layout.border.Bottom())
+			maxCrossUsed+innerTop+p.layout.padding.Bottom()+p.layout.border.Bottom()), 0
 	}
 	return matrix.NewVec2(maxCrossUsed+innerLeft+p.layout.padding.Right()+p.layout.border.Right(),
-		maxMainUsed+innerTop+p.layout.padding.Bottom()+p.layout.border.Bottom())
+		maxMainUsed+innerTop+p.layout.padding.Bottom()+p.layout.border.Bottom()), preferredHeight
 }
 
 func (p *Panel) computeGridColumnWidths(innerWidth, gapX float32, columns ...int) []float32 {
@@ -1675,7 +1900,7 @@ func (p *Panel) computeGridColumnWidths(innerWidth, gapX float32, columns ...int
 	if cols <= 0 {
 		return []float32{}
 	}
-	out := make([]float32, cols)
+	out := make([]float32, cols, cols+1)
 	explicitCols := pd.gridColumns
 	if explicitCols <= 0 {
 		explicitCols = cols
@@ -1708,6 +1933,10 @@ func (p *Panel) computeGridColumnWidths(innerWidth, gapX float32, columns ...int
 	if remaining < 0 {
 		remaining = 0
 	}
+	// CSS resolves a flexible track to whole 1/64px layout units and
+	// carries the unused fraction into the next flexible track.
+	frSize := remaining / max(1, totalFr)
+	var frRemainder float32
 	for i := 0; i < cols; i++ {
 		if i >= explicitCols {
 			if pd.gridAutoColumns > 0 {
@@ -1723,6 +1952,10 @@ func (p *Panel) computeGridColumnWidths(innerWidth, gapX float32, columns ...int
 		v := pd.gridTemplateColumns[i]
 		if v >= 0 {
 			out[i] = v
+		} else if pd.cssDisplay != CSSDisplayLegacy {
+			share := -v*frSize + frRemainder
+			out[i] = matrix.Floor(share*64) / 64
+			frRemainder = share - out[i]
 		} else if totalFr > 0 {
 			out[i] = remaining * ((-v) / totalFr)
 		}
@@ -1843,7 +2076,7 @@ func (p *Panel) layoutGridChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 			continue
 		}
 		kui := FirstOnEntity(kid)
-		if kui == nil {
+		if kui == nil || (pd.cssDisplay != CSSDisplayLegacy && isWhitespaceLabel(kui)) {
 			continue
 		}
 		kLayout := kui.Layout()
@@ -1869,6 +2102,9 @@ func (p *Panel) layoutGridChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 		kui := FirstOnEntity(kid)
 		if kui == nil {
 			slog.Error("No UI component on entity")
+			continue
+		}
+		if pd.cssDisplay != CSSDisplayLegacy && isWhitespaceLabel(kui) {
 			continue
 		}
 		kLayout := kui.Layout()
@@ -1899,7 +2135,7 @@ func (p *Panel) layoutGridChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 	if rowCount == 0 {
 		return matrix.Vec2{innerWidth, innerTop + p.layout.padding.Bottom() + p.layout.border.Bottom()}
 	}
-	rowHeights := make([]float32, rowCount)
+	rowHeights := make([]float32, rowCount, rowCount+1)
 	if pd.gridAutoRows > 0 {
 		for i := range rowHeights {
 			rowHeights[i] = pd.gridAutoRows
@@ -1909,26 +2145,49 @@ func (p *Panel) layoutGridChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 		kLayout := items[i].ui.Layout()
 		kSize := kLayout.PixelSize()
 		margin := kLayout.Margin()
-		rowHeights[items[i].row] = max(rowHeights[items[i].row], kSize.Y()+margin.Vertical())
+		height := kSize.Y()
+		if pd.cssDisplay != CSSDisplayLegacy && !items[i].ui.IsType(ElementTypeLabel) {
+			// Measure the intrinsic contribution, independent of any stretch
+			// applied on the previous pass. This lets rows shrink on resize.
+			if preferred := items[i].ui.ToPanel().PanelData().cssPreferredSize.Y(); preferred > 0 {
+				height = preferred
+			}
+		}
+		rowHeights[items[i].row] = max(rowHeights[items[i].row], height+margin.Vertical())
 	}
-	rowOffsets := make([]float32, rowCount)
-	y := startY
-	for i := 0; i < rowCount; i++ {
-		rowOffsets[i] = y
-		y += rowHeights[i] + gapY
-	}
+	// Include the end grid line so spans can use a pair of offsets, also
+	// avoiding a walk over every preceding column for every item.
+	colOffsets := gridLineOffsets(colWidths, startX, gapX)
+	rowOffsets := gridLineOffsets(rowHeights, startY, gapY)
 	contentSize := matrix.Vec2{innerWidth, innerTop}
 	for i := range items {
 		kui := items[i].ui
 		kLayout := kui.Layout()
 		kSize := kLayout.PixelSize()
 		margin := kLayout.Margin()
-		cellX := startX
-		for col := 0; col < items[i].col && col < len(colWidths); col++ {
-			cellX += colWidths[col] + gapX
+		cellX, cellY := colOffsets[items[i].col], rowOffsets[items[i].row]
+		if pd.cssDisplay != CSSDisplayLegacy && !kui.IsType(ElementTypeLabel) {
+			child := kui.ToPanel()
+			area := matrix.Vec2{
+				colOffsets[items[i].col+items[i].colSpan] - gapX - cellX,
+				rowOffsets[items[i].row+items[i].rowSpan] - gapY - cellY,
+			}
+			childData := child.PanelData()
+			if !matrix.Vec2ApproxTo(childData.cssAllocatedSize, area, fractionOfPixel) {
+				childData.cssAllocatedSize = area
+				kui.SetDirty(DirtyTypeLayout)
+			}
+			used := child.cssUsedSize()
+			if used.X() > 0 {
+				kLayout.ScaleWidth(used.X())
+			}
+			if used.Y() > 0 {
+				kLayout.ScaleHeight(used.Y())
+			}
+			kSize = kLayout.PixelSize()
 		}
 		x := cellX + margin.X() // left aligned like CSS start
-		itemY := rowOffsets[items[i].row] + margin.Y()
+		itemY := cellY + margin.Y()
 		kLayout.SetRowLayoutOffset(matrix.NewVec2(x, itemY))
 		right := (x - startX) + kSize.X() + margin.Z()
 		contentSize.SetX(max(contentSize.X(), right))
@@ -1941,8 +2200,7 @@ func (p *Panel) layoutGridChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 
 func (p *Panel) createScrollBar() *Panel {
 	man := p.man.Value()
-	scrollBarTex, _ := man.Host.TextureCache().Texture(
-		assets.TextureSquare, textures.TextureFilterLinear)
+	scrollBarTex := controlTexture(man.Host, assets.TextureSquare)
 	sb := man.Add().ToPanel()
 	sb.Init(scrollBarTex, ElementTypePanel)
 	sb.DontFitContent()
@@ -2027,8 +2285,11 @@ func (p *Panel) updateScrollBars() {
 			pd.scrollBarX.Base().Hide()
 		}
 	}
-	if pd.scrollBarY != nil && p.flags.hovering() {
-		x := panelW - scrollBarWidth
+	if pd.scrollBarY != nil && (p.flags.hovering() || pd.cssViewport) {
+		x := panelW - max(scrollBarWidth, pd.scrollGutter)
+		if pd.cssViewport {
+			x = panelW - pd.cssGutter + 2
+		}
 		pd.scrollBarY.layout.SetOffsetX(x)
 		maxY := pd.maxScroll.Y()
 		if !matrix.Approx(pd.scrollBarDrag.Y(), 0) {
@@ -2051,7 +2312,7 @@ func (p *Panel) updateScrollBars() {
 				barH = 1
 			}
 			offsetY := (-pd.scroll.Y() / maxY) * (panelH - barH)
-			pd.scrollBarY.layout.Scale(12, barH)
+			pd.scrollBarY.layout.Scale(scrollThumbThickness, barH)
 			pd.scrollBarY.layout.SetOffsetY(offsetY)
 			pd.scrollBarY.Base().Show()
 		} else {
@@ -2070,6 +2331,9 @@ func (p *Panel) ScrollDirection() PanelScrollDirection {
 // scroll externally (e.g. a line-number gutter slaved to a sibling's scroll).
 func (p *Panel) SetScrollbarsVisible(visible bool) {
 	pd := p.PanelData()
+	if pd.scrollBarsHidden == !visible {
+		return
+	}
 	pd.scrollBarsHidden = !visible
 	p.Base().SetDirty(DirtyTypeLayout)
 }
@@ -2082,23 +2346,31 @@ func (p *Panel) BorderColor() [4]matrix.Color {
 }
 
 func (p *Panel) OutlineOutset() float32 {
-	return p.shaderData.OutlineSize.X() + p.shaderData.OutlineSize.Y()
+	used := p.usedOutlineSize()
+	return max(0, used.X()+used.Y())
 }
 
 func (p *Panel) SetBorderRadius(topLeft, topRight, bottomRight, bottomLeft float32) {
-	p.shaderData.BorderRadius = matrix.NewVec4(
-		bottomLeft, bottomRight, topRight, topLeft)
+	p.shaderData.BorderRadius = matrix.NewVec4(bottomLeft, bottomRight, topRight, topLeft)
+	if s := p.paintState(false); s != nil {
+		s.cornerRadii = nil
+	}
 }
 
-func (p *Panel) SetBorderRadiusTopLeft(r float32)     { p.shaderData.BorderRadius.SetW(r) }
-func (p *Panel) SetBorderRadiusTopRight(r float32)    { p.shaderData.BorderRadius.SetZ(r) }
-func (p *Panel) SetBorderRadiusBottomRight(r float32) { p.shaderData.BorderRadius.SetY(r) }
-func (p *Panel) SetBorderRadiusBottomLeft(r float32)  { p.shaderData.BorderRadius.SetX(r) }
+func (p *Panel) SetBorderRadiusTopLeft(r float32)     { p.setCircularCorner(CornerTopLeft, r) }
+func (p *Panel) SetBorderRadiusTopRight(r float32)    { p.setCircularCorner(CornerTopRight, r) }
+func (p *Panel) SetBorderRadiusBottomRight(r float32) { p.setCircularCorner(CornerBottomRight, r) }
+func (p *Panel) SetBorderRadiusBottomLeft(r float32)  { p.setCircularCorner(CornerBottomLeft, r) }
 
 func (p *Panel) SetBorderSize(left, top, right, bottom float32) {
 	p.layout.SetBorder(left, top, right, bottom)
-	// TODO:  If there isn't a border, it should be transparent when created
-	p.ensureBGExists(nil)
+	// A border creates a draw even on an otherwise unpainted CSS box.
+	if !p.HasBackground() && p.UsesCSSPaint() {
+		p.shaderData.FgColor = matrix.Color{}
+	}
+	if host := p.Base().Host(); host.HasRenderer() {
+		p.ensureBGExists(nil)
+	}
 	p.shaderData.BorderSize = p.layout.Border()
 }
 
@@ -2119,9 +2391,6 @@ func (p *Panel) OutlineOffset() float32 { return p.shaderData.OutlineSize.Y() }
 func (p *Panel) SetOutline(width, offset float32, color matrix.Color) {
 	if width < 0 {
 		width = 0
-	}
-	if offset < 0 {
-		offset = 0
 	}
 	if width > 0 && color.A() > 0 {
 		p.ensureBGExists(nil)
@@ -2181,7 +2450,7 @@ func (p *Panel) setColorInternal(bgColor matrix.Color) {
 	host := p.man.Value().Host
 	hasBlending := p.shaderData.FgColor.A() < 1.0
 	shouldBlend := bgColor.A() < 1.0
-	if hasBlending != shouldBlend {
+	if pd := p.PanelData(); pd.drawing.IsValid() && hasBlending != shouldBlend {
 		p.recreateDrawing()
 		pd := p.PanelData()
 		host.Drawings.AddDrawing(pd.drawing)
@@ -2215,4 +2484,107 @@ func (p *Panel) AllowClickThrough() {
 	p.events[EventTypeRightClick].Clear()
 	p.events[EventTypeRightDown].Clear()
 	p.events[EventTypeRightUp].Clear()
+}
+
+func (p *Panel) FlexDirection() FlexDirection { return p.PanelData().flexDirection }
+
+func gridLineOffsets(tracks []float32, start, gap float32) []float32 {
+	for i, size := range tracks {
+		tracks[i] = start
+		start += size + gap
+	}
+	return append(tracks, start)
+}
+
+func (p *Panel) usedOutlineSize() matrix.Vec2 {
+	size := p.shaderData.OutlineSize
+	if size.X() > 0 && p.PanelData().paint != 0 {
+		if s := p.paintState(false); s != nil && s.autoOutline {
+			// The desktop focus indicator lies inside the control border. Keep
+			// the computed width and offset for longhands and restyling.
+			width := min(float32(2), size.X())
+			return matrix.Vec2{width, size.Y() - width}
+		}
+	}
+	return size
+}
+
+func (p *Panel) SetCSSCornerRadius(corner BoxCorner, pixels, fractions matrix.Vec2) {
+	for axis := range pixels {
+		if fractions[axis] == 0 {
+			pixels[axis] = max(0, pixels[axis])
+		}
+	}
+	p.shaderData.BorderRadius[corner] = pixels.X()
+	s := p.paintState(false)
+	if s == nil {
+		p.shaderData.BorderRadius[corner] += fractions.X() * p.layout.PixelSize().X()
+		return
+	}
+	r := cornerRadius{pixels.Y() - pixels.X(), fractions}
+	if s.cornerRadii == nil {
+		if r == (cornerRadius{}) {
+			return
+		}
+		s.cornerRadii = new([4]cornerRadius)
+	}
+	s.cornerRadii[corner] = r
+}
+
+func resolveCSSRadii(rx matrix.Vec4, corners *[4]cornerRadius, borderBox, paintBox matrix.Vec2) (matrix.Vec4, matrix.Vec4) {
+	ry := rx
+	if corners != nil {
+		for i, r := range corners {
+			ry[i] = max(0, ry[i]+r.verticalExtra+r.fractions.Y()*borderBox.Y())
+			rx[i] = max(0, rx[i]+r.fractions.X()*borderBox.X())
+		}
+	}
+	// Percentages use layout dimensions. Reduce all radii together if
+	// neighboring corners would overlap on the snapped paint box.
+	scale := float32(1)
+	if width := max(rx[0]+rx[1], rx[2]+rx[3]); width > paintBox.X() && width > 0 {
+		scale = paintBox.X() / width
+	}
+	if height := max(ry[0]+ry[3], ry[1]+ry[2]); height > paintBox.Y() && height > 0 {
+		scale = min(scale, paintBox.Y()/height)
+	}
+	return rx.Scale(scale), ry.Scale(scale)
+}
+
+func (p *Panel) setCircularCorner(corner BoxCorner, radius float32) {
+	p.shaderData.BorderRadius[corner] = radius
+	if s := p.paintState(false); s != nil && s.cornerRadii != nil {
+		s.cornerRadii[corner] = cornerRadius{}
+	}
+}
+
+func (p *Panel) SetSortKey(sortKey float32) {
+	p.PanelData().sortKey = sortKey
+}
+
+func (p *Panel) SortKey() float32 { return p.PanelData().sortKey }
+
+type BoxCorner int
+
+const (
+	CornerBottomLeft BoxCorner = iota
+	CornerBottomRight
+	CornerTopRight
+	CornerTopLeft
+)
+
+type cornerRadius struct {
+	verticalExtra float32
+	fractions     matrix.Vec2
+}
+
+// SetCSSCornerRadius retains the percentage components so a resized border
+// box resolves its horizontal and vertical radii independently at paint time.
+
+func controlTexture(host *engine.Host, key string) *rendering.Texture {
+	if !host.HasRenderer() {
+		return nil
+	}
+	tex, _ := host.TextureCache().Texture(key, textures.TextureFilterLinear)
+	return tex
 }

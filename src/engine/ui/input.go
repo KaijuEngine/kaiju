@@ -21,7 +21,6 @@ import (
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
-	"kaijuengine.com/rendering/textures"
 )
 
 type InputType = int32
@@ -82,6 +81,18 @@ func (input *Input) InputData() *inputData {
 	return input.elmData.(*inputData)
 }
 
+// Label returns the input's text label. Callers that place an input over
+// other art must lift the label's draw sort key above it (glyph batches
+// tying with same-key art lose the paint order).
+func (input *Input) Label() *Label { return input.InputData().label }
+
+// Placeholder returns the input's placeholder label (same sort-key rule as
+// Label).
+func (input *Input) Placeholder() *Label { return input.InputData().placeholder }
+
+// Cursor returns the input's cursor panel (same sort-key rule as Label).
+func (input *Input) Cursor() *Panel { return input.InputData().cursor }
+
 func (input *Input) SetNextFocusedInput(next *Input) {
 	input.SetNextFocusedElement(next.Base())
 	next.InputData().prevFocusInput = weak.Make(input)
@@ -89,10 +100,12 @@ func (input *Input) SetNextFocusedInput(next *Input) {
 }
 
 func (input *Input) SetNextFocusedElement(next *UI) {
+	data := input.InputData()
 	if next == nil {
+		data.prevFocusElement = weak.Pointer[UI]{}
+		data.nextFocusElement = weak.Pointer[UI]{}
 		return
 	}
-	data := input.InputData()
 	data.nextFocusElement = weak.Make(next)
 	switch next.Type() {
 	case ElementTypeInput:
@@ -108,7 +121,7 @@ func (input *Input) Init(placeholderText string) {
 	p := input.Base().ToPanel()
 	man := p.man.Value()
 	host := man.Host
-	tex, _ := host.TextureCache().Texture(assets.TextureSquare, textures.TextureFilterLinear)
+	tex := controlTexture(host, assets.TextureSquare)
 	p.Init(tex, ElementTypeInput)
 	p.DontFitContent()
 	p.SetOverflow(OverflowHidden)

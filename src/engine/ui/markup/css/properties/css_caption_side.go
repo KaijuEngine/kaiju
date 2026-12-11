@@ -11,12 +11,14 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p CaptionSide) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
-	problems := []error{errors.New("CaptionSide not implemented")}
-
-	return problems[0]
+func (p CaptionSide) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
+	if len(values) != 1 || (values[0].Str != "bottom" && values[0].Str != "top") {
+		return errors.New("invalid caption-side")
+	}
+	panel.SetCaptionBottom(values[0].Str == "bottom")
+	return nil
 }

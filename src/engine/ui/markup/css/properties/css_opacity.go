@@ -7,31 +7,27 @@
 package properties
 
 import (
-	"errors"
 	"fmt"
-	"strconv"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/klib"
-	"kaijuengine.com/matrix"
 )
 
-func (p Opacity) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
-	if !panel.HasBackground() {
-		return errors.New("can't set opacity on panel without an image/color")
-	}
+func (p Opacity) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) != 1 {
 		return fmt.Errorf("expected 1 argument to opacity but got %d", len(values))
 	}
-	opacity, err := strconv.ParseFloat(values[0].Str, 64)
-	if err != nil {
-		return err
+	if k := values.Keyword(); k == "initial" || k == "unset" {
+		return p.Reset(panel, elm, host)
 	}
-	c := panel.Color()
-	c.SetA(klib.Clamp(matrix.Float(opacity), 0, 1))
-	panel.SetColor(c)
+	opacity, ok := values[0].Number()
+	if values[0].Unit == "%" {
+		opacity = float32(values[0].Num / 100)
+	} else if !ok {
+		return fmt.Errorf("invalid opacity %q", values.CSS())
+	}
+	panel.SetCSSOpacity(max(0, min(1, opacity)))
 	return nil
 }

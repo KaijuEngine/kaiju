@@ -9,7 +9,7 @@ package pseudos
 import (
 	"testing"
 
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
@@ -41,7 +41,7 @@ func TestRequiredPseudoMatchesBooleanRequiredAttribute(t *testing.T) {
 	if !elm.HasAttribute("required") {
 		t.Fatal("required attribute presence should be detected")
 	}
-	got, err := (Required{}).Process(elm, rules.SelectorPart{})
+	got, err := (Required{}).Process(elm, style.SelectorPart{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestRequiredPseudoMatchesTextareaRequiredAttribute(t *testing.T) {
 	if !elm.HasAttribute("required") {
 		t.Fatal("required attribute presence should be detected")
 	}
-	got, err := (Required{}).Process(elm, rules.SelectorPart{})
+	got, err := (Required{}).Process(elm, style.SelectorPart{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestRequiredPseudoMatchesTextareaRequiredAttribute(t *testing.T) {
 
 func TestInvalidPseudoTargetsInputsWithPotentialConstraints(t *testing.T) {
 	requiredInput := validationInput(t, `<input required>`)
-	got, err := (Invalid{}).Process(requiredInput, rules.SelectorPart{})
+	got, err := (Invalid{}).Process(requiredInput, style.SelectorPart{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestInvalidPseudoTargetsInputsWithPotentialConstraints(t *testing.T) {
 	}
 
 	optionalInput := validationInput(t, `<input>`)
-	got, err = (Invalid{}).Process(optionalInput, rules.SelectorPart{})
+	got, err = (Invalid{}).Process(optionalInput, style.SelectorPart{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestInvalidPseudoTargetsInputsWithPotentialConstraints(t *testing.T) {
 
 func TestValidationPseudosTargetTextareas(t *testing.T) {
 	requiredTextArea := validationTextArea(t, `<textarea required></textarea>`)
-	got, err := (Invalid{}).Process(requiredTextArea, rules.SelectorPart{})
+	got, err := (Invalid{}).Process(requiredTextArea, style.SelectorPart{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestValidationPseudosTargetTextareas(t *testing.T) {
 		t.Fatal(":invalid should be available for required textareas")
 	}
 
-	got, err = (Valid{}).Process(requiredTextArea, rules.SelectorPart{})
+	got, err = (Valid{}).Process(requiredTextArea, style.SelectorPart{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestValidationPseudosTargetTextareas(t *testing.T) {
 	}
 
 	optionalTextArea := validationTextArea(t, `<textarea></textarea>`)
-	got, err = (Optional{}).Process(optionalTextArea, rules.SelectorPart{})
+	got, err = (Optional{}).Process(optionalTextArea, style.SelectorPart{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestValidationPseudosTargetTextareas(t *testing.T) {
 
 func TestPlaceholderShownPseudoTargetsTextareaPlaceholders(t *testing.T) {
 	elm := validationTextArea(t, `<textarea placeholder="Notes"></textarea>`)
-	got, err := (PlaceholderShown{}).Process(elm, rules.SelectorPart{})
+	got, err := (PlaceholderShown{}).Process(elm, style.SelectorPart{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestPlaceholderShownPseudoTargetsTextareaPlaceholders(t *testing.T) {
 	}
 
 	withoutPlaceholder := validationTextArea(t, `<textarea></textarea>`)
-	got, err = (PlaceholderShown{}).Process(withoutPlaceholder, rules.SelectorPart{})
+	got, err = (PlaceholderShown{}).Process(withoutPlaceholder, style.SelectorPart{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestPlaceholderShownPseudoTargetsTextareaPlaceholders(t *testing.T) {
 
 func TestDisabledPseudoMatchesDisableCapableControls(t *testing.T) {
 	elm := validationInput(t, `<input disabled>`)
-	got, err := (Disabled{}).Process(elm, rules.SelectorPart{})
+	got, err := (Disabled{}).Process(elm, style.SelectorPart{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestDisabledPseudoMatchesDisableCapableControls(t *testing.T) {
 		t.Fatal(":disabled should match inputs with a disabled attribute")
 	}
 	textarea := validationTextArea(t, `<textarea disabled></textarea>`)
-	got, err = (Disabled{}).Process(textarea, rules.SelectorPart{})
+	got, err = (Disabled{}).Process(textarea, style.SelectorPart{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestDisabledPseudoMatchesDisableCapableControls(t *testing.T) {
 
 func TestEnabledPseudoSkipsDisabledControls(t *testing.T) {
 	enabled := validationInput(t, `<input>`)
-	got, err := (Enabled{}).Process(enabled, rules.SelectorPart{})
+	got, err := (Enabled{}).Process(enabled, style.SelectorPart{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestEnabledPseudoSkipsDisabledControls(t *testing.T) {
 		t.Fatal(":enabled should match controls without a disabled attribute")
 	}
 	disabled := validationInput(t, `<input disabled>`)
-	got, err = (Enabled{}).Process(disabled, rules.SelectorPart{})
+	got, err = (Enabled{}).Process(disabled, style.SelectorPart{})
 	if err != nil {
 		t.Fatal(err)
 	}

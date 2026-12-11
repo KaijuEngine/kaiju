@@ -609,6 +609,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 				//	c = LoadCursor(NULL, IDC_PERSON);
 				//	break;
 			}
+			if (lParam != 0) c = (HCURSOR)lParam;
 			if (c != NULL) {
 				SetClassLongPtr(hwnd, GCLP_HCURSOR, (LONG_PTR)c);
 				if (sm != NULL && sm->cursorHidden) {

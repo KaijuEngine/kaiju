@@ -13,14 +13,15 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
-	"kaijuengine.com/rendering/textures"
 )
 
 const (
 	triangleTexSize = 16
 	triangleUVX     = 160
 	triangleUVY     = 96
+)
 
+const (
 	selectTriangleRightPadding = 6
 	selectTextPaddingLeft      = 8
 	selectTextPaddingRight     = triangleTexSize + (selectTriangleRightPadding * 2)
@@ -41,14 +42,18 @@ type selectData struct {
 	text        string
 	optionColor matrix.Color
 	textColor   matrix.Color
+	// labelResyncFrames counts the remaining frames to re-dirty the option
+	// labels after expand (see expand).
+	labelResyncFrames int
 }
 
 type SelectOption struct {
-	Name   string
-	Value  string
-	target *UI
-	label  *Label
-	arrow  *Image
+	Name     string
+	Value    string
+	Disabled bool
+	target   *UI
+	label    *Label
+	arrow    *Image
 }
 
 func (s *selectData) innerPanelData() *panelData { return &s.panelData }
@@ -119,8 +124,49 @@ func (t TriangleStylizer) ProcessStyle(layout *Layout) []error {
 	return []error{}
 }
 
-func (u *UI) ToSelect() *Select { return (*Select)(u) }
-func (s *Select) Base() *UI     { return (*UI)(s) }
+func (u *UI) ToSelect() *Select   { return (*Select)(u) }
+func (s *Select) Caption() *Label { return s.SelectData().label }
+
+// OptionsPanel holds the dropdown outside the control's clipping hierarchy.
+func (s *Select) OptionsPanel() *Panel { return s.SelectData().list }
+func (s *Select) SetNativeArrow(visible bool) {
+	s.SelectData().triangle.SetCSSDisplayVisible(visible)
+}
+
+// LiftChromeSortKey raises the select's own caption label and arrow
+// triangle above sort-key-0 draws. Hosts that lift every draw with panel
+// sort keys (the debug menu over the town map) need this: the chrome is
+// created with the default key 0 and would paint under the map (the same
+// rule the Input's internal label/cursor follow). The expanded option list
+// lifts itself through setListSortKeys.
+func (s *Select) LiftChromeSortKey(sortKey float32) {
+	data := s.SelectData()
+	data.label.SetSortKey(sortKey)
+	data.triangle.ToPanel().SetSortKey(sortKey)
+}
+
+// SetUniqueBackgrounds swaps the shared square texture for private copies
+// on the control, the expanded list and every option panel. Hosts that
+// hide-then-show the select (the debug menu hides all its elements on
+// close) need DISTINCT texture objects per hidden-then-shown element or
+// the draws drop (the texCopy gotcha — Init loads one shared
+// assets.TextureSquare for all of them). The three argument groups must be
+// distinct textures; optionTextures maps 1:1 onto the options in add order
+// (shorter slices leave the tail options on the shared texture).
+func (s *Select) SetUniqueBackgrounds(control, list *rendering.Texture, optionTextures ...*rendering.Texture) {
+	data := s.SelectData()
+	s.Base().ToPanel().SetBackground(control)
+	data.list.SetBackground(list)
+	for i := range data.options {
+		if i >= len(optionTextures) || optionTextures[i] == nil {
+			continue
+		}
+		if t := data.options[i].target; t != nil {
+			t.ToPanel().SetBackground(optionTextures[i])
+		}
+	}
+}
+func (s *Select) Base() *UI { return (*UI)(s) }
 
 func (s *Select) SelectData() *selectData {
 	return s.elmData.(*selectData)
@@ -151,8 +197,7 @@ func (s *Select) Init(text string, options []SelectOption) {
 	p.DontFitContent()
 	man := s.man.Value()
 	host := man.Host
-	bg, _ := host.TextureCache().Texture(
-		assets.TextureSquare, textures.TextureFilterLinear)
+	bg := controlTexture(host, assets.TextureSquare)
 	p.Init(bg, ElementTypeSelect)
 	p.SetColor(selectControlColor())
 	p.SetBorderSize(1, 1, 1, 1)
@@ -197,7 +242,7 @@ func (s *Select) Init(text string, options []SelectOption) {
 	}
 	{
 		// Up/down triangle
-		triTex, _ := host.TextureCache().Texture(inputAtlas, textures.TextureFilterLinear)
+		triTex := controlTexture(host, inputAtlas)
 		tri := man.Add()
 		img := tri.ToImage()
 		initSelectArrow(img, triTex)
@@ -211,6 +256,10 @@ func (s *Select) Init(text string, options []SelectOption) {
 	}
 	for i := range options {
 		s.AddOption(options[i].Name, options[i].Value)
+		if options[i].Disabled {
+			data.options[i].Disabled = true
+			data.options[i].target.SetDisabled(true)
+		}
 	}
 	// TODO:  On list miss, close it, which means this local_select_click
 	// will probably need to skip on that miss?
@@ -229,7 +278,7 @@ func (s *Select) AddOption(name, value string) {
 	man := s.man.Value()
 	panel := man.Add()
 	p := panel.ToPanel()
-	bg, _ := s.Base().Host().TextureCache().Texture(assets.TextureSquare, textures.TextureFilterLinear)
+	bg := controlTexture(s.Base().Host(), assets.TextureSquare)
 	p.Init(bg, ElementTypePanel)
 	p.SetColor(data.optionColor)
 	p.layout.Stylizer = SelectOptionStylizer{BasicStylizer{weak.Make(s.Base())}}
@@ -238,8 +287,7 @@ func (s *Select) AddOption(name, value string) {
 	optionIndex := len(data.options)
 	{
 		// Create the selected option arrow from the shared input atlas.
-		arrowTexture, _ := s.Base().Host().TextureCache().Texture(
-			inputAtlas, textures.TextureFilterLinear)
+		arrowTexture := controlTexture(s.Base().Host(), inputAtlas)
 		arrowHolderUI := man.Add()
 		arrowHolder := arrowHolderUI.ToPanel()
 		arrowHolder.Init(nil, ElementTypePanel)
@@ -296,16 +344,15 @@ func (s *Select) AddOption(name, value string) {
 
 func (s *Select) ClearOptions() {
 	data := s.SelectData()
-	data.options = data.options[:0]
-	lpd := data.list.PanelData()
-	for i := len(data.list.entity.Children) - 1; i >= 0; i-- {
-		c := data.list.Child(i)
-		switch c {
-		case (*UI)(lpd.scrollBarX), (*UI)(lpd.scrollBarY):
-			continue
-		}
-		data.list.RemoveChild(c)
+	s.collapse()
+	for _, option := range data.options {
+		data.list.RemoveChild(option.target)
+		s.Base().Host().DestroyEntity(option.target.Entity())
 	}
+	clear(data.options)
+	data.options = data.options[:0]
+	data.selected = -1
+	data.label.SetText(data.text)
 }
 
 func (s *Select) PickOptionByLabelWithoutEvent(label string) {
@@ -361,6 +408,12 @@ func (s *Select) Name() string {
 		return ""
 	}
 	return data.options[data.selected].Name
+}
+
+// IsOpen reports whether the option list is currently expanded (game code
+// uses it to yield wheel/pointer gestures while the list is up).
+func (s *Select) IsOpen() bool {
+	return s.SelectData().isOpen
 }
 
 func (s *Select) Value() string {
@@ -513,16 +566,103 @@ func (s *Select) expand() {
 		return
 	}
 	data := s.SelectData()
+	// The detached popup must paint in the same ordered stream as a markup host.
+	if s.Base().cssPaintOwner() != nil {
+		data.list.EnableMarkupOrder()
+	}
 	data.list.Base().Show()
 	data.triangle.entity.Transform.SetRotation(matrix.NewVec3(0, 0, 0))
 	data.isOpen = true
 	s.refreshOptionVisuals(false)
 	layout := &data.list.layout
-	layout.SetZ(s.expandedListZ())
+	// World z stays in world space (expandedListWorldZ); the sort-key lift
+	// happens separately in setListSortKeys — feeding expandedListZ here
+	// put a 100000+ sort key into the list's world position and the UI
+	// camera (far plane 250) frustum-clipped the whole list (the
+	// debug-menu invisible-dropdown regression).
+	layout.SetZ(s.expandedListWorldZ())
 	s.updateExpandedTransform()
+	s.setListSortKeys(true)
+	// The option labels' cached glyph draws were built while the list was
+	// hidden, when the option subtree had never been laid out (its
+	// transforms sit at their defaults until the first Clean after Show).
+	// A rebuild issued in the same frame as expand bakes that stale
+	// transform in — every label paints ~half a control-width right of its
+	// slot, and the first hover's color change is what finally fixes them
+	// (the labels visibly jump on hover). The transform converges a Clean
+	// or two AFTER expand, so spread the glyph rebuild over the next few
+	// frames via update; the last bake lands on the settled transform.
+	data.labelResyncFrames = 4
 }
 
+// resyncOptionLabels forces the option labels' glyph draws to rebuild from
+// the current (settled) transforms. Called from update for a few frames
+// after expand — see expand.
+func (s *Select) resyncOptionLabels() {
+	data := s.SelectData()
+	for i := range data.options {
+		if opt := &data.options[i]; opt.label != nil {
+			opt.label.Base().SetDirty(DirtyTypeGenerated)
+		}
+	}
+}
+
+// setListSortKeys lifts (expanded) or restores (collapsed) the sort keys of
+// the expanded list and its text. Glyph draws share one batch with every
+// other label in the frame and that batch paints at its lowest-depth draw's
+// position (see Label.SetSortKey), so without a lift the labels of the
+// controls underneath paint over the open list.
+func (s *Select) setListSortKeys(expanded bool) {
+	data := s.SelectData()
+	z := float32(0)
+	if expanded {
+		z = s.expandedListZ()
+	}
+	data.list.SetSortKey(z)
+	if bar := data.list.PanelData().scrollBarY; bar != nil {
+		bar.SetSortKey(z + 1)
+	}
+	for i := range data.options {
+		opt := &data.options[i]
+		if opt.target != nil {
+			opt.target.ToPanel().SetSortKey(z)
+		}
+		if opt.label != nil {
+			// The labels lift ONE above the list/panels: at an equal sort
+			// key the glyph draws can lose to their own option panel's
+			// background (the options painted as empty rows in the debug
+			// menu). A strict +1 guarantees the text paints above the row
+			// it belongs to.
+			opt.label.SetSortKey(z + 1)
+		}
+		if opt.arrow != nil {
+			opt.arrow.Base().ToPanel().SetSortKey(z)
+		}
+	}
+}
+
+// expandedListZ returns the SORT-KEY the expanded list and its options lift
+// to. Sort keys live in the host's lift space (a markup page uses 0, the
+// debug menu's window paints at shellSortKey+100…), so this may legitimately
+// be 100000+ — it must NEVER reach layout.SetZ: layout z is a WORLD position
+// and the UI camera's far plane sits at 250, so a sort-key-scale z here
+// frustum-clips the list into invisibility (the debug-menu regression).
+// World placement uses expandedListWorldZ instead.
 func (s *Select) expandedListZ() float32 {
+	pos := s.entity.Transform.WorldPosition()
+	// A host that lifts its chrome with panel sort keys (the debug menu's
+	// window paints at shellSortKey+100) would otherwise cover the expanded
+	// list — the list must paint above its OWN control too, not just above
+	// the sort-key-0 draws a markup page uses.
+	return max(selectPopupZ, pos.Z()+s.layout.Z()+1, s.Base().ToPanel().SortKey()+1)
+}
+
+// expandedListWorldZ returns the WORLD-space z the expanded list floats at:
+// above its own control (control world z + the control's layout z + 1), but
+// clamped to the popup z floor so a markup-page select still pops. Kept
+// well inside the UI camera's [0, farPlane] range — see expandedListZ for
+// why the sort-key lift must not leak into this value.
+func (s *Select) expandedListWorldZ() float32 {
 	pos := s.entity.Transform.WorldPosition()
 	return max(selectPopupZ, pos.Z()+s.layout.Z()+1)
 }
@@ -544,15 +684,25 @@ func (s *Select) updateExpandedTransform() {
 		downHeight += d
 	}
 	layout := &data.list.layout
-	ps := layout.PixelSize()
 	var y matrix.Float
-	x := pos.X() - ps.Width()*0.5 + matrix.Float(win.Width())*0.5
+	x := pos.X() - selectSize.Width()*0.5 + matrix.Float(win.Width())*0.5
 	height := downHeight
 	if upHeight > downHeight {
 		height = upHeight
-		y = winHalfHeight - pos.Y() + (selectSize.Y() * 0.5) - upHeight
+		// The list's top edge sits one control-height above the control's
+		// center so its BOTTOM row lands on the control's top edge — the
+		// expanded list must stack ON TOP of the control's row, not one
+		// row-height into the control (which painted the last option over
+		// the closed control).
+		y = winHalfHeight - pos.Y() - (selectSize.Y() * 0.5) - upHeight
 	} else {
-		y = -(pos.Y() + (selectSize.Y() * 0.5) - winHalfHeight)
+		// Downward opening: the list's TOP edge must land on the control's
+		// BOTTOM edge (control center âˆ’ half a control height), the same
+		// stacking rule the up-branch above applies mirrored. The previous
+		// formula stopped at the control's CENTER, one control-height too
+		// high — the expanded list painted over the closed control and the
+		// row below it.
+		y = winHalfHeight - pos.Y() + (selectSize.Y() * 0.5)
 	}
 	layout.SetOffset(x, y)
 	layout.Scale(selectSize.X(), height)
@@ -562,6 +712,7 @@ func (s *Select) collapse() {
 	data := s.SelectData()
 	data.isOpen = false
 	s.refreshOptionVisuals(false)
+	s.setListSortKeys(false)
 	data.list.Base().Hide()
 	data.triangle.entity.Transform.SetRotation(matrix.NewVec3(0, 0, 180))
 }
@@ -589,6 +740,10 @@ func (s *Select) update(deltaTime float64) {
 	data.label.SetBGColor(s.Base().ToPanel().Color())
 	if data.isOpen {
 		s.updateExpandedTransform()
+		if data.labelResyncFrames > 0 {
+			data.labelResyncFrames--
+			s.resyncOptionLabels()
+		}
 	}
 }
 

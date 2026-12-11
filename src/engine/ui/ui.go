@@ -140,6 +140,7 @@ const (
 	uiBitsHidden
 	uiBitsCSSDisplayHidden
 	uiBitsCSSVisibilityHidden
+	uiBitsDisclosureHidden
 )
 
 type UIElementData interface {
@@ -232,8 +233,7 @@ func (ui *UI) init(textureSize matrix.Vec2) {
 	// cannot accidentally undo an application-requested deactivation.
 	ui.entity.OnActivate.Add(func() { ui.flags.resetHidden() })
 	ui.entity.OnDeactivate.Add(func() {
-		if !ui.flags.hidden() && !ui.flags.cssDisplayHidden() &&
-			!ui.flags.cssVisibilityHidden() && !ui.hasInactiveParent() {
+		if !ui.flags.locallyHidden() && !ui.hasInactiveParent() {
 			ui.flags.setHidden()
 		}
 	})
@@ -868,7 +868,9 @@ func (ui *UI) containedCheck(cursor *hid.Cursor, entity *engine.Entity) {
 	defer tracing.NewRegion("UI.containedCheck").End()
 	cp := ui.cursorPos(cursor)
 	contained := entity.Transform.ContainsPoint2D(cp)
-	if contained && ui.hasScissor() {
+	if ui.cssPaintOwner() != nil {
+		contained = ui.PaintContainsPoint(cp)
+	} else if contained && ui.hasScissor() {
 		contained = ui.shaderData.Scissor.ScreenAreaContains(cp.X(), cp.Y())
 	}
 	if !ui.flags.hovering() && contained {
@@ -962,7 +964,7 @@ func (ui *UI) updateFromManager(deltaTime float64) {
 	case ElementTypeVirtualList:
 		ui.ToVirtualList().update(deltaTime)
 	case ElementTypeLabel:
-		ui.Update(deltaTime)
+		ui.ToLabel().update(deltaTime)
 	case ElementTypePanel:
 		ui.ToPanel().update(deltaTime)
 	case ElementTypeButton:
@@ -971,6 +973,8 @@ func (ui *UI) updateFromManager(deltaTime float64) {
 		ui.ToSelect().update(deltaTime)
 	case ElementTypeSlider:
 		ui.ToSlider().update(deltaTime)
+	case ElementTypeProgressBar:
+		ui.ToProgressBar().update(deltaTime)
 	case ElementTypeImage:
 		ui.ToImage().update(deltaTime)
 	case ElementTypeCheckbox:
@@ -988,14 +992,13 @@ func (ui *UI) hasInactiveParent() bool {
 }
 
 func (ui *UI) captureExternalDeactivation() {
-	if !ui.IsActive() && !ui.hasInactiveParent() && !ui.flags.hidden() &&
-		!ui.flags.cssDisplayHidden() && !ui.flags.cssVisibilityHidden() {
+	if !ui.IsActive() && !ui.hasInactiveParent() && !ui.flags.locallyHidden() {
 		ui.flags.setHidden()
 	}
 }
 
 func (ui *UI) syncVisibility() {
-	if ui.flags.hidden() || ui.flags.cssDisplayHidden() || ui.flags.cssVisibilityHidden() {
+	if ui.flags.locallyHidden() {
 		// SetActive(false), unlike Deactivate on an already-inactive entity,
 		// clears the inherited activation marker. A locally hidden child must
 		// stay hidden when its parent is shown again.
@@ -1051,7 +1054,7 @@ func (ui *UI) SetCSSVisibilityVisible(visible bool) {
 
 func (ui *UI) Show() {
 	defer tracing.NewRegion("UI.Show").End()
-	if !ui.flags.hidden() {
+	if ui.IsActive() && !ui.flags.hidden() {
 		return
 	}
 	ui.flags.resetHidden()
@@ -1160,4 +1163,26 @@ func (ui *UI) Clone(parent *engine.Entity) *UI {
 	cpy.entity.Transform.Copy(ui.entity.Transform)
 	cpy.SetDirty(DirtyTypeGenerated)
 	return cpy
+}
+
+func (b uiBits) locallyHidden() bool {
+	return b&(uiBitsHidden|uiBitsCSSDisplayHidden|uiBitsCSSVisibilityHidden|uiBitsDisclosureHidden) != 0
+}
+
+func (ui *UI) SetDisclosureHidden(hidden bool) {
+	if hidden == (ui.flags&uiBitsDisclosureHidden != 0) {
+		return
+	}
+	ui.captureExternalDeactivation()
+	if hidden {
+		ui.flags |= uiBitsDisclosureHidden
+	} else {
+		ui.flags &^= uiBitsDisclosureHidden
+	}
+	ui.syncVisibilitySubtree()
+	if parent := ui.entity.Parent; parent != nil {
+		if parentUI := FirstOnEntity(parent); parentUI != nil {
+			parentUI.SetDirty(DirtyTypeLayout)
+		}
+	}
 }

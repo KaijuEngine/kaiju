@@ -11,7 +11,7 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
@@ -25,6 +25,9 @@ func setChildTextWordWrap(elm *document.Element, wrap bool) {
 		return
 	}
 	for _, c := range elm.Children {
+		if c.UI == nil {
+			continue
+		}
 		if c.IsText() {
 			c.UI.ToLabel().SetWrap(wrap)
 		} else {
@@ -33,7 +36,7 @@ func setChildTextWordWrap(elm *document.Element, wrap bool) {
 	}
 }
 
-func (p WordWrap) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
+func (p WordWrap) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) != 1 {
 		return errors.New("WordWrap requires a single value")
 	}
@@ -46,8 +49,7 @@ func (p WordWrap) Process(panel *ui.Panel, elm *document.Element, values []rules
 	case "inherit":
 	case "initial":
 	case "break-word":
-		// TODO:  Implement word breaking in labels
-		fallthrough
+		setChildTextWordWrap(elm, true)
 	default:
 		return errors.New("WordWrap does not currently support " + values[0].Str)
 	}

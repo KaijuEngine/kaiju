@@ -10,13 +10,14 @@ import (
 	"testing"
 
 	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/engine/ui/markup/css/style"
 )
 
 func TestParseFlexFloat(t *testing.T) {
-	if got, ok := parseFlexFloat("2.5"); !ok || got != 2.5 {
+	if got, ok := style.ParseValues("2.5")[0].Number(); !ok || got != 2.5 {
 		t.Fatalf("expected 2.5 to parse, got %.2f ok=%v", got, ok)
 	}
-	if _, ok := parseFlexFloat("auto"); ok {
+	if _, ok := style.ParseValues("auto")[0].Number(); ok {
 		t.Fatal("expected auto not to parse as a flex number")
 	}
 }

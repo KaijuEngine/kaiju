@@ -7,17 +7,27 @@
 package pseudos
 
 import (
-	"errors"
-
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"golang.org/x/net/html"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p LastChild) Process(elm *document.Element, value rules.SelectorPart) ([]*document.Element, error) {
-	if len(elm.Children) == 0 {
-		return []*document.Element{}, errors.New("no children")
-	} else {
-		idx := len(elm.Children) - 1
-		return []*document.Element{elm.Children[idx]}, nil
+func (p LastChild) Process(elm *document.Element, value style.SelectorPart) ([]*document.Element, error) {
+	if elm == nil || elm.Type != html.ElementNode {
+		return nil, nil
 	}
+	if parent := elm.Parent.Value(); parent != nil {
+		for i := len(parent.Children) - 1; i >= 0; i-- {
+			sibling := parent.Children[i]
+			if sibling.Type != html.ElementNode {
+				continue
+			}
+			if sibling == elm {
+				return []*document.Element{elm}, nil
+			}
+			return nil, nil
+		}
+		return nil, nil
+	}
+	return []*document.Element{elm}, nil
 }

@@ -9,6 +9,7 @@ package document
 import (
 	"html/template"
 	"log/slog"
+	"path"
 	"runtime"
 	"slices"
 	"sort"
@@ -23,11 +24,15 @@ import (
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
+	"kaijuengine.com/engine/ui/markup/css/syntax"
 	"kaijuengine.com/engine/ui/markup/elements"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/platform/windowing"
+	"kaijuengine.com/plugins/lua"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/textures"
 )
@@ -74,7 +79,7 @@ const (
 
 func classifyHTMLInputType(rawType string) htmlInputType {
 	switch strings.ToLower(strings.TrimSpace(rawType)) {
-	case "checkbox":
+	case "checkbox", "radio":
 		return htmlInputTypeCheckbox
 	case "email":
 		return htmlInputTypeEmail
@@ -95,7 +100,12 @@ func classifyHTMLInputType(rawType string) htmlInputType {
 }
 
 type Document struct {
-	host weak.Pointer[engine.Host]
+	// StandardsMode enables HTML intrinsic sizes for unstyled native controls.
+	StandardsMode bool
+	// OnNavigate lets the host handle same-window links to another document.
+	// Fragment links are resolved by the document itself.
+	OnNavigate func(href string)
+	host       weak.Pointer[engine.Host]
 	// uiMan is a STRONG reference to the manager that owns this document's UI
 	// elements. The manager's update is registered with only a weak self-ref and
 	// is torn down by runtime.AddCleanup when the manager is GC'd, and elements
@@ -105,7 +115,10 @@ type Document struct {
 	// renders) and element.man goes nil (nil-deref on input). Keeping it alive as
 	// long as the document lives ties the manager's lifetime to the widget; it is
 	// released on Destroy (doc cleared) so the manager is then cleaned up.
-	uiMan             *ui.Manager
+	uiMan *ui.Manager
+	// DOM parent links are weak. Keep html and head alive for rem, inherited
+	// cursor state, and selectors that walk above the rendered body.
+	domRoot           *Element
 	Elements          []*Element
 	TopElements       []*Element
 	HeadElements      []*Element
@@ -115,27 +128,54 @@ type Document struct {
 	idsMutex          sync.RWMutex
 	classElements     map[string][]*Element
 	tagElements       map[string][]*Element
-	style             rules.StyleSheet
+	style             style.StyleSheet
 	stylizer          Stylizer
 	firstFocusElement *ui.UI
 	lastFocusElement  *ui.UI
+	fragmentStart     weak.Pointer[Element] // sequential focus starting point after following a fragment
+	modal             *Element
+	defaultSummaries  map[*Element]*Element
+	backdrop          *Element
+	restoreFocus      *ui.UI
+	motion            documentMotion
+	motionEvents      cssEventRegistry
+	motionDestroyed   bool
+	animationTime     float64
+	animationFrozen   bool
+	StyleTrace        func(style.Rule, error)
+	cursorCache       map[string]*windowing.CSSCursor
+	keyboardCallback  hid.KeyCallbackId
+	keyboardBound     bool
+	pointerFocus      bool
 	funcMap           map[string]func(*Element)
+	// scriptVM is the Lua VM scoped to this document. It is lazily created the
+	// first time a <script> element is encountered and is closed by Destroy.
+	// basePath is the directory of the originating HTML file, used to resolve
+	// relative <script src="..."> paths against the asset database.
+	scriptVM *lua.State
+	basePath string
 	//Debug      struct {
 	//	ReloadEventId events.Id
 	//}
 }
 
-func (d *Document) SetupStyle(style rules.StyleSheet, host *engine.Host, stylizer Stylizer) {
+func (d *Document) SetupStyle(style style.StyleSheet, host *engine.Host, stylizer Stylizer) {
+	previous := d.host.Value()
+	if previous != nil && previous != host && previous.Window != nil {
+		previous.Window.OnResize.Remove(d.onWindowResizeId)
+	}
 	d.style = style
 	d.stylizer = stylizer
 	d.host = weak.Make(host)
 	d.stylizer.ApplyStyles(d.style, d)
+	if previous == host && d.onWindowResizeId != 0 {
+		return
+	}
 	wd := weak.Make(d)
 	d.onWindowResizeId = host.Window.OnResize.Add(func() {
 		sd := wd.Value()
-		h := sd.host.Value()
-		if sd != nil && h != nil {
-			h.RunOnMainThread(sd.ApplyStyles)
+		if sd != nil && sd.host.Value() != nil {
+			sd.host.Value().RunOnMainThread(sd.ApplyStyles)
 		}
 	})
 	type documentCleanup struct {
@@ -263,6 +303,10 @@ func (d *Document) createUIElement(uiMan *ui.Manager, e *Element, parent *ui.Pan
 	if e.IsSelectOption() {
 		return
 	}
+	// <script> tags are interpreted as Lua and should not produce UI panels.
+	if e.IsScript() {
+		return
+	}
 	appendElement := func(uiElm *ui.UI, panel *ui.Panel) *Element {
 		e.UI = uiElm
 		e.UIPanel = panel
@@ -271,29 +315,35 @@ func (d *Document) createUIElement(uiMan *ui.Manager, e *Element, parent *ui.Pan
 		return e
 	}
 	if e.IsText() {
-		txt := strings.TrimSpace(e.Data)
-		txt = strings.ReplaceAll(txt, "\r", "")
-		txt = strings.ReplaceAll(txt, "\n", " ")
-		txt = strings.ReplaceAll(txt, "\t", " ")
-		txt = klib.ReplaceStringRecursive(txt, "  ", " ")
+		txt := CollapseHTMLWhitespace(e.Data)
 		label := uiMan.Add().ToLabel()
 		label.Init(txt)
 		label.SetJustify(rendering.FontJustifyLeft)
-		label.SetBaseline(rendering.FontBaselineTop)
+		label.SetBaseline(rendering.FontBaselineLineBox)
 		label.SetBGColor(matrix.ColorTransparent())
 		if parent := e.Parent.Value(); parent != nil && parent.IsButton() && parent.UI != nil {
 			label.Base().Layout().Stylizer = ui.StretchCenterStylizer{
 				BasicStylizer: ui.BasicStylizer{Parent: weak.Make(parent.UI)},
 			}
 			label.SetJustify(rendering.FontJustifyCenter)
-			label.SetBaseline(rendering.FontBaselineCenter)
+			label.SetBaseline(rendering.FontBaselineLineBox)
 		}
 		appendElement(label.Base(), nil)
 	} else if tag, ok := elements.ElementMap[strings.ToLower(e.Data)]; ok {
 		panel := uiMan.Add().ToPanel()
 		host := uiMan.Host
-		if e.IsImage() {
-			src := e.Attribute("src")
+		if e.inlineSVG != "" {
+			tex, err := ui.InlineSVGTexture(host, e.inlineSVG)
+			if err != nil {
+				slog.Error("inline SVG", "error", err)
+				panel.Init(nil, ui.ElementTypePanel)
+			} else {
+				panel.Base().ToImage().Init(tex)
+				panel.DontFitContent()
+				panel.Base().Layout().Scale(float32(tex.Width), float32(tex.Height))
+			}
+		} else if e.IsImage() {
+			src := d.assetPath(d.basePath, e.Attribute("src"))
 			var tex *rendering.Texture
 			var err error
 			var spriteJSON string
@@ -347,19 +397,14 @@ func (d *Document) createUIElement(uiMan *ui.Manager, e *Element, parent *ui.Pan
 			case htmlInputTypeCheckbox:
 				cb := panel.Base().ToCheckbox()
 				cb.Init()
-				if e.Attribute("checked") != "" {
-					cb.SetCheckedWithoutEvent(true)
-				}
+				cb.SetRadio(strings.EqualFold(e.Attribute("type"), "radio"))
+				cb.SetCheckedWithoutEvent(e.HasAttribute("checked"))
 				cb.SetDisabled(e.HasAttribute("disabled"))
 			case htmlInputTypeSlider:
 				slider := panel.Base().ToSlider()
 				slider.Init()
 				panel.DontFitContent()
-				if a := e.Attribute("value"); a != "" {
-					if f, err := strconv.ParseFloat(a, 32); err == nil {
-						slider.SetValueWithoutEvent(float32(f))
-					}
-				}
+				slider.SetValueWithoutEvent(e.sliderInitialValue())
 				slider.SetDisabled(e.HasAttribute("disabled"))
 			case htmlInputTypeNumber:
 				initTextInput(ui.InputTypeNumber)
@@ -381,42 +426,43 @@ func (d *Document) createUIElement(uiMan *ui.Manager, e *Element, parent *ui.Pan
 			textarea.SetRequired(e.HasAttribute("required"))
 			textarea.SetTextWithoutEvent(e.textAreaInitialValue())
 			textarea.SetDisabled(e.HasAttribute("disabled"))
-			e.Children = nil
 			d.linkFocusableElement(textarea.Base())
 		} else if e.IsSelect() {
 			sel := panel.Base().ToSelect()
-			sel.Init("", []ui.SelectOption{})
-			selectStartValue := ""
-			if a := e.Attribute("value"); a != "" {
-				selectStartValue = a
+			options, selected := selectOptions(e)
+			sel.Init("", options)
+			sel.PickOptionWithoutEvent(selected)
+			sel.SetDisabled(e.HasAttribute("disabled"))
+		} else if e.IsProgress() {
+			// <progress> renders as a read-only progress bar. The value is
+			// normalized against max (HTML default max is 1) and the fill is
+			// driven by game code through ProgressBar.SetValue.
+			bar := panel.Base().ToProgressBar()
+			var tex *rendering.Texture
+			if host.HasRenderer() {
+				tex, _ = host.TextureCache().Texture(assets.TextureSquare, textures.TextureFilterLinear)
 			}
-			slices.SortStableFunc(e.Children, func(a, b *Element) int {
-				return klib.StringValueCompare(a.Attribute("value"), b.Attribute("value"))
-			})
-			for i := range e.Children {
-				child := e.Children[i]
-				if child.IsSelectOption() {
-					childText := ""
-					if len(child.Children) > 0 {
-						childText = child.Children[0].Data
-					}
-					val := child.Attribute("value")
-					sel.AddOption(childText, val)
-					if val == selectStartValue {
-						sel.PickOptionWithoutEvent(i)
-					} else if val == "" && childText == selectStartValue {
-						sel.PickOptionWithoutEvent(i)
-					}
+			bar.Init(tex, tex)
+			panel.DontFitContent()
+			panel.SetOverflow(ui.OverflowVisible)
+			max := float32(1)
+			if a := e.Attribute("max"); a != "" {
+				if f, err := strconv.ParseFloat(a, 32); err == nil && f > 0 {
+					max = float32(f)
 				}
 			}
-			sel.SetDisabled(e.HasAttribute("disabled"))
+			if a := e.Attribute("value"); a != "" {
+				if f, err := strconv.ParseFloat(a, 32); err == nil {
+					bar.SetValue(float32(f) / max)
+				}
+			}
 		} else {
 			panel.Init(nil, ui.ElementTypePanel)
 			panel.SetOverflow(ui.OverflowVisible)
 		}
 		entry := appendElement(panel.Base(), panel)
 		syncElementDisabledState(entry)
-		if !e.IsTextArea() {
+		if !e.IsTextArea() && e.inlineSVG == "" {
 			for i := range e.Children {
 				d.createUIElement(uiMan, e.Children[i], panel)
 			}
@@ -452,6 +498,14 @@ func (e *Element) textAreaInitialValue() string {
 		return e.Attribute("value")
 	}
 	return strings.ReplaceAll(e.textContent(), "\r", "")
+}
+
+func (e *Element) sliderInitialValue() float32 {
+	v, err := strconv.ParseFloat(e.Attribute("value"), 32)
+	if err != nil {
+		return 0
+	}
+	return float32(v)
 }
 
 func (e *Element) textContent() string {
@@ -541,7 +595,13 @@ func (d *Document) setupBody(h *Element, uiMan *ui.Manager) *Element {
 }
 
 func DocumentFromHTMLString(uiMan *ui.Manager, htmlStr string, withData any, funcMap map[string]func(*Element)) *Document {
+	return DocumentFromHTMLStringWithMode(uiMan, htmlStr, "", withData, funcMap, false)
+}
+
+// DocumentFromHTMLStringWithMode applies the document mode when binding native elements.
+func DocumentFromHTMLStringWithMode(uiMan *ui.Manager, htmlStr, basePath string, withData any, funcMap map[string]func(*Element), standard bool) *Document {
 	parsed := &Document{
+		StandardsMode: standard,
 		uiMan:         uiMan,
 		Elements:      make([]*Element, 0),
 		groups:        map[string][]*Element{},
@@ -550,13 +610,16 @@ func DocumentFromHTMLString(uiMan *ui.Manager, htmlStr string, withData any, fun
 		tagElements:   map[string][]*Element{},
 		HeadElements:  make([]*Element, 0),
 		funcMap:       funcMap,
+		basePath:      basePath,
 	}
 	transformed, err := TransformHTML(htmlStr, withData)
 	if err != nil {
 		slog.Error("failed to parse the html file", "error", err)
 		return parsed
 	}
+	parsed.StandardsMode = standard || hasHTML5Doctype(transformed)
 	h := NewHTML(transformed)
+	parsed.domRoot = h
 	body := parsed.setupBody(h, uiMan)
 	bodyPanel := body.UIPanel
 	bodyPanel.Base().Entity().SetName("htmlBody")
@@ -569,6 +632,7 @@ func DocumentFromHTMLString(uiMan *ui.Manager, htmlStr string, withData any, fun
 	}
 	for i := range parsed.Elements {
 		setupEvents(parsed.Elements[i], parsed.funcMap)
+		parsed.bindControl(parsed.Elements[i])
 	}
 	for _, elm := range h.Children[len(h.Children)-1].Children {
 		if elm.Data == "head" {
@@ -577,6 +641,7 @@ func DocumentFromHTMLString(uiMan *ui.Manager, htmlStr string, withData any, fun
 			}
 		}
 	}
+	parsed.runScripts(h.FindElementsByTag("script"))
 	return parsed
 }
 
@@ -601,13 +666,28 @@ func (d *Document) Deactivate() {
 }
 
 func (d *Document) Destroy() {
+	if d.motionDestroyed {
+		return
+	}
+	if host := d.host.Value(); host != nil && host.Window != nil {
+		host.Window.OnResize.Remove(d.onWindowResizeId)
+	}
+	if d.keyboardBound {
+		d.uiMan.Host.Window.Keyboard.RemoveKeyCallback(d.keyboardCallback)
+	}
+	if d.modal != nil {
+		d.CloseDialog(d.modal)
+	}
+	d.destroyMotion()
 	for _, e := range d.TopElements {
 		if e.Parent.Value() != nil {
 			for i, c := range e.Parent.Value().Children {
 				if c == e {
 					parent := e.Parent.Value()
 					parent.Children = slices.Delete(parent.Children, i, i+1)
-					parent.UI.SetDirty(ui.DirtyTypeLayout)
+					if parent.UI != nil {
+						parent.UI.SetDirty(ui.DirtyTypeLayout)
+					}
 					break
 				}
 			}
@@ -615,11 +695,97 @@ func (d *Document) Destroy() {
 	}
 	if host := d.host.Value(); host != nil {
 		for _, e := range d.Elements {
-			host.DestroyEntity(e.UI.Entity())
+			if e.UI != nil {
+				if e.UI.IsType(ui.ElementTypeSelect) {
+					host.DestroyEntity(e.UI.ToSelect().OptionsPanel().Base().Entity())
+				}
+				host.DestroyEntity(e.UI.Entity())
+			}
 		}
 	}
+	if d.scriptVM != nil {
+		d.scriptVM.Close()
+		d.scriptVM = nil
+	}
 	clear(d.funcMap)
-	*d = Document{}
+	*d = Document{motionDestroyed: true}
+}
+
+// runScripts executes the Lua source of each <script> element against a Lua VM
+// scoped to this document. The VM is created lazily the first time a script is
+// encountered, so documents without scripts pay no setup cost. Inline script
+// content is run verbatim; <script src="..."> content is read from the asset
+// database relative to the document's basePath. Execution errors are logged and
+// the remaining scripts still run so the document builds.
+func (d *Document) runScripts(scripts []*Element) {
+	if len(scripts) == 0 {
+		return
+	}
+	if d.scriptVM == nil {
+		vm, err := newDocumentVM()
+		if err != nil {
+			slog.Error("failed to create the document lua VM", "error", err)
+			return
+		}
+		d.scriptVM = vm
+		// Expose the document Element tree to Lua (document + Element globals).
+		// Registered once, immediately after the VM is created and before any
+		// <script> runs, so inline and src-backed scripts can query the DOM.
+		d.registerDOMBindings()
+	}
+	for _, script := range scripts {
+		if script == nil || !script.IsScript() {
+			continue
+		}
+		src := script.Attribute("src")
+		code := ""
+		name := "@script"
+		if src != "" {
+			resolved := resolveScriptSrc(d.basePath, src)
+			if resolved == "" {
+				slog.Error("failed to resolve script src", "src", src, "basePath", d.basePath)
+				continue
+			}
+			var err error
+			code, err = d.uiMan.Host.AssetDatabase().ReadText(resolved)
+			if err != nil {
+				slog.Error("failed to read script src", "src", src, "path", resolved, "error", err)
+				continue
+			}
+			name = "@" + resolved
+		} else {
+			code = script.textContent()
+		}
+		if err := d.scriptVM.DoStringNamed(code, name); err != nil {
+			slog.Error("failed to execute document script", "script", name, "error", err)
+		}
+	}
+}
+
+// resolveScriptSrc resolves a <script src="..."> path relative to the
+// document's basePath (the path of the originating HTML file). It mirrors the
+// include-path rules used by markup's kaiju-include expansion: absolute roots
+// and "editor/"-prefixed paths are kept as-is (leading slash stripped), and
+// relative paths are joined to the directory containing the HTML file. A
+// relative path with an empty basePath cannot be resolved and returns "".
+func resolveScriptSrc(basePath, src string) string {
+	// Detect URL/root prefixes before cleaning: path.Clean mangles "://" by
+	// collapsing the double slash into a single one.
+	if strings.Contains(src, "://") {
+		return src
+	}
+	src = filepathToSlash(path.Clean(src))
+	if strings.HasPrefix(src, "/") || strings.HasPrefix(src, "editor/") {
+		return strings.TrimPrefix(src, "/")
+	}
+	if basePath == "" {
+		return ""
+	}
+	return path.Clean(path.Join(path.Dir(filepathToSlash(basePath)), src))
+}
+
+func filepathToSlash(p string) string {
+	return strings.ReplaceAll(p, "\\", "/")
 }
 
 func (d *Document) MarkDirty() {
@@ -635,6 +801,7 @@ func (d *Document) Clean() {
 }
 
 func (d *Document) indexElement(elm *Element) {
+	d.bindControl(elm)
 	d.Elements = append(d.Elements, elm)
 	if id := elm.Attribute("id"); id != "" {
 		d.setId(id, elm)
@@ -658,6 +825,12 @@ func (d *Document) indexElement(elm *Element) {
 }
 
 func (d *Document) removeIndexedElement(elm *Element) {
+	elm.Stylizer.ReleaseStyle()
+	delete(d.defaultSummaries, elm)
+	for _, source := range d.Elements {
+		delete(source.dependents, elm)
+	}
+	elm.doc = weak.Pointer[Document]{}
 	for i, e := range d.Elements {
 		if e == elm {
 			d.Elements = klib.RemoveUnordered(d.Elements, i)
@@ -728,18 +901,30 @@ func (d *Document) RemoveElement(elm *Element) {
 }
 
 func (d *Document) RemoveElementWithoutApplyStyles(elm *Element) {
+	for _, g := range elm.Generated {
+		if g != nil {
+			g.Stylizer.ReleaseStyle()
+		}
+	}
+	for _, g := range elm.progressParts {
+		if g != nil {
+			g.Stylizer.ReleaseStyle()
+		}
+	}
 	for i := len(elm.Children) - 1; i >= 0; i-- {
 		d.RemoveElementWithoutApplyStyles(elm.Children[i])
 	}
 	if elm.Parent.Value() != nil {
 		for i, c := range elm.Parent.Value().Children {
 			if c == elm {
-				if host := d.host.Value(); host != nil {
+				if host := d.host.Value(); host != nil && c.UI != nil {
 					host.DestroyEntity(c.UI.Entity())
 				}
 				parent := elm.Parent.Value()
 				parent.Children = slices.Delete(parent.Children, i, i+1)
-				parent.UI.SetDirty(ui.DirtyTypeLayout)
+				if parent.UI != nil {
+					parent.UI.SetDirty(ui.DirtyTypeLayout)
+				}
 				break
 			}
 		}
@@ -843,101 +1028,7 @@ func (d *Document) SetElementDisabled(elm *Element, disabled bool) {
 }
 
 func setInlineStyleProperty(style, property, value string) string {
-	declarations := splitInlineStyleDeclarations(style)
-	out := make([]string, 0, len(declarations)+1)
-	replaced := false
-	for _, declaration := range declarations {
-		declaration = strings.TrimSpace(declaration)
-		if declaration == "" {
-			continue
-		}
-		name, ok := inlineStyleDeclarationName(declaration)
-		if !ok || !strings.EqualFold(name, property) {
-			out = append(out, declaration)
-			continue
-		}
-		if !replaced {
-			out = append(out, property+": "+value)
-			replaced = true
-		}
-	}
-	if !replaced {
-		out = append(out, property+": "+value)
-	}
-	return strings.Join(out, "; ") + ";"
-}
-
-func splitInlineStyleDeclarations(style string) []string {
-	declarations := make([]string, 0)
-	start := 0
-	depth := 0
-	escaped := false
-	var quote rune
-	for i, r := range style {
-		if escaped {
-			escaped = false
-			continue
-		}
-		if quote != 0 {
-			if r == '\\' {
-				escaped = true
-			} else if r == quote {
-				quote = 0
-			}
-			continue
-		}
-		switch r {
-		case '\'', '"':
-			quote = r
-		case '(':
-			depth++
-		case ')':
-			depth = max(0, depth-1)
-		case ';':
-			if depth == 0 {
-				declarations = append(declarations, style[start:i])
-				start = i + 1
-			}
-		}
-	}
-	if start < len(style) {
-		declarations = append(declarations, style[start:])
-	}
-	return declarations
-}
-
-func inlineStyleDeclarationName(declaration string) (string, bool) {
-	depth := 0
-	escaped := false
-	var quote rune
-	for i, r := range declaration {
-		if escaped {
-			escaped = false
-			continue
-		}
-		if quote != 0 {
-			if r == '\\' {
-				escaped = true
-			} else if r == quote {
-				quote = 0
-			}
-			continue
-		}
-		switch r {
-		case '\'', '"':
-			quote = r
-		case '(':
-			depth++
-		case ')':
-			depth = max(0, depth-1)
-		case ':':
-			if depth == 0 {
-				name := strings.TrimSpace(declaration[:i])
-				return name, name != ""
-			}
-		}
-	}
-	return "", false
+	return syntax.SetDeclaration(style, property, value)
 }
 
 // ApplyStyles will go through and apply styles to all elements within the
@@ -1075,8 +1166,13 @@ func (d *Document) ChangeElementParentWithoutApply(child, parent *Element) {
 func (d *Document) appendElement(elm *Element) {
 	var addChildren func(target *Element)
 	addChildren = func(target *Element) {
-		d.Elements = append(d.Elements, target)
-		setupEvents(target, d.funcMap)
+		if target.UI != nil {
+			d.Elements = append(d.Elements, target)
+			setupEvents(target, d.funcMap)
+			if d.StandardsMode {
+				d.bindControl(target)
+			}
+		}
 		for i := range target.Children {
 			addChildren(target.Children[i])
 		}
@@ -1177,4 +1273,50 @@ func (d *Document) removeId(id string) {
 	d.idsMutex.Lock()
 	delete(d.ids, id)
 	d.idsMutex.Unlock()
+}
+
+// AssetPath resolves a reference against its stylesheet or owning HTML asset,
+// with support for existing database-root keys in game and editor templates.
+func (e *Element) AssetPath(key string) string {
+	if d := e.doc.Value(); d != nil {
+		owner := e.Stylizer.activeStylesheet
+		if owner == "" {
+			owner = d.basePath
+		}
+		return d.assetPath(owner, key)
+	}
+	return key
+}
+func (d *Document) assetPath(owner, key string) string {
+	if key == "" || strings.HasPrefix(key, "data:") {
+		return key
+	}
+	resolved := resolveScriptSrc(owner, key)
+	if resolved == "" {
+		return key
+	}
+	if d.uiMan != nil && d.uiMan.Host != nil {
+		if db := d.uiMan.Host.AssetDatabase(); db != nil && !db.Exists(resolved) && db.Exists(key) {
+			return key
+		}
+	}
+	return resolved
+}
+
+func hasHTML5Doctype(source string) bool {
+	tokens := xhtml.NewTokenizer(strings.NewReader(strings.TrimPrefix(source, "\uFEFF")))
+	for {
+		switch tokens.Next() {
+		case xhtml.CommentToken:
+			continue
+		case xhtml.TextToken:
+			if strings.TrimSpace(string(tokens.Text())) != "" {
+				return false
+			}
+		case xhtml.DoctypeToken:
+			return strings.EqualFold(strings.TrimSpace(tokens.Token().Data), "html")
+		default:
+			return false
+		}
+	}
 }

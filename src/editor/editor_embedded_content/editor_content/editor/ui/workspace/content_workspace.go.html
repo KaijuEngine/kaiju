@@ -1,6 +1,7 @@
 <!DOCTYPE html>
-<html>
+<html data-kaiju-trim-indent>
 	<head>
+		<link rel="stylesheet" href="kaiju:theme" />
 		<style>
 			div {
 				width: 100%;
@@ -25,6 +26,8 @@
 				text-align: left;
 			}
 			.content {
+				display: flex;
+				position: absolute;
 				top: var(--ed-menu-bar-height);
 				width: 100%;
 				height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height));

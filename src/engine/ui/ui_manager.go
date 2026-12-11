@@ -21,19 +21,25 @@ import (
 )
 
 type Manager struct {
-	Host            *engine.Host
-	Group           Group
-	pools           pooling.PoolGroup[UI]
-	hovered         [][]*UI
-	itrRoots        []*UI
-	itrChildren     []*UI
-	itrAll          []*UI
-	updateId        engine.UpdateId
-	skipUpdate      int
-	resizeEvtId     events.Id
-	rootBGColor     matrix.Color
-	windowResized   bool
-	windowMinimized bool
+	native                     nativePaint
+	timelineMu                 sync.Mutex
+	timelines, timelineScratch []StyleTimeline
+	paint                      paintStore
+	modal, backdrop            *UI
+	modalLayerChanged          bool
+	Host                       *engine.Host
+	Group                      Group
+	pools                      pooling.PoolGroup[UI]
+	hovered                    [][]*UI
+	itrRoots                   []*UI
+	itrChildren                []*UI
+	itrAll                     []*UI
+	updateId                   engine.UpdateId
+	skipUpdate                 int
+	resizeEvtId                events.Id
+	rootBGColor                matrix.Color
+	windowResized              bool
+	windowMinimized            bool
 }
 
 // RootBackgroundColor is the opaque backdrop that the top of the UI tree
@@ -68,6 +74,7 @@ func (man *Manager) update(deltaTime float64) {
 	if man.windowMinimized || (man.skipUpdate > 0 && !man.windowResized) {
 		return
 	}
+	man.tickStyleTimelines(deltaTime)
 	man.itrRoots = klib.WipeSlice(man.itrRoots)
 	man.itrChildren = klib.WipeSlice(man.itrChildren)
 	man.itrAll = klib.WipeSlice(man.itrAll)
@@ -120,6 +127,12 @@ func (man *Manager) update(deltaTime float64) {
 	}
 	threads.AddWork(work)
 	wg.Wait()
+	// Rooted previews can attach elements from another manager. Finish layout
+	// and input for every manager before capturing the shared paint tree.
+	if man.Host.HasRenderer() {
+		man.Host.RunAfterUI(man.updatePaint)
+	}
+	man.modalLayerChanged = false
 	man.windowResized = false
 }
 
@@ -141,6 +154,7 @@ func (man *Manager) Hovered() []*UI {
 func (man *Manager) Init(host *engine.Host) {
 	defer tracing.NewRegion("ui.Manager.Init").End()
 	man.Host = host
+	man.native.manager = paintManagerIDs.Add(1)
 	wMan := weak.Make(man)
 	man.updateId = host.UIUpdater.AddUpdate(func(deltaTime float64) {
 		if wMan.Value() != nil {
@@ -180,6 +194,7 @@ func (man *Manager) Init(host *engine.Host) {
 }
 
 func (man *Manager) Clear() {
+	man.clearPaint()
 	defer tracing.NewRegion("ui.Manager.Clear").End()
 	man.pools.Each(func(ui *UI) { man.Host.DestroyEntity(ui.Entity()) })
 	// Clearing the pools shouldn't be needed as destroying the entities
@@ -246,3 +261,10 @@ func (man *Manager) DisableUpdate() {
 }
 
 func (man *Manager) EnableUpdate() { man.skipUpdate = max(0, man.skipUpdate-1) }
+
+func (man *Manager) SetModalLayer(modal, backdrop *UI) {
+	if man.modal != modal || man.backdrop != backdrop {
+		man.modal, man.backdrop = modal, backdrop
+		man.modalLayerChanged = true
+	}
+}

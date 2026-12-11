@@ -9,10 +9,10 @@ package pseudos
 import (
 	"errors"
 
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p Where) Process(elm *document.Element, value rules.SelectorPart) ([]*document.Element, error) {
+func (p Where) Process(elm *document.Element, value style.SelectorPart) ([]*document.Element, error) {
 	return []*document.Element{elm}, errors.New("not implemented")
 }

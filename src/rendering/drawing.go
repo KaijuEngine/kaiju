@@ -284,6 +284,9 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 		layerMask := view.LayerMask()
 		for i := range passes {
 			rp := passes[i]
+			if view.Options.UIIsolation && rp.construction.Name != "ui_css" {
+				continue
+			}
 			rpGroup, ok := d.findRenderPassGroup(rp)
 			if !ok || !rpGroup.MatchesLayer(layerMask) {
 				continue

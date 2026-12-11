@@ -386,6 +386,10 @@ type Sup struct{}
 
 func (p Sup) Key() string { return "sup" }
 
+type Svg struct{}
+
+func (p Svg) Key() string { return "svg" }
+
 type Table struct{}
 
 func (p Table) Key() string { return "table" }

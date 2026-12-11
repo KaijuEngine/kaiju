@@ -40,7 +40,6 @@ package lua
 #cgo noescape luaL_openlibs
 #cgo noescape luaL_newstate
 #cgo noescape lua_close
-#cgo noescape lua_pushlightuserdata
 
 #cgo linux CFLAGS: -DLUA_USE_LINUX
 #cgo linux LDFLAGS: -lm -ldl
@@ -128,6 +127,8 @@ static void push_go_function(lua_State* L, int id) {
     lua_pushinteger(L, id);
     lua_pushcclosure(L, go_func_wrapper, 1);
 }
+static void push_go_handle(lua_State *L, uintptr_t id) {lua_pushlightuserdata(L,(void*)id);}
+static uintptr_t read_go_handle(lua_State *L, int index) {return (uintptr_t)lua_touserdata(L,index);}
 */
 import "C"
 import (
@@ -135,7 +136,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
-	"runtime"
+	"sync"
 	"unsafe"
 )
 
@@ -145,38 +146,25 @@ const (
 )
 
 var (
-	vms = map[*C.lua_State]*State{}
+	vms sync.Map // *C.lua_State -> *State
 )
-
-type pinnedPointer struct {
-	pinner  *runtime.Pinner
-	pointer any
-}
 
 type State struct {
 	state      *C.lua_State
-	pinned     map[unsafe.Pointer]pinnedPointer
+	pinned     map[uintptr]any
+	handles    map[any]uintptr
+	nextHandle uintptr
 	funcs      map[int]func(state *State) int
 	nextFuncId int
 	closed     bool
-}
-
-func pinPointer(ptr any) pinnedPointer {
-	pp := pinnedPointer{
-		pinner:  new(runtime.Pinner),
-		pointer: ptr,
-	}
-	pp.pinner.Pin(ptr)
-	// I don't believe I need to pin any innter-pointers as only the top
-	// level pointer is accessed when coming into Go from lua
-	return pp
 }
 
 func New() State {
 	return State{
 		state:      C.luaL_newstate(),
 		nextFuncId: 1,
-		pinned:     make(map[unsafe.Pointer]pinnedPointer),
+		handles:    make(map[any]uintptr),
+		pinned:     make(map[uintptr]any),
 		funcs:      make(map[int]func(state *State) int),
 	}
 }
@@ -186,13 +174,11 @@ func (l *State) Close() {
 		return
 	}
 	C.lua_close(l.state)
-	delete(vms, l.state)
+	vms.Delete(l.state)
 	l.state = nil
 	l.closed = true
-	for ptr, pp := range l.pinned {
-		pp.pinner.Unpin()
-		delete(l.pinned, ptr)
-	}
+	clear(l.pinned)
+	clear(l.handles)
 	clear(l.funcs)
 }
 
@@ -208,7 +194,7 @@ func (l *State) OpenLibraries() error {
 	if l.state == nil {
 		return errors.New("failed to open the libraries for lua")
 	}
-	vms[l.state] = l
+	vms.Store(l.state, l)
 
 	return nil
 }
@@ -380,30 +366,27 @@ func (l *State) PushString(value string) {
 }
 
 func (l *State) PushUserData(value reflect.Value) {
-	p := unsafe.Pointer(value.Pointer())
-	if _, ok := l.pinned[p]; !ok {
-		l.pinned[p] = pinPointer(value.Interface())
+	// Lua retains an opaque integer. The Go value stays reachable in this VM,
+	// including when its fields contain other Go pointers.
+	pointer := value.Interface()
+	id := l.handles[pointer]
+	if id == 0 {
+		l.nextHandle++
+		id = l.nextHandle
+		l.handles[pointer] = id
+		l.pinned[id] = pointer
 	}
-	C.lua_pushlightuserdata(l.state, p)
+	C.push_go_handle(l.state, C.uintptr_t(id))
 }
 
 func (l *State) ToUserData(idx int) any {
-	ptr := unsafe.Pointer(C.lua_touserdata(l.state, C.int(idx)))
-	pp, ok := l.pinned[ptr]
-	if !ok {
-		return nil
-	}
-	return pp.pointer
+	return l.pinned[uintptr(C.read_go_handle(l.state, C.int(idx)))]
 }
 
 func (l *State) RemovePinnedPointer(idx int) {
-	ptr := unsafe.Pointer(C.lua_touserdata(l.state, C.int(idx)))
-	pp, ok := l.pinned[ptr]
-	if !ok {
-		return
-	}
-	pp.pinner.Unpin()
-	delete(l.pinned, ptr)
+	id := uintptr(C.read_go_handle(l.state, C.int(idx)))
+	delete(l.handles, l.pinned[id])
+	delete(l.pinned, id)
 }
 
 func (l *State) PushGoFunction(fn func(state *State) int) {
@@ -415,7 +398,8 @@ func (l *State) PushGoFunction(fn func(state *State) int) {
 
 //export cCallGoFunc
 func cCallGoFunc(id C.int, L *C.lua_State) (results C.int) {
-	l := vms[L]
+	registered, _ := vms.Load(L)
+	l, _ := registered.(*State)
 	if l == nil {
 		errStr := C.CString("Lua state not registered")
 		defer C.free(unsafe.Pointer(errStr))
@@ -499,3 +483,10 @@ func (l *State) Error(message string) int {
 	l.PushString(message)
 	return -1
 }
+
+// Registry references keep callbacks alive while a document listener is registered.
+func (l *State) Reference() int         { return int(C.luaL_ref(l.state, C.LUA_REGISTRYINDEX)) }
+func (l *State) Unreference(ref int)    { C.luaL_unref(l.state, C.LUA_REGISTRYINDEX, C.int(ref)) }
+func (l *State) PushReference(ref int)  { l.RawGetI(int(C.LUA_REGISTRYINDEX), ref) }
+func (l *State) RawEqual(a, b int) bool { return C.lua_rawequal(l.state, C.int(a), C.int(b)) != 0 }
+func (l *State) SetMetatable(idx int)   { C.lua_setmetatable(l.state, C.int(idx)) }
