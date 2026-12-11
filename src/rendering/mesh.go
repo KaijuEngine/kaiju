@@ -11,7 +11,7 @@ import (
 	"math"
 	"slices"
 
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 )
@@ -61,7 +61,7 @@ type Mesh struct {
 	key            string
 	pendingVerts   []Vertex
 	pendingIndexes []uint32
-	bounds         graviton.AABB
+	bounds         geometry.AABB
 	lods           MeshLod
 	dynamic        bool
 	isLod          bool
@@ -80,7 +80,7 @@ func NewMesh(key string, verts []Vertex, indexes []uint32) *Mesh {
 			low = matrix.Vec3Min(low, verts[i].Position)
 			high = matrix.Vec3Max(high, verts[i].Position)
 		}
-		m.bounds = graviton.AABBFromMinMax(low, high)
+		m.bounds = geometry.AABBFromMinMax(low, high)
 	}
 	return m
 }
@@ -128,7 +128,7 @@ func (m *Mesh) DelayedCreate(device *GPUDevice) {
 
 func (m Mesh) Key() string           { return m.key }
 func (m Mesh) IsReady() bool         { return m.MeshId.IsValid() }
-func (m Mesh) Bounds() graviton.AABB { return m.bounds }
+func (m Mesh) Bounds() geometry.AABB { return m.bounds }
 
 func (m *Mesh) SetPendingVertices(verts []Vertex) {
 	m.pendingVerts = slices.Clone(verts)
@@ -140,7 +140,7 @@ func (m *Mesh) SetPendingVertices(verts []Vertex) {
 		low = matrix.Vec3Min(low, verts[i].Position)
 		high = matrix.Vec3Max(high, verts[i].Position)
 	}
-	m.bounds = graviton.AABBFromMinMax(low, high)
+	m.bounds = geometry.AABBFromMinMax(low, high)
 }
 
 func NewMeshPrimitive(cache *MeshCache, primitive PrimitiveMesh) *Mesh {

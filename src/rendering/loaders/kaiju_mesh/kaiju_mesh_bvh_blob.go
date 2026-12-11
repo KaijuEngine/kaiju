@@ -13,7 +13,7 @@ import (
 	"fmt"
 	"math"
 
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 )
 
@@ -28,14 +28,14 @@ type triangleBVHBlobReader struct {
 	pos  int
 }
 
-func serializeTriangleBVHBlob(bvh *graviton.TriangleBVH) []byte {
+func serializeTriangleBVHBlob(bvh *geometry.TriangleBVH) []byte {
 	w := triangleBVHBlobWriter{data: make([]byte, 0)}
 	w.data = append(w.data, triangleBVHBlobMagic[:]...)
 	w.triangleBVH(bvh)
 	return w.data
 }
 
-func deserializeTriangleBVHBlob(data []byte) (*graviton.TriangleBVH, error) {
+func deserializeTriangleBVHBlob(data []byte) (*geometry.TriangleBVH, error) {
 	r := triangleBVHBlobReader{data: data}
 	magic, err := r.bytes(len(triangleBVHBlobMagic))
 	if err != nil {
@@ -54,7 +54,7 @@ func deserializeTriangleBVHBlob(data []byte) (*graviton.TriangleBVH, error) {
 	return bvh, nil
 }
 
-func (w *triangleBVHBlobWriter) triangleBVH(bvh *graviton.TriangleBVH) {
+func (w *triangleBVHBlobWriter) triangleBVH(bvh *geometry.TriangleBVH) {
 	w.bool(bvh != nil)
 	if bvh == nil {
 		return
@@ -89,7 +89,7 @@ func (w *triangleBVHBlobWriter) vec3(v matrix.Vec3) {
 	w.f32(v.Z())
 }
 
-func (r *triangleBVHBlobReader) triangleBVH() (*graviton.TriangleBVH, error) {
+func (r *triangleBVHBlobReader) triangleBVH() (*geometry.TriangleBVH, error) {
 	hasBVH, err := r.bool()
 	if err != nil {
 		return nil, err
@@ -109,8 +109,8 @@ func (r *triangleBVHBlobReader) triangleBVH() (*graviton.TriangleBVH, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &graviton.TriangleBVH{
-		Bounds:      graviton.NewAABB(center, extent),
+	out := &geometry.TriangleBVH{
+		Bounds:      geometry.NewAABB(center, extent),
 		HasTriangle: hasTriangle,
 	}
 	if out.HasTriangle {
@@ -120,7 +120,7 @@ func (r *triangleBVHBlobReader) triangleBVH() (*graviton.TriangleBVH, error) {
 				return nil, err
 			}
 		}
-		out.Triangle = graviton.DetailedTriangleFromPoints(points)
+		out.Triangle = geometry.DetailedTriangleFromPoints(points)
 	}
 	if out.Left, err = r.triangleBVH(); err != nil {
 		return nil, err

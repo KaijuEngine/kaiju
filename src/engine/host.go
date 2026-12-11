@@ -433,7 +433,7 @@ func (host *Host) Update(deltaTime float64) {
 	host.Updater.Update(deltaTime)
 	if !build.Editor {
 		if host.physics.IsActive() {
-			host.physics.Update(host.WorkGroup(), &host.threads, deltaTime)
+			host.physics.Update(deltaTime)
 		}
 	}
 	host.LateUpdater.Update(deltaTime)
@@ -561,6 +561,7 @@ func (host *Host) RunAfterTime(wait time.Duration, call func()) {
 func (host *Host) Teardown() {
 	host.OnClose.Execute()
 	host.processDestroyedEntities()
+	host.physics.Destroy()
 	host.UIUpdater.Destroy()
 	host.UILateUpdater.Destroy()
 	host.Updater.Destroy()

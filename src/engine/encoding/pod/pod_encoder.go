@@ -340,6 +340,10 @@ func qualifiedName(t reflect.Type) string {
 		}
 		return name
 	} else {
+		// Existing mesh and stage archives identify geometry by these wire names.
+		if path == "kaijuengine.com/engine/geometry" {
+			return "graviton." + t.Name()
+		}
 		p := strings.Split(path, "/")
 		return p[len(p)-1] + "." + t.Name()
 	}

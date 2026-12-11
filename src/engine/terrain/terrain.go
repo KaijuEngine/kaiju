@@ -13,7 +13,7 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/concurrent"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -98,7 +98,8 @@ type HeightField struct {
 	MinHeight  matrix.Float
 	MaxHeight  matrix.Float
 
-	dirty DirtyRegion
+	dirty    DirtyRegion
+	revision uint64
 }
 
 func NewHeightField(resolution int, minHeight, maxHeight, initialHeight matrix.Float) (*HeightField, error) {
@@ -229,6 +230,7 @@ func (h *HeightField) clampHeight(height matrix.Float) matrix.Float {
 }
 
 func (h *HeightField) markDirty(minX, minZ, maxX, maxZ int) {
+	h.revision++
 	minX = max(0, min(minX, h.Resolution-1))
 	minZ = max(0, min(minZ, h.Resolution-1))
 	maxX = max(0, min(maxX, h.Resolution-1))
@@ -346,41 +348,10 @@ func (t *Terrain) Destroy(host *engine.Host) {
 	}
 }
 
-func (t *Terrain) Collision() (*graviton.TerrainCollision, error) {
-	if t == nil || t.HeightField == nil {
-		return nil, errors.New("terrain collision requires a terrain heightfield")
-	}
-	collision := t.NewCollision()
-	if collision == nil {
-		return nil, errors.New("terrain collision could not be created")
-	}
-	return collision, nil
-}
-
-// NewCollision creates a Graviton terrain collider backed by the terrain height
-// storage. Height edits are visible to the collider immediately; do not mutate
-// terrain heights concurrently with a physics step.
-func (t *Terrain) NewCollision() *graviton.TerrainCollision {
-	if t == nil || t.HeightField == nil {
-		return nil
-	}
-	collision, err := graviton.NewTerrainCollision(
-		t.HeightField.Resolution,
-		t.Config.WorldSize,
-		t.HeightField.Heights,
-		t.HeightField.MinHeight,
-		t.HeightField.MaxHeight,
-	)
-	if err != nil {
-		return nil
-	}
-	return collision
-}
-
 // CollisionBounds returns the local-space bounds used by terrain collision.
-func (t *Terrain) CollisionBounds() graviton.AABB {
+func (t *Terrain) CollisionBounds() geometry.AABB {
 	if t == nil || t.HeightField == nil {
-		return graviton.NewAABB(matrix.Vec3Zero(), matrix.Vec3Zero())
+		return geometry.NewAABB(matrix.Vec3Zero(), matrix.Vec3Zero())
 	}
 	minPoint := matrix.NewVec3(
 		-t.Config.WorldSize.X()*0.5,
@@ -392,7 +363,7 @@ func (t *Terrain) CollisionBounds() graviton.AABB {
 		t.HeightField.MaxHeight,
 		t.Config.WorldSize.Y()*0.5,
 	)
-	return graviton.AABBFromMinMax(minPoint, maxPoint)
+	return geometry.AABBFromMinMax(minPoint, maxPoint)
 }
 
 func (t *Terrain) HeightAtLocal(localXZ matrix.Vec2) matrix.Float {
@@ -908,7 +879,7 @@ func (t *Terrain) StrokeRegion(stroke PaintStroke) DirtyRegion {
 	return strokeDirtyRegion(t.HeightField, t.localStrokeToGrid(stroke))
 }
 
-func (t *Terrain) RayHit(ray graviton.Ray) (TerrainRayHit, bool) {
+func (t *Terrain) RayHit(ray geometry.Ray) (TerrainRayHit, bool) {
 	inv := t.Transform.InverseWorldMatrix()
 	localOrigin := inv.TransformPoint(ray.Origin)
 	localTarget := inv.TransformPoint(ray.Origin.Add(ray.Direction))
@@ -916,7 +887,7 @@ func (t *Terrain) RayHit(ray graviton.Ray) (TerrainRayHit, bool) {
 	if localDirection.IsZero() {
 		return TerrainRayHit{}, false
 	}
-	localRay := graviton.Ray{
+	localRay := geometry.Ray{
 		Origin:    localOrigin,
 		Direction: localDirection.Normal(),
 	}
@@ -929,7 +900,7 @@ func (t *Terrain) RayHit(ray graviton.Ray) (TerrainRayHit, bool) {
 	return hit, true
 }
 
-func (t *Terrain) RayHitLocal(ray graviton.Ray) (TerrainRayHit, bool) {
+func (t *Terrain) RayHitLocal(ray geometry.Ray) (TerrainRayHit, bool) {
 	defer tracing.NewRegion("terrain.RayHitLocal").End()
 	if ray.Direction.IsZero() {
 		return TerrainRayHit{}, false
@@ -978,7 +949,7 @@ func (t *Terrain) RayHitLocal(ray graviton.Ray) (TerrainRayHit, bool) {
 	return TerrainRayHit{}, false
 }
 
-func (t *Terrain) refineRayHit(ray graviton.Ray, low, high matrix.Float) matrix.Vec3 {
+func (t *Terrain) refineRayHit(ray geometry.Ray, low, high matrix.Float) matrix.Vec3 {
 	for i := 0; i < 12; i++ {
 		mid := (low + high) * 0.5
 		point := ray.Point(mid)
@@ -1551,7 +1522,7 @@ func mergeDirtyRegions(a, b DirtyRegion) DirtyRegion {
 	}
 }
 
-func rayBounds(ray graviton.Ray, minBounds, maxBounds matrix.Vec3) (matrix.Float, matrix.Float, bool) {
+func rayBounds(ray geometry.Ray, minBounds, maxBounds matrix.Vec3) (matrix.Float, matrix.Float, bool) {
 	tMin := matrix.Float(0)
 	tMax := matrix.Inf(1)
 	for axis := 0; axis < 3; axis++ {
