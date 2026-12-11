@@ -426,6 +426,9 @@ func (s *ElementLayoutStylizer) computedRules() []style.Rule {
 // Cascade metadata still decides winners; this is processor dependency order.
 func styleApplicationOrder(r style.Rule) int {
 	switch r.Property {
+	case "font-family":
+		// The family selects the base face for font-weight and font-style.
+		return -1
 	case "width", "height":
 		return 100
 	}
@@ -442,11 +445,13 @@ func (s *ElementLayoutStylizer) processRuleList(layout *ui.Layout, all []style.R
 	isLabel := layout.Ui().IsType(ui.ElementTypeLabel)
 	var hasAbsoluteInsets bool
 	if !isLabel && host.HasRenderer() && elm.UIPanel != nil {
-		if face := elm.CSSFontFamily(); face != "" {
-			height := elm.CSSLineHeight()
-			descent, leading := host.FontCache().CSSLineMetrics(rendering.FontFace(face), elm.CSSFontSize(), height)
-			elm.UIPanel.SetInlineMetrics(height, descent, leading, elm.cssUsedDeclaration("vertical-align", "baseline", false), elm.cssUsedDeclaration("text-align", "start", true))
+		face := rendering.FontFace(elm.CSSFontFamily())
+		if face == "" {
+			face = rendering.FontRegular
 		}
+		height := elm.CSSLineHeight()
+		descent, leading := host.FontCache().CSSLineMetrics(face, elm.CSSFontSize(), height)
+		elm.UIPanel.SetInlineMetrics(height, descent, leading, elm.cssUsedDeclaration("vertical-align", "baseline", false), elm.cssUsedDeclaration("text-align", "start", true))
 	}
 	for i := range all {
 		if style.IsMotionControl(all[i].Property) {

@@ -169,7 +169,7 @@ func (label *Label) clearDrawings() {
 
 func (label *Label) labelPostLayoutUpdate() {
 	defer tracing.NewRegion("Label.labelPostLayoutUpdate").End()
-	if label.layout.stylizerControlsHeight() {
+	if label.layout.stylizerControlsHeight() || label.htmlInlineParent() != nil {
 		return
 	}
 	maxWidth := label.MaxWidth()
@@ -180,6 +180,19 @@ func (label *Label) labelPostLayoutUpdate() {
 		maxWidth = matrix.FloatMax
 	}
 	label.updateHeight(maxWidth)
+}
+
+// HTML line layout measures and positions each text run alongside its siblings.
+// Native controls manage their own captions and editable text.
+func (label *Label) htmlInlineParent() *Panel {
+	if label.entity.Parent == nil || label.LabelData().overrideMaxWidth > 0 {
+		return nil
+	}
+	parent := FirstPanelOnEntity(label.entity.Parent)
+	if parent != nil && parent.Base().IsType(ElementTypePanel) && parent.usesHTMLFlow() {
+		return parent
+	}
+	return nil
 }
 
 func (label *Label) updateHeight(maxWidth float32) {
@@ -218,7 +231,22 @@ func (label *Label) renderText() {
 	label.clearDrawings()
 	if ld.textLength > 0 {
 		maxWidth := label.MaxWidth()
-		if label.entity.Parent != nil && !matrix.Approx(label.entity.Transform.Scale().X(), 0) {
+		inlineParent := label.htmlInlineParent()
+		if inlineParent != nil {
+			// Scale() accepts subpixel differences. Allow that same tolerance
+			// when fitting (or ellipsizing) text in the measured inline box.
+			maxWidth = label.layout.PixelSize().X() + fractionOfPixel
+			if ld.wordWrap {
+				// Use the same line breaks as layoutHTMLChildren, including
+				// when an unbreakable word overflows the available width.
+				lineWidth := inlineParent.htmlAvailableWidth() + fractionOfPixel
+				if ld.justify == rendering.FontJustifyRight {
+					// The font cache also uses this width as the right edge.
+					lineWidth = min(lineWidth, maxWidth)
+				}
+				maxWidth = lineWidth
+			}
+		} else if label.entity.Parent != nil && !matrix.Approx(label.entity.Transform.Scale().X(), 0) {
 			pl := &FirstPanelOnEntity(label.entity.Parent).layout
 			contentWidth := label.entity.Parent.Transform.WorldScale().X() -
 				pl.padding.Horizontal() - pl.border.Horizontal()
@@ -242,10 +270,10 @@ func (label *Label) renderText() {
 			}
 		}
 		renderMaxWidth := maxWidth
-		if !ld.wordWrap {
+		if inlineParent == nil && !ld.wordWrap {
 			renderMaxWidth = matrix.FloatMax
 		}
-		if !label.layout.stylizerControlsHeight() {
+		if inlineParent == nil && !label.layout.stylizerControlsHeight() {
 			label.layout.ScaleHeight(label.measure(renderMaxWidth).Height())
 		}
 		host := label.man.Value().Host

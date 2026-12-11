@@ -633,7 +633,7 @@ func (p *Panel) panelPostLayoutUpdate() {
 	} else if pd.cssDisplay == CSSDisplayTableRow || pd.cssDisplay == CSSDisplayTableRowGroup {
 		// The enclosing table computes row and column tracks together.
 		return
-	} else if pd.cssDisplay != CSSDisplayLegacy {
+	} else if p.usesHTMLFlow() {
 		if w, ok := p.htmlAutoBlockWidth(); ok {
 			p.layout.ScaleWidth(w)
 		}

@@ -232,6 +232,7 @@ func (input *Input) onLayoutUpdating() {
 
 	// Cursor
 	data.cursor.layout.Scale(cursorWidth, data.label.FontSize())
+	data.cursor.layout.SetOffsetY((input.layout.PixelSize().Height() - data.label.FontSize()) * 0.5)
 }
 
 func (input *Input) showCursor() {

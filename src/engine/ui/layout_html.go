@@ -165,6 +165,15 @@ func (p *Panel) EnableCSSViewport() {
 }
 func (p *Panel) CSSDisplay() CSSDisplay { return p.PanelData().cssDisplay }
 
+func (p *Panel) usesHTMLFlow() bool {
+	switch p.CSSDisplay() {
+	case CSSDisplayLegacy, CSSDisplayTable, CSSDisplayTableRowGroup, CSSDisplayTableRow:
+		return false
+	default:
+		return !p.IsFlex() && !(p.IsGrid() && p.PanelData().gridColumns > 0)
+	}
+}
+
 func (p *Panel) usedCSSDisplay() CSSDisplay {
 	display := p.CSSDisplay()
 	if (display == CSSDisplayInline || display == CSSDisplayInlineBlock) && p.BlockifiesInlineDisplay() {
@@ -397,11 +406,14 @@ func (p *Panel) layoutHTMLChildren(offset matrix.Vec2) matrix.Vec2 {
 		}
 		if u.IsType(ElementTypeLabel) {
 			label := u.ToLabel()
-			width := area
+			width := area + fractionOfPixel
 			if !label.LabelData().wordWrap {
 				width = matrix.FloatMax
 			}
 			measured := label.measure(width)
+			if label.LabelData().textOverflowEllipsis && !label.LabelData().wordWrap {
+				measured[0] = min(measured.X(), area)
+			}
 			u.layout.Scale(max(1, measured.X()), max(1, measured.Y()))
 		}
 		if pos := u.layout.Positioning(); pos == PositioningAbsolute || pos == PositioningFixed {

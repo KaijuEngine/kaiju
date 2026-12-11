@@ -66,6 +66,16 @@ func integrationTestEditorTemplates(host *engine.Host) {
 			if err = writeScreenshotImage(img, filepath.Join(output, name)); err != nil {
 				panic(err)
 			}
+			if path.Base(key) == "new_project_overlay.go.html" {
+				for _, class := range []string{"sectionHeader", "fieldLabel", "actionCheckLabel"} {
+					for _, elm := range doc.GetElementsByClass(class) {
+						labels := labelsForElement(elm)
+						if len(labels) != 1 || labels[0].Base().Layout().PixelSize().Y() > 1.6*labels[0].FontSize() {
+							panic(fmt.Errorf("expected a single line of text in .%s", class))
+						}
+					}
+				}
+			}
 			slog.Info("captured editor template", "asset", key, "elements", len(doc.Elements))
 			doc.Destroy()
 			host.RunAfterFrames(3, next)
