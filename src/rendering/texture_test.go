@@ -96,10 +96,10 @@ func TestReadRawTextureDataJPEG(t *testing.T) {
 }
 
 func TestTextureFileFormatDetectsJPEGByNameAndSignature(t *testing.T) {
-	if got := textureFileFormat("terrain.JPG", nil); got != textures.FileFormatJpeg {
+	if got := textures.InferFileFormat("terrain.JPG", nil); got != textures.FileFormatJpeg {
 		t.Fatalf("JPG extension format = %s, want %s", got, textures.FileFormatJpeg)
 	}
-	if got := textureFileFormat("terrain", []byte{0xff, 0xd8, 0xff, 0xe0}); got != textures.FileFormatJpeg {
+	if got := textures.InferFileFormat("terrain", []byte{0xff, 0xd8, 0xff, 0xe0}); got != textures.FileFormatJpeg {
 		t.Fatalf("JPEG signature format = %s, want %s", got, textures.FileFormatJpeg)
 	}
 }
@@ -171,7 +171,7 @@ func TestTextureReadPendingDataForTransparency(t *testing.T) {
 	if tex.ReadPendingDataForTransparency() {
 		t.Fatalf("nil pending data should not report transparency")
 	}
-	tex.pendingData = &TextureData{Mem: []byte{255, 1, 1, 255, 255, 2, 2, 255}}
+	tex.pendingData = &textures.TextureData{Mem: []byte{255, 1, 1, 255, 255, 2, 2, 255}}
 	if tex.ReadPendingDataForTransparency() {
 		t.Fatalf("fully opaque data should not report transparency")
 	}
@@ -179,7 +179,7 @@ func TestTextureReadPendingDataForTransparency(t *testing.T) {
 	if tex.ReadPendingDataForTransparency() {
 		t.Fatalf("transparency state should not be recalculated after first read")
 	}
-	tex = Texture{pendingData: &TextureData{Mem: []byte{0, 1, 1, 255}}}
+	tex = Texture{pendingData: &textures.TextureData{Mem: []byte{0, 1, 1, 255}}}
 	if !tex.ReadPendingDataForTransparency() {
 		t.Fatalf("current transparency scan should find a non-255 first channel")
 	}
@@ -188,7 +188,7 @@ func TestTextureReadPendingDataForTransparency(t *testing.T) {
 func TestTextureReadPendingDataForTransparencyConcurrentUpload(t *testing.T) {
 	const iterations = 100
 	for range iterations {
-		tex := Texture{pendingData: &TextureData{Mem: bytes.Repeat([]byte{0, 1, 1, 255}, 256)}}
+		tex := Texture{pendingData: &textures.TextureData{Mem: bytes.Repeat([]byte{0, 1, 1, 255}, 256)}}
 		start := make(chan struct{})
 		var wg sync.WaitGroup
 		wg.Add(2)
@@ -217,7 +217,7 @@ func TestTextureSize(t *testing.T) {
 func TestTextureSetPendingDataDimensions(t *testing.T) {
 	tex := Texture{}
 	tex.SetPendingDataDimensions(textures.TextureDimensionsCube)
-	tex.pendingData = &TextureData{}
+	tex.pendingData = &textures.TextureData{}
 	tex.SetPendingDataDimensions(textures.TextureDimensionsCube)
 	if tex.pendingData.Dimensions != textures.TextureDimensionsCube {
 		t.Fatalf("Dimensions = %v, want cube", tex.pendingData.Dimensions)

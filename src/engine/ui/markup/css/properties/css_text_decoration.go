@@ -7,16 +7,42 @@
 package properties
 
 import (
-	"errors"
+	"fmt"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/matrix"
 )
 
-func (p TextDecoration) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
-	problems := []error{errors.New("TextDecoration not implemented")}
-
-	return problems[0]
+func (p TextDecoration) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
+	line, style := "none", "solid"
+	var color *matrix.Color
+	for _, v := range values {
+		switch v.Str {
+		case "none", "underline", "overline", "line-through":
+			line = v.Str
+		case "dotted", "solid":
+			style = v.Str
+		default:
+			c, err := paintColor(v, panel.ForegroundColor())
+			if err != nil {
+				return fmt.Errorf("unsupported text-decoration %q", v.Str)
+			}
+			color = &c
+		}
+	}
+	for _, l := range childLabels(elm) {
+		l.SetTextDecoration(line, style, color)
+	}
+	return nil
 }
+func (TextDecoration) Reset(_ *ui.Panel, e *document.Element, _ *engine.Host) error {
+	for _, l := range childLabels(e) {
+		l.SetTextDecoration("none", "solid", nil)
+	}
+	return nil
+}
+func (TextDecoration) StyleImpact() document.StyleImpact { return document.StyleImpactPaint }
+func init()                                              { PropertyMap["-webkit-text-decoration"] = TextDecoration{} }

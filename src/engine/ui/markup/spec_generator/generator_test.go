@@ -19,15 +19,6 @@ func TestGenerateProperties(t *testing.T) {
 	}
 }
 
-func TestGenerateFunctions(t *testing.T) {
-	t.SkipNow()
-	if err := writeFunctionFile(); err != nil {
-		t.Fatal(err)
-	} else if err := writeFunctions(); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestGenerateElements(t *testing.T) {
 	t.SkipNow()
 	if err := writeElementsFile(); err != nil {

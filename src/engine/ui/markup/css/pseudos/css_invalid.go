@@ -7,20 +7,15 @@
 package pseudos
 
 import (
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p Invalid) Process(elm *document.Element, value rules.SelectorPart) ([]*document.Element, error) {
+func (p Invalid) Process(elm *document.Element, value style.SelectorPart) ([]*document.Element, error) {
 	if isValidationControl(elm) {
 		return []*document.Element{elm}, nil
 	}
 	return []*document.Element{}, nil
 }
 
-func (p Invalid) AlterRules(inRules []rules.Rule) []rules.Rule {
-	for i := range inRules {
-		inRules[i].Invocation = inRules[i].Invocation.With(rules.RuleInvokeInvalid)
-	}
-	return inRules
-}
+func (Invalid) State() style.RuleInvoke { return style.RuleInvokeInvalid }

@@ -105,14 +105,14 @@ func writePseudoFile() error {
 	pf.WriteString(`package pseudos
 
 import (
-	"kaijuengine.com/engine/ui/markup/css/rules"
-	"kaijuengine.com/engine/ui/markup/markup"
+	"kaijuengine.com/engine/ui/markup/css/style"
+	"kaijuengine.com/engine/ui/markup/document"
 )
 
 type Pseudo interface {
 	Key() string
 	IsFunction() bool
-	Process(elm document.DocumentElement, value rules.SelectorPart) ([]document.DocumentElement, error)
+	Process(elm *document.Element, value style.SelectorPart) ([]*document.Element, error)
 }
 
 var PseudoMap = map[string]Pseudo{
@@ -155,12 +155,12 @@ func (p %s) IsFunction() bool { return %v }
 
 import (
 	"errors"
-	"kaijuengine.com/engine/ui/markup/css/rules"
-	"kaijuengine.com/engine/ui/markup/markup"
+	"kaijuengine.com/engine/ui/markup/css/style"
+	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p %s) Process(elm document.DocumentElement, value rules.SelectorPart) ([]document.DocumentElement, error) {
-	return []document.DocumentElement{elm}, errors.New("not implemented")
+func (p %s) Process(elm *document.Element, value style.SelectorPart) ([]*document.Element, error) {
+	return []*document.Element{elm}, errors.New("not implemented")
 }
 `, p.StructName()))
 			}

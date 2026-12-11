@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {allowedURL} from './browser.mjs';
+test('reference requests must stay on exact local server origin',()=>{const origin='http://127.0.0.1:3210';assert.equal(allowedURL('https://unpkg.com/nes.css',origin),false);assert.equal(allowedURL('http://127.0.0.1:9999/secrets',origin),false);assert.equal(allowedURL(origin+'/engine/ui/markup/css/testdata/nes.min.css',origin),true);assert.equal(allowedURL('data:image/png;base64,AA==',origin),true);});

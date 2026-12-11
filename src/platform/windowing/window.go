@@ -35,6 +35,7 @@ var (
 )
 
 type Window struct {
+	cssCursors               map[string]uintptr
 	lookupId                 uint64
 	handle                   unsafe.Pointer
 	instance                 unsafe.Pointer
@@ -393,6 +394,9 @@ func (w *Window) Destroy() {
 		destroyWindow(w.instance)
 	} else {
 		destroyWindow(w.handle)
+	}
+	if releaseCSSCursors != nil {
+		releaseCSSCursors(w)
 	}
 	close(w.windowSync)
 }

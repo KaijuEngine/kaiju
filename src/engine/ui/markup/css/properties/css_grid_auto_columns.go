@@ -11,13 +11,12 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/helpers"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p GridAutoColumns) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
-	size, err := gridAutoTrackSize(p.Key(), values, host)
+func (p GridAutoColumns) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
+	size, err := gridAutoTrackSize(p.Key(), values, elm, panel, host)
 	if err != nil {
 		return err
 	}
@@ -25,7 +24,7 @@ func (p GridAutoColumns) Process(panel *ui.Panel, elm *document.Element, values 
 	return nil
 }
 
-func gridAutoTrackSize(property string, values []rules.PropertyValue, host *engine.Host) (float32, error) {
+func gridAutoTrackSize(property string, values style.Values, elm *document.Element, panel *ui.Panel, host *engine.Host) (float32, error) {
 	if len(values) == 0 {
 		return 0, nil
 	}
@@ -36,7 +35,15 @@ func gridAutoTrackSize(property string, values []rules.PropertyValue, host *engi
 	case "auto", "initial", "inherit", "unset":
 		return 0, nil
 	}
-	size := helpers.NumFromLength(values[0].Str, host.Window)
+	area := panel.Base().Layout().ContentSize()
+	basis := area.X()
+	if property == "grid-auto-rows" {
+		basis = area.Y()
+	}
+	size, err := values[0].ResolveLength(cssLengthContext(elm, host, basis))
+	if err != nil {
+		return 0, err
+	}
 	if size <= 0 {
 		return 0, fmt.Errorf("%s expects a positive length", property)
 	}

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="/engine/ui/markup/css/testdata/nes.min.css">
+  <style>
+    html { font-size: 16px; }
+    body { padding: 32px; }
+    .swatch {
+      display: inline-block;
+      margin: 32px;
+      width: 96px;
+      height: 96px;
+      position: relative;
+      color: #006e81;
+    }
+    .swatch::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 12px;
+      height: 12px;
+      background-color: currentColor;
+      box-shadow: 12px 12px, 24px 24px, 36px 36px, 48px 48px,
+                  60px 60px, 72px 72px, 84px 84px,
+                  36px 0 #f79b3c, 48px 12px #f79b3c, 60px 24px #f79b3c,
+                  0 36px #f79b3c, 12px 48px #f79b3c, 24px 60px #f79b3c;
+    }
+    .second { color: #793ea4; transform: rotate(90deg); }
+    #animated { animation: shift 1s steps(1) infinite; }
+    @keyframes shift {
+      0%, 100% { transform: translateY(0); }
+      25%, 75% { transform: translateY(16px); }
+      50% { transform: translateY(32px); }
+    }
+  </style>
+</head>
+<body>
+  <!-- Preserve the gallery's original measurement IDs and clock boundaries. -->
+  <section id="probe">
+    <i class="swatch"></i>
+    <i class="swatch second"></i>
+    <i id="animated" class="swatch"></i>
+  </section>
+</body>
+</html>

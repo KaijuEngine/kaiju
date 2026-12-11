@@ -40,7 +40,6 @@ type MenuBar struct {
 	handler       MenuBarHandler
 	tabs          []WorkspaceTab
 	activeTabID   string
-	menuOpen      bool
 }
 
 type menuBarTemplateData struct {
@@ -93,6 +92,7 @@ func (b *MenuBar) SetActiveTab(id string) {
 func (b *MenuBar) renderDocument() error {
 	defer tracing.NewRegion("MenuBar.renderDocument").End()
 	if b.doc != nil {
+		b.hidePopups()
 		b.doc.Destroy()
 		b.doc = nil
 	}
@@ -159,14 +159,13 @@ func (b *MenuBar) renderDocument() error {
 		return err
 	}
 	b.doc = doc
-	b.menuOpen = false
-	b.selectedPopup = nil
 	b.doc.Clean()
 	for _, m := range b.doc.GetElementsByClass("menuEntry") {
 		target := m.Attribute("data-target")
 		pop, _ := b.doc.GetElementById(target)
 		b.setPopupUiPos(m, pop)
 	}
+	b.doc.ApplyStyles()
 	b.hidePopups()
 	return nil
 }
@@ -196,13 +195,12 @@ func (b *MenuBar) openMenuTarget(e *document.Element) {
 		b.hidePopups()
 		return
 	}
-	b.menuOpen = true
 	b.showPopup(pop)
 }
 
 func (b *MenuBar) hoverMenuTarget(e *document.Element) {
 	defer tracing.NewRegion("MenuBar.hoverMenuTarget").End()
-	if !b.menuOpen {
+	if b.selectedPopup == nil {
 		return
 	}
 	pop := b.popupForMenuTarget(e)
@@ -220,6 +218,10 @@ func (b *MenuBar) popupForMenuTarget(e *document.Element) *document.Element {
 
 func (b *MenuBar) showPopup(pop *document.Element) {
 	defer tracing.NewRegion("MenuBar.showPopup").End()
+	if b.selectedPopup == nil {
+		b.handler.BlurInterface()
+		b.uiMan.Host.RunOnMainThread(b.Focus)
+	}
 	b.selectedPopup = pop
 	pops := b.doc.GetElementsByClass("popup")
 	for i := range pops {
@@ -229,8 +231,6 @@ func (b *MenuBar) showPopup(pop *document.Element) {
 		pops[i].UI.Hide()
 	}
 	pop.UI.Show()
-	b.handler.BlurInterface()
-	b.uiMan.Host.RunOnMainThread(b.Focus)
 }
 
 // clickWorkspace is the single shared click handler for all workspace tabs.
@@ -641,7 +641,8 @@ func (b *MenuBar) hidePopups() {
 	for i := range pops {
 		pops[i].UI.Hide()
 	}
-	b.selectedPopup = nil
-	b.menuOpen = false
-	b.handler.FocusInterface()
+	if b.selectedPopup != nil {
+		b.selectedPopup = nil
+		b.handler.FocusInterface()
+	}
 }

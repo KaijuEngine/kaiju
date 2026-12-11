@@ -7,12 +7,24 @@
 package pseudos
 
 import (
-	"errors"
-
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"golang.org/x/net/html"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p FirstOfType) Process(elm *document.Element, value rules.SelectorPart) ([]*document.Element, error) {
-	return []*document.Element{elm}, errors.New("not implemented")
+func (p FirstOfType) Process(elm *document.Element, value style.SelectorPart) ([]*document.Element, error) {
+	if elm == nil || elm.Type != html.ElementNode {
+		return nil, nil
+	}
+	if parent := elm.Parent.Value(); parent != nil {
+		for _, sibling := range parent.Children {
+			if sibling == elm {
+				break
+			}
+			if sibling.Type == html.ElementNode && sibling.Data == elm.Data {
+				return nil, nil
+			}
+		}
+	}
+	return []*document.Element{elm}, nil
 }

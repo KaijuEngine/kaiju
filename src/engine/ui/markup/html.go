@@ -16,7 +16,7 @@ import (
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/css"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
@@ -35,7 +35,7 @@ func DocumentFromHTMLAsset(uiMan *ui.Manager, htmlPath string, withData any, fun
 	if err != nil {
 		return nil, err
 	}
-	doc := DocumentFromHTMLString(uiMan, m, "", withData, funcMap, nil)
+	doc := documentFromHTMLSource(uiMan, m, "", htmlPath, withData, funcMap, nil)
 	return doc, nil
 }
 
@@ -49,7 +49,7 @@ func DocumentFromHTMLAssetRooted(uiMan *ui.Manager, htmlPath string, withData an
 	if err != nil {
 		return nil, err
 	}
-	doc := DocumentFromHTMLString(uiMan, m, "", withData, funcMap, root)
+	doc := documentFromHTMLSource(uiMan, m, "", htmlPath, withData, funcMap, root)
 	return doc, nil
 }
 
@@ -58,7 +58,7 @@ func DocumentFromHTMLAssetRooted(uiMan *ui.Manager, htmlPath string, withData an
 // explicit cssStr into the style cascade. DocumentFromHTMLAsset hardcodes an
 // empty cssStr, which prevents callers from theming asset-sourced templates;
 // this variant closes that gap. The cssStr is parsed after css.DefaultCSS/OverrideCSS
-// and before any document <style>/<link>, so later rules win (there is no specificity weighting).
+// and before document style and link elements. All author rules participate in the cascade.
 func DocumentFromHTMLAssetWithCSS(uiMan *ui.Manager, htmlPath, cssStr string, withData any, funcMap map[string]func(*document.Element), root *document.Element) (*document.Document, error) {
 	host := uiMan.Host
 	m, err := host.AssetDatabase().ReadText(htmlPath)
@@ -69,7 +69,7 @@ func DocumentFromHTMLAssetWithCSS(uiMan *ui.Manager, htmlPath, cssStr string, wi
 	if err != nil {
 		return nil, err
 	}
-	return DocumentFromHTMLString(uiMan, m, cssStr, withData, funcMap, root), nil
+	return documentFromHTMLSource(uiMan, m, cssStr, htmlPath, withData, funcMap, root), nil
 }
 
 func expandHTMLIncludes(db assets.Database, ownerPath, html string, stack map[string]bool) (string, error) {
@@ -135,10 +135,19 @@ func filepathToSlash(p string) string {
 	return strings.ReplaceAll(p, "\\", "/")
 }
 
-func DocumentFromHTMLString(uiMan *ui.Manager, html, cssStr string, withData any, funcMap map[string]func(*document.Element), root *document.Element) *document.Document {
+func documentFromHTMLSource(uiMan *ui.Manager, html, cssStr, basePath string, withData any, funcMap map[string]func(*document.Element), root *document.Element) *document.Document {
+	return documentFromHTMLString(uiMan, html, cssStr, basePath, withData, funcMap, root, false)
+}
+
+// DocumentFromHTMLStringStandard opts into browser-like UA layout defaults.
+// Documents with an HTML5 doctype also select these defaults through the normal entry points.
+func DocumentFromHTMLStringStandard(uiMan *ui.Manager, html, cssStr, basePath string, withData any, funcMap map[string]func(*document.Element), root *document.Element) *document.Document {
+	return documentFromHTMLString(uiMan, html, cssStr, basePath, withData, funcMap, root, true)
+}
+func documentFromHTMLString(uiMan *ui.Manager, html, cssStr, basePath string, withData any, funcMap map[string]func(*document.Element), root *document.Element, standard bool) *document.Document {
 	host := uiMan.Host
-	window := host.Window
-	doc := document.DocumentFromHTMLString(uiMan, html, withData, funcMap)
+	doc := document.DocumentFromHTMLStringWithMode(uiMan, html, basePath, withData, funcMap, standard)
+	standard = doc.StandardsMode
 	if root != nil {
 		// Root the HTML body under the provided root element so layout behaves
 		// like a normal document tree. Reparenting only top children can break
@@ -151,28 +160,47 @@ func DocumentFromHTMLString(uiMan *ui.Manager, html, cssStr string, withData any
 			doc.TopElements = []*document.Element{body}
 		}
 	}
-	s := rules.NewStyleSheet()
-	s.Parse(css.DefaultCSS, window)
+	s := documentDefaultStyle(standard)
 	if css.OverrideCSS != "" {
-		s.Parse(css.OverrideCSS, window)
+		s.Add(css.OverrideCSS, style.OriginAuthor, "")
 	}
-	s.Parse(cssStr, window)
+	s.Add(cssStr, style.OriginAuthor, "")
 	for i := range doc.HeadElements {
 		if doc.HeadElements[i].Data == "style" {
 			if len(doc.HeadElements[i].Children) > 0 {
-				s.Parse(doc.HeadElements[i].Children[0].Data, window)
+				s.Add(doc.HeadElements[i].Children[0].Data, style.OriginAuthor, basePath)
 			}
 		} else if doc.HeadElements[i].Data == "link" {
 			if doc.HeadElements[i].Attribute("rel") == "stylesheet" {
-				cssPath := doc.HeadElements[i].Attribute("href")
-				css, err := host.AssetDatabase().ReadText(cssPath)
+				href := doc.HeadElements[i].Attribute("href")
+				if href == "kaiju:theme" {
+					s.Add(css.ThemeCSS(), style.OriginAuthor, href)
+					continue
+				}
+				resolved := resolveHTMLIncludePath(basePath, href)
+				css, err := host.AssetDatabase().ReadText(resolved)
+				if err != nil && href != resolved {
+					// Older game templates use absolute database keys without a leading slash.
+					css, err = host.AssetDatabase().ReadText(href)
+					resolved = href
+				}
 				if err != nil {
 					continue
 				}
-				s.Parse(css, window)
+				s.Add(css, style.OriginAuthor, resolved)
 			}
 		}
 	}
 	doc.SetupStyle(s, host, css.Stylizer{Window: uiMan.Host.Window})
+	if standard && root == nil {
+		doc.EnableKeyboardNavigation()
+		if body := doc.GetElementsByTagName("body"); len(body) > 0 {
+			body[0].UIPanel.EnableCSSViewport()
+		}
+	}
 	return doc
+}
+
+func DocumentFromHTMLString(uiMan *ui.Manager, html, cssStr string, withData any, funcMap map[string]func(*document.Element), root *document.Element) *document.Document {
+	return documentFromHTMLSource(uiMan, html, cssStr, "", withData, funcMap, root)
 }

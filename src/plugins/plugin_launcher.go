@@ -64,7 +64,7 @@ func (vm *LuaVM) InvokeGlobalFunction(name string) {
 	// TODO:  Support arguments...
 	lua.GetGlobal(vm.runtime, lua.StringToBytes(name))
 	if lua.IsFunction(vm.runtime, -1) {
-		if err := protectedCall(vm.runtime, 0, 0); err != nil {
+		if err := lua.ProtectedCall(vm.runtime, 0, 0); err != nil {
 			slog.Error("failed to invoke lua function", "function", name, "error", err)
 		}
 	} else {
@@ -73,17 +73,11 @@ func (vm *LuaVM) InvokeGlobalFunction(name string) {
 }
 
 func (vm *LuaVM) DoStringNamed(code, name string) error {
-	if err := loadText(vm.runtime, code, name); err != nil {
-		return err
-	}
-	if err := protectedCall(vm.runtime, 0, lua.LUA_MULTRET); err != nil {
-		return fmt.Errorf("failed to execute %s: %w", name, err)
-	}
-	return nil
+	return lua.DoStringNamed(vm.runtime, code, name)
 }
 
 func (vm *LuaVM) SetGlobalGoFunction(name string, fn lua.CFunction) {
-	pushGoFunction(vm.runtime, fn)
+	lua.PushGoFunction(vm.runtime, fn)
 	lua.SetGlobal(vm.runtime, lua.StringToBytes(name))
 }
 
@@ -131,23 +125,6 @@ func (vm *LuaVM) initialize(adb assets.Database, root string) error {
 	return nil
 }
 
-func loadText(L *lua.State, code, name string) error {
-	status := lua.LuaL_LoadBufferX(L, unsafe.StringData(code), uint64(len(code)), lua.StringToBytes(name), lua.StringToBytes("t"))
-	if status != lua.LUA_OK {
-		defer lua.Pop(L, 1)
-		return fmt.Errorf("failed to load %s: %s", name, lua.ToGoString(L, -1))
-	}
-	return nil
-}
-
-func protectedCall(L *lua.State, args, results int) error {
-	if lua.PCall(L, args, results, 0) == lua.LUA_OK {
-		return nil
-	}
-	defer lua.Pop(L, 1)
-	return errors.New(lua.ToGoString(L, -1))
-}
-
 func raiseError(L *lua.State, message string) int {
 	lua.PushGoString(L, message)
 	return lua.Error(L)
@@ -155,22 +132,6 @@ func raiseError(L *lua.State, message string) int {
 
 func argError(L *lua.State, idx int, message string) int {
 	return raiseError(L, fmt.Sprintf("bad argument #%d: %s", idx, message))
-}
-
-func pushGoFunction(L *lua.State, fn lua.CFunction) {
-	// A closure with an upvalue roots this particular Go function and its captures.
-	lua.PushNil(L)
-	lua.PushCClosure(L, func(thread *lua.State) int {
-		defer func() {
-			if r := recover(); r != nil {
-				if _, ok := r.(*lua.LuaError); ok {
-					panic(r)
-				}
-				raiseError(thread, fmt.Sprint(r))
-			}
-		}()
-		return fn(thread)
-	}, 1)
 }
 
 func (vm *LuaVM) pushPointer(L *lua.State, v reflect.Value) {
@@ -186,7 +147,7 @@ func reflectStructToLua(t reflect.Type, vm *LuaVM) {
 	defer tracing.NewRegion("plugins.reflectStructToLua").End()
 	name := reflectedTypeName(t)
 	lua.NewTable(vm.runtime, 0, 0)
-	pushGoFunction(vm.runtime, func(state *lua.State) int {
+	lua.PushGoFunction(vm.runtime, func(state *lua.State) int {
 		to := reflect.Value{}
 		if lua.GetTop(state) == 1 && lua.Type(state, 1) == lua.LUA_TLIGHTUSERDATA {
 			ptr := vm.pointers[lua.ToUserdata(state, 1)]
@@ -206,7 +167,7 @@ func reflectStructToLua(t reflect.Type, vm *LuaVM) {
 		}
 		lua.GetGlobal(state, lua.StringToBytes(name))
 		lua.PushGoBoolean(state, false)
-		if err := protectedCall(state, 2, 1); err != nil {
+		if err := lua.ProtectedCall(state, 2, 1); err != nil {
 			return raiseError(state, err.Error())
 		}
 		if lua.Type(state, -1) == lua.LUA_TTABLE {
@@ -228,7 +189,7 @@ func reflectStructToLua(t reflect.Type, vm *LuaVM) {
 		for i := range mt.NumIn() - 1 {
 			argTypes[i] = mt.In(i + 1)
 		}
-		pushGoFunction(vm.runtime, func(state *lua.State) int {
+		lua.PushGoFunction(vm.runtime, func(state *lua.State) int {
 			argCount := lua.GetTop(state)
 			if argCount-1 != len(argTypes) {
 				return argError(state, argCount, fmt.Sprintf(
@@ -318,7 +279,7 @@ func (vm *LuaVM) pushReflectValue(state *lua.State, v reflect.Value) error {
 			lua.GetGlobal(state, lua.StringToBytes(wrapperTypeName(v.Type())))
 			lua.GetField(state, -1, lua.StringToBytes("New"))
 			vm.pushPointer(state, v)
-			if err := protectedCall(state, 1, 1); err != nil {
+			if err := lua.ProtectedCall(state, 1, 1); err != nil {
 				return err
 			}
 			lua.Remove(state, -2)
@@ -331,7 +292,7 @@ func (vm *LuaVM) pushReflectValue(state *lua.State, v reflect.Value) error {
 		lua.GetGlobal(state, lua.StringToBytes(wrapperTypeName(v.Type())))
 		lua.GetField(state, -1, lua.StringToBytes("New"))
 		vm.pushPointer(state, ptr)
-		if err := protectedCall(state, 1, 1); err != nil {
+		if err := lua.ProtectedCall(state, 1, 1); err != nil {
 			return err
 		}
 		lua.Remove(state, -2)
@@ -551,10 +512,10 @@ func (vm *LuaVM) setupRequire() error {
 		if err != nil {
 			return raiseError(state, fmt.Sprintf("failed to require %q: %v", module, err))
 		}
-		if err = loadText(state, string(data), "@"+filepath.ToSlash(path)); err != nil {
+		if err = lua.LoadText(state, string(data), "@"+filepath.ToSlash(path)); err != nil {
 			return raiseError(state, err.Error())
 		}
-		if err = protectedCall(state, 0, 1); err != nil {
+		if err = lua.ProtectedCall(state, 0, 1); err != nil {
 			return raiseError(state, fmt.Sprintf("failed to execute module %q: %v", module, err))
 		}
 		return 1

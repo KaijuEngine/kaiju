@@ -7,67 +7,39 @@
 package properties
 
 import (
-	"errors"
-	"slices"
+	"fmt"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/helpers"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/matrix"
 )
 
-func (p BorderRadius) Preprocess(values []rules.PropertyValue, ruleList []rules.Rule) ([]rules.PropertyValue, []rules.Rule) {
-	values = expandFourSideValues(values)
-	for i := 1; i < len(ruleList); i++ {
-		removeRule := false
-		switch ruleList[i].Property {
-		case "border-top-left-radius":
-			values[0] = ruleList[i].Values[0]
-			removeRule = true
-		case "border-top-right-radius":
-			values[1] = ruleList[i].Values[0]
-			removeRule = true
-		case "border-bottom-right-radius":
-			values[2] = ruleList[i].Values[0]
-			removeRule = true
-		case "border-bottom-left-radius":
-			values[3] = ruleList[i].Values[0]
-			removeRule = true
-		}
-		if removeRule {
-			ruleList = slices.Delete(ruleList, i, i+1)
-			i--
-		}
-	}
-	ruleList[0].Values = values
-	return values, ruleList
+func (p BorderRadius) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
+	return applyShorthand(p.Key(), panel, elm, values, host)
 }
 
-func (p BorderRadius) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
-	b := [4]float32{}
-	if len(values) == 1 {
-		b[0] = helpers.NumFromLength(values[0].Str, host.Window)
-		b[1] = b[0]
-		b[2] = b[0]
-		b[3] = b[0]
-	} else if len(values) == 2 {
-		b[0] = helpers.NumFromLength(values[0].Str, host.Window)
-		b[1] = helpers.NumFromLength(values[1].Str, host.Window)
-		b[2] = b[0]
-		b[3] = b[1]
-	} else if len(values) == 3 {
-		b[0] = helpers.NumFromLength(values[0].Str, host.Window)
-		b[1] = helpers.NumFromLength(values[1].Str, host.Window)
-		b[2] = helpers.NumFromLength(values[2].Str, host.Window)
-		b[3] = b[1]
-	} else if len(values) == 4 {
-		for i := 0; i < 4; i++ {
-			b[i] = helpers.NumFromLength(values[i].Str, host.Window)
-		}
-	} else {
-		return errors.New("Invalid number of values for BorderRadius")
+func applyCornerRadius(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host, corner ui.BoxCorner) error {
+	if len(values) < 1 || len(values) > 2 {
+		return fmt.Errorf("corner radius requires one or two lengths")
 	}
-	panel.SetBorderRadius(b[0], b[1], b[2], b[3])
+	ctx := cssLengthContext(elm, host, 0)
+	var pixels, fractions matrix.Vec2
+	for axis := range 2 {
+		v := values[min(axis, len(values)-1)]
+		if v.Num < 0 {
+			return fmt.Errorf("negative corner radius %s", v.CSS())
+		}
+		length, err := v.Length()
+		if err != nil {
+			return err
+		}
+		pixels[axis], fractions[axis], err = length.ResolveWithPercentage(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	panel.SetCSSCornerRadius(corner, pixels, fractions)
 	return nil
 }

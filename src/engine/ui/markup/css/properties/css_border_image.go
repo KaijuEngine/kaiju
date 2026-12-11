@@ -11,12 +11,15 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/engine/ui/paint"
 )
 
-func (p BorderImage) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
-	problems := []error{errors.New("BorderImage not implemented")}
-
-	return problems[0]
+func (p BorderImage) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
+	if len(values) == 1 && (values[0].Str == "none" || values[0].Str == "initial") {
+		panel.SetBorderImage(paint.DefaultBorderImage())
+		return nil
+	}
+	return errors.New("border-image shorthand currently supports none/initial reset only; use longhands")
 }

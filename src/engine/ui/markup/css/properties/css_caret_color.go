@@ -11,14 +11,11 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/functions"
-	"kaijuengine.com/engine/ui/markup/css/helpers"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/matrix"
 )
 
-func (p CaretColor) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
+func (p CaretColor) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) != 1 {
 		return errors.New("CaretColor requires exactly 1 value")
 	}
@@ -27,16 +24,7 @@ func (p CaretColor) Process(panel *ui.Panel, elm *document.Element, values []rul
 	if hex == "auto" || hex == "inherit" {
 		return nil
 	}
-	switch hex {
-	case "rgb":
-		hex, _ = functions.Rgb{}.Process(panel, elm, values[0])
-	case "rgba":
-		hex, _ = functions.Rgba{}.Process(panel, elm, values[0])
-	}
-	if newHex, ok := helpers.ColorMap[hex]; ok {
-		hex = newHex
-	}
-	color, err := matrix.ColorFromHexString(hex)
+	color, err := paintColor(values[0], panel.ForegroundColor())
 	if err != nil {
 		return err
 	}

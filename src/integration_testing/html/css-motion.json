@@ -1,0 +1,106 @@
+{
+  "schema": 1,
+  "font": {
+    "family": "OpenSans-Regular",
+    "source": "integration_testing/html/fonts/OpenSans-Regular.ttf",
+    "license": "integration_testing/html/fonts/LICENSE-OpenSans.txt",
+    "sha256": "037236ed4bf58a85f67074c165d308260fd6be01c86d7df4e79ea16eb273f8c5",
+    "licenseSHA256": "7106a010b1dcf01282c8ebd9a35b0415bcc810558e727cea3af09f2fad03d1b6"
+  },
+  "capabilities": "standalone-html",
+  "cases": [
+    {
+      "id": "motion-inside",
+      "html": "integration_testing/html/css-motion.html",
+      "width": 400,
+      "height": 300,
+      "dpr": 1,
+      "clockMs": 500,
+      "actions": [
+        {
+          "op": "seek",
+          "value": 500
+        },
+        {
+          "op": "click",
+          "target": "viewport",
+          "x": 151,
+          "y": 100
+        },
+        {"op": "assert-checked", "target": "check", "value": true}
+      ],
+      "measure": [
+        "clip",
+        "label",
+        "check",
+        "size",
+        "item",
+        "presence"
+      ],
+      "reference": "references/motion-inside.png"
+    },
+    {
+      "id": "motion-outside",
+      "html": "integration_testing/html/css-motion.html",
+      "width": 400,
+      "height": 300,
+      "dpr": 1,
+      "clockMs": 500,
+      "actions": [
+        {
+          "op": "seek",
+          "value": 500
+        },
+        {
+          "op": "click",
+          "target": "viewport",
+          "x": 134,
+          "y": 100
+        },
+        {"op": "assert-checked", "target": "check", "value": false}
+      ],
+      "measure": [
+        "clip",
+        "label",
+        "check",
+        "size",
+        "item",
+        "presence"
+      ],
+      "reference": "references/motion-outside.png"
+    },
+    {
+      "id": "motion-resize-exit",
+      "html": "integration_testing/html/css-motion.html",
+      "width": 400,
+      "height": 300,
+      "dpr": 1,
+      "clockMs": 750,
+      "actions": [
+        {
+          "op": "seek",
+          "value": 500
+        },
+        {
+          "op": "resize",
+          "width": 520,
+          "height": 300
+        },
+        {
+          "op": "class-add",
+          "target": "presence",
+          "value": "closed"
+        }
+      ],
+      "measure": [
+        "clip",
+        "label",
+        "check",
+        "size",
+        "item",
+        "presence"
+      ],
+      "reference": "references/motion-resize-exit.png"
+    }
+  ]
+}

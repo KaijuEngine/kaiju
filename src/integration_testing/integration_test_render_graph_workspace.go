@@ -493,6 +493,7 @@ func renderGraphWorkspaceGraphRect(host *engine.Host, workspace *render_graph_wo
 
 type renderGraphWorkspaceTestEditor struct {
 	host           *engine.Host
+	actions        *editor_action.Service
 	settings       editor_settings.Settings
 	events         editor_events.EditorEvents
 	history        memento.History
@@ -505,6 +506,15 @@ type renderGraphWorkspaceTestEditor struct {
 }
 
 func newRenderGraphWorkspaceTestEditor(host *engine.Host) (*renderGraphWorkspaceTestEditor, error) {
+	ed, err := newWorkspaceTestEditor(host)
+	if err != nil {
+		return nil, err
+	}
+	ed.stageView.Initialize(host, ed)
+	return ed, nil
+}
+
+func newWorkspaceTestEditor(host *engine.Host) (*renderGraphWorkspaceTestEditor, error) {
 	projectDir, err := os.MkdirTemp("", "kaiju-render-graph-spline-")
 	if err != nil {
 		return nil, err
@@ -539,7 +549,6 @@ func newRenderGraphWorkspaceTestEditor(host *engine.Host) (*renderGraphWorkspace
 	ed.history.Initialize(512)
 	ed.project.Settings.Name = "Render Graph Workspace Integration"
 	ed.project.Settings.EditorSettings.CameraMode = editor_controls.EditorCameraMode3d
-	ed.stageView.Initialize(host, ed)
 	return ed, nil
 }
 
@@ -560,7 +569,7 @@ func (e *renderGraphWorkspaceTestEditor) ContentPreviewer() *content_previews.Co
 	return &e.contentPreview
 }
 
-func (e *renderGraphWorkspaceTestEditor) Actions() *editor_action.Service { return nil }
+func (e *renderGraphWorkspaceTestEditor) Actions() *editor_action.Service { return e.actions }
 
 func (e *renderGraphWorkspaceTestEditor) Settings() *editor_settings.Settings { return &e.settings }
 

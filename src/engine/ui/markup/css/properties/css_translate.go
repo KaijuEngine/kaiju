@@ -7,16 +7,17 @@
 package properties
 
 import (
-	"errors"
-
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p Translate) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
-	problems := []error{errors.New("Translate not implemented")}
+func (p Translate) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
+	return applyIndividualTransform(ui.CSSIndividualTranslate, p.Key(), panel, elm, values, host)
+}
 
-	return problems[0]
+func (Translate) Reset(panel *ui.Panel, _ *document.Element, _ *engine.Host) error {
+	panel.SetCSSComponent(ui.CSSIndividualTranslate, style.IdentityAffine, false)
+	return nil
 }

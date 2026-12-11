@@ -14,10 +14,17 @@ layout(location = 2) out vec2 fragTexCoord;
 layout(location = 3) out vec2 fragPxRange;
 layout(location = 4) out vec2 fragTexRange;
 
+#ifdef CSS_PAINT
+layout(location=5) out vec2 paintPoint;
+#endif
+
 void main() {
 	vec4 vPos = model * vec4(Position, 1.0);
 	// vPos.x = round(vPos.x);
 	// vPos.y = round(vPos.y);
+	#ifdef CSS_PAINT
+	paintPoint = vPos.xy;
+#endif
 	gl_Position = uiProjection * uiView * vPos;
 	vec2 uv = UV0;
 	uv *= uvs.zw;

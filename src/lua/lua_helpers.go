@@ -1,6 +1,10 @@
 package lua
 
-import "unsafe"
+import (
+	"errors"
+	"fmt"
+	"unsafe"
+)
 
 // SourceToken is a compiler token with its decoded literal and source line.
 // It owns its strings so callers may retain it after closing the Lua state.
@@ -69,4 +73,52 @@ func PushGoBoolean(L *State, value bool) {
 	} else {
 		PushBoolean(L, 0)
 	}
+}
+
+// LoadText compiles a text-only chunk and leaves the function on the Lua stack.
+func LoadText(L *State, code, name string) error {
+	status := LuaL_LoadBufferX(L, unsafe.StringData(code), uint64(len(code)), StringToBytes(name), StringToBytes("t"))
+	if status != LUA_OK {
+		defer Pop(L, 1)
+		return fmt.Errorf("failed to load %s: %s", name, ToGoString(L, -1))
+	}
+	return nil
+}
+
+// ProtectedCall invokes the function and removes the Lua error from the stack on failure.
+func ProtectedCall(L *State, args, results int) error {
+	if PCall(L, args, results, 0) == LUA_OK {
+		return nil
+	}
+	defer Pop(L, 1)
+	return errors.New(ToGoString(L, -1))
+}
+
+// DoStringNamed loads a named text chunk and runs it in L.
+func DoStringNamed(L *State, code, name string) error {
+	if err := LoadText(L, code, name); err != nil {
+		return err
+	}
+	if err := ProtectedCall(L, 0, LUA_MULTRET); err != nil {
+		return fmt.Errorf("failed to execute %s: %w", name, err)
+	}
+	return nil
+}
+
+// PushGoFunction registers a capturing Go function on the Lua stack.
+func PushGoFunction(L *State, fn CFunction) {
+	// A closure with an upvalue roots this particular Go function and its captures.
+	PushNil(L)
+	PushCClosure(L, func(thread *State) int {
+		defer func() {
+			if r := recover(); r != nil {
+				if _, ok := r.(*LuaError); ok {
+					panic(r)
+				}
+				PushGoString(thread, fmt.Sprint(r))
+				Error(thread)
+			}
+		}()
+		return fn(thread)
+	}, 1)
 }

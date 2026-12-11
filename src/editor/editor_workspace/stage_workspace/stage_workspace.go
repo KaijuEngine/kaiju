@@ -226,7 +226,7 @@ func (w *StageWorkspace) Open() {
 func (w *StageWorkspace) Close() {
 	defer tracing.NewRegion("StageWorkspace.Close").End()
 	w.isOpen = false
-	w.contentUI.hideTooltip()
+	w.contentUI.tooltip.Hide()
 	w.stageView.Close()
 	w.hideManualRenderTargetUI()
 	w.deactivatePanelDocuments()

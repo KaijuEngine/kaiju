@@ -1,4 +1,5 @@
 #hierarchyArea {
+				position: absolute;
 	top: var(--ed-menu-bar-height);
 	width: 18%;
 	color: white;
@@ -45,7 +46,9 @@
 	height: 16px;
 	top: 0;
 	font-family: 'MaterialIcons-Regular';
-	font-size: 1.2em;
+	font-size: 16px;
+	line-height: 16px;
+	white-space: nowrap;
 	text-align: center;
 }
 .entryActionIcon:hover { color: #AAA; }
@@ -56,7 +59,9 @@
 	left: 40px;
 	top: 0;
 	font-family: 'MaterialIcons-Regular';
-	font-size: 1.2em;
+	font-size: 16px;
+	line-height: 16px;
+	white-space: nowrap;
 	text-align: center;
 }
 .hierarchyToggle:hover {

@@ -422,7 +422,11 @@ func (l *Layout) SetPositioning(pos Positioning) {
 
 func (l *Layout) ContentSize() matrix.Vec2 {
 	ps := l.PixelSize()
-	return matrix.NewVec2(ps.X()-l.padding.Horizontal()-l.border.Horizontal(),
+	gutter := float32(0)
+	if l.ui != nil && l.ui.elmData != nil && !l.ui.IsType(ElementTypeLabel) {
+		gutter = l.ui.ToPanel().PanelData().cssGutter
+	}
+	return matrix.NewVec2(ps.X()-l.padding.Horizontal()-l.border.Horizontal()-gutter,
 		ps.Y()-l.padding.Vertical()-l.border.Vertical())
 }
 
@@ -431,7 +435,16 @@ func (l *Layout) SetRowLayoutOffset(offset matrix.Vec2) {
 		return
 	}
 	l.rowLayoutOffset = offset
-	l.ui.SetDirty(DirtyTypeLayout)
+	// Generated, not Layout: text glyphs are baked in WORLD space
+	// (Label.renderText translates them by the entity's world position), so
+	// a child that moves to a new row offset must re-bake them or they lag
+	// at the old position while the scissor follows the new one — the
+	// caption vanishes entirely. Layout-dirty alone never sets a label's
+	// renderRequired (labelDirtyRequiresRender), which left flow-placed
+	// captions invisible after any re-place (tab switch, later row-height
+	// change, scroll). Generated still requires layout (dirtyRequiresLayout),
+	// and the epsilon above keeps sub-pixel drift from re-dirtying.
+	l.ui.SetDirty(DirtyTypeGenerated)
 }
 
 func (l *Layout) update() {
@@ -479,6 +492,15 @@ func layoutFloating(self *Layout) {
 	t.SetPosition(pos.AsVec3())
 }
 
+// ApplyStyleSample lets property setters update geometry together before the
+// manager cleans the root. Layout will resolve the same values during stabilization.
+func (l *Layout) ApplyStyleSample(apply func()) {
+	previous := l.runningStylizer
+	l.runningStylizer = true
+	defer func() { l.runningStylizer = previous }()
+	apply()
+}
+
 func (l *Layout) prepare() {
 	switch l.ui.elmType {
 	case ElementTypeInput:
@@ -503,6 +525,14 @@ func (l *Layout) prepare() {
 		} else {
 			l.runningStylizer = true
 			l.ui.ToSlider().onLayoutUpdating()
+			l.runningStylizer = false
+		}
+	case ElementTypeProgressBar:
+		if l.runningStylizer {
+			l.ui.ToProgressBar().onLayoutUpdating()
+		} else {
+			l.runningStylizer = true
+			l.ui.ToProgressBar().onLayoutUpdating()
 			l.runningStylizer = false
 		}
 	case ElementTypeVirtualList:

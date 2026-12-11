@@ -1,6 +1,7 @@
 <!DOCTYPE html>
-<html>
+<html data-kaiju-trim-indent>
 	<head>
+		<link rel="stylesheet" href="kaiju:theme" />
 		<style>
 			body {
 				color: white;
@@ -27,8 +28,7 @@
 				color: #D8D8D8;
 			}
 			#terrainPanel button {
-				/* width: 2.35em; */
-				height: 2em;
+				height: 28px;
 				margin-right: 0.25em;
 				margin-bottom: 0.35em;
 				padding: 0;
@@ -103,16 +103,18 @@
 				color: #DDD;
 			}
 			.materialIcon {
+				line-height: 24px;
+				white-space: nowrap;
 				font-family: 'MaterialIcons-Regular';
 				font-size: 1.75em;
-				width: 2.35em;
+				width: 33px;
 			}
-			.materialIcon.active {
+			#terrainPanel .materialIcon.active {
 				background-color: var(--ed-row-selected);
 				color: white;
 				border-color: #881E1E;
 			}
-			.materialIcon.active:hover {
+			#terrainPanel .materialIcon.active:hover {
 				background-color: #881E1E;
 				border-color: #a52222;
 			}
@@ -142,7 +144,8 @@
 				white-space: pre;
 				font-size: 0.85em;
 			}
-	</style>
+	.toolRow { display: flex; flex-wrap: wrap; }
+		</style>
 
 	<body>
 		<div id="terrainPanel">

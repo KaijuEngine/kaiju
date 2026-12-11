@@ -11,11 +11,20 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
 func setChildrenFontWeight(elm *document.Element, weight string) {
+	if elm == nil {
+		return
+	}
+	if elm.UI == nil {
+		for _, child := range elm.Children {
+			setChildrenFontWeight(child, weight)
+		}
+		return
+	}
 	if elm.IsText() {
 		lbl := elm.UI.ToLabel()
 		lbl.SetFontWeight(weight)
@@ -31,7 +40,7 @@ func setChildrenFontWeight(elm *document.Element, weight string) {
 }
 
 // normal|bold|bolder|lighter|number|initial|inherit
-func (p FontWeight) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
+func (p FontWeight) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) != 1 {
 		return errors.New("FontWeight requires exactly 1 value")
 	}

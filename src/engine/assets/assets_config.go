@@ -33,6 +33,8 @@ const (
 	MaterialDefinitionTextTransparent     = "text_transparent.material"
 	MaterialDefinitionCombine             = "combine.material"
 	MaterialDefinitionComposite           = "composite.material"
+	MaterialDefinitionCSSPanel            = "css_ui.material"
+	MaterialDefinitionCSSText             = "css_text.material"
 	MaterialDefinitionUI                  = "ui.material"
 	MaterialDefinitionUITransparent       = "ui_transparent.material"
 	MaterialDefinitionSprite              = "sprite.material"

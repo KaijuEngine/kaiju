@@ -106,6 +106,7 @@ var ElementMap = map[string]Element{
 	"sub":        Sub{},
 	"summary":    Summary{},
 	"sup":        Sup{},
+	"svg":        Svg{},
 	"table":      Table{},
 	"tbody":      Tbody{},
 	"td":         Td{},

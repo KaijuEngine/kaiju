@@ -7,11 +7,11 @@
 package pseudos
 
 import (
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p Disabled) Process(elm *document.Element, value rules.SelectorPart) ([]*document.Element, error) {
+func (p Disabled) Process(elm *document.Element, value style.SelectorPart) ([]*document.Element, error) {
 	if isDisableControl(elm) && elm.HasAttribute("disabled") {
 		return []*document.Element{elm}, nil
 	}

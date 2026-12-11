@@ -95,6 +95,9 @@ func (e *combinedTargetDrawEntry) build(device *GPUDevice, specs []combinedTarge
 	mesh := NewMeshQuad(device.Painter.caches.MeshCache())
 	for i := range specs {
 		sd := &ShaderDataCombine{NewShaderDataBase(), matrix.Color{1, 1, 1, 1}}
+		if specs[i].premultiplied {
+			sd.Color[3] = -1
+		}
 		m := matrix.Mat4Identity()
 		m.Scale(matrix.Vec3{1, 1, 1})
 		sd.SetModel(m)

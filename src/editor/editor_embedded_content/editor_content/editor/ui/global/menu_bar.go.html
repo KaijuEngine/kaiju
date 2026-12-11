@@ -1,13 +1,16 @@
 <!DOCTYPE html>
-<html>
+<html data-kaiju-trim-indent>
 	<head>
+		<link rel="stylesheet" href="kaiju:theme" />
 		<style>
+			body { z-index: 90; }
 			.bar {
+				display: flex;
+				position: relative;
 				width: 100%;
 				height: var(--ed-menu-bar-height);
 				background-color: #121212;
 				color: #AAA;
-				z-index: 90;
 			}
 			.logo {
 				width: var(--ed-menu-bar-height);
@@ -17,10 +20,12 @@
 			}
 			.logo:hover { background-color: white; }
 			.menuEntry {
+				color: inherit;
 				margin-right: 10px;
 				padding: 0 5px;
 			}
 			.bar span {
+				position: relative;
 				top: 6px;
 				height: 18px;
 				text-align: center;
@@ -46,9 +51,9 @@
 				border: 1px solid #454545;
 				border-radius: 3px;
 				padding: 4px;
-				z-index: 90;
 			}
 			.popupEntry {
+				color: inherit;
 				background-color: #252526;
 				width: 100%;
 				padding: 4px 16px;
