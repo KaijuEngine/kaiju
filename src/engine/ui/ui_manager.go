@@ -243,6 +243,9 @@ func (man *Manager) Add() *UI {
 
 func (man *Manager) Remove(ui *UI) {
 	defer tracing.NewRegion("ui.Manager.Remove").End()
+	if man.Group.focus == ui {
+		man.Group.focus = nil
+	}
 	id := ui.id
 	pid := ui.poolId
 	man.pools.Remove(pid, id)

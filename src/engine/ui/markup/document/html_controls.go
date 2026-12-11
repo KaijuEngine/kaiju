@@ -201,8 +201,8 @@ func (d *Document) bindControl(e *Element) {
 		e.UI.AddEvent(ui.EventTypeDown, func() { d.FocusElement(e) })
 		e.UI.AddEvent(ui.EventTypeClick, func() { d.FocusElement(e) })
 		e.UI.AddEvent(ui.EventTypeMiss, func() {
-			if d.uiMan.Group.Focused() == e.UI {
-				d.uiMan.Group.Focus(nil)
+			if d.FocusedUI() == e.UI {
+				d.FocusElement(nil)
 			}
 		})
 	}
@@ -211,7 +211,7 @@ func (d *Document) bindControl(e *Element) {
 	}
 	if e.IsButton() {
 		e.UI.AddEvent(ui.EventTypeClick, func() {
-			if e.UI.IsDisabled() {
+			if d.uiMan == nil || e.UI.IsDisabled() {
 				return
 			}
 			form := d.formOwner(e)
@@ -267,7 +267,12 @@ func (d *Document) SetChecked(e *Element, value bool) error {
 	return nil
 }
 
-func (d *Document) FocusedUI() *ui.UI { return d.uiMan.Group.Focused() }
+func (d *Document) FocusedUI() *ui.UI {
+	if d.uiMan == nil {
+		return nil
+	}
+	return d.uiMan.Group.Focused()
+}
 
 // Text editors need keyboard feedback even when first activated by a pointer.
 func (e *Element) IsFocusVisible() bool {
@@ -294,6 +299,9 @@ func (d *Document) setPointerFocus(pointer bool) {
 }
 
 func (d *Document) FocusElement(e *Element) {
+	if d.uiMan == nil {
+		return
+	}
 	d.fragmentStart = weak.Pointer[Element]{}
 	if e == nil {
 		d.uiMan.Group.Focus(nil)
