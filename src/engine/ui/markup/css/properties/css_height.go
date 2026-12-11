@@ -8,72 +8,43 @@ package properties
 
 import (
 	"fmt"
-	"strings"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/functions"
-	"kaijuengine.com/engine/ui/markup/css/helpers"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p Height) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
+func (p Height) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) != 1 {
-		return fmt.Errorf("expected exactly 1 value but got %d", len(values))
+		return fmt.Errorf("height expects one value")
 	}
 
-	if values[0].Str == "initial" {
-		return nil
-	}
-
-	if values[0].Str == "fit-content" {
+	switch values.Keyword() {
+	case "initial", "auto", "unset", "fit-content":
 		panel.FitContentHeight()
 		return nil
 	}
-
-	height := helpers.NumFromLength(values[0].Str, host.Window)
-
-	panel.DontFitContentHeight()
-	l := panel.Base().Layout()
-	c := currentSizingConstraints(panel)
-	if strings.HasSuffix(values[0].Str, "%") {
-		if l.Ui().Entity().IsRoot() {
-			finalH := applyHeightConstraints(panel, float32(host.Window.Height())*height)
-			l.ScaleHeight(finalH)
-			if c.HasAspectRatio() && c.AspectRatio > 0 {
-				l.ScaleWidth(applyWidthConstraints(panel, finalH*c.AspectRatio))
-			}
-			return nil
-		}
-		pLayout := ui.FirstOnEntity(l.Ui().Entity().Parent).Layout()
-		s := pLayout.PixelSize().Y()
-		s -= pLayout.Padding().Vertical()
-		s -= pLayout.Border().Vertical()
-		finalH := applyHeightConstraints(panel, s*height)
-		l.ScaleHeight(finalH)
-		if c.HasAspectRatio() && c.AspectRatio > 0 {
-			l.ScaleWidth(applyWidthConstraints(panel, finalH*c.AspectRatio))
-		}
-	} else if values[0].IsFunction() {
-		if values[0].Str == "calc" {
-			val := values[0]
-			val.Args = append(val.Args, "height")
-			res, _ := functions.Calc{}.Process(panel, elm, val)
-			height = helpers.NumFromLength(res, host.Window)
-			height = applyHeightConstraints(panel, height)
-			l.ScaleHeight(height)
-			if c.HasAspectRatio() && c.AspectRatio > 0 {
-				l.ScaleWidth(applyWidthConstraints(panel, height*c.AspectRatio))
-			}
-		}
-	} else {
-		height = applyHeightConstraints(panel, height)
-		l.ScaleHeight(height)
-		if c.HasAspectRatio() && c.AspectRatio > 0 {
-			l.ScaleWidth(applyWidthConstraints(panel, height*c.AspectRatio))
-		}
+	_, h := cssContainingSize(panel)
+	if panel.Base().Entity().IsRoot() && host != nil && host.Window != nil {
+		h = float32(host.Window.Height())
 	}
 
+	value, err := values[0].ResolveLength(cssLengthContext(elm, host, h))
+	if err != nil {
+		return err
+	}
+	if values[0].IsFunction() {
+		value = max(0, value)
+	}
+	if value < 0 {
+		return fmt.Errorf("negative height")
+	}
+	value = applyHeightConstraints(panel, value)
+	panel.DontFitContentHeight()
+	panel.SetCSSHeight(value)
+	if c := currentSizingConstraints(panel); c.HasAspectRatio() {
+		panel.SetCSSWidth(applyWidthConstraints(panel, value*c.AspectRatio))
+	}
 	return nil
 }

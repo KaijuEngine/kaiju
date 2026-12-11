@@ -7,15 +7,14 @@
 package pseudos
 
 import (
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
 type Pseudo interface {
 	Key() string
 	IsFunction() bool
-	Process(elm *document.Element, value rules.SelectorPart) ([]*document.Element, error)
-	AlterRules(rules []rules.Rule) []rules.Rule
+	Process(elm *document.Element, value style.SelectorPart) ([]*document.Element, error)
 }
 
 var PseudoMap = map[string]Pseudo{

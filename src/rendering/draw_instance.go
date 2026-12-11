@@ -13,7 +13,7 @@ import (
 	"unsafe"
 
 	"kaijuengine.com/build"
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -26,12 +26,12 @@ var drawDiag = build.Debug
 var drawDiagCount atomic.Int64
 
 type ViewCuller interface {
-	IsInView(box graviton.AABB) bool
+	IsInView(box geometry.AABB) bool
 	ViewChanged() bool
 }
 
 type renderViewFrustumCamera interface {
-	Frustum() graviton.Frustum
+	Frustum() geometry.Frustum
 	IsDirty() bool
 }
 
@@ -39,7 +39,7 @@ type renderViewCameraCuller struct {
 	camera renderViewFrustumCamera
 }
 
-func (c renderViewCameraCuller) IsInView(box graviton.AABB) bool {
+func (c renderViewCameraCuller) IsInView(box geometry.AABB) bool {
 	return box.IntersectsFrustum(c.camera.Frustum())
 }
 
@@ -88,7 +88,7 @@ type DrawInstance interface {
 	IsInView() bool
 	Size() int
 	SetModel(model matrix.Mat4)
-	UpdateModel(viewCuller ViewCuller, container graviton.AABB)
+	UpdateModel(viewCuller ViewCuller, container geometry.AABB)
 	DataPointer() unsafe.Pointer
 	// Returns true if it should write the data, otherwise false
 	UpdateBoundData() bool
@@ -97,7 +97,7 @@ type DrawInstance interface {
 	setTransform(transform *matrix.Transform)
 	SelectLights(lights LightsForRender)
 	addShadow(shadow DrawInstance)
-	renderBounds() graviton.AABB
+	renderBounds() geometry.AABB
 }
 
 func ReflectDuplicateDrawInstance(target DrawInstance) DrawInstance {
@@ -126,16 +126,16 @@ func LinkDrawInstanceLifecycle(owner, follower DrawInstance) {
 const ShaderBaseDataSize = unsafe.Sizeof(ShaderDataBase{}.model)
 
 type ShaderDataBase struct {
-	aabb           graviton.AABB
-	destroyed      bool
-	deactivated    bool
-	viewCulled     bool
-	_              [1]byte // Byte alignment
-	viewCullStates map[*RenderView]bool
-	shadows        []DrawInstance
-	transform      *matrix.Transform
-	InitModel      matrix.Mat4
-	model          matrix.Mat4
+	aabb            geometry.AABB
+	destroyed       bool
+	deactivated     bool
+	viewCulled      bool
+	uiPaintReplaced bool // The ordered UI pass owns the visible copy.
+	viewCullStates  map[*RenderView]bool
+	shadows         []DrawInstance
+	transform       *matrix.Transform
+	InitModel       matrix.Mat4
+	model           matrix.Mat4
 }
 
 type ShaderDataCombine struct {
@@ -227,11 +227,11 @@ func (s *ShaderDataBase) forceUpdateTransformModel() {
 	s.model = matrix.Mat4Multiply(s.InitModel, s.transform.WorldMatrix())
 }
 
-func (s *ShaderDataBase) UpdateModel(viewCuller ViewCuller, container graviton.AABB) {
+func (s *ShaderDataBase) UpdateModel(viewCuller ViewCuller, container geometry.AABB) {
 	s.UpdateModelForView(nil, viewCuller, container)
 }
 
-func (s *ShaderDataBase) UpdateModelForView(view *RenderView, viewCuller ViewCuller, container graviton.AABB) bool {
+func (s *ShaderDataBase) UpdateModelForView(view *RenderView, viewCuller ViewCuller, container geometry.AABB) bool {
 	recalcCulling := false
 	if viewCuller != nil {
 		recalcCulling = viewCuller.ViewChanged()
@@ -267,7 +267,7 @@ func (s *ShaderDataBase) UpdateModelForView(view *RenderView, viewCuller ViewCul
 	return !s.deactivated && !culled
 }
 
-func (s *ShaderDataBase) renderBounds() graviton.AABB { return s.aabb }
+func (s *ShaderDataBase) renderBounds() geometry.AABB { return s.aabb }
 
 func (s *ShaderDataBase) DataPointer() unsafe.Pointer {
 	return unsafe.Pointer(&s.model[0])
@@ -303,6 +303,7 @@ type DrawInstanceViewState struct {
 }
 
 type DrawInstanceFrameData struct {
+	uiOrder      []UIPaintPlacement
 	raw          []byte
 	bound        [][]byte
 	lodBatches   []drawInstanceLodBatch
@@ -504,7 +505,7 @@ type orthographicMeshLodCamera interface {
 	IsOrthographic() bool
 }
 
-func selectMeshLod(mesh *Mesh, bounds graviton.AABB, camera any) *Mesh {
+func selectMeshLod(mesh *Mesh, bounds geometry.AABB, camera any) *Mesh {
 	if mesh == nil || !mesh.lods.IsValid() || len(mesh.lods.Levels) < 2 {
 		return mesh
 	}
@@ -539,6 +540,7 @@ func selectMeshLod(mesh *Mesh, bounds graviton.AABB, camera any) *Mesh {
 func (d *DrawInstanceGroup) collectVisibleInstancesForView(state *DrawInstanceViewState,
 	view *RenderView, viewCuller ViewCuller, camera any, lights LightsForRender) {
 	state.resetLodBuckets()
+	isolated := view != nil && view.Options().UIIsolation
 	count := len(d.Instances)
 	for i := 0; i < count; i++ {
 		instance := d.Instances[i]
@@ -548,6 +550,15 @@ func (d *DrawInstanceGroup) collectVisibleInstancesForView(state *DrawInstanceVi
 			i--
 			count--
 			continue
+		}
+		if instanceBase.uiPaintReplaced {
+			continue
+		}
+		if paint, ok := instance.(orderedUIInstance); ok {
+			owner := paint.UIPaintPlacement().View
+			if owner != nil && owner != view || owner == nil && isolated {
+				continue
+			}
 		}
 		if !instanceBase.UpdateModelForView(view, viewCuller, d.Mesh.Bounds()) {
 			continue
@@ -666,6 +677,7 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 		state.frameData.raw = make([]byte, 0, count*stride)
 	}
 	state.frameData.raw = state.frameData.raw[:0]
+	state.frameData.uiOrder = state.frameData.uiOrder[:0]
 	state.frameData.lodBatches = state.frameData.lodBatches[:0]
 	if len(state.frameData.bound) < len(state.boundInstanceData) {
 		state.frameData.bound = make([][]byte, len(state.boundInstanceData))
@@ -695,6 +707,9 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 		}
 		for j := range bucket.instances {
 			instance := bucket.instances[j]
+			if ordered, ok := instance.(orderedUIInstance); ok {
+				state.frameData.uiOrder = append(state.frameData.uiOrder, ordered.UIPaintPlacement())
+			}
 			if len(state.boundInstanceData) > 0 {
 				for binding := range state.boundInstanceData {
 					d.captureBoundData(state, binding, instance)
@@ -839,3 +854,17 @@ func (d *DrawInstanceGroup) Destroy(device *GPUDevice) {
 	device.LogicalDevice.DestroyGroup(d)
 	d.viewStates = nil
 }
+
+// SetUIPaintReplaced transfers painting of a native UI instance to its CSS pass.
+func (s *ShaderDataBase) SetUIPaintReplaced(replaced bool) { s.uiPaintReplaced = replaced }
+
+// UIPaintPlacement is snapshotted alongside instance bytes. View identifies an
+// isolated compositing target. A nil View participates in ordinary UI views.
+type UIPaintPlacement struct {
+	View           *RenderView
+	RootZ          float32
+	Manager, Order uint64
+	Axes           [8]matrix.Vec4
+	ExtraAxes      []matrix.Vec4 // immutable clip planes beyond the shader push-constant budget
+}
+type orderedUIInstance interface{ UIPaintPlacement() UIPaintPlacement }

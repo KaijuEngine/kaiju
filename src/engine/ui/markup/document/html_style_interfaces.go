@@ -7,9 +7,9 @@
 package document
 
 import (
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 )
 
 type Stylizer interface {
-	ApplyStyles(s rules.StyleSheet, doc *Document)
+	ApplyStyles(s style.StyleSheet, doc *Document)
 }

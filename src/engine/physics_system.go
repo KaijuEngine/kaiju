@@ -8,36 +8,49 @@ package engine
 
 import (
 	"log/slog"
+	"slices"
 
-	"kaijuengine.com/engine/graviton"
-	"kaijuengine.com/klib"
+	"kaijuengine.com/box3d"
+	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/matrix"
-	"kaijuengine.com/platform/concurrent"
-	"kaijuengine.com/platform/profiler/tracing"
 )
+
+// PhysicsVector and PhysicsRotation convert engine-space values at the Box3D boundary.
+func PhysicsVector(v matrix.Vec3) box3d.Vec3 {
+	return box3d.Vec3{X: float32(v.X()), Y: float32(v.Y()), Z: float32(v.Z())}
+}
+
+func PhysicsRotation(degrees matrix.Vec3) box3d.Quat {
+	q := matrix.QuaternionFromEuler(degrees)
+	return box3d.Quat{V: box3d.Vec3{X: float32(q.X()), Y: float32(q.Y()), Z: float32(q.Z())}, S: float32(q.W())}
+}
 
 type StagePhysicsEntry struct {
 	Entity *Entity
-	Body   *graviton.RigidBody
-}
-
-type stagePhysicsConstraintEntry struct {
-	EntityA    *Entity
-	EntityB    *Entity
-	Constraint *graviton.Constraint
-	remove     func()
+	Body   box3d.BodyId
+	// Static height fields use a corner origin and grid axes in entity space.
+	localOrigin   matrix.Vec3
+	localRotation box3d.Quat
+	// RefreshShape runs before stepping, while the world is unlocked.
+	RefreshShape func()
+	lastPose     box3d.WorldTransform
+	destroyEvent events.Id
+	synced       uint64
 }
 
 type StagePhysics struct {
-	world              graviton.System
-	entities           []StagePhysicsEntry
-	constraints        []stagePhysicsConstraintEntry
+	world              box3d.WorldId
+	ground             box3d.BodyId
+	joints             map[box3d.JointId]*Entity
+	bodies             map[box3d.BodyId]*StagePhysicsEntry
+	entities           map[*Entity]*StagePhysicsEntry
+	ordered            []*StagePhysicsEntry
+	frame              uint64
 	accumulatedTime    float64
 	fixedTimeStep      float64
 	maxAccumulatedTime float64
 	customMaxAccumTime bool
 	maxSubSteps        int
-	active             bool
 }
 
 const (
@@ -45,25 +58,11 @@ const (
 	defaultPhysicsMaxSubSteps   = 5
 )
 
-func (pe *StagePhysicsEntry) syncEntityToBody() {
-	t := &pe.Entity.Transform
-	b := pe.Body
-	b.Transform.SetPosition(t.WorldPosition())
-	b.Transform.SetRotation(t.WorldRotation())
-	b.Transform.SetScale(t.WorldScale())
-}
+func (p *StagePhysics) IsActive() bool       { return box3d.WorldIsValid(p.world) }
+func (p *StagePhysics) World() box3d.WorldId { return p.world }
 
-func (pe *StagePhysicsEntry) syncBodyToEntity() {
-	b := pe.Body
-	t := &pe.Entity.Transform
-	t.SetWorldPosition(b.Position())
-	t.SetWorldRotation(b.Rotation().ToEuler())
-	t.SetWorldScale(b.Transform.WorldScale())
-}
-
-func (p *StagePhysics) IsActive() bool          { return p.active }
-func (p *StagePhysics) World() *graviton.System { return &p.world }
-
+// WorldAnchor returns the fixed body used for joints attached to the world.
+func (p *StagePhysics) WorldAnchor() box3d.BodyId { return p.ground }
 func (p *StagePhysics) FixedTimeStep() float64 {
 	p.ensureStepConfig()
 	return p.fixedTimeStep
@@ -109,368 +108,207 @@ func (p *StagePhysics) SetMaxAccumulatedTime(maxAccumulatedTime float64) {
 	}
 }
 
-func (p *StagePhysics) FindHit(hit graviton.Hit) (*StagePhysicsEntry, bool) {
-	return p.FindBody(hit.Body)
-}
-
-func (p *StagePhysics) FindBody(body *graviton.RigidBody) (*StagePhysicsEntry, bool) {
-	if body == nil {
-		return nil, false
-	}
-	for i := range p.entities {
-		if p.entities[i].Body == body {
-			return &p.entities[i], true
-		}
-	}
-	return nil, false
-}
-
-func (p *StagePhysics) FindEntity(entity *Entity) (*StagePhysicsEntry, bool) {
-	if entity == nil {
-		return nil, false
-	}
-	for i := range p.entities {
-		if p.entities[i].Entity == entity {
-			return &p.entities[i], true
-		}
-	}
-	return nil, false
-}
-
-func (p *StagePhysics) RigidBody(entity *Entity) (*graviton.RigidBody, bool) {
-	entry, ok := p.FindEntity(entity)
-	if !ok {
-		return nil, false
-	}
-	return entry.Body, true
-}
-
-func (p *StagePhysics) RigidBodies(entityA, entityB *Entity) (*graviton.RigidBody, *graviton.RigidBody, bool) {
-	return p.constraintBodies(entityA, entityB)
-}
-
 func (p *StagePhysics) Start() {
-	defer tracing.NewRegion("StagePhysics.StagePhysics").End()
-	if p.active {
-		slog.Error("Stage physics has already started, can not start again")
+	if p.IsActive() {
 		return
 	}
+	if p.world != box3d.NullWorldId {
+		p.Destroy()
+	}
 	p.ensureStepConfig()
-	p.world.Initialize()
-	p.world.SetGravity(matrix.NewVec3(0, -9.81, 0))
-	p.active = true
+	def := box3d.DefaultWorldDef()
+	def.Gravity.Y = -9.81
+	p.world = box3d.CreateWorld(&def)
+	body := box3d.DefaultBodyDef()
+	p.ground = box3d.CreateBody(p.world, &body)
+	p.joints = make(map[box3d.JointId]*Entity)
+	p.bodies = make(map[box3d.BodyId]*StagePhysicsEntry)
+	p.entities = make(map[*Entity]*StagePhysicsEntry)
 }
 
 func (p *StagePhysics) Destroy() {
-	defer tracing.NewRegion("StagePhysics.Destroy").End()
-	if p.active {
-		p.world.Clear()
+	for _, entry := range p.entities {
+		entry.Entity.OnDestroy.Remove(entry.destroyEvent)
 	}
-	p.entities = klib.WipeSlice(p.entities)
-	p.constraints = klib.WipeSlice(p.constraints)
+	if p.IsActive() {
+		box3d.DestroyWorld(p.world)
+	}
+	p.world = box3d.NullWorldId
+	p.ground = box3d.NullBodyId
+	p.pruneJoints()
+	p.joints = nil
+	p.ordered = nil
+	p.entities = nil
+	p.bodies = nil
 	p.accumulatedTime = 0
-	p.active = false
 }
 
-func (p *StagePhysics) AddEntity(entity *Entity, body *graviton.RigidBody) {
-	defer tracing.NewRegion("StagePhysics.AddEntity").End()
-	if !p.active {
-		slog.Error("stage physics has not started, can not add entity")
-		return
-	}
-	if entity == nil || body == nil {
-		slog.Error("failed to add entity physics, entity and body are required")
-		return
-	}
-	body.Transform.SetPosition(entity.Transform.WorldPosition())
-	body.Transform.SetRotation(entity.Transform.WorldRotation())
-	body.Transform.SetScale(entity.Transform.WorldScale())
-	stageBody := p.world.AddBody(body)
-	if stageBody == nil {
-		slog.Error("failed to add entity physics body")
-		return
-	}
-	p.entities = append(p.entities, StagePhysicsEntry{
-		Entity: entity,
-		Body:   stageBody,
-	})
-	entity.OnDestroy.Add(func() {
-		cIdx := -1
-		for i := range p.entities {
-			if p.entities[i].Entity == entity {
-				cIdx = i
-				break
-			}
-		}
-		if cIdx != -1 {
-			p.entities = klib.RemoveUnordered(p.entities, cIdx)
-			p.world.RemoveBody(stageBody)
-		}
-	})
-}
+const PhysicsJointNamedData = "PhysicsJoint"
 
-func (p *StagePhysics) AddConstraint(entityA, entityB *Entity, constraint *graviton.Constraint) *graviton.Constraint {
-	defer tracing.NewRegion("StagePhysics.AddConstraint").End()
-	if !p.active {
-		slog.Error("stage physics has not started, can not add constraint")
-		return nil
-	}
-	if constraint == nil {
-		slog.Error("failed to add entity physics constraint, constraint is required")
-		return nil
-	}
-	bodyA, bodyB, ok := p.constraintBodies(entityA, entityB)
-	if !ok {
-		return nil
-	}
-	stageConstraint := p.world.AddConstraintWithBodies(constraint, bodyA, bodyB)
-	if stageConstraint == nil {
-		slog.Error("failed to add entity physics constraint")
-		return nil
-	}
-	p.trackConstraint(entityA, entityB, stageConstraint, func() {
-		p.world.RemoveConstraint(stageConstraint)
-	})
-	return stageConstraint
-}
-
-func (p *StagePhysics) AddDistanceJoint(entityA, entityB *Entity, localAnchorA, localAnchorB matrix.Vec3) *graviton.DistanceJoint {
-	defer tracing.NewRegion("StagePhysics.AddDistanceJoint").End()
-	if !p.active {
-		slog.Error("stage physics has not started, can not add distance joint")
-		return nil
-	}
-	bodyA, bodyB, ok := p.constraintBodies(entityA, entityB)
-	if !ok {
-		return nil
-	}
-	joint := p.world.NewDistanceJoint(bodyA, bodyB, localAnchorA, localAnchorB)
-	if joint == nil {
-		slog.Error("failed to add entity physics distance joint")
-		return nil
-	}
-	p.trackConstraint(entityA, entityB, joint.Constraint(), func() {
-		p.world.RemoveDistanceJoint(joint)
-	})
-	return joint
-}
-
-func (p *StagePhysics) AddDistanceJointToWorld(entity *Entity, localAnchor, worldAnchor matrix.Vec3) *graviton.DistanceJoint {
-	defer tracing.NewRegion("StagePhysics.AddDistanceJointToWorld").End()
-	return p.AddDistanceJoint(entity, nil, localAnchor, worldAnchor)
-}
-
-func (p *StagePhysics) AddRopeJoint(entityA, entityB *Entity, localAnchorA, localAnchorB matrix.Vec3) *graviton.RopeJoint {
-	defer tracing.NewRegion("StagePhysics.AddRopeJoint").End()
-	if !p.active {
-		slog.Error("stage physics has not started, can not add rope joint")
-		return nil
-	}
-	bodyA, bodyB, ok := p.constraintBodies(entityA, entityB)
-	if !ok {
-		return nil
-	}
-	joint := p.world.NewRopeJoint(bodyA, bodyB, localAnchorA, localAnchorB)
-	if joint == nil {
-		slog.Error("failed to add entity physics rope joint")
-		return nil
-	}
-	p.trackConstraint(entityA, entityB, joint.Constraint(), func() {
-		p.world.RemoveRopeJoint(joint)
-	})
-	return joint
-}
-
-func (p *StagePhysics) AddRopeJointToWorld(entity *Entity, localAnchor, worldAnchor matrix.Vec3) *graviton.RopeJoint {
-	defer tracing.NewRegion("StagePhysics.AddRopeJointToWorld").End()
-	return p.AddRopeJoint(entity, nil, localAnchor, worldAnchor)
-}
-
-func (p *StagePhysics) AddPointJoint(entityA, entityB *Entity, localAnchorA, localAnchorB matrix.Vec3) *graviton.PointJoint {
-	defer tracing.NewRegion("StagePhysics.AddPointJoint").End()
-	if !p.active {
-		slog.Error("stage physics has not started, can not add point joint")
-		return nil
-	}
-	bodyA, bodyB, ok := p.constraintBodies(entityA, entityB)
-	if !ok {
-		return nil
-	}
-	joint := p.world.NewPointJoint(bodyA, bodyB, localAnchorA, localAnchorB)
-	if joint == nil {
-		slog.Error("failed to add entity physics point joint")
-		return nil
-	}
-	p.trackConstraint(entityA, entityB, joint.Constraint(), func() {
-		p.world.RemovePointJoint(joint)
-	})
-	return joint
-}
-
-func (p *StagePhysics) AddPointJointToWorld(entity *Entity, localAnchor, worldAnchor matrix.Vec3) *graviton.PointJoint {
-	defer tracing.NewRegion("StagePhysics.AddPointJointToWorld").End()
-	return p.AddPointJoint(entity, nil, localAnchor, worldAnchor)
-}
-
-func (p *StagePhysics) AddHingeJoint(
-	entityA, entityB *Entity,
-	localAnchorA, localAnchorB, localAxisA, localAxisB matrix.Vec3,
-) *graviton.HingeJoint {
-	defer tracing.NewRegion("StagePhysics.AddHingeJoint").End()
-	if !p.active {
-		slog.Error("stage physics has not started, can not add hinge joint")
-		return nil
-	}
-	bodyA, bodyB, ok := p.constraintBodies(entityA, entityB)
-	if !ok {
-		return nil
-	}
-	joint := p.world.NewHingeJoint(bodyA, bodyB, localAnchorA, localAnchorB, localAxisA, localAxisB)
-	if joint == nil {
-		slog.Error("failed to add entity physics hinge joint")
-		return nil
-	}
-	p.trackConstraint(entityA, entityB, joint.Constraint(), func() {
-		p.world.RemoveHingeJoint(joint)
-	})
-	return joint
-}
-
-func (p *StagePhysics) AddHingeJointToWorld(
-	entity *Entity, localAnchor, worldAnchor, localAxis, worldAxis matrix.Vec3,
-) *graviton.HingeJoint {
-	defer tracing.NewRegion("StagePhysics.AddHingeJointToWorld").End()
-	return p.AddHingeJoint(entity, nil, localAnchor, worldAnchor, localAxis, worldAxis)
-}
-
-func (p *StagePhysics) AddEntityShape(entity *Entity, mass float32, shape graviton.Shape) {
-	defer tracing.NewRegion("StagePhysics.AddEntityShape").End()
-	t := &entity.Transform
-	inertia := graviton.CalculateLocalInertia(shape, matrix.Float(mass))
-	body := &graviton.RigidBody{}
-	body.Transform.SetupRawTransform()
-	body.Transform.SetPosition(t.Position())
-	body.Transform.SetRotation(t.Rotation())
-	body.SetShape(shape)
-	if mass <= 0 {
-		body.SetStatic()
-	} else {
-		body.SetDynamic(matrix.Float(mass), inertia)
-	}
-	p.AddEntity(entity, body)
-}
-
-func (p *StagePhysics) AddEntityTerrain(entity *Entity, terrain *graviton.TerrainCollision) {
-	defer tracing.NewRegion("StagePhysics.AddEntityTerrain").End()
-	t := &entity.Transform
-	body := &graviton.RigidBody{}
-	body.Transform.SetupRawTransform()
-	body.Transform.SetPosition(t.Position())
-	body.Transform.SetRotation(t.Rotation())
-	body.SetStaticTerrain(terrain)
-	p.AddEntity(entity, body)
-}
-
-func (p *StagePhysics) Update(workGroup *concurrent.WorkGroup, threads *concurrent.Threads, deltaTime float64) {
-	defer tracing.NewRegion("StagePhysics.Update").End()
-	p.ensureStepConfig()
-	for i := range p.entities {
-		entry := &p.entities[i]
-		if entry.Body.IsKinematic() || (entry.Body.IsStatic() && entry.Entity.Transform.IsDirty()) {
-			entry.syncEntityToBody()
-		}
-	}
-	if deltaTime <= 0 {
-		p.world.Step(workGroup, threads, 0)
-	} else {
-		p.accumulatedTime += deltaTime
-		if p.accumulatedTime > p.maxAccumulatedTime {
-			p.accumulatedTime = p.maxAccumulatedTime
-		}
-		steps := 0
-		for p.accumulatedTime >= p.fixedTimeStep && steps < p.maxSubSteps {
-			p.world.Step(workGroup, threads, p.fixedTimeStep)
-			p.accumulatedTime -= p.fixedTimeStep
-			steps++
-		}
-	}
-	for i := range p.entities {
-		if p.entities[i].Body.IsDynamic() {
-			p.entities[i].syncBodyToEntity()
-		}
-	}
-}
-
-func (p *StagePhysics) constraintBodies(entityA, entityB *Entity) (*graviton.RigidBody, *graviton.RigidBody, bool) {
-	bodyA, ok := p.RigidBody(entityA)
-	if !ok {
-		slog.Error("failed to add entity physics constraint, first entity has no staged body")
-		return nil, nil, false
-	}
-	if entityB == nil {
-		return bodyA, nil, true
-	}
-	bodyB, ok := p.RigidBody(entityB)
-	if !ok {
-		slog.Error("failed to add entity physics constraint, second entity has no staged body")
-		return nil, nil, false
-	}
-	return bodyA, bodyB, true
-}
-
-func (p *StagePhysics) trackConstraint(entityA, entityB *Entity, constraint *graviton.Constraint, remove func()) {
-	idx := len(p.constraints)
-	p.constraints = append(p.constraints, stagePhysicsConstraintEntry{
-		EntityA:    entityA,
-		EntityB:    entityB,
-		Constraint: constraint,
-		remove:     remove,
-	})
-	removeConstraint := func() { p.removeConstraintByTrackedEntry(constraint, entityA, entityB, idx) }
-	if entityA != nil {
-		entityA.OnDestroy.Add(removeConstraint)
-	}
-	if entityB != nil {
-		entityB.OnDestroy.Add(removeConstraint)
-	}
-}
-
-func (p *StagePhysics) removeConstraintByTrackedEntry(
-	constraint *graviton.Constraint, entityA, entityB *Entity, expectedIdx int,
-) {
-	if expectedIdx >= 0 && expectedIdx < len(p.constraints) {
-		entry := &p.constraints[expectedIdx]
-		if entry.matches(constraint, entityA, entityB) {
-			p.removeConstraintAt(expectedIdx)
+// TrackJoint associates an authored native joint with its owner for game code.
+func (p *StagePhysics) TrackJoint(owner *Entity, id box3d.JointId) {
+	if owner != nil && box3d.JointIsValid(id) && box3d.JointGetWorld(id) == p.world {
+		if _, found := p.joints[id]; found {
 			return
 		}
+		owner.AddNamedData(PhysicsJointNamedData, id)
+		p.joints[id] = owner
 	}
-	for i := range p.constraints {
-		if p.constraints[i].matches(constraint, entityA, entityB) {
-			p.removeConstraintAt(i)
-			return
+}
+
+func (p *StagePhysics) pruneJoints() {
+	for id, e := range p.joints {
+		if !p.IsActive() || !box3d.JointIsValid(id) {
+			e.RemoveNamedData(PhysicsJointNamedData, id)
+			delete(p.joints, id)
 		}
 	}
 }
 
-func (p *StagePhysics) removeConstraintAt(idx int) {
-	entry := p.constraints[idx]
-	if entry.remove != nil {
-		entry.remove()
-	} else {
-		p.world.RemoveConstraint(entry.Constraint)
+func (p *StagePhysics) FindBody(id box3d.BodyId) (*StagePhysicsEntry, bool) {
+	entry := p.bodies[id]
+	if entry == nil || !p.IsActive() || !box3d.BodyIsValid(id) {
+		return nil, false
 	}
-	p.constraints = klib.RemoveUnordered(p.constraints, idx)
+	return entry, true
 }
 
-func (e *stagePhysicsConstraintEntry) matches(constraint *graviton.Constraint, entityA, entityB *Entity) bool {
-	if e == nil {
-		return false
+func (p *StagePhysics) FindHit(hit box3d.RayResult) (*StagePhysicsEntry, bool) {
+	if !hit.Hit || !box3d.ShapeIsValid(hit.ShapeId) {
+		return nil, false
 	}
-	if constraint != nil && e.Constraint == constraint {
-		return e.EntityA == entityA && e.EntityB == entityB
+	return p.FindBody(box3d.ShapeGetBody(hit.ShapeId))
+}
+
+func (p *StagePhysics) FindEntity(e *Entity) (*StagePhysicsEntry, bool) {
+	entry := p.entities[e]
+	if entry == nil {
+		return nil, false
 	}
-	return e.EntityA == entityA && e.EntityB == entityB
+	return p.FindBody(entry.Body)
+}
+
+func (p *StagePhysics) RigidBody(e *Entity) (box3d.BodyId, bool) {
+	if entry, ok := p.FindEntity(e); ok {
+		return entry.Body, true
+	}
+	return box3d.NullBodyId, false
+}
+
+// AddEntity creates a native body at the entity's world transform.
+func (p *StagePhysics) AddEntity(e *Entity, def box3d.BodyDef) *StagePhysicsEntry {
+	if !p.IsActive() || e == nil {
+		return nil
+	}
+	if old := p.entities[e]; old != nil {
+		if box3d.BodyIsValid(old.Body) {
+			return nil
+		}
+		p.RemoveEntity(e)
+	}
+	def.Position = PhysicsVector(e.Transform.WorldPosition())
+	def.Rotation = PhysicsRotation(e.Transform.WorldRotation())
+	id := box3d.CreateBody(p.world, &def)
+	if !box3d.BodyIsValid(id) {
+		return nil
+	}
+	entry := &StagePhysicsEntry{Entity: e, Body: id, localRotation: box3d.QuatIdentity, lastPose: box3d.WorldTransform{P: def.Position, Q: def.Rotation}}
+	entry.destroyEvent = e.OnDestroy.Add(func() { p.detach(entry) })
+	p.entities[e] = entry
+	p.bodies[id] = entry
+	p.ordered = append(p.ordered, entry)
+	return entry
+}
+
+func (p *StagePhysics) detach(entry *StagePhysicsEntry) {
+	if p.entities[entry.Entity] != entry {
+		return
+	}
+	idx := slices.Index(p.ordered, entry)
+	p.ordered = slices.Delete(p.ordered, idx, idx+1)
+	delete(p.entities, entry.Entity)
+	delete(p.bodies, entry.Body)
+	if p.IsActive() && box3d.BodyIsValid(entry.Body) {
+		box3d.DestroyBody(entry.Body)
+	}
+	p.pruneJoints()
+}
+
+func (p *StagePhysics) RemoveEntity(e *Entity) {
+	if entry := p.entities[e]; entry != nil {
+		e.OnDestroy.Remove(entry.destroyEvent)
+		p.detach(entry)
+	}
+}
+
+// SetStaticBodyFrame positions native geometry whose origin or axes differ from the entity.
+func (entry *StagePhysicsEntry) SetStaticBodyFrame(offset matrix.Vec3, rotation box3d.Quat) {
+	if box3d.BodyGetType(entry.Body) != box3d.StaticBody {
+		return
+	}
+	entry.localRotation = rotation
+	entry.localOrigin = offset
+	entry.syncToBody()
+}
+
+func (entry *StagePhysicsEntry) syncToBody() {
+	t := &entry.Entity.Transform
+	pose := box3d.WorldTransform{P: PhysicsVector(t.WorldMatrix().TransformPoint(entry.localOrigin)), Q: box3d.MulQuat(PhysicsRotation(t.WorldRotation()), entry.localRotation)}
+	if pose != entry.lastPose || box3d.BodyGetType(entry.Body) == box3d.KinematicBody && pose != box3d.BodyGetTransform(entry.Body) {
+		box3d.BodySetTransform(entry.Body, pose.P, pose.Q)
+	}
+	entry.lastPose = pose
+}
+
+// Write parent poses first even if the bodies were registered in a different order.
+func (p *StagePhysics) syncToEntity(entry *StagePhysicsEntry) {
+	if entry.synced == p.frame {
+		return
+	}
+	entry.synced = p.frame
+	if box3d.BodyGetType(entry.Body) != box3d.DynamicBody {
+		return
+	}
+	for parent := entry.Entity.Parent; parent != nil; parent = parent.Parent {
+		if ancestor := p.entities[parent]; ancestor != nil {
+			p.syncToEntity(ancestor)
+		}
+	}
+	pose := box3d.BodyGetTransform(entry.Body)
+	q := pose.Q
+	entry.Entity.Transform.SetWorldPosition(matrix.NewVec3(pose.P.X, pose.P.Y, pose.P.Z))
+	entry.Entity.Transform.SetWorldRotation(matrix.NewQuaternion(q.S, q.V.X, q.V.Y, q.V.Z).ToEuler())
+}
+
+func (p *StagePhysics) Update(deltaTime float64) {
+	if !p.IsActive() {
+		return
+	}
+	p.frame++
+	p.pruneJoints()
+	// Native broad-phase updates follow registration order for reproducible stepping.
+	for i := 0; i < len(p.ordered); {
+		entry := p.ordered[i]
+		if !box3d.BodyIsValid(entry.Body) {
+			p.RemoveEntity(entry.Entity)
+			continue
+		}
+		i++
+		if entry.RefreshShape != nil {
+			entry.RefreshShape()
+		}
+		if box3d.BodyGetType(entry.Body) != box3d.DynamicBody {
+			entry.syncToBody()
+		}
+	}
+	p.accumulatedTime = min(p.maxAccumulatedTime, p.accumulatedTime+max(0, deltaTime))
+	for i := 0; i < p.maxSubSteps && p.accumulatedTime >= p.fixedTimeStep; i++ {
+		box3d.WorldStep(p.world, float32(p.fixedTimeStep), 4)
+		p.accumulatedTime -= p.fixedTimeStep
+	}
+	for _, entry := range p.ordered {
+		p.syncToEntity(entry)
+	}
 }
 
 func (p *StagePhysics) ensureStepConfig() {

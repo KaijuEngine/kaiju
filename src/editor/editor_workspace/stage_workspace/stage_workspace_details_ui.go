@@ -759,7 +759,7 @@ func isRigidBodyBinding(g *entity_data_binding.EntityDataEntry) bool {
 	}
 	return t != nil &&
 		t.PkgPath() == "kaijuengine.com/engine_entity_data/engine_entity_data_physics" &&
-		t.Name() == "RigidBodyEntityData"
+		t.Name() == "Box3DBodyEntityData"
 }
 
 func isTerrainBinding(g *entity_data_binding.EntityDataEntry) bool {
@@ -852,7 +852,7 @@ func rigidBodyFieldVisibleForShape(fieldName string, shape engine_entity_data_ph
 		return true
 	}
 	switch fieldName {
-	case "AssetKey", "Extent", "Mass", "Radius", "Height", "IsStatic":
+	case "AssetKey", "Extent", "Density", "Radius", "Height", "BodyType":
 		return false
 	default:
 		return true

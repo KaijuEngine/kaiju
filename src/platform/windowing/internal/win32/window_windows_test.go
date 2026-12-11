@@ -1,0 +1,197 @@
+package win32
+
+import (
+	"image"
+	"image/color"
+	"runtime"
+	"testing"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+func TestNativeWindow(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	first, err := New("Kaiju", 320, 240, 10, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Destroy()
+	if first.Handle() == nil || first.Instance() == nil || FromHandle(first.hwnd) != first {
+		t.Fatal("missing window or instance")
+	}
+	if len(first.MonitorResolutions()) == 0 || first.DotsPerMillimeter() <= 0 {
+		t.Fatal("missing display information")
+	}
+	second, err := New("Second", 320, 240, 20, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Destroy()
+	second.Destroy()
+	if FromHandle(second.hwnd) != nil || FromHandle(first.hwnd) != first {
+		t.Fatal("window cleanup affected another window")
+	}
+
+	const title = "Kaiju 窓 🐉"
+	done := make(chan struct{})
+	go func() {
+		first.SetTitle("pending")
+		first.SetTitle(title)
+		close(done)
+	}()
+	<-done
+	runtime.GC()
+	first.Poll()
+	var buf [64]uint16
+	user32.NewProc("GetWindowTextW").Call(first.hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	if got := windows.UTF16ToString(buf[:]); got != title {
+		t.Fatalf("title = %q", got)
+	}
+
+	var focus, blur, rightCtrl bool
+	first.dispatch = func(e Event) {
+		switch e.Kind {
+		case Focus:
+			focus = true
+		case Blur:
+			blur = true
+		case Key:
+			rightCtrl = e.Button == vkRControl && e.Down
+		}
+	}
+	procSendMessageW.Call(first.hwnd, wmActivate, waActive, 0)
+	procSendMessageW.Call(first.hwnd, wmKeyDown, vkControl, 1<<24)
+	procSendMessageW.Call(first.hwnd, wmActivate, waInactive, 0)
+	if !focus || !blur || !rightCtrl {
+		t.Fatalf("focus=%v blur=%v right ctrl=%v", focus, blur, rightCtrl)
+	}
+
+	first.SetSize(400, 280)
+	var client rect
+	if !getClientRect(first.hwnd, &client) || client.right != 400 || client.bottom != 280 {
+		t.Fatalf("client area: %+v", client)
+	}
+	first.SetFullscreen()
+	first.SetWindowed(400, 280)
+	if !getClientRect(first.hwnd, &client) || client.right != 400 || client.bottom != 280 {
+		t.Fatalf("restored client area: %+v", client)
+	}
+	img := image.NewRGBA(image.Rect(1, 2, 33, 34))
+	img.Set(1, 2, color.White)
+	first.SetIcon(img)
+	previous := first.icon
+	first.SetIcon(img)
+	if previous == 0 || first.icon == 0 || previous == first.icon {
+		t.Fatal("failed to replace icon")
+	}
+	const wmGetIcon = 0x007f
+	for _, size := range []uintptr{0, 1} {
+		if icon, _, _ := procSendMessageW.Call(first.hwnd, wmGetIcon, size, 0); icon != first.icon {
+			t.Fatalf("icon slot %d = %x, want %x", size, icon, first.icon)
+		}
+	}
+	var closed bool
+	first.dispatch = func(e Event) {
+		if e.Kind == Close {
+			closed = true
+		}
+	}
+	postMessage(first.hwnd, wmClose, 0, 0)
+	first.Poll()
+	if !closed || FromHandle(first.hwnd) == nil {
+		t.Fatal("close must notify the host before native destruction")
+	}
+}
+
+func TestWin32WheelMessages(t *testing.T) {
+	var native Window
+	var x, y float32
+	for _, step := range []struct {
+		message  uintptr
+		distance int16
+		x, y     float32
+	}{
+		{wmMouseWheel, 120, 0, 1},
+		{wmMouseWheel, -60, 0, 0.5},
+		{wmMouseHWheel, -30, -0.25, 0.5},
+		{wmMouseWheel, -60, -0.25, 0},
+	} {
+		wParam := uintptr(uint16(step.distance))<<16 | 0xC
+		native.pushWheelMessage(step.message, wParam, point{73, 91})
+		e := native.events[len(native.events)-1]
+		x += e.DeltaX
+		y += e.DeltaY
+		if e.Kind != MouseScroll || x != step.x || y != step.y || e.X != 73 || e.Y != 91 {
+			t.Fatalf("wheel distance %d: got (%g,%g) at (%d,%d)", step.distance, x, y, e.X, e.Y)
+		}
+	}
+}
+
+func TestNESCursorLifecycle(t *testing.T) {
+	handle := CreateCursor(image.NewNRGBA(image.Rect(0, 0, 32, 32)), 14, 0)
+	if handle == 0 {
+		t.Fatal("user32 rejected the cursor resource")
+	}
+	if ok, _, err := procDestroyCursor.Call(handle); ok == 0 {
+		t.Fatal(err)
+	}
+}
+
+func TestUnicodeClipboardText(t *testing.T) {
+	// Exercise the clipboard's native buffer without replacing user data.
+	const value = "Kaiju 窓 🐉"
+	h := newClipboardText(value)
+	if h == 0 {
+		t.Fatal("clipboard allocation failed")
+	}
+	defer procGlobalFree.Call(h)
+	if got := clipboardText(h); got != value {
+		t.Fatalf("decoded clipboard: %q", got)
+	}
+}
+
+func TestLockedInput(t *testing.T) {
+	var s Window
+	s.lockCursor.active = true
+	for range 2 {
+		s.lockCursor.dx, s.lockCursor.dy = 3, -2
+		s.flushMotion()
+		s.flushMotion()
+	}
+	if len(s.events) != 2 {
+		t.Fatalf("input events: %+v", s.events)
+	}
+	for _, e := range s.events {
+		if e.Kind != MouseDelta || e.X != 3 || e.Y != -2 {
+			t.Fatalf("locked move: %+v", e)
+		}
+	}
+	if unsafe.Sizeof(rawMouseInput{}) != unsafe.Sizeof(rawInputHeader{})+24 || unsafe.Offsetof(rawMouseInput{}.last) != unsafe.Sizeof(rawInputHeader{})+12 {
+		t.Fatal("invalid RAWMOUSE layout")
+	}
+}
+
+func TestWin32LockedRawMouseModes(t *testing.T) {
+	var a rawAbsolutePointer
+	p := point{30000, 20000}
+	if got := a.motion(5, mouseMoveAbsolute, p); got != (point{}) {
+		t.Fatalf("first absolute packet rotated by %v", got)
+	}
+	if got := a.motion(5, mouseMoveAbsolute, p); got != (point{}) {
+		t.Fatalf("stationary absolute pointer rotated by %v", got)
+	}
+	if got := a.motion(5, mouseMoveAbsolute, point{p.x + 2048, p.y}); got.x < 1 || got.x >= (a.width/32)+2 || got.y != 0 {
+		t.Fatalf("absolute movement converted to %v on %dpx display", got, a.width)
+	}
+	if got := a.motion(7, mouseMoveAbsolute|mouseVirtualDesktop, p); got != (point{}) {
+		t.Fatalf("switching device rotated by %v", got)
+	}
+	if got := a.motion(7, 0, point{8, -11}); got != (point{8, -11}) {
+		t.Fatalf("relative motion changed: %v", got)
+	}
+	if got := a.motion(7, mouseMoveAbsolute, p); got != (point{}) {
+		t.Fatalf("changing coordinate mode rotated by %v", got)
+	}
+}

@@ -11,7 +11,7 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/rendering"
 )
@@ -21,7 +21,7 @@ func (p VerticalAlign) Sort() int { return 1 }
 func directChildLabels(elm *document.Element) []*ui.Label {
 	labels := make([]*ui.Label, 0)
 	for _, child := range elm.Children {
-		if child.IsText() {
+		if child.IsText() && child.UI != nil {
 			labels = append(labels, child.UI.ToLabel())
 		}
 	}
@@ -66,7 +66,7 @@ func labelVerticalAlignOffset(label *ui.Label) float32 {
 }
 
 func setLabelVerticalAlign(label *ui.Label, align float32, shifted bool, value string) {
-	label.SetBaseline(rendering.FontBaselineTop)
+	label.SetBaseline(rendering.FontBaselineLineBox)
 	alignOffset := float32(0)
 	if parent := label.Base().Entity().Parent; parent != nil {
 		parentLayout := ui.FirstOnEntity(parent).Layout()
@@ -90,7 +90,7 @@ func setLabelVerticalAlign(label *ui.Label, align float32, shifted bool, value s
 }
 
 // auto|baseline|bottom|middle|sub|super|text-bottom|text-top|top|initial|inherit
-func (p VerticalAlign) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
+func (p VerticalAlign) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) != 1 {
 		return fmt.Errorf("expected exactly 1 value but got %d", len(values))
 	}

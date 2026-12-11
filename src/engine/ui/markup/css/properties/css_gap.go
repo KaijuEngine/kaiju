@@ -7,28 +7,38 @@
 package properties
 
 import (
+	"fmt"
+
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/helpers"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p Gap) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
-	if len(values) == 0 || values[0].Str == "initial" || values[0].Str == "inherit" {
-		return nil
+func setGap(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host, axis int) error {
+	if len(values) != 1 {
+		return fmt.Errorf("gap longhand requires one value")
 	}
-
-	gapX := float32(8)
-	gapY := float32(8)
-	if len(values) > 0 {
-		gapY = helpers.NumFromLength(values[0].Str, host.Window) // row-gap
-		if len(values) > 1 {
-			gapX = helpers.NumFromLength(values[1].Str, host.Window) // column-gap
-		} else {
-			gapX = gapY
+	var gap float32
+	switch values.Keyword() {
+	case "normal", "initial", "unset":
+	case "inherit":
+		if parent := elm.Parent.Value(); parent != nil && parent.UIPanel != nil {
+			gap = parent.UIPanel.GridGap()[axis]
 		}
+	default:
+		n, err := values[0].ResolveLength(cssLengthContext(elm, host, panel.Base().Layout().ContentSize()[axis]))
+		if err != nil {
+			return err
+		}
+		gap = max(0, n)
 	}
-	panel.SetGridGap(gapX, gapY)
+	current := panel.GridGap()
+	current[axis] = gap
+	panel.SetGridGap(current.X(), current.Y())
 	return nil
+}
+
+func (p Gap) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
+	return applyShorthand(p.Key(), panel, elm, values, host)
 }

@@ -26,12 +26,19 @@ layout(location = 11) out vec4 fragUvs;
 layout(location = 12) out vec4 fragOutlineColor;
 layout(location = 13) out vec2 fragOutlineSize;
 
+#ifdef CSS_PAINT
+layout(location=14) out vec2 paintPoint;
+#endif
+
 void main() {
 	vec4 vPos = model * vec4(Position, 1.0);
 	float outlineOutset = max(0.0, outlineSize.x + outlineSize.y);
 	vPos.xy += sign(Position.xy) * outlineOutset;
-	vPos.x = round(vPos.x);
-	vPos.y = round(vPos.y);
+#ifdef CSS_PAINT
+	paintPoint = vPos.xy;
+#else
+	vPos.xy = round(vPos.xy);
+#endif
 	gl_Position = uiProjection * uiView * vPos;
 	vec2 uv = UV0;
 	float v = (1.0 - uvs.w) - uvs.y;

@@ -11,12 +11,14 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p TableLayout) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
-	problems := []error{errors.New("TableLayout not implemented")}
-
-	return problems[0]
+func (p TableLayout) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
+	if len(values) != 1 || (values[0].Str != "auto" && values[0].Str != "fixed") {
+		return errors.New("invalid table-layout")
+	}
+	panel.SetTableFixed(values[0].Str == "fixed")
+	return nil
 }

@@ -14,9 +14,6 @@ import (
 	"kaijuengine.com/rendering/vulkan_const"
 )
 
-// #include "kaiju_vulkan.h"
-import "C"
-
 // Max bounds of uint32 and uint64,
 // declared as var so type would get checked.
 var (
@@ -98,4 +95,22 @@ func (cv *ClearValue) SetDepthStencil(depth float32, stencil uint32) {
 // SurfaceFromPointer casts a pointer to a Vulkan surface into a Surface.
 func SurfaceFromPointer(surface uintptr) Surface {
 	return *(*Surface)(unsafe.Pointer(surface))
+}
+
+func namesArray(names []string) **Char {
+	if len(names) == 0 {
+		return nil
+	}
+	ptrs := make([]*Char, len(names))
+	for i := range names {
+		ptrs[i] = stringPtr(&names[i])
+	}
+	return &ptrs[0]
+}
+
+func stringPtr(s *string) *Char {
+	if s == nil {
+		return nil
+	}
+	return &append([]byte(*s), 0)[0]
 }

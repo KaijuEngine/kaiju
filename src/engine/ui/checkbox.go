@@ -6,7 +6,7 @@
 
 package ui
 
-import "kaijuengine.com/rendering/textures"
+import ()
 
 const (
 	inputAtlas       = "input_atlas.png"
@@ -38,6 +38,7 @@ type checkboxData struct {
 	panelData
 	label     *Label
 	isChecked bool
+	radio     bool
 }
 
 func (c *checkboxData) innerPanelData() *panelData { return &c.panelData }
@@ -57,8 +58,7 @@ func (cb *Checkbox) Init() {
 	base := cb.Base()
 	p := base.ToPanel()
 	host := p.man.Value().Host
-	tc := host.TextureCache()
-	tex, _ := tc.Texture(inputAtlas, textures.TextureFilterLinear)
+	tex := controlTexture(host, inputAtlas)
 	p.Init(tex, ElementTypeCheckbox)
 	p.shaderData.Size2D.SetZ(checkTexSize)
 	p.shaderData.Size2D.SetW(checkTexSize)
@@ -132,8 +132,12 @@ func (cb *Checkbox) onClick() {
 		return
 	}
 	data := cb.CheckboxData()
-	cb.SetChecked(!data.isChecked)
+	if !data.radio || !data.isChecked {
+		cb.SetChecked(!data.isChecked)
+	}
 }
+
+func (cb *Checkbox) SetRadio(radio bool) { cb.CheckboxData().radio = radio }
 
 func (cb *Checkbox) SetCheckedWithoutEvent(isChecked bool) {
 	data := cb.CheckboxData()

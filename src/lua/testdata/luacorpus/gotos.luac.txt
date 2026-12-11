@@ -1,0 +1,43 @@
+
+main <gotos.lua:0,0> (27 instructions at 0000023edab894c0)
+0+ params, 13 slots, 1 upvalue, 7 locals, 2 constants, 0 functions
+	1	[1]	VARARGPREP	0
+	2	[3]	LOADI    	0 0
+	3	[5]	ADDI     	0 0 1
+	4	[5]	MMBINI   	0 1 6 0	; __add
+	5	[6]	LTI      	0 3 0
+	6	[6]	JMP      	2	; to 9
+	7	[6]	JMP      	-5	; to 3
+	8	[6]	CLOSE    	0
+	9	[7]	BANDK    	1 0 0	; 15
+	10	[7]	MMBINK   	0 0 13 0	; __band 15
+	11	[8]	BORK     	2 0 0	; 15
+	12	[8]	MMBINK   	0 0 14 0	; __bor 15
+	13	[9]	BXORK    	3 0 1	; 3
+	14	[9]	MMBINK   	0 1 15 0	; __bxor 3
+	15	[10]	SHRI     	4 0 -2
+	16	[10]	MMBINI   	0 2 16 0	; __shl
+	17	[11]	SHRI     	5 0 1
+	18	[11]	MMBINI   	0 1 17 0	; __shr
+	19	[12]	BNOT     	6 0
+	20	[13]	MOVE     	7 1
+	21	[13]	MOVE     	8 2
+	22	[13]	MOVE     	9 3
+	23	[13]	MOVE     	10 4
+	24	[13]	MOVE     	11 5
+	25	[13]	MOVE     	12 6
+	26	[13]	RETURN   	7 7 1	; 6 out
+	27	[13]	RETURN   	7 1 1	; 0 out
+constants (2) for 0000023edab894c0:
+	0	I	15
+	1	I	3
+locals (7) for 0000023edab894c0:
+	0	i	3	28
+	1	a	11	28
+	2	b	13	28
+	3	c	15	28
+	4	d	17	28
+	5	e	19	28
+	6	f	20	28
+upvalues (1) for 0000023edab894c0:
+	0	_ENV	1	0

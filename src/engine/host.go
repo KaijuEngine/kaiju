@@ -73,51 +73,52 @@ func (c *hostCameras) NewFrame() {
 // global state. You can have multiple hosts in a program to isolate things like
 // windows and game state.
 type Host struct {
-	name              string
-	game              any
-	destroyedEntities []*Entity
-	entitiesById      map[EntityId]*Entity
-	lighting          lighting.LightingInformation
-	timeRunner        []timeRun
-	frameRunner       []frameRun
-	preRenderRunner   []func()
-	postRenderRunner  []afterRenderRun
-	plugins           []*plugins.LuaVM
-	Window            *windowing.Window
-	LogStream         *logging.LogStream
-	workGroup         concurrent.WorkGroup
-	threads           concurrent.Threads
-	updateThreads     concurrent.Threads
-	uiThreads         concurrent.Threads
-	Cameras           hostCameras
-	collisionManager  collision_system.Manager
-	audio             *audio.Audio
-	shaderCache       rendering.ShaderCache
-	textureCache      rendering.TextureCache
-	meshCache         rendering.MeshCache
-	fontCache         rendering.FontCache
-	materialCache     rendering.MaterialCache
-	Drawings          rendering.Drawings
-	RenderTargets     rendering.RenderTargetManager
-	RenderViews       rendering.RenderViewManager
-	Localization      localization.Localization
-	frame             FrameId
-	frameTime         float64
-	Closing           bool
-	UIUpdater         Updater
-	UILateUpdater     Updater
-	Updater           Updater
-	LateUpdater       Updater
-	assetDatabase     assets.Database
-	physics           StagePhysics
-	OnClose           events.Event
-	CloseSignal       chan struct{}
-	frameRateLimit    *time.Ticker
-	runnerMutex       sync.Mutex
-	renderConfigMutex sync.RWMutex
-	swapChainClear    matrix.Color
-	hasSwapChainClear bool
-	renderThread      *RenderThread
+	name                        string
+	game                        any
+	destroyedEntities           []*Entity
+	entitiesById                map[EntityId]*Entity
+	lighting                    lighting.LightingInformation
+	timeRunner                  []timeRun
+	frameRunner                 []frameRun
+	preRenderRunner             []func()
+	afterUIRunner, afterUICalls []func()
+	postRenderRunner            []afterRenderRun
+	plugins                     []*plugins.LuaVM
+	Window                      *windowing.Window
+	LogStream                   *logging.LogStream
+	workGroup                   concurrent.WorkGroup
+	threads                     concurrent.Threads
+	updateThreads               concurrent.Threads
+	uiThreads                   concurrent.Threads
+	Cameras                     hostCameras
+	collisionManager            collision_system.Manager
+	audio                       *audio.Audio
+	shaderCache                 rendering.ShaderCache
+	textureCache                rendering.TextureCache
+	meshCache                   rendering.MeshCache
+	fontCache                   rendering.FontCache
+	materialCache               rendering.MaterialCache
+	Drawings                    rendering.Drawings
+	RenderTargets               rendering.RenderTargetManager
+	RenderViews                 rendering.RenderViewManager
+	Localization                localization.Localization
+	frame                       FrameId
+	frameTime                   float64
+	Closing                     bool
+	UIUpdater                   Updater
+	UILateUpdater               Updater
+	Updater                     Updater
+	LateUpdater                 Updater
+	assetDatabase               assets.Database
+	physics                     StagePhysics
+	OnClose                     events.Event
+	CloseSignal                 chan struct{}
+	frameRateLimit              *time.Ticker
+	runnerMutex                 sync.Mutex
+	renderConfigMutex           sync.RWMutex
+	swapChainClear              matrix.Color
+	hasSwapChainClear           bool
+	renderThread                *RenderThread
 }
 
 // NewHost creates a new host with the given name and log stream. The log stream
@@ -257,9 +258,14 @@ func (host *Host) InitializeRenderer() error {
 	return nil
 }
 
-func (host *Host) InitializeAudio() (err error) {
-	host.audio, err = audio.New()
-	return err
+func (host *Host) InitializeAudio() error {
+	device, err := audio.New()
+	if err != nil {
+		return err
+	}
+	host.audio.Close()
+	host.audio = device
+	return nil
 }
 
 // WorkGroup returns the work group for this instance of host
@@ -429,11 +435,12 @@ func (host *Host) Update(deltaTime float64) {
 	host.runTimeCallbacks()
 	host.UIUpdater.Update(deltaTime)
 	host.UILateUpdater.Update(deltaTime)
+	host.flushAfterUI()
 	tweening.Update(deltaTime)
 	host.Updater.Update(deltaTime)
 	if !build.Editor {
 		if host.physics.IsActive() {
-			host.physics.Update(host.WorkGroup(), &host.threads, deltaTime)
+			host.physics.Update(deltaTime)
 		}
 	}
 	host.LateUpdater.Update(deltaTime)
@@ -561,6 +568,7 @@ func (host *Host) RunAfterTime(wait time.Duration, call func()) {
 func (host *Host) Teardown() {
 	host.OnClose.Execute()
 	host.processDestroyedEntities()
+	host.physics.Destroy()
 	host.UIUpdater.Destroy()
 	host.UILateUpdater.Destroy()
 	host.Updater.Destroy()
@@ -577,6 +585,7 @@ func (host *Host) Teardown() {
 		host.plugins[i].Close()
 	}
 	host.plugins = nil
+	host.audio.Close()
 	host.assetDatabase.Close()
 	host.Window.Destroy()
 	host.threads.Stop()
@@ -714,4 +723,29 @@ func (host *Host) applySwapChainClearColorToRenderer() {
 		return
 	}
 	host.Window.GpuInstance.PrimaryDevice().SetSwapChainClearColor(color)
+}
+
+func (host *Host) RunAfterUI(call func()) {
+	if call == nil {
+		return
+	}
+	host.runnerMutex.Lock()
+	host.afterUIRunner = append(host.afterUIRunner, call)
+	host.runnerMutex.Unlock()
+}
+
+func (host *Host) flushAfterUI() {
+	host.runnerMutex.Lock()
+	host.afterUICalls, host.afterUIRunner = host.afterUIRunner, host.afterUICalls[:0]
+	host.runnerMutex.Unlock()
+	for _, call := range host.afterUICalls {
+		call()
+	}
+	clear(host.afterUICalls)
+	host.afterUICalls = host.afterUICalls[:0]
+}
+
+// HasRenderer reports whether the host has initialized its GPU resources.
+func (host *Host) HasRenderer() bool {
+	return host != nil && host.Window != nil && host.Window.GpuInstance != nil && host.Window.GpuInstance.IsValid()
 }

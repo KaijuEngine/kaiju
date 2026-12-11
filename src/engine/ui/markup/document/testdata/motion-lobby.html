@@ -1,0 +1,269 @@
+<html>
+<head>
+    <title>Adventure Lobby</title>
+    <style>
+        /* The lobby screens overlay the loaded world (the backdrop).
+           Each panel is a fixed-size card centered with the dialog.html
+           calc pattern (offset calc percentages are reliable; margin
+           percentages are not). Colors are opaque rgb() â€” label glyph
+           draws resolve to opaque font materials, so an rgba() tint
+           renders dark. */
+        .lobbyPanel {
+            position: absolute;
+            left: calc(50% - 240px);
+            top: calc(50% - 190px);
+            width: 480px;
+            height: 380px;
+            box-sizing: border-box;
+            background-color: rgb(12, 14, 18);
+            border: 1px solid #FDE897;
+            border-radius: 8px;
+            display: none;
+        }
+        .lobbyTitle {
+            position: absolute;
+            left: 24px;
+            top: 16px;
+            font-size: 28px;
+            color: rgb(228, 230, 236);
+        }
+        @keyframes menu-appear {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        #menuPanel { animation: menu-appear 180ms ease-out; }
+        .lobbyButton {
+            transition: background-color 140ms ease-out;
+            position: absolute;
+            height: 44px;
+            box-sizing: border-box;
+            background-color: rgb(24, 28, 34);
+            border: 1px solid rgb(150, 150, 150);
+            border-radius: 6px;
+            font-size: 22px;
+            color: rgb(228, 230, 236);
+            text-align: center;
+            /* Vertical centering: the label fills the button's content box,
+               so top padding drops the glyphs to the middle (the dialog
+               option-row pattern). 44px - ~28px glyph height â‰ˆ 8px. */
+            padding: 8px 0 0 0;
+        }
+        .lobbyButton:hover, .lobbyButtonHover {
+            background-color: rgb(36, 40, 48);
+            border-color: rgb(220, 220, 220);
+        }
+        .lobbyButton:disabled {
+            background-color: rgb(24, 28, 34);
+            border-color: rgb(70, 70, 70);
+            color: rgb(110, 110, 110);
+        }
+        .lobbyInput {
+            position: absolute;
+            height: 40px;
+            font-size: 20px;
+            /* Do NOT override the text color per-field: the engine default
+               stylesheet renders text inputs white-on-dark (#151515), and a
+               dark color here paints typed text invisible on that
+               background (the placeholder survives â€” SetFGColor derives it
+               as a mix toward the inverted color). These two lines just
+               extend that same engine theme to the number input, which the
+               input[type="text"] default selector skips. */
+            color: white;
+            background-color: #151515;
+        }
+        .lobbyLabel {
+            position: absolute;
+            font-size: 20px;
+            color: rgb(228, 230, 236);
+        }
+        #menuMessage {
+            left: 24px;
+            top: 334px;
+            width: 432px;
+            font-size: 18px;
+        }
+        .lobbyError {
+            color: rgb(230, 120, 120);
+        }
+        /* Menu screen */
+        #worldLabel { left: 24px; top: 68px; }
+        #hostName { left: 100px; top: 60px; width: 356px; }
+        #btnOffline { left: 24px; top: 114px; width: 210px; }
+        #btnMenuVideo { left: 250px; top: 114px; width: 206px; }
+        #btnHost { left: 24px; top: 168px; width: 210px; }
+        #hostPort { left: 250px; top: 170px; width: 206px; }
+        #btnJoin { left: 24px; top: 222px; width: 210px; }
+        #joinAddr { left: 250px; top: 224px; width: 206px; }
+        #btnBrowse { left: 24px; top: 276px; width: 210px; }
+        #btnResetWorld { left: 250px; top: 276px; width: 206px; color: rgb(243, 176, 157); }
+        /* Session lobby screen (Task 6) */
+        #lobbyRole { left: 24px; top: 60px; }
+        .rosterRow {
+            position: absolute;
+            left: 24px;
+            width: 432px;
+            height: 34px;
+            box-sizing: border-box;
+            background-color: rgb(24, 28, 34);
+            border: 1px solid rgb(90, 90, 90);
+            border-radius: 4px;
+            font-size: 18px;
+            color: rgb(228, 230, 236);
+            padding: 4px 12px 0 12px;
+            display: none;
+        }
+        /* Spans (the dialogOption pattern) so requiredLabel resolves the
+           row's text directly; top is set per row here. */
+        #rosterRow0 { top: 96px; }
+        #rosterRow1 { top: 132px; }
+        #rosterRow2 { top: 168px; }
+        #rosterRow3 { top: 204px; }
+        #btnReady { left: 24px; top: 262px; width: 210px; }
+        #btnStart { left: 24px; top: 262px; width: 210px; }
+        #btnLeaveLobby { left: 250px; top: 262px; width: 206px; }
+        /* Disconnect screen (Task 6) */
+        #disconnectText { left: 24px; top: 80px; width: 432px; font-size: 22px; }
+        #btnReconnect { left: 24px; top: 200px; width: 432px; }
+        #btnBackToMenu { left: 24px; top: 262px; width: 432px; }
+        /* In-game pause screen (Task 6) */
+        #pausePanel { height: 248px; top: calc(50% - 124px); }
+        #btnResume { left: 24px; top: 68px; width: 432px; }
+        #btnPauseVideo { left: 24px; top: 122px; width: 432px; }
+        #btnLeaveGame { left: 24px; top: 180px; width: 432px; }
+        /* Video settings */
+        #textureLabel { left: 24px; top: 78px; }
+        #giLabel { left: 24px; top: 132px; }
+        .videoValue { left: 234px; width: 222px; font-size: 19px; text-align: left; padding: 0 14px; }
+        .videoNext { position: absolute; right: 12px; top: 7px; font-size: 22px; pointer-events: none; }
+        .videoValue:disabled .videoNext { display: none; }
+        #videoQuality { top: 68px; }
+        #videoGI { top: 122px; }
+        #videoPanel { height: 568px; top: calc(50% - 284px); }
+        #mistLabel { left: 24px; top: 186px; }
+        #videoMist { top: 176px; }
+        #scaleLabel { left: 24px; top: 240px; }
+        #videoScale { top: 230px; }
+        #aaLabel { left: 24px; top: 294px; }
+        #videoAA { top: 284px; }
+        #reflectionsLabel { left: 24px; top: 348px; }
+        #videoReflections { top: 338px; }
+        #terrainLabel { left: 24px; top: 402px; }
+        #videoTerrain { top: 392px; }
+        #groundCoverLabel { left: 24px; top: 456px; }
+        #videoGroundCover { top: 446px; }
+        #btnVideoBack { left: 24px; top: 504px; width: 120px; padding-left: 14px; }
+        /* Server browser screen (phase 6) */
+        #browserStatus { left: 24px; top: 60px; }
+        .browserRow {
+            position: absolute;
+            left: 24px;
+            width: 432px;
+            height: 30px;
+            box-sizing: border-box;
+            background-color: rgb(24, 28, 34);
+            border: 1px solid rgb(90, 90, 90);
+            border-radius: 4px;
+            font-size: 16px;
+            color: rgb(228, 230, 236);
+            padding: 3px 12px 0 12px;
+            display: none;
+        }
+        .browserRowHover {
+            background-color: rgb(36, 40, 48);
+            border-color: rgb(220, 220, 220);
+        }
+        #browserRow0 { top: 88px; }
+        #browserRow1 { top: 120px; }
+        #browserRow2 { top: 152px; }
+        #browserRow3 { top: 184px; }
+        #browserRow4 { top: 216px; }
+        #browserRow5 { top: 248px; }
+        #btnBrowseRefresh { left: 24px; top: 300px; width: 210px; }
+        #btnBrowserBack { left: 250px; top: 300px; width: 206px; }
+    </style>
+</head>
+<body>
+    <div id="menuPanel" class="lobbyPanel">
+        <span class="lobbyTitle">Adventure</span>
+        <!-- Button text lives DIRECTLY in the div (no child span): the
+             element's own label spans the full button width, so
+             text-align: center centers it. A nested <span> is a
+             fit-content box exactly as wide as its text â€” centering
+             inside it is a no-op and the text hugs the left edge. -->
+        <span id="worldLabel" class="lobbyLabel">World</span>
+        <input type="text" id="hostName" class="lobbyInput" placeholder="World name (offline or hosted)" />
+        <div id="btnOffline" class="lobbyButton">Play Offline</div>
+        <div id="btnMenuVideo" class="lobbyButton">Video Settings</div>
+        <div id="btnHost" class="lobbyButton">Host Session</div>
+        <input type="number" id="hostPort" class="lobbyInput" value="27015" />
+        <div id="btnJoin" class="lobbyButton">Join</div>
+        <input type="text" id="joinAddr" class="lobbyInput" placeholder="127.0.0.1:27015" />
+        <div id="btnBrowse" class="lobbyButton">Browse Sessions</div>
+        <div id="btnResetWorld" class="lobbyButton">Reset Game State</div>
+        <span id="menuMessage" class="lobbyLabel">.</span>
+    </div>
+    <div id="lobbyPanel" class="lobbyPanel">
+        <span class="lobbyTitle">Session Lobby</span>
+        <span id="lobbyRole" class="lobbyLabel">Waiting in lobby...</span>
+        <span class="rosterRow" id="rosterRow0">Player 1</span>
+        <span class="rosterRow" id="rosterRow1">Player 2</span>
+        <span class="rosterRow" id="rosterRow2">Player 3</span>
+        <span class="rosterRow" id="rosterRow3">Player 4</span>
+        <div id="btnReady" class="lobbyButton">Ready</div>
+        <div id="btnStart" class="lobbyButton">Start</div>
+        <div id="btnLeaveLobby" class="lobbyButton">Leave</div>
+    </div>
+    <div id="disconnectPanel" class="lobbyPanel">
+        <span class="lobbyTitle">Disconnected</span>
+        <span id="disconnectText" class="lobbyLabel">Lost connection to the session.</span>
+        <div id="btnReconnect" class="lobbyButton" style="display: none">Reconnect</div>
+        <div id="btnBackToMenu" class="lobbyButton">Return to Menu</div>
+    </div>
+    <div id="pausePanel" class="lobbyPanel">
+        <span class="lobbyTitle">Paused</span>
+        <div id="btnResume" class="lobbyButton">Resume</div>
+        <div id="btnPauseVideo" class="lobbyButton">Video Settings</div>
+        <div id="btnLeaveGame" class="lobbyButton">Leave to Menu</div>
+    </div>
+    <div id="videoPanel" class="lobbyPanel">
+        <span class="lobbyTitle">Video Settings</span>
+        <label id="textureLabel" class="lobbyLabel" for="videoQuality">Texture Quality</label>
+        <button id="videoQuality" class="lobbyButton videoValue" type="button" disabled>Unavailable<span class="videoNext" aria-hidden="true">â€º</span></button>
+        <label id="giLabel" class="lobbyLabel" for="videoGI">Global Illumination</label>
+        <button id="videoGI" class="lobbyButton videoValue" type="button" disabled>Unavailable<span class="videoNext" aria-hidden="true">â€º</span></button>
+        <label id="mistLabel" class="lobbyLabel" for="videoMist">Mist &amp; Light Shafts</label>
+        <button id="videoMist" class="lobbyButton videoValue" type="button" disabled>Auto<span class="videoNext" aria-hidden="true">â€º</span></button>
+        <label id="scaleLabel" class="lobbyLabel" for="videoScale">3D Render Scale</label>
+        <button id="videoScale" class="lobbyButton videoValue" type="button" disabled>100%<span class="videoNext" aria-hidden="true">â€º</span></button>
+        <label id="aaLabel" class="lobbyLabel" for="videoAA">Anti-Aliasing</label>
+        <button id="videoAA" class="lobbyButton videoValue" type="button" disabled>TAA<span class="videoNext" aria-hidden="true">â€º</span></button>
+        <label id="reflectionsLabel" class="lobbyLabel" for="videoReflections">Puddle Reflections</label>
+        <button id="videoReflections" class="lobbyButton videoValue" type="button" disabled>Detailed<span class="videoNext" aria-hidden="true">â€º</span></button>
+        <label id="terrainLabel" class="lobbyLabel" for="videoTerrain">Terrain Distance</label>
+        <button id="videoTerrain" class="lobbyButton videoValue" type="button" disabled>Medium<span class="videoNext" aria-hidden="true">â€º</span></button>
+        <label id="groundCoverLabel" class="lobbyLabel" for="videoGroundCover">Ground Cover</label>
+        <button id="videoGroundCover" class="lobbyButton videoValue" type="button" disabled>High<span class="videoNext" aria-hidden="true">â€º</span></button>
+        <div id="btnVideoBack" class="lobbyButton">Back</div>
+    </div>
+    <div id="browserPanel" class="lobbyPanel">
+        <span class="lobbyTitle">Sessions</span>
+        <span id="browserStatus" class="lobbyLabel">Searching...</span>
+        <span class="browserRow" id="browserRow0">.</span>
+        <span class="browserRow" id="browserRow1">.</span>
+        <span class="browserRow" id="browserRow2">.</span>
+        <span class="browserRow" id="browserRow3">.</span>
+        <span class="browserRow" id="browserRow4">.</span>
+        <span class="browserRow" id="browserRow5">.</span>
+        <div id="btnBrowseRefresh" class="lobbyButton">Refresh</div>
+        <div id="btnBrowserBack" class="lobbyButton">Back</div>
+    </div>
+    <script type="text/lua">
+        local menu = document:getElementById("menuPanel")
+        menu:addEventListener("animationend", function(event)
+            if event.animationName == "menu-appear" then
+                menu:setAttribute("data-entrance", "complete")
+            end
+        end)
+    </script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>CSS motion samples</title>
+<style>
+@font-face { font-family: OpenSans-Regular; src: url("../../integration_testing/html/fonts/OpenSans-Regular.ttf"); }
+html, body { margin: 0; width: 100%; height: 100%; background-color: #18202b; color: white; font-family: OpenSans-Regular; line-height: 24px; }
+#stage { position: relative; width: 100%; height: 280px; }
+#clip { position: absolute; left: 72px; top: 40px; width: 160px; height: 80px; overflow: hidden;
+  background-color: #33516c; transform: translateX(8px); animation-composition: add; transform-origin: left top; animation: shear 1s linear(0, 1 50%, 1) both; }
+@keyframes shear { from { transform: skewX(0deg); transform-origin: left top; } to { transform: skewX(45deg); transform-origin: right top; } }
+#label { position: absolute; top: 6px; left: 8px; font-size: 16px; }
+#check { appearance: none; font-family: OpenSans-Regular; font-size: 16px; line-height: 24px; position: absolute; left: -12px; top: 46px; width: 55px; height: 28px; margin: 0; padding: 0; border: 0 solid transparent; background-color: #f3bc57; }
+#check:checked { background-color: #51cdab; }
+#size { position: absolute; inset: 150px 10% auto 10%; height: 48px; display: flex;
+  border: 2px solid #59ccad; background-color: #2e4157; align-items: center;
+  animation: geometry 1s linear both; }
+#size span { width: 32px; height: 12px; background-color: #a2bbce; }
+@keyframes geometry {
+  from { left: 10%; gap: 4px; border-radius: 0; border-width: 2px; font-size: small; }
+  to { left: calc(30% + 10px); gap: 20px; border-radius: 24px / 12px; border-width: 6px; font-size: large; }
+}
+#presence { position: absolute; left: 80px; top: 225px; width: 136px; height: 28px;
+  display: block; background-color: #59ccad; opacity: 1;
+  transition: opacity 1s linear, display 1s allow-discrete;
+  @starting-style { opacity: 0; }
+}
+#presence.closed { opacity: 0; display: none; }
+</style></head><body><div id="stage">
+<div id="clip"><span id="label">Skew and clip</span><input type="checkbox" id="check"></div>
+<div id="size"><span></span><span id="item"></span></div><div id="presence"></div>
+</div></body></html>

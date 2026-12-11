@@ -122,7 +122,6 @@ func (s QueuedCommandSubmitter) submit(options queuedCommandSubmitOptions) bool 
 			return false
 		}
 	}
-	s.device.Painter.writtenCommands = s.device.Painter.writtenCommands[:0]
 	return true
 }
 

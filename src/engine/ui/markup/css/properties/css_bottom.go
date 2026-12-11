@@ -8,18 +8,15 @@ package properties
 
 import (
 	"errors"
-	"strings"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/functions"
-	"kaijuengine.com/engine/ui/markup/css/helpers"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
 // auto|length|initial|inherit
-func (p Bottom) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
+func (p Bottom) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) != 1 {
 		return errors.New("bottom expects 1 value")
 	}
@@ -27,7 +24,7 @@ func (p Bottom) Process(panel *ui.Panel, elm *document.Element, values []rules.P
 	offset := panel.Base().Layout().InnerOffset().Bottom()
 	parent := elm.Parent.Value()
 	height := float32(host.Window.Height())
-	if parent != nil {
+	if parent != nil && parent.UI != nil {
 		parentLayout := parent.UI.Layout()
 		height = parentLayout.PixelSize().Y() - parentLayout.Border().Vertical()
 	}
@@ -42,24 +39,11 @@ func (p Bottom) Process(panel *ui.Panel, elm *document.Element, values []rules.P
 			offset = elm.Parent.Value().UI.Layout().Offset().Y()
 		}
 	default:
-		val := helpers.NumFromLength(values[0].Str, host.Window)
-		if strings.HasSuffix(values[0].Str, "%") {
-			l := panel.Base().Layout()
-			if l.Ui().Entity().IsRoot() {
-				return nil
-			}
-			pLayout := ui.FirstOnEntity(l.Ui().Entity().Parent).Layout()
-			offset = pLayout.PixelSize().Y() * val
-		} else if values[0].IsFunction() {
-			if values[0].Str == "calc" {
-				val := values[0]
-				val.Args = append(val.Args, "height")
-				res, _ := functions.Calc{}.Process(panel, elm, val)
-				offset = helpers.NumFromLength(res, host.Window)
-			}
-		} else {
-			offset = val
+		v, err := values[0].ResolveLength(cssLengthContext(elm, host, height))
+		if err != nil {
+			return err
 		}
+		offset = v
 	}
 
 	selfHeight := layout.PixelSize().Y()

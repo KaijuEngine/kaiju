@@ -9,8 +9,9 @@ package editor_stage_manager
 import (
 	"testing"
 
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/registry/shader_data_registry"
 )
 
 func TestSelectionBoundsUsesWorldBVHCenter(t *testing.T) {
@@ -18,7 +19,7 @@ func TestSelectionBoundsUsesWorldBVHCenter(t *testing.T) {
 
 	entity := newSelectionBoundsTestEntity(
 		matrix.NewVec3(10, 0, -4),
-		graviton.NewAABB(matrix.Vec3Zero(), matrix.NewVec3(1, 1, 1)),
+		geometry.NewAABB(matrix.Vec3Zero(), matrix.NewVec3(1, 1, 1)),
 	)
 	manager := StageManager{selected: []*StageEntity{entity}}
 
@@ -34,7 +35,7 @@ func TestSelectionBoundsPreservesLocalBVHCenterOffset(t *testing.T) {
 
 	entity := newSelectionBoundsTestEntity(
 		matrix.NewVec3(10, 0, 0),
-		graviton.NewAABB(matrix.NewVec3(2, 0, 0), matrix.NewVec3(1, 1, 1)),
+		geometry.NewAABB(matrix.NewVec3(2, 0, 0), matrix.NewVec3(1, 1, 1)),
 	)
 	manager := StageManager{selected: []*StageEntity{entity}}
 
@@ -50,11 +51,11 @@ func TestSelectionBoundsUnionsSelectedWorldBounds(t *testing.T) {
 
 	a := newSelectionBoundsTestEntity(
 		matrix.NewVec3(10, 0, 0),
-		graviton.NewAABB(matrix.Vec3Zero(), matrix.NewVec3(1, 1, 1)),
+		geometry.NewAABB(matrix.Vec3Zero(), matrix.NewVec3(1, 1, 1)),
 	)
 	b := newSelectionBoundsTestEntity(
 		matrix.NewVec3(20, 0, 0),
-		graviton.NewAABB(matrix.Vec3Zero(), matrix.NewVec3(1, 1, 1)),
+		geometry.NewAABB(matrix.Vec3Zero(), matrix.NewVec3(1, 1, 1)),
 	)
 	manager := StageManager{selected: []*StageEntity{a, b}}
 
@@ -69,10 +70,57 @@ func TestSelectionBoundsUnionsSelectedWorldBounds(t *testing.T) {
 	}
 }
 
-func newSelectionBoundsTestEntity(position matrix.Vec3, localBounds graviton.AABB) *StageEntity {
+func TestSelectionOutlineGroupsJoinHierarchiesAndSeparateObjects(t *testing.T) {
+	t.Parallel()
+
+	parent := newSelectionOutlineTestEntity()
+	child := newSelectionOutlineTestEntity()
+	child.SetParent(&parent.Entity)
+	other := newSelectionOutlineTestEntity()
+	manager := StageManager{}
+
+	// Select the child first so the parent selection has to regroup it
+	manager.SelectEntity(child)
+	manager.SelectEntity(parent)
+	manager.SelectEntity(other)
+
+	parentGroup := selectionOutlineGroup(parent)
+	if parentGroup == 0 {
+		t.Fatalf("selected entity should have a nonzero outline group")
+	}
+	if got := selectionOutlineGroup(child); got != parentGroup {
+		t.Fatalf("child outline group = %#x, want parent group %#x", got, parentGroup)
+	}
+	if got := selectionOutlineGroup(other); got == parentGroup || got == 0 {
+		t.Fatalf("separate object outline group = %#x, want a distinct nonzero group", got)
+	}
+
+	manager.DeselectEntity(other)
+	if shader_data_registry.StandardShaderDataFlagsTest(other.StageData.ShaderData,
+		shader_data_registry.ShaderDataStandardFlagOutline) {
+		t.Fatalf("deselected entity should not keep the outline flag")
+	}
+	if got := selectionOutlineGroup(other); got != 0 {
+		t.Fatalf("deselected entity outline group = %#x, want 0", got)
+	}
+}
+
+func newSelectionOutlineTestEntity() *StageEntity {
 	entity := &StageEntity{}
 	entity.Init(nil)
-	entity.StageData.Bvh = graviton.NewBVH([]graviton.HitObject{localBounds}, &entity.Transform, entity)
+	entity.StageData.ShaderData = &shader_data_registry.ShaderDataStandard{}
+	return entity
+}
+
+func selectionOutlineGroup(e *StageEntity) shader_data_registry.StandardShaderDataFlags {
+	return e.StageData.ShaderData.(*shader_data_registry.ShaderDataStandard).Flags &
+		shader_data_registry.ShaderDataStandardOutlineGroupMask
+}
+
+func newSelectionBoundsTestEntity(position matrix.Vec3, localBounds geometry.AABB) *StageEntity {
+	entity := &StageEntity{}
+	entity.Init(nil)
+	entity.StageData.Bvh = geometry.NewBVH([]geometry.HitObject{localBounds}, &entity.Transform, entity)
 	entity.Transform.SetPosition(position)
 	return entity
 }

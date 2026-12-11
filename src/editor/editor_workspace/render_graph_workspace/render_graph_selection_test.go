@@ -148,7 +148,7 @@ func TestRenderGraphSelectionEventSkipsAltInput(t *testing.T) {
 
 func TestRenderGraphBeginBoxSelectionRespectsInputBlocker(t *testing.T) {
 	mouse := hid.NewMouse()
-	mouse.SetPosition(12, 24, 100, 100)
+	mouse.MoveTo(12, 24, 100, 100)
 	graph := renderGraph{
 		host: &engine.Host{
 			Window: &windowing.Window{Mouse: mouse},

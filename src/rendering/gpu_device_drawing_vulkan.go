@@ -7,8 +7,11 @@
 package rendering
 
 import (
+	"cmp"
 	"log/slog"
+	"math"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"unsafe"
@@ -82,13 +85,17 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		}
 	}
 	renderPass.beginNextSubpass(g.Painter.currentFrame, ext, clears)
-	for i := range drawings {
-		d := &drawings[i]
-		if doDrawings[i] {
-			shader := viewMaterials[i].Shader
-			s := &shader.RenderId
-			g.renderEach(renderPass.activeSecondaryCommand().buffer,
-				s.graphicsPipeline, s.pipelineLayout, d.instanceGroups, shader, d.pushConstantData, view, layerMask)
+	if renderPass.construction.Name == "ui_css" {
+		g.renderOrderedUI(renderPass.activeSecondaryCommand().buffer, drawings, viewMaterials, doDrawings, view, layerMask, ext)
+	} else {
+		for i := range drawings {
+			d := &drawings[i]
+			if doDrawings[i] {
+				shader := viewMaterials[i].Shader
+				s := &shader.RenderId
+				g.renderEach(renderPass.activeSecondaryCommand().buffer,
+					s.graphicsPipeline, s.pipelineLayout, d.instanceGroups, shader, d.pushConstantData, view, layerMask)
+			}
 		}
 	}
 	renderPass.ExecuteSecondaryCommands()
@@ -131,48 +138,47 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	g.Painter.forceQueueCommand(*renderPass.activePrimaryCommand(), renderPass.IsShadowPass())
 }
 
+func colorBlitRegion(src *TextureId, dstWidth, dstHeight int32) (vk.ImageBlit, bool) {
+	if src.Width <= 0 || src.Height <= 0 || dstWidth <= 0 || dstHeight <= 0 {
+		return vk.ImageBlit{}, false
+	}
+	layers := vk.ImageSubresourceLayers{
+		AspectMask: vk.ImageAspectFlags(vulkan_const.ImageAspectColorBit),
+		LayerCount: 1,
+	}
+	region := vk.ImageBlit{SrcSubresource: layers, DstSubresource: layers}
+	region.SrcOffsets[1] = vk.Offset3D{X: int32(src.Width), Y: int32(src.Height), Z: 1}
+	region.DstOffsets[1] = vk.Offset3D{X: dstWidth, Y: dstHeight, Z: 1}
+	return region, true
+}
+
 func (g *GPUDevice) blitTargetsImpl(passes []*RenderPass) {
 	defer tracing.NewRegion("GPUDevice.blitTargetsImpl").End()
+	frame := g.Painter.currentFrame
+	idxSF := g.Painter.imageIndex[frame]
+	swapChain := &g.LogicalDevice.SwapChain
+	if !swapChain.IsValid() || idxSF >= uint32(len(swapChain.Images)) || !swapChain.Images[idxSF].IsValid() {
+		return
+	}
 	combined := g.prepCombinedTargets(passes)
 	img := g.combineTargets(combined, RenderViewFrame{})
 	if img == nil {
 		return
 	}
-	cmd := &g.Painter.blitCmds[g.Painter.currentFrame]
+	cmd := &g.Painter.blitCmds[frame]
 	cmd.Begin()
 	defer cmd.End()
 	g.Painter.forceQueueCommand(*cmd, false)
 	defer g.cleanupCombined(cmd, combined)
 
-	frame := g.Painter.currentFrame
-	idxSF := g.Painter.imageIndex[frame]
-	swapChain := &g.LogicalDevice.SwapChain
-	if !swapChain.IsValid() || idxSF >= uint32(len(swapChain.Images)) {
-		return
-	}
-	extentWidth := swapChain.Extent.Width()
-	extentHeight := swapChain.Extent.Height()
-	if extentWidth == 0 || extentHeight == 0 || img.Width == 0 || img.Height == 0 {
+	region, ok := colorBlitRegion(img, swapChain.Extent.Width(), swapChain.Extent.Height())
+	if !ok || !img.IsValid() {
 		return
 	}
 
 	g.TransitionImageLayout(&swapChain.Images[idxSF],
 		gpu_types.ImageLayoutTransferDstOptimal, gpu_types.ImageAspectColorBit,
 		gpu_types.AccessTransferWriteBit, cmd)
-	area := matrix.Vec4{0, 0, 1, 1}
-	region := vk.ImageBlit{}
-	region.SrcOffsets[1].X = int32(img.Width)
-	region.SrcOffsets[1].Y = int32(img.Height)
-	region.SrcOffsets[1].Z = 1
-	region.DstOffsets[0].X = int32(matrix.Float(extentWidth) * area[0])
-	region.DstOffsets[0].Y = int32(matrix.Float(extentHeight) * area[1])
-	region.DstOffsets[1].X = int32(matrix.Float(extentWidth) * area[2])
-	region.DstOffsets[1].Y = int32(matrix.Float(extentHeight) * area[3])
-	region.DstOffsets[1].Z = 1
-	region.DstSubresource.AspectMask = vk.ImageAspectFlags(vulkan_const.ImageAspectColorBit)
-	region.DstSubresource.LayerCount = 1
-	region.SrcSubresource.AspectMask = vk.ImageAspectFlags(vulkan_const.ImageAspectColorBit)
-	region.SrcSubresource.LayerCount = 1
 	g.TransitionImageLayout(img, gpu_types.ImageLayoutTransferSrcOptimal,
 		gpu_types.ImageAspectColorBit, gpu_types.AccessTransferReadBit, cmd)
 	vk.CmdBlitImage(cmd.buffer, vk.Image(img.Image.Handle), img.Layout.ToVulkan(),
@@ -195,8 +201,16 @@ func (g *GPUDevice) blitTargetsToRenderTargetImpl(passes []*RenderPass, target *
 		slog.Error("failed to resolve render target color output", "target", target.Name(), "error", err)
 		return
 	}
-	combined := g.prepCombinedTargets(passes)
-	img := g.combineTargets(combined, view)
+	var combined *combinedTargetDrawEntry
+	var img *TextureId
+	if view.Options.UIIsolation && len(passes) == 1 {
+		if color := passes[0].SelectOutputAttachment(g); color != nil {
+			img = &color.TextureId
+		}
+	} else {
+		combined = g.prepCombinedTargets(passes)
+		img = g.combineTargets(combined, view)
+	}
 	if img == nil {
 		return
 	}
@@ -207,20 +221,14 @@ func (g *GPUDevice) blitTargetsToRenderTargetImpl(passes []*RenderPass, target *
 	}
 	defer cmd.End()
 	g.Painter.forceQueueCommand(*cmd, false)
+	defer g.cleanupCombined(cmd, combined)
+	region, ok := colorBlitRegion(img, int32(targetTexture.Width), int32(targetTexture.Height))
+	if !ok || !img.IsValid() || !targetTexture.TextureId.IsValid() {
+		return
+	}
 	g.TransitionImageLayout(&targetTexture.TextureId,
 		gpu_types.ImageLayoutTransferDstOptimal, gpu_types.ImageAspectColorBit,
 		gpu_types.AccessTransferWriteBit, cmd)
-	region := vk.ImageBlit{}
-	region.SrcOffsets[1].X = int32(img.Width)
-	region.SrcOffsets[1].Y = int32(img.Height)
-	region.SrcOffsets[1].Z = 1
-	region.DstOffsets[1].X = int32(targetTexture.Width)
-	region.DstOffsets[1].Y = int32(targetTexture.Height)
-	region.DstOffsets[1].Z = 1
-	region.DstSubresource.AspectMask = vk.ImageAspectFlags(vulkan_const.ImageAspectColorBit)
-	region.DstSubresource.LayerCount = 1
-	region.SrcSubresource.AspectMask = vk.ImageAspectFlags(vulkan_const.ImageAspectColorBit)
-	region.SrcSubresource.LayerCount = 1
 	g.TransitionImageLayout(img, gpu_types.ImageLayoutTransferSrcOptimal,
 		gpu_types.ImageAspectColorBit, gpu_types.AccessTransferReadBit, cmd)
 	vk.CmdBlitImage(cmd.buffer, vk.Image(img.Image.Handle), img.Layout.ToVulkan(),
@@ -230,7 +238,6 @@ func (g *GPUDevice) blitTargetsToRenderTargetImpl(passes []*RenderPass, target *
 		gpu_types.ImageAspectColorBit, gpu_types.AccessColorAttachmentReadBit|gpu_types.AccessColorAttachmentWriteBit, cmd)
 	g.TransitionImageLayout(&targetTexture.TextureId, gpu_types.ImageLayoutShaderReadOnlyOptimal,
 		gpu_types.ImageAspectColorBit, gpu_types.AccessShaderReadBit, cmd)
-	g.cleanupCombined(cmd, combined)
 }
 
 func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawInstanceGroup, lights LightsForRender, shadows []TextureId, view RenderViewFrame, layerMask RenderLayerMask, p *runtime.Pinner) ([]vk.WriteDescriptorSet, bool) {
@@ -309,8 +316,8 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			}
 			if group.MaterialInstance.ReceivesShadows {
 				for j := range MaxLocalLights {
-				sm := &g.Painter.fallbackShadowMap.TextureId
-				smCube := &g.Painter.fallbackCubeShadowMap.TextureId
+					sm := &g.Painter.fallbackShadowMap.TextureId
+					smCube := &g.Painter.fallbackCubeShadowMap.TextureId
 					if len(shadows) > j {
 						if shadows[j].IsValid() {
 							sm = &shadows[j]
@@ -324,7 +331,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			}
 		}
 		signature := descriptorSignatureForDrawGroup(material, group, state, g.Painter.currentFrame,
-			set, globalBuffer, boundBufferInfos, shadowMaps[:], shadowCubeMaps[:])
+			g.descriptorGeneration, set, globalBuffer, boundBufferInfos, shadowMaps[:], shadowCubeMaps[:])
 		shouldDraw = true
 		if !state.descriptorCache.ShouldWrite(g.Painter.currentFrame, signature) {
 			continue
@@ -355,8 +362,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 }
 
 func descriptorSignatureForDrawGroup(material *Material, group *DrawInstanceGroup, state *DrawInstanceViewState, frame int,
-	set gpu_types.DescriptorSet, globalBuffer gpu_types.Buffer, boundBufferInfos []boundBufferInfo, shadowMaps []*TextureId, shadowCubeMaps []*TextureId) DescriptorWriteSignature {
+	descriptorGeneration uint64, set gpu_types.DescriptorSet, globalBuffer gpu_types.Buffer, boundBufferInfos []boundBufferInfo, shadowMaps []*TextureId, shadowCubeMaps []*TextureId) DescriptorWriteSignature {
 	signature := NewDescriptorWriteSignature()
+	signature.AddUint64(descriptorGeneration)
 	signature.AddHandle(set.GpuHandle)
 	signature.AddHandle(globalBuffer.GpuHandle)
 	signature.AddPointer(unsafe.Pointer(material))
@@ -443,6 +451,10 @@ func writePushConstants(s *Shader, cmd vk.CommandBuffer, layout vk.PipelineLayou
 }
 
 func (g *GPUDevice) renderEach(cmd vk.CommandBuffer, pipeline gpu_types.Pipeline, layout gpu_types.PipelineLayout, groups []DrawInstanceGroup, s *Shader, pushConstantData unsafe.Pointer, view RenderViewFrame, layerMask RenderLayerMask) {
+	g.renderInstanceRange(cmd, pipeline, layout, groups, s, pushConstantData, view, layerMask, 0, 0)
+}
+
+func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types.Pipeline, layout gpu_types.PipelineLayout, groups []DrawInstanceGroup, s *Shader, pushConstantData unsafe.Pointer, view RenderViewFrame, layerMask RenderLayerMask, first, count uint32) {
 	defer tracing.NewRegion("Vulkan.renderEach").End()
 	vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointGraphics, vk.Pipeline(pipeline.Handle))
 	writePushConstants(s, cmd, vk.PipelineLayout(layout.Handle), pushConstantData)
@@ -475,12 +487,16 @@ func (g *GPUDevice) renderEach(cmd vk.CommandBuffer, pipeline gpu_types.Pipeline
 					uint32(len(namedBuffers)), &namedBuffers[0], &ibOffsets[0])
 			}
 		}
-		if len(state.lodBatches) == 0 {
+		if count > 0 || len(state.lodBatches) == 0 {
 			meshId := group.Mesh.MeshId
 			vb[0] = vk.Buffer(meshId.vertexBuffer.Handle)
 			vk.CmdBindVertexBuffers(cmd, 0, uint32(len(vb)), &vb[0], &vbOffsets[0])
 			vk.CmdBindIndexBuffer(cmd, vk.Buffer(meshId.indexBuffer.Handle), 0, vulkan_const.IndexTypeUint32)
-			vk.CmdDrawIndexed(cmd, meshId.indexCount, uint32(state.visibleCount), 0, 0, 0)
+			n := count
+			if n == 0 {
+				n = uint32(state.visibleCount)
+			}
+			vk.CmdDrawIndexed(cmd, meshId.indexCount, n, 0, 0, first)
 			continue
 		}
 		for j := range state.lodBatches {
@@ -502,10 +518,11 @@ func (g *GPUDevice) renderEach(cmd vk.CommandBuffer, pipeline gpu_types.Pipeline
 }
 
 type combinedTargetSpec struct {
-	sort     int
-	color    *Texture
-	position *Texture
-	normal   *Texture
+	premultiplied bool
+	sort          int
+	color         *Texture
+	position      *Texture
+	normal        *Texture
 }
 
 func (g *GPUDevice) combinedTargetSpecs(passes []*RenderPass) []combinedTargetSpec {
@@ -530,10 +547,11 @@ func (g *GPUDevice) combinedTargetSpecs(passes []*RenderPass) []combinedTargetSp
 			nTex = blankTex
 		}
 		specs = append(specs, combinedTargetSpec{
-			sort:     passes[i].construction.Sort,
-			color:    tex,
-			position: pTex,
-			normal:   nTex,
+			premultiplied: p.construction.Name == "ui_css",
+			sort:          passes[i].construction.Sort,
+			color:         tex,
+			position:      pTex,
+			normal:        nTex,
 		})
 	}
 	return specs
@@ -611,7 +629,7 @@ func (g *GPUDevice) combineTargets(entry *combinedTargetDrawEntry, view RenderVi
 		mi := draws[0].instanceGroups[i].MaterialInstance
 		for j := range mi.Textures {
 			g.TransitionImageLayout(&mi.Textures[j].TextureId, gpu_types.ImageLayoutShaderReadOnlyOptimal,
-				gpu_types.ImageAspectColorBit, gpu_types.AccessTransferReadBit, cmd)
+				gpu_types.ImageAspectColorBit, gpu_types.AccessShaderReadBit, cmd)
 		}
 	}
 	g.DrawView(combinePass, draws, LightsForRender{}, []TextureId{}, view, RenderLayerAll)
@@ -627,10 +645,123 @@ func (g *GPUDevice) cleanupCombined(cmd *CommandRecorder, entry *combinedTargetD
 	for i := range groups {
 		mi := groups[i].MaterialInstance
 		for j := range mi.Textures {
-			if mi.Textures[j].Access != 0 {
+			// The shared fallback for missing attachments is sampled only.
+			if mi.Textures[j].Key != assets.TextureSquare {
 				g.TransitionImageLayout(&mi.Textures[j].TextureId, gpu_types.ImageLayoutColorAttachmentOptimal,
 					gpu_types.ImageAspectColorBit, gpu_types.AccessColorAttachmentReadBit|gpu_types.AccessColorAttachmentWriteBit, cmd)
 			}
+		}
+	}
+}
+
+type uiDrawRange struct {
+	draw, group int
+	first       uint32
+	placement   UIPaintPlacement
+}
+
+// Sort captured instances, then batch adjacent compatible ranges only. Reusing
+// vertex buffers and descriptors must not change A/B/A painter order.
+func (g *GPUDevice) renderOrderedUI(cmd vk.CommandBuffer, draws []ShaderDraw, materials []*Material, active []bool, view RenderViewFrame, mask RenderLayerMask, extent vk.Extent2D) {
+	var entries []uiDrawRange
+	for i := range draws {
+		if !active[i] {
+			continue
+		}
+		for j := range draws[i].instanceGroups {
+			group := &draws[i].instanceGroups[j]
+			if !group.IsReady() || !group.MatchesLayer(mask) {
+				continue
+			}
+			state := group.viewStateForView(view.Key())
+			for k, p := range state.frameData.uiOrder {
+				entries = append(entries, uiDrawRange{i, j, uint32(k), p})
+			}
+		}
+	}
+	slices.SortStableFunc(entries, func(a, b uiDrawRange) int {
+		if c := cmp.Compare(a.placement.RootZ, b.placement.RootZ); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.placement.Manager, b.placement.Manager); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.placement.Order, b.placement.Order)
+	})
+	for i := 0; i < len(entries); {
+		e := &entries[i]
+		end := i + 1
+		for end < len(entries) {
+			n := &entries[end]
+			if n.draw != e.draw || n.group != e.group || n.first != e.first+uint32(end-i) || n.placement.Axes != e.placement.Axes || !slices.Equal(n.placement.ExtraAxes, e.placement.ExtraAxes) {
+				break
+			}
+			end++
+		}
+		shader := materials[e.draw].Shader
+		groups := draws[e.draw].instanceGroups[e.group : e.group+1]
+		axes := e.placement.Axes
+		draw := func() {
+			g.renderInstanceRange(cmd, shader.RenderId.graphicsPipeline, shader.RenderId.pipelineLayout, groups, shader, unsafe.Pointer(&axes), view, mask, e.first, uint32(end-i))
+		}
+		if len(e.placement.ExtraAxes) == 0 {
+			draw()
+		} else {
+			for rect := range uiClipScissors(extent, e.placement.ExtraAxes) {
+				vk.CmdSetScissor(cmd, 0, 1, &rect)
+				draw()
+			}
+			full := vk.Rect2D{Extent: extent}
+			vk.CmdSetScissor(cmd, 0, 1, &full)
+		}
+		i = end
+	}
+}
+
+// Custom shaders and deeply nested transformed boxes can exceed the available
+// fragment push constants. Intersect their remaining slabs at pixel centers,
+// combining identical adjacent scanlines into one native scissor rectangle.
+func uiClipScissors(extent vk.Extent2D, axes []matrix.Vec4) func(func(vk.Rect2D) bool) {
+	return func(yield func(vk.Rect2D) bool) {
+		var run vk.Rect2D
+		w, h := float64(extent.Width), float64(extent.Height)
+		for row := uint32(0); row < extent.Height; row++ {
+			y := h/2 - float64(row) - 0.5
+			left, right := 0.0, w-1
+			for _, a := range axes {
+				ax := float64(a[0])
+				bias := ax*(0.5-w/2) + float64(a[1])*y + float64(a[2])
+				half := float64(a[3])
+				if ax == 0 {
+					if math.Abs(bias) > half {
+						right = -1
+						break
+					}
+					continue
+				}
+				x0, x1 := (-half-bias)/ax, (half-bias)/ax
+				left = max(left, math.Ceil(min(x0, x1)))
+				right = min(right, math.Floor(max(x0, x1)))
+				if left > right {
+					break
+				}
+			}
+			visible := left <= right
+			if visible && run.Extent.Height != 0 && int32(left) == run.Offset.X && uint32(right-left+1) == run.Extent.Width {
+				run.Extent.Height++
+				continue
+			}
+			if run.Extent.Height != 0 && !yield(run) {
+				return
+			}
+			run = vk.Rect2D{}
+			if visible {
+				run.Offset = vk.Offset2D{X: int32(left), Y: int32(row)}
+				run.Extent = vk.Extent2D{Width: uint32(right - left + 1), Height: 1}
+			}
+		}
+		if run.Extent.Height != 0 {
+			yield(run)
 		}
 	}
 }

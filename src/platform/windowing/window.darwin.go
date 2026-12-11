@@ -2,329 +2,268 @@
 
 package windowing
 
-/******************************************************************************/
-/* window.darwin.go                                                           */
-/******************************************************************************/
-/* MIT License, Copyright (c) 2015-present Brent Farris, (John 4:13-14)       */
-/******************************************************************************/
-
-/*
-#cgo CFLAGS: -x objective-c
-#cgo LDFLAGS: -framework Cocoa -framework CoreGraphics -framework QuartzCore -framework Metal
-#cgo noescape cocoa_screen_resolutions
-#include "cocoa_window.h"
-#include <stdlib.h>
-*/
-import "C"
-
 import (
-	"fmt"
+	"bytes"
 	"image"
-	"image/draw"
+	"image/png"
 	"os"
+	"path/filepath"
+	"strings"
 	"unsafe"
 
+	"kaijuengine.com/platform/dynlib"
 	"kaijuengine.com/platform/hid"
 )
 
-//export goProcessEvents
-func goProcessEvents(goWindow C.uint64_t, events unsafe.Pointer, eventCount C.uint32_t) {
-	goProcessEventsCommon(uint64(goWindow), events, uint32(eventCount))
-}
-
-// Scroll delta is already scaled to match Windows in cocoa_window.m (* 120),
-// so just pass through without additional scaling
-func scaleScrollDelta(delta float32) float32 {
-	return delta
-}
-
 func (w *Window) checkToggleKeyState() map[hid.KeyboardKey]bool {
-	// macOS only has Caps Lock as a toggle key
-	caps := bool(C.cocoa_get_caps_lock_toggle_key_state())
-
-	return map[hid.KeyboardKey]bool{
-		hid.KeyboardKeyCapsLock: caps,
-	}
+	var caps bool
+	onMain(func() { caps = send(class("NSEvent"), "modifierFlags")&(1<<16) != 0 })
+	return map[hid.KeyboardKey]bool{hid.KeyboardKeyCapsLock: caps}
 }
-
-// Lifecycle and eventing
-func (w *Window) createWindow(windowName string, x, y int, _ any) {
-	cTitle := C.CString(windowName)
-	defer C.free(unsafe.Pointer(cTitle))
-
-	w.lookupId = nextLookupId.Add(1)
-	windowLookup.Store(w.lookupId, w)
-
-	// cocoa_create_window sends WINDOW_EVENT_TYPE_SET_HANDLE to set w.handle and w.instance
-	var nsWindow unsafe.Pointer
-	C.cocoa_create_window(cTitle, C.int(x), C.int(y), C.int(w.width), C.int(w.height), &nsWindow, unsafe.Pointer(uintptr(w.lookupId)))
-}
-
-func (w *Window) showWindow() {
-	if w.instance != nil {
-		C.cocoa_show_window(w.instance)
-	}
-}
-
-func (w *Window) poll() {
-	if w.instance != nil {
-		C.cocoa_poll_events(w.instance)
-	}
-}
-
-// Cursor variants (private)
-func (w *Window) cursorStandard() { C.cocoa_cursor_standard() }
-func (w *Window) cursorHand()     { C.cocoa_cursor_standard() /* fallback */ }
-func (w *Window) cursorIbeam()    { C.cocoa_cursor_ibeam() }
-func (w *Window) cursorSizeAll()  { C.cocoa_cursor_size_all() }
-func (w *Window) cursorSizeNS()   { C.cocoa_cursor_size_ns() }
-func (w *Window) cursorSizeWE()   { C.cocoa_cursor_size_we() }
-
-// Clipboard (private)
-func (w *Window) copyToClipboard(text string) {
-	cText := C.CString(text)
-	defer C.free(unsafe.Pointer(cText))
-	C.cocoa_copy_to_clipboard(cText)
-}
-
-func (w *Window) clipboardContents() string {
-	cStr := C.cocoa_clipboard_contents()
-	if cStr == nil {
-		return ""
-	}
-	defer C.free(unsafe.Pointer(cStr))
-	return C.GoString(cStr)
-}
-
-func destroyWindow(instance unsafe.Pointer) {
-	if instance != nil {
-		C.cocoa_destroy_window(instance)
-	}
-}
-
-// Focus (private)
-func (w *Window) focus() {
-	if w.instance != nil {
-		C.cocoa_focus_window(w.instance)
-	}
-}
-
-// Position/Size (private)
-func (w *Window) setPosition(x, y int) {
-	if w.instance != nil {
-		C.cocoa_set_position(w.instance, C.int(x), C.int(y))
-	}
-}
-
-func (w *Window) setSize(width, height int) {
-	if w.instance != nil {
-		C.cocoa_set_size(w.instance, C.int(width), C.int(height))
-	}
-}
-
-func (w *Window) position() (x, y int) {
-	if w.instance == nil {
-		return 0, 0
-	}
-	var cx, cy C.int
-	C.cocoa_get_position(w.instance, &cx, &cy)
-	return int(cx), int(cy)
-}
-
-// Physical metrics
-func (w *Window) sizeMM() (int, int, error) {
-	dpm := w.dotsPerMillimeter()
-	if dpm <= 0 {
-		return 0, 0, nil
-	}
-
-	return int(float64(w.width) / dpm),
-		int(float64(w.height) / dpm),
-		nil
-}
-
-func (w *Window) screenSizeMM() (int, int, error) {
-	dpm := w.dotsPerMillimeter()
-	if dpm <= 0 {
-		return 0, 0, nil
-	}
-
-	pw := float64(C.cocoa_get_screen_pixel_width(w.instance))
-	ph := float64(C.cocoa_get_screen_pixel_height(w.instance))
-
-	return int(pw / dpm),
-		int(ph / dpm),
-		nil
-}
-
-func (w *Window) invalidateMonitorCache() {}
-
-func (w *Window) monitorCount() int {
-	return int(C.cocoa_screen_count(w.instance))
-}
-
-func (w *Window) monitorResolutions() []MonitorResolution {
-	count := int(C.cocoa_screen_resolutions(w.instance, nil, 0))
-	if count <= 0 {
-		return nil
-	}
-
-	native := make([]C.MonitorResolution, count)
-	found := int(C.cocoa_screen_resolutions(
-		w.instance, &native[0], C.int(len(native))))
-	if found > len(native) {
-		native = make([]C.MonitorResolution, found)
-		found = int(C.cocoa_screen_resolutions(
-			w.instance, &native[0], C.int(len(native))))
-	}
-	found = min(found, len(native))
-
-	resolutions := make([]MonitorResolution, found)
-	for i := range found {
-		resolutions[i] = MonitorResolution{
-			Width:  int(native[i].width),
-			Height: int(native[i].height),
+func (w *Window) createWindow(name string, x, y int, _ any) {
+	onMain(func() {
+		rect := [4]float64{float64(x), float64(y), float64(w.width), float64(w.height)}
+		win := dynlib.FloatMessage(send(class("NSWindow"), "alloc"), "initWithContentRect:styleMask:backing:defer:", rect, 15, 2, 0).Result
+		rect[0], rect[1] = 0, 0
+		view := dynlib.FloatMessage(send(viewClass, "alloc"), "initWithFrame:", rect).Result
+		if win == 0 || view == 0 {
+			send(view, "release")
+			send(win, "release")
+			w.fatalFromNativeAPI = true
+			return
 		}
-	}
-	return resolutions
-}
-
-func (w *Window) dotsPerMillimeter() float64 {
-	if w.instance == nil {
-		return 0
-	}
-
-	scale := float64(C.cocoa_get_backing_scale_factor(w.instance))
-	if scale <= 0 {
-		scale = 1
-	}
-
-	// macOS logical DPI model
-	dpi := 96.0 * scale
-	return dpi / 25.4
-}
-
-// Window decoration and cursor visibility (private)
-func (w *Window) removeBorder() {
-	if w.instance != nil {
-		C.cocoa_remove_border(w.instance)
-	}
-}
-
-func (w *Window) addBorder() {
-	if w.instance != nil {
-		C.cocoa_add_border(w.instance)
-	}
-}
-
-func (w *Window) showCursor() { C.cocoa_show_cursor() }
-func (w *Window) hideCursor() { C.cocoa_hide_cursor() }
-
-// Cursor lock (private) — window.go passes (x, y)
-func (w *Window) lockCursor(x, y int) {
-	if w.instance != nil {
-		C.cocoa_lock_cursor(w.instance, C.int(x), C.int(y))
-	}
-}
-
-func (w *Window) unlockCursor() {
-	if w.instance != nil {
-		C.cocoa_unlock_cursor(w.instance)
-	}
-}
-
-// Fullscreen/windowed (private) — window.go calls setWindowed(width, height)
-func (w *Window) setFullscreen() {
-	if w.instance != nil {
-		C.cocoa_set_fullscreen(w.instance)
-	}
-}
-
-func (w *Window) setWindowed(width, height int) {
-	if w.instance != nil {
-		C.cocoa_set_windowed(w.instance, C.int(width), C.int(height))
-	}
-}
-
-// Raw mouse input (private)
-func (w *Window) disableRawMouse() {
-	if w.instance != nil {
-		C.cocoa_disable_raw_mouse(w.instance)
-	}
-}
-
-func (w *Window) enableRawMouse() {
-	if w.instance != nil {
-		C.cocoa_enable_raw_mouse(w.instance)
-	}
-}
-
-// Title (private)
-func (w *Window) setTitle(title string) {
-	if w.instance != nil {
-		cTitle := C.CString(title)
-		defer C.free(unsafe.Pointer(cTitle))
-		C.cocoa_set_title(w.instance, cTitle)
-	}
-}
-
-// TODO: placeholder
-func (w *Window) setTitleBarMode(mode TitleBarMode) {}
-func (w *Window) getTitleBarMode() TitleBarMode     { return w.titleBarMode }
-
-func (w *Window) setCursorPosition(x, y int) {
-	// C.cocoa_set_cursor_position(w.handle, C.int(x), C.int(y))
-}
-
-func (w *Window) setIcon(img image.Image) {
-	if w.instance == nil {
-		return
-	}
-	bounds := img.Bounds()
-	width := bounds.Dx()
-	height := bounds.Dy()
-	rgba := image.NewRGBA(image.Rect(0, 0, width, height))
-	draw.Draw(rgba, rgba.Bounds(), img, bounds.Min, draw.Src)
-	C.cocoa_set_icon(w.instance, C.int(width), C.int(height), (*C.uint8_t)(&rgba.Pix[0]))
-}
-
-// App asset read (private)
-// On macOS, application assets are stored in the app bundle's Resources folder.
-// This function reads files from Contents/Resources/ in the .app bundle.
-func (w *Window) readApplicationAsset(name string) ([]byte, error) {
-	// Try to get the main bundle's resource path
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-
-	// Use Cocoa to get the bundle resource path
-	var bundlePath unsafe.Pointer
-	C.cocoa_get_bundle_resource_path(cName, &bundlePath)
-
-	if bundlePath == nil {
-		// Not in a bundle or resource not found, try direct file read
-		data, err := os.ReadFile(name)
-		if err != nil {
-			return nil, fmt.Errorf("asset not found in bundle or filesystem: %s", name)
+		send(win, "setReleasedWhenClosed:", 0)
+		send(win, "setTitle:", ns(strings.TrimRight(name, "\x00")))
+		send(win, "setAcceptsMouseMovedEvents:", 1)
+		send(view, "setLayer:", send(class("CAMetalLayer"), "layer"))
+		send(view, "setWantsLayer:", 1)
+		send(win, "setContentView:", view)
+		send(win, "setDelegate:", view)
+		if x < 0 || y < 0 {
+			send(win, "center")
 		}
-		return data, nil
+		windowsByID[win] = &cocoaWindow{win: win, view: view}
+		w.handle = unsafe.Pointer(view)
+		w.instance = unsafe.Pointer(win)
+	})
+	if w.fatalFromNativeAPI {
+		w.removeFromActiveWindows()
 	}
-
-	goPath := C.GoString((*C.char)(bundlePath))
-	C.free(bundlePath)
-
-	return os.ReadFile(goPath)
 }
-
-// cHandle/cInstance used by PlatformWindow/PlatformInstance
+func (w *Window) showWindow() { w.focus() }
+func (w *Window) focus()      { onMain(func() { send(uintptr(w.instance), "makeKeyAndOrderFront:", 0) }) }
+func destroyWindow(ptr unsafe.Pointer) {
+	onMain(func() {
+		s := windowsByID[uintptr(ptr)]
+		if s == nil {
+			return
+		}
+		delete(windowsByID, s.win)
+		send(s.win, "setDelegate:", 0)
+		send(s.win, "close")
+		send(s.view, "release")
+		send(s.win, "release")
+	})
+}
 func (w *Window) cHandle() unsafe.Pointer   { return w.handle }
 func (w *Window) cInstance() unsafe.Pointer { return w.instance }
 
-func CocoaRunApp() {
-	C.cocoa_run_app()
+func (w *Window) poll() {
+	var events []cocoaEvent
+	var frame, bounds [4]float64
+	var changed, focus, resized bool
+	onMain(func() {
+		s := windowsByID[uintptr(w.instance)]
+		if s == nil {
+			return
+		}
+		events, s.events = s.events, nil
+		frame = dynlib.Rect(s.win, "frame")
+		bounds = dynlib.Rect(s.view, "bounds")
+		width, height := int32(bounds[2]), int32(bounds[3])
+		resized = width != s.width || height != s.height
+		s.width, s.height = width, height
+		focus = byte(send(s.win, "isKeyWindow")) != 0
+		changed = s.focused != focus
+		s.focused = focus
+	})
+	if changed {
+		if focus {
+			w.becameActive()
+		} else {
+			w.becameInactive()
+		}
+	}
+	x, y, width, height := int32(frame[0]), int32(frame[1]), int32(bounds[2]), int32(bounds[3])
+	if int(x) != w.x || int(y) != w.y {
+		w.processWindowMoveEvent(&WindowMoveEvent{x, y})
+	}
+	if width > 0 && height > 0 && resized {
+		w.processWindowResizeEvent(&WindowResizeEvent{width, height, x, y + int32(frame[3]), x + int32(frame[2]), y})
+		w.resizedFromNativeAPI = true
+	}
+	for _, e := range events {
+		action := windowEventButtonTypeUp
+		if e.down {
+			action = windowEventButtonTypeDown
+		}
+		switch e.kind {
+		case cocoaClose:
+			w.isClosed = true
+		case cocoaDrop:
+			w.deliverDrop(e)
+		case 1, 2, 3, 4, 25, 26:
+			w.processMouseButtonEvent(&MouseButtonWindowEvent{e.button, action, e.x, e.y})
+		case 5, 6, 7, 27:
+			if w.cursorLocked {
+				w.Mouse.SetMoveDelta(e.dx, -e.dy)
+			} else {
+				w.processMouseMoveEvent(&MouseMoveWindowEvent{e.x, e.y})
+			}
+		case 10, 11, 12:
+			w.processKeyboardButtonEvent(&KeyboardButtonWindowEvent{e.button, action})
+		case 22:
+			w.Mouse.SetScroll(w.Mouse.ScrollX+e.dx, w.Mouse.ScrollY+e.dy)
+		}
+	}
 }
-
-// CocoaStopApp ends the NSApp run loop. Call after Host.Teardown so Vulkan
-// cleanup finishes before process exit. Safe from non-main goroutines.
-func CocoaStopApp() {
-	C.cocoa_stop_app()
+func (w *Window) position() (x, y int) {
+	onMain(func() { f := dynlib.Rect(uintptr(w.instance), "frame"); x, y = int(f[0]), int(f[1]) })
+	return
+}
+func (w *Window) setPosition(x, y int) {
+	onMain(func() {
+		dynlib.FloatMessage(uintptr(w.instance), "setFrameOrigin:", [4]float64{float64(x), float64(y)})
+	})
+}
+func (w *Window) setSize(x, y int) {
+	onMain(func() {
+		renderMu.Lock()
+		defer renderMu.Unlock()
+		dynlib.FloatMessage(uintptr(w.instance), "setContentSize:", [4]float64{float64(x), float64(y)})
+	})
+}
+func (w *Window) setTitle(name string) {
+	onMain(func() { send(uintptr(w.instance), "setTitle:", ns(name)) })
+}
+func (w *Window) setTitleBarMode(TitleBarMode)  {}
+func (w *Window) getTitleBarMode() TitleBarMode { return w.titleBarMode }
+func (w *Window) style(mask uintptr) {
+	onMain(func() { renderMu.Lock(); defer renderMu.Unlock(); send(uintptr(w.instance), "setStyleMask:", mask) })
+}
+func (w *Window) removeBorder() { w.style(0) }
+func (w *Window) addBorder()    { w.style(15) }
+func (w *Window) setFullscreen() {
+	onMain(func() {
+		if send(uintptr(w.instance), "styleMask")&(1<<14) == 0 {
+			send(uintptr(w.instance), "toggleFullScreen:", 0)
+		}
+	})
+}
+func (w *Window) setWindowed(width, height int) {
+	onMain(func() {
+		if send(uintptr(w.instance), "styleMask")&(1<<14) != 0 {
+			send(uintptr(w.instance), "toggleFullScreen:", 0)
+		}
+	})
+	w.setSize(width, height)
+}
+func (w *Window) setIcon(img image.Image) {
+	var b bytes.Buffer
+	if png.Encode(&b, img) != nil {
+		return
+	}
+	onMain(func() {
+		data := dynlib.Call4(objcSend, class("NSData"), dynlib.Selector("dataWithBytes:length:"), uintptr(unsafe.Pointer(&b.Bytes()[0])), uintptr(b.Len()))
+		icon := send(send(class("NSImage"), "alloc"), "initWithData:", data)
+		send(app, "setApplicationIconImage:", icon)
+		send(icon, "release")
+	})
+}
+func (w *Window) invalidateMonitorCache() {}
+func (w *Window) monitorResolutions() (out []MonitorResolution) {
+	onMain(func() {
+		screens := send(class("NSScreen"), "screens")
+		for i := range send(screens, "count") {
+			screen := send(screens, "objectAtIndex:", i)
+			f := dynlib.Rect(screen, "frame")
+			scale := scalar(screen, "backingScaleFactor")
+			out = append(out, MonitorResolution{int(f[2] * scale), int(f[3] * scale)})
+		}
+	})
+	return
+}
+func (w *Window) monitorCount() int { return len(w.monitorResolutions()) }
+func (w *Window) dotsPerMillimeter() float64 {
+	var scale float64
+	onMain(func() { scale = scalar(uintptr(w.instance), "backingScaleFactor") })
+	return 96 * max(1, scale) / 25.4
+}
+func (w *Window) sizeMM() (int, int, error) {
+	d := w.dotsPerMillimeter()
+	return int(float64(w.width) / d), int(float64(w.height) / d), nil
+}
+func (w *Window) screenSizeMM() (int, int, error) {
+	var f [4]float64
+	onMain(func() { f = dynlib.Rect(send(uintptr(w.instance), "screen"), "frame") })
+	return int(f[2] * 25.4 / 96), int(f[3] * 25.4 / 96), nil
+}
+func (w *Window) copyToClipboard(text string) {
+	onMain(func() {
+		p := send(class("NSPasteboard"), "generalPasteboard")
+		send(p, "clearContents")
+		send(p, "setString:forType:", ns(text), ns("public.utf8-plain-text"))
+	})
+}
+func (w *Window) clipboardContents() (text string) {
+	onMain(func() {
+		text = dynlib.GoString(send(send(class("NSPasteboard"), "generalPasteboard"), "stringForType:", ns("public.utf8-plain-text")))
+	})
+	return
+}
+func cocoaCursor(name string)     { onMain(func() { send(send(class("NSCursor"), name), "set") }) }
+func (w *Window) cursorStandard() { cocoaCursor("arrowCursor") }
+func (w *Window) cursorHand()     { cocoaCursor("pointingHandCursor") }
+func (w *Window) cursorIbeam()    { cocoaCursor("IBeamCursor") }
+func (w *Window) cursorSizeAll()  { cocoaCursor("openHandCursor") }
+func (w *Window) cursorSizeNS()   { cocoaCursor("resizeUpDownCursor") }
+func (w *Window) cursorSizeWE()   { cocoaCursor("resizeLeftRightCursor") }
+func (w *Window) showCursor()     { onMain(func() { send(class("NSCursor"), "unhide") }) }
+func (w *Window) hideCursor()     { onMain(func() { send(class("NSCursor"), "hide") }) }
+func (w *Window) setCursorPosition(x, y int) {
+	onMain(func() {
+		win := uintptr(w.instance)
+		p := dynlib.FloatMessage(win, "convertPointToScreen:", [4]float64{float64(x), float64(w.height - y)}).Returned
+		screen := send(send(class("NSScreen"), "screens"), "firstObject")
+		p[1] = dynlib.Rect(screen, "frame")[3] - p[1]
+		f := dynlib.DarwinCall{Function: warpMouse, Float: p}
+		f.Invoke()
+	})
+}
+func (w *Window) lockCursor(x, y int) {
+	w.setCursorPosition(x, y)
+	// AppKit supplies event deltas in both modes. Disassociation is what
+	// keeps the cursor fixed, independent of the raw input preference.
+	if !w.cursorLocked {
+		onMain(func() { dynlib.Call1(associateMouse, 0) })
+		w.cursorLocked = true
+	}
+}
+func (w *Window) unlockCursor() {
+	if w.cursorLocked {
+		onMain(func() { dynlib.Call1(associateMouse, 1) })
+		w.cursorLocked = false
+	}
+}
+func (w *Window) enableRawMouse()  {}
+func (w *Window) disableRawMouse() {}
+func (w *Window) readApplicationAsset(name string) ([]byte, error) {
+	var root string
+	onMain(func() { root = dynlib.GoString(send(send(class("NSBundle"), "mainBundle"), "resourcePath")) })
+	if root != "" {
+		if data, err := os.ReadFile(filepath.Join(root, name)); err == nil {
+			return data, nil
+		}
+	}
+	return os.ReadFile(name)
 }

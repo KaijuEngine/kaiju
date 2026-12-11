@@ -1,10 +1,10 @@
+//go:build !darwin || ios
+
 /******************************************************************************/
 /* window_renderlock_other.go                                                 */
 /******************************************************************************/
 /* MIT License, Copyright (c) 2015-present Brent Farris, (John 4:13-14)       */
 /******************************************************************************/
-
-//go:build !darwin || ios
 
 package windowing
 
@@ -17,13 +17,8 @@ import "time"
 func (w *Window) RenderLock()   {}
 func (w *Window) RenderUnlock() {}
 
-// IsInLiveResize reports whether the window is currently undergoing an active resize
-// or settling from recent resize events. During resize settling, the render thread pauses
-// to prevent swapchain thrashing, presentation tearing, and GPU device lost errors.
+// IsInLiveResize coalesces native size changes into one swapchain rebuild.
 func (w *Window) IsInLiveResize() bool {
-	settle := w.resizeSettleUntilNano.Load()
-	if settle == 0 {
-		return false
-	}
-	return time.Now().UnixNano() < settle
+	last := w.lastResize.Load()
+	return last != nil && time.Since(*last) < 120*time.Millisecond
 }

@@ -9,14 +9,14 @@ package document
 import (
 	"errors"
 	"slices"
-	"strings"
+	"strconv"
 	"weak"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
-	"kaijuengine.com/klib"
+	"kaijuengine.com/engine/ui/markup/css/style"
+	"kaijuengine.com/rendering"
 )
 
 var (
@@ -44,9 +44,9 @@ func isPanelOnlyProperty(property string) bool {
 
 type CSSProperty interface {
 	Key() string
-	Process(panel *ui.Panel, elm *Element, values []rules.PropertyValue, host *engine.Host) error
+	Process(panel *ui.Panel, elm *Element, values style.Values, host *engine.Host) error
 	Sort() int
-	Preprocess(values []rules.PropertyValue, rules []rules.Rule) ([]rules.PropertyValue, []rules.Rule)
+
 	StyleImpact() StyleImpact
 }
 
@@ -62,13 +62,14 @@ const (
 )
 
 type ElementLayoutStylizer struct {
-	element         weak.Pointer[Element]
-	styleRules      []rules.Rule
-	activateEvtId   events.Id
-	deactivateEvtId events.Id
-	hoverEvtId      events.Id
-	hoverExitEvtId  events.Id
-	focusEvt        struct {
+	activeStylesheet string
+	element          weak.Pointer[Element]
+	styleRules       []style.Rule
+	activateEvtId    events.Id
+	deactivateEvtId  events.Id
+	hoverEvtId       events.Id
+	hoverExitEvtId   events.Id
+	focusEvt         struct {
 		clickId events.Id
 		missId  events.Id
 		focusId events.Id
@@ -80,9 +81,15 @@ type ElementLayoutStylizer struct {
 		upId    events.Id
 		exitId  events.Id
 	}
-	currentState     rules.RuleInvoke
-	interestedStates rules.RuleInvoke
-	appliedRules     []rules.Rule
+	currentState     style.RuleInvoke
+	interestedStates style.RuleInvoke
+	appliedRules     []style.Rule
+	computedCache    []style.Rule
+	cachedState      style.RuleInvoke
+	cacheValid       bool
+	motion           *elementMotion
+	styled           bool
+	motionHiddenLast bool
 	pendingLayout    bool
 	pendingPaint     bool
 }
@@ -101,6 +108,10 @@ func (s *ElementLayoutStylizer) clearRuleBindings() {
 	if e == nil {
 		return
 	}
+	bindings := e
+	if owner := e.GeneratedOwner.Value(); owner != nil {
+		e = owner
+	}
 	e.UI.RemoveEvent(ui.EventTypeEnter, s.hoverEvtId)
 	e.UI.RemoveEvent(ui.EventTypeExit, s.hoverExitEvtId)
 	e.UI.RemoveEvent(ui.EventTypeClick, s.focusEvt.clickId)
@@ -111,11 +122,11 @@ func (s *ElementLayoutStylizer) clearRuleBindings() {
 	e.UI.RemoveEvent(ui.EventTypeExit, s.activeEvt.exitId)
 	e.UI.RemoveEvent(ui.EventTypeDown, s.activeEvt.downId)
 	e.UI.RemoveEvent(ui.EventTypeUp, s.activeEvt.upId)
-	for evtType := range e.UIEventIds {
-		for _, evtId := range e.UIEventIds[evtType] {
+	for evtType := range bindings.UIEventIds {
+		for _, evtId := range bindings.UIEventIds[evtType] {
 			e.UI.RemoveEvent(evtType, evtId)
 		}
-		e.UIEventIds[evtType] = e.UIEventIds[evtType][:0]
+		bindings.UIEventIds[evtType] = bindings.UIEventIds[evtType][:0]
 	}
 	entity := e.UI.Entity()
 	entity.OnActivate.Remove(s.activateEvtId)
@@ -132,7 +143,7 @@ func (s *ElementLayoutStylizer) clearRuleBindings() {
 	s.activeEvt.upId = 0
 	s.activateEvtId = 0
 	s.deactivateEvtId = 0
-	s.interestedStates = rules.RuleInvokeImmediate
+	s.interestedStates = style.RuleInvokeImmediate
 }
 
 // ClearRules queues removal of all CSS rules. It intentionally does not clear
@@ -143,25 +154,28 @@ func (s *ElementLayoutStylizer) ClearRules() {
 
 // ReplaceRules installs the next cascaded rule set and compares it with the
 // last successfully applied computed rules. No UI dirty flag is set here.
-func (s *ElementLayoutStylizer) ReplaceRules(next []rules.Rule) {
+func (s *ElementLayoutStylizer) ReplaceRules(next []style.Rule) {
+	before := s.computedCache
+	defer s.reconcileStyle(before)
 	if sourceRuleListsEqual(s.styleRules, next) {
 		s.queueComputedDiff(s.computedRules())
 		return
 	}
 	s.clearRuleBindings()
+	s.cacheValid = false
 	s.styleRules = s.styleRules[:0]
-	for i := range next {
-		s.AddRule(next[i].Clone())
+	for _, r := range next {
+		s.AddRule(r)
 	}
 	s.queueComputedDiff(s.computedRules())
 }
 
-func sourceRuleListsEqual(a, b []rules.Rule) bool {
+func sourceRuleListsEqual(a, b []style.Rule) bool {
 	if len(a) != len(b) {
 		return false
 	}
 	for i := range a {
-		if a[i].Property != b[i].Property || a[i].Invocation != b[i].Invocation ||
+		if a[i].Origin != b[i].Origin || a[i].Important != b[i].Important || a[i].Inline != b[i].Inline || a[i].Specificity != b[i].Specificity || a[i].SourceOrder != b[i].SourceOrder || a[i].Property != b[i].Property || a[i].Invocation != b[i].Invocation || a[i].RawValue != b[i].RawValue ||
 			!propertyValuesEqual(a[i].Values, b[i].Values) {
 			return false
 		}
@@ -169,10 +183,14 @@ func sourceRuleListsEqual(a, b []rules.Rule) bool {
 	return true
 }
 
-func (s *ElementLayoutStylizer) AddRule(rule rules.Rule) {
+func (s *ElementLayoutStylizer) AddRule(rule style.Rule) {
 	elm := s.element.Value()
 	if elm == nil {
 		return
+	}
+	bindings := elm
+	if owner := elm.GeneratedOwner.Value(); owner != nil {
+		elm = owner
 	}
 	_, rule.SelfDestruct = selfDestructingRules[rule.Property]
 	p, ok := LinkedPropertyMap[rule.Property]
@@ -180,60 +198,65 @@ func (s *ElementLayoutStylizer) AddRule(rule rules.Rule) {
 		return
 	}
 	rule.Sort = p.Sort()
+	s.cacheValid = false
 	s.styleRules = append(s.styleRules, rule)
 	s.interestedStates = s.interestedStates.With(rule.Invocation)
-	if rule.Invocation&rules.RuleInvokeHover != 0 {
+	if rule.Invocation&style.RuleInvokeHover != 0 {
 		if s.hoverEvtId == 0 {
 			s.hoverEvtId = elm.UI.AddEvent(ui.EventTypeEnter, func() {
-				s.setState(rules.RuleInvokeHover, true)
+				s.setState(style.RuleInvokeHover, true)
 			})
 			s.hoverExitEvtId = elm.UI.AddEvent(ui.EventTypeExit, func() {
-				s.setState(rules.RuleInvokeHover, false)
+				s.setState(style.RuleInvokeHover, false)
 			})
 		}
 	}
-	if rule.Invocation&rules.RuleInvokeFocus != 0 {
-		if s.focusEvt.clickId == 0 {
-			s.focusEvt.clickId = elm.UI.AddEvent(ui.EventTypeClick, func() {
-				s.setState(rules.RuleInvokeFocus, true)
-			})
-			s.focusEvt.missId = elm.UI.AddEvent(ui.EventTypeMiss, func() {
-				s.setState(rules.RuleInvokeFocus, false)
-			})
+	if rule.Invocation&style.RuleInvokeFocus != 0 {
+		if s.focusEvt.focusId == 0 {
+			// Standards-mode controls route keyboard and pointer activation
+			// through Group.Focus. A click may itself move focus elsewhere.
+			if d := elm.doc.Value(); d == nil || !d.StandardsMode {
+				s.focusEvt.clickId = elm.UI.AddEvent(ui.EventTypeClick, func() {
+					s.setState(style.RuleInvokeFocus, true)
+				})
+				s.focusEvt.missId = elm.UI.AddEvent(ui.EventTypeMiss, func() {
+					s.setState(style.RuleInvokeFocus, false)
+				})
+			}
 			s.focusEvt.focusId = elm.UI.AddEvent(ui.EventTypeFocus, func() {
-				s.setState(rules.RuleInvokeFocus, true)
+				s.setState(style.RuleInvokeFocus, true)
 			})
 			s.focusEvt.blurId = elm.UI.AddEvent(ui.EventTypeBlur, func() {
-				s.setState(rules.RuleInvokeFocus, false)
+				s.setState(style.RuleInvokeFocus, false)
 			})
 		}
 	}
-	if rule.Invocation&rules.RuleInvokeActive != 0 {
+	if rule.Invocation&style.RuleInvokeActive != 0 {
 		if s.activeEvt.enterId == 0 {
 			s.activeEvt.enterId = elm.UI.AddEvent(ui.EventTypeEnter, func() {
 				if elm.UI.IsDown() {
-					s.setState(rules.RuleInvokeActive, true)
+					s.setState(style.RuleInvokeActive, true)
 				}
 			})
 			s.activeEvt.downId = elm.UI.AddEvent(ui.EventTypeDown, func() {
-				s.setState(rules.RuleInvokeActive, true)
+				s.setState(style.RuleInvokeActive, true)
 			})
 			s.activeEvt.upId = elm.UI.AddEvent(ui.EventTypeUp, func() {
-				s.setState(rules.RuleInvokeActive, false)
+				s.setState(style.RuleInvokeActive, false)
 			})
 			s.activeEvt.exitId = elm.UI.AddEvent(ui.EventTypeExit, func() {
-				s.setState(rules.RuleInvokeActive, false)
+				s.setState(style.RuleInvokeActive, false)
 			})
-			elm.UIEventIds[ui.EventTypeEnter] = append(elm.UIEventIds[ui.EventTypeEnter], s.activeEvt.enterId)
-			elm.UIEventIds[ui.EventTypeDown] = append(elm.UIEventIds[ui.EventTypeDown], s.activeEvt.downId)
-			elm.UIEventIds[ui.EventTypeUp] = append(elm.UIEventIds[ui.EventTypeUp], s.activeEvt.upId)
-			elm.UIEventIds[ui.EventTypeExit] = append(elm.UIEventIds[ui.EventTypeExit], s.activeEvt.exitId)
+			bindings.UIEventIds[ui.EventTypeEnter] = append(bindings.UIEventIds[ui.EventTypeEnter], s.activeEvt.enterId)
+			bindings.UIEventIds[ui.EventTypeDown] = append(bindings.UIEventIds[ui.EventTypeDown], s.activeEvt.downId)
+			bindings.UIEventIds[ui.EventTypeUp] = append(bindings.UIEventIds[ui.EventTypeUp], s.activeEvt.upId)
+			bindings.UIEventIds[ui.EventTypeExit] = append(bindings.UIEventIds[ui.EventTypeExit], s.activeEvt.exitId)
 		}
 	}
 	s.syncValidationState()
 }
 
-func (s *ElementLayoutStylizer) setState(state rules.RuleInvoke, enabled bool) {
+func (s *ElementLayoutStylizer) setState(state style.RuleInvoke, enabled bool) {
 	if s.interestedStates&state == 0 {
 		return
 	}
@@ -248,13 +271,29 @@ func (s *ElementLayoutStylizer) setState(state rules.RuleInvoke, enabled bool) {
 		next &^= state
 	}
 	if next != s.currentState {
+		before := s.computedCache
 		s.currentState = next
 		s.queueComputedDiff(s.computedRules())
+		s.reconcileStyle(before)
+		if after := s.computedRules(); displayNone(before) != displayNone(after) || !propertyValuesEqual(ruleValues(before, "color"), ruleValues(after, "color")) || !propertyValuesEqual(ruleValues(before, "font-size"), ruleValues(after, "font-size")) {
+			if d := elm.doc.Value(); d != nil {
+				d.refreshDescendantMotion(elm)
+			}
+		}
+	}
+}
+
+func (s *ElementLayoutStylizer) reconcileStyle(before []style.Rule) {
+	if e := s.element.Value(); e != nil {
+		if d := e.doc.Value(); d != nil {
+			d.reconcileMotion(e, before, s.computedRules(), !s.styled)
+			s.styled = true
+		}
 	}
 }
 
 func (s *ElementLayoutStylizer) syncValidationState() {
-	if s.interestedStates&(rules.RuleInvokeInvalid|rules.RuleInvokeValid) == 0 {
+	if s.interestedStates&(style.RuleInvokeInvalid|style.RuleInvokeValid) == 0 {
 		return
 	}
 	elm := s.element.Value()
@@ -267,22 +306,24 @@ func (s *ElementLayoutStylizer) syncValidationState() {
 		valid = elm.UI.ToInput().IsValid()
 	case ui.ElementTypeTextArea:
 		valid = elm.UI.ToTextArea().IsValid()
+	case ui.ElementTypeSelect:
+		valid = !elm.HasAttribute("required") || elm.UI.ToSelect().Value() != ""
 	default:
 		return
 	}
 	if valid {
-		s.currentState &^= rules.RuleInvokeInvalid
-		s.currentState = s.currentState.With(rules.RuleInvokeValid)
+		s.currentState &^= style.RuleInvokeInvalid
+		s.currentState = s.currentState.With(style.RuleInvokeValid)
 	} else {
-		s.currentState &^= rules.RuleInvokeValid
-		s.currentState = s.currentState.With(rules.RuleInvokeInvalid)
+		s.currentState &^= style.RuleInvokeValid
+		s.currentState = s.currentState.With(style.RuleInvokeInvalid)
 	}
 }
 
 func (s *ElementLayoutStylizer) ProcessStyle(layout *ui.Layout) []error {
 	computed := s.computedRules()
 	problems := s.processRuleList(layout, computed)
-	s.appliedRules = rules.CloneRules(computed)
+	s.appliedRules = computed
 	s.pendingLayout = false
 	s.pendingPaint = false
 	return problems
@@ -321,13 +362,13 @@ func (s *ElementLayoutStylizer) ProcessPendingStyle(layout *ui.Layout) []error {
 		}
 		problems = append(problems, s.processRuleList(layout, changed)...)
 	}
-	s.appliedRules = rules.CloneRules(computed)
+	s.appliedRules = computed
 	s.pendingLayout = false
 	s.pendingPaint = false
 	return problems
 }
 
-func (s *ElementLayoutStylizer) resetRemovedRules(layout *ui.Layout, computed []rules.Rule) []error {
+func (s *ElementLayoutStylizer) resetRemovedRules(layout *ui.Layout, computed []style.Rule) []error {
 	nextProperties := make(map[string]struct{}, len(computed))
 	for i := range computed {
 		nextProperties[computed[i].Property] = struct{}{}
@@ -353,51 +394,48 @@ func (s *ElementLayoutStylizer) resetRemovedRules(layout *ui.Layout, computed []
 	return problems
 }
 
-func (s *ElementLayoutStylizer) computedRules() []rules.Rule {
+func (s *ElementLayoutStylizer) computedRules() []style.Rule {
 	elm := s.element.Value()
 	if elm == nil {
 		return nil
 	}
 	s.syncValidationState()
-	a := make([]rules.Rule, 0, len(s.styleRules))
-	b := make([]rules.Rule, 0, len(s.styleRules))
-	for i := range s.styleRules {
-		if s.currentState != rules.RuleInvokeImmediate && s.styleRules[i].Invocation == rules.RuleInvokeImmediate {
-			a = append(a, s.styleRules[i].Clone())
-		} else if s.styleRules[i].Invocation.Matches(s.currentState) {
-			b = append(b, s.styleRules[i].Clone())
+	if s.cacheValid && s.cachedState == s.currentState {
+		return s.computedCache
+	}
+	// Filter in cascade order before folding shorthands. Several simultaneous
+	// state masks can match the same property with different specificity.
+	var matching []style.Rule
+	for _, r := range s.styleRules {
+		if r.Invocation.Matches(s.currentState) {
+			r.Invocation = style.RuleInvokeImmediate
+			matching = append(matching, r)
 		}
 	}
-	for j := 0; j < len(a); j++ {
-		for i := range b {
-			if a[j].Property == b[i].Property {
-				a = klib.RemoveUnordered(a, j)
-				j--
-				break
-			}
-		}
-	}
-	all := append(a, b...)
-	// Look ahead to see if any upcoming properties can be merged
-	for i := 0; i < len(all); i++ {
-		if p, ok := LinkedPropertyMap[all[i].Property]; ok {
-			subRules := all[i:]
-			all[i].Values, subRules = p.Preprocess(all[i].Values, subRules)
-			for j := range subRules {
-				all[i+j] = subRules[j]
-			}
-			all = all[:i+len(subRules)]
-		}
-	}
-	slices.SortStableFunc(all, func(x, y rules.Rule) int { return x.Sort - y.Sort })
+	all := style.ComputeLonghands(matching)
+	slices.SortStableFunc(all, func(x, y style.Rule) int { return styleApplicationOrder(x) - styleApplicationOrder(y) })
 	for i := range all {
-		all[i].Invocation = rules.RuleInvokeImmediate
+		all[i].Invocation = style.RuleInvokeImmediate
 		all[i].SelfDestruct = false
 	}
+	s.cachedState, s.cacheValid, s.computedCache = s.currentState, true, all
 	return all
 }
 
-func (s *ElementLayoutStylizer) processRuleList(layout *ui.Layout, all []rules.Rule) []error {
+// Resolve authored dimensions only after their padding/border/box-sizing.
+// Cascade metadata still decides winners; this is processor dependency order.
+func styleApplicationOrder(r style.Rule) int {
+	switch r.Property {
+	case "font-family":
+		// The family selects the base face for font-weight and font-style.
+		return -1
+	case "width", "height":
+		return 100
+	}
+	return r.Sort
+}
+
+func (s *ElementLayoutStylizer) processRuleList(layout *ui.Layout, all []style.Rule) []error {
 	problems := make([]error, 0)
 	elm := s.element.Value()
 	if elm == nil {
@@ -405,28 +443,117 @@ func (s *ElementLayoutStylizer) processRuleList(layout *ui.Layout, all []rules.R
 	}
 	host := elm.UI.Host()
 	isLabel := layout.Ui().IsType(ui.ElementTypeLabel)
+	var hasAbsoluteInsets bool
+	if !isLabel && host.HasRenderer() && elm.UIPanel != nil {
+		face := rendering.FontFace(elm.CSSFontFamily())
+		if face == "" {
+			face = rendering.FontRegular
+		}
+		height := elm.CSSLineHeight()
+		descent, leading := host.FontCache().CSSLineMetrics(face, elm.CSSFontSize(), height)
+		elm.UIPanel.SetInlineMetrics(height, descent, leading, elm.cssUsedDeclaration("vertical-align", "baseline", false), elm.cssUsedDeclaration("text-align", "start", true))
+	}
 	for i := range all {
+		if style.IsMotionControl(all[i].Property) {
+			continue
+		}
 		if isLabel && isPanelOnlyProperty(all[i].Property) {
 			continue
 		}
+		if s.motion != nil {
+			if s.motion.override(all[i].Property) != nil {
+				continue
+			}
+		}
 		if p, ok := LinkedPropertyMap[all[i].Property]; ok {
-			if err := p.Process(layout.Ui().ToPanel(), elm, all[i].Values, host); err != nil {
+			var err error
+			if layout.Positioning() == ui.PositioningAbsolute && elm.defersAbsoluteInset(all[i]) {
+				// Position once after width, height and margins are known. Setting
+				// each edge immediately would dirty the box twice on every layout.
+				hasAbsoluteInsets = true
+			} else {
+				s.activeStylesheet = all[i].SourceAsset
+				err = p.Process(layout.Ui().ToPanel(), elm, all[i].Values, host)
+				s.activeStylesheet = ""
+			}
+			if doc := elm.doc.Value(); doc != nil && doc.StyleTrace != nil {
+				if all[i].SourceAsset != "" {
+					doc.StyleTrace(all[i], err)
+				}
+			}
+			if err != nil {
 				problems = append(problems, err)
 			}
 		}
 	}
+	if doc := elm.doc.Value(); doc != nil && doc.StandardsMode && (elm.UI.IsType(ui.ElementTypeInput) || elm.UI.IsType(ui.ElementTypeTextArea)) && !s.HasRule("width") && host.HasRenderer() {
+		// Replaced controls have an intrinsic inline size even when their
+		// initial value is empty. HTML size/cols count character advances.
+		attribute := "size"
+		if elm.IsTextArea() {
+			attribute = "cols"
+		}
+		cols, _ := strconv.Atoi(elm.Attribute(attribute))
+		if cols <= 0 {
+			cols = 20
+		}
+		if face := elm.CSSFontFamily(); face != "" {
+			fonts := host.FontCache()
+			family, size := rendering.FontFace(face), elm.CSSFontSize()
+			width := float32(cols) * fonts.MeasureString(family, "0", size)
+			if elm.UI.IsType(ui.ElementTypeInput) {
+				width = fonts.CSSInputWidth(family, size, cols)
+			}
+			elm.UIPanel.DontFitContentWidth()
+			layout.ScaleWidth(width + layout.Padding().Horizontal() + layout.Border().Horizontal())
+		}
+	}
+	if (elm.UI.IsType(ui.ElementTypeInput) || elm.UI.IsType(ui.ElementTypeSelect)) && !s.HasRule("height") {
+		layout.ScaleHeight(max(1, elm.CSSLineHeight()+layout.Padding().Vertical()+layout.Border().Vertical()))
+	}
+	if elm.UI.IsType(ui.ElementTypeTextArea) && !s.HasRule("height") {
+		rows, _ := strconv.Atoi(elm.Attribute("rows"))
+		if rows <= 0 {
+			rows = 2
+		}
+		if height := elm.UI.ToTextArea().UserResizeHeight(); height > 0 {
+			layout.ScaleHeight(height)
+		} else {
+			layout.ScaleHeight(float32(rows)*elm.CSSLineHeight() + layout.Padding().Vertical() + layout.Border().Vertical())
+		}
+	}
+	if m := s.motion; m != nil {
+		for _, p := range m.props {
+			if p.overridden {
+				if m.defersInset(p.name, p.shown) {
+					hasAbsoluteInsets = true
+					continue
+				}
+				if p.output.lastKind == transformMotion {
+					p.left, p.right, p.fraction = m.presentation(p)
+					p.shown, _ = p.output.write(p.name, elm, p.left, p.right, p.fraction)
+				}
+				m.applySample(p, p.shown)
+			}
+		}
+	}
+	if hasAbsoluteInsets {
+		// A paint-only restyle may carry only changed paint rules here.
+		elm.applyAbsoluteInsets(s.computedRules())
+	}
+	elm.layoutDialog()
 	return problems
 }
 
-func (s *ElementLayoutStylizer) queueComputedDiff(next []rules.Rule) {
+func (s *ElementLayoutStylizer) queueComputedDiff(next []style.Rule) {
 	layoutChanged, paintChanged := computedRuleDiff(s.appliedRules, next)
 	s.pendingLayout = layoutChanged
 	s.pendingPaint = paintChanged
 }
 
-func computedRuleDiff(previous, next []rules.Rule) (layoutChanged, paintChanged bool) {
-	previousByProperty := make(map[string]rules.Rule, len(previous))
-	nextByProperty := make(map[string]rules.Rule, len(next))
+func computedRuleDiff(previous, next []style.Rule) (layoutChanged, paintChanged bool) {
+	previousByProperty := make(map[string]style.Rule, len(previous))
+	nextByProperty := make(map[string]style.Rule, len(next))
 	for i := range previous {
 		previousByProperty[previous[i].Property] = previous[i]
 	}
@@ -441,12 +568,15 @@ func computedRuleDiff(previous, next []rules.Rule) (layoutChanged, paintChanged 
 		allProperties[property] = struct{}{}
 	}
 	for property := range allProperties {
+		if style.IsMotionControl(property) {
+			continue
+		}
 		before, hadBefore := previousByProperty[property]
 		after, hasAfter := nextByProperty[property]
 		if hadBefore && hasAfter && ruleComputedEqual(before, after) {
 			continue
 		}
-		impact := propertyChangeImpact(property, before, hadBefore, after, hasAfter)
+		impact := propertyChangeImpact(property)
 		if impact == StyleImpactLayout {
 			layoutChanged = true
 		} else {
@@ -456,9 +586,9 @@ func computedRuleDiff(previous, next []rules.Rule) (layoutChanged, paintChanged 
 	return
 }
 
-func changedPaintRules(previous, next []rules.Rule) (changed []rules.Rule, removed []string) {
-	previousByProperty := make(map[string]rules.Rule, len(previous))
-	nextByProperty := make(map[string]rules.Rule, len(next))
+func changedPaintRules(previous, next []style.Rule) (changed []style.Rule, removed []string) {
+	previousByProperty := make(map[string]style.Rule, len(previous))
+	nextByProperty := make(map[string]style.Rule, len(next))
 	for i := range previous {
 		previousByProperty[previous[i].Property] = previous[i]
 	}
@@ -467,7 +597,7 @@ func changedPaintRules(previous, next []rules.Rule) (changed []rules.Rule, remov
 	}
 	for property, after := range nextByProperty {
 		before, hadBefore := previousByProperty[property]
-		if propertyChangeImpact(property, before, hadBefore, after, true) == StyleImpactPaint &&
+		if propertyChangeImpact(property) == StyleImpactPaint &&
 			(!hadBefore || !ruleComputedEqual(before, after)) {
 			changed = append(changed, after.Clone())
 		}
@@ -488,51 +618,19 @@ func changedPaintRules(previous, next []rules.Rule) (changed []rules.Rule, remov
 			}
 		}
 	}
-	slices.SortStableFunc(changed, func(x, y rules.Rule) int { return x.Sort - y.Sort })
+	slices.SortStableFunc(changed, func(x, y style.Rule) int { return x.Sort - y.Sort })
 	return
 }
 
-func propertyChangeImpact(property string, before rules.Rule, hadBefore bool, after rules.Rule, hasAfter bool) StyleImpact {
+func propertyChangeImpact(property string) StyleImpact {
 	p, ok := LinkedPropertyMap[property]
 	if !ok {
 		return StyleImpactLayout
 	}
-	if hadBefore && hasAfter && isBorderShorthand(property) &&
-		propertyValuesEqual(borderLayoutValues(before.Values), borderLayoutValues(after.Values)) {
-		return StyleImpactPaint
-	}
 	return p.StyleImpact()
 }
 
-func isBorderShorthand(property string) bool {
-	switch property {
-	case "border", "border-left", "border-top", "border-right", "border-bottom":
-		return true
-	default:
-		return false
-	}
-}
-
-// The implemented border shorthands only let width tokens affect layout.
-// Comparing that normalized subset lets `border: 1px solid red` transition to
-// `border: 1px solid blue` through the paint-only path.
-func borderLayoutValues(values []rules.PropertyValue) []rules.PropertyValue {
-	out := make([]rules.PropertyValue, 0, len(values))
-	for i := range values {
-		v := values[i]
-		switch v.Str {
-		case "thin", "medium", "thick", "initial", "inherit":
-			out = append(out, v)
-		default:
-			if strings.HasSuffix(v.Str, "px") {
-				out = append(out, v)
-			}
-		}
-	}
-	return out
-}
-
-func propertyValuesEqual(a, b []rules.PropertyValue) bool {
+func propertyValuesEqual(a, b style.Values) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -544,7 +642,7 @@ func propertyValuesEqual(a, b []rules.PropertyValue) bool {
 	return true
 }
 
-func ruleComputedEqual(a, b rules.Rule) bool {
+func ruleComputedEqual(a, b style.Rule) bool {
 	if a.Property != b.Property || len(a.Values) != len(b.Values) {
 		return false
 	}
@@ -556,9 +654,8 @@ func ruleComputedEqual(a, b rules.Rule) bool {
 	return true
 }
 
-func propertyValueEqual(a, b rules.PropertyValue) bool {
-	return a.Str == b.Str && a.Num == b.Num &&
-		slices.Equal(a.Args, b.Args) && slices.Equal(a.ArgNums, b.ArgNums)
+func propertyValueEqual(a, b style.Value) bool {
+	return a.Kind == b.Kind && a.Str == b.Str && a.Num == b.Num && a.Unit == b.Unit && propertyValuesEqual(a.Children, b.Children)
 }
 
 func (s *ElementLayoutStylizer) cloneInto(newElm *Element) {

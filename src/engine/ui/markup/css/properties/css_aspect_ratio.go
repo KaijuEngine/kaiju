@@ -11,20 +11,16 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p AspectRatio) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
+func (p AspectRatio) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) == 0 {
 		return fmt.Errorf("AspectRatio requires at least 1 value")
 	}
 
-	valueStrs := make([]string, 0, len(values))
-	for i := range values {
-		valueStrs = append(valueStrs, values[i].Str)
-	}
-	ratio, ok := parseRatio(valueStrs)
+	ratio, ok := values.Ratio()
 	if !ok {
 		disableAspectRatio(panel)
 		return nil

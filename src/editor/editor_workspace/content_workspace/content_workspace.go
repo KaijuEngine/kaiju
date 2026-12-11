@@ -30,7 +30,6 @@ import (
 	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_file_system"
-	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
@@ -71,8 +70,7 @@ type ContentWorkspace struct {
 	addTagbtn          *document.Element
 	selectedContent    []*document.Element
 	rightBody          *document.Element
-	tooltipPanel       *ui.Panel
-	tooltipLabel       *ui.Label
+	tooltip            EntryTooltip
 	pageData           WorkspaceUIData
 	isListMode         bool
 	contentLoader      BatchedContentLoader
@@ -120,9 +118,9 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 			"submitName":          w.submitName,
 			"clickReimport":       w.clickReimport,
 			"clickDelete":         w.clickDelete,
-			"entryMouseEnter":     w.entryMouseEnter,
-			"entryMouseMove":      w.entryMouseMove,
-			"entryMouseLeave":     w.entryMouseLeave,
+			"entryMouseEnter":     w.tooltip.Enter,
+			"entryMouseMove":      w.tooltip.Move,
+			"entryMouseLeave":     w.tooltip.Leave,
 			"rightClickContent":   w.rightClickContent,
 			"rightClickTag":       w.rightClickTag,
 			"clickClearSelection": w.clickClearSelection,
@@ -153,7 +151,7 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 	w.info.newTagHint, _ = w.Doc.GetElementById("newTagHint")
 	w.info.tagHintTemplate, _ = w.Doc.GetElementById("tagHintTemplate")
 	w.audio.audioPlayer, _ = w.Doc.GetElementById("audioPlayer")
-	w.createTooltip()
+	w.tooltip.Init(&w.UiMan, w.cache)
 
 	edEvts := w.editor.Events()
 	edEvts.OnContentAdded.Add(w.addContent)
@@ -182,12 +180,15 @@ func (w *ContentWorkspace) Shutdown() {
 func (w *ContentWorkspace) Open() {
 	defer tracing.NewRegion("ContentWorkspace.Open").End()
 	w.CommonOpen()
+	if !w.editor.Settings().ShowFirstTimePopups {
+		w.removeFtde()
+	}
 	w.entryTemplate.UI.Hide()
 	w.tagFilterTemplate.UI.Hide()
 	w.info.entryTagTemplate.UI.Hide()
 	w.info.tagHintTemplate.UI.Hide()
 	w.info.newTagHint.UI.Hide()
-	w.hideTooltip()
+	w.tooltip.Hide()
 	if w.selectedContent == nil {
 		w.rightBody.UI.Hide()
 	}
@@ -201,7 +202,7 @@ func (w *ContentWorkspace) Open() {
 
 func (w *ContentWorkspace) Close() {
 	defer tracing.NewRegion("ContentWorkspace.Close").End()
-	w.hideTooltip()
+	w.tooltip.Hide()
 	w.CommonClose()
 }
 
@@ -337,7 +338,6 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 	cpys := w.Doc.DuplicateElementRepeatWithoutApplyStyles(w.entryTemplate, len(ccAll))
 	for i := range cpys {
 		cc := &ccAll[i]
-		w.allowEntryVisualsClickThrough(cpys[i])
 		w.Doc.SetElementIdWithoutApplyStyles(cpys[i], cc.Id())
 		cpys[i].SetAttribute("data-content-id", cc.Id())
 		cpys[i].SetAttribute("data-mesh-key", "")
@@ -427,20 +427,7 @@ func (w *ContentWorkspace) loadEntryImage(e *document.Element, cc *content_datab
 	}
 }
 
-func (w *ContentWorkspace) allowEntryVisualsClickThrough(e *document.Element) {
-	for i := range e.Children {
-		child := e.Children[i]
-		if child.HasClass("meshExpand") {
-			continue
-		}
-		if child.HasClass("preview") || child.HasClass("entryLabel") || child.HasClass("typeThumb") {
-			child.UIPanel.AllowClickThrough()
-		}
-	}
-}
-
 func (w *ContentWorkspace) setupSubmeshEntry(e *document.Element, cc *content_database.CachedContent, submesh content_database.MeshSubmeshConfig) {
-	w.allowEntryVisualsClickThrough(e)
 	w.Doc.SetElementIdWithoutApplyStyles(e, contentWorkspaceSubmeshElementId(cc.Id(), submesh.Key))
 	e.SetAttribute("data-content-id", cc.Id())
 	e.SetAttribute("data-mesh-key", submesh.Key)
@@ -813,7 +800,7 @@ func (w *ContentWorkspace) completeDeleteOfSelectedContent() {
 		w.editor.Events().OnContentRemoved.Execute([]string{id})
 		w.editor.ContentPreviewer().DeletePreviewImage(id)
 		w.rightBody.UI.Hide()
-		w.hideTooltip()
+		w.tooltip.Hide()
 	}
 	for i := range w.selectedContent {
 		w.Doc.RemoveElementWithoutApplyStyles(w.selectedContent[i])
@@ -822,103 +809,9 @@ func (w *ContentWorkspace) completeDeleteOfSelectedContent() {
 	w.selectedContent = klib.WipeSlice(w.selectedContent)
 }
 
-func (w *ContentWorkspace) entryMouseEnter(e *document.Element) {
-	defer tracing.NewRegion("ContentWorkspace.entryMouseEnter").End()
-	if context_menu.IsOpen() {
-		w.hideTooltip()
-		return
-	}
-	id := w.contentEntryId(e)
-	cc, err := w.cache.Read(id)
-	if err != nil {
-		slog.Error("failed to find the config for the selected entry", "id", id, "error", err)
-		return
-	}
-	if key := e.Attribute("data-mesh-key"); key != "" {
-		if submesh, ok := contentWorkspaceMeshConfigSubmesh(cc.Config.Mesh, key); ok {
-			w.showTooltip(fmt.Sprintf("Name: %s\nType: Mesh\nSubmesh: %s", cc.Config.Name, submesh.Name))
-			return
-		}
-	}
-	if len(cc.Config.Tags) == 0 {
-		w.showTooltip(fmt.Sprintf("Name: %s\nType: %s", cc.Config.Name, cc.Config.Type))
-	} else {
-		w.showTooltip(fmt.Sprintf("Name: %s\nType: %s\nTags: %s",
-			cc.Config.Name, cc.Config.Type, strings.Join(cc.Config.Tags.ToSlice(), ",")))
-	}
-}
-
-func (w *ContentWorkspace) entryMouseMove(e *document.Element) {
-	defer tracing.NewRegion("ContentWorkspace.entryMouseMove").End()
-	if context_menu.IsOpen() {
-		w.hideTooltip()
-		return
-	}
-	if w.tooltipPanel == nil {
-		return
-	}
-	tooltipUI := w.tooltipPanel.Base()
-	if !tooltipUI.Entity().IsActive() {
-		tooltipUI.Show()
-		tooltipUI.Clean()
-	}
-	// Running on the main thread so it's up to date with the mouse position on
-	// the next frame. Maybe there's no need for this...
-	w.Host.RunOnMainThread(func() {
-		p := w.Host.Window.Mouse.ScreenPosition()
-		// Offsetting the box so the mouse doesn't collide with it easily
-		tooltipUI.Layout().SetOffset(p.X()+10, p.Y()+20)
-	})
-}
-
-func (w *ContentWorkspace) entryMouseLeave(e *document.Element) {
-	defer tracing.NewRegion("ContentWorkspace.entryMouseLeave").End()
-	w.hideTooltip()
-}
-
-func (w *ContentWorkspace) createTooltip() {
-	defer tracing.NewRegion("ContentWorkspace.createTooltip").End()
-	panel := w.UiMan.Add().ToPanel()
-	panel.Init(nil, ui.ElementTypePanel)
-	panel.SetColor(matrix.ColorRGBInt(0x28, 0x28, 0x28))
-	panel.SetBorderSize(2, 2, 2, 2)
-	panel.SetBorderStyle(ui.BorderStyleSolid, ui.BorderStyleSolid, ui.BorderStyleSolid, ui.BorderStyleSolid)
-	panel.SetBorderColor(matrix.ColorWhite(), matrix.ColorWhite(), matrix.ColorWhite(), matrix.ColorWhite())
-	panel.Base().Layout().SetPadding(5, 5, 5, 5)
-	panel.AllowClickThrough()
-	panel.Base().Layout().SetPositioning(ui.PositioningAbsolute)
-	panel.Base().Layout().SetZ(20)
-	panel.Base().Layout().SetOffset(-1000, -1000)
-
-	label := w.UiMan.Add().ToLabel()
-	label.Init("Tooltip...")
-	label.SetColor(matrix.ColorRGBInt(0xAA, 0xAA, 0xAA))
-	label.SetBGColor(panel.Color())
-	panel.AddChild(label.Base())
-
-	w.tooltipPanel = panel
-	w.tooltipLabel = label
-	w.hideTooltip()
-}
-
-func (w *ContentWorkspace) showTooltip(text string) {
-	if w.tooltipPanel == nil || w.tooltipLabel == nil {
-		return
-	}
-	w.tooltipLabel.SetText(text)
-	tooltipUI := w.tooltipPanel.Base()
-	tooltipUI.Show()
-	tooltipUI.Clean()
-}
-
-func (w *ContentWorkspace) hideTooltip() {
-	if w.tooltipPanel != nil {
-		w.tooltipPanel.Base().Hide()
-	}
-}
-
 func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 	defer tracing.NewRegion("ContentWorkspace.rightClickContent").End()
+	w.tooltip.Hide()
 	id := w.contentEntryId(e)
 	ref := id
 	if key := e.Attribute("data-mesh-key"); key != "" {
@@ -1536,5 +1429,5 @@ func (w *ContentWorkspace) performMultiContentDelete(contents []content_database
 	if len(w.selectedContent) > 0 {
 		w.clearSelection()
 	}
-	w.hideTooltip()
+	w.tooltip.Hide()
 }

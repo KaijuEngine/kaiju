@@ -125,6 +125,23 @@ func (g *GPUDevice) createTextureSamplerImpl(mipLevels uint32, filter gpu_types.
 	return sampler, nil
 }
 
+func imageBarrierSource(vt *TextureId, next gpu_types.ImageLayout) (gpu_types.AccessFlags, gpu_types.PipelineStageFlags) {
+	// Presentation and discarded contents have no prior device access to flush.
+	switch vt.Layout {
+	case gpu_types.ImageLayoutPresentSrc:
+		return 0, gpu_types.PipelineStageColorAttachmentOutputBit
+	case gpu_types.ImageLayoutUndefined:
+		// A newly acquired swapchain image starts undefined. Its first
+		// transition must still be ordered after the acquire semaphore wait.
+		if next == gpu_types.ImageLayoutTransferDstOptimal {
+			return 0, gpu_types.PipelineStageTransferBit
+		}
+		return 0, gpu_types.PipelineStageTopOfPipeBit
+	default:
+		return vt.Access, makeAccessMaskPipelineStageFlags(vt.Access)
+	}
+}
+
 func (g *GPUDevice) transitionImageLayoutImpl(vt *TextureId, newLayout gpu_types.ImageLayout, aspectMask gpu_types.ImageAspectFlags, newAccess gpu_types.AccessFlags, cmd *CommandRecorder) {
 	defer tracing.NewRegion("GPUDevice.transitionImageLayoutImpl").End()
 	if vt.Layout == newLayout {
@@ -154,15 +171,7 @@ func (g *GPUDevice) transitionImageLayoutImpl(vt *TextureId, newLayout gpu_types
 		commandBuffer = g.beginSingleTimeCommands()
 		defer g.endSingleTimeCommands(commandBuffer)
 	}
-	srcAccess := vt.Access.ToVulkan()
-	sourceStage := makeAccessMaskPipelineStageFlags(vt.Access)
-	if vt.Layout == gpu_types.ImageLayoutPresentSrc {
-		srcAccess = 0
-		sourceStage = gpu_types.PipelineStageColorAttachmentOutputBit
-	} else if vt.Layout == gpu_types.ImageLayoutUndefined {
-		srcAccess = 0
-		sourceStage = gpu_types.PipelineStageTopOfPipeBit
-	}
+	srcAccess, sourceStage := imageBarrierSource(vt, newLayout)
 	barrier := vk.ImageMemoryBarrier{
 		SType:               vulkan_const.StructureTypeImageMemoryBarrier,
 		OldLayout:           vt.Layout.ToVulkan(),
@@ -177,7 +186,7 @@ func (g *GPUDevice) transitionImageLayoutImpl(vt *TextureId, newLayout gpu_types
 			BaseArrayLayer: 0,
 			LayerCount:     uint32(vt.LayerCount),
 		},
-		SrcAccessMask: srcAccess,
+		SrcAccessMask: srcAccess.ToVulkan(),
 		DstAccessMask: newAccess.ToVulkan(),
 	}
 	destinationStage := makeAccessMaskPipelineStageFlags(newAccess)
@@ -215,6 +224,9 @@ func (g *GPUDevice) copyBufferToImageWithCommand(cmd *CommandRecorder, buffer gp
 
 func (g *GPUDevice) writeBufferToImageRegionImpl(image gpu_types.Image, requests []GPUImageWriteRequest) error {
 	defer tracing.NewRegion("Vulkan.writeBufferToImageRegion").End()
+	if len(requests) == 0 {
+		return nil
+	}
 	// TODO:  Might need to match up the color here...
 	memLen := uintptr(0)
 	for i := range requests {
@@ -241,9 +253,10 @@ func (g *GPUDevice) writeBufferToImageRegionImpl(image gpu_types.Image, requests
 	cmd := g.beginSingleTimeCommands()
 	defer g.endSingleTimeCommands(cmd)
 	regions := make([]vk.BufferImageCopy, len(requests))
+	regionOffset := vk.DeviceSize(0)
 	for i := range requests {
 		regions[i] = vk.BufferImageCopy{
-			BufferOffset:      0,
+			BufferOffset:      regionOffset,
 			BufferRowLength:   0,
 			BufferImageHeight: 0,
 			ImageSubresource: vk.ImageSubresourceLayers{
@@ -263,6 +276,7 @@ func (g *GPUDevice) writeBufferToImageRegionImpl(image gpu_types.Image, requests
 				Depth:  1,
 			},
 		}
+		regionOffset += vk.DeviceSize(requests[i].Region.Width()) * vk.DeviceSize(requests[i].Region.Height()) * vk.DeviceSize(BytesInPixel)
 	}
 	vk.CmdCopyBufferToImage(cmd.buffer, vk.Buffer(stagingBuffer.Handle), vk.Image(image.Handle),
 		vulkan_const.ImageLayoutTransferDstOptimal, uint32(len(regions)), &regions[0])

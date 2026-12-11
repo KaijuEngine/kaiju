@@ -21,6 +21,7 @@ import (
 )
 
 type Material struct {
+	orderedUI                 *Material
 	Id                        string
 	shaderInfo                ShaderDataCompiled
 	renderPass                *RenderPass
@@ -189,4 +190,23 @@ func (m *Material) Destroy(device *GPUDevice) {
 	clear(m.Instances)
 	clear(m.ViewModeOverrides)
 	clear(m.viewModePipelineMaterials)
+}
+
+// OrderedUIVariant reuses a panel's authored shaders and textures in the CSS
+// source-over pass. The original pipeline remains available to native drawings.
+func (m *Material) OrderedUIVariant(template *Material, shaders *ShaderCache) *Material {
+	root := m.SelectRoot()
+	root.mutex.Lock()
+	defer root.mutex.Unlock()
+	if root.orderedUI == nil {
+		info := root.shaderInfo
+		info.Name = "css-material:" + root.Id
+		v := &Material{Id: info.Name, shaderInfo: info, renderPass: template.renderPass, pipelineInfo: template.pipelineInfo, Instances: make(map[string]*Material)}
+		v.Shader = NewShader(info)
+		v.Shader.pipelineInfo = &v.pipelineInfo
+		v.Shader.renderPass = weak.Make(v.renderPass)
+		shaders.AddShader(v.Shader)
+		root.orderedUI = v
+	}
+	return root.orderedUI.CreateInstance(m.Textures)
 }

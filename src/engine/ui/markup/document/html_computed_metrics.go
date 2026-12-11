@@ -1,0 +1,298 @@
+package document
+
+import (
+	"slices"
+	"strings"
+	"weak"
+
+	"kaijuengine.com/engine/ui/markup/css/style"
+	"kaijuengine.com/rendering"
+)
+
+// SetAncestorRules computes inherited state on boxless ancestors such as html.
+func (d *Document) SetAncestorRules(e *Element, next []style.Rule) {
+	e.doc = weak.Make(d)
+	e.Stylizer.styleRules = style.CloneRules(next)
+	// The html element owns viewport scrollbar styling. Its rendered
+	// scrollport is the body panel, even though the html node has no UI box.
+	if d.StandardsMode && e.Data == "html" {
+		if body := d.GetElementsByTagName("body"); len(body) > 0 && body[0].UIPanel != nil {
+			body[0].UIPanel.SetScrollbarsVisible(e.cssValues("scrollbar-width", false).Keyword() != "none")
+		}
+	}
+	e.cursor = nil
+	for i := len(next) - 1; i >= 0; i-- {
+		r := next[i]
+		if r.Property == "cursor" && r.Invocation.Matches(e.Stylizer.currentState) {
+			err := e.SetCursorStyle(r.Values)
+			if d.StyleTrace != nil && r.SourceAsset != "" {
+				d.StyleTrace(r, err)
+			}
+			break
+		}
+	}
+}
+
+func (e *Element) cssMetricDeclaration(property string) style.Value {
+	var v style.Value
+	if e == nil {
+		return v
+	}
+	if m := e.Stylizer.motion; m != nil {
+		if p := m.override(property); p != nil && len(p.shown) == 1 {
+			return p.shown[0]
+		}
+	}
+	for _, r := range e.Stylizer.styleRules {
+		if !r.Invocation.Matches(e.Stylizer.currentState) {
+			continue
+		}
+		if r.Property == property && len(r.Values) == 1 {
+			v = r.Values[0]
+		}
+		if r.Property == "font" {
+			if k := r.Values.Keyword(); k == "inherit" || k == "unset" || k == "initial" {
+				v = r.Values[0]
+				continue
+			}
+			if f, err := r.Values.Font(); err == nil {
+				switch property {
+				case "font-size":
+					v = f.Size
+				case "line-height":
+					v = f.Line
+				}
+			}
+		}
+	}
+	return v
+}
+func (e *Element) fontContext(parent, root float32) style.LengthContext {
+	c := style.LengthContext{PixelScale: rendering.UIScale, ParentFontSize: parent, FontSize: parent, RootFontSize: root, PercentBasis: parent}
+	if d := e.doc.Value(); d != nil && d.uiMan != nil && d.uiMan.Host != nil && d.uiMan.Host.Window != nil {
+		w := d.uiMan.Host.Window
+		c.ViewportWidth = float32(w.Width())
+		c.ViewportHeight = float32(w.Height())
+	}
+	return c
+}
+func (e *Element) CSSRootFontSize() float32 {
+	for ; e != nil; e = e.Parent.Value() {
+		if e.Data == "html" {
+			return e.cssMetricDeclaration("font-size").FontSize(e.fontContext(16*rendering.UIScale, 16*rendering.UIScale))
+		}
+	}
+	return 16 * rendering.UIScale
+}
+func (e *Element) CSSFontSize() float32 {
+	if e == nil {
+		return 16 * rendering.UIScale
+	}
+	return e.ResolveFontSize(e.cssMetricDeclaration("font-size"))
+}
+
+// InheritedFontSize resolves this element's own declaration during a
+// parent-to-child font update, including relative sizes and animated values.
+func (e *Element) InheritedFontSize(parent, root float32) float32 {
+	return e.cssMetricDeclaration("font-size").FontSize(e.fontContext(parent, root))
+}
+
+func (e *Element) ResolveFontSize(v style.Value) float32 {
+	parent := e.Parent.Value().CSSFontSize()
+	root := 16 * rendering.UIScale
+	if e.Data != "html" {
+		root = e.CSSRootFontSize()
+	}
+	return v.FontSize(e.fontContext(parent, root))
+}
+
+// Inherited unitless line heights retain their multiplier, not the ancestor's
+// used pixel height. Lengths and percentages inherit as computed pixel lengths.
+func (e *Element) cssLineHeight() (float32, bool) {
+	if e == nil {
+		return 1.5, true
+	}
+	v := e.cssMetricDeclaration("line-height")
+	switch v.Str {
+	case "", "inherit", "unset":
+		return e.Parent.Value().cssLineHeight()
+	case "normal", "initial":
+		return 1.5, true
+	}
+	if n, ok := v.Number(); ok && n >= 0 {
+		return n, true
+	}
+	n, err := v.ResolveLength(e.fontContext(e.CSSFontSize(), e.CSSRootFontSize()))
+	if err != nil || n < 0 {
+		return e.Parent.Value().cssLineHeight()
+	}
+	return n, false
+}
+func (e *Element) CSSLineHeight() float32 {
+	n, factor := e.cssLineHeight()
+	if factor {
+		return n * e.CSSFontSize()
+	}
+	return n
+}
+
+// CollapseHTMLWhitespace keeps boundary separators and authored text separate.
+// The formatter, not the parser, removes spaces at line boundaries.
+func CollapseHTMLWhitespace(data string) string {
+	var b strings.Builder
+	space := false
+	for _, r := range data {
+		ws := r == ' ' || r == '\t' || r == '\r' || r == '\n' || r == '\f'
+		if ws {
+			if !space {
+				b.WriteByte(' ')
+			}
+			space = true
+		} else {
+			b.WriteRune(r)
+			space = false
+		}
+	}
+	return b.String()
+}
+
+func (e *Element) CSSWhiteSpace() string {
+	for e != nil {
+		if raw := e.cssMetricDeclaration("white-space").Str; raw != "" && raw != "inherit" {
+			return raw
+		}
+		e = e.Parent.Value()
+	}
+	return "normal"
+}
+
+func (e *Element) FilterValues() style.Values { return e.cssValues("filter", false) }
+
+// inlineNeighbor follows nested inline boxes up to the nearest formatting
+// context. Whitespace at its start or end contributes no advance.
+func (e *Element) inlineNeighbor(direction int) *Element {
+	for n := e; n != nil; {
+		parent := n.Parent.Value()
+		if parent == nil {
+			break
+		}
+		index := slices.Index(parent.Children, n)
+		if index < 0 {
+			break
+		}
+		for i := index + direction; i >= 0 && i < len(parent.Children); i += direction {
+			sibling := parent.Children[i]
+			if sibling.IsText() {
+				if sibling.Data != "" {
+					return sibling
+				}
+				continue
+			}
+			switch sibling.CSSDisplayName() {
+			case "none":
+				continue
+			case "inline", "inline-block", "inline-flex", "inline-grid":
+				if sibling.Data != "br" {
+					return sibling
+				}
+			}
+			return nil
+		}
+		if parent.CSSDisplayName() != "inline" {
+			break
+		}
+		n = parent
+	}
+	return nil
+}
+
+func endsWithCollapsibleSpace(e *Element) bool {
+	for !e.IsText() {
+		if len(e.Children) == 0 || e.CSSDisplayName() != "inline" {
+			return false
+		}
+		e = e.Children[len(e.Children)-1]
+	}
+	if len(e.Data) == 0 {
+		return false
+	}
+	return strings.ContainsRune(" \t\n\r\f", rune(e.Data[len(e.Data)-1]))
+}
+
+func (e *Element) LayoutText() string {
+	mode := e.CSSWhiteSpace()
+	switch mode {
+	case "pre", "pre-wrap", "break-spaces":
+		return e.Data
+	case "pre-line":
+		lines := strings.Split(e.Data, "\n")
+		for i, line := range lines {
+			lines[i] = strings.Trim(CollapseHTMLWhitespace(line), " ")
+		}
+		return strings.Join(lines, "\n")
+	}
+	text := CollapseHTMLWhitespace(e.Data)
+	if d := e.doc.Value(); d != nil && d.StandardsMode {
+		if strings.HasPrefix(text, " ") {
+			if previous := e.inlineNeighbor(-1); previous == nil || endsWithCollapsibleSpace(previous) {
+				text = strings.TrimPrefix(text, " ")
+			}
+		}
+		if strings.HasSuffix(text, " ") && e.inlineNeighbor(1) == nil {
+			text = strings.TrimSuffix(text, " ")
+		}
+	}
+	return text
+}
+
+func (d *Document) FormatTextNodes() {
+	for _, e := range d.Elements {
+		if e.IsText() {
+			e.RefreshLayoutText()
+		}
+	}
+}
+
+func (e *Element) RefreshLayoutText() {
+	if e.UI == nil || !e.IsText() {
+		return
+	}
+	mode := e.CSSWhiteSpace()
+	label := e.UI.ToLabel()
+	label.SetWrap(mode != "pre" && mode != "nowrap")
+	text := e.LayoutText()
+	if e.formattedText == text && e.hasFormattedText {
+		return
+	}
+	e.formattedText, e.hasFormattedText = text, true
+	if e.cssUsedDeclaration("text-transform", "none", true) == "none" {
+		label.SetText(text)
+	}
+}
+
+func (e *Element) CSSFontFamily() string {
+	values := e.cssValues("font-family", true)
+	if len(values) == 0 {
+		return ""
+	}
+	for _, name := range values.FontFamilies() {
+		if e.UI == nil || e.UI.Host() == nil || e.UI.Host().AssetDatabase() == nil {
+			return name
+		}
+		host := e.UI.Host()
+		if host.Window != nil {
+			if host.FontCache().HasFace(rendering.FontFace(name)) {
+				return name
+			}
+		} else if host.AssetDatabase().Exists(name + ".bin") {
+			return name
+		}
+		switch strings.ToLower(name) {
+		case "monospace":
+			return string(rendering.FontMono)
+		case "serif", "sans-serif", "system-ui", "cursive", "fantasy":
+			return string(rendering.FontRegular)
+		}
+	}
+	return string(rendering.FontRegular)
+}

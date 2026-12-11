@@ -16,22 +16,19 @@ import (
 	"kaijuengine.com/rendering/vulkan_const"
 )
 
-/*
-#include <stdlib.h>
-*/
-import "C"
-
 func (g *GPUInstance) setupImpl(window RenderingContainer, app *GPUApplication) error {
+	if err := vk.Init(); err != nil {
+		return err
+	}
 	extensions := gatherInstanceExtensions(window)
-	appName := C.CString(app.Name)
-	defer C.free(unsafe.Pointer(appName))
+	appName := append([]byte(app.Name), 0)
 	appVersion := vk.MakeVersion(app.ApplicationVersion())
 	engineVersion := vk.MakeVersion(app.EngineVersion())
 	info := vk.ApplicationInfo{
 		SType:              vulkan_const.StructureTypeApplicationInfo,
-		PApplicationName:   (*vk.Char)(appName),
+		PApplicationName:   &appName[0],
 		ApplicationVersion: appVersion,
-		PEngineName:        (*vk.Char)(unsafe.Pointer(&([]byte("Kaiju\x00"))[0])),
+		PEngineName:        &[]byte("Kaiju\x00")[0],
 		EngineVersion:      engineVersion,
 		ApiVersion:         vulkan_const.ApiVersion11,
 	}
@@ -58,8 +55,11 @@ func (g *GPUInstance) setupImpl(window RenderingContainer, app *GPUApplication) 
 		slog.Error("Failed to get the VK instance", slog.Int("code", int(result)))
 		return fmt.Errorf("failed to get the VK instance, code: %d", int(result))
 	}
+	if err := vk.InitInstance(instance); err != nil {
+		vk.DestroyInstance(instance, nil)
+		return err
+	}
 	g.handle = unsafe.Pointer(instance)
-	vk.InitInstance(instance)
 	return nil
 }
 

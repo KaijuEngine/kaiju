@@ -20,7 +20,7 @@ import (
 
 	"kaijuengine.com/debug"
 	"kaijuengine.com/engine"
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/concurrent"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -60,7 +60,7 @@ type KaijuMesh struct {
 	Verts      []rendering.Vertex
 	Indexes    []uint32
 	Textures   map[string]string
-	BVH        *graviton.TriangleBVH
+	BVH        *geometry.TriangleBVH
 	Animations []KaijuMeshAnimation
 	Joints     []KaijuMeshJoint
 }
@@ -356,29 +356,29 @@ func (k *KaijuMesh) EnsureBVH() {
 	}
 }
 
-func (k *KaijuMesh) GenerateBVHArchive() *graviton.TriangleBVH {
+func (k *KaijuMesh) GenerateBVHArchive() *geometry.TriangleBVH {
 	defer tracing.NewRegion("KaijuMesh.GenerateBVHArchive").End()
-	return graviton.NewTriangleBVH(k.generateBVH(nil, nil, nil))
+	return geometry.NewTriangleBVH(k.generateBVH(nil, nil, nil))
 }
 
-func (k *KaijuMesh) GenerateBVH(threads *concurrent.Threads, transform *matrix.Transform, data any) *graviton.BVH {
+func (k *KaijuMesh) GenerateBVH(threads *concurrent.Threads, transform *matrix.Transform, data any) *geometry.BVH {
 	defer tracing.NewRegion("KaijuMesh.GenerateBVH").End()
 	bounds, ok := k.bounds()
 	if !ok {
 		return nil
 	}
-	return graviton.NewBVH([]graviton.HitObject{bounds}, transform, data)
+	return geometry.NewBVH([]geometry.HitObject{bounds}, transform, data)
 }
 
-func (k KaijuMesh) generateBVH(threads *concurrent.Threads, transform *matrix.Transform, data any) *graviton.BVH {
+func (k KaijuMesh) generateBVH(threads *concurrent.Threads, transform *matrix.Transform, data any) *geometry.BVH {
 	defer tracing.NewRegion("KaijuMesh.generateBVH").End()
 	tris := k.bvhTriangles(threads)
-	return graviton.NewBVH(tris, transform, data)
+	return geometry.NewBVH(tris, transform, data)
 }
 
-func (k KaijuMesh) bounds() (graviton.AABB, bool) {
+func (k KaijuMesh) bounds() (geometry.AABB, bool) {
 	if len(k.Verts) == 0 {
-		return graviton.AABB{}, false
+		return geometry.AABB{}, false
 	}
 	min := k.Verts[0].Position
 	max := min
@@ -387,12 +387,12 @@ func (k KaijuMesh) bounds() (graviton.AABB, bool) {
 		min = matrix.Vec3Min(min, pos)
 		max = matrix.Vec3Max(max, pos)
 	}
-	return graviton.AABBFromMinMax(min, max), true
+	return geometry.AABBFromMinMax(min, max), true
 }
 
-func (k KaijuMesh) bvhTriangles(threads *concurrent.Threads) []graviton.HitObject {
+func (k KaijuMesh) bvhTriangles(threads *concurrent.Threads) []geometry.HitObject {
 	defer tracing.NewRegion("KaijuMesh.bvhTriangles").End()
-	tris := make([]graviton.HitObject, len(k.Indexes)/3)
+	tris := make([]geometry.HitObject, len(k.Indexes)/3)
 	if len(tris) == 0 {
 		return tris
 	}
@@ -404,7 +404,7 @@ func (k KaijuMesh) bvhTriangles(threads *concurrent.Threads) []graviton.HitObjec
 				k.Verts[k.Indexes[i+1]].Position,
 				k.Verts[k.Indexes[i+2]].Position,
 			}
-			tris[tri] = graviton.DetailedTriangleFromPoints(points)
+			tris[tri] = geometry.DetailedTriangleFromPoints(points)
 		}
 	}
 	if threads == nil || threads.ThreadCount() == 0 || len(tris) == 1 {

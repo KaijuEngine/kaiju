@@ -12,7 +12,7 @@ import (
 	"slices"
 	"testing"
 
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	meshloaders "kaijuengine.com/rendering/loaders"
@@ -65,7 +65,7 @@ func TestKaijuMeshSerializeOmitsTriangleBVH(t *testing.T) {
 		t.Fatal("expected serialized GLB to omit the mesh triangle BVH archive")
 	}
 	bvh := loaded.GenerateBVH(nil, nil, "hit")
-	target, _, ok := bvh.RayIntersect(graviton.Ray{
+	target, _, ok := bvh.RayIntersect(geometry.Ray{
 		Origin:    matrix.Vec3{0.25, 0.25, 1},
 		Direction: matrix.Vec3{0, 0, -1},
 	}, 2)
@@ -390,7 +390,7 @@ func TestKaijuMeshGenerateBVHFallsBackWhenArchiveMissing(t *testing.T) {
 	if km.BVH != nil {
 		t.Fatal("expected runtime BVH generation not to populate the triangle archive")
 	}
-	target, _, ok := bvh.RayIntersect(graviton.Ray{
+	target, _, ok := bvh.RayIntersect(geometry.Ray{
 		Origin:    matrix.Vec3{0.25, 0.25, 1},
 		Direction: matrix.Vec3{0, 0, -1},
 	}, 2)

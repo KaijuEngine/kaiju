@@ -28,29 +28,16 @@ func TestConstraintRendererAttachEachTypeCreatesGizmo(t *testing.T) {
 	renderer := &ConstraintEntityDataRenderer{
 		Gizmos: make(map[*entity_data_binding.EntityDataEntry]*constraintGizmo),
 	}
-	entries := []*entity_data_binding.EntityDataEntry{
-		constraintTestEntry(&engine_entity_data_physics.DistanceJointEntityData{
-			ConnectedEntityId: engine.EntityId(target.StageData.Description.Id),
-			TargetAnchorB:     matrix.NewVec3(0, 1, 0),
-		}),
-		constraintTestEntry(&engine_entity_data_physics.RopeJointEntityData{
-			ConnectedEntityId: engine.EntityId(target.StageData.Description.Id),
-			TargetAnchorB:     matrix.NewVec3(0, 1, 0),
-		}),
-		constraintTestEntry(&engine_entity_data_physics.PointJointEntityData{
-			ConnectedEntityId: engine.EntityId(target.StageData.Description.Id),
-			TargetAnchorB:     matrix.NewVec3(0, 1, 0),
-		}),
-		constraintTestEntry(&engine_entity_data_physics.HingeJointEntityData{
-			ConnectedEntityId: engine.EntityId(target.StageData.Description.Id),
-			TargetAnchorB:     matrix.NewVec3(0, 1, 0),
-			HingeAxis:         matrix.Vec3Right(),
-			EnableLimits:      true,
-			MinAngleDegrees:   -35,
-			MaxAngleDegrees:   45,
-		}),
-	}
-	for _, entry := range entries {
+	for _, binding := range engine_entity_data_physics.JointBindings() {
+		data := reflect.New(reflect.TypeOf(binding)).Interface()
+		entry := constraintTestEntry(data)
+		entry.SetFieldByName("ConnectedEntityId", engine.EntityId(target.StageData.Description.Id))
+		entry.SetFieldByName("TargetAnchorB", matrix.Vec3Up())
+		if _, hinge := data.(*engine_entity_data_physics.Box3DRevoluteJoint); hinge {
+			entry.SetFieldByName("EnableLimit", true)
+			entry.SetFieldByName("LowerAngleDegrees", float32(-35))
+			entry.SetFieldByName("UpperAngleDegrees", float32(45))
+		}
 		renderer.Attached(host, manager, owner, entry)
 		g := renderer.Gizmos[entry]
 		if g == nil {
@@ -70,7 +57,7 @@ func TestConstraintRendererShowHideDetachDestroyCleansDraws(t *testing.T) {
 	renderer := &ConstraintEntityDataRenderer{
 		Gizmos: make(map[*entity_data_binding.EntityDataEntry]*constraintGizmo),
 	}
-	entry := constraintTestEntry(&engine_entity_data_physics.DistanceJointEntityData{
+	entry := constraintTestEntry(&engine_entity_data_physics.Box3DDistanceJoint{
 		ConnectedEntityId: engine.EntityId(target.StageData.Description.Id),
 	})
 	renderer.Attached(host, manager, owner, entry)
@@ -92,7 +79,7 @@ func TestConstraintRendererShowHideDetachDestroyCleansDraws(t *testing.T) {
 		t.Fatal("detach should destroy draw instances")
 	}
 
-	entry = constraintTestEntry(&engine_entity_data_physics.DistanceJointEntityData{
+	entry = constraintTestEntry(&engine_entity_data_physics.Box3DDistanceJoint{
 		ConnectedEntityId: engine.EntityId(target.StageData.Description.Id),
 	})
 	renderer.Attached(host, manager, owner, entry)
@@ -112,7 +99,7 @@ func TestConstraintRendererMovingOwnerOrTargetUpdatesAnchors(t *testing.T) {
 	renderer := &ConstraintEntityDataRenderer{
 		Gizmos: make(map[*entity_data_binding.EntityDataEntry]*constraintGizmo),
 	}
-	entry := constraintTestEntry(&engine_entity_data_physics.DistanceJointEntityData{
+	entry := constraintTestEntry(&engine_entity_data_physics.Box3DDistanceJoint{
 		ConnectedEntityId: engine.EntityId(target.StageData.Description.Id),
 		LocalAnchorA:      matrix.NewVec3(1, 0, 0),
 		TargetAnchorB:     matrix.NewVec3(0, 1, 0),
@@ -140,7 +127,7 @@ func TestConstraintRendererDataChangeAndInvalidTargetRefreshes(t *testing.T) {
 	renderer := &ConstraintEntityDataRenderer{
 		Gizmos: make(map[*entity_data_binding.EntityDataEntry]*constraintGizmo),
 	}
-	entry := constraintTestEntry(&engine_entity_data_physics.PointJointEntityData{
+	entry := constraintTestEntry(&engine_entity_data_physics.Box3DSphericalJoint{
 		ConnectedEntityId: engine.EntityId("missing"),
 		LocalAnchorA:      matrix.NewVec3(1, 0, 0),
 		TargetAnchorB:     matrix.NewVec3(0, 1, 0),
@@ -186,10 +173,10 @@ func TestConstraintRendererHingeAxisAndLimitEditsRefresh(t *testing.T) {
 	renderer := &ConstraintEntityDataRenderer{
 		Gizmos: make(map[*entity_data_binding.EntityDataEntry]*constraintGizmo),
 	}
-	entry := constraintTestEntry(&engine_entity_data_physics.HingeJointEntityData{
+	entry := constraintTestEntry(&engine_entity_data_physics.Box3DRevoluteJoint{
 		ConnectedEntityId: engine.EntityId(target.StageData.Description.Id),
-		HingeAxis:         matrix.Vec3Right(),
-		EnableLimits:      false,
+		FrameRotationA:    matrix.Vec3Zero(),
+		EnableLimit:       false,
 	})
 	renderer.Attached(host, manager, owner, entry)
 	g := renderer.Gizmos[entry]
@@ -201,29 +188,29 @@ func TestConstraintRendererHingeAxisAndLimitEditsRefresh(t *testing.T) {
 	}
 
 	oldAxis := g.lastAxis
-	entry.SetFieldByName("HingeAxis", matrix.Vec3Up())
+	entry.SetFieldByName("FrameRotationA", matrix.NewVec3(90, 0, 0))
 	renderer.Update(host, owner, entry)
 	if g.lastAxis.Equals(oldAxis) {
 		t.Fatal("axis edits should refresh the hinge axis")
 	}
 
-	entry.SetFieldByName("EnableLimits", true)
-	entry.SetFieldByName("MinAngleDegrees", matrix.Float(-20))
-	entry.SetFieldByName("MaxAngleDegrees", matrix.Float(60))
+	entry.SetFieldByName("EnableLimit", true)
+	entry.SetFieldByName("LowerAngleDegrees", matrix.Float(-20))
+	entry.SetFieldByName("UpperAngleDegrees", matrix.Float(60))
 	renderer.Update(host, owner, entry)
 	if g.arc == nil {
 		t.Fatal("enabling limits should create a limit arc")
 	}
 	oldArc := g.arc
 	oldArcKey := g.arcKey
-	entry.SetFieldByName("MaxAngleDegrees", matrix.Float(90))
+	entry.SetFieldByName("UpperAngleDegrees", matrix.Float(90))
 	renderer.Update(host, owner, entry)
 	if g.arc == nil || g.arc == oldArc || g.arcKey == oldArcKey {
 		t.Fatal("limit angle edits should rebuild the limit arc")
 	}
 
 	arcToDestroy := g.arc
-	entry.SetFieldByName("EnableLimits", false)
+	entry.SetFieldByName("EnableLimit", false)
 	renderer.Update(host, owner, entry)
 	if g.arc != nil || !arcToDestroy.IsDestroyed() {
 		t.Fatal("disabling limits should destroy and clear the limit arc")
@@ -254,15 +241,6 @@ func setHostField[T any](host *engine.Host, name string, value T) {
 
 func constraintTestEntry(target any) *entity_data_binding.EntityDataEntry {
 	entry := entity_data_binding.ToDataBinding("", target)
-	switch target.(type) {
-	case *engine_entity_data_physics.DistanceJointEntityData:
-		entry.Gen.RegisterKey = pod.QualifiedNameForLayout(engine_entity_data_physics.DistanceJointEntityData{})
-	case *engine_entity_data_physics.RopeJointEntityData:
-		entry.Gen.RegisterKey = pod.QualifiedNameForLayout(engine_entity_data_physics.RopeJointEntityData{})
-	case *engine_entity_data_physics.PointJointEntityData:
-		entry.Gen.RegisterKey = pod.QualifiedNameForLayout(engine_entity_data_physics.PointJointEntityData{})
-	case *engine_entity_data_physics.HingeJointEntityData:
-		entry.Gen.RegisterKey = pod.QualifiedNameForLayout(engine_entity_data_physics.HingeJointEntityData{})
-	}
+	entry.Gen.RegisterKey = pod.QualifiedNameForLayout(reflect.ValueOf(target).Elem().Interface())
 	return &entry
 }

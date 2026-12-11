@@ -1,0 +1,66 @@
+package ui
+
+func (p *Panel) SetCSSZIndex(z int) {
+	if s := p.paintState(true); s != nil {
+		s.zIndex = z
+		s.hasZIndex = true
+	}
+}
+
+func (p *Panel) ClearCSSZIndex() {
+	if s := p.paintState(false); s != nil {
+		s.zIndex, s.hasZIndex = 0, false
+	}
+}
+
+type cssPaintEntry struct {
+	ui      *UI
+	phase   int
+	context bool
+}
+
+// Positioned descendants of an ordinary flow box participate in the nearest
+// stacking context, even when their immediate parent is a static flex or grid.
+func (u *UI) collectCSSPaint(list []cssPaintEntry, inheritedPhase int) []cssPaintEntry {
+	for _, entity := range u.entity.Children {
+		child := FirstOnEntity(entity)
+		if child == nil || !child.IsActive() {
+			continue
+		}
+		if man := child.man.Value(); man != nil && (child == man.modal || child == man.backdrop) {
+			continue
+		}
+		entry := cssPaintEntry{ui: child, phase: inheritedPhase}
+		if !child.IsType(ElementTypeLabel) {
+			p := child.ToPanel()
+			if s := p.paintState(false); s != nil {
+				opacity, filtered := s.compositingOpacity()
+				if opacity == 0 || s.clipEmpty || s.legacyClipEmpty {
+					if child.Host().HasRenderer() {
+						child.suppressPaintSubtree()
+					}
+					continue
+				}
+				pos := child.layout.Positioning()
+				positioned := pos != PositioningStatic
+				stacked := s.hasZIndex && (positioned || u.ToPanel().IsFlex() || u.ToPanel().IsGrid())
+				entry.context = stacked || pos == PositioningFixed || pos == PositioningSticky ||
+					filtered || s.opacity < 1 || s.hasTransform()
+				if positioned || entry.context {
+					entry.phase = 1
+					if stacked && s.zIndex != 0 {
+						entry.phase = s.zIndex
+						if s.zIndex > 0 {
+							entry.phase++
+						}
+					}
+				}
+			}
+		}
+		list = append(list, entry)
+		if !entry.context && !child.IsType(ElementTypeLabel) {
+			list = child.collectCSSPaint(list, entry.phase)
+		}
+	}
+	return list
+}

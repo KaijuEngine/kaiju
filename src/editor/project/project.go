@@ -21,9 +21,11 @@ import (
 	"time"
 
 	"kaijuengine.com/editor/codegen"
+	"kaijuengine.com/editor/internal/gobuild"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/assets/content_archive"
+	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
@@ -246,7 +248,7 @@ func (p *Project) CompileWithTags(tags ...string) {
 		args = append(args, `-ldflags=-s -w`)
 	}
 	args = append(args, "./src")
-	cmd := exec.Command("go", args...)
+	cmd := gobuild.Command(args...)
 	cmd.Dir = p.fileSystem.Name()
 	var stderr, stdout bytes.Buffer
 	cmd.Stderr, cmd.Stdout = &stderr, &stdout
@@ -460,8 +462,11 @@ func (p *Project) ensureBuiltInEntityDataBindings() {
 		codegen.GeneratedTypeFromValue(engine_entity_data_camera.BindingKey(), engine_entity_data_camera.CameraEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_light.BindingKey(), engine_entity_data_light.LightEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_particles.BindingKey(), engine_entity_data_particles.ParticleSystemEntityData{}),
-		codegen.GeneratedTypeFromValue(engine_entity_data_physics.BindingKey(), engine_entity_data_physics.RigidBodyEntityData{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_physics.BindingKey(), engine_entity_data_physics.Box3DBodyEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_terrain.BindingKey(), engine_entity_data_terrain.TerrainEntityData{}),
+	}
+	for _, joint := range engine_entity_data_physics.JointBindings() {
+		builtIns = append(builtIns, codegen.GeneratedTypeFromValue(pod.QualifiedNameForLayout(joint), joint))
 	}
 	for i := range builtIns {
 		found := false

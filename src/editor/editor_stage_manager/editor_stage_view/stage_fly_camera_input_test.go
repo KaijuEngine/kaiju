@@ -19,7 +19,7 @@ func TestStageViewFlyCameraInputActiveWhileRightMouseHeldIn3DViewport(t *testing
 	t.Parallel()
 
 	view := stageViewWithTestWindow()
-	view.host.Window.Mouse.SetPosition(100, 100, 800, 600)
+	view.host.Window.Mouse.MoveTo(100, 100, 800, 600)
 	view.host.Window.Mouse.SetDown(hid.MouseButtonRight)
 
 	if !view.IsFlyCameraInputActive() {
@@ -36,7 +36,7 @@ func TestStageViewFlyCameraInputIgnoresRightMouseOutsideViewport(t *testing.T) {
 	t.Parallel()
 
 	view := stageViewWithTestWindow()
-	view.host.Window.Mouse.SetPosition(900, 100, 800, 600)
+	view.host.Window.Mouse.MoveTo(900, 100, 800, 600)
 	view.host.Window.Mouse.SetDown(hid.MouseButtonRight)
 
 	if view.IsFlyCameraInputActive() {

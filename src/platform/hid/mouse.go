@@ -31,8 +31,11 @@ const (
 
 type Mouse struct {
 	X, Y             float32
+	DX, DY           float32 // Accumulated motion this frame, positive right and up.
 	SX, SY           float32
 	CX, CY           float32
+	relativeMotion   matrix.Vec2
+	hasPosition      bool
 	ScrollX, ScrollY float32
 	buttonStates     [MouseButtonLast]int
 	moved            bool
@@ -68,20 +71,60 @@ func (m *Mouse) EndUpdate() {
 	}
 	m.ScrollX = 0.0
 	m.ScrollY = 0.0
+	m.ClearMotion()
+}
+
+// ClearMotion discards pending motion when changing input modes, keeping buttons and scroll.
+func (m *Mouse) ClearMotion() {
+	m.DX, m.DY = 0, 0
+	m.relativeMotion = matrix.Vec2{}
 	m.moved = false
 }
 
+// MoveTo records user input in client coordinates (origin at top left).
+// The first sample establishes a baseline, including after focus loss.
+func (m *Mouse) MoveTo(x, y, windowWidth, windowHeight float32) {
+	if m.hasPosition {
+		m.DX += x - m.SX
+		m.DY += m.SY - y
+	}
+	m.SetPosition(x, y, windowWidth, windowHeight)
+}
+
+// SetPosition reports position changes to Moved without adding travel.
 func (m *Mouse) SetPosition(x, y, windowWidth, windowHeight float32) {
-	if m.X != x || m.Y != y {
-		m.X = x
-		m.Y = windowHeight - y
-		m.SX = x
-		m.SY = y
-		m.CX = x - windowWidth/2.0
-		m.CY = windowHeight/2.0 - y
+	if m.SX != x || m.SY != y || m.Y != windowHeight-y || m.CX != x-windowWidth/2 || m.CY != windowHeight/2-y {
 		m.moved = true
 	}
+	m.TeleportTo(x, y, windowWidth, windowHeight)
 }
+
+// TeleportTo places the cursor without changing Moved or this frame's delta.
+func (m *Mouse) TeleportTo(x, y, windowWidth, windowHeight float32) {
+	m.hasPosition = true
+	m.X, m.Y = x, windowHeight-y
+	m.SX, m.SY = x, y
+	m.CX, m.CY = x-windowWidth/2, windowHeight/2-y
+}
+
+// SetMoveDelta accumulates locked motion while exposing the latest
+// sample through CenteredPosition. Positive axes point right and up.
+func (m *Mouse) SetMoveDelta(dx, dy float32) {
+	m.DX += dx
+	m.DY += dy
+	m.relativeMotion[0] += matrix.Float(dx)
+	m.relativeMotion[1] += matrix.Float(dy)
+	m.CX = dx
+	m.CY = dy
+	m.moved = true
+}
+
+// Delta returns this frame's unlocked or locked travel in Position axes.
+func (m Mouse) Delta() matrix.Vec2 { return matrix.NewVec2(m.DX, m.DY) }
+
+// RelativeMotion is this input frame's accumulated locked-pointer travel,
+// positive right and up. Placing or warping the cursor does not add travel.
+func (m Mouse) RelativeMotion() matrix.Vec2 { return m.relativeMotion }
 
 func (m *Mouse) SetDown(index int) {
 	if m.buttonStates[index] == MouseInvalid {
@@ -157,6 +200,8 @@ func (m *Mouse) SetScroll(x, y float32) {
 }
 
 func (m *Mouse) Reset() {
+	m.ClearMotion()
+	m.hasPosition = false
 	for i := 0; i < MouseButtonLast; i++ {
 		if m.buttonStates[i] == MousePress || m.buttonStates[i] == MouseRepeat {
 			m.buttonStates[i] = MouseRelease

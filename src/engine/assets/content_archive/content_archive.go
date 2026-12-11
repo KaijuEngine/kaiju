@@ -12,9 +12,9 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"os"
 	"unsafe"
 
-	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
@@ -36,7 +36,7 @@ type Archive struct {
 
 func OpenArchiveFile(path string, key []byte) (*Archive, error) {
 	defer tracing.NewRegion("content_archive.OpenArchiveFile").End()
-	data, err := filesystem.ReadFile(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}

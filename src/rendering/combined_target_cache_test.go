@@ -8,6 +8,7 @@ package rendering
 
 import (
 	"testing"
+	"unsafe"
 
 	"kaijuengine.com/engine/assets"
 )
@@ -95,6 +96,34 @@ func TestCombinedTargetSignatureDistinguishesSameKeyTexturePointers(t *testing.T
 
 	if combinedTargetSignature(specA) == combinedTargetSignature(specB) {
 		t.Fatalf("signature should include texture identity, not only texture key")
+	}
+}
+
+func TestCombinedTargetSignatureTracksRecreatedView(t *testing.T) {
+	color := &Texture{Key: "color"}
+	specs := []combinedTargetSpec{{color: color}}
+	color.TextureId.View.Handle = unsafe.Pointer(new(byte))
+	before := combinedTargetSignature(specs)
+	color.TextureId.View.Handle = unsafe.Pointer(new(byte))
+	if combinedTargetSignature(specs) == before {
+		t.Fatal("replacing a texture view reused the old draw signature")
+	}
+}
+
+func TestCombinedTargetCacheRetiresOnlyInactiveEntries(t *testing.T) {
+	cache := combinedTargetDrawCache{entries: map[string]*combinedTargetDrawEntry{
+		"old": {}, "active": {},
+	}}
+	for range maxFramesInFlight {
+		cache.beginFrame(nil)
+	}
+	if cache.EntryCount() != 2 {
+		t.Fatal("retired a draw within the in-flight window")
+	}
+	cache.entries["active"].lastUsed = cache.frame
+	cache.beginFrame(nil)
+	if cache.EntryCount() != 1 || cache.entries["active"] == nil {
+		t.Fatal("expected only the active drawing to remain")
 	}
 }
 

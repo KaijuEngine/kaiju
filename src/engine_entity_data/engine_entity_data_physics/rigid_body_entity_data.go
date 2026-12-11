@@ -8,17 +8,16 @@ package engine_entity_data_physics
 
 import (
 	"log/slog"
+	"math"
 
+	"kaijuengine.com/box3d"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/encoding/pod"
-	"kaijuengine.com/engine/graviton"
 	"kaijuengine.com/engine/terrain"
 	"kaijuengine.com/engine_entity_data/content_id"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
-
-var bindingKey = ""
 
 type Shape int
 
@@ -32,131 +31,147 @@ const (
 	ShapeTerrain
 )
 
+type BodyType int
+
+const (
+	BodyStatic BodyType = iota
+	BodyKinematic
+	BodyDynamic
+)
+
+type Box3DBodyEntityData struct {
+	AssetKey    content_id.Mesh
+	Extent      matrix.Vec3 `default:"1,1,1"`
+	Radius      float32     `default:"1"`
+	Height      float32     `default:"1"`
+	Shape       Shape
+	BodyType    BodyType
+	Density     float32 `default:"1000"`
+	Friction    float32 `default:"0.6"`
+	Restitution float32
+	IsSensor    bool
+}
+
 func init() {
 	pod.Register(Shape(0))
+	pod.Register(BodyType(0))
 	pod.Register(content_id.Mesh(""))
-	engine.RegisterEntityData(RigidBodyEntityData{})
+	engine.RegisterEntityData(Box3DBodyEntityData{})
 }
 
-func BindingKey() string {
-	if bindingKey == "" {
-		bindingKey = pod.QualifiedNameForLayout(RigidBodyEntityData{})
-	}
-	return bindingKey
-}
-
-type RigidBodyEntityData struct {
-	AssetKey content_id.Mesh
-	Extent   matrix.Vec3 `default:"1,1,1"`
-	Mass     float32     `default:"1"`
-	Radius   float32     `default:"1"`
-	Height   float32     `default:"1"`
-	Shape    Shape
-	IsStatic bool
-}
-
-func (r RigidBodyEntityData) Init(e *engine.Entity, host *engine.Host) {
-	host.StartPhysics()
-	body := r.gravitonRigidBody(e, host)
-	host.Physics().AddEntity(e, body)
-}
-
-func (r RigidBodyEntityData) EntityDataInitPhase() engine.EntityDataPhase {
+func BindingKey() string { return pod.QualifiedNameForLayout(Box3DBodyEntityData{}) }
+func (Box3DBodyEntityData) EntityDataInitPhase() engine.EntityDataPhase {
 	return engine.EntityDataPhasePhysicsBody
 }
 
-func (r RigidBodyEntityData) gravitonRigidBody(e *engine.Entity, host *engine.Host) *graviton.RigidBody {
-	body := &graviton.RigidBody{}
-	body.Transform.SetupRawTransform()
-	body.Transform.SetPosition(e.Transform.Position())
-	body.Transform.SetRotation(e.Transform.Rotation())
-	shape := r.gravitonShape(e.Transform.Scale())
-	switch r.Shape {
-	case ShapeTerrain:
-		body.SetStaticTerrain(r.gravitonTerrain(e))
-		return body
-	case ShapeMesh:
-		body.SetShapeMesh(r.gravitonMesh(host))
-	default:
-		body.SetShape(shape)
+func (r Box3DBodyEntityData) Init(e *engine.Entity, host *engine.Host) {
+	host.StartPhysics()
+	p := host.Physics()
+	if !p.IsActive() {
+		return
 	}
-	// Scale is baked into the shape dimensions to match the existing behavior.
-	if r.IsStatic {
-		body.SetStatic()
-	} else {
-		mass := matrix.Float(r.Mass)
-		body.SetDynamic(mass, graviton.CalculateLocalInertia(shape, mass))
+	def := box3d.DefaultBodyDef()
+	def.Type = box3d.BodyType(r.BodyType)
+	if r.Shape == ShapeTerrain {
+		def.Type = box3d.StaticBody
 	}
-	return body
-}
-
-func (r RigidBodyEntityData) gravitonMesh(host *engine.Host) *graviton.MeshCollision {
-	if r.AssetKey == "" {
-		slog.Warn("graviton mesh physics shape has no asset key")
-		return graviton.NewMeshCollision(nil)
+	if def.Type < 0 || def.Type >= box3d.BodyTypeCount || !nonnegative(r.Density) || !nonnegative(r.Friction) || !nonnegative(r.Restitution) {
+		slog.Error("invalid Box3D body or material", "entity", e.Name())
+		return
 	}
-	km, err := kaiju_mesh.ReadMesh(string(r.AssetKey), host)
-	if err != nil {
-		slog.Error("failed to read graviton mesh physics shape", "assetKey", r.AssetKey, "error", err)
-		return graviton.NewMeshCollision(nil)
+	entry := p.AddEntity(e, def)
+	if entry == nil {
+		return
 	}
-	positions := make([]matrix.Vec3, len(km.Verts))
-	for i := range km.Verts {
-		positions[i] = km.Verts[i].Position
-	}
-	mesh := graviton.NewMeshCollisionFromVertices(positions, km.Indexes)
-	if len(mesh.Triangles) == 0 {
-		slog.Warn("graviton mesh physics shape has no triangles", "assetKey", r.AssetKey)
-	}
-	return mesh
-}
-
-func (r RigidBodyEntityData) gravitonTerrain(e *engine.Entity) *graviton.TerrainCollision {
-	if e == nil {
-		slog.Warn("graviton terrain physics shape has no entity")
-		return nil
-	}
-	for _, data := range e.NamedData("Terrain") {
-		model, ok := data.(*terrain.Terrain)
-		if !ok {
-			continue
+	shape := box3d.DefaultShapeDef()
+	shape.Density = r.Density
+	shape.BaseMaterial.Friction = r.Friction
+	shape.BaseMaterial.Restitution = r.Restitution
+	shape.IsSensor = r.IsSensor
+	// Box3D requires both the sensor and each visitor to opt in.
+	shape.EnableSensorEvents = true
+	if r.Shape == ShapeTerrain {
+		for _, value := range e.NamedData("Terrain") {
+			if model, ok := value.(*terrain.Terrain); ok && model.BindCollision(entry, shape) {
+				return
+			}
 		}
-		collision := model.NewCollision()
-		if collision == nil {
-			slog.Error("failed to create graviton terrain physics shape")
-			return nil
-		}
-		return collision
+	} else if id := r.createShape(host, entry.Body, &shape, e.Transform.WorldScale()); id != box3d.NullShapeId {
+		return
 	}
-	slog.Warn("graviton terrain physics shape has no terrain entity data")
-	return nil
+	p.RemoveEntity(e)
+	slog.Error("could not create Box3D collider", "entity", e.Name(), "shape", r.Shape)
 }
 
-func (r RigidBodyEntityData) gravitonShape(scale matrix.Vec3) graviton.Shape {
-	scale = matrix.Vec3Abs(scale)
+func nonnegative(x float32) bool { return box3d.IsValidFloat(x) && x >= 0 }
+
+func (r Box3DBodyEntityData) createShape(host *engine.Host, body box3d.BodyId, def *box3d.ShapeDef, worldScale matrix.Vec3) box3d.ShapeId {
+	scale := matrix.Vec3Abs(worldScale)
+	half := engine.PhysicsVector(r.Extent.Multiply(scale))
+	radius := r.Radius * float32(scale.LongestAxisValue())
+	height := r.Height * float32(scale.Y())
+	if !box3d.IsValidVec3(half) || !box3d.IsValidVec3(engine.PhysicsVector(worldScale)) || !box3d.IsValidFloat(height) || !box3d.IsValidFloat(radius) {
+		return box3d.NullShapeId
+	}
+	const sides = 16
 	switch r.Shape {
 	case ShapeBox:
-		return graviton.NewBoxShape(r.Extent.Multiply(scale))
+		if min(half.X, half.Y, half.Z) > 0 {
+			hull := box3d.MakeBoxHull(half.X, half.Y, half.Z)
+			return box3d.CreateHullShape(body, def, &hull.Base)
+		}
 	case ShapeSphere:
-		radius := matrix.Float(r.Radius) * scale.LongestAxisValue()
-		return graviton.NewSphereShape(radius)
+		if radius > 0 {
+			return box3d.CreateSphereShape(body, def, &box3d.Sphere{Radius: radius})
+		}
 	case ShapeCapsule:
-		radius := matrix.Float(r.Radius) * scale.LongestAxisValue()
-		height := matrix.Float(r.Height) * scale.Y()
-		return graviton.NewCapsuleShape(radius, height)
+		if radius > 0 && height >= 0 {
+			return box3d.CreateCapsuleShape(body, def, &box3d.Capsule{
+				Center1: box3d.Vec3{Y: -height / 2}, Center2: box3d.Vec3{Y: height / 2}, Radius: radius,
+			})
+		}
 	case ShapeCylinder:
-		size := r.Extent.Multiply(scale)
-		radius := max(size.X(), size.Z())
-		height := size.Y() * 2
-		return graviton.NewCylinderShape(radius, height)
+		r := max(half.X, half.Z)
+		if r > 0 && half.Y > 0 {
+			hull := box3d.CreateCylinder(2*half.Y, r, -half.Y, sides)
+			return box3d.CreateHullShape(body, def, hull)
+		}
 	case ShapeCone:
-		radius := matrix.Float(r.Radius) * scale.LongestAxisValue()
-		height := matrix.Float(r.Height) * scale.Y()
-		return graviton.NewConeShape(radius, height)
+		if radius > 0 && height > 0 {
+			points := []box3d.Vec3{{Y: height / 2}}
+			for i := range sides {
+				sin, cos := math.Sincos(2 * math.Pi * float64(i) / sides)
+				points = append(points, box3d.Vec3{X: radius * float32(cos), Y: -height / 2, Z: radius * float32(sin)})
+			}
+			if hull := box3d.CreateHull(points, len(points)); hull != nil {
+				return box3d.CreateHullShape(body, def, hull)
+			}
+		}
 	case ShapeMesh:
-		return graviton.NewMeshShape(graviton.NewAABB(matrix.Vec3Zero(), matrix.Vec3Zero()))
-	case ShapeTerrain:
-		return graviton.NewTerrainShape(graviton.NewAABB(matrix.Vec3Zero(), matrix.Vec3Zero()))
+		if r.AssetKey == "" {
+			break
+		}
+		mesh, err := kaiju_mesh.ReadMesh(string(r.AssetKey), host)
+		if err != nil {
+			slog.Error("reading Box3D mesh", "asset", r.AssetKey, "error", err)
+			break
+		}
+		if len(mesh.Indexes) < 3 || len(mesh.Indexes)%3 != 0 {
+			break
+		}
+		data := box3d.MeshDef{Vertices: make([]box3d.Vec3, len(mesh.Verts)), Indices: make([]int32, len(mesh.Indexes)), IdentifyEdges: true}
+		for i, v := range mesh.Verts {
+			data.Vertices[i] = engine.PhysicsVector(v.Position)
+		}
+		for i, index := range mesh.Indexes {
+			if uint64(index) >= uint64(len(mesh.Verts)) {
+				return box3d.NullShapeId
+			}
+			data.Indices[i] = int32(index)
+		}
+		if cooked := box3d.CreateMesh(&data, nil); cooked != nil {
+			return box3d.CreateMeshShape(body, def, cooked, engine.PhysicsVector(worldScale))
+		}
 	}
-	return graviton.NewBoxShape(r.Extent.Multiply(scale))
+	return box3d.NullShapeId
 }

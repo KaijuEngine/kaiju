@@ -11,23 +11,23 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/helpers"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p BackgroundPositionX) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
+func (p BackgroundPositionX) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) != 1 {
 		return fmt.Errorf("expected only one argument for background-position-x but got %d", len(values))
 	}
-
 	sd := panel.Base().ShaderData()
 	if sd == nil {
 		return nil
 	}
-
-	bgSize := panel.Background().Size()
-	x := helpers.NumFromLength(values[0].Str, host.Window)
-	sd.UVs.SetX(x / bgSize.X())
+	d, err := values[0].BackgroundDimension(cssLengthContext(elm, host, 0))
+	if err != nil {
+		return err
+	}
+	sd.SetCSSBackgroundPositionX(d)
+	sd.SetCSSBackgroundImage()
 	return nil
 }

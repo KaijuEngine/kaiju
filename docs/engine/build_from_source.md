@@ -4,135 +4,93 @@ title: Build from source | Kaiju Engine
 
 # Build from source
 
-Below are instructions on how to build the editor from source
-
 ## Prerequisites
-To start, make sure you have the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) installed for your system.
 
-## Windows Development
-### Windows Requirements (Important)
+Use Go 1.26 or newer on amd64 or arm64. The desktop engine, editor and generated games
+build with `CGO_ENABLED=0` and need no C compiler, Vulkan headers or import libraries.
+You still need a Vulkan driver at runtime and the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home)
+for shader development and validation tools.
 
-Kaiju requires a **64-bit Go toolchain** on Windows.
+From `src`, set `$env:CGO_ENABLED = "0"` in PowerShell or `export CGO_ENABLED=0`
+in a POSIX shell, then run the desired build.
 
-Do **not** install the legacy 32-bit `windows-386` version of Go, as it will
-fail when compiling the Vulkan backend.
-
-Install the 64-bit distribution: goX.Y.Z.windows-amd64.msi
-
-Download from: https://go.dev/dl/
-
-You can verify your Go architecture by running:
+```sh
+go build -tags="debug,editor,filedrop" -o ../ ./
+go build -ldflags="-s -w" -tags="editor" -o ../ ./
+go build -o ../bin/ ./
 ```
-go env GOARCH
-```
-Expected output: amd64
 
-- Download mingw into `C:/`
-  - I use [x86_64-15.2.0-release-win32-seh-msvcrt-rt_v13-rev0.7z](https://github.com/niXman/mingw-builds-binaries/releases)
-- Add the `bin` folder to your environment path
-  - Mine is `C:\mingw64\bin`
-- Pull the repository
-- Go into src `cd src`
-- To build the exe in debug mode, run:
-  - `go build -tags="debug,editor,filedrop" -o ../ ./`
-- To build the exe, run:
-  - `go build -ldflags="-s -w" -tags="editor" -o ../ ./`
+The last command builds the sample game. Editor-launched game and plugin builds
+default to CGO disabled. To use a plugin or game that requires CGO, launch the
+editor with an explicit `CGO_ENABLED=1` in its process environment and set the same
+value in that project's debugger configuration. Android packaging sets its own environment.
 
-**NOTE:** If you get an error stating "`XINPUT1_3.dll` was not found", then
-you'll need to install the [DirectX runtime from Microsoft](https://www.microsoft.com/en-us/download/details.aspx?id=35). This is required for console controller support on Windows.
+## Windows development
+
+Use 64-bit Go. The window backend loads XInput from the system. Run
+`..\kaijuengine.com.exe -win32test` to test the window and input loop independently
+of GPU and audio initialization. Close the window to exit.
+
+Kaiju looks for `vulkan-1.dll` in System32 first. If the system loader is
+unavailable, set `KAIJU_VULKAN_LOADER` to the absolute path of a trusted loader
+such as `C:\msys64\mingw64\bin\vulkan-1.dll`. When this variable is unset,
+Kaiju tries `%VULKAN_SDK%\Bin\vulkan-1.dll` if the SDK is configured.
 
 ## Linux development
-- Ensure you've got `gcc` installed
-- Ensure you've got the X11 libs installed (xlib)
-- Pull the repository
-- Go into src `cd src`
-- To build the exe in debug mode, run:
-  - `go build -tags="debug,editor,filedrop" -o ../ ./`
-- To build the exe, run:
-  - `go build -ldflags="-s -w" -tags="editor" -o ../ ./`
 
-## macOS Development
-- Install Xcode Command Line Tools:
-  - Run `xcode-select --install` in Terminal
-- Install the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#mac) for macOS
-  - After installation, add the Vulkan library path to your environment:
-    ```sh
-    export VULKAN_SDK=$HOME/Library/VulkanSDK/1.4.XXX.X/macOS  # Replace with your version and your sdk path
-    ```
-- Pull the repository
-- Go into src: `cd src`
-- To build the editor in debug mode, run:
-  - `CGO_ENABLED=1 CGO_CFLAGS="-I$VULKAN_SDK/include" CGO_LDFLAGS="-L$VULKAN_SDK/lib -lMoltenVK -Wl,-rpath,$VULKAN_SDK/lib" go build -tags="debug,editor,filedrop" -o ../bin/kaiju`
-- To build the editor, run:
-  - `CGO_ENABLED=1 CGO_CFLAGS="-I$VULKAN_SDK/include" CGO_LDFLAGS="-L$VULKAN_SDK/lib -lMoltenVK -Wl,-rpath,$VULKAN_SDK/lib" go build -ldflags="-s -w" -tags="editor" -o ../bin/kaiju`
+Linux and SteamOS require glibc, pthreads, an X11 display (or XWayland),
+`libX11.so.6`, `libXcursor.so.1`, `libXrandr.so.2` with RandR 1.5, and the Vulkan loader.
+For a headless window test use `KAIJU_TEST_WINDOW=1 xvfb-run -a go test ./platform/windowing`.
 
-**Note:** On macOS, the engine uses Cocoa/AppKit for windowing and MoltenVK for Vulkan support. Keyboard shortcuts use the Cmd key (not Ctrl) for operations like copy/paste (Cmd+C/Cmd+V).
+## macOS development
 
-## Building Soloud
-Currently the engine uses Soloud for playing music and sound effects. Below are instructions on how to build the library for the engine.
+Install MoltenVK and set `VULKAN_SDK` to the SDK's macOS directory if it is outside
+the normal library search paths. The editor uses AppKit on the process main thread.
+Use Cmd for keyboard shortcuts. Set `KAIJU_VULKAN_USE_LOADER=1` to try the Vulkan
+loader before MoltenVK.
 
-### Soloud Windows
+## Native bindings and upgrades
+
+When changing Go versions, run the driver tests from `src` on each desktop.
+Set `$env:KAIJU_TEST_VULKAN = "1"` in PowerShell or `export KAIJU_TEST_VULKAN=1`
+in a POSIX shell, then run the following with CGO disabled.
+
 ```sh
-git clone https://github.com/jarikomppa/soloud.git
-cd soloud/contrib
-mkdir build
-cd build
-cmake .. -G "MinGW Makefiles" .. -DSOLOUD_BACKEND_SDL2=OFF -DSOLOUD_BACKEND_WASAPI=ON -DSOLOUD_C_API=ON
-cmake --build . --config Release
+go test -count=1 ./platform/dynlib ./rendering/vulkan ./rendering
 ```
 
-### Soloud Linux
+The driver test creates a Vulkan instance and device, maps memory, submits command
+buffers and tears down the device without opening a window. On Linux this command
+also runs `TestPthreadCalls`. The thread startup hooks in `platform/dynlib` supply
+the thread-local storage graphics drivers expect on Go 1.26 and 1.27. Linux builds
+with CGO enabled use the toolchain's thread support and locate the system loader
+through `/proc/self/maps`.
+
+Exercise live resizing, input and file drops in the editor on both macOS architectures.
+
+The `steam` build tag loads the Steamworks runtime dynamically. Ship
+`steam_api64.dll` on Windows or `libsteam_api.so` on Linux alongside the executable.
+
+**Migration note** — The standalone `kaijuengine.com/rendering/svg` rasterizer has
+been removed. The editor continues to import SVG source as text. External callers
+of `RenderString` or `RenderFile` must migrate their rasterization step before upgrading.
+
+## Audio
+
+Kaiju builds its SoLoud mixer and decoders from Go source. You can skip the native SoLoud build and remove any old `libsoloud` link flags from your build scripts.
+
+Windows uses WASAPI by default. Linux, SteamOS, macOS and Android default to `NoSound`, which advances playback silently. On Linux and SteamOS, add `soloud_openal` (amd64) or `soloud_oss` to your build tags to enable device output.
+
+To build the editor with OpenAL on Linux amd64, install `libopenal.so.1` and run the following command from `src`.
+
 ```sh
-git clone https://github.com/jarikomppa/soloud.git
-cd soloud/contrib
-mkdir build
-cd build
-cmake .. -G "Unix Makefiles" -DSOLOUD_BACKEND_SDL2=OFF -DSOLOUD_BACKEND_ALSA=ON -DSOLOUD_C_API=ON
-cmake --build . --config Release
+go build -tags="debug,editor,filedrop,soloud_openal" -o ../ ./
 ```
 
-### Soloud Steam OS
-```sh
-git clone https://github.com/jarikomppa/soloud.git
-cd soloud/build
-nano genie.lua
-```
-Now, find the project "SoloudStatic", and locate `files` in that project. Add the following file:
-```lua
-"../src/c_api/soloud_c.cpp"
-```
-Then run:
-```
-genie --with-miniaudio-only gmake
-make -C gmake config=release -j"$(nproc)"
-```
-You can then copy `soloud/lib/libsoloud_static.a` as `libsoloud_steamos.a`
-
-### Soloud MacOS
-```sh
-git clone https://github.com/jarikomppa/soloud.git
-cd soloud/contrib
-mkdir build
-cd build
-cmake .. -G "Unix Makefiles" -DSOLOUD_BACKEND_SDL2=OFF -DSOLOUD_BACKEND_COREAUDIO=ON -DSOLOUD_C_API=ON -DSOLOUD_STATIC=ON -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-cmake --build . --config Release
-# Copy the library to kaiju
-cp build/libsoloud.a /path/to/kaiju/src/libs/libsoloud_darwin.a
-```
-
-### Soloud Android (on Windows)
-```sh
-git clone https://github.com/jarikomppa/soloud.git
-cd soloud
-cd contrib
-mkdir build
-cd build
-cmake .. -G "MinGW Makefiles" .. -DCMAKE_TOOLCHAIN_FILE=%NDK_HOME%/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-21 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DSOLLOUD_STATIC=1 -DSOLLOUD_BUILD_DEMOS=OFF -DSOLOUD_BACKEND_OPENSLES=ON -DSOLOUD_BACKEND_SDL2=OFF -DSOLOUD_C_API=ON -DSOLOUD_BACKEND_NULL=OFF -DSOLOUD_BACKEND_MINIAUDIO=OFF -DSOLOUD_BACKEND_WAVEOUT=OFF -DSOLOUD_BACKEND_XAUDIO2=OFF -DSOLOUD_BACKEND_WINMM=OFF -DSOLOUD_BACKEND_WASAPI=OFF -DSOLOUD_BACKEND_ALSA=OFF -DSOLOUD_BACKEND_COREAUDIO=OFF -DSOLOUD_BACKEND_OPENAL=OFF -DSOLOUD_WAV=ON -DSOLOUD_OGG=ON -DSOLOUD_MP3=ON -DSOLOUD_FLAC=OFF -DSOLOUD_OPUS=OFF -DSOLOUD_SPEECH=OFF -DSOLOUD_SFXR=OFF -DSOLOUD_AY=OFF -DSOLOUD_SID=OFF -DSOLOUD_VIC=OFF -DSOLOUD_TEDSID=OFF -DSOLOUD_MONOTONE=OFF -DSOLOUD_VIC=OFF -DSOLOUD_BASSBOOST=OFF -DSOLOUD_BIQUAD=OFF -DSOLOUD_DCREMOVAL=OFF -DSOLOUD_ECHO=OFF -DSOLOUD_FFT=OFF -DSOLOUD_FREEVERB=OFF -DSOLOUD_LOFI=OFF -DSOLOUD_WAVESHAPER=OFF
-cmake --build . --config Release
-```
+Check `host.Audio().BackendName()` at runtime to see which backend initialized. See the [SoLoud README](https://github.com/KaijuEngine/kaiju/blob/master/src/soloud/README.md) for the full backend matrix and audio tests.
 
 ## Compiling Android
-To compile for android, you can go to the engine root folder and run:
+Android retains the NDK NativeActivity bridge and CGO for Go's external shared-library link. Set `NDK_HOME` and run the generator from `src`.
 ```sh
-go run src/generators/engine_builds/engine_builds_android/main.go
+go run ./generators/engine_builds/engine_builds_android
 ```

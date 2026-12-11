@@ -15,6 +15,7 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_enums"
 	"kaijuengine.com/rendering/gpu_types"
+	vk "kaijuengine.com/rendering/vulkan"
 )
 
 func TestNewRenderPassData(t *testing.T) {
@@ -314,9 +315,8 @@ func TestCombineShaderSamplesGBufferByTextureSize(t *testing.T) {
 	src := string(data)
 	for _, needle := range []string{
 		"textureSize(textures[1], 0)",
-		"gl_FragCoord.xy / gBufferSize",
-		"1.0 / gBufferSize.x",
-		"1.0 / gBufferSize.y",
+		"clamp(ivec2(gl_FragCoord.xy), ivec2(0), gBufferMax)",
+		"texelFetch(textures[1]",
 	} {
 		if !strings.Contains(src, needle) {
 			t.Fatalf("combine shader should contain %q", needle)
@@ -325,5 +325,42 @@ func TestCombineShaderSamplesGBufferByTextureSize(t *testing.T) {
 	if strings.Contains(src, "gl_FragCoord.xy / screenSize") ||
 		strings.Contains(src, "1.0 / screenSize") {
 		t.Fatalf("combine shader should not use screenSize for G-buffer sampling")
+	}
+}
+
+func TestUIClipScissorsAtPixelCenters(t *testing.T) {
+	extent := vk.Extent2D{Width: 11, Height: 8}
+	for _, axes := range [][]matrix.Vec4{
+		{{0, 1, 0, 2}, {1, 0, 1, 3}},
+		{{1, -1, 0, 2}, {1, 1, 1, 4}},
+		{{0, 1, 30, 1}},
+	} {
+		pixels := make(map[[2]int]bool)
+		for r := range uiClipScissors(extent, axes) {
+			for y := int(r.Offset.Y); y < int(r.Offset.Y)+int(r.Extent.Height); y++ {
+				for x := int(r.Offset.X); x < int(r.Offset.X)+int(r.Extent.Width); x++ {
+					point := [2]int{x, y}
+					if pixels[point] {
+						t.Fatalf("overlapping scissors at %v", point)
+					}
+					pixels[point] = true
+				}
+			}
+		}
+		for y := 0; y < int(extent.Height); y++ {
+			for x := 0; x < int(extent.Width); x++ {
+				px, py := float32(x)+.5-float32(extent.Width)/2, float32(extent.Height)/2-float32(y)-.5
+				inside := true
+				for _, a := range axes {
+					if matrix.Abs(a[0]*px+a[1]*py+a[2]) > a[3] {
+						inside = false
+						break
+					}
+				}
+				if inside != pixels[[2]int{x, y}] {
+					t.Fatalf("incorrect scissor at (%d,%d) for %v", x, y, axes)
+				}
+			}
+		}
 	}
 }
