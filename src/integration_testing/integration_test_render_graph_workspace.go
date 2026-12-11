@@ -493,6 +493,7 @@ func renderGraphWorkspaceGraphRect(host *engine.Host, workspace *render_graph_wo
 
 type renderGraphWorkspaceTestEditor struct {
 	host           *engine.Host
+	actions        *editor_action.Service
 	settings       editor_settings.Settings
 	events         editor_events.EditorEvents
 	history        memento.History
@@ -560,7 +561,7 @@ func (e *renderGraphWorkspaceTestEditor) ContentPreviewer() *content_previews.Co
 	return &e.contentPreview
 }
 
-func (e *renderGraphWorkspaceTestEditor) Actions() *editor_action.Service { return nil }
+func (e *renderGraphWorkspaceTestEditor) Actions() *editor_action.Service { return e.actions }
 
 func (e *renderGraphWorkspaceTestEditor) Settings() *editor_settings.Settings { return &e.settings }
 

@@ -100,6 +100,7 @@
 				position: absolute;
 				left: 0;
 				width: 100%;
+				background-color: transparent;
 				border-top: 2px solid black;
 				z-index: 1;
 			}
@@ -206,7 +207,7 @@
 		</style>
 	</head>
 	<body>
-		<div id="renderGraphWorkspace" class="renderGraphWorkspace edPanelBg">
+		<div id="renderGraphWorkspace" class="renderGraphWorkspace">
 			<div id="renderGraphPanel">
 				<h2>Render Graph</h2>
 				<div class="renderGraphFieldLabel">Name</div>
@@ -220,7 +221,7 @@
 			</div>
 			<img id="stageViewport" src="square.png" />
 			<span id="dimensionToggle" onclick="toggleDimension">{{ .CameraMode }}</span>
-			<div id="renderGraphArea" class="edPanelBg"></div>
+			<div id="renderGraphArea"></div>
 			<div id="createNodeMenu">
 				<div class="createNodeMenuHeader">
 					<span class="createNodeMenuTitle">Create Node</span>

@@ -65,6 +65,8 @@ func (g *renderGraph) Initialize(host *engine.Host, history *memento.History) {
 	g.uiMan.Init(host)
 	g.root = g.uiMan.Add().ToPanel()
 	g.root.Init(nil, ui.ElementTypePanel)
+	// Paint the canvas in the same native UI layer as its nodes and wires.
+	g.root.SetColor(matrix.ColorRGBInt(0x29, 0x29, 0x29))
 	g.root.DontFitContent()
 	g.root.SetOverflow(ui.OverflowHidden)
 	g.root.Base().Layout().SetPositioning(ui.PositioningAbsolute)
