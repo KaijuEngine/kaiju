@@ -1,0 +1,9 @@
+file=ima_2ch.wav
+container=riff
+totalPCMFrameCount=325
+channels=2
+sampleRate=22050
+bitsPerSample=4
+translatedFormatTag=17
+dataChunkDataSize=360
+seekTarget=108

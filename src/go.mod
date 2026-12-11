@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/KaijuEngine/uuid v1.0.0
+	github.com/ebitengine/purego v0.10.1
 	github.com/tdewolff/parse/v2 v2.8.1
 	golang.design/x/clipboard v0.7.1
 	golang.org/x/image v0.30.0

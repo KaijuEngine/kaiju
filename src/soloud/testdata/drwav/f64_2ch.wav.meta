@@ -1,0 +1,9 @@
+file=f64_2ch.wav
+container=riff
+totalPCMFrameCount=997
+channels=2
+sampleRate=44100
+bitsPerSample=64
+translatedFormatTag=3
+dataChunkDataSize=15952
+seekTarget=332

@@ -1,0 +1,9 @@
+file=pcm_s24_1ch.wav
+container=riff
+totalPCMFrameCount=997
+channels=1
+sampleRate=48000
+bitsPerSample=24
+translatedFormatTag=1
+dataChunkDataSize=2991
+seekTarget=332

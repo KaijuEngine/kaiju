@@ -1,0 +1,9 @@
+file=w64_s16_2ch.w64
+container=w64
+totalPCMFrameCount=997
+channels=2
+sampleRate=44100
+bitsPerSample=16
+translatedFormatTag=1
+dataChunkDataSize=3988
+seekTarget=332

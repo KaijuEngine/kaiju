@@ -1,0 +1,6 @@
+channels=2
+sampleRate=44100
+bitsPerSample=24
+totalPCMFrameCount=8820
+seekTarget=2940
+seekTarget2=6615

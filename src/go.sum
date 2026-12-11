@@ -1,5 +1,7 @@
 github.com/KaijuEngine/uuid v1.0.0 h1:stU4x/RCdAg9lPEok4tSceSCIVnqMzCmZqNlJoDEILY=
 github.com/KaijuEngine/uuid v1.0.0/go.mod h1:fcM8WxoZFTJ8veHGJj9ZakpnENMy/LDN3oJ/zDo9xRo=
+github.com/ebitengine/purego v0.10.1 h1:dewVBCBT2GaMu1SrNTYxQhgQBethzfhiwvZiLGP/qyY=
+github.com/ebitengine/purego v0.10.1/go.mod h1:iIjxzd6CiRiOG0UyXP+V1+jWqUXVjPKLAI0mRfJZTmQ=
 github.com/tdewolff/parse/v2 v2.8.1 h1:J5GSHru6o3jF1uLlEKVXkDxxcVx6yzOlIVIotK4w2po=
 github.com/tdewolff/parse/v2 v2.8.1/go.mod h1:Hwlni2tiVNKyzR1o6nUs4FOF07URA+JLBLd6dlIXYqo=
 github.com/tdewolff/test v1.0.11 h1:FdLbwQVHxqG16SlkGveC0JVyrJN62COWTRyUFzfbtBE=

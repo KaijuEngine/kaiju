@@ -257,9 +257,14 @@ func (host *Host) InitializeRenderer() error {
 	return nil
 }
 
-func (host *Host) InitializeAudio() (err error) {
-	host.audio, err = audio.New()
-	return err
+func (host *Host) InitializeAudio() error {
+	device, err := audio.New()
+	if err != nil {
+		return err
+	}
+	host.audio.Close()
+	host.audio = device
+	return nil
 }
 
 // WorkGroup returns the work group for this instance of host
@@ -577,6 +582,7 @@ func (host *Host) Teardown() {
 		host.plugins[i].Close()
 	}
 	host.plugins = nil
+	host.audio.Close()
 	host.assetDatabase.Close()
 	host.Window.Destroy()
 	host.threads.Stop()
