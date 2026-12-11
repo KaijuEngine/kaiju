@@ -12,6 +12,9 @@ on:
   workflow_dispatch:
 
 
+env:
+  CGO_ENABLED: "0"
+
 jobs:
 
   box3d:
@@ -54,8 +57,6 @@ jobs:
 
     env:
       VULKAN_SDK_VERSION: "1.4.335.0"
-      MINGW_RELEASE: "15.2.0-rt_v13-rev0"
-      MINGW_FILENAME: "x86_64-15.2.0-release-win32-seh-msvcrt-rt_v13-rev0.7z"
 
     steps:
 
@@ -68,15 +69,8 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.25'
+          go-version: '1.26.x'
           cache-dependency-path: src/go.sum
-
-      - name: Install DirectX (June 2010) runtime for XINPUT1_3.dll
-        shell: pwsh
-        run: |
-          curl -L https://download.microsoft.com/download/8/4/a/84a35bf1-dafe-4ae8-82af-ad2ae20b6b14/directx_Jun2010_redist.exe -o ${{ runner.temp }}/directx_Jun2010_redist.exe
-          & ${{ runner.temp }}/directx_Jun2010_redist.exe /Q /T:${{ runner.temp }}/directx | Out-Null
-          ${{ runner.temp }}/directx/DXSETUP.exe /silent | Out-Null
 
       - name: Restore Vulkan SDK from Cache
         id: cache-vulkansdk
@@ -92,23 +86,8 @@ jobs:
           curl -L https://sdk.lunarg.com/sdk/download/${{ env.VULKAN_SDK_VERSION }}/windows/vulkansdk-windows-X64-${{ env.VULKAN_SDK_VERSION }}.exe -o ${{ runner.temp }}/vulkansdk-windows-X64-${{ env.VULKAN_SDK_VERSION }}.exe
           ${{ runner.temp }}/vulkansdk-windows-X64-${{ env.VULKAN_SDK_VERSION }}.exe --root C:\VulkanSDK\${{ env.VULKAN_SDK_VERSION }} --accept-licenses --default-answer --confirm-command install com.lunarg.vulkan.sdl2 com.lunarg.vulkan.debug
 
-      - name: Restore MinGW from Cache
-        id: cache-mingw
-        uses: actions/cache@v5
-        with:
-          path: C:\mingw64
-          key: ${{ env.MINGW_RELEASE }}/${{ env.MINGW_FILENAME }}
-          restore-keys: ""   # disables prefix matching
-
-      - name: Install MinGW if cache miss
-        if: steps.cache-mingw.outputs.cache-hit != 'true'
+      - name: Configure Vulkan SDK
         run: |
-          curl -L https://github.com/niXman/mingw-builds-binaries/releases/download/${{ env.MINGW_RELEASE }}/${{ env.MINGW_FILENAME }} -o ${{ runner.temp }}/x86_64-15.2.0-release-win32-seh-msvcrt-rt_v13-rev0.7z
-          & "C:\Program Files\7-Zip\7z.exe" x ${{ runner.temp }}/${{ env.MINGW_FILENAME }} -oc:\ -y
-
-      - name: Ensure Vulkan & MinGW Env Vars are set
-        run: |
-          "C:\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           $ErrorActionPreference = "Stop"
           $sdk = "C:\VulkanSDK\1.4.335.0"
           if (-not (Test-Path $sdk)) { throw "SDK path not found: $sdk" }
@@ -159,6 +138,11 @@ jobs:
           Write-Host "✅ Added C:\msys64\mingw64\bin to PATH"
 
 
+      - name: Test desktop bindings and optional packages
+        working-directory: src
+        shell: bash
+        run: bash ../.github/scripts/test-desktop.sh
+
       - name: Test Vulkan without CGO
         working-directory: ./src
         env:
@@ -171,11 +155,6 @@ jobs:
         run: |
           go build -v -tags="debug,editor" -o ../kaiju.exe ./
           Get-ChildItem ../kaiju.exe | Format-Table Name, Length, LastWriteTime
-
-      - name: Run objdump on editor exe
-        working-directory: .
-        run: |
-          & "C:\mingw64\bin\objdump.exe" -p .\kaiju.exe | Select-String "DLL Name"
 
       - name: Run editor autotest with timeout + diagnostics
         shell: pwsh
@@ -255,7 +234,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.25'
+          go-version: '1.26.x'
           cache-dependency-path: src/go.sum
 
       - name: Test MP3 decoder
@@ -296,6 +275,11 @@ jobs:
           vulkaninfo --summary || echo "vulkaninfo failed, but continuing..."
           echo "VK_SDK_PATH: $VK_SDK_PATH"
           echo "VULKAN_SDK: $VULKAN_SDK"
+
+      - name: Test desktop bindings and optional packages
+        working-directory: src
+        shell: bash
+        run: bash ../.github/scripts/test-desktop.sh
 
       - name: Test Vulkan without CGO
         working-directory: ./src
@@ -355,24 +339,19 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.25'
+          go-version: '1.26.x'
           cache-dependency-path: src/go.sum
 
       - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            gcc \
-            g++ \
-            libx11-dev \
-            libxcursor-dev \
-            libxrandr-dev \
-            libxinerama-dev \
-            libxi-dev \
-            mesa-common-dev \
+            libx11-6 \
+            libxcursor1 \
+            libxrandr2 \
             mesa-vulkan-drivers \
             vulkan-tools \
-            libvulkan-dev \
+            libvulkan1 \
             xvfb \
             xauth
 
@@ -396,6 +375,11 @@ jobs:
           vulkaninfo --summary || echo "vulkaninfo failed, but continuing..."
           echo "VK_SDK_PATH: $VK_SDK_PATH"
           echo "VULKAN_SDK: $VULKAN_SDK"
+
+      - name: Test desktop bindings and optional packages
+        working-directory: src
+        shell: bash
+        run: bash ../.github/scripts/test-desktop.sh
 
       - name: Test Vulkan without CGO
         working-directory: ./src
@@ -485,24 +469,19 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.25'
+          go-version: '1.26.x'
           cache-dependency-path: src/go.sum
 
       - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            gcc \
-            g++ \
-            libx11-dev \
-            libxcursor-dev \
-            libxrandr-dev \
-            libxinerama-dev \
-            libxi-dev \
-            mesa-common-dev \
+            libx11-6 \
+            libxcursor1 \
+            libxrandr2 \
             mesa-vulkan-drivers \
             vulkan-tools \
-            libvulkan-dev \
+            libvulkan1 \
             xvfb \
             xauth
 

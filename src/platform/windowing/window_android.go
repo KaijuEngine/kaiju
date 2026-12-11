@@ -9,7 +9,6 @@
 package windowing
 
 import (
-	"fmt"
 	"image"
 	"unsafe"
 
@@ -20,22 +19,15 @@ import (
 
 /*
 #cgo noescape window_main
-#cgo nocallback window_main
 #cgo noescape window_poll
 #cgo noescape pull_android_window
 #cgo nocallback pull_android_window
 #cgo noescape window_size_mm
 #cgo nocallback window_size_mm
 #cgo noescape window_open_website
-#cgo nocallback window_asset_exists
-#cgo noescape window_asset_exists
-#cgo nocallback window_asset_length
-#cgo noescape window_asset_length
-#cgo nocallback window_asset_read
-#cgo noescape window_asset_read
 #include <stdint.h>
 #include <stdlib.h>
-#include "windowing.h"
+#include "android.h"
 */
 import "C"
 
@@ -121,21 +113,7 @@ func (w *Window) openWebsite(url string) {
 }
 
 func (w *Window) readApplicationAsset(path string) ([]byte, error) {
-	cPath := C.CString(path)
-	defer C.free(unsafe.Pointer(cPath))
-	if !C.window_asset_exists(w.handle, cPath) {
-		return []byte{}, fmt.Errorf("application asset file '%s' doesn't exist", path)
-	}
-	assetLen := int64(C.window_asset_length(w.handle, cPath))
-	if assetLen <= 0 {
-		return []byte{}, fmt.Errorf("failed to read the asset length for '%s'", path)
-	}
-	buff := make([]byte, assetLen)
-	outLen := int64(C.window_asset_read(w.handle, cPath, unsafe.Pointer(&buff[0])))
-	if outLen == 0 {
-		return []byte{}, fmt.Errorf("failed to read the data in asset '%s'", path)
-	}
-	return buff, nil
+	return readAndroidAsset(uintptr(C.window_asset_manager(w.handle)), path)
 }
 
 func (w *Window) cHandle() unsafe.Pointer   { return w.handle }

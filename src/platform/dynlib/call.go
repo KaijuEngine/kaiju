@@ -51,3 +51,8 @@ func Call10(fn, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9 uintptr) uintptr {
 func Call11(fn, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10 uintptr) uintptr {
 	return call(fn, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10)
 }
+
+//go:uintptrescapes
+func Call12(fn, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11 uintptr) uintptr {
+	return call(fn, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11)
+}

@@ -47,8 +47,6 @@ void* pull_android_window(void* androidApp);
 void window_poll(void* androidApp);
 void window_size_mm(void* androidApp, int* widthMM, int* heightMM);
 void window_open_website(void* androidApp, const char* url);
-bool window_asset_exists(void* androidApp, const char* path);
-int64_t window_asset_length(void* androidApp, const char* path);
-int64_t window_asset_read(void* androidApp, const char* path, void* outData);
+void* window_asset_manager(void* androidApp);
 
 #endif

@@ -268,7 +268,7 @@ func (w *Window) SwapBuffersWithContainer(container rendering.RenderingContainer
 }
 
 // DotsPerMillimeter returns the window's DPI scaled to dots/mm. The underlying
-// platform query is a cgo call (e.g. cocoa_get_backing_scale_factor on macOS)
+// platform query may require a round trip to the AppKit main thread
 // and was being invoked for every CSS length resolution during layout, which
 // dominated CPU. The value only changes on resize / display change, so it is
 // cached here and invalidated by the resize/move handlers. Cache is lock-free
@@ -476,7 +476,7 @@ func (w *Window) Center() (x int, y int) {
 func (w *Window) OpenFileDialog(startPath string, extensions []filesystem.DialogExtension, ok func(path string), cancel func()) error {
 	debug.Assert(ok != nil, "OpenFileDialog requires a non-nil ok callback")
 	w.disableRawMouse()
-	return filesystem.OpenFileDialogWindow(startPath, extensions, func(path string) {
+	err := filesystem.OpenFileDialogWindow(startPath, extensions, func(path string) {
 		w.enableRawMouse()
 		ok(path)
 	}, func() {
@@ -485,12 +485,16 @@ func (w *Window) OpenFileDialog(startPath string, extensions []filesystem.Dialog
 			cancel()
 		}
 	}, w.handle)
+	if err != nil {
+		w.enableRawMouse()
+	}
+	return err
 }
 
 func (w *Window) SaveFileDialog(startPath string, fileName string, extensions []filesystem.DialogExtension, ok func(path string), cancel func()) error {
 	debug.Assert(ok != nil, "SaveFileDialog requires a non-nil ok callback")
 	w.disableRawMouse()
-	return filesystem.OpenSaveFileDialogWindow(startPath, fileName, extensions, func(path string) {
+	err := filesystem.OpenSaveFileDialogWindow(startPath, fileName, extensions, func(path string) {
 		w.enableRawMouse()
 		ok(path)
 	}, func() {
@@ -499,6 +503,10 @@ func (w *Window) SaveFileDialog(startPath string, fileName string, extensions []
 			cancel()
 		}
 	}, w.handle)
+	if err != nil {
+		w.enableRawMouse()
+	}
+	return err
 }
 
 func (w *Window) EnableRawMouseInput()  { w.enableRawMouse() }

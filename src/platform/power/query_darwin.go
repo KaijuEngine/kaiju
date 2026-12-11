@@ -1,85 +1,62 @@
-//go:build darwin && cgo
-
-/******************************************************************************/
-/* query_darwin.go                                                            */
-/******************************************************************************/
-/* MIT License, Copyright (c) 2015-present Brent Farris, (John 4:13-14)       */
-/******************************************************************************/
+//go:build !ios
 
 package power
 
-/*
-#cgo darwin LDFLAGS: -framework IOKit -framework CoreFoundation
-#include <CoreFoundation/CoreFoundation.h>
-#include <IOKit/ps/IOPowerSources.h>
-#include <IOKit/ps/IOPSKeys.h>
+import (
+	"kaijuengine.com/platform/dynlib"
+	"runtime"
+	"unsafe"
+)
 
-static int kaiju_power_source_status(int* hasBattery, int* onBattery, int* percent) {
-	*hasBattery = 0;
-	*onBattery = 0;
-	*percent = -1;
-	CFTypeRef info = IOPSCopyPowerSourcesInfo();
-	if (!info) {
-		return 0;
-	}
-	CFArrayRef sources = IOPSCopyPowerSourcesList(info);
-	if (!sources) {
-		CFRelease(info);
-		return 0;
-	}
-	CFIndex count = CFArrayGetCount(sources);
-	for (CFIndex i = 0; i < count; i++) {
-		CFTypeRef source = CFArrayGetValueAtIndex(sources, i);
-		CFDictionaryRef desc = IOPSGetPowerSourceDescription(info, source);
-		if (!desc) {
-			continue;
-		}
-		CFStringRef state = CFDictionaryGetValue(desc, CFSTR(kIOPSPowerSourceStateKey));
-		if (state && CFGetTypeID(state) == CFStringGetTypeID()) {
-			*hasBattery = 1;
-			if (CFStringCompare(state, CFSTR(kIOPSBatteryPowerValue), 0) == kCFCompareEqualTo) {
-				*onBattery = 1;
-			}
-		}
-		CFNumberRef current = CFDictionaryGetValue(desc, CFSTR(kIOPSCurrentCapacityKey));
-		CFNumberRef max = CFDictionaryGetValue(desc, CFSTR(kIOPSMaxCapacityKey));
-		if (*percent < 0 && current && max &&
-				CFGetTypeID(current) == CFNumberGetTypeID() &&
-				CFGetTypeID(max) == CFNumberGetTypeID()) {
-			int c = 0;
-			int m = 0;
-			CFNumberGetValue(current, kCFNumberIntType, &c);
-			CFNumberGetValue(max, kCFNumberIntType, &m);
-			if (m > 0) {
-				*percent = (c * 100) / m;
-			}
-		}
-	}
-	CFRelease(sources);
-	CFRelease(info);
-	return 1;
-}
-*/
-import "C"
+var ioKit = dynlib.Framework("IOKit")
+var core = dynlib.Framework("CoreFoundation")
 
 func Query() (Status, error) {
-	hasBattery := C.int(0)
-	onBattery := C.int(0)
-	percent := C.int(-1)
-	if C.kaiju_power_source_status(&hasBattery, &onBattery, &percent) == 0 {
-		return Status{Source: SourceUnknown, BatteryPercent: -1}, nil
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer dynlib.Pool()()
+	st := Status{Source: SourceUnknown, BatteryPercent: -1}
+	info := dynlib.Call0(ioKit.MustLookup("IOPSCopyPowerSourcesInfo"))
+	if info == 0 {
+		return st, nil
 	}
-	source := SourceUnknown
-	if hasBattery == 0 {
-		source = SourceUnknown
-	} else if onBattery != 0 {
-		source = SourceBattery
-	} else {
-		source = SourceAC
+	release := core.MustLookup("CFRelease")
+	defer dynlib.Call1(release, info)
+	list := dynlib.Call1(ioKit.MustLookup("IOPSCopyPowerSourcesList"), info)
+	if list == 0 {
+		return st, nil
 	}
-	return Status{
-		Source:         source,
-		HasBattery:     hasBattery != 0,
-		BatteryPercent: int(percent),
-	}, nil
+	defer dynlib.Call1(release, list)
+	n := dynlib.Call1(core.MustLookup("CFArrayGetCount"), list)
+	for i := uintptr(0); i < n; i++ {
+		source := dynlib.Call2(core.MustLookup("CFArrayGetValueAtIndex"), list, i)
+		desc := dynlib.Call2(ioKit.MustLookup("IOPSGetPowerSourceDescription"), info, source)
+		if desc == 0 {
+			continue
+		}
+		get := func(k string) uintptr {
+			return dynlib.Call2(core.MustLookup("CFDictionaryGetValue"), desc, dynlib.NSString(k))
+		}
+		state := get("Power Source State")
+		if state != 0 && dynlib.Call1(core.MustLookup("CFGetTypeID"), state) == dynlib.Call0(core.MustLookup("CFStringGetTypeID")) {
+			st.HasBattery = true
+			if dynlib.GoString(state) == "Battery Power" {
+				st.Source = SourceBattery
+			} else if st.Source == SourceUnknown {
+				st.Source = SourceAC
+			}
+		}
+		number := func(k string) int {
+			v := get(k)
+			var out int32
+			if v == 0 || dynlib.Call1(core.MustLookup("CFGetTypeID"), v) != dynlib.Call0(core.MustLookup("CFNumberGetTypeID")) || dynlib.Call3(core.MustLookup("CFNumberGetValue"), v, 9, uintptr(unsafe.Pointer(&out))) == 0 {
+				return -1
+			}
+			return int(out)
+		}
+		if cur, maxValue := number("Current Capacity"), number("Max Capacity"); st.BatteryPercent < 0 && cur >= 0 && maxValue > 0 {
+			st.BatteryPercent = cur * 100 / maxValue
+		}
+	}
+	return st, nil
 }

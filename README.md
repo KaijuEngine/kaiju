@@ -35,18 +35,18 @@ Please review the Ad-Hoc [editor readme](https://github.com/KaijuEngine/kaiju/bl
 ## Getting started building the engine/editor
 Clone recursively to include the editor content tools and platform support files.
 
-**NOTE:** On Windows, If you get an error with something like `libstdc++-6.dll` missing when you try to run, you may need to install mingw to get those libraries. We'll be looking at adding these to the prebuilts with [this issue](https://github.com/KaijuEngine/kaiju/issues/669).
+Desktop builds require Go 1.26+ and a Vulkan runtime. Set `CGO_ENABLED=0` to build without a C compiler. Android still requires the NDK.
 
 ### Clone the Repository with pre-built libraries
 ```sh
 git clone --recurse-submodules https://github.com/KaijuEngine/kaiju.git
 ```
 
-If you have Go, C build tools, platform libs, and Vulkan setup, you can start by running:
+Build the desktop editor from the repository root.
 ```sh
 mkdir bin/
 cd src
-go build -tags="debug,editor,filedrop" -o ../bin/ ./
+CGO_ENABLED=0 go build -tags="debug,editor,filedrop" -o ../bin/ ./
 ```
 
 *Or just open the repository in VSCode (or other IDE) and begin debugging it.*

@@ -189,7 +189,7 @@ const srcLaunchJsonFileData = `{
 			"cwd": "${workspaceFolder}",
 			"buildFlags": "-tags=debug",
 			"env": {
-				"CGO_ENABLED": "1",
+				"CGO_ENABLED": "0",
 			}
 		}, {
 			"name": "Trace Game",
@@ -201,7 +201,7 @@ const srcLaunchJsonFileData = `{
 			"args": ["-trace"],
 			"buildFlags": "-tags=debug",
 			"env": {
-				"CGO_ENABLED": "1",
+				"CGO_ENABLED": "0",
 			}
 		}, {
 			"name": "Launch Game",
@@ -211,7 +211,7 @@ const srcLaunchJsonFileData = `{
 			"program": "${workspaceFolder}/src",
 			"cwd": "${workspaceFolder}",
 			"env": {
-				"CGO_ENABLED": "1",
+				"CGO_ENABLED": "0",
 			}
 		}
 	]
