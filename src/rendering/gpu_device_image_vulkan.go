@@ -207,6 +207,9 @@ func (g *GPUDevice) copyBufferToImageWithCommand(cmd *CommandRecorder, buffer gp
 
 func (g *GPUDevice) writeBufferToImageRegionImpl(image gpu_types.Image, requests []GPUImageWriteRequest) error {
 	defer tracing.NewRegion("Vulkan.writeBufferToImageRegion").End()
+	if len(requests) == 0 {
+		return nil
+	}
 	// TODO:  Might need to match up the color here...
 	memLen := uintptr(0)
 	for i := range requests {
@@ -233,9 +236,10 @@ func (g *GPUDevice) writeBufferToImageRegionImpl(image gpu_types.Image, requests
 	cmd := g.beginSingleTimeCommands()
 	defer g.endSingleTimeCommands(cmd)
 	regions := make([]vk.BufferImageCopy, len(requests))
+	regionOffset := vk.DeviceSize(0)
 	for i := range requests {
 		regions[i] = vk.BufferImageCopy{
-			BufferOffset:      0,
+			BufferOffset:      regionOffset,
 			BufferRowLength:   0,
 			BufferImageHeight: 0,
 			ImageSubresource: vk.ImageSubresourceLayers{
@@ -255,6 +259,7 @@ func (g *GPUDevice) writeBufferToImageRegionImpl(image gpu_types.Image, requests
 				Depth:  1,
 			},
 		}
+		regionOffset += vk.DeviceSize(requests[i].Region.Width()) * vk.DeviceSize(requests[i].Region.Height()) * vk.DeviceSize(BytesInPixel)
 	}
 	vk.CmdCopyBufferToImage(cmd.buffer, vk.Buffer(stagingBuffer.Handle), vk.Image(image.Handle),
 		vulkan_const.ImageLayoutTransferDstOptimal, uint32(len(regions)), &regions[0])
