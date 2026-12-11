@@ -1072,6 +1072,11 @@ func (ui *UI) Hide() {
 	}
 	ui.flags.setHidden()
 	ui.syncVisibility()
+	if pos := ui.layout.Positioning(); pos != PositioningAbsolute && pos != PositioningFixed {
+		if parent := FirstOnEntity(ui.entity.Parent); parent != nil && !parent.IsType(ElementTypeLabel) && parent.ToPanel().PanelData().cssViewport {
+			parent.SetDirty(DirtyTypeLayout)
+		}
+	}
 }
 
 func (ui *UI) SetVisibility(visible bool) {

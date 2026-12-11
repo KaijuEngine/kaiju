@@ -797,6 +797,11 @@ func (p *Panel) panelPostLayoutUpdate() {
 		yScroll += scrollBarWidth
 	}
 	pd.maxScroll = matrix.NewVec2(max(0, bounds.X()-ws.X()), max(0.0, yScroll))
+	if pd.cssViewport {
+		pd.scroll.SetX(min(pd.scroll.X(), pd.maxScroll.X()))
+		pd.scroll.SetY(max(pd.scroll.Y(), -pd.maxScroll.Y()))
+		p.syncScrollEvent(pd)
+	}
 	// Re-dirty/reveal scrollbars only when maxScroll moves by at least the
 	// same fraction-of-a-pixel that Scale/ScaleWidth/ScaleHeight require to
 	// actually apply a resize. Using a tighter tolerance here (the old
@@ -1116,6 +1121,20 @@ func (p *Panel) IsFrozen() bool {
 	return p.PanelData().flags.isFrozen()
 }
 
+func (p *Panel) syncScrollEvent(pd *panelData) {
+	enabled := pd.scrollDirection != PanelScrollDirectionNone
+	if pd.cssViewport {
+		enabled = pd.scrollDirection&PanelScrollDirectionVertical != 0 && pd.maxScroll.Y() > fractionOfPixel ||
+			pd.scrollDirection&PanelScrollDirectionHorizontal != 0 && pd.maxScroll.X() > fractionOfPixel
+	}
+	if enabled && pd.scrollEvent == 0 {
+		pd.scrollEvent = p.Base().AddEvent(EventTypeScroll, p.onScroll)
+	} else if !enabled && pd.scrollEvent != 0 {
+		p.Base().RemoveEvent(EventTypeScroll, pd.scrollEvent)
+		pd.scrollEvent = 0
+	}
+}
+
 func (p *Panel) SetScrollDirection(direction PanelScrollDirection) {
 	pd := p.PanelData()
 	if pd.scrollDirection == direction {
@@ -1123,14 +1142,7 @@ func (p *Panel) SetScrollDirection(direction PanelScrollDirection) {
 	}
 	pd.scrollDirection = direction
 	p.Base().SetDirty(DirtyTypeLayout)
-	if pd.scrollDirection == PanelScrollDirectionNone {
-		if pd.scrollEvent != 0 {
-			p.Base().RemoveEvent(EventTypeScroll, pd.scrollEvent)
-			pd.scrollEvent = 0
-		}
-	} else if pd.scrollEvent == 0 {
-		pd.scrollEvent = p.Base().AddEvent(EventTypeScroll, p.onScroll)
-	}
+	p.syncScrollEvent(pd)
 	if pd.scrollBarX == nil && (pd.scrollDirection&PanelScrollDirectionHorizontal) != 0 {
 		pd.scrollBarX = p.createScrollBar()
 		p.AddChild((*UI)(pd.scrollBarX))
