@@ -10,6 +10,7 @@ package rendering
 
 import (
 	"fmt"
+	"kaijuengine.com/rendering/gpu_types"
 	"unsafe"
 
 	vk "kaijuengine.com/rendering/vulkan"
@@ -33,11 +34,11 @@ func (g *GPUSurface) createImpl(instance *GPUInstance, window RenderingContainer
 	return nil
 }
 
-func preTransform(_ GPUSwapChainSupportDetails) vk.SurfaceTransformFlags {
-	return vk.SurfaceTransformFlags(GPUSurfaceTransformIdentityBit)
+func preTransform(_ gpu_types.SwapChainSupportDetails) vk.SurfaceTransformFlags {
+	return vk.SurfaceTransformFlags(vulkan_const.SurfaceTransformIdentityBit)
 }
 
-func vkColorSpace(_ GPUSurfaceFormat) vulkan_const.ColorSpace {
+func vkColorSpace(_ gpu_types.SurfaceFormat) vulkan_const.ColorSpace {
 	return vulkan_const.ColorSpaceSrgbNonlinear
 }
 

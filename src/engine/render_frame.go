@@ -119,11 +119,8 @@ func (host *Host) renderCapturedFrame(frame RenderFrame) {
 	if !host.hasValidRenderer() || !host.Drawings.HasDrawings() {
 		return
 	}
-	// While AppKit performs a live (interactive) window resize it mutates the
-	// CAMetalLayer on the main thread. Pause rendering entirely for the duration so
-	// the render thread never acquires/submits/presents to the layer concurrently —
-	// the macOS resize race. The swap chain rebuilds on the first frame after the
-	// drag ends (acquire returns out-of-date). No-op off macOS.
+	// Pause while AppKit resizes the CAMetalLayer or while other backends
+	// receive a burst of size changes. Rebuild on the next stable frame.
 	if host.Window.IsInLiveResize() {
 		return
 	}

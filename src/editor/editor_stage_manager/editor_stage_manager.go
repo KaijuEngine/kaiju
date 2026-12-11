@@ -27,7 +27,7 @@ import (
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/klib"
@@ -59,15 +59,15 @@ type StageManager struct {
 	selected              []*StageEntity
 	nextPickID            uint32
 	pickIDToEntity        map[uint32]*StageEntity
-	worldBVH              *graviton.BVH
+	worldBVH              *geometry.BVH
 }
 
 // StageEntityEditorData is the structure holding all the uniquely identifiable
 // and linking data about the entity on this stage. That will include things
 // like content linkage, data bindings, etc.
 type StageEntityEditorData struct {
-	Bvh                   *graviton.BVH
-	WorldBvh              *graviton.BVH
+	Bvh                   *geometry.BVH
+	WorldBvh              *geometry.BVH
 	Mesh                  *rendering.Mesh
 	SnapVertices          []matrix.Vec3
 	ShaderData            rendering.DrawInstance
@@ -374,13 +374,13 @@ func (m *StageManager) AddBVH(e *StageEntity) {
 	if e.StageData.WorldBvh != nil {
 		m.RemoveEntityBVH(e)
 	}
-	e.StageData.WorldBvh = graviton.AddSubBVH(&m.worldBVH,
+	e.StageData.WorldBvh = geometry.AddSubBVH(&m.worldBVH,
 		e.StageData.Bvh, &e.Transform)
 }
 
-//func (m *StageManager) RemoveBVH(bvh *graviton.BVH) {
+//func (m *StageManager) RemoveBVH(bvh *geometry.BVH) {
 //	defer tracing.NewRegion("StageManager.RemoveBVH").End()
-//	graviton.RemoveSubBVH(&m.worldBVH, bvh)
+//	geometry.RemoveSubBVH(&m.worldBVH, bvh)
 //}
 
 func (m *StageManager) RemoveEntityBVH(e *StageEntity) {
@@ -389,11 +389,11 @@ func (m *StageManager) RemoveEntityBVH(e *StageEntity) {
 		return
 	}
 	if e.StageData.WorldBvh != nil {
-		graviton.RemoveBVHNode(&m.worldBVH, e.StageData.WorldBvh)
+		geometry.RemoveBVHNode(&m.worldBVH, e.StageData.WorldBvh)
 		e.StageData.WorldBvh = nil
 		return
 	}
-	graviton.RemoveAllLeavesMatchingTransform(&m.worldBVH, &e.Transform)
+	geometry.RemoveAllLeavesMatchingTransform(&m.worldBVH, &e.Transform)
 }
 
 // entityToTemplate is a wrapper around [entityToDescription] so that the

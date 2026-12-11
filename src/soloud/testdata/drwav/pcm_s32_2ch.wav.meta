@@ -1,0 +1,9 @@
+file=pcm_s32_2ch.wav
+container=riff
+totalPCMFrameCount=997
+channels=2
+sampleRate=22050
+bitsPerSample=32
+translatedFormatTag=1
+dataChunkDataSize=7976
+seekTarget=332

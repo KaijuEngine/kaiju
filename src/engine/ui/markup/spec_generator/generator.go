@@ -9,8 +9,8 @@ package spec_generator
 import "os"
 
 const (
-	elmFolder    = "../elements"
 	funcFolder   = "../css/functions"
+	elmFolder    = "../elements"
 	propFolder   = "../css/properties"
 	pseudoFolder = "../css/pseudos"
 )

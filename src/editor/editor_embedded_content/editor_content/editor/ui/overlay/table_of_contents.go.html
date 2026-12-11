@@ -1,6 +1,7 @@
 <!DOCTYPE html>
-<html>
+<html data-kaiju-trim-indent>
 	<head>
+		<link rel="stylesheet" href="kaiju:theme" />
 		<style>
 			body { z-index: 97; }
 			.overlay {
@@ -15,8 +16,12 @@
 				border: 5px solid #575757;
 				border-radius: 5px;
 			}
-			.entry {
+			.header, .entry {
+				display: flex;
+				position: relative;
 				width: 100%;
+			}
+			.entry {
 				background-color: #121212;
 				height: 2em;
 			}
@@ -32,9 +37,16 @@
 			}
 			.entryField {
 				width: 50%;
+				white-space: nowrap;
+				overflow: hidden;
+				text-overflow: ellipsis;
+			}
+			.entryField + .entryField {
+				padding-right: 2.5em;
 			}
 			.removeBtn {
 				position: absolute;
+				top: 0;
 				right: 0;
 				width: 2em;
 				height: 100%;
@@ -44,7 +56,7 @@
 	<body>
 		<div class="overlay" onmiss="clickMiss">
 			<div id="entryList">
-				<div>
+				<div class="header">
 					<div class="entryField">Key</div>
 					<div class="entryField">Id</div>
 				</div>

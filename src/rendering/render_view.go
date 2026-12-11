@@ -29,13 +29,14 @@ const (
 )
 
 type RenderViewOptions struct {
-	Name      string
-	Target    *RenderTarget
-	Camera    any
-	LayerMask RenderLayerMask
-	Clear     bool
-	Sort      int
-	ViewMode  RenderViewMode
+	UIIsolation bool // Render only CSS instances owned by this offscreen view.
+	Name        string
+	Target      *RenderTarget
+	Camera      any
+	LayerMask   RenderLayerMask
+	Clear       bool
+	Sort        int
+	ViewMode    RenderViewMode
 }
 
 type RenderView struct {

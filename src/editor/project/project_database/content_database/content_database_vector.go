@@ -17,8 +17,7 @@ func init() { addCategory(Vector{}) }
 // It is a vector graphics file, specifically an SVG (scalable vector graphics)
 // document as known to web browsers. This expects to be a singular text file
 // with the extension ".svg" and containing SVG parsable markup. The raw SVG
-// source is stored in the database and can be read as text and rasterized
-// with the engine's rendering/svg package when needed.
+// source is stored in the database and can be read as text.
 type Vector struct{}
 
 // See the documentation for the interface [ContentCategory] to learn more about

@@ -8,38 +8,30 @@ package properties
 
 import (
 	"fmt"
-	"strings"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/helpers"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p MaxHeight) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
+func (p MaxHeight) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) != 1 {
 		return fmt.Errorf("MaxHeight requires exactly 1 value")
 	}
 
-	if values[0].Str == "initial" {
+	if values[0].Str == "initial" || values[0].Str == "unset" || values[0].Str == "none" {
 		disableMaxHeight(panel)
 		return nil
 	}
 
-	maxH := helpers.NumFromLength(values[0].Str, host.Window)
-	if strings.HasSuffix(values[0].Str, "%") {
-		layout := panel.Base().Layout()
-		if layout.Ui().Entity().IsRoot() {
-			maxH = float32(host.Window.Height()) * maxH
-		} else if pUI := ui.FirstOnEntity(layout.Ui().Entity().Parent); pUI != nil {
-			pLayout := pUI.Layout()
-			s := pLayout.PixelSize().Y() - pLayout.Padding().Vertical() - pLayout.Border().Vertical()
-			if s < 0 {
-				s = 0
-			}
-			maxH = s * maxH
-		}
+	_, basis := cssContainingSize(panel)
+	if panel.Base().Entity().IsRoot() && host != nil && host.Window != nil {
+		basis = float32(host.Window.Height())
+	}
+	maxH, err := values[0].ResolveLength(cssLengthContext(elm, host, basis))
+	if err != nil {
+		return err
 	}
 	enableMaxHeight(panel, maxH)
 

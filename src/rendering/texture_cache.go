@@ -213,6 +213,34 @@ func (t *TextureCache) InsertRawTextureWithPriority(key string, data []byte, wid
 	return tex, nil
 }
 
+// InsertRawLinearTextureWithPriority creates a raw RGBA8 UNORM (non-sRGB) texture
+// directly from memory so linear data/SDF/normal maps are sampled without hardware gamma warping.
+func (t *TextureCache) InsertRawLinearTextureWithPriority(key string, data []byte, width, height int, filter textures.Filter, priority TextureUploadPriority) (*Texture, error) {
+	defer tracing.NewRegion("TextureCache.InsertRawLinearTextureWithPriority").End()
+	key = selectKey(key)
+	t.mutex.Lock()
+	if texture, ok := t.textures[filter][key]; ok {
+		t.promotePendingLocked(texture, priority)
+		t.mutex.Unlock()
+		return texture, nil
+	}
+	t.mutex.Unlock()
+	tex, err := NewTextureFromMemory(key, data, width, height, filter)
+	if err != nil {
+		return nil, err
+	}
+	tex.SetPendingColorFormat(textures.TextureColorFormatRgbaUnorm)
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+	if texture, ok := t.textures[filter][key]; ok {
+		t.promotePendingLocked(texture, priority)
+		return texture, nil
+	}
+	t.queuePendingLocked(tex, priority)
+	t.textures[filter][key] = tex
+	return tex, nil
+}
+
 // InsertImageTexture creates a texture from raw image data and caches it efficiently
 func (t *TextureCache) InsertImageTexture(key string, imageData []byte, filter textures.Filter) (*Texture, error) {
 	return t.InsertImageTextureWithPriority(key, imageData, filter, TextureUploadPriorityNormal)

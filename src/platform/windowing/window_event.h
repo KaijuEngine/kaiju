@@ -52,7 +52,7 @@ typedef enum {
 	WINDOW_EVENT_TYPE_MOUSE_SCROLL = 6,
 	WINDOW_EVENT_TYPE_MOUSE_BUTTON = 7,
 	WINDOW_EVENT_TYPE_KEYBOARD_BUTTON = 8,
-	WINDOW_EVENT_TYPE_CONTROLLER_STATE = 9,
+	WINDOW_EVENT_TYPE_GAMEPAD_STATE = 9,
 	WINDOW_EVENT_TYPE_TOUCH_STATE = 10,
 	WINDOW_EVENT_TYPE_STYLUS_STATE = 11,
 	WINDOW_EVENT_TYPE_FATAL = 12,
@@ -72,9 +72,9 @@ typedef enum {
 } WindowEventButtonType;
 
 typedef enum {
-	WINDOW_EVENT_CONTROLLER_CONNECTION_TYPE_DISCONNECTED = 1,
-	WINDOW_EVENT_CONTROLLER_CONNECTION_TYPE_CONNECTED = 2,
-} WindowEventControllerConnectionType;
+	WINDOW_EVENT_GAMEPAD_CONNECTION_TYPE_DISCONNECTED = 1,
+	WINDOW_EVENT_GAMEPAD_CONNECTION_TYPE_CONNECTED = 2,
+} WindowEventGamepadConnectionType;
 
 typedef enum {
 	TOUCH_ACTION_STATE_TYPE_UP = 1,
@@ -141,18 +141,18 @@ typedef struct {
 } KeyboardButtonWindowEvent;
 
 typedef struct {
-	alignas(1) uint8_t controllerId;
+	alignas(1) uint8_t gamepadId;
 	alignas(1) uint8_t leftTrigger;
 	alignas(1) uint8_t rightTrigger;
 	char _0[1];
-	alignas(4) WindowEventControllerConnectionType connectionType;
+	alignas(4) WindowEventGamepadConnectionType connectionType;
 	alignas(2) uint16_t buttons;
 	alignas(2) int16_t thumbLX;
 	alignas(2) int16_t thumbLY;
 	alignas(2) int16_t thumbRX;
 	alignas(2) int16_t thumbRY;
 	char _1[6];
-} ControllerStateWindowEvent;
+} GamepadStateWindowEvent;
 
 typedef struct {
 	alignas(4) float x;
@@ -183,7 +183,7 @@ typedef struct {
 		MouseScrollWindowEvent mouseScroll;
 		MouseButtonWindowEvent mouseButton;
 		KeyboardButtonWindowEvent keyboardButton;
-		ControllerStateWindowEvent controllerState;
+		GamepadStateWindowEvent gamepadState;
 		TouchStateWindowEvent touchState;
 		StylusStateWindowEvent stylusState;
 	};

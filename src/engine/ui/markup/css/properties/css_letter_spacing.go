@@ -11,12 +11,11 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/helpers"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p LetterSpacing) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
+func (p LetterSpacing) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) != 1 {
 		return fmt.Errorf("expected exactly 1 value but got %d", len(values))
 	}
@@ -31,11 +30,11 @@ func (p LetterSpacing) Process(panel *ui.Panel, elm *document.Element, values []
 			}
 		}
 	default:
-		emSize := float32(16)
-		if len(labels) > 0 {
-			emSize = host.FontCache().EMSize(labels[0].FontFace())
+		var err error
+		spacing, err = values[0].ResolveLength(cssLengthContext(elm, host, 0))
+		if err != nil {
+			return err
 		}
-		spacing = helpers.NumFromLengthWithFont(values[0].Str, host.Window, emSize)
 	}
 	for _, label := range labels {
 		label.SetLetterSpacing(spacing)

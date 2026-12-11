@@ -156,7 +156,7 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 	}
 	g.TransitionImageLayout(&texture.TextureId,
 		gpu_types.ImageLayoutTransferDstOptimal, gpu_types.ImageAspectColorBit,
-		texture.Access, cmd)
+		gpu_types.AccessTransferWriteBit, cmd)
 	g.copyBufferToImageWithCommand(cmd, stagingBuffer, texture.Image,
 		uint32(width), uint32(height), int(layerCount))
 	err = g.generateMipMapsWithCommand(cmd, &texture.TextureId, format,
@@ -273,6 +273,7 @@ func (g *GPUDevice) generateMipMapsWithCommand(cmd *CommandRecorder, texId *Text
 	vk.CmdPipelineBarrier(cmd.buffer, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit),
 		vk.PipelineStageFlags(vulkan_const.PipelineStageFragmentShaderBit), 0, 0, nil, 0, nil, 1, &barrier)
 	texId.Layout.FromVulkan(barrier.NewLayout)
+	texId.Access = gpu_types.AccessShaderReadBit
 	return nil
 }
 
@@ -421,6 +422,7 @@ func (g *GPUDevice) textureReadRegionImpl(id *TextureId, rect matrix.Vec4i) ([]b
 
 func (g *GPUDevice) textureReadRegionImplWithBytesPerPixel(id *TextureId, rect matrix.Vec4i, bytesPerPixel int) ([]byte, error) {
 	defer tracing.NewRegion("GPUDevice.textureReadRegionImplWithBytesPerPixel").End()
+	g.flushPendingImageWritesSync()
 	rect, err := clampTextureReadRegion(id, rect)
 	if err != nil {
 		return []byte{}, err
@@ -490,6 +492,7 @@ func (g *GPUDevice) textureReadRegionImplWithBytesPerPixel(id *TextureId, rect m
 
 func (g *GPUDevice) textureReadPixelImpl(texture *Texture, x, y int) matrix.Color {
 	defer tracing.NewRegion("GPUDevice.textureReadPixelImpl").End()
+	g.flushPendingImageWritesSync()
 	var zero matrix.Color
 	id := &texture.TextureId
 	origLayout := id.Layout
@@ -562,30 +565,5 @@ func (g *GPUDevice) textureReadPixelImpl(texture *Texture, x, y int) matrix.Colo
 
 func (g *GPUDevice) textureWritePixelsImpl(texture *Texture, requests []GPUImageWriteRequest) error {
 	defer tracing.NewRegion("GPUDevice.textureWritePixelsImpl").End()
-	type layoutState = int
-	const (
-		layoutStateUnchanged = layoutState(iota)
-		layoutStateChanged
-		layoutStateFailed
-		layout = gpu_types.ImageLayoutTransferDstOptimal
-		flags  = gpu_types.ImageAspectColorBit
-	)
-	id := &texture.TextureId
-	initLayout := id.Layout
-	state := layoutStateUnchanged
-	if initLayout != gpu_types.ImageLayoutTransferDstOptimal {
-		g.TransitionImageLayout(id, layout, flags, id.Access, nil)
-		state = layoutStateChanged
-	}
-	if state != layoutStateFailed {
-		if err := g.WriteBufferToImageRegion(id.Image, requests); err != nil {
-			slog.Error("error writing the image region", "error", err)
-			return err
-		}
-	}
-	if state == layoutStateChanged {
-		g.TransitionImageLayout(id, gpu_types.ImageLayoutShaderReadOnlyOptimal,
-			gpu_types.ImageAspectColorBit, id.Access, nil)
-	}
-	return nil
+	return g.queueTextureWritePixels(texture, requests)
 }

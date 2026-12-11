@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="/engine/ui/markup/css/testdata/nes.min.css">
+  <style>
+    html { font-size: 16px; }
+    body { padding: 32px; }
+    .strip { height: 180px; border-bottom: 2px solid #ccd5e1; }
+    .tile { display: inline-block; margin: 36px; vertical-align: top; }
+    .mark { display: inline-block; width: 1em; height: 1em; position: relative; }
+    .mark::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: .2em;
+      height: .2em;
+      background: currentColor;
+      box-shadow: .4em 0, .8em 0, .2em .2em, .6em .2em, .4em .4em,
+                  0 .6em, .8em .6em, .2em .8em, .6em .8em;
+    }
+    .strip:nth-child(odd) { color: #136f7d; }
+    .strip:nth-child(even) { color: #793ea4; }
+    .tile:nth-child(2) { font-size: 20px; }
+    .tile:nth-child(3) { font-size: 40px; }
+    .tile:nth-child(4) { font-size: 60px; }
+    .tile:nth-child(5) { font-size: 80px; }
+  </style>
+</head>
+<body>
+  <!-- Repeat the same geometric sample at different scroll offsets and sizes. -->
+  <section id="probe">
+    <div class="strip">
+      <span class="tile">Row 1</span>
+      <i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i>
+    </div>
+    <div class="strip">
+      <span class="tile">Row 2</span>
+      <i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i>
+    </div>
+    <div class="strip">
+      <span class="tile">Row 3</span>
+      <i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i>
+    </div>
+    <div class="strip">
+      <span class="tile">Row 4</span>
+      <i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i>
+    </div>
+    <div class="strip">
+      <span class="tile">Row 5</span>
+      <i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i>
+    </div>
+    <div class="strip">
+      <span class="tile">Row 6</span>
+      <i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i>
+    </div>
+    <div class="strip">
+      <span class="tile">Row 7</span>
+      <i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i>
+    </div>
+    <div class="strip">
+      <span class="tile">Row 8</span>
+      <i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i>
+    </div>
+    <div class="strip">
+      <span class="tile">Row 9</span>
+      <i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i>
+    </div>
+    <div class="strip">
+      <span class="tile">Row 10</span>
+      <i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i>
+    </div>
+    <div class="strip">
+      <span class="tile">Row 11</span>
+      <i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i>
+    </div>
+    <div class="strip">
+      <span class="tile">Row 12</span>
+      <i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i>
+    </div>
+    <div class="strip">
+      <span class="tile">Row 13</span>
+      <i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i>
+    </div>
+    <div class="strip">
+      <span class="tile">Row 14</span>
+      <i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i>
+    </div>
+    <div class="strip">
+      <span class="tile">Row 15</span>
+      <i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i><i class="mark tile"></i>
+    </div>
+  </section>
+</body>
+</html>

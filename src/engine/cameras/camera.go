@@ -7,7 +7,7 @@
 package cameras
 
 import (
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 )
 
@@ -26,7 +26,7 @@ type Camera interface {
 	SetLookAt(position matrix.Vec3)
 	SetLookAtWithUp(point, up matrix.Vec3)
 	SetPositionAndLookAt(position, lookAt matrix.Vec3)
-	RayCast(cursorPosition matrix.Vec2) graviton.Ray
+	RayCast(cursorPosition matrix.Vec2) geometry.Ray
 	TryPlaneHit(cursorPosition matrix.Vec2, planePos, planeNml matrix.Vec3) (hit matrix.Vec3, success bool)
 	ForwardPlaneHit(cursorPosition matrix.Vec2, planePos matrix.Vec3) (matrix.Vec3, bool)
 	Position() matrix.Vec3
@@ -40,7 +40,7 @@ type Camera interface {
 	FarPlane() float32
 	IsOrthographic() bool
 	Viewport() matrix.Vec4
-	Frustum() graviton.Frustum
+	Frustum() geometry.Frustum
 	LightFrustumCSMProjections() []matrix.Mat4
 	NumCSMCascades() uint8
 	CSMCascadeDistances() [4]float32

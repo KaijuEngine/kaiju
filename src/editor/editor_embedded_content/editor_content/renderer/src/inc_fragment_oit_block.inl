@@ -1,4 +1,6 @@
-#ifdef OIT
+#ifdef CSS_PAINT
+	outColor = unWeightedColor;
+#elif defined(OIT)
 	reveal = unWeightedColor.a;
 	if (reveal < 0.001) {
 		discard;

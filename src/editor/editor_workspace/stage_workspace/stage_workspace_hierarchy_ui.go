@@ -14,6 +14,7 @@ import (
 
 	"kaijuengine.com/editor/editor_overlay/context_menu"
 	"kaijuengine.com/editor/editor_stage_manager"
+	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
@@ -32,6 +33,8 @@ type WorkspaceHierarchyUI struct {
 	entityTemplate       *document.Element
 	entityList           *document.Element
 	hierarchyDragPreview *document.Element
+	searchQuery          string
+	stylesQueued         bool
 }
 
 const (
@@ -42,6 +45,11 @@ const (
 	hierarchyLockLocked      = "\ue897"
 	hierarchyLockUnlocked    = "\ue898"
 	hierarchyEntryChildStart = 1
+	hierarchyIndentStep      = 10
+	// Match the left offsets of .hierarchyToggle and .entryName in
+	// stage_workspace_hierarchy.css, rows at depth 0 use those as-is
+	hierarchyToggleLeft = 40
+	hierarchyNameLeft   = 58
 )
 
 func (hui *WorkspaceHierarchyUI) setupFuncs() map[string]func(*document.Element) {
@@ -87,16 +95,77 @@ func (hui *WorkspaceHierarchyUI) open() {
 
 func (hui *WorkspaceHierarchyUI) hierarchySearch(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.hierarchySearch").End()
-	q := strings.ToLower(e.UI.ToInput().Text())
-	for i := range hui.entityList.Children[1:] {
-		lbl := entryNameLabel(hui.entityList.Children[i+1])
-		if strings.Contains(strings.ToLower(lbl.Text()), q) {
-			hui.entityList.Children[i+1].UI.Show()
+	hui.searchQuery = normalizeHierarchySearch(e.UI.ToInput().Text())
+	hui.refreshRowVisibility()
+}
+
+func (hui *WorkspaceHierarchyUI) isSearching() bool { return hui.searchQuery != "" }
+
+// refreshRowVisibility recomputes which hierarchy rows are shown. While a
+// search is active a row is shown when it, or any of its descendants, matches
+// the search, regardless of its collapsed state. Without a search, rows follow
+// the collapsed state of their parents.
+func (hui *WorkspaceHierarchyUI) refreshRowVisibility() {
+	defer tracing.NewRegion("WorkspaceHierarchyUI.refreshRowVisibility").End()
+	hui.forEachChildRow(hui.entityList, func(row *document.Element) {
+		if hui.isSearching() {
+			hui.applySearchVisibility(row)
 		} else {
-			hui.entityList.Children[i+1].UI.Hide()
+			row.UI.Show()
+			hui.applyChildrenVisibility(row)
+			hui.refreshHierarchyToggleTree(row)
+		}
+	})
+	hui.entityList.UI.SetDirty(ui.DirtyTypeLayout)
+}
+
+// applySearchVisibility shows the row when it or one of its descendants
+// matches the active search and reports whether the row is shown. The expand
+// arrow reflects the search result instead of the stored collapsed state so
+// clearing the search can restore it untouched.
+func (hui *WorkspaceHierarchyUI) applySearchVisibility(row *document.Element) bool {
+	visible := hierarchyNameMatches(entryNameLabel(row).Text(), hui.searchQuery)
+	anyChildVisible := false
+	hui.forEachChildRow(row, func(child *document.Element) {
+		if hui.applySearchVisibility(child) {
+			anyChildVisible = true
+		}
+	})
+	visible = visible || anyChildVisible
+	row.UI.SetVisibility(visible)
+	if toggle := entryToggle(row); toggle != nil && hui.hasHierarchyChildren(row) {
+		if anyChildVisible {
+			toggle.InnerLabel().SetText(hierarchyToggleExpanded)
+		} else {
+			toggle.InnerLabel().SetText(hierarchyToggleCollapsed)
 		}
 	}
-	hui.entityList.UI.SetDirty(ui.DirtyTypeLayout)
+	return visible
+}
+
+func (hui *WorkspaceHierarchyUI) refreshHierarchyToggleTree(row *document.Element) {
+	hui.refreshHierarchyToggle(row)
+	hui.forEachChildRow(row, hui.refreshHierarchyToggleTree)
+}
+
+// forEachChildRow calls fn for every direct child hierarchy row of parent,
+// which is either the entity list or another hierarchy row.
+func (hui *WorkspaceHierarchyUI) forEachChildRow(parent *document.Element, fn func(*document.Element)) {
+	for _, child := range parent.Children {
+		if child != hui.entityTemplate && child.HasClass("hierarchyEntry") {
+			fn(child)
+		}
+	}
+}
+
+func normalizeHierarchySearch(text string) string {
+	return strings.ToLower(strings.TrimSpace(text))
+}
+
+// hierarchyNameMatches reports if name matches a query that has already been
+// normalized with normalizeHierarchySearch.
+func hierarchyNameMatches(name, query string) bool {
+	return query == "" || strings.Contains(strings.ToLower(name), query)
 }
 
 func (hui *WorkspaceHierarchyUI) selectEntity(e *document.Element) {
@@ -325,6 +394,11 @@ func (hui *WorkspaceHierarchyUI) entityToggleChildren(e *document.Element) {
 	if row == nil || row.Attribute("id") == "" || !hui.hasHierarchyChildren(row) {
 		return
 	}
+	// Search results always show every match, the stored collapsed state
+	// is kept as-is and comes back when the search is cleared
+	if hui.isSearching() {
+		return
+	}
 	collapsed := row.Attribute("data-collapsed") == "true"
 	hui.setHierarchyCollapsed(row, !collapsed)
 }
@@ -332,9 +406,24 @@ func (hui *WorkspaceHierarchyUI) entityToggleChildren(e *document.Element) {
 func (hui *WorkspaceHierarchyUI) setHierarchyCollapsed(row *document.Element, collapsed bool) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.setHierarchyCollapsed").End()
 	row.SetAttribute("data-collapsed", strconv.FormatBool(collapsed))
+	// While searching the results decide what is shown, the collapsed state
+	// is only stored so it applies once the search is cleared
+	if hui.isSearching() {
+		return
+	}
 	hui.refreshHierarchyToggle(row)
 	hui.applyChildrenVisibility(row)
 	hui.entityList.UI.SetDirty(ui.DirtyTypeLayout)
+}
+
+// revealRow expands every collapsed ancestor of the row so it can be seen
+func (hui *WorkspaceHierarchyUI) revealRow(row *document.Element) {
+	defer tracing.NewRegion("WorkspaceHierarchyUI.revealRow").End()
+	for p := row.Parent.Value(); p != nil && p != hui.entityList; p = p.Parent.Value() {
+		if p.Attribute("data-collapsed") == "true" {
+			hui.setHierarchyCollapsed(p, false)
+		}
+	}
 }
 
 func (hui *WorkspaceHierarchyUI) textureFromString(key string) *rendering.Texture {
@@ -457,22 +546,100 @@ func (hui *WorkspaceHierarchyUI) entityDrop(e *document.Element) {
 		return
 	}
 	windowing.SetDragData(nil)
-	id := e.Attribute("id")
-	dd.ids = klib.SlicesRemoveElement(dd.ids, id)
+	hui.clearElementDragEnterColor(e)
 	w := hui.workspace.Value()
 	man := w.stageView.Manager()
-	for i := range dd.ids {
-		child, ok := man.EntityById(dd.ids[i])
-		if !ok {
-			return
+	parent, ok := man.EntityById(e.Attribute("id"))
+	if !ok {
+		return
+	}
+	hui.reparentDragged(dd.ids, parent)
+}
+
+// reparentDragged moves the dragged entities under parent, a nil parent
+// moves them to the root of the stage. The whole drop is one undo step.
+func (hui *WorkspaceHierarchyUI) reparentDragged(draggedIds []string, parent *editor_stage_manager.StageEntity) {
+	defer tracing.NewRegion("WorkspaceHierarchyUI.reparentDragged").End()
+	w := hui.workspace.Value()
+	man := w.stageView.Manager()
+	dragged := make([]*editor_stage_manager.StageEntity, 0, len(draggedIds))
+	for _, id := range draggedIds {
+		if e, ok := man.EntityById(id); ok {
+			dragged = append(dragged, e)
 		}
-		parent, ok := man.EntityById(id)
-		if !ok {
-			return
-		}
+	}
+	targets := hierarchyReparentTargets(dragged, parent)
+	if len(targets) == 0 {
+		return
+	}
+	w.ed.History().BeginTransaction()
+	defer w.ed.History().CommitTransaction()
+	for _, child := range targets {
 		man.SetEntityParent(child, parent)
 	}
-	hui.clearElementDragEnterColor(e)
+}
+
+// hierarchyReparentTargets returns which of the dragged entities to move
+// under parent. Entities that can't be placed under parent are skipped, so
+// are entities with a dragged ancestor, they stay inside of that ancestor's
+// subtree. Entities already directly under parent are skipped last, so that
+// their dragged children don't get pulled out of them.
+func hierarchyReparentTargets(dragged []*editor_stage_manager.StageEntity, parent *editor_stage_manager.StageEntity) []*editor_stage_manager.StageEntity {
+	valid := make([]*editor_stage_manager.StageEntity, 0, len(dragged))
+	for _, child := range dragged {
+		if hierarchyCanParent(child, parent) {
+			valid = append(valid, child)
+		}
+	}
+	var parentEntity *engine.Entity
+	if parent != nil {
+		parentEntity = &parent.Entity
+	}
+	targets := make([]*editor_stage_manager.StageEntity, 0, len(valid))
+	for _, child := range valid {
+		if child.Parent != parentEntity && !hierarchyHasAncestorIn(child, valid) {
+			targets = append(targets, child)
+		}
+	}
+	return targets
+}
+
+func hierarchyHasAncestorIn(e *editor_stage_manager.StageEntity, others []*editor_stage_manager.StageEntity) bool {
+	for _, other := range others {
+		if other != e && e.HasParent(&other.Entity) {
+			return true
+		}
+	}
+	return false
+}
+
+// hierarchyCanParent reports if child may be placed under parent. An entity
+// can't be placed under itself or under one of its own descendants, a nil
+// parent (the root of the stage) is always allowed.
+func hierarchyCanParent(child, parent *editor_stage_manager.StageEntity) bool {
+	if child == nil || child.IsDeleted() {
+		return false
+	}
+	if parent == nil {
+		return true
+	}
+	return child != parent && !parent.HasParent(&child.Entity)
+}
+
+// dropAccepted reports if at least one of the dragged entities may be
+// placed under the entity with the given id
+func (hui *WorkspaceHierarchyUI) dropAccepted(draggedIds []string, parentId string) bool {
+	man := hui.workspace.Value().stageView.Manager()
+	parent, ok := man.EntityById(parentId)
+	if !ok {
+		return false
+	}
+	for _, id := range draggedIds {
+		if child, ok := man.EntityById(id); ok && hierarchyCanParent(child, parent) {
+			return true
+		}
+	}
+	return false
 }
 
 func (hui *WorkspaceHierarchyUI) entityDragEnter(e *document.Element) {
@@ -481,8 +648,8 @@ func (hui *WorkspaceHierarchyUI) entityDragEnter(e *document.Element) {
 	if !ok {
 		return
 	}
-	id := e.Attribute("id")
-	if slices.Contains(dd.ids, id) {
+	// Only highlight rows the dragged entities can actually be dropped on
+	if !hui.dropAccepted(dd.ids, e.Attribute("id")) {
 		return
 	}
 	hui.doc.SetElementClasses(
@@ -502,21 +669,13 @@ func (hui *WorkspaceHierarchyUI) entityDragExit(e *document.Element) {
 }
 
 func (hui *WorkspaceHierarchyUI) hierarchyDrop(*document.Element) {
-	defer tracing.NewRegion("WorkspaceHierarchyUI.entityDragExit").End()
+	defer tracing.NewRegion("WorkspaceHierarchyUI.hierarchyDrop").End()
 	dd, ok := windowing.DragData().(HierarchyEntityDragData)
 	if !ok {
 		return
 	}
 	windowing.SetDragData(nil)
-	w := hui.workspace.Value()
-	man := w.stageView.Manager()
-	for i := range dd.ids {
-		child, ok := man.EntityById(dd.ids[i])
-		if !ok || child.Parent == nil {
-			return
-		}
-		man.SetEntityParent(child, nil)
-	}
+	hui.reparentDragged(dd.ids, nil)
 }
 
 func (hui *WorkspaceHierarchyUI) clearElementDragEnterColor(e *document.Element) {
@@ -543,14 +702,17 @@ func (hui *WorkspaceHierarchyUI) entityCreated(e *editor_stage_manager.StageEnti
 		e.OnActivate.Remove(activateEvtId)
 		e.OnDeactivate.Remove(deactivateEvtId)
 	})
+	if hui.isSearching() {
+		hui.applySearchVisibility(cpy)
+		hui.entityList.UI.SetDirty(ui.DirtyTypeLayout)
+	}
 }
 
 func (hui *WorkspaceHierarchyUI) entityLockChanged(e *editor_stage_manager.StageEntity) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.entityLockChanged").End()
 	if elm, ok := hui.doc.GetElementById(e.StageData.Description.Id); ok {
 		hui.refreshEntityLock(elm, e.IsLocked())
-		hui.doc.SetElementClasses(
-			elm, hui.buildEntityClasses(elm)...)
+		hui.refreshRowClasses(elm)
 	}
 }
 
@@ -559,7 +721,9 @@ func (hui *WorkspaceHierarchyUI) entityDestroyed(e *editor_stage_manager.StageEn
 	if elm, ok := hui.doc.GetElementById(e.StageData.Description.Id); ok {
 		parent := elm.Parent.Value()
 		hui.doc.RemoveElement(elm)
-		if parent != nil && parent != hui.entityList {
+		if hui.isSearching() {
+			hui.refreshRowVisibility()
+		} else if parent != nil && parent != hui.entityList {
 			hui.refreshHierarchyToggle(parent)
 			hui.applyChildrenVisibility(parent)
 		}
@@ -568,32 +732,70 @@ func (hui *WorkspaceHierarchyUI) entityDestroyed(e *editor_stage_manager.StageEn
 
 func (hui *WorkspaceHierarchyUI) entitySelected(e *editor_stage_manager.StageEntity) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.entitySelected").End()
-	w := hui.workspace.Value()
-	entries := hui.doc.GetElementsByClass("hierarchyEntry")
-	for _, elm := range entries {
-		if elm.Attribute("id") == e.StageData.Description.Id {
-			hui.doc.SetElementClasses(
-				elm, hui.buildEntityClasses(elm)...)
-			w.Host.RunAfterNextUIClean(func() {
-				if elm.UI.IsActive() {
-					hui.entityList.UI.ToPanel().ScrollToChild(elm.UI)
-				}
-			})
-			break
-		}
+	elm, ok := hui.entityRow(e)
+	if !ok {
+		return
 	}
+	// Entities selected in the viewport can sit under collapsed parents,
+	// expand them so the row can be seen and scrolled to
+	hui.revealRow(elm)
+	hui.refreshRowClasses(elm)
+	hui.workspace.Value().Host.RunAfterNextUIClean(func() {
+		if elm.UI.IsActive() {
+			hui.entityList.UI.ToPanel().ScrollToChild(elm.UI)
+		}
+	})
+}
+
+// entityRow finds the hierarchy row for the entity through the document's
+// id lookup rather than scanning every row
+func (hui *WorkspaceHierarchyUI) entityRow(e *editor_stage_manager.StageEntity) (*document.Element, bool) {
+	elm, ok := hui.doc.GetElementById(e.StageData.Description.Id)
+	if !ok || !elm.HasClass("hierarchyEntry") {
+		return nil, false
+	}
+	return elm, true
 }
 
 func (hui *WorkspaceHierarchyUI) entityDeselected(e *editor_stage_manager.StageEntity) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.entityDeselected").End()
-	entries := hui.doc.GetElementsByClass("hierarchyEntry")
-	for _, elm := range entries {
-		if elm.Attribute("id") == e.StageData.Description.Id {
-			hui.doc.SetElementClasses(
-				elm, hui.buildEntityClasses(elm)...)
-			break
-		}
+	if elm, ok := hui.entityRow(e); ok {
+		hui.refreshRowClasses(elm)
 	}
+}
+
+// refreshRowClasses updates the selection classes of a row. Selecting many
+// entities at once fires an event for each of them, and applying the
+// document styles for every one made large selections slow, so the styles
+// are applied once on the next frame instead.
+func (hui *WorkspaceHierarchyUI) refreshRowClasses(row *document.Element) {
+	hui.doc.SetElementClassesWithoutApply(row, hui.buildEntityClasses(row)...)
+	hui.queueApplyStyles()
+}
+
+func (hui *WorkspaceHierarchyUI) queueApplyStyles() {
+	w := hui.workspace.Value()
+	if w == nil {
+		hui.doc.ApplyStyles()
+		return
+	}
+	if hui.stylesQueued {
+		return
+	}
+	hui.stylesQueued = true
+	doc := hui.doc
+	ww := hui.workspace
+	w.Host.RunNextFrame(func() {
+		w := ww.Value()
+		if w == nil {
+			return
+		}
+		w.hierarchyUI.stylesQueued = false
+		// The workspace may have closed its documents since this was queued
+		if w.hierarchyDoc == doc {
+			doc.ApplyStyles()
+		}
+	})
 }
 
 func (hui *WorkspaceHierarchyUI) entityChangedParent(e *editor_stage_manager.StageEntity) {
@@ -612,8 +814,13 @@ func (hui *WorkspaceHierarchyUI) entityChangedParent(e *editor_stage_manager.Sta
 	} else {
 		parent = hui.entityList
 	}
-	hui.doc.ChangeElementParent(child, parent)
+	// setIndent applies the document styles for both changes
+	hui.doc.ChangeElementParentWithoutApply(child, parent)
 	hui.setIndent(child)
+	if hui.isSearching() {
+		hui.refreshRowVisibility()
+		return
+	}
 	if oldParent != nil && oldParent != hui.entityList {
 		hui.refreshHierarchyToggle(oldParent)
 		hui.applyChildrenVisibility(oldParent)
@@ -629,17 +836,43 @@ func (hui *WorkspaceHierarchyUI) entityChangedParent(e *editor_stage_manager.Sta
 	hui.entityList.UI.SetDirty(ui.DirtyTypeLayout)
 }
 
+// setIndent indents the row for its depth in the tree. Every descendant is
+// re-indented as well, since moving a row changes their depth too.
 func (hui *WorkspaceHierarchyUI) setIndent(row *document.Element) {
-	parent := row.Parent.Value()
-	if parent == nil {
-		return
+	hui.setIndentDepth(row, hui.rowDepth(row))
+	hui.doc.ApplyStyles()
+}
+
+func (hui *WorkspaceHierarchyUI) setIndentDepth(row *document.Element, depth int) {
+	SetHierarchyRowDepth(hui.doc, row, depth)
+	hui.forEachChildRow(row, func(child *document.Element) {
+		hui.setIndentDepth(child, depth+1)
+	})
+}
+
+// SetHierarchyRowDepth moves a hierarchy row's expand arrow and name in for
+// its depth in the tree, the visibility and lock icons keep their columns.
+// Styles are not applied, call [document.Document.ApplyStyles] once all of
+// the rows are updated.
+func SetHierarchyRowDepth(doc *document.Document, row *document.Element, depth int) {
+	indent := depth * hierarchyIndentStep
+	nameLeft := hierarchyNameLeft + indent
+	doc.SetElementStylePropertyWithoutApply(entryToggle(row),
+		"left", strconv.Itoa(hierarchyToggleLeft+indent)+"px")
+	name := entryName(row)
+	doc.SetElementStylePropertyWithoutApply(name, "left", strconv.Itoa(nameLeft)+"px")
+	doc.SetElementStylePropertyWithoutApply(name, "width",
+		"calc(100% - "+strconv.Itoa(nameLeft)+"px)")
+}
+
+// rowDepth returns how many hierarchy rows are above the given row, a row
+// directly inside the entity list has a depth of 0
+func (hui *WorkspaceHierarchyUI) rowDepth(row *document.Element) int {
+	depth := 0
+	for p := row.Parent.Value(); p != nil && p != hui.entityList; p = p.Parent.Value() {
+		depth++
 	}
-	parentCount := 0
-	for parent != hui.entityList {
-		parentCount++
-		parent = parent.Parent.Value()
-	}
-	entryNameSpan(row).Base().Layout().SetPadding(float32(parentCount*10), 0, 0, 0)
+	return depth
 }
 
 func (hui *WorkspaceHierarchyUI) refreshHierarchyToggle(row *document.Element) {
@@ -711,6 +944,9 @@ func (hui *WorkspaceHierarchyUI) updateEntityName(id, name string) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.updateEntityName").End()
 	if e, ok := hui.doc.GetElementById(id); ok {
 		entryNameLabel(e).SetText(name)
+		if hui.isSearching() {
+			hui.refreshRowVisibility()
+		}
 	}
 }
 
@@ -732,12 +968,12 @@ func entryLock(row *document.Element) *document.Element {
 	return entryHeader(row).Children[1]
 }
 
-func entryNameSpan(row *document.Element) *ui.Panel {
-	return entryHeader(row).Children[3].Children[0].UI.ToPanel()
+func entryName(row *document.Element) *document.Element {
+	return entryHeader(row).Children[3]
 }
 
 func entryNameLabel(row *document.Element) *ui.Label {
-	return entryHeader(row).Children[3].Children[0].InnerLabel()
+	return entryName(row).Children[0].InnerLabel()
 }
 
 func entryHeader(row *document.Element) *document.Element {

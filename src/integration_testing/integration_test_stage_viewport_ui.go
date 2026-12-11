@@ -19,7 +19,6 @@ import (
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
-	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
@@ -48,11 +47,11 @@ func IntegrationTestStageViewportUI(host *engine.Host) {
 		stageViewportIntegrationFail(stageViewportFullScreenshotOutput,
 			"load stage workspace UI", err)
 	}
-	viewport, ok := doc.GetElementById("stageViewport")
-	if !ok {
-		stageViewportIntegrationFail(stageViewportFullScreenshotOutput,
-			"missing stage viewport image", nil)
-	}
+	// Stage viewports are native image widgets. The stage HTML supplies the overlay.
+	imageWidget := uiMan.Add().ToImage()
+	imageWidget.Init(nil)
+	viewport := imageWidget.Base()
+	viewport.Layout().SetPositioning(ui.PositioningAbsolute)
 	for _, id := range []string{
 		"ftdePrompt", "dragPreview", "hierarchyDragPreview",
 		"entityDataSelectorOverlay", "tooltip",
@@ -62,15 +61,15 @@ func IntegrationTestStageViewportUI(host *engine.Host) {
 	} {
 		hideStageHierarchyElement(doc, id)
 	}
-	viewport.UIPanel.AllowClickThrough()
-	viewport.UI.Layout().SetOffset(0, 0)
-	viewport.UI.Layout().Scale(float32(host.Window.Width()), float32(host.Window.Height()))
-	viewport.UI.Layout().SetZ(2)
+	viewport.ToPanel().AllowClickThrough()
+	viewport.Layout().SetOffset(0, 0)
+	viewport.Layout().Scale(float32(host.Window.Width()), float32(host.Window.Height()))
+	viewport.Layout().SetZ(2)
 	createStageViewportSelectedSphere(host)
 
 	var target *rendering.RenderTarget
 	host.RunAfterFrames(2, func() {
-		size := viewport.UI.Layout().PixelSize()
+		size := viewport.Layout().PixelSize()
 		target = createStageViewportIntegrationTarget(host, int(size.X()), int(size.Y()))
 		host.PrimaryCamera().ViewportChanged(size.X(), size.Y())
 	})
@@ -84,7 +83,7 @@ func IntegrationTestStageViewportUI(host *engine.Host) {
 			stageViewportIntegrationFail(stageViewportFullScreenshotOutput,
 				"resolve stage target texture", err)
 		}
-		viewport.UI.ToImage().SetTexture(tex)
+		viewport.ToImage().SetTexture(tex)
 	})
 	host.RunAfterFrames(12, func() {
 		img, err := captureScreenshotImage(host)
@@ -192,8 +191,8 @@ func createStageViewportGizmoAxis(host *engine.Host, suffix string, from, to mat
 	})
 }
 
-func assertStageViewportScreenshot(host *engine.Host, img *image.RGBA, viewport *document.Element) error {
-	rect := elementBoundsRectangle(host, img.Bounds(), viewport.UI)
+func assertStageViewportScreenshot(host *engine.Host, img *image.RGBA, viewport *ui.UI) error {
+	rect := elementBoundsRectangle(host, img.Bounds(), viewport)
 	if rect.Dx() <= 0 || rect.Dy() <= 0 {
 		return fmt.Errorf("stage viewport image has invalid screenshot bounds %v", rect)
 	}

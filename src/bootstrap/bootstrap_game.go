@@ -9,6 +9,7 @@
 package bootstrap
 
 import (
+	"cmp"
 	"log/slog"
 	"runtime"
 	"time"
@@ -25,19 +26,36 @@ import (
 
 var containerCleanedUp, hostCleanedUp, windowCleanedUp bool
 
+type initialWindow struct {
+	title               string
+	width, height, x, y int
+}
+
+func gameWindow(game GameInterface) initialWindow {
+	win := initialWindow{title: build.Title.String(), x: -1, y: -1}
+	if p, ok := game.(WindowTitleProvider); ok {
+		win.title = cmp.Or(p.WindowTitle(), win.title)
+	}
+	if p, ok := game.(WindowGeometryProvider); ok {
+		win.width, win.height, win.x, win.y = p.WindowGeometry()
+	}
+	if win.width <= 0 {
+		win.width = engine.DefaultWindowWidth
+	}
+	if win.height <= 0 {
+		win.height = engine.DefaultWindowHeight
+	}
+	return win
+}
+
 func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformState any) {
 	adb, err := game.ContentDatabase()
 	if err != nil {
 		slog.Error("failed to start the game, could not access the content database")
 		return
 	}
-	title := build.Title.String()
-	if tp, ok := game.(WindowTitleProvider); ok {
-		if t := tp.WindowTitle(); t != "" {
-			title = t
-		}
-	}
-	container := host_container.New(title, logStream, adb)
+	win := gameWindow(game)
+	container := host_container.New(win.title, logStream, adb)
 	container.RunFunction(func() {
 		container.Host.Window.EnableRawMouseInput()
 		initExternalGameService()
@@ -58,21 +76,6 @@ func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformSta
 			runtime.AddCleanup(container.Host.Window, func(s struct{}) { windowCleanedUp = true }, struct{}{})
 		}
 	})
-	width := engine.DefaultWindowWidth
-	height := engine.DefaultWindowHeight
-	x := -1
-	y := -1
-	if geo, ok := game.(WindowGeometryProvider); ok {
-		gw, gh, gx, gy := geo.WindowGeometry()
-		if gw > 0 {
-			width = gw
-		}
-		if gh > 0 {
-			height = gh
-		}
-		x = gx
-		y = gy
-	}
 	if runtime.GOOS == "android" {
 		go func() {
 			<-container.PrepLock    // Flush the prep lock
@@ -80,11 +83,9 @@ func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformSta
 		}()
 		// ALooper controls this thread and needs to be bound to this thread,
 		// so the container needs to run on this thread.
-		container.Run(width, height,
-			x, y, platformState)
+		container.Run(win.width, win.height, win.x, win.y, platformState)
 	} else {
-		go container.Run(width, height,
-			x, y, platformState)
+		go container.Run(win.width, win.height, win.x, win.y, platformState)
 		<-container.PrepLock
 		<-container.Host.Done()
 	}

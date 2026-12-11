@@ -7,16 +7,19 @@
 package plugins
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
+	"unsafe"
 
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/lua"
 	"kaijuengine.com/platform/profiler/tracing"
-	"kaijuengine.com/plugins/lua"
 )
 
 type jsLogType = int
@@ -35,7 +38,9 @@ const (
 
 type LuaVM struct {
 	PluginPath string
-	runtime    lua.State
+	runtime    *lua.State
+	pinner     runtime.Pinner
+	pointers   map[unsafe.Pointer]reflect.Value
 	sandbox    *os.Root
 }
 
@@ -43,7 +48,12 @@ func (vm *LuaVM) Close() {
 	if vm == nil {
 		return
 	}
-	vm.runtime.Close()
+	if vm.runtime != nil {
+		vm.runtime.Close()
+		vm.runtime = nil
+	}
+	vm.pinner.Unpin()
+	vm.pointers = nil
 	if vm.sandbox != nil {
 		vm.sandbox.Close()
 		vm.sandbox = nil
@@ -52,90 +62,121 @@ func (vm *LuaVM) Close() {
 
 func (vm *LuaVM) InvokeGlobalFunction(name string) {
 	// TODO:  Support arguments...
-	vm.runtime.Global(name)
-	if vm.runtime.IsFunction(-1) {
-		if err := vm.runtime.Call(0, 0); err != nil {
+	lua.GetGlobal(vm.runtime, lua.StringToBytes(name))
+	if lua.IsFunction(vm.runtime, -1) {
+		if err := lua.ProtectedCall(vm.runtime, 0, 0); err != nil {
 			slog.Error("failed to invoke lua function", "function", name, "error", err)
 		}
 	} else {
-		vm.runtime.Pop(1)
+		lua.Pop(vm.runtime, 1)
 	}
 }
 
 func (vm *LuaVM) DoStringNamed(code, name string) error {
-	return vm.runtime.DoStringNamed(code, name)
+	return lua.DoStringNamed(vm.runtime, code, name)
 }
 
-func (vm *LuaVM) SetGlobalGoFunction(name string, fn func(*lua.State) int) {
-	vm.runtime.PushGoFunction(fn)
-	vm.runtime.SetGlobal(name)
+func (vm *LuaVM) SetGlobalGoFunction(name string, fn lua.CFunction) {
+	lua.PushGoFunction(vm.runtime, fn)
+	lua.SetGlobal(vm.runtime, lua.StringToBytes(name))
 }
 
 func NewScriptVM(adb assets.Database, root string) (*LuaVM, error) {
 	defer tracing.NewRegion("plugins.NewScriptVM").End()
 	vm := &LuaVM{
 		PluginPath: root,
-		runtime:    lua.New(),
+		runtime:    lua.LuaL_NewState(),
+		pointers:   make(map[unsafe.Pointer]reflect.Value),
 	}
-	if err := vm.runtime.OpenLibraries(); err != nil {
-		return vm, err
+	if vm.runtime == nil {
+		return nil, errors.New("failed to create Lua state")
 	}
+	if err := vm.initialize(adb, root); err != nil {
+		vm.Close()
+		return nil, err
+	}
+	return vm, nil
+}
+
+func (vm *LuaVM) initialize(adb assets.Database, root string) error {
+	lua.OpenLibs(vm.runtime)
 	if root != "" {
 		sandbox, err := os.OpenRoot(root)
 		if err != nil {
-			return vm, err
+			return err
 		}
 		vm.sandbox = sandbox
 	}
 	if err := vm.setupPrerequisites(adb); err != nil {
-		return vm, err
+		return err
 	}
 	if vm.sandbox != nil {
 		if err := vm.setupRequire(); err != nil {
-			return vm, err
+			return err
 		}
 	}
-	vm.runtime.SandboxLibraries()
+	for _, name := range []string{"os", "io", "debug", "package", "load", "loadstring", "dofile"} {
+		lua.PushNil(vm.runtime)
+		lua.SetGlobal(vm.runtime, lua.StringToBytes(name))
+	}
 	for _, t := range reflectedTypes() {
 		reflectStructToLua(t, vm)
 	}
-	return vm, nil
+	return nil
+}
+
+func raiseError(L *lua.State, message string) int {
+	lua.PushGoString(L, message)
+	return lua.Error(L)
+}
+
+func argError(L *lua.State, idx int, message string) int {
+	return raiseError(L, fmt.Sprintf("bad argument #%d: %s", idx, message))
+}
+
+func (vm *LuaVM) pushPointer(L *lua.State, v reflect.Value) {
+	ptr := v.UnsafePointer()
+	if _, ok := vm.pointers[ptr]; !ok {
+		vm.pinner.Pin(v.Interface())
+		vm.pointers[ptr] = v
+	}
+	lua.PushLightUserdata(L, ptr)
 }
 
 func reflectStructToLua(t reflect.Type, vm *LuaVM) {
 	defer tracing.NewRegion("plugins.reflectStructToLua").End()
 	name := reflectedTypeName(t)
-	vm.runtime.NewTable()
-	vm.runtime.PushGoFunction(func(state *lua.State) int {
+	lua.NewTable(vm.runtime, 0, 0)
+	lua.PushGoFunction(vm.runtime, func(state *lua.State) int {
 		to := reflect.Value{}
-		if state.Top() == 1 && state.IsUserData(1) {
-			ptr := state.ToUserData(1)
-			if ptr == nil {
-				return state.ArgError(1, "expected pinned Go pointer")
+		if lua.GetTop(state) == 1 && lua.Type(state, 1) == lua.LUA_TLIGHTUSERDATA {
+			ptr := vm.pointers[lua.ToUserdata(state, 1)]
+			if !ptr.IsValid() {
+				return argError(state, 1, "expected pinned Go pointer")
 			}
-			to = reflect.ValueOf(ptr)
+			to = ptr
 		} else {
 			to = reflect.New(t)
-			if errArg, err := fillConstructorArgs(state, to.Elem(), 1, state.Top()); err != nil {
-				return state.ArgError(errArg, err.Error())
+			if errArg, err := vm.fillConstructorArgs(state, to.Elem(), 1, lua.GetTop(state)); err != nil {
+				return argError(state, errArg, err.Error())
 			}
 		}
-		state.Global("create_obj")
-		if !state.IsFunction(-1) {
-			return state.Error("missing create_obj prerequisite")
+		lua.GetGlobal(state, lua.StringToBytes("create_obj"))
+		if !lua.IsFunction(state, -1) {
+			return raiseError(state, "missing create_obj prerequisite")
 		}
-		state.Global(name)
-		state.PushBoolean(false)
-		if err := state.Call(2, 1); err != nil {
-			return state.Error(err.Error())
+		lua.GetGlobal(state, lua.StringToBytes(name))
+		lua.PushGoBoolean(state, false)
+		if err := lua.ProtectedCall(state, 2, 1); err != nil {
+			return raiseError(state, err.Error())
 		}
-		if state.IsTable(-1) {
-			state.PushUserData(to)
-			state.SetField(-2, goPtrField)
+		if lua.Type(state, -1) == lua.LUA_TTABLE {
+			vm.pushPointer(state, to)
+			lua.SetField(state, -2, lua.StringToBytes(goPtrField))
 		}
 		return 1
 	})
-	vm.runtime.SetField(-2, "New")
+	lua.SetField(vm.runtime, -2, lua.StringToBytes("New"))
 	pt := reflect.PointerTo(t)
 	methods := make([]reflect.Method, 0, pt.NumMethod())
 	for i := range pt.NumMethod() {
@@ -148,57 +189,56 @@ func reflectStructToLua(t reflect.Type, vm *LuaVM) {
 		for i := range mt.NumIn() - 1 {
 			argTypes[i] = mt.In(i + 1)
 		}
-		vm.runtime.PushGoFunction(func(state *lua.State) int {
-			argCount := state.Top()
+		lua.PushGoFunction(vm.runtime, func(state *lua.State) int {
+			argCount := lua.GetTop(state)
 			if argCount-1 != len(argTypes) {
-				return state.ArgError(argCount, fmt.Sprintf(
+				return argError(state, argCount, fmt.Sprintf(
 					"%s:%s expects %d arguments, got %d",
 					name, methodName, len(argTypes), argCount-1))
 			}
-			if !state.IsTable(1) {
-				return state.ArgError(1, "expected reflected object table")
+			if lua.Type(state, 1) != lua.LUA_TTABLE {
+				return argError(state, 1, "expected reflected object table")
 			}
-			state.Field(1, goPtrField)
-			if !state.IsUserData(-1) {
-				state.Pop(1)
-				return state.ArgError(1, "missing reflected Go pointer")
+			lua.GetField(state, 1, lua.StringToBytes(goPtrField))
+			if lua.Type(state, -1) != lua.LUA_TLIGHTUSERDATA {
+				lua.Pop(state, 1)
+				return argError(state, 1, "missing reflected Go pointer")
 			}
-			obj := state.ToUserData(-1)
-			state.Pop(1)
-			if obj == nil {
-				return state.ArgError(1, "invalid reflected Go pointer")
+			obj := vm.pointers[lua.ToUserdata(state, -1)]
+			lua.Pop(state, 1)
+			if !obj.IsValid() {
+				return argError(state, 1, "invalid reflected Go pointer")
 			}
-			v := reflect.ValueOf(obj)
 			args := make([]reflect.Value, argCount-1)
 			for i := range argCount - 1 {
 				idx := 2 + i
-				arg, err := luaValueToReflect(state, idx, argTypes[i])
+				arg, err := vm.luaValueToReflect(state, idx, argTypes[i])
 				if err != nil {
-					return state.ArgError(idx, fmt.Sprintf(
+					return argError(state, idx, fmt.Sprintf(
 						"%s:%s argument %d: %s",
 						name, methodName, i+1, err.Error()))
 				}
 				args[i] = arg
 			}
-			method := v.MethodByName(methodName)
+			method := obj.MethodByName(methodName)
 			if !method.IsValid() {
-				return state.Error(fmt.Sprintf("method %s:%s not found", name, methodName))
+				return raiseError(state, fmt.Sprintf("method %s:%s not found", name, methodName))
 			}
 			res := method.Call(args)
 			for i := range len(res) {
-				if err := pushReflectValue(state, res[i]); err != nil {
-					return state.Error(fmt.Sprintf(
+				if err := vm.pushReflectValue(state, res[i]); err != nil {
+					return raiseError(state, fmt.Sprintf(
 						"%s:%s return %d: %s",
 						name, methodName, i+1, err.Error()))
 				}
 			}
 			return len(res)
 		})
-		vm.runtime.SetField(-2, methodName)
+		lua.SetField(vm.runtime, -2, lua.StringToBytes(methodName))
 	}
-	vm.runtime.Global(globalCleanupPtrFn)
-	vm.runtime.SetField(-2, "__gc")
-	vm.runtime.SetGlobal(name)
+	lua.GetGlobal(vm.runtime, lua.StringToBytes(globalCleanupPtrFn))
+	lua.SetField(vm.runtime, -2, lua.StringToBytes("__gc"))
+	lua.SetGlobal(vm.runtime, lua.StringToBytes(name))
 }
 
 func hasLuaWrapper(t reflect.Type) bool {
@@ -218,64 +258,64 @@ func wrapperTypeName(t reflect.Type) string {
 	return reflectedTypeName(t)
 }
 
-func pushReflectValue(state *lua.State, v reflect.Value) error {
+func (vm *LuaVM) pushReflectValue(state *lua.State, v reflect.Value) error {
 	if !v.IsValid() {
-		state.PushNil()
+		lua.PushNil(state)
 		return nil
 	}
 	for v.Kind() == reflect.Interface {
 		if v.IsNil() {
-			state.PushNil()
+			lua.PushNil(state)
 			return nil
 		}
 		v = v.Elem()
 	}
 	if v.Kind() == reflect.Pointer {
 		if v.IsNil() {
-			state.PushNil()
+			lua.PushNil(state)
 			return nil
 		}
 		if hasLuaWrapper(v.Type()) {
-			state.Global(wrapperTypeName(v.Type()))
-			state.Field(-1, "New")
-			state.PushUserData(v)
-			if err := state.Call(1, 1); err != nil {
+			lua.GetGlobal(state, lua.StringToBytes(wrapperTypeName(v.Type())))
+			lua.GetField(state, -1, lua.StringToBytes("New"))
+			vm.pushPointer(state, v)
+			if err := lua.ProtectedCall(state, 1, 1); err != nil {
 				return err
 			}
-			state.Remove(-2)
+			lua.Remove(state, -2)
 			return nil
 		}
 	}
 	if hasLuaWrapper(v.Type()) {
 		ptr := reflect.New(v.Type())
 		ptr.Elem().Set(v)
-		state.Global(wrapperTypeName(v.Type()))
-		state.Field(-1, "New")
-		state.PushUserData(ptr)
-		if err := state.Call(1, 1); err != nil {
+		lua.GetGlobal(state, lua.StringToBytes(wrapperTypeName(v.Type())))
+		lua.GetField(state, -1, lua.StringToBytes("New"))
+		vm.pushPointer(state, ptr)
+		if err := lua.ProtectedCall(state, 1, 1); err != nil {
 			return err
 		}
-		state.Remove(-2)
+		lua.Remove(state, -2)
 		return nil
 	}
 	switch v.Kind() {
 	case reflect.Bool:
-		state.PushBoolean(v.Bool())
+		lua.PushGoBoolean(state, v.Bool())
 	case reflect.String:
-		state.PushString(v.String())
+		lua.PushGoString(state, v.String())
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		state.PushNumber(float64(v.Int()))
+		lua.PushNumber(state, float64(v.Int()))
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		state.PushNumber(float64(v.Uint()))
+		lua.PushNumber(state, float64(v.Uint()))
 	case reflect.Float32, reflect.Float64:
-		state.PushNumber(v.Convert(reflect.TypeFor[float64]()).Float())
+		lua.PushNumber(state, v.Convert(reflect.TypeFor[float64]()).Float())
 	case reflect.Array, reflect.Slice:
-		state.CreateTable(v.Len(), 0)
+		lua.NewTable(state, v.Len(), 0)
 		for i := range v.Len() {
-			if err := pushReflectValue(state, v.Index(i)); err != nil {
+			if err := vm.pushReflectValue(state, v.Index(i)); err != nil {
 				return err
 			}
-			state.RawSetI(-2, i+1)
+			lua.RawSetI(state, -2, lua.Integer(i+1))
 		}
 	default:
 		return fmt.Errorf("unsupported return type %s", v.Type())
@@ -283,20 +323,20 @@ func pushReflectValue(state *lua.State, v reflect.Value) error {
 	return nil
 }
 
-func fillConstructorArgs(state *lua.State, dst reflect.Value, start, end int) (int, error) {
+func (vm *LuaVM) fillConstructorArgs(state *lua.State, dst reflect.Value, start, end int) (int, error) {
 	if start > end {
 		return 0, nil
 	}
 	if dst.Kind() == reflect.Array || dst.Kind() == reflect.Slice {
-		if start == end && state.IsTable(start) {
-			return fillArrayFromLuaTable(state, start, dst)
+		if start == end && lua.Type(state, start) == lua.LUA_TTABLE {
+			return vm.fillArrayFromLuaTable(state, start, dst)
 		}
 		count := end - start + 1
 		if count > dst.Len() {
 			return end, fmt.Errorf("expected at most %d values", dst.Len())
 		}
 		for i := range count {
-			v, err := luaValueToReflect(state, start+i, dst.Type().Elem())
+			v, err := vm.luaValueToReflect(state, start+i, dst.Type().Elem())
 			if err != nil {
 				return start + i, err
 			}
@@ -310,17 +350,17 @@ func fillConstructorArgs(state *lua.State, dst reflect.Value, start, end int) (i
 	return 0, nil
 }
 
-func fillArrayFromLuaTable(state *lua.State, idx int, dst reflect.Value) (int, error) {
-	idx = state.AbsIndex(idx)
+func (vm *LuaVM) fillArrayFromLuaTable(state *lua.State, idx int, dst reflect.Value) (int, error) {
+	idx = lua.AbsIndex(state, idx)
 	names := []string{"x", "y", "z", "w"}
 	for i := range dst.Len() {
-		state.RawGetI(idx, i+1)
-		if state.IsNil(-1) && i < len(names) {
-			state.Pop(1)
-			state.Field(idx, names[i])
+		lua.RawGetI(state, idx, lua.Integer(i+1))
+		if lua.IsNil(state, -1) && i < len(names) {
+			lua.Pop(state, 1)
+			lua.GetField(state, idx, lua.StringToBytes(names[i]))
 		}
-		v, err := luaValueToReflect(state, -1, dst.Type().Elem())
-		state.Pop(1)
+		v, err := vm.luaValueToReflect(state, -1, dst.Type().Elem())
+		lua.Pop(state, 1)
 		if err != nil {
 			return idx, fmt.Errorf("expected table element %d: %w", i+1, err)
 		}
@@ -329,31 +369,21 @@ func fillArrayFromLuaTable(state *lua.State, idx int, dst reflect.Value) (int, e
 	return 0, nil
 }
 
-func luaGoPointer(state *lua.State, idx int) (reflect.Value, bool) {
-	idx = state.AbsIndex(idx)
-	if state.IsUserData(idx) {
-		ptr := state.ToUserData(idx)
-		if ptr == nil {
-			return reflect.Value{}, false
-		}
-		return reflect.ValueOf(ptr), true
+func (vm *LuaVM) luaGoPointer(state *lua.State, idx int) (reflect.Value, bool) {
+	if lua.Type(state, idx) == lua.LUA_TTABLE {
+		lua.GetField(state, idx, lua.StringToBytes(goPtrField))
+		defer lua.Pop(state, 1)
+		idx = -1
 	}
-	if state.IsTable(idx) {
-		state.Field(idx, goPtrField)
-		defer state.Pop(1)
-		if state.IsUserData(-1) {
-			ptr := state.ToUserData(-1)
-			if ptr == nil {
-				return reflect.Value{}, false
-			}
-			return reflect.ValueOf(ptr), true
-		}
+	if lua.Type(state, idx) != lua.LUA_TLIGHTUSERDATA {
+		return reflect.Value{}, false
 	}
-	return reflect.Value{}, false
+	ptr, ok := vm.pointers[lua.ToUserdata(state, idx)]
+	return ptr, ok
 }
 
-func luaValueToReflect(state *lua.State, idx int, target reflect.Type) (reflect.Value, error) {
-	if ptr, ok := luaGoPointer(state, idx); ok {
+func (vm *LuaVM) luaValueToReflect(state *lua.State, idx int, target reflect.Type) (reflect.Value, error) {
+	if ptr, ok := vm.luaGoPointer(state, idx); ok {
 		if ptr.Type().AssignableTo(target) {
 			return ptr, nil
 		}
@@ -366,7 +396,7 @@ func luaValueToReflect(state *lua.State, idx int, target reflect.Type) (reflect.
 		}
 		return reflect.Value{}, fmt.Errorf("expected %s, got %s", target, ptr.Type())
 	}
-	if state.IsNil(idx) {
+	if lua.IsNil(state, idx) {
 		if target.Kind() == reflect.Pointer || target.Kind() == reflect.Interface ||
 			target.Kind() == reflect.Slice || target.Kind() == reflect.Map {
 			return reflect.Zero(target), nil
@@ -375,45 +405,45 @@ func luaValueToReflect(state *lua.State, idx int, target reflect.Type) (reflect.
 	}
 	switch target.Kind() {
 	case reflect.Bool:
-		if !state.IsBoolean(idx) {
+		if !lua.IsBoolean(state, idx) {
 			return reflect.Value{}, fmt.Errorf("expected boolean")
 		}
-		return reflect.ValueOf(state.ToBoolean(idx)).Convert(target), nil
+		return reflect.ValueOf(lua.ToBoolean(state, idx) != 0).Convert(target), nil
 	case reflect.String:
-		if !state.IsString(idx) {
+		if lua.IsString(state, idx) == 0 {
 			return reflect.Value{}, fmt.Errorf("expected string")
 		}
-		return reflect.ValueOf(state.ToString(idx)).Convert(target), nil
+		return reflect.ValueOf(lua.ToGoString(state, idx)).Convert(target), nil
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		if !state.IsNumber(idx) {
+		if lua.IsNumber(state, idx) == 0 {
 			return reflect.Value{}, fmt.Errorf("expected number")
 		}
 		v := reflect.New(target).Elem()
-		v.SetInt(int64(state.ToNumber(idx)))
+		v.SetInt(int64(lua.ToNumberX(state, idx, nil)))
 		return v, nil
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		if !state.IsNumber(idx) {
+		if lua.IsNumber(state, idx) == 0 {
 			return reflect.Value{}, fmt.Errorf("expected number")
 		}
 		v := reflect.New(target).Elem()
-		v.SetUint(uint64(state.ToNumber(idx)))
+		v.SetUint(uint64(lua.ToNumberX(state, idx, nil)))
 		return v, nil
 	case reflect.Float32, reflect.Float64:
-		if !state.IsNumber(idx) {
+		if lua.IsNumber(state, idx) == 0 {
 			return reflect.Value{}, fmt.Errorf("expected number")
 		}
 		v := reflect.New(target).Elem()
-		v.SetFloat(state.ToNumber(idx))
+		v.SetFloat(lua.ToNumberX(state, idx, nil))
 		return v, nil
 	case reflect.Array:
-		if !state.IsTable(idx) {
+		if lua.Type(state, idx) != lua.LUA_TTABLE {
 			return reflect.Value{}, fmt.Errorf("expected table")
 		}
 		v := reflect.New(target).Elem()
-		_, err := fillArrayFromLuaTable(state, idx, v)
+		_, err := vm.fillArrayFromLuaTable(state, idx, v)
 		return v, err
 	case reflect.Slice:
-		if !state.IsTable(idx) {
+		if lua.Type(state, idx) != lua.LUA_TTABLE {
 			return reflect.Value{}, fmt.Errorf("expected table")
 		}
 		return reflect.Value{}, fmt.Errorf("slice arguments are not supported yet")
@@ -424,15 +454,14 @@ func luaValueToReflect(state *lua.State, idx int, target reflect.Type) (reflect.
 
 func (vm *LuaVM) setupPrerequisites(adb assets.Database) error {
 	defer tracing.NewRegion("LuaVM.setupPrerequisites").End()
-	vm.runtime.PushGoFunction(func(state *lua.State) int { return 0 })
-	vm.runtime.SetGlobal(globalCleanupPtrFn)
+	vm.SetGlobalGoFunction(globalCleanupPtrFn, func(*lua.State) int { return 0 })
 	prereq := []string{"debugger.lua", "globals.lua"}
 	for i := range prereq {
 		s, err := adb.ReadText(filepath.Join(plugins, prereq[i]))
 		if err != nil {
 			return err
 		}
-		if err = vm.runtime.DoStringNamed(s, prereq[i]); err != nil {
+		if err = vm.DoStringNamed(s, prereq[i]); err != nil {
 			return err
 		}
 	}
@@ -466,33 +495,32 @@ func cleanModulePath(module string) (string, error) {
 }
 
 func (vm *LuaVM) setupRequire() error {
-	vm.runtime.PushGoFunction(func(state *lua.State) int {
-		if state.Top() != 1 || !state.IsString(1) {
-			return state.ArgError(1, "expected module name")
+	vm.SetGlobalGoFunction("__kaiju_load_module", func(state *lua.State) int {
+		if lua.GetTop(state) != 1 || lua.IsString(state, 1) == 0 {
+			return argError(state, 1, "expected module name")
 		}
-		module := state.ToString(1)
+		module := lua.ToGoString(state, 1)
 		path, err := cleanModulePath(module)
 		if err != nil {
-			return state.Error(err.Error())
+			return raiseError(state, err.Error())
 		}
 		if path == "" {
-			state.PushBoolean(true)
+			lua.PushGoBoolean(state, true)
 			return 1
 		}
 		data, err := vm.sandbox.ReadFile(path)
 		if err != nil {
-			return state.Error(fmt.Sprintf("failed to require %q: %v", module, err))
+			return raiseError(state, fmt.Sprintf("failed to require %q: %v", module, err))
 		}
-		if err = state.LoadString(string(data), "@"+filepath.ToSlash(path)); err != nil {
-			return state.Error(err.Error())
+		if err = lua.LoadText(state, string(data), "@"+filepath.ToSlash(path)); err != nil {
+			return raiseError(state, err.Error())
 		}
-		if err = state.Call(0, 1); err != nil {
-			return state.Error(fmt.Sprintf("failed to execute module %q: %v", module, err))
+		if err = lua.ProtectedCall(state, 0, 1); err != nil {
+			return raiseError(state, fmt.Sprintf("failed to execute module %q: %v", module, err))
 		}
 		return 1
 	})
-	vm.runtime.SetGlobal("__kaiju_load_module")
-	return vm.runtime.DoStringNamed(`
+	return vm.DoStringNamed(`
 local __kaiju_require_cache = {}
 function require(name)
 	if __kaiju_require_cache[name] ~= nil then
@@ -507,35 +535,18 @@ end`, "kaiju require")
 
 func launchPlugin(adb assets.Database, entry string) (*LuaVM, error) {
 	defer tracing.NewRegion("plugins.launchPlugin").End()
-	vm := &LuaVM{
-		PluginPath: entry,
-		runtime:    lua.New(),
+	data, err := os.ReadFile(entry)
+	if err != nil {
+		return nil, err
 	}
-	if err := vm.runtime.OpenLibraries(); err != nil {
-		return vm, err
+	vm, err := NewScriptVM(adb, filepath.Dir(entry))
+	if err != nil {
+		return nil, err
 	}
-	if lua, err := os.ReadFile(entry); err == nil {
-		root := filepath.Dir(entry)
-		sandbox, err := os.OpenRoot(root)
-		if err != nil {
-			return vm, err
-		}
-		vm.sandbox = sandbox
-		if err := vm.setupPrerequisites(adb); err != nil {
-			return vm, err
-		}
-		if err := vm.setupRequire(); err != nil {
-			return vm, err
-		}
-		vm.runtime.SandboxLibraries()
-		for _, t := range reflectedTypes() {
-			reflectStructToLua(t, vm)
-		}
-		if err := vm.runtime.DoStringNamed(string(lua), "@main.lua"); err != nil {
-			return vm, err
-		}
-	} else {
-		return vm, err
+	vm.PluginPath = entry
+	if err := vm.DoStringNamed(string(data), "@main.lua"); err != nil {
+		vm.Close()
+		return nil, err
 	}
 	return vm, nil
 }
@@ -554,9 +565,6 @@ func LaunchPlugins(adb assets.Database, path string) ([]*LuaVM, error) {
 		vm, err := launchPlugin(adb, filepath.Join(path, dirs[i].Name(), "main.lua"))
 		if err != nil {
 			slog.Error("plugin failed to load", "plugin", dirs[i].Name(), "error", err)
-			if vm != nil {
-				vm.Close()
-			}
 			continue
 		}
 		vms = append(vms, vm)

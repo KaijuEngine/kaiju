@@ -11,7 +11,7 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 )
 
 type styleDiffTestProperty struct {
@@ -20,13 +20,10 @@ type styleDiffTestProperty struct {
 }
 
 func (p styleDiffTestProperty) Key() string { return p.key }
-func (p styleDiffTestProperty) Process(*ui.Panel, *Element, []rules.PropertyValue, *engine.Host) error {
+func (p styleDiffTestProperty) Process(*ui.Panel, *Element, style.Values, *engine.Host) error {
 	return nil
 }
-func (p styleDiffTestProperty) Sort() int { return 0 }
-func (p styleDiffTestProperty) Preprocess(values []rules.PropertyValue, ruleList []rules.Rule) ([]rules.PropertyValue, []rules.Rule) {
-	return values, ruleList
-}
+func (p styleDiffTestProperty) Sort() int                { return 0 }
 func (p styleDiffTestProperty) StyleImpact() StyleImpact { return p.impact }
 
 func withStyleDiffProperties(t *testing.T) {
@@ -41,21 +38,32 @@ func withStyleDiffProperties(t *testing.T) {
 	t.Cleanup(func() { LinkedPropertyMap = previous })
 }
 
-func testComputedRule(property string, values ...string) rules.Rule {
-	r := rules.Rule{Property: property, Values: make([]rules.PropertyValue, len(values))}
+func testComputedRule(property string, values ...string) style.Rule {
+	r := style.Rule{Property: property, Values: make(style.Values, len(values))}
 	for i := range values {
 		r.Values[i].Str = values[i]
 	}
 	return r
 }
 
+func TestNESSourceEqualityPreservesCascadeMetadata(t *testing.T) {
+	base := testComputedRule("color", "red")
+	for _, mutate := range []func(*style.Rule){func(r *style.Rule) { r.Important = true }, func(r *style.Rule) { r.Origin = style.OriginUserAgent }, func(r *style.Rule) { r.Inline = true }, func(r *style.Rule) { r.Specificity.IDs = 1 }, func(r *style.Rule) { r.SourceOrder = 2 }} {
+		next := base.Clone()
+		mutate(&next)
+		if sourceRuleListsEqual([]style.Rule{base}, []style.Rule{next}) {
+			t.Fatalf("cascade metadata change ignored: %+v", next)
+		}
+	}
+}
+
 func TestComputedRuleDiffIgnoresIdenticalLayoutRules(t *testing.T) {
 	withStyleDiffProperties(t)
-	previous := []rules.Rule{
+	previous := []style.Rule{
 		testComputedRule("width", "100px"),
 		testComputedRule("border-color", "red"),
 	}
-	next := []rules.Rule{
+	next := []style.Rule{
 		testComputedRule("width", "100px"),
 		testComputedRule("border-color", "blue"),
 	}
@@ -71,8 +79,8 @@ func TestComputedRuleDiffIgnoresIdenticalLayoutRules(t *testing.T) {
 
 func TestComputedRuleDiffDetectsLayoutValueChange(t *testing.T) {
 	withStyleDiffProperties(t)
-	previous := []rules.Rule{testComputedRule("width", "100px")}
-	next := []rules.Rule{testComputedRule("width", "120px")}
+	previous := []style.Rule{testComputedRule("width", "100px")}
+	next := []style.Rule{testComputedRule("width", "120px")}
 
 	layoutChanged, _ := computedRuleDiff(previous, next)
 	if !layoutChanged {
@@ -82,8 +90,12 @@ func TestComputedRuleDiffDetectsLayoutValueChange(t *testing.T) {
 
 func TestComputedRuleDiffTreatsBorderShorthandColorAsPaint(t *testing.T) {
 	withStyleDiffProperties(t)
-	previous := []rules.Rule{testComputedRule("border", "1px", "solid", "red")}
-	next := []rules.Rule{testComputedRule("border", "1px", "solid", "blue")}
+	for _, side := range []string{"top", "right", "bottom", "left"} {
+		key := "border-" + side + "-color"
+		LinkedPropertyMap[key] = styleDiffTestProperty{key: key, impact: StyleImpactPaint}
+	}
+	previous := style.Inline("border:1px solid red")[0].AppendLonghands(nil)
+	next := style.Inline("border:1px solid blue")[0].AppendLonghands(nil)
 
 	layoutChanged, paintChanged := computedRuleDiff(previous, next)
 	if layoutChanged {
@@ -96,12 +108,12 @@ func TestComputedRuleDiffTreatsBorderShorthandColorAsPaint(t *testing.T) {
 
 func TestComputedRuleDiffIdenticalRulesDoNothing(t *testing.T) {
 	withStyleDiffProperties(t)
-	computed := []rules.Rule{
+	computed := []style.Rule{
 		testComputedRule("width", "100px"),
 		testComputedRule("color", "red"),
 	}
 
-	layoutChanged, paintChanged := computedRuleDiff(computed, rules.CloneRules(computed))
+	layoutChanged, paintChanged := computedRuleDiff(computed, style.CloneRules(computed))
 	if layoutChanged || paintChanged {
 		t.Fatalf("identical computed rules changed layout=%t paint=%t", layoutChanged, paintChanged)
 	}

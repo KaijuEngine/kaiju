@@ -7,50 +7,36 @@
 package pseudos
 
 import (
-	"errors"
-	"fmt"
-
-	"kaijuengine.com/engine/ui/markup/css/helpers"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"golang.org/x/net/html"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func nth(args []string, count int) (int, int, error) {
-	if len(args) == 0 {
-		return 0, 0, errors.New("no arguments supplied")
-	} else if count == 0 {
-		return 0, 0, errors.New("no children")
-	} else {
-		start := 0
-		skip := 0
-		prevArg := args[0]
-		defer func() { args[0] = prevArg }()
-		var err error
-		switch args[0] {
-		case "odd":
-			start = 1
-			fallthrough
-		case "even":
-			args[0] = "2"
-		}
-		helpers.ChangeNToChildCount(args, count)
-		if skip, err = helpers.ArithmeticString(args); err != nil {
-			return 0, 0, err
-		} else if skip <= 0 {
-			return 0, 0, fmt.Errorf("invalid skip value: %d", skip)
-		}
-		return start, skip, nil
+func nthChild(elm *document.Element, nth *style.Nth, reverse bool) ([]*document.Element, error) {
+	parent := elm.Parent.Value()
+	if parent == nil || nth == nil {
+		return nil, nil
 	}
+	index := 0
+	for i := range parent.Children {
+		if reverse {
+			i = len(parent.Children) - 1 - i
+		}
+		child := parent.Children[i]
+		if child.Type != html.ElementNode {
+			continue
+		}
+		index++
+		if child == elm {
+			if nth.Matches(index) {
+				return []*document.Element{elm}, nil
+			}
+			break
+		}
+	}
+	return nil, nil
 }
 
-func (p NthChild) Process(elm *document.Element, value rules.SelectorPart) ([]*document.Element, error) {
-	if start, skip, err := nth(value.Args, len(elm.Children)); err == nil {
-		selected := make([]*document.Element, 0)
-		for i := start; i < len(elm.Children); i += skip {
-			selected = append(selected, elm.Children[i])
-		}
-		return selected, nil
-	} else {
-		return []*document.Element{}, err
-	}
+func (p NthChild) Process(elm *document.Element, value style.SelectorPart) ([]*document.Element, error) {
+	return nthChild(elm, value.Nth, false)
 }

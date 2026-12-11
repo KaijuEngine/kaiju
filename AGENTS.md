@@ -7,8 +7,12 @@ This file provides essential information for AI agents working with the Kaiju En
 Kaiju Engine is a 2D/3D game engine written in Go (Golang) backed by Vulkan. It features a custom-built math library, hierarchical entity system, and modular rendering architecture. The engine is cross-platform (Windows, Linux, Mac, Android).
 
 - **Module**: `kaijuengine.com`
-- **Go Version**: 1.25.0+
+- **Go Version**: 1.26.0+
 - **Build Tags**: `debug`, `editor`, platform-specific (`.windows.go`, `.darwin.go`, `.linux.go`, `.android.go`)
+
+## Native bindings
+
+Use the existing `platform/dynlib` and `golang.org/x/sys` bindings. Keep desktop builds free of CGO and third-party FFI libraries. Do not retain Go pointers in native code. Preserve the Linux pthread hooks and Darwin ABI assembly when exporting engine sources. Run the Vulkan driver tests with `KAIJU_TEST_VULKAN=1` after a toolchain upgrade.
 
 ## Integration testing
 If you want to test visuals or non-unit testable behavior, you can use the integration testing framework. In the `src/integration_testing` folder is where integration tests should be placed. In the `init` function of your integration testing file, you should register your test launch function to the `tests` package map. Review `integration_testing_helpers.go` to see what functions are already available, and also put any generic testing functions into this file.
@@ -57,7 +61,7 @@ kaiju/
 │   │   ├── host.go          # Central runtime mediator (Host)
 │   │   ├── entity.go        # Game entities with Transform
 │   │   ├── updater.go       # Update system for game loop
-│   │   └── physics_system.go # Graviton physics integration
+│   │   └── physics_system.go # Box3D stage integration
 │   │
 │   ├── matrix/              # Custom math library (CRITICAL - see below)
 │   │   ├── vec2.go, vec3.go, vec4.go  # Vector types
@@ -988,8 +992,8 @@ uiCamera := host.Cameras.UI
 ## Building the Project
 
 ### Prerequisites
-- Go 1.25.0+
-- C build tools
+- Go 1.26.0+
+- Desktop builds use `CGO_ENABLED=0`. Set this in the shell before building or testing. Android packaging still requires CGO and the NDK.
 - Vulkan SDK
 
 ### Build Command

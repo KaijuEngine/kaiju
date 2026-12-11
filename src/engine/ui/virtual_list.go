@@ -160,6 +160,16 @@ func (vl *VirtualList) Init() {
 // parent overlays (cursors, selection rects) to it so they scroll with the rows.
 func (vl *VirtualList) Content() *Panel { return vl.Data().content }
 
+// ReserveVerticalScrollbar keeps cells out of the vertical thumb's hit area.
+func (vl *VirtualList) ReserveVerticalScrollbar() {
+	d := vl.Data()
+	d.scrollGutter = scrollThumbThickness
+	vl.Base().ToPanel().SetCSSZIndex(0)
+	d.scrollBarY.SetCSSZIndex(1)
+	vl.invalidateWindow()
+	vl.Base().SetDirty(DirtyTypeLayout)
+}
+
 // RowOffset is the y of the top of row index in content space (vertical layout).
 func (vl *VirtualList) RowOffset(index int) float32 { return vl.Data().linear.model.offsetOf(index) }
 
@@ -308,9 +318,18 @@ func (vl *VirtualList) RefreshVisible() {
 // VisibleRange returns the [first,last] data indices currently realized. If the
 // list is empty last < first.
 func (vl *VirtualList) VisibleRange() (first, last int) {
+	return vl.rangeWithOverscan(vl.Data().overscan)
+}
+
+// ViewportRange returns the data range in the viewport, excluding overscan.
+func (vl *VirtualList) ViewportRange() (first, last int) {
+	return vl.rangeWithOverscan(0)
+}
+
+func (vl *VirtualList) rangeWithOverscan(overscan int) (first, last int) {
 	data := vl.Data()
 	first, last = -1, -1
-	data.layout.VisibleAt(vl.scroll(), vl.viewport(), data.overscan, func(i int) {
+	data.layout.VisibleAt(vl.scroll(), vl.viewport(), overscan, func(i int) {
 		if first < 0 || i < first {
 			first = i
 		}
@@ -402,7 +421,7 @@ func (vl *VirtualList) viewportHeight() float32 {
 // viewport is the visible content size of the list (both axes, clamped to >= 0).
 func (vl *VirtualList) viewport() matrix.Vec2 {
 	ps := vl.layout.PixelSize()
-	return matrix.Vec2{max(ps.X(), 0), max(ps.Y(), 0)}
+	return matrix.Vec2{max(ps.X()-vl.Data().scrollGutter, 0), max(ps.Y(), 0)}
 }
 
 // scroll is the current scroll offset in content space (both axes, positive).

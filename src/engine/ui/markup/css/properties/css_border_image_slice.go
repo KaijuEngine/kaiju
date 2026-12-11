@@ -7,22 +7,12 @@
 package properties
 
 import (
-	"fmt"
-
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/helpers"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/matrix"
 )
 
-func (p BorderImageSlice) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
-	if len(values) != 1 {
-		return fmt.Errorf("expected exactly 1 value but got %d", len(values))
-	}
-
-	width := helpers.NumFromLength(values[0].Str, host.Window)
-	panel.Base().ShaderData().BorderLen = matrix.NewVec2(width, width)
-	return nil
+func (p BorderImageSlice) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
+	return applyBorderImage(panel, elm, host, "border-image-slice", values)
 }

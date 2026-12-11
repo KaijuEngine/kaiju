@@ -29,6 +29,7 @@ docs/api
 external/bin
 interpreter/kaiju-*
 *.zip
+!src/editor/editor_embedded_content/editor_content/fonts/OpenSans-Regular.css.strikes.zip
 .gocache
 .cache
 

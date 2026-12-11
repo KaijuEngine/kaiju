@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "font": {
+    "family": "Press Start 2P",
+    "source": "integration_testing/html/fonts/PressStart2P-Regular.ttf",
+    "license": "integration_testing/html/nes/OFL-PressStart2P.txt",
+    "sha256": "034c77f1f05ec89421e4a63f0e3a4ca1ecf852cc6d2bf611f126f275728e017d",
+    "licenseSHA256": "705960c3281a5765ecc0b59bd4ed7ca59eed165748076bc2fc3e8fdbfeb944b0"
+  },
+  "capabilities": "standalone-html",
+  "cases": [
+    {
+      "id": "tide-desktop",
+      "html": "integration_testing/html/tide_station.html",
+      "width": 1200,
+      "height": 800,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": ["masthead", "station", "overview", "forecast", "tide-chart", "instruments", "water", "wind"],
+      "reference": "references/tide-desktop.png"
+    },
+    {
+      "id": "tide-mobile",
+      "html": "integration_testing/html/tide_station.html",
+      "width": 390,
+      "height": 844,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": ["masthead", "station", "overview", "forecast", "tide-chart", "instruments", "water", "wind"],
+      "reference": "references/tide-mobile.png"
+    }
+  ]
+}

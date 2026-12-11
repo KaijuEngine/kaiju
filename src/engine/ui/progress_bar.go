@@ -7,9 +7,8 @@
 package ui
 
 import (
-	"weak"
-
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
 )
 
@@ -18,6 +17,7 @@ type ProgressBar Panel
 type progressBarData struct {
 	panelData
 	fgPanel *Panel
+	track   *Panel
 	value   float32
 }
 
@@ -33,21 +33,68 @@ func (p *ProgressBar) Init(fgTexture, bgTexture *rendering.Texture) {
 		value: 0,
 	}
 	p.elmData = pd
-	p.Base().ToPanel().Init(nil, ElementTypeProgressBar)
-	panel := p.man.Value().Add().ToPanel()
+	// The bar's own panel is the track (bgTexture / SetBGColor); the fill is
+	// a child panel sized by the progress bar itself (onLayoutUpdating)
+	// rather than a stretch stylizer, so the value keeps its proportion
+	// across layout passes instead of being stretched back to the full
+	// width.
+	p.Base().ToPanel().Init(bgTexture, ElementTypeProgressBar)
 	fgPanel := p.man.Value().Add().ToPanel()
-	panel.Init(bgTexture, ElementTypePanel)
 	fgPanel.Init(fgTexture, ElementTypePanel)
-	fgPanel.layout.Stylizer = StretchCenterStylizer{BasicStylizer{weak.Make(p.Base())}}
-	panel.AddChild(fgPanel.Base())
+	fgPanel.layout.SetPositioning(PositioningAbsolute)
+	fgPanel.layout.SetZ(0.2)
+	fgPanel.entity.SetParent(&p.entity)
 	pd.fgPanel = fgPanel
+}
+
+func (b *ProgressBar) update(deltaTime float64) {
+	defer tracing.NewRegion("ProgressBar.update").End()
+	b.Base().ToPanel().update(deltaTime)
+	b.onLayoutUpdating()
+}
+
+// onLayoutUpdating resizes the fill to the bar's current content box and
+// value. It runs from the layout pass (Layout.prepare) and after SetValue so
+// the fill keeps its proportion when the bar is resized.
+func (b *ProgressBar) onLayoutUpdating() {
+	data := b.data()
+	if data.fgPanel == nil {
+		return
+	}
+	wh := b.Base().layout.ContentSize()
+	fg := &data.fgPanel.layout
+	if data.track == nil && !b.Base().ToPanel().UsesCSSPaint() {
+		fg.Scale(max(.001, wh.Width()*data.value+1), wh.Height())
+		return
+	}
+	if data.track != nil {
+		data.track.layout.Scale(max(.001, wh.X()), max(.001, wh.Y()))
+		data.track.layout.SetOffset(b.layout.Padding().Left(), b.layout.Padding().Top())
+	}
+	fg.SetOffset(b.layout.Padding().Left(), b.layout.Padding().Top())
+	fg.Scale(max(.001, wh.Width()*data.value), max(.001, wh.Height()))
+	data.fgPanel.Base().SetCSSDisplayVisible(data.value > 0)
+}
+
+// CSSParts exposes the native fill and adds a track inside the border box only
+// when a stylesheet addresses the control's pseudo-elements.
+func (b *ProgressBar) CSSParts() (track, fill *Panel) {
+	d := b.data()
+	if d.track == nil {
+		d.track = b.man.Value().Add().ToPanel()
+		d.track.Init(nil, ElementTypePanel)
+		d.track.DontFitContent()
+		d.track.layout.SetPositioning(PositioningAbsolute)
+		d.track.AllowClickThrough()
+		b.Base().ToPanel().InsertChild(d.track.Base(), 0)
+	}
+	return d.track, d.fgPanel
 }
 
 func (b *ProgressBar) SetValue(value float32) {
 	data := b.data()
-	data.value = value
-	w := b.entity.Transform.WorldScale().X()
-	data.fgPanel.layout.ScaleWidth(w*data.value + 1)
+	data.value = matrix.Clamp(value, 0, 1)
+	b.onLayoutUpdating()
 }
 
 func (b *ProgressBar) Value() float32 {

@@ -1,10 +1,10 @@
+//go:build editor
+
 /******************************************************************************/
 /* integration_test_new_project_overlay.go                                    */
 /******************************************************************************/
 /* MIT License, Copyright (c) 2015-present Brent Farris, (John 4:13-14)       */
 /******************************************************************************/
-
-//go:build editor
 
 package integration_testing
 
@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"image"
 	"log/slog"
+	"math"
 	"os"
 
 	"kaijuengine.com/editor/editor_overlay/new_project"
@@ -66,14 +67,17 @@ func assertNewProjectOverlayScreenshot(img image.Image) error {
 	}
 	redAccentPixels := 0
 	brightTextPixels := 0
+	var createButton image.Rectangle
 	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
 		for x := bounds.Min.X; x < bounds.Max.X; x++ {
 			r16, g16, b16, _ := img.At(x, y).RGBA()
 			r := int(r16 >> 8)
 			g := int(g16 >> 8)
 			b := int(b16 >> 8)
-			if r > 90 && g < 80 && b < 80 {
+			// The Create Project fill uses --ed-row-selected (#682A2D).
+			if x >= bounds.Dx()/2 && y >= bounds.Dy()/2 && r == 0x68 && g == 0x2A && b == 0x2D {
 				redAccentPixels++
+				createButton = createButton.Union(image.Rect(x, y, x+1, y+1))
 			}
 			if r > 210 && g > 210 && b > 210 {
 				brightTextPixels++
@@ -83,32 +87,21 @@ func assertNewProjectOverlayScreenshot(img image.Image) error {
 	if redAccentPixels < 400 {
 		return fmt.Errorf("expected visible red accent/button pixels, found %d", redAccentPixels)
 	}
-	if run := longestVerticalRedRun(img); run < bounds.Dy()/2 {
-		return fmt.Errorf("expected continuous left accent border, longest vertical run was %d pixels", run)
-	}
 	if brightTextPixels < 400 {
 		return fmt.Errorf("expected visible title/control text pixels, found %d", brightTextPixels)
 	}
-	return nil
-}
-
-func longestVerticalRedRun(img image.Image) int {
-	bounds := img.Bounds()
-	best := 0
-	for x := bounds.Min.X; x < bounds.Min.X+bounds.Dx()/2; x++ {
-		run := 0
-		for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
-			r16, g16, b16, _ := img.At(x, y).RGBA()
-			r := int(r16 >> 8)
-			g := int(g16 >> 8)
-			b := int(b16 >> 8)
-			if r > 90 && g < 70 && b < 70 {
-				run++
-				best = max(best, run)
-			} else {
-				run = 0
+	var caption image.Rectangle
+	for y := createButton.Min.Y; y < createButton.Max.Y; y++ {
+		for x := createButton.Min.X; x < createButton.Max.X; x++ {
+			r, g, b, _ := img.At(x, y).RGBA()
+			if min(r, g, b) > 180<<8 {
+				caption = caption.Union(image.Rect(x, y, x+1, y+1))
 			}
 		}
 	}
-	return best
+	left, right := caption.Min.X-createButton.Min.X, createButton.Max.X-caption.Max.X
+	if caption.Empty() || math.Abs(float64(left-right)) > float64(createButton.Dx())*0.04 {
+		return fmt.Errorf("Create Project caption %v is not centered in button %v", caption, createButton)
+	}
+	return nil
 }

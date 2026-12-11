@@ -65,12 +65,14 @@ func (s QueuedCommandSubmitter) submit(options queuedCommandSubmitOptions) bool 
 	if s.device == nil || len(s.device.Painter.writtenCommands) == 0 {
 		return true
 	}
+	defer func() {
+		s.device.Painter.writtenCommands = s.device.Painter.writtenCommands[:0]
+	}()
 	countTrace := tracing.NewRegion("QueuedCommandSubmitter.CommandCount")
 	stageCount := s.stageCommandCounts()
 	countTrace.End()
 	lastStage := lastQueuedCommandStage(stageCount)
 	if lastStage < 0 {
-		s.device.Painter.writtenCommands = s.device.Painter.writtenCommands[:0]
 		return true
 	}
 	commands := make([]vk.CommandBuffer, 0, len(s.device.Painter.writtenCommands))
@@ -120,7 +122,6 @@ func (s QueuedCommandSubmitter) submit(options queuedCommandSubmitOptions) bool 
 			return false
 		}
 	}
-	s.device.Painter.writtenCommands = s.device.Painter.writtenCommands[:0]
 	return true
 }
 

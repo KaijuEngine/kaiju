@@ -17,7 +17,7 @@
 #define SHARED_MEM_QUIT				0xFF
 #define SHARED_MEM_DATA_START		4
 
-#define EVENT_TYPE_CONTROLLER		-2
+#define EVENT_TYPE_GAMEPAD		-2
 
 #define MOUSE_WHEEL_HORIZONTAL		-2
 #define MOUSE_WHEEL_VERTICAL		-1
@@ -27,13 +27,8 @@
 #define MOUSE_BUTTON_X1				3
 #define MOUSE_BUTTON_X2				4
 
-#if defined(_WIN32) || defined(_WIN64)
-#include <xinput.h>
-#define MAX_CONTROLLERS				XUSER_MAX_COUNT
-#else
 // TODO:  Get the correct value for X11
-#define MAX_CONTROLLERS				4
-#endif
+#define MAX_GAMEPADS				4
 
 extern void goProcessEvents(uint64_t goWindow, void* events, uint32_t eventCount);
 #if KAIJU_ENABLE_FILEDROP

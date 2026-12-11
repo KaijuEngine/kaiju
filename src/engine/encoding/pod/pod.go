@@ -11,7 +11,7 @@ import (
 	"reflect"
 	"sync"
 
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 )
 
@@ -51,11 +51,11 @@ func init() {
 	Register(matrix.Quaternion{})
 	Register(matrix.Mat3{})
 	Register(matrix.Mat4{})
-	Register(graviton.AABB{})
-	Register(graviton.Ray{})
-	Register(graviton.Frustum{})
-	Register(graviton.Plane{})
-	Register(graviton.Triangle{})
+	Register(geometry.AABB{})
+	Register(geometry.Ray{})
+	Register(geometry.Frustum{})
+	Register(geometry.Plane{})
+	Register(geometry.Triangle{})
 }
 
 func Unregister(layout any) {

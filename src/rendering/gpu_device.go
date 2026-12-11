@@ -9,6 +9,7 @@ package rendering
 import (
 	"fmt"
 	"log/slog"
+	"time"
 	"unsafe"
 
 	"kaijuengine.com/engine/cameras"
@@ -26,7 +27,10 @@ type GPUDevice struct {
 	globalUniformBuffers       [maxFramesInFlight]gpu_types.Buffer
 	globalUniformBuffersMemory [maxFramesInFlight]gpu_types.DeviceMemory
 	globalUniforms             map[*RenderView]*globalUniformBufferSet
+	descriptorGeneration       uint64
 	singleTimeCommandPool      pooling.PoolGroup[CommandRecorder]
+	pendingImageWrites         []pendingImageWrite
+	imageWriteRing             [maxFramesInFlight]imageWriteFrameRing
 }
 
 type globalUniformBufferSet struct {
@@ -193,6 +197,10 @@ func (g *GPUDevice) createGlobalUniformBufferSet() (*globalUniformBufferSet, err
 	return state, nil
 }
 
+func (g *GPUDevice) invalidateDescriptorCache() {
+	g.descriptorGeneration++
+}
+
 func (g *GPUDevice) destroyGlobalUniforms() {
 	for _, state := range g.globalUniforms {
 		g.destroyGlobalUniformBufferSet(state)
@@ -200,6 +208,7 @@ func (g *GPUDevice) destroyGlobalUniforms() {
 	g.globalUniforms = nil
 	g.globalUniformBuffers = [maxFramesInFlight]gpu_types.Buffer{}
 	g.globalUniformBuffersMemory = [maxFramesInFlight]gpu_types.DeviceMemory{}
+	g.invalidateDescriptorCache()
 }
 
 func (g *GPUDevice) destroyGlobalUniformBufferSet(state *globalUniformBufferSet) {
@@ -295,6 +304,7 @@ func (g *GPUDevice) ReadyFrame(inst *GPUApplicationInstance, window RenderingCon
 			return false
 		}
 		if !ld.SwapChain.IsValid() {
+			time.Sleep(10 * time.Millisecond)
 			return false
 		}
 	}

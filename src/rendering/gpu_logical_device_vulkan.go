@@ -75,8 +75,6 @@ func (g *GPULogicalDevice) setupImpl(inst *GPUApplicationInstance, physicalDevic
 	}
 	g.Handle = unsafe.Pointer(device)
 	g.dbg.track(g.Handle)
-	// Passing vr.device directly into vk.CreateDevice will cause
-	// cgo argument has Go pointer to Go pointer panic
 	var graphicsQueue vk.Queue
 	var computeQueue vk.Queue
 	var presentQueue vk.Queue
@@ -99,6 +97,9 @@ func (g *GPULogicalDevice) waitIdleImpl() {
 
 func (g *GPULogicalDevice) waitForFencesImpl(fences []gpu_types.Fence) {
 	defer tracing.NewRegion("GPULogicalDevice.waitForFencesImpl").End()
+	if len(fences) == 0 {
+		return
+	}
 	vkFences := make([]vk.Fence, len(fences))
 	for i := range fences {
 		vkFences[i] = vk.Fence(fences[i].Handle)
@@ -171,8 +172,10 @@ func (g *GPULogicalDevice) freeTextureImpl(texId *TextureId) {
 func (g *GPULogicalDevice) remakeSwapChainImpl(window RenderingContainer, inst *GPUApplicationInstance, device *GPUDevice) error {
 	defer tracing.NewRegion("GPULogicalDevice.remakeSwapChainImpl").End()
 
-	// This will destroy and replace the existing swap chain when possible
+	// CreateSwapChain waits for the old device work before tearing down the
+	// chain. Drop cached draws even if minimization prevents a new chain.
 	_ = device.CreateSwapChain(window, inst)
+	device.Painter.combinedTargets.Destroy(device)
 	if !g.SwapChain.IsValid() {
 		// minimized/invalid extents can leave the swap chain invalid
 		// Keep previous uniform handles intact until we can complete a valid rebuild
@@ -213,6 +216,8 @@ func (g *GPULogicalDevice) remakeSwapChainImpl(window RenderingContainer, inst *
 			return err
 		}
 	}
+	device.Painter.currentFrame = 0
+	device.invalidateDescriptorCache()
 	return nil
 }
 

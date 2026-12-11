@@ -61,6 +61,9 @@ func (g *GPUApplication) CreateInstance(window RenderingContainer, assets assets
 	slog.Info("creating kaiju gpu instance")
 	g.Instances = append(g.Instances, &GPUApplicationInstance{})
 	if err := g.Instances[len(g.Instances)-1].Initialize(window, g, assets); err != nil {
+		if !g.Instances[len(g.Instances)-1].IsValid() {
+			g.Instances = g.Instances[:len(g.Instances)-1]
+		}
 		return nil, err
 	}
 	return g.Instances[len(g.Instances)-1], nil
