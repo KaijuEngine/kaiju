@@ -29,13 +29,17 @@ func TestParseTextURIList(t *testing.T) {
 		"file://other.invalid/home/user/remote.txt\r\n" +
 		"https://example.invalid/page\r\n" +
 		"file:relative.txt\r\n" +
+		"file:///home/user/nul%00name.txt\r\n" +
+		"/home/user/bare\x00name.txt\r\n" +
 		"/home/user/bare%20path.txt\r\n" +
+		"FILE:///home/user/upper.txt\r\n" +
 		"file:///home/user/%zz-%25.txt"
 	want := []string{
 		"/home/user/plain.txt",
 		"/home/user/with space-\u4e16\u754c.txt",
 		"/home/user/plus+sign.txt",
 		"/home/user/bare path.txt",
+		"/home/user/upper.txt",
 		"/home/user/%zz-%.txt",
 	}
 	if got := parseTextURIList(data); !slices.Equal(got, want) {
@@ -246,6 +250,46 @@ func TestX11FileDrop(t *testing.T) {
 		t.Fatalf("XdndStatus for text flags=%d action=%d, want refuse", st.flags, st.action)
 	}
 	send(leave, ss.id, 0, 0, 0, 0)
+
+	nextFinished := func() reply {
+		t.Helper()
+		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
+			target.poll()
+			target.fileDrop.processQueuedFileDrops()
+			select {
+			case f := <-finishedCh:
+				return f
+			default:
+				time.Sleep(time.Millisecond)
+			}
+		}
+		t.Fatal("timed out waiting for XdndFinished")
+		return reply{}
+	}
+
+	// A source negotiating a newer XDND version is refused on
+	// position instead of being left waiting for a status.
+	send(enter, ss.id, (xdndVersion+1)<<24, uriListAtom, 0, 0)
+	send(position, ss.id, 0, center, 0, actionCopy)
+	if st := nextStatus(); st.flags&1 != 0 || st.action != 0 {
+		t.Fatalf("XdndStatus for newer version flags=%d action=%d, want refuse", st.flags, st.action)
+	}
+	send(dropAtom, ss.id, 0, 0, 0, 0)
+	if f := nextFinished(); f.flags&1 != 0 || f.action != 0 {
+		t.Fatalf("XdndFinished for newer version flags=%d action=%d, want refuse", f.flags, f.action)
+	}
+
+	// A drop with no preceding position is refused and queues nothing.
+	send(enter, ss.id, xdndVersion<<24, uriListAtom, 0, 0)
+	send(dropAtom, ss.id, 0, 0, 0, 0)
+	if f := nextFinished(); f.flags&1 != 0 || f.action != 0 {
+		t.Fatalf("XdndFinished without position flags=%d action=%d, want refuse", f.flags, f.action)
+	}
+	select {
+	case evt := <-dropCh:
+		t.Fatalf("drop without position queued %+v", evt)
+	default:
+	}
 
 	target.SetFileDropEnabled(false)
 	if got := ts.words(ts.id, "XdndAware", xaAtom); len(got) != 0 {

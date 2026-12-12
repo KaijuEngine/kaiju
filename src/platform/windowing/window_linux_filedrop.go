@@ -26,6 +26,7 @@ type xDrop struct {
 
 	source       uintptr // Source window XID, zero when no drag is active.
 	accepts      bool    // Source offered text/uri-list in XdndEnter.
+	positioned   bool    // Source sent XdndPosition in this drag session.
 	action       uintptr // Action promised in the last XdndStatus.
 	rootX, rootY int32   // Last XdndPosition coordinates, relative to root.
 }
@@ -39,6 +40,7 @@ const (
 func (d *xDrop) reset() {
 	d.source = 0
 	d.accepts = false
+	d.positioned = false
 	d.action = 0
 	d.rootX, d.rootY = 0, 0
 }
@@ -125,9 +127,15 @@ func (w *Window) dropEvent(e *xEvent) bool {
 		if source == 0 {
 			return true
 		}
+		d.source = source
+		d.accepts = false
+		d.action = 0
+		d.positioned = false
+		d.rootX, d.rootY = 0, 0
 		if version := (e[8] >> 24) & 0xff; version > xdndVersion {
-			// The negotiated version is newer than we support.
-			d.reset()
+			// The source negotiates a newer protocol than we
+			// support. Keep it recorded so its Position and Drop
+			// messages get a refusal instead of silence.
 			return true
 		}
 		types := make([]uintptr, 0, 3)
@@ -141,15 +149,13 @@ func (w *Window) dropEvent(e *xEvent) bool {
 			// source window.
 			types = append(types, s.words(source, "XdndTypeList", xaAtom)...)
 		}
-		d.source = source
 		d.accepts = slices.Contains(types, d.uriList)
-		d.action = 0
-		d.rootX, d.rootY = 0, 0
 	case d.position:
 		if e[7] == 0 || e[7] != d.source {
 			return true
 		}
 		d.rootX, d.rootY = unpackXdndPoint(e[9])
+		d.positioned = true
 		d.action = 0
 		if d.accepts {
 			// Importing a dropped file copies it into the project,
@@ -184,7 +190,10 @@ func (s *xWindow) handleXdndDrop(w *Window, timestamp uintptr) {
 	source := d.source
 	accepted := false
 	var paths []string
-	if d.accepts {
+	// A drop with no preceding position in this session has no
+	// meaningful client coordinates, so refuse it like a source
+	// that never offered text/uri-list.
+	if d.accepts && d.positioned {
 		if data, ok := s.convertDropSelection(timestamp); ok {
 			paths = parseTextURIList(data)
 			accepted = len(paths) > 0
@@ -224,7 +233,10 @@ func (s *xWindow) convertDropSelection(timestamp uintptr) (string, bool) {
 			continue
 		}
 		if kind == 31 {
-			if e[5] != d.selection || e[6] != d.uriList {
+			if e[4] != s.id || e[5] != d.selection || e[6] != d.uriList {
+				continue
+			}
+			if timestamp != 0 && e[8] != timestamp {
 				continue
 			}
 			if e[7] != d.property {
@@ -280,7 +292,8 @@ func unpackXdndPoint(v uintptr) (int32, int32) {
 // parseTextURIList decodes text/uri-list data into local file paths.
 // Blank lines and comments are skipped, only file URIs naming this
 // machine are kept, and percent escapes are decoded. A plus sign is
-// a literal plus, not a space, in a URI path.
+// a literal plus, not a space, in a URI path. Paths containing a NUL
+// byte after decoding are rejected, since no OS API can open them.
 func parseTextURIList(data string) []string {
 	var paths []string
 	for line := range strings.Lines(data) {
@@ -298,12 +311,16 @@ func parseTextURIList(data string) []string {
 func uriListPath(line string) (string, bool) {
 	if strings.HasPrefix(line, "/") {
 		// A few sources send bare paths instead of URIs.
-		return percentDecodePath(line), true
+		path := percentDecodePath(line)
+		if strings.ContainsRune(path, '\x00') {
+			return "", false
+		}
+		return path, true
 	}
-	rest, ok := strings.CutPrefix(line, "file:")
-	if !ok {
+	if len(line) < len("file:") || !strings.EqualFold(line[:len("file:")], "file:") {
 		return "", false
 	}
+	rest := line[len("file:"):]
 	path := rest
 	if strings.HasPrefix(rest, "//") {
 		host, tail, hasSlash := strings.Cut(rest[2:], "/")
@@ -321,7 +338,11 @@ func uriListPath(line string) (string, bool) {
 	if path == "" || path[0] != '/' {
 		return "", false
 	}
-	return percentDecodePath(path), true
+	path = percentDecodePath(path)
+	if strings.ContainsRune(path, '\x00') {
+		return "", false
+	}
+	return path, true
 }
 
 func percentDecodePath(s string) string {
