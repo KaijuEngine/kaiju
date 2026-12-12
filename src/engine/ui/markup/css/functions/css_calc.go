@@ -14,7 +14,6 @@ import (
 	"kaijuengine.com/engine/ui/markup/css/helpers"
 	"kaijuengine.com/engine/ui/markup/css/rules"
 	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/rendering"
 )
 
 type calcOp int
@@ -89,6 +88,6 @@ func (f Calc) Process(panel *ui.Panel, elm *document.Element, value rules.Proper
 	}
 	// Values above are already in scaled pixels; convert back to CSS px so the
 	// result is not scaled a second time when it is parsed as a length.
-	result := entries[0].value / rendering.UIScale
+	result := entries[0].value / panel.Base().Host().UIScale()
 	return strconv.FormatFloat(float64(result), 'f', 5, 32) + "px", nil
 }

@@ -25,7 +25,6 @@ func (p *stageWorkspaceCameraPreview) init(uiMan *ui.Manager, stageView *editor_
 	image := uiMan.Add().ToImage()
 	image.Init(nil)
 	image.Base().Layout().SetPositioning(ui.PositioningAbsolute)
-	image.Base().Layout().Scale(260, 146)
 	image.Base().Layout().SetZ(3)
 	image.Base().ToPanel().AllowClickThrough()
 	image.Base().ToPanel().SetBorderSize(2, 2, 2, 2)
@@ -48,15 +47,12 @@ func (p *stageWorkspaceCameraPreview) updatePlacement(w *StageWorkspace) {
 	if !ok {
 		return
 	}
-	size := p.image.Base().Layout().PixelSize()
-	if size.X() <= 0 || size.Y() <= 0 {
-		size = matrix.NewVec2(260, 146)
-	}
-	right := float32(stageCameraPreviewInsetX)
+	size := matrix.NewVec2(260, 146).Scale(w.Host.UIScale())
+	right := w.Host.Window.ScalePixels(stageCameraPreviewInsetX)
 	if elementIsActive(w.detailsUI.detailsArea) {
 		right += windowWidth * stageSidePanelWidthPercent
 	}
-	bottom := float32(stageCameraPreviewInsetY)
+	bottom := w.Host.Window.ScalePixels(stageCameraPreviewInsetY)
 	if elementIsActive(w.contentUI.contentArea) {
 		bottom += windowHeight * (1 - stageContentOpenPercent)
 	}

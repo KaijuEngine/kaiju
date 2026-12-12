@@ -73,6 +73,8 @@ func (c *hostCameras) NewFrame() {
 // global state. You can have multiple hosts in a program to isolate things like
 // windows and game state.
 type Host struct {
+	// AutomaticWindowScaling must be set before Initialize.
+	AutomaticWindowScaling      bool
 	name                        string
 	game                        any
 	destroyedEntities           []*Entity
@@ -188,12 +190,13 @@ func (host *Host) Initialize(width, height, x, y int, platformState any) error {
 	if height <= 0 {
 		height = DefaultWindowHeight
 	}
-	win, err := windowing.New(host.name, width, height,
-		x, y, host.assetDatabase, platformState)
+	win, err := windowing.NewWithOptions(host.name, width, height,
+		x, y, host.assetDatabase, platformState, windowing.Options{AutomaticScaling: host.AutomaticWindowScaling})
 	if err != nil {
 		return err
 	}
 	host.Window = win
+	width, height = win.Width(), win.Height()
 	host.entitiesById = make(map[EntityId]*Entity)
 	host.threads.Start()
 	host.updateThreads.Start()
@@ -205,6 +208,9 @@ func (host *Host) Initialize(width, height, x, y int, platformState any) error {
 	slog.Info("Host.Initialize", "window count", host.Window.MonitorCount())
 	return nil
 }
+
+// UIScale provides window-specific font metrics to the renderer.
+func (host *Host) UIScale() float32 { return host.Window.UIScale() }
 
 func (host *Host) StartPhysics() {
 	if !build.Editor {

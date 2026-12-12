@@ -202,7 +202,7 @@ func integrationTestUIConform(h *engine.Host) {
 	if err := nescase.NativeSupport(c); err != nil {
 		panic(err)
 	}
-	if rendering.UIScale != float32(c.DPR) {
+	if h.UIScale() != float32(c.DPR) {
 		panic("UI scale must match fixture DPR")
 	}
 	html, _, err := loadNESInputs(h.AssetDatabase(), m, c)

@@ -16,7 +16,6 @@ import (
 	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/platform/windowing"
-	"kaijuengine.com/rendering"
 )
 
 type Stylizer struct {
@@ -214,9 +213,9 @@ func (z Stylizer) ApplyElementStyles(s style.StyleSheet, doc *document.Document,
 func (z Stylizer) conditionContext() style.ConditionContext {
 	ctx := DefaultCapabilities()
 	if z.Window != nil {
-		ctx.Width = float64(z.Window.Width()) / float64(rendering.UIScale)
-		ctx.Height = float64(z.Window.Height()) / float64(rendering.UIScale)
-		ctx.DPR = float64(rendering.UIScale)
+		ctx.Width = float64(z.Window.Width()) / float64(z.Window.UIScale())
+		ctx.Height = float64(z.Window.Height()) / float64(z.Window.UIScale())
+		ctx.DPR = float64(z.Window.UIScale())
 	}
 	if z.Context != nil {
 		ctx = *z.Context

@@ -58,7 +58,7 @@ const (
 )
 
 var (
-	DefaultFontEMSize = 14.0 * UIScale
+	DefaultFontEMSize = BaseFontEMSize * UIScale
 )
 
 type fontBinMetrics struct {
@@ -90,6 +90,8 @@ type cachedLetterMesh struct {
 	texture        *Texture
 	transformation matrix.Mat4
 }
+
+const BaseFontEMSize = 14.0
 
 type FontCache struct {
 	available                    map[FontFace]bool
@@ -188,7 +190,7 @@ func (cache *FontCache) PreloadFace(face FontFace) {
 }
 
 func (cache *FontCache) EMSize(face FontFace) float32 {
-	return cache.requireFace(face).metrics.EMSize * DefaultFontEMSize
+	return cache.requireFace(face).metrics.EMSize * BaseFontEMSize * UIScaleFor(cache.renderCaches)
 }
 
 func NewFontCache(device *GPUDevice, assetDb assets.Database) FontCache {

@@ -11,7 +11,6 @@ import (
 	"kaijuengine.com/editor/editor_overlay/file_browser"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/platform/hid"
-	"kaijuengine.com/rendering"
 )
 
 func init() { tests["file-browser"] = testFileBrowser }
@@ -30,7 +29,7 @@ func testFileBrowser(host *engine.Host) {
 
 	win := host.Window
 	w, h := float32(win.Width()), float32(win.Height())
-	scale := rendering.UIScale
+	scale := host.UIScale()
 	// Master centers the dialog at 75% of the viewport, with a 5px border
 	// and a 20% sidebar. Probe the expected controls independently of layout.
 	left := w/8 + 5*scale + (w*0.75-10*scale)*0.2

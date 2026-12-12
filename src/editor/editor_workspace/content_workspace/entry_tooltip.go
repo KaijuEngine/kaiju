@@ -32,7 +32,6 @@ func (t *EntryTooltip) Init(man *ui.Manager, cache *content_database.Cache) {
 	white := matrix.ColorWhite()
 	t.panel.SetBorderColor(white, white, white, white)
 	layout := t.panel.Base().Layout()
-	layout.SetPadding(5, 5, 5, 5)
 	layout.SetPositioning(ui.PositioningAbsolute)
 	layout.SetZ(20)
 	t.label = man.Add().ToLabel()
@@ -67,6 +66,8 @@ func (t *EntryTooltip) Enter(e *document.Element) {
 	}
 	t.owner = e
 	layout := t.panel.Base().Layout()
+	padding := e.UI.Host().Window.ScalePixels(5)
+	layout.SetPadding(padding, padding, padding, padding)
 	t.label.SetMaxWidth(max(1, float32(e.UI.Host().Window.Width())-layout.Padding().Horizontal()-layout.Border().Horizontal()))
 	t.label.SetText(text)
 	t.panel.Base().Show()
@@ -89,7 +90,7 @@ func (t *EntryTooltip) position() {
 	p := win.Mouse.ScreenPosition()
 	layout := t.panel.Base().Layout()
 	size := layout.PixelSize()
-	const gapX, gapY, statusBarHeight = 10, 20, 20
+	gapX, gapY, statusBarHeight := win.ScalePixels(10), win.ScalePixels(20), win.ScalePixels(20)
 	x, y := p.X()+gapX, p.Y()+gapY
 	if x+size.Width() > float32(win.Width()) {
 		x = max(0, p.X()-size.Width()-gapX)

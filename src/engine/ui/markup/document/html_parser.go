@@ -123,6 +123,7 @@ type Document struct {
 	TopElements       []*Element
 	HeadElements      []*Element
 	onWindowResizeId  events.Id
+	onScaleId         events.Id
 	groups            map[string][]*Element
 	ids               map[string]*Element
 	idsMutex          sync.RWMutex
@@ -165,6 +166,7 @@ func (d *Document) SetupStyle(style style.StyleSheet, host *engine.Host, stylize
 	previous := d.host.Value()
 	if previous != nil && previous != host && previous.Window != nil {
 		previous.Window.OnResize.Remove(d.onWindowResizeId)
+		previous.Window.OnDisplayScaleChanged.Remove(d.onScaleId)
 	}
 	d.style = style
 	d.stylizer = stylizer
@@ -174,22 +176,25 @@ func (d *Document) SetupStyle(style style.StyleSheet, host *engine.Host, stylize
 		return
 	}
 	wd := weak.Make(d)
-	d.onWindowResizeId = host.Window.OnResize.Add(func() {
+	reflow := func() {
 		sd := wd.Value()
 		if sd != nil && sd.host.Value() != nil {
 			sd.host.Value().RunOnMainThread(sd.ApplyStyles)
 		}
-	})
+	}
+	d.onWindowResizeId = host.Window.OnResize.Add(reflow)
+	d.onScaleId = host.Window.OnDisplayScaleChanged.Add(reflow)
 	type documentCleanup struct {
-		host weak.Pointer[engine.Host]
-		eid  events.Id
+		host         weak.Pointer[engine.Host]
+		eid, scaleID events.Id
 	}
 	runtime.AddCleanup(d, func(dc documentCleanup) {
 		h := dc.host.Value()
 		if h != nil && h.Window != nil {
 			h.Window.OnResize.Remove(dc.eid)
+			h.Window.OnDisplayScaleChanged.Remove(dc.scaleID)
 		}
-	}, documentCleanup{d.host, d.onWindowResizeId})
+	}, documentCleanup{d.host, d.onWindowResizeId, d.onScaleId})
 }
 
 func (h *Document) GetElementById(id string) (*Element, bool) {
@@ -673,6 +678,7 @@ func (d *Document) Destroy() {
 	}
 	if host := d.host.Value(); host != nil && host.Window != nil {
 		host.Window.OnResize.Remove(d.onWindowResizeId)
+		host.Window.OnDisplayScaleChanged.Remove(d.onScaleId)
 	}
 	if d.keyboardBound {
 		d.uiMan.Host.Window.Keyboard.RemoveKeyCallback(d.keyboardCallback)

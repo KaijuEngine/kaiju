@@ -8,7 +8,6 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/matrix"
-	"kaijuengine.com/rendering"
 )
 
 func cssNumber(n float32) string { return strconv.FormatFloat(float64(n), 'g', 6, 32) }
@@ -87,7 +86,7 @@ func (e *Element) cssValues(key string, inherit bool) style.Values {
 // boxes stay under the authored owner in the diagnostic tree.
 func (e *Element) RenderMetrics(w, h int) map[string]any {
 	p := e.UIPanel
-	scale := rendering.UIScale
+	scale := e.UIScale()
 	m := e.UI.PaintModel()
 	width, height := matrix.Abs(m[0])+matrix.Abs(m[4]), matrix.Abs(m[1])+matrix.Abs(m[5])
 	rect := map[string]float32{"x": float32(w)/2 + m[12] - width/2, "y": float32(h)/2 - m[13] - height/2, "width": width, "height": height}

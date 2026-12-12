@@ -24,6 +24,8 @@ import (
 // bootstrap the editor (as it would a game).
 type EditorGame struct{}
 
+func (EditorGame) AutomaticWindowScaling() bool { return true }
+
 func (EditorGame) PluginRegistry() []reflect.Type {
 	defer tracing.NewRegion("EditorGame.PluginRegistry").End()
 	return []reflect.Type{}

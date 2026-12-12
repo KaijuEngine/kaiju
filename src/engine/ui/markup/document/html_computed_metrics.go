@@ -67,8 +67,19 @@ func (e *Element) cssMetricDeclaration(property string) style.Value {
 	}
 	return v
 }
+
+// UIScale returns the scale of this element's owning window.
+func (e *Element) UIScale() float32 {
+	if e != nil {
+		if d := e.doc.Value(); d != nil && d.uiMan != nil && d.uiMan.Host != nil {
+			return d.uiMan.Host.UIScale()
+		}
+	}
+	return rendering.UIScale
+}
+
 func (e *Element) fontContext(parent, root float32) style.LengthContext {
-	c := style.LengthContext{PixelScale: rendering.UIScale, ParentFontSize: parent, FontSize: parent, RootFontSize: root, PercentBasis: parent}
+	c := style.LengthContext{PixelScale: e.UIScale(), ParentFontSize: parent, FontSize: parent, RootFontSize: root, PercentBasis: parent}
 	if d := e.doc.Value(); d != nil && d.uiMan != nil && d.uiMan.Host != nil && d.uiMan.Host.Window != nil {
 		w := d.uiMan.Host.Window
 		c.ViewportWidth = float32(w.Width())
@@ -77,16 +88,17 @@ func (e *Element) fontContext(parent, root float32) style.LengthContext {
 	return c
 }
 func (e *Element) CSSRootFontSize() float32 {
+	scale := e.UIScale()
 	for ; e != nil; e = e.Parent.Value() {
 		if e.Data == "html" {
-			return e.cssMetricDeclaration("font-size").FontSize(e.fontContext(16*rendering.UIScale, 16*rendering.UIScale))
+			return e.cssMetricDeclaration("font-size").FontSize(e.fontContext(16*scale, 16*scale))
 		}
 	}
-	return 16 * rendering.UIScale
+	return 16 * scale
 }
 func (e *Element) CSSFontSize() float32 {
 	if e == nil {
-		return 16 * rendering.UIScale
+		return 16 * e.UIScale()
 	}
 	return e.ResolveFontSize(e.cssMetricDeclaration("font-size"))
 }
@@ -98,8 +110,11 @@ func (e *Element) InheritedFontSize(parent, root float32) float32 {
 }
 
 func (e *Element) ResolveFontSize(v style.Value) float32 {
-	parent := e.Parent.Value().CSSFontSize()
-	root := 16 * rendering.UIScale
+	root := 16 * e.UIScale()
+	parent := root
+	if p := e.Parent.Value(); p != nil {
+		parent = p.CSSFontSize()
+	}
 	if e.Data != "html" {
 		root = e.CSSRootFontSize()
 	}

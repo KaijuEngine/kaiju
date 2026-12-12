@@ -733,11 +733,11 @@ func (g *renderGraph) applyLayout() bool {
 	if viewport.width <= 0 || viewport.height <= 0 {
 		windowWidth := float32(g.host.Window.Width())
 		windowHeight := float32(g.host.Window.Height())
-		contentHeight := max(1, windowHeight-renderGraphMenuBarHeight-renderGraphStatusBarHeight)
+		contentHeight := max(1, windowHeight-g.host.Window.ScalePixels(renderGraphMenuBarHeight+renderGraphStatusBarHeight))
 		stageHeight := max(1, contentHeight*0.5)
 		viewport = renderGraphViewport{
 			x:      0,
-			y:      renderGraphMenuBarHeight + stageHeight,
+			y:      g.host.Window.ScalePixels(renderGraphMenuBarHeight) + stageHeight,
 			width:  max(1, windowWidth),
 			height: max(1, contentHeight-stageHeight),
 		}

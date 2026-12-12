@@ -10,7 +10,6 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
-	"kaijuengine.com/rendering"
 )
 
 func init() { tests["css-paint"] = integrationTestCSSPaint }
@@ -59,7 +58,7 @@ func integrationTestCSSPaint(host *engine.Host) {
 			{"nested", 210, 47, 0, 64, 64},
 			{"moved", 310, 50, 0, 0, 0}, {"moved", 410, 50, 255, 255, 255},
 		} {
-			scale := rendering.UIScale
+			scale := host.UIScale()
 			x, y := int(float32(sample.x)*scale), int(float32(sample.y)*scale)
 			pix := color.RGBAModel.Convert(img.At(x, y)).(color.RGBA)
 			// The swapchain can apply sRGB transfer to linear half intensity.

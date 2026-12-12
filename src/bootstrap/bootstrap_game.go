@@ -56,6 +56,9 @@ func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformSta
 	}
 	win := gameWindow(game)
 	container := host_container.New(win.title, logStream, adb)
+	if p, ok := game.(WindowScalingProvider); ok {
+		container.Host.AutomaticWindowScaling = p.AutomaticWindowScaling()
+	}
 	container.RunFunction(func() {
 		container.Host.Window.EnableRawMouseInput()
 		initExternalGameService()

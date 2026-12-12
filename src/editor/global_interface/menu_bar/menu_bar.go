@@ -26,7 +26,7 @@ import (
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/klib"
-	"kaijuengine.com/matrix"
+
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
@@ -182,7 +182,7 @@ func (b *MenuBar) setPopupUiPos(e *document.Element, pop *document.Element) {
 	t := &e.UI.Entity().Transform
 	x := t.WorldPosition().X() + float32(b.uiMan.Host.Window.Width())*0.5 -
 		e.UI.Layout().PixelSize().X()*0.5
-	b.doc.SetElementStylePropertyWithoutApply(pop, "left", fmt.Sprintf("%dpx", int(matrix.Round(x/rendering.UIScale))))
+	b.doc.SetElementStylePropertyWithoutApply(pop, "left", fmt.Sprintf("%gpx", x/b.uiMan.Host.UIScale()))
 }
 
 func (b *MenuBar) openMenuTarget(e *document.Element) {
