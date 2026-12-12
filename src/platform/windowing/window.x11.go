@@ -417,6 +417,7 @@ func (w *Window) poll() {
 	for i := range s.pads {
 		s.pads[i].poll(w, i)
 	}
+	w.expireDrop()
 	for key, tr := range s.clipboard.outgoing {
 		if time.Now().After(tr.deadline) {
 			delete(s.clipboard.outgoing, key)

@@ -22,13 +22,18 @@ type xDrop struct {
 	enter, position, status, dropMsg, leave, finished uintptr
 	selection, aware, uriList                         uintptr
 	actionCopy, actionAsk, actionPrivate              uintptr
-	property, incr                                    uintptr
+	property                                          uintptr
 
 	source       uintptr // Source window XID, zero when no drag is active.
 	accepts      bool    // Source offered text/uri-list in XdndEnter.
-	positioned   bool    // Source sent XdndPosition in this drag session.
 	action       uintptr // Action promised in the last XdndStatus.
 	rootX, rootY int32   // Last XdndPosition coordinates, relative to root.
+
+	// A nonzero deadline means a conversion is pending across polls.
+	deadline    time.Time
+	timestamp   uintptr
+	incremental bool
+	data        strings.Builder
 }
 
 const (
@@ -40,9 +45,12 @@ const (
 func (d *xDrop) reset() {
 	d.source = 0
 	d.accepts = false
-	d.positioned = false
 	d.action = 0
 	d.rootX, d.rootY = 0, 0
+	d.deadline = time.Time{}
+	d.timestamp = 0
+	d.incremental = false
+	d.data.Reset()
 }
 
 func (w *Window) setFileDropEnabled(enabled bool) {
@@ -68,7 +76,6 @@ func (w *Window) setFileDropEnabled(enabled bool) {
 		// separate from the clipboard property so a drop cannot
 		// disturb a clipboard transfer in progress.
 		d.property = s.atom("KAIJU_XDND_DROP")
-		d.incr = s.atom("INCR")
 		d.ready = true
 	}
 	d.enabled = enabled
@@ -85,11 +92,34 @@ func (w *Window) setFileDropEnabled(enabled bool) {
 	s.flush()
 }
 
-// sendXdnd sends one format-32 XDND ClientMessage to a window.
-func (s *xWindow) sendXdnd(to, typ, l0, l1, l2, l3, l4 uintptr) {
-	e := xEvent{0: 33, 3: s.d, 4: to, 5: typ, 6: 32, 7: l0, 8: l1, 9: l2, 10: l3, 11: l4}
-	dynlib.Call5(xlib["XSendEvent"], s.d, to, 0, 0, uintptr(unsafe.Pointer(&e)))
-	s.flush()
+// Guard requests to another client's window just as readScale guards
+// the XSettings owner. The selection owner must still be the drag source.
+// Keep the server grab only across the lookup and the associated request:
+// a separate check would race destruction and Xlib exits on BadWindow.
+func (s *xWindow) withDropSource(request func()) bool {
+	d := &s.drop
+	dynlib.Call1(xlib["XGrabServer"], s.d)
+	defer func() {
+		dynlib.Call1(xlib["XUngrabServer"], s.d)
+		s.flush()
+	}()
+	if d.source == 0 || dynlib.Call2(xlib["XGetSelectionOwner"], s.d, d.selection) != d.source {
+		return false
+	}
+	request()
+	return true
+}
+
+func (s *xWindow) sendXdnd(typ, flags, action uintptr) bool {
+	e := xEvent{0: 33, 3: s.d, 4: s.drop.source, 5: typ, 6: 32, 7: s.id, 8: flags}
+	if typ == s.drop.status {
+		e[11] = action
+	} else {
+		e[9] = action
+	}
+	return s.withDropSource(func() {
+		dynlib.Call5(xlib["XSendEvent"], s.d, s.drop.source, 0, 0, uintptr(unsafe.Pointer(&e)))
+	})
 }
 
 // sendXdndStatus tells the source whether the drop will be accepted
@@ -101,11 +131,12 @@ func (s *xWindow) sendXdndStatus() {
 	if d.accepts {
 		flags = 1
 	}
-	s.sendXdnd(d.source, d.status, s.id, flags, 0, 0, d.action)
+	if !s.sendXdnd(d.status, flags, d.action) {
+		d.reset()
+	}
 }
 
-// dropEvent handles XDND ClientMessages. It returns false for every
-// other event so the remaining handlers in poll keep working.
+// Leave unrelated events for the other handlers in poll.
 func (w *Window) dropEvent(e *xEvent) bool {
 	s := w.x11()
 	if s == nil {
@@ -118,7 +149,13 @@ func (w *Window) dropEvent(e *xEvent) bool {
 		}
 		return false
 	}
-	if !d.enabled || uint32(e[0]) != 33 || e[6] != 32 {
+	if !d.enabled {
+		return false
+	}
+	if uint32(e[0]) != 33 {
+		return s.dropSelectionEvent(w, e)
+	}
+	if e[4] != s.id || uint32(e[6]) != 32 {
 		return false
 	}
 	switch e[5] {
@@ -127,35 +164,33 @@ func (w *Window) dropEvent(e *xEvent) bool {
 		if source == 0 {
 			return true
 		}
-		d.source = source
-		d.accepts = false
-		d.action = 0
-		d.positioned = false
-		d.rootX, d.rootY = 0, 0
 		if version := (e[8] >> 24) & 0xff; version > xdndVersion {
 			// The source negotiates a newer protocol than we
 			// support. Keep it recorded so its Position and Drop
 			// messages get a refusal instead of silence.
+			d.reset()
+			d.source = source
 			return true
 		}
-		types := make([]uintptr, 0, 3)
-		for _, t := range [3]uintptr{e[9], e[10], e[11]} {
-			if t != 0 {
-				types = append(types, t)
-			}
-		}
+		d.reset()
+		d.source = source
+		types := e[9:12]
 		if e[8]&1 != 0 {
 			// More than three types: the full list is kept on the
 			// source window.
-			types = append(types, s.words(source, "XdndTypeList", xaAtom)...)
+			if !s.withDropSource(func() {
+				types = s.words(source, "XdndTypeList", xaAtom)
+			}) {
+				d.reset()
+				return true
+			}
 		}
 		d.accepts = slices.Contains(types, d.uriList)
 	case d.position:
-		if e[7] == 0 || e[7] != d.source {
+		if e[7] == 0 || e[7] != d.source || !d.deadline.IsZero() {
 			return true
 		}
 		d.rootX, d.rootY = unpackXdndPoint(e[9])
-		d.positioned = true
 		d.action = 0
 		if d.accepts {
 			// Importing a dropped file copies it into the project,
@@ -173,110 +208,94 @@ func (w *Window) dropEvent(e *xEvent) bool {
 			d.reset()
 		}
 	case d.dropMsg:
-		if e[7] == 0 || e[7] != d.source {
+		if e[7] == 0 || e[7] != d.source || !d.deadline.IsZero() {
 			return true
 		}
-		s.handleXdndDrop(w, e[9])
+		// Only an accepting XdndPosition sets action, so a drop
+		// with no preceding position in this session is refused.
+		if !d.accepts || d.action == 0 {
+			s.finishDrop(w, nil)
+			return true
+		}
+		// Xlib can sign-extend ClientMessage longs, but Time is unsigned.
+		d.timestamp = uintptr(uint32(e[9]))
+		d.deadline = time.Now().Add(2 * time.Second)
+		if !s.withDropSource(func() {
+			dynlib.Call6(xlib["XConvertSelection"], s.d, d.selection, d.uriList,
+				d.property, s.id, d.timestamp)
+		}) {
+			d.reset()
+		}
 	default:
 		return false
 	}
 	return true
 }
 
-// handleXdndDrop retrieves the uri-list for an accepted drop, queues
-// it like the Windows and macOS backends, and answers XdndFinished.
-func (s *xWindow) handleXdndDrop(w *Window, timestamp uintptr) {
+// Only consume notifications for this request. Clipboard transfers and
+// display settings share the same X event queue, including during INCR.
+func (s *xWindow) dropSelectionEvent(w *Window, e *xEvent) bool {
 	d := &s.drop
-	source := d.source
-	accepted := false
-	var paths []string
-	// A drop with no preceding position in this session has no
-	// meaningful client coordinates, so refuse it like a source
-	// that never offered text/uri-list.
-	if d.accepts && d.positioned {
-		if data, ok := s.convertDropSelection(timestamp); ok {
-			paths = parseTextURIList(data)
-			accepted = len(paths) > 0
-		}
+	if d.deadline.IsZero() || e[4] != s.id {
+		return false
 	}
-	if accepted {
-		// XdndPosition reports root coordinates; file drops are
-		// queued in client-area coordinates.
+	switch uint32(e[0]) {
+	case 31: // SelectionNotify
+		if d.incremental || e[5] != d.selection || e[6] != d.uriList || e[8] != d.timestamp {
+			return false
+		}
+		if e[7] != d.property {
+			s.finishDrop(w, nil)
+			return true
+		}
+	case 28: // PropertyNotify, PropertyNewValue
+		if !d.incremental || e[5] != d.property || uint32(e[7]) != 0 {
+			return false
+		}
+	default:
+		return false
+	}
+
+	typ, count, ok := s.readSelectionProperty(d.property, &d.data)
+	switch {
+	case !ok:
+		s.finishDrop(w, nil)
+	case typ == s.clipboard.incr && !d.incremental:
+		d.incremental = true
+	case typ == 0 && d.incremental:
+		// A synchronous clipboard read can pick up SelectionNotify
+		// before the initial PropertyNotify for the INCR header.
+		return true
+	case typ != d.uriList:
+		s.finishDrop(w, nil)
+	case !d.incremental || count == 0:
+		s.finishDrop(w, parseTextURIList(d.data.String()))
+	}
+	return true
+}
+
+func (s *xWindow) finishDrop(w *Window, paths []string) {
+	d := &s.drop
+	if len(paths) > 0 {
 		wx, wy := w.position()
 		w.fileDrop.addFileDropToQueue(FileDropEvent{
 			X:     int(d.rootX) - wx,
 			Y:     int(d.rootY) - wy,
 			Paths: paths,
 		})
-		s.sendXdnd(source, d.finished, s.id, 1, d.action, 0, 0)
+		s.sendXdnd(d.finished, 1, d.action)
 	} else {
-		s.sendXdnd(source, d.finished, s.id, 0, 0, 0, 0)
+		s.sendXdnd(d.finished, 0, 0)
 	}
 	d.reset()
 }
 
-// convertDropSelection asks the source for its text/uri-list and waits
-// for the answer, following the same SelectionNotify and INCR pattern
-// as the clipboard reader. Other events stay queued for poll.
-func (s *xWindow) convertDropSelection(timestamp uintptr) (string, bool) {
+func (w *Window) expireDrop() {
+	s := w.x11()
 	d := &s.drop
-	dynlib.Call6(xlib["XConvertSelection"], s.d, d.selection, d.uriList,
-		d.property, s.id, timestamp)
-	s.flush()
-	var out strings.Builder
-	var e xEvent
-	kind := uintptr(31) // SelectionNotify, then PropertyNotify for INCR.
-	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
-		if dynlib.Call3(xlib["XCheckTypedEvent"], s.d, kind,
-			uintptr(unsafe.Pointer(&e))) == 0 {
-			time.Sleep(time.Millisecond)
-			continue
-		}
-		if kind == 31 {
-			if e[4] != s.id || e[5] != d.selection || e[6] != d.uriList {
-				continue
-			}
-			if timestamp != 0 && e[8] != timestamp {
-				continue
-			}
-			if e[7] != d.property {
-				return "", false // Property None: the source refused.
-			}
-		} else if e[4] != s.id || e[5] != d.property || uint32(e[7]) != 0 {
-			continue
-		}
-		var typ, count, after uintptr
-		var format int32
-		var data unsafe.Pointer
-		ret := dynlib.Call12(xlib["XGetWindowProperty"], s.d, s.id,
-			d.property, 0, 1<<24, 1, 0,
-			uintptr(unsafe.Pointer(&typ)), uintptr(unsafe.Pointer(&format)),
-			uintptr(unsafe.Pointer(&count)), uintptr(unsafe.Pointer(&after)),
-			uintptr(unsafe.Pointer(&data)))
-		if ret != 0 {
-			return "", false
-		}
-		if data != nil {
-			if format == 8 && count > 0 {
-				out.Write(unsafe.Slice((*byte)(data), count))
-			}
-			dynlib.Call1(xlib["XFree"], uintptr(data))
-		}
-		if after != 0 {
-			return "", false
-		}
-		if typ == d.incr {
-			kind = 28
-			continue
-		}
-		if typ == 0 {
-			continue
-		}
-		if kind == 31 || count == 0 {
-			return out.String(), true
-		}
+	if !d.deadline.IsZero() && time.Now().After(d.deadline) {
+		s.finishDrop(w, nil)
 	}
-	return "", false
 }
 
 // XdndPosition packs root coordinates into one long as (x << 16) | y,

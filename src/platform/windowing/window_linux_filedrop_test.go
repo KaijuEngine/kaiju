@@ -296,3 +296,110 @@ func TestX11FileDrop(t *testing.T) {
 		t.Fatalf("XdndAware still set after disabling: %v", got)
 	}
 }
+
+// Drive the source one request at a time, so a stalled transfer, a
+// disappearing source and interleaved clipboard traffic are deterministic.
+func TestX11FileDropTransfers(t *testing.T) {
+	if os.Getenv("KAIJU_TEST_WINDOW") != "1" {
+		t.Skip("requires isolated X server")
+	}
+	open := func(t *testing.T) *Window {
+		w := &Window{width: 200, height: 200}
+		w.createWindow("xdnd", 0, 0, nil)
+		if w.fatalFromNativeAPI {
+			t.Fatal("cannot open test display")
+		}
+		t.Cleanup(func() {
+			if w.handle != nil {
+				destroyWindow(w.handle)
+			}
+		})
+		return w
+	}
+	for _, test := range []string{"gone", "goneWithTypeList", "timeout", "clipboard"} {
+		t.Run(test, func(t *testing.T) {
+			target, source := open(t), open(t)
+			target.SetFileDropEnabled(true)
+			ts, ss := target.x11(), source.x11()
+			d := &ts.drop
+			// A round trip on the sender orders requests before the other
+			// connection polls, without sleeps or a second event loop.
+			syncDisplay := func(s *xWindow) {
+				dynlib.Call2(xlib["XGetSelectionOwner"], s.d, d.selection)
+			}
+			send := func(typ, flags, value, action uintptr) {
+				e := xEvent{0: 33, 3: ss.d, 4: ts.id, 5: typ, 6: 32,
+					7: ss.id, 8: flags, 9: value, 11: action}
+				dynlib.Call5(xlib["XSendEvent"], ss.d, ts.id, 0, 0, uintptr(unsafe.Pointer(&e)))
+			}
+			dynlib.Call4(xlib["XSetSelectionOwner"], ss.d, d.selection, ss.id, 0)
+			flags := uintptr(xdndVersion << 24)
+			if test == "goneWithTypeList" {
+				flags |= 1
+			}
+			send(d.enter, flags, d.uriList, 0)
+			send(d.position, 0, packXdndPoint(25, 40), d.actionCopy)
+			if test == "gone" || test == "goneWithTypeList" {
+				destroyWindow(source.handle)
+				source.handle = nil
+				target.poll()
+				syncDisplay(ts) // Surface any asynchronous BadWindow.
+				if d.source != 0 {
+					t.Fatal("kept a destroyed drag source")
+				}
+				return
+			}
+			send(d.dropMsg, 0, 0, 0)
+			syncDisplay(ss)
+			start := time.Now()
+			target.poll()
+			if elapsed := time.Since(start); elapsed > time.Second || d.deadline.IsZero() {
+				t.Fatalf("poll took %v, expected a pending selection request", elapsed)
+			}
+			if test == "timeout" {
+				d.deadline = time.Now().Add(-time.Second)
+				target.poll()
+				if d.source != 0 || !d.deadline.IsZero() || len(target.fileDrop.pending) != 0 {
+					t.Fatal("timed out drop was not discarded")
+				}
+				return
+			}
+
+			// Start a real outgoing clipboard INCR while the drop is pending.
+			target.CopyToClipboard(strings.Repeat("a", xChunk+1))
+			syncDisplay(ts)
+			c := &ts.clipboard
+			dynlib.Call6(xlib["XConvertSelection"], ss.d, c.selection, c.utf8, c.property, ss.id, 0)
+			syncDisplay(ss)
+			target.poll()
+			syncDisplay(ts)
+			if len(c.outgoing) != 1 {
+				t.Fatal("clipboard did not start an incremental transfer")
+			}
+			// Start the incoming INCR and acknowledge the clipboard header.
+			const payload = "file:///tmp/with%20space.txt\r\n"
+			size := uintptr(len(payload))
+			dynlib.Call8(xlib["XChangeProperty"], ss.d, ts.id, d.property, c.incr, 32, 0,
+				uintptr(unsafe.Pointer(&size)), 1)
+			notify := xEvent{0: 31, 3: ss.d, 4: ts.id, 5: d.selection, 6: d.uriList, 7: d.property}
+			dynlib.Call5(xlib["XSendEvent"], ss.d, ts.id, 0, 0, uintptr(unsafe.Pointer(&notify)))
+			dynlib.Call3(xlib["XDeleteProperty"], ss.d, ss.id, c.property)
+			syncDisplay(ss)
+			target.poll()
+			syncDisplay(ts)
+			if got := ss.property(ss.id, c.property, c.utf8, 8); len(got) != xChunk {
+				t.Fatalf("clipboard acknowledgement lost, got %d bytes", len(got))
+			}
+			for _, chunk := range []string{payload[:17], payload[17:], ""} {
+				ss.putText(ts.id, d.property, d.uriList, chunk)
+				syncDisplay(ss)
+				target.poll()
+				syncDisplay(ts)
+			}
+			drops := target.fileDrop.pending
+			if len(drops) != 1 || !slices.Equal(drops[0].Paths, []string{"/tmp/with space.txt"}) {
+				t.Fatalf("incremental drop = %+v", drops)
+			}
+		})
+	}
+}
