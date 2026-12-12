@@ -886,7 +886,10 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 		})
 	}
 
-	context_menu.Show(w.Host, options, w.Host.Window.Cursor.ScreenPosition(), nil)
+	w.editor.BlurInterface()
+	if _, err := context_menu.Show(w.Host, options, w.Host.Window.Cursor.ScreenPosition(), w.editor.FocusInterface); err != nil {
+		slog.Error("failed to show content menu", "error", err)
+	}
 }
 
 func (w *ContentWorkspace) openInRenderGraph(id string) {
