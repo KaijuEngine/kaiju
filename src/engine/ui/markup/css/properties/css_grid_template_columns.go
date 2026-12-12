@@ -7,6 +7,8 @@
 package properties
 
 import (
+	"fmt"
+
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/css/style"
@@ -32,12 +34,20 @@ func (p GridTemplateColumns) Process(panel *ui.Panel, elm *document.Element, val
 	if err != nil {
 		return err
 	}
+	ctx := cssLengthContext(elm, host, panel.Base().Layout().ContentSize().X())
+	if len(tracks.AutoFillMin) != 0 {
+		minimum, err := tracks.AutoFillMin[0].ResolveLength(ctx)
+		if err != nil || minimum < 0 {
+			return fmt.Errorf("invalid auto-fill minimum %s", tracks.AutoFillMin.CSS())
+		}
+		panel.SetGridAutoFill(max(1, minimum))
+		return nil
+	}
 	if len(tracks.Tracks) == 0 {
 		panel.SetGrid(tracks.Count)
 		panel.SetGridTemplateColumns(nil)
 		return nil
 	}
-	ctx := cssLengthContext(elm, host, panel.Base().Layout().ContentSize().X())
 	cols := make([]float32, 0, len(tracks.Tracks))
 	for _, t := range tracks.Tracks {
 		if t.Unit == "fr" && t.Num > 0 {

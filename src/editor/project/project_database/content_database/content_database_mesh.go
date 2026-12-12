@@ -626,7 +626,7 @@ func embeddedTexture(key string, raw []byte, res *ImportResult, root *project_fi
 	if err := atomicWrite(root, product, raw); err != nil {
 		return "", err
 	}
-	cfg := ContentConfig{ID: id, Type: "Texture", LinkedId: parent.Id(), Name: parent.Config.Name + " / " + key, Variant: key}
+	cfg := ContentConfig{ID: id, Type: "Texture", LinkedId: parent.Id(), Name: parent.Config.Name + " / " + key, Variant: key, Tags: parent.Config.variantTags(key)}
 	c.IndexCachedContent(CachedContent{Path: parent.Path, Product: product, Config: cfg, Defaults: parent.Defaults, Virtual: true})
 	res.Dependencies = append(res.Dependencies, ImportResult{Id: id, path: product, Category: Texture{}})
 	return id, nil

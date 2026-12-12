@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
@@ -137,6 +138,82 @@ func WriteConfig(path string, cfg ContentConfig, root *pfs.FileSystem) error {
 	}
 	m.Files[name] = cfg
 	return WriteManifest(root, dir, m)
+}
+
+// SetTag edits the source manifest before publishing a change to the cache.
+// A virtual asset has its own ID but no separate file in the manifest.
+func (c *Cache) SetTag(root *pfs.FileSystem, id, tag string, present bool) (bool, error) {
+	cc, err := c.Read(id)
+	if err != nil {
+		return false, err
+	}
+	owner := cc
+	if cc.Virtual {
+		owner, err = c.Read(cc.Config.LinkedId)
+		if err != nil {
+			return false, err
+		}
+	}
+	dir, name := filepath.Dir(owner.Path), filepath.Base(owner.Path)
+	key := ManifestPath(dir)
+	root.Lock(key)
+	defer root.Unlock(key)
+	m, err := ReadManifest(root, dir)
+	if err != nil {
+		return false, err
+	}
+	cfg := m.Files[name]
+	if cfg.ID != owner.Id() {
+		return false, fmt.Errorf("content identity changed for %s", owner.Path)
+	}
+	// Read from the manifest, since Cache.Read returns shared tag maps.
+	tags := cfg.Tags
+	if cc.Virtual {
+		tags = cfg.variantTags(cc.Config.Variant)
+	}
+	tag = strings.TrimSpace(tag)
+	if tag == "" || tags.Contains(tag) == present {
+		return false, nil
+	}
+	if present {
+		if tags == nil {
+			tags = klib.NewSet[string]()
+		}
+		tags.Add(tag)
+	} else {
+		tags.Remove(tag)
+		if len(tags) == 0 {
+			tags = nil
+		}
+	}
+	if cc.Virtual {
+		if len(tags) == 0 {
+			delete(cfg.VariantTags, cc.Config.Variant)
+			if len(cfg.VariantTags) == 0 {
+				cfg.VariantTags = nil
+			}
+		} else {
+			if cfg.VariantTags == nil {
+				cfg.VariantTags = make(map[string][]string)
+			}
+			values := tags.ToSlice()
+			slices.Sort(values)
+			cfg.VariantTags[cc.Config.Variant] = values
+		}
+	} else {
+		cfg.Tags = tags
+	}
+	m.Files[name] = cfg
+	if err := WriteManifest(root, dir, m); err != nil {
+		return false, err
+	}
+	if cc.Virtual {
+		owner.Config.VariantTags = cfg.VariantTags
+		c.IndexCachedContent(owner)
+	}
+	cc.Config.Tags = tags
+	c.IndexCachedContent(cc)
+	return true, nil
 }
 
 func folderDefaults(root *pfs.FileSystem, dir string) (FolderDefaults, error) {

@@ -29,7 +29,21 @@ type ContentConfig struct {
 	Variant  string `json:"variant,omitempty"`
 	Filter   string `json:"filter,omitempty"`
 
-	Mesh *MeshConfig `json:"mesh,omitempty"`
+	// Embedded textures and font variants share this source's manifest entry.
+	VariantTags map[string][]string `json:"variantTags,omitempty"`
+	Mesh        *MeshConfig         `json:"mesh,omitempty"`
+}
+
+func (c ContentConfig) variantTags(key string) klib.Set[string] {
+	tags := c.VariantTags[key]
+	if len(tags) == 0 {
+		return nil
+	}
+	set := make(klib.Set[string], len(tags))
+	for _, tag := range tags {
+		set.Add(tag)
+	}
+	return set
 }
 
 // NameLower is an auxiliary function that simply returns a lowercase version

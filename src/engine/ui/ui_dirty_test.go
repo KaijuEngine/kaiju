@@ -216,6 +216,31 @@ func TestDirectEntityDeactivationSurvivesCSSDisplayReapply(t *testing.T) {
 	}
 }
 
+func TestDocumentVisibilityPreservesLocalState(t *testing.T) {
+	t.Parallel()
+	root := testLayoutUI(100, 100)
+	child := func() *UI {
+		c := testLayoutUI(10, 10)
+		c.Entity().SetParent(root.Entity())
+		return c
+	}
+	hidden, check, visible := child(), child(), child()
+	hidden.Hide()
+	check.SetCSSDisplayVisible(false)
+	root.SetDocumentHidden(true)
+	late := child()
+	late.SetCSSDisplayVisible(false)
+	check.SetCSSDisplayVisible(true)
+	root.Show()
+	if root.IsActive() || visible.IsActive() || check.IsActive() || late.IsActive() {
+		t.Fatal("document contents became active while suspended")
+	}
+	root.SetDocumentHidden(false)
+	if !visible.IsActive() || !check.IsActive() || late.IsActive() || hidden.IsActive() {
+		t.Fatal("resuming a document must honor the latest CSS and application visibility")
+	}
+}
+
 func TestParentShowRespectsChildVisibilityIntent(t *testing.T) {
 	t.Parallel()
 

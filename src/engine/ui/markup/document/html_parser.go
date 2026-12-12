@@ -661,14 +661,24 @@ func (d *Document) IsActive() bool {
 }
 
 func (d *Document) Activate() {
-	for i := range d.Elements {
-		d.Elements[i].UI.Entity().Activate()
+	for _, e := range d.Elements {
+		e.UI.SetDocumentHidden(false)
+	}
+	if d.backdrop != nil {
+		d.backdrop.UI.SetDocumentHidden(false)
 	}
 }
 
 func (d *Document) Deactivate() {
-	for i := range d.Elements {
-		d.Elements[i].UI.Entity().Deactivate()
+	// Suspend the body and any detached roots (such as modal dialogs).
+	// Activating every child directly would override its local visibility.
+	for i, e := range d.Elements {
+		if i == 0 || e.UI.Entity().Parent == nil {
+			e.UI.SetDocumentHidden(true)
+		}
+	}
+	if d.backdrop != nil {
+		d.backdrop.UI.SetDocumentHidden(true)
 	}
 }
 
@@ -1137,7 +1147,13 @@ func (d *Document) DuplicateElementRepeatWithoutApplyStyles(elm *Element, count 
 	elms := make([]*Element, count)
 	for i := range count {
 		elms[i] = elm.Clone(elm.Parent.Value())
-		d.appendElement(elms[i])
+		if elm.Attribute("id") != "" {
+			elms[i].SetAttribute("id", "")
+		}
+		d.appendElementTree(elms[i])
+	}
+	if count > 0 {
+		d.reloadElementCaches()
 	}
 	return elms
 }
@@ -1190,6 +1206,11 @@ func (d *Document) ChangeElementParentWithoutApply(child, parent *Element) {
 }
 
 func (d *Document) appendElement(elm *Element) {
+	d.appendElementTree(elm)
+	d.reloadElementCaches()
+}
+
+func (d *Document) appendElementTree(elm *Element) {
 	var addChildren func(target *Element)
 	addChildren = func(target *Element) {
 		if target.UI != nil {
@@ -1204,7 +1225,32 @@ func (d *Document) appendElement(elm *Element) {
 		}
 	}
 	addChildren(elm)
-	d.reloadElementCaches()
+}
+
+// SortChildrenWithoutApply keeps DOM order and layout order in sync, preserving
+// the slots occupied by native controls such as scrollbars. Apply styles once
+// after a batch so structural selectors see the final sibling order.
+func (d *Document) SortChildrenWithoutApply(parent *Element, compare func(a, b *Element) int) {
+	if slices.IsSortedFunc(parent.Children, compare) {
+		return
+	}
+	slices.SortStableFunc(parent.Children, compare)
+	ordered := make([]*engine.Entity, 0, len(parent.Children))
+	members := make(map[*engine.Entity]bool, len(parent.Children))
+	for _, child := range parent.Children {
+		if child.UI != nil && child.UI.Entity().Parent == parent.UI.Entity() {
+			entity := child.UI.Entity()
+			ordered = append(ordered, entity)
+			members[entity] = true
+		}
+	}
+	for i, entity := range parent.UI.Entity().Children {
+		if members[entity] {
+			parent.UI.Entity().Children[i] = ordered[0]
+			ordered = ordered[1:]
+		}
+	}
+	parent.UI.SetDirty(ui.DirtyTypeGenerated)
 }
 
 func (d *Document) isElementInDocument(elm *Element) bool {

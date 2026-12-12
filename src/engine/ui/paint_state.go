@@ -36,6 +36,7 @@ type paintState struct {
 	borderEffect                  paintEffect
 	gradient                      *gradientBackground
 	backgroundClip                string
+	objectFit                     string
 	clipEmpty, nativeHidden       bool
 	obliqueClip                   *paintClip
 	cssTransform                  bool

@@ -227,7 +227,7 @@ func findBinChar(font fontBin, letter rune) fontBinChar {
 	return cached
 }
 
-func (cache *FontCache) charCountInWidth(font fontBin, runes []rune, maxWidth, scale, letterSpacing float32) int {
+func (cache *FontCache) charCountInWidth(font fontBin, runes []rune, maxWidth, scale, letterSpacing float32, breakWords bool) int {
 	wrap := false
 	spaceIndex := 0
 	wx := float32(0.0)
@@ -245,6 +245,18 @@ func (cache *FontCache) charCountInWidth(font fontBin, runes []rune, maxWidth, s
 		wx += ch.advance * scale
 		if i < textLen-1 {
 			wx += letterSpacing
+		}
+		// Prefer a normal word boundary. If the first word alone overflows,
+		// break before this glyph, keeping at least one glyph on the line.
+		// Letter spacing after the last glyph isn't part of the line width.
+		if breakWords && spaceIndex == 0 && maxWidth > 0 {
+			width := wx
+			if i < textLen-1 {
+				width -= letterSpacing
+			}
+			if width > maxWidth && !unicode.IsMark(r) && r != '\u200d' && (i == 0 || runes[i-1] != '\u200d') {
+				return max(1, i)
+			}
 		}
 		if wx >= maxWidth && spaceIndex != 0 {
 			wrap = true
@@ -423,6 +435,14 @@ func (cache *FontCache) RenderMeshesOnPixelGrid(caches RenderCaches,
 	text string, x, y, z, scale, maxWidth float32, fgColor, bgColor matrix.Color,
 	justify FontJustify, baseline FontBaseline, rootScale matrix.Vec3, instanced,
 	is3D bool, face FontFace, lineHeight, letterSpacing float32, cam *cameras.Container, center *matrix.Vec2) []Drawing {
+	return cache.RenderWrappedMeshesOnPixelGrid(caches, text, x, y, z, scale, maxWidth, fgColor, bgColor, justify, baseline, rootScale, instanced, is3D, face, lineHeight, letterSpacing, cam, center, false)
+}
+
+// RenderWrappedMeshesOnPixelGrid uses the same emergency breaks as MeasureWrappedString.
+func (cache *FontCache) RenderWrappedMeshesOnPixelGrid(caches RenderCaches,
+	text string, x, y, z, scale, maxWidth float32, fgColor, bgColor matrix.Color,
+	justify FontJustify, baseline FontBaseline, rootScale matrix.Vec3, instanced,
+	is3D bool, face FontFace, lineHeight, letterSpacing float32, cam *cameras.Container, center *matrix.Vec2, breakWords bool) []Drawing {
 	defer tracing.NewRegion("FontCache.RenderMeshes").End()
 	fontFace := cache.requireFace(face)
 	es := rootScale
@@ -464,7 +484,7 @@ func (cache *FontCache) RenderMeshesOnPixelGrid(caches RenderCaches,
 	maxHeight := -lineAdvance
 	for current < textLen {
 		if maxWidth > 0 {
-			charLen = cache.charCountInWidth(fontFace, runes[current:], maxWidth, scale, letterSpacing)
+			charLen = cache.charCountInWidth(fontFace, runes[current:], maxWidth, scale, letterSpacing, breakWords)
 		}
 		lineWidth := float32(0.0)
 		if charLen > 0 || unicode.IsSpace(runes[current]) {
@@ -668,6 +688,11 @@ func (cache *FontCache) MeasureStringWithin(face FontFace, text string, scale, m
 }
 
 func (cache *FontCache) MeasureStringWithinWithLetterSpacing(face FontFace, text string, scale, maxWidth float32, lineHeight float32, letterSpacing float32) matrix.Vec2 {
+	return cache.MeasureWrappedString(face, text, scale, maxWidth, lineHeight, letterSpacing, false)
+}
+
+// MeasureWrappedString optionally breaks long words that exceed a full line.
+func (cache *FontCache) MeasureWrappedString(face FontFace, text string, scale, maxWidth, lineHeight, letterSpacing float32, breakWords bool) matrix.Vec2 {
 	fontFace := cache.requireFace(face)
 	maxHeight := fontFace.metrics.LineHeight * scale
 	if lineHeight != 0 {
@@ -676,7 +701,7 @@ func (cache *FontCache) MeasureStringWithinWithLetterSpacing(face FontFace, text
 	var x, y float32 = 0.0, 0.0
 	clip := []rune(text)
 	for len(clip) > 0 {
-		count := klib.Clamp(cache.charCountInWidth(fontFace, clip, maxWidth, scale, letterSpacing), 0, len(clip))
+		count := klib.Clamp(cache.charCountInWidth(fontFace, clip, maxWidth, scale, letterSpacing, breakWords), 0, len(clip))
 		x = max(x, cache.MeasureStringWithLetterSpacing(face, string(clip[:count]), scale, letterSpacing))
 		y += maxHeight
 		clip = []rune(clip)[count:]
@@ -703,7 +728,7 @@ func (cache *FontCache) StringRectsWithinWithLetterSpacing(face FontFace, text s
 		offset := current
 		count := len(runes[current:])
 		if maxWidth > 0 {
-			count = cache.charCountInWidth(fontFace, runes[current:], maxWidth, scale, letterSpacing)
+			count = cache.charCountInWidth(fontFace, runes[current:], maxWidth, scale, letterSpacing, false)
 		}
 		x = 0.0
 		for i, r := range runes[offset : offset+count] {
@@ -735,7 +760,7 @@ func (cache *FontCache) LineCountWithin(face FontFace, text string, scale, maxWi
 	textLen := len(runes)
 	current := 0
 	for current < textLen {
-		current += cache.charCountInWidth(fontFace, runes[current:], maxWidth, scale, 0)
+		current += cache.charCountInWidth(fontFace, runes[current:], maxWidth, scale, 0, false)
 		lines++
 	}
 	return max(1, lines)

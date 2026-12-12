@@ -32,7 +32,6 @@ import (
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/klib"
-	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
@@ -67,7 +66,9 @@ type ContentWorkspace struct {
 	tagFilterList      *document.Element
 	entryTemplate      *document.Element
 	tagFilterTemplate  *document.Element
-	addTagbtn          *document.Element
+	sortBy             string
+	descending         bool
+	showTagSearch      bool
 	selectedContent    []*document.Element
 	rightBody          *document.Element
 	tooltip            EntryTooltip
@@ -83,10 +84,6 @@ type ContentWorkspace struct {
 		newTagInput      *document.Element
 		newTagHint       *document.Element
 		tagHintTemplate  *document.Element
-	}
-	ftde struct {
-		arrow *document.Element
-		x     float32
 	}
 }
 
@@ -108,7 +105,14 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 			"inputFilter":         w.inputFilter,
 			"tagFilter":           w.tagFilter,
 			"chooseFolder":        w.chooseFolder,
-			"parentFolder":        w.parentFolder,
+			"selectFolder":        w.selectFolder,
+			"allTypes":            w.allTypes,
+			"resetFilters":        w.resetFilters,
+			"toggleTagSearch":     w.toggleTagSearch,
+			"showTagInput":        w.showTagInput,
+			"sortEntries":         w.sortEntries,
+			"reverseSort":         w.reverseSort,
+			"moreActions":         w.moreActions,
 			"newFolder":           w.newFolder,
 			"folderSettings":      w.folderSettings,
 			"clickImport":         w.clickImport,
@@ -121,7 +125,6 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 			"clickTagHint":        w.clickTagHint,
 			"submitName":          w.submitName,
 			"clickReimport":       w.clickReimport,
-			"clickDelete":         w.clickDelete,
 			"entryMouseEnter":     w.tooltip.Enter,
 			"entryMouseMove":      w.tooltip.Move,
 			"entryMouseLeave":     w.tooltip.Leave,
@@ -140,13 +143,11 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 	w.typeFilters = klib.NewSet[string]()
 	w.typeFiltersDisable = klib.NewSet[string]()
 
-	w.ftde.arrow, _ = w.Doc.GetElementById("ftdeArrow")
 	w.contentList, _ = w.Doc.GetElementById("contentList")
 	w.tagFilterList, _ = w.Doc.GetElementById("tagFilterList")
 	w.entryTemplate, _ = w.Doc.GetElementById("entryTemplate")
 	w.tagFilterTemplate, _ = w.Doc.GetElementById("tagFilterTemplate")
 	w.info.entryTagTemplate, _ = w.Doc.GetElementById("entryTagTemplate")
-	w.addTagbtn, _ = w.Doc.GetElementById("addTagbtn")
 	w.rightBody, _ = w.Doc.GetElementById("rightBody")
 	w.info.multiSelectNote, _ = w.Doc.GetElementById("multiSelectNote")
 	w.info.nameInput, _ = w.Doc.GetElementById("entryName")
@@ -163,10 +164,8 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 	edEvts.OnContentRemoved.Add(w.removeContentView)
 	edEvts.OnFocusContent.Add(w.focusContent)
 	edEvts.OnContentPreviewGenerated.Add(w.contentPreviewGenerated)
-	edEvts.OnNewTagAdded.Add(w.handleOnNewTagAdded)
-	edEvts.OnTagAdded.Add(w.handleOnTagAdded)
-	edEvts.OnTagRemoved.Add(w.handleTagRemoved)
-	edEvts.OnTagNoLongerInUse.Add(w.handleTagNoLongerInUse)
+	edEvts.OnTagAdded.Add(w.handleTagsChanged)
+	edEvts.OnTagRemoved.Add(w.handleTagsChanged)
 	edEvts.OnContentAdded.Execute(ids)
 	w.audio.audioPlayer.UI.Entity().OnDeactivate.Add(w.audio.stopAudio)
 	return nil
@@ -186,24 +185,19 @@ func (w *ContentWorkspace) Shutdown() {
 func (w *ContentWorkspace) Open() {
 	defer tracing.NewRegion("ContentWorkspace.Open").End()
 	w.CommonOpen()
-	if !w.editor.Settings().ShowFirstTimePopups {
-		w.removeFtde()
-	}
 	w.entryTemplate.UI.Hide()
 	w.tagFilterTemplate.UI.Hide()
 	w.info.entryTagTemplate.UI.Hide()
 	w.info.tagHintTemplate.UI.Hide()
 	w.info.newTagHint.UI.Hide()
+	w.info.newTagInput.UI.Hide()
+	w.el("tagSearch").UI.SetVisibility(w.showTagSearch)
 	w.tooltip.Hide()
-	if w.selectedContent == nil {
-		w.rightBody.UI.Hide()
-	}
-	w.Doc.Clean()
+	w.refreshFolders()
+	w.refreshFilters()
 	w.runFilter()
 	w.showRightPanel()
-	if w.isListMode {
-		w.Doc.ApplyStyles()
-	}
+	w.Doc.Clean()
 }
 
 func (w *ContentWorkspace) Close() {
@@ -218,7 +212,6 @@ func (w *ContentWorkspace) Hotkeys() []common_workspace.HotKey {
 
 func (w *ContentWorkspace) Update(deltaTime float64) {
 	w.audio.update(deltaTime)
-	w.updateFtde(deltaTime)
 }
 
 func (w *ContentWorkspace) clickImport(*document.Element) {
@@ -292,21 +285,22 @@ func ImportPaths(paths []string, pfs *project_file_system.FileSystem, cache *con
 }
 
 func (w *ContentWorkspace) toggleListView(e *document.Element) {
+	w.isListMode = e.Attribute("id") == "listView"
+	w.Doc.SetElementClassesWithoutApply(w.el("gridView"), "icon", "view")
+	w.Doc.SetElementClassesWithoutApply(w.el("listView"), "icon", "view")
+	w.Doc.SetElementClassesWithoutApply(e, "icon", "view", "active")
 	if w.isListMode {
-		w.disableListMode()
-		e.InnerLabel().SetText("List view")
-		w.Doc.SetElementClassesWithoutApply(e, "filterBtn")
+		w.Doc.SetElementClassesWithoutApply(w.contentList, "wide")
 	} else {
-		w.enableListMode()
-		e.InnerLabel().SetText("Grid view")
-		w.Doc.SetElementClassesWithoutApply(e, "filterBtn", "filterBtnSelected")
+		w.Doc.SetElementClassesWithoutApply(w.contentList)
 	}
 	w.Doc.ApplyStyles()
-	w.contentList.UIPanel.SetScrollY(0)
+	w.contentList.UIPanel.ResetScroll()
 }
 
 func (w *ContentWorkspace) addContent(ids []string) {
 	defer tracing.NewRegion("ContentWorkspace.addContent").End()
+	w.refreshFolders()
 	w.contentLoader.Enqueue(ids)
 }
 
@@ -315,7 +309,6 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 	if len(ids) == 0 {
 		return
 	}
-	w.removeFtde()
 	ccAll := make([]content_database.CachedContent, 0, len(ids))
 	for i := range ids {
 		if _, ok := w.Doc.GetElementById(ids[i]); !ok {
@@ -342,25 +335,18 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 			lbl.SetText(cc.Config.Name)
 			w.loadEntryImage(cpys[i], cc)
 		}
-		tex, err := w.Host.TextureCache().TextureWithPriority(
-			fmt.Sprintf("editor/textures/icons/%s.png", cc.Config.Type),
-			textures.TextureFilterLinear, rendering.TextureUploadPriorityHigh)
-		if err == nil {
-			cpys[i].Children[2].UI.ToPanel().SetBackground(tex)
-		}
+		w.setEntryType(cpys[i], cc.Config.Type)
 		submeshes := contentWorkspaceMeshSubmeshes(cc.Config.Mesh)
 		cpys[i].SetAttribute("data-has-submeshes", fmt.Sprintf("%t", len(submeshes) > 1))
 		w.setMeshExpandVisible(cpys[i], len(submeshes) > 1)
-		last := cpys[i]
 		for _, submesh := range submeshes {
 			child := w.Doc.DuplicateElementWithoutApplyStyles(w.entryTemplate)
-			w.Doc.InsertElementAfter(child, last)
 			w.setupSubmeshEntry(child, cc, submesh)
 			child.UI.Hide()
-			last = child
 		}
 	}
-	w.Doc.ApplyStyles()
+	w.orderEntries()
+	w.refreshFilters()
 	w.runFilter()
 	previewIDs := make([]string, 0, len(ccAll))
 	for _, cc := range ccAll {
@@ -400,14 +386,12 @@ func (w *ContentWorkspace) contentPreviewGenerated(id string) {
 		if err != nil {
 			return
 		}
-		img := elm.Children[0].UI.ToPanel()
-		img.SetBackground(tex)
+		w.setPreview(elm, tex)
 	})
 }
 
 func (w *ContentWorkspace) loadEntryImage(e *document.Element, cc *content_database.CachedContent) {
 	defer tracing.NewRegion("ContentWorkspace.loadEntryImage").End()
-	img := e.Children[0].UI.ToPanel()
 	if cc.Config.Type == (content_database.Texture{}).TypeName() {
 		// goroutine
 		go func() {
@@ -420,9 +404,11 @@ func (w *ContentWorkspace) loadEntryImage(e *document.Element, cc *content_datab
 			// This has to happen before delayed create to have access to the texture data
 			isTransparent := tex.ReadPendingDataForTransparency()
 			w.Host.RunOnMainThread(func() {
-				img.SetBackground(tex)
-				if isTransparent {
-					img.SetUseBlending(true)
+				if current, ok := w.Doc.GetElementById(cc.Id()); ok && current == e {
+					w.setPreview(e, tex)
+					if isTransparent {
+						entryPreview(e).UIPanel.SetUseBlending(true)
+					}
 				}
 			})
 		}()
@@ -437,25 +423,11 @@ func (w *ContentWorkspace) setupSubmeshEntry(e *document.Element, cc *content_da
 	e.SetAttribute("data-type", strings.ToLower(cc.Config.Type))
 	e.SetAttribute("data-expanded", "")
 	e.SetAttribute("data-has-submeshes", "false")
-	classes := []string{"entry", "meshChild"}
-	if w.isListMode {
-		classes = append(classes, "wide")
-	}
-	w.Doc.SetElementClassesWithoutApply(e, classes...)
+	w.Doc.SetElementClassesWithoutApply(e, "entry", "meshChild")
 	e.Children[1].InnerLabel().SetText(contentWorkspaceMeshName(submesh.Name, submesh.Key))
 	w.setMeshExpandVisible(e, false)
-	w.setSubmeshEntryIcon(e)
-}
-
-func (w *ContentWorkspace) setSubmeshEntryIcon(e *document.Element) {
-	tex, err := w.Host.TextureCache().TextureWithPriority(
-		fmt.Sprintf("editor/textures/icons/%s.png", (content_database.Mesh{}).TypeName()),
-		textures.TextureFilterLinear, rendering.TextureUploadPriorityHigh)
-	if err != nil {
-		return
-	}
-	e.Children[0].UI.ToPanel().SetBackground(tex)
-	e.Children[2].UI.ToPanel().SetBackground(tex)
+	w.setEntryType(e, "Mesh")
+	e.Children[4].InnerLabel().SetText("Submesh")
 }
 
 func (w *ContentWorkspace) setMeshExpandVisible(e *document.Element, visible bool) {
@@ -472,23 +444,13 @@ func (w *ContentWorkspace) setMeshExpandVisible(e *document.Element, visible boo
 func (w *ContentWorkspace) inputFilter(e *document.Element) {
 	defer tracing.NewRegion("ContentWorkspace.inputFilter").End()
 	w.query = strings.ToLower(e.UI.ToInput().Text())
-	// TODO:  Regex out the filters like tag:..., type:..., etc.
-	w.runFilter()
+	w.contentList.UIPanel.ResetScroll()
+	w.filterEntries()
 }
 
 func (w *ContentWorkspace) tagFilter(e *document.Element) {
 	defer tracing.NewRegion("ContentWorkspace.tagFilter").End()
-	q := strings.ToLower(e.UI.ToInput().Text())
-	tagElms := w.Doc.GetElementsByGroup("tag")[1:]
-	for i := range tagElms {
-		tag := tagElms[i].Attribute("data-tag")
-		show := strings.Contains(strings.ToLower(tag), q)
-		if show {
-			tagElms[i].UI.Show()
-		} else {
-			tagElms[i].UI.Hide()
-		}
-	}
+	w.filterTagRows()
 }
 
 func (w *ContentWorkspace) clickFilter(e *document.Element) {
@@ -524,10 +486,10 @@ func (w *ContentWorkspace) clickFilter(e *document.Element) {
 		if inverted {
 			className = "inverted"
 		}
-		w.Doc.SetElementClasses(e, "filterBtn", className)
+		w.Doc.SetElementClassesWithoutApply(e, "row", className)
 		targetList.Add(name)
 	} else {
-		w.Doc.SetElementClasses(e, "filterBtn")
+		w.Doc.SetElementClassesWithoutApply(e, "row")
 		targetList.Remove(name)
 	}
 	// Remove it from inverse list in both cases intentionally
@@ -536,44 +498,38 @@ func (w *ContentWorkspace) clickFilter(e *document.Element) {
 }
 
 func (w *ContentWorkspace) clearSelection() {
-	for i := range w.selectedContent {
-		w.Doc.SetElementClassesWithoutApply(w.selectedContent[i],
-			w.unselectedEntryClasses()...)
+	for _, e := range w.selectedContent {
+		w.markEntry(e, false)
 	}
-	w.Doc.ApplyStyles()
 	w.selectedContent = klib.WipeSlice(w.selectedContent)
 	w.hideRightPanel()
 }
 
-func (w *ContentWorkspace) selectedEntryClasses() []string {
-	if w.isListMode {
-		return []string{"entry", "wide", "selected"}
-	} else {
-		return []string{"entry", "selected"}
+func (w *ContentWorkspace) markEntry(e *document.Element, selected bool) {
+	classes := []string{"entry"}
+	if e.Attribute("data-parent-id") != "" {
+		classes = append(classes, "meshChild")
 	}
-}
-
-func (w *ContentWorkspace) unselectedEntryClasses() []string {
-	if w.isListMode {
-		return []string{"entry", "wide"}
-	} else {
-		return []string{"entry"}
+	if selected {
+		classes = append(classes, "selected")
 	}
+	w.Doc.SetElementClassesWithoutApply(e, classes...)
+	w.Doc.ApplySubtreeStyles(e)
 }
 
 func (w *ContentWorkspace) appendSelected(e *document.Element) {
 	w.selectedContent = append(w.selectedContent, e)
-	w.Doc.SetElementClasses(e, w.selectedEntryClasses()...)
+	w.markEntry(e, true)
 }
 
 func (w *ContentWorkspace) removeSelected(e *document.Element) {
-	w.Doc.SetElementClasses(e, w.unselectedEntryClasses()...)
+	w.markEntry(e, false)
 	w.selectedContent = klib.SlicesRemoveElement(w.selectedContent, e)
 }
 
 func (w *ContentWorkspace) clickEntry(e *document.Element) {
 	defer tracing.NewRegion("ContentWorkspace.clickEntry").End()
-	if len(w.selectedContent) == 1 && w.selectedContent[0] == e {
+	if len(w.selectedContent) == 1 && w.selectedContent[0] == e && !w.Host.Window.Keyboard.HasCtrlOrMeta() {
 		return
 	}
 	kb := &w.Host.Window.Keyboard
@@ -598,7 +554,10 @@ func (w *ContentWorkspace) clickEntry(e *document.Element) {
 		w.removeSelected(e)
 	} else {
 		if !kb.HasCtrlOrMeta() {
-			w.clearSelection()
+			for _, old := range w.selectedContent {
+				w.markEntry(old, false)
+			}
+			w.selectedContent = w.selectedContent[:0]
 		}
 		w.appendSelected(e)
 	}
@@ -610,78 +569,20 @@ func (w *ContentWorkspace) hideRightPanel() {
 	w.rightBody.UI.Hide()
 }
 
-func (w *ContentWorkspace) showRightPanel() {
-	if len(w.selectedContent) == 0 {
-		return
-	}
-	id := w.contentEntryId(w.selectedContent[0])
-	cc, err := w.cache.Read(id)
-	if err != nil {
-		slog.Error("failed to find the config for the selected entry", "id", id, "error", err)
-		return
-	}
-	w.rightBody.UI.Show()
-	for i := len(w.info.tagList.Children) - 1; i >= 1; i-- {
-		w.Doc.RemoveElement(w.info.tagList.Children[i])
-	}
-	w.info.nameInput.UI.ToInput().SetText(cc.Config.Name)
-	if path, ok := w.Doc.GetElementById("sourcePath"); ok {
-		path.InnerLabel().SetText(cc.Path)
-	}
-	cpys := w.Doc.DuplicateElementRepeat(w.info.entryTagTemplate, len(cc.Config.Tags))
-	idx := 0
-	for tag := range cc.Config.Tags {
-		cpys[idx].Children[0].InnerLabel().SetText(tag)
-		cpys[idx].Children[1].SetAttribute("data-tag", tag)
-		cpys[idx].UI.Show()
-		idx++
-	}
-	if len(w.selectedContent) > 1 {
-		w.info.multiSelectNote.UI.Show()
-	} else {
-		w.info.multiSelectNote.UI.Hide()
-	}
-	w.audio.setAudioPanelVisibility(w.selectedContent[0])
-}
-
 func (w *ContentWorkspace) clickDeleteTag(e *document.Element) {
-	defer tracing.NewRegion("ContentWorkspace.clickDeleteTag").End()
-	ids := w.selectedIds()
-	found := false
-	tag := e.Attribute("data-tag")
-	affectedContents := make([]string, 0)
-	for _, id := range ids {
-		cc, err := w.cache.Read(id)
-		if err != nil {
-			slog.Error("failed to find the config to delete tag from content", "id", id, "error", err)
-			continue
-		}
-		if cc.Config.RemoveTag(tag) {
-			w.updateIndexForCachedContent(&cc)
-			affectedContents = append(affectedContents, cc.Id())
-		}
-		found = true
-	}
-	if !found {
-		slog.Error("failed to locate the tag that was expected to exist", "tag", tag)
-	}
-
-	w.editor.Events().OnTagRemoved.Execute(editor_events.TagEvent{Tag: tag, AffectedContents: affectedContents})
+	w.changeSelectedTag(e.Attribute("data-tag"), false)
 }
 
 func (w *ContentWorkspace) updateTagHint(e *document.Element) {
 	defer tracing.NewRegion("ContentWorkspace.updateTagHint").End()
 	q := strings.ToLower(e.UI.ToInput().Text())
-	for i := len(w.info.newTagHint.Children) - 1; i >= 1; i-- {
-		w.Doc.RemoveElement(w.info.newTagHint.Children[i])
-	}
 	if q == "" {
 		w.info.newTagHint.UI.Hide()
 		return
 	}
 	options := make([]string, 0)
-	for tag, _ := range w.pageData.Tags {
-		if strings.Contains(tag, q) {
+	for tag := range w.pageData.Tags {
+		if strings.Contains(strings.ToLower(tag), q) {
 			options = append(options, tag)
 		}
 	}
@@ -689,33 +590,24 @@ func (w *ContentWorkspace) updateTagHint(e *document.Element) {
 		w.info.newTagHint.UI.Hide()
 		return
 	}
-	cpys := w.Doc.DuplicateElementRepeat(w.info.tagHintTemplate, len(options))
-	for i := range cpys {
-		cpys[i].InnerLabel().SetText(options[i])
-		cpys[i].UI.Show()
+	slices.Sort(options)
+	for i, row := range w.rows(w.info.tagHintTemplate, len(options)) {
+		row.InnerLabel().SetText(options[i])
 	}
 	w.info.newTagHint.UI.Show()
+	w.Doc.ApplySubtreeStyles(w.info.newTagHint)
 }
 
 func (w *ContentWorkspace) submitNewTag(e *document.Element) {
-	defer tracing.NewRegion("ContentWorkspace.submitNewTag").End()
 	input := e.UI.ToInput()
-	if !input.IsFocused() {
-		return
+	// Blur also submits edited inputs. A suggestion click supplies its own tag.
+	if input.IsFocused() {
+		w.changeSelectedTag(input.Text(), true)
 	}
-	txt := input.Text()
-	if strings.TrimSpace(txt) == "" {
-		return
-	}
-	w.addTagToSelected(txt)
-	input.SetTextWithoutEvent("")
 }
 
 func (w *ContentWorkspace) clickTagHint(e *document.Element) {
-	defer tracing.NewRegion("ContentWorkspace.clickTagHint").End()
-	w.addTagToSelected(e.InnerLabel().Text())
-	w.info.newTagHint.UI.Hide()
-	w.info.newTagInput.UI.ToInput().SetTextWithoutEvent("")
+	w.changeSelectedTag(e.InnerLabel().Text(), true)
 }
 
 func (w *ContentWorkspace) submitName(e *document.Element) {
@@ -737,6 +629,8 @@ func (w *ContentWorkspace) submitName(e *document.Element) {
 		}
 		w.editor.Events().OnContentRenamed.Execute(id)
 	}
+	w.orderEntries()
+	w.runFilter()
 }
 
 func (w *ContentWorkspace) clickReimport(*document.Element) {
@@ -809,7 +703,8 @@ func (w *ContentWorkspace) removeContentView(id []string) {
 			}
 		}
 	}
-	w.Doc.ApplyStyles()
+	w.refreshFilters()
+	w.runFilter()
 }
 
 func (w *ContentWorkspace) completeDeleteOfSelectedContent() {
@@ -831,23 +726,22 @@ func (w *ContentWorkspace) completeDeleteOfSelectedContent() {
 	w.selectedContent = klib.WipeSlice(w.selectedContent)
 }
 
+func (w *ContentWorkspace) referenceActions(e *document.Element) []context_menu.ContextMenuOption {
+	ref := w.contentEntryId(e)
+	if key := e.Attribute("data-mesh-key"); key != "" {
+		ref = kaiju_mesh.MeshRefString(ref, key)
+	}
+	return []context_menu.ContextMenuOption{
+		{Label: "Copy ID to clipboard", Call: func() { w.Host.Window.CopyToClipboard(ref) }},
+		{Label: "Find references", Call: func() { w.editor.ShowReferences(ref) }},
+	}
+}
+
 func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 	defer tracing.NewRegion("ContentWorkspace.rightClickContent").End()
 	w.tooltip.Hide()
 	id := w.contentEntryId(e)
-	ref := id
-	if key := e.Attribute("data-mesh-key"); key != "" {
-		ref = kaiju_mesh.MeshRefString(id, key)
-	}
-	options := []context_menu.ContextMenuOption{
-		{
-			Label: "Copy ID to clipboard",
-			Call:  func() { w.Host.Window.CopyToClipboard(ref) },
-		},
-		{
-			Label: "Find references",
-			Call:  func() { w.editor.ShowReferences(ref) },
-		},
+	options := append(w.referenceActions(e), []context_menu.ContextMenuOption{
 		{
 			Label: "Create table of contents",
 			Call:  w.requestCreateTableOfContents,
@@ -856,7 +750,7 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 			Label: "Change GUID",
 			Call:  func() { w.requestChangeGuid(id) },
 		},
-	}
+	}...)
 	if cc, err := w.cache.Read(id); err == nil {
 		if !cc.Virtual {
 			options = append(options, context_menu.ContextMenuOption{Label: "Expose to Go...", Call: func() { w.exportContent(cc) }})
@@ -990,26 +884,46 @@ func (w *ContentWorkspace) clickOpenInEditor(e *document.Element) {
 	}
 }
 
-func (w *ContentWorkspace) addTagToSelected(tag string) {
-	defer tracing.NewRegion("ContentWorkspace.addTagToSelected").End()
-	affectedContents := make([]string, 0)
+func (w *ContentWorkspace) changeSelectedTag(tag string, add bool) {
+	tag = strings.TrimSpace(tag)
+	if tag == "" {
+		return
+	}
+	event := editor_events.TagEvent{Tag: tag}
+	failed := false
 	for _, id := range w.selectedIds() {
-		cc, err := w.cache.Read(id)
+		changed, err := w.cache.SetTag(w.pfs, id, tag, add)
 		if err != nil {
-			slog.Error("failed to find the config to add tag to content", "id", id, "error", err)
-			return
-		}
-		var ok bool
-		if tag, ok = cc.Config.AddTag(tag); ok {
-			w.updateIndexForCachedContent(&cc)
-			affectedContents = append(affectedContents, cc.Id())
+			slog.Error("saving content tags", "id", id, "error", err)
+			failed = true
+		} else if changed {
+			event.AffectedContents = append(event.AffectedContents, id)
 		}
 	}
-
-	w.editor.Events().OnTagAdded.Execute(editor_events.TagEvent{
-		Tag:              tag,
-		AffectedContents: affectedContents,
-	})
+	if len(event.AffectedContents) > 0 {
+		if add {
+			w.editor.Events().OnTagAdded.Execute(event)
+		} else {
+			w.editor.Events().OnTagRemoved.Execute(event)
+		}
+	} else if !failed {
+		w.showRightPanel()
+	}
+	if failed && len(w.selectedContent) > 0 {
+		if add {
+			w.showTagInput(nil)
+			w.info.newTagInput.UI.ToInput().SetTextWithoutEvent(tag)
+		}
+		w.el("tagError").UI.Show()
+		w.revealTagControl(w.el("tagError"))
+	} else if add {
+		for _, row := range w.info.tagList.Children[1:] {
+			if row.Children[1].Attribute("data-tag") == tag {
+				w.revealTagControl(row)
+				break
+			}
+		}
+	}
 }
 
 func (w *ContentWorkspace) selectedIds() []string {
@@ -1019,47 +933,6 @@ func (w *ContentWorkspace) selectedIds() []string {
 		ids = klib.AppendUnique(ids, w.contentEntryId(w.selectedContent[i]))
 	}
 	return ids
-}
-
-func (w *ContentWorkspace) runFilter() {
-	defer tracing.NewRegion("ContentWorkspace.runFilter").End()
-	entries := w.Doc.GetElementsByGroup("entry")
-	for i := range entries {
-		e := entries[i]
-		id := w.contentEntryId(e)
-		if id == "entryTemplate" {
-			continue
-		}
-		if cc, err := w.cache.Read(id); err == nil && !strings.HasPrefix(cc.Path, w.cache.Destination()+"/") {
-			e.UI.Hide()
-			continue
-		}
-		hide := ShouldHideContent(id, w.typeFiltersDisable, w.tagFiltersDisable, w.cache)
-		visible := false
-		if !hide && ShouldShowContent(w.query, id, w.typeFilters, w.tagFilters, w.cache) {
-			if parentId := e.Attribute("data-parent-id"); parentId != "" {
-				parent, ok := w.Doc.GetElementById(parentId)
-				if ok && parent.Attribute("data-expanded") == "true" {
-					visible = true
-				}
-			} else {
-				visible = true
-			}
-		}
-		e.UI.SetVisibility(visible)
-		w.setMeshExpandVisible(e, visible && e.Attribute("data-parent-id") == "" && e.Attribute("data-has-submeshes") == "true")
-	}
-	w.contentList.UIPanel.ResetScroll()
-	w.Host.RunOnMainThread(w.Doc.Clean)
-}
-
-func (w *ContentWorkspace) updateIndexForCachedContent(cc *content_database.CachedContent) error {
-	defer tracing.NewRegion("ContentWorkspace.updateIndexForCachedContent").End()
-	if err := content_database.WriteConfig(cc.Path, cc.Config, w.pfs); err != nil {
-		return err
-	}
-	w.cache.IndexCachedContent(*cc)
-	return nil
 }
 
 func contentWorkspaceMeshSubmeshes(cfg *content_database.MeshConfig) []content_database.MeshSubmeshConfig {
@@ -1104,29 +977,6 @@ func contentWorkspaceMeshName(name, key string) string {
 func contentWorkspaceSubmeshElementId(id, key string) string {
 	replacer := strings.NewReplacer("#", "_", "=", "_", "&", "_", "?", "_", "/", "_", "\\", "_", ":", "_", " ", "_")
 	return id + "__mesh__" + replacer.Replace(key)
-}
-
-func (w *ContentWorkspace) enableListMode() {
-	w.isListMode = true
-	for _, c := range w.contentList.Children[1:] {
-		w.Doc.SetElementClassesWithoutApply(c, append(c.ClassList(), "wide")...)
-		for _, cc := range c.Children {
-			w.Doc.SetElementClassesWithoutApply(cc, append(cc.ClassList(), "wide")...)
-		}
-		w.setMeshExpandVisible(c, c.Attribute("data-has-submeshes") == "true")
-	}
-}
-
-func (w *ContentWorkspace) disableListMode() {
-	w.isListMode = false
-	for _, c := range w.contentList.Children[1:] {
-		w.Doc.SetElementClassesWithoutApply(c, klib.SlicesRemoveElement(c.ClassList(), "wide")...)
-		for _, cc := range c.Children {
-			cc.UI.Show()
-			w.Doc.SetElementClassesWithoutApply(cc, klib.SlicesRemoveElement(cc.ClassList(), "wide")...)
-		}
-		w.setMeshExpandVisible(c, c.Attribute("data-has-submeshes") == "true")
-	}
 }
 
 func openContentEditor(contentEditor, path string) {
@@ -1187,8 +1037,12 @@ func (w *ContentWorkspace) openInEditor(cc content_database.CachedContent) {
 	case content_database.Terrain{}.TypeName():
 		w.editor.Events().OnRequestOpenTerrain.Execute(cc.Id())
 		return
+	case content_database.RenderGraph{}.TypeName():
+		w.openInRenderGraph(cc.Id())
+		return
 	case content_database.Stage{}.TypeName():
 		w.editor.Events().OnRequestOpenStage.Execute(cc.Id())
+		return
 	case content_database.TableOfContents{}.TypeName():
 		w.showTableOfContents(cc.Id())
 		return
@@ -1222,113 +1076,10 @@ func (w *ContentWorkspace) contentSourcePath(cc content_database.CachedContent) 
 	return "", false
 }
 
-func (w *ContentWorkspace) updateFtde(deltaTime float64) {
-	defer tracing.NewRegion("ContentWorkspace.updateFtde").End()
-	if w.ftde.arrow == nil {
-		return
-	}
-	w.ftde.x += float32(deltaTime) * 5
-	w.ftde.arrow.UI.Layout().SetOffsetX(7 + (1+matrix.Cos(w.ftde.x))*10)
-}
-
-func (w *ContentWorkspace) removeFtde() {
-	defer tracing.NewRegion("ContentWorkspace.hideFtde").End()
-	if ftde, ok := w.Doc.GetElementById("ftdePrompt"); ok {
-		w.Doc.RemoveElement(ftde)
-		w.ftde.arrow = nil
-	}
-}
-
-func (w *ContentWorkspace) handleOnTagAdded(payload editor_events.TagEvent) {
-	_, ok := w.pageData.Tags[payload.Tag]
-	w.pageData.Tags[payload.Tag] += len(payload.AffectedContents)
-
-	if !ok {
-		w.editor.Events().OnNewTagAdded.Execute(payload.Tag)
-	} else {
-		tagElms := w.Doc.GetElementsByGroup("tag")
-		for _, elm := range tagElms {
-			if elm.Attribute("data-tag") == payload.Tag {
-				elm.InnerLabel().SetText(fmt.Sprintf("%s %d", payload.Tag, w.pageData.Tags[payload.Tag]))
-				break
-			}
-		}
-
-		entryTags := w.Doc.GetElementsByClass("entryTag")
-		isShown := false
-		for _, elm := range entryTags {
-			if elm.Children[1].Attribute("data-tag") == payload.Tag {
-				isShown = true
-				break
-			}
-		}
-		if !isShown {
-			w.addNewEntryTagBtn(payload.Tag)
-		}
-	}
-
-	slog.Info("Adding Tag", payload.Tag, len(payload.AffectedContents))
-	w.runFilter()
-}
-
-func (w *ContentWorkspace) handleOnNewTagAdded(newTag string) {
-	w.addNewTagBtn(newTag)
-	w.addNewEntryTagBtn(newTag)
-}
-
-// manages tag states when ever any tag is removed
-func (w *ContentWorkspace) handleTagRemoved(payload editor_events.TagEvent) {
-	w.pageData.Tags[payload.Tag] -= len(payload.AffectedContents)
-
-	// remove tag btn from details panel
-	for _, elm := range w.Doc.GetElementsByClass("entryTag") {
-		if elm.Children[1].Attribute("data-tag") == payload.Tag {
-			w.Doc.RemoveElement(elm)
-			break
-		}
-	}
-
-	if w.pageData.Tags[payload.Tag] <= 0 {
-		w.editor.Events().OnTagNoLongerInUse.Execute(payload.Tag)
-	} else {
-		for _, elm := range w.Doc.GetElementsByGroup("tag") {
-			if elm.Attribute("data-tag") == payload.Tag {
-				elm.InnerLabel().SetText(fmt.Sprintf("%s %d", payload.Tag, w.pageData.Tags[payload.Tag]))
-			}
-		}
-	}
-
-	w.runFilter()
-}
-
-// responsible to remove the tag when it is no longer in use
-func (w *ContentWorkspace) handleTagNoLongerInUse(removedTag string) {
-	slog.Info("Tag Removed", "tag", removedTag)
-
-	tagElements := w.Doc.GetElementsByGroup("tag")
-	for _, elm := range tagElements {
-		if elm.Attribute("data-tag") == removedTag {
-			//* tag is no longer in use
-			delete(w.pageData.Tags, removedTag)
-			delete(w.tagFilters, removedTag)
-			w.Doc.RemoveElement(elm)
-			break
-		}
-	}
-	w.runFilter()
-}
-
-func (w *ContentWorkspace) addNewEntryTagBtn(tag string) {
-	tagListEntry := w.Doc.DuplicateElement(w.info.entryTagTemplate)
-	tagListEntry.Children[0].InnerLabel().SetText(tag)
-	tagListEntry.Children[1].SetAttribute("data-tag", tag)
-	tagListEntry.UI.Show()
-}
-
-func (w *ContentWorkspace) addNewTagBtn(tag string) {
-	elm := w.Doc.DuplicateElement(w.tagFilterTemplate)
-	elm.InnerLabel().SetText(fmt.Sprintf("%s %d", tag, w.pageData.Tags[tag]))
-	elm.SetAttribute("data-tag", tag)
+func (w *ContentWorkspace) handleTagsChanged(editor_events.TagEvent) {
+	w.refreshFilters()
+	w.applyFilters()
+	w.showRightPanel()
 }
 
 func (w *ContentWorkspace) requestChangeGuid(id string) {

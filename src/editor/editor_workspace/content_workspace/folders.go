@@ -20,10 +20,9 @@ func (w *ContentWorkspace) useFolder(path string) {
 		return
 	}
 	w.clearSelection()
-	if el, ok := w.Doc.GetElementById("currentFolder"); ok {
-		el.InnerLabel().SetText(w.cache.Destination())
-	}
-	w.runFilter()
+	w.refreshFolders()
+	w.refreshFilters()
+	w.resetFilters(nil)
 }
 
 func (w *ContentWorkspace) chooseFolder(*document.Element) {
@@ -36,9 +35,54 @@ func (w *ContentWorkspace) chooseFolder(*document.Element) {
 			}
 		}})
 }
-func (w *ContentWorkspace) parentFolder(*document.Element) {
-	if w.cache.Destination() != "Content" {
-		w.useFolder(filepath.Dir(w.cache.Destination()))
+func (w *ContentWorkspace) selectFolder(e *document.Element) {
+	w.useFolder(e.Attribute("data-path"))
+}
+
+// Only read the directories on the expanded path. Empty folders must remain
+// navigable even when they have no records in the asset cache.
+func (w *ContentWorkspace) refreshFolders() {
+	dest := w.cache.Destination()
+	parts := strings.Split(dest, "/")
+	crumbs := w.rows(w.el("crumbTemplate"), len(parts))
+	for i, part := range parts {
+		c := crumbs[i]
+		c.SetAttribute("data-path", strings.Join(parts[:i+1], "/"))
+		c.Children[0].InnerLabel().SetText(part)
+		c.Children[1].UI.SetVisibility(i < len(parts)-1)
+		w.setActive(c, "crumb", "current", i == len(parts)-1)
+	}
+	paths := []string{"Content"}
+	var expand func(string)
+	expand = func(dir string) {
+		entries, err := w.pfs.ReadDir(dir)
+		if err != nil {
+			return
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+				continue
+			}
+			path := dir + "/" + entry.Name()
+			paths = append(paths, path)
+			if dest == path || strings.HasPrefix(dest, path+"/") {
+				expand(path)
+			}
+		}
+	}
+	expand("Content")
+	rows := w.rows(w.el("folderTemplate"), len(paths))
+	for i, path := range paths {
+		row := rows[i]
+		row.SetAttribute("data-path", path)
+		row.Children[1].InnerLabel().SetText(filepath.Base(path))
+		icon := "\ue2c7"
+		if path == dest || strings.HasPrefix(dest, path+"/") {
+			icon = "\ue2c8"
+		}
+		row.Children[0].InnerLabel().SetText(icon)
+		w.Doc.SetElementStylePropertyWithoutApply(row, "padding-left", fmt.Sprintf("%dpx", 10+min(5, strings.Count(path, "/"))*17))
+		w.setActive(row, "row", "selected", path == dest)
 	}
 }
 
@@ -118,28 +162,13 @@ func (w *ContentWorkspace) refreshContent(ids []string) {
 	if !w.pfs.FolderExists(w.cache.Destination()) {
 		w.useFolder("Content")
 	}
-	var data WorkspaceUIData
-	data.SetupUIData(w.cache)
-	for tag := range w.pageData.Tags {
-		if data.Tags[tag] == 0 {
-			w.handleTagNoLongerInUse(tag)
-		}
-	}
-	for tag, count := range data.Tags {
-		if w.pageData.Tags[tag] == 0 {
-			w.pageData.Tags[tag] = count
-			w.addNewTagBtn(tag)
-		}
-	}
-	w.pageData.Tags = data.Tags
-	for _, el := range w.Doc.GetElementsByGroup("tag") {
-		if tag := el.Attribute("data-tag"); tag != "" {
-			el.InnerLabel().SetText(fmt.Sprintf("%s %d", tag, data.Tags[tag]))
-		}
-	}
+	w.refreshFolders()
 	if len(ids) > 0 {
 		w.removeContentView(ids)
 		w.addContentBatch(ids)
+	} else {
+		w.refreshFilters()
+		w.runFilter()
 	}
 }
 

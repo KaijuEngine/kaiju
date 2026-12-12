@@ -150,6 +150,7 @@ type panelData struct {
 	transparentDrawing        rendering.Drawing
 	fitContent                ContentFit
 	gridColumns               int
+	gridAutoFillMin           float32
 	gridGap                   matrix.Vec2
 	// Positive values are fixed pixel widths, negative values are fr units.
 	gridTemplateColumns []float32
@@ -220,6 +221,7 @@ func (panel *Panel) Init(texture *rendering.Texture, elmType ElementType) {
 	pd.scrollDirection = PanelScrollDirectionNone
 	pd.fitContent = ContentFitBoth
 	pd.gridColumns = 0
+	pd.gridAutoFillMin = 0
 	pd.gridGap = matrix.Vec2Zero()
 	pd.gridTemplateColumns = nil
 	pd.gridAutoColumns = 0
@@ -1187,6 +1189,7 @@ func (p *Panel) ClearLayoutStyles() {
 	pd := p.PanelData()
 	pd.layoutMode = LayoutModeFlow
 	pd.gridColumns = 0
+	pd.gridAutoFillMin = 0
 	pd.gridGap = matrix.Vec2Zero()
 	pd.gridTemplateColumns = nil
 	pd.gridAutoColumns = 0
@@ -1264,9 +1267,10 @@ func (p *Panel) SetGrid(columns int) {
 			columns = 1
 		}
 	}
-	if pd.layoutMode == LayoutModeGrid && pd.gridColumns == columns {
+	if pd.layoutMode == LayoutModeGrid && pd.gridColumns == columns && pd.gridAutoFillMin == 0 {
 		return
 	}
+	pd.gridAutoFillMin = 0
 	pd.layoutMode = LayoutModeGrid
 	pd.gridColumns = columns
 	if len(pd.gridTemplateColumns) != columns {
@@ -1278,10 +1282,29 @@ func (p *Panel) SetGrid(columns int) {
 	p.Base().SetDirty(DirtyTypeLayout)
 }
 
+// SetGridAutoFill repeats equal fractional columns with a minimum pixel width.
+func (p *Panel) SetGridAutoFill(minimum float32) {
+	pd := p.PanelData()
+	minimum = max(1, minimum)
+	if pd.layoutMode == LayoutModeGrid && pd.gridAutoFillMin == minimum {
+		return
+	}
+	pd.layoutMode = LayoutModeGrid
+	pd.gridAutoFillMin = minimum
+	pd.gridColumns = 1
+	pd.gridTemplateColumns = nil
+	p.Base().SetDirty(DirtyTypeLayout)
+}
+
 // SetGridTemplateColumns configures explicit grid column widths.
 // Positive values are fixed pixels, negative values are fr units.
 func (p *Panel) SetGridTemplateColumns(columns []float32) {
 	pd := p.PanelData()
+	if pd.gridAutoFillMin > 0 {
+		pd.gridAutoFillMin = 0
+		pd.gridColumns = 1
+		p.Base().SetDirty(DirtyTypeLayout)
+	}
 	if len(columns) == 0 {
 		if len(pd.gridTemplateColumns) == 0 {
 			return
@@ -1940,9 +1963,7 @@ func (p *Panel) computeGridColumnWidths(innerWidth, gapX float32, columns ...int
 	}
 	if len(pd.gridTemplateColumns) != explicitCols {
 		colW := (innerWidth - float32(explicitCols-1)*gapX) / float32(explicitCols)
-		if colW < 1 {
-			colW = 1
-		}
+		colW = max(1, pd.gridAutoFillMin, colW)
 		for i := 0; i < cols; i++ {
 			if i < explicitCols || pd.gridAutoColumns <= 0 {
 				out[i] = colW
@@ -2102,6 +2123,9 @@ func (p *Panel) layoutGridChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 	gapY := pd.gridGap.Y()
 	if gapY < 0 {
 		gapY = 0
+	}
+	if pd.gridAutoFillMin > 0 {
+		pd.gridColumns = max(1, min(4096, int((innerWidth+gapX)/(pd.gridAutoFillMin+gapX))))
 	}
 	effectiveColumns := pd.gridColumns
 	for _, kid := range p.entity.Children {

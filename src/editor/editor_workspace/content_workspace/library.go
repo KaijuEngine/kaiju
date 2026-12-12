@@ -1,0 +1,274 @@
+package content_workspace
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+
+	"kaijuengine.com/editor/editor_overlay/context_menu"
+	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/rendering"
+)
+
+func (w *ContentWorkspace) el(id string) *document.Element {
+	e, ok := w.Doc.GetElementById(id)
+	if !ok {
+		panic("missing Content workspace element: " + id)
+	}
+	return e
+}
+
+func (w *ContentWorkspace) setActive(e *document.Element, base, active string, on bool) {
+	if on {
+		w.Doc.SetElementClassesWithoutApply(e, base, active)
+	} else {
+		w.Doc.SetElementClassesWithoutApply(e, base)
+	}
+}
+
+// Reuse rows when navigating, keeping the first child as the hidden template.
+func (w *ContentWorkspace) rows(t *document.Element, count int) []*document.Element {
+	t.UI.Hide()
+	parent := t.Parent.Value()
+	for len(parent.Children) > count+1 {
+		w.Doc.RemoveElementWithoutApplyStyles(parent.Children[len(parent.Children)-1])
+	}
+	if n := count + 1 - len(parent.Children); n > 0 {
+		w.Doc.DuplicateElementRepeatWithoutApplyStyles(t, n)
+	}
+	rows := parent.Children[1:]
+	for _, row := range rows {
+		row.UI.Show()
+	}
+	return rows
+}
+
+func typeIcon(name string) string {
+	switch name {
+	case "Mesh":
+		return "\ue3a7"
+	case "Material":
+		return "\ue3a5"
+	case "Music", "Sound":
+		return "\ue405"
+	case "Texture":
+		return "\ue3f4"
+	case "Html", "Css", "Shader", "Spv":
+		return "\ue86f"
+	case "Stage", "Terrain":
+		return "\ue564"
+	case "Font":
+		return "\ue262"
+	default:
+		return "\ue24d"
+	}
+}
+
+func (w *ContentWorkspace) setEntryType(e *document.Element, name string) {
+	icon := typeIcon(name)
+	e.Children[0].Children[1].InnerLabel().SetText(icon)
+	e.Children[2].InnerLabel().SetText(icon)
+	e.Children[4].InnerLabel().SetText(name)
+}
+
+func entryPreview(e *document.Element) *document.Element {
+	return e.Children[0].Children[0]
+}
+
+func (w *ContentWorkspace) setPreview(e *document.Element, tex *rendering.Texture) {
+	entryPreview(e).UIPanel.SetBackground(tex)
+	w.setActive(e.Children[0], "art", "ready", true)
+	w.Doc.ApplySubtreeStyles(e.Children[0])
+	if len(w.selectedContent) == 1 && w.selectedContent[0] == e {
+		w.showDetailPreview(e)
+	}
+}
+
+func (w *ContentWorkspace) showDetailPreview(entry *document.Element) {
+	hero := w.el("hero")
+	ready := entry.Children[0].HasClass("ready")
+	if ready {
+		w.el("detailPreview").UIPanel.SetBackground(entryPreview(entry).UIPanel.Background())
+	} else {
+		w.el("detailIcon").InnerLabel().SetText(entry.Children[2].InnerLabel().Text())
+	}
+	w.setActive(hero, "hero", "ready", ready)
+	w.Doc.ApplySubtreeStyles(hero)
+}
+
+func (w *ContentWorkspace) sortEntries(e *document.Element) {
+	w.sortBy = e.UI.ToSelect().Value()
+	w.orderEntries()
+	w.Doc.ApplyStyles()
+	w.contentList.UIPanel.ResetScroll()
+}
+
+func (w *ContentWorkspace) reverseSort(e *document.Element) {
+	w.descending = !w.descending
+	arrow := "\ue5d8"
+	if w.descending {
+		arrow = "\ue5db"
+	}
+	e.UI.ToButton().Label().SetText(arrow)
+	w.sortEntries(w.el("sortBy"))
+}
+
+type sortKey struct {
+	name, kind     string
+	size, modified int64
+}
+
+// Stat each source at most once per sort and only for disk-based columns.
+// Submeshes follow their parent in source order in both directions.
+func (w *ContentWorkspace) orderEntries() {
+	keys := make(map[string]sortKey)
+	for _, e := range w.contentList.Children {
+		if e == w.entryTemplate || e.Attribute("data-parent-id") != "" {
+			continue
+		}
+		id := w.contentEntryId(e)
+		cc, err := w.cache.Read(id)
+		if err != nil {
+			continue
+		}
+		key := sortKey{name: strings.ToLower(cc.Config.Name), kind: cc.Config.Type}
+		if w.sortBy == "size" || w.sortBy == "modified" {
+			if st, err := w.pfs.Stat(cc.Path); err == nil {
+				key.size = st.Size()
+				key.modified = st.ModTime().UnixNano()
+			}
+		}
+		keys[id] = key
+	}
+	w.Doc.SortChildrenWithoutApply(w.contentList, func(a, b *document.Element) int {
+		if a == b {
+			return 0
+		}
+		if a == w.entryTemplate {
+			return -1
+		}
+		if b == w.entryTemplate {
+			return 1
+		}
+		x, y := w.contentEntryId(a), w.contentEntryId(b)
+		if x == y {
+			return cmp.Compare(a.Attribute("data-parent-id"), b.Attribute("data-parent-id"))
+		}
+		l, r := keys[x], keys[y]
+		order := 0
+		switch w.sortBy {
+		case "type":
+			order = cmp.Compare(l.kind, r.kind)
+		case "size":
+			order = cmp.Compare(l.size, r.size)
+		case "modified":
+			order = cmp.Compare(l.modified, r.modified)
+		}
+		order = cmp.Or(order, cmp.Compare(l.name, r.name), cmp.Compare(x, y))
+		if w.descending {
+			return -order
+		}
+		return order
+	})
+}
+
+func (w *ContentWorkspace) showTagInput(*document.Element) {
+	w.el("addTag").UI.Hide()
+	w.info.newTagInput.UI.Show()
+	w.info.newTagInput.UI.ToInput().Focus()
+	w.revealTagControl(w.info.newTagInput)
+}
+
+// The input and the chip can have different heights. Measure the replacement
+// before asking the independently scrolling inspector to reveal it.
+func (w *ContentWorkspace) revealTagControl(target *document.Element) {
+	if target.UI.IsActive() {
+		w.Doc.Clean()
+		w.info.tagList.Parent.Value().UIPanel.ScrollToChild(target.UI)
+	}
+}
+
+func (w *ContentWorkspace) showRightPanel() {
+	if len(w.selectedContent) == 0 {
+		w.hideRightPanel()
+		return
+	}
+	first := w.selectedContent[0]
+	cc, err := w.cache.Read(w.contentEntryId(first))
+	if err != nil {
+		w.clearSelection()
+		return
+	}
+	w.rightBody.UI.Show()
+	multi := len(w.selectedContent) > 1
+	w.info.multiSelectNote.UI.SetVisibility(multi)
+	w.el("identity").UI.SetVisibility(!multi)
+	w.info.newTagHint.UI.Hide()
+	w.el("tagError").UI.Hide()
+	w.info.newTagInput.UI.ToInput().SetTextWithoutEvent("")
+	w.info.newTagInput.UI.Hide()
+	w.el("addTag").UI.Show()
+	tags := cc.Config.Tags.ToSlice()
+	if multi {
+		w.info.multiSelectNote.InnerLabel().SetText(fmt.Sprintf("%d assets selected", len(w.selectedContent)))
+		w.el("tagTitle").InnerLabel().SetText("Shared tags")
+		for _, id := range w.selectedIds()[1:] {
+			other, err := w.cache.Read(id)
+			if err != nil {
+				w.clearSelection()
+				return
+			}
+			tags = slices.DeleteFunc(tags, func(tag string) bool { return !other.Config.Tags.Contains(tag) })
+		}
+		w.audio.audioPlayer.UI.Hide()
+	} else {
+		w.el("tagTitle").InnerLabel().SetText("Tags")
+		w.info.nameInput.UI.ToInput().SetTextWithoutEvent(cc.Config.Name)
+		w.el("sourcePath").InnerLabel().SetText(cc.Path)
+		w.el("entryType").InnerLabel().SetText(cc.Config.Type)
+		size, date := "—", "—"
+		if st, err := w.pfs.Stat(cc.Path); err == nil {
+			size = sourceSize(st.Size())
+			date = st.ModTime().Format("Jan 2, 2006")
+		}
+		if cc.Missing {
+			size = "Missing"
+		}
+		w.el("entrySize").InnerLabel().SetText(size)
+		w.el("entryModified").InnerLabel().SetText(date)
+		w.showDetailPreview(first)
+		w.audio.setAudioPanelVisibility(first)
+	}
+	slices.Sort(tags)
+	for idx, row := range w.rows(w.info.entryTagTemplate, len(tags)) {
+		row.Children[0].InnerLabel().SetText(tags[idx])
+		row.Children[1].SetAttribute("data-tag", tags[idx])
+	}
+	w.Doc.ApplySubtreeStyles(w.info.tagList)
+}
+
+func sourceSize(n int64) string {
+	if n < 1024 {
+		return fmt.Sprintf("%d B", n)
+	}
+	if n < 1024*1024 {
+		return fmt.Sprintf("%.1f KB", float64(n)/1024)
+	}
+	return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
+}
+
+func (w *ContentWorkspace) moreActions(*document.Element) {
+	if len(w.selectedContent) == 0 {
+		return
+	}
+	var options []context_menu.ContextMenuOption
+	if len(w.selectedContent) == 1 {
+		options = w.referenceActions(w.selectedContent[0])
+	}
+	options = append(options, context_menu.ContextMenuOption{Label: "Delete…", Call: func() { w.clickDelete(nil) }})
+	w.editor.BlurInterface()
+	if _, err := context_menu.Show(w.Host, options, w.Host.Window.Cursor.ScreenPosition(), w.editor.FocusInterface); err != nil {
+		w.editor.FocusInterface()
+	}
+}

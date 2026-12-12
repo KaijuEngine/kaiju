@@ -69,6 +69,7 @@ type labelData struct {
 	isForcedFGColor      bool
 	isForcedBGColor      bool
 	wordWrap             bool
+	breakWords           bool
 	renderRequired       bool
 	transparentBG        bool
 	textOverflowEllipsis bool
@@ -227,8 +228,8 @@ func (label *Label) displayText() string {
 
 func (label *Label) measure(maxWidth float32) matrix.Vec2 {
 	ld := label.LabelData()
-	return label.man.Value().Host.FontCache().MeasureStringWithinWithLetterSpacing(label.layoutFontFace(),
-		label.displayText(), ld.fontSize, maxWidth, ld.lineHeight, ld.letterSpacing)
+	return label.man.Value().Host.FontCache().MeasureWrappedString(label.layoutFontFace(),
+		label.displayText(), ld.fontSize, maxWidth, ld.lineHeight, ld.letterSpacing, ld.wordWrap && ld.breakWords)
 }
 
 func (label *Label) renderText() {
@@ -314,11 +315,11 @@ func (label *Label) renderText() {
 			center := matrix.Vec2{float32(host.Window.Width())/2 + pos.X(), float32(host.Window.Height())/2 - pos.Y()}
 			grid = &center
 		}
-		ld.runeDrawings = host.FontCache().RenderMeshesOnPixelGrid(
+		ld.runeDrawings = host.FontCache().RenderWrappedMeshesOnPixelGrid(
 			host, renderText, 0, 0, 0, ld.fontSize,
 			renderMaxWidth, fg, bg, ld.justify,
 			ld.baseline, label.entity.Transform.WorldScale(),
-			true, false, label.layoutFontFace(), ld.lineHeight, ld.letterSpacing, &host.Cameras.UI, grid)
+			true, false, label.layoutFontFace(), ld.lineHeight, ld.letterSpacing, &host.Cameras.UI, grid, ld.wordWrap && ld.breakWords)
 		ld.renderedText = renderText
 		ld.runeShaderData = make([]*rendering.TextShaderData, len(ld.runeDrawings))
 		for i := range ld.runeDrawings {
@@ -636,8 +637,8 @@ func (label *Label) MaxWidth() float32 {
 func (label *Label) SetWidthAutoHeight(width float32) {
 	defer tracing.NewRegion("Label.SetWidthAutoHeight").End()
 	ld := label.LabelData()
-	textSize := label.Base().man.Value().Host.FontCache().MeasureStringWithinWithLetterSpacing(
-		ld.fontFace, ld.text, ld.fontSize, width, ld.lineHeight, ld.letterSpacing)
+	textSize := label.Base().man.Value().Host.FontCache().MeasureWrappedString(
+		ld.fontFace, ld.text, ld.fontSize, width, ld.lineHeight, ld.letterSpacing, ld.wordWrap && ld.breakWords)
 	label.layout.Scale(width, textSize.Y())
 }
 
@@ -690,6 +691,15 @@ func (label *Label) BoldRange(start, end int) {
 	label.updateColors()
 }
 
+func (label *Label) SetBreakWords(enabled bool) {
+	ld := label.LabelData()
+	if ld.breakWords != enabled {
+		ld.breakWords = enabled
+		ld.renderRequired = true
+		label.Base().SetDirty(DirtyTypeGenerated)
+	}
+}
+
 func (label *Label) SetWrap(wrapText bool) {
 	defer tracing.NewRegion("Label.SetWrap").End()
 	ld := label.LabelData()
@@ -697,6 +707,7 @@ func (label *Label) SetWrap(wrapText bool) {
 		return
 	}
 	ld.wordWrap = wrapText
+	ld.renderRequired = true
 	label.Base().SetDirty(DirtyTypeGenerated)
 }
 
@@ -803,6 +814,7 @@ func (label *Label) Clone(to *Label) {
 	to.SetBaseline(ld.baseline)
 	// TODO:  Set font face?
 	to.SetWrap(ld.wordWrap)
+	to.SetBreakWords(ld.breakWords)
 }
 
 func (label *Label) SetSortKey(sortKey float32) {

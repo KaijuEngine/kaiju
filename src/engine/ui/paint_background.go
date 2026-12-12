@@ -17,6 +17,40 @@ type gradientBackground struct {
 	effect           paintEffect
 }
 
+func (p *Panel) SetObjectFit(fit string) { p.paintState(true).objectFit = fit }
+
+// Fit the replaced image at the default center position, without changing
+// its layout box or hit target. Crop overflowing axes in texture space.
+func fitImage(fit string, box, natural matrix.Vec2, uv matrix.Vec4) (matrix.Vec2, matrix.Vec4) {
+	if natural.X() <= 0 || natural.Y() <= 0 || box.X() <= 0 || box.Y() <= 0 {
+		return box, uv
+	}
+	x, y := box.X()/natural.X(), box.Y()/natural.Y()
+	scale := min(x, y)
+	switch fit {
+	case "cover":
+		scale = max(x, y)
+	case "none":
+		scale = 1
+	case "scale-down":
+		scale = min(1, scale)
+	case "contain":
+	default:
+		return box, uv
+	}
+	for axis := range 2 {
+		size := natural[axis] * scale
+		if size > box[axis] {
+			length := uv[axis+2] * box[axis] / size
+			uv[axis] += (uv[axis+2] - length) / 2
+			uv[axis+2] = length
+		} else {
+			box[axis] = size
+		}
+	}
+	return box, uv
+}
+
 func (p *Panel) gradientState() *gradientBackground {
 	s := p.paintState(true)
 	if s.gradient == nil {

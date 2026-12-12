@@ -43,7 +43,7 @@ func audioSlider(e *document.Element) *ui.Slider {
 
 func (v *ContentAudioView) setAudioPanelVisibility(target *document.Element) {
 	defer tracing.NewRegion("ContentAudioView.setAudioPanelVisibility").End()
-	id := target.Attribute("id")
+	id := v.workspace.Value().contentEntryId(target)
 	cc, err := v.workspace.Value().cache.Read(id)
 	if err != nil {
 		slog.Error("failed to find the config to add tag to content", "id", id, "error", err)
@@ -166,6 +166,9 @@ func (v *ContentAudioView) update(deltaTime float64) {
 
 func (v *ContentAudioView) setSliderPosition() {
 	defer tracing.NewRegion("ContentAudioView.setSliderPosition").End()
+	if v.duration <= 0 {
+		return
+	}
 	audioSlider(v.audioPlayer).SetValueWithoutEvent(float32(v.seconds / v.duration))
 }
 

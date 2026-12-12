@@ -141,6 +141,7 @@ const (
 	uiBitsCSSDisplayHidden
 	uiBitsCSSVisibilityHidden
 	uiBitsDisclosureHidden
+	uiBitsDocumentHidden
 )
 
 type UIElementData interface {
@@ -1198,7 +1199,22 @@ func (ui *UI) Clone(parent *engine.Entity) *UI {
 }
 
 func (b uiBits) locallyHidden() bool {
-	return b&(uiBitsHidden|uiBitsCSSDisplayHidden|uiBitsCSSVisibilityHidden|uiBitsDisclosureHidden) != 0
+	return b&(uiBitsHidden|uiBitsCSSDisplayHidden|uiBitsCSSVisibilityHidden|uiBitsDisclosureHidden|uiBitsDocumentHidden) != 0
+}
+
+// SetDocumentHidden suspends a document root independently of Show/Hide and
+// CSS. Reconcile descendants on resume, including children added while hidden.
+func (ui *UI) SetDocumentHidden(hidden bool) {
+	if hidden == (ui.flags&uiBitsDocumentHidden != 0) {
+		return
+	}
+	if hidden {
+		ui.captureExternalDeactivation()
+		ui.flags |= uiBitsDocumentHidden
+	} else {
+		ui.flags &^= uiBitsDocumentHidden
+	}
+	ui.syncVisibilitySubtree()
 }
 
 func (ui *UI) SetDisclosureHidden(hidden bool) {

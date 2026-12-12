@@ -2,6 +2,22 @@ package style
 
 import "testing"
 
+func TestGridTracksAutoFill(t *testing.T) {
+	g, err := ParseValues("repeat(auto-fill, minmax(132px, 1fr))").GridTracks()
+	if err != nil || g.AutoFillMin.CSS() != "132px" || len(g.Tracks) != 0 {
+		t.Fatalf("unexpected auto-fill tracks: %+v, %v", g, err)
+	}
+	for _, value := range []string{
+		"repeat(auto-fill, 1fr)",
+		"repeat(auto-fill, minmax(12px))",
+		"repeat(auto-fill, minmax(12px, 1fr)) 1fr",
+	} {
+		if _, err := ParseValues(value).GridTracks(); err == nil {
+			t.Errorf("unsupported repeat %q silently accepted", value)
+		}
+	}
+}
+
 func TestVariableOriginRollback(t *testing.T) {
 	var declarations []Rule
 	for _, sheet := range []struct {

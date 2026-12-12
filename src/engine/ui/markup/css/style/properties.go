@@ -270,6 +270,9 @@ func (v Values) Flex() (Flex, error) {
 type GridTracks struct {
 	Tracks Values
 	Count  int
+	// A single repeat(auto-fill, minmax(<length>, 1fr)) is resolved
+	// against the content box at layout time, including the column gap.
+	AutoFillMin Values
 }
 
 func (v Values) GridTracks() (GridTracks, error) {
@@ -279,6 +282,15 @@ func (v Values) GridTracks() (GridTracks, error) {
 			m := t.Children.Groups()
 			if len(m) != 2 || len(m[0]) != 1 || len(m[1]) == 0 {
 				return g, fmt.Errorf("invalid grid repeat")
+			}
+			if m[0].Keyword() == "auto-fill" && len(v) == 1 && len(m[1]) == 1 {
+				track := m[1][0]
+				args := track.Children.Groups()
+				if track.IsFunction() && track.Str == "minmax" && len(args) == 2 &&
+					len(args[0]) == 1 && len(args[1]) == 1 && args[1][0].Unit == "fr" && args[1][0].Num == 1 {
+					g.AutoFillMin = args[0]
+					return g, nil
+				}
 			}
 			n, ok := m[0][0].PositiveInt()
 			if !ok || n > 4096/len(m[1]) || len(g.Tracks)+n*len(m[1]) > 4096 {

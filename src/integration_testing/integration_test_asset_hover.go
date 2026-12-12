@@ -40,7 +40,7 @@ func testAssetHover(host *engine.Host, workspace string) {
 		panic(err)
 	}
 	tip.Init(man, &cache)
-	for _, id := range []string{"dragPreview", "ftdePrompt", "rightBody"} {
+	for _, id := range []string{"dragPreview", "ftdePrompt", "rightBody", "empty", "tagSearch", "tagFilterTemplate", "folderTemplate"} {
 		if e, ok := doc.GetElementById(id); ok {
 			e.UI.Hide()
 		}
@@ -84,9 +84,12 @@ func testAssetHover(host *engine.Host, workspace string) {
 				panic(fmt.Sprintf("%s hover step %d: %s", workspace, i, msg))
 			}
 			for j, entry := range entries {
-				want := matrix.ColorRGBInt(40, 40, 40)
+				want, hover := matrix.ColorRGBInt(40, 40, 40), matrix.ColorRGBInt(87, 87, 87)
+				if workspace == "content_workspace" {
+					want, hover = matrix.ColorRGBInt(43, 41, 39), matrix.ColorRGBInt(57, 53, 50)
+				}
 				if target != nil && entry == target.Parent.Value() {
-					want = matrix.ColorRGBInt(87, 87, 87)
+					want = hover
 				}
 				if got := entry.UIPanel.Color(); !got.Equals(want) {
 					fail(fmt.Sprintf("tile %d has color %v, want %v", j, got, want))

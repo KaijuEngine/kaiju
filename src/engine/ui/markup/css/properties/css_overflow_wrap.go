@@ -16,7 +16,11 @@ import (
 )
 
 func (p OverflowWrap) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
-	problems := []error{errors.New("OverflowWrap not implemented")}
-
-	return problems[0]
+	switch values.Keyword() {
+	case "normal", "anywhere", "break-word", "inherit", "unset", "initial":
+		setChildTextWrap(elm)
+		return nil
+	default:
+		return errors.New("invalid overflow-wrap")
+	}
 }

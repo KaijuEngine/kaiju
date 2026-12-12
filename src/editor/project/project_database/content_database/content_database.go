@@ -265,7 +265,7 @@ func process(cc CachedContent, cat ContentCategory, root *pfs.FileSystem, c *Cac
 		if _, font := cat.(Font); font {
 			key := strings.TrimPrefix(v.Name, cc.Config.Name+"-")
 			if i > 0 {
-				item.Config = ContentConfig{Type: "Font", Name: v.Name, Variant: key, LinkedId: cc.Id()}
+				item.Config = ContentConfig{Type: "Font", Name: v.Name, Variant: key, LinkedId: cc.Id(), Tags: cc.Config.variantTags(key)}
 				item.Virtual = true
 				item.Config.ID = childID(cc.Id(), key)
 				output.Id = item.Id()

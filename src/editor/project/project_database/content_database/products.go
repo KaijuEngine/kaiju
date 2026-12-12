@@ -96,7 +96,7 @@ func (r *productRecord) restore(root *pfs.FileSystem, c *Cache, cc CachedContent
 	}
 	c.IndexCachedContent(cc)
 	for _, child := range r.Children {
-		cfg := ContentConfig{ID: child.ID, LinkedId: cc.Id(), Name: child.Name, Type: child.Type, Variant: child.Variant}
+		cfg := ContentConfig{ID: child.ID, LinkedId: cc.Id(), Name: child.Name, Type: child.Type, Variant: child.Variant, Tags: cc.Config.variantTags(child.Variant)}
 		c.IndexCachedContent(CachedContent{Path: cc.Path, Product: child.Product, Config: cfg, Virtual: true, Defaults: cc.Defaults})
 	}
 	return true

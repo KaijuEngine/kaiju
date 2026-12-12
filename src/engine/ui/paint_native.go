@@ -298,6 +298,9 @@ func (u *UI) queuePaintBox(man *Manager) {
 		data.OutlineSize = p.usedOutlineSize()
 		size, center := p.paintSizeAndCenter()
 		originalSize := size
+		if s != nil && s.objectFit != "" && tex != nil {
+			size, data.UVs = fitImage(s.objectFit, size, u.textureSize, data.UVs)
+		}
 		rotation := u.entity.Transform.WorldRotation()
 		if p.UsesCSSPaint() && rotation == (matrix.Vec3{}) {
 			snapPaintBox(&center, &size, man.Host.Window)

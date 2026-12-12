@@ -323,6 +323,8 @@ func (e *Element) RefreshLayoutText() {
 	mode := e.CSSWhiteSpace()
 	label := e.UI.ToLabel()
 	label.SetWrap(mode != "pre" && mode != "nowrap")
+	wrap := e.cssUsedDeclaration("overflow-wrap", "normal", true)
+	label.SetBreakWords(wrap == "anywhere" || wrap == "break-word")
 	text := e.LayoutText()
 	if e.formattedText == text && e.hasFormattedText {
 		return

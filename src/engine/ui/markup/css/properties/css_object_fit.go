@@ -15,8 +15,26 @@ import (
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p ObjectFit) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
-	problems := []error{errors.New("ObjectFit not implemented")}
+func (ObjectFit) StyleImpact() document.StyleImpact { return document.StyleImpactPaint }
 
-	return problems[0]
+func (ObjectFit) Reset(panel *ui.Panel, _ *document.Element, _ *engine.Host) error {
+	if panel.Base().IsType(ui.ElementTypeImage) {
+		panel.SetObjectFit("")
+	}
+	return nil
+}
+
+func (p ObjectFit) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
+	fit := values.Keyword()
+	switch fit {
+	case "initial", "unset", "fill":
+		fit = ""
+	case "contain", "cover", "none", "scale-down":
+	default:
+		return errors.New("invalid object-fit")
+	}
+	if panel.Base().IsType(ui.ElementTypeImage) {
+		panel.SetObjectFit(fit)
+	}
+	return nil
 }

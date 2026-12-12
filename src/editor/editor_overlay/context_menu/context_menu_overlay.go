@@ -7,6 +7,7 @@
 package context_menu
 
 import (
+	"fmt"
 	"log/slog"
 	"strconv"
 
@@ -88,14 +89,21 @@ func Show(host *engine.Host, options []ContextMenuOption, screenPos matrix.Vec2,
 		return o, err
 	}
 	win, _ := o.doc.GetElementById("window")
-	win.UI.Clean()
+	o.doc.Clean()
 	ps := win.UI.Layout().PixelSize()
-	// The HTML layout pass recalculates offsets from the computed style.
-	x := max(0, min(int(screenPos.X()), host.Window.Width()-int(ps.Width())))
-	y := max(0, min(int(screenPos.Y()), host.Window.Height()-int(ps.Height())))
-	o.doc.SetElementStylePropertyWithoutApply(win, "left", strconv.Itoa(x)+"px")
-	o.doc.SetElementStyleProperty(win, "top", strconv.Itoa(y)+"px")
-	win.UI.Clean()
+	// Cursor and layout use framebuffer pixels. CSS offsets are scaled again
+	// by the layout engine, so convert only after placing the measured menu.
+	scale := host.UIScale()
+	offset := func(cursor, size float32, extent int) string {
+		limit := float32(extent) - size
+		if cursor > limit {
+			cursor -= size
+		}
+		return fmt.Sprintf("%gpx", max(0, min(cursor, limit))/scale)
+	}
+	o.doc.SetElementStylePropertyWithoutApply(win, "left", offset(screenPos.X(), ps.Width(), host.Window.Width()))
+	o.doc.SetElementStyleProperty(win, "top", offset(screenPos.Y(), ps.Height(), host.Window.Height()))
+	o.doc.Clean()
 	existing = o
 	return o, nil
 }

@@ -24,6 +24,9 @@ func (p Grid) Process(panel *ui.Panel, elm *document.Element, values style.Value
 	if err != nil {
 		return err
 	}
+	if len(tracks.AutoFillMin) > 0 {
+		return (GridTemplateColumns{}).Process(panel, elm, values, host)
+	}
 	panel.SetGrid(tracks.Count)
 	return nil
 }

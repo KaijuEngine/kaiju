@@ -54,6 +54,51 @@ func TestCSSGridAnonymousWhitespaceAndImplicitColumn(t *testing.T) {
 	}
 }
 
+func TestCSSGridAutoFill(t *testing.T) {
+	grid := testLayoutUI(340, 120).ToPanel()
+	grid.SetCSSDisplay(CSSDisplayBlock)
+	grid.SetGridAutoFill(100)
+	grid.SetGridGap(10, 10)
+	grid.Base().Layout().SetPadding(10, 0, 10, 0)
+	grid.AddChild(testLayoutUI(10, 10))
+	for _, tc := range []struct {
+		width float32
+		want  int
+	}{{340, 3}, {339, 2}, {95, 1}, {450, 4}} {
+		grid.Base().Layout().ScaleWidth(tc.width)
+		grid.panelPostLayoutUpdate()
+		if got := grid.GridColumns(); got != tc.want {
+			t.Errorf("width %v: got %d columns, want %d", tc.width, got, tc.want)
+		}
+	}
+	grid.SetGridTemplateColumns([]float32{-1})
+	grid.panelPostLayoutUpdate()
+	if grid.GridColumns() != 1 {
+		t.Fatal("explicit tracks did not replace auto-fill")
+	}
+}
+
+func TestImageObjectFit(t *testing.T) {
+	full := matrix.Vec4{0, 0, 1, 1}
+	for _, tc := range []struct {
+		fit           string
+		natural, size matrix.Vec2
+		uv            matrix.Vec4
+	}{
+		{"fill", matrix.Vec2{200, 100}, matrix.Vec2{100, 100}, full},
+		{"contain", matrix.Vec2{200, 100}, matrix.Vec2{100, 50}, full},
+		{"cover", matrix.Vec2{200, 100}, matrix.Vec2{100, 100}, matrix.Vec4{.25, 0, .5, 1}},
+		{"none", matrix.Vec2{50, 200}, matrix.Vec2{50, 100}, matrix.Vec4{0, .25, 1, .5}},
+		{"scale-down", matrix.Vec2{50, 20}, matrix.Vec2{50, 20}, full},
+		{"scale-down", matrix.Vec2{100, 200}, matrix.Vec2{50, 100}, full},
+	} {
+		size, uv := fitImage(tc.fit, matrix.Vec2{100, 100}, tc.natural, full)
+		if size != tc.size || uv != tc.uv {
+			t.Errorf("%s %v: size %v, UV %v", tc.fit, tc.natural, size, uv)
+		}
+	}
+}
+
 func TestCSSGridSizesItemsFromTheirOwnArea(t *testing.T) {
 	grid := testLayoutUI(310, 120).ToPanel()
 	grid.SetCSSDisplay(CSSDisplayBlock)

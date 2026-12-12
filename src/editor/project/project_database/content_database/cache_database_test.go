@@ -186,6 +186,36 @@ func TestBrokenManifestDoesNotRepublishOrOverwrite(t *testing.T) {
 	}
 }
 
+func TestTagEditRejectsChangedSourceIdentity(t *testing.T) {
+	root, dir := newConfigFS(t)
+	writeFile(t, dir, "Content/leaf.png", []byte("leaf"))
+	c := New()
+	if err := c.Build(root); err != nil {
+		t.Fatal(err)
+	}
+	cc, err := c.Resolve("leaf.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := c.SetTag(root, cc.Id(), "green", true); err != nil || !changed {
+		t.Fatal("tag source", err)
+	}
+	m, err := ReadManifest(root, "Content")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Files["leaf.png"] = ContentConfig{ID: newID()}
+	if err := WriteManifest(root, "Content", m); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := c.SetTag(root, cc.Id(), "green", false); err == nil || changed {
+		t.Fatal("a stale selection edited a replacement file")
+	}
+	if cached, err := c.Read(cc.Id()); err != nil || !cached.HasTag("green") {
+		t.Fatal("failed edit modified cached tags", err)
+	}
+}
+
 func TestMeshCacheRebuildPreservesVirtualChildrenAndOriginal(t *testing.T) {
 	root, dir := newConfigFS(t)
 	data, _ := embeddedTextureGLBFixture(t)
@@ -215,6 +245,28 @@ func TestMeshCacheRebuildPreservesVirtualChildrenAndOriginal(t *testing.T) {
 		}
 		if i == 0 {
 			mesh, texture, material = cc.Id(), tex[0].Id(), mats[0].Id()
+			if changed, err := c.SetTag(root, texture, "bark", true); err != nil || !changed {
+				t.Fatal("tag embedded texture", err)
+			}
+			if changed, err := c.SetTag(root, mesh, "table", true); err != nil || !changed {
+				t.Fatal("tag source mesh", err)
+			}
+		} else {
+			if !tex[0].HasTag("bark") || tex[0].HasTag("table") || !cc.HasTag("table") || cc.HasTag("bark") {
+				t.Fatalf("independent tags lost on rebuild %d: %v %v", i, tex[0].Config.Tags, cc.Config.Tags)
+			}
+			if i == 2 {
+				if changed, err := c.SetTag(root, texture, "bark", false); err != nil || !changed {
+					t.Fatal("remove embedded texture tag", err)
+				}
+				if _, err := Reimport(mesh, root, &c); err != nil {
+					t.Fatal(err)
+				}
+				child, err := c.Read(texture)
+				if err != nil || child.HasTag("bark") {
+					t.Fatal("removed tag returned on reimport", err)
+				}
+			}
 		}
 		if mesh != cc.Id() || texture != tex[0].Id() || material != mats[0].Id() {
 			t.Fatalf("changed identities on rebuild %d", i)
