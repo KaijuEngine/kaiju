@@ -81,28 +81,30 @@ func Show(host *engine.Host, options []ContextMenuOption, screenPos matrix.Vec2,
 			"clickOption": o.clickOption,
 		})
 	if err != nil {
+		// DisableUpdate is deferred until the next frame.
+		if onClose != nil {
+			host.RunNextFrame(onClose)
+		}
 		return o, err
 	}
 	win, _ := o.doc.GetElementById("window")
-	win.UI.Layout().SetOffset(screenPos.X(), screenPos.Y())
 	win.UI.Clean()
-	// TODO:  Ensure that it is not running off the screen
 	ps := win.UI.Layout().PixelSize()
-	winWidth := matrix.Float(host.Window.Width())
-	winHeight := matrix.Float(host.Window.Height())
-	x := min(winWidth-(screenPos.X()+ps.Width()), 0)
-	y := min(winHeight-(screenPos.Y()+ps.Height()), 0)
-	if x < 0 || y < 0 {
-		const xPad, yPad = 10, 30
-		newPos := screenPos.Add(matrix.NewVec2(x-xPad, y-yPad))
-		win.UI.Layout().SetOffset(newPos.X(), newPos.Y())
-	}
+	// The HTML layout pass recalculates offsets from the computed style.
+	x := max(0, min(int(screenPos.X()), host.Window.Width()-int(ps.Width())))
+	y := max(0, min(int(screenPos.Y()), host.Window.Height()-int(ps.Height())))
+	o.doc.SetElementStylePropertyWithoutApply(win, "left", strconv.Itoa(x)+"px")
+	o.doc.SetElementStyleProperty(win, "top", strconv.Itoa(y)+"px")
+	win.UI.Clean()
 	existing = o
 	return o, nil
 }
 
 func (o *ContextMenu) Close() {
-	defer tracing.NewRegion("ConfirmPrompt.Close").End()
+	defer tracing.NewRegion("ContextMenu.Close").End()
+	if existing != o {
+		return
+	}
 	o.doc.Destroy()
 	existing = nil
 	if o.onClose != nil {
@@ -111,18 +113,18 @@ func (o *ContextMenu) Close() {
 }
 
 func (o *ContextMenu) clickMiss(*document.Element) {
-	defer tracing.NewRegion("ConfirmPrompt.clickMiss").End()
+	defer tracing.NewRegion("ContextMenu.clickMiss").End()
 	o.Close()
 }
 
 func (o *ContextMenu) clickOption(e *document.Element) {
-	defer tracing.NewRegion("ConfirmPrompt.clickOption").End()
-	idx, err := strconv.Atoi(e.Attribute("data-idx"))
-	if o.onClose != nil {
-		o.onClose() // This needs to be called before the option Call
-		o.onClose = nil
+	defer tracing.NewRegion("ContextMenu.clickOption").End()
+	if existing != o {
+		return
 	}
-	defer o.Close()
+	idx, err := strconv.Atoi(e.Attribute("data-idx"))
+	// Restore focus before the chosen action can open another overlay.
+	o.Close()
 	if err != nil {
 		slog.Error("failed to parse the index of the context option", "error", err)
 		return

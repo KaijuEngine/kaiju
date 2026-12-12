@@ -245,6 +245,10 @@ func (ed *Editor) postProjectLoad(onComplete func()) {
 				editorContent.IndexProjectContentIDs(ed.project.CacheDatabase(), ids)
 			})
 			ed.events.OnContentRemoved.Add(editorContent.RemoveProjectContentIDs)
+			ed.events.OnContentGuidChanged.Add(func(change project.ContentGuidChange) {
+				editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List())
+				editor_workspace.ApplyContentGuidChange(ed, change)
+			})
 			ed.host.TextureCache().SetUploadBudget(rendering.TextureUploadBudget{
 				MaxCreatesPerFrame: launchMaxTextureCreatesPerFrame,
 				MaxBytesPerFrame:   launchMaxTextureBytesPerFrame,

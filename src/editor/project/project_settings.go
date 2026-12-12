@@ -40,7 +40,11 @@ func (c *Settings) Save(fs *project_file_system.FileSystem) error {
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(f).Encode(*c)
+	if err := json.NewEncoder(f).Encode(*c); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 func (c *Settings) load(fs *project_file_system.FileSystem) error {
@@ -50,6 +54,7 @@ func (c *Settings) load(fs *project_file_system.FileSystem) error {
 		return err
 	}
 	err = json.NewDecoder(f).Decode(c)
+	f.Close()
 	if err != nil {
 		return err
 	}

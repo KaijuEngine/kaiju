@@ -209,7 +209,7 @@ func (c *Cache) Build(pfs *project_file_system.FileSystem) error {
 		c.cache = make([]CachedContent, 0, 1024)
 		c.lookup = make(map[string]int, 1024)
 	} else {
-		klib.WipeSlice(c.cache)
+		c.cache = klib.WipeSlice(c.cache)
 		clear(c.lookup)
 	}
 	c.mutex.Unlock()
@@ -309,50 +309,40 @@ func (c *Cache) Remove(id string) {
 	}
 }
 
-func (c *Cache) ChangeGuid(from, to string, pfs *project_file_system.FileSystem) error {
-	defer tracing.NewRegion("Cache.ChangeGuid").End()
+// Snapshot returns a stable list of entries for project-wide operations.
+func (c *Cache) Snapshot() ([]CachedContent, error) {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
+	if c.isBuilding.Load() {
+		return nil, ReadDuringBuildError{}
+	}
+	return append([]CachedContent(nil), c.cache...), nil
+}
+
+// CommitGuid publishes an already completed disk change under one lock.
+func (c *Cache) CommitGuid(from, newConfigPath string) error {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
-	// Check if the new id already exists in the cache
+	if c.isBuilding.Load() {
+		return ReadDuringBuildError{}
+	}
+	idx, ok := c.lookup[from]
+	if !ok {
+		return NotInCacheError{Id: from}
+	}
+	cc := &c.cache[idx]
+	next := CachedContent{Path: newConfigPath}
+	to := next.Id()
 	if _, ok := c.lookup[to]; ok {
 		return DuplicateIdError{Id: to}
 	}
-
-	// Read the current cached content without calling Read (re-locks)
-	idx, ok := c.lookup[from]
-	if !ok {
-		err := NotInCacheError{Id: from}
-		slog.Error("failed to read cached content for guid change", "from", from, "to", to, "error", err)
-		return err
-	}
-	cc := c.cache[idx]
-
-	// Build new paths with the new id
-	dir := filepath.Dir(cc.Path)
-	newConfigPath := filepath.Join(dir, to) + filepath.Ext(cc.Path)
-	oldContentPath := cc.ContentPath()
-	newContentPath := ToContentPath(newConfigPath)
-
-	// Rename the config file
-	if err := pfs.Rename(cc.Path, newConfigPath); err != nil {
-		slog.Error("failed to rename config file", "from", cc.Path, "to", newConfigPath, "error", err)
-		return err
-	}
-
-	// Rename the content file
-	if err := pfs.Rename(oldContentPath, newContentPath); err != nil {
-		slog.Error("failed to rename content file", "from", oldContentPath, "to", newContentPath, "error", err)
-		// Attempt to rollback the config file rename
-		if rollbackErr := pfs.Rename(newConfigPath, cc.Path); rollbackErr != nil {
-			slog.Error("failed to rollback config file rename during content file rename error", "error", rollbackErr)
-		}
-		return err
-	}
-
-	// Update the cache inline without methods that re-lock
 	delete(c.lookup, from)
 	cc.Path = newConfigPath
-	c.cache[idx] = cc
 	c.lookup[to] = idx
+	for i := range c.cache {
+		if c.cache[i].Config.LinkedId == from {
+			c.cache[i].Config.LinkedId = to
+		}
+	}
 	return nil
 }
