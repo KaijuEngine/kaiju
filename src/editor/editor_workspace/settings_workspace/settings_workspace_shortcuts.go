@@ -510,11 +510,6 @@ func (w *SettingsWorkspace) stopShortcutCaptureInternal(restoreButton, focusEdit
 	}
 }
 
-func (w *SettingsWorkspace) filterShortcuts(*document.Element) {
-	defer tracing.NewRegion("SettingsWorkspace.filterShortcuts").End()
-	w.applyShortcutFilter()
-}
-
 func (w *SettingsWorkspace) refreshKeyboardSettingsRows() {
 	if w.Host == nil {
 		return
@@ -524,7 +519,9 @@ func (w *SettingsWorkspace) refreshKeyboardSettingsRows() {
 			return
 		}
 		w.syncShortcutRows()
-		w.applyShortcutFilter()
+		if strings.TrimSpace(w.element("settingsSearch").UI.ToInput().Text()) != "" {
+			w.filterSettings(nil)
+		}
 	})
 }
 
@@ -603,11 +600,7 @@ func (w *SettingsWorkspace) syncShortcutRow(row *document.Element, bindings []ed
 	}
 }
 
-func (w *SettingsWorkspace) applyShortcutFilter() {
-	if w.Doc == nil {
-		return
-	}
-	query := w.shortcutFilterQuery()
+func (w *SettingsWorkspace) filterShortcutRows(query string) bool {
 	anyVisible := false
 	for _, section := range w.Doc.GetElementsByClass("shortcutSection") {
 		sectionVisible := false
@@ -619,20 +612,7 @@ func (w *SettingsWorkspace) applyShortcutFilter() {
 		section.UI.SetVisibility(sectionVisible)
 		anyVisible = anyVisible || sectionVisible
 	}
-	if empty, ok := w.Doc.GetElementById("shortcutNoResults"); ok && empty.UI != nil {
-		empty.UI.SetVisibility(!anyVisible)
-	}
-}
-
-func (w *SettingsWorkspace) shortcutFilterQuery() string {
-	if w.Doc == nil {
-		return ""
-	}
-	search, ok := w.Doc.GetElementById("shortcutSearch")
-	if !ok || search.UI == nil {
-		return ""
-	}
-	return search.UI.ToInput().Text()
+	return query == "" || anyVisible
 }
 
 func shortcutBindingButtons(parent *document.Element) []*document.Element {
@@ -699,7 +679,7 @@ func shortcutTextMatchesFilter(haystack, query string) bool {
 }
 
 func shortcutRowSearchText(row *document.Element) string {
-	parts := []string{row.Attribute("data-search")}
+	parts := []string{"keyboard shortcuts", row.Attribute("data-search")}
 	for _, button := range shortcutBindingButtons(shortcutChildByClass(row, "shortcutBindings")) {
 		if label := button.InnerLabel(); label != nil {
 			parts = append(parts, label.Text())

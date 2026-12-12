@@ -1,470 +1,318 @@
-{{define "bitmask"}}
-<div class="inputItemFlags">
-	<div class="inputLabel">{{.DisplayName}}:</div>
-	<div class="inputFlags lightDarkBG">
-		{{range .List}}
-			<div class="checkboxListEntry">
-				<input name="{{.Value}}" data-path="{{$.FullPath}}" class="inputCheck" type="checkbox" {{if ($.ValueListHas .Value)}}checked="checked"{{end}} onchange="valueChanged" />
-				<span class="inputCheckLabel">{{$.PascalToTitle .Value}}</span>
-			</div>
-		{{end}}
-	</div>
-</div>
-{{end}}
-
-{{define "bool"}}
-<div class="inputItem">
-	<div class="inputLabel">{{.DisplayName}}:</div>
-	<input data-path="{{.FullPath}}" class="inputCheck" type="checkbox" {{if .Value}}checked="checked"{{end}} onchange="valueChanged" />
-</div>
-{{end}}
-
-{{define "enum"}}
-<div class="inputItem">
-	<div class="inputLabel">{{.DisplayName}}:</div>
-	<select data-path="{{.FullPath}}" class="input" value="{{.Value}}" onchange="valueChanged">
-	{{range .List}}
-		<option value="{{.Value}}">{{$.PascalToTitle .Name}}</option>
-	{{end}}
-	</select>
-</div>
-{{end}}
-
-{{define "any"}}
-<div class="inputItem">
-	<div class="inputLabel">{{.DisplayName}}:</div>
-	<input data-path="{{.FullPath}}" class="input" type="text" value="{{.Value}}" onchange="valueChanged" />
-</div>
-{{end}}
-
-{{define "section"}}
-	{{range $_, $f := .Fields}}
-		{{if eq $f.Type "struct"}}
-			<h2>{{.Name}}</h2>
-			{{range $i, $s := $f.Sections}}
-				{{template "section" $s}}
-			{{end}}
-		{{else if eq $f.Type "slice"}}
-			<h3>{{.Name}}</h3>
-			{{range $i, $s := $f.Sections}}
-				<div class="inputItem">
-					<span class="inputLabel">Array Index: [{{$i}}]</span>
-					<div class="input"><img data-path="{{$f.FullPath}}" data-index="{{$i}}" class="deleteButton" src="minus.png"  onclick="removeFromSlice" /></div>
+{{define "groups"}}
+<div id="{{.ID}}SettingsBox" class="page">
+	{{range .Groups}}
+	{{$group := .}}
+	<div class="inspectorGroup" id="{{.ID}}">
+		<div id="{{.ID}}Header" class="groupHeader" data-group="{{.ID}}" onclick="toggleGroup">
+			<span class="icon" id="{{.ID}}Arrow">&#xE5CF;</span>
+			<span>{{.Title}}</span>
+		</div>
+		<div class="rows" id="{{.ID}}Rows">
+			{{range .Fields}}
+			<div class="settingRow" data-search="{{$.ID}} {{$group.Title}} {{.Label}} {{.Path}} {{.Help}}"
+				data-label="{{.Label}}" data-help="{{.Help}}" onmouseenter="fieldHelp">
+				<label class="fieldLabel" for="{{.Path}}">{{.Label}}</label>
+				<div class="control">
+					{{if eq .Kind "checkbox"}}
+					<input id="{{.Path}}" type="checkbox" data-page="{{$.ID}}" data-path="{{.Path}}" {{if .Value}}checked{{end}} onchange="valueChanged" onfocus="fieldHelp" />
+					<label class="state" for="{{.Path}}" id="{{.Path}}State">{{if .Value}}On{{else}}Off{{end}}</label>
+					{{else if eq .Kind "stage"}}
+					<select id="{{.Path}}" data-page="{{$.ID}}" data-path="{{.Path}}" onchange="valueChanged" onfocus="fieldHelp"></select>
+					{{else if eq .Kind "password"}}
+					<div class="secret{{if eq .Path "WebAPI.APIKey"}} withAction{{end}}">
+						<input id="{{.Path}}" type="password" data-page="{{$.ID}}" data-path="{{.Path}}" value="{{.Value}}" placeholder="No key set" onchange="valueChanged" onfocus="fieldHelp" />
+						<button class="icon reveal" title="Show or hide key" data-target="{{.Path}}" onclick="toggleSecret">&#xE8F4;</button>
+					</div>
+					{{if eq .Path "WebAPI.APIKey"}}<button class="rotate" onclick="rotateWebAPIKey">Rotate</button>{{end}}
+					{{else if eq .Kind "number"}}
+					<div class="number">
+						<input id="{{.Path}}" type="number" value="{{.Value}}" data-page="{{$.ID}}" data-path="{{.Path}}" onchange="valueChanged" onfocus="fieldHelp" />
+						{{if .Unit}}<span class="unit">{{.Unit}}</span>{{end}}
+					</div>
+					{{else}}
+					<input id="{{.Path}}" type="text" value="{{.Value}}" data-page="{{$.ID}}" data-path="{{.Path}}" onchange="valueChanged" onfocus="fieldHelp" />
+					{{end}}
 				</div>
-				{{template "section" $s}}
-			{{end}}
-			<div class="inputItem">
-				<img data-path="{{$f.FullPath}}" class="addButton" src="plus.png"  onclick="addToSlice" />
 			</div>
-		{{else if eq $f.Type "bool"}}
-			{{template "bool" $f}}
-		{{else if eq $f.Type "enum"}}
-			{{template "enum" $f}}
-		{{else if eq $f.Type "bitmask"}}
-			{{template "bitmask" $f}}
-		{{else}}
-			{{template "any" $f}}
-		{{end}}
+			{{end}}
+		</div>
+	</div>
 	{{end}}
+</div>
+{{end}}
+
+{{define "links"}}
+<div id="{{.ID}}Links" class="links">
+	{{range .Groups}}
+	<div class="jump" id="{{.ID}}Link" data-group="{{.ID}}" onclick="jumpToGroup">{{.Title}}</div>
+	{{end}}
+</div>
 {{end}}
 
 <!DOCTYPE html>
 <html data-kaiju-trim-indent>
-	<head>
-		<link rel="stylesheet" href="kaiju:theme" />
-		<style>
-			div { width: 100%; }
-			.content {
-				display: flex;
-				position: absolute;
-				top: var(--ed-menu-bar-height);
-				width: 100%;
-				height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height));
-				background-color: #121212;
-			}
-			.leftPanel, .rightPanel {
-				height: 100%;
-			}
-			.leftPanel {
-				width: 10em;
-				margin-right: 0.25em;
-				color: #AAA;
-				overflow-y: scroll;
-			}
-			.rightPanel {
-				color: white;
-				width: calc(100% - 10.25em);
-				padding: 0.5em;
-			}
-			.settingsBox {
-				width: 100%;
-				height: 100%;
-				overflow-y: scroll;
-				margin-bottom: 2em;
-			}
-			/*** Data fields styles ***/
-			h2 {
-				display: block;
-				margin-top: 1em;
-				margin-bottom: 0.2em;
-			}
-			h3 {
-				display: block;
-				margin-top: 1em;
-				margin-bottom: 0.2em;
-				font-weight: bold;
-			}
-			.inputItem {
-				width: 100%;
-				height: 18px;
-				margin-top: 5px;
-			}
-			.inputItemFlags {
-				width: 100%;
-				height: 70px;
-				margin-top: 5px;
-			}
-			.addButton {
-				width: 18px;
-				height: 18px;
-				background-color: #0A0;
-			}
-			.addButton:hover {
-				background-color: #0F0;
-			}
-			.deleteButton {
-				width: 18px;
-				height: 18px;
-				background-color: #A00;
-			}
-			.deleteButton:hover {
-				background-color: #F00;
-			}
-			.inputLabel {
-				width: 30%;
-				height: 100%;
-			}
-			.input {
-				width: 69%;
-				height: 100%;
-			}
-			.inputFlags {
-				width: 69%;
-				height: 100%;
-				overflow-y: auto;
-			}
-			.inputCheck {
-				width: 20px;
-				height: 20px;
-			}
-			.inputCheckLabel {
-				margin-left: 5px;
-			}
-			.checkboxListEntry {
-				width: 100%;
-			}
-			.lightDarkBG {
-				background-color: #313232;
-			}
-			.pluginEntry {
-				width: 100%;
-				border: 2px solid #CCC;
-				padding: 10px;
-				margin: 5px 5px 5px 5px;
-				border-radius: 5px;
-			}
-			.pluginWebsite {
-				color: #63b361;
-			}
-			#pluginSettingsBox button {
-				margin-right: 1em;
-			}
-			.workspaceHelp {
-				margin-bottom: 1em;
-			}
-			.workspaceRow {
-				width: 100%;
-				padding: 8px;
-				margin: 4px 0;
-				border-radius: 4px;
-			}
-			.workspaceName { margin-right: 0.5em; }
-			.workspaceId { color: #888; font-size: 11px; margin-right: 1em; }
-			.workspaceRequired { color: #cc6; margin-right: 1em; }
-			.workspaceToggle { margin-right: 0.5em; }
-			.workspaceMoveBtn { margin-left: 0.25em; }
-			.shortcutToolbar {
-				display: flex;
-				flex-direction: row;
-				align-items: center;
-				width: 100%;
-				height: 24px;
-				margin-bottom: 0.75em;
-			}
-			.shortcutSearch {
-				width: calc(100% - 22em);
-				height: 22px;
-				margin-right: 0.5em;
-				padding: 0 6px;
-			}
-			.shortcutToolbar button {
-				width: 6.5em;
-				height: 22px;
-				margin-right: 0.5em;
-			}
-			.shortcutNoResults {
-				color: #AAA;
-				margin-top: 1em;
-			}
-			.shortcutSection {
-				width: 100%;
-				margin-bottom: 1em;
-			}
-			.shortcutSection h2 {
-				font-size: 18px;
-				margin-top: 0.75em;
-				margin-bottom: 0.25em;
-			}
-			.shortcutList {
-				width: 100%;
-			}
-			.shortcutRow {
-				display: flex;
-				flex-direction: row;
-				align-items: center;
-				width: 100%;
-				height: 28px;
-				padding: 2px 6px;
-				margin: 1px 0;
-				border-radius: 3px;
-			}
-			.shortcutAction {
-				display: flex;
-				flex-direction: row;
-				align-items: center;
-				width: calc(100% - 28em);
-				height: 100%;
-				overflow: hidden;
-			}
-			.shortcutTitle {
-				width: 42%;
-				font-size: 13px;
-				font-weight: normal;
-				overflow: hidden;
-				white-space: nowrap;
-				text-overflow: ellipsis;
-			}
-			.shortcutId {
-				width: 56%;
-				color: #888;
-				font-size: 10px;
-				margin-left: 0.75em;
-				overflow: hidden;
-				white-space: nowrap;
-				text-overflow: ellipsis;
-			}
-			.shortcutBindings {
-				display: flex;
-				flex-direction: row;
-				justify-content: flex-end;
-				align-items: center;
-				width: 28em;
-				height: 100%;
-			}
-			.shortcutKeyButton {
-				width: 10em;
-				height: 22px;
-				margin-left: 0.35em;
-				padding: 0 5px 2px 5px;
-				font-size: 12px;
-				border-radius: 4px;
-			}
-			.shortcutKeyButton:active {
-				padding: 0 5px 2px 5px;
-			}
-			.shortcutUnset {
-				color: #888;
-			}
-			.shortcutIconButton {
-				width: 24px;
-				height: 22px;
-				margin-left: 0.35em;
-				padding: 0 5px 2px 5px;
-				font-size: 12px;
-				border-radius: 4px;
-			}
-			.shortcutIconButton:active {
-				padding: 0 5px 2px 5px;
-			}
-			.shortcutCaptureActive,
-			.shortcutCaptureActive:hover,
-			.shortcutCaptureActive:active {
-				background-color: var(--ed-row-selected);
-				border: 2px solid #881E1E;
-				color: #FFF;
-				padding: 0 5px 2px 5px;
-			}
-			.webAPISettings {
-				margin-top: 1em;
-				margin-bottom: 1em;
-			}
-			.webAPIKeyInput {
-				width: 54%;
-				height: 100%;
-				margin-right: 0.5em;
-			}
-			.webAPIKeyButton {
-				width: 14%;
-				height: 100%;
-			}
-		
-			
-			.gitDownloadRow {
-				width: 100%;
-				height: 18px;
-				margin-top: 5px;
-			}
-			
-			.gitUrlInput {
-				width: 70%;
-				height: 30px;
-				padding: 6px 8px;
-				margin-right: 10px;
-			}
-			
-			.downloadStatus {
-				margin-top: 12px;
-				font-size: 12px;
-				color: #AAA;
-			}
-		.inputItem, .inputItemFlags, .checkboxListEntry { display: flex; }
-		</style>
-	</head>
-	<body>
-		<div class="content">
-			<div class="leftPanel edPanelBg">
-				<div class="edPanelBgHoverable" onclick="showProjectSettings">Project Settings</div>
-				<div class="edPanelBgHoverable" onclick="showEditorSettings">Editor Settings</div>
-				<div class="edPanelBgHoverable" onclick="showWorkspaceSettings">Workspaces</div>
-				<div class="edPanelBgHoverable" onclick="showKeyboardSettings">Keyboard Shortcuts</div>
-				<div class="edPanelBgHoverable" onclick="showPluginSettings">Plugin Settings</div>
+<head>
+	<link rel="stylesheet" href="kaiju:theme" />
+	<style>
+		body { color: #F4F4F5; }
+		.content {
+			position: absolute;
+			display: flex;
+			top: var(--ed-menu-bar-height);
+			width: 100%;
+			height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height));
+			background-color: #211F1E;
+			font-size: 13px;
+		}
+		.sidebar {
+			width: 240px;
+			height: 100%;
+			padding: 24px 16px;
+			background-color: #1C1B1A;
+			border-right: 1px solid #413E3C;
+			overflow-y: auto;
+		}
+		.icon { font-family: 'MaterialIcons-Regular'; font-size: 18px; font-weight: normal; }
+		.title, .navItem, .groupHeader, .settingRow, .control, .toolbar, .listRow, .shortcutRow, .shortcutBindings {
+			display: flex;
+			align-items: center;
+			width: 100%;
+		}
+		.title, #pageTitle { font-size: 21px; font-weight: 600; }
+		.title { height: 32px; padding-left: 6px; }
+		.title .icon { font-size: 22px; color: #E7B4A5; margin-right: 10px; }
+		.search { position: relative; width: 100%; height: 35px; margin: 18px 0 20px; }
+		.search .icon, .unit { position: absolute; pointer-events: none; color: #B9B3AF; }
+		.search .icon { top: 4px; left: 10px; }
+		#settingsSearch { height: 35px; padding-left: 34px; border-radius: 5px; }
+		.navItem, .jump, .groupHeader { cursor: pointer; }
+		.navItem { height: 35px; margin-top: 4px; border-radius: 6px; color: #D0CAC6; padding: 0 12px; }
+		.navItem .icon, .groupHeader .icon { margin-right: 10px; }
+		.navItem:hover, .jump:hover, .groupHeader:hover { background-color: #393532; color: #FFF; }
+		.navItem.selected { background-color: #38302C; color: #E7B4A5; font-weight: 600; }
+		.links { width: calc(100% - 21px); margin-left: 21px; border-left: 1px solid #484441; }
+		.jump { width: 100%; height: 30px; padding: 6px 0 0 20px; color: #B9B3AF; font-size: 12px; }
+		.main { display: flex; flex-direction: column; width: calc(100% - 240px); height: 100%; }
+		#settingsScroll { width: 100%; flex: 1; overflow-y: auto; }
+		.inner { width: 100%; max-width: 1028px; margin: 0 auto; padding: 24px 36px; }
+		.toolbar { height: 32px; margin-bottom: 18px; justify-content: space-between; }
+		#scope, .muted, .unit, .actionId { color: #B9B3AF; font-size: 12px; }
+		#scope { max-width: 48%; }
+		#scope, .fieldLabel, .actionId, .actionName { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+		.page, .rows, .shortcutSection, .shortcutList { width: 100%; }
+		.inspectorGroup, .pluginEntry {
+			width: 100%;
+			border-radius: 6px;
+			border: 1px solid #413E3C;
+			background-color: #252423;
+			margin-bottom: 16px;
+		}
+		.groupHeader { height: 37px; padding: 0 13px; color: #F2D0C5; background-color: #302D2B; font-weight: 600; border-radius: 5px 5px 0 0; }
+		.settingRow { height: 40px; border-top: 1px solid #363331; padding: 0 15px; }
+		.settingRow:hover, .settingRow:focus-within, .shortcutRow:hover, .listRow:hover { background-color: #2C2927; }
+		.fieldLabel { width: 38%; color: #DCD7D4; }
+		.control { width: calc(62% - 14px); margin-left: 14px; height: 28px; }
+		.content input[type="text"], .content input[type="password"], .content input[type="number"], .content select {
+			width: 100%;
+			height: 28px;
+			background-color: #191919;
+			border: 1px solid #494644;
+			color: #F4F4F5;
+			font-size: 13px;
+			padding: 0 10px;
+			border-radius: 4px;
+		}
+		.content input:focus, .content select:focus { border: 1px solid #ABA7A5; }
+		.content input:disabled { color: #928C87; background-color: #211F1E; }
+		.content input[type="checkbox"] { width: 17px; height: 17px; cursor: pointer; accent-color: #B44733; }
+		.state { cursor: pointer; color: #C8C3C1; margin-left: 9px; }
+		.number, .secret { position: relative; width: 100%; height: 28px; }
+		.number { width: 126px; max-width: 100%; }
+		.content .number input, .content .secret input { padding-right: 34px; }
+		.unit { top: 5px; right: 10px; }
+		.withAction { width: calc(100% - 84px); }
+		#help { width: 100%; background-color: #252321; border-top: 1px solid #413E3C; }
+		#help .inner { padding: 16px 36px; }
+		#helpTitle { font-weight: 600; margin-bottom: 4px; }
+		#helpText, .hint { color: #B9B3AF; }
+		#helpTitle, #helpText, .hint { width: 100%; }
+		.hint { margin-bottom: 16px; }
+		.content button {
+			height: 28px;
+			padding: 0 10px;
+			border-radius: 4px;
+			background-color: #32302E;
+			border: 1px solid #504D4A;
+			color: #F4F4F5;
+			cursor: pointer;
+			font-size: 13px;
+			margin-left: 6px;
+		}
+		.content button:hover { background-color: #423E3A; }
+		.content button.icon { width: 28px; padding: 0; background-color: transparent; border: none; color: #C8BFBA; font-size: 17px; }
+		.content button.icon:hover { background-color: #423E3A; color: white; }
+		.content button.reveal { position: absolute; top: 0; right: 2px; }
+		.rotate { width: 78px; }
+		.listRow, .shortcutRow { min-height: 40px; padding: 6px 10px; border-bottom: 1px solid #393634; }
+		.listName, .action, .toolbarText { flex: 1; min-width: 0; }
+		.actionName { width: 100%; }
+		.actionId { font-size: 11px; }
+		.subheading { font-size: 15px; color: #F2D0C5; font-weight: 600; margin: 16px 0 8px; }
+		.shortcutBindings { width: 56%; justify-content: flex-end; flex-wrap: wrap; }
+		.content .shortcutKeyButton { min-width: 105px; font-size: 12px; }
+		.content .shortcutUnset { color: #B9B3AF; }
+		.content .shortcutCaptureActive { background-color: #49312B; border-color: #C75D48; }
+		.pluginEntry { padding: 14px; }
+		.pluginName { font-weight: 600; font-size: 15px; }
+		.pluginWebsite { color: #E7B4A5; cursor: pointer; }
+		.content #gitPluginUrl { width: calc(100% - 110px); }
+		.content .addPlugin { background-color: #B44733; border-color: #C75D48; width: 104px; }
+		@media (max-width: 950px) {
+			.sidebar { width: 204px; padding: 18px 12px; }
+			.main { width: calc(100% - 204px); }
+			.inner, #help .inner { padding: 16px; }
+		}
+		@media (max-width: 730px) {
+			.content { flex-direction: column; }
+			.sidebar { width: 100%; height: 94px; padding: 8px 12px; }
+			.title, .navItem .icon, .links { display: none; }
+			.search { margin: 0 0 6px; }
+			.nav { display: flex; width: 100%; overflow-x: auto; }
+			.navItem { width: auto; margin-top: 0; padding: 0 8px; }
+			.main { width: 100%; height: calc(100% - 94px); }
+			.settingRow { height: 68px; padding: 6px 10px; flex-direction: column; align-items: flex-start; }
+			.control, .fieldLabel { width: 100%; margin-left: 0; }
+			.fieldLabel { height: 24px; }
+			.toolbar { flex-wrap: wrap; height: auto; }
+			.toolbarText { width: 100%; flex: none; }
+			.actionId { display: none; }
+		}
+	</style>
+</head>
+<body>
+	<div class="content">
+		<div class="sidebar">
+			<div class="title"><span class="icon">&#xE429;</span><span>Settings</span></div>
+			<div class="search">
+				<input type="text" id="settingsSearch" placeholder="Search settings" onchange="filterSettings" />
+				<span class="icon">&#xE8B6;</span>
 			</div>
-			<div class="rightPanel edPanelBg">
-				<div id="projectSettingsBox" class="settingsBox">
-					<h1>Project Settings</h1>
-					{{template "section" .Project}}
+			<div class="nav">
+				<div class="navItem" id="navProject" data-page="project" data-title="Project" data-help="Changes save when you leave Settings." onclick="showPage">
+					<span class="icon">&#xE2C7;</span><span>Project</span>
 				</div>
-				<div id="editorSettingsBox" class="settingsBox">
-					<h1>Editor Settings</h1>
-					{{template "section" .Editor}}
-					<div class="webAPISettings">
-						<h2>Web API</h2>
-						<div class="inputItem">
-							<div class="inputLabel">Enabled:</div>
-							<input id="webAPIEnabled" data-path="WebAPI.Enabled" class="inputCheck" type="checkbox" {{if .WebAPI.Enabled}}checked="checked"{{end}} onchange="webAPIValueChanged" />
-						</div>
-						<div class="inputItem">
-							<div class="inputLabel">Port:</div>
-							<input id="webAPIPort" data-path="WebAPI.Port" class="input" type="number" value="{{.WebAPI.Port}}" onchange="webAPIValueChanged" />
-						</div>
-						<div class="inputItem">
-							<div class="inputLabel">API Key:</div>
-							<input id="webAPIKey" data-path="WebAPI.APIKey" class="input webAPIKeyInput" type="text" value="{{.WebAPI.APIKey}}" onchange="webAPIValueChanged" />
-							<button class="webAPIKeyButton" onclick="rotateWebAPIKey">Rotate</button>
-						</div>
-					</div>
+				{{template "links" .Project}}
+				<div class="navItem" id="navEditor" data-page="editor" data-title="Editor" data-scope="All projects" data-help="These preferences apply to all projects." onclick="showPage">
+					<span class="icon">&#xE429;</span><span>Editor</span>
 				</div>
-				<div id="workspaceSettingsBox" class="settingsBox">
-					<h1>Workspaces</h1>
-					<div class="workspaceHelp">Enable, disable, and reorder workspaces. Required workspaces always stay enabled. Disabled workspaces are not initialized and their tab is hidden. Changes apply immediately.</div>
-					{{range $i, $w := .Workspaces}}
-					<div class="workspaceRow edPanelBgDark">
-						<span class="workspaceName"><strong>{{$w.DisplayName}}</strong></span>
-						<span class="workspaceId">({{$w.ID}})</span>
-						{{if $w.IsRequired}}
-							<span class="workspaceRequired">Required</span>
-						{{else}}
-							<input type="checkbox" class="inputCheck workspaceToggle" data-idx="{{$i}}" {{if $w.Enabled}}checked="checked"{{end}} onchange="toggleWorkspaceEnabled" />
-							<span class="inputCheckLabel">Enabled</span>
-						{{end}}
-						<button class="workspaceMoveBtn" data-idx="{{$i}}" onclick="moveWorkspaceUp">^</button>
-						<button class="workspaceMoveBtn" data-idx="{{$i}}" onclick="moveWorkspaceDown">v</button>
-					</div>
-					{{end}}
+				{{template "links" .Editor}}
+				<div class="navItem" id="navWorkspaces" data-page="workspace" data-title="Workspaces" data-scope="All projects" onclick="showPage">
+					<span class="icon">&#xE871;</span><span>Workspaces</span>
 				</div>
-				<div id="keyboardSettingsBox" class="settingsBox">
-					<h1>Keyboard Shortcuts</h1>
-					<div class="shortcutToolbar">
-						<input id="shortcutSearch" class="input shortcutSearch" type="text" placeholder="Filter shortcuts" onchange="filterShortcuts" />
-						<button onclick="resetShortcuts">Reset</button>
-						<button onclick="exportShortcuts">Export</button>
-						<button onclick="importShortcuts">Import</button>
-					</div>
-					{{range $s := .Shortcuts}}
-					<div class="shortcutSection">
-						<h2>{{$s.Name}}</h2>
-						<div class="shortcutList">
-						{{range $r := $s.Rows}}
-						<div class="shortcutRow edPanelBgDark" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-search="{{$s.Name}} {{$r.Workspace}} {{$r.Label}} {{$r.Action}} {{$r.Description}}">
-							<div class="shortcutAction">
-								<div class="shortcutTitle">{{$r.Label}}</div>
-								<div class="shortcutId">{{$r.Action}}</div>
-							</div>
-							<div class="shortcutBindings">
-								{{range $b := $r.Bindings}}
-									<button class="shortcutKeyButton shortcutBindingButton" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-index="{{$b.Index}}" onclick="captureShortcut">{{$b.Chord}}</button>
-								{{else}}
-									<button class="shortcutKeyButton shortcutBindingButton shortcutUnset" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-index="-1" onclick="captureShortcut">No shortcut</button>
-								{{end}}
-								<button class="shortcutIconButton shortcutAddButton" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-index="-1" onclick="captureShortcut">+</button>
-								<button class="shortcutIconButton shortcutClearButton" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" onclick="clearShortcut">X</button>
-							</div>
-						</div>
-						{{end}}
-						</div>
-					</div>
-					{{end}}
-					<div id="shortcutNoResults" class="shortcutNoResults">No shortcuts match the filter.</div>
+				<div class="navItem" id="navShortcuts" data-page="keyboard" data-title="Keyboard shortcuts" data-scope="All projects" onclick="showPage">
+					<span class="icon">&#xE312;</span><span>Shortcuts</span>
 				</div>
-				<div id="pluginSettingsBox" class="settingsBox">
-					<h1>Plugin Settings</h1>
-					<button onclick="clickOpenPlugins">Open plugins folder</button>
-					<button onclick="recompileEditor">Recompile Editor</button>
-					<div class="pluginEntry edPanelBgDark">
-						<h1>Add Plugin from Git Repository</h1>
-					<div class="gitDownloadRow">
-						<input id="gitPluginUrl" class="gitUrlInput" type="text" 
-							   placeholder="https://github.com/username/plugin-name" />
-						<button onclick="addPluginFromGit">Add Plugin</button>
-						</div>
-						<label id="pluginDownloadStatus" class="downloadStatus">
-							Plugin will be added to go.mod during recompilation.
-						</label>
-						<div style="margin-top: px; font-size: 12px; color: #AAA;">
-							Make sure the repo is public.
-						</div>
-					</div>
-					{{range $i, $p := .Plugins}}
-					<div class="pluginEntry edPanelBgDark">
-						<h1>{{$p.Config.Name}}</h1>
-						<div>{{$p.Config.Description}}</div>
-						<div>Author: {{$p.Config.Author}}</div>
-						<div>Version: {{$p.Config.Version}}</div>
-						<div>
-							{{if $p.Config.Website}}
-							<div>
-								<a class="pluginWebsite" onclick="openPluginWebsite">{{$p.Config.Website}}</a>
-							</div>
-							{{end}}
-						</div>
-						<div>
-							<input type="checkbox" class="inputCheck" data-idx="{{$i}}" {{if $p.Config.Enabled}}checked="checked"{{end}} onchange="togglePlugin" />
-							<span class="inputCheckLabel">Enabled</span>
-						</div>
-					</div>
-					{{end}}
+				<div class="navItem" id="navPlugins" data-page="plugin" data-title="Plugins" data-scope="All projects" onclick="showPage">
+					<span class="icon">&#xE87B;</span><span>Plugins</span>
 				</div>
 			</div>
 		</div>
-	</body>
+		<div class="main">
+			<div id="settingsScroll">
+				<div class="inner">
+					<div class="toolbar">
+						<div id="pageTitle">Project</div>
+						<div id="scope">This project</div>
+					</div>
+					<div id="noResults" class="hint">No settings found. Try “camera” or “stage”.</div>
+					{{template "groups" .Project}}
+					{{template "groups" .Editor}}
+					<div class="page" id="workspaceSettingsBox">
+						<div class="hint">Choose which workspace tabs appear and in what order. Changes apply immediately.</div>
+						{{range $i, $w := .Workspaces}}
+						<div class="listRow" data-search="Workspaces {{$w.DisplayName}} {{$w.ID}}">
+							<div class="listName">{{$w.DisplayName}}</div>
+							{{if $w.IsRequired}}
+							<span class="muted">Required</span>
+							{{else}}
+							<input type="checkbox" data-idx="{{$i}}" {{if $w.Enabled}}checked{{end}} onchange="toggleWorkspaceEnabled" />
+							{{end}}
+							<button class="icon" title="Move up" data-idx="{{$i}}" onclick="moveWorkspaceUp">&#xE5CE;</button>
+							<button class="icon" title="Move down" data-idx="{{$i}}" onclick="moveWorkspaceDown">&#xE5CF;</button>
+						</div>
+						{{end}}
+					</div>
+					<div class="page" id="keyboardSettingsBox">
+						<div class="toolbar">
+							<div class="toolbarText">Shortcut profile</div>
+							<button onclick="resetShortcuts">Reset</button>
+							<button onclick="exportShortcuts">Export</button>
+							<button onclick="importShortcuts">Import</button>
+						</div>
+						{{range $s := .Shortcuts}}
+						<div class="shortcutSection">
+							<div class="subheading">{{$s.Name}}</div>
+							<div class="shortcutList">
+								{{range $r := $s.Rows}}
+								<div class="shortcutRow" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-search="{{$s.Name}} {{$r.Workspace}} {{$r.Label}} {{$r.Action}} {{$r.Description}}">
+									<div class="action">
+										<div class="actionName">{{$r.Label}}</div>
+										<div class="actionId">{{$r.Action}}</div>
+									</div>
+									<div class="shortcutBindings">
+										{{range $b := $r.Bindings}}
+										<button class="shortcutKeyButton shortcutBindingButton" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-index="{{$b.Index}}" onclick="captureShortcut">{{$b.Chord}}</button>
+										{{else}}
+										<button class="shortcutKeyButton shortcutBindingButton shortcutUnset" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-index="-1" onclick="captureShortcut">No shortcut</button>
+										{{end}}
+										<button class="icon shortcutAddButton" title="Add shortcut" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-index="-1" onclick="captureShortcut">&#xE145;</button>
+										<button class="icon shortcutClearButton" title="Clear shortcuts" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" onclick="clearShortcut">&#xE5CD;</button>
+									</div>
+								</div>
+								{{end}}
+							</div>
+						</div>
+						{{end}}
+					</div>
+					<div class="page" id="pluginSettingsBox">
+						<div class="toolbar">
+							<div class="toolbarText">Manage plugins</div>
+							<button onclick="clickOpenPlugins">Open folder</button>
+							<button onclick="recompileEditor">Recompile editor</button>
+						</div>
+						<div class="hint">Recompile the editor after enabling or disabling a plugin.</div>
+						{{range $i, $p := .Plugins}}
+						<div class="listRow pluginEntry" data-search="Plugins {{$p.Config.Name}} {{$p.Config.Author}} {{$p.Config.Description}}">
+							<div class="listName">
+								<div class="pluginName">{{$p.Config.Name}}</div>
+								<div>{{$p.Config.Description}}</div>
+								<div class="muted">{{$p.Config.Author}} · {{$p.Config.Version}}</div>
+								{{if $p.Config.Website}}<div class="pluginWebsite" onclick="openPluginWebsite">{{$p.Config.Website}}</div>{{end}}
+							</div>
+							<input id="plugin{{$i}}" type="checkbox" data-idx="{{$i}}" {{if $p.Config.Enabled}}checked{{end}} onchange="togglePlugin" />
+							<label for="plugin{{$i}}" class="state">Enabled</label>
+						</div>
+						{{end}}
+						<div class="listRow" data-search="Plugins Add from Git repository URL">
+							<div class="listName">
+								<div class="subheading">Add from Git</div>
+								<div class="toolbar">
+									<input id="gitPluginUrl" type="text" placeholder="Public repository URL" />
+									<button class="addPlugin" onclick="addPluginFromGit">Add plugin</button>
+								</div>
+								<div id="pluginDownloadStatus" class="hint">The plugin will be added to go.mod during recompilation.</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+			<div id="help">
+				<div class="inner">
+					<div id="helpTitle">Project settings</div>
+					<div id="helpText">Changes save when you leave Settings.</div>
+				</div>
+			</div>
+		</div>
+	</div>
+</body>
 </html>

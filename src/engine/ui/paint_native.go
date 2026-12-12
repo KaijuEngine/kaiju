@@ -54,6 +54,7 @@ type nativePaint struct {
 	view                         *rendering.RenderView
 	panelMaterial, glyphMaterial *rendering.Material
 	white                        *rendering.Texture
+	checkMasks                   *rendering.Texture
 }
 
 func (man *Manager) clearPaint() {
@@ -305,7 +306,10 @@ func (u *UI) queuePaintBox(man *Manager) {
 		if pd.customMaterial {
 			custom = pd.drawing.Material
 		}
-		if u.submitPanel(man, tex, &data, u.applyPaintTransform(model), custom) {
+		model = u.applyPaintTransform(model)
+		if u.IsType(ElementTypeCheckbox) && s != nil && !s.nativeHidden && custom == nil && u.ToCheckbox().paintAccent(man, &data, model) {
+			p.shaderData.SetUIPaintReplaced(true)
+		} else if u.submitPanel(man, tex, &data, model, custom) {
 			p.shaderData.SetUIPaintReplaced(true)
 		}
 	}

@@ -6,17 +6,18 @@ keywords: settings, workspace, editor, kaiju, configuration, project settings, p
 ---
 
 # Settings Workspace
-The Settings Workspace in the Kaiju Engine Editor provides a centralized interface for configuring both project-specific and editor-wide settings. It allows you to customize the behavior of the editor, set up external tools, manage plugins, and configure project properties.
+Open **Settings** in the workspace bar. Choose **Project**, **Editor**, **Workspaces**, **Shortcuts**, or **Plugins** in the sidebar. In a narrow window, the categories move above the inspector.
 
-## Accessing the Settings Workspace
-To open the Settings Workspace, click on the "Settings" workspace in the main menu bar. The workspace is divided into three main sections, accessible via the left panel: Project Settings, Editor Settings, and Plugin Settings.
+- Press **Ctrl+F** (**Cmd+F** on macOS) to search across categories by setting name, description, workspace, plugin, action ID, or key combination. Clear the search to return to the previous category.
+- Click a group header to collapse or expand its fields. Select a subsection in the sidebar to expand it and scroll to it.
+- Hover over a project or editor setting or focus its input to read the description at the bottom of the inspector.
 
 ## Project Settings
 Project Settings are specific to the current project and affect how the project is built, run, and configured.
 
 ### General Settings
 - **Name**: The display name of the project.
-- **Entry Point Stage**: The initial stage file to load when running the project.
+- Choose the **Entry point stage** by name. Select **None** to clear it. The project stores the stage ID.
 - **Archive Encryption Key**: Optional key for encrypting archived builds.
 
 ### Android Settings
@@ -28,7 +29,10 @@ Editor Settings control the behavior and appearance of the Kaiju Engine Editor i
 
 ### Display
 - **Refresh Rate**: Target frame rate for the editor (default: 60 FPS).
-- **UI Scroll Speed**: Speed of scrolling in UI elements (default: 20).
+- Enable **Use battery refresh rate** to set a separate frame rate on battery power.
+
+### Interface
+Adjust **UI scroll speed**, show or hide the viewport grid, and choose whether to show first-time tips.
 
 ### File Browser
 Kaiju opens its own file browser by default. Choose **Use System Browser…** in the browser header to open your system's picker in the current folder. Cancelling that picker returns you to Kaiju with your selection intact.
@@ -63,11 +67,20 @@ Paths to required build tools:
 - **Android NDK**: Path to Android Native Development Kit (auto-detected if possible).
 - **Java Home**: Path to Java installation (auto-detected from JAVA_HOME or common locations).
 
+### Web API
+Enable the Web API, set the port, or rotate the API key. Use the eye button to reveal or hide the key. Rotating it invalidates the previous key.
+
+## Workspaces
+Enable optional workspaces and use the arrows to reorder the workspace tabs. Required workspaces stay enabled. Changes take effect immediately.
+
+## Shortcuts
+Search for an action or key combination. Click a binding to replace it, **+** to add another, or **×** to clear the action’s shortcuts. Use **Reset**, **Export**, and **Import** to manage your shortcut profile.
+
 ## Plugin Settings
 The Plugin Settings section allows you to manage editor plugins.
 
 ### Managing Plugins
-- **Open Plugins Folder**: Button to open the plugins directory in your file browser.
+- **Open folder** opens the plugins directory in your file browser.
 - **Recompile Editor**: Button to recompile the editor with current plugin settings (only needed when plugin enable/disable state changes).
 
 ### Plugin List

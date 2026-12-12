@@ -3,42 +3,71 @@
 package integration_testing
 
 import (
+	"encoding/json"
 	"fmt"
 	"image"
 	"os"
+	"runtime"
 	"strings"
 
-	"kaijuengine.com/editor/editor_workspace/common_workspace"
+	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/editor/editor_settings"
+	"kaijuengine.com/editor/editor_workspace/settings_workspace"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup"
+	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/platform/hid"
 )
 
 func init() { tests["settings-inputs"] = testSettingsInputs }
 
 func testSettingsInputs(host *engine.Host) {
-	man := new(ui.Manager)
-	man.Init(host)
-	cache := content_database.New()
-	settings := project.Settings{Name: "Mesh Test", EntryPointStage: "af705082-bce6-4efa-aa5e-f4588f537933"}
-	fields := common_workspace.ReflectUIStructure(&cache, &settings, "", nil)
-	doc, err := markup.DocumentFromHTMLAsset(man, "editor/ui/workspace/settings_workspace.go.html",
-		map[string]any{"Project": fields, "Editor": common_workspace.DataUISection{}}, nil)
+	ed, err := newWorkspaceTestEditor(host)
 	if err != nil {
 		panic(err)
 	}
-	for _, id := range []string{"editorSettingsBox", "workspaceSettingsBox", "keyboardSettingsBox", "pluginSettingsBox"} {
-		box, _ := doc.GetElementById(id)
-		box.UI.Hide()
+	ed.actions = editor_action.NewService()
+	err = ed.actions.Register(editor_action.Definition{ID: "stage.save", Label: "Save stage", Visible: true}, func(editor_action.Context, editor_action.Request) editor_action.Result { return editor_action.Result{} }, nil)
+	if err != nil {
+		panic(err)
 	}
-	box, _ := doc.GetElementById("projectSettingsBox")
-	inputs := box.FindElementsByTag("input")
-	name, empty := inputs[0].UI.ToInput(), inputs[2].UI.ToInput()
-	empty.SetPlaceholder(settings.Name)
+	ed.project.Settings.Name = "Mesh Test"
+	ed.project.Settings.Android.RootProjectName = "MeshTest"
+
+	ed.project.Settings.EntryPointStage = "af705082-bce6-4efa-aa5e-f4588f537933"
+	ed.cache.IndexCachedContent(content_database.CachedContent{Config: content_database.ContentConfig{ID: ed.project.Settings.EntryPointStage, Type: "Stage", Name: "Main.stage"}})
+	ed.settings.BatteryRefreshRate = 30
+	ed.settings.ShowFirstTimePopups = true
+	ed.settings.ShowGrid = true
+	ed.settings.UseBatteryRefreshRate = true
+	ed.settings.WebAPI.Port = 1337
+	ed.settings.WebAPI.APIKey = "sample-test-key"
+	for _, id := range []string{"stage", "terrain", "content", "settings"} {
+		ed.settings.Workspaces = append(ed.settings.Workspaces, editor_settings.WorkspaceConfig{ID: id, Enabled: true})
+	}
+	w := new(settings_workspace.SettingsWorkspace)
+	if err := w.Initialize(ed); err != nil {
+		panic(err)
+	}
+	w.Open()
+	updateID := host.Updater.AddUpdate(w.Update)
+	doc := w.Doc
+	element := func(id string) *document.Element {
+		elm, ok := doc.GetElementById(id)
+		if !ok {
+			panic("missing " + id)
+		}
+		return elm
+	}
+	stage := element("EntryPointStage").UI.ToSelect()
+	name, empty := element("Name").UI.ToInput(), element("ArchiveEncryptionKey").UI.ToInput()
+	// Compare identical glyphs in the value and placeholder.
+	empty.SetPlaceholder(ed.project.Settings.Name)
 	// New Project also focuses its first field before CSS layout has run.
-	initialFocus := inputs[len(inputs)-1].UI.ToInput()
+	initialFocus := element("Android.ApplicationId").UI.ToInput()
 	initialFocus.Focus()
 
 	host.RunAfterFrames(12, func() {
@@ -53,7 +82,7 @@ func testSettingsInputs(host *engine.Host) {
 			field := elementBoundsRectangle(host, img.Bounds(), input.Base())
 			var ink image.Rectangle
 			for y := field.Min.Y; y < field.Max.Y; y++ {
-				for x := field.Min.X; x < field.Max.X; x++ {
+				for x := field.Min.X; x < field.Max.X-int(input.Base().Layout().Padding().Right()); x++ {
 					c := img.RGBAAt(x, y)
 					if min(c.R, c.G, c.B) > 100 {
 						ink = ink.Union(image.Rect(x, y, x+1, y+1))
@@ -71,6 +100,8 @@ func testSettingsInputs(host *engine.Host) {
 		if initialFocus.Cursor().Base().Layout().Offset().X() != initialFocus.Base().Layout().Padding().Left() {
 			panic("the initially focused field did not position its caret at the text inset")
 		}
+		empty.SetPlaceholder("No key set")
+		initialFocus.SetText("com.example.meshtest")
 		name.Focus()
 		name.SetCursorOffset(0)
 	})
@@ -93,6 +124,135 @@ func testSettingsInputs(host *engine.Host) {
 		if right < want-1 || right > want+1 || name.Label().Base().Layout().Offset().X() >= 0 {
 			panic(fmt.Errorf("long value did not scroll to the caret at the content edge: got %g, want %g", right, want))
 		}
+		name.RemoveFocus()
+		name.SetText("Mesh Test")
+		bounds := elementBoundsRectangle(host, image.Rect(0, 0, host.Window.Width(), host.Window.Height()), element("navEditor").UI)
+		host.Window.Mouse.SetPosition(float32(bounds.Min.X+32), float32(bounds.Min.Y+15), float32(host.Window.Width()), float32(host.Window.Height()))
+	})
+	host.RunAfterFrames(22, func() { host.Window.Mouse.SetDown(hid.MouseButtonLeft) })
+	host.RunAfterFrames(24, func() { host.Window.Mouse.SetUp(hid.MouseButtonLeft) })
+	snapshot := func(file string) {
+		img, err := captureScreenshotImage(host)
+		if err != nil {
+			panic(err)
+		}
+		if err = writeScreenshotImage(img, "integration_test_settings_"+file+".png"); err != nil {
+			panic(err)
+		}
+	}
+	host.RunAfterFrames(30, func() {
+		snapshot("editor")
+		if !element("RefreshRate").UI.IsActive() {
+			panic("mouse click on Editor did not switch settings")
+		}
+		element("UseBatteryRefreshRate").UI.ExecuteEvent(ui.EventTypeClick)
+		element("displayHeader").UI.ExecuteEvent(ui.EventTypeClick)
+	})
+	host.RunAfterFrames(36, func() {
+		if ed.settings.UseBatteryRefreshRate || !element("BatteryRefreshRate").UI.IsDisabled() {
+			panic("battery toggle did not disable frame rate input")
+		}
+		if element("RefreshRate").UI.IsActive() {
+			panic("display group did not collapse")
+		}
+		element("apiLink").UI.ExecuteEvent(ui.EventTypeClick)
+	})
+	host.RunAfterFrames(45, func() {
+		snapshot("api")
+		if element("settingsScroll").UIPanel.ScrollY() <= 0 {
+			panic("subsection link did not scroll")
+		}
+		if strings.Contains(element("WebAPI.APIKey").UI.ToInput().Label().Text(), ed.settings.WebAPI.APIKey) {
+			panic("API key was visible by default")
+		}
+		modifier := hid.KeyboardKeyLeftCtrl
+		if runtime.GOOS == "darwin" {
+			modifier = hid.KeyboardKeyLeftMeta
+		}
+		host.Window.Keyboard.SetKeyDown(modifier)
+		host.Window.Keyboard.SetKeyDown(hid.KeyboardKeyF)
+		host.RunAfterFrames(2, func() {
+			host.Window.Keyboard.SetKeyUp(hid.KeyboardKeyF)
+			host.Window.Keyboard.SetKeyUp(modifier)
+			search := element("settingsSearch").UI.ToInput()
+			if !search.IsFocused() {
+				panic("find shortcut did not focus search")
+			}
+			search.SetText("fly")
+		})
+	})
+	host.RunAfterFrames(54, func() {
+		snapshot("search")
+		if !element("EditorCamera.FlySpeed").UI.IsActive() || element("Name").UI.IsActive() {
+			panic("incorrect settings search results")
+		}
+		element("EditorCamera.FlySpeed").UI.ToInput().SetText("15")
+		element("settingsSearch").UI.ToInput().SetText("no-match")
+	})
+	host.RunAfterFrames(58, func() {
+		if ed.settings.EditorCamera.FlySpeed != 15 || !element("noResults").UI.IsActive() {
+			panic("search failed to edit a setting or show the empty state")
+		}
+		host.Window.Keyboard.SetKeyDownUp(hid.KeyboardKeyEscape)
+	})
+	host.RunAfterFrames(61, func() {
+		if element("noResults").UI.IsActive() || !element("EditorCamera.FlySpeed").UI.IsActive() || element("RefreshRate").UI.IsActive() {
+			panic("Escape did not restore the filtered page and collapsed groups")
+		}
+		element("navWorkspaces").UI.ExecuteEvent(ui.EventTypeClick)
+	})
+	host.RunAfterFrames(66, func() { snapshot("workspaces"); element("navShortcuts").UI.ExecuteEvent(ui.EventTypeClick) })
+	host.RunAfterFrames(70, func() { snapshot("shortcuts"); element("navPlugins").UI.ExecuteEvent(ui.EventTypeClick) })
+	host.RunAfterFrames(78, func() {
+		snapshot("plugins")
+		element("navProject").UI.ExecuteEvent(ui.EventTypeClick)
+	})
+	host.RunAfterFrames(86, func() {
+		snapshot("project")
+		if name.Label().Base().Layout().Offset().X() != name.Base().Layout().Padding().Left() {
+			panic("replacing a scrolled value after blur left the new text outside the field")
+		}
+		if stage.Name() != "Main.stage" || stage.Value() != ed.project.Settings.EntryPointStage {
+			panic("stage was not resolved from its ID")
+		}
+		stage.Base().ExecuteEvent(ui.EventTypeClick)
+	})
+	host.RunAfterFrames(94, func() {
+		if !stage.IsOpen() {
+			panic("stage list did not open")
+		}
+		snapshot("stages")
+		id := stage.Value()
+		stage.PickOption(0)
+		if ed.project.Settings.EntryPointStage != "" {
+			panic("stage selection was not cleared")
+		}
+		stage.PickOption(1)
+		if ed.project.Settings.EntryPointStage != id {
+			panic("stage picker did not store its ID")
+		}
+		host.Window.SetSize(620, 660)
+	})
+	host.RunAfterFrames(114, func() {
+		snapshot("narrow")
+		if ed.project.Settings.Android.ApplicationId != "com.example.meshtest" {
+			panic("nested project setting did not update")
+		}
+		w.Close()
+		var saved project.Settings
+		data, err := os.ReadFile(ed.projectFS.FullPath(project_file_system.ProjectConfigFile))
+		if err != nil {
+			panic(err)
+		}
+		if err = json.Unmarshal(data, &saved); err != nil || saved != ed.project.Settings {
+			panic("project settings did not round trip")
+		}
+		w.Open()
+		if stage.Value() != ed.project.Settings.EntryPointStage {
+			panic("stage changed on reopen")
+		}
+		host.Updater.RemoveUpdate(&updateID)
+		ed.cleanup()
 		os.Exit(0)
 	})
 }

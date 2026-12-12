@@ -345,6 +345,12 @@ func (input *Input) setSelect(start, end int) {
 func (input *Input) setText(text string, skipEvent bool) {
 	data := input.InputData()
 	wasValid := input.IsValid()
+	// An unfocused input has no cursor update to bring the new value
+	// back into view after editing a horizontally scrolled string.
+	if !data.isActive && data.labelShift != 0 {
+		data.labelShift = 0
+		data.label.layout.SetOffsetX(input.layout.Padding().Left())
+	}
 	data.text = input.sanitizeText(text)
 	data.label.SetText(input.displayText(data.text))
 	// Setting the select here fixes a delayed mem stomping bug with colors and text
@@ -989,7 +995,9 @@ func (input *Input) keyPressed(keyId int, keyState hid.KeyState) {
 	if input.entity.IsActive() && data.isActive {
 		if keyState == hid.KeyStateDown || keyState == hid.KeyStatePressedAndReleased {
 			if keyId == hid.KeyboardKeyEscape {
-				input.SetTextWithoutEvent(data.textOnFocus)
+				// Live bindings have already seen the edits. Notify them
+				// when Escape restores the original value as well.
+				input.SetText(data.textOnFocus)
 				input.RemoveFocus()
 				return
 			}

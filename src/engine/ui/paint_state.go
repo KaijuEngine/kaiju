@@ -22,6 +22,8 @@ type paintState struct {
 	foreground                    matrix.Color
 	hasForeground                 bool
 	checkBackground               matrix.Color
+	accent                        matrix.Color
+	hasAccent, autoAccent         bool
 	checkMaterial                 *rendering.Material
 	components                    *cssTransformComponents
 	originOffset                  matrix.Vec2
