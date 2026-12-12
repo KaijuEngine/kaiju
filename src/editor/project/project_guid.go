@@ -3,9 +3,7 @@ package project
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -59,15 +57,10 @@ func (p *Project) ChangeContentGuidChecked(from, input string, check func(Conten
 	if from == to {
 		return change, nil
 	}
-	next := pfs.AsContentPath(filepath.Join(filepath.Dir(cc.ContentPath()), to))
-	cfg := next.ToConfigPath().String()
-	for _, path := range []string{next.String(), cfg} {
-		if _, err := p.fileSystem.Lstat(path); err == nil {
-			return change, fmt.Errorf("destination already exists: %s", path)
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return change, err
-		}
+	if cc.Virtual || cc.Missing {
+		return change, fmt.Errorf("cannot change identity of %s", cc.Path)
 	}
+	manifests := map[string]db.Manifest{}
 	entries, err := p.cacheDatabase.Snapshot()
 	if err != nil {
 		return change, err
@@ -81,33 +74,29 @@ func (p *Project) ChangeContentGuidChecked(from, input string, check func(Conten
 		}
 		own := id == from
 		affected := false
-		if own || entry.Config.LinkedId == from {
-			dest := entry.Path
+		if !entry.Virtual && (own || entry.Config.LinkedId == from) {
+			dir := filepath.Dir(entry.Path)
+			m, ok := manifests[dir]
+			if !ok {
+				m, err = db.ReadManifest(&p.fileSystem, dir)
+				if err != nil {
+					return change, err
+				}
+			}
+			key := filepath.Base(entry.Path)
+			cfg := m.Files[key]
+			if cfg.ID != id {
+				return change, fmt.Errorf("manifest changed: %s", entry.Path)
+			}
 			if own {
-				dest = cfg
+				cfg.ID = to
 			}
-			edit := guidFile{path: entry.Path, dest: dest}
-			if entry.Config.LinkedId == from {
-				data, err := p.fileSystem.ReadFile(entry.Path)
-				if err != nil {
-					return change, err
-				}
-				var fields map[string]json.RawMessage
-				if err = json.Unmarshal(data, &fields); err != nil {
-					return change, err
-				}
-				if fields == nil {
-					return change, fmt.Errorf("invalid configuration: %s", entry.Path)
-				}
-				fields["LinkedId"], _ = json.Marshal(to)
-				edit.original = data
-				edit.data, err = json.Marshal(fields)
-				if err != nil {
-					return change, err
-				}
-				affected = true
+			if cfg.LinkedId == from {
+				cfg.LinkedId = to
 			}
-			files = append(files, edit)
+			m.Files[key] = cfg
+			manifests[dir] = m
+			affected = true
 		}
 		edit, blocked, err := p.guidReferenceEdit(entry, change)
 		if err != nil {
@@ -116,18 +105,27 @@ func (p *Project) ChangeContentGuidChecked(from, input string, check func(Conten
 		if blocked {
 			blockers = append(blockers, fmt.Sprintf("%s (%s, unsupported reference)", entry.ContentPath(), entry.Config.Type))
 		}
-		if own || edit.data != nil {
-			edit.path = entry.ContentPath()
-			edit.dest = edit.path
-			if own {
-				edit.dest = next.String()
-			}
+		if edit.data != nil {
+			edit.path = entry.Path
+			edit.dest = entry.Path
 			files = append(files, edit)
 			affected = true
 		}
 		if affected && !own {
 			change.Affected = append(change.Affected, id)
 		}
+	}
+	for dir, m := range manifests {
+		path := db.ManifestPath(dir)
+		before, err := p.fileSystem.ReadFile(path)
+		if err != nil {
+			return change, err
+		}
+		data, err := json.MarshalIndent(m, "", "  ")
+		if err != nil {
+			return change, err
+		}
+		files = append(files, guidFile{path: path, dest: path, original: before, data: append(data, 10)})
 	}
 	err = p.findReferencesCode(from, func(ref ContentReference) { blockers = append(blockers, ref.Id+" (source code)") })
 	if err != nil {
@@ -156,7 +154,7 @@ func (p *Project) ChangeContentGuidChecked(from, input string, check func(Conten
 			return change, err
 		}
 	}
-	err = commitGuidFiles(&p.fileSystem, files, func() error { return p.cacheDatabase.CommitGuid(from, cfg) })
+	err = commitGuidFiles(&p.fileSystem, files, func() error { return p.cacheDatabase.CommitGuid(from, to) })
 	if err == nil && settings != p.Settings {
 		p.Settings = settings
 	}

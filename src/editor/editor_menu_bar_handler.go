@@ -50,6 +50,12 @@ func (ed *Editor) Build(buildMode project.GameBuildMode) {
 		go ed.project.CompileGame(buildMode)
 		// goroutine
 		go func() {
+			if buildMode == project.GameBuildModeDebug {
+				if err := ed.project.PackageDebug(); err != nil {
+					slog.Error("writing debug content index", "error", err)
+				}
+				return
+			}
 			if err := ed.project.Package(ed.host.AssetDatabase()); err != nil {
 				slog.Error("failed to package project", "error", err)
 			}
@@ -67,6 +73,7 @@ func (ed *Editor) BuildAndRun(buildMode project.GameBuildMode) {
 		}
 		wg := sync.WaitGroup{}
 		wg.Add(2)
+		var packageErr error
 		// goroutine
 		go func() {
 			defer wg.Done()
@@ -79,16 +86,23 @@ func (ed *Editor) BuildAndRun(buildMode project.GameBuildMode) {
 			// the packaged content archive, but we still need to write any
 			// generated files like the starting stage id
 			if buildMode == project.GameBuildModeDebug {
-				ed.project.PackageDebug()
+				if err := ed.project.PackageDebug(); err != nil {
+					slog.Error("writing debug content index", "error", err)
+					packageErr = err
+				}
 			} else {
 				if err := ed.project.Package(ed.host.AssetDatabase()); err != nil {
 					slog.Error("failed to package project", "error", err)
+					packageErr = err
 				}
 			}
 		}()
 		// goroutine
 		go func() {
 			wg.Wait()
+			if packageErr != nil {
+				return
+			}
 			ed.project.Run()
 		}()
 	})
@@ -100,6 +114,10 @@ func (ed *Editor) BuildAndRunCurrentStage() {
 			return
 		}
 		stageId := ed.stageView.Manager().StageId()
+		if err := ed.project.PackageDebug(); err != nil {
+			slog.Error("writing debug content index", "error", err)
+			return
+		}
 		wg := sync.WaitGroup{}
 		wg.Add(1)
 		// goroutine

@@ -16,7 +16,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"weak"
 
 	"kaijuengine.com/editor/editor_events"
@@ -108,6 +107,10 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 		"editor/ui/workspace/content_workspace.go.html", w.pageData, map[string]func(*document.Element){
 			"inputFilter":         w.inputFilter,
 			"tagFilter":           w.tagFilter,
+			"chooseFolder":        w.chooseFolder,
+			"parentFolder":        w.parentFolder,
+			"newFolder":           w.newFolder,
+			"folderSettings":      w.folderSettings,
 			"clickImport":         w.clickImport,
 			"toggleListView":      w.toggleListView,
 			"clickFilter":         w.clickFilter,
@@ -156,6 +159,8 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 
 	edEvts := w.editor.Events()
 	edEvts.OnContentAdded.Add(w.addContent)
+	edEvts.OnContentRefreshed.Add(w.refreshContent)
+	edEvts.OnContentRemoved.Add(w.removeContentView)
 	edEvts.OnFocusContent.Add(w.focusContent)
 	edEvts.OnContentPreviewGenerated.Add(w.contentPreviewGenerated)
 	edEvts.OnNewTagAdded.Add(w.handleOnNewTagAdded)
@@ -256,44 +261,30 @@ func ImportPaths(paths []string, pfs *project_file_system.FileSystem, cache *con
 			importPaths = klib.AppendUnique(importPaths, paths[i])
 			continue
 		}
-		if err = filepath.WalkDir(paths[i], func(path string, d os.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				slog.Warn("failed while walking dropped folder", "path", path, "error", walkErr)
-				return nil
+		files, err := cache.AddFolder(pfs, paths[i])
+		if err != nil {
+			slog.Error("adding Content folder", "path", paths[i], "error", err)
+			continue
+		}
+		importPaths = append(importPaths, files...)
+	}
+	for i := range importPaths {
+		res, err := content_database.Import(importPaths[i], pfs, cache, "")
+		if err != nil {
+			slog.Error("failed to import content", "path", importPaths[i], "error", err)
+			continue
+		}
+		for j := range res {
+			var addDependencies func(target *content_database.ImportResult)
+			addDependencies = func(target *content_database.ImportResult) {
+				index = klib.AppendUnique(index, target.Id)
+				for k := range target.Dependencies {
+					addDependencies(&target.Dependencies[k])
+				}
 			}
-			if d.IsDir() {
-				return nil
-			}
-			importPaths = klib.AppendUnique(importPaths, path)
-			return nil
-		}); err != nil {
-			slog.Warn("failed to walk dropped folder", "path", paths[i], "error", err)
+			addDependencies(&res[j])
 		}
 	}
-	wg := sync.WaitGroup{}
-	wg.Add(len(importPaths))
-	for i := range importPaths {
-		// goroutine
-		go func() {
-			defer wg.Done()
-			res, err := content_database.Import(importPaths[i], pfs, cache, "")
-			if err != nil {
-				slog.Error("failed to import content", "path", importPaths[i], "error", err)
-				return
-			}
-			for j := range res {
-				var addDependencies func(target *content_database.ImportResult)
-				addDependencies = func(target *content_database.ImportResult) {
-					index = klib.AppendUnique(index, target.Id)
-					for k := range target.Dependencies {
-						addDependencies(&target.Dependencies[k])
-					}
-				}
-				addDependencies(&res[j])
-			}
-		}()
-	}
-	wg.Wait()
 	if len(index) == 0 {
 		slog.Warn("paths did not produce importable content", "paths", paths)
 	}
@@ -345,8 +336,12 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 		cpys[i].SetAttribute("data-type", strings.ToLower(cc.Config.Type))
 		cpys[i].SetAttribute("data-expanded", "false")
 		lbl := cpys[i].Children[1].InnerLabel()
-		lbl.SetText(cc.Config.Name)
-		w.loadEntryImage(cpys[i], cc)
+		if cc.Missing {
+			lbl.SetText("Missing · " + cc.Config.Name)
+		} else {
+			lbl.SetText(cc.Config.Name)
+			w.loadEntryImage(cpys[i], cc)
+		}
 		tex, err := w.Host.TextureCache().TextureWithPriority(
 			fmt.Sprintf("editor/textures/icons/%s.png", cc.Config.Type),
 			textures.TextureFilterLinear, rendering.TextureUploadPriorityHigh)
@@ -367,7 +362,13 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 	}
 	w.Doc.ApplyStyles()
 	w.runFilter()
-	w.editor.ContentPreviewer().GeneratePreviews(ids)
+	previewIDs := make([]string, 0, len(ccAll))
+	for _, cc := range ccAll {
+		if !cc.Missing {
+			previewIDs = append(previewIDs, cc.Id())
+		}
+	}
+	w.editor.ContentPreviewer().GeneratePreviews(previewIDs)
 }
 
 func (w *ContentWorkspace) focusContent(id string) {
@@ -624,6 +625,9 @@ func (w *ContentWorkspace) showRightPanel() {
 		w.Doc.RemoveElement(w.info.tagList.Children[i])
 	}
 	w.info.nameInput.UI.ToInput().SetText(cc.Config.Name)
+	if path, ok := w.Doc.GetElementById("sourcePath"); ok {
+		path.InnerLabel().SetText(cc.Path)
+	}
 	cpys := w.Doc.DuplicateElementRepeat(w.info.entryTagTemplate, len(cc.Config.Tags))
 	idx := 0
 	for tag := range cc.Config.Tags {
@@ -723,14 +727,14 @@ func (w *ContentWorkspace) submitName(e *document.Element) {
 	}
 	ids := w.selectedIds()
 	for _, id := range ids {
-		cc, err := w.cache.Rename(id, name, w.pfs)
+		_, err := w.cache.Rename(id, name, w.pfs)
 		if err != nil {
+			slog.Warn("renaming Content", "id", id, "error", err)
 			continue
 		}
-		for i := range w.selectedContent {
-			w.selectedContent[i].Children[1].InnerLabel().SetText(name)
+		if entry, ok := w.Doc.GetElementById(id); ok {
+			entry.Children[1].InnerLabel().SetText(name)
 		}
-		w.cache.IndexCachedContent(cc)
 		w.editor.Events().OnContentRenamed.Execute(id)
 	}
 }
@@ -758,10 +762,28 @@ func (w *ContentWorkspace) clickReimport(*document.Element) {
 
 func (w *ContentWorkspace) clickDelete(*document.Element) {
 	defer tracing.NewRegion("ContentWorkspace.clickDelete").End()
+	description := "Delete the selected source files from disk? This also removes their Content identities."
+	for _, id := range w.selectedIds() {
+		cc, err := w.cache.Read(id)
+		if err != nil {
+			continue
+		}
+		if cc.Virtual {
+			slog.Warn("Embedded content belongs to its source file", "path", cc.Path)
+			return
+		}
+		refs, err := w.editor.Project().FindReferences(id)
+		if err != nil {
+			slog.Error("checking Content references", "error", err)
+			return
+		}
+		if len(refs) > 0 {
+			description += fmt.Sprintf("\n%s is used by %d references.", cc.Path, len(refs))
+		}
+	}
 	w.UiMan.DisableUpdate()
 	confirm_prompt.Show(w.Host, confirm_prompt.Config{
-		Title:       "Delete content",
-		Description: "Are you sure you wish to delete the selected content?",
+		Title: "Delete content", Description: description,
 		ConfirmText: "Yes",
 		CancelText:  "Cancel",
 		OnConfirm: func() {
@@ -773,6 +795,9 @@ func (w *ContentWorkspace) clickDelete(*document.Element) {
 }
 
 func (w *ContentWorkspace) removeContentView(id []string) {
+	if len(w.selectedContent) > 0 {
+		w.clearSelection()
+	}
 	defer tracing.NewRegion("ContentWorkspace.removeContentView").End()
 	for i := range id {
 		if elm, ok := w.Doc.GetElementById(id[i]); ok {
@@ -803,10 +828,6 @@ func (w *ContentWorkspace) completeDeleteOfSelectedContent() {
 		w.rightBody.UI.Hide()
 		w.tooltip.Hide()
 	}
-	for i := range w.selectedContent {
-		w.Doc.RemoveElementWithoutApplyStyles(w.selectedContent[i])
-	}
-	w.Doc.ApplyStyles()
 	w.selectedContent = klib.WipeSlice(w.selectedContent)
 }
 
@@ -837,6 +858,12 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 		},
 	}
 	if cc, err := w.cache.Read(id); err == nil {
+		if !cc.Virtual {
+			options = append(options, context_menu.ContextMenuOption{Label: "Expose to Go...", Call: func() { w.exportContent(cc) }})
+			if cc.Missing {
+				options = append(options, context_menu.ContextMenuOption{Label: "Relink missing file...", Call: func() { w.relink(cc) }})
+			}
+		}
 		isEditableText := cc.Config.Type == (content_database.Html{}).TypeName() ||
 			cc.Config.Type == (content_database.Css{}).TypeName()
 		if cc.Config.Type == (content_database.TableOfContents{}).TypeName() {
@@ -1001,6 +1028,10 @@ func (w *ContentWorkspace) runFilter() {
 		e := entries[i]
 		id := w.contentEntryId(e)
 		if id == "entryTemplate" {
+			continue
+		}
+		if cc, err := w.cache.Read(id); err == nil && !strings.HasPrefix(cc.Path, w.cache.Destination()+"/") {
+			e.UI.Hide()
 			continue
 		}
 		hide := ShouldHideContent(id, w.typeFiltersDisable, w.tagFiltersDisable, w.cache)
@@ -1185,20 +1216,8 @@ func (w *ContentWorkspace) openInExplorer(cc content_database.CachedContent) {
 }
 
 func (w *ContentWorkspace) contentSourcePath(cc content_database.CachedContent) (string, bool) {
-	path := w.pfs.FullPath(cc.ContentPath())
-	if _, err := w.pfs.Stat(cc.ContentPath()); err == nil {
-		return path, true
-	}
-	if _, err := os.Stat(path); err == nil {
-		return path, true
-	}
-	if cc.Config.SrcPath != "" {
-		if _, err := w.pfs.Stat(cc.Config.SrcPath); err == nil {
-			return w.pfs.FullPath(cc.Config.SrcPath), true
-		}
-		if _, err := os.Stat(cc.Config.SrcPath); err == nil {
-			return cc.Config.SrcPath, true
-		}
+	if w.pfs.FileExists(cc.Path) {
+		return w.pfs.FullPath(cc.Path), true
 	}
 	return "", false
 }
@@ -1404,6 +1423,9 @@ func (w *ContentWorkspace) deleteAllContentWithTag(tag string) {
 	hasOtherTags := []content_database.CachedContent{}
 	for i := range contents {
 		cc := contents[i]
+		if cc.Virtual || !cc.Config.Tags.Contains(tag) {
+			continue
+		}
 		if len(cc.Config.Tags) == 1 {
 			onlyThisTag = append(onlyThisTag, cc)
 		} else {
@@ -1411,6 +1433,9 @@ func (w *ContentWorkspace) deleteAllContentWithTag(tag string) {
 		}
 	}
 	total := len(onlyThisTag) + len(hasOtherTags)
+	if total == 0 {
+		return
+	}
 	desc := fmt.Sprintf("This will permanently delete %d content files that are tagged with '%s'.\n\nThis action cannot be undone.", total, tag)
 	w.UiMan.DisableUpdate()
 	confirm_prompt.Show(w.Host, confirm_prompt.Config{
@@ -1463,7 +1488,6 @@ func (w *ContentWorkspace) performMultiContentDelete(contents []content_database
 		w.editor.Events().OnContentRemoved.Execute([]string{id})
 		w.editor.ContentPreviewer().DeletePreviewImage(id)
 	}
-	w.removeContentView(ids)
 	if len(w.selectedContent) > 0 {
 		w.clearSelection()
 	}

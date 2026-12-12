@@ -9,7 +9,6 @@ package render_graph_workspace
 import (
 	"errors"
 	"log/slog"
-	"os"
 	"strings"
 
 	"kaijuengine.com/editor/editor_overlay/content_selector"
@@ -220,14 +219,14 @@ func (w *RenderGraphWorkspace) saveExistingRenderGraphContent(data []byte) bool 
 		return w.saveNewRenderGraphContent(data)
 	}
 	if cc.Config.Name != w.currentName {
-		if _, err = cache.Rename(w.currentGraphID, w.currentName, pfs); err != nil {
+		if cc, err = cache.Rename(w.currentGraphID, w.currentName, pfs); err != nil {
 			slog.Error("failed to rename render graph while saving", "id", w.currentGraphID, "error", err)
 			w.setRenderGraphStatus("Save failed")
 			return false
 		}
 		w.ed.Events().OnContentRenamed.Execute(w.currentGraphID)
 	}
-	if err = pfs.WriteFile(cc.ContentPath(), data, os.ModePerm); err != nil {
+	if err = cache.WriteDocument(pfs, cc.Id(), data); err != nil {
 		slog.Error("failed to write render graph", "id", w.currentGraphID, "path", cc.ContentPath(), "error", err)
 		w.setRenderGraphStatus("Save failed")
 		return false

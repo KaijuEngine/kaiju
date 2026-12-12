@@ -15,7 +15,6 @@ import (
 	"kaijuengine.com/editor/editor_workspace/content_workspace"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
-	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
@@ -57,7 +56,7 @@ func testContentGuid(host *engine.Host) {
 		}
 	}
 	fs := ed.ProjectFileSystem()
-	for _, path := range []string{"database/config/texture", "database/content/texture", "database/config/stage", "database/content/stage", "database/stock", "src"} {
+	for _, path := range []string{"Content", "database/stock", "src"} {
 		must(fs.MkdirAll(path, 0755))
 	}
 	must(ed.project.Settings.Save(fs))
@@ -67,7 +66,7 @@ func testContentGuid(host *engine.Host) {
 	imported, err := content_database.Import(fixture, fs, ed.Cache(), "")
 	must(err)
 	id := imported[0].Id
-	const next = "changed.png"
+	const next = "changed"
 	manager := ed.StageView().Manager()
 	must(manager.SetStageId("test", ed.Cache()))
 	entity := manager.AddEntity("test", matrix.Vec3Zero())
@@ -219,7 +218,7 @@ func testContentGuid(host *engine.Host) {
 			}
 			updated.UI.ExecuteEvent(ui.EventTypeClick)
 			must(manager.SaveStage(ed.Cache(), fs))
-			data, err := fs.ReadFile(project_file_system.StagePath(manager.StageId()).String())
+			data, err := fs.ReadFile(ed.Cache().SourcePath(manager.StageId()))
 			must(err)
 			if bytes.Contains(data, []byte(id)) || !bytes.Contains(data, []byte(next)) {
 				fail("saving reintroduced stale ID")

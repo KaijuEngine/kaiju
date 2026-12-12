@@ -9,7 +9,6 @@ package content_workspace
 import (
 	"fmt"
 	"log/slog"
-	"os"
 	"strings"
 
 	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
@@ -126,7 +125,7 @@ func (w *ContentWorkspace) loadTableOfContents(id string) (table_of_contents.Tab
 		slog.Error("failed to find the table of contents in cache", "id", id, "error", err)
 		return table_of_contents.TableOfContents{}, false
 	}
-	path := content_database.ToContentPath(cc.Path)
+	path := cc.ContentPath()
 	data, err := w.pfs.ReadFile(path)
 	if err != nil {
 		slog.Error("failed to read the table of contents file", "path", path, "error", err)
@@ -185,24 +184,13 @@ func (w *ContentWorkspace) showTableOfContents(id string) {
 }
 
 func (w *ContentWorkspace) saveTableOfContents(id string, toc table_of_contents.TableOfContents) {
-	cc, err := w.cache.Read(id)
-	if err != nil {
-		slog.Error("failed to read the cached content for table of contents", "id", id, "error", err)
-		return
-	}
-	path := content_database.ToContentPath(cc.Path)
 	data, err := toc.Serialize()
 	if err != nil {
 		slog.Error("failed to serialize the table of contents to file", "id", id, "error", err)
 		return
 	}
-	if s, err := os.Stat(w.pfs.FullPath(path)); err == nil {
-		if err = w.pfs.WriteFile(path, data, s.Mode()); err != nil {
-			slog.Error("failed to write the table of contents file", "id", id, "error", err)
-			return
-		}
-	} else {
-		slog.Error("failed to locate the table of contents file in the database", "id", id)
+	if err = w.cache.WriteDocument(w.pfs, id, data); err != nil {
+		slog.Error("saving table of contents", "id", id, "error", err)
 		return
 	}
 	slog.Info("updated the table of contents file", "id", id)

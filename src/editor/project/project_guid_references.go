@@ -27,7 +27,7 @@ func (p *Project) guidReferenceEdit(cc db.CachedContent, change ContentGuidChang
 		}
 	}
 	switch cc.Config.Type {
-	case "Texture", "Music", "Sound", "Font", "Spv", "ShaderPipeline":
+	case "Texture", "Music", "Sound", "Font", "Spv":
 		return edit, false, nil
 	}
 	data, err := p.fileSystem.ReadFile(cc.ContentPath())
@@ -41,7 +41,7 @@ func (p *Project) guidReferenceEdit(cc db.CachedContent, change ContentGuidChang
 	switch cc.Config.Type {
 	case "Html", "Css":
 		out = change.rewriteMarkup(data, cc.Config.Type == "Html")
-	case "Stage", "Template", "Shader", "Material", "TableOfContents":
+	case "Stage", "Template", "Shader", "Material", "TableOfContents", "ShaderPipeline", "RenderPass":
 		var root map[string]any
 		dec := json.NewDecoder(bytes.NewReader(data))
 		dec.UseNumber()
@@ -112,6 +112,9 @@ func objects(v any, visit func(map[string]any)) {
 }
 
 func (w *guidFields) visit(root map[string]any, kind string, own bool) {
+	if own {
+		w.fields(root, "ContentID")
+	}
 	switch kind {
 	case "Stage":
 		if own {

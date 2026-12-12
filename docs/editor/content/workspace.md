@@ -2,115 +2,122 @@
 title: Content Workspace | Kaiju Engine Editor
 ---
 
-# Content Workspace
-The Content Workspace is a core component of the Kaiju Engine Editor that allows developers to manage, organize, and preview project assets and content. It provides a user-friendly interface for importing, filtering, tagging, and manipulating various types of content such as textures, models, audio files, shaders, and more.
+# Content workspace
 
-## Overview
-The Content Workspace features a three-panel layout designed for efficient content management:
+Save a file anywhere under your project's `Content/` directory. Kaiju discovers
+supported files when the project opens and checks for changes while the editor
+is running. Allow a couple of seconds for external saves to settle. You can
+keep a model, its textures, and a stage together in one folder.
 
-### Left Panel: Filters and Import
-- **Content Search**: A text input field for searching content by name.
-- **Import Content**: Button to open a file browser for importing new assets into the project.
-- **List View Toggle**: Switch between grid and list view modes for content display.
-- **Type Filters**: Buttons to filter content by type (e.g., Texture, Model, Audio).
-- **Tag Filters**: Dynamic list of tags for filtering content by user-defined tags.
+```text
+Content/
+  .kaiju.json
+  Characters/
+    .kaiju.json
+    Knight/
+      .kaiju.json
+      Knight.glb
+      Knight_mat.material
+      Armor.png
+  Town.stage
+```
 
-### Center Panel: Content List
-- Displays imported content in a scrollable grid or list.
-- Each entry shows a preview image, name, and type icon.
-- Supports single and multi-selection of content items.
-- Right-click context menu for additional actions.
+**Commit the source files and all the `.kaiju.json` manifests.** The separate
+`.kaiju/` directory at the project root holds disposable indexes, previews and
+converted files. Close the editor before clearing it. Reopen the project to
+rebuild before launching a debug game from an IDE.
 
-### Right Panel: Content Details
-- **Name Editor**: Input field to rename selected content.
-- **Tags Management**: 
-  - List of current tags with remove buttons.
-  - Input field to add new tags with auto-completion hints.
-- **Audio Player** (for audio content): Play/pause controls, time display, and seek slider.
-- **Action Buttons**:
-  - **Open in Editor**: Launch the appropriate editor for the content type.
-  - **Reload**: Reimport the content from its source file.
-  - **Delete**: Remove the content from the project.
+This layout is a breaking change. Create a new project for it. There is no
+converter for projects with the former paired content and configuration folders.
 
-## Key Features
+## Work with files
 
-### Importing Content
-1. Click the "Import content..." button in the left panel.
-2. Select one or more files from the file browser.
-3. The editor will process the files, create appropriate configurations, and add them to the content database.
-4. Imported content appears in the center panel and is ready for use in the project.
+- The folder button on the left selects an existing directory. The view includes
+  its descendants. **Up one folder** and **New folder** change where new
+  documents are saved.
+- **Add files** and drag and drop bring external files into the selected folder.
+  Kaiju leaves the external originals alone. Edit the project files from then on.
+  Save directly into Content to avoid an external copy. For glTF, keep the
+  relative paths to buffers and textures intact. Drop the containing directory
+  when a model has several companion files.
+- Select a tile to see its source path. Changing its name renames the file.
+  **Delete** removes the actual source from disk. **Find references** shows
+  where the selected ID appears. A path written literally in game code needs
+  updating when that path changes.
+- The stage browser and the Content workspace support searches such as
+  `folder:Characters type:Texture tag:pixel`. Use `missing:true` in Content
+  to review unresolved entries. An importer error can also mark a file missing.
+  Check the editor log for the failed path.
+- Expand a mesh to select individual submeshes. Embedded images belong to the
+  model and reappear when it is processed. Generated editable materials are
+  ordinary project files. Saving edits to a raw height map creates a separate
+  editable terrain so painted layers survive a cache rebuild.
 
-Supported content types include:
-- Textures (images)
-- 3D Models
-- Audio files (music and sound effects)
-- Shaders
-- Fonts
-- And more...
+## Folder settings
 
-### Filtering and Searching
-- **Text Search**: Type in the search box to filter by content name (case-insensitive partial matches).
-- **Type Filtering**: Click type buttons to show/hide content of specific types.
-- **Tag Filtering**: Click tag buttons to filter content by tags.
-- Filters can be combined for precise content discovery.
+Select a folder and choose **Folder settings**. Enter a filter followed by
+optional comma-separated tags, for example `Nearest, pixel, characters`.
+Choose `Inherit` to use the parent's filter, or `Linear` to override it.
+Parent tags accumulate. The closest explicit texture filter wins, and a
+per-file filter in the manifest has priority over all folder settings.
 
-### Content Selection
-- Click content entries to select them (single selection).
-- Hold Ctrl/Cmd to add/remove from selection (multi-selection).
-- Selected content shows in the right panel for editing.
+A manifest might look like this, with IDs shortened for clarity.
 
-### Editing Content Properties
-- **Renaming**: Edit the name in the right panel's input field.
-- **Tagging**: 
-  - Add tags by typing in the "Add new tag..." field.
-  - Auto-completion suggests existing tags.
-  - Remove tags by clicking the X button next to each tag.
+```json
+{
+  "id": "folder-2",
+  "defaults": {
+    "tags": ["pixel"],
+    "filter": "Nearest"
+  },
+  "files": {
+    "Armor.png": {
+      "id": "armor-5",
+      "filter": "Linear",
+      "export": "KnightArmor"
+    }
+  }
+}
+```
 
-### Audio Content Playback
-For audio content (music and sound effects):
-- Audio player appears in the right panel when audio content is selected.
-- Play/Stop button to control playback.
-- Time display shows current position and total duration.
-- Seek slider to jump to different parts of the audio.
+Kaiju assigns IDs automatically. Leave them unchanged when editing defaults.
+A folder can be moved with its manifest even when every file inside was
+edited. A copied folder gets fresh IDs if Kaiju can establish which directory
+was the original. Copied documents can still reference the original content.
+If two manifests claim the same identity and the original is unknown, resolve
+the conflict before reopening. Keep the original manifest and move the copy's
+manifest outside Content to let Kaiju rebuild its identities. Restore any
+desired overrides manually.
 
-### Table of Contents
-The Content Workspace supports creating and managing "Table of Contents" for organizing related content:
+## Reference Content from Go
 
-- Select multiple content items.
-- Use context menu or keyboard shortcut to create a new Table of Contents.
-- Tables of Contents are special content types that group related assets.
-- View and edit Table of Contents contents through the overlay interface.
+Right-click a file and choose **Expose to Go**. Enter an exported identifier
+such as `KnightArmor`. Kaiju generates constants in
+`src/gamecontent/content_gen.go`. Import `game/gamecontent` in a default project.
 
-### Deleting Content
-- Select content to delete.
-- Click the "Delete" button in the right panel.
-- Confirm deletion in the prompt (note: this may affect references in the project).
+```go
+texture, err := host.TextureCache().Texture(
+    gamecontent.KnightArmor, textures.TextureFilterLinear,
+)
+```
 
-## Technical Details
+The identifier stays the same when the file moves. You can also pass an exact
+path such as `Characters/Knight/Armor.png`. Use forward slashes and match case.
+Release packaging follows the entry stage, exported IDs, literal references
+in game source and dependencies. Expose content selected dynamically at runtime
+so it is included even when the path is assembled in code.
 
-### Content Database
-All content is managed through the Content Database system:
-- **Import Process**: Files are processed and converted to engine-compatible formats.
-- **Caching**: Content metadata is cached for fast access.
-- **Dependencies**: The system tracks content relationships and dependencies.
-- **Reimporting**: Source files can be reimported to update content.
+## Recover missing files
 
-### File Structure
-Imported content creates several files:
-- **Config File**: JSON configuration with metadata, tags, and settings.
-- **Content File**: Processed asset data in engine format.
-- **Source Link**: Reference to original source file for reimporting.
+Prefer moving whole folders with their manifests. For individual moves Kaiju
+can use the ID embedded in its own documents, a unique unchanged file hash,
+or a live filesystem identity. Local history disappears when the cache is
+cleared. Two indistinguishable copies cannot establish identity.
 
-### Integration with Editor
-The Content Workspace integrates with other editor systems:
-- **Asset Database**: Provides content to the runtime engine.
-- **Scene Editor**: Content can be dragged into scenes.
-- **Property Editors**: Content references appear in component properties.
-- **Build System**: Content is included in project builds.
-
-## Best Practices
-1. **Organize with Tags**: Use consistent tagging to categorize content.
-2. **Use Descriptive Names**: Give content meaningful names for easy identification.
-3. **Regular Cleanup**: Remove unused content to keep the project tidy.
-4. **Version Control**: Commit content changes along with source files.
-5. **Backup Sources**: Keep original source files safe for reimporting.
+For an unresolved move, right-click the missing tile and choose **Relink
+missing file**. Review the suggested path or enter a path under Content.
+Suggestions can use a staged Git rename, visual similarity and nearby linked
+files. Git is optional. Kaiju does not stage or commit files. Relinking assigns
+the missing ID to the chosen file and discards its temporary identity. Choose
+an unreferenced replacement of the same type. The editor refreshes after the
+manifest changes.

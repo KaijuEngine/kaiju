@@ -691,70 +691,10 @@ func meshFastGLTFWriteProcessed(
 	if err != nil {
 		return err
 	}
-	return fs.WriteFile(path, out, os.ModePerm)
+	return atomicWrite(fs, path, out)
 }
 
-func meshFastGLTFFinalizeImport(
-	data meshFastGLTFPostProcData,
-	res *ImportResult,
-	fs *project_file_system.FileSystem,
-	cache *Cache,
-	linkedId string,
-) ([]byte, error) {
-	cc, err := cache.Read(res.Id)
-	if err != nil {
-		return nil, err
-	}
-	meshFastGLTFImportEmbeddedTextures(&data, res, fs, cache, linkedId)
-	textureURIs := make(map[string]map[string]string, len(data.submeshes))
-	for i := range data.submeshes {
-		uris := meshTextureURIs(data.submeshes[i].Textures, res, fs, cache, cc.Config.SrcPath)
-		if len(uris) > 0 {
-			textureURIs[data.submeshes[i].Key] = uris
-		}
-	}
-	matchTexture := func(srcPath string) rendering.MaterialTextureData {
-		if depId := meshTextureDependencyId(srcPath, res, fs, cache, cc.Config.SrcPath); depId != "" {
-			return rendering.MaterialTextureData{Texture: depId, Filter: "Linear"}
-		}
-		return rendering.MaterialTextureData{}
-	}
-	materialCache := newMeshMaterialSignatureCache()
-	materials, err := meshFastGLTFMaterials(data, nil, res, fs, cache, linkedId, cc.Config.Name, matchTexture, materialCache)
-	if err != nil {
-		return nil, err
-	}
-	for i := range data.submeshes {
-		data.submeshes[i].Material = materials[data.submeshes[i].Key]
-	}
-	imageURIs := meshFastGLTFTextureImageURIs(data, textureURIs, res, fs, cache, cc.Config.SrcPath)
-	out, err := meshFastGLTFProcessedData(data, imageURIs, materials)
-	if err != nil {
-		return nil, err
-	}
-	cc.Config.Mesh = &MeshConfig{Submeshes: meshFastGLTFConfigSubmeshes(data.submeshes, materials, nil)}
-	if err := WriteConfig(cc.Path, cc.Config, fs); err != nil {
-		return nil, err
-	}
-	cache.IndexCachedContent(cc)
-	return out, nil
-}
-
-func meshFastGLTFPostImportProcessing(
-	data meshFastGLTFPostProcData,
-	res *ImportResult,
-	fs *project_file_system.FileSystem,
-	cache *Cache,
-	linkedId string,
-) error {
-	out, err := meshFastGLTFFinalizeImport(data, res, fs, cache, linkedId)
-	if err != nil {
-		return err
-	}
-	return fs.WriteFile(res.ContentPath().String(), out, os.ModePerm)
-}
-
-func meshFastGLTFPostReimportProcessing(
+func writeGLTFProduct(
 	data meshFastGLTFPostProcData,
 	res *ImportResult,
 	fs *project_file_system.FileSystem,
@@ -768,16 +708,18 @@ func meshFastGLTFPostReimportProcessing(
 		return err
 	}
 	meshFastGLTFPreserveSubmeshKeys(data.submeshes, cc.Config.Mesh)
-	res.Dependencies = meshLinkedTextureDependencies(res.Id, cache)
+	if err := meshFastGLTFImportEmbeddedTextures(&data, res, fs, cache); err != nil {
+		return err
+	}
 	textureURIs := make(map[string]map[string]string, len(data.submeshes))
 	for i := range data.submeshes {
-		uris := meshTextureURIs(data.submeshes[i].Textures, res, fs, cache, cc.Config.SrcPath)
+		uris := meshTextureURIs(data.submeshes[i].Textures, res, fs, cache, cc.Path)
 		if len(uris) > 0 {
 			textureURIs[data.submeshes[i].Key] = uris
 		}
 	}
 	matchTexture := func(srcPath string) rendering.MaterialTextureData {
-		if depId := meshTextureDependencyId(srcPath, res, fs, cache, cc.Config.SrcPath); depId != "" {
+		if depId := meshTextureDependencyId(srcPath, res, fs, cache, cc.Path); depId != "" {
 			return rendering.MaterialTextureData{Texture: depId, Filter: "Linear"}
 		}
 		return rendering.MaterialTextureData{}
@@ -790,7 +732,7 @@ func meshFastGLTFPostReimportProcessing(
 	for i := range data.submeshes {
 		data.submeshes[i].Material = materials[data.submeshes[i].Key]
 	}
-	imageURIs := meshFastGLTFTextureImageURIs(data, textureURIs, res, fs, cache, cc.Config.SrcPath)
+	imageURIs := meshFastGLTFTextureImageURIs(data, textureURIs, res, fs, cache, cc.Path)
 	if err := meshFastGLTFWriteProcessed(data, res.ContentPath().String(), fs, imageURIs, materials); err != nil {
 		return err
 	}
@@ -807,28 +749,14 @@ func meshFastGLTFImportEmbeddedTextures(
 	res *ImportResult,
 	fs *project_file_system.FileSystem,
 	cache *Cache,
-	linkedId string,
-) {
-	texKeyToDepId := make(map[string]string, len(data.textureBytes))
-	for texKey, textureData := range data.textureBytes {
-		ext := meshEmbeddedTextureExtension(textureData)
-		tf, err := os.CreateTemp("", "*-kaiju-texture"+ext)
+) error {
+	texKeyToDepId := map[string]string{}
+	for key, raw := range data.textureBytes {
+		id, err := embeddedTexture(key, raw, res, fs, cache)
 		if err != nil {
-			continue
+			return err
 		}
-		if _, err := tf.Write(textureData); err != nil {
-			tf.Close()
-			os.Remove(tf.Name())
-			continue
-		}
-		tf.Close()
-		texRes, err := Import(tf.Name(), fs, cache, linkedId)
-		os.Remove(tf.Name())
-		if err != nil || len(texRes) == 0 {
-			continue
-		}
-		res.Dependencies = append(res.Dependencies, texRes[0])
-		texKeyToDepId[texKey] = texRes[0].Id
+		texKeyToDepId[key] = id
 	}
 	for i := range data.submeshes {
 		for slot, texKey := range data.submeshes[i].Textures {
@@ -848,6 +776,7 @@ func meshFastGLTFImportEmbeddedTextures(
 			data.imageSources[imageIndex] = source
 		}
 	}
+	return nil
 }
 
 func meshFastGLTFMaterials(
@@ -1037,15 +966,7 @@ func meshFastTextureURI(
 	if depId == "" {
 		return ""
 	}
-	uri, err := filepath.Rel(filepath.Dir(res.ContentPath().String()),
-		project_file_system.AsContentPath(filepath.Join(
-			project_file_system.ContentFolder,
-			project_file_system.ContentTextureFolder,
-			depId)).String())
-	if err != nil {
-		return ""
-	}
-	return filepath.ToSlash(uri)
+	return depId
 }
 
 func meshFastEncodeGLB(doc map[string]any, bin []byte) ([]byte, error) {

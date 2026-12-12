@@ -17,25 +17,14 @@ func init() { addCategory(Material{}) }
 // extension. A material is a conglomeration of a specific render pass, a
 // specific shader pipeline, and a set of specific shaders.
 type Material struct{}
-type MaterialConfig struct{}
 
 // See the documentation for the interface [ContentCategory] to learn more about
 // the following functions
 
-func (Material) Path() string       { return project_file_system.ContentMaterialFolder }
 func (Material) TypeName() string   { return "Material" }
 func (Material) ExtNames() []string { return []string{".material"} }
 
 func (Material) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error) {
 	defer tracing.NewRegion("Material.Import").End()
 	return pathToTextData(src)
-}
-
-func (c Material) Reimport(id string, cache *Cache, fs *project_file_system.FileSystem) (ProcessedImport, error) {
-	defer tracing.NewRegion("Material.Reimport").End()
-	return reimportByNameMatching(c, id, cache, fs)
-}
-
-func (Material) PostImportProcessing(proc ProcessedImport, res *ImportResult, fs *project_file_system.FileSystem, cache *Cache, linkedId string) error {
-	return nil
 }

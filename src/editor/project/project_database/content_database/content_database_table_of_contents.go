@@ -26,22 +26,12 @@ type TableOfContents struct{}
 // See the documentation for the interface [ContentCategory] to learn more about
 // the following functions
 
-func (TableOfContents) Path() string       { return project_file_system.ContentTableOfContentsFolder }
 func (TableOfContents) TypeName() string   { return "TableOfContents" }
 func (TableOfContents) ExtNames() []string { return []string{".toc"} }
 
 func (TableOfContents) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error) {
 	defer tracing.NewRegion("TableOfContents.Import").End()
 	return pathToTextData(src)
-}
-
-func (c TableOfContents) Reimport(id string, cache *Cache, fs *project_file_system.FileSystem) (ProcessedImport, error) {
-	defer tracing.NewRegion("TableOfContents.Reimport").End()
-	return reimportByNameMatching(c, id, cache, fs)
-}
-
-func (TableOfContents) PostImportProcessing(proc ProcessedImport, res *ImportResult, fs *project_file_system.FileSystem, cache *Cache, linkedId string) error {
-	return nil
 }
 
 func (TableOfContents) ArchiveSerializer(_ content_archive.FileReader, rawData []byte) ([]byte, error) {

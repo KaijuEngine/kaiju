@@ -10,12 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"os"
-	"path/filepath"
 
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/project/project_database/content_database"
-	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
@@ -85,8 +82,7 @@ func (win *ShaderDesigner) pipelineSave(e *document.Element) {
 		return
 	}
 	if win.pipeline.id != "" {
-		err = win.ed.ProjectFileSystem().WriteFile(filepath.Join(project_file_system.ContentFolder,
-			project_file_system.ContentShaderPipelineFolder, win.pipeline.id), res, os.ModePerm)
+		err = win.ed.Cache().WriteDocument(win.ed.ProjectFileSystem(), win.pipeline.id, res)
 	} else {
 		ids := content_database.ImportRaw(win.shader.Name, res, content_database.ShaderPipeline{}, win.ed.ProjectFileSystem(), win.ed.Cache())
 		if len(ids) > 0 {

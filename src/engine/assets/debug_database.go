@@ -7,42 +7,38 @@
 package assets
 
 import (
-	"io/fs"
+	"encoding/json"
 	"os"
 	"path/filepath"
 
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
-type DebugContentDatabase struct{}
+type DebugContentDatabase struct{ paths map[string]string }
 
 func (DebugContentDatabase) Cache(key string, data []byte) { /* No caching planned*/ }
 func (DebugContentDatabase) CacheRemove(key string)        { /* No caching planned*/ }
 func (DebugContentDatabase) CacheClear()                   { /* No caching planned*/ }
 func (DebugContentDatabase) Close()                        {}
 
-var cachedKeys = map[string]string{}
+func NewDebugContentDatabase() (Database, error) {
+	raw, err := os.ReadFile(".kaiju/debug/paths.json")
+	if err != nil {
+		return nil, err
+	}
+	d := DebugContentDatabase{}
+	err = json.Unmarshal(raw, &d.paths)
+	return d, err
+}
 
-func findDebugDatabaseFile(key string) string {
-	if path, ok := cachedKeys[key]; ok {
+func (e DebugContentDatabase) findDebugDatabaseFile(key string) string {
+	if path := e.paths[filepath.ToSlash(key)]; filepath.IsLocal(path) {
 		return path
 	}
-	finalPath := ""
-	paths := []string{"database/stock", "database/content", "database/debug"}
-	for i := 0; i < len(paths) && finalPath == ""; i++ {
-		filepath.Walk(paths[i], func(path string, info fs.FileInfo, err error) error {
-			name := info.Name()
-			cachedKeys[name] = path
-			if finalPath != "" {
-				return err
-			}
-			if name == key {
-				finalPath = path
-			}
-			return err
-		})
+	if filepath.IsLocal(key) && key == filepath.Base(key) {
+		return filepath.Join("database/stock", key)
 	}
-	return finalPath
+	return ""
 }
 
 func (e DebugContentDatabase) Read(key string) ([]byte, error) {
@@ -50,7 +46,7 @@ func (e DebugContentDatabase) Read(key string) ([]byte, error) {
 	if filepath.IsAbs(key) {
 		return os.ReadFile(key[1:])
 	}
-	return os.ReadFile(findDebugDatabaseFile(key))
+	return os.ReadFile(e.findDebugDatabaseFile(key))
 }
 
 func (e DebugContentDatabase) ReadText(key string) (string, error) {
@@ -64,8 +60,12 @@ func (e DebugContentDatabase) Exists(key string) bool {
 	if filepath.IsAbs(key) {
 		return assetFileExists(key)
 	}
-	_, err := os.Stat(findDebugDatabaseFile(key))
+	_, err := os.Stat(e.findDebugDatabaseFile(key))
 	return err == nil
 }
 
 func (DebugContentDatabase) PostWindowCreate(PostWindowCreateHandle) error { return nil }
+
+func (d DebugContentDatabase) ContentFilter(key string) string {
+	return d.paths["#filter/"+filepath.ToSlash(key)]
+}

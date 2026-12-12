@@ -74,6 +74,7 @@ func (t *TextureCache) SetUploadBudget(budget TextureUploadBudget) {
 }
 
 func (t *TextureCache) Find(textureKey string, filter textures.Filter) (*Texture, bool) {
+	filter = t.contentFilter(textureKey, filter)
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
 	texture, ok := t.textures[filter][textureKey]
@@ -84,6 +85,7 @@ func (t *TextureCache) Find(textureKey string, filter textures.Filter) (*Texture
 // available, falling back to the cache's asset database. This allows generated
 // textures such as terrain atlases to consume content before its GPU upload.
 func (t *TextureCache) TexturePixels(textureKey string, filter textures.Filter) (textures.TextureData, error) {
+	filter = t.contentFilter(textureKey, filter)
 	textureKey = selectKey(textureKey)
 	t.mutex.Lock()
 	if texture, ok := t.textures[filter][textureKey]; ok && texture.pendingData != nil {
@@ -100,6 +102,7 @@ func (t *TextureCache) Texture(textureKey string, filter textures.Filter) (*Text
 }
 
 func (t *TextureCache) TextureWithPriority(textureKey string, filter textures.Filter, priority TextureUploadPriority) (*Texture, error) {
+	filter = t.contentFilter(textureKey, filter)
 	defer tracing.NewRegion("TextureCache.Texture").End()
 	textureKey = selectKey(textureKey)
 	t.mutex.Lock()
@@ -145,6 +148,7 @@ func (t *TextureCache) TextureWithPriority(textureKey string, filter textures.Fi
 // ReloadTexture forces a reload of the texture data for the given texture key and filter, bypassing the cache.
 // And invalidates the cached decoded data to ensure the next load will read fresh data from the asset database.
 func (t *TextureCache) ReloadTexture(textureKey string, filter textures.Filter) error {
+	filter = t.contentFilter(textureKey, filter)
 	t.mutex.Lock()
 	texture, ok := t.textures[filter][textureKey]
 	if !ok {
@@ -277,6 +281,7 @@ func (t *TextureCache) InsertImageTextureWithPriority(key string, imageData []by
 // still-queued upload for the texture is dropped so an evicted texture is
 // never uploaded after removal.
 func (t *TextureCache) ForceRemoveTexture(key string, filter textures.Filter) {
+	filter = t.contentFilter(key, filter)
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
 	texture, ok := t.textures[filter][key]
@@ -419,4 +424,16 @@ func textureUploadBudgetExceeded(budget TextureUploadBudget, selected int, bytes
 		return true
 	}
 	return false
+}
+
+func (t *TextureCache) contentFilter(key string, filter textures.Filter) textures.Filter {
+	if db, ok := t.assetDatabase.(interface{ ContentFilter(string) string }); ok {
+		switch db.ContentFilter(key) {
+		case "Nearest":
+			return textures.TextureFilterNearest
+		case "Linear":
+			return textures.TextureFilterLinear
+		}
+	}
+	return filter
 }

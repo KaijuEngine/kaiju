@@ -28,6 +28,11 @@ func (w *WorkspaceUIData) SetupUIData(cdb *content_database.Cache) []string {
 	ids := make([]string, 0, len(list))
 	for i := range list {
 		ids = append(ids, list[i].Id())
+		for tag := range list[i].Defaults.Tags {
+			if !list[i].Config.Tags.Contains(tag) {
+				w.Tags[tag]++
+			}
+		}
 		for tag := range list[i].Config.Tags {
 			w.Tags[tag]++
 		}

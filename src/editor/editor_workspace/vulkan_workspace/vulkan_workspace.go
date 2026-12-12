@@ -17,7 +17,6 @@ import (
 	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
-	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -130,7 +129,7 @@ func (w *VulkanWorkspace) OpenSpec(id string) {
 		return
 	}
 	w.designer.ChangeWindowState(shader_designer.StateNone)
-	data, err := w.ed.ProjectFileSystem().ReadFile(content_database.ToContentPath(cc.Path))
+	data, err := w.ed.ProjectFileSystem().ReadFile(cc.ContentPath())
 	if err != nil {
 		slog.Error("failed to read the "+cc.Config.Type+" content", "id", id, "error", err)
 		return
@@ -189,33 +188,8 @@ func (w *VulkanWorkspace) Update(deltaTime float64) {
 func (w *VulkanWorkspace) readExisting() []VulkanWorkspaceUIDataFile {
 	defer tracing.NewRegion("VulkanWorkspace.readExisting").End()
 	out := []VulkanWorkspaceUIDataFile{}
-	fs := w.ed.ProjectFileSystem()
-	paths := map[string]string{
-		".material":       project_file_system.ContentFolder + "/" + project_file_system.ContentMaterialFolder,
-		".shader":         project_file_system.ContentFolder + "/" + project_file_system.ContentShaderFolder,
-		".shaderpipeline": project_file_system.ContentFolder + "/" + project_file_system.ContentShaderPipelineFolder,
-		".renderpass":     project_file_system.ContentFolder + "/" + project_file_system.ContentRenderPassFolder,
-	}
-	cache := w.ed.Cache()
-	for _, v := range paths {
-		dir, err := fs.ReadDir(v)
-		if err != nil {
-			continue
-		}
-		for j := range dir {
-			if dir[j].IsDir() {
-				continue
-			}
-			cc, err := cache.Read(dir[j].Name())
-			if err != nil {
-				continue
-			}
-			out = append(out, VulkanWorkspaceUIDataFile{
-				Id:   cc.Id(),
-				Name: cc.Config.Name,
-				Type: cc.Config.Type,
-			})
-		}
+	for _, cc := range w.ed.Cache().TypeFilter([]string{"Material", "Shader", "ShaderPipeline", "RenderPass"}) {
+		out = append(out, VulkanWorkspaceUIDataFile{Id: cc.Id(), Name: cc.Config.Name, Type: cc.Config.Type})
 	}
 	return out
 }

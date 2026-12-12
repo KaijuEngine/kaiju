@@ -173,12 +173,12 @@ func (w *RenderGraphWorkspace) upsertRawContent(id, name string, data []byte, ca
 		cc, err := cache.Read(id)
 		if err == nil && cc.Config.Type == cat.TypeName() {
 			if cc.Config.Name != name {
-				if _, err = cache.Rename(id, name, pfs); err != nil {
+				if cc, err = cache.Rename(id, name, pfs); err != nil {
 					return "", err
 				}
 				w.ed.Events().OnContentRenamed.Execute(id)
 			}
-			if err = pfs.WriteFile(cc.ContentPath(), data, os.ModePerm); err != nil {
+			if err = cache.WriteDocument(pfs, cc.Id(), data); err != nil {
 				return "", err
 			}
 			w.ed.Events().OnContentChangesSaved.Execute(id)
@@ -210,7 +210,7 @@ func (w *RenderGraphWorkspace) persistRenderGraphDocument() error {
 	if err != nil {
 		return err
 	}
-	if err = pfs.WriteFile(cc.ContentPath(), data, os.ModePerm); err != nil {
+	if err = cache.WriteDocument(pfs, cc.Id(), data); err != nil {
 		return err
 	}
 	w.ed.Events().OnContentChangesSaved.Execute(w.currentGraphID)

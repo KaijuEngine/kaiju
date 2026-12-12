@@ -22,20 +22,10 @@ type Css struct{}
 // See the documentation for the interface [ContentCategory] to learn more about
 // the following functions
 
-func (Css) Path() string       { return project_file_system.ContentCssFolder }
 func (Css) TypeName() string   { return "Css" }
 func (Css) ExtNames() []string { return []string{".css"} }
 
 func (Css) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error) {
 	defer tracing.NewRegion("Css.Import").End()
 	return pathToTextData(src)
-}
-
-func (c Css) Reimport(id string, cache *Cache, fs *project_file_system.FileSystem) (ProcessedImport, error) {
-	defer tracing.NewRegion("Css.Reimport").End()
-	return reimportByNameMatching(c, id, cache, fs)
-}
-
-func (Css) PostImportProcessing(proc ProcessedImport, res *ImportResult, fs *project_file_system.FileSystem, cache *Cache, linkedId string) error {
-	return nil
 }

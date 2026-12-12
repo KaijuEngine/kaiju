@@ -169,6 +169,9 @@ func (p *Project) Open(path string) error {
 
 func (p *Project) commonInit() {
 	p.initializeCustomSerializers()
+	if err := p.PackageDebug(); err != nil {
+		slog.Warn("writing initial debug index", "error", err)
+	}
 }
 
 // Name will return the name that has been set for this project. If the name is
@@ -266,29 +269,20 @@ func (p *Project) packagePath() string {
 	return filepath.Join(p.fileSystem.FullPath(project_file_system.ProjectBuildFolder), "game.dat")
 }
 
-func (p *Project) PackageDebug() {
-	files := []content_archive.SourceContent{
-		{
-			Key:     stages.EntryPointAssetKey,
-			RawData: []byte(p.Settings.EntryPointStage),
-		},
-	}
-	for i := range files {
-		path := filepath.Join(project_file_system.DebugFolder, files[i].Key)
-		p.fileSystem.WriteFile(path, files[i].RawData, os.ModePerm)
-	}
+func (p *Project) PackageDebug() error {
+	return p.cacheDatabase.WriteDebugIndex(&p.fileSystem, stages.EntryPointAssetKey, p.Settings.EntryPointStage)
 }
 
 func (p *Project) Package(reader content_archive.FileReader) error {
 	defer tracing.NewRegion("Project.Package").End()
 	outPath := p.packagePath()
-	// TODO:  Needs to use a reference graph to determine all of the content
-	// needed rather than just dumping all content in here
-	list := p.cacheDatabase.List()
-	allReferencedContent := p.FindAllReferencedContentFromCache(list)
+	allReferencedContent, err := p.packageContent()
+	if err != nil {
+		return err
+	}
 	files := make([]content_archive.SourceContent, 0, len(allReferencedContent))
 	for i := range allReferencedContent {
-		relPath := content_database.ToContentPath(allReferencedContent[i].Path)
+		relPath := allReferencedContent[i].ContentPath()
 		sc := content_archive.SourceContent{
 			Key:      allReferencedContent[i].Id(),
 			FullPath: filepath.Join(p.fileSystem.FullPath(relPath)),
@@ -298,6 +292,21 @@ func (p *Project) Package(reader content_archive.FileReader) error {
 		}
 		files = append(files, sc)
 	}
+	aliases := map[string]string{}
+	for _, cc := range allReferencedContent {
+		if cc.Filter() != "" {
+			aliases["#filter/"+cc.Id()] = cc.Filter()
+		}
+		if !cc.Virtual {
+			aliases[cc.Path] = cc.Id()
+			aliases[strings.TrimPrefix(cc.Path, "Content/")] = cc.Id()
+		}
+	}
+	aliasData, err := json.Marshal(aliases)
+	if err != nil {
+		return err
+	}
+	files = append(files, content_archive.SourceContent{Key: ".content-paths", RawData: aliasData})
 	stock, err := p.fileSystem.ReadDir(project_file_system.StockFolder)
 	if err != nil {
 		return err
@@ -323,13 +332,6 @@ func (p *Project) Package(reader content_archive.FileReader) error {
 		slog.Error("failed to package game content", "error", err)
 	} else {
 		slog.Info("successfully packaged game content", "path", outPath)
-	}
-	// Find any explicitly set keys and add them to the debug folder
-	for i := range files {
-		if len(files[i].RawData) > 0 {
-			path := filepath.Join(project_file_system.DebugFolder, files[i].Key)
-			p.fileSystem.WriteFile(path, files[i].RawData, os.ModePerm)
-		}
 	}
 	return err
 }
@@ -485,14 +487,9 @@ func (p *Project) ensureBuiltInEntityDataBindings() {
 }
 
 func (p *Project) TryUpgrade() error {
-	oldVersion := p.Settings.EditorVersion
+
 	if err := p.fileSystem.TryUpgrade(); err != nil {
 		return err
-	}
-	if oldVersion < meshGLBContentEditorVersion {
-		if err := p.upgradeMeshContentToGLB(); err != nil {
-			return err
-		}
 	}
 	p.writeProjectTitle()
 	return nil
@@ -509,7 +506,7 @@ func (p *Project) ExportAsTemplate(path, name string) error {
 	}
 	err := filesystem.Zip(p.fileSystem.FullPath(""), fullPath,
 		[]string{"database/project.json"},
-		[]string{"build", "kaiju"},
+		[]string{"build", "kaiju", ".kaiju"},
 		[]string{".exe"})
 	if err != nil {
 		slog.Info("Failed to create template project", "path", fullPath, "error", err)

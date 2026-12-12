@@ -7,10 +7,10 @@
 package content_database
 
 import (
+	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"log/slog"
+
 	"os"
 	"path/filepath"
 	"slices"
@@ -51,10 +51,8 @@ type MeshSubmeshConfig struct {
 // See the documentation for the interface [ContentCategory] to learn more about
 // the following functions
 
-func (Mesh) Path() string                { return project_file_system.ContentMeshFolder }
-func (Mesh) TypeName() string            { return "Mesh" }
-func (Mesh) ExtNames() []string          { return []string{".glb", ".gltf", ".obj", ".fbx"} }
-func (Mesh) StoredExtName(string) string { return ".glb" }
+func (Mesh) TypeName() string   { return "Mesh" }
+func (Mesh) ExtNames() []string { return []string{".glb", ".gltf", ".obj", ".fbx"} }
 
 type meshImportPostProcData struct {
 	set          kaiju_mesh.KaijuMeshSet
@@ -67,69 +65,9 @@ func serializeKaijuMeshSet(set kaiju_mesh.KaijuMeshSet) ([]byte, error) {
 	return set.Serialize()
 }
 
-func EnsureMeshBVHInBackground(km kaiju_mesh.KaijuMesh, path string, fs *project_file_system.FileSystem, id string) {
-	// Mesh BVHs are generated cheaply from local bounds at runtime now.
-}
-
-func SaveMeshBVHInBackground(km kaiju_mesh.KaijuMesh, path string, fs *project_file_system.FileSystem, id string) {
-	// Mesh BVHs are generated cheaply from local bounds at runtime now.
-}
-
-func writeMeshBVH(km kaiju_mesh.KaijuMesh, path string, fs *project_file_system.FileSystem, id string) {
-	fs.Lock(path)
-	defer fs.Unlock(path)
-	data, readErr := fs.ReadFile(path)
-	if readErr == nil && kaiju_mesh.IsGLB(data) {
-		if set, err := kaiju_mesh.DeserializeSet(data); err == nil && len(set.Meshes) > 0 {
-			ref := kaiju_mesh.ParseMeshRef(id)
-			if ref.Key == "" {
-				ref.Key = km.Key
-			}
-			for i := range set.Meshes {
-				if ref.Key == "" || set.Meshes[i].Key == ref.Key {
-					set.Meshes[i].BVH = km.BVH
-					serialized, err := set.Serialize()
-					if err != nil {
-						slog.Error("failed to serialize the mesh-set BVH", "id", id, "error", err)
-						return
-					}
-					if err = fs.WriteFile(path, serialized, os.ModePerm); err != nil {
-						slog.Error("failed to write the mesh-set BVH", "id", id, "path", path, "error", err)
-					}
-					return
-				}
-			}
-		}
-	}
-	data, err := km.Serialize()
-	if err != nil {
-		slog.Error("failed to serialize the mesh BVH", "id", id, "error", err)
-		return
-	}
-	if err = fs.WriteFile(path, data, os.ModePerm); err != nil {
-		slog.Error("failed to write the mesh BVH", "id", id, "path", path, "error", err)
-	}
-}
-
-func writeMeshTextureURIs(km kaiju_mesh.KaijuMesh, path string, fs *project_file_system.FileSystem, textureURIs map[string]string) error {
-	data, err := km.SerializeWithOptions(kaiju_mesh.SerializeOptions{TextureURIs: textureURIs})
-	if err != nil {
-		return err
-	}
-	return fs.WriteFile(path, data, os.ModePerm)
-}
-
-func writeMeshSetTextureURIs(set kaiju_mesh.KaijuMeshSet, path string, fs *project_file_system.FileSystem, textureURIs map[string]map[string]string) error {
-	data, err := set.SerializeWithOptions(kaiju_mesh.SerializeOptions{MeshTextureURIs: textureURIs})
-	if err != nil {
-		return err
-	}
-	return fs.WriteFile(path, data, os.ModePerm)
-}
-
 func (Mesh) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error) {
 	defer tracing.NewRegion("Mesh.Import").End()
-	ext := filepath.Ext(src)
+	ext := strings.ToLower(filepath.Ext(src))
 	p := ProcessedImport{}
 	var res load_result.Result
 	switch ext {
@@ -216,188 +154,6 @@ func meshNodeIndex(res load_result.Result, node *load_result.Node) int {
 		}
 	}
 	return -1
-}
-
-func (c Mesh) Reimport(id string, cache *Cache, fs *project_file_system.FileSystem) (ProcessedImport, error) {
-	defer tracing.NewRegion("Mesh.Reimport").End()
-	path, err := contentIdToSrcPath(id, cache, fs)
-	if err != nil {
-		return ProcessedImport{}, err
-	}
-	proc, err := c.Import(path, fs)
-	if err != nil {
-		return ProcessedImport{}, err
-	}
-	cc, err := cache.Read(id)
-	if err != nil {
-		return ProcessedImport{}, err
-	}
-	for i := range proc.Variants {
-		if proc.Variants[i].Name == cc.Config.SrcName {
-			return ProcessedImport{
-				Variants:        []ImportVariant{proc.Variants[i]},
-				postProcessData: proc.postProcessData,
-			}, nil
-		}
-	}
-	data, ok := proc.postProcessData.(meshImportPostProcData)
-	if !ok {
-		if fastData, fastOK := proc.postProcessData.(meshFastGLTFPostProcData); fastOK && len(proc.Variants) > 0 {
-			return ProcessedImport{
-				Variants:        []ImportVariant{proc.Variants[0]},
-				postProcessData: fastData,
-			}, nil
-		}
-		return ProcessedImport{}, ReimportMeshMissingError{
-			Path: path,
-			Name: cc.Config.SrcName,
-		}
-	}
-	baseName := fileNameNoExt(path)
-	for i := range data.set.Meshes {
-		if legacySplitMeshVariantName(baseName, data.set.Meshes[i].Name) != cc.Config.SrcName &&
-			data.set.Meshes[i].Key != cc.Config.SrcName {
-			continue
-		}
-		single := kaiju_mesh.KaijuMeshSet{
-			Name:   data.set.Name,
-			Meshes: []kaiju_mesh.KaijuMesh{data.set.Meshes[i]},
-		}
-		serialized, err := serializeKaijuMeshSet(single)
-		if err != nil {
-			return ProcessedImport{}, err
-		}
-		return ProcessedImport{
-			Variants: []ImportVariant{{
-				Name: cc.Config.SrcName,
-				Data: serialized,
-			}},
-			postProcessData: meshImportPostProcData{
-				set:          single,
-				textureBytes: data.textureBytes,
-			},
-		}, nil
-	}
-	return ProcessedImport{}, ReimportMeshMissingError{
-		Path: path,
-		Name: cc.Config.SrcName,
-	}
-}
-
-func legacySplitMeshVariantName(baseName, meshName string) string {
-	parts := strings.Split(meshName, "/")
-	return fmt.Sprintf("%s-%s", baseName, parts[len(parts)-1])
-}
-
-func (Mesh) PostImportProcessing(proc ProcessedImport, res *ImportResult, fs *project_file_system.FileSystem, cache *Cache, linkedId string) error {
-	defer tracing.NewRegion("Mesh.PostImportProcessing").End()
-	if data, ok := proc.postProcessData.(meshFastGLTFPostProcData); ok {
-		return meshFastGLTFPostImportProcessing(data, res, fs, cache, linkedId)
-	}
-	data := proc.postProcessData.(meshImportPostProcData)
-	cc, err := cache.Read(res.Id)
-	if err != nil {
-		return err
-	}
-	texKeyToDepId := make(map[string]string)
-	texKeyToData := make(map[string][]byte)
-	for i := range data.meshes {
-		for texType, texKey := range data.meshes[i].Textures {
-			if strings.HasPrefix(texKey, "embedded_") {
-				if _, ok := texKeyToData[texKey]; !ok {
-					texKeyToData[texKey] = data.textureBytes[texKey]
-				}
-				data.meshes[i].Textures[texType] = texKey
-			}
-		}
-	}
-	for texKey, data := range texKeyToData {
-		ext := meshEmbeddedTextureExtension(data)
-		tf, err := os.CreateTemp("", "*-kaiju-texture"+ext)
-		if err != nil {
-			continue
-		}
-		if _, err := tf.Write(data); err != nil {
-			tf.Close()
-			os.Remove(tf.Name())
-			continue
-		}
-		tf.Close()
-		texRes, err := Import(tf.Name(), fs, cache, linkedId)
-		if err != nil {
-			os.Remove(tf.Name())
-			continue
-		}
-		res.Dependencies = append(res.Dependencies, texRes[0])
-		texKeyToDepId[texKey] = texRes[0].Id
-		os.Remove(tf.Name())
-	}
-	for i := range data.meshes {
-		for texType, texKey := range data.meshes[i].Textures {
-			if depId, ok := texKeyToDepId[texKey]; ok {
-				data.meshes[i].Textures[texType] = depId
-			} else if strings.HasPrefix(texKey, "embedded_") {
-				data.meshes[i].Textures[texType] = ""
-			}
-		}
-	}
-	textureURIs := make(map[string]map[string]string, len(data.set.Meshes))
-	for i := range data.set.Meshes {
-		if i >= len(data.meshes) {
-			continue
-		}
-		uris := meshTextureURIs(data.meshes[i].Textures, res, fs, cache, cc.Config.SrcPath)
-		data.set.Meshes[i].Textures = cloneTextureMap(uris)
-		if len(uris) > 0 {
-			textureURIs[data.set.Meshes[i].Key] = uris
-		}
-	}
-	matchTexture := func(srcPath string) rendering.MaterialTextureData {
-		if depId := meshTextureDependencyId(srcPath, res, fs, cache, cc.Config.SrcPath); depId != "" {
-			return rendering.MaterialTextureData{Texture: depId, Filter: "Linear"}
-		}
-		return rendering.MaterialTextureData{}
-	}
-	materialCache := newMeshMaterialSignatureCache()
-	materials := make(map[string]string, len(data.set.Meshes))
-	for i := range data.set.Meshes {
-		if i >= len(data.meshes) {
-			continue
-		}
-		mat := meshMaterialData(data.meshes[i].Textures, meshImportIsAnimated(data, i), matchTexture)
-		matName := meshImportMaterialName(cc.Config.Name, len(data.set.Meshes), data.set.Meshes[i].Name)
-		matId, err := importOrFindMeshMaterial(mat, matName, res, fs, cache, linkedId, materialCache)
-		if err != nil {
-			return err
-		}
-		materials[data.set.Meshes[i].Key] = matId
-		data.set.Meshes[i].Material = matId
-	}
-	if err := writeMeshSetTextureURIs(data.set, res.ContentPath().String(), fs, textureURIs); err != nil {
-		slog.Error("failed to write mesh GLB texture and material references", "id", res.Id, "error", err)
-	}
-	cc.Config.Mesh = &MeshConfig{Submeshes: meshConfigSubmeshes(data.set, materials, nil)}
-	if err := WriteConfig(cc.Path, cc.Config, fs); err != nil {
-		return err
-	}
-	cache.IndexCachedContent(cc)
-	return nil
-}
-
-func (Mesh) PreWriteImportProcessing(proc ProcessedImport, res *ImportResult, fs *project_file_system.FileSystem, cache *Cache, linkedId string) (bool, error) {
-	defer tracing.NewRegion("Mesh.PreWriteImportProcessing").End()
-	data, ok := proc.postProcessData.(meshFastGLTFPostProcData)
-	if !ok {
-		return false, nil
-	}
-	out, err := meshFastGLTFFinalizeImport(data, res, fs, cache, linkedId)
-	if err != nil {
-		return true, err
-	}
-	if len(proc.Variants) > 0 {
-		proc.Variants[0].Data = out
-	}
-	return true, nil
 }
 
 func meshMaterialData(textures map[string]string, isAnimated bool, matchTexture func(string) rendering.MaterialTextureData) rendering.MaterialData {
@@ -525,32 +281,31 @@ func importOrFindMeshMaterial(mat rendering.MaterialData, name string, res *Impo
 	if id := materialCache.bySignature[signature]; id != "" {
 		return id, nil
 	}
-	f, err := os.CreateTemp("", "*-kaiju-mat.material")
+	parent, err := cache.Read(res.Id)
 	if err != nil {
 		return "", err
 	}
-	tempPath := f.Name()
-	defer os.Remove(tempPath)
-	if err = json.NewEncoder(f).Encode(mat); err != nil {
-		f.Close()
+	raw, err := json.MarshalIndent(mat, "", "  ")
+	if err != nil {
 		return "", err
 	}
-	if err = f.Close(); err != nil {
+	matID := newID()
+	raw, err = documentBytes("Material", matID, raw)
+	if err != nil {
 		return "", err
 	}
-	matRes, err := Import(tempPath, fs, cache, linkedId)
+	path, err := createSource(fs, filepath.ToSlash(filepath.Dir(parent.Path)), name, ".material", raw)
+	if err != nil {
+		return "", err
+	}
+	if err := WriteConfig(path, ContentConfig{ID: matID, LinkedId: linkedId}, fs); err != nil {
+		return "", err
+	}
+	matRes, err := Import(fs.FullPath(path), fs, cache, linkedId)
 	if err != nil {
 		return "", err
 	}
 	res.Dependencies = append(res.Dependencies, matRes[0])
-	ccMat, err := cache.Read(matRes[0].Id)
-	if err != nil {
-		return "", err
-	}
-	_, err = cache.Rename(ccMat.Id(), name, fs)
-	if err != nil && !errors.Is(err, CacheContentNameEqual) {
-		return "", err
-	}
 	materialCache.bySignature[signature] = matRes[0].Id
 	return matRes[0].Id, nil
 }
@@ -626,15 +381,7 @@ func meshTextureURIs(textures map[string]string, res *ImportResult, fs *project_
 		if depId == "" {
 			continue
 		}
-		uri, err := filepath.Rel(filepath.Dir(res.ContentPath().String()),
-			project_file_system.AsContentPath(filepath.Join(
-				project_file_system.ContentFolder,
-				project_file_system.ContentTextureFolder,
-				depId)).String())
-		if err != nil {
-			continue
-		}
-		out[slot] = filepath.ToSlash(uri)
+		out[slot] = depId
 	}
 	return out
 }
@@ -652,7 +399,7 @@ func meshTextureDependencyId(texKey string, res *ImportResult, fs *project_file_
 		if err != nil || cc.Config.Type != (Texture{}).TypeName() {
 			continue
 		}
-		srcPath := filepath.ToSlash(cc.Config.SrcPath)
+		srcPath := filepath.ToSlash(cc.Path)
 		if slices.Contains(candidates, srcPath) {
 			return res.Dependencies[i].Id
 		}
@@ -667,7 +414,7 @@ func meshTextureDependencyId(texKey string, res *ImportResult, fs *project_file_
 		if err != nil || cc.Config.Type != (Texture{}).TypeName() {
 			continue
 		}
-		if filepath.Base(filepath.ToSlash(cc.Config.SrcPath)) != base {
+		if filepath.Base(filepath.ToSlash(cc.Path)) != base {
 			continue
 		}
 		if match != "" {
@@ -709,10 +456,10 @@ func meshEmbeddedTextureExtension(data []byte) string {
 	return ".png"
 }
 
-func (Mesh) PostReimportProcessing(proc ProcessedImport, res *ImportResult, fs *project_file_system.FileSystem, cache *Cache) error {
-	defer tracing.NewRegion("Mesh.PostReimportProcessing").End()
+func (Mesh) writeProduct(proc ProcessedImport, res *ImportResult, fs *project_file_system.FileSystem, cache *Cache) error {
+	defer tracing.NewRegion("Mesh.writeProduct").End()
 	if data, ok := proc.postProcessData.(meshFastGLTFPostProcData); ok {
-		return meshFastGLTFPostReimportProcessing(data, res, fs, cache)
+		return writeGLTFProduct(data, res, fs, cache)
 	}
 	data, ok := proc.postProcessData.(meshImportPostProcData)
 	if !ok || len(proc.Variants) == 0 {
@@ -723,20 +470,30 @@ func (Mesh) PostReimportProcessing(proc ProcessedImport, res *ImportResult, fs *
 		return err
 	}
 	preserveMeshSetKeys(&data.set, cc.Config.Mesh)
-	res.Dependencies = meshLinkedTextureDependencies(res.Id, cache)
+	for i := range data.meshes {
+		for slot, key := range data.meshes[i].Textures {
+			if raw, ok := data.textureBytes[key]; ok {
+				id, err := embeddedTexture(key, raw, res, fs, cache)
+				if err != nil {
+					return err
+				}
+				data.meshes[i].Textures[slot] = id
+			}
+		}
+	}
 	textureURIs := make(map[string]map[string]string, len(data.set.Meshes))
 	for i := range data.set.Meshes {
 		if i >= len(data.meshes) {
 			continue
 		}
-		uris := meshTextureURIs(data.meshes[i].Textures, res, fs, cache, cc.Config.SrcPath)
+		uris := meshTextureURIs(data.meshes[i].Textures, res, fs, cache, cc.Path)
 		data.set.Meshes[i].Textures = cloneTextureMap(uris)
 		if len(uris) > 0 {
 			textureURIs[data.set.Meshes[i].Key] = uris
 		}
 	}
 	matchTexture := func(srcPath string) rendering.MaterialTextureData {
-		if depId := meshTextureDependencyId(srcPath, res, fs, cache, cc.Config.SrcPath); depId != "" {
+		if depId := meshTextureDependencyId(srcPath, res, fs, cache, cc.Path); depId != "" {
 			return rendering.MaterialTextureData{Texture: depId, Filter: "Linear"}
 		}
 		return rendering.MaterialTextureData{}
@@ -755,7 +512,7 @@ func (Mesh) PostReimportProcessing(proc ProcessedImport, res *ImportResult, fs *
 	if err != nil {
 		return err
 	}
-	if err := fs.WriteFile(res.ContentPath().String(), serialized, os.ModePerm); err != nil {
+	if err := atomicWrite(fs, res.ContentPath().String(), serialized); err != nil {
 		return err
 	}
 	cc.Config.Mesh = &MeshConfig{Submeshes: meshConfigSubmeshes(data.set, materials, cc.Config.Mesh)}
@@ -764,20 +521,6 @@ func (Mesh) PostReimportProcessing(proc ProcessedImport, res *ImportResult, fs *
 	}
 	cache.IndexCachedContent(cc)
 	return nil
-}
-
-func meshLinkedTextureDependencies(id string, cache *Cache) []ImportResult {
-	linked, err := cache.ReadLinked(id)
-	if err != nil {
-		return nil
-	}
-	out := make([]ImportResult, 0, len(linked))
-	for i := range linked {
-		if linked[i].Config.Type == (Texture{}).TypeName() {
-			out = append(out, ImportResult{Id: linked[i].Id(), Category: Texture{}})
-		}
-	}
-	return out
 }
 
 func meshSetMaterials(
@@ -863,4 +606,28 @@ func preserveMeshSetKeys(set *kaiju_mesh.KaijuMeshSet, old *MeshConfig) {
 		set.Meshes[i].Key = oldSubmesh.Key
 		used[oldSubmesh.Key] = true
 	}
+}
+
+// Embedded images are children of the model, never separate authoring files.
+func embeddedTexture(key string, raw []byte, res *ImportResult, root *project_file_system.FileSystem, c *Cache) (string, error) {
+	parent, err := c.Read(res.Id)
+	if err != nil {
+		return "", err
+	}
+	id := childID(parent.Id(), key)
+	if ext := meshEmbeddedTextureExtension(raw); ext != ".png" {
+		img, err := textureData(ext, raw)
+		if err != nil {
+			return "", err
+		}
+		raw = img
+	}
+	product := fmt.Sprintf("%s/products/%x", project_file_system.EditorCache, sha256.Sum256(raw))
+	if err := atomicWrite(root, product, raw); err != nil {
+		return "", err
+	}
+	cfg := ContentConfig{ID: id, Type: "Texture", LinkedId: parent.Id(), Name: parent.Config.Name + " / " + key, Variant: key}
+	c.IndexCachedContent(CachedContent{Path: parent.Path, Product: product, Config: cfg, Defaults: parent.Defaults, Virtual: true})
+	res.Dependencies = append(res.Dependencies, ImportResult{Id: id, path: product, Category: Texture{}})
+	return id, nil
 }

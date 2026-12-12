@@ -48,9 +48,8 @@ func ShouldHideContent(id string, typeFilters, tagFilters map[string]struct{}, c
 
 func filterThroughTags(cc *content_database.CachedContent, tagFilters klib.Set[string]) bool {
 	defer tracing.NewRegion("content_workspace.filterThroughTags").End()
-	for i := range cc.Config.Tags {
-		_, hasTag := tagFilters[i]
-		if hasTag {
+	for tag := range tagFilters {
+		if cc.HasTag(tag) {
 			return true
 		}
 	}
@@ -59,14 +58,35 @@ func filterThroughTags(cc *content_database.CachedContent, tagFilters klib.Set[s
 
 func runQueryOnContent(cc *content_database.CachedContent, query string, tagFilters klib.Set[string]) bool {
 	defer tracing.NewRegion("content_workspace.runQueryOnContent").End()
-	// TODO:  Use filters like tag:..., type:..., etc.
-	if strings.Contains(cc.Config.NameLower(), query) {
-		return true
-	}
-	for tag := range cc.Config.Tags {
-		if _, ok := tagFilters[tag]; ok {
-			return true
+	for _, token := range strings.Fields(strings.ToLower(query)) {
+		k, v, ok := strings.Cut(token, ":")
+		if ok {
+			switch k {
+			case "type":
+				if !strings.EqualFold(v, cc.Config.Type) {
+					return false
+				}
+				continue
+			case "tag":
+				if !cc.HasTag(v) {
+					return false
+				}
+				continue
+			case "missing":
+				if cc.Missing != (v == "true") {
+					return false
+				}
+				continue
+			case "folder":
+				if !strings.Contains(strings.ToLower(cc.Path), v+"/") {
+					return false
+				}
+				continue
+			}
+		}
+		if !strings.Contains(strings.ToLower(cc.Path+" "+cc.Config.Name), token) {
+			return false
 		}
 	}
-	return false
+	return true
 }

@@ -10,12 +10,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"io/fs"
-	"log/slog"
 	"path/filepath"
 	"reflect"
-	"strings"
 
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_file_system"
@@ -41,37 +38,13 @@ func (p *Project) FindReferences(id string) ([]ContentReference, error) {
 	return refs, err
 }
 
-// FindAllReferencedContentFromCache Identifies and returns a list of content entries from the cache that are
-// referenced in the project and therefore filtering out unreferenced content.
-func (p *Project) FindAllReferencedContentFromCache(cachedContent []content_database.CachedContent) []content_database.CachedContent {
-	var referencedContent []content_database.CachedContent
-
-	slog.Info("shake off all unreferenced content")
-	for _, content := range cachedContent {
-		references, _ := p.FindReferences(content.Id())
-		if len(references) > 0 {
-			referencedContent = append(referencedContent, content)
-		}
-	}
-	slog.Info("used project content",
-		"cached", len(cachedContent),
-		"referenced", len(referencedContent),
-	)
-
-	return referencedContent
-}
-
 func (p *Project) FindReferencesWithCallback(id string, onFound func(ref ContentReference)) error {
 	defer tracing.NewRegion("Project.FindReferencesWithCallback").End()
 	var err error
 	funcs := []func(id string, onFound func(ref ContentReference)) error{
 		p.findReferencesStages,
 		p.findReferencesTemplates,
-		p.findReferencesMaterial,
-		p.findReferencesShader,
-		p.findReferencesTableOfContents,
-		p.findReferencesHtml,
-		p.findReferencesCss,
+		p.findContentReferences,
 		p.findReferencesCode,
 		p.findReferencesSettings,
 	}
@@ -85,7 +58,7 @@ func (p *Project) FindReferencesWithCallback(id string, onFound func(ref Content
 
 func (p *Project) findReferencesStages(id string, onFound func(ref ContentReference)) error {
 	defer tracing.NewRegion("Project.findReferencesStages").End()
-	return p.findRefsOnFolderAndDo(id, project_file_system.ContentStageFolder,
+	return p.findReferencesByType(id, "Stage",
 		func(name string, src []byte) (ContentReference, error) {
 			ref := ContentReference{
 				Id:     name,
@@ -112,7 +85,7 @@ func (p *Project) findReferencesStages(id string, onFound func(ref ContentRefere
 
 func (p *Project) findReferencesTemplates(id string, onFound func(ref ContentReference)) error {
 	defer tracing.NewRegion("Project.findReferencesTemplates").End()
-	return p.findRefsOnFolderAndDo(id, project_file_system.ContentTemplateFolder,
+	return p.findReferencesByType(id, "Template",
 		func(name string, src []byte) (ContentReference, error) {
 			ref := ContentReference{
 				Id:     name,
@@ -130,59 +103,43 @@ func (p *Project) findReferencesTemplates(id string, onFound func(ref ContentRef
 		}, onFound)
 }
 
-func (p *Project) findReferencesMaterial(id string, onFound func(ref ContentReference)) error {
-	defer tracing.NewRegion("Project.findReferencesMaterial").End()
-	return p.findRefsOnFolderAndDo(id, project_file_system.ContentMaterialFolder,
-		func(name string, src []byte) (ContentReference, error) {
-			return ContentReference{
-				Id:     name,
-				Source: content_database.Material{}.TypeName(),
-			}, nil
-		}, onFound)
-}
-
-func (p *Project) findReferencesShader(id string, onFound func(ref ContentReference)) error {
-	defer tracing.NewRegion("Project.findReferencesShader").End()
-	return p.findRefsOnFolderAndDo(id, project_file_system.ContentShaderFolder,
-		func(name string, src []byte) (ContentReference, error) {
-			return ContentReference{
-				Id:     name,
-				Source: content_database.Shader{}.TypeName(),
-			}, nil
-		}, onFound)
-}
-
-func (p *Project) findReferencesTableOfContents(id string, onFound func(ref ContentReference)) error {
-	defer tracing.NewRegion("Project.findReferencesTableOfContents").End()
-	return p.findRefsOnFolderAndDo(id, project_file_system.ContentTableOfContentsFolder,
-		func(name string, src []byte) (ContentReference, error) {
-			return ContentReference{
-				Id:     name,
-				Source: content_database.TableOfContents{}.TypeName(),
-			}, nil
-		}, onFound)
-}
-
-func (p *Project) findReferencesHtml(id string, onFound func(ref ContentReference)) error {
-	defer tracing.NewRegion("Project.findReferencesHtml").End()
-	return p.findRefsOnFolderAndDo(id, project_file_system.ContentHtmlFolder,
-		func(name string, src []byte) (ContentReference, error) {
-			return ContentReference{
-				Id:     name,
-				Source: content_database.Html{}.TypeName(),
-			}, nil
-		}, onFound)
-}
-
-func (p *Project) findReferencesCss(id string, onFound func(ref ContentReference)) error {
-	defer tracing.NewRegion("Project.findReferencesCss").End()
-	return p.findRefsOnFolderAndDo(id, project_file_system.ContentCssFolder,
-		func(name string, src []byte) (ContentReference, error) {
-			return ContentReference{
-				Id:     name,
-				Source: content_database.Css{}.TypeName(),
-			}, nil
-		}, onFound)
+func (p *Project) findContentReferences(id string, onFound func(ContentReference)) error {
+	target, _ := p.cacheDatabase.Read(id)
+	for _, cc := range p.cacheDatabase.List() {
+		if cc.Id() == id || cc.Missing {
+			continue
+		}
+		switch cc.Config.Type {
+		case "Stage", "Template", "Texture", "Font", "Sound", "Music", "Spv":
+			continue
+		}
+		found := false
+		if cc.Config.Mesh != nil {
+			for _, sub := range cc.Config.Mesh.Submeshes {
+				if sub.Material == id {
+					found = true
+				}
+			}
+			for _, path := range cc.Dependencies {
+				if path == target.Path {
+					found = true
+				}
+			}
+			if target.Virtual && target.Config.LinkedId == cc.Id() {
+				found = true
+			}
+		} else {
+			data, err := p.fileSystem.ReadFile(cc.ContentPath())
+			if err != nil {
+				return err
+			}
+			found = bytes.Contains(data, []byte(id))
+		}
+		if found {
+			onFound(ContentReference{Id: cc.Id(), Name: cc.Config.Name, Source: cc.Config.Type})
+		}
+	}
+	return nil
 }
 
 func (p *Project) findReferencesCode(id string, onFound func(ref ContentReference)) error {
@@ -226,47 +183,25 @@ func (p *Project) findReferencesSettings(id string, onFound func(ref ContentRefe
 	return nil
 }
 
-func (p *Project) findRefsOnFolderAndDo(id, folder string, do func(name string, src []byte) (ContentReference, error), onFound func(ref ContentReference)) error {
-	defer tracing.NewRegion("Project.findRefsOnFolderAndDo").End()
-	dir := filepath.Join(project_file_system.ContentFolder, folder)
-	entries, err := p.fileSystem.ReadDir(dir)
-	if err != nil {
-		slog.Error("failed to read the target content", "error", err)
-		return err
-	}
-	buffer := bytes.NewBuffer([]byte{})
-	for i := range entries {
-		if entries[i].Name()[0] == '.' {
+func (p *Project) findReferencesByType(id, kind string, do func(name string, src []byte) (ContentReference, error), onFound func(ref ContentReference)) error {
+	defer tracing.NewRegion("Project.findReferencesByType").End()
+	for _, entry := range p.cacheDatabase.List() {
+		if entry.Config.Type != kind || entry.Id() == id || entry.Missing {
 			continue
 		}
-		entryName := entries[i].Name()
-		if entryName == id {
-			continue
-		}
-		name := filepath.Join(dir, entryName)
-		f, err := p.fileSystem.Open(name)
+		data, err := p.fileSystem.ReadFile(entry.ContentPath())
 		if err != nil {
-			slog.Error("failed to open the target content file", "file", name, "error", err)
 			return err
 		}
-		defer f.Close()
-		buffer.Reset()
-		if _, err := io.Copy(buffer, f); err != nil {
-			slog.Error("failed to read the target content file", "file", name, "error", err)
+		if !bytes.Contains(data, []byte(id)) {
+			continue
+		}
+		r, err := do(entry.Id(), data)
+		if err != nil {
 			return err
 		}
-		data := buffer.Bytes()
-		if strings.Contains(string(data), id) {
-			r, err := do(entryName, data)
-			if err != nil {
-				return err
-			}
-			if r.Id == "" {
-				continue
-			}
-			if cc, err := p.cacheDatabase.Read(entryName); err == nil {
-				r.Name = cc.Config.Name
-			}
+		if r.Id != "" {
+			r.Name = entry.Config.Name
 			onFound(r)
 		}
 	}

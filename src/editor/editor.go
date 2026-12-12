@@ -61,6 +61,7 @@ import (
 // will supply interface functions that are needed to the systems that it holds
 // internally.
 type Editor struct {
+	contentScan           contentScan
 	host                  *engine.Host
 	settings              editor_settings.Settings
 	project               project.Project
@@ -232,19 +233,21 @@ func (ed *Editor) postProjectLoad(onComplete func()) {
 	defer tracing.NewRegion("Editor.lateLoadUI").End()
 	ed.settings.AddRecentProject(ed.project.FileSystem().FullPath(""))
 	slog.Info("compiling the project to get things ready")
-	
+
 	go func() {
 		// Read the project source asynchronously so we don't freeze the UI
 		ed.project.ReadSourceCode()
-		
+
 		ed.host.RunOnMainThread(func() {
 			editorContent := ed.host.AssetDatabase().(*editor_embedded_content.EditorContent)
 			editorContent.Pfs = ed.project.FileSystem()
+			ed.contentScan = contentScan{ready: true}
 			editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List())
 			ed.events.OnContentAdded.Add(func(ids []string) {
-				editorContent.IndexProjectContentIDs(ed.project.CacheDatabase(), ids)
+				editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List())
 			})
-			ed.events.OnContentRemoved.Add(editorContent.RemoveProjectContentIDs)
+			ed.events.OnContentRenamed.Add(func(string) { editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List()) })
+			ed.events.OnContentRemoved.Add(func([]string) { editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List()) })
 			ed.events.OnContentGuidChanged.Add(func(change project.ContentGuidChange) {
 				editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List())
 				editor_workspace.ApplyContentGuidChange(ed, change)
@@ -285,7 +288,7 @@ func (ed *Editor) postProjectLoad(onComplete func()) {
 			}
 			// Pre-warm the, quite large, material icons PNG file
 			ed.host.TextureCache().Texture("MaterialIcons-Regular.png", textures.TextureFilterLinear)
-			
+
 			if onComplete != nil {
 				onComplete()
 			}
@@ -495,6 +498,9 @@ func sliceEqual(a, b []string) bool {
 
 func (ed *Editor) update(deltaTime float64) {
 	ed.updatePowerState(deltaTime)
+	if ed.blurred == 0 {
+		ed.pollContent(deltaTime)
+	}
 	if ed.blurred > 0 {
 		return
 	}

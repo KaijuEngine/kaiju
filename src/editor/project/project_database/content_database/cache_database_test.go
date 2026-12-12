@@ -7,8 +7,10 @@
 package content_database
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"kaijuengine.com/editor/project/project_file_system"
@@ -28,13 +30,13 @@ func writeFile(t *testing.T, root, rel string, data []byte) {
 }
 
 // newConfigFS builds a tmp-rooted FileSystem with the minimum project
-// folder layout required by Cache.Build: just the database/config dir.
+// folder layout required by Cache.Build: just the Content dir.
 // Callers populate it with test fixture files via writeFile.
 func newConfigFS(t *testing.T) (*project_file_system.FileSystem, string) {
 	t.Helper()
 	tmpDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(tmpDir, project_file_system.ContentConfigFolder), os.ModePerm); err != nil {
-		t.Fatalf("mkdir database/config: %v", err)
+	if err := os.MkdirAll(filepath.Join(tmpDir, project_file_system.ContentFolder), os.ModePerm); err != nil {
+		t.Fatalf("mkdir Content: %v", err)
 	}
 	pfs, err := project_file_system.New(tmpDir)
 	if err != nil {
@@ -44,151 +46,225 @@ func newConfigFS(t *testing.T) (*project_file_system.FileSystem, string) {
 	return &pfs, tmpDir
 }
 
-// validConfig is the smallest ContentConfig JSON the decoder will accept
-// without surfacing a Name/Type mismatch — the cache stores whatever it
-// decodes, so any valid object is fine for "is this file indexed?" checks.
-const validConfig = `{"Name":"placeholder","Type":"texture"}`
-
-// macOS Finder writes a 6148-byte Bud1 record into .DS_Store files. The
-// fixture below is the first 16 bytes of that format — leading NUL is what
-// trips json.NewDecoder.Decode in the unguarded path.
-var dsStoreMagic = []byte{0, 0, 0, 1, 'B', 'u', 'd', '1', 0, 0, 0x10, 0, 0, 0, 8, 0}
-
-func TestCacheBuild_SkipsHiddenFiles(t *testing.T) {
-	pfs, root := newConfigFS(t)
-	cfgDir := filepath.Join(root, project_file_system.ContentConfigFolder)
-
-	// Real config plus an assortment of hidden / OS-droppings files.
-	writeFile(t, cfgDir, "real.json", []byte(validConfig))
-	writeFile(t, cfgDir, ".DS_Store", dsStoreMagic)
-	writeFile(t, cfgDir, ".DS_Store.json", dsStoreMagic) // the actual lockout file
-	writeFile(t, cfgDir, "._scratch", []byte{0, 0, 0})
-	writeFile(t, cfgDir, ".gitignore", []byte("!*.gitignore\n"))
-
+func TestDiscovery(t *testing.T) {
+	root, dir := newConfigFS(t)
+	writeFile(t, dir, "Content/.DS_Store", []byte{0, 1})
+	writeFile(t, dir, "Content/Actors/Knight.png", []byte("original"))
+	writeFile(t, dir, "Content/Actors/music.bak", nil)
 	c := New()
-	if err := c.Build(pfs); err != nil {
-		t.Fatalf("Build should not fail on hidden files: %v", err)
+	if err := c.Build(root); err != nil {
+		t.Fatal(err)
 	}
-	if got := len(c.List()); got != 1 {
-		t.Fatalf("expected only real.json indexed, got %d entries: %#v", got, c.List())
+	if len(c.List()) != 1 {
+		t.Fatal(c.List())
+	}
+	cc := c.List()[0]
+	if cc.ContentPath() != "Content/Actors/Knight.png" {
+		t.Fatal(cc)
+	}
+	if err := root.Rename("Content/Actors", "Content/Heroes"); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "Content/Heroes/Knight.png", []byte("modified"))
+	fresh := New()
+	if err := fresh.Build(root); err != nil {
+		t.Fatal(err)
+	}
+	if fresh.SourcePath(cc.Id()) != "Content/Heroes/Knight.png" {
+		t.Fatal(fresh.List())
+	}
+	if err := root.Rename("Content/Heroes/Knight.png", "Content/New.png"); err != nil {
+		t.Fatal(err)
+	}
+	if err := fresh.Build(root); err != nil {
+		t.Fatal(err)
+	}
+	if fresh.SourcePath(cc.Id()) != "Content/New.png" {
+		t.Fatal(fresh.List())
 	}
 }
 
-func TestCacheBuild_SkipsNonJSON(t *testing.T) {
-	pfs, root := newConfigFS(t)
-	cfgDir := filepath.Join(root, project_file_system.ContentConfigFolder)
-
-	writeFile(t, cfgDir, "real.json", []byte(validConfig))
-	writeFile(t, cfgDir, "notes.txt", []byte("not a config"))
-	writeFile(t, cfgDir, "scratch.bak", []byte("backup"))
-
+func TestInheritedSettingsFollowFolderAndRename(t *testing.T) {
+	root, dir := newConfigFS(t)
+	writeFile(t, dir, "Content/.kaiju.json", []byte(`{"id":"root","defaults":{"filter":"Linear","tags":["game"]}}`))
+	writeFile(t, dir, "Content/Hero/.kaiju.json", []byte(`{"id":"hero","defaults":{"filter":"Nearest","tags":["pixel"]}}`))
+	writeFile(t, dir, "Content/Hero/UI/icon.png", []byte("pixels"))
 	c := New()
-	if err := c.Build(pfs); err != nil {
-		t.Fatalf("Build should not fail on non-.json files: %v", err)
+	if err := c.Build(root); err != nil {
+		t.Fatal(err)
 	}
-	if got := len(c.List()); got != 1 {
-		t.Fatalf("expected only real.json indexed, got %d entries: %#v", got, c.List())
+	cc, err := c.Resolve("Hero/UI/icon.png")
+	if err != nil || !cc.HasTag("game") || !cc.HasTag("pixel") || cc.Filter() != "Nearest" {
+		t.Fatal(cc, err)
+	}
+	if err = c.Expose(root, cc.Id(), "HeroIcon"); err != nil {
+		t.Fatal(err)
+	}
+	if err = c.Expose(root, cc.Id(), "notValid"); err == nil {
+		t.Fatal("accepted private identifier")
+	}
+	if _, err = c.Rename(cc.Id(), "new name", root); err != nil {
+		t.Fatal(err)
+	}
+	if root.Exists(cc.Path) || !root.Exists("Content/Hero/UI/new name.png") {
+		t.Fatal("source was not renamed")
+	}
+	if _, err = c.Rename(cc.Id(), "../escape", root); err == nil {
+		t.Fatal("accepted traversal")
+	}
+	raw, err := root.ReadFile(goContentPath)
+	if err != nil || !strings.Contains(string(raw), "const HeroIcon = "+`"`+cc.Id()+`"`) {
+		t.Fatal(string(raw), err)
+	}
+	if err := root.RemoveAll(".kaiju"); err != nil {
+		t.Fatal(err)
+	}
+	fresh := New()
+	if err := fresh.Build(root); err != nil {
+		t.Fatal(err)
+	}
+	if fresh.SourcePath(cc.Id()) != "Content/Hero/UI/new name.png" {
+		t.Fatal(fresh.List())
 	}
 }
 
-func TestCacheBuild_TolerantOfBadJSON(t *testing.T) {
-	pfs, root := newConfigFS(t)
-	cfgDir := filepath.Join(root, project_file_system.ContentConfigFolder)
-
-	writeFile(t, cfgDir, "real.json", []byte(validConfig))
-	// Truncated JSON: passes the .json extension + non-hidden filter,
-	// but the decoder will return an unexpected-EOF error. Cache must
-	// warn + continue rather than abort the whole project open.
-	writeFile(t, cfgDir, "bad.json", []byte(`{"Name":`))
-
+func TestIdenticalCopiesNeverStealIdentity(t *testing.T) {
+	root, dir := newConfigFS(t)
+	writeFile(t, dir, "Content/old.png", []byte("pixels"))
 	c := New()
-	if err := c.Build(pfs); err != nil {
-		t.Fatalf("Build should tolerate a single corrupt config: %v", err)
+	if err := c.Build(root); err != nil {
+		t.Fatal(err)
 	}
-	if got := len(c.List()); got != 1 {
-		t.Fatalf("expected real.json indexed despite bad.json corruption, got %d", got)
+	id := c.List()[0].Id()
+	if err := root.Remove("Content/old.png"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Content/a.png", "Content/b.png"} {
+		writeFile(t, dir, name, []byte("pixels"))
+	}
+	fresh := New()
+	if err := fresh.Build(root); err != nil {
+		t.Fatal(err)
+	}
+	old, err := fresh.Read(id)
+	if err != nil || !old.Missing {
+		t.Fatal(old, err)
+	}
+	a, _ := fresh.Resolve("a.png")
+	b, _ := fresh.Resolve("b.png")
+	if a.Id() == b.Id() || a.Id() == id || b.Id() == id {
+		t.Fatal(a, b)
+	}
+	if err := fresh.Relink(root, id, a.Id()); err != nil {
+		t.Fatal(err)
+	}
+	if err := fresh.Build(root); err != nil {
+		t.Fatal(err)
+	}
+	if fresh.SourcePath(id) != "Content/a.png" || fresh.SourcePath(b.Id()) != b.Path {
+		t.Fatal(fresh.List())
 	}
 }
 
-func TestCacheBuild_DSStoreReproRecovery(t *testing.T) {
-	// Reproduces the user's 2026-05-26 lockout state verbatim: a fresh
-	// project with only a misnamed .DS_Store.json + a real config.
-	// Without the fix the original Build would fail with the
-	// "invalid character '\x00' looking for beginning of value" error
-	// and the user would be locked out. With the fix Build completes
-	// and indexes only the real config.
-	pfs, root := newConfigFS(t)
-	cfgDir := filepath.Join(root, project_file_system.ContentConfigFolder)
-
-	writeFile(t, cfgDir, ".DS_Store.json", dsStoreMagic)
-	writeFile(t, cfgDir, "ok.json", []byte(validConfig))
-
+func TestBrokenManifestDoesNotRepublishOrOverwrite(t *testing.T) {
+	root, dir := newConfigFS(t)
+	writeFile(t, dir, "Content/item.html", []byte("hello"))
 	c := New()
-	if err := c.Build(pfs); err != nil {
-		t.Fatalf("regression: .DS_Store.json must not abort cache build: %v", err)
+	if err := c.Build(root); err != nil {
+		t.Fatal(err)
 	}
-	if got := len(c.List()); got != 1 {
-		t.Fatalf("expected only ok.json indexed, got %d", got)
+	original := c.List()[0]
+	writeFile(t, dir, "Content/.kaiju.json", []byte("{"))
+	if err := c.Build(root); err == nil {
+		t.Fatal("ignored malformed identity data")
 	}
-}
-
-func TestReadConfig_RefusesUpgradeOfHiddenFile(t *testing.T) {
-	pfs, root := newConfigFS(t)
-	cfgDir := filepath.Join(root, project_file_system.ContentConfigFolder)
-
-	// .DS_Store with no extension — the original upgrade path would
-	// rename it to .DS_Store.json. Verify both that ReadConfig returns
-	// an error AND that the file is not renamed on disk.
-	writeFile(t, cfgDir, ".DS_Store", dsStoreMagic)
-	relPath := filepath.Join(project_file_system.ContentConfigFolder, ".DS_Store")
-
-	if _, err := ReadConfig(relPath, pfs); err == nil {
-		t.Fatal("ReadConfig should refuse hidden non-.json files")
+	if c.SourcePath(original.Id()) != original.Path {
+		t.Fatal("lost previous snapshot")
 	}
-	if _, err := os.Stat(filepath.Join(cfgDir, ".DS_Store")); err != nil {
-		t.Fatalf(".DS_Store should still exist (was wrongly renamed?): %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(cfgDir, ".DS_Store.json")); err == nil {
-		t.Fatal("ReadConfig must NOT rename hidden files to .json")
+	if raw, _ := root.ReadFile("Content/.kaiju.json"); string(raw) != "{" {
+		t.Fatal("overwrote manifest")
 	}
 }
 
-func TestReadConfig_RefusesUpgradeOfBinaryFile(t *testing.T) {
-	pfs, root := newConfigFS(t)
-	cfgDir := filepath.Join(root, project_file_system.ContentConfigFolder)
-
-	// Non-hidden binary file. Mimics e.g. a user dropping an image
-	// into database/config by accident. First byte is 0x89 (PNG magic),
-	// not '{', so the upgrade-rename must refuse.
-	writeFile(t, cfgDir, "stray", []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A})
-	relPath := filepath.Join(project_file_system.ContentConfigFolder, "stray")
-
-	if _, err := ReadConfig(relPath, pfs); err == nil {
-		t.Fatal("ReadConfig should refuse non-JSON binary files")
-	}
-	if _, err := os.Stat(filepath.Join(cfgDir, "stray.json")); err == nil {
-		t.Fatal("ReadConfig must NOT rename binary files to .json")
+func TestMeshCacheRebuildPreservesVirtualChildrenAndOriginal(t *testing.T) {
+	root, dir := newConfigFS(t)
+	data, _ := embeddedTextureGLBFixture(t)
+	writeFile(t, dir, "Content/Hero/hero.glb", data)
+	var mesh, texture, material string
+	for i := range 3 {
+		if i == 2 {
+			if err := root.RemoveAll(".kaiju"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		c := New()
+		if err := c.Build(root); err != nil {
+			t.Fatal(err)
+		}
+		cc, err := c.Resolve("Hero/hero.glb")
+		if err != nil || cc.Missing || cc.ContentPath() == cc.Path {
+			t.Fatal(cc, err)
+		}
+		tex := c.ListByType("Texture")
+		if len(tex) != 1 || !tex[0].Virtual || tex[0].Path != cc.Path || !root.Exists(tex[0].Product) {
+			t.Fatal(tex)
+		}
+		mats := c.ListByType("Material")
+		if len(mats) != 1 {
+			t.Fatal(mats)
+		}
+		if i == 0 {
+			mesh, texture, material = cc.Id(), tex[0].Id(), mats[0].Id()
+		}
+		if mesh != cc.Id() || texture != tex[0].Id() || material != mats[0].Id() {
+			t.Fatalf("changed identities on rebuild %d", i)
+		}
+		if got, _ := root.ReadFile(cc.Path); !bytes.Equal(data, got) {
+			t.Fatal("modified original model")
+		}
 	}
 }
 
-func TestReadConfig_UpgradesValidJSONWithoutExtension(t *testing.T) {
-	// Sanity check that the original upgrade behaviour still works for
-	// real JSON content lacking the .json suffix (the legacy use case
-	// the upgrade path was added for in the first place).
-	pfs, root := newConfigFS(t)
-	cfgDir := filepath.Join(root, project_file_system.ContentConfigFolder)
-
-	writeFile(t, cfgDir, "legacy", []byte(validConfig))
-	relPath := filepath.Join(project_file_system.ContentConfigFolder, "legacy")
-
-	cfg, err := ReadConfig(relPath, pfs)
+func TestCopyOfKnownFolderDoesNotStealIDs(t *testing.T) {
+	root, dir := newConfigFS(t)
+	writeFile(t, dir, "Content/Z/p.png", []byte("same"))
+	c := New()
+	if err := c.Build(root); err != nil {
+		t.Fatal(err)
+	}
+	old := c.List()[0]
+	manifest, err := root.ReadFile("Content/Z/.kaiju.json")
 	if err != nil {
-		t.Fatalf("ReadConfig of valid legacy config failed: %v", err)
+		t.Fatal(err)
 	}
-	if cfg.Name != "placeholder" {
-		t.Fatalf("expected Name=placeholder, got %q", cfg.Name)
+	writeFile(t, dir, "Content/A/.kaiju.json", manifest)
+	writeFile(t, dir, "Content/A/p.png", []byte("same"))
+	if err := c.Build(root); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(cfgDir, "legacy.json")); err != nil {
-		t.Fatalf("legacy file should have been renamed to legacy.json: %v", err)
+	copy, err := c.Resolve("A/p.png")
+	if err != nil || copy.Id() == old.Id() || c.SourcePath(old.Id()) != old.Path {
+		t.Fatal(c.List(), err)
+	}
+}
+func TestDocumentIdentitySurvivesEditAndMoveWithoutLocalCache(t *testing.T) {
+	root, _ := newConfigFS(t)
+	c := New()
+	cc, err := SaveDocument("Rock", "", []byte(`{"Name":"old"}`), Material{}, root, &c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.WriteDocument(root, cc.Id(), []byte(`{"Name":"new"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Rename(cc.Path, "Content/Stone.material"); err != nil {
+		t.Fatal(err)
+	}
+	fresh := New()
+	if err := fresh.Build(root); err != nil {
+		t.Fatal(err)
+	}
+	if fresh.SourcePath(cc.Id()) != "Content/Stone.material" || len(fresh.List()) != 1 {
+		t.Fatal(fresh.List())
 	}
 }

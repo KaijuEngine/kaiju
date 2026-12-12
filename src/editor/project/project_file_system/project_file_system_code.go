@@ -68,7 +68,7 @@ heap.prof
 trace.out
 
 # Kaiju editor cache
-database/.edcache
+/.kaiju/
 
 # Kaiju engine code
 #   Feel free to comment this out if you modify the engine code in your project
@@ -124,7 +124,7 @@ func (Game) ContentDatabase() (assets.Database, error) {
 		return assets.NewArchiveDatabase("game.dat", []byte(build.ArchiveEncryptionKey))
 	}
 	if build.Debug {
-		return assets.DebugContentDatabase{}, nil
+		return assets.NewDebugContentDatabase()
 	}
 	p, err := os.Executable()
 	if err == nil {

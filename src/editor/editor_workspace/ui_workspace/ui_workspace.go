@@ -21,7 +21,6 @@ import (
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/editor/project"
-	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
@@ -143,9 +142,9 @@ func (w *UIWorkspace) clickEdit(e *document.Element) {
 	if w.html == "" {
 		return
 	}
-	path := project_file_system.HtmlPath(w.html)
+	path := w.ed.Cache().SourcePath(w.html)
 	pfs := w.ed.ProjectFileSystem()
-	exec.Command("code", pfs.FullPath(""), pfs.FullPath(path.String())).Run()
+	exec.Command("code", pfs.FullPath(""), pfs.FullPath(path)).Run()
 }
 
 func (w *UIWorkspace) clickLoadData(e *document.Element) {
@@ -223,7 +222,7 @@ func (w *UIWorkspace) Update(deltaTime float64) {
 func (w *UIWorkspace) processFilesChanges() {
 	pfs := w.ed.ProjectFileSystem()
 	htmlChanged := false
-	if s, err := pfs.Stat(project_file_system.HtmlPath(w.html).String()); err == nil && s.ModTime().After(w.lastMod) {
+	if s, err := pfs.Stat(w.ed.Cache().SourcePath(w.html)); err == nil && s.ModTime().After(w.lastMod) {
 		htmlChanged = true
 	}
 	for f := 0; f < len(w.styles) && !htmlChanged; f++ {

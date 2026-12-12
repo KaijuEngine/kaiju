@@ -10,11 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"weak"
 
 	"kaijuengine.com/editor/codegen"
@@ -515,32 +512,11 @@ func (m *StageManager) toStage() stages.Stage {
 func (m *StageManager) SaveStage(cache *content_database.Cache, fs *project_file_system.FileSystem) error {
 	defer tracing.NewRegion("StageManager.SaveStage").End()
 	s := m.toStage()
-	// TODO:  Run through the stage importer?
-	f, err := fs.Create(filepath.Join(project_file_system.ContentFolder,
-		project_file_system.ContentStageFolder, m.stageId))
+	data, err := json.Marshal(s.ToMinimized())
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	if err := json.NewEncoder(f).Encode(s.ToMinimized()); err != nil {
-		return err
-	}
-	// TODO:  Run through the stage importer?
-	configPath := project_file_system.StagePath(m.stageId).ToConfigPath()
-	cfg := content_database.ContentConfig{}
-	cfg.Name = m.stageName
-	cfg.Type = content_database.Stage{}.TypeName()
-	f2, err := fs.Create(configPath.String())
-	if err != nil {
-		return err
-	}
-	defer f2.Close()
-	if err := json.NewEncoder(f2).Encode(cfg); err != nil {
-		// TODO:  Roll back
-		return err
-	}
-	if err := cache.Index(configPath.String(), fs); err != nil {
-		// TODO:  Roll back
+	if _, err = content_database.SaveDocument(m.stageName, m.stageId, data, content_database.Stage{}, fs, cache); err != nil {
 		return err
 	}
 	slog.Info("Stage saved successfully")
@@ -555,7 +531,7 @@ func (m *StageManager) LoadStage(id string, host *engine.Host, cache *content_da
 	if err != nil {
 		return err
 	}
-	f, err := fs.Open(content_database.ToContentPath(cc.Path))
+	f, err := fs.Open(cc.ContentPath())
 	if err != nil {
 		return err
 	}
@@ -605,19 +581,12 @@ func (m *StageManager) CreateTemplateFromSelected(edEvts *editor_events.EditorEv
 				m.editorUI.FocusInterface()
 				// Update the existing template
 				id := target.StageData.Description.TemplateId
-				cc, err := cache.Read(id)
-				if err != nil {
-					slog.Error("failed to read the cache for the existing template id", "id", id, "error", err)
-					return
+				data, err := json.Marshal(m.entityToTemplate(target))
+				if err == nil {
+					err = cache.WriteDocument(fs, id, data)
 				}
-				f, err := fs.Create(content_database.ToContentPath(cc.Path))
 				if err != nil {
-					slog.Error("failed to open the content file for writing", "id", id, "error", err)
-					return
-				}
-				defer f.Close()
-				if err = json.NewEncoder(f).Encode(m.entityToTemplate(target)); err != nil {
-					slog.Error("failed to encode the template to it's file", "id", id, "error", err)
+					slog.Error("saving template", "error", err)
 					return
 				}
 				m.updateExistingTemplateInstances(target, m.host, proj, id)
@@ -626,40 +595,16 @@ func (m *StageManager) CreateTemplateFromSelected(edEvts *editor_events.EditorEv
 		})
 	} else {
 		tpl := m.entityToTemplate(target)
-		f, err := os.CreateTemp("", "*.template")
+		data, err := json.Marshal(tpl)
 		if err != nil {
-			slog.Error("failed to create the entity template file", "error", err)
 			return err
 		}
-		defer os.Remove(f.Name())
-		defer f.Close()
-		if err = json.NewEncoder(f).Encode(tpl); err != nil {
-			slog.Error("failed to encode the entity template file", "error", err)
-			return err
-		}
-		res, err := content_database.Import(f.Name(), fs, cache, "")
-		if err != nil || len(res) != 1 {
-			slog.Error("failed to import the template as content", "error", err)
-			return err
-		}
-		id := res[0].Id
-		target.StageData.Description.TemplateId = id
-		defer edEvts.OnContentAdded.Execute([]string{id})
-		name := target.Name()
-		if strings.TrimSpace(name) == "" {
-			return nil
-		}
-		c, err := cache.Read(id)
+		cc, err := content_database.SaveDocument(target.Name(), "", data, content_database.Template{}, fs, cache)
 		if err != nil {
-			slog.Warn("failed to read the cache for the template that was just created", "error", err)
-			return nil
+			return err
 		}
-		c.Config.Name = name
-		if err := content_database.WriteConfig(c.Path, c.Config, fs); err != nil {
-			slog.Warn("failed to update the name for the template", "error", err)
-			return nil
-		}
-		cache.IndexCachedContent(c)
+		target.StageData.Description.TemplateId = cc.Id()
+		edEvts.OnContentAdded.Execute([]string{cc.Id()})
 	}
 	return nil
 }
@@ -668,7 +613,7 @@ func (m *StageManager) SpawnTemplate(host *engine.Host, proj *project.Project, c
 	defer tracing.NewRegion("StageManager.SpawnTemplate").End()
 	m.history.BeginTransaction()
 	defer m.history.CommitTransaction()
-	f, err := proj.FileSystem().Open(content_database.ToContentPath(cc.Path))
+	f, err := proj.FileSystem().Open(cc.ContentPath())
 	if err != nil {
 		slog.Error("failed to load the template file", "path", cc.Path, "error", err)
 		return nil, err
@@ -743,8 +688,6 @@ func (m *StageManager) importEntityByDescription(host *engine.Host, proj *projec
 
 func (m *StageManager) spawnLoadedEntity(e *StageEntity, host *engine.Host, fs *project_file_system.FileSystem) error {
 	defer tracing.NewRegion("StageManager.spawnLoadedEntity").End()
-	const rootFolder = project_file_system.ContentFolder
-	const texFolder = project_file_system.ContentTextureFolder
 	desc := &e.StageData.Description
 	meshId := desc.Mesh
 	materialId := desc.Material
@@ -776,18 +719,7 @@ func (m *StageManager) spawnLoadedEntity(e *StageEntity, host *engine.Host, fs *
 	}
 	texs := make([]*rendering.Texture, 0, len(textureIds))
 	for i := range textureIds {
-		path := filepath.Join(rootFolder, texFolder, textureIds[i])
-		if _, err := fs.Stat(path); err != nil {
-			path = filepath.Join(project_file_system.StockFolder, textureIds[i])
-		}
-		texData, err := fs.ReadFile(path)
-		if err != nil {
-			slog.Error("failed to read the texture file", "id", textureIds[i], "error", err)
-			return err
-		}
-		// TODO:  Should be reading the filter from the configuration file
-		tex, err := m.host.TextureCache().InsertRawTexture(textureIds[i],
-			texData, 0, 0, textures.TextureFilterLinear)
+		tex, err := m.host.TextureCache().Texture(textureIds[i], textures.TextureFilterLinear)
 		if err != nil {
 			slog.Error("failed to create the texture from it's data", "id", textureIds[i], "error", err)
 			return err

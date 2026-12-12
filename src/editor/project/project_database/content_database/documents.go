@@ -1,0 +1,75 @@
+package content_database
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	pfs "kaijuengine.com/editor/project/project_file_system"
+)
+
+// Only Kaiju's JSON documents carry an embedded Content ID. A template's
+// entity Id and the ID of the template itself are distinct.
+func documentKey(kind string) string {
+	switch kind {
+	case "Stage":
+		return "Id"
+	case "Material", "Shader", "ShaderPipeline", "RenderPass", "Template", "TableOfContents", "RenderGraph":
+		return "ContentID"
+	}
+	return ""
+}
+
+func embeddedID(root *pfs.FileSystem, path, kind string) string {
+	key := documentKey(kind)
+	if key == "" {
+		return ""
+	}
+	data, err := root.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(data, &fields) != nil {
+		return ""
+	}
+	var id string
+	if json.Unmarshal(fields[key], &id) != nil || !validName(id) || strings.Contains(id, "#") {
+		return ""
+	}
+	return id
+}
+
+func documentBytes(kind, id string, data []byte) ([]byte, error) {
+	key := documentKey(kind)
+	if key == "" {
+		return data, nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, err
+	}
+	if fields == nil {
+		return nil, fmt.Errorf("expected a %s object", kind)
+	}
+	fields[key], _ = json.Marshal(id)
+	return json.MarshalIndent(fields, "", "  ")
+}
+
+func (c *Cache) WriteDocument(root *pfs.FileSystem, id string, data []byte) error {
+	cc, err := c.Read(id)
+	if err != nil {
+		return err
+	}
+	if cc.Virtual || cc.Missing || cc.Product != "" {
+		return fmt.Errorf("cannot overwrite %s", cc.Path)
+	}
+	if !root.FileExists(cc.Path) {
+		return fmt.Errorf("source moved or deleted: %s", cc.Path)
+	}
+	raw, err := documentBytes(cc.Config.Type, id, data)
+	if err != nil {
+		return err
+	}
+	return atomicWrite(root, cc.Path, raw)
+}

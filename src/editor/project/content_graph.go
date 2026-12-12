@@ -1,0 +1,161 @@
+package project
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	db "kaijuengine.com/editor/project/project_database/content_database"
+	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/terrain"
+)
+
+// Read each owner once, including code literals and nested submesh references.
+// Explicit exports are roots for dynamically selected content.
+type contentGraph struct {
+	edges map[string]map[string]bool
+	roots map[string]bool
+}
+
+var contentTokens = regexp.MustCompile("[a-zA-Z0-9_.-]+|[\"'`][^\"'`\n]+[\"'`]")
+var bareTokens = regexp.MustCompile("[a-zA-Z0-9_.-]+")
+
+func (p *Project) packageContent() ([]db.CachedContent, error) {
+	list, err := p.cacheDatabase.Snapshot()
+	if err != nil {
+		return nil, err
+	}
+	ids := map[string]string{}
+	graph := contentGraph{edges: map[string]map[string]bool{}, roots: map[string]bool{}}
+	for _, cc := range list {
+		id := cc.Id()
+		ids[id] = id
+		if !cc.Virtual {
+			ids[cc.Path] = id
+			ids[strings.TrimPrefix(cc.Path, "Content/")] = id
+		}
+		if cc.Config.Export != "" {
+			graph.roots[id] = true
+		}
+	}
+	if id := p.Settings.EntryPointStage; id != "" {
+		if ids[id] == "" {
+			return nil, fmt.Errorf("missing entry stage %s", id)
+		}
+		graph.roots[id] = true
+	}
+	scan := func(data []byte, refs map[string]bool) {
+		for _, token := range contentTokens.FindAll(data, -1) {
+			value := strings.Trim(string(token), "\"'`")
+			value, _, _ = strings.Cut(value, "#mesh=")
+			if id := ids[value]; id != "" {
+				refs[id] = true
+				continue
+			}
+			if strings.ContainsAny(value, "()#=: ") {
+				for _, word := range bareTokens.FindAllString(value, -1) {
+					if id := ids[word]; id != "" {
+						refs[id] = true
+					}
+				}
+			}
+		}
+	}
+	for _, cc := range list {
+		if cc.Missing {
+			continue
+		}
+		refs := graph.edges[cc.Id()]
+		if refs == nil {
+			refs = map[string]bool{}
+			graph.edges[cc.Id()] = refs
+		}
+		for _, path := range cc.Dependencies {
+			if dep := ids[path]; dep != "" {
+				refs[dep] = true
+			}
+		}
+		if cc.Virtual && cc.Config.LinkedId != "" {
+			if graph.edges[cc.Config.LinkedId] == nil {
+				graph.edges[cc.Config.LinkedId] = map[string]bool{}
+			}
+			graph.edges[cc.Config.LinkedId][cc.Id()] = true
+		}
+		if cc.Config.Mesh != nil {
+			for _, sub := range cc.Config.Mesh.Submeshes {
+				if !sub.Missing && sub.Material != "" {
+					refs[sub.Material] = true
+				}
+			}
+		}
+		switch cc.Config.Type {
+		case "Sound", "Music", "Texture", "Font", "Spv", "Mesh":
+			continue
+		}
+		data, err := p.fileSystem.ReadFile(cc.ContentPath())
+		if err != nil {
+			return nil, err
+		}
+		if cc.Config.Type == "Terrain" {
+			content, err := terrain.DeserializeAsset(data)
+			if err != nil {
+				return nil, fmt.Errorf("reading terrain %s: %w", cc.Path, err)
+			}
+			for _, layer := range content.Layers {
+				if id := ids[layer.TextureContentID]; id != "" {
+					refs[id] = true
+				}
+			}
+		} else {
+			scan(data, refs)
+		}
+	}
+	err = fs.WalkDir(p.fileSystem.FS(), pfs.ProjectCodeFolder, func(path string, d fs.DirEntry, err error) error {
+		if path == pfs.ProjectCodeFolder && errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || filepath.Ext(path) != ".go" {
+			return nil
+		}
+		data, err := p.fileSystem.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		scan(data, graph.roots)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var visit func(string)
+	visit = func(id string) {
+		if seen[id] {
+			return
+		}
+		seen[id] = true
+		for dep := range graph.edges[id] {
+			visit(dep)
+		}
+	}
+	for id := range graph.roots {
+		visit(id)
+	}
+	var out []db.CachedContent
+	for _, cc := range list {
+		if !seen[cc.Id()] {
+			continue
+		}
+		if cc.Missing {
+			return nil, fmt.Errorf("required content missing or invalid: %s (%s)", cc.Path, cc.Id())
+		}
+		out = append(out, cc)
+	}
+	return out, nil
+}

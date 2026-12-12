@@ -136,7 +136,7 @@ func compileShaderFile(id string, pfs *project_file_system.FileSystem, cache *co
 	flags = strings.TrimSpace(flags)
 	out := filepath.Join(os.TempDir(), filepath.Base(path)+".spv")
 	if id != "" {
-		out = pfs.FullPath(string(project_file_system.SpvPath(id)))
+		out = pfs.FullPath(cache.SourcePath(id))
 	} else {
 		defer os.Remove(out)
 	}
@@ -153,7 +153,10 @@ func compileShaderFile(id string, pfs *project_file_system.FileSystem, cache *co
 	}
 	if id == "" {
 		res, err := content_database.Import(out, pfs, cache, "")
-		return res[0].Id, err
+		if err != nil {
+			return "", err
+		}
+		return res[0].Id, nil
 	}
 	return id, nil
 }
@@ -221,7 +224,7 @@ func (win *ShaderDesigner) shaderSave(e *document.Element) {
 		return
 	}
 	if win.shader.id != "" {
-		err = pfs.WriteFile(string(project_file_system.ShaderPath(win.shader.id)), res, os.ModePerm)
+		err = cache.WriteDocument(pfs, win.shader.id, res)
 	} else {
 		ids := content_database.ImportRaw(win.shader.Name, res, content_database.Shader{}, pfs, cache)
 		if len(ids) > 0 {

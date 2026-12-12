@@ -1,229 +1,381 @@
-/******************************************************************************/
-/* content_database.go                                                        */
-/******************************************************************************/
-/* MIT License, Copyright (c) 2015-present Brent Farris, (John 4:13-14)       */
-/******************************************************************************/
-
 package content_database
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 
-	"kaijuengine.com/debug"
-	"kaijuengine.com/editor/project/project_file_system"
-	"kaijuengine.com/klib"
-	"kaijuengine.com/platform/profiler/tracing"
+	pfs "kaijuengine.com/editor/project/project_file_system"
 )
 
-func ImportRaw(name string, data []byte, cat ContentCategory, fs *project_file_system.FileSystem, cache *Cache) []string {
-	defer tracing.NewRegion("content_database.ImportRaw").End()
-	f, err := os.CreateTemp(os.TempDir(), fmt.Sprintf("%s-*.%s", name, cat.ExtNames()[0]))
-	if err != nil {
-		slog.Error("failed to create temp content file", "name", name, "error", err)
-		return []string{}
+// New documents and external drops use the selected directory. Files already
+// under Content are always edited in place.
+func (c *Cache) Destination() string {
+	if c.folder != "" {
+		return c.folder
 	}
-	defer os.Remove(f.Name())
-	defer f.Close()
-	if _, err = f.Write(data); err != nil {
-		slog.Error("failed to write the temp content file", "file", f.Name(), "error", err)
-		return []string{}
+	return pfs.ContentFolder
+}
+func (c *Cache) SetFolder(dir string) error {
+	dir = filepath.ToSlash(filepath.Clean(dir))
+	if !inContent(dir) {
+		return fmt.Errorf("outside Content: %s", dir)
 	}
-	res, err := Import(f.Name(), fs, cache, "")
-	if err != nil {
-		slog.Error("failed to import the temp content file", "file", f.Name(), "error", err)
-		return []string{}
-	}
-	ids := make([]string, len(res))
-	for i := range res {
-		ids[i] = res[i].Id
-	}
-	if len(res) != 1 {
-		slog.Warn("table of contents created but name has not been set due to unexpected result count from import")
-		return ids
-	}
-	cc, err := cache.Read(res[0].Id)
-	if err != nil {
-		slog.Warn("failed to find the cache for the table of contents that was just imported, name is unset")
-		return ids
-	}
-	cc.Config.Name = name
-	cc.Config.SrcPath = ""
-	if err := WriteConfig(cc.Path, cc.Config, fs); err != nil {
-		slog.Warn("failed to update the name of the table of contents", "id", res[0].Id, "error", err)
-		return ids
-	}
-	cache.IndexCachedContent(cc)
-	return ids
+	c.folder = dir
+	return nil
+}
+func inContent(path string) bool {
+	return path == pfs.ContentFolder || strings.HasPrefix(path, pfs.ContentFolder+"/")
 }
 
-func Import(path string, fs *project_file_system.FileSystem, cache *Cache, linkedId string) ([]ImportResult, error) {
-	defer tracing.NewRegion("content_database.Import").End()
-	res := make([]ImportResult, 1)
+func createSource(root *pfs.FileSystem, dir, name, ext string, data []byte) (string, error) {
+	if !inContent(dir) || !validName(name) || !validName(name+ext) {
+		return "", fmt.Errorf("invalid Content destination %s/%s", dir, name)
+	}
+	if err := root.MkdirAll(dir, 0755); err != nil {
+		return "", err
+	}
+	m, err := ReadManifest(root, dir)
+	if err != nil {
+		return "", err
+	}
+	for i := 1; ; i++ {
+		filename := name + ext
+		if i > 1 {
+			filename = fmt.Sprintf("%s %d%s", name, i, ext)
+		}
+		if m.Files[filename].ID != "" {
+			continue
+		}
+		path := filepath.ToSlash(filepath.Join(dir, filename))
+		f, err := root.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		_, err = f.Write(data)
+		if err = errors.Join(err, f.Close()); err != nil {
+			root.Remove(path)
+			return "", err
+		}
+		return path, nil
+	}
+}
+
+func SaveDocument(name, id string, data []byte, cat ContentCategory, root *pfs.FileSystem, c *Cache) (CachedContent, error) {
+	if id == "" {
+		id = newID()
+	}
+	if cc, err := c.Read(id); err == nil {
+		if cc.Virtual || cc.Missing || cc.Product != "" || cc.Config.Type != cat.TypeName() {
+			return cc, fmt.Errorf("cannot overwrite %s", cc.Path)
+		}
+		return cc, c.WriteDocument(root, id, data)
+	}
+	data, err := documentBytes(cat.TypeName(), id, data)
+	if err != nil {
+		return CachedContent{}, err
+	}
+	path, err := createSource(root, c.Destination(), name, cat.ExtNames()[0], data)
+	if err != nil {
+		return CachedContent{}, err
+	}
+	defaults, err := folderDefaults(root, filepath.Dir(path))
+	cc := sourceEntry(path, ContentConfig{ID: id}, defaults, cat)
+	if err == nil {
+		err = WriteConfig(path, cc.Config, root)
+	}
+	if err != nil {
+		root.Remove(path)
+		return cc, err
+	}
+	c.IndexCachedContent(cc)
+	return cc, nil
+}
+
+func ImportRaw(name string, data []byte, cat ContentCategory, root *pfs.FileSystem, c *Cache) []string {
+	cc, err := SaveDocument(name, "", data, cat, root, c)
+	if err != nil {
+		slog.Error("creating Content", "name", name, "error", err)
+		return nil
+	}
+	return []string{cc.Id()}
+}
+
+func Import(path string, root *pfs.FileSystem, c *Cache, group string) ([]ImportResult, error) {
 	cat, ok := selectCategoryForFile(path)
 	if !ok {
-		return res, CategoryNotFoundError{Path: path}
+		return nil, CategoryNotFoundError{Path: path}
 	}
-	srcPath := fs.NormalizePath(path)
-	matches := cache.SearchSources(cat.TypeName(), srcPath)
-	if len(matches) == 1 {
-		return []ImportResult{{
-			Id:       matches[0].Id(),
-			Category: cat,
-		}}, nil
+	rel := root.NormalizePath(path)
+	if !inContent(rel) {
+		// Bring the source into the project once. Retain relative companion paths.
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		dir := c.Destination()
+		if _, mesh := cat.(Mesh); mesh {
+			dir = filepath.ToSlash(filepath.Join(dir, fileNameNoExt(path)))
+			if !inContent(dir) || !validName(fileNameNoExt(path)) {
+				return nil, fmt.Errorf("invalid mesh name")
+			}
+			if err := copyCompanions(path, dir, root); err != nil {
+				return nil, err
+			}
+		}
+		rel, err = createSource(root, dir, fileNameNoExt(path), filepath.Ext(path), data)
+		if err != nil {
+			return nil, err
+		}
 	}
-	proc, err := cat.Import(path, fs)
+	if existing := c.SearchSources(cat.TypeName(), rel); len(existing) > 0 {
+		if existing[0].Missing {
+			return nil, fmt.Errorf("missing dependency %s", rel)
+		}
+		return []ImportResult{{Id: existing[0].Id(), Category: cat, path: existing[0].ContentPath()}}, nil
+	}
+	m, err := ReadManifest(root, filepath.Dir(rel))
 	if err != nil {
-		return res, err
+		return nil, err
 	}
-	useLinkedId := linkedId != "" || len(proc.Variants) > 1 ||
-		len(proc.Dependencies) > 0
-	res = klib.SliceSetLen(res, len(proc.Variants))
-	dependencyMap := map[string][]ImportResult{}
-	for i := range proc.Variants {
-		res[i].Category = cat
-		storedExt := filepath.Ext(path)
-		if ext, ok := cat.(storedExtensionNamer); ok {
-			storedExt = ext.StoredExtName(path)
+	cfg := m.Files[filepath.Base(rel)]
+	if cfg.ID == "" {
+		cfg.ID = embeddedID(root, rel, cat.TypeName())
+		if _, err := c.Read(cfg.ID); cfg.ID == "" || err == nil {
+			cfg.ID = newID()
 		}
-		res[i].generateUniqueFileId(fs, storedExt)
-		if useLinkedId && linkedId == "" {
-			linkedId = res[i].Id
-		}
-		configPath := res[i].ConfigPath()
-		fs.MkdirAll(filepath.Dir(configPath.String()), os.ModePerm)
-		f, err := fs.Create(configPath.String())
+		cfg.LinkedId = group
+	}
+	defaults, err := folderDefaults(root, filepath.Dir(rel))
+	if err != nil {
+		return nil, err
+	}
+	cc := sourceEntry(rel, cfg, defaults, cat)
+	if err := WriteConfig(rel, cc.Config, root); err != nil {
+		return nil, err
+	}
+	return process(cc, cat, root, c)
+}
+
+func copyCompanions(src, dir string, root *pfs.FileSystem) error {
+	proc, err := (Mesh{}).Import(src, root)
+	if err != nil {
+		return err
+	}
+	deps := proc.Dependencies
+	if strings.EqualFold(filepath.Ext(src), ".gltf") {
+		var doc struct{ Buffers []struct{ URI string } }
+		data, err := os.ReadFile(src)
 		if err != nil {
-			return res, err
+			return err
 		}
-		defer func() {
-			if err != nil {
-				res[i].failureCleanup(fs)
+		if err = json.Unmarshal(data, &doc); err != nil {
+			return err
+		}
+		for _, b := range doc.Buffers {
+			if b.URI != "" && !strings.HasPrefix(b.URI, "data:") {
+				deps = append(deps, meshFastExternalURIPath(src, b.URI))
 			}
-		}()
-		cfg := ContentConfig{
-			Name:     proc.Variants[i].Name,
-			SrcName:  proc.Variants[i].Name,
-			Type:     cat.TypeName(),
-			SrcPath:  srcPath,
-			LinkedId: linkedId,
-		}
-		if err = json.NewEncoder(f).Encode(cfg); err != nil {
-			f.Close()
-			return res, err
-		}
-		if err = f.Close(); err != nil {
-			return res, err
-		}
-		res[i].Dependencies = make([]ImportResult, 0, len(proc.Dependencies))
-		for j := range proc.Dependencies {
-			if d, ok := dependencyMap[proc.Dependencies[j]]; ok {
-				res[i].Dependencies = append(res[i].Dependencies, d...)
-			} else {
-				var deps []ImportResult
-				deps, err = Import(proc.Dependencies[j], fs, cache, linkedId)
-				if err != nil {
-					break
-				}
-				res[i].Dependencies = append(res[i].Dependencies, deps...)
-				dependencyMap[proc.Dependencies[j]] = deps
-			}
-		}
-		if err != nil {
-			return res, err
-		}
-		cache.Index(res[i].ConfigPath().String(), fs)
-		preWriteHandled := false
-		if preWrite, ok := cat.(preWriteImportProcessor); ok {
-			preWriteHandled, err = preWrite.PreWriteImportProcessing(proc, &res[i], fs, cache, linkedId)
-			if err != nil {
-				return res, err
-			}
-		}
-		contentPath := res[i].ContentPath()
-		fs.MkdirAll(filepath.Dir(contentPath.String()), os.ModePerm)
-		if err = fs.WriteFile(contentPath.String(), proc.Variants[i].Data, os.ModePerm); err != nil {
-			return res, err
-		}
-		if !preWriteHandled {
-			err = cat.PostImportProcessing(proc, &res[i], fs, cache, linkedId)
-		}
-		if err != nil {
-			return res, err
 		}
 	}
-	return res, err
+	for _, dep := range deps {
+		rel, err := filepath.Rel(filepath.Dir(src), dep)
+		if err != nil || !filepath.IsLocal(rel) {
+			return fmt.Errorf("place the model and its dependencies under Content to keep relative path %s", dep)
+		}
+		dst := filepath.Join(dir, rel)
+		data, err := os.ReadFile(dep)
+		if err != nil {
+			return err
+		}
+		if root.Exists(dst) {
+			old, err := root.ReadFile(dst)
+			if err != nil || sha256.Sum256(old) != sha256.Sum256(data) {
+				return fmt.Errorf("conflicting dependency %s", dst)
+			}
+			continue
+		}
+		if err = atomicWrite(root, dst, data); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-type preWriteImportProcessor interface {
-	PreWriteImportProcessing(proc ProcessedImport, res *ImportResult, fs *project_file_system.FileSystem, cache *Cache, linkedId string) (bool, error)
+func needsProduct(cat ContentCategory, path string) bool {
+	switch cat.(type) {
+	case Mesh, Font:
+		return true
+	case Texture:
+		return !strings.EqualFold(filepath.Ext(path), ".png")
+	case Terrain:
+		return !strings.EqualFold(filepath.Ext(path), ".terrain")
+	}
+	return false
 }
 
-type postReimportProcessor interface {
-	PostReimportProcessing(proc ProcessedImport, res *ImportResult, fs *project_file_system.FileSystem, cache *Cache) error
+func process(cc CachedContent, cat ContentCategory, root *pfs.FileSystem, c *Cache) ([]ImportResult, error) {
+	res := ImportResult{Id: cc.Id(), Category: cat, path: cc.Path}
+	if !needsProduct(cat, cc.Path) {
+		c.IndexCachedContent(cc)
+		return []ImportResult{res}, nil
+	}
+	if cc.Config.Type == "Mesh" && strings.EqualFold(filepath.Ext(cc.Path), ".gltf") {
+		if err := checkModelPaths(root, cc.Path); err != nil {
+			return nil, err
+		}
+	}
+	proc, err := cat.Import(root.FullPath(cc.Path), root)
+	if err != nil {
+		return nil, err
+	}
+	if len(proc.Variants) == 0 {
+		return nil, fmt.Errorf("no output for %s", cc.Path)
+	}
+	if cc.Config.LinkedId == "" {
+		cc.Config.LinkedId = cc.Id()
+	}
+	cc.Dependencies = nil
+	for _, path := range proc.Dependencies {
+		cc.Dependencies = append(cc.Dependencies, root.NormalizePath(path))
+		if !inContent(root.NormalizePath(path)) {
+			return nil, fmt.Errorf("mesh dependency outside Content: %s", path)
+		}
+		if dep, ok := selectCategoryForFile(path); !ok || dep.TypeName() != "Texture" {
+			return nil, fmt.Errorf("unsupported mesh dependency %s", path)
+		}
+		deps, err := Import(path, root, c, cc.Config.LinkedId)
+		if err != nil {
+			return nil, err
+		}
+		res.Dependencies = append(res.Dependencies, deps...)
+	}
+	var results []ImportResult
+	for i, v := range proc.Variants {
+		item := cc
+		output := res
+		if _, font := cat.(Font); font {
+			key := strings.TrimPrefix(v.Name, cc.Config.Name+"-")
+			if i > 0 {
+				item.Config = ContentConfig{Type: "Font", Name: v.Name, Variant: key, LinkedId: cc.Id()}
+				item.Virtual = true
+				item.Config.ID = childID(cc.Id(), key)
+				output.Id = item.Id()
+			}
+		}
+		item.Product = fmt.Sprintf("%s/products/%x", pfs.EditorCache, sha256.Sum256(v.Data))
+		if mesh, ok := cat.(Mesh); ok {
+			item.Product = pfs.EditorCache + "/meshes/" + item.Id() + ".glb"
+			output.path = item.Product
+			if err := root.MkdirAll(filepath.Dir(item.Product), 0755); err != nil {
+				return nil, err
+			}
+			c.IndexCachedContent(item)
+			err = mesh.writeProduct(proc, &output, root, c)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			output.path = item.Product
+			if err := atomicWrite(root, item.Product, v.Data); err != nil {
+				return nil, err
+			}
+			c.IndexCachedContent(item)
+		}
+		results = append(results, output)
+	}
+	return results, nil
 }
 
-func Reimport(id string, fs *project_file_system.FileSystem, cache *Cache) (ImportResult, error) {
-	defer tracing.NewRegion("content_database.Reimport").End()
-	cc, err := cache.Read(id)
+func childID(parent, key string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(parent+"\x00"+key)))[:32]
+}
+
+func Reimport(id string, root *pfs.FileSystem, c *Cache) (ImportResult, error) {
+	cc, err := c.Read(id)
 	if err != nil {
 		return ImportResult{}, err
 	}
-	if cc.Config.SrcPath == "" {
-		return ImportResult{}, ReimportSourceMissingError{id}
-	}
-	path := cc.Config.SrcPath
-	if fs.Exists(path) {
-		path = fs.FullPath(path)
-	}
-	if _, err := os.Stat(path); err != nil {
-		return ImportResult{}, ReimportSourceMissingError{id}
+	if cc.Virtual {
+		return Reimport(cc.Config.LinkedId, root, c)
 	}
 	cat, ok := CategoryFromTypeName(cc.Config.Type)
 	if !ok {
 		return ImportResult{}, CategoryNotFoundError{Type: cc.Config.Type}
 	}
-	proc, err := cat.Reimport(id, cache, fs)
+	if !root.FileExists(cc.Path) {
+		return ImportResult{}, ReimportSourceMissingError{id}
+	}
+	items, err := process(cc, cat, root, c)
 	if err != nil {
 		return ImportResult{}, err
 	}
-	debug.Assert(len(proc.Dependencies) == 0, "dependencies are not allowed for re-import")
-	debug.Assert(len(proc.Variants) == 1, "only 1 variant is allowed on re-import")
-	res := ImportResult{
-		Id:       id,
-		Category: cat,
-	}
-	if err = fs.WriteFile(res.ContentPath().String(), proc.Variants[0].Data, os.ModePerm); err != nil {
-		return res, err
-	}
-	if post, ok := cat.(postReimportProcessor); ok {
-		err = post.PostReimportProcessing(proc, &res, fs, cache)
-	}
-	return res, nil
+	return items[0], nil
 }
 
-func Delete(id string, fs *project_file_system.FileSystem, cache *Cache) error {
-	// TODO:  Find all references and warn or prevent deletion
+func Delete(id string, root *pfs.FileSystem, c *Cache) error {
 	if id == "" {
 		return DeleteContentMissingIdError
 	}
-	cc, err := cache.Read(id)
+	cc, err := c.Read(id)
 	if err != nil {
-		slog.Error("failed to read cached content for deletion", "id", id, "error", err)
 		return err
 	}
-	if err := fs.Remove(cc.Path); err != nil {
-		slog.Error("failed to delete config file", "path", cc.Path, "error", err)
+	if cc.Virtual {
+		return fmt.Errorf("cannot delete part of %s", cc.Path)
+	}
+	dir := filepath.Dir(cc.Path)
+	key := ManifestPath(dir)
+	root.Lock(key)
+	defer root.Unlock(key)
+	m, err := ReadManifest(root, dir)
+	if err != nil {
 		return err
 	}
-	contentPath := ToContentPath(cc.Path)
-	if err := fs.Remove(contentPath); err != nil {
-		slog.Error("failed to delete content file", "path", contentPath, "error", err)
+	if m.Files[filepath.Base(cc.Path)].ID != id {
+		return fmt.Errorf("content changed on disk")
+	}
+
+	delete(m.Files, filepath.Base(cc.Path))
+	if err := WriteManifest(root, dir, m); err != nil {
 		return err
 	}
-	cache.Remove(id)
+	if !cc.Missing {
+		if err := root.Remove(cc.Path); err != nil {
+			m.Files[filepath.Base(cc.Path)] = cc.Config
+			return errors.Join(err, WriteManifest(root, dir, m))
+		}
+	}
+	c.Remove(id)
+	return nil
+}
+
+func checkModelPaths(root *pfs.FileSystem, path string) error {
+	data, err := root.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	type uri struct{ URI string }
+	var doc struct{ Buffers, Images []uri }
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return err
+	}
+	for _, entry := range append(doc.Buffers, doc.Images...) {
+		if entry.URI == "" || strings.HasPrefix(entry.URI, "data:") {
+			continue
+		}
+		dep := filepath.ToSlash(meshFastExternalURIPath(path, entry.URI))
+		if !inContent(dep) || !root.FileExists(dep) {
+			return fmt.Errorf("missing companion under Content: %s", dep)
+		}
+	}
 	return nil
 }

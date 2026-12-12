@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"kaijuengine.com/platform/profiler/tracing"
@@ -19,7 +18,6 @@ import (
 
 const (
 	gitignoreStub = "!*.gitignore\n"
-	configFileExt = ".json"
 )
 
 var (
@@ -33,40 +31,14 @@ var (
 	baseStructure = append([]string{
 		DatabaseFolder,
 		ContentFolder,
-		ContentConfigFolder,
 		SrcFolder,
 		StockFolder,
+		EditorCache,
 		DebugFolder,
 	}, srcFolders...)
-	contentStructure = []string{
-		ContentAudioFolder,
-		ContentMusicFolder,
-		ContentSoundFolder,
-		ContentFontFolder,
-		ContentMeshFolder,
-		ContentUiFolder,
-		ContentHtmlFolder,
-		ContentCssFolder,
-		ContentTableFolder,
-		ContentTableOfContentsFolder,
-		ContentRenderFolder,
-		ContentRenderGraphFolder,
-		ContentMaterialFolder,
-		ContentShaderFolder,
-		ContentParticlesFolder,
-		ContentRenderPassFolder,
-		ContentShaderPipelineFolder,
-		ContentSpvFolder,
-		ContentStageFolder,
-		ContentTemplateFolder,
-		ContentTerrainFolder,
-		ContentTextureFolder,
-		ContentVectorFolder,
-	}
 	coreRequiredFolders = []string{
 		DatabaseFolder,
 		ContentFolder,
-		ContentConfigFolder,
 		StockFolder,
 	}
 )
@@ -137,17 +109,8 @@ func (fs *FileSystem) SetupStructure() error {
 			return err
 		}
 	}
-	for i := range contentStructure {
-		if err := fs.Mkdir(filepath.Join(ContentFolder, contentStructure[i]), os.ModePerm); err != nil {
-			return err
-		} else if err := fs.WriteFile(filepath.Join(ContentFolder, contentStructure[i], ".gitignore"), []byte(gitignoreStub), os.ModePerm); err != nil {
-			return err
-		}
-		if err := fs.Mkdir(filepath.Join(ContentConfigFolder, contentStructure[i]), os.ModePerm); err != nil {
-			return err
-		} else if err := fs.WriteFile(filepath.Join(ContentConfigFolder, contentStructure[i], ".gitignore"), []byte(gitignoreStub), os.ModePerm); err != nil {
-			return err
-		}
+	if err := fs.WriteFile(filepath.Join(ContentFolder, ".gitignore"), []byte(gitignoreStub), 0644); err != nil {
+		return err
 	}
 	if err := fs.WriteFile(ProjectConfigFile, []byte("{}"), os.ModePerm); err != nil {
 		return err
@@ -211,11 +174,10 @@ func (fs *FileSystem) FullPath(name string) string {
 // it will return the path as a relative path to the system, otherwise it will
 // return the path supplied.
 func (fs *FileSystem) NormalizePath(path string) string {
-	newPath := strings.TrimPrefix(filepath.ToSlash(path), filepath.ToSlash(fs.Name()))
-	if newPath != path {
-		newPath = strings.TrimPrefix(newPath, "/")
+	if rel, err := filepath.Rel(fs.Name(), path); err == nil && filepath.IsLocal(rel) {
+		return filepath.ToSlash(rel)
 	}
-	return newPath
+	return filepath.ToSlash(filepath.Clean(path))
 }
 
 // FileExists will return true if the file exists in the rooted file system

@@ -52,9 +52,9 @@ func TestAdjustMeshSetColorAndLocationFramesAllSubmeshesTogether(t *testing.T) {
 func TestContentPreviewerExpandsMultiMeshParentToSubmeshPreviewRefs(t *testing.T) {
 	cache := content_database.New()
 	cache.IndexCachedContent(content_database.CachedContent{
-		Path: project_file_system.ContentPath("database/content/mesh/temple.glb").ToConfigPath().String(),
+		Path: "Content/temple.glb",
 		Config: content_database.ContentConfig{
-			Type: content_database.Mesh{}.TypeName(),
+			ID: "temple.glb", Type: content_database.Mesh{}.TypeName(),
 			Mesh: &content_database.MeshConfig{Submeshes: []content_database.MeshSubmeshConfig{
 				{Key: "roof"},
 				{Key: "wall"},

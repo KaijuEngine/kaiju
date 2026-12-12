@@ -9,17 +9,12 @@ package content_database
 import (
 	"path/filepath"
 	"testing"
-
-	"kaijuengine.com/editor/project/project_file_system"
 )
 
 func TestRenderGraphCategoryRegistration(t *testing.T) {
 	cat, ok := CategoryFromTypeName("RenderGraph")
 	if !ok {
 		t.Fatal("RenderGraph category was not registered")
-	}
-	if got := cat.Path(); got != project_file_system.ContentRenderGraphFolder {
-		t.Fatalf("Path() = %q, want %q", got, project_file_system.ContentRenderGraphFolder)
 	}
 	if got := cat.ExtNames(); len(got) != 1 || got[0] != ".rendergraph" {
 		t.Fatalf("ExtNames() = %v, want [.rendergraph]", got)
