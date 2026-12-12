@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"kaijuengine.com/debug"
@@ -35,6 +36,7 @@ var (
 )
 
 type Window struct {
+	cssCursors               map[string]uintptr
 	lookupId                 uint64
 	handle                   unsafe.Pointer
 	instance                 unsafe.Pointer
@@ -42,7 +44,7 @@ type Window struct {
 	Keyboard                 hid.Keyboard
 	Touch                    hid.Touch
 	Stylus                   hid.Stylus
-	Controller               hid.Controller
+	Gamepad                  hid.Gamepad
 	Cursor                   hid.Cursor
 	GpuHost                  rendering.GPUApplication
 	GpuInstance              *rendering.GPUApplicationInstance
@@ -57,6 +59,12 @@ type Window struct {
 	left, top, right, bottom int // Full window including title and borders
 	resetDragDataInFrames    int
 	cursorChangeCount        int
+	cursorLocked             bool // Native fixed-position capture is active.
+	lockRequested            bool // Survives focus loss and modal dialogs.
+	lockX, lockY             int
+	rawMouseEnabled          bool
+	isFocused                bool
+	dialogOpen               bool
 	cachedScreenSizeWidthMM  int
 	cacheScreenSizeHeightMM  int
 	dpmmCache                atomic.Uint64 // cached DotsPerMillimeter (float bits); 0 = recompute
@@ -69,6 +77,7 @@ type Window struct {
 	fatalFromNativeAPI       bool
 	resizedFromNativeAPI     bool
 	isFullScreen             bool
+	lastResize               atomic.Pointer[time.Time]
 }
 
 type FileSearch struct {
@@ -113,7 +122,7 @@ func New(windowName string, width, height, x, y int, adb assets.Database, platfo
 		Mouse:      hid.NewMouse(),
 		Touch:      hid.NewTouch(),
 		Stylus:     hid.NewStylus(),
-		Controller: hid.NewController(),
+		Gamepad:    hid.NewGamepad(),
 		width:      width,
 		height:     height,
 		x:          x,
@@ -124,6 +133,8 @@ func New(windowName string, width, height, x, y int, adb assets.Database, platfo
 		bottom:     y + height,
 		title:      windowName,
 		windowSync: make(chan struct{}),
+
+		rawMouseEnabled: true,
 	}
 	keys := w.checkToggleKeyState()
 	for key, pressed := range keys {
@@ -231,7 +242,7 @@ func (w *Window) EndUpdate() {
 	w.Mouse.EndUpdate()
 	w.Touch.EndUpdate()
 	w.Stylus.EndUpdate()
-	w.Controller.EndUpdate()
+	w.Gamepad.EndUpdate()
 	if w.resetDragDataInFrames > 0 {
 		// We wait a number of frames to allow for cross-window communication
 		w.resetDragDataInFrames--
@@ -266,7 +277,7 @@ func (w *Window) SwapBuffersWithContainer(container rendering.RenderingContainer
 }
 
 // DotsPerMillimeter returns the window's DPI scaled to dots/mm. The underlying
-// platform query is a cgo call (e.g. cocoa_get_backing_scale_factor on macOS)
+// platform query may require a round trip to the AppKit main thread
 // and was being invoked for every CSS length resolution during layout, which
 // dominated CPU. The value only changes on resize / display change, so it is
 // cached here and invalidated by the resize/move handlers. Cache is lock-free
@@ -386,6 +397,8 @@ func (w *Window) Destroy() {
 	}
 	w.isDestroyed = true
 	w.isClosed = true
+	w.ReleaseCursor()
+	w.suspendMouse()
 	w.removeFromActiveWindows()
 	w.DestroyGPU()
 	// TODO:  Pass both to not have this if statement
@@ -393,6 +406,9 @@ func (w *Window) Destroy() {
 		destroyWindow(w.instance)
 	} else {
 		destroyWindow(w.handle)
+	}
+	if releaseCSSCursors != nil {
+		releaseCSSCursors(w)
 	}
 	close(w.windowSync)
 }
@@ -430,8 +446,15 @@ func (w *Window) SetSize(width, height int) {
 	debug.Assert(width >= 0, "window width cannot be negative")
 	debug.Assert(height >= 0, "window height cannot be negative")
 	w.setSize(width, height)
-	w.width = width
-	w.height = height
+	w.updateClientSize(width, height)
+}
+
+func (w *Window) updateClientSize(width, height int) {
+	if w.width == width && w.height == height {
+		return
+	}
+	w.width, w.height = width, height
+	w.applyCursorLock()
 }
 
 func (w *Window) RemoveBorder()      { w.removeBorder() }
@@ -439,15 +462,69 @@ func (w *Window) AddBorder()         { w.addBorder() }
 func (w *Window) ShowCursor()        { w.showCursor() }
 func (w *Window) HideCursor()        { w.hideCursor() }
 func (w *Window) IsFullScreen() bool { return w.isFullScreen }
-func (w *Window) UnlockCursor()      { w.unlockCursor() }
-func (w *Window) ConfineCursor()     { w.confineCursor() }
-func (w *Window) ReleaseCursor()     { w.releaseCursor() }
 
+func (w *Window) IsFocused() bool { return w.isFocused }
+
+// ConfineCursor keeps the pointer inside the X11 window without pinning it
+// to a pixel or changing its visibility. A fixed-position lock takes priority.
+// Confinement ends on focus loss or a native file dialog. Other platforms
+// currently ignore this request.
+func (w *Window) ConfineCursor() {
+	if !w.isClosed && !w.IsMinimized() && !w.dialogOpen && !w.lockRequested {
+		w.confineCursor()
+	}
+}
+
+// ReleaseCursor ends confinement without disturbing a LockCursor request.
+func (w *Window) ReleaseCursor() { w.releaseCursor() }
+
+// IsCursorLocked reports the requested lock, even while capture is suspended.
+func (w *Window) IsCursorLocked() bool { return w.lockRequested }
+
+func (w *Window) UnlockCursor() {
+	if !w.lockRequested {
+		return
+	}
+	w.lockRequested = false
+	if w.cursorLocked {
+		w.unlockCursor()
+		// The physical cursor can drift inside the clip rect during raw input.
+		w.SetCursorPosition(w.lockX, w.lockY)
+	}
+	w.Mouse.ClearMotion()
+}
+
+func (w *Window) LockCursorHere() { w.LockCursor(int(w.Mouse.SX), int(w.Mouse.SY)) }
+
+func (w *Window) LockCursorCenter() { w.LockCursor(w.width/2, w.height/2) }
+
+// LockCursor pins the logical cursor to client coordinates in either input mode.
 func (w *Window) LockCursor(x, y int) {
 	debug.Assert(w.width > 0, "cannot lock cursor: window width must be greater than zero")
 	debug.Assert(w.height > 0, "cannot lock cursor: window height must be greater than zero")
-	w.lockCursor(x, y)
-	w.Mouse.SetPosition(float32(x), float32(y), float32(w.width), float32(w.height))
+	w.lockRequested = true
+	w.lockX, w.lockY = x, y
+	w.applyCursorLock()
+}
+
+func (w *Window) applyCursorLock() {
+	if !w.lockRequested || w.isClosed {
+		return
+	}
+	if w.IsMinimized() {
+		if w.cursorLocked {
+			w.unlockCursor()
+		}
+		w.Mouse.ClearMotion()
+		return
+	}
+	w.lockX = min(max(0, w.lockX), w.width-1)
+	w.lockY = min(max(0, w.lockY), w.height-1)
+	if w.isFocused && !w.dialogOpen {
+		w.lockCursor(w.lockX, w.lockY)
+	}
+	w.Mouse.TeleportTo(float32(w.lockX), float32(w.lockY), float32(w.width), float32(w.height))
+	w.Mouse.ClearMotion()
 }
 
 func (w *Window) SetFullscreen() {
@@ -472,34 +549,73 @@ func (w *Window) Center() (x int, y int) {
 
 func (w *Window) OpenFileDialog(startPath string, extensions []filesystem.DialogExtension, ok func(path string), cancel func()) error {
 	debug.Assert(ok != nil, "OpenFileDialog requires a non-nil ok callback")
-	w.disableRawMouse()
-	return filesystem.OpenFileDialogWindow(startPath, extensions, func(path string) {
-		w.enableRawMouse()
-		ok(path)
-	}, func() {
-		w.enableRawMouse()
-		if cancel != nil {
-			cancel()
-		}
-	}, w.handle)
+	return w.withMouseSuspended(func() error {
+		return filesystem.OpenFileDialogWindow(startPath, extensions, ok, cancel, w.handle)
+	})
 }
 
 func (w *Window) SaveFileDialog(startPath string, fileName string, extensions []filesystem.DialogExtension, ok func(path string), cancel func()) error {
 	debug.Assert(ok != nil, "SaveFileDialog requires a non-nil ok callback")
-	w.disableRawMouse()
-	return filesystem.OpenSaveFileDialogWindow(startPath, fileName, extensions, func(path string) {
-		w.enableRawMouse()
-		ok(path)
-	}, func() {
-		w.enableRawMouse()
-		if cancel != nil {
-			cancel()
-		}
-	}, w.handle)
+	return w.withMouseSuspended(func() error {
+		return filesystem.OpenSaveFileDialogWindow(startPath, fileName, extensions, ok, cancel, w.handle)
+	})
 }
 
-func (w *Window) EnableRawMouseInput()  { w.enableRawMouse() }
-func (w *Window) DisableRawMouseInput() { w.disableRawMouse() }
+// Native file dialogs are synchronous and may pump focus events before returning.
+func (w *Window) withMouseSuspended(dialog func() error) error {
+	if w.dialogOpen {
+		return dialog()
+	}
+	w.dialogOpen = true
+	w.ReleaseCursor()
+	w.suspendMouse()
+	defer func() {
+		w.dialogOpen = false
+		w.resumeMouse()
+	}()
+	return dialog()
+}
+
+func (w *Window) suspendMouse() {
+	if w.cursorLocked {
+		w.unlockCursor()
+	}
+	w.disableRawMouse()
+	w.Mouse.ClearMotion()
+}
+
+func (w *Window) resumeMouse() {
+	if !w.isFocused || w.dialogOpen || w.isClosed {
+		return
+	}
+	if w.rawMouseEnabled {
+		w.enableRawMouse()
+	}
+	w.applyCursorLock()
+}
+
+// IsRawMouseEnabled reports the preference. Backends without raw input use
+// their normal relative motion fallback while locked.
+func (w *Window) IsRawMouseEnabled() bool { return w.rawMouseEnabled }
+func (w *Window) EnableRawMouseInput()    { w.setRawMouseInput(true) }
+func (w *Window) DisableRawMouseInput()   { w.setRawMouseInput(false) }
+
+func (w *Window) setRawMouseInput(enabled bool) {
+	if enabled == w.rawMouseEnabled {
+		return
+	}
+	w.rawMouseEnabled = enabled
+	if !w.isFocused || w.dialogOpen {
+		return
+	}
+	if enabled {
+		w.enableRawMouse()
+	} else {
+		w.disableRawMouse()
+	}
+	// Reset the native sampling baseline, including the legacy warp point.
+	w.applyCursorLock()
+}
 
 func (w *Window) SetTitle(name string) { w.setTitle(name) }
 
@@ -518,7 +634,14 @@ func (w *Window) SetIcon(img image.Image) {
 	w.setIcon(img)
 }
 
-func (w *Window) SetCursorPosition(x, y int) { w.setCursorPosition(x, y) }
+func (w *Window) SetCursorPosition(x, y int) {
+	if w.lockRequested {
+		w.LockCursor(x, y)
+		return
+	}
+	w.setCursorPosition(x, y)
+	w.Mouse.TeleportTo(float32(x), float32(y), float32(w.width), float32(w.height))
+}
 
 // ReadApplicationAsset will read an asset bound to the application. This is
 // typically only useful on mobile platforms like Android. Platforms like Linux,
@@ -534,8 +657,12 @@ func (w *Window) requestSync() {
 func (w *Window) canChangeCursor() bool { return w.cursorChangeCount == 0 }
 
 func (w *Window) processWindowResizeEvent(evt *WindowResizeEvent) {
-	w.width = int(evt.width)
-	w.height = int(evt.height)
+	width, height := int(evt.width), int(evt.height)
+	if w.width != width || w.height != height {
+		now := time.Now()
+		w.lastResize.Store(&now)
+		w.updateClientSize(width, height)
+	}
 	w.left = int(evt.left)
 	w.top = int(evt.top)
 	w.right = int(evt.right)
@@ -577,7 +704,7 @@ func (w *Window) processWindowActivityEvent(evt *WindowActivityEvent) {
 
 func (w *Window) processMouseMoveEvent(evt *MouseMoveWindowEvent) {
 	defer tracing.NewRegion("Window.processMouseMoveEvent").End()
-	w.Mouse.SetPosition(float32(evt.x), float32(evt.y), float32(w.width), float32(w.height))
+	w.Mouse.MoveTo(float32(evt.x), float32(evt.y), float32(w.width), float32(w.height))
 	UpdateDragData(w, int(evt.x), int(evt.y))
 }
 
@@ -632,32 +759,32 @@ func (w *Window) processKeyboardButtonEvent(evt *KeyboardButtonWindowEvent) {
 	}
 }
 
-func (w *Window) processControllerStateEvent(evt *ControllerStateWindowEvent) {
-	defer tracing.NewRegion("Window.processControllerStateEvent").End()
-	if evt.connectionType == windowEventControllerConnectionTypeDisconnected {
-		w.Controller.Disconnected(int(evt.controllerId))
+func (w *Window) processGamepadStateEvent(evt *GamepadStateWindowEvent) {
+	defer tracing.NewRegion("Window.processGamepadStateEvent").End()
+	if evt.connectionType == windowEventGamepadConnectionTypeDisconnected {
+		w.Gamepad.Disconnected(int(evt.gamepadId))
 	} else {
-		w.Controller.Connected(int(evt.controllerId))
+		w.Gamepad.Connected(int(evt.gamepadId))
 	}
 	for i := 0; i < int(unsafe.Sizeof(evt.buttons)*8); i++ {
 		buttonId := evt.buttons & (1 << i)
-		btn, err := hid.ToControllerButton(i)
+		btn, err := hid.ToGamepadButton(i)
 		if err != nil {
 			continue
 		}
 		if buttonId != 0 {
-			w.Controller.SetButtonDown(int(evt.controllerId), btn)
+			w.Gamepad.SetButtonDown(int(evt.gamepadId), btn)
 		} else {
-			w.Controller.SetButtonUp(int(evt.controllerId), btn)
+			w.Gamepad.SetButtonUp(int(evt.gamepadId), btn)
 		}
 	}
-	id := int(evt.controllerId)
-	w.Controller.SetAxis(id, hid.ControllerAxisLeftHorizontal, float32(evt.thumbLX)/math.MaxInt16)
-	w.Controller.SetAxis(id, hid.ControllerAxisLeftVertical, float32(evt.thumbLY)/math.MaxInt16)
-	w.Controller.SetAxis(id, hid.ControllerAxisRightHorizontal, float32(evt.thumbRX)/math.MaxInt16)
-	w.Controller.SetAxis(id, hid.ControllerAxisRightVertical, float32(evt.thumbRY)/math.MaxInt16)
-	w.Controller.SetAxis(id, hid.ControllerAxisLeftTrigger, float32(evt.leftTrigger)/math.MaxUint8)
-	w.Controller.SetAxis(id, hid.ControllerAxisRightTrigger, float32(evt.rightTrigger)/math.MaxUint8)
+	id := int(evt.gamepadId)
+	w.Gamepad.SetAxis(id, hid.GamepadAxisLeftHorizontal, float32(evt.thumbLX)/math.MaxInt16)
+	w.Gamepad.SetAxis(id, hid.GamepadAxisLeftVertical, float32(evt.thumbLY)/math.MaxInt16)
+	w.Gamepad.SetAxis(id, hid.GamepadAxisRightHorizontal, float32(evt.thumbRX)/math.MaxInt16)
+	w.Gamepad.SetAxis(id, hid.GamepadAxisRightVertical, float32(evt.thumbRY)/math.MaxInt16)
+	w.Gamepad.SetAxis(id, hid.GamepadAxisLeftTrigger, float32(evt.leftTrigger)/math.MaxUint8)
+	w.Gamepad.SetAxis(id, hid.GamepadAxisRightTrigger, float32(evt.rightTrigger)/math.MaxUint8)
 }
 
 func (w *Window) processTouchStateEvent(evt *TouchStateWindowEvent) {
@@ -707,12 +834,13 @@ func (w *Window) removeFromActiveWindows() {
 
 func (w *Window) becameInactive() {
 	defer tracing.NewRegion("Window.becameInactive").End()
-	w.disableRawMouse()
+	w.isFocused = false
+	w.suspendMouse()
 	w.Keyboard.Reset()
 	w.Mouse.Reset()
 	w.Touch.Reset()
 	w.Stylus.Reset()
-	w.Controller.Reset()
+	w.Gamepad.Reset()
 	w.OnDeactivate.Execute()
 }
 
@@ -729,7 +857,8 @@ func (w *Window) becameActive() {
 	if idx >= 0 {
 		klib.SliceMove(activeWindows, idx, 0)
 	}
-	w.enableRawMouse()
+	w.isFocused = true
+	w.resumeMouse()
 	w.OnActivate.Execute()
 }
 
@@ -762,8 +891,8 @@ func goProcessEventsCommon(goWindow uint64, events unsafe.Pointer, eventCount ui
 			win.processMouseButtonEvent(asMouseButtonWindowEvent(body))
 		case windowEventTypeKeyboardButton:
 			win.processKeyboardButtonEvent(asKeyboardButtonWindowEvent(body))
-		case windowEventTypeControllerState:
-			win.processControllerStateEvent(asControllerStateWindowEvent(body))
+		case windowEventTypeGamepadState:
+			win.processGamepadStateEvent(asGamepadStateWindowEvent(body))
 		case windowEventTypeTouchState:
 			win.processTouchStateEvent(asTouchStateWindowEvent(body))
 		case windowEventTypeStylusState:

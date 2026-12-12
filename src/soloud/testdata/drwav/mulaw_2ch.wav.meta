@@ -1,0 +1,9 @@
+file=mulaw_2ch.wav
+container=riff
+totalPCMFrameCount=997
+channels=2
+sampleRate=22050
+bitsPerSample=8
+translatedFormatTag=7
+dataChunkDataSize=1994
+seekTarget=332

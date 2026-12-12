@@ -11,12 +11,19 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p ListStyleType) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
-	problems := []error{errors.New("ListStyleType not implemented")}
-
-	return problems[0]
+func (p ListStyleType) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
+	if len(values) != 1 {
+		return errors.New("expected one list-style-type")
+	}
+	switch values[0].Str {
+	case "none", "disc", "circle", "square", "disclosure-open", "disclosure-closed":
+		panel.SetListMarker(values[0].Str)
+	default:
+		return errors.New("unsupported list marker")
+	}
+	return nil
 }

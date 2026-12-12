@@ -8,6 +8,8 @@ package samples
 
 import (
 	"fmt"
+	"math"
+	"reflect"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/encoding/pod"
@@ -44,21 +46,21 @@ func DistanceChainSampleStage() stages.Stage {
 		matrix.NewVec3(2, 0, 0),
 		matrix.NewVec3(3, 0, 0),
 	}
-	stage := sampleBodyChainStage(SampleStageDistanceChain, "chain", positions, func(i int) engine_entity_data_physics.RigidBodyEntityData {
+	stage := sampleBodyChainStage(SampleStageDistanceChain, "chain", positions, func(i int) engine_entity_data_physics.Box3DBodyEntityData {
 		body := sampleSphereBody(false)
-		body.IsStatic = i == 0 || i == len(positions)-1
+		if i == 0 || i == len(positions)-1 {
+			body.BodyType = engine_entity_data_physics.BodyStatic
+		}
 		return body
 	})
 	for i := 0; i < len(stage.Entities)-1; i++ {
-		addSampleBinding(&stage.Entities[i], engine_entity_data_physics.DistanceJointEntityData{
-			ConnectedEntityId: engine.EntityId(stage.Entities[i+1].Id),
-			Stiffness:         1,
-			Bias:              0.2,
-			Correction:        0.8,
-			Slop:              0.001,
-			MaxCorrection:     0.5,
-			Enabled:           true,
-			AutoRestLength:    true,
+		addSampleBinding(&stage.Entities[i], engine_entity_data_physics.Box3DDistanceJoint{
+			ConnectedEntityId:      engine.EntityId(stage.Entities[i+1].Id),
+			Length:                 1,
+			ConstraintHertz:        60,
+			ConstraintDampingRatio: 2,
+			ForceThreshold:         math.MaxFloat32,
+			TorqueThreshold:        math.MaxFloat32,
 		})
 	}
 	return stage
@@ -72,22 +74,24 @@ func RopeSampleStage() stages.Stage {
 		matrix.NewVec3(0, -3, 0),
 		matrix.NewVec3(0, -4, 0),
 	}
-	stage := sampleBodyChainStage(SampleStageRope, "rope", positions, func(i int) engine_entity_data_physics.RigidBodyEntityData {
+	stage := sampleBodyChainStage(SampleStageRope, "rope", positions, func(i int) engine_entity_data_physics.Box3DBodyEntityData {
 		body := sampleSphereBody(false)
-		body.IsStatic = i == 0
+		if i == 0 {
+			body.BodyType = engine_entity_data_physics.BodyStatic
+		}
 		return body
 	})
 	for i := 0; i < len(stage.Entities)-1; i++ {
-		addSampleBinding(&stage.Entities[i], engine_entity_data_physics.RopeJointEntityData{
-			ConnectedEntityId: engine.EntityId(stage.Entities[i+1].Id),
-			Stiffness:         1,
-			Bias:              0.2,
-			Correction:        0.8,
-			Slop:              0.001,
-			MaxCorrection:     0.5,
-			Enabled:           true,
-			AutoMaxLength:     false,
-			MaxLength:         1,
+		addSampleBinding(&stage.Entities[i], engine_entity_data_physics.Box3DDistanceJoint{
+			ConnectedEntityId:      engine.EntityId(stage.Entities[i+1].Id),
+			ConstraintHertz:        60,
+			ConstraintDampingRatio: 2,
+			ForceThreshold:         math.MaxFloat32,
+			TorqueThreshold:        math.MaxFloat32,
+			Length:                 1,
+			EnableLimit:            true,
+			EnableSpring:           true,
+			MaxLength:              1,
 		})
 	}
 	return stage
@@ -103,22 +107,21 @@ func BridgeSampleStage() stages.Stage {
 		matrix.NewVec3(2, 0, 0),
 		matrix.NewVec3(3, 0, 0),
 	}
-	stage := sampleBodyChainStage(SampleStageBridge, "bridge", positions, func(i int) engine_entity_data_physics.RigidBodyEntityData {
+	stage := sampleBodyChainStage(SampleStageBridge, "bridge", positions, func(i int) engine_entity_data_physics.Box3DBodyEntityData {
 		body := sampleBoxBody(false)
-		body.IsStatic = i == 0 || i == len(positions)-1
+		if i == 0 || i == len(positions)-1 {
+			body.BodyType = engine_entity_data_physics.BodyStatic
+		}
 		return body
 	})
 	for i := 0; i < len(stage.Entities)-1; i++ {
-		addSampleBinding(&stage.Entities[i], engine_entity_data_physics.DistanceJointEntityData{
-			ConnectedEntityId: engine.EntityId(stage.Entities[i+1].Id),
-			Stiffness:         1,
-			Bias:              0.2,
-			Correction:        0.9,
-			Slop:              0.001,
-			MaxCorrection:     0.5,
-			Enabled:           true,
-			AutoRestLength:    false,
-			RestLength:        1,
+		addSampleBinding(&stage.Entities[i], engine_entity_data_physics.Box3DDistanceJoint{
+			ConnectedEntityId:      engine.EntityId(stage.Entities[i+1].Id),
+			ConstraintHertz:        60,
+			ConstraintDampingRatio: 2,
+			ForceThreshold:         math.MaxFloat32,
+			TorqueThreshold:        math.MaxFloat32,
+			Length:                 1,
 		})
 	}
 	return stage
@@ -127,17 +130,14 @@ func BridgeSampleStage() stages.Stage {
 func HingePendulumSampleStage() stages.Stage {
 	anchor := sampleEntity("hinge_anchor", "Hinge Anchor", matrix.Vec3Zero(), sampleSphereBody(true))
 	arm := sampleEntity("hinge_arm", "Hinge Arm", matrix.NewVec3(0, -2, 0), sampleBoxBody(false))
-	addSampleBinding(&anchor, engine_entity_data_physics.HingeJointEntityData{
-		ConnectedEntityId: engine.EntityId(arm.Id),
-		LocalAnchorA:      matrix.Vec3Zero(),
-		TargetAnchorB:     matrix.NewVec3(0, 2, 0),
-		Stiffness:         1,
-		Bias:              0.2,
-		Correction:        0.8,
-		Slop:              0.001,
-		MaxCorrection:     0.5,
-		Enabled:           true,
-		HingeAxis:         matrix.Vec3Backward(),
+	addSampleBinding(&anchor, engine_entity_data_physics.Box3DRevoluteJoint{
+		ConnectedEntityId:      engine.EntityId(arm.Id),
+		LocalAnchorA:           matrix.Vec3Zero(),
+		TargetAnchorB:          matrix.NewVec3(0, 2, 0),
+		ConstraintHertz:        60,
+		ConstraintDampingRatio: 2,
+		ForceThreshold:         math.MaxFloat32,
+		TorqueThreshold:        math.MaxFloat32,
 	})
 	return stages.Stage{
 		Id:       SampleStageHingePendulum,
@@ -147,17 +147,14 @@ func HingePendulumSampleStage() stages.Stage {
 
 func BodyWorldAnchorSampleStage() stages.Stage {
 	body := sampleEntity("anchored_body", "Body World Anchor", matrix.NewVec3(0, -1.5, 0), sampleSphereBody(false))
-	addSampleBinding(&body, engine_entity_data_physics.DistanceJointEntityData{
-		LocalAnchorA:   matrix.Vec3Zero(),
-		TargetAnchorB:  matrix.Vec3Zero(),
-		Stiffness:      1,
-		Bias:           0.2,
-		Correction:     0.8,
-		Slop:           0.001,
-		MaxCorrection:  0.5,
-		Enabled:        true,
-		AutoRestLength: false,
-		RestLength:     1.5,
+	addSampleBinding(&body, engine_entity_data_physics.Box3DDistanceJoint{
+		LocalAnchorA:           matrix.Vec3Zero(),
+		TargetAnchorB:          matrix.Vec3Zero(),
+		ConstraintHertz:        60,
+		ConstraintDampingRatio: 2,
+		ForceThreshold:         math.MaxFloat32,
+		TorqueThreshold:        math.MaxFloat32,
+		Length:                 1.5,
 	})
 	return stages.Stage{
 		Id:       SampleStageBodyWorld,
@@ -165,7 +162,7 @@ func BodyWorldAnchorSampleStage() stages.Stage {
 	}
 }
 
-func sampleBodyChainStage(id, prefix string, positions []matrix.Vec3, bodyAt func(int) engine_entity_data_physics.RigidBodyEntityData) stages.Stage {
+func sampleBodyChainStage(id, prefix string, positions []matrix.Vec3, bodyAt func(int) engine_entity_data_physics.Box3DBodyEntityData) stages.Stage {
 	stage := stages.Stage{
 		Id:       id,
 		Entities: make([]stages.EntityDescription, len(positions)),
@@ -177,7 +174,7 @@ func sampleBodyChainStage(id, prefix string, positions []matrix.Vec3, bodyAt fun
 	return stage
 }
 
-func sampleEntity(id, name string, position matrix.Vec3, body engine_entity_data_physics.RigidBodyEntityData) stages.EntityDescription {
+func sampleEntity(id, name string, position matrix.Vec3, body engine_entity_data_physics.Box3DBodyEntityData) stages.EntityDescription {
 	desc := stages.EntityDescription{
 		Id:       id,
 		Name:     name,
@@ -188,23 +185,31 @@ func sampleEntity(id, name string, position matrix.Vec3, body engine_entity_data
 	return desc
 }
 
-func sampleSphereBody(static bool) engine_entity_data_physics.RigidBodyEntityData {
-	return engine_entity_data_physics.RigidBodyEntityData{
-		Mass:     1,
+func sampleSphereBody(static bool) engine_entity_data_physics.Box3DBodyEntityData {
+	bodyType := engine_entity_data_physics.BodyDynamic
+	if static {
+		bodyType = engine_entity_data_physics.BodyStatic
+	}
+	return engine_entity_data_physics.Box3DBodyEntityData{
+		Density:  1,
 		Radius:   0.25,
 		Shape:    engine_entity_data_physics.ShapeSphere,
-		IsStatic: static,
+		BodyType: bodyType,
 	}
 }
 
-func sampleBoxBody(static bool) engine_entity_data_physics.RigidBodyEntityData {
-	return engine_entity_data_physics.RigidBodyEntityData{
+func sampleBoxBody(static bool) engine_entity_data_physics.Box3DBodyEntityData {
+	bodyType := engine_entity_data_physics.BodyDynamic
+	if static {
+		bodyType = engine_entity_data_physics.BodyStatic
+	}
+	return engine_entity_data_physics.Box3DBodyEntityData{
 		Extent:   matrix.NewVec3(0.45, 0.12, 0.12),
-		Mass:     1,
+		Density:  1,
 		Radius:   0.25,
 		Height:   0.25,
 		Shape:    engine_entity_data_physics.ShapeBox,
-		IsStatic: static,
+		BodyType: bodyType,
 	}
 }
 
@@ -217,75 +222,10 @@ func addSampleBinding[T any](desc *stages.EntityDescription, data T) {
 }
 
 func sampleBindingFields(data any) map[string]any {
-	switch v := data.(type) {
-	case engine_entity_data_physics.RigidBodyEntityData:
-		return map[string]any{
-			"AssetKey": v.AssetKey,
-			"Extent":   v.Extent,
-			"Mass":     v.Mass,
-			"Radius":   v.Radius,
-			"Height":   v.Height,
-			"Shape":    v.Shape,
-			"IsStatic": v.IsStatic,
-		}
-	case engine_entity_data_physics.DistanceJointEntityData:
-		return map[string]any{
-			"ConnectedEntityId": v.ConnectedEntityId,
-			"LocalAnchorA":      v.LocalAnchorA,
-			"TargetAnchorB":     v.TargetAnchorB,
-			"Stiffness":         v.Stiffness,
-			"Bias":              v.Bias,
-			"Correction":        v.Correction,
-			"Slop":              v.Slop,
-			"MaxCorrection":     v.MaxCorrection,
-			"WarmStarting":      v.WarmStarting,
-			"Enabled":           v.Enabled,
-			"BreakForce":        v.BreakForce,
-			"BreakTorque":       v.BreakTorque,
-			"RestLength":        v.RestLength,
-			"AutoRestLength":    v.AutoRestLength,
-		}
-	case engine_entity_data_physics.RopeJointEntityData:
-		return map[string]any{
-			"ConnectedEntityId": v.ConnectedEntityId,
-			"LocalAnchorA":      v.LocalAnchorA,
-			"TargetAnchorB":     v.TargetAnchorB,
-			"Stiffness":         v.Stiffness,
-			"Bias":              v.Bias,
-			"Correction":        v.Correction,
-			"Slop":              v.Slop,
-			"MaxCorrection":     v.MaxCorrection,
-			"WarmStarting":      v.WarmStarting,
-			"Enabled":           v.Enabled,
-			"BreakForce":        v.BreakForce,
-			"BreakTorque":       v.BreakTorque,
-			"MaxLength":         v.MaxLength,
-			"AutoMaxLength":     v.AutoMaxLength,
-		}
-	case engine_entity_data_physics.HingeJointEntityData:
-		return map[string]any{
-			"ConnectedEntityId": v.ConnectedEntityId,
-			"LocalAnchorA":      v.LocalAnchorA,
-			"TargetAnchorB":     v.TargetAnchorB,
-			"Stiffness":         v.Stiffness,
-			"Bias":              v.Bias,
-			"Correction":        v.Correction,
-			"Slop":              v.Slop,
-			"MaxCorrection":     v.MaxCorrection,
-			"WarmStarting":      v.WarmStarting,
-			"Enabled":           v.Enabled,
-			"BreakForce":        v.BreakForce,
-			"BreakTorque":       v.BreakTorque,
-			"HingeAxis":         v.HingeAxis,
-			"EnableLimits":      v.EnableLimits,
-			"MinAngleDegrees":   v.MinAngleDegrees,
-			"MaxAngleDegrees":   v.MaxAngleDegrees,
-			"EnableMotor":       v.EnableMotor,
-			"MotorSpeedDegrees": v.MotorSpeedDegrees,
-			"MaxMotorTorque":    v.MaxMotorTorque,
-			"MaxMotorImpulse":   v.MaxMotorImpulse,
-		}
-	default:
-		return map[string]any{}
+	value := reflect.ValueOf(data)
+	fields := make(map[string]any, value.NumField())
+	for i := range value.NumField() {
+		fields[value.Type().Field(i).Name] = value.Field(i).Interface()
 	}
+	return fields
 }

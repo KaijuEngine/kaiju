@@ -7,7 +7,6 @@
 package properties
 
 import (
-	"kaijuengine.com/engine/ui/markup/css/rules"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
@@ -15,10 +14,6 @@ type PropertyBase struct{}
 
 func (PropertyBase) Sort() int {
 	return 0
-}
-
-func (PropertyBase) Preprocess(values []rules.PropertyValue, rules []rules.Rule) ([]rules.PropertyValue, []rules.Rule) {
-	return values, rules
 }
 
 // StyleImpact defaults to layout so new or partially implemented properties
@@ -57,6 +52,11 @@ func (p All) Key() string { return "all" }
 type Animation struct{ PropertyBase }
 
 func (p Animation) Key() string { return "animation" }
+
+// How a keyframe combines with the underlying value
+type AnimationComposition struct{ PropertyBase }
+
+func (p AnimationComposition) Key() string { return "animation-composition" }
 
 // Specifies a delay for the start of an animation
 type AnimationDelay struct{ PropertyBase }
@@ -1706,6 +1706,11 @@ type Transition struct{ PropertyBase }
 
 func (p Transition) Key() string { return "transition" }
 
+// Whether to start transitions for discrete properties
+type TransitionBehavior struct{ PropertyBase }
+
+func (p TransitionBehavior) Key() string { return "transition-behavior" }
+
 // Specifies when the transition effect will start
 type TransitionDelay struct{ PropertyBase }
 
@@ -1791,7 +1796,6 @@ type ZIndex struct{ PropertyBase }
 
 func (p ZIndex) Key() string { return "z-index" }
 
-// Sets the shader to use for an element
 type KaijuMaterial struct{ PropertyBase }
 
-func (p KaijuMaterial) Key() string { return "kaiju-material" }
+func (KaijuMaterial) Key() string { return "kaiju-material" }

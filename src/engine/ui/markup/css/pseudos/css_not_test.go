@@ -7,11 +7,18 @@
 package pseudos
 
 import (
+	"strings"
 	"testing"
 
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
+	"kaijuengine.com/engine/ui/markup/css/syntax"
 	"kaijuengine.com/engine/ui/markup/document"
 )
+
+func notPart(args ...string) style.SelectorPart {
+	nodes, _ := syntax.ParseComponentValues(strings.Join(args, ""))
+	return style.SelectorPart{Selectors: style.SelectorList(nodes)}
+}
 
 func testNotElement(t *testing.T) *document.Element {
 	t.Helper()
@@ -32,7 +39,7 @@ func TestNotRejectsMatchingSelectors(t *testing.T) {
 		{"[", "type", "=", "button", "]"},
 	}
 	for _, args := range tests {
-		got, err := (Not{}).Process(elm, rules.SelectorPart{Args: args})
+		got, err := (Not{}).Process(elm, notPart(args...))
 		if err != nil {
 			t.Fatalf(":not(%v) returned an error: %v", args, err)
 		}
@@ -52,7 +59,7 @@ func TestNotKeepsNonMatchingSelectors(t *testing.T) {
 		{".", "secondary", ",", "#", "cancel"},
 	}
 	for _, args := range tests {
-		got, err := (Not{}).Process(elm, rules.SelectorPart{Args: args})
+		got, err := (Not{}).Process(elm, notPart(args...))
 		if err != nil {
 			t.Fatalf(":not(%v) returned an error: %v", args, err)
 		}
@@ -64,9 +71,7 @@ func TestNotKeepsNonMatchingSelectors(t *testing.T) {
 
 func TestNotRejectsIfAnySelectorInListMatches(t *testing.T) {
 	elm := testNotElement(t)
-	got, err := (Not{}).Process(elm, rules.SelectorPart{
-		Args: []string{".", "secondary", ",", ".", "primary"},
-	})
+	got, err := (Not{}).Process(elm, notPart(".secondary,.primary"))
 	if err != nil {
 		t.Fatal(err)
 	}

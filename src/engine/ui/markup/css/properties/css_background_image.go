@@ -8,35 +8,47 @@ package properties
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/textures"
 )
 
-func (p BackgroundImage) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
+func (p BackgroundImage) applyURL(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) != 1 {
 		return fmt.Errorf("Expected exactly 1 value but got %d", len(values))
 	}
-
-	reg := regexp.MustCompile(`url\s{0,}\(\s{0,}"(.*?)"\s{0,}\)`)
-	parts := reg.FindStringSubmatch(values[0].Str)
-	if len(parts) != 2 {
-		return fmt.Errorf("Expected exactly 1 url but got %d", len(parts)-1)
-	}
-
-	path := strings.TrimSpace(parts[1])
-	tex, err := host.TextureCache().Texture(path, textures.TextureFilterLinear)
+	path, err := values[0].URL()
 	if err != nil {
 		return err
 	}
-
+	if path == "" {
+		return fmt.Errorf("background-image url is empty")
+	}
+	var tex *rendering.Texture
+	if strings.HasPrefix(path, "data:") {
+		tex, err = ui.CSSDataTexture(host, path)
+	} else {
+		tex, err = host.TextureCache().Texture(elm.AssetPath(path), textures.TextureFilterLinear)
+	}
+	if err != nil {
+		return err
+	}
 	panel.SetBackground(tex)
 	panel.SetColor(matrix.ColorWhite())
+	// A plain CSS background image is not a nine-patch: ensureBGExists arms
+	// an 8px default BorderLen for panel_bg-style panels, which would warp
+	// sprite sampling (the nine-slice remap spans the whole atlas).
+	// border-image-slice can re-arm it explicitly.
+	panel.Base().ShaderData().BorderLen = matrix.Vec2Zero()
+	// Standard CSS background semantics: the image starts at its natural
+	// size anchored at 0 0; background-size/background-position refine it.
+	// The atlas UV rect is then recomputed per frame (ShaderData.setSize2d).
+	panel.Base().ShaderData().SetCSSBackgroundImage()
 	return nil
 }

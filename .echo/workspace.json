@@ -26,7 +26,7 @@
           "buildFlags": "-tags=debug,editor,filedrop,rawsrc",
           "cwd": "${workspaceFolder}",
           "env": {
-            "CGO_ENABLED": "1"
+            "CGO_ENABLED": "0"
           },
           "mode": "auto",
           "program": "${workspaceFolder}/src"
@@ -44,7 +44,7 @@
           "buildFlags": "-tags=debug,editor,filedrop,rawsrc",
           "cwd": "${workspaceFolder}",
           "env": {
-            "CGO_ENABLED": "1"
+            "CGO_ENABLED": "0"
           },
           "mode": "auto",
           "program": "${workspaceFolder}/src"
@@ -59,7 +59,7 @@
           "buildFlags": "-tags=editor,filedrop",
           "cwd": "${workspaceFolder}",
           "env": {
-            "CGO_ENABLED": "1"
+            "CGO_ENABLED": "0"
           },
           "mode": "auto",
           "program": "${workspaceFolder}/src"
@@ -73,7 +73,7 @@
         "arguments": {
           "cwd": "${workspaceFolder}/src",
           "env": {
-            "CGO_ENABLED": "1"
+            "CGO_ENABLED": "0"
           },
           "mode": "auto",
           "program": "${workspaceFolder}/src"
@@ -88,7 +88,7 @@
           "buildFlags": "-tags=generator",
           "cwd": "${workspaceFolder}",
           "env": {
-            "CGO_ENABLED": "1"
+            "CGO_ENABLED": "0"
           },
           "mode": "auto",
           "program": "${workspaceFolder}/src/generators/api"
@@ -103,7 +103,7 @@
           "buildFlags": "-tags=generator",
           "cwd": "${workspaceFolder}",
           "env": {
-            "CGO_ENABLED": "1"
+            "CGO_ENABLED": "0"
           },
           "mode": "auto",
           "program": "${workspaceFolder}/src/generators/copy_header"
@@ -118,7 +118,7 @@
           "buildFlags": "-tags=debug,generator",
           "cwd": "${workspaceFolder}",
           "env": {
-            "CGO_ENABLED": "1"
+            "CGO_ENABLED": "0"
           },
           "mode": "auto",
           "program": "${workspaceFolder}/src/generators/engine_builds/engine_builds_android"
@@ -133,7 +133,7 @@
           "buildFlags": "-tags=generator",
           "cwd": "${workspaceFolder}/src",
           "env": {
-            "CGO_ENABLED": "1"
+            "CGO_ENABLED": "0"
           },
           "mode": "auto",
           "program": "${workspaceFolder}/src/generators/spirv/main.go"
@@ -151,7 +151,7 @@
           "buildFlags": "-tags=debug,editor,filedrop,rawsrc",
           "cwd": "${workspaceFolder}",
           "env": {
-            "CGO_ENABLED": "1"
+            "CGO_ENABLED": "0"
           },
           "mode": "auto",
           "program": "${workspaceFolder}/src"

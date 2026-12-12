@@ -18,7 +18,6 @@ import (
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
-	"kaijuengine.com/rendering/textures"
 )
 
 const (
@@ -41,6 +40,9 @@ type TextColorSpan struct {
 // current-line highlight are overlay panels parented to the list's scrolling
 // content so they track the rows.
 type textareaData struct {
+	resizeGrip                         *Panel
+	resizeHeight, resizeStart, resizeY float32
+	resizing                           bool
 	panelData
 	doc                *documentModel
 	list               *VirtualList
@@ -134,7 +136,7 @@ func (textarea *TextArea) Init(placeholderText string) {
 	p := textarea.Base().ToPanel()
 	man := p.man.Value()
 	host := man.Host
-	tex, _ := host.TextureCache().Texture(assets.TextureSquare, textures.TextureFilterLinear)
+	tex := controlTexture(host, assets.TextureSquare)
 	p.Init(tex, ElementTypeTextArea)
 	p.layout.Scale(textareaDefaultWidth, textareaDefaultHeight)
 	p.DontFitContent()
@@ -218,10 +220,12 @@ func (textarea *TextArea) Init(placeholderText string) {
 }
 
 func (textarea *TextArea) SetNextFocusedElement(next *UI) {
+	data := textarea.Data()
 	if next == nil {
+		data.prevFocusElement = weak.Pointer[UI]{}
+		data.nextFocusElement = weak.Pointer[UI]{}
 		return
 	}
-	data := textarea.Data()
 	data.nextFocusElement = weak.Make(next)
 	switch next.Type() {
 	case ElementTypeInput:
@@ -653,8 +657,7 @@ func (textarea *TextArea) ensureSelectionPanelIndex(index int) *Panel {
 	if len(data.selectionPanels) > index {
 		return data.selectionPanels[index]
 	}
-	tex, _ := textarea.man.Value().Host.TextureCache().Texture(
-		assets.TextureSquare, textures.TextureFilterLinear)
+	tex := controlTexture(textarea.man.Value().Host, assets.TextureSquare)
 	panel := textarea.man.Value().Add().ToPanel()
 	panel.Init(tex, ElementTypePanel)
 	panel.DontFitContent()
@@ -672,9 +675,21 @@ func (textarea *TextArea) ensureSelectionPanelIndex(index int) *Panel {
 func (textarea *TextArea) onLayoutUpdating() {
 	data := textarea.Data()
 	ps := textarea.layout.PixelSize()
-	innerH := max(ps.Height()-textareaPadding*2, 1)
-	data.list.Base().layout.SetOffset(textareaPadding, textareaPadding)
-	data.list.Base().layout.Scale(max(ps.Width()-textareaPadding*2, 1), innerH)
+	left, top, right, bottom := float32(textareaPadding), float32(textareaPadding), float32(textareaPadding), float32(textareaPadding)
+	if textarea.Base().ToPanel().UsesCSSPaint() {
+		pad := textarea.layout.Padding()
+		left, top, right, bottom = pad.Left(), pad.Top(), pad.Right(), pad.Bottom()
+		if data.resizeHeight > 0 {
+			textarea.layout.ScaleHeight(data.resizeHeight)
+			ps = textarea.layout.PixelSize()
+		}
+		if data.resizeGrip != nil {
+			data.resizeGrip.layout.SetOffset(max(0, ps.X()-textarea.layout.Border().Horizontal()-12), max(0, ps.Y()-textarea.layout.Border().Vertical()-12))
+		}
+	}
+	innerH := max(ps.Height()-top-bottom-textarea.layout.Border().Vertical(), 1)
+	data.list.Base().layout.SetOffset(left, top)
+	data.list.Base().layout.Scale(max(ps.Width()-left-right-textarea.layout.Border().Horizontal(), 1), innerH)
 	// Anchor the placeholder at the content top-left; let the label size itself
 	// to the content width (see BindRow — no override width).
 	data.placeholder.layout.SetOffset(0, 0)
@@ -711,6 +726,16 @@ func (textarea *TextArea) update(deltaTime float64) {
 	defer tracing.NewRegion("TextArea.update").End()
 	textarea.Base().ToPanel().update(deltaTime)
 	data := textarea.Data()
+	if data.resizing {
+		cursor := &textarea.Base().Host().Window.Cursor
+		if cursor.Released() {
+			data.resizing = false
+		} else if cursor.Held() {
+			y := textarea.Base().cursorPos(cursor).Y()
+			data.resizeHeight = max(textarea.resolvedLineHeight()+textarea.layout.Padding().Vertical()+textarea.layout.Border().Vertical(), data.resizeStart+data.resizeY-y)
+			textarea.layout.ScaleHeight(data.resizeHeight)
+		}
+	}
 	if !data.isActive {
 		return
 	}
@@ -1728,3 +1753,31 @@ func (textarea *TextArea) forceLabelAndPlaceholderRerender() {
 	data.placeholder.LabelData().renderRequired = true
 	data.list.RefreshVisible()
 }
+
+// SetVerticalResize exposes a bottom-right drag handle only for resizable
+// markup controls. The native editor keeps its own sizing policy.
+func (t *TextArea) SetVerticalResize(on bool) {
+	d := t.Data()
+	if d.resizeGrip == nil && on {
+		g := t.man.Value().Add().ToPanel()
+		g.Init(nil, ElementTypePanel)
+		g.DontFitContent()
+		g.layout.SetPositioning(PositioningAbsolute)
+		g.layout.Scale(12, 12)
+		g.Base().AddEvent(EventTypeDown, func() {
+			d.resizeY = t.Base().cursorPos(&t.Base().Host().Window.Cursor).Y()
+			d.resizeStart = t.layout.PixelSize().Y()
+			d.resizing = true
+		})
+		t.Base().ToPanel().AddChild(g.Base())
+		d.resizeGrip = g
+	}
+	if d.resizeGrip != nil {
+		d.resizeGrip.Base().SetCSSDisplayVisible(on)
+	}
+	if !on {
+		d.resizing = false
+		d.resizeHeight = 0
+	}
+}
+func (t *TextArea) UserResizeHeight() float32 { return t.Data().resizeHeight }

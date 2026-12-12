@@ -7,31 +7,65 @@
 package properties
 
 import (
-	"strconv"
 	"strings"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/helpers"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
+	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func parseFlexFloat(value string) (float32, bool) {
-	f, err := strconv.ParseFloat(strings.TrimSpace(value), 32)
-	return float32(f), err == nil
-}
-
-func setFlexBasis(panel *ui.Panel, value string, host *engine.Host) {
-	value = strings.TrimSpace(value)
-	layout := panel.Base().Layout()
-	switch value {
-	case "", "auto", "initial", "inherit", "unset":
-		layout.SetFlexBasisAuto()
+// Flex item sizing has no effect outside a flex formatting context. Keep the
+// specified grow value on Layout so a later responsive display change can use
+// it, but do not disable intrinsic sizing of an ordinary block/inline box.
+func applyFlexGrowSizing(panel *ui.Panel, grow float32) {
+	if grow <= 0 {
+		return
+	}
+	parent := panel.Base().Entity().Parent
+	if parent == nil {
+		return
+	}
+	u := ui.FirstOnEntity(parent)
+	if u == nil || u.IsType(ui.ElementTypeLabel) || !u.ToPanel().IsFlex() {
+		return
+	}
+	switch u.ToPanel().FlexDirection() {
+	case ui.FlexDirectionRow, ui.FlexDirectionRowReverse:
+		panel.DontFitContentWidth()
 	default:
-		layout.SetFlexBasis(helpers.NumFromLength(value, host.Window), strings.HasSuffix(value, "%"))
+		panel.DontFitContentHeight()
 	}
 }
 
+func setFlexBasis(panel *ui.Panel, elm *document.Element, v style.Value, host *engine.Host) error {
+	layout := panel.Base().Layout()
+	switch v.Str {
+	case "", "auto", "initial", "inherit", "unset":
+		layout.SetFlexBasisAuto()
+		return nil
+	}
+	if v.Unit == "%" {
+		layout.SetFlexBasis(float32(v.Num/100), true)
+		return nil
+	}
+	w, h := cssContainingSize(panel)
+	basis := w
+	if parent := panel.Base().Entity().Parent; parent != nil {
+		if p := ui.FirstOnEntity(parent); p != nil && !p.IsType(ui.ElementTypeLabel) {
+			switch p.ToPanel().FlexDirection() {
+			case ui.FlexDirectionColumn, ui.FlexDirectionColumnReverse:
+				basis = h
+			}
+		}
+	}
+	n, err := v.ResolveLength(cssLengthContext(elm, host, basis))
+	if err != nil {
+		return err
+	}
+	layout.SetFlexBasis(n, false)
+	return nil
+}
 func setFlexDirection(panel *ui.Panel, value string) bool {
 	switch strings.TrimSpace(value) {
 	case "row", "initial", "inherit", "unset":
@@ -77,12 +111,4 @@ func parseFlexAlign(value string) (ui.FlexAlign, bool) {
 	default:
 		return ui.FlexAlignAuto, false
 	}
-}
-
-func valuesToStrings(values []rules.PropertyValue) []string {
-	out := make([]string, len(values))
-	for i := range values {
-		out[i] = values[i].Str
-	}
-	return out
 }

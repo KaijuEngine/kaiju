@@ -1,0 +1,9 @@
+file=msadpcm_2ch.wav
+container=riff
+totalPCMFrameCount=260
+channels=2
+sampleRate=22050
+bitsPerSample=4
+translatedFormatTag=2
+dataChunkDataSize=320
+seekTarget=86

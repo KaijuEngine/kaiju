@@ -11,11 +11,11 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func (p FlexShrink) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
+func (p FlexShrink) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) == 0 {
 		return nil
 	}
@@ -23,7 +23,7 @@ func (p FlexShrink) Process(panel *ui.Panel, elm *document.Element, values []rul
 		panel.Base().Layout().SetFlexShrink(1)
 		return nil
 	}
-	shrink, ok := parseFlexFloat(values[0].Str)
+	shrink, ok := values[0].Number()
 	if !ok {
 		return fmt.Errorf("invalid flex-shrink value %q", values[0].Str)
 	}

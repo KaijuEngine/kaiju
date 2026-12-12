@@ -8,13 +8,13 @@ package editor_stage_manager
 
 import (
 	"log/slog"
+	"math"
 	"reflect"
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_physics"
-	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
@@ -100,41 +100,32 @@ func (m *StageManager) SelectedHierarchyOrder() []*StageEntity {
 func newConstraintChainBinding(kind ConstraintChainKind, source, target *StageEntity) *entity_data_binding.EntityDataEntry {
 	targetId := engine.EntityId(target.StageData.Description.Id)
 	switch kind {
-	case ConstraintChainDistance:
-		return bindingEntryForEntityData(&engine_entity_data_physics.DistanceJointEntityData{
-			ConnectedEntityId: targetId,
-			Stiffness:         1,
-			Bias:              0.2,
-			Correction:        0.8,
-			Slop:              0.001,
-			MaxCorrection:     0.5,
-			Enabled:           true,
-			AutoRestLength:    true,
-		})
-	case ConstraintChainRope:
-		return bindingEntryForEntityData(&engine_entity_data_physics.RopeJointEntityData{
-			ConnectedEntityId: targetId,
-			Stiffness:         1,
-			Bias:              0.2,
-			Correction:        0.8,
-			Slop:              0.001,
-			MaxCorrection:     0.5,
-			Enabled:           true,
-			AutoMaxLength:     true,
-		})
+	case ConstraintChainDistance, ConstraintChainRope:
+		length := max(source.Transform.WorldPosition().Distance(target.Transform.WorldPosition()), 0.005)
+		d := engine_entity_data_physics.Box3DDistanceJoint{
+			ConnectedEntityId:      targetId,
+			Length:                 length,
+			ConstraintHertz:        60,
+			ConstraintDampingRatio: 2,
+			ForceThreshold:         math.MaxFloat32,
+			TorqueThreshold:        math.MaxFloat32,
+		}
+		if kind == ConstraintChainRope {
+			d.EnableSpring = true
+			d.EnableLimit = true
+			d.MaxLength = length
+		}
+		return bindingEntryForEntityData(&d)
 	case ConstraintChainHinge:
 		anchor := source.Transform.WorldPosition().Add(target.Transform.WorldPosition()).Scale(0.5)
-		return bindingEntryForEntityData(&engine_entity_data_physics.HingeJointEntityData{
-			ConnectedEntityId: targetId,
-			LocalAnchorA:      source.Transform.InverseWorldMatrix().TransformPoint(anchor),
-			TargetAnchorB:     target.Transform.InverseWorldMatrix().TransformPoint(anchor),
-			Stiffness:         1,
-			Bias:              0.2,
-			Correction:        0.8,
-			Slop:              0.001,
-			MaxCorrection:     0.5,
-			Enabled:           true,
-			HingeAxis:         matrix.Vec3Backward(),
+		return bindingEntryForEntityData(&engine_entity_data_physics.Box3DRevoluteJoint{
+			ConnectedEntityId:      targetId,
+			LocalAnchorA:           source.Transform.InverseWorldMatrix().TransformPoint(anchor),
+			TargetAnchorB:          target.Transform.InverseWorldMatrix().TransformPoint(anchor),
+			ConstraintHertz:        60,
+			ConstraintDampingRatio: 2,
+			ForceThreshold:         math.MaxFloat32,
+			TorqueThreshold:        math.MaxFloat32,
 		})
 	default:
 		slog.Warn("unknown constraint chain kind", "kind", kind)

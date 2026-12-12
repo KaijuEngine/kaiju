@@ -119,6 +119,7 @@ var genElms = []elementData{
 	{"sub"},
 	{"summary"},
 	{"sup"},
+	{"svg"},
 	{"table"},
 	{"tbody"},
 	{"td"},

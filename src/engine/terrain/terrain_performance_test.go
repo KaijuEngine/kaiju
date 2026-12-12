@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"testing"
 
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 )
 
@@ -192,7 +192,7 @@ func BenchmarkProductionTerrainRayHitLocal(b *testing.B) {
 				Strength: 24,
 				Falloff:  FalloffSmooth,
 			})
-			ray := graviton.Ray{
+			ray := geometry.Ray{
 				Origin:    matrix.NewVec3(0, 96, 0),
 				Direction: matrix.Vec3Down(),
 			}

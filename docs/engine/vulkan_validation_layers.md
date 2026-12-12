@@ -7,13 +7,12 @@ builds (`useValidationLayers = build.Debug` in `src/rendering/vk_config.go`). Wh
 the layer is active, the Vulkan driver turns GPU misuse — a wrong image layout, a
 destroyed object still in use, an out-of-date swap chain — into a precise, logged
 `VUID-…` error. When it is **absent**, that same misuse instead surfaces as a raw
-`SIGSEGV`/`SIGBUS` deep inside the driver (`callVkQueueSubmit` and friends), which is
+`SIGSEGV`/`SIGBUS` deep inside the driver (`vkQueueSubmit` and friends), which is
 far harder to diagnose.
 
 ## macOS: routing through the Vulkan loader (required for layers)
 
-On macOS the engine loads **MoltenVK directly** by default (`-lMoltenVK`,
-`dlopen("libMoltenVK.dylib")`). That bypasses the Vulkan **loader**
+On macOS the engine loads **MoltenVK directly** by default (`dlopen("libMoltenVK.dylib")`). That bypasses the Vulkan **loader**
 (`libvulkan.dylib`) — and **layers are inserted by the loader**, so they can never be
 enumerated on the direct path. You will see:
 
@@ -23,7 +22,7 @@ Could not find validation layer  layer=VK_LAYER_KHRONOS_validation
 
 To run validation you must route through the loader. This is **opt-in** so the
 default/release path is unchanged — set `KAIJU_VULKAN_USE_LOADER=1`, which makes
-`getDefaultProcAddr` prefer `libvulkan.dylib` (and makes the engine request the
+the Go bindings prefer `libvulkan.dylib` (and makes the engine request the
 `VK_KHR_portability_enumeration` instance extension the loader needs to expose
 MoltenVK; without it `vkCreateInstance` returns `VK_ERROR_INCOMPATIBLE_DRIVER`/`-9`).
 

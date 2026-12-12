@@ -1,0 +1,291 @@
+{
+  "schema": 1,
+  "font": {
+    "family": "OpenSans-Regular",
+    "source": "integration_testing/html/fonts/OpenSans-Regular.ttf",
+    "license": "integration_testing/html/fonts/LICENSE-OpenSans.txt",
+    "sha256": "037236ed4bf58a85f67074c165d308260fd6be01c86d7df4e79ea16eb273f8c5",
+    "licenseSHA256": "7106a010b1dcf01282c8ebd9a35b0415bcc810558e727cea3af09f2fad03d1b6"
+  },
+  "capabilities": "standalone-html",
+  "cases": [
+    {
+      "id": "formant-catalog-desktop",
+      "html": "integration_testing/html/formant-catalog.html",
+      "width": 1200,
+      "height": 800,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": ["catalog-mast", "catalog-main", "catalog-title", "catalog-feature", "catalog-table", "catalog-col-number", "catalog-col-title", "catalog-col-artist", "catalog-col-format", "catalog-release-link", "catalog-footer"],
+      "reference": "references/formant-catalog-desktop.png"
+    },
+    {
+      "id": "formant-catalog-mobile",
+      "html": "integration_testing/html/formant-catalog.html",
+      "width": 390,
+      "height": 844,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": ["catalog-mast", "catalog-main", "catalog-title", "catalog-feature", "catalog-table", "catalog-col-number", "catalog-col-title", "catalog-col-artist", "catalog-col-format", "catalog-release-link", "catalog-footer"],
+      "reference": "references/formant-catalog-mobile.png"
+    },
+    {
+      "id": "formant-catalog-mobile-2x",
+      "html": "integration_testing/html/formant-catalog.html",
+      "width": 390,
+      "height": 844,
+      "dpr": 2,
+      "clockMs": 0,
+      "actions": [],
+      "measure": ["catalog-mast", "catalog-main", "catalog-title", "catalog-feature", "catalog-table", "catalog-col-number", "catalog-col-title", "catalog-col-artist", "catalog-col-format", "catalog-release-link", "catalog-footer"],
+      "reference": "references/formant-catalog-mobile-2x.png"
+    },
+    {
+      "id": "formant-catalog-menu",
+      "html": "integration_testing/html/formant-catalog.html",
+      "width": 390,
+      "height": 844,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [{"op": "click", "target": "catalog-toggle"}],
+      "measure": ["catalog-mast", "catalog-main", "catalog-title", "catalog-feature", "catalog-table", "catalog-col-number", "catalog-col-title", "catalog-col-artist", "catalog-col-format", "catalog-release-link", "catalog-footer", "catalog-menu", "catalog-toggle"],
+      "reference": "references/formant-catalog-menu.png"
+    },
+    {
+      "id": "formant-catalog-narrow",
+      "html": "integration_testing/html/formant-catalog.html",
+      "width": 320,
+      "height": 740,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": ["catalog-mast", "catalog-main", "catalog-title", "catalog-feature", "catalog-table", "catalog-col-number", "catalog-col-title", "catalog-col-artist", "catalog-col-format", "catalog-release-link", "catalog-footer"],
+      "reference": "references/formant-catalog-narrow.png"
+    },
+    {
+      "id": "formant-catalog-about",
+      "html": "integration_testing/html/formant-catalog.html",
+      "width": 390,
+      "height": 844,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [{"op": "click", "target": "catalog-info"}],
+      "measure": ["label-notes", "label-title", "catalog-close"],
+      "reference": "references/formant-catalog-about.png"
+    },
+    {
+      "id": "formant-desktop",
+      "html": "integration_testing/html/formant.html",
+      "width": 1200,
+      "height": 800,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": ["mast", "release", "copy", "title", "notes-button", "art", "disc", "jacket", "sleeve-label", "collection", "tracks", "track-table", "first-track", "edition", "foot"],
+      "reference": "references/formant-desktop.png"
+    },
+    {
+      "id": "formant-mobile",
+      "html": "integration_testing/html/formant.html",
+      "width": 390,
+      "height": 844,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": ["mast", "release", "copy", "title", "notes-button", "art", "disc", "jacket", "sleeve-label", "collection", "tracks", "track-table", "first-track", "edition", "foot"],
+      "reference": "references/formant-mobile.png"
+    },
+    {
+      "id": "formant-mobile-2x",
+      "html": "integration_testing/html/formant.html",
+      "width": 390,
+      "height": 844,
+      "dpr": 2,
+      "clockMs": 0,
+      "actions": [],
+      "measure": ["mast", "release", "copy", "title", "notes-button", "art", "disc", "jacket", "sleeve-label", "collection", "tracks", "track-table", "first-track", "edition", "foot"],
+      "reference": "references/formant-mobile-2x.png"
+    },
+    {
+      "id": "formant-menu-open",
+      "html": "integration_testing/html/formant.html",
+      "width": 390,
+      "height": 844,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "click",
+          "target": "menu-button"
+        }
+      ],
+      "measure": ["menu", "menu-button", "mast", "release", "art", "tracks", "foot", "mobile-links", "edition-link"],
+      "reference": "references/formant-menu-open.png"
+    },
+    {
+      "id": "formant-menu-close",
+      "html": "integration_testing/html/formant.html",
+      "width": 390,
+      "height": 844,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "click",
+          "target": "menu-button"
+        },
+        {
+          "op": "click",
+          "target": "menu-button"
+        }
+      ],
+      "measure": ["menu", "menu-button", "mast", "release", "art", "tracks", "foot"],
+      "reference": "references/formant-menu-close.png"
+    },
+    {
+      "id": "formant-notes",
+      "html": "integration_testing/html/formant.html",
+      "width": 1200,
+      "height": 800,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "click",
+          "target": "notes-button"
+        }
+      ],
+      "measure": ["notes", "note-title", "close-notes"],
+      "reference": "references/formant-notes.png"
+    },
+    {
+      "id": "formant-notes-close",
+      "html": "integration_testing/html/formant.html",
+      "width": 390,
+      "height": 844,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "click",
+          "target": "notes-button"
+        },
+        {
+          "op": "click",
+          "target": "close-notes"
+        }
+      ],
+      "measure": ["mast", "release", "copy", "title", "notes-button", "art", "disc", "jacket", "sleeve-label", "collection", "tracks", "track-table", "first-track", "edition", "foot"],
+      "reference": "references/formant-notes-close.png"
+    },
+    {
+      "id": "formant-resize",
+      "html": "integration_testing/html/formant.html",
+      "width": 1200,
+      "height": 800,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "resize",
+          "width": 390,
+          "height": 844
+        }
+      ],
+      "measure": ["mast", "release", "copy", "title", "notes-button", "art", "disc", "jacket", "sleeve-label", "collection", "tracks", "track-table", "first-track", "edition", "foot"],
+      "reference": "references/formant-resize.png"
+    },
+    {
+      "id": "formant-narrow",
+      "html": "integration_testing/html/formant.html",
+      "width": 320,
+      "height": 740,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": ["mast", "release", "copy", "title", "notes-button", "art", "disc", "jacket", "sleeve-label", "collection", "tracks", "track-table", "first-track", "edition", "foot"],
+      "reference": "references/formant-narrow.png"
+    },
+    {
+      "id": "formant-breakpoint",
+      "html": "integration_testing/html/formant.html",
+      "width": 720,
+      "height": 920,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": ["mast", "release", "copy", "title", "notes-button", "art", "disc", "jacket", "sleeve-label", "collection", "tracks", "track-table", "first-track", "edition", "foot"],
+      "reference": "references/formant-breakpoint.png"
+    },
+    {
+      "id": "formant-above-breakpoint",
+      "html": "integration_testing/html/formant.html",
+      "width": 721,
+      "height": 920,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [],
+      "measure": ["mast", "release", "copy", "title", "notes-button", "art", "disc", "jacket", "sleeve-label", "collection", "tracks", "track-table", "first-track", "edition", "foot"],
+      "reference": "references/formant-above-breakpoint.png"
+    },
+    {
+      "id": "formant-keyboard",
+      "html": "integration_testing/html/formant.html",
+      "width": 390,
+      "height": 844,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "focus",
+          "target": "menu-button"
+        },
+        {
+          "op": "key",
+          "key": "Enter"
+        }
+      ],
+      "measure": ["mast", "menu", "menu-button", "mobile-links", "release", "tracks", "edition", "foot"],
+      "reference": "references/formant-keyboard.png"
+    },
+    {
+      "id": "formant-navigate",
+      "html": "integration_testing/html/formant.html",
+      "width": 390,
+      "height": 844,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "click",
+          "target": "menu-button"
+        },
+        {
+          "op": "click",
+          "target": "edition-link"
+        }
+      ],
+      "measure": ["mast", "menu", "menu-button", "mobile-links", "release", "tracks", "edition", "foot"],
+      "reference": "references/formant-navigate.png"
+    },
+    {
+      "id": "formant-to-desktop",
+      "html": "integration_testing/html/formant.html",
+      "width": 390,
+      "height": 844,
+      "dpr": 1,
+      "clockMs": 0,
+      "actions": [
+        {
+          "op": "resize",
+          "width": 1200,
+          "height": 800
+        }
+      ],
+      "measure": ["mast", "release", "copy", "title", "notes-button", "art", "disc", "jacket", "sleeve-label", "collection", "tracks", "track-table", "first-track", "edition", "foot"],
+      "reference": "references/formant-to-desktop.png"
+    }
+  ]
+}

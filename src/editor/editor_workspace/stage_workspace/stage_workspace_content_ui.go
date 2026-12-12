@@ -17,10 +17,8 @@ import (
 	"kaijuengine.com/editor/editor_overlay/context_menu"
 	"kaijuengine.com/editor/editor_workspace/content_workspace"
 	"kaijuengine.com/editor/project/project_database/content_database"
-	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/klib"
-	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/rendering"
@@ -43,8 +41,7 @@ type WorkspaceContentUI struct {
 	entryTemplate      *document.Element
 	contentLoader      content_workspace.BatchedContentLoader
 	dragging           *document.Element
-	tooltipPanel       *ui.Panel
-	tooltipLabel       *ui.Label
+	tooltip            content_workspace.EntryTooltip
 	dragContentId      string
 	dragSubmeshKey     string
 }
@@ -78,9 +75,9 @@ func (cui *WorkspaceContentUI) setupFuncs() map[string]func(*document.Element) {
 		"clickFilter":       cui.clickFilter,
 		"dblClickEntry":     cui.dblClickEntry,
 		"entryDragStart":    cui.entryDragStart,
-		"entryMouseEnter":   cui.entryMouseEnter,
-		"entryMouseMove":    cui.entryMouseMove,
-		"entryMouseLeave":   cui.entryMouseLeave,
+		"entryMouseEnter":   cui.tooltip.Enter,
+		"entryMouseMove":    cui.tooltip.Move,
+		"entryMouseLeave":   cui.tooltip.Leave,
 		"rightClickContent": cui.rightClickContent,
 		"toggleMeshEntry":   cui.toggleMeshEntry,
 	}
@@ -100,7 +97,7 @@ func (cui *WorkspaceContentUI) setup(w *StageWorkspace, edEvts *editor_events.Ed
 	cui.filterArea, _ = cui.doc.GetElementById("filterArea")
 	cui.dragPreview, _ = cui.doc.GetElementById("dragPreview")
 	cui.entryTemplate, _ = cui.doc.GetElementById("entryTemplate")
-	cui.createTooltip()
+	cui.tooltip.Init(&w.UiMan, w.ed.Cache())
 	edEvts.OnContentAdded.Add(cui.addContent)
 	edEvts.OnContentRemoved.Add(cui.removeContent)
 	edEvts.OnContentRenamed.Add(cui.renameContent)
@@ -113,7 +110,7 @@ func (cui *WorkspaceContentUI) open() {
 	defer tracing.NewRegion("WorkspaceContentUI.open").End()
 	cui.entryTemplate.UI.Hide()
 	cui.dragPreview.UI.Hide()
-	cui.hideTooltip()
+	cui.tooltip.Hide()
 	cui.runFilter()
 }
 
@@ -151,7 +148,6 @@ func (cui *WorkspaceContentUI) addContentBatch(ids []string) {
 	cpys := cui.doc.DuplicateElementRepeatWithoutApplyStyles(cui.entryTemplate, len(ccAll))
 	for i := range cpys {
 		cc := &ccAll[i]
-		cui.allowEntryVisualsClickThrough(cpys[i])
 		cui.doc.SetElementIdWithoutApplyStyles(cpys[i], cc.Id())
 		cpys[i].SetAttribute("data-content-id", cc.Id())
 		cpys[i].SetAttribute("data-mesh-key", "")
@@ -184,19 +180,7 @@ func (cui *WorkspaceContentUI) addContentBatch(ids []string) {
 	w.ed.ContentPreviewer().GeneratePreviews(ids)
 }
 
-func (cui *WorkspaceContentUI) allowEntryVisualsClickThrough(e *document.Element) {
-	for i := range e.Children {
-		if e.Children[i].HasClass("meshExpand") {
-			continue
-		}
-		if e.Children[i].UIPanel != nil {
-			e.Children[i].UIPanel.AllowClickThrough()
-		}
-	}
-}
-
 func (cui *WorkspaceContentUI) setupSubmeshEntry(e *document.Element, cc *content_database.CachedContent, submesh content_database.MeshSubmeshConfig) {
-	cui.allowEntryVisualsClickThrough(e)
 	cui.doc.SetElementIdWithoutApplyStyles(e, stageSubmeshElementId(cc.Id(), submesh.Key))
 	e.SetAttribute("data-content-id", cc.Id())
 	e.SetAttribute("data-mesh-key", submesh.Key)
@@ -440,116 +424,6 @@ func (cui *WorkspaceContentUI) entryDragStart(e *document.Element) {
 	windowing.OnDragStop.Add(cui.dropContent)
 }
 
-func (cui *WorkspaceContentUI) entryMouseEnter(e *document.Element) {
-	defer tracing.NewRegion("ContentWorkspace.entryMouseEnter").End()
-	if context_menu.IsOpen() {
-		cui.hideTooltip()
-		return
-	}
-	id, key := stageContentEntryRef(e)
-	cc, err := cui.workspace.Value().ed.Cache().Read(id)
-	if err != nil {
-		slog.Error("failed to find the config for the selected entry", "id", id, "error", err)
-		return
-	}
-	if key != "" {
-		if submesh, ok := meshConfigSubmesh(cc.Config.Mesh, key); ok {
-			cui.showTooltip(fmt.Sprintf("Name: %s\nType: Mesh\nSubmesh: %s", cc.Config.Name, submesh.Name))
-			return
-		}
-	}
-	if len(cc.Config.Tags) == 0 {
-		cui.showTooltip(fmt.Sprintf("Name: %s\nType: %s", cc.Config.Name, cc.Config.Type))
-	} else {
-		cui.showTooltip(fmt.Sprintf("Name: %s\nType: %s\nTags: %s",
-			cc.Config.Name, cc.Config.Type, strings.Join(cc.Config.Tags.ToSlice(), ",")))
-	}
-}
-
-func (cui *WorkspaceContentUI) entryMouseMove(e *document.Element) {
-	defer tracing.NewRegion("ContentWorkspace.entryMouseMove").End()
-	if context_menu.IsOpen() {
-		cui.hideTooltip()
-		return
-	}
-	if cui.tooltipPanel == nil {
-		return
-	}
-	tooltipUI := cui.tooltipPanel.Base()
-	if !tooltipUI.Entity().IsActive() {
-		tooltipUI.Show()
-		tooltipUI.Clean()
-	}
-	host := cui.workspace.Value().Host
-	win := host.Window
-	p := win.Mouse.ScreenPosition()
-	// Offsetting the box so the mouse doesn't collide with it easily
-	const xOffset, yOffset = 10, 20
-	const statusBarYBuffer = 20
-	x := p.X() + xOffset
-	y := p.Y() + yOffset
-	ps := tooltipUI.Layout().PixelSize()
-	if x+ps.Width() > matrix.Float(win.Width()) {
-		x = p.X() - ps.Width() - xOffset
-	}
-	if y+ps.Height()+statusBarYBuffer > matrix.Float(win.Height()) {
-		y = p.Y() - ps.Height() - yOffset
-	}
-	// Running on the main thread so it's up to date with the mouse position on
-	// the next frame. Maybe there's no need for this...
-	host.RunOnMainThread(func() {
-		tooltipUI.Layout().SetOffset(x, y)
-	})
-}
-
-func (cui *WorkspaceContentUI) entryMouseLeave(e *document.Element) {
-	defer tracing.NewRegion("ContentWorkspace.entryMouseLeave").End()
-	cui.hideTooltip()
-}
-
-func (cui *WorkspaceContentUI) createTooltip() {
-	defer tracing.NewRegion("WorkspaceContentUI.createTooltip").End()
-	w := cui.workspace.Value()
-	panel := w.UiMan.Add().ToPanel()
-	panel.Init(nil, ui.ElementTypePanel)
-	panel.SetColor(matrix.ColorRGBInt(0x28, 0x28, 0x28))
-	panel.SetBorderSize(2, 2, 2, 2)
-	panel.SetBorderStyle(ui.BorderStyleSolid, ui.BorderStyleSolid, ui.BorderStyleSolid, ui.BorderStyleSolid)
-	panel.SetBorderColor(matrix.ColorWhite(), matrix.ColorWhite(), matrix.ColorWhite(), matrix.ColorWhite())
-	panel.Base().Layout().SetPadding(5, 0, 5, 0)
-	panel.AllowClickThrough()
-	panel.Base().Layout().SetPositioning(ui.PositioningAbsolute)
-	panel.Base().Layout().SetZ(20)
-	panel.Base().Layout().SetOffset(-1000, -1000)
-
-	label := w.UiMan.Add().ToLabel()
-	label.Init("Tooltip...")
-	label.SetColor(matrix.ColorRGBInt(0xAA, 0xAA, 0xAA))
-	label.SetBGColor(panel.Color())
-	panel.AddChild(label.Base())
-
-	cui.tooltipPanel = panel
-	cui.tooltipLabel = label
-	cui.hideTooltip()
-}
-
-func (cui *WorkspaceContentUI) showTooltip(text string) {
-	if cui.tooltipPanel == nil || cui.tooltipLabel == nil {
-		return
-	}
-	cui.tooltipLabel.SetText(text)
-	tooltipUI := cui.tooltipPanel.Base()
-	tooltipUI.Show()
-	tooltipUI.Clean()
-}
-
-func (cui *WorkspaceContentUI) hideTooltip() {
-	if cui.tooltipPanel != nil {
-		cui.tooltipPanel.Base().Layout().SetOffset(-1000, -1000)
-		cui.tooltipPanel.Base().Hide()
-	}
-}
-
 func (cui *WorkspaceContentUI) dropContent() {
 	w := cui.workspace.Value()
 	m := &w.Host.Window.Mouse
@@ -577,6 +451,7 @@ func (cui *WorkspaceContentUI) dropContent() {
 
 func (cui *WorkspaceContentUI) rightClickContent(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceContentUI.rightClickContent").End()
+	cui.tooltip.Hide()
 	id, key := stageContentEntryRef(e)
 	w := cui.workspace.Value()
 	ref := id

@@ -1,5 +1,4 @@
 //go:build linux && !android && wayland
-// +build linux,!android,wayland
 
 /******************************************************************************/
 /* vulkan_linux_wayland.go                                                    */
@@ -9,43 +8,19 @@
 
 package vulkan
 
-import "unsafe"
+import (
+	"unsafe"
 
-/*
-#cgo LDFLAGS: -ldl
-#cgo CFLAGS: -Wno-implicit-function-declaration -DVK_USE_PLATFORM_WAYLAND_KHR
-
-#include "vk_wrapper.h"
-
-////////////////////// WAYLAND BEGIN
-VkResult wlcallVkCreateWaylandSurfaceKHR(
-    void*                                  Pinstance,
-    void*                                   pCreateInfo,
-    const VkAllocationCallbacks*                pAllocator,
-    VkSurfaceKHR*                               pSurface) {
-    VkInstance instance = (VkInstance) Pinstance;
-    return vgo_vkCreateWaylandSurfaceKHR(instance, pCreateInfo, pAllocator, pSurface);
-}
-VkBool32 wlcallVkGetPhysicalDeviceWaylandPresentationSupportKHR(
-    void*                                       PphysicalDevice,
-    uint32_t                                    queueFamilyIndex,
-    void*                          display) {
-    VkPhysicalDevice                            physicalDevice = (VkPhysicalDevice) PphysicalDevice;
-    return vgo_vkGetPhysicalDeviceWaylandPresentationSupportKHR(physicalDevice,
-            queueFamilyIndex, display);
-}
-////////////////////// WAYLAND END
-
-
-*/
-import "C"
+	"kaijuengine.com/platform/dynlib"
+	"kaijuengine.com/rendering/vulkan_const"
+)
 
 // Linux Wayland type flags
 type WaylandSurfaceCreateFlags uint32
 
 // Linux Wayland type struct
 type WaylandSurfaceCreateInfo struct {
-	SType   StructureType
+	SType   vulkan_const.StructureType
 	PNext   unsafe.Pointer
 	Flags   WaylandSurfaceCreateFlags
 	Display uintptr
@@ -54,13 +29,10 @@ type WaylandSurfaceCreateInfo struct {
 
 // CreateWaylandSurface function as declared in https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/vkCreateWaylandSurfaceKHR.html
 func CreateWaylandSurface(instance Instance, info *WaylandSurfaceCreateInfo, pAllocator *AllocationCallbacks, pSurface *Surface) {
-	cpAllocator, _ := (*C.VkAllocationCallbacks)(unsafe.Pointer(pAllocator)), 0
-	cpSurface, _ := (*C.VkSurfaceKHR)(unsafe.Pointer(pSurface)), 0
-
-	C.wlcallVkCreateWaylandSurfaceKHR(unsafe.Pointer(instance), unsafe.Pointer(info), cpAllocator, cpSurface)
+	createSurface(instance, vkCreateWaylandSurfaceKHR, unsafe.Pointer(info), pAllocator, pSurface)
 }
 
-// GetPhysicalDeviceWaylandPresentationSupport function as declared in https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/vkGetPhysicalDeviceWaylandPresentationSupportKHR.html
 func GetPhysicalDeviceWaylandPresentationSupport(physicalDevice PhysicalDevice, queueFamilyIndex uint32, display uintptr) bool {
-	return 0 != C.wlcallVkGetPhysicalDeviceWaylandPresentationSupportKHR(unsafe.Pointer(physicalDevice), C.uint(queueFamilyIndex), unsafe.Pointer(display))
+	fn := dispatchFor(physicalDevice)[vkGetPhysicalDeviceWaylandPresentationSupportKHR]
+	return fn != 0 && uint32(dynlib.Call3(fn, uintptr(physicalDevice), uintptr(queueFamilyIndex), display)) != 0
 }

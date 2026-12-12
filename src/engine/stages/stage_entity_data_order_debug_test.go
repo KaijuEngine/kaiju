@@ -9,6 +9,7 @@
 package stages
 
 import (
+	"kaijuengine.com/box3d"
 	"testing"
 
 	"kaijuengine.com/engine"
@@ -37,7 +38,9 @@ func (d debugStageOrderConstraintData) Init(e *engine.Entity, host *engine.Host)
 		debugStageOrderFailures = append(debugStageOrderFailures, "target body was not staged")
 		return
 	}
-	if host.Physics().AddDistanceJoint(e, target, matrix.Vec3Zero(), matrix.Vec3Zero()) == nil {
+	dJoint := engine_entity_data_physics.Box3DDistanceJoint{ConnectedEntityId: engine.EntityId(d.Target), Length: 1}
+	dJoint.Init(e, host)
+	if len(e.NamedData(engine.PhysicsJointNamedData)) != 1 {
 		debugStageOrderFailures = append(debugStageOrderFailures, "distance joint was not created")
 	}
 }
@@ -60,13 +63,13 @@ func TestStageLoadDebugDataBindingOrdersConstraintAfterLaterRigidBody(t *testing
 		RegistraionKey: engine_entity_data_physics.BindingKey(),
 		Fields: map[string]any{
 			"Extent":   []interface{}{1.0, 1.0, 1.0},
-			"IsStatic": true,
+			"BodyType": 2.0,
 		},
 	}
 	stage := Stage{
 		Entities: []EntityDescription{
 			{
-				Id: "source",
+				Id: "source", Scale: matrix.Vec3One(),
 				DataBinding: []EntityDataBinding{
 					{
 						RegistraionKey: key,
@@ -78,7 +81,7 @@ func TestStageLoadDebugDataBindingOrdersConstraintAfterLaterRigidBody(t *testing
 				},
 			},
 			{
-				Id: "target",
+				Id: "target", Scale: matrix.Vec3One(),
 				DataBinding: []EntityDataBinding{
 					rigidBodyBinding,
 				},
@@ -87,12 +90,14 @@ func TestStageLoadDebugDataBindingOrdersConstraintAfterLaterRigidBody(t *testing
 	}
 
 	host := engine.NewHost("test", nil, nil)
+	host.Physics().Start()
+	t.Cleanup(host.Physics().Destroy)
 	stage.Load(host)
 
 	if len(debugStageOrderFailures) > 0 {
 		t.Fatalf("expected debug constraint to find staged rigid bodies, got %v", debugStageOrderFailures)
 	}
-	if len(host.Physics().World().Constraints()) != 1 {
-		t.Fatalf("expected 1 debug-loaded constraint, got %d", len(host.Physics().World().Constraints()))
+	if box3d.WorldGetCounters(host.Physics().World()).JointCount != 1 {
+		t.Fatalf("expected 1 debug-loaded constraint, got %d", box3d.WorldGetCounters(host.Physics().World()).JointCount)
 	}
 }

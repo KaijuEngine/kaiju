@@ -33,32 +33,32 @@ For the latest updates, please join the [Discord](https://discord.gg/HYj7Dh7ke3)
 Please review the Ad-Hoc [editor readme](https://github.com/KaijuEngine/kaiju/blob/master/src/editor/README.md)
 
 ## Getting started building the engine/editor
-You can choose to get running quickly by recursively cloning the repository. This will also download the [src/libs submodule](https://github.com/KaijuEngine/kaiju_prebuilts) that includes all the pre-built library files needed to compile. Or, you can build the dependency libraries yourself.
+Clone recursively to include the editor content tools and platform support files.
 
-**NOTE:** On Windows, If you get an error with something like `libstdc++-6.dll` missing when you try to run, you may need to install mingw to get those libraries. We'll be looking at adding these to the prebuilts with [this issue](https://github.com/KaijuEngine/kaiju/issues/669).
+Desktop builds require Go 1.26+ and a Vulkan runtime. Set `CGO_ENABLED=0` to build without a C compiler. Android still requires the NDK.
 
 ### Clone the Repository with pre-built libraries
 ```sh
 git clone --recurse-submodules https://github.com/KaijuEngine/kaiju.git
 ```
 
-If you have Go, C build tools, platform libs, and Vulkan setup, you can start by running:
+Build the desktop editor from the repository root.
 ```sh
 mkdir bin/
 cd src
-go build -tags="debug,editor,filedrop" -o ../bin/ ./
+CGO_ENABLED=0 go build -tags="debug,editor,filedrop" -o ../bin/ ./
 ```
 
 *Or just open the repository in VSCode (or other IDE) and begin debugging it.*
 
-If your environment isn't setup, check out [this doc](https://github.com/KaijuEngine/kaiju/blob/master/docs/engine/build_from_source.md#prerequisites) on getting it setup. You can skip the library building steps (Soloud and Bullet3), you already have this libs from the submodule clone.
+See the [build prerequisites](docs/engine/build_from_source.md#prerequisites) to set up the toolchain.
 
-### Clone the Repository without pre-built libaries
+### Clone the repository without submodules
 ```sh
 git clone https://github.com/KaijuEngine/kaiju.git
 ```
 
-If you clone in this way, you'll need to manually build the library dependencies yourself. Please view [this doc](https://github.com/KaijuEngine/kaiju/blob/master/docs/engine/build_from_source.md#building-soloud) for how to build Soloud and [this doc](https://github.com/KaijuEngine/kaiju/blob/master/docs/engine/build_from_source.md#building-bullet3) for how to build Bullet3.
+You can fetch the editor tools and support files later with `git submodule update --init --recursive`. Audio builds directly from Go source.
 
 ## Documentation
 To run the documentation locally, you need to install `mkdocs` and `mkdocs-material`.
@@ -108,7 +108,7 @@ A very fast, completely custom-built, retained-mode UI with the option of using 
 [ui.mp4](https://github.com/user-attachments/assets/468b64c9-fb30-4b8a-83cf-1c7feee1a119)
 
 ## Physics
-Simulate your worlds with 3D physics.
+Kaiju uses a cgo-free Go port of Box3D for rigid bodies, collision queries, and joints. See [physics authoring and runtime APIs](docs/engine/physics_constraints.md).
 
 [physics.mp4](https://github.com/user-attachments/assets/3bd43af8-169e-405b-bd6a-44fbfc939afd)
 
@@ -130,7 +130,7 @@ Deploy to Windows, Linux, Mac, and Android (more platforms added soon).
 <img width="1280" height="720" alt="cross_platform" src="https://github.com/user-attachments/assets/75e56325-54aa-4133-8902-f1fd987c44f3" />
 
 ## Audio
-Play sounds and music, even in 3D space, powered by Soloud.
+Use `host.Audio()` to play music and position sounds in 3D. Kaiju builds its Go port of SoLoud from source. Check [audio backends and build tags](src/soloud/README.md) for device support on your platform.
 
 ## Editor overview
 [(YouTube) Kaiju Engine Editor Introduction](https://www.youtube.com/watch?v=cmjX_M6lEZE)

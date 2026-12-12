@@ -78,8 +78,21 @@ func (Background) Reset(panel *ui.Panel, elm *document.Element, host *engine.Hos
 func (BackgroundColor) Reset(panel *ui.Panel, elm *document.Element, _ *engine.Host) error {
 	if elm.UI.IsType(ui.ElementTypeLabel) {
 		elm.UI.ToLabel().SetBGColor(matrix.ColorTransparent())
+	} else if elm.UI.IsType(ui.ElementTypeCheckbox) {
+		panel.SetCheckBackground(matrix.Color{})
 	} else {
-		panel.SetColor(matrix.ColorTransparent())
+		color := matrix.ColorTransparent()
+		if panel.UsesCSSPaint() {
+			// The CSS initial color is transparent black. The native UI
+			// uses transparent white as its neutral texture tint.
+			color = matrix.Color{}
+		}
+		panel.SetColor(color)
+		if elm.UI.IsType(ui.ElementTypeInput) {
+			elm.UI.ToInput().SetBGColor(color)
+		} else if elm.UI.IsType(ui.ElementTypeTextArea) {
+			elm.UI.ToTextArea().SetBGColor(color)
+		}
 	}
 	return nil
 }
@@ -181,9 +194,7 @@ func (Color) Reset(panel *ui.Panel, elm *document.Element, _ *engine.Host) error
 }
 
 func (Opacity) Reset(panel *ui.Panel, _ *document.Element, _ *engine.Host) error {
-	c := panel.Color()
-	c.SetA(1)
-	panel.SetColor(c)
+	panel.SetCSSOpacity(1)
 	return nil
 }
 

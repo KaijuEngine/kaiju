@@ -26,13 +26,13 @@ func TestConnectSelectedAsConstraintChainCreatesBindingsInHierarchyOrder(t *test
 		{
 			name:    "distance",
 			kind:    ConstraintChainDistance,
-			wantKey: pod.QualifiedNameForLayout(engine_entity_data_physics.DistanceJointEntityData{}),
+			wantKey: pod.QualifiedNameForLayout(engine_entity_data_physics.Box3DDistanceJoint{}),
 			validate: func(t *testing.T, data any, target string) {
-				joint, ok := data.(*engine_entity_data_physics.DistanceJointEntityData)
+				joint, ok := data.(*engine_entity_data_physics.Box3DDistanceJoint)
 				if !ok {
 					t.Fatalf("expected distance data, got %T", data)
 				}
-				if joint.ConnectedEntityId != engine.EntityId(target) || !joint.AutoRestLength || !joint.Enabled {
+				if joint.ConnectedEntityId != engine.EntityId(target) || joint.Length != 2 || joint.EnableLimit {
 					t.Fatalf("unexpected distance data: %#v", joint)
 				}
 			},
@@ -40,13 +40,13 @@ func TestConnectSelectedAsConstraintChainCreatesBindingsInHierarchyOrder(t *test
 		{
 			name:    "rope",
 			kind:    ConstraintChainRope,
-			wantKey: pod.QualifiedNameForLayout(engine_entity_data_physics.RopeJointEntityData{}),
+			wantKey: pod.QualifiedNameForLayout(engine_entity_data_physics.Box3DDistanceJoint{}),
 			validate: func(t *testing.T, data any, target string) {
-				joint, ok := data.(*engine_entity_data_physics.RopeJointEntityData)
+				joint, ok := data.(*engine_entity_data_physics.Box3DDistanceJoint)
 				if !ok {
 					t.Fatalf("expected rope data, got %T", data)
 				}
-				if joint.ConnectedEntityId != engine.EntityId(target) || !joint.AutoMaxLength || !joint.Enabled {
+				if joint.ConnectedEntityId != engine.EntityId(target) || joint.MaxLength != 2 || !joint.EnableLimit || !joint.EnableSpring {
 					t.Fatalf("unexpected rope data: %#v", joint)
 				}
 			},
@@ -54,17 +54,17 @@ func TestConnectSelectedAsConstraintChainCreatesBindingsInHierarchyOrder(t *test
 		{
 			name:    "hinge",
 			kind:    ConstraintChainHinge,
-			wantKey: pod.QualifiedNameForLayout(engine_entity_data_physics.HingeJointEntityData{}),
+			wantKey: pod.QualifiedNameForLayout(engine_entity_data_physics.Box3DRevoluteJoint{}),
 			validate: func(t *testing.T, data any, target string) {
-				joint, ok := data.(*engine_entity_data_physics.HingeJointEntityData)
+				joint, ok := data.(*engine_entity_data_physics.Box3DRevoluteJoint)
 				if !ok {
 					t.Fatalf("expected hinge data, got %T", data)
 				}
-				if joint.ConnectedEntityId != engine.EntityId(target) || !joint.Enabled {
+				if joint.ConnectedEntityId != engine.EntityId(target) {
 					t.Fatalf("unexpected hinge data: %#v", joint)
 				}
-				if !matrix.Vec3ApproxTo(joint.HingeAxis, matrix.Vec3Backward(), 0.0001) {
-					t.Fatalf("expected hinge axis %v, got %v", matrix.Vec3Backward(), joint.HingeAxis)
+				if !matrix.Vec3ApproxTo(matrix.QuaternionFromEuler(joint.FrameRotationA).MultiplyVec3(matrix.Vec3Backward()), matrix.Vec3Backward(), 0.0001) {
+					t.Fatalf("expected hinge axis %v, got %v", matrix.Vec3Backward(), matrix.QuaternionFromEuler(joint.FrameRotationA).MultiplyVec3(matrix.Vec3Backward()))
 				}
 			},
 		},

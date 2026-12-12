@@ -83,6 +83,9 @@ func toEmbedPath(key string) string {
 	if strings.HasPrefix(key, "editor/") {
 		return filepath.ToSlash(filepath.Join(prefix, key))
 	}
+	if strings.HasSuffix(key, ".strikes.zip") {
+		return filepath.ToSlash(filepath.Join(prefix, "fonts", key))
+	}
 	switch filepath.Ext(key) {
 	case ".bin":
 		return filepath.ToSlash(filepath.Join(prefix, "fonts", key))

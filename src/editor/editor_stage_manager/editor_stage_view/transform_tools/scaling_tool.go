@@ -11,7 +11,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/cameras"
-	"kaijuengine.com/engine/graviton"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
@@ -40,7 +40,7 @@ type ScalingToolBox struct {
 	boxPickData     rendering.DrawInstance
 	shaftTransform  matrix.Transform
 	boxTransform    matrix.Transform
-	hitBox          graviton.AABB
+	hitBox          geometry.AABB
 }
 
 func (t *ScalingTool) Initialize(host *engine.Host, stage StageInterface) {
@@ -163,7 +163,7 @@ func (t *ScalingTool) updateHitBoxes() {
 	arrowLen := translationGizmoTotalHeight * scale * 0.5
 	r := matrix.Float(translationGizmoTotalRadius) * scale
 	for i := range t.boxes {
-		t.boxes[i].hitBox = graviton.AABB{
+		t.boxes[i].hitBox = geometry.AABB{
 			Center: t.root.Position(),
 			Extent: matrix.NewVec3(r, r, r),
 		}

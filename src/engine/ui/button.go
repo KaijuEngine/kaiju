@@ -14,6 +14,8 @@ import (
 )
 
 type buttonData struct {
+	captionBG    matrix.Color
+	hasCaptionBG bool
 	panelData
 	color matrix.Color
 }
@@ -70,32 +72,29 @@ func (b *Button) setupEvents() {
 		if b.IsDisabled() {
 			return
 		}
-		c := b.ButtonData().color
 		if panel.flags.isDown() {
-			c = c.ScaleWithoutAlpha(0.7)
+			b.applyTempColor(0.7)
 		} else {
-			c = c.ScaleWithoutAlpha(0.8)
+			b.applyTempColor(0.8)
 		}
-		c.SetA(1)
-		b.setTempColor(c)
 	})
 	b.Base().AddEvent(EventTypeExit, func() {
 		if b.IsDisabled() {
 			return
 		}
-		b.setTempColor(b.ButtonData().color)
+		b.applyTempColor(1)
 	})
 	b.Base().AddEvent(EventTypeDown, func() {
 		if b.IsDisabled() {
 			return
 		}
-		b.setTempColor(b.ButtonData().color.ScaleWithoutAlpha(0.7))
+		b.applyTempColor(0.7)
 	})
 	b.Base().AddEvent(EventTypeUp, func() {
 		if b.IsDisabled() {
 			return
 		}
-		b.setTempColor(b.ButtonData().color.ScaleWithoutAlpha(0.8))
+		b.applyTempColor(0.8)
 	})
 }
 
@@ -118,5 +117,24 @@ func (b *Button) SetDisabled(disabled bool) {
 	b.Base().SetDisabled(disabled)
 	if disabled {
 		b.setTempColor(b.ButtonData().color)
+	}
+}
+
+func (b *Button) SetCaptionBG(color matrix.Color) {
+	b.ButtonData().captionBG = color
+	b.ButtonData().hasCaptionBG = true
+	b.Label().SetBGColor(color)
+}
+
+func (b *Button) applyTempColor(scale float32) {
+	c := b.ButtonData().color.ScaleWithoutAlpha(scale)
+	c.SetA(1)
+	(*Panel)(b).SetColor(c)
+	if bd := b.ButtonData(); bd.hasCaptionBG {
+		bg := bd.captionBG.ScaleWithoutAlpha(scale)
+		bg.SetA(1)
+		b.Label().SetBGColor(bg)
+	} else {
+		b.Label().SetBGColor(matrix.ColorTransparent())
 	}
 }

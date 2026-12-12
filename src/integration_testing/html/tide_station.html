@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Salt Point tide station | Tidewire</title>
+  <style>
+    @font-face {
+      font-family: "Press Start 2P";
+      src: url("../../integration_testing/html/fonts/PressStart2P-Regular.ttf") format("truetype");
+    }
+    :root {
+      --paper: #f4f2e8;
+      --ink: #143e37;
+      --muted: #426158;
+      --rule: #bac9ba;
+      --sea: #276b5d;
+      --crest: #b4db9a;
+      --signal: #ffd080;
+      --gutter: 48px;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      background-color: var(--paper);
+      color: var(--ink);
+      font-family: "Press Start 2P", monospace;
+      font-size: 8px;
+      line-height: 16px;
+    }
+    h1, h2, p, figure { margin: 0; font-weight: normal; }
+    h1 { font-size: 32px; line-height: 56px; }
+    h2 { font-size: 16px; line-height: 24px; }
+    main, header, section, figure, figcaption, aside, footer { display: block; }
+    .row { display: flex; align-items: center; }
+    .spread { justify-content: space-between; }
+    .mast {
+      height: 56px;
+      padding: 0 var(--gutter);
+      color: var(--paper);
+      background-color: var(--ink);
+    }
+    .brand { gap: 12px; font-size: 16px; line-height: 24px; }
+    .signal { display: flex; gap: 3px; align-items: center; height: 24px; }
+    .signal > i { width: 4px; height: 8px; background-color: var(--signal); }
+    .signal > i:nth-child(2) { height: 16px; }
+    .signal > i:nth-child(3) { height: 24px; }
+    .signal > i:nth-child(4) { height: 16px; }
+    main { padding: 0 var(--gutter) 24px; }
+    .station { height: 152px; }
+    .eyebrow, .subtle { color: var(--muted); }
+    .stamp { text-align: right; }
+    .stamp p + p { margin-top: 8px; }
+    .overview { display: flex; gap: 16px; }
+    .chart, .forecast { height: 300px; padding: 24px; }
+    .chart {
+      width: calc(62.5% - 10px);
+      color: var(--paper);
+      background-color: var(--ink);
+    }
+    .chart-heading { height: 24px; }
+    .key { gap: 8px; color: var(--signal); }
+    .key::before {
+      content: "";
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      background-color: var(--signal);
+    }
+    .level { margin-top: 12px; font-size: 24px; line-height: 32px; }
+    .plot {
+      position: relative;
+      height: 144px;
+      margin-top: 12px;
+      border-bottom: 2px solid var(--crest);
+      background-color: #19483f;
+    }
+    .ruler { position: absolute; left: 0; width: 100%; height: 1px; background-color: #346051; }
+    .ruler.high { top: 25%; }
+    .ruler.mid { top: 50%; }
+    .ruler.low { top: 75%; }
+    .samples { display: flex; align-items: flex-end; gap: 2px; width: 100%; height: 100%; }
+    .samples > i {
+      position: relative;
+      display: block;
+      flex: 1 1 0px;
+      height: var(--level);
+      border-top: 4px solid var(--crest);
+      background-color: var(--sea);
+    }
+    .samples > .current { border-color: var(--signal); background-color: #97793e; }
+    .axis { margin-top: 8px; color: var(--crest); }
+    .forecast {
+      width: calc(37.5% - 6px);
+      border: 2px solid var(--ink);
+      background-color: #e5ecda;
+    }
+    .forecast h2 { margin-bottom: 18px; }
+    .event {
+      display: flex;
+      height: 44px;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 1px solid var(--rule);
+    }
+    .event-kind { width: 52px; }
+    .event-time { color: var(--muted); }
+    .event-value { width: 52px; text-align: right; }
+    .forecast-note { margin-top: 12px; color: var(--muted); }
+    .instruments { margin-top: 28px; }
+    .instrument-heading { height: 32px; }
+    .readings { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+    .reading {
+      width: 100%;
+      height: 100px;
+      padding: 12px 0;
+      border-top: 2px solid var(--ink);
+    }
+    .reading-value { margin-top: 4px; font-size: 24px; line-height: 32px; }
+    .reading-value + p { color: var(--muted); }
+    .foot { padding-top: 12px; border-top: 1px solid var(--rule); color: var(--muted); }
+    @media screen and (max-width: 900px) {
+      :root { --gutter: 24px; }
+      .chart { width: calc(60% - 8px); }
+      .forecast { width: calc(40% - 8px); }
+    }
+    @media screen and (max-width: 43.75em) {
+      :root { --gutter: 15px; }
+      .mast { height: 44px; }
+      .network { display: none; }
+      .station { display: block; height: auto; padding: 20px 0 16px; }
+      h1 { font-size: 24px; line-height: 40px; }
+      .stamp { display: flex; gap: 12px; margin-top: 8px; text-align: left; }
+      .stamp p + p { margin-top: 0; }
+      .overview { flex-direction: column; gap: 12px; }
+      .chart, .forecast { width: 100%; padding: 16px; }
+      .chart { height: 208px; }
+      .level { margin-top: 4px; font-size: 16px; line-height: 24px; }
+      .plot { height: 100px; margin-top: 4px; }
+      .forecast { height: auto; }
+      .forecast h2 { margin-bottom: 8px; }
+      .event { height: 26px; }
+      .forecast-note { margin-top: 4px; }
+      .instruments { margin-top: 16px; }
+      .readings { grid-template-columns: 1fr; gap: 0; }
+      .reading {
+        display: flex;
+        align-items: center;
+        height: 40px;
+        padding: 0;
+        border-top: 1px solid var(--rule);
+      }
+      .reading > p:first-child { width: 14em; }
+      .reading-value { flex: 1 1 0px; margin: 0; font-size: 16px; line-height: 24px; }
+      .reading-value + p { text-align: right; }
+      .foot { margin-top: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <header id="masthead" class="mast row spread">
+    <div class="brand row">
+      <div class="signal" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <span>Tidewire</span>
+    </div>
+    <span class="network">NORTH PACIFIC NETWORK</span>
+  </header>
+  <main>
+    <header id="station" class="station row spread">
+      <div>
+        <p class="eyebrow">STATION / CA-08</p>
+        <h1>Salt Point</h1>
+        <p class="subtle">Sonoma Coast, California</p>
+      </div>
+      <div class="stamp"><p>18 NOV 2026</p><p class="subtle">08:00 PST</p></div>
+    </header>
+    <div id="overview" class="overview">
+      <figure class="chart">
+        <div class="chart-heading row spread">
+          <h2>Tide height</h2>
+          <div class="key row">08:00</div>
+        </div>
+        <p class="level">1.8 m</p>
+        <div id="tide-chart" class="plot" role="img" aria-label="Hourly tide heights. At 08:00 the tide is 1.8 metres and rising.">
+          <div class="ruler high"></div><div class="ruler mid"></div><div class="ruler low"></div>
+          <div class="samples" aria-hidden="true">
+            <i style="--level: 30%"></i><i style="--level: 22%"></i><i style="--level: 18%"></i>
+            <i style="--level: 23%"></i><i style="--level: 34%"></i><i style="--level: 48%"></i>
+            <i style="--level: 62%"></i><i style="--level: 76%"></i><i class="current" style="--level: 82%"></i>
+            <i style="--level: 86%"></i><i style="--level: 81%"></i><i style="--level: 69%"></i>
+            <i style="--level: 54%"></i><i style="--level: 38%"></i><i style="--level: 25%"></i>
+            <i style="--level: 20%"></i><i style="--level: 24%"></i><i style="--level: 36%"></i>
+            <i style="--level: 50%"></i><i style="--level: 63%"></i><i style="--level: 72%"></i>
+            <i style="--level: 75%"></i><i style="--level: 69%"></i><i style="--level: 57%"></i>
+          </div>
+        </div>
+        <figcaption class="axis row spread"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:00</span></figcaption>
+      </figure>
+      <aside id="forecast" class="forecast" aria-labelledby="turns">
+        <h2 id="turns">Tide turns</h2>
+        <div class="event"><span class="event-kind">LOW</span><span class="event-time">02:10</span><span class="event-value">0.4 m</span></div>
+        <div class="event"><span class="event-kind">HIGH</span><span class="event-time">09:08</span><span class="event-value">1.9 m</span></div>
+        <div class="event"><span class="event-kind">LOW</span><span class="event-time">15:04</span><span class="event-value">0.4 m</span></div>
+        <div class="event"><span class="event-kind">HIGH</span><span class="event-time">21:06</span><span class="event-value">1.7 m</span></div>
+        <p class="forecast-note">Heights above chart datum</p>
+      </aside>
+    </div>
+    <section id="instruments" class="instruments" aria-labelledby="instrument-title">
+      <div class="instrument-heading row spread"><h2 id="instrument-title">Instruments</h2><span class="subtle">08:00 PST</span></div>
+      <div class="readings">
+        <div id="water" class="reading"><p>WATER TEMP</p><p class="reading-value">12.8 C</p><p>Surface</p></div>
+        <div id="wind" class="reading"><p>WIND</p><p class="reading-value">9 kt</p><p>WNW</p></div>
+        <div id="swell" class="reading"><p>SWELL</p><p class="reading-value">1.4 m</p><p>11 s</p></div>
+      </div>
+    </section>
+    <footer class="foot row spread"><span>38.57 N / 123.34 W</span><span>CA-08</span></footer>
+  </main>
+</body>
+</html>

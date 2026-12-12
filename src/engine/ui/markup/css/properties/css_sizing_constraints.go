@@ -7,9 +7,6 @@
 package properties
 
 import (
-	"strconv"
-	"strings"
-
 	"kaijuengine.com/engine/ui"
 )
 
@@ -62,7 +59,7 @@ func currentSizingConstraints(panel *ui.Panel) cssSizingConstraints {
 }
 
 func enableMinWidth(panel *ui.Panel, v float32) {
-	panel.SetMinWidth(v)
+	panel.SetMinWidth(max(0, v))
 }
 
 func disableMinWidth(panel *ui.Panel) {
@@ -70,7 +67,7 @@ func disableMinWidth(panel *ui.Panel) {
 }
 
 func enableMaxWidth(panel *ui.Panel, v float32) {
-	panel.SetMaxWidth(v)
+	panel.SetMaxWidth(max(0, v))
 }
 
 func disableMaxWidth(panel *ui.Panel) {
@@ -78,7 +75,7 @@ func disableMaxWidth(panel *ui.Panel) {
 }
 
 func enableMinHeight(panel *ui.Panel, v float32) {
-	panel.SetMinHeight(v)
+	panel.SetMinHeight(max(0, v))
 }
 
 func disableMinHeight(panel *ui.Panel) {
@@ -86,7 +83,7 @@ func disableMinHeight(panel *ui.Panel) {
 }
 
 func enableMaxHeight(panel *ui.Panel, v float32) {
-	panel.SetMaxHeight(v)
+	panel.SetMaxHeight(max(0, v))
 }
 
 func disableMaxHeight(panel *ui.Panel) {
@@ -129,45 +126,4 @@ func applyHeightConstraints(panel *ui.Panel, height float32) float32 {
 		return c.MaxHeight
 	}
 	return height
-}
-
-func parseRatio(values []string) (float32, bool) {
-	if len(values) == 1 {
-		r := strings.TrimSpace(values[0])
-		if r == "auto" || r == "initial" {
-			return 0, false
-		}
-		left, right, ok := strings.Cut(r, "/")
-		if ok {
-			left = strings.TrimSpace(left)
-			right = strings.TrimSpace(right)
-			if left != "" && right != "" {
-				lv := parseSimpleFloat(left)
-				rv := parseSimpleFloat(right)
-				if rv > 0 {
-					return lv / rv, true
-				}
-			}
-		}
-	}
-	if len(values) == 3 && values[1] == "/" {
-		lv := parseSimpleFloat(values[0])
-		rv := parseSimpleFloat(values[2])
-		if rv > 0 {
-			return lv / rv, true
-		}
-	}
-	return 0, false
-}
-
-func parseSimpleFloat(v string) float32 {
-	v = strings.TrimSpace(v)
-	if v == "" {
-		return 0
-	}
-	out, err := strconv.ParseFloat(v, 32)
-	if err != nil {
-		return 0
-	}
-	return float32(out)
 }

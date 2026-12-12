@@ -8,317 +8,218 @@ package css
 
 import (
 	"slices"
+	"strings"
 
+	"golang.org/x/net/html"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/helpers"
 	"kaijuengine.com/engine/ui/markup/css/pseudos"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/platform/windowing"
+	"kaijuengine.com/rendering"
 )
-
-type CSSMap map[*ui.UI][]rules.Rule
-
-var cssShorthandLonghands = map[string]map[string]struct{}{
-	"margin": {
-		"margin-top":    {},
-		"margin-right":  {},
-		"margin-bottom": {},
-		"margin-left":   {},
-	},
-	"padding": {
-		"padding-top":    {},
-		"padding-right":  {},
-		"padding-bottom": {},
-		"padding-left":   {},
-	},
-	"border": {
-		"border-top":          {},
-		"border-right":        {},
-		"border-bottom":       {},
-		"border-left":         {},
-		"border-top-width":    {},
-		"border-right-width":  {},
-		"border-bottom-width": {},
-		"border-left-width":   {},
-		"border-top-style":    {},
-		"border-right-style":  {},
-		"border-bottom-style": {},
-		"border-left-style":   {},
-		"border-top-color":    {},
-		"border-right-color":  {},
-		"border-bottom-color": {},
-		"border-left-color":   {},
-		"border-width":        {},
-		"border-style":        {},
-		"border-color":        {},
-	},
-	"border-width": {
-		"border-top-width":    {},
-		"border-right-width":  {},
-		"border-bottom-width": {},
-		"border-left-width":   {},
-	},
-	"border-style": {
-		"border-top-style":    {},
-		"border-right-style":  {},
-		"border-bottom-style": {},
-		"border-left-style":   {},
-	},
-	"border-color": {
-		"border-top-color":    {},
-		"border-right-color":  {},
-		"border-bottom-color": {},
-		"border-left-color":   {},
-	},
-	"border-radius": {
-		"border-top-left-radius":     {},
-		"border-top-right-radius":    {},
-		"border-bottom-right-radius": {},
-		"border-bottom-left-radius":  {},
-	},
-}
-
-func cssPropertyOverrides(later, earlier string) bool {
-	if later == earlier {
-		return true
-	}
-	if longhands, ok := cssShorthandLonghands[later]; ok {
-		_, ok = longhands[earlier]
-		return ok
-	}
-	return false
-}
-
-func (m CSSMap) add(elm *ui.UI, inRules []rules.Rule) {
-	addRules := rules.CloneRules(inRules)
-	if c, ok := m[elm]; !ok {
-		m[elm] = addRules
-	} else {
-		for i := len(c) - 1; i >= 0; i-- {
-			for j := range addRules {
-				if c[i].Invocation == addRules[j].Invocation &&
-					cssPropertyOverrides(addRules[j].Property, c[i].Property) {
-					c = slices.Delete(c, i, i+1)
-					break
-				}
-			}
-		}
-		c = append(c, addRules...)
-		m[elm] = c
-	}
-}
-
-func applyMappings(doc *document.Document, cssMap map[*ui.UI][]rules.Rule) {
-	for _, e := range doc.Elements {
-		// TODO:  Make sure this is applying in order from parent to child
-		// Since this array is intrinsically ordered, it should be fine
-		e.Stylizer.ReplaceRules(cssMap[e.UI])
-		e.UI.Layout().Stylizer = &e.Stylizer
-	}
-}
-
-func applyDirect(part rules.SelectorPart, applyRules []rules.Rule, doc *document.Document, cssMap CSSMap) {
-	switch part.SelectType {
-	case rules.ReadingId:
-		if elm, ok := doc.GetElementById(part.Name); ok {
-			cssMap.add(elm.UI, applyRules)
-		}
-	case rules.ReadingClass:
-		for _, elm := range doc.GetElementsByClass(part.Name) {
-			cssMap.add(elm.UI, applyRules)
-		}
-	case rules.ReadingTag:
-		for _, elm := range doc.GetElementsByTagName(part.Name) {
-			cssMap.add(elm.UI, applyRules)
-		}
-	}
-}
-
-type selectorStep struct {
-	parts      []rules.SelectorPart
-	combinator rules.RuleState
-}
-
-func isCombinator(part rules.SelectorPart) bool {
-	switch part.SelectType {
-	case rules.ReadingDescendant, rules.ReadingChild, rules.ReadingSibling, rules.ReadingAdjacent:
-		return true
-	default:
-		return false
-	}
-}
-
-func selectorSteps(parts []rules.SelectorPart) []selectorStep {
-	steps := make([]selectorStep, 0, len(parts))
-	current := selectorStep{parts: make([]rules.SelectorPart, 0), combinator: rules.ReadingTag}
-	for i := range parts {
-		part := parts[i]
-		if isCombinator(part) {
-			if len(current.parts) > 0 {
-				steps = append(steps, current)
-				current = selectorStep{parts: make([]rules.SelectorPart, 0), combinator: part.SelectType}
-			} else if len(steps) > 0 {
-				current.combinator = part.SelectType
-			}
-			continue
-		}
-		current.parts = append(current.parts, part)
-	}
-	if len(current.parts) > 0 {
-		steps = append(steps, current)
-	}
-	return steps
-}
-
-func selectorMatches(elm *document.Element, parts []rules.SelectorPart, applyRules []rules.Rule) (bool, []rules.Rule) {
-	steps := selectorSteps(parts)
-	if len(steps) == 0 {
-		return false, nil
-	}
-	selectorRules := rules.CloneRules(applyRules)
-	if selectorStepMatches(elm, steps, len(steps)-1, &selectorRules) {
-		return true, selectorRules
-	}
-	return false, nil
-}
-
-func selectorStepMatches(elm *document.Element, steps []selectorStep, idx int, selectorRules *[]rules.Rule) bool {
-	if elm == nil || !selectorPartListMatches(elm, steps[idx].parts, selectorRules) {
-		return false
-	}
-	if idx == 0 {
-		return true
-	}
-	switch steps[idx].combinator {
-	case rules.ReadingChild:
-		return selectorStepMatches(elm.Parent.Value(), steps, idx-1, selectorRules)
-	case rules.ReadingDescendant:
-		for parent := elm.Parent.Value(); parent != nil; parent = parent.Parent.Value() {
-			if selectorStepMatches(parent, steps, idx-1, selectorRules) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func selectorPartListMatches(elm *document.Element, parts []rules.SelectorPart, selectorRules *[]rules.Rule) bool {
-	for i := 0; i < len(parts); i++ {
-		part := parts[i]
-		switch part.SelectType {
-		case rules.ReadingId:
-			if elm.Attribute("id") != part.Name {
-				return false
-			}
-		case rules.ReadingClass:
-			if !elm.HasClass(part.Name) {
-				return false
-			}
-		case rules.ReadingTag:
-			if elm.IsText() || elm.Data != part.Name {
-				return false
-			}
-		case rules.ReadingCondition:
-			want := ""
-			hasAssignment := i+1 < len(parts) && parts[i+1].SelectType == rules.ReadingConditionAssignment
-			if hasAssignment {
-				want = parts[i+1].Name
-				i++
-			}
-			if !selectorAttributeMatches(elm, part.Name, want, hasAssignment) {
-				return false
-			}
-		case rules.ReadingConditionAssignment:
-			return false
-		case rules.ReadingPseudo, rules.ReadingPseudoFunction:
-			p, ok := pseudos.PseudoMap[part.Name]
-			if !ok {
-				return false
-			}
-			selects, err := p.Process(elm, part)
-			if err != nil || !slices.Contains(selects, elm) {
-				return false
-			}
-			*selectorRules = p.AlterRules(*selectorRules)
-		}
-	}
-	return true
-}
-
-func selectorAttributeMatches(elm *document.Element, key, value string, hasAssignment bool) bool {
-	if !hasAssignment {
-		return elm.HasAttribute(key)
-	}
-	return elm.Attribute(key) == value
-}
-
-func applyIndirect(parts []rules.SelectorPart, applyRules []rules.Rule, doc *document.Document, cssMap CSSMap) {
-	for _, elm := range doc.Elements {
-		if ok, selectorRules := selectorMatches(elm, parts, applyRules); ok {
-			cssMap.add(elm.UI, selectorRules)
-		}
-	}
-}
-
-func cleanMapDuplicates(cssMap CSSMap) {
-	for k, v := range cssMap {
-		for i := 0; i < len(v); i++ {
-			if len(v[i].Values) == 1 && v[i].Values[0].Str == "revert" {
-				v = slices.Delete(v, i, i+1)
-				i--
-				continue
-			}
-			for j := i + 1; j < len(v); j++ {
-				if v[i].Invocation == v[j].Invocation &&
-					cssPropertyOverrides(v[j].Property, v[i].Property) {
-					v = slices.Delete(v, i, i+1)
-					i--
-					break
-				}
-			}
-		}
-		cssMap[k] = v
-	}
-}
 
 type Stylizer struct {
 	Window *windowing.Window
+	// Context optionally supplies CSS viewport/DPR and explicit feature support.
+	Context *style.ConditionContext
 }
 
-func (z Stylizer) ApplyStyles(s rules.StyleSheet, doc *document.Document) {
-	cssMap := CSSMap(make(map[*ui.UI][]rules.Rule))
+// CollectElementRules applies selectors, conditions, cascade priority and custom
+// properties to an element. An empty target selects the authored element.
+func (z Stylizer) CollectElementRules(s style.StyleSheet, elm *document.Element, target string) []style.Rule {
+	return z.resolveRules(s, elm, target, z.matchRules(s, elm, elm, target))
+}
+
+// StartingRules cascades starting declarations with the ordinary declarations
+// for this subject. Inherited custom properties use the parent's after-style.
+func (z Stylizer) StartingRules(s style.StyleSheet, elm *document.Element) []style.Rule {
+	if len(s.StartingGroups) == 0 {
+		return nil
+	}
+	target := ""
+	if owner := elm.GeneratedOwner.Value(); owner != nil {
+		target = strings.TrimPrefix(elm.Data, "::")
+		elm = owner
+	}
+	groups := s
+	groups.Groups = slices.Concat(s.Groups, s.StartingGroups)
+	return z.resolveRules(s, elm, target, z.matchRules(groups, elm, elm, target))
+}
+func (z Stylizer) resolveRules(s style.StyleSheet, elm *document.Element, target string, raw []style.Rule) []style.Rule {
+	if elm == nil {
+		return nil
+	}
+	needs := false
+	for _, r := range raw {
+		if r.Variable && !strings.HasPrefix(r.Property, "--") {
+			needs = true
+			break
+		}
+	}
+	var vars style.Variables
+	if needs {
+		vars = z.variables(s, elm, target, raw)
+	}
+	out := raw[:0]
+	for _, r := range raw {
+		if !strings.HasPrefix(r.Property, "--") {
+			out = append(out, r.Resolve(vars))
+		}
+	}
+	return out
+}
+
+// Animation selects the active timeline and computes any variable references in
+// the scope of its target. Rebinding preserves the animation's elapsed time.
+func (z Stylizer) Animation(s style.StyleSheet, elm *document.Element, name string) *style.Keyframes {
+	k := s.Timeline(name, z.conditionContext())
+	if k == nil || !k.Variable {
+		return k
+	}
+	target := ""
+	if owner := elm.GeneratedOwner.Value(); owner != nil {
+		target = strings.TrimPrefix(elm.Data, "::")
+		elm = owner
+	}
+	vars := z.variables(s, elm, target, z.matchRules(s, elm, elm, target))
+	resolved := *k
+	resolved.Frames = slices.Clone(k.Frames)
+	for i, frame := range resolved.Frames {
+		rules := slices.Clone(frame.Rules)
+		for j := range rules {
+			rules[j] = rules[j].Resolve(vars)
+		}
+		resolved.Frames[i].Rules = rules
+	}
+	resolved.Tracks = resolved.CompileTracks()
+	return &resolved
+}
+
+func (z Stylizer) variables(s style.StyleSheet, elm *document.Element, target string, raw []style.Rule) style.Variables {
+	// Inherited variables are computed in the scope of their defining element.
+	// Observe conditional definitions on their owner so a state change rematches
+	// the subject, including a generated box that inherits from it.
+	var ancestors []*document.Element
+	start := elm.Parent.Value()
+	if target != "" {
+		start = elm
+	}
+	for p := start; p != nil; p = p.Parent.Value() {
+		if p.Type == html.ElementNode {
+			ancestors = append(ancestors, p)
+		}
+	}
+	var vars style.Variables
+	for i := len(ancestors) - 1; i >= 0; i-- {
+		p := ancestors[i]
+		vars = elementVariables(vars, z.matchRules(s, p, elm, ""), p, elm)
+	}
+	return elementVariables(vars, raw, elm, elm)
+}
+
+func elementVariables(parent style.Variables, rules []style.Rule, owner, subject *document.Element) style.Variables {
+	var local []style.Rule
+	for _, r := range rules {
+		if strings.HasPrefix(r.Property, "--") && owner.ObserveSelectorState(subject, r.Invocation) {
+			local = append(local, r)
+		}
+	}
+	return style.CascadeVariables(parent, local)
+}
+
+func (z Stylizer) matchRules(s style.StyleSheet, elm, subject *document.Element, target string) []style.Rule {
+	if elm == nil || elm.Type != html.ElementNode {
+		return nil
+	}
+	ctx := z.conditionContext()
+	var out []style.Rule
 	for _, group := range s.Groups {
-		if group.MediaQuery.IsValid() {
-			switch group.MediaQuery.Key {
-			case "screen":
-			case "max-width":
-				v := helpers.NumFromLength(group.MediaQuery.Value, z.Window)
-				if int(v) <= z.Window.Width() {
-					continue
-				}
-			default:
-				continue
-			}
+		if !group.Conditions.Match(ctx) {
+			continue
 		}
 		for _, sel := range group.Selectors {
-			if len(sel.Parts) == 1 && (sel.Parts[0].SelectType == rules.ReadingId ||
-				sel.Parts[0].SelectType == rules.ReadingClass ||
-				sel.Parts[0].SelectType == rules.ReadingTag) {
-				applyDirect(sel.Parts[0], group.Rules, doc, cssMap)
-			} else if len(sel.Parts) > 1 {
-				applyIndirect(sel.Parts, group.Rules, doc, cssMap)
-			} else if len(sel.Parts) == 1 {
-				applyIndirect(sel.Parts, group.Rules, doc, cssMap)
+			mask, ok := pseudos.Match(elm, subject, sel, target)
+			if !ok {
+				continue
+			}
+			specificity := sel.Specificity()
+			for _, r := range group.Rules {
+				r.Invocation |= mask
+				r.Specificity = specificity
+				out = append(out, r)
+			}
+		}
+	}
+	if target == "" {
+		if inline := elm.Attribute("style"); inline != "" {
+			out = append(out, elm.InlineDeclarations(inline)...)
+		}
+	}
+	return style.Cascade(out)
+}
+
+func (z Stylizer) ApplyStyles(s style.StyleSheet, doc *document.Document) {
+	// The html/head DOM ancestors have no pooled UI box, but their font metrics
+	// still participate in inheritance and rem resolution.
+	seen := map[*document.Element]bool{}
+	for _, e := range doc.Elements {
+		for p := e.Parent.Value(); p != nil; p = p.Parent.Value() {
+			if p.UI == nil && !seen[p] {
+				doc.SetAncestorRules(p, z.CollectElementRules(s, p, ""))
+				seen[p] = true
 			}
 		}
 	}
 	for _, elm := range doc.Elements {
-		if inlineStyle := elm.Attribute("style"); inlineStyle != "" {
-			group := s.ParseInline(inlineStyle, z.Window)
-			cssMap.add(elm.UI, group.Rules)
-		}
+		z.ApplyElementStyles(s, doc, elm)
 	}
-	cleanMapDuplicates(cssMap)
-	applyMappings(doc, cssMap)
+	if doc.StandardsMode {
+		doc.FormatTextNodes()
+	}
+}
+
+func (z Stylizer) ApplyElementStyles(s style.StyleSheet, doc *document.Document, elm *document.Element) {
+	if elm.UI == nil {
+		return
+	}
+	if doc.StandardsMode {
+		elm.SyncDisclosureVisibility()
+	}
+	elm.Stylizer.ReplaceRules(z.CollectElementRules(s, elm, ""))
+	elm.UI.Layout().Stylizer = &elm.Stylizer
+	if elm.IsText() {
+		return
+	}
+	if doc.StandardsMode {
+		elm.UIPanel.EnableCSSPaint()
+		elm.BindCursor()
+	} else {
+		elm.UIPanel.EnableMarkupOrder()
+	}
+	if elm.UIPanel.CSSDisplay() == ui.CSSDisplayLegacy {
+		elm.UIPanel.SetCSSDisplay(ui.CSSDisplayInline)
+	}
+	for _, target := range []string{"before", "after"} {
+		doc.SetGeneratedRules(elm, target, z.CollectElementRules(s, elm, target))
+	}
+	if elm.IsProgress() {
+		doc.SetProgressRules(elm, z.CollectElementRules(s, elm, "progress-track"), z.CollectElementRules(s, elm, "progress-value"))
+	}
+	if elm.Data == "dialog" {
+		doc.SetBackdropRules(elm, z.CollectElementRules(s, elm, "backdrop"))
+	}
+}
+
+func (z Stylizer) conditionContext() style.ConditionContext {
+	ctx := DefaultCapabilities()
+	if z.Window != nil {
+		ctx.Width = float64(z.Window.Width()) / float64(rendering.UIScale)
+		ctx.Height = float64(z.Window.Height()) / float64(rendering.UIScale)
+		ctx.DPR = float64(rendering.UIScale)
+	}
+	if z.Context != nil {
+		ctx = *z.Context
+	}
+	return ctx
 }

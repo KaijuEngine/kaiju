@@ -20,6 +20,7 @@ import (
 	"golang.org/x/mod/modfile"
 	"kaijuengine.com/build"
 	"kaijuengine.com/editor/editor_plugin"
+	"kaijuengine.com/editor/internal/gobuild"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -361,7 +362,7 @@ func (ed *Editor) RecompileWithPlugins(plugins []editor_plugin.PluginInfo, onCom
 			moduleRef := strings.TrimPrefix(plugins[i].Path, "git://")
 			modulePath := strings.Split(moduleRef, "@")[0]
 
-			getCmd := exec.Command("go", "get", moduleRef)
+			getCmd := gobuild.Command("get", moduleRef)
 			getCmd.Dir = to
 			if output, getErr := getCmd.CombinedOutput(); getErr != nil {
 				slog.Error("failed to get git plugin module", "module", moduleRef, "error", getErr, "output", string(output))
@@ -426,7 +427,7 @@ func (ed *Editor) RecompileWithPlugins(plugins []editor_plugin.PluginInfo, onCom
 	// editor build, which never compiles test files). Any genuine
 	// plugin-dep resolution failure still surfaces at the subsequent
 	// `go build` step below, and is logged here as a warning.
-	tidyCmd := exec.Command("go", "mod", "tidy", "-e")
+	tidyCmd := gobuild.Command("mod", "tidy", "-e")
 	tidyCmd.Dir = to
 	var tidyOutput strings.Builder
 	tidyCmd.Stdout = &tidyOutput
@@ -441,9 +442,9 @@ func (ed *Editor) RecompileWithPlugins(plugins []editor_plugin.PluginInfo, onCom
 
 	var cmd *exec.Cmd
 	if build.Debug {
-		cmd = exec.Command("go", "build", "-tags=debug,editor,filedrop", "-o", filepath.Base(exe), ".")
+		cmd = gobuild.Command("build", "-tags=debug,editor,filedrop", "-o", filepath.Base(exe), ".")
 	} else {
-		cmd = exec.Command("go", "build", "-tags=editor,filedrop", "-o", filepath.Base(exe), ".")
+		cmd = gobuild.Command("build", "-tags=editor,filedrop", "-o", filepath.Base(exe), ".")
 	}
 	cmd.Dir = to
 
@@ -470,7 +471,7 @@ func (ed *Editor) RecompileWithPlugins(plugins []editor_plugin.PluginInfo, onCom
 			return
 		}
 		toExe := filepath.Join(to, filepath.Base(exe))
-		boot := exec.Command("go", "run", "generators/plugin_installer/main.go", exe, toExe)
+		boot := gobuild.Command("run", "generators/plugin_installer/main.go", exe, toExe)
 		boot.Dir = to
 		if err = boot.Start(); err != nil {
 			slog.Error("failed to start the restart boot process", "error", err)

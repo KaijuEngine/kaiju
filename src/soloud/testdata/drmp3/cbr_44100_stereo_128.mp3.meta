@@ -1,0 +1,6 @@
+file=cbr_44100_stereo_128.mp3
+channels=2
+sampleRate=44100
+totalPCMFrameCount=28800
+totalMP3FrameCount=25
+seekTarget=9600

@@ -8,7 +8,7 @@ package ui
 
 import (
 	"log/slog"
-	"sort"
+	"slices"
 	"sync"
 	"weak"
 
@@ -38,6 +38,11 @@ type Group struct {
 	hadRequests  requestState
 	isThreaded   bool
 	isProcessing bool
+	// requestScratch is the persistent per-event-type grouping used by
+	// lateUpdate (wiped with [:0] each run — no per-run allocation). Only
+	// touched inside lateUpdate, which never runs re-entrantly for one
+	// group (re-entrant requests are deferred while isProcessing).
+	requestScratch [EventTypeEnd][]groupRequest
 }
 
 func (group *Group) HasRequests() bool {
@@ -107,6 +112,38 @@ func (group *Group) ClearFocus() {
 	group.setFocus(nil)
 }
 
+func (group *Group) Focused() *UI { return group.focus }
+
+// Focus changes keyboard focus without activating a button or toggling a checkbox.
+func (group *Group) Focus(target *UI) {
+	if group.focus == target || target != nil && (!target.IsActive() || target.IsDisabled()) {
+		return
+	}
+	if old := group.focus; old != nil {
+		group.focus = nil
+		switch old.Type() {
+		case ElementTypeInput:
+			old.ToInput().RemoveFocus()
+		case ElementTypeTextArea:
+			old.ToTextArea().RemoveFocus()
+		default:
+			old.ExecuteEvent(EventTypeBlur)
+		}
+	}
+	if target == nil {
+		return
+	}
+	switch target.Type() {
+	case ElementTypeInput:
+		target.ToInput().Focus()
+	case ElementTypeTextArea:
+		target.ToTextArea().Focus()
+	default:
+		group.focus = target
+		target.ExecuteEvent(EventTypeFocus)
+	}
+}
+
 func (group *Group) Attach(host *engine.Host) {
 	wGroup := weak.Make(group)
 	group.updateId = host.UILateUpdater.AddUpdate(func(dt float64) {
@@ -126,13 +163,50 @@ func sortRequests(a *groupRequest, b *groupRequest) bool {
 	return sortElements(a.target, b.target)
 }
 
+func (u *UI) usesCSSHover() bool {
+	return u != nil && !u.IsType(ElementTypeLabel) && u.ToPanel().UsesCSSPaint()
+}
+
+// In HTML, entering a child also enters its containing ancestors. Deliver
+// these requests outside-in so the deepest element sets the final cursor.
+func dispatchHover(requests []groupRequest, top *UI) {
+	front := top
+	for i := range requests {
+		target := requests[i].target
+		if front == nil || target.IsInFrontOf(front) {
+			front = target
+			break
+		}
+	}
+	if front == nil {
+		return
+	}
+	for i := len(requests) - 1; i >= 0; i-- {
+		r := requests[i]
+		if r.target.disabledBlocksEvent(r.eventType) {
+			continue
+		}
+		if r.target == front || r.target.usesCSSHover() && front.Entity().HasParent(r.target.Entity()) {
+			r.target.ExecuteEvent(r.eventType)
+		}
+	}
+}
+
 func (group *Group) lateUpdate() {
 	defer tracing.NewRegion("ui.Group.lateUpdate").End()
 	if len(group.requests) > 0 {
-		sort.Slice(group.requests, func(i, j int) bool {
-			return sortRequests(&group.requests[i], &group.requests[j])
+		// slices.SortStableFunc is allocation-free; sort.Slice builds a
+		// reflect swapper every call.
+		slices.SortStableFunc(group.requests, func(a, b groupRequest) int {
+			if sortRequests(&a, &b) {
+				return -1
+			}
+			return 1
 		})
-		requestSets := [EventTypeEnd][]groupRequest{}
+		requestSets := group.requestScratch
+		for i := range requestSets {
+			requestSets[i] = requestSets[i][:0]
+		}
 		for i := range group.requests {
 			r := &group.requests[i]
 			requestSets[r.eventType] = append(requestSets[r.eventType], *r)
@@ -140,8 +214,11 @@ func (group *Group) lateUpdate() {
 		var top *UI
 		{
 			hovered := group.requests[0].target.man.Value().Hovered()
-			sort.Slice(hovered, func(i, j int) bool {
-				return sortElements(hovered[i], hovered[j])
+			slices.SortStableFunc(hovered, func(a, b *UI) int {
+				if sortElements(a, b) {
+					return -1
+				}
+				return 1
 			})
 			for i := 0; i < len(hovered) && top == nil; i++ {
 				if !hovered[i].IsType(ElementTypeLabel) && !hovered[i].ToPanel().PanelData().flags.allowClickThrough() {
@@ -154,7 +231,17 @@ func (group *Group) lateUpdate() {
 			group.requests = klib.WipeSlice(group.requests)
 			group.isProcessing = false
 		}()
+		for _, req := range requestSets[EventTypeExit] {
+			if !req.target.disabledBlocksEvent(EventTypeExit) {
+				req.target.ExecuteEvent(EventTypeExit)
+			}
+		}
+		dispatchHover(requestSets[EventTypeEnter], top)
+		dispatchHover(requestSets[EventTypeMove], top)
 		for i := range requestSets {
+			if i == EventTypeEnter || i == EventTypeMove || i == EventTypeExit {
+				continue
+			}
 			g := requestSets[i]
 			shouldContinue := true
 			for j := range g {
@@ -171,7 +258,7 @@ func (group *Group) lateUpdate() {
 						EventTypeKeyDown, EventTypeKeyUp, EventTypeChange,
 						EventTypeSubmit:
 						req.target.ExecuteEvent(req.eventType)
-					case EventTypeEnter, EventTypeMove, EventTypeDown, EventTypeUp,
+					case EventTypeDown, EventTypeUp,
 						EventTypeRightDown, EventTypeRightUp, EventTypeDropEnter,
 						EventTypeDragStart:
 						if top == nil || req.target.IsInFrontOf(top) {
@@ -179,7 +266,7 @@ func (group *Group) lateUpdate() {
 								shouldContinue = false
 							}
 						}
-					case EventTypeExit, EventTypeDropExit:
+					case EventTypeDropExit:
 						req.target.ExecuteEvent(req.eventType)
 					case EventTypeClick, EventTypeRightClick, EventTypeDoubleClick,
 						EventTypeDragEnd, EventTypeDrop, EventTypeScroll:

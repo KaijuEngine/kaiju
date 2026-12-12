@@ -36,6 +36,9 @@ func (w *CommonWorkspace) ReloadUI(htmlPath string, withData any, funcMap map[st
 	var err error
 	w.Doc, err = markup.DocumentFromHTMLAsset(&w.UiMan, htmlPath, withData, funcMap)
 	if err == nil {
+		// Global menus and their popups live in separate documents. Order
+		// the workspace below them regardless of when its manager was created.
+		w.Doc.GetElementsByTagName("body")[0].UIPanel.SetSortKey(-1)
 		w.Doc.Deactivate()
 	}
 	return err

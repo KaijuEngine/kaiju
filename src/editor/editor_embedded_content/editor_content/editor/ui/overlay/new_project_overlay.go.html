@@ -1,7 +1,9 @@
 <!DOCTYPE html>
-<html>
+<html data-kaiju-trim-indent>
 	<head>
+		<link rel="stylesheet" href="kaiju:theme" />
 		<style>
+			html { font-size: 14px; }
 			body {
 				z-index: 20;
 				font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -17,6 +19,12 @@
 				border: 1px solid #2A2A2A;
 				overflow: hidden;
 				z-index: 20;
+			}
+			@media (max-width: 960px) {
+				.panel { left: 2%; width: 96%; }
+			}
+			@media (max-height: 600px) {
+				.panel { top: 2%; height: 96%; }
 			}
 			.header {
 				position: absolute;
@@ -134,19 +142,19 @@
 			}
 			.recentProjectName {
 				position: absolute;
-				top: 0.6em;
-				left: 3em;
+				top: 0.6rem;
+				left: 3rem;
 				color: #E0E0E0;
 				font-size: 0.95em;
 				font-weight: bold;
 			}
 			.recentProjectPath {
 				position: absolute;
-				bottom: 0.6em;
-				left: 3.5em;
+				bottom: 0.6rem;
+				left: 3rem;
 				color: #808080;
 				font-size: 0.8em;
-				width: calc(100% - 4.5em);
+				width: calc(100% - 4.5rem);
 				overflow: hidden;
 				white-space: nowrap;
 				text-overflow: ellipsis;
@@ -161,10 +169,10 @@
 			}
 			.openExistingBtn {
 				position: absolute;
-				bottom: 1.5em;
-				left: 1.5em;
-				width: calc(100% - 3em);
-				height: 2.6em;
+				bottom: 1.5rem;
+				left: 1.5rem;
+				width: calc(100% - 3rem);
+				height: 2.6rem;
 				background-color: #2A2A2C;
 				border: 1px solid #3A3A3D;
 				color: #E0E0E0;
@@ -191,8 +199,8 @@
 			}
 			.fieldLabel {
 				position: absolute;
-				left: 2.5em;
-				height: 1.2em;
+				left: 2.5rem;
+				height: 1.2rem;
 				color: #CCCCCC;
 				font-size: 0.9em;
 				font-weight: bold;
@@ -205,11 +213,13 @@
 				width: calc(100% - 5em);
 				height: 2.6em;
 			}
-			input {
+			input[type="text"] {
 				position: absolute;
 				top: 0;
 				left: 0;
 				height: 100%;
+				box-sizing: border-box;
+				padding: 0 0.6em;
 				color: #FFFFFF;
 				background-color: #121212;
 				font-size: 0.95em;
@@ -222,24 +232,32 @@
 				width: 100%;
 			}
 			.folderInput {
-				width: calc(100% - 7.5em);
+				width: calc(100% - 7.5rem);
 			}
-			input:hover {
+			input[type="text"]:hover {
 				border: 1px solid #3A3A3D;
 			}
-			input:focus {
+			input[type="text"]:focus {
 				border: 1px solid #9B3034;
 			}
 			
-			input.invalid {
+			input[type="text"].invalid {
 				border: 1px solid #C7655D;
+			}
+			
+			.inputCheck {
+				position: static;
+				width: 20px;
+				height: 20px;
+				background-color: transparent;
+				border: none;
 			}
 			
 			.browseButton {
 				position: absolute;
 				right: 0;
 				top: 0;
-				width: 6.5em;
+				width: 6.5rem;
 				height: 100%;
 				background-color: #2A2A2C;
 				border: 1px solid #3A3A3D;
@@ -268,7 +286,7 @@
 				left: 0;
 				top: 0;
 				height: 100%;
-				width: 10em;
+				width: 10rem;
 				background-color: #2A2A2C;
 				border: 1px solid #3A3A3D;
 				color: #E0E0E0;
@@ -286,10 +304,10 @@
 			}
 			.templatePath {
 				position: absolute;
-				left: 11em;
-				top: 0.6em;
-				width: calc(100% - 13.5em);
-				height: 1.5em;
+				left: 11rem;
+				top: 0.6rem;
+				width: calc(100% - 13.5rem);
+				height: 1.5rem;
 				color: #A0A0A0;
 				font-size: 0.9em;
 				overflow: hidden;
@@ -321,14 +339,29 @@
 			}
 
 			
-			.pos1-label { top: 3.5em; }
+			.pos1-label { top: 3.5rem; }
 			.pos1-input { top: 5.3em; }
 			
-			.pos2-label { top: 9em; }
+			.pos2-label { top: 9rem; }
 			.pos2-input { top: 10.8em; }
 			
-			.pos3-label { top: 14.5em; }
+			.pos3-label { top: 14.5rem; }
 			.pos3-input { top: 16.3em; }
+			
+			.actionRow .inputCheck {
+				position: absolute;
+				left: 0;
+				top: 50%;
+				transform: translateY(-50%);
+			}
+			.actionCheckLabel {
+				position: absolute;
+				left: 2rem;
+				top: 50%;
+				transform: translateY(-50%);
+				color: #CCCCCC;
+				font-size: 0.9em;
+			}
 			
 			.actionRow {
 				position: absolute;
@@ -342,7 +375,7 @@
 				position: absolute;
 				right: 0;
 				top: 0;
-				width: 10em;
+				width: 10rem;
 				height: 100%;
 				background-color: var(--ed-row-selected);
 				border: 1px solid #822225;
@@ -471,6 +504,8 @@
 						</div>
 						
 						<div class="actionRow">
+							<input id="showFirstTimePopups" class="inputCheck" type="checkbox" {{if .ShowFirstTimePopups}}checked="checked"{{end}} onchange="toggleFirstTimePopups" />
+							<span class="actionCheckLabel">Show first-time popups</span>
 							<button class="createBtn" onclick="createProject">Create Project</button>
 						</div>
 					</div>

@@ -13,7 +13,7 @@
 			"cwd": "${workspaceFolder}",
 			"buildFlags": "-tags=debug,editor,filedrop,rawsrc",
 			"env": {
-				"CGO_ENABLED": "1",
+				"CGO_ENABLED": "0",
 			}
 		}, {
 			"name": "Trace Editor",
@@ -25,7 +25,7 @@
 			"args": ["-trace"],
 			"buildFlags": "-tags=debug,editor,filedrop,rawsrc",
 			"env": {
-				"CGO_ENABLED": "1",
+				"CGO_ENABLED": "0",
 			}
 		}, {
 			"name": "Editor Release",
@@ -36,7 +36,7 @@
 			"cwd": "${workspaceFolder}",
 			"buildFlags": "-tags=editor,filedrop",
 			"env": {
-				"CGO_ENABLED": "1",
+				"CGO_ENABLED": "0",
 			}
 		}, {
 			"name": "Raw Game",
@@ -46,7 +46,7 @@
 			"program": "${workspaceFolder}/src",
 			"cwd": "${workspaceFolder}/src",
 			"env": {
-				"CGO_ENABLED": "1",
+				"CGO_ENABLED": "0",
 			}
 		}, {
 			"name": "Documentation Generator",
@@ -57,7 +57,7 @@
 			"cwd": "${workspaceFolder}",
 			"buildFlags": "-tags=generator",
 			"env": {
-				"CGO_ENABLED": "1",
+				"CGO_ENABLED": "0",
 			}
 		}, {
 			"name": "Copy Headers",
@@ -68,7 +68,7 @@
 			"cwd": "${workspaceFolder}",
 			"buildFlags": "-tags=generator",
 			"env": {
-				"CGO_ENABLED": "1",
+				"CGO_ENABLED": "0",
 			}
 		}, {
 			"name": "Debug Build Android",
@@ -79,7 +79,7 @@
 			"cwd": "${workspaceFolder}",
 			"buildFlags": "-tags=debug,generator",
 			"env": {
-				"CGO_ENABLED": "1",
+				"CGO_ENABLED": "0",
 			}
 		},
 		{
@@ -91,7 +91,7 @@
 			"cwd": "${workspaceFolder}/src",
 			"buildFlags": "-tags=generator",
 			"env": {
-				"CGO_ENABLED": "1",
+				"CGO_ENABLED": "0",
 			}
 		}, {
 			"name": "Integration Test",
@@ -105,7 +105,7 @@
 				"-integrationtest=screenshot"
 			],
 			"env": {
-				"CGO_ENABLED": "1",
+				"CGO_ENABLED": "0",
 			}
 		}
 	]

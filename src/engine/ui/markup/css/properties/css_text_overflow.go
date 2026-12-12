@@ -11,7 +11,7 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup/css/rules"
+	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
@@ -24,7 +24,7 @@ func setChildTextOverflow(elm *document.Element, ellipsis bool) {
 	}
 }
 
-func (p TextOverflow) Process(panel *ui.Panel, elm *document.Element, values []rules.PropertyValue, host *engine.Host) error {
+func (p TextOverflow) Process(panel *ui.Panel, elm *document.Element, values style.Values, host *engine.Host) error {
 	if len(values) != 1 {
 		return fmt.Errorf("expected exactly 1 value but got %d", len(values))
 	}
@@ -35,6 +35,6 @@ func (p TextOverflow) Process(panel *ui.Panel, elm *document.Element, values []r
 	} else if val == "clip" {
 		setChildTextOverflow(elm, false)
 	}
-	
+
 	return nil
 }
