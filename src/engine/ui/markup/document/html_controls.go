@@ -383,7 +383,7 @@ func (d *Document) EnableKeyboardNavigation() {
 			return
 		}
 		d := owner.Value()
-		if d == nil || !d.IsActive() {
+		if d == nil || d.uiMan == nil || d.uiMan.IsUpdateDisabled() || !d.IsActive() {
 			return
 		}
 		focused := d.uiMan.Group.Focused()
@@ -419,7 +419,7 @@ func (d *Document) EnableKeyboardNavigation() {
 			return
 		}
 		d.uiMan.Host.RunNextFrame(func() {
-			if d.uiMan != nil {
+			if d.uiMan != nil && !d.uiMan.IsUpdateDisabled() {
 				d.HandleKey(name)
 			}
 		})

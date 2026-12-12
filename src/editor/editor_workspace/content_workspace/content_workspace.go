@@ -72,6 +72,7 @@ type ContentWorkspace struct {
 	selectedContent    []*document.Element
 	rightBody          *document.Element
 	tooltip            EntryTooltip
+	settings           *folderSettingsDialog
 	pageData           WorkspaceUIData
 	isListMode         bool
 	contentLoader      BatchedContentLoader
@@ -115,6 +116,8 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 			"moreActions":         w.moreActions,
 			"newFolder":           w.newFolder,
 			"folderSettings":      w.folderSettings,
+			"showFolderHint":      func(*document.Element) { w.el("folderHint").UI.Show() },
+			"hideFolderHint":      func(*document.Element) { w.el("folderHint").UI.Hide() },
 			"clickImport":         w.clickImport,
 			"toggleListView":      w.toggleListView,
 			"clickFilter":         w.clickFilter,
@@ -178,6 +181,9 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 // disabling/re-enabling within a session becomes a hot path.)
 func (w *ContentWorkspace) Shutdown() {
 	defer tracing.NewRegion("ContentWorkspace.Shutdown").End()
+	if w.settings != nil {
+		w.settings.close(nil)
+	}
 	w.contentLoader.Stop()
 	w.CommonShutdown()
 }
@@ -185,6 +191,7 @@ func (w *ContentWorkspace) Shutdown() {
 func (w *ContentWorkspace) Open() {
 	defer tracing.NewRegion("ContentWorkspace.Open").End()
 	w.CommonOpen()
+	w.el("folderHint").UI.Hide()
 	w.entryTemplate.UI.Hide()
 	w.tagFilterTemplate.UI.Hide()
 	w.info.entryTagTemplate.UI.Hide()
@@ -202,6 +209,9 @@ func (w *ContentWorkspace) Open() {
 
 func (w *ContentWorkspace) Close() {
 	defer tracing.NewRegion("ContentWorkspace.Close").End()
+	if w.settings != nil {
+		w.settings.close(nil)
+	}
 	w.tooltip.Hide()
 	w.CommonClose()
 }

@@ -728,15 +728,13 @@ func (p *Panel) panelPostLayoutUpdate() {
 		if pd.HasMaxHeight() && h > pd.maxSize.Y() {
 			h = pd.maxSize.Y()
 		}
-		// Clamp fit-content to the parent's content box. A fit-content element
-		// must not grow past its container (the container scrolls, or the window
-		// resizes) — this is also what CSS fit-content means: min(max-content,
-		// available). Critically, it breaks the runaway where a fit-content flex
-		// container sums a width/height:100% child that resolves back to the
-		// container's own (growing) size, so flex widths could explode and the
-		// layout never converged. An explicit min-size still wins (the author has
-		// opted into overflow).
-		if !p.entity.IsRoot() {
+		// Clamp in-flow fit-content boxes to break sizing cycles with
+		// percentage children. An out-of-flow CSS box doesn't size its
+		// parent. Its measured content (e.g. an unbreakable line) can be
+		// wider than the anchor, subject to the explicit limits above.
+		pos := p.layout.Positioning()
+		outOfFlow := pd.cssDisplay != CSSDisplayLegacy && (pos == PositioningAbsolute || pos == PositioningFixed)
+		if !p.entity.IsRoot() && !outOfFlow {
 			if pu := FirstOnEntity(p.entity.Parent); pu != nil && !pu.IsType(ElementTypeLabel) {
 				pl := pu.Layout()
 				ps := pl.PixelSize()

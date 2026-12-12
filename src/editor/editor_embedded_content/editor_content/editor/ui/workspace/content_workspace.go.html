@@ -32,7 +32,10 @@
 				<div id="crumbs">
 					<div id="crumbTemplate" class="crumb" onclick="selectFolder"><span>Content</span><span class="icon">&#xE5CC;</span></div>
 				</div>
-				<button class="icon bare" onclick="folderSettings" title="Folder settings">&#xE429;</button>
+				<div class="folderTool">
+					<button id="folderSettings" class="icon bare" onclick="folderSettings" onmouseenter="showFolderHint" onmouseleave="hideFolderHint" title="Folder settings">&#xE429;</button>
+					<div id="folderHint">Folder settings</div>
+				</div>
 				<div class="action" onclick="newFolder" title="New folder"><span class="icon">&#xE2CC;</span><span class="actionLabel">New folder</span></div>
 				<div id="addFiles" class="action primary" onclick="clickImport"><span class="icon">&#xE145;</span><span>Add files</span></div>
 			</div>

@@ -59,6 +59,12 @@
 .row.inverted { text-decoration: line-through; color: #FFAA99; background-color: #482B2B; }
 .toolbar, .viewBar { padding: 0 20px; }
 .toolbar { height: 58px; gap: 8px; background-color: #252423; border-bottom: 1px solid #413E3C; }
+.folderTool { position: relative; width: 33px; height: 34px; }
+#folderHint {
+	position: absolute; top: 40px; left: 50%; transform: translateX(-50%);
+	z-index: 10; pointer-events: none; white-space: nowrap; font-size: 12px;
+	padding: 6px 10px; background-color: #1B1A1A; border: 1px solid #504D4A; border-radius: 5px;
+}
 #crumbs { overflow: hidden; height: 34px; }
 .crumb { height: 32px; padding: 0 6px; gap: 8px; cursor: pointer; border-radius: 5px; color: #C6C0BC; font-size: 15px; min-width: 0; }
 .crumb.current { color: white; font-size: 16px; font-weight: 600; }

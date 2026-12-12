@@ -4,14 +4,12 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"kaijuengine.com/editor/editor_overlay/file_browser"
 	"kaijuengine.com/editor/editor_overlay/input_prompt"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/klib"
 )
 
 func (w *ContentWorkspace) useFolder(path string) {
@@ -114,44 +112,7 @@ func (w *ContentWorkspace) newFolder(*document.Element) {
 		return nil
 	})
 }
-func (w *ContentWorkspace) folderSettings(*document.Element) {
-	dir := w.cache.Destination()
-	m, err := db.ReadManifest(w.pfs, dir)
-	if err != nil {
-		slog.Error("reading Content folder", "error", err)
-		return
-	}
-	tags := m.Defaults.Tags.ToSlice()
-	slices.Sort(tags)
-	filter := m.Defaults.Filter
-	if filter == "" {
-		filter = "Inherit"
-	}
-	w.prompt("Folder settings", "Choose Inherit, Linear or Nearest followed by comma-separated tags. Applies to subfolders.", strings.Join(append([]string{filter}, tags...), ", "), func(value string) error {
-		fields := strings.Split(value, ",")
-		defaults := db.FolderDefaults{Tags: klib.NewSet[string]()}
-		switch strings.ToLower(strings.TrimSpace(fields[0])) {
-		case "linear":
-			defaults.Filter = "Linear"
-		case "nearest":
-			defaults.Filter = "Nearest"
-		case "", "inherit":
-		default:
-			return fmt.Errorf("unknown texture filter %q", fields[0])
-		}
-		for _, tag := range fields[1:] {
-			if tag = strings.TrimSpace(tag); tag != "" {
-				defaults.Tags.Add(tag)
-			}
-		}
-		fresh, err := db.ReadManifest(w.pfs, dir)
-		if err != nil {
-			return err
-		}
-		fresh.Defaults = defaults
-		return db.WriteManifest(w.pfs, dir, fresh)
-	})
-}
+
 func (w *ContentWorkspace) exportContent(cc db.CachedContent) {
 	w.prompt("Expose to Go", "Enter an exported Go name, or clear it to remove the export.", cc.Config.Export, func(value string) error {
 		return w.cache.Expose(w.pfs, cc.Id(), value)

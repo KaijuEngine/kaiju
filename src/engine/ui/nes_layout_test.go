@@ -233,6 +233,28 @@ func TestNESBorderBoxMetrics(t *testing.T) {
 	}
 }
 
+func TestCSSPositionedFitContentCanExceedAnchor(t *testing.T) {
+	for _, pos := range []Positioning{PositioningAbsolute, PositioningFixed} {
+		anchor := testLayoutUI(32, 32).ToPanel()
+		anchor.SetCSSDisplay(CSSDisplayBlock)
+		anchor.DontFitContent()
+		box := testLayoutUI(1, 1).ToPanel()
+		anchor.AddChild(box.Base())
+		box.SetCSSDisplay(CSSDisplayBlock)
+		box.layout.SetPositioning(pos)
+		box.layout.SetPadding(8, 4, 8, 4)
+		box.FitContent()
+		item := testLayoutUI(90, 18)
+		item.ToPanel().SetCSSDisplay(CSSDisplayInlineBlock)
+		box.AddChild(item)
+		item.Layout().Scale(90, 18)
+		box.panelPostLayoutUpdate()
+		if got := box.layout.PixelSize().X(); !matrix.Approx(got, 106) {
+			t.Fatalf("position %v: width = %g, want content plus padding (106)", pos, got)
+		}
+	}
+}
+
 func TestNESInlineBlockShrinkToFit(t *testing.T) {
 	parent := testLayoutUI(836, 500).ToPanel()
 	parent.SetCSSDisplay(CSSDisplayBlock)

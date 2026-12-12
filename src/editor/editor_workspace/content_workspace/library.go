@@ -29,13 +29,17 @@ func (w *ContentWorkspace) setActive(e *document.Element, base, active string, o
 
 // Reuse rows when navigating, keeping the first child as the hidden template.
 func (w *ContentWorkspace) rows(t *document.Element, count int) []*document.Element {
+	return templateRows(w.Doc, t, count)
+}
+
+func templateRows(doc *document.Document, t *document.Element, count int) []*document.Element {
 	t.UI.Hide()
 	parent := t.Parent.Value()
 	for len(parent.Children) > count+1 {
-		w.Doc.RemoveElementWithoutApplyStyles(parent.Children[len(parent.Children)-1])
+		doc.RemoveElementWithoutApplyStyles(parent.Children[len(parent.Children)-1])
 	}
 	if n := count + 1 - len(parent.Children); n > 0 {
-		w.Doc.DuplicateElementRepeatWithoutApplyStyles(t, n)
+		doc.DuplicateElementRepeatWithoutApplyStyles(t, n)
 	}
 	rows := parent.Children[1:]
 	for _, row := range rows {
@@ -240,12 +244,16 @@ func (w *ContentWorkspace) showRightPanel() {
 		w.showDetailPreview(first)
 		w.audio.setAudioPanelVisibility(first)
 	}
+	showTagChips(w.Doc, w.info.entryTagTemplate, tags)
+}
+
+func showTagChips(doc *document.Document, template *document.Element, tags []string) {
 	slices.Sort(tags)
-	for idx, row := range w.rows(w.info.entryTagTemplate, len(tags)) {
+	for idx, row := range templateRows(doc, template, len(tags)) {
 		row.Children[0].InnerLabel().SetText(tags[idx])
 		row.Children[1].SetAttribute("data-tag", tags[idx])
 	}
-	w.Doc.ApplySubtreeStyles(w.info.tagList)
+	doc.ApplySubtreeStyles(template.Parent.Value())
 }
 
 func sourceSize(n int64) string {
