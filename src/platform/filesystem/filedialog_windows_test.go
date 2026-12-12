@@ -2,22 +2,25 @@ package filesystem
 
 import (
 	"testing"
-	"unicode/utf16"
-	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestDialogFilter(t *testing.T) {
-	if unsafe.Sizeof(openFileNameW{}) != 152 {
-		t.Fatal("incorrect OPENFILENAMEW size")
+	o := DialogOptions{Extensions: []DialogExtension{{"Files 🐉", ".txt"}, {"Image", ".png"}}}
+	filters, err := windowsFilters(o)
+	if err != nil {
+		t.Fatal(err)
 	}
-	filter := dialogFilter([]DialogExtension{{"Files 🐉", ".txt"}, {"Image", ".png"}})
-	if got := string(utf16.Decode(utf16WithTerminator(filter))); got != "Files 🐉\x00*.txt\x00Image\x00*.png\x00\x00" {
-		t.Fatalf("filter %q", got)
+	if len(filters) != 3 || windows.UTF16PtrToString(filters[0].pattern) != "*.txt;*.png" ||
+		windows.UTF16PtrToString(filters[1].name) != "Files 🐉" || windows.UTF16PtrToString(filters[2].pattern) != "*.png" {
+		t.Fatal("expected combined and named filters")
 	}
-	if got := string(utf16.Decode(utf16WithTerminator(dialogFilter(nil)))); got != "All Files\x00*.*\x00\x00" {
-		t.Fatalf("default %q", got)
-	}
-	if err := openSaveFileDialogWindow(".", "bad\x00name", nil, nil, nil, nil); err == nil {
+	unexpected := func() { t.Fatal("unexpected callback on failure") }
+	if err := OpenSaveFileDialogWindow(".", "bad\x00name", nil, func(string) { unexpected() }, unexpected, nil); err == nil {
 		t.Fatal("accepted embedded NUL")
+	}
+	if DialogAvailable(DialogOptions{Mode: DialogOpenFileOrFolder}) {
+		t.Fatal("Windows requires separate file and folder dialogs")
 	}
 }

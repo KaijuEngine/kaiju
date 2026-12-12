@@ -12,8 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
-	"unsafe"
 
 	"kaijuengine.com/build"
 )
@@ -70,66 +68,4 @@ func openFileBrowserSelectCommand(path string) *exec.Cmd {
 		return exec.Command("open", ".")
 	}
 	return exec.Command("open", "-R", path)
-}
-
-func openFileDialogWindow(startPath string, extensions []DialogExtension, ok func(path string), cancel func(), windowHandle unsafe.Pointer) error {
-	// Use osascript (AppleScript) to show native macOS file picker
-	script := `POSIX path of (choose file`
-
-	if startPath != "" {
-		script += ` default location "` + startPath + `"`
-	}
-
-	script += `)`
-
-	cmd := exec.Command("osascript", "-e", script)
-	output, err := cmd.Output()
-
-	if err != nil {
-		if cancel != nil {
-			cancel()
-		}
-		return nil
-	}
-
-	path := strings.TrimSpace(string(output))
-	if path != "" {
-		ok(path)
-	} else if cancel != nil {
-		cancel()
-	}
-	return nil
-}
-
-func openSaveFileDialogWindow(startPath string, fileName string, extensions []DialogExtension, ok func(path string), cancel func(), windowHandle unsafe.Pointer) error {
-	// Use osascript (AppleScript) to show native macOS save dialog
-	script := `POSIX path of (choose file name`
-
-	if fileName != "" {
-		script += ` default name "` + fileName + `"`
-	}
-
-	if startPath != "" {
-		script += ` default location "` + startPath + `"`
-	}
-
-	script += `)`
-
-	cmd := exec.Command("osascript", "-e", script)
-	output, err := cmd.Output()
-
-	if err != nil {
-		if cancel != nil {
-			cancel()
-		}
-		return nil
-	}
-
-	path := strings.TrimSpace(string(output))
-	if path != "" {
-		ok(path)
-	} else if cancel != nil {
-		cancel()
-	}
-	return nil
 }

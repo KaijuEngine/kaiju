@@ -38,6 +38,7 @@ type Settings struct {
 	AudioEditor           string
 	UIScrollSpeed         float32 `default:"20" label:"UI Scroll Speed"`
 	ShowGrid              bool    `default:"true" label:"Show Viewport Grid"`
+	UseSystemFileBrowser  bool    `default:"false" label:"Use System File Browser"`
 	// ShowFirstTimePopups toggles the first-time developer experience prompts
 	// (ftde) shown in the stage and content workspaces for new projects.
 	ShowFirstTimePopups bool `default:"true" label:"Show First Time Popups"`
@@ -100,6 +101,7 @@ func (s *Settings) setDefaults() {
 	s.CodeEditor = "code"
 	s.UIScrollSpeed = 20
 	s.ShowGrid = true
+	s.UseSystemFileBrowser = false
 	s.ShowFirstTimePopups = true
 	s.EditorCamera.ZoomSpeed = 120
 	s.EditorCamera.FlySpeed = 10
@@ -151,6 +153,7 @@ func (s *Settings) Save() error {
 	if err != nil {
 		return WriteError{err, false}
 	}
+	defer f.Close()
 	if err := json.NewEncoder(f).Encode(*s); err != nil {
 		return WriteError{err, true}
 	}
@@ -178,6 +181,7 @@ func (s *Settings) Load() error {
 	if err != nil {
 		return ReadError{err, false}
 	}
+	defer f.Close()
 	if err := json.NewDecoder(f).Decode(s); err != nil {
 		return ReadError{err, true}
 	}

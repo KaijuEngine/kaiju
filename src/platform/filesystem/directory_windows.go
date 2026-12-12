@@ -8,9 +8,6 @@
 
 package filesystem
 
-// The Win32 file dialogs are implemented in filedialog_windows.go via direct
-// comdlg32 syscalls (no cgo); everything here is pure Go as well.
-
 import (
 	"fmt"
 	"os"

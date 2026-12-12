@@ -12,7 +12,9 @@ import (
 
 	"kaijuengine.com/editor/editor_overlay/file_browser"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/rendering"
 )
 
 func init() { tests["file-browser"] = testFileBrowser }
@@ -32,6 +34,7 @@ func testFileBrowser(host *engine.Host) {
 	win := host.Window
 	w, h := float32(win.Width()), float32(win.Height())
 	scale := host.UIScale()
+	hasSystem := filesystem.DialogAvailable(filesystem.DialogOptions{Mode: filesystem.DialogOpenFolder})
 	left, top := w/2-422*scale, h/2-290*scale
 	navY := top + 107*scale
 	rowY := top + 204*scale
@@ -50,6 +53,9 @@ func testFileBrowser(host *engine.Host) {
 		}
 		if err := writeScreenshotImage(img, "integration_test_file_browser.png"); err != nil {
 			panic(err)
+		}
+		if hasSystem && !stageTrayHasInk(img, image.Rect(int(left+676*scale), int(top+25*scale), int(left+819*scale), int(top+49*scale))) {
+			panic("missing system browser caption in header")
 		}
 		for i, offset := range []float32{36, 69, 102, 672, 721} {
 			x, y, r := int(left+offset*scale), int(navY), int(10*scale)
@@ -143,6 +149,50 @@ func testFileBrowser(host *engine.Host) {
 		if !slices.Equal(selected, []string{"src"}) {
 			panic(fmt.Errorf("expected current folder after path entry, got %v", selected))
 		}
-		os.Exit(0)
+		if !hasSystem {
+			os.Exit(0)
+		}
+		win.SetSize(int(640*scale), int(620*scale))
+		_, err = file_browser.Show(host, file_browser.Config{OnlyFolders: true, StartingPath: start, OnConfirm: func([]string) {}})
+		if err != nil {
+			panic(err)
+		}
+	})
+	checkCompact := func() {
+		img, err := captureScreenshotImage(host)
+		if err != nil {
+			panic(err)
+		}
+		if err := writeScreenshotImage(img, "integration_test_file_browser_narrow.png"); err != nil {
+			panic(err)
+		}
+		right := float32(win.Width()) * 0.98
+		top := float32(win.Height())/2 - 290*scale
+		if !stageTrayHasInk(img, image.Rect(int(right-58*scale), int(top+23*scale), int(right-25*scale), int(top+50*scale))) {
+			panic("missing compact system browser icon")
+		}
+		hint := image.Rect(int(right-218*scale), int(top+28*scale), int(right-82*scale), int(top+47*scale))
+		if stageTrayHasInk(img, hint) {
+			panic("unexpected compact browser caption")
+		}
+		win.Mouse.SetPosition(right-42*scale, top+37*scale, float32(win.Width()), float32(win.Height()))
+		host.RunAfterFrames(8, func() {
+			hover, err := captureScreenshotImage(host)
+			if err != nil {
+				panic(err)
+			}
+			if err := writeScreenshotImage(hover, "integration_test_file_browser_hint.png"); err != nil {
+				panic(err)
+			}
+			if !stageTrayHasInk(hover, hint) {
+				panic("missing compact browser tooltip")
+			}
+			os.Exit(0)
+		})
+	}
+	host.RunAfterFrames(168, func() {
+		host.RunAfterRender(func(*rendering.GPUDevice, engine.RenderFrame) {
+			host.RunAfterFrames(5, checkCompact)
+		})
 	})
 }

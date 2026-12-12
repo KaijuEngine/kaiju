@@ -88,6 +88,22 @@
 			.refresh { right: 156px; }
 			.nav.unavailable, .nav.unavailable:hover { color: #726F6C; background-color: transparent; cursor: default; }
 			.newFolder { top: 14px; right: 20px; width: 126px; }
+			.withSystem { width: calc(100% - 245px); }
+			.systemBrowser { top: 19px; right: 20px; width: 190px; }
+			.systemBrowser .icon { top: 0; left: 12px; color: #F4F4F5; }
+			.systemHint {
+				display: none;
+				position: absolute;
+				top: 22px;
+				right: 72px;
+				width: 156px;
+				height: 30px;
+				padding: 6px 8px;
+				font-size: 13px;
+				background-color: #1B1A1A;
+				border-radius: 5px;
+				pointer-events: none;
+			}
 			.newFolder .icon { top: 0; left: 13px; color: #F4F4F5; }
 			.caption { position: absolute; left: 40px; top: 8px; }
 			.address, #filePath {
@@ -209,6 +225,10 @@
 			.overlay .primary:hover { background-color: #CA523D; }
 			.overlay .primary:disabled { opacity: 0.5; cursor: default; }
 			@media (max-width: 720px) {
+				.withSystem { width: calc(100% - 104px); }
+				.systemBrowser { width: 44px; }
+				.systemBrowser .caption { display: none; }
+				.systemHint.visible { display: block; }
 				.side { width: 150px; }
 				.files { left: 150px; width: calc(100% - 150px); }
 				.date, .byDate { display: none; }
@@ -228,7 +248,14 @@
 		<div class="overlay">
 			<div class="hero">
 				<img class="terrain" src="editor/textures/project_terrain.png" />
-				<div class="title">{{.Title}}</div>
+				<div class="title{{if .SystemBrowser}} withSystem{{end}}">{{.Title}}</div>
+				{{if .SystemBrowser}}
+				<div id="systemBrowser" class="action systemBrowser" tabindex="0" onclick="systemBrowser" onmouseenter="showSystemHint" onmouseleave="hideSystemHint" title="Use System Browser…">
+					<span class="icon">&#xE89E;</span>
+					<span class="caption">Use System Browser...</span>
+				</div>
+				<div id="systemHint" class="systemHint">Use System Browser...</div>
+				{{end}}
 			</div>
 			<div class="toolbar">
 				<button id="back" class="nav icon back" onclick="back" title="Back">&#xE5C4;</button>

@@ -60,6 +60,7 @@ type Config struct {
 }
 
 type FileBrowserData struct {
+	SystemBrowser      bool
 	Title              string
 	QuickAccessFolders []QuickAccessFolder
 	CurrentPath        string
@@ -99,8 +100,28 @@ func placeIcon(name string) string {
 	}
 }
 
+// Show returns a nil overlay when the system picker handles the request.
+// Both paths deliver the result through config's callbacks.
 func Show(host *engine.Host, config Config) (*FileBrowser, error) {
 	defer tracing.NewRegion("file_browser.Show").End()
+	options := config.dialogOptions()
+	if preferSystem(host.Game()) && filesystem.DialogAvailable(options) {
+		// UI managers defer DisableUpdate until the next frame. Wait for it
+		// before a synchronous dialog can return and re-enable the caller.
+		host.RunAfterFrames(2, func() {
+			if err := config.pick(options, host.Window.OpenDialog, nil); err != nil {
+				slog.Warn("Opening Kaiju browser after system dialog failed", "error", err)
+				if _, err := showKaiju(host, config); err != nil && config.OnCancel != nil {
+					config.OnCancel()
+				}
+			}
+		})
+		return nil, nil
+	}
+	return showKaiju(host, config)
+}
+
+func showKaiju(host *engine.Host, config Config) (*FileBrowser, error) {
 	startPath := config.StartingPath
 	if startPath == "" {
 		switch runtime.GOOS {
@@ -123,29 +144,14 @@ func Show(host *engine.Host, config Config) (*FileBrowser, error) {
 			return nil, fmt.Errorf("unknown platform: %s", runtime.GOOS)
 		}
 	}
+	config.Title = config.dialogTitle()
 	fb := &FileBrowser{
 		historyIdx: -1,
 		config:     config,
 	}
 	fb.uiMan.Init(host)
 	var err error
-	title := fb.config.Title
-	if title == "" {
-		if fb.config.OnlyFolders {
-			if fb.config.MultiSelect {
-				title = "Select folders"
-			} else {
-				title = "Select a folder"
-			}
-		} else {
-			if fb.config.MultiSelect {
-				title = "Select files"
-			} else {
-				title = "Select a file"
-			}
-		}
-	}
-	data := FileBrowserData{Title: title, CurrentPath: startPath}
+	data := FileBrowserData{Title: config.Title, CurrentPath: startPath, SystemBrowser: config.hasSystemBrowser()}
 	knownDirs := filesystem.KnownDirectories()
 	for _, name := range klib.MapKeysSorted(knownDirs) {
 		path := knownDirs[name]
@@ -164,6 +170,9 @@ func Show(host *engine.Host, config Config) (*FileBrowser, error) {
 			"forward":           fb.forward,
 			"reload":            fb.reload,
 			"newFolder":         fb.newFolder,
+			"systemBrowser":     fb.systemBrowser,
+			"showSystemHint":    func(*document.Element) { fb.doc.SetElementClasses(fb.element("systemHint"), "systemHint", "visible") },
+			"hideSystemHint":    func(*document.Element) { fb.doc.SetElementClasses(fb.element("systemHint"), "systemHint") },
 			"selectEntry":       fb.selectEntry,
 			"openEntry":         fb.openEntry,
 			"confirmSelection":  fb.confirmSelection,
@@ -313,7 +322,7 @@ func (fb *FileBrowser) openFolder(folder string) bool {
 	fb.clearSelection()
 	fb.entries = make([]browserEntry, 0, len(entries))
 	for _, e := range entries {
-		if !e.IsDir() && (fb.config.OnlyFolders || len(fb.config.ExtFilter) > 0 && !slices.Contains(fb.config.ExtFilter, filepath.Ext(e.Name()))) {
+		if !e.IsDir() && (fb.config.OnlyFolders || !fb.config.matchesFile(e.Name())) {
 			continue
 		}
 		item := browserEntry{name: e.Name(), dir: e.IsDir()}

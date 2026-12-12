@@ -30,6 +30,11 @@ Editor Settings control the behavior and appearance of the Kaiju Engine Editor i
 - **Refresh Rate**: Target frame rate for the editor (default: 60 FPS).
 - **UI Scroll Speed**: Speed of scrolling in UI elements (default: 20).
 
+### File Browser
+Kaiju opens its own file browser by default. Choose **Use System Browser…** in the browser header to open your system's picker in the current folder. Cancelling that picker returns you to Kaiju with your selection intact.
+
+Enable **Use System File Browser** to open system dialogs directly for subsequent requests, including project selection at startup. Kaiju still opens when the requested mode is unavailable. For mixed file and folder imports on systems that require separate dialogs, use the header button to choose **Select Files…** or **Select Folder…**. Linux requires KDialog or Zenity for system dialogs.
+
 ### External Editors
 Configure paths to external applications for editing different file types:
 

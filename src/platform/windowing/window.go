@@ -558,6 +558,17 @@ func (w *Window) Center() (x int, y int) {
 	return x + w.Width()/2, y + w.Height()/2
 }
 
+// OpenDialog shows a modal native picker. Cancel returns (nil, nil).
+func (w *Window) OpenDialog(options filesystem.DialogOptions) ([]string, error) {
+	var paths []string
+	err := w.withMouseSuspended(func() error {
+		var err error
+		paths, err = filesystem.OpenDialogWindow(options, w.handle)
+		return err
+	})
+	return paths, err
+}
+
 func (w *Window) OpenFileDialog(startPath string, extensions []filesystem.DialogExtension, ok func(path string), cancel func()) error {
 	debug.Assert(ok != nil, "OpenFileDialog requires a non-nil ok callback")
 	return w.withMouseSuspended(func() error {
