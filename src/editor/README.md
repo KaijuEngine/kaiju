@@ -31,16 +31,15 @@ space that the developer can focus in on. Having custimizable UI is nice, and
 potentially a task for the future, but it greatly distracts from focusing on
 creating great engine/editor features and dramatically bloats the code.
 
-### Project workspace
-The project workspace allows the developer to manage existing projects or
-create a new project. This workspace will have a list of projects that the
-editor is aware of in the center/left of the view. Selecting a project will open
-the details about the project in the details panel on the right. The developer
-will also have the option to delete the workspace from the details panel. At the
-top of the workspace will be a button that will allow the developer to create a
-new project. Clicking this button will make the file browser overlay present
-itself. Upon selecting a new folder location, the project will be created and
-the stage workspace will be presented.
+### Project picker
+Select **Continue** to reopen the last project, choose another recent project,
+or use **Open folder** to browse for an existing project. On first launch,
+the picker shows **Open folder** and **New project**.
+
+Choose **New project** to enter a name and folder and optionally select a ZIP
+template. The back arrow returns to the picker without clearing the form.
+**Show first-time tips** controls the introductory prompts in the stage and
+content workspaces.
 
 ### Stage workspace
 The stage workspace presents developers with an asset browser, a hierarchy, and

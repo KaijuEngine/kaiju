@@ -19,16 +19,18 @@ import (
 )
 
 type NewProject struct {
-	doc              *document.Document
-	uiMan            ui.Manager
-	nameInput        *document.Element
-	folder           *document.Element
-	templatePathElm  *document.Element
-	clearTemplateBtn *document.Element
-	errorBox         *document.Element
-	loadingOverlay   *document.Element
-	config           Config
-	templatePath     string
+	doc               *document.Document
+	uiMan             ui.Manager
+	panel             *document.Element
+	nameInput         *document.Element
+	folder            *document.Element
+	templatePathElm   *document.Element
+	chooseTemplateBtn *document.Element
+	clearTemplateBtn  *document.Element
+	errorBox          *document.Element
+	loadingOverlay    *document.Element
+	config            Config
+	templatePath      string
 }
 
 type Config struct {
@@ -36,14 +38,13 @@ type Config struct {
 	// return the name that the developer typed in and the path they selected.
 	OnCreate func(name, path, templatePath string, close func())
 
-	// OnOpen will be called when the "Browse" button is clicked, it will return
-	// the path that was selected.
+	// OnOpen receives the folder selected via Continue, a recent row, or Open folder.
 	OnOpen func(path string, close func())
 
 	// Error will be used to print out an error to the developer in the window.
 	Error string
 
-	// RecentProjects is a list of paths to recent projects.
+	// RecentProjects contains project folders, most recently opened first.
 	RecentProjects []string
 
 	// ShowFirstTimePopups is the initial state of the first-time popup
@@ -82,6 +83,8 @@ func Show(host *engine.Host, config Config) (*NewProject, error) {
 	np.doc, err = markup.DocumentFromHTMLAsset(&np.uiMan,
 		"editor/ui/overlay/new_project_overlay.go.html",
 		data, map[string]func(*document.Element){
+			"showCreate":            np.showCreate,
+			"showProjects":          np.showProjects,
 			"openProject":           np.openProject,
 			"selectTemplate":        np.selectTemplate,
 			"clearTemplate":         np.clearTemplate,
@@ -94,15 +97,16 @@ func Show(host *engine.Host, config Config) (*NewProject, error) {
 	if err != nil {
 		return np, err
 	}
+	np.panel, _ = np.doc.GetElementById("panel")
 	np.nameInput, _ = np.doc.GetElementById("nameInput")
 	np.folder, _ = np.doc.GetElementById("folder")
 	np.templatePathElm, _ = np.doc.GetElementById("templatePath")
+	np.chooseTemplateBtn, _ = np.doc.GetElementById("chooseTemplateBtn")
 	np.clearTemplateBtn, _ = np.doc.GetElementById("clearTemplateBtn")
 	np.errorBox, _ = np.doc.GetElementById("errorBox")
 	np.loadingOverlay, _ = np.doc.GetElementById("loadingOverlay")
 
 	if np.nameInput != nil && np.nameInput.UI != nil {
-		np.nameInput.UI.ToInput().Focus()
 		np.nameInput.UI.AddEvent(ui.EventTypeFocus, func() {
 			np.doc.SetElementClasses(np.nameInput, "fullWidth")
 			np.hideError()
@@ -124,13 +128,24 @@ func (np *NewProject) Close() {
 	np.doc.Destroy()
 }
 
+func (np *NewProject) showCreate(*document.Element) {
+	np.doc.SetElementClassesWithoutApply(np.errorBox, "error", "hidden")
+	np.doc.SetElementClasses(np.panel, "panel", "creating")
+	np.nameInput.UI.ToInput().Focus()
+}
+
+func (np *NewProject) showProjects(e *document.Element) {
+	np.backgroundClick(e)
+	np.doc.SetElementClasses(np.panel, "panel", "selecting")
+}
+
 func (np *NewProject) openProject(e *document.Element) {
 	defer tracing.NewRegion("NewProject.openProject").End()
 	np.showFolderPick(true)
 }
 
 func (np *NewProject) selectTemplate(e *document.Element) {
-	defer tracing.NewRegion("NewProject.openProject").End()
+	defer tracing.NewRegion("NewProject.selectTemplate").End()
 	np.uiMan.DisableUpdate()
 	file_browser.Show(np.uiMan.Host, file_browser.Config{
 		OnlyFiles: true,
@@ -138,11 +153,9 @@ func (np *NewProject) selectTemplate(e *document.Element) {
 		OnConfirm: func(paths []string) {
 			np.uiMan.EnableUpdate()
 			np.templatePath = paths[0]
-			np.templatePathElm.InnerLabel().SetText(np.templatePath)
-			np.doc.SetElementClasses(np.clearTemplateBtn, "clearTemplateBtn")
-			if np.clearTemplateBtn != nil && np.clearTemplateBtn.UI != nil {
-				np.clearTemplateBtn.UI.Show()
-			}
+			np.templatePathElm.InnerLabel().SetText(filepath.Base(np.templatePath))
+			np.doc.SetElementClassesWithoutApply(np.chooseTemplateBtn, "pick", "hidden")
+			np.doc.SetElementClasses(np.clearTemplateBtn, "pick")
 		}, OnCancel: np.uiMan.EnableUpdate,
 	})
 }
@@ -150,8 +163,9 @@ func (np *NewProject) selectTemplate(e *document.Element) {
 func (np *NewProject) clearTemplate(e *document.Element) {
 	defer tracing.NewRegion("NewProject.clearTemplate").End()
 	np.templatePath = ""
-	np.templatePathElm.InnerLabel().SetText("No template selected")
-	np.doc.SetElementClasses(np.clearTemplateBtn, "clearTemplateBtn", "hidden")
+	np.templatePathElm.InnerLabel().SetText("No template")
+	np.doc.SetElementClassesWithoutApply(np.chooseTemplateBtn, "pick")
+	np.doc.SetElementClasses(np.clearTemplateBtn, "pick", "hidden")
 }
 
 func (np *NewProject) browse(e *document.Element) {

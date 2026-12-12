@@ -324,6 +324,9 @@ func (ui *UI) SetDisabled(disabled bool) {
 		ui.flags.resetDisabled()
 	}
 	if ui.IsValid() {
+		if ui.IsType(ElementTypeCheckbox) {
+			ui.ToCheckbox().updateAppearance()
+		}
 		ui.SetDirty(DirtyTypeColorChange)
 	}
 }
@@ -1118,7 +1121,10 @@ func (ui *UI) Clone(parent *engine.Entity) *UI {
 		t := ui.ToButton()
 		cpy.ToButton().Init(ui.ToPanel().Background(), t.Label().Text())
 	case ElementTypeCheckbox:
-		cpy.ToCheckbox().Init()
+		cb := cpy.ToCheckbox()
+		cb.Init()
+		cb.SetRadio(ui.ToCheckbox().CheckboxData().radio)
+		cb.SetCheckedWithoutEvent(ui.ToCheckbox().IsChecked())
 	case ElementTypeImage:
 		t := ui.ToImage()
 		tData := t.ImageData()

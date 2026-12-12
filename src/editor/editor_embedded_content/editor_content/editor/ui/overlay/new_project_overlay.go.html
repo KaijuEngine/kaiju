@@ -3,518 +3,355 @@
 	<head>
 		<link rel="stylesheet" href="kaiju:theme" />
 		<style>
-			html { font-size: 14px; }
 			body {
 				z-index: 20;
-				font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+				background-color: #1A1919;
+				font-size: 14px;
+				color: #F4F4F5;
 			}
 			.panel {
 				position: absolute;
-				left: 15%;
-				top: 12%;
-				width: 70%;
-				height: 76%;
-				color: white;
-				background-color: #181818;
-				border: 1px solid #2A2A2A;
-				overflow: hidden;
-				z-index: 20;
+				top: 50%;
+				left: 50%;
+				transform: translate(-50% -50%);
+				width: 592px;
+				max-width: 96%;
+				max-height: 92%;
+				overflow-y: auto;
+				background-color: #252423;
+				border: 1px solid #484441;
+				border-radius: 10px;
 			}
-			@media (max-width: 960px) {
-				.panel { left: 2%; width: 96%; }
-			}
-			@media (max-height: 600px) {
-				.panel { top: 2%; height: 96%; }
-			}
-			.header {
-				position: absolute;
-				left: 0;
-				top: 0;
-				width: 100%;
-				height: 7em;
-				background-color: #202020;
-				border-bottom: 1px solid #2A2A2A;
-			}
-			.logoBadge {
-				position: absolute;
-				left: 2em;
-				top: 1.5em;
-				width: 4em;
-				height: 4em;
-				background-color: transparent;
-				border: none;
-			}
-			.logoBadge img {
-				width: 3.2em;
-				height: 3.2em;
-				margin-left: 0.4em;
-				margin-top: 0.4em;
-			}
-			.titleBlock {
-				position: absolute;
-				left: 7.5em;
-				top: 1.7em;
-				width: calc(100% - 9em);
-			}
-			h1 {
-				margin: 0;
-				font-size: 1.8em;
-				font-weight: bold;
-				color: #FFFFFF;
-				line-height: 1.2em;
-				letter-spacing: -0.02em;
-			}
-			.subtitle {
-				color: #A0A0A0;
-				font-size: 0.95em;
-				margin-top: 0.4em;
-				line-height: 1.4em;
-			}
-			.content {
-				position: absolute;
-				left: 0;
-				top: 7em;
-				width: 100%;
-				height: calc(100% - 7em);
-			}
-			.leftColumn {
-				position: absolute;
-				left: 0;
-				top: 0;
-				width: 38%;
-				height: 100%;
-				background-color: #202020;
-				border-right: 1px solid #2A2A2A;
-			}
-			.rightColumn {
-				position: absolute;
-				right: 0;
-				top: 0;
-				width: 62%;
-				height: 100%;
-				background-color: #181818;
-			}
-			.sectionHeader {
-				height: 2.5em;
-				width: 100%;
-				background-color: #252525;
-				border-bottom: 1px solid #2A2A2A;
-			}
-			.sectionHeader span {
-				position: absolute;
-				left: 1.5em;
-				top: 1em;
-				color: #FFFFFF;
-				font-size: 1em;
-				font-weight: bold;
-				letter-spacing: 0.01em;
-			}
-			.recentProjects {
-				position: absolute;
-				top: 3.5em;
-				left: 1.5em;
-				width: calc(100% - 3em);
-				height: calc(100% - 8.5em);
-				overflow-y: scroll;
-			}
-			.recentProjectEntry {
+			.panel.creating { width: 500px; }
+			.hidden, .selecting .createOnly, .creating .selectOnly { display: none; }
+			.hero, .form, .footer, .recent {
 				position: relative;
 				width: 100%;
-				height: 3.8em;
-				background-color: #181818;
-				border-bottom: 1px solid #3A3A3D;
-				cursor: pointer;
-				transition: all 0.15s ease;
 			}
-			.recentProjectEntry:last-child {
-				border-bottom: none;
+			.hero {
+				height: 200px;
+				background-color: #2D2725;
+				border-radius: 10px 10px 0 0;
 			}
-			.recentProjectEntry:hover {
-				background-color: #252528;
-			}
-			.recentProjectIcon {
+			.hero.empty { height: 142px; }
+			.empty .terrain { opacity: 0.5; }
+			.terrain {
 				position: absolute;
-				top: 1.1em;
-				left: 1em;
-				width: 1.6em;
-				height: 1.6em;
-				image-rendering: pixelated;
+				right: 0;
+				bottom: 0;
+				border-radius: 0 10px 0 0;
+				width: 384px;
+				max-width: 65%;
+				height: 100%;
+				pointer-events: none;
 			}
-			.recentProjectName {
+			.logo {
 				position: absolute;
-				top: 0.6rem;
-				left: 3rem;
-				color: #E0E0E0;
-				font-size: 0.95em;
-				font-weight: bold;
+				top: 25px;
+				left: 28px;
+				width: 18px;
+				height: 18px;
+				opacity: 0.8;
 			}
-			.recentProjectPath {
+			.eyebrow {
 				position: absolute;
-				bottom: 0.6rem;
-				left: 3rem;
-				color: #808080;
-				font-size: 0.8em;
-				width: calc(100% - 4.5rem);
+				top: 25px;
+				left: 55px;
+				font-size: 13px;
+				font-weight: 600;
+				color: #E7B4A5;
+			}
+			.title, .location, .projectName, .projectPath, .templatePath {
+				position: absolute;
 				overflow: hidden;
 				white-space: nowrap;
 				text-overflow: ellipsis;
 			}
-			.emptyRecent {
-				position: absolute;
-				top: 4em;
-				width: 100%;
-				color: #9C9C9C;
-				text-align: center;
-				font-size: 0.9em;
+			.title, .location {
+				left: 28px;
+				width: calc(100% - 56px);
 			}
-			.openExistingBtn {
+			.title {
+				top: 54px;
+				font-size: 26px;
+				font-weight: 600;
+			}
+			.location {
+				height: 22px;
+				top: 94px;
+				color: #C8BFBA;
+				font-size: 13px;
+			}
+			button, .action {
 				position: absolute;
-				bottom: 1.5rem;
-				left: 1.5rem;
-				width: calc(100% - 3rem);
-				height: 2.6rem;
-				background-color: #2A2A2C;
-				border: 1px solid #3A3A3D;
-				color: #E0E0E0;
-				border-radius: 2px;
-				font-size: 0.95em;
-				font-weight: 500;
-				font-family: inherit;
+				height: 36px;
+				background-color: #32302E;
+				border: 1px solid #504D4A;
+				border-radius: 6px;
+				color: #F4F4F5;
+				font-size: 13px;
+				font-weight: 600;
 				cursor: pointer;
-				transition: all 0.15s ease;
 			}
-			.openExistingBtn:hover {
-				background-color: #353538;
-				border: 1px solid #5A5A5F;
-				color: #FFFFFF;
-			}
-			
-			/* Form styling */
-			.setupContent {
+			button:hover, .action:hover, .action:focus-visible { background-color: #423E3A; }
+			.panel .primary { background-color: #B44733; border: 1px solid #C75D48; }
+			.panel .primary:hover { background-color: #CA523D; }
+			.icon {
 				position: absolute;
-				left: 0;
+				font-family: 'MaterialIcons-Regular';
+				font-size: 18px;
+				font-weight: normal;
 				top: 0;
+				left: 14px;
+			}
+			.caption { position: absolute; top: 8px; left: 41px; }
+			.resume { top: 136px; left: 28px; width: 122px; }
+			.resume .caption { left: 14px; }
+			.resume .icon { left: 88px; }
+			.list {
 				width: 100%;
-				height: 100%;
+				border-top: 1px solid #413E3C;
+				padding: 18px 16px;
 			}
-			.fieldLabel {
+			.sectionHeader {
+				margin-left: 12px;
+				height: 27px;
+				font-size: 13px;
+				color: #B9B3AF;
+				font-weight: 600;
+			}
+			.recent {
+				height: 44px;
+				cursor: pointer;
+				border-radius: 6px;
+			}
+			.recent:hover, .recent:focus-visible { background-color: #393532; }
+			.recent .icon { top: 5px; left: 12px; color: #BCB6B1; }
+			.projectName {
+				top: 11px;
+				left: 42px;
+				width: calc(37% - 48px);
+				font-weight: 600;
+			}
+			.projectPath {
+				height: 22px;
+				top: 12px;
+				right: 12px;
+				width: calc(63% - 12px);
+				font-size: 13px;
+				color: #B9B3AF;
+				text-align: right;
+			}
+			.footer {
+				height: 72px;
+				border-top: 1px solid #413E3C;
+			}
+			.openFolder { top: 17px; left: 26px; width: 140px; }
+			.newProject { top: 17px; left: 174px; width: 138px; }
+			.tips {
 				position: absolute;
-				left: 2.5rem;
-				height: 1.2rem;
-				color: #CCCCCC;
-				font-size: 0.9em;
-				font-weight: bold;
-				letter-spacing: 0.01em;
-			}
-			
-			.inputPanel {
-				position: absolute;
-				left: 2.5em;
-				width: calc(100% - 5em);
-				height: 2.6em;
-			}
-			input[type="text"] {
-				position: absolute;
-				top: 0;
-				left: 0;
-				height: 100%;
-				box-sizing: border-box;
-				padding: 0 0.6em;
-				color: #FFFFFF;
-				background-color: #121212;
-				font-size: 0.95em;
-				font-family: inherit;
-				transition: all 0.2s ease;
-				outline: none;
-				border: 1px solid #222224;
-			}
-			.fullWidth {
-				width: 100%;
-			}
-			.folderInput {
-				width: calc(100% - 7.5rem);
-			}
-			input[type="text"]:hover {
-				border: 1px solid #3A3A3D;
-			}
-			input[type="text"]:focus {
-				border: 1px solid #9B3034;
-			}
-			
-			input[type="text"].invalid {
-				border: 1px solid #C7655D;
-			}
-			
-			.inputCheck {
-				position: static;
-				width: 20px;
+				top: 25px;
+				right: 26px;
 				height: 20px;
-				background-color: transparent;
-				border: none;
+				width: 157px;
 			}
-			
-			.browseButton {
-				position: absolute;
-				right: 0;
-				top: 0;
-				width: 6.5rem;
-				height: 100%;
-				background-color: #2A2A2C;
-				border: 1px solid #3A3A3D;
-				color: #E0E0E0;
-				border-radius: 2px;
-				font-size: 0.95em;
-				font-weight: 500;
-				font-family: inherit;
-				cursor: pointer;
-				transition: all 0.15s ease;
-			}
-			.browseButton:hover {
-				background-color: #353538;
-				border: 1px solid #5A5A5F;
-				color: #FFFFFF;
-			}
-
-			.templateRow {
-				position: absolute;
-				left: 2.5em;
-				width: calc(100% - 5em);
-				height: 2.6em;
-			}
-			.templateButton {
+			.inputCheck {
 				position: absolute;
 				left: 0;
-				top: 0;
-				height: 100%;
-				width: 10rem;
-				background-color: #2A2A2C;
-				border: 1px solid #3A3A3D;
-				color: #E0E0E0;
-				border-radius: 2px;
-				font-size: 0.95em;
-				font-weight: 500;
-				font-family: inherit;
-				cursor: pointer;
-				transition: all 0.15s ease;
-			}
-			.templateButton:hover {
-				background-color: #353538;
-				border: 1px solid #5A5A5F;
-				color: #FFFFFF;
-			}
-			.templatePath {
-				position: absolute;
-				left: 11rem;
-				top: 0.6rem;
-				width: calc(100% - 13.5rem);
-				height: 1.5rem;
-				color: #A0A0A0;
-				font-size: 0.9em;
-				overflow: hidden;
-				white-space: nowrap;
-			}
-			
-			.clearTemplateBtn {
-				display: block;
-				position: absolute;
-				right: 0.5em;
-				top: 0.55em;
-				height: 1.5em;
-				width: 1.5em;
-				border-radius: 50%;
+				top: 2px;
+				width: 16px;
+				height: 16px;
 				background-color: transparent;
 				border: none;
-				color: #808080;
-				font-size: 1.1em;
-				font-weight: bold;
-				text-align: center;
-				line-height: 1.3em;
-				padding: 0;
 				cursor: pointer;
-				transition: all 0.15s ease;
-			}
-			.clearTemplateBtn:hover {
-				color: #FFFFFF;
-				background-color: #353538;
-			}
-
-			
-			.pos1-label { top: 3.5rem; }
-			.pos1-input { top: 5.3em; }
-			
-			.pos2-label { top: 9rem; }
-			.pos2-input { top: 10.8em; }
-			
-			.pos3-label { top: 14.5rem; }
-			.pos3-input { top: 16.3em; }
-			
-			.actionRow .inputCheck {
-				position: absolute;
-				left: 0;
-				top: 50%;
-				transform: translateY(-50%);
 			}
 			.actionCheckLabel {
+				height: 20px;
 				position: absolute;
-				left: 2rem;
-				top: 50%;
-				transform: translateY(-50%);
-				color: #CCCCCC;
-				font-size: 0.9em;
-			}
-			
-			.actionRow {
-				position: absolute;
-				bottom: 1.5em;
-				left: 2.5em;
-				width: calc(100% - 5em);
-				height: 2.8em;
-			}
-			
-			.createBtn {
-				position: absolute;
-				right: 0;
-				top: 0;
-				width: 10rem;
-				height: 100%;
-				background-color: var(--ed-row-selected);
-				border: 1px solid #822225;
-				color: #FFFFFF;
-				border-radius: 2px;
-				font-weight: bold;
-				font-size: 0.95em;
-				font-family: inherit;
-				letter-spacing: 0.02em;
+				left: 24px;
+				font-size: 13px;
+				color: #C8C3C1;
 				cursor: pointer;
-				transition: all 0.15s ease;
 			}
-			.createBtn:hover {
-				background-color: #B53A3F;
-				border: 1px solid #D66D65;
+			.form { height: 340px; }
+			.formHeader {
+				position: relative;
+				height: 72px;
+				border-bottom: 1px solid #413E3C;
 			}
-			
-			.error {
-				display: block;
+			.back {
+				top: 11px;
+				left: 18px;
+				width: 36px;
+				font-family: 'MaterialIcons-Regular';
+				font-size: 20px;
+				font-weight: normal;
+				border: none;
+				background-color: transparent;
+			}
+			.back:hover { background-color: #393532; }
+			.formTitle {
 				position: absolute;
-				top: 0.5em;
-				left: 2.5em;
-				width: calc(100% - 5em);
-				color: #C7655D;
-				background-color: #2D1718;
-				border-radius: 2px;
-				padding: 0.55em;
-				font-size: 0.9em;
+				top: 21px;
+				left: 66px;
+				font-size: 20px;
+				font-weight: 600;
 			}
-			
-			.hidden {
-				display: none;
+			.fieldLabel, .control {
+				position: relative;
+				margin-left: 28px;
+				width: calc(100% - 56px);
 			}
-			
+			.fieldLabel {
+				margin-top: 20px;
+				height: 25px;
+				font-weight: 600;
+				font-size: 13px;
+			}
+			.control { height: 38px; }
+			input[type="text"], .template {
+				position: absolute;
+				top: 0;
+				left: 0;
+				height: 38px;
+				background-color: #191919;
+				border: 1px solid #494644;
+				border-radius: 5px;
+				color: #F4F4F5;
+				font-size: 14px;
+				padding: 0 12px;
+				box-sizing: border-box;
+			}
+			.fullWidth { width: 100%; }
+			.folderInput, .template { width: calc(100% - 118px); }
+			input[type="text"]:focus { border: 1px solid #ABA7A5; }
+			input[type="text"].invalid { border: 1px solid #EF836F; }
+			.pick {
+				top: 0;
+				right: 0;
+				width: 110px;
+				height: 38px;
+			}
+			.template { cursor: pointer; }
+			.template:hover { border: 1px solid #777370; }
+			.templatePath {
+				height: 22px;
+				top: 8px;
+				left: 12px;
+				width: calc(100% - 24px);
+				color: #C8C3C1;
+			}
+			.creating .tips { left: 28px; }
+			.createBtn { right: 28px; top: 17px; width: 132px; }
+			.error {
+				margin: 0 28px;
+				padding: 10px 0;
+				max-height: 84px;
+				overflow-y: auto;
+				overflow-wrap: anywhere;
+				font-size: 13px;
+				color: #FFA691;
+			}
 			.loadingOverlay {
 				position: absolute;
 				left: 0;
 				top: 0;
 				width: 100%;
 				height: 100%;
+				background-color: rgba(25, 24, 24, 0.95);
 				z-index: 99;
 			}
-			
-			.loadingModal {
-				position: absolute;
-				left: 50%;
-				top: 50%;
-				width: 16em;
-				height: 5em;
-				transform: translate(-50%, -50%);
-				background-color: #202020;
-				border: 1px solid #3A3A3D;
-			}
-
 			.loadingText {
 				position: absolute;
 				top: 50%;
 				left: 50%;
-				transform: translate(-50%, -50%);
-				color: #E0E0E0;
-				font-size: 1.1em;
-				font-weight: bold;
-				letter-spacing: 0.02em;
+				transform: translate(-50% -50%);
+				font-weight: 600;
+			}
+			@media (max-width: 540px) {
+				.selecting .footer { height: 106px; }
+				.selecting .tips { left: 26px; top: 68px; }
+				.projectName { top: 3px; width: calc(100% - 52px); }
+				.projectPath { top: 22px; left: 42px; width: calc(100% - 52px); text-align: left; }
 			}
 		</style>
 	</head>
 	<body>
-		<div class="panel" onclick="backgroundClick">
-			<div class="header">
-				<div class="logoBadge">
-					<img src="kaiju-icon.png" />
+		<div id="panel" class="panel selecting" onclick="backgroundClick">
+			<div class="hero selectOnly{{if not .RecentProjects}} empty{{end}}">
+				<img class="terrain" src="editor/textures/project_terrain.png" />
+				<img class="logo" src="editor/textures/icons/menu_bar_logo.png" />
+				{{if .RecentProjects}}
+				{{with index .RecentProjects 0}}
+				<div class="eyebrow">Last opened</div>
+				<div class="title">{{.Label}}</div>
+				<div class="location">{{.Path}}</div>
+				<div tabindex="0" class="action resume primary" data-path="{{.Path}}" onclick="openRecentProject">
+					<span class="caption">Continue</span>
+					<span class="icon">&#xE5C8;</span>
 				</div>
-				<div class="titleBlock">
-					<h1>Create New Project</h1>
-					<div class="subtitle">Start a project with the editor, renderer, content pipeline, and tools ready.</div>
+				{{end}}
+				{{else}}
+				<div class="eyebrow">Kaiju Engine</div>
+				<div class="title">Start a project</div>
+				<div class="location">Choose a project folder or start from scratch.</div>
+				{{end}}
+			</div>
+			{{if .RecentProjects}}
+			{{if gt (len .RecentProjects) 1}}
+			<div class="list selectOnly">
+				<div class="sectionHeader">Other recent projects</div>
+				{{range slice .RecentProjects 1}}
+				<div tabindex="0" class="recent" data-path="{{.Path}}" onclick="openRecentProject">
+					<span class="icon">&#xE2C8;</span>
+					<div class="projectName">{{.Label}}</div>
+					<div class="projectPath">{{.Path}}</div>
+				</div>
+				{{end}}
+			</div>
+			{{end}}
+			{{end}}
+			<div class="form createOnly">
+				<div class="formHeader">
+					<button class="back" onclick="showProjects" title="Back to projects">&#xE5C4;</button>
+					<div class="formTitle">New project</div>
+				</div>
+				<div class="fieldLabel">Project name</div>
+				<div class="control">
+					<input id="nameInput" class="fullWidth" type="text" placeholder="Enter a name" />
+				</div>
+				<div class="fieldLabel">Project folder</div>
+				<div class="control">
+					<input id="folder" class="folderInput" type="text" placeholder="Enter a folder path" />
+					<button class="pick" onclick="browse">Browse...</button>
+				</div>
+				<div class="fieldLabel">Template (optional)</div>
+				<div class="control">
+					<div class="template" onclick="selectTemplate">
+						<span id="templatePath" class="templatePath">No template</span>
+					</div>
+					<button id="chooseTemplateBtn" class="pick" onclick="selectTemplate">Choose ZIP...</button>
+					<button id="clearTemplateBtn" class="pick hidden" onclick="clearTemplate">Clear</button>
 				</div>
 			</div>
-			<div class="content">
-				<div class="leftColumn">
-					<div class="sectionHeader"><span>Recent Projects</span></div>
-					{{if .RecentProjects}}
-					<div class="recentProjects">
-						{{range .RecentProjects}}
-
-
-						<div class="recentProjectEntry" data-path="{{.Path}}" onclick="openRecentProject">
-							<img class="recentProjectIcon" src="editor/textures/icons/folder_small.png" />
-							<div class="recentProjectName">{{.Label}}</div>
-							<div class="recentProjectPath">{{.Path}}</div>
-						</div>
-
-
-						{{end}}
-					</div>
-					{{else}}
-					<div class="emptyRecent">
-						<img src="editor/textures/icons/folder.png" style="width: 3.5em; height: 3.5em; opacity: 0.4; margin-bottom: 0.5em; image-rendering: pixelated;" />
-						<br/>
-						No recent projects yet.
-					</div>
-					{{end}}
-
-
-					<button class="openExistingBtn" onclick="openProject">Open Existing Project...</button>
+			<div id="errorBox" class="error{{if not .Error}} hidden{{end}}">{{if .Error}}{{.Error}}{{else}}Placeholder{{end}}</div>
+			<div class="footer">
+				<div tabindex="0" class="action openFolder selectOnly" onclick="openProject">
+					<span class="icon">&#xE2C8;</span>
+					<span class="caption">Open folder...</span>
 				</div>
-				<div class="rightColumn">
-					<div class="setupContent">
-						<div id="errorBox" class="error{{if not .Error}} hidden{{end}}">{{if .Error}}{{.Error}}{{else}}Placeholder{{end}}</div>
-						
-						<div class="fieldLabel pos1-label">Project name</div>
-						<div class="inputPanel pos1-input">
-							<input id="nameInput" class="fullWidth" type="text" placeholder="Type here" />
-						</div>
-						
-						<div class="fieldLabel pos2-label">Project folder</div>
-						<div class="inputPanel pos2-input">
-							<input id="folder" class="folderInput" type="text" placeholder="Select folder path" />
-							<button class="browseButton" onclick="browse">Browse...</button>
-						</div>
-						
-						<div class="fieldLabel pos3-label">Template</div>
-						<div class="templateRow pos3-input">
-							<button class="templateButton" onclick="selectTemplate">Select Template</button>
-							<span id="templatePath" class="templatePath">No template selected</span>
-							<button id="clearTemplateBtn" class="clearTemplateBtn hidden" onclick="clearTemplate">×</button>
-						</div>
-						
-						<div class="actionRow">
-							<input id="showFirstTimePopups" class="inputCheck" type="checkbox" {{if .ShowFirstTimePopups}}checked="checked"{{end}} onchange="toggleFirstTimePopups" />
-							<span class="actionCheckLabel">Show first-time popups</span>
-							<button class="createBtn" onclick="createProject">Create Project</button>
-						</div>
-					</div>
+				<div tabindex="0" class="action newProject selectOnly{{if not .RecentProjects}} primary{{end}}" onclick="showCreate">
+					<span class="icon">&#xE145;</span>
+					<span class="caption">New project</span>
 				</div>
+				<div class="tips">
+					<input id="showFirstTimePopups" class="inputCheck" type="checkbox" {{if .ShowFirstTimePopups}}checked="checked"{{end}} onchange="toggleFirstTimePopups" />
+					<label class="actionCheckLabel" for="showFirstTimePopups">Show first-time tips</label>
+				</div>
+				<button class="primary createBtn createOnly" onclick="createProject">Create project</button>
 			</div>
 			<div id="loadingOverlay" class="loadingOverlay hidden">
-				<div class="loadingModal">
-					<div class="loadingText">Loading...</div>
-				</div>
+				<div class="loadingText">Loading...</div>
 			</div>
 		</div>
 	</body>

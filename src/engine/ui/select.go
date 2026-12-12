@@ -16,6 +16,7 @@ import (
 )
 
 const (
+	inputAtlas      = "input_atlas.png"
 	triangleTexSize = 16
 	triangleUVX     = 160
 	triangleUVY     = 96
