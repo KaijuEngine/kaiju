@@ -116,6 +116,10 @@ func (w *Window) clipboardContents() string {
 			time.Sleep(time.Millisecond)
 			continue
 		}
+		// A drop may also be waiting for SelectionNotify or INCR chunks.
+		if w.dropEvent(&e) || s.scaleEvent(&e) || s.clipEvent(&e) {
+			continue
+		}
 		if kind == 31 {
 			if e[5] != c.selection {
 				continue
@@ -126,20 +130,8 @@ func (w *Window) clipboardContents() string {
 		} else if e[4] != s.id || e[5] != c.property || uint32(e[7]) != 0 {
 			continue
 		}
-		var typ, count, after uintptr
-		var format int32
-		var data unsafe.Pointer
-		ret := dynlib.Call12(xlib["XGetWindowProperty"], s.d, s.id, c.property, 0, 1<<24, 1, 0, uintptr(unsafe.Pointer(&typ)), uintptr(unsafe.Pointer(&format)), uintptr(unsafe.Pointer(&count)), uintptr(unsafe.Pointer(&after)), uintptr(unsafe.Pointer(&data)))
-		if ret != 0 {
-			return ""
-		}
-		if data != nil {
-			if format == 8 && count > 0 {
-				out.Write(unsafe.Slice((*byte)(data), count))
-			}
-			dynlib.Call1(xlib["XFree"], uintptr(data))
-		}
-		if after != 0 {
+		typ, count, ok := s.readSelectionProperty(c.property, &out)
+		if !ok {
 			return ""
 		}
 		if typ == c.incr {
@@ -154,4 +146,31 @@ func (w *Window) clipboardContents() string {
 		}
 	}
 	return ""
+}
+
+// Reading with delete=True acknowledges each INCR chunk to the owner.
+func (s *xWindow) readSelectionProperty(property uintptr, out *strings.Builder) (typ, count uintptr, ok bool) {
+	var after uintptr
+	var format int32
+	var data unsafe.Pointer
+	ret := dynlib.Call12(xlib["XGetWindowProperty"], s.d, s.id, property, 0, 1<<24, 1, 0,
+		uintptr(unsafe.Pointer(&typ)), uintptr(unsafe.Pointer(&format)),
+		uintptr(unsafe.Pointer(&count)), uintptr(unsafe.Pointer(&after)),
+		uintptr(unsafe.Pointer(&data)))
+	if data != nil {
+		defer dynlib.Call1(xlib["XFree"], uintptr(data))
+	}
+	if ret != 0 || after != 0 {
+		return 0, 0, false
+	}
+	if typ == s.clipboard.incr {
+		return typ, count, format == 32
+	}
+	if typ != 0 && format != 8 {
+		return 0, 0, false
+	}
+	if data != nil && count > 0 {
+		out.Write(unsafe.Slice((*byte)(data), count))
+	}
+	return typ, count, true
 }

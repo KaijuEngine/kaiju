@@ -26,7 +26,7 @@ var loadX11 = sync.OnceValue(func() error {
             XNextEvent XCheckTypedEvent XkbGetIndicatorState XkbKeycodeToKeysym XTranslateCoordinates
             XMoveWindow XMoveResizeWindow XResizeWindow XWarpPointer XGrabPointer XUngrabPointer XFlush XSendEvent XDefineCursor XFreeCursor
             XCreateBitmapFromData XCreatePixmapCursor XFreePixmap XChangeProperty XGetWindowProperty
-            XFree XGetSelectionOwner XSetSelectionOwner XConvertSelection XSetInputFocus`,
+            XFree XGetSelectionOwner XSetSelectionOwner XConvertSelection XSetInputFocus XDeleteProperty`,
 		"libXcursor.so.1": "XcursorLibraryLoadCursor",
 		"libXrandr.so.2":  "XRRGetMonitors XRRFreeMonitors",
 	} {
@@ -61,6 +61,7 @@ type xWindow struct {
 	pads      [4]joystick
 	clipboard xClipboard
 	scaling   xScaling
+	drop      xDrop
 }
 
 func (w *Window) x11() *xWindow { return (*xWindow)(w.handle) }
@@ -297,7 +298,6 @@ func (w *Window) setTitleBarMode(TitleBarMode)  {}
 func (w *Window) getTitleBarMode() TitleBarMode { return w.titleBarMode }
 func (w *Window) enableRawMouse()               {}
 func (w *Window) disableRawMouse()              {}
-func (w *Window) setFileDropEnabled(bool)       {}
 func (w *Window) readApplicationAsset(string) ([]byte, error) {
 	return nil, errors.New("linux doesn't support application assets")
 }
@@ -417,6 +417,7 @@ func (w *Window) poll() {
 	for i := range s.pads {
 		s.pads[i].poll(w, i)
 	}
+	w.expireDrop()
 	for key, tr := range s.clipboard.outgoing {
 		if time.Now().After(tr.deadline) {
 			delete(s.clipboard.outgoing, key)
@@ -425,7 +426,7 @@ func (w *Window) poll() {
 	var e xEvent
 	for !w.isDestroyed && dynlib.Call1(xlib["XPending"], s.d) > 0 {
 		dynlib.Call2(xlib["XNextEvent"], s.d, uintptr(unsafe.Pointer(&e)))
-		if s.scaleEvent(&e) || s.clipEvent(&e) {
+		if w.dropEvent(&e) || s.scaleEvent(&e) || s.clipEvent(&e) {
 			continue
 		}
 		fields := (*[48]int32)(unsafe.Pointer(&e))

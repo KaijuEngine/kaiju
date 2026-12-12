@@ -84,7 +84,12 @@ func TestNativeDialogCancelAndSelect(t *testing.T) {
 		t.Fatalf("got %d cancellation callbacks", cancelled)
 	}
 
-	dir := t.TempDir()
+	// The shell returns long paths even when TEMP contains an 8.3 alias.
+	// Resolve the existing directory before joining the new save filename.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	first, second := "test 🐉.TXT", "two words.txt"
 	for _, name := range []string{first, second} {
 		if err := os.WriteFile(filepath.Join(dir, name), nil, 0600); err != nil {
