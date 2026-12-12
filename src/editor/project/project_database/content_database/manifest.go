@@ -1,0 +1,207 @@
+package content_database
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/klib"
+
+	"github.com/KaijuEngine/uuid"
+)
+
+const ManifestName = ".kaiju.json"
+
+type FolderDefaults struct {
+	Tags   klib.Set[string] `json:"tags,omitempty"`
+	Filter string           `json:"filter,omitempty"`
+}
+
+func (d FolderDefaults) inherit(child FolderDefaults) FolderDefaults {
+	out := FolderDefaults{Filter: d.Filter, Tags: make(klib.Set[string])}
+	for tag := range d.Tags {
+		out.Tags.Add(tag)
+	}
+	for tag := range child.Tags {
+		out.Tags.Add(tag)
+	}
+	if child.Filter != "" {
+		out.Filter = child.Filter
+	}
+	return out
+}
+
+type Manifest struct {
+	ID       string                   `json:"id"`
+	Defaults FolderDefaults           `json:"defaults,omitzero"`
+	Files    map[string]ContentConfig `json:"files,omitempty"`
+}
+
+func newID() string                  { return uuid.Must(uuid.NewV7()).String() }
+func ManifestPath(dir string) string { return filepath.ToSlash(filepath.Join(dir, ManifestName)) }
+
+func ReadManifest(root *pfs.FileSystem, dir string) (Manifest, error) {
+	m := Manifest{Files: make(map[string]ContentConfig)}
+	path := ManifestPath(dir)
+	data, err := root.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		m.ID = newID()
+		return m, nil
+	}
+	if err != nil {
+		return m, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if !json.Valid(data) {
+		return m, fmt.Errorf("invalid JSON in %s", path)
+	}
+	if err := dec.Decode(&m); err != nil {
+		return m, fmt.Errorf("%s: %w", path, err)
+	}
+	if m.ID == "" {
+		return m, fmt.Errorf("missing folder ID in %s", path)
+	}
+	if m.Files == nil {
+		m.Files = make(map[string]ContentConfig)
+	}
+	if !validFilter(m.Defaults.Filter) {
+		return m, fmt.Errorf("invalid texture filter in %s", path)
+	}
+	for name, cfg := range m.Files {
+		if !validFilter(cfg.Filter) {
+			return m, fmt.Errorf("invalid texture filter for %s", name)
+		}
+		if !validName(name) || !validName(cfg.ID) || strings.Contains(cfg.ID, "#") {
+			return m, fmt.Errorf("invalid content entry %q in %s", name, path)
+		}
+	}
+	return m, nil
+}
+
+func validName(name string) bool {
+	return name != "" && strings.TrimSpace(name) == name && !strings.HasPrefix(name, ".") && filepath.IsLocal(name) && !strings.ContainsAny(name, "/\\:*?\"<>|")
+}
+
+func writeJSON(root *pfs.FileSystem, path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return atomicWrite(root, path, append(data, '\n'))
+}
+
+func atomicWrite(root *pfs.FileSystem, path string, data []byte) error {
+	if before, err := root.ReadFile(path); err == nil && bytes.Equal(before, data) {
+		return nil
+	}
+	if err := root.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return err
+	}
+	temp := filepath.Join(filepath.Dir(path), ".kaiju-"+newID())
+	if err := root.WriteFile(temp, data, 0644); err != nil {
+		return err
+	}
+	if err := root.Rename(temp, path); err != nil {
+		root.Remove(temp)
+		return err
+	}
+	return nil
+}
+
+func WriteManifest(root *pfs.FileSystem, dir string, m Manifest) error {
+	return writeJSON(root, ManifestPath(dir), m)
+}
+
+func WriteConfig(path string, cfg ContentConfig, root *pfs.FileSystem) error {
+	dir := filepath.Dir(path)
+	key := ManifestPath(dir)
+	root.Lock(key)
+	defer root.Unlock(key)
+	m, err := ReadManifest(root, dir)
+	if err != nil {
+		return err
+	}
+	name := filepath.Base(path)
+	if !validName(name) || !validName(cfg.ID) || strings.Contains(cfg.ID, "#") {
+		return fmt.Errorf("invalid content path or identity %q", path)
+	}
+	if old, ok := m.Files[name]; ok && old.ID != cfg.ID {
+		return fmt.Errorf("content identity changed for %s", path)
+	}
+	m.Files[name] = cfg
+	return WriteManifest(root, dir, m)
+}
+
+func folderDefaults(root *pfs.FileSystem, dir string) (FolderDefaults, error) {
+	var defaults FolderDefaults
+	for dir = filepath.ToSlash(dir); filepath.IsLocal(dir) && dir != "." && dir != ""; dir = filepath.ToSlash(filepath.Dir(dir)) {
+		m, err := ReadManifest(root, dir)
+		if err != nil {
+			return defaults, err
+		}
+		defaults = m.Defaults.inherit(defaults)
+		if dir == pfs.ContentFolder {
+			break
+		}
+	}
+	return defaults, nil
+}
+
+func sourceEntry(path string, cfg ContentConfig, defaults FolderDefaults, cat ContentCategory) CachedContent {
+	path = filepath.ToSlash(path)
+	cfg.Name = fileNameNoExt(path)
+	cfg.Type = cat.TypeName()
+	return CachedContent{Path: path, Config: cfg, Defaults: defaults}
+}
+
+func (c *Cache) Rename(id, name string, root *pfs.FileSystem) (CachedContent, error) {
+	cc, err := c.Read(id)
+	if err != nil {
+		return cc, err
+	}
+	name = strings.TrimSpace(name)
+	if name == cc.Config.Name {
+		return cc, CacheContentNameEqual
+	}
+	if !validName(name) || cc.Virtual || cc.Missing {
+		return cc, fmt.Errorf("invalid content name %q", name)
+	}
+	dir := filepath.Dir(cc.Path)
+	dest := filepath.ToSlash(filepath.Join(dir, name+filepath.Ext(cc.Path)))
+	key := ManifestPath(dir)
+	root.Lock(key)
+	defer root.Unlock(key)
+	m, err := ReadManifest(root, dir)
+	if err != nil {
+		return cc, err
+	}
+	if root.Exists(dest) || m.Files[filepath.Base(dest)].ID != "" {
+		return cc, os.ErrExist
+	}
+	if m.Files[filepath.Base(cc.Path)].ID != id {
+		return cc, fmt.Errorf("content changed on disk")
+	}
+	if err := root.Rename(cc.Path, dest); err != nil {
+		return cc, err
+	}
+	delete(m.Files, filepath.Base(cc.Path))
+	m.Files[filepath.Base(dest)] = cc.Config
+	if err := WriteManifest(root, dir, m); err != nil {
+		return cc, errors.Join(err, root.Rename(dest, cc.Path))
+	}
+	cc.Path = dest
+	cc.Config.Name = name
+	c.IndexCachedContent(cc)
+	return cc, nil
+}
+
+func validFilter(filter string) bool {
+	return filter == "" || filter == "Linear" || filter == "Nearest"
+}

@@ -199,8 +199,7 @@ func (win *ShaderDesigner) materialSave(e *document.Element) {
 		return
 	}
 	if win.material.id != "" {
-		err = win.ed.ProjectFileSystem().WriteFile(filepath.Join(project_file_system.ContentFolder,
-			project_file_system.ContentMaterialFolder, win.material.id), res, os.ModePerm)
+		err = win.ed.Cache().WriteDocument(win.ed.ProjectFileSystem(), win.material.id, res)
 		if _, err := win.ed.Cache().Rename(win.material.id, win.material.name, win.ed.ProjectFileSystem()); err == nil {
 			win.ed.Events().OnContentRenamed.Execute(win.material.id)
 		}

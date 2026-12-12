@@ -23,20 +23,10 @@ type Vector struct{}
 // See the documentation for the interface [ContentCategory] to learn more about
 // the following functions
 
-func (Vector) Path() string       { return project_file_system.ContentVectorFolder }
 func (Vector) TypeName() string   { return "Vector" }
 func (Vector) ExtNames() []string { return []string{".svg"} }
 
 func (Vector) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error) {
 	defer tracing.NewRegion("Vector.Import").End()
 	return pathToTextData(src)
-}
-
-func (c Vector) Reimport(id string, cache *Cache, fs *project_file_system.FileSystem) (ProcessedImport, error) {
-	defer tracing.NewRegion("Vector.Reimport").End()
-	return reimportByNameMatching(c, id, cache, fs)
-}
-
-func (Vector) PostImportProcessing(proc ProcessedImport, res *ImportResult, fs *project_file_system.FileSystem, cache *Cache, linkedId string) error {
-	return nil
 }

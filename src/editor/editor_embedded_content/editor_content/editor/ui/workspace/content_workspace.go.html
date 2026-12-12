@@ -193,9 +193,13 @@
 				<input type="text" placeholder="Content search..." onchange="inputFilter" />
 				<div class="filterBtn" onclick="clickImport">
 					<img src="editor/textures/icons/plus.png" />
-					<span>Import content...</span>
+					<span>Add files...</span>
 				</div>
-				<div class="filterBtn" onclick="toggleListView">List view</div>
+				<div id="currentFolder" class="filterBtn" onclick="chooseFolder">Content</div>
+                <div class="filterBtn" onclick="parentFolder">Up one folder</div>
+                <div class="filterBtn" onclick="newFolder">New folder...</div>
+                <div class="filterBtn" onclick="folderSettings">Folder settings...</div>
+                <div class="filterBtn" onclick="toggleListView">List view</div>
 				{{range $name , $count :=  .Filters}}
 				<span class="filterBtn" data-type="{{$name}}" onclick="clickFilter">{{$name}}</span>
 				{{end}}
@@ -219,7 +223,8 @@
 				<div id="rightBody">
 					<div id="multiSelectNote">Multiple content selected!</div>
 					<input id="entryName" type="text" placeholder="Name..." onsubmit="submitName" />
-					<div class="centerText">Tags</div>
+					<div id="sourcePath">Source</div>
+                    <div class="centerText">Tags</div>
 					<div id="entryTags">
 						<div id="entryTagTemplate" class="entryTag">
 							<span>Tag...</span>
@@ -247,9 +252,9 @@
 		<div id="ftdePrompt">
 			<div id="ftdeArrow">&lt;</div>
 			<br />
-			<h1>Import some content</h1>
+			<h1>Add your first file</h1>
 			<p>
-				This is the content workspace, you can import content here by clicking on the "Import content..." button on the left.
+				Save files in your project’s Content folder or use “Add files...” to bring files into the selected folder.
 			</p>
 		</div>
 	</body>

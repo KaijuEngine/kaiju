@@ -9,17 +9,12 @@ package content_database
 import (
 	"path/filepath"
 	"testing"
-
-	"kaijuengine.com/editor/project/project_file_system"
 )
 
 func TestVectorCategoryRegistration(t *testing.T) {
 	cat, ok := CategoryFromTypeName("Vector")
 	if !ok {
 		t.Fatal("Vector category was not registered")
-	}
-	if got := cat.Path(); got != project_file_system.ContentVectorFolder {
-		t.Fatalf("Path() = %q, want %q", got, project_file_system.ContentVectorFolder)
 	}
 	if got := cat.ExtNames(); len(got) != 1 || got[0] != ".svg" {
 		t.Fatalf("ExtNames() = %v, want [.svg]", got)

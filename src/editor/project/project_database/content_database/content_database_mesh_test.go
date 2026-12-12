@@ -119,8 +119,8 @@ func TestMeshImportStoresGLBAndContentTextureURI(t *testing.T) {
 	if len(res) != 1 {
 		t.Fatalf("Import returned %d mesh variants, want 1", len(res))
 	}
-	if got := filepath.Ext(res[0].Id); got != ".glb" {
-		t.Fatalf("mesh content id extension = %q, want .glb", got)
+	if got := filepath.Ext(res[0].ContentPath().String()); got != ".glb" {
+		t.Fatalf("mesh product extension = %q, want .glb", got)
 	}
 	data, err := pfs.ReadFile(res[0].ContentPath().String())
 	if err != nil {
@@ -139,8 +139,8 @@ func TestMeshImportStoresGLBAndContentTextureURI(t *testing.T) {
 	if !ok {
 		t.Fatalf("GLB image did not contain a URI: %#v", img)
 	}
-	if !strings.HasPrefix(uri, "../texture/") || !strings.HasSuffix(uri, ".png") {
-		t.Fatalf("GLB texture URI = %q, want relative content texture path", uri)
+	if len(res[0].Dependencies) == 0 || uri != res[0].Dependencies[0].Id {
+		t.Fatalf("GLB texture URI = %q, want persistent texture ID", uri)
 	}
 	if _, hasBufferView := img["bufferView"]; hasBufferView {
 		t.Fatalf("GLB image should not embed texture bufferView: %#v", img)
@@ -165,8 +165,8 @@ func TestMeshImportMultiMeshStoresOneGLBWithSubmeshConfig(t *testing.T) {
 	if len(res) != 1 {
 		t.Fatalf("Import returned %d mesh variants, want 1", len(res))
 	}
-	if got := filepath.Ext(res[0].Id); got != ".glb" {
-		t.Fatalf("mesh content id extension = %q, want .glb", got)
+	if got := filepath.Ext(res[0].ContentPath().String()); got != ".glb" {
+		t.Fatalf("mesh product extension = %q, want .glb", got)
 	}
 	cc, err := cache.Read(res[0].Id)
 	if err != nil {
@@ -291,8 +291,8 @@ func TestMeshImportEmbeddedGLBTextureExtractsAndCompacts(t *testing.T) {
 	}
 	img := images[0].(map[string]any)
 	uri, ok := img["uri"].(string)
-	if !ok || !strings.HasPrefix(uri, "../texture/") || !strings.HasSuffix(uri, ".png") {
-		t.Fatalf("GLB texture URI = %#v, want relative content texture path", img["uri"])
+	if !ok || len(res[0].Dependencies) == 0 || uri != res[0].Dependencies[0].Id {
+		t.Fatalf("GLB texture URI = %#v, want persistent texture ID", img["uri"])
 	}
 	if _, hasBufferView := img["bufferView"]; hasBufferView {
 		t.Fatalf("GLB image should not embed texture bufferView: %#v", img)
@@ -521,18 +521,6 @@ func newEmptyMeshImportProjectFileSystem(t *testing.T, importDir string) (*proje
 		t.Fatalf("failed to create mock project filesystem: %v", err)
 	}
 	t.Cleanup(func() { pfs.Close() })
-	for _, dir := range []string{
-		filepath.Join(project_file_system.ContentFolder, project_file_system.ContentMeshFolder),
-		filepath.Join(project_file_system.ContentFolder, project_file_system.ContentTextureFolder),
-		filepath.Join(project_file_system.ContentFolder, project_file_system.ContentMaterialFolder),
-		filepath.Join(project_file_system.ContentConfigFolder, project_file_system.ContentMeshFolder),
-		filepath.Join(project_file_system.ContentConfigFolder, project_file_system.ContentTextureFolder),
-		filepath.Join(project_file_system.ContentConfigFolder, project_file_system.ContentMaterialFolder),
-	} {
-		if err = pfs.MkdirAll(dir, os.ModePerm); err != nil {
-			t.Fatalf("failed to create project database folder %q: %v", dir, err)
-		}
-	}
 	if err = pfs.Mkdir(importDir, os.ModePerm); err != nil {
 		t.Fatalf("failed to create import folder: %v", err)
 	}
@@ -546,18 +534,6 @@ func newTexturedMeshImportFileSystem(t *testing.T) (*project_file_system.FileSys
 		t.Fatalf("failed to create mock project filesystem: %v", err)
 	}
 	t.Cleanup(func() { pfs.Close() })
-	for _, dir := range []string{
-		filepath.Join(project_file_system.ContentFolder, project_file_system.ContentMeshFolder),
-		filepath.Join(project_file_system.ContentFolder, project_file_system.ContentTextureFolder),
-		filepath.Join(project_file_system.ContentFolder, project_file_system.ContentMaterialFolder),
-		filepath.Join(project_file_system.ContentConfigFolder, project_file_system.ContentMeshFolder),
-		filepath.Join(project_file_system.ContentConfigFolder, project_file_system.ContentTextureFolder),
-		filepath.Join(project_file_system.ContentConfigFolder, project_file_system.ContentMaterialFolder),
-	} {
-		if err = pfs.MkdirAll(dir, os.ModePerm); err != nil {
-			t.Fatalf("failed to create project database folder %q: %v", dir, err)
-		}
-	}
 	const importDir = "textured_mesh_import"
 	if err = pfs.Mkdir(importDir, os.ModePerm); err != nil {
 		t.Fatalf("failed to create import folder: %v", err)
@@ -1022,18 +998,6 @@ func newBenchmarkMeshImportFileSystem(tb testing.TB) (*project_file_system.FileS
 		tb.Fatalf("failed to create benchmark project filesystem: %v", err)
 	}
 	tb.Cleanup(func() { pfs.Close() })
-	for _, dir := range []string{
-		filepath.Join(project_file_system.ContentFolder, project_file_system.ContentMeshFolder),
-		filepath.Join(project_file_system.ContentFolder, project_file_system.ContentTextureFolder),
-		filepath.Join(project_file_system.ContentFolder, project_file_system.ContentMaterialFolder),
-		filepath.Join(project_file_system.ContentConfigFolder, project_file_system.ContentMeshFolder),
-		filepath.Join(project_file_system.ContentConfigFolder, project_file_system.ContentTextureFolder),
-		filepath.Join(project_file_system.ContentConfigFolder, project_file_system.ContentMaterialFolder),
-	} {
-		if err = pfs.MkdirAll(dir, os.ModePerm); err != nil {
-			tb.Fatalf("failed to create benchmark project database folder %q: %v", dir, err)
-		}
-	}
 	const importDir = "benchmark_mesh_import"
 	if err = pfs.Mkdir(importDir, os.ModePerm); err != nil {
 		tb.Fatalf("failed to create benchmark import folder: %v", err)

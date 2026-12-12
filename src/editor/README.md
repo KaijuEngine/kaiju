@@ -67,89 +67,32 @@ configuration, the "compression" of a texture, for example. The details panel
 will be positioned along the right of the window.
 
 ### Content workspace
-The content workspace allows developers to manage the various content in their
-game. It consists of a single large content search/preview area on the left of
-the screen, and a smaller details window on the right of the screen. The
-developer will be presented with a button to import new content on on the larger
-left panel of the screen. Content can also be deleted by selecting on the assets
-and clicking on the "Delete" button at the bottom of the details window. When
-selecting an asset, it's details will be shown to modify things like categories,
-tags, compression, etc.
+
+The [Content workspace guide](../../docs/editor/content/workspace.md) describes
+folder settings, recovery, and Go exports. The editor works directly with
+project-relative files under `Content/`. A directory's versioned
+`.kaiju.json` records its identity, defaults, and the IDs and settings of its
+immediate children. Tags accumulate down the tree. Files retain their IDs
+when their locations change.
 
 ## Content
-Assets will automatically be placed into folders matching their asset type. So,
-textures will go into textures, materials into materials, stages into stages,
-etc. Developers will not create sub-folders or deal with any assets directly
-on the file system. Instead, they can use categories and tags to create virtual
-folders that can be filtered/searched. This prevents assets from moving around
-and for the editor to keep track of the linkage of that asset location to it's
-references. Content should be sortable by import date to make it easier to find
-newly imported assets.
 
-Likewise, developers can not change the name of any of the asset files, they
-will have a GUID name assigned on import that should never be touched. Instead
-the asset can have a virtual name associated with it, stored the same way that
-category and tag assignments are. Upon import, the asset will take on a virtual
-name equal to the file name that was imported. Content will be imported into the
-`database/content` folder.
+Use `Cache.Read` with an ID or `Cache.Resolve` with an ID or Content path.
+`CachedContent.Path` is the original file. `ContentPath()` resolves the
+runtime payload, which may be a converted file under `.kaiju/`. Use
+`SaveDocument` and `WriteDocument` for editable documents. Never save
+authoring changes into a converted product.
 
-## Database
-There will be various information that needs to be stored about content and the
-developer's project. This information will be stored locally in text file
-formats (like .json) within the database folder. The content is the raw content
-that is used in the game and any referenced will be packaged with the game. The
-config is a mirror of content and will hold developer-set information about
-the content. The cache is a folder to store auxiliary data that could be in text
-or binary form, it is not to be commited to version control. 
+Discovery validates the folder tree before replacing the live index. It
+rebuilds processed content from sources, including virtual child textures.
+The local conversion index tracks importer version, platform, source hashes
+and companion inputs. Set `conversionVersion` when changing product formats.
+Keep the `.kaiju/` directory out of source control and templates.
 
-### Database - Content
-Content is the main player facing content for the game. It holds various assets
-like textures, meshes, fonts, music, ui and more. These assets can be either 
-text or binary. When a developer imports content it will be read, given a unique
-identifier, and then stored within this folder. At the same time a matching
-configuration file will be created and stored in the config folder holding
-the name, type, tags, and any other information about the asset.
-
-### Database - Content configuration
-Developer-assigned information like name, category, tags, etc. Will be stored
-into a compressed JSON file format with the same GUID as the target asset. This
-file will have the extension `.json` and reside in the `database/configuration`
-folder matching the `database/content` folder structure. These files are to be
-committed to version control as they can be used to build the database cache.
-
-### Database - Cache
-The cache is a special folder that holds auxiliary information about content. An
-example of this would be that when a mesh is imported, a BVH is created so that
-a triangle-pefect selection could happen for it in the editor. This BVH doesn't
-change other than in transformation, so it is generated and stored into the
-`database/cache/bvh` folder with a matching id of the mesh content.
-
-### Database - Folder layout
-- root
-	- database
-		- cache
-			- bvh
-		- config
-			- * (matches content structure)
-		- content
-			- audio
-				- music
-				- sound
-			- font
-			- mesh
-			- ui
-				- html
-				- css
-			- render
-				- material
-				- spv
-			- texture
-		- src
-			- font
-				- charset
-			- plugin (editor extensions)
-			- render
-				- shader (raw shader source code)
+Debug builds read a generated path index. Releases walk content references
+from stage and code roots and package reachable data by ID with path aliases.
+Project metadata, stock engine resources, and supporting shader and font
+inputs remain under `database/`.
 
 ## Project
 The "project" referrs to the game/application that the developer is using the

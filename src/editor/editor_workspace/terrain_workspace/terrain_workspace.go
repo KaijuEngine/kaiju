@@ -16,12 +16,9 @@ import (
 
 	"kaijuengine.com/editor/editor_overlay/content_selector"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
-	"kaijuengine.com/editor/editor_workspace_registry"
-	"kaijuengine.com/rendering/textures"
-
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
-
+	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
@@ -35,6 +32,7 @@ import (
 	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/textures"
 )
 
 const (
@@ -569,6 +567,19 @@ func (w *TerrainWorkspace) clickSave(*document.Element) {
 	cc, err := w.ed.Cache().Read(w.activeID)
 	if err != nil {
 		slog.Error("failed to locate terrain cache entry", "id", w.activeID, "error", err)
+		return
+	}
+	if cc.Product != "" {
+		// A height map cannot represent layers or painted weights. Make a
+		// separate editable terrain and leave the imported height map intact.
+		saved, err := content_database.SaveDocument(cc.Config.Name, "", data, content_database.Terrain{}, w.ed.ProjectFileSystem(), w.ed.Cache())
+		if err != nil {
+			slog.Error("saving editable terrain", "error", err)
+			return
+		}
+		w.activeID = saved.Id()
+		w.ed.Events().OnContentAdded.Execute([]string{saved.Id()})
+		w.setStatus("Saved editable terrain " + saved.Path)
 		return
 	}
 	mode := os.ModePerm

@@ -7,27 +7,20 @@
 package content_database
 
 import (
-	"io/fs"
-	"log/slog"
-	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 
-	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
-// Cache is an in-memory cache of all of the content in the project. It
-// keeps an internal lookup so that it's quick to look up cached information on
-// an asset by it's id. The structure is designed so that it keeps track of when
-// it is building internally atomically which is set when the [Build] function
-// is called. Removing items from the cache will cause a swap removal which
-// means that the ids inside of the lookup are not stable and change with
-// removals.
+// Cache resolves persistent Content IDs in the current project snapshot.
 type Cache struct {
+	folder          string
+	history         map[string]fingerprint
 	cache           []CachedContent
 	lookup          map[string]int
 	isBuilding      atomic.Bool
@@ -38,14 +31,31 @@ type Cache struct {
 // CachedContent is the content entry in the cache that is returned from lookups
 // and searches.
 type CachedContent struct {
-	// Path is the location in the file system for this cached configuration.
-	// You will typically want to use [content_database.ToContentPath] with this
-	// path to get the content's location in the content folder.
-	Path   string
-	Config ContentConfig
+	Path         string // Project-relative source. Never point this at a processed file.
+	Dependencies []string
+	Product      string // Empty for pass-through content.
+	Config       ContentConfig
+	Defaults     FolderDefaults
+	Virtual      bool
+	Missing      bool
 }
 
-func (cc CachedContent) ContentPath() string { return ToContentPath(cc.Path) }
+func (cc CachedContent) ContentPath() string {
+	if cc.Product != "" {
+		return cc.Product
+	}
+	return cc.Path
+}
+func (cc CachedContent) Id() string { return cc.Config.ID }
+func (cc CachedContent) Filter() string {
+	if cc.Config.Filter != "" {
+		return cc.Config.Filter
+	}
+	return cc.Defaults.Filter
+}
+func (cc CachedContent) HasTag(tag string) bool {
+	return cc.Config.Tags.Contains(tag) || cc.Defaults.Tags.Contains(tag)
+}
 
 // New will return a new instance of the cache database with it's members
 // pre-sized to an arbitrary amount to speed up initial loading
@@ -56,25 +66,17 @@ func New() Cache {
 	}
 }
 
-// CachedContent will read the id from the file name and return it as a string
-func (c *CachedContent) Id() string {
-	contentPath := ToContentPath(c.Path)
-	return filepath.Base(contentPath)
+// List snapshots the current index so a refresh cannot invalidate an iterator.
+func (c *Cache) List() []CachedContent {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
+	return slices.Clone(c.cache)
 }
 
-// List will return the internally held cached content slice.
-func (c *Cache) List() []CachedContent { return c.cache }
-
-// Read will try and locate the cached content data by id. This can fail if the
-// content is not in the cache, in which case the caller should call [Index] to
-// index the file. This can also fail if the cache is currently in the process
-// of being built, in which case the caller should wait until it's done
-// building and try again, or bind to the [OnBuildFinished] event.
+// Read uses the previous snapshot until a scan succeeds.
 func (c *Cache) Read(id string) (CachedContent, error) {
 	defer tracing.NewRegion("Cache.Read").End()
-	if c.isBuilding.Load() {
-		return CachedContent{}, ReadDuringBuildError{}
-	}
+
 	c.mutex.RLock()
 	defer c.mutex.RUnlock()
 	if idx, ok := c.lookup[id]; !ok {
@@ -84,24 +86,9 @@ func (c *Cache) Read(id string) (CachedContent, error) {
 	}
 }
 
-func (c *Cache) Rename(id, newName string, pfs *project_file_system.FileSystem) (CachedContent, error) {
-	cc, err := c.Read(id)
-	if err != nil {
-		return cc, err
-	}
-	if cc.Config.Name == newName {
-		return cc, CacheContentNameEqual
-	}
-	cc.Config.Name = newName
-	if err := WriteConfig(cc.Path, cc.Config, pfs); err != nil {
-		slog.Error("failed to update the content config file", "id", id, "error", err)
-		return cc, err
-	}
-	c.IndexCachedContent(cc)
-	return cc, nil
-}
-
 func (c *Cache) ListByType(typeName string) []CachedContent {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
 	defer tracing.NewRegion("Cache.ListByType").End()
 	out := []CachedContent{}
 	for i := range c.cache {
@@ -123,6 +110,8 @@ func (c *Cache) ReadLinked(id string) ([]CachedContent, error) {
 	if cc.Config.LinkedId == "" {
 		return []CachedContent{cc}, nil
 	}
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
 	linked := []CachedContent{}
 	for i := range c.cache {
 		if c.cache[i].Config.LinkedId == cc.Config.LinkedId {
@@ -136,11 +125,13 @@ func (c *Cache) ReadLinked(id string) ([]CachedContent, error) {
 // is an OR comparison so that any content that has at least one of the tags
 // will be selected by the filter.
 func (c *Cache) TagFilter(tags []string) []CachedContent {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
 	defer tracing.NewRegion("Cache.TagFilter").End()
 	out := []CachedContent{}
 	for i := range c.cache {
 		for j := range tags {
-			if c.cache[i].Config.Tags.Contains(tags[j]) {
+			if c.cache[i].HasTag(tags[j]) {
 				out = append(out, c.cache[i])
 			}
 		}
@@ -152,6 +143,8 @@ func (c *Cache) TagFilter(tags []string) []CachedContent {
 // This is an OR comparison so that any content that has at least one of the
 // types will be selected by the filter.
 func (c *Cache) TypeFilter(types []string) []CachedContent {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
 	defer tracing.NewRegion("Cache.TypeFilter").End()
 	out := []CachedContent{}
 	for i := range c.cache {
@@ -169,11 +162,13 @@ func (c *Cache) TypeFilter(types []string) []CachedContent {
 // is the developer-given name of the content. This is an exact match on part or
 // all of the name (case-insensitive), fuzzy search may be introduced later.
 func (c *Cache) Search(query string) []CachedContent {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
 	defer tracing.NewRegion("Cache.Search").End()
 	out := []CachedContent{}
 	q := strings.ToLower(query)
 	for i := range c.cache {
-		p := strings.ToLower(c.cache[i].Config.Name)
+		p := strings.ToLower(c.cache[i].Config.Name + " " + c.cache[i].Path)
 		if strings.Contains(p, q) {
 			out = append(out, c.cache[i])
 		}
@@ -182,12 +177,14 @@ func (c *Cache) Search(query string) []CachedContent {
 }
 
 func (c *Cache) SearchSources(typeName, src string) []CachedContent {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
 	defer tracing.NewRegion("Cache.SearchSources").End()
 	out := []CachedContent{}
-	q := strings.ToLower(src)
+	q := src
 	for i := range c.cache {
 		if c.cache[i].Config.Type == typeName {
-			p := strings.ToLower(c.cache[i].Config.SrcPath)
+			p := c.cache[i].Path
 			if p == q {
 				out = append(out, c.cache[i])
 			}
@@ -196,87 +193,12 @@ func (c *Cache) SearchSources(typeName, src string) []CachedContent {
 	return out
 }
 
-// Build will run through the project's file system config folder and scan all
-// of the content configurations in the folder and load them into memory as part
-// of the cache. While the build is running, searches and filters will work,
-// but [Read] will not (due to it's mapping nature). You can use
-// [OnBuildFinished] to know when the build has completed.
-func (c *Cache) Build(pfs *project_file_system.FileSystem) error {
-	defer tracing.NewRegion("Cache.Build").End()
-	c.isBuilding.Store(true)
-	c.mutex.Lock()
-	if cap(c.cache) == 0 {
-		c.cache = make([]CachedContent, 0, 1024)
-		c.lookup = make(map[string]int, 1024)
-	} else {
-		c.cache = klib.WipeSlice(c.cache)
-		clear(c.lookup)
-	}
-	c.mutex.Unlock()
-	root := pfs.FullPath(project_file_system.ContentConfigFolder)
-	err := filepath.Walk(root, func(path string, info fs.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.IsDir() {
-			return nil
-		}
-		base := filepath.Base(info.Name())
-		// Skip hidden / OS-droppings files (.DS_Store, ._*, .Trashes,
-		// .Spotlight-V100, .gitignore, ...). They are never content
-		// configs and the upgrade-rename in ReadConfig would otherwise
-		// permanently append ".json" to them and trap the project on
-		// every subsequent open (recovered from 2026-05-26 .DS_Store
-		// lockout).
-		if strings.HasPrefix(base, ".") {
-			return nil
-		}
-		// Only .json files are content configs. Stray scratch / backup
-		// files ("notes.txt", "scratch.bak") are silently ignored so a
-		// single dropped file can not abort the entire project open.
-		if filepath.Ext(base) != ".json" {
-			return nil
-		}
-		p := filepath.Join(project_file_system.ContentConfigFolder, strings.TrimPrefix(path, root))
-		if err := c.Index(p, pfs); err != nil {
-			// Per-file decode errors warn + continue so a single
-			// corrupt config can not lock the user out of the
-			// project. The path surfaces in the log so the next
-			// "blocked at startup" mystery is a one-line diagnosis.
-			slog.Warn("cache build: skipping unreadable config",
-				"path", p,
-				"error", err)
-			return nil
-		}
-		return nil
-	})
-	c.isBuilding.Store(false)
-	c.OnBuildFinished.Execute()
-	return err
-}
-
-// Index will insert the given content configuration into the cache. If the
-// cache already contains the id for the path, then the cache will replace it's
-// currently held values with the new values. This should be called when
-// building the cache, importing new content to the project, or when the
-// developer changes settings for content that alters the configuration.
-func (c *Cache) Index(path string, pfs *project_file_system.FileSystem) error {
-	defer tracing.NewRegion("Cache.Index").End()
-	cfg, err := ReadConfig(path, pfs)
-	if err != nil {
-		return err
-	}
-	cc := CachedContent{
-		Path:   path,
-		Config: cfg,
-	}
-	c.IndexCachedContent(cc)
-	return nil
-}
-
 func (c *Cache) IndexCachedContent(cc CachedContent) {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
+	if c.lookup == nil {
+		c.lookup = make(map[string]int)
+	}
 	if idx, ok := c.lookup[cc.Id()]; ok {
 		c.cache[idx] = cc
 	} else {
@@ -320,7 +242,7 @@ func (c *Cache) Snapshot() ([]CachedContent, error) {
 }
 
 // CommitGuid publishes an already completed disk change under one lock.
-func (c *Cache) CommitGuid(from, newConfigPath string) error {
+func (c *Cache) CommitGuid(from, to string) error {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 	if c.isBuilding.Load() {
@@ -331,13 +253,12 @@ func (c *Cache) CommitGuid(from, newConfigPath string) error {
 		return NotInCacheError{Id: from}
 	}
 	cc := &c.cache[idx]
-	next := CachedContent{Path: newConfigPath}
-	to := next.Id()
+
 	if _, ok := c.lookup[to]; ok {
 		return DuplicateIdError{Id: to}
 	}
 	delete(c.lookup, from)
-	cc.Path = newConfigPath
+	cc.Config.ID = to
 	c.lookup[to] = idx
 	for i := range c.cache {
 		if c.cache[i].Config.LinkedId == from {

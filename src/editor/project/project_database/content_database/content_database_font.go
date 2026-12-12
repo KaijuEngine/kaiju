@@ -23,12 +23,10 @@ func init() { addCategory(Font{}) }
 // MSDF text shader. This file is a composition or character positional data and
 // an image/texture.
 type Font struct{}
-type FontConfig struct{}
 
 // See the documentation for the interface [ContentCategory] to learn more about
 // the following functions
 
-func (Font) Path() string       { return project_file_system.ContentFontFolder }
 func (Font) TypeName() string   { return "Font" }
 func (Font) ExtNames() []string { return []string{".ttf"} }
 
@@ -49,7 +47,7 @@ func (Font) Import(src string, fs *project_file_system.FileSystem) (ProcessedImp
 			continue
 		}
 		found = true
-		kf, err := font_to_msdf.ProcessTTF(src, fs.FullPath(dir[i].Name()))
+		kf, err := font_to_msdf.ProcessTTF(src, fs.FullPath(filepath.Join(project_file_system.SrcCharsetFolder, dir[i].Name())))
 		if err != nil {
 			return p, err
 		}
@@ -66,13 +64,4 @@ func (Font) Import(src string, fs *project_file_system.FileSystem) (ProcessedImp
 		return p, FontCharsetFilesMissingError{project_file_system.SrcCharsetFolder}
 	}
 	return p, nil
-}
-
-func (c Font) Reimport(id string, cache *Cache, fs *project_file_system.FileSystem) (ProcessedImport, error) {
-	defer tracing.NewRegion("Font.Reimport").End()
-	return reimportByNameMatching(c, id, cache, fs)
-}
-
-func (Font) PostImportProcessing(proc ProcessedImport, res *ImportResult, fs *project_file_system.FileSystem, cache *Cache, linkedId string) error {
-	return nil
 }

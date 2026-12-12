@@ -21,20 +21,10 @@ type Stage struct{}
 // See the documentation for the interface [ContentCategory] to learn more about
 // the following functions
 
-func (Stage) Path() string       { return project_file_system.ContentStageFolder }
 func (Stage) TypeName() string   { return "Stage" }
 func (Stage) ExtNames() []string { return []string{".stage"} }
 
 func (Stage) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error) {
 	defer tracing.NewRegion("Stage.Import").End()
 	return pathToTextData(src)
-}
-
-func (c Stage) Reimport(id string, cache *Cache, fs *project_file_system.FileSystem) (ProcessedImport, error) {
-	defer tracing.NewRegion("Stage.Import").End()
-	return reimportByNameMatching(c, id, cache, fs)
-}
-
-func (Stage) PostImportProcessing(proc ProcessedImport, res *ImportResult, fs *project_file_system.FileSystem, cache *Cache, linkedId string) error {
-	return nil
 }

@@ -100,6 +100,12 @@ func (cui *WorkspaceContentUI) setup(w *StageWorkspace, edEvts *editor_events.Ed
 	cui.tooltip.Init(&w.UiMan, w.ed.Cache())
 	edEvts.OnContentAdded.Add(cui.addContent)
 	edEvts.OnContentRemoved.Add(cui.removeContent)
+	edEvts.OnContentRefreshed.Add(func(ids []string) {
+		if len(ids) > 0 {
+			cui.removeContent(ids)
+			cui.addContentBatch(ids)
+		}
+	})
 	edEvts.OnContentRenamed.Add(cui.renameContent)
 	edEvts.OnContentPreviewGenerated.Add(cui.contentPreviewGenerated)
 	edEvts.OnNewTagAdded.Add(cui.handleNewFilterTag)
@@ -142,7 +148,9 @@ func (cui *WorkspaceContentUI) addContentBatch(ids []string) {
 				slog.Error("failed to read the cached content", "id", ids[i], "error", err)
 				continue
 			}
-			ccAll = append(ccAll, cc)
+			if !cc.Missing {
+				ccAll = append(ccAll, cc)
+			}
 		}
 	}
 	cpys := cui.doc.DuplicateElementRepeatWithoutApplyStyles(cui.entryTemplate, len(ccAll))

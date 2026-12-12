@@ -9,7 +9,6 @@ import (
 
 	"kaijuengine.com/editor/editor_workspace/content_workspace"
 	"kaijuengine.com/editor/project/project_database/content_database"
-	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
@@ -52,8 +51,8 @@ func testAssetHover(host *engine.Host, workspace string) {
 	for i, name := range []string{"Generator", "Portable generator propeller"} {
 		entry := entries[i]
 		cache.IndexCachedContent(content_database.CachedContent{
-			Path:   project_file_system.HtmlPath(name).ToConfigPath().String(),
-			Config: content_database.ContentConfig{Name: name, Type: "Mesh"},
+			Path:   "Content/" + name + ".html",
+			Config: content_database.ContentConfig{ID: name, Name: name, Type: "Mesh"},
 		})
 		doc.SetElementIdWithoutApplyStyles(entry, name)
 		entry.Children[1].InnerLabel().SetText(name)

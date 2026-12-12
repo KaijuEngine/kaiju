@@ -8,74 +8,28 @@ package content_database
 
 import (
 	"encoding/json"
-	"fmt"
-	"io"
 	"log/slog"
-	"path/filepath"
+	"slices"
 	"strings"
 
-	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
-// ContentConfig is a composition of all possible configs, identified by their
-// matching field name. It also contains some generic developer-facing
-// properties.
-//
-// The reason that an interface is not used is so that the serialization and
-// usage of the various metadata types is simpler to work with, at the cost of
-// some extra memory usage per instance.
+// ContentConfig contains persistent metadata and the display fields derived
+// from the source path. The latter never need to be synchronized on disk.
 type ContentConfig struct {
-	// Tags is a list of strings used in the editor to group similar
-	// things together. This removes the need for the developer to manage their
-	// own folder structure and allows them to control content without
-	// physically moving things around.
-	Tags klib.Set[string] `json:",omitempty"`
+	ID   string           `json:"id"`
+	Tags klib.Set[string] `json:"tags,omitempty"`
+	Name string           `json:"-"`
+	Type string           `json:"-"`
 
-	// Name is a developer-facing friendly name for the content. This is often
-	// set to the same name as the asset that was imported. The developer can
-	// change it's name at a later time as needed though.
-	Name string
+	LinkedId string `json:"group,omitempty"`
+	Export   string `json:"export,omitempty"`
+	Variant  string `json:"variant,omitempty"`
+	Filter   string `json:"filter,omitempty"`
 
-	// Type is the type of asset this content is. This will always match
-	// ContentCategory.TypeName() and can not be changed by the developer.
-	Type string
-
-	// SrcPath is the path to the file that was used to import this content. If
-	// the path is within the project folder, then a relative path will be used.
-	// If the path is outside of the project folder, an absolute path will be
-	// used. This path is not guarenteed to exist, as the developer may have
-	// moved or deleted the file.
-	SrcPath string
-
-	// SrcName is the name given to this content when it was imported by the
-	// source file. This name is not allowed to be changed, it is mainly used
-	// for re-importing content.
-	SrcName string
-
-	// LinkedId will contain a unique identifier across all content that was
-	// linked to a single file import. This field will be empty if there is no
-	// other linked content to this one. All content that is linked together
-	// will have the same LinkedId.
-	LinkedId string `json:",omitempty"`
-
-	// Documentation for each of the fields below can be read by going to the
-	// definition of the type directly. As more categories of content are added
-	// in the future, they should be added to the list below. Feel free to keep
-	// them in alphabetical order, the sorting of these fields do not matter.
-	//
-	// Using a pointer on these to reduce JSON serialization and size in memory.
-	// If the category doesn't have anything for configuration, it should be
-	// removed from this list.
-
-	Font     *FontConfig     `json:",omitempty"`
-	Material *MaterialConfig `json:",omitempty"`
-	Mesh     *MeshConfig     `json:",omitempty"`
-	Music    *MusicConfig    `json:",omitempty"`
-	Sound    *SoundConfig    `json:",omitempty"`
-	Terrain  *TerrainConfig  `json:",omitempty"`
-	Texture  *TextureConfig  `json:",omitempty"`
+	Mesh *MeshConfig `json:"mesh,omitempty"`
 }
 
 // NameLower is an auxiliary function that simply returns a lowercase version
@@ -119,95 +73,22 @@ func (c *ContentConfig) RemoveTag(tag string) bool {
 	return false
 }
 
-// ToContentPath is an auxiliary function to simplify getting the matching
-// content path relative to the project file system.
-func ToContentPath(configPath string) string {
-	defer tracing.NewRegion("content_database.ToContentPath").End()
-	cfgPath := project_file_system.AsConfigPath(configPath)
-	if strings.HasPrefix(cfgPath.String(), project_file_system.ContentConfigFolder) {
-		return cfgPath.ToContentPath().String()
-	}
-	slog.Error("the supplied content config is not valid", "path", configPath)
-	return ""
+// klib.Set iterates a map. Sort tags so saving one file doesn't reshuffle
+// unrelated entries in the same versioned manifest.
+func (cfg ContentConfig) MarshalJSON() ([]byte, error) {
+	type fields ContentConfig
+	tags := cfg.Tags.ToSlice()
+	slices.Sort(tags)
+	return json.Marshal(struct {
+		fields
+		Tags []string `json:"tags,omitempty"`
+	}{fields(cfg), tags})
 }
-
-// WriteConfig is used to write a config file to the project file system. This
-// is primarily used by the cache database, but could be used for other needs
-// to extend the editor.
-func WriteConfig(path string, cfg ContentConfig, fs *project_file_system.FileSystem) error {
-	defer tracing.NewRegion("content_database.WriteConfig").End()
-	path = filepath.ToSlash(path)
-	if strings.HasPrefix(path, project_file_system.ContentFolder) {
-		path = strings.Replace(path, project_file_system.ContentFolder,
-			project_file_system.ContentConfigFolder, 1)
-	}
-	f, err := fs.Create(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	return json.NewEncoder(f).Encode(&cfg)
-}
-
-// ReadConfig is used to read a config file from the project file system. This
-// is primarily used by the cache database, but could be used for other needs
-// to extend the editor.
-func ReadConfig(path string, fs *project_file_system.FileSystem) (ContentConfig, error) {
-	defer tracing.NewRegion("content_database.ReadConfig").End()
-	cfg := ContentConfig{}
-	cfgPath := project_file_system.AsConfigPath(path).String()
-	// TODO:  This upgrade code should be removed at some point
-	// Try and upgrade the config file path, it might still be using
-	// the old configuration file path.
-	if fs.Exists(cfgPath) && !strings.HasSuffix(cfgPath, ".json") {
-		// The upgrade-rename is a destructive, irreversible operation
-		// (the file is permanently renamed; there is no in-engine
-		// undo path). Guard it: (a) refuse hidden / OS-droppings
-		// basenames, and (b) peek the first byte and only rename
-		// when the file actually starts with the JSON object opener
-		// '{'. Without these guards macOS Finder droppings get
-		// permanently renamed to .DS_Store.json the first time a
-		// project is opened, and every subsequent open then crashes
-		// trying to decode the binary Bud1 contents as JSON
-		// (recovered from 2026-05-26 .DS_Store lockout).
-		if !looksLikeUpgradableConfig(fs, cfgPath) {
-			return cfg, fmt.Errorf("skip non-config file: %s", cfgPath)
-		}
-		newName := cfgPath + ".json"
-		if err := fs.Rename(cfgPath, newName); err != nil {
-			return cfg, err
-		}
-		cfgPath = newName
-	}
-	f, err := fs.Open(cfgPath)
-	if err != nil {
-		return cfg, err
-	}
-	defer f.Close()
-	err = json.NewDecoder(f).Decode(&cfg)
-	return cfg, err
-}
-
-// looksLikeUpgradableConfig returns true when the file at cfgPath is safe
-// to feed into the upgrade-rename path (cfgPath -> cfgPath + ".json"). It
-// rejects hidden / OS-droppings basenames outright and otherwise peeks the
-// first byte: only files starting with the JSON object opener '{' qualify.
-//
-// Best-effort: if the peek itself fails (file vanished between Exists()
-// and Open(), permission denied, empty file, ...) we treat the file as
-// not upgradable and let the caller surface the error.
-func looksLikeUpgradableConfig(fs *project_file_system.FileSystem, cfgPath string) bool {
-	if strings.HasPrefix(filepath.Base(cfgPath), ".") {
-		return false
-	}
-	f, err := fs.Open(cfgPath)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	var head [1]byte
-	if _, err := io.ReadFull(f, head[:]); err != nil {
-		return false
-	}
-	return head[0] == '{'
+func (d FolderDefaults) MarshalJSON() ([]byte, error) {
+	tags := d.Tags.ToSlice()
+	slices.Sort(tags)
+	return json.Marshal(struct {
+		Tags   []string `json:"tags,omitempty"`
+		Filter string   `json:"filter,omitempty"`
+	}{tags, d.Filter})
 }

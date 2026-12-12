@@ -7,8 +7,6 @@
 package editor_embedded_content
 
 import (
-	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -35,46 +33,27 @@ func (e *EditorContent) SetProjectContentIndex(contents []content_database.Cache
 	defer tracing.NewRegion("EditorContent.SetProjectContentIndex").End()
 	index := make(map[string]string, len(contents))
 	for i := range contents {
-		index[contents[i].Id()] = filepath.ToSlash(contents[i].ContentPath())
+		if !contents[i].Missing {
+			index[contents[i].Id()] = contents[i].ContentPath()
+			if filter := contents[i].Filter(); filter != "" {
+				for _, key := range []string{contents[i].Id(), contents[i].Path, strings.TrimPrefix(contents[i].Path, "Content/")} {
+					index["#filter/"+key] = filter
+				}
+			}
+			if !contents[i].Virtual {
+				index[contents[i].Path] = contents[i].ContentPath()
+				index[strings.TrimPrefix(contents[i].Path, "Content/")] = contents[i].ContentPath()
+			}
+		}
 	}
 	e.indexMutex.Lock()
 	e.contentIndex = index
 	e.indexMutex.Unlock()
 }
 
-func (e *EditorContent) IndexProjectContent(content content_database.CachedContent) {
-	defer tracing.NewRegion("EditorContent.IndexProjectContent").End()
-	e.indexMutex.Lock()
-	defer e.indexMutex.Unlock()
-	if e.contentIndex == nil {
-		e.contentIndex = make(map[string]string)
-	}
-	e.contentIndex[content.Id()] = filepath.ToSlash(content.ContentPath())
-}
-
-func (e *EditorContent) IndexProjectContentIDs(cache *content_database.Cache, ids []string) {
-	defer tracing.NewRegion("EditorContent.IndexProjectContentIDs").End()
-	if cache == nil || len(ids) == 0 {
-		return
-	}
-	for i := range ids {
-		content, err := cache.Read(ids[i])
-		if err == nil {
-			e.IndexProjectContent(content)
-		}
-	}
-}
-
-func (e *EditorContent) RemoveProjectContentIDs(ids []string) {
-	defer tracing.NewRegion("EditorContent.RemoveProjectContentIDs").End()
-	if len(ids) == 0 {
-		return
-	}
-	e.indexMutex.Lock()
-	defer e.indexMutex.Unlock()
-	for i := range ids {
-		delete(e.contentIndex, ids[i])
-	}
+func (e *EditorContent) ContentFilter(key string) string {
+	filter, _ := e.indexedProjectContentPath("#filter/" + filepath.ToSlash(key))
+	return filter
 }
 
 func toEmbedPath(key string) string {
@@ -128,37 +107,17 @@ func (e *EditorContent) indexedProjectContentPath(key string) (string, bool) {
 	return path, ok
 }
 
-func (e *EditorContent) findFile(key string) string {
-	finalPath := ""
-	filepath.Walk(e.Pfs.FullPath(project_file_system.ContentFolder), func(path string, info fs.FileInfo, err error) error {
-		if finalPath != "" {
-			return nil
-		}
-		if info.Name() == key {
-			finalPath = path
-		}
-		return nil
-	})
-	return finalPath
-}
-
 func (e *EditorContent) Read(key string) ([]byte, error) {
 	defer tracing.NewRegion("EditorContent.Read: " + key).End()
 	if filepath.IsAbs(key) {
 		return filesystem.ReadFile(key)
 	}
 	if e.Pfs != nil {
-		if path, ok := e.indexedProjectContentPath(key); ok {
+		if path, ok := e.indexedProjectContentPath(filepath.ToSlash(key)); ok && !strings.HasPrefix(key, "#filter/") {
 			return e.Pfs.ReadFile(path)
 		}
 	}
-	b, err := project_file_system.EngineFS.ReadFile(toEmbedPath(key))
-	if err != nil && e.Pfs != nil {
-		if path := e.findFile(key); path != "" {
-			return os.ReadFile(path)
-		}
-	}
-	return b, err
+	return project_file_system.EngineFS.ReadFile(toEmbedPath(key))
 }
 
 func (e *EditorContent) ReadText(key string) (string, error) {
@@ -176,15 +135,13 @@ func (e *EditorContent) Exists(key string) bool {
 		return filesystem.FileExists(key)
 	}
 	if e.Pfs != nil {
-		if path, ok := e.indexedProjectContentPath(key); ok {
+		if path, ok := e.indexedProjectContentPath(filepath.ToSlash(key)); ok && !strings.HasPrefix(key, "#filter/") {
 			return e.Pfs.FileExists(path)
 		}
 	}
 	f, err := project_file_system.EngineFS.Open(toEmbedPath(key))
 	if err != nil {
-		if e.Pfs != nil {
-			return e.findFile(key) != ""
-		}
+
 		return false
 	}
 	f.Close()

@@ -9,7 +9,6 @@ package project
 import (
 	"encoding/json"
 
-	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/platform/profiler/tracing"
 )
@@ -20,7 +19,7 @@ func (p *Project) ReadEntityTemplate(id string) (stages.EntityDescription, error
 	if err != nil {
 		return stages.EntityDescription{}, err
 	}
-	f, err := p.fileSystem.Open(content_database.ToContentPath(cc.Path))
+	f, err := p.fileSystem.Open(cc.ContentPath())
 	if err != nil {
 		return stages.EntityDescription{}, err
 	}

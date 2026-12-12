@@ -21,9 +21,8 @@ func TestEditorContentReadsProjectContentByIndexedId(t *testing.T) {
 	}
 	defer pfs.Close()
 	const id = "texture-id"
-	const cfgPath = "database/config/texture/" + id + ".json"
-	const contentPath = "database/content/texture/" + id
-	if err := pfs.MkdirAll("database/content/texture", os.ModePerm); err != nil {
+	const contentPath = "Content/texture/" + id
+	if err := pfs.MkdirAll("Content/texture", os.ModePerm); err != nil {
 		t.Fatal(err)
 	}
 	if err := pfs.WriteFile(contentPath, []byte("indexed texture"), os.ModePerm); err != nil {
@@ -31,9 +30,9 @@ func TestEditorContentReadsProjectContentByIndexedId(t *testing.T) {
 	}
 	db := &EditorContent{Pfs: &pfs}
 	db.SetProjectContentIndex([]content_database.CachedContent{{
-		Path: cfgPath,
+		Path: contentPath,
 		Config: content_database.ContentConfig{
-			Type: content_database.Texture{}.TypeName(),
+			ID: id, Type: content_database.Texture{}.TypeName(),
 		},
 	}})
 

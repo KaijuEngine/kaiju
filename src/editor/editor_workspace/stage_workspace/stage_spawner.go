@@ -400,7 +400,7 @@ func (w *StageWorkspace) spawnTexture(cc *content_database.CachedContent, point 
 		slog.Error("failed to find the basic material", "error", err)
 		return
 	}
-	path := content_database.ToContentPath(cc.Path)
+	path := cc.ContentPath()
 	data, err := w.ed.ProjectFileSystem().ReadFile(path)
 	if err != nil {
 		slog.Error("error reading the image file", "path", path)
@@ -525,7 +525,7 @@ func (w *StageWorkspace) spawnSubmesh(cc *content_database.CachedContent, key st
 }
 
 func (w *StageWorkspace) readMeshSet(cc *content_database.CachedContent) (kaiju_mesh.KaijuMeshSet, string, bool) {
-	path := content_database.ToContentPath(cc.Path)
+	path := cc.ContentPath()
 	data, err := w.ed.ProjectFileSystem().ReadFile(path)
 	if err != nil {
 		slog.Error("error reading the mesh file", "path", path)

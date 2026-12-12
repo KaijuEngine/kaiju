@@ -25,12 +25,10 @@ func init() { addCategory(Terrain{}) }
 // Terrain is a [ContentCategory] represented by a ".terrain" asset. The
 // stored asset keeps JSON metadata with compact 16-bit normalized height data.
 type Terrain struct{}
-type TerrainConfig struct{}
 
 // See the documentation for the interface [ContentCategory] to learn more about
 // the following functions
 
-func (Terrain) Path() string       { return project_file_system.ContentTerrainFolder }
 func (Terrain) TypeName() string   { return "Terrain" }
 func (Terrain) ExtNames() []string { return []string{".terrain", ".raw", ".r16"} }
 
@@ -74,13 +72,4 @@ func (Terrain) Import(src string, _ *project_file_system.FileSystem) (ProcessedI
 	return ProcessedImport{Variants: []ImportVariant{
 		{Name: fileNameNoExt(src), Data: data},
 	}}, nil
-}
-
-func (c Terrain) Reimport(id string, cache *Cache, fs *project_file_system.FileSystem) (ProcessedImport, error) {
-	defer tracing.NewRegion("Terrain.Reimport").End()
-	return reimportByNameMatching(c, id, cache, fs)
-}
-
-func (Terrain) PostImportProcessing(proc ProcessedImport, res *ImportResult, fs *project_file_system.FileSystem, cache *Cache, linkedId string) error {
-	return nil
 }

@@ -7,6 +7,7 @@
 package assets
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -18,6 +19,7 @@ import (
 type ArchiveDatabase struct {
 	archive     *content_archive.Archive
 	archivePath string
+	paths       map[string]string
 	key         []byte
 }
 
@@ -28,7 +30,14 @@ func NewArchiveDatabase(archive string, key []byte) (Database, error) {
 		return &ArchiveDatabase{archivePath: archive, key: key}, nil
 	default:
 		ar, err := content_archive.OpenArchiveFile(archive, key)
-		return &ArchiveDatabase{archive: ar}, err
+		if err != nil {
+			return nil, err
+		}
+		a := &ArchiveDatabase{archive: ar}
+		if err := a.loadPaths(); err != nil {
+			return nil, err
+		}
+		return a, nil
 	}
 }
 
@@ -42,10 +51,11 @@ func (a *ArchiveDatabase) PostWindowCreate(windowHandle PostWindowCreateHandle) 
 		}
 		a.archive, err = content_archive.OpenArchiveFromBytes(data, a.key)
 		a.archivePath = ""
-		a.key = []byte{}
+		a.key = nil
 		if err != nil {
 			return err
 		}
+		return a.loadPaths()
 	}
 	return nil
 }
@@ -65,6 +75,9 @@ func (a *ArchiveDatabase) Read(key string) ([]byte, error) {
 	if filepath.IsAbs(key) {
 		return os.ReadFile(key[1:])
 	}
+	if id := a.paths[filepath.ToSlash(key)]; id != "" {
+		key = id
+	}
 	return a.archive.Read(key)
 }
 
@@ -72,6 +85,9 @@ func (a *ArchiveDatabase) Exists(key string) bool {
 	defer tracing.NewRegion("ArchiveDatabase.Exists: " + key).End()
 	if filepath.IsAbs(key) {
 		return assetFileExists(key[1:])
+	}
+	if id := a.paths[filepath.ToSlash(key)]; id != "" {
+		key = id
 	}
 	return a.archive.Exists(key)
 }
@@ -81,4 +97,22 @@ func (a *ArchiveDatabase) Close() {}
 func assetFileExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
+}
+
+func (a *ArchiveDatabase) loadPaths() error {
+	if !a.archive.Exists(".content-paths") {
+		return nil
+	}
+	raw, err := a.archive.Read(".content-paths")
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, &a.paths)
+}
+
+func (a *ArchiveDatabase) ContentFilter(key string) string {
+	if id := a.paths[filepath.ToSlash(key)]; id != "" {
+		key = id
+	}
+	return a.paths["#filter/"+key]
 }

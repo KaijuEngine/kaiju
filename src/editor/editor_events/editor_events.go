@@ -12,6 +12,7 @@ import (
 )
 
 type EditorEvents struct {
+	OnContentRefreshed events.EventWithArg[[]string]
 	// OnContentGuidChanged is emitted once after the project commits a new ID.
 	OnContentGuidChanged events.EventWithArg[project.ContentGuidChange]
 

@@ -46,17 +46,17 @@ func guidAsset(t *testing.T, p *Project, kind, id, body, linked string) string {
 	if !ok {
 		t.Fatal(kind)
 	}
-	path := pfs.AsContentPath(filepath.Join(pfs.ContentFolder, cat.Path(), id))
-	cfg := path.ToConfigPath().String()
-	data, err := json.Marshal(db.ContentConfig{Name: id, Type: kind, LinkedId: linked, SrcPath: "original/" + id})
-	if err != nil {
-		t.Fatal(err)
+	filename := id
+	if filepath.Ext(filename) == "" {
+		filename += cat.ExtNames()[0]
 	}
+	path := pfs.AsContentPath(filepath.Join(pfs.ContentFolder, "Fixtures", filename))
 	guidWrite(t, p, path.String(), body)
-	guidWrite(t, p, cfg, string(data))
-	if err := p.cacheDatabase.Index(cfg, &p.fileSystem); err != nil {
+	cfg := db.ContentConfig{ID: id, Name: id, Type: kind, LinkedId: linked}
+	if err := db.WriteConfig(path.String(), cfg, p.FileSystem()); err != nil {
 		t.Fatal(err)
 	}
+	p.cacheDatabase.IndexCachedContent(db.CachedContent{Path: path.String(), Config: cfg})
 	return path.String()
 }
 
@@ -84,7 +84,7 @@ func TestGuidValidation(t *testing.T) {
 	p := guidProject(t)
 	old := guidAsset(t, p, "Texture", "old.png", "pixels", "")
 	guidAsset(t, p, "Texture", "second.png", "other", "")
-	guidWrite(t, p, "database/content/texture/orphan.png", "orphan")
+	guidAsset(t, p, "Texture", "orphan.png", "orphan", "")
 	for _, id := range []string{"second", "SECOND", "orphan", "OLD"} {
 		if err := p.ChangeContentGuid("old.png", id); err == nil {
 			t.Errorf("allowed collision %s", id)
@@ -136,8 +136,8 @@ func TestGuidOwnersAndReopen(t *testing.T) {
 			}
 		}
 	}
-	if p.fileSystem.Exists(orig) {
-		t.Fatal("old file remains")
+	if !p.fileSystem.Exists(orig) {
+		t.Fatal("changing an ID must preserve the authored filename")
 	}
 	for _, cache := range []*db.Cache{p.CacheDatabase(), new(db.Cache)} {
 		if cache != p.CacheDatabase() {
@@ -149,7 +149,7 @@ func TestGuidOwnersAndReopen(t *testing.T) {
 			t.Fatal("old cache entry remains")
 		}
 		cc, err := cache.Read(change.To)
-		if err != nil || cc.Id() != change.To || cc.Config.SrcPath != "original/orig.png" || guidRead(t, p, cc.ContentPath()) != "pixels" {
+		if err != nil || cc.Id() != change.To || cc.Path != orig || guidRead(t, p, cc.ContentPath()) != "pixels" {
 			t.Fatal(cc, err)
 		}
 		group, err := cache.ReadLinked(change.To)
@@ -187,7 +187,7 @@ func TestGuidStageAndReferences(t *testing.T) {
 	if saved != p.Settings || saved.EntryPointStage != "new_stage" || saved.EditorSettings.LatestOpenStage != "new_stage" {
 		t.Fatal(saved)
 	}
-	stage := guidRead(t, p, pfs.StagePath("new_stage").String())
+	stage := guidRead(t, p, p.cacheDatabase.SourcePath("new_stage"))
 	if !strings.Contains(stage, `"Id":"new_stage"`) || !strings.Contains(stage, `"Id":"main"`) || !strings.Contains(stage, "next.glb#mesh=A%20B") {
 		t.Fatal(stage)
 	}
