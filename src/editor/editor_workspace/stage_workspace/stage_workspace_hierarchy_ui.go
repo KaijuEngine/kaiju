@@ -205,8 +205,9 @@ func (hui *WorkspaceHierarchyUI) entityContextMenu(e *document.Element) {
 	}
 	options := []context_menu.ContextMenuOption{
 		{
-			Label: "Delete",
-			Call:  func() { hui.deleteContextEntity(entity) },
+			Label:       "Delete",
+			Destructive: true,
+			Call:        func() { hui.deleteContextEntity(entity) },
 		},
 		{
 			Label: "Align with view",

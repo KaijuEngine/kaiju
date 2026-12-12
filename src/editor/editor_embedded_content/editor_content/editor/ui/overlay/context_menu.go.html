@@ -6,25 +6,42 @@
 			body { z-index: 120; }
 			.overlay {
 				position: absolute;
-				width: 200px;
+				width: 212px;
 				max-width: 100vw;
 				max-height: 100vh;
 				overflow-y: auto;
-				background-color: #121212;
-				border: 2px solid #AAA;
+				padding: 5px;
+				background-color: #2B2927;
+				border: 1px solid #56514D;
+				border-radius: 8px;
 			}
 			.contextOption {
-				color: #AAA;
-				background-color: #121212;
 				width: 100%;
+				padding: 6px 10px;
+				border-radius: 5px;
+				font-size: 13px;
+				line-height: 18px;
+				overflow-wrap: anywhere;
+				color: #F4F4F5;
+				cursor: pointer;
 			}
-			.contextOption:hover { color: white; background-color: #575757; }
+			.contextOption:hover { background-color: #423E3A; color: white; }
+			.destructive { color: #FFAA99; }
+			.destructive:hover { background-color: #482B2B; color: #FFBCAF; }
+			.divider {
+				height: 1px;
+				margin: 4px 6px;
+				background-color: #484441;
+			}
 		</style>
 	</head>
 	<body>
 		<div id="window" class="overlay" onmiss="clickMiss">
+			{{$destructive := false}}
 			{{range $i, $v := .}}
-			<div class="contextOption" data-idx="{{$i}}" onclick="clickOption">{{$v}}</div>
+			{{if and $i (ne $destructive $v.Destructive)}}<div class="divider"></div>{{end}}
+			{{$destructive = $v.Destructive}}
+			<div class="contextOption{{if $v.Destructive}} destructive{{end}}" data-idx="{{$i}}" onclick="clickOption">{{$v.Label}}</div>
 			{{end}}
 		</div>
 	</body>

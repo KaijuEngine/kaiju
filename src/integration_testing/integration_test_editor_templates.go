@@ -51,7 +51,10 @@ func integrationTestEditorTemplates(host *engine.Host) {
 		index++
 		var fixture any = map[string]any{"Title": "Preview", "Description": "Preview text", "ConfirmText": "OK", "CancelText": "Cancel", "CameraMode": "Perspective", "X": 640, "Y": 360}
 		if path.Base(key) == "context_menu.go.html" {
-			fixture = []string{"Open", "Close"}
+			fixture = []struct {
+				Label       string
+				Destructive bool
+			}{{"Open", false}, {"Find references", false}, {"Delete all content with tag 'environment_textures'", true}}
 		}
 		doc, err := markup.DocumentFromHTMLAsset(man, strings.TrimPrefix(key, "ui/"), fixture, map[string]func(*document.Element){})
 		if err != nil || !doc.StandardsMode || len(doc.TopElements) == 0 {

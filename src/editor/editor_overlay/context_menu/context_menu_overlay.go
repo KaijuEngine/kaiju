@@ -46,8 +46,9 @@ type ContextMenu struct {
 }
 
 type ContextMenuOption struct {
-	Label string
-	Call  func()
+	Label       string
+	Destructive bool
+	Call        func()
 }
 
 func Show(host *engine.Host, options []ContextMenuOption, screenPos matrix.Vec2, onClose func()) (*ContextMenu, error) {
@@ -72,12 +73,8 @@ func Show(host *engine.Host, options []ContextMenuOption, screenPos matrix.Vec2,
 	}
 	o.uiMan.Init(host)
 	var err error
-	data := make([]string, len(options))
-	for i := range options {
-		data[i] = options[i].Label
-	}
 	o.doc, err = markup.DocumentFromHTMLAsset(&o.uiMan, "editor/ui/overlay/context_menu.go.html",
-		data, map[string]func(*document.Element){
+		options, map[string]func(*document.Element){
 			"clickMiss":   o.clickMiss,
 			"clickOption": o.clickOption,
 		})

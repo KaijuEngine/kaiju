@@ -275,6 +275,16 @@ func testContentLibrary(host *engine.Host) {
 		}
 	})
 	mouseClick(130, func() *document.Element { return w.Doc.GetElementsByClass("more")[0] })
+	host.RunAfterFrames(138, func() {
+		if !build.Debug || menu == nil {
+			return
+		}
+		options := menu.GetElementsByClass("contextOption")
+		if len(options) != 3 || !options[2].HasClass("destructive") || options[2].Attribute("data-idx") != "2" {
+			fail("expected Delete to remain the third action after the divider")
+		}
+		moveToPaintedCenter(host, options[1].UI)
+	})
 	host.RunAfterFrames(142, func() {
 		img := shot("menu")
 		if build.Debug {

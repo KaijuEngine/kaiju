@@ -1157,8 +1157,9 @@ func (w *ContentWorkspace) rightClickTag(e *document.Element) {
 	w.editor.BlurInterface()
 	options := []context_menu.ContextMenuOption{
 		{
-			Label: fmt.Sprintf("Delete all content with tag '%s'", tag),
-			Call:  func() { w.deleteAllContentWithTag(tag) },
+			Label:       fmt.Sprintf("Delete all content with tag '%s'", tag),
+			Destructive: true,
+			Call:        func() { w.deleteAllContentWithTag(tag) },
 		},
 	}
 	context_menu.Show(w.Host, options, w.Host.Window.Cursor.ScreenPosition(), w.editor.FocusInterface)

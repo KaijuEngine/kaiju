@@ -266,7 +266,11 @@ func (w *ContentWorkspace) moreActions(*document.Element) {
 	if len(w.selectedContent) == 1 {
 		options = w.referenceActions(w.selectedContent[0])
 	}
-	options = append(options, context_menu.ContextMenuOption{Label: "Delete…", Call: func() { w.clickDelete(nil) }})
+	options = append(options, context_menu.ContextMenuOption{
+		Label:       "Delete…",
+		Destructive: true,
+		Call:        func() { w.clickDelete(nil) },
+	})
 	w.editor.BlurInterface()
 	if _, err := context_menu.Show(w.Host, options, w.Host.Window.Cursor.ScreenPosition(), w.editor.FocusInterface); err != nil {
 		w.editor.FocusInterface()
