@@ -136,6 +136,8 @@ func (w *Window) showCursor()                       {}
 func (w *Window) hideCursor()                       {}
 func (w *Window) lockCursor(x, y int)               {}
 func (w *Window) unlockCursor()                     {}
+func (w *Window) confineCursor()                    {}
+func (w *Window) releaseCursor()                    {}
 func (w *Window) setFullscreen()                    {}
 func (w *Window) setWindowed(width, height int)     {}
 func (w *Window) enableRawMouse()                   {}

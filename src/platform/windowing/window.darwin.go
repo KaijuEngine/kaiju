@@ -265,6 +265,8 @@ func (w *Window) unlockCursor() {
 		w.cursorLocked = false
 	}
 }
+func (w *Window) confineCursor()   {}
+func (w *Window) releaseCursor()   {}
 func (w *Window) enableRawMouse()  {}
 func (w *Window) disableRawMouse() {}
 func (w *Window) readApplicationAsset(name string) ([]byte, error) {

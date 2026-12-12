@@ -132,6 +132,8 @@ func (w *Window) unlockCursor() {
 	w.native().UnlockCursor()
 }
 
+func (w *Window) confineCursor()                    {}
+func (w *Window) releaseCursor()                    {}
 func (w *Window) cHandle() unsafe.Pointer           { return w.handle }
 func (w *Window) cInstance() unsafe.Pointer         { return w.instance }
 func (w *Window) invalidateMonitorCache()           {}

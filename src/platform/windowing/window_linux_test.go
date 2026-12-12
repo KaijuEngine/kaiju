@@ -129,6 +129,82 @@ func TestX11ConcurrentCursors(t *testing.T) {
 	}
 }
 
+func TestX11CursorConfinement(t *testing.T) {
+	if os.Getenv("KAIJU_TEST_WINDOW") != "1" {
+		t.Skip("requires isolated X server")
+	}
+	db, err := assets.NewFileDatabase(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := New("confinement", 320, 200, 40, 40, db, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Destroy()
+	s := w.x11()
+	lib, err := dynlib.Open("libX11.so.6")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lib.Close()
+	query, err := lib.Lookup("XQueryPointer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Query the server, since clamping the engine's mouse coordinates alone
+	// would still let the hardware cursor escape the window.
+	checkPointer := func(wantX, wantY int32) {
+		t.Helper()
+		var root, child uintptr
+		var rx, ry, x, y int32
+		var mask uint32
+		ok := dynlib.Call9(query, s.d, s.id, uintptr(unsafe.Pointer(&root)), uintptr(unsafe.Pointer(&child)),
+			uintptr(unsafe.Pointer(&rx)), uintptr(unsafe.Pointer(&ry)), uintptr(unsafe.Pointer(&x)),
+			uintptr(unsafe.Pointer(&y)), uintptr(unsafe.Pointer(&mask)))
+		if ok == 0 || x != wantX || y != wantY {
+			t.Fatalf("native pointer at (%d, %d), want (%d, %d)", x, y, wantX, wantY)
+		}
+	}
+	w.ConfineCursor()
+	w.setCursorPosition(71, 82)
+	checkPointer(71, 82)
+	w.Poll()
+	if !w.IsFocused() || w.IsCursorLocked() || s.hidden || w.Mouse.SX != 71 || w.Mouse.SY != 82 {
+		t.Fatalf("expected visible, freely moving cursor in focused window, got %v", w.Mouse.ScreenPosition())
+	}
+	w.setCursorPosition(400, 300)
+	checkPointer(319, 199)
+	w.ReleaseCursor()
+	w.setCursorPosition(400, 300)
+	checkPointer(400, 300)
+
+	w.ConfineCursor()
+	w.LockCursorCenter()
+	w.ConfineCursor()
+	w.ReleaseCursor()
+	w.setCursorPosition(400, 300)
+	checkPointer(319, 199)
+	w.UnlockCursor()
+	w.setCursorPosition(400, 300)
+	checkPointer(400, 300)
+
+	w.ConfineCursor()
+	w.withMouseSuspended(func() error {
+		w.ConfineCursor()
+		w.setCursorPosition(400, 300)
+		checkPointer(400, 300)
+		return nil
+	})
+
+	w.ConfineCursor()
+	dynlib.Call4(xlib["XSetInputFocus"], s.d, s.root, 2, 0)
+	w.position() // Round trip to deliver FocusOut before polling.
+	w.Poll()
+	w.setCursorPosition(400, 300)
+	checkPointer(400, 300)
+}
+
 func TestX11Window(t *testing.T) {
 	if os.Getenv("KAIJU_TEST_WINDOW") != "1" {
 		t.Skip("requires isolated X server")

@@ -59,7 +59,7 @@ type Window struct {
 	left, top, right, bottom int // Full window including title and borders
 	resetDragDataInFrames    int
 	cursorChangeCount        int
-	cursorLocked             bool // Native capture is active.
+	cursorLocked             bool // Native fixed-position capture is active.
 	lockRequested            bool // Survives focus loss and modal dialogs.
 	lockX, lockY             int
 	rawMouseEnabled          bool
@@ -397,6 +397,7 @@ func (w *Window) Destroy() {
 	}
 	w.isDestroyed = true
 	w.isClosed = true
+	w.ReleaseCursor()
 	w.suspendMouse()
 	w.removeFromActiveWindows()
 	w.DestroyGPU()
@@ -463,6 +464,19 @@ func (w *Window) HideCursor()        { w.hideCursor() }
 func (w *Window) IsFullScreen() bool { return w.isFullScreen }
 
 func (w *Window) IsFocused() bool { return w.isFocused }
+
+// ConfineCursor keeps the pointer inside the X11 window without pinning it
+// to a pixel or changing its visibility. A fixed-position lock takes priority.
+// Confinement ends on focus loss or a native file dialog. Other platforms
+// currently ignore this request.
+func (w *Window) ConfineCursor() {
+	if !w.isClosed && !w.IsMinimized() && !w.dialogOpen && !w.lockRequested {
+		w.confineCursor()
+	}
+}
+
+// ReleaseCursor ends confinement without disturbing a LockCursor request.
+func (w *Window) ReleaseCursor() { w.releaseCursor() }
 
 // IsCursorLocked reports the requested lock, even while capture is suspended.
 func (w *Window) IsCursorLocked() bool { return w.lockRequested }
@@ -553,6 +567,7 @@ func (w *Window) withMouseSuspended(dialog func() error) error {
 		return dialog()
 	}
 	w.dialogOpen = true
+	w.ReleaseCursor()
 	w.suspendMouse()
 	defer func() {
 		w.dialogOpen = false

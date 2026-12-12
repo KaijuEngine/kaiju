@@ -56,6 +56,7 @@ type xWindow struct {
 	cursors   map[string]uintptr
 	cursor    string
 	hidden    bool
+	confined  bool
 	monitors  []xMonitor
 	pads      [4]joystick
 	clipboard xClipboard
@@ -212,27 +213,51 @@ func (w *Window) setCursorPosition(x, y int) {
 	dynlib.Call9(xlib["XWarpPointer"], s.d, 0, s.id, 0, 0, 0, 0, uintptr(x), uintptr(y))
 	s.flush()
 }
-func (w *Window) lockCursor(x, y int) {
-	s := w.x11()
-	// Confine to the client window between warps. Keep both devices
-	// asynchronous and continue delivering button and motion events.
+func (s *xWindow) grabPointer() bool {
+	// Both confinement and fixed-position locking need button and motion events.
 	const pointerMask = 1<<2 | 1<<3 | 1<<6
 	const grabModeAsync = 1
-	if !w.cursorLocked {
-		status := dynlib.Call9(xlib["XGrabPointer"], s.d, s.id, 1, pointerMask,
-			grabModeAsync, grabModeAsync, s.id, 0, 0)
-		if status != 0 {
-			slog.Warn("XGrabPointer failed", "status", status)
-			return
-		}
+	status := dynlib.Call9(xlib["XGrabPointer"], s.d, s.id, 1, pointerMask,
+		grabModeAsync, grabModeAsync, s.id, 0, 0)
+	if status != 0 {
+		slog.Warn("XGrabPointer failed", "status", status)
+		return false
 	}
+	return true
+}
+func (s *xWindow) ungrabPointer() {
+	dynlib.Call2(xlib["XUngrabPointer"], s.d, 0)
+	s.flush()
+}
+func (w *Window) confineCursor() {
+	s := w.x11()
+	if s.confined || !s.grabPointer() {
+		return
+	}
+	// Grab first so an unmapped window fails with GrabNotViewable instead
+	// of sending XSetInputFocus to an unviewable window (BadMatch).
+	s.confined = true
+	dynlib.Call4(xlib["XSetInputFocus"], s.d, s.id, 2, 0)
+	s.flush()
+}
+func (w *Window) releaseCursor() {
+	if s := w.x11(); s != nil && s.confined {
+		s.ungrabPointer()
+		s.confined = false
+	}
+}
+func (w *Window) lockCursor(x, y int) {
+	s := w.x11()
+	if !w.cursorLocked && !s.confined && !s.grabPointer() {
+		return
+	}
+	// A lock takes over the same native grab, with no gap between modes.
+	s.confined = false
 	w.cursorLocked = true
 	w.setCursorPosition(x, y)
 }
 func (w *Window) unlockCursor() {
-	s := w.x11()
-	dynlib.Call2(xlib["XUngrabPointer"], s.d, 0)
-	s.flush()
+	w.x11().ungrabPointer()
 	w.cursorLocked = false
 }
 func (w *Window) setTitle(text string) {
@@ -439,6 +464,14 @@ func (w *Window) poll() {
 		case 9:
 			w.becameActive()
 		case 10:
+			// Moving focus from PointerRoot to this window can send a
+			// NotifyPointer FocusOut immediately before the real FocusIn.
+			// A window manager can also switch focus during a keyboard grab.
+			const notifyNormal, notifyWhileGrabbed, notifyPointer = 0, 3, 5
+			mode, detail := fields[10], fields[11]
+			if (mode == notifyNormal || mode == notifyWhileGrabbed) && detail != notifyPointer {
+				w.ReleaseCursor()
+			}
 			w.becameInactive()
 		case 17:
 			w.isClosed = true
@@ -446,6 +479,8 @@ func (w *Window) poll() {
 			s.id = 0
 			s.cursorMu.Unlock()
 			return
+		case 18: // UnmapNotify releases the server grab even without FocusOut.
+			s.confined = false
 		case 22:
 			px, py := w.position()
 			width, height := fields[14], fields[15]
