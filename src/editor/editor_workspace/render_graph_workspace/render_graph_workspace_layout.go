@@ -19,15 +19,16 @@ func (w *RenderGraphWorkspace) applyLayout() {
 	}
 	windowWidth := float32(w.Host.Window.Width())
 	windowHeight := float32(w.Host.Window.Height())
-	viewX := renderGraphSidePanelWidth
+	viewX := w.Host.Window.ScalePixels(renderGraphSidePanelWidth)
+	menuHeight := w.Host.Window.ScalePixels(renderGraphMenuBarHeight)
 	viewWidth := max(1, windowWidth-viewX)
-	contentHeight := max(1, windowHeight-renderGraphMenuBarHeight-renderGraphStatusBarHeight)
+	contentHeight := max(1, windowHeight-menuHeight-w.Host.Window.ScalePixels(renderGraphStatusBarHeight))
 	stageHeight := max(1, contentHeight*0.5)
 	graphHeight := max(1, contentHeight-stageHeight)
-	graphTop := renderGraphMenuBarHeight + stageHeight
+	graphTop := menuHeight + stageHeight
 
-	w.applyPanelLayout(w.sidePanel, 0, 0, renderGraphSidePanelWidth, windowHeight, 5)
-	w.applyStageViewportLayout(w.stageViewport, viewX, renderGraphMenuBarHeight, viewWidth, stageHeight, 2)
+	w.applyPanelLayout(w.sidePanel, 0, 0, viewX, windowHeight, 5)
+	w.applyStageViewportLayout(w.stageViewport, viewX, menuHeight, viewWidth, stageHeight, 2)
 	w.applyPanelLayout(w.renderGraphArea, viewX, graphTop, viewWidth, graphHeight, 1)
 	w.graph.SetViewport(viewX, graphTop, viewWidth, graphHeight)
 }

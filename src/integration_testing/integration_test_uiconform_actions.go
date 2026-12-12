@@ -7,7 +7,7 @@ import (
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/integration_testing/nescase"
 	"kaijuengine.com/platform/hid"
-	"kaijuengine.com/rendering"
+
 	"slices"
 	"strconv"
 )
@@ -37,7 +37,7 @@ func nesApplyAction(host *engine.Host, doc *document.Document, a nescase.Action)
 		return nil
 	}
 	if a.Target == "viewport" && (a.Op == "hover" || a.Op == "down" || a.Op == "up") {
-		scale := rendering.UIScale
+		scale := host.UIScale()
 		nesMouseTransition(&host.Window.Mouse, a, float32(a.X)*scale, float32(a.Y)*scale, float32(host.Window.Width()), float32(host.Window.Height()))
 		return nil
 	}
@@ -54,8 +54,8 @@ func nesApplyAction(host *engine.Host, doc *document.Document, a nescase.Action)
 		if len(body) != 1 {
 			return fmt.Errorf("missing document viewport")
 		}
-		body[0].UIPanel.SetScrollX(float32(a.X) * rendering.UIScale)
-		body[0].UIPanel.SetScrollY(float32(a.Y) * rendering.UIScale)
+		body[0].UIPanel.SetScrollX(float32(a.X) * host.UIScale())
+		body[0].UIPanel.SetScrollY(float32(a.Y) * host.UIScale())
 		return nil
 	}
 	e, ok := doc.GetElementById(a.Target)
@@ -105,8 +105,8 @@ func nesApplyAction(host *engine.Host, doc *document.Document, a nescase.Action)
 			return fmt.Errorf("set-value target %q is not a control", a.Target)
 		}
 	case "scroll":
-		e.UIPanel.SetScrollX(float32(a.X) * rendering.UIScale)
-		e.UIPanel.SetScrollY(float32(a.Y) * rendering.UIScale)
+		e.UIPanel.SetScrollX(float32(a.X) * host.UIScale())
+		e.UIPanel.SetScrollY(float32(a.Y) * host.UIScale())
 	case "dialog-open":
 		return doc.ShowDialog(e, a.Value == "modal")
 	case "dialog-close":
@@ -138,5 +138,5 @@ func nesMouseTransition(m *hid.Mouse, a nescase.Action, x, y, w, h float32) {
 }
 
 func nesResize(host *engine.Host, width, height int) {
-	host.Window.SetSize(int(float32(width)*rendering.UIScale+0.5), int(float32(height)*rendering.UIScale+0.5))
+	host.Window.SetSize(int(float32(width)*host.UIScale()+0.5), int(float32(height)*host.UIScale()+0.5))
 }

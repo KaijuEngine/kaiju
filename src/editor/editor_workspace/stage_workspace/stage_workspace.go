@@ -57,8 +57,8 @@ type StageWorkspace struct {
 		arrow *document.Element
 		y     float32
 	}
-	openStageSubID events.Id
-	resizeSubID    events.Id
+	openStageSubID          events.Id
+	resizeSubID, scaleSubID events.Id
 }
 
 func (w *StageWorkspace) ID() string          { return ID }
@@ -86,11 +86,13 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 	}
 	w.stageViewport.init(&w.UiMan, w.stageView)
 	w.cameraPreview.init(&w.UiMan, w.stageView, w)
-	w.resizeSubID = w.Host.Window.OnResize.Add(func() {
+	relayout := func() {
 		if w.isOpen {
 			w.applyViewportLayout()
 		}
-	})
+	}
+	w.resizeSubID = w.Host.Window.OnResize.Add(relayout)
+	w.scaleSubID = w.Host.Window.OnDisplayScaleChanged.Add(relayout)
 	w.applyViewportLayout()
 	w.hideManualRenderTargetUI()
 	w.ftde.arrow, _ = w.Doc.GetElementById("ftdeArrow")
@@ -191,6 +193,7 @@ func (w *StageWorkspace) Shutdown() {
 	}
 	if w.Host != nil && w.Host.Window != nil {
 		w.Host.Window.OnResize.Remove(w.resizeSubID)
+		w.Host.Window.OnDisplayScaleChanged.Remove(w.scaleSubID)
 	}
 	w.destroyPanelDocuments()
 	w.CommonShutdown()

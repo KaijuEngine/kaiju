@@ -18,6 +18,7 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/platform/windowing"
+	"kaijuengine.com/rendering"
 )
 
 type Manager struct {
@@ -36,7 +37,7 @@ type Manager struct {
 	itrAll                     []*UI
 	updateId                   engine.UpdateId
 	skipUpdate                 int
-	resizeEvtId                events.Id
+	resizeEvtId, scaleEvtId    events.Id
 	rootBGColor                matrix.Color
 	windowResized              bool
 	windowMinimized            bool
@@ -169,15 +170,20 @@ func (man *Manager) Init(host *engine.Host) {
 			m.windowMinimized = m.Host.Window.IsMinimized()
 		}
 	})
+	man.scaleEvtId = host.Window.OnDisplayScaleChanged.Add(func() {
+		if m := wMan.Value(); m != nil && m.Host != nil {
+			m.refreshScale()
+		}
+	})
 	type manCleanup struct {
-		host          weak.Pointer[engine.Host]
-		win           weak.Pointer[windowing.Window]
-		updateId      engine.UpdateId
-		resizeId      events.Id
-		groupUpdateId engine.UpdateId
+		host              weak.Pointer[engine.Host]
+		win               weak.Pointer[windowing.Window]
+		updateId          engine.UpdateId
+		resizeId, scaleId events.Id
+		groupUpdateId     engine.UpdateId
 	}
 	clean := manCleanup{weak.Make(host), weak.Make(host.Window),
-		man.updateId, man.resizeEvtId, man.Group.updateId}
+		man.updateId, man.resizeEvtId, man.scaleEvtId, man.Group.updateId}
 	runtime.AddCleanup(man, func(c manCleanup) {
 		h := c.host.Value()
 		if h == nil {
@@ -190,7 +196,40 @@ func (man *Manager) Init(host *engine.Host) {
 			return
 		}
 		w.OnResize.Remove(c.resizeId)
+		w.OnDisplayScaleChanged.Remove(c.scaleId)
 	}, clean)
+}
+
+func (man *Manager) refreshScale() {
+	man.windowResized = true
+	size := man.Host.Window.ScalePixels(rendering.BaseFontEMSize)
+	var areas []*TextArea
+	man.pools.Each(func(elm *UI) {
+		if !elm.IsValid() || elm.entity.IsDestroyed() {
+			return
+		}
+		if elm.entity.IsRoot() {
+			elm.SetDirty(DirtyTypeResize)
+		}
+		switch elm.Type() {
+		case ElementTypeLabel:
+			label := elm.ToLabel()
+			if label.LabelData().defaultFontSize {
+				label.setFontSize(size, true)
+			}
+		case ElementTypeTextArea:
+			ta := elm.ToTextArea()
+			if ta.Data().placeholder.LabelData().defaultFontSize {
+				areas = append(areas, ta)
+			}
+		}
+	})
+	// Refreshing virtual rows can allocate UI elements, so do it outside Each.
+	for _, ta := range areas {
+		ta.Data().fontSize = size
+		ta.applyHeightMode()
+		ta.refreshRowStyle()
+	}
 }
 
 func (man *Manager) Clear() {
@@ -225,6 +264,7 @@ func (man *Manager) Shutdown() {
 	man.Host.UIUpdater.RemoveUpdate(&man.updateId)
 	if man.Host.Window != nil {
 		man.Host.Window.OnResize.Remove(man.resizeEvtId)
+		man.Host.Window.OnDisplayScaleChanged.Remove(man.scaleEvtId)
 	}
 	man.Host = nil
 }

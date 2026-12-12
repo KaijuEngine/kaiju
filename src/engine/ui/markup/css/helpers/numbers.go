@@ -106,7 +106,7 @@ func NumFromLengthWithFont(str string, window WindowDimensions, fontSize float32
 		size := parse(str, 3)
 		// Root font size support is not yet wired through style inheritance.
 		// For now rem is based on the engine default root em size.
-		return size * rendering.DefaultFontEMSize
+		return size * rendering.BaseFontEMSize * rendering.UIScaleFor(window)
 	case strings.HasSuffix(str, "vw"):
 		size := parse(str, 2)
 		return float32(window.Width()) * (size / 100)
@@ -129,7 +129,7 @@ func NumFromLengthWithFont(str string, window WindowDimensions, fontSize float32
 		size := parse(str, 2)
 		switch str[len(str)-2:] {
 		case "px":
-			return size * rendering.UIScale
+			return size * rendering.UIScaleFor(window)
 		case "em", "ex":
 			return size * fontSize
 		case "cm":
@@ -153,5 +153,5 @@ func NumFromLengthWithFont(str string, window WindowDimensions, fontSize float32
 // NumFromLength resolves CSS lengths with the default font size context.
 // For properties that depend on the current element font, use NumFromLengthWithFont.
 func NumFromLength(str string, window WindowDimensions) float32 {
-	return NumFromLengthWithFont(str, window, rendering.DefaultFontEMSize)
+	return NumFromLengthWithFont(str, window, rendering.BaseFontEMSize*rendering.UIScaleFor(window))
 }

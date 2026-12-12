@@ -19,7 +19,7 @@ import (
 )
 
 var (
-	LabelFontSize = 14.0 * rendering.UIScale
+	LabelFontSize = rendering.BaseFontEMSize * rendering.UIScale
 )
 
 type colorRange struct {
@@ -51,6 +51,7 @@ type labelData struct {
 	text                 string
 	textLength           int
 	fontSize             float32
+	defaultFontSize      bool
 	lineHeight           float32
 	letterSpacing        float32
 	overrideMaxWidth     float32
@@ -83,6 +84,10 @@ func (l *Label) LabelData() *labelData { return l.elmData.(*labelData) }
 
 func (label *Label) Init(text string) {
 	defer tracing.NewRegion("Label.Init").End()
+	size := LabelFontSize
+	if host := label.Base().Host(); host != nil {
+		size = rendering.BaseFontEMSize * host.UIScale()
+	}
 	label.elmData = &labelData{
 		text:           text,
 		selectionColor: defaultLabelSelectionColor,
@@ -93,7 +98,8 @@ func (label *Label) Init(text string) {
 		// behind the text) instead of a fixed color, avoiding halos. An opaque
 		// bgColor (alpha >= 1) is treated as an intentional text-highlight box.
 		bgColor:         matrix.ColorTransparent(),
-		fontSize:        LabelFontSize,
+		fontSize:        size,
+		defaultFontSize: true,
 		baseline:        rendering.FontBaselineTop,
 		justify:         rendering.FontJustifyLeft,
 		colorRanges:     make([]colorRange, 0),
@@ -439,7 +445,12 @@ func (label *Label) updateColors() {
 func (label *Label) FontSize() float32 { return label.LabelData().fontSize }
 
 func (label *Label) SetFontSize(size float32) {
+	label.setFontSize(size, false)
+}
+
+func (label *Label) setFontSize(size float32, useDefault bool) {
 	ld := label.LabelData()
+	ld.defaultFontSize = useDefault
 	if ld.fontSize == size {
 		return
 	}
@@ -779,7 +790,9 @@ func (label *Label) Clone(to *Label) {
 	toLD := to.LabelData()
 	toLD.colorRanges = slices.Clone(ld.colorRanges)
 	toLD.diffScore = ld.diffScore
-	to.SetFontSize(ld.fontSize)
+	if !ld.defaultFontSize {
+		to.SetFontSize(ld.fontSize)
+	}
 	to.SetLineHeight(ld.lineHeight)
 	to.SetLetterSpacing(ld.letterSpacing)
 	to.SetMaxWidth(ld.overrideMaxWidth)

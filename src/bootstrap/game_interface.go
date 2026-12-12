@@ -42,6 +42,12 @@ type WindowGeometryProvider interface {
 	WindowGeometry() (width, height, x, y int)
 }
 
+// WindowScalingProvider opts into logical initial dimensions and desktop UI
+// scaling on supported platforms. Positions and Window.SetSize remain pixels.
+type WindowScalingProvider interface {
+	AutomaticWindowScaling() bool
+}
+
 // WindowTitleProvider lets a [GameInterface] specify its initial window title
 // and, on X11, application class. An empty title uses the build title.
 type WindowTitleProvider interface {

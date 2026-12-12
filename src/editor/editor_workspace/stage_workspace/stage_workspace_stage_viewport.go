@@ -52,12 +52,10 @@ func (v *stageWorkspaceStageViewport) init(uiMan *ui.Manager, stageView *editor_
 
 		label := uiMan.Add().ToLabel()
 		label.Init(kind.Label())
-		label.SetFontSize(10)
 		label.SetColor(matrix.ColorWhite())
 		label.SetBGColor(matrix.NewColor(0.16, 0.16, 0.16, 1))
 		label.SetWrap(false)
 		label.Base().Layout().SetPositioning(ui.PositioningAbsolute)
-		label.Base().Layout().Scale(70, 16)
 		label.Base().Layout().SetZ(3)
 		v.labels[kind] = label
 	}
@@ -101,7 +99,11 @@ func (v *stageWorkspaceStageViewport) applyLayout(w *StageWorkspace) {
 			}
 		}
 		if label := v.labels[kind]; label != nil {
-			applyStageWorkspaceUILabelPosition(label, v.viewportLabelPosition(kind, bounds), 3)
+			scale := w.Host.UIScale()
+			label.SetFontSize(10 * scale)
+			label.Base().Layout().Scale(70*scale, 16*scale)
+			inset := stageViewportLabelInset * scale
+			applyStageWorkspaceUILabelPosition(label, matrix.NewVec2(bounds.left+inset, bounds.top+inset), 3)
 			label.Base().SetVisibility(visible)
 			if visible {
 				label.Base().Clean()
@@ -157,9 +159,9 @@ func singleStageViewportBounds(w *StageWorkspace, windowWidth, windowHeight floa
 	}
 	return stageWorkspaceUIBounds{
 		left:   left,
-		top:    stageMenuBarHeight,
+		top:    stageMenuBarHeight * w.Host.UIScale(),
 		width:  max(1, width),
-		height: max(1, windowHeight*heightPercent-stageMenuBarHeight-stageStatusBarHeight),
+		height: max(1, windowHeight*heightPercent-(stageMenuBarHeight+stageStatusBarHeight)*w.Host.UIScale()),
 	}
 }
 
@@ -170,7 +172,7 @@ func (v *stageWorkspaceStageViewport) quadViewportBounds(w *StageWorkspace, kind
 	topHeight, bottomTop, bottomHeight := quadViewportRowBounds(w, windowHeight)
 	bounds := stageWorkspaceUIBounds{top: bottomTop, height: bottomHeight}
 	if topRow {
-		bounds.top = stageMenuBarHeight
+		bounds.top = stageMenuBarHeight * w.Host.UIScale()
 		bounds.height = topHeight
 	}
 	if leftColumn {
@@ -205,19 +207,9 @@ func quadViewportRowBounds(w *StageWorkspace, windowHeight float32) (float32, fl
 	if elementIsActive(w.contentUI.contentArea) {
 		heightPercent = stageContentOpenPercent * 0.5
 	}
-	height := windowHeight*heightPercent - stageMenuHalfHeight - stageStatusHalfHeight
-	bottomTop := windowHeight*heightPercent + stageMenuHalfHeight - stageStatusHalfHeight
+	height := windowHeight*heightPercent - (stageMenuHalfHeight+stageStatusHalfHeight)*w.Host.UIScale()
+	bottomTop := windowHeight*heightPercent + (stageMenuHalfHeight-stageStatusHalfHeight)*w.Host.UIScale()
 	return max(1, height), bottomTop, max(1, height)
-}
-
-func (v *stageWorkspaceStageViewport) viewportLabelPosition(kind editor_stage_view.StageViewportKind, bounds stageWorkspaceUIBounds) matrix.Vec2 {
-	if v.layoutMode == stageViewportLayoutSingle {
-		if kind == v.focusedView {
-			return matrix.NewVec2(bounds.left+stageViewportLabelInset, stageMenuBarHeight+stageViewportLabelInset)
-		}
-		return matrix.Vec2Zero()
-	}
-	return matrix.NewVec2(bounds.left+stageViewportLabelInset, bounds.top+stageViewportLabelInset)
 }
 
 type stageWorkspaceUIBounds struct {

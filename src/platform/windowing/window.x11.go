@@ -20,11 +20,11 @@ import (
 var xlib = map[string]uintptr{}
 var loadX11 = sync.OnceValue(func() error {
 	for name, symbols := range map[string]string{
-		"libX11.so.6": `XInitThreads XOpenDisplay XCloseDisplay XDefaultScreen XDefaultRootWindow XDisplayWidth
+		"libX11.so.6": `XInitThreads XGrabServer XUngrabServer XOpenDisplay XCloseDisplay XDefaultScreen XDefaultRootWindow XDisplayWidth
             XDisplayHeight XDisplayWidthMM XDisplayHeightMM XCreateSimpleWindow XDestroyWindow
             XMapRaised XRaiseWindow XSelectInput XInternAtom XSetWMProtocols XStoreName XPending
             XNextEvent XCheckTypedEvent XkbGetIndicatorState XkbKeycodeToKeysym XTranslateCoordinates
-            XMoveWindow XResizeWindow XWarpPointer XGrabPointer XUngrabPointer XFlush XSendEvent XDefineCursor XFreeCursor
+            XMoveWindow XMoveResizeWindow XResizeWindow XWarpPointer XGrabPointer XUngrabPointer XFlush XSendEvent XDefineCursor XFreeCursor
             XCreateBitmapFromData XCreatePixmapCursor XFreePixmap XChangeProperty XGetWindowProperty
             XFree XGetSelectionOwner XSetSelectionOwner XConvertSelection XSetInputFocus`,
 		"libXcursor.so.1": "XcursorLibraryLoadCursor",
@@ -60,6 +60,7 @@ type xWindow struct {
 	monitors  []xMonitor
 	pads      [4]joystick
 	clipboard xClipboard
+	scaling   xScaling
 }
 
 func (w *Window) x11() *xWindow { return (*xWindow)(w.handle) }
@@ -98,6 +99,7 @@ func (w *Window) createWindow(name string, x, y int, _ any) {
 	s.screen = dynlib.Call1(xlib["XDefaultScreen"], s.d)
 	s.root = dynlib.Call1(xlib["XDefaultRootWindow"], s.d)
 	explicitPosition := x >= 0 || y >= 0
+	s.initScaling(w, &x, &y)
 	if x < 0 {
 		x = (s.metric("Width") - w.width) / 2
 	}
@@ -429,7 +431,7 @@ func (w *Window) poll() {
 	var e xEvent
 	for !w.isDestroyed && dynlib.Call1(xlib["XPending"], s.d) > 0 {
 		dynlib.Call2(xlib["XNextEvent"], s.d, uintptr(unsafe.Pointer(&e)))
-		if s.clipEvent(&e) {
+		if s.scaleEvent(&e) || s.clipEvent(&e) {
 			continue
 		}
 		fields := (*[48]int32)(unsafe.Pointer(&e))
@@ -488,6 +490,7 @@ func (w *Window) poll() {
 				w.processWindowMoveEvent(&WindowMoveEvent{int32(px), int32(py)})
 			}
 			if width != s.width || height != s.height {
+				s.scaling.recordResize(w, int(width), int(height))
 				s.width, s.height = width, height
 				w.invalidateMonitorCache()
 				w.processWindowResizeEvent(&WindowResizeEvent{width, height, int32(px), int32(py), int32(px) + width, int32(py) + height})
@@ -498,5 +501,8 @@ func (w *Window) poll() {
 				w.isClosed = true
 			}
 		}
+	}
+	if s.scaling.dirty && !w.isDestroyed && !w.isClosed {
+		s.refreshScale(w)
 	}
 }

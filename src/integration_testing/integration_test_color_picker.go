@@ -10,7 +10,6 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
-	"kaijuengine.com/rendering"
 )
 
 func init() { tests["color-picker"] = testColorPicker }
@@ -26,7 +25,7 @@ func testColorPicker(host *engine.Host) {
 	}
 	win := host.Window
 	w, h := float32(win.Width()), float32(win.Height())
-	scale := rendering.UIScale
+	scale := host.UIScale()
 	// Probe the visible, centered overlay independently of the UI hit test.
 	em := 14 * scale
 	width := max(w/2, 34*em) - 10*scale

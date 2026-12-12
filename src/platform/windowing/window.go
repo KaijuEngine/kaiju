@@ -49,6 +49,7 @@ type Window struct {
 	GpuHost                  rendering.GPUApplication
 	GpuInstance              *rendering.GPUApplicationInstance
 	OnResize                 events.Event
+	OnDisplayScaleChanged    events.Event
 	OnMove                   events.Event
 	OnActivate               events.Event
 	OnDeactivate             events.Event
@@ -77,6 +78,8 @@ type Window struct {
 	fatalFromNativeAPI       bool
 	resizedFromNativeAPI     bool
 	isFullScreen             bool
+	displayScale             float32
+	automaticScaling         bool
 	lastResize               atomic.Pointer[time.Time]
 }
 
@@ -113,6 +116,14 @@ func (m TitleBarMode) String() string {
 }
 
 func New(windowName string, width, height, x, y int, adb assets.Database, platformState any) (*Window, error) {
+	return NewWithOptions(windowName, width, height, x, y, adb, platformState, Options{})
+}
+
+type Options struct {
+	AutomaticScaling bool
+}
+
+func NewWithOptions(windowName string, width, height, x, y int, adb assets.Database, platformState any, options Options) (*Window, error) {
 	defer tracing.NewRegion("windowing.New").End()
 	debug.Assert(width > 0, "window width must be greater than zero")
 	debug.Assert(height > 0, "window height must be greater than zero")
@@ -134,7 +145,8 @@ func New(windowName string, width, height, x, y int, adb assets.Database, platfo
 		title:      windowName,
 		windowSync: make(chan struct{}),
 
-		rawMouseEnabled: true,
+		automaticScaling: options.AutomaticScaling && runtime.GOOS == "linux",
+		rawMouseEnabled:  true,
 	}
 	keys := w.checkToggleKeyState()
 	for key, pressed := range keys {

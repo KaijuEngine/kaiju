@@ -14,7 +14,6 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/platform/hid"
-	"kaijuengine.com/rendering"
 )
 
 type menuTestHandler struct {
@@ -67,7 +66,7 @@ func testMenuBar(host *engine.Host) {
 	}
 	hideStageHierarchyElement(tray, "dragPreview")
 	win := host.Window
-	scale := func(px int) int { return int(float32(px) * rendering.UIScale) }
+	scale := func(px int) int { return int(float32(px) * host.UIScale()) }
 	move := func(x, y int) {
 		win.Mouse.SetPosition(float32(scale(x)), float32(scale(y)), float32(win.Width()), float32(win.Height()))
 	}

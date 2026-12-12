@@ -16,15 +16,18 @@ import (
 var tests = map[string]func(host *engine.Host){}
 
 type IntegrationGame struct {
-	test func(host *engine.Host)
+	scaleWindow bool
+	test        func(host *engine.Host)
 }
 
 func IntegrationTestGame(testName string) (*IntegrationGame, error) {
 	if test, ok := tests[testName]; ok {
-		return &IntegrationGame{test: test}, nil
+		return &IntegrationGame{test: test, scaleWindow: testName == "display-scale"}, nil
 	}
 	return nil, fmt.Errorf("could not find test named %s, perhaps you forgot to build the executable", testName)
 }
+
+func (g *IntegrationGame) AutomaticWindowScaling() bool { return g.scaleWindow }
 
 func (IntegrationGame) PluginRegistry() []reflect.Type { return []reflect.Type{} }
 

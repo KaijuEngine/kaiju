@@ -394,6 +394,15 @@ jobs:
           go build -v -tags="debug,editor" -o ../kaiju ./
           ls -lh ../kaiju
 
+      - name: Test X11 display scaling and live editor reflow
+        working-directory: src
+        env:
+          CGO_ENABLED: '0'
+          KAIJU_TEST_WINDOW: '1'
+          KAIJU_TEST_SCALE_EDITOR: ../kaiju
+        run: |
+          xvfb-run -a --server-args="-screen 0 2880x1800x24" go test -count=1 ./platform/windowing
+
       - name: Run editor E2E test
         working-directory: .
         run: |

@@ -143,7 +143,7 @@ func (e *Element) applyAbsoluteInsets(all []style.Rule) {
 	}
 	area := e.UIPanel.CSSContainingSize()
 	w := e.UI.Host().Window
-	ctx := style.LengthContext{PixelScale: rendering.UIScale, FontSize: e.CSSFontSize(), RootFontSize: e.CSSRootFontSize(), ViewportWidth: float32(w.Width()), ViewportHeight: float32(w.Height())}
+	ctx := style.LengthContext{PixelScale: w.UIScale(), FontSize: e.CSSFontSize(), RootFontSize: e.CSSRootFontSize(), ViewportWidth: float32(w.Width()), ViewportHeight: float32(w.Height())}
 	var inset [4]float32
 	var set [4]bool
 	for side, name := range [...]string{"left", "top", "right", "bottom"} {

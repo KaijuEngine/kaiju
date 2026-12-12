@@ -5,15 +5,15 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/rendering"
 )
 
 func cssLengthContext(elm *document.Element, host *engine.Host, basis float32) style.LengthContext {
-	c := style.LengthContext{PixelScale: rendering.UIScale, FontSize: elm.CSSFontSize(), RootFontSize: elm.CSSRootFontSize(), PercentBasis: basis, ParentFontSize: 16}
-	if elm != nil {
+	c := style.LengthContext{PixelScale: elm.UIScale(), FontSize: elm.CSSFontSize(), RootFontSize: elm.CSSRootFontSize(), PercentBasis: basis, ParentFontSize: 16 * elm.UIScale()}
+	if elm != nil && elm.Parent.Value() != nil {
 		c.ParentFontSize = elm.Parent.Value().CSSFontSize()
 	}
 	if host != nil && host.Window != nil {
+		c.PixelScale = host.UIScale()
 		c.ViewportWidth = float32(host.Window.Width())
 		c.ViewportHeight = float32(host.Window.Height())
 	}

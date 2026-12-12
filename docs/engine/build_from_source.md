@@ -42,6 +42,45 @@ Linux and SteamOS require glibc, pthreads, an X11 display (or XWayland),
 `libX11.so.6`, `libXcursor.so.1`, `libXrandr.so.2` with RandR 1.5, and the Vulkan loader.
 For a headless window test use `KAIJU_TEST_WINDOW=1 xvfb-run -a go test ./platform/windowing`.
 
+### Linux editor display scaling
+
+The editor follows X11 and XWayland scale changes at startup and while running.
+It uses the XSettings window scale first, then XSettings font DPI, then
+`Xft.dpi` from the X resource database. Without a usable value it uses 1.
+XWayland can expose one application scale for all monitors and let the
+compositor handle the remaining fractional scaling. The value reported by
+Kaiju can therefore differ from the percentage in GNOME Displays.
+
+To override automatic scaling, run `KAIJU_UI_SCALE=1.75 ./kaijuengine.com`
+from the repository root. Set it to `1` to force 100% application scaling.
+Unset the variable and restart to restore automatic scaling. The editor
+constrains its initial client size to the available monitor work area.
+
+Games keep their requested pixel dimensions by default. Implement
+`AutomaticWindowScaling() bool` returning `true` on the game to opt into
+logical startup dimensions on Linux. Use `Window.UIScale()` for the effective
+scale and `Window.ScalePixels(n)` for logical UI lengths in Go. Recalculate
+manual layouts on `Window.OnDisplayScaleChanged`. CSS lengths already scale.
+Mouse positions, actual window dimensions, render targets and `SetSize` use
+client pixels. Other platforms retain the existing manual UI override.
+
+To exercise live 100% → 175% → 100% transitions with software or hardware
+Vulkan, run these commands from `src` on Linux. The test controls X settings,
+so use an isolated X server.
+
+```sh
+unset KAIJU_UI_SCALE
+CGO_ENABLED=0 go build -tags=debug,editor,filedrop,rawsrc -o ../kaiju ./
+CGO_ENABLED=0 KAIJU_TEST_WINDOW=1 KAIJU_TEST_SCALE_EDITOR=../kaiju \
+  xvfb-run -a --server-args="-screen 0 2880x1800x24" go test -count=1 ./platform/windowing
+```
+
+On GNOME Wayland, compare the editor with a desktop application at 100%,
+150%, 175% and 200%. Change scale in both directions with the editor open,
+including while maximized. Check menu clicks, stage and render graph edges,
+drag previews, and moving between monitors. Repeat with the override set to
+`1` and check for unintended extra scaling by the application.
+
 ## macOS development
 
 Install MoltenVK and set `VULKAN_SDK` to the SDK's macOS directory if it is outside
