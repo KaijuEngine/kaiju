@@ -9,3 +9,5 @@ type xDrop struct{}
 func (w *Window) setFileDropEnabled(bool) {}
 
 func (w *Window) dropEvent(*xEvent) bool { return false }
+
+func (w *Window) expireDrop() {}
