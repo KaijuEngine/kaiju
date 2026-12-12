@@ -36,3 +36,41 @@ func TestFullLayoutClearsRemovedClassStyles(t *testing.T) {
 	doc.SetElementClasses(row, "inactive")
 	check(0, rendering.FontBold)
 }
+
+func TestHoverAcrossSelectionChanges(t *testing.T) {
+	doc := motionDocument(t, `<div id="row" class="item">Plugins</div>`, `
+		.item { color: #d0cac6 }
+		.item:hover { background-color: #393532; color: white }
+		.item.selected { background-color: #38302c; color: #e7b4a5 }`)
+	row, _ := doc.GetElementById("row")
+	check := func(step, want string) {
+		t.Helper()
+		if errs := row.Stylizer.ProcessPendingStyle(row.UI.Layout()); len(errs) != 0 {
+			t.Fatal(errs)
+		}
+		color := row.UIPanel.Color()
+		got := color.Hex()
+		if color.A() == 0 {
+			got = "transparent"
+		}
+		if got != want {
+			t.Fatalf("%s: background %s, want %s", step, got, want)
+		}
+	}
+	row.UI.ExecuteEvent(ui.EventTypeEnter)
+	check("hover", "#393532ff")
+	doc.SetElementClasses(row, "item", "selected")
+	check("select", "#38302cff")
+	row.UI.ExecuteEvent(ui.EventTypeExit)
+	check("leave selected row", "#38302cff")
+	doc.SetElementClasses(row, "item")
+	check("deselect after exit", "transparent")
+
+	doc.SetElementClasses(row, "item", "selected")
+	row.UI.ExecuteEvent(ui.EventTypeEnter)
+	check("enter selected row", "#38302cff")
+	doc.SetElementClasses(row, "item")
+	check("deselect under pointer", "#393532ff")
+	row.UI.ExecuteEvent(ui.EventTypeExit)
+	check("leave unselected row", "transparent")
+}

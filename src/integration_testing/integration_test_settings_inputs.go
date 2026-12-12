@@ -126,11 +126,24 @@ func testSettingsInputs(host *engine.Host) {
 		}
 		name.RemoveFocus()
 		name.SetText("Mesh Test")
-		bounds := elementBoundsRectangle(host, image.Rect(0, 0, host.Window.Width(), host.Window.Height()), element("navEditor").UI)
-		host.Window.Mouse.SetPosition(float32(bounds.Min.X+32), float32(bounds.Min.Y+15), float32(host.Window.Width()), float32(host.Window.Height()))
 	})
-	host.RunAfterFrames(22, func() { host.Window.Mouse.SetDown(hid.MouseButtonLeft) })
-	host.RunAfterFrames(24, func() { host.Window.Mouse.SetUp(hid.MouseButtonLeft) })
+	// Move the pointer between rows so this exercises hover as well as selection.
+	clickNav := func(frame int, id string) {
+		host.RunAfterFrames(frame, func() {
+			win := host.Window
+			bounds := elementBoundsRectangle(host, image.Rect(0, 0, win.Width(), win.Height()), element(id).UI)
+			center := bounds.Min.Add(bounds.Max).Div(2)
+			win.Mouse.SetPosition(float32(center.X), float32(center.Y), float32(win.Width()), float32(win.Height()))
+		})
+		host.RunAfterFrames(frame+2, func() { host.Window.Mouse.SetDown(hid.MouseButtonLeft) })
+		host.RunAfterFrames(frame+4, func() { host.Window.Mouse.SetUp(hid.MouseButtonLeft) })
+		host.RunAfterFrames(frame+6, func() {
+			if !element(id).HasClass("selected") {
+				panic(id + " was not selected")
+			}
+		})
+	}
+	clickNav(20, "navEditor")
 	snapshot := func(file string) {
 		img, err := captureScreenshotImage(host)
 		if err != nil {
@@ -199,15 +212,24 @@ func testSettingsInputs(host *engine.Host) {
 		if element("noResults").UI.IsActive() || !element("EditorCamera.FlySpeed").UI.IsActive() || element("RefreshRate").UI.IsActive() {
 			panic("Escape did not restore the filtered page and collapsed groups")
 		}
-		element("navWorkspaces").UI.ExecuteEvent(ui.EventTypeClick)
 	})
-	host.RunAfterFrames(66, func() { snapshot("workspaces"); element("navShortcuts").UI.ExecuteEvent(ui.EventTypeClick) })
-	host.RunAfterFrames(70, func() { snapshot("shortcuts"); element("navPlugins").UI.ExecuteEvent(ui.EventTypeClick) })
-	host.RunAfterFrames(78, func() {
-		snapshot("plugins")
+	clickNav(62, "navWorkspaces")
+	host.RunAfterFrames(69, func() { snapshot("workspaces") })
+	clickNav(70, "navShortcuts")
+	host.RunAfterFrames(77, func() { snapshot("shortcuts") })
+	clickNav(78, "navPlugins")
+	host.RunAfterFrames(85, func() { snapshot("plugins") })
+	clickNav(86, "navWorkspaces")
+	host.RunAfterFrames(93, func() {
+		snapshot("sidebar")
+		for _, id := range []string{"navEditor", "navShortcuts", "navPlugins"} {
+			if color := element(id).UIPanel.Color(); color.A() != 0 {
+				panic(fmt.Errorf("%s retained a hover background %s after deselection", id, color.Hex()))
+			}
+		}
 		element("navProject").UI.ExecuteEvent(ui.EventTypeClick)
 	})
-	host.RunAfterFrames(86, func() {
+	host.RunAfterFrames(101, func() {
 		snapshot("project")
 		if name.Label().Base().Layout().Offset().X() != name.Base().Layout().Padding().Left() {
 			panic("replacing a scrolled value after blur left the new text outside the field")
@@ -217,7 +239,7 @@ func testSettingsInputs(host *engine.Host) {
 		}
 		stage.Base().ExecuteEvent(ui.EventTypeClick)
 	})
-	host.RunAfterFrames(94, func() {
+	host.RunAfterFrames(109, func() {
 		if !stage.IsOpen() {
 			panic("stage list did not open")
 		}
@@ -233,7 +255,7 @@ func testSettingsInputs(host *engine.Host) {
 		}
 		host.Window.SetSize(620, 660)
 	})
-	host.RunAfterFrames(114, func() {
+	host.RunAfterFrames(129, func() {
 		snapshot("narrow")
 		if ed.project.Settings.Android.ApplicationId != "com.example.meshtest" {
 			panic("nested project setting did not update")

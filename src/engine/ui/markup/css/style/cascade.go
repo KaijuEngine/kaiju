@@ -48,8 +48,9 @@ func (o Origin) rank() int {
 func Cascade(in []Rule) []Rule {
 	out := slices.DeleteFunc(slices.Clone(in), func(r Rule) bool { return r.Invalid })
 	slices.SortStableFunc(out, CompareCascade)
-	// Walk highest priority first. An unconditional winner also dominates all
-	// weaker state-dependent declarations of the same longhand.
+	// Keep a winner per state so the stylizer still tracks events such as
+	// mouse exit while a stronger class rule overrides every hover style.
+	// Computed styles resolve priority again after filtering active states.
 	type key struct {
 		property string
 		state    RuleInvoke
@@ -65,7 +66,7 @@ func Cascade(in []Rule) []Rule {
 		if strings.HasPrefix(r.Property, "--") {
 			k.origin = r.Origin
 		}
-		if claimed[k] || k.state != RuleInvokeImmediate && claimed[key{property: k.property, origin: k.origin}] {
+		if claimed[k] {
 			continue
 		}
 		first--
