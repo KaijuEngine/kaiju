@@ -17,7 +17,8 @@
 					<input id="{{.Path}}" type="checkbox" data-page="{{$.ID}}" data-path="{{.Path}}" {{if .Value}}checked{{end}} onchange="valueChanged" onfocus="fieldHelp" />
 					<label class="state" for="{{.Path}}" id="{{.Path}}State">{{if .Value}}On{{else}}Off{{end}}</label>
 					{{else if eq .Kind "stage"}}
-					<select id="{{.Path}}" data-page="{{$.ID}}" data-path="{{.Path}}" onchange="valueChanged" onfocus="fieldHelp"></select>
+					<select class="stagePicker" id="{{.Path}}" data-page="{{$.ID}}" data-path="{{.Path}}" onchange="valueChanged" onfocus="fieldHelp"></select>
+					<span class="icon stageIcon">&#xE53B;</span>
 					{{else if eq .Kind "password"}}
 					<div class="secret{{if eq .Path "WebAPI.APIKey"}} withAction{{end}}">
 						<input id="{{.Path}}" type="password" data-page="{{$.ID}}" data-path="{{.Path}}" value="{{.Value}}" placeholder="No key set" onchange="valueChanged" onfocus="fieldHelp" />
@@ -111,7 +112,7 @@
 		.settingRow { height: 40px; border-top: 1px solid #363331; padding: 0 15px; }
 		.settingRow:hover, .settingRow:focus-within, .shortcutRow:hover, .listRow:hover { background-color: #2C2927; }
 		.fieldLabel { width: 38%; color: #DCD7D4; }
-		.control { width: calc(62% - 14px); margin-left: 14px; height: 28px; }
+		.control { position: relative; width: calc(62% - 14px); margin-left: 14px; height: 28px; }
 		.content input[type="text"], .content input[type="password"], .content input[type="number"], .content select {
 			width: 100%;
 			height: 28px;
@@ -122,6 +123,9 @@
 			padding: 0 10px;
 			border-radius: 4px;
 		}
+		.content select.stagePicker { padding-left: 38px; }
+		.stageIcon { position: absolute; pointer-events: none; left: 11px; top: 0; height: 28px; display: flex; align-items: center; color: #C8BFBA; font-size: 16px; }
+		.content select:hover { border-color: #756E68; }
 		.content input:focus, .content select:focus { border: 1px solid #ABA7A5; }
 		.content input:disabled { color: #928C87; background-color: #211F1E; }
 		.content input[type="checkbox"] { width: 17px; height: 17px; cursor: pointer; accent-color: #B44733; }

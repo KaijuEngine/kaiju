@@ -28,5 +28,4 @@ const editorMetricsCSS = `
 * { box-sizing: border-box; }
 body { margin: 0; font-size: 14px; color: #ddd; }
 button, .button { color: #eee; white-space: nowrap; }
-select { background-color: #4b4b4b; color: #ebebeb; }
 `

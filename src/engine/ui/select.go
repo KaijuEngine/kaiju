@@ -16,36 +16,26 @@ import (
 )
 
 const (
-	inputAtlas      = "input_atlas.png"
-	triangleTexSize = 16
-	triangleUVX     = 160
-	triangleUVY     = 96
-)
-
-const (
-	selectTriangleRightPadding = 6
-	selectTextPaddingLeft      = 8
-	selectTextPaddingRight     = triangleTexSize + (selectTriangleRightPadding * 2)
-	selectOptionArrowColumn    = 28
-	selectOptionArrowInset     = 4
-	selectOptionTextPadding    = 36
-	selectPopupZ               = 120
+	selectPopupZ          = 120
+	selectPopupGap        = 4
+	selectPopupPadding    = 4
+	selectMaxVisibleRows  = 8
+	selectOptionTextInset = 34
 )
 
 type selectData struct {
 	panelData
-	label       *Label
-	list        *Panel
-	triangle    *UI
-	options     []SelectOption
-	selected    int
-	isOpen      bool
-	text        string
-	optionColor matrix.Color
-	textColor   matrix.Color
-	// labelResyncFrames counts the remaining frames to re-dirty the option
-	// labels after expand (see expand).
-	labelResyncFrames int
+	label              *Label
+	list               *Panel
+	rows               *Panel
+	chevron            *UI
+	options            []SelectOption
+	selected           int
+	isOpen             bool
+	text               string
+	optionColor        matrix.Color
+	textColor          matrix.Color
+	customOptionsColor bool
 }
 
 type SelectOption struct {
@@ -54,7 +44,7 @@ type SelectOption struct {
 	Disabled bool
 	target   *UI
 	label    *Label
-	arrow    *Image
+	check    *Image
 }
 
 func (s *selectData) innerPanelData() *panelData { return &s.panelData }
@@ -63,66 +53,67 @@ type Select Panel
 
 type SelectTextStylizer struct{ BasicStylizer }
 type SelectOptionStylizer struct{ BasicStylizer }
-type SelectOptionArrowStylizer struct{ BasicStylizer }
+type SelectCheckStylizer struct{ BasicStylizer }
 type SelectOptionTextStylizer struct{ BasicStylizer }
-type TriangleStylizer struct{ BasicStylizer }
+type SelectChevronStylizer struct{ BasicStylizer }
+
+// Preserve the original names for callers that install the native stylizers.
+type TriangleStylizer = SelectChevronStylizer
+type SelectOptionArrowStylizer = SelectCheckStylizer
+
+func layoutSelectLabel(layout *Layout, left, top, width, height float32) {
+	width = max(1, width)
+	layout.Scale(width, max(1, height))
+	layout.SetOffset(left, top)
+	layout.ui.ToLabel().SetMaxWidth(width)
+}
 
 func (s SelectTextStylizer) ProcessStyle(layout *Layout) []error {
-	parent := s.Parent.Value()
-	if parent == nil || !parent.IsValid() {
-		return []error{}
+	if parent := s.Parent.Value(); parent != nil && parent.IsValid() {
+		size := parent.layout.ContentSize()
+		padding := parent.layout.Padding()
+		width := size.X()
+		if parent.IsType(ElementTypeSelect) && !parent.ToSelect().SelectData().chevron.flags.cssDisplayHidden() {
+			width -= selectIconSize + 6
+		}
+		layoutSelectLabel(layout, padding.Left(), padding.Top(), width, size.Y())
 	}
-	size := parent.layout.PixelSize()
-	layout.Scale(max(1, size.X()-selectTextPaddingLeft-selectTextPaddingRight), max(1, size.Y()))
-	layout.SetOffset(selectTextPaddingLeft, 0)
-	return []error{}
+	return nil
 }
 
 func (s SelectOptionStylizer) ProcessStyle(layout *Layout) []error {
-	parent := s.Parent.Value()
-	if parent == nil || !parent.IsValid() {
-		return []error{}
+	if parent := s.Parent.Value(); parent != nil && parent.IsValid() {
+		sel := parent.ToSelect()
+		layout.Scale(max(1, sel.OptionsPanel().layout.ContentSize().X()), sel.rowHeight())
 	}
-	size := parent.layout.PixelSize()
-	layout.Scale(max(1, size.X()), max(1, size.Y()))
-	return []error{}
+	return nil
 }
 
-func (s SelectOptionArrowStylizer) ProcessStyle(layout *Layout) []error {
-	parent := s.Parent.Value()
-	if parent == nil || !parent.IsValid() {
-		return []error{}
+func (s SelectCheckStylizer) ProcessStyle(layout *Layout) []error {
+	if parent := s.Parent.Value(); parent != nil && parent.IsValid() {
+		layout.Scale(selectIconSize, selectIconSize)
+		layout.SetOffset(7, (parent.layout.PixelSize().Y()-selectIconSize)*0.5)
 	}
-	size := parent.layout.PixelSize()
-	layout.Scale(triangleTexSize, triangleTexSize)
-	layout.SetOffset(
-		selectOptionArrowInset+(selectOptionArrowColumn-triangleTexSize)*0.5,
-		max(0, (size.Y()-triangleTexSize)*0.5))
-	return []error{}
+	return nil
 }
 
 func (s SelectOptionTextStylizer) ProcessStyle(layout *Layout) []error {
-	parent := s.Parent.Value()
-	if parent == nil || !parent.IsValid() {
-		return []error{}
+	if parent := s.Parent.Value(); parent != nil && parent.IsValid() {
+		size := parent.layout.ContentSize()
+		layoutSelectLabel(layout, selectOptionTextInset, 0, size.X()-selectOptionTextInset-12, size.Y())
 	}
-	size := parent.layout.PixelSize()
-	layout.Scale(max(1, size.X()-(selectOptionTextPadding*2)), max(1, size.Y()))
-	layout.SetOffset(selectOptionTextPadding, 0)
-	return []error{}
+	return nil
 }
 
-func (t TriangleStylizer) ProcessStyle(layout *Layout) []error {
-	parent := t.Parent.Value()
-	if parent == nil || !parent.IsValid() {
-		return []error{}
+func (s SelectChevronStylizer) ProcessStyle(layout *Layout) []error {
+	if parent := s.Parent.Value(); parent != nil && parent.IsValid() {
+		size := parent.layout.ContentSize()
+		padding := parent.layout.Padding()
+		side := min(float32(selectIconSize), max(1, size.Y()+padding.Vertical()))
+		layout.Scale(side, side)
+		layout.SetOffset(max(0, padding.Left()+size.X()-side), (size.Y()+padding.Vertical()-side)*0.5)
 	}
-	parentSize := parent.layout.PixelSize()
-	layout.Scale(triangleTexSize, triangleTexSize)
-	layout.SetOffset(
-		max(0, parentSize.X()-triangleTexSize-selectTriangleRightPadding),
-		max(0, (parentSize.Y()-triangleTexSize)*0.5))
-	return []error{}
+	return nil
 }
 
 func (u *UI) ToSelect() *Select   { return (*Select)(u) }
@@ -131,11 +122,15 @@ func (s *Select) Caption() *Label { return s.SelectData().label }
 // OptionsPanel holds the dropdown outside the control's clipping hierarchy.
 func (s *Select) OptionsPanel() *Panel { return s.SelectData().list }
 func (s *Select) SetNativeArrow(visible bool) {
-	s.SelectData().triangle.SetCSSDisplayVisible(visible)
+	data := s.SelectData()
+	if visible == data.chevron.flags.cssDisplayHidden() {
+		data.chevron.SetCSSDisplayVisible(visible)
+		data.label.Base().SetDirty(DirtyTypeGenerated)
+	}
 }
 
-// LiftChromeSortKey raises the select's own caption label and arrow
-// triangle above sort-key-0 draws. Hosts that lift every draw with panel
+// LiftChromeSortKey raises the select's own caption label and
+// chevron above sort-key-0 draws. Hosts that lift every draw with panel
 // sort keys (the debug menu over the town map) need this: the chrome is
 // created with the default key 0 and would paint under the map (the same
 // rule the Input's internal label/cursor follow). The expanded option list
@@ -143,7 +138,7 @@ func (s *Select) SetNativeArrow(visible bool) {
 func (s *Select) LiftChromeSortKey(sortKey float32) {
 	data := s.SelectData()
 	data.label.SetSortKey(sortKey)
-	data.triangle.ToPanel().SetSortKey(sortKey)
+	data.chevron.ToPanel().SetSortKey(sortKey)
 }
 
 // SetUniqueBackgrounds swaps the shared square texture for private copies
@@ -173,25 +168,24 @@ func (s *Select) SelectData() *selectData {
 	return s.elmData.(*selectData)
 }
 
-func initSelectArrow(img *Image, texture *rendering.Texture) {
-	img.Init(texture)
-	img.shaderData.Size2D.SetZ(triangleTexSize)
-	img.shaderData.Size2D.SetW(triangleTexSize)
-	textureSize := img.textureSize
-	img.shaderData.setUVSize(
-		triangleTexSize/textureSize.X(),
-		triangleTexSize/textureSize.Y())
-	img.shaderData.setUVXY(
-		triangleUVX/textureSize.X(),
-		triangleUVY,
-		textureSize.Y())
+func newSelectLabel(parent *Panel, text string, stylizer LayoutStylizer) *Label {
+	label := parent.man.Value().Add().ToLabel()
+	label.Init(text)
+	label.layout.Stylizer = stylizer
+	label.layout.SetPositioning(PositioningAbsolute)
+	label.SetBaseline(rendering.FontBaselineCenter)
+	label.SetWrap(false)
+	label.SetTextOverflowEllipsis(true)
+	label.SetBGColor(parent.Color())
+	parent.AddChild(label.Base())
+	return label
 }
 
 func (s *Select) Init(text string, options []SelectOption) {
 	s.elmType = ElementTypeSelect
 	data := &selectData{}
 	data.text = text
-	data.optionColor = selectOptionColor()
+	data.optionColor = selectListColor()
 	data.textColor = selectTextColor()
 	s.elmData = data
 	p := s.Base().ToPanel()
@@ -205,24 +199,11 @@ func (s *Select) Init(text string, options []SelectOption) {
 	p.SetBorderStyle(BorderStyleSolid, BorderStyleSolid, BorderStyleSolid, BorderStyleSolid)
 	p.SetBorderColor(selectBorderColor(), selectBorderColor(), selectBorderColor(), selectBorderColor())
 	p.SetBorderRadius(4, 4, 4, 4)
+	p.layout.SetPadding(10, 0, 10, 0)
 	data.selected = -1
-	{
-		// Create the label
-		label := man.Add()
-		lbl := label.ToLabel()
-		lbl.Init(data.text)
-		lbl.layout.Stylizer = SelectTextStylizer{BasicStylizer{weak.Make(p.Base())}}
-		lbl.layout.SetPositioning(PositioningAbsolute)
-		lbl.SetJustify(rendering.FontJustifyLeft)
-		lbl.SetBaseline(rendering.FontBaselineCenter)
-		lbl.SetFontSize(14)
-		lbl.SetFontWeight("600")
-		lbl.SetWrap(false)
-		lbl.SetColor(data.textColor)
-		lbl.SetBGColor(p.Color())
-		p.AddChild(label)
-		data.label = lbl
-	}
+	data.label = newSelectLabel(p, text, SelectTextStylizer{BasicStylizer{weak.Make(p.Base())}})
+	data.label.SetFontSize(14)
+	data.label.SetColor(data.textColor)
 	{
 		// Create the list panel
 		listPanel := man.Add()
@@ -232,38 +213,35 @@ func (s *Select) Init(text string, options []SelectOption) {
 		lp.SetBorderSize(1, 1, 1, 1)
 		lp.SetBorderStyle(BorderStyleSolid, BorderStyleSolid, BorderStyleSolid, BorderStyleSolid)
 		lp.SetBorderColor(selectBorderColor(), selectBorderColor(), selectBorderColor(), selectBorderColor())
-		lp.SetBorderRadius(4, 4, 4, 4)
-		lp.SetOverflow(OverflowScroll)
-		lp.SetScrollDirection(PanelScrollDirectionVertical)
+		lp.SetBorderRadius(6, 6, 6, 6)
+		lp.layout.SetPadding(selectPopupPadding, selectPopupPadding, selectPopupPadding, selectPopupPadding)
+		lp.SetOverflow(OverflowHidden)
 		lp.DontFitContent()
 		lp.layout.SetZ(selectPopupZ)
 		listPanel.layout.SetPositioning(PositioningAbsolute)
 		data.list = lp
 		listPanel.AddEvent(EventTypeMiss, s.onMiss)
+
+		// Only the rows scroll. The frame keeps its border and insets even
+		// when a partially visible option passes the edge of the viewport.
+		rows := man.Add().ToPanel()
+		rows.Init(nil, ElementTypePanel)
+		rows.DontFitContent()
+		rows.layout.Stylizer = StretchCenterStylizer{BasicStylizer{weak.Make(listPanel)}}
+		rows.SetOverflow(OverflowScroll)
+		rows.SetScrollDirection(PanelScrollDirectionVertical)
+		lp.AddChild(rows.Base())
+		data.rows = rows
 	}
-	{
-		// Up/down triangle
-		triTex := controlTexture(host, inputAtlas)
-		tri := man.Add()
-		img := tri.ToImage()
-		initSelectArrow(img, triTex)
-		tri.layout.Stylizer = TriangleStylizer{BasicStylizer{weak.Make(p.Base())}}
-		tri.ToPanel().SetColor(data.textColor)
-		tri.layout.SetPositioning(PositioningAbsolute)
-		p.AddChild(tri)
-		tri.entity.Transform.SetRotation(matrix.NewVec3(0, 0, 180))
-		data.triangle = tri
-		//img.layout.SetOffset(5, 0)
+	data.chevron = man.Add()
+	data.chevron.ToImage().Init(selectChevron(host))
+	data.chevron.layout.Stylizer = SelectChevronStylizer{BasicStylizer{weak.Make(p.Base())}}
+	data.chevron.ToPanel().SetColor(selectChevronColor(data.textColor))
+	data.chevron.layout.SetPositioning(PositioningAbsolute)
+	p.AddChild(data.chevron)
+	for _, option := range options {
+		s.addOption(option.Name, option.Value, option.Disabled)
 	}
-	for i := range options {
-		s.AddOption(options[i].Name, options[i].Value)
-		if options[i].Disabled {
-			data.options[i].Disabled = true
-			data.options[i].target.SetDisabled(true)
-		}
-	}
-	// TODO:  On list miss, close it, which means this local_select_click
-	// will probably need to skip on that miss?
 	s.Base().AddEvent(EventTypeClick, s.onClick)
 	s.Base().AddEvent(EventTypeEnter, s.onEnter)
 	s.Base().AddEvent(EventTypeExit, s.onExit)
@@ -274,80 +252,46 @@ func (s *Select) Init(text string, options []SelectOption) {
 }
 
 func (s *Select) AddOption(name, value string) {
+	s.addOption(name, value, false)
+}
+
+func (s *Select) addOption(name, value string, disabled bool) {
 	data := s.SelectData()
-	// Create panel to hold the label
 	man := s.man.Value()
 	panel := man.Add()
 	p := panel.ToPanel()
-	bg := controlTexture(s.Base().Host(), assets.TextureSquare)
-	p.Init(bg, ElementTypePanel)
-	p.SetColor(data.optionColor)
+	p.Init(controlTexture(man.Host, assets.TextureSquare), ElementTypePanel)
+	p.SetBorderRadius(3, 3, 3, 3)
 	p.layout.Stylizer = SelectOptionStylizer{BasicStylizer{weak.Make(s.Base())}}
 	p.DontFitContent()
 	p.entity.SetName(name)
-	optionIndex := len(data.options)
-	{
-		// Create the selected option arrow from the shared input atlas.
-		arrowTexture := controlTexture(s.Base().Host(), inputAtlas)
-		arrowHolderUI := man.Add()
-		arrowHolder := arrowHolderUI.ToPanel()
-		arrowHolder.Init(nil, ElementTypePanel)
-		arrowHolder.DontFitContent()
-		arrowHolder.layout.Stylizer = SelectOptionArrowStylizer{BasicStylizer{weak.Make(panel)}}
-		arrowHolder.layout.SetPositioning(PositioningAbsolute)
-		arrowHolder.layout.SetZ(1)
-		p.AddChild(arrowHolderUI)
-
-		arrowUI := man.Add()
-		arrow := arrowUI.ToImage()
-		initSelectArrow(arrow, arrowTexture)
-		arrow.layout.Stylizer = StretchCenterStylizer{BasicStylizer{weak.Make(arrowHolderUI)}}
-		arrow.layout.SetPositioning(PositioningAbsolute)
-		arrowUI.ToPanel().SetColor(data.textColor)
-		arrowHolder.AddChild(arrowUI)
-		arrowUI.entity.Transform.SetRotation(matrix.NewVec3(0, 0, -90))
-		arrow.Base().Hide()
-		data.options = append(data.options, SelectOption{
-			Name: name, Value: value, target: panel, arrow: arrow,
-		})
-	}
-	// Create the label
-	label := man.Add()
-	lbl := label.ToLabel()
-	lbl.Init(name)
-	lbl.layout.Stylizer = SelectOptionTextStylizer{BasicStylizer{weak.Make(panel)}}
-	lbl.layout.SetPositioning(PositioningAbsolute)
-	lbl.SetJustify(rendering.FontJustifyLeft)
-	lbl.SetBaseline(rendering.FontBaselineCenter)
-	lbl.SetFontSize(14)
-	lbl.SetFontWeight("600")
-	lbl.SetWrap(false)
-	lbl.SetColor(data.textColor)
-	lbl.SetBGColor(p.Color())
-	p.AddChild(label)
-	data.list.AddChild(panel)
-	data.options[optionIndex].label = lbl
-	panel.AddEvent(EventTypeClick, func() { s.optionClick(panel) })
-	panel.AddEvent(EventTypeEnter, func() {
-		if data.selected == optionIndex {
-			p.EnforceColor(selectOptionSelectedHoverColor())
-		} else {
-			p.EnforceColor(selectOptionHoverColor(data.optionColor))
+	panel.SetDisabled(disabled)
+	check := man.Add().ToImage()
+	check.Init(selectCheck(man.Host))
+	check.layout.Stylizer = SelectCheckStylizer{BasicStylizer{weak.Make(panel)}}
+	check.layout.SetPositioning(PositioningAbsolute)
+	p.AddChild(check.Base())
+	label := newSelectLabel(p, name, SelectOptionTextStylizer{BasicStylizer{weak.Make(panel)}})
+	data.rows.AddChild(panel)
+	index := len(data.options)
+	data.options = append(data.options, SelectOption{
+		Name: name, Value: value, Disabled: disabled, target: panel, label: label, check: check,
+	})
+	panel.AddEvent(EventTypeClick, func() {
+		if !s.IsDisabled() && !disabled {
+			s.PickOption(index)
 		}
-		s.setOptionTextColors(optionIndex, matrix.ColorWhite(), p.Color())
 	})
-	panel.AddEvent(EventTypeExit, func() {
-		p.UnEnforceColor()
-		s.applyOptionVisual(optionIndex)
-	})
-	s.applyOptionVisual(optionIndex)
+	panel.AddEvent(EventTypeEnter, func() { s.applyOptionVisual(index, true) })
+	panel.AddEvent(EventTypeExit, func() { s.applyOptionVisual(index, false) })
+	s.applyOptionVisual(index, false)
 }
 
 func (s *Select) ClearOptions() {
 	data := s.SelectData()
 	s.collapse()
 	for _, option := range data.options {
-		data.list.RemoveChild(option.target)
+		data.rows.RemoveChild(option.target)
 		s.Base().Host().DestroyEntity(option.target.Entity())
 	}
 	clear(data.options)
@@ -386,12 +330,12 @@ func (s *Select) PickOptionWithoutEvent(index int) bool {
 		data.selected = index
 		if index >= 0 {
 			data.label.SetText(data.options[index].Name)
-			s.refreshOptionVisuals(true)
+			s.refreshOptionVisuals()
 			return true
 		} else {
 			data.label.SetText(data.text)
 		}
-		s.refreshOptionVisuals(true)
+		s.refreshOptionVisuals()
 	}
 	return false
 }
@@ -431,77 +375,59 @@ func (s *Select) SetColor(newColor matrix.Color) {
 }
 
 func (s *Select) SetOptionsColor(newColor matrix.Color) {
-	s.SelectData().list.SetColor(newColor)
 	data := s.SelectData()
+	data.list.SetColor(newColor)
+	data.customOptionsColor = true
 	data.optionColor = newColor
-	for i := range data.options {
-		if target := data.options[i].target; target != nil {
-			s.applyOptionVisual(i)
-		}
-	}
+	s.refreshOptionVisuals()
 }
 
 func (s *Select) SetTextColor(newColor matrix.Color) {
 	data := s.SelectData()
 	data.textColor = newColor
 	data.label.SetColor(newColor)
-	data.triangle.ToPanel().SetColor(newColor)
-	s.refreshOptionVisuals(false)
+	data.chevron.ToPanel().SetColor(selectChevronColor(newColor))
+	s.refreshOptionVisuals()
 }
 
-func (s *Select) refreshOptionVisuals(clearEnforcedColors bool) {
+func (s *Select) refreshOptionVisuals() {
 	data := s.SelectData()
 	for i := range data.options {
-		if clearEnforcedColors {
-			if target := data.options[i].target; target != nil {
-				p := target.ToPanel()
-				for p.HasEnforcedColor() {
-					p.UnEnforceColor()
-				}
+		s.applyOptionVisual(i, data.isOpen && data.options[i].target.flags.hovering())
+	}
+}
+
+func (s *Select) applyOptionVisual(index int, hovered bool) {
+	data := s.SelectData()
+	if index < 0 || index >= len(data.options) {
+		return
+	}
+	option := &data.options[index]
+	bg, fg := data.optionColor, data.textColor
+	selected := index == data.selected
+	if selected {
+		accent, ok := s.Base().ToPanel().AccentColor()
+		if !ok {
+			accent = matrix.ColorRGBInt(231, 180, 165)
+			if selectLightSurface(bg) {
+				accent = matrix.ColorRGBInt(141, 57, 41)
 			}
 		}
-		s.applyOptionVisual(i)
+		bg = matrix.ColorMix(bg, accent, 0.10)
+		fg = accent
 	}
-}
-
-func (s *Select) applyOptionVisual(index int) {
-	data := s.SelectData()
-	if index < 0 || index >= len(data.options) {
-		return
+	if option.Disabled {
+		fg = matrix.ColorMix(bg, fg, 0.48)
+	} else if hovered {
+		bg = matrix.ColorMix(bg, fg, 0.08)
 	}
-	option := &data.options[index]
-	if option.target == nil {
-		return
-	}
-	bgColor := data.optionColor
-	textColor := data.textColor
-	checkVisible := false
-	if index == data.selected {
-		bgColor = selectOptionSelectedColor()
-		textColor = matrix.ColorWhite()
-		checkVisible = data.isOpen
-	}
-	p := option.target.ToPanel()
-	p.SetColor(bgColor)
-	s.setOptionTextColors(index, textColor, p.Color())
-	if option.arrow != nil {
-		option.arrow.Base().SetVisibility(checkVisible)
-	}
-}
-
-func (s *Select) setOptionTextColors(index int, textColor, bgColor matrix.Color) {
-	data := s.SelectData()
-	if index < 0 || index >= len(data.options) {
-		return
-	}
-	option := &data.options[index]
-	if option.label != nil {
-		option.label.SetColor(textColor)
-		option.label.SetBGColor(bgColor)
-	}
-	if option.arrow != nil {
-		option.arrow.Base().ToPanel().SetColor(textColor)
-	}
+	option.target.ToPanel().SetColor(bg)
+	option.label.SetFontFace(data.label.FontFace())
+	option.label.SetFontSize(data.label.FontSize())
+	option.label.SetColor(fg)
+	option.label.SetBGColor(bg)
+	option.check.Base().ToPanel().SetColor(fg)
+	option.check.Base().SetVisibility(selected && data.isOpen)
 }
 
 func (s *Select) onClick() {
@@ -563,7 +489,7 @@ func (s *Select) onMiss() {
 }
 
 func (s *Select) expand() {
-	if s.IsDisabled() {
+	if s.IsDisabled() || len(s.SelectData().options) == 0 {
 		return
 	}
 	data := s.SelectData()
@@ -571,10 +497,19 @@ func (s *Select) expand() {
 	if s.Base().cssPaintOwner() != nil {
 		data.list.EnableMarkupOrder()
 	}
+	// A standard HTML select can have dark text on a light surface.
+	// Keep that contrast in its detached popup unless a palette was supplied.
+	if !data.customOptionsColor {
+		data.optionColor = selectListColor()
+		if selectLightSurface(s.Base().ToPanel().Color()) {
+			data.optionColor = matrix.ColorRGBInt(249, 248, 247)
+		}
+		data.list.SetColor(data.optionColor)
+	}
 	data.list.Base().Show()
-	data.triangle.entity.Transform.SetRotation(matrix.NewVec3(0, 0, 0))
+	data.chevron.entity.Transform.SetRotation(matrix.NewVec3(0, 0, 180))
 	data.isOpen = true
-	s.refreshOptionVisuals(false)
+	s.refreshOptionVisuals()
 	layout := &data.list.layout
 	// World z stays in world space (expandedListWorldZ); the sort-key lift
 	// happens separately in setListSortKeys — feeding expandedListZ here
@@ -584,28 +519,13 @@ func (s *Select) expand() {
 	layout.SetZ(s.expandedListWorldZ())
 	s.updateExpandedTransform()
 	s.setListSortKeys(true)
-	// The option labels' cached glyph draws were built while the list was
-	// hidden, when the option subtree had never been laid out (its
-	// transforms sit at their defaults until the first Clean after Show).
-	// A rebuild issued in the same frame as expand bakes that stale
-	// transform in — every label paints ~half a control-width right of its
-	// slot, and the first hover's color change is what finally fixes them
-	// (the labels visibly jump on hover). The transform converges a Clean
-	// or two AFTER expand, so spread the glyph rebuild over the next few
-	// frames via update; the last bake lands on the settled transform.
-	data.labelResyncFrames = 4
-}
-
-// resyncOptionLabels forces the option labels' glyph draws to rebuild from
-// the current (settled) transforms. Called from update for a few frames
-// after expand — see expand.
-func (s *Select) resyncOptionLabels() {
-	data := s.SelectData()
-	for i := range data.options {
-		if opt := &data.options[i]; opt.label != nil {
-			opt.label.Base().SetDirty(DirtyTypeGenerated)
-		}
-	}
+	// Resolve row positions and scroll limits before revealing the selected row.
+	// This also gives glyphs their final width on the first frame.
+	data.list.Base().Clean()
+	row := s.rowHeight()
+	visible := data.list.layout.ContentSize().Y()
+	first := max(0, data.selected-int(visible/row)/2)
+	data.rows.SetScrollY(float32(first) * row)
 }
 
 // setListSortKeys lifts (expanded) or restores (collapsed) the sort keys of
@@ -620,25 +540,15 @@ func (s *Select) setListSortKeys(expanded bool) {
 		z = s.expandedListZ()
 	}
 	data.list.SetSortKey(z)
-	if bar := data.list.PanelData().scrollBarY; bar != nil {
+	if bar := data.rows.PanelData().scrollBarY; bar != nil {
 		bar.SetSortKey(z + 1)
 	}
 	for i := range data.options {
 		opt := &data.options[i]
-		if opt.target != nil {
-			opt.target.ToPanel().SetSortKey(z)
-		}
-		if opt.label != nil {
-			// The labels lift ONE above the list/panels: at an equal sort
-			// key the glyph draws can lose to their own option panel's
-			// background (the options painted as empty rows in the debug
-			// menu). A strict +1 guarantees the text paints above the row
-			// it belongs to.
-			opt.label.SetSortKey(z + 1)
-		}
-		if opt.arrow != nil {
-			opt.arrow.Base().ToPanel().SetSortKey(z)
-		}
+		opt.target.ToPanel().SetSortKey(z)
+		// Glyph batches and checks must sort above their own row backgrounds.
+		opt.label.SetSortKey(z + 1)
+		opt.check.Base().ToPanel().SetSortKey(z + 1)
 	}
 }
 
@@ -668,70 +578,49 @@ func (s *Select) expandedListWorldZ() float32 {
 	return max(selectPopupZ, pos.Z()+s.layout.Z()+1)
 }
 
+func (s *Select) rowHeight() float32 {
+	return max(26, s.Caption().FontSize()+12, s.layout.PixelSize().Y())
+}
+
+// Position the popup against the field, flipping above it when necessary.
+// Keep the menu within the window even when its anchor is partially clipped.
+func selectPopupBounds(x, y, width, height, menuHeight, winWidth, winHeight float32) (float32, float32, float32, float32) {
+	width = min(width, winWidth)
+	x = max(0, min(x, winWidth-width))
+	below := y + height + selectPopupGap
+	above := y - selectPopupGap
+	if menuHeight > winHeight-below && above > winHeight-below {
+		menuHeight = min(menuHeight, above)
+		y = above - menuHeight
+	} else {
+		menuHeight = min(menuHeight, winHeight-below)
+		y = below
+	}
+	return x, max(0, min(y, winHeight-menuHeight)), max(1, width), max(1, menuHeight)
+}
+
 func (s *Select) updateExpandedTransform() {
 	data := s.SelectData()
-	selectSize := s.layout.PixelSize()
-	arbitraryPadding := selectSize.Y()
-	win := s.Base().Host().Window
-	winHalfHeight := matrix.Float(win.Height()) * 0.5
-	pos := s.entity.Transform.WorldPosition()
-	// Not a permanent solution, just ensures all options are visible
-	topY := winHalfHeight - pos.Y()
-	nOpts := len(s.SelectData().options)
-	downHeight := selectSize.Y() * float32(nOpts)
-	upHeight := min(topY-arbitraryPadding, selectSize.Y()*float32(nOpts))
-	maxHeight := win.Height()
-	if d := matrix.Float(maxHeight) - (topY + downHeight + arbitraryPadding); d < 0 {
-		downHeight += d
-	}
 	layout := &data.list.layout
-	var y matrix.Float
-	x := pos.X() - selectSize.Width()*0.5 + matrix.Float(win.Width())*0.5
-	height := downHeight
-	if upHeight > downHeight {
-		height = upHeight
-		// The list's top edge sits one control-height above the control's
-		// center so its BOTTOM row lands on the control's top edge — the
-		// expanded list must stack ON TOP of the control's row, not one
-		// row-height into the control (which painted the last option over
-		// the closed control).
-		y = winHalfHeight - pos.Y() - (selectSize.Y() * 0.5) - upHeight
-	} else {
-		// Downward opening: the list's TOP edge must land on the control's
-		// BOTTOM edge (control center âˆ’ half a control height), the same
-		// stacking rule the up-branch above applies mirrored. The previous
-		// formula stopped at the control's CENTER, one control-height too
-		// high — the expanded list painted over the closed control and the
-		// row below it.
-		y = winHalfHeight - pos.Y() + (selectSize.Y() * 0.5)
-	}
+	size := s.layout.PixelSize()
+	win := s.Base().Host().Window
+	w, h := float32(win.Width()), float32(win.Height())
+	pos := s.entity.Transform.WorldPosition()
+	menuHeight := s.rowHeight()*float32(min(len(data.options), selectMaxVisibleRows)) +
+		layout.Padding().Vertical() + layout.Border().Vertical()
+	x, y, width, height := selectPopupBounds(pos.X()+(w-size.X())*0.5, (h-size.Y())*0.5-pos.Y(),
+		size.X(), size.Y(), menuHeight, w, h)
 	layout.SetOffset(x, y)
-	layout.Scale(selectSize.X(), height)
+	layout.Scale(width, height)
 }
 
 func (s *Select) collapse() {
 	data := s.SelectData()
 	data.isOpen = false
-	s.refreshOptionVisuals(false)
+	s.refreshOptionVisuals()
 	s.setListSortKeys(false)
 	data.list.Base().Hide()
-	data.triangle.entity.Transform.SetRotation(matrix.NewVec3(0, 0, 180))
-}
-
-func (s *Select) optionClick(option *UI) {
-	if s.IsDisabled() {
-		return
-	}
-	data := s.SelectData()
-	// Scroll bar is a child, can't use data.list.entity.IndexOfChild(&option.entity)
-	idx := 0
-	for i := range data.options {
-		if option == data.options[i].target {
-			idx = i
-			break
-		}
-	}
-	s.PickOption(idx)
+	data.chevron.entity.Transform.SetRotation(matrix.Vec3Zero())
 }
 
 func (s *Select) update(deltaTime float64) {
@@ -741,10 +630,6 @@ func (s *Select) update(deltaTime float64) {
 	data.label.SetBGColor(s.Base().ToPanel().Color())
 	if data.isOpen {
 		s.updateExpandedTransform()
-		if data.labelResyncFrames > 0 {
-			data.labelResyncFrames--
-			s.resyncOptionLabels()
-		}
 	}
 }
 
@@ -762,21 +647,17 @@ func (s *Select) SetDisabled(disabled bool) {
 	}
 }
 
-func selectControlColor() matrix.Color        { return matrix.ColorRGBInt(75, 75, 75) }
-func selectListColor() matrix.Color           { return matrix.ColorRGBInt(28, 28, 28) }
-func selectOptionColor() matrix.Color         { return matrix.ColorRGBInt(28, 28, 28) }
-func selectOptionSelectedColor() matrix.Color { return matrix.ColorRGBInt(104, 42, 45) }
-func selectBorderColor() matrix.Color         { return matrix.ColorRGBInt(42, 42, 42) }
-func selectTextColor() matrix.Color           { return matrix.ColorRGBInt(235, 235, 235) }
-
-func selectOptionHoverColor(base matrix.Color) matrix.Color {
-	hover := base.ScaleWithoutAlpha(1.35)
-	hover.SetA(base.A())
-	return hover
+func selectLightSurface(c matrix.Color) bool {
+	return 0.2126*c.R()+0.7152*c.G()+0.0722*c.B() > 0.5
 }
 
-func selectOptionSelectedHoverColor() matrix.Color {
-	return matrix.ColorRGBInt(104, 42, 45)
+func selectControlColor() matrix.Color { return matrix.ColorRGBInt(25, 25, 25) }
+func selectListColor() matrix.Color    { return matrix.ColorRGBInt(38, 36, 35) }
+func selectBorderColor() matrix.Color  { return matrix.ColorRGBInt(73, 70, 68) }
+func selectTextColor() matrix.Color    { return matrix.ColorRGBInt(244, 244, 245) }
+
+func selectChevronColor(text matrix.Color) matrix.Color {
+	return text.ScaleWithoutAlpha(0.8)
 }
 
 func selectControlHoverColor(base matrix.Color) matrix.Color {

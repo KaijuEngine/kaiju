@@ -17,6 +17,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/platform/hid"
 )
 
 const selectScreenshotOutput = "integration_test_select.png"
@@ -55,8 +56,19 @@ func IntegrationTestSelect(host *engine.Host) {
 				slog.Error("failed to write select screenshot", "error", err)
 				os.Exit(1)
 			}
-			expanded.UI.ToSelect().PickOptionWithoutEvent(1)
+			// Click the second row through the popup's scrolling viewport.
+			sel := expanded.UI.ToSelect()
+			menu := elementBoundsRectangle(host, img.Bounds(), sel.OptionsPanel().Base())
+			control := elementBoundsRectangle(host, img.Bounds(), expanded.UI)
+			win := host.Window
+			win.Mouse.SetPosition(float32(menu.Min.X+64), float32(menu.Min.Y+5+control.Dy()*3/2),
+				float32(win.Width()), float32(win.Height()))
+			host.RunAfterFrames(2, func() { win.Mouse.SetDown(hid.MouseButtonLeft) })
+			host.RunAfterFrames(4, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
 			host.RunAfterFrames(8, func() {
+				if sel.IsOpen() || sel.Value() != "1" {
+					panic("clicking the second option did not select it and close the popup")
+				}
 				img, err := captureScreenshotImage(host)
 				if err != nil {
 					slog.Error("select collapse integration test failed", "error", err)
@@ -73,8 +85,44 @@ func IntegrationTestSelect(host *engine.Host) {
 					slog.Error("failed to write collapsed select screenshot", "error", err)
 					os.Exit(1)
 				}
-				os.Exit(0)
+				testLongSelect(host, doc)
 			})
+		})
+	})
+}
+
+func testLongSelect(host *engine.Host, doc *document.Document) {
+	long, _ := doc.GetElementById("longSelect")
+	long.UI.ExecuteEvent(ui.EventTypeClick)
+	host.RunAfterFrames(8, func() {
+		img, err := captureScreenshotImage(host)
+		if err != nil {
+			panic(err)
+		}
+		if err := writeScreenshotImage(img, "integration_test_select_long.png"); err != nil {
+			panic(err)
+		}
+		sel := long.UI.ToSelect()
+		list := sel.OptionsPanel()
+		bounds := elementBoundsRectangle(host, img.Bounds(), list.Base())
+		control := elementBoundsRectangle(host, img.Bounds(), long.UI)
+		if bounds.Max.Y >= control.Min.Y || !bounds.In(img.Bounds()) {
+			panic(fmt.Errorf("select popup %v should fit above %v", bounds, control))
+		}
+		if bounds.Dy() > 8*control.Dy()+10 || !selectHasAccentPixel(img, float32(bounds.Min.X+8),
+			float32(bounds.Max.Y-30), float32(bounds.Min.X+30), float32(bounds.Max.Y-4)) {
+			panic("last selected row was not visible on opening a long list")
+		}
+		win := host.Window
+		win.Mouse.SetPosition(float32(bounds.Min.X+55), float32(bounds.Min.Y+20),
+			float32(win.Width()), float32(win.Height()))
+		host.RunAfterFrames(2, func() { win.Mouse.SetScroll(0, 10) })
+		host.RunAfterFrames(7, func() {
+			first := list.Base().FindByName("First")
+			if first == nil || !elementBoundsRectangle(host, img.Bounds(), first).In(bounds) {
+				panic("scrolling up did not reveal the first option")
+			}
+			os.Exit(0)
 		})
 	})
 }
@@ -86,35 +134,38 @@ func assertSelectPixels(host *engine.Host, doc *document.Document, img *image.RG
 	}
 	left, top, right, bottom := elementBoundsPixels(host, img.Bounds(), collapsed.UI)
 	controlFill := selectPixelAt(img, right-44, (top+bottom)*0.5)
-	if !selectNeutralInRange(controlFill, 50, 105) {
+	if !selectNeutralInRange(controlFill, 20, 30) {
 		return fmt.Errorf("collapsed select fill was %#v, expected dark neutral gray", controlFill)
 	}
-	controlBorder := selectPixelAt(img, left+1, (top+bottom)*0.5)
-	if selectBrightness(controlBorder) > 330 {
+	controlBorder := selectPixelAt(img, left, (top+bottom)*0.5)
+	if !selectNeutralInRange(controlBorder, 55, 90) {
 		return fmt.Errorf("collapsed select border was %#v, expected dark border", controlBorder)
 	}
 
+	if !selectHasLightPixel(img, right-29, top+6, right-10, bottom-6) {
+		return fmt.Errorf("missing dropdown chevron")
+	}
+	if collapsed.UI.ToSelect().Caption().Base().Layout().Offset().X() != 10 {
+		return fmt.Errorf("missing caption padding")
+	}
 	expanded, ok := doc.GetElementById("expandedSelect")
 	if !ok {
 		return fmt.Errorf("missing #expandedSelect")
 	}
 	left, top, _, bottom = elementBoundsPixels(host, img.Bounds(), expanded.UI)
 	rowHeight := bottom - top
-	// The popup opens below the control. Sample the gutter beside the
-	// option marker so the fill check is independent of the marker's scale.
-	if !selectNeutralInRange(selectPixelAt(img, left+5, top+rowHeight*0.5), 50, 105) {
+	_, menuTop, menuRight, _ := elementBoundsPixels(host, img.Bounds(), expanded.UI.ToSelect().OptionsPanel().Base())
+	if menuTop <= bottom || !selectNeutralInRange(selectPixelAt(img, left+5, top+rowHeight*0.5), 20, 30) {
 		return fmt.Errorf("expanded list covered the select control")
 	}
-	selectedFill := selectPixelAt(img, left+5, bottom+rowHeight*0.5)
-	if !selectAccent(selectedFill) {
-		return fmt.Errorf("expanded selected option was %#v, expected selected accent fill", selectedFill)
+	selectedFill := selectPixelAt(img, menuRight-16, menuTop+5+rowHeight*0.5)
+	unselectedFill := selectPixelAt(img, menuRight-16, menuTop+5+rowHeight*1.5)
+	if !selectNeutralInRange(unselectedFill, 30, 45) ||
+		selectedFill.R < unselectedFill.R+12 || selectedFill.R <= selectedFill.G+4 {
+		return fmt.Errorf("expected a warm selection tint over neutral rows, got %#v and %#v", selectedFill, unselectedFill)
 	}
-	unselectedFill := selectPixelAt(img, left+5, bottom+rowHeight*1.5)
-	if !selectNeutralInRange(unselectedFill, 15, 60) {
-		return fmt.Errorf("expanded unselected option was %#v, expected dark neutral fill", unselectedFill)
-	}
-	if !selectHasWhitePixel(img, left+6, bottom+4, left+30, bottom+rowHeight-4) {
-		return fmt.Errorf("expanded selected option did not render a white check icon")
+	if !selectHasAccentPixel(img, left+8, menuTop+5, left+30, menuTop+5+rowHeight) {
+		return fmt.Errorf("missing selected option checkmark")
 	}
 	return nil
 }
@@ -149,14 +200,10 @@ func selectNeutralInRange(c color.RGBA, minValue, maxValue int) bool {
 }
 
 func selectAccent(c color.RGBA) bool {
-	return c.R > 80 && c.G < 80 && c.B < 90 && c.R > c.G+30
+	return c.R > 165 && c.G > 120 && c.B > 110 && int(c.R) > int(c.G)+20
 }
 
-func selectBrightness(c color.RGBA) int {
-	return int(c.R) + int(c.G) + int(c.B)
-}
-
-func selectHasWhitePixel(img *image.RGBA, left, top, right, bottom float32) bool {
+func selectHasLightPixel(img *image.RGBA, left, top, right, bottom float32) bool {
 	bounds := img.Bounds()
 	minX := clampPixel(left, float32(bounds.Dx()))
 	minY := clampPixel(top, float32(bounds.Dy()))
@@ -165,7 +212,7 @@ func selectHasWhitePixel(img *image.RGBA, left, top, right, bottom float32) bool
 	for y := minY; y <= maxY; y++ {
 		for x := minX; x <= maxX; x++ {
 			c := img.RGBAAt(x, y)
-			if c.R > 180 && c.G > 180 && c.B > 180 {
+			if c.R > 125 && c.G > 125 && c.B > 125 {
 				return true
 			}
 		}
@@ -244,6 +291,12 @@ const selectHTML = `
 				top: 8px;
 				width: 236px;
 			}
+			#longSelect {
+				left: 216px;
+				top: 605px;
+				width: 222px;
+				font-size: 13px;
+			}
 		</style>
 	</head>
 	<body>
@@ -260,6 +313,19 @@ const selectHTML = `
 			<option value="0">Constant Pixel Size</option>
 			<option value="1">Scale With Screen Size</option>
 			<option value="2">Constant Physical Size</option>
+		</select>
+		<select id="longSelect">
+			<option>First</option>
+			<option>Second</option>
+			<option>Third</option>
+			<option>Fourth</option>
+			<option>Fifth</option>
+			<option>Sixth</option>
+			<option>Seventh</option>
+			<option>Eighth</option>
+			<option>Ninth</option>
+			<option disabled>Unavailable</option>
+			<option selected>Long option name that should truncate before the chevron</option>
 		</select>
 	</body>
 </html>

@@ -402,6 +402,17 @@ var {
 	font-style: italic;
 }
 /* Kaiju game and editor theme */
+select {
+	padding: 0 10px;
+	border: 1px solid #494644;
+	border-radius: 4px;
+	background-color: #191919;
+	color: #F4F4F5;
+	cursor: pointer;
+}
+select:hover { border-color: #756E68; }
+select:focus { border-color: #ABA7A5; }
+select:disabled { color: #928C87; cursor: default; }
 button, .button {
 	padding: 0 5px 2px 5px;
 	font-size: 16px;

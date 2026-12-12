@@ -32,6 +32,8 @@ func setChildrenFontWeight(elm *document.Element, weight string) {
 		elm.UI.ToInput().SetFontWeight(weight)
 	} else if elm.UI.IsType(ui.ElementTypeTextArea) {
 		elm.UI.ToTextArea().SetFontWeight(weight)
+	} else if elm.UI.IsType(ui.ElementTypeSelect) {
+		elm.UI.ToSelect().Caption().SetFontWeight(weight)
 	} else {
 		for _, child := range elm.Children {
 			setChildrenFontWeight(child, weight)
