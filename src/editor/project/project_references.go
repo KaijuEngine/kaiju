@@ -9,10 +9,10 @@ package project
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -22,6 +22,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
 
 type ContentReference struct {
@@ -185,46 +186,37 @@ func (p *Project) findReferencesCss(id string, onFound func(ref ContentReference
 }
 
 func (p *Project) findReferencesCode(id string, onFound func(ref ContentReference)) error {
-	defer tracing.NewRegion("Project.findReferencesSettings").End()
-	paths := []string{
-		p.fileSystem.FullPath(project_file_system.KaijuSrcFolder),
-		p.fileSystem.FullPath(project_file_system.ProjectCodeFolder),
-	}
-	var wErr error
-	buffer := bytes.NewBuffer([]byte{})
-	for i := range paths {
-		wErr = filepath.Walk(paths[i], func(path string, info fs.FileInfo, err error) error {
-			if info.IsDir() {
+	defer tracing.NewRegion("Project.findReferencesCode").End()
+	root := p.fileSystem.FS()
+	for _, dir := range []string{project_file_system.KaijuSrcFolder, project_file_system.ProjectCodeFolder} {
+		err := fs.WalkDir(root, dir, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				if path == dir && errors.Is(err, fs.ErrNotExist) {
+					return nil
+				}
 				return err
 			}
-			f, err := os.Open(path)
+			if !entry.Type().IsRegular() {
+				return nil
+			}
+			data, err := p.fileSystem.ReadFile(path)
 			if err != nil {
 				return err
 			}
-			defer f.Close()
-			buffer.Reset()
-			if _, err = io.Copy(buffer, f); err != nil {
-				return err
+			if bytes.Contains(data, []byte(id)) {
+				onFound(ContentReference{Id: path, Name: filepath.Base(path), Source: path})
 			}
-			if strings.Contains(buffer.String(), id) {
-				nml := p.fileSystem.NormalizePath(path)
-				onFound(ContentReference{
-					Id:     nml,
-					Name:   filepath.Base(nml),
-					Source: nml,
-				})
-			}
-			return err
+			return nil
 		})
-		if wErr != nil {
-			return wErr
+		if err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
 func (p *Project) findReferencesSettings(id string, onFound func(ref ContentReference)) error {
-	if p.Settings.EntryPointStage == id {
+	if p.Settings.EntryPointStage == id || p.Settings.EditorSettings.LatestOpenStage == id {
 		onFound(ContentReference{
 			Id:     "ProjectSettings",
 			Name:   "ProjectSettings",
@@ -304,7 +296,7 @@ func (p *Project) findEntityRefs(e *stages.EntityDescription, id string) []Conte
 			})
 		}
 	}
-	if e.Mesh == id {
+	if e.Mesh == id || kaiju_mesh.ParseMeshRef(e.Mesh).Asset == id {
 		sub.SubReference = append(sub.SubReference, ContentReference{
 			Id:     id,
 			Name:   "<self>",
@@ -371,39 +363,4 @@ func dataBindingReferenceString(value any) (string, bool) {
 	default:
 		return "", false
 	}
-}
-
-func (p *Project) updateReferences(from, to string) error {
-	defer tracing.NewRegion("Project.updateReferences").End()
-	refs, err := p.FindReferences(from)
-	if err != nil {
-		return err
-	}
-	var fixRef func(ref *ContentReference) error
-	fixRef = func(ref *ContentReference) error {
-		cc, err := p.cacheDatabase.Read(ref.Id)
-		if err != nil {
-			return err
-		}
-		data, err := p.fileSystem.ReadFile(cc.ContentPath())
-		if err != nil {
-			return err
-		}
-		str := strings.ReplaceAll(string(data), from, to)
-		if err = p.fileSystem.WriteFile(cc.ContentPath(), []byte(str), os.ModePerm); err != nil {
-			return err
-		}
-		for i := range ref.SubReference {
-			if err := fixRef(&ref.SubReference[i]); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	for i := range refs {
-		if err := fixRef(&refs[i]); err != nil {
-			return err
-		}
-	}
-	return nil
 }

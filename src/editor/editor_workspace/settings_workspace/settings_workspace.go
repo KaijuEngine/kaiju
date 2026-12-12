@@ -158,6 +158,8 @@ func (w *SettingsWorkspace) Hotkeys() []common_workspace.HotKey {
 
 func (w *SettingsWorkspace) RequestReload() { w.reloadRequested = true }
 
+func (w *SettingsWorkspace) ContentGuidChanged(project.ContentGuidChange) { w.RequestReload() }
+
 func (w *SettingsWorkspace) resetLeftEntrySelection() {
 	for _, elm := range w.Doc.GetElementsByClass("edPanelBgHoverable") {
 		w.Doc.SetElementClassesWithoutApply(elm, "edPanelBgHoverable")

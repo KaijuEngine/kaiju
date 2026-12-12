@@ -23,6 +23,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace_registry"
+	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/systems/events"
@@ -93,6 +94,21 @@ func (w *VfxWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) 
 		w.OpenParticleSystem(particleID)
 	})
 	return nil
+}
+
+func (w *VfxWorkspace) CheckContentGuidChange(c project.ContentGuidChange) error {
+	for i := range w.particleSystem.Emitters {
+		if string(w.particleSystem.Emitters[i].Config.Texture) == c.From {
+			return errors.New("replace the reference in the open particle system and save it first")
+		}
+	}
+	return nil
+}
+
+func (w *VfxWorkspace) ContentGuidChanged(c project.ContentGuidChange) {
+	if w.systemId == c.From {
+		w.systemId = c.To
+	}
 }
 
 func (w *VfxWorkspace) Shutdown() {

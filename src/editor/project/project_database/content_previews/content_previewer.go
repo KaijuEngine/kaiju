@@ -96,6 +96,29 @@ func (p *ContentPreviewer) expandPreviewIds(ids []string) []string {
 	return expanded
 }
 
+// RefreshGuid invalidates previews for the asset, its submeshes and changed
+// owners. Remap pending work so a queued job never needs the old cache entry.
+func (p *ContentPreviewer) RefreshGuid(from, to string, affected []string) {
+	ids := append([]string{to}, affected...)
+	p.mutex.Lock()
+	for i, id := range p.pending {
+		if kaiju_mesh.ParseMeshRef(id).Asset == from {
+			p.pending[i] = to + id[len(from):]
+		}
+	}
+	p.mutex.Unlock()
+	for _, id := range p.expandPreviewIds(ids) {
+		if kaiju_mesh.ParseMeshRef(id).Asset == to {
+			old := from + id[len(to):]
+			_ = p.DeletePreviewImage(old)
+			const prefix = "preview_" + contentPreviewCacheVersion + "_"
+			p.ed.Host().TextureCache().RenameTexture(prefix+old, prefix+id)
+		}
+		_ = p.DeletePreviewImage(id)
+	}
+	p.GeneratePreviews(ids)
+}
+
 func (p *ContentPreviewer) DeletePreviewImage(id string) error {
 	defer tracing.NewRegion("ContentPreviewer.DeletePreviewImage").End()
 	path := p.previewPath(id)

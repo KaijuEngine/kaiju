@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"path"
 	"sort"
 
 	"kaijuengine.com/engine/assets"
@@ -713,6 +714,27 @@ func encodeGLB(jsonBytes, bin []byte) []byte {
 	out = binary.LittleEndian.AppendUint32(out, glbBINChunkType)
 	out = append(out, bin...)
 	return out
+}
+
+// GLBReferencesAsset checks dependency metadata without loading vertex buffers.
+func GLBReferencesAsset(data []byte, id string) (bool, error) {
+	_, doc, _, err := decodeGLB(data)
+	if err != nil {
+		return false, err
+	}
+	for _, image := range doc.Images {
+		if path.Base(image.URI) == id {
+			return true, nil
+		}
+	}
+	if doc.Extras != nil {
+		for _, mesh := range doc.Extras.Kaiju.Meshes {
+			if mesh.Material == id {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 func decodeGLB(data []byte) ([]byte, glbDocument, []byte, error) {

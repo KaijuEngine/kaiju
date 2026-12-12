@@ -22,6 +22,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 
+	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
@@ -252,6 +253,23 @@ func (w *TerrainWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 	// another workspace like the content workspace.
 	w.renamedSubID = ed.Events().OnContentRenamed.Add(w.contentRenamed)
 	return nil
+}
+
+func (w *TerrainWorkspace) CheckContentGuidChange(c project.ContentGuidChange) error {
+	if w.active != nil && w.active.LayerSet != nil {
+		for _, layer := range w.active.LayerSet.Layers {
+			if layer.TextureContentID == c.From || layer.NormalContentID == c.From || layer.RoughnessContentID == c.From {
+				return errors.New("replace the reference in the open terrain and save it first")
+			}
+		}
+	}
+	return nil
+}
+
+func (w *TerrainWorkspace) ContentGuidChanged(c project.ContentGuidChange) {
+	if w.activeID == c.From {
+		w.activeID = c.To
+	}
 }
 
 func (w *TerrainWorkspace) Shutdown() {

@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -48,6 +49,7 @@ const (
 // project. This type is used to access the file system, project specific
 // settings, content, cache, and anything related to the project.
 type Project struct {
+	guidMu sync.Mutex
 	// OnNameChange will fire whenever [SetName] is called, it will pass the
 	// name that was set as the argument.
 	OnNameChange        func(string)
@@ -514,21 +516,6 @@ func (p *Project) ExportAsTemplate(path, name string) error {
 		return err
 	}
 	slog.Info("Project template created successfully", "path", fullPath)
-	return nil
-}
-
-func (p *Project) ChangeContentGuid(from, to string) error {
-	defer tracing.NewRegion("Project.ChangeContentGuid").End()
-	if err := p.cacheDatabase.ChangeGuid(from, to, &p.fileSystem); err != nil {
-		return err
-	}
-	if err := p.updateReferences(from, to); err != nil {
-		// Revert the name change
-		if rErr := p.cacheDatabase.ChangeGuid(to, from, &p.fileSystem); rErr != nil {
-			slog.Error("Failed to revert id change after reference update failed. This may have left your project in an odd state, please revert changes using your VCS.")
-		}
-		return err
-	}
 	return nil
 }
 

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"weak"
 
+	"kaijuengine.com/build"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/css"
@@ -25,6 +26,10 @@ var (
 	htmlIncludeSrcRE = regexp.MustCompile(`(?is)\bsrc\s*=\s*"([^"]+)"|\bsrc\s*=\s*'([^']+)'`)
 )
 
+// InspectDocument lets integration tests observe independently managed overlays
+// without changing their input handling. Set only during test startup.
+var InspectDocument func(path string, doc *document.Document)
+
 func DocumentFromHTMLAsset(uiMan *ui.Manager, htmlPath string, withData any, funcMap map[string]func(*document.Element)) (*document.Document, error) {
 	host := uiMan.Host
 	m, err := host.AssetDatabase().ReadText(htmlPath)
@@ -36,6 +41,9 @@ func DocumentFromHTMLAsset(uiMan *ui.Manager, htmlPath string, withData any, fun
 		return nil, err
 	}
 	doc := documentFromHTMLSource(uiMan, m, "", htmlPath, withData, funcMap, nil)
+	if build.Debug && InspectDocument != nil {
+		InspectDocument(htmlPath, doc)
+	}
 	return doc, nil
 }
 

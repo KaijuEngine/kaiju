@@ -219,6 +219,17 @@ func (a *Audio) LoadSound(adb assets.Database, key string) (*AudioClip, error) {
 	return a.load(adb, key, true)
 }
 
+// RenameClip retains playback state while changing a project asset key.
+func (a *Audio) RenameClip(from, to string) {
+	for _, cache := range []map[string]*AudioClip{a.sfx, a.bgm} {
+		if clip := cache[from]; clip != nil && cache[to] == nil {
+			delete(cache, from)
+			clip.key = to
+			cache[to] = clip
+		}
+	}
+}
+
 func (a *Audio) cache(sound bool) map[string]*AudioClip {
 	if sound {
 		return a.sfx
