@@ -33,11 +33,11 @@ For the latest updates, please join the [Discord](https://discord.gg/HYj7Dh7ke3)
 Please review the Ad-Hoc [editor readme](https://github.com/KaijuEngine/kaiju/blob/master/src/editor/README.md)
 
 ## Getting started building the engine/editor
-Clone recursively to include the editor content tools and platform support files.
+Clone recursively to include the content tools used for font generation.
 
 Desktop builds require Go 1.26+ and a Vulkan runtime. Set `CGO_ENABLED=0` to build without a C compiler. Android still requires the NDK.
 
-### Clone the Repository with pre-built libraries
+### Clone the repository with content tools
 ```sh
 git clone --recurse-submodules https://github.com/KaijuEngine/kaiju.git
 ```
@@ -58,7 +58,7 @@ See the [build prerequisites](docs/engine/build_from_source.md#prerequisites) to
 git clone https://github.com/KaijuEngine/kaiju.git
 ```
 
-You can fetch the editor tools and support files later with `git submodule update --init --recursive`. Audio builds directly from Go source.
+You can fetch the content tools later with `git submodule update --init --recursive`.
 
 ## Documentation
 To run the documentation locally, you need to install `mkdocs` and `mkdocs-material`.
