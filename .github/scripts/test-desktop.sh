@@ -18,5 +18,5 @@ elif [ "$RUNNER_OS" = Linux ]; then
   read -r display < <(timeout 60s Xvfb -displayfd 1 -nolisten tcp -nolisten unix -terminate)
   DISPLAY=":$display" KAIJU_TEST_WINDOW=1 go test -count=1 -run '^TestX11Window$' ./platform/windowing
   KAIJU_TEST_WINDOW=1 xvfb-run -a --server-args="-screen 0 1280x1024x24 -noreset" \
-    go test -count=1 -run TestX11 ./platform/windowing
+    go test -tags=filedrop -count=1 -run TestX11 ./platform/windowing
 fi
