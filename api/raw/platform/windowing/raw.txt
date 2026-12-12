@@ -1,0 +1,320 @@
+package windowing // import "kaijuengine.com/platform/windowing"
+
+
+FUNCTIONS
+
+func DPI2PX(pixels, mm, targetMM int) int
+func DPI2PXF(pixels, mm, targetMM float64) float64
+func HasDragData() bool
+func SetDragData(data DragDataTarget)
+func UpdateDragData(sender *Window, x, y int)
+func UpdateDragDrop(sender *Window, x, y int)
+
+TYPES
+
+type CSSCursor struct {
+	CSS, Fallback string
+	Pixels        image.Image
+	HotX, HotY    int
+}
+    CSSCursor is shared by declarations with the same source and hotspot.
+
+func LoadCSSCursor(source string, value style.Cursor) (*CSSCursor, error)
+    LoadCSSCursor decodes the first supported image and applies its hotspot.
+
+type DragDataTarget interface {
+	DragUpdate()
+}
+
+var (
+	OnDragStop events.Event
+)
+func DragData() DragDataTarget
+
+type FileSearch struct {
+	Title     string
+	Extension string
+}
+
+type GamepadStateWindowEvent struct {
+	// Has unexported fields.
+}
+
+type KeyboardButtonWindowEvent struct {
+	// Has unexported fields.
+}
+
+type MonitorResolution struct {
+	Width  int
+	Height int
+}
+    MonitorResolution is the current pixel resolution of an active monitor.
+
+type MouseButtonWindowEvent struct {
+	// Has unexported fields.
+}
+
+type MouseMoveWindowEvent struct {
+	// Has unexported fields.
+}
+
+type MouseScrollWindowEvent struct {
+	// Has unexported fields.
+}
+
+type Options struct {
+	AutomaticScaling bool
+}
+
+type SetHandleEvent struct {
+	// Has unexported fields.
+}
+
+type StylusActionState = int32
+
+type StylusStateWindowEvent struct {
+	// Has unexported fields.
+}
+
+type TitleBarMode uint8
+
+const (
+	TitleBarModeSystem TitleBarMode = iota
+	TitleBarModeLight
+	TitleBarModeDark
+)
+func (m TitleBarMode) String() string
+
+type TouchActionState = int32
+
+type TouchStateWindowEvent struct {
+	// Has unexported fields.
+}
+
+type Window struct {
+	Mouse                 hid.Mouse
+	Keyboard              hid.Keyboard
+	Touch                 hid.Touch
+	Stylus                hid.Stylus
+	Gamepad               hid.Gamepad
+	Cursor                hid.Cursor
+	GpuHost               rendering.GPUApplication
+	GpuInstance           *rendering.GPUApplicationInstance
+	OnResize              events.Event
+	OnDisplayScaleChanged events.Event
+	OnMove                events.Event
+	OnActivate            events.Event
+	OnDeactivate          events.Event
+
+	// Has unexported fields.
+}
+
+func FindWindowAtPoint(x, y int) (*Window, bool)
+
+func New(windowName string, width, height, x, y int, adb assets.Database, platformState any) (*Window, error)
+
+func NewWithOptions(windowName string, width, height, x, y int, adb assets.Database, platformState any, options Options) (*Window, error)
+
+func (w *Window) AddBorder()
+
+func (w *Window) ApplyCSSCursor(c *CSSCursor)
+
+func (w *Window) Center() (x int, y int)
+
+func (w *Window) ClipboardContents() string
+
+func (w *Window) ConfineCursor()
+    ConfineCursor keeps the pointer inside the X11 window without pinning it to
+    a pixel or changing its visibility. A fixed-position lock takes priority.
+    Confinement ends on focus loss or a native file dialog. Other platforms
+    currently ignore this request.
+
+func (w *Window) CopyToClipboard(text string)
+
+func (w *Window) CursorHand()
+
+func (w *Window) CursorIbeam()
+
+func (w *Window) CursorSizeAll()
+
+func (w *Window) CursorSizeNS()
+
+func (w *Window) CursorSizeWE()
+
+func (w *Window) CursorStandard()
+
+func (w *Window) Destroy()
+
+func (w *Window) DestroyGPU()
+
+func (w *Window) DisableRawMouseInput()
+
+func (w *Window) DisplayScale() float32
+    DisplayScale reports the desktop's application scale, before overrides.
+
+func (w *Window) DotsPerMillimeter() float64
+    DotsPerMillimeter returns the window's DPI scaled to dots/mm. The underlying
+    platform query may require a round trip to the AppKit main thread and was
+    being invoked for every CSS length resolution during layout, which dominated
+    CPU. The value only changes on resize / display change, so it is cached here
+    and invalidated by the resize/move handlers. Cache is lock-free
+
+func (w *Window) EnableRawMouseInput()
+
+func (w *Window) EndUpdate()
+
+func (w *Window) Focus()
+
+func (w *Window) GetDrawableSize() (int32, int32)
+
+func (w *Window) GetInstanceExtensions() []string
+
+func (w *Window) Height() int
+
+func (w *Window) HideCursor()
+
+func (w *Window) InitializeGPU(adb assets.Database) error
+
+func (w *Window) IsClosed() bool
+
+func (w *Window) IsCrashed() bool
+
+func (w *Window) IsCursorLocked() bool
+    IsCursorLocked reports the requested lock, even while capture is suspended.
+
+func (w *Window) IsFocused() bool
+
+func (w *Window) IsFullScreen() bool
+
+func (w *Window) IsInLiveResize() bool
+    IsInLiveResize coalesces native size changes into one swapchain rebuild.
+
+func (w *Window) IsMinimized() bool
+
+func (w *Window) IsPCSize() bool
+
+func (w *Window) IsPhoneSize() bool
+
+func (w *Window) IsRawMouseEnabled() bool
+    IsRawMouseEnabled reports the preference. Backends without raw input use
+    their normal relative motion fallback while locked.
+
+func (w *Window) IsTabletSize() bool
+
+func (w *Window) LockCursor(x, y int)
+    LockCursor pins the logical cursor to client coordinates in either input
+    mode.
+
+func (w *Window) LockCursorCenter()
+
+func (w *Window) LockCursorHere()
+
+func (w *Window) MonitorCount() int
+
+func (w *Window) MonitorResolutions() []MonitorResolution
+    MonitorResolutions returns the current pixel resolution of each active
+    monitor. The number of connected, active monitors is len(result).
+
+func (w *Window) OpenDialog(options filesystem.DialogOptions) ([]string, error)
+    OpenDialog shows a modal native picker. Cancel returns (nil, nil).
+
+func (w *Window) OpenFileDialog(startPath string, extensions []filesystem.DialogExtension, ok func(path string), cancel func()) error
+
+func (w *Window) PlatformInstance() unsafe.Pointer
+
+func (w *Window) PlatformWindow() unsafe.Pointer
+
+func (w *Window) Poll()
+
+func (w *Window) Position() (x int, y int)
+
+func (w *Window) ReadApplicationAsset(path string) ([]byte, error)
+    ReadApplicationAsset will read an asset bound to the application. This is
+    typically only useful on mobile platforms like Android. Platforms like
+    Linux, Windows, and Mac will return an error, use #ReadFile instead
+
+func (w *Window) ReleaseCursor()
+    ReleaseCursor ends confinement without disturbing a LockCursor request.
+
+func (w *Window) RemoveBorder()
+
+func (w *Window) RenderLock()
+    RenderLock / RenderUnlock are a no-op off macOS. The render/resize
+    serialization they provide is only needed for AppKit + CAMetalLayer +
+    MoltenVK; other backends do not resize the rendering surface from a separate
+    thread while the render loop runs.
+
+func (w *Window) RenderUnlock()
+
+func (w *Window) SaveFileDialog(startPath string, fileName string, extensions []filesystem.DialogExtension, ok func(path string), cancel func()) error
+
+func (w *Window) ScalePixels(px float32) float32
+    ScalePixels converts logical layout distances to client pixels.
+
+func (w *Window) ScreenSizeMM() (int, int, error)
+
+func (w *Window) SetCursorPosition(x, y int)
+
+func (w *Window) SetFullscreen()
+
+func (w *Window) SetIcon(img image.Image)
+
+func (w *Window) SetPosition(x, y int)
+
+func (w *Window) SetSize(width, height int)
+
+func (w *Window) SetTitle(name string)
+
+func (w *Window) SetTitleBarMode(mode TitleBarMode)
+
+func (w *Window) SetWindowed(width, height int)
+
+func (w *Window) ShowCursor()
+
+func (w *Window) SizeMM() (int, int, error)
+
+func (w *Window) SwapBuffers()
+
+func (w *Window) SwapBuffersWithContainer(container rendering.RenderingContainer, width, height int32) bool
+
+func (w *Window) TitleBarMode() TitleBarMode
+
+func (w *Window) ToLocalPosition(x, y int) (int, int)
+
+func (w *Window) ToScreenPosition(x, y int) (int, int)
+
+func (w *Window) UIScale() float32
+    UIScale is the number of client pixels per logical UI pixel.
+
+func (w *Window) UnlockCursor()
+
+func (w *Window) Viewport() matrix.Vec4
+
+func (w *Window) Width() int
+
+func (w *Window) X() int
+
+func (w *Window) XY() (int, int)
+
+func (w *Window) Y() int
+
+type WindowActivityEvent struct {
+	// Has unexported fields.
+}
+
+type WindowEventActivityType = uint32
+
+type WindowEventButtonType = uint32
+
+type WindowEventGamepadConnectionType = uint32
+
+type WindowEventType = uint8
+
+type WindowMoveEvent struct {
+	// Has unexported fields.
+}
+
+type WindowResizeEvent struct {
+	// Has unexported fields.
+}
+

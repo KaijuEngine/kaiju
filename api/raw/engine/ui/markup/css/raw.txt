@@ -1,0 +1,47 @@
+package css // import "kaijuengine.com/engine/ui/markup/css"
+
+
+VARIABLES
+
+var DefaultCSS string
+var OverrideCSS string
+
+FUNCTIONS
+
+func DefaultCapabilities() style.ConditionContext
+    DefaultCapabilities declares a screen/WebKit-selector compatibility profile,
+    not a browser engine. Feature queries default to false: registration in the
+    property map is not evidence of a working value implementation. A backend
+    may opt in exact property/value pairs through Stylizer.Context.Supports.
+
+func ThemeCSS() string
+    ThemeCSS returns the optional Kaiju widget and editor styles for standard
+    HTML documents.
+
+
+TYPES
+
+type Stylizer struct {
+	Window *windowing.Window
+	// Context optionally supplies CSS viewport/DPR and explicit feature support.
+	Context *style.ConditionContext
+}
+
+func (z Stylizer) Animation(s style.StyleSheet, elm *document.Element, name string) *style.Keyframes
+    Animation selects the active timeline and computes any variable references
+    in the scope of its target. Rebinding preserves the animation's elapsed
+    time.
+
+func (z Stylizer) ApplyElementStyles(s style.StyleSheet, doc *document.Document, elm *document.Element)
+
+func (z Stylizer) ApplyStyles(s style.StyleSheet, doc *document.Document)
+
+func (z Stylizer) CollectElementRules(s style.StyleSheet, elm *document.Element, target string) []style.Rule
+    CollectElementRules applies selectors, conditions, cascade priority and
+    custom properties to an element. An empty target selects the authored
+    element.
+
+func (z Stylizer) StartingRules(s style.StyleSheet, elm *document.Element) []style.Rule
+    StartingRules cascades starting declarations with the ordinary declarations
+    for this subject. Inherited custom properties use the parent's after-style.
+

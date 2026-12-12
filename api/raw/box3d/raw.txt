@@ -1,0 +1,3258 @@
+package box3d // import "kaijuengine.com/box3d"
+
+Code generated from Box3D src/recording_ops.inl. DO NOT EDIT.
+
+CONSTANTS
+
+const (
+	MaxWorkers                = 32
+	MaxTasks                  = 256
+	GraphColorCount           = 24
+	MinFrictionWeight         = float32(1e-10)
+	MaxWorlds                 = 128
+	MaxRotation               = float32(0.25 * PI)
+	ContactRecycleAngularDist = float32(0.99240388)
+	AABBMarginFraction        = float32(0.125)
+	TimeToSleep               = float32(0.5)
+	MaxRestitutionIterations  = 63
+	MaxManifolds              = 8
+	MaxManifoldPoints         = 4
+	GyroscopicIterations      = 1
+	MaxHullVertices           = 128
+	MaxHullFaces              = 128
+	MaxHullEdges              = 128
+	ParallelEdgeTol           = float32(0.005)
+	MaxShapeCastPoints        = MaxHullVertices
+	ShapePower                = 22
+	ChildPower                = 64 - 2*ShapePower
+	MaxShapes                 = 1 << ShapePower
+	MaxChildShapes            = 1 << ChildPower
+	ShapeMask                 = MaxShapes - 1
+	ChildMask                 = MaxChildShapes - 1
+)
+    Box3D constants from include/box3d/constants.h.
+
+const (
+	PI       float32 = 3.14159265359
+	DegToRad float32 = 0.01745329251
+	RadToDeg float32 = 57.2957795131
+	MinScale float32 = 0.01
+)
+    Math constants matching include/box3d/math_functions.h and
+    src/math_internal.h.
+
+const (
+	DefaultCategoryBits uint64 = math.MaxUint64
+	DefaultMaskBits     uint64 = math.MaxUint64
+)
+    Default category and mask bits.
+
+const (
+	HeightFieldHole    uint8  = 0xFF
+	HeightFieldVersion uint64 = 0x5A69A297D7ACE1CD
+)
+    Height field types.
+
+const BoundaryEdgeAngle int8 = -128
+const CompoundVersion uint64 = 0x9E4B17D3A25C68F1 ^ MeshVersion ^ HullVersion
+    Compound types.
+
+const DynamicTreeVersion uint64 = 0x1D6F4C2A73B80E91
+    Dynamic tree types.
+
+const HashInit uint32 = b3HashInit
+    HashInit is the initial seed for the djb2 Hash function.
+
+const HullVersion uint64 = 0x6B1E39D4A87C25F3
+    Hull types.
+
+const MeshVersion uint64 = 0x24AA0BF74682501D
+    Mesh types.
+
+const NullIndex = -1
+    NullIndex indicates null for interfaces that work with indices instead of
+    pointers.
+
+
+VARIABLES
+
+var (
+	NullWorldId   = WorldId{}
+	NullBodyId    = BodyId{}
+	NullShapeId   = ShapeId{}
+	NullJointId   = JointId{}
+	NullContactId = ContactId{}
+)
+    Null IDs.
+
+var (
+	Vec3Zero               = Vec3{0, 0, 0}
+	Vec3One                = Vec3{1, 1, 1}
+	Vec3AxisX              = Vec3{1, 0, 0}
+	Vec3AxisY              = Vec3{0, 1, 0}
+	Vec3AxisZ              = Vec3{0, 0, 1}
+	QuatIdentity           = Quat{V: Vec3{0, 0, 0}, S: 1}
+	TransformIdentity      = Transform{P: Vec3{0, 0, 0}, Q: QuatIdentity}
+	Mat3Zero               = Matrix3{}
+	Mat3Identity           = Matrix3{CX: Vec3{1, 0, 0}, CY: Vec3{0, 1, 0}, CZ: Vec3{0, 0, 1}}
+	PosZero                = Pos{0, 0, 0}
+	WorldTransformIdentity = WorldTransform{P: PosZero, Q: QuatIdentity}
+)
+    Standard math constants.
+
+var EmptyDistanceCache = SimplexCache{}
+
+FUNCTIONS
+
+func AABBArea(a AABB) float32
+func AABBContains(a, b AABB) bool
+func AABBOverlaps(a, b AABB) bool
+func AbsFloat(a float32) float32
+func Atan2(y, x float32) float32
+    Atan2 computes a deterministic approximate arctangent in [-pi, pi].
+
+func BodyAllowFastRotation(bodyId BodyId, flag bool)
+func BodyApplyAngularImpulse(bodyId BodyId, impulse Vec3, wake bool)
+func BodyApplyForce(bodyId BodyId, force Vec3, point Pos, wake bool)
+func BodyApplyForceToCenter(bodyId BodyId, force Vec3, wake bool)
+func BodyApplyLinearImpulse(bodyId BodyId, impulse Vec3, point Pos, wake bool)
+func BodyApplyLinearImpulseToCenter(bodyId BodyId, impulse Vec3, wake bool)
+func BodyApplyMassFromShapes(bodyId BodyId)
+func BodyApplyTorque(bodyId BodyId, torque Vec3, wake bool)
+func BodyCollideMover(bodyId BodyId, bodyPlanes []BodyPlaneResult, origin Pos, mover *Capsule, filter QueryFilter, bodyTransform WorldTransform) int
+func BodyDisable(bodyId BodyId)
+    Disabling a body requires a lot of detailed bookkeeping, but it is a
+    valuable feature. The most challenging aspect is that joints may connect to
+    bodies that are not disabled.
+
+func BodyEnable(bodyId BodyId)
+func BodyEnableContactRecycling(bodyId BodyId, flag bool)
+func BodyEnableHitEvents(bodyId BodyId, flag bool)
+func BodyEnableSleep(bodyId BodyId, enableSleep bool)
+func BodyGetAngularDamping(bodyId BodyId) float32
+func BodyGetClosestPoint(bodyId BodyId, result *Vec3, target Vec3) float32
+func BodyGetContactCapacity(bodyId BodyId) int
+func BodyGetContactData(bodyId BodyId, contactData []ContactData) int
+func BodyGetGravityScale(bodyId BodyId) float32
+func BodyGetInverseMass(bodyId BodyId) float32
+func BodyGetJointCount(bodyId BodyId) int
+func BodyGetJoints(bodyId BodyId, jointArray []JointId) int
+func BodyGetLinearDamping(bodyId BodyId) float32
+func BodyGetMass(bodyId BodyId) float32
+func BodyGetMinExtent(bodyId BodyId) float32
+func BodyGetName(bodyId BodyId) string
+func BodyGetSafetyFactor(bodyId BodyId) float32
+func BodyGetShapeCount(bodyId BodyId) int
+func BodyGetShapes(bodyId BodyId, shapeArray []ShapeId) int
+func BodyGetSleepThreshold(bodyId BodyId) float32
+func BodyGetUserData(bodyId BodyId) any
+func BodyIsAwake(bodyId BodyId) bool
+func BodyIsBullet(bodyId BodyId) bool
+func BodyIsContactRecyclingEnabled(bodyId BodyId) bool
+func BodyIsEnabled(bodyId BodyId) bool
+func BodyIsFastRotationAllowed(bodyId BodyId) bool
+func BodyIsFixedRotation(bodyId BodyId) bool
+func BodyIsSleepEnabled(bodyId BodyId) bool
+func BodyIsValid(id BodyId) bool
+    BodyIsValid validates a body identifier.
+
+func BodyOverlapShape(bodyId BodyId, origin Pos, proxy *ShapeProxy, filter QueryFilter, bodyTransform WorldTransform) bool
+func BodySetAngularDamping(bodyId BodyId, angularDamping float32)
+func BodySetAngularVelocity(bodyId BodyId, angularVelocity Vec3)
+func BodySetAwake(bodyId BodyId, awake bool)
+func BodySetBullet(bodyId BodyId, flag bool)
+func BodySetFixedRotation(bodyId BodyId, flag bool)
+func BodySetGravityScale(bodyId BodyId, gravityScale float32)
+func BodySetLinearDamping(bodyId BodyId, linearDamping float32)
+func BodySetLinearVelocity(bodyId BodyId, linearVelocity Vec3)
+func BodySetMassData(bodyId BodyId, massData MassData)
+func BodySetName(bodyId BodyId, name string)
+func BodySetSafetyFactor(bodyId BodyId, safetyFactor float32)
+func BodySetSleepThreshold(bodyId BodyId, sleepThreshold float32)
+func BodySetTargetTransform(bodyId BodyId, target WorldTransform, timeStep float32, wake bool)
+func BodySetTransform(bodyId BodyId, position Pos, rotation Quat)
+func BodySetType(bodyId BodyId, bodyType BodyType)
+    This should follow similar steps as you would get destroying and recreating
+    the body, shapes, and joints. Contacts are difficult to preserve because the
+    broad-phase pairs change, so we destroy them.
+
+func BodySetUserData(bodyId BodyId, userData any)
+func ClampFloat(a, lower, upper float32) float32
+func ClampInt(a, lower, upper int) int
+func CollideCapsuleAndSphere(manifold *LocalManifold, capacity int, capsuleA *Capsule, sphereB *Sphere, transformBtoA Transform)
+    CollideCapsuleAndSphere computes the contact manifold between a capsule and
+    a sphere in frame A.
+
+func CollideCapsules(manifold *LocalManifold, capacity int, capsuleA, capsuleB *Capsule, transformBtoA Transform)
+    CollideCapsules computes the contact manifold between two capsules in frame
+    A.
+
+func CollideHullAndCapsule(manifold *LocalManifold, capacity int, hullA *HullData, capsuleB *Capsule, transformBtoA Transform, cache *SimplexCache)
+    CollideHullAndCapsule computes the contact manifold between a convex hull
+    and a capsule in frame A.
+
+func CollideHullAndSphere(manifold *LocalManifold, capacity int, hullA *HullData, sphereB *Sphere, transformBtoA Transform, cache *SimplexCache)
+    CollideHullAndSphere computes the contact manifold between a convex hull and
+    a sphere in frame A.
+
+func CollideHulls(manifold *LocalManifold, capacity int, hullA, hullB *HullData, transformBtoA Transform, cache *SATCache)
+    CollideHulls computes the contact manifold between two convex hulls in frame
+    A.
+
+func CollideMeshAndHull(manifolds []Manifold, capacity int, mesh *Mesh, hull *HullData, transformBtoA Transform, enableSpeculative, handleGhosts bool) int
+    CollideMeshAndHull computes contact manifolds between a mesh and a convex
+    hull.
+
+func CollideMeshAndSphere(manifolds []Manifold, capacity int, mesh *Mesh, sphere *Sphere, transformBtoA Transform, enableSpeculative, handleGhosts bool) int
+    CollideMeshAndSphere computes contact manifolds between a mesh and a sphere.
+
+func CollideSpheres(manifold *LocalManifold, capacity int, sphereA, sphereB *Sphere, transformBtoA Transform)
+    CollideSpheres computes the contact manifold between two spheres in frame A.
+
+func CollideTriangleAndCapsule(manifold *LocalManifold, capacity int, triangleA []Vec3, capsuleB *Capsule, cache *SimplexCache)
+    CollideTriangleAndCapsule collides a triangle and capsule. Normal points
+    from triangle to capsule.
+
+func CollideTriangleAndHull(manifold *LocalManifold, capacity int, v1, v2, v3 Vec3, hullB *HullData, cache *SATCache, enableSpeculative bool)
+    CollideTriangleAndHull collides a triangle (in local space of the hull) and
+    a convex hull. Normal points from triangle to hull.
+
+func CollideTriangleAndSphere(manifold *LocalManifold, capacity int, triangleA []Vec3, sphereB *Sphere)
+    CollideTriangleAndSphere collides a triangle and sphere. Normal points from
+    triangle to sphere.
+
+func ContactIsValid(id ContactId) bool
+    ContactIsValid validates a contact identifier.
+
+func ContactRecycleDistance() float32
+    ContactRecycleDistance returns the contact recycling distance.
+
+func Cos(radians float32) float32
+func DestroyBody(bodyId BodyId)
+func DestroyCompound(compound *CompoundData)
+    DestroyCompound releases allocation accounting for a CompoundData.
+
+func DestroyHeightField(heightField *HeightFieldData)
+    DestroyHeightField releases tracked memory for a height field.
+
+func DestroyHull(hull *HullData)
+    DestroyHull frees tracked hull memory. Nil is ignored.
+
+func DestroyJoint(jointId JointId, wakeAttached bool)
+func DestroyMesh(mesh *MeshData)
+    DestroyMesh releases tracked memory for a mesh.
+
+func DestroyPlayer(player *RecPlayer)
+    DestroyPlayer destroys the player and restores the previous global length
+    scale.
+
+func DestroyRecording(recording *Recording)
+func DestroyShape(shapeId ShapeId, updateBodyMass bool)
+func DestroyWorld(worldId WorldId)
+    DestroyWorld destroys a world.
+
+func Det(m Matrix3) float32
+func Distance(a, b Vec3) float32
+func DistanceJointEnableLimit(jointId JointId, enableLimit bool)
+func DistanceJointEnableMotor(jointId JointId, enableMotor bool)
+func DistanceJointEnableSpring(jointId JointId, enableSpring bool)
+func DistanceJointGetCurrentLength(jointId JointId) float32
+func DistanceJointGetLength(jointId JointId) float32
+func DistanceJointGetMaxLength(jointId JointId) float32
+func DistanceJointGetMaxMotorForce(jointId JointId) float32
+func DistanceJointGetMinLength(jointId JointId) float32
+func DistanceJointGetMotorForce(jointId JointId) float32
+func DistanceJointGetMotorSpeed(jointId JointId) float32
+func DistanceJointGetSpringDampingRatio(jointId JointId) float32
+func DistanceJointGetSpringForceRange(jointId JointId) (lowerForce, upperForce float32)
+func DistanceJointGetSpringHertz(jointId JointId) float32
+func DistanceJointIsLimitEnabled(jointId JointId) bool
+func DistanceJointIsMotorEnabled(jointId JointId) bool
+func DistanceJointIsSpringEnabled(jointId JointId) bool
+func DistanceJointSetLength(jointId JointId, length float32)
+func DistanceJointSetLengthRange(jointId JointId, minLength, maxLength float32)
+func DistanceJointSetMaxMotorForce(jointId JointId, force float32)
+func DistanceJointSetMotorSpeed(jointId JointId, motorSpeed float32)
+func DistanceJointSetSpringDampingRatio(jointId JointId, dampingRatio float32)
+func DistanceJointSetSpringForceRange(jointId JointId, lowerForce, upperForce float32)
+func DistanceJointSetSpringHertz(jointId JointId, hertz float32)
+func DistanceSquared(a, b Vec3) float32
+func Dot(a, b Vec3) float32
+func DotQuat(a, b Quat) float32
+func DumpHeightData(data *HeightFieldDef, fileName string)
+    DumpHeightData saves input height field definition data to a text file.
+
+func DynamicTreeCreateProxy(tree *DynamicTree, aabb AABB, categoryBits uint64, userData uint64) int
+    DynamicTreeCreateProxy creates a proxy with the given AABB, category bits,
+    and user data.
+
+func DynamicTreeDestroy(tree *DynamicTree)
+    DynamicTreeDestroy releases all buffers owned by the tree.
+
+func DynamicTreeDestroyProxy(tree *DynamicTree, proxyId int)
+    DynamicTreeDestroyProxy destroys a proxy and removes its leaf from the tree.
+
+func DynamicTreeEnlargeProxy(tree *DynamicTree, proxyId int, aabb AABB)
+    DynamicTreeEnlargeProxy enlarges a proxy and its ancestors as necessary.
+
+func DynamicTreeGetAreaRatio(tree *DynamicTree) float32
+    DynamicTreeGetAreaRatio returns the ratio of the sum of non-root internal
+    node areas to the root area.
+
+func DynamicTreeGetByteCount(tree *DynamicTree) int
+    DynamicTreeGetByteCount returns the number of bytes used by this tree.
+
+func DynamicTreeGetCategoryBits(tree *DynamicTree, proxyId int) uint64
+    DynamicTreeGetCategoryBits returns the category bits on a proxy.
+
+func DynamicTreeGetHeight(tree *DynamicTree) int
+    DynamicTreeGetHeight returns the height of the binary tree.
+
+func DynamicTreeGetProxyCount(tree *DynamicTree) int
+    DynamicTreeGetProxyCount returns the number of active proxies in the tree.
+
+func DynamicTreeGetUserData(tree *DynamicTree, proxyId int) uint64
+    DynamicTreeGetUserData returns the user data stored for a proxy.
+
+func DynamicTreeMoveProxy(tree *DynamicTree, proxyId int, aabb AABB)
+    DynamicTreeMoveProxy moves a proxy to a new AABB by removing and reinserting
+    into the tree.
+
+func DynamicTreeRebuild(tree *DynamicTree, fullBuild bool) int
+    DynamicTreeRebuild rebuilds the stale parts of the tree and puts the entire
+    tree into DFS order. Returns the number of boxes sorted.
+
+func DynamicTreeSave(tree *DynamicTree, fileName string)
+    DynamicTreeSave saves this tree to a file for debugging.
+
+func DynamicTreeSetCategoryBits(tree *DynamicTree, proxyId int, categoryBits uint64)
+    DynamicTreeSetCategoryBits modifies the category bits on a proxy.
+
+func DynamicTreeValidate(tree *DynamicTree)
+    DynamicTreeValidate validates all structural invariants of the tree.
+
+func DynamicTreeValidateNoMoved(tree *DynamicTree)
+    DynamicTreeValidateNoMoved asserts that no node in the tree has its moved
+    flag set.
+
+func GetByteCount() int64
+    GetByteCount returns the tracked byte allocation count.
+
+func GetHeight(mesh *MeshData) int
+    GetHeight returns the height of the mesh BVH.
+
+func GetHeightFieldCompressedHeights(hf *HeightFieldData) []uint16
+func GetHeightFieldFlags(hf *HeightFieldData) []uint8
+func GetHeightFieldMaterialIndices(hf *HeightFieldData) []uint8
+func GetHullEdgeCosines(hull *HullData) []float32
+func GetHullSoaNormals(hull *HullData) []float32
+func GetHullSoaVertices(hull *HullData) []float32
+func GetLengthUnitsPerMeter() float32
+    GetLengthUnitsPerMeter returns the current length units per meter.
+
+func GetMaxManifoldPoints() int
+    GetMaxManifoldPoints returns MaxManifoldPoints.
+
+func GetMaxWorldCount() int
+    GetMaxWorldCount returns the maximum number of simultaneous worlds that have
+    been created.
+
+func GetMeshEdgeAngles(mesh *MeshData) []int8
+func GetMeshFlags(mesh *MeshData) []uint8
+func GetMeshMaterialIndices(mesh *MeshData) []uint8
+func GetMeshVertexFlags(mesh *MeshData) []uint8
+func GetMilliseconds(ticks uint64) float32
+    GetMilliseconds returns elapsed milliseconds since ticks.
+
+func GetMillisecondsAndReset(ticks *uint64) float32
+    GetMillisecondsAndReset returns elapsed milliseconds and updates *ticks.
+
+func GetQuatAngle(q Quat) float32
+func GetSwingAngle(q Quat) float32
+func GetTaskTypeName(t TaskType) string
+    GetTaskTypeName returns the diagnostic name for a TaskType.
+
+func GetTicks() uint64
+    GetTicks returns monotonic system ticks in nanoseconds since process start.
+
+func GetTwistAngle(q Quat) float32
+func GetWorldCount() int
+    GetWorldCount returns the current number of worlds.
+
+func Hash(hash uint32, data []byte) uint32
+    Hash computes Box3D's folded djb2 hash (src/timer.c) used for determinism
+    testing.
+
+func Huge() float32
+    Huge returns the sanity coordinate bound (1.0e5 * lengthUnits).
+
+func Hull2D(pts []Point2D, count int, hull []Point2D, flags Hull2DFlags) int
+    Hull2D computes a 2D convex hull using Andrew's monotone chain algorithm.
+    hull must have space for at least 2 * count points.
+
+func IsAVX2Available() bool
+    IsAVX2Available reports whether the CPU supports AVX2 8-wide SIMD execution.
+
+func IsBoundedAABB(a AABB) bool
+func IsDoublePrecision() bool
+    IsDoublePrecision returns true if compiled in double-precision mode (false
+    in this Go port).
+
+func IsNormalized(a Vec3) bool
+func IsNormalizedQuat(q Quat) bool
+func IsSaneAABB(a AABB) bool
+func IsValidAABB(a AABB) bool
+func IsValidFloat(a float32) bool
+func IsValidMatrix3(a Matrix3) bool
+func IsValidPlane(a Plane) bool
+func IsValidPosition(p Pos) bool
+func IsValidQuat(a Quat) bool
+func IsValidRay(input *RayCastInput) bool
+func IsValidTransform(a Transform) bool
+func IsValidVec3(a Vec3) bool
+func IsValidWorldTransform(t WorldTransform) bool
+func JointGetAngularSeparation(jointId JointId) float32
+func JointGetCollideConnected(jointId JointId) bool
+func JointGetConstraintTuning(jointId JointId) (hertz, dampingRatio float32)
+func JointGetForceThreshold(jointId JointId) float32
+func JointGetLinearSeparation(jointId JointId) float32
+func JointGetTorqueThreshold(jointId JointId) float32
+func JointGetUserData(jointId JointId) any
+func JointIsAwake(jointId JointId) bool
+func JointIsValid(id JointId) bool
+    JointIsValid validates a joint identifier.
+
+func JointSetCollideConnected(jointId JointId, shouldCollide bool)
+func JointSetConstraintTuning(jointId JointId, hertz, dampingRatio float32)
+func JointSetForceThreshold(jointId JointId, threshold float32)
+func JointSetLocalFrameA(jointId JointId, localFrame Transform)
+func JointSetLocalFrameB(jointId JointId, localFrame Transform)
+func JointSetTorqueThreshold(jointId JointId, threshold float32)
+func JointSetUserData(jointId JointId, userData any)
+func JointWakeBodies(jointId JointId)
+func Length(v Vec3) float32
+func LengthSquared(a Vec3) float32
+func LerpFloat(a, b, alpha float32) float32
+func LinearSlop() float32
+    LinearSlop returns the small collision and constraint tolerance in length
+    units.
+
+func MakeDebugColor(rgb HexColor, material DebugMaterial) uint32
+func MaxAABBMargin() float32
+    MaxAABBMargin returns the maximum AABB fattening margin.
+
+func MaxFloat(a, b float32) float32
+func MaxInt(a, b int) int
+func MeshRestOffset() float32
+    MeshRestOffset returns the mesh contact rest offset.
+
+func MinCapsuleLength() float32
+    MinCapsuleLength returns the minimum length of a capsule.
+
+func MinFloat(a, b float32) float32
+func MinInt(a, b int) int
+func MotionLockJointEnableAngularLock(jointId JointId, flag bool)
+func MotionLockJointEnableLinearLock(jointId JointId, axis int, flag bool)
+func MotionLockJointIsAngularLockEnabled(jointId JointId) bool
+func MotionLockJointIsLinearLockEnabled(jointId JointId, axis int) bool
+func MotorJointGetAngularDampingRatio(jointId JointId) float32
+func MotorJointGetAngularHertz(jointId JointId) float32
+func MotorJointGetLinearDampingRatio(jointId JointId) float32
+func MotorJointGetLinearHertz(jointId JointId) float32
+func MotorJointGetMaxSpringForce(jointId JointId) float32
+func MotorJointGetMaxSpringTorque(jointId JointId) float32
+func MotorJointGetMaxVelocityForce(jointId JointId) float32
+func MotorJointGetMaxVelocityTorque(jointId JointId) float32
+func MotorJointSetAngularDampingRatio(jointId JointId, damping float32)
+func MotorJointSetAngularHertz(jointId JointId, hertz float32)
+func MotorJointSetAngularVelocity(jointId JointId, velocity Vec3)
+func MotorJointSetLinearDampingRatio(jointId JointId, damping float32)
+func MotorJointSetLinearHertz(jointId JointId, hertz float32)
+func MotorJointSetLinearVelocity(jointId JointId, velocity Vec3)
+func MotorJointSetMaxSpringForce(jointId JointId, maxForce float32)
+func MotorJointSetMaxSpringTorque(jointId JointId, maxTorque float32)
+func MotorJointSetMaxVelocityForce(jointId JointId, maxForce float32)
+func MotorJointSetMaxVelocityTorque(jointId JointId, maxTorque float32)
+func MoverJointGetMaxVelocityForce(jointId JointId) float32
+func MoverJointSetLinearVelocity(jointId JointId, velocity Vec3)
+func MoverJointSetMaxVelocityForce(jointId JointId, maxForce float32)
+func OverlapCapsule(shape *Capsule, shapeTransform Transform, proxy *ShapeProxy) bool
+    OverlapCapsule tests overlap between a capsule and a shape proxy.
+
+func OverlapCompound(shape *CompoundData, shapeTransform Transform, proxy *ShapeProxy) bool
+    OverlapCompound tests whether a shape proxy overlaps a transformed compound.
+
+func OverlapHeightField(shape *HeightFieldData, shapeTransform Transform, proxy *ShapeProxy) bool
+    OverlapHeightField tests whether a shape proxy overlaps a height field.
+
+func OverlapHull(shape *HullData, shapeTransform Transform, proxy *ShapeProxy) bool
+    OverlapHull tests overlap between a hull and a shape proxy.
+
+func OverlapMesh(shape *Mesh, shapeTransform Transform, proxy *ShapeProxy) bool
+    OverlapMesh tests whether a shape proxy overlaps a mesh.
+
+func OverlapSlop() float32
+    OverlapSlop returns the overlap distance tolerance.
+
+func OverlapSphere(shape *Sphere, shapeTransform Transform, proxy *ShapeProxy) bool
+    OverlapSphere tests overlap between a sphere and a shape proxy.
+
+func ParallelJointGetMaxTorque(jointId JointId) float32
+func ParallelJointGetSpringDampingRatio(jointId JointId) float32
+func ParallelJointGetSpringHertz(jointId JointId) float32
+func ParallelJointSetMaxTorque(jointId JointId, maxForce float32)
+func ParallelJointSetSpringDampingRatio(jointId JointId, dampingRatio float32)
+func ParallelJointSetSpringHertz(jointId JointId, hertz float32)
+func PogoJointGetCurrentLength(jointId JointId) float32
+func PogoJointGetCurrentSpeed(jointId JointId) float32
+func PogoJointGetImpulse(jointId JointId) float32
+func PogoJointGetMaxCompressionForce(jointId JointId) float32
+func PogoJointGetMaxTensionForce(jointId JointId) float32
+func PogoJointGetRestLength(jointId JointId) float32
+func PogoJointGetSpringDampingRatio(jointId JointId) float32
+func PogoJointGetSpringHertz(jointId JointId) float32
+func PogoJointSetMaxCompressionForce(jointId JointId, force float32)
+func PogoJointSetMaxTensionForce(jointId JointId, force float32)
+func PogoJointSetNormal(jointId JointId, normal Vec3)
+func PogoJointSetRestLength(jointId JointId, length float32)
+func PogoJointSetSpringDampingRatio(jointId JointId, dampingRatio float32)
+func PogoJointSetSpringHertz(jointId JointId, hertz float32)
+func PrismaticJointEnableLimit(jointId JointId, enableLimit bool)
+func PrismaticJointEnableMotor(jointId JointId, enableMotor bool)
+func PrismaticJointEnableSpring(jointId JointId, enableSpring bool)
+func PrismaticJointGetLowerLimit(jointId JointId) float32
+func PrismaticJointGetMaxMotorForce(jointId JointId) float32
+func PrismaticJointGetMotorForce(jointId JointId) float32
+func PrismaticJointGetMotorSpeed(jointId JointId) float32
+func PrismaticJointGetSpeed(jointId JointId) float32
+func PrismaticJointGetSpringDampingRatio(jointId JointId) float32
+func PrismaticJointGetSpringHertz(jointId JointId) float32
+func PrismaticJointGetTargetTranslation(jointId JointId) float32
+func PrismaticJointGetTranslation(jointId JointId) float32
+func PrismaticJointGetUpperLimit(jointId JointId) float32
+func PrismaticJointIsLimitEnabled(jointId JointId) bool
+func PrismaticJointIsMotorEnabled(jointId JointId) bool
+func PrismaticJointIsSpringEnabled(jointId JointId) bool
+func PrismaticJointSetLimits(jointId JointId, lower, upper float32)
+func PrismaticJointSetMaxMotorForce(jointId JointId, maxForce float32)
+func PrismaticJointSetMotorSpeed(jointId JointId, motorSpeed float32)
+func PrismaticJointSetSpringDampingRatio(jointId JointId, dampingRatio float32)
+func PrismaticJointSetSpringHertz(jointId JointId, hertz float32)
+func PrismaticJointSetTargetTranslation(jointId JointId, targetTranslation float32)
+func QueryCompound(compound *CompoundData, aabb AABB, fcn CompoundQueryFcn, context any)
+    QueryCompound invokes fcn for every child shape overlapping aabb in the
+    compound frame.
+
+func QueryHeightField(heightField *HeightFieldData, bounds AABB, fcn MeshQueryFcn, context any)
+    QueryHeightField queries a height field for triangles overlapping a bounding
+    box in local space.
+
+func QueryMesh(mesh *Mesh, bounds AABB, fcn MeshQueryFcn, context any)
+    QueryMesh queries a mesh for triangles overlapping a bounding box in local
+    space.
+
+func RecPlayerDrawFrameQueries(player *RecPlayer, draw *DebugDraw, queryIndex int, selectedIndex int)
+    RecPlayerDrawFrameQueries draws the spatial queries recorded during the most
+    recently replayed frame.
+
+func RecPlayerGetBodyCount(player *RecPlayer) int
+    RecPlayerGetBodyCount returns the number of bodies tracked in creation order
+    (including holes).
+
+func RecPlayerGetDivergeFrame(player *RecPlayer) int
+    RecPlayerGetDivergeFrame returns the first frame at which replay diverged,
+    or -1 if none.
+
+func RecPlayerGetFrame(player *RecPlayer) int
+    RecPlayerGetFrame returns the last fully-stepped frame index (0 before any
+    step).
+
+func RecPlayerGetFrameCount(player *RecPlayer) int
+    RecPlayerGetFrameCount returns the total number of recorded frames.
+
+func RecPlayerGetFrameQueryCount(player *RecPlayer) int
+    RecPlayerGetFrameQueryCount returns the number of spatial queries recorded
+    for the most recently replayed frame.
+
+func RecPlayerGetKeyframeBudget(player *RecPlayer) int
+    RecPlayerGetKeyframeBudget returns the keyframe memory budget in bytes.
+
+func RecPlayerGetKeyframeBytes(player *RecPlayer) int
+    RecPlayerGetKeyframeBytes returns the memory currently held by keyframe
+    snapshots in bytes.
+
+func RecPlayerGetKeyframeInterval(player *RecPlayer) int
+    RecPlayerGetKeyframeInterval returns the current keyframe spacing in frames.
+
+func RecPlayerGetKeyframeMinInterval(player *RecPlayer) int
+    RecPlayerGetKeyframeMinInterval returns the finest keyframe spacing in
+    frames.
+
+func RecPlayerHasDiverged(player *RecPlayer) bool
+    RecPlayerHasDiverged reports whether any StateHash or query mismatch has
+    been detected.
+
+func RecPlayerIsAtEnd(player *RecPlayer) bool
+    RecPlayerIsAtEnd reports whether the op stream is exhausted.
+
+func RecPlayerIsAtPreStep(player *RecPlayer) bool
+    RecPlayerIsAtPreStep reports whether the op stream is paused between body
+    creation and world step.
+
+func RecPlayerRestart(player *RecPlayer)
+    RecPlayerRestart rewinds to frame 0 in place so the replay world id stays
+    stable.
+
+func RecPlayerSeekFrame(player *RecPlayer, targetFrame int)
+    RecPlayerSeekFrame seeks to targetFrame using the nearest keyframe strictly
+    before targetFrame.
+
+func RecPlayerSetDebugShapeCallbacks(player *RecPlayer, createDebugShape CreateDebugShapeCallback,
+	destroyDebugShape DestroyDebugShapeCallback, context any)
+    RecPlayerSetDebugShapeCallbacks wires host debug-shape callbacks into the
+    player's replay world and rebuilds frame 0 under the new wiring.
+
+func RecPlayerSetKeyframePolicy(player *RecPlayer, budgetBytes int, minIntervalFrames int)
+    RecPlayerSetKeyframePolicy tunes the keyframe ring budget and minimum
+    spacing, clearing existing keyframes.
+
+func RecPlayerSetWorkerCount(player *RecPlayer, count int)
+    RecPlayerSetWorkerCount sets the worker count of the replay world, clamped
+    to [1, MaxWorkers].
+
+func RecPlayerStepFrame(player *RecPlayer) bool
+    RecPlayerStepFrame advances one frame, dispatching ops until the next Step
+    completes.
+
+func RecPlayerSubStepFrame(player *RecPlayer)
+    RecPlayerSubStepFrame advances one sub-step, pausing right before Step after
+    body creation ops.
+
+func RecordingGetData(recording *Recording) []byte
+func RecordingGetSize(recording *Recording) int
+func RevoluteJointEnableLimit(jointId JointId, enableLimit bool)
+func RevoluteJointEnableMotor(jointId JointId, enableMotor bool)
+func RevoluteJointEnableSpring(jointId JointId, enableSpring bool)
+func RevoluteJointGetAngle(jointId JointId) float32
+func RevoluteJointGetLowerLimit(jointId JointId) float32
+func RevoluteJointGetMaxMotorTorque(jointId JointId) float32
+func RevoluteJointGetMotorSpeed(jointId JointId) float32
+func RevoluteJointGetMotorTorque(jointId JointId) float32
+func RevoluteJointGetSpringDampingRatio(jointId JointId) float32
+func RevoluteJointGetSpringHertz(jointId JointId) float32
+func RevoluteJointGetTargetAngle(jointId JointId) float32
+func RevoluteJointGetUpperLimit(jointId JointId) float32
+func RevoluteJointIsLimitEnabled(jointId JointId) bool
+func RevoluteJointIsMotorEnabled(jointId JointId) bool
+func RevoluteJointIsSpringEnabled(jointId JointId) bool
+func RevoluteJointSetLimits(jointId JointId, lowerLimitRadians, upperLimitRadians float32)
+func RevoluteJointSetMaxMotorTorque(jointId JointId, maxForce float32)
+func RevoluteJointSetMotorSpeed(jointId JointId, motorSpeed float32)
+func RevoluteJointSetSpringDampingRatio(jointId JointId, dampingRatio float32)
+func RevoluteJointSetSpringHertz(jointId JointId, hertz float32)
+func RevoluteJointSetTargetAngle(jointId JointId, targetRadians float32)
+func RoundDownFloat(x float64) float32
+func RoundUpFloat(x float64) float32
+func SaveRecordingToFile(recording *Recording, path string) bool
+func ScaleBox(halfWidths *Vec3, transform *Transform, postScale Vec3, minHalfWidth float32)
+    ScaleBox resolves post-scale on a box into updated half-widths and
+    transform.
+
+func SetAssertFcn(assertFcn AssertFcn)
+    SetAssertFcn overrides the default assertion callback.
+
+func SetLengthUnitsPerMeter(lengthUnits float32)
+    SetLengthUnitsPerMeter configures Box3D length units per meter. Must be set
+    before creating worlds.
+
+func SetLogFcn(logFcn LogFcn)
+    SetLogFcn overrides the default logging callback.
+
+func ShapeApplyWind(shapeId ShapeId, wind Vec3, drag, lift, maxSpeed float32, wake bool)
+    https://en.wikipedia.org/wiki/Density_of_air
+    https://www.engineeringtoolbox.com/wind-load-d_1775.html force = 0.5 *
+    air_density * velocity^2 * area https://en.wikipedia.org/wiki/Lift_(force)
+
+func ShapeAreContactEventsEnabled(shapeId ShapeId) bool
+func ShapeAreHitEventsEnabled(shapeId ShapeId) bool
+func ShapeArePreSolveEventsEnabled(shapeId ShapeId) bool
+func ShapeAreSensorEventsEnabled(shapeId ShapeId) bool
+func ShapeEnableContactEvents(shapeId ShapeId, flag bool)
+func ShapeEnableHitEvents(shapeId ShapeId, flag bool)
+func ShapeEnablePreSolveEvents(shapeId ShapeId, flag bool)
+func ShapeEnableSensorEvents(shapeId ShapeId, flag bool)
+func ShapeGetContactCapacity(shapeId ShapeId) int
+func ShapeGetContactData(shapeId ShapeId, contactData []ContactData) int
+func ShapeGetDensity(shapeId ShapeId) float32
+func ShapeGetFriction(shapeId ShapeId) float32
+func ShapeGetMeshMaterialCount(shapeId ShapeId) int
+func ShapeGetName(shapeId ShapeId) string
+func ShapeGetRestitution(shapeId ShapeId) float32
+func ShapeGetSensorCapacity(shapeId ShapeId) int
+func ShapeGetSensorData(shapeId ShapeId, visitorIds []ShapeId) int
+func ShapeGetUserData(shapeId ShapeId) any
+func ShapeIsSensor(shapeId ShapeId) bool
+func ShapeIsValid(id ShapeId) bool
+    ShapeIsValid validates a shape identifier.
+
+func ShapeSetCapsule(shapeId ShapeId, capsule *Capsule)
+func ShapeSetDensity(shapeId ShapeId, density float32, updateBodyMass bool)
+func ShapeSetFilter(shapeId ShapeId, filter Filter, invokeContacts bool)
+func ShapeSetFriction(shapeId ShapeId, friction float32)
+func ShapeSetHull(shapeId ShapeId, hull *HullData)
+func ShapeSetMesh(shapeId ShapeId, meshData *MeshData, scale Vec3)
+func ShapeSetMeshMaterial(shapeId ShapeId, surfaceMaterial SurfaceMaterial, index int)
+func ShapeSetName(shapeId ShapeId, name string)
+func ShapeSetRestitution(shapeId ShapeId, restitution float32)
+func ShapeSetSphere(shapeId ShapeId, sphere *Sphere)
+func ShapeSetSurfaceMaterial(shapeId ShapeId, surfaceMaterial SurfaceMaterial)
+func ShapeSetUserData(shapeId ShapeId, userData any)
+func SimplifyHull2D(hull []Point2D, count1 int, target int) int
+    SimplifyHull2D iteratively removes vertices contributing the least area
+    until count <= target.
+
+func Sin(radians float32) float32
+func Sleep(milliseconds int)
+    Sleep sleeps for the specified number of milliseconds.
+
+func SpeculativeDistance() float32
+    SpeculativeDistance returns the speculative collision distance.
+
+func SphericalJointEnableConeLimit(jointId JointId, enableLimit bool)
+func SphericalJointEnableMotor(jointId JointId, enableMotor bool)
+func SphericalJointEnableSpring(jointId JointId, enableSpring bool)
+func SphericalJointEnableTwistLimit(jointId JointId, enableLimit bool)
+func SphericalJointGetConeAngle(jointId JointId) float32
+func SphericalJointGetConeLimit(jointId JointId) float32
+func SphericalJointGetLowerTwistLimit(jointId JointId) float32
+func SphericalJointGetMaxMotorTorque(jointId JointId) float32
+func SphericalJointGetSpringDampingRatio(jointId JointId) float32
+func SphericalJointGetSpringHertz(jointId JointId) float32
+func SphericalJointGetTwistAngle(jointId JointId) float32
+func SphericalJointGetUpperTwistLimit(jointId JointId) float32
+func SphericalJointIsConeLimitEnabled(jointId JointId) bool
+func SphericalJointIsMotorEnabled(jointId JointId) bool
+func SphericalJointIsSpringEnabled(jointId JointId) bool
+func SphericalJointIsTwistLimitEnabled(jointId JointId) bool
+func SphericalJointSetConeLimit(jointId JointId, angleRadians float32)
+func SphericalJointSetMaxMotorTorque(jointId JointId, maxForce float32)
+func SphericalJointSetMotorVelocity(jointId JointId, motorVelocity Vec3)
+func SphericalJointSetSpringDampingRatio(jointId JointId, dampingRatio float32)
+func SphericalJointSetSpringHertz(jointId JointId, hertz float32)
+func SphericalJointSetTargetRotation(jointId JointId, targetRotation Quat)
+func SphericalJointSetTwistLimits(jointId JointId, lowerLimitRadians, upperLimitRadians float32)
+func SpringDamper(hertz, dampingRatio, position, velocity, timeStep float32) float32
+func StoreBodyId(id BodyId) uint64
+    StoreBodyId packs a BodyId into a uint64.
+
+func StoreContactId(id ContactId) [3]uint32
+    StoreContactId packs a ContactId into three uint32 values.
+
+func StoreJointId(id JointId) uint64
+    StoreJointId packs a JointId into a uint64.
+
+func StoreShapeId(id ShapeId) uint64
+    StoreShapeId packs a ShapeId into a uint64.
+
+func StoreWorldId(id WorldId) uint32
+    StoreWorldId packs a WorldId into a uint32.
+
+func TireJointGetBrakeForce(jointId JointId) float32
+func TireJointGetLateralForce(jointId JointId) float32
+func TireJointGetLateralImpulse(jointId JointId) float32
+func TireJointGetNormalForce(jointId JointId) float32
+func TireJointGetRollingForce(jointId JointId) float32
+func TireJointGetRollingImpulse(jointId JointId) float32
+func TireJointGetStopImpulse(jointId JointId) float32
+func TireJointGetSuspensionImpulse(jointId JointId) float32
+func TireJointGetSuspensionLength(jointId JointId) float32
+func TireJointIsSaturated(jointId JointId) bool
+func TireJointSetBrakeForce(jointId JointId, force float32)
+func TireJointSetContact(jointId JointId, localPointA, normal Vec3)
+func UnwindAngle(radians float32) float32
+    UnwindAngle wraps radians into [-pi, pi] using IEEE remainderf.
+
+func ValidateReplay(data []byte, workerCount int) bool
+    ValidateReplay replays a recording from memory and verifies it reproduces
+    the same world-state hashes.
+
+func WeldJointGetAngularDampingRatio(jointId JointId) float32
+func WeldJointGetAngularHertz(jointId JointId) float32
+func WeldJointGetLinearDampingRatio(jointId JointId) float32
+func WeldJointGetLinearHertz(jointId JointId) float32
+func WeldJointSetAngularDampingRatio(jointId JointId, dampingRatio float32)
+func WeldJointSetAngularHertz(jointId JointId, hertz float32)
+func WeldJointSetLinearDampingRatio(jointId JointId, dampingRatio float32)
+func WeldJointSetLinearHertz(jointId JointId, hertz float32)
+func WheelJointEnableSpinMotor(jointId JointId, enableMotor bool)
+func WheelJointEnableSteering(jointId JointId, flag bool)
+func WheelJointEnableSteeringLimit(jointId JointId, flag bool)
+func WheelJointEnableSuspension(jointId JointId, enableSpring bool)
+func WheelJointEnableSuspensionLimit(jointId JointId, enableLimit bool)
+func WheelJointGetLowerSteeringLimit(jointId JointId) float32
+func WheelJointGetLowerSuspensionLimit(jointId JointId) float32
+func WheelJointGetMaxSpinTorque(jointId JointId) float32
+func WheelJointGetMaxSteeringTorque(jointId JointId) float32
+func WheelJointGetSpinMotorSpeed(jointId JointId) float32
+func WheelJointGetSpinSpeed(jointId JointId) float32
+func WheelJointGetSpinTorque(jointId JointId) float32
+func WheelJointGetSteeringAngle(jointId JointId) float32
+func WheelJointGetSteeringDampingRatio(jointId JointId) float32
+func WheelJointGetSteeringHertz(jointId JointId) float32
+func WheelJointGetSteeringTorque(jointId JointId) float32
+func WheelJointGetSuspensionDampingRatio(jointId JointId) float32
+func WheelJointGetSuspensionHertz(jointId JointId) float32
+func WheelJointGetTargetSteeringAngle(jointId JointId) float32
+func WheelJointGetUpperSteeringLimit(jointId JointId) float32
+func WheelJointGetUpperSuspensionLimit(jointId JointId) float32
+func WheelJointIsSpinMotorEnabled(jointId JointId) bool
+func WheelJointIsSteeringEnabled(jointId JointId) bool
+func WheelJointIsSteeringLimitEnabled(jointId JointId) bool
+func WheelJointIsSuspensionEnabled(jointId JointId) bool
+func WheelJointIsSuspensionLimitEnabled(jointId JointId) bool
+func WheelJointSetMaxSpinTorque(jointId JointId, torque float32)
+func WheelJointSetMaxSteeringTorque(jointId JointId, maxTorque float32)
+func WheelJointSetSpinMotorSpeed(jointId JointId, motorSpeed float32)
+func WheelJointSetSteeringDampingRatio(jointId JointId, dampingRatio float32)
+func WheelJointSetSteeringHertz(jointId JointId, hertz float32)
+func WheelJointSetSteeringLimits(jointId JointId, lowerRadians, upperRadians float32)
+func WheelJointSetSuspensionDampingRatio(jointId JointId, dampingRatio float32)
+func WheelJointSetSuspensionHertz(jointId JointId, hertz float32)
+func WheelJointSetSuspensionLimits(jointId JointId, lower, upper float32)
+func WheelJointSetTargetSteeringAngle(jointId JointId, radians float32)
+func WorldCastMover(worldId WorldId, origin Pos, mover *Capsule, translation Vec3, filter QueryFilter,
+	fcn MoverFilterFcn, context any) float32
+    WorldCastMover casts a capsule mover through the world.
+
+func WorldCollideMover(worldId WorldId, origin Pos, mover *Capsule, filter QueryFilter, fcn PlaneResultFcn, context any)
+    WorldCollideMover collides a capsule mover with the world, gathering
+    collision planes.
+
+func WorldDraw(worldId WorldId, draw *DebugDraw, maskBits uint64)
+    WorldDraw draws shapes and other debug draw data.
+
+func WorldDumpMemoryStats(worldId WorldId)
+    WorldDumpMemoryStats dumps memory statistics to the log.
+
+func WorldEnableContinuous(worldId WorldId, flag bool)
+    WorldEnableContinuous enables or disables continuous collision.
+
+func WorldEnableRestitutionPropagation(worldId WorldId, flag bool)
+    WorldEnableRestitutionPropagation enables or disables restitution
+    propagation.
+
+func WorldEnableSSE2Fallback(worldId WorldId, flag bool)
+    WorldEnableSSE2Fallback enables the width-4 fallback even when AVX2 is
+    available.
+
+func WorldEnableSleeping(worldId WorldId, flag bool)
+    WorldEnableSleeping enables or disables sleeping at the world level.
+
+func WorldEnableSpeculative(worldId WorldId, flag bool)
+    WorldEnableSpeculative enables or disables speculative collision for
+    internal testing.
+
+func WorldEnableWarmStarting(worldId WorldId, flag bool)
+    WorldEnableWarmStarting enables or disables constraint warm starting.
+
+func WorldExplode(worldId WorldId, explosionDef *ExplosionDef)
+    WorldExplode applies a radial explosion to dynamic bodies.
+
+func WorldGetAwakeBodyCount(worldId WorldId) int
+    WorldGetAwakeBodyCount returns the number of awake bodies.
+
+func WorldGetContactRecycleDistance(worldId WorldId) float32
+    WorldGetContactRecycleDistance returns the contact point recycling distance.
+
+func WorldGetHitEventThreshold(worldId WorldId) float32
+    WorldGetHitEventThreshold returns the hit event speed threshold.
+
+func WorldGetIsotropicInertiaTolerance(worldId WorldId) float32
+    WorldGetIsotropicInertiaTolerance returns the tolerance for gyroscopic
+    torque [0, 1].
+
+func WorldGetMaximumLinearSpeed(worldId WorldId) float32
+    WorldGetMaximumLinearSpeed returns the maximum linear speed.
+
+func WorldGetRestitutionIterations(worldId WorldId) int
+    WorldGetRestitutionIterations returns the number of iterations used by the
+    restitution solver.
+
+func WorldGetRestitutionThreshold(worldId WorldId) float32
+    WorldGetRestitutionThreshold returns the restitution speed threshold.
+
+func WorldGetUserData(worldId WorldId) any
+    WorldGetUserData returns the user data pointer.
+
+func WorldGetWorkerCount(worldId WorldId) int
+    WorldGetWorkerCount returns the worker count.
+
+func WorldIsContinuousEnabled(worldId WorldId) bool
+    WorldIsContinuousEnabled reports whether continuous collision is enabled.
+
+func WorldIsRestitutionPropagationEnabled(worldId WorldId) bool
+    WorldIsRestitutionPropagationEnabled reports whether restitution propagation
+    is enabled.
+
+func WorldIsSleepingEnabled(worldId WorldId) bool
+    WorldIsSleepingEnabled reports whether body sleeping is enabled.
+
+func WorldIsValid(id WorldId) bool
+    WorldIsValid validates a world identifier.
+
+func WorldIsWarmStartingEnabled(worldId WorldId) bool
+    WorldIsWarmStartingEnabled reports whether constraint warm starting is
+    enabled.
+
+func WorldRebuildStaticTree(worldId WorldId)
+    WorldRebuildStaticTree performs a full rebuild of the static broad-phase
+    tree.
+
+func WorldSetContactRecycleDistance(worldId WorldId, recycleDistance float32)
+    WorldSetContactRecycleDistance sets the contact point recycling distance.
+
+func WorldSetContactTuning(worldId WorldId, hertz, dampingRatio, contactSpeed float32)
+    WorldSetContactTuning adjusts contact tuning parameters.
+
+func WorldSetCustomFilterCallback(worldId WorldId, fcn CustomFilterFcn, context any)
+    WorldSetCustomFilterCallback registers the optional custom filter callback.
+
+func WorldSetFrictionCallback(worldId WorldId, callback FrictionCallback)
+    WorldSetFrictionCallback sets the friction callback. Passing nil resets to
+    default.
+
+func WorldSetGravity(worldId WorldId, gravity Vec3)
+    WorldSetGravity sets the gravity vector for the entire world.
+
+func WorldSetHitEventThreshold(worldId WorldId, value float32)
+    WorldSetHitEventThreshold adjusts the hit event speed threshold.
+
+func WorldSetIsotropicInertiaTolerance(worldId WorldId, tolerance float32)
+    WorldSetIsotropicInertiaTolerance sets the tolerance for gyroscopic torque
+    [0, 1].
+
+func WorldSetMaximumLinearSpeed(worldId WorldId, maximumLinearSpeed float32)
+    WorldSetMaximumLinearSpeed sets the maximum linear speed.
+
+func WorldSetPreSolveCallback(worldId WorldId, fcn PreSolveFcn, context any)
+    WorldSetPreSolveCallback registers the optional pre-solve callback.
+
+func WorldSetRestitutionCallback(worldId WorldId, callback RestitutionCallback)
+    WorldSetRestitutionCallback sets the restitution callback. Passing nil
+    resets to default.
+
+func WorldSetRestitutionIterations(worldId WorldId, iterations int)
+    WorldSetRestitutionIterations sets the number of iterations used by the
+    restitution solver.
+
+func WorldSetRestitutionThreshold(worldId WorldId, value float32)
+    WorldSetRestitutionThreshold adjusts the restitution speed threshold.
+
+func WorldSetUserData(worldId WorldId, userData any)
+    WorldSetUserData sets the user data pointer.
+
+func WorldSetWorkerCount(worldId WorldId, count int)
+    WorldSetWorkerCount sets the worker count in the range [1, MaxWorkers].
+
+func WorldStartRecording(worldId WorldId, recording *Recording)
+    WorldStartRecording begins recording world mutations into the provided
+    buffer.
+
+func WorldStep(worldId WorldId, timeStep float32, subStepCount int)
+    WorldStep simulates a world for one time step.
+
+func WorldStopRecording(worldId WorldId)
+    WorldStopRecording ends the current recording session.
+
+func Yield()
+    Yield yields the current goroutine.
+
+
+TYPES
+
+type AABB struct {
+	LowerBound Vec3
+	UpperBound Vec3
+}
+    AABB is an axis-aligned bounding box.
+
+func AABBInflate(a AABB, extension float32) AABB
+
+func AABBTransform(transform Transform, a AABB) AABB
+
+func AABBUnion(a, b AABB) AABB
+
+func BodyComputeAABB(bodyId BodyId) AABB
+
+func ComputeCapsuleAABB(shape *Capsule, transform Transform) AABB
+    ComputeCapsuleAABB computes the bounding box of a transformed capsule.
+
+func ComputeCompoundAABB(shape *CompoundData, transform Transform) AABB
+    ComputeCompoundAABB computes the world-space AABB of a transformed compound.
+
+func ComputeHeightFieldAABB(shape *HeightFieldData, transform Transform) AABB
+    ComputeHeightFieldAABB computes the bounding box of a transformed height
+    field.
+
+func ComputeHullAABB(shape *HullData, transform Transform) AABB
+    ComputeHullAABB computes the bounding box of a transformed hull.
+
+func ComputeMeshAABB(shape *MeshData, transform Transform, scale Vec3) AABB
+    ComputeMeshAABB computes the bounding box of a transformed, scaled mesh.
+
+func ComputeSphereAABB(shape *Sphere, transform Transform) AABB
+    ComputeSphereAABB computes the bounding box of a transformed sphere.
+
+func DynamicTreeGetAABB(tree *DynamicTree, proxyId int) AABB
+    DynamicTreeGetAABB returns the AABB of a proxy.
+
+func DynamicTreeGetRootBounds(tree *DynamicTree) AABB
+    DynamicTreeGetRootBounds returns the bounding box that contains the entire
+    tree.
+
+func MakeAABB(points []Vec3, radius float32) AABB
+
+func OffsetAABB(localBox AABB, origin Pos) AABB
+
+func ShapeGetAABB(shapeId ShapeId) AABB
+
+func WorldGetBounds(worldId WorldId) AABB
+    WorldGetBounds returns the bounding box that covers the current simulation.
+
+type AssertFcn func(condition string, fileName string, lineNumber int) int
+    AssertFcn is the callback for internal assertions. Return 0 to suppress
+    panicking.
+
+type BodyCastResult struct {
+	ShapeId        ShapeId
+	Point          Pos
+	Normal         Vec3
+	Fraction       float32
+	TriangleIndex  int
+	UserMaterialId uint64
+	Iterations     int
+	Hit            bool
+}
+
+func BodyCastRay(bodyId BodyId, origin Pos, translation Vec3, filter QueryFilter, maxFraction float32, bodyTransform WorldTransform) BodyCastResult
+
+func BodyCastShape(bodyId BodyId, origin Pos, proxy *ShapeProxy, translation Vec3, filter QueryFilter, maxFraction float32, canEncroach bool, bodyTransform WorldTransform) BodyCastResult
+
+type BodyDef struct {
+	Type                   BodyType
+	Position               Pos
+	Rotation               Quat
+	LinearVelocity         Vec3
+	AngularVelocity        Vec3
+	LinearDamping          float32
+	AngularDamping         float32
+	GravityScale           float32
+	SleepThreshold         float32
+	SafetyFactor           float32
+	Name                   string
+	UserData               any
+	FixedRotation          bool
+	EnableSleep            bool
+	IsAwake                bool
+	IsBullet               bool
+	IsEnabled              bool
+	AllowFastRotation      bool
+	EnableContactRecycling bool
+	// Has unexported fields.
+}
+    BodyDef defines parameters for creating a rigid body.
+
+func DefaultBodyDef() BodyDef
+    DefaultBodyDef returns the default BodyDef.
+
+type BodyEvents struct {
+	MoveEvents []BodyMoveEvent
+}
+
+func WorldGetBodyEvents(worldId WorldId) BodyEvents
+    WorldGetBodyEvents returns the body events for the current time step.
+
+type BodyId struct {
+	Index1     int32
+	World0     uint16
+	Generation uint16
+}
+    BodyId references a body instance. Zero value is null.
+
+func CreateBody(worldId WorldId, def *BodyDef) BodyId
+
+func JointGetBodyA(jointId JointId) BodyId
+
+func JointGetBodyB(jointId JointId) BodyId
+
+func LoadBodyId(x uint64) BodyId
+    LoadBodyId unpacks a uint64 into a BodyId.
+
+func RecPlayerGetBodyId(player *RecPlayer, index int) BodyId
+    RecPlayerGetBodyId resolves a creation ordinal to the live body id at the
+    current frame.
+
+func ShapeGetBody(shapeId ShapeId) BodyId
+
+func (id BodyId) IsNonNull() bool
+
+func (id BodyId) IsNull() bool
+
+type BodyMoveEvent struct {
+	UserData   any
+	Transform  WorldTransform
+	BodyId     BodyId
+	FellAsleep bool
+}
+
+type BodyPlaneResult struct {
+	ShapeId ShapeId
+	Result  PlaneResult
+}
+
+type BodyTOIResult struct {
+	Point    Pos
+	Normal   Vec3
+	Fraction float32
+	ShapeId  ShapeId
+}
+
+func BodyTimeOfImpactMover(bodyId BodyId, origin Pos, mover *Capsule, moverTranslation Vec3, filter QueryFilter, bodyTransform1 WorldTransform, bodyTransform2 WorldTransform) BodyTOIResult
+
+type BodyType int
+    BodyType enumerates body simulation modes.
+
+const (
+	StaticBody    BodyType = 0
+	KinematicBody BodyType = 1
+	DynamicBody   BodyType = 2
+	BodyTypeCount BodyType = 3
+)
+func BodyGetType(bodyId BodyId) BodyType
+
+type BoxCastInput struct {
+	Box         AABB
+	Translation Vec3
+	MaxFraction float32
+}
+
+type BoxHull struct {
+	Base        HullData
+	BoxVertices [8]HullVertex
+	BoxPoints   [8]Vec3
+	BoxEdges    [24]HullHalfEdge
+	BoxPlanes   [6]Plane
+	BoxFaces    [6]HullFace
+	VX          [8]float32
+	VY          [8]float32
+	VZ          [8]float32
+	NX          [8]float32
+	NY          [8]float32
+	NZ          [8]float32
+	EdgeCosines [12]float32
+}
+    BoxHull is a stack-friendly box convex hull.
+
+func MakeBoxHull(hx, hy, hz float32) BoxHull
+    MakeBoxHull creates a box as a hull. Do not call DestroyHull on this.
+
+func MakeCubeHull(halfWidth float32) BoxHull
+    MakeCubeHull creates a cube as a hull. Do not call DestroyHull on this.
+
+func MakeOffsetBoxHull(hx, hy, hz float32, offset Vec3) BoxHull
+    MakeOffsetBoxHull creates an offset box as a hull. Do not call DestroyHull
+    on this.
+
+func MakeScaledBoxHull(halfWidths Vec3, transform Transform, postScale Vec3) BoxHull
+    MakeScaledBoxHull creates a transformed box hull with post scaling.
+
+func MakeTransformedBoxHull(hx, hy, hz float32, transform Transform) BoxHull
+    MakeTransformedBoxHull creates a transformed box as a stack-friendly hull.
+
+type Capacity struct {
+	StaticShapeCount  int
+	DynamicShapeCount int
+	StaticBodyCount   int
+	DynamicBodyCount  int
+	ContactCount      int
+}
+    Capacity provides optional initial world capacities.
+
+func WorldGetMaxCapacity(worldId WorldId) Capacity
+    WorldGetMaxCapacity returns peak observed capacities.
+
+type Capsule struct {
+	Center1 Vec3
+	Center2 Vec3
+	Radius  float32
+}
+
+func ShapeGetCapsule(shapeId ShapeId) Capsule
+
+type CastOutput struct {
+	Normal        Vec3
+	Point         Vec3
+	Fraction      float32
+	Iterations    int
+	TriangleIndex int
+	ChildIndex    int
+	MaterialIndex int
+	Hit           bool
+}
+
+func RayCastCapsule(shape *Capsule, input *RayCastInput) CastOutput
+    RayCastCapsule performs a ray cast versus a capsule in local space.
+    Precision Improvements for Ray / Sphere Intersection - Ray Tracing Gems 2019
+    http://www.codercorner.com/blog/?p=321
+
+func RayCastCompound(shape *CompoundData, input *RayCastInput) CastOutput
+    RayCastCompound performs a ray cast against a compound in its local frame.
+
+func RayCastHeightField(heightField *HeightFieldData, input *RayCastInput) CastOutput
+    RayCastHeightField performs a ray cast against a height field in local
+    space.
+
+func RayCastHollowSphere(sphere *Sphere, input *RayCastInput) CastOutput
+    RayCastHollowSphere performs a ray cast versus a hollow sphere shell in
+    local space. Precision Improvements for Ray / Sphere Intersection - Ray
+    Tracing Gems 2019 http://www.codercorner.com/blog/?p=321 This will do
+    interior hits.
+
+func RayCastHull(shape *HullData, input *RayCastInput) CastOutput
+    RayCastHull ray casts against a hull in local space.
+
+func RayCastMesh(mesh *Mesh, input *RayCastInput) CastOutput
+    RayCastMesh performs a ray cast against a mesh in local space.
+
+func RayCastSphere(shape *Sphere, input *RayCastInput) CastOutput
+    RayCastSphere performs a ray cast versus a sphere in local space.
+    Precision Improvements for Ray / Sphere Intersection - Ray Tracing Gems 2019
+    http://www.codercorner.com/blog/?p=321
+
+func ShapeCast(input *ShapeCastPairInput) CastOutput
+    ShapeCast performs a linear shape cast of shape B moving and shape A fixed.
+    Determines the hit point, normal, and translation fraction in frame A.
+
+func ShapeCastCapsule(capsule *Capsule, input *ShapeCastInput) CastOutput
+    ShapeCastCapsule performs a shape cast versus a capsule.
+
+func ShapeCastCompound(shape *CompoundData, input *ShapeCastInput) CastOutput
+    ShapeCastCompound performs a linear shape cast against a compound in its
+    local frame.
+
+func ShapeCastHeightField(heightField *HeightFieldData, input *ShapeCastInput) CastOutput
+    ShapeCastHeightField performs a linear shape cast against a height field in
+    local space.
+
+func ShapeCastHull(shape *HullData, input *ShapeCastInput) CastOutput
+    ShapeCastHull performs a linear shape cast against a hull.
+
+func ShapeCastMesh(mesh *Mesh, input *ShapeCastInput) CastOutput
+    ShapeCastMesh performs a linear shape cast against a mesh in local space.
+
+func ShapeCastSphere(sphere *Sphere, input *ShapeCastInput) CastOutput
+    ShapeCastSphere performs a shape cast versus a sphere.
+
+type CastResultFcn func(shapeId ShapeId, point Pos, normal Vec3, fraction float32, userMaterialId uint64, triangleIndex int, childIndex int, context any) float32
+
+type ChildShape struct {
+	Capsule         Capsule
+	Hull            *HullData
+	Mesh            Mesh
+	Sphere          Sphere
+	Transform       Transform
+	MaterialIndices []uint16
+	Type            ShapeType
+}
+
+func GetCompoundChild(compound *CompoundData, childIndex int) ChildShape
+    GetCompoundChild resolves childIndex (capsules -> hulls -> meshes ->
+    spheres) into a ChildShape.
+
+type CollisionPlane struct {
+	Plane        Plane
+	PushLimit    float32
+	Push         float32
+	ClipVelocity bool
+}
+
+type CompoundCapsule struct {
+	Capsule       Capsule
+	MaterialIndex uint16
+}
+
+func GetCompoundCapsule(compound *CompoundData, index int) CompoundCapsule
+    GetCompoundCapsule returns the capsule child at index.
+
+type CompoundCapsuleDef struct {
+	Capsule  Capsule
+	Material SurfaceMaterial
+}
+
+type CompoundData struct {
+	Version         uint64
+	ByteCount       int
+	Bounds          AABB
+	TreeHeight      int
+	NodeCount       int
+	MaterialCount   int
+	CapsuleCount    int
+	HullCount       int
+	SharedHullCount int
+	MeshCount       int
+	SharedMeshCount int
+	SphereCount     int
+
+	Nodes        []TreeNode
+	Materials    []SurfaceMaterial
+	Capsules     []CompoundCapsule
+	Hulls        []CompoundHull
+	SharedHulls  []*HullData
+	Meshes       []CompoundMesh
+	SharedMeshes []*MeshData
+	Spheres      []CompoundSphere
+	Serialized   []byte // raw bytes for ValidateCompound / recording parity
+}
+
+func CreateCompound(def *CompoundDef) *CompoundData
+    CreateCompound bakes capsules, hulls, meshes, and spheres into a single
+    immutable CompoundData.
+
+func ShapeGetCompound(shapeId ShapeId) *CompoundData
+
+func ValidateCompound(bytes []byte) *CompoundData
+    ValidateCompound validates a serialized CompoundData buffer without
+    modifying it and returns a reconstructed CompoundData on success, or nil if
+    invalid or corrupted.
+
+type CompoundDef struct {
+	Capsules []CompoundCapsuleDef
+	Hulls    []CompoundHullDef
+	Meshes   []CompoundMeshDef
+	Spheres  []CompoundSphereDef
+}
+
+type CompoundHull struct {
+	Hull          *HullData
+	Transform     Transform
+	MaterialIndex uint16
+}
+
+func GetCompoundHull(compound *CompoundData, index int) CompoundHull
+    GetCompoundHull returns the hull child at index.
+
+type CompoundHullDef struct {
+	Hull      *HullData
+	Transform Transform
+	Material  SurfaceMaterial
+}
+
+type CompoundMesh struct {
+	MeshData        *MeshData
+	Transform       Transform
+	Scale           Vec3
+	MaterialIndices []uint16
+}
+
+func GetCompoundMesh(compound *CompoundData, index int) CompoundMesh
+    GetCompoundMesh returns the mesh child at index.
+
+type CompoundMeshDef struct {
+	MeshData  *MeshData
+	Transform Transform
+	Scale     Vec3
+	Materials []SurfaceMaterial
+}
+
+type CompoundQueryFcn func(compound *CompoundData, childIndex int, context any) bool
+
+type CompoundSphere struct {
+	Sphere        Sphere
+	MaterialIndex uint16
+}
+
+func GetCompoundSphere(compound *CompoundData, index int) CompoundSphere
+    GetCompoundSphere returns the sphere child at index.
+
+type CompoundSphereDef struct {
+	Sphere   Sphere
+	Material SurfaceMaterial
+}
+
+type ContactBeginTouchEvent struct {
+	ShapeIdA  ShapeId
+	ShapeIdB  ShapeId
+	ContactId ContactId
+}
+
+type ContactData struct {
+	ContactId ContactId
+	ShapeIdA  ShapeId
+	ShapeIdB  ShapeId
+	Manifolds []Manifold
+}
+
+func ContactGetData(contactId ContactId) ContactData
+    ContactGetData returns the manifolds for a contact. The manifold may have no
+    points if the contact is not touching.
+
+type ContactEndTouchEvent struct {
+	ShapeIdA  ShapeId
+	ShapeIdB  ShapeId
+	ContactId ContactId
+}
+
+type ContactEvents struct {
+	BeginEvents []ContactBeginTouchEvent
+	EndEvents   []ContactEndTouchEvent
+	HitEvents   []ContactHitEvent
+}
+
+func WorldGetContactEvents(worldId WorldId) ContactEvents
+    WorldGetContactEvents returns contact events for the current time step.
+
+type ContactHitEvent struct {
+	ShapeIdA        ShapeId
+	ShapeIdB        ShapeId
+	ContactId       ContactId
+	Point           Pos
+	Normal          Vec3
+	ApproachSpeed   float32
+	UserMaterialIdA uint64
+	UserMaterialIdB uint64
+}
+
+type ContactId struct {
+	Index1     int32
+	World0     uint16
+	Padding    int16
+	Generation uint32
+}
+    ContactId references a contact instance. Zero value is null.
+
+func LoadContactId(values [3]uint32) ContactId
+    LoadContactId unpacks three uint32 values into a ContactId.
+
+func (id ContactId) IsNonNull() bool
+
+func (id ContactId) IsNull() bool
+
+type CosSin struct {
+	Cosine float32
+	Sine   float32
+}
+    CosSin is a deterministic cosine/sine pair.
+
+func ComputeCosSin(radians float32) CosSin
+    ComputeCosSin computes deterministic cosine and sine using Bhaskara's
+    approximation.
+
+type Counters struct {
+	ByteCount            int64
+	BodyCount            int
+	ShapeCount           int
+	ContactCount         int
+	JointCount           int
+	IslandCount          int
+	StackUsed            int
+	ArenaCapacity        int
+	StaticTreeHeight     int
+	TreeHeight           int
+	SATCallCount         int
+	SATCacheHitCount     int
+	TaskCount            int
+	EnqueueCount         int
+	ColorCounts          [GraphColorCount]int
+	ManifoldCounts       [MaxManifolds]int
+	AwakeContactCount    int
+	RecycledContactCount int
+	DistanceIterations   int
+	PushBackIterations   int
+	RootIterations       int
+}
+    Counters holds simulation diagnostic counts.
+
+func WorldGetCounters(worldId WorldId) Counters
+    WorldGetCounters returns world counters and sizes.
+
+type CreateDebugShapeCallback func(debugShape *DebugShape, userContext any) any
+    Debug shape callbacks.
+
+type CustomFilterFcn func(shapeIdA ShapeId, shapeIdB ShapeId, context any) bool
+    Contact filtering and pre-solve callbacks.
+
+type DebugDraw struct {
+	DrawShapeFcn        func(userShape any, transform WorldTransform, color HexColor, context any)
+	DrawSegmentFcn      func(p1 Pos, p2 Pos, color HexColor, context any)
+	DrawTransformFcn    func(transform WorldTransform, context any)
+	DrawPointFcn        func(p Pos, size float32, color HexColor, context any)
+	DrawSphereFcn       func(p Pos, radius float32, color HexColor, alpha float32, context any)
+	DrawCapsuleFcn      func(p1 Pos, p2 Pos, radius float32, color HexColor, alpha float32, context any)
+	DrawBoundsFcn       func(aabb AABB, color HexColor, context any)
+	DrawBoxFcn          func(extents Vec3, transform WorldTransform, color HexColor, context any)
+	DrawStringFcn       func(p Pos, s string, color HexColor, context any)
+	DrawingBounds       AABB
+	ForceScale          float32
+	JointScale          float32
+	DrawShapes          bool
+	DrawJoints          bool
+	DrawJointExtras     bool
+	DrawBounds          bool
+	DrawMass            bool
+	DrawSleep           bool
+	DrawBodyNames       bool
+	DrawContacts        bool
+	DrawAnchorA         bool
+	DrawGraphColors     bool
+	DrawContactFeatures bool
+	DrawContactNormals  bool
+	DrawContactForces   bool
+	DrawIslands         bool
+	Context             any
+}
+
+func DefaultDebugDraw() DebugDraw
+    DefaultDebugDraw returns a DebugDraw with safe no-op callbacks and default
+    bounds.
+
+type DebugMaterial uint32
+
+const (
+	DebugMaterialDefault DebugMaterial = iota
+	DebugMaterialMatte
+	DebugMaterialSoft
+	DebugMaterialDead
+	DebugMaterialGlossy
+	DebugMaterialMetallic
+)
+type DebugShape struct {
+	ShapeId     ShapeId
+	Type        ShapeType
+	Capsule     *Capsule
+	Compound    *CompoundData
+	HeightField *HeightFieldData
+	Hull        *HullData
+	Mesh        *Mesh
+	Sphere      *Sphere
+}
+
+type DestroyDebugShapeCallback func(userShape any, userContext any)
+
+type DistanceInput struct {
+	ProxyA    ShapeProxy
+	ProxyB    ShapeProxy
+	Transform Transform
+	UseRadii  bool
+}
+
+type DistanceJointDef struct {
+	Base             JointDef
+	Length           float32
+	EnableSpring     bool
+	LowerSpringForce float32
+	UpperSpringForce float32
+	Hertz            float32
+	DampingRatio     float32
+	EnableLimit      bool
+	MinLength        float32
+	MaxLength        float32
+	EnableMotor      bool
+	MaxMotorForce    float32
+	MotorSpeed       float32
+}
+    DistanceJointDef defines a distance joint.
+
+func DefaultDistanceJointDef() DistanceJointDef
+
+func (def *DistanceJointDef) IsValid() bool
+    IsValid checks the joint settings before creating a native joint.
+
+type DistanceOutput struct {
+	PointA       Vec3
+	PointB       Vec3
+	Normal       Vec3
+	Distance     float32
+	Iterations   int
+	SimplexCount int
+}
+
+func ShapeDistance(input *DistanceInput, cache *SimplexCache, simplexes []Simplex) DistanceOutput
+    ShapeDistance computes the closest points between two shapes represented
+    as point clouds. SimplexCache is input/output; set cache.Count to zero on
+    the first call. The query runs in frame A, so the witness points and normal
+    are returned in frame A. Pass nil for simplexes if debug simplexes are not
+    needed.
+
+type DynamicTree struct {
+	Version         uint64
+	Nodes           []TreeNode
+	Parents         []int32
+	Proxies         []TreeProxy
+	NodeEnd         int32
+	NodeCapacity    int32
+	PairFreeList    int32
+	ProxyCount      int32
+	ProxyCapacity   int32
+	ProxyFreeList   int32
+	SwapNodes       []TreeNode
+	LeafIndices     []int32
+	LeafNodes       []TreeNode
+	LeafBoxes       []AABB
+	LeafCenters     []Vec3
+	BinIndices      []int32
+	RebuildCapacity int32
+	DFSOrdered      bool
+}
+
+func DynamicTreeCreate(proxyCapacity int) DynamicTree
+    DynamicTreeCreate constructs a dynamic tree and initializes the node and
+    proxy pools.
+
+func DynamicTreeLoad(fileName string, scale float32) DynamicTree
+    DynamicTreeLoad loads a previously saved tree from a file and applies scale
+    to non-empty node bounds.
+
+type EnqueueTaskCallback func(task TaskCallback, taskContext any, userContext any, taskType TaskType) any
+
+type ExplosionDef struct {
+	MaskBits       uint64
+	Position       Pos
+	Radius         float32
+	Falloff        float32
+	ImpulsePerArea float32
+}
+    ExplosionDef configures WorldExplode.
+
+func DefaultExplosionDef() ExplosionDef
+
+type FeaturePair struct {
+	Owner1 uint8
+	Index1 uint8
+	Owner2 uint8
+	Index2 uint8
+}
+
+type Filter struct {
+	CategoryBits uint64
+	MaskBits     uint64
+	GroupIndex   int
+}
+    Filter controls collision filtering between shapes.
+
+func DefaultFilter() Filter
+    DefaultFilter returns the default Filter.
+
+func ShapeGetFilter(shapeId ShapeId) Filter
+
+type FilterJointDef struct {
+	Base JointDef
+}
+    FilterJointDef defines a filter joint.
+
+func DefaultFilterJointDef() FilterJointDef
+
+func (def *FilterJointDef) IsValid() bool
+    IsValid checks the joint settings before creating a native joint.
+
+type FinishTaskCallback func(userTask any, userContext any)
+
+type FrictionCallback func(frictionA float32, userMaterialIdA uint64, frictionB float32, userMaterialIdB uint64) float32
+    Material mixing callbacks.
+
+type HeightFieldData struct {
+	Version     uint64
+	Hash        uint64
+	ByteCount   int
+	AABB        AABB
+	MinHeight   float32
+	MaxHeight   float32
+	HeightScale float32
+	Scale       Vec3
+	ColumnCount int32
+	RowCount    int32
+	Clockwise   uint8
+
+	CompressedHeights []uint16
+	MaterialIndices   []uint8
+	Flags             []uint8
+	VertexFlags       []uint64
+}
+
+func CreateGrid(rowCount, columnCount int, scale Vec3, makeHoles bool) *HeightFieldData
+    CreateGrid creates a flat grid as a height field.
+
+func CreateHeightField(data *HeightFieldDef) *HeightFieldData
+    CreateHeightField creates a generic compressed height field.
+
+func CreateWave(rowCount, columnCount int, scale Vec3, rowFrequency, columnFrequency float32, makeHoles bool) *HeightFieldData
+    CreateWave creates a sinusoidal wave grid as a height field.
+
+func LoadHeightField(fileName string) *HeightFieldData
+    LoadHeightField creates a height field by loading previously saved height
+    data.
+
+func ShapeGetHeightField(shapeId ShapeId) *HeightFieldData
+
+type HeightFieldDef struct {
+	Heights             []float32
+	MaterialIndices     []uint8
+	Scale               Vec3
+	CountX              int
+	CountZ              int
+	GlobalMinimumHeight float32
+	GlobalMaximumHeight float32
+	ClockwiseWinding    bool
+}
+
+type HexColor uint32
+    Debug draw types.
+
+const (
+	ColorAliceBlue            HexColor = 0xF0F8FF
+	ColorAntiqueWhite         HexColor = 0xFAEBD7
+	ColorAqua                 HexColor = 0x00FFFF
+	ColorAquamarine           HexColor = 0x7FFFD4
+	ColorAzure                HexColor = 0xF0FFFF
+	ColorBeige                HexColor = 0xF5F5DC
+	ColorBisque               HexColor = 0xFFE4C4
+	ColorBlack                HexColor = 0x000000
+	ColorBlanchedAlmond       HexColor = 0xFFEBCD
+	ColorBlue                 HexColor = 0x0000FF
+	ColorBlueViolet           HexColor = 0x8A2BE2
+	ColorBrown                HexColor = 0xA52A2A
+	ColorBurlywood            HexColor = 0xDEB887
+	ColorCadetBlue            HexColor = 0x5F9EA0
+	ColorChartreuse           HexColor = 0x7FFF00
+	ColorChocolate            HexColor = 0xD2691E
+	ColorCoral                HexColor = 0xFF7F50
+	ColorCornflowerBlue       HexColor = 0x6495ED
+	ColorCornsilk             HexColor = 0xFFF8DC
+	ColorCrimson              HexColor = 0xDC143C
+	ColorCyan                 HexColor = 0x00FFFF
+	ColorDarkBlue             HexColor = 0x00008B
+	ColorDarkCyan             HexColor = 0x008B8B
+	ColorDarkGoldenRod        HexColor = 0xB8860B
+	ColorDarkGray             HexColor = 0xA9A9A9
+	ColorDarkGreen            HexColor = 0x006400
+	ColorDarkKhaki            HexColor = 0xBDB76B
+	ColorDarkMagenta          HexColor = 0x8B008B
+	ColorDarkOliveGreen       HexColor = 0x556B2F
+	ColorDarkOrange           HexColor = 0xFF8C00
+	ColorDarkOrchid           HexColor = 0x9932CC
+	ColorDarkRed              HexColor = 0x8B0000
+	ColorDarkSalmon           HexColor = 0xE9967A
+	ColorDarkSeaGreen         HexColor = 0x8FBC8F
+	ColorDarkSlateBlue        HexColor = 0x483D8B
+	ColorDarkSlateGray        HexColor = 0x2F4F4F
+	ColorDarkTurquoise        HexColor = 0x00CED1
+	ColorDarkViolet           HexColor = 0x9400D3
+	ColorDeepPink             HexColor = 0xFF1493
+	ColorDeepSkyBlue          HexColor = 0x00BFFF
+	ColorDimGray              HexColor = 0x696969
+	ColorDodgerBlue           HexColor = 0x1E90FF
+	ColorFireBrick            HexColor = 0xB22222
+	ColorFloralWhite          HexColor = 0xFFFAF0
+	ColorForestGreen          HexColor = 0x228B22
+	ColorFuchsia              HexColor = 0xFF00FF
+	ColorGainsboro            HexColor = 0xDCDCDC
+	ColorGhostWhite           HexColor = 0xF8F8FF
+	ColorGold                 HexColor = 0xFFD700
+	ColorGoldenRod            HexColor = 0xDAA520
+	ColorGray                 HexColor = 0x808080
+	ColorGreen                HexColor = 0x008000
+	ColorGreenYellow          HexColor = 0xADFF2F
+	ColorHoneyDew             HexColor = 0xF0FFF0
+	ColorHotPink              HexColor = 0xFF69B4
+	ColorIndianRed            HexColor = 0xCD5C5C
+	ColorIndigo               HexColor = 0x4B0082
+	ColorIvory                HexColor = 0xFFFFF0
+	ColorKhaki                HexColor = 0xF0E68C
+	ColorLavender             HexColor = 0xE6E6FA
+	ColorLavenderBlush        HexColor = 0xFFF0F5
+	ColorLawnGreen            HexColor = 0x7CFC00
+	ColorLemonChiffon         HexColor = 0xFFFACD
+	ColorLightBlue            HexColor = 0xADD8E6
+	ColorLightCoral           HexColor = 0xF08080
+	ColorLightCyan            HexColor = 0xE0FFFF
+	ColorLightGoldenRodYellow HexColor = 0xFAFAD2
+	ColorLightGray            HexColor = 0xD3D3D3
+	ColorLightGreen           HexColor = 0x90EE90
+	ColorLightPink            HexColor = 0xFFB6C1
+	ColorLightSalmon          HexColor = 0xFFA07A
+	ColorLightSeaGreen        HexColor = 0x20B2AA
+	ColorLightSkyBlue         HexColor = 0x87CEFA
+	ColorLightSlateGray       HexColor = 0x778899
+	ColorLightSteelBlue       HexColor = 0xB0C4DE
+	ColorLightYellow          HexColor = 0xFFFFE0
+	ColorLime                 HexColor = 0x00FF00
+	ColorLimeGreen            HexColor = 0x32CD32
+	ColorLinen                HexColor = 0xFAF0E6
+	ColorMagenta              HexColor = 0xFF00FF
+	ColorMaroon               HexColor = 0x800000
+	ColorMediumAquaMarine     HexColor = 0x66CDAA
+	ColorMediumBlue           HexColor = 0x0000CD
+	ColorMediumOrchid         HexColor = 0xBA55D3
+	ColorMediumPurple         HexColor = 0x9370DB
+	ColorMediumSeaGreen       HexColor = 0x3CB371
+	ColorMediumSlateBlue      HexColor = 0x7B68EE
+	ColorMediumSpringGreen    HexColor = 0x00FA9A
+	ColorMediumTurquoise      HexColor = 0x48D1CC
+	ColorMediumVioletRed      HexColor = 0xC71585
+	ColorMidnightBlue         HexColor = 0x191970
+	ColorMintCream            HexColor = 0xF5FFFA
+	ColorMistyRose            HexColor = 0xFFE4E1
+	ColorMoccasin             HexColor = 0xFFE4B5
+	ColorNavajoWhite          HexColor = 0xFFDEAD
+	ColorNavy                 HexColor = 0x000080
+	ColorOldLace              HexColor = 0xFDF5E6
+	ColorOlive                HexColor = 0x808000
+	ColorOliveDrab            HexColor = 0x6B8E23
+	ColorOrange               HexColor = 0xFFA500
+	ColorOrangeRed            HexColor = 0xFF4500
+	ColorOrchid               HexColor = 0xDA70D6
+	ColorPaleGoldenRod        HexColor = 0xEEE8AA
+	ColorPaleGreen            HexColor = 0x98FB98
+	ColorPaleTurquoise        HexColor = 0xAFEEEE
+	ColorPaleVioletRed        HexColor = 0xDB7093
+	ColorPapayaWhip           HexColor = 0xFFEFD5
+	ColorPeachPuff            HexColor = 0xFFDAB9
+	ColorPeru                 HexColor = 0xCD853F
+	ColorPink                 HexColor = 0xFFC0CB
+	ColorPlum                 HexColor = 0xDDA0DD
+	ColorPowderBlue           HexColor = 0xB0E0E6
+	ColorPurple               HexColor = 0x800080
+	ColorRebeccaPurple        HexColor = 0x663399
+	ColorRed                  HexColor = 0xFF0000
+	ColorRosyBrown            HexColor = 0xBC8F8F
+	ColorRoyalBlue            HexColor = 0x4169E1
+	ColorSaddleBrown          HexColor = 0x8B4513
+	ColorSalmon               HexColor = 0xFA8072
+	ColorSandyBrown           HexColor = 0xF4A460
+	ColorSeaGreen             HexColor = 0x2E8B57
+	ColorSeaShell             HexColor = 0xFFF5EE
+	ColorSienna               HexColor = 0xA0522D
+	ColorSilver               HexColor = 0xC0C0C0
+	ColorSkyBlue              HexColor = 0x87CEEB
+	ColorSlateBlue            HexColor = 0x6A5ACD
+	ColorSlateGray            HexColor = 0x708090
+	ColorSnow                 HexColor = 0xFFFAFA
+	ColorSpringGreen          HexColor = 0x00FF7F
+	ColorSteelBlue            HexColor = 0x4682B4
+	ColorTan                  HexColor = 0xD2B48C
+	ColorTeal                 HexColor = 0x008080
+	ColorThistle              HexColor = 0xD8BFD8
+	ColorTomato               HexColor = 0xFF6347
+	ColorTurquoise            HexColor = 0x40E0D0
+	ColorViolet               HexColor = 0xEE82EE
+	ColorWheat                HexColor = 0xF5DEB3
+	ColorWhite                HexColor = 0xFFFFFF
+	ColorWhiteSmoke           HexColor = 0xF5F5F5
+	ColorYellow               HexColor = 0xFFFF00
+	ColorYellowGreen          HexColor = 0x9ACD32
+
+	ColorBox2DRed    HexColor = 0xDC3132
+	ColorBox2DBlue   HexColor = 0x30AEBF
+	ColorBox2DGreen  HexColor = 0x8CC924
+	ColorBox2DYellow HexColor = 0xFFEE8C
+)
+type Hull2DFlags int
+
+const (
+	Hull2DKeepCollinear Hull2DFlags = 0x01
+	Hull2DExactMerge    Hull2DFlags = 0x02
+	Hull2DIndexOrder    Hull2DFlags = 0x04
+)
+type HullData struct {
+	Version        uint64
+	Hash           uint64
+	AABB           AABB
+	SurfaceArea    float32
+	Volume         float32
+	InnerRadius    float32
+	Center         Vec3
+	CentralInertia Matrix3
+	VertexCount    int32
+	EdgeCount      int32
+	FaceCount      int32
+	ByteCount      int32
+
+	Vertices    []HullVertex
+	Points      []Vec3
+	Edges       []HullHalfEdge
+	Planes      []Plane
+	Faces       []HullFace
+	SoaVertices []float32 // 3 * paddedVertexCount (X, Y, Z)
+	SoaNormals  []float32 // 3 * paddedFaceCount (X, Y, Z)
+	EdgeCosines []float32 // edgeCount / 2
+}
+
+func CloneAndTransformHull(original *HullData, transform Transform, scale Vec3) *HullData
+    CloneAndTransformHull clones and transforms a hull. Supports non-uniform and
+    mirroring scale.
+
+func CloneHull(hull *HullData) *HullData
+    CloneHull deep clones a hull.
+
+func CreateComplexHull(radius float32) *HullData
+    CreateComplexHull creates a hull of 32 pseudo-random points on a sphere
+    (PEEL convex pile hull).
+
+func CreateCone(height, radius1, radius2 float32, slices int) *HullData
+    CreateCone creates a tessellated cone as a hull.
+
+func CreateCylinder(height, radius, yOffset float32, sides int) *HullData
+    CreateCylinder creates a tessellated cylinder as a hull.
+
+func CreateHull(points []Vec3, maxVertexCount int) *HullData
+    CreateHull builds a generic convex hull from a point cloud.
+
+func CreateRock(radius float32) *HullData
+    CreateRock creates a rock shaped hull using a 10-point Fibonacci lattice.
+
+func ShapeGetHull(shapeId ShapeId) *HullData
+
+type HullFace struct {
+	Edge uint8
+}
+
+func GetHullFaces(hull *HullData) []HullFace
+
+type HullHalfEdge struct {
+	Next   uint8
+	Twin   uint8
+	Origin uint8
+	Face   uint8
+}
+
+func GetHullEdges(hull *HullData) []HullHalfEdge
+
+type HullVertex struct {
+	Edge uint8
+}
+
+func GetHullVertices(hull *HullData) []HullVertex
+
+type JointDef struct {
+	UserData               any
+	BodyIdA                BodyId
+	BodyIdB                BodyId
+	LocalFrameA            Transform
+	LocalFrameB            Transform
+	ForceThreshold         float32
+	TorqueThreshold        float32
+	ConstraintHertz        float32
+	ConstraintDampingRatio float32
+	DrawScale              float32
+	CollideConnected       bool
+	// Has unexported fields.
+}
+    JointDef is the base joint definition shared by all joint types.
+
+type JointEvent struct {
+	JointId  JointId
+	UserData any
+}
+
+type JointEvents struct {
+	JointEvents []JointEvent
+}
+
+func WorldGetJointEvents(worldId WorldId) JointEvents
+    WorldGetJointEvents returns joint events for the current time step.
+
+type JointId struct {
+	Index1     int32
+	World0     uint16
+	Generation uint16
+}
+    JointId references a joint instance. Zero value is null.
+
+func CreateDistanceJoint(worldId WorldId, def *DistanceJointDef) JointId
+
+func CreateFilterJoint(worldId WorldId, def *FilterJointDef) JointId
+
+func CreateMotionLockJoint(worldId WorldId, def *MotionLockJointDef) JointId
+
+func CreateMotorJoint(worldId WorldId, def *MotorJointDef) JointId
+
+func CreateMoverJoint(worldId WorldId, def *MoverJointDef) JointId
+
+func CreateParallelJoint(worldId WorldId, def *ParallelJointDef) JointId
+
+func CreatePogoJoint(worldId WorldId, def *PogoJointDef) JointId
+
+func CreatePrismaticJoint(worldId WorldId, def *PrismaticJointDef) JointId
+
+func CreateRevoluteJoint(worldId WorldId, def *RevoluteJointDef) JointId
+
+func CreateSphericalJoint(worldId WorldId, def *SphericalJointDef) JointId
+
+func CreateTireJoint(worldId WorldId, def *TireJointDef) JointId
+
+func CreateWeldJoint(worldId WorldId, def *WeldJointDef) JointId
+
+func CreateWheelJoint(worldId WorldId, def *WheelJointDef) JointId
+
+func LoadJointId(x uint64) JointId
+    LoadJointId unpacks a uint64 into a JointId.
+
+func (id JointId) IsNonNull() bool
+
+func (id JointId) IsNull() bool
+
+type JointType int
+    JointType enumerates all Box3D joint types.
+
+const (
+	ParallelJoint JointType = iota
+	DistanceJoint
+	FilterJoint
+	MotorJoint
+	PrismaticJoint
+	RevoluteJoint
+	SphericalJoint
+	WeldJoint
+	WheelJoint
+	MoverJoint
+	PogoJoint
+	MotionLockJoint
+	TireJoint
+)
+func JointGetType(jointId JointId) JointType
+
+type LocalManifold struct {
+	Normal         Vec3
+	TriangleNormal Vec3
+	Points         []LocalManifoldPoint
+	PointCount     int
+	TriangleIndex  int
+	Feature        TriangleFeature
+}
+
+type LocalManifoldPoint struct {
+	Point           Vec3
+	Separation      float32
+	Pair            FeaturePair
+	TriangleIndex   int
+	TriangleFeature uint8
+	MeshFlags       uint8
+}
+
+type LogFcn func(message string)
+    LogFcn is the callback for Box3D diagnostic log messages.
+
+type Manifold struct {
+	Points          [MaxManifoldPoints]ManifoldPoint
+	Normal          Vec3
+	TwistImpulse    float32
+	FrictionImpulse Vec3
+	RollingImpulse  Vec3
+	PointCount      int
+}
+
+type ManifoldPoint struct {
+	AnchorA            Vec3
+	AnchorB            Vec3
+	Separation         float32
+	NormalImpulse      float32
+	TotalNormalImpulse float32
+	NormalVelocity     float32
+	BaseSeparation     float32
+	FeatureId          uint32
+	TriangleIndex      int
+	Persisted          bool
+	TriangleFeature    uint8
+	MeshFlags          uint8
+}
+    Manifold types.
+
+type MassData struct {
+	Mass    float32
+	Center  Vec3
+	Inertia Matrix3
+}
+    Geometry types.
+
+func BodyGetMassData(bodyId BodyId) MassData
+
+func ComputeCapsuleMass(shape *Capsule, density float32) MassData
+    ComputeCapsuleMass computes mass properties of a capsule.
+
+func ComputeHullMass(shape *HullData, density float32) MassData
+    ComputeHullMass computes mass properties of a hull.
+
+func ComputeSphereMass(shape *Sphere, density float32) MassData
+    ComputeSphereMass computes mass properties of a sphere.
+
+func ShapeComputeMassData(shapeId ShapeId) MassData
+
+type Matrix3 struct {
+	CX, CY, CZ Vec3
+}
+    Matrix3 is a 3x3 column-major matrix.
+
+func AbsMatrix3(m Matrix3) Matrix3
+
+func AddMM(a, b Matrix3) Matrix3
+
+func BodyGetLocalRotationalInertia(bodyId BodyId) Matrix3
+
+func BodyGetWorldInverseRotationalInertia(bodyId BodyId) Matrix3
+
+func InvertMatrix(m Matrix3) Matrix3
+
+func InvertT(m Matrix3) Matrix3
+
+func MakeMatrixFromQuat(q Quat) Matrix3
+
+func MulMM(a, b Matrix3) Matrix3
+
+func MulSM(s float32, a Matrix3) Matrix3
+
+func NegateMat3(a Matrix3) Matrix3
+
+func Steiner(mass float32, origin Vec3) Matrix3
+
+func SubMM(a, b Matrix3) Matrix3
+
+func Transpose(m Matrix3) Matrix3
+
+type Mesh struct {
+	Data  *MeshData
+	Scale Vec3
+}
+
+func ShapeGetMesh(shapeId ShapeId) Mesh
+
+type MeshContactFlags uint8
+
+const (
+	MeshContactHullFace MeshContactFlags = 0x01
+	MeshContactSnapped  MeshContactFlags = 0x02
+	MeshContactDeep     MeshContactFlags = 0x04
+)
+type MeshData struct {
+	Version         uint64
+	Hash            uint64
+	ByteCount       int32
+	Bounds          AABB
+	SurfaceArea     float32
+	TreeHeight      int32
+	DegenerateCount int32
+	NodeCount       int32
+	VertexCount     int32
+	TriangleCount   int32
+	MaterialCount   int32
+
+	Nodes           []MeshNode
+	Vertices        []Vec3
+	Triangles       []MeshTriangle
+	MaterialIndices []uint8
+	Flags           []uint8
+	EdgeAngles      []int8
+	VertexFlags     []uint8
+	VertexRing      []byte // or structured ring data stored directly
+	VertexRingHdrs  []b3MeshVertexRing
+	VertexRingData  []int8
+}
+
+func CreateBoxMesh(center, extent Vec3, identifyEdges bool) *MeshData
+    CreateBoxMesh creates a box mesh.
+
+func CreateGridMesh(xCount, zCount int, cellWidth float32, materialCount int, identifyEdges bool) *MeshData
+    CreateGridMesh creates a grid mesh along the x and z axes.
+
+func CreateHollowBoxMesh(center, extent Vec3) *MeshData
+    CreateHollowBoxMesh creates an inward-facing hollow box mesh.
+
+func CreateMesh(def *MeshDef, degenerateTriangleIndices []int) *MeshData
+    CreateMesh creates a generic triangle mesh with a BVH and optional
+    edge/vertex-ring adjacency.
+
+func CreatePlatformMesh(center Vec3, height, topWidth, bottomWidth float32) *MeshData
+    CreatePlatformMesh creates a truncated pyramid platform mesh.
+
+func CreateTorusMesh(radialResolution, tubularResolution int, radius, thickness float32) *MeshData
+    CreateTorusMesh creates a torus mesh.
+
+func CreateWaveMesh(xCount, zCount int, cellWidth, amplitude, rowFrequency, columnFrequency float32) *MeshData
+    CreateWaveMesh creates a wave mesh along the x and z axes.
+
+type MeshDef struct {
+	Vertices         []Vec3
+	Indices          []int32
+	MaterialIndices  []uint8
+	WeldTolerance    float32
+	WeldVertices     bool
+	UseMedianSplit   bool
+	IdentifyEdges    bool
+	ClockWiseWinding bool
+}
+
+type MeshEdgeFlags uint8
+
+const (
+	ConcaveEdge1        MeshEdgeFlags = 0x01
+	ConcaveEdge2        MeshEdgeFlags = 0x02
+	ConcaveEdge3        MeshEdgeFlags = 0x04
+	InverseConcaveEdge1 MeshEdgeFlags = 0x10
+	InverseConcaveEdge2 MeshEdgeFlags = 0x20
+	InverseConcaveEdge3 MeshEdgeFlags = 0x40
+	AllConcaveEdges     MeshEdgeFlags = ConcaveEdge1 | ConcaveEdge2 | ConcaveEdge3
+	FlatEdge1           MeshEdgeFlags = ConcaveEdge1 | InverseConcaveEdge1
+	FlatEdge2           MeshEdgeFlags = ConcaveEdge2 | InverseConcaveEdge2
+	FlatEdge3           MeshEdgeFlags = ConcaveEdge3 | InverseConcaveEdge3
+	AllFlatEdges        MeshEdgeFlags = FlatEdge1 | FlatEdge2 | FlatEdge3
+)
+type MeshNode struct {
+	LowerBound     Vec3
+	Data           uint32
+	UpperBound     Vec3
+	TriangleOffset uint32
+}
+    MeshNode is a BVH node in a triangle mesh. Data encodes the 2-bit axis/type
+    in bits 0..1 (3 == leaf) and childOffset/triangleCount in bits 2..31.
+
+func GetMeshNodes(mesh *MeshData) []MeshNode
+
+type MeshQueryFcn func(a, b, c Vec3, triangleIndex int, context any) bool
+
+type MeshTriangle struct {
+	Index1 int32
+	Index2 int32
+	Index3 int32
+}
+
+func GetMeshTriangles(mesh *MeshData) []MeshTriangle
+
+type MeshVertexFlags uint8
+
+const (
+	FlatVertex    MeshVertexFlags = 0x01
+	ConcaveVertex MeshVertexFlags = 0x02
+)
+type MotionLockJointDef struct {
+	Base          JointDef
+	LockLinearX   bool
+	LockLinearY   bool
+	LockLinearZ   bool
+	LockAngularXY bool
+}
+    MotionLockJointDef defines a motion lock joint.
+
+func DefaultMotionLockJointDef() MotionLockJointDef
+
+func (def *MotionLockJointDef) IsValid() bool
+    IsValid checks the joint settings before creating a native joint.
+
+type MotorJointDef struct {
+	Base                JointDef
+	LinearVelocity      Vec3
+	MaxVelocityForce    float32
+	AngularVelocity     Vec3
+	MaxVelocityTorque   float32
+	LinearHertz         float32
+	LinearDampingRatio  float32
+	MaxSpringForce      float32
+	AngularHertz        float32
+	AngularDampingRatio float32
+	MaxSpringTorque     float32
+}
+    MotorJointDef defines a motor joint.
+
+func DefaultMotorJointDef() MotorJointDef
+
+func (def *MotorJointDef) IsValid() bool
+    IsValid checks the joint settings before creating a native joint.
+
+type MoverFilterFcn func(shapeId ShapeId, context any) bool
+
+type MoverJointDef struct {
+	Base           JointDef
+	LinearVelocity Vec3
+	MaxForce       float32
+}
+    MoverJointDef defines a mover joint.
+
+func DefaultMoverJointDef() MoverJointDef
+
+func (def *MoverJointDef) IsValid() bool
+    IsValid checks the joint settings before creating a native joint.
+
+type OverlapResultFcn func(shapeId ShapeId, context any) bool
+    Spatial query callbacks.
+
+type ParallelJointDef struct {
+	Base         JointDef
+	Hertz        float32
+	DampingRatio float32
+	MaxTorque    float32
+}
+    ParallelJointDef defines a parallel joint.
+
+func DefaultParallelJointDef() ParallelJointDef
+
+func (def *ParallelJointDef) IsValid() bool
+    IsValid checks the joint settings before creating a native joint.
+
+type Plane struct {
+	Normal Vec3
+	Offset float32
+}
+    Plane represents dot(Normal, point) - Offset = 0.
+
+func GetHullPlanes(hull *HullData) []Plane
+
+type PlaneResult struct {
+	Plane         Plane
+	Point         Vec3
+	TriangleIndex int
+	ChildIndex    int
+	MaterialIndex int
+}
+    Character mover types.
+
+type PlaneResultFcn func(shapeId ShapeId, planes []PlaneResult, context any) bool
+
+type PlaneSolverResult struct {
+	Delta          Vec3
+	IterationCount int
+}
+
+func SolvePlanes(targetDelta Vec3, planes []CollisionPlane) PlaneSolverResult
+    SolvePlanes solves the position delta of a mover that satisfies the given
+    collision planes.
+
+type PogoJointDef struct {
+	Base                JointDef
+	Normal              Vec3
+	Hertz               float32
+	DampingRatio        float32
+	RestLength          float32
+	MaxTensionForce     float32
+	MaxCompressionForce float32
+	Impulse             float32
+	Velocity            float32
+}
+    PogoJointDef defines a pogo joint.
+
+func DefaultPogoJointDef() PogoJointDef
+
+func (def *PogoJointDef) IsValid() bool
+    IsValid checks the joint settings before creating a native joint.
+
+type Point2D struct {
+	P             Vec2
+	Separation    float32
+	OriginalIndex int
+}
+
+type Pos = Vec3
+    Single-precision world types matching Box3D default build.
+
+func BodyGetPosition(bodyId BodyId) Pos
+
+func BodyGetWorldCenter(bodyId BodyId) Pos
+
+func BodyGetWorldPoint(bodyId BodyId, localPoint Vec3) Pos
+
+func LerpPosition(a, b Pos, t float32) Pos
+
+func OffsetPos(p Pos, d Vec3) Pos
+
+func ToPos(v Vec3) Pos
+
+func TransformWorldPoint(t WorldTransform, p Vec3) Pos
+
+type PreSolveFcn func(shapeIdA ShapeId, shapeIdB ShapeId, point Pos, normal Vec3, context any) bool
+
+type PrismaticJointDef struct {
+	Base              JointDef
+	EnableSpring      bool
+	Hertz             float32
+	DampingRatio      float32
+	TargetTranslation float32
+	EnableLimit       bool
+	LowerTranslation  float32
+	UpperTranslation  float32
+	EnableMotor       bool
+	MaxMotorForce     float32
+	MotorSpeed        float32
+}
+    PrismaticJointDef defines a prismatic joint.
+
+func DefaultPrismaticJointDef() PrismaticJointDef
+
+func (def *PrismaticJointDef) IsValid() bool
+    IsValid checks the joint settings before creating a native joint.
+
+type Profile struct {
+	Step                float32
+	Pairs               float32
+	Collide             float32
+	Solve               float32
+	SolverSetup         float32
+	Constraints         float32
+	PrepareConstraints  float32
+	IntegrateVelocities float32
+	WarmStart           float32
+	SolveImpulses       float32
+	IntegratePositions  float32
+	RelaxImpulses       float32
+	Restitution         float32
+	StoreImpulses       float32
+	SplitIslands        float32
+	Transforms          float32
+	SensorHits          float32
+	JointEvents         float32
+	HitEvents           float32
+	Refit               float32
+	Bullets             float32
+	SleepIslands        float32
+	Sensors             float32
+}
+    Profile holds per-stage timing in milliseconds.
+
+func WorldGetProfile(worldId WorldId) Profile
+    WorldGetProfile returns the current world performance profile.
+
+type Quat struct {
+	V Vec3
+	S float32
+}
+    Quat is a unit quaternion (v, s).
+
+func BodyGetRotation(bodyId BodyId) Quat
+
+func ComputeQuatBetweenUnitVectors(v1, v2 Vec3) Quat
+
+func Conjugate(q Quat) Quat
+
+func InvMulQuat(q1, q2 Quat) Quat
+
+func MakeQuatFromAxisAngle(axis Vec3, radians float32) Quat
+
+func MakeQuatFromMatrix(m *Matrix3) Quat
+
+func MulQuat(q1, q2 Quat) Quat
+
+func NLerp(q1, q2 Quat, alpha float32) Quat
+
+func NegateQuat(q Quat) Quat
+
+func NormalizeQuat(q Quat) Quat
+
+func SphericalJointGetTargetRotation(jointId JointId) Quat
+
+type QueryFilter struct {
+	CategoryBits uint64
+	MaskBits     uint64
+	Id           uint64
+	Name         string
+}
+    Query types.
+
+func DefaultQueryFilter() QueryFilter
+    DefaultQueryFilter returns the default QueryFilter.
+
+type RayCastInput struct {
+	Origin      Vec3
+	Translation Vec3
+	MaxFraction float32
+}
+
+type RayResult struct {
+	ShapeId        ShapeId
+	Point          Pos
+	Normal         Vec3
+	UserMaterialId uint64
+	Fraction       float32
+	TriangleIndex  int
+	ChildIndex     int
+	NodeVisits     int
+	LeafVisits     int
+	Hit            bool
+}
+
+func WorldCastRayClosest(worldId WorldId, origin Pos, translation Vec3, filter QueryFilter) RayResult
+    WorldCastRayClosest casts a ray into the world and returns the closest hit.
+
+type RecPlayer struct {
+	// Has unexported fields.
+}
+    RecPlayer is an opaque incremental replay player with a keyframe ring for
+    O(interval) backward seek.
+
+func CreatePlayer(data []byte, workerCount int) *RecPlayer
+    CreatePlayer creates an incremental replay player over a recording (owning a
+    private copy of the bytes).
+
+type RecPlayerInfo struct {
+	FrameCount   int
+	WorkerCount  int
+	TimeStep     float32
+	SubStepCount int
+	LengthScale  float32
+	Bounds       AABB
+}
+    RecPlayerInfo summarizes a recording read once at open so a viewer can frame
+    and label it.
+
+func RecPlayerGetInfo(player *RecPlayer) RecPlayerInfo
+    RecPlayerGetInfo returns a summary of the recording read at open.
+
+type RecQueryHit struct {
+	Shape    ShapeId
+	Point    Pos
+	Normal   Vec3
+	Fraction float32
+}
+    RecQueryHit is one result of a recorded spatial query.
+
+func RecPlayerGetFrameQueryHit(player *RecPlayer, queryIndex int, hitIndex int) RecQueryHit
+    RecPlayerGetFrameQueryHit returns one result of a recorded query from the
+    most recently replayed frame.
+
+type RecQueryInfo struct {
+	Type        RecQueryType
+	Filter      QueryFilter
+	AABB        AABB
+	Origin      Pos
+	Translation Vec3
+	HitCount    int
+	Key         uint64
+	Id          uint64
+	Name        string
+}
+    RecQueryInfo describes a spatial query recorded during a replayed frame,
+    exposed for inspection.
+
+func RecPlayerGetFrameQuery(player *RecPlayer, index int) RecQueryInfo
+    RecPlayerGetFrameQuery returns a recorded query from the most recently
+    replayed frame by index.
+
+type RecQueryType int
+    RecQueryType identifies the kind of a recorded spatial query, matching the
+    public query and cast functions.
+
+const (
+	RecQueryOverlapAABB RecQueryType = iota
+	RecQueryOverlapShape
+	RecQueryCastRay
+	RecQueryCastShape
+	RecQueryCastRayClosest
+	RecQueryCastMover
+	RecQueryCollideMover
+)
+type Recording struct {
+	// Has unexported fields.
+}
+    Recording is the opaque user-owned recording buffer (implemented in
+    recording.go).
+
+func CreateRecording(byteCapacity int) *Recording
+
+func LoadRecordingFromFile(path string) *Recording
+
+type RestitutionCallback func(restitutionA float32, userMaterialIdA uint64, restitutionB float32, userMaterialIdB uint64) float32
+
+type RevoluteJointDef struct {
+	Base           JointDef
+	TargetAngle    float32
+	EnableSpring   bool
+	Hertz          float32
+	DampingRatio   float32
+	EnableLimit    bool
+	LowerAngle     float32
+	UpperAngle     float32
+	EnableMotor    bool
+	MaxMotorTorque float32
+	MotorSpeed     float32
+}
+    RevoluteJointDef defines a revolute joint.
+
+func DefaultRevoluteJointDef() RevoluteJointDef
+
+func (def *RevoluteJointDef) IsValid() bool
+    IsValid checks the joint settings before creating a native joint.
+
+type SATCache struct {
+	Separation float32
+	Type       uint8
+	IndexA     uint8
+	IndexB     uint8
+	Hit        uint8
+}
+
+type SegmentDistanceResult struct {
+	Point1    Vec3
+	Fraction1 float32
+	Point2    Vec3
+	Fraction2 float32
+}
+    SegmentDistanceResult holds closest points and fractions between two
+    lines/segments.
+
+func LineDistance(p1, d1, p2, d2 Vec3) SegmentDistanceResult
+
+func SegmentDistance(p1, q1, p2, q2 Vec3) SegmentDistanceResult
+
+type SensorBeginTouchEvent struct {
+	SensorShapeId  ShapeId
+	VisitorShapeId ShapeId
+}
+    Event types.
+
+type SensorEndTouchEvent struct {
+	SensorShapeId  ShapeId
+	VisitorShapeId ShapeId
+}
+
+type SensorEvents struct {
+	BeginEvents []SensorBeginTouchEvent
+	EndEvents   []SensorEndTouchEvent
+}
+
+func WorldGetSensorEvents(worldId WorldId) SensorEvents
+    WorldGetSensorEvents returns sensor events for the current time step.
+
+type SeparatingFeature uint8
+
+const (
+	InvalidAxis SeparatingFeature = iota
+	BacksideAxis
+	FaceAxisA
+	FaceAxisB
+	EdgePairAxis
+	ClosestPointsAxis
+	ManualFaceAxisA
+	ManualFaceAxisB
+	ManualEdgePairAxis
+)
+type ShapeCastInput struct {
+	Proxy       ShapeProxy
+	Translation Vec3
+	MaxFraction float32
+	CanEncroach bool
+}
+
+type ShapeCastPairInput struct {
+	ProxyA       ShapeProxy
+	ProxyB       ShapeProxy
+	Transform    Transform
+	TranslationB Vec3
+	MaxFraction  float32
+	CanEncroach  bool
+}
+
+type ShapeDef struct {
+	Name                     string
+	UserData                 any
+	Materials                []SurfaceMaterial
+	BaseMaterial             SurfaceMaterial
+	Density                  float32
+	ExplosionScale           float32
+	Filter                   Filter
+	EnableCustomFiltering    bool
+	IsSensor                 bool
+	EnableSensorEvents       bool
+	EnableContactEvents      bool
+	EnableHitEvents          bool
+	EnablePreSolveEvents     bool
+	InvokeContactCreation    bool
+	UpdateBodyMass           bool
+	EnableSpeculativeContact bool
+	// Has unexported fields.
+}
+    ShapeDef defines parameters for creating a shape.
+
+func DefaultShapeDef() ShapeDef
+    DefaultShapeDef returns the default ShapeDef.
+
+type ShapeId struct {
+	Index1     int32
+	World0     uint16
+	Generation uint16
+}
+    ShapeId references a shape instance. Zero value is null.
+
+func CreateBakedCompoundShape(bodyId BodyId, def *ShapeDef, compound *CompoundData) ShapeId
+
+func CreateCapsuleShape(bodyId BodyId, def *ShapeDef, capsule *Capsule) ShapeId
+
+func CreateHeightFieldShape(bodyId BodyId, def *ShapeDef, heightField *HeightFieldData) ShapeId
+
+func CreateHullShape(bodyId BodyId, def *ShapeDef, hull *HullData) ShapeId
+
+func CreateMeshShape(bodyId BodyId, def *ShapeDef, mesh *MeshData, scale Vec3) ShapeId
+
+func CreateSphereShape(bodyId BodyId, def *ShapeDef, sphere *Sphere) ShapeId
+
+func CreateTransformedHullShape(bodyId BodyId, def *ShapeDef, hull *HullData, transform Transform, scale Vec3) ShapeId
+
+func LoadShapeId(x uint64) ShapeId
+    LoadShapeId unpacks a uint64 into a ShapeId.
+
+func (id ShapeId) IsNonNull() bool
+
+func (id ShapeId) IsNull() bool
+
+type ShapeProxy struct {
+	Points []Vec3
+	Radius float32
+}
+
+type ShapeType int
+    ShapeType enumerates shape primitive types.
+
+const (
+	CapsuleShape ShapeType = iota
+	CompoundShape
+	HeightShape
+	HullShape
+	MeshShape
+	SphereShape
+	ShapeTypeCount
+)
+func ShapeGetType(shapeId ShapeId) ShapeType
+
+type Simplex struct {
+	Vertices [4]SimplexVertex
+	Count    int
+}
+
+type SimplexCache struct {
+	Metric float32
+	Count  uint16
+	IndexA [4]uint8
+	IndexB [4]uint8
+}
+
+type SimplexVertex struct {
+	WA     Vec3
+	WB     Vec3
+	W      Vec3
+	A      float32
+	IndexA int
+	IndexB int
+}
+
+type Sphere struct {
+	Center Vec3
+	Radius float32
+}
+
+func ShapeGetSphere(shapeId ShapeId) Sphere
+
+type SphericalJointDef struct {
+	Base             JointDef
+	EnableSpring     bool
+	Hertz            float32
+	DampingRatio     float32
+	TargetRotation   Quat
+	EnableConeLimit  bool
+	ConeAngle        float32
+	EnableTwistLimit bool
+	LowerTwistAngle  float32
+	UpperTwistAngle  float32
+	EnableMotor      bool
+	MaxMotorTorque   float32
+	MotorVelocity    Vec3
+}
+    SphericalJointDef defines a spherical joint.
+
+func DefaultSphericalJointDef() SphericalJointDef
+
+func (def *SphericalJointDef) IsValid() bool
+    IsValid checks the joint settings before creating a native joint.
+
+type SurfaceMaterial struct {
+	Friction          float32
+	Restitution       float32
+	RollingResistance float32
+	TangentVelocity   Vec3
+	UserMaterialId    uint64
+	CustomColor       uint32
+	Padding           uint32
+}
+    SurfaceMaterial defines surface properties for shapes or mesh triangles.
+
+func DefaultSurfaceMaterial() SurfaceMaterial
+    DefaultSurfaceMaterial returns the default SurfaceMaterial.
+
+func GetCompoundMaterials(compound *CompoundData) []SurfaceMaterial
+    GetCompoundMaterials returns the shared surface material table of a
+    compound.
+
+func ShapeGetMeshSurfaceMaterial(shapeId ShapeId, index int) SurfaceMaterial
+
+func ShapeGetSurfaceMaterial(shapeId ShapeId) SurfaceMaterial
+
+type Sweep struct {
+	LocalCenter Vec3
+	C1          Vec3
+	C2          Vec3
+	Q1          Quat
+	Q2          Quat
+}
+
+type TOIInput struct {
+	ProxyA      ShapeProxy
+	ProxyB      ShapeProxy
+	SweepA      Sweep
+	SweepB      Sweep
+	MaxFraction float32
+}
+
+type TOIOutput struct {
+	State              TOIState
+	Point              Vec3
+	Normal             Vec3
+	Fraction           float32
+	Distance           float32
+	DistanceIterations int
+	PushBackIterations int
+	RootIterations     int
+	UsedFallback       bool
+}
+
+func TimeOfImpact(input *TOIInput) TOIOutput
+    TimeOfImpact computes the upper bound on time before two shapes penetrate
+    using root finding.
+
+type TOIState int
+
+const (
+	TOIStateUnknown TOIState = iota
+	TOIStateFailed
+	TOIStateOverlapped
+	TOIStateHit
+	TOIStateSeparated
+)
+type Task struct {
+	Fcn      TaskCallback
+	Context  any
+	Type     TaskType
+	Deferred bool
+}
+    Task is a single unit of work in the pull model.
+
+type TaskBatch struct {
+	Tasks     []Task
+	JoinTasks []Task
+}
+    TaskBatch is a batch of tasks returned by WorldBeginStep /
+    WorldContinueStep.
+
+func WorldBeginStep(worldId WorldId, timeStep float32, subStepCount int) TaskBatch
+    WorldBeginStep begins a step in the pull model for tasking.
+
+func WorldContinueStep(worldId WorldId) TaskBatch
+    WorldContinueStep continues a step in the pull model after executing a task
+    batch.
+
+type TaskCallback func(taskContext any)
+    Task callbacks.
+
+type TaskType int
+    TaskType identifies the stage of a simulation step in the pull task model.
+
+const (
+	TaskPairs TaskType = iota
+	TaskCollide
+	TaskTreeRebuild
+	TaskIslandSplit
+	TaskSolver
+	TaskFinalize
+	TaskContinuous
+	TaskSensors
+	TaskTypeCount
+)
+type TireJointDef struct {
+	Base                   JointDef
+	Normal                 Vec3
+	Radius                 float32
+	HalfWidth              float32
+	MaxSuspensionLength    float32
+	RestLength             float32
+	SuspensionHertz        float32
+	SuspensionDampingRatio float32
+	BumpDampingRatio       float32
+	MaxSuspensionForce     float32
+	BumpStopHertz          float32
+	BumpStopDampingRatio   float32
+	LateralFriction        float32
+	RollingFriction        float32
+	RollingResistance      float32
+	BrakeForce             float32
+	TireForceHeight        float32
+	SuspensionImpulse      float32
+	StopImpulse            float32
+	LateralImpulse         float32
+	RollingImpulse         float32
+}
+    TireJointDef defines a tire joint.
+
+func DefaultTireJointDef() TireJointDef
+
+func (def *TireJointDef) IsValid() bool
+    IsValid checks the joint settings before creating a native joint.
+
+type Transform struct {
+	P Vec3
+	Q Quat
+}
+    Transform is a rigid transform (position + quaternion).
+
+func GetSweepTransform(sweep *Sweep, time float32) Transform
+    GetSweepTransform evaluates the transform sweep at a specific time.
+
+func InvMulTransforms(a, b Transform) Transform
+
+func InvMulWorldTransforms(a, b WorldTransform) Transform
+
+func InvertTransform(t Transform) Transform
+
+func JointGetLocalFrameA(jointId JointId) Transform
+
+func JointGetLocalFrameB(jointId JointId) Transform
+
+func MulTransforms(a, b Transform) Transform
+
+func ToRelativeTransform(t WorldTransform, base Pos) Transform
+
+type TreeBoxCastCallbackFcn func(input *BoxCastInput, proxyId int, userData uint64, context any) float32
+
+type TreeNode struct {
+	AABB      AABB
+	FlagIndex uint32
+	Height    int32 // For leaves, stores shapeIndex (same union slot as C).
+}
+
+type TreeProxy struct {
+	UserData     uint64
+	CategoryBits uint64
+	Node         int32
+	Next         int32
+}
+
+type TreeQueryCallbackFcn func(proxyId int, userData uint64, context any) bool
+
+type TreeQueryClosestCallbackFcn func(distanceSqrMin float32, proxyId int, userData uint64, context any) float32
+
+type TreeRayCastCallbackFcn func(input *RayCastInput, proxyId int, userData uint64, context any) float32
+
+type TreeStats struct {
+	NodeVisits int
+	LeafVisits int
+}
+
+func DynamicTreeBoxCast(tree *DynamicTree, input *BoxCastInput, maskBits uint64, requireAllBits bool,
+	callback TreeBoxCastCallbackFcn, context any) TreeStats
+    DynamicTreeBoxCast sweeps an AABB through the tree.
+
+func DynamicTreeQuery(tree *DynamicTree, aabb AABB, maskBits uint64, requireAllBits bool,
+	callback TreeQueryCallbackFcn, context any) TreeStats
+    DynamicTreeQuery queries an AABB for overlapping proxies.
+
+func DynamicTreeQueryClosest(tree *DynamicTree, point Vec3, maskBits uint64, requireAllBits bool,
+	callback TreeQueryClosestCallbackFcn, context any, minDistanceSqr *float32) TreeStats
+    DynamicTreeQueryClosest queries the tree for the closest proxy to a point.
+
+func DynamicTreeRayCast(tree *DynamicTree, input *RayCastInput, maskBits uint64, requireAllBits bool,
+	callback TreeRayCastCallbackFcn, context any) TreeStats
+    DynamicTreeRayCast casts a ray against proxies in the tree.
+
+func WorldCastRay(worldId WorldId, origin Pos, translation Vec3, filter QueryFilter, fcn CastResultFcn, context any) TreeStats
+    WorldCastRay casts a ray into the world to collect shapes in the path of the
+    ray.
+
+func WorldCastRayStatic(worldId WorldId, origin Pos, translation Vec3, filter QueryFilter, fcn CastResultFcn, context any) TreeStats
+    WorldCastRayStatic casts a ray against static bodies only.
+
+func WorldCastShape(worldId WorldId, origin Pos, proxy *ShapeProxy, translation Vec3,
+	filter QueryFilter, fcn CastResultFcn, context any) TreeStats
+    WorldCastShape casts a shape proxy through the world.
+
+func WorldCastShapeStatic(worldId WorldId, origin Pos, proxy *ShapeProxy, translation Vec3,
+	filter QueryFilter, fcn CastResultFcn, context any) TreeStats
+    WorldCastShapeStatic casts a shape proxy against static bodies only.
+
+func WorldOverlapAABB(worldId WorldId, aabb AABB, filter QueryFilter, fcn OverlapResultFcn, context any) TreeStats
+    WorldOverlapAABB performs an overlap test for all shapes that potentially
+    overlap the provided AABB.
+
+func WorldOverlapAABBStatic(worldId WorldId, aabb AABB, filter QueryFilter, fcn OverlapResultFcn, context any) TreeStats
+    WorldOverlapAABBStatic performs an overlap test against static bodies only.
+
+func WorldOverlapShape(worldId WorldId, origin Pos, proxy *ShapeProxy, filter QueryFilter, fcn OverlapResultFcn, context any) TreeStats
+    WorldOverlapShape performs an overlap test for all shapes that overlap the
+    provided shape proxy.
+
+func WorldOverlapShapeStatic(worldId WorldId, origin Pos, proxy *ShapeProxy, filter QueryFilter, fcn OverlapResultFcn, context any) TreeStats
+    WorldOverlapShapeStatic performs a shape overlap test against static bodies
+    only.
+
+type TriangleFeature uint8
+
+const (
+	FeatureNone TriangleFeature = iota
+	FeatureTriangleFace
+	FeatureHullFace
+	FeatureEdge1
+	FeatureEdge2
+	FeatureEdge3
+	FeatureVertex1
+	FeatureVertex2
+	FeatureVertex3
+)
+type Vec2 struct {
+	X, Y float32
+}
+    Vec2 is a 2D vector.
+
+type Vec3 struct {
+	X, Y, Z float32
+}
+    Vec3 is a 3D vector.
+
+func AABBCenter(a AABB) Vec3
+
+func AABBExtents(a AABB) Vec3
+
+func Abs(a Vec3) Vec3
+
+func Add(a, b Vec3) Vec3
+
+func Blend2(s float32, a Vec3, t float32, b Vec3) Vec3
+
+func Blend3(s float32, a Vec3, t float32, b Vec3, u float32, c Vec3) Vec3
+
+func BodyGetAngularVelocity(bodyId BodyId) Vec3
+
+func BodyGetLinearVelocity(bodyId BodyId) Vec3
+
+func BodyGetLocalCenter(bodyId BodyId) Vec3
+
+func BodyGetLocalPoint(bodyId BodyId, worldPoint Pos) Vec3
+
+func BodyGetLocalPointVelocity(bodyId BodyId, localPoint Vec3) Vec3
+
+func BodyGetLocalVector(bodyId BodyId, worldVector Vec3) Vec3
+
+func BodyGetMaxExtent(bodyId BodyId) Vec3
+
+func BodyGetMaxExtentOrigin(bodyId BodyId) Vec3
+
+func BodyGetWorldPointVelocity(bodyId BodyId, worldPoint Pos) Vec3
+
+func BodyGetWorldVector(bodyId BodyId, localVector Vec3) Vec3
+
+func Clamp(a, lower, upper Vec3) Vec3
+
+func ClipVector(vector Vec3, planes []CollisionPlane) Vec3
+    ClipVector clips the velocity against the given collision planes. Planes
+    with zero push or ClipVelocity set to false are skipped.
+
+func ClosestPointToAABB(point Vec3, a AABB) Vec3
+
+func Cross(a, b Vec3) Vec3
+
+func GetAxisAngle(radians *float32, q Quat) Vec3
+
+func GetHullPoints(hull *HullData) []Vec3
+
+func GetLengthAndNormalize(length *float32, a Vec3) Vec3
+
+func GetMeshVertices(mesh *MeshData) []Vec3
+
+func InvRotateVector(q Quat, v Vec3) Vec3
+
+func InvTransformPoint(t Transform, v Vec3) Vec3
+
+func InvTransformWorldPoint(t WorldTransform, p Pos) Vec3
+
+func JointGetConstraintForce(jointId JointId) Vec3
+
+func JointGetConstraintTorque(jointId JointId) Vec3
+
+func Lerp(a, b Vec3, alpha float32) Vec3
+
+func Max(a, b Vec3) Vec3
+
+func Min(a, b Vec3) Vec3
+
+func MotorJointGetAngularVelocity(jointId JointId) Vec3
+
+func MotorJointGetLinearVelocity(jointId JointId) Vec3
+
+func MoverJointGetLinearVelocity(jointId JointId) Vec3
+
+func Mul(a, b Vec3) Vec3
+
+func MulAdd(a Vec3, s float32, b Vec3) Vec3
+
+func MulMV(m Matrix3, a Vec3) Vec3
+
+func MulSV(s float32, a Vec3) Vec3
+
+func MulSub(a Vec3, s float32, b Vec3) Vec3
+
+func Neg(a Vec3) Vec3
+
+func Normalize(a Vec3) Vec3
+
+func Perp(a Vec3) Vec3
+
+func PogoJointGetNormal(jointId JointId) Vec3
+
+func PointToSegmentDistance(a, b, q Vec3) Vec3
+
+func RotateVector(q Quat, v Vec3) Vec3
+
+func SafeScale(a Vec3) Vec3
+
+func ShapeGetClosestPoint(shapeId ShapeId, target Vec3) Vec3
+
+func Sign(a Vec3) Vec3
+
+func Solve3(m Matrix3, a Vec3) Vec3
+
+func SphericalJointGetMotorTorque(jointId JointId) Vec3
+
+func SphericalJointGetMotorVelocity(jointId JointId) Vec3
+
+func Sub(a, b Vec3) Vec3
+
+func SubPos(a, b Pos) Vec3
+
+func TireJointGetNormal(jointId JointId) Vec3
+
+func ToVec3(p Pos) Vec3
+
+func TransformPoint(t Transform, v Vec3) Vec3
+
+func WorldGetGravity(worldId WorldId) Vec3
+    WorldGetGravity returns the gravity vector for the world.
+
+type Version struct {
+	Major    int
+	Minor    int
+	Revision int
+}
+    Version numbering scheme (semver).
+
+func GetVersion() Version
+    GetVersion returns the current version of Box3D.
+
+type WeldJointDef struct {
+	Base                JointDef
+	LinearHertz         float32
+	AngularHertz        float32
+	LinearDampingRatio  float32
+	AngularDampingRatio float32
+}
+    WeldJointDef defines a weld joint.
+
+func DefaultWeldJointDef() WeldJointDef
+
+func (def *WeldJointDef) IsValid() bool
+    IsValid checks the joint settings before creating a native joint.
+
+type WheelJointDef struct {
+	Base                   JointDef
+	EnableSuspensionSpring bool
+	SuspensionHertz        float32
+	SuspensionDampingRatio float32
+	EnableSuspensionLimit  bool
+	LowerSuspensionLimit   float32
+	UpperSuspensionLimit   float32
+	EnableSpinMotor        bool
+	MaxSpinTorque          float32
+	SpinSpeed              float32
+	EnableSteering         bool
+	SteeringHertz          float32
+	SteeringDampingRatio   float32
+	TargetSteeringAngle    float32
+	MaxSteeringTorque      float32
+	EnableSteeringLimit    bool
+	LowerSteeringLimit     float32
+	UpperSteeringLimit     float32
+}
+    WheelJointDef defines a wheel joint.
+
+func DefaultWheelJointDef() WheelJointDef
+
+func (def *WheelJointDef) IsValid() bool
+    IsValid checks the joint settings before creating a native joint.
+
+type WorldCastOutput = CastOutput
+
+func ShapeRayCast(shapeId ShapeId, origin Pos, translation Vec3) WorldCastOutput
+
+type WorldDef struct {
+	Gravity                      Vec3
+	RestitutionThreshold         float32
+	RestitutionIterations        int
+	EnableRestitutionPropagation bool
+	HitEventThreshold            float32
+	ContactHertz                 float32
+	ContactDampingRatio          float32
+	ContactSpeed                 float32
+	MaximumLinearSpeed           float32
+	IsotropicInertiaTolerance    float32
+	FrictionCallback             FrictionCallback
+	RestitutionCallback          RestitutionCallback
+	EnableSleep                  bool
+	EnableContinuous             bool
+	WorkerCount                  uint32
+	EnqueueTask                  EnqueueTaskCallback
+	FinishTask                   FinishTaskCallback
+	UserTaskContext              any
+	UserData                     any
+	CreateDebugShape             CreateDebugShapeCallback
+	DestroyDebugShape            DestroyDebugShapeCallback
+	UserDebugShapeContext        any
+	Capacity                     Capacity
+	// Has unexported fields.
+}
+    WorldDef defines parameters for creating a simulation world.
+
+func DefaultWorldDef() WorldDef
+    DefaultWorldDef returns the default WorldDef.
+
+type WorldId struct {
+	Index1     uint16
+	Generation uint16
+}
+    WorldId references a world instance. Zero value is null.
+
+func BodyGetWorld(bodyId BodyId) WorldId
+
+func CreateWorld(def *WorldDef) WorldId
+    CreateWorld creates a world for rigid body simulation.
+
+func JointGetWorld(jointId JointId) WorldId
+
+func LoadWorldId(x uint32) WorldId
+    LoadWorldId unpacks a uint32 into a WorldId.
+
+func RecPlayerGetWorldId(player *RecPlayer) WorldId
+    RecPlayerGetWorldId returns the world currently driven by this player.
+
+func ShapeGetWorld(shapeId ShapeId) WorldId
+
+func (id WorldId) IsNonNull() bool
+    IsNonNull reports whether an ID is non-null.
+
+func (id WorldId) IsNull() bool
+    IsNull reports whether an ID is null (Index1 == 0).
+
+type WorldTransform = Transform
+
+func BodyGetTransform(bodyId BodyId) WorldTransform
+
+func MakeWorldTransform(t Transform) WorldTransform
+
+func MulWorldTransforms(a WorldTransform, b Transform) WorldTransform
+

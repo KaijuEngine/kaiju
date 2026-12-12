@@ -1,0 +1,2242 @@
+package lua // import "kaijuengine.com/lua"
+
+LuaPort: resources/lua-5.5.1/src/ljumptab.h
+
+Computed-goto dispatch table for the C VM. Intentionally NOT ported: the Go VM
+uses switch-based dispatch (see PORTING.md decision 6).
+
+LuaPort: resources/lua-5.5.1/src/lprefix.h
+
+Common prefix defines for Lua C sources (LUA_CORE, etc.). Go does not need
+these; kept as an empty placeholder file.
+
+CONSTANTS
+
+const (
+	LEVELS1 = 10
+	LEVELS2 = 11
+)
+const (
+	COS_RUN   = 0
+	COS_DEAD  = 1
+	COS_YIELD = 2
+	COS_NORM  = 3
+)
+    Coroutine status codes.
+
+const (
+	ALPHABIT  = 0
+	DIGITBIT  = 1
+	PRINTBIT  = 2
+	SPACEBIT  = 3
+	XDIGITBIT = 4
+)
+const (
+	GCSpropagate   = 0
+	GCSenteratomic = 1
+	GCSatomic      = 2
+	GCSswpallgc    = 3
+	GCSswpfinobj   = 4
+	GCSswptobefnz  = 5
+	GCSswpend      = 6
+	GCScallfin     = 7
+	GCSpause       = 8
+)
+const (
+	WHITE0BIT    = 3
+	WHITE1BIT    = 4
+	BLACKBIT     = 5
+	FINALIZEDBIT = 6
+	TESTBIT      = 7
+)
+const (
+	G_NEW      = 0
+	G_SURVIVAL = 1
+	G_OLD0     = 2
+	G_OLD1     = 3
+	G_OLD      = 4
+	G_TOUCHED1 = 5
+	G_TOUCHED2 = 6
+)
+const (
+	LUAI_MINORMAJOR  = 70
+	LUAI_MAJORMINOR  = 50
+	LUAI_GENMINORMUL = 20
+	LUAI_GCPAUSE     = 250
+	LUAI_GCMUL       = 200
+)
+const (
+	GCSTPUSR = 1
+	GCSTPGC  = 2
+	GCSTPCLS = 4
+)
+const (
+	TK_AND = FIRST_RESERVED + iota
+	TK_BREAK
+	TK_DO
+	TK_ELSE
+	TK_ELSEIF
+	TK_END
+	TK_FALSE
+	TK_FOR
+	TK_FUNCTION
+	TK_GLOBAL
+	TK_GOTO
+	TK_IF
+	TK_IN
+	TK_LOCAL
+	TK_NIL
+	TK_NOT
+	TK_OR
+	TK_REPEAT
+	TK_RETURN
+	TK_THEN
+	TK_TRUE
+	TK_UNTIL
+	TK_WHILE
+	// other terminal symbols
+	TK_IDIV
+	TK_CONCAT
+	TK_DOTS
+	TK_EQ
+	TK_GE
+	TK_LE
+	TK_NE
+	TK_SHL
+	TK_SHR
+	TK_DBCOLON
+	TK_EOS
+	TK_FLT
+	TK_INT
+	TK_NAME
+	TK_STRING
+)
+    Reserved words (ORDER RESERVED).
+
+const (
+	FIGS = 53
+)
+    scaleFIG is 2^(-FIGS); FIGS = 53 (double mantissa).
+
+const (
+	ERRLIB  = 1
+	ERRFUNC = 2
+)
+const (
+	LUA_TUPVAL   = LUA_NUMTYPES     // upvalues
+	LUA_TPROTO   = LUA_NUMTYPES + 1 // function prototypes
+	LUA_TDEADKEY = LUA_NUMTYPES + 2 // removed keys in tables
+)
+    Extra types for collectable non-values.
+
+const (
+	LSTRREG = -1 // regular long string
+	LSTRFIX = -2 // fixed external long string
+	LSTRMEM = -3 // external long string with deallocation
+)
+    Kinds of long strings (stored in shrlen).
+
+const (
+	PF_VAHID = 1
+	PF_VATAB = 2
+	PF_FIXED = 4
+)
+const (
+	RETS = "..."
+	PRE  = "[string \""
+	POS  = "\"]"
+)
+const (
+	OPMODE_iABC = iota
+	OPMODE_ivABC
+	OPMODE_iABx
+	OPMODE_iAsBx
+	OPMODE_iAx
+	OPMODE_isJ
+)
+const (
+	SIZE_C  = 8
+	SIZE_vC = 10
+	SIZE_B  = 8
+	SIZE_vB = 6
+	SIZE_Bx = SIZE_C + SIZE_B + 1
+	SIZE_A  = 8
+	SIZE_Ax = SIZE_Bx + SIZE_A
+	SIZE_sJ = SIZE_Bx + SIZE_A
+	SIZE_OP = 7
+)
+const (
+	POS_OP = 0
+	POS_A  = POS_OP + SIZE_OP
+	POS_k  = POS_A + SIZE_A
+	POS_B  = POS_k + 1
+	POS_vB = POS_k + 1
+	POS_C  = POS_B + SIZE_B
+	POS_vC = POS_vB + SIZE_vB
+	POS_Bx = POS_k
+	POS_Ax = POS_A
+	POS_sJ = POS_A
+)
+const (
+	VDKREG     = 0 // regular local
+	RDKCONST   = 1 // local constant
+	RDKVAVAR   = 2 // vararg parameter
+	RDKTOCLOSE = 3 // to-be-closed
+	RDKCTC     = 4 // local compile-time constant
+	GDKREG     = 5 // regular global
+	GDKCONST   = 6 // global constant
+)
+    Variable kinds ----------------------------------------------------------
+
+const (
+	KGC_INC      = 0 // incremental gc
+	KGC_GENMINOR = 1 // generational gc in minor (regular) mode
+	KGC_GENMAJOR = 2 // generational in major mode
+)
+const (
+	CIST_NRESULTS  = 0xff
+	CIST_CCMT      = 8
+	MAX_CCMT       = 0xf << CIST_CCMT
+	CIST_RECST     = 12
+	CIST_C         = 1 << (CIST_RECST + 3)
+	CIST_FRESH     = CIST_C << 1
+	CIST_CLSRET    = CIST_FRESH << 1
+	CIST_TBC       = CIST_CLSRET << 1
+	CIST_OAH       = CIST_TBC << 1
+	CIST_HOOKED    = CIST_OAH << 1
+	CIST_YPCALL    = CIST_HOOKED << 1
+	CIST_TAIL      = CIST_YPCALL << 1
+	CIST_HOOKYIELD = CIST_TAIL << 1
+	CIST_FIN       = CIST_HOOKYIELD << 1
+)
+const (
+	CAP_UNFINISHED = -1
+	CAP_POSITION   = -2
+)
+const (
+	L_FMTFLAGSF = "-+#0 "
+	L_FMTFLAGSX = "-#0"
+	L_FMTFLAGSI = "-+0 "
+	L_FMTFLAGSU = "-0"
+	L_FMTFLAGSC = "-"
+)
+const (
+	HOK        = 0
+	HNOTFOUND  = 1
+	HNOTATABLE = 2
+	HFIRSTNODE = 3
+)
+const (
+	TAB_R = 1
+	TAB_W = 2
+	TAB_L = 4
+)
+    Operations that an object must define to mimic a table.
+
+const (
+	LuaTestAssert       = true  // LUAI_ASSERT: turn on lua_assert
+	LuaTestDebug        = true  // LUA_DEBUG
+	LuaTestCompatMath   = true  // LUA_COMPAT_MATHLIB
+	LuaTestCompatGlobal = false // LUA_COMPAT_GLOBAL 0
+	LuaTestNoJumpTable  = true  // LUA_USE_JUMPTABLE 0
+	LuaTestRand32       = true  // LUA_RAND32
+	LuaTestStrictAddr   = false // LUAI_STRICT_ADDRESS 0
+	LuaTestMinStrTab    = 2     // MINSTRTABSIZE 2
+	LuaTestBuffSize     = 23    // LUAL_BUFFERSIZE 23
+	LuaTestStrCacheN    = 23    // STRCACHE_N 23
+	LuaTestStrCacheM    = 5     // STRCACHE_M 5
+	LuaTestMaxIndexRK   = 1     // MAXINDEXRK 1
+	LuaTestMaxStack     = 68000 // LUAI_MAXSTACK 68000
+	LuaTestMaxCCalls    = 180   // LUAI_MAXCCALLS 180
+)
+    LuaTestConfig mirrors the #defines in ltests.h that change the Lua build.
+    The official tests are written against these settings; the port must be
+    tested with them enabled.
+
+const (
+	TM_INDEX = iota
+	TM_NEWINDEX
+	TM_GC
+	TM_MODE
+	TM_LEN
+	TM_EQ // last tag method with fast access
+	TM_ADD
+	TM_SUB
+	TM_MUL
+	TM_MOD
+	TM_POW
+	TM_DIV
+	TM_IDIV
+	TM_BAND
+	TM_BOR
+	TM_BXOR
+	TM_SHL
+	TM_SHR
+	TM_UNM
+	TM_BNOT
+	TM_LT
+	TM_LE
+	TM_CONCAT
+	TM_CALL
+	TM_CLOSE
+	TM_N // number of elements in the enum
+)
+    TMS enum (WARNING: if you change the order, grep "ORDER TM" and "ORDER OP")
+
+const (
+	LUA_OK        = 0
+	LUA_YIELD     = 1
+	LUA_ERRRUN    = 2
+	LUA_ERRSYNTAX = 3
+	LUA_ERRMEM    = 4
+	LUA_ERRERR    = 5
+)
+const (
+	LUA_TNONE          = -1
+	LUA_TNIL           = 0
+	LUA_TBOOLEAN       = 1
+	LUA_TLIGHTUSERDATA = 2
+	LUA_TNUMBER        = 3
+	LUA_TSTRING        = 4
+	LUA_TTABLE         = 5
+	LUA_TFUNCTION      = 6
+	LUA_TUSERDATA      = 7
+	LUA_TTHREAD        = 8
+)
+const (
+	LUA_RIDX_GLOBALS    = 2
+	LUA_RIDX_MAINTHREAD = 3
+	LUA_RIDX_LAST       = 3
+)
+const (
+	LUA_OPADD  = 0
+	LUA_OPSUB  = 1
+	LUA_OPMUL  = 2
+	LUA_OPMOD  = 3
+	LUA_OPPOW  = 4
+	LUA_OPDIV  = 5
+	LUA_OPIDIV = 6
+	LUA_OPBAND = 7
+	LUA_OPBOR  = 8
+	LUA_OPBXOR = 9
+	LUA_OPSHL  = 10
+	LUA_OPSHR  = 11
+	LUA_OPUNM  = 12
+	LUA_OPBNOT = 13
+)
+const (
+	LUA_OPEQ = 0
+	LUA_OPLT = 1
+	LUA_OPLE = 2
+)
+const (
+	LUA_GCSTOP      = 0
+	LUA_GCRESTART   = 1
+	LUA_GCCOLLECT   = 2
+	LUA_GCCOUNT     = 3
+	LUA_GCCOUNTB    = 4
+	LUA_GCSTEP      = 5
+	LUA_GCISRUNNING = 6
+	LUA_GCGEN       = 7
+	LUA_GCINC       = 8
+	LUA_GCPARAM     = 9
+)
+const (
+	LUA_GCPMINORMUL   = 0
+	LUA_GCPMAJORMINOR = 1
+	LUA_GCPMINORMAJOR = 2
+	LUA_GCPPAUSE      = 3
+	LUA_GCPSTEPMUL    = 4
+	LUA_GCPSTEPSIZE   = 5
+)
+const (
+	LUA_HOOKCALL     = 0
+	LUA_HOOKRET      = 1
+	LUA_HOOKLINE     = 2
+	LUA_HOOKCOUNT    = 3
+	LUA_HOOKTAILCALL = 4
+)
+const (
+	LUA_MASKCALL  = 1 << LUA_HOOKCALL
+	LUA_MASKRET   = 1 << LUA_HOOKRET
+	LUA_MASKLINE  = 1 << LUA_HOOKLINE
+	LUA_MASKCOUNT = 1 << LUA_HOOKCOUNT
+)
+const (
+	LUA_GLIBK    = 1
+	LUA_LOADLIBK = LUA_GLIBK << 1
+	LUA_COLIBK   = LUA_LOADLIBK << 1
+	LUA_DBLIBK   = LUA_COLIBK << 1
+	LUA_IOLIBK   = LUA_DBLIBK << 1
+	LUA_MATHLIBK = LUA_IOLIBK << 1
+	LUA_OSLIBK   = LUA_MATHLIBK << 1
+	LUA_STRLIBK  = LUA_OSLIBK << 1
+	LUA_TABLIBK  = LUA_STRLIBK << 1
+	LUA_UTF8LIBK = LUA_TABLIBK << 1
+)
+const (
+	LUA_LOADLIBNAME = "package"
+	LUA_COLIBNAME   = "coroutine"
+	LUA_DBLIBNAME   = "debug"
+	LUA_IOLIBNAME   = "io"
+	LUA_MATHLIBNAME = "math"
+	LUA_OSLIBNAME   = "os"
+	LUA_STRLIBNAME  = "string"
+	LUA_TABLIBNAME  = "table"
+	LUA_UTF8LIBNAME = "utf8"
+)
+const (
+	F2Ieq    = iota // no rounding; accepts only integral values
+	F2Ifloor        // takes the floor of the number
+	F2Iceil         // takes the ceiling of the number
+)
+    Rounding modes for float->integer coercion.
+
+const (
+	PAUSE      = LUA_GCPPAUSE
+	STEPMUL    = LUA_GCPSTEPMUL
+	STEPSIZE   = LUA_GCPSTEPSIZE
+	MINORMUL   = LUA_GCPMINORMUL
+	MINORMAJOR = LUA_GCPMINORMAJOR
+	MAJORMINOR = LUA_GCPMAJORMINOR
+)
+const ABSLINEINFO = -0x80
+const AGEBITS = 7
+const ArenaChunkSize = 16 << 20 // 16 MiB
+    ArenaChunkSize is the size of each chunk of the arena. Chunks are only
+    appended (never moved), so blocks never relocate.
+
+const BASIC_STACK_SIZE = 2 * LUA_MINSTACK
+const BITDUMMY = 1 << 6
+const BIT_ISCOLLECTABLE = 1 << 6
+const BOXMTKEY = "_UBOX*"
+const BUFSIZ = 8192
+const BUFVFS = uint(uintptr(LUA_IDSIZE) + uintptr(LUA_N2SBUFFSZ) + 95)
+const CLIBS = "_CLIBS"
+const CLOSEKTOP = LUA_ERRERR + 1
+const CWUFIN = 10
+const DLMSG = "dynamic libraries not enabled; check your Lua installation"
+const EOF = -1
+const EOZ = -1 // end of stream
+const ERR = -2
+const EXTRA_STACK = 5
+const FIRST_RESERVED = 255 + 1 // UCHAR_MAX + 1
+const GCSWEEPMAX = 100
+const HOOKKEY = "_HOOKKEY"
+const INT_MAX = 2147483647
+const IO_INPUT = IO_PREFIX + "input"
+const IO_OUTPUT = IO_PREFIX + "output"
+const IO_PREFIX = "_IO_"
+const LIB_FAIL = "absent"
+    LIB_FAIL is the 'where' value for a failed library load. The C fallback (no
+    dlopen) defines LIB_FAIL as "absent"; the dlopen ports use "open".
+
+const LIMFORLAST = 3 // log2 of real limit (8)
+const LIMLINEDIFF = 0x80
+const LUAC_DATA = "\x19\x93\r\n\x1a\n"
+const LUAC_FORMAT = 0
+const LUAC_INST = 0x12345678
+const LUAC_INT = -0x5678
+const LUAC_NUM = Number(-370.5)
+const LUAC_VERSION = LUA_VERSION_MAJOR_N*16 + LUA_VERSION_MINOR_N
+const LUAI_GCSTEPSIZE = 200 * uint64(unsafe.Sizeof(Table{}))
+const LUAI_MAXCCALLS = 200
+    LUAI_MAXCCALLS is the maximum depth for nested C calls.
+
+const LUAI_MAXSHORTLEN = 40
+const LUAI_MAXSTACK = 1000000
+    LUAI_MAXSTACK limits the size of the Lua stack.
+
+const LUAL_BUFFERSIZE = 16 * 8 * 8 // 16*sizeof(void*)*sizeof(lua_Number) = 1024
+const LUAL_NUMSIZES = 16*8 + 8 // sizeof(lua_Integer)*16 + sizeof(lua_Number)
+const LUAL_PACKPADBYTE = 0x00
+const LUA_AUTHORS = "R. Ierusalimschy, L. H. de Figueiredo, W. Celes"
+const LUA_CDIR = "/usr/local/lib/lua/" + LUA_VDIR + "/"
+const LUA_COPYRIGHT = LUA_RELEASE + "  Copyright (C) 1994-2026 Lua.org, PUC-Rio"
+const LUA_CPATH_DEFAULT = LUA_CDIR + "?.so;" + LUA_CDIR + "loadall.so;" + "./?.so"
+const LUA_CPATH_VAR = "LUA_CPATH"
+const LUA_CSUBSEP = LUA_DIRSEP
+    LUA_CSUBSEP / LUA_LSUBSEP: replacement for '.' in module names when
+    searching for C / Lua loaders (luaconf.h defaults to LUA_DIRSEP).
+
+const LUA_DIRSEP = "/"
+const LUA_ENV = "_ENV"
+const LUA_ERRFILE = LUA_ERRERR + 1
+const LUA_EXEC_DIR = "!"
+const LUA_EXTRASPACE = 8 // sizeof(void*)
+const LUA_FILEHANDLE = "FILE*"
+const LUA_FLOORN2I = F2Ieq
+const LUA_GCPN = 6
+const LUA_GNAME = "_G"
+const LUA_IDSIZE = 60
+const LUA_IGMARK = "-"
+const LUA_INTEGER_FRMLEN = "ll"
+const LUA_LDIR = "/usr/local/share/lua/" + LUA_VDIR + "/"
+    Default paths (POSIX-style; Windows variants are handled in liolib/oslib).
+
+const LUA_LOADED_TABLE = "_LOADED"
+const LUA_LSUBSEP = LUA_DIRSEP
+const LUA_MAXCAPTURES = 32
+const LUA_MAXINTEGER = Integer(9223372036854775807)
+const LUA_MAXUNSIGNED = Unsigned(18446744073709551615)
+const LUA_MINBUFFER = 32
+const LUA_MININTEGER = Integer(-9223372036854775808)
+const LUA_MINSTACK = 20
+    LUA_MINSTACK is the minimum Lua stack available to a C function.
+
+const LUA_MULTRET = -1
+    LUA_MULTRET is the option for multiple returns in lua_pcall/lua_call.
+
+const LUA_N2SBUFFSZ = 64
+const LUA_NOREF = -2
+const LUA_NUMBER_FMT = "%.15g"
+const LUA_NUMBER_FMT_N = "%.17g"
+const LUA_NUMBER_FRMLEN = ""
+const LUA_NUMTYPES = 9
+const LUA_OFSEP = "_"
+const LUA_PATH_DEFAULT = LUA_LDIR + "?.lua;" + LUA_LDIR + "?/init.lua;" +
+	LUA_CDIR + "?.lua;" + LUA_CDIR + "?/init.lua;" +
+	"./?.lua;" + "./?/init.lua"
+const LUA_PATH_MARK = "?"
+const LUA_PATH_SEP = ";"
+const LUA_PATH_VAR = "LUA_PATH"
+const LUA_POF = "luaopen_"
+const LUA_PRELOAD_TABLE = "_PRELOAD"
+const LUA_REFNIL = -1
+const LUA_REGISTRYINDEX = -(2147483647/2 + 1000)
+const LUA_RELEASE = LUA_VERSION + "." + LUA_VERSION_RELEASE
+const LUA_SIGNATURE = "\x1bLua"
+    LUA_SIGNATURE marks precompiled code.
+
+const LUA_TOTALTYPES = LUA_TPROTO + 2
+const LUA_VABSTKEY = LUA_TNIL | (2 << makevariantShift)
+const LUA_VCCL = LUA_TFUNCTION | (2 << makevariantShift)
+const LUA_VDIR = LUA_VERSION_MAJOR + "." + LUA_VERSION_MINOR
+const LUA_VEMPTY = LUA_TNIL | (1 << makevariantShift)
+const LUA_VERSION = "Lua " + LUA_VERSION_MAJOR + "." + LUA_VERSION_MINOR
+const LUA_VERSION_MAJOR = "5"
+const LUA_VERSION_MAJOR_N = 5
+const LUA_VERSION_MINOR = "5"
+const LUA_VERSION_MINOR_N = 5
+const LUA_VERSION_NUM = LUA_VERSION_MAJOR_N*100 + LUA_VERSION_MINOR_N
+const LUA_VERSION_RELEASE = "1"
+const LUA_VERSION_RELEASE_N = 1
+const LUA_VERSION_RELEASE_NUM = LUA_VERSION_NUM*100 + LUA_VERSION_RELEASE_N
+const LUA_VERSUFFIX = "_" + LUA_VERSION_MAJOR + "_" + LUA_VERSION_MINOR
+const LUA_VFALSE = LUA_TBOOLEAN | (0 << makevariantShift)
+    Boolean
+
+const LUA_VLCF = LUA_TFUNCTION | (1 << makevariantShift)
+const LUA_VLCL = LUA_TFUNCTION | (0 << makevariantShift)
+    Functions
+
+const LUA_VLIGHTUSERDATA = LUA_TLIGHTUSERDATA | (0 << makevariantShift)
+    Light userdata / full userdata
+
+const LUA_VLNGSTR = LUA_TSTRING | (1 << makevariantShift)
+const LUA_VNIL = LUA_TNIL | (0 << makevariantShift)
+    Nil
+
+const LUA_VNOTABLE = LUA_TNIL | (3 << makevariantShift)
+const LUA_VNUMFLT = LUA_TNUMBER | (1 << makevariantShift)
+const LUA_VNUMINT = LUA_TNUMBER | (0 << makevariantShift)
+    Numbers
+
+const LUA_VPROTO = LUA_TPROTO | (0 << makevariantShift)
+    Prototype
+
+const LUA_VSHRSTR = LUA_TSTRING | (0 << makevariantShift)
+    Strings
+
+const LUA_VTABLE = LUA_TTABLE | (0 << makevariantShift)
+    Table
+
+const LUA_VTHREAD = LUA_TTHREAD | (0 << makevariantShift)
+    Thread
+
+const LUA_VTRUE = LUA_TBOOLEAN | (1 << makevariantShift)
+const LUA_VUPVAL = LUA_TUPVAL | (0 << makevariantShift)
+    Upvalue
+
+const LUA_VUSERDATA = LUA_TUSERDATA | (0 << makevariantShift)
+const L_ESC = '%'
+const L_MAXLENNUM = 200
+const L_NBFD = (53-1)%4 + 1
+const LuaTestAssertDefault = false
+    LuaTestAssert is defined in ltests.go (build tag luatest); provide a default
+    so non-test builds compile.
+
+const MAXABITS = 30
+    MAXABITS is the largest integer such that 2^MAXABITS fits in an unsigned
+    int.
+
+const MAXARG_A = (1 << SIZE_A) - 1
+const MAXARG_Ax = (1 << SIZE_Ax) - 1
+const MAXARG_B = (1 << SIZE_B) - 1
+const MAXARG_Bx = (1 << SIZE_Bx) - 1
+const MAXARG_C = (1 << SIZE_C) - 1
+const MAXARG_sJ = (1 << SIZE_sJ) - 1
+const MAXARG_vB = (1 << SIZE_vB) - 1
+const MAXARG_vC = (1 << SIZE_vC) - 1
+const MAXASIZE = uint32((1 << MAXABITS) - 1)
+    MAXASIZE is the maximum size of the array part.
+
+const MAXCCALLS = 200
+const MAXHBITS = MAXABITS - 1
+    MAXHBITS is the largest integer such that 2^MAXHBITS fits in a signed int.
+
+const MAXINDEXRK = MAXARG_B
+const MAXINTSIZE = 16
+const MAXIWTHABS = 128
+const MAXMISS = 10
+const MAXSTACK_BYSIZET = (^uintptr(0) / uintptr(unsafe.Sizeof(StackValue{}))) - STACKERRSPACE
+    MAXSTACK_BYSIZET is the max stack size that respects size_t.
+
+const MAXTAGLOOP = 2000
+    MAXTAGLOOP limits table tag-method chains (avoids infinite loops).
+
+const MAXUNICODE = 0x10FFFF
+const MAXUPVAL = 255
+const MAXUTF = 0x7FFFFFFF
+const MAXVARS = 200
+const MAX_CNST = (1 << 30) - 1 // INT_MAX/2
+const MAX_FORMAT = 32
+const MAX_FSTACK = MAXARG_A
+const MAX_ITEM = 120
+const MAX_ITEMF = 110 + 308
+    MAX_ITEMF is the maximum size for '%f'.
+
+const MAX_LMEM = l_mem((1 << 63) - 1)
+    MAX_LMEM is the maximum value of l_mem.
+
+const MAX_SIZE = uint64(LUA_MAXINTEGER)
+    MAX_SIZE is the maximum size for strings and userdata visible for Lua.
+    (llimits.h: sizeof(size_t) < sizeof(lua_Integer) ? MAX_SIZET :
+    cast_sizet(LUA_MAXINTEGER). With 64-bit size_t and lua_Integer, this is
+    LUA_MAXINTEGER, matching the C build.)
+
+const MAX_SIZET = ^uint64(0)
+    MAX_SIZET is the maximum value for size_t.
+
+const MC = 255
+const MEMERRMSG = "not enough memory"
+const MINSIZEARRAY = 4
+    MINSIZEARRAY is the minimum size for arrays during parsing.
+
+const MINSTRTABSIZE = 128
+    MINSTRTABSIZE is the initial size for the string table (must be power of 2).
+
+const MSGInvalid = "invalid UTF-8 code"
+const MaxResults = 250
+const MaxUint16 = 1<<16 - 1
+const NB = 8
+const NBM = 53
+    NBM is the number of bits in the mantissa of a float (double: 53).
+
+const NOTBITDUMMY = ^BITDUMMY
+const NO_JUMP = -1
+const NO_REG = MAX_FSTACK
+const NUM_OPCODES = int(OP_EXTRAARG) + 1
+const NUM_RESERVED = int(TK_WHILE-FIRST_RESERVED) + 1
+const OFFSET_sBx = MAXARG_Bx >> 1
+const OFFSET_sC = MAXARG_C >> 1
+const OFFSET_sJ = MAXARG_sJ >> 1
+const RANLIMIT = 100
+const SPACECHARS = " \f\n\r\t\v"
+const SPECIALS = "^$*+?.([%-"
+const STACKERRSPACE = 200
+    STACKERRSPACE is some stack space for error handling.
+
+const STRCACHE_M = 2
+const STRCACHE_N = 53
+const SZINT = 8
+const UNARY_PRIORITY = 12
+const UTF8BUFFSZ = 8
+const UTF8PATT = "[\x00-\x7F\xC2-\xFD][\x80-\xBF]*"
+    UTF8PATT is the pattern for a single UTF-8 character.
+
+const WHITEBITS = (1 << WHITE0BIT) | (1 << WHITE1BIT)
+const (
+	VVOID expkind = iota
+	VNIL
+	VTRUE
+	VFALSE
+	VK
+	VKFLT
+	VKINT
+	VKSTR
+	VNONRELOC
+	VLOCAL
+	VVARGVAR
+	VGLOBAL
+	VUPVAL
+	VCONST
+	VINDEXED
+	VVARGIND
+	VINDEXUP
+	VINDEXI
+	VINDEXSTR
+	VJMP
+	VRELOC
+	VCALL
+	VVARARG
+)
+
+VARIABLES
+
+var LuaTestAsserts = false
+    LuaTestAsserts is set to true by the luatest build (LUAI_ASSERT); it makes
+    lua_assert active, matching the official test configuration.
+
+var TModule = map[string]func(L *State) int{
+
+	"stacklevel": func(L *State) int {
+
+		PushInteger(L, Integer(stackDiff(L.Top.P, L.Stack.P)))
+		PushInteger(L, Integer(stacksize(L)))
+		PushInteger(L, Integer(L.NCcalls))
+		PushInteger(L, Integer(L.NCI))
+		PushInteger(L, Integer(0))
+		return 5
+	},
+	"resetCI": func(L *State) int {
+
+		ci := L.CI
+		for ci.Next != nil {
+			tofree := ci.Next
+			ci.Next = tofree.Next
+			if tofree.Next != nil {
+				tofree.Next.Previous = ci
+			}
+			luaM_free[CallInfo](L, tofree)
+			L.NCI--
+		}
+		return 0
+	},
+	"reallocstack": func(L *State) int {
+
+		n := int(0)
+		_ = n
+		luaD_reallocstack(L, stackDiff(L.Top.P, L.Stack.P), 1)
+		return 0
+	},
+	"closestate": func(L *State) int {
+
+		return 0
+	},
+	"checkpanic": func(L *State) int {
+
+		return 0
+	},
+}
+    TModule is the registry for the internal "T" module (ltests.c
+    luaB_opentests). The test .lua files call T.* to introspect the
+    implementation. Each phase ports the subset of T functions it needs.
+
+
+FUNCTIONS
+
+func APIstatus(st TStatus) int
+    APIstatus returns the C API representation of a TStatus (a plain int).
+
+func AbsIndex(L *State, idx int) int
+    AbsIndex converts an acceptable index into an absolute index.
+
+func ArenaAlloc(ud any, ptr unsafe.Pointer, osize, nsize uintptr) unsafe.Pointer
+    ArenaAlloc is the lua_Alloc-compatible allocator over a *Arena. The ud
+    argument must be a *Arena.
+
+func Arith(L *State, op int)
+    Arith performs an arithmetic operation (lua_arith).
+
+func BytesToString(buf *byte) string
+func Call(L *State, nargs, nresults int)
+    Call is lua_call.
+
+func CallK(L *State, nargs int, nresults int, ctx KContext, k KFunction)
+    CallK calls a function (lua_callk).
+
+func Cfunc(L *State) int
+    Cfunc is the upvalue-driven C function from makeCfunc (ltests.c Cfunc).
+
+func CheckStack(L *State, n int) int
+    CheckStack checks whether the stack has space for n more elements
+    (lua_checkstack).
+
+func CloseSlot(L *State, idx int)
+    CloseSlot closes a slot (lua_closeslot).
+
+func Compare(L *State, index1, index2 int, op int) int
+    Compare compares two values (lua_compare).
+
+func Concat(L *State, n int)
+    Concat concatenates n values (lua_concat).
+
+func Copy(L *State, fromidx, toidx int)
+    Copy copies a value from one index to another (lua_copy).
+
+func Counters_reset(ct *Counters)
+func DoFile(L *State, fn string) bool
+func DoString(L *State, s string) bool
+    DoString loads and executes s, returning true if either step failed.
+
+func DoStringNamed(L *State, code, name string) error
+    DoStringNamed loads a named text chunk and runs it in L.
+
+func Dump(L *State, writer Writer, data any, strip int) int
+    Dump dumps a Lua function as precompiled chunk (lua_dump).
+
+func Error(L *State) int
+    Error raises an error with the object at the top (lua_error).
+
+func GC(L *State, what int, args ...any) int
+    GC provides the garbage-collection function (lua_gc).
+
+func GCTM(L *State)
+    GCTM runs one pending finalizer.
+
+func GETARG_A(i Instruction) int
+func GETARG_Ax(i Instruction) int
+func GETARG_B(i Instruction) int
+func GETARG_Bx(i Instruction) int
+func GETARG_C(i Instruction) int
+func GETARG_k(i Instruction) int
+func GETARG_sB(i Instruction) int
+func GETARG_sBx(i Instruction) int
+func GETARG_sC(i Instruction) int
+func GETARG_sJ(i Instruction) int
+func GETARG_vB(i Instruction) int
+func GETARG_vC(i Instruction) int
+func GET_OPCODE(i Instruction) int
+func GetField(L *State, idx int, k *byte) int
+    GetField gets a field (lua_getfield).
+
+func GetGlobal(L *State, name *byte) int
+    GetGlobal gets a global (lua_getglobal).
+
+func GetHookCount(L *State) int
+    GetHookCount is lua_gethookcount.
+
+func GetHookMask(L *State) int
+    GetHookMask is lua_gethookmask.
+
+func GetI(L *State, idx int, n Integer) int
+    GetI gets t[n] (lua_geti).
+
+func GetIUserValue(L *State, idx int, n int) int
+    GetIUserValue gets the n-th user value (lua_getiuservalue).
+
+func GetInfo(L *State, what string, ar *Debug) int
+    GetInfo is lua_getinfo (debug API).
+
+func GetLocal(L *State, ar *Debug, n int) *byte
+    GetLocal is lua_getlocal.
+
+func GetMetatable(L *State, objindex int) int
+    GetMetatable returns the metatable of objindex (lua_getmetatable).
+
+func GetStack(L *State, level int, ar *Debug) int
+    GetStack is lua_getstack (debug API).
+
+func GetTable(L *State, idx int) int
+    GetTable gets t[idx] (lua_gettable).
+
+func GetTop(L *State) int
+    GetTop returns the number of elements in the stack.
+
+func GetUpvalue(L *State, funcindex int, n int) *byte
+    GetUpvalue gets the n-th upvalue (lua_getupvalue).
+
+func Insert(L *State, idx int)
+    Insert is lua_insert (macro: lua_rotate(L, idx, 1)).
+
+func Int2I(x Unsigned) uint64
+    Int2I converts a lua_Unsigned to a Rand64.
+
+func IsBoolean(L *State, n int) bool
+    IsBoolean is lua_isboolean (macro).
+
+func IsCFunction(L *State, idx int) int
+    IsCFunction tests whether idx is a C function (lua_iscfunction).
+
+func IsFunction(L *State, n int) bool
+    IsFunction is lua_isfunction (macro).
+
+func IsInteger(L *State, idx int) int
+    IsInteger tests whether idx is an integer (lua_isinteger).
+
+func IsNil(L *State, n int) bool
+    IsNil is lua_isnil (macro).
+
+func IsNone(L *State, n int) bool
+    IsNone is lua_isnone (macro).
+
+func IsNoneOrNil(L *State, n int) bool
+    IsNoneOrNil is lua_isnoneornil (macro).
+
+func IsNumber(L *State, idx int) int
+    IsNumber tests whether idx is a number (lua_isnumber).
+
+func IsString(L *State, idx int) int
+    IsString tests whether idx is a string (lua_isstring).
+
+func IsThread(L *State, n int) bool
+    IsThread is lua_isthread (macro).
+
+func IsUserdata(L *State, idx int) int
+    IsUserdata tests whether idx is userdata (lua_isuserdata).
+
+func IsYieldable(L *State) int
+    IsYieldable tests whether the thread can yield (lua_isyieldable).
+
+func LEfloatint(f Number, i Integer) int
+    LEfloatint: f <= i.
+
+func LEintfloat(i Integer, f Number) int
+    LEintfloat: i <= f.
+
+func LEnum(l, r *TValue) int
+    LEnum: l <= r for numbers.
+
+func LTfloatint(f Number, i Integer) int
+    LTfloatint: f < i.
+
+func LTintfloat(i Integer, f Number) int
+    LTintfloat: i < f, for integer i and float f.
+
+func LTnum(l, r *TValue) int
+    LTnum: l < r for numbers.
+
+func Len(L *State, idx int)
+    Len computes #idx (lua_len).
+
+func LoadBuffer(L *State, buf []byte, name string) int
+func LoadBufferTokens(L *State, buf []byte, name string) ([]SourceToken, int)
+    LoadBufferTokens compiles text exactly as LoadBuffer does and also returns
+    the tokens consumed by the parser, without evaluating any part of the chunk.
+
+func LoadFile(L *State, fn string) int
+func LoadText(L *State, code, name string) error
+    LoadText compiles a text-only chunk and leaves the function on the Lua
+    stack.
+
+func LuaClosure(cl *Closure) bool
+    LuaClosure tests whether cl is a Lua closure (macro in C).
+
+func LuaL_AddChar(B *LuaL_Buffer, c byte)
+    LuaL_AddChar is luaL_addchar (macro).
+
+func LuaL_AddGSub(b *LuaL_Buffer, s *byte, p *byte, r *byte)
+    LuaL_AddGSub is luaL_addgsub.
+
+func LuaL_AddLString(B *LuaL_Buffer, s *byte, l uint64)
+    LuaL_AddLString is luaL_addlstring.
+
+func LuaL_AddSize(B *LuaL_Buffer, s uint64)
+    LuaL_AddSize is luaL_addsize (macro).
+
+func LuaL_AddString(B *LuaL_Buffer, s *byte)
+    LuaL_AddString is luaL_addstring.
+
+func LuaL_AddValue(B *LuaL_Buffer)
+    LuaL_AddValue is luaL_addvalue.
+
+func LuaL_ArgCheck(L *State, cond bool, arg int, extramsg *byte)
+    LuaL_ArgCheck is luaL_argcheck (macro).
+
+func LuaL_ArgError(L *State, arg int, extramsg *byte) int
+    LuaL_ArgError is luaL_argerror.
+
+func LuaL_ArgExpected(L *State, cond bool, arg int, tname *byte)
+    LuaL_ArgExpected is luaL_argexpected (macro).
+
+func LuaL_BuffAddr(B *LuaL_Buffer) *byte
+    LuaL_BuffAddr is luaL_buffaddr (macro): buffer address.
+
+func LuaL_BuffInit(L *State, B *LuaL_Buffer)
+    LuaL_BuffInit is luaL_buffinit.
+
+func LuaL_BuffInitSize(L *State, B *LuaL_Buffer, sz uint64) *byte
+    LuaL_BuffInitSize is luaL_buffinitsize.
+
+func LuaL_BuffLen(B *LuaL_Buffer) uint64
+    LuaL_BuffLen is luaL_bufflen (macro): number of chars in buffer.
+
+func LuaL_BuffSub(B *LuaL_Buffer, s uint64)
+    LuaL_BuffSub is luaL_buffsub (macro).
+
+func LuaL_CallMeta(L *State, obj int, event string) int
+    LuaL_CallMeta is luaL_callmeta.
+
+func LuaL_CheckAny(L *State, arg int)
+    LuaL_CheckAny is luaL_checkany.
+
+func LuaL_CheckLString(L *State, arg int, len *uint64) *byte
+    LuaL_CheckLString is luaL_checklstring.
+
+func LuaL_CheckOption(L *State, arg int, def *byte, lst []*byte) int
+    LuaL_CheckOption is luaL_checkoption.
+
+func LuaL_CheckStack(L *State, space int, msg *byte)
+    LuaL_CheckStack is luaL_checkstack.
+
+func LuaL_CheckStackStr(L *State, space int, msg string)
+    LuaL_CheckStackStr is luaL_checkstack with a Go string message.
+
+func LuaL_CheckString(L *State, n int) *byte
+    LuaL_CheckString is luaL_checkstring (macro).
+
+func LuaL_CheckType(L *State, arg, t int)
+    LuaL_CheckType is luaL_checktype.
+
+func LuaL_CheckUData(L *State, ud int, tname *byte) unsafe.Pointer
+    LuaL_CheckUData is luaL_checkudata.
+
+func LuaL_CheckVersion(L *State, ver Number, sz uint64)
+    LuaL_CheckVersion is luaL_checkversion (macro).
+
+func LuaL_CheckVersion_(L *State, ver Number, sz uint64)
+    LuaL_CheckVersion_ is luaL_checkversion_.
+
+func LuaL_Error(L *State, fmt *byte, args ...any) int
+    LuaL_Error is luaL_error.
+
+func LuaL_ExecResult(L *State, stat int) int
+    LuaL_ExecResult is luaL_execresult.
+
+func LuaL_FileResult(L *State, stat int, fname *byte) int
+    LuaL_FileResult is luaL_fileresult.
+
+func LuaL_GSub(L *State, s *byte, p *byte, r *byte) *byte
+    LuaL_GSub is luaL_gsub.
+
+func LuaL_GetMetaField(L *State, obj int, event string) int
+    LuaL_GetMetaField is luaL_getmetafield.
+
+func LuaL_GetMetatable(L *State, n *byte) int
+    LuaL_GetMetatable is luaL_getmetatable (macro).
+
+func LuaL_GetSubTable(L *State, idx int, fname *byte) int
+    LuaL_GetSubTable is luaL_getsubtable.
+
+func LuaL_LoadBufferX(L *State, buff *byte, size uint64, name *byte, mode *byte) int
+    LuaL_LoadBufferX is luaL_loadbufferx.
+
+func LuaL_LoadFileX(L *State, filename *byte, mode *byte) int
+    LuaL_LoadFileX is luaL_loadfilex.
+
+func LuaL_LoadString(L *State, s *byte) int
+    LuaL_LoadString is luaL_loadstring.
+
+func LuaL_MakeSeed(L *State) uint32
+    LuaL_MakeSeed computes a pseudo-random seed (luaL_makeseed).
+
+func LuaL_NewLib(L *State, l []LuaL_Reg)
+    LuaL_NewLib is luaL_newlib (macro).
+
+func LuaL_NewLibTable(L *State, l []LuaL_Reg)
+    LuaL_NewLibTable is luaL_newlibtable (macro).
+
+func LuaL_NewMetatable(L *State, tname *byte) int
+    LuaL_NewMetatable is luaL_newmetatable.
+
+func LuaL_Opt[T any](L *State, f func(*State, int) T, n int, d T) T
+    LuaL_Opt applies f or returns def (macro luaL_opt).
+
+func LuaL_OptLString(L *State, arg int, def *byte, len *uint64) *byte
+    LuaL_OptLString is luaL_optlstring.
+
+func LuaL_OptString(L *State, n int, d *byte) *byte
+    LuaL_OptString is luaL_optstring (macro).
+
+func LuaL_PrepBuffSize(B *LuaL_Buffer, sz uint64) *byte
+    LuaL_PrepBuffSize is luaL_prepbuffsize.
+
+func LuaL_PrepBuffer(B *LuaL_Buffer) *byte
+    LuaL_PrepBuffer is luaL_prepbuffer (macro).
+
+func LuaL_PushFail(L *State)
+    LuaL_PushFail is luaL_pushfail (macro; Lua 5.5 pushes nil).
+
+func LuaL_PushResult(B *LuaL_Buffer)
+    LuaL_PushResult is luaL_pushresult.
+
+func LuaL_PushResultSize(B *LuaL_Buffer, sz uint64)
+    LuaL_PushResultSize is luaL_pushresultsize.
+
+func LuaL_Ref(L *State, t int) int
+    LuaL_Ref is luaL_ref.
+
+func LuaL_RequireF(L *State, modname *byte, openf CFunction, glb int)
+    LuaL_RequireF is luaL_requiref.
+
+func LuaL_SetFuncs(L *State, l []LuaL_Reg, nup int)
+    LuaL_SetFuncs is luaL_setfuncs.
+
+func LuaL_SetMetatable(L *State, tname *byte)
+    LuaL_SetMetatable is luaL_setmetatable.
+
+func LuaL_TestUData(L *State, ud int, tname *byte) unsafe.Pointer
+    LuaL_TestUData is luaL_testudata.
+
+func LuaL_TolString(L *State, idx int, plen *uint64) *byte
+    LuaL_TolString is luaL_tolstring.
+
+func LuaL_Traceback(L, L1 *State, msg *byte, level int)
+    LuaL_Traceback is luaL_traceback.
+
+func LuaL_TypeError(L *State, arg int, tname *byte) int
+    LuaL_TypeError is luaL_typeerror.
+
+func LuaL_TypeName(L *State, i int) *byte
+    LuaL_TypeName is luaL_typename (macro): lua_typename(L, lua_type(L, i)).
+
+func LuaL_Unref(L *State, t, ref int)
+    LuaL_Unref is luaL_unref.
+
+func LuaL_Where(L *State, level int)
+    LuaL_Where is luaL_where.
+
+func LuaTestAlloc() (*Memcontrol, Alloc)
+    LuaTestAlloc returns the Memcontrol and a lua_Alloc-compatible function (the
+    test allocator) wired for lua_newstate/lua_setallocf.
+
+func LuaTestSeed() uint32
+    LuaTestSeed returns the default state seed used by the test driver
+    (luaL_makeseed(NULL) in the C tests). TODO(Phase 3): port luaL_makeseed
+    exactly.
+
+func Memcpy(dst unsafe.Pointer, src unsafe.Pointer, size uint64)
+    Memcpy is the Go-side memory copy helper (klib style, inlined here so the
+    arena has no dependency on the rest of the engine).
+
+func NewTable(L *State, narray, nrec int)
+    NewTable creates a new table (lua_createtable).
+
+func NewUserdataUV(L *State, size uint64, nuvalue int) unsafe.Pointer
+    NewUserdataUV creates a new userdata (lua_newuserdatauv).
+
+func Next(L *State, idx int) int
+    Next iterates over a table (lua_next).
+
+func OpenLibs(L *State)
+    OpenLibs is luaL_openlibs: opens all standard libraries.
+
+func OpenSelectedLibs(L *State, load, preload int)
+    OpenSelectedLibs is luaL_openselectedlibs: requires libs where the mask
+    'load' has a bit set, preloads them where only 'preload' has the bit.
+
+func PCall(L *State, nargs, nresults, errfunc int) int
+    PCall is lua_pcall.
+
+func PCallK(L *State, nargs int, nresults int, errfunc int, ctx KContext, k KFunction) int
+    PCallK performs a protected call (lua_pcallk).
+
+func Pop(L *State, n int)
+    Pop pops n elements (Go convenience for lua_pop).
+
+func ProtectedCall(L *State, args, results int) error
+    ProtectedCall invokes the function and removes the Lua error from the stack
+    on failure.
+
+func PushBoolean(L *State, b int)
+    PushBoolean pushes a boolean.
+
+func PushCClosure(L *State, fn CFunction, n int)
+    PushCClosure pushes a C closure with n upvalues (lua_pushcclosure).
+
+func PushFString(L *State, fmt *byte, args ...any) *byte
+    PushFString pushes a formatted string (lua_pushfstring). fmt uses *byte.
+
+func PushGlobalTable(L *State)
+    PushGlobalTable is lua_pushglobaltable (macro).
+
+func PushGoBoolean(L *State, value bool)
+    PushGoBoolean pushes a Go bool using Lua's boolean type.
+
+func PushGoFunction(L *State, fn CFunction)
+    PushGoFunction registers a capturing Go function on the Lua stack.
+
+func PushGoString(L *State, s string)
+    PushGoString pushes the bytes of s, including any embedded NULs.
+
+func PushInteger(L *State, n Integer)
+    PushInteger pushes an integer.
+
+func PushLString(L *State, s *byte, len uint64) *byte
+    PushLString pushes a string with given length (lua_pushlstring).
+
+func PushLightUserdata(L *State, p unsafe.Pointer)
+    PushLightUserdata pushes a light userdata.
+
+func PushNil(L *State)
+    PushNil pushes nil.
+
+func PushNumber(L *State, n Number)
+    PushNumber pushes a number.
+
+func PushString(L *State, s *byte) *byte
+    PushString pushes a zero-terminated string (lua_pushstring).
+
+func PushThread(L *State) int
+    PushThread pushes the current thread (lua_pushthread).
+
+func PushValue(L *State, idx int)
+    PushValue pushes a copy of the value at idx (lua_pushvalue).
+
+func RawEqual(L *State, index1, index2 int) int
+    RawEqual tests raw equality (lua_rawequal).
+
+func RawGet(L *State, idx int) int
+    RawGet gets t[top-1] (lua_rawget).
+
+func RawGetI(L *State, idx int, n Integer) int
+    RawGetI gets t[n] (lua_rawgeti).
+
+func RawGetP(L *State, idx int, p unsafe.Pointer) int
+    RawGetP gets t[p] (lua_rawgetp).
+
+func RawSet(L *State, idx int)
+    RawSet sets t[top-2] = top (lua_rawset).
+
+func RawSetI(L *State, idx int, n Integer)
+    RawSetI sets t[n] = top (lua_rawseti).
+
+func RawSetP(L *State, idx int, p unsafe.Pointer)
+    RawSetP sets t[p] = top (lua_rawsetp).
+
+func RegisterLib2Module(L *State)
+    RegisterLib2Module installs lib2-v2 into package.preload for the phase9
+    runner, mirroring the C test suite's libs/lib22.c loaded through require.
+
+func RegisterPhase8TModule()
+    RegisterPhase8TModule adds the Phase 8 T functions to TModule.
+
+func RegisterTModule(L *State)
+    RegisterTModule installs the "T" module into a state, mirroring
+    luai_openlibs in ltests.h (luaL_requiref(L, "T", luaB_opentests, 1)).
+    Phase 3: pushes a table with the registered T functions.
+
+func Remove(L *State, idx int)
+    Remove is lua_remove (macro: rotate -1, pop 1).
+
+func Replace(L *State, idx int)
+    Replace is lua_replace (lua_copy + lua_pop).
+
+func Resume(L *State, from *State, nargs int, nresults *int) int
+    Resume resumes a coroutine (lua_resume).
+
+func Rotate(L *State, idx int, n int)
+    Rotate rotates the stack segment from idx (lua_rotate).
+
+func SETARG_A(i *Instruction, v int)
+func SETARG_Ax(i *Instruction, v int)
+func SETARG_B(i *Instruction, v int)
+func SETARG_Bx(i *Instruction, v int)
+func SETARG_C(i *Instruction, v int)
+func SETARG_k(i *Instruction, v int)
+func SETARG_sBx(i *Instruction, b int)
+func SETARG_sJ(i *Instruction, j int)
+func SETARG_vB(i *Instruction, v int)
+func SETARG_vC(i *Instruction, v int)
+func SET_OPCODE(i *Instruction, o int)
+func SetAllocf(L *State, f Alloc, ud any)
+    SetAllocf sets the allocator function (lua_setallocf).
+
+func SetField(L *State, idx int, k *byte)
+    SetField sets t[k] = top (lua_setfield).
+
+func SetGlobal(L *State, name *byte)
+    SetGlobal sets a global (lua_setglobal).
+
+func SetHook(L *State, f Hook, mask, count int)
+    SetHook is lua_sethook.
+
+func SetI(L *State, idx int, n Integer)
+    SetI sets t[n] = top (lua_seti).
+
+func SetIUserValue(L *State, idx int, n int) int
+    SetIUserValue sets the n-th user value (lua_setiuservalue).
+
+func SetLocal(L *State, ar *Debug, n int) *byte
+    SetLocal is lua_setlocal.
+
+func SetMetatable(L *State, objindex int) int
+    SetMetatable sets the metatable (lua_setmetatable).
+
+func SetTable(L *State, idx int)
+    SetTable sets t[idx] = top-1 (lua_settable).
+
+func SetTop(L *State, idx int)
+    SetTop sets the stack top (lua_settop).
+
+func SetUpvalue(L *State, funcindex int, n int) *byte
+    SetUpvalue sets the n-th upvalue (lua_setupvalue).
+
+func SetWarnf(L *State, f WarnFunction, ud any)
+    SetWarnf sets the warning function (lua_setwarnf).
+
+func Status(L *State) int
+    Status returns the thread status (lua_status).
+
+func StringToBytes(str string) *byte
+func StringToNumber(L *State, s *byte) uint64
+    StringToNumber converts a string to a number (lua_stringtonumber).
+
+func TESTARG_k(i Instruction) int
+func TestWarnFn(ud any, msg string, tocont int)
+    TestWarnFn is the ltests.c warnf: it handles @on/@off/@normal/@allow/@store
+    control messages and stores warnings into the global '_WARN' in store mode.
+
+func TimeToUnix(L *State, arg int) int64
+    TimeToUnix converts a Lua integer argument to unix seconds.
+
+func ToBoolean(L *State, idx int) int
+    ToBoolean converts idx to boolean (lua_toboolean).
+
+func ToClose(L *State, idx int)
+    Toclo se marks a slot as to-be-closed (lua_toclose).
+
+func ToGoString(L *State, idx int) string
+    ToGoString copies a Lua string or number at idx into a Go string.
+
+func ToLString(L *State, idx int, len *uint64) *byte
+    ToLString converts idx to a string (lua_tolstring).
+
+func ToPointer(L *State, idx int) unsafe.Pointer
+    ToPointer returns a pointer to the internal representation of an object
+    (lua_topointer). Informative only.
+
+func ToUserdata(L *State, idx int) unsafe.Pointer
+    ToUserdata converts idx to userdata (lua_touserdata).
+
+func Type(L *State, idx int) int
+    Type returns the type of the value at idx (lua_type).
+
+func TypeName(L *State, t int) *byte
+    TypeName returns the name of a type (lua_typename).
+
+func UpvalueID(L *State, fidx int, n int) unsafe.Pointer
+    UpvalueID gets the upvalue id (lua_upvalueid).
+
+func UpvalueJoin(L *State, fidx1 int, n1 int, fidx2 int, n2 int)
+    UpvalueJoin joins two upvalues (lua_upvaluejoin).
+
+func Warning(L *State, msg *byte, tocont int)
+    Warning sends a warning (lua_warning).
+
+func XMove(from, to *State, n int)
+    XMove moves n values between threads (lua_xmove).
+
+func Yield(L *State, nresults int, ctx KContext, k KFunction) int
+    Yield yields (lua_yieldk).
+
+func G(L *State) *global_State
+
+TYPES
+
+type AbsLineInfo struct {
+	Pc   int32
+	Line int32
+}
+    AbsLineInfo is the C struct AbsLineInfo: two 32-bit ints, laid out on disk
+    and in memory as 8 bytes. Keeping the fields int32 lets a fixed-buffer load
+    point directly into the dump (C: getaddr(S, n, AbsLineInfo)).
+
+type Alloc func(ud any, ptr unsafe.Pointer, osize, nsize uintptr) unsafe.Pointer
+    Alloc is lua_Alloc.
+
+func GetAllocf(L *State, ud *any) Alloc
+    GetAllocf returns the allocator function (lua_getallocf).
+
+type Arena struct {
+	// Has unexported fields.
+}
+    Arena is the stable memory pool backing a Lua state.
+
+func NewArena() *Arena
+    NewArena creates an empty arena.
+
+type BinOpr = int
+
+const (
+	OPR_ADD BinOpr = iota
+	OPR_SUB
+	OPR_MUL
+	OPR_MOD
+	OPR_POW
+	OPR_DIV
+	OPR_IDIV
+	OPR_BAND
+	OPR_BOR
+	OPR_BXOR
+	OPR_SHL
+	OPR_SHR
+	OPR_CONCAT
+	OPR_EQ
+	OPR_LT
+	OPR_LE
+	OPR_NE
+	OPR_GT
+	OPR_GE
+	OPR_AND
+	OPR_OR
+	OPR_NOBINOPR
+)
+type BlockCnt struct {
+	Previous   *BlockCnt
+	Firstlabel int
+	Firstgoto  int
+	Nactvar    int16
+	Upval      lu_byte
+	Isloop     lu_byte // 1 if loop; 2 if has pending breaks
+	Insidetbc  lu_byte
+}
+    BlockCnt controls blocks (defined in lparser.c).
+
+type BuffFS struct {
+	L        *State
+	B        *byte
+	Buffsize uint64
+	Blen     uint64
+	Err      int
+	Space    [BUFVFS]byte
+}
+
+type CClosure struct {
+	ClosureHeader
+	F       CFunction
+	Upvalue [1]TValue
+}
+
+type CFunction func(L *State) int
+    CFunction is lua_CFunction.
+
+func AtPanic(L *State, panicf CFunction) CFunction
+    AtPanic sets the panic function (lua_atpanic).
+
+func ToCFunction(L *State, idx int) CFunction
+    ToCFunction converts idx to a C function (lua_tocfunction).
+
+type CallInfo struct {
+	Func       StkIdRel
+	Top        StkIdRel
+	Previous   *CallInfo
+	Next       *CallInfo
+	U          CallInfoU
+	U2         CallInfoU2
+	Callstatus l_uint32
+}
+
+type CallInfoC struct {
+	K          KFunction
+	OldErrfunc int64
+	Ctx        KContext
+}
+
+type CallInfoL struct {
+	Savedpc    *Instruction
+	Trap       bool
+	Nextraargs int
+}
+
+type CallInfoU struct {
+	L CallInfoL
+	C CallInfoC
+}
+
+type CallInfoU2 struct {
+	Funcidx int
+	Nyield  int
+	Nres    int
+}
+
+type CallS struct {
+	Func     *StackValue
+	Nresults int
+}
+    CallS is the data passed through the protected call to luaD_callnoyield.
+
+type Capture struct {
+	Init *byte
+	Len  int64
+}
+    Capture is a single capture (init + len).
+
+type CloseP struct {
+	Level  *StackValue
+	Status TStatus
+}
+    CloseP is the auxiliary struct for luaD_closeprotected.
+
+type Closure struct {
+	C CClosure
+	L LClosure
+}
+
+type ClosureHeader struct {
+	GCObject
+	Nupvalues lu_byte
+	GClist    *GCObject
+}
+    ClosureHeader
+
+type ConsControl struct {
+	V          expdesc
+	T          *expdesc
+	Nh         int
+	Na         int
+	Tostore    int
+	Maxtostore int
+}
+    ConsControl controls constructor parsing/codegen.
+
+type Counters struct {
+	Total   uint32
+	Na      uint32
+	Deleted int
+	Nums    [MAXABITS + 1]uint32
+}
+
+type Debug struct {
+	Event           int
+	Name            string           // (n)
+	Namewhat        string           // (n) 'global', 'local', 'field', 'method'
+	What            string           // (S) 'Lua', 'C', 'main', 'tail'
+	Source          string           // (S)
+	SrcLen          uint64           // (S)
+	Currentline     int              // (l)
+	Linedefined     int              // (S)
+	Lastlinedefined int              // (S)
+	Nups            byte             // (u)
+	Nparams         byte             // (u)
+	Isvararg        byte             // (u)
+	Extraargs       byte             // (t)
+	Istailcall      byte             // (t)
+	Ftransfer       int              // (r) index of first value transferred
+	Ntransfer       int              // (r) number of transferred values
+	ShortSrc        [LUA_IDSIZE]byte // (S)
+	ICi             *CallInfo        // active function (private)
+}
+    Debug is lua_Debug (public API).
+
+type DumpState struct {
+	L      *State
+	Writer Writer
+	Data   any
+	Offset uint64
+	Strip  int
+	Status int
+	H      *Table // table to track saved strings
+	Nstr   Unsigned
+}
+    DumpState is the Go port of the DumpState struct.
+
+type Dyndata struct {
+	Actvar struct {
+		Arr  *Vardesc
+		N    int
+		Size int
+	}
+	Gt    Labellist // list of pending gotos
+	Label Labellist // list of active labels
+}
+    Dyndata holds the dynamic structures used by the parser.
+
+type FuncState struct {
+	F            *Proto
+	Prev         *FuncState
+	Ls           *LexState
+	Bl           *BlockCnt
+	Kcache       *Table
+	Pc           int
+	Lasttarget   int
+	Previousline int
+	Nk           int
+	Np           int
+	Nabslineinfo int
+	Firstlocal   int
+	Firstlabel   int
+	Ndebugvars   int16
+	Nactvar      int16
+	Nups         lu_byte
+	Freereg      lu_byte
+	Iwthabs      lu_byte
+	Needclose    lu_byte
+}
+    FuncState is the state needed to generate code for a given function.
+
+type GCObject struct {
+	Next   *GCObject // next in the list
+	TT     lu_byte   // type tag
+	Marked lu_byte   // GC marks
+}
+    GCObject is the common header of all collectable objects. In C it is:
+    struct GCObject *next; lu_byte tt; lu_byte marked. Every collectable struct
+    embeds a GCObject at offset 0.
+
+type GMatchState struct {
+	Src       *byte
+	Pattern   *byte
+	LastMatch *byte
+	Ms        MatchState
+}
+    GMatchState is the state for gmatch.
+
+type Header struct {
+	L        *State
+	IsLittle int
+	MaxAlign uint
+}
+    Header is pack/unpack state.
+
+type Hook func(L *State, ar *Debug)
+    Hook is lua_Hook.
+
+func GetHook(L *State) Hook
+    GetHook is lua_gethook.
+
+type IdxT = uint32
+
+type Instruction = l_uint32
+
+func CREATE_ABCk(o, a, b, c, k int) Instruction
+
+func CREATE_ABx(o, a, bc int) Instruction
+
+func CREATE_Ax(o, a int) Instruction
+
+func CREATE_sJ(o, j, k int) Instruction
+
+func CREATE_vABCk(o, a, b, c, k int) Instruction
+
+func MASK0(n, p int) Instruction
+
+func MASK1(n, p int) Instruction
+
+type Integer = int64
+    Integer is lua_Integer (long long by default).
+
+func LuaL_CheckInteger(L *State, arg int) Integer
+    LuaL_CheckInteger is luaL_checkinteger.
+
+func LuaL_Len(L *State, idx int) Integer
+    LuaL_Len is luaL_len.
+
+func LuaL_OptInteger(L *State, arg int, def Integer) Integer
+    LuaL_OptInteger is luaL_optinteger.
+
+func ToIntegerX(L *State, idx int, pisnum *int) Integer
+    ToIntegerX converts idx to an integer (lua_tointegerx).
+
+type KContext = int64
+    KContext is lua_KContext (intptr_t by default).
+
+type KFunction func(L *State, status int, ctx KContext) int
+    KFunction is lua_KFunction.
+
+type KOption int
+
+const (
+	Kint KOption = iota
+	Kuint
+	Kfloat
+	Knumber
+	Kdouble
+	Kchar
+	Kstring
+	Kzstr
+	Kpadding
+	Kpaddalign
+	Knop
+)
+type LClosure struct {
+	ClosureHeader
+	P      *Proto
+	Upvals [1]*UpVal
+}
+
+type LHS_assign struct {
+	Prev *LHS_assign
+	V    expdesc
+}
+    LHS_assign chains variables on the left of an assignment.
+
+type LStream struct {
+	F      *os.File
+	Closef CFunction
+}
+    LStream is the Lua file handle (luaL_Stream).
+
+type LX struct {
+	Extra [LUA_EXTRASPACE]byte
+	L     State
+}
+
+type Labeldesc struct {
+	Name    *TString
+	Pc      int
+	Line    int
+	Nactvar int16
+	Close   lu_byte
+}
+    Labeldesc describes a pending goto or label statement.
+
+type Labellist struct {
+	Arr  *Labeldesc
+	N    int
+	Size int
+}
+    Labellist is a list of labels or gotos.
+
+type LexState struct {
+	Current    int
+	Linenumber int
+	Lastline   int
+	T          Token
+	Lookahead  Token
+	Fs         *FuncState
+	L          *State
+	Z          *ZIO
+	Buff       *Mbuffer
+	H          *Table
+	Dyd        *Dyndata
+	Source     *TString
+	Envn       *TString
+	Brkn       *TString
+	Glbn       *TString
+	// Has unexported fields.
+}
+    LexState is the state of the scanner plus the state of the parser.
+
+type LoadF struct {
+	N    uint32
+	F    *os.File
+	Buff [BUFSIZ]byte
+}
+    LoadF holds file-reading state (lauxlib.c).
+
+type LoadS struct {
+	S    *byte
+	Size uint64
+}
+    LoadS holds string-loading state (lauxlib.c).
+
+type LoadState struct {
+	L      *State
+	Z      *ZIO
+	Name   *byte
+	H      *Table // list for string reuse
+	Offset uint64
+	Nstr   Unsigned
+	Fixed  lu_byte
+}
+    LoadState is the Go port of the LoadState struct.
+
+type LocVar struct {
+	Varname *TString
+	Startpc int
+	Endpc   int
+}
+
+type LuaError struct {
+	Status TStatus
+	L      *State
+}
+    LuaError is a status-carrying error value panicked by luaD_throw.
+
+type LuaExitError struct {
+	Status int
+}
+    LuaExitError is the error used to signal os.exit.
+
+type LuaL_Buffer struct {
+	B    *byte
+	Size uint64
+	N    uint64
+	L    *State
+	Init []byte // Go-heap storage; len == LUAL_BUFFERSIZE after BuffInit
+}
+    LuaL_Buffer is the generic buffer (luaL_Buffer). In C the Init array is
+    embedded in the (C-stack) buffer struct. Go stacks can move (grow/copy)
+    during nested calls, so the buffer's inline storage is allocated on the
+    Go heap instead: B.B then never points into a movable Go stack, and the
+    light-userdata placeholder remains valid for the assertions.
+
+type LuaL_Reg struct {
+	Name string
+	Func CFunction
+}
+    LuaL_Reg is a name/function pair (luaL_Reg).
+
+type LuaL_Stream struct {
+	F      any // *os.File in the Go port
+	Closef CFunction
+}
+    LuaL_Stream is a file handle (luaL_Stream).
+
+type MatchState struct {
+	SrcInit    *byte
+	SrcEnd     *byte
+	PEnd       *byte
+	L          *State
+	Matchdepth int
+	Level      int
+	Capture    [LUA_MAXCAPTURES]Capture
+}
+    MatchState is the pattern matching state.
+
+type Mbuffer struct {
+	Buffer   *byte
+	N        uint64
+	Buffsize uint64
+}
+    Mbuffer is a buffer for tokens.
+
+type Memcontrol struct {
+	FailNext   int
+	NumBlocks  uint64
+	Total      uint64
+	MaxMem     uint64
+	MemLimit   uint64
+	CountLimit uint64
+	ObjCount   [LUA_NUMTYPES]uint64
+	// Blocks roots every block returned by debugRealloc from the Go heap.
+	// Lua objects are laid out inside these make([]byte) blocks and linked
+	// with unsafe.Pointer fields in noscan memory, which Go GC cannot see;
+	// keeping the backing []byte alive here prevents Go from collecting live
+	// Lua blocks (the C malloc version has no such issue).
+	Blocks map[unsafe.Pointer]mcBlock
+
+	// Has unexported fields.
+}
+    Memcontrol is the Go port of the C test allocator control block (ltests.h:
+    struct Memcontrol). It drives failure-injection tests (memerr.lua,
+    T.allocfailnext, T.alloccount, T.totalmem, T.checkmemory).
+
+    The C version uses malloc/free per block; the Go version intentionally still
+    allocates real Go blocks (not arena) so that failure injection and block
+    counts behave exactly like the C tests expect.
+
+type NewExt struct {
+	Kind ls_byte
+	S    *byte
+	Len  uint64
+	Ts   *TString
+}
+    NewExt is the parameter struct for f_newext.
+
+type Node struct {
+	IVal   TValue  // value
+	KeyTT  lu_byte // key type
+	Next   int     // for chaining
+	KeyVal Value   // key value
+}
+    Node is a pack of a TValue plus key fields.
+
+type Number = float64
+    Number is lua_Number (double by default).
+
+func I2d(x uint64) Number
+    I2d converts random bits to a float in [0,1).
+
+func LuaL_CheckNumber(L *State, arg int) Number
+    LuaL_CheckNumber is luaL_checknumber.
+
+func LuaL_OptNumber(L *State, arg int, def Number) Number
+    LuaL_OptNumber is luaL_optnumber.
+
+func ToNumberX(L *State, idx int, pisnum *int) Number
+    ToNumberX converts idx to a number (lua_tonumberx).
+
+func Version(L *State) Number
+    Version returns the Lua version (lua_version).
+
+type OpCode = int
+
+const (
+	OP_MOVE OpCode = iota
+	OP_LOADI
+	OP_LOADF
+	OP_LOADK
+	OP_LOADKX
+	OP_LOADFALSE
+	OP_LFALSESKIP
+	OP_LOADTRUE
+	OP_LOADNIL
+	OP_GETUPVAL
+	OP_SETUPVAL
+	OP_GETTABUP
+	OP_GETTABLE
+	OP_GETI
+	OP_GETFIELD
+	OP_SETTABUP
+	OP_SETTABLE
+	OP_SETI
+	OP_SETFIELD
+	OP_NEWTABLE
+	OP_SELF
+	OP_ADDI
+	OP_ADDK
+	OP_SUBK
+	OP_MULK
+	OP_MODK
+	OP_POWK
+	OP_DIVK
+	OP_IDIVK
+	OP_BANDK
+	OP_BORK
+	OP_BXORK
+	OP_SHLI
+	OP_SHRI
+	OP_ADD
+	OP_SUB
+	OP_MUL
+	OP_MOD
+	OP_POW
+	OP_DIV
+	OP_IDIV
+	OP_BAND
+	OP_BOR
+	OP_BXOR
+	OP_SHL
+	OP_SHR
+	OP_MMBIN
+	OP_MMBINI
+	OP_MMBINK
+	OP_UNM
+	OP_BNOT
+	OP_NOT
+	OP_LEN
+	OP_CONCAT
+	OP_CLOSE
+	OP_TBC
+	OP_JMP
+	OP_EQ
+	OP_LT
+	OP_LE
+	OP_EQK
+	OP_EQI
+	OP_LTI
+	OP_LEI
+	OP_GTI
+	OP_GEI
+	OP_TEST
+	OP_TESTSET
+	OP_CALL
+	OP_TAILCALL
+	OP_RETURN
+	OP_RETURN0
+	OP_RETURN1
+	OP_FORLOOP
+	OP_FORPREP
+	OP_TFORPREP
+	OP_TFORCALL
+	OP_TFORLOOP
+	OP_SETLIST
+	OP_CLOSURE
+	OP_VARARG
+	OP_GETVARG
+	OP_ERRNNIL
+	OP_VARARGPREP
+	OP_EXTRAARG
+)
+type Proto struct {
+	GCObject
+	Numparams       lu_byte
+	Flag            lu_byte
+	Maxstacksize    lu_byte
+	Sizeupvalues    int
+	Sizek           int
+	Sizecode        int
+	Sizelineinfo    int
+	Sizep           int
+	Sizelocvars     int
+	Sizeabslineinfo int
+	Linedefined     int
+	Lastlinedefined int
+	K               *TValue
+	Code            *Instruction
+	P               **Proto
+	Upvalues        *Upvaldesc
+	Lineinfo        *ls_byte
+	Abslineinfo     *AbsLineInfo
+	Locvars         *LocVar
+	Source          *TString
+	GClist          *GCObject
+}
+
+type RN struct {
+	F    *os.File
+	C    int
+	N    int
+	Buff [L_MAXLENNUM + 1]byte
+}
+    RN is the number-reading state.
+
+type RanState struct {
+	S [4]uint64
+}
+    RanState is the Go port of the C ranState (4 x Rand64).
+
+type Reader func(L *State, ud any) (p unsafe.Pointer, sz uintptr)
+    Reader is lua_Reader.
+
+type SParser struct {
+	Tokens *[]SourceToken
+	Z      *ZIO
+	Buff   Mbuffer
+	Dyd    Dyndata
+	Mode   *byte
+	Name   *byte
+}
+    SParser is the data passed to f_parser (ldo.c).
+
+type SemInfo struct {
+	R  Number
+	I  Integer
+	Ts *TString
+}
+    SemInfo is the semantics information of a token.
+
+type SourceToken struct {
+	Kind, Line int
+	Text       string
+	Integer    int64
+	Number     float64
+}
+    SourceToken is a compiler token with its decoded literal and source line.
+    It owns its strings so callers may retain it after closing the Lua state.
+
+type StackValue struct {
+	Val   TValue
+	Delta uint16
+}
+    StackValue is a TValue with optional tbclist delta.
+
+type State struct {
+	GCObject
+	Allowhook lu_byte
+	Status    TStatus
+	Top       StkIdRel
+	LG        *global_State
+	CI        *CallInfo
+	StackLast StkIdRel
+	Stack     StkIdRel
+	Openupval *UpVal
+	Tbclist   StkIdRel
+	GClist    *GCObject
+	Twups     *State
+	ErrorJmp  *lua_longjmp
+
+	BaseCI        CallInfo
+	Hook          Hook
+	Errfunc       int64
+	NCcalls       l_uint32
+	Oldpc         int
+	NCI           int
+	Basehookcount int
+	Hookcount     int
+	Hookmask      int
+	Transferinfo  TransferInfo
+	// Has unexported fields.
+}
+
+func LuaL_NewState() *State
+    LuaL_NewState is luaL_newstate: creates a state backed by the Kaiju arena,
+    with the default panic and warning function installed.
+
+func NewState(f Alloc, ud any, seed uint32) *State
+    NewState is the Go port of lua_newstate.
+
+func NewStateWithArena(seed uint32) *State
+    NewStateWithArena creates a Lua state backed by the Kaiju arena. This is the
+    standard entry point used by the engine; the arena chunks stay alive as long
+    as the State lives (rooted via arenaRegistry).
+
+func ToThread(L *State, idx int) *State
+    ToThread converts idx to a thread (lua_tothread).
+
+func (L *State) Close()
+    Close is the Go port of lua_close.
+
+func (L *State) Closethread(from *State) int
+    Closethread is the Go port of lua_closethread.
+
+func (L *State) Newthread() *State
+    Newthread is the Go port of lua_newthread.
+
+type StkId = *StackValue
+
+type StkIdRel struct {
+	P      *StackValue // actual pointer
+	Offset int64       // used while stack is being reallocated
+}
+    StkIdRel is used during stack reallocation.
+
+type TStatus = uint8
+    TStatus is the type for thread status/error codes.
+
+type TString struct {
+	GCObject
+	Extra    lu_byte // reserved words for short strings; "has hash" for longs
+	Shrlen   ls_byte // length for short strings, negative for long strings
+	Hash     uint32
+	U        TStringUnion
+	Contents *byte // pointer to content in long strings
+	FAlloc   Alloc // deallocation function for external strings
+	Ud       any   // user data for external strings
+}
+    TString is the header for a string value.
+
+type TStringUnion struct {
+	Lnglen uint64   // length for long strings
+	Hnext  *TString // linked list for hash table
+}
+
+type TValue struct {
+	Value Value
+	TT_   lu_byte // tag
+}
+    TValue is a tagged value.
+
+func Hgetlongstr(t *Table, key *TString) *TValue
+
+func Hgetstr(t *Table, key *TString) *TValue
+
+type Table struct {
+	GCObject
+	Flags     lu_byte
+	Lsizenode lu_byte
+	Asize     uint32
+	Array     *Value
+	Node      []Node
+	Metatable *Table
+	GClist    *GCObject
+}
+
+type Token struct {
+	Token   int
+	Seminfo SemInfo
+}
+    Token is a token plus its semantics.
+
+type TransferInfo struct {
+	Ftransfer int
+	Ntransfer int
+}
+
+type UBox struct {
+	Box   unsafe.Pointer
+	Bsize uint64
+}
+    UBox is the userdata to box arbitrary data (lauxlib.c).
+
+type UValue struct {
+	UV TValue
+	U  lu_mem // LUAI_MAXALIGN
+}
+    UValue ensures proper alignment for udata bytes.
+
+type Udata struct {
+	GCObject
+	Nuvalue   uint16
+	Len       uint64
+	Metatable *Table
+	GClist    *GCObject
+	UV        [1]UValue
+}
+    Udata is the header for userdata with user values.
+
+type Udata0 struct {
+	GCObject
+	Nuvalue   uint16
+	Len       uint64
+	Metatable *Table
+	Bindata   lu_mem
+}
+    Udata0 header for userdata with no user values (size computation only).
+
+type UnOpr = int
+
+const (
+	OPR_MINUS UnOpr = iota
+	OPR_BNOT
+	OPR_NOT
+	OPR_LEN
+	OPR_NOUNOPR
+)
+type Unsigned = uint64
+    Unsigned is lua_Unsigned (unsigned long long by default).
+
+const MAXINTFITSF Unsigned = 1 << NBM
+    MAXINTFITSF is 2^NBM: the limit for integers that fit exactly in a float.
+
+func I2UInt(x uint64) Unsigned
+    I2UInt converts a Rand64 to lua_Unsigned.
+
+func RawLen(L *State, idx int) Unsigned
+    RawLen returns the raw length (lua_rawlen).
+
+type UpVal struct {
+	GCObject
+	V UpValV
+	U UpValU
+}
+    UpVal is an upvalue for Lua closures.
+
+type UpValU struct {
+	Next     *UpVal
+	Previous **UpVal
+	Value    TValue
+}
+
+type UpValV struct {
+	P      *TValue // points to stack or to its own value
+	Offset int64   // used while stack is being reallocated
+}
+
+type Upvaldesc struct {
+	Name    *TString
+	Instack lu_byte
+	Idx     lu_byte
+	Kind    lu_byte
+}
+
+type Value struct {
+	W uint64
+}
+    Value is the union of all Lua value payloads. It is exactly one machine word
+    (8 bytes), matching C's union Value. Payloads are stored as raw bits and
+    reinterpreted through typed accessors below (never through unsafe pointer
+    casts, so go vet/checkptr stay clean). Light C functions are not stored as
+    Go funcs (a func value is two words); they are stored as a stable registry
+    ID (see cfuncByID) and resolved on access. The registry is rooted on the Go
+    heap so the funcs stay alive even though the ID lives inside opaque arena
+    memory.
+
+type Vardesc struct {
+	K    TValue // constant value (if compile-time constant)
+	Kind lu_byte
+	Ridx lu_byte
+	Pidx int16
+	Name *TString
+}
+    Vardesc describes an active variable (C union; flat fields).
+
+type WarnFunction func(ud any, msg string, tocont int)
+    WarnFunction is lua_WarnFunction.
+
+type Writer func(L *State, p unsafe.Pointer, sz uintptr, ud any) int
+    Writer is lua_Writer.
+
+type ZIO struct {
+	N      uint64 // bytes still unread
+	P      *byte  // current position in buffer (derived from Buf)
+	Buf    []byte // current buffer view (canonical, checkptr-tracked)
+	Reader Reader // reader function
+	Data   any    // additional data
+	L      *State // Lua state (for reader)
+}
+    ZIO is a buffered stream.
+

@@ -1,0 +1,723 @@
+package style // import "kaijuengine.com/engine/ui/markup/css/style"
+
+Package style compiles CSS syntax into values and selectors for style matching
+and computation. Its types are independent of the document and UI.
+
+VARIABLES
+
+var ColorMap = map[string]string{
+	"aliceblue":            "#F0F8FF",
+	"antiquewhite":         "#FAEBD7",
+	"aqua":                 "#00FFFF",
+	"aquamarine":           "#7FFFD4",
+	"azure":                "#F0FFFF",
+	"beige":                "#F5F5DC",
+	"bisque":               "#FFE4C4",
+	"black":                "#000000",
+	"blanchedalmond":       "#FFEBCD",
+	"blue":                 "#0000FF",
+	"blueviolet":           "#8A2BE2",
+	"brown":                "#A52A2A",
+	"burlywood":            "#DEB887",
+	"cadetblue":            "#5F9EA0",
+	"chartreuse":           "#7FFF00",
+	"chocolate":            "#D2691E",
+	"coral":                "#FF7F50",
+	"cornflowerblue":       "#6495ED",
+	"cornsilk":             "#FFF8DC",
+	"crimson":              "#DC143C",
+	"cyan":                 "#00FFFF",
+	"darkblue":             "#00008B",
+	"darkcyan":             "#008B8B",
+	"darkgoldenrod":        "#B8860B",
+	"darkgray":             "#A9A9A9",
+	"darkgrey":             "#A9A9A9",
+	"darkgreen":            "#006400",
+	"darkkhaki":            "#BDB76B",
+	"darkmagenta":          "#8B008B",
+	"darkolivegreen":       "#556B2F",
+	"darkorange":           "#FF8C00",
+	"darkorchid":           "#9932CC",
+	"darkred":              "#8B0000",
+	"darksalmon":           "#E9967A",
+	"darkseagreen":         "#8FBC8F",
+	"darkslateblue":        "#483D8B",
+	"darkslategray":        "#2F4F4F",
+	"darkslategrey":        "#2F4F4F",
+	"darkturquoise":        "#00CED1",
+	"darkviolet":           "#9400D3",
+	"deeppink":             "#FF1493",
+	"deepskyblue":          "#00BFFF",
+	"dimgray":              "#696969",
+	"dimgrey":              "#696969",
+	"dodgerblue":           "#1E90FF",
+	"firebrick":            "#B22222",
+	"floralwhite":          "#FFFAF0",
+	"forestgreen":          "#228B22",
+	"fuchsia":              "#FF00FF",
+	"gainsboro":            "#DCDCDC",
+	"ghostwhite":           "#F8F8FF",
+	"gold":                 "#FFD700",
+	"goldenrod":            "#DAA520",
+	"gray":                 "#808080",
+	"grey":                 "#808080",
+	"green":                "#008000",
+	"greenyellow":          "#ADFF2F",
+	"honeydew":             "#F0FFF0",
+	"hotpink":              "#FF69B4",
+	"indianred":            "#CD5C5C",
+	"indigo":               "#4B0082",
+	"ivory":                "#FFFFF0",
+	"khaki":                "#F0E68C",
+	"lavender":             "#E6E6FA",
+	"lavenderblush":        "#FFF0F5",
+	"lawngreen":            "#7CFC00",
+	"lemonchiffon":         "#FFFACD",
+	"lightblue":            "#ADD8E6",
+	"lightcoral":           "#F08080",
+	"lightcyan":            "#E0FFFF",
+	"lightgoldenrodyellow": "#FAFAD2",
+	"lightgray":            "#D3D3D3",
+	"lightgrey":            "#D3D3D3",
+	"lightgreen":           "#90EE90",
+	"lightpink":            "#FFB6C1",
+	"lightsalmon":          "#FFA07A",
+	"lightseagreen":        "#20B2AA",
+	"lightskyblue":         "#87CEFA",
+	"lightslategray":       "#778899",
+	"lightslategrey":       "#778899",
+	"lightsteelblue":       "#B0C4DE",
+	"lightyellow":          "#FFFFE0",
+	"lime":                 "#00FF00",
+	"limegreen":            "#32CD32",
+	"linen":                "#FAF0E6",
+	"magenta":              "#FF00FF",
+	"maroon":               "#800000",
+	"mediumaquamarine":     "#66CDAA",
+	"mediumblue":           "#0000CD",
+	"mediumorchid":         "#BA55D3",
+	"mediumpurple":         "#9370DB",
+	"mediumseagreen":       "#3CB371",
+	"mediumslateblue":      "#7B68EE",
+	"mediumspringgreen":    "#00FA9A",
+	"mediumturquoise":      "#48D1CC",
+	"mediumvioletred":      "#C71585",
+	"midnightblue":         "#191970",
+	"mintcream":            "#F5FFFA",
+	"mistyrose":            "#FFE4E1",
+	"moccasin":             "#FFE4B5",
+	"navajowhite":          "#FFDEAD",
+	"navy":                 "#000080",
+	"oldlace":              "#FDF5E6",
+	"olive":                "#808000",
+	"olivedrab":            "#6B8E23",
+	"orange":               "#FFA500",
+	"orangered":            "#FF4500",
+	"orchid":               "#DA70D6",
+	"palegoldenrod":        "#EEE8AA",
+	"palegreen":            "#98FB98",
+	"paleturquoise":        "#AFEEEE",
+	"palevioletred":        "#DB7093",
+	"papayawhip":           "#FFEFD5",
+	"peachpuff":            "#FFDAB9",
+	"peru":                 "#CD853F",
+	"pink":                 "#FFC0CB",
+	"plum":                 "#DDA0DD",
+	"powderblue":           "#B0E0E6",
+	"purple":               "#800080",
+	"rebeccapurple":        "#663399",
+	"red":                  "#FF0000",
+	"rosybrown":            "#BC8F8F",
+	"royalblue":            "#4169E1",
+	"saddlebrown":          "#8B4513",
+	"salmon":               "#FA8072",
+	"sandybrown":           "#F4A460",
+	"seagreen":             "#2E8B57",
+	"seashell":             "#FFF5EE",
+	"sienna":               "#A0522D",
+	"silver":               "#C0C0C0",
+	"skyblue":              "#87CEEB",
+	"slateblue":            "#6A5ACD",
+	"slategray":            "#708090",
+	"slategrey":            "#708090",
+	"snow":                 "#FFFAFA",
+	"springgreen":          "#00FF7F",
+	"steelblue":            "#4682B4",
+	"tan":                  "#D2B48C",
+	"teal":                 "#008080",
+	"thistle":              "#D8BFD8",
+	"tomato":               "#FF6347",
+	"turquoise":            "#40E0D0",
+	"violet":               "#EE82EE",
+	"wheat":                "#F5DEB3",
+	"white":                "#FFFFFF",
+	"whitesmoke":           "#F5F5F5",
+	"yellow":               "#FFFF00",
+	"yellowgreen":          "#9ACD32",
+}
+var IdentityAffine = Affine{1, 0, 0, 1, 0, 0}
+
+FUNCTIONS
+
+func CompareCascade(a, b Rule) int
+    CompareCascade orders low to high CSS priority. Equal values retain input
+    order; SourceOrder is independent of property processor execution Sort.
+
+func IsMotionControl(name string) bool
+func ValidateMotion(prop string, v Values) error
+
+TYPES
+
+type Affine = matrix.Affine2D
+
+type Animation struct {
+	Name    string
+	Seconds float64
+}
+
+type BGDim struct {
+	Kind  BGDimKind
+	Value float32
+}
+    BGDim is one component of a CSS background-size or background-position.
+
+type BGDimKind uint8
+    BGDimKind identifies how a CSS background dimension is specified.
+
+const (
+	// BGDimAuto is `auto`: the natural texture dimension (or the aspect
+	// preserving dimension when the other axis is definite).
+	BGDimAuto BGDimKind = iota
+	// BGDimLength is a resolved CSS length in pixels (may be negative).
+	BGDimLength
+	// BGDimPercent is a CSS percentage as a fraction (0.5 = 50%). For
+	// background-size it is a fraction of the element's dimension; for
+	// background-position it follows the CSS rule "align the image's p%
+	// point with the area's p% point".
+	BGDimPercent
+	// BGDimContain scales the image so it fits entirely inside the element
+	// (background-size: contain).
+	BGDimContain
+	// BGDimCover scales the image so it covers the element entirely
+	// (background-size: cover).
+	BGDimCover
+)
+type Background struct{ Image, Color, Position, Size Values }
+    Background holds the supported components of a single background layer.
+
+type Border struct{ Width, Style, Color Value }
+    Border contains the specified width, line style, and color of one side.
+
+type BorderImage struct {
+	URL    string
+	Repeat [2]string
+	Sides  [4]Value
+	Fill   bool
+}
+
+type Color struct {
+	RGBA    [4]float32
+	Current bool
+}
+
+func (c Color) Resolve(current [4]float32) [4]float32
+
+type Composite uint8
+    Composite selects how a keyframe contributes to its property's effect stack.
+
+const (
+	Replace Composite = iota
+	Add
+	Accumulate
+)
+func ParseComposite(v Value) (Composite, bool)
+
+type Condition struct {
+	Kind, Expression string
+	// Has unexported fields.
+}
+
+func ParseCondition(kind, source string) Condition
+
+func (c Condition) Matches(ctx ConditionContext) bool
+
+type ConditionContext struct {
+	Width, Height, DPR float64
+	MediaType          string
+	WebKit             bool
+	Supports           func(property, value string) bool
+}
+
+type Conditions []Condition
+
+func (conditions Conditions) Match(ctx ConditionContext) bool
+
+type Cursor struct {
+	Images   []CursorImage
+	Fallback string
+}
+
+type CursorImage struct {
+	URL  string
+	X, Y int
+}
+
+type Easing struct {
+	// Has unexported fields.
+}
+    Easing is a compiled CSS timing function. The zero value is linear.
+
+func (e Easing) At(x float64, before bool) float64
+
+type Flex struct {
+	Grow, Shrink float32
+	Basis        Value
+}
+
+type Font struct {
+	Style     string
+	Weight    string
+	Size      Value
+	Line      Value
+	Family    Values
+	HasLine   bool
+	HasSize   bool
+	HasFamily bool
+}
+
+type Gradient struct {
+	Degrees float64
+	Stops   []GradientStop
+}
+
+type GradientStop struct {
+	At    float64
+	Color Color
+}
+
+type GridTracks struct {
+	Tracks Values
+	Count  int
+	// A single repeat(auto-fill, minmax(<length>, 1fr)) is resolved
+	// against the content box at layout time, including the column gap.
+	AutoFillMin Values
+}
+
+type KeyPoint struct {
+	Offset       float64
+	Values       Values
+	Ease         Easing
+	HasEase      bool
+	Composite    Composite
+	HasComposite bool
+}
+    KeyPoints with empty Values take the property's underlying computed value.
+
+type KeyTrack struct {
+	Property string
+	Points   []KeyPoint
+}
+
+type Keyframe struct {
+	Offsets []float64
+	Rules   []Rule
+}
+
+type Keyframes struct {
+	Variable   bool
+	Name       string
+	Conditions Conditions
+	Frames     []Keyframe
+	Tracks     []KeyTrack
+}
+
+func (k *Keyframes) CompileTracks() []KeyTrack
+    CompileTracks folds declarations independently at each offset, including
+    shorthands and segment easing authored in separate blocks at the same
+    offset.
+
+type Length struct {
+	// Has unexported fields.
+}
+    Length is a sum of absolute pixels and coefficients for font, viewport,
+    and percentage bases. Its zero value is 0px.
+
+func PixelLength(px float64) Length
+
+func (l Length) Add(b Length) Length
+
+func (l Length) Interpolate(end Length, t float64) Length
+
+func (l Length) Resolve(c LengthContext) (float32, error)
+
+func (l Length) ResolveWithPercentage(c LengthContext) (fixed, fraction float32, err error)
+    ResolveWithPercentage retains the containing-box coefficient for lengths
+    whose percentage basis is established at layout or paint time.
+
+type LengthContext struct {
+	PixelScale                                           float32 // Device pixels per CSS pixel, defaulting to one.
+	FontSize, ParentFontSize, RootFontSize, PercentBasis float32
+	ViewportWidth, ViewportHeight, XHeight, ZeroAdvance  float32
+}
+    LengthContext supplies CSS-pixel metrics for computing a used length.
+
+type MotionSpec struct {
+	Name                        string
+	Duration, Delay, Iterations float64
+	Ease                        Easing
+	Direction, Fill             string
+	Paused, AllowDiscrete       bool
+	Composition                 Composite
+}
+    MotionSpec describes one animation-name or transition-property list item.
+
+func MotionList(rules []Rule, transition bool) []MotionSpec
+    MotionList repeats shorter longhand lists to the length of the naming list.
+
+func (s MotionSpec) Progress(local float64) (progress float64, applies, done, backwards bool)
+
+type Nth struct{ A, B int }
+
+func ParseNth(nodes []syntax.Component) (Nth, bool)
+    ParseNth reads an An+B expression from the component values of an nth
+    pseudo.
+
+func (n Nth) Matches(index int) bool
+
+type Origin uint8
+    OriginAuthor is zero to keep manually constructed legacy rules author rules.
+
+const (
+	OriginAuthor Origin = iota
+	OriginUserAgent
+	OriginUser
+)
+type Rule struct {
+	Origin      Origin
+	Inline      bool
+	Specificity Specificity
+	SourceOrder uint64
+	SourceAsset string
+	Declaration uint64
+	// RawValue is authored source for auditing. Runtime handlers consume Values.
+	Span         syntax.Span
+	Variable     bool
+	Invalid      bool
+	RawValue     string
+	Important    bool
+	Property     string
+	Values       Values
+	Invocation   RuleInvoke
+	Sort         int
+	SelfDestruct bool
+}
+
+func Cascade(in []Rule) []Rule
+    Cascade returns matching declarations in increasing priority. Conditional
+    winners remain available until the element's current state is known.
+
+func CloneRules(in []Rule) []Rule
+
+func CompileDeclarations(ds []syntax.Declaration) []Rule
+    CompileDeclarations compiles a parsed inline declaration list.
+
+func ComputeLonghands(rules []Rule) []Rule
+    ComputeLonghands folds the active, variable-resolved declarations for one
+    element. A border side whose line style is none or hidden has zero width.
+
+func Inline(source string) []Rule
+
+func (r Rule) AppendLonghands(dst []Rule) []Rule
+    AppendLonghands expands supported box shorthands after variable
+    substitution. Each longhand retains its source declaration, importance and
+    cascade priority.
+
+func (r *Rule) Clone() Rule
+
+func (r Rule) Resolve(vars Variables) Rule
+    Resolve substitutes a winning declaration. Invalid variables have CSS unset
+    semantics at computed-value time; a weaker declaration cannot take its
+    place.
+
+func (r Rule) ValueList() []string
+
+type RuleInvoke uint16
+
+const (
+	RuleInvokeImmediate RuleInvoke = 0
+	RuleInvokeHover     RuleInvoke = 1 << (iota - 1)
+	RuleInvokeActive
+	RuleInvokeFocus
+	RuleInvokeVisited
+	RuleInvokeInvalid
+	RuleInvokeValid
+)
+func (r RuleInvoke) Matches(state RuleInvoke) bool
+
+func (r RuleInvoke) With(state RuleInvoke) RuleInvoke
+
+type Selector struct {
+	Target  string
+	Invalid bool
+	Parts   []SelectorPart
+	Steps   []SelectorStep `json:"-"`
+	// Has unexported fields.
+}
+
+func SelectorList(nodes []syntax.Component) []Selector
+    SelectorList compiles a selector prelude, including nested functional
+    pseudos.
+
+func (a Selector) Equivalent(b Selector) bool
+    Equivalent compares selector branches, including attribute operators and
+    pseudo arguments. Known vendor aliases match the same generated target.
+
+func (s Selector) Specificity() Specificity
+
+type SelectorGroup struct {
+	Conditions Conditions
+	Selectors  []Selector
+	Rules      []Rule
+}
+
+type SelectorKind uint8
+    SelectorKind identifies a selector or combinator in the serialized
+    stylesheet audit.
+
+const (
+	SelectorTag SelectorKind = iota
+	SelectorID
+	SelectorClass
+	CombinatorDescendant
+	CombinatorChild
+	CombinatorSibling
+	CombinatorAdjacent
+	SelectorAttribute
+
+	SelectorPseudoClass
+	SelectorPseudoFunction
+
+	SelectorPseudoElement
+)
+type SelectorPart struct {
+	Name                      string
+	Args                      []string
+	Kind                      SelectorKind `json:"SelectType"`
+	Operator, Modifier, Value string       `json:",omitempty"`
+	Selectors                 []Selector   `json:"-"`
+	Nth                       *Nth         `json:"-"`
+}
+
+func (p SelectorPart) MatchesAttribute(value string) bool
+    MatchesAttribute evaluates the operator and case modifier for a present DOM
+    attribute.
+
+type SelectorStep struct {
+	Parts      []SelectorPart
+	Combinator SelectorKind
+}
+
+type Shadow struct {
+	X, Y, Blur, Spread Value
+	Color              Color
+	Inset              bool
+}
+
+type SkippedDeclaration struct {
+	Rule   Rule
+	AtRule string
+}
+
+type Specificity struct{ IDs, Classes, Types int }
+
+func (s Specificity) Compare(t Specificity) int
+
+type StyleSheet struct {
+	Groups         []SelectorGroup
+	StartingGroups []SelectorGroup
+	Keyframes      []Keyframes
+	Skipped        []SkippedDeclaration
+	Diagnostics    []syntax.Diagnostic
+	// Has unexported fields.
+}
+    StyleSheet retains source-ordered declarations, selector branches and named
+    timelines. Call Add for each source in cascade order. Compiled values can be
+    shared by elements.
+
+func Compile(tree syntax.Stylesheet) StyleSheet
+
+func (s *StyleSheet) Add(source string, origin Origin, asset string)
+    Add parses another source in cascade order. Ordinals restart for each asset.
+
+func (s *StyleSheet) Append(tree syntax.Stylesheet, origin Origin, asset string)
+
+func (s StyleSheet) Timeline(name string, ctx ConditionContext) *Keyframes
+    Timeline returns the last applicable definition of a named animation.
+
+type Transform struct {
+	Scale, Translation [2]float32
+	Matrix             Affine
+}
+
+type TransformList []transformOp
+
+func (l TransformList) AppendInterpolated(out, r TransformList, t float64, c LengthContext, size [2]float32) TransformList
+    AppendInterpolated writes a typed sample into caller-owned frame storage.
+
+func (l TransformList) Compose(dst, r TransformList, mode Composite, individual bool, c LengthContext, size [2]float32) TransformList
+    Compose combines a transform property with a keyframe endpoint. Keep
+    operations typed so a subsequent effect can still interpolate whole turns.
+
+func (l TransformList) Interpolate(r TransformList, t float64, c LengthContext, size [2]float32) Affine
+
+func (l TransformList) InterpolateFunctions(r TransformList, t float64, c LengthContext, size [2]float32) TransformList
+    InterpolateFunctions retains authored angles and relative lengths when
+    a style change needs a new transition endpoint. Frame sampling uses
+    Interpolate.
+
+func (l TransformList) Matrix(c LengthContext, size [2]float32) Affine
+
+type Value struct {
+	Kind           syntax.Kind
+	Str, Raw, Unit string
+	Num            float64
+	Children       Values
+
+	// Has unexported fields.
+}
+    Value retains function arguments as a tree, including commas and slashes.
+    Num is the specified number in Unit, before font, viewport or box
+    resolution.
+
+func (v Value) BackgroundDimension(c LengthContext) (BGDim, error)
+
+func (v Value) BorderWidthLength() (Length, error)
+    BorderWidthLength uses Kaiju's native widths for the three CSS keywords.
+
+func (v Value) CSS() string
+
+func (v Value) Clone() Value
+
+func (v Value) Color() (Color, error)
+
+func (v Value) FontSize(c LengthContext) float32
+    FontSize resolves em and percentages against the parent for this property.
+
+func (v Value) FontSizeLength() (Length, error)
+
+func (v Value) Integer() (int, bool)
+
+func (v Value) IsFunction() bool
+
+func (v Value) IsLength() bool
+
+func (v Value) Length() (Length, error)
+
+func (v Value) LinearGradient() (Gradient, error)
+
+func (v Value) Number() (float32, bool)
+
+func (v Value) PositiveInt() (int, bool)
+
+func (v Value) ResolveLength(c LengthContext) (float32, error)
+
+func (v *Value) SetComputedLength(l Length)
+    SetComputedLength reuses storage owned by a single presentation value.
+
+func (v Value) URL() (string, error)
+
+type Values []Value
+    Values returned by a stylesheet are shared between selectors and elements.
+    Clone before modifying a compiled value or any of its children.
+
+func ParseValues(source string) Values
+
+func (v Values) Arguments() (Values, error)
+    Arguments accepts the comma-separated and space-separated forms used by the
+    supported CSS functions. An empty member or multi-value comma member fails.
+
+func (v Values) Background() (Background, error)
+
+func (values Values) BackgroundPairs(size bool, ctx LengthContext) ([][2]BGDim, error)
+    BackgroundPairs computes each layer's two axes, retaining percentages until
+    the image size and the painting area are available.
+
+func (v Values) Border() (Border, error)
+
+func (v Values) BorderImage(property string) (BorderImage, error)
+
+func (v Values) CSS() string
+
+func (v Values) Clone() Values
+
+func (v Values) CloneComputed() Values
+    CloneComputed snapshots a displayed value when an interruption starts a new
+    transition.
+
+func (v Values) Cursor() (Cursor, error)
+
+func (v Values) DiscreteAnimation() (Animation, error)
+
+func (v Values) Display() (string, bool)
+    Display returns the canonical display keyword for the supported box types.
+    Outside/inside pairs can appear in either order.
+
+func (v Values) FilterOpacity() (factor float32, active bool, err error)
+    FilterOpacity resolves a list of opacity() operations. A nonempty list
+    creates a stacking context even when every operation is the identity.
+
+func (v Values) Flex() (Flex, error)
+
+func (values Values) Font() (Font, error)
+
+func (v Values) FontFamilies() []string
+
+func (v Values) FontFamilyCSS() string
+    FontFamilyCSS serializes the computed list, independent of the author's
+    quote style or whitespace around commas. Preserve quoted keywords so a named
+    face cannot turn into a generic family.
+
+func (v Values) FourSides() ([4]Value, error)
+
+func (v Values) GridLines() (int, int, error)
+    GridLines returns one-based grid lines. Zero represents an automatic line.
+
+func (v Values) GridTracks() (GridTracks, error)
+
+func (v Values) Groups() []Values
+
+func (v Values) HasVariables() bool
+
+func (v Values) Keyword() string
+
+func (v Values) Ratio() (float32, bool)
+    Ratio accepts a positive number or the quotient of two positive numbers.
+
+func (values Values) Shadows() ([]Shadow, error)
+
+func (v Values) SplitSlash() (Values, Values, bool)
+
+func (values Values) Transform(ctx LengthContext, size [2]float32) (Transform, error)
+
+func (v Values) TransformFunctions(property string) Values
+    TransformFunctions normalizes individual transform properties to the same
+    primitives used by the transform list and its sampler.
+
+func (v Values) TransformList() (TransformList, error)
+
+func (v Values) TransformOrigin() ([2]float32, error)
+
+func (v Values) TransformOriginComponents(ctx LengthContext) (origin, offset [2]float32, err error)
+
+func (v Values) TransformOriginLengths() (lengths [2]Length, err error)
+
+func (v Values) Valid() bool
+
+type Variables map[string]Values
+    Variables contains computed token sequences for one element. The bool on a
+    lookup distinguishes the guaranteed-invalid value from a valid empty value.
+
+func CascadeVariables(parent Variables, declarations []Rule) Variables
+    CascadeVariables takes the winning local declarations in cascade order.
+    References, including those in fallbacks, form a graph on this element only.
+

@@ -1,0 +1,375 @@
+package engine_entity_data_physics // import "kaijuengine.com/engine_entity_data/engine_entity_data_physics"
+
+
+FUNCTIONS
+
+func BindingKey() string
+func JointBindings() []engine.EntityData
+    JointBindings lists the concrete types available to editor inspectors and
+    gizmos.
+
+
+TYPES
+
+type BodyType int
+
+const (
+	BodyStatic BodyType = iota
+	BodyKinematic
+	BodyDynamic
+)
+type Box3DBodyEntityData struct {
+	AssetKey    content_id.Mesh
+	Extent      matrix.Vec3 `default:"1,1,1"`
+	Radius      float32     `default:"1"`
+	Height      float32     `default:"1"`
+	Shape       Shape
+	BodyType    BodyType
+	Density     float32 `default:"1000"`
+	Friction    float32 `default:"0.6"`
+	Restitution float32
+	IsSensor    bool
+}
+
+func (Box3DBodyEntityData) EntityDataInitPhase() engine.EntityDataPhase
+
+func (r Box3DBodyEntityData) Init(e *engine.Entity, host *engine.Host)
+
+type Box3DDistanceJoint struct {
+	ConnectedEntityId      engine.EntityId
+	LocalAnchorA           matrix.Vec3
+	TargetAnchorB          matrix.Vec3
+	FrameRotationA         matrix.Vec3
+	FrameRotationB         matrix.Vec3
+	ConstraintHertz        float32 `default:"60"`
+	ConstraintDampingRatio float32 `default:"2"`
+	ForceThreshold         float32 `default:"3.4028235e38"`
+	TorqueThreshold        float32 `default:"3.4028235e38"`
+	CollideConnected       bool
+	Length                 float32 `default:"1"`
+	EnableSpring           bool
+	LowerSpringForce       float32 `default:"-3.4028235e38"`
+	UpperSpringForce       float32 `default:"3.4028235e38"`
+	Hertz                  float32
+	DampingRatio           float32
+	EnableLimit            bool
+	MinLength              float32
+	MaxLength              float32 `default:"100000"`
+	EnableMotor            bool
+	MaxMotorForce          float32
+	MotorSpeed             float32
+}
+
+func (Box3DDistanceJoint) EntityDataInitPhase() engine.EntityDataPhase
+
+func (d Box3DDistanceJoint) Init(owner *engine.Entity, host *engine.Host)
+
+type Box3DFilterJoint struct {
+	ConnectedEntityId      engine.EntityId
+	LocalAnchorA           matrix.Vec3
+	TargetAnchorB          matrix.Vec3
+	FrameRotationA         matrix.Vec3
+	FrameRotationB         matrix.Vec3
+	ConstraintHertz        float32 `default:"60"`
+	ConstraintDampingRatio float32 `default:"2"`
+	ForceThreshold         float32 `default:"3.4028235e38"`
+	TorqueThreshold        float32 `default:"3.4028235e38"`
+	CollideConnected       bool
+}
+
+func (Box3DFilterJoint) EntityDataInitPhase() engine.EntityDataPhase
+
+func (d Box3DFilterJoint) Init(owner *engine.Entity, host *engine.Host)
+
+type Box3DMotionLockJoint struct {
+	ConnectedEntityId      engine.EntityId
+	LocalAnchorA           matrix.Vec3
+	TargetAnchorB          matrix.Vec3
+	FrameRotationA         matrix.Vec3
+	FrameRotationB         matrix.Vec3
+	ConstraintHertz        float32 `default:"60"`
+	ConstraintDampingRatio float32 `default:"2"`
+	ForceThreshold         float32 `default:"3.4028235e38"`
+	TorqueThreshold        float32 `default:"3.4028235e38"`
+	CollideConnected       bool
+	LockLinearX            bool
+	LockLinearY            bool
+	LockLinearZ            bool
+	LockAngularXY          bool
+}
+
+func (Box3DMotionLockJoint) EntityDataInitPhase() engine.EntityDataPhase
+
+func (d Box3DMotionLockJoint) Init(owner *engine.Entity, host *engine.Host)
+
+type Box3DMotorJoint struct {
+	ConnectedEntityId      engine.EntityId
+	LocalAnchorA           matrix.Vec3
+	TargetAnchorB          matrix.Vec3
+	FrameRotationA         matrix.Vec3
+	FrameRotationB         matrix.Vec3
+	ConstraintHertz        float32 `default:"60"`
+	ConstraintDampingRatio float32 `default:"2"`
+	ForceThreshold         float32 `default:"3.4028235e38"`
+	TorqueThreshold        float32 `default:"3.4028235e38"`
+	CollideConnected       bool
+	LinearVelocity         matrix.Vec3
+	MaxVelocityForce       float32
+	AngularVelocityDegrees matrix.Vec3
+	MaxVelocityTorque      float32
+	LinearHertz            float32
+	LinearDampingRatio     float32
+	MaxSpringForce         float32
+	AngularHertz           float32
+	AngularDampingRatio    float32
+	MaxSpringTorque        float32
+}
+
+func (Box3DMotorJoint) EntityDataInitPhase() engine.EntityDataPhase
+
+func (d Box3DMotorJoint) Init(owner *engine.Entity, host *engine.Host)
+
+type Box3DMoverJoint struct {
+	ConnectedEntityId      engine.EntityId
+	LocalAnchorA           matrix.Vec3
+	TargetAnchorB          matrix.Vec3
+	FrameRotationA         matrix.Vec3
+	FrameRotationB         matrix.Vec3
+	ConstraintHertz        float32 `default:"60"`
+	ConstraintDampingRatio float32 `default:"2"`
+	ForceThreshold         float32 `default:"3.4028235e38"`
+	TorqueThreshold        float32 `default:"3.4028235e38"`
+	CollideConnected       bool
+	LinearVelocity         matrix.Vec3
+	MaxForce               float32
+}
+
+func (Box3DMoverJoint) EntityDataInitPhase() engine.EntityDataPhase
+
+func (d Box3DMoverJoint) Init(owner *engine.Entity, host *engine.Host)
+
+type Box3DParallelJoint struct {
+	ConnectedEntityId      engine.EntityId
+	LocalAnchorA           matrix.Vec3
+	TargetAnchorB          matrix.Vec3
+	FrameRotationA         matrix.Vec3
+	FrameRotationB         matrix.Vec3
+	ConstraintHertz        float32 `default:"60"`
+	ConstraintDampingRatio float32 `default:"2"`
+	ForceThreshold         float32 `default:"3.4028235e38"`
+	TorqueThreshold        float32 `default:"3.4028235e38"`
+	CollideConnected       bool
+	Hertz                  float32 `default:"1"`
+	DampingRatio           float32 `default:"1"`
+	MaxTorque              float32 `default:"3.4028235e38"`
+}
+
+func (Box3DParallelJoint) EntityDataInitPhase() engine.EntityDataPhase
+
+func (d Box3DParallelJoint) Init(owner *engine.Entity, host *engine.Host)
+
+type Box3DPogoJoint struct {
+	ConnectedEntityId      engine.EntityId
+	LocalAnchorA           matrix.Vec3
+	TargetAnchorB          matrix.Vec3
+	FrameRotationA         matrix.Vec3
+	FrameRotationB         matrix.Vec3
+	ConstraintHertz        float32 `default:"60"`
+	ConstraintDampingRatio float32 `default:"2"`
+	ForceThreshold         float32 `default:"3.4028235e38"`
+	TorqueThreshold        float32 `default:"3.4028235e38"`
+	CollideConnected       bool
+	Normal                 matrix.Vec3 `default:"0,1,0"`
+	Hertz                  float32
+	DampingRatio           float32
+	RestLength             float32
+	MaxTensionForce        float32
+	MaxCompressionForce    float32
+}
+
+func (Box3DPogoJoint) EntityDataInitPhase() engine.EntityDataPhase
+
+func (d Box3DPogoJoint) Init(owner *engine.Entity, host *engine.Host)
+
+type Box3DPrismaticJoint struct {
+	ConnectedEntityId      engine.EntityId
+	LocalAnchorA           matrix.Vec3
+	TargetAnchorB          matrix.Vec3
+	FrameRotationA         matrix.Vec3
+	FrameRotationB         matrix.Vec3
+	ConstraintHertz        float32 `default:"60"`
+	ConstraintDampingRatio float32 `default:"2"`
+	ForceThreshold         float32 `default:"3.4028235e38"`
+	TorqueThreshold        float32 `default:"3.4028235e38"`
+	CollideConnected       bool
+	EnableSpring           bool
+	Hertz                  float32
+	DampingRatio           float32
+	TargetTranslation      float32
+	EnableLimit            bool
+	LowerTranslation       float32
+	UpperTranslation       float32
+	EnableMotor            bool
+	MaxMotorForce          float32
+	MotorSpeed             float32
+}
+
+func (Box3DPrismaticJoint) EntityDataInitPhase() engine.EntityDataPhase
+
+func (d Box3DPrismaticJoint) Init(owner *engine.Entity, host *engine.Host)
+
+type Box3DRevoluteJoint struct {
+	ConnectedEntityId      engine.EntityId
+	LocalAnchorA           matrix.Vec3
+	TargetAnchorB          matrix.Vec3
+	FrameRotationA         matrix.Vec3
+	FrameRotationB         matrix.Vec3
+	ConstraintHertz        float32 `default:"60"`
+	ConstraintDampingRatio float32 `default:"2"`
+	ForceThreshold         float32 `default:"3.4028235e38"`
+	TorqueThreshold        float32 `default:"3.4028235e38"`
+	CollideConnected       bool
+	TargetAngleDegrees     float32
+	EnableSpring           bool
+	Hertz                  float32
+	DampingRatio           float32
+	EnableLimit            bool
+	LowerAngleDegrees      float32
+	UpperAngleDegrees      float32
+	EnableMotor            bool
+	MaxMotorTorque         float32
+	MotorSpeedDegrees      float32
+}
+
+func (Box3DRevoluteJoint) EntityDataInitPhase() engine.EntityDataPhase
+
+func (d Box3DRevoluteJoint) Init(owner *engine.Entity, host *engine.Host)
+
+type Box3DSphericalJoint struct {
+	ConnectedEntityId      engine.EntityId
+	LocalAnchorA           matrix.Vec3
+	TargetAnchorB          matrix.Vec3
+	FrameRotationA         matrix.Vec3
+	FrameRotationB         matrix.Vec3
+	ConstraintHertz        float32 `default:"60"`
+	ConstraintDampingRatio float32 `default:"2"`
+	ForceThreshold         float32 `default:"3.4028235e38"`
+	TorqueThreshold        float32 `default:"3.4028235e38"`
+	CollideConnected       bool
+	EnableSpring           bool
+	Hertz                  float32
+	DampingRatio           float32
+	TargetRotationDegrees  matrix.Vec3
+	EnableConeLimit        bool
+	ConeAngleDegrees       float32
+	EnableTwistLimit       bool
+	LowerTwistAngleDegrees float32
+	UpperTwistAngleDegrees float32
+	EnableMotor            bool
+	MaxMotorTorque         float32
+	MotorVelocityDegrees   matrix.Vec3
+}
+
+func (Box3DSphericalJoint) EntityDataInitPhase() engine.EntityDataPhase
+
+func (d Box3DSphericalJoint) Init(owner *engine.Entity, host *engine.Host)
+
+type Box3DTireJoint struct {
+	ConnectedEntityId      engine.EntityId
+	LocalAnchorA           matrix.Vec3
+	TargetAnchorB          matrix.Vec3
+	FrameRotationA         matrix.Vec3
+	FrameRotationB         matrix.Vec3
+	ConstraintHertz        float32 `default:"60"`
+	ConstraintDampingRatio float32 `default:"2"`
+	ForceThreshold         float32 `default:"3.4028235e38"`
+	TorqueThreshold        float32 `default:"3.4028235e38"`
+	CollideConnected       bool
+	Normal                 matrix.Vec3 `default:"0,1,0"`
+	Radius                 float32     `default:"0.5"`
+	HalfWidth              float32
+	MaxSuspensionLength    float32 `default:"0.1"`
+	RestLength             float32 `default:"0.1"`
+	SuspensionHertz        float32 `default:"2"`
+	SuspensionDampingRatio float32 `default:"0.5"`
+	BumpDampingRatio       float32 `default:"0.5"`
+	MaxSuspensionForce     float32 `default:"3.4028235e38"`
+	BumpStopHertz          float32
+	BumpStopDampingRatio   float32 `default:"1"`
+	LateralFriction        float32 `default:"0.8"`
+	RollingFriction        float32 `default:"0.8"`
+	RollingResistance      float32 `default:"0.02"`
+	BrakeForce             float32
+	TireForceHeight        float32
+}
+
+func (Box3DTireJoint) EntityDataInitPhase() engine.EntityDataPhase
+
+func (d Box3DTireJoint) Init(owner *engine.Entity, host *engine.Host)
+
+type Box3DWeldJoint struct {
+	ConnectedEntityId      engine.EntityId
+	LocalAnchorA           matrix.Vec3
+	TargetAnchorB          matrix.Vec3
+	FrameRotationA         matrix.Vec3
+	FrameRotationB         matrix.Vec3
+	ConstraintHertz        float32 `default:"60"`
+	ConstraintDampingRatio float32 `default:"2"`
+	ForceThreshold         float32 `default:"3.4028235e38"`
+	TorqueThreshold        float32 `default:"3.4028235e38"`
+	CollideConnected       bool
+	LinearHertz            float32
+	AngularHertz           float32
+	LinearDampingRatio     float32
+	AngularDampingRatio    float32
+}
+
+func (Box3DWeldJoint) EntityDataInitPhase() engine.EntityDataPhase
+
+func (d Box3DWeldJoint) Init(owner *engine.Entity, host *engine.Host)
+
+type Box3DWheelJoint struct {
+	ConnectedEntityId          engine.EntityId
+	LocalAnchorA               matrix.Vec3
+	TargetAnchorB              matrix.Vec3
+	FrameRotationA             matrix.Vec3
+	FrameRotationB             matrix.Vec3
+	ConstraintHertz            float32 `default:"60"`
+	ConstraintDampingRatio     float32 `default:"2"`
+	ForceThreshold             float32 `default:"3.4028235e38"`
+	TorqueThreshold            float32 `default:"3.4028235e38"`
+	CollideConnected           bool
+	EnableSuspensionSpring     bool    `default:"true"`
+	SuspensionHertz            float32 `default:"1"`
+	SuspensionDampingRatio     float32 `default:"0.7"`
+	EnableSuspensionLimit      bool
+	LowerSuspensionLimit       float32
+	UpperSuspensionLimit       float32
+	EnableSpinMotor            bool
+	MaxSpinTorque              float32
+	SpinSpeedDegrees           float32
+	EnableSteering             bool
+	SteeringHertz              float32 `default:"1"`
+	SteeringDampingRatio       float32 `default:"0.7"`
+	TargetSteeringAngleDegrees float32
+	MaxSteeringTorque          float32
+	EnableSteeringLimit        bool
+	LowerSteeringLimitDegrees  float32
+	UpperSteeringLimitDegrees  float32
+}
+
+func (Box3DWheelJoint) EntityDataInitPhase() engine.EntityDataPhase
+
+func (d Box3DWheelJoint) Init(owner *engine.Entity, host *engine.Host)
+
+type Shape int
+
+const (
+	ShapeBox Shape = iota
+	ShapeSphere
+	ShapeCapsule
+	ShapeCylinder
+	ShapeCone
+	ShapeMesh
+	ShapeTerrain
+)

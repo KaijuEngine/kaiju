@@ -1,0 +1,1148 @@
+package decoders // import "kaijuengine.com/soloud/decoders"
+
+Package decoders will host the 1:1 Go ports of the vendored SoLoud decoders
+(dr_wav.h → drwav.go, dr_mp3.h → drmp3.go, dr_flac.h → drflac.go, stb_vorbis.c →
+stbvorbis.go), per Phase 6 of the port plan. They take the soloud File interface
+instead of FILE*, replacing the soloud_file_hack stdio shim.
+
+CONSTANTS
+
+const (
+	DRFLAC_METADATA_BLOCK_TYPE_STREAMINFO     = 0
+	DRFLAC_METADATA_BLOCK_TYPE_PADDING        = 1
+	DRFLAC_METADATA_BLOCK_TYPE_APPLICATION    = 2
+	DRFLAC_METADATA_BLOCK_TYPE_SEEKTABLE      = 3
+	DRFLAC_METADATA_BLOCK_TYPE_VORBIS_COMMENT = 4
+	DRFLAC_METADATA_BLOCK_TYPE_CUESHEET       = 5
+	DRFLAC_METADATA_BLOCK_TYPE_PICTURE        = 6
+	DRFLAC_METADATA_BLOCK_TYPE_INVALID        = 127
+)
+    The various metadata block types.
+
+const (
+	DRFLAC_SUBFRAME_CONSTANT = 0
+	DRFLAC_SUBFRAME_VERBATIM = 1
+	DRFLAC_SUBFRAME_FIXED    = 8
+	DRFLAC_SUBFRAME_LPC      = 32
+	DRFLAC_SUBFRAME_RESERVED = 255
+)
+    Subframe types.
+
+const (
+	DRFLAC_RESIDUAL_CODING_METHOD_PARTITIONED_RICE  = 0
+	DRFLAC_RESIDUAL_CODING_METHOD_PARTITIONED_RICE2 = 1
+)
+    Residual coding methods.
+
+const (
+	DRFLAC_CHANNEL_ASSIGNMENT_INDEPENDENT = 0
+	DRFLAC_CHANNEL_ASSIGNMENT_LEFT_SIDE   = 8
+	DRFLAC_CHANNEL_ASSIGNMENT_RIGHT_SIDE  = 9
+	DRFLAC_CHANNEL_ASSIGNMENT_MID_SIDE    = 10
+)
+    Channel assignments.
+
+const (
+	DR_WAVE_FORMAT_PCM        uint16 = 0x1
+	DR_WAVE_FORMAT_ADPCM      uint16 = 0x2
+	DR_WAVE_FORMAT_IEEE_FLOAT uint16 = 0x3
+	DR_WAVE_FORMAT_ALAW       uint16 = 0x6
+	DR_WAVE_FORMAT_MULAW      uint16 = 0x7
+	DR_WAVE_FORMAT_DVI_ADPCM  uint16 = 0x11
+	DR_WAVE_FORMAT_EXTENSIBLE uint16 = 0xFFFE
+)
+    Common data formats.
+
+const (
+	DRWAV_MAX_SAMPLE_RATE     = 384000
+	DRWAV_MAX_CHANNELS        = 256
+	DRWAV_MAX_BITS_PER_SAMPLE = 64
+)
+    Validation limits (dr_wav.h implementation section).
+
+const (
+	DrflacSeekOriginStart   = drflac_seek_origin_start
+	DrflacSeekOriginCurrent = drflac_seek_origin_current
+	Drmp3SeekOriginStart    = drmp3_seek_origin_start
+	Drmp3SeekOriginCurrent  = drmp3_seek_origin_current
+	DrwavSeekOriginStart    = drwav_seek_origin_start
+	DrwavSeekOriginCurrent  = drwav_seek_origin_current
+)
+const CRC32_POLY = 0x04c11db7 // from spec
+const DRMP3_BITS_DEQUANTIZER_OUT = -1
+const DRMP3_DATA_CHUNK_SIZE = 16384 // minimp3 recommends 16K data chunks.
+const DRMP3_HDR_SIZE = 4
+const DRMP3_MAX_BITRESERVOIR_BYTES = 511
+const DRMP3_MAX_FRAME_SYNC_MATCHES = 10
+const DRMP3_MAX_FREE_FORMAT_FRAME_SIZE = 2304 /* more than ISO spec's */
+const DRMP3_MAX_L3_FRAME_PAYLOAD_BYTES = DRMP3_MAX_FREE_FORMAT_FRAME_SIZE
+const DRMP3_MAX_PCM_FRAMES_PER_MP3_FRAME = 1152
+const DRMP3_MAX_SAMPLES_PER_FRAME = DRMP3_MAX_PCM_FRAMES_PER_MP3_FRAME * 2
+const DRMP3_MAX_SCF = 255 + DRMP3_BITS_DEQUANTIZER_OUT*4 - 210
+const DRMP3_MAX_SCFI = (DRMP3_MAX_SCF + 3) & ^3
+const DRMP3_MODE_JOINT_STEREO = 1
+const DRMP3_MODE_MONO = 3
+const DRMP3_SEEK_LEADING_MP3_FRAMES = 2
+const DRMP3_SHORT_BLOCK_TYPE = 2
+const DRMP3_SRC_CACHE_SIZE_IN_FRAMES = 512
+const DRMP3_STOP_BLOCK_TYPE = 3
+const DRWAV_MAX_SMPL_LOOPS = 1
+    Constants.
+
+const DRWAV_SEQUENTIAL uint32 = 0x00000001
+    Flags to pass into DrwavInitEx, etc.
+
+const DR_MP3_DEFAULT_CHANNELS = 2
+const DR_MP3_DEFAULT_SAMPLE_RATE = 44100
+const EOP = -1
+    EOP / INVALID_BITS sentinels.
+
+const FAST_HUFFMAN_TABLE_MASK = FAST_HUFFMAN_TABLE_SIZE - 1
+const FAST_HUFFMAN_TABLE_SIZE = 1 << STB_VORBIS_FAST_HUFFMAN_LENGTH
+const INVALID_BITS = -1
+const MAX_BLOCKSIZE = 1 << MAX_BLOCKSIZE_LOG
+const MAX_BLOCKSIZE_LOG = 13 // from specification
+const NO_CODE = 255
+    code length assigned to a value with no huffman encoding
+
+const PAGEFLAG_continued_packet = 1
+    PAGEFLAG_*
+
+const PAGEFLAG_first_page = 2
+const PAGEFLAG_last_page = 4
+const PLAYBACK_LEFT = 2
+const PLAYBACK_MONO = 1
+const PLAYBACK_RIGHT = 4
+const SAMPLE_unknown = 0xffffffff
+const STB_VORBIS_FAST_HUFFMAN_LENGTH = 10
+const STB_VORBIS_MAX_CHANNELS = 16
+const STB_VORBIS_PUSHDATA_CRC_COUNT = 4
+const VORBIS_packet_comment = 3
+const VORBIS_packet_id = 1
+    packet types
+
+const VORBIS_packet_setup = 5
+
+FUNCTIONS
+
+func DrflacClose(pFlac *Drflac)
+    DrflacClose mirrors drflac_close. The C closes the FILE* it opened in
+    drflac_open_file; the Go port closes the owned File from DrflacInitFile.
+
+func DrflacFree(p any)
+    DrflacFree mirrors drflac_free as a documented no-op (Go GC allocates).
+
+func DrflacInitCuesheetTrackIterator(pIter *DrflacCuesheetTrackIterator, trackCount uint32, pTrackData []byte)
+    DrflacInitCuesheetTrackIterator mirrors drflac_init_cuesheet_track_iterator.
+
+func DrflacInitFile(pFlac *Drflac, file File) bool
+    DrflacInitFile replaces drflac_open_file: the stdio FILE* becomes the
+    File interface (plan §3.8). The File is owned: DrflacClose closes it if it
+    implements Close() (the C fcloses the FILE* it opened), and a failed open
+    closes it immediately like drflac_open_file does.
+
+func DrflacInitVorbisCommentIterator(pIter *DrflacVorbisCommentIterator, commentCount uint32, pComments []byte)
+    DrflacInitVorbisCommentIterator mirrors drflac_init_vorbis_comment_iterator.
+
+func DrflacNextCuesheetTrack(pIter *DrflacCuesheetTrackIterator, pCuesheetTrack *DrflacCuesheetTrack) bool
+    DrflacNextCuesheetTrack mirrors drflac_next_cuesheet_track.
+
+func DrflacNextVorbisComment(pIter *DrflacVorbisCommentIterator, pCommentLengthOut *uint32) []byte
+    DrflacNextVorbisComment mirrors drflac_next_vorbis_comment. The returned
+    slice is NOT null terminated (the C returns a non-terminated const char*).
+
+func DrflacOpenAndReadPcmFramesF32(onRead DrflacReadProc, onSeek DrflacSeekProc, pUserData any, channelsOut *uint32, sampleRateOut *uint32, totalPCMFrameCountOut *uint64) []float32
+    DrflacOpenAndReadPcmFramesF32 mirrors drflac_open_and_read_pcm_frames_f32.
+
+func DrflacOpenAndReadPcmFramesS16(onRead DrflacReadProc, onSeek DrflacSeekProc, pUserData any, channelsOut *uint32, sampleRateOut *uint32, totalPCMFrameCountOut *uint64) []int16
+    DrflacOpenAndReadPcmFramesS16 mirrors drflac_open_and_read_pcm_frames_s16.
+
+func DrflacOpenAndReadPcmFramesS32(onRead DrflacReadProc, onSeek DrflacSeekProc, pUserData any, channelsOut *uint32, sampleRateOut *uint32, totalPCMFrameCountOut *uint64) []int32
+    DrflacOpenAndReadPcmFramesS32 mirrors drflac_open_and_read_pcm_frames_s32.
+
+func DrflacOpenFileAndReadPcmFramesF32(file File, channelsOut *uint32, sampleRateOut *uint32, totalPCMFrameCountOut *uint64) []float32
+    DrflacOpenFileAndReadPcmFramesF32 replaces
+    drflac_open_file_and_read_pcm_frames_f32 (FILE* → File).
+
+func DrflacOpenFileAndReadPcmFramesS16(file File, channelsOut *uint32, sampleRateOut *uint32, totalPCMFrameCountOut *uint64) []int16
+    DrflacOpenFileAndReadPcmFramesS16 replaces
+    drflac_open_file_and_read_pcm_frames_s16 (FILE* → File).
+
+func DrflacOpenFileAndReadPcmFramesS32(file File, channelsOut *uint32, sampleRateOut *uint32, totalPCMFrameCountOut *uint64) []int32
+    DrflacOpenFileAndReadPcmFramesS32 replaces
+    drflac_open_file_and_read_pcm_frames_s32 (FILE* → File).
+
+func DrflacOpenMemoryAndReadPcmFramesF32(data []byte, channelsOut *uint32, sampleRateOut *uint32, totalPCMFrameCountOut *uint64) []float32
+    DrflacOpenMemoryAndReadPcmFramesF32 mirrors
+    drflac_open_memory_and_read_pcm_frames_f32.
+
+func DrflacOpenMemoryAndReadPcmFramesS16(data []byte, channelsOut *uint32, sampleRateOut *uint32, totalPCMFrameCountOut *uint64) []int16
+    DrflacOpenMemoryAndReadPcmFramesS16 mirrors
+    drflac_open_memory_and_read_pcm_frames_s16.
+
+func DrflacOpenMemoryAndReadPcmFramesS32(data []byte, channelsOut *uint32, sampleRateOut *uint32, totalPCMFrameCountOut *uint64) []int32
+    DrflacOpenMemoryAndReadPcmFramesS32 mirrors
+    drflac_open_memory_and_read_pcm_frames_s32.
+
+func DrflacReadPcmFramesF32(pFlac *Drflac, framesToRead uint64, pBufferOut []float32) uint64
+    DrflacReadPcmFramesF32 mirrors drflac_read_pcm_frames_f32. Note that this
+    should be considered lossy due to the nature of floating point numbers not
+    being able to exactly represent every possible number.
+
+func DrflacReadPcmFramesS16(pFlac *Drflac, framesToRead uint64, pBufferOut []int16) uint64
+    DrflacReadPcmFramesS16 mirrors drflac_read_pcm_frames_s16. Note that this is
+    lossy for streams where the bits per sample is larger than 16.
+
+func DrflacReadPcmFramesS32(pFlac *Drflac, framesToRead uint64, pBufferOut []int32) uint64
+    DrflacReadPcmFramesS32 mirrors drflac_read_pcm_frames_s32. Reads sample data
+    as interleaved signed 32-bit PCM. pBufferOut may be nil, in which case the
+    call acts as a seek.
+
+func DrflacSeekToPcmFrame(pFlac *Drflac, pcmFrameIndex uint64) bool
+    DrflacSeekToPcmFrame mirrors drflac_seek_to_pcm_frame. NO_CRC: the binary
+    search fallback is compiled out; seeking is seek-table, then brute force (or
+    the Ogg granule seek for Ogg containers).
+
+func Drmp3BindSeekTable(pMP3 *Drmp3, seekPointCount uint32, pSeekPoints []Drmp3SeekPoint) bool
+    Drmp3BindSeekTable mirrors drmp3_bind_seek_table. This does not copy
+    pSeekPoints — the caller owns it.
+
+func Drmp3CalculateSeekPoints(pMP3 *Drmp3, pSeekPointCount *uint32, pSeekPoints []Drmp3SeekPoint) bool
+    Drmp3CalculateSeekPoints mirrors drmp3_calculate_seek_points.
+
+func Drmp3Free(p any)
+    Drmp3Free mirrors drmp3_free. Memory is GC-managed in Go; this exists for
+    call-site parity and does nothing.
+
+func Drmp3GetMp3AndPcmFrameCount(pMP3 *Drmp3, pMP3FrameCount *uint64, pPCMFrameCount *uint64) bool
+    Drmp3GetMp3AndPcmFrameCount mirrors drmp3_get_mp3_and_pcm_frame_count.
+
+func Drmp3GetMp3FrameCount(pMP3 *Drmp3) uint64
+    Drmp3GetMp3FrameCount mirrors drmp3_get_mp3_frame_count.
+
+func Drmp3GetPcmFrameCount(pMP3 *Drmp3) uint64
+    Drmp3GetPcmFrameCount mirrors drmp3_get_pcm_frame_count.
+
+func Drmp3GetPcmFramesRemainingInMp3Frame(pMP3 *Drmp3) float32
+    Drmp3GetPcmFramesRemainingInMp3Frame mirrors
+    drmp3_get_pcm_frames_remaining_in_mp3_frame.
+
+func Drmp3Init(pMP3 *Drmp3, onRead Drmp3ReadProc, onSeek Drmp3SeekProc, pUserData any, pConfig *Drmp3Config) bool
+    Drmp3Init mirrors drmp3_init (the allocation callbacks parameter is dropped;
+    Go GC allocates).
+
+func Drmp3InitFile(pMP3 *Drmp3, file File, pConfig *Drmp3Config) bool
+    Drmp3InitFile replaces drmp3_init_file with FILE* replaced by the File
+    interface (plan §3.8). The File is owned: Drmp3Uninit closes it if it
+    implements Close() (the C version fcloses the FILE*).
+
+func Drmp3InitMemory(pMP3 *Drmp3, pData []byte, pConfig *Drmp3Config) bool
+    Drmp3InitMemory mirrors drmp3_init_memory. This does not create a copy of
+    the data; the buffer must remain valid for the lifetime of the decoder.
+
+func Drmp3OpenAndReadPcmFramesF32(onRead Drmp3ReadProc, onSeek Drmp3SeekProc, pUserData any, pConfig *Drmp3Config, pTotalFrameCount *uint64) []float32
+    Drmp3OpenAndReadPcmFramesF32 mirrors drmp3_open_and_read_pcm_frames_f32.
+
+func Drmp3OpenAndReadPcmFramesS16(onRead Drmp3ReadProc, onSeek Drmp3SeekProc, pUserData any, pConfig *Drmp3Config, pTotalFrameCount *uint64) []int16
+    Drmp3OpenAndReadPcmFramesS16 mirrors drmp3_open_and_read_pcm_frames_s16.
+
+func Drmp3OpenMemoryAndReadPcmFramesF32(pData []byte, pConfig *Drmp3Config, pTotalFrameCount *uint64) []float32
+    Drmp3OpenMemoryAndReadPcmFramesF32 mirrors
+    drmp3_open_memory_and_read_pcm_frames_f32.
+
+func Drmp3OpenMemoryAndReadPcmFramesS16(pData []byte, pConfig *Drmp3Config, pTotalFrameCount *uint64) []int16
+    Drmp3OpenMemoryAndReadPcmFramesS16 mirrors
+    drmp3_open_memory_and_read_pcm_frames_s16.
+
+func Drmp3ReadPcmFramesF32(pMP3 *Drmp3, framesToRead uint64, pBufferOut []float32) uint64
+    Drmp3ReadPcmFramesF32 mirrors drmp3_read_pcm_frames_f32. A nil pBufferOut
+    reads and discards.
+
+func Drmp3ReadPcmFramesS16(pMP3 *Drmp3, framesToRead uint64, pBufferOut []int16) uint64
+    Drmp3ReadPcmFramesS16 mirrors drmp3_read_pcm_frames_s16.
+
+func Drmp3Reset(pMP3 *Drmp3)
+    Drmp3Reset mirrors drmp3_reset.
+
+func Drmp3SeekToPcmFrame(pMP3 *Drmp3, frameIndex uint64) bool
+    Drmp3SeekToPcmFrame mirrors drmp3_seek_to_pcm_frame.
+
+func Drmp3SeekToStartOfStream(pMP3 *Drmp3) bool
+    Drmp3SeekToStartOfStream mirrors drmp3_seek_to_start_of_stream.
+
+func Drmp3Uninit(pMP3 *Drmp3)
+    Drmp3Uninit mirrors drmp3_uninit. The stdio fclose is replaced by closing
+    the File owned by Drmp3InitFile, if it has a Close method.
+
+func Drmp3UsesSIMD() bool
+    Drmp3UsesSIMD reports whether the active build runs the C's
+    DR_MP3_ONLY_SIMD synthesis paths (whose oracle dumps carry the
+    .f32simdref/.s16simdref/.seeksimdref suffixes) instead of the scalar ones.
+    Phase 7's golden replay must compare against the matching configuration's
+    reference, exactly like the Phase 6 decoder tests.
+
+func Drmp3decDecodeFrame(dec *Drmp3dec, mp3 []byte, mp3Bytes int, pcm []float32, info *Drmp3decFrameInfo) int
+    Drmp3decDecodeFrame mirrors drmp3dec_decode_frame. mp3 is the stream buffer
+    and mp3Bytes the valid length (the C passes a pointer + size; the buffer
+    may be larger than mp3Bytes, which the bit reader relies on for its 4-byte
+    prefetch). pcm is nil for the counting mode.
+
+func Drmp3decF32ToS16(in []float32, out []int16, numSamples int)
+    Drmp3decF32ToS16 mirrors drmp3dec_f32_to_s16. On amd64/arm64 the C's SIMD
+    path (cvtps round-half-even over 8-sample chunks) runs first and the scalar
+    loop handles the remainder; the scalar path alone runs elsewhere. The two
+    configurations round differently — each is verified against its own oracle.
+
+func Drmp3decInit(dec *Drmp3dec)
+    Drmp3decInit mirrors drmp3dec_init.
+
+func DrwavAlawToF32(pOut []float32, pIn []byte, sampleCount int)
+    DrwavAlawToF32 mirrors drwav_alaw_to_f32.
+
+func DrwavAlawToS16(pOut []int16, pIn []byte, sampleCount int)
+    DrwavAlawToS16 mirrors drwav_alaw_to_s16.
+
+func DrwavAlawToS32(pOut []int32, pIn []byte, sampleCount int)
+    DrwavAlawToS32 mirrors drwav_alaw_to_s32.
+
+func DrwavF32ToS16(pOut []int16, pIn []float32, sampleCount int)
+    DrwavF32ToS16 mirrors drwav_f32_to_s16.
+
+func DrwavF32ToS32(pOut []int32, pIn []float32, sampleCount int)
+    DrwavF32ToS32 mirrors drwav_f32_to_s32. The C cast is UB for inputs
+    outside the int32 range; both sides rely on the hardware conversion (x86-64
+    CVTTSD2SI-style saturation to INT_MIN) for those inputs.
+
+func DrwavF64ToF32(pOut []float32, pIn []float64, sampleCount int)
+    DrwavF64ToF32 mirrors drwav_f64_to_f32.
+
+func DrwavF64ToS16(pOut []int16, pIn []float64, sampleCount int)
+    DrwavF64ToS16 mirrors drwav_f64_to_s16.
+
+func DrwavF64ToS32(pOut []int32, pIn []float64, sampleCount int)
+    DrwavF64ToS32 mirrors drwav_f64_to_s32 (same out-of-range note as
+    DrwavF32ToS32).
+
+func DrwavFree(p any)
+    DrwavFree mirrors drwav_free. Memory is GC-managed in Go; this exists for
+    call-site parity and does nothing.
+
+func DrwavInit(pWav *DrWav, onRead DrwavReadProc, onSeek DrwavSeekProc, pUserData any) bool
+    DrwavInit mirrors drwav_init.
+
+func DrwavInitEx(pWav *DrWav, onRead DrwavReadProc, onSeek DrwavSeekProc, onChunk DrwavChunkProc, pReadSeekUserData any, pChunkUserData any, flags uint32) bool
+    DrwavInitEx mirrors drwav_init_ex.
+
+func DrwavInitFile(pWav *DrWav, file File) bool
+    DrwavInitFile mirrors drwav_init_file with FILE* replaced by the File
+    interface (plan §3.8). The File is owned: DrwavUninit closes it if it
+    implements Close() (the C version fcloses the FILE*).
+
+func DrwavInitFileEx(pWav *DrWav, file File, onChunk DrwavChunkProc, pChunkUserData any, flags uint32) bool
+    DrwavInitFileEx mirrors drwav_init_file_ex with FILE* replaced by File.
+
+func DrwavInitMemory(pWav *DrWav, data []byte) bool
+    DrwavInitMemory mirrors drwav_init_memory.
+
+func DrwavInitMemoryEx(pWav *DrWav, data []byte, onChunk DrwavChunkProc, pChunkUserData any, flags uint32) bool
+    DrwavInitMemoryEx mirrors drwav_init_memory_ex.
+
+func DrwavInitMemoryWrite(pWav *DrWav, ppData *[]byte, pDataSize *int, pFormat *DrwavDataFormat) bool
+    DrwavInitMemoryWrite mirrors drwav_init_memory_write.
+
+func DrwavInitMemoryWriteInternal(pWav *DrWav, ppData *[]byte, pDataSize *int, pFormat *DrwavDataFormat, totalSampleCount uint64, isSequential bool) bool
+    DrwavInitMemoryWriteInternal mirrors drwav_init_memory_write__internal.
+
+func DrwavInitMemoryWriteSequential(pWav *DrWav, ppData *[]byte, pDataSize *int, pFormat *DrwavDataFormat, totalSampleCount uint64) bool
+    DrwavInitMemoryWriteSequential mirrors drwav_init_memory_write_sequential.
+
+func DrwavInitMemoryWriteSequentialPcmFrames(pWav *DrWav, ppData *[]byte, pDataSize *int, pFormat *DrwavDataFormat, totalPCMFrameCount uint64) bool
+    DrwavInitMemoryWriteSequentialPcmFrames mirrors
+    drwav_init_memory_write_sequential_pcm_frames.
+
+func DrwavInitWrite(pWav *DrWav, pFormat *DrwavDataFormat, onWrite DrwavWriteProc, onSeek DrwavSeekProc, pUserData any) bool
+    DrwavInitWrite mirrors drwav_init_write.
+
+func DrwavInitWriteSequential(pWav *DrWav, pFormat *DrwavDataFormat, totalSampleCount uint64, onWrite DrwavWriteProc, pUserData any) bool
+    DrwavInitWriteSequential mirrors drwav_init_write_sequential.
+
+func DrwavInitWriteSequentialPcmFrames(pWav *DrWav, pFormat *DrwavDataFormat, totalPCMFrameCount uint64, onWrite DrwavWriteProc, pUserData any) bool
+    DrwavInitWriteSequentialPcmFrames mirrors
+    drwav_init_write_sequential_pcm_frames.
+
+func DrwavMulawToF32(pOut []float32, pIn []byte, sampleCount int)
+    DrwavMulawToF32 mirrors drwav_mulaw_to_f32.
+
+func DrwavMulawToS16(pOut []int16, pIn []byte, sampleCount int)
+    DrwavMulawToS16 mirrors drwav_mulaw_to_s16.
+
+func DrwavMulawToS32(pOut []int32, pIn []byte, sampleCount int)
+    DrwavMulawToS32 mirrors drwav_mulaw_to_s32.
+
+func DrwavOpenAndReadPcmFramesF32(onRead DrwavReadProc, onSeek DrwavSeekProc, pUserData any, channelsOut *uint32, sampleRateOut *uint32, totalFrameCountOut *uint64) []float32
+    DrwavOpenAndReadPcmFramesF32 mirrors drwav_open_and_read_pcm_frames_f32.
+
+func DrwavOpenAndReadPcmFramesS16(onRead DrwavReadProc, onSeek DrwavSeekProc, pUserData any, channelsOut *uint32, sampleRateOut *uint32, totalFrameCountOut *uint64) []int16
+    DrwavOpenAndReadPcmFramesS16 mirrors drwav_open_and_read_pcm_frames_s16.
+
+func DrwavOpenAndReadPcmFramesS32(onRead DrwavReadProc, onSeek DrwavSeekProc, pUserData any, channelsOut *uint32, sampleRateOut *uint32, totalFrameCountOut *uint64) []int32
+    DrwavOpenAndReadPcmFramesS32 mirrors drwav_open_and_read_pcm_frames_s32.
+
+func DrwavOpenMemoryAndReadPcmFramesF32(data []byte, channelsOut *uint32, sampleRateOut *uint32, totalFrameCountOut *uint64) []float32
+    DrwavOpenMemoryAndReadPcmFramesF32 mirrors
+    drwav_open_memory_and_read_pcm_frames_f32.
+
+func DrwavOpenMemoryAndReadPcmFramesS16(data []byte, channelsOut *uint32, sampleRateOut *uint32, totalFrameCountOut *uint64) []int16
+    DrwavOpenMemoryAndReadPcmFramesS16 mirrors
+    drwav_open_memory_and_read_pcm_frames_s16.
+
+func DrwavOpenMemoryAndReadPcmFramesS32(data []byte, channelsOut *uint32, sampleRateOut *uint32, totalFrameCountOut *uint64) []int32
+    DrwavOpenMemoryAndReadPcmFramesS32 mirrors
+    drwav_open_memory_and_read_pcm_frames_s32.
+
+func DrwavPreinit(pWav *DrWav, onRead DrwavReadProc, onSeek DrwavSeekProc, pReadSeekUserData any) bool
+    DrwavPreinit mirrors drwav_preinit.
+
+func DrwavPreinitWrite(pWav *DrWav, pFormat *DrwavDataFormat, isSequential bool, onWrite DrwavWriteProc, onSeek DrwavSeekProc, pUserData any) bool
+    DrwavPreinitWrite mirrors drwav_preinit_write.
+
+func DrwavReadPcmFrames(pWav *DrWav, framesToRead uint64, pBufferOut []byte) uint64
+    DrwavReadPcmFrames mirrors drwav_read_pcm_frames (native-endian; the native
+    endianness of every target is little-endian).
+
+func DrwavReadPcmFramesBE(pWav *DrWav, framesToRead uint64, pBufferOut []byte) uint64
+    DrwavReadPcmFramesBE mirrors drwav_read_pcm_frames_be.
+
+func DrwavReadPcmFramesF32(pWav *DrWav, framesToRead uint64, pBufferOut []float32) uint64
+    DrwavReadPcmFramesF32 mirrors drwav_read_pcm_frames_f32.
+
+func DrwavReadPcmFramesF32BE(pWav *DrWav, framesToRead uint64, pBufferOut []float32) uint64
+    DrwavReadPcmFramesF32BE mirrors drwav_read_pcm_frames_f32be.
+
+func DrwavReadPcmFramesF32LE(pWav *DrWav, framesToRead uint64, pBufferOut []float32) uint64
+    DrwavReadPcmFramesF32LE mirrors drwav_read_pcm_frames_f32le.
+
+func DrwavReadPcmFramesLE(pWav *DrWav, framesToRead uint64, pBufferOut []byte) uint64
+    DrwavReadPcmFramesLE mirrors drwav_read_pcm_frames_le.
+
+func DrwavReadPcmFramesS16(pWav *DrWav, framesToRead uint64, pBufferOut []int16) uint64
+    DrwavReadPcmFramesS16 mirrors drwav_read_pcm_frames_s16.
+
+func DrwavReadPcmFramesS16BE(pWav *DrWav, framesToRead uint64, pBufferOut []int16) uint64
+    DrwavReadPcmFramesS16BE mirrors drwav_read_pcm_frames_s16be.
+
+func DrwavReadPcmFramesS16LE(pWav *DrWav, framesToRead uint64, pBufferOut []int16) uint64
+    DrwavReadPcmFramesS16LE mirrors drwav_read_pcm_frames_s16le.
+
+func DrwavReadPcmFramesS32(pWav *DrWav, framesToRead uint64, pBufferOut []int32) uint64
+    DrwavReadPcmFramesS32 mirrors drwav_read_pcm_frames_s32.
+
+func DrwavReadPcmFramesS32BE(pWav *DrWav, framesToRead uint64, pBufferOut []int32) uint64
+    DrwavReadPcmFramesS32BE mirrors drwav_read_pcm_frames_s32be.
+
+func DrwavReadPcmFramesS32LE(pWav *DrWav, framesToRead uint64, pBufferOut []int32) uint64
+    DrwavReadPcmFramesS32LE mirrors drwav_read_pcm_frames_s32le.
+
+func DrwavReadRaw(pWav *DrWav, bytesToRead int, pBufferOut []byte) int
+    DrwavReadRaw mirrors drwav_read_raw.
+
+func DrwavS16ToF32(pOut []float32, pIn []int16, sampleCount int)
+    DrwavS16ToF32 mirrors drwav_s16_to_f32.
+
+func DrwavS16ToS32(pOut []int32, pIn []int16, sampleCount int)
+    DrwavS16ToS32 mirrors drwav_s16_to_s32.
+
+func DrwavS24ToF32(pOut []float32, pIn []byte, sampleCount int)
+    DrwavS24ToF32 mirrors drwav_s24_to_f32.
+
+func DrwavS24ToS16(pOut []int16, pIn []byte, sampleCount int)
+    DrwavS24ToS16 mirrors drwav_s24_to_s16.
+
+func DrwavS24ToS32(pOut []int32, pIn []byte, sampleCount int)
+    DrwavS24ToS32 mirrors drwav_s24_to_s32. Note there is no >>8: the 24-bit
+    sample lands in the top 24 bits of the 32-bit result, exactly as in C.
+
+func DrwavS32ToF32(pOut []float32, pIn []int32, sampleCount int)
+    DrwavS32ToF32 mirrors drwav_s32_to_f32.
+
+func DrwavS32ToS16(pOut []int16, pIn []int32, sampleCount int)
+    DrwavS32ToS16 mirrors drwav_s32_to_s16.
+
+func DrwavSeekToFirstPcmFrame(pWav *DrWav) bool
+    DrwavSeekToFirstPcmFrame mirrors drwav_seek_to_first_pcm_frame.
+
+func DrwavSeekToPcmFrame(pWav *DrWav, targetFrameIndex uint64) bool
+    DrwavSeekToPcmFrame mirrors drwav_seek_to_pcm_frame. Seeking should be
+    compatible with wave files > 2GB.
+
+func DrwavTargetWriteSizeBytes(format *DrwavDataFormat, totalSampleCount uint64) uint64
+    DrwavTargetWriteSizeBytes mirrors drwav_target_write_size_bytes.
+
+func DrwavU8ToF32(pOut []float32, pIn []byte, sampleCount int)
+    DrwavU8ToF32 mirrors drwav_u8_to_f32. The DR_WAV_LIBSNDFILE_COMPAT block is
+    disabled by default in C and stays absent here.
+
+func DrwavU8ToS16(pOut []int16, pIn []byte, sampleCount int)
+    DrwavU8ToS16 mirrors drwav_u8_to_s16.
+
+func DrwavU8ToS32(pOut []int32, pIn []byte, sampleCount int)
+    DrwavU8ToS32 mirrors drwav_u8_to_s32.
+
+func DrwavWritePcmFrames(pWav *DrWav, framesToWrite uint64, pData []byte) uint64
+    DrwavWritePcmFrames mirrors drwav_write_pcm_frames.
+
+func DrwavWritePcmFramesBE(pWav *DrWav, framesToWrite uint64, pData []byte) uint64
+    DrwavWritePcmFramesBE mirrors drwav_write_pcm_frames_be. WAV files are
+    always little-endian; on a big-endian architecture the input buffer is
+    read-only, so an intermediary buffer is used for the conversion.
+
+func DrwavWritePcmFramesLE(pWav *DrWav, framesToWrite uint64, pData []byte) uint64
+    DrwavWritePcmFramesLE mirrors drwav_write_pcm_frames_le.
+
+func DrwavWriteRaw(pWav *DrWav, bytesToWrite int, pData []byte) int
+    DrwavWriteRaw mirrors drwav_write_raw.
+
+func SetDrmp3ForceScalarForTest(v bool)
+    SetDrmp3ForceScalarForTest exposes the test-only scalar-force switch to the
+    soloud package's tests (the variable itself stays unexported).
+
+func StbVorbisClose(p *StbVorbis)
+    StbVorbisClose mirrors stb_vorbis_close.
+
+func StbVorbisDecodeFramePushdata(
+	f *StbVorbis,
+	data []byte,
+	channels *int,
+	output *[][]float32,
+	samples *int,
+) int
+    StbVorbisDecodeFramePushdata mirrors stb_vorbis_decode_frame_pushdata.
+    Return value: number of bytes used from data.
+
+func StbVorbisDecodeMemory(mem []byte, channels *int, sample_rate *int, output *[]int16) int
+    StbVorbisDecodeMemory mirrors stb_vorbis_decode_memory (the realloc growth
+    becomes a copy-and-double with the same `total *= 2` schedule).
+
+func StbVorbisFlushPushdata(f *StbVorbis)
+    StbVorbisFlushPushdata mirrors stb_vorbis_flush_pushdata.
+
+func StbVorbisGetError(f *StbVorbis) int
+    StbVorbisGetError mirrors stb_vorbis_get_error (returns the last error and
+    clears it).
+
+func StbVorbisGetFileOffset(f *StbVorbis) uint32
+    StbVorbisGetFileOffset mirrors stb_vorbis_get_file_offset.
+
+func StbVorbisGetFrameFloat(f *StbVorbis, channels *int, output *[][]float32) int
+    StbVorbisGetFrameFloat mirrors stb_vorbis_get_frame_float. *output receives
+    a view of f.outputs (one []float32 per channel, resliced at `left`),
+    the Go rendering of the C's float** into channel_buffers.
+
+func StbVorbisGetFrameShort(f *StbVorbis, num_c int, buffer [][]int16, num_samples int) int
+    StbVorbisGetFrameShort mirrors stb_vorbis_get_frame_short.
+
+func StbVorbisGetFrameShortInterleaved(f *StbVorbis, num_c int, buffer []int16, num_shorts int) int
+    StbVorbisGetFrameShortInterleaved mirrors
+    stb_vorbis_get_frame_short_interleaved.
+
+func StbVorbisGetSampleOffset(f *StbVorbis) int
+    StbVorbisGetSampleOffset mirrors stb_vorbis_get_sample_offset.
+
+func StbVorbisGetSamplesFloat(f *StbVorbis, channels int, buffer [][]float32, num_samples int) int
+    StbVorbisGetSamplesFloat mirrors stb_vorbis_get_samples_float.
+
+func StbVorbisGetSamplesFloatInterleaved(f *StbVorbis, channels int, buffer []float32, num_floats int) int
+    StbVorbisGetSamplesFloatInterleaved mirrors
+    stb_vorbis_get_samples_float_interleaved.
+
+func StbVorbisGetSamplesShort(f *StbVorbis, channels int, buffer [][]int16, length int) int
+    StbVorbisGetSamplesShort mirrors stb_vorbis_get_samples_short.
+
+func StbVorbisGetSamplesShortInterleaved(f *StbVorbis, channels int, buffer []int16, num_shorts int) int
+    StbVorbisGetSamplesShortInterleaved mirrors
+    stb_vorbis_get_samples_short_interleaved.
+
+func StbVorbisSeek(f *StbVorbis, sample_number uint32) int
+    StbVorbisSeek mirrors stb_vorbis_seek.
+
+func StbVorbisSeekFrame(f *StbVorbis, sample_number uint32) int
+    StbVorbisSeekFrame mirrors stb_vorbis_seek_frame.
+
+func StbVorbisSeekStart(f *StbVorbis) int
+    StbVorbisSeekStart mirrors stb_vorbis_seek_start (equivalent to
+    stb_vorbis_seek(f,0)).
+
+func StbVorbisStreamLengthInSamples(f *StbVorbis) uint32
+    StbVorbisStreamLengthInSamples mirrors stb_vorbis_stream_length_in_samples.
+
+func StbVorbisStreamLengthInSeconds(f *StbVorbis) float32
+    StbVorbisStreamLengthInSeconds mirrors stb_vorbis_stream_length_in_seconds.
+
+
+TYPES
+
+type CRCscan struct {
+	// Has unexported fields.
+}
+    CRCscan mirrors the C CRCscan struct (push mode page scanning).
+
+type Codebook struct {
+	// Has unexported fields.
+}
+    Codebook mirrors the C Codebook struct. codetype is float.
+
+type DrWav struct {
+	// Has unexported fields.
+}
+    DrWav mirrors the drwav struct, field for field in the same order.
+
+func (pWav *DrWav) Channels() uint16
+    Channels mirrors reading drwav.channels.
+
+func (pWav *DrWav) SampleRate() uint32
+    SampleRate mirrors reading drwav.sampleRate.
+
+func (pWav *DrWav) TotalPCMFrameCount() uint64
+    TotalPCMFrameCount mirrors reading drwav.totalPCMFrameCount.
+
+type Drflac struct {
+
+	// The sample rate. Will be set to something like 44100.
+	SampleRate uint32
+	// The number of channels (1-8), from the STREAMINFO block.
+	Channels uint8
+	// The bits per sample. Will be set to something like 16, 24, etc.
+	BitsPerSample uint8
+	// The maximum block size, in samples per channel.
+	MaxBlockSizeInPCMFrames uint16
+	// The total number of PCM frames making up the stream (0 = unknown).
+	TotalPCMFrameCount uint64
+
+	// The container type (native or Ogg).
+	Container DrflacContainer
+
+	// The number of seekpoints in the seektable.
+	SeekpointCount uint32
+
+	// Information about the frame the decoder is currently sitting on.
+	CurrentFLACFrame DrflacFrame
+
+	// The index of the PCM frame the decoder is currently sitting on.
+	CurrentPCMFrame uint64
+
+	// The position of the first FLAC frame in the stream (seeking only).
+	FirstFLACFramePosInBytes uint64
+
+	// Has unexported fields.
+}
+    Drflac mirrors drflac.
+
+func DrflacOpen(onRead DrflacReadProc, onSeek DrflacSeekProc, pUserData any) *Drflac
+    DrflacOpen mirrors drflac_open (allocation callbacks dropped).
+
+func DrflacOpenMemory(data []byte) *Drflac
+    DrflacOpenMemory mirrors drflac_open_memory.
+
+func DrflacOpenMemoryWithMetadata(data []byte, onMeta DrflacMetaProc, pUserData any) *Drflac
+    DrflacOpenMemoryWithMetadata mirrors drflac_open_memory_with_metadata.
+
+func DrflacOpenRelaxed(onRead DrflacReadProc, onSeek DrflacSeekProc, container DrflacContainer, pUserData any) *Drflac
+    DrflacOpenRelaxed mirrors drflac_open_relaxed.
+
+func DrflacOpenWithMetadata(onRead DrflacReadProc, onSeek DrflacSeekProc, onMeta DrflacMetaProc, pUserData any) *Drflac
+    DrflacOpenWithMetadata mirrors drflac_open_with_metadata.
+
+func DrflacOpenWithMetadataRelaxed(onRead DrflacReadProc, onSeek DrflacSeekProc, onMeta DrflacMetaProc, container DrflacContainer, pUserData any) *Drflac
+    DrflacOpenWithMetadataRelaxed mirrors drflac_open_with_metadata_relaxed.
+
+type DrflacBs struct {
+	// Has unexported fields.
+}
+    DrflacBs mirrors drflac_bs (64-bit cache configuration). The L2 cache is
+    kept as raw bytes: the C reads client bytes directly into the cache-line
+    array and big-endian-decodes each line on load, which is exactly a
+    big-endian load per 8-byte line here.
+
+type DrflacContainer int
+
+type DrflacCuesheetTrack struct {
+	Offset       uint64
+	TrackNumber  uint8
+	ISRC         [12]byte
+	IsAudio      bool
+	PreEmphasis  bool
+	IndexCount   uint8
+	PIndexPoints []DrflacCuesheetTrackIndex
+}
+    DrflacCuesheetTrack mirrors drflac_cuesheet_track.
+
+type DrflacCuesheetTrackIndex struct {
+	Offset uint64
+	Index  uint8
+}
+    DrflacCuesheetTrackIndex mirrors drflac_cuesheet_track_index (#pragma
+    pack(4): 8 + 1 + 3 = 12 bytes on the wire).
+
+type DrflacCuesheetTrackIterator struct {
+	CountRemaining uint32
+	// Has unexported fields.
+}
+    DrflacCuesheetTrackIterator mirrors drflac_cuesheet_track_iterator.
+
+type DrflacFrame struct {
+	// The header.
+	Header DrflacFrameHeader
+	// The number of PCM frames left to be read in this FLAC frame.
+	PcmFramesRemaining uint32
+	// The list of sub-frames within the frame (one per channel, max 8).
+	Subframes [8]DrflacSubframe
+}
+    DrflacFrame mirrors drflac_frame.
+
+type DrflacFrameHeader struct {
+	// If the stream uses variable block sizes, this is the index of the first
+	// PCM frame. If fixed block sizes are used, always 0.
+	PcmFrameNumber uint64
+	// If the stream uses fixed block sizes, this is the frame number. If
+	// variable block sizes are used, always 0.
+	FlacFrameNumber uint32
+	// The sample rate of this frame.
+	SampleRate uint32
+	// The number of PCM frames in each sub-frame within this frame.
+	BlockSizeInPCMFrames uint16
+	// The channel assignment of this frame.
+	ChannelAssignment uint8
+	// The number of bits per sample within this frame.
+	BitsPerSample uint8
+	// The frame's CRC.
+	Crc8 uint8
+}
+    DrflacFrameHeader mirrors drflac_frame_header.
+
+type DrflacMetaProc func(pUserData any, pMetadata *DrflacMetadata)
+    DrflacMetaProc mirrors drflac_meta_proc.
+
+type DrflacMetadata struct {
+	// The metadata type. Use this to know how to interpret Data.
+	Type uint32
+	// The raw block (nil for STREAMINFO and when no block data was read).
+	PRawData []byte
+	// The size in bytes of the block and PRawData if non-nil.
+	RawDataSize uint32
+
+	Streaminfo    DrflacStreaminfo
+	Application   DrflacMetadataApplication
+	Seektable     DrflacMetadataSeektable
+	VorbisComment DrflacMetadataVorbisComment
+	Cuesheet      DrflacMetadataCuesheet
+	Picture       DrflacMetadataPicture
+}
+    DrflacMetadata mirrors drflac_metadata. The C anonymous union becomes a flat
+    struct of named variants; pointers into the raw block become sub-slices of
+    PRawData.
+
+type DrflacMetadataApplication struct {
+	Id       uint32
+	PData    []byte
+	DataSize uint32
+}
+
+type DrflacMetadataCuesheet struct {
+	Catalog           [128]byte
+	LeadInSampleCount uint64
+	IsCD              bool
+	TrackCount        uint8
+	PTrackData        []byte
+}
+
+type DrflacMetadataPicture struct {
+	Type              uint32
+	MimeLength        uint32
+	Mime              []byte
+	DescriptionLength uint32
+	Description       []byte
+	Width             uint32
+	Height            uint32
+	ColorDepth        uint32
+	IndexColorCount   uint32
+	PictureDataSize   uint32
+	PPictureData      []byte
+}
+
+type DrflacMetadataSeektable struct {
+	SeekpointCount uint32
+	PSeekpoints    []DrflacSeekpoint
+}
+
+type DrflacMetadataVorbisComment struct {
+	VendorLength uint32
+	Vendor       []byte
+	CommentCount uint32
+	PComments    []byte
+}
+
+type DrflacReadProc func(pUserData any, pBufferOut []byte) int
+    DrflacReadProc mirrors drflac_read_proc: returns the number of bytes
+    actually read (less than len(pBufferOut) indicates end of stream).
+
+type DrflacResult = int32
+    Result codes.
+
+const (
+	DRFLAC_SUCCESS       DrflacResult = 0
+	DRFLAC_ERROR         DrflacResult = -1
+	DRFLAC_INVALID_ARGS  DrflacResult = -2
+	DRFLAC_END_OF_STREAM DrflacResult = -128
+	DRFLAC_CRC_MISMATCH  DrflacResult = -129
+)
+type DrflacSeekOrigin int
+
+type DrflacSeekProc func(pUserData any, offset int, origin DrflacSeekOrigin) bool
+    DrflacSeekProc mirrors drflac_seek_proc. The offset is never negative in
+    practice but is signed exactly as in C.
+
+type DrflacSeekpoint struct {
+	FirstPCMFrame   uint64
+	FlacFrameOffset uint64 // The offset from the first byte of the header of the first frame.
+	PcmFrameCount   uint16
+}
+    DrflacSeekpoint mirrors drflac_seekpoint (#pragma pack(2): 8+8+2 = 18 bytes
+    on the wire).
+
+type DrflacStreaminfo struct {
+	MinBlockSizeInPCMFrames uint16
+	MaxBlockSizeInPCMFrames uint16
+	MinFrameSizeInPCMFrames uint32
+	MaxFrameSizeInPCMFrames uint32
+	SampleRate              uint32
+	Channels                uint8
+	BitsPerSample           uint8
+	TotalPCMFrameCount      uint64
+	Md5                     [16]byte
+}
+    DrflacStreaminfo mirrors drflac_streaminfo.
+
+type DrflacSubframe struct {
+	// The type of the subframe: SUBFRAME_CONSTANT, SUBFRAME_VERBATIM,
+	// SUBFRAME_FIXED or SUBFRAME_LPC.
+	SubframeType uint8
+	// The number of wasted bits per sample as specified by the sub-frame
+	// header.
+	WastedBitsPerSample uint8
+	// The order to use for the prediction stage for SUBFRAME_FIXED and
+	// SUBFRAME_LPC.
+	LpcOrder uint8
+	// The buffer containing the decoded samples in the subframe. In the C
+	// this is a pointer into drflac::pDecodedSamples; here it is the
+	// corresponding sub-slice.
+	PSamplesS32 []int32
+}
+    DrflacSubframe mirrors drflac_subframe.
+
+type DrflacVorbisCommentIterator struct {
+	CountRemaining uint32
+	// Has unexported fields.
+}
+    DrflacVorbisCommentIterator mirrors drflac_vorbis_comment_iterator.
+
+type Drmp3 struct {
+	// Has unexported fields.
+}
+    Drmp3 mirrors the drmp3 struct, field for field in the same order.
+    allocationCallbacks is dropped (GC). pcmFrames is the DR_MP3_FLOAT_OUTPUT
+    view of the C's uint8[sizeof(float)*DRMP3_MAX_SAMPLES_PER_FRAME].
+
+func (pMP3 *Drmp3) Channels() uint32
+    Channels mirrors reading drmp3.channels.
+
+func (pMP3 *Drmp3) SampleRate() uint32
+    SampleRate mirrors reading drmp3.sampleRate.
+
+type Drmp3Config struct {
+	// Has unexported fields.
+}
+    Drmp3Config mirrors drmp3_config.
+
+type Drmp3ReadProc func(pUserData any, pBufferOut []byte) int
+    Drmp3ReadProc mirrors drmp3_read_proc: returns the number of bytes actually
+    read (less than len(pBufferOut) indicates end of stream).
+
+type Drmp3SeekOrigin int
+
+type Drmp3SeekPoint struct {
+	// Has unexported fields.
+}
+    Drmp3SeekPoint mirrors drmp3_seek_point.
+
+type Drmp3SeekProc func(pUserData any, offset int, origin Drmp3SeekOrigin) bool
+    Drmp3SeekProc mirrors drmp3_seek_proc.
+
+type Drmp3Src struct {
+	// Has unexported fields.
+}
+    Drmp3Src mirrors drmp3_src. The C's algo union has a single linear member;
+    the port flattens it.
+
+type Drmp3SrcAlgorithm int
+
+type Drmp3SrcCache struct {
+	// Has unexported fields.
+}
+    Drmp3SrcCache mirrors drmp3_src_cache.
+
+type Drmp3SrcConfig struct {
+	// Has unexported fields.
+}
+    Drmp3SrcConfig mirrors drmp3_src_config.
+
+type Drmp3SrcReadProc func(pSRC *Drmp3Src, frameCount uint64, pFramesOut []float32, pUserData any) uint64
+    Drmp3SrcReadProc mirrors drmp3_src_read_proc. With DR_MP3_FLOAT_OUTPUT the
+    C's void* pFramesOut is a float buffer.
+
+type Drmp3dec struct {
+	// Has unexported fields.
+}
+    Drmp3dec mirrors the low-level drmp3dec struct, field for field.
+
+type Drmp3decFrameInfo struct {
+	FrameBytes  int
+	Channels    int
+	Hz          int
+	Layer       int
+	BitrateKbps int
+}
+    Drmp3decFrameInfo mirrors drmp3dec_frame_info.
+
+type DrwavChunkHeader struct {
+	// Id holds id.fourcc[0..3] (RIFF) or id.guid[0..15] (W64).
+	Id [16]byte
+	// The size in bytes of the chunk.
+	SizeInBytes uint64
+	// RIFF = 2 byte alignment. W64 = 8 byte alignment.
+	PaddingSize uint32
+}
+    DrwavChunkHeader mirrors drwav_chunk_header. The C fourcc/guid union is a
+    16-byte array; RIFF users treat the first 4 bytes as the fourcc.
+
+type DrwavChunkProc func(pChunkUserData any, onRead DrwavReadProc, onSeek DrwavSeekProc, pReadSeekUserData any, pChunkHeader *DrwavChunkHeader) uint64
+    DrwavChunkProc mirrors drwav_chunk_proc: returns the number of bytes read
+    plus seeked (0 to skip the chunk).
+
+type DrwavContainer int
+
+type DrwavDataFormat struct {
+	Container     DrwavContainer // drwav_container_riff or drwav_container_w64
+	Format        uint32         // DR_WAVE_FORMAT_*
+	Channels      uint32
+	SampleRate    uint32
+	BitsPerSample uint32
+}
+    DrwavDataFormat mirrors drwav_data_format.
+
+type DrwavFmt struct {
+	FormatTag          uint16
+	Channels           uint16
+	SampleRate         uint32
+	AvgBytesPerSec     uint32
+	BlockAlign         uint16
+	BitsPerSample      uint16
+	ExtendedSize       uint16
+	ValidBitsPerSample uint16
+	ChannelMask        uint32
+	SubFormat          [16]byte
+}
+    DrwavFmt mirrors drwav_fmt.
+
+type DrwavReadProc func(pUserData any, pBufferOut []byte) int
+    DrwavReadProc mirrors drwav_read_proc: returns the number of bytes actually
+    read (less than len(pBufferOut) indicates end of stream).
+
+type DrwavResult = int32
+
+const (
+	DRWAV_SUCCESS           DrwavResult = 0
+	DRWAV_ERROR             DrwavResult = -1
+	DRWAV_INVALID_ARGS      DrwavResult = -2
+	DRWAV_INVALID_OPERATION DrwavResult = -3
+	DRWAV_INVALID_FILE      DrwavResult = -100
+	DRWAV_EOF               DrwavResult = -101
+)
+func DrwavUninit(pWav *DrWav) DrwavResult
+    DrwavUninit mirrors drwav_uninit. The write-mode finalization is kept 1:1;
+    the stdio fclose is replaced by closing the File owned by DrwavInitFile,
+    if it has a Close method.
+
+type DrwavSeekOrigin int
+
+type DrwavSeekProc func(pUserData any, offset int, origin DrwavSeekOrigin) bool
+    DrwavSeekProc mirrors drwav_seek_proc. The offset is never negative in
+    practice but is signed exactly as in C.
+
+type DrwavSmpl struct {
+	Manufacturer      uint32
+	Product           uint32
+	SamplePeriod      uint32
+	MidiUnityNotes    uint32
+	MidiPitchFraction uint32
+	SmpteFormat       uint32
+	SmpteOffset       uint32
+	NumSampleLoops    uint32
+	SamplerData       uint32
+	Loops             [DRWAV_MAX_SMPL_LOOPS]DrwavSmplLoop
+}
+    DrwavSmpl mirrors drwav_smpl.
+
+type DrwavSmplLoop struct {
+	CuePointId uint32
+	Type       uint32
+	Start      uint32
+	End        uint32
+	Fraction   uint32
+	PlayCount  uint32
+}
+    DrwavSmplLoop mirrors drwav_smpl_loop.
+
+type DrwavWriteProc func(pUserData any, pData []byte) int
+    DrwavWriteProc mirrors drwav_write_proc: returns the number of bytes
+    actually written.
+
+type File interface {
+	Eof() int
+	Read(aDst []byte) uint32
+	Length() uint32
+	Seek(aOffset int)
+	Pos() uint32
+	GetFilePtr() *os.File
+	GetMemPtr() []byte
+}
+    File is the decoders-local stand-in for the SoLoud::File abstract class
+    (soloud_file.h). Go interfaces are structural, so *soloud.DiskFile and
+    *soloud.MemoryFile satisfy it without an import (which would cycle — package
+    soloud imports this package from Phase 7).
+
+type Floor struct {
+	// Has unexported fields.
+}
+    Floor mirrors the C Floor union (both members kept; floor 0 is rejected at
+    setup with VORBIS_feature_not_supported, exactly as the C does after reading
+    its values).
+
+type Floor0 struct {
+	// Has unexported fields.
+}
+    Floor0 mirrors the C Floor0 struct.
+
+type Floor1 struct {
+	Xlist [31*8 + 2]uint16 // varies
+
+	// Has unexported fields.
+}
+    Floor1 mirrors the C Floor1 struct.
+
+type Mapping struct {
+	// Has unexported fields.
+}
+    Mapping mirrors the C Mapping struct. The C member `chan` is `chan_` in Go
+    (`chan` is a keyword).
+
+type MappingChannel struct {
+	// Has unexported fields.
+}
+    MappingChannel mirrors the C MappingChannel struct.
+
+type Mode struct {
+	// Has unexported fields.
+}
+    Mode mirrors the C Mode struct.
+
+type ProbedPage struct {
+	// Has unexported fields.
+}
+    ProbedPage mirrors the C ProbedPage struct.
+
+type Residue struct {
+	// Has unexported fields.
+}
+    Residue mirrors the C Residue struct.
+
+type STBVorbisError int
+    STBVorbisError mirrors enum STBVorbisError.
+
+const (
+	VORBIS__no_error                        STBVorbisError = 0
+	VORBIS_need_more_data                   STBVorbisError = 1  // not a real error
+	VORBIS_invalid_api_mixing               STBVorbisError = 2  // can't mix API modes
+	VORBIS_outofmem                         STBVorbisError = 3  // not enough memory
+	VORBIS_feature_not_supported            STBVorbisError = 4  // uses floor 0
+	VORBIS_too_many_channels                STBVorbisError = 5  // STB_VORBIS_MAX_CHANNELS is too small
+	VORBIS_file_open_failure                STBVorbisError = 6  // fopen() failed
+	VORBIS_seek_without_length              STBVorbisError = 7  // can't seek in unknown-length file
+	VORBIS_unexpected_eof                   STBVorbisError = 10 // file is truncated?
+	VORBIS_seek_invalid                     STBVorbisError = 11 // seek past EOF
+	VORBIS_invalid_setup                    STBVorbisError = 20
+	VORBIS_invalid_stream                   STBVorbisError = 21
+	VORBIS_missing_capture_pattern          STBVorbisError = 30
+	VORBIS_invalid_stream_structure_version STBVorbisError = 31
+	VORBIS_continued_packet_flag_invalid    STBVorbisError = 32
+	VORBIS_incorrect_stream_serial_number   STBVorbisError = 33
+	VORBIS_invalid_first_page               STBVorbisError = 34
+	VORBIS_bad_packet_type                  STBVorbisError = 35
+	VORBIS_cant_find_last_page              STBVorbisError = 36
+	VORBIS_seek_failed                      STBVorbisError = 37
+	VORBIS_ogg_skeleton_not_supported       STBVorbisError = 38
+)
+type StbVorbis struct {
+
+	// per-blocksize precomputed data (twiddle factors)
+	A [2][]float32
+	B [2][]float32
+	C [2][]float32
+
+	// Has unexported fields.
+}
+    StbVorbis mirrors struct stb_vorbis field-for-field. The C's
+    stream/stream_start/stream_end pointers are int indices into streamBuf.
+
+func StbVorbisOpenFile(file File, close_on_free bool, error_ *int) *StbVorbis
+    StbVorbisOpenFile mirrors stb_vorbis_open_file. The C computes the length
+    via fseek(END)/ftell; under the filehack SEEK_END is Length()+idx.
+
+func StbVorbisOpenFileSection(file File, close_on_free bool, error_ *int, length uint32) *StbVorbis
+    StbVorbisOpenFileSection mirrors stb_vorbis_open_file_section.
+
+func StbVorbisOpenMemory(data []byte, error_ *int) *StbVorbis
+    StbVorbisOpenMemory mirrors stb_vorbis_open_memory (the alloc_buffer
+    parameter is dropped with the pool).
+
+func StbVorbisOpenPushdata(
+	data []byte,
+	data_used *int,
+	error_ *int,
+) *StbVorbis
+    StbVorbisOpenPushdata mirrors stb_vorbis_open_pushdata. (The C's stack-p
+    then *f = p dance collapses into using the single heap struct; the C's
+    failure path leaks the decoder — moot under GC.)
+
+type StbVorbisComment struct {
+	Vendor            string
+	CommentListLength int
+	CommentList       []string
+}
+    StbVorbisComment mirrors stb_vorbis_comment.
+
+func StbVorbisGetComment(f *StbVorbis) StbVorbisComment
+    StbVorbisGetComment mirrors stb_vorbis_get_comment.
+
+type StbVorbisInfo struct {
+	SampleRate              uint32
+	Channels                int
+	SetupMemoryRequired     uint32
+	SetupTempMemoryRequired uint32
+	TempMemoryRequired      uint32
+	MaxFrameSize            int
+}
+    StbVorbisInfo mirrors stb_vorbis_info.
+
+func StbVorbisGetInfo(f *StbVorbis) StbVorbisInfo
+    StbVorbisGetInfo mirrors stb_vorbis_get_info.
+

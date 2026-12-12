@@ -1,0 +1,75 @@
+package paint // import "kaijuengine.com/engine/ui/paint"
+
+Package paint compiles CSS effects into alpha-preserving images for GPU upload.
+
+FUNCTIONS
+
+func DecodeCSSImage(source string) (result *image.NRGBA, err error)
+    DecodeCSSImage handles local inline PNG and the bounded NES pixel-SVG
+    subset. No network/file resolution or query unescaping (which corrupts
+    literal '+').
+
+func DecodeInlineSVG(source string) (*image.NRGBA, error)
+    DecodeInlineSVG decodes a document SVG root using the supported pixel-path
+    subset.
+
+func RasterBorderImage(b BorderImage, width, height float32, border matrix.Vec4) (*image.NRGBA, error)
+func RasterGradients(width, height int, layers []GradientLayer) (*image.NRGBA, error)
+    RasterGradients tiles each CSS image in its own coordinate system. A CSS
+    linear-gradient runs through the center and both perpendicular corner lines.
+
+func RasterShadows(shadows []Shadow, width, height float32, border matrix.Vec4, inset bool) (*image.NRGBA, error)
+    RasterShadows paints back-to-front. Bounds are CSS box-local coordinates,
+    Y down. The border interior excludes outer ink even for transparent owners.
+    This rectangular zero-blur path intentionally does not approximate blur.
+
+
+TYPES
+
+type BorderImage struct {
+	Source               *image.NRGBA
+	Slice, Width, Outset [4]Metric
+	Fill                 bool
+	Repeat               [2]string
+}
+
+func DefaultBorderImage() BorderImage
+
+type EffectCache struct {
+	// Has unexported fields.
+}
+    EffectCache stores immutable CPU rasters, independent of GPU lifetimes.
+    Eviction only drops a CPU reference; returned images and in-flight GPU
+    textures remain alive. Zero configuration uses a 32MiB/4096-entry LRU bound.
+
+func (c *EffectCache) Shadows(s []Shadow, w, h float32, b matrix.Vec4, inset bool) (*image.NRGBA, error)
+
+type Gradient struct {
+	Degrees float64
+	Stops   []GradientStop
+}
+
+type GradientLayer struct {
+	Gradient
+	Width, Height, X, Y float64
+}
+
+type GradientStop struct {
+	At    float64
+	Color matrix.Color
+}
+
+type Metric struct {
+	Value float32
+	Unit  string
+}
+    Metric distinguishes numeric border factors, source/destination percentages,
+    pixel lengths, and auto. Sides are CSS top/right/bottom/left order.
+
+type Shadow struct {
+	CurrentColor bool
+	X, Y, Spread float32
+	Color        matrix.Color
+	Inset        bool
+}
+

@@ -1,0 +1,135 @@
+package audio // import "kaijuengine.com/platform/audio"
+
+
+CONSTANTS
+
+const InvalidVoiceHandle = VoiceHandle(0)
+    InvalidVoiceHandle is the sentinel VoiceHandle that is never returned by a
+    successful play.
+
+
+TYPES
+
+type Audio struct {
+	// Has unexported fields.
+}
+    Audio owns the clip caches and playback controls. Use its methods on the
+    owning game or editor thread. Device mixing runs on a separate thread.
+
+func New() (*Audio, error)
+    New opens the preferred device or a real-time silent mixer.
+
+func NewCapture(sampleRate, channels int) (*Audio, error)
+    NewCapture creates a device-free mixer. Only PullMix advances its voices.
+    Supported channel counts are 1, 2, 4, 6 and 8.
+
+func (a *Audio) BackendName() string
+    BackendName reports the platform backend's name (diagnostics: a silent
+    NoSound fallback looks identical to a muted system from the game code).
+
+func (a *Audio) Close()
+    Close stops the mixer and releases the output device. Call it on the audio
+    owner thread after playback has finished. Repeated calls are harmless.
+
+func (a *Audio) IsMusicMuted() bool
+
+func (a *Audio) IsSoundMuted() bool
+
+func (a *Audio) IsValidVoiceHandle(handle VoiceHandle) bool
+
+func (a *Audio) LoadMusic(adb assets.Database, key string) (*AudioClip, error)
+
+func (a *Audio) LoadSound(adb assets.Database, key string) (*AudioClip, error)
+
+func (a *Audio) Move3D(h VoiceHandle, pos matrix.Vec3, inner, outer, gain float32)
+
+func (a *Audio) MusicById(id string) (*AudioClip, bool)
+
+func (a *Audio) MusicVolume() float32
+
+func (a *Audio) MuteMusic()
+
+func (a *Audio) MuteSounds()
+
+func (a *Audio) Play(clip *AudioClip) VoiceHandle
+
+func (a *Audio) Play3D(clip *AudioClip, position matrix.Vec3, inner, outer, gain float32, loop bool) VoiceHandle
+
+func (a *Audio) PlayMusic(key string) (*AudioClip, VoiceHandle)
+
+func (a *Audio) PlayMusicVoice(clip *AudioClip, gain float32) VoiceHandle
+    PlayMusicVoice starts a looping music layer at its own relative gain.
+    Music volume changes preserve the balance of a crossfade in progress.
+
+func (a *Audio) PlaySound(key string) (*AudioClip, VoiceHandle)
+
+func (a *Audio) PlaySoundWithGain(key string, gain float32) VoiceHandle
+    PlaySoundWithGain starts a cached one-shot at a level relative to the SFX
+    slider. Set the initial voice level before playback to avoid a loud attack.
+
+func (a *Audio) PlaybackPosition(h VoiceHandle) float64
+
+func (a *Audio) PullMix(samples int) ([]int16, bool)
+    PullMix renders samples frames of the current mix and returns them as
+    interleaved 16-bit samples (samples*channels values). It only works on a
+    capture Audio (NewCapture); a device-backed system has no manual mix (the
+    device thread owns it) and returns false.
+
+func (a *Audio) RenameClip(from, to string)
+    RenameClip retains playback state while changing a project asset key.
+
+func (a *Audio) Seek(handle VoiceHandle, seconds float64) bool
+    Seek returns true when a live voice successfully seeks to seconds.
+
+func (a *Audio) SetListener(position, forward, up matrix.Vec3)
+
+func (a *Audio) SetLooping(handle VoiceHandle, looping bool)
+
+func (a *Audio) SetMusicVoiceGain(h VoiceHandle, gain float32)
+
+func (a *Audio) SetMusicVolume(volume float32)
+
+func (a *Audio) SetPitch(handle VoiceHandle, speed float32)
+    SetPitch changes a voice's playback speed relative to its natural rate (1 =
+    normal). Invalid handles are ignored.
+
+func (a *Audio) SetSoundVolume(volume float32)
+
+func (a *Audio) SoundById(id string) (*AudioClip, bool)
+
+func (a *Audio) SoundVolume() float32
+
+func (a *Audio) Stop(handle VoiceHandle)
+
+func (a *Audio) StopSource(clip *AudioClip)
+
+func (a *Audio) StreamTime(handle VoiceHandle) float64
+    StreamTime reports how much of the voice has actually rendered in seconds
+    (diagnostics: a dead device thread leaves it at 0 while the voice handle
+    still reports valid).
+
+func (a *Audio) UnloadClip(clip *AudioClip)
+
+func (a *Audio) UnmuteMusic()
+
+func (a *Audio) UnmuteSounds()
+
+func (a *Audio) Update3D()
+
+type AudioClip struct {
+	// Has unexported fields.
+}
+    AudioClip is a loaded music or sound clip. The platform-specific decoded
+    audio lives in platform; playback state that the common audio owns lives
+    here.
+
+func (c *AudioClip) Length() float64
+
+type SoloudHandle = *soloud.Soloud
+
+type SoloudWav = *soloud.Wav
+
+type VoiceHandle = uint32
+    VoiceHandle uniquely identifies a voice (an active playback of an AudioClip)
+    on the current platform.
+

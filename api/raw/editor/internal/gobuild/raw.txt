@@ -1,0 +1,10 @@
+package gobuild // import "kaijuengine.com/editor/internal/gobuild"
+
+Package gobuild configures desktop Go commands launched by the editor.
+
+FUNCTIONS
+
+func Command(args ...string) *exec.Cmd
+    Command keeps an explicit CGO_ENABLED=1 for games or plugins that need it.
+    An installed compiler or a machine-wide Go default should not opt users in.
+

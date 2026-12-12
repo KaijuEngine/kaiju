@@ -1,0 +1,553 @@
+package content_database // import "kaijuengine.com/editor/project/project_database/content_database"
+
+
+CONSTANTS
+
+const ManifestName = ".kaiju.json"
+
+VARIABLES
+
+var (
+	// ContentCategories is a list of categories that the file system currently
+	// operates on. This is exported so that other parts of the editor can use
+	// it for filtering or generating menus and options.
+	ContentCategories = []ContentCategory{}
+
+	// ImportableTypes is a list of content types that the file system currently
+	// imports. This is exported so that other parts of the editor can use
+	// it for filtering or generating menus and options.
+	ImportableTypes = []string{}
+)
+var CacheContentNameEqual = errors.New("name already matches new name, nothing to do")
+var DeleteContentMissingIdError = errors.New("id was blank")
+
+FUNCTIONS
+
+func Delete(id string, root *pfs.FileSystem, c *Cache) error
+func ImportRaw(name string, data []byte, cat ContentCategory, root *pfs.FileSystem, c *Cache) []string
+func ManifestPath(dir string) string
+func Stamp(root *pfs.FileSystem) (string, error)
+    Stamp includes companion buffers and manifests. Watchers are only hints;
+    rescanning also works after an atomic save, checkout or directory move.
+
+func WriteConfig(path string, cfg ContentConfig, root *pfs.FileSystem) error
+func WriteManifest(root *pfs.FileSystem, dir string, m Manifest) error
+
+TYPES
+
+type Cache struct {
+	OnBuildFinished events.Event
+	// Has unexported fields.
+}
+    Cache resolves persistent Content IDs in the current project snapshot.
+
+func New() Cache
+    New will return a new instance of the cache database with it's members
+    pre-sized to an arbitrary amount to speed up initial loading
+
+func (c *Cache) AddFolder(root *pfs.FileSystem, src string) ([]string, error)
+    AddFolder preserves the layout required by glTF and its companion files.
+    A directory already inside Content is discovered without copying. For an
+    external drop create an independent folder and never overwrite a source.
+
+func (c *Cache) Build(root *pfs.FileSystem) error
+    Build reconciles the entire tree before publishing a new snapshot. The
+    tracked manifests own identity. Local history can be discarded at any time.
+
+func (c *Cache) CommitGuid(from, to string) error
+    CommitGuid publishes an already completed disk change under one lock.
+
+func (c *Cache) Destination() string
+    New documents and external drops use the selected directory. Files already
+    under Content are always edited in place.
+
+func (c *Cache) Expose(root *pfs.FileSystem, id, name string) error
+
+func (c *Cache) Hashes() map[string]string
+
+func (c *Cache) IndexCachedContent(cc CachedContent)
+
+func (c *Cache) List() []CachedContent
+    List snapshots the current index so a refresh cannot invalidate an iterator.
+
+func (c *Cache) ListByType(typeName string) []CachedContent
+
+func (c *Cache) Read(id string) (CachedContent, error)
+    Read uses the previous snapshot until a scan succeeds.
+
+func (c *Cache) ReadLinked(id string) ([]CachedContent, error)
+    ReadLinked will return all of the linked content for the given id. This will
+    also return the content for the id itself.
+
+func (c *Cache) Relink(root *pfs.FileSystem, missing, replacement string) error
+    Change metadata only. An error cannot remove or overwrite either source.
+
+func (c *Cache) Remove(id string)
+    Remove will delete an entry from the cache (not the config), it is useful
+    when content is being deleted from the project. This will delete the entry
+    from the lookup as well. Deleting from the lookup makes it unstable since
+    removing items from the cache will swap the deleted entry with the last
+    entry and resize the length. This once last item will have the index of the
+    removed entry and it's lookup will be updated.
+
+func (c *Cache) Rename(id, name string, root *pfs.FileSystem) (CachedContent, error)
+
+func (c *Cache) Resolve(key string) (CachedContent, error)
+    Resolve accepts a persistent identity or an exact path relative to Content.
+
+func (c *Cache) Search(query string) []CachedContent
+    Search will filter all content by the given query and return any content
+    that matches the query. Currently the only thing that is matched by this
+    query is the developer-given name of the content. This is an exact match on
+    part or all of the name (case-insensitive), fuzzy search may be introduced
+    later.
+
+func (c *Cache) SearchSources(typeName, src string) []CachedContent
+
+func (c *Cache) SetFolder(dir string) error
+
+func (c *Cache) SetTag(root *pfs.FileSystem, id, tag string, present bool) (bool, error)
+    SetTag edits the source manifest before publishing a change to the cache.
+    A virtual asset has its own ID but no separate file in the manifest.
+
+func (c *Cache) Snapshot() ([]CachedContent, error)
+    Snapshot returns a stable list of entries for project-wide operations.
+
+func (c *Cache) SourcePath(id string) string
+
+func (c *Cache) Suggest(root *pfs.FileSystem, id string) []string
+
+func (c *Cache) TagFilter(tags []string) []CachedContent
+    TagFilter will filter all content to that which matches the given tags.
+    This is an OR comparison so that any content that has at least one of the
+    tags will be selected by the filter.
+
+func (c *Cache) TypeFilter(types []string) []CachedContent
+    TypeFilter will filter all content to that which matches the given types.
+    This is an OR comparison so that any content that has at least one of the
+    types will be selected by the filter.
+
+func (c *Cache) WriteDebugIndex(root *pfs.FileSystem, entryKey, stage string) error
+
+func (c *Cache) WriteDocument(root *pfs.FileSystem, id string, data []byte) error
+
+type CachedContent struct {
+	Path         string // Project-relative source. Never point this at a processed file.
+	Dependencies []string
+	Product      string // Empty for pass-through content.
+	Config       ContentConfig
+	Defaults     FolderDefaults
+	Virtual      bool
+	Missing      bool
+}
+    CachedContent is the content entry in the cache that is returned from
+    lookups and searches.
+
+func SaveDocument(name, id string, data []byte, cat ContentCategory, root *pfs.FileSystem, c *Cache) (CachedContent, error)
+
+func (cc CachedContent) ContentPath() string
+
+func (cc CachedContent) Filter() string
+
+func (cc CachedContent) HasTag(tag string) bool
+
+func (cc CachedContent) Id() string
+
+type CategoryNotFoundError struct {
+	Path string
+	Type string
+}
+
+func (e CategoryNotFoundError) Error() string
+
+type ContentCategory interface {
+	TypeName() string
+
+	// ExtNames will return all of the file extensions that this content
+	// category operates on. Many formats need only return a single string here
+	// like ".html" for a HTML file, but others may have multiple like ".png",
+	// ".jpg", ".jpeg", etc. for the Texture category.
+	ExtNames() []string
+
+	// Import converts a source to one or more runtime products. Discovery
+	// can use compatible files directly without allocating an extra copy.
+	Import(src string, fs *project_file_system.FileSystem) (ProcessedImport, error)
+}
+    ContentCategory is the representation of a single category within the
+    content system for the engine. Different categories are things like
+    "texture", "mesh", "material", etc.
+
+func CategoryFromTypeName(typeName string) (ContentCategory, bool)
+    CategoryFromTypeName is an auxiliary function for getting the category that
+    matches the type supplied. If the content is found, true will be returned,
+    otherwise false.
+
+type ContentConfig struct {
+	ID   string           `json:"id"`
+	Tags klib.Set[string] `json:"tags,omitempty"`
+	Name string           `json:"-"`
+	Type string           `json:"-"`
+
+	LinkedId string `json:"group,omitempty"`
+	Export   string `json:"export,omitempty"`
+	Variant  string `json:"variant,omitempty"`
+	Filter   string `json:"filter,omitempty"`
+
+	// Embedded textures and font variants share this source's manifest entry.
+	VariantTags map[string][]string `json:"variantTags,omitempty"`
+	Mesh        *MeshConfig         `json:"mesh,omitempty"`
+}
+    ContentConfig contains persistent metadata and the display fields derived
+    from the source path. The latter never need to be synchronized on disk.
+
+func (c *ContentConfig) AddTag(tag string) (string, bool)
+    AddTag is an auxiliary function that will try to add the tag to the config.
+    If the config already contains the tag (case insensitive), then it will
+    return false. It will also return false if the tag is invalid. In both pass
+    and failed cases, it will return the cleaned tag value.
+
+func (cfg ContentConfig) MarshalJSON() ([]byte, error)
+    klib.Set iterates a map. Sort tags so saving one file doesn't reshuffle
+    unrelated entries in the same versioned manifest.
+
+func (c *ContentConfig) NameLower() string
+    NameLower is an auxiliary function that simply returns a lowercase version
+    of the Name assigned to the config
+
+func (c *ContentConfig) RemoveTag(tag string) bool
+    RemoveTag will attempt to locate the tag (case insensitive) and remove it.
+    If it finds the tag and removes it, this will return true, otherwise false.
+
+type Css struct{}
+    Css is a ContentCategory represented by a file with a ".css" extension.
+    It is a CSS (cascading style sheet) file as they are known to web browsers.
+    This expects to be a singular text file with the extension ".css" and
+    containing CSS parsable markup.
+
+func (Css) ExtNames() []string
+
+func (Css) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error)
+
+func (Css) TypeName() string
+
+type DuplicateIdError struct {
+	Id string
+}
+
+func (e DuplicateIdError) Error() string
+
+type FolderDefaults struct {
+	Tags   klib.Set[string] `json:"tags,omitempty"`
+	Filter string           `json:"filter,omitempty"`
+}
+
+func (d FolderDefaults) MarshalJSON() ([]byte, error)
+
+type Font struct{}
+    Font is a ContentCategory represented by a file with a ".ttf" extension.
+    This file is expected to be a binary file. When imported, the file will be
+    ran through a program to convert it to a format that is compatible with a
+    MSDF text shader. This file is a composition or character positional data
+    and an image/texture.
+
+func (Font) ExtNames() []string
+
+func (Font) Import(src string, fs *project_file_system.FileSystem) (ProcessedImport, error)
+
+func (Font) TypeName() string
+
+type FontCharsetFilesMissingError struct {
+	Path string
+}
+
+func (e FontCharsetFilesMissingError) Error() string
+
+type Html struct{}
+    Html is a ContentCategory represented by a file with a ".html" extension.
+    It is a HTML (hyper-text markup language) file as they are known to web
+    browsers. This expects to be a singular text file with the extension ".html"
+    and containing HTML parsable markup code.
+
+func (Html) ExtNames() []string
+
+func (Html) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error)
+
+func (Html) TypeName() string
+
+type ImportResult struct {
+	// Id is a globally unique identifier for this imported content
+	Id string
+
+	// Category is the content type category that was used to import this file
+	Category ContentCategory
+
+	// Dependencies lists out the import results for all of the imported
+	// dependencies. An example of this is, when importing a mesh, that file
+	// will also contain references to textures that need to be imported. So,
+	// those textures would be imported and listed in this slice.
+	Dependencies []ImportResult
+	// Has unexported fields.
+}
+    ImportResult contains the result of importing a singular file into the
+    content database. The most important field is the Id field, which holds the
+    new content's GUID.
+
+func Import(path string, root *pfs.FileSystem, c *Cache, group string) ([]ImportResult, error)
+
+func Reimport(id string, root *pfs.FileSystem, c *Cache) (ImportResult, error)
+
+func (r *ImportResult) ContentPath() project_file_system.ContentPath
+    ContentPath will return the project file system path for the matching
+    content file for the target content.
+
+type ImportVariant struct {
+	// Name is the name of the content, typically the file name associated
+	Name string
+
+	// Data contains the binary representation of the content that was imported
+	Data []byte
+}
+    ImportVariant contains information about a variant of the imported content
+
+type Manifest struct {
+	ID       string                   `json:"id"`
+	Defaults FolderDefaults           `json:"defaults,omitzero"`
+	Files    map[string]ContentConfig `json:"files,omitempty"`
+}
+
+func ReadManifest(root *pfs.FileSystem, dir string) (Manifest, error)
+
+type Material struct{}
+    Material is a ContentCategory represented by a file with a ".material"
+    extension. A material is a conglomeration of a specific render pass,
+    a specific shader pipeline, and a set of specific shaders.
+
+func (Material) ExtNames() []string
+
+func (Material) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error)
+
+func (Material) TypeName() string
+
+type Mesh struct{}
+    Mesh is a ContentCategory represented by a file with a ".gltf" or ".glb"
+    extension. This file can contain multiple meshes as well as the textures
+    that are assigned to the meshes. The textures will be imported as
+    dependencies.
+
+func (Mesh) ExtNames() []string
+
+func (Mesh) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error)
+
+func (Mesh) TypeName() string
+
+type MeshConfig struct {
+	Submeshes []MeshSubmeshConfig `json:",omitempty"`
+}
+
+type MeshInvalidTextureError struct {
+	Mesh          string
+	SrcTexture    string
+	BackupTexture string
+}
+
+func (e MeshInvalidTextureError) Error() string
+
+type MeshSubmeshConfig struct {
+	Key      string
+	Name     string
+	Material string      `json:",omitempty"`
+	Missing  bool        `json:",omitempty"`
+	NodeName string      `json:",omitempty"`
+	Position matrix.Vec3 `json:",omitempty"`
+	Rotation matrix.Vec3 `json:",omitempty"`
+	Scale    matrix.Vec3 `json:",omitempty"`
+}
+
+type Music struct{}
+    Music is a ContentCategory represented by a file with a ".mp3" or ".ogg"
+    extension. Music is as it sounds.
+
+func (Music) ExtNames() []string
+
+func (Music) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error)
+
+func (Music) TypeName() string
+
+type NoMeshesInFileError struct {
+	Path string
+}
+
+func (e NoMeshesInFileError) Error() string
+
+type NotInCacheError struct {
+	Id string
+}
+
+func (e NotInCacheError) Error() string
+
+type ParticleSystem struct{}
+    ParticleSystem is a ContentCategory represented by a file with a
+    ".particlesystem" extension. It is a list of emitters that make up a
+    particle system.
+
+func (ParticleSystem) ExtNames() []string
+
+func (ParticleSystem) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error)
+
+func (ParticleSystem) TypeName() string
+
+type ProcessedImport struct {
+	// Dependencies are the other files being imported when importing this file
+	Dependencies []string
+
+	// Variants holds all of the imported variants from this file. An example of
+	// this (in the future) might be different languages when importing a font.
+	Variants []ImportVariant
+
+	// Has unexported fields.
+}
+    ProcessedImport holds all the information related to the single target file
+    that was imported. A single imported file may expand into multiple pieces of
+    content being imported, those are stored in the Variants.
+
+type ReadDuringBuildError struct{}
+
+func (e ReadDuringBuildError) Error() string
+
+type ReimportSourceMissingError struct {
+	Id string
+}
+
+func (e ReimportSourceMissingError) Error() string
+
+type RenderGraph struct{}
+    RenderGraph is a ContentCategory represented by a JSON ".rendergraph" file.
+
+func (RenderGraph) ExtNames() []string
+
+func (RenderGraph) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error)
+
+func (RenderGraph) TypeName() string
+
+type RenderPass struct{}
+    RenderPass is a ContentCategory represented by a file with a ".RenderPass"
+    extension. A RenderPass is a conglomeration of a specific render pass,
+    a specific RenderPass pipeline, and a set of specific RenderPasss.
+
+func (RenderPass) ExtNames() []string
+
+func (RenderPass) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error)
+
+func (RenderPass) TypeName() string
+
+type Shader struct{}
+    Shader is a ContentCategory represented by a file with a ".shader"
+    extension. A Shader is a conglomeration of a specific render pass,
+    a specific shader pipeline, and a set of specific shaders.
+
+func (Shader) ExtNames() []string
+
+func (Shader) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error)
+
+func (Shader) TypeName() string
+
+type ShaderPipeline struct{}
+    ShaderPipeline is a ContentCategory represented by a file with a
+    ".ShaderPipeline" extension. A ShaderPipeline is a conglomeration of a
+    specific render pass, a specific ShaderPipeline pipeline, and a set of
+    specific ShaderPipelines.
+
+func (ShaderPipeline) ExtNames() []string
+
+func (ShaderPipeline) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error)
+
+func (ShaderPipeline) TypeName() string
+
+type Sound struct{}
+    Sound is a ContentCategory represented by a file with a ".wav" extension.
+    Sound is as it sounds.
+
+func (Sound) ExtNames() []string
+
+func (Sound) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error)
+
+func (Sound) TypeName() string
+
+type Spv struct{}
+    Spv is a ContentCategory represented by a file with a ".spv" extension.
+    SPV is a file format for compiled shaders in Vulkan.
+
+func (Spv) ExtNames() []string
+
+func (Spv) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error)
+
+func (Spv) TypeName() string
+
+type Stage struct{}
+    Stage is a ContentCategory represented by a file with a ".stage" extension.
+    This expects to be a singular text file with the extension ".stage" and
+    containing the definitions that make up a Kaiju stage.
+
+func (Stage) ExtNames() []string
+
+func (Stage) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error)
+
+func (Stage) TypeName() string
+
+type TableOfContents struct{}
+    TableOfContents is a ContentCategory represented by a file with a ".toc"
+    extension. It is a collection of content under a single id that uses a
+    human-readableunique string key to locate entries (ids).
+
+func (TableOfContents) ArchiveSerializer(_ content_archive.FileReader, rawData []byte) ([]byte, error)
+
+func (TableOfContents) ExtNames() []string
+
+func (TableOfContents) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error)
+
+func (TableOfContents) TypeName() string
+
+type Template struct{}
+    Template is a ContentCategory represented by a file with a ".template"
+    extension. This expects to be a singular text file with the extension
+    ".template" and containing the definitions that make up a Kaiju Template.
+
+func (Template) ExtNames() []string
+
+func (Template) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error)
+
+func (Template) TypeName() string
+
+type Terrain struct{}
+    Terrain is a ContentCategory represented by a ".terrain" asset. The stored
+    asset keeps JSON metadata with compact 16-bit normalized height data.
+
+func (Terrain) ExtNames() []string
+
+func (Terrain) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error)
+
+func (Terrain) TypeName() string
+
+type Texture struct{}
+    Texture is a ContentCategory represented by a file with a ".png", ".jpg",
+    ".jpeg" or ".webp extension. Textures are as they seem.
+
+func (Texture) ExtNames() []string
+
+func (Texture) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error)
+
+func (Texture) TypeName() string
+
+type Vector struct{}
+    Vector is a ContentCategory represented by a file with a ".svg" extension.
+    It is a vector graphics file, specifically an SVG (scalable vector graphics)
+    document as known to web browsers. This expects to be a singular text file
+    with the extension ".svg" and containing SVG parsable markup. The raw SVG
+    source is stored in the database and can be read as text.
+
+func (Vector) ExtNames() []string
+
+func (Vector) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error)
+
+func (Vector) TypeName() string
+

@@ -1,0 +1,5 @@
+Command smoke plays a tone and synthesized speech and reports device progress.
+Run from the Go module, for example:
+
+    go run ./soloud/cmd/smoke wasapi 2 -strict
+    go run -tags soloud_openal ./soloud/cmd/smoke openal 2 -strict

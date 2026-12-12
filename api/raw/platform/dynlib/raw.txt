@@ -1,0 +1,40 @@
+package dynlib // import "kaijuengine.com/platform/dynlib"
+
+Package dynlib loads process-local native libraries. It supports synchronous
+calls only. A native function must not retain pointers to Go memory.
+
+FUNCTIONS
+
+func Call0(fn uintptr) uintptr
+func Call1(fn, a0 uintptr) uintptr
+func Call10(fn, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9 uintptr) uintptr
+func Call11(fn, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10 uintptr) uintptr
+func Call12(fn, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11 uintptr) uintptr
+func Call2(fn, a0, a1 uintptr) uintptr
+func Call3(fn, a0, a1, a2 uintptr) uintptr
+func Call4(fn, a0, a1, a2, a3 uintptr) uintptr
+func Call5(fn, a0, a1, a2, a3, a4 uintptr) uintptr
+func Call6(fn, a0, a1, a2, a3, a4, a5 uintptr) uintptr
+func Call7(fn, a0, a1, a2, a3, a4, a5, a6 uintptr) uintptr
+func Call8(fn, a0, a1, a2, a3, a4, a5, a6, a7 uintptr) uintptr
+func Call9(fn, a0, a1, a2, a3, a4, a5, a6, a7, a8 uintptr) uintptr
+func CallFloats(fn, first, x, y, z uintptr)
+    CallFloats passes a handle followed by up to three float32 bit patterns.
+    The trampoline mirrors argument slots 1..3 into floating point registers.
+
+func String(p unsafe.Pointer) string
+    String copies a native, NUL-terminated string while its owner is alive.
+
+
+TYPES
+
+type Library uintptr
+
+func Open(names ...string) (Library, error)
+    Open tries names in order. Keep the library open while its procedures are in
+    use.
+
+func (l Library) Close()
+
+func (l Library) Lookup(name string) (uintptr, error)
+
