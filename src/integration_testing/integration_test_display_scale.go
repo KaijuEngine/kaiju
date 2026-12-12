@@ -99,17 +99,20 @@ func testDisplayScale(host *engine.Host) {
 			}
 			// Check rendered ink too. Cached glyphs can be stale even when
 			// computed CSS metrics already report the new font size.
+			// Use the green-channel midpoint between #881e1e and white.
+			// Requiring near-white pixels misses antialiased end glyphs on Mesa 23.
+			const inkThreshold = (0x1e + 0xff) / 2
 			left, right := img.Bounds().Dx(), 0
 			for y := int(60 * scale); y < int(120*scale); y++ {
 				for x := int(60 * scale); x < int(240*scale); x++ {
-					if img.RGBAAt(x, y).G > 200 {
+					if img.RGBAAt(x, y).G > inkThreshold {
 						left = min(left, x)
 						right = max(right, x)
 					}
 				}
 			}
 			if width := float32(right-left+1) / scale; width < 95 || width > 115 {
-				panic(fmt.Sprintf("rendered caption width %g CSS pixels", width))
+				panic(fmt.Sprintf("rendered caption width %g CSS pixels at scale %g, want 95–115", width, scale))
 			}
 			if enters < 1 || clicks != 1 || drags < 1 || scrolls < 1 {
 				panic(fmt.Sprintf("input enter=%d clicks=%d drags=%d scrolls=%d", enters, clicks, drags, scrolls))
