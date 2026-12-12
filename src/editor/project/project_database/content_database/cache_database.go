@@ -209,7 +209,7 @@ func (c *Cache) Build(pfs *project_file_system.FileSystem) error {
 		c.cache = make([]CachedContent, 0, 1024)
 		c.lookup = make(map[string]int, 1024)
 	} else {
-		klib.WipeSlice(c.cache)
+		c.cache = klib.WipeSlice(c.cache)
 		clear(c.lookup)
 	}
 	c.mutex.Unlock()

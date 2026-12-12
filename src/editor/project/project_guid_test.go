@@ -157,6 +157,13 @@ func TestGuidOwnersAndReopen(t *testing.T) {
 			t.Fatal(group, err)
 		}
 	}
+	count := len(p.cacheDatabase.List())
+	if err := p.cacheDatabase.Build(&p.fileSystem); err != nil || len(p.cacheDatabase.List()) != count {
+		t.Fatal("rebuilding left stale entries", err)
+	}
+	if err := p.ChangeContentGuid("next.png", "final"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestGuidStageAndReferences(t *testing.T) {

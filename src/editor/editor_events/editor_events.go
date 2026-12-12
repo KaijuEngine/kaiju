@@ -6,10 +6,16 @@
 
 package editor_events
 
-import "kaijuengine.com/engine/systems/events"
+import (
+	"kaijuengine.com/editor/project"
+	"kaijuengine.com/engine/systems/events"
+)
 
 type EditorEvents struct {
-	// OnContentAdded sends the id of the content that was renamed
+	// OnContentGuidChanged is emitted once after the project commits a new ID.
+	OnContentGuidChanged events.EventWithArg[project.ContentGuidChange]
+
+	// OnContentRenamed sends the id of the content whose display name changed.
 	OnContentRenamed events.EventWithArg[string]
 
 	// OnContentAdded sends list of content ids that have been added

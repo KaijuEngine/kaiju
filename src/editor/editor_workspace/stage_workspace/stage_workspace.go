@@ -12,6 +12,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace_registry"
+	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
@@ -194,6 +195,13 @@ func (w *StageWorkspace) Shutdown() {
 	}
 	w.destroyPanelDocuments()
 	w.CommonShutdown()
+}
+
+func (w *StageWorkspace) ContentGuidChanged(c project.ContentGuidChange) {
+	w.contentUI.tooltip.Hide()
+	w.contentUI.contentLoader.Remap(w.contentDoc, c.From, c.To)
+	w.contentUI.refreshFilterOnContentChange()
+	w.contentUI.deactivateDocumentWhenWorkspaceClosed()
 }
 
 func (w *StageWorkspace) loadLastOpenStage() {

@@ -15,6 +15,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace/vulkan_workspace/shader_designer"
 	"kaijuengine.com/editor/editor_workspace_registry"
+	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/systems/events"
@@ -312,6 +313,12 @@ func (w *VulkanWorkspace) contentAdded(ids []string) {
 		elms[i].InnerLabel().SetText(targets[i].Config.Name)
 	}
 	w.Doc.ApplyStyles()
+}
+
+func (w *VulkanWorkspace) ContentGuidChanged(c project.ContentGuidChange) {
+	if e, ok := w.Doc.GetElementById(c.From); ok {
+		w.Doc.SetElementId(e, c.To)
+	}
 }
 
 func (w *VulkanWorkspace) contentRemoved(ids []string) {

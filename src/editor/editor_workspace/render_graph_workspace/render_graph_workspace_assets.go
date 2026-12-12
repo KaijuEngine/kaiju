@@ -7,11 +7,13 @@
 package render_graph_workspace
 
 import (
+	"errors"
 	"log/slog"
 	"os"
 	"strings"
 
 	"kaijuengine.com/editor/editor_overlay/content_selector"
+	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
@@ -19,6 +21,27 @@ import (
 )
 
 const defaultRenderGraphName = "Untitled Render Graph"
+
+func (w *RenderGraphWorkspace) CheckContentGuidChange(c project.ContentGuidChange) error {
+	g := w.generated
+	if g.ShaderID == c.From || g.MaterialID == c.From || g.VertexSpvID == c.From || g.FragmentSpvID == c.From {
+		return errors.New("the open render graph owns this generated asset")
+	}
+	for _, node := range w.GraphDocument().Nodes {
+		for _, field := range node.Values {
+			if field.Text == c.From || field.Option == c.From {
+				return errors.New("replace the reference in the open render graph and save it first")
+			}
+		}
+	}
+	return nil
+}
+
+func (w *RenderGraphWorkspace) ContentGuidChanged(c project.ContentGuidChange) {
+	if w.currentGraphID == c.From {
+		w.currentGraphID = c.To
+	}
+}
 
 func (w *RenderGraphWorkspace) resetGraphToDefault() {
 	w.graph.clear()

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace_registry"
+	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/ui"
@@ -246,6 +248,19 @@ func (w *UIWorkspace) pullStyles() {
 			if w.Doc.HeadElements[i].Attribute("rel") == "stylesheet" {
 				cssPath := w.Doc.HeadElements[i].Attribute("href")
 				w.styles = append(w.styles, cssPath)
+			}
+		}
+	}
+}
+
+func (w *UIWorkspace) ContentGuidChanged(c project.ContentGuidChange) {
+	if w.html == c.From {
+		w.OpenHtml(c.To)
+	} else if w.html != "" {
+		for _, id := range c.Affected {
+			if w.html == id || slices.Contains(w.styles, id) {
+				w.OpenHtml(w.html)
+				break
 			}
 		}
 	}

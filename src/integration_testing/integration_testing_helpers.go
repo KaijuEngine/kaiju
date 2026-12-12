@@ -85,6 +85,15 @@ func writeScreenshotImage(img image.Image, path string) error {
 	return os.WriteFile(path, buf.Bytes(), os.ModePerm)
 }
 
+// moveToPaintedCenter includes CSS transforms used to center modal dialogs.
+func moveToPaintedCenter(host *engine.Host, el *ui.UI) image.Point {
+	win := host.Window
+	model := el.PaintModel()
+	point := image.Pt(win.Width()/2+int(model[12]), win.Height()/2-int(model[13]))
+	win.Mouse.SetPosition(float32(point.X), float32(point.Y), float32(win.Width()), float32(win.Height()))
+	return point
+}
+
 func elementBoundsPixels(host *engine.Host, bounds image.Rectangle, elmUI *ui.UI) (float32, float32, float32, float32) {
 	pos := elmUI.Entity().Transform.WorldPosition()
 	size := elmUI.Layout().PixelSize()

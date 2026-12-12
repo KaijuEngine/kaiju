@@ -6,7 +6,10 @@
 
 package content_workspace
 
-import "kaijuengine.com/engine"
+import (
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/ui/markup/document"
+)
 
 const DefaultContentLoadBatchSize = 48
 
@@ -51,6 +54,32 @@ func (l *BatchedContentLoader) Enqueue(ids []string) {
 		l.pending = append(l.pending, ids[i])
 	}
 	l.schedule()
+}
+
+// Remap keeps selected tiles and their submeshes alive in both asset browsers.
+func (l *BatchedContentLoader) Remap(doc *document.Document, from, to string) {
+	if _, ok := l.queued[from]; ok {
+		delete(l.queued, from)
+		l.queued[to] = struct{}{}
+		for i, id := range l.pending {
+			if id == from {
+				l.pending[i] = to
+			}
+		}
+	}
+	for _, entry := range doc.GetElementsByGroup("entry") {
+		if entry.Attribute("data-content-id") != from {
+			continue
+		}
+		entry.SetAttribute("data-content-id", to)
+		id := to
+		if key := entry.Attribute("data-mesh-key"); key != "" {
+			entry.SetAttribute("data-parent-id", to)
+			id = contentWorkspaceSubmeshElementId(to, key)
+		}
+		doc.SetElementIdWithoutApplyStyles(entry, id)
+	}
+	doc.ApplyStyles()
 }
 
 func (l *BatchedContentLoader) Stop() {

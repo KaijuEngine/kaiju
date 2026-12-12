@@ -92,6 +92,36 @@ func (m *StageManager) NewStage() {
 func (m *StageManager) IsNew() bool     { return m.stageId == "" }
 func (m *StageManager) StageId() string { return m.stageId }
 
+// VisitContentIDs visits the live values SaveStage uses. Data bindings are
+// rebuilt from the bound instances during save, not from the description.
+func (m *StageManager) VisitContentIDs(visit func(string) string) {
+	apply := func(id *string) {
+		if next := visit(*id); next != *id {
+			*id = next
+		}
+	}
+	apply(&m.stageId)
+	for _, entity := range m.entities {
+		desc := &entity.StageData.Description
+		apply(&desc.Mesh)
+		apply(&desc.TemplateId)
+		apply(&desc.Material)
+		for i := range desc.Textures {
+			apply(&desc.Textures[i])
+		}
+		for _, binding := range entity.dataBindings {
+			for _, field := range binding.Fields {
+				if field.IsContentId() {
+					id := binding.FieldString(field.Idx)
+					if next := visit(id); next != id {
+						binding.SetFieldByName(field.Name, next)
+					}
+				}
+			}
+		}
+	}
+}
+
 func (m *StageManager) Entities() []*StageEntity {
 	return slices.Clone(m.entities)
 }

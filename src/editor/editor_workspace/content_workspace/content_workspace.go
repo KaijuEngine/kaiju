@@ -28,6 +28,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace/render_graph_workspace"
 	"kaijuengine.com/editor/editor_workspace_registry"
+	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/ui/markup/document"
@@ -1318,29 +1319,63 @@ func (w *ContentWorkspace) requestChangeGuid(id string) {
 		slog.Error("requestChangeGuid failed, could not read id in cache", "id", id, "error", err)
 		return
 	}
+	ext := filepath.Ext(id)
+	description := fmt.Sprintf("Change the ID for %s", cc.Config.Name)
+	if ext != "" {
+		description += fmt.Sprintf(" (extension %s will be preserved)", ext)
+	}
 	w.editor.BlurInterface()
-	input_prompt.Show(w.Host, input_prompt.Config{
+	_, err = input_prompt.Show(w.Host, input_prompt.Config{
 		Title:       "Change GUID",
-		Description: fmt.Sprintf("Changing the GUID for %s (%s)", cc.Config.Name, cc.Id()),
-		Placeholder: "Guid...",
-		Value:       id,
+		Description: description,
+		Placeholder: "New ID",
+		Value:       strings.TrimSuffix(id, ext),
 		ConfirmText: "Change",
 		CancelText:  "Cancel",
 		OnCancel:    w.editor.FocusInterface,
 		OnConfirm: func(s string) {
-			// Preemptively remove content because when it's removed from the
-			// cache, the rest of the system won't be able to locate it
-			w.removeContentView([]string{id})
-			w.editor.Events().OnContentRemoved.Execute([]string{id})
-			if err := w.editor.Project().ChangeContentGuid(id, s); err == nil {
-				w.editor.Events().OnContentAdded.Execute([]string{s})
-			} else {
-				// GUID change failed, re-add the current one
-				w.editor.Events().OnContentAdded.Execute([]string{id})
+			change, err := w.editor.Project().ChangeContentGuidChecked(id, s, func(c project.ContentGuidChange) error {
+				return editor_workspace.CheckContentGuidChange(w.editor, c)
+			})
+			if err != nil {
+				slog.Error("could not change content ID", "id", id, "error", err)
+				if _, showErr := confirm_prompt.Show(w.Host, confirm_prompt.Config{
+					Title:       "Could not change GUID",
+					Description: err.Error(),
+					CancelText:  "Close",
+					OnCancel:    w.editor.FocusInterface,
+				}); showErr == nil {
+					return
+				}
+			} else if change.From != change.To {
+				w.editor.Events().OnContentGuidChanged.Execute(change)
 			}
 			w.editor.FocusInterface()
 		},
 	})
+	if err != nil {
+		slog.Error("failed to show GUID prompt", "error", err)
+		w.Host.RunNextFrame(w.editor.FocusInterface)
+	}
+}
+
+func (w *ContentWorkspace) CheckContentGuidChange(c project.ContentGuidChange) error {
+	if _, exists := w.Doc.GetElementById(c.To); exists {
+		return fmt.Errorf("the ID %q is already in use in the Content workspace", c.To)
+	}
+	return nil
+}
+
+func (w *ContentWorkspace) ContentGuidChanged(c project.ContentGuidChange) {
+	w.tooltip.Hide()
+	w.contentLoader.Remap(w.Doc, c.From, c.To)
+	if w.audio.lastId == c.From {
+		w.audio.lastId = c.To
+	}
+	if w.query != "" {
+		w.runFilter()
+	}
+	w.showRightPanel()
 }
 
 func (w *ContentWorkspace) rightClickTag(e *document.Element) {
