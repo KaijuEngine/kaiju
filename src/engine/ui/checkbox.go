@@ -6,37 +6,22 @@
 
 package ui
 
-import ()
+import "kaijuengine.com/matrix"
 
+// checkbox_atlas.png has one column per interaction state. Its rows are
+// unchecked and checked boxes, then unselected and selected radio buttons.
 const (
-	inputAtlas       = "input_atlas.png"
-	checkTexSize     = 32
-	checkOffIdleUvX  = 128
-	checkOffIdleUvY  = 64
-	checkOffDownUvX  = 128
-	checkOffDownUvY  = 0
-	checkOffHoverUvX = 128
-	checkOffHoverUvY = 32
-	checkOnIdleUvX   = 160
-	checkOnIdleUvY   = 32
-	checkOnDownUvX   = 128
-	checkOnDownUvY   = 96
-	checkOnHoverUvX  = 160
-	checkOnHoverUvY  = 0
+	checkIdle = iota
+	checkHover
+	checkPressed
+	checkDisabled
+	checkColumns
 )
 
-const (
-	texOffIdle = iota
-	texOffDown
-	texOffHover
-	texOnIdle
-	texOnDown
-	texOnHover
-)
+const checkRows = 4
 
 type checkboxData struct {
 	panelData
-	label     *Label
 	isChecked bool
 	radio     bool
 }
@@ -53,78 +38,40 @@ func (cb *Checkbox) CheckboxData() *checkboxData {
 }
 
 func (cb *Checkbox) Init() {
-	ld := &checkboxData{}
-	cb.elmData = ld
+	cb.elmData = &checkboxData{}
 	base := cb.Base()
-	p := base.ToPanel()
-	host := p.man.Value().Host
-	tex := controlTexture(host, inputAtlas)
-	p.Init(tex, ElementTypeCheckbox)
-	p.shaderData.Size2D.SetZ(checkTexSize)
-	p.shaderData.Size2D.SetW(checkTexSize)
-	cb.shaderData.setUVSize(checkTexSize/cb.textureSize.X(), checkTexSize/cb.textureSize.Y())
-	cb.setAtlas(checkOffIdleUvX, checkOffIdleUvY)
-	base.AddEvent(EventTypeEnter, cb.onHover)
-	base.AddEvent(EventTypeExit, cb.onBlur)
-	base.AddEvent(EventTypeDown, cb.onDown)
-	base.AddEvent(EventTypeUp, cb.onUp)
+	base.ToPanel().Init(controlTexture(base.Host(), "checkbox_atlas.png"), ElementTypeCheckbox)
+	// Scale the complete icon. The panel's default 8px nine-slice edges
+	// would leave no center for a checkmark in a 16px control.
+	cb.shaderData.BorderLen = matrix.Vec2Zero()
+	cb.shaderData.setUVSize(1.0/checkColumns, 1.0/checkRows)
+	cb.updateAppearance()
+	base.AddEvent(EventTypeEnter, cb.updateAppearance)
+	base.AddEvent(EventTypeExit, cb.updateAppearance)
+	base.AddEvent(EventTypeDown, cb.updateAppearance)
+	base.AddEvent(EventTypeUp, cb.updateAppearance)
 	base.AddEvent(EventTypeClick, cb.onClick)
 }
 
-func (cb *Checkbox) onHover() {
-	if cb.IsDisabled() {
-		return
+func (cb *Checkbox) updateAppearance() {
+	column := checkIdle
+	switch {
+	case cb.IsDisabled():
+		column = checkDisabled
+	case cb.flags.hovering() && cb.flags.isDown():
+		column = checkPressed
+	case cb.flags.hovering():
+		column = checkHover
 	}
 	data := cb.CheckboxData()
-	if cb.flags.isDown() {
-		if data.isChecked {
-			cb.setAtlas(checkOnDownUvX, checkOnDownUvY)
-		} else {
-			cb.setAtlas(checkOffDownUvX, checkOffDownUvY)
-		}
-	} else {
-		if data.isChecked {
-			cb.setAtlas(checkOnHoverUvX, checkOnHoverUvY)
-		} else {
-			cb.setAtlas(checkOffHoverUvX, checkOffHoverUvY)
-		}
+	row := 0
+	if data.radio {
+		row += 2
 	}
-}
-
-func (cb *Checkbox) onBlur() {
-	if cb.IsDisabled() {
-		return
-	}
-	data := cb.CheckboxData()
 	if data.isChecked {
-		cb.setAtlas(checkOnIdleUvX, checkOnIdleUvY)
-	} else {
-		cb.setAtlas(checkOffIdleUvX, checkOffIdleUvY)
+		row++
 	}
-}
-
-func (cb *Checkbox) onDown() {
-	if cb.IsDisabled() {
-		return
-	}
-	data := cb.CheckboxData()
-	if data.isChecked {
-		cb.setAtlas(checkOnDownUvX, checkOnDownUvY)
-	} else {
-		cb.setAtlas(checkOffDownUvX, checkOffDownUvY)
-	}
-}
-
-func (cb *Checkbox) onUp() {
-	if cb.IsDisabled() {
-		return
-	}
-	data := cb.CheckboxData()
-	if data.isChecked {
-		cb.setAtlas(checkOnHoverUvX, checkOnHoverUvY)
-	} else {
-		cb.setAtlas(checkOffHoverUvX, checkOffHoverUvY)
-	}
+	cb.shaderData.setUVXY(float32(column)/checkColumns, float32(row), checkRows)
 }
 
 func (cb *Checkbox) onClick() {
@@ -137,7 +84,10 @@ func (cb *Checkbox) onClick() {
 	}
 }
 
-func (cb *Checkbox) SetRadio(radio bool) { cb.CheckboxData().radio = radio }
+func (cb *Checkbox) SetRadio(radio bool) {
+	cb.CheckboxData().radio = radio
+	cb.updateAppearance()
+}
 
 func (cb *Checkbox) SetCheckedWithoutEvent(isChecked bool) {
 	data := cb.CheckboxData()
@@ -145,46 +95,16 @@ func (cb *Checkbox) SetCheckedWithoutEvent(isChecked bool) {
 		return
 	}
 	data.isChecked = isChecked
-	if data.isChecked {
-		if cb.flags.hovering() {
-			cb.setAtlas(checkOnHoverUvX, checkOnHoverUvY)
-		} else {
-			cb.setAtlas(checkOnIdleUvX, checkOnIdleUvY)
-		}
-	} else {
-		if cb.flags.hovering() {
-			cb.setAtlas(checkOffHoverUvX, checkOffHoverUvY)
-		} else {
-			cb.setAtlas(checkOffIdleUvX, checkOffIdleUvY)
-		}
-	}
+	cb.updateAppearance()
 }
 
 func (cb *Checkbox) SetChecked(isChecked bool) {
 	cb.SetCheckedWithoutEvent(isChecked)
-	(*UI)(cb).requestEvent(EventTypeChange)
+	cb.Base().requestEvent(EventTypeChange)
 }
 
-func (cb *Checkbox) IsChecked() bool {
-	return cb.CheckboxData().isChecked
-}
+func (cb *Checkbox) IsChecked() bool { return cb.CheckboxData().isChecked }
 
-func (cb *Checkbox) IsDisabled() bool {
-	return cb.Base().IsDisabled()
-}
+func (cb *Checkbox) IsDisabled() bool { return cb.Base().IsDisabled() }
 
-func (cb *Checkbox) SetDisabled(disabled bool) {
-	cb.Base().SetDisabled(disabled)
-	if disabled {
-		data := cb.CheckboxData()
-		if data.isChecked {
-			cb.setAtlas(checkOnIdleUvX, checkOnIdleUvY)
-		} else {
-			cb.setAtlas(checkOffIdleUvX, checkOffIdleUvY)
-		}
-	}
-}
-
-func (cb *Checkbox) setAtlas(x, y float32) {
-	cb.shaderData.setUVXY(x/cb.textureSize.X(), y, cb.textureSize.Y())
-}
+func (cb *Checkbox) SetDisabled(disabled bool) { cb.Base().SetDisabled(disabled) }
