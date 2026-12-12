@@ -399,7 +399,7 @@ jobs:
         env:
           CGO_ENABLED: '0'
           KAIJU_TEST_WINDOW: '1'
-          KAIJU_TEST_SCALE_EDITOR: ../kaiju
+          KAIJU_TEST_SCALE_EDITOR: ${{ github.workspace }}/kaiju
         run: |
           xvfb-run -a --server-args="-screen 0 2880x1800x24" go test -count=1 ./platform/windowing
 

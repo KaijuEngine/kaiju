@@ -71,7 +71,7 @@ so use an isolated X server.
 ```sh
 unset KAIJU_UI_SCALE
 CGO_ENABLED=0 go build -tags=debug,editor,filedrop,rawsrc -o ../kaiju ./
-CGO_ENABLED=0 KAIJU_TEST_WINDOW=1 KAIJU_TEST_SCALE_EDITOR=../kaiju \
+CGO_ENABLED=0 KAIJU_TEST_WINDOW=1 KAIJU_TEST_SCALE_EDITOR="$(realpath ../kaiju)" \
   xvfb-run -a --server-args="-screen 0 2880x1800x24" go test -count=1 ./platform/windowing
 ```
 
