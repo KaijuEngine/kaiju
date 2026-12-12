@@ -242,6 +242,7 @@ func (w *ContentWorkspace) showRightPanel() {
 		w.el("entrySize").InnerLabel().SetText(size)
 		w.el("entryModified").InnerLabel().SetText(date)
 		w.showDetailPreview(first)
+		w.showVirtualizedGeometry(cc)
 		w.audio.setAudioPanelVisibility(first)
 	}
 	showTagChips(w.Doc, w.info.entryTagTemplate, tags)

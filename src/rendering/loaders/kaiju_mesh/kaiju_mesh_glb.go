@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"path"
 	"sort"
@@ -21,6 +22,7 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	meshloaders "kaijuengine.com/rendering/loaders"
+	vg "kaijuengine.com/rendering/virtual_geometry"
 )
 
 const (
@@ -185,7 +187,8 @@ type glbKaijuExtras struct {
 }
 
 type glbBlobRefs struct {
-	TriangleBVH *glbBlobRef `json:"triangleBVH,omitempty"`
+	TriangleBVH         *glbBlobRef `json:"triangleBVH,omitempty"`
+	VirtualizedGeometry *glbBlobRef `json:"virtualizedGeometry,omitempty"`
 }
 
 type glbBlobRef struct {
@@ -299,6 +302,10 @@ func serializeGLBSet(set KaijuMeshSet, options SerializeOptions) ([]byte, error)
 			Mesh:     meshIdx,
 			Node:     nodeIdx,
 			Material: mesh.Material,
+		}
+		if mesh.VirtualizedGeometry != nil {
+			view := w.addBufferView(mesh.VirtualizedGeometry.Encode(), 0)
+			extra.Blobs = &glbBlobRefs{VirtualizedGeometry: &glbBlobRef{BufferView: &view, Format: vg.BlobFormat}}
 		}
 		extras.Meshes = append(extras.Meshes, extra)
 	}
@@ -813,6 +820,17 @@ func glbTriangleBVHRef(ref *glbBlobRef, doc *glbDocument, bin []byte) (*geometry
 	return deserializeTriangleBVHBlob(bin[view.ByteOffset:end])
 }
 
+func readVirtualizedGeometry(ref *glbBlobRef, doc *glbDocument, bin []byte, vertices int) (*vg.Hierarchy, error) {
+	if ref.Format != vg.BlobFormat || ref.BufferView == nil || *ref.BufferView < 0 || *ref.BufferView >= len(doc.BufferViews) {
+		return nil, errors.New("unsupported Virtualized Geometry blob or missing buffer view")
+	}
+	view := doc.BufferViews[*ref.BufferView]
+	if view.Buffer != 0 || view.ByteOffset < 0 || view.ByteLength < 0 || view.ByteOffset > len(bin)-view.ByteLength {
+		return nil, errors.New("Virtualized Geometry buffer view exceeds BIN chunk")
+	}
+	return vg.Decode(bin[view.ByteOffset:view.ByteOffset+view.ByteLength], vertices)
+}
+
 func applyGLBExtrasToMeshes(doc *glbDocument, bin []byte, meshes []KaijuMesh) error {
 	if doc.Extras == nil {
 		return nil
@@ -841,6 +859,13 @@ func applyGLBExtrasToMeshes(doc *glbDocument, bin []byte, meshes []KaijuMesh) er
 				return err
 			}
 			mesh.BVH = bvh
+		}
+		if extra.Blobs != nil && extra.Blobs.VirtualizedGeometry != nil {
+			h, err := readVirtualizedGeometry(extra.Blobs.VirtualizedGeometry, doc, bin, len(mesh.Verts))
+			if err != nil {
+				slog.Warn("Virtualized Geometry unavailable, using original mesh", "key", mesh.Key, "error", err)
+			}
+			mesh.VirtualizedGeometry = h
 		}
 	}
 	used := make(map[string]int, len(meshes))

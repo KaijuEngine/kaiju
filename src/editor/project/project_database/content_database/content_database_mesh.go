@@ -34,7 +34,8 @@ func init() { addCategory(Mesh{}) }
 // are assigned to the meshes. The textures will be imported as dependencies.
 type Mesh struct{}
 type MeshConfig struct {
-	Submeshes []MeshSubmeshConfig `json:",omitempty"`
+	VirtualizedGeometry string              `json:",omitempty"`
+	Submeshes           []MeshSubmeshConfig `json:",omitempty"`
 }
 
 type MeshSubmeshConfig struct {
@@ -459,7 +460,7 @@ func meshEmbeddedTextureExtension(data []byte) string {
 func (Mesh) writeProduct(proc ProcessedImport, res *ImportResult, fs *project_file_system.FileSystem, cache *Cache) error {
 	defer tracing.NewRegion("Mesh.writeProduct").End()
 	if data, ok := proc.postProcessData.(meshFastGLTFPostProcData); ok {
-		return writeGLTFProduct(data, res, fs, cache)
+		return writeGLTFProduct(data, proc.Variants[0].Data, res, fs, cache)
 	}
 	data, ok := proc.postProcessData.(meshImportPostProcData)
 	if !ok || len(proc.Variants) == 0 {
@@ -506,6 +507,9 @@ func (Mesh) writeProduct(proc ProcessedImport, res *ImportResult, fs *project_fi
 	for i := range data.set.Meshes {
 		data.set.Meshes[i].Material = materials[data.set.Meshes[i].Key]
 	}
+	if err := cookImportedGeometry(data, geometrySettings(fs), cc.VirtualizedGeometryMode()); err != nil {
+		return err
+	}
 	serialized, err := data.set.SerializeWithOptions(kaiju_mesh.SerializeOptions{
 		MeshTextureURIs: textureURIs,
 	})
@@ -515,7 +519,7 @@ func (Mesh) writeProduct(proc ProcessedImport, res *ImportResult, fs *project_fi
 	if err := atomicWrite(fs, res.ContentPath().String(), serialized); err != nil {
 		return err
 	}
-	cc.Config.Mesh = &MeshConfig{Submeshes: meshConfigSubmeshes(data.set, materials, cc.Config.Mesh)}
+	cc.Config.Mesh = cc.Config.Mesh.withSubmeshes(meshConfigSubmeshes(data.set, materials, cc.Config.Mesh))
 	if err := WriteConfig(cc.Path, cc.Config, fs); err != nil {
 		return err
 	}

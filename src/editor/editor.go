@@ -252,6 +252,7 @@ func (ed *Editor) postProjectLoad(onComplete func()) {
 				editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List())
 				editor_workspace.ApplyContentGuidChange(ed, change)
 			})
+			ed.host.MeshCache().SetGeometrySettings(ed.project.Settings.VirtualizedGeometry)
 			ed.host.TextureCache().SetUploadBudget(rendering.TextureUploadBudget{
 				MaxCreatesPerFrame: launchMaxTextureCreatesPerFrame,
 				MaxBytesPerFrame:   launchMaxTextureBytesPerFrame,

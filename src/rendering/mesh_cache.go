@@ -7,35 +7,38 @@
 package rendering
 
 import (
+	"encoding/json"
+	"log/slog"
 	"sync"
 
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/profiler/tracing"
+	vg "kaijuengine.com/rendering/virtual_geometry"
 )
 
 type MeshCache struct {
-	device        *GPUDevice
-	assetDatabase assets.Database
-	meshes        map[string]*Mesh
-	pendingMeshes []*Mesh
-	pendingFree   []MeshId
-	lodGenerator  MeshLodGenerator
-	mutex         sync.Mutex
+	device           *GPUDevice
+	assetDatabase    assets.Database
+	meshes           map[string]*Mesh
+	pendingMeshes    []*Mesh
+	pendingFree      []MeshId
+	geometrySettings vg.Settings
+	refresh          map[*Mesh]*Mesh
+	mutex            sync.Mutex
 }
 
 func NewMeshCache(device *GPUDevice, assetDatabase assets.Database) MeshCache {
 	return MeshCache{
-		device:        device,
-		assetDatabase: assetDatabase,
-		meshes:        make(map[string]*Mesh),
-		pendingMeshes: make([]*Mesh, 0),
-		pendingFree:   make([]MeshId, 0),
-		mutex:         sync.Mutex{},
+		device:           device,
+		geometrySettings: vg.DefaultSettings(),
+		assetDatabase:    assetDatabase,
+		meshes:           make(map[string]*Mesh),
+		pendingMeshes:    make([]*Mesh, 0),
+		pendingFree:      make([]MeshId, 0),
+		mutex:            sync.Mutex{},
 	}
 }
-
-func (m *MeshCache) SetLodGenerator(generator MeshLodGenerator) { m.lodGenerator = generator }
 
 // Try to add the mesh to the cache, if it already exists,
 // return the existing mesh
@@ -73,9 +76,8 @@ func (m *MeshCache) RemoveMesh(key string) {
 	if !ok {
 		return
 	}
-	if mesh.MeshId.IsValid() {
-		m.pendingFree = append(m.pendingFree, mesh.MeshId)
-	}
+	m.release(mesh)
+	delete(m.refresh, mesh)
 	m.removePendingMeshLocked(mesh)
 	delete(m.meshes, key)
 }
@@ -95,34 +97,73 @@ func (m *MeshCache) removePendingMeshLocked(mesh *Mesh) {
 
 func (m *MeshCache) Mesh(key string, verts []Vertex, indexes []uint32) *Mesh {
 	defer tracing.NewRegion("MeshCache.Mesh").End()
-	m.mutex.Lock()
-	if mesh, ok := m.meshes[key]; ok {
-		m.mutex.Unlock()
-		return mesh
-	} else {
-		mesh := NewMesh(key, verts, indexes)
-		m.pendingMeshes = append(m.pendingMeshes, mesh)
-		m.meshes[key] = mesh
-		m.mutex.Unlock()
-		if m.lodGenerator != nil {
-			mesh.GenerateLODs(m, m.lodGenerator)
-		}
-		return mesh
-	}
+	return m.MeshWithGeometry(key, verts, indexes, nil)
 }
 
-func (m *MeshCache) meshLod(key string, verts []Vertex, indexes []uint32) *Mesh {
-	defer tracing.NewRegion("MeshCache.meshLod").End()
+// MeshWithGeometry uploads just the pinned coarse cut. All instances and
+// render views of this mesh share its immutable hierarchy and resident pages.
+func (m *MeshCache) MeshWithGeometry(key string, verts []Vertex, indexes []uint32, h *vg.Hierarchy) *Mesh {
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
 	if mesh, ok := m.meshes[key]; ok {
 		return mesh
-	} else {
-		mesh := NewMesh(key, verts, indexes)
-		mesh.isLod = true
-		m.pendingMeshes = append(m.pendingMeshes, mesh)
-		m.meshes[key] = mesh
-		return mesh
+	}
+	mesh := prepareGeometryMesh(key, verts, indexes, h)
+	m.meshes[key] = mesh
+	m.pendingMeshes = append(m.pendingMeshes, mesh)
+	return mesh
+}
+
+func (m *MeshCache) LoadGeometrySettings() {
+	if m.assetDatabase == nil || !m.assetDatabase.Exists(vg.SettingsKey) {
+		return
+	}
+	s := vg.DefaultSettings()
+	data, err := m.assetDatabase.Read(vg.SettingsKey)
+	if err == nil {
+		err = json.Unmarshal(data, &s)
+	}
+	if err != nil {
+		slog.Warn("Invalid Virtualized Geometry settings", "error", err)
+		return
+	}
+	m.SetGeometrySettings(s)
+}
+
+func (m *MeshCache) SetGeometrySettings(s vg.Settings) {
+	m.mutex.Lock()
+	defer m.mutex.Unlock()
+	m.geometrySettings = s.Normalized()
+}
+
+func (m *MeshCache) GeometrySettings() vg.Settings {
+	m.mutex.Lock()
+	defer m.mutex.Unlock()
+	return m.geometrySettings
+}
+
+// Keep the Mesh pointer used by drawings. Replace its buffers only on the
+// render thread, at the same boundary as other pending mesh uploads.
+func (m *MeshCache) SetVirtualizedGeometry(key string, verts []Vertex, indexes []uint32, h *vg.Hierarchy) {
+	m.mutex.Lock()
+	defer m.mutex.Unlock()
+	mesh := m.meshes[key]
+	if mesh == nil || mesh.dynamic {
+		return
+	}
+	if m.refresh == nil {
+		m.refresh = make(map[*Mesh]*Mesh)
+	}
+	m.refresh[mesh] = prepareGeometryMesh(key, verts, indexes, h)
+}
+
+func (m *MeshCache) release(mesh *Mesh) {
+	if mesh.MeshId.IsValid() {
+		mesh.cleanup.Stop()
+		m.pendingFree = append(m.pendingFree, mesh.MeshId)
+	}
+	if mesh.virtual != nil && mesh.virtual.original != nil {
+		m.release(mesh.virtual.original)
 	}
 }
 
@@ -148,6 +189,16 @@ func (m *MeshCache) UpdateMeshVertices(key string, verts []Vertex) {
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
 	if mesh, ok := m.meshes[key]; ok {
+		if mesh.virtual != nil {
+			if !mesh.virtual.ensureSource() || len(verts) != len(mesh.virtual.vertices) {
+				return
+			}
+			if m.refresh == nil {
+				m.refresh = make(map[*Mesh]*Mesh)
+			}
+			m.refresh[mesh] = NewMesh(key, append([]Vertex(nil), verts...), mesh.virtual.indices)
+			return
+		}
 		mesh.SetPendingVertices(verts)
 		if mesh.IsReady() {
 			m.pendingMeshes = append(m.pendingMeshes, mesh)
@@ -159,6 +210,13 @@ func (m *MeshCache) ProcessPending() {
 	defer tracing.NewRegion("MeshCache.CreatePending").End()
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
+	for mesh, next := range m.refresh {
+		m.release(mesh)
+		m.removePendingMeshLocked(mesh)
+		*mesh = *next
+		m.pendingMeshes = append(m.pendingMeshes, mesh)
+	}
+	clear(m.refresh)
 	for i := range m.pendingFree {
 		m.device.destroyMeshHandle(m.pendingFree[i])
 	}
@@ -172,9 +230,15 @@ func (m *MeshCache) ProcessPending() {
 func (m *MeshCache) Destroy() {
 	m.pendingMeshes = klib.WipeSlice(m.pendingMeshes)
 	for _, mesh := range m.meshes {
-		if mesh.MeshId.IsValid() {
-			m.device.destroyMeshHandle(mesh.MeshId)
-		}
+		m.release(mesh)
+	}
+	for _, id := range m.pendingFree {
+		m.device.destroyMeshHandle(id)
+	}
+	m.pendingFree = nil
+	clear(m.refresh)
+	if m.device != nil {
+		m.device.geometry.destroy(m.device)
 	}
 	m.meshes = make(map[string]*Mesh)
 }

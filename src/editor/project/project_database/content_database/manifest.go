@@ -2,6 +2,7 @@ package content_database
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,20 +21,22 @@ import (
 const ManifestName = ".kaiju.json"
 
 type FolderDefaults struct {
-	Tags   klib.Set[string] `json:"tags,omitempty"`
-	Filter string           `json:"filter,omitempty"`
+	Tags                klib.Set[string] `json:"tags,omitempty"`
+	Filter              string           `json:"filter,omitempty"`
+	VirtualizedGeometry string           `json:"virtualizedGeometry,omitempty"`
 }
 
 func (d FolderDefaults) inherit(child FolderDefaults) FolderDefaults {
-	out := FolderDefaults{Filter: d.Filter, Tags: make(klib.Set[string])}
+	out := FolderDefaults{
+		Filter:              cmp.Or(child.Filter, d.Filter),
+		VirtualizedGeometry: cmp.Or(child.VirtualizedGeometry, d.VirtualizedGeometry),
+		Tags:                make(klib.Set[string]),
+	}
 	for tag := range d.Tags {
 		out.Tags.Add(tag)
 	}
 	for tag := range child.Tags {
 		out.Tags.Add(tag)
-	}
-	if child.Filter != "" {
-		out.Filter = child.Filter
 	}
 	return out
 }
@@ -75,7 +78,13 @@ func ReadManifest(root *pfs.FileSystem, dir string) (Manifest, error) {
 	if !validFilter(m.Defaults.Filter) {
 		return m, fmt.Errorf("invalid texture filter in %s", path)
 	}
+	if !validGeometryMode(m.Defaults.VirtualizedGeometry) {
+		return m, fmt.Errorf("invalid Virtualized Geometry setting in %s", path)
+	}
 	for name, cfg := range m.Files {
+		if cfg.Mesh != nil && !validGeometryMode(cfg.Mesh.VirtualizedGeometry) {
+			return m, fmt.Errorf("invalid Virtualized Geometry setting for %s in %s", name, path)
+		}
 		if !validFilter(cfg.Filter) {
 			return m, fmt.Errorf("invalid texture filter for %s", name)
 		}
@@ -281,4 +290,8 @@ func (c *Cache) Rename(id, name string, root *pfs.FileSystem) (CachedContent, er
 
 func validFilter(filter string) bool {
 	return filter == "" || filter == "Linear" || filter == "Nearest"
+}
+
+func validGeometryMode(mode string) bool {
+	return mode == "" || mode == "Enabled" || mode == "Disabled"
 }

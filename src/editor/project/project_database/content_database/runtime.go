@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	vg "kaijuengine.com/rendering/virtual_geometry"
 )
 
 func (c *Cache) WriteDebugIndex(root *pfs.FileSystem, entryKey, stage string) error {
@@ -32,6 +33,10 @@ func (c *Cache) WriteDebugIndex(root *pfs.FileSystem, entryKey, stage string) er
 	}
 	paths[entryKey] = pfs.DebugFolder + "/" + entryKey
 	if err := atomicWrite(root, paths[entryKey], []byte(stage)); err != nil {
+		return err
+	}
+	paths[vg.SettingsKey] = pfs.DebugFolder + "/" + vg.SettingsKey
+	if err := writeJSON(root, paths[vg.SettingsKey], geometrySettings(root)); err != nil {
 		return err
 	}
 	return writeJSON(root, pfs.DebugFolder+"/paths.json", paths)

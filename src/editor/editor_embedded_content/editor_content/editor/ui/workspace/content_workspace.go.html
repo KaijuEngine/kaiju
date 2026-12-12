@@ -90,6 +90,15 @@
 						<div class="stat"><span>Size</span><span id="entrySize">Size</span></div>
 						<div class="stat"><span>Modified</span><span id="entryModified">Date</span></div>
 					</div>
+					<div id="meshGeometrySettings" style="width: 100%;">
+						<div class="label">Virtualized Geometry</div>
+						<select id="meshGeometryMode" onchange="changeGeometry" title="Applies to the entire source mesh, including all submeshes">
+							<option value="Inherit" selected>Inherit</option>
+							<option value="Enabled">Enabled</option>
+							<option value="Disabled">Disabled</option>
+						</select>
+						<div id="meshGeometryStatus" class="label">Use folder or project setting</div>
+					</div>
 				</div>
 				<div id="tagTitle" class="label">Tags</div>
 				<div id="entryTags">

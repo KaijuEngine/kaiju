@@ -92,14 +92,16 @@ func (k StageViewportKind) cameraMode() editor_controls.EditorCameraMode {
 }
 
 type stageRenderViewport struct {
-	Kind       StageViewportKind
-	Label      string
-	camera     *editor_controls.EditorCamera
-	ui         *ui.UI
-	target     *rendering.RenderTarget
-	renderView *rendering.RenderView
-	texture    *rendering.Texture
-	bounds     stageViewportBounds
+	Kind           StageViewportKind
+	Label          string
+	camera         *editor_controls.EditorCamera
+	ui             *ui.UI
+	target         *rendering.RenderTarget
+	renderView     *rendering.RenderView
+	geometryMode   rendering.GeometryViewMode
+	geometryFrozen bool
+	texture        *rendering.Texture
+	bounds         stageViewportBounds
 }
 
 func (v stageRenderViewport) acceptsInput() bool {
@@ -271,6 +273,15 @@ func (v *StageView) SetViewportUI(viewport *ui.UI) {
 	v.SetViewportUIForKind(StageViewportPerspective, viewport)
 }
 
+// ViewportRenderView returns the live view for one pane. Hidden panes release
+// their render views, so callers should resolve the view again after a split.
+func (v *StageView) ViewportRenderView(kind StageViewportKind) *rendering.RenderView {
+	if i := v.stageViewportIndexByKind(kind); i >= 0 {
+		return v.stageViewports[i].renderView
+	}
+	return nil
+}
+
 func (v *StageView) SetViewportUIForKind(kind StageViewportKind, viewport *ui.UI) {
 	defer tracing.NewRegion("StageView.SetViewportUIForKind").End()
 	if len(v.stageViewports) == 0 {
@@ -351,6 +362,8 @@ func (v *StageView) disableStageRenderView(viewport *stageRenderViewport) {
 			return
 		}
 	}
+	viewport.geometryMode = viewport.renderView.GeometryView()
+	viewport.geometryFrozen = viewport.renderView.GeometryFrozen()
 	if err := v.host.RenderViews.Destroy(name); err != nil {
 		slog.Error("failed to destroy hidden stage render view", "view", name, "error", err)
 	}
@@ -452,6 +465,8 @@ func (v *StageView) ensureStageRenderTarget(viewport *stageRenderViewport) {
 			if err != nil {
 				slog.Error("failed to create stage render view", "error", err)
 			} else {
+				view.SetGeometryView(viewport.geometryMode)
+				view.SetGeometryFrozen(viewport.geometryFrozen)
 				viewport.renderView = view
 			}
 		}

@@ -272,6 +272,15 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 		return passes[i].construction.Sort < passes[j].construction.Sort
 	})
 	for _, view := range views {
+		if v := view.Key(); v != nil {
+			projection := view.geometryProjection()
+			v.mutex.Lock()
+			v.geometry.stats = GeometryStats{}
+			if !v.geometry.frozen || v.geometry.projection.pixelScale == 0 {
+				v.geometry.projection = projection
+			}
+			v.mutex.Unlock()
+		}
 		target := view.Target()
 		if target != nil {
 			if err := device.PrepareRenderTarget(target); err != nil {

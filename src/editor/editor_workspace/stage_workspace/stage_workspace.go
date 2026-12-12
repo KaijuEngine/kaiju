@@ -85,7 +85,7 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 		w.CommonShutdown()
 		return err
 	}
-	w.stageViewport.init(&w.UiMan, w.stageView)
+	w.stageViewport.init(w)
 	w.cameraPreview.init(&w.UiMan, w.stageView, w)
 	relayout := func() {
 		if w.isOpen {
@@ -269,6 +269,7 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 		return
 	}
 	w.stageView.SyncStageViewport()
+	w.stageViewport.updateGeometry(w, deltaTime)
 	resumeCameraPan := w.IsFocusedOnInput() && w.stageView.IsCameraPanInputStarting()
 	if resumeCameraPan {
 		w.UiMan.Group.ClearFocus()

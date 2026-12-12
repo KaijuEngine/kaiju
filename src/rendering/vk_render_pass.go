@@ -227,7 +227,7 @@ func (r *RenderPass) endSubpasses() {
 	cmd.End()
 }
 
-func (r *RenderPass) beginNextSubpass(currentFrame int, extent vk.Extent2D, clearColors []vk.ClearValue) {
+func (r *RenderPass) beginNextSubpass(currentFrame int, extent vk.Extent2D, clearColors []vk.ClearValue, compute *geometryCompute) {
 	r.frame = currentFrame
 	viewport := vk.Viewport{
 		X:        0,
@@ -257,6 +257,9 @@ func (r *RenderPass) beginNextSubpass(currentFrame int, extent vk.Extent2D, clea
 		}
 		cmd := r.activePrimaryCommand()
 		cmd.Begin()
+		if compute != nil {
+			compute.record(cmd.buffer, currentFrame)
+		}
 		vk.CmdBeginRenderPass(cmd.buffer, &renderPassInfo, vulkan_const.SubpassContentsSecondaryCommandBuffers)
 		r.activeSecondaryCommand().Begin(viewport, scissor)
 	} else {

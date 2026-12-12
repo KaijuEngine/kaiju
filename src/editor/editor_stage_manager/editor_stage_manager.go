@@ -706,7 +706,7 @@ func (m *StageManager) spawnLoadedEntity(e *StageEntity, host *engine.Host, fs *
 			return err
 		}
 	}
-	mesh := host.MeshCache().Mesh(meshId, km.Verts, km.Indexes)
+	mesh := host.MeshCache().MeshWithGeometry(meshId, km.Verts, km.Indexes, km.VirtualizedGeometry)
 	e.StageData.SnapVertices = snapVerticesFromMesh(km.Verts)
 	if materialId == "" {
 		slog.Warn("no material provided for SpawnMesh, will use fallback material")

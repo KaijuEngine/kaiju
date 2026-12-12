@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	vg "kaijuengine.com/rendering/virtual_geometry"
 )
 
 // The local index is a memo of completed conversions. Bump this version when
@@ -52,6 +53,15 @@ func productInput(root *pfs.FileSystem, cc CachedContent, hash string, dependenc
 			fmt.Fprintln(h, entry.Name(), sha256.Sum256(raw))
 		}
 	case "Mesh":
+		// Hash only the policy that applies. Folder changes must not invalidate
+		// an explicit asset choice or a closer folder override.
+		fmt.Fprintln(h, vg.BlobFormat)
+		if mode := cc.VirtualizedGeometryMode(); mode == "" {
+			s := geometrySettings(root)
+			fmt.Fprintln(h, s.Enabled, s.MinimumTriangles)
+		} else if cc.Config.Mesh == nil || cc.Config.Mesh.VirtualizedGeometry == "" {
+			fmt.Fprintln(h, mode)
+		}
 		if strings.EqualFold(filepath.Ext(cc.Path), ".gltf") {
 			var doc struct{ Buffers []struct{ URI string } }
 			raw, err := root.ReadFile(cc.Path)

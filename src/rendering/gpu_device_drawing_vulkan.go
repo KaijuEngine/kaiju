@@ -84,7 +84,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 			clears[i].SetColor([]float32{c.R, c.G, c.B, c.A})
 		}
 	}
-	renderPass.beginNextSubpass(g.Painter.currentFrame, ext, clears)
+	renderPass.beginNextSubpass(g.Painter.currentFrame, ext, clears, &g.geometry.compute)
 	if renderPass.construction.Name == "ui_css" {
 		g.renderOrderedUI(renderPass.activeSecondaryCommand().buffer, drawings, viewMaterials, doDrawings, view, layerMask, ext)
 	} else {
@@ -101,7 +101,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	renderPass.ExecuteSecondaryCommands()
 	for i := range renderPass.subpasses {
 		s := &renderPass.subpasses[i]
-		renderPass.beginNextSubpass(g.Painter.currentFrame, ext, clears)
+		renderPass.beginNextSubpass(g.Painter.currentFrame, ext, clears, nil)
 		cmd := renderPass.activeSubpassCommand(i)
 		vk.CmdBindPipeline(cmd.buffer, vulkan_const.PipelineBindPointGraphics,
 			vk.Pipeline(s.shader.RenderId.graphicsPipeline.Handle))
@@ -268,6 +268,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		if !group.AnyVisibleForView(view.Key()) {
 			continue
 		}
+		g.prepareGeometry(group, state, view, lights)
 		set := state.InstanceDriverData.descriptorSets[g.Painter.currentFrame]
 		globalBuffer, err := g.globalUniformBuffer(view.Key(), g.Painter.currentFrame)
 		if err != nil {
@@ -474,9 +475,22 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 		if !group.IsReady() || state.visibleCount == 0 {
 			continue
 		}
+		if state.geometry.culled && count == 0 {
+			continue
+		}
+		groupLayout := layout
+		debug := state.geometry.debug && count == 0
+		if debug {
+			if special := g.geometryDebugShader(s); special != nil {
+				groupLayout = special.RenderId.pipelineLayout
+				vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointGraphics, vk.Pipeline(special.RenderId.graphicsPipeline.Handle))
+			} else {
+				debug = false
+			}
+		}
 		descriptorSets[0] = vk.DescriptorSet(state.InstanceDriverData.descriptorSets[g.Painter.currentFrame].Handle)
 		vk.CmdBindDescriptorSets(cmd, vulkan_const.PipelineBindPointGraphics,
-			vk.PipelineLayout(layout.Handle), 0, uint32(len(descriptorSets)), &descriptorSets[0], 0, &dynOffsets[0])
+			vk.PipelineLayout(groupLayout.Handle), 0, uint32(len(descriptorSets)), &descriptorSets[0], 0, &dynOffsets[0])
 		instanceBuffers[0] = vk.Buffer(state.instanceBuffer.buffers[g.Painter.currentFrame].Handle)
 		vk.CmdBindVertexBuffers(cmd, uint32(state.instanceBuffer.bindingId),
 			uint32(len(instanceBuffers)), &instanceBuffers[0], &ibOffsets[0])
@@ -487,8 +501,11 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 					uint32(len(namedBuffers)), &namedBuffers[0], &ibOffsets[0])
 			}
 		}
-		if count > 0 || len(state.lodBatches) == 0 {
+		if count > 0 || len(state.geometry.ranges) == 0 {
 			meshId := group.Mesh.MeshId
+			if state.geometry.original != nil {
+				meshId = state.geometry.original.MeshId
+			}
 			vb[0] = vk.Buffer(meshId.vertexBuffer.Handle)
 			vk.CmdBindVertexBuffers(cmd, 0, uint32(len(vb)), &vb[0], &vbOffsets[0])
 			vk.CmdBindIndexBuffer(cmd, vk.Buffer(meshId.indexBuffer.Handle), 0, vulkan_const.IndexTypeUint32)
@@ -499,20 +516,40 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 			vk.CmdDrawIndexed(cmd, meshId.indexCount, n, 0, 0, first)
 			continue
 		}
-		for j := range state.lodBatches {
-			batch := &state.lodBatches[j]
-			mesh := batch.Mesh
-			if mesh == nil || !mesh.IsReady() {
-				mesh = group.Mesh
+		var bound *geometryPage
+		bindPage := func(page *geometryPage) {
+			if bound != page {
+				bound = page
+				vertex, index := group.Mesh.MeshId.vertexBuffer, group.Mesh.MeshId.indexBuffer
+				if bound.block != nil {
+					vertex = bound.block.buffer
+					index = vertex
+				}
+				vb[0] = vk.Buffer(vertex.Handle)
+				offset := [1]vk.DeviceSize{vk.DeviceSize(bound.offset)}
+				vk.CmdBindVertexBuffers(cmd, 0, 1, &vb[0], &offset[0])
+				vk.CmdBindIndexBuffer(cmd, vk.Buffer(index.Handle), vk.DeviceSize(bound.indexOffset), vulkan_const.IndexTypeUint32)
 			}
-			if mesh == nil || !mesh.IsReady() || batch.InstanceCount == 0 {
-				continue
+		}
+		if len(state.geometry.indirect) > 0 {
+			buffer := g.geometry.compute.frames[g.Painter.currentFrame].block.buffer
+			for _, r := range state.geometry.indirect {
+				bindPage(r.page)
+				vk.CmdDrawIndexedIndirect(cmd, vk.Buffer(buffer.Handle), vk.DeviceSize(r.offset)*4, r.runs, 20)
 			}
-			meshId := mesh.MeshId
-			vb[0] = vk.Buffer(meshId.vertexBuffer.Handle)
-			vk.CmdBindVertexBuffers(cmd, 0, uint32(len(vb)), &vb[0], &vbOffsets[0])
-			vk.CmdBindIndexBuffer(cmd, vk.Buffer(meshId.indexBuffer.Handle), 0, vulkan_const.IndexTypeUint32)
-			vk.CmdDrawIndexed(cmd, meshId.indexCount, batch.InstanceCount, 0, 0, batch.FirstInstance)
+			continue
+		}
+		for j := range state.geometry.ranges {
+			r := &state.geometry.ranges[j]
+			bindPage(r.page)
+			if debug {
+				vk.CmdPushConstants(cmd, vk.PipelineLayout(groupLayout.Handle), vk.ShaderStageFlags(vulkan_const.ShaderStageFragmentBit), 0, 16, unsafe.Pointer(&r.color[0]))
+			}
+			vk.CmdDrawIndexed(cmd, r.count, r.instances, r.first, 0, r.instance)
+		}
+		if debug {
+			vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointGraphics, vk.Pipeline(pipeline.Handle))
+			writePushConstants(s, cmd, vk.PipelineLayout(layout.Handle), pushConstantData)
 		}
 	}
 }

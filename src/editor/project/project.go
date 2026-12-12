@@ -36,6 +36,8 @@ import (
 	"kaijuengine.com/engine_entity_data/engine_entity_data_terrain"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/rendering/loaders/kaiju_mesh"
+	vg "kaijuengine.com/rendering/virtual_geometry"
 )
 
 type GameBuildMode int
@@ -281,6 +283,7 @@ func (p *Project) Package(reader content_archive.FileReader) error {
 		return err
 	}
 	files := make([]content_archive.SourceContent, 0, len(allReferencedContent))
+	aliases := map[string]string{}
 	for i := range allReferencedContent {
 		relPath := allReferencedContent[i].ContentPath()
 		sc := content_archive.SourceContent{
@@ -291,8 +294,34 @@ func (p *Project) Package(reader content_archive.FileReader) error {
 			sc.CustomSerializer = s
 		}
 		files = append(files, sc)
+		// Preserve the original product for source queries and legacy draws.
+		// Ship independently addressable groups for the streaming draw path.
+		if allReferencedContent[i].Config.Type == (content_database.Mesh{}).TypeName() {
+			raw, err := p.fileSystem.ReadFile(relPath)
+			if err != nil {
+				return err
+			}
+			if !kaiju_mesh.IsGLB(raw) || !bytes.Contains(raw, []byte(vg.BlobFormat)) {
+				continue
+			}
+			set, err := kaiju_mesh.DeserializeSet(raw)
+			if err != nil {
+				return fmt.Errorf("packing mesh %s: %w", sc.Key, err)
+			}
+			for section, mesh := range set.Meshes {
+				if mesh.VirtualizedGeometry == nil {
+					continue
+				}
+				ref := kaiju_mesh.MeshRefString(sc.Key, mesh.Key)
+				if section == 0 && ref != sc.Key {
+					aliases[vg.ArchiveMeshKey(sc.Key)] = vg.ArchiveMeshKey(ref)
+				}
+				mesh.VirtualizedGeometry.ArchiveEntries(ref, uint32(section), mesh.Verts, func(key string, data []byte) {
+					files = append(files, content_archive.SourceContent{Key: key, RawData: data})
+				})
+			}
+		}
 	}
-	aliases := map[string]string{}
 	for _, cc := range allReferencedContent {
 		if cc.Filter() != "" {
 			aliases["#filter/"+cc.Id()] = cc.Filter()
@@ -307,6 +336,11 @@ func (p *Project) Package(reader content_archive.FileReader) error {
 		return err
 	}
 	files = append(files, content_archive.SourceContent{Key: ".content-paths", RawData: aliasData})
+	geometrySettings, err := json.Marshal(p.Settings.VirtualizedGeometry.Normalized())
+	if err != nil {
+		return err
+	}
+	files = append(files, content_archive.SourceContent{Key: vg.SettingsKey, RawData: geometrySettings})
 	stock, err := p.fileSystem.ReadDir(project_file_system.StockFolder)
 	if err != nil {
 		return err

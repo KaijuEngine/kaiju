@@ -64,7 +64,7 @@ func (g *GPUDevice) CreateDynamicMesh(mesh *Mesh, verts []Vertex, indices []uint
 	id.indexCount = uint32(len(indices))
 	id.vertexBuffer, id.vertexBufferMemory, _ = g.createDynamicVertexBufferImpl(verts)
 	id.indexBuffer, id.indexBufferMemory, _ = g.CreateIndexBuffer(indices)
-	runtime.AddCleanup(mesh, func(state MeshCleanup) {
+	mesh.cleanup = runtime.AddCleanup(mesh, func(state MeshCleanup) {
 		d := state.device.Value()
 		if d == nil || !d.LogicalDevice.IsValid() {
 			return
@@ -94,7 +94,7 @@ func (g *GPUDevice) CreateMesh(mesh *Mesh, verts []Vertex, indices []uint32) {
 	id.vertexCount = vNum
 	id.vertexBuffer, id.vertexBufferMemory, _ = g.CreateVertexBuffer(verts) // TODO:  Don't discard
 	id.indexBuffer, id.indexBufferMemory, _ = g.CreateIndexBuffer(indices)  // TODO:  Don't discard
-	runtime.AddCleanup(mesh, func(state MeshCleanup) {
+	mesh.cleanup = runtime.AddCleanup(mesh, func(state MeshCleanup) {
 		d := state.device.Value()
 		if d == nil || !d.LogicalDevice.IsValid() {
 			return

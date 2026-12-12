@@ -7,16 +7,16 @@
 		.backdrop { width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.48); }
 		#dialog {
 			position: absolute; top: 50%; left: 50%; transform: translate(-50% -50%);
-			width: 480px; max-width: 94vw; height: 394px; max-height: 94vh;
+			width: 480px; max-width: 94vw; height: 494px; max-height: 94vh;
 			display: flex; flex-direction: column;
 			background-color: #252423; border: 1px solid #504D4A; border-radius: 10px;
 		}
-		.header, .footer, .path, #filterOptions, .tagEditor, .chip {
+		.header, .footer, .path, .options, .tagEditor, .chip {
 			display: flex; align-items: center;
 		}
-		.header, .footer, .fields, .path, .label, .help, #filterOptions, .tagEditor, #tags, #saveError { width: 100%; }
+		.header, .footer, .fields, .path, .label, .help, .options, .tagEditor, #tags, #saveError { width: 100%; }
 		.header { height: 78px; padding: 0 20px; border-bottom: 1px solid #413E3C; }
-		.heading, .pathName, #tagInput, #filterOptions button, .scope { flex: 1; min-width: 0; }
+		.heading, .pathName, #tagInput, .options button, .scope { flex: 1; min-width: 0; }
 		.title { font-size: 20px; font-weight: 600; }
 		.path { color: #C6C0BC; margin-top: 4px; gap: 6px; }
 		.icon { font-family: 'MaterialIcons-Regular'; font-size: 17px; font-weight: normal; line-height: 1; }
@@ -30,10 +30,10 @@
 		.label { font-weight: 600; margin-bottom: 8px; }
 		.help, .scope { font-size: 12px; color: #BCB6B1; }
 		.help { margin-top: 6px; margin-bottom: 20px; }
-		#filterOptions { background-color: #1B1A1A; border-radius: 7px; padding: 3px; gap: 3px; }
-		#filterOptions button { height: 30px; background-color: transparent; border: none; color: #C6C0BC; border-radius: 5px; }
-		#filterOptions button:hover { background-color: #393532; color: white; }
-		#filterOptions button.selected { background-color: #4E322C; border: 1px solid #D58066; color: white; }
+		.options { background-color: #1B1A1A; border-radius: 7px; padding: 3px; gap: 3px; }
+		.options button { height: 30px; background-color: transparent; border: none; color: #C6C0BC; border-radius: 5px; }
+		.options button:hover { background-color: #393532; color: white; }
+		.options button.selected { background-color: #4E322C; border: 1px solid #D58066; color: white; }
 		.tagEditor, .footer { gap: 8px; }
 		#tagInput { padding: 0 10px; background-color: #1B1A1A; border: 1px solid #494644; }
 		#tagInput:focus { border-color: #ABA7A5; }
@@ -59,12 +59,19 @@
 		</div>
 		<div class="fields">
 			<div class="label">Texture filter</div>
-			<div id="filterOptions">
+			<div id="filterOptions" class="options">
 				<button data-filter="" data-help="Use the parent folder’s filter or the engine default." onclick="selectFilter">Inherit</button>
 				<button data-filter="Linear" data-help="Blend neighboring pixels for smoother textures." onclick="selectFilter">Linear</button>
 				<button data-filter="Nearest" data-help="Keep pixel edges sharp for pixel art." onclick="selectFilter">Nearest</button>
 			</div>
 			<div id="filterHelp" class="help">Use the parent folder’s filter or the engine default.</div>
+			<div class="label">Virtualized Geometry</div>
+			<div id="geometryOptions" class="options">
+				<button data-geometry="" data-help="Use the parent folder’s setting or the project default." onclick="selectGeometry">Inherit</button>
+				<button data-geometry="Enabled" data-help="Enable supported meshes of any size. Asset overrides take priority." onclick="selectGeometry">Enabled</button>
+				<button data-geometry="Disabled" data-help="Use original geometry unless a subfolder or asset overrides this." onclick="selectGeometry">Disabled</button>
+			</div>
+			<div id="geometryHelp" class="help">Use the parent folder’s setting or the project default.</div>
 			<div class="label">Default tags</div>
 			<div class="tagEditor">
 				<input id="tagInput" type="text" placeholder="Enter a tag" onsubmit="addTag" />

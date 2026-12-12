@@ -411,6 +411,9 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 		return false
 	}
 	ld.bufferTrash.Cycle()
+	if painter.caches != nil {
+		g.geometry.beginFrame(g, painter.caches.MeshCache().GeometrySettings())
+	}
 	painter.combinedTargets.beginFrame(g)
 	g.recordPendingImageWrites(frame)
 	err := g.updateGlobalUniformBuffers(views, camera, uiCamera, lights, runtime)

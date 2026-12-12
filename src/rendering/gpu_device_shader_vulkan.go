@@ -194,11 +194,14 @@ func (g *GPUDevice) createComputeShader(shader *Shader, assetDB assets.Database)
 	}
 	pSetLayouts := vk.DescriptorSetLayout(shader.RenderId.descriptorSetLayout.Handle)
 	pipelineLayoutInfo := vk.PipelineLayoutCreateInfo{
-		SType:                  vulkan_const.StructureTypePipelineLayoutCreateInfo,
-		SetLayoutCount:         1,
-		PSetLayouts:            &pSetLayouts,
-		PushConstantRangeCount: 0, // Adjust if push constants are used
-		PPushConstantRanges:    nil,
+		SType:          vulkan_const.StructureTypePipelineLayoutCreateInfo,
+		SetLayoutCount: 1,
+		PSetLayouts:    &pSetLayouts,
+	}
+	if shader.pipelineInfo != nil && shader.pipelineInfo.PushConstant.Size > 0 {
+		pc := shader.pipelineInfo.PushConstant
+		pipelineLayoutInfo.PushConstantRangeCount = 1
+		pipelineLayoutInfo.PPushConstantRanges = &vk.PushConstantRange{StageFlags: pc.StageFlags.ToVulkan(), Size: pc.Size}
 	}
 	var pLayout vk.PipelineLayout
 	if vk.CreatePipelineLayout(vkDevice, &pipelineLayoutInfo, nil, &pLayout) != vulkan_const.Success {

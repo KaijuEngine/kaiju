@@ -102,7 +102,8 @@ func (d FolderDefaults) MarshalJSON() ([]byte, error) {
 	tags := d.Tags.ToSlice()
 	slices.Sort(tags)
 	return json.Marshal(struct {
-		Tags   []string `json:"tags,omitempty"`
-		Filter string   `json:"filter,omitempty"`
-	}{tags, d.Filter})
+		Tags                []string `json:"tags,omitempty"`
+		Filter              string   `json:"filter,omitempty"`
+		VirtualizedGeometry string   `json:"virtualizedGeometry,omitempty"`
+	}{tags, d.Filter, d.VirtualizedGeometry})
 }

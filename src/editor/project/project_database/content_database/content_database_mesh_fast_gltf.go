@@ -42,17 +42,19 @@ type meshFastGLTFPostProcData struct {
 }
 
 type meshFastGLTFSubmesh struct {
-	Key           string
-	Name          string
-	Material      string
-	NodeName      string
-	NodeIndex     int
-	Position      matrix.Vec3
-	Rotation      matrix.Vec3
-	Scale         matrix.Vec3
-	Textures      map[string]string
-	TextureImages map[string]int
-	IsAnimated    bool
+	Key               string
+	Name              string
+	Material          string
+	NodeName          string
+	NodeIndex         int
+	Position          matrix.Vec3
+	Rotation          matrix.Vec3
+	Scale             matrix.Vec3
+	Textures          map[string]string
+	TextureImages     map[string]int
+	IsAnimated        bool
+	GeometryTriangles int
+	Primitive         primitiveID
 }
 
 type meshFastGLTFImageSource struct {
@@ -70,7 +72,7 @@ func meshFastImportGLTF(src string) (ProcessedImport, error) {
 	if err != nil {
 		return ProcessedImport{}, err
 	}
-	for view := range meshFastGLTFKaijuBVHBufferViews(doc) {
+	for view := range meshFastGLTFKaijuBlobViews(doc) {
 		skipBufferViews[view] = true
 	}
 	submeshes, err := meshFastGLTFSubmeshes(doc, imageSources)
@@ -314,7 +316,7 @@ func meshFastGLTFImageSources(
 	return sources, imageBufferViews, textureBytes, nil
 }
 
-func meshFastGLTFKaijuBVHBufferViews(doc map[string]any) map[int]bool {
+func meshFastGLTFKaijuBlobViews(doc map[string]any) map[int]bool {
 	extras, ok := meshFastMap(doc["extras"])
 	if !ok {
 		return nil
@@ -324,13 +326,13 @@ func meshFastGLTFKaijuBVHBufferViews(doc map[string]any) map[int]bool {
 		return nil
 	}
 	out := map[int]bool{}
-	meshFastGLTFCollectTriangleBVHBlobViews(kaiju["blobs"], out)
+	meshFastGLTFCollectBlobViews(kaiju["blobs"], out)
 	for _, value := range meshFastArrayField(kaiju, "meshes") {
 		extra, ok := meshFastMap(value)
 		if !ok {
 			continue
 		}
-		meshFastGLTFCollectTriangleBVHBlobViews(extra["blobs"], out)
+		meshFastGLTFCollectBlobViews(extra["blobs"], out)
 	}
 	if len(out) == 0 {
 		return nil
@@ -338,18 +340,16 @@ func meshFastGLTFKaijuBVHBufferViews(doc map[string]any) map[int]bool {
 	return out
 }
 
-func meshFastGLTFCollectTriangleBVHBlobViews(blobsValue any, out map[int]bool) {
+func meshFastGLTFCollectBlobViews(blobsValue any, out map[int]bool) {
 	blobs, ok := meshFastMap(blobsValue)
 	if !ok {
 		return
 	}
-	ref, ok := meshFastMap(blobs["triangleBVH"])
-	if !ok {
-		return
-	}
-	view, ok := meshFastIntField(ref, "bufferView")
-	if ok && view >= 0 {
-		out[view] = true
+	for _, name := range []string{"triangleBVH", "virtualizedGeometry"} {
+		ref, _ := meshFastMap(blobs[name])
+		if view, ok := meshFastIntField(ref, "bufferView"); ok && view >= 0 {
+			out[view] = true
+		}
 	}
 }
 
@@ -534,16 +534,18 @@ func meshFastGLTFSubmeshes(
 			textures, textureImages := meshFastGLTFPrimitiveTextures(doc, primitive, imageSources)
 			position, rotation, scale := meshFastGLTFNodeTransform(node)
 			out = append(out, meshFastGLTFSubmesh{
-				Key:           kaiju_mesh.StableMeshKey(keyName, len(out), usedKeys),
-				Name:          name,
-				NodeName:      nodeName,
-				NodeIndex:     nodeIndex,
-				Position:      position,
-				Rotation:      rotation,
-				Scale:         scale,
-				Textures:      textures,
-				TextureImages: textureImages,
-				IsAnimated:    animated[nodeIndex],
+				Key:               kaiju_mesh.StableMeshKey(keyName, len(out), usedKeys),
+				Name:              name,
+				NodeName:          nodeName,
+				NodeIndex:         nodeIndex,
+				Position:          position,
+				Rotation:          rotation,
+				Scale:             scale,
+				Textures:          textures,
+				TextureImages:     textureImages,
+				IsAnimated:        animated[nodeIndex],
+				GeometryTriangles: meshGeometryTriangles(doc, node, primitive),
+				Primitive:         primitiveID{meshIndex, primitiveIndex},
 			})
 		}
 	}
@@ -670,32 +672,9 @@ func meshFastGLTFNodeTransform(node map[string]any) (matrix.Vec3, matrix.Vec3, m
 	return position, rotation, scale
 }
 
-func meshFastGLTFProcessedData(
-	data meshFastGLTFPostProcData,
-	imageURIs map[int]string,
-	materials map[string]string,
-) ([]byte, error) {
-	meshFastGLTFApplyImageURIs(data.doc, imageURIs)
-	meshFastGLTFApplyKaijuExtras(data.doc, data.submeshes, materials)
-	return meshFastEncodeGLB(data.doc, data.bin)
-}
-
-func meshFastGLTFWriteProcessed(
-	data meshFastGLTFPostProcData,
-	path string,
-	fs *project_file_system.FileSystem,
-	imageURIs map[int]string,
-	materials map[string]string,
-) error {
-	out, err := meshFastGLTFProcessedData(data, imageURIs, materials)
-	if err != nil {
-		return err
-	}
-	return atomicWrite(fs, path, out)
-}
-
 func writeGLTFProduct(
 	data meshFastGLTFPostProcData,
+	source []byte,
 	res *ImportResult,
 	fs *project_file_system.FileSystem,
 	cache *Cache,
@@ -733,10 +712,19 @@ func writeGLTFProduct(
 		data.submeshes[i].Material = materials[data.submeshes[i].Key]
 	}
 	imageURIs := meshFastGLTFTextureImageURIs(data, textureURIs, res, fs, cache, cc.Path)
-	if err := meshFastGLTFWriteProcessed(data, res.ContentPath().String(), fs, imageURIs, materials); err != nil {
+	meshFastGLTFApplyImageURIs(data.doc, imageURIs)
+	meshFastGLTFApplyKaijuExtras(data.doc, data.submeshes, materials)
+	if err := data.cookGeometry(source, geometrySettings(fs), cc.VirtualizedGeometryMode()); err != nil {
 		return err
 	}
-	cc.Config.Mesh = &MeshConfig{Submeshes: meshFastGLTFConfigSubmeshes(data.submeshes, materials, cc.Config.Mesh)}
+	out, err := meshFastEncodeGLB(data.doc, data.bin)
+	if err != nil {
+		return err
+	}
+	if err := atomicWrite(fs, res.ContentPath().String(), out); err != nil {
+		return err
+	}
+	cc.Config.Mesh = cc.Config.Mesh.withSubmeshes(meshFastGLTFConfigSubmeshes(data.submeshes, materials, cc.Config.Mesh))
 	if err := WriteConfig(cc.Path, cc.Config, fs); err != nil {
 		return err
 	}
