@@ -17,11 +17,11 @@ import (
 	"kaijuengine.com/plugins"
 )
 
-func _main(platformState any) {
+func _main(platformState any) error {
 	engine.LoadLaunchParams()
 	if engine.LaunchParams.Win32Test {
 		integration_testing.RunWindowOnlyTest()
-		return
+		return nil
 	}
 	var game bootstrap.GameInterface
 	if build.Debug && engine.LaunchParams.IntegrationTest != "" {
@@ -39,7 +39,7 @@ func _main(platformState any) {
 			plugins.GamePluginRegistry = append(plugins.GamePluginRegistry, game.PluginRegistry()...)
 			plugins.RegenerateAPI()
 		}
-		return
+		return nil
 	}
 	if engine.LaunchParams.Trace {
 		profiler.StartTrace()
@@ -48,9 +48,10 @@ func _main(platformState any) {
 	if engine.LaunchParams.RecordPGO {
 		profiler.StartPGOProfiler()
 	}
-	bootstrap.Main(game, platformState)
+	err := bootstrap.Main(game, platformState)
 	if engine.LaunchParams.RecordPGO {
 		profiler.StopPGOProfiler()
 	}
 	profiler.CleanupProfiler()
+	return err
 }

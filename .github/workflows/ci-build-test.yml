@@ -401,14 +401,14 @@ jobs:
           KAIJU_TEST_WINDOW: '1'
           KAIJU_TEST_SCALE_EDITOR: ${{ github.workspace }}/kaiju
         run: |
-          xvfb-run -a --server-args="-screen 0 2880x1800x24" go test -count=1 ./platform/windowing
+          xvfb-run -a --server-args="-screen 0 2880x1800x24 -noreset" go test -count=1 ./platform/windowing
 
       - name: Run editor E2E test
         working-directory: .
         run: |
           # Run the editor with automated integration tests
           echo "Starting Kaiju Editor with automated tests..."
-          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24 -ac" \
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24 -ac -noreset" \
             timeout 2m ./kaiju --autotest 2>&1 || EXIT_CODE=$?
 
           # Check exit code
@@ -552,7 +552,7 @@ jobs:
           # Run editor with automated tests
           echo "Starting Kaiju Editor with automated tests..."
           echo "GPU Profile: ${{ matrix.profile_name }}"
-          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24 -ac" \
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24 -ac -noreset" \
             timeout 2m ./kaiju --autotest 2>&1 || EXIT_CODE=$?
 
           # Check exit code

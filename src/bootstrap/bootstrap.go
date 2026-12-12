@@ -13,7 +13,8 @@ import (
 	"kaijuengine.com/engine/systems/logging"
 )
 
-func Main(game GameInterface, platformState any) {
+// Main runs the game until shutdown and returns any startup error.
+func Main(game GameInterface, platformState any) error {
 	var ops *slog.HandlerOptions = nil
 	if !build.Debug {
 		ops = &slog.HandlerOptions{
@@ -22,5 +23,5 @@ func Main(game GameInterface, platformState any) {
 	}
 	logStream := logging.Initialize(ops)
 	defer logStream.Close()
-	bootstrapInternal(logStream, game, platformState)
+	return bootstrapInternal(logStream, game, platformState)
 }

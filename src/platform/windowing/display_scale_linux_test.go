@@ -158,17 +158,38 @@ func TestX11DesktopScale(t *testing.T) {
 	check(1, 630, 480, 7)
 }
 
-// Optional end-to-end test. Only set KAIJU_TEST_WINDOW on an isolated X
-// server. The test controls the server's resource database while the actual
-// editor process is rendering and taking input.
-func TestX11LiveEditorScale(t *testing.T) {
+func x11TestEditor(t *testing.T) string {
+	t.Helper()
 	exe := os.Getenv("KAIJU_TEST_SCALE_EDITOR")
-	if exe == "" || os.Getenv("KAIJU_TEST_WINDOW") != "1" || rendering.HasUIScaleOverride() {
+	if exe == "" || os.Getenv("KAIJU_TEST_WINDOW") != "1" {
 		t.Skip("requires an editor binary and isolated X server")
 	}
 	path, err := filepath.Abs(exe)
 	if err != nil {
 		t.Fatal(err)
+	}
+	return path
+}
+
+func TestX11EditorWithoutDisplay(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, x11TestEditor(t), "--autotest")
+	cmd.Dir = "../../.."
+	cmd.Env = append(os.Environ(), "DISPLAY=")
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 1 || !strings.Contains(string(out), "cannot open DISPLAY") {
+		t.Fatalf("expected prompt startup failure without DISPLAY, got %v: %s", err, out)
+	}
+}
+
+// Optional end-to-end test. Only set KAIJU_TEST_WINDOW on an isolated X
+// server. The test controls the server's resource database while the actual
+// editor process is rendering and taking input.
+func TestX11LiveEditorScale(t *testing.T) {
+	path := x11TestEditor(t)
+	if rendering.HasUIScaleOverride() {
+		t.Skip("requires automatic display scaling")
 	}
 	driver := &Window{width: 32, height: 32}
 	driver.createWindow("driver", 0, 0, nil)

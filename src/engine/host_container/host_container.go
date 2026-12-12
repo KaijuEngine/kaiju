@@ -24,7 +24,9 @@ import (
 type Container struct {
 	Host         *engine.Host
 	runFunctions []func()
-	PrepLock     chan struct{}
+	// PrepLock receives one value after the first frame. It closes without
+	// a value if startup fails.
+	PrepLock chan struct{}
 }
 
 func (c *Container) RunFunction(f func()) {
@@ -33,6 +35,8 @@ func (c *Container) RunFunction(f func()) {
 
 func (c *Container) Run(width, height, x, y int, platformState any) error {
 	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer close(c.PrepLock)
 	if err := c.Host.Initialize(width, height, x, y, platformState); err != nil {
 		slog.Error("Failed to initialize the host", "error", err)
 		c.Host.Close()
@@ -108,7 +112,6 @@ func (c *Container) Run(width, height, x, y int, platformState any) error {
 		r.End()
 	}
 	c.Host.Teardown()
-	runtime.UnlockOSThread()
 	return nil
 }
 
@@ -118,7 +121,7 @@ func New(name string, logStream *logging.LogStream, adb assets.Database) *Contai
 	c := &Container{
 		Host:         host,
 		runFunctions: []func(){},
-		PrepLock:     make(chan struct{}),
+		PrepLock:     make(chan struct{}, 1),
 	}
 	cw := weak.Make(c)
 	c.Host.Updater.AddUpdate(func(deltaTime float64) {

@@ -48,11 +48,11 @@ func gameWindow(game GameInterface) initialWindow {
 	return win
 }
 
-func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformState any) {
+func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformState any) error {
 	adb, err := game.ContentDatabase()
 	if err != nil {
 		slog.Error("failed to start the game, could not access the content database")
-		return
+		return err
 	}
 	win := gameWindow(game)
 	container := host_container.New(win.title, logStream, adb)
@@ -79,24 +79,16 @@ func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformSta
 			runtime.AddCleanup(container.Host.Window, func(s struct{}) { windowCleanedUp = true }, struct{}{})
 		}
 	})
-	if runtime.GOOS == "android" {
-		go func() {
-			<-container.PrepLock    // Flush the prep lock
-			<-container.Host.Done() // Flush done lock
-		}()
-		// ALooper controls this thread and needs to be bound to this thread,
-		// so the container needs to run on this thread.
-		container.Run(win.width, win.height, win.x, win.y, platformState)
-	} else {
-		go container.Run(win.width, win.height, win.x, win.y, platformState)
-		<-container.PrepLock
-		<-container.Host.Done()
-	}
-	terminateExternalGameService()
+	// Run owns the window thread through teardown. Its return also covers
+	// initialization failures, which never produce a first frame or Host.Done.
+	defer terminateExternalGameService()
+	return container.Run(win.width, win.height, win.x, win.y, platformState)
 }
 
-func bootstrapInternal(logStream *logging.LogStream, game GameInterface, platformState any) {
-	bootstrapLoop(logStream, game, platformState)
+func bootstrapInternal(logStream *logging.LogStream, game GameInterface, platformState any) error {
+	if err := bootstrapLoop(logStream, game, platformState); err != nil {
+		return err
+	}
 	if waitForCleanup {
 		runtime.GC()
 		for !containerCleanedUp {
@@ -115,4 +107,5 @@ func bootstrapInternal(logStream *logging.LogStream, game GameInterface, platfor
 			runtime.GC()
 		}
 	}
+	return nil
 }

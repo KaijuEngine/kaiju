@@ -8,4 +8,10 @@
 
 package main
 
-func main() { _main(nil) }
+import "os"
+
+func main() {
+	if err := _main(nil); err != nil {
+		os.Exit(1)
+	}
+}

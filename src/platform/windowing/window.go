@@ -148,17 +148,16 @@ func NewWithOptions(windowName string, width, height, x, y int, adb assets.Datab
 		automaticScaling: options.AutomaticScaling && runtime.GOOS == "linux",
 		rawMouseEnabled:  true,
 	}
-	keys := w.checkToggleKeyState()
-	for key, pressed := range keys {
-		if pressed {
-			w.Keyboard.SetToggleKeyState(key, hid.KeyStateToggled)
-		}
-	}
 	activeWindows = slices.Insert(activeWindows, 0, w)
 	w.Cursor = hid.NewCursor(&w.Mouse, &w.Touch, &w.Stylus)
 	w.createWindow(windowName+"\x00\x00", x, y, platformState)
 	if w.fatalFromNativeAPI {
 		return nil, errors.New("failed to create the window " + windowName)
+	}
+	for key, pressed := range w.checkToggleKeyState() {
+		if pressed {
+			w.Keyboard.SetToggleKeyState(key, hid.KeyStateToggled)
+		}
 	}
 	w.SetTitleBarMode(TitleBarModeSystem)
 	createWindowContext(w.handle)
