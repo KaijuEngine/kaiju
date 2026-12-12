@@ -136,7 +136,9 @@ func New(htmlFile string) (*host_container.Container, error) {
 	c := host_container.New("HTML Preview", nil, adb)
 	c.Host.SetFrameRateLimit(60)
 	go c.Run(engine.DefaultWindowWidth, engine.DefaultWindowHeight, -1, -1, nil)
-	<-c.PrepLock
+	if _, ready := <-c.PrepLock; !ready {
+		return nil, fmt.Errorf("failed to initialize HTML preview")
+	}
 	go startPreview(c, htmlFile)
 	return c, nil
 }

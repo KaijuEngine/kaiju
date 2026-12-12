@@ -69,16 +69,10 @@ func (s *xWindow) atom(name string) uintptr {
 	return dynlib.Call3(xlib["XInternAtom"], s.d, uintptr(unsafe.Pointer(&buf[0])), 0)
 }
 func (w *Window) checkToggleKeyState() map[hid.KeyboardKey]bool {
-	if loadX11() != nil {
-		return nil
-	}
-	d := dynlib.Call1(xlib["XOpenDisplay"], 0)
-	if d == 0 {
-		return nil
-	}
-	defer dynlib.Call1(xlib["XCloseDisplay"], d)
+	// A temporary connection can leave Xvfb with no clients and trigger
+	// a server reset just as we try to open the window's display.
 	var mask uint32
-	dynlib.Call3(xlib["XkbGetIndicatorState"], d, 0x100, uintptr(unsafe.Pointer(&mask)))
+	dynlib.Call3(xlib["XkbGetIndicatorState"], w.x11().d, 0x100, uintptr(unsafe.Pointer(&mask)))
 	return map[hid.KeyboardKey]bool{hid.KeyboardKeyCapsLock: mask&1 != 0, hid.KeyboardKeyNumLock: mask&2 != 0, hid.KeyboardKeyScrollLock: mask&4 != 0}
 }
 func (w *Window) createWindow(name string, x, y int, _ any) {

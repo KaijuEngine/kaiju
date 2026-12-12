@@ -16,7 +16,7 @@ import (
 	"kaijuengine.com/network/master_server"
 )
 
-func bootstrapInternal(*logging.LogStream) {
+func bootstrapInternal(*logging.LogStream, GameInterface, any) error {
 	updater := engine.NewUpdater()
 	_, err := master_server.New(&updater)
 	if err != nil {
