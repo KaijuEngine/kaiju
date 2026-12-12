@@ -128,7 +128,7 @@ const (
 )
 
 const (
-	uiBitsIsScrolling uiBits = 1 << iota
+	uiBitsScrollPending uiBits = 1 << iota
 	uiBitsHovering
 	uiBitsCantMiss
 	uiBitsIsDown
@@ -418,7 +418,8 @@ func (ui *UI) setDirtyInternal(dirtyType DirtyType) {
 	} else {
 		ui.ToPanel().PanelData().flags.setWasDirtied()
 	}
-	if ui.dirtyType == DirtyTypeNone || ui.dirtyType >= DirtyTypeParent || dirtyType == DirtyTypeGenerated {
+	if ui.dirtyType == DirtyTypeNone || ui.dirtyType >= DirtyTypeParent || dirtyType == DirtyTypeGenerated ||
+		(ui.dirtyType == DirtyTypeColorChange && dirtyRequiresLayout(dirtyType)) {
 		ui.dirtyType = dirtyType
 		for i := 0; i < len(ui.entity.Children); i++ {
 			kid := ui.entity.Children[i]
@@ -490,13 +491,26 @@ func (ui *UI) Clean() {
 		}
 	}
 	requiresLayout := false
+	var scrollers []*Panel
 	for i := range tree {
+		if !tree[i].IsActive() {
+			continue
+		}
+		if tree[i].flags&uiBitsScrollPending != 0 {
+			scrollers = append(scrollers, tree[i].ToPanel())
+		}
 		if tree[i].dirty() != DirtyTypeNone {
 			paintTargets[tree[i]] = struct{}{}
 			requiresLayout = requiresLayout || dirtyRequiresLayout(tree[i].dirty())
 		}
 	}
+	if !requiresLayout && len(scrollers) > 0 {
+		requiresLayout = scrollNeedsLayout(tree, scrollers)
+	}
 	if !requiresLayout {
+		for _, panel := range scrollers {
+			panel.scrollHTMLChildren(paintTargets)
+		}
 		for i := range tree {
 			tree[i].cleanDirty()
 		}
@@ -946,7 +960,7 @@ func (ui *UI) anyChildDirty() bool {
 	if !ui.IsActive() {
 		return false
 	}
-	if ui.dirtyType != DirtyTypeNone {
+	if ui.dirtyType != DirtyTypeNone || ui.flags&uiBitsScrollPending != 0 {
 		return true
 	}
 	for i := range ui.entity.Children {
@@ -1006,6 +1020,14 @@ func (ui *UI) captureExternalDeactivation() {
 
 func (ui *UI) syncVisibility() {
 	if ui.flags.locallyHidden() {
+		// Removing an in-flow box changes row positions and the scroll range,
+		// even when the next update would otherwise only request a scroll.
+		if ui.IsActive() && ui.layout.Positioning() != PositioningAbsolute && ui.layout.Positioning() != PositioningFixed {
+			if parent := FirstOnEntity(ui.entity.Parent); parent != nil && !parent.IsType(ElementTypeLabel) &&
+				(parent.ToPanel().PanelData().cssViewport || parent.ToPanel().CSSDisplay() != CSSDisplayLegacy) {
+				parent.SetDirty(DirtyTypeLayout)
+			}
+		}
 		// SetActive(false), unlike Deactivate on an already-inactive entity,
 		// clears the inherited activation marker. A locally hidden child must
 		// stay hidden when its parent is shown again.
@@ -1075,11 +1097,6 @@ func (ui *UI) Hide() {
 	}
 	ui.flags.setHidden()
 	ui.syncVisibility()
-	if pos := ui.layout.Positioning(); pos != PositioningAbsolute && pos != PositioningFixed {
-		if parent := FirstOnEntity(ui.entity.Parent); parent != nil && !parent.IsType(ElementTypeLabel) && parent.ToPanel().PanelData().cssViewport {
-			parent.SetDirty(DirtyTypeLayout)
-		}
-	}
 }
 
 func (ui *UI) SetVisibility(visible bool) {

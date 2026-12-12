@@ -234,32 +234,48 @@ func (u *UI) suppressPaintSubtree() {
 	}
 }
 
+// The glyph mesh spans [0,1] on both axes. Project both edges so rotated,
+// mirrored and sheared text touching the clip remains eligible for painting.
+func glyphOutsideClip(m matrix.Mat4, clip matrix.Vec4) bool {
+	return m[12]+max(0, m[0])+max(0, m[4]) < clip[0] ||
+		m[12]+min(0, m[0])+min(0, m[4]) > clip[2] ||
+		m[13]+max(0, m[1])+max(0, m[5]) < clip[1] ||
+		m[13]+min(0, m[1])+min(0, m[5]) > clip[3]
+}
+
 func (u *UI) queuePaintBox(man *Manager) {
 	man.native.slot = 0
 	if u.IsType(ElementTypeLabel) {
 		l := u.ToLabel()
 		l.paintTextEffects(man)
 		d := l.LabelData()
+		clip := u.ancestorPaintClip()
+		world := u.entity.Transform.WorldMatrix()
 		for i, draw := range d.runeDrawings {
 			if len(draw.Material.Textures) == 0 {
+				continue
+			}
+			sd := d.runeShaderData[i]
+			m := u.applyPaintTransform(matrix.Mat4Multiply(sd.InitModel, world))
+			if glyphOutsideClip(m, clip) {
+				sd.SetUIPaintReplaced(true)
+				man.native.slot++ // Keep later glyphs in their original paint slots.
 				continue
 			}
 			inst := u.paintInstance(man, draw.Material.Textures[0], draw.Mesh, true, nil)
 			if inst == nil {
 				continue
 			}
-			sd := d.runeShaderData[i]
 			sd.SetUIPaintReplaced(true)
 			glyph := inst.(*orderedGlyph)
-			m := matrix.Mat4Multiply(sd.InitModel, u.entity.Transform.WorldMatrix())
 			base := glyph.ShaderDataBase
 			glyph.TextShaderData = *sd
 			if d.bgColor.A() == 0 && !d.isForcedBGColor {
 				glyph.BgColor = matrix.ColorTransparent()
 			}
 			glyph.ShaderDataBase = base
-			glyph.SetModel(u.applyPaintTransform(m))
-			glyph.Scissor = u.ancestorPaintClip()
+			glyph.SetModel(m)
+			glyph.Scissor = clip
 			glyph.placement = u.placement(man, false)
 		}
 		return

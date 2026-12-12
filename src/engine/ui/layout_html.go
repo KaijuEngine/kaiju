@@ -318,6 +318,84 @@ func collapsedMargin(a, b float32) float32 {
 	return max(0, a, b) + min(0, a, b)
 }
 
+// A descendant anchored outside its moving row needs fresh CSS insets.
+func scrollNeedsLayout(tree []*UI, scrollers []*Panel) bool {
+	for _, u := range tree {
+		if !u.IsActive() || u.IsType(ElementTypeLabel) || u.layout.Positioning() == PositioningStatic {
+			continue
+		}
+		for _, p := range scrollers {
+			if u.entity.Parent == &p.entity || !u.entity.HasParent(&p.entity) {
+				continue
+			}
+			switch u.layout.Positioning() {
+			case PositioningFixed, PositioningSticky:
+				return true
+			case PositioningAbsolute:
+				if u.ToPanel().UsesCSSPaint() {
+					block := u.ToPanel().CSSAbsoluteContainingBlock()
+					if block == nil || !block.entity.HasParent(&p.entity) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+// A scroll-only clean reuses the settled line breaks and row sizes. Move
+// direct flow children once and let their transforms carry descendants.
+func (p *Panel) scrollHTMLChildren(paintTargets map[*UI]struct{}) {
+	p.flags &^= uiBitsScrollPending
+	pd := p.PanelData()
+	pd.resolveScroll()
+	delta := pd.scroll.Subtract(pd.layoutScroll)
+	delta[0] = -delta[0]
+	pd.layoutScroll = pd.scroll
+	fractional := delta.X() != matrix.Round(delta.X()) || delta.Y() != matrix.Round(delta.Y())
+	for _, child := range p.entity.Children {
+		u := FirstOnEntity(child)
+		if u == nil || !u.IsActive() || child.IsDestroyed() {
+			continue
+		}
+		if u.ToPanel() != pd.scrollBarX && u.ToPanel() != pd.scrollBarY {
+			if delta == (matrix.Vec2{}) || u.layout.Positioning() == PositioningFixed {
+				continue
+			}
+			if u.layout.Positioning() == PositioningAbsolute {
+				if u.IsType(ElementTypeLabel) {
+					continue
+				}
+				if s := u.ToPanel().paintState(false); s == nil || !s.staticDialogPosition {
+					continue
+				}
+			}
+			u.layout.rowLayoutOffset.AddAssign(delta)
+		}
+		layoutFloating(&u.layout)
+		u.refreshScrolledSubtree(paintTargets, fractional)
+	}
+}
+
+func (u *UI) refreshScrolledSubtree(paintTargets map[*UI]struct{}, fractional bool) {
+	u.GenerateScissor()
+	paintTargets[u] = struct{}{}
+	if u.IsType(ElementTypeLabel) {
+		// Whole-pixel translation preserves the glyph grid.
+		if fractional {
+			u.ToLabel().LabelData().renderRequired = true
+		}
+		return
+	}
+	u.ToPanel().PanelData().flags.setWasDirtied()
+	for _, child := range u.entity.Children {
+		if c := FirstOnEntity(child); c != nil && c.IsActive() {
+			c.refreshScrolledSubtree(paintTargets, fractional)
+		}
+	}
+}
+
 // HTML flow is opt-in cold panel state; native pooled UI keeps rowBuilder.
 func (p *Panel) layoutHTMLChildren(offset matrix.Vec2) matrix.Vec2 {
 	left := offset.X() + p.layout.padding.Left() + p.layout.border.Left()
@@ -407,7 +485,7 @@ func (p *Panel) layoutHTMLChildren(offset matrix.Vec2) matrix.Vec2 {
 		if u.IsType(ElementTypeLabel) {
 			// A stretched, absolute control label gets both dimensions from
 			// its parent. Measuring it as inline text would undo that layout.
-			if _, stretched := u.layout.Stylizer.(StretchCenterStylizer); stretched && u.layout.Positioning() == PositioningAbsolute {
+			if u.layout.Positioning() == PositioningAbsolute && u.layout.stylizerControlsSize() {
 				continue
 			}
 			label := u.ToLabel()

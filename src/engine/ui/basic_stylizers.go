@@ -55,9 +55,13 @@ func (s StretchCenterStylizer) ProcessStyle(layout *Layout) []error {
 }
 
 func (l *Layout) stylizerControlsHeight() bool {
+	_, heightOnly := l.Stylizer.(StretchHeightStylizer)
+	return heightOnly || l.stylizerControlsSize()
+}
+
+func (l *Layout) stylizerControlsSize() bool {
 	switch l.Stylizer.(type) {
-	case StretchHeightStylizer, StretchCenterStylizer,
-		SelectTextStylizer, SelectCheckStylizer, SelectOptionTextStylizer:
+	case StretchCenterStylizer, SelectTextStylizer, SelectCheckStylizer, SelectOptionTextStylizer:
 		return true
 	default:
 		return false

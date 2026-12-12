@@ -53,6 +53,85 @@ func testLayoutUI(width, height float32) *UI {
 	return target
 }
 
+func TestLayoutIgnoresIneffectiveLocalScale(t *testing.T) {
+	parent := testLayoutUI(4000, 4000)
+	child := testLayoutUI(100, 100)
+	parent.ToPanel().AddChild(child)
+	l := child.Layout()
+	l.Scale(100, 100)
+	child.cleanDirty()
+	// The difference exceeds the pixel tolerance but SetScale would drop it.
+	if l.ScaleHeight(100.25) || l.ScaleWidth(100.25) || l.Scale(100.25, 100.25) || child.dirty() != DirtyTypeNone {
+		t.Fatal("ineffective resize invalidated layout")
+	}
+	if !l.ScaleHeight(101) || child.dirty() != DirtyTypeResize {
+		t.Fatal("a representable resize must still invalidate layout")
+	}
+}
+
+func TestHTMLScrollReusesLayout(t *testing.T) {
+	root := testLayoutUI(100, 100)
+	panel := root.ToPanel()
+	panel.SetCSSDisplay(CSSDisplayBlock)
+	panel.DontFitContent()
+	row := testLayoutUI(200, 250)
+	fixed := testLayoutUI(20, 20)
+	fixed.layout.SetPositioning(PositioningAbsolute)
+	panel.AddChild(row)
+	panel.AddChild(fixed)
+	row.ToPanel().SetCSSDisplay(CSSDisplayBlock)
+	row.layout.Scale(200, 250)
+	stylizer := &pendingStyleTestStylizer{}
+	row.layout.Stylizer = stylizer
+	for _, u := range []*UI{root, row, fixed} {
+		u.shaderData = &ShaderData{}
+		u.render = func() {}
+	}
+	panel.panelPostLayoutUpdate()
+	layoutFloating(&row.layout)
+	layoutFloating(&fixed.layout)
+	root.GenerateScissor()
+	for _, u := range []*UI{root, row, fixed} {
+		u.cleanDirty()
+	}
+	start := row.entity.Transform.WorldPosition()
+	anchor := fixed.entity.Transform.WorldPosition()
+	panel.SetScrollY(60)
+	panel.SetScrollX(10)
+	if !root.anyChildDirty() {
+		t.Fatal("scroll did not schedule a clean")
+	}
+	root.Clean()
+	if got := row.entity.Transform.WorldPosition().Subtract(start); !got.Equals(matrix.Vec3{-10, 60, 0}) {
+		t.Fatalf("scroll translation = %v", got)
+	}
+	if !row.selfScissor().Equals(root.selfScissor()) || !fixed.entity.Transform.WorldPosition().Equals(anchor) {
+		t.Fatal("scroll lost clipping or moved an absolute child")
+	}
+	before := row.entity.Transform.WorldPosition()
+	panel.panelPostLayoutUpdate()
+	layoutFloating(&row.layout)
+	if row.dirty() != DirtyTypeNone || !row.entity.Transform.WorldPosition().Equals(before) {
+		t.Fatal("full layout disagrees with scroll-only positioning")
+	}
+	panel.SetScrollY(300)
+	root.Clean()
+	if panel.ScrollY() != 150 {
+		t.Fatalf("scroll was not clamped to the content, got %g", panel.ScrollY())
+	}
+	panel.ResetScroll()
+	root.Clean()
+	if !row.entity.Transform.WorldPosition().Equals(start) || root.anyChildDirty() || stylizer.layoutCalls != 0 {
+		t.Fatal("scroll reset should restore the row without relayout")
+	}
+	root.SetDirty(DirtyTypeColorChange)
+	row.Hide()
+	panel.SetScrollY(20)
+	if !dirtyRequiresLayout(root.dirty()) {
+		t.Fatal("removing a row during a scroll must still update the scroll range")
+	}
+}
+
 func TestLayoutClearStylesRemovesBoxModelSize(t *testing.T) {
 	t.Parallel()
 

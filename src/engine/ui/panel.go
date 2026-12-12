@@ -142,6 +142,7 @@ type panelData struct {
 	scrollBarStart            float32
 	scrollBarDrag             matrix.Vec2
 	scroll, offset, maxScroll matrix.Vec2
+	layoutScroll              matrix.Vec2
 	scrollDirection           PanelScrollDirection
 	scrollEvent               events.Id
 	borderStyle               [4]BorderStyle
@@ -449,7 +450,7 @@ func (p *Panel) onScroll() {
 	}
 	if !matrix.Vec2Approx(scroll, pd.scroll) {
 		pd.scroll = scroll
-		base.SetDirty(DirtyTypeLayout)
+		p.invalidateScroll()
 		pd.flags.setIsScrolling()
 	}
 }
@@ -594,18 +595,17 @@ func (p *Panel) boundsChildren(bounds *matrix.Vec2) {
 	}
 }
 
-func (p *Panel) panelPostLayoutUpdate() {
-	defer tracing.NewRegion("Panel.panelPostLayoutUpdate").End()
-	if !p.Base().IsActive() {
-		return
+// HTML flow places rows independently of scroll. Other layout modes and
+// specialized controls (notably virtual lists) can change content on scroll.
+func (p *Panel) invalidateScroll() {
+	if p.Base().IsType(ElementTypePanel) && p.usesHTMLFlow() {
+		p.flags |= uiBitsScrollPending
+	} else {
+		p.Base().SetDirty(DirtyTypeLayout)
 	}
-	if p.HasBackground() {
-		p.shaderData.setSize2d(p.Base())
-	}
-	if len(p.entity.Children) == 0 {
-		return
-	}
-	pd := p.PanelData()
+}
+
+func (pd *panelData) resolveScroll() {
 	if pd.requestScrollX.requested {
 		x := matrix.Clamp(pd.requestScrollX.to, 0, pd.maxScroll.X())
 		pd.scroll.SetX(x)
@@ -616,6 +616,23 @@ func (p *Panel) panelPostLayoutUpdate() {
 		pd.scroll.SetY(y)
 		pd.requestScrollY.requested = false
 	}
+}
+
+func (p *Panel) panelPostLayoutUpdate() {
+	defer tracing.NewRegion("Panel.panelPostLayoutUpdate").End()
+	if !p.Base().IsActive() {
+		return
+	}
+	if p.HasBackground() {
+		p.shaderData.setSize2d(p.Base())
+	}
+	p.flags &^= uiBitsScrollPending
+	if len(p.entity.Children) == 0 {
+		return
+	}
+	pd := p.PanelData()
+	pd.resolveScroll()
+	pd.layoutScroll = pd.scroll
 	offsetStart := matrix.Vec2{-pd.scroll.X(), pd.scroll.Y()}
 	ps := p.layout.PixelSize()
 	maxSize := matrix.Vec2{}
@@ -955,14 +972,14 @@ func (p *Panel) SetScrollX(value float32) {
 	pd := p.PanelData()
 	pd.requestScrollX.to = value
 	pd.requestScrollX.requested = true
-	p.Base().SetDirty(DirtyTypeLayout)
+	p.invalidateScroll()
 }
 
 func (p *Panel) SetScrollY(value float32) {
 	pd := p.PanelData()
 	pd.requestScrollY.to = value
 	pd.requestScrollY.requested = true
-	p.Base().SetDirty(DirtyTypeLayout)
+	p.invalidateScroll()
 }
 
 func (p *Panel) ScrollToChild(child *UI) {
@@ -988,7 +1005,11 @@ func (p *Panel) ScrollToChild(child *UI) {
 }
 
 func (p *Panel) ResetScroll() {
-	p.PanelData().scroll = matrix.Vec2Zero()
+	pd := p.PanelData()
+	if pd.scroll != (matrix.Vec2{}) {
+		pd.scroll = matrix.Vec2Zero()
+		p.invalidateScroll()
+	}
 }
 
 func (p *Panel) ensureBGExists(tex *rendering.Texture) {
@@ -2241,6 +2262,14 @@ func (p *Panel) createScrollBar() *Panel {
 	return sb
 }
 
+func (p *Panel) positionScrollBar(bar *Panel, x, y float32) {
+	offset := matrix.Vec2{x, y}
+	if !matrix.Vec2ApproxTo(bar.layout.offset, offset, fractionOfPixel) {
+		bar.layout.offset = offset
+		p.invalidateScroll()
+	}
+}
+
 func (p *Panel) updateScrollBars() {
 	pd := p.PanelData()
 	if pd.scrollBarX == nil && pd.scrollBarY == nil {
@@ -2268,30 +2297,20 @@ func (p *Panel) updateScrollBars() {
 	panelW, panelH := ps.X(), ps.Y()
 	if pd.scrollBarX != nil && p.flags.hovering() {
 		y := panelH - scrollBarWidth
-		pd.scrollBarX.layout.SetOffsetY(y)
 		maxX := pd.maxScroll.X()
-		if !matrix.Approx(pd.scrollBarDrag.X(), 0) {
-			mx := p.Base().Host().Window.Cursor.Position().X()
-			mouseDelta := pd.scrollBarDrag.X() - mx
-			startOffset := pd.scrollBarStart
-			newOffset := startOffset + mouseDelta
-			maxX := pd.maxScroll.X()
-			barW := panelW * (panelW / (panelW + maxX))
-			if barW < 1 {
-				barW = 1
-			}
-			newOffset = matrix.Clamp(newOffset, 0, panelW-barW)
-			scrollX := -(newOffset / (panelW - barW)) * maxX
-			pd.scroll.SetX(matrix.Clamp(scrollX, 0, pd.maxScroll.X()))
-		}
 		if maxX > 0 {
-			barW := panelW * (panelW / (panelW + maxX))
-			if barW < 1 {
-				barW = 1
+			barW := max(1, panelW*(panelW/(panelW+maxX)))
+			if !matrix.Approx(pd.scrollBarDrag.X(), 0) && panelW > barW {
+				dx := p.Base().Host().Window.Cursor.Position().X() - pd.scrollBarDrag.X()
+				x := matrix.Clamp((pd.scrollBarStart+dx)/(panelW-barW), 0, 1) * maxX
+				if x != pd.scroll.X() {
+					pd.scroll.SetX(x)
+					p.invalidateScroll()
+				}
 			}
 			offsetX := (pd.scroll.X() / maxX) * (panelW - barW)
 			pd.scrollBarX.layout.Scale(barW, 12)
-			pd.scrollBarX.layout.SetOffsetX(offsetX)
+			p.positionScrollBar(pd.scrollBarX, offsetX, y)
 			pd.scrollBarX.Base().Show()
 		} else {
 			pd.scrollBarX.Base().Hide()
@@ -2302,30 +2321,20 @@ func (p *Panel) updateScrollBars() {
 		if pd.cssViewport {
 			x = panelW - pd.cssGutter + 2
 		}
-		pd.scrollBarY.layout.SetOffsetX(x)
 		maxY := pd.maxScroll.Y()
-		if !matrix.Approx(pd.scrollBarDrag.Y(), 0) {
-			my := p.Base().Host().Window.Cursor.Position().Y()
-			mouseDelta := pd.scrollBarDrag.Y() - my
-			startOffset := pd.scrollBarStart
-			newOffset := startOffset + mouseDelta
-			maxY := pd.maxScroll.Y()
-			barH := panelH * (panelH / (panelH + maxY))
-			if barH < 1 {
-				barH = 1
-			}
-			newOffset = matrix.Clamp(newOffset, 0, panelH-barH)
-			scrollY := -(newOffset / (panelH - barH)) * maxY
-			pd.scroll.SetY(matrix.Clamp(scrollY, -pd.maxScroll.Y(), 0))
-		}
 		if maxY > 0 {
-			barH := panelH * (panelH / (panelH + maxY))
-			if barH < 1 {
-				barH = 1
+			barH := max(1, panelH*(panelH/(panelH+maxY)))
+			if !matrix.Approx(pd.scrollBarDrag.Y(), 0) && panelH > barH {
+				dy := pd.scrollBarDrag.Y() - p.Base().Host().Window.Cursor.Position().Y()
+				y := -matrix.Clamp((pd.scrollBarStart+dy)/(panelH-barH), 0, 1) * maxY
+				if y != pd.scroll.Y() {
+					pd.scroll.SetY(y)
+					p.invalidateScroll()
+				}
 			}
 			offsetY := (-pd.scroll.Y() / maxY) * (panelH - barH)
 			pd.scrollBarY.layout.Scale(scrollThumbThickness, barH)
-			pd.scrollBarY.layout.SetOffsetY(offsetY)
+			p.positionScrollBar(pd.scrollBarY, x, offsetY)
 			pd.scrollBarY.Base().Show()
 		} else {
 			pd.scrollBarY.Base().Hide()

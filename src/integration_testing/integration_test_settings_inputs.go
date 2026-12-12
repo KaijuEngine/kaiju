@@ -9,6 +9,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"time"
 
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_settings"
@@ -129,14 +130,25 @@ func testSettingsInputs(host *engine.Host) {
 	})
 	// Move the pointer between rows so this exercises hover as well as selection.
 	clickNav := func(frame int, id string) {
-		host.RunAfterFrames(frame, func() {
-			win := host.Window
-			bounds := elementBoundsRectangle(host, image.Rect(0, 0, win.Width(), win.Height()), element(id).UI)
-			center := bounds.Min.Add(bounds.Max).Div(2)
-			win.Mouse.SetPosition(float32(center.X), float32(center.Y), float32(win.Width()), float32(win.Height()))
-		})
-		host.RunAfterFrames(frame+2, func() { host.Window.Mouse.SetDown(hid.MouseButtonLeft) })
-		host.RunAfterFrames(frame+4, func() { host.Window.Mouse.SetUp(hid.MouseButtonLeft) })
+		// Keep the synthetic pointer on the row throughout the click, even
+		// if a native mouse move arrives between the press and release.
+		var center image.Point
+		for i := range 5 {
+			host.RunAfterFrames(frame+i, func() {
+				win := host.Window
+				if i == 0 {
+					bounds := elementBoundsRectangle(host, image.Rect(0, 0, win.Width(), win.Height()), element(id).UI)
+					center = bounds.Min.Add(bounds.Max).Div(2)
+				}
+				win.Mouse.SetPosition(float32(center.X), float32(center.Y), float32(win.Width()), float32(win.Height()))
+				switch i {
+				case 2:
+					host.Window.Mouse.SetDown(hid.MouseButtonLeft)
+				case 4:
+					host.Window.Mouse.SetUp(hid.MouseButtonLeft)
+				}
+			})
+		}
 		host.RunAfterFrames(frame+6, func() {
 			if !element(id).HasClass("selected") {
 				panic(id + " was not selected")
@@ -255,7 +267,31 @@ func testSettingsInputs(host *engine.Host) {
 		}
 		host.Window.SetSize(620, 660)
 	})
-	host.RunAfterFrames(129, func() {
+	// The native resize can lag behind the frame counter in uncapped builds.
+	// Verify the rendered size before accepting the narrow layout screenshot.
+	var finish, checkNarrow func()
+	var resizeDeadline time.Time
+	finish = func() {
+		img, err := captureScreenshotImage(host)
+		if err != nil {
+			panic(err)
+		}
+		if img.Bounds().Size() != image.Pt(620, 660) {
+			if time.Now().After(resizeDeadline) {
+				panic(fmt.Errorf("settings resize timed out at %v", img.Bounds().Size()))
+			}
+			host.RunAfterFrames(5, finish)
+			return
+		}
+		// Native window resizing can reposition the pointer over any field.
+		// Exercise stage help, then move off the scrollport before capture.
+		moveToPaintedCenter(host, stage.Base())
+		host.RunAfterFrames(3, func() {
+			host.Window.Mouse.SetPosition(2, 2, 620, 660)
+		})
+		host.RunAfterFrames(7, checkNarrow)
+	}
+	checkNarrow = func() {
 		snapshot("narrow")
 		if ed.project.Settings.Android.ApplicationId != "com.example.meshtest" {
 			panic("nested project setting did not update")
@@ -276,5 +312,9 @@ func testSettingsInputs(host *engine.Host) {
 		host.Updater.RemoveUpdate(&updateID)
 		ed.cleanup()
 		os.Exit(0)
+	}
+	host.RunAfterFrames(129, func() {
+		resizeDeadline = time.Now().Add(5 * time.Second)
+		finish()
 	})
 }

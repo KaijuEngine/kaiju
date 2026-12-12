@@ -89,7 +89,37 @@ func (e *Element) fontContext(parent, root float32) style.LengthContext {
 	}
 	return c
 }
+
+type ruleFontMetrics struct {
+	size, parent, root float32
+	valid              bool
+}
+
+func (e *Element) ruleFontMetrics() ruleFontMetrics {
+	parent, root := e.CSSParentFontSize(), e.CSSRootFontSize()
+	size := root
+	if e.Data != "html" {
+		size = e.InheritedFontSize(parent, root)
+	}
+	return ruleFontMetrics{size: size, parent: parent, root: root, valid: true}
+}
+
+func (e *Element) CSSParentFontSize() float32 {
+	if e != nil {
+		if e.Stylizer.fontMetrics.valid {
+			return e.Stylizer.fontMetrics.parent
+		}
+		if parent := e.Parent.Value(); parent != nil {
+			return parent.CSSFontSize()
+		}
+	}
+	return 16 * e.UIScale()
+}
+
 func (e *Element) CSSRootFontSize() float32 {
+	if e != nil && e.Stylizer.fontMetrics.valid {
+		return e.Stylizer.fontMetrics.root
+	}
 	scale := e.UIScale()
 	for ; e != nil; e = e.Parent.Value() {
 		if e.Data == "html" {
@@ -118,6 +148,9 @@ func (e *Element) CSSFontSize() float32 {
 	if e == nil {
 		return 16 * e.UIScale()
 	}
+	if e.Stylizer.fontMetrics.valid {
+		return e.Stylizer.fontMetrics.size
+	}
 	return e.ResolveFontSize(e.cssMetricDeclaration("font-size"))
 }
 
@@ -129,10 +162,7 @@ func (e *Element) InheritedFontSize(parent, root float32) float32 {
 
 func (e *Element) ResolveFontSize(v style.Value) float32 {
 	root := 16 * e.UIScale()
-	parent := root
-	if p := e.Parent.Value(); p != nil {
-		parent = p.CSSFontSize()
-	}
+	parent := e.CSSParentFontSize()
 	if e.Data != "html" {
 		root = e.CSSRootFontSize()
 	}

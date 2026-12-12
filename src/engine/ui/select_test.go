@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"kaijuengine.com/engine"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/windowing"
 )
 
@@ -49,4 +50,10 @@ func TestSelectCaptionInsets(t *testing.T) {
 	check(150)
 	sel.SetNativeArrow(true)
 	check(128)
+	sel.Base().ToPanel().SetCSSDisplay(CSSDisplayInlineBlock)
+	caption.Base().cleanDirty()
+	sel.Base().ToPanel().layoutHTMLChildren(matrix.Vec2{})
+	if caption.Base().dirty() != DirtyTypeNone {
+		t.Fatal("HTML flow resized a caption already sized by the select")
+	}
 }

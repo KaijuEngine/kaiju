@@ -13,3 +13,7 @@ import (
 type Stylizer interface {
 	ApplyStyles(s style.StyleSheet, doc *Document)
 }
+
+type elementStylizer interface {
+	ApplyElementStyles(style.StyleSheet, *Document, *Element)
+}

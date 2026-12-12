@@ -94,9 +94,7 @@ func (e *Element) rematchDependents(bit style.RuleInvoke) {
 	if d == nil || d.stylizer == nil {
 		return
 	}
-	z, ok := d.stylizer.(interface {
-		ApplyElementStyles(style.StyleSheet, *Document, *Element)
-	})
+	z, ok := d.stylizer.(elementStylizer)
 	if !ok {
 		d.ApplyStyles()
 		return

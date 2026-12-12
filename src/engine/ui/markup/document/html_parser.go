@@ -1045,6 +1045,24 @@ func setInlineStyleProperty(style, property, value string) string {
 // styles of many elements at the same time, then apply styles after.
 func (d *Document) ApplyStyles() { d.stylizer.ApplyStyles(d.style, d) }
 
+// ApplySubtreeStyles rematches a local change, including descendant selectors
+// and inherited styles. Use ApplyStyles if siblings or ancestors can also match.
+func (d *Document) ApplySubtreeStyles(root *Element) {
+	z, ok := d.stylizer.(elementStylizer)
+	if !ok {
+		d.ApplyStyles()
+		return
+	}
+	var visit func(*Element)
+	visit = func(e *Element) {
+		z.ApplyElementStyles(d.style, d, e)
+		for _, child := range e.Children {
+			visit(child)
+		}
+	}
+	visit(root)
+}
+
 // DuplicateElement will create a duplicate of a given element, nesting it under
 // the same parent as the given element (at the end). If you wish to just
 // duplicate an element and use one of the Insert functions, then use

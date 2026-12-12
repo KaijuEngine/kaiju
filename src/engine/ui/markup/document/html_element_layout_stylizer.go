@@ -62,6 +62,7 @@ const (
 )
 
 type ElementLayoutStylizer struct {
+	fontMetrics      ruleFontMetrics
 	activeStylesheet string
 	element          weak.Pointer[Element]
 	styleRules       []style.Rule
@@ -449,6 +450,12 @@ func (s *ElementLayoutStylizer) processRuleList(layout *ui.Layout, all []style.R
 	}
 	host := elm.UI.Host()
 	isLabel := layout.Ui().IsType(ui.ElementTypeLabel)
+	// Length properties share the same cascade for this pass. Discard the
+	// snapshot before any later hover, animation, scale or ancestor change.
+	if !isLabel && !s.fontMetrics.valid {
+		s.fontMetrics = elm.ruleFontMetrics()
+		defer func() { s.fontMetrics = ruleFontMetrics{} }()
+	}
 	var hasAbsoluteInsets bool
 	if !isLabel && host.HasRenderer() && elm.UIPanel != nil {
 		face := rendering.FontFace(elm.CSSFontFamily())

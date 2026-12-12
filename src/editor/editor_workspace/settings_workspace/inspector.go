@@ -173,17 +173,17 @@ func (w *SettingsWorkspace) filterSettings(*document.Element) {
 	query := strings.TrimSpace(w.element("settingsSearch").UI.ToInput().Text())
 	searching := query != ""
 	var title, scope string
-	anyResults, restyle := false, false
+	anyResults := false
 	for _, nav := range slices.Clone(w.Doc.GetElementsByClass("navItem")) {
 		page := nav.Attribute("data-page")
 		active := !searching && page == w.page
 		if active != nav.HasClass("selected") {
-			restyle = true
 			classes := []string{"navItem"}
 			if active {
 				classes = append(classes, "selected")
 			}
 			w.Doc.SetElementClassesWithoutApply(nav, classes...)
+			w.Doc.ApplySubtreeStyles(nav)
 		}
 		if active {
 			title = nav.Attribute("data-title")
@@ -220,9 +220,6 @@ func (w *SettingsWorkspace) filterSettings(*document.Element) {
 	w.element("help").UI.SetVisibility(!searching && (w.page == "editor" || w.page == "project"))
 	w.element("noResults").UI.SetVisibility(!anyResults)
 	w.element("settingsScroll").UIPanel.SetScrollY(0)
-	if restyle {
-		w.Doc.ApplyStyles()
-	}
 }
 
 // Search temporarily expands matching sections without changing the

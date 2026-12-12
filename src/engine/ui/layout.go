@@ -197,15 +197,9 @@ func (l *Layout) Scale(width, height float32) bool {
 	if matrix.Approx(width, 0) || matrix.Approx(height, 0) {
 		return false
 	}
-	size := matrix.NewVec3(width, height, 1.0)
-	if l.ui.Entity().Parent != nil {
-		parentScale := l.ui.Entity().Parent.Transform.WorldScale()
-		if matrix.Approx(parentScale.X(), 0) || matrix.Approx(parentScale.Y(), 0) {
-			return false
-		}
-		size.DivideAssign(parentScale)
+	if !l.setPixelSize(width, height) {
+		return false
 	}
-	l.ui.Entity().Transform.ScaleWithoutChildren(size)
 	l.ui.layoutChanged(DirtyTypeResize)
 	return true
 }
@@ -218,15 +212,9 @@ func (l *Layout) ScaleWidth(width float32) bool {
 	if matrix.Approx(width, 0) {
 		return false
 	}
-	size := matrix.NewVec3(width, ps.Height(), 1.0)
-	if l.ui.Entity().Parent != nil {
-		parentScale := l.ui.Entity().Parent.Transform.WorldScale()
-		if matrix.Approx(parentScale.X(), 0) || matrix.Approx(parentScale.Y(), 0) {
-			return false
-		}
-		size.DivideAssign(parentScale)
+	if !l.setPixelSize(width, ps.Height()) {
+		return false
 	}
-	l.ui.Entity().Transform.ScaleWithoutChildren(size)
 	l.prepare()
 	l.ui.layoutChanged(DirtyTypeResize)
 	return true
@@ -240,17 +228,30 @@ func (l *Layout) ScaleHeight(height float32) bool {
 	if matrix.Approx(height, 0) {
 		return false
 	}
-	size := matrix.NewVec3(ps.Width(), height, 1.0)
-	if l.ui.Entity().Parent != nil {
-		parentScale := l.ui.Entity().Parent.Transform.WorldScale()
+	if !l.setPixelSize(ps.Width(), height) {
+		return false
+	}
+	l.prepare()
+	l.ui.layoutChanged(DirtyTypeResize)
+	return true
+}
+
+func (l *Layout) setPixelSize(width, height float32) bool {
+	entity := l.ui.Entity()
+	size := matrix.NewVec3(width, height, 1)
+	if entity.Parent != nil {
+		parentScale := entity.Parent.Transform.WorldScale()
 		if matrix.Approx(parentScale.X(), 0) || matrix.Approx(parentScale.Y(), 0) {
 			return false
 		}
 		size.DivideAssign(parentScale)
 	}
-	l.ui.Entity().Transform.ScaleWithoutChildren(size)
-	l.prepare()
-	l.ui.layoutChanged(DirtyTypeResize)
+	// A large parent can shrink a visible pixel delta below SetScale's
+	// local tolerance. Re-dirtying that unchanged transform never converges.
+	if entity.Transform.Scale().Equals(size) {
+		return false
+	}
+	entity.Transform.ScaleWithoutChildren(size)
 	return true
 }
 

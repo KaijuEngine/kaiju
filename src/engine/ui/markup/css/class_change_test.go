@@ -37,6 +37,41 @@ func TestFullLayoutClearsRemovedClassStyles(t *testing.T) {
 	check(0, rendering.FontBold)
 }
 
+func TestSubtreeStyleRefreshUpdatesRelativeSizes(t *testing.T) {
+	doc := motionDocument(t, `<div id="row"><div id="child"></div></div><div id="other"></div>`, `
+		#row { font-size: 12px }
+		#row.selected { font-size: 20px }
+		#child { font-size: 150%; padding-left: 1em }
+		.selected #child { padding-right: 2em }
+		.unrelated { font-size: 42px }`)
+	row, _ := doc.GetElementById("row")
+	child, _ := doc.GetElementById("child")
+	other, _ := doc.GetElementById("other")
+	doc.SetElementClassesWithoutApply(other, "unrelated")
+	check := func(size, right float32, classes ...string) {
+		t.Helper()
+		doc.SetElementClassesWithoutApply(row, classes...)
+		doc.ApplySubtreeStyles(row)
+		for _, e := range []*document.Element{row, child} {
+			if errs := e.Stylizer.ProcessPendingStyle(e.UI.Layout()); len(errs) != 0 {
+				t.Fatal(errs)
+			}
+			if errs := e.Stylizer.ProcessStyle(e.UI.Layout()); len(errs) != 0 {
+				t.Fatal(errs)
+			}
+		}
+		closeMotion(t, child.CSSFontSize(), size)
+		closeMotion(t, child.UI.Layout().Padding().Left(), size)
+		closeMotion(t, child.UI.Layout().Padding().Right(), right)
+		if other.CSSFontSize() == 42 {
+			t.Fatal("subtree refresh rematched a sibling")
+		}
+	}
+	check(18, 0)
+	check(30, 60, "selected")
+	check(18, 0)
+}
+
 func TestHoverAcrossSelectionChanges(t *testing.T) {
 	doc := motionDocument(t, `<div id="row" class="item">Plugins</div>`, `
 		.item { color: #d0cac6 }
