@@ -9,6 +9,7 @@
 package bootstrap
 
 import (
+	"cmp"
 	"log/slog"
 	"runtime"
 	"time"
@@ -25,13 +26,36 @@ import (
 
 var containerCleanedUp, hostCleanedUp, windowCleanedUp bool
 
+type initialWindow struct {
+	title               string
+	width, height, x, y int
+}
+
+func gameWindow(game GameInterface) initialWindow {
+	win := initialWindow{title: build.Title.String(), x: -1, y: -1}
+	if p, ok := game.(WindowTitleProvider); ok {
+		win.title = cmp.Or(p.WindowTitle(), win.title)
+	}
+	if p, ok := game.(WindowGeometryProvider); ok {
+		win.width, win.height, win.x, win.y = p.WindowGeometry()
+	}
+	if win.width <= 0 {
+		win.width = engine.DefaultWindowWidth
+	}
+	if win.height <= 0 {
+		win.height = engine.DefaultWindowHeight
+	}
+	return win
+}
+
 func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformState any) {
 	adb, err := game.ContentDatabase()
 	if err != nil {
 		slog.Error("failed to start the game, could not access the content database")
 		return
 	}
-	container := host_container.New(build.Title.String(), logStream, adb)
+	win := gameWindow(game)
+	container := host_container.New(win.title, logStream, adb)
 	container.RunFunction(func() {
 		container.Host.Window.EnableRawMouseInput()
 		initExternalGameService()
@@ -59,11 +83,9 @@ func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformSta
 		}()
 		// ALooper controls this thread and needs to be bound to this thread,
 		// so the container needs to run on this thread.
-		container.Run(engine.DefaultWindowWidth, engine.DefaultWindowHeight,
-			-1, -1, platformState)
+		container.Run(win.width, win.height, win.x, win.y, platformState)
 	} else {
-		go container.Run(engine.DefaultWindowWidth, engine.DefaultWindowHeight,
-			-1, -1, platformState)
+		go container.Run(win.width, win.height, win.x, win.y, platformState)
 		<-container.PrepLock
 		<-container.Host.Done()
 	}

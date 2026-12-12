@@ -41,6 +41,16 @@ func (w *Window) createWindow(name string, x, y int, _ any) {
 		send(win, "setDelegate:", view)
 		if x < 0 || y < 0 {
 			send(win, "center")
+			// Cocoa centers both axes. Restore an explicit coordinate before showing.
+			if x >= 0 || y >= 0 {
+				frame := dynlib.Rect(win, "frame")
+				if x >= 0 {
+					frame[0] = float64(x)
+				} else {
+					frame[1] = float64(y)
+				}
+				dynlib.FloatMessage(win, "setFrameOrigin:", frame)
+			}
 		}
 		windowsByID[win] = &cocoaWindow{win: win, view: view}
 		w.handle = unsafe.Pointer(view)

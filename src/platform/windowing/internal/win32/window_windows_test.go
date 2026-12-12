@@ -10,6 +10,34 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+func TestInitialWindowPosition(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	screenWidth, _, _ := procGetSystemMetrics.Call(smCxScreen)
+	screenHeight, _, _ := procGetSystemMetrics.Call(smCyScreen)
+	for _, pos := range [][2]int{{0, -1}, {-2, 30}, {-1, -1}, {40, 0}} {
+		w, err := New("Placement", 320, 240, pos[0], pos[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer w.Destroy()
+		var bounds rect
+		if !getWindowRect(w.hwnd, &bounds) {
+			t.Fatal("cannot query window bounds")
+		}
+		x, y := pos[0], pos[1]
+		if x < 0 {
+			x = (int(screenWidth) - int(bounds.right-bounds.left)) / 2
+		}
+		if y < 0 {
+			y = (int(screenHeight) - int(bounds.bottom-bounds.top)) / 2
+		}
+		if int(bounds.left) != x || int(bounds.top) != y {
+			t.Errorf("position %v: got (%d, %d), want (%d, %d)", pos, bounds.left, bounds.top, x, y)
+		}
+	}
+}
+
 func TestNativeWindow(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

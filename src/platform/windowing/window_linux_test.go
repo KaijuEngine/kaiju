@@ -7,9 +7,67 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unsafe"
 
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/platform/dynlib"
 )
+
+func TestX11InitialWindowHints(t *testing.T) {
+	if os.Getenv("KAIJU_TEST_WINDOW") != "1" {
+		t.Skip("requires isolated X server")
+	}
+	for _, pos := range [][2]int{{0, -1}, {-2, 30}, {-1, -1}, {40, 0}} {
+		w := &Window{width: 400, height: 300}
+		w.createWindow("Kaiju Demo\x00\x00", pos[0], pos[1], nil)
+		if w.fatalFromNativeAPI {
+			t.Fatal("cannot open test display")
+		}
+		defer destroyWindow(w.handle)
+		s := w.x11()
+		x, y := pos[0], pos[1]
+		if x < 0 {
+			x = (s.metric("Width") - w.width) / 2
+		}
+		if y < 0 {
+			y = (s.metric("Height") - w.height) / 2
+		}
+		if px, py := w.position(); px != x || py != y || w.x != x || w.y != y {
+			t.Errorf("position %v: native (%d, %d), cached (%d, %d), want (%d, %d)", pos, px, py, w.x, w.y, x, y)
+		}
+
+		// Read the server properties while the window is still unmapped.
+		property := func(name, kind string, bits int32, length int) unsafe.Pointer {
+			t.Helper()
+			var typ, count, after uintptr
+			var format int32
+			var data unsafe.Pointer
+			status := dynlib.Call12(xlib["XGetWindowProperty"], s.d, s.id, s.atom(name), 0, 256, 0, 0,
+				uintptr(unsafe.Pointer(&typ)), uintptr(unsafe.Pointer(&format)), uintptr(unsafe.Pointer(&count)),
+				uintptr(unsafe.Pointer(&after)), uintptr(unsafe.Pointer(&data)))
+			if data != nil {
+				t.Cleanup(func() { dynlib.Call1(xlib["XFree"], uintptr(data)) })
+			}
+			if status != 0 || data == nil || typ != s.atom(kind) || format != bits || int(count) != length || after != 0 {
+				t.Fatalf("invalid %s: status=%d type=%d format=%d count=%d after=%d", name, status, typ, format, count, after)
+			}
+			return data
+		}
+		const class = "kaiju-demo\x00KaijuDemo\x00"
+		data := property("WM_CLASS", "STRING", 8, len(class))
+		if got := string(unsafe.Slice((*byte)(data), len(class))); got != class {
+			t.Errorf("WM_CLASS = %q, want %q", got, class)
+		}
+		hints := (*[18]uintptr)(property("WM_NORMAL_HINTS", "WM_SIZE_HINTS", 32, 18))
+		want := [18]uintptr{24, 0, 0, 400, 300, 320, 200}
+		if pos[0] >= 0 || pos[1] >= 0 {
+			want[0], want[1], want[2] = 31, uintptr(x), uintptr(y)
+		}
+		if *hints != want {
+			t.Errorf("position %v: WM_NORMAL_HINTS = %v, want %v", pos, *hints, want)
+		}
+	}
+}
 
 func TestJoystickMapping(t *testing.T) {
 	j := joystick{buttons: 1, axes: [8]int16{1, -32768, -32768, 12000, 500, 32767, 20000, -20000}}

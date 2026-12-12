@@ -895,10 +895,12 @@ func New(name string, clientWidth, clientHeight, x, y int) (*Window, error) {
 	width := int(clientArea.right - clientArea.left)
 	height := int(clientArea.bottom - clientArea.top)
 	s.requestedTrackSize = point{int32(width), int32(height)}
-	if x < 0 || y < 0 {
+	if x < 0 {
 		screenWidth, _, _ := procGetSystemMetrics.Call(smCxScreen)
-		screenHeight, _, _ := procGetSystemMetrics.Call(smCyScreen)
 		x = (int(screenWidth) - width) / 2
+	}
+	if y < 0 {
+		screenHeight, _, _ := procGetSystemMetrics.Call(smCyScreen)
 		y = (int(screenHeight) - height) / 2
 	}
 	hwnd, _, err := procCreateWindowExW.Call(

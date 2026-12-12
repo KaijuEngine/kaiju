@@ -96,8 +96,11 @@ func (w *Window) createWindow(name string, x, y int, _ any) {
 	}
 	s.screen = dynlib.Call1(xlib["XDefaultScreen"], s.d)
 	s.root = dynlib.Call1(xlib["XDefaultRootWindow"], s.d)
-	if x < 0 || y < 0 {
+	explicitPosition := x >= 0 || y >= 0
+	if x < 0 {
 		x = (s.metric("Width") - w.width) / 2
+	}
+	if y < 0 {
 		y = (s.metric("Height") - w.height) / 2
 	}
 	s.id = dynlib.Call9(xlib["XCreateSimpleWindow"], s.d, s.root, uintptr(x), uintptr(y), uintptr(w.width), uintptr(w.height), 0, 0, 0)
@@ -107,6 +110,8 @@ func (w *Window) createWindow(name string, x, y int, _ any) {
 		return
 	}
 	s.width, s.height = int32(w.width), int32(w.height)
+	w.x, w.y = x, y
+	w.left, w.top, w.right, w.bottom = x, y, x+w.width, y+w.height
 	w.handle = unsafe.Pointer(s)
 	s.wmDelete = s.atom("WM_DELETE_WINDOW")
 	s.wmProtocols = s.atom("WM_PROTOCOLS")
@@ -114,8 +119,43 @@ func (w *Window) createWindow(name string, x, y int, _ any) {
 	// Key and button transitions, motion, exposure, structure, focus, property changes.
 	dynlib.Call3(xlib["XSelectInput"], s.d, s.id, 15|1<<6|1<<15|1<<17|1<<21|1<<22)
 	s.initClipboard()
+	s.setWindowHints(name, x, y, explicitPosition)
 	w.setTitle(name)
 }
+
+// Set the ICCCM properties before XMapRaised so the window manager can
+// apply application rules and placement when it first sees the window.
+func (s *xWindow) setWindowHints(title string, x, y int, explicitPosition bool) {
+	const (
+		xaString        = 31
+		xaWMNormalHints = 40
+		xaWMSizeHints   = 41
+		xaWMClass       = 67
+		usPosition      = 1 << 0
+		usSize          = 1 << 1
+		pPosition       = 1 << 2
+		pSize           = 1 << 3
+		pMinSize        = 1 << 4
+	)
+	// WM_CLASS contains two consecutive NUL-terminated strings.
+	title, _, _ = strings.Cut(title, "\x00")
+	instance := strings.ReplaceAll(strings.ToLower(title), " ", "-")
+	class := strings.ReplaceAll(title, " ", "")
+	s.putText(s.id, xaWMClass, xaString, instance+"\x00"+class+"\x00")
+
+	// XChangeProperty expects one native long per 32-bit WM_SIZE_HINTS field.
+	hints := [18]uintptr{
+		pSize | pMinSize, 0, 0, uintptr(s.width), uintptr(s.height),
+		uintptr(min(320, s.width)), uintptr(min(200, s.height)),
+	}
+	if explicitPosition {
+		hints[0] |= usPosition | pPosition | usSize
+		hints[1], hints[2] = uintptr(x), uintptr(y)
+	}
+	dynlib.Call8(xlib["XChangeProperty"], s.d, s.id, xaWMNormalHints, xaWMSizeHints,
+		32, 0, uintptr(unsafe.Pointer(&hints[0])), uintptr(len(hints)))
+}
+
 func (s *xWindow) metric(name string) int {
 	return int(dynlib.Call2(xlib["XDisplay"+name], s.d, s.screen))
 }

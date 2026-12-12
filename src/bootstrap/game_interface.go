@@ -34,3 +34,16 @@ type GameInterface interface {
 	// implement [assets.Database], or you can create your own.
 	ContentDatabase() (assets.Database, error)
 }
+
+// WindowGeometryProvider lets a [GameInterface] request an initial desktop
+// window size and position before Launch. Each non-positive dimension uses
+// the engine default. A negative coordinate centers only that axis.
+type WindowGeometryProvider interface {
+	WindowGeometry() (width, height, x, y int)
+}
+
+// WindowTitleProvider lets a [GameInterface] specify its initial window title
+// and, on X11, application class. An empty title uses the build title.
+type WindowTitleProvider interface {
+	WindowTitle() string
+}
