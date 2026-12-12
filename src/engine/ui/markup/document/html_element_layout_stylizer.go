@@ -322,7 +322,13 @@ func (s *ElementLayoutStylizer) syncValidationState() {
 
 func (s *ElementLayoutStylizer) ProcessStyle(layout *ui.Layout) []error {
 	computed := s.computedRules()
-	problems := s.processRuleList(layout, computed)
+	// A full layout can consume a class change before ProcessPendingStyle.
+	// Reset dropped declarations before replacing the applied rule snapshot.
+	var problems []error
+	if s.HasPendingStyle() && len(s.appliedRules) > 0 {
+		problems = s.resetRemovedRules(layout, computed)
+	}
+	problems = append(problems, s.processRuleList(layout, computed)...)
 	s.appliedRules = computed
 	s.pendingLayout = false
 	s.pendingPaint = false

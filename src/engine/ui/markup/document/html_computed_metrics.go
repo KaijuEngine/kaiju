@@ -59,6 +59,8 @@ func (e *Element) cssMetricDeclaration(property string) style.Value {
 				switch property {
 				case "font-size":
 					v = f.Size
+				case "font-weight":
+					v = style.Value{Str: f.Weight}
 				case "line-height":
 					v = f.Line
 				}
@@ -96,6 +98,22 @@ func (e *Element) CSSRootFontSize() float32 {
 	}
 	return 16 * scale
 }
+
+// CSSFontWeight includes inherited declarations and the font shorthand.
+func (e *Element) CSSFontWeight() string {
+	for ; e != nil; e = e.Parent.Value() {
+		switch weight := e.cssMetricDeclaration("font-weight").Str; weight {
+		case "", "inherit", "unset":
+			continue
+		case "initial":
+			return "normal"
+		default:
+			return weight
+		}
+	}
+	return "normal"
+}
+
 func (e *Element) CSSFontSize() float32 {
 	if e == nil {
 		return 16 * e.UIScale()

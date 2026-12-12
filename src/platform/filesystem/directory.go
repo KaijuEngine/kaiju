@@ -166,11 +166,11 @@ func OpenFileBrowserToItem(path string) error {
 }
 
 func OpenFileDialogWindow(startPath string, extensions []DialogExtension, ok func(path string), cancel func(), windowHandle unsafe.Pointer) error {
-	return openFileDialogWindow(startPath, extensions, ok, cancel, windowHandle)
+	return singleDialog(DialogOptions{StartingPath: startPath, Extensions: extensions}, ok, cancel, windowHandle)
 }
 
 func OpenSaveFileDialogWindow(startPath string, fileName string, extensions []DialogExtension, ok func(path string), cancel func(), windowHandle unsafe.Pointer) error {
-	return openSaveFileDialogWindow(startPath, fileName, extensions, ok, cancel, windowHandle)
+	return singleDialog(DialogOptions{Mode: DialogSaveFile, StartingPath: startPath, FileName: fileName, Extensions: extensions}, ok, cancel, windowHandle)
 }
 
 func Zip(srcDir, outFile string, skipFiles, skipFolders, skipExtensions []string) error {

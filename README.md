@@ -32,6 +32,14 @@ For the latest updates, please join the [Discord](https://discord.gg/HYj7Dh7ke3)
 
 Please review the Ad-Hoc [editor readme](https://github.com/KaijuEngine/kaiju/blob/master/src/editor/README.md)
 
+### Breaking changes
+
+**2026-12-11 — Project Content layout** ([`27dc09542`](https://github.com/KaijuEngine/kaiju/commit/27dc095427130dcc6103d9d3f0198f173646b269))
+
+Projects using the old Content database and separate configuration folders are incompatible with this version. **There is no automatic migration.** Create a new project and place your source files directly in `Content/`.
+
+Commit the source files and each folder’s `.kaiju.json` manifest to preserve identities and inherited settings. Leave the generated `.kaiju/` cache out of version control. See the [Content workspace guide](docs/editor/content/workspace.md) for details.
+
 ## Getting started building the engine/editor
 Clone recursively to include the content tools used for font generation.
 

@@ -100,6 +100,12 @@ func (p VerticalAlign) Process(panel *ui.Panel, elm *document.Element, values st
 	}
 	labels := directChildLabels(elm)
 	for _, l := range labels {
+		// HTML flow positions the line using the element's computed line
+		// height. Measure the caption with that same height, even for
+		// "normal", or a font's shorter native line adds extra ascent.
+		if panel.UsesCSSPaint() {
+			l.SetLineHeight(elm.CSSLineHeight())
+		}
 		setLabelVerticalAlign(l, align, shifted, values[0].Str)
 	}
 	return nil
