@@ -6,7 +6,11 @@
 
 package ui
 
-import "testing"
+import (
+	"testing"
+
+	"kaijuengine.com/platform/hid"
+)
 
 // settleCursor ends the current input frame and polls the cursor again
 // without moving it, so the next frame has no pointer input.
@@ -41,11 +45,13 @@ func TestIdleFramesUpdateOnlyTickersAndFocus(t *testing.T) {
 		t.Error("an element with nothing to do was updated on an idle frame")
 	}
 
-	// Pointer input updates every element again.
-	s.moveCursor(1)
+	// A press is a miss to every element it is not on, so it updates every
+	// element again.
+	s.host.Window.Mouse.SetDown(hid.MouseButtonLeft)
+	s.host.Window.Cursor.Poll()
 	s.frame()
 	if !wasUpdated(other) {
-		t.Error("an element was not updated on a frame where the cursor moved")
+		t.Error("an element was not updated on a frame where the mouse was pressed")
 	}
 }
 
@@ -67,11 +73,13 @@ func TestIdleFramesDropReusedTickers(t *testing.T) {
 	}
 }
 
-func TestHoveredSkipsElementsDeactivatedSinceTheLastFullUpdate(t *testing.T) {
+func TestHoveredSkipsElementsDeactivatedSinceTheirLastUpdate(t *testing.T) {
 	s := newUIPerfScene(t, 1, false)
 	elm := s.leaf.Base()
-	s.man.resetHovered(1)
-	s.man.hovered[0] = append(s.man.hovered[0], elm)
+	setTestBackground(s.leaf)
+	elm.flags.setHovering()
+	s.man.resetEngaged(1)
+	s.man.engaged[0] = append(s.man.engaged[0], elm)
 	if got := s.man.Hovered(); len(got) != 1 || got[0] != elm {
 		t.Fatalf("Hovered() = %v, want the hovered element", got)
 	}

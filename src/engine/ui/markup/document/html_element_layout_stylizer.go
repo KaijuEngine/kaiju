@@ -93,6 +93,11 @@ type ElementLayoutStylizer struct {
 	motionHiddenLast bool
 	pendingLayout    bool
 	pendingPaint     bool
+	// computedProcessors holds the processor of each computedCache rule (see
+	// ruleProcessors), so layout passes don't look them up by name.
+	computedProcessors []CSSProperty
+	// font remembers the font metrics layout last resolved (see fontMemo).
+	font fontMemo
 }
 
 func (s *ElementLayoutStylizer) HasRule(rule string) bool {
@@ -102,6 +107,20 @@ func (s *ElementLayoutStylizer) HasRule(rule string) bool {
 		}
 	}
 	return false
+}
+
+// AppliesDefiniteSize reports whether layout sets property, "width" or
+// "height", to a length after the min/max constraints are known, clamping it
+// itself. The constraint processors then leave the clamp to it: resizing in
+// both sets two different sizes each pass when content-box padding separates
+// them, and the layout never settles. It is false for an animated element,
+// whose motion applies its values after the declarations.
+func (s *ElementLayoutStylizer) AppliesDefiniteSize(property string) bool {
+	if s.motion != nil {
+		return false
+	}
+	values := ruleValues(s.computedRules(), property)
+	return len(values) == 1 && values[0].IsLength() && values[0].Num >= 0
 }
 
 func (s *ElementLayoutStylizer) clearRuleBindings() {
@@ -156,6 +175,8 @@ func (s *ElementLayoutStylizer) ClearRules() {
 // ReplaceRules installs the next cascaded rule set and compares it with the
 // last successfully applied computed rules. No UI dirty flag is set here.
 func (s *ElementLayoutStylizer) ReplaceRules(next []style.Rule) {
+	// Deferred first so it runs last. Restyles also follow element tree changes.
+	defer invalidateFontMetrics()
 	before := s.computedCache
 	defer s.reconcileStyle(before)
 	if sourceRuleListsEqual(s.styleRules, next) {
@@ -255,6 +276,7 @@ func (s *ElementLayoutStylizer) AddRule(rule style.Rule) {
 		}
 	}
 	s.syncValidationState()
+	invalidateFontMetrics()
 }
 
 func (s *ElementLayoutStylizer) setState(state style.RuleInvoke, enabled bool) {
@@ -281,6 +303,7 @@ func (s *ElementLayoutStylizer) setState(state style.RuleInvoke, enabled bool) {
 				d.refreshDescendantMotion(elm)
 			}
 		}
+		invalidateFontMetrics()
 	}
 }
 
@@ -312,6 +335,7 @@ func (s *ElementLayoutStylizer) syncValidationState() {
 	default:
 		return
 	}
+	before := s.currentState
 	if valid {
 		s.currentState &^= style.RuleInvokeInvalid
 		s.currentState = s.currentState.With(style.RuleInvokeValid)
@@ -319,17 +343,21 @@ func (s *ElementLayoutStylizer) syncValidationState() {
 		s.currentState &^= style.RuleInvokeValid
 		s.currentState = s.currentState.With(style.RuleInvokeInvalid)
 	}
+	if s.currentState != before {
+		invalidateFontMetrics()
+	}
 }
 
 func (s *ElementLayoutStylizer) ProcessStyle(layout *ui.Layout) []error {
 	computed := s.computedRules()
+	processors := s.computedProcessors
 	// A full layout can consume a class change before ProcessPendingStyle.
 	// Reset dropped declarations before replacing the applied rule snapshot.
 	var problems []error
 	if s.HasPendingStyle() && len(s.appliedRules) > 0 {
 		problems = s.resetRemovedRules(layout, computed)
 	}
-	problems = append(problems, s.processRuleList(layout, computed)...)
+	problems = append(problems, s.processRuleList(layout, computed, processors)...)
 	s.appliedRules = computed
 	s.pendingLayout = false
 	s.pendingPaint = false
@@ -342,6 +370,7 @@ func (s *ElementLayoutStylizer) HasPendingStyle() bool {
 
 func (s *ElementLayoutStylizer) ProcessPendingStyle(layout *ui.Layout) []error {
 	computed := s.computedRules()
+	processors := s.computedProcessors
 	s.queueComputedDiff(computed)
 	if !s.HasPendingStyle() {
 		return nil
@@ -352,7 +381,7 @@ func (s *ElementLayoutStylizer) ProcessPendingStyle(layout *ui.Layout) []error {
 		if !layout.Ui().IsType(ui.ElementTypeLabel) {
 			layout.Ui().ToPanel().ClearLayoutStyles()
 		}
-		problems = append(problems, s.processRuleList(layout, computed)...)
+		problems = append(problems, s.processRuleList(layout, computed, processors)...)
 	} else {
 		changed, removed := changedPaintRules(s.appliedRules, computed)
 		elm := s.element.Value()
@@ -367,7 +396,7 @@ func (s *ElementLayoutStylizer) ProcessPendingStyle(layout *ui.Layout) []error {
 				}
 			}
 		}
-		problems = append(problems, s.processRuleList(layout, changed)...)
+		problems = append(problems, s.processRuleList(layout, changed, ruleProcessors(changed))...)
 	}
 	s.appliedRules = computed
 	s.pendingLayout = false
@@ -376,10 +405,6 @@ func (s *ElementLayoutStylizer) ProcessPendingStyle(layout *ui.Layout) []error {
 }
 
 func (s *ElementLayoutStylizer) resetRemovedRules(layout *ui.Layout, computed []style.Rule) []error {
-	nextProperties := make(map[string]struct{}, len(computed))
-	for i := range computed {
-		nextProperties[computed[i].Property] = struct{}{}
-	}
 	elm := s.element.Value()
 	if elm == nil {
 		return []error{errors.New("missing element when resetting rules")}
@@ -387,7 +412,7 @@ func (s *ElementLayoutStylizer) resetRemovedRules(layout *ui.Layout, computed []
 	problems := make([]error, 0)
 	for i := range s.appliedRules {
 		property := s.appliedRules[i].Property
-		if _, stillPresent := nextProperties[property]; stillPresent {
+		if lastRuleFor(computed, property) >= 0 {
 			continue
 		}
 		if p, ok := LinkedPropertyMap[property]; ok {
@@ -426,7 +451,21 @@ func (s *ElementLayoutStylizer) computedRules() []style.Rule {
 		all[i].SelfDestruct = false
 	}
 	s.cachedState, s.cacheValid, s.computedCache = s.currentState, true, all
+	s.computedProcessors = ruleProcessors(all)
 	return all
+}
+
+// ruleProcessors returns the processor of each rule for processRuleList, nil
+// for a rule it skips: one without a processor, or a motion control, which
+// the motion system applies.
+func ruleProcessors(rules []style.Rule) []CSSProperty {
+	processors := make([]CSSProperty, len(rules))
+	for i := range rules {
+		if !style.IsMotionControl(rules[i].Property) {
+			processors[i] = LinkedPropertyMap[rules[i].Property]
+		}
+	}
+	return processors
 }
 
 // Resolve authored dimensions only after their padding/border/box-sizing.
@@ -442,7 +481,9 @@ func styleApplicationOrder(r style.Rule) int {
 	return r.Sort
 }
 
-func (s *ElementLayoutStylizer) processRuleList(layout *ui.Layout, all []style.Rule) []error {
+// processRuleList applies the rules in all to the element. processors holds
+// the processor of each rule (see ruleProcessors).
+func (s *ElementLayoutStylizer) processRuleList(layout *ui.Layout, all []style.Rule, processors []CSSProperty) []error {
 	problems := make([]error, 0)
 	elm := s.element.Value()
 	if elm == nil {
@@ -466,8 +507,9 @@ func (s *ElementLayoutStylizer) processRuleList(layout *ui.Layout, all []style.R
 		descent, leading := host.FontCache().CSSLineMetrics(face, elm.CSSFontSize(), height)
 		elm.UIPanel.SetInlineMetrics(height, descent, leading, elm.cssUsedDeclaration("vertical-align", "baseline", false), elm.cssUsedDeclaration("text-align", "start", true))
 	}
-	for i := range all {
-		if style.IsMotionControl(all[i].Property) {
+	doc := elm.doc.Value()
+	for i, p := range processors {
+		if p == nil {
 			continue
 		}
 		if isLabel && isPanelOnlyProperty(all[i].Property) {
@@ -478,28 +520,24 @@ func (s *ElementLayoutStylizer) processRuleList(layout *ui.Layout, all []style.R
 				continue
 			}
 		}
-		if p, ok := LinkedPropertyMap[all[i].Property]; ok {
-			var err error
-			if layout.Positioning() == ui.PositioningAbsolute && elm.defersAbsoluteInset(all[i]) {
-				// Position once after width, height and margins are known. Setting
-				// each edge immediately would dirty the box twice on every layout.
-				hasAbsoluteInsets = true
-			} else {
-				s.activeStylesheet = all[i].SourceAsset
-				err = p.Process(layout.Ui().ToPanel(), elm, all[i].Values, host)
-				s.activeStylesheet = ""
-			}
-			if doc := elm.doc.Value(); doc != nil && doc.StyleTrace != nil {
-				if all[i].SourceAsset != "" {
-					doc.StyleTrace(all[i], err)
-				}
-			}
-			if err != nil {
-				problems = append(problems, err)
-			}
+		var err error
+		if layout.Positioning() == ui.PositioningAbsolute && elm.defersAbsoluteInset(all[i]) {
+			// Position once after width, height and margins are known. Setting
+			// each edge immediately would dirty the box twice on every layout.
+			hasAbsoluteInsets = true
+		} else {
+			s.activeStylesheet = all[i].SourceAsset
+			err = p.Process(layout.Ui().ToPanel(), elm, all[i].Values, host)
+			s.activeStylesheet = ""
+		}
+		if doc != nil && doc.StyleTrace != nil && all[i].SourceAsset != "" {
+			doc.StyleTrace(all[i], err)
+		}
+		if err != nil {
+			problems = append(problems, err)
 		}
 	}
-	if doc := elm.doc.Value(); doc != nil && doc.StandardsMode && (elm.UI.IsType(ui.ElementTypeInput) || elm.UI.IsType(ui.ElementTypeTextArea)) && !s.HasRule("width") && host.HasRenderer() {
+	if doc != nil && doc.StandardsMode && (elm.UI.IsType(ui.ElementTypeInput) || elm.UI.IsType(ui.ElementTypeTextArea)) && !s.HasRule("width") && host.HasRenderer() {
 		// Replaced controls have an intrinsic inline size even when their
 		// initial value is empty. HTML size/cols count character advances.
 		attribute := "size"
@@ -569,59 +607,62 @@ func (s *ElementLayoutStylizer) queueComputedDiff(next []style.Rule) {
 	}
 }
 
+// computedRuleDiff reports whether going from the previous to the next
+// computed rules changes layout, paint, or both. Every element runs it on each
+// restyle, so it scans the short rule lists instead of indexing them in maps.
 func computedRuleDiff(previous, next []style.Rule) (layoutChanged, paintChanged bool) {
-	previousByProperty := make(map[string]style.Rule, len(previous))
-	nextByProperty := make(map[string]style.Rule, len(next))
-	for i := range previous {
-		previousByProperty[previous[i].Property] = previous[i]
+	if len(previous) == len(next) && (len(next) == 0 || &previous[0] == &next[0]) {
+		return false, false
 	}
-	for i := range next {
-		nextByProperty[next[i].Property] = next[i]
-	}
-	allProperties := make(map[string]struct{}, len(previousByProperty)+len(nextByProperty))
-	for property := range previousByProperty {
-		allProperties[property] = struct{}{}
-	}
-	for property := range nextByProperty {
-		allProperties[property] = struct{}{}
-	}
-	for property := range allProperties {
-		if style.IsMotionControl(property) {
-			continue
-		}
-		before, hadBefore := previousByProperty[property]
-		after, hasAfter := nextByProperty[property]
-		if hadBefore && hasAfter && ruleComputedEqual(before, after) {
-			continue
-		}
-		impact := propertyChangeImpact(property)
-		if impact == StyleImpactLayout {
+	changed := func(property string) {
+		if propertyChangeImpact(property) == StyleImpactLayout {
 			layoutChanged = true
 		} else {
 			paintChanged = true
 		}
 	}
+	for i := range next {
+		property := next[i].Property
+		if style.IsMotionControl(property) || lastRuleFor(next, property) != i {
+			continue
+		}
+		if j := lastRuleFor(previous, property); j < 0 || !ruleComputedEqual(previous[j], next[i]) {
+			changed(property)
+		}
+	}
+	for i := range previous {
+		property := previous[i].Property
+		if !style.IsMotionControl(property) && lastRuleFor(next, property) < 0 {
+			changed(property)
+		}
+	}
 	return
 }
 
-func changedPaintRules(previous, next []style.Rule) (changed []style.Rule, removed []string) {
-	previousByProperty := make(map[string]style.Rule, len(previous))
-	nextByProperty := make(map[string]style.Rule, len(next))
-	for i := range previous {
-		previousByProperty[previous[i].Property] = previous[i]
-	}
-	for i := range next {
-		nextByProperty[next[i].Property] = next[i]
-	}
-	for property, after := range nextByProperty {
-		before, hadBefore := previousByProperty[property]
-		if propertyChangeImpact(property) == StyleImpactPaint &&
-			(!hadBefore || !ruleComputedEqual(before, after)) {
-			changed = append(changed, after.Clone())
+// lastRuleFor returns the index of the rule for property in rules, or -1.
+// When rules holds more than one, the last wins.
+func lastRuleFor(rules []style.Rule, property string) int {
+	for i := len(rules) - 1; i >= 0; i-- {
+		if rules[i].Property == property {
+			return i
 		}
 	}
-	for property := range previousByProperty {
-		if _, stillPresent := nextByProperty[property]; stillPresent {
+	return -1
+}
+
+func changedPaintRules(previous, next []style.Rule) (changed []style.Rule, removed []string) {
+	for i := range next {
+		property := next[i].Property
+		if lastRuleFor(next, property) != i || propertyChangeImpact(property) != StyleImpactPaint {
+			continue
+		}
+		if j := lastRuleFor(previous, property); j < 0 || !ruleComputedEqual(previous[j], next[i]) {
+			changed = append(changed, next[i].Clone())
+		}
+	}
+	for i := range previous {
+		property := previous[i].Property
+		if lastRuleFor(previous, property) != i || lastRuleFor(next, property) >= 0 {
 			continue
 		}
 		if p, ok := LinkedPropertyMap[property]; ok && p.StyleImpact() == StyleImpactPaint {
@@ -630,9 +671,13 @@ func changedPaintRules(previous, next []style.Rule) (changed []style.Rule, remov
 	}
 	if len(removed) > 0 {
 		changed = changed[:0]
-		for property, after := range nextByProperty {
+		for i := range next {
+			property := next[i].Property
+			if lastRuleFor(next, property) != i {
+				continue
+			}
 			if p, ok := LinkedPropertyMap[property]; ok && p.StyleImpact() == StyleImpactPaint {
-				changed = append(changed, after.Clone())
+				changed = append(changed, next[i].Clone())
 			}
 		}
 	}

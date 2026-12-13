@@ -38,3 +38,12 @@ const (
 	EventTypeKeyUp
 	EventTypeEnd
 )
+
+// eventMask has one bit per EventType. A UI uses it to record which event
+// types it has handlers for, so most checks never read the handlers.
+type eventMask uint32
+
+// This fails to compile once there are more event types than mask bits.
+const _ eventMask = 1 << (EventTypeEnd - 1)
+
+func eventBit(evtType EventType) eventMask { return 1 << evtType }

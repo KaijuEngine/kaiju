@@ -32,13 +32,18 @@ type Transform struct {
 	isDirty                   bool
 	frameDirty                bool
 	orderedChildren           bool
-	mutex                     sync.Mutex
+	// invWorldValid reports whether invWorldMatrix matches worldMatrix. The
+	// inverse is computed on first use rather than with every world matrix,
+	// since most transforms (every leaf UI element) never need it.
+	invWorldValid bool
+	mutex         sync.Mutex
 }
 
 func (t *Transform) setup() {
 	t.localMatrix = Mat4Identity()
 	t.worldMatrix = Mat4Identity()
 	t.invWorldMatrix = Mat4Identity()
+	t.invWorldValid = true
 	t.position = Vec3Zero()
 	t.rotation = Vec3Zero()
 	t.scale = Vec3One()
@@ -186,11 +191,19 @@ func (t *Transform) SetScale(scale Vec3) {
 	}
 }
 
-func (t *Transform) updateMatrix() {
-	t.localMatrix.Reset()
-	t.localMatrix.Scale(t.scale)
-	t.localMatrix.Rotate(t.rotation)
-	t.localMatrix.Translate(t.position)
+func (t *Transform) updateMatrix() { t.localMatrix = t.composeLocalMatrix() }
+
+// composeLocalMatrix builds the local matrix from the position, rotation and
+// scale without storing it. A zero rotation is the identity, so it is skipped
+// rather than built from trigonometry; UI transforms almost never rotate.
+func (t *Transform) composeLocalMatrix() Mat4 {
+	m := Mat4Identity()
+	m.Scale(t.scale)
+	if t.rotation != (Vec3{}) {
+		m.Rotate(t.rotation)
+	}
+	m.Translate(t.position)
+	return m
 }
 
 func (t *Transform) updateWorldMatrix() {
@@ -200,8 +213,7 @@ func (t *Transform) updateWorldMatrix() {
 	} else {
 		t.worldMatrix = t.localMatrix
 	}
-	t.invWorldMatrix = t.worldMatrix
-	t.invWorldMatrix.Inverse()
+	t.invWorldValid = false
 }
 
 func (t *Transform) updateMatrices() {
@@ -232,6 +244,13 @@ func (t *Transform) WorldMatrix() Mat4 {
 func (t *Transform) InverseWorldMatrix() Mat4 {
 	if t.isDirty {
 		t.updateMatrices()
+	}
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+	if !t.invWorldValid {
+		t.invWorldMatrix = t.worldMatrix
+		t.invWorldMatrix.Inverse()
+		t.invWorldValid = true
 	}
 	return t.invWorldMatrix
 }
@@ -362,14 +381,18 @@ func (t *Transform) LookAt(point Vec3) {
 // child transform scales to return to their original world scale after scaling
 // this transform.
 func (t *Transform) ScaleWithoutChildren(scale Vec3) {
-	count := len(t.children)
-	arr := make([]Vec3, count)
-	for i := range t.children {
-		arr[i] = t.children[i].WorldScale()
+	if len(t.children) == 0 {
+		t.SetScale(scale)
+		return
 	}
+	// Each child's original world scale is measured against a copy of this
+	// world matrix from before the change, so no per-child storage is needed.
+	before := t.WorldMatrix()
 	t.SetScale(scale)
-	for i := range count {
-		t.children[i].SetWorldScale(arr[i])
+	for _, child := range t.children {
+		world := child.composeLocalMatrix()
+		world.MultiplyAssign(before)
+		child.SetWorldScale(world.ExtractScale())
 	}
 }
 

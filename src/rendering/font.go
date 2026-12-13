@@ -435,11 +435,13 @@ func (cache *FontCache) RenderMeshesOnPixelGrid(caches RenderCaches,
 	text string, x, y, z, scale, maxWidth float32, fgColor, bgColor matrix.Color,
 	justify FontJustify, baseline FontBaseline, rootScale matrix.Vec3, instanced,
 	is3D bool, face FontFace, lineHeight, letterSpacing float32, cam *cameras.Container, center *matrix.Vec2) []Drawing {
-	return cache.RenderWrappedMeshesOnPixelGrid(caches, text, x, y, z, scale, maxWidth, fgColor, bgColor, justify, baseline, rootScale, instanced, is3D, face, lineHeight, letterSpacing, cam, center, false)
+	return cache.AppendWrappedMeshesOnPixelGrid(nil, caches, text, x, y, z, scale, maxWidth, fgColor, bgColor, justify, baseline, rootScale, instanced, is3D, face, lineHeight, letterSpacing, cam, center, false)
 }
 
-// RenderWrappedMeshesOnPixelGrid uses the same emergency breaks as MeasureWrappedString.
-func (cache *FontCache) RenderWrappedMeshesOnPixelGrid(caches RenderCaches,
+// AppendWrappedMeshesOnPixelGrid appends the glyph drawings for text to dst,
+// so a caller that re-renders text can reuse its drawing buffer. It uses the
+// same emergency breaks as MeasureWrappedString.
+func (cache *FontCache) AppendWrappedMeshesOnPixelGrid(dst []Drawing, caches RenderCaches,
 	text string, x, y, z, scale, maxWidth float32, fgColor, bgColor matrix.Color,
 	justify FontJustify, baseline FontBaseline, rootScale matrix.Vec3, instanced,
 	is3D bool, face FontFace, lineHeight, letterSpacing float32, cam *cameras.Container, center *matrix.Vec2, breakWords bool) []Drawing {
@@ -475,7 +477,7 @@ func (cache *FontCache) RenderWrappedMeshesOnPixelGrid(caches RenderCaches,
 	charLen := textLen
 	//size_t lenLeft = textLen;
 	current := 0
-	fontMeshes := make([]Drawing, 0)
+	fontMeshes := dst
 	lineAdvance := fontFace.metrics.LineHeight * scale
 	if lineHeight > 0 {
 		lineAdvance = lineHeight

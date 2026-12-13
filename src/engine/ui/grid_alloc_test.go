@@ -119,13 +119,15 @@ type gridTestPlacement struct {
 
 // TestGridLayoutPlacement pins the grid results produced before the grid
 // layout stopped allocating, so the rewrite keeps every offset and size.
+// Sizes are the exact values layout set. They used to carry float error
+// from being read back out of world matrices (40.000004 for 40).
 func TestGridLayoutPlacement(t *testing.T) {
 	want := map[string]struct {
 		content matrix.Vec2
 		kids    []gridTestPlacement
 	}{
 		"fixed columns": {matrix.Vec2{300, 96}, []gridTestPlacement{
-			{matrix.Vec2{0, 0}, matrix.Vec2{40.000004, 10}},
+			{matrix.Vec2{0, 0}, matrix.Vec2{40, 10}},
 			{matrix.Vec2{104.666664, 3}, matrix.Vec2{45, 17}},
 			{matrix.Vec2{205.33333, 0}, matrix.Vec2{50, 24}},
 			{matrix.Vec2{0, 33}, matrix.Vec2{55, 31}},
@@ -145,10 +147,10 @@ func TestGridLayoutPlacement(t *testing.T) {
 		"auto-fill": {matrix.Vec2{340, 99}, []gridTestPlacement{
 			{matrix.Vec2{10, 0}, matrix.Vec2{106.666664, 10}},
 			{matrix.Vec2{126.666664, 0}, matrix.Vec2{106.666664, 17}},
-			{matrix.Vec2{243.33333, 0}, matrix.Vec2{106.666664, 24}},
+			{matrix.Vec2{243.33333, 0}, matrix.Vec2{106.66667, 24}},
 			{matrix.Vec2{10, 34}, matrix.Vec2{106.666664, 31}},
 			{matrix.Vec2{126.666664, 34}, matrix.Vec2{106.666664, 10}},
-			{matrix.Vec2{243.33333, 34}, matrix.Vec2{106.666664, 17}},
+			{matrix.Vec2{243.33333, 34}, matrix.Vec2{106.66667, 17}},
 			{matrix.Vec2{10, 75}, matrix.Vec2{106.666664, 24}},
 		}},
 		"explicit placement": {matrix.Vec2{476, 138}, []gridTestPlacement{
@@ -156,7 +158,7 @@ func TestGridLayoutPlacement(t *testing.T) {
 			{matrix.Vec2{118.333336, 7}, matrix.Vec2{45, 17}},
 			{matrix.Vec2{5, 41}, matrix.Vec2{50, 24}},
 			{matrix.Vec2{5, 77}, matrix.Vec2{55, 31}},
-			{matrix.Vec2{339, 77}, matrix.Vec2{60.000004, 10}},
+			{matrix.Vec2{339, 77}, matrix.Vec2{60, 10}},
 			{matrix.Vec2{405, 7}, matrix.Vec2{65, 17}},
 			{matrix.Vec2{407, 44}, matrix.Vec2{70, 24}},
 			{matrix.Vec2{118.333336, 77}, matrix.Vec2{75, 31}},
@@ -169,7 +171,7 @@ func TestGridLayoutPlacement(t *testing.T) {
 			{matrix.Vec2{118.328125, 7}, matrix.Vec2{280.67188, 17}},
 			{matrix.Vec2{5, 41}, matrix.Vec2{107.328125, 24}},
 			{matrix.Vec2{5, 77}, matrix.Vec2{107.328125, 31}},
-			{matrix.Vec2{339, 77}, matrix.Vec2{60.000004, 10}},
+			{matrix.Vec2{339, 77}, matrix.Vec2{60, 10}},
 			{matrix.Vec2{405, 7}, matrix.Vec2{40, 17}},
 			{matrix.Vec2{407, 44}, matrix.Vec2{34, 24}},
 			{matrix.Vec2{118.328125, 77}, matrix.Vec2{214.67188, 31}},
@@ -193,6 +195,35 @@ func TestGridLayoutPlacement(t *testing.T) {
 				t.Errorf("%s: child %d at %v size %v, want %v size %v", tc.name, i,
 					got.offset, got.size, expect.kids[i].offset, expect.kids[i].size)
 			}
+		}
+	}
+}
+
+// TestGridRowSpanKeepsItsSize checks that an item spanning two rows only
+// asks its rows for the height they lack. A stretched spanning item used to
+// count its whole stretched height against its first row, which grew the
+// grid on every layout pass.
+func TestGridRowSpanKeepsItsSize(t *testing.T) {
+	grid := testLayoutUI(300, 200).ToPanel()
+	grid.SetCSSDisplay(CSSDisplayBlock)
+	grid.SetGrid(2)
+	grid.SetGridGap(6, 4)
+	grid.SetFlexAlignItems(FlexAlignStretch)
+	kids := addGridTestItems(grid, 3, true) // heights 10, 17 and 24
+	kids[0].Layout().SetGridRow(1, 3)
+	kids[0].Layout().SetGridColumn(1, 2)
+	// The rows are 17 and 24 tall, so the spanning item fills both and the
+	// gap between them.
+	const want = 17 + 4 + 24
+	for pass := range 6 {
+		for _, kid := range kids {
+			kid.ToPanel().panelPostLayoutUpdate()
+		}
+		grid.panelPostLayoutUpdate()
+		content := grid.layoutGridChildren(grid.PanelData(), matrix.Vec2{}, grid.Base().Layout().PixelSize())
+		if content.Y() != want || kids[0].Layout().PixelSize().Y() != want {
+			t.Fatalf("pass %d: content height %v, spanning item height %v, want %v for both",
+				pass, content.Y(), kids[0].Layout().PixelSize().Y(), want)
 		}
 	}
 }

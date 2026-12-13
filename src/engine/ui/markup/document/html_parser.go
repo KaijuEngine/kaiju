@@ -1191,6 +1191,7 @@ func (d *Document) ChangeElementParentWithoutApply(child, parent *Element) {
 	parent.Children = append(parent.Children, child)
 	child.Parent = weak.Make(parent)
 	parent.UIPanel.AddChild(child.UI)
+	invalidateFontMetrics()
 }
 
 func (d *Document) appendElement(elm *Element) {

@@ -1677,7 +1677,7 @@ func (textarea *TextArea) keyPressed(keyId int, keyState hid.KeyState) {
 					textarea.Redo()
 				}
 			}
-			if textarea.events[EventTypeKeyDown].IsEmpty() {
+			if !textarea.Base().hasEvent(EventTypeKeyDown) {
 				textarea.man.Value().Group.triggerRequestStartState()
 			}
 		} else {

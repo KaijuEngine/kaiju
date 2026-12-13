@@ -157,7 +157,59 @@ const (
 	// pooled UI that is reused starts without it, so a stale registration is
 	// dropped instead of ticking the new element.
 	uiBitsTicking
+	// uiBitsQueued marks an element in its manager's change queue, so an
+	// element that changes many times in a frame is queued once.
+	uiBitsQueued
+	// uiBitsParentLayout marks an element changed in a way its parent's
+	// layout reads (its size, box edges, positioning, flex or grid placement,
+	// text), so it must be laid out again from its parent (see
+	// layoutStartFor). Layout clears it once the parent has placed the
+	// element (see endClean).
+	uiBitsParentLayout
+	// uiBitsSizeChanged marks an element whose size, as a native
+	// fit-content ancestor measures it (Panel.boundsChildren), may have
+	// changed since it was last laid out.
+	uiBitsSizeChanged
+	// uiBitsLaidOutAbsolute records that the element was absolutely
+	// positioned when it was last laid out. boundsChildren skips absolute
+	// subtrees, so switching to or from absolute changes what fit-content
+	// ancestors measure.
+	uiBitsLaidOutAbsolute
+	// uiBitsFullClean asks the manager to check the element's whole tree
+	// for dirty elements when it takes the element from its change queue.
+	// SetDontClean(false) sets it, since changes made to a tree that was not
+	// being cleaned were dropped from the queue.
+	uiBitsFullClean
+	// uiBitsCollectedRoot marks an element the manager collected as a root
+	// (Manager.itrRoots). Layout compares it with the element's parent to
+	// notice an element that became, or stopped being, a root.
+	uiBitsCollectedRoot
+	// uiBitsUpdateQueued marks an element in its manager's update list (see
+	// Manager.queueUpdates), so it is listed once however often it changes.
+	uiBitsUpdateQueued
+	// uiBitsTargeted marks an element in this frame's list of elements to
+	// update (see Manager.updateTargets), so it is updated once however many
+	// reasons it has. Set and cleared within one manager update.
+	uiBitsTargeted
+	// uiBitsLayoutTop marks the top of a subtree that was laid out earlier
+	// in the same frame, so a change inside it is not laid out again. Set and
+	// cleared within one manager update.
+	uiBitsLayoutTop
+	// uiBitsHitPending marks an element in its manager's hit index list of
+	// elements that may have moved since the last frame that used the index
+	// (see hitIndex).
+	uiBitsHitPending
+	// uiBitsHitMoved marks an element whose entry in its manager's hit index
+	// grid is out of date, because it moved since the grid was packed (see
+	// hitIndex).
+	uiBitsHitMoved
 )
+
+// uiBitsEngaged are the pointer states that only an element's own update
+// clears: it is hovered, held down or dragged. Elements with any of them are
+// updated on every frame that updates hover, so they get their exit and
+// release events (see Manager.engaged).
+const uiBitsEngaged = uiBitsHovering | uiBitsIsDown | uiBitsIsRightDown | uiBitsDrag
 
 // uiChanges counts changes that can leave a UI tree needing Clean or its
 // elements needing an update: an element was dirtied, scrolled, restyled,
@@ -167,11 +219,18 @@ const (
 // manager's elements in another manager's tree.
 var uiChanges atomic.Uint64
 
-// noteChange records that ui changed, unless ui is in a tree that Clean is
-// laying out right now: that Clean handles the change itself (see endClean).
+// noteChange records that ui changed and queues it for its manager's next
+// update, unless ui is in a tree that Clean is laying out right now: that
+// Clean handles the change itself (see endClean).
 func (ui *UI) noteChange() {
-	if ui.flags&uiBitsCleaning == 0 {
-		uiChanges.Add(1)
+	if ui.flags&uiBitsCleaning != 0 {
+		return
+	}
+	uiChanges.Add(1)
+	if ui.flags&uiBitsQueued == 0 {
+		if man := ui.man.Value(); man != nil {
+			man.queueChange(ui)
+		}
 	}
 }
 
@@ -191,7 +250,7 @@ type UI struct {
 	host             *engine.Host
 	entity           engine.Entity
 	elmData          UIElementData
-	events           [EventTypeEnd]events.Event
+	events           *[EventTypeEnd]events.Event // Allocated on first use, see Event.
 	postLayoutUpdate func()
 	render           func()
 	layout           Layout
@@ -204,6 +263,7 @@ type UI struct {
 	// dirtyType holds a DirtyType. Its values fit in a byte, which keeps the
 	// pooled UI small.
 	dirtyType   uint8
+	eventTypes  eventMask // Event types that may have handlers, see hasEvent.
 	shaderData  *ShaderData
 	textureSize matrix.Vec2
 	lastClick   float64
@@ -266,7 +326,7 @@ func (ui *UI) init(textureSize matrix.Vec2) {
 		ui.postLayoutUpdate = func() {}
 	}
 	if ui.render == nil {
-		ui.render = func() { ui.events[EventTypeRender].Execute() }
+		ui.render = func() { ui.ExecuteEvent(EventTypeRender) }
 	}
 	ui.shaderData = &ShaderData{
 		ShaderDataBase: rendering.NewShaderDataBase(),
@@ -294,15 +354,16 @@ func (ui *UI) init(textureSize matrix.Vec2) {
 		ui.noteChange()
 		ui.flags &^= uiBitsHasPaint
 		ui.shaderData.Destroy()
-		ui.events[EventTypeDestroy].Execute()
+		ui.ExecuteEvent(EventTypeDestroy)
 		ui.elmData = nil
 		ui.postLayoutUpdate = nil
 		ui.render = nil
 		ui.layout.ui = nil
 		ui.layout.Stylizer = nil
-		for i := range ui.events {
-			ui.events[i].Clear()
+		for evtType := range EventTypeEnd {
+			ui.clearEvent(evtType)
 		}
+		ui.eventTypes = 0
 		if ui.man.Value() != nil {
 			ui.man.Value().Remove(ui)
 		}
@@ -335,6 +396,7 @@ func (ui *UI) SetDontClean(val bool) {
 		ui.flags.setDontClean()
 	} else {
 		ui.flags.resetDontClean()
+		ui.flags |= uiBitsFullClean
 		ui.noteChange()
 	}
 }
@@ -397,8 +459,12 @@ func (ui *UI) disabledBlocksEvent(evtType EventType) bool {
 
 func (ui *UI) ExecuteEvent(evtType EventType) bool {
 	defer tracing.NewFineRegion("UI.ExecuteEvent").End()
-	ui.events[evtType].Execute()
-	return !ui.events[evtType].IsEmpty()
+	if ui.eventTypes&eventBit(evtType) == 0 {
+		return false
+	}
+	evt := &ui.events[evtType]
+	evt.Execute()
+	return !evt.IsEmpty()
 }
 
 func (ui *UI) disabledEventBlocksSiblings(evtType EventType) bool {
@@ -414,17 +480,40 @@ func (ui *UI) disabledEventBlocksSiblings(evtType EventType) bool {
 }
 
 func (ui *UI) AddEvent(evtType EventType, evt func()) events.Id {
-	return ui.events[evtType].Add(evt)
+	return ui.Event(evtType).Add(evt)
 }
 
 func (ui *UI) RemoveEvent(evtType EventType, evtId events.Id) {
-	if evtId != 0 {
+	if evtId != 0 && ui.eventTypes&eventBit(evtType) != 0 {
 		ui.events[evtType].Remove(evtId)
 	}
 }
 
+// Event returns the handlers of evtType for callers that change them
+// directly. Most elements have no handlers, so the handler table is kept out
+// of the pooled UI, which every per-element pass reads, and is allocated here
+// on first use.
 func (ui *UI) Event(evtType EventType) *events.Event {
+	if ui.events == nil {
+		ui.events = new([EventTypeEnd]events.Event)
+	}
+	// Handlers can be added through the returned pointer, so evtType is
+	// marked now and stays marked when they are removed.
+	ui.eventTypes |= eventBit(evtType)
 	return &ui.events[evtType]
+}
+
+// hasEvent reports whether evtType has handlers. For event types that never
+// had any it reads only ui.eventTypes.
+func (ui *UI) hasEvent(evtType EventType) bool {
+	return ui.eventTypes&eventBit(evtType) != 0 && !ui.events[evtType].IsEmpty()
+}
+
+// clearEvent removes every handler of evtType.
+func (ui *UI) clearEvent(evtType EventType) {
+	if ui.eventTypes&eventBit(evtType) != 0 {
+		ui.events[evtType].Clear()
+	}
 }
 
 func (ui *UI) cleanDirty() { ui.dirtyType = DirtyTypeNone }
@@ -487,7 +576,32 @@ func (ui *UI) SetDirty(dirtyType DirtyType) {
 		diagRecord(ui, dirtyType)
 	}
 	ui.setDirtyInternal(dirtyType)
+	ui.flags |= ui.layoutChangeBits(dirtyType)
 	ui.noteChange()
+}
+
+// layoutChangeBits returns the flags that tell subtree layout how far a
+// change of dirtyType to ui can reach (see layoutStartFor and layoutFrom).
+func (ui *UI) layoutChangeBits(dirtyType DirtyType) uiBits {
+	switch {
+	case dirtyType == DirtyTypeColorChange:
+		return 0
+	case dirtyType == DirtyTypeGenerated && !ui.IsType(ElementTypeLabel):
+		// A panel regenerates when its children or its fit mode change, or
+		// when its parent re-places it. None of that is read by its parent,
+		// and a size change that follows dirties it again as a resize. A
+		// child added or removed outside layout changes what fit-content
+		// ancestors measure, though.
+		if ui.flags&uiBitsCleaning == 0 {
+			return uiBitsSizeChanged
+		}
+		return 0
+	case dirtyType == DirtyTypeResize || dirtyType == DirtyTypeGenerated:
+		// A new size or box edges, or new text on a label.
+		return uiBitsParentLayout | uiBitsSizeChanged
+	default:
+		return uiBitsParentLayout
+	}
 }
 
 func (ui *UI) rootUI() *UI {
@@ -505,29 +619,52 @@ func (ui *UI) rootUI() *UI {
 	return rootUI
 }
 
+// Clean lays out the whole tree that ui belongs to, unless ui is set not to
+// be cleaned (see SetDontClean).
 func (ui *UI) Clean() {
 	defer tracing.NewRegion("UI.Clean").End()
 	if ui.flags.dontClean() {
 		return
 	}
+	ui.rootUI().layoutTree(nil, false)
+}
+
+// layoutTree lays out top and every element below it, then queues them for
+// an update by their managers; by is the manager laying out, or nil when
+// Clean was called directly. Elements are laid out when one of them is dirty,
+// or always with force, which layout sets when a change below top changed
+// something top reads. When top is not a root, its ancestors are left
+// alone: layoutTree reports what changed that they may read, for layoutFrom
+// to decide whether to lay them out too. parentLayout means top changed in a
+// way its parent's layout reads. sizeChanged means a size that native
+// fit-content ancestors measure may have changed (see Panel.boundsChildren).
+func (top *UI) layoutTree(by *Manager, force bool) (parentLayout, sizeChanged bool) {
+	scratch := cleanScratches.get()
+	defer scratch.release()
+	scratch.tree = appendUITree(append(scratch.tree, top), top.Entity())
+	beginClean(scratch.tree)
+	top.layoutElements(scratch, force)
+	parentLayout, sizeChanged = endClean(scratch.tree)
+	queueElementUpdates(scratch.tree, by)
+	return parentLayout, sizeChanged
+}
+
+// layoutElements lays out scratch.tree, whose first element is top: it
+// applies pending styles, then either scrolls and repaints when nothing
+// needs layout, or runs layout until the tree settles.
+func (top *UI) layoutElements(scratch *cleanScratch, force bool) {
 	var diagStart time.Time
 	if uiDiagEnabled {
 		diagStart = time.Now()
 	}
-	root := ui.rootUI()
-	scratch := cleanScratches.get()
-	defer scratch.release()
-	scratch.tree = appendUITree(append(scratch.tree, root), root.Entity())
 	tree := scratch.tree
-	beginClean(tree)
-	defer endClean(tree)
 	for i := range tree {
 		if stylizer, ok := tree[i].pendingStylizer(); ok {
 			stylizer.ProcessPendingStyle(tree[i].Layout())
 			tree[i].flags |= uiBitsPaintTarget
 		}
 	}
-	requiresLayout := false
+	requiresLayout := force
 	for i := range tree {
 		if !tree[i].IsActive() {
 			continue
@@ -627,7 +764,7 @@ func (ui *UI) Clean() {
 	}
 	if uiDiagEnabled {
 		if elapsed := time.Since(diagStart); !stabilized || elapsed > 30*time.Millisecond {
-			uiCleanDiag(root, tree, iterations, elapsed, stabilized)
+			uiCleanDiag(top, tree, iterations, elapsed, stabilized)
 		}
 	}
 	markLayoutChanged(tree)
@@ -672,24 +809,66 @@ func appendUITree(tree []*UI, target *engine.Entity) []*UI {
 }
 
 // beginClean marks the elements of tree as being laid out, so the changes
-// layout makes to them are not counted as new changes (see noteChange).
+// layout makes to them are not counted as new changes (see noteChange). An
+// element that became or stopped being a root since its manager collected
+// its elements makes the manager collect them again.
 func beginClean(tree []*UI) {
 	for _, t := range tree {
 		t.flags |= uiBitsCleaning
+		if t.entity.IsRoot() != (t.flags&uiBitsCollectedRoot != 0) {
+			if man := t.man.Value(); man != nil {
+				man.membersChanged.Store(true)
+			}
+		}
 	}
 }
 
-// endClean clears the marks from beginClean. If an element still needs
-// cleaning, such as a layout that did not settle, it records a change so the
-// next manager update cleans the tree again.
-func endClean(tree []*UI) {
-	pending := false
+// endClean clears the marks from beginClean. An element that still needs
+// cleaning, such as a layout that did not settle, keeps its change flags and
+// is queued again so the next manager update lays it out. The others drop
+// the change flags that layout has now handled. endClean reports what changed
+// that the ancestors of tree[0], the top, may read (see layoutTree).
+func endClean(tree []*UI) (parentLayout, sizeChanged bool) {
+	parentLayout = tree[0].flags&uiBitsParentLayout != 0
 	for _, t := range tree {
 		t.flags &^= uiBitsCleaning
-		pending = pending || t.needsClean()
+		if t.needsClean() {
+			sizeChanged = sizeChanged || t.flags&uiBitsSizeChanged != 0
+			t.noteChange()
+			continue
+		}
+		if !t.IsActive() {
+			continue // not laid out, so its changes are still pending
+		}
+		absolute := t.layout.Positioning() == PositioningAbsolute
+		if t.flags&uiBitsSizeChanged != 0 || absolute != (t.flags&uiBitsLaidOutAbsolute != 0) {
+			sizeChanged = true
+		}
+		t.flags &^= uiBitsParentLayout | uiBitsSizeChanged | uiBitsLaidOutAbsolute
+		if absolute {
+			t.flags |= uiBitsLaidOutAbsolute
+		}
 	}
-	if pending {
-		uiChanges.Add(1)
+	return parentLayout, sizeChanged
+}
+
+// queueElementUpdates queues elems, such as a tree that was just laid out,
+// for an update by their managers (see Manager.queueUpdates). by is the
+// manager laying out; any other manager is told that it has work, since it
+// may have already checked for changes this frame.
+func queueElementUpdates(elems []*UI, by *Manager) {
+	for start := 0; start < len(elems); {
+		end := start + 1
+		for end < len(elems) && elems[end].man == elems[start].man {
+			end++
+		}
+		if man := elems[start].man.Value(); man != nil {
+			man.queueUpdates(elems[start:end])
+			if man != by {
+				uiChanges.Add(1)
+			}
+		}
+		start = end
 	}
 }
 
@@ -789,9 +968,8 @@ func uiCleanDiag(root *UI, tree []*UI, iterations int, elapsed time.Duration, st
 }
 
 func (ui *UI) GenerateScissor() {
-	target := &ui.entity.Transform
-	pos := target.WorldPosition()
-	size := target.WorldScale()
+	pos := ui.entity.Transform.WorldPosition()
+	size := ui.layout.PixelSize()
 	bounds := matrix.Vec4{
 		pos.X() - size.X()*0.5,
 		pos.Y() - size.Y()*0.5,
@@ -850,7 +1028,7 @@ func (ui *UI) requestEvent(evtType EventType) bool {
 	if ui.disabledBlocksEvent(evtType) {
 		return ui.disabledEventBlocksSiblings(evtType)
 	}
-	if ui.events[evtType].IsEmpty() {
+	if !ui.hasEvent(evtType) {
 		return false
 	}
 	man := ui.man.Value()
@@ -940,7 +1118,7 @@ func (ui *UI) eventUpdates() {
 				ui.requestEvent(EventTypeDragEnd)
 				if ui.flags.hovering() && !dragged {
 					rt := host.Runtime()
-					if ui.lastClick > 0 && rt-ui.lastClick < dblCLickTime && !ui.events[EventTypeDoubleClick].IsEmpty() {
+					if ui.lastClick > 0 && rt-ui.lastClick < dblCLickTime && ui.hasEvent(EventTypeDoubleClick) {
 						ui.requestEvent(EventTypeDoubleClick)
 						ui.lastClick = 0
 					} else {
@@ -1009,7 +1187,7 @@ func (ui *UI) cursorPos(cursor *hid.Cursor) matrix.Vec2 {
 // (see cursorPos), and requests the enter, exit and move events.
 func (ui *UI) containedCheck(cp matrix.Vec2) {
 	defer tracing.NewFineRegion("UI.containedCheck").End()
-	contained := ui.entity.Transform.ContainsPoint2D(cp)
+	contained := ui.containsPoint(cp)
 	if ui.cssPaintOwner() != nil {
 		contained = ui.PaintContainsPoint(cp)
 	} else if contained && ui.hasScissor() {
@@ -1040,10 +1218,11 @@ func (ui *UI) containedCheck(cp matrix.Vec2) {
 		}
 		ui.requestEvent(EventTypeExit)
 		// A native parent that yielded hover can now receive enter again.
-		if !ui.events[EventTypeEnter].IsEmpty() && ui.entity.Parent != nil {
+		if ui.hasEvent(EventTypeEnter) && ui.entity.Parent != nil {
 			parent := FirstOnEntity(ui.entity.Parent)
 			if !parent.usesCSSHover() {
 				parent.flags.resetHovering()
+				parent.recheckHover()
 			}
 		}
 		if windowing.HasDragData() {
@@ -1057,6 +1236,27 @@ func (ui *UI) containedCheck(cp matrix.Vec2) {
 	}
 }
 
+// containsPoint reports whether point, in UI space, lies inside the element's
+// rectangle. Like Transform.ContainsPoint2D it ignores rotation, but it takes
+// the size from layout instead of decomposing the world matrix.
+func (ui *UI) containsPoint(point matrix.Vec2) bool {
+	p, s := ui.entity.Transform.WorldPosition(), ui.layout.pixelSize
+	return point.X() >= p.X()-s.X()*0.5 && point.X() <= p.X()+s.X()*0.5 &&
+		point.Y() >= p.Y()-s.Y()*0.5 && point.Y() <= p.Y()+s.Y()*0.5
+}
+
+// recheckHover makes ui's manager check ui's hover on the next frame that
+// updates hover. containedCheck takes hover from a native parent when the
+// cursor leaves the child it yielded to, and the parent must take it back
+// while the cursor is still over it, even if the cursor does not move.
+func (ui *UI) recheckHover() {
+	if man := ui.man.Value(); man != nil {
+		man.yieldMu.Lock()
+		man.yielded = append(man.yielded, ui)
+		man.yieldMu.Unlock()
+	}
+}
+
 func (ui *UI) changed() {
 	defer tracing.NewFineRegion("UI.changed").End()
 	ui.ExecuteEvent(EventTypeChange)
@@ -1065,13 +1265,6 @@ func (ui *UI) changed() {
 func (ui *UI) layoutChanged(dirtyType DirtyType) {
 	defer tracing.NewFineRegion("UI.layoutChanged").End()
 	ui.SetDirty(dirtyType)
-}
-
-func (ui *UI) cleanIfNeeded() {
-	defer tracing.NewRegion("UI.cleanIfNeeded").End()
-	if ui.anyChildDirty() {
-		ui.Clean()
-	}
 }
 
 // needsClean reports whether ui, not counting its children, needs its tree
@@ -1328,7 +1521,10 @@ func (ui *UI) Clone(parent *engine.Entity) *UI {
 			cpy.entity.SetParent(parent)
 		}
 	}
+	// Copy scales the transform outside of layout, resizing the copy and the
+	// children its Init created.
 	cpy.entity.Transform.Copy(ui.entity.Transform)
+	cpy.SyncPixelSizes()
 	cpy.SetDirty(DirtyTypeGenerated)
 	return cpy
 }

@@ -75,7 +75,12 @@ func (v Value) Color() (Color, error) {
 	if v.Kind != syntax.Ident && v.Kind != syntax.Hash && v.Kind != syntax.EOF {
 		return c, fmt.Errorf("expected a color, got %q", v.CSS())
 	}
-	raw := syntax.ASCIILower(v.Str)
+	// Layout resolves colors on every pass, so this path must not allocate.
+	// Hex digits decode in either case; only names need lowering.
+	raw := v.Str
+	if v.Kind != syntax.Hash {
+		raw = syntax.ASCIILower(raw)
+	}
 	switch raw {
 	case "currentcolor":
 		c.Current = true
@@ -90,19 +95,21 @@ func (v Value) Color() (Color, error) {
 		return c, fmt.Errorf("invalid color %q", v.CSS())
 	}
 	raw = raw[1:]
-	if len(raw) == 3 || len(raw) == 4 {
-		var b strings.Builder
-		for i := range len(raw) {
-			b.WriteByte(raw[i])
-			b.WriteByte(raw[i])
+	var digits [8]byte
+	n := len(raw)
+	switch n {
+	case 3, 4:
+		for i := range n {
+			digits[2*i], digits[2*i+1] = raw[i], raw[i]
 		}
-		raw = b.String()
-	}
-	if len(raw) != 6 && len(raw) != 8 {
+		n *= 2
+	case 6, 8:
+		copy(digits[:], raw)
+	default:
 		return c, fmt.Errorf("invalid hex color %q", v.CSS())
 	}
 	var rgba = [4]byte{0, 0, 0, 255}
-	if _, err := hex.Decode(rgba[:], []byte(raw)); err != nil {
+	if _, err := hex.Decode(rgba[:], digits[:n]); err != nil {
 		return c, err
 	}
 	for i, n := range rgba {

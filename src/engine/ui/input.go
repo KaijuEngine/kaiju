@@ -1021,7 +1021,7 @@ func (input *Input) keyPressed(keyId int, keyState hid.KeyState) {
 				// event request start state, however, if that's not bound, it
 				// wont and will cause type-through (hotkey triggers) in other
 				// parts of the code that rely on Group.HasRequests
-				if input.events[EventTypeKeyDown].IsEmpty() {
+				if !input.Base().hasEvent(EventTypeKeyDown) {
 					input.man.Value().Group.triggerRequestStartState()
 				}
 			} else {

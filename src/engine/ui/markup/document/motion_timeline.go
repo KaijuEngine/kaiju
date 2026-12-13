@@ -372,6 +372,7 @@ func (m *elementMotion) present() {
 		switch p.name {
 		case "font-size":
 			m.elm.UI.SetDirty(ui.DirtyTypeLayout)
+			invalidateFontMetrics()
 		case "display":
 			m.displaySampled()
 		}

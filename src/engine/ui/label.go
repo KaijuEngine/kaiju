@@ -78,6 +78,10 @@ type labelData struct {
 	measureKey   labelMeasureKey
 	measured     matrix.Vec2
 	measureValid bool
+	// The origin renderText snapped the glyphs to the pixel grid from, and
+	// whether it snapped them at all (see pixelGridOrigin).
+	gridOrigin  matrix.Vec2
+	gridSnapped bool
 }
 
 // labelMeasureKey holds every input that a label's measured size depends on.
@@ -186,6 +190,10 @@ func (label *Label) clearDrawings() {
 	for i := range ld.runeShaderData {
 		ld.runeShaderData[i].Destroy()
 	}
+	// Keep the storage for the next renderText, but drop the references to
+	// the destroyed glyphs.
+	clear(ld.runeShaderData)
+	clear(ld.runeDrawings)
 	ld.runeShaderData = ld.runeShaderData[:0]
 	ld.runeDrawings = ld.runeDrawings[:0]
 }
@@ -349,19 +357,17 @@ func (label *Label) renderText() {
 		// crisp non-OIT material (both colors opaque) instead of fringing the
 		// edges over solid backgrounds.
 		fg, bg := label.resolveFontColors(ld.fgColor, ld.bgColor)
+		ld.gridOrigin, ld.gridSnapped = label.pixelGridOrigin()
 		var grid *matrix.Vec2
-		if label.Base().cssPaintOwner() != nil && ld.baseline == rendering.FontBaselineLineBox {
-			pos := label.entity.Transform.WorldPosition()
-			center := matrix.Vec2{float32(host.Window.Width())/2 + pos.X(), float32(host.Window.Height())/2 - pos.Y()}
-			grid = &center
+		if ld.gridSnapped {
+			grid = &ld.gridOrigin
 		}
-		ld.runeDrawings = host.FontCache().RenderWrappedMeshesOnPixelGrid(
+		ld.runeDrawings = host.FontCache().AppendWrappedMeshesOnPixelGrid(ld.runeDrawings,
 			host, renderText, 0, 0, 0, ld.fontSize,
 			renderMaxWidth, fg, bg, ld.justify,
 			ld.baseline, label.entity.Transform.WorldScale(),
 			true, false, label.layoutFontFace(), ld.lineHeight, ld.letterSpacing, &host.Cameras.UI, grid, ld.wordWrap && ld.breakWords)
 		ld.renderedText = renderText
-		ld.runeShaderData = make([]*rendering.TextShaderData, len(ld.runeDrawings))
 		for i := range ld.runeDrawings {
 			rd := &ld.runeDrawings[i]
 			rd.Transform = &label.entity.Transform
@@ -371,7 +377,7 @@ func (label *Label) renderText() {
 				// transparent background and writes opaque foreground pixels.
 				rd.Material = host.FontCache().OpaqueMaterial(rd.Material)
 			}
-			ld.runeShaderData[i] = rd.ShaderData.(*rendering.TextShaderData)
+			ld.runeShaderData = append(ld.runeShaderData, rd.ShaderData.(*rendering.TextShaderData))
 		}
 		for i := 0; i < len(ld.colorRanges); i++ {
 			label.colorRange(ld.colorRanges[i])
@@ -383,7 +389,7 @@ func (label *Label) renderText() {
 func (label *Label) labelRender() {
 	defer tracing.NewFineRegion("Label.labelRender").End()
 	//label.Base().render() ---v
-	label.events[EventTypeRender].Execute()
+	label.Base().ExecuteEvent(EventTypeRender)
 	maxWidth := label.nonOverrideMaxWidth()
 	ld := label.LabelData()
 	if !matrix.Approx(ld.lastRenderWidth, maxWidth) {
@@ -392,7 +398,7 @@ func (label *Label) labelRender() {
 			ld.renderRequired = true
 		}
 	}
-	if ld.renderRequired {
+	if ld.renderRequired || label.pixelGridChanged() {
 		label.renderText()
 	}
 	label.setLabelScissors()
@@ -404,6 +410,50 @@ func (label *Label) labelRender() {
 		label.colorRange(ld.colorRanges[i])
 	}
 	ld.renderRequired = false
+}
+
+// pixelGridOrigin returns the window position (y down) of the label's center.
+// CSS-painted line-box text snaps its glyphs to the pixel grid relative to it
+// (see rendering.FontCache.AppendWrappedMeshesOnPixelGrid). For other text,
+// snapped is false.
+func (label *Label) pixelGridOrigin() (origin matrix.Vec2, snapped bool) {
+	if label.LabelData().baseline != rendering.FontBaselineLineBox || label.Base().cssPaintOwner() == nil {
+		return matrix.Vec2{}, false
+	}
+	win := label.Base().Host().Window
+	pos := label.entity.Transform.WorldPosition()
+	return matrix.Vec2{float32(win.Width())/2 + pos.X(), float32(win.Height())/2 - pos.Y()}, true
+}
+
+// pixelGridChanged reports whether the label's glyphs would now snap to the
+// pixel grid differently than when renderText built them. Glyph drawings
+// follow the label's transform, and Clean runs the label's render after every
+// layout, which refreshes their scissors, so a move needs no new glyphs unless
+// the text is snapped and the move is not by whole pixels.
+func (label *Label) pixelGridChanged() bool {
+	ld := label.LabelData()
+	if len(ld.runeDrawings) == 0 {
+		return false
+	}
+	origin, snapped := label.pixelGridOrigin()
+	if snapped != ld.gridSnapped {
+		return true
+	}
+	return snapped && !wholePixelMove(ld.gridOrigin, origin)
+}
+
+// gridPhaseTolerance is how far, in pixels, a move may be from whole pixels
+// and still keep the glyphs' pixel-grid snapping. It absorbs float error in
+// world positions and is far below a visible offset: glyphs snap to quarter
+// pixels horizontally and to whole pixels vertically.
+const gridPhaseTolerance = 1.0 / 256
+
+// wholePixelMove reports whether moving between two window positions is a
+// whole number of pixels on both axes, within gridPhaseTolerance.
+func wholePixelMove(from, to matrix.Vec2) bool {
+	d := to.Subtract(from)
+	return matrix.ApproxTo(d.X(), matrix.Round(d.X()), gridPhaseTolerance) &&
+		matrix.ApproxTo(d.Y(), matrix.Round(d.Y()), gridPhaseTolerance)
 }
 
 // usesCutout reports whether the label should render as an opaque glyph cutout

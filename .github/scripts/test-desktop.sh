@@ -2,6 +2,9 @@
 set -euo pipefail
 
 go test -tags=filedrop ./editor/internal/gobuild ./platform/windowing/... ./platform/filesystem ./platform/chrono ./platform/hid ./localization ./platform/power
+# Headless UI tests: layout, input, and the guards that keep idle and
+# layout-only frames free of heap allocations.
+go test ./engine/ui/... ./platform/concurrent
 go test -tags=steam ./platform/steam
 go build -tags=steam -o "$RUNNER_TEMP/kaiju-steam" .
 go list -deps -tags=debug,editor,filedrop,steam -f '{{.ImportPath}}' . > "$RUNNER_TEMP/kaiju-packages"

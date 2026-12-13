@@ -133,9 +133,13 @@ type panelData struct {
 	cssAllocatedSize matrix.Vec2 // assigned flex/table border box or containing grid area
 	cssPreferredSize matrix.Vec2 // CSS border-box size before track or flex distribution
 	paint            PaintHandle
-	scrollGutter     float32
-	useBlending      bool
-	sortKey          float32
+	// paintPtr is the state paint refers to. Keeping it here lets the hot
+	// paths (layout, hit tests) skip the manager's store, its lock and the
+	// weak manager pointer. It is cleared when the handle is released.
+	paintPtr     *paintState
+	scrollGutter float32
+	useBlending  bool
+	sortKey      float32
 
 	scrollBarX, scrollBarY    *Panel
 	scrollBarsHidden          bool
@@ -247,6 +251,7 @@ func (panel *Panel) Init(texture *rendering.Texture, elmType ElementType) {
 		if man := panel.man.Value(); man != nil {
 			man.paint.release(pd.paint)
 		}
+		pd.paintPtr = nil
 	})
 	if texture != nil {
 		panel.ensureBGExists(texture)
@@ -608,7 +613,7 @@ func (p *Panel) boundsChildren(bounds *matrix.Vec2) {
 			// Give a little margin for error on text
 			size[matrix.Vx] += 0.1
 		} else {
-			size = kid.Transform.WorldScale().AsVec2()
+			size = kui.layout.PixelSize()
 			kui.ToPanel().boundsChildren(bounds)
 		}
 		//pos := kid.Transform.Position()
@@ -825,7 +830,7 @@ func (p *Panel) panelPostLayoutUpdate() {
 		}
 	}
 	last := pd.maxScroll
-	ws := p.entity.Transform.WorldScale()
+	ws := p.layout.PixelSize()
 	yScroll := bounds.Y() - ws.Y()
 	if pd.cssViewport {
 		yScroll += p.layout.padding.Bottom()
@@ -861,7 +866,7 @@ func (p *Panel) panelPostLayoutUpdate() {
 func (p *Panel) panelRender() {
 	pd := p.PanelData()
 	//p.Base().render() ---v
-	p.events[EventTypeRender].Execute()
+	p.Base().ExecuteEvent(EventTypeRender)
 	if pd.drawing.IsValid() {
 		p.shaderData.setSize2d(p.Base())
 	}
@@ -1076,16 +1081,16 @@ func (p *Panel) ensureBGExists(tex *rendering.Texture) {
 	// TODO:  Allow this to be overridable for transparent overlays?
 	// Panels that have a background shouldn't be click-through-able (probably)
 	if !pd.flags.allowClickThrough() {
-		if p.events[EventTypeDown].IsEmpty() {
+		if !p.Base().hasEvent(EventTypeDown) {
 			p.Base().AddEvent(EventTypeDown, func() { /* Do nothing, but block things */ })
 		}
-		if p.events[EventTypeUp].IsEmpty() {
+		if !p.Base().hasEvent(EventTypeUp) {
 			p.Base().AddEvent(EventTypeUp, func() { /* Do nothing, but block things */ })
 		}
-		if p.events[EventTypeRightDown].IsEmpty() {
+		if !p.Base().hasEvent(EventTypeRightDown) {
 			p.Base().AddEvent(EventTypeRightDown, func() { /* Do nothing, but block things */ })
 		}
-		if p.events[EventTypeRightUp].IsEmpty() {
+		if !p.Base().hasEvent(EventTypeRightUp) {
 			p.Base().AddEvent(EventTypeRightUp, func() { /* Do nothing, but block things */ })
 		}
 	}
@@ -2047,6 +2052,7 @@ func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 // when the container is done.
 type gridScratch struct {
 	items    []gridLayoutItem
+	spanning []int     // indexes of items that span more than one row
 	columns  []float32 // column widths, then column line offsets
 	rows     []float32 // row heights, then row line offsets
 	occupied gridOccupancy
@@ -2059,6 +2065,7 @@ var gridScratches scratchList[gridScratch]
 func (s *gridScratch) release() {
 	clear(s.items)
 	s.items = s.items[:0]
+	s.spanning = s.spanning[:0]
 	gridScratches.put(s)
 }
 
@@ -2343,19 +2350,34 @@ func (p *Panel) layoutGridChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 			rowHeights[i] = pd.gridAutoRows
 		}
 	}
+	// Size rows like CSS grid tracks: items in a single row first, then
+	// spanning items by increasing span, each adding only the height its rows
+	// still lack, shared equally. Counting a spanning item's whole height
+	// against its first row oversizes that row, and a stretched spanning item
+	// would then grow the grid on every layout pass.
 	for i := range items {
-		kLayout := items[i].ui.Layout()
-		kSize := kLayout.PixelSize()
-		margin := kLayout.Margin()
-		height := kSize.Y()
-		if pd.cssDisplay != CSSDisplayLegacy && !items[i].ui.IsType(ElementTypeLabel) {
-			// Measure the intrinsic contribution, independent of any stretch
-			// applied on the previous pass. This lets rows shrink on resize.
-			if preferred := items[i].ui.ToPanel().PanelData().cssPreferredSize.Y(); preferred > 0 {
-				height = preferred
+		if items[i].rowSpan > 1 {
+			s.spanning = append(s.spanning, i)
+			continue
+		}
+		row := items[i].row
+		rowHeights[row] = max(rowHeights[row], gridItemHeight(pd, items[i].ui))
+	}
+	slices.SortStableFunc(s.spanning, func(a, b int) int {
+		return items[a].rowSpan - items[b].rowSpan
+	})
+	for _, i := range s.spanning {
+		tracks := rowHeights[items[i].row : items[i].row+items[i].rowSpan]
+		have := gapY * float32(len(tracks)-1)
+		for _, h := range tracks {
+			have += h
+		}
+		if missing := gridItemHeight(pd, items[i].ui) - have; missing > 0 {
+			share := missing / float32(len(tracks))
+			for t := range tracks {
+				tracks[t] += share
 			}
 		}
-		rowHeights[items[i].row] = max(rowHeights[items[i].row], height+margin.Vertical())
 	}
 	// Include the end grid line so spans can use a pair of offsets, also
 	// avoiding a walk over every preceding column for every item.
@@ -2668,15 +2690,30 @@ func (p *Panel) setColorInternal(bgColor matrix.Color) {
 func (p *Panel) AllowClickThrough() {
 	pd := p.PanelData()
 	pd.flags.setAllowClickThrough()
-	p.events[EventTypeDown].Clear()
-	p.events[EventTypeUp].Clear()
-	p.events[EventTypeClick].Clear()
-	p.events[EventTypeRightClick].Clear()
-	p.events[EventTypeRightDown].Clear()
-	p.events[EventTypeRightUp].Clear()
+	p.Base().clearEvent(EventTypeDown)
+	p.Base().clearEvent(EventTypeUp)
+	p.Base().clearEvent(EventTypeClick)
+	p.Base().clearEvent(EventTypeRightClick)
+	p.Base().clearEvent(EventTypeRightDown)
+	p.Base().clearEvent(EventTypeRightUp)
 }
 
 func (p *Panel) FlexDirection() FlexDirection { return p.PanelData().flexDirection }
+
+// gridItemHeight is the height, margins included, that a grid item asks its
+// rows for. A CSS box contributes its preferred (intrinsic) height when it
+// has one, so a stretch applied on the previous pass doesn't keep its rows
+// from shrinking.
+func gridItemHeight(pd *panelData, kui *UI) float32 {
+	kLayout := kui.Layout()
+	height := kLayout.PixelSize().Y()
+	if pd.cssDisplay != CSSDisplayLegacy && !kui.IsType(ElementTypeLabel) {
+		if preferred := kui.ToPanel().PanelData().cssPreferredSize.Y(); preferred > 0 {
+			height = preferred
+		}
+	}
+	return height + kLayout.Margin().Vertical()
+}
 
 // gridLineOffsets turns track sizes into the offsets of their start lines in
 // place and appends the end line. Tracks from gridTracks have room for it, so

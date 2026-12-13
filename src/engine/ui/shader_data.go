@@ -57,7 +57,7 @@ func (s *ShaderData) setUVXY(x, pixelY, texSizeY float32) {
 }
 
 func (s *ShaderData) resetSize2D(ui *UI) {
-	ws := ui.Entity().Transform.WorldScale()
+	ws := ui.layout.PixelSize()
 	s.Size2D[0] = ws.X()
 	s.Size2D[1] = ws.Y()
 	s.Size2D[2] = ui.textureSize.X()
@@ -68,7 +68,7 @@ func (s *ShaderData) resetSize2D(ui *UI) {
 }
 
 func (s *ShaderData) setSize2d(ui *UI) {
-	ws := ui.Entity().Transform.WorldScale()
+	ws := ui.layout.PixelSize()
 	s.Size2D[0] = ws.X()
 	s.Size2D[1] = ws.Y()
 	if s.BgAtlas {

@@ -35,7 +35,10 @@ func (p MaxHeight) Process(panel *ui.Panel, elm *document.Element, values style.
 	}
 	enableMaxHeight(panel, maxH)
 
-	layout := panel.Base().Layout()
-	layout.ScaleHeight(applyHeightConstraints(panel, layout.PixelSize().Height()))
+	// A definite height declaration clamps itself later in this pass.
+	if !elm.Stylizer.AppliesDefiniteSize("height") {
+		layout := panel.Base().Layout()
+		layout.ScaleHeight(applyHeightConstraints(panel, layout.PixelSize().Height()))
+	}
 	return nil
 }

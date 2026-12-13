@@ -67,7 +67,7 @@ var livePaintStates atomic.Int64
 type paintStore struct {
 	rotated atomic.Int32
 	rasters paint.EffectCache
-	mu      sync.RWMutex // reads (get) are concurrent during hover checks
+	mu      sync.Mutex
 	slots   []paintSlot
 	free    []uint32
 }
@@ -115,8 +115,8 @@ func (s *paintStore) get(h PaintHandle) *paintState {
 		return nil
 	}
 	i := uint32(h) - 1
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if int(i) >= len(s.slots) || s.slots[i].generation != uint32(uint64(h)>>32) {
 		return nil
 	}
@@ -127,18 +127,17 @@ func (p *Panel) paintState(create bool) *paintState {
 		return nil
 	}
 	pd := p.PanelData()
-	if pd.paint == 0 && !create {
-		return nil
+	if pd.paintPtr != nil || !create {
+		return pd.paintPtr
 	}
 	man := p.man.Value()
 	if man == nil {
 		return nil
 	}
-	if pd.paint == 0 && create {
-		pd.paint = man.paint.allocate()
-		p.flags |= uiBitsHasPaint
-	}
-	return man.paint.get(pd.paint)
+	pd.paint = man.paint.allocate()
+	pd.paintPtr = man.paint.get(pd.paint)
+	p.flags |= uiBitsHasPaint
+	return pd.paintPtr
 }
 func (p *Panel) SetCSSOverflowAxis(axis int, value string) {
 	if s := p.paintState(false); s != nil && axis >= 0 && axis < len(s.overflowAxes) {

@@ -9,8 +9,10 @@ func TestNESPaintStatePreservesUIStride(t *testing.T) {
 	t.Logf("pooled UI stride: %d", unsafe.Sizeof(UI{}))
 	// A handle belongs in the independently allocated panel payload, not UI.
 	// The budget includes the cached host pointer and the entity owner, which
-	// keep per-frame lookups off weak pointers and the named data map.
-	if unsafe.Sizeof(uintptr(0)) == 8 && unsafe.Sizeof(UI{}) > 1752 {
+	// keep per-frame lookups off weak pointers and the named data map, and
+	// the layout's cached pixel size, which keeps layout off world matrices.
+	// Event handlers live in a table allocated on first use (see UI.Event).
+	if unsafe.Sizeof(uintptr(0)) == 8 && unsafe.Sizeof(UI{}) > 904 {
 		t.Fatal("paint enlarged pooled UI")
 	}
 }

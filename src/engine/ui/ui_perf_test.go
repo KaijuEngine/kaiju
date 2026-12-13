@@ -39,8 +39,8 @@ const (
 )
 
 // uiPerfBenchmarkRows are the list sizes the benchmarks run at: 1,002, 10,002
-// and 100,002 elements. The benchmarks that change layout every frame skip
-// the largest size.
+// and 100,002 elements. The benchmarks that lay out the whole list every
+// frame skip the largest size.
 var uiPerfBenchmarkRows = []int{250, 2500, 25000}
 
 // uiPerfScene is a headless host with one UI manager holding a list of rows.
@@ -135,6 +135,12 @@ func (s *uiPerfScene) moveCursor(frame int) {
 	w.Cursor.Poll()
 }
 
+// shiftLeafAndMoveCursor moves the first cell and the mouse together.
+func (s *uiPerfScene) shiftLeafAndMoveCursor(frame int) {
+	s.shiftLeaf(frame)
+	s.moveCursor(frame)
+}
+
 // runUIPerfBenchmark runs one sub-benchmark per scene size. change is called
 // before every frame with an increasing frame number; nil means nothing
 // changes between frames. With managerOnly the transform work groups are not
@@ -171,8 +177,8 @@ func BenchmarkUIIdleManagerUpdateOnly(b *testing.B) {
 }
 
 // BenchmarkUIPointerMove measures a frame in which only the mouse moves, the
-// most common frame while someone uses the UI. Every element re-checks
-// whether the cursor is over it.
+// most common frame while someone uses the UI. Only the elements that may be
+// under the cursor, found through the hit index, re-check whether it is.
 func BenchmarkUIPointerMove(b *testing.B) {
 	runUIPerfBenchmark(b, uiPerfBenchmarkRows, false, false, (*uiPerfScene).moveCursor)
 }
@@ -191,10 +197,18 @@ func BenchmarkUIFlexPositionalShift(b *testing.B) {
 }
 
 // BenchmarkUISingleLeafShift measures a frame in which a single cell moves
-// by one pixel and every other element is untouched. A small local change
-// should cost close to an idle frame, not a full re-layout.
+// by one pixel and every other element is untouched. Only the cell's row is
+// laid out and updated, so the cost does not grow with the list.
 func BenchmarkUISingleLeafShift(b *testing.B) {
-	runUIPerfBenchmark(b, uiPerfBenchmarkRows[:2], false, false, (*uiPerfScene).shiftLeaf)
+	runUIPerfBenchmark(b, uiPerfBenchmarkRows, false, false, (*uiPerfScene).shiftLeaf)
+}
+
+// BenchmarkUISingleLeafShiftUnderMovingPointer measures a frame in which a
+// single cell moves while the mouse moves, as when part of the UI animates
+// under the cursor. The hit index takes the moved row's new rects without
+// visiting the other elements.
+func BenchmarkUISingleLeafShiftUnderMovingPointer(b *testing.B) {
+	runUIPerfBenchmark(b, uiPerfBenchmarkRows, false, false, (*uiPerfScene).shiftLeafAndMoveCursor)
 }
 
 // TestUIFramesAllocationFreeAfterGC guards that steady-state UI frames do
@@ -211,10 +225,21 @@ func TestUIFramesAllocationFreeAfterGC(t *testing.T) {
 		name     string
 		flexRows bool
 		change   func(s *uiPerfScene, frame int)
+		// shiftAxis is the axis along which change moves the first cell,
+		// or -1 when it does not move it.
+		shiftAxis int
 	}{
-		{"idle", false, nil},
-		{"positional shift", false, (*uiPerfScene).shiftContent},
-		{"flex positional shift", true, (*uiPerfScene).shiftContent},
+		{"idle", false, nil, -1},
+		{"pointer move", false, (*uiPerfScene).moveCursor, -1},
+		{"positional shift", false, (*uiPerfScene).shiftContent, matrix.Vy},
+		{"flex positional shift", true, (*uiPerfScene).shiftContent, matrix.Vy},
+		{"single leaf shift", false, (*uiPerfScene).shiftLeaf, matrix.Vx},
+		{"single leaf shift under a moving pointer", false, (*uiPerfScene).shiftLeafAndMoveCursor, matrix.Vx},
+		// Every element moves, so each pointer move rebuilds the hit index.
+		{"positional shift under a moving pointer", false, func(s *uiPerfScene, frame int) {
+			s.shiftContent(frame)
+			s.moveCursor(frame)
+		}, matrix.Vy},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -234,16 +259,16 @@ func TestUIFramesAllocationFreeAfterGC(t *testing.T) {
 			if allocs != 0 {
 				t.Errorf("%v allocations per frame after a GC, want 0", allocs)
 			}
-			if c.change == nil {
+			if c.shiftAxis < 0 {
 				return
 			}
 			// Make sure the frames did real layout work: the shift must have
 			// moved the first cell.
 			step()
-			before := s.leaf.entity.Transform.WorldPosition().Y()
+			before := s.leaf.entity.Transform.WorldPosition()[c.shiftAxis]
 			step()
-			if after := s.leaf.entity.Transform.WorldPosition().Y(); matrix.Abs(after-before) != 1 {
-				t.Errorf("first cell moved from y=%v to y=%v, want a 1 pixel shift", before, after)
+			if after := s.leaf.entity.Transform.WorldPosition()[c.shiftAxis]; !matrix.ApproxTo(matrix.Abs(after-before), 1, 0.001) {
+				t.Errorf("first cell moved from %v to %v, want a 1 pixel shift", before, after)
 			}
 		})
 	}
@@ -275,5 +300,45 @@ func TestUIIdleFramesRecordNoChanges(t *testing.T) {
 	s.frame()
 	if after := uiChanges.Load(); after != settled {
 		t.Fatalf("the frame after a shift recorded %d changes, want 0", after-settled)
+	}
+}
+
+// TestHoverEventFramesAllocationFree moves the cursor onto the first cell and
+// off it again every frame. Each frame queues an Enter or Exit event that the
+// UI group dispatches in its late update, which reuses its request and
+// hovered element buffers, so warm frames allocate nothing.
+func TestHoverEventFramesAllocationFree(t *testing.T) {
+	s := newUIPerfScene(t, 50, false)
+	var enters, exits int
+	s.leaf.Base().AddEvent(EventTypeEnter, func() { enters++ })
+	s.leaf.Base().AddEvent(EventTypeExit, func() { exits++ })
+	// The first cell spans x 6-206 and y 6-30 from the top left of the
+	// window (row padding 4, cell margin 2); the row below starts at y 42.
+	w := s.host.Window
+	frame := 0
+	step := func() {
+		frame++
+		y := float32(18)
+		if frame&1 == 0 {
+			y = 54
+		}
+		w.Mouse.EndUpdate()
+		w.Mouse.SetPosition(100, y, uiPerfWindowWidth, uiPerfWindowHeight)
+		w.Cursor.Poll()
+		s.frame()
+		s.man.Group.lateUpdate()
+	}
+	for range uiPerfWarmupFrames {
+		step()
+	}
+	if enters == 0 || exits == 0 {
+		t.Fatalf("cursor entered the first cell %d times and left it %d times, want both", enters, exits)
+	}
+	allocs := testing.AllocsPerRun(20, func() {
+		runtime.GC()
+		step()
+	})
+	if allocs != 0 {
+		t.Errorf("%v allocations per frame after a GC, want 0", allocs)
 	}
 }

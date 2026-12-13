@@ -209,7 +209,7 @@ func (u *UI) PaintContainsPoint(point matrix.Vec2) bool {
 		}
 	}
 	if u.cssPaintOwner() == nil {
-		return u.entity.Transform.ContainsPoint2D(point)
+		return u.containsPoint(point)
 	}
 	pointerSet := false
 	for target := u; target != nil; {

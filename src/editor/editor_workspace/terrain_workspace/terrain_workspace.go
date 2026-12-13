@@ -1007,7 +1007,7 @@ func (w *TerrainWorkspace) effectiveBrushMode() terrain.BrushMode {
 }
 
 func (w *TerrainWorkspace) pointerOverUI() bool {
-	return len(w.UiMan.Hovered()) > 0 || w.UiMan.Group.HasRequests()
+	return w.UiMan.AnyHovered() || w.UiMan.Group.HasRequests()
 }
 
 func (w *TerrainWorkspace) adjustBrushRadius(direction int) {

@@ -43,6 +43,9 @@ type Group struct {
 	// touched inside lateUpdate, which never runs re-entrantly for one
 	// group (re-entrant requests are deferred while isProcessing).
 	requestScratch [EventTypeEnd][]groupRequest
+	// hoveredScratch holds the hovered elements lateUpdate sorts to find the
+	// topmost one, reused between runs like requestScratch.
+	hoveredScratch []*UI
 }
 
 func (group *Group) HasRequests() bool {
@@ -68,7 +71,7 @@ func (group *Group) requestEvent(ui *UI, eType EventType) {
 			group.triggerRequestStartState()
 		}
 	}
-	if ui.events[eType].IsEmpty() {
+	if !ui.hasEvent(eType) {
 		return
 	}
 	if group.isProcessing {
@@ -203,7 +206,8 @@ func (group *Group) lateUpdate() {
 			}
 			return 1
 		})
-		requestSets := group.requestScratch
+		// Work on the group's own scratch so the slices keep what they grew.
+		requestSets := &group.requestScratch
 		for i := range requestSets {
 			requestSets[i] = requestSets[i][:0]
 		}
@@ -213,7 +217,8 @@ func (group *Group) lateUpdate() {
 		}
 		var top *UI
 		{
-			hovered := group.requests[0].target.man.Value().Hovered()
+			hovered := group.requests[0].target.man.Value().appendHovered(group.hoveredScratch[:0])
+			group.hoveredScratch = hovered
 			slices.SortStableFunc(hovered, func(a, b *UI) int {
 				if sortElements(a, b) {
 					return -1
