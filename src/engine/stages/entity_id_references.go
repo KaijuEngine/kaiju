@@ -12,6 +12,7 @@ import (
 	"github.com/KaijuEngine/uuid"
 
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/component_schema"
 	"kaijuengine.com/engine/component_schema/go_binding"
 )
 
@@ -74,7 +75,7 @@ func rewriteEntityDataBindingReferences(binding *EntityDataBinding, idMap map[en
 			}
 			continue
 		}
-		if s, ok := value.(string); ok && isRegisteredEntityIdField(binding.RegistraionKey, name) {
+		if s, ok := value.(string); ok && isRegisteredEntityIdField(binding.RegistraionKey, binding.Version, name) {
 			if newId, exists := idMap[engine.EntityId(s)]; exists {
 				binding.Fields[name] = newId
 			}
@@ -82,7 +83,7 @@ func rewriteEntityDataBindingReferences(binding *EntityDataBinding, idMap map[en
 	}
 }
 
-func isRegisteredEntityIdField(registrationKey, fieldName string) bool {
+func isRegisteredEntityIdField(registrationKey string, version int, fieldName string) bool {
 	data, ok := engine.DebugEntityDataRegistry[registrationKey]
 	if !ok {
 		return false
@@ -91,8 +92,9 @@ func isRegisteredEntityIdField(registrationKey, fieldName string) bool {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	field, ok := go_binding.LookupField(t, fieldName)
-	return ok && field.Type == entityIdType
+	schema, _ := go_binding.RegisteredSchema(registrationKey, t)
+	field, ok := schema.SavedField(version, fieldName)
+	return ok && field.Kind == component_schema.Entity
 }
 
 func rewriteEntityIdsInData(data any, idMap map[engine.EntityId]engine.EntityId) any {

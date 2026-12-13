@@ -36,10 +36,7 @@ func CompiledSchemas() ([]component_schema.Component, error) {
 		if t == nil || t.Kind() != reflect.Struct {
 			return nil, fmt.Errorf("component %q has invalid registered type %v", id, t)
 		}
-		component, err := Describe(id, t.Name(), reflect.VisibleFields(t), nil)
-		if err == nil {
-			err = component.Validate()
-		}
+		component, err := RegisteredSchema(id, t)
 		if err != nil {
 			return nil, fmt.Errorf("component %q: %w", id, err)
 		}

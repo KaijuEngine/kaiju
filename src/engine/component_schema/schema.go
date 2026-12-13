@@ -34,11 +34,12 @@ func (k Kind) IsNumber() bool {
 }
 
 type Component struct {
-	ID       string  `json:"id"`
-	Name     string  `json:"name"`
-	Version  int     `json:"version"`
-	Language string  `json:"language"`
-	Fields   []Field `json:"fields"`
+	ID         string      `json:"id"`
+	Name       string      `json:"name"`
+	Version    int         `json:"version"`
+	Language   string      `json:"language"`
+	Fields     []Field     `json:"fields"`
+	Migrations []Migration `json:"migrations,omitempty"`
 }
 
 // Field names are the keys in saved stage bindings. An absent default means
@@ -46,6 +47,7 @@ type Component struct {
 // strings and integer values that cannot round-trip through float64.
 type Field struct {
 	Name          string                     `json:"name"`
+	Formerly      []string                   `json:"formerly,omitempty"`
 	Kind          Kind                       `json:"type"`
 	ContentType   string                     `json:"contentType,omitempty"`
 	Default       json.RawMessage            `json:"default,omitempty"`
@@ -82,7 +84,7 @@ func (c Component) Validate() error {
 			return fmt.Errorf("component %q field %q: %w", c.ID, field.Name, err)
 		}
 	}
-	return nil
+	return c.validateMigrations()
 }
 
 // Validate checks metadata, without clamping or rewriting any authored value.

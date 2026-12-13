@@ -85,8 +85,15 @@ func FieldValue(v reflect.Value, key string) reflect.Value {
 // Defaults returns the initial value for a compiled struct without touching
 // the POD registry. Missing or malformed defaults leave their fields zero.
 func Defaults(id string, t reflect.Type) (reflect.Value, error) {
-	c, err := Describe(id, t.Name(), reflect.VisibleFields(t), nil)
+	c, err := RegisteredSchema(id, t)
+	v, defaultsErr := DefaultsFor(c, t)
+	return v, errors.Join(err, defaultsErr)
+}
+
+// DefaultsFor initializes the layout using an already inspected schema.
+func DefaultsFor(c component_schema.Component, t reflect.Type) (reflect.Value, error) {
 	v := reflect.New(t).Elem()
+	var err error
 	for _, f := range c.Fields {
 		if f.Default != nil {
 			err = errors.Join(err, ApplyDefault(FieldValue(v, f.Name), f))
@@ -106,6 +113,11 @@ func DescribeField(f reflect.StructField, enumValues map[string]any) (component_
 		field.ContentType = f.Type.Name()
 	}
 	var errs []error
+	if formerly, ok := f.Tag.Lookup("formerly"); ok {
+		for name := range strings.SplitSeq(formerly, ",") {
+			field.Formerly = append(field.Formerly, strings.TrimSpace(name))
+		}
+	}
 	if visible, ok := f.Tag.Lookup("visible"); ok {
 		show, err := strconv.ParseBool(visible)
 		if err != nil {

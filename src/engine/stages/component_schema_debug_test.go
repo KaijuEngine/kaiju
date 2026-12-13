@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/matrix"
 )
@@ -13,6 +14,39 @@ import (
 type debugSchemaData struct {
 	Speed matrix.Float `default:"3" clamp:"1,0,5"`
 	Axis  matrix.Vec3  `default:"0,1,0"`
+}
+
+type migratingDebugData struct {
+	Speed int `field:"speed" formerly:"OldSpeed, Velocity"`
+}
+
+func (d migratingDebugData) Init(e *engine.Entity, host *engine.Host) {
+	e.AddNamedData("migrated", d)
+}
+
+func TestDebugStageMigratesBindings(t *testing.T) {
+	data := migratingDebugData{}
+	key := pod.QualifiedNameForLayout(data)
+	if err := engine.RegisterEntityData(data); err != nil {
+		t.Fatal(err)
+	}
+	go_binding.RegisterMetadata(key, `{"version":2,"migrations":[{"from":1,"rename":{"rpm":"speed"},"convert":{"speed":"int"}}]}`)
+	t.Cleanup(func() {
+		delete(engine.DebugEntityDataRegistry, key)
+		pod.Unregister(data)
+	})
+	stage := Stage{Entities: []EntityDescription{
+		{DataBinding: []EntityDataBinding{
+			{RegistraionKey: key, Fields: map[string]any{"rpm": "12"}},
+			{RegistraionKey: key, Version: 2, Fields: map[string]any{"Velocity": 3}},
+			{RegistraionKey: key, Version: 3, Fields: map[string]any{"speed": 1}},
+			{RegistraionKey: key, Fields: map[string]any{"rpm": "fast"}},
+		}},
+	}}
+	result := stage.Load(engine.NewHost("migration-test", nil, nil))
+	if got := result.Entities[0].NamedData("migrated"); len(got) != 2 || got[0] != (migratingDebugData{12}) || got[1] != (migratingDebugData{3}) {
+		t.Fatalf("unexpected migrated data: %v", got)
+	}
 }
 
 func (d debugSchemaData) Init(e *engine.Entity, host *engine.Host) {

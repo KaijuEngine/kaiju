@@ -17,6 +17,7 @@ import (
 	"kaijuengine.com/debug"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/component_schema"
 	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/klib"
@@ -89,6 +90,7 @@ type EntityDescriptionJson struct {
 
 type EntityDataBinding struct {
 	RegistraionKey string
+	Version        int            `json:",omitempty"` // omitted in legacy v1 stages
 	Fields         map[string]any `json:",omitempty"`
 }
 
@@ -281,7 +283,11 @@ func (s *Stage) Load(host *engine.Host) LoadResult {
 	var bindings engine.ComponentLoad
 	// Older stages can omit newly added fields. Start with the same defaults
 	// used by release packaging, computed once per Go type for this load.
-	defaults := make(map[reflect.Type]reflect.Value)
+	type layout struct {
+		schema  component_schema.Component
+		initial reflect.Value
+	}
+	defaults := make(map[string]layout)
 	var proc func(se *EntityDescription, parent *engine.Entity)
 	proc = func(se *EntityDescription, parent *engine.Entity) {
 		e := host.NewEntity()
@@ -317,18 +323,29 @@ func (s *Stage) Load(host *engine.Host) LoadResult {
 					slog.Error("invalid binding type", "entity", se.Id, "key", binding.RegistraionKey, "type", typ)
 					continue
 				}
-				initial, ok := defaults[typ]
+				data, ok := defaults[binding.RegistraionKey]
 				if !ok {
 					var err error
-					initial, err = go_binding.Defaults(binding.RegistraionKey, typ)
+					data.schema, err = go_binding.RegisteredSchema(binding.RegistraionKey, typ)
 					if err != nil {
-						slog.Warn("invalid component metadata", "error", err)
+						slog.Error("invalid component metadata", "key", binding.RegistraionKey, "error", err)
+						continue
 					}
-					defaults[typ] = initial
+					data.initial, err = go_binding.DefaultsFor(data.schema, typ)
+					if err != nil {
+						slog.Error("invalid component defaults", "key", binding.RegistraionKey, "error", err)
+						continue
+					}
+					defaults[binding.RegistraionKey] = data
+				}
+				fields, err := data.schema.Migrate(binding.Version, binding.Fields)
+				if err != nil {
+					slog.Error("cannot migrate binding", "entity", se.Id, "key", binding.RegistraionKey, "error", err)
+					continue
 				}
 				nb := reflect.New(typ).Elem()
-				nb.Set(initial)
-				for k, v := range binding.Fields {
+				nb.Set(data.initial)
+				for k, v := range fields {
 					if err := engine.TrySetEntityDataValue(go_binding.FieldValue(nb, k), v); err != nil {
 						slog.Error("invalid binding", "entity", se.Id, "key", binding.RegistraionKey, "field", k, "error", err)
 						continue bindings
