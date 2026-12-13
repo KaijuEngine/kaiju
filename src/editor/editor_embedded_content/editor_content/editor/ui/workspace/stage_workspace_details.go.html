@@ -170,7 +170,7 @@
 					</div>
 				</div>
 				<div class="dataActions">
-					<button class="addEntityDataButton" onclick="showEntityDataSelector">+   Add entity data</button>
+					<button class="addEntityDataButton" onclick="showEntityDataSelector">+   Add component</button>
 					<button class="pasteIcon" onclick="pasteEntityDataAsNew">&#xE14F;</button>
 				</div>
 			</div>
@@ -179,10 +179,10 @@
 	<div id="entityDataSelectorOverlay">
 		<div id="entityDataSelectorWindow">
 			<div id="entityDataSelectorHeader">
-				<span>Add entity data</span>
+				<span>Add component</span>
 				<button onclick="closeEntityDataSelector">&#xE14C;</button>
 			</div>
-			<input id="entityDataSearch" type="text" placeholder="Search entity data..." onchange="searchEntityData" onkeyup="searchEntityData" />
+			<input id="entityDataSearch" type="text" placeholder="Search by name, language or ID" onchange="searchEntityData" onkeyup="searchEntityData" />
 			<div id="entityDataList">
 				<div id="entityDataListTemplate" class="entityDataListEntry" onclick="addEntityData">Name...</div>
 			</div>

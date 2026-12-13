@@ -229,8 +229,17 @@ func (dui *WorkspaceDetailsUI) setup(w *StageWorkspace) {
 		}
 		dui.reloadTargetedValues()
 	})
-	w.ed.Project().OnEntityDataUpdated.Add(dui.reloadDataList)
-	dui.reloadDataList(w.ed.Project().EntityData())
+	// Discovery may finish on a worker, or after the workspace was closed.
+	host, doc := w.Host, weak.Make(dui.doc)
+	refresh := func(all []codegen.GeneratedType) {
+		host.RunOnMainThread(func() {
+			if w.detailsDoc != nil && w.detailsDoc == doc.Value() {
+				dui.reloadDataList(all)
+			}
+		})
+	}
+	w.ed.Project().OnEntityDataUpdated.Add(refresh)
+	refresh(w.ed.Project().EntityData())
 }
 
 func (dui *WorkspaceDetailsUI) open() {
@@ -430,7 +439,7 @@ func (dui *WorkspaceDetailsUI) filterEntityDataList(query string) {
 	q := strings.ToLower(query)
 	for _, c := range dui.entityDataList.Children[1:] {
 		name := strings.ToLower(c.InnerLabel().Text())
-		if q == "" || strings.Contains(name, q) {
+		if q == "" || strings.Contains(name, q) || strings.Contains(strings.ToLower(c.Attribute("data-component-id")), q) {
 			c.UI.Show()
 		} else {
 			c.UI.Hide()
@@ -441,7 +450,7 @@ func (dui *WorkspaceDetailsUI) filterEntityDataList(query string) {
 
 func (dui *WorkspaceDetailsUI) addEntityData(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.addEntityData").End()
-	dui.addEntityDataBykey(e.InnerLabel().Text())
+	dui.addEntityDataBykey(e.Attribute("data-component-id"))
 }
 
 func (dui *WorkspaceDetailsUI) addEntityDataBykey(key string) (*entity_data_binding.EntityDataEntry, bool) {
@@ -475,6 +484,10 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 	cpy := dui.doc.DuplicateElementWithoutApplyStyles(tpl)
 	header, rows := cpy.Children[0], cpy.Children[1]
 	title := g.Name
+	if g.BoundData != nil {
+		title = componentTitle(g.Name, g.Gen)
+		header.SetAttribute("title", g.Gen.RegisterKey)
+	}
 	if g.BoundData != nil && len(g.UnresolvedFields) > 0 {
 		title += " (unresolved fields)"
 	}
@@ -1620,41 +1633,69 @@ func (dui *WorkspaceDetailsUI) removeEntityData(e *document.Element) {
 	h.Redo()
 }
 
+func componentTitle(name string, g codegen.GeneratedType) string {
+	if g.Lua != nil {
+		return name + " (Lua)"
+	}
+	if strings.HasPrefix(g.PkgPath, "kaijuengine.com/engine_entity_data/") {
+		return name
+	}
+	return name + " (Go)"
+}
+
+type componentChoice struct {
+	id, label string
+}
+
+// The display name can change without changing the attachment key. Use
+// package or source paths to distinguish scripts with the same display name.
+func componentChoices(all []codegen.GeneratedType) []componentChoice {
+	choices := make([]componentChoice, len(all))
+	counts := make(map[string]int, len(all))
+	for i, g := range all {
+		name := g.Name
+		if g.Lua != nil {
+			if schema, err := g.ComponentSchema(); err == nil {
+				name = schema.Name
+			}
+		}
+		label := componentTitle(name, g)
+		counts[label]++
+		choices[i] = componentChoice{id: g.RegisterKey, label: label}
+	}
+	for i, g := range all {
+		if counts[choices[i].label] > 1 {
+			path := g.PkgPath
+			if g.Lua != nil {
+				path = g.Lua.Path
+			}
+			choices[i].label += "  ·  " + path
+		}
+	}
+	slices.SortFunc(choices, func(a, b componentChoice) int {
+		return strings.Compare(a.label, b.label)
+	})
+	return choices
+}
+
 func (dui *WorkspaceDetailsUI) reloadDataList(all []codegen.GeneratedType) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.reloadDataList").End()
-	missing := []int{}
-	removed := []*document.Element{}
-	w := dui.workspace.Value()
-	for _, c := range dui.entityDataList.Children[1:] {
-		found := false
-		for i := 0; i < len(all) && !found; i++ {
-			found = all[i].RegisterKey == c.InnerLabel().Text()
-		}
-		if !found {
-			removed = append(removed, c)
-		}
+	choices := componentChoices(all)
+	list := dui.entityDataList
+	for len(list.Children) > len(choices)+1 {
+		dui.doc.RemoveElementWithoutApplyStyles(list.Children[len(list.Children)-1])
 	}
-	for i := range all {
-		found := false
-		for j := 1; j < len(dui.entityDataList.Children) && !found; j++ {
-			c := dui.entityDataList.Children[j]
-			found = all[i].RegisterKey == c.InnerLabel().Text()
-		}
-		if !found {
-			missing = append(missing, i)
-		}
+	if missing := len(choices) + 1 - len(list.Children); missing > 0 {
+		dui.doc.DuplicateElementRepeat(dui.entityDataListTemplate, missing)
 	}
-	for i := len(removed) - 1; i >= 0; i-- {
-		dui.doc.RemoveElementWithoutApplyStyles(removed[i])
+	for i, choice := range choices {
+		row := list.Children[i+1]
+		row.SetAttribute("data-component-id", choice.id)
+		row.SetAttribute("title", choice.id)
+		row.InnerLabel().SetText(choice.label)
 	}
-	if len(missing) > 0 {
-		w.Host.RunOnMainThread(func() {
-			cpys := dui.doc.DuplicateElementRepeat(dui.entityDataListTemplate, len(missing))
-			for i := range missing {
-				a := &all[missing[i]]
-				cpys[i].InnerLabel().SetText(a.RegisterKey)
-			}
-		})
+	if dui.entityDataSelectorOverlay.UI.IsActive() {
+		dui.filterEntityDataList(dui.entityDataSearch.UI.ToInput().Text())
 	}
 }
 

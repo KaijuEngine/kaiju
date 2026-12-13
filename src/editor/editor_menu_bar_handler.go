@@ -76,7 +76,7 @@ func (ed *Editor) requestBuild(mode project.GameBuildMode, play, currentStage bo
 // func (ed *Editor) OpenVSCodeProject() {
 func (ed *Editor) OpenCodeEditor() {
 	defer tracing.NewRegion("Editor.OpenCodeEditor").End()
-	ed.openCodeEditor(ed.project.FileSystem().FullPath(""))
+	ed.OpenCodeEditorAt(ed.project.FileSystem().FullPath(""))
 }
 
 func (ed *Editor) CreateNewStage() {
@@ -201,7 +201,7 @@ func (ed *Editor) ConnectSelectedAsHingeChain() {
 
 func (ed *Editor) CreatePluginProject(path string) {
 	if err := editor_plugin.CreatePluginProject(path); err == nil {
-		ed.openCodeEditor(path)
+		ed.OpenCodeEditorAt(path)
 	}
 }
 
@@ -311,8 +311,8 @@ func (ed *Editor) saveNewStage(name string) {
 	}
 }
 
-func (ed *Editor) openCodeEditor(path string) {
-	defer tracing.NewRegion("Editor.openCodeEditor").End()
+func (ed *Editor) OpenCodeEditorAt(path string) {
+	defer tracing.NewRegion("Editor.OpenCodeEditorAt").End()
 	// TODO:  If this is a file path, the space split won't be enough
 	fullArgs := strings.Fields(ed.settings.CodeEditor)
 	if len(fullArgs) == 0 {

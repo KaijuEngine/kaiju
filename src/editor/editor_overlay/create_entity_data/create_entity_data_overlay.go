@@ -7,14 +7,7 @@
 package create_entity_data
 
 import (
-	"fmt"
 	"log/slog"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
-	"text/template"
-	"unicode"
 
 	"kaijuengine.com/editor/editor_overlay/file_browser"
 	"kaijuengine.com/editor/project/project_file_system"
@@ -22,7 +15,6 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
@@ -32,33 +24,31 @@ type CreateEntityDataOverlay struct {
 	uiMan     ui.Manager
 	config    Config
 	nameInput *document.Element
+	language  string
 	folder    *document.Element
 	errorElm  *document.Element
 }
 
 type Config struct {
-	OnCreate func()
+	OnCreate func(path string)
 	OnCancel func()
-}
-
-type FileTemplateData struct {
-	FolderName string
-	StructName string
 }
 
 func Show(host *engine.Host, fs *project_file_system.FileSystem, config Config) (*CreateEntityDataOverlay, error) {
 	defer tracing.NewRegion("create_entity_data.Show").End()
 	c := &CreateEntityDataOverlay{
-		fs:     fs,
-		config: config,
+		fs:       fs,
+		config:   config,
+		language: "go",
 	}
 	c.uiMan.Init(host)
 	var err error
 	c.doc, err = markup.DocumentFromHTMLAsset(&c.uiMan, "editor/ui/overlay/create_entity_data.go.html",
 		c.config, map[string]func(*document.Element){
-			"browse":  c.browse,
-			"confirm": c.confirm,
-			"cancel":  c.cancel,
+			"browse":         c.browse,
+			"confirm":        c.confirm,
+			"cancel":         c.cancel,
+			"chooseLanguage": c.chooseLanguage,
 		})
 	if err != nil {
 		return c, err
@@ -67,6 +57,10 @@ func Show(host *engine.Host, fs *project_file_system.FileSystem, config Config) 
 	c.folder, _ = c.doc.GetElementById("folder")
 	c.errorElm, _ = c.doc.GetElementById("error")
 	c.errorElm.UI.Hide()
+	// Changing language, browsing, and cancelling all blur the active input.
+	c.nameInput.UI.ToInput().SetSubmitOnBlur(false)
+	c.folder.UI.ToInput().SetSubmitOnBlur(false)
+	c.nameInput.UI.ToInput().Focus()
 	return c, err
 }
 
@@ -78,8 +72,8 @@ func (c *CreateEntityDataOverlay) Close() {
 func (c *CreateEntityDataOverlay) browse(e *document.Element) {
 	c.uiMan.DisableUpdate()
 	file_browser.Show(c.uiMan.Host, file_browser.Config{
-		Title:        "Target folder for entity data",
-		StartingPath: c.fs.FullPath("src"),
+		Title:        "Choose a component folder under src",
+		StartingPath: c.fs.FullPath(project_file_system.ProjectCodeFolder),
 		OnConfirm: func(paths []string) {
 			c.folder.UI.ToInput().SetText(paths[0])
 			c.uiMan.EnableUpdate()
@@ -89,69 +83,34 @@ func (c *CreateEntityDataOverlay) browse(e *document.Element) {
 	})
 }
 
+func (c *CreateEntityDataOverlay) chooseLanguage(e *document.Element) {
+	c.language = e.Attribute("data-language")
+	for _, lang := range []string{"go", "lua"} {
+		button, _ := c.doc.GetElementById(lang)
+		classes := []string{"language"}
+		if lang == c.language {
+			classes = append(classes, "active")
+		}
+		c.doc.SetElementClasses(button, classes...)
+	}
+	c.errorElm.UI.Hide()
+	c.nameInput.UI.ToInput().Focus()
+}
+
 func (c *CreateEntityDataOverlay) confirm(e *document.Element) {
 	defer tracing.NewRegion("CreateEntityDataOverlay.confirm").End()
-	name := strings.TrimSpace(c.nameInput.UI.ToInput().Text())
-	folder := c.folder.UI.ToInput().Text()
-	nameRunes := []rune(name)
-	errMsg := ""
-	if name == "" {
-		errMsg = "Struct name is required"
-	} else if !unicode.IsLetter(nameRunes[0]) {
-		errMsg = "Struct name must start with an upper case letter"
-	} else if !unicode.IsUpper(nameRunes[0]) {
-		errMsg = "Struct name must start with an upper case letter (exported)"
-	}
-	if errMsg != "" {
-		c.writeError(errMsg, nil)
-		return
-	}
-	tplData := FileTemplateData{
-		FolderName: filepath.Base(folder),
-		StructName: name,
-	}
-	data, err := c.fs.ReadEngineFile(filepath.Join(project_file_system.ProjectFileTemplates,
-		"entity_data_file_template.go.txt"))
+	path, err := createComponent(c.fs, c.language,
+		c.nameInput.UI.ToInput().Text(), c.folder.UI.ToInput().Text())
 	if err != nil {
-		c.writeError("failed to read "+project_file_system.ProjectFileTemplates+"/entity_data_file_template.go.txt", err)
-		return
-	}
-	t, err := template.New("EntityData").Parse(string(data))
-	if err != nil {
-		c.writeError("failed to parse "+project_file_system.ProjectFileTemplates+"/entity_data_file_template.go.txt", err)
-		return
-	}
-	sb := strings.Builder{}
-	if err = t.Execute(&sb, tplData); err != nil {
-		c.writeError("failed to execute "+project_file_system.ProjectFileTemplates+"/entity_data_file_template.go.txt", err)
-		return
-	}
-	outPath := filepath.Join(folder, klib.ToSnakeCase(name)+".go")
-	if _, err := os.Stat(outPath); err == nil {
-		c.writeError(fmt.Sprintf("the output file path '%s' already exists", outPath), nil)
-		return
-	}
-	if err = os.WriteFile(outPath, []byte(sb.String()), os.ModePerm); err != nil {
-		c.writeError(fmt.Sprintf("failed to write the entity data file: %s", outPath), err)
+		slog.Error("failed to create gameplay component", "error", err)
+		c.errorElm.InnerLabel().SetText(err.Error())
+		c.errorElm.UI.Show()
 		return
 	}
 	c.Close()
-	if c.config.OnCreate == nil {
-		slog.Error("the input prompt didn't have a OnConfirm set, nothing to do")
-		return
+	if c.config.OnCreate != nil {
+		c.config.OnCreate(path)
 	}
-	c.config.OnCreate()
-	exec.Command("code", c.fs.FullPath(""), outPath).Run()
-}
-
-func (c *CreateEntityDataOverlay) writeError(msg string, err error) {
-	if err != nil {
-		slog.Error(msg, "error", err)
-	} else {
-		slog.Error(msg)
-	}
-	c.errorElm.InnerLabel().SetText(msg)
-	c.errorElm.UI.Show()
 }
 
 func (c *CreateEntityDataOverlay) cancel(e *document.Element) {

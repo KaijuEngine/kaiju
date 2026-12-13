@@ -1,5 +1,12 @@
 # Gameplay components
 
+Choose **Create → Gameplay component...**, pick Go or Lua, enter a name
+such as `Spinner` and keep the default `src/gameplay` folder. Kaiju writes
+a unique ID into the new source file. Commit that file with the project.
+Select an entity in Stage, choose **Add component**, and search by name,
+language or ID. Edit the fields in the inspector and press Play. Rebuild
+through Kaiju after changing either language's source.
+
 Kaiju discovers exported, non-generic Go structs and generates a typed loop
 for each update phase they implement. Use pointer receivers for mutable state.
 
@@ -30,11 +37,90 @@ func (s *Spinner) Update(ctx engine.Context, dt matrix.Float) {
 ```
 
 The inspector exposes exported fields. Private state stays out of saved stages.
-The optional marker gives the component a stable ID. Without it Kaiju uses
+The marker gives the component a stable ID. Without it Kaiju uses
 the last segment of the package path and the type name. The optional `field`
 tag sets the authored field key. Preserve these keys when renaming Go
 declarations. Assigning a new key does not migrate existing content. Keep
 the underlying POD names unique too. Release archives use the current layout.
+
+## Migrate saved data
+
+For an existing component, pin its **existing** registration key before
+renaming the package or type. For example, use `//kaiju:component gameplay.Spinner`
+if the stage already uses `gameplay.Spinner`. Copy the old saved field name into
+a `field` tag before renaming a Go field. For a name that already changed,
+`formerly:"Velocity,Rate"` accepts either historical key. Collisions leave
+the original binding unresolved.
+
+For more involved changes, keep the ID and declare one step for each
+version. Here an old `Speed` string becomes a numeric `speed` and existing
+entities get a different initial value for `enabled` than new attachments.
+
+```go
+//kaiju:component gameplay.Spinner
+//kaiju:version 2
+//kaiju:migrate {"from":1,"rename":{"Speed":"speed"},"convert":{"speed":"float"},"defaults":{"enabled":false}}
+type Spinner struct {
+    Speed   matrix.Float `field:"speed" default:"90"`
+    Enabled bool         `field:"enabled" default:"true"`
+}
+```
+
+Unversioned stage bindings start at version 1. Each step renames keys
+simultaneously, converts selected scalars (`int`, `uint`, `float`, `bool` or
+`string`), then fills missing keys. Existing zero and false values survive.
+Use `{"from":2}` for a compatible step from 2 to 3. Field aliases apply
+after the steps. Keep migration history in source. The next editor save
+records the current keys and version. Failed migrations and newer bindings
+retain their original data in the editor and block release packaging.
+Rebuild release archives from authored stages after changing a layout.
+
+## Author a Lua component
+
+Save a literal return table in a `*.component.lua` file under `src`. Kaiju
+compiles the declaration for discovery without executing it. Put logic in
+inline callbacks. The build embeds the validated script and generates its
+typed storage and lifecycle hooks. No Go wrapper file needs to be authored.
+
+```lua
+return {
+    id = "gameplay.Spinner",
+    name = "Spinner",
+    version = 2,
+    migrations = {
+        {from=1, rename={Speed="speed"}, convert={speed="float"}, defaults={enabled=false}},
+    },
+    fields = {
+        speed = {type="float", default=90, min=-360, max=360},
+        enabled = {type="bool", default=true},
+    },
+    update = function(self, dt)
+        if self.enabled then self.entity:rotate(0, self.speed * dt, 0) end
+    end,
+}
+```
+
+This can replace the Go component above. Keep only one implementation of
+an ID in the build. Keeping the ID, schema version, migration history and
+field keys lets existing stages move between languages. Lua table keys
+are the saved names. Use `formerly={"Velocity","Rate"}` for field aliases.
+
+The optional callbacks are `start(self)`, `update(self, dt)`,
+`fixedUpdate(self, dt)`, `lateUpdate(self, dt)` and `destroy(self)`. Each
+attachment gets its own environment and `self` table initialized from
+authored values. Changes to `self` during play stay in that instance.
+An error disables the failing callback and logs a traceback. A failed
+start stops the instance. One Lua VM serves each host.
+
+Lua fields support numbers (`float`, `int`, `uint`), `bool`, `string`, `vec2`,
+`vec3`, `vec4`, `color`, `entity` and `content`. Give content fields a
+`contentType` such as `"Texture"`. Vectors and colors are one-based arrays.
+Use signed 64-bit integer range for Lua. References arrive as ID strings.
+`self.entity` is reserved for the owner. Use `self.entity:find(self.target)`
+to resolve an entity ID, checking for `nil`. Entity handles expose `id()`,
+`name()`, `position()`, `rotation()` and `scale()`. Transform getters return
+three numbers. Use `setPosition`, `setRotation`, `setScale`, `translate` or
+`rotate` with three numbers. Angles are in degrees.
 
 ## Choose the lifetime
 
@@ -123,7 +209,7 @@ Use this on a windowless test host for simulation-only gameplay.
 `AdvanceSimulation` skips window input, UI, frame callbacks and rendering.
 The normal host loop already advances simulation.
 
-## Lua callbacks
+## Manually binding an existing Lua VM
 
 Use a loaded `plugins.LuaVM` and bind only globals defined by the script.
 

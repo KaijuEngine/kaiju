@@ -10,6 +10,10 @@ a method of easily binding arbitrary data for your game code.
 
 ## Creating a component
 
+Use **Create → Gameplay component...** for either Go or Lua. The editor
+generates a stable ID in the file. See [gameplay components](../../engine/gameplay_components.md)
+for lifecycle methods, Lua declarations and migration examples.
+
 Declare an exported struct in your game's `src` module and give it an
 `Init(*engine.Entity, *engine.Host)` method. Kaiju discovers it automatically.
 For example, save the following in `src/gameplay/spinner.go`.
@@ -62,7 +66,7 @@ func init() {
 
 Use a single unconditional call per type. Kaiju recognizes direct calls
 through import aliases. Indirect calls through helper functions or function
-variables can cause duplicate registrations. Component IDs use the final
+variables can cause duplicate registrations. Unmarked Go component IDs use the final
 import path element and the type name, such as `gameplay.Spinner`. Components
 in the game entry package use `main`. Duplicate IDs produce an error.
 
@@ -125,8 +129,7 @@ type SomeEntityDataModule struct {
 
 ## Component schemas
 
-Kaiju derives a schema from each discovered component. Keep declaring your
-data in Go. There is no additional project file to maintain.
+Kaiju derives a schema from each Go or Lua component declaration.
 
 From [Lua or MCP](../../engine/automation.md#inspect-component-schemas), use
 `components.list` to find an ID and `components.describe` to inspect its fields.
@@ -150,9 +153,10 @@ one has invalid tags. The `Spinner` example above produces this schema.
 }
 ```
 
-The ID is the existing stage registration key. Version 1 uses the saved
-field names as keys. Renaming a registered type or field still requires
-migrating existing content. Fields appear in declaration order. The Go
+The ID is the existing stage registration key. Keep it and the authored
+field keys stable through refactors. See [migrating saved data](../../engine/gameplay_components.md#migrate-saved-data)
+when changing keys or types. Go fields appear in declaration order and Lua
+fields in key order. The Go
 adapter includes exported direct fields and omits private and promoted fields.
 
 The portable types are `int`, `uint`, `float`, `bool`, `string`, `vec2`,

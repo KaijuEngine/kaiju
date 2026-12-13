@@ -314,17 +314,18 @@ func (b *MenuBar) clickCreateEntityData(*document.Element) {
 	defer tracing.NewRegion("MenuBar.clickCreateEntityData").End()
 	b.hidePopups()
 	b.handler.BlurInterface()
-	create_entity_data.Show(b.uiMan.Host, b.handler.ProjectFileSystem(), create_entity_data.Config{
-		OnCreate: func() {
-			// TODO:  Rather than doing a broad ReadSourceCode, just do a
-			// targeted import of the specific file. Would need to return it
-			// in the callback.
-			// goroutine
+	_, err := create_entity_data.Show(b.uiMan.Host, b.handler.ProjectFileSystem(), create_entity_data.Config{
+		OnCreate: func(path string) {
 			go b.handler.Project().ReadSourceCode()
 			b.handler.FocusInterface()
+			b.handler.OpenCodeEditorAt(path)
 		},
 		OnCancel: b.handler.FocusInterface,
 	})
+	if err != nil {
+		b.handler.FocusInterface()
+		slog.Error("failed to open gameplay component dialog", "error", err)
+	}
 }
 
 func (b *MenuBar) clickCreateHtmlUi(*document.Element) {

@@ -2,8 +2,11 @@ package {{.FolderName}}
 
 import "kaijuengine.com/engine"
 
+//kaiju:component {{.ComponentID}}
 type {{.StructName}} struct {
 	// Export editable fields. Keep runtime state private.
+	// Keep field keys stable when renaming Go fields, e.g.
+	// Speed matrix.Float `field:"speed" default:"90"`
 }
 
 func (d *{{.StructName}}) Start(ctx engine.Context) {

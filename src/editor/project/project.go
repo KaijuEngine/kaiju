@@ -607,9 +607,8 @@ func monitorGame(cmd *exec.Cmd, stderr io.Reader) {
 
 func (p *Project) ReadSourceCode() {
 	defer tracing.NewRegion("Project.ReadSourceCode").End()
-	if !p.readCodeMu.TryLock() {
-		return
-	}
+	// A creation request during a focus scan must include the new script.
+	p.readCodeMu.Lock()
 	defer p.readCodeMu.Unlock()
 	slog.Info("reading through project code to find bindable data")
 	p.buildMu.Lock()

@@ -49,7 +49,7 @@ Located on the left side, the Hierarchy Panel displays all entities in your scen
 The Details Panel, positioned on the right side, shows properties of the currently selected entity or entities. It provides:
 
 - **Transform Controls**: Position, rotation, and scale inputs
-- **Entity Data**: Custom properties and components
+- **Add component** attaches [Go or Lua gameplay](../engine/gameplay_components.md) and built-in components.
 - **Shader Parameters**: Material and shader settings
 - **Content References**: Links to assets and resources
 
