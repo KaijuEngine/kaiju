@@ -1,0 +1,62 @@
+#version 450
+// One workgroup per placement. See geometry_compute.go for the word layout.
+layout(local_size_x=64) in;
+layout(set=0,binding=0,std430) buffer Geometry { uint words[]; };
+layout(push_constant) uniform Dispatch { uint job; };
+
+void main() {
+    uint header = words[job + gl_WorkGroupID.x];
+    uint groups = words[header];
+    uint instance = words[header+1];
+    uint table = header+2;
+    uint lane = gl_LocalInvocationIndex;
+
+    // Groups are in child-first order. Refining a shared group requires
+    // every parent, even when some of them are currently nonresident.
+    if (lane == 0) {
+        for (uint n=groups; n>0; n--) {
+            uint g = table + (n-1)*8;
+            bool ready = words[g+1]!=0;
+            uint parents = words[g+2];
+            for (uint i=0; ready && i<words[g+3]; i++) {
+                uint p = words[parents+i];
+                ready = p!=0xffffffffu && words[p]!=0;
+            }
+            words[g] = ready ? 1 : 0;
+        }
+    }
+    memoryBarrierBuffer();
+    barrier();
+    for (uint n=lane; n<groups; n+=64) {
+        uint g = table + n*8;
+        uint clusters = words[g+4];
+        uint count = words[g+5];
+        uint first = words[g+6];
+        uint outAt = words[g+7];
+        uint end = outAt + ((count+1)/2)*5;
+        if (words[g]!=0) {
+            uint run = 0;
+            for (uint j=0; j<=count; j++) {
+                uint size = 0;
+                bool take = false;
+                if (j<count) {
+                    uint finer = words[clusters+j*2];
+                    size = words[clusters+j*2+1];
+                    take = finer==0xffffffffu || words[finer]==0;
+                }
+                if (take) {
+                    run+=size;
+                } else if (run!=0) {
+                    words[outAt++] = run;
+                    words[outAt++] = 1;
+                    words[outAt++] = first-run;
+                    words[outAt++] = 0;
+                    words[outAt++] = instance;
+                    run=0;
+                }
+                first+=size;
+            }
+        }
+        while (outAt<end) words[outAt++]=0;
+    }
+}

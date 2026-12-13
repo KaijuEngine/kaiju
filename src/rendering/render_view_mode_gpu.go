@@ -87,3 +87,28 @@ func applyRenderViewPipelineOverride(pipeline ShaderPipelineDataCompiled, overri
 	}
 	return pipeline
 }
+
+// Keep the original vertex program, descriptors and instance stride. Only
+// the fragment stage is replaced, so debug colors never mutate materials.
+func (g *GPUDevice) geometryDebugShader(base *Shader) *Shader {
+	const key = "virtual_geometry.frag.spv"
+	if base.pipelineInfo == nil || base.pipelineInfo.PushConstant.Size != 0 || g.Painter.caches == nil {
+		return nil
+	}
+	if shader := base.SubShader(key); shader != nil && shader.RenderId.IsValid() {
+		return shader
+	}
+	data := base.data
+	data.Name += ".geometry"
+	data.Fragment = key
+	pipeline := *base.pipelineInfo
+	pipeline.PushConstant = ShaderPipelinePushConstantCompiled{Size: 16, StageFlags: gpu_enums.ShaderStageFragmentBit}
+	shader := NewShader(data)
+	shader.pipelineInfo = &pipeline
+	shader.renderPass = base.renderPass
+	if err := g.CreateShader(shader, g.Painter.caches.AssetDatabase()); err != nil {
+		return nil
+	}
+	base.subShaders[key] = shader
+	return shader
+}

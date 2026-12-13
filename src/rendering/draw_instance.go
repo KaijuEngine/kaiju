@@ -295,8 +295,8 @@ type DrawInstanceViewState struct {
 	InstanceDriverData
 	rawData           InstanceCopyData
 	boundInstanceData []InstanceCopyData
-	lodBatches        []drawInstanceLodBatch
-	lodBuckets        []drawInstanceLodBucket
+	visible           []DrawInstance
+	geometry          geometryDrawState
 	visibleCount      int
 	frameData         DrawInstanceFrameData
 	lastInstanceCount uintptr
@@ -306,26 +306,10 @@ type DrawInstanceFrameData struct {
 	uiOrder      []UIPaintPlacement
 	raw          []byte
 	bound        [][]byte
-	lodBatches   []drawInstanceLodBatch
+	models       []matrix.Mat4
 	visibleCount int
 	ready        bool
 }
-
-type drawInstanceLodBatch struct {
-	Mesh          *Mesh
-	FirstInstance uint32
-	InstanceCount uint32
-}
-
-type drawInstanceLodBucket struct {
-	mesh      *Mesh
-	instances []DrawInstance
-}
-
-// meshLodFirstTransitionRadii is the camera distance, measured in the
-// instance's largest world-space AABB radius, at which LOD 1 becomes active.
-// Each subsequent LOD transition doubles this distance.
-const meshLodFirstTransitionRadii matrix.Float = 10
 
 func NewDrawInstanceViewState(dataSize int) DrawInstanceViewState {
 	return DrawInstanceViewState{
@@ -477,69 +461,10 @@ func (d *DrawInstanceGroup) updateBoundData(state *DrawInstanceViewState, index,
 	}
 }
 
-func (s *DrawInstanceViewState) resetLodBuckets() {
-	for i := range s.lodBuckets {
-		clear(s.lodBuckets[i].instances)
-		s.lodBuckets[i].instances = s.lodBuckets[i].instances[:0]
-	}
-}
-
-func (s *DrawInstanceViewState) addLodInstance(mesh *Mesh, instance DrawInstance) {
-	for i := range s.lodBuckets {
-		if s.lodBuckets[i].mesh == mesh {
-			s.lodBuckets[i].instances = append(s.lodBuckets[i].instances, instance)
-			return
-		}
-	}
-	s.lodBuckets = append(s.lodBuckets, drawInstanceLodBucket{
-		mesh:      mesh,
-		instances: []DrawInstance{instance},
-	})
-}
-
-type meshLodCamera interface {
-	Position() matrix.Vec3
-}
-
-type orthographicMeshLodCamera interface {
-	IsOrthographic() bool
-}
-
-func selectMeshLod(mesh *Mesh, bounds geometry.AABB, camera any) *Mesh {
-	if mesh == nil || !mesh.lods.IsValid() || len(mesh.lods.Levels) < 2 {
-		return mesh
-	}
-	positioner, ok := camera.(meshLodCamera)
-	if !ok {
-		return mesh
-	}
-	if orthographic, ok := camera.(orthographicMeshLodCamera); ok && orthographic.IsOrthographic() {
-		return mesh
-	}
-	radius := max(bounds.Extent.X(), bounds.Extent.Y(), bounds.Extent.Z())
-	if radius <= matrix.Tiny {
-		return mesh
-	}
-	normalizedDistance := positioner.Position().Distance(bounds.Center) / radius
-	level := 0
-	transition := meshLodFirstTransitionRadii
-	for next := 1; next < len(mesh.lods.Levels); next++ {
-		if normalizedDistance < transition {
-			break
-		}
-		level = next
-		transition *= 2
-	}
-	selected := mesh.lods.Levels[level].Mesh
-	if selected == nil {
-		return mesh
-	}
-	return selected
-}
-
 func (d *DrawInstanceGroup) collectVisibleInstancesForView(state *DrawInstanceViewState,
-	view *RenderView, viewCuller ViewCuller, camera any, lights LightsForRender) {
-	state.resetLodBuckets()
+	view *RenderView, viewCuller ViewCuller, lights LightsForRender) {
+	clear(state.visible)
+	state.visible = state.visible[:0]
 	isolated := view != nil && view.Options().UIIsolation
 	count := len(d.Instances)
 	for i := 0; i < count; i++ {
@@ -564,11 +489,7 @@ func (d *DrawInstanceGroup) collectVisibleInstancesForView(state *DrawInstanceVi
 			continue
 		}
 		instance.SelectLights(lights)
-		mesh := d.Mesh
-		if d.EffectiveLayer() != RenderLayerUI {
-			mesh = selectMeshLod(d.Mesh, instanceBase.renderBounds(), camera)
-		}
-		state.addLodInstance(mesh, instance)
+		state.visible = append(state.visible, instance)
 	}
 	if count < len(d.Instances) {
 		d.rawData.length = count * (d.instanceSize + d.rawData.padding)
@@ -591,72 +512,56 @@ func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, ligh
 	base := state.rawData.byteMapping[frame]
 	offset := uintptr(0)
 	state.visibleCount = 0
-	state.lodBatches = state.lodBatches[:0]
+	state.geometry.models = state.geometry.models[:0]
 	instanceIndex := 0
 	viewCuller := renderViewCuller(view, d.viewCuller)
 	if d.EffectiveLayer() == RenderLayerUI {
 		viewCuller = d.viewCuller
 	}
-	var camera any
-	if view != nil {
-		camera = view.Camera()
-	}
-	d.collectVisibleInstancesForView(state, view, viewCuller, camera, lights)
-	for i := range state.lodBuckets {
-		bucket := &state.lodBuckets[i]
-		if len(bucket.instances) == 0 {
-			continue
-		}
-		batch := drawInstanceLodBatch{
-			Mesh:          bucket.mesh,
-			FirstInstance: uint32(instanceIndex),
-		}
-		for j := range bucket.instances {
-			instance := bucket.instances[j]
-			instanceBase := instance.Base()
-			if state.generatedSets && len(state.boundInstanceData) > 0 {
-				for binding := range state.boundInstanceData {
-					d.updateBoundData(state, instanceIndex, binding, instance, frame)
-				}
+	d.collectVisibleInstancesForView(state, view, viewCuller, lights)
+	for _, instance := range state.visible {
+		instanceBase := instance.Base()
+		if state.generatedSets && len(state.boundInstanceData) > 0 {
+			for binding := range state.boundInstanceData {
+				d.updateBoundData(state, instanceIndex, binding, instance, frame)
 			}
-			if drawDiag {
-				// Guard against writing past the mapped instance buffer. The buffer
-				// was allocated for state.lastInstanceCount instances of
-				// state.instanceBuffer.size bytes each; base is its frame mapping. A
-				// nil base or an offset past capacity means the buffer geometry
-				// disagrees with what we're about to write (e.g. a shader whose
-				// reflected instance stride is smaller than the instance data) — skip
-				// this write rather than fault. Use continue (NOT break) so the loop
-				// keeps scanning and the destroyed-instance compaction above still
-				// runs for the remaining instances; breaking here orphaned destroyed
-				// instances, leaking them into the group every frame.
-				// capBytes is only known when the buffer was sized via resizeBuffers
-				// (size>0); guard the overrun check on it so manually-mapped buffers
-				// (e.g. tests) aren't falsely skipped. A nil base always skips.
-				capBytes := state.instanceBuffer.size * uintptr(state.lastInstanceCount)
-				if base == nil || (capBytes > 0 && offset+uintptr(d.instanceSize) > capBytes) {
-					if drawDiagCount.Add(1)%120 == 1 {
-						slog.Warn("DrawInstanceGroup.UpdateDataForView: skipping out-of-bounds instance write (shader/instance stride mismatch?)",
-							"frame", frame, "baseNil", base == nil,
-							"offset", uint64(offset), "instanceSize", d.instanceSize,
-							"padding", state.rawData.padding, "stride", d.instanceSize+state.rawData.padding,
-							"capBytes", uint64(capBytes), "iSize", uint64(state.instanceBuffer.size),
-							"lastInstanceCount", state.lastInstanceCount,
-							"writtenSoFar", instanceIndex, "instances", len(d.Instances),
-							"layer", int(d.EffectiveLayer()), "hasView", view != nil)
-					}
-					continue
-				}
-			}
-			to := unsafe.Pointer(uintptr(base) + offset)
-			klib.Memcpy(to, instanceBase.DataPointer(), uint64(d.instanceSize))
-			offset += uintptr(d.instanceSize + state.rawData.padding)
-			state.visibleCount++
-			instanceIndex++
-			batch.InstanceCount++
 		}
-		if batch.InstanceCount > 0 {
-			state.lodBatches = append(state.lodBatches, batch)
+		if drawDiag {
+			// Guard against writing past the mapped instance buffer. The buffer
+			// was allocated for state.lastInstanceCount instances of
+			// state.instanceBuffer.size bytes each; base is its frame mapping. A
+			// nil base or an offset past capacity means the buffer geometry
+			// disagrees with what we're about to write (e.g. a shader whose
+			// reflected instance stride is smaller than the instance data) — skip
+			// this write rather than fault. Use continue (NOT break) so the loop
+			// keeps scanning and the destroyed-instance compaction above still
+			// runs for the remaining instances; breaking here orphaned destroyed
+			// instances, leaking them into the group every frame.
+			// capBytes is only known when the buffer was sized via resizeBuffers
+			// (size>0); guard the overrun check on it so manually-mapped buffers
+			// (e.g. tests) aren't falsely skipped. A nil base always skips.
+			capBytes := state.instanceBuffer.size * uintptr(state.lastInstanceCount)
+			if base == nil || (capBytes > 0 && offset+uintptr(d.instanceSize) > capBytes) {
+				if drawDiagCount.Add(1)%120 == 1 {
+					slog.Warn("DrawInstanceGroup.UpdateDataForView: skipping out-of-bounds instance write (shader/instance stride mismatch?)",
+						"frame", frame, "baseNil", base == nil,
+						"offset", uint64(offset), "instanceSize", d.instanceSize,
+						"padding", state.rawData.padding, "stride", d.instanceSize+state.rawData.padding,
+						"capBytes", uint64(capBytes), "iSize", uint64(state.instanceBuffer.size),
+						"lastInstanceCount", state.lastInstanceCount,
+						"writtenSoFar", instanceIndex, "instances", len(d.Instances),
+						"layer", int(d.EffectiveLayer()), "hasView", view != nil)
+				}
+				continue
+			}
+		}
+		to := unsafe.Pointer(uintptr(base) + offset)
+		klib.Memcpy(to, instanceBase.DataPointer(), uint64(d.instanceSize))
+		offset += uintptr(d.instanceSize + state.rawData.padding)
+		state.visibleCount++
+		instanceIndex++
+		if d.Mesh.virtual != nil {
+			state.geometry.models = append(state.geometry.models, instanceBase.model)
 		}
 	}
 	d.visibleCount = state.visibleCount
@@ -678,7 +583,7 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 	}
 	state.frameData.raw = state.frameData.raw[:0]
 	state.frameData.uiOrder = state.frameData.uiOrder[:0]
-	state.frameData.lodBatches = state.frameData.lodBatches[:0]
+	state.frameData.models = state.frameData.models[:0]
 	if len(state.frameData.bound) < len(state.boundInstanceData) {
 		state.frameData.bound = make([][]byte, len(state.boundInstanceData))
 	}
@@ -694,34 +599,24 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 	if d.EffectiveLayer() == RenderLayerUI {
 		viewCuller = d.viewCuller
 	}
-	d.collectVisibleInstancesForView(state, view.Key(), viewCuller, view.Camera(), lights)
-	for i := range state.lodBuckets {
-		bucket := &state.lodBuckets[i]
-		if len(bucket.instances) == 0 {
-			continue
+	d.collectVisibleInstancesForView(state, view.Key(), viewCuller, lights)
+	for _, instance := range state.visible {
+		if ordered, ok := instance.(orderedUIInstance); ok {
+			state.frameData.uiOrder = append(state.frameData.uiOrder, ordered.UIPaintPlacement())
 		}
-		batch := drawInstanceLodBatch{
-			Mesh:          bucket.mesh,
-			FirstInstance: uint32(state.visibleCount),
-			InstanceCount: uint32(len(bucket.instances)),
-		}
-		for j := range bucket.instances {
-			instance := bucket.instances[j]
-			if ordered, ok := instance.(orderedUIInstance); ok {
-				state.frameData.uiOrder = append(state.frameData.uiOrder, ordered.UIPaintPlacement())
+		if len(state.boundInstanceData) > 0 {
+			for binding := range state.boundInstanceData {
+				d.captureBoundData(state, binding, instance)
 			}
-			if len(state.boundInstanceData) > 0 {
-				for binding := range state.boundInstanceData {
-					d.captureBoundData(state, binding, instance)
-				}
-			}
-			start := len(state.frameData.raw)
-			state.frameData.raw = append(state.frameData.raw, make([]byte, stride)...)
-			copyFromPointer(state.frameData.raw[start:start+d.instanceSize],
-				instance.Base().DataPointer(), d.instanceSize)
-			state.visibleCount++
 		}
-		state.frameData.lodBatches = append(state.frameData.lodBatches, batch)
+		start := len(state.frameData.raw)
+		state.frameData.raw = append(state.frameData.raw, make([]byte, stride)...)
+		copyFromPointer(state.frameData.raw[start:start+d.instanceSize],
+			instance.Base().DataPointer(), d.instanceSize)
+		state.visibleCount++
+		if d.Mesh.virtual != nil {
+			state.frameData.models = append(state.frameData.models, instance.Base().model)
+		}
 	}
 	d.visibleCount = state.visibleCount
 	state.frameData.visibleCount = state.visibleCount
@@ -794,7 +689,7 @@ func (d *DrawInstanceGroup) applyCapturedDataForView(device *GPUDevice, frame in
 		}
 	}
 	state.visibleCount = state.frameData.visibleCount
-	state.lodBatches = append(state.lodBatches[:0], state.frameData.lodBatches...)
+	state.geometry.models = append(state.geometry.models[:0], state.frameData.models...)
 	d.visibleCount = state.visibleCount
 	d.bindInstanceDriverData(state)
 	if len(d.Instances) == 0 {

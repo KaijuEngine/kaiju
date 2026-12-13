@@ -40,6 +40,7 @@ type RenderViewOptions struct {
 }
 
 type RenderView struct {
+	geometry  geometryViewState
 	options   RenderViewOptions
 	order     uint64
 	enabled   bool

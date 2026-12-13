@@ -329,21 +329,35 @@ func SetupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityD
 	meshId := se.Mesh
 	materialId := se.Material
 	textureIds := se.Textures
-	var km kaiju_mesh.KaijuMesh
 	var err error
-	var builtIn bool
-	meshRef := kaiju_mesh.ParseMeshRef(meshId)
-	if meshRef.Key == "" {
-		km.Verts, km.Indexes, builtIn = rendering.BuiltInMeshData(meshId)
+	mesh, cached := host.MeshCache().FindMesh(meshId)
+	if !cached {
+		mesh, err = host.MeshCache().ArchivedGeometry(meshId, func() ([]rendering.Vertex, []uint32, error) {
+			source, err := kaiju_mesh.ReadMesh(meshId, host)
+			return source.Verts, source.Indexes, err
+		})
+		if err != nil {
+			slog.Warn("Could not load Virtualized Geometry, using mesh product", "mesh", meshId, "error", err)
+		}
+		cached = mesh != nil
+		err = nil
 	}
-	if !builtIn {
-		km, err = kaiju_mesh.ReadMesh(meshId, host)
+	if !cached {
+		var km kaiju_mesh.KaijuMesh
+		var builtIn bool
+		meshRef := kaiju_mesh.ParseMeshRef(meshId)
+		if meshRef.Key == "" {
+			km.Verts, km.Indexes, builtIn = rendering.BuiltInMeshData(meshId)
+		}
+		if !builtIn {
+			km, err = kaiju_mesh.ReadMesh(meshId, host)
+		}
+		if err != nil {
+			slog.Error("failed to deserialize the mesh data", "id", meshId, "error", err)
+			return nil, err
+		}
+		mesh = host.MeshCache().MeshWithGeometry(meshId, km.Verts, km.Indexes, km.VirtualizedGeometry)
 	}
-	if err != nil {
-		slog.Error("failed to deserialize the mesh data", "id", meshId, "error", err)
-		return nil, err
-	}
-	mesh := host.MeshCache().Mesh(meshId, km.Verts, km.Indexes)
 	var mat *rendering.Material
 	if materialId == "" {
 		slog.Warn("no material provided for SpawnMesh, will use fallback material")

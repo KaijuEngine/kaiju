@@ -21,6 +21,7 @@ import (
 )
 
 type GPUDevice struct {
+	geometry                   geometryPool
 	PhysicalDevice             GPUPhysicalDevice
 	LogicalDevice              GPULogicalDevice
 	Painter                    GPUPainter

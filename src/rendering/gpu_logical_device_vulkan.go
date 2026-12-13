@@ -45,6 +45,10 @@ func (g *GPULogicalDevice) setupImpl(inst *GPUApplicationInstance, physicalDevic
 		IndependentBlend:   vulkan_const.True,
 		//TextureCompressionASTC_LDR: vk.True,
 	}
+	if physicalDevice.Features.MultiDrawIndirect && physicalDevice.Features.DrawIndirectFirstInstance {
+		deviceFeatures.MultiDrawIndirect = vulkan_const.True
+		deviceFeatures.DrawIndirectFirstInstance = vulkan_const.True
+	}
 	if physicalDevice.Features.FillModeNonSolid {
 		deviceFeatures.FillModeNonSolid = vulkan_const.True
 	}

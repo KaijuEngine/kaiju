@@ -273,6 +273,9 @@ func TestStageViewportSyncDestroysHiddenViewportRenderViews(t *testing.T) {
 	if _, ok := host.RenderViews.View(StageViewportTop.renderName()); !ok {
 		t.Fatal("test setup did not create the hidden viewport render view")
 	}
+	top := view.ViewportRenderView(StageViewportTop)
+	top.SetGeometryView(rendering.GeometryClusters)
+	top.SetGeometryFrozen(true)
 
 	view.syncStageViewport()
 
@@ -287,6 +290,17 @@ func TestStageViewportSyncDestroysHiddenViewportRenderViews(t *testing.T) {
 	}
 	if view.stageViewports[1].target == nil {
 		t.Fatal("hidden viewport target should remain available for reuse")
+	}
+	// Splitting the view again must restore this pane's controls without
+	// affecting any other view, even when it references the same mesh.
+	view.ensureStageRenderTarget(&view.stageViewports[1])
+	top = view.ViewportRenderView(StageViewportTop)
+	if top == nil || top.GeometryView() != rendering.GeometryClusters || !top.GeometryFrozen() {
+		t.Fatal("the recreated viewport lost its geometry visualization")
+	}
+	perspective := view.ViewportRenderView(StageViewportPerspective)
+	if perspective.GeometryView() != rendering.GeometryShaded || perspective.GeometryFrozen() {
+		t.Fatal("geometry visualization leaked to another viewport")
 	}
 }
 

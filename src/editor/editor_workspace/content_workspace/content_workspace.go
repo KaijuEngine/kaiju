@@ -128,6 +128,7 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 			"clickTagHint":        w.clickTagHint,
 			"submitName":          w.submitName,
 			"clickReimport":       w.clickReimport,
+			"changeGeometry":      w.changeVirtualizedGeometry,
 			"entryMouseEnter":     w.tooltip.Enter,
 			"entryMouseMove":      w.tooltip.Move,
 			"entryMouseLeave":     w.tooltip.Leave,

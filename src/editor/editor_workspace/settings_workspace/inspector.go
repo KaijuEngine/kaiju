@@ -55,6 +55,13 @@ func projectGroups(p *project.Settings) []inspectorGroup {
 			{"EntryPointStage", "Entry point stage", "The stage to load when the game starts.", p.EntryPointStage, ""},
 			{"ArchiveEncryptionKey", "Archive encryption key", "Optional key used to encrypt the game archive.", p.ArchiveEncryptionKey, ""},
 		}},
+		{"virtualizedGeometry", "Virtualized Geometry", []inspectorField{
+			{"VirtualizedGeometry.Enabled", "Enabled by default", "Prepare supported static meshes automatically. Change individual assets in Content. Closing Settings rebuilds affected meshes.", p.VirtualizedGeometry.Enabled, ""},
+			{"VirtualizedGeometry.MinimumTriangles", "Minimum triangles", "Minimum triangle count for automatic processing. Explicitly enabled meshes can be smaller.", p.VirtualizedGeometry.MinimumTriangles, ""},
+			{"VirtualizedGeometry.PixelError", "Target screen error", "Lower values preserve more detail. Each viewport uses its own resolution and projection.", p.VirtualizedGeometry.PixelError, "px"},
+			{"VirtualizedGeometry.MemoryBudgetMiB", "Geometry memory budget", "Memory available for streamed detail across all views. Maximum 1024 MiB.", p.VirtualizedGeometry.MemoryBudgetMiB, "MiB"},
+			{"VirtualizedGeometry.UploadBudgetMiB", "Upload budget per frame", "Limits the amount of new geometry detail uploaded in a frame.", p.VirtualizedGeometry.UploadBudgetMiB, "MiB"},
+		}},
 		{"android", "Android", []inspectorField{
 			{"Android.RootProjectName", "Root project name", "The root project name used by the Android build.", p.Android.RootProjectName, ""},
 			{"Android.ApplicationId", "Application ID", "Unique Android package identifier, such as com.example.game.", p.Android.ApplicationId, ""},

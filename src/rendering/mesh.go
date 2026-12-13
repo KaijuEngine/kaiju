@@ -9,6 +9,7 @@ package rendering
 import (
 	"fmt"
 	"math"
+	"runtime"
 	"slices"
 
 	"kaijuengine.com/engine/geometry"
@@ -62,9 +63,9 @@ type Mesh struct {
 	pendingVerts   []Vertex
 	pendingIndexes []uint32
 	bounds         geometry.AABB
-	lods           MeshLod
+	virtual        *virtualMesh
 	dynamic        bool
-	isLod          bool
+	cleanup        runtime.Cleanup
 }
 
 func NewMesh(key string, verts []Vertex, indexes []uint32) *Mesh {
@@ -83,15 +84,6 @@ func NewMesh(key string, verts []Vertex, indexes []uint32) *Mesh {
 		m.bounds = geometry.AABBFromMinMax(low, high)
 	}
 	return m
-}
-
-func (m *Mesh) GenerateLODs(cache *MeshCache, g MeshLodGenerator) error {
-	if m.isLod || m.lods.IsValid() {
-		return nil
-	}
-	var err error
-	m.lods, err = g.GenerateLods(m, cache, m.pendingVerts, m.pendingIndexes, 5)
-	return err
 }
 
 func NewDynamicMesh(key string, verts []Vertex, indexes []uint32) *Mesh {

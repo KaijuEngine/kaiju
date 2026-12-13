@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"kaijuengine.com/editor/editor_workspace"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
@@ -13,12 +14,13 @@ import (
 )
 
 type folderSettingsDialog struct {
-	workspace *ContentWorkspace
-	dir       string
-	draft     db.FolderDefaults
-	manager   ui.Manager
-	doc       *document.Document
-	key       hid.KeyCallbackId
+	workspace       *ContentWorkspace
+	dir             string
+	draft           db.FolderDefaults
+	geometryChanged bool
+	manager         ui.Manager
+	doc             *document.Document
+	key             hid.KeyCallbackId
 }
 
 func (w *ContentWorkspace) folderSettings(*document.Element) {
@@ -36,11 +38,12 @@ func (w *ContentWorkspace) folderSettings(*document.Element) {
 	d.manager.Init(w.Host)
 	d.doc, err = markup.DocumentFromHTMLAsset(&d.manager, "editor/ui/overlay/folder_settings.go.html",
 		struct{ Path string }{dir}, map[string]func(*document.Element){
-			"selectFilter": d.selectFilter,
-			"addTag":       d.addTag,
-			"removeTag":    d.removeTag,
-			"save":         d.save,
-			"cancel":       d.close,
+			"selectFilter":   d.selectFilter,
+			"selectGeometry": d.selectGeometry,
+			"addTag":         d.addTag,
+			"removeTag":      d.removeTag,
+			"save":           d.save,
+			"cancel":         d.close,
 		})
 	if err != nil {
 		d.manager.Shutdown()
@@ -50,7 +53,8 @@ func (w *ContentWorkspace) folderSettings(*document.Element) {
 	w.settings = d
 	w.editor.BlurInterface()
 	d.el("saveError").UI.Hide()
-	d.updateFilter()
+	d.updateOptions("filter", d.draft.Filter)
+	d.updateOptions("geometry", d.draft.VirtualizedGeometry)
 	d.showTags()
 	d.key = w.Host.Window.Keyboard.AddKeyCallback(func(key int, state hid.KeyState) {
 		if key == hid.KeyboardKeyEscape && (state == hid.KeyStateDown || state == hid.KeyStatePressedAndReleased) {
@@ -78,15 +82,20 @@ func (d *folderSettingsDialog) close(*document.Element) {
 
 func (d *folderSettingsDialog) selectFilter(e *document.Element) {
 	d.draft.Filter = e.Attribute("data-filter")
-	d.updateFilter()
+	d.updateOptions("filter", d.draft.Filter)
 }
 
-func (d *folderSettingsDialog) updateFilter() {
-	options := d.el("filterOptions")
+func (d *folderSettingsDialog) selectGeometry(e *document.Element) {
+	d.draft.VirtualizedGeometry = e.Attribute("data-geometry")
+	d.updateOptions("geometry", d.draft.VirtualizedGeometry)
+}
+
+func (d *folderSettingsDialog) updateOptions(field, value string) {
+	options := d.el(field + "Options")
 	for _, button := range options.Children {
-		if button.Attribute("data-filter") == d.draft.Filter {
+		if button.Attribute("data-"+field) == value {
 			d.doc.SetElementClassesWithoutApply(button, "selected")
-			d.el("filterHelp").InnerLabel().SetText(button.Attribute("data-help"))
+			d.el(field + "Help").InnerLabel().SetText(button.Attribute("data-help"))
 		} else {
 			d.doc.SetElementClassesWithoutApply(button)
 		}
@@ -131,8 +140,24 @@ func (d *folderSettingsDialog) save(*document.Element) {
 	if err := d.writeDefaults(); err != nil {
 		slog.Error("saving folder settings", "path", d.dir, "error", err)
 		d.showTags()
+		d.el("saveError").InnerLabel().SetText("Couldn’t save settings. Check the folder and try again.")
 		d.el("saveError").UI.Show()
 		return
+	}
+	// Discovery also writes manifests. Release the manifest lock first.
+	if d.geometryChanged {
+		w := d.workspace
+		if err := editor_workspace.RebuildFolderGeometry(w.editor, d.dir); err != nil {
+			slog.Error("rebuilding folder geometry", "path", d.dir, "error", err)
+			d.el("saveError").InnerLabel().SetText("Settings saved. Mesh rebuild failed. See the editor log.")
+			d.el("saveError").UI.Show()
+			return
+		}
+		if len(w.selectedContent) == 1 {
+			if cc, err := w.cache.Read(w.contentEntryId(w.selectedContent[0])); err == nil {
+				w.showVirtualizedGeometry(cc)
+			}
+		}
 	}
 	d.close(nil)
 }
@@ -151,6 +176,7 @@ func (d *folderSettingsDialog) writeDefaults() error {
 	if len(d.draft.Tags) == 0 {
 		d.draft.Tags = nil
 	}
+	d.geometryChanged = d.geometryChanged || m.Defaults.VirtualizedGeometry != d.draft.VirtualizedGeometry
 	m.Defaults = d.draft
 	return db.WriteManifest(fs, d.dir, m)
 }

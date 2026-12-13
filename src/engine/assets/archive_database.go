@@ -35,6 +35,7 @@ func NewArchiveDatabase(archive string, key []byte) (Database, error) {
 		}
 		a := &ArchiveDatabase{archive: ar}
 		if err := a.loadPaths(); err != nil {
+			ar.Close()
 			return nil, err
 		}
 		return a, nil
@@ -92,7 +93,11 @@ func (a *ArchiveDatabase) Exists(key string) bool {
 	return a.archive.Exists(key)
 }
 
-func (a *ArchiveDatabase) Close() {}
+func (a *ArchiveDatabase) Close() {
+	if a.archive != nil {
+		a.archive.Close()
+	}
+}
 
 func assetFileExists(path string) bool {
 	info, err := os.Stat(path)

@@ -22,6 +22,7 @@ import (
 	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
+	vg "kaijuengine.com/rendering/virtual_geometry"
 )
 
 const (
@@ -57,6 +58,7 @@ type SettingsWorkspace struct {
 	editor              editor_workspace.WorkspaceEditorInterface
 	editorSettings      *editor_settings.Settings
 	projectSettings     *project.Settings
+	geometryOnOpen      vg.Settings
 	plugins             []editor_plugin.PluginInfo
 	pluginInitStates    []bool
 	reloadRequested     bool
@@ -120,6 +122,7 @@ func (w *SettingsWorkspace) IsFocusedOnInput() bool {
 
 func (w *SettingsWorkspace) Open() {
 	defer tracing.NewRegion("SettingsWorkspace.Open").End()
+	w.geometryOnOpen = w.projectSettings.VirtualizedGeometry.Normalized()
 	if w.reloadRequested {
 		w.ReloadUI(uiFile, w.uiData(), w.funcMap())
 		w.reloadedUI()
@@ -134,7 +137,21 @@ func (w *SettingsWorkspace) Close() {
 	w.stopShortcutCapture()
 	w.maskSecrets()
 	w.CommonClose()
-	w.projectSettings.Save(w.editor.ProjectFileSystem())
+	s := w.projectSettings.VirtualizedGeometry.Normalized()
+	if s != w.projectSettings.VirtualizedGeometry {
+		w.projectSettings.VirtualizedGeometry = s
+		w.RequestReload()
+	}
+	if err := w.projectSettings.Save(w.editor.ProjectFileSystem()); err != nil {
+		slog.Error("Saving project settings", "error", err)
+	} else if w.geometryOnOpen != s {
+		w.Host.MeshCache().SetGeometrySettings(s)
+		if w.geometryOnOpen.Enabled != s.Enabled || w.geometryOnOpen.MinimumTriangles != s.MinimumTriangles {
+			if err := editor_workspace.RebuildVirtualizedGeometry(w.editor, ""); err != nil {
+				slog.Error("Rebuilding Virtualized Geometry", "error", err)
+			}
+		}
+	}
 	w.editor.UpdateSettings()
 }
 

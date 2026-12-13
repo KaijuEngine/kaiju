@@ -6,20 +6,14 @@
 
 package rendering
 
-import "kaijuengine.com/matrix"
+import (
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/virtual_geometry"
+)
 
 const baseVertexAttributeCount = 8
 
-type Vertex struct {
-	Position     matrix.Vec3
-	Normal       matrix.Vec3
-	Tangent      matrix.Vec4
-	UV0          matrix.Vec2
-	Color        matrix.Color
-	JointIds     matrix.Vec4i
-	JointWeights matrix.Vec4
-	MorphTarget  matrix.Vec3
-}
+type Vertex = virtual_geometry.Vertex
 
 func VertexFaceNormal(verts [3]Vertex) matrix.Vec3 {
 	v0 := verts[0].Position

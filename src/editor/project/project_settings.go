@@ -13,12 +13,14 @@ import (
 	"kaijuengine.com/editor/editor_controls"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/platform/profiler/tracing"
+	vg "kaijuengine.com/rendering/virtual_geometry"
 )
 
 type Settings struct {
 	Name                 string
 	EntryPointStage      string
 	ArchiveEncryptionKey string
+	VirtualizedGeometry  vg.Settings
 	EditorSettings       EditorSettings `visible:"false"`
 	Android              AndroidSettings
 	EditorVersion        float64 `visible:"false"`
@@ -53,6 +55,9 @@ func (c *Settings) load(fs *project_file_system.FileSystem) error {
 	if err != nil {
 		return err
 	}
+	// Both new projects and older project files can omit this section. Seed
+	// before decoding so a saved false value overrides the enabled default.
+	c.VirtualizedGeometry = vg.DefaultSettings()
 	err = json.NewDecoder(f).Decode(c)
 	f.Close()
 	if err != nil {
@@ -62,5 +67,6 @@ func (c *Settings) load(fs *project_file_system.FileSystem) error {
 		slog.Info("defaulting to 3D camera mode")
 		c.EditorSettings.CameraMode = editor_controls.EditorCameraMode3d
 	}
+	c.VirtualizedGeometry = c.VirtualizedGeometry.Normalized()
 	return c.Save(fs)
 }

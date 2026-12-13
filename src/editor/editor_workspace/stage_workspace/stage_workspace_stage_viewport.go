@@ -32,13 +32,17 @@ const (
 type stageWorkspaceStageViewport struct {
 	viewports   map[editor_stage_view.StageViewportKind]*ui.Image
 	labels      map[editor_stage_view.StageViewportKind]*ui.Label
+	geometry    map[editor_stage_view.StageViewportKind]*geometryOverlay
+	statsDelay  float64
 	layoutMode  stageViewportLayoutMode
 	focusedView editor_stage_view.StageViewportKind
 }
 
-func (v *stageWorkspaceStageViewport) init(uiMan *ui.Manager, stageView *editor_stage_view.StageView) {
+func (v *stageWorkspaceStageViewport) init(w *StageWorkspace) {
+	uiMan := &w.UiMan
 	v.viewports = make(map[editor_stage_view.StageViewportKind]*ui.Image, len(editor_stage_view.StageViewportKinds()))
 	v.labels = make(map[editor_stage_view.StageViewportKind]*ui.Label, len(editor_stage_view.StageViewportKinds()))
+	v.geometry = make(map[editor_stage_view.StageViewportKind]*geometryOverlay)
 	v.layoutMode = stageViewportLayoutSingle
 	v.focusedView = editor_stage_view.StageViewportPerspective
 
@@ -58,8 +62,9 @@ func (v *stageWorkspaceStageViewport) init(uiMan *ui.Manager, stageView *editor_
 		label.Base().Layout().SetPositioning(ui.PositioningAbsolute)
 		label.Base().Layout().SetZ(3)
 		v.labels[kind] = label
+		v.geometry[kind] = newGeometryOverlay(w, kind)
 	}
-	v.bind(stageView)
+	v.bind(w.stageView)
 }
 
 func (v *stageWorkspaceStageViewport) bind(stageView *editor_stage_view.StageView) {
@@ -91,6 +96,9 @@ func (v *stageWorkspaceStageViewport) applyLayout(w *StageWorkspace) {
 	for _, kind := range editor_stage_view.StageViewportKinds() {
 		bounds := v.viewportBounds(w, kind)
 		visible := v.viewportVisible(kind)
+		if overlay := v.geometry[kind]; overlay != nil {
+			overlay.layout(bounds, w.Host.UIScale(), visible)
+		}
 		if viewport := v.viewports[kind]; viewport != nil {
 			applyStageWorkspaceUIBounds(viewport.Base(), bounds, 2)
 			viewport.Base().SetVisibility(visible)
@@ -113,6 +121,10 @@ func (v *stageWorkspaceStageViewport) applyLayout(w *StageWorkspace) {
 }
 
 func (v *stageWorkspaceStageViewport) hide() {
+	for _, overlay := range v.geometry {
+		overlay.button.Base().Hide()
+		overlay.stats.Base().Hide()
+	}
 	for _, viewport := range v.viewports {
 		if viewport != nil {
 			viewport.Base().Hide()

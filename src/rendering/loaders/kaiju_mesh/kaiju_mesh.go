@@ -26,6 +26,7 @@ import (
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/load_result"
+	vg "kaijuengine.com/rendering/virtual_geometry"
 )
 
 type AnimationPathType = int
@@ -53,16 +54,17 @@ const (
 // typically serialized and stored into the content database. When reading a
 // mesh from the content database, it will return a KaijuMesh.
 type KaijuMesh struct {
-	Key        string
-	Name       string
-	Node       KaijuMeshNode
-	Material   string
-	Verts      []rendering.Vertex
-	Indexes    []uint32
-	Textures   map[string]string
-	BVH        *geometry.TriangleBVH
-	Animations []KaijuMeshAnimation
-	Joints     []KaijuMeshJoint
+	Key                 string
+	Name                string
+	Node                KaijuMeshNode
+	Material            string
+	Verts               []rendering.Vertex
+	Indexes             []uint32
+	VirtualizedGeometry *vg.Hierarchy
+	Textures            map[string]string
+	BVH                 *geometry.TriangleBVH
+	Animations          []KaijuMeshAnimation
+	Joints              []KaijuMeshJoint
 }
 
 type KaijuMeshNode struct {
@@ -325,6 +327,31 @@ func ReadMesh(ref string, host *engine.Host) (KaijuMesh, error) {
 		return mesh, nil
 	}
 	return KaijuMesh{}, fmt.Errorf("mesh %q not found in %q", meshRef.Key, meshRef.Asset)
+}
+
+// RefreshVirtualizedGeometry queues replacement geometry for live instances
+// after an editor setting change, keeping their mesh handles intact.
+func RefreshVirtualizedGeometry(host *engine.Host, assetID string) error {
+	cache := host.MeshCache()
+	db := host.AssetDatabase()
+	db.CacheRemove(assetID)
+	data, err := db.Read(assetID)
+	if err != nil {
+		return err
+	}
+	set, err := DeserializeSet(data)
+	if err != nil {
+		return err
+	}
+	for i, mesh := range set.Meshes {
+		if i == 0 {
+			cache.SetVirtualizedGeometry(assetID, mesh.Verts, mesh.Indexes, mesh.VirtualizedGeometry)
+		}
+		if mesh.Key != "" {
+			cache.SetVirtualizedGeometry(MeshRefString(assetID, mesh.Key), mesh.Verts, mesh.Indexes, mesh.VirtualizedGeometry)
+		}
+	}
+	return nil
 }
 
 func ParseMeshRef(ref string) MeshRef {
