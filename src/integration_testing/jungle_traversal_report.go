@@ -17,6 +17,7 @@ type jungleTraversalFrame struct {
 	Restaged          bool
 	Staged            int
 	Streaming         rendering.GeometryStreamingStats
+	Placements        rendering.StaticPageStats
 	GPU               junglePoseTiming
 }
 
@@ -44,6 +45,9 @@ func summarizeTraversal(frames []jungleTraversalFrame, legs []jungle.TraversalLe
 	for i := range frames {
 		f := &frames[i]
 		s := f.Streaming
+		if f.Placements.UploadedBytes > rendering.StaticPageUploadBudget || f.Placements.UploadedBytes < 0 {
+			return nil, fmt.Errorf("static placement upload exceeded budget at pose %d: %+v", i, f.Placements)
+		}
 		if f.Pose != i || f.GPU.Pose != i || s.Frame == 0 || (i > 0 && s.Frame != frames[i-1].Streaming.Frame+1) {
 			return nil, fmt.Errorf("incomplete traversal capture at pose %d (host %d, GPU %d, streaming frame %d)", i, f.Pose, f.GPU.Pose, s.Frame)
 		}

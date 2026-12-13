@@ -61,15 +61,16 @@ func TestSummarizeTraversal(t *testing.T) {
 
 func TestTraversalInvalidSamples(t *testing.T) {
 	for name, mutate := range map[string]func(*jungleTraversalFrame){
-		"host gap":     func(f *jungleTraversalFrame) { f.Pose++ },
-		"GPU gap":      func(f *jungleTraversalFrame) { f.GPU.Pose++ },
-		"pool gap":     func(f *jungleTraversalFrame) { f.Streaming.Frame++ },
-		"missing GPU":  func(f *jungleTraversalFrame) { f.GPU.GPUMS = 0 },
-		"extra flush":  func(f *jungleTraversalFrame) { f.Streaming.Flushed = true },
-		"over pool":    func(f *jungleTraversalFrame) { f.Streaming.PoolBytes++ },
-		"over upload":  func(f *jungleTraversalFrame) { f.Streaming.UploadedBytes++ },
-		"missing page": func(f *jungleTraversalFrame) { f.Streaming.UploadedPages-- },
-		"empty upload": func(f *jungleTraversalFrame) { f.Streaming.UploadedBytes = 0 },
+		"host gap":              func(f *jungleTraversalFrame) { f.Pose++ },
+		"GPU gap":               func(f *jungleTraversalFrame) { f.GPU.Pose++ },
+		"pool gap":              func(f *jungleTraversalFrame) { f.Streaming.Frame++ },
+		"missing GPU":           func(f *jungleTraversalFrame) { f.GPU.GPUMS = 0 },
+		"extra flush":           func(f *jungleTraversalFrame) { f.Streaming.Flushed = true },
+		"over pool":             func(f *jungleTraversalFrame) { f.Streaming.PoolBytes++ },
+		"over upload":           func(f *jungleTraversalFrame) { f.Streaming.UploadedBytes++ },
+		"over placement budget": func(f *jungleTraversalFrame) { f.Placements.UploadedBytes = rendering.StaticPageUploadBudget + 1 },
+		"missing page":          func(f *jungleTraversalFrame) { f.Streaming.UploadedPages-- },
+		"empty upload":          func(f *jungleTraversalFrame) { f.Streaming.UploadedBytes = 0 },
 	} {
 		frames, legs := traversalSamples()
 		mutate(&frames[1])

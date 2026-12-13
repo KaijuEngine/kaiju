@@ -28,6 +28,10 @@ func (r *recordingBufferTrashReleaser) DestroyBuffer(gpu_types.Buffer) {
 	r.events = append(r.events, "destroy-buffer")
 }
 
+func (r *recordingBufferTrashReleaser) UnmapMemory(gpu_types.DeviceMemory) {
+	r.events = append(r.events, "unmap-memory")
+}
+
 func (r *recordingBufferTrashReleaser) FreeMemory(gpu_types.DeviceMemory) {
 	r.events = append(r.events, "free-memory")
 }
@@ -96,6 +100,79 @@ func TestBufferDestroyerHonorsDelayBeforeReleasing(t *testing.T) {
 	if len(recorder.events) == 0 {
 		t.Fatalf("resources were not released after delay elapsed")
 	}
+}
+
+func TestGeometryRetirementWaitsForFenceAndPurges(t *testing.T) {
+	recorder := &recordingBufferTrashReleaser{}
+	var ld GPULogicalDevice
+	ld.bufferTrash.releaser = recorder
+	block := geometryBlock{buffer: testBufferHandle(0), memory: testMemoryHandle(1), mapped: []byte{0}}
+	ld.retireGeometryBlock(&block)
+	if block.buffer.IsValid() || block.memory.IsValid() || block.mapped != nil {
+		t.Fatal("caller retained ownership of queued memory")
+	}
+	ld.retireGeometryBlock(&block)
+	for range maxFramesInFlight - 1 {
+		ld.bufferTrash.Cycle()
+	}
+	if len(recorder.events) != 0 {
+		t.Fatal("unmapped or destroyed a stream in flight")
+	}
+	ld.retireGeometryBlock(&geometryBlock{buffer: testBufferHandle(2), memory: testMemoryHandle(3)})
+	ld.bufferTrash.Cycle()
+	if len(recorder.events) != 5 || recorder.events[0] != "unmap-memory" || recorder.events[1] != "destroy-buffer" || recorder.events[3] != "free-memory" {
+		t.Fatalf("wrong release order or stale fence: %v", recorder.events)
+	}
+	ld.bufferTrash.Purge()
+	ld.bufferTrash.Purge()
+	if len(recorder.events) != 9 || recorder.events[5] != "destroy-buffer" || len(ld.bufferTrash.trash) != 0 {
+		t.Fatalf("expected exactly one unmapped block to be purged: %v", recorder.events)
+	}
+}
+
+func TestBufferDestroyerBoundsBurst(t *testing.T) {
+	const n = retirementBudget*3 + 1
+	recorder := &recordingBufferTrashReleaser{}
+	d := bufferDestroyer{releaser: recorder}
+	pd := bufferTrash{delay: 1, pool: testDescriptorPoolHandle(0)}
+	pd.sets[0] = testDescriptorSetHandle(1)
+	for i := range n {
+		pd.namedBuffers[0] = append(pd.namedBuffers[0], testBufferHandle(i%32))
+	}
+	d.Add(pd)
+	clear(pd.namedBuffers[0]) // the caller may reuse the original backing storage
+	for frame := 0; frame < n && len(d.trash) > 0; frame++ {
+		before := len(recorder.events)
+		d.Cycle()
+		calls := (len(recorder.events) - before + 1) / 2 // each buffer also removes its debug record
+		if calls == 0 || calls > retirementBudget {
+			t.Fatalf("frame %d released %d items", frame, calls)
+		}
+	}
+	if len(d.trash) != 0 || len(recorder.events) != 2*n+1 || recorder.events[0] != "free-descriptor-sets:1" {
+		t.Fatalf("lost or reordered a release (%d events)", len(recorder.events))
+	}
+}
+
+func TestGeometryRetirementReusesStorage(t *testing.T) {
+	var ld GPULogicalDevice
+	ld.bufferTrash = newBufferDestroyer(nil, nil)
+	pd := bufferTrash{delay: maxFramesInFlight, pool: testDescriptorPoolHandle(1)}
+	pd.sets[0] = testDescriptorSetHandle(2)
+	step := func() {
+		ld.bufferTrash.Add(pd)
+		for range 21 {
+			ld.retireGeometryBlock(&geometryBlock{buffer: testBufferHandle(3), memory: testMemoryHandle(4)})
+		}
+		ld.bufferTrash.Cycle()
+	}
+	for range 10 * maxFramesInFlight {
+		step()
+	}
+	if n := testing.AllocsPerRun(500, step); n != 0 {
+		t.Fatalf("steady-state stream retirement allocated %g times", n)
+	}
+	ld.bufferTrash.Purge()
 }
 
 func testDescriptorPoolHandle(index int) gpu_types.DescriptorPool {

@@ -108,13 +108,32 @@ func NewResidencyIndex(meshes []Mesh, models [][]matrix.Mat4) *ResidencyIndex {
 	return idx
 }
 
+// RetainVisibilityOnly releases references to the original matrix streams
+// and tier scratch once the renderer owns sorted copies. Call after all
+// placement workers have finished. Only VisibleSections remains available.
+func (idx *ResidencyIndex) RetainVisibilityOnly() {
+	for i := range idx.prototypes {
+		p := &idx.prototypes[i]
+		p.models = nil
+		p.scratch = nil
+	}
+}
+
+func (idx *ResidencyIndex) placementSource(id int) *residencyPrototype {
+	p := &idx.prototypes[id]
+	if len(p.models) != len(p.boxes) {
+		panic("jungle placement source released")
+	}
+	return p
+}
+
 // SplitTiers returns noncasters at 2*i and potential shadow casters at 2*i+1.
 // Each placement contributes at most once to the returned count, even when
 // several levels of detail are reachable. Calls for different IDs may run
 // concurrently. Pass the previous result for reuse after its consumer is done.
 func (idx *ResidencyIndex) SplitTiers(id int, w ResidencyWindow, reuse []InstanceTier) ([]InstanceTier, int) {
 	const groups = tierCount * 2
-	src := &idx.prototypes[id]
+	src := idx.placementSource(id)
 	var counts [groups]int
 	total := 0
 	travel := w.travel + .1

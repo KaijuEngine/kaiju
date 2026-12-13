@@ -92,11 +92,15 @@ With this mode enabled, run `.\kaijuengine.com.exe -integrationtest=current-dept
 
 Set `KAIJU_HIZ=1` before launching to build a min/max pyramid after the default opaque pass on supported single-sample depth attachments. Set `KAIJU_HIZ_STATIC=1` as well only when occluders are static. The renderer cannot detect all changes to object visibility, vertex deformation, material coverage or streamed silhouettes. Leave this option off in dynamic scenes. The test requires matching camera and projection matrices, viewport dimensions, layer mask and view identity in the completed frame slot. Virtual clusters crossing any clip plane stay visible. Static instances can be clipped to the viewport in X and Y, but survive crossings of the near or far plane. Rejection requires the entire padded rectangle to lie behind the farthest covered depth, with a bias. Moving cameras fall back to frustum and error selection.
 
-The same depth pyramid can reject opaque and masked static placements after frustum and detail tests. The static dispatch cache includes the projection and history dimensions. Shadow draws and direct CPU comparisons exclude this test. Compare `Static.Visible + Static.Occluded` against the reference frustum and detail count for the completed slot. The offscreen ID checker uses the single-buffer shader. Run these commands from the embedded renderer directory to rebuild both variants.
+The same depth pyramid can reject opaque and masked static placements after frustum and detail tests. The static dispatch cache includes the projection and history dimensions. Shadow draws and direct CPU comparisons exclude this test. Compare `Static.Visible + Static.Occluded` against the reference frustum and detail count for the completed slot. The offscreen ID checker uses the single-buffer shader.
+
+The paged variants read each view's active leaf IDs from binding 0. Bit 31 selects the host-visible source at binding 3 until the entire leaf is available in device memory at binding 1. Both sources use identical offsets for leaf records, bounds and matrices. Binding 2 remains the optional depth pyramid. Run these commands from the embedded renderer directory to rebuild the compute shaders.
 
 ```powershell
 glslc -O src/scene_cells.comp -o spv/scene_cells.comp.spv
 glslc -O -DKAIJU_STATIC_HIZ src/scene_cells.comp -o spv/scene_cells_hiz.comp.spv
+glslc -O -DKAIJU_STATIC_PAGED src/scene_cells.comp -o spv/scene_cells_paged.comp.spv
+glslc -O -DKAIJU_STATIC_PAGED -DKAIJU_STATIC_HIZ src/scene_cells.comp -o spv/scene_cells_paged_hiz.comp.spv
 # Rebuild this consumer too when changing depth_occlusion.glsl.
 glslc -O src/virtual_geometry.comp -o spv/virtual_geometry.comp.spv
 ```

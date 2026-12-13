@@ -23,11 +23,11 @@ func TestStaticVertexBindings(t *testing.T) {
 		t.Helper()
 		n := scratch.staticBindings(vertices, &f, split)
 		if scratch.buffers[0] != vertices || scratch.offsets[0] != 0 ||
-			scratch.buffers[1] != stream || scratch.offsets[1] != 400 {
+			scratch.buffers[1] != stream || scratch.offsets[1] != chunk.output.offset+400 {
 			t.Fatal("batched bindings lost the mesh or model stream")
 		}
 		if split {
-			if n != 3 || scratch.buffers[2] != vk.Buffer(slot.buffer.Handle) || scratch.offsets[2] != (12+5+1)*4 {
+			if n != 3 || scratch.buffers[2] != vk.Buffer(slot.buffer.Handle) || scratch.offsets[2] != f.header.offset+(12+5+1)*4 {
 				t.Fatal("split material must stay in the fenced slot")
 			}
 		} else if n != 2 {
@@ -36,6 +36,9 @@ func TestStaticVertexBindings(t *testing.T) {
 	}
 	check(true, vk.Buffer(resident.buffer.Handle))
 	check(false, vk.Buffer(resident.buffer.Handle))
+	chunk.output.offset, f.header.offset = 4096, 1024
+	check(true, vk.Buffer(resident.buffer.Handle))
+	chunk.output.offset, f.header.offset = 0, 0
 	f.key.direct = true
 	check(true, vk.Buffer(slot.buffer.Handle))
 	f.key.direct, chunk.resident = false, nil

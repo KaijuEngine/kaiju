@@ -18,6 +18,8 @@ type StaticInstances struct {
 	models               []matrix.Mat4
 	index                *scene_visibility.Index
 	packed               []scene_visibility.CellBatch
+	ordered              bool
+	pages                *staticBand
 	ranges               *staticRanges
 	minPixels, maxPixels matrix.Float
 	bounds               geometry.AABB
@@ -65,6 +67,10 @@ func (s *StaticInstances) SetDepthOccluder(early bool) {
 // matrix without displacement. Small meshes and dense fields stay on the
 // regular GPU instance path. Call before submitting the drawing.
 func (s *StaticInstances) EnableRangeCulling() bool {
+	if s.pages != nil {
+		// Paged views own only a mapped header and a GPU-compacted stream.
+		return false
+	}
 	if s.ranges != nil {
 		return true
 	}
@@ -130,6 +136,7 @@ func newStaticInstanceLOD(mesh *Mesh, models []matrix.Mat4, bounds geometry.AABB
 		return nil, err
 	}
 	s := &StaticInstances{mesh: mesh, models: slices.Clone(models), index: index, minPixels: minPixels, maxPixels: maxPixels, bounds: bounds, affine: affine}
+	s.ordered = ordered
 	if ordered && len(models) >= 4096 {
 		if err := s.packStaticSource(); err != nil {
 			return nil, err
@@ -163,7 +170,8 @@ func (s StaticSection) Place(field *StaticInstances) *StaticInstances {
 	}
 	v := &StaticInstances{mesh: s.mesh, models: field.models, index: field.index, packed: field.packed,
 		bounds: field.bounds, affine: field.affine, minPixels: field.minPixels, maxPixels: field.maxPixels}
-	if len(v.models) <= 512 {
+	v.pages, v.ordered = field.pages, field.ordered
+	if v.pages == nil && len(v.models) <= 512 {
 		v.ranges = s.ranges
 	}
 	return v
@@ -203,6 +211,7 @@ type StaticInstanceStats struct {
 }
 
 type staticInstanceView struct {
+	paged  bool
 	split  bool
 	stride int // original padded instance stride in words, including material
 	chunks []staticInstanceChunk

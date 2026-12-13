@@ -57,9 +57,9 @@ func (s *vulkanDrawScratch) staticBindings(vertices vk.Buffer, f *staticInstance
 	// Read immutable offsets from the CPU template, not the GPU mapping.
 	b := &f.chunk.template
 	s.buffers[0], s.offsets[0] = vertices, 0
-	s.buffers[1], s.offsets[1] = models, vk.DeviceSize(b.InstanceOffset(0))*4
+	s.buffers[1], s.offsets[1] = models, f.chunk.output.offset+vk.DeviceSize(b.InstanceOffset(0))*4
 	if split {
-		s.buffers[2], s.offsets[2] = header, vk.DeviceSize(b.StaticTailOffset())*4
+		s.buffers[2], s.offsets[2] = header, f.header.offset+vk.DeviceSize(b.StaticTailOffset())*4
 		return 3
 	}
 	return 2

@@ -687,7 +687,7 @@ The camera cuts between legs and clears temporal history. For a custom replay, s
 
 ### What the benchmark measures
 
-The loader keeps source transforms, bounds and prototype meshes in memory. It selects potential detail bands and shadow casters around the live eye, allowing all rotations within an 8 m travel radius. Moving farther triggers parallel selection and synchronous publication. Unchanged fields retain their GPU state. Changes preserve exporter order and share immutable placement data between sections. Each view still has its own visibility output.
+The loader selects potential detail bands and shadow casters around the live eye, allowing all rotations within an 8 m travel radius. Phase 7D rebuilt changed placement fields in exporter order. Phase 7E keeps the same track and switches the active spatial blocks in persistent fields.
 
 After 180 warmup frames, pose zero drains GPU work once and flushes virtual geometry detail, including old requests and feedback. Pinned roots remain drawable. `KAIJU_TRAVERSAL_POOL_MIB` controls detail memory (1–1,024 MiB, default 32). `KAIJU_TRAVERSAL_UPLOAD_MIB` controls uploads per frame (1 through the pool size, default 4 or the smaller pool size). These limits exclude static vegetation, pinned roots, textures, staging and hierarchy data. For a control, set the pool to 512 and uploads to 16. The built-in track at 32 MiB or less requires real evictions after the cold flush. Larger pools and custom paths still check the budget and page accounting.
 
@@ -697,7 +697,7 @@ For untimed checks the test restores the normal 512/16 MiB budgets and disables 
 
 The default route also compares `traversal-opening.png` to `traversal-143.png`. The test fails if RGB RMS exceeds one level on a 0–255 scale or more than 0.1% of pixels change by over eight levels in any channel. Other checkpoints write `traversal-NNN.png`.
 
-### First traversal measurements
+### Phase 7D baseline at commit `2117b33e`
 
 One 1280 × 720 run on an RTX 4080 SUPER with Go 1.27.0, validation and pipeline statistics disabled, adaptive current-frame occlusion, incremental shadows, TAA and a 32/4 MiB detail pool gave the following results. The Phase 7B and 7C experiments were off.
 
@@ -711,11 +711,57 @@ One 1280 × 720 run on an RTX 4080 SUPER with Go 1.27.0, validation and pipeline
 
 The cold flush discarded 1,061 detail pages. The run then uploaded 209 and evicted 37, peaking at 33,554,432 pool bytes and 4,184,352 uploaded bytes in a frame. All five section counts matched. The unjittered return image had RGB RMS 0.194 and 68 of 921,600 pixels above eight levels of error.
 
-**Region changes still stall.** The opening window staged 5,823,718 of 8,653,081 surface placements. All seven restages took over 600 ms of wall time. In all, 29 of 144 frames exceeded 100 ms, including spikes several frames after publication.
+**Region changes stalled in Phase 7D.** The opening window staged 5,823,718 of 8,653,081 surface placements. All seven restages took over 600 ms of wall time. In all, 29 of 144 frames exceeded 100 ms, including spikes several frames after publication.
 
 A second timing run raised only the detail pool limit to 512 MiB, keeping uploads at 4 MiB per frame. This eliminated evictions and increased detail uploads to 1,835 pages. Again 29 frames exceeded 100 ms and the worst took 1,092.48 ms. Evictions alone cannot explain these delays. The runs had different detail residency during motion, and the settled screenshots only test recovery after normal budgets return.
 
-The next performance target is incremental replacement of small spatial blocks with bounded GPU upload and retirement work. This replay makes those stalls measurable and still requires CPU-resident scene data.
+## Phase 7E incremental placement residency
+
+Use the Phase 7D launch commands with a fresh output directory, such as `$PWD\.cache\jungle-phase7e`. Keep validation off for timing. For the memory control change only `KAIJU_TRAVERSAL_POOL_MIB` to 512 and leave `KAIJU_TRAVERSAL_UPLOAD_MIB` at 4. For a separate idle test set `KAIJU_JUNGLE_REQUIRE_ZERO=1`. After warmup the traversal drains the render thread, measures 360 stationary frames and drains again. Any Go heap allocation fails the run. The idle interval precedes the timed route.
+
+### Placement pipeline
+
+1. Build one ground-plane Morton ordering per prototype on loading workers. Group 128 placements per spatial block and keep bounds on radii and centers. Material sections and LOD bands share a single immutable source. The independent visibility check retains the original bounds after releasing its copy of the transforms.
+2. When the eye leaves the 8 m window, rebuild compact lists of candidate leaf ranges from block bounds. The host publishes them between render submissions. Drawings, descriptors and source buffers persist. Camera and shadow lists are separate. The compute shader tests the exact frustum and projected radius of each candidate. Paged draws use GPU compaction throughout. The optional CPU range path remains available to ordinary static drawings.
+3. Promote newly selected 32-placement leaves to device-local storage with transfer commands on the graphics queue. Coalesce adjacent cells, bounds and matrices. A single 16 MiB budget covers new source copies across all views each frame. The shader can read any deferred leaf from its identical host-visible mapping until its device copy is ready. Reusing a leaf in another material or view does not duplicate the upload.
+4. Allocate each view's output and fenced headers from shared buffers, growing individual output ranges on demand. After the frame safety interval, reclaim up to 256 ranges per frame. Excess empty slabs are retired through the same bounded queue as other GPU resources. The queue frees up to 64 buffer/memory pairs or descriptor batches per frame and drains fully at shutdown.
+
+The JSON `Placements` counters are independent of `Streaming` for virtual geometry. `UploadedBytes` counts new immutable source transfers. `ListBytes` tracks active leaf IDs separately. `FallbackLeaves` counts host selections across views, including repeats. `OutputGrowths` counts new or expanded output ranges. `ArenaBytes` covers reserved output and header buffers, including unused space. `ResidentBytes` counts populated device-local placement data. These two measures do not cover total memory use. The renderer reserves source address space for the complete prototype, keeps a mapped fallback and retains promoted leaves until the source is released. This is still a memory-resident workload.
+
+### Cold placement test
+
+Use a custom route starting outside the scene and jumping directly into the forest. This exercises the mapped fallback during measurement. The normal traversal already warms the opening placement source before it flushes virtual geometry detail.
+
+```powershell
+$outside = @{ Eye=@(9000,500,9000); Forward=@(0,0,1); Up=@(0,1,0) }
+$forest = @{ Eye=@(650,28,-753); Forward=@(0,0,-1); Up=@(0,1,0) }
+$close = @{ Eye=@(580,8.7,-767); Forward=@(0,0,-1); Up=@(0,1,0) }
+$env:KAIJU_TRAVERSAL_PATH = "$env:KAIJU_JUNGLE_OUTPUT\cold.json"
+New-Item -ItemType Directory -Force $env:KAIJU_JUNGLE_OUTPUT | Out-Null
+@($outside) + (@($forest) * 40) + @($close) |
+    ConvertTo-Json -Depth 4 | Set-Content -Encoding ascii $env:KAIJU_TRAVERSAL_PATH
+.\kaijuengine.com.exe -integrationtest=jungle-traversal
+Remove-Item Env:KAIJU_TRAVERSAL_PATH
+```
+
+### Phase 7E results
+
+These are individual synchronized replays on the same RTX 4080 SUPER at 1280 × 720 with Go 1.27.0, adaptive Hi-Z, incremental shadows and TAA. Validation and hardware statistics were disabled for timing. The cold flush and all seven region transitions remain in each 144-frame sample. P95 uses the nearest rank across the entire replay.
+
+| Revision | Detail pool | Total wall (s) | P95 wall (ms) | Worst frame (ms) | Frames over 100 ms | Uploads / evictions |
+|---|---:|---:|---:|---:|---:|---:|
+| 7D | 32 MiB | 14.33 | 700.27 | 1,042.53 | 29 | 209 / 37 |
+| 7E | 32 MiB | 2.53 | 30.55 | 36.53 | 0 | 209 / 37 |
+| 7D | 512 MiB | 14.35 | 670.09 | 1,092.48 | 29 | 1,835 / 0 |
+| 7E | 512 MiB | 2.41 | 30.93 | 35.83 | 0 | 1,835 / 0 |
+
+The 32 MiB run staged 5,873,035 surface placements at the opening. The slowest host reselection took 2.54 ms. The placement arena reserved 3.96 GiB at the opening and peaked at 4.65 GiB including mapped headers. The cold placement test entered the forest in 32.52 ms. It used 911,794 fallback leaf references across views on entry and peaked at 16,777,192 bytes of source uploads in one frame, below the 16 MiB limit.
+
+The separate validation run passed all five visibility checks. With validation disabled, both the traversal and the original dolly passed the 360-frame idle test with zero allocations, zero allocated bytes and no garbage collections. The original dolly also allocated zero bytes across its 120 moving frames. The moving traversal still allocates when lists or buffers grow.
+
+The largest RGB RMS difference across the opening and five settled screenshots against Phase 7D was 0.622 on the 0–255 scale. At most 153 of 921,600 pixels in a frame differed by over eight levels in any channel. These checks do not measure image quality during an upload.
+
+The improvement came primarily from removing stalls. Median GPU time in milliseconds changed from 20.28 to 22.10 in the turn, 20.56 to 22.26 in the canopy, 19.46 to 18.10 near foliage, 5.13 to 5.36 in the aerial view and 28.65 to 29.69 on return. The broader candidate lists, additional buffer reads and per-view output capacity remain costs to investigate.
 
 ## Run the isolated benchmarks
 

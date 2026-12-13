@@ -1,4 +1,7 @@
 #version 450
+#ifdef KAIJU_STATIC_PAGED
+#extension GL_EXT_control_flow_attributes : require
+#endif
 
 // One leaf per invocation (ID queries) or workgroup (instance records).
 // The persistent placement IDs
@@ -6,6 +9,32 @@
 // See rendering/scene_visibility/cells.go for the uint32 buffer layout.
 layout(local_size_x=64) in;
 layout(std430,set=0,binding=0) buffer Cells { uint data[]; };
+
+#ifdef KAIJU_STATIC_PAGED
+// Each view owns its header, active leaf IDs, command and compacted output.
+// Binding 1 retains the original packed leaf, box and matrix offsets. Tiers
+// and material sections can address the same immutable source concurrently.
+layout(std430,set=0,binding=1) readonly buffer Placements { uint placementData[]; };
+layout(std430,set=0,binding=3) readonly buffer HostPlacements { uint hostData[]; };
+
+// Private per invocation. Cooperative groups use a uniform branch, even
+// when lanes copy records classified by other lanes of the same leaf.
+bool fromHost;
+uint cellAt(uint i) {
+    uint leaf = data[data[2]+i];
+    fromHost = (leaf & 0x80000000u) != 0u;
+    return data[5] + 10u * (leaf & 0x7fffffffu);
+}
+
+uint sourceWord(uint at) {
+    // Avoid speculative host-memory loads for already promoted leaves.
+    [[branch]] if (fromHost) return hostData[at];
+    return placementData[at];
+}
+#else
+#define sourceWord(at) data[at]
+#define cellAt(i) (data[1] + 10u * (i))
+#endif
 
 #ifdef KAIJU_STATIC_HIZ
 #include "depth_occlusion.glsl"
@@ -24,6 +53,16 @@ void addRejections(uint pose, uint count) {
 vec3 read3(uint at) {
     return uintBitsToFloat(uvec3(data[at], data[at+1], data[at+2]));
 }
+
+#ifdef KAIJU_STATIC_PAGED
+vec3 readBounds(uint at) {
+    [[branch]] if (fromHost)
+        return uintBitsToFloat(uvec3(hostData[at], hostData[at+1], hostData[at+2]));
+    return uintBitsToFloat(uvec3(placementData[at], placementData[at+1], placementData[at+2]));
+}
+#else
+#define readBounds read3
+#endif
 
 // Keep the CPU plane equation's operand order on boundaries.
 float distanceToPlane(vec3 p, vec3 n, float offset) {
@@ -60,7 +99,7 @@ bool intersects(vec3 low, vec3 high, uint camera, uint sides, uint bits) {
 }
 
 uint classify(uint cell, uint camera, uint start, uint stepSize) {
-    vec3 lo = read3(cell+2), hi = read3(cell+5);
+    vec3 lo = readBounds(cell+2), hi = readBounds(cell+5);
     uint partial = cellPlanes(lo, hi, camera, 0);
     uint other = outside, sides = 0;
     // Static records reserve the leading model words of the shared template.
@@ -75,7 +114,7 @@ uint classify(uint cell, uint camera, uint start, uint stepSize) {
     }
     if (partial == outside && other == outside) return 0;
     if (other == 0) partial = 0;
-    uint count = data[cell+1];
+    uint count = sourceWord(cell+1);
     uint mask = 0xffffffffu >> (32u-count);
     vec3 detail = read3(camera+27);
 #ifdef KAIJU_STATIC_HIZ
@@ -86,8 +125,8 @@ uint classify(uint cell, uint camera, uint start, uint stepSize) {
 #endif
 
     for (uint j = start; j < count; j += stepSize) {
-        uint box = data[cell] + 6*j;
-        vec3 low = read3(box), high = read3(box+3);
+        uint box = sourceWord(cell) + 6*j;
+        vec3 low = readBounds(box), high = readBounds(box+3);
         if (detail.x != 0.0) {
             precise vec3 delta = (low+high)*0.5 - read3(camera+24);
             precise vec3 extent = (high-low)*0.5;
@@ -123,18 +162,22 @@ shared uint firstInstance;
 shared uint sources[32];
 
 uint sourceStride() {
+#ifdef KAIJU_STATIC_PAGED
+    return 16u;
+#else
     return (data[8]-data[7])/data[6];
+#endif
 }
 
 void compactLeaf(uint index, uint pose) {
     uint lane = gl_LocalInvocationIndex;
-    uint cell = data[1] + 10*index;
+    uint cell = cellAt(index);
     if (lane == 0) visible = 0;
 #ifdef KAIJU_STATIC_HIZ
     if (lane == 0) rejected = 0;
 #endif
     barrier();
-    if (lane < data[cell+1]) {
+    if (lane < sourceWord(cell+1)) {
         uint bit = 1u << lane;
         if ((classify(cell, 11 + 30*pose, lane, 32) & bit) != 0)
             atomicOr(visible, bit);
@@ -145,16 +188,18 @@ void compactLeaf(uint index, uint pose) {
 #ifdef KAIJU_STATIC_HIZ
         addRejections(pose, rejected);
 #endif
+#ifndef KAIJU_STATIC_PAGED
         data[data[2] + pose*data[0] + index] = mask;
+#endif
         if (mask != 0) {
-            uint command = data[3] + 5*(pose*data[4] + data[cell+8]);
+            uint command = data[3] + 5*(pose*data[4] + sourceWord(cell+8));
             firstInstance = data[command+4] + atomicAdd(data[command+1], uint(bitCount(mask)));
         }
     }
     uint stride = data[9], tail = data[10];
     if (lane < 32 && (mask & (1u << lane)) != 0) {
         uint offset = uint(bitCount(mask & ((1u << lane)-1u)));
-        sources[offset] = data[7] + (data[cell+9] + lane)*sourceStride();
+        sources[offset] = data[7] + (sourceWord(cell+9) + lane)*sourceStride();
     }
     barrier();
     if (mask == 0) return;
@@ -162,8 +207,12 @@ void compactLeaf(uint index, uint pose) {
     uint words = uint(bitCount(mask))*stride;
     for (uint i = lane; i < words; i += gl_WorkGroupSize.x) {
         uint j = i % stride;
+#ifdef KAIJU_STATIC_PAGED
+        data[dst+i] = j < stride-tail ? sourceWord(sources[i/stride]+j) : data[data[1]-stride+j];
+#else
         uint src = j < stride-tail ? sources[i/stride]+j : data[1]-stride+j;
         data[dst+i] = data[src];
+#endif
     }
 }
 
@@ -175,24 +224,29 @@ void main() {
         return;
     }
     if (index >= count) return;
-    uint cell = data[1] + 10*index;
+    uint cell = cellAt(index);
     uint mask = classify(cell, 11 + 30*pose, 0, 1);
+#ifndef KAIJU_STATIC_PAGED
     data[data[2] + pose*count + index] = mask;
+#endif
     if (mask == 0 || data[4] == 0) return;
 
     // One reservation per nonempty leaf, with separate command counters for
     // every prototype and view. Leaves partition each reserved region.
-    uint command = data[3] + 5*(pose*data[4] + data[cell+8]);
+    uint command = data[3] + 5*(pose*data[4] + sourceWord(cell+8));
     uint first = data[command+4] + atomicAdd(data[command+1], uint(bitCount(mask)));
     uint stride = data[9], tail = data[10];
     uint dst = data[8] + (pose*data[6] + first)*max(stride, 1u);
     for (uint bits = mask; bits != 0; bits &= bits-1) {
-        uint placement = data[cell+9] + uint(findLSB(bits));
+        uint placement = sourceWord(cell+9) + uint(findLSB(bits));
+#ifndef KAIJU_STATIC_PAGED
         if (stride == 0) {
             data[dst++] = data[data[5]+placement];
-        } else {
+        } else
+#endif
+        {
             uint src = data[7] + placement*sourceStride();
-            for (uint j = 0; j < stride-tail; ++j) data[dst++] = data[src+j];
+            for (uint j = 0; j < stride-tail; ++j) data[dst++] = sourceWord(src+j);
             for (uint j = 0; j < tail; ++j) data[dst++] = data[data[1]-tail+j];
         }
     }

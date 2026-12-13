@@ -635,6 +635,9 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, depthOnly bool, gr
 			mesh := &group.Mesh.MeshId
 			vk.CmdBindIndexBuffer(cmd, vk.Buffer(mesh.indexBuffer.Handle), 0, vulkan_const.IndexTypeUint32)
 			for j := range state.static.chunks {
+				if state.static.chunks[j].inactive {
+					continue
+				}
 				f := &state.static.chunks[j].frames[frame]
 				if f.key.ranged && len(f.draws) == 0 {
 					continue
@@ -646,7 +649,7 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, depthOnly bool, gr
 				if f.key.ranged {
 					vk.CmdDrawIndexedIndirect(cmd, buffer, vk.DeviceSize(f.chunk.template.InstanceOffset(1))*4, uint32(len(f.draws)), 20)
 				} else if !f.key.direct {
-					vk.CmdDrawIndexedIndirect(cmd, buffer, vk.DeviceSize(at)*4, 1, 20)
+					vk.CmdDrawIndexedIndirect(cmd, buffer, f.chunk.output.offset+vk.DeviceSize(at)*4, 1, 20)
 				} else if n := f.batch.Words[at+1]; n > 0 {
 					vk.CmdDrawIndexed(cmd, mesh.indexCount, n, 0, 0, 0)
 				} else {

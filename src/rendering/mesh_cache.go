@@ -240,6 +240,10 @@ func (m *MeshCache) Destroy() {
 	if m.device != nil {
 		m.device.geometry.destroy(m.device)
 		if c := &m.device.static; c.shader != nil {
+			if c.pages.shader != nil {
+				c.pages.arena.destroy(m.device)
+				m.device.destroyShaderHandleImpl(c.pages.shader.RenderId)
+			}
 			m.device.destroyShaderHandleImpl(c.shader.RenderId)
 			*c = staticInstanceCompute{}
 		}

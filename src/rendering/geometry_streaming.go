@@ -131,11 +131,12 @@ func (s *geometryScratch) appendGroup(a *virtualMesh, i int) {
 // fallback blocks are mapped. Never reuse a range still referenced by a frame.
 type geometrySpan struct{ start, size int }
 type geometryBlock struct {
-	slot   int // index in the detail pool, stable for the lifetime of the block
-	buffer gpu_types.Buffer
-	memory gpu_types.DeviceMemory
-	mapped []byte
-	free   []geometrySpan
+	capacity int
+	slot     int // index in the detail pool, stable for the lifetime of the block
+	buffer   gpu_types.Buffer
+	memory   gpu_types.DeviceMemory
+	mapped   []byte
+	free     []geometrySpan
 }
 
 // Both bindings start at the beginning of the block. Place every page on
@@ -207,7 +208,7 @@ func allocateGeometryBlock(g *GPUDevice, size int, usage gpu_types.BufferUsageFl
 		slog.Warn("Virtualized Geometry allocation failed", "error", err)
 		return nil
 	}
-	block := &geometryBlock{buffer: b, memory: mem, free: []geometrySpan{{0, size}}}
+	block := &geometryBlock{buffer: b, memory: mem, capacity: size, free: []geometrySpan{{0, size}}}
 	if flags&gpu_types.MemoryPropertyHostVisibleBit == 0 {
 		return block
 	}
@@ -436,6 +437,9 @@ func (p *geometryPool) resetDetail(g *GPUDevice) {
 // Called once after waiting for the current swapchain frame slot. Requests
 // from all views in the previous frame compete for the same upload budget.
 func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
+	pages := &g.static.pages
+	pages.arena.advance(g)
+	pages.stats = StaticPageStats{ResidentBytes: pages.stats.ResidentBytes, ArenaBytes: pages.stats.ArenaBytes}
 	p.streaming = GeometryStreamingStats{Frame: p.frame + 1}
 	flush := p.flushRequested || p.allocated > settings.MemoryBudgetMiB<<20
 	if p.settings.PixelError != settings.PixelError || flush {

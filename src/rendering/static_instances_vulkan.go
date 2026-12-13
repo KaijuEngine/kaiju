@@ -17,6 +17,9 @@ import (
 )
 
 type staticInstanceChunk struct {
+	output   staticSlice
+	pages    *staticPageView
+	inactive bool
 	resident *geometryBlock
 	latest   *staticInstanceFrame
 	template scene_visibility.CellBatch
@@ -30,18 +33,21 @@ type staticInstanceChunk struct {
 }
 
 type staticInstanceFrame struct {
-	chunk   *staticInstanceChunk
-	region  vk.BufferCopy
-	batch   scene_visibility.CellBatch
-	block   *geometryBlock
-	set     vk.DescriptorSet
-	key     staticInstanceKey
-	depth   depthDescriptor
-	draws   []vk.DrawIndexedIndirectCommand
-	clipped int
+	bound, header staticSlice
+	relist        bool
+	chunk         *staticInstanceChunk
+	region        vk.BufferCopy
+	batch         scene_visibility.CellBatch
+	block         *geometryBlock
+	set           vk.DescriptorSet
+	key           staticInstanceKey
+	depth         depthDescriptor
+	draws         []vk.DrawIndexedIndirectCommand
+	clipped       int
 }
 
 type staticInstanceCompute struct {
+	pages         staticPageCache
 	tried         bool
 	hiz           bool
 	current       bool
@@ -117,11 +123,16 @@ func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticIns
 		if !transfer {
 			vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageVertexInputBit|vulkan_const.PipelineStageDrawIndirectBit|vulkan_const.PipelineStageTransferBit|vulkan_const.PipelineStageComputeShaderBit), vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit|vulkan_const.PipelineStageComputeShaderBit), 0, 0, nil, 0, nil, 0, nil)
 			transfer = true
+			c.pages.record(cmd)
 		}
 		dst := vk.Buffer(ch.resident.buffer.Handle)
 		b := f.batch
-		if ch.latest == nil {
-			f.region = vk.BufferCopy{Size: vk.DeviceSize(b.InstanceOffset(0)) * 4}
+		if ch.latest == nil || f.relist {
+			end := b.InstanceOffset(0)
+			if ch.pages != nil {
+				end = b.Words[2] + b.Words[0]
+			}
+			f.region = vk.BufferCopy{SrcOffset: f.header.offset, DstOffset: ch.output.offset, Size: vk.DeviceSize(end) * 4}
 			vk.CmdCopyBuffer(cmd, vk.Buffer(f.block.buffer.Handle), dst, 1, &f.region)
 			// All subsequent slots only need a header and command. The CPU
 			// reference path reads placements from the original spatial tree.
@@ -131,7 +142,7 @@ func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticIns
 			}
 		} else {
 			// Only the planes, LOD parameters, material and indirect command change.
-			vk.CmdUpdateBuffer(cmd, dst, 0, vk.DeviceSize(b.Words[1])*4, &b.Words[0])
+			vk.CmdUpdateBuffer(cmd, dst, ch.output.offset, vk.DeviceSize(b.Words[1])*4, &b.Words[0])
 		}
 		ch.latest = f
 	}
@@ -139,13 +150,22 @@ func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticIns
 		c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessTransferWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessShaderReadBit | vulkan_const.AccessShaderWriteBit | vulkan_const.AccessIndirectCommandReadBit)}
 		vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit), vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit|vulkan_const.PipelineStageDrawIndirectBit), 0, 1, &c.barrier, 0, nil, 0, nil)
 	}
-	id := &c.shader.RenderId
-	vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointCompute, vk.Pipeline(id.computePipeline.Handle))
+	var bound *Shader
 	for i, f := range jobs {
+		shader := c.shader
+		if f.chunk.pages != nil {
+			shader = c.pages.shader
+		}
+		id := &shader.RenderId
+		changed := bound != shader
+		if changed {
+			vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointCompute, vk.Pipeline(id.computePipeline.Handle))
+			bound = shader
+		}
 		vk.CmdBindDescriptorSets(cmd, vulkan_const.PipelineBindPointCompute, vk.PipelineLayout(id.pipelineLayout.Handle), 0, 1, &f.set, 0, nil)
 		// Binding a new chunk's descriptor does not disturb the camera
 		// constants. Start each dispatch sequence with a fresh push.
-		if c.hiz && (i == 0 || jobs[i-1].key.depth != f.key.depth) {
+		if c.hiz && (changed || i == 0 || jobs[i-1].key.depth != f.key.depth) {
 			vk.CmdPushConstants(cmd, vk.PipelineLayout(id.pipelineLayout.Handle), vk.ShaderStageFlags(vulkan_const.ShaderStageComputeBit), 0, uint32(unsafe.Sizeof(f.key.depth)), unsafe.Pointer(&f.key.depth))
 		}
 		vk.CmdDispatch(cmd, f.batch.GroupsX, 1, 1)
@@ -159,7 +179,7 @@ func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticIns
 			}
 			at := vk.DeviceSize(f.batch.CommandOffset(0)+1) * 4
 			// Copy instanceCount through the adjacent rejection counter.
-			f.region = vk.BufferCopy{SrcOffset: at, DstOffset: at, Size: 20}
+			f.region = vk.BufferCopy{SrcOffset: f.chunk.output.offset + at, DstOffset: f.header.offset + at, Size: 20}
 			vk.CmdCopyBuffer(cmd, vk.Buffer(f.chunk.resident.buffer.Handle), vk.Buffer(f.block.buffer.Handle), 1, &f.region)
 		}
 		c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessTransferWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessHostReadBit)}
@@ -171,20 +191,24 @@ func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticIns
 func (v *staticInstanceView) destroy(ld *GPULogicalDevice) {
 	for i := range v.chunks {
 		ch := &v.chunks[i]
-		trash := bufferTrash{delay: maxFramesInFlight, pool: ch.pool, sets: ch.sets}
-		if ch.resident != nil {
-			trash.namedBuffers[0] = []gpu_types.Buffer{ch.resident.buffer}
-			trash.namedMemories[0] = []gpu_types.DeviceMemory{ch.resident.memory}
+		ld.bufferTrash.Add(bufferTrash{delay: maxFramesInFlight, pool: ch.pool, sets: ch.sets})
+		if ch.pages != nil {
+			ld.bufferTrash.device.static.pages.arena.retire(ch.output)
+			ch.pages.src.release(ld)
+		} else {
+			ld.retireGeometryBlock(ch.resident)
 		}
 		for slot := range ch.frames {
 			if b := ch.frames[slot].block; b != nil {
-				ld.bufferTrash.device.UnmapMemory(b.memory)
-				trash.buffers[slot], trash.memories[slot] = b.buffer, b.memory
+				if ch.pages != nil {
+					ld.bufferTrash.device.static.pages.arena.retire(ch.frames[slot].header)
+				} else {
+					ld.retireGeometryBlock(b)
+				}
 				// A pending caster readback must not follow an unmapped stream.
 				ch.frames[slot].batch.Words = nil
 			}
 		}
-		ld.bufferTrash.Add(trash)
 	}
 	v.chunks = nil
 }
@@ -287,6 +311,9 @@ func (v *staticInstanceView) addChunk(g *GPUDevice, b scene_visibility.CellBatch
 const staticStreamUsage = gpu_types.BufferUsageStorageBufferBit | gpu_types.BufferUsageVertexBufferBit | gpu_types.BufferUsageIndirectBufferBit
 
 func (ch *staticInstanceChunk) ensureFrame(g *GPUDevice, slot int, reference bool, commands int) error {
+	if ch.pages != nil {
+		return ch.ensurePages(g, slot)
+	}
 	f := &ch.frames[slot]
 	b := ch.template
 	size := int(b.InstanceOffset(1)) * 4
@@ -513,13 +540,27 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 	}
 	src := group.static
 	// Reloads and view overrides can switch the vertex input layout.
-	if v := state.static; v != nil && (v.split != split || v.stride != stride) {
+	reference := view.Key() != nil && view.Key().GeometryView() == GeometryOriginal
+	paged := src.pages != nil && !reference && stride <= streamedRecordWords
+	if v := state.static; v != nil && (v.split != split || v.stride != stride || v.paged != paged) {
 		v.destroy(&g.LogicalDevice)
 		state.static = nil
 	}
 	if state.static == nil {
-		v := &staticInstanceView{split: split, stride: stride}
-		if err := v.init(g, src, stride); err != nil {
+		v := &staticInstanceView{split: split, stride: stride, paged: paged}
+		var err error
+		if paged {
+			g.static.init(g)
+			g.static.pages.init(g)
+			if g.static.pages.shader == nil {
+				err = fmt.Errorf("paged placement compute shader unavailable")
+			} else {
+				err = v.initPages(g, src, stride, group.MaterialInstance.renderPass.IsShadowPass())
+			}
+		} else {
+			err = v.init(g, src, stride)
+		}
+		if err != nil {
 			v.destroy(&g.LogicalDevice)
 			slog.Error("Failed to create static instance stream", "error", err)
 			return false
@@ -534,7 +575,6 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 	if src.minPixels != 0 || src.maxPixels != 0 || src.ranges != nil {
 		key.detail = scene_visibility.DetailBand{Eye: p.eye, PixelScale: p.pixelScale, MinPixels: src.minPixels, MaxPixels: src.maxPixels}
 	}
-	reference := view.Key() != nil && view.Key().GeometryView() == GeometryOriginal
 	stats := &g.passes.geometry.Static
 	state.geometry.culled = false
 	var history *depthFrame
@@ -582,6 +622,13 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 	var first uint32
 	var result, other scene_visibility.Result
 	for i := range state.static.chunks {
+		ch := &state.static.chunks[i]
+		if ch.pages != nil {
+			ch.inactive = ch.pages.list.count == 0
+			if ch.inactive {
+				continue
+			}
+		}
 		if err := state.static.chunks[i].ensureFrame(g, slot, reference, commands); err != nil {
 			slog.Error("Failed to allocate static instance stream", "error", err)
 			return false

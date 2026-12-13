@@ -44,18 +44,21 @@ type InstanceTier struct {
 	CastsShadow          bool
 }
 
-const tierCount = 6
+var tierMinPixels = [...]matrix.Float{0, 12, 40, 128, 420, 1000}
+
+const tierCount = len(tierMinPixels)
 
 // InstanceTiers returns the shared LOD bands for recorded and free cameras.
 func InstanceTiers(m Mesh) [tierCount]InstanceTier {
-	return [tierCount]InstanceTier{
-		{MaxPixels: 12, Triangles: 2},
-		{MinPixels: 12, MaxPixels: 40, Triangles: 12},
-		{MinPixels: 40, MaxPixels: 128, Triangles: 96},
-		{MinPixels: 128, MaxPixels: 420, Triangles: 1024},
-		{MinPixels: 420, MaxPixels: 1000, Triangles: 10000},
-		{MinPixels: 1000, Triangles: m.Triangles},
+	var tiers [tierCount]InstanceTier
+	for i, triangles := range [tierCount]int{2, 12, 96, 1024, 10000, m.Triangles} {
+		tiers[i].Triangles = triangles
+		tiers[i].MinPixels = tierMinPixels[i]
+		if i+1 < tierCount {
+			tiers[i].MaxPixels = tierMinPixels[i+1]
+		}
 	}
+	return tiers
 }
 
 // Tiers stages neighboring levels only where an object's projected radius
