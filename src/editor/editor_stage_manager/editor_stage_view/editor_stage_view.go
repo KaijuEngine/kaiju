@@ -55,6 +55,38 @@ type ViewportToolOwner interface {
 	UpdateViewportTool(view *StageView) bool
 }
 
+// InteractiveViewportTool temporarily captures selection input inside Stage.
+// Other workspaces can own the viewport without entering this mode.
+type InteractiveViewportTool interface {
+	ViewportToolOwner
+	ViewportToolLabel() string
+	StopViewportTool()
+}
+
+func (v *StageView) BeginInteractiveTool(tool InteractiveViewportTool) bool {
+	if !v.open || tool == nil || v.toolOwner != nil || v.transformMan.IsBusy() ||
+		v.vertexSnap.IsBusy() || v.transformTool.IsActive() || v.selectTool.IsActive() {
+		return false
+	}
+	v.transformMan.EnableToolState(ToolStateNone)
+	v.toolOwner = tool
+	return true
+}
+
+func (v *StageView) InteractiveToolLabel() string {
+	if tool, ok := v.toolOwner.(InteractiveViewportTool); ok {
+		return tool.ViewportToolLabel()
+	}
+	return ""
+}
+
+func (v *StageView) StopInteractiveTool() {
+	if tool, ok := v.toolOwner.(InteractiveViewportTool); ok {
+		v.toolOwner = nil
+		tool.StopViewportTool()
+	}
+}
+
 func (v *StageView) Manager() *editor_stage_manager.StageManager { return &v.manager }
 
 func (v *StageView) Camera() *editor_controls.EditorCamera { return v.activeCamera() }
@@ -91,6 +123,7 @@ func (v *StageView) IsCameraPanInputStarting() bool {
 }
 
 func (v *StageView) SetViewportToolOwner(owner ViewportToolOwner) {
+	v.StopInteractiveTool()
 	v.toolOwner = owner
 }
 
@@ -108,6 +141,7 @@ func (v *StageView) Initialize(host *engine.Host, ed EditorStageViewWorkspaceInt
 	defer tracing.NewRegion("StageView.Initialize").End()
 	v.manager.Initialize(host, ed.History(), ed)
 	v.host = host
+	host.OnClose.Add(v.StopInteractiveTool)
 	v.gridVisible = ed.Settings().ShowGrid
 	v.manager.NewStage()
 	v.transformTool.Initialize(host, v, ed.History(), &ed.Settings().Snapping)
@@ -138,6 +172,7 @@ func (v *StageView) Open() {
 
 func (v *StageView) Close() {
 	defer tracing.NewRegion("StageView.Close").End()
+	v.StopInteractiveTool()
 	v.open = false
 	v.hideCameraPreview()
 	v.disableStageRenderViews()
@@ -179,6 +214,9 @@ func (v *StageView) Update(deltaTime float64, proj *project.Project) bool {
 	v.syncCameraPreview()
 	v.stagePicking.Update()
 	v.gridTransform.ResetDirty()
+	if v.toolOwner != nil && v.host.Window.Keyboard.KeyDown(hid.KeyboardKeyEscape) {
+		v.StopInteractiveTool()
+	}
 	// If we are currently using any of the transformation tools, we shouldn't
 	// do any of the other updates like camera
 	if v.transformMan.IsBusy() {
@@ -224,11 +262,13 @@ func (v *StageView) TransformToolState() ToolState {
 
 func (v *StageView) EnableTransformTool(state ToolState) bool {
 	defer tracing.NewRegion("StageView.EnableTransformTool").End()
+	v.StopInteractiveTool()
 	return v.transformMan.EnableToolState(state)
 }
 
 func (v *StageView) EnableWireframeTransformTool(state transform_tools.ToolState) bool {
 	defer tracing.NewRegion("StageView.EnableWireframeTransformTool").End()
+	v.StopInteractiveTool()
 	if !v.manager.HasSelection() {
 		return false
 	}

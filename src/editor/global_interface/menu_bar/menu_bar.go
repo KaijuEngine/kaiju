@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"kaijuengine.com/automation/session"
+	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_overlay/create_entity_data"
 	"kaijuengine.com/editor/editor_overlay/file_browser"
 	"kaijuengine.com/editor/editor_overlay/input_prompt"
@@ -46,6 +48,33 @@ type menuBarTemplateData struct {
 	ShowGrid      bool
 	WorkspaceTabs []WorkspaceTab
 	ActiveTabID   string
+	ToolGroups    map[string][]session.ToolInfo
+}
+
+type extensionHandler interface {
+	LuaExtensionTools() []session.ToolInfo
+	Actions() *editor_action.Service
+}
+
+func (b *MenuBar) toolGroups() map[string][]session.ToolInfo {
+	handler, ok := b.handler.(extensionHandler)
+	if !ok {
+		return nil
+	}
+	groups := make(map[string][]session.ToolInfo)
+	for _, info := range handler.LuaExtensionTools() {
+		if group := info.UI.Menu; group != "" {
+			groups[group] = append(groups[group], info)
+		}
+	}
+	return groups
+}
+
+func (b *MenuBar) openExtension(el *document.Element) {
+	b.hidePopups()
+	if handler, ok := b.handler.(extensionHandler); ok {
+		handler.Actions().OpenLuaExtension(el.Attribute("data-extension"))
+	}
 }
 
 func (b *MenuBar) Initialize(host *engine.Host, handler MenuBarHandler) error {
@@ -106,6 +135,7 @@ func (b *MenuBar) renderDocument() error {
 		ShowGrid:      b.handler.Settings().ShowGrid,
 		WorkspaceTabs: b.tabs,
 		ActiveTabID:   b.activeTabID,
+		ToolGroups:    b.toolGroups(),
 	}
 	doc, err := markup.DocumentFromHTMLAsset(&b.uiMan, "editor/ui/global/menu_bar.go.html",
 		tplData, map[string]func(*document.Element){
@@ -114,6 +144,8 @@ func (b *MenuBar) renderDocument() error {
 			"clickEdit":                b.openMenuTarget,
 			"clickCreate":              b.openMenuTarget,
 			"clickView":                b.openMenuTarget,
+			"clickTools":               b.openMenuTarget,
+			"openExtension":            b.openExtension,
 			"clickHelp":                b.openMenuTarget,
 			"hoverMenuTarget":          b.hoverMenuTarget,
 			"clickToggleGrid":          b.clickToggleGrid,

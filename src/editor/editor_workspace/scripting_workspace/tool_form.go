@@ -3,11 +3,8 @@ package scripting_workspace
 import (
 	"fmt"
 	"maps"
-	"math"
 	"reflect"
 	"slices"
-	"strconv"
-	"strings"
 
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/engine/ui/markup/document"
@@ -111,25 +108,6 @@ func (w *Workspace) RefreshToolForm() {
 	}
 }
 
-func fieldValue(kind any, text string) (any, error) {
-	switch kind {
-	case "int":
-		n, err := strconv.ParseInt(strings.TrimSpace(text), 10, 64)
-		if err != nil {
-			return nil, fmt.Errorf("enter an integer")
-		}
-		return n, nil
-	case "float":
-		n, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
-		if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
-			return nil, fmt.Errorf("enter a finite number")
-		}
-		return n, nil
-	default:
-		return text, nil
-	}
-}
-
 func (f *toolForm) invocation() (string, error) {
 	values := session.Args{}
 	for i, key := range f.keys {
@@ -139,7 +117,7 @@ func (f *toolForm) invocation() (string, error) {
 			values[key] = fields[2].UI.ToCheckbox().IsChecked()
 			continue
 		}
-		v, err := fieldValue(kind, fields[1].UI.ToInput().Text())
+		v, err := session.ToolFieldValue(kind, fields[1].UI.ToInput().Text())
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", key, err)
 		}

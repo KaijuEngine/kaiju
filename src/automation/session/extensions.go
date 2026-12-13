@@ -108,12 +108,15 @@ func (r *Toolbox) Lookup(name string) (ToolInfo, bool) {
 // ToolInfo is a detached description suitable for building a parameter form.
 // Name is the qualified invocation key. Label is the author-provided name.
 type ToolInfo struct {
+	ID                   string // Owner, empty for a temporary session tool.
+	UI                   ExtensionUI
 	Name, Label, Example string
 	Parameters           map[string]Args
 }
 
 func (d *scriptTool) snapshot() ToolInfo {
 	info := d.ToolInfo
+	info.UI.Events = slices.Clone(d.UI.Events)
 	info.Parameters = make(map[string]Args, len(d.Parameters))
 	for name, p := range d.Parameters {
 		info.Parameters[name] = maps.Clone(p)

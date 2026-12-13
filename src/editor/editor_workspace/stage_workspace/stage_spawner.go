@@ -283,6 +283,7 @@ func (w *StageWorkspace) OpenStage(id string) {
 
 func (w *StageWorkspace) loadStage(id string) {
 	defer tracing.NewRegion("StageWorkspace.loadStage").End()
+	w.stageView.StopInteractiveTool()
 	man := w.stageView.Manager()
 	if err := man.LoadStage(id, w.Host, w.ed.Cache(), w.ed.Project()); err != nil {
 		slog.Error("failed to load the stage", "id", id, "error", err)

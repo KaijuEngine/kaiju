@@ -16,10 +16,13 @@ import (
 )
 
 type luaExtensionManager struct {
-	refresh chan struct{}
-	active  map[string]*session.PreparedExtension
-	entries []editor_plugin.LuaExtension
-	problem string
+	runtimes         map[string]*extensionRuntime
+	viewport         *luaViewportTool
+	viewportCommands map[string]string
+	refresh          chan struct{}
+	active           map[string]*session.PreparedExtension
+	entries          []editor_plugin.LuaExtension
+	problem          string
 }
 
 type extensionCandidate struct {
@@ -68,7 +71,7 @@ func (ed *Editor) watchLuaExtensions() {
 			if ctx.Err() != nil {
 				return
 			}
-			if previous.problem != next.problem || !maps.Equal(previous.candidates, next.candidates) {
+			if previous.candidates == nil || previous.problem != next.problem || !maps.Equal(previous.candidates, next.candidates) {
 				// Frame callbacks can run out of order. Publish only one scan
 				// at a time, including while the editor is waiting for input.
 				applied := make(chan struct{})
@@ -129,7 +132,16 @@ func prepareExtensions(ctx context.Context, previous extensionScan, entries []ed
 }
 
 func extensionCommand(id string) editor_action.ActionID {
-	return editor_action.ActionID("lua.extension." + id)
+	return editor_action.LuaExtensionID(id)
+}
+
+func (ed *Editor) LuaExtensionTools() []session.ToolInfo {
+	active := ed.extensions.active
+	tools := make([]session.ToolInfo, 0, len(active))
+	for _, id := range slices.Sorted(maps.Keys(active)) {
+		tools = append(tools, active[id].Info())
+	}
+	return tools
 }
 
 // Only the main thread changes editor registrations. A plugin owns exactly
@@ -138,9 +150,21 @@ func (ed *Editor) applyExtensions(scan extensionScan) {
 	m := &ed.extensions
 	if m.active == nil {
 		m.active = make(map[string]*session.PreparedExtension)
+		m.runtimes = make(map[string]*extensionRuntime)
+		if ed.host != nil {
+			ed.host.OnClose.Add(func() {
+				for _, r := range m.runtimes {
+					r.stop()
+				}
+			})
+		}
 	}
+	changed := false
 	for id := range m.active {
 		if scan.candidates[id].prepared == nil {
+			m.runtimes[id].stop()
+			delete(m.runtimes, id)
+			changed = true
 			ed.mcpServer.tools.RemoveExtension(id)
 			ed.Actions().Unregister(extensionCommand(id))
 			delete(m.active, id)
@@ -170,7 +194,20 @@ func (ed *Editor) applyExtensions(scan extensionScan) {
 			continue
 		}
 		ed.mcpServer.tools.InstallExtension(c.prepared)
+		if old := m.runtimes[id]; old != nil {
+			old.stop()
+		}
 		m.active[id] = c.prepared
+		m.runtimes[id] = ed.startExtensionRuntime(info, c.extension.Project)
+		changed = true
+	}
+	if ed.host != nil && (changed || ed.extensionPanels == nil && ed.initializedWorkspaces != nil) {
+		ed.refreshExtensionPanels()
+		ed.refreshExtensionViewportTools()
+		ed.rebuildMenuBarTabs()
+		if w, ok := ed.activeWorkspaces["stage"].(interface{ RefreshExtensionTools() }); ok {
+			w.RefreshExtensionTools()
+		}
 	}
 	if m.problem != "" {
 		slog.Warn("Lua extension reload", "error", m.problem)

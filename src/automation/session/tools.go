@@ -90,25 +90,31 @@ func (t *toolRun) wrap(ctx context.Context, source string, call scripting.Call) 
 		if err := def.validate(args); err != nil {
 			return nil, err
 		}
-		started := false
-		v, _, err := scripting.Run(ctx, def.source, t.catalog.prelude, func(name string, p Args) (any, error) {
-			if !started && name == "tools.define" && p["name"] == def.Label {
-				started = true
-				return args, nil
-			}
-			// A reusable tool may be authored by another client. Restrict
-			// it to queries and reversible changes even in a trusted session.
-			if started && t.catalog.toolAllowed(name) {
-				return call(name, p)
-			}
-			return nil, fmt.Errorf("%s is unavailable in registered tools", name)
-		})
-		if err == nil && !started {
-			err = errors.New("script did not define the registered tool")
-		}
+		v, err := def.invoke(ctx, t.catalog, Args{"params": args}, call)
 		t.failure = err
 		return v, err
 	}
+}
+
+// Both user commands and editor callbacks start in fresh, restricted VMs.
+// The Go caller determines the invocation type. User parameters cannot
+// impersonate an editor event, even if a tool declares an "event" field.
+func (d *scriptTool) invoke(ctx context.Context, c catalog, request Args, call scripting.Call) (any, error) {
+	started := false
+	v, _, err := scripting.Run(ctx, d.source, c.prelude, func(name string, p Args) (any, error) {
+		if !started && name == "tools.define" && p["name"] == d.Label {
+			started = true
+			return request, nil
+		}
+		if started && c.toolAllowed(name) {
+			return call(name, p)
+		}
+		return nil, fmt.Errorf("%s is unavailable in registered tools", name)
+	})
+	if err == nil && !started {
+		err = errors.New("script did not define the registered tool")
+	}
+	return v, err
 }
 
 func (t *toolRun) commit() error {
@@ -143,7 +149,18 @@ func parseTool(id, source string, a Args) (*scriptTool, error) {
 	}
 	d := &scriptTool{ToolInfo: ToolInfo{Name: name, Label: name, Parameters: map[string]Args{}}, source: source}
 	if id != "" {
+		d.ID = id
 		d.Name = id + "." + name
+	}
+	if raw, exists := a["ui"]; exists {
+		if id == "" {
+			return nil, errors.New("editor UI requires an installed extension")
+		}
+		ui, err := parseExtensionUI(raw, a["hasHandler"] == true)
+		if err != nil {
+			return nil, err
+		}
+		d.UI = ui
 	}
 	keys := slices.Sorted(maps.Keys(items))
 	for _, key := range keys {

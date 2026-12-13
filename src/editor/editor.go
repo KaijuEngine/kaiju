@@ -8,6 +8,7 @@ package editor
 
 import (
 	"log/slog"
+	"strings"
 	"time"
 
 	"kaijuengine.com/build"
@@ -20,7 +21,6 @@ import (
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_workspace"
-	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/editor/global_interface/menu_bar"
 	"kaijuengine.com/editor/global_interface/status_bar"
 	"kaijuengine.com/editor/memento"
@@ -66,6 +66,7 @@ type Editor struct {
 	project               project.Project
 	workspaceState        WorkspaceState
 	activeWorkspaces      map[string]editor_workspace.Workspace
+	extensionPanels       map[string]*extensionPanel
 	workspaceOrder        []string
 	initializedWorkspaces map[string]struct{}
 	globalInterfaces      globalUI
@@ -335,13 +336,15 @@ var defaultWorkspaceOrder = []string{
 func (ed *Editor) reconcileWorkspaces() bool {
 	defer tracing.NewRegion("Editor.reconcileWorkspaces").End()
 	registered := map[string]editor_workspace.Workspace{}
-	for _, w := range editor_workspace_registry.All() {
+	all := ed.registeredWorkspaces()
+	for _, w := range all {
 		registered[w.ID()] = w
 	}
-	// Drop stale entries.
+	// The first Lua scan runs asynchronously. Keep saved tab order and
+	// activation settings for those workspaces until discovery finishes.
 	pruned := ed.settings.Workspaces[:0]
 	for _, cfg := range ed.settings.Workspaces {
-		if _, ok := registered[cfg.ID]; ok {
+		if _, ok := registered[cfg.ID]; ok || (ed.extensionPanels == nil && strings.HasPrefix(cfg.ID, panelIDPrefix)) {
 			pruned = append(pruned, cfg)
 		}
 	}
@@ -352,9 +355,9 @@ func (ed *Editor) reconcileWorkspaces() bool {
 		known[cfg.ID] = true
 	}
 	missing := map[string]bool{}
-	for _, id := range editor_workspace_registry.IDs() {
-		if !known[id] {
-			missing[id] = true
+	for _, w := range all {
+		if !known[w.ID()] {
+			missing[w.ID()] = true
 		}
 	}
 	// Insert missing entries: first walk defaultWorkspaceOrder so we honor
@@ -370,7 +373,8 @@ func (ed *Editor) reconcileWorkspaces() bool {
 		})
 		delete(missing, id)
 	}
-	for _, id := range editor_workspace_registry.IDs() {
+	for _, w := range all {
+		id := w.ID()
 		if !missing[id] {
 			continue
 		}
@@ -391,7 +395,7 @@ func (ed *Editor) reconcileWorkspaces() bool {
 	changed := false
 	newOrder := make([]string, 0, len(ed.settings.Workspaces))
 	for _, cfg := range ed.settings.Workspaces {
-		if !cfg.Enabled {
+		if !cfg.Enabled || registered[cfg.ID] == nil {
 			continue
 		}
 		newOrder = append(newOrder, cfg.ID)
@@ -448,7 +452,7 @@ func (ed *Editor) initializeWorkspaces() {
 // should be impossible because Stage, Content, and Settings are required).
 func (ed *Editor) firstSelectableWorkspaceID() WorkspaceState {
 	for _, cfg := range ed.settings.Workspaces {
-		if cfg.Enabled {
+		if cfg.Enabled && ed.activeWorkspaces[cfg.ID] != nil {
 			return cfg.ID
 		}
 	}

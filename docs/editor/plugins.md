@@ -80,9 +80,90 @@ return kaiju.editor.tool{
 }
 ```
 
-Define exactly one tool. Keep all editor operations inside `execute`. Each invocation uses a fresh, bounded Lua VM and may query state, edit the stage reversibly and work with temporary drafts. Tools cannot save, launch programs or dispatch editor commands. The editor generates fields for `int`, `float`, `bool`, `string` and `material` (asset ID). Use **Edit Lua** to edit the invocation. Change the definition in the extension folder.
+Define exactly one tool. Keep editor operations inside `execute` or `onEvent`. Each invocation uses a fresh, bounded Lua VM and may query state, edit the stage reversibly and work with temporary drafts. Tools cannot save the stage, launch programs or dispatch editor commands. The editor generates fields for `int`, `float`, `bool`, `string` and `material` (asset ID). Use **Edit Lua** to edit the invocation. Change the definition in the extension folder.
 
 The Scripting workspace and clients attached to the editor through MCP share these tools. Search help for `tools.org.example.row` and execute `return kaiju.editor.run_tool("org.example.row.Build Row", {count=6})`. The tool key combines the extension ID and the local tool name. Standalone automation loads approved project tools at startup and skips global installations. See [MCP discovery](../engine/automation_mcp.md#discover-extension-commands) and [temporary tools](../engine/automation.md#register-a-reusable-tool).
+
+---
+
+## Add an editor interface
+
+Try [Level Markers](../examples/extensions/markers/main.lua) by copying its [manifest](../examples/extensions/markers/plugin.json) and Lua file into the same subfolder of the global plugins folder. Open the **Markers** tab to set the height. In Stage, choose **Viewport / Place Marker** in the command palette and click an object. A cross marks the hit point. Press **Esc** to finish. Use **Tools → Level Design → Place Marker** for the standard form with Preview and Run.
+
+These commands check the example from a repository checkout without installing it.
+
+```sh
+kaiju extension validate docs/examples/extensions/markers
+kaiju extension test docs/examples/extensions/markers
+kaiju extension preview docs/examples/extensions/markers
+```
+
+Add an optional `ui` table to an installed API v1 tool. The HTML and CSS stay inside the approved Lua file, so the GitHub installer and project lock cover the whole interface. The following tool works without a selection.
+
+```lua
+local function create(p)
+    return kaiju.stage.current():create("cube", {name=p.label}).id
+end
+
+return kaiju.editor.tool{
+    name="Create Block",
+    parameters={label={type="string",default="Block"}},
+    execute=create,
+    ui={
+        menu="Geometry", workspace="Blocks",
+        html=[[
+            <input id="label" type="text" />
+            <button onclick="create">Create</button>
+        ]],
+        css=[[button { width: 160px; }]]
+    },
+    onEvent=function(e)
+        if e.kind=="panel" and e.action=="create" then
+            create(e.values)
+            return {message="Created block",preferences=e.values}
+        end
+    end
+}
+```
+
+| Field in `ui` | Where it appears |
+|---|---|
+| `menu="Geometry"` | A group under **Tools** |
+| `contextMenu=true` | Right-click a selected Hierarchy entry |
+| `inspector=true` | **Selection tools** in Details, hidden while pinned |
+| `workspace="Blocks"` with `html` and optional `css` | A workspace tab with ID `lua.<extension ID>`, configurable under Settings → Workspaces |
+| `viewport=true` | A separate **Viewport / …** palette action in Stage |
+| `events={"selectionChanged"}` | Passive editor notifications |
+
+The first three open the existing Scripting form. The tool reads the current selection at execution time with `kaiju.viewport.selection()`. Keep the Scripting workspace enabled for these actions. Menu and workspace names start with an ASCII letter, may contain letters, digits, spaces, underscores and hyphens, and have a 56-character limit.
+
+Workspace, viewport and notification features require `onEvent(e)`. The editor owns registrations and cancels callbacks on replacement or disable. A failed definition keeps the previous working global tool. Each callback has a five-second deadline. Return a table or nothing. A failed callback discards pending stage edits. The normal `execute` function remains available to the CLI and MCP. Discovery reports the UI features without sending panel markup. Only the live host dispatches events.
+
+### Workspace controls
+
+Use a balanced fragment of `div`, `p`, `span`, `button` and `input` elements. A button's `onclick` takes one identifier. Inputs require a unique `id` and support text or checkbox values. Use `value`, `placeholder` or `checked` for initial contents. IDs, class names and actions start with an ASCII letter and allow letters, digits, underscores and hyphens up to 56 characters. Scripts, Go templates, external resources and inline styles are unavailable.
+
+Use simple tag, class or ID selectors with optional `:hover`. The editor scopes rules to the panel. Supported properties include colors, font size and weight, text alignment, width, height, gap, padding, margin, border radius and flex layout. Use hex colors, keywords or nonnegative integer sizes in px or percent. Limits are 16 KiB of HTML, 128 elements, 12 nesting levels, 8 KiB of CSS and 64 rules.
+
+Button clicks send `kind="panel"`, `action` and `values` keyed by input ID. IDs matching tool parameters inherit their defaults and validation. Other fields return strings or booleans. Return `message` for the panel status line (up to 1 KiB).
+
+### Preferences and notifications
+
+Every event receives `e.preferences`. Return `preferences={...}` from a panel or viewport click to replace the user-local settings. Use an empty table to reset them. Matching input IDs restore saved values when the panel is built. Store at most 64 string, number or boolean entries totaling 16 KiB. Keys follow the menu name rules. Each project installation has separate preferences from global installations and other projects.
+
+Subscribe to these read-only notifications with `ui.events`. Repeated events of the same kind can be coalesced while the handler is busy. A returned message goes to the editor log and the active extension panel when idle.
+
+| `e.kind` | Payload |
+|---|---|
+| `selectionChanged` | `e.ids` contains the latest selected entity IDs |
+| `contentSaved` | `e.id` identifies the updated asset |
+| `actionExecuted` | `e.id` and `e.source` identify the successful action and origin |
+
+### Viewport tools
+
+Activation sends a read-only `draw` event. Each left-click sends a `viewport` event with local `x`, `y`, `view`, ray `origin` and `direction`, plus `shift` and `ctrl`. A hit also supplies the entity ID in `hit` and world point in `position`. Vector inputs are three-element arrays. Each click can make one undoable batch of stage edits. Press **Esc**, click **Stop**, or leave Stage to release the viewport.
+
+Return up to 256 editor-only line segments in `overlay`. For example, `return {overlay={{from=vec3(),to=vec3(0,2,0),color={1,0.5,0}}}}` draws a vertical orange line. RGB values range from zero to one and default to white. World coordinates must be within ±1,000,000. Omit `overlay` to retain the drawing or return `overlay={}` to clear it. The editor retains the geometry between clicks without running Lua every frame.
 
 ---
 

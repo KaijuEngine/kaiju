@@ -20,6 +20,14 @@
 		#stageName { font-size: 14px; font-weight: 600; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 		.spacer { flex: 1; min-width: 0; }
 		#dimensionToggle { height: 27px; font-size: 12px; padding: 0 8px; }
+		#viewportToolStop {
+			display: none; height: 28px; max-width: 200px; padding: 0 10px; border-radius: 5px;
+			color: #FFFFFF; background-color: #682A2D; border: 1px solid #B15451; font-size: 13px;
+			white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+		}
+		#viewportToolStop.active { display: flex; }
+		#stageToolbar .toolHidden { display: none; }
+		#viewportToolStop:hover { background-color: #881E1E; }
 		#ftdePrompt {
 			position: absolute; width: 340px; top: 85px; left: 50%; transform: translateX(-50%);
 			padding: 16px; background-color: #302D2B; color: #F4F4F5; border: 1px solid #504D4A;
@@ -40,6 +48,7 @@
 		<button class="icon" group="tools" onclick="setTool" title="Move">&#xE89F;</button>
 		<button class="icon" group="tools" onclick="setTool" title="Rotate">&#xE41A;</button>
 		<button class="icon" group="tools" onclick="setTool" title="Scale">&#xE89E;</button>
+		<button id="viewportToolStop" onclick="stopViewportTool" title="Stop viewport tool (Esc)">Stop tool</button>
 		<div class="spacer"></div>
 		<div id="stageViewMode" onclick="toggleViewMenu" title="View mode (Shift+V)">
 			<span id="modeGlyph" class="icon">&#xE40A;</span><span id="modeName">Shaded</span><span class="icon">&#xE5CF;</span>

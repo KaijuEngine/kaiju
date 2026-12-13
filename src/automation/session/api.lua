@@ -132,8 +132,12 @@ kaiju={
         actions=actions,
         tool=function(t)
             assert(type(t.execute)=="function", "tool requires execute(params)")
-            local args=call("tools.define",{name=t.name,parameters=t.parameters or {}})
-            if args then return t.execute(args) end
+            local request=call("tools.define",{name=t.name,parameters=t.parameters or {},
+                ui=t.ui,hasHandler=type(t.onEvent)=="function"})
+            if request then
+                if request.event then return t.onEvent(request.event) end
+                return t.execute(request.params)
+            end
             return t.name
         end,
         run_tool=function(name,args) return call("tools.run",{name=name,args=args or {}}) end

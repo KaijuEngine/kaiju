@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_plugin"
 	"kaijuengine.com/editor/editor_stage_manager"
@@ -41,7 +42,7 @@ func TestToolFieldValue(t *testing.T) {
 		{"string", " quoted \"\n ", " quoted \"\n "},
 		{"material", "mat-123", "mat-123"},
 	} {
-		got, err := fieldValue(c.kind, c.input)
+		got, err := session.ToolFieldValue(c.kind, c.input)
 		if got != c.want || (err != nil) != (c.want == nil) {
 			t.Errorf("%s %q: got %v, %v, want %v", c.kind, c.input, got, err, c.want)
 		}

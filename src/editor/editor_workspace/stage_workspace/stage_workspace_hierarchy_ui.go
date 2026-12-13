@@ -33,6 +33,7 @@ type WorkspaceHierarchyUI struct {
 	entityTemplate       *document.Element
 	entityList           *document.Element
 	hierarchyDragPreview *document.Element
+	extensionMenu        *context_menu.ContextMenu
 	searchQuery          string
 	stylesQueued         bool
 }
@@ -244,8 +245,18 @@ func (hui *WorkspaceHierarchyUI) entityContextMenu(e *document.Element) {
 			Call:  func() { hui.removeEntityFromParent(entity) },
 		})
 	}
+	builtins := len(options)
+	if man.IsSelected(entity) {
+		options = w.appendExtensionOptions(options)
+	}
 	w.ed.BlurInterface()
-	context_menu.Show(w.Host, options, w.Host.Window.Cursor.ScreenPosition(), w.ed.FocusInterface)
+	menu, err := context_menu.Show(w.Host, options, w.Host.Window.Cursor.ScreenPosition(), func() {
+		hui.extensionMenu = nil
+		w.ed.FocusInterface()
+	})
+	if err == nil && len(options) > builtins {
+		hui.extensionMenu = menu
+	}
 }
 
 func (hui *WorkspaceHierarchyUI) deleteContextEntity(entity *editor_stage_manager.StageEntity) {

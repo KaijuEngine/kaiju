@@ -89,11 +89,13 @@ func (ed *Editor) CreateNewStage() {
 			CancelText:  "No",
 			OnConfirm: func() {
 				ed.FocusInterface()
+				ed.stageView.StopInteractiveTool()
 				ed.stageView.Manager().NewStage()
 			},
 			OnCancel: func() { ed.FocusInterface() },
 		})
 	} else {
+		ed.stageView.StopInteractiveTool()
 		ed.stageView.Manager().NewStage()
 	}
 }

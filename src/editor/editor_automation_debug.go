@@ -41,7 +41,11 @@ func IntegrationToolEditor(host *engine.Host, root string, ext editor_plugin.Lua
 	ed.workspaceOrder = []string{stage_workspace.ID, sw.ID()}
 	ed.rebuildMenuBarTabs()
 	ed.applyExtensions(prepareExtensions(context.Background(), extensionScan{}, []editor_plugin.LuaExtension{ext}, nil))
-	return ed, func() { cleanup(); sw.Shutdown() }, nil
+	return ed, func() {
+		ed.applyExtensions(extensionScan{})
+		cleanup()
+		sw.Shutdown()
+	}, nil
 }
 
 func integrationEditor(host *engine.Host, root string) (*Editor, func(), error) {

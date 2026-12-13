@@ -180,7 +180,7 @@ func (w *SettingsWorkspace) toggleWorkspaceEnabled(e *document.Element) {
 		return
 	}
 	cfg := &w.editorSettings.Workspaces[idx]
-	if ws, ok := editor_workspace_registry.Get(cfg.ID); ok && ws.IsRequired() {
+	if ws, ok := w.registeredWorkspace(cfg.ID); ok && ws.IsRequired() {
 		return // required: ignore and let reconcile force it back next pass
 	}
 	cfg.Enabled = !cfg.Enabled
@@ -494,7 +494,7 @@ func (w *SettingsWorkspace) uiData() settingsWorkspaceData {
 func (w *SettingsWorkspace) buildWorkspaceRows() []workspaceRowData {
 	rows := make([]workspaceRowData, 0, len(w.editorSettings.Workspaces))
 	for _, cfg := range w.editorSettings.Workspaces {
-		ws, ok := editor_workspace_registry.Get(cfg.ID)
+		ws, ok := w.registeredWorkspace(cfg.ID)
 		if !ok {
 			// Stale entry — show id only so the user knows it exists, but
 			// it's effectively unmanageable until the workspace is restored.
@@ -514,6 +514,15 @@ func (w *SettingsWorkspace) buildWorkspaceRows() []workspaceRowData {
 		})
 	}
 	return rows
+}
+
+func (w *SettingsWorkspace) registeredWorkspace(id string) (editor_workspace.Workspace, bool) {
+	if registry, ok := w.editor.(interface {
+		RegisteredWorkspace(string) (editor_workspace.Workspace, bool)
+	}); ok {
+		return registry.RegisteredWorkspace(id)
+	}
+	return editor_workspace_registry.Get(id)
 }
 
 func (w *SettingsWorkspace) funcMap() map[string]func(*document.Element) {

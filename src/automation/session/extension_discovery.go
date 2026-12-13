@@ -37,8 +37,9 @@ type ExtensionSummary struct {
 // parameter map escapes the registry. Every argument has a validated default.
 type ExtensionCommand struct {
 	ExtensionSummary
-	Example     string `json:"example"`
-	InputSchema Args   `json:"inputSchema"`
+	Example     string      `json:"example"`
+	InputSchema Args        `json:"inputSchema"`
+	UI          ExtensionUI `json:"ui,omitzero"`
 }
 
 func (p *PreparedExtension) Command() ExtensionCommand {
@@ -71,7 +72,10 @@ func (d *scriptTool) command(id string) *ExtensionCommand {
 		}
 		properties[name] = prop
 	}
+	ui := d.UI
+	ui.HTML, ui.CSS, ui.Events = "", "", slices.Clone(ui.Events)
 	return &ExtensionCommand{
+		UI:               ui,
 		ExtensionSummary: ExtensionSummary{id, d.Name, d.Label},
 		Example:          d.Example,
 		InputSchema:      Args{"type": "object", "properties": properties, "additionalProperties": false},
