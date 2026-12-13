@@ -12,6 +12,7 @@ import (
 	"kaijuengine.com/rendering/gpu_enums"
 	"kaijuengine.com/rendering/offscreen"
 	"kaijuengine.com/rendering/scene_visibility"
+	vk "kaijuengine.com/rendering/vulkan"
 )
 
 func TestStaticStreamReuseAndDrawIsolation(t *testing.T) {
@@ -199,6 +200,57 @@ func TestCurrentDepthRequiresAllGPUChunks(t *testing.T) {
 	v.chunks[1].sets[0].Handle = unsafe.Pointer(new(int))
 	if !v.canDefer(0) || v.canDefer(1) {
 		t.Fatal("expected all chunks ready only on the first slot")
+	}
+}
+
+func TestStaticShadowSkipsEmptyRepair(t *testing.T) {
+	// The point misses a left-edge repair but hits the second strip of
+	// a diagonal scroll. A full cascade must also warm this stream.
+	idx, err := scene_visibility.Build([]scene_visibility.Placement{{Center: matrix.Vec3{0, -.98, .5}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	batches, err := idx.DrawBatches([]geometry.Frustum{{}}, func(uint32) scene_visibility.DrawGeometry {
+		return scene_visibility.DrawGeometry{IndexCount: 3}
+	}, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := new(GPUDevice)
+	lights := LightsForRender{Lights: []Light{{device: g, castsShadows: true}}}
+	lights.Lights[0].lightSpaceMatrix[0] = matrix.Mat4Identity()
+	rp := &RenderPass{construction: RenderPassDataCompiled{Name: "light_offscreen"}}
+	group := DrawInstanceGroup{static: &StaticInstances{index: idx}, instanceSize: 64,
+		Mesh: &Mesh{}, MaterialInstance: &Material{renderPass: rp}}
+	state := DrawInstanceViewState{static: &staticInstanceView{stride: 16, chunks: make([]staticInstanceChunk, 1)}}
+	state.instanceBuffer.size = 64
+	state.rawData.byteMapping[0] = unsafe.Pointer(new(matrix.Mat4))
+	for b := range batches {
+		// Simulate an already allocated slot without issuing Vulkan calls.
+		ch := &state.static.chunks[0]
+		ch.template = b
+		f := &ch.frames[0]
+		f.chunk, f.batch = ch, b
+		f.block = &geometryBlock{mapped: make([]byte, len(b.Words)*4)}
+		f.set = vk.DescriptorSet(unsafe.Pointer(new(int)))
+		partial := shadowUpdate{w: shadowPageSize, h: lightDepthMapHeight}
+		diagonal := partial
+		diagonal.dx, diagonal.dy = shadowPageSize, shadowPageSize
+		for _, update := range []shadowUpdate{partial, diagonal, partial, {}} {
+			g.passes.shadowUpdate = update
+			before := g.passes.geometry.ShadowStaticDispatches
+			if !g.prepareStatic(&group, &state, RenderViewFrame{}, lights, false, nil) {
+				t.Fatal("failed to prepare caster")
+			}
+			want := before + 1
+			if update == partial {
+				want = before
+			}
+			if state.geometry.culled != (update == partial) || g.passes.geometry.ShadowStaticDispatches != want ||
+				len(g.static.jobs) != want || len(g.static.shadows[0].dispatches) != want {
+				t.Fatalf("stale draw, dispatch or feedback for repair %+v", update)
+			}
+		}
 	}
 }
 

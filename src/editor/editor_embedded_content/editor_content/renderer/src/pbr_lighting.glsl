@@ -146,6 +146,9 @@ void pbrAccumulateLight(int lightIndex, vec3 albedo, vec3 normal,
 #endif
 	float visibility = pbrLightVisibility(light.type, lightIndex, shadowNormal,
 		lightDirection, light);
+	// Ambient light has already been accumulated. A fully occluded light
+	// contributes neither transmitted diffuse nor the direct GGX lobe.
+	if (visibility == 0.0) return;
 #ifdef MASKED
 	if (backlit) {
 		float transmitted = transmission * (1.0 - metallic) * 0.96 * (-nDotL) / PI;

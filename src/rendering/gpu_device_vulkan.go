@@ -347,8 +347,7 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 	res := vk.QueuePresent(vk.Queue(g.LogicalDevice.presentQueue), &scratch.present)
 	if t != nil && t.active != nil {
 		t.active.cpu.Present = t.checkpoint()
-		t.active.submitted = true
-		t.active = nil
+		t.submitted()
 	}
 	qPresent.End()
 	switch res {

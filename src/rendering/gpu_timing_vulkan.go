@@ -25,12 +25,13 @@ type GPUPassTiming struct {
 // measured passes, excluding CPU work and presentation. Repeated names can
 // occur in multi-view rendering. Dropped counts passes beyond the fixed cap.
 type GPUFrameTiming struct {
-	Sequence       uint64
-	Duration       time.Duration
-	CPU            RenderCPUTiming
-	Supported      bool
-	Count, Dropped int
-	Passes         [maxTimedPasses]GPUPassTiming
+	Sequence                                           uint64
+	Duration                                           time.Duration
+	CPU                                                RenderCPUTiming
+	FullCascades, ShadowPagesUpdated, ShadowDispatches int
+	Supported                                          bool
+	Count, Dropped                                     int
+	Passes                                             [maxTimedPasses]GPUPassTiming
 }
 
 // RenderCPUTiming measures CPU wall time for the same submitted frame as
@@ -53,6 +54,7 @@ type gpuTimer struct {
 	validBits uint32
 	values    [2 * maxTimedPasses]uint64
 	active    *gpuQuerySlot
+	capture   []GPUFrameTiming
 	slots     [maxFramesInFlight]gpuQuerySlot
 }
 
@@ -74,10 +76,38 @@ func (t *gpuTimer) checkpoint() time.Duration {
 }
 
 type gpuQuerySlot struct {
-	cpu            RenderCPUTiming
-	names          [maxTimedPasses]string
-	count, dropped int
-	submitted      bool
+	output                  *GPUFrameTiming
+	full, pages, dispatches int
+	cpu                     RenderCPUTiming
+	names                   [maxTimedPasses]string
+	count, dropped          int
+	submitted               bool
+}
+
+// CaptureGPUTimings assigns the next len(dst) submitted frames to dst in
+// submission order. Unlike polling GPUTiming, this retains isolated spikes
+// even when two query slots retire between host updates. Start on the
+// render thread with timing enabled. Read the buffer only after synchronizing
+// with that thread. A zero Sequence means the slot has not published. Passing
+// nil stops assigning new frames. Already submitted slots retain their output
+// until their fences retire, so don't reuse that storage before then.
+func (g *GPUDevice) CaptureGPUTimings(dst []GPUFrameTiming) {
+	clear(dst)
+	if t := g.timing.Load(); t != nil && (!t.tried || t.pool != nil) {
+		t.capture = dst
+	}
+}
+
+func (t *gpuTimer) submitted() {
+	if len(t.capture) > 0 {
+		t.active.output = &t.capture[0]
+		t.capture = t.capture[1:]
+		if len(t.capture) == 0 {
+			t.capture = nil
+		}
+	}
+	t.active.submitted = true
+	t.active = nil
 }
 
 // SetGPUTimingEnabled requests timestamp collection from the next frame.
@@ -197,6 +227,7 @@ func (g *GPUDevice) recycleGPUTiming(frame int) {
 
 func (t *gpuTimer) publish(slot *gpuQuerySlot) {
 	sample := GPUFrameTiming{Supported: true, Count: slot.count, Dropped: slot.dropped, CPU: slot.cpu}
+	sample.FullCascades, sample.ShadowPagesUpdated, sample.ShadowDispatches = slot.full, slot.pages, slot.dispatches
 	// Sign-extend differences from the first timestamp before converting
 	// ticks to nanoseconds. Submission order can differ from recording order.
 	// A frame must span less than half the timestamp counter's wrap period.
@@ -218,6 +249,10 @@ func (t *gpuTimer) publish(slot *gpuQuerySlot) {
 	sample.Sequence = t.latest.Sequence + 1
 	t.latest = sample
 	t.mu.Unlock()
+	if slot.output != nil {
+		*slot.output = sample
+		slot.output = nil
+	}
 }
 
 func (g *GPUDevice) destroyGPUTiming() {

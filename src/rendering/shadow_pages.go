@@ -65,8 +65,13 @@ func (s *shadowGrid) cascade(index int, rotation matrix.Mat4, center matrix.Vec4
 	projection.Orthographic(-radius, radius, -radius, radius, -sphere-guard-lightDirectionalScaleOut, sphere+guard)
 	rotation.Translate(matrix.Vec3{0, 0, -s.depth[index]})
 	m := matrix.Mat4Multiply(rotation, projection)
-	m[12] = matrix.Round(-center.X()*projection[0]/step) * step
-	m[13] = matrix.Round(-center.Y()*projection[5]/step) * step
+	// Stagger page boundaries across cascades to spread strip work over
+	// camera motion. Anchor the coarsest grid at zero. Whole-texel offsets
+	// preserve the light-space sample lattice and the half-page guard.
+	offset := (MaxCascades - 1 - index) * shadowPageSize / MaxCascades
+	phase := matrix.Float(2*offset) / lightDepthMapWidth
+	m[12] = matrix.Round((-center.X()*projection[0]-phase)/step)*step + phase
+	m[13] = matrix.Round((-center.Y()*projection[5]-phase)/step)*step + phase
 	return m
 }
 

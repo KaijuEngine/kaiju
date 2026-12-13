@@ -103,3 +103,37 @@ func TestGPUTimingSnapshotAllocations(t *testing.T) {
 		t.Fatalf("timestamp snapshot allocated %v times", n)
 	}
 }
+
+func TestGPUCaptureKeepsSubmittedFrames(t *testing.T) {
+	g := new(GPUDevice)
+	g.SetGPUTimingEnabled(true)
+	timer := g.timing.Load()
+	timer.validBits, timer.period = 64, 1
+	dst := make([]GPUFrameTiming, 2)
+	run := func() {
+		g.CaptureGPUTimings(dst)
+		for i := range dst {
+			timer.active = &timer.slots[i]
+			*timer.active = gpuQuerySlot{count: 1, pages: 32 * (i + 1), dispatches: i + 5, full: i}
+			timer.submitted()
+		}
+		if timer.capture != nil || timer.active != nil || dst[0].Sequence != 0 || dst[1].Sequence != 0 {
+			t.Fatal("unfenced capture published or still active")
+		}
+		for i := range dst {
+			timer.values[1] = uint64(i + 3)
+			timer.publish(&timer.slots[i])
+			if timer.slots[i].output != nil {
+				t.Fatal("retained published output")
+			}
+		}
+		if dst[1] != g.GPUTiming() || dst[1].Sequence != dst[0].Sequence+1 ||
+			dst[0].Duration != 3 || dst[0].ShadowPagesUpdated != 32 || dst[1].Duration != 4 ||
+			dst[1].ShadowDispatches != 6 || dst[1].FullCascades != 1 {
+			t.Fatal("lost per-submission measurements")
+		}
+	}
+	if n := testing.AllocsPerRun(100, run); n != 0 {
+		t.Fatalf("capture allocated %g times", n)
+	}
+}

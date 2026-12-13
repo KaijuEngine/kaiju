@@ -216,7 +216,7 @@ func TestCompactDrawsVulkan(t *testing.T) {
 	poses[1].Planes[0].Dot = -1 // All hidden.
 	view := idx.NewView()
 	scratch := make([]uint32, len(src))
-	for _, stride := range []uint32{0, 4, 32} {
+	for _, stride := range []uint32{0, 4, 16, 32} {
 		batches, err := idx.DrawBatches(poses, testDraw, stride)
 		if err != nil {
 			t.Fatal(err)
@@ -227,11 +227,14 @@ func TestCompactDrawsVulkan(t *testing.T) {
 				if stride == 32 {
 					b.PackSourceTail(stride - 2)
 					inputStride = 2
-				} else {
+				} else if stride != 16 {
 					b.SetSharedTail(2)
 				}
 				for i, id := range b.PlacementIDs() {
-					copy(b.Records()[uint32(i)*inputStride:], []uint32{id, id + 7})
+					record := b.Records()[uint32(i)*inputStride:]
+					for j := range inputStride {
+						record[j] = id + j*7
+					}
 				}
 			}
 			for pass := range 2 {
@@ -274,8 +277,16 @@ func TestCompactDrawsVulkan(t *testing.T) {
 						for k := range cmd[1] {
 							record := b.Words[first+k*stride : first+(k+1)*stride]
 							id := record[0]
-							if int(id) >= len(src) || src[id].Prototype != draw.Prototype || scratch[id] != 1 || record[1] != id+7 || !slices.Equal(record[2:], b.SharedTail()) {
+							// Split matrices copy all 16 words, including across
+							// sparse leaves and nonzero per-pose draw offsets.
+							body := stride - uint32(len(b.SharedTail()))
+							if int(id) >= len(src) || src[id].Prototype != draw.Prototype || scratch[id] != 1 || !slices.Equal(record[body:], b.SharedTail()) {
 								t.Fatalf("unexpected instance %v in draw %v", record, draw)
+							}
+							for j := range body {
+								if record[j] != id+j*7 {
+									t.Fatalf("stride %d instance %d corrupted at word %d", stride, id, j)
+								}
 							}
 							scratch[id] = 0
 							want--

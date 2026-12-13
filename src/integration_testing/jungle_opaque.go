@@ -62,7 +62,7 @@ func checkJungleOpaque(host *engine.Host, view *rendering.RenderView, camera jun
 	if mode != "reference" && mode != "compare" {
 		panic("KAIJU_JUNGLE_OPAQUE_CHECK must be reference or compare")
 	}
-	if os.Getenv("KAIJU_JUNGLE_SHADOW_CHECK") == "1" {
+	if jungleShadowCheckEnabled() {
 		panic("run Jungle opaque and shadow comparisons separately")
 	}
 	view.SetTemporalAA(false)

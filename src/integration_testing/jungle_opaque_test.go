@@ -13,6 +13,31 @@ import (
 	"kaijuengine.com/rendering"
 )
 
+func TestJunglePoseTimings(t *testing.T) {
+	wall := []time.Duration{8 * time.Millisecond, 2 * time.Millisecond}
+	gpu := []rendering.GPUFrameTiming{{Sequence: 6, Count: 3, ShadowPagesUpdated: 32}, {Sequence: 7}}
+	gpu[0].Passes[0] = rendering.GPUPassTiming{Name: "light_offscreen_csm2", Duration: time.Millisecond}
+	gpu[0].Passes[1] = rendering.GPUPassTiming{Name: "opaque", Duration: time.Millisecond}
+	gpu[0].Passes[2] = gpu[0].Passes[1]
+	gpu[1].CPU.Fence = 500 * time.Microsecond
+	got := junglePoseTimings(wall, gpu)
+	if got[0].WallMS != 8 || got[0].Pages != 32 || got[0].OpaqueMS != 2 ||
+		got[0].ShadowMS != [3]float64{0, 0, 1} || got[1].Pose != 1 || got[1].FenceMS != .5 {
+		t.Fatalf("wrong pose attribution %+v", got)
+	}
+	for _, bad := range []rendering.GPUFrameTiming{{}, {Sequence: 6}, {Sequence: 8}, {Sequence: 7, Dropped: 1}} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("accepted invalid sample sequence %d, dropped %d", bad.Sequence, bad.Dropped)
+				}
+			}()
+			gpu[1] = bad
+			junglePoseTimings(wall, gpu)
+		}()
+	}
+}
+
 func TestJungleCPUStageSamples(t *testing.T) {
 	frame := func(seq uint64, ms time.Duration) rendering.GPUFrameTiming {
 		return rendering.GPUFrameTiming{Sequence: seq, CPU: rendering.RenderCPUTiming{Record: ms * time.Millisecond}}

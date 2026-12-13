@@ -138,7 +138,7 @@ On a page crossing the graphics queue copies overlapping depth once through a sh
 
 For a stationary grid, changes to ordinary rigid and masked depth records automatically invalidate the page-aligned rectangle covering the old and new world-space bounds. This handles transform, opacity, activation and membership changes within a group. The renderer redraws all contributing casters inside the rectangle to restore previously occluded depth. It skips the transfer. Widely separated edits can invalidate the whole cascade.
 
-For animation known only to a shader, call `view.InvalidateShadowBounds(sweptBounds)` before each changed frame is captured. Include the old and new poses in this world-space `geometry.AABB` and keep mesh culling bounds conservative. Each view retains 16 explicit edits so cascades and queued snapshots can consume their own intervals. If bounds are unknown, disable caching or call `InvalidateStaticShadows()`. Full refreshes also cover overwritten history, incompatible motion, concurrent grid and caster changes, lost overlap, resource or owner changes, evictions and unresolved geometry requests.
+For animation known only to a shader, call `view.InvalidateShadowBounds(sweptBounds)` before each changed frame is captured. Include the old and new poses in this world-space `geometry.AABB` and keep mesh culling bounds conservative. Each view retains 16 explicit edits so cascades and queued snapshots can consume their own intervals. If bounds are unknown, disable caching or call `InvalidateStaticShadows()`. Full refreshes also cover overwritten history, incompatible motion, concurrent grid and caster changes, lost overlap, resource or owner changes, evictions and geometry requests that cannot be traced to a single patch.
 
 Set `KAIJU_JUNGLE_SHADOWS` before each fresh launch of `jungle-scene`. Save the report before the next launch.
 
@@ -161,6 +161,8 @@ The following runs used the same Blender 5.3 extraction, warm texture cache, HDR
 `PathShadows` covers all 120 moving frames. Each incremental run reused 365,184 of 368,640 pages (99.06%). Fenced GPU counters reported 390,668 survivors out of 50,974,656 strip candidates. These count placement and detail candidates across fresh dispatches, including repeated tests of the same objects. All 1,080 idle cascades were cache hits.
 
 #### Diagonal and local update verification
+
+Use `KAIJU_JUNGLE_SHADOW_CHECK=refine` for a separate run through the first delayed geometry repair. This follows the original camera path without forcing early redraws that would bring the missing pages into memory. It requires a stationary partial update before the end of the path and compares it against a full refresh at the same pose. Clear the variable before timing.
 
 Set `KAIJU_JUNGLE_SHADOW_CHECK=1` in incremental mode for a separate run with TAA disabled. The test requests a bounded update, crosses the light grid diagonally in both directions, then traverses the path forward and backward. At each comparison it forces all three cascades to redraw at the same pose. The run writes paired PNGs and `shadow-check.json`. It fails above 1 RGB RMS level on a 0–255 scale or if over 0.1% of pixels differ by more than eight levels in any channel. Add `KAIJU_VERIFY_GEOMETRY=1` to compare GPU virtual geometry commands with the CPU selection.
 
@@ -397,6 +399,42 @@ An early run allocated eleven 112-byte objects at idle. A separate heap profile 
 After these measurements, explicit submissions gained a shutdown guard. They queue before the stop request or return an error. The automatic frame path bypasses the guard.
 
 The rebuilt executable passed all five unjittered camera checks against the original `ec5793280` executable with adaptive depth enabled in both. Maximum RGB RMSE was 0.153/255. At most four of 921,600 pixels per view differed by more than eight levels in any channel, with a largest channel difference of 172. The moving-occluder test also passed. It skipped the depth split on 349 of 360 exposed frames, allocated zero Go objects and recovered when the occluder returned.
+
+#### Moving-camera GPU timing
+
+The full-scene report includes `PathFrames` in camera order on devices with timestamp support. `GPUDevice.CaptureGPUTimings` associates each submission with an entry in preallocated storage. The renderer publishes query results after the normal frame-slot fence. The benchmark waits for the tail after measurement and rejects missing, repeated or incomplete path samples. `PathGPU` still trims eight samples from each end for comparison with earlier runs.
+
+Use `GPUMS`, `OpaqueMS`, the three entries in `ShadowMS`, and the page and dispatch counts to identify expensive poses. GPU passes may overlap. `RecordMS` and `FenceMS` belong to the same render submission. `WallMS` is the host interval while driving that pose. A slow GPU frame can raise wall time several poses later.
+
+On the original path, pose 86 crossed a page boundary on all three cascades. The far strip requested four missing virtual geometry pages. When the feedback reached the CPU, poses 89–91 each repainted the entire 4096 × 4096 far map. The host paid for those frames several poses later. Three changes limit the cost.
+
+* Offset each cascade's page boundaries by roughly a third of a page, in whole texels. Keep the far grid fixed. Each cascade still moves in 128-texel steps on its original texel lattice. This spreads the work on this path. Different camera trajectories can still cross several grids at once.
+* Test the static placement hierarchy against the guarded repair frusta before recording a GPU dispatch. Reject a prototype only when all leaves miss both strips. The GPU still classifies and compacts individual instances for the remaining prototypes.
+* Keep the last single-rectangle update and its submission frame. When matching fenced feedback requests detail, replay that area without scrolling it again. Reuse the repair while the older feedback drains. A change in residency during that wait, uncertain feedback, CPU requests, diagonal damage or an incompatible cache key takes the conservative full redraw path.
+
+Across 120 poses, refreshed pages fell from 3,456 to 544 and fresh static shadow dispatches fell from 5,325 to 3,314. The new grid crossed 16 times versus 12 previously. One 32-page repair replaced three full redraws. The opening view retained 834,887 static instances and 989 virtual groups. Fully shadowed PBR lights now skip direct GGX and transmission after computing visibility. The timing comparison covers all changes together.
+
+The following values are medians of four launches per build on the Ryzen 9 7900X and RTX 4080 SUPER with Go 1.27.0, 1280 × 720, incremental shadows, adaptive current-depth culling, clustered lighting and TAA. The control used `74d90db63` with the same per-submission timing instrumentation. Vulkan validation was off for timing. Each launch warmed up for 180 frames and measured 360 idle and 120 moving frames. All eight launches recorded zero Go allocations, bytes and collections in both intervals.
+
+| Moving frame metric (ms) | Control | Updated |
+| --- | ---: | ---: |
+| Wall mean | 4.694 | 4.576 |
+| Wall median | 4.132 | 4.409 |
+| Wall p95 | 8.472 | 7.354 |
+| Wall p99 | 16.764 | 8.981 |
+| GPU mean | 4.533 | 4.329 |
+| GPU median | 3.944 | 3.956 |
+| GPU p95 | 6.691 | 6.622 |
+| GPU p99 | 16.343 | 7.492 |
+| GPU maximum | 16.968 | 7.778 |
+| Opaque GPU median | 3.519 | 3.524 |
+| Maximum render-thread fence wait | 14.327 | 6.089 |
+
+GPU mean, p99, maximum and maximum fence wait use all 120 poses. GPU median, p95 and opaque median use the 104-sample summary. Wall p99 fell by 46% and GPU p99 by 54%. The wall median rose 6.7% moving and 4.4% idle. Opaque shading time was effectively unchanged. With just 120 frames, p99 represents the second-slowest sample. The results apply to this path and hardware.
+
+Two more launches with the updated shadow layout and the original PBR fragments measured 3.528 and 3.571 ms for the opaque median and 4.466 and 4.207 ms for the moving wall median. The fully shadowed light shortcut has no clear timing advantage on this scene.
+
+In separate validated runs, all five unjittered views passed against the original build (worst RGB RMSE 0.154/255 or less, at most three pixels per view above eight levels). All ten local, diagonal and path comparisons passed against forced redraws with CPU geometry verification enabled. At pose 89 the separate refinement check had RGB RMSE 0.012/255 and one pixel above eight levels. Both shadow checks also passed in ring mode. The moving-sphere test refreshed 25 pages and matched the forced redraw exactly.
 
 #### Cross-engine check
 

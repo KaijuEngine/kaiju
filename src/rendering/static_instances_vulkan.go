@@ -462,6 +462,7 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 	}
 	reference := view.Key() != nil && view.Key().GeometryView() == GeometryOriginal
 	stats := &g.passes.geometry.Static
+	state.geometry.culled = false
 	var history *depthFrame
 	if rp := group.MaterialInstance.renderPass; rp.IsShadowPass() {
 		stats = nil
@@ -472,6 +473,14 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		if cascade, ok := shadowCascadeIndex(rp.construction.Name); ok {
 			if light := lights.directionalShadowLightIndex(); light >= 0 {
 				key.shadowFrusta(lights.Lights[light].lightSpaceMatrix[cascade], g.passes.shadowUpdate)
+				// Partial repairs often miss an entire prototype. Skip both
+				// dispatch and draw without disturbing the last fenced stream.
+				// Full cascades still warm every slot and feedback buffer.
+				if g.passes.shadowUpdate.w > 0 && !src.index.IntersectsCells(key.frustum) &&
+					(!key.twoStrips || !src.index.IntersectsCells(key.otherFrustum())) {
+					state.geometry.culled = true
+					return true
+				}
 			}
 		}
 	} else if g.static.hiz && !reference && rp.construction.depthPyramid {

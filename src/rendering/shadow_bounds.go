@@ -44,6 +44,7 @@ type shadowChanges struct {
 	from            DescriptorWriteSignature
 	bounds          geometry.AABB
 	valid, overflow bool
+	cpuPending      bool
 }
 
 func (c *shadowChanges) addGroup(f *DrawInstanceFrameData) {

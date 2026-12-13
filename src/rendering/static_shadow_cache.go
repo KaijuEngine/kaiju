@@ -87,6 +87,52 @@ type staticShadowEntry struct {
 	origin shadowOrigin
 	frame  uint64
 	stable int
+	patch  shadowPatchFeedback
+}
+
+// Keep the last single-rectangle submission across intervening cache hits.
+// A diagonal update covers two rectangles and requires the full fallback.
+type shadowPatchFeedback struct {
+	area          shadowUpdate
+	frame, source uint64
+}
+
+func (e *staticShadowEntry) selectUpdate(key staticShadowKey, frame, completed uint64, changes shadowChanges, scroll, uploaded bool) (bool, shadowUpdate) {
+	p := &e.patch
+	if scroll && key.refining && !changes.cpuPending && key.paged && e.frame+1 == frame &&
+		e.stable == maxFramesInFlight && p.frame > 0 && frame-p.frame <= maxFramesInFlight {
+		prev := e.key
+		prev.refining = true
+		if prev == key {
+			if completed == p.frame {
+				// Only the newly exposed area requested finer geometry. Its
+				// translation has already been applied to the stored depth.
+				e.key, e.frame = key, frame
+				p.source, p.frame = completed, frame
+				return false, p.area
+			}
+			// PendingPages still refers to the original cut until the
+			// repair's fence retires. Hold that repair while intervening
+			// slots arrive in order and no new geometry became resident.
+			if !uploaded && e.key.refining && p.source != 0 && completed < p.frame && completed == p.source+(frame-p.frame) {
+				e.frame = frame
+				return true, shadowUpdate{}
+			}
+		}
+	}
+	reuse, update := e.updateWithDamage(key, frame, changes)
+	if reuse {
+		return true, shadowUpdate{}
+	}
+	*p = shadowPatchFeedback{}
+	if !scroll {
+		return false, shadowUpdate{}
+	}
+	if update.w != 0 && (update.dx == 0 || update.dy == 0) {
+		p.frame, p.area = frame, update
+		p.area.dx, p.area.dy = 0, 0
+	}
+	return false, update
 }
 
 func (e *staticShadowEntry) reuse(key staticShadowKey, frame uint64) bool {
@@ -133,15 +179,13 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 		}
 	}
 	if ok {
-		reuse, update := entry.updateWithDamage(key, g.geometry.frame, changes)
+		reuse, update := entry.selectUpdate(key, g.geometry.frame, g.static.feedbackFrame, changes, scroll, g.geometry.uploaded != 0)
 		if reuse {
 			publishOrigin()
 			s.geometry.ShadowPagesReused += shadowPages
 			return true
 		}
-		if scroll {
-			s.shadowUpdate = update
-		}
+		s.shadowUpdate = update
 	}
 	if u := s.shadowUpdate; u.w != 0 {
 		if s.shadowRing {
@@ -230,6 +274,7 @@ func (g *GPUDevice) staticShadowKey(view RenderViewFrame, pass *RenderPassGroup,
 					return staticShadowKey{}, false
 				}
 				key.refining = true
+				changes.cpuPending = changes.cpuPending || geo.shadowPending
 			}
 			// Capture compares packed model, light and opacity bytes even if
 			// the source has no Transform or dirty flag. Don't hash them again.

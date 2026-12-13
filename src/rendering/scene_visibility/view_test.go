@@ -150,6 +150,37 @@ func TestMovingViewAllocs(t *testing.T) {
 	}
 }
 
+func TestIntersectsCells(t *testing.T) {
+	// The root spans the query but its two children are on opposite sides.
+	// A second prototype tests that all roots are considered.
+	src := make([]Placement, 2*leafSize+1)
+	for i := range src {
+		src[i].Center[0] = -2
+		if i >= leafSize {
+			src[i].Center[0] = 2
+		}
+	}
+	src[len(src)-1].Prototype = 1
+	src[len(src)-1].Center[0] = 1
+	idx, err := Build(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f geometry.Frustum
+	f.Planes[0].Normal[0], f.Planes[0].Dot = 1, .5
+	f.Planes[1].Normal[0], f.Planes[1].Dot = -1, .5
+	if idx.IntersectsCells(f) {
+		t.Fatal("empty gap between cells was retained")
+	}
+	f.Planes[1].Dot = 1
+	if !idx.IntersectsCells(f) {
+		t.Fatal("lost second prototype touching a plane")
+	}
+	if n := testing.AllocsPerRun(100, func() { idx.IntersectsCells(f) }); n != 0 {
+		t.Fatalf("%g allocs testing cells", n)
+	}
+}
+
 func BenchmarkMovingView(b *testing.B) {
 	_, idx, fs := fixture(b)
 	v := idx.NewView()

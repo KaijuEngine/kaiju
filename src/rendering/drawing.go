@@ -474,6 +474,11 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 		}
 		// Publish once per view. The update thread may read the previous
 		// frame while this thread is still recording a partial selection.
+		if t := device.timing.Load(); t != nil && t.active != nil {
+			t.active.full += scratch.geometry.FullCascades
+			t.active.pages += scratch.geometry.ShadowPagesUpdated
+			t.active.dispatches += scratch.geometry.ShadowStaticDispatches
+		}
 		if v := view.Key(); v != nil {
 			v.mutex.Lock()
 			v.geometry.stats = scratch.geometry

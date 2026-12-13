@@ -79,6 +79,11 @@ func configureJungleShadows(view *rendering.RenderView, mode string) string {
 	return mode
 }
 
+func jungleShadowCheckEnabled() bool {
+	mode := os.Getenv("KAIJU_JUNGLE_SHADOW_CHECK")
+	return mode == "1" || mode == "refine"
+}
+
 func validateJungleShadows(r *jungleSceneReport) {
 	// The three Jungle CSM attachments are 4096 square with 128 square pages.
 	const pages = (4096 / 128) * (4096 / 128)
@@ -188,6 +193,12 @@ func checkJungleShadows(host *engine.Host, view *rendering.RenderView, path []ju
 	}
 	var lastFrame uint64
 	frame, step, nextCheck := -warmup, -1, pathStart
+	// Follow the unmodified dolly through the first delayed repair. Forcing
+	// a full reference earlier would prefetch the pages under test.
+	refine := os.Getenv("KAIJU_JUNGLE_SHADOW_CHECK") == "refine"
+	if refine {
+		step = pathStart - 1
+	}
 	var stalled, settling, hold int
 	host.AddAnimationUpdate(func(float64) {
 		if frame < 0 {
@@ -256,7 +267,11 @@ func checkJungleShadows(host *engine.Host, view *rendering.RenderView, path []ju
 				settling = 1
 				return
 			}
-		} else if step >= 0 && (step < pathStart || step >= nextCheck && stats.ScrolledCascades > 0) {
+		} else if (refine && step >= pathStart && stats.LocalCascades > 0) ||
+			(!refine && step >= 0 && (step < pathStart || step >= nextCheck && stats.ScrolledCascades > 0)) {
+			if refine && (stats.FullCascades != 0 || stats.ShadowPagesUpdated >= 1024) {
+				panic("refinement redrew a whole cascade")
+			}
 			if (step == 0 && stats.LocalCascades == 0) || (step > 0 && step < pathStart && stats.DiagonalCascades == 0) {
 				panic(fmt.Sprintf("missing Jungle shadow update on probe %d: local=%d diagonal=%d scrolled=%d full=%d cached=%d",
 					step, stats.LocalCascades, stats.DiagonalCascades, stats.ScrolledCascades, stats.FullCascades, stats.CachedCascades))
@@ -280,8 +295,11 @@ func checkJungleShadows(host *engine.Host, view *rendering.RenderView, path []ju
 		}
 		step++
 		i := max(0, step-pathStart)
-		if i > 2*(len(path)-1) {
-			if len(comparisons) == pathStart {
+		if i > 2*(len(path)-1) || (refine && (len(comparisons) > 0 || i >= len(path))) {
+			if refine && len(comparisons) == 0 {
+				panic("no delayed strip repair observed on Jungle camera path")
+			}
+			if !refine && len(comparisons) == pathStart {
 				panic("no shadow scroll observed on Jungle camera path")
 			}
 			data, err := json.MarshalIndent(comparisons, "", "  ")

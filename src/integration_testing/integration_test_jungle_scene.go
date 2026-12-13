@@ -46,6 +46,45 @@ type jungleSceneReport struct {
 	IdleGeometry, PathGeometry                                                             rendering.GeometryStats
 	IdleGPU, PathGPU                                                                       jungleGPUReport
 	IdleCPU, PathCPU                                                                       map[string]jungleCPUStage
+	PathFrames                                                                             []junglePoseTiming
+}
+
+// WallMS is the host interval for this pose. Because rendering is pipelined,
+// a long GPU pass may cause host backpressure several poses later.
+type junglePoseTiming struct {
+	Pose, FullCascades, Pages, ShadowDispatches int
+	WallMS, GPUMS, RecordMS, FenceMS, OpaqueMS  float64
+	ShadowMS                                    [3]float64
+}
+
+func junglePoseTimings(wall []time.Duration, gpu []rendering.GPUFrameTiming) []junglePoseTiming {
+	if len(wall) != len(gpu) {
+		panic("Jungle host and GPU captures differ in length")
+	}
+	out := make([]junglePoseTiming, len(gpu))
+	for i := range gpu {
+		s, p := &gpu[i], &out[i]
+		if s.Sequence == 0 || s.Dropped != 0 || (i > 0 && s.Sequence != gpu[i-1].Sequence+1) {
+			panic(fmt.Sprintf("incomplete GPU capture at Jungle pose %d", i))
+		}
+		p.Pose, p.FullCascades, p.Pages, p.ShadowDispatches = i, s.FullCascades, s.ShadowPagesUpdated, s.ShadowDispatches
+		p.WallMS, p.GPUMS = float64(wall[i])/1e6, float64(s.Duration)/1e6
+		p.RecordMS, p.FenceMS = float64(s.CPU.Record)/1e6, float64(s.CPU.Fence)/1e6
+		for _, pass := range s.Passes[:s.Count] {
+			ms := float64(pass.Duration) / 1e6
+			switch pass.Name {
+			case "opaque":
+				p.OpaqueMS += ms
+			case "light_offscreen":
+				p.ShadowMS[0] += ms
+			case "light_offscreen_csm1":
+				p.ShadowMS[1] += ms
+			case "light_offscreen_csm2":
+				p.ShadowMS[2] += ms
+			}
+		}
+	}
+	return out
 }
 
 type jungleCPUStage struct {
@@ -53,8 +92,7 @@ type jungleCPUStage struct {
 	MedianMS, P95MS float64
 }
 
-// Render samples trail the host by the swapchain depth. Summarize each
-// timeline independently, ignoring repeated reads of the same GPU slot.
+// Host preparation and rendering overlap. Summarize the two independently.
 func summarizeJungleCPU(frames []rendering.GPUFrameTiming, main []engine.FramePreparationTiming) map[string]jungleCPUStage {
 	stages := make(map[string][]time.Duration)
 	var sequence uint64
@@ -282,7 +320,7 @@ func testJungleScene(host *engine.Host) {
 		}
 		r.ClusteredLighting = os.Getenv("KAIJU_JUNGLE_CLUSTERED") != "0"
 		// Only the history experiment requires unjittered raster samples.
-		r.TemporalAA = os.Getenv("KAIJU_JUNGLE_TAA") != "0" && os.Getenv("KAIJU_JUNGLE_SHADOW_CHECK") != "1" && r.OcclusionMode != "static"
+		r.TemporalAA = os.Getenv("KAIJU_JUNGLE_TAA") != "0" && !jungleShadowCheckEnabled() && r.OcclusionMode != "static"
 		view.SetClusteredLighting(r.ClusteredLighting)
 		view.SetTemporalAA(r.TemporalAA)
 		light.SetDiffuse(r.Sky.SunRadiance)
@@ -393,7 +431,7 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 		checkJungleOpaque(host, view, c, r, output, mode, pose)
 		return
 	}
-	if os.Getenv("KAIJU_JUNGLE_SHADOW_CHECK") == "1" {
+	if jungleShadowCheckEnabled() {
 		if r.ShadowMode != "incremental" && r.ShadowMode != "ring" {
 			panic("shadow verification requires incremental shadows")
 		}
@@ -447,7 +485,7 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 			return
 		}
 		if frame == 0 {
-			syncRender()
+			host.RunOnRenderThread(func(g *rendering.GPUDevice) { g.CaptureGPUTimings(gpu) })
 			baseline = view.ShadowTotals()
 			depthBaseline = view.OcclusionTotals()
 			if profile {
@@ -459,9 +497,10 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 		}
 		if frame > end {
 			syncRender()
-			if view.GeometryStats().ShadowFeedbackFrame < r.PathGeometry.ShadowFrame {
+			supported := device.GPUTiming().Supported
+			if view.GeometryStats().ShadowFeedbackFrame < r.PathGeometry.ShadowFrame || (supported && gpu[end-1].Sequence == 0) {
 				if frame > end+32 {
-					panic("timed out waiting for shadow caster feedback")
+					panic("timed out waiting for shadow or GPU timing feedback")
 				}
 				return
 			}
@@ -472,12 +511,22 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 			r.PathShadows.ShadowStripVisible = feedback.ShadowStripVisible
 			r.PathShadows.ShadowFullCandidates = feedback.ShadowFullCandidates
 			r.PathShadows.ShadowFullVisible = feedback.ShadowFullVisible
+			if supported {
+				r.PathFrames = junglePoseTimings(cpu[idle:], gpu[idle:])
+			}
+			trim := min(8, (len(c.Path)-1)/2)
+			stationary, moving := gpu[8:idle-8], gpu[idle+trim:end-trim]
+			r.IdleCPU = summarizeJungleCPU(stationary, main[:min(idle, len(main))])
+			r.PathCPU = summarizeJungleCPU(moving, main[min(idle, len(main)):])
+			r.IdleGPU = summarizeGPU(stationary)
+			r.PathGPU = summarizeGPU(moving)
+			r.IdleShadowGPU = summarizeShadowGPU(stationary)
+			r.PathShadowGPU = summarizeShadowGPU(moving)
 			finishJungleScene(output, r)
 			return
 		}
 		now := time.Now()
 		cpu[frame-1] = now.Sub(last)
-		gpu[frame-1] = device.GPUTiming()
 		if main != nil {
 			main[frame-1] = prep
 		}
@@ -511,7 +560,8 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 			return
 		}
 		runtime.ReadMemStats(&after)
-		r.Path = jungle.Summarize(cpu[idle:], before, after)
+		// Summarize sorts its input. Keep the original host intervals in pose order.
+		r.Path = jungle.Summarize(slices.Clone(cpu[idle:]), before, after)
 		if profilePath {
 			writeJungleHeap(output, "scene-path-after")
 			os.Exit(0)
@@ -520,14 +570,6 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 		r.PathShadows = view.ShadowTotals().Since(baseline)
 		r.PathDepth = depthDecisions(view.OcclusionTotals().Since(depthBaseline))
 		r.PathGeometry = view.GeometryStats()
-		trim := min(8, (len(c.Path)-1)/2)
-		stationary, moving := gpu[8:idle-8], gpu[idle+trim:end-trim]
-		r.IdleCPU = summarizeJungleCPU(stationary, main[:min(idle, len(main))])
-		r.PathCPU = summarizeJungleCPU(moving, main[min(idle, len(main)):])
-		r.IdleGPU = summarizeGPU(stationary)
-		r.PathGPU = summarizeGPU(moving)
-		r.IdleShadowGPU = summarizeShadowGPU(stationary)
-		r.PathShadowGPU = summarizeShadowGPU(moving)
 	})
 }
 
