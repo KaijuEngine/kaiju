@@ -67,7 +67,7 @@ The material adapter resolves 111 referenced materials, including 13 cutouts. It
 
 The full shot reads the active Blender sky, approximates direct sunlight and single scattering, and uses a diffuse ground bounce. Older manifests default missing aerosol density to 1. The benchmark sets a linear exposure multiplier of 1.4 and a maximum leaf transmission of 0.30. The report records the resulting radiances and settings in `Sky`. Set `KAIJU_JUNGLE_SKY=0` to run the fixed directional light and fill control with the same updated materials, then remove the override for subsequent runs. This control still uses the new BRDF.
 
-For another scene, compute `SkyAtmosphere.Environment` when the sun or atmosphere changes and pass its value to `RenderView.SetSkyEnvironment`. Supply the shadow-casting directional light separately, with direction opposite `SunDirection`, diffuse color `SunRadiance` and intensity 1. A zero environment disables the sky. With positive exposure the view uses the environment in place of the PBR fill terms. Lit PBR, terrain and ocean write linear radiance into the floating-point scene. The combine pass applies aerial perspective, exposure, tone mapping and sRGB encoding before outlines and UI. Custom scene shaders must also supply linear color in this mode. The opaque attachment uses RGBA16F in both modes, adding four bytes per pixel compared with the previous RGBA8 target.
+For another scene, compute `SkyAtmosphere.Environment` when the sun or atmosphere changes and pass its value to `RenderView.SetSkyEnvironment`. Supply the shadow-casting directional light separately, with direction opposite `SunDirection`, diffuse color `SunRadiance` and intensity 1. A zero environment disables the sky. With positive exposure the view uses the environment in place of the PBR fill terms. Lit PBR and ocean write linear radiance into the floating-point scene. The combine pass applies aerial perspective, exposure, tone mapping and sRGB encoding before outlines and UI. Custom scene shaders must also supply linear color in this mode. The opaque attachment uses RGBA16F in both modes, adding four bytes per pixel compared with the previous RGBA8 target.
 
 The sky lighting uses a hemispherical approximation for diffuse and rough reflections. It has no local reflection probes or visibility of nearby occluders. Masked PBR uses `ShaderDataPBRFlagTransmission` to read linear transmission from the packed material texture's alpha channel. Nine cutout materials link a Blender transmission image. Other masks keep their original opacity behavior. The full scene cooker flips tangent-space normal Y to match the inverted texture V coordinate.
 
@@ -77,7 +77,51 @@ The camera uses 128 m of directional shadow coverage. `RenderView.SetStaticShado
 
 `scene.png` captures the opening view outside timing. `scene-report.json` includes 180 warmup frames followed by 360 stationary and 120 moving samples. Warmup releases the temporary cook buffers. Timed frames keep Go GC enabled and count process-wide Go heap activity with `runtime.ReadMemStats`. The strict check fails for any idle allocation. Run `KAIJU_JUNGLE_PROFILE=1` separately to write `scene-before.pprof` and `scene-idle.pprof` for allocation analysis.
 
+### Indirect lighting, light clusters and temporal AA
+
+These features are opt-in per render view. The HDR Jungle run enables all three and records their settings in the report. Set any of `KAIJU_JUNGLE_INDIRECT`, `KAIJU_JUNGLE_CLUSTERED` or `KAIJU_JUNGLE_TAA` to `0` for an independent control. Save each screenshot and report before the next launch.
+
+* `SetIndirectLighting(rendering.IndirectLighting{Radius: 1.2, Strength: .9, Bounce: .4})` enables a six-direction horizon search with three taps per direction. The combine pass uses the visible world positions and normals after the HDR color resolve. The normal target's spare FP16 component stores six bits of ambient luminance share and five bits of diffuse reflectance. This approximates occlusion of the ambient term and one diffuse bounce from neighboring radiance. The receiver reflectance is grayscale. Hidden and offscreen donors contribute nothing. Transparent pixels use the underlying opaque geometry.
+* `SetClusteredLighting(true)` lets PBR fragments evaluate up to the engine's 20 lights. The CPU writes 16 horizontal, eight vertical and eight depth masks, plus parameters, in 144 bytes per view. Each fragment intersects three masks and includes global lights. Perspective depth uses logarithmic slices. Point and spot lights default to 50 and 10 world units with a smooth fade over the last 10%. `Light.SetClusterRange` overrides this radius and a nonpositive value gives unlimited range. The Jungle sun alone uses the global mask. The separate five-light test exercises local assignment.
+* `SetTemporalAA(true)` uses eight centered jitter offsets on the default perspective HDR view. The camera matrices used for geometry selection and shadow caching stay stable. A fixed camera accumulates subpixel coverage with neighborhood bounds. Moving cameras reproject from world positions and reject history taps by depth. Call `ResetTemporalHistory()` on a cut or scene change. There are no per-object motion vectors. Moving foliage and transparency can still alias or leave trails. Static Hi-Z verification requires identical projections, so the benchmark disables TAA when both Hi-Z switches are set.
+
+The temporal pass runs before indirect light and display composition. Each of two device-local buffers stores eight bytes of color and four bytes of depth per pixel, totaling 21.1 MiB at 1280 × 720. Only resolved color copies back to the opaque attachment. The benchmark checks for a `temporal` GPU timing in both intervals when timestamps are supported.
+
+From the repository root, the following tests read back rendered pixels without loading the Jungle dataset.
+
+```powershell
+.\kaijuengine.com.exe -integrationtest=pbr-indirect
+.\kaijuengine.com.exe -integrationtest=clustered-lights
+.\kaijuengine.com.exe -integrationtest=temporal-aa
+```
+
+### Visibility buffer experiment
+
+With `KAIJU_JUNGLE` pointing to the Blender extraction and `glslc` on PATH, run this separate test from `src`.
+
+```powershell
+$env:KAIJU_TEST_VULKAN = "1"
+go test -count=1 -v ./tools/jungle/visibility
+```
+
+The first Vulkan compute pass stores a packed instance and triangle ID plus reciprocal depth per pixel. The second reconstructs attributes for visible samples. The CPU reference checks coverage, depth, IDs and RGBA8. The 640 × 360 pyramid run used 303,580 triangles, 179,475 covered fragments and 44,151 visible samples. All 230,400 IDs and colors matched exactly. The warmed command buffer recorded zero Go allocations over 32 synchronous replays. Projection and tile binning run once on the CPU. The experiment uses opaque geometry and diagnostic shading. The full Jungle renderer still uses forward PBR, including masked foliage.
+
 ### Phase 4 Vulkan measurements
+
+Four fresh debug/editor launches at 1280 × 720 on the Ryzen 9 7900X and RTX 4080 SUPER used the same Blender 5.3 extraction, warm texture cache and Vulkan validation. The control keeps the same HDR sky and disables indirect light, clustered lighting and TAA. Each run measured **zero Go heap allocations, zero allocated bytes and zero garbage collections** over 360 idle frames and 120 path frames. The table lists the runs in execution order.
+
+| Lighting and AA | Idle wall median / p95 ms | Idle GPU median ms | Path wall median / p95 ms | Path GPU median ms |
+| --- | ---: | ---: | ---: | ---: |
+| Control 1 | 10.10 / 15.42 | 5.46 | 32.53 / 36.90 | 30.42 |
+| Enabled 1 | 16.35 / 28.82 | 5.75 | 42.48 / 55.75 | 30.73 |
+| Enabled 2 | 9.77 / 11.84 | 5.75 | 32.61 / 35.94 | 30.89 |
+| Control 2 | 21.14 / 35.04 | 6.36 | 50.67 / 85.07 | 31.15 |
+
+Wall time varied considerably. In the enabled runs the temporal pass took about 0.17 ms idle and 0.18 ms in motion. The combine pass took 0.19 ms with indirect lighting and 0.09 ms in the controls. The three moving shadow passes measured 6.21, 7.16 and 10.84 ms median in the second enabled run. This makes shadow reuse during movement a higher priority for this shot than further reducing the cost of the resolve.
+
+The separate 20-light CPU benchmark measured 1.93 μs per grid build with 0 B/op and 0 allocs/op. On the GPU the fifth light raised the center pixel's red channel from 75 to 231, then reducing its range restored 75. The indirect lighting test measured mean red and green at 129 each before occlusion, 111.38 after occlusion and 115.00 / 111.38 with the red wall's bounce. The temporal test counted 675 intermediate edge pixels versus zero with the pass disabled.
+
+#### Earlier HDR vertex interface comparison
 
 At 1280 × 720 on the Ryzen 9 7900X and RTX 4080 SUPER, each launch ran 360 idle and 120 path frames with validation enabled. The first row uses the new HDR lighting with the older PBR vertex interface. The next two replace the tangent-space light vectors and per-light shadow positions with four flat light IDs. Spot projections are evaluated only for shadowed spots. Every row recorded zero Go heap objects, allocated bytes and garbage collections in both intervals.
 
