@@ -223,13 +223,23 @@ func (h *hitIndex) appendAt(p matrix.Vec2, targets []*UI) []*UI {
 	for _, i := range h.cellItems[h.cellStart[cell]:h.cellStart[cell+1]] {
 		// The current rect of a moved element is in extra.
 		if item := h.items[i]; item.elm.flags&uiBitsHitMoved == 0 && item.rect.contains(p) {
-			targets = addTarget(targets, item.elm)
+			targets = addCursorTarget(targets, item.elm)
 		}
 	}
 	for _, item := range h.extra {
 		if item.rect.contains(p) {
-			targets = addTarget(targets, item.elm)
+			targets = addCursorTarget(targets, item.elm)
 		}
+	}
+	return targets
+}
+
+// addCursorTarget adds elm, which may contain the cursor, to targets and
+// marks it with uiBitsUnderCursor. updateTargets clears the mark.
+func addCursorTarget(targets []*UI, elm *UI) []*UI {
+	targets = addTarget(targets, elm)
+	if elm.flags&uiBitsTargeted != 0 {
+		elm.flags |= uiBitsUnderCursor
 	}
 	return targets
 }

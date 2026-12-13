@@ -302,11 +302,19 @@ func (label *Label) renderText() {
 				maxWidth = lineWidth
 			}
 		} else if label.entity.Parent != nil && !matrix.Approx(label.entity.Transform.Scale().X(), 0) {
-			pl := &FirstPanelOnEntity(label.entity.Parent).layout
+			parent := FirstPanelOnEntity(label.entity.Parent)
+			pl := &parent.layout
 			contentWidth := pl.PixelSize().X() -
 				pl.padding.Horizontal() - pl.border.Horizontal()
+			itemOfParent := parent.IsFlex() || parent.IsGrid()
+			if itemOfParent {
+				// A flex or grid parent sizes the label as one of its items.
+				// Filling the parent's width here would undo that, and the
+				// next layout would set it back, every other frame.
+				contentWidth = label.layout.PixelSize().X() + fractionOfPixel
+			}
 			if contentWidth > 0 {
-				if ld.overrideMaxWidth <= 0 {
+				if ld.overrideMaxWidth <= 0 && !itemOfParent {
 					// Re-anchor after growing: a transform's position is its
 					// CENTER (layoutFloating -> al() = -parentW/2 + selfW/2),
 					// so changing the width without re-running layoutFloating
@@ -440,7 +448,21 @@ func (label *Label) pixelGridChanged() bool {
 	if snapped != ld.gridSnapped {
 		return true
 	}
-	return snapped && !wholePixelMove(ld.gridOrigin, origin)
+	return snapped && !wholePixelMove(ld.gridOrigin, origin, label.positionError())
+}
+
+// positionError bounds, in pixels, the float error in the label's window
+// position. Each transform above the label adds its local position with the
+// rounding of the largest value involved, so a label in a container
+// thousands of pixels tall, such as a long scrolled list, has a position
+// that is only known to a fraction of a pixel, wherever it is in the window.
+func (label *Label) positionError() matrix.Float {
+	magnitude := matrix.Float(0)
+	for e := &label.entity; e != nil; e = e.Parent {
+		p := e.Transform.Position()
+		magnitude += max(matrix.Abs(p.X()), matrix.Abs(p.Y()))
+	}
+	return gridPositionSteps * magnitude * matrix.FloatEpsilon
 }
 
 // gridPhaseTolerance is how far, in pixels, a move may be from whole pixels
@@ -449,12 +471,27 @@ func (label *Label) pixelGridChanged() bool {
 // pixels horizontally and to whole pixels vertically.
 const gridPhaseTolerance = 1.0 / 256
 
+// gridPositionSteps is how many of the smallest steps between Floats of a
+// given magnitude a label's window position can be off by, per unit of that
+// magnitude (see Label.positionError).
+const gridPositionSteps = 4
+
 // wholePixelMove reports whether moving between two window positions is a
-// whole number of pixels on both axes, within gridPhaseTolerance.
-func wholePixelMove(from, to matrix.Vec2) bool {
+// whole number of pixels on both axes, within gridPhaseTolerance or the
+// positions' float error, whichever is larger. A whole-pixel scroll of a
+// long list moves its labels by a fraction off whole pixels, from float
+// error alone, and would otherwise rebuild every visible label's glyphs. A
+// move within that error is not one that snapping again could show.
+func wholePixelMove(from, to matrix.Vec2, positionError matrix.Float) bool {
 	d := to.Subtract(from)
-	return matrix.ApproxTo(d.X(), matrix.Round(d.X()), gridPhaseTolerance) &&
-		matrix.ApproxTo(d.Y(), matrix.Round(d.Y()), gridPhaseTolerance)
+	for axis := range d {
+		magnitude := max(matrix.Abs(from[axis]), matrix.Abs(to[axis]))
+		tolerance := max(gridPhaseTolerance, positionError, gridPositionSteps*magnitude*matrix.FloatEpsilon)
+		if !matrix.ApproxTo(d[axis], matrix.Round(d[axis]), tolerance) {
+			return false
+		}
+	}
+	return true
 }
 
 // usesCutout reports whether the label should render as an opaque glyph cutout

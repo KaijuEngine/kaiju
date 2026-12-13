@@ -121,9 +121,16 @@ func newStylePerfHost(tb testing.TB) *engine.Host {
 // it out.
 func newStylePerfDocument(tb testing.TB, host *engine.Host, rows int) *stylePerfScene {
 	tb.Helper()
+	return newStylePerfDocumentCSS(tb, host, rows, stylePerfCSS)
+}
+
+// newStylePerfDocumentCSS builds the settings document styled by css on
+// host without laying it out.
+func newStylePerfDocumentCSS(tb testing.TB, host *engine.Host, rows int, css string) *stylePerfScene {
+	tb.Helper()
 	man := &ui.Manager{}
 	man.Init(host)
-	doc := DocumentFromHTMLString(man, stylePerfHTML(rows), stylePerfCSS, nil, nil, nil)
+	doc := DocumentFromHTMLString(man, stylePerfHTML(rows), css, nil, nil, nil)
 	inner, ok := doc.GetElementById("inner")
 	if !ok {
 		tb.Fatal("the document has no #inner element")

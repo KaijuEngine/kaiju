@@ -123,6 +123,52 @@ func (s *ElementLayoutStylizer) AppliesDefiniteSize(property string) bool {
 	return len(values) == 1 && values[0].IsLength() && values[0].Num >= 0
 }
 
+// syncRuleBindings subscribes to the events of the pseudo-class states the
+// rules now use, and unsubscribes from the states they no longer use. The
+// subscriptions a restyle keeps stay in place, so a class change that uses
+// the same states subscribes, and allocates, nothing.
+func (s *ElementLayoutStylizer) syncRuleBindings(elm *Element) {
+	want := style.RuleInvokeImmediate
+	for i := range s.styleRules {
+		want = want.With(s.styleRules[i].Invocation)
+	}
+	s.unbindStates(elm, want)
+	s.interestedStates = style.RuleInvokeImmediate
+	s.bindStates(elm, want)
+}
+
+// unbindStates unsubscribes from the events of the hover, focus and active
+// states bound earlier that keep, the states still in use, leaves out.
+func (s *ElementLayoutStylizer) unbindStates(elm *Element, keep style.RuleInvoke) {
+	bindings := elm
+	if owner := elm.GeneratedOwner.Value(); owner != nil {
+		elm = owner
+	}
+	if keep&style.RuleInvokeHover == 0 && s.hoverEvtId != 0 {
+		elm.UI.RemoveEvent(ui.EventTypeEnter, s.hoverEvtId)
+		elm.UI.RemoveEvent(ui.EventTypeExit, s.hoverExitEvtId)
+		s.hoverEvtId, s.hoverExitEvtId = 0, 0
+	}
+	if keep&style.RuleInvokeFocus == 0 && s.focusEvt.focusId != 0 {
+		elm.UI.RemoveEvent(ui.EventTypeClick, s.focusEvt.clickId)
+		elm.UI.RemoveEvent(ui.EventTypeMiss, s.focusEvt.missId)
+		elm.UI.RemoveEvent(ui.EventTypeFocus, s.focusEvt.focusId)
+		elm.UI.RemoveEvent(ui.EventTypeBlur, s.focusEvt.blurId)
+		s.focusEvt.clickId, s.focusEvt.missId, s.focusEvt.focusId, s.focusEvt.blurId = 0, 0, 0, 0
+	}
+	if keep&style.RuleInvokeActive == 0 && s.activeEvt.enterId != 0 {
+		// The active subscriptions are also listed in the element's
+		// UIEventIds, and nothing else is.
+		for evtType := range bindings.UIEventIds {
+			for _, evtId := range bindings.UIEventIds[evtType] {
+				elm.UI.RemoveEvent(evtType, evtId)
+			}
+			bindings.UIEventIds[evtType] = bindings.UIEventIds[evtType][:0]
+		}
+		s.activeEvt.enterId, s.activeEvt.exitId, s.activeEvt.downId, s.activeEvt.upId = 0, 0, 0, 0
+	}
+}
+
 func (s *ElementLayoutStylizer) clearRuleBindings() {
 	e := s.element.Value()
 	if e == nil {
@@ -183,8 +229,8 @@ func (s *ElementLayoutStylizer) ReplaceRules(next []style.Rule) {
 		s.queueComputedDiff(s.computedRules())
 		return
 	}
-	s.clearRuleBindings()
 	if elm := s.element.Value(); elm == nil {
+		s.clearRuleBindings()
 		s.useRuleSet(nil)
 	} else {
 		rules := make([]style.Rule, 0, len(next))
@@ -194,9 +240,7 @@ func (s *ElementLayoutStylizer) ReplaceRules(next []style.Rule) {
 			}
 		}
 		s.useRuleSet(internRuleSet(elm.doc.Value(), rules))
-		for i := range s.styleRules {
-			s.bindStates(elm, s.styleRules[i].Invocation)
-		}
+		s.syncRuleBindings(elm)
 		s.syncValidationState()
 	}
 	s.queueComputedDiff(s.computedRules())

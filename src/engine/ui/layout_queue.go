@@ -158,10 +158,7 @@ func (man *Manager) planLayout(elm *UI, starts []layoutStart) []layoutStart {
 	case elm.needsClean() && elm.onlyMoved():
 		return append(starts, layoutStart{top: elm, root: root, depth: elm.depth(), move: true})
 	case elm.needsClean():
-		top := root
-		if _, restyle := elm.pendingStylizer(); !restyle {
-			top = elm.layoutStartFor()
-		}
+		top := elm.layoutStartFor()
 		return append(starts, layoutStart{top: top, root: root, depth: top.depth()})
 	}
 	queueElementUpdates([]*UI{elm}, man)
@@ -296,6 +293,9 @@ func (ui *UI) nativeLayout() bool {
 //
 //   - top's parent, when top changed in a way the parent's layout reads,
 //     such as its size;
+//   - top's parent, when top is no longer a layout boundary: a new style
+//     applied in the pass can make the parent's layout read its content,
+//     such as a change to inline display or to a width that fits content;
 //   - the outermost native fit-content ancestor, once a size anywhere inside
 //     changed, because Panel.boundsChildren sizes such a panel to fit every
 //     descendant, not only its children.
@@ -308,7 +308,7 @@ func (man *Manager) layoutFrom(top *UI) {
 		parentLayout, sized := top.layoutTree(man, climbed)
 		climbed, sizeChanged = true, sizeChanged || sized
 		var next *UI
-		if parentLayout {
+		if parentLayout || !top.isLayoutBoundary() {
 			next = top.parentUI()
 		}
 		if sizeChanged {

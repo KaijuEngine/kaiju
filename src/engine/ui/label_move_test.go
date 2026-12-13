@@ -220,8 +220,37 @@ func TestWholePixelMove(t *testing.T) {
 		{"quarter pixel", matrix.Vec2{100.5, 40.5}, false},
 		{"sixty-fourth of a pixel down", matrix.Vec2{100.25, 40.515625}, false},
 	} {
-		if got := wholePixelMove(from, tc.to); got != tc.whole {
+		if got := wholePixelMove(from, tc.to, 0); got != tc.whole {
 			t.Errorf("%s: wholePixelMove(%v, %v) = %t, want %t", tc.name, from, tc.to, got, tc.whole)
 		}
+	}
+}
+
+// Far down a long list, a world position is a multiple of 1/64 pixel, so a
+// whole-pixel scroll can look a sixty-fourth of a pixel off.
+func TestWholePixelMoveFarFromTheCenter(t *testing.T) {
+	from := matrix.Vec2{100.25, -200000.015625}
+	if !wholePixelMove(from, matrix.Vec2{100.25, -199960}, 0) {
+		t.Error("a whole-pixel scroll far down a list counts as a fractional move")
+	}
+	if wholePixelMove(from, matrix.Vec2{100.25, -199959.5}, 0) {
+		t.Error("a half-pixel scroll far down a list counts as a whole-pixel move")
+	}
+}
+
+// A label near the top of the window, in a container 200,000 pixels tall,
+// has a position computed from values that large, so a whole-pixel scroll
+// moves it by 39.984375 pixels.
+func TestWholePixelMoveInsideALargeContainer(t *testing.T) {
+	from, to := matrix.Vec2{341.66, 43.476562}, matrix.Vec2{341.66, 3.492188}
+	if wholePixelMove(from, to, 0) {
+		t.Fatal("the move is whole pixels without the containers' float error, so the test proves nothing")
+	}
+	positionError := gridPositionSteps * 100000 * matrix.FloatEpsilon
+	if !wholePixelMove(from, to, positionError) {
+		t.Error("a whole-pixel scroll inside a large container counts as a fractional move")
+	}
+	if wholePixelMove(from, matrix.Vec2{341.66, 3.976562}, positionError) {
+		t.Error("a half-pixel scroll inside a large container counts as a whole-pixel move")
 	}
 }

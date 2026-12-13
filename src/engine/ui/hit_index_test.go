@@ -147,13 +147,14 @@ func TestHoverAfterLayoutMovedMoreElementsThanTheHitIndexTracks(t *testing.T) {
 	requireHovered(t, s, cell)
 
 	// Moving the whole list moves every element, more than the index keeps
-	// track of one by one, so it is rebuilt on the next pointer move.
+	// track of one by one, so the hover check after the layout builds it
+	// again instead of patching it.
 	s.content.layout.SetOffset(0, 300)
 	s.settleCursor()
 	s.frame()
 	requireHovered(t, s)
-	if s.man.hits.built {
-		t.Error("the hit index was kept after every element moved")
+	if len(s.man.hits.moved) > 0 || len(s.man.hits.extra) > 0 {
+		t.Error("the hit index was patched element by element after every element moved")
 	}
 	s.pointAt(cell, 0, 0)
 	s.frame()
@@ -214,9 +215,6 @@ func TestHitIndexFindsEveryElementContainingAPoint(t *testing.T) {
 	}
 	s.settleCursor()
 	s.frame()
-	if len(s.man.hits.pending) == 0 {
-		t.Fatal("no element was noted as moved since the index was built")
-	}
 	requireHitIndexComplete(t, s)
 	if len(s.man.hits.extra) == 0 {
 		t.Error("no moved element inside the window was given its current rect")

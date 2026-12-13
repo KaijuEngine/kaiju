@@ -53,6 +53,10 @@ type Manager struct {
 	// rehover makes this frame's element updates re-run hover checks even
 	// though the cursor did not move.
 	rehover bool
+	// updatingTargets is set while this frame's update covers only some
+	// elements (see updateTargets), whose hover checks are then limited to
+	// the elements engaged or under the cursor (see UI.hoverMayChange).
+	updatingTargets bool
 	// seenChanges is the uiChanges count this manager last handled.
 	seenChanges uint64
 	// changes are the elements changed since the last update (see
@@ -148,10 +152,12 @@ func (man *Manager) update(deltaTime float64) {
 	man.rehover = man.layoutChanged.Swap(false) || man.windowResized || man.modalLayerChanged
 	man.frameDelta = deltaTime
 	cursorMoved := man.cursorMoved()
+	man.updatingTargets = false
 	switch {
 	case man.updatesEveryElement(cursorMoved):
 		man.updateAll(threads)
 	case changed || man.rehover || cursorMoved:
+		man.updatingTargets = true
 		man.updateTargets(threads, cursorMoved)
 	default:
 		man.updateIdle()
@@ -266,14 +272,14 @@ func (man *Manager) updateTargets(threads *concurrent.Threads, cursorMoved bool)
 	}
 	man.yielded = klib.WipeSlice(man.yielded)
 	man.yieldMu.Unlock()
-	if cursorMoved {
+	if cursorMoved || man.rehover {
 		targets = man.appendUnderCursor(threads, targets)
 	}
 	man.targets = targets
 	man.resetEngaged(threads.ThreadCount())
 	man.updateJob.Run(threads, len(targets), elementsPerChunk, man.updateTargetsFn)
 	for _, elm := range targets {
-		elm.flags &^= uiBitsTargeted
+		elm.flags &^= uiBitsTargeted | uiBitsUnderCursor
 	}
 	man.targets = klib.WipeSlice(targets)
 }
@@ -289,8 +295,8 @@ func addTarget(targets []*UI, elm *UI) []*UI {
 }
 
 // appendUnderCursor appends to targets the elements that may contain the
-// cursor, building the hit index first if it is missing or was built for
-// another window size.
+// cursor, marked with uiBitsUnderCursor, building the hit index first if it
+// is missing or was built for another window size.
 func (man *Manager) appendUnderCursor(threads *concurrent.Threads, targets []*UI) []*UI {
 	pos, _ := man.cursorPos()
 	w := man.Host.Window

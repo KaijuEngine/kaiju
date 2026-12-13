@@ -37,7 +37,6 @@ func TestLabelDirtyRequiresRender(t *testing.T) {
 		DirtyTypeGenerated,
 		DirtyTypeParentResize,
 		DirtyTypeParentGenerated,
-		DirtyTypeParentReGenerated,
 	}
 	for _, dirtyType := range renderDirtyTypes {
 		if !labelDirtyRequiresRender(dirtyType) {
@@ -49,6 +48,7 @@ func TestLabelDirtyRequiresRender(t *testing.T) {
 		DirtyTypeLayout,
 		DirtyTypeScissor,
 		DirtyTypeParentLayout,
+		DirtyTypeParentColorChange,
 		DirtyTypeParentScissor,
 	}
 	for _, dirtyType := range layoutOnlyDirtyTypes {
@@ -264,5 +264,51 @@ func TestParentShowRespectsChildVisibilityIntent(t *testing.T) {
 	parent.Show()
 	if !child.IsActive() {
 		t.Fatal("showing the parent should restore a child whose own visibility is enabled")
+	}
+}
+
+func TestParentDirtyType(t *testing.T) {
+	for own, want := range map[DirtyType]DirtyType{
+		DirtyTypeLayout:            DirtyTypeParentLayout,
+		DirtyTypeResize:            DirtyTypeParentResize,
+		DirtyTypeGenerated:         DirtyTypeParentGenerated,
+		DirtyTypeColorChange:       DirtyTypeParentColorChange,
+		DirtyTypeScissor:           DirtyTypeParentScissor,
+		DirtyTypeParentLayout:      DirtyTypeParentLayout,
+		DirtyTypeParentColorChange: DirtyTypeParentColorChange,
+	} {
+		if got := parentDirtyType(own); got != want {
+			t.Errorf("parentDirtyType(%d) = %d, want %d", own, got, want)
+		}
+	}
+}
+
+// A new background color on a panel must not lay out its children, which
+// hovering a markup row would otherwise do on every pointer enter and exit.
+func TestParentColorChangeNeedsNoLayout(t *testing.T) {
+	parent, child := testLayoutUI(100, 50), testLayoutUI(20, 10)
+	parent.ToPanel().AddChild(child)
+	parent.cleanDirty()
+	child.cleanDirty()
+
+	parent.setDirtyInternal(DirtyTypeColorChange)
+
+	if got := child.dirty(); got != DirtyTypeParentColorChange {
+		t.Fatalf("child dirty type = %d, want %d", got, DirtyTypeParentColorChange)
+	}
+	if dirtyRequiresLayout(child.dirty()) {
+		t.Error("a parent's color change requires layout of its child")
+	}
+}
+
+func TestColorChangeKeepsParentLayout(t *testing.T) {
+	child := testLayoutUI(20, 10)
+	child.cleanDirty()
+	child.setDirtyInternal(DirtyTypeParentLayout)
+
+	child.setDirtyInternal(DirtyTypeParentColorChange)
+
+	if got := child.dirty(); got != DirtyTypeParentLayout {
+		t.Errorf("dirty type = %d after a parent's color change, want the pending %d kept", got, DirtyTypeParentLayout)
 	}
 }

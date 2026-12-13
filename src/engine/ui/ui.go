@@ -108,10 +108,28 @@ const (
 	DirtyTypeParentLayout
 	DirtyTypeParentResize
 	DirtyTypeParentGenerated
-	DirtyTypeParentReGenerated
 	DirtyTypeParentColorChange
 	DirtyTypeParentScissor
 )
+
+// parentDirtyType returns the dirty type a child takes when its parent
+// becomes dirty with dirtyType.
+func parentDirtyType(dirtyType DirtyType) DirtyType {
+	switch dirtyType {
+	case DirtyTypeLayout:
+		return DirtyTypeParentLayout
+	case DirtyTypeResize:
+		return DirtyTypeParentResize
+	case DirtyTypeGenerated:
+		return DirtyTypeParentGenerated
+	case DirtyTypeColorChange:
+		return DirtyTypeParentColorChange
+	case DirtyTypeScissor:
+		return DirtyTypeParentScissor
+	default:
+		return dirtyType // already from a parent
+	}
+}
 
 const (
 	ElementTypeLabel = ElementType(iota)
@@ -207,6 +225,10 @@ const (
 	// it was last placed (see UI.offsetChanged). Layout places it again
 	// without laying out anything else.
 	uiBitsMoved
+	// uiBitsUnderCursor marks an element that the hit index found may contain
+	// the cursor, for the length of one manager update (see
+	// UI.hoverMayChange).
+	uiBitsUnderCursor
 )
 
 // uiBitsEngaged are the pointer states that only an element's own update
@@ -529,8 +551,7 @@ func (ui *UI) cleanDirty() {
 func labelDirtyRequiresRender(dirtyType DirtyType) bool {
 	switch dirtyType {
 	case DirtyTypeResize, DirtyTypeGenerated,
-		DirtyTypeParentResize, DirtyTypeParentGenerated,
-		DirtyTypeParentReGenerated:
+		DirtyTypeParentResize, DirtyTypeParentGenerated:
 		return true
 	default:
 		return false
@@ -560,18 +581,16 @@ func (ui *UI) setDirtyInternal(dirtyType DirtyType) {
 	} else {
 		ui.ToPanel().PanelData().flags.setWasDirtied()
 	}
-	if ui.dirtyType == DirtyTypeNone || ui.dirtyType >= DirtyTypeParent || dirtyType == DirtyTypeGenerated ||
+	// A change that needs no layout, such as a new color, must not replace
+	// one from a parent that does.
+	fromParent := ui.dirty() >= DirtyTypeParent && (dirtyRequiresLayout(dirtyType) || !dirtyRequiresLayout(ui.dirty()))
+	if ui.dirtyType == DirtyTypeNone || fromParent || dirtyType == DirtyTypeGenerated ||
 		(ui.dirtyType == DirtyTypeColorChange && dirtyRequiresLayout(dirtyType)) {
 		ui.dirtyType = uint8(dirtyType)
 		for i := 0; i < len(ui.entity.Children); i++ {
 			if cui := FirstOnEntity(ui.entity.Children[i]); cui != nil {
 				if cui.dirty() == DirtyTypeNone || cui.dirty() > DirtyTypeParent {
-					// TODO:  Let it know it was from the parent and what type
-					if ui.dirty() < DirtyTypeParent {
-						cui.setDirtyInternal(DirtyTypeParent + ui.dirty())
-					} else {
-						cui.setDirtyInternal(ui.dirty())
-					}
+					cui.setDirtyInternal(parentDirtyType(ui.dirty()))
 				}
 			}
 		}
@@ -1113,7 +1132,7 @@ func (ui *UI) eventUpdates() {
 	// Layout can move elements under a still cursor, so hover is also
 	// re-checked on frames where the manager saw a layout change.
 	pos := ui.cursorPos(cursor)
-	if cursor.Moved() || ui.rehoverRequested() {
+	if ui.hoverMayChange(cursor) {
 		ui.containedCheck(pos)
 		if ui.IsDisabled() {
 			return
@@ -1231,12 +1250,18 @@ func (ui *UI) Update(deltaTime float64) {
 	}
 }
 
-// rehoverRequested reports whether the manager asked for hover to be checked
-// again this frame because layout may have moved elements (see
-// Manager.rehover).
-func (ui *UI) rehoverRequested() bool {
+// hoverMayChange reports whether ui's hover or drag state may have changed
+// this frame: the cursor moved, or layout may have moved elements under it
+// (see Manager.rehover). When its manager updates only some elements, an
+// element that is not engaged and not under the cursor keeps its state, so it
+// skips the hit test. A scroll then tests the few elements at the cursor, not
+// every element it moved.
+func (ui *UI) hoverMayChange(cursor *hid.Cursor) bool {
 	man := ui.man.Value()
-	return man != nil && man.rehover
+	if !cursor.Moved() && (man == nil || !man.rehover) {
+		return false
+	}
+	return man == nil || !man.updatingTargets || ui.flags&(uiBitsEngaged|uiBitsUnderCursor) != 0
 }
 
 func (ui *UI) cursorPos(cursor *hid.Cursor) matrix.Vec2 {
