@@ -236,10 +236,11 @@ const (
 )
 
 // uiBitsEngaged are the pointer states that only an element's own update
-// clears: it is hovered, held down or dragged. Elements with any of them are
-// updated on every frame that updates hover, so they get their exit and
-// release events (see Manager.engaged).
-const uiBitsEngaged = uiBitsHovering | uiBitsIsDown | uiBitsIsRightDown | uiBitsDrag
+// clears: it is hovered, held down or dragged, or the next press is not a
+// miss to it (cantMiss). Elements with any of them are updated on every frame
+// with pointer input, so they get their exit, release, click, drag and wheel
+// events, which reach no other element (see Manager.engaged).
+const uiBitsEngaged = uiBitsHovering | uiBitsIsDown | uiBitsIsRightDown | uiBitsDrag | uiBitsCantMiss
 
 // uiChanges counts changes that can leave a UI tree needing Clean or its
 // elements needing an update: an element was dirtied, scrolled, restyled,
@@ -293,6 +294,7 @@ type UI struct {
 	// dirtyType holds a DirtyType. Its values fit in a byte, which keeps the
 	// pooled UI small.
 	dirtyType   uint8
+	missWatch   missWatch // Why presses that are not on it update it, see setMissWatch.
 	eventTypes  eventMask // Event types that may have handlers, see hasEvent.
 	shaderData  *ShaderData
 	textureSize matrix.Vec2
@@ -368,6 +370,7 @@ func (ui *UI) init(textureSize matrix.Vec2) {
 		ui.flags.resetHidden()
 		ui.noteChange()
 		ui.paintChanged()
+		ui.syncCursorReset()
 	})
 	ui.entity.OnDeactivate.Add(func() {
 		if !ui.flags.locallyHidden() && !ui.hasInactiveParent() {
@@ -375,6 +378,7 @@ func (ui *UI) init(textureSize matrix.Vec2) {
 		}
 		ui.noteChange()
 		ui.paintChanged()
+		ui.syncCursorReset()
 	})
 	ui.shaderData.Scissor = matrix.Vec4{-matrix.FloatMax, -matrix.FloatMax, matrix.FloatMax, matrix.FloatMax}
 	ui.entity.SetOwner(ui)
@@ -469,6 +473,7 @@ func (ui *UI) SetDisabled(disabled bool) {
 	} else {
 		ui.flags.resetDisabled()
 	}
+	ui.syncCursorReset()
 	if ui.IsValid() {
 		if ui.IsType(ElementTypeCheckbox) {
 			ui.ToCheckbox().updateAppearance()
@@ -529,10 +534,21 @@ func (ui *UI) RemoveEvent(evtType EventType, evtId events.Id) {
 }
 
 // Event returns the handlers of evtType for callers that change them
-// directly. Most elements have no handlers, so the handler table is kept out
-// of the pooled UI, which every per-element pass reads, and is allocated here
-// on first use.
+// directly.
 func (ui *UI) Event(evtType EventType) *events.Event {
+	if evtType == EventTypeMiss {
+		// A press away from the element reaches its miss handlers, which may
+		// act on any press, so the manager updates it on every press (see
+		// AddStateMissEvent for handlers that do not need that).
+		ui.setMissWatch(missWatchHandler, true)
+	}
+	return ui.handlers(evtType)
+}
+
+// handlers returns the handlers of evtType. Most elements have no handlers,
+// so the handler table is kept out of the pooled UI, which every per-element
+// pass reads, and is allocated here on first use.
+func (ui *UI) handlers(evtType EventType) *events.Event {
 	if ui.events == nil {
 		ui.events = new([EventTypeEnd]events.Event)
 	}
@@ -689,11 +705,12 @@ func (top *UI) layoutTree(by *Manager, force bool) (parentLayout, sizeChanged bo
 	baseline, readsBaseline := top.flowBaseline()
 	beginClean(scratch.tree)
 	top.layoutElements(scratch, force)
+	noteScrollWalks(scratch.tree)
 	parentLayout, sizeChanged = endClean(scratch.tree)
 	if after, _ := top.flowBaseline(); readsBaseline && after != baseline {
 		parentLayout = true
 	}
-	queueElementUpdates(scratch.tree, by)
+	queueElementUpdates(scratch.updatedElements(), by)
 	return parentLayout, sizeChanged
 }
 
@@ -711,7 +728,7 @@ func (top *UI) moveTree(by *Manager) bool {
 	beginClean(scratch.tree)
 	repositionElements(scratch)
 	endClean(scratch.tree)
-	queueElementUpdates(scratch.tree, by)
+	queueElementUpdates(scratch.updatedElements(), by)
 	return true
 }
 
@@ -860,11 +877,20 @@ func repositionElements(scratch *cleanScratch) {
 		u.refreshMovedSubtree()
 	}
 	for _, panel := range scratch.scrollers {
-		panel.scrollChildren()
+		if panel.scrollChildren() {
+			scratch.inPlace = append(scratch.inPlace, panel)
+		}
 	}
+	scratch.collectUpdates()
 	for _, t := range tree {
 		t.cleanDirty()
 	}
+	renderPaintTargets(tree)
+}
+
+// renderPaintTargets renders the elements of tree marked as paint targets
+// in the pass in progress, and clears the mark.
+func renderPaintTargets(tree []*UI) {
 	for _, t := range tree {
 		if t.flags&uiBitsPaintTarget != 0 {
 			t.flags &^= uiBitsPaintTarget
@@ -882,6 +908,10 @@ type cleanScratch struct {
 	tree      []*UI
 	scrollers []*Panel
 	moved     []*UI
+	// inPlace are the scrollers whose content the renderer moves, and
+	// updates the elements to update afterwards (see updatedElements).
+	inPlace []*Panel
+	updates []*UI
 }
 
 var cleanScratches scratchList[cleanScratch]
@@ -892,7 +922,10 @@ func (s *cleanScratch) release() {
 	clear(s.tree)
 	clear(s.scrollers)
 	clear(s.moved)
+	clear(s.inPlace)
+	clear(s.updates)
 	s.tree, s.scrollers, s.moved = s.tree[:0], s.scrollers[:0], s.moved[:0]
+	s.inPlace, s.updates = s.inPlace[:0], s.updates[:0]
 	cleanScratches.put(s)
 }
 
@@ -1156,11 +1189,7 @@ func (ui *UI) eventUpdates() {
 			return
 		}
 		if ui.flags.isDown() && !ui.flags.drag() {
-			w := host.Window.Width()
-			h := host.Window.Height()
-			wmm, hmm, _ := host.Window.SizeMM()
-			threshold := max(windowing.DPI2PX(w, wmm, 1), windowing.DPI2PX(h, hmm, 1))
-			if ui.downPos.Distance(pos) > float32(threshold) {
+			if ui.downPos.Distance(pos) > dragThreshold(host.Window) {
 				ui.dragStartPos = ui.entity.Transform.WorldPosition()
 				ui.flags.setDrag()
 				ui.requestEvent(EventTypeDragStart)
@@ -1253,6 +1282,18 @@ func (ui *UI) eventUpdates() {
 	}
 }
 
+// dragThreshold returns how far, in pixels, the cursor must move from where
+// the button went down on an element before the press becomes a drag: a
+// millimeter. A window that does not know its size in millimeters, such as
+// a headless one, uses the 3 pixels a millimeter has at 96 DPI.
+func dragThreshold(w *windowing.Window) float32 {
+	wmm, hmm, _ := w.SizeMM()
+	if wmm <= 0 || hmm <= 0 {
+		return 3
+	}
+	return float32(max(windowing.DPI2PX(w.Width(), wmm, 1), windowing.DPI2PX(w.Height(), hmm, 1)))
+}
+
 func (ui *UI) Update(deltaTime float64) {
 	defer tracing.NewFineRegion("UI.Update").End()
 	// TODO:  Everything should be clean by this point, there is a bug where
@@ -1273,7 +1314,8 @@ func (ui *UI) Update(deltaTime float64) {
 // (see Manager.rehover). When its manager updates only some elements, an
 // element that is not engaged and not under the cursor keeps its state, so it
 // skips the hit test. A scroll then tests the few elements at the cursor, not
-// every element it moved.
+// every element it moved. (A press tests every element it updates, whether or
+// not this reports true; see eventUpdates.)
 func (ui *UI) hoverMayChange(cursor *hid.Cursor) bool {
 	man := ui.man.Value()
 	if !cursor.Moved() && (man == nil || !man.rehover) {

@@ -311,17 +311,17 @@ func (s *ElementLayoutStylizer) bindStates(elm *Element, invocation style.RuleIn
 			// through Group.Focus. A click may itself move focus elsewhere.
 			if d := elm.doc.Value(); d == nil || !d.StandardsMode {
 				s.focusEvt.clickId = elm.UI.AddEvent(ui.EventTypeClick, func() {
-					s.setState(style.RuleInvokeFocus, true)
+					s.setFocusState(elm.UI, true)
 				})
-				s.focusEvt.missId = elm.UI.AddEvent(ui.EventTypeMiss, func() {
-					s.setState(style.RuleInvokeFocus, false)
+				s.focusEvt.missId = elm.UI.AddStateMissEvent(func() {
+					s.setFocusState(elm.UI, false)
 				})
 			}
 			s.focusEvt.focusId = elm.UI.AddEvent(ui.EventTypeFocus, func() {
-				s.setState(style.RuleInvokeFocus, true)
+				s.setFocusState(elm.UI, true)
 			})
 			s.focusEvt.blurId = elm.UI.AddEvent(ui.EventTypeBlur, func() {
-				s.setState(style.RuleInvokeFocus, false)
+				s.setFocusState(elm.UI, false)
 			})
 		}
 	}
@@ -346,6 +346,19 @@ func (s *ElementLayoutStylizer) bindStates(elm *Element, invocation style.RuleIn
 			bindings.UIEventIds[ui.EventTypeUp] = append(bindings.UIEventIds[ui.EventTypeUp], s.activeEvt.upId)
 			bindings.UIEventIds[ui.EventTypeExit] = append(bindings.UIEventIds[ui.EventTypeExit], s.activeEvt.exitId)
 		}
+	}
+}
+
+// setFocusState switches the :focus state on or off. Outside standards mode
+// a press elsewhere switches it off through a state miss handler on target,
+// the element the focus events are bound to (see bindStates), so target
+// watches the misses of presses while the state is on. Every stylizer bound
+// to target switches its state with the same events, so they agree on
+// whether target must watch.
+func (s *ElementLayoutStylizer) setFocusState(target *ui.UI, on bool) {
+	s.setState(style.RuleInvokeFocus, on)
+	if s.focusEvt.missId != 0 {
+		target.WatchMisses(s.currentState&style.RuleInvokeFocus != 0)
 	}
 }
 

@@ -372,39 +372,38 @@ func (u *UI) anchoredOutside(mover *UI, moverMoves bool) bool {
 
 // A scroll-only clean reuses the settled line breaks and row sizes. Move
 // direct flow children once and let their transforms carry descendants.
-func (p *Panel) scrollChildren() {
+// When the renderer moves p's content (see Panel.scrollsInPlace), nothing
+// derived from the content's world positions needs a refresh, and
+// scrollChildren reports true: the scrolled children's subtrees are then
+// left out of the elements updated after the move (see
+// cleanScratch.updatedElements).
+func (p *Panel) scrollChildren() (inPlace bool) {
 	p.flags &^= uiBitsScrollPending
 	pd := p.PanelData()
 	pd.resolveScroll()
-	delta := pd.scroll.Subtract(pd.layoutScroll)
-	delta[0] = -delta[0]
+	delta := pd.scrollDelta()
 	pd.layoutScroll = pd.scroll
-	nativeFlow := p.usesNativeFlow()
+	inPlace = p.scrollsInPlace(delta)
+	if man := p.man.Value(); man != nil {
+		man.native.nodesMoved.Store(true)
+	}
 	for _, child := range p.entity.Children {
 		u := FirstOnEntity(child)
 		if u == nil || !u.IsActive() || child.IsDestroyed() {
 			continue
 		}
-		if u.ToPanel() != pd.scrollBarX && u.ToPanel() != pd.scrollBarY {
-			if delta == (matrix.Vec2{}) || u.layout.Positioning() == PositioningFixed {
+		if !p.isScrollBar(u) {
+			if delta == (matrix.Vec2{}) || !p.scrollsChild(u) {
 				continue
-			}
-			if nativeFlow && legacyFlowChild(child) == nil {
-				continue // native flow scrolls only the children it places
-			}
-			if u.layout.Positioning() == PositioningAbsolute {
-				if u.IsType(ElementTypeLabel) {
-					continue
-				}
-				if s := u.ToPanel().paintState(false); s == nil || !s.staticDialogPosition {
-					continue
-				}
 			}
 			u.layout.rowLayoutOffset.AddAssign(delta)
 		}
 		layoutFloating(&u.layout)
-		u.refreshMovedSubtree()
+		if !inPlace || p.isScrollBar(u) {
+			u.refreshMovedSubtree()
+		}
 	}
+	return inPlace
 }
 
 // refreshMovedSubtree refreshes what depends on world positions in a subtree

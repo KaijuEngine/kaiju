@@ -525,6 +525,7 @@ type drawScratch struct {
 	buffers        [1]vk.Buffer
 	offsets        [1]vk.DeviceSize
 	scissor        vk.Rect2D
+	uiConstants    uiPaintConstants // what the ordered UI pass last pushed
 	blit           vk.ImageBlit
 	subpassImages  []vk.DescriptorImageInfo
 	// The swapchain composite is described by the same specs every frame;

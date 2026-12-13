@@ -410,30 +410,46 @@ func glyphBytes(d *rendering.TextShaderData) []byte {
 	return unsafe.Slice((*byte)(d.DataPointer()), d.Size())
 }
 
-// writePanel stores data, model and the current placement in inst, and
-// marks inst changed when the renderer would see a difference.
-func (man *Manager) writePanel(u *UI, inst *orderedPanel, data *ShaderData, model matrix.Mat4, customShader bool) {
+// writePanel stores data, model and the current placement in inst, which
+// draws mesh, and marks inst changed when the renderer would see a
+// difference. model and the scissor are in world space; inst gets them in
+// the content space of the element's scroll node. A custom shader cannot
+// read the node, so its primitive stays in world space, clipped by the node
+// too.
+func (man *Manager) writePanel(u *UI, inst *orderedPanel, mesh *rendering.Mesh, data *ShaderData, model matrix.Mat4, customShader bool) {
 	next := *data
 	next.ShaderDataBase = inst.ShaderDataBase
+	if space := &man.native.space; customShader && space.node != nil {
+		next.Scissor = intersectClips(next.Scissor, space.node.placed.Clip)
+		man.noteCustomPrimitive(u)
+	} else {
+		toContentSpace(&model, &next.Scissor, space.offset)
+	}
 	next.SetModel(model)
 	changed := !bytes.Equal(panelBytes(&next), panelBytes(&inst.ShaderData))
 	inst.ShaderData = next
 	at, extra := u.placement(man, customShader)
+	if !customShader {
+		// A custom vertex shader can draw anywhere: its bounds stay unknown.
+		at.Bounds = paintBounds(&model, mesh, next.Scissor, max(0, next.OutlineSize.X()+next.OutlineSize.Y()))
+	}
 	place(&inst.placement, at, extra, changed, inst.Base())
 }
 
 // writeGlyph is writePanel for a glyph of a label.
-func (man *Manager) writeGlyph(u *UI, inst *orderedGlyph, sd *rendering.TextShaderData, transparentBG bool, model matrix.Mat4, clip matrix.Vec4) {
+func (man *Manager) writeGlyph(u *UI, inst *orderedGlyph, mesh *rendering.Mesh, sd *rendering.TextShaderData, transparentBG bool, model matrix.Mat4, clip matrix.Vec4) {
 	next := *sd
 	next.ShaderDataBase = inst.ShaderDataBase
 	if transparentBG {
 		next.BgColor = matrix.ColorTransparent()
 	}
+	toContentSpace(&model, &clip, man.native.space.offset)
 	next.SetModel(model)
 	next.Scissor = clip
 	changed := !bytes.Equal(glyphBytes(&next), glyphBytes(&inst.TextShaderData))
 	inst.TextShaderData = next
 	at, extra := u.placement(man, false)
+	at.Bounds = paintBounds(&model, mesh, clip, 0)
 	place(&inst.placement, at, extra, changed, inst.Base())
 }
 
@@ -458,5 +474,6 @@ func place(dst *rendering.UIPaintPlacement, next rendering.UIPaintPlacement, ext
 
 func placementEqual(a, b *rendering.UIPaintPlacement) bool {
 	return a.View == b.View && a.RootZ == b.RootZ && a.Manager == b.Manager &&
-		a.Order == b.Order && a.Axes == b.Axes && slices.Equal(a.ExtraAxes, b.ExtraAxes)
+		a.Order == b.Order && a.Node == b.Node && a.Axes == b.Axes && slices.Equal(a.ExtraAxes, b.ExtraAxes) &&
+		a.Bounds == b.Bounds
 }

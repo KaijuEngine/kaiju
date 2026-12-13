@@ -14,24 +14,30 @@ import (
 	"kaijuengine.com/platform/concurrent"
 )
 
-// hitCellSize is the width and height, in pixels, of a hit index cell.
+// hitCellSize is the width and height, in pixels, of a hit index cell. A
+// space that would need too many cells uses larger ones (see
+// hitSpace.layOut).
 const hitCellSize = 64
 
 // hitIndex finds the elements that may contain a point without visiting
 // every element, so a frame in which only the cursor moved updates the
 // elements under it instead of all of them.
 //
-// Its grid is a uniform grid of hitCellSize cells over the window, in
-// compressed rows: the items whose rect overlaps cell c are
-// cellItems[cellStart[c]:cellStart[c+1]], as indexes into items. Elements
-// entirely outside the window cannot contain the cursor and are left out.
+// Elements are indexed in spaces. Most are in the window space; the content
+// of a scroll node is in the node's content space (see scroll_nodes.go), so
+// a scroll that the renderer applies moves no entry: a lookup moves the
+// point into each space instead. Each space is a uniform grid in compressed
+// rows: the items whose rect overlaps cell c are
+// items[cellItems[cellStart[c]:cellStart[c+1]]]. Elements of the window
+// space entirely outside the window cannot contain the cursor and are left
+// out; scrolled content can come into view, so it is all kept.
 //
 // The index is kept up to date at the cost of what changed. Every element
 // laid out or changed is noted as pending (see Manager.queueUpdates). The next
 // lookup takes the current rects of the pending elements, marks their grid
-// entries out of date, and keeps the rects of those inside the window in
-// extra. Once the moved elements outnumber a quarter of the grid's items, the
-// grid is packed again from its items and extra. Only the first lookup, a new
+// entries out of date, and keeps the rects of those it indexes in extra.
+// Once the moved elements outnumber a quarter of the grids' items, the grids
+// are packed again from their items and extra. Only the first lookup, a new
 // window size, or more pending elements than an eighth of all the elements
 // walk every element, on all threads.
 //
@@ -39,26 +45,44 @@ const hitCellSize = 64
 // directly, is found at its new place only once every element is walked
 // again. Every slice is reused, so steady frames do not allocate.
 type hitIndex struct {
-	items     []hitItem
-	cellStart []int32
-	cellItems []int32
-	pending   []*UI
-	moved     []*UI
-	extra     []hitItem
+	// spaces[0] is the window space; spaceOf finds the others by node.
+	spaces  []hitSpace
+	spaceOf map[*Panel]int
+	pending []*UI
+	moved   []*UI
+	extra   []hitItem
 	// found holds, per build chunk, the items that chunk found.
 	found [][]hitItem
 	job   concurrent.RangeJob
-	// total is how many elements the last build walked.
-	total  int
-	window hitRect
-	cols   int
-	rows   int
-	built  bool
+	// total is how many elements the last build walked, and indexed how
+	// many items the grids hold.
+	total   int
+	indexed int
+	window  hitRect
+	built   bool
 }
 
-// hitItem is an element in the hit index and the rect it had when indexed.
+// hitSpace is the grid of the elements in one space: the window, or the
+// content space of a scroll node.
+type hitSpace struct {
+	node      *Panel // nil for the window space
+	items     []hitItem
+	cellStart []int32
+	cellItems []int32
+	area      hitRect // the grid's area, in the space
+	cell      float32
+	cols      int
+	rows      int
+	// offset moves a point in the space into the window, as of the
+	// lookup in progress.
+	offset matrix.Vec2
+}
+
+// hitItem is an element in the hit index and the rect it had when indexed,
+// in the content space of node, or the window when node is nil.
 type hitItem struct {
 	elm  *UI
+	node *Panel
 	rect hitRect
 }
 
@@ -72,6 +96,10 @@ func (r hitRect) contains(p matrix.Vec2) bool {
 
 func (r hitRect) overlaps(o hitRect) bool {
 	return r.minX <= o.maxX && r.maxX >= o.minX && r.minY <= o.maxY && r.maxY >= o.minY
+}
+
+func (r hitRect) moved(by matrix.Vec2) hitRect {
+	return hitRect{r.minX + by.X(), r.minY + by.Y(), r.maxX + by.X(), r.maxY + by.Y()}
 }
 
 // windowRect is the window's area in UI space.
@@ -112,13 +140,21 @@ func (ui *UI) hitTestable() bool {
 }
 
 // hitItem returns ui's item for a hit index over window, and whether ui
-// belongs in it: it can be hovered and its rect overlaps the window.
+// belongs in it: it can be hovered, and its rect is in a scroll node's
+// content or overlaps the window.
 func (ui *UI) hitItem(window hitRect) (hitItem, bool) {
 	if !ui.hitTestable() {
 		return hitItem{}, false
 	}
 	r, ok := ui.hitRect()
-	return hitItem{ui, r}, ok && r.overlaps(window)
+	if !ok {
+		return hitItem{}, false
+	}
+	if node := nodeAbove(ui.entity.Parent, &ui.entity); node != nil {
+		offset := node.contentOffset()
+		return hitItem{ui, node, r.moved(matrix.Vec2{-offset.X(), -offset.Y()})}, true
+	}
+	return hitItem{elm: ui, rect: r}, r.overlaps(window)
 }
 
 // current reports whether the index is built for a window of the given
@@ -132,15 +168,16 @@ func (h *hitIndex) current(width, height float32) bool {
 func (h *hitIndex) build(man *Manager, threads *concurrent.Threads, width, height float32) {
 	h.reset()
 	h.window = windowRect(width, height)
-	h.cols = max(1, int(matrix.Ceil(width/hitCellSize)))
-	h.rows = max(1, int(matrix.Ceil(height/hitCellSize)))
+	h.clearSpaces()
 	if count := max(1, threads.ThreadCount()); len(h.found) != count {
 		h.found = make([][]hitItem, count)
 	}
 	h.job.Run(threads, len(man.itrAll), elementsPerChunk, man.indexHitsFn)
-	h.items = klib.WipeSlice(h.items)
 	for i, found := range h.found {
-		h.items = append(h.items, found...)
+		for _, item := range found {
+			s := h.space(item.node)
+			s.items = append(s.items, item)
+		}
 		h.found[i] = klib.WipeSlice(found)
 	}
 	h.total = len(man.itrAll)
@@ -159,31 +196,135 @@ func (h *hitIndex) collect(elems []*UI, chunk int) {
 	h.found[chunk] = found
 }
 
-// pack lays items out in the grid. It counts the items of each cell, turns
-// the counts into the end of each cell, then fills each cell from its end,
-// which leaves cellStart[c] at the cell's start.
+// space returns the space of the items in node's content, or of the
+// window's items when node is nil, adding it when there is none.
+func (h *hitIndex) space(node *Panel) *hitSpace {
+	if len(h.spaces) == 0 {
+		h.addSpace(nil)
+	}
+	if node == nil {
+		return &h.spaces[0]
+	}
+	if i, ok := h.spaceOf[node]; ok {
+		return &h.spaces[i]
+	}
+	if h.spaceOf == nil {
+		h.spaceOf = make(map[*Panel]int)
+	}
+	h.spaceOf[node] = len(h.spaces)
+	return h.addSpace(node)
+}
+
+// addSpace adds an empty space for node, reusing the storage of a space
+// dropped earlier when there is one.
+func (h *hitIndex) addSpace(node *Panel) *hitSpace {
+	n := len(h.spaces)
+	if n < cap(h.spaces) {
+		h.spaces = h.spaces[:n+1]
+	} else {
+		h.spaces = append(h.spaces, hitSpace{})
+	}
+	s := &h.spaces[n]
+	s.node, s.items, s.cols, s.offset = node, s.items[:0], 0, matrix.Vec2{}
+	return s
+}
+
+// clearSpaces drops every item and every space but the window's, keeping
+// their storage.
+func (h *hitIndex) clearSpaces() {
+	for i := range h.spaces {
+		s := &h.spaces[i]
+		s.items = klib.WipeSlice(s.items)
+		s.node = nil
+	}
+	h.spaces = h.spaces[:0]
+	h.space(nil)
+	clear(h.spaceOf)
+	h.indexed = 0
+}
+
+// pack lays out every space's grid. Spaces left without items, from scroll
+// nodes that are gone, are dropped.
 func (h *hitIndex) pack() {
-	cells := h.cols * h.rows
-	h.cellStart = resizeCleared(h.cellStart, cells+1)
-	for _, item := range h.items {
-		x0, y0, x1, y1 := h.cellRange(item.rect)
+	kept := 0
+	clear(h.spaceOf)
+	h.indexed = 0
+	for i := range h.spaces {
+		s := &h.spaces[i]
+		if i > 0 && len(s.items) == 0 {
+			continue
+		}
+		if kept != i {
+			h.spaces[kept], h.spaces[i] = h.spaces[i], h.spaces[kept]
+			s = &h.spaces[kept]
+		}
+		if i > 0 {
+			h.spaceOf[s.node] = kept
+		}
+		s.layOut(h.window)
+		s.pack()
+		h.indexed += len(s.items)
+		kept++
+	}
+	for i := kept; i < len(h.spaces); i++ {
+		h.spaces[i].items = klib.WipeSlice(h.spaces[i].items)
+		h.spaces[i].node = nil
+	}
+	h.spaces = h.spaces[:max(kept, 1)]
+}
+
+// layOut sizes s's grid: the window for the window space, and the bounds of
+// its items for a content space, in cells of hitCellSize, or as many times
+// larger as keeps a tall content space from needing many more cells than
+// it has items.
+func (s *hitSpace) layOut(window hitRect) {
+	s.area = window
+	if s.node != nil && len(s.items) > 0 {
+		s.area = s.items[0].rect
+		for _, item := range s.items[1:] {
+			r := item.rect
+			s.area = hitRect{min(s.area.minX, r.minX), min(s.area.minY, r.minY),
+				max(s.area.maxX, r.maxX), max(s.area.maxY, r.maxY)}
+		}
+	}
+	width, height := s.area.maxX-s.area.minX, s.area.maxY-s.area.minY
+	limit := max(4096, 4*len(s.items))
+	s.cell = hitCellSize
+	for {
+		s.cols = max(1, int(matrix.Ceil(width/s.cell)))
+		s.rows = max(1, int(matrix.Ceil(height/s.cell)))
+		if s.cols*s.rows <= limit {
+			return
+		}
+		s.cell *= 2
+	}
+}
+
+// pack lays the items out in the grid. It counts the items of each cell,
+// turns the counts into the end of each cell, then fills each cell from its
+// end, which leaves cellStart[c] at the cell's start.
+func (s *hitSpace) pack() {
+	cells := s.cols * s.rows
+	s.cellStart = resizeCleared(s.cellStart, cells+1)
+	for _, item := range s.items {
+		x0, y0, x1, y1 := s.cellRange(item.rect)
 		for y := y0; y <= y1; y++ {
 			for x := x0; x <= x1; x++ {
-				h.cellStart[y*h.cols+x]++
+				s.cellStart[y*s.cols+x]++
 			}
 		}
 	}
 	for c := 1; c <= cells; c++ {
-		h.cellStart[c] += h.cellStart[c-1]
+		s.cellStart[c] += s.cellStart[c-1]
 	}
-	h.cellItems = resizeCleared(h.cellItems, int(h.cellStart[cells]))
-	for i := len(h.items) - 1; i >= 0; i-- {
-		x0, y0, x1, y1 := h.cellRange(h.items[i].rect)
+	s.cellItems = resizeCleared(s.cellItems, int(s.cellStart[cells]))
+	for i := len(s.items) - 1; i >= 0; i-- {
+		x0, y0, x1, y1 := s.cellRange(s.items[i].rect)
 		for y := y0; y <= y1; y++ {
 			for x := x0; x <= x1; x++ {
-				c := y*h.cols + x
-				h.cellStart[c]--
-				h.cellItems[h.cellStart[c]] = int32(i)
+				c := y*s.cols + x
+				s.cellStart[c]--
+				s.cellItems[s.cellStart[c]] = int32(i)
 			}
 		}
 	}
@@ -199,18 +340,18 @@ func resizeCleared(s []int32, n int) []int32 {
 
 // cellRange returns the first and last column and row of the cells that r
 // overlaps.
-func (h *hitIndex) cellRange(r hitRect) (x0, y0, x1, y1 int) {
-	x0, y0 = h.cellAt(r.minX, r.minY)
-	x1, y1 = h.cellAt(r.maxX, r.maxY)
+func (s *hitSpace) cellRange(r hitRect) (x0, y0, x1, y1 int) {
+	x0, y0 = s.cellAt(r.minX, r.minY)
+	x1, y1 = s.cellAt(r.maxX, r.maxY)
 	return x0, y0, x1, y1
 }
 
 // cellAt returns the column and row of the cell holding (x, y), clamped to
 // the grid.
-func (h *hitIndex) cellAt(x, y float32) (int, int) {
-	col := int((x - h.window.minX) / hitCellSize)
-	row := int((y - h.window.minY) / hitCellSize)
-	return min(max(col, 0), h.cols-1), min(max(row, 0), h.rows-1)
+func (s *hitSpace) cellAt(x, y float32) (int, int) {
+	col := int((x - s.area.minX) / s.cell)
+	row := int((y - s.area.minY) / s.cell)
+	return min(max(col, 0), s.cols-1), min(max(row, 0), s.rows-1)
 }
 
 // appendAt brings the index up to date, then appends to targets the
@@ -218,16 +359,28 @@ func (h *hitIndex) cellAt(x, y float32) (int, int) {
 // Manager.updateTargets). It must run while man's update holds updateMu.
 func (h *hitIndex) appendAt(p matrix.Vec2, targets []*UI) []*UI {
 	h.refresh()
-	col, row := h.cellAt(p.X(), p.Y())
-	cell := row*h.cols + col
-	for _, i := range h.cellItems[h.cellStart[cell]:h.cellStart[cell+1]] {
-		// The current rect of a moved element is in extra.
-		if item := h.items[i]; item.elm.flags&uiBitsHitMoved == 0 && item.rect.contains(p) {
-			targets = addCursorTarget(targets, item.elm)
+	for i := range h.spaces {
+		s := &h.spaces[i]
+		if s.node != nil {
+			s.offset = s.node.contentOffset()
+		}
+		q := matrix.Vec2{p.X() - s.offset.X(), p.Y() - s.offset.Y()}
+		// A space added since the last pack has only extra items.
+		if s.cols == 0 || !s.area.contains(q) {
+			continue
+		}
+		col, row := s.cellAt(q.X(), q.Y())
+		cell := row*s.cols + col
+		for _, i := range s.cellItems[s.cellStart[cell]:s.cellStart[cell+1]] {
+			// The current rect of a moved element is in extra.
+			if item := s.items[i]; item.elm.flags&uiBitsHitMoved == 0 && item.rect.contains(q) {
+				targets = addCursorTarget(targets, item.elm)
+			}
 		}
 	}
 	for _, item := range h.extra {
-		if item.rect.contains(p) {
+		offset := h.space(item.node).offset
+		if item.rect.contains(matrix.Vec2{p.X() - offset.X(), p.Y() - offset.Y()}) {
 			targets = addCursorTarget(targets, item.elm)
 		}
 	}
@@ -245,8 +398,8 @@ func addCursorTarget(targets []*UI, elm *UI) []*UI {
 }
 
 // refresh takes the current rects of the pending elements: they replace the
-// elements' grid entries and earlier extra items. It packs the grid again
-// once the moved elements outnumber a quarter of its items.
+// elements' grid entries and earlier extra items. It packs the grids again
+// once the moved elements outnumber a quarter of their items.
 func (h *hitIndex) refresh() {
 	if len(h.pending) == 0 {
 		return
@@ -270,27 +423,36 @@ func (h *hitIndex) refresh() {
 			h.moved = append(h.moved, elm)
 		}
 		if item, ok := elm.hitItem(h.window); ok {
+			// A lookup reads the offset of every item's space.
+			h.space(item.node)
 			extra = append(extra, item)
 		}
 	}
 	h.extra = extra
 	h.pending = klib.WipeSlice(h.pending)
-	if len(h.moved) > max(256, len(h.items)/4) {
+	if len(h.moved) > max(256, h.indexed/4) {
 		h.repack()
 	}
 }
 
-// repack packs the grid again from the items that did not move and the
+// repack packs the grids again from the items that did not move and the
 // extra items, dropping the elements that can no longer be hovered.
 func (h *hitIndex) repack() {
-	items := h.items[:0]
-	for _, item := range h.items {
-		if item.elm.flags&uiBitsHitMoved == 0 && item.elm.hitTestable() {
-			items = append(items, item)
+	for i := range h.spaces {
+		s := &h.spaces[i]
+		items := s.items[:0]
+		for _, item := range s.items {
+			if item.elm.flags&uiBitsHitMoved == 0 && item.elm.hitTestable() {
+				items = append(items, item)
+			}
 		}
+		clear(s.items[len(items):])
+		s.items = items
 	}
-	clear(h.items[len(items):])
-	h.items = append(items, h.extra...)
+	for _, item := range h.extra {
+		s := h.space(item.node)
+		s.items = append(s.items, item)
+	}
 	h.extra = klib.WipeSlice(h.extra)
 	for _, elm := range h.moved {
 		elm.flags &^= uiBitsHitMoved

@@ -45,13 +45,25 @@ func TestIdleFramesUpdateOnlyTickersAndFocus(t *testing.T) {
 		t.Error("an element with nothing to do was updated on an idle frame")
 	}
 
-	// A press is a miss to every element it is not on, so it updates every
-	// element again.
+	// A press away from an element reaches it only through a miss handler,
+	// so it updates the element only once it has one.
+	s.host.Window.Mouse.SetDown(hid.MouseButtonLeft)
+	s.host.Window.Cursor.Poll()
+	s.frame()
+	if wasUpdated(other) {
+		t.Error("a press updated an element away from it that has no miss handler")
+	}
+	other.AddEvent(EventTypeMiss, func() {})
+	s.host.Window.Mouse.EndUpdate()
+	s.host.Window.Mouse.SetUp(hid.MouseButtonLeft)
+	s.host.Window.Cursor.Poll()
+	s.frame()
+	s.settleCursor()
 	s.host.Window.Mouse.SetDown(hid.MouseButtonLeft)
 	s.host.Window.Cursor.Poll()
 	s.frame()
 	if !wasUpdated(other) {
-		t.Error("an element was not updated on a frame where the mouse was pressed")
+		t.Error("a press did not update an element away from it with a miss handler")
 	}
 }
 

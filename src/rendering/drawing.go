@@ -76,7 +76,12 @@ type Drawings struct {
 	// capture and the render run on different threads, so each has its own.
 	captureViews []RenderViewFrame
 	render       drawingsRenderScratch
+	uiNodes      UINodeTable
 }
+
+// UINodes returns the scroll nodes that ordered UI instances are placed by
+// (see ui_nodes.go).
+func (d *Drawings) UINodes() *UINodeTable { return &d.uiNodes }
 
 // drawingsRenderScratch holds the lists Render rebuilds every frame.
 type drawingsRenderScratch struct {
@@ -198,6 +203,7 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 	views = d.captureViews
 	d.setCaptureRounds(true)
 	defer d.setCaptureRounds(false)
+	d.uiNodes.capture()
 	shadowLightIndex := lights.directionalShadowLightIndex()
 	for i := range views {
 		layerMask := views[i].LayerMask()
@@ -276,6 +282,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 	if len(d.renderPassGroups) == 0 {
 		return
 	}
+	device.uiNodes = d.uiNodes.captured
 	scratch := &d.render
 	scratch.views = appendRenderViewsForDraw(scratch.views[:0], views)
 	views = scratch.views

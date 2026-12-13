@@ -351,11 +351,13 @@ type DrawInstanceViewState struct {
 	rawData           InstanceCopyData
 	boundInstanceData []InstanceCopyData
 	visible           []DrawInstance
+	visibleAt         []int32 // where each visible instance was in the group's Instances when collected
 	geometry          geometryDrawState
 	visibleCount      int
 	frameData         DrawInstanceFrameData
 	lastInstanceCount uintptr
 	retained          retainedCapture
+	paint             paintOrder
 	upload            uploadTracker
 }
 
@@ -363,7 +365,14 @@ type DrawInstanceFrameData struct {
 	uiOrder []UIPaintPlacement
 	// uiOrderGen changes whenever uiOrder's contents may have changed. It
 	// comes from uiOrderGenerations, so it is unique across view states.
-	uiOrderGen   uint64
+	uiOrderGen uint64
+	// uiMoved lists the uiOrder indexes whose Bounds changed since the
+	// ordered UI pass last read them, and uiMovedAll is set when it would
+	// list too many, or uiOrder was captured again. The pass of the
+	// state's view empties both, under the read lock: it is the only
+	// reader, and captures take the write lock.
+	uiMoved      []uint32
+	uiMovedAll   bool
 	raw          []byte
 	bound        [][]byte
 	models       []matrix.Mat4
@@ -526,31 +535,33 @@ func (d *DrawInstanceGroup) updateBoundData(state *DrawInstanceViewState, index,
 	}
 }
 
-// collectVisibleInstancesForView lists the instances that draw in view and
-// removes destroyed instances from the group. It reports whether every
+// collectVisibleInstancesForView lists the instances that draw in view, and
+// where each is in the group's Instances, and removes destroyed instances
+// from the group. The others keep their order, which an ordered UI group
+// keeps close to paint order (see sortPaintOrder). It reports whether every
 // remaining instance can be retained (see instanceRetainable).
 func (d *DrawInstanceGroup) collectVisibleInstancesForView(state *DrawInstanceViewState,
 	view *RenderView, isolated bool, viewCuller ViewCuller, lights LightsForRender) bool {
 	clear(state.visible)
 	state.visible = state.visible[:0]
+	state.visibleAt = state.visibleAt[:0]
 	retainable := true
-	count := len(d.Instances)
-	for i := 0; i < count; i++ {
-		instance := d.Instances[i]
+	count := 0
+	for _, instance := range d.Instances {
 		instanceBase := instance.Base()
 		if instanceBase.IsDestroyed() {
 			d.untrackInstance(instanceBase)
-			d.Instances[i] = d.Instances[count-1]
-			i--
-			count--
 			continue
 		}
+		d.Instances[count] = instance
+		count++
 		retainable = retainable && d.instanceRetainable(instance)
 		if !d.visibleInView(instance, view, isolated, viewCuller) {
 			continue
 		}
 		instance.SelectLights(lights)
 		state.visible = append(state.visible, instance)
+		state.visibleAt = append(state.visibleAt, int32(count-1))
 	}
 	if count < len(d.Instances) {
 		d.rawData.length = count * (d.instanceSize + d.rawData.padding)
@@ -693,6 +704,8 @@ func (d *DrawInstanceGroup) captureAll(state *DrawInstanceViewState, view *Rende
 	}
 	state.frameData.raw = state.frameData.raw[:0]
 	state.frameData.uiOrder = state.frameData.uiOrder[:0]
+	state.frameData.uiMoved = state.frameData.uiMoved[:0]
+	state.frameData.uiMovedAll = true
 	state.frameData.models = state.frameData.models[:0]
 	if len(state.frameData.bound) < len(state.boundInstanceData) {
 		state.frameData.bound = make([][]byte, len(state.boundInstanceData))
@@ -724,6 +737,7 @@ func (d *DrawInstanceGroup) captureAll(state *DrawInstanceViewState, view *Rende
 			state.frameData.models = append(state.frameData.models, instance.Base().model)
 		}
 	}
+	d.sortPaintOrder(state)
 	state.frameData.visibleCount = state.visibleCount
 	state.frameData.ready = true
 	if d.journal != nil {
@@ -874,7 +888,19 @@ type UIPaintPlacement struct {
 	View           *RenderView
 	RootZ          float32
 	Manager, Order uint64
-	Axes           [8]matrix.Vec4
-	ExtraAxes      []matrix.Vec4 // immutable clip planes beyond the shader push-constant budget
+	// Node is the scroll node whose content space the instance's data is
+	// in (see ui_nodes.go).
+	Node      uint32
+	Axes      [UIPaintAxes]matrix.Vec4
+	ExtraAxes []matrix.Vec4 // immutable clip planes beyond the shader push-constant budget
+	// Bounds holds what the instance can draw on, in its node's content
+	// space: min x, min y, max x, max y. The ordered UI pass leaves out
+	// instances that their node clips away entirely (see ui_visible.go),
+	// and draws instances whose bounds are apart in either order (see
+	// ui_batch.go), so Bounds must hold every pixel the instance can touch,
+	// with a margin for the GPU's rounding. A zero Bounds is unknown and
+	// left out only by a clip that holds nothing. An instance whose Bounds
+	// is unknown, empty or not finite is always drawn in paint order.
+	Bounds matrix.Vec4
 }
 type orderedUIInstance interface{ UIPaintPlacement() UIPaintPlacement }

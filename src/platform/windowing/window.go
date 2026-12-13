@@ -356,12 +356,24 @@ func DPI2PXF(pixels, mm, targetMM float64) float64 {
 	return targetMM * (pixels / mm)
 }
 
-func (w *Window) CursorStandard() {
-	w.cursorChangeCount = max(0, w.cursorChangeCount-1)
+func (w *Window) CursorStandard() { w.CursorStandardN(1) }
+
+// CursorStandardN has the effect of n calls to CursorStandard: it undoes n
+// cursor changes, and shows the standard cursor once none is left.
+func (w *Window) CursorStandardN(n int) {
+	if n <= 0 {
+		return
+	}
+	w.cursorChangeCount = max(0, w.cursorChangeCount-n)
 	if w.cursorChangeCount == 0 {
 		w.cursorStandard()
 	}
 }
+
+// CursorChanges returns how many cursor changes, such as CursorIbeam, are
+// in effect: how many CursorStandard calls it takes to show the standard
+// cursor again.
+func (w *Window) CursorChanges() int { return w.cursorChangeCount }
 
 func (w *Window) CursorHand() {
 	if w.canChangeCursor() {

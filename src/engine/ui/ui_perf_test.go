@@ -14,6 +14,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/windowing"
 )
 
@@ -57,14 +58,7 @@ type uiPerfScene struct {
 // threads are stopped when the test or benchmark ends.
 func newUIPerfScene(tb testing.TB, rows int, flexRows bool) *uiPerfScene {
 	tb.Helper()
-	host := engine.NewHost("ui perf", nil, assets.NewMockDB(nil))
-	host.Window = windowing.NewHeadless(uiPerfWindowWidth, uiPerfWindowHeight)
-	host.UIThreads().Start()
-	host.Threads().Start()
-	tb.Cleanup(func() {
-		host.UIThreads().Stop()
-		host.Threads().Stop()
-	})
+	host := newHeadlessUIHost(tb)
 	man := &Manager{Host: host}
 	root := man.Add().ToPanel()
 	root.Init(nil, ElementTypePanel)
@@ -104,6 +98,21 @@ func newUIPerfScene(tb testing.TB, rows int, flexRows bool) *uiPerfScene {
 	return s
 }
 
+// newHeadlessUIHost returns a host with a headless window of the scene's
+// size and running worker threads, which stop when the test or benchmark
+// ends.
+func newHeadlessUIHost(tb testing.TB) *engine.Host {
+	host := engine.NewHost("ui perf", nil, assets.NewMockDB(nil))
+	host.Window = windowing.NewHeadless(uiPerfWindowWidth, uiPerfWindowHeight)
+	host.UIThreads().Start()
+	host.Threads().Start()
+	tb.Cleanup(func() {
+		host.UIThreads().Stop()
+		host.Threads().Stop()
+	})
+	return host
+}
+
 // frame runs the CPU side of one UI frame the way the host does: the
 // manager update (layout, events, element updates), then the transform work
 // groups that recompute and reset dirty world matrices.
@@ -139,6 +148,56 @@ func (s *uiPerfScene) moveCursor(frame int) {
 func (s *uiPerfScene) shiftLeafAndMoveCursor(frame int) {
 	s.shiftLeaf(frame)
 	s.moveCursor(frame)
+}
+
+// pointerInput ends the previous frame's input, puts the cursor over the
+// first cell (which spans x 6-206 and y 6-30 from the top left of the
+// window), lets change set this frame's buttons and wheel, then polls the
+// cursor the way the window does at the start of a frame.
+func (s *uiPerfScene) pointerInput(change func(m *hid.Mouse)) {
+	w := s.host.Window
+	w.Mouse.EndUpdate()
+	w.Mouse.SetPosition(100, 18, uiPerfWindowWidth, uiPerfWindowHeight)
+	change(&w.Mouse)
+	w.Cursor.Poll()
+}
+
+// setLeftButton presses the left button over the first cell, or releases
+// it.
+func (s *uiPerfScene) setLeftButton(down bool) {
+	s.pointerInput(func(m *hid.Mouse) {
+		if down {
+			m.SetDown(hid.MouseButtonLeft)
+		} else {
+			m.SetUp(hid.MouseButtonLeft)
+		}
+	})
+}
+
+// click presses the left button over the first cell on odd frames and
+// releases it on even ones.
+func (s *uiPerfScene) click(frame int) { s.setLeftButton(frame&1 == 1) }
+
+// holdButton presses the left button over the first cell on the first frame
+// and holds it down, without moving the cursor, on every frame after.
+func (s *uiPerfScene) holdButton(int) {
+	// The button goes down on the first call; later calls find it held.
+	s.pointerInput(func(m *hid.Mouse) { m.SetDown(hid.MouseButtonLeft) })
+}
+
+// dragCursor holds the left button down and moves the cursor one pixel over
+// the first cell on odd frames and back on even ones.
+func (s *uiPerfScene) dragCursor(frame int) {
+	s.pointerInput(func(m *hid.Mouse) {
+		m.SetDown(hid.MouseButtonLeft)
+		m.SetPosition(100+float32(frame&1), 18, uiPerfWindowWidth, uiPerfWindowHeight)
+	})
+}
+
+// turnWheel turns the mouse wheel over the first cell, one step up on odd
+// frames and one down on even ones.
+func (s *uiPerfScene) turnWheel(frame int) {
+	s.pointerInput(func(m *hid.Mouse) { m.SetScroll(0, float32(frame&1)*2-1) })
 }
 
 // runUIPerfBenchmark runs one sub-benchmark per scene size. change is called
@@ -211,6 +270,148 @@ func BenchmarkUISingleLeafShiftUnderMovingPointer(b *testing.B) {
 	runUIPerfBenchmark(b, uiPerfBenchmarkRows, false, false, (*uiPerfScene).shiftLeafAndMoveCursor)
 }
 
+// BenchmarkUIPointerPress measures a frame in which the left button goes
+// down over a cell. The press reaches the elements under the cursor and the
+// engaged ones, so the cost does not grow with the list. The release between
+// two presses runs with the timer stopped.
+func BenchmarkUIPointerPress(b *testing.B) { runUIClickBenchmark(b, true) }
+
+// BenchmarkUIPointerRelease measures a frame in which the left button comes
+// up over a cell, ending a click. The press between two releases runs with
+// the timer stopped.
+func BenchmarkUIPointerRelease(b *testing.B) { runUIClickBenchmark(b, false) }
+
+// runUIClickBenchmark runs one sub-benchmark per scene size that measures
+// frames in which the left button goes down over the first cell (press) or
+// comes up (release).
+func runUIClickBenchmark(b *testing.B, press bool) {
+	for _, rows := range uiPerfBenchmarkRows {
+		b.Run(fmt.Sprintf("%d_elements", rows*4+2), func(b *testing.B) {
+			s := newUIPerfScene(b, rows, false)
+			b.ReportAllocs()
+			for b.Loop() {
+				b.StopTimer()
+				s.setLeftButton(!press)
+				s.frame()
+				s.setLeftButton(press)
+				b.StartTimer()
+				s.frame()
+			}
+		})
+	}
+}
+
+// uiFormBenchmarkRows are the form sizes BenchmarkUIPointerPressOverForm runs
+// at. A form row is 20 elements, so the forms have 1,002, 10,002 and 100,002
+// elements.
+var uiFormBenchmarkRows = []int{50, 500, 5000}
+
+// BenchmarkUIPointerPressOverForm measures a frame in which the left button
+// goes down beside a form made of controls with miss handlers, as on a
+// settings screen. The press is a miss to every control, but none is focused,
+// open or holding a text selection, so the miss would change nothing and the
+// press does not reach them: the cost does not grow with the form. The
+// release between two presses runs with the timer stopped.
+func BenchmarkUIPointerPressOverForm(b *testing.B) {
+	for _, rows := range uiFormBenchmarkRows {
+		b.Run(fmt.Sprintf("%d_elements", rows*20+2), func(b *testing.B) {
+			s := newUIFormScene(b, rows)
+			b.ReportAllocs()
+			for b.Loop() {
+				b.StopTimer()
+				s.setLeftButtonBeside(false)
+				s.frame()
+				s.setLeftButtonBeside(true)
+				b.StartTimer()
+				s.frame()
+			}
+		})
+	}
+}
+
+// newUIFormScene builds a form of rows rows in place of the list and runs it
+// until the layout settles. Each row holds a selectable label, a text input,
+// a select with two options and a reset button, 20 elements with the row.
+func newUIFormScene(tb testing.TB, rows int) *uiPerfScene {
+	tb.Helper()
+	host := newHeadlessUIHost(tb)
+	man := &Manager{Host: host}
+	root := man.Add().ToPanel()
+	root.Init(nil, ElementTypePanel)
+	root.DontFitContent()
+	root.layout.Scale(uiPerfWindowWidth, uiPerfWindowHeight)
+	content := man.Add().ToPanel()
+	content.Init(nil, ElementTypePanel)
+	content.DontFitContentWidth()
+	content.layout.ScaleWidth(1800)
+	root.AddChild(content.Base())
+	options := []SelectOption{{Name: "One", Value: "1"}, {Name: "Two", Value: "2"}}
+	for range rows {
+		row := man.Add().ToPanel()
+		row.Init(nil, ElementTypePanel)
+		row.DontFitContentWidth()
+		row.layout.ScaleWidth(1800)
+		row.layout.SetPadding(4, 4, 4, 4)
+		content.AddChild(row.Base())
+		label := man.Add().ToLabel()
+		label.Init("Setting")
+		label.SetSelectable(true)
+		label.layout.Scale(400, 24)
+		row.AddChild(label.Base())
+		input := man.Add().ToInput()
+		input.Init("Value")
+		input.layout.Scale(400, 24)
+		row.AddChild(input.Base())
+		sel := man.Add().ToSelect()
+		sel.Init("Pick", options)
+		sel.layout.Scale(400, 24)
+		row.AddChild(sel.Base())
+		reset := man.Add().ToPanel()
+		reset.Init(nil, ElementTypePanel)
+		reset.DontFitContent()
+		reset.layout.Scale(100, 24)
+		reset.Base().AddEvent(EventTypeClick, func() { input.SetText("") })
+		row.AddChild(reset.Base())
+	}
+	s := &uiPerfScene{host: host, man: man, content: content}
+	for range uiPerfWarmupFrames {
+		s.frame()
+	}
+	return s
+}
+
+// setLeftButtonBeside presses the left button to the right of the form, over
+// the root alone, or releases it.
+func (s *uiPerfScene) setLeftButtonBeside(down bool) {
+	w := s.host.Window
+	w.Mouse.EndUpdate()
+	w.Mouse.SetPosition(uiPerfWindowWidth-20, uiPerfWindowHeight/2, uiPerfWindowWidth, uiPerfWindowHeight)
+	if down {
+		w.Mouse.SetDown(hid.MouseButtonLeft)
+	} else {
+		w.Mouse.SetUp(hid.MouseButtonLeft)
+	}
+	w.Cursor.Poll()
+}
+
+// BenchmarkUIPointerHeld measures a frame in which the left button stays
+// down over a cell and nothing moves, as between the frames of a long press.
+func BenchmarkUIPointerHeld(b *testing.B) {
+	runUIPerfBenchmark(b, uiPerfBenchmarkRows, false, false, (*uiPerfScene).holdButton)
+}
+
+// BenchmarkUIPointerDrag measures a frame in which the cursor moves while
+// the left button is held, as when dragging.
+func BenchmarkUIPointerDrag(b *testing.B) {
+	runUIPerfBenchmark(b, uiPerfBenchmarkRows, false, false, (*uiPerfScene).dragCursor)
+}
+
+// BenchmarkUIPointerWheel measures a frame in which the mouse wheel turns
+// over a cell. Only hovered elements get the scroll event.
+func BenchmarkUIPointerWheel(b *testing.B) {
+	runUIPerfBenchmark(b, uiPerfBenchmarkRows, false, false, (*uiPerfScene).turnWheel)
+}
+
 // TestUIFramesAllocationFreeAfterGC guards that steady-state UI frames do
 // not allocate, even when a garbage collection runs between frames. A
 // collection empties caches such as sync.Pool, so reusable working memory
@@ -240,6 +441,10 @@ func TestUIFramesAllocationFreeAfterGC(t *testing.T) {
 			s.shiftContent(frame)
 			s.moveCursor(frame)
 		}, matrix.Vy},
+		{"press and release", false, (*uiPerfScene).click, -1},
+		{"held button", false, (*uiPerfScene).holdButton, -1},
+		{"held button drag", false, (*uiPerfScene).dragCursor, -1},
+		{"wheel", false, (*uiPerfScene).turnWheel, -1},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

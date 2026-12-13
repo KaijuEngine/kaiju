@@ -113,6 +113,12 @@ const (
 	panelBitsAllowDragScroll
 	panelBitsAllowClickThrough
 	panelBitsWasDirtied
+	// panelBitsScrollWalks marks a panel whose content holds an element that
+	// a scroll of the panel must walk to: one that the scroll must lay out,
+	// or one whose manager must check hover again (see UI.markScrollWalks).
+	// Layout sets and clears it. A scroll of a panel without it moves only
+	// the panel's children (see Panel.scrollsAlone).
+	panelBitsScrollWalks
 )
 
 var UIScrollSpeed float32 = 20
@@ -147,6 +153,7 @@ type panelData struct {
 	scrollBarDrag             matrix.Vec2
 	scroll, offset, maxScroll matrix.Vec2
 	layoutScroll              matrix.Vec2
+	scrollNode                *scrollNode // see scroll_nodes.go
 	scrollDirection           PanelScrollDirection
 	scrollEvent               events.Id
 	borderStyle               [4]BorderStyle
@@ -183,18 +190,21 @@ func (b panelBits) isFrozen() bool           { return b&panelBitsIsFrozen != 0 }
 func (b panelBits) allowDragScroll() bool    { return b&panelBitsAllowDragScroll != 0 }
 func (b panelBits) allowClickThrough() bool  { return b&panelBitsAllowClickThrough != 0 }
 func (b panelBits) wasDirtied() bool         { return b&panelBitsWasDirtied != 0 }
+func (b panelBits) scrollWalks() bool        { return b&panelBitsScrollWalks != 0 }
 func (b *panelBits) setIsScrolling()         { *b |= panelBitsIsScrolling }
 func (b *panelBits) setDragging()            { *b |= panelBitsIsDragging }
 func (b *panelBits) setFrozen()              { *b |= panelBitsIsFrozen }
 func (b *panelBits) setAllowDragScroll()     { *b |= panelBitsAllowDragScroll }
 func (b *panelBits) setAllowClickThrough()   { *b |= panelBitsAllowClickThrough }
 func (b *panelBits) setWasDirtied()          { *b |= panelBitsWasDirtied }
+func (b *panelBits) setScrollWalks()         { *b |= panelBitsScrollWalks }
 func (b *panelBits) resetIsScrolling()       { *b &= ^panelBitsIsScrolling }
 func (b *panelBits) resetDragging()          { *b &= ^panelBitsIsDragging }
 func (b *panelBits) resetFrozen()            { *b &= ^panelBitsIsFrozen }
 func (b *panelBits) resetAllowDragScroll()   { *b &= ^panelBitsAllowDragScroll }
 func (b *panelBits) resetAllowClickThrough() { *b &= ^panelBitsAllowClickThrough }
 func (b *panelBits) resetWasDirtied()        { *b &= ^panelBitsWasDirtied }
+func (b *panelBits) resetScrollWalks()       { *b &= ^panelBitsScrollWalks }
 
 func (p *panelData) innerPanelData() *panelData { return p }
 func (p *panelData) HasMinWidth() bool          { return p.minSize.X() >= 0 }
@@ -2464,6 +2474,11 @@ func (p *Panel) createScrollBar() *Panel {
 			pd.scrollBarStart = sb.layout.offset.Y()
 			pd.scrollBarDrag.SetY(cp.Y())
 		}
+		// The panel ends the drag when the button comes up, wherever the
+		// cursor is by then (see Panel.update).
+		if man := p.man.Value(); man != nil {
+			man.holdPointer(p.Base())
+		}
 	})
 	return sb
 }
@@ -2639,6 +2654,9 @@ func (p *Panel) SetOutline(width, offset float32, color matrix.Color) {
 func (p *Panel) SetUseBlending(useBlending bool) {
 	p.recreateDrawing()
 	pd := p.PanelData()
+	if !pd.drawing.IsValid() {
+		return // Nothing draws the panel, as on a host without a renderer.
+	}
 	host := p.Base().Host()
 	host.Drawings.AddDrawing(pd.drawing)
 	if useBlending {

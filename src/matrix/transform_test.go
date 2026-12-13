@@ -226,6 +226,178 @@ func TestTransformWorkGroupsUpdateEveryTransform(t *testing.T) {
 	}
 }
 
+// requireStaleDescendants fails unless every descendant of a dirty
+// transform is stale, which SetDirty relies on to stop at dirty children,
+// every transform that is not stale holds the right world matrix, and every
+// transform knows whether an ancestor defers its children's changes.
+func (f transformForest) requireStaleDescendants(t *testing.T, step int) {
+	t.Helper()
+	var below func(tr *Transform) bool
+	below = func(tr *Transform) bool {
+		for _, c := range tr.children {
+			if !c.stale() || !below(c) {
+				return false
+			}
+		}
+		return true
+	}
+	for i, tr := range f {
+		if want := tr.parent != nil && tr.parent.defersBelow(); tr.isDeferred() != want {
+			t.Fatalf("step %d: transform %d is below a deferring transform: %v, want %v", step, i, tr.isDeferred(), want)
+		}
+		if tr.isDirty && !below(tr) {
+			t.Fatalf("step %d: transform %d is dirty but a descendant is not stale", step, i)
+		}
+		if !tr.stale() && !Mat4ApproxTo(tr.worldMatrix, wantWorld(tr), 0.001) {
+			t.Fatalf("step %d: transform %d is not stale but holds the world matrix\n%v\nwant\n%v", step, i, tr.worldMatrix, wantWorld(tr))
+		}
+	}
+}
+
+// TestDeferredChildMovesKeepWorldMatrices runs random changes, lazy reads,
+// resets, reparenting and deferral toggles on random trees, and checks after
+// every step that every world matrix read matches one composed from scratch,
+// that the descendants of a dirty transform are stale, and that scopes
+// follow the tree.
+func TestDeferredChildMovesKeepWorldMatrices(t *testing.T) {
+	rng := rand.New(rand.NewPCG(5, 6))
+	f := newTransformForest(40, rng, nil)
+	for _, tr := range f[:8] {
+		tr.DeferChildMoves(true)
+	}
+	for step := range 20000 {
+		tr := f[rng.IntN(len(f))]
+		switch rng.IntN(9) {
+		case 0:
+			tr.SetPosition(randomVec3(rng))
+		case 1:
+			tr.SetRotation(NewVec3(0, 0, Float(90*rng.IntN(4))))
+		case 2:
+			tr.SetDirty()
+		case 3:
+			tr.ResetDirty()
+		case 4:
+			parent := f[rng.IntN(len(f))]
+			switch {
+			case rng.IntN(5) == 0:
+				tr.SetParent(nil)
+			case !isAncestor(tr, parent):
+				tr.SetParent(parent)
+			}
+		case 5:
+			tr.DeferChildMoves(rng.IntN(2) == 0)
+		default:
+			if got, want := tr.WorldMatrix(), wantWorld(tr); !Mat4ApproxTo(got, want, 0.001) {
+				t.Fatalf("step %d: world matrix\n%v\nwant\n%v", step, got, want)
+			}
+			want := wantWorld(tr)
+			want.Inverse()
+			if got := tr.InverseWorldMatrix(); !Mat4ApproxTo(got, want, 0.001) {
+				t.Fatalf("step %d: inverse world matrix\n%v\nwant\n%v", step, got, want)
+			}
+		}
+		f.requireStaleDescendants(t, step)
+	}
+}
+
+// TestDeferredChildMoveStopsAtTheChild guards what a scroll relies on: a
+// change of a child of a deferring transform marks the child alone, does
+// not allocate, and leaves the world matrices below it right when read.
+func TestDeferredChildMoveStopsAtTheChild(t *testing.T) {
+	var scroller, content Transform
+	scroller.Initialize(nil)
+	content.Initialize(nil)
+	content.SetParent(&scroller)
+	rows := make([]Transform, 100)
+	all := []*Transform{&scroller, &content}
+	for i := range rows {
+		rows[i].Initialize(nil)
+		rows[i].SetParent(&content)
+		rows[i].SetPosition(NewVec3(0, Float(-20*i), 0))
+		all = append(all, &rows[i])
+	}
+	scroller.SetPosition(NewVec3(5, 7, 0))
+	scroller.DeferChildMoves(true)
+	reset := func() {
+		for _, tr := range all {
+			tr.ResetDirty()
+		}
+	}
+	reset()
+	y := Float(0)
+	allocs := testing.AllocsPerRun(20, func() {
+		y += 40
+		content.SetPosition(NewVec3(0, y, 0))
+		if !content.IsDirty() {
+			t.Fatal("the moved child is not dirty")
+		}
+		for i := range rows {
+			if rows[i].IsDirty() {
+				t.Fatalf("row %d was marked by its parent's move", i)
+			}
+		}
+		if got, want := rows[50].WorldPosition(), NewVec3(5, 7+y-1000, 0); !Vec3ApproxTo(got, want, 0.001) {
+			t.Fatalf("row 50 is at %v, want %v", got, want)
+		}
+		reset()
+	})
+	if allocs != 0 {
+		t.Errorf("moving a deferred child allocated %v times, want 0", allocs)
+	}
+	scroller.SetPosition(NewVec3(-3, 2, 0))
+	if got, want := rows[1].WorldPosition(), NewVec3(-3, 2+y-20, 0); !Vec3ApproxTo(got, want, 0.001) {
+		t.Errorf("after the scroller moved, row 1 is at %v, want %v", got, want)
+	}
+	scroller.DeferChildMoves(false)
+	for i := range rows {
+		if !rows[i].IsDirty() {
+			t.Fatalf("row %d is not dirty once deferral is turned off", i)
+		}
+	}
+}
+
+// TestDeferredChildMovesInWorkGroups runs frames like the host over random
+// trees with deferring transforms: the update work group recomputes the
+// dirty transforms concurrently, each recomputing the stale ancestors it
+// reads, and the reset work group clears them. Afterwards no transform is
+// dirty and every world matrix read matches one composed from scratch.
+func TestDeferredChildMovesInWorkGroups(t *testing.T) {
+	var wg concurrent.WorkGroup
+	wg.Init()
+	var threads concurrent.Threads
+	threads.Initialize()
+	threads.Start()
+	defer threads.Stop()
+	rng := rand.New(rand.NewPCG(7, 8))
+	f := newTransformForest(500, rng, &wg)
+	for _, tr := range f[:40] {
+		tr.DeferChildMoves(true)
+	}
+	for frame := range 50 {
+		for range 40 {
+			tr := f[rng.IntN(len(f))]
+			if rng.IntN(3) == 0 {
+				tr.WorldMatrix()
+			} else {
+				tr.SetPosition(randomVec3(rng))
+			}
+		}
+		f.requireStaleDescendants(t, frame)
+		wg.Execute(TransformWorkGroup, &threads)
+		wg.Execute(TransformResetWorkGroup, &threads)
+		for i, tr := range f {
+			if tr.isDirty || tr.frameDirty {
+				t.Fatalf("frame %d: transform %d is still dirty after the work groups ran", frame, i)
+			}
+		}
+		for i, tr := range f {
+			if got, want := tr.WorldMatrix(), wantWorld(tr); !Mat4ApproxTo(got, want, 0.001) {
+				t.Fatalf("frame %d: transform %d world matrix\n%v\nwant\n%v", frame, i, got, want)
+			}
+		}
+	}
+}
+
 // BenchmarkTransformLayoutPass sets the position of every transform in a
 // tree from the top down, as a UI layout pass does, then resets them as the
 // end of a frame does. Each change dirties the subtree below it.

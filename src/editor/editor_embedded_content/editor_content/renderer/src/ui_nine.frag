@@ -75,15 +75,12 @@ float sdfOutsideAlpha(float dist, float scale) {
 
 #ifdef CSS_PAINT
 layout(location=14) in vec2 paintPoint;
-layout(push_constant) uniform ClipPlanes {vec4 axes[8];} paintClip;
+#include "inc_ui_paint.inl"
 #endif
 
 void main(void) {
 #ifdef CSS_PAINT
-	for (int i=0; i<8; i++) {
-		vec4 axis = paintClip.axes[i];
-		if (abs(dot(axis.xy,paintPoint)+axis.z)>axis.w) discard;
-	}
+	if (uiPaintClipped(paintPoint)) discard;
 #endif
 	vec2 normUV = (fragTexCoord - fragUvs.xy) / fragUvs.zw;
 	float outlineWidth = max(0.0, fragOutlineSize.x);

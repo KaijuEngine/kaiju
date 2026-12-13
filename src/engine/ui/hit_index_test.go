@@ -244,3 +244,13 @@ func TestHitIndexRepacksOnceManyElementsMoved(t *testing.T) {
 	}
 	requireHitIndexComplete(t, s)
 }
+
+func TestHitIndexWithoutElements(t *testing.T) {
+	var h hitIndex
+	h.window = windowRect(uiPerfWindowWidth, uiPerfWindowHeight)
+	h.clearSpaces()
+	h.pack()
+	if found := h.appendAt(matrix.Vec2{}, nil); len(found) != 0 {
+		t.Errorf("an empty hit index found %v", found)
+	}
+}

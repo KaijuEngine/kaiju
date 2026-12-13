@@ -35,6 +35,9 @@ type GPUDevice struct {
 	// Render-thread drawing state; see gpu_device_drawing*.go.
 	drawScratch drawScratch
 	orderedUI   map[*RenderView]*orderedUIPass
+	// uiNodes are the UI scroll nodes captured with the frame being drawn
+	// (see ui_nodes.go). Drawings.Render sets them.
+	uiNodes []UINode
 }
 
 type globalUniformBufferSet struct {

@@ -169,7 +169,7 @@ func (input *Input) Init(placeholderText string) {
 	base.AddEvent(EventTypeDown, input.onDown)
 	base.AddEvent(EventTypeClick, input.onClick)
 	base.AddEvent(EventTypeDoubleClick, input.onDoubleClick)
-	base.AddEvent(EventTypeMiss, input.onMiss)
+	base.AddStateMissEvent(input.onMiss)
 	base.AddEvent(EventTypeRebuild, input.onRebuild)
 	input.SetFGColor(matrix.ColorBlack())
 	input.SetBGColor(matrix.ColorWhite())
@@ -180,6 +180,7 @@ func (input *Input) Init(placeholderText string) {
 	input.entity.OnDeactivate.Add(input.deactivated)
 	input.entity.OnActivate.Add(input.activated)
 	input.hideCursor()
+	base.syncCursorReset()
 }
 
 func (input *Input) SetFontFace(face rendering.FontFace) {
@@ -622,6 +623,11 @@ func (input *Input) detectDoubleClick() bool {
 	return false
 }
 
+// onMiss blurs a focused input and resets the window's cursor. A press
+// updates an input it is not on only while the input has the focus, which is
+// when the blur acts (see AddStateMissEvent); the manager makes the cursor
+// resets of the other inputs a press is a miss to (see
+// Manager.cursorResetters).
 func (input *Input) onMiss() {
 	input.RemoveFocus()
 	input.Base().Host().Window.CursorStandard()

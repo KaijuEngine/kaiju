@@ -7,9 +7,7 @@
 package rendering
 
 import (
-	"cmp"
 	"math"
-	"slices"
 	"unsafe"
 
 	"kaijuengine.com/matrix"
@@ -18,16 +16,43 @@ import (
 )
 
 // orderedUIPass is one view's ordered UI pass: every captured ordered UI
-// instance, sorted into paint order and batched into draw runs. It is kept
-// between frames and rebuilt only when a group it was built from changed its
-// placements or membership (see DrawInstanceFrameData.uiOrderGen), so a
-// static UI is not gathered and sorted again every frame. Only the render
-// thread uses it.
+// instance, in paint order, batched into draw runs (see ui_batch.go), each
+// drawing the spans of its instances that can show (see ui_visible.go). It
+// is kept between frames and built again only when a group it was built
+// from changed its placements or membership (see
+// DrawInstanceFrameData.uiOrderGen), or an instance moved past its reach, so
+// a static UI is not batched again every frame. Only the render thread uses
+// it.
 type orderedUIPass struct {
 	sources []orderedUISource
 	extent  vk.Extent2D
-	entries []uiDrawRange // sorting space, empty between rebuilds
 	runs    []uiDrawRun
+	// segments are the stretches of instances that joined runs together,
+	// and segOf holds, per source, the segment of each captured instance.
+	segments []uiSegment
+	segOf    [][]uint32
+	// blocks and pages are every run's coarse index of bounds, each run's
+	// in a stretch of its own (see uiDrawRun.blocks), and staleBlocks lists
+	// the blocks that an instance's move made out of date.
+	blocks      []uiBlock
+	pages       []matrix.Vec4
+	staleBlocks []uiBlockRef
+	// moving holds, per source, the captured instances marked moving (see
+	// markMoving), and escaped the instances that moved past their reach
+	// this frame.
+	moving         [][]bool
+	escaped        []uiMovedInstance
+	escapedTooMany bool
+
+	// Space reused while runs are built: the sources with instances left
+	// to batch, and per source, the next position to batch, its latest run
+	// and, for a group not kept in paint order, its captured indexes in
+	// paint order. covers is a ring of the latest runs' covers.
+	live    []int32
+	heads   []uint32
+	lastRun []int32
+	perm    [][]uint32
+	covers  [uiBatchLookback + 1]uiRunCover
 }
 
 // orderedUISource is a group's captured order that the runs were built from.
@@ -37,23 +62,33 @@ type orderedUISource struct {
 	gen         uint64
 }
 
-// uiDrawRange is one captured instance while the runs are built.
-type uiDrawRange struct {
-	state       *DrawInstanceViewState
-	draw, group int
-	first       uint32
-	placement   *UIPaintPlacement
-}
-
 // uiDrawRun draws count adjacent instances of one group that share their
-// clip planes.
+// view, scroll node and clip planes, or the spans of them that can show.
 type uiDrawRun struct {
 	state        *DrawInstanceViewState
 	draw, group  int
+	source       uint32 // index in orderedUIPass.sources
 	first, count uint32
-	axes         [8]matrix.Vec4 // pushed as constants
-	extraAxes    []matrix.Vec4  // clip planes past the push constant budget
-	scissors     []vk.Rect2D    // extraAxes as scissor rectangles at the pass extent
+	view         *RenderView
+	node         uint32                   // pushed as constants, see ui_nodes.go
+	axes         [UIPaintAxes]matrix.Vec4 // pushed as constants
+	extraAxes    []matrix.Vec4            // clip planes past the push constant budget
+	scissors     []vk.Rect2D              // extraAxes as scissor rectangles at the pass extent
+	// bounds holds what the run's instances can draw on, in the node's
+	// content space (see ui_visible.go), and blocks and pages are where the
+	// run's index starts in orderedUIPass.blocks and orderedUIPass.pages.
+	bounds        matrix.Vec4
+	blocks, pages uint32
+	// spans are what the run draws: the ranges of its instances that can
+	// show with its node placed at shownIn. spansStale is set when its
+	// index changed since they were found.
+	spans      [uiRunSpans]uiSpan
+	spanCount  int
+	shownIn    UINode
+	spansStale bool
+	// gap is how close a segment that moved past the run came to it, or
+	// matrix.FloatMax when none did (see orderedUIPass.reach).
+	gap float32
 }
 
 // orderedUIPassFor returns the pass kept for view, creating it if needed.
@@ -77,16 +112,22 @@ func (g *GPUDevice) forgetOrderedUI(view *RenderView) {
 }
 
 // renderOrderedUI records the ordered UI pass. Captured instances are drawn
-// in paint order, and adjacent compatible instances share a draw. Reusing
-// vertex buffers and descriptors must not change A/B/A painter order.
+// in paint order, except where instances that share no pixel are batched
+// into one draw (see ui_batch.go), and only those that can show in their
+// node's clip are drawn (see ui_visible.go). Reusing vertex buffers and
+// descriptors must not change A/B/A painter order where instances overlap.
 func (g *GPUDevice) renderOrderedUI(cmd vk.CommandBuffer, draws []ShaderDraw, materials []*Material, active []bool, view RenderViewFrame, mask RenderLayerMask, extent vk.Extent2D) {
 	pass := g.orderedUIPassFor(view.Key())
-	if !pass.current(draws, active, view.Key(), mask, extent) {
+	if !pass.current(draws, active, view.Key(), mask, extent) || !pass.refreshBounds() {
 		pass.rebuild(draws, active, view.Key(), mask, extent)
 	}
+	pass.show(g.uiNodes)
 	var bind uiBindState
 	for i := range pass.runs {
 		run := &pass.runs[i]
+		if run.spanCount == 0 {
+			continue
+		}
 		shader := materials[run.draw].Shader
 		group := &draws[run.draw].instanceGroups[run.group]
 		if len(run.extraAxes) == 0 {
@@ -102,117 +143,22 @@ func (g *GPUDevice) renderOrderedUI(cmd vk.CommandBuffer, draws []ShaderDraw, ma
 	}
 }
 
-// current reports whether the runs were built from the orders the groups
-// hold now.
-func (p *orderedUIPass) current(draws []ShaderDraw, active []bool, view *RenderView, mask RenderLayerMask, extent vk.Extent2D) bool {
-	if p.extent != extent {
-		return false
-	}
-	n := 0
-	for i := range draws {
-		if !active[i] {
-			continue
-		}
-		for j := range draws[i].instanceGroups {
-			group := &draws[i].instanceGroups[j]
-			if !group.IsReady() || !group.MatchesLayer(mask) {
-				continue
-			}
-			state := group.viewStateForView(view)
-			if n == len(p.sources) || p.sources[n] != (orderedUISource{state, i, j, state.frameData.uiOrderGen}) {
-				return false
-			}
-			n++
-		}
-	}
-	return n == len(p.sources)
-}
-
-// rebuild gathers every group's captured order, sorts it into paint order
-// and batches it into runs.
-func (p *orderedUIPass) rebuild(draws []ShaderDraw, active []bool, view *RenderView, mask RenderLayerMask, extent vk.Extent2D) {
-	p.extent = extent
-	p.sources = p.sources[:0]
-	for i := range draws {
-		if !active[i] {
-			continue
-		}
-		for j := range draws[i].instanceGroups {
-			group := &draws[i].instanceGroups[j]
-			if !group.IsReady() || !group.MatchesLayer(mask) {
-				continue
-			}
-			state := group.viewStateForView(view)
-			p.sources = append(p.sources, orderedUISource{state, i, j, state.frameData.uiOrderGen})
-			for k := range state.frameData.uiOrder {
-				p.entries = append(p.entries, uiDrawRange{state, i, j, uint32(k), &state.frameData.uiOrder[k]})
-			}
-		}
-	}
-	slices.SortStableFunc(p.entries, compareUIDrawRange)
-	clear(p.runs)
-	p.runs = p.runs[:0]
-	for i := 0; i < len(p.entries); {
-		e := &p.entries[i]
-		end := i + 1
-		for end < len(p.entries) && continuesUIRun(e, &p.entries[end], uint32(end-i)) {
-			end++
-		}
-		run := uiDrawRun{
-			state:     e.state,
-			draw:      e.draw,
-			group:     e.group,
-			first:     e.first,
-			count:     uint32(end - i),
-			axes:      e.placement.Axes,
-			extraAxes: e.placement.ExtraAxes,
-		}
-		if len(run.extraAxes) > 0 {
-			run.scissors = appendUIClipScissors(nil, extent, run.extraAxes)
-		}
-		p.runs = append(p.runs, run)
-		i = end
-	}
-	// The entries point into the captured orders, which the next capture
-	// may replace.
-	clear(p.entries)
-	p.entries = p.entries[:0]
-}
-
-func compareUIDrawRange(a, b uiDrawRange) int {
-	if c := cmp.Compare(a.placement.RootZ, b.placement.RootZ); c != 0 {
-		return c
-	}
-	if c := cmp.Compare(a.placement.Manager, b.placement.Manager); c != 0 {
-		return c
-	}
-	return cmp.Compare(a.placement.Order, b.placement.Order)
-}
-
-// continuesUIRun reports whether next, offset entries after first, can be
-// drawn by first's run: the next instance of the same group, clipped alike.
-func continuesUIRun(first, next *uiDrawRange, offset uint32) bool {
-	return next.draw == first.draw && next.group == first.group &&
-		next.first == first.first+offset &&
-		next.placement.Axes == first.placement.Axes &&
-		slices.Equal(next.placement.ExtraAxes, first.placement.ExtraAxes)
-}
-
 // uiBindState is what the ordered UI pass last bound in its command buffer.
 // Runs alternate between few groups and shaders, and each native call costs
-// time, so a run skips binds that would not change anything.
+// time, so a run skips binds that would not change anything. The constants
+// last pushed are kept in drawScratch.uiConstants.
 type uiBindState struct {
 	pipeline vk.Pipeline
 	layout   vk.PipelineLayout
 	pushed   bool
-	axes     [8]matrix.Vec4
 	set      vk.DescriptorSet
 	instance vk.Buffer
 	vertex   vk.Buffer
 	index    vk.Buffer
 }
 
-// recordUIRun records one draw of run, binding only what differs from bind.
+// recordUIRun records the draws of run's spans, binding only what differs
+// from bind.
 func (g *GPUDevice) recordUIRun(cmd vk.CommandBuffer, bind *uiBindState, shader *Shader, group *DrawInstanceGroup, run *uiDrawRun) {
 	state := run.state
 	if !group.IsReady() || state.visibleCount == 0 {
@@ -229,9 +175,15 @@ func (g *GPUDevice) recordUIRun(cmd vk.CommandBuffer, bind *uiBindState, shader 
 		// Sets and constants bound through another layout may not carry over.
 		bind.layout, bind.pushed, bind.set = layout, false, nil
 	}
-	if shader.pipelineInfo.PushConstant.Size > 0 && (!bind.pushed || bind.axes != run.axes) {
-		writePushConstants(shader, cmd, layout, unsafe.Pointer(&run.axes))
-		bind.pushed, bind.axes = true, run.axes
+	if shader.pipelineInfo.PushConstant.Size > 0 {
+		// The node is read now, not when the runs were built, so a scroll
+		// moves the run without rebuilding the pass.
+		next := newUIPaintConstants(capturedUINode(g.uiNodes, run.node), &run.axes)
+		if pushed := &g.drawScratch.uiConstants; !bind.pushed || *pushed != next {
+			*pushed = next
+			writePushConstants(shader, cmd, layout, unsafe.Pointer(pushed))
+			bind.pushed = true
+		}
 	}
 	if set := vk.DescriptorSet(state.InstanceDriverData.descriptorSets[frame].Handle); set != bind.set {
 		g.bindDescriptorSet(cmd, layout, set)
@@ -254,7 +206,9 @@ func (g *GPUDevice) recordUIRun(cmd vk.CommandBuffer, bind *uiBindState, shader 
 		vk.CmdBindIndexBuffer(cmd, index, 0, vulkan_const.IndexTypeUint32)
 		bind.index = index
 	}
-	vk.CmdDrawIndexed(cmd, meshId.indexCount, run.count, 0, 0, run.first)
+	for _, span := range run.drawnSpans() {
+		vk.CmdDrawIndexed(cmd, meshId.indexCount, span.count, 0, 0, span.first)
+	}
 }
 
 // appendUIClipScissors appends to dst the scissor rectangles that clip to

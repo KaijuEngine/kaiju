@@ -30,6 +30,8 @@ import (
 //   - A view state whose copy is current copies only the changed instances
 //     (captureRetainedChanges). Anything that may change which instances
 //     draw, or where their bytes live, recaptures the group for the view.
+//   - The copy keeps the instances in paint order, moving them only when
+//     their paint order changes (see draw_instance_paint_order.go).
 //   - The render thread copies into each frame slot's mapped buffer only the
 //     byte ranges that slot has not received yet (uploadTracker).
 //
@@ -191,10 +193,11 @@ func (d *DrawInstanceGroup) retainCapture(state *DrawInstanceViewState, retainab
 }
 
 // captureRetainedChanges brings a retained copy up to date by copying only
-// the instances reported changed this round. It reports false, leaving the
-// copy to be captured again, when the copy is not retained or missed a
-// round, an instance was added, destroyed, shown or hidden, the stride or
-// view changed, or a changed instance entered or left the view.
+// the instances reported changed this round, and moving them if their paint
+// order changed (restorePaintOrder). It reports false, leaving the copy to be
+// captured again, when the copy is not retained or missed a round, an
+// instance was added, destroyed, shown or hidden, the stride or view
+// changed, or a changed instance entered or left the view.
 func (d *DrawInstanceGroup) captureRetainedChanges(state *DrawInstanceViewState, view *RenderView,
 	isolated bool, viewCuller ViewCuller, lights LightsForRender) bool {
 	r := &state.retained
@@ -204,6 +207,7 @@ func (d *DrawInstanceGroup) captureRetainedChanges(state *DrawInstanceViewState,
 		return false
 	}
 	orderChanged := false
+	moved := state.paint.moved[:0]
 	for _, base := range d.round.changed {
 		if base.journal != d.journal || base.owner == nil {
 			return false
@@ -225,12 +229,20 @@ func (d *DrawInstanceGroup) captureRetainedChanges(state *DrawInstanceViewState,
 		copyFromPointer(state.frameData.raw[start:start+d.instanceSize], base.DataPointer(), d.instanceSize)
 		state.upload.add(start, start+stride)
 		placement := ordered.UIPaintPlacement()
-		if !placement.equal(&state.frameData.uiOrder[index]) {
-			state.frameData.uiOrder[index] = placement
+		if at := &state.frameData.uiOrder[index]; !placement.equal(at) {
+			if comparePaintKey(&placement, at) != 0 {
+				moved = append(moved, index)
+			}
+			*at = placement
 			orderChanged = true
+		} else if placement.Bounds != at.Bounds {
+			at.Bounds = placement.Bounds
+			state.frameData.noteUIMoved(index)
 		}
 	}
+	state.paint.moved = moved
 	if orderChanged {
+		d.restorePaintOrder(state, stride)
 		state.frameData.uiOrderGen = uiOrderGenerations.Add(1)
 	}
 	r.round = d.round.serial
@@ -242,9 +254,25 @@ func (d *DrawInstanceGroup) captureRetainedChanges(state *DrawInstanceViewState,
 // it was built from.
 var uiOrderGenerations atomic.Uint64
 
+// noteUIMoved records that the Bounds of uiOrder[index] changed. Past a
+// quarter of the instances, the pass reads every bounds again instead.
+func (f *DrawInstanceFrameData) noteUIMoved(index int32) {
+	switch {
+	case f.uiMovedAll:
+	case len(f.uiMoved) >= max(64, len(f.uiOrder)/4):
+		f.uiMoved = f.uiMoved[:0]
+		f.uiMovedAll = true
+	default:
+		f.uiMoved = append(f.uiMoved, uint32(index))
+	}
+}
+
+// equal reports whether two placements draw in the same runs. Bounds is
+// left out: a change to it is noted (noteUIMoved), and the pass brings what
+// it decides up to date (see orderedUIPass.refreshBounds).
 func (p *UIPaintPlacement) equal(o *UIPaintPlacement) bool {
 	return p.View == o.View && p.RootZ == o.RootZ && p.Manager == o.Manager &&
-		p.Order == o.Order && p.Axes == o.Axes && slices.Equal(p.ExtraAxes, o.ExtraAxes)
+		p.Order == o.Order && p.Node == o.Node && p.Axes == o.Axes && slices.Equal(p.ExtraAxes, o.ExtraAxes)
 }
 
 // uploadTracker remembers which captured bytes each frame slot's mapped

@@ -33,6 +33,7 @@ type labelData struct {
 	decoration      *textDecoration
 	sortKey         float32
 	runeInstances   []*glyphBox
+	runeOffset      matrix.Vec2 // content offset when runeInstances were baked
 	highlightRects  []matrix.Vec4
 	selectable      bool
 	selStart        int
@@ -738,6 +739,7 @@ func (label *Label) SetText(text string) {
 	}
 	ld.text = text
 	ld.selStart, ld.selEnd = 0, 0
+	label.syncSelectionWatch()
 	ld.renderRequired = true
 	// TODO:  Put a cap on the length of the string
 	ld.textLength = utf8.RuneCountInString(ld.text)

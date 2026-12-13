@@ -24,13 +24,15 @@ import (
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/platform/chrono"
+	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/rendering"
 )
 
 // This test measures what UI frames cost with the renderer attached, which
 // the headless benchmarks in engine/ui cannot. It shows a settings screen
 // with real text at several sizes and, for each, runs frames while nothing
-// changes, while one row's hover rules toggle, and while the list scrolls.
+// changes, while one row's hover rules toggle, while the list scrolls, and
+// while the window's mouse clicks, drags and turns its wheel over a row.
 // For every case it reports the median time of:
 //
 //   - ui: the UI updaters (layout, events and element updates);
@@ -84,6 +86,29 @@ var uiFrameCostCases = []uiFrameCostCase{
 	}},
 	{"scroll", func(t *uiFrameCost, frame int) {
 		t.scroll.UI.ToPanel().SetScrollY(float32(frame&1) * 40)
+	}},
+	// The pointer cases drive the window's mouse, as its events would, over
+	// the first row. Clicks press the left button on odd frames and release
+	// it on even ones.
+	{"click", func(t *uiFrameCost, frame int) {
+		t.pointAtRow(0)
+		if frame&1 == 1 {
+			t.host.Window.Mouse.SetDown(hid.MouseButtonLeft)
+		} else {
+			t.host.Window.Mouse.SetUp(hid.MouseButtonLeft)
+		}
+	}},
+	// Drags hold the left button down and move 20 pixels across the row and
+	// back, frame by frame. finishCase releases the button.
+	{"drag", func(t *uiFrameCost, frame int) {
+		t.pointAtRow(float32(frame&1)*20 - 10)
+		t.host.Window.Mouse.SetDown(hid.MouseButtonLeft)
+	}},
+	// The wheel turns one step down on odd frames and back up on even ones,
+	// scrolling the list under the cursor.
+	{"wheel", func(t *uiFrameCost, frame int) {
+		t.pointAtRow(0)
+		t.host.Window.Mouse.SetScroll(0, 1-float32(frame&1)*2)
 	}},
 }
 
@@ -182,6 +207,15 @@ func (t *uiFrameCost) tick() {
 	t.host.RunNextFrame(t.tickFn)
 }
 
+// pointAtRow puts the mouse over the first row, dx pixels right of its
+// center. It reports a move only when the position changes.
+func (t *uiFrameCost) pointAtRow(dx float32) {
+	w := t.host.Window
+	width, height := float32(w.Width()), float32(w.Height())
+	pos := t.row.UI.Entity().Transform.WorldPosition()
+	w.Mouse.SetPosition(width/2+pos.X()+dx, height/2-pos.Y(), width, height)
+}
+
 // now returns how long ago the clock started.
 func (t *uiFrameCost) now() time.Duration {
 	return time.Duration(t.clock.Stop() * float64(time.Second))
@@ -271,6 +305,8 @@ func (t *uiFrameCost) finishCase() {
 	t.ui, t.paint, t.total = t.ui[:0], t.paint[:0], t.total[:0]
 	t.measuring = false
 	t.frame = 0
+	// A drag ends with the button down; let go before the next case.
+	t.host.Window.Mouse.SetUp(hid.MouseButtonLeft)
 }
 
 // nextCase moves to the next case, or to the first case at the next size,

@@ -7,6 +7,8 @@
 package ui
 
 import (
+	"cmp"
+	"math"
 	"runtime"
 	"slices"
 	"sync"
@@ -76,9 +78,32 @@ type Manager struct {
 	// targets are the elements this frame updates when it does not update
 	// every element (see updateTargets).
 	targets []*UI
+	// itrOrder holds, by pool slot (see UI.poolSlot), each element's index in
+	// itrAll, the order targets are updated in.
+	itrOrder []int32
 	// engaged lists, per update chunk, the elements that were hovered, held
 	// down or dragged after their last update (see uiBitsEngaged).
 	engaged [][]*UI
+	// missWatchers are the elements that a press updates wherever it is,
+	// because their miss handlers may act on it (see miss_watch.go). The
+	// list may still hold elements that lost their reason since the last
+	// press, which drops them (see appendMissWatchers).
+	missMu       sync.Mutex
+	missWatchers []*UI
+	// cursorResetters counts the live, active and enabled inputs and
+	// selectable labels, whose miss handlers reset the window's cursor on
+	// every press away from them (see UI.syncCursorReset). A press makes the
+	// resets of the ones it does not update in one go (see
+	// queueCursorResets).
+	cursorResetters atomic.Int32
+	// holders follow the pointer while the left button is held, in a way
+	// their engaged flags do not record (see holdPointer).
+	holdMu  sync.Mutex
+	holders []*UI
+	// fullUpdates makes every frame update every element, as frames with
+	// pointer input did before targeted updates. Tests set it to check that
+	// targeted updates behave exactly like full ones.
+	fullUpdates bool
 	// yielded are native parents that gave their hover to a child and got
 	// it back, to check again on the next hover update (see
 	// UI.recheckHover).
@@ -97,6 +122,7 @@ type Manager struct {
 	updateAllFn         func(start, end, chunk int)
 	updateTargetsFn     func(start, end, chunk int)
 	indexHitsFn         func(start, end, chunk int)
+	compareItrOrderFn   func(a, b *UI) int
 	collectElementFn    func(elm *UI)
 	updatePaintFn       func()
 }
@@ -155,16 +181,19 @@ func (man *Manager) update(deltaTime float64) {
 	}
 	man.rehover = man.layoutChanged.Swap(false) || man.windowResized || man.modalLayerChanged
 	man.frameDelta = deltaTime
-	cursorMoved := man.cursorMoved()
+	input := man.readPointerInput()
 	man.updatingTargets = false
 	switch {
-	case man.updatesEveryElement(cursorMoved):
+	case man.updatesEveryElement(input):
 		man.updateAll(threads)
-	case changed || man.rehover || cursorMoved:
+	case changed || man.rehover || input.moved || input.buttons():
 		man.updatingTargets = true
-		man.updateTargets(threads, cursorMoved)
+		man.updateTargets(threads, input)
 	default:
 		man.updateIdle()
+	}
+	if input.released {
+		man.releaseHolders()
 	}
 	// Rooted previews can attach elements from another manager. Finish layout
 	// and input for every manager before capturing the shared paint tree.
@@ -190,11 +219,44 @@ func (man *Manager) claimChanges() bool {
 	return true
 }
 
-// cursorMoved reports whether the cursor moved since the last frame.
-func (man *Manager) cursorMoved() bool {
-	w := man.Host.Window
-	return w != nil && w.Cursor.Moved()
+// pointerInput is what the pointer did this frame, as the element updates
+// read it (see UI.eventUpdates). The left button is the cursor's, which
+// touch and stylus input press too.
+type pointerInput struct {
+	moved                       bool // the cursor moved
+	pressed, held, released     bool // the left button went down, stayed down or came up
+	rightPressed, rightReleased bool
+	scrolled                    bool // the wheel turned
 }
+
+// readPointerInput returns this frame's pointer input.
+func (man *Manager) readPointerInput() pointerInput {
+	w := man.Host.Window
+	if w == nil {
+		return pointerInput{}
+	}
+	cursor, mouse := &w.Cursor, &w.Mouse
+	return pointerInput{
+		moved:         cursor.Moved(),
+		pressed:       cursor.Pressed(),
+		held:          cursor.Held(),
+		released:      cursor.Released(),
+		rightPressed:  mouse.Pressed(hid.MouseButtonRight),
+		rightReleased: mouse.Released(hid.MouseButtonRight),
+		scrolled:      mouse.Scrolled(),
+	}
+}
+
+// buttons reports whether a button went down, stayed down or came up, or the
+// wheel turned.
+func (in pointerInput) buttons() bool {
+	return in.pressed || in.held || in.released || in.rightPressed || in.rightReleased || in.scrolled
+}
+
+// probes reports whether elements check this frame whether the cursor is over
+// them: the cursor moved, or a button went down, which makes every element
+// check even when the cursor is still (see UI.eventUpdates).
+func (in pointerInput) probes() bool { return in.moved || in.pressed || in.rightPressed }
 
 // cursorPos returns the cursor in UI space (see UI.cursorPos) and whether it
 // is inside the window.
@@ -207,30 +269,19 @@ func (man *Manager) cursorPos() (matrix.Vec2, bool) {
 }
 
 // updatesEveryElement reports whether this frame must update every element:
-// on button and scroll input, since a press is a miss to every element it is
-// not on, and drags, sliders and text selection follow the cursor while a
-// button is held; when a new window size or modal layer can change what
-// every element contains; and when the cursor moved outside the window, which
-// the hit index does not cover.
-func (man *Manager) updatesEveryElement(cursorMoved bool) bool {
-	if man.windowResized || man.modalLayerChanged {
+// when a new window size or modal layer can change what every element
+// contains; when elements check whether the cursor is over them while it is
+// outside the window, which the hit index does not cover; and always while
+// tests ask for it (see fullUpdates).
+func (man *Manager) updatesEveryElement(in pointerInput) bool {
+	if man.windowResized || man.modalLayerChanged || man.fullUpdates {
 		return true
 	}
-	w := man.Host.Window
-	if w == nil {
+	if man.Host.Window == nil || !in.probes() {
 		return false
 	}
-	cursor, mouse := &w.Cursor, &w.Mouse
-	if cursor.Pressed() || cursor.Held() || cursor.Released() ||
-		mouse.Pressed(hid.MouseButtonRight) || mouse.Released(hid.MouseButtonRight) ||
-		mouse.Scrolled() {
-		return true
-	}
-	if cursorMoved {
-		_, inside := man.cursorPos()
-		return !inside
-	}
-	return false
+	_, inside := man.cursorPos()
+	return !inside
 }
 
 // updateAll updates every element, which covers the queued updates and the
@@ -244,19 +295,35 @@ func (man *Manager) updateAll(threads *concurrent.Threads) {
 	man.updateJob.Run(threads, len(man.itrAll), elementsPerChunk, man.updateAllFn)
 }
 
-// updateTargets updates only the elements that can have something to do on
-// a frame without button or scroll input:
+// updateTargets updates only the elements that can have something to do this
+// frame:
 //
 //   - the elements laid out or changed since the last update;
 //   - the focused element and the tickers, which have timers;
-//   - the hover candidates: the engaged elements, which may lose their
-//     hover, the parents whose hover a child gave back and, when the cursor
-//     moved, the elements under it (see hitIndex).
+//   - the engaged elements (see uiBitsEngaged), which may lose their hover
+//     and are the only ones that releases, the wheel and drags reach;
+//   - the parents whose hover a child gave back;
+//   - the elements under the cursor (see hitIndex) when elements check
+//     whether it is over them: it moved, a button went down, or layout
+//     moved elements;
+//   - on a left press, which is a miss to every element it is not on, the
+//     elements whose miss handlers may act on it (see miss_watch.go);
+//   - on frames with button input, the elements that follow the pointer
+//     while the left button is held (see holdPointer).
 //
 // Any other element is where it was at its last update and so is the
-// cursor over it, so its update would change nothing.
-func (man *Manager) updateTargets(threads *concurrent.Threads, cursorMoved bool) {
+// cursor over it, and no input this frame reaches it, so its update would
+// change nothing, but for the cursor resets that a press queues for them
+// (see queueCursorResets). The targets are updated in the order of itrAll,
+// like a full update, so the events they request reach the group in the
+// same order: among elements at the same depth, the first to request a click
+// is the one that gets it.
+func (man *Manager) updateTargets(threads *concurrent.Threads, in pointerInput) {
 	targets := man.targets
+	if in.pressed {
+		// First, while no element is targeted (see appendMissWatchers).
+		targets = man.appendMissWatchers(targets)
+	}
 	for _, elm := range man.takeUpdates() {
 		targets = addTarget(targets, elm)
 	}
@@ -279,9 +346,20 @@ func (man *Manager) updateTargets(threads *concurrent.Threads, cursorMoved bool)
 	}
 	man.yielded = klib.WipeSlice(man.yielded)
 	man.yieldMu.Unlock()
-	if cursorMoved || man.rehover {
+	if in.buttons() {
+		man.holdMu.Lock()
+		for _, elm := range man.holders {
+			targets = addTarget(targets, elm)
+		}
+		man.holdMu.Unlock()
+	}
+	if in.probes() || man.rehover {
 		targets = man.appendUnderCursor(threads, targets)
 	}
+	if in.pressed {
+		man.queueCursorResets(targets)
+	}
+	slices.SortFunc(targets, man.compareItrOrderFn)
 	man.targets = targets
 	man.resetEngaged(threads.ThreadCount())
 	man.updateJob.Run(threads, len(targets), elementsPerChunk, man.updateTargetsFn)
@@ -314,6 +392,41 @@ func (man *Manager) appendUnderCursor(threads *concurrent.Threads, targets []*UI
 		man.hits.build(man, threads, width, height)
 	}
 	return man.hits.appendAt(pos, targets)
+}
+
+// holdPointer makes elm update on every frame with button input until the
+// left button comes up, the frame it comes up included. Elements call it
+// from a down handler for state that follows the pointer while the button is
+// held and that their engaged flags (see uiBitsEngaged) do not keep, such as
+// a scroll bar drag, which the scroll bar's panel ends on release.
+func (man *Manager) holdPointer(elm *UI) {
+	man.holdMu.Lock()
+	defer man.holdMu.Unlock()
+	if !slices.Contains(man.holders, elm) {
+		man.holders = append(man.holders, elm)
+	}
+}
+
+// releaseHolders forgets the elements given to holdPointer, once they were
+// updated on the frame the left button came up.
+func (man *Manager) releaseHolders() {
+	man.holdMu.Lock()
+	defer man.holdMu.Unlock()
+	man.holders = klib.WipeSlice(man.holders)
+}
+
+// itrIndex returns elm's index in itrAll. An element collected after
+// itrAll, which update never targets, sorts last.
+func (man *Manager) itrIndex(elm *UI) int32 {
+	if slot := elm.poolSlot(); slot < len(man.itrOrder) {
+		return man.itrOrder[slot]
+	}
+	return math.MaxInt32
+}
+
+// poolSlot returns the index of elm's place across its manager's pools.
+func (elm *UI) poolSlot() int {
+	return elm.poolId*pooling.ElementsInPool + int(elm.id)
 }
 
 // queueUpdates queues elems, which man owns, for an update on the next frame
@@ -403,17 +516,26 @@ func (man *Manager) bindFrameFuncs() {
 	man.indexHitsFn = func(start, end, chunk int) {
 		man.hits.collect(man.itrAll[start:end], chunk)
 	}
+	man.compareItrOrderFn = func(a, b *UI) int {
+		return cmp.Compare(man.itrIndex(a), man.itrIndex(b))
+	}
 	man.collectElementFn = man.collectElement
 	man.updatePaintFn = man.updatePaint
 }
 
 // collectElements fills itrRoots with the live root elements and itrAll with
-// every live element, children first and roots last.
+// every live element, children first and roots last, and records each
+// element's index in itrAll (see itrIndex).
 func (man *Manager) collectElements() {
 	man.itrRoots = klib.WipeSlice(man.itrRoots)
 	man.itrAll = klib.WipeSlice(man.itrAll)
 	man.pools.Each(man.collectElementFn)
 	man.itrAll = append(man.itrAll, man.itrRoots...)
+	slots := man.pools.Count() * pooling.ElementsInPool
+	man.itrOrder = slices.Grow(man.itrOrder[:0], slots)[:slots]
+	for i, elm := range man.itrAll {
+		man.itrOrder[elm.poolSlot()] = int32(i)
+	}
 }
 
 func (man *Manager) collectElement(elm *UI) {
@@ -665,6 +787,11 @@ func (man *Manager) Remove(ui *UI) {
 	defer tracing.NewRegion("ui.Manager.Remove").End()
 	if man.Group.focus == ui {
 		man.Group.focus = nil
+	}
+	if ui.missWatch&missWatchCursor != 0 {
+		// Presses no longer reach ui, so its miss handler resets no cursor.
+		ui.missWatch &^= missWatchCursor
+		man.cursorResetters.Add(-1)
 	}
 	man.membersChanged.Store(true)
 	id := ui.id

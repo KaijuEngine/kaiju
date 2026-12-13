@@ -243,7 +243,9 @@ func (f *renderGraphNodeField) createSelectList(uiMan *ui.Manager, y float32) {
 	f.selectList.Base().Layout().SetZ(0.7)
 	f.selectList.Base().Layout().Scale(f.controlWidth(), optionHeight*float32(len(f.spec.Options)))
 	f.selectList.Base().Layout().SetOffset(renderGraphFieldControlX, y+renderGraphFieldControlH+2)
-	f.selectList.Base().AddEvent(ui.EventTypeMiss, f.hideSelectList)
+	// The list watches the misses of presses only while it is shown (see
+	// toggleSelectList), which is when hiding it does anything.
+	f.selectList.Base().AddStateMissEvent(f.hideSelectList)
 	f.selectList.Base().Hide()
 	f.node.root.AddChild(f.selectList.Base())
 
@@ -285,12 +287,14 @@ func (f *renderGraphNodeField) toggleSelectList() {
 		f.hideSelectList()
 	} else {
 		f.selectList.Base().Show()
+		f.selectList.Base().WatchMisses(true)
 	}
 }
 
 func (f *renderGraphNodeField) hideSelectList() {
 	if f.selectList != nil {
 		f.selectList.Base().Hide()
+		f.selectList.Base().WatchMisses(false)
 	}
 }
 

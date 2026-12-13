@@ -26,15 +26,12 @@ float screenPxRange() {
 
 #ifdef CSS_PAINT
 layout(location=5) in vec2 paintPoint;
-layout(push_constant) uniform ClipPlanes {vec4 axes[8];} paintClip;
+#include "inc_ui_paint.inl"
 #endif
 
 void main() {
 #ifdef CSS_PAINT
-	for (int i=0; i<8; i++) {
-		vec4 axis = paintClip.axes[i];
-		if (abs(dot(axis.xy,paintPoint)+axis.z)>axis.w) discard;
-	}
+	if (uiPaintClipped(paintPoint)) discard;
 #endif
 	vec3 msdfColor = texture(texSampler, fragTexCoord).rgb;
 	float dist = median(msdfColor.r, msdfColor.g, msdfColor.b) - 0.5;

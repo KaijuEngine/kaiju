@@ -33,7 +33,8 @@ import (
 //
 // An element that only moved or scrolled its children is not laid out at
 // all: its subtree is placed again and refreshed where it depends on world
-// positions (see Manager.moveFrom).
+// positions (see Manager.moveFrom). A scroll that the renderer applies
+// moves only the scroller's children and does not cover their subtrees.
 //
 // Subtrees inside one laid out earlier in the same frame are skipped, and
 // only the elements laid out or moved are re-rendered and updated
@@ -44,11 +45,20 @@ import (
 // ancestors top has; starts are laid out root by root, shallowest first, so
 // that a subtree laid out first can cover the starts inside it. move marks
 // a subtree whose only change is that top moved or scrolled (see
-// UI.onlyMoved).
+// UI.onlyMoved). Of two starts at the same depth, a move goes last, so a
+// layout of the same top takes its scroll along (see Manager.moveFrom).
 type layoutStart struct {
 	top, root *UI
 	depth     int
 	move      bool
+}
+
+// moveRank orders moves after layouts at the same depth.
+func (s layoutStart) moveRank() int {
+	if s.move {
+		return 1
+	}
+	return 0
 }
 
 // queueChange adds elm to the elements to look at on the next update.
@@ -89,7 +99,8 @@ func (man *Manager) layoutChanges(threads *concurrent.Threads) {
 	}
 	slices.SortFunc(starts, func(a, b layoutStart) int {
 		return cmp.Or(cmp.Compare(a.root.poolId, b.root.poolId),
-			cmp.Compare(a.root.id, b.root.id), cmp.Compare(a.depth, b.depth))
+			cmp.Compare(a.root.id, b.root.id), cmp.Compare(a.depth, b.depth),
+			cmp.Compare(a.moveRank(), b.moveRank()))
 	})
 	runs := append(man.layoutRuns[:0], 0)
 	for i := 1; i < len(starts); i++ {
@@ -325,13 +336,22 @@ func (man *Manager) layoutFrom(top *UI) {
 }
 
 // moveFrom places the subtree at top again after top moved or scrolled,
-// without laying it out (see UI.moveTree), which settles every change inside
-// it. When something in the subtree needs layout, it lays out from top's
-// layout boundary instead: a move changes nothing outside top's subtree.
+// without laying it out:
+//
+//   - A scroll whose content the renderer moves only moves top's children
+//     (see Panel.scrollsAlone). It does not look below them, and leaves
+//     every other change there to its own layout start.
+//   - Otherwise the whole subtree is placed again (see UI.moveTree), which
+//     settles every change inside it, or, when something in it needs
+//     layout, it is laid out from top's layout boundary instead: a move
+//     changes nothing outside top's subtree.
 func (man *Manager) moveFrom(top *UI) {
-	if top.moveTree(man) {
+	switch {
+	case top.ToPanel().scrollsAlone():
+		top.ToPanel().scrollInPlace(man)
+	case top.moveTree(man):
 		top.flags |= uiBitsLayoutTop
-	} else {
+	default:
 		man.layoutFrom(top.layoutBoundary())
 	}
 }

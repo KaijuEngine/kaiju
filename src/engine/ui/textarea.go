@@ -209,7 +209,7 @@ func (textarea *TextArea) Init(placeholderText string) {
 	base.AddEvent(EventTypeExit, textarea.onExit)
 	base.AddEvent(EventTypeDown, textarea.onDown)
 	base.AddEvent(EventTypeDoubleClick, textarea.onDoubleClick)
-	base.AddEvent(EventTypeMiss, textarea.onMiss)
+	base.AddStateMissEvent(textarea.onMiss)
 	base.AddEvent(EventTypeRebuild, textarea.onRebuild)
 	id := host.Window.Keyboard.AddKeyCallback(textarea.keyPressed)
 	base.AddEvent(EventTypeDestroy, func() {
@@ -1238,6 +1238,8 @@ func (textarea *TextArea) onDoubleClick() {
 	textarea.SelectAll()
 }
 
+// onMiss blurs a focused text area. A press updates a text area it is not
+// on only while the text area has the focus (see AddStateMissEvent).
 func (textarea *TextArea) onMiss()    { textarea.RemoveFocus() }
 func (textarea *TextArea) onRebuild() { textarea.forceLabelAndPlaceholderRerender() }
 
@@ -1768,6 +1770,11 @@ func (t *TextArea) SetVerticalResize(on bool) {
 			d.resizeY = t.Base().cursorPos(&t.Base().Host().Window.Cursor).Y()
 			d.resizeStart = t.layout.PixelSize().Y()
 			d.resizing = true
+			// The text area follows the cursor until the button comes up,
+			// wherever the cursor goes (see TextArea.update).
+			if man := t.man.Value(); man != nil {
+				man.holdPointer(t.Base())
+			}
 		})
 		t.Base().ToPanel().AddChild(g.Base())
 		d.resizeGrip = g

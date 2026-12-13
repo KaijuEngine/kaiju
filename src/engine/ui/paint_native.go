@@ -90,6 +90,13 @@ type nativePaint struct {
 	// transforms holds the CSS transforms of the label being painted, so its
 	// glyphs share one walk of its ancestors (see paintTransformSteps).
 	transforms []paintTransformStep
+	// space is where the element being painted is placed, and nodes are
+	// the scroll nodes registered with the renderer (see scroll_nodes.go).
+	// nodesMoved is set when a scroll may have moved a node since the last
+	// paint.
+	space      paintSpace
+	nodes      []*scrollNode
+	nodesMoved atomic.Bool
 
 	// box is the record of the element being painted, and slot its next
 	// slot. grew is set when a repaint uses more slots than the last full
@@ -122,6 +129,7 @@ func (man *Manager) clearPaint() {
 	for _, layer := range n.layers {
 		man.releaseLayer(layer)
 	}
+	man.releaseScrollNodes()
 	clear(n.roots)
 	n.records, n.layers, n.roots = nil, nil, n.roots[:0]
 	n.frame, n.view, n.box = 0, nil, nil
@@ -156,9 +164,16 @@ func (man *Manager) updatePaint() {
 // the elements marked since the last paint (see paint_retained.go).
 func (man *Manager) paintFrame() {
 	dirty := man.native.marks.take()
+	walk := man.walkNeeded()
+	// Whatever moved an element may have moved or resized a scroll node.
+	// Placing the nodes first gives the paint their current offsets.
+	if man.native.nodesMoved.Swap(false) || walk || len(dirty) > 0 {
+		man.syncScrollNodes()
+		walk = walk || man.native.marks.structure.Load()
+	}
 	// A repaint that does not fit its record stops at once; the full walk
 	// then paints everything in the same frame.
-	if man.walkNeeded() || !man.repaint(dirty) {
+	if walk || !man.repaint(dirty) {
 		man.fullWalk()
 	}
 	man.native.marks.done(len(dirty))
@@ -179,6 +194,9 @@ func (man *Manager) fullWalk() {
 	n.order = 0
 	n.view = nil
 	n.foreign = false
+	for _, node := range n.nodes {
+		node.custom = false // set again as the walk paints custom shaders
+	}
 	clear(n.roots)
 	n.roots = n.roots[:0]
 	n.width, n.height = man.Host.Window.Width(), man.Host.Window.Height()
@@ -291,10 +309,13 @@ func (man *Manager) compositeLayer(u *UI, layer *isolationLayer, opacity float32
 	m.Scale(matrix.Vec3{width, height, 1})
 	data := ShaderData{UVs: matrix.Vec4{0, 0, 1, 1}, FgColor: matrix.Color{1, 1, 1, opacity}, Size2D: matrix.Vec4{width, height, -width, height}, Scissor: matrix.Vec4{-width, -height, width, height}}
 	// The composite belongs to the layer, not to u's record, so it takes its
-	// paint order here rather than from a slot.
+	// paint order here rather than from a slot. It covers the window, where
+	// no scroll moves it; the layer's content scrolls inside the texture.
 	man.native.order++
-	if inst := man.primitiveAt(&layer.composite, tex, man.quadMesh(), false, nil); inst != nil {
-		man.writePanel(u, inst.(*orderedPanel), &data, m, false)
+	man.native.space = worldSpace()
+	mesh := man.quadMesh()
+	if inst := man.primitiveAt(&layer.composite, tex, mesh, false, nil); inst != nil {
+		man.writePanel(u, inst.(*orderedPanel), mesh, &data, m, false)
 	}
 }
 
@@ -363,6 +384,7 @@ func (u *UI) paintBox(man *Manager) {
 	n := &man.native
 	n.slot, n.grew = 0, false
 	n.box.show()
+	n.space = man.paintSpace(u)
 	if u.IsType(ElementTypeLabel) {
 		u.ToLabel().paintGlyphs(man)
 	} else {
@@ -374,7 +396,9 @@ func (l *Label) paintGlyphs(man *Manager) {
 	u := l.Base()
 	l.paintTextEffects(man)
 	d := l.LabelData()
-	clip := u.ancestorPaintClip()
+	// Culling against the clips inside the label's scroll node, not the
+	// node's own, keeps a scroll from culling or showing glyphs.
+	clip := man.native.space.clip
 	world := u.entity.Transform.WorldMatrix()
 	transparentBG := d.bgColor.A() == 0 && !d.isForcedBGColor
 	n := &man.native
@@ -395,7 +419,7 @@ func (l *Label) paintGlyphs(man *Manager) {
 			continue
 		}
 		sd.SetUIPaintReplaced(true)
-		man.writeGlyph(u, inst.(*orderedGlyph), sd, transparentBG, m, clip)
+		man.writeGlyph(u, inst.(*orderedGlyph), draw.Mesh, sd, transparentBG, m, clip)
 	}
 }
 
@@ -414,7 +438,7 @@ func (p *Panel) paintPanel(man *Manager) {
 			data.FgColor = s.checkBackground
 			data.BorderLen = matrix.Vec2{}
 		}
-		data.Scissor = p.clipBackground(u.ancestorPaintClip())
+		data.Scissor = p.clipBackground(man.native.space.clip)
 		data.OutlineSize = p.usedOutlineSize()
 		size, center := p.paintSizeAndCenter()
 		originalSize := size
@@ -538,11 +562,14 @@ func (man *Manager) primitiveAt(at **nativePrimitive, tex *rendering.Texture, me
 }
 
 // placement returns where the primitive of the current slot goes in paint
-// order, and the clip axes that do not fit in its Axes. The extra axes are
-// only valid until the next call.
+// order, the scroll node it is placed by, and the clip axes that do not fit
+// in its Axes. The extra axes are only valid until the next call.
 func (u *UI) placement(man *Manager, customShader bool) (rendering.UIPaintPlacement, []matrix.Vec4) {
 	n := &man.native
 	p := rendering.UIPaintPlacement{View: n.view, RootZ: n.rootZ, Manager: n.manager, Order: n.order}
+	if node := n.space.node; node != nil && !customShader {
+		p.Node = node.id
+	}
 	extra := n.extraAxes[:0]
 	i := 0
 	for c := u.obliqueAncestorClip(); c != nil; c = c.Parent {
@@ -559,11 +586,12 @@ func (u *UI) placement(man *Manager, customShader bool) (rendering.UIPaintPlacem
 	return p, extra
 }
 func (u *UI) submitPanel(man *Manager, tex *rendering.Texture, data *ShaderData, model matrix.Mat4, custom *rendering.Material) bool {
-	inst := u.paintInstance(man, tex, man.quadMesh(), false, custom)
+	mesh := man.quadMesh()
+	inst := u.paintInstance(man, tex, mesh, false, custom)
 	if inst == nil {
 		return false
 	}
-	man.writePanel(u, inst.(*orderedPanel), data, model, custom != nil)
+	man.writePanel(u, inst.(*orderedPanel), mesh, data, model, custom != nil)
 	return true
 }
 func (u *UI) paintQuad(man *Manager, tex *rendering.Texture, model matrix.Mat4, color matrix.Color) {
@@ -573,6 +601,6 @@ func (u *UI) paintQuad(man *Manager, tex *rendering.Texture, model matrix.Mat4, 
 	if tex == nil {
 		return
 	}
-	data := ShaderData{UVs: matrix.Vec4{0, 0, 1, 1}, FgColor: color, Size2D: matrix.Vec4{matrix.Abs(model[0]), matrix.Abs(model[5]), float32(tex.Width), float32(tex.Height)}, Scissor: u.ancestorPaintClip()}
+	data := ShaderData{UVs: matrix.Vec4{0, 0, 1, 1}, FgColor: color, Size2D: matrix.Vec4{matrix.Abs(model[0]), matrix.Abs(model[5]), float32(tex.Width), float32(tex.Height)}, Scissor: man.native.space.clip}
 	u.submitPanel(man, tex, &data, u.applyPaintTransform(model), nil)
 }

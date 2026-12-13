@@ -328,17 +328,19 @@ func TestOrderedUIPassRebuildsOnlyWhenPlacementsChange(t *testing.T) {
 	if !pass.current(draws, active, nil, RenderLayerUI, extent) {
 		t.Fatalf("a data change with the same placement should keep the pass")
 	}
-	// Paint the first instance last: the batch splits around it.
+	// Paint the first instance last: the group moves it to the end, so one
+	// draw still covers every instance.
 	r.instances[0].set(matrix.Color{0, 0, 0, 1}, 4)
 	r.capture()
 	if pass.current(draws, active, nil, RenderLayerUI, extent) {
 		t.Fatalf("a placement change should rebuild the pass")
 	}
 	pass.rebuild(draws, active, nil, RenderLayerUI, extent)
-	first := uint32(r.state().retained.slots[r.instances[0].Base()])
-	last := pass.runs[len(pass.runs)-1]
-	if last.first != first || last.count != 1 {
-		t.Fatalf("runs = %+v, want the reordered instance (index %d) drawn last", pass.runs, first)
+	if last := r.state().retained.slots[r.instances[0].Base()]; last != 2 {
+		t.Fatalf("the reordered instance is at index %d, want 2", last)
+	}
+	if len(pass.runs) != 1 || pass.runs[0].count != 3 {
+		t.Fatalf("runs = %+v, want one run of 3", pass.runs)
 	}
 	if pass.current(draws, active, nil, RenderLayerUI, vk.Extent2D{Width: 128, Height: 32}) {
 		t.Fatalf("a new extent should rebuild the pass")
