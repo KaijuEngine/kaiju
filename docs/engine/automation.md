@@ -109,6 +109,30 @@ compatible local Go toolchain and cached dependencies available. Discovery
 uses CGO-disabled desktop settings and never launches the game. If a scan
 fails, fix the reported diagnostic and retry. Other stage operations still work.
 
+## Attach Go and Lua components
+
+In the editor or a headless authoring session, use a component's exact ID as
+the key in `components`. Supply an empty table for the declared defaults, or
+provide field values using the names returned by `kaiju.components.describe`.
+For example, in a project with one Spinner component and a field named `speed`,
+the following script creates a cube and sets its rotation speed.
+
+```lua
+local matches = kaiju.components.list{query="Spinner"}
+assert(#matches == 1, "Expected one Spinner component")
+local id = matches[1].id
+local stage = kaiju.stage.current()
+local cube = stage:create("cube", {components={[id]={}}})
+cube.components = {[id]={speed=45}}
+assert(cube:describe().components[id].speed == 45)
+```
+
+Updating a binding preserves other fields and applies any pending schema
+migrations. Use `cube.components = {[id]=false}` to detach it. An edit fails
+if the entity has multiple instances of the requested component. Stage edits
+participate in the usual script transaction and require an explicit save to
+persist to disk. Gameplay callbacks run when the game loads the stage.
+
 ## Work with project content
 
 | Task | Start here | How changes persist |

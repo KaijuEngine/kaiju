@@ -7,6 +7,7 @@ import (
 
 	"kaijuengine.com/automation/components"
 	"kaijuengine.com/automation/session"
+	"kaijuengine.com/editor/authoring"
 )
 
 // A document method supplies a single descriptor for dispatch, discoverability,
@@ -52,12 +53,16 @@ var previewLayout = table("ui.preview", session.Command, "kaiju.ui.preview{data=
 
 func animate(b *batch, name string, a Args) (any, error) { return b.doc.Animation(name, a) }
 
-func inspectComponents(b *batch, name string, a Args) (any, error) {
+func (b *batch) loadSchemas() error {
 	if b.schemas == nil {
 		b.schemas, b.schemaErr = b.doc.ComponentBindings(b.ctx)
 	}
-	if b.schemaErr != nil {
-		return nil, b.schemaErr
+	return b.schemaErr
+}
+
+func inspectComponents(b *batch, name string, a Args) (any, error) {
+	if err := b.loadSchemas(); err != nil {
+		return nil, err
 	}
 	return components.Inspect(name, a, b.schemas)
 }
@@ -142,6 +147,14 @@ func (b *batch) documentCall(name string, a Args) (any, error) {
 	var v any
 	var err error
 	if m.run == nil {
+		if m.Effect == session.Edit && b.doc.Bindings == nil && authoring.NeedsComponentBindings(a) {
+			if err := b.loadSchemas(); err != nil {
+				return nil, err
+			}
+			// Never persist a headless schema snapshot in history.
+			b.doc.Bindings = b.schemas
+			defer func() { b.doc.Bindings = nil }()
+		}
 		v, err = b.doc.Call(name, a)
 	} else {
 		v, err = m.run(b, name, a)

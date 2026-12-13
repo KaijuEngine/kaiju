@@ -115,6 +115,12 @@ type Spinner struct { Target engine.EntityId }
 func (*Spinner) Init(*engine.Entity,*engine.Host){}
 func init(){ panic("headless inspection ran project code") }`
 	write(file, src)
+	write("src/motion/actor.component.lua", `return {
+		id = "turntable", name = "Turntable", version = 2,
+		migrations = {{from=1,rename={rpm="speed"}}},
+		fields = {speed={type="float",default=90}, enabled={type="bool",default=true}},
+		update = function(self,dt) error("editor executed gameplay") end
+	}`)
 	h := Session("headless", offline, Permissions{}).Handler()
 	run(t, h, `
 		local api = kaiju.components
@@ -122,6 +128,20 @@ func init(){ panic("headless inspection ran project code") }`
 		assert(#match == 1 and match[1].id == "motion.Spinner")
 		assert(api.describe{id=match[1].id}.fields[1].type == "entity")
 		assert(#api.list{query="CameraEntityData"} == 1)
+		local s = kaiju.stage.current()
+		local target = s:create("entity", {name="Target"})
+		local actor = s:create("cube", {components={
+			["motion.Spinner"]={Target=target.id}, turntable={enabled=false}
+		}})
+		local data = actor:describe().components
+		assert(data["motion.Spinner"].Target==target.id)
+		assert(data.turntable.speed==90 and data.turntable.enabled==false)
+		actor.components={turntable={speed=45},["motion.Spinner"]=false}
+		data=actor:describe().components
+		assert(data.turntable.speed==45 and data.turntable.enabled==false)
+		assert(data["motion.Spinner"]==nil)
+		actor:delete()
+		target:delete()
 	`)
 	write(file, strings.ReplaceAll(src, "Spinner", "Mover"))
 	run(t, h, `assert(kaiju.components.describe{id="motion.Mover"}.name == "Mover")`)
@@ -130,4 +150,42 @@ func init(){ panic("headless inspection ran project code") }`
 		t.Fatalf("expected source diagnostic, got %v", err)
 	}
 	run(t, h, `assert(kaiju.stage.current():summary().count == 0)`)
+}
+
+func TestLiveScriptComponentEditing(t *testing.T) {
+	type Controller struct {
+		Speed int `field:"speed" default:"20"`
+	}
+	g := codegen.GeneratedTypeFromValue("player-controller", Controller{})
+	g.Metadata = `{"version":2,"migrations":[{"from":1,"rename":{"rpm":"speed"}}]}`
+	o, _ := testSession()
+	o.Current.Bindings = project.ComponentBindings{g}
+	h := Session("editor", o, Permissions{}).Handler()
+	run(t, h, `
+		local e=kaiju.stage.current():create("cube",{name="Player"})
+		e.components={["player-controller"]={}}
+		assert(e:describe().components["player-controller"].speed==20)
+	`)
+	b := &o.Current.Stage.Entities[0].DataBinding[0]
+	if b.Version != 2 || b.RegistraionKey != "player-controller" {
+		t.Fatal(b)
+	}
+	b.Version = 0
+	b.Fields = Args{"rpm": 30, "unknown": "keep"}
+	run(t, h, `kaiju.stage.current():get("Player").components={["player-controller"]={}}`)
+	current := o.Current.Stage.Entities[0].DataBinding[0]
+	if current.Version != 2 || current.Fields["speed"] != 30 || current.Fields["unknown"] != "keep" || len(current.Fields) != 2 {
+		t.Fatal(current)
+	}
+	for _, bad := range []string{"Speed=3", "speed=2.5", "unknown=true"} {
+		before := o.Current
+		raw, _ := json.Marshal(Args{"script": `kaiju.stage.current():get("Player").components={["player-controller"]={` + bad + `}}`})
+		if _, err := h(t.Context(), "execute", raw); err == nil || o.Current != before {
+			t.Fatalf("invalid script edit %s: %v", bad, err)
+		}
+	}
+	run(t, h, `kaiju.stage.current():get("Player").components={["player-controller"]=false}`)
+	if got := o.Current.Stage.Entities[0].DataBinding; len(got) != 0 {
+		t.Fatal(got)
+	}
 }

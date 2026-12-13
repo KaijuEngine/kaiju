@@ -185,6 +185,8 @@ func entityInfo(e *entity, parent *location) args {
 			if name == v["kind"] {
 				v["fields"] = components[name]
 			}
+		} else {
+			components[b.RegistraionKey] = cloneValue(b.Fields)
 		}
 	}
 	for _, field := range e.ShaderData {
