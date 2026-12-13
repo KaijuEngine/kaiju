@@ -40,7 +40,7 @@ func TestRenderViewManagerSortsDeterministically(t *testing.T) {
 
 func TestRenderViewLayerMaskSelectsMatchingDrawingGroups(t *testing.T) {
 	rp := &RenderPass{}
-	mat := &Material{renderPass: rp, Instances: make(map[string]*Material), Textures: []*Texture{{Key: "t"}}}
+	mat := &Material{renderPass: rp, Instances: make(map[MaterialInstanceKey]*Material), Textures: []*Texture{{Key: "t"}}}
 	mesh := NewMesh("mesh", testVerts(), []uint32{0, 1})
 	drawings := NewDrawings()
 	drawings.AddDrawing(Drawing{Material: mat, Mesh: mesh, ShaderData: newTestDrawInstance()})
@@ -239,7 +239,7 @@ func TestRenderViewProcessPendingDestroysDrawGroupViewState(t *testing.T) {
 	manager := NewRenderViewManager()
 	view := mustCreateRenderView(t, &manager, RenderViewOptions{Name: "preview"})
 	rp := &RenderPass{}
-	mat := &Material{renderPass: rp, Instances: make(map[string]*Material), Textures: []*Texture{{Key: "t"}}}
+	mat := &Material{renderPass: rp, Instances: make(map[MaterialInstanceKey]*Material), Textures: []*Texture{{Key: "t"}}}
 	mesh := NewMesh("mesh", testVerts(), []uint32{0, 1})
 	drawings := NewDrawings()
 	drawings.AddDrawing(Drawing{Material: mat, Mesh: mesh, ShaderData: newTestDrawInstance()})
@@ -262,7 +262,7 @@ func TestRenderViewProcessPendingDestroysDrawGroupViewState(t *testing.T) {
 func TestDestroyRenderViewResourcesDefersGlobalUniformsAfterViewDescriptors(t *testing.T) {
 	view := newRenderView(RenderViewOptions{Name: "preview"}, 0)
 	rp := &RenderPass{}
-	mat := &Material{renderPass: rp, Instances: make(map[string]*Material), Textures: []*Texture{{Key: "t"}}}
+	mat := &Material{renderPass: rp, Instances: make(map[MaterialInstanceKey]*Material), Textures: []*Texture{{Key: "t"}}}
 	mesh := NewMesh("mesh", testVerts(), []uint32{0, 1})
 	drawings := NewDrawings()
 	drawings.AddDrawing(Drawing{Material: mat, Mesh: mesh, ShaderData: newTestDrawInstance()})

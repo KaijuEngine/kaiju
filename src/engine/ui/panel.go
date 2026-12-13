@@ -892,6 +892,7 @@ func (p *Panel) AddChild(target *UI) {
 	}
 	target.Entity().SetParent(&p.entity)
 	p.Base().SetDirty(DirtyTypeGenerated)
+	p.Base().paintStructureChanged()
 }
 
 func (p *Panel) InsertChild(target *UI, idx int) {
@@ -909,6 +910,7 @@ func (p *Panel) InsertChild(target *UI, idx int) {
 	}
 	children[idx] = target.Entity()
 	p.Base().SetDirty(DirtyTypeGenerated)
+	p.Base().paintStructureChanged()
 }
 
 func (p *Panel) RemoveChild(target *UI) {
@@ -916,6 +918,7 @@ func (p *Panel) RemoveChild(target *UI) {
 	target.setScissor(matrix.Vec4{-matrix.FloatMax, -matrix.FloatMax, matrix.FloatMax, matrix.FloatMax})
 	p.Base().SetDirty(DirtyTypeGenerated)
 	target.SetDirty(DirtyTypeGenerated)
+	p.Base().paintStructureChanged()
 }
 
 func (p *Panel) Child(index int) *UI {
@@ -923,6 +926,7 @@ func (p *Panel) Child(index int) *UI {
 }
 
 func (p *Panel) recreateDrawing() {
+	p.Base().paintChanged()
 	p.shaderData.Destroy()
 	proxy := *p.shaderData
 	proxy.CancelDestroy()
@@ -1082,6 +1086,7 @@ func (p *Panel) ensureBGExists(tex *rendering.Texture) {
 			ViewCuller: &host.Cameras.UI,
 		}
 		host.Drawings.AddDrawing(pd.drawing)
+		p.Base().paintChanged()
 	} else if tex != nil {
 		p.SetBackground(tex)
 		p.textureSize = tex.Size()
@@ -1125,6 +1130,7 @@ func (p *Panel) SetMaterial(mat *rendering.Material) {
 		return
 	}
 	pd.customMaterial = true
+	p.Base().paintChanged()
 	p.shaderData.SetUIPaintReplaced(false)
 	textures := pd.drawing.Material.Textures
 	pd.drawing.Material = mat.SelectRoot().CreateInstance(textures)
@@ -2572,6 +2578,7 @@ func (p *Panel) SetBorderRadius(topLeft, topRight, bottomRight, bottomLeft float
 	if s := p.paintState(false); s != nil {
 		s.cornerRadii = nil
 	}
+	p.Base().paintChanged()
 }
 
 func (p *Panel) SetBorderRadiusTopLeft(r float32)     { p.setCircularCorner(CornerTopLeft, r) }
@@ -2589,6 +2596,7 @@ func (p *Panel) SetBorderSize(left, top, right, bottom float32) {
 		p.ensureBGExists(nil)
 	}
 	p.shaderData.BorderSize = p.layout.Border()
+	p.Base().paintChanged()
 }
 
 func (p *Panel) SetBorderStyle(left, top, right, bottom BorderStyle) {
@@ -2597,6 +2605,7 @@ func (p *Panel) SetBorderStyle(left, top, right, bottom BorderStyle) {
 
 func (p *Panel) SetBorderColor(left, top, right, bottom matrix.Color) {
 	p.shaderData.BorderColor = [4]matrix.Color{left, top, right, bottom}
+	p.Base().paintChanged()
 }
 
 func (p *Panel) OutlineColor() matrix.Color { return p.shaderData.OutlineColor }
@@ -2751,6 +2760,7 @@ func (p *Panel) SetCSSCornerRadius(corner BoxCorner, pixels, fractions matrix.Ve
 		}
 	}
 	p.shaderData.BorderRadius[corner] = pixels.X()
+	p.Base().paintChanged()
 	s := p.paintState(false)
 	if s == nil {
 		p.shaderData.BorderRadius[corner] += fractions.X() * p.layout.PixelSize().X()
@@ -2788,13 +2798,18 @@ func resolveCSSRadii(rx matrix.Vec4, corners *[4]cornerRadius, borderBox, paintB
 
 func (p *Panel) setCircularCorner(corner BoxCorner, radius float32) {
 	p.shaderData.BorderRadius[corner] = radius
+	p.Base().paintChanged()
 	if s := p.paintState(false); s != nil && s.cornerRadii != nil {
 		s.cornerRadii[corner] = cornerRadius{}
 	}
 }
 
 func (p *Panel) SetSortKey(sortKey float32) {
-	p.PanelData().sortKey = sortKey
+	if pd := p.PanelData(); pd.sortKey != sortKey {
+		pd.sortKey = sortKey
+		// The sort key lifts the root Z of everything painted below the panel.
+		p.Base().paintStructureChanged()
+	}
 }
 
 func (p *Panel) SortKey() float32 { return p.PanelData().sortKey }

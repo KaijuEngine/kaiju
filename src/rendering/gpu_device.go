@@ -32,6 +32,9 @@ type GPUDevice struct {
 	singleTimeCommandPool      pooling.PoolGroup[CommandRecorder]
 	pendingImageWrites         []pendingImageWrite
 	imageWriteRing             [maxFramesInFlight]imageWriteFrameRing
+	// Render-thread drawing state; see gpu_device_drawing*.go.
+	drawScratch drawScratch
+	orderedUI   map[*RenderView]*orderedUIPass
 }
 
 type globalUniformBufferSet struct {

@@ -108,7 +108,10 @@ func ReflectDuplicateDrawInstance(target DrawInstance) DrawInstance {
 	newVal := reflect.New(val.Elem().Type()).Elem()
 	newVal.Set(val.Elem())
 	dupe := newVal.Addr().Interface().(DrawInstance)
-	dupe.Base().viewCullStates = nil
+	base := dupe.Base()
+	base.viewCullStates = nil
+	// The copy reports to the group it is added to, not the original's.
+	base.journal, base.owner, base.dataChanged = nil, nil, false
 	return dupe
 }
 
@@ -131,11 +134,18 @@ type ShaderDataBase struct {
 	deactivated     bool
 	viewCulled      bool
 	uiPaintReplaced bool // The ordered UI pass owns the visible copy.
+	dataChanged     bool // See MarkDataChanged.
 	viewCullStates  map[*RenderView]bool
 	shadows         []DrawInstance
 	transform       *matrix.Transform
-	InitModel       matrix.Mat4
-	model           matrix.Mat4
+	// journal and owner are set while the instance belongs to a group, so it
+	// can report changes to it; see draw_instance_retained.go.
+	journal *captureJournal
+	owner   DrawInstance
+	// model must stay the last field: DataPointer points at it, and the
+	// fields of the type embedding ShaderDataBase follow it in the data.
+	InitModel matrix.Mat4
+	model     matrix.Mat4
 }
 
 type ShaderDataCombine struct {
@@ -163,9 +173,16 @@ func (s *ShaderDataBase) Transform() *matrix.Transform        { return s.transfo
 
 func (s *ShaderDataBase) Base() *ShaderDataBase                    { return s }
 func (s *ShaderDataBase) SkinningHeader() *SkinnedShaderDataHeader { return nil }
-func (s *ShaderDataBase) CancelDestroy()                           { s.destroyed = false }
 func (s *ShaderDataBase) IsDestroyed() bool                        { return s.destroyed }
-func (s *ShaderDataBase) IsInView() bool                           { return !s.deactivated && !s.viewCulled }
+
+func (s *ShaderDataBase) CancelDestroy() {
+	if s.destroyed {
+		s.destroyed = false
+		s.noteMembershipChange()
+	}
+}
+
+func (s *ShaderDataBase) IsInView() bool { return !s.deactivated && !s.viewCulled }
 func (s *ShaderDataBase) IsInViewForView(view *RenderView) bool {
 	if s.viewCullStates != nil {
 		if culled, ok := s.viewCullStates[view]; ok {
@@ -177,24 +194,62 @@ func (s *ShaderDataBase) IsInViewForView(view *RenderView) bool {
 func (s *ShaderDataBase) Model() matrix.Mat4     { return s.model }
 func (s *ShaderDataBase) ModelPtr() *matrix.Mat4 { return &s.model }
 
+// MarkDataChanged records that the instance's shader data or UI paint
+// placement changed since the renderer last captured it. The renderer may
+// keep its copy of an ordered UI instance, one with a UIPaintPlacement, until
+// this is called, so code that writes those instances must call it after
+// every change, before the frame is captured.
+func (s *ShaderDataBase) MarkDataChanged() {
+	if s.journal != nil {
+		s.journal.markChanged(s)
+		return
+	}
+	s.dataChanged = true
+}
+
+// DataChanged reports whether MarkDataChanged was called since the last
+// ClearDataChanged.
+func (s *ShaderDataBase) DataChanged() bool { return s.dataChanged }
+
+// ClearDataChanged forgets earlier MarkDataChanged calls, once the renderer
+// has captured the instance's data.
+func (s *ShaderDataBase) ClearDataChanged() { s.dataChanged = false }
+
 func (s *ShaderDataBase) Destroy() {
-	s.destroyed = true
+	if !s.destroyed {
+		s.destroyed = true
+		s.noteMembershipChange()
+	}
 	for i := range s.shadows {
 		s.shadows[i].Destroy()
 	}
 }
 
 func (s *ShaderDataBase) Activate() {
-	s.deactivated = false
+	if s.deactivated {
+		s.deactivated = false
+		s.noteMembershipChange()
+	}
 	for i := range s.shadows {
 		s.shadows[i].Activate()
 	}
 }
 
 func (s *ShaderDataBase) Deactivate() {
-	s.deactivated = true
+	if !s.deactivated {
+		s.deactivated = true
+		s.noteMembershipChange()
+	}
 	for i := range s.shadows {
 		s.shadows[i].Deactivate()
+	}
+}
+
+// noteMembershipChange tells a group retaining this instance that the
+// instances it draws may have changed.
+func (s *ShaderDataBase) noteMembershipChange() {
+	if s.journal != nil {
+		s.journal.noteMembership()
 	}
 }
 
@@ -300,10 +355,15 @@ type DrawInstanceViewState struct {
 	visibleCount      int
 	frameData         DrawInstanceFrameData
 	lastInstanceCount uintptr
+	retained          retainedCapture
+	upload            uploadTracker
 }
 
 type DrawInstanceFrameData struct {
-	uiOrder      []UIPaintPlacement
+	uiOrder []UIPaintPlacement
+	// uiOrderGen changes whenever uiOrder's contents may have changed. It
+	// comes from uiOrderGenerations, so it is unique across view states.
+	uiOrderGen   uint64
 	raw          []byte
 	bound        [][]byte
 	models       []matrix.Mat4
@@ -332,6 +392,10 @@ type DrawInstanceGroup struct {
 	visibleCount      int
 	sort              int
 	destroyed         bool
+	// journal collects changes reported by the group's instances, and round
+	// is the capture in progress; see draw_instance_retained.go.
+	journal *captureJournal
+	round   captureRound
 }
 
 func NewDrawInstanceGroup(mesh *Mesh, dataSize int, viewCuller ViewCuller) DrawInstanceGroup {
@@ -416,6 +480,7 @@ func (d *DrawInstanceGroup) syncViewStateTemplates() {
 func (d *DrawInstanceGroup) AddInstance(instance DrawInstance) {
 	d.Instances = append(d.Instances, instance)
 	d.rawData.length = d.TotalSize()
+	d.trackInstance(instance)
 	for i := range d.MaterialInstance.shaderInfo.LayoutGroups {
 		g := &d.MaterialInstance.shaderInfo.LayoutGroups[i]
 		for j := range g.Layouts {
@@ -461,31 +526,27 @@ func (d *DrawInstanceGroup) updateBoundData(state *DrawInstanceViewState, index,
 	}
 }
 
+// collectVisibleInstancesForView lists the instances that draw in view and
+// removes destroyed instances from the group. It reports whether every
+// remaining instance can be retained (see instanceRetainable).
 func (d *DrawInstanceGroup) collectVisibleInstancesForView(state *DrawInstanceViewState,
-	view *RenderView, viewCuller ViewCuller, lights LightsForRender) {
+	view *RenderView, isolated bool, viewCuller ViewCuller, lights LightsForRender) bool {
 	clear(state.visible)
 	state.visible = state.visible[:0]
-	isolated := view != nil && view.Options().UIIsolation
+	retainable := true
 	count := len(d.Instances)
 	for i := 0; i < count; i++ {
 		instance := d.Instances[i]
 		instanceBase := instance.Base()
 		if instanceBase.IsDestroyed() {
+			d.untrackInstance(instanceBase)
 			d.Instances[i] = d.Instances[count-1]
 			i--
 			count--
 			continue
 		}
-		if instanceBase.uiPaintReplaced {
-			continue
-		}
-		if paint, ok := instance.(orderedUIInstance); ok {
-			owner := paint.UIPaintPlacement().View
-			if owner != nil && owner != view || owner == nil && isolated {
-				continue
-			}
-		}
-		if !instanceBase.UpdateModelForView(view, viewCuller, d.Mesh.Bounds()) {
+		retainable = retainable && d.instanceRetainable(instance)
+		if !d.visibleInView(instance, view, isolated, viewCuller) {
 			continue
 		}
 		instance.SelectLights(lights)
@@ -493,9 +554,36 @@ func (d *DrawInstanceGroup) collectVisibleInstancesForView(state *DrawInstanceVi
 	}
 	if count < len(d.Instances) {
 		d.rawData.length = count * (d.instanceSize + d.rawData.padding)
+		clear(d.Instances[count:])
 		d.Instances = d.Instances[:count]
 		d.syncViewStateTemplates()
 	}
+	return retainable
+}
+
+// visibleInView reports whether instance draws in view, updating its culling
+// state for the view.
+func (d *DrawInstanceGroup) visibleInView(instance DrawInstance, view *RenderView, isolated bool, viewCuller ViewCuller) bool {
+	base := instance.Base()
+	if base.destroyed || base.uiPaintReplaced {
+		return false
+	}
+	if paint, ok := instance.(orderedUIInstance); ok {
+		if !uiPaintDrawsInView(paint.UIPaintPlacement().View, view, isolated) {
+			return false
+		}
+	}
+	return base.UpdateModelForView(view, viewCuller, d.Mesh.Bounds())
+}
+
+// uiPaintDrawsInView reports whether an ordered UI instance owned by owner
+// draws in view. An owned instance draws only in its isolated view; an
+// unowned one draws in every view that is not isolated.
+func uiPaintDrawsInView(owner, view *RenderView, isolated bool) bool {
+	if owner != nil {
+		return owner == view
+	}
+	return !isolated
 }
 
 func (d *DrawInstanceGroup) UpdateData(device *GPUDevice, frame int, lights LightsForRender) {
@@ -518,7 +606,10 @@ func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, ligh
 	if d.EffectiveLayer() == RenderLayerUI {
 		viewCuller = d.viewCuller
 	}
-	d.collectVisibleInstancesForView(state, view, viewCuller, lights)
+	// The mapped buffers no longer match a captured copy.
+	state.upload.invalidate()
+	isolated := view != nil && view.Options().UIIsolation
+	d.collectVisibleInstancesForView(state, view, isolated, viewCuller, lights)
 	for _, instance := range state.visible {
 		instanceBase := instance.Base()
 		if state.generatedSets && len(state.boundInstanceData) > 0 {
@@ -572,10 +663,29 @@ func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, ligh
 	}
 }
 
+// CaptureDataForView copies the data of the instances that draw in view, for
+// the render thread to upload. A retained group (see
+// draw_instance_retained.go) copies only what changed since its last capture.
 func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view RenderViewFrame) {
 	defer tracing.NewRegion("DrawInstanceGroup.CaptureData").End()
 	state := d.viewStateForView(view.Key())
 	d.syncCapturePadding(state)
+	// UI groups cull with their own culler; skipping the camera culler keeps
+	// it from being boxed into an interface (an allocation) every frame.
+	viewCuller := d.viewCuller
+	if d.EffectiveLayer() != RenderLayerUI {
+		viewCuller = renderViewFrameCuller(view, d.viewCuller)
+	}
+	isolated := view.Key() != nil && view.Options.UIIsolation
+	if !d.captureRetainedChanges(state, view.Key(), isolated, viewCuller, lights) {
+		d.captureAll(state, view.Key(), isolated, viewCuller, lights)
+	}
+	d.visibleCount = state.visibleCount
+}
+
+// captureAll copies the data of every instance that draws in view.
+func (d *DrawInstanceGroup) captureAll(state *DrawInstanceViewState, view *RenderView,
+	isolated bool, viewCuller ViewCuller, lights LightsForRender) {
 	stride := d.instanceSize + state.rawData.padding
 	count := len(d.Instances)
 	if cap(state.frameData.raw) < count*stride {
@@ -595,11 +705,7 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 		state.frameData.bound[i] = state.frameData.bound[i][:0]
 	}
 	state.visibleCount = 0
-	viewCuller := renderViewFrameCuller(view, d.viewCuller)
-	if d.EffectiveLayer() == RenderLayerUI {
-		viewCuller = d.viewCuller
-	}
-	d.collectVisibleInstancesForView(state, view.Key(), viewCuller, lights)
+	retainable := d.collectVisibleInstancesForView(state, view, isolated, viewCuller, lights)
 	for _, instance := range state.visible {
 		if ordered, ok := instance.(orderedUIInstance); ok {
 			state.frameData.uiOrder = append(state.frameData.uiOrder, ordered.UIPaintPlacement())
@@ -618,9 +724,13 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 			state.frameData.models = append(state.frameData.models, instance.Base().model)
 		}
 	}
-	d.visibleCount = state.visibleCount
 	state.frameData.visibleCount = state.visibleCount
 	state.frameData.ready = true
+	if d.journal != nil {
+		state.frameData.uiOrderGen = uiOrderGenerations.Add(1)
+	}
+	state.upload.invalidate()
+	d.retainCapture(state, retainable && len(state.boundInstanceData) == 0, isolated)
 }
 
 func (d *DrawInstanceGroup) syncCapturePadding(state *DrawInstanceViewState) {
@@ -675,8 +785,8 @@ func (d *DrawInstanceGroup) captureBoundStride(state *DrawInstanceViewState, bin
 
 func (d *DrawInstanceGroup) applyCapturedDataForView(device *GPUDevice, frame int, state *DrawInstanceViewState) {
 	if state.generatedSets {
-		if base := state.rawData.byteMapping[frame]; base != nil && len(state.frameData.raw) > 0 {
-			copyToPointer(base, state.frameData.raw)
+		if base := state.rawData.byteMapping[frame]; base != nil {
+			state.upload.apply(frame, base, state.frameData.raw)
 		}
 		for binding := range state.frameData.bound {
 			if binding >= len(state.boundInstanceData) {
@@ -751,7 +861,12 @@ func (d *DrawInstanceGroup) Destroy(device *GPUDevice) {
 }
 
 // SetUIPaintReplaced transfers painting of a native UI instance to its CSS pass.
-func (s *ShaderDataBase) SetUIPaintReplaced(replaced bool) { s.uiPaintReplaced = replaced }
+func (s *ShaderDataBase) SetUIPaintReplaced(replaced bool) {
+	if s.uiPaintReplaced != replaced {
+		s.uiPaintReplaced = replaced
+		s.noteMembershipChange()
+	}
+}
 
 // UIPaintPlacement is snapshotted alongside instance bytes. View identifies an
 // isolated compositing target. A nil View participates in ordinary UI views.

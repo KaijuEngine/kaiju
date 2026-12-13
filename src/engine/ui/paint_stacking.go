@@ -4,12 +4,14 @@ func (p *Panel) SetCSSZIndex(z int) {
 	if s := p.paintState(true); s != nil {
 		s.zIndex = z
 		s.hasZIndex = true
+		p.Base().paintChanged() // A new stacking order makes the repaint walk.
 	}
 }
 
 func (p *Panel) ClearCSSZIndex() {
 	if s := p.paintState(false); s != nil {
 		s.zIndex, s.hasZIndex = 0, false
+		p.Base().paintChanged()
 	}
 }
 

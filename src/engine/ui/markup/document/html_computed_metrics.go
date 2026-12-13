@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"unicode/utf8"
 	"weak"
 
 	"kaijuengine.com/engine/ui/markup/css/style"
@@ -277,7 +278,11 @@ func (e *Element) CSSLineHeight() float32 {
 // CollapseHTMLWhitespace keeps boundary separators and authored text separate.
 // The formatter, not the parser, removes spaces at line boundaries.
 func CollapseHTMLWhitespace(data string) string {
+	if isCollapsedHTMLWhitespace(data) {
+		return data
+	}
 	var b strings.Builder
+	b.Grow(len(data))
 	space := false
 	for _, r := range data {
 		ws := r == ' ' || r == '\t' || r == '\r' || r == '\n' || r == '\f'
@@ -292,6 +297,38 @@ func CollapseHTMLWhitespace(data string) string {
 		}
 	}
 	return b.String()
+}
+
+// isCollapsedHTMLWhitespace reports whether CollapseHTMLWhitespace would
+// return data unchanged: its only whitespace is single spaces, and it is
+// valid UTF-8, which collapsing would otherwise repair. Whitespace is ASCII,
+// which no multi-byte rune contains, so the bytes can be checked one by one.
+func isCollapsedHTMLWhitespace(data string) bool {
+	space := false
+	for i := 0; i < len(data); i++ {
+		switch data[i] {
+		case ' ':
+			if space {
+				return false
+			}
+			space = true
+		case '\t', '\r', '\n', '\f':
+			return false
+		default:
+			space = false
+		}
+	}
+	return utf8.ValidString(data)
+}
+
+// collapsedData returns CollapseHTMLWhitespace(e.Data). Every restyle formats
+// the text nodes it reaches again, mostly with unchanged data, so the result
+// is kept until Data changes.
+func (e *Element) collapsedData() string {
+	if e.Data != e.collapsedFrom {
+		e.collapsed, e.collapsedFrom = CollapseHTMLWhitespace(e.Data), e.Data
+	}
+	return e.collapsed
 }
 
 func (e *Element) CSSWhiteSpace() string {
@@ -369,7 +406,7 @@ func (e *Element) LayoutText() string {
 		}
 		return strings.Join(lines, "\n")
 	}
-	text := CollapseHTMLWhitespace(e.Data)
+	text := e.collapsedData()
 	if d := e.doc.Value(); d != nil && d.StandardsMode {
 		if strings.HasPrefix(text, " ") {
 			if previous := e.inlineNeighbor(-1); previous == nil || endsWithCollapsibleSpace(previous) {

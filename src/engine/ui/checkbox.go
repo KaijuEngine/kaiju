@@ -72,6 +72,7 @@ func (cb *Checkbox) updateAppearance() {
 		row++
 	}
 	cb.shaderData.setUVXY(float32(column)/checkColumns, float32(row), checkRows)
+	cb.Base().paintChanged()
 }
 
 func (cb *Checkbox) onClick() {

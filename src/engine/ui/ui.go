@@ -229,6 +229,10 @@ const (
 	// the cursor, for the length of one manager update (see
 	// UI.hoverMayChange).
 	uiBitsUnderCursor
+	// uiBitsPaintDirty marks an element in its manager's list of elements to
+	// paint again (see UI.paintChanged), so it is listed once however often
+	// it changes.
+	uiBitsPaintDirty
 )
 
 // uiBitsEngaged are the pointer states that only an element's own update
@@ -363,12 +367,14 @@ func (ui *UI) init(textureSize matrix.Vec2) {
 	ui.entity.OnActivate.Add(func() {
 		ui.flags.resetHidden()
 		ui.noteChange()
+		ui.paintChanged()
 	})
 	ui.entity.OnDeactivate.Add(func() {
 		if !ui.flags.locallyHidden() && !ui.hasInactiveParent() {
 			ui.flags.setHidden()
 		}
 		ui.noteChange()
+		ui.paintChanged()
 	})
 	ui.shaderData.Scissor = matrix.Vec4{-matrix.FloatMax, -matrix.FloatMax, matrix.FloatMax, matrix.FloatMax}
 	ui.entity.SetOwner(ui)
@@ -378,6 +384,7 @@ func (ui *UI) init(textureSize matrix.Vec2) {
 	// Window resizes are handled once per manager (Manager.onWindowResize).
 	ui.entity.OnDestroy.Add(func() {
 		ui.noteChange()
+		ui.paintStructureChanged()
 		ui.flags &^= uiBitsHasPaint
 		ui.shaderData.Destroy()
 		ui.ExecuteEvent(EventTypeDestroy)
@@ -401,9 +408,15 @@ func (ui *UI) Layout() *Layout                 { return &ui.layout }
 func (ui *UI) hasScissor() bool                { return ui.shaderData.Scissor.X() > -matrix.FloatMax }
 func (ui *UI) selfScissor() matrix.Vec4        { return ui.shaderData.Scissor }
 func (ui *UI) dirty() DirtyType                { return DirtyType(ui.dirtyType) }
-func (ui *UI) ShaderData() *ShaderData         { return ui.shaderData }
 func (ui *UI) IsType(elmType ElementType) bool { return ui.elmType == elmType }
 func (ui *UI) Type() ElementType               { return ui.elmType }
+
+// ShaderData returns the element's shader data. Callers may write to it, so
+// the element is painted again.
+func (ui *UI) ShaderData() *ShaderData {
+	ui.paintChanged()
+	return ui.shaderData
+}
 
 func (ui *UI) Host() *engine.Host {
 	if ui.host != nil {
@@ -605,6 +618,9 @@ func (ui *UI) SetDirty(dirtyType DirtyType) {
 	ui.setDirtyInternal(dirtyType)
 	ui.flags |= ui.layoutChangeBits(dirtyType)
 	ui.noteChange()
+	// Setters write paint values such as colors before they call SetDirty,
+	// so paint picks them up this frame, even before layout runs again.
+	ui.paintChanged()
 }
 
 // layoutChangeBits returns the flags that tell subtree layout how far a
@@ -792,6 +808,7 @@ func (top *UI) layoutElements(scratch *cleanScratch, force bool) {
 		}
 		t.GenerateScissor()
 		t.render()
+		t.paintChanged()
 	}
 }
 
@@ -853,6 +870,7 @@ func repositionElements(scratch *cleanScratch) {
 			t.flags &^= uiBitsPaintTarget
 			if t.IsActive() {
 				t.render()
+				t.paintChanged()
 			}
 		}
 	}

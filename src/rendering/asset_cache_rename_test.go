@@ -29,7 +29,7 @@ func TestRenameKeepsLiveResources(t *testing.T) {
 	}
 
 	materials := NewMaterialCache(nil, nil)
-	mat := materials.AddMaterial(&Material{Id: "old.mat", Instances: make(map[string]*Material)})
+	mat := materials.AddMaterial(&Material{Id: "old.mat", Instances: make(map[MaterialInstanceKey]*Material)})
 	instance := mat.CreateInstance([]*Texture{tex})
 	materials.RenameMaterial("old.mat", "next.mat")
 	if got, ok := materials.FindMaterial("next.mat"); !ok || got != mat || instance.Id != "next.mat" {

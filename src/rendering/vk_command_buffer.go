@@ -26,12 +26,18 @@ type CommandRecorder struct {
 	fence     vk.Fence
 	stage     int
 	pooled    bool
+	// Begin's arguments live here because Vulkan takes them by pointer,
+	// which would move locals to the heap on every Begin.
+	beginInfo vk.CommandBufferBeginInfo
 }
 
 type CommandRecorderSecondary struct {
 	CommandRecorder
 	renderPass weak.Pointer[RenderPass]
 	subpassIdx uint32
+	inherit    vk.CommandBufferInheritanceInfo
+	viewport   vk.Viewport
+	scissor    vk.Rect2D
 }
 
 func NewCommandRecorder(device *GPUDevice) (CommandRecorder, error) {
@@ -93,12 +99,12 @@ func (c *CommandRecorder) End()   { vk.EndCommandBuffer(c.buffer) }
 func (c *CommandRecorder) Begin() {
 	defer tracing.NewRegion("CommandRecorder.Begin").End()
 	c.Reset()
-	beginInfo := vk.CommandBufferBeginInfo{
+	c.beginInfo = vk.CommandBufferBeginInfo{
 		SType:            vulkan_const.StructureTypeCommandBufferBeginInfo,
 		Flags:            0,
 		PInheritanceInfo: nil,
 	}
-	if vk.BeginCommandBuffer(c.buffer, &beginInfo) != vulkan_const.Success {
+	if vk.BeginCommandBuffer(c.buffer, &c.beginInfo) != vulkan_const.Success {
 		slog.Error("Failed to begin recording command buffer")
 	}
 }
@@ -117,19 +123,20 @@ func (c *CommandRecorder) Destroy(device *GPUDevice) {
 func (c *CommandRecorderSecondary) Begin(viewport vk.Viewport, scissor vk.Rect2D) {
 	defer tracing.NewRegion("CommandRecorderSecondary.Begin").End()
 	c.Reset()
-	inherit := vk.CommandBufferInheritanceInfo{
+	c.inherit = vk.CommandBufferInheritanceInfo{
 		SType:      vulkan_const.StructureTypeCommandBufferInheritanceInfo,
 		RenderPass: c.renderPass.Value().Handle,
 		Subpass:    c.subpassIdx,
 	}
-	secondaryInfo := vk.CommandBufferBeginInfo{
+	c.beginInfo = vk.CommandBufferBeginInfo{
 		SType:            vulkan_const.StructureTypeCommandBufferBeginInfo,
 		Flags:            vk.CommandBufferUsageFlags(vulkan_const.CommandBufferUsageRenderPassContinueBit),
-		PInheritanceInfo: &inherit,
+		PInheritanceInfo: &c.inherit,
 	}
-	if vk.BeginCommandBuffer(c.buffer, &secondaryInfo) != vulkan_const.Success {
+	if vk.BeginCommandBuffer(c.buffer, &c.beginInfo) != vulkan_const.Success {
 		slog.Error("Failed to begin recording command buffer")
 	}
-	vk.CmdSetViewport(c.buffer, 0, 1, &viewport)
-	vk.CmdSetScissor(c.buffer, 0, 1, &scissor)
+	c.viewport, c.scissor = viewport, scissor
+	vk.CmdSetViewport(c.buffer, 0, 1, &c.viewport)
+	vk.CmdSetScissor(c.buffer, 0, 1, &c.scissor)
 }

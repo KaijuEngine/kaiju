@@ -17,7 +17,10 @@ type gradientBackground struct {
 	effect           paintEffect
 }
 
-func (p *Panel) SetObjectFit(fit string) { p.paintState(true).objectFit = fit }
+func (p *Panel) SetObjectFit(fit string) {
+	p.paintState(true).objectFit = fit
+	p.Base().paintChanged()
+}
 
 // Fit the replaced image at the default center position, without changing
 // its layout box or hit target. Crop overflowing axes in texture space.
@@ -62,6 +65,7 @@ func (p *Panel) SetGradients(raw string, images []paint.Gradient) {
 	g := p.gradientState()
 	if g.source != raw {
 		g.source, g.images, g.effect = raw, images, paintEffect{}
+		p.Base().paintChanged()
 	}
 }
 func (p *Panel) SetGradientMetrics(size bool, pairs [][2]BGDim) {
@@ -73,6 +77,7 @@ func (p *Panel) SetGradientMetrics(size bool, pairs [][2]BGDim) {
 	if !slices.Equal(*field, pairs) {
 		*field = pairs
 		g.effect = paintEffect{}
+		p.Base().paintChanged()
 	}
 }
 
@@ -128,6 +133,7 @@ func (p *Panel) queueGradients(man *Manager) {
 func (p *Panel) SetBackgroundClip(clip string) {
 	if s := p.paintState(true); s != nil {
 		s.backgroundClip = clip
+		p.Base().paintChanged()
 	}
 }
 func (p *Panel) clipBackground(scissor matrix.Vec4) matrix.Vec4 {

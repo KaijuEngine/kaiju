@@ -36,6 +36,10 @@ type RenderPass struct {
 	currentIdx   int
 	subpassIdx   int
 	frame        int
+	// Recording arguments live here because Vulkan takes them by pointer,
+	// which would move locals to the heap every frame.
+	beginInfo      vk.RenderPassBeginInfo
+	executeBuffers [1]vk.CommandBuffer
 }
 
 const (
@@ -99,14 +103,13 @@ func shadowCascadeIndex(renderPassName string) (int, bool) {
 }
 
 func (r *RenderPass) ExecuteSecondaryCommands() {
-	buffs := [1]vk.CommandBuffer{}
 	rec := r.activeSecondaryCommand()
 	if r.currentIdx > 0 {
 		rec = r.activeSubpassCommand(r.currentIdx - 1)
 	}
 	rec.End()
-	buffs[0] = rec.buffer
-	vk.CmdExecuteCommands(r.activePrimaryCommand().buffer, uint32(len(buffs)), &buffs[0])
+	r.executeBuffers[0] = rec.buffer
+	vk.CmdExecuteCommands(r.activePrimaryCommand().buffer, uint32(len(r.executeBuffers)), &r.executeBuffers[0])
 }
 
 func (r *RenderPass) SelectOutputAttachment(device *GPUDevice) *Texture {
@@ -242,7 +245,7 @@ func (r *RenderPass) beginNextSubpass(currentFrame int, extent vk.Extent2D, clea
 		Extent: extent,
 	}
 	if r.subpassIdx == 0 {
-		renderPassInfo := vk.RenderPassBeginInfo{
+		r.beginInfo = vk.RenderPassBeginInfo{
 			SType:       vulkan_const.StructureTypeRenderPassBeginInfo,
 			RenderPass:  r.Handle,
 			Framebuffer: vk.Framebuffer(r.Buffer.Handle),
@@ -253,14 +256,14 @@ func (r *RenderPass) beginNextSubpass(currentFrame int, extent vk.Extent2D, clea
 			ClearValueCount: uint32(len(clearColors)),
 		}
 		if len(clearColors) > 0 {
-			renderPassInfo.PClearValues = &clearColors[0]
+			r.beginInfo.PClearValues = &clearColors[0]
 		}
 		cmd := r.activePrimaryCommand()
 		cmd.Begin()
 		if compute != nil {
 			compute.record(cmd.buffer, currentFrame)
 		}
-		vk.CmdBeginRenderPass(cmd.buffer, &renderPassInfo, vulkan_const.SubpassContentsSecondaryCommandBuffers)
+		vk.CmdBeginRenderPass(cmd.buffer, &r.beginInfo, vulkan_const.SubpassContentsSecondaryCommandBuffers)
 		r.activeSecondaryCommand().Begin(viewport, scissor)
 	} else {
 		spCmd := r.activeSubpassCommand(r.subpassIdx - 1)

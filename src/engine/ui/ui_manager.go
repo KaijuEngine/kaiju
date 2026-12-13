@@ -148,6 +148,10 @@ func (man *Manager) update(deltaTime float64) {
 	}
 	if man.membersChanged.Load() && man.membersChanged.Swap(false) {
 		man.collectElements()
+		man.native.marks.structure.Store(true)
+	}
+	if man.windowResized || man.modalLayerChanged {
+		man.native.marks.structure.Store(true)
 	}
 	man.rehover = man.layoutChanged.Swap(false) || man.windowResized || man.modalLayerChanged
 	man.frameDelta = deltaTime
@@ -166,6 +170,9 @@ func (man *Manager) update(deltaTime float64) {
 	// and input for every manager before capturing the shared paint tree.
 	if man.Host.HasRenderer() {
 		man.Host.RunAfterUI(man.updatePaintFn)
+	} else if !man.native.headless {
+		// Nothing paints, so drop the paint marks instead of keeping them.
+		man.native.marks.discard()
 	}
 	man.modalLayerChanged = false
 	man.windowResized = false
@@ -683,5 +690,6 @@ func (man *Manager) SetModalLayer(modal, backdrop *UI) {
 	if man.modal != modal || man.backdrop != backdrop {
 		man.modal, man.backdrop = modal, backdrop
 		man.modalLayerChanged = true
+		man.native.marks.structure.Store(true)
 	}
 }

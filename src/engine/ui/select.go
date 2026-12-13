@@ -508,6 +508,7 @@ func (s *Select) expand() {
 	}
 	data.list.Base().Show()
 	data.chevron.entity.Transform.SetRotation(matrix.NewVec3(0, 0, 180))
+	data.chevron.paintChanged()
 	data.isOpen = true
 	s.refreshOptionVisuals()
 	layout := &data.list.layout
@@ -621,6 +622,7 @@ func (s *Select) collapse() {
 	s.setListSortKeys(false)
 	data.list.Base().Hide()
 	data.chevron.entity.Transform.SetRotation(matrix.Vec3Zero())
+	data.chevron.paintChanged()
 }
 
 func (s *Select) update(deltaTime float64) {

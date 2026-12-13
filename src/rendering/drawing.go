@@ -7,8 +7,9 @@
 package rendering
 
 import (
+	"cmp"
 	"log/slog"
-	"sort"
+	"slices"
 	"sync"
 
 	"kaijuengine.com/klib"
@@ -71,6 +72,17 @@ type Drawings struct {
 	renderPassGroups []RenderPassGroup
 	backDraws        []Drawing
 	mutex            sync.RWMutex
+	// Reused every frame so capturing and rendering do not allocate. The
+	// capture and the render run on different threads, so each has its own.
+	captureViews []RenderViewFrame
+	render       drawingsRenderScratch
+}
+
+// drawingsRenderScratch holds the lists Render rebuilds every frame.
+type drawingsRenderScratch struct {
+	views  []RenderViewFrame
+	passes []*RenderPass
+	drawn  []*RenderPass
 }
 
 func NewDrawings() Drawings {
@@ -175,11 +187,17 @@ func (d *Drawings) PreparePending(shadowCascades uint8) {
 	d.backDraws = klib.WipeSlice(d.backDraws)
 }
 
+// CaptureFrameData copies what every view will draw, for the render thread.
+// It runs once per frame, as one capture round for every group (see
+// draw_instance_retained.go).
 func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFrame) {
 	defer tracing.NewRegion("Drawings.CaptureFrameData").End()
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
-	views = renderViewsForDraw(views)
+	d.captureViews = appendRenderViewsForDraw(d.captureViews[:0], views)
+	views = d.captureViews
+	d.setCaptureRounds(true)
+	defer d.setCaptureRounds(false)
 	shadowLightIndex := lights.directionalShadowLightIndex()
 	for i := range views {
 		layerMask := views[i].LayerMask()
@@ -193,6 +211,22 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 					if draw.instanceGroups[g].MatchesLayer(layerMask) {
 						draw.instanceGroups[g].CaptureDataForView(lights, views[i])
 					}
+				}
+			}
+		}
+	}
+}
+
+// setCaptureRounds begins or ends a capture round in every group.
+func (d *Drawings) setCaptureRounds(begin bool) {
+	for i := range d.renderPassGroups {
+		for j := range d.renderPassGroups[i].draws {
+			groups := d.renderPassGroups[i].draws[j].instanceGroups
+			for k := range groups {
+				if begin {
+					groups[k].beginCaptureRound()
+				} else {
+					groups[k].endCaptureRound()
 				}
 			}
 		}
@@ -242,8 +276,10 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 	if len(d.renderPassGroups) == 0 {
 		return
 	}
-	views = renderViewsForDraw(views)
-	passes := make([]*RenderPass, 0, len(d.renderPassGroups))
+	scratch := &d.render
+	scratch.views = appendRenderViewsForDraw(scratch.views[:0], views)
+	views = scratch.views
+	passes := scratch.passes[:0]
 	shadows := [MaxLocalLights]TextureId{}
 	shadowLightIndex := lights.directionalShadowLightIndex()
 	for i := range d.renderPassGroups {
@@ -268,9 +304,8 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 			}
 		}
 	}
-	sort.Slice(passes, func(i, j int) bool {
-		return passes[i].construction.Sort < passes[j].construction.Sort
-	})
+	slices.SortStableFunc(passes, compareRenderPassSort)
+	scratch.passes = passes
 	for _, view := range views {
 		if v := view.Key(); v != nil {
 			projection := view.geometryProjection()
@@ -288,8 +323,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 				continue
 			}
 		}
-		drawnPasses := make([]*RenderPass, 0, len(passes))
-		drawnPassLookup := make(map[*RenderPass]struct{}, len(passes))
+		drawnPasses := scratch.drawn[:0]
 		layerMask := view.LayerMask()
 		for i := range passes {
 			rp := passes[i]
@@ -301,11 +335,11 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 				continue
 			}
 			device.DrawView(rp, rpGroup.draws, lights, shadows[:], view, layerMask)
-			if _, ok := drawnPassLookup[rp]; !ok {
+			if !slices.Contains(drawnPasses, rp) {
 				drawnPasses = append(drawnPasses, rp)
-				drawnPassLookup[rp] = struct{}{}
 			}
 		}
+		scratch.drawn = drawnPasses
 		if len(drawnPasses) == 0 {
 			continue
 		}
@@ -317,8 +351,19 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 	}
 }
 
+func compareRenderPassSort(a, b *RenderPass) int {
+	return cmp.Compare(a.construction.Sort, b.construction.Sort)
+}
+
+// renderViewsForDraw returns the enabled views that render to targets, then
+// the one view that renders to the swap chain.
 func renderViewsForDraw(views []RenderViewFrame) []RenderViewFrame {
-	targetViews := make([]RenderViewFrame, 0, len(views))
+	return appendRenderViewsForDraw(make([]RenderViewFrame, 0, len(views)), views)
+}
+
+// appendRenderViewsForDraw is renderViewsForDraw appending to targetViews,
+// so callers can reuse a list between frames.
+func appendRenderViewsForDraw(targetViews, views []RenderViewFrame) []RenderViewFrame {
 	var defaultView RenderViewFrame
 	var firstSwapchainView RenderViewFrame
 	hasLiveViews := false
@@ -384,6 +429,9 @@ func (d *Drawings) DestroyViewState(device *GPUDevice, view *RenderView) {
 			}
 		}
 	}
+	// Views are destroyed on the render thread, which owns the device's
+	// kept ordered UI passes.
+	device.forgetOrderedUI(view)
 }
 
 func (d *Drawings) Clear() {

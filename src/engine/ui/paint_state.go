@@ -137,6 +137,8 @@ func (p *Panel) paintState(create bool) *paintState {
 	pd.paint = man.paint.allocate()
 	pd.paintPtr = man.paint.get(pd.paint)
 	p.flags |= uiBitsHasPaint
+	// The panel and its subtree now paint through CSS paint.
+	p.Base().paintStructureChanged()
 	return pd.paintPtr
 }
 func (p *Panel) SetCSSOverflowAxis(axis int, value string) {
@@ -168,6 +170,7 @@ func (p *Panel) EnableCSSPaint() {
 	p.paintState(true)
 	pd := p.PanelData()
 	pd.cssPaint, pd.useBlending = true, true
+	p.Base().paintChanged()
 }
 
 func (p *Panel) UsesCSSPaint() bool { return p.PanelData().cssPaint }
@@ -183,6 +186,7 @@ func (p *Panel) EnableMarkupOrder() {
 func (p *Panel) SetPaintClipEmpty(empty bool) {
 	if s := p.paintState(true); s != nil {
 		s.clipEmpty = empty
+		p.Base().paintChanged()
 	}
 }
 func (p *Panel) SetPointerEvents(mode int8) {
@@ -193,6 +197,7 @@ func (p *Panel) SetPointerEvents(mode int8) {
 func (p *Panel) SetNativeAppearance(visible bool) {
 	if s := p.paintState(true); s != nil {
 		s.nativeHidden = !visible
+		p.Base().paintChanged()
 		if p.Base().IsType(ElementTypeSelect) {
 			p.Base().ToSelect().SetNativeArrow(visible)
 		}
@@ -204,12 +209,14 @@ func (p *Panel) SetNativeAppearance(visible bool) {
 func (p *Panel) SetCheckBackground(color matrix.Color) {
 	if s := p.paintState(true); s != nil {
 		s.checkBackground = color
+		p.Base().paintChanged()
 	}
 }
 
 func (p *Panel) SetCSSAutoOutline(auto bool) {
 	if s := p.paintState(auto); s != nil {
 		s.autoOutline = auto
+		p.Base().paintChanged()
 	}
 }
 
@@ -227,6 +234,7 @@ func (p *Panel) CSSBackgroundColor() matrix.Color {
 func (p *Panel) SetCSSOpacity(value float32) {
 	if s := p.paintState(true); s != nil {
 		s.opacity = value
+		p.Base().paintChanged()
 	}
 }
 func (p *Panel) CSSOpacity() float32 {
@@ -258,7 +266,12 @@ func (s *paintState) compositingOpacity() (float32, bool) {
 func (p *Panel) SetCSSFilterOpacity(factor float32, active bool) {
 	if s := p.paintState(active); s != nil {
 		_, wasActive := s.compositingOpacity()
-		s.filter = opacityFilter{factor: factor, active: active}
+		next := opacityFilter{factor: factor, active: active}
+		if s.filter != next {
+			// Descendants inherit the filter into their layer opacity.
+			p.Base().paintStructureChanged()
+		}
+		s.filter = next
 		if wasActive != active {
 			p.Base().SetDirty(DirtyTypeLayout)
 		}
@@ -269,7 +282,11 @@ func (p *Panel) InheritCSSFilter(parent *Panel) {
 	if s := p.paintState(true); s != nil {
 		if inherited := parent.paintState(true); inherited != nil {
 			_, wasActive := s.compositingOpacity()
-			s.filter = opacityFilter{inherited: &inherited.filter}
+			next := opacityFilter{inherited: &inherited.filter}
+			if s.filter != next {
+				p.Base().paintStructureChanged()
+			}
+			s.filter = next
 			if _, active := s.compositingOpacity(); wasActive != active {
 				p.Base().SetDirty(DirtyTypeLayout)
 			}
@@ -331,9 +348,10 @@ func (p *Panel) BoxShadows() []paint.Shadow {
 }
 func (p *Panel) SetForegroundColor(c matrix.Color) {
 	s := p.paintState(true)
-	if s != nil {
+	if s != nil && (s.foreground != c || !s.hasForeground) {
 		s.foreground = c
 		s.hasForeground = true
+		p.Base().paintSubtreeChanged() // Descendants inherit it.
 	}
 }
 func (p *Panel) ForegroundColor() matrix.Color {
@@ -354,5 +372,6 @@ func (p *Panel) ForegroundColor() matrix.Color {
 func (p *Panel) SetLegacyClipEmpty(v bool) {
 	if s := p.paintState(true); s != nil {
 		s.legacyClipEmpty = v
+		p.Base().paintChanged()
 	}
 }

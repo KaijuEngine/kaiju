@@ -50,6 +50,10 @@ type Element struct {
 	// matching never splits it.
 	classes       []string
 	classesParsed bool
+	// collapsed is collapsedFrom, the Data last formatted, with its
+	// whitespace collapsed (see collapsedData).
+	collapsed     string
+	collapsedFrom string
 }
 
 // ClassList returns a copy of the element's class list (see Classes).

@@ -8,18 +8,21 @@ import (
 )
 
 func (p *Panel) SetListMarker(shape string) {
-	if s := p.paintState(true); s != nil {
+	if s := p.paintState(true); s != nil && s.listStyle != shape {
 		s.listStyle = shape
+		p.Base().paintSubtreeChanged() // List items inherit it.
 	}
 }
 func (p *Panel) SetListItem(on bool) {
 	if s := p.paintState(false); s != nil {
 		s.listItem = on
+		p.Base().paintChanged()
 	}
 }
 func (p *Panel) SetListMarkerInside(inside bool, fontSize float32) {
 	if s := p.paintState(true); s != nil {
 		s.markerInside, s.markerEm = inside, fontSize
+		p.Base().paintChanged()
 	}
 }
 

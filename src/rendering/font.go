@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode"
@@ -103,8 +104,11 @@ type FontCache struct {
 	renderCaches                 RenderCaches
 	assetDb                      assets.Database
 	fontFaces                    map[string]fontBin
-	instanceKey                  int64
-	FaceMutex                    sync.RWMutex
+	// cssFaces remembers the face CSSFace picked for each face it was asked
+	// about, so layout can ask on every pass without building a name.
+	cssFaces    map[FontFace]FontFace
+	instanceKey int64
+	FaceMutex   sync.RWMutex
 }
 
 type TextShaderData struct {
@@ -159,9 +163,16 @@ func (cache *FontCache) OpaqueMaterial(target *Material) *Material {
 	return nil
 }
 
+// nextInstanceKey names the mesh of a glyph that isn't instanced, which gets
+// a mesh of its own: "font_", the rune, "_" and a number unique to the cache.
 func (cache *FontCache) nextInstanceKey(key rune) string {
 	cache.instanceKey++
-	return fmt.Sprintf("font_%c_%d", key, cache.instanceKey)
+	name := make([]byte, 0, 32)
+	name = append(name, "font_"...)
+	name = utf8.AppendRune(name, key)
+	name = append(name, '_')
+	name = strconv.AppendInt(name, cache.instanceKey, 10)
+	return string(name)
 }
 
 // Font records are immutable after publication. Copy the record under the lock
@@ -227,23 +238,29 @@ func findBinChar(font fontBin, letter rune) fontBinChar {
 	return cached
 }
 
-func (cache *FontCache) charCountInWidth(font fontBin, runes []rune, maxWidth, scale, letterSpacing float32, breakWords bool) int {
-	wrap := false
-	spaceIndex := 0
+// lineLength returns how many bytes of text start its first line within
+// maxWidth: up to and including the first newline, or the last space before
+// the line reaches maxWidth. A space that starts the text doesn't count as a
+// place to wrap. Text is walked as a string, not converted to runes, so
+// measuring and laying out text allocates nothing.
+func (cache *FontCache) lineLength(font fontBin, text string, maxWidth, scale, letterSpacing float32, breakWords bool) int {
+	spaceIndex := 0 // in runes; 0 is also "no space yet"
+	spaceEnd := 0   // the byte offset just past the space at spaceIndex
 	wx := float32(0.0)
-	textLen := len(runes)
-	for i, r := range runes {
+	previous := rune(-1)
+	for i, start := 0, 0; start < len(text); i++ {
+		r, size := utf8.DecodeRuneInString(text[start:])
+		end := start + size
+		last := end == len(text)
 		if r == '\n' {
-			spaceIndex = i
-			wrap = true
-			break
+			return end
 		} else if unicode.IsSpace(r) {
-			spaceIndex = i
+			spaceIndex, spaceEnd = i, end
 		}
 		// TODO:  Optimize this to use a linear array
 		ch := findBinChar(font, r)
 		wx += ch.advance * scale
-		if i < textLen-1 {
+		if !last {
 			wx += letterSpacing
 		}
 		// Prefer a normal word boundary. If the first word alone overflows,
@@ -251,23 +268,23 @@ func (cache *FontCache) charCountInWidth(font fontBin, runes []rune, maxWidth, s
 		// Letter spacing after the last glyph isn't part of the line width.
 		if breakWords && spaceIndex == 0 && maxWidth > 0 {
 			width := wx
-			if i < textLen-1 {
+			if !last {
 				width -= letterSpacing
 			}
-			if width > maxWidth && !unicode.IsMark(r) && r != '\u200d' && (i == 0 || runes[i-1] != '\u200d') {
-				return max(1, i)
+			if width > maxWidth && !unicode.IsMark(r) && r != '\u200d' && (i == 0 || previous != '\u200d') {
+				if i == 0 {
+					return end
+				}
+				return start
 			}
 		}
 		if wx >= maxWidth && spaceIndex != 0 {
-			wrap = true
-			break
+			return spaceEnd
 		}
+		previous = r
+		start = end
 	}
-	if !wrap {
-		return textLen
-	} else {
-		return spaceIndex + 1
-	}
+	return len(text)
 }
 
 func (cache *FontCache) cachedMeshLetter(font fontBin, letter rune, isOrtho bool) *cachedLetterMesh {
@@ -324,24 +341,20 @@ func (cache *FontCache) createLetterMesh(font fontBin, key rune, c fontBinChar, 
 	font.cachedOrthoLetters[key] = &clmCpy
 }
 
+// initFont loads face. Before Init, as in headless tests, the cache has no
+// render caches: only the face's metrics load, so text can be measured, and
+// there is no atlas or glyph mesh to draw it with.
 func (cache *FontCache) initFont(face FontFace, adb assets.Database) bool {
 	defer tracing.NewRegion("FontCache.initFont").End()
 	bin := fontBin{}
-	textureKey := face.string() + ".png"
-	bin.texture, _ = cache.renderCaches.TextureCache().Texture(textureKey, textures.TextureFilterLinear)
-	if bin.texture != nil {
-		needsReload := bin.texture.IsValid() && bin.texture.MipLevels != 1
-		bin.texture.MipLevels = 1
-		if needsReload {
-			if err := cache.renderCaches.TextureCache().ReloadTexture(textureKey, textures.TextureFilterLinear); err != nil {
-				slog.Error("failed to reload font texture without mipmaps", "texture", textureKey, "error", err)
-			}
-		}
+	renders := cache.renderCaches != nil
+	if renders {
+		bin.texture = cache.loadAtlas(face)
 	}
 	bin.cachedLetters = make(map[rune]*cachedLetterMesh)
 	bin.cachedOrthoLetters = make(map[rune]*cachedLetterMesh)
 	out, _ := adb.Read(face.string() + ".bin")
-	if bin.texture == nil || out == nil || len(out) == 0 {
+	if (renders && bin.texture == nil) || out == nil || len(out) == 0 {
 		return false
 	}
 	if err := parseFontBin(out, &bin); err != nil {
@@ -384,11 +397,30 @@ func (cache *FontCache) initFont(face FontFace, adb assets.Database) bool {
 	// over its values to pre-create a mesh for every glyph. Indexing by i would
 	// only build meshes for codepoints < count, leaving higher glyphs (symbols,
 	// arrows, geometric shapes) to fall back to the invalidRuneProxy.
-	for r, fbc := range bin.letters {
-		cache.createLetterMesh(bin, r, fbc, cache.renderCaches.MeshCache())
+	if renders {
+		for r, fbc := range bin.letters {
+			cache.createLetterMesh(bin, r, fbc, cache.renderCaches.MeshCache())
+		}
 	}
 	cache.fontFaces[face.string()] = bin
 	return true
+}
+
+// loadAtlas returns the glyph atlas texture of face, without mipmaps, or nil
+// if it can't be loaded.
+func (cache *FontCache) loadAtlas(face FontFace) *Texture {
+	textureKey := face.string() + ".png"
+	texture, _ := cache.renderCaches.TextureCache().Texture(textureKey, textures.TextureFilterLinear)
+	if texture != nil {
+		needsReload := texture.IsValid() && texture.MipLevels != 1
+		texture.MipLevels = 1
+		if needsReload {
+			if err := cache.renderCaches.TextureCache().ReloadTexture(textureKey, textures.TextureFilterLinear); err != nil {
+				slog.Error("failed to reload font texture without mipmaps", "texture", textureKey, "error", err)
+			}
+		}
+	}
+	return texture
 }
 
 func (cache *FontCache) Init(caches RenderCaches) error {
@@ -438,14 +470,78 @@ func (cache *FontCache) RenderMeshesOnPixelGrid(caches RenderCaches,
 	return cache.AppendWrappedMeshesOnPixelGrid(nil, caches, text, x, y, z, scale, maxWidth, fgColor, bgColor, justify, baseline, rootScale, instanced, is3D, face, lineHeight, letterSpacing, cam, center, false)
 }
 
+// TextGlyph is one glyph of laid out text: what to draw it with, and the
+// shader data that places it and picks it from its atlas.
+type TextGlyph struct {
+	Material *Material
+	Mesh     *Mesh
+	Model    matrix.Mat4
+	UVs      matrix.Vec4
+	FgColor  matrix.Color
+	BgColor  matrix.Color
+	PxRange  matrix.Vec2
+}
+
+// unclippedScissor lets a glyph draw anywhere, until its owner clips it.
+var unclippedScissor = matrix.Vec4{-matrix.FloatMax, -matrix.FloatMax, matrix.FloatMax, matrix.FloatMax}
+
+// NewShaderData returns new shader data that draws the glyph.
+func (g *TextGlyph) NewShaderData() *TextShaderData {
+	sd := &TextShaderData{ShaderDataBase: NewShaderDataBase()}
+	g.WriteShaderData(sd)
+	return sd
+}
+
+// WriteShaderData makes sd draw the glyph, unclipped. sd may be the shader
+// data of a drawing that is already rendering, which then draws this glyph
+// instead of its old one.
+func (g *TextGlyph) WriteShaderData(sd *TextShaderData) {
+	sd.UVs = g.UVs
+	sd.FgColor = g.FgColor
+	sd.BgColor = g.BgColor
+	sd.Scissor = unclippedScissor
+	sd.PxRange = g.PxRange
+	sd.SetModel(g.Model)
+}
+
 // AppendWrappedMeshesOnPixelGrid appends the glyph drawings for text to dst,
-// so a caller that re-renders text can reuse its drawing buffer. It uses the
-// same emergency breaks as MeasureWrappedString.
+// each with new shader data. It uses the same emergency breaks as
+// MeasureWrappedString.
 func (cache *FontCache) AppendWrappedMeshesOnPixelGrid(dst []Drawing, caches RenderCaches,
 	text string, x, y, z, scale, maxWidth float32, fgColor, bgColor matrix.Color,
 	justify FontJustify, baseline FontBaseline, rootScale matrix.Vec3, instanced,
 	is3D bool, face FontFace, lineHeight, letterSpacing float32, cam *cameras.Container, center *matrix.Vec2, breakWords bool) []Drawing {
+	cache.EachWrappedGlyph(caches, text, x, y, z, scale, maxWidth, fgColor, bgColor,
+		justify, baseline, rootScale, instanced, is3D, face, lineHeight, letterSpacing,
+		center, breakWords, func(g TextGlyph) {
+			dst = append(dst, Drawing{
+				Material:   g.Material,
+				Mesh:       g.Mesh,
+				ShaderData: g.NewShaderData(),
+				ViewCuller: cam,
+			})
+		})
+	return dst
+}
+
+// EachWrappedGlyph lays out text and calls glyph with each of its glyphs,
+// in order, so the caller decides what draws them: new drawings, or ones it
+// already has. It uses the same emergency breaks as MeasureWrappedString. A
+// cache without render caches (see initFont) has nothing to draw with and
+// calls glyph for none.
+//
+// With center, the window position of the text's center, and line-box text
+// drawn instanced in 2D, glyphs come from the face's strikes and snap to the
+// pixel grid relative to center.
+func (cache *FontCache) EachWrappedGlyph(caches RenderCaches,
+	text string, x, y, z, scale, maxWidth float32, fgColor, bgColor matrix.Color,
+	justify FontJustify, baseline FontBaseline, rootScale matrix.Vec3, instanced,
+	is3D bool, face FontFace, lineHeight, letterSpacing float32, center *matrix.Vec2,
+	breakWords bool, glyph func(TextGlyph)) {
 	defer tracing.NewRegion("FontCache.RenderMeshes").End()
+	if cache.renderCaches == nil {
+		return
+	}
 	fontFace := cache.requireFace(face)
 	es := rootScale
 	left := -es.X() * 0.5
@@ -471,13 +567,17 @@ func (cache *FontCache) AppendWrappedMeshesOnPixelGrid(dst []Drawing, caches Ren
 			material = cache.textOrthoMaterial
 		}
 	}
-	// Iterate through all characters
-	runes := []rune(text)
-	textLen := len(runes)
-	charLen := textLen
-	//size_t lenLeft = textLen;
+	// Every glyph samples the face's atlas or the strike's, so look their
+	// material instances up once.
+	atlasMaterial := material.CreateInstance([]*Texture{fontFace.texture})
+	var strikeMaterial *Material
+	if strike != nil {
+		strikeMaterial = material.CreateInstance([]*Texture{strike.texture})
+	}
+	g := TextGlyph{FgColor: fgColor, BgColor: bgColor}
+	textLen := len(text)
+	lineLen := textLen
 	current := 0
-	fontMeshes := dst
 	lineAdvance := fontFace.metrics.LineHeight * scale
 	if lineHeight > 0 {
 		lineAdvance = lineHeight
@@ -486,19 +586,13 @@ func (cache *FontCache) AppendWrappedMeshesOnPixelGrid(dst []Drawing, caches Ren
 	maxHeight := -lineAdvance
 	for current < textLen {
 		if maxWidth > 0 {
-			charLen = cache.charCountInWidth(fontFace, runes[current:], maxWidth, scale, letterSpacing, breakWords)
+			lineLen = cache.lineLength(fontFace, text[current:], maxWidth, scale, letterSpacing, breakWords)
 		}
+		line := text[current : current+lineLen]
+		first, _ := utf8.DecodeRuneInString(text[current:])
 		lineWidth := float32(0.0)
-		if charLen > 0 || unicode.IsSpace(runes[current]) {
-			for i, c := range runes[current : current+charLen] {
-				if c != '\n' {
-					ch := findBinChar(fontFace, c)
-					lineWidth += ch.advance * scale
-					if i < charLen-1 {
-						lineWidth += letterSpacing
-					}
-				}
-			}
+		if lineLen > 0 || unicode.IsSpace(first) {
+			lineWidth = cache.lineWidth(fontFace, line, scale, letterSpacing)
 		}
 		var xOffset, yOffset float32
 		switch justify {
@@ -529,9 +623,9 @@ func (cache *FontCache) AppendWrappedMeshesOnPixelGrid(dst []Drawing, caches Ren
 		yOffset -= fontFace.metrics.Descender * scale
 		yOffset *= inverseHeight
 		justifySpaceAdvance := float32(0)
-		if justify == FontJustifyJustify && current+charLen < textLen && maxWidth > lineWidth {
+		if justify == FontJustifyJustify && current+lineLen < textLen && maxWidth > lineWidth {
 			spaceCount := 0
-			for _, c := range runes[current : current+charLen] {
+			for _, c := range line {
 				if unicode.IsSpace(c) && c != '\n' {
 					spaceCount++
 				}
@@ -540,15 +634,16 @@ func (cache *FontCache) AppendWrappedMeshesOnPixelGrid(dst []Drawing, caches Ren
 				justifySpaceAdvance = (maxWidth - lineWidth) / float32(spaceCount)
 			}
 		}
-		if charLen > 0 || (unicode.IsSpace(runes[current]) && runes[current] != '\n') {
-			for i := current; i < current+charLen; i++ {
-				c := runes[i]
+		if lineLen > 0 || (unicode.IsSpace(first) && first != '\n') {
+			for start := 0; start < len(line); {
+				c, size := utf8.DecodeRuneInString(line[start:])
+				start += size
 				if c == '\n' {
 					continue
 				}
 				ch := findBinChar(fontFace, c)
 				var mask *strikeGlyph
-				glyphTexture := fontFace.texture
+				g.Material = atlasMaterial
 				snap := float32(0)
 				if strike != nil {
 					if phases, ok := strike.glyphs[c]; ok {
@@ -558,7 +653,7 @@ func (cache *FontCache) AppendWrappedMeshesOnPixelGrid(dst []Drawing, caches Ren
 						record := phases[int(quarters)&3]
 						mask = &record
 						ch.planeBounds = record.plane
-						glyphTexture = strike.texture
+						g.Material = strikeMaterial
 					}
 				}
 				xPos := cx + (ch.planeBounds[0] * scale * inverseWidth)
@@ -567,8 +662,7 @@ func (cache *FontCache) AppendWrappedMeshesOnPixelGrid(dst []Drawing, caches Ren
 				yPos += yOffset
 				w := ch.Width() * scale * inverseWidth
 				h := ch.Height() * scale * inverseHeight
-				pxRange := msdfAtlasPxRange()
-				var uvs matrix.Vec4
+				g.PxRange = msdfAtlasPxRange()
 				var clm *cachedLetterMesh = nil
 				if instanced {
 					clm = cache.cachedMeshLetter(fontFace, c, !is3D)
@@ -577,76 +671,41 @@ func (cache *FontCache) AppendWrappedMeshesOnPixelGrid(dst []Drawing, caches Ren
 						clm = cache.cachedMeshLetter(fontFace, c, !is3D)
 					}
 				}
-				var m *Mesh
-				model := matrix.Mat4Identity()
+				g.Model = matrix.Mat4Identity()
 				zPos := z
 				if slices.Contains(overlappingLetters, c) {
 					zPos -= 0.0001
 				}
 				if mask != nil {
-					model.Scale(matrix.Vec3{w, -h, 1})
+					g.Model.Scale(matrix.Vec3{w, -h, 1})
 					baselineY := (cy + yOffset) * es.Y()
 					// Coordinates increase upward in the camera and downward in the atlas.
 					baselineSnap := (center.Y() - baselineY) - matrix.Round(center.Y()-baselineY)
-					model.Translate(matrix.Vec3{xPos, yPos + h + baselineSnap*inverseHeight, zPos})
-					uvs = mask.uv
-					uvs[1] = 1 - uvs[1] - uvs[3]
-					m = clm.mesh
-					pxRange = matrix.Vec2{}
+					g.Model.Translate(matrix.Vec3{xPos, yPos + h + baselineSnap*inverseHeight, zPos})
+					g.UVs = mask.uv
+					g.UVs[1] = 1 - g.UVs[1] - g.UVs[3]
+					g.Mesh = clm.mesh
+					g.PxRange = matrix.Vec2{}
 				} else if clm == nil {
-					var verts [4]Vertex
-					verts[0].Position = matrix.NewVec3(xPos, yPos, zPos)
-					verts[0].Normal = matrix.NewVec3(0.0, 0.0, 1.0)
-					verts[0].UV0 = matrix.Vec2{0.0, 1.0}
-					verts[0].Color = matrix.ColorWhite()
-					verts[1].Position = matrix.NewVec3(xPos, yPos+h, zPos)
-					verts[1].Normal = matrix.NewVec3(0.0, 0.0, 1.0)
-					verts[1].UV0 = matrix.Vec2{0.0, 0.0}
-					verts[1].Color = matrix.ColorWhite()
-					verts[2].Position = matrix.NewVec3(xPos+w, yPos+h, zPos)
-					verts[2].Normal = matrix.NewVec3(0.0, 0.0, 1.0)
-					verts[2].UV0 = matrix.Vec2{1.0, 0.0}
-					verts[2].Color = matrix.ColorWhite()
-					verts[3].Position = matrix.NewVec3(xPos+w, yPos, zPos)
-					verts[3].Normal = matrix.NewVec3(0.0, 0.0, 1.0)
-					verts[3].UV0 = matrix.Vec2{1.0, 1.0}
-					verts[3].Color = matrix.ColorWhite()
-					indexes := [6]uint32{0, 1, 2, 0, 2, 3}
-					m = caches.MeshCache().Mesh(cache.nextInstanceKey(c), verts[:], indexes[:])
+					g.Mesh = cache.glyphQuad(caches, c, xPos, yPos, zPos, w, h)
 					uvx := ch.atlasBounds[0]
 					uvy := ch.atlasBounds[1]
 					uvw := ch.atlasBounds[2] - ch.atlasBounds[0]
 					uvh := ch.atlasBounds[3] - ch.atlasBounds[1]
-					uvs = matrix.NewVec4(
+					g.UVs = matrix.NewVec4(
 						uvx/float32(fontFace.width), uvy/float32(fontFace.height),
 						uvw/float32(fontFace.width), uvh/float32(fontFace.height))
 				} else {
 					// TODO:  Scale and place the mesh based on justify, baseline, etc.
-					model.MultiplyAssign(clm.transformation)
-					model.Scale(matrix.Vec3{scale * inverseWidth, scale * inverseHeight, 1.0})
-					model.Translate(matrix.NewVec3(xPos, (yPos + h), zPos))
-					uvs = clm.uvs
-					m = clm.mesh
+					g.Model.MultiplyAssign(clm.transformation)
+					g.Model.Scale(matrix.Vec3{scale * inverseWidth, scale * inverseHeight, 1.0})
+					g.Model.Translate(matrix.NewVec3(xPos, (yPos + h), zPos))
+					g.UVs = clm.uvs
+					g.Mesh = clm.mesh
 				}
-				shaderData := &TextShaderData{
-					ShaderDataBase: NewShaderDataBase(),
-					FgColor:        fgColor,
-					BgColor:        bgColor,
-					PxRange:        pxRange,
-					UVs:            uvs,
-					Scissor:        matrix.Vec4{-matrix.FloatMax, -matrix.FloatMax, matrix.FloatMax, matrix.FloatMax},
-				}
-				shaderData.SetModel(model)
-				drawing := Drawing{
-					Material:   material.CreateInstance([]*Texture{glyphTexture}),
-					Mesh:       m,
-					ShaderData: shaderData,
-					Transform:  nil,
-					ViewCuller: cam,
-				}
-				fontMeshes = append(fontMeshes, drawing)
+				glyph(g)
 				cx += ch.advance * scale * inverseWidth
-				if i < current+charLen-1 {
+				if start < len(line) {
 					cx += letterSpacing * inverseWidth
 				}
 				if justifySpaceAdvance > 0 && unicode.IsSpace(c) && c != '\n' {
@@ -656,10 +715,49 @@ func (cache *FontCache) AppendWrappedMeshesOnPixelGrid(dst []Drawing, caches Ren
 		}
 		cx = x
 		cy -= lineAdvanceNormalized
-		//lenLeft -= charLen;
-		current += charLen
+		current += lineLen
 	}
-	return fontMeshes
+}
+
+// lineWidth returns the width of one laid out line: the advance of every
+// glyph but newlines, with letterSpacing between them.
+func (cache *FontCache) lineWidth(font fontBin, line string, scale, letterSpacing float32) float32 {
+	width := float32(0)
+	for start := 0; start < len(line); {
+		c, size := utf8.DecodeRuneInString(line[start:])
+		start += size
+		if c != '\n' {
+			width += findBinChar(font, c).advance * scale
+			if start < len(line) {
+				width += letterSpacing
+			}
+		}
+	}
+	return width
+}
+
+// glyphQuad returns a new mesh for a glyph that isn't instanced: a quad with
+// its corner at x, y, z, w wide and h high.
+func (cache *FontCache) glyphQuad(caches RenderCaches, c rune, x, y, z, w, h float32) *Mesh {
+	var verts [4]Vertex
+	verts[0].Position = matrix.NewVec3(x, y, z)
+	verts[0].Normal = matrix.NewVec3(0.0, 0.0, 1.0)
+	verts[0].UV0 = matrix.Vec2{0.0, 1.0}
+	verts[0].Color = matrix.ColorWhite()
+	verts[1].Position = matrix.NewVec3(x, y+h, z)
+	verts[1].Normal = matrix.NewVec3(0.0, 0.0, 1.0)
+	verts[1].UV0 = matrix.Vec2{0.0, 0.0}
+	verts[1].Color = matrix.ColorWhite()
+	verts[2].Position = matrix.NewVec3(x+w, y+h, z)
+	verts[2].Normal = matrix.NewVec3(0.0, 0.0, 1.0)
+	verts[2].UV0 = matrix.Vec2{1.0, 0.0}
+	verts[2].Color = matrix.ColorWhite()
+	verts[3].Position = matrix.NewVec3(x+w, y, z)
+	verts[3].Normal = matrix.NewVec3(0.0, 0.0, 1.0)
+	verts[3].UV0 = matrix.Vec2{1.0, 1.0}
+	verts[3].Color = matrix.ColorWhite()
+	indexes := [6]uint32{0, 1, 2, 0, 2, 3}
+	return caches.MeshCache().Mesh(cache.nextInstanceKey(c), verts[:], indexes[:])
 }
 
 func (cache *FontCache) MeasureString(face FontFace, text string, scale float32) float32 {
@@ -667,16 +765,23 @@ func (cache *FontCache) MeasureString(face FontFace, text string, scale float32)
 }
 
 func (cache *FontCache) MeasureStringWithLetterSpacing(face FontFace, text string, scale, letterSpacing float32) float32 {
-	fontFace := cache.requireFace(face)
+	return cache.measureString(cache.requireFace(face), text, scale, letterSpacing)
+}
+
+// measureString returns the width of the widest line of text, with
+// letterSpacing after every glyph that another glyph follows on its line.
+func (cache *FontCache) measureString(font fontBin, text string, scale, letterSpacing float32) float32 {
 	x, maxX := float32(0.0), float32(0.0)
-	runes := []rune(text)
-	for i, r := range runes {
+	for start := 0; start < len(text); {
+		r, size := utf8.DecodeRuneInString(text[start:])
+		start += size
 		if r == '\n' {
 			x = 0.0
 		} else {
-			ch := findBinChar(fontFace, r)
+			ch := findBinChar(font, r)
 			x += ch.advance * scale
-			if i < len(runes)-1 && runes[i+1] != '\n' {
+			// A newline is one byte, which no other rune contains.
+			if start < len(text) && text[start] != '\n' {
 				x += letterSpacing
 			}
 			maxX = max(maxX, x)
@@ -701,12 +806,11 @@ func (cache *FontCache) MeasureWrappedString(face FontFace, text string, scale, 
 		maxHeight = lineHeight
 	}
 	var x, y float32 = 0.0, 0.0
-	clip := []rune(text)
-	for len(clip) > 0 {
-		count := klib.Clamp(cache.charCountInWidth(fontFace, clip, maxWidth, scale, letterSpacing, breakWords), 0, len(clip))
-		x = max(x, cache.MeasureStringWithLetterSpacing(face, string(clip[:count]), scale, letterSpacing))
+	for clip := text; len(clip) > 0; {
+		count := klib.Clamp(cache.lineLength(fontFace, clip, maxWidth, scale, letterSpacing, breakWords), 0, len(clip))
+		x = max(x, cache.measureString(fontFace, clip[:count], scale, letterSpacing))
 		y += maxHeight
-		clip = []rune(clip)[count:]
+		clip = clip[count:]
 	}
 	return matrix.NewVec2(x, y)
 }
@@ -725,27 +829,28 @@ func (cache *FontCache) StringRectsWithinWithLetterSpacing(face FontFace, text s
 	if lineHeight > 0 {
 		height = lineHeight
 	}
-	runes := []rune(text)
-	for current < len(runes) {
-		offset := current
-		count := len(runes[current:])
+	for current < len(text) {
+		count := len(text) - current
 		if maxWidth > 0 {
-			count = cache.charCountInWidth(fontFace, runes[current:], maxWidth, scale, letterSpacing, false)
+			count = cache.lineLength(fontFace, text[current:], maxWidth, scale, letterSpacing, false)
 		}
+		line := text[current : current+count]
+		current += count
 		x = 0.0
-		for i, r := range runes[offset : offset+count] {
+		for start := 0; start < len(line); {
+			r, size := utf8.DecodeRuneInString(line[start:])
+			start += size
 			w := float32(0)
 			if r != '\n' {
 				ch := findBinChar(fontFace, r)
 				w = ch.advance * scale
 			}
 			rects = append(rects, matrix.NewVec4(x, y, w, height))
-			current++
 			if r == '\n' {
 				continue
 			}
 			x += w
-			if i < count-1 {
+			if start < len(line) {
 				x += letterSpacing
 			}
 		}
@@ -758,11 +863,8 @@ func (cache *FontCache) LineCountWithin(face FontFace, text string, scale, maxWi
 	defer tracing.NewRegion("FontCache.LineCountWithin").End()
 	fontFace := cache.requireFace(face)
 	lines := 0
-	runes := []rune(text)
-	textLen := len(runes)
-	current := 0
-	for current < textLen {
-		current += cache.charCountInWidth(fontFace, runes[current:], maxWidth, scale, 0, false)
+	for current := 0; current < len(text); {
+		current += cache.lineLength(fontFace, text[current:], maxWidth, scale, 0, false)
 		lines++
 	}
 	return max(1, lines)
@@ -929,11 +1031,24 @@ func (cache *FontCache) ShapeStaticText(face FontFace, text string) string {
 }
 
 // CSSFace selects optional browser-layout metrics without changing the atlas
-// used by programmatic text or world-space labels.
+// used by programmatic text or world-space labels. Like HasFace, it decides
+// once per face, so layout can call it on every pass.
 func (cache *FontCache) CSSFace(face FontFace) FontFace {
-	variant := FontFace(string(face) + ".css")
-	if cache.HasFace(variant) {
-		return variant
+	cache.FaceMutex.RLock()
+	css, ok := cache.cssFaces[face]
+	cache.FaceMutex.RUnlock()
+	if ok {
+		return css
 	}
-	return face
+	css = face
+	if variant := FontFace(string(face) + ".css"); cache.HasFace(variant) {
+		css = variant
+	}
+	cache.FaceMutex.Lock()
+	if cache.cssFaces == nil {
+		cache.cssFaces = make(map[FontFace]FontFace)
+	}
+	cache.cssFaces[face] = css
+	cache.FaceMutex.Unlock()
+	return css
 }

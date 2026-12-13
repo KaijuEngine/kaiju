@@ -147,6 +147,7 @@ func (img *Image) SetFrame(index int) {
 	if data.spriteSheet.IsValid() {
 		clip := data.spriteSheet.FirstClip()
 		img.shaderData.UVs = clip.Frames[data.currentFrame].UVs(img.textureSize)
+		img.Base().paintChanged()
 	} else {
 		img.SetTexture(data.flipBook[data.currentFrame])
 	}
