@@ -211,8 +211,7 @@ func (w *SettingsWorkspace) applyCapturedShortcut(state shortcutCaptureState, ch
 		Enabled:   true,
 		Chord:     chord,
 	}
-	defaults := w.editor.Actions().DefaultBindings()
-	active := editor_action.EffectiveBindings(defaults, w.editorSettings.ActionBindings)
+	active := w.editor.Actions().ActiveBindings(w.editorSettings.ActionBindings)
 	conflicts := editor_action.BindingConflicts(active, candidate, w.actionLabels())
 	if len(conflicts) == 0 {
 		w.applyShortcutReplacement(state.Action, state.Workspace, replacements, nil)

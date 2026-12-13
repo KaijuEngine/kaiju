@@ -1,17 +1,68 @@
 # Editor Plugins
 
-The Kaiju editor can be extended with **editor plugins** – small Go packages that are compiled together with the editor and can add new UI, tools, or modify the editor behaviour.
+**Lua extensions** add parameterized tools that load while the editor is running. **Native Go plugins** can access editor internals and register custom workspaces. Installing a native plugin rebuilds and restarts the editor.
+
+## Try a Lua extension
+
+1. Open **Settings → Plugins → Open folder**. Copy the entire [stairs example](../examples/extensions/stairs/main.lua) directory, including [plugin.json](../examples/extensions/stairs/plugin.json), into that folder. Each extension lives in its own subdirectory.
+2. With the Scripting workspace enabled, tap **Space** outside a text field and search for **Create Stairs**. Choose **Lua / Create Stairs**.
+3. Adjust the fields, then choose **Preview** to review the proposed changes. Choose **Accept** or **Discard**. **Run** applies the edits immediately. A single undo reverts the stage edits.
+4. Edit the Lua file and save it. The editor checks for changes once a second. If the new definition fails validation, the previous working version remains available and Settings shows the error.
+
+Tools are installed for all projects. **Enabled** takes effect without a rebuild. Disabling creates a local `.disabled` marker and removes the tool from the palette and automation help. Re-enabling restores the tool. Remove its directory to uninstall. Keep local preference markers out of source control.
+
+### Install from GitHub
+
+In **Settings → Plugins → Lua extensions**, paste a public repository URL and choose **Install Lua**. Optionally append `@tag`, `@branch` or `@commit`. The installer resolves the revision once, fetches the root manifest and its Lua file from the same commit, validates them and stores the repository and commit locally. It never builds the repository. Duplicate IDs are rejected. To change an installed revision, back up local edits and remove the old directory first.
+
+### Write your own
+
+Put these two files in a new folder or at the root of a GitHub repository. Both files have a 64 KiB limit. Choose a unique lowercase dotted ID. Each segment starts with a letter and may contain letters, digits, underscores and hyphens. The maximum length is 96 characters.
+
+`plugin.json`
+
+```json
+{
+  "type": "lua",
+  "apiVersion": 1,
+  "id": "org.example.row",
+  "name": "Block Row",
+  "version": "1.0.0",
+  "entry": "main.lua"
+}
+```
+
+`main.lua`
+
+```lua
+return kaiju.editor.tool{
+    name = "Build Row",
+    parameters = {count = {type = "int", min = 1, max = 50, default = 4}},
+    execute = function(p)
+        local stage = kaiju.stage.current()
+        for i = 1, p.count do
+            stage:create("cube", {position = vec3(i, 0, 0)})
+        end
+        return p.count
+    end
+}
+```
+
+Define exactly one tool. Keep all editor operations inside `execute`. Each invocation uses a fresh, bounded Lua VM and may query state, edit the stage reversibly and work with temporary drafts. Tools cannot save, launch programs or dispatch editor commands. The editor generates fields for `int`, `float`, `bool`, `string` and `material` (asset ID). Use **Edit Lua** to edit the invocation. Change the definition in the extension folder.
+
+The Scripting workspace and clients attached to the editor through MCP share these tools. Search help for `tools.org.example.row` and execute `return kaiju.editor.run_tool("org.example.row.Build Row", {count=6})`. The tool key combines the extension ID and the local tool name. Standalone sessions do not load editor installations. See [automation](../engine/automation.md#register-a-reusable-tool) for temporary tools.
 
 ---
 
-## Plugin folder layout
+## Native Go plugin folder layout
 
-Each plugin lives in its own folder under the **plugins** directory (the location is resolved by `editor_plugin.PluginsFolder`). A valid plugin folder must contain two files:
+Each local native plugin lives in its own folder under the **plugins** directory (resolved by `editor_plugin.PluginsFolder`). Include the following files.
 
 * `plugin.json` – a JSON configuration describing the plugin.
-* `plugin.go` – the Go entry‑point that implements the `editor_plugin.Plugin` interface.
+* `plugin.go` – the Go entry point that implements the `editor_plugin.EditorPlugin` interface.
+* `go.mod` – the module declaration. Add this file after running **Create Plugin Project**.
 
-The folder may contain additional source files, assets, etc., but the two files above are required for the editor to recognise the plugin.
+The remaining sections describe native Go plugins.
 
 ---
 
@@ -24,7 +75,7 @@ The folder may contain additional source files, assets, etc., but the two files 
 	"Description": "A short description of what the plugin does",
 	"Version": 0.001,
 	"Author": "Your Name",
-	"Website": "https://github.com/your/repo",
+	"Website": "https://github.com/your/repo"
 }
 ```
 
@@ -51,8 +102,8 @@ import (
 	"kaijuengine.com/editor/editor_plugin"
 )
 
-// A unique key for the plugin – you can use a URL or any string that will not clash with other plugins.
-const pluginKey = "https://github.com/KaijuEngine/kaiju"
+// Match the module line in go.mod.
+const pluginKey = "github.com/example/my-plugin"
 
 type Plugin struct {}
 
@@ -67,7 +118,7 @@ func (p *Plugin) Launch(ed editor_plugin.EditorInterface) error {
 ### Required parts
 
 1. **Package name** – replace `rename_me` with the `PackageName` from `plugin.json`.
-2. **`pluginKey`** – must be unique. A URL is a common choice but any string works.
+2. **`pluginKey`** – use the exact module path declared in `go.mod` so startup validation recognizes it.
 3. **`init` function** – registers the plugin with the editor via `editor.RegisterPlugin`.
 4. **`Launch` method** – receives an `EditorInterface` that gives access to the host, settings, events, project, history, etc. Implement your plugin logic here.
 
@@ -152,7 +203,7 @@ Corresponding `plugin.json`:
 	"Description": "Prints a greeting when the editor starts.",
 	"Version": 0.001,
 	"Author": "Your Name",
-	"Website": "",
+	"Website": ""
 }
 ```
 

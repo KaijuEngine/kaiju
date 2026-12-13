@@ -11,7 +11,7 @@ Kaiju is a traditionally designed and coded, 2D/3D game engine written in Go (Go
 - 🎶 Music, SFX, and 3D sound sources
 - 🔣 UI - Custom built system with optional HTML/CSS markup
 - 🪄 Live shader updates on GLSL changes
-- 🔌 Editor plugins support (via Go)
+- 🔌 [Hot-reloadable Lua extensions and native Go plugins](docs/editor/plugins.md)
 - 🚚 Faster builds than other game engines
 - 🔥 Better performance than other game engines
 - ⚠️🚧🏗️👷‍♂️ Work in progress, under heavy development

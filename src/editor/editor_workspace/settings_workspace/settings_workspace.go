@@ -60,7 +60,9 @@ type SettingsWorkspace struct {
 	projectSettings     *project.Settings
 	geometryOnOpen      vg.Settings
 	plugins             []editor_plugin.PluginInfo
-	pluginInitStates    []bool
+	extensions          []editor_plugin.LuaExtension
+	luaInstallStatus    string
+	pluginInitStates    map[string]bool
 	reloadRequested     bool
 	recompiling         bool
 	downloadingPlugin   bool
@@ -81,6 +83,9 @@ type workspaceRowData struct {
 type settingsWorkspaceData struct {
 	Editor, Project inspectorPage
 	Plugins         []editor_plugin.PluginInfo
+	Extensions      []editor_plugin.LuaExtension
+	ExtensionError  string
+	InstallStatus   string
 	Workspaces      []workspaceRowData
 	Shortcuts       []shortcutSectionData
 }
@@ -331,8 +336,11 @@ func (w *SettingsWorkspace) recompileEditor(*document.Element) {
 	}
 	pluginsChanged := len(w.plugins) != len(w.pluginInitStates)
 	if !pluginsChanged {
-		for i := 0; i < len(w.plugins) && i < len(w.pluginInitStates) && !pluginsChanged; i++ {
-			pluginsChanged = w.pluginInitStates[i] != w.plugins[i].Config.Enabled
+		for _, p := range w.plugins {
+			if enabled, ok := w.pluginInitStates[p.Path]; !ok || enabled != p.Config.Enabled {
+				pluginsChanged = true
+				break
+			}
 		}
 	}
 	if !pluginsChanged {
@@ -424,11 +432,6 @@ func (w *SettingsWorkspace) addPluginFromGit(e *document.Element) {
 
 	// Refresh the plugins list and recompile immediately
 	w.plugins = editor_plugin.AvailablePlugins()
-	w.pluginInitStates = make([]bool, len(w.plugins))
-	for i := range w.plugins {
-		w.pluginInitStates[i] = w.plugins[i].Config.Enabled
-	}
-
 	w.recompiling = true
 	if err := r.RecompileWithPlugins(w.plugins, func(err error) {
 		w.recompiling = false
@@ -459,16 +462,26 @@ func (w *SettingsWorkspace) addPluginFromGit(e *document.Element) {
 func (w *SettingsWorkspace) uiData() settingsWorkspaceData {
 	defer tracing.NewRegion("SettingsWorkspace.uiData").End()
 	w.plugins = editor_plugin.AvailablePlugins()
-	w.pluginInitStates = make([]bool, len(w.plugins))
-	for i := range w.plugins {
-		w.pluginInitStates[i] = w.plugins[i].Config.Enabled
+	// Refreshing Lua extensions must not discard pending native plugin changes.
+	if w.pluginInitStates == nil {
+		w.pluginInitStates = make(map[string]bool, len(w.plugins))
+		for _, p := range w.plugins {
+			w.pluginInitStates[p.Path] = p.Config.Enabled
+		}
+	}
+	var problem string
+	if controller, ok := w.editor.(extensionController); ok {
+		w.extensions, problem = controller.LuaExtensions()
 	}
 	return settingsWorkspaceData{
-		Editor:     inspectorPage{"editor", editorGroups(w.editorSettings)},
-		Project:    inspectorPage{"project", projectGroups(w.projectSettings)},
-		Plugins:    w.plugins,
-		Workspaces: w.buildWorkspaceRows(),
-		Shortcuts:  w.buildShortcutSections(),
+		Editor:         inspectorPage{"editor", editorGroups(w.editorSettings)},
+		Project:        inspectorPage{"project", projectGroups(w.projectSettings)},
+		Plugins:        w.plugins,
+		Extensions:     w.extensions,
+		ExtensionError: problem,
+		InstallStatus:  w.luaInstallStatus,
+		Workspaces:     w.buildWorkspaceRows(),
+		Shortcuts:      w.buildShortcutSections(),
 	}
 }
 
@@ -514,6 +527,8 @@ func (w *SettingsWorkspace) funcMap() map[string]func(*document.Element) {
 		"valueChanged":           w.valueChanged,
 		"openPluginWebsite":      w.openPluginWebsite,
 		"togglePlugin":           w.togglePlugin,
+		"toggleExtension":        w.toggleExtension,
+		"installLua":             w.installLua,
 		"clickOpenPlugins":       w.clickOpenPlugins,
 		"recompileEditor":        w.recompileEditor,
 		"addPluginFromGit":       w.addPluginFromGit,

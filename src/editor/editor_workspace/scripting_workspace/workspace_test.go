@@ -23,6 +23,29 @@ func TestHistory(t *testing.T) {
 	}
 }
 
+func TestToolFieldValue(t *testing.T) {
+	for _, c := range []struct {
+		kind, input string
+		want        any
+	}{
+		{"int", " 017 ", int64(17)},
+		{"int", "1.5", nil},
+		{"int", "123456789012345678901234567890", nil},
+		{"int", "3) end", nil},
+		{"float", "-3e-2", -0.03},
+		{"float", "NaN", nil},
+		{"float", "-Inf", nil},
+		{"float", "", nil},
+		{"string", " quoted \"\n ", " quoted \"\n "},
+		{"material", "mat-123", "mat-123"},
+	} {
+		got, err := fieldValue(c.kind, c.input)
+		if got != c.want || (err != nil) != (c.want == nil) {
+			t.Errorf("%s %q: got %v, %v, want %v", c.kind, c.input, got, err, c.want)
+		}
+	}
+}
+
 func TestRecordSuccessfulSpawn(t *testing.T) {
 	var manager editor_stage_manager.StageManager
 	var history memento.History

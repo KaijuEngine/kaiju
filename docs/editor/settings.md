@@ -79,11 +79,11 @@ Enable optional workspaces and use the arrows to reorder the workspace tabs. Req
 Search for an action or key combination. Click a binding to replace it, **+** to add another, or **×** to clear the action’s shortcuts. Use **Reset**, **Export**, and **Import** to manage your shortcut profile.
 
 ## Plugin Settings
-The Plugin Settings section allows you to manage editor plugins.
+The Plugin Settings section manages [Lua extensions and native Go plugins](plugins.md). Use **Install Lua** for a public GitHub extension repository or **Open folder** to add a local tool. Lua tools reload automatically. Their enabled state persists across sessions.
 
 ### Managing Plugins
 - **Open folder** opens the plugins directory in your file browser.
-- **Recompile Editor**: Button to recompile the editor with current plugin settings (only needed when plugin enable/disable state changes).
+- **Recompile Editor** applies changes to native Go plugins.
 
 ### Plugin List
 Each available plugin is displayed with:
@@ -96,10 +96,10 @@ Each available plugin is displayed with:
 - **Enabled**: Checkbox to enable or disable the plugin.
 
 ## Saving Changes
-Settings are automatically saved when you close the Settings Workspace. For plugin changes that require recompilation, use the "Recompile Editor" button after toggling plugin states.
+Lua tools appear in the command palette once loaded. For native Go plugins, use **Recompile Editor** after toggling plugin states.
 
 ## Technical Notes
 - Editor settings are stored in a JSON file in the user's application data directory.
 - Project settings are stored in the project's config file.
 - Some settings have automatic detection (e.g., Android NDK and Java Home paths).
-- Plugin changes require editor recompilation to take effect.
+- Native Go plugin changes require editor recompilation to take effect.

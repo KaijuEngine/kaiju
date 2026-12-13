@@ -1,0 +1,10 @@
+{
+    "type": "lua",
+    "apiVersion": 1,
+    "id": "org.kaiju.stairs",
+    "name": "Stair Generator",
+    "version": "1.0.0",
+    "description": "Create a straight flight of steps from blocks.",
+    "author": "Kaiju Engine",
+    "entry": "main.lua"
+}

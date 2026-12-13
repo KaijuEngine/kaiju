@@ -76,7 +76,7 @@ func (ed *Editor) processActionKeyBindings(kb *hid.Keyboard) bool {
 }
 
 func (ed *Editor) actionBindings() []editor_action.ActionBinding {
-	return editor_action.EffectiveBindings(ed.Actions().DefaultBindings(), ed.settings.ActionBindings)
+	return ed.Actions().ActiveBindings(ed.settings.ActionBindings)
 }
 
 func actionBindingMatches(kb *hid.Keyboard, chord editor_action.KeyChord) bool {

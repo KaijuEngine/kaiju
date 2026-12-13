@@ -84,6 +84,7 @@ type Editor struct {
 	contentPreviewer content_previews.ContentPreviewer
 	updateId         engine.UpdateId
 	mcpServer        *editorMCP
+	extensions       luaExtensionManager
 	actions          *editor_action.Service
 	blurred          int
 	actionPaletteKey struct {
@@ -266,6 +267,7 @@ func (ed *Editor) postProjectLoad(onComplete func()) {
 			ed.reconcileWorkspaces()
 			ed.initializeWorkspaces()
 			ed.rebuildMenuBarTabs()
+			ed.watchLuaExtensions()
 			ed.connectFileDropRouter()
 			if id := ed.firstSelectableWorkspaceID(); id != WorkspaceStateNone {
 				ed.setWorkspaceState(id)

@@ -3,9 +3,13 @@
 package editor
 
 import (
+	"context"
+
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/editor/editor_embedded_content"
+	"kaijuengine.com/editor/editor_plugin"
 	"kaijuengine.com/editor/editor_workspace"
+	"kaijuengine.com/editor/editor_workspace/scripting_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/editor/editor_workspace/ui_workspace"
 	"kaijuengine.com/engine"
@@ -14,6 +18,33 @@ import (
 // IntegrationAutomation opens the Stage and UI workspaces against a temporary
 // project. It never loads the user's settings, plugins, or recent projects.
 func IntegrationAutomation(host *engine.Host, root string) (mcp.Handler, func(), error) {
+	ed, cleanup, err := integrationEditor(host, root)
+	if err != nil {
+		return nil, nil, err
+	}
+	return ed.automationSession().Handler(), cleanup, nil
+}
+
+// IntegrationToolEditor loads a single in-memory extension in a private editor.
+func IntegrationToolEditor(host *engine.Host, root string, ext editor_plugin.LuaExtension) (*Editor, func(), error) {
+	ed, cleanup, err := integrationEditor(host, root)
+	if err != nil {
+		return nil, nil, err
+	}
+	ed.logging.Initialize(host, host.LogStream)
+	ed.earlyLoadUI()
+	sw := &scripting_workspace.Workspace{}
+	if err := sw.Initialize(ed); err != nil {
+		return nil, nil, err
+	}
+	ed.activeWorkspaces[sw.ID()] = sw
+	ed.workspaceOrder = []string{stage_workspace.ID, sw.ID()}
+	ed.rebuildMenuBarTabs()
+	ed.applyExtensions(prepareExtensions(context.Background(), extensionScan{}, []editor_plugin.LuaExtension{ext}, nil))
+	return ed, func() { cleanup(); sw.Shutdown() }, nil
+}
+
+func integrationEditor(host *engine.Host, root string) (*Editor, func(), error) {
 	ed := &Editor{host: host}
 	if err := ed.project.Open(root); err != nil {
 		return nil, nil, err
@@ -45,7 +76,7 @@ func IntegrationAutomation(host *engine.Host, root string) (mcp.Handler, func(),
 	}
 	w.Open()
 	host.Updater.AddUpdate(func(dt float64) { ed.currentWorkspace.Update(dt) })
-	return ed.automationSession().Handler(), func() {
+	return ed, func() {
 		ed.currentWorkspace.Close()
 		uw.Shutdown()
 		w.Shutdown()

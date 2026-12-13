@@ -1,0 +1,188 @@
+package editor
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"maps"
+	"slices"
+	"time"
+
+	"kaijuengine.com/automation/session"
+	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/editor/editor_plugin"
+	"kaijuengine.com/editor/editor_workspace/scripting_workspace"
+)
+
+type luaExtensionManager struct {
+	refresh chan struct{}
+	active  map[string]*session.PreparedExtension
+	entries []editor_plugin.LuaExtension
+	problem string
+}
+
+type extensionCandidate struct {
+	extension editor_plugin.LuaExtension
+	prepared  *session.PreparedExtension
+	problem   string
+}
+
+type extensionScan struct {
+	candidates map[string]extensionCandidate
+	problem    string
+}
+
+// ReloadLuaExtensions wakes the worker after an install or toggle. Local
+// source edits are discovered even when the Settings workspace is closed.
+func (ed *Editor) ReloadLuaExtensions() {
+	select {
+	case ed.extensions.refresh <- struct{}{}:
+	default:
+	}
+}
+
+func (ed *Editor) LuaExtensions() ([]editor_plugin.LuaExtension, string) {
+	return slices.Clone(ed.extensions.entries), ed.extensions.problem
+}
+
+func (ed *Editor) watchLuaExtensions() {
+	if ed.extensions.refresh != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ed.host.OnClose.Add(cancel)
+	refresh := make(chan struct{}, 1)
+	ed.extensions.refresh = refresh
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		var previous extensionScan
+		var entries []editor_plugin.LuaExtension
+		var err error
+		for {
+			entries, err = editor_plugin.LuaExtensions(entries)
+			next := prepareExtensions(ctx, previous, entries, err)
+			if ctx.Err() != nil {
+				return
+			}
+			if previous.problem != next.problem || !maps.Equal(previous.candidates, next.candidates) {
+				// Frame callbacks can run out of order. Publish only one scan
+				// at a time, including while the editor is waiting for input.
+				applied := make(chan struct{})
+				ed.host.RunOnMainThread(func() {
+					defer close(applied)
+					if ctx.Err() == nil {
+						ed.applyExtensions(next)
+					}
+				})
+				select {
+				case <-ctx.Done():
+					return
+				case <-applied:
+				}
+				previous = next
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			case <-refresh:
+			}
+		}
+	}()
+}
+
+// Prepare only changed definitions off the UI thread. Cache failures too,
+// so a broken file doesn't start a VM on every poll. Published scans are immutable.
+func prepareExtensions(ctx context.Context, previous extensionScan, entries []editor_plugin.LuaExtension, scanErr error) extensionScan {
+	next := extensionScan{candidates: make(map[string]extensionCandidate)}
+	for _, ext := range entries {
+		if ctx.Err() != nil {
+			break
+		}
+		old := previous.candidates[ext.ID]
+		c := extensionCandidate{extension: ext}
+		if ext.Enabled {
+			if ext == old.extension {
+				c = old
+			} else {
+				p, err := session.PrepareExtension(ctx, ext.ID, ext.Source)
+				if err != nil {
+					c.problem = err.Error()
+					if old.extension.Path == ext.Path {
+						c.prepared = old.prepared
+					}
+				} else {
+					c.prepared = p
+				}
+			}
+		}
+		next.candidates[ext.ID] = c
+	}
+	if scanErr != nil {
+		next.problem = scanErr.Error()
+	}
+	return next
+}
+
+func extensionCommand(id string) editor_action.ActionID {
+	return editor_action.ActionID("lua.extension." + id)
+}
+
+// Only the main thread changes editor registrations. A plugin owns exactly
+// one stable command ID, independent of its user-facing Lua tool name.
+func (ed *Editor) applyExtensions(scan extensionScan) {
+	m := &ed.extensions
+	if m.active == nil {
+		m.active = make(map[string]*session.PreparedExtension)
+	}
+	for id := range m.active {
+		if scan.candidates[id].prepared == nil {
+			ed.mcpServer.tools.RemoveExtension(id)
+			ed.Actions().Unregister(extensionCommand(id))
+			delete(m.active, id)
+		}
+	}
+	m.entries = nil
+	m.problem = scan.problem
+	for _, id := range slices.Sorted(maps.Keys(scan.candidates)) {
+		c := scan.candidates[id]
+		m.entries = append(m.entries, c.extension)
+		if c.problem != "" {
+			msg := fmt.Sprintf("%s: %s", id, c.problem)
+			if c.prepared != nil {
+				msg += " (keeping previous version)"
+			}
+			m.report(msg)
+		}
+		if c.prepared == nil || c.prepared == m.active[id] {
+			continue
+		}
+		info := c.prepared.Info()
+		if m.active[id] != nil {
+			ed.Actions().Unregister(extensionCommand(id))
+		}
+		if err := ed.addToolCommand(extensionCommand(id), info.Name, info.Label, id); err != nil {
+			m.report(err.Error())
+			continue
+		}
+		ed.mcpServer.tools.InstallExtension(c.prepared)
+		m.active[id] = c.prepared
+	}
+	if m.problem != "" {
+		slog.Warn("Lua extension reload", "error", m.problem)
+	}
+	if w, ok := ed.activeWorkspaces[scripting_workspace.ID].(*scripting_workspace.Workspace); ok {
+		w.RefreshToolForm()
+	}
+	if settings, ok := ed.activeWorkspaces["settings"].(interface{ RequestReload() }); ok {
+		settings.RequestReload()
+	}
+}
+
+func (m *luaExtensionManager) report(problem string) {
+	if m.problem != "" {
+		m.problem += "\n"
+	}
+	m.problem += problem
+}

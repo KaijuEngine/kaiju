@@ -169,7 +169,8 @@
 		.pluginEntry { padding: 14px; }
 		.pluginName { font-weight: 600; font-size: 15px; }
 		.pluginWebsite { color: #E7B4A5; cursor: pointer; }
-		.content #gitPluginUrl { width: calc(100% - 110px); }
+		.content #gitPluginUrl, .content #luaPluginUrl { width: calc(100% - 110px); }
+		.extensionError { color: #FFAE9D; width: 100%; margin-bottom: 12px; }
 		.content .addPlugin { background-color: #B44733; border-color: #C75D48; width: 104px; }
 		@media (max-width: 950px) {
 			.sidebar { width: 204px; padding: 18px 12px; }
@@ -280,11 +281,35 @@
 					</div>
 					<div class="page" id="pluginSettingsBox">
 						<div class="toolbar">
-							<div class="toolbarText">Manage plugins</div>
+							<div class="toolbarText">Lua extensions</div>
 							<button onclick="clickOpenPlugins">Open folder</button>
+						</div>
+						<div class="listRow" data-search="Plugins Lua extensions GitHub install repository URL">
+							<div class="listName">
+								<div class="toolbar">
+									<input id="luaPluginUrl" type="text" placeholder="https://github.com/author/extension" />
+									<button class="addPlugin" onclick="installLua">Install Lua</button>
+								</div>
+								<div id="luaInstallStatus" class="hint">{{if .InstallStatus}}{{.InstallStatus}}{{else}}Install from a public GitHub repository. Open tools in the command palette and preview changes before applying them.{{end}}</div>
+							</div>
+						</div>
+						{{if .ExtensionError}}<div class="extensionError">{{.ExtensionError}}</div>{{end}}
+						{{range $i, $p := .Extensions}}
+						<div class="listRow pluginEntry" data-search="Plugins Lua extensions {{$p.ID}} {{$p.Name}} {{$p.Author}} {{$p.Description}}">
+							<div class="listName">
+								<div class="pluginName">{{$p.Name}}</div>
+								{{if $p.Description}}<div>{{$p.Description}}</div>{{end}}
+								<div class="muted">{{$p.ID}} · {{$p.Version}}{{if $p.Author}} · {{$p.Author}}{{end}}</div>
+							</div>
+							<input id="luaExtension{{$i}}" type="checkbox" data-idx="{{$i}}" {{if $p.Enabled}}checked{{end}} onchange="toggleExtension" />
+							<label for="luaExtension{{$i}}" class="state">Enabled</label>
+						</div>
+						{{end}}
+						<div class="toolbar">
+							<div class="toolbarText">Native Go plugins</div>
 							<button onclick="recompileEditor">Recompile editor</button>
 						</div>
-						<div class="hint">Recompile the editor after enabling or disabling a plugin.</div>
+						<div class="hint">Native plugins run with full editor access. Recompile after changing which native plugins are enabled.</div>
 						{{range $i, $p := .Plugins}}
 						<div class="listRow pluginEntry" data-search="Plugins {{$p.Config.Name}} {{$p.Config.Author}} {{$p.Config.Description}}">
 							<div class="listName">
@@ -299,12 +324,12 @@
 						{{end}}
 						<div class="listRow" data-search="Plugins Add from Git repository URL">
 							<div class="listName">
-								<div class="subheading">Add from Git</div>
+								<div class="subheading">Add a native Go plugin from Git</div>
 								<div class="toolbar">
 									<input id="gitPluginUrl" type="text" placeholder="Public repository URL" />
 									<button class="addPlugin" onclick="addPluginFromGit">Add plugin</button>
 								</div>
-								<div id="pluginDownloadStatus" class="hint">The plugin will be added to go.mod during recompilation.</div>
+								<div id="pluginDownloadStatus" class="hint">Adding a native plugin rebuilds and restarts the editor.</div>
 							</div>
 						</div>
 					</div>

@@ -20,6 +20,25 @@ type BindingConflict struct {
 	Label   string
 }
 
+// ActiveBindings keeps preferences for unloaded commands dormant until the
+// owning extension is enabled again.
+func (s *Service) ActiveBindings(user []ActionBinding) []ActionBinding {
+	active := EffectiveBindings(s.DefaultBindings(), user)
+	if len(user) == 0 {
+		return active
+	}
+	r := s.Registry()
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := active[:0]
+	for _, binding := range active {
+		if _, ok := r.actions[binding.Action]; ok {
+			out = append(out, binding)
+		}
+	}
+	return out
+}
+
 func EffectiveBindings(defaults, user []ActionBinding) []ActionBinding {
 	defaultGroups := map[string][]ActionBinding{}
 	defaultOrder := make([]string, 0)
