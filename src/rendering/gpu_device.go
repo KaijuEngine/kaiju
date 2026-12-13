@@ -383,6 +383,9 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	viewCamera := renderViewCameraForGlobals(view, camera)
 	viewLights := state.lights.capture(viewCamera, lights)
 	ubo := globalShaderDataForCamera(viewCamera, uiCamera, viewLights, runtime, screenSize)
+	if view.hasSky() {
+		ubo.setSky(view.Options.Sky)
+	}
 	frame := g.Painter.currentFrame
 	// Host-coherent memory remains mapped for the slot's lifetime. The
 	// frame fence has completed before this write.

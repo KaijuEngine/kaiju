@@ -20,9 +20,9 @@ import (
 	"kaijuengine.com/matrix"
 )
 
-// These Photoshop TIFFs mark the fourth sample as unspecified. Only when
-// Blender explicitly links this image's Alpha socket, interpret that sample
-// as straight alpha in the decoder's private copy. Leave source bytes intact.
+// These Photoshop TIFFs mark the fourth sample as unspecified. Decode it as
+// straight alpha in a private copy to preserve the RGB samples. Only use that
+// alpha when Blender explicitly links it to opacity.
 func CutoutTIFF(path string) (*image.NRGBA, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -60,22 +60,31 @@ func CutoutTIFF(path string) (*image.NRGBA, error) {
 }
 
 type SurfaceTexture struct {
-	key             string
-	path, secondary string
-	slot, limit     int
-	masked          bool
-	strength        matrix.Float
+	key              string
+	path, secondary  string
+	slot, limit      int
+	masked           bool
+	strength         matrix.Float
+	transmission     string
+	transmissionSRGB bool
+	weight           byte
 }
 
 func (t SurfaceTexture) Key() string { return t.key }
 
 // Textures resolves the base color, tangent normals and packed ORM slots.
+// For thin leaves, ORM alpha carries linear transmission weight.
 // Include the complete recipe in the key: one albedo may serve several masks.
 func (s Surface) Textures(root, output string, limit int) ([3]SurfaceTexture, error) {
 	slots := [3]SurfaceTexture{
 		{path: s.BaseColor, secondary: s.Opacity, masked: s.Masked},
 		{path: s.Normal, strength: s.NormalStrength},
-		{path: s.Roughness, secondary: s.Metallic},
+		{path: s.Roughness, secondary: s.Metallic, weight: 255},
+	}
+	if s.Masked {
+		slots[2].transmission = s.Transmission
+		slots[2].transmissionSRGB = s.TransmissionSRGB
+		slots[2].weight = byte(s.TransmissionWeight*255 + .5)
 	}
 	if limit < 1 || limit > 16384 {
 		return slots, fmt.Errorf("invalid texture size %d", limit)
@@ -85,7 +94,15 @@ func (s Surface) Textures(root, output string, limit int) ([3]SurfaceTexture, er
 		t.slot, t.limit = i, limit
 		h := sha256.New()
 		fmt.Fprintf(h, "jungle-v1 %d %d %t %g", i, limit, t.masked, t.strength)
-		for _, p := range []*string{&t.path, &t.secondary} {
+		if i == 1 && t.path != "" {
+			fmt.Fprint(h, "|flip-normal-y")
+		}
+		paths := []*string{&t.path, &t.secondary}
+		if i == 2 && s.Masked {
+			fmt.Fprintf(h, "|transmission %t %d", t.transmissionSRGB, t.weight)
+			paths = append(paths, &t.transmission)
+		}
+		for _, p := range paths {
 			if *p == "" {
 				fmt.Fprint(h, "|none")
 				continue
@@ -162,30 +179,79 @@ func (t SurfaceTexture) Load(output string) (*image.NRGBA, error) {
 	return img, os.Rename(out.Name(), path)
 }
 
-func readMap(path string, limit int, cutout bool) (*image.NRGBA, error) {
-	var src image.Image
-	var err error
+func readSource(path string, cutout bool) (image.Image, error) {
 	if cutout && strings.HasSuffix(path, ".tif") {
-		src, err = CutoutTIFF(path)
-	} else {
-		f, e := os.Open(path)
-		if e != nil {
-			return nil, e
-		}
-		defer f.Close()
-		src, _, err = image.Decode(f)
+		return CutoutTIFF(path)
 	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	src, _, err := image.Decode(f)
+	return src, err
+}
+
+func boundedTextureRect(src image.Rectangle, limit int) image.Rectangle {
+	w, h := src.Dx(), src.Dy()
+	if side := max(w, h); side > limit {
+		w, h = max(1, w*limit/side), max(1, h*limit/side)
+	}
+	return image.Rect(0, 0, w, h)
+}
+
+func readMap(path string, limit int, cutout bool) (*image.NRGBA, error) {
+	src, err := readSource(path, cutout)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	w, h := src.Bounds().Dx(), src.Bounds().Dy()
-	if side := max(w, h); side > limit {
-		w, h = max(1, w*limit/side), max(1, h*limit/side)
-	} else if raw, ok := src.(*image.NRGBA); ok {
+	rect := boundedTextureRect(src.Bounds(), limit)
+	if raw, ok := src.(*image.NRGBA); ok && rect == raw.Rect {
 		return raw, nil
 	}
-	out := image.NewNRGBA(image.Rect(0, 0, w, h))
+	out := image.NewNRGBA(rect)
 	draw.ApproxBiLinear.Scale(out, out.Rect, src, src.Bounds(), draw.Src, nil)
+	return out, nil
+}
+
+// A color socket driving a scalar uses linear luminance. Decode before
+// downsampling and ignore the image's fourth sample, even on packed TIFFs.
+func (t SurfaceTexture) transmissionMap(rect image.Rectangle) (*image.Gray, error) {
+	src, err := readSource(t.transmission, true)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", t.transmission, err)
+	}
+	rgba, ok := src.(*image.NRGBA)
+	if !ok {
+		rgba = image.NewNRGBA(src.Bounds())
+		draw.Draw(rgba, rgba.Rect, src, src.Bounds().Min, draw.Src)
+	}
+	var linear [256]matrix.Float
+	for i := range linear {
+		x := matrix.Float(i) / 255
+		if t.transmissionSRGB {
+			if x <= .04045 {
+				x /= 12.92
+			} else {
+				x = matrix.Pow((x+.055)/1.055, 2.4)
+			}
+		}
+		linear[i] = x
+	}
+	luma := image.NewGray(rgba.Rect)
+	for i := range luma.Pix {
+		p := rgba.Pix[4*i:]
+		y := .2126*linear[p[0]] + .7152*linear[p[1]] + .0722*linear[p[2]]
+		luma.Pix[i] = byte(y*255 + .5)
+	}
+	if rect.Empty() {
+		rect = boundedTextureRect(luma.Rect, t.limit)
+	}
+	if luma.Rect == rect {
+		return luma, nil
+	}
+	out := image.NewGray(rect)
+	draw.BiLinear.Scale(out, rect, luma, luma.Rect, draw.Src, nil)
 	return out, nil
 }
 
@@ -209,10 +275,23 @@ func (t SurfaceTexture) decode() (*image.NRGBA, error) {
 			extra = same
 		}
 	}
+	var rect image.Rectangle
+	if dst != nil {
+		rect = dst.Rect
+	} else if extra != nil {
+		rect = extra.Rect
+	}
+	var transmission *image.Gray
+	if t.transmission != "" {
+		transmission, err = t.transmissionMap(rect)
+		if err != nil {
+			return nil, err
+		}
+		rect = transmission.Rect
+	}
 	if dst == nil {
-		rect := image.Rect(0, 0, 1, 1)
-		if extra != nil {
-			rect = extra.Rect
+		if rect.Empty() {
+			rect = image.Rect(0, 0, 1, 1)
 		}
 		dst = image.NewNRGBA(rect)
 		draw.Draw(dst, rect, image.White, image.Point{}, draw.Src)
@@ -233,12 +312,23 @@ func (t SurfaceTexture) decode() (*image.NRGBA, error) {
 			}
 		}
 	case 1:
+		// Geometry flips Blender V to address top-down images. The shader's
+		// derivative bitangent follows increasing V, so flip tangent Y too.
+		if t.path != "" {
+			for i := 1; i < len(p); i += 4 {
+				p[i] = 255 - p[i]
+			}
+		}
 		if t.strength != 1 {
 			for i := 0; i < len(p); i += 4 {
 				n := matrix.Vec3{matrix.Float(p[i])/127.5 - 1, matrix.Float(p[i+1])/127.5 - 1, matrix.Float(p[i+2])/127.5 - 1}
 				n = n.Scale(t.strength)
 				n[2] += 1 - t.strength
-				n = n.Normal()
+				if n.LengthSquared() <= 1e-8 {
+					n = matrix.Vec3{0, 0, 1}
+				} else {
+					n = n.Normal()
+				}
 				for j, v := range n {
 					p[i+j] = byte((v+1)*127.5 + 0.5)
 				}
@@ -251,7 +341,11 @@ func (t SurfaceTexture) decode() (*image.NRGBA, error) {
 			if extra != nil {
 				metal = extra.Pix[i]
 			}
-			p[i], p[i+1], p[i+2], p[i+3] = 255, p[i], metal, 255
+			weight := t.weight
+			if transmission != nil {
+				weight = transmission.Pix[i/4]
+			}
+			p[i], p[i+1], p[i+2], p[i+3] = 255, p[i], metal, weight
 		}
 	}
 	return dst, nil

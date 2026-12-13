@@ -36,6 +36,21 @@ type GlobalShaderData struct {
 	CascadePlaneDistances [4]float32
 	VertLights            [MaxLocalLights]GPULight
 	LightInfos            [MaxLocalLights]GPULightInfo
+	// Keep this tail in std140 order with kaiju.glsl. Older shaders read
+	// just the prefix, including the existing directional shadow uniforms.
+	SceneSky         matrix.Vec4
+	SceneHorizon     matrix.Vec4
+	SceneGround      matrix.Vec4
+	SceneSun         matrix.Vec4
+	SceneSunRadiance matrix.Vec4
+}
+
+func (ubo *GlobalShaderData) setSky(env SkyEnvironment) {
+	ubo.SceneSky = env.Zenith.AsVec4WithW(1)
+	ubo.SceneHorizon = env.Horizon.AsVec4WithW(env.Exposure)
+	ubo.SceneGround = env.Ground.AsVec4WithW(min(1, max(0, env.Transmission)))
+	ubo.SceneSun = env.SunDirection.AsVec4WithW(max(0, env.AerialDensity))
+	ubo.SceneSunRadiance = env.SunRadiance.AsVec4WithW(0)
 }
 
 // Snapshots can move between slots, be reused at a new pose or belong to

@@ -39,6 +39,7 @@ type RenderViewOptions struct {
 	Clear       bool
 	Sort        int
 	ViewMode    RenderViewMode
+	Sky         SkyEnvironment
 }
 
 type RenderView struct {
@@ -105,6 +106,10 @@ func (v RenderViewFrame) IsEnabled() bool {
 }
 func (v RenderViewFrame) Key() *RenderView { return v.View }
 
+func (v RenderViewFrame) hasSky() bool {
+	return v.Options.Sky.Exposure > 0 && v.ViewMode() == RenderViewModeNormal && !v.Options.UIIsolation
+}
+
 func (v *RenderView) Name() string {
 	v.mutex.RLock()
 	defer v.mutex.RUnlock()
@@ -133,6 +138,14 @@ func (v *RenderView) SetCamera(camera any) {
 	v.mutex.Lock()
 	defer v.mutex.Unlock()
 	v.options.Camera = camera
+}
+
+// SetSkyEnvironment enables linear PBR shading and sky composition for this
+// view when Exposure is positive. A zero value restores legacy output.
+func (v *RenderView) SetSkyEnvironment(env SkyEnvironment) {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	v.options.Sky = env
 }
 
 func (v *RenderView) LayerMask() RenderLayerMask {

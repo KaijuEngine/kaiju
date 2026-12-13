@@ -102,6 +102,14 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 	vec4 cascadePlaneDistances;
 	Light vertLights[MAX_LIGHTS];
 	LightInfo lightInfos[MAX_LIGHTS];
+	// Sky radiances and controls. Mirrors the tail of GlobalShaderData.
+	// Alpha components encode enabled, exposure multiplier, transmission
+	// and extinction per metre respectively. sceneSun.xyz points to the sun.
+	vec4 sceneSky;
+	vec4 sceneHorizon;
+	vec4 sceneGround;
+	vec4 sceneSun;
+	vec4 sceneSunRadiance;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -404,6 +412,17 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 // Fragment shader helper functions
 ////////////////////////////////////////////////////////////////////////////////
 #ifdef FRAGMENT_SHADER
+	vec3 pbrLinearToSrgb(vec3 color) {
+		vec3 c = max(color, vec3(0.0));
+		return mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055,
+			12.92 * c, lessThanEqual(c, vec3(0.0031308)));
+	}
+
+	vec3 pbrAcesTonemap(vec3 color) {
+		vec3 x = clamp(color, vec3(0.0), vec3(65504.0));
+		return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+	}
+
 	const vec2 poissonDisk[16] = vec2[](
 		vec2(-0.94201624, -0.39906216),
 		vec2(0.94558609, -0.76890725),
@@ -448,6 +467,9 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 			discard;
 		}
 		float weight = clamp(pow(min(1.0, inColor.a * 10.0) + 0.01, 3.0) * 1e8 * pow(1.0 - gl_FragCoord.z * 0.9, 3.0), 1e-2, 3e3);
+		// Common scaling cancels in the resolve and leaves FP16 headroom
+		// for bright surfaces behind multiple layers of transparency.
+		if (sceneSky.w > 0.0) weight *= 1.0 / 3000.0;
 		outColor = vec4(inColor.rgb * inColor.a, inColor.a) * weight;
 	#else
 		if (inColor.a < (1.0 - 0.001)) {

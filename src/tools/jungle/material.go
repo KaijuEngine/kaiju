@@ -21,6 +21,9 @@ type Surface struct {
 	PBRMaps
 	Opacity                                         string
 	Masked                                          bool
+	Transmission                                    string
+	TransmissionSRGB                                bool
+	TransmissionWeight                              matrix.Float
 	Color                                           matrix.Color
 	MetallicFactor, RoughnessFactor, NormalStrength matrix.Float
 }
@@ -66,7 +69,7 @@ func (m Material) Surface() (Surface, error) {
 		return maps, fmt.Errorf("%s: expected Principled surface", m.Name)
 	}
 	if normal.Type == "NORMAL_MAP" && normal.Space == "TANGENT" {
-		if raw, ok := normal.Inputs["Strength"]; ok && json.Unmarshal(raw, &maps.NormalStrength) != nil {
+		if raw, ok := normal.Inputs["Strength"]; ok && (json.Unmarshal(raw, &maps.NormalStrength) != nil || maps.NormalStrength < 0) {
 			return maps, fmt.Errorf("%s: unsupported normal strength", m.Name)
 		}
 	} else {
@@ -81,6 +84,20 @@ func (m Material) Surface() (Surface, error) {
 			maps.Opacity = mask.Path
 		} else if alpha.Type != "TEX_IMAGE" || alpha.Name != link(shader, "Base Color", "Color").Name {
 			return maps, fmt.Errorf("%s: expected base alpha or a local opacity image", m.Name)
+		}
+		// Cutouts use the Principled transmission input for thin-leaf lighting.
+		// Refraction through opaque or blended objects is a separate material.
+		if raw, ok := shader.Inputs["Transmission Weight"]; ok {
+			tex := link(shader, "Transmission Weight", "Color")
+			if tex.Type == "TEX_IMAGE" && filepath.IsLocal(tex.Path) && (tex.ColorSpace == "sRGB" || tex.ColorSpace == "Non-Color") {
+				maps.Transmission, maps.TransmissionSRGB = tex.Path, tex.ColorSpace == "sRGB"
+			} else {
+				var weight *matrix.Float
+				if json.Unmarshal(raw, &weight) != nil || weight == nil || *weight < 0 || *weight > 1 {
+					return maps, fmt.Errorf("%s: expected a local transmission image or weight in [0,1]", m.Name)
+				}
+				maps.TransmissionWeight = *weight
+			}
 		}
 	}
 	for _, input := range []struct {

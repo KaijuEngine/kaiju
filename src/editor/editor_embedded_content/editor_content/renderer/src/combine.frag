@@ -1,14 +1,13 @@
 #version 460
 
-#include "inc_default.inl"
+#define FRAGMENT_SHADER
+#include "kaiju.glsl"
 
 layout(location = 0) in vec4 fragColor;
 layout(location = 1) in vec2 fragTexCoords;
 
 // Color, position, normal
 layout(binding = 1) uniform sampler2D textures[3];
-
-layout(location = 0) out vec4 outColor;
 
 const uint outlineFlag = 0x00000001u;
 // Matches shader_data_registry.ShaderDataStandardOutlineGroupMask
@@ -65,6 +64,32 @@ bool isVisibleOver(vec4 frontPos, ivec2 frontTexel, vec4 backPos, ivec2 backTexe
 	return isCoplanar(frontPos, frontTexel, backPos, backTexel);
 }
 
+// The forward pass writes linear light into the floating-point scene target.
+// Apply aerial perspective and the display transform once, after OIT resolve
+// and before the selection outline or any display-referred UI layers.
+vec3 displayScene(vec4 scene, vec4 position, vec2 uv) {
+	vec2 ndc = uv * 2.0 - 1.0;
+	vec2 slope = (ndc + projection[2].xy) / vec2(projection[0][0], projection[1][1]);
+	vec3 ray = normalize(transpose(mat3(view)) * vec3(slope * (1.0 - cameraPosition.w), -1.0));
+	vec3 sky = mix(sceneHorizon.rgb, ray.y > 0.0 ? sceneSky.rgb : sceneGround.rgb, abs(ray.y));
+	// Forward-scattered sunlight, with a separate half-degree solar disc.
+	float mu = clamp(dot(ray, sceneSun.xyz), -1.0, 1.0);
+	float phase = 1.0 / (1.0 + 64.0 * (1.0 - mu));
+	sky += sceneSunRadiance.rgb * (0.18 * phase * phase);
+	vec3 linear;
+	if (isOccupied(gBufferFlags(position))) {
+		float distanceToSurface = length(position.xyz - cameraPosition.xyz);
+		float transmittance = exp(-sceneSun.w * distanceToSurface);
+		linear = mix(sky, scene.rgb, transmittance);
+	} else {
+		float disc = smoothstep(0.999983, 0.999994, mu);
+		sky += sceneSunRadiance.rgb * (disc * 16.0);
+		// The OIT resolve can cover sky without writing opaque depth.
+		linear = scene.rgb + sky * (1.0 - scene.a);
+	}
+	return pbrLinearToSrgb(pbrAcesTonemap(linear * sceneHorizon.w));
+}
+
 void main() {
 	ivec2 gBufferMax = textureSize(textures[1], 0) - 1;
 	ivec2 texel = clamp(ivec2(gl_FragCoord.xy), ivec2(0), gBufferMax);
@@ -101,11 +126,17 @@ void main() {
 	float outlineAlpha = max(
 		clamp(outlineWidth + 1.0 - sqrt(nearest), 0.0, 1.0), innerCoverage);
 	vec4 sceneColor = texture(textures[0], fragTexCoords);
-    if (fragColor.a < 0.0) {
-        outColor = sceneColor.a > 0.0 ? vec4(sceneColor.rgb/sceneColor.a,sceneColor.a) : vec4(0.0);
-        return;
-    }
-    sceneColor *= fragColor;
+	if (fragColor.a < 0.0) {
+		outColor = sceneColor.a > 0.0 ? vec4(sceneColor.rgb/sceneColor.a,sceneColor.a) : vec4(0.0);
+		return;
+	}
+	if (fragColor.a > 1.5) {
+		if (sceneSky.w > 0.0) {
+			sceneColor = vec4(displayScene(sceneColor, centerPos, gl_FragCoord.xy / vec2(gBufferMax + 1)), 1.0);
+		}
+	} else {
+		sceneColor *= fragColor;
+	}
 	// Composite the outline over the scene color, output is blended with
 	// straight alpha so un-premultiply the result
 	float alpha = outlineAlpha + sceneColor.a * (1.0 - outlineAlpha);

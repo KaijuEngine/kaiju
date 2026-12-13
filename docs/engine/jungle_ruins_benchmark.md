@@ -61,13 +61,35 @@ The loader scans all 8,653,286 placements once and excludes 205 empty emitters. 
 
 At 1280 × 720 the loading window includes 3,142,364 surface placements. The independent CPU frustum scan expects 1,918,575 repeated placements in the opening pose, yielding 2,120,533 visible section instances. The test checks the completed GPU count against that result. `Static.Placements` includes material sections and overlapping detail candidates. `Static.Visible` counts sections after visibility and detail selection, with readback delayed by a fence slot. Virtual geometry triangle counts exclude instanced foliage.
 
-The material adapter resolves 111 referenced materials, including 13 cutouts. It caps textures at 1024 pixels, packs metallic and roughness and samples the same alpha mask in the color and depth passes. The sun approximates the exported sky at frame zero. The PBR shader uses ACES and does not reproduce Blender's Filmic transform, transmission, subsurface scattering or custom water IOR. Thin vegetation can alias at this resolution.
+The material adapter resolves 111 referenced materials, including 13 cutouts. It caps textures at 1024 pixels, packs metallic and roughness and samples the same alpha mask in the color and depth passes. The sun approximates the exported sky at frame zero. The PBR shader uses a fitted ACES curve and does not reproduce Blender's Filmic transform, full transmission model, subsurface scattering or custom water IOR. Thin vegetation can alias at this resolution.
+
+### Phase 4 lighting
+
+The full shot reads the active Blender sky, approximates direct sunlight and single scattering, and uses a diffuse ground bounce. Older manifests default missing aerosol density to 1. The benchmark sets a linear exposure multiplier of 1.4 and a maximum leaf transmission of 0.30. The report records the resulting radiances and settings in `Sky`. Set `KAIJU_JUNGLE_SKY=0` to run the fixed directional light and fill control with the same updated materials, then remove the override for subsequent runs. This control still uses the new BRDF.
+
+For another scene, compute `SkyAtmosphere.Environment` when the sun or atmosphere changes and pass its value to `RenderView.SetSkyEnvironment`. Supply the shadow-casting directional light separately, with direction opposite `SunDirection`, diffuse color `SunRadiance` and intensity 1. A zero environment disables the sky. With positive exposure the view uses the environment in place of the PBR fill terms. Lit PBR, terrain and ocean write linear radiance into the floating-point scene. The combine pass applies aerial perspective, exposure, tone mapping and sRGB encoding before outlines and UI. Custom scene shaders must also supply linear color in this mode. The opaque attachment uses RGBA16F in both modes, adding four bytes per pixel compared with the previous RGBA8 target.
+
+The sky lighting uses a hemispherical approximation for diffuse and rough reflections. It has no local reflection probes or visibility of nearby occluders. Masked PBR uses `ShaderDataPBRFlagTransmission` to read linear transmission from the packed material texture's alpha channel. Nine cutout materials link a Blender transmission image. Other masks keep their original opacity behavior. The full scene cooker flips tangent-space normal Y to match the inverted texture V coordinate.
+
+Run `.\kaijuengine.com.exe -integrationtest=pbr-environment` without a dataset to check the display transform. The test reads back an emissive sphere and uniform sky at two exposures, then checks a half-transparent sphere over sky. Pre-exposure clipping and duplicate tone mapping change the expected pixel values. Use the full scene for timing and memory measurements.
 
 The camera uses 128 m of directional shadow coverage. `RenderView.SetStaticShadowCache(true)` enables reuse on this immutable shot. Moving the camera, changing a caster or streaming detail invalidates reuse. Call `InvalidateStaticShadows()` after editing a mesh, shader or opacity texture in place. Leave caching disabled for animated caster shaders.
 
 `scene.png` captures the opening view outside timing. `scene-report.json` includes 180 warmup frames followed by 360 stationary and 120 moving samples. Warmup releases the temporary cook buffers. Timed frames keep Go GC enabled and count process-wide Go heap activity with `runtime.ReadMemStats`. The strict check fails for any idle allocation. Run `KAIJU_JUNGLE_PROFILE=1` separately to write `scene-before.pprof` and `scene-idle.pprof` for allocation analysis.
 
-### Full-scene Vulkan results
+### Phase 4 Vulkan measurements
+
+At 1280 × 720 on the Ryzen 9 7900X and RTX 4080 SUPER, each launch ran 360 idle and 120 path frames with validation enabled. The first row uses the new HDR lighting with the older PBR vertex interface. The next two replace the tangent-space light vectors and per-light shadow positions with four flat light IDs. Spot projections are evaluated only for shadowed spots. Every row recorded zero Go heap objects, allocated bytes and garbage collections in both intervals.
+
+| Vertex interface | Idle wall median / p95 ms | Idle GPU median ms | Path wall median / p95 ms | Path GPU median ms |
+| --- | ---: | ---: | ---: | ---: |
+| Original with HDR | 11.73 / 15.93 | 6.79 | 37.93 / 46.75 | 33.47 |
+| Compact, first run | 24.31 / 34.59 | 6.20 | 61.43 / 92.65 | 30.55 |
+| Compact, repeat | 11.75 / 14.74 | 5.50 | 36.62 / 44.30 | 32.56 |
+
+The two compact captures differed from the first HDR capture by less than 0.12 RGB RMSE on a 0–255 scale. The repeated run measured 6.21, 7.42 and 11.67 ms median GPU time in the three moving shadow passes. The wide wall-time spread limits conclusions about throughput. These measurements do not establish a speedup over other engines.
+
+### Phase 3 full-scene Vulkan results
 
 Three fresh launches on the Ryzen 9 7900X and RTX 4080 SUPER used Go 1.27.0, the debug/editor build above, Vulkan validation, 1280 × 720 and a warm texture cache. The camera runs on the host animation callback, leaving the gameplay updater unchanged. Wall measurements span host frames. GPU timestamps cover the recorded passes within each frame.
 

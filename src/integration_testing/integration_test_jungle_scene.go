@@ -27,6 +27,7 @@ type jungleSceneReport struct {
 	SourceSHA256, GoVersion                                                                string
 	Width, Height, Warmup                                                                  int
 	Source                                                                                 jungle.Totals
+	Sky                                                                                    rendering.SkyEnvironment
 	SurfacePlacements, StagedPlacements, VirtualSections, InstanceSections, MaskedSections int
 	OpeningInstances, OpeningSectionInstances                                              int
 	Idle, Path                                                                             jungle.Measurement
@@ -131,16 +132,33 @@ func testJungleScene(host *engine.Host) {
 	cam.SetProperties(c.VerticalFOV, c.Near, c.Far, float32(c.Width), float32(c.Height))
 	cam.SetShadowDistance(128)
 	light := rendering.NewLight(host.Window.GpuInstance.PrimaryDevice(), host.AssetDatabase(), host.MaterialCache(), rendering.LightTypeDirectional)
-	sun, err := s.SunDirection()
+	world, err := s.SkyLight()
 	if err != nil {
 		panic(err)
 	}
-	light.SetDirection(sun)
-	light.SetDiffuse(matrix.Vec3{1, .635, .247})
-	light.SetIntensity(7)
-	light.SetAmbient(matrix.Vec3{.32, .38, .48})
+	light.SetDirection(world.SunDirection)
+	if os.Getenv("KAIJU_JUNGLE_SKY") == "0" {
+		// Fixed-light control for the same camera, materials and geometry.
+		light.SetDiffuse(matrix.Vec3{1, .635, .247})
+		light.SetIntensity(7)
+		light.SetAmbient(matrix.Vec3{.32, .38, .48})
+		host.SetSwapChainClearColor(matrix.Color{.82, .9, 1, 1})
+	} else {
+		atmosphere := rendering.SkyAtmosphere{
+			Altitude: world.Altitude, AirDensity: world.AirDensity, AerosolDensity: world.AerosolDensity,
+			OzoneDensity: world.OzoneDensity, GroundAlbedo: world.GroundAlbedo,
+		}
+		r.Sky = atmosphere.Environment(world.SunDirection.Negative(), world.Strength, world.SunIntensity)
+		// Fixed camera exposure and leaf transmission for both benchmark intervals.
+		r.Sky.Exposure = 1.4
+		r.Sky.Transmission = .30
+		view, _ := host.RenderViews.Default()
+		view.SetSkyEnvironment(r.Sky)
+		light.SetDiffuse(r.Sky.SunRadiance)
+		light.SetIntensity(1)
+		light.SetAmbient(matrix.Vec3Zero())
+	}
 	addJungleSun(host, light)
-	host.SetSwapChainClearColor(matrix.Color{.82, .9, 1, 1})
 	window := c.Window(192)
 	opening := c.Frustum(0)
 	fmt.Println("Jungle Ruins loading", r.Source.Instances, "placements at", r.Width, r.Height)

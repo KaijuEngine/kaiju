@@ -192,7 +192,12 @@ func (r *RenderPass) setupSubpass(c *RenderPassSubpassDataCompiled, device *GPUD
 		}
 		sp.shaderPipeline = pipe.Compile(&device.PhysicalDevice)
 		shaderCache := device.Painter.caches.ShaderCache()
-		sp.shader, _ = shaderCache.Shader(rawSD.Compile())
+		// A shader cache entry owns a graphics pipeline. The scene and UI
+		// transparency resolves use the same shader modules but incompatible
+		// destination formats. Never reuse one pass's pipeline in the other.
+		shader := rawSD.Compile()
+		shader.Name = fmt.Sprintf("%s@%s/%d", shader.Name, r.construction.Name, index)
+		sp.shader, _ = shaderCache.Shader(shader)
 		sp.shader.pipelineInfo = &sp.shaderPipeline
 		sp.shader.renderPass = weak.Make(r)
 		shaderCache.CreatePending()

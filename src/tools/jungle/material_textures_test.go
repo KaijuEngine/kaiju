@@ -47,7 +47,7 @@ func TestSeparateOpacityAndSurfaceDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, want := range [][]byte{{255, 255, 255, 0, 255, 255, 255, 200}, {128, 128, 255, 255}, {255, 255, 255, 255}} {
+	for i, want := range [][]byte{{255, 255, 255, 0, 255, 255, 255, 200}, {128, 128, 255, 255}, {255, 255, 255, 0}} {
 		for range 2 {
 			got, err := slots[i].Load(root)
 			if err != nil {
@@ -68,6 +68,57 @@ func TestSeparateOpacityAndSurfaceDefaults(t *testing.T) {
 	}
 }
 
+func TestJungleTransmissionAndNormalPacking(t *testing.T) {
+	root := t.TempDir()
+	write := func(name string, pixels ...byte) {
+		t.Helper()
+		img := image.NewNRGBA(image.Rect(0, 0, len(pixels)/4, 1))
+		copy(img.Pix, pixels)
+		var data bytes.Buffer
+		if err := png.Encode(&data, img); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name), data.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("transmission.png", 128, 128, 128, 0, 0, 255, 0, 255)
+	write("normal.png", 100, 200, 240, 255)
+	write("roughness.png", 124, 124, 124, 255, 40, 40, 40, 255)
+	write("metallic.png", 24, 24, 24, 255, 50, 50, 50, 255)
+	s := Surface{Masked: true, Transmission: "transmission.png", TransmissionSRGB: true, NormalStrength: 1,
+		PBRMaps: PBRMaps{Normal: "normal.png", Roughness: "roughness.png", Metallic: "metallic.png"}}
+	load := func(slot int, want ...byte) string {
+		t.Helper()
+		slots, err := s.Textures(root, root, 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := slots[slot].Load(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got.Pix, want) {
+			t.Fatalf("slot %d: got %v, want %v", slot, got.Pix, want)
+		}
+		return slots[slot].Key()
+	}
+	load(1, 100, 55, 240, 255)
+	s.NormalStrength = 0
+	load(1, 128, 128, 255, 255)
+	srgb := load(2, 255, 124, 24, 55, 255, 40, 50, 182)
+	s.TransmissionSRGB = false
+	if load(2, 255, 124, 24, 128, 255, 40, 50, 182) == srgb {
+		t.Fatal("transmission color spaces shared a cache key")
+	}
+	s.Roughness, s.Metallic = "", ""
+	load(2, 255, 255, 255, 128, 255, 255, 255, 182)
+	s.Transmission, s.TransmissionWeight = "", .25
+	load(2, 255, 255, 255, 64)
+	s.TransmissionWeight = 0
+	load(2, 255, 255, 255, 0)
+}
+
 func TestJungleSceneTextures(t *testing.T) {
 	root, output := os.Getenv("KAIJU_JUNGLE"), os.Getenv("KAIJU_JUNGLE_OUTPUT")
 	if root == "" || output == "" {
@@ -79,7 +130,7 @@ func TestJungleSceneTextures(t *testing.T) {
 	}
 	mats := map[int]bool{}
 	jobs := map[string]SurfaceTexture{}
-	masks := 0
+	masks, transmissionMaps := 0, 0
 	for _, mesh := range s.Meshes {
 		for _, section := range mesh.Sections {
 			id := section.Material
@@ -94,6 +145,9 @@ func TestJungleSceneTextures(t *testing.T) {
 			if surface.Masked {
 				masks++
 			}
+			if surface.Transmission != "" {
+				transmissionMaps++
+			}
 			slots, err := surface.Textures(root, output, 1024)
 			if err != nil {
 				t.Fatal(err)
@@ -103,8 +157,8 @@ func TestJungleSceneTextures(t *testing.T) {
 			}
 		}
 	}
-	if len(mats) != 111 || masks != 13 {
-		t.Fatalf("%d materials, %d masks", len(mats), masks)
+	if len(mats) != 111 || masks != 13 || transmissionMaps != 9 {
+		t.Fatalf("%d materials, %d masks, %d transmission maps", len(mats), masks, transmissionMaps)
 	}
 	var bytes atomic.Int64
 	queue := make(chan SurfaceTexture)
@@ -129,6 +183,15 @@ func TestJungleSceneTextures(t *testing.T) {
 					}
 					if !transparent || !opaque {
 						t.Error(slot.path, "missing alpha coverage")
+					}
+				}
+				if slot.transmission != "" {
+					var lightest byte
+					for i := 3; i < len(img.Pix); i += 4 {
+						lightest = max(lightest, img.Pix[i])
+					}
+					if lightest == 0 {
+						t.Error(slot.transmission, "no transmission")
 					}
 				}
 			}

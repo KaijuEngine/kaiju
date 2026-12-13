@@ -61,6 +61,10 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		c := &renderPass.construction.ImageClears[i]
 		if c.IsDepth {
 			clears[i].SetDepthStencil(c.Depth, c.Stencil)
+		} else if i == 0 && renderPass.construction.Name == "opaque" && view.hasSky() {
+			// Uncovered HDR pixels must contribute no light before OIT
+			// resolves against them and the compositor supplies the sky.
+			clears[i] = vk.ClearValue{}
 		} else {
 			clears[i].SetColor([]float32{c.R, c.G, c.B, c.A})
 		}
@@ -557,6 +561,7 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 
 type combinedTargetSpec struct {
 	premultiplied bool
+	scene         bool
 	sort          int
 	color         *Texture
 	position      *Texture
@@ -586,6 +591,7 @@ func (g *GPUDevice) combinedTargetSpecs(passes []*RenderPass) []combinedTargetSp
 		}
 		specs = append(specs, combinedTargetSpec{
 			premultiplied: p.construction.Name == "ui_css",
+			scene:         p.construction.Name == "opaque",
 			sort:          passes[i].construction.Sort,
 			color:         tex,
 			position:      pTex,
@@ -606,6 +612,8 @@ func appendCombinedTargetSignature(dst []byte, specs []combinedTargetSpec) []byt
 		dst = binary.LittleEndian.AppendUint64(dst, uint64(spec.sort))
 		if spec.premultiplied {
 			dst = append(dst, 1)
+		} else if spec.scene {
+			dst = append(dst, 2)
 		} else {
 			dst = append(dst, 0)
 		}

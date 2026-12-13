@@ -61,12 +61,31 @@ func (c Camera) validateBenchmarkPath() error {
 	return nil
 }
 
-// SunDirection returns the direction of incoming sunlight in Kaiju's Y-up
-// coordinates. The file contains three sky textures. Follow the active world
-// output instead of relying on their order or Blender-assigned names.
+// SunDirection returns the direction of incoming sunlight in Kaiju's Y-up coordinates.
 func (s *Scene) SunDirection() (matrix.Vec3, error) {
+	world, err := s.SkyLight()
+	return world.SunDirection, err
+}
+
+// WorldSky contains the active Blender world settings. SunDirection points
+// along the incoming light rays, as expected by rendering.Light.SetDirection.
+type WorldSky struct {
+	SunDirection   matrix.Vec3  `json:"-"`
+	Strength       matrix.Float `json:"-"`
+	SunIntensity   matrix.Float `json:"sun_intensity"`
+	Altitude       matrix.Float `json:"altitude"`
+	AirDensity     matrix.Float `json:"air_density"`
+	AerosolDensity matrix.Float `json:"aerosol_density"`
+	OzoneDensity   matrix.Float `json:"ozone_density"`
+	GroundAlbedo   matrix.Float `json:"ground_albedo"`
+}
+
+// SkyLight follows the active world output. The file contains three sky
+// textures, and the sun_direction socket is inactive for this sky type.
+func (s *Scene) SkyLight() (WorldSky, error) {
 	type worldNode struct {
 		materialNode
+		WorldSky
 		SkyType   string        `json:"sky_type"`
 		SunDisc   bool          `json:"sun_disc"`
 		Elevation *matrix.Float `json:"sun_elevation"`
@@ -76,11 +95,13 @@ func (s *Scene) SunDirection() (matrix.Vec3, error) {
 	var output worldNode
 	for _, raw := range s.Sky {
 		var n worldNode
+		// Earlier exports lack aerosol_density. Preserve explicit zeroes.
+		n.WorldSky = WorldSky{Strength: 1, SunIntensity: 1, AirDensity: 1, AerosolDensity: 1, OzoneDensity: 1, GroundAlbedo: .3}
 		if err := json.Unmarshal(raw, &n); err != nil {
-			return matrix.Vec3{}, err
+			return WorldSky{}, err
 		}
 		if _, ok := nodes[n.Name]; ok || n.Name == "" {
-			return matrix.Vec3{}, fmt.Errorf("invalid world node name %q", n.Name)
+			return WorldSky{}, fmt.Errorf("invalid world node name %q", n.Name)
 		}
 		nodes[n.Name] = n
 		if n.Type == "OUTPUT_WORLD" && n.Active {
@@ -98,11 +119,15 @@ func (s *Scene) SunDirection() (matrix.Vec3, error) {
 	sky := link(bg, "Color", "Color")
 	if bg.Type != "BACKGROUND" || sky.Type != "TEX_SKY" || sky.SkyType != "SINGLE_SCATTERING" ||
 		!sky.SunDisc || sky.Elevation == nil || sky.Rotation == nil {
-		return matrix.Vec3{}, fmt.Errorf("expected an active single-scattering sky with a sun disc")
+		return WorldSky{}, fmt.Errorf("expected an active single-scattering sky with a sun disc")
+	}
+	if strength, ok := bg.Inputs["Strength"]; ok && json.Unmarshal(strength, &sky.Strength) != nil {
+		return WorldSky{}, fmt.Errorf("expected a constant world strength")
 	}
 	// Blender's azimuth starts at +Y toward +X. Transform (x,y,z) to
 	// (x,z,-y) and negate the vector pointing at the sun.
 	el, az := *sky.Elevation, *sky.Rotation
 	r := matrix.Cos(el)
-	return matrix.Vec3{-r * matrix.Sin(az), -matrix.Sin(el), r * matrix.Cos(az)}, nil
+	sky.SunDirection = matrix.Vec3{-r * matrix.Sin(az), -matrix.Sin(el), r * matrix.Cos(az)}
+	return sky.WorldSky, nil
 }

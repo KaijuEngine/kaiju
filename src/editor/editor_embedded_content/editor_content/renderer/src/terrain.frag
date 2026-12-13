@@ -173,15 +173,14 @@ void main() {
 	const float occlusion = 1.0;
 	vec3 viewDirection = pbrSafeNormalize(cameraPosition.xyz - fragPos, geometricNormal);
 	vec3 directLighting = vec3(0.0);
-	vec3 ambientLighting = vec3(PBR_DEFAULT_AMBIENT_STRENGTH) * albedo * occlusion;
+	vec3 ambientLighting = pbrEnvironment(albedo, normal, viewDirection, metallic, roughness, occlusion, 0.0);
 	for (int slot = 0; slot < 4; ++slot) {
 		int lightIndex = fragTerrainLightIds[slot];
 		if (lightIndex < 0 || lightIndex >= MAX_LIGHTS) {
 			continue;
 		}
-		vec4 lightSpace = vertLights[lightIndex].matrix[0] * vec4(fragPos, 1.0);
-		pbrAccumulateLight(lightIndex, lightSpace, albedo, normal, viewDirection,
-			metallic, roughness, occlusion, directLighting, ambientLighting);
+		pbrAccumulateLight(lightIndex, albedo, normal, viewDirection,
+			metallic, roughness, occlusion, 0.0, directLighting, ambientLighting);
 	}
 	vec3 color = pbrFinalColor(ambientLighting, directLighting, vec3(0.0));
 #endif

@@ -123,6 +123,10 @@ func (e *combinedTargetDrawEntry) build(device *GPUDevice, specs []combinedTarge
 		sd := &ShaderDataCombine{NewShaderDataBase(), matrix.Color{1, 1, 1, 1}}
 		if specs[i].premultiplied {
 			sd.Color[3] = -1
+		} else if specs[i].scene {
+			// combine.frag uses the quad's alpha to identify the scene
+			// attachment independently of UI layers and editor overlays.
+			sd.Color[3] = 2
 		}
 		m := matrix.Mat4Identity()
 		m.Scale(matrix.Vec3{1, 1, 1})

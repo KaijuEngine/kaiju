@@ -15,9 +15,9 @@
 #define LAYOUT_FRAG_ROUGHNESS 6
 #define LAYOUT_FRAG_EMISSIVE 7
 
-#define LAYOUT_ALL_LIGHT_REQUIREMENTS 8
-
 #include "kaiju.glsl"
+
+layout(location = 8) out flat ivec4 fragLightIds;
 
 void main() {
 	fragMetallic = meRoEmAo.r;
@@ -26,7 +26,16 @@ void main() {
 	fragFlags = flags;
 	fragTexCoords = UV0;
 	fragColor = color * Color;
-	fragPos = vec3(model * vec4(Position, 1.0));
-	gl_Position = projection * view * worldPosition();
-	calcVertexLightInformation();
+#ifdef SKINNING
+	mat4 world = skinMatrix();
+#else
+	mat4 world = model;
+#endif
+	vec4 position = world * vec4(Position, 1.0);
+	fragPos = position.xyz;
+	gl_Position = projection * view * position;
+	fragNormal = normalize(transpose(inverse(mat3(world))) * Normal);
+	// PBR reconstructs its tangent frame from screen derivatives. Keep
+	// lighting in world space and pass only the four instance light IDs.
+	fragLightIds = ivec4(lightIds[0], lightIds[1], lightIds[2], lightIds[3]);
 }

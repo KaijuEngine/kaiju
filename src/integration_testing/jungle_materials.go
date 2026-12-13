@@ -55,5 +55,8 @@ func jungleSceneMaterial(host *engine.Host, root string, mat jungle.Material, ma
 	sd := shader_data_registry.Create("pbr").(*shader_data_registry.ShaderDataPBR)
 	sd.VertColors = s.Color
 	sd.MeRoEmAo[0], sd.MeRoEmAo[1] = s.MetallicFactor, s.RoughnessFactor
+	if s.Masked && (s.Transmission != "" || s.TransmissionWeight > 0) {
+		sd.Flags |= shader_data_registry.ShaderDataPBRFlagTransmission
+	}
 	return material.CreateInstance(images), sd, nil
 }
