@@ -7,6 +7,14 @@
 layout(local_size_x=64) in;
 layout(std430,set=0,binding=0) buffer Cells { uint data[]; };
 
+#ifdef KAIJU_STATIC_HIZ
+#include "depth_occlusion.glsl"
+layout(push_constant) uniform History {
+    mat4 clipFromWorld;
+    uvec2 size;
+} history;
+#endif
+
 vec3 read3(uint at) {
     return uintBitsToFloat(uvec3(data[at], data[at+1], data[at+2]));
 }
@@ -31,7 +39,12 @@ uint classify(uint cell, uint camera, uint start, uint stepSize) {
     uint count = data[cell+1];
     uint mask = 0xffffffffu >> (32u-count);
     vec3 detail = read3(camera+27);
+#ifdef KAIJU_STATIC_HIZ
+    bool useDepth = history.size.x != 0;
+    if (partial == 0 && detail.x == 0.0 && !useDepth) return mask;
+#else
     if (partial == 0 && detail.x == 0.0) return mask;
+#endif
 
     for (uint j = start; j < count; j += stepSize) {
         uint box = data[cell] + 6*j;
@@ -55,6 +68,16 @@ uint classify(uint cell, uint camera, uint start, uint stepSize) {
                 break;
             }
         }
+#ifdef KAIJU_STATIC_HIZ
+        if (useDepth && (mask & (1u << j)) != 0) {
+            vec3 e = (high-low)*0.5;
+            float r = max(max(e.x,e.y),e.z);
+            if (depthOccluded((high+low)*0.5, r, history.clipFromWorld, history.size)) {
+                mask &= ~(1u << j);
+                atomicAdd(data[data[3] + 5*data[4]*gl_NumWorkGroups.y + gl_GlobalInvocationID.y], 1u);
+            }
+        }
+#endif
     }
     return mask;
 }

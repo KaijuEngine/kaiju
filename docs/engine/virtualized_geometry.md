@@ -50,11 +50,15 @@ Detail pages use device-local blocks when available. Each active slot owns a rec
 
 Directional shadow draws use the light frustum and exclude camera depth history. Casters outside the camera can contribute. Repeated placements with only pinned roots can use direct instancing. CPU selection remains available for diagnostics, frozen views, meshes with host-mapped detail, unsupported devices and capacity limits. Each command arena starts at 2 MiB and grows after its fence based on demand, up to the smaller of 32 MiB and the device storage limit. Inspect `ArenaFallbacks` and `ShadowGPUPlacements` to distinguish CPU fallback from GPU selection.
 
+On devices exposing `VK_KHR_draw_indirect_count`, compute appends nonempty indexed commands to a separate stream for each geometry buffer. Each stream reserves its worst-case capacity. The GPU reads the actual count when drawing. A missing entry point, an oversized batch or insufficient room for the counter selects fixed-length indirect draws. `CompactCommands` and `CompactCapacity` count emitted and reserved commands in the completed camera batches that used count draws. Verification compares the complete commands per buffer regardless of append order.
+
 ### Static placement batches
 
 For a fixed mesh or a cooked mesh whose groups are all roots, create a set with `rendering.NewStaticInstances(mesh, worldMatrices)`. Assign it to `Drawing.Static`, use the same mesh and supply one shared shader instance. Leave `Transform` nil. Destroying that shader instance retires the batch. This path supports opaque and masked world materials with no additional per-instance buffer bindings. Use ordinary drawings for refinable meshes, animated content and blended transparency.
 
 Each view owns fenced streams. The GPU classifies spatial leaves, tests individual boxes where needed, compacts the visible matrices with shared material data and writes indexed indirect commands. Unchanged camera planes and shader data reuse the previous stream for that slot. The Original view and graphics-only fallback use CPU spatial ranges and direct instancing. `GeometryStats.Static` reports placement and draw counts, compute dispatches and visible placements from the previously completed slot. These allocations are separate from the streamed detail budget. Chunking bounds individual storage bindings, while aggregate memory still scales with placements, views and in-flight slots.
+
+Large device-local instance chunks release their initial upload storage after its fence. Each slot then maps only the camera, material, command and counters. For a 24-word vertex instance record the header takes 284 bytes regardless of placement count. The full stream remains on the GPU. Direct CPU comparison draws can temporarily require a full mapped stream.
 
 ### Pass scheduling
 
@@ -63,6 +67,13 @@ The renderer compiles pass order when a pass or shader group is added. Named att
 ### Optional depth occlusion
 
 Set `KAIJU_HIZ=1` before launching to build a min/max pyramid after the default opaque pass on supported single-sample depth attachments. Set `KAIJU_HIZ_STATIC=1` as well only when occluders are static. The renderer cannot detect all changes to object visibility, vertex deformation, material coverage or streamed silhouettes. Leave this option off in dynamic scenes. The test requires matching camera and projection matrices, viewport dimensions, layer mask and view identity in the completed frame slot. Bounds that cross the clip planes stay visible. Rejection requires the entire padded rectangle to lie behind the farthest covered depth, with a bias. Moving cameras fall back to frustum and error selection.
+
+The same depth pyramid can reject opaque and masked static placements after frustum and detail tests. The static dispatch cache includes the projection and history dimensions. Shadow draws and direct CPU comparisons exclude this test. Compare `Static.Visible + Static.Occluded` against the reference frustum and detail count for the completed slot. The offscreen ID checker uses the single-buffer shader. Run these commands from the embedded renderer directory to rebuild both variants.
+
+```powershell
+glslc -O src/scene_cells.comp -o spv/scene_cells.comp.spv
+glslc -O -DKAIJU_STATIC_HIZ src/scene_cells.comp -o spv/scene_cells_hiz.comp.spv
+```
 
 `GeometryStats.IndirectPages` counts page records submitted for compute selection, including records that resolve to empty draws. `IndirectBatches` counts the corresponding multi-draw calls. `ShadowBatches` includes direct and indirect virtual geometry batches across cascades. The original comparison mode uses the source mesh in both the shaded and shadow passes.
 

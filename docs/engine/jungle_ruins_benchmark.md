@@ -35,6 +35,8 @@ The custom render engine enumerates the **render** dependency graph. The viewpor
 
 The original reference images are under `JungleRuins/Render_*.png` with `JungleRuins/credits_license.txt`. Treat them as artist references. They are not pixel-matched golden frames for the isolated pyramid. Preserve the credits and license with the dataset. The scene is credited to Cristiano Siqueira with additional artistic support from Charlene Teets. Follow the publication citation in the supplied credits.
 
+The benchmark entry points use `jungle.OpenBenchmark` to check the declared archive hash, Blender version, census, camera and 120 dolly poses, material references and active world sky. The full-scene sun direction follows the exported sky links. Light intensity, color and ambient fill remain approximations. The generic `jungle.Open` accepts other datasets and paths. Run the CPU CLI to verify the binary and asset hashes. New exports record Blender 5.3 aerosol density and hash the baked linear PNGs as `linearSHA256`. Previously extracted datasets remain readable without those extra hashes.
+
 ## Run the full scene
 
 New Blender 5.3 extractions include linear PNG copies of the two DWAA palm maps. For an older extraction missing the `linear` directory, prepare them once from the repository root.
@@ -78,6 +80,21 @@ Three fresh launches on the Ryzen 9 7900X and RTX 4080 SUPER used Go 1.27.0, the
 All 1,080 stationary and 360 moving samples together recorded zero Go heap objects, zero allocated bytes and zero garbage collections. Earlier runs caught intermittent allocations during memory reclamation, window events and worker scheduling. Keep the strict gate enabled. The measurements exclude native allocations and do not establish a speedup over another engine.
 
 All three opening views matched the CPU section count. The renderer issued 399 indexed indirect instance draws with zero direct fallbacks, reused three cached cascades at idle, then redrew all three during motion. The moving GPU medians for the individual cascades were approximately 7.3, 8.2 and 12.0 ms. Moving shadows and the variability in wall times merit further profiling.
+
+### Phase 1–3 review
+
+The review used the existing Blender 5.3 dataset on the baseline machine. Two fresh debug/editor launches with Vulkan validation and a warm texture cache used the same 1280 × 720 view. Set both `KAIJU_HIZ=1` and `KAIJU_HIZ_STATIC=1` for the static occlusion run. Set both to zero for the control. Use a separate output directory or save the first report and screenshot before the second launch.
+
+| Depth history | Idle GPU median ms | Path GPU median ms | Idle wall median ms | Path wall median ms | Idle / path Go allocations |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Off | 6.71 | 35.60 | 11.48 | 42.22 | 0 / 0 |
+| Static | 5.81 | 31.95 | 17.75 | 60.76 | 0 / 0 |
+
+Both runs measured zero Go bytes and zero collections over 360 idle and 120 moving frames each. Wall times varied substantially. These single runs establish correctness and allocation behavior. Repeat on an unloaded machine before drawing performance conclusions. The moving camera discarded static history and redrew the three cascades.
+
+At rest, 663,954 visible sections plus 1,456,579 depth rejections matched the independently expected 2,120,533. The opening captures differed at four pixels out of 921,600, with RGB RMSE 0.0211 on a 0–255 scale. The camera issued 1,309 compacted virtual geometry commands out of 7,159 reserved across 238 counted batches. Static foliage issued 399 indirect draws, with no direct fallbacks or repeated instance dispatches. All three directional cascades were cached.
+
+The isolated pyramid comparison verified 837 GPU frames through the orbit. Terrain reached 296 verified frames. Both foliage poses matched direct CPU drawing with zero interior holes and zero RGB RMSE. These comparisons use the same lighting model and do not evaluate PBR fidelity against Cycles.
 
 ## Run the isolated benchmarks
 

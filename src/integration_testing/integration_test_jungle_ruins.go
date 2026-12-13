@@ -48,7 +48,7 @@ func testJunglePyramid(host *engine.Host) {
 
 func loadJungleMesh(host *engine.Host, name string, triangles int) (string, string, jungle.Mesh) {
 	root := os.Getenv("KAIJU_JUNGLE")
-	s, err := jungle.Open(root)
+	s, err := jungle.OpenBenchmark(root)
 	if err != nil {
 		panic(err)
 	}

@@ -7,12 +7,13 @@
 package rendering
 
 import (
+	"encoding/binary"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
 	"sync"
+	"unsafe"
 	"weak"
 
 	"kaijuengine.com/engine/assets"
@@ -29,6 +30,7 @@ type Material struct {
 	Shader                    *Shader
 	Textures                  []*Texture
 	Instances                 map[string]*Material
+	instanceKey               []byte
 	ViewModeOverrides         map[RenderViewMode]*Material
 	Root                      weak.Pointer[Material]
 	PrepassMaterial           weak.Pointer[Material]
@@ -46,8 +48,8 @@ func (m *Material) HasTransparentSuffix() bool {
 }
 
 func (m *Material) SelectRoot() *Material {
-	if m.Root.Value() != nil {
-		return m.Root.Value()
+	if root := m.Root.Value(); root != nil {
+		return root
 	}
 	return m
 }
@@ -72,31 +74,34 @@ type MaterialData struct {
 
 func (m *Material) CreateInstance(textures []*Texture) *Material {
 	defer tracing.NewRegion("Material.CreateInstance").End()
-	instanceKey := strings.Builder{}
-	for i := range textures {
-		instanceKey.WriteString(textures[i].Key)
-		_, _ = fmt.Fprintf(&instanceKey, "@%p;", textures[i])
-	}
-	key := instanceKey.String()
-	// TODO:  Use a read lock?
+	m = m.SelectRoot()
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
-	if found, ok := m.Instances[key]; ok {
+	// Texture objects survive asset renames and can share a key (different
+	// filters). Encode their ordered identities into reusable root scratch.
+	// The map lookup borrows the bytes. Only an insertion copies the key.
+	m.instanceKey = m.instanceKey[:0]
+	for _, texture := range textures {
+		m.instanceKey = binary.LittleEndian.AppendUint64(m.instanceKey, uint64(uintptr(unsafe.Pointer(texture))))
+	}
+	if found := m.Instances[string(m.instanceKey)]; found != nil && slices.Equal(found.Textures, textures) {
 		return found
 	}
-	copy := &Material{}
-	*copy = *m
-	copy.Textures = slices.Clone(textures)
-	// TODO:  If using a read lock, then make sure to write lock the following line
-	m.Instances[key] = copy
-	copy.Root = weak.Make(m)
-	copy.Instances = nil
-	ppMat := copy.PrepassMaterial.Value()
-	if ppMat != nil {
-		ppMat = ppMat.CreateInstance(textures)
-		copy.PrepassMaterial = weak.Make(ppMat)
+	// Keep the mutex, scratch and variant caches owned by the root.
+	instance := &Material{
+		Id: m.Id, shaderInfo: m.shaderInfo, renderPass: m.renderPass, pipelineInfo: m.pipelineInfo,
+		Shader: m.Shader, Textures: slices.Clone(textures), Root: weak.Make(m),
+		ViewModeOverrides: m.ViewModeOverrides, IsLit: m.IsLit,
+		ReceivesShadows: m.ReceivesShadows, CastsShadows: m.CastsShadows,
 	}
-	return copy
+	if pre := m.PrepassMaterial.Value(); pre != nil {
+		instance.PrepassMaterial = weak.Make(pre.CreateInstance(textures))
+	}
+	if m.Instances == nil {
+		m.Instances = make(map[string]*Material)
+	}
+	m.Instances[string(m.instanceKey)] = instance
+	return instance
 }
 
 func (d *MaterialTextureData) FilterToVK() textures.Filter {
@@ -188,6 +193,7 @@ func (m *Material) Destroy(device *GPUDevice) {
 	m.Shader = nil
 	m.Textures = make([]*Texture, 0)
 	clear(m.Instances)
+	m.instanceKey = nil
 	clear(m.ViewModeOverrides)
 	clear(m.viewModePipelineMaterials)
 }

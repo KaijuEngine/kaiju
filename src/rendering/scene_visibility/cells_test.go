@@ -13,6 +13,34 @@ func testDraw(p uint32) DrawGeometry {
 	return DrawGeometry{IndexCount: 3 + p*3, FirstIndex: p * 6, VertexOffset: -int32(p)}
 }
 
+func TestPersistentInstanceHeader(t *testing.T) {
+	for _, count := range []int{1, 4096} {
+		idx, err := Build(make([]Placement, count))
+		if err != nil {
+			t.Fatal(err)
+		}
+		batches, err := idx.DrawBatches([]geometry.Frustum{{}}, testDraw, 24)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for b := range batches {
+			b.PackSourceTail(8)
+			if b.Words[1] != headerWords+cameraWords+commandWords+1+24 {
+				t.Fatalf("staging header grew with placement count: %d", b.Words[1])
+			}
+			b.Words = b.Words[:b.Words[1]]
+			b.Words[b.CommandOffset(0)+1] = uint32(count)
+			b.Words[b.RejectionOffset(0)] = 12
+			b.SharedTail()[0] = 42
+			b.Prepare(0, geometry.Frustum{})
+			if b.Words[b.CommandOffset(0)] != 3 || b.Words[b.CommandOffset(0)+1] != 0 ||
+				b.Words[b.RejectionOffset(0)] != 0 || b.SharedTail()[0] != 42 {
+				t.Fatal("command or counter overlaps the camera or material")
+			}
+		}
+	}
+}
+
 func TestCompactPlacementValidation(t *testing.T) {
 	placements := []Placement{{Prototype: 7}, {Prototype: 3}, {Disabled: true}, {Prototype: 7}, {Prototype: 3}}
 	idx, err := Build(placements)

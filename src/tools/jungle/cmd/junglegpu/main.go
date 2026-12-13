@@ -33,7 +33,7 @@ func run(root string, masksOnly bool) (report, error) {
 	if err != nil {
 		return result, err
 	}
-	s, err := jungle.Open(root)
+	s, err := jungle.OpenBenchmark(root)
 	if err != nil {
 		return result, err
 	}

@@ -3,10 +3,12 @@ package rendering
 import (
 	"fmt"
 	"log/slog"
+	"os"
 	"slices"
 	"unsafe"
 
 	"kaijuengine.com/engine/geometry"
+	"kaijuengine.com/rendering/gpu_enums"
 	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/scene_visibility"
 	vk "kaijuengine.com/rendering/vulkan"
@@ -29,10 +31,12 @@ type staticInstanceFrame struct {
 	block  *geometryBlock
 	set    vk.DescriptorSet
 	key    staticInstanceKey
+	depth  depthDescriptor
 }
 
 type staticInstanceCompute struct {
 	tried   bool
+	hiz     bool
 	shader  *Shader
 	jobs    []*staticInstanceFrame
 	barrier vk.MemoryBarrier
@@ -47,13 +51,27 @@ func (c *staticInstanceCompute) init(g *GPUDevice) {
 		return
 	}
 	db := g.Painter.caches.AssetDatabase()
-	const path = "scene_cells.comp.spv"
+	path := "scene_cells.comp.spv"
+	layouts := []ShaderLayout{{Binding: 0, Type: "StorageBuffer", Count: 1, Source: "buffer"}}
+	// Keep the single-buffer shader for the offscreen visibility tool and
+	// devices running without a static depth history.
+	const depthPath = "scene_cells_hiz.comp.spv"
+	if os.Getenv("KAIJU_HIZ") == "1" && os.Getenv("KAIJU_HIZ_STATIC") == "1" && db.Exists(depthPath) {
+		path = depthPath
+		layouts = append(layouts, ShaderLayout{Binding: 2, Type: "StorageBuffer", Count: 1, Source: "buffer"})
+		c.hiz = true
+	}
 	if !db.Exists(path) {
 		return
 	}
 	shader := NewShader(ShaderDataCompiled{Name: "Static instance visibility", Compute: path, LayoutGroups: []ShaderLayoutGroup{
-		{Type: "Compute", Layouts: []ShaderLayout{{Binding: 0, Type: "StorageBuffer", Count: 1, Source: "buffer"}}},
+		{Type: "Compute", Layouts: layouts},
 	}})
+	if c.hiz {
+		shader.pipelineInfo = &ShaderPipelineDataCompiled{PushConstant: ShaderPipelinePushConstantCompiled{
+			Size: uint32(unsafe.Sizeof(staticDepthPush{})), StageFlags: gpu_enums.ShaderStageComputeBit,
+		}}
+	}
 	if g.CreateShader(shader, db) == nil {
 		c.shader = shader
 	}
@@ -86,8 +104,6 @@ func (c *staticInstanceCompute) record(cmd vk.CommandBuffer) {
 		} else {
 			// Only the planes, LOD parameters, material and indirect command change.
 			vk.CmdUpdateBuffer(cmd, dst, 0, vk.DeviceSize(b.Words[1])*4, &b.Words[0])
-			at := b.CommandOffset(0)
-			vk.CmdUpdateBuffer(cmd, dst, vk.DeviceSize(at)*4, 20, &b.Words[at])
 		}
 		ch.latest = f
 	}
@@ -99,6 +115,9 @@ func (c *staticInstanceCompute) record(cmd vk.CommandBuffer) {
 	vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointCompute, vk.Pipeline(id.computePipeline.Handle))
 	for _, f := range c.jobs {
 		vk.CmdBindDescriptorSets(cmd, vulkan_const.PipelineBindPointCompute, vk.PipelineLayout(id.pipelineLayout.Handle), 0, 1, &f.set, 0, nil)
+		if c.hiz {
+			vk.CmdPushConstants(cmd, vk.PipelineLayout(id.pipelineLayout.Handle), vk.ShaderStageFlags(vulkan_const.ShaderStageComputeBit), 0, uint32(unsafe.Sizeof(f.key.depth)), unsafe.Pointer(&f.key.depth))
+		}
 		vk.CmdDispatch(cmd, f.batch.GroupsX, 1, 1)
 	}
 	c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessIndirectCommandReadBit | vulkan_const.AccessVertexAttributeReadBit | vulkan_const.AccessHostReadBit | vulkan_const.AccessTransferReadBit)}
@@ -109,7 +128,8 @@ func (c *staticInstanceCompute) record(cmd vk.CommandBuffer) {
 				continue
 			}
 			at := vk.DeviceSize(f.batch.CommandOffset(0)+1) * 4
-			f.region = vk.BufferCopy{SrcOffset: at, DstOffset: at, Size: 4}
+			// Copy instanceCount through the adjacent rejection counter.
+			f.region = vk.BufferCopy{SrcOffset: at, DstOffset: at, Size: 20}
 			vk.CmdCopyBuffer(cmd, vk.Buffer(f.chunk.resident.buffer.Handle), vk.Buffer(f.block.buffer.Handle), 1, &f.region)
 		}
 		c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessTransferWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessHostReadBit)}
@@ -177,16 +197,17 @@ func (ch *staticInstanceChunk) ensureFrame(g *GPUDevice, slot int, reference boo
 	f := &ch.frames[slot]
 	b := ch.template
 	size := int(b.InstanceOffset(1)) * 4
-	// GPU-local chunks never read the output back except for a single
-	// command counter. Reserve full vertex storage only for direct draws.
+	// GPU-local chunks only read back the command counters.
 	mappedSize := size
 	if ch.resident != nil && !reference {
-		mappedSize = int(b.CommandOffset(0)+5) * 4
+		mappedSize = int(b.Words[1]) * 4
 		if ch.latest == nil {
 			mappedSize = int(b.InstanceOffset(0)) * 4
 		}
 	}
-	if f.block != nil && len(f.block.mapped) >= mappedSize {
+	// Release the initial placement upload after this slot's first fence.
+	// A settled GPU-local chunk needs only a header per swapchain slot.
+	if f.block != nil && len(f.block.mapped) == mappedSize {
 		return nil
 	}
 	f.chunk = ch
@@ -203,7 +224,7 @@ func (ch *staticInstanceChunk) ensureFrame(g *GPUDevice, slot int, reference boo
 	f.block = next
 	f.batch = scene_visibility.CellBatch{GroupsX: b.GroupsX, GroupsY: 1, Words: unsafe.Slice((*uint32)(unsafe.Pointer(&f.block.mapped[0])), mappedSize/4)}
 	copy(f.batch.Words, b.Words)
-	clear(f.batch.Words[b.CommandOffset(0) : b.CommandOffset(0)+5])
+	clear(f.batch.Words[b.CommandOffset(0) : b.RejectionOffset(0)+1])
 	if ch.sets[slot].IsValid() {
 		f.set = vk.DescriptorSet(ch.sets[slot].Handle)
 		buf := f.block
@@ -215,6 +236,17 @@ func (ch *staticInstanceChunk) ensureFrame(g *GPUDevice, slot int, reference boo
 		vk.UpdateDescriptorSets(vk.Device(g.LogicalDevice.Handle), 1, &write, 0, nil)
 	}
 	return nil
+}
+
+// Each set belongs to a fenced slot. The no-history path still requires
+// a valid descriptor, but the shader never reads it with zero dimensions.
+func (f *staticInstanceFrame) bindDepth(g *GPUDevice, history *depthFrame) {
+	block := f.block
+	size := len(block.mapped)
+	if history != nil {
+		block, size = history.block, history.bytes
+	}
+	f.depth.bind(g, f.set, block.buffer, size)
 }
 
 // Slots are reused only after their fence. An unchanged view and material
@@ -287,6 +319,7 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 	}
 	reference := view.Key() != nil && view.Key().GeometryView() == GeometryOriginal
 	stats := &g.passes.geometry.Static
+	var history *depthFrame
 	if rp := group.MaterialInstance.renderPass; rp.IsShadowPass() {
 		stats = nil
 		key.frustum = geometry.Frustum{}
@@ -295,6 +328,8 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 				key.frustum.ExtractPlanes(lights.Lights[light].lightSpaceMatrix[cascade])
 			}
 		}
+	} else if g.static.hiz && !reference && rp.construction.depthPyramid {
+		history = g.depthHistory(view)
 	}
 	tail := unsafe.Slice((*uint32)(base), group.instanceSize/4)[16:]
 	var first uint32
@@ -308,9 +343,15 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		b := &f.batch
 		n := b.PlacementCount()
 		key.direct = reference || f.set == nil
+		if !key.direct && g.static.hiz {
+			key.depth = staticHistory(history)
+		} else {
+			key.depth = staticDepthPush{}
+		}
 		if stats != nil {
 			stats.Placements += int(n)
 			stats.Visible += int(b.Words[b.CommandOffset(0)+1])
+			stats.Occluded += int(b.Words[b.RejectionOffset(0)])
 			if !key.direct {
 				stats.IndirectDraws++
 			} else {
@@ -319,6 +360,9 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		}
 		if f.update(key, tail) {
 			if !key.direct {
+				if g.static.hiz {
+					f.bindDepth(g, history)
+				}
 				g.static.jobs = append(g.static.jobs, f)
 				if stats != nil {
 					stats.Dispatches++

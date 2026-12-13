@@ -83,6 +83,24 @@ func TestStaticStreamReuseAndDrawIsolation(t *testing.T) {
 		if !frame.update(key, tail) {
 			t.Fatal("mode switch did not invalidate the draw")
 		}
+		history := depthFrame{key: depthKey{width: 1920, height: 1080, camera: matrix.Mat4Identity(), projection: matrix.Mat4Identity()}}
+		key.depth = staticHistory(&history)
+		if !frame.update(key, tail) || frame.update(key, tail) {
+			t.Fatal("depth history must invalidate the draw only once")
+		}
+		b.Words[b.RejectionOffset(0)] = 7
+		key.depth = staticHistory(nil)
+		if !frame.update(key, tail) || b.Words[b.RejectionOffset(0)] != 0 {
+			t.Fatal("stale depth rejections after camera history expired")
+		}
+		if n := testing.AllocsPerRun(100, func() {
+			key.depth = staticHistory(&history)
+			frame.update(key, tail)
+			key.depth = staticHistory(nil)
+			frame.update(key, tail)
+		}); n != 0 {
+			t.Fatalf("static depth transitions allocated %g", n)
+		}
 	}
 }
 

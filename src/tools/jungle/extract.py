@@ -73,7 +73,7 @@ def node_graph(tree, root):
                         alphaMode=im.alpha_mode, interpolation=n.interpolation, extension=n.extension)
         for attr in ("target", "is_active_output", "space", "uv_map", "sky_type", "sun_disc",
                      "sun_elevation", "sun_rotation", "sun_size", "sun_intensity", "altitude",
-                     "air_density", "dust_density", "ozone_density", "sun_direction",
+                     "air_density", "aerosol_density", "ozone_density", "sun_direction",
                      "turbidity", "ground_albedo"):
             if hasattr(n, attr):
                 v = getattr(n, attr)
@@ -212,8 +212,13 @@ def asset_inventory(manifest, root):
     paths = {credits, *refs}
     for graph in [manifest["sky"], *(m["nodes"] for m in manifest["materials"])]:
         paths.update(n["path"] for n in graph if "path" in n)
+    # These are the actual linear PNGs sampled by the Go renderer. Checking
+    # just the source EXRs cannot detect missing or stale converted maps.
+    linear = [(Path("linear") / name).with_suffix(".png").as_posix()
+              for name in sorted(paths) if name.endswith(".exr")]
     manifest.update(referenceImages=refs, credits=credits,
-                    assetSHA256={name: digest(root / name) for name in sorted(paths)})
+                    assetSHA256={name: digest(root / name) for name in sorted(paths)},
+                    linearSHA256={name: digest(root / name) for name in linear})
 
 
 def export(dg, root, sha):

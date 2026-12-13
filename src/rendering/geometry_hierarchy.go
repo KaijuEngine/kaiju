@@ -108,11 +108,12 @@ func (c *geometryCompute) cacheHierarchy(a *virtualMesh) bool {
 }
 
 type geometryFeedback struct {
-	mesh      *virtualMesh
-	state     *geometryDrawState
-	base      uint32
-	instances int
-	expected  [4]int
+	mesh                 *virtualMesh
+	state                *geometryDrawState
+	base                 uint32
+	instances            int
+	expected             [4]int
+	firstCount, endCount int
 }
 
 func feedbackCounts(stats GeometryStats) [4]int {
@@ -128,6 +129,11 @@ func (c *geometryCompute) feedback(p *geometryPool, frame int) {
 		for _, job := range f.feedback {
 			a := job.mesh
 			var stats GeometryStats
+			for _, block := range f.counts[job.firstCount:job.endCount] {
+				stats.CompactBatches++
+				stats.CompactCapacity += int(block.capacity)
+				stats.CompactCommands += int(f.words[block.at])
+			}
 			base := job.base
 			at := f.words[base+18]
 			for i := range a.pages {

@@ -23,7 +23,7 @@ func init() { tests["jungle-foliage"] = testJungleFoliage }
 // compaction and indirect rasterization against CPU culling and direct draws.
 func testJungleFoliage(host *engine.Host) {
 	root := os.Getenv("KAIJU_JUNGLE")
-	s, err := jungle.Open(root)
+	s, err := jungle.OpenBenchmark(root)
 	if err != nil {
 		panic(err)
 	}
@@ -116,7 +116,7 @@ func testJungleFoliage(host *engine.Host) {
 				}
 				diff := measureGeometryDifference(img, ref)
 				fmt.Printf("Foliage pose %d: GPU %+v CPU %+v cached cascades %d image %+v\n", i, gpu, cpu, stats.CachedCascades, diff)
-				if cpu.DirectDraws == 0 || cpu.Visible != gpu.Visible || !diff.acceptable() {
+				if cpu.DirectDraws == 0 || cpu.Visible != gpu.Visible+gpu.Occluded || !diff.acceptable() {
 					panic("static GPU/CPU mismatch")
 				}
 				if i == 1 {

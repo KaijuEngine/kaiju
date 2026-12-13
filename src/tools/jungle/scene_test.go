@@ -68,17 +68,21 @@ func TestAssetInventory(t *testing.T) {
 	for _, name := range []string{"reference.png", "credits.txt", "sky.exr", "leaf.png"} {
 		s.AssetSHA256[name] = write(name, name)
 	}
+	if err := os.Mkdir(filepath.Join(root, "linear"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s.LinearSHA256 = map[string]string{"linear/sky.png": write("linear/sky.png", "linear/sky.png")}
 	if err := s.Verify(); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"reference.png", "credits.txt", "sky.exr", "leaf.png"} {
+	for _, name := range []string{"reference.png", "credits.txt", "sky.exr", "leaf.png", "linear/sky.png"} {
 		write(name, "changed")
 		if s.Verify() == nil {
 			t.Fatalf("undetected asset change in %s", name)
 		}
 		write(name, name)
 	}
-	s.AssetSHA256 = nil // Original v1 exports did not hash textures.
+	s.AssetSHA256, s.LinearSHA256 = nil, nil // Original v1 exports did not hash textures.
 	if err := s.Verify(); err != nil {
 		t.Fatal(err)
 	}

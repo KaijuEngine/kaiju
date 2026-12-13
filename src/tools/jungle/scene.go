@@ -12,7 +12,9 @@ import (
 	"io"
 	"math"
 	"os"
+	"path"
 	"path/filepath"
+	"strings"
 
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
@@ -103,6 +105,7 @@ type Scene struct {
 	ReferenceImages        []string
 	Credits                string
 	AssetSHA256            map[string]string
+	LinearSHA256           map[string]string
 	Camera                 Camera
 	Sky                    []json.RawMessage
 	Meshes                 []Mesh
@@ -232,9 +235,19 @@ func (s *Scene) Verify() error {
 	if s.AssetSHA256 != nil && len(s.AssetSHA256) != len(assets) {
 		return fmt.Errorf("asset inventory has %d hashes for %d assets", len(s.AssetSHA256), len(assets))
 	}
+	linear := 0
 	for name := range assets {
 		if !filepath.IsLocal(name) {
 			return fmt.Errorf("non-local asset path %q", name)
+		}
+		// Older exports allowed the caller to bake EXRs separately. New
+		// manifests also identify the renderer's linear PNG sidecars.
+		if s.LinearSHA256 != nil && strings.HasSuffix(name, ".exr") {
+			png := path.Join("linear", strings.TrimSuffix(name, ".exr")+".png")
+			if err := s.verifyFile(png, s.LinearSHA256[png]); err != nil {
+				return err
+			}
+			linear++
 		}
 		if s.AssetSHA256 != nil {
 			if err := s.verifyFile(name, s.AssetSHA256[name]); err != nil {
@@ -249,6 +262,9 @@ func (s *Scene) Verify() error {
 				return fmt.Errorf("invalid texture %s", name)
 			}
 		}
+	}
+	if len(s.LinearSHA256) != linear {
+		return fmt.Errorf("linear inventory has %d hashes for %d assets", len(s.LinearSHA256), linear)
 	}
 	for _, name := range []string{"cells.bin", "instances.bin", "meshes.bin"} {
 		if err := s.verifyFile(name, s.SHA256[name]); err != nil {

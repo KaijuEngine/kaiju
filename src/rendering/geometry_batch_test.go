@@ -101,7 +101,7 @@ func TestGeometryBatchBoundaries(t *testing.T) {
 		compute.packShadow(&f, &s, 8)
 	}
 	run()
-	if !slices.Equal(s.indirect, []geometryIndirect{{a, 1, 1}, {c, 6, 2}, {other, 16, 1}}) ||
+	if !slices.Equal(s.indirect, []geometryIndirect{{a, 1, 1, 0}, {c, 6, 2, 0}, {other, 16, 1, 0}}) ||
 		!slices.Equal(f.words[1:], []uint32{6, 2, 0, 0, 0, 3, 1, 0, 0, 0, 12, 3, 9, 0, 4, 9, 1, 0, 0, 0}) {
 		t.Fatalf("invalid shadow batch %+v: %v", s.indirect, f.words)
 	}
@@ -139,7 +139,7 @@ func TestGeometryBatchesSharePageAddresses(t *testing.T) {
 	// precede all detail commands even though the CPU cut is in instance order.
 	table := uint32(1 + 3*(geometryHeaderWords+2))
 	output := table + 2*geometryGroupWords
-	if !slices.Equal(s.indirect, []geometryIndirect{{&a.pages[1], output, 3}, {&a.pages[0], output + 15, 3}}) {
+	if !slices.Equal(s.indirect, []geometryIndirect{{&a.pages[1], output, 3, 0}, {&a.pages[0], output + 15, 3, 0}}) {
 		t.Fatalf("expected one multi-draw per block: %+v", s.indirect)
 	}
 	if len(f.expected) != 6 || len(f.jobs) != 3 || len(f.words) != int(output)+30 {
@@ -189,5 +189,89 @@ func TestGeometryArenaGrowth(t *testing.T) {
 		if f.growBytes != tc.want || f.demandWords != 0 || cap(f.words)*4 != geometryCommandBytes {
 			t.Fatalf("demand %+v produced growth target %d", tc, f.growBytes)
 		}
+	}
+}
+
+func TestGeometryCompactedDraws(t *testing.T) {
+	a := selectionFixture(t).virtual
+	a.pages[0] = geometryPage{block: &geometryBlock{slot: 2}, first: 21}
+	s := geometryDrawState{reference: true, models: []matrix.Mat4{
+		matrix.Mat4Identity(), matrix.Mat4Identity(), matrix.Mat4Identity(),
+	}}
+	s.models[1][14] = -100
+	p := geometryProjection{pixelScale: 2, forward: matrix.Vec3{0, 0, -1}}
+	pool := geometryPool{settings: vg.DefaultSettings()}
+	c := &pool.compute
+	c.compact, c.verify = true, true
+	f := &c.frames[0]
+	f.words = make([]uint32, 0, 512)
+	s.selectRanges(&pool, a, p, GeometryShaded, true)
+	const table = 3 * (geometryHeaderWords + 2)
+	const root = table + 2*geometryGroupWords
+	const detail = root + 1 + 3*5
+	run := func() {
+		s.indirect = s.indirect[:0]
+		if !c.pack(f, &s, a, p, 1, 3, nil) {
+			t.Fatal("compacted job fell back")
+		}
+		if len(s.indirect) != 2 || s.indirect[0].countAt != root || s.indirect[1].countAt != detail ||
+			f.words[table+1] != detail || f.words[table+2] != 0 || f.words[table+geometryGroupWords+1] != root ||
+			f.words[root] != 0 || f.words[detail] != 0 || len(f.words) != detail+16 {
+			t.Fatal("incorrect counter layout or counter not reset before reusing frame")
+		}
+		// Simulate completion in reverse placement order. The first instance
+		// and last instance use detail, the middle one uses the pinned root.
+		f.words[root], f.words[detail] = 1, 2
+		copy(f.words[root+1:], []uint32{3, 1, 0, 0, 1})
+		copy(f.words[detail+1:], []uint32{6, 1, 21, 0, 2, 6, 1, 21, 0, 0})
+		f.submitted = true
+		c.feedback(&pool, 0)
+		c.beginFrame(0, maxGeometryCommandBytes)
+		if s.gpuStats.CompactCommands != 3 || s.gpuStats.CompactCapacity != 6 || s.gpuStats.CompactBatches != 2 {
+			t.Fatal("wrong compacted draw counts")
+		}
+	}
+	run()
+	if c.verified != 1 {
+		t.Fatal("compacted commands skipped verification")
+	}
+	if n := testing.AllocsPerRun(100, run); n != 0 {
+		t.Fatalf("compacted draws allocated %g times", n)
+	}
+	// Only one counter fits after allowing for the three job indices.
+	f.words = f.words[: 0 : root+30+1+3]
+	s.indirect = s.indirect[:0]
+	if !c.pack(f, &s, a, p, 1, 3, nil) || len(f.counts) != 1 || len(f.expected) != 3 ||
+		len(f.compactExpected) != 1 || s.indirect[1].countAt != 0 || len(f.words)+len(f.jobs) != cap(f.words) {
+		t.Fatal("mixed compacted and fixed-output jobs must fit without exceeding the arena")
+	}
+	c.feedback(&pool, 0)
+	c.beginFrame(0, maxGeometryCommandBytes)
+	s.indirect = s.indirect[:0]
+	if !c.pack(f, &s, a, p, 1, 2, nil) || len(f.counts) != 0 || len(s.indirect) != 4 || len(f.expected) != 6 {
+		t.Fatal("expected split fixed draws at a two-command device limit")
+	}
+}
+
+func TestGeometryCompactionRejectsBadCommands(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		count, index uint32
+	}{
+		{"missing", 0, 10}, {"overflow", 2, 10}, {"wrong index", 1, 11},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := geometryCommands{
+				words:           []uint32{0, tc.count, 3, 1, tc.index, 0, 0},
+				counts:          []geometryCount{{at: 1, capacity: 1}},
+				compactExpected: []geometryCheck{{1, [5]uint32{3, 1, 10, 0, 0}}},
+			}
+			defer func() {
+				if recover() == nil {
+					t.Fatal("accepted invalid commands")
+				}
+			}()
+			f.verifyCompact()
+		})
 	}
 }

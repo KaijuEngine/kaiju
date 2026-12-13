@@ -58,6 +58,9 @@ func NewStaticInstanceLOD(mesh *Mesh, models []matrix.Mat4, bounds geometry.AABB
 // completed slot and can lag the displayed frame. Shadows have separate cuts.
 type StaticInstanceStats struct {
 	Placements, Visible, IndirectDraws, DirectDraws, Dispatches int
+	// Occluded counts sections passing frustum and LOD tests but hidden
+	// by a matching static depth history, from the same slot as Visible.
+	Occluded int
 }
 
 type staticInstanceView struct {
@@ -68,6 +71,24 @@ type staticInstanceView struct {
 type staticInstanceKey struct {
 	detail     scene_visibility.DetailBand
 	frustum    geometry.Frustum
+	depth      staticDepthPush
 	indexCount uint32
 	direct     bool
+}
+
+type staticDepthPush struct {
+	clip          [16]float32
+	width, height uint32
+}
+
+func staticHistory(f *depthFrame) staticDepthPush {
+	if f == nil {
+		return staticDepthPush{}
+	}
+	k := &f.key
+	p := staticDepthPush{width: uint32(k.width), height: uint32(k.height)}
+	for i, v := range matrix.Mat4Multiply(k.camera, k.projection) {
+		p.clip[i] = float32(v)
+	}
+	return p
 }

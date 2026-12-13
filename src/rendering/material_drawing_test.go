@@ -78,6 +78,30 @@ func TestMaterialCreateInstanceWithPrepass(t *testing.T) {
 	}
 }
 
+func TestMaterialInstanceCacheRetainsTextureIdentity(t *testing.T) {
+	prepass := &Material{Id: "depth"}
+	root := &Material{Id: "pbr", PrepassMaterial: weak.Make(prepass)}
+	textures := []*Texture{{Key: "stone"}, {Key: "stone"}, {Key: "roughness"}, {Key: "emission"}}
+	reversed := []*Texture{textures[1], textures[0], textures[2], textures[3]}
+	a, b := root.CreateInstance(textures), root.CreateInstance(reversed)
+	if a == b || a.PrepassMaterial.Value() == b.PrepassMaterial.Value() {
+		t.Fatal("distinct texture slots with matching names shared an instance")
+	}
+	textures[0].Key = "renamed"
+	if n := testing.AllocsPerRun(200, func() {
+		if a.CreateInstance(reversed) != b || root.CreateInstance(textures) != a {
+			t.Fatal("material cache failed to retain instances after texture rename")
+		}
+	}); n != 0 {
+		t.Fatalf("warmed material lookup allocated %g times", n)
+	}
+	// Replacing an instance's textures must not return stale bindings.
+	a.Textures[0] = textures[1]
+	if fresh := root.CreateInstance(textures); fresh == a || fresh.Textures[0] != textures[0] {
+		t.Fatal("reused an instance with different texture bindings")
+	}
+}
+
 func TestMaterialTextureDataFilterToVK(t *testing.T) {
 	cases := []struct {
 		filter string

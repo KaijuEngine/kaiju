@@ -36,7 +36,8 @@ type Draw struct {
 // scene_cells.comp header: leaf count, leaves, masks, commands, draw count,
 // placement remap, placement count, source records, output records, stride,
 // shared tail size. Each camera has six planes and an optional detail band.
-// A template record follows the array of cameras.
+// A template record follows the array of cameras. Instance-record batches
+// reserve one depth-rejection counter per pose after the indirect commands.
 // Addresses and strides throughout the buffer are measured in uint32 words.
 const (
 	headerWords  = 11
@@ -76,17 +77,29 @@ func (idx *Index) cellBatches(frusta []geometry.Frustum, geometryFor func(uint32
 	// Vulkan 1.1 guarantees a 128 MiB storage range. Leave some headroom.
 	const maxWords = 96 << 18
 	first := headerWords + len(frusta)*cameraWords
+	rejections := 0
+	if recordWords != 0 {
+		rejections = len(frusta)
+	}
+	// Static draw streams have one prototype and one camera. Put the
+	// command and its rejection counter before the shared material tail
+	// so the entire changing region is one small, contiguous header.
+	inline := recordWords != 0 && len(idx.prototypes) == 1 && len(frusta) == 1
+	if inline {
+		first += commandWords + 1
+		rejections = 0
+	}
 	perCell := uint64(cellWords + leafSize*boxWords + len(frusta))
 	if geometryFor != nil {
 		perCell += leafSize*(1+uint64(recordWords)+uint64(max(1, recordWords))*uint64(len(frusta))) + commandWords*uint64(len(frusta))
 	}
-	if perCell+uint64(recordWords) > uint64(maxWords-first) {
+	if perCell+uint64(recordWords) > uint64(maxWords-first-rejections) {
 		return nil, fmt.Errorf("a cell with %d cameras and %d words per record exceeds dispatch storage", len(frusta), recordWords)
 	}
 	first += int(recordWords)
-	limit := min(len(idx.nodes), (maxWords-first)/int(perCell))
+	limit := min(len(idx.nodes), (maxWords-first-rejections)/int(perCell))
 	return func(yield func(CellBatch) bool) {
-		words := make([]uint32, first+limit*int(perCell))
+		words := make([]uint32, first+limit*int(perCell)+rejections)
 		cells := make([]Range, 0, limit)
 		var draws []Draw
 		prototypeIndex := 0
@@ -134,8 +147,13 @@ func (idx *Index) cellBatches(frusta []geometry.Frustum, geometryFor func(uint32
 			end := box + len(cells)*len(frusta)
 			clear(words[box:end])
 			if geometryFor != nil {
-				words[3], words[4] = uint32(end), uint32(len(draws))
-				end += len(draws) * commandWords * len(frusta)
+				words[4] = uint32(len(draws))
+				if inline {
+					words[3] = headerWords + cameraWords
+				} else {
+					words[3] = uint32(end)
+					end += len(draws)*commandWords*len(frusta) + rejections
+				}
 				start, last := cells[0].First, cells[len(cells)-1]
 				ids := idx.ids[start : last.First+last.Count]
 				words[5], words[6] = uint32(end), uint32(len(ids))
@@ -201,6 +219,11 @@ func (b CellBatch) CommandOffset(pose int) uint32 {
 	return b.Words[3] + uint32(pose)*b.DrawCount()*commandWords
 }
 
+// RejectionOffset is valid for batches with vertex instance records.
+func (b CellBatch) RejectionOffset(pose int) uint32 {
+	return b.CommandOffset(int(b.GroupsY)) + uint32(pose)
+}
+
 // InstanceOffset points at the compacted vertex stream in words. Bind here
 // and use the command's firstInstance to index each prototype's survivors.
 func (b CellBatch) InstanceOffset(pose int) uint32 {
@@ -253,6 +276,9 @@ func (b CellBatch) PrepareDetail(pose int, f geometry.Frustum, d DetailBand) {
 	}
 	for i := range b.DrawCount() {
 		b.Words[b.CommandOffset(pose)+commandWords*i+1] = 0
+	}
+	if b.Words[9] != 0 {
+		b.Words[b.RejectionOffset(pose)] = 0
 	}
 }
 

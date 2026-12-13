@@ -35,15 +35,9 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	s, err := jungle.Open(*root)
+	s, err := jungle.OpenBenchmark(*root)
 	if err != nil {
 		log.Fatal(err)
-	}
-	// A viewport-only export loses nearly all scatter. Pin this fixture's census
-	// independently of the exporter and the manifest.
-	want := jungle.Totals{Instances: 8653286, Prototypes: 342, Triangles: 15756794, Expanded: 1105655509989, Cells: 87909}
-	if s.Totals != want || len(s.Camera.Path) != 120 || len(s.Materials) != 317 || s.CellSize != 32 {
-		log.Fatalf("unexpected Jungle Ruins dataset %+v", s.Totals)
 	}
 	if err = s.Verify(); err != nil {
 		log.Fatal(err)

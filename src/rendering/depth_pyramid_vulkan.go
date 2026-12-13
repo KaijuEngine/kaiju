@@ -38,6 +38,23 @@ type gpuDepthPyramid struct {
 	frames                [maxFramesInFlight]depthFrame
 }
 
+// One scratch record per fenced descriptor set. Residency changes can
+// invalidate the depth pyramid even during a fully warmed camera traversal.
+type depthDescriptor struct {
+	info  [1]vk.DescriptorBufferInfo
+	write vk.WriteDescriptorSet
+}
+
+func (d *depthDescriptor) bind(g *GPUDevice, set vk.DescriptorSet, buffer gpu_types.Buffer, size int) {
+	info := bufferInfo(vk.Buffer(buffer.Handle), vk.DeviceSize(size))
+	if d.info[0] == info && d.write.DstSet == set {
+		return
+	}
+	d.info[0] = info
+	d.write = prepareSetWriteBuffer(set, d.info[:], 2, vc.DescriptorTypeStorageBuffer)
+	vk.UpdateDescriptorSets(vk.Device(g.LogicalDevice.Handle), 1, &d.write, 0, nil)
+}
+
 type depthKey struct {
 	view               *RenderView
 	mask               RenderLayerMask

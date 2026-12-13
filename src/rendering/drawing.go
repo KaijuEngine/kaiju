@@ -60,17 +60,26 @@ func (d *Drawing) MatchesLayer(mask RenderLayerMask) bool {
 type RenderPassGroup struct {
 	renderPass *RenderPass
 	draws      []ShaderDraw
+	layers     RenderLayerMask
 }
 
 func (d *RenderPassGroup) MatchesLayer(mask RenderLayerMask) bool {
+	return d.layers&mask != 0
+}
+
+// A group can acquire new layer bindings without changing its pass order.
+// Rebuild the union only when recycling a slot removes a previous layer.
+func (d *RenderPassGroup) rebuildLayers() {
+	d.layers = 0
 	for i := range d.draws {
 		for j := range d.draws[i].instanceGroups {
-			if d.draws[i].instanceGroups[j].MatchesLayer(mask) {
-				return true
-			}
+			d.layers |= d.draws[i].instanceGroups[j].EffectiveLayer()
 		}
 	}
-	return false
+}
+
+func (d *RenderPassGroup) activeForView(view *RenderViewFrame) bool {
+	return d.MatchesLayer(view.LayerMask()) && (!view.Options.UIIsolation || d.renderPass.construction.Name == "ui_css")
 }
 
 type Drawings struct {
@@ -201,8 +210,13 @@ func (d *Drawings) addToRenderPassGroup(drawing *Drawing, rpGroup *RenderPassGro
 		group.AddInstance(drawing.ShaderData)
 		group.MaterialInstance.Textures = drawing.Material.Textures
 		group.sort = drawing.Sort
+		rpGroup.layers |= group.Layer
 		if idx >= 0 {
+			oldLayers := draw.instanceGroups[idx].EffectiveLayer()
 			draw.instanceGroups[idx] = group
+			if oldLayers&^group.Layer != 0 {
+				rpGroup.rebuildLayers()
+			}
 		} else {
 			draw.AddInstanceGroup(group)
 		}
@@ -253,9 +267,12 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 			if step.shadow && shadowLightIndex < 0 {
 				continue
 			}
-			j := step.group
-			for k := range d.renderPassGroups[j].draws {
-				draw := &d.renderPassGroups[j].draws[k]
+			rpGroup := &d.renderPassGroups[step.group]
+			if !rpGroup.activeForView(&views[i]) {
+				continue
+			}
+			for k := range rpGroup.draws {
+				draw := &rpGroup.draws[k]
 				for g := range draw.instanceGroups {
 					if draw.instanceGroups[g].MatchesLayer(layerMask) {
 						draw.instanceGroups[g].CaptureDataForView(lights, views[i])
@@ -340,6 +357,10 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 	}
 	for _, view := range views {
 		scratch.geometry = GeometryStats{}
+		viewLights := lights
+		if state := device.globalUniformsForView(view.Key()); state != nil {
+			viewLights.Lights = state.lights.values[:state.lights.count]
+		}
 		if v := view.Key(); v != nil {
 			projection := view.geometryProjection()
 			v.mutex.Lock()
@@ -363,21 +384,18 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 			if !rp.Buffer.IsValid() || (step.shadow && shadowLightIndex < 0) {
 				continue
 			}
-			if view.Options.UIIsolation && rp.construction.Name != "ui_css" {
-				continue
-			}
-			if !rpGroup.MatchesLayer(layerMask) {
+			if !rpGroup.activeForView(&view) {
 				continue
 			}
 			if step.shadow && step.cascade >= 0 && step.cascade < MaxCascades {
 				// Keep the stored depth descriptor in shadows. A cache hit
 				// records no render pass, clear, or compute dispatch.
-				if device.drawShadow(view, rpGroup, lights, shadowLightIndex, step.cascade) {
+				if device.drawShadow(view, rpGroup, viewLights, shadowLightIndex, step.cascade) {
 					scratch.geometry.CachedCascades++
 					continue
 				}
 			} else {
-				device.DrawView(rp, rpGroup.draws, lights, shadows, view, layerMask)
+				device.DrawView(rp, rpGroup.draws, viewLights, shadows, view, layerMask)
 			}
 			drawnPasses = append(drawnPasses, rp)
 		}

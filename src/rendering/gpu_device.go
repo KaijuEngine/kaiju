@@ -39,6 +39,7 @@ type GPUDevice struct {
 }
 
 type globalUniformBufferSet struct {
+	lights  viewLights
 	mapped  [maxFramesInFlight]unsafe.Pointer
 	buffers [maxFramesInFlight]gpu_types.Buffer
 	memory  [maxFramesInFlight]gpu_types.DeviceMemory
@@ -269,17 +270,22 @@ func (g *GPUDevice) deferGlobalUniformBufferSetDestroy(state *globalUniformBuffe
 	g.LogicalDevice.bufferTrash.Add(pd)
 }
 
-func (g *GPUDevice) ensureGlobalUniformsForView(view *RenderView) (*globalUniformBufferSet, error) {
-	if g.globalUniforms == nil {
-		g.globalUniforms = make(map[*RenderView]*globalUniformBufferSet)
-	}
-	if state, ok := g.globalUniforms[view]; ok {
-		return state, nil
+func (g *GPUDevice) globalUniformsForView(view *RenderView) *globalUniformBufferSet {
+	if state := g.globalUniforms[view]; state != nil {
+		return state
 	}
 	if view != nil && view.Name() == DefaultRenderViewName {
-		if state, ok := g.globalUniforms[nil]; ok {
-			return state, nil
-		}
+		return g.globalUniforms[nil]
+	}
+	return nil
+}
+
+func (g *GPUDevice) ensureGlobalUniformsForView(view *RenderView) (*globalUniformBufferSet, error) {
+	if state := g.globalUniformsForView(view); state != nil {
+		return state, nil
+	}
+	if g.globalUniforms == nil {
+		g.globalUniforms = make(map[*RenderView]*globalUniformBufferSet)
 	}
 	state, err := g.createGlobalUniformBufferSet()
 	if err != nil {
@@ -370,13 +376,14 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 			screenSize = matrix.Vec2{matrix.Float(w), matrix.Float(h)}
 		}
 	}
-	viewCamera := renderViewCameraForGlobals(view, camera)
-	ubo := globalShaderDataForCamera(viewCamera, uiCamera, lights, runtime, screenSize)
-	frame := g.Painter.currentFrame
 	state, err := g.ensureGlobalUniformsForView(view.Key())
 	if err != nil {
 		return err
 	}
+	viewCamera := renderViewCameraForGlobals(view, camera)
+	viewLights := state.lights.capture(viewCamera, lights)
+	ubo := globalShaderDataForCamera(viewCamera, uiCamera, viewLights, runtime, screenSize)
+	frame := g.Painter.currentFrame
 	// Host-coherent memory remains mapped for the slot's lifetime. The
 	// frame fence has completed before this write.
 	*(*GlobalShaderData)(state.mapped[frame]) = ubo

@@ -1,6 +1,7 @@
 package rendering
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"slices"
@@ -21,6 +22,11 @@ const absentGeometryGroup = ^uint32(0)
 type geometryIndirect struct {
 	page         *geometryPage
 	offset, runs uint32
+	countAt      uint32 // zero for a fixed-size draw, otherwise the preceding word
+}
+
+type geometryCount struct {
+	at, capacity uint32
 }
 
 type geometryCommands struct {
@@ -36,10 +42,12 @@ type geometryCommands struct {
 	words            []uint32
 	jobs             []uint32
 	expected         []geometryCheck
+	counts           []geometryCount
+	compactExpected  []geometryCheck
+	compactActual    []geometryCheck
 	feedback         []geometryFeedback
 	submitted, bound bool
-	depthBuffer      gpu_types.Buffer
-	depthSize        int
+	depth            depthDescriptor
 }
 
 type geometryCheck struct {
@@ -50,6 +58,7 @@ type geometryCheck struct {
 type geometryCompute struct {
 	shader        *Shader
 	tried, verify bool
+	compact       bool
 	sets          [maxFramesInFlight]gpu_types.DescriptorSet
 	frames        [maxFramesInFlight]geometryCommands
 	heap          *geometryBlock
@@ -97,6 +106,7 @@ func (c *geometryCompute) init(g *GPUDevice) {
 	c.nodes = unsafe.Slice((*uint32)(unsafe.Pointer(&c.heap.mapped[0])), hierarchyBytes/4)
 	c.pool = pool
 	c.shader = shader
+	c.compact = device.supportsDrawIndirectCount()
 	c.sets = sets
 }
 
@@ -117,20 +127,55 @@ func (c *geometryCompute) destroy(g *GPUDevice) {
 // memory only after its fence, without stalling a live frame for readback.
 func (c *geometryCompute) beginFrame(frame int, maxStorage uint32) {
 	f := &c.frames[frame]
-	if f.submitted && len(f.expected) > 0 {
+	if f.submitted && c.verify && (len(f.expected) > 0 || len(f.counts) > 0) {
 		for _, check := range f.expected {
 			got := f.words[check.at : check.at+5]
 			if !slices.Equal(check.command[:], got) {
 				panic(fmt.Sprintf("Virtualized Geometry indirect command at %d: got %v, expected %v", check.at, got, check.command))
 			}
 		}
+		f.verifyCompact()
 		c.verified++
 	}
 	f.bound, f.submitted = false, false
 	f.expected = f.expected[:0]
+	f.compactExpected = f.compactExpected[:0]
+	f.counts = f.counts[:0]
 	f.words = f.words[:0]
 	f.jobs = f.jobs[:0]
 	f.planCapacity(maxStorage)
+}
+
+// Workgroups can append in any order. Compare complete command multisets,
+// including the block that owns the indices, after the frame fence.
+func (f *geometryCommands) verifyCompact() {
+	f.compactActual = f.compactActual[:0]
+	for _, block := range f.counts {
+		n := f.words[block.at]
+		if n > block.capacity {
+			panic(fmt.Sprintf("Virtualized Geometry command count %d exceeds capacity %d", n, block.capacity))
+		}
+		for i := range n {
+			start := block.at + 1 + i*5
+			f.compactActual = append(f.compactActual, geometryCheck{block.at, [5]uint32(f.words[start : start+5])})
+		}
+	}
+	if len(f.compactActual) != len(f.compactExpected) {
+		panic(fmt.Sprintf("Virtualized Geometry compact commands GPU %d, CPU %d", len(f.compactActual), len(f.compactExpected)))
+	}
+	compare := func(a, b geometryCheck) int {
+		if n := cmp.Compare(a.at, b.at); n != 0 {
+			return n
+		}
+		return slices.Compare(a.command[:], b.command[:])
+	}
+	slices.SortFunc(f.compactActual, compare)
+	slices.SortFunc(f.compactExpected, compare)
+	for i, got := range f.compactActual {
+		if got != f.compactExpected[i] {
+			panic(fmt.Sprintf("Virtualized Geometry compact command %d: got %v, expected %v", i, got, f.compactExpected[i]))
+		}
+	}
 }
 
 func (f *geometryCommands) planCapacity(maxStorage uint32) {
@@ -197,17 +242,12 @@ func (c *geometryCompute) prepare(g *GPUDevice, s *geometryDrawState, a *virtual
 		if depth := g.depthBinding(); depth != nil {
 			buffer, size = depth.block.buffer, depth.bytes
 		}
-		if f.depthBuffer != buffer || f.depthSize != size {
-			info := bufferInfo(vk.Buffer(buffer.Handle), vk.DeviceSize(size))
-			write := prepareSetWriteBuffer(vk.DescriptorSet(c.sets[g.Painter.currentFrame].Handle), []vk.DescriptorBufferInfo{info}, 2, vulkan_const.DescriptorTypeStorageBuffer)
-			vk.UpdateDescriptorSets(vk.Device(g.LogicalDevice.Handle), 1, &write, 0, nil)
-			f.depthBuffer, f.depthSize = buffer, size
-		}
+		f.depth.bind(g, vk.DescriptorSet(c.sets[g.Painter.currentFrame].Handle), buffer, size)
 		f.bound = true
 	}
 	// Camera depth cannot reject casters in a light's projection. Keep
 	// binding 2 valid for later camera dispatches in the same frame.
-	if shadow || (history != nil && f.depthBuffer != history.block.buffer) {
+	if shadow || (history != nil && f.depth.info[0].Buffer != vk.Buffer(history.block.buffer.Handle)) {
 		history = nil
 	}
 	s.selectionFrame = pool.frame
@@ -257,6 +297,7 @@ func geometryRecordCount(group vg.Group) int {
 type geometryOutput struct {
 	page       *geometryPage
 	runs, next uint32
+	countAt    uint32
 }
 
 func (p *geometryPage) slot() int {
@@ -276,17 +317,24 @@ func (c *geometryCompute) reserve(page *geometryPage, runs uint32) {
 	o.runs += runs
 }
 
-func (c *geometryCompute) layout(s *geometryDrawState, offset, limit uint32) {
+func (c *geometryCompute) layout(s *geometryDrawState, offset, limit, counters uint32) {
 	// Leave room for the first detail blocks when only roots are resident.
 	if cap(s.indirect) == 0 {
 		s.indirect = make([]geometryIndirect, 0, 4)
 	}
 	for i := range c.outputs {
 		o := &c.outputs[i]
+		// Each block can have one count and a disjoint maximum-size
+		// command span. Retain fixed output if the device requires a split.
+		if counters > 0 && o.runs > 0 && o.runs <= limit {
+			o.countAt = offset
+			offset++
+			counters--
+		}
 		o.next = offset
 		for left := o.runs; left > 0; {
 			n := min(left, limit)
-			s.indirect = append(s.indirect, geometryIndirect{o.page, offset, n})
+			s.indirect = append(s.indirect, geometryIndirect{o.page, offset, n, o.countAt})
 			offset += n * 5
 			left -= n
 		}
@@ -322,7 +370,7 @@ func (c *geometryCompute) packShadow(f *geometryCommands, s *geometryDrawState, 
 	for _, r := range s.ranges {
 		c.reserve(r.page, 1)
 	}
-	c.layout(s, uint32(len(f.words)), limit)
+	c.layout(s, uint32(len(f.words)), limit, 0)
 	f.words = f.words[:len(f.words)+5*len(s.ranges)]
 	for _, r := range s.ranges {
 		at := c.take(r.page, 1)
@@ -354,8 +402,6 @@ func (c *geometryCompute) pack(f *geometryCommands, s *geometryDrawState, a *vir
 	start := len(f.words)
 	table := start + stride*instances
 	output := table + geometryGroupWords*len(h.Groups)
-	f.feedback = append(f.feedback, geometryFeedback{mesh: a, state: s, base: uint32(start), instances: instances})
-	f.words = f.words[:output+outputs*instances]
 	// All placements can use one multi-draw per block. The shader advances
 	// within each block by its own per-placement command stride.
 	for i, group := range h.Groups {
@@ -363,7 +409,28 @@ func (c *geometryCompute) pack(f *geometryCommands, s *geometryDrawState, a *vir
 			c.reserve(&a.pages[i], uint32(instances*((geometryRecordCount(group)+1)/2)))
 		}
 	}
-	c.layout(s, uint32(output), limit)
+	counters := 0
+	if c.compact {
+		for _, o := range c.outputs {
+			if o.runs > 0 && o.runs <= limit {
+				counters++
+			}
+		}
+		f.demandWords += uint64(counters)
+		// When the arena is nearly full, keep using fixed-length indirect
+		// draws rather than falling back to CPU selection for the whole job.
+		counters = min(counters, cap(f.words)-len(f.words)-len(f.jobs)-int(required))
+	}
+	f.words = f.words[:output+outputs*instances+counters]
+	c.layout(s, uint32(output), limit, uint32(counters))
+	firstCount := len(f.counts)
+	for _, o := range c.outputs {
+		if o.countAt != 0 {
+			f.words[o.countAt] = 0
+			f.counts = append(f.counts, geometryCount{o.countAt, o.runs})
+		}
+	}
+	f.feedback = append(f.feedback, geometryFeedback{mesh: a, state: s, base: uint32(start), instances: instances, firstCount: firstCount, endCount: len(f.counts)})
 	for i, group := range h.Groups {
 		page := &a.pages[i]
 		at := table + i*geometryGroupWords
@@ -373,8 +440,13 @@ func (c *geometryCompute) pack(f *geometryCommands, s *geometryDrawState, a *vir
 			continue
 		}
 		runs := uint32((geometryRecordCount(group) + 1) / 2)
-		f.words[at], f.words[at+1] = page.first, c.take(page, runs)
-		f.words[at+2] = c.outputs[page.slot()].runs / uint32(instances) * 5
+		o := &c.outputs[page.slot()]
+		f.words[at] = page.first
+		if o.countAt != 0 {
+			f.words[at+1], f.words[at+2] = o.countAt, 0
+		} else {
+			f.words[at+1], f.words[at+2] = c.take(page, runs), o.runs/uint32(instances)*5
+		}
 	}
 	clear(c.outputs)
 	s.indirectPages = resident * len(s.models)
@@ -432,7 +504,12 @@ func (c *geometryCompute) pack(f *geometryCommands, s *geometryDrawState, a *vir
 						next++
 					}
 				}
-				f.expected = append(f.expected, check)
+				if f.words[at+2] != 0 {
+					f.expected = append(f.expected, check)
+				} else if check.command[0] != 0 {
+					check.at = out
+					f.compactExpected = append(f.compactExpected, check)
+				}
 			}
 		}
 	}

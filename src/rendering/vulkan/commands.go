@@ -109,6 +109,7 @@ const (
 	vkCmdDrawIndexed
 	vkCmdDrawIndirect
 	vkCmdDrawIndexedIndirect
+	vkCmdDrawIndexedIndirectCountKHR
 	vkCmdDispatch
 	vkCmdDispatchIndirect
 	vkCmdCopyBuffer
@@ -287,6 +288,7 @@ var commands = [commandCount]struct {
 	vkCmdDrawIndexed:                                 {"vkCmdDrawIndexed", core},
 	vkCmdDrawIndirect:                                {"vkCmdDrawIndirect", core},
 	vkCmdDrawIndexedIndirect:                         {"vkCmdDrawIndexedIndirect", core},
+	vkCmdDrawIndexedIndirectCountKHR:                 {"vkCmdDrawIndexedIndirectCountKHR", optional},
 	vkCmdDispatch:                                    {"vkCmdDispatch", core},
 	vkCmdDispatchIndirect:                            {"vkCmdDispatchIndirect", core},
 	vkCmdCopyBuffer:                                  {"vkCmdCopyBuffer", core},

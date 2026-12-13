@@ -111,7 +111,7 @@ func cookJunglePrototype(s *jungle.Scene, id int, tiers []jungle.InstanceTier) [
 func testJungleScene(host *engine.Host) {
 	start := time.Now()
 	root := os.Getenv("KAIJU_JUNGLE")
-	s, err := jungle.Open(root)
+	s, err := jungle.OpenBenchmark(root)
 	if err != nil {
 		panic(err)
 	}
@@ -131,8 +131,11 @@ func testJungleScene(host *engine.Host) {
 	cam.SetProperties(c.VerticalFOV, c.Near, c.Far, float32(c.Width), float32(c.Height))
 	cam.SetShadowDistance(128)
 	light := rendering.NewLight(host.Window.GpuInstance.PrimaryDevice(), host.AssetDatabase(), host.MaterialCache(), rendering.LightTypeDirectional)
-	// Blender SINGLE_SCATTERING sky at frame zero, converted to Y-up.
-	light.SetDirection(matrix.Vec3{-.9866, -.1478, -.0690}.Normal())
+	sun, err := s.SunDirection()
+	if err != nil {
+		panic(err)
+	}
+	light.SetDirection(sun)
 	light.SetDiffuse(matrix.Vec3{1, .635, .247})
 	light.SetIntensity(7)
 	light.SetAmbient(matrix.Vec3{.32, .38, .48})
@@ -311,8 +314,12 @@ func runJungleScene(host *engine.Host, c jungle.Camera, output string, r *jungle
 			panic(err)
 		}
 		fmt.Println(string(data))
-		if r.IdleGeometry.Static.Visible != r.OpeningSectionInstances {
-			panic(fmt.Sprintf("opening view drew %d section instances, expected %d", r.IdleGeometry.Static.Visible, r.OpeningSectionInstances))
+		static := r.IdleGeometry.Static
+		if static.Visible+static.Occluded != r.OpeningSectionInstances {
+			panic(fmt.Sprintf("opening view drew %d and occluded %d section instances, expected %d", static.Visible, static.Occluded, r.OpeningSectionInstances))
+		}
+		if os.Getenv("KAIJU_HIZ") == "1" && os.Getenv("KAIJU_HIZ_STATIC") == "1" && (static.Occluded == 0 || r.PathGeometry.Static.Occluded != 0) {
+			panic("expected instance occlusion only with matching static camera history")
 		}
 		if r.IdleGeometry.CachedCascades != 3 || r.PathGeometry.CachedCascades != 0 || r.PathGeometry.Static.Dispatches == 0 {
 			panic("unexpected shadow or instance cache state")

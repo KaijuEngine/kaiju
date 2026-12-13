@@ -529,10 +529,14 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 			}
 		}
 		if len(state.geometry.indirect) > 0 {
-			buffer := g.geometry.compute.frames[g.Painter.currentFrame].block.buffer
+			buffer := vk.Buffer(g.geometry.compute.frames[g.Painter.currentFrame].block.buffer.Handle)
 			for _, r := range state.geometry.indirect {
 				bindPage(r.page)
-				vk.CmdDrawIndexedIndirect(cmd, vk.Buffer(buffer.Handle), vk.DeviceSize(r.offset)*4, r.runs, 20)
+				if r.countAt != 0 {
+					vk.CmdDrawIndexedIndirectCountKHR(cmd, buffer, vk.DeviceSize(r.offset)*4, buffer, vk.DeviceSize(r.countAt)*4, r.runs, 20)
+				} else {
+					vk.CmdDrawIndexedIndirect(cmd, buffer, vk.DeviceSize(r.offset)*4, r.runs, 20)
+				}
 			}
 			continue
 		}

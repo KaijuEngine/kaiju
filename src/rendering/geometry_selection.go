@@ -36,6 +36,7 @@ type GeometryStats struct {
 	VerifiedGPUFrames                                      uint64
 	IndirectPages                                          int
 	IndirectBatches, ShadowBatches                         int
+	CompactBatches, CompactCommands, CompactCapacity       int
 	CachedCascades                                         int
 	ArenaFallbacks, ShadowGPUPlacements                    int
 	SourceTriangles, Triangles, Clusters, Groups           int
@@ -376,6 +377,9 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 		x.VerifiedGPUFrames = g.geometry.compute.verified
 		x.IndirectPages += s.indirectPages
 		x.IndirectBatches += len(s.indirect)
+		x.CompactBatches += stats.CompactBatches
+		x.CompactCommands += stats.CompactCommands
+		x.CompactCapacity += stats.CompactCapacity
 		x.SourceTriangles += stats.SourceTriangles
 		x.Triangles += stats.Triangles
 		x.Clusters += stats.Clusters

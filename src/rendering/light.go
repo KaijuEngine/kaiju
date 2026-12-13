@@ -234,7 +234,7 @@ func (l *Light) CastsShadows() bool {
 // cascaded shadow maps. The current renderer has one set of directional CSM
 // render passes, so exactly one directional light can cast shadows per frame.
 func (l LightsForRender) directionalShadowLightIndex() int32 {
-	for i := range l.Lights {
+	for i := range min(len(l.Lights), MaxLocalLights) {
 		light := &l.Lights[i]
 		if light.IsValid() && light.Type() == LightTypeDirectional && light.CastsShadows() {
 			return int32(i)

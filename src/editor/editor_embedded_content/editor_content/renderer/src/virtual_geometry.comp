@@ -87,6 +87,9 @@ void main() {
         uint node = hierarchy+n*10;
         uint clusters = nodes[node+7];
         uint count = nodes[node+8];
+        // A zero placement stride selects a block-wide append counter.
+        // The count word immediately precedes the indirect commands.
+        bool compact = words[g+2]==0u;
         uint outAt = words[g+1] + instance*words[g+2];
         uint end = outAt + ((count+1)/2)*5;
         if (words[table+n]==1u) {
@@ -103,6 +106,10 @@ void main() {
                     run+=size;
                     selected++;
                 } else if (run!=0) {
+                    if (compact) {
+                        uint counter = words[g+1];
+                        outAt = counter + 1u + 5u*atomicAdd(words[counter], 1u);
+                    }
                     words[outAt++] = run;
                     words[outAt++] = 1;
                     words[outAt++] = first-run;
@@ -120,7 +127,9 @@ void main() {
                 clusterCount += selected;
             }
         }
-        while (outAt<end) words[outAt++]=0;
+        if (!compact) {
+            while (outAt<end) words[outAt++]=0;
+        }
     }
     // CPU reads one summary per placement plus one score per page, never
     // the full selection matrix. Keep totals separate to avoid 32-bit
