@@ -14,7 +14,11 @@ import (
 	"time"
 
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/engine/geometry"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/tools/jungle"
 )
 
 // The sum of per-cascade timestamp durations is a workload indicator. GPU
@@ -78,10 +82,12 @@ func validateJungleShadows(r *jungleSceneReport) {
 	// The three Jungle CSM attachments are 4096 square with 128 square pages.
 	const pages = (4096 / 128) * (4096 / 128)
 	for _, s := range [...]rendering.ShadowTotals{r.IdleShadows, r.PathShadows} {
-		if s.Frames == 0 || s.CachedCascades+s.FullCascades+s.ScrolledCascades != 3*s.Frames ||
+		partial := s.ScrolledCascades + s.LocalCascades
+		if s.Frames == 0 || s.CachedCascades+s.FullCascades+partial != 3*s.Frames ||
+			s.DiagonalCascades > s.ScrolledCascades ||
 			s.ShadowPagesReused+s.ShadowPagesUpdated != 3*s.Frames*pages ||
-			s.ShadowPagesUpdated < s.FullCascades*pages+s.ScrolledCascades ||
-			s.ShadowPagesReused < s.CachedCascades*pages+s.ScrolledCascades ||
+			s.ShadowPagesUpdated < s.FullCascades*pages+partial ||
+			s.ShadowPagesReused < s.CachedCascades*pages+partial ||
 			s.ShadowStripVisible > s.ShadowStripCandidates || s.ShadowFullVisible > s.ShadowFullCandidates {
 			panic(fmt.Sprintf("invalid Jungle shadow accounting %+v", s))
 		}
@@ -105,6 +111,8 @@ func validateJungleShadows(r *jungleSceneReport) {
 
 type jungleShadowComparison struct {
 	Step, Pose, ScrolledCascades, UpdatedPages int
+	DiagonalCascades, LocalCascades            int
+	Eye                                        matrix.Vec3
 	Pixels, LargeErrors, MaxError              int
 	RMSE                                       float64
 }
@@ -132,10 +140,26 @@ func (c *jungleShadowComparison) compare(scroll, full *image.RGBA) {
 	c.RMSE = math.Sqrt(float64(squared) / float64(3*c.Pixels))
 }
 
-// Exercise both scroll directions outside the timing run. On a real strip
-// update, hold the pose, invalidate all three cascades and force a full draw
-// with the same stabilized projection, detail selection and unjittered camera.
-func checkJungleShadows(host *engine.Host, view *rendering.RenderView, pose func(int), poses int, output string, warmup int) {
+// Move parallel to the light plane. At the Jungle lens a near-cascade page
+// spans about 4.2% of the first split. Crossing both axes by 6% each leaves
+// the diagonal length below the 12.5% anchor reset threshold.
+func jungleShadowDiagonal(sun matrix.Vec3, firstSplit matrix.Float) matrix.Vec3 {
+	right := sun.Cross(matrix.Vec3Up()).Normal()
+	up := right.Cross(sun).Normal()
+	return right.Add(up).Scale(.06 * firstSplit)
+}
+
+// Before the forward/backward dolly, invalidate a stationary region, then
+// cross a page corner and return. For each comparison hold the camera fixed
+// and force all cascades to redraw with the same projection and LOD anchor.
+func checkJungleShadows(host *engine.Host, view *rendering.RenderView, path []jungle.Pose, sun matrix.Vec3, output string, warmup int) {
+	cam := host.PrimaryCamera().(*cameras.StandardCamera)
+	opening := path[0]
+	diagonal := jungleShadowDiagonal(sun, cam.CSMCascadeDistances()[0])
+	dirty := geometry.AABBFromWidth(opening.Eye.Add(opening.Forward.Scale(8)), 1)
+	const pathStart = 3
+	var current jungle.Pose
+	var pose int
 	capture := func(step int, kind string) *image.RGBA {
 		img, err := captureScreenshotImage(host)
 		if err != nil {
@@ -150,7 +174,8 @@ func checkJungleShadows(host *engine.Host, view *rendering.RenderView, pose func
 	var comparisons []jungleShadowComparison
 	var scroll *image.RGBA
 	var lastFrame uint64
-	frame, step, nextCheck, stalled := -warmup, -1, 0, 0
+	frame, step, nextCheck := -warmup, -1, pathStart
+	var stalled, settling int
 	host.AddAnimationUpdate(func(float64) {
 		if frame < 0 {
 			if frame == -warmup+20 {
@@ -169,8 +194,17 @@ func checkJungleShadows(host *engine.Host, view *rendering.RenderView, pose func
 			return
 		}
 		lastFrame, stalled = stats.ShadowFrame, 0
-		i := min(step, 2*(poses-1)-step)
-		if scroll != nil {
+		if settling > 0 {
+			// A full invalidation must warm all frame slots before reuse.
+			if stats.CachedCascades != 3 {
+				settling++
+				if settling > 120 {
+					panic("Jungle shadow probe did not settle")
+				}
+				return
+			}
+			settling = 0
+		} else if scroll != nil {
 			if stats.FullCascades != 3 {
 				panic("shadow reference did not redraw all cascades")
 			}
@@ -183,18 +217,32 @@ func checkJungleShadows(host *engine.Host, view *rendering.RenderView, pose func
 			}
 			scroll = nil
 			view.SetShadowScrollEnabled(true)
-		} else if step >= nextCheck && stats.ScrolledCascades > 0 {
+			if step < pathStart {
+				settling = 1
+				return
+			}
+		} else if step >= 0 && (step < pathStart || step >= nextCheck && stats.ScrolledCascades > 0) {
+			if (step == 0 && stats.LocalCascades == 0) || (step > 0 && step < pathStart && stats.DiagonalCascades == 0) {
+				panic(fmt.Sprintf("missing Jungle shadow update on probe %d: local=%d diagonal=%d scrolled=%d full=%d cached=%d",
+					step, stats.LocalCascades, stats.DiagonalCascades, stats.ScrolledCascades, stats.FullCascades, stats.CachedCascades))
+			}
 			scroll = capture(step, "scroll")
-			comparisons = append(comparisons, jungleShadowComparison{Step: step, Pose: i, ScrolledCascades: stats.ScrolledCascades, UpdatedPages: stats.ShadowPagesUpdated})
+			comparisons = append(comparisons, jungleShadowComparison{
+				Step: step, Pose: pose, Eye: current.Eye, UpdatedPages: stats.ShadowPagesUpdated,
+				ScrolledCascades: stats.ScrolledCascades, DiagonalCascades: stats.DiagonalCascades, LocalCascades: stats.LocalCascades,
+			})
 			view.SetShadowScrollEnabled(false)
 			view.InvalidateStaticShadows()
-			nextCheck = step + 30
+			if step >= pathStart {
+				nextCheck = step + 30
+			}
 			return
 		}
 		step++
-		if step > 2*(poses-1) {
-			if len(comparisons) == 0 {
-				panic("no real shadow scroll observed")
+		i := max(0, step-pathStart)
+		if i > 2*(len(path)-1) {
+			if len(comparisons) == pathStart {
+				panic("no shadow scroll observed on Jungle camera path")
 			}
 			data, err := json.MarshalIndent(comparisons, "", "  ")
 			if err != nil {
@@ -205,6 +253,14 @@ func checkJungleShadows(host *engine.Host, view *rendering.RenderView, pose func
 			}
 			os.Exit(0)
 		}
-		pose(min(step, 2*(poses-1)-step))
+		pose = min(i, 2*(len(path)-1)-i)
+		current = path[pose]
+		switch step {
+		case 0:
+			view.InvalidateShadowBounds(dirty)
+		case 1:
+			current.Eye = opening.Eye.Add(diagonal)
+		}
+		cam.SetPositionAndLookAtWithUp(current.Eye, current.Eye.Add(current.Forward), current.Up)
 	})
 }

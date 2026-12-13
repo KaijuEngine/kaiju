@@ -77,9 +77,9 @@ func (g *GPUDevice) shadowDetailEye(eye matrix.Vec3) matrix.Vec3 {
 	return eye
 }
 
-// A zero update means a conventional full draw. A partial draw has exactly
-// one rectangular clear and scissor. A diagonal move falls back to a full
-// refresh so no stale corner or uncovered strip can survive.
+// A zero update means a conventional full draw. A stationary patch has
+// nonzero dimensions but no displacement. For a diagonal scroll the first
+// strip owns the corner shared by the two newly exposed edges.
 type shadowUpdate struct {
 	dx, dy     int
 	x, y, w, h int
@@ -89,7 +89,7 @@ func shadowStrip(old, next staticShadowKey) shadowUpdate {
 	dx := (next.matrix[12] - old.matrix[12]) * (lightDepthMapWidth / 2)
 	dy := (next.matrix[13] - old.matrix[13]) * (lightDepthMapHeight / 2)
 	old.matrix[12], old.matrix[13] = next.matrix[12], next.matrix[13]
-	if old != next || (dx == 0) == (dy == 0) || !(matrix.Abs(dx) < lightDepthMapWidth && matrix.Abs(dy) < lightDepthMapHeight) {
+	if old != next || (dx == 0 && dy == 0) || !(matrix.Abs(dx) < lightDepthMapWidth && matrix.Abs(dy) < lightDepthMapHeight) {
 		return shadowUpdate{}
 	}
 	u := shadowUpdate{dx: int(dx), dy: int(dy), w: lightDepthMapWidth, h: lightDepthMapHeight}
@@ -108,4 +108,23 @@ func shadowStrip(old, next staticShadowKey) shadowUpdate {
 		}
 	}
 	return u
+}
+
+func (u shadowUpdate) second() shadowUpdate {
+	if u.dx == 0 || u.dy == 0 {
+		return shadowUpdate{}
+	}
+	y := 0
+	if u.dy < 0 {
+		y = lightDepthMapHeight + u.dy
+	}
+	return shadowUpdate{
+		x: max(0, u.dx), y: y,
+		w: lightDepthMapWidth - u.w, h: max(u.dy, -u.dy),
+	}
+}
+
+func (u shadowUpdate) pages() int {
+	v := u.second()
+	return (u.w*u.h + v.w*v.h) / (shadowPageSize * shadowPageSize)
 }

@@ -73,15 +73,19 @@ The sky lighting uses a hemispherical approximation for diffuse and rough reflec
 
 Run `.\kaijuengine.com.exe -integrationtest=pbr-environment` without a dataset to check the display transform. The test reads back an emissive sphere and uniform sky at two exposures, then checks a half-transparent sphere over sky. Pre-exposure clipping and duplicate tone mapping change the expected pixel values. Use the full scene for timing and memory measurements.
 
-The camera uses 128 m of directional shadow coverage. The Jungle benchmark enables `RenderView.SetStaticShadowCache(true)` and `SetIncrementalShadows(true)` for this static scene. Both settings are opt-in in the engine. Call `InvalidateStaticShadows()` after editing a mesh, shader or opacity texture in place. Leave caching disabled for animated caster shaders.
+The camera uses 128 m of directional shadow coverage. The Jungle benchmark enables `RenderView.SetStaticShadowCache(true)` and `SetIncrementalShadows(true)` for this static scene. Both settings are opt-in in the engine. Call `InvalidateStaticShadows()` after editing a mesh, shader or opacity texture in place.
 
 `scene.png` captures the opening view outside timing. `scene-report.json` includes 180 warmup frames followed by 360 stationary and 120 moving samples. Warmup releases the temporary cook buffers. Timed frames keep Go GC enabled and count process-wide Go heap activity with `runtime.ReadMemStats`. The strict check fails for any idle allocation. Run `KAIJU_JUNGLE_PROFILE=1` separately to write `scene-before.pprof` and `scene-idle.pprof` for allocation analysis. Use `KAIJU_JUNGLE_PROFILE=path` for `scene-path-before.pprof` and `scene-path-after.pprof`.
 
-### Moving directional shadows
+### Phase 5 directional shadows
 
 Each existing 4096 × 4096 D16 cascade retains a dense grid of 32 × 32 pages, each 128 texels square. The light projection snaps to page boundaries. Half a page of travel and two filter texels fit inside the border, increasing world space per texel by about 3.2%. A depth guard of one quarter of the slice radius keeps stored depths valid during small camera moves. Shadow instance detail uses a fixed eye until the camera moves more than one eighth of the first split distance. The color pass still follows the actual eye.
 
-On a single-axis crossing the graphics queue copies overlapping depth through a shared 32 MiB device-local buffer. A restricted render area clears the newly exposed strip and the scissor limits writes. The existing GPU selectors for static instances and virtual geometry test the strip bounds with a two-texel guard, preserving the cascade's full depth range for off-camera casters. The CPU fallback uses the same bounds. Diagonal shifts, loss of overlap, changes to depth or detail anchor, and incompatible transfer formats require complete redraws on changes. Changes to casters, ownership or evictions invalidate cached depth. Pending virtual geometry requests force a refresh of the requesting cascade.
+On a page crossing the graphics queue copies overlapping depth once through a shared 32 MiB device-local buffer. A diagonal crossing exposes two disjoint strips. The vertical strip includes the corner. Both GPU selectors and the CPU fallback select the union of the strips with a two-texel guard and the full depth range for off-camera casters. The renderer reuses that draw stream for both restricted render areas. Each scissor limits raster writes to the corresponding clear.
+
+For a stationary grid, changes to ordinary rigid and masked depth records automatically invalidate the page-aligned rectangle covering the old and new world-space bounds. This handles transform, opacity, activation and membership changes within a group. The renderer redraws all contributing casters inside the rectangle to restore previously occluded depth. It skips the transfer. Widely separated edits can invalidate the whole cascade.
+
+For animation known only to a shader, call `view.InvalidateShadowBounds(sweptBounds)` before each changed frame is captured. Include the old and new poses in this world-space `geometry.AABB` and keep mesh culling bounds conservative. Each view retains 16 explicit edits so cascades and queued snapshots can consume their own intervals. If bounds are unknown, disable caching or call `InvalidateStaticShadows()`. Full refreshes also cover overwritten history, incompatible motion, concurrent grid and caster changes, lost overlap, resource or owner changes, evictions and unresolved geometry requests.
 
 Set `KAIJU_JUNGLE_SHADOWS` before each fresh launch of `jungle-scene`. Save the report before the next launch.
 
@@ -102,7 +106,19 @@ The following runs used the same Blender 5.3 extraction, warm texture cache, HDR
 
 `PathShadows` covers all 120 moving frames. Each incremental run reused 365,184 of 368,640 pages (99.06%). Fenced GPU counters reported 390,668 survivors out of 50,974,656 strip candidates. These count placement and detail candidates across fresh dispatches, including repeated tests of the same objects. All 1,080 idle cascades were cache hits.
 
-Set `KAIJU_JUNGLE_SHADOW_CHECK=1` in incremental mode for a separate run with TAA disabled. It traverses the path forward and backward, captures actual scrolls, then forces all three cascades to redraw at the same pose. The run writes paired PNGs and `shadow-check.json`. It fails above 1 RGB RMS level on a 0–255 scale or if over 0.1% of pixels differ by more than eight levels in any channel. Five comparisons measured at most 0.044 RMS and five such pixels per 921,600-pixel frame. This checks page reuse against the same stabilized projection.
+#### Diagonal and local update verification
+
+Set `KAIJU_JUNGLE_SHADOW_CHECK=1` in incremental mode for a separate run with TAA disabled. The test requests a bounded update, crosses the light grid diagonally in both directions, then traverses the path forward and backward. At each comparison it forces all three cascades to redraw at the same pose. The run writes paired PNGs and `shadow-check.json`. It fails above 1 RGB RMS level on a 0–255 scale or if over 0.1% of pixels differ by more than eight levels in any channel. Add `KAIJU_VERIFY_GEOMETRY=1` to compare GPU virtual geometry commands with the CPU selection.
+
+On the same RTX 4080 SUPER, the bounded probe refreshed 15 of 3,072 pages. Each diagonal probe refreshed 158 pages across two diagonal cascades and one single-axis cascade. All eight comparisons passed in each of two runs, including one with geometry verification. The worst RMS was 0.129 or less, and at most six pixels per 921,600-pixel image exceeded eight levels. The bounded Jungle probe changes no geometry. Run `.\kaijuengine.com.exe -integrationtest=shadow-motion` to move an actual sphere in front of a fixed receiver. This updated 16 pages, brightened 83 and darkened 83 center-column pixels, and matched the forced redraw byte for byte.
+
+The standard 120-pose timing path includes no diagonal or local edits. A fresh incremental run with validation recorded 0 Go allocations, 0 bytes and 0 collections over 360 idle and 120 moving frames. Median GPU times were 5.72 ms idle and 6.53 ms moving, including a 6.10 ms moving opaque pass median. The mean sum of shadow passes was 0.564 ms while moving. These timings measure the existing path only. `DiagonalCascades` is a subset of `ScrolledCascades`. `LocalCascades` counts stationary partial redraws separately.
+
+#### Sparse shadow atlas experiment
+
+From `src`, with the Blender extraction in `KAIJU_JUNGLE`, `CGO_ENABLED=0`, `KAIJU_TEST_VULKAN=1` and `glslc` on PATH, run `go test -count=1 -v ./tools/jungle/shadowatlas`. This isolated Vulkan test projects the 303,580-triangle Jungle pyramid along the exported sun. It uses CPU triangle bins and synthetic receiver windows. The GPU manages 24 physical slots for 256 logical pages, rasterizes missing depth and resolves the page table. Each page contains 8 × 8 texels with 12-bit depth stored in 32-bit words. Overflow uses the nearest depth across the page, which can over-shadow receivers.
+
+The GPU retained nine of 16 pages after a diagonal move and 14 of 16 after caster motion. The overflow test requested 36 pages and used the coarse fallback for 12. All 9,024 depth samples matched the reference including the fallback rule. The 32 settled submissions allocated zero Go heap objects. The single-lane allocator tests correctness at small scale. Full-scene integration still needs real receiver demand, parallel allocation, filtering across page boundaries and frame-safe reuse. The main renderer continues to use the dense D16 cascades.
 
 ### Indirect lighting, light clusters and temporal AA
 

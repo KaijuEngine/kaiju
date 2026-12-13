@@ -53,7 +53,7 @@ func TestStaticShadowCacheInputsAndAllocations(t *testing.T) {
 	group.MaterialInstance = mat
 	group.AddInstance(s)
 	group.CaptureDataForView(lights, view)
-	key := func() (staticShadowKey, bool) { return g.staticShadowKey(view, &pass, lights, 0, 0) }
+	key := func() (staticShadowKey, bool) { return g.staticShadowKey(view, &pass, lights, 0, 0, &shadowChanges{}) }
 	if _, ok := key(); ok {
 		t.Fatal("static caching must be opt-in")
 	}
@@ -128,7 +128,8 @@ func TestStaticShadowCacheInputsAndAllocations(t *testing.T) {
 	v.SetGeometryView(GeometryShaded)
 	s.Destroy()
 	group.CaptureDataForView(lights, view)
-	if _, ok := key(); ok {
-		t.Fatal("empty group retained stale shadow")
+	geo.shadowPending = true
+	if k, ok := key(); !ok || k.refining || k.instances == original.instances {
+		t.Fatal("empty group must invalidate old depth and allow the empty result to be cached")
 	}
 }

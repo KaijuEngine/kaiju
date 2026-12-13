@@ -270,18 +270,37 @@ func (f *staticInstanceFrame) update(key staticInstanceKey, tail []uint32) bool 
 	copy(shared, tail)
 	clear(shared[len(tail):])
 	b.PrepareDetail(0, key.frustum, key.detail)
+	// The first sixteen words of the template are unused. The model comes
+	// from each source record, only the material tail comes from this header.
+	// scene_cells.comp reads a flag and four parallel side-plane offsets.
+	at := b.Words[1] - b.Words[9]
+	b.Words[at] = 0
+	if key.twoStrips {
+		b.Words[at] = 1
+		for i, dot := range key.otherSides {
+			b.Words[int(at)+1+i] = floatWord(dot)
+		}
+	}
 	b.Words[b.CommandOffset(0)] = key.indexCount
 	return true
 }
 
 // On a graphics-only queue, use the same immutable spatial index and emit
 // the same instance records directly into the fenced vertex stream.
-func (f *staticInstanceFrame) compactCPU(src *StaticInstances, visible scene_visibility.Result, start uint32, stride int) {
+func (f *staticInstanceFrame) compactCPU(src *StaticInstances, visible, other scene_visibility.Result, start uint32, stride int) {
 	b := f.batch
 	dst := b.Words[b.InstanceOffset(0):]
 	n := uint32(0)
 	end := start + b.PlacementCount()
-	for _, span := range visible.Ranges {
+	// Merge ordered ranges. Casters spanning the corner appear in both
+	// results and must be emitted only once into the fixed-size stream.
+	a, z := visible.Ranges, other.Ranges
+	for len(a)+len(z) != 0 {
+		if len(a) == 0 || (len(z) != 0 && z[0].First < a[0].First) {
+			a, z = z, a
+		}
+		span := a[0]
+		a = a[1:]
 		if span.First >= end {
 			break
 		}
@@ -295,6 +314,7 @@ func (f *staticInstanceFrame) compactCPU(src *StaticInstances, visible scene_vis
 			dst = dst[stride:]
 			n++
 		}
+		start = max(start, span.First+span.Count)
 	}
 	b.Words[b.CommandOffset(0)+1] = n
 }
@@ -317,7 +337,7 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		state.static = v
 	}
 	p := view.geometryProjection()
-	key := staticInstanceKey{frustum: p.frustum, indexCount: group.Mesh.MeshId.indexCount}
+	key := staticInstanceKey{casterFrusta: p.casterFrusta, indexCount: group.Mesh.MeshId.indexCount}
 	if src.minPixels != 0 || src.maxPixels != 0 {
 		key.detail = scene_visibility.DetailBand{Eye: p.eye, PixelScale: p.pixelScale, MinPixels: src.minPixels, MaxPixels: src.maxPixels}
 	}
@@ -332,7 +352,7 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		key.frustum = geometry.Frustum{}
 		if cascade, ok := shadowCascadeIndex(rp.construction.Name); ok {
 			if light := lights.directionalShadowLightIndex(); light >= 0 {
-				key.frustum = shadowCasterFrustum(lights.Lights[light].lightSpaceMatrix[cascade], g.passes.shadowUpdate)
+				key.shadowFrusta(lights.Lights[light].lightSpaceMatrix[cascade], g.passes.shadowUpdate)
 			}
 		}
 	} else if g.static.hiz && !reference && rp.construction.depthPyramid {
@@ -340,7 +360,7 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 	}
 	tail := unsafe.Slice((*uint32)(base), group.instanceSize/4)[16:]
 	var first uint32
-	var result scene_visibility.Result
+	var result, other scene_visibility.Result
 	for i := range state.static.chunks {
 		if err := state.static.chunks[i].ensureFrame(g, slot, reference); err != nil {
 			slog.Error("Failed to allocate static instance stream", "error", err)
@@ -380,11 +400,17 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 			} else {
 				if state.static.cpu == nil {
 					state.static.cpu = src.index.NewView()
+					if rp := group.MaterialInstance.renderPass; rp.IsShadowPass() {
+						state.static.other = src.index.NewView()
+					}
 				}
 				if result.Ranges == nil {
 					result = state.static.cpu.Cull(key.frustum)
+					if key.twoStrips {
+						other = state.static.other.Cull(key.otherFrustum())
+					}
 				}
-				f.compactCPU(src, result, first, stride)
+				f.compactCPU(src, result, other, first, stride)
 			}
 		}
 		first += n

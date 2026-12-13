@@ -256,10 +256,10 @@ func testJungleScene(host *engine.Host) {
 		}
 	}
 	fmt.Printf("Jungle Ruins staged %d/%d surfaces, %d virtual sections, %d instance sections (%d masked) in %s\n", r.StagedPlacements, r.SurfacePlacements, r.VirtualSections, r.InstanceSections, r.MaskedSections, time.Since(start))
-	runJungleScene(host, c, jungleOutput(root), r)
+	runJungleScene(host, c, world.SunDirection, jungleOutput(root), r)
 }
 
-func runJungleScene(host *engine.Host, c jungle.Camera, output string, r *jungleSceneReport) {
+func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output string, r *jungleSceneReport) {
 	cam := host.PrimaryCamera().(*cameras.StandardCamera)
 	pose := func(i int) {
 		p := c.Path[i]
@@ -275,7 +275,7 @@ func runJungleScene(host *engine.Host, c jungle.Camera, output string, r *jungle
 		if r.ShadowMode != "incremental" {
 			panic("shadow verification requires incremental shadows")
 		}
-		checkJungleShadows(host, view, pose, len(c.Path), output, r.Warmup)
+		checkJungleShadows(host, view, c.Path, sun, output, r.Warmup)
 		return
 	}
 	// The host and renderer can overlap. Synchronize only outside measurement

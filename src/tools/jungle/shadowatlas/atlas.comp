@@ -1,0 +1,113 @@
+#version 450
+
+// Test layout shared with atlas_test.go. Page keys are fixed in the light
+// plane. Camera motion only changes the requested rows of page bits.
+const uint pages = 256, slots = 24, side = 16, tile = 8, frames = 8;
+const uint fresh = 0x80000000u;
+struct Frame {
+    uint rows[side];
+    uint caster;
+    uint hits, fills, evictions, overflow;
+    uint image[pages*tile*tile];
+};
+layout(std430, set=0, binding=0) buffer Experiment {
+    uint cursor;
+    Frame f[frames];
+    uint owner[slots], age[slots]; // page + 1, last use
+    uint table[pages];            // slot + 1, zero means coarse fallback
+    uint coarse[pages];
+    uint atlas[slots*tile*tile];
+    uint bins[pages+1];
+    uint data[];
+};
+
+bool requested(uint frame, uint page) {
+    return (f[frame].rows[page/side] & (1u << (page%side))) != 0;
+}
+
+#ifdef RESIDENT
+// A single lane makes the small LRU deterministic. Protect all existing
+// hits before allocating misses, including hits late in the request order.
+layout(local_size_x=1) in;
+void main() {
+    cursor = min(cursor+1, frames);
+    uint frame = cursor-1;
+    uint now = f[frame].caster;
+    uint old = frame == 0 ? now : f[frame-1].caster;
+    f[frame].hits = f[frame].fills = f[frame].evictions = f[frame].overflow = 0;
+    for (uint p=0; p<pages; ++p) table[p] = 0;
+    for (uint s=0; s<slots; ++s) {
+        if (owner[s] == 0) continue;
+        uint p = owner[s]-1;
+        // The moving caster occupies the middle 4x4 texels of one page.
+        // Invalidate both old and new bounds, even outside current demand.
+        if (old != now && (p == old || p == now)) {
+            owner[s] = age[s] = 0;
+        } else if (requested(frame,p)) {
+            age[s] = cursor;
+            table[p] = s+1;
+            ++f[frame].hits;
+        }
+    }
+    for (uint p=0; p<pages; ++p) {
+        if (!requested(frame,p) || table[p] != 0) continue;
+        uint victim = slots, oldest = cursor;
+        for (uint s=0; s<slots; ++s) {
+            if (age[s] < oldest) {
+                oldest = age[s];
+                victim = s;
+            }
+        }
+        if (victim == slots) {
+            coarse[p] = 4095;
+            ++f[frame].overflow;
+            continue;
+        }
+        if (owner[victim] != 0) ++f[frame].evictions;
+        age[victim] = cursor;
+        owner[victim] = p+1;
+        table[p] = fresh | (victim+1);
+        ++f[frame].fills;
+    }
+}
+#else
+layout(local_size_x=8, local_size_y=8) in;
+
+#ifdef RASTER
+int edge(ivec2 a, ivec2 b, ivec2 p) {
+    return (b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x);
+}
+ivec2 xy(uint i) { return ivec2(data[i], data[i+1]); }
+
+// 128x128 orthographic projection, 1/8 pixel positions. The weighted
+// numerator is bounded by 1024^2 * 4095, which fits a uint.
+uint depthAt(uint page, ivec2 local) {
+    ivec2 p = (ivec2(gl_WorkGroupID.xy)*8 + local)*8 + 4;
+    uint depth = 4095;
+    for (uint i=bins[page]; i<bins[page+1]; ++i) {
+        uint a = data[i], b = a+3, c = a+6;
+        int u = edge(xy(b),xy(c),p), v = edge(xy(c),xy(a),p), w = edge(xy(a),xy(b),p);
+        if (min(u,min(v,w)) < 0) continue;
+        uint z = (uint(u)*data[a+2] + uint(v)*data[b+2] + uint(w)*data[c+2])/uint(u+v+w);
+        depth = min(depth,z);
+    }
+    if (page == f[cursor-1].caster && all(greaterThanEqual(local,ivec2(2))) && all(lessThan(local,ivec2(6))))
+        depth = 1;
+    return depth;
+}
+#endif
+
+void main() {
+    uint p = gl_WorkGroupID.y*side + gl_WorkGroupID.x;
+    if (!requested(cursor-1,p)) return;
+    uint entry = table[p], slot = entry & ~fresh, lane = gl_LocalInvocationIndex;
+#ifdef RASTER
+    if (entry != 0 && (entry & fresh) == 0) return;
+    uint z = depthAt(p,ivec2(gl_LocalInvocationID.xy));
+    if (slot != 0) atlas[(slot-1)*tile*tile+lane] = z;
+    else atomicMin(coarse[p],z);
+#else
+    f[cursor-1].image[p*tile*tile+lane] = slot == 0 ? coarse[p] : atlas[(slot-1)*tile*tile+lane];
+#endif
+}
+#endif

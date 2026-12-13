@@ -35,7 +35,7 @@ func TestShadowPageRegions(t *testing.T) {
 		e := staticShadowEntry{key: base, frame: 10, stable: maxFramesInFlight}
 		switch i {
 		case 0:
-			k.matrix[13] = .0625
+			k.matrix[13] = .0624 // off-grid diagonal
 		case 1:
 			k.matrix[14] += .01
 		case 2:

@@ -5,6 +5,33 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+// Both geometry selectors share a primary frustum and, for diagonal
+// scrolls, a second strip with the same normals and depth planes.
+type casterFrusta struct {
+	frustum    geometry.Frustum
+	otherSides [4]matrix.Float
+	twoStrips  bool
+}
+
+func (k *casterFrusta) shadowFrusta(m matrix.Mat4, update shadowUpdate) {
+	*k = casterFrusta{frustum: shadowCasterFrustum(m, update)}
+	if second := update.second(); second.w > 0 {
+		k.twoStrips = true
+		other := shadowCasterFrustum(m, second)
+		for i := range k.otherSides {
+			k.otherSides[i] = other.Planes[i].Dot
+		}
+	}
+}
+
+func (k *casterFrusta) otherFrustum() geometry.Frustum {
+	f := k.frustum
+	for i, dot := range k.otherSides {
+		f.Planes[i].Dot = dot
+	}
+	return f
+}
+
 // Both GPU selectors use AABB support points against these planes. Move the
 // sides of the orthographic light volume inward to the exposed strip, leaving
 // two guard texels for rounding at boundaries. Depth and LOD scale retain the

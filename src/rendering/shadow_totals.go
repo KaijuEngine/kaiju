@@ -5,6 +5,7 @@ package rendering
 type ShadowTotals struct {
 	Frames                                         uint64
 	CachedCascades, ScrolledCascades, FullCascades uint64
+	DiagonalCascades, LocalCascades                uint64 // diagonals are included in ScrolledCascades
 	ShadowPagesUpdated, ShadowPagesReused          uint64
 	ShadowStaticDispatches                         uint64
 	// Static caster counts arrive on frame-slot reuse. ShadowFeedbackFrame in
@@ -17,6 +18,8 @@ func (t *ShadowTotals) add(s *GeometryStats) {
 	t.Frames++
 	t.CachedCascades += uint64(s.CachedCascades)
 	t.ScrolledCascades += uint64(s.ScrolledCascades)
+	t.DiagonalCascades += uint64(s.DiagonalCascades)
+	t.LocalCascades += uint64(s.LocalCascades)
 	t.FullCascades += uint64(s.FullCascades)
 	t.ShadowPagesUpdated += uint64(s.ShadowPagesUpdated)
 	t.ShadowPagesReused += uint64(s.ShadowPagesReused)
@@ -32,6 +35,8 @@ func (t ShadowTotals) Since(start ShadowTotals) ShadowTotals {
 	t.Frames -= start.Frames
 	t.CachedCascades -= start.CachedCascades
 	t.ScrolledCascades -= start.ScrolledCascades
+	t.DiagonalCascades -= start.DiagonalCascades
+	t.LocalCascades -= start.LocalCascades
 	t.FullCascades -= start.FullCascades
 	t.ShadowPagesUpdated -= start.ShadowPagesUpdated
 	t.ShadowPagesReused -= start.ShadowPagesReused

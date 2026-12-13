@@ -56,6 +56,36 @@ func TestShadowScrollPartition(t *testing.T) {
 	}
 }
 
+func TestDiagonalShadowPartition(t *testing.T) {
+	const side = lightDepthMapWidth / shadowPageSize
+	for x := 1 - side; x < side; x++ {
+		for y := 1 - side; y < side; y++ {
+			if x == 0 || y == 0 {
+				continue
+			}
+			var prev, next staticShadowKey
+			next.matrix[12], next.matrix[13] = 2*matrix.Float(x)/side, 2*matrix.Float(y)/side
+			a := shadowStrip(prev, next)
+			b := a.second()
+			src, dst := shadowCopyRegion(a.dx, a.dy)
+			regions := [...]shadowUpdate{a, b, {x: int(dst.X), y: int(dst.Y), w: int(src.ImageExtent.Width), h: int(src.ImageExtent.Height)}}
+			if a.pages()+regions[2].pages() != shadowPages {
+				t.Fatalf("incorrect total for shift %d,%d: %+v", x, y, regions)
+			}
+			for i, r := range regions {
+				if r.w <= 0 || r.h <= 0 || r.x < 0 || r.y < 0 || r.x+r.w > lightDepthMapWidth || r.y+r.h > lightDepthMapHeight {
+					t.Fatalf("invalid region %+v", r)
+				}
+				for _, q := range regions[:i] {
+					if r.x < q.x+q.w && q.x < r.x+r.w && r.y < q.y+q.h && q.y < r.y+r.h {
+						t.Fatalf("overlapping rectangles %+v", regions)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestShadowScrollBuiltInPassesAndFallback(t *testing.T) {
 	for _, name := range []string{"light_depth", "light_depth_csm1", "light_depth_csm2"} {
 		data, err := os.ReadFile("../editor/editor_embedded_content/editor_content/renderer/passes/" + name + ".renderpass")

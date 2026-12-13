@@ -311,6 +311,7 @@ type DrawInstanceViewState struct {
 type DrawInstanceFrameData struct {
 	uiOrder  []UIPaintPlacement
 	revision uint64
+	damage   shadowDamage
 	// Packed CPU bytes, independent of Vulkan's aligned instance stride.
 	raw          []byte
 	uploaded     [maxFramesInFlight]bool
@@ -343,6 +344,7 @@ type DrawInstanceGroup struct {
 	sort              int
 	destroyed         bool
 	hasOrderedUI      bool
+	shadowCaster      bool
 }
 
 func NewDrawInstanceGroup(mesh *Mesh, dataSize int, viewCuller ViewCuller) DrawInstanceGroup {
@@ -429,6 +431,13 @@ func (d *DrawInstanceGroup) AddInstance(instance DrawInstance) {
 	// path avoids probing every instance in every cascade and camera.
 	if !d.hasOrderedUI {
 		_, d.hasOrderedUI = instance.(orderedUIInstance)
+	}
+	// Only the built-in depth records have a known, rigid vertex transform.
+	switch instance.(type) {
+	case *LightShadowShaderData, *maskedShadowShaderData:
+		d.shadowCaster = (len(d.Instances) == 0 || d.shadowCaster) && d.instanceSize == instance.Size()
+	default:
+		d.shadowCaster = false
 	}
 	d.Instances = append(d.Instances, instance)
 	d.rawData.length = d.TotalSize()
@@ -631,7 +640,16 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 	// Compare the actual shader bytes. Gameplay can mutate them directly even
 	// when neither the transform nor the camera changed.
 	need := len(state.visible) * d.instanceSize
-	changed := len(state.frameData.raw) != need
+	previous := state.frameData.raw
+	changed := len(previous) != need
+	damage := shadowDamage{from: state.frameData.revision}
+	track := d.shadowCaster && state.frameData.ready && d.static == nil &&
+		d.Mesh != nil && !d.Mesh.dynamic && len(state.frameData.bound) == 0
+	// Capture the removed tail before resizing. A removal may also have
+	// swapped another instance into the middle of the packed records.
+	for at := need; track && at < len(previous); at += d.instanceSize {
+		track = damage.include(d.Mesh.bounds, previous[at:])
+	}
 	if cap(state.frameData.raw) < need {
 		state.frameData.raw = make([]byte, need)
 	}
@@ -652,6 +670,9 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 		base := instance.Base()
 		src := unsafe.Slice((*byte)(base.DataPointer()), d.instanceSize)
 		if changed || !bytes.Equal(dst, src) {
+			if track {
+				track = damage.compare(d.Mesh.bounds, previous, start, src)
+			}
 			copy(dst, src)
 			changed = true
 		}
@@ -660,6 +681,8 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 			state.frameData.models = append(state.frameData.models, base.model)
 		}
 	}
+	damage.valid = damage.valid && track
+	state.frameData.damage = damage
 	if changed {
 		state.frameData.revision++
 		clear(state.frameData.uploaded[:])

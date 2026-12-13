@@ -486,6 +486,14 @@ func (c *geometryCompute) pack(f *geometryCommands, s *geometryDrawState, a *vir
 		if p.ortho {
 			w[7] = 1
 		}
+		// Shadow jobs never read camera occlusion history. Reuse the first
+		// row of its matrix for the parallel sides of the second strip.
+		if p.twoStrips {
+			w[7] = 2
+			for i, offset := range p.otherSides {
+				w[60+i] = floatWord(offset)
+			}
+		}
 		writeVector(w[8:], p.eye)
 		w[11] = floatWord(geometryScale(model))
 		writeVector(w[12:], p.forward)

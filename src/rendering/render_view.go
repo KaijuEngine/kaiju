@@ -65,11 +65,12 @@ type RenderView struct {
 }
 
 type RenderViewFrame struct {
-	View      *RenderView
-	Options   RenderViewOptions
-	Order     uint64
-	Enabled   bool
-	Destroyed bool
+	shadowBoundsRevision uint64
+	View                 *RenderView
+	Options              RenderViewOptions
+	Order                uint64
+	Enabled              bool
+	Destroyed            bool
 }
 
 func newRenderView(options RenderViewOptions, order uint64) *RenderView {
@@ -88,11 +89,12 @@ func newRenderViewFrame(view *RenderView) RenderViewFrame {
 	view.mutex.RLock()
 	defer view.mutex.RUnlock()
 	return RenderViewFrame{
-		View:      view,
-		Options:   view.options,
-		Order:     view.order,
-		Enabled:   view.enabled,
-		Destroyed: view.destroyed,
+		shadowBoundsRevision: view.geometry.shadowBounds.revision,
+		View:                 view,
+		Options:              view.options,
+		Order:                view.order,
+		Enabled:              view.enabled,
+		Destroyed:            view.destroyed,
 	}
 }
 

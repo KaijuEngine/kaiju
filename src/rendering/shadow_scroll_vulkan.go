@@ -8,6 +8,41 @@ import (
 
 const shadowTransferUsage = gpu_types.ImageUsageTransferSrcBit | gpu_types.ImageUsageTransferDstBit
 
+func (u shadowUpdate) rect() vk.Rect2D {
+	return vk.Rect2D{
+		Offset: vk.Offset2D{X: int32(u.x), Y: int32(u.y)},
+		Extent: vk.Extent2D{Width: uint32(u.w), Height: uint32(u.h)},
+	}
+}
+
+// The attachment's load op clears exactly one rectangle. Finish the first
+// pass, order the two layout transitions, then replay the already selected
+// draws inline on the same primary. Neither the secondary command buffer
+// nor any per-slot compute output may be rewritten before its fence.
+func (r *RenderPass) beginSecondShadowStrip(u shadowUpdate, clears []vk.ClearValue) vk.CommandBuffer {
+	primary := r.activePrimaryCommand()
+	cmd := primary.buffer
+	vk.CmdEndRenderPass(cmd)
+	const tests = vk.PipelineStageFlags(vc.PipelineStageEarlyFragmentTestsBit | vc.PipelineStageLateFragmentTestsBit)
+	const write = vk.AccessFlags(vc.AccessDepthStencilAttachmentWriteBit)
+	barrier := &primary.imageBarrier
+	*barrier = vk.ImageMemoryBarrier{
+		SType: vc.StructureTypeImageMemoryBarrier, Image: vk.Image(r.textures[0].Image.Handle),
+		SrcQueueFamilyIndex: vc.QueueFamilyIgnored, DstQueueFamilyIndex: vc.QueueFamilyIgnored,
+		SubresourceRange: vk.ImageSubresourceRange{AspectMask: vk.ImageAspectFlags(vc.ImageAspectDepthBit), LevelCount: 1, LayerCount: 1},
+		OldLayout:        vc.ImageLayoutShaderReadOnlyOptimal, NewLayout: vc.ImageLayoutShaderReadOnlyOptimal,
+		SrcAccessMask: write, DstAccessMask: write | vk.AccessFlags(vc.AccessDepthStencilAttachmentReadBit),
+	}
+	vk.CmdPipelineBarrier(cmd, tests, tests, 0, 0, nil, 0, nil, 1, barrier)
+	r.beginInfo.RenderArea = u.rect()
+	r.beginInfo.PClearValues = &clears[0]
+	vk.CmdBeginRenderPass(cmd, &r.beginInfo, vc.SubpassContentsInline)
+	r.beginInfo.PClearValues = nil
+	vk.CmdSetViewport(cmd, 0, 1, &r.activeSecondaryCommand().viewport)
+	vk.CmdSetScissor(cmd, 0, 1, &r.beginInfo.RenderArea)
+	return cmd
+}
+
 // All three D16 cascades use the same scratch buffer in graphics queue order.
 // Persistent depth stays in the pass attachments. Copying via scratch permits
 // overlapping source and destination rectangles without overlapping image copies.
@@ -34,7 +69,7 @@ func (p *RenderPass) canScrollShadow() bool {
 	}
 	r := &p.construction
 	if _, ok := shadowCascadeIndex(r.Name); !ok || r.Width != lightDepthMapWidth || r.Height != lightDepthMapHeight ||
-		len(r.AttachmentDescriptions) != 1 || len(r.SubpassDescriptions) != 1 {
+		len(r.AttachmentDescriptions) != 1 || len(r.SubpassDescriptions) != 1 || len(r.ImageClears) != 1 || !r.ImageClears[0].IsDepth {
 		return false
 	}
 	a := &r.AttachmentDescriptions[0]

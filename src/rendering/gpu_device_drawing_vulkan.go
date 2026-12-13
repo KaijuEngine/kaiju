@@ -72,26 +72,34 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	renderPass.beginNextSubpass(g, ext, clears, &g.geometry.compute)
 	if renderPass.construction.Name == "ui_css" {
 		g.renderOrderedUI(renderPass.activeSecondaryCommand().buffer, drawings, viewMaterials, doDrawings, view, layerMask, ext)
+		renderPass.ExecuteSecondaryCommands()
 	} else {
 		shadow := renderPass.IsShadowPass()
 		if shadow {
 			scratch.cascade, _ = shadowCascadeIndex(renderPass.construction.Name)
 		}
-		for i := range drawings {
-			d := &drawings[i]
-			if doDrawings[i] {
+		record := func(cmd vk.CommandBuffer) {
+			for i := range drawings {
+				if !doDrawings[i] {
+					continue
+				}
+				d := &drawings[i]
 				shader := viewMaterials[i].Shader
 				s := &shader.RenderId
 				push := d.pushConstantData
 				if shadow {
 					push = unsafe.Pointer(&scratch.cascade)
 				}
-				g.renderEach(renderPass.activeSecondaryCommand().buffer,
+				g.renderEach(cmd,
 					s.graphicsPipeline, s.pipelineLayout, d.instanceGroups, shader, push, view, layerMask)
 			}
 		}
+		record(renderPass.activeSecondaryCommand().buffer)
+		renderPass.ExecuteSecondaryCommands()
+		if second := g.passes.shadowUpdate.second(); shadow && second.w > 0 {
+			record(renderPass.beginSecondShadowStrip(second, clears))
+		}
 	}
-	renderPass.ExecuteSecondaryCommands()
 	for i := range renderPass.subpasses {
 		s := &renderPass.subpasses[i]
 		renderPass.beginNextSubpass(g, ext, clears, nil)

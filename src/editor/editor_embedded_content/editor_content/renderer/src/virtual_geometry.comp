@@ -37,11 +37,18 @@ uint selectGroup(uint header, uint table, uint node, bool resident) {
         pixels /= max(forward.w, d.x+d.y+d.z-radius);
     }
     if (count != 0 && pixels <= uintBitsToFloat(words[header+16])) return 0u;
+    bool firstStrip = true;
+    bool secondStrip = words[header+7] == 2u;
     for (uint i=0; i<6; ++i) {
         vec4 plane = vectorAt(header+36+i*4);
         precise vec3 p = mix(center-radius, center+radius, greaterThan(plane.xyz, vec3(0.0))) * plane.xyz;
-        precise float distance = p.x+p.y+p.z+plane.w;
-        if (distance < 0.0) return 0u;
+        precise float support = p.x+p.y+p.z;
+        if (support + plane.w < 0.0) firstStrip = false;
+        if (secondStrip) {
+            float offset = i < 4 ? uintBitsToFloat(words[header+60+i]) : plane.w;
+            if (support + offset < 0.0) secondStrip = false;
+        }
+        if (!firstStrip && !secondStrip) return 0u;
     }
     if (words[header+5] != 0 && depthOccluded(center, radius, matrixAt(header+60),
             uvec2(words[header+5], words[header+6]))) return 2u;
