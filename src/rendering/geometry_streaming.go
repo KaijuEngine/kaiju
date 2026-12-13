@@ -242,6 +242,8 @@ type geometryRead struct {
 }
 
 type geometryPool struct {
+	flushRequested   bool
+	streaming        GeometryStreamingStats
 	depthPyramid     gpuDepthPyramid
 	transfers        [maxFramesInFlight]geometryTransfer
 	deviceLocalBytes int
@@ -258,6 +260,32 @@ type geometryPool struct {
 	requested        map[*geometryPage]int
 	queue            []pageRequest
 	scratch          geometryScratch
+}
+
+// GeometryStreamingStats describes one frame of the shared detail pool.
+// It excludes pinned roots, hierarchy tables and transfer arenas. EvictedPages
+// counts pressure replacements separately from explicit or budget resets.
+type GeometryStreamingStats struct {
+	Frame                        uint64
+	UploadedBytes, UploadedPages int
+	EvictedPages, FlushedPages   int
+	ResidentPages, PoolBytes     int
+	Flushed                      bool
+}
+
+// GeometryStreamingStats returns the latest pool counters. Read on the render
+// thread or after draining it and before submitting another frame.
+// Unlike per-view geometry counts, these include uploads for offscreen casters
+// and are available even when the camera sees no virtual meshes.
+func (g *GPUDevice) GeometryStreamingStats() GeometryStreamingStats {
+	return g.geometry.streaming
+}
+
+// RequestGeometryFlush schedules a cold detail cache at the next frame
+// boundary. Call on the render thread. This diagnostic drains GPU work once
+// and discards pending detail requests. The pinned roots remain drawable.
+func (g *GPUDevice) RequestGeometryFlush() {
+	g.geometry.flushRequested = true
 }
 
 func (p *geometryPool) request(a *virtualMesh, i int, score float32) {
@@ -352,7 +380,14 @@ func (p *geometryPool) allocate(g *GPUDevice, size int) (*geometryBlock, int) {
 	for {
 		var oldest *geometryPage
 		for page := range p.resident {
-			if page.last+maxFramesInFlight <= p.frame && (oldest == nil || page.last < oldest.last) {
+			if page.last+maxFramesInFlight > p.frame {
+				continue
+			}
+			// Equal ages are common after a camera cut. Break ties by
+			// address to avoid scattering holes in a random map order.
+			if oldest == nil || page.last < oldest.last ||
+				(page.last == oldest.last && (page.block.slot < oldest.block.slot ||
+					(page.block == oldest.block && page.offset < oldest.offset))) {
 				oldest = page
 			}
 		}
@@ -370,26 +405,45 @@ func (p *geometryPool) allocate(g *GPUDevice, size int) (*geometryBlock, int) {
 	}
 }
 
+// All frame slots must have finished using the detail blocks. Drain feedback
+// before resetting pages so old views cannot repopulate a cold cache. Leave
+// the slot submission flags intact for verification and shadow accounting.
+func (p *geometryPool) resetDetail(g *GPUDevice) {
+	p.flushRequested = false
+	for i := range p.compute.frames {
+		p.compute.feedback(p, i)
+	}
+	clear(p.requested)
+	clear(p.queue)
+	p.queue = p.queue[:0]
+	// The normal read sweep below retires completed reads. Keep active
+	// archive workers inside the concurrency limit across repeated flushes.
+	p.streaming.Flushed = true
+	p.streaming.FlushedPages = len(p.resident)
+	clear(g.passes.shadowCache[:])
+	for _, b := range p.blocks {
+		b.destroy(g)
+	}
+	for page := range p.resident {
+		*page = geometryPage{}
+	}
+	p.blocks = nil
+	clear(p.resident)
+	p.allocated = 0
+	p.deviceLocalBytes = 0
+}
+
 // Called once after waiting for the current swapchain frame slot. Requests
 // from all views in the previous frame compete for the same upload budget.
 func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
-	if p.settings.PixelError != settings.PixelError || p.allocated > settings.MemoryBudgetMiB<<20 {
+	p.streaming = GeometryStreamingStats{Frame: p.frame + 1}
+	flush := p.flushRequested || p.allocated > settings.MemoryBudgetMiB<<20
+	if p.settings.PixelError != settings.PixelError || flush {
 		p.depthPyramid.invalidate()
 	}
-	if p.allocated > settings.MemoryBudgetMiB<<20 {
+	if flush {
 		g.LogicalDevice.WaitIdle()
-		// Only the detail pool is budgeted. Keep the command buffers and
-		// descriptors, which have independent lifetimes per swapchain slot.
-		for _, b := range p.blocks {
-			b.destroy(g)
-		}
-		for page := range p.resident {
-			*page = geometryPage{}
-		}
-		p.blocks = nil
-		clear(p.resident)
-		p.allocated = 0
-		p.deviceLocalBytes = 0
+		p.resetDetail(g)
 	}
 	p.settings = settings
 	slot := g.Painter.currentFrame
@@ -415,6 +469,8 @@ func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
 		default:
 		}
 	}
+	p.streaming.ResidentPages = len(p.resident)
+	p.streaming.PoolBytes = p.allocated
 	if len(p.queue) == 0 {
 		return
 	}
@@ -471,6 +527,11 @@ func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
 	if p.stagedBytes != 0 && !transfer.enqueue(g) {
 		p.discardStagedPages()
 	}
+	p.streaming.UploadedBytes = p.uploaded
+	p.streaming.EvictedPages = int(p.evictions - evictions)
+	p.streaming.UploadedPages = len(p.resident) - p.streaming.ResidentPages + p.streaming.EvictedPages
+	p.streaming.ResidentPages = len(p.resident)
+	p.streaming.PoolBytes = p.allocated
 	if p.uploaded != 0 || p.evictions != evictions {
 		p.depthPyramid.invalidate()
 	}

@@ -15,6 +15,68 @@ import (
 	vk "kaijuengine.com/rendering/vulkan"
 )
 
+func TestStreamedSectionPlacement(t *testing.T) {
+	mesh := NewMesh("first", testVerts(), []uint32{0, 1})
+	other := NewMesh("second", testVerts(), slices.Repeat([]uint32{0, 1, 0}, 4096))
+	section := PrepareStaticSection(other, true)
+	other.pendingVerts, other.pendingIndexes = nil, nil
+	models := make([]matrix.Mat4, 4097)
+	for i := range models {
+		models[i] = matrix.Mat4Identity()
+		models[i][12] = matrix.Float(i)
+	}
+	field, err := NewSpatiallyOrderedLOD(mesh, models, mesh.Bounds(), 12, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := section.Place(field)
+	if s.mesh != other || s.index != field.index || !s.MatchesModels(models) || s.ranges != nil || len(s.packed) == 0 {
+		t.Fatal("wrong dense placement set")
+	}
+	models[0][12] = -1
+	if s.MatchesModels(models) || s.models[0][12] != 0 {
+		t.Fatal("reused mutable caller storage")
+	}
+	g := &GPUDevice{}
+	g.static.tried = true // exercise the CPU path without a Vulkan context
+	for _, split := range []bool{false, true} {
+		v := staticInstanceView{split: split}
+		if err := v.init(g, s, 24); err != nil {
+			t.Fatal(err)
+		}
+		stride := uint32(24)
+		if split {
+			stride = 16
+		}
+		start := 0
+		for j, ch := range v.chunks {
+			b := ch.template
+			if b.Words[9] != stride || b.Words[10] != stride-16 || s.packed[j].Words[9] != 16 {
+				t.Fatal("view stride leaked into shared source")
+			}
+			b.Words = append(slices.Clone(b.Words), ch.source...)
+			for i, id := range b.PlacementIDs() {
+				for k, x := range s.models[start+i] {
+					if int(id) != start+i || b.Records()[16*i+k] != floatWord(x) {
+						t.Fatalf("incorrect streamed placement at %d", start+i)
+					}
+				}
+			}
+			start += int(b.PlacementCount())
+		}
+		if start != len(models) {
+			t.Fatalf("packed %d of %d models", start, len(models))
+		}
+	}
+	sparse, err := NewSpatiallyOrderedLOD(mesh, models[:1], mesh.Bounds(), 0, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := section.Place(sparse); got.ranges == nil || got.ranges != section.ranges {
+		t.Fatal("sparse placement lost range tree after mesh upload")
+	}
+}
+
 func TestStaticStreamReuseAndDrawIsolation(t *testing.T) {
 	mesh := NewMesh("static", testVerts(), []uint32{0, 1})
 	models := make([]matrix.Mat4, 130)

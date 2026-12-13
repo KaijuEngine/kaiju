@@ -17,6 +17,7 @@ type StaticInstances struct {
 	mesh                 *Mesh
 	models               []matrix.Mat4
 	index                *scene_visibility.Index
+	packed               []scene_visibility.CellBatch
 	ranges               *staticRanges
 	minPixels, maxPixels matrix.Float
 	bounds               geometry.AABB
@@ -86,6 +87,17 @@ func NewStaticInstances(mesh *Mesh, models []matrix.Mat4) (*StaticInstances, err
 // section and tier. Adjacent bands share an exclusive upper / inclusive
 // lower threshold in pixels. Zero upper threshold means full detail.
 func NewStaticInstanceLOD(mesh *Mesh, models []matrix.Mat4, bounds geometry.AABB, minPixels, maxPixels matrix.Float) (*StaticInstances, error) {
+	return newStaticInstanceLOD(mesh, models, bounds, minPixels, maxPixels, false)
+}
+
+// NewSpatiallyOrderedLOD is for spatially sorted, streamed placements. Preserve
+// the supplied order and prepare dense source records once on the loading
+// thread for reuse by every material section, camera and shadow cascade.
+func NewSpatiallyOrderedLOD(mesh *Mesh, models []matrix.Mat4, bounds geometry.AABB, minPixels, maxPixels matrix.Float) (*StaticInstances, error) {
+	return newStaticInstanceLOD(mesh, models, bounds, minPixels, maxPixels, true)
+}
+
+func newStaticInstanceLOD(mesh *Mesh, models []matrix.Mat4, bounds geometry.AABB, minPixels, maxPixels matrix.Float, ordered bool) (*StaticInstances, error) {
 	if minPixels < 0 || (maxPixels != 0 && maxPixels <= minPixels) {
 		return nil, fmt.Errorf("invalid static detail band")
 	}
@@ -100,7 +112,11 @@ func NewStaticInstanceLOD(mesh *Mesh, models []matrix.Mat4, bounds geometry.AABB
 		}
 	}
 	affine := true
-	index, err := scene_visibility.BuildFrom(len(models), func(i int) scene_visibility.Placement {
+	build := scene_visibility.BuildFrom
+	if ordered {
+		build = scene_visibility.BuildSpatiallyOrdered
+	}
+	index, err := build(len(models), func(i int) scene_visibility.Placement {
 		m := models[i]
 		// The GPU projects an enclosing world-space box. A projective model
 		// could cross w=0 between corners, invalidating that enclosure.
@@ -113,7 +129,50 @@ func NewStaticInstanceLOD(mesh *Mesh, models []matrix.Mat4, bounds geometry.AABB
 	if err != nil {
 		return nil, err
 	}
-	return &StaticInstances{mesh: mesh, models: slices.Clone(models), index: index, minPixels: minPixels, maxPixels: maxPixels, bounds: bounds, affine: affine}, nil
+	s := &StaticInstances{mesh: mesh, models: slices.Clone(models), index: index, minPixels: minPixels, maxPixels: maxPixels, bounds: bounds, affine: affine}
+	if ordered && len(models) >= 4096 {
+		if err := s.packStaticSource(); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
+}
+
+// StaticSection retains the optional range tree independently of a placement
+// set. Prepare once before uploading an immutable mesh. New placement sets
+// can then share the tree even after the mesh's CPU vertices are released.
+type StaticSection struct {
+	mesh   *Mesh
+	ranges *staticRanges
+}
+
+func PrepareStaticSection(mesh *Mesh, ranges bool) StaticSection {
+	template := StaticInstances{mesh: mesh}
+	if ranges {
+		template.EnableRangeCulling()
+	}
+	return StaticSection{mesh, template.ranges}
+}
+
+// Place shares the immutable spatial index and matrices between sections
+// with the same prototype bounds and detail band. Each drawing still owns
+// its own GPU visibility stream and material options.
+func (s StaticSection) Place(field *StaticInstances) *StaticInstances {
+	if s.mesh == nil || s.mesh.virtual != nil || s.mesh.dynamic {
+		panic("static section requires a fixed, non-virtual mesh")
+	}
+	v := &StaticInstances{mesh: s.mesh, models: field.models, index: field.index, packed: field.packed,
+		bounds: field.bounds, affine: field.affine, minPixels: field.minPixels, maxPixels: field.maxPixels}
+	if len(v.models) <= 512 {
+		v.ranges = s.ranges
+	}
+	return v
+}
+
+// MatchesModels lets a streaming caller retain an unchanged section, including
+// its GPU allocations, without exposing the mutable backing slice.
+func (s *StaticInstances) MatchesModels(models []matrix.Mat4) bool {
+	return slices.Equal(s.models, models)
 }
 
 // StaticInstanceStats reports camera draws only. Visible is read from the last

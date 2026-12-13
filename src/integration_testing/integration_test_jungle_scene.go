@@ -23,7 +23,10 @@ import (
 	"kaijuengine.com/tools/jungle"
 )
 
-func init() { tests["jungle-scene"] = testJungleScene }
+func init() {
+	tests["jungle-scene"] = func(host *engine.Host) { testJungleScene(host, false) }
+	tests["jungle-traversal"] = func(host *engine.Host) { testJungleScene(host, true) }
+}
 
 type jungleSceneReport struct {
 	SourceSHA256, GoVersion                                                                string
@@ -239,9 +242,6 @@ func cookJunglePrototype(s *jungle.Scene, id int, tiers []jungle.InstanceTier) [
 		}
 		lod := jungle.NewSectionLOD(vertices, src, masked)
 		for _, t := range tiers {
-			if len(t.Models) == 0 {
-				continue
-			}
 			target := t.Triangles
 			if len(m.Sections) > 1 {
 				target = max(6, target*sec.Triangles/m.Triangles)
@@ -286,7 +286,7 @@ func (r *jungleSceneReport) checkVegetation(s rendering.StaticInstanceStats) err
 	return nil
 }
 
-func testJungleScene(host *engine.Host) {
+func testJungleScene(host *engine.Host, traversal bool) {
 	start := time.Now()
 	root := os.Getenv("KAIJU_JUNGLE")
 	s, err := jungle.OpenBenchmark(root)
@@ -338,6 +338,10 @@ func testJungleScene(host *engine.Host) {
 	host.MeshCache().SetGeometrySettings(settings)
 	cam := host.PrimaryCamera().(*cameras.StandardCamera)
 	c := s.Camera
+	var walk *jungleWalk
+	if traversal {
+		walk = newJungleWalk(&c, r, output)
+	}
 	c.Width, c.Height = r.Width, r.Height
 	camera, err := json.Marshal(c)
 	if err != nil {
@@ -386,7 +390,10 @@ func testJungleScene(host *engine.Host) {
 		panic("Jungle masked shading requires sky and clustered lighting")
 	}
 	addJungleSun(host, light)
-	window := c.Window(192)
+	var window jungle.PathWindow
+	if walk == nil {
+		window = c.Window(192)
+	}
 	opening := c.Frustum(0)
 	fmt.Println("Jungle Ruins loading", r.Source.Instances, "placements at", r.Width, r.Height)
 	// Cook pure mesh data concurrently. Register assets and drawings on the
@@ -402,10 +409,16 @@ func testJungleScene(host *engine.Host) {
 				if m.Placements == 1 {
 					staged[i] = 1
 					cooked[i] = cookJunglePrototype(s, i, nil)
+				} else if walk != nil {
+					// Prepare topology once. Placement residency is driven by
+					// the live eye, never by the envelope of the recorded path.
+					tiers := jungle.InstanceTiers(m)
+					cooked[i] = cookJunglePrototype(s, i, tiers[:])
 				} else {
 					tiers, n := window.Tiers(m, models[i])
 					staged[i] = n
 					if n > 0 {
+						tiers = slices.DeleteFunc(tiers, func(t jungle.InstanceTier) bool { return len(t.Models) == 0 })
 						cooked[i] = cookJunglePrototype(s, i, tiers)
 					}
 				}
@@ -434,6 +447,9 @@ func testJungleScene(host *engine.Host) {
 	close(jobs)
 	wg.Wait()
 	fmt.Println("Jungle Ruins cooked", time.Since(start))
+	if walk != nil {
+		walk.initScene(s.Meshes, models)
+	}
 	for id, parts := range cooked {
 		m := s.Meshes[id]
 		r.StagedPlacements += staged[id]
@@ -456,6 +472,10 @@ func testJungleScene(host *engine.Host) {
 			} else {
 				t := part.tier
 				d.Mesh = host.MeshCache().Mesh(key, part.vertices, part.indices)
+				if walk != nil {
+					walk.addPart(id, t, d, material.AlphaLinked)
+					continue
+				}
 				d.Static, err = rendering.NewStaticInstanceLOD(d.Mesh, t.Models, geometry.AABBFromMinMax(m.Low, m.High), t.MinPixels, t.MaxPixels)
 				if err != nil {
 					panic(err)
@@ -463,29 +483,38 @@ func testJungleScene(host *engine.Host) {
 				if r.Ranges {
 					d.Static.EnableRangeCulling()
 				}
-				d.SkipShadows = !t.CastsShadow
-				if r.VegetationOrdering && material.AlphaLinked {
-					d.Static.SetMaskedFrontToBack(true)
-				}
+				configureJungleField(&d, r, t, material.AlphaLinked)
 				if jungleMaskedPrepass(r.MaskedPrepass, material.AlphaLinked, t) {
-					d.Static.SetMaskedDepthPrepass(true)
 					r.MaskedPrepassSections++
-				}
-				// Large projected tiers rarely disappear behind the depth
-				// pyramid. Keep their compacted streams reusable at rest.
-				if t.MinPixels >= 128 {
-					d.Static.SetDepthOccluder(true)
-					if material.AlphaLinked {
-						d.Sort = -1
-					}
 				}
 				r.InstanceSections++
 			}
 			host.Drawings.AddDrawing(d)
 		}
 	}
+	if walk != nil {
+		walk.run(host, c)
+		return
+	}
 	fmt.Printf("Jungle Ruins staged %d/%d surfaces, %d virtual sections, %d instance sections (%d masked) in %s\n", r.StagedPlacements, r.SurfacePlacements, r.VirtualSections, r.InstanceSections, r.MaskedSections, time.Since(start))
 	runJungleScene(host, c, world.SunDirection, output, r)
+}
+
+func configureJungleField(d *rendering.Drawing, r *jungleSceneReport, t jungle.InstanceTier, masked bool) {
+	d.SkipShadows = !t.CastsShadow
+	if r.VegetationOrdering && masked {
+		d.Static.SetMaskedFrontToBack(true)
+	}
+	if jungleMaskedPrepass(r.MaskedPrepass, masked, t) {
+		d.Static.SetMaskedDepthPrepass(true)
+	}
+	// Large projected tiers rarely disappear behind the depth pyramid.
+	if t.MinPixels >= 128 {
+		d.Static.SetDepthOccluder(true)
+		if masked {
+			d.Sort = -1
+		}
+	}
 }
 
 func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output string, r *jungleSceneReport) {

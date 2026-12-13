@@ -44,11 +44,11 @@ type InstanceTier struct {
 	CastsShadow          bool
 }
 
-// Tiers stages neighboring levels only where an object's projected radius
-// can cross a threshold during the shot. All material sections use the same
-// prototype bounds. Near casters are included outside the camera frustum.
-func (w PathWindow) Tiers(m Mesh, models []matrix.Mat4) ([]InstanceTier, int) {
-	tiers := []InstanceTier{
+const tierCount = 6
+
+// InstanceTiers returns the shared LOD bands for recorded and free cameras.
+func InstanceTiers(m Mesh) [tierCount]InstanceTier {
+	return [tierCount]InstanceTier{
 		{MaxPixels: 12, Triangles: 2},
 		{MinPixels: 12, MaxPixels: 40, Triangles: 12},
 		{MinPixels: 40, MaxPixels: 128, Triangles: 96},
@@ -56,6 +56,13 @@ func (w PathWindow) Tiers(m Mesh, models []matrix.Mat4) ([]InstanceTier, int) {
 		{MinPixels: 420, MaxPixels: 1000, Triangles: 10000},
 		{MinPixels: 1000, Triangles: m.Triangles},
 	}
+}
+
+// Tiers stages neighboring levels only where an object's projected radius
+// can cross a threshold during the shot. All material sections use the same
+// prototype bounds. Near casters are included outside the camera frustum.
+func (w PathWindow) Tiers(m Mesh, models []matrix.Mat4) ([]InstanceTier, int) {
+	tiers := InstanceTiers(m)
 	bounds := geometry.AABBFromMinMax(m.Low, m.High)
 	count := 0
 	for _, world := range models {
@@ -80,5 +87,5 @@ func (w PathWindow) Tiers(m Mesh, models []matrix.Mat4) ([]InstanceTier, int) {
 			t.CastsShadow = t.CastsShadow || casts
 		}
 	}
-	return tiers, count
+	return tiers[:], count
 }

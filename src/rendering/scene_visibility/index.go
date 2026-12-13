@@ -41,6 +41,70 @@ func Build(src []Placement) (*Index, error) {
 	return BuildFrom(len(src), func(i int) Placement { return src[i] })
 }
 
+func (p Placement) bounds() (bounds, bool) {
+	a, b := p.Center.Subtract(p.Extent), p.Center.Add(p.Extent)
+	if p.Extent[0] < 0 || p.Extent[1] < 0 || p.Extent[2] < 0 || a.IsNaN() || a.IsInf(0) || b.IsNaN() || b.IsInf(0) {
+		return bounds{}, false
+	}
+	return bounds{a, b}, true
+}
+
+// BuildSpatiallyOrdered preserves the order of one spatially grouped,
+// all-enabled prototype. Each placement is read exactly once in ID order.
+// Use BuildFrom for unsorted data, disabled entries or multiple prototypes.
+func BuildSpatiallyOrdered(count int, at func(int) Placement) (*Index, error) {
+	if count < 0 || uint64(count) > 1<<32-1 || (count > 0 && at == nil) {
+		return nil, fmt.Errorf("invalid visibility source of size %d", count)
+	}
+	if count == 0 {
+		return &Index{}, nil
+	}
+	leaves := 1 + (count-1)/leafSize
+	idx := &Index{
+		ids: make([]uint32, count), boxes: make([]bounds, count),
+		nodes: make([]node, 2*leaves-1), prototypes: make([]prototype, 1),
+		maxRanges: count/2 + count%2,
+	}
+	for i := range count {
+		p := at(i)
+		if i == 0 {
+			idx.prototypes[0].id = p.Prototype
+		}
+		if p.Disabled || p.Prototype != idx.prototypes[0].id {
+			return nil, fmt.Errorf("expected one enabled prototype at placement %d", i)
+		}
+		box, ok := p.bounds()
+		if !ok {
+			return nil, fmt.Errorf("invalid bounds at placement %d", i)
+		}
+		idx.ids[i], idx.boxes[i] = uint32(i), box
+	}
+	idx.buildOrdered(0, 0, count, leaves)
+	return idx, nil
+}
+
+// Each subtree of L consecutive leaves occupies 2L-1 preorder slots.
+// Merge child bounds bottom up, never rescanning or partitioning a range.
+func (idx *Index) buildOrdered(id, first, end, leaves int) bounds {
+	n := &idx.nodes[id]
+	n.first, n.end = uint32(first), uint32(end)
+	if leaves == 1 {
+		n.box = idx.boxes[first]
+		for _, b := range idx.boxes[first+1 : end] {
+			n.box[0] = matrix.Vec3Min(n.box[0], b[0])
+			n.box[1] = matrix.Vec3Max(n.box[1], b[1])
+		}
+	} else {
+		left := leaves / 2
+		mid := first + left*leafSize
+		n.right = uint32(id + 2*left)
+		a := idx.buildOrdered(id+1, first, mid, left)
+		b := idx.buildOrdered(int(n.right), mid, end, leaves-left)
+		n.box = bounds{matrix.Vec3Min(a[0], b[0]), matrix.Vec3Max(a[1], b[1])}
+	}
+	return n.box
+}
+
 // BuildFrom avoids a temporary placement array for existing scene stores.
 // The source must be stable during the two consecutive scans. The index
 // retains neither the callback nor a reference to the input.
@@ -77,13 +141,13 @@ func BuildFrom(count int, at func(int) Placement) (*Index, error) {
 		if p.Disabled {
 			continue
 		}
-		a, b := p.Center.Subtract(p.Extent), p.Center.Add(p.Extent)
-		if p.Extent[0] < 0 || p.Extent[1] < 0 || p.Extent[2] < 0 || a.IsNaN() || a.IsInf(0) || b.IsNaN() || b.IsInf(0) {
+		box, ok := p.bounds()
+		if !ok {
 			return nil, fmt.Errorf("invalid bounds at placement %d", i)
 		}
 		next := cursor[p.Prototype]
 		idx.ids[next] = uint32(i)
-		idx.boxes[next] = bounds{a, b}
+		idx.boxes[next] = box
 		cursor[p.Prototype] = next + 1
 	}
 	idx.nodes = make([]node, 0, total/(leafSize/3)+len(ids))

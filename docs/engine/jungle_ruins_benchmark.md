@@ -646,6 +646,77 @@ As a separate TAA check, each timing launch's opening screenshot was compared wi
 
 Prefer the specialized shader for further testing. It had the lowest opaque median in both intervals and beat the control's moving GPU median in all four rounds. Combining it with ordering produced the lowest overall moving GPU median, but beat shading alone in only two rounds. The moving GPU ranges overlap. Ordering alone had higher CPU recording time, and its hardware counters showed more fragment invocations. This group-level ordering has not demonstrated a reliable overdraw reduction. Keep both features opt-in pending measurements on other scenes and devices.
 
+## Phase 7D traversal under memory pressure
+
+Use `jungle-traversal` to drive residency from the current camera without preselecting the union of a known track. The original `jungle-scene` remains the controlled dolly and allocation test. Both use the same Blender export, projection, materials, lighting, two-pixel geometry error and shadow setup.
+
+Run from the repository root in a clean PowerShell session with the extracted dataset.
+
+```powershell
+$env:CGO_ENABLED = "0"
+$env:KAIJU_JUNGLE = "$HOME\Documents\KaijuBenchmarks\JungleRuins_1_0_1b"
+$env:KAIJU_JUNGLE_OUTPUT = "$PWD\.cache\jungle-phase7d"
+$env:KAIJU_HIZ = "0"
+$env:KAIJU_HIZ_STATIC = "0"
+$env:KAIJU_HIZ_CURRENT = "adaptive"
+$env:KAIJU_VULKAN_VALIDATION = "1"
+Set-Location src
+go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
+Set-Location ..
+.\kaijuengine.com.exe -integrationtest=jungle-traversal
+```
+
+Set `KAIJU_VULKAN_VALIDATION=0` for a separate timing run. Archive `traversal-report.json` and the PNGs before reusing the output directory. Require a successful exit and `Complete=true`.
+
+| Poses (inclusive) | Leg | Camera motion |
+|---|---|---|
+| 0–31 | Turn | Rotate 360° at the opening eye |
+| 32–71 | Canopy | Cross the palms and the x = 640 m boundary |
+| 72–95 | Foliage | Inspect a two-sided leaf crown up close |
+| 96–135 | Aerial | Look back at the pyramid from 160 m elevation |
+| 136–143 | Return | Hold the exact opening pose |
+
+The camera cuts between legs and clears temporal history. For a custom replay, set `KAIJU_TRAVERSAL_PATH` to a JSON file containing 1–4,096 poses in Kaiju's Y-up world coordinates. Give each pose a position in meters and two orthogonal unit vectors. A custom replay is a single leg with one frame per pose.
+
+```json
+[
+  {"Eye":[650,28,-753],"Forward":[0,0,-1],"Up":[0,1,0]},
+  {"Eye":[580,8.7,-767],"Forward":[0,0,-1],"Up":[0,1,0]}
+]
+```
+
+### What the benchmark measures
+
+The loader keeps source transforms, bounds and prototype meshes in memory. It selects potential detail bands and shadow casters around the live eye, allowing all rotations within an 8 m travel radius. Moving farther triggers parallel selection and synchronous publication. Unchanged fields retain their GPU state. Changes preserve exporter order and share immutable placement data between sections. Each view still has its own visibility output.
+
+After 180 warmup frames, pose zero drains GPU work once and flushes virtual geometry detail, including old requests and feedback. Pinned roots remain drawable. `KAIJU_TRAVERSAL_POOL_MIB` controls detail memory (1–1,024 MiB, default 32). `KAIJU_TRAVERSAL_UPLOAD_MIB` controls uploads per frame (1 through the pool size, default 4 or the smaller pool size). These limits exclude static vegetation, pinned roots, textures, staging and hierarchy data. For a control, set the pool to 512 and uploads to 16. The built-in track at 32 MiB or less requires real evictions after the cold flush. Larger pools and custom paths still check the budget and page accounting.
+
+The report keeps every frame, including cold start and cuts. `WallMS` includes a render-thread barrier to associate streaming counters with each pose. `RestageMS` is the host portion spent selecting and publishing placements, already included in wall time. GPU timestamps arrive asynchronously. Per-leg medians, p95 and maxima describe this synchronized test. Use the dolly for steady-state throughput and zero-allocation checks.
+
+For untimed checks the test restores the normal 512/16 MiB budgets and disables TAA. It checks the final pose first, then the midpoint of each earlier leg. Custom paths check the last, first and middle poses when distinct. `HoldFrames` includes at least 23 frames for feedback and shadow caches to settle. Each check compares the count of visible plus occluded repeated sections to a full-source frustum query independent of residency and LOD. This checks aggregate counts at the sampled views. It cannot rule out a transient hole or a swap between equally sized sets during motion.
+
+The default route also compares `traversal-opening.png` to `traversal-143.png`. The test fails if RGB RMS exceeds one level on a 0–255 scale or more than 0.1% of pixels change by over eight levels in any channel. Other checkpoints write `traversal-NNN.png`.
+
+### First traversal measurements
+
+One 1280 × 720 run on an RTX 4080 SUPER with Go 1.27.0, validation and pipeline statistics disabled, adaptive current-frame occlusion, incremental shadows, TAA and a 32/4 MiB detail pool gave the following results. The Phase 7B and 7C experiments were off.
+
+| Leg | Median GPU (ms) | Median wall (ms) | p95 wall (ms) | Max wall (ms) | Restages | Detail uploads / evictions (pages) |
+|---|---:|---:|---:|---:|---:|---:|
+| Turn | 20.28 | 18.01 | 33.74 | 45.92 | 0 | 200 / 27 |
+| Canopy | 20.56 | 20.41 | 764.19 | 817.44 | 4 | 5 / 7 |
+| Foliage | 19.46 | 19.92 | 780.38 | 1,042.53 | 1 | 3 / 2 |
+| Aerial | 5.13 | 5.10 | 168.38 | 700.27 | 1 | 1 / 1 |
+| Return | 28.65 | 27.05 | 995.54 | 995.54 | 1 | 0 / 0 |
+
+The cold flush discarded 1,061 detail pages. The run then uploaded 209 and evicted 37, peaking at 33,554,432 pool bytes and 4,184,352 uploaded bytes in a frame. All five section counts matched. The unjittered return image had RGB RMS 0.194 and 68 of 921,600 pixels above eight levels of error.
+
+**Region changes still stall.** The opening window staged 5,823,718 of 8,653,081 surface placements. All seven restages took over 600 ms of wall time. In all, 29 of 144 frames exceeded 100 ms, including spikes several frames after publication.
+
+A second timing run raised only the detail pool limit to 512 MiB, keeping uploads at 4 MiB per frame. This eliminated evictions and increased detail uploads to 1,835 pages. Again 29 frames exceeded 100 ms and the worst took 1,092.48 ms. Evictions alone cannot explain these delays. The runs had different detail residency during motion, and the settled screenshots only test recovery after normal budgets return.
+
+The next performance target is incremental replacement of small spatial blocks with bounded GPU upload and retirement work. This replay makes those stalls measurable and still requires CPU-resident scene data.
+
 ## Run the isolated benchmarks
 
 Set `KAIJU_JUNGLE` in each new shell. Skip extraction for an existing dataset. Run each timing workload separately, keep the window size fixed and record the GPU, driver, build tags and power settings alongside results. The commands below refresh the local reports.

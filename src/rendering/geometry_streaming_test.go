@@ -85,3 +85,82 @@ func TestArchivedGeometryPaging(t *testing.T) {
 		}
 	}
 }
+
+func TestGeometryColdResetPreservesRoots(t *testing.T) {
+	g := &GPUDevice{}
+	p := &g.geometry
+	p.settings = vg.DefaultSettings()
+	p.frame = 42
+	g.passes.shadowCache[0].frame = p.frame
+	a := selectionFixture(t).virtual
+	root := a.pages[1]
+	state := geometryDrawState{models: []matrix.Mat4{matrix.Mat4Identity()}}
+	p.request(a, 0, 1)
+	// An older submitted slot also requested this refinement. Its feedback
+	// must not cause an upload when the slot is reused after the reset.
+	f := &p.compute.frames[1]
+	f.words = make([]uint32, 0, 256)
+	if !p.compute.pack(f, &state, a, geometryProjection{}, 1, 100, nil) {
+		t.Fatal("pack failed")
+	}
+	f.words[f.words[18]+3] = floatWord(9)
+	f.submitted = true
+	other := geometryPage{block: &geometryBlock{}}
+	p.resident = map[*geometryPage]struct{}{&other: {}}
+	p.allocated, p.deviceLocalBytes = 1<<20, 1<<20
+	g.RequestGeometryFlush()
+	if !p.flushRequested || other.block == nil {
+		t.Fatal("flush must be deferred until the frame boundary")
+	}
+	// Model the post-wait reset with no native buffers.
+	p.resetDetail(g)
+	if s := g.GeometryStreamingStats(); !s.Flushed || s.FlushedPages != 1 || s.EvictedPages != 0 {
+		t.Fatalf("unexpected reset stats: %+v", s)
+	}
+	if other.block != nil || len(p.resident) != 0 || p.allocated != 0 || p.deviceLocalBytes != 0 ||
+		g.passes.shadowCache[0].frame != 0 || a.pages[1] != root || p.evictions != 0 {
+		t.Fatal("detail reset changed roots or retained cached geometry")
+	}
+	if p.flushRequested || len(p.queue) != 0 || len(p.requested) != 0 || len(f.feedback) != 0 || !f.submitted {
+		t.Fatal("old requests survived reset or submission accounting was lost")
+	}
+	projection := geometryProjection{pixelScale: 10, ortho: true}
+	got := state.selectRanges(p, a, projection, GeometryShaded, false)
+	if got.Triangles != 1 || got.PendingPages != 1 || len(p.queue) != 1 {
+		t.Fatalf("cold cut did not request fresh detail: %+v", got)
+	}
+	p.blocks = []*geometryBlock{{mapped: make([]byte, 1024), free: []geometrySpan{{0, 1024}}}}
+	p.beginFrame(g, p.settings)
+	got = state.selectRanges(p, a, projection, GeometryShaded, false)
+	if got.Triangles != 2 || got.PendingPages != 0 || g.GeometryStreamingStats().Flushed {
+		t.Fatalf("cold cut did not recover: %+v", got)
+	}
+}
+
+func TestGeometryStreamingPressureCounters(t *testing.T) {
+	g := &GPUDevice{}
+	p := &g.geometry
+	settings := vg.Settings{MemoryBudgetMiB: 1, UploadBudgetMiB: 1, PixelError: 1}
+	p.frame, p.allocated = maxFramesInFlight, 1<<20
+	block := &geometryBlock{mapped: make([]byte, p.allocated)}
+	p.blocks = []*geometryBlock{block}
+	old := &geometryPage{block: block, size: 1024, last: 1}
+	tied := &geometryPage{block: block, size: 1024, offset: 1024, last: 1}
+	recent := &geometryPage{block: block, size: p.allocated - 2048, offset: 2048, last: p.frame}
+	p.resident = map[*geometryPage]struct{}{old: {}, tied: {}, recent: {}}
+	a := selectionFixture(t).virtual
+	p.request(a, 0, 1)
+	p.beginFrame(g, settings)
+	s := g.GeometryStreamingStats()
+	if s.Frame != p.frame || s.Flushed || s.EvictedPages != 1 || s.UploadedPages != 1 ||
+		s.UploadedBytes != a.pages[0].size || s.UploadedBytes <= 0 || s.ResidentPages != 3 || s.PoolBytes != p.allocated {
+		t.Fatalf("unexpected pressure counters: %+v", s)
+	}
+	if old.block != nil || recent.block == nil || tied.block == nil || a.pages[0].offset != 0 {
+		t.Fatal("failed to reuse the oldest safe low-address range")
+	}
+	p.beginFrame(g, settings)
+	if got := g.GeometryStreamingStats(); got != (GeometryStreamingStats{Frame: s.Frame + 1, ResidentPages: 3, PoolBytes: p.allocated}) {
+		t.Fatalf("idle frame retained stale pressure counters: %+v", got)
+	}
+}

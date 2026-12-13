@@ -105,6 +105,59 @@ func fixture(t testing.TB) ([]Placement, *Index, []geometry.Frustum) {
 
 func TestExactRanges(t *testing.T) {
 	src, idx, fs := fixture(t)
+	checkRanges(t, src, idx, fs)
+}
+
+func TestBuildSpatiallyOrdered(t *testing.T) {
+	src, _, fs := fixture(t)
+	for i := range src {
+		src[i].Prototype, src[i].Disabled = 23, false
+	}
+	for _, count := range []int{0, 1, leafSize - 1, leafSize, leafSize + 1, 3 * leafSize, len(src)} {
+		calls := 0
+		idx, err := BuildSpatiallyOrdered(count, func(i int) Placement {
+			if i != calls {
+				t.Fatalf("read ID %d instead of %d", i, calls)
+			}
+			calls++
+			return src[i]
+		})
+		if err != nil || calls != count || len(idx.PlacementIDs()) != count {
+			t.Fatalf("size %d: %d calls, err %v", count, calls, err)
+		}
+		for i, id := range idx.PlacementIDs() {
+			if int(id) != i {
+				t.Fatalf("ID %d became %d", i, id)
+			}
+		}
+		first := uint32(0)
+		for _, n := range idx.nodes {
+			if n.right == 0 {
+				if n.first != first || n.end <= n.first || n.end-n.first > leafSize {
+					t.Fatalf("invalid consecutive leaf %+v after %d", n, first)
+				}
+				first = n.end
+			}
+		}
+		if int(first) != count {
+			t.Fatalf("leaves cover %d of %d IDs", first, count)
+		}
+		checkRanges(t, src[:count], idx, fs)
+	}
+	for _, bad := range []Placement{{Disabled: true}, {Prototype: 1}, {Extent: matrix.Vec3{-1, 0, 0}}, {Center: matrix.Vec3{matrix.Inf(1), 0, 0}}} {
+		if _, err := BuildSpatiallyOrdered(2, func(i int) Placement {
+			if i == 0 {
+				return Placement{}
+			}
+			return bad
+		}); err == nil {
+			t.Fatalf("accepted invalid second placement %+v", bad)
+		}
+	}
+}
+
+func checkRanges(t *testing.T, src []Placement, idx *Index, fs []geometry.Frustum) {
+	t.Helper()
 	view := idx.NewView()
 	ids := idx.PlacementIDs()
 	for i, f := range fs {
@@ -135,6 +188,27 @@ func TestExactRanges(t *testing.T) {
 				t.Fatalf("pose %d placement %d got visible=%t", i, j, seen[j])
 			}
 		}
+	}
+}
+
+func BenchmarkSpatialBuild(b *testing.B) {
+	src, _, _ := fixture(b)
+	for i := range src {
+		src[i].Prototype, src[i].Disabled = 0, false
+	}
+	at := func(i int) Placement { return src[i] }
+	for _, build := range []struct {
+		name string
+		fn   func(int, func(int) Placement) (*Index, error)
+	}{{"partition", BuildFrom}, {"ordered", BuildSpatiallyOrdered}} {
+		b.Run(build.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := build.fn(len(src), at); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
 

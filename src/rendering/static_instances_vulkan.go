@@ -20,6 +20,7 @@ type staticInstanceChunk struct {
 	resident *geometryBlock
 	latest   *staticInstanceFrame
 	template scene_visibility.CellBatch
+	source   []uint32 // immutable cells and matrices shared across streamed sections
 	pool     gpu_types.DescriptorPool
 	sets     [maxFramesInFlight]gpu_types.DescriptorSet
 	frames   [maxFramesInFlight]staticInstanceFrame
@@ -124,7 +125,10 @@ func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticIns
 			vk.CmdCopyBuffer(cmd, vk.Buffer(f.block.buffer.Handle), dst, 1, &f.region)
 			// All subsequent slots only need a header and command. The CPU
 			// reference path reads placements from the original spatial tree.
-			ch.template.Words = slices.Clone(ch.template.Words[:b.Words[1]])
+			ch.source = nil
+			if len(ch.template.Words) > int(b.Words[1]) {
+				ch.template.Words = slices.Clone(ch.template.Words[:b.Words[1]])
+			}
 		} else {
 			// Only the planes, LOD parameters, material and indirect command change.
 			vk.CmdUpdateBuffer(cmd, dst, 0, vk.DeviceSize(b.Words[1])*4, &b.Words[0])
@@ -185,8 +189,61 @@ func (v *staticInstanceView) destroy(ld *GPULogicalDevice) {
 	v.chunks = nil
 }
 
+// Reserve room for a 16-word material in addition to the matrix. Only the
+// header and output stride differ between PBR and shadow draws. Unsupported
+// layouts still go through the normal per-view packer.
+const streamedRecordWords = 32
+
+func copyStaticModels(dst []uint32, models []matrix.Mat4) {
+	if unsafe.Sizeof(matrix.Mat4{}) == 64 {
+		copy(dst, unsafe.Slice((*uint32)(unsafe.Pointer(unsafe.SliceData(models))), len(models)*16))
+		return
+	}
+	for i := range models {
+		for j, x := range models[i] {
+			dst[i*16+j] = floatWord(x)
+		}
+	}
+}
+
+func (s *StaticInstances) packStaticSource() error {
+	batches, err := s.index.DrawBatches([]geometry.Frustum{{}}, func(uint32) scene_visibility.DrawGeometry {
+		return scene_visibility.DrawGeometry{}
+	}, streamedRecordWords)
+	if err != nil {
+		return err
+	}
+	start := 0
+	for b := range batches {
+		b.PackSourceTail(streamedRecordWords - 16)
+		b.SplitStaticTail()
+		n := int(b.PlacementCount())
+		// BuildSpatiallyOrdered preserves a contiguous, identity remap.
+		copyStaticModels(b.Records(), s.models[start:start+n])
+		start += n
+		s.packed = append(s.packed, scene_visibility.CellBatch{
+			GroupsX: b.GroupsX, GroupsY: 1, Words: slices.Clone(b.Words[:b.InstanceOffset(0)]),
+		})
+	}
+	return nil
+}
+
 func (v *staticInstanceView) init(g *GPUDevice, src *StaticInstances, stride int) error {
 	g.static.init(g)
+	if len(src.packed) > 0 && stride <= streamedRecordWords {
+		for _, b := range src.packed {
+			header := b.Words[1]
+			source := b.Words[header:]
+			b.Words = slices.Clone(b.Words[:header])
+			if !v.split {
+				b.Words[9], b.Words[10] = uint32(stride), uint32(stride-16)
+			}
+			if err := v.addChunk(g, b, source); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	batches, err := src.index.DrawBatches([]geometry.Frustum{{}}, func(uint32) scene_visibility.DrawGeometry {
 		return scene_visibility.DrawGeometry{IndexCount: src.mesh.MeshId.indexCount}
 	}, uint32(stride))
@@ -200,23 +257,29 @@ func (v *staticInstanceView) init(g *GPUDevice, src *StaticInstances, stride int
 		}
 		records := b.Records()
 		for i, id := range b.PlacementIDs() {
-			copy(records[i*16:], unsafe.Slice((*uint32)(unsafe.Pointer(&src.models[id])), 16))
+			copyStaticModels(records[i*16:], src.models[id:id+1])
 		}
-		v.chunks = append(v.chunks, staticInstanceChunk{})
-		ch := &v.chunks[len(v.chunks)-1]
-		size := len(b.Words) * 4
-		if g.static.shader != nil && uint64(size) <= uint64(g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange) {
-			ch.sets, ch.pool, err = g.createDescriptorSet(g.static.shader.RenderId.descriptorSetLayout, 0)
-			if err != nil {
-				return err
-			}
-			if size >= 32<<10 && b.Words[1] <= 16384 {
-				ch.resident = allocateGeometryBlock(g, size, staticStreamUsage|gpu_types.BufferUsageTransferDstBit|gpu_types.BufferUsageTransferSrcBit, gpu_types.MemoryPropertyDeviceLocalBit)
-			}
+		t := scene_visibility.CellBatch{GroupsX: b.GroupsX, GroupsY: 1, Words: slices.Clone(b.Words[:b.InstanceOffset(0)])}
+		if err := v.addChunk(g, t, nil); err != nil {
+			return err
 		}
-		// The swapchain generally uses only a few of maxFramesInFlight.
-		// Allocate large streams on first use of each actual fence slot.
-		ch.template = scene_visibility.CellBatch{GroupsX: b.GroupsX, GroupsY: 1, Words: slices.Clone(b.Words[:b.InstanceOffset(0)])}
+	}
+	return nil
+}
+
+func (v *staticInstanceView) addChunk(g *GPUDevice, b scene_visibility.CellBatch, source []uint32) error {
+	v.chunks = append(v.chunks, staticInstanceChunk{template: b, source: source})
+	ch := &v.chunks[len(v.chunks)-1]
+	size := int(b.InstanceOffset(1)) * 4
+	if g.static.shader != nil && uint64(size) <= uint64(g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange) {
+		var err error
+		ch.sets, ch.pool, err = g.createDescriptorSet(g.static.shader.RenderId.descriptorSetLayout, 0)
+		if err != nil {
+			return err
+		}
+		if size >= 32<<10 && b.Words[1] <= 16384 {
+			ch.resident = allocateGeometryBlock(g, size, staticStreamUsage|gpu_types.BufferUsageTransferDstBit|gpu_types.BufferUsageTransferSrcBit, gpu_types.MemoryPropertyDeviceLocalBit)
+		}
 	}
 	return nil
 }
@@ -261,6 +324,9 @@ func (ch *staticInstanceChunk) ensureFrame(g *GPUDevice, slot int, reference boo
 	}
 	f.batch = scene_visibility.CellBatch{GroupsX: b.GroupsX, GroupsY: 1, Words: unsafe.Slice((*uint32)(unsafe.Pointer(&f.block.mapped[0])), min(size, mappedSize)/4)}
 	copy(f.batch.Words, b.Words)
+	if len(ch.source) > 0 {
+		copy(f.batch.Words[b.Words[1]:], ch.source)
+	}
 	clear(f.batch.Words[b.CommandOffset(0) : b.RejectionOffset(0)+1])
 	if ch.sets[slot].IsValid() {
 		f.set = vk.DescriptorSet(ch.sets[slot].Handle)
@@ -348,7 +414,7 @@ func (f *staticInstanceFrame) compactCPU(src *StaticInstances, visible, other sc
 			if f.key.ranged {
 				f.appendRanges(src, src.models[id], n)
 			}
-			copy(dst, unsafe.Slice((*uint32)(unsafe.Pointer(&src.models[id])), 16))
+			copyStaticModels(dst, src.models[id:id+1])
 			copy(dst[16:], b.SharedTail())
 			dst = dst[stride:]
 			n++
