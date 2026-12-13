@@ -139,7 +139,7 @@ func (p *ActionPalette) updateVisibleEntries(query string) {
 		search := strings.ToLower(child.Attribute("data-search"))
 		visible := query == "" || containsAllTokens(search, query)
 		child.UI.SetVisibility(visible)
-		classes := []string{"actionEntry"}
+		classes := []string{"pickerRow", "actionEntry"}
 		if visible && !selected {
 			classes = append(classes, "selected")
 			selected = true
@@ -149,6 +149,12 @@ func (p *ActionPalette) updateVisibleEntries(query string) {
 		}
 	}
 	if p.doc != nil {
+		empty, _ := p.doc.GetElementById("empty")
+		if selected {
+			p.doc.SetElementClassesWithoutApply(empty, "pickerMessage", "hidden")
+		} else {
+			p.doc.SetElementClassesWithoutApply(empty, "pickerMessage")
+		}
 		p.doc.ApplyStyles()
 	}
 	if list := p.list.UI.ToPanel(); list != nil {
@@ -199,7 +205,7 @@ func (p *ActionPalette) selectEntry(target *document.Element) {
 		return
 	}
 	for _, child := range p.list.Children {
-		classes := []string{"actionEntry"}
+		classes := []string{"pickerRow", "actionEntry"}
 		if child == target {
 			classes = append(classes, "selected")
 		}

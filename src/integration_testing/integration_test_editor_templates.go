@@ -50,7 +50,15 @@ func integrationTestEditorTemplates(host *engine.Host) {
 		key := templates[index]
 		index++
 		var fixture any = map[string]any{"Title": "Preview", "Description": "Preview text", "ConfirmText": "OK", "CancelText": "Cancel", "CameraMode": "Perspective", "X": 640, "Y": 360}
-		if path.Base(key) == "context_menu.go.html" {
+		switch path.Base(key) {
+		case "confirm_prompt.go.html":
+			fixture = map[string]any{"Title": "Discard changes", "Description": "Your stage has unsaved changes. Discard them and open another stage?", "ConfirmText": "Discard changes", "CancelText": "Cancel", "OnConfirm": true}
+		case "table_of_contents.go.html":
+			fixture = map[string]any{"Entries": map[string]struct{ Id string }{
+				"Oak tree":   {"434ae640-cc4e-4fbc-bbb1-36a2bfbaa8bc"},
+				"Stone wall": {"551bbbcb-47a3-4635-8274-fba506090602"},
+			}}
+		case "context_menu.go.html":
 			fixture = []struct {
 				Label       string
 				Destructive bool

@@ -10,6 +10,7 @@ import (
 
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/global_interface/menu_bar"
+	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
@@ -18,12 +19,14 @@ import (
 
 type menuTestHandler struct {
 	menu_bar.MenuBarHandler
+	project   project.Project
 	bar       menu_bar.MenuBar
 	workspace ui.Manager
 	blurDepth int
 	newStages int
 }
 
+func (h *menuTestHandler) Project() *project.Project           { return &h.project }
 func (h *menuTestHandler) Settings() *editor_settings.Settings { return &editor_settings.Settings{} }
 func (h *menuTestHandler) CreateNewStage()                     { h.newStages++ }
 func (h *menuTestHandler) BlurInterface() {
@@ -45,6 +48,15 @@ func init() { tests["menu-bar"] = testMenuBar }
 
 func testMenuBar(host *engine.Host) {
 	h := new(menuTestHandler)
+	// Opening File reads the project's engine configuration.
+	dir, err := os.MkdirTemp("", "kaiju-menu-bar-*")
+	if err != nil {
+		panic(err)
+	}
+	h.project.FileSystem().Root, err = os.OpenRoot(dir)
+	if err != nil {
+		panic(err)
+	}
 	if err := h.bar.Initialize(host, h); err != nil {
 		panic(err)
 	}
@@ -112,7 +124,7 @@ func testMenuBar(host *engine.Host) {
 			count := 0
 			for y := area.Min.Y; y < area.Max.Y; y++ {
 				for x := area.Min.X; x < area.Max.X; x++ {
-					if img.RGBAAt(x, y) == (color.RGBA{37, 37, 38, 255}) {
+					if img.RGBAAt(x, y) == (color.RGBA{43, 41, 39, 255}) {
 						count++
 					}
 				}
@@ -131,6 +143,8 @@ func testMenuBar(host *engine.Host) {
 	})
 	host.RunAfterFrames(36, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
 	host.RunAfterFrames(42, func() {
+		h.project.FileSystem().Close()
+		os.Remove(dir)
 		if idle >= 200 || int(hovered) <= int(idle)+20 || exited != idle || !coversHierarchy || !coversTray || h.newStages != 1 || h.blurDepth != 0 {
 			panic(fmt.Errorf("menu caption brightness idle/hover/exit %d/%d/%d, covered hierarchy/tray %t/%t, New stage calls %d, remaining blur depth %d", idle, hovered, exited, coversHierarchy, coversTray, h.newStages, h.blurDepth))
 		}

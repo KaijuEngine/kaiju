@@ -1,4 +1,4 @@
-//go:build editor
+//go:build editor && debug
 
 package integration_testing
 
@@ -8,6 +8,8 @@ import (
 
 	"kaijuengine.com/editor/editor_overlay/color_picker"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/ui/markup"
+	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 )
@@ -16,25 +18,32 @@ func init() { tests["color-picker"] = testColorPicker }
 
 func testColorPicker(host *engine.Host) {
 	var accepted matrix.Color
+	var doc *document.Document
+	previous := markup.InspectDocument
+	markup.InspectDocument = func(_ string, d *document.Document) { doc = d }
 	_, err := color_picker.Show(host, color_picker.Config{
 		Color:    matrix.ColorRed(),
 		OnAccept: func(c matrix.Color) { accepted = c },
 	})
+	markup.InspectDocument = previous
 	if err != nil {
 		panic(err)
 	}
 	win := host.Window
 	w, h := float32(win.Width()), float32(win.Height())
 	scale := host.UIScale()
-	// Probe the visible, centered overlay independently of the UI hit test.
-	em := 14 * scale
-	width := max(w/2, 34*em) - 10*scale
-	height := max(h/2, 18*em) - 10*scale
-	left, top := (w-width)/2, (h-height)/2
-	fieldWidth, fieldHeight := width*0.6, height-3*em
-	fieldY := top + 3*em
-	move := func(frame int, x, y float32) {
-		host.RunAfterFrames(frame, func() { win.Mouse.SetPosition(x, y, w, h) })
+	// Aim at painted control bounds, including the modal's centering transform.
+	point := func(id string, x, y float32) (float32, float32) {
+		el, _ := doc.GetElementById(id)
+		m := el.UI.PaintModel()
+		size := el.UI.Layout().PixelSize()
+		return w/2 + m[12] + (x-0.5)*size.X(), h/2 - m[13] + (y-0.5)*size.Y()
+	}
+	move := func(frame int, id string, x, y float32) {
+		host.RunAfterFrames(frame, func() {
+			px, py := point(id, x, y)
+			win.Mouse.SetPosition(px, py, w, h)
+		})
 	}
 	press := func(frame int) {
 		host.RunAfterFrames(frame, func() { win.Mouse.SetDown(hid.MouseButtonLeft) })
@@ -45,7 +54,7 @@ func testColorPicker(host *engine.Host) {
 
 	// Clicking the hue strip without moving while pressed must immediately
 	// change the red preview to green.
-	move(10, left+fieldWidth/3, top+1.5*em)
+	move(10, "colorPicker", 1.0/3, 0.5)
 	press(13)
 	release(16)
 	host.RunAfterFrames(20, func() {
@@ -53,27 +62,31 @@ func testColorPicker(host *engine.Host) {
 		if err != nil {
 			panic(err)
 		}
-		pixel := img.RGBAAt(int(left+width*0.8), int(top+12.5*em))
+		x, y := point("preview", 0.5, 0.5)
+		pixel := img.RGBAAt(int(x), int(y))
 		if pixel.G < 245 || pixel.R > 10 || pixel.B > 10 {
 			panic(fmt.Errorf("hue click did not turn the preview green: %v", pixel))
 		}
 	})
 
 	// Drag diagonally and check the visible marker before releasing.
-	x, y := left+fieldWidth*0.25, fieldY+fieldHeight*0.55
-	move(22, left+fieldWidth*0.7, fieldY+fieldHeight*0.2)
+	move(22, "colorPickerValue", 0.7, 0.2)
 	press(25)
-	move(30, x, y)
+	move(30, "colorPickerValue", 0.25, 0.55)
 	host.RunAfterFrames(35, func() {
 		img, err := captureScreenshotImage(host)
 		if err != nil {
 			panic(err)
 		}
+		if err := writeScreenshotImage(img, "integration_test_color_picker.png"); err != nil {
+			panic(err)
+		}
+		x, y := point("colorPickerValue", 0.25, 0.55)
 		// A horizontal and a vertical scan must both cross the black border
 		// on either side of the pointer, inside the green gradient.
 		for _, dir := range [][2]int{{-1, 0}, {1, 0}, {0, -1}, {0, 1}} {
 			found := false
-			for d := 1; d <= int(0.4*em)+1; d++ {
+			for d := 1; d <= int(6*scale)+1; d++ {
 				pixel := img.RGBAAt(int(x)+dir[0]*d, int(y)+dir[1]*d)
 				if pixel.G < 20 {
 					found = true
@@ -86,7 +99,7 @@ func testColorPicker(host *engine.Host) {
 		}
 	})
 	release(37)
-	move(40, left+width-3.75*em, top+height-2.125*em)
+	move(40, "accept", 0.5, 0.5)
 	press(43)
 	release(46)
 	host.RunAfterFrames(51, func() {

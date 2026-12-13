@@ -100,9 +100,14 @@ func testAssetHover(host *engine.Host, workspace string) {
 				if i == 2 && width <= lastWidth {
 					fail("tooltip did not expand to show the second asset's longer name")
 				}
+				if i == 2 {
+					if err := writeScreenshotImage(img, "integration_test_"+workspace+"_hover.png"); err != nil {
+						panic(err)
+					}
+				}
 				lastBorder, lastWidth = p, width
 			} else {
-				if img.RGBAAt(lastBorder.X, lastBorder.Y).R >= 220 {
+				if isTooltipEdge(img, lastBorder.X, lastBorder.Y) {
 					fail("tooltip still visible after leaving the tiles")
 				}
 				os.Exit(0)
@@ -111,7 +116,12 @@ func testAssetHover(host *engine.Host, workspace string) {
 	}
 }
 
-// Look for the tooltip's white horizontal border and dark padding. Near the
+func isTooltipEdge(img *image.RGBA, x, y int) bool {
+	p := img.RGBAAt(x, y)
+	return p.R >= 80 && p.R <= 92 && p.G >= 75 && p.G <= 87 && p.B >= 71 && p.B <= 83
+}
+
+// Look for the tooltip's warm gray horizontal border and dark padding. Near the
 // bottom edge of the window the tooltip ends above the pointer instead.
 func assetTooltipBorder(img *image.RGBA, cursor matrix.Vec2, gap int) (image.Point, int) {
 	x := int(cursor.X()) + gap
@@ -122,7 +132,7 @@ func assetTooltipBorder(img *image.RGBA, cursor matrix.Vec2, gap int) (image.Poi
 				continue
 			}
 			width := 0
-			for x+width < img.Bounds().Max.X && img.RGBAAt(x+width, y).R >= 220 {
+			for x+width < img.Bounds().Max.X && isTooltipEdge(img, x+width, y) {
 				width++
 			}
 			if width >= 60 {

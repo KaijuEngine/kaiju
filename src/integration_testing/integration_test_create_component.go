@@ -45,7 +45,7 @@ func testCreateComponent(host *engine.Host) {
 			win.Keyboard.SetKeyDownUp(key)
 		}
 	})
-	click(14, 100, -20) // Lua
+	click(14, 108, -50) // Lua
 	host.RunAfterFrames(35, func() {
 		img, err := captureScreenshotImage(host)
 		if err != nil {
@@ -55,7 +55,7 @@ func testCreateComponent(host *engine.Host) {
 			panic(err)
 		}
 	})
-	click(39, 177, 88)
+	click(39, 184, 170) // Create
 	host.RunAfterFrames(49, func() {
 		project.Close()
 		os.RemoveAll(dir)
