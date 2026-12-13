@@ -79,6 +79,8 @@
 				border-radius: 5px; cursor: pointer;
 			}
 			.popupEntry:hover { background-color: #423E3A; color: white; }
+			.toolGroup { padding: 6px 10px 2px; color: #F2D0C5; font-size: 12px; font-weight: 600; }
+			#toolsPopup .popupEntry, .toolGroup { overflow-wrap: anywhere; }
 			.shortcut {
 				position: absolute; top: 6px; right: 10px;
 				font-size: 12px; color: #BCB6B1; pointer-events: none;
@@ -93,6 +95,7 @@
 			<span class="menuEntry" data-target="editPopup" onclick="clickEdit" onmouseenter="hoverMenuTarget">Edit</span>
 			<span class="menuEntry" data-target="createPopup" onclick="clickCreate" onmouseenter="hoverMenuTarget">Create</span>
 			<span class="menuEntry" data-target="viewPopup" onclick="clickView" onmouseenter="hoverMenuTarget">View</span>
+			{{if .ToolGroups}}<span class="menuEntry" data-target="toolsPopup" onclick="clickTools" onmouseenter="hoverMenuTarget">Tools</span>{{end}}
 			<span class="menuEntry" data-target="helpPopup" onclick="clickHelp" onmouseenter="hoverMenuTarget">Help</span>
 			{{range .WorkspaceTabs}}<span id="tab_{{.ID}}" data-workspace-id="{{.ID}}" group="tabs" class="workspaceTab{{if eq .ID $.ActiveTabID}} tabSelected{{end}}" onclick="clickWorkspace">{{.DisplayName}}</span>{{end}}
 			<div id="runStage" onclick="clickRunCurrentStage"><span class="play">&#xE037;</span><span>Run stage</span></div>
@@ -154,6 +157,14 @@
 			<div class="popupEntry" id="toggleGrid" onclick="clickToggleGrid">{{if .ShowGrid}}Hide Grid{{else}}Show Grid{{end}}</div>
 			<div class="popupEntry" onclick="clickScreenshot">Screenshot</div>
 		</div>
+		{{if .ToolGroups}}
+		<div id="toolsPopup" class="popup" onmiss="popupMiss">
+			{{range $group, $tools := .ToolGroups}}
+			<div class="toolGroup">{{$group}}</div>
+			{{range $tools}}<div class="popupEntry" data-extension="{{.ID}}" title="{{.ID}}" onclick="openExtension">{{.Label}}</div>{{end}}
+			{{end}}
+		</div>
+		{{end}}
 		<div id="helpPopup" class="popup" onmiss="popupMiss">
 			<div class="popupEntry" onclick="clickLogs">Logs</div>
 			<div class="popupEntry" onclick="clickIssues">Issues</div>

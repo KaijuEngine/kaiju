@@ -21,6 +21,9 @@ type Operation struct {
 	Name   string `json:"name"`
 	Usage  string `json:"usage"`
 	Effect Effect `json:"effect,omitempty"`
+	// Extension describes the command behind a tools.<qualified name>
+	// help entry. This metadata never participates in operation dispatch.
+	Extension *ExtensionCommand `json:"extension,omitempty"`
 	// Bind exposes kaiju.<namespace>.<method>(options). Methods with
 	// positional arguments and entity handles use the wrappers in api.lua.
 	Bind bool `json:"-"`

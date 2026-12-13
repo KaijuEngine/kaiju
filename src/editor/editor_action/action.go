@@ -322,6 +322,18 @@ func (s *Service) Register(def Definition, handler Handler, canRun CanRunFunc) e
 	return s.Registry().Register(def, handler, canRun)
 }
 
+// Unregister removes a dynamic command from discovery and future invocations.
+// User shortcut preferences are retained if the command is enabled again.
+func (s *Service) Unregister(id ActionID) {
+	r := s.Registry()
+	r.mu.Lock()
+	delete(r.actions, id)
+	r.mu.Unlock()
+	s.usageMu.Lock()
+	delete(s.usageOrder, id)
+	s.usageMu.Unlock()
+}
+
 func (s *Service) Definitions() []Definition {
 	return s.Registry().Definitions()
 }

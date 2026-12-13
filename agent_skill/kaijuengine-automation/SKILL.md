@@ -1,0 +1,82 @@
+---
+name: kaijuengine-automation
+description: >-
+  Use Kaiju MCP or the editor's headless Lua CLI to inspect projects, edit
+  stages, import assets, author UI and transform animations, and verify changes
+  with screenshots. Use for Kaiju editor and saved-project automation.
+---
+
+# Automate a Kaiju project
+
+## Identify the target
+
+If connected through MCP, call `inspect` with `{"query":"session"}`. Check
+`mode`, `apiVersion` and `capabilities`. Search `help` with a query like
+`{"query":"stage.create"}` for Lua examples. An operation appearing in help
+does not grant permission to use it.
+
+Use the Kaiju editor executable for CLI commands. Substitute its path for
+`kaiju`. Run `kaiju guide` for the offline manual and `kaiju help stage`
+for the installed API. Locate the project by `database/project.json`.
+
+| Desired state | CLI or MCP connection |
+| --- | --- |
+| Files on disk | `kaiju inspect session --project DIR` or persistent stdio with `kaiju mcp --project DIR` |
+| Open editor with unsaved edits | `kaiju inspect session --attach` or stdio with `kaiju mcp --attach` |
+| Running development game | `kaiju inspect game.state --attach --port 7777`. Search `game` for simulation controls. |
+
+The editor's MCP setting controls the localhost listener (default port 1337).
+Use `KAIJU_MCP_TOKEN` for attachment or bearer authentication for direct HTTP
+at `/mcp`. Keep credentials out of commands and files. The editor owns the
+write lock and grants for an open project.
+
+## Inspect, edit and check
+
+For a saved stage, try `kaiju inspect stage.summary --project DIR --stage NAME`.
+For MCP, use `inspect` with `{"query":"stage.list","filter":"Block*","limit":20}`.
+Use IDs where names collide. Pass inputs in `params` or `--params` and read
+them with `kaiju.params()`.
+
+This example creates a cube on a blank stage. Supply it as the `script` of
+an MCP `execute` request or save it as `block.lua`.
+
+```lua
+local stage = kaiju.stage.current()
+local box = stage:create("cube", {name="Block", position=vec3(0,1,0)})
+if kaiju.supports("viewport") then kaiju.viewport.frame_all() end
+return {id=box.id, summary=stage:summary()}
+```
+
+- **Headless** — `kaiju run block.lua --project DIR --out block.png` previews
+  the edit in one command. Choose a fresh image path. Omit `--out` for a
+  GPU-free check. One-shot commands discard unsaved changes at exit.
+- **MCP** — A persistent session keeps edits, while each script starts with a
+  new VM. Include `"capture":{"target":"geometry"}` in a headless `execute`
+  call or call `capture` separately. Use `viewport` in the editor's Stage
+  workspace. Check the returned IDs and inspect the image. If capture fails
+  after commit, inspect state before repeating a mutation.
+- **Review** — Live stage edits form one undo step per script. For a variation
+  start with `kaiju.history.preview("OptionA")`, omit viewport commands,
+  then inspect `history.list`. Accept or discard in a separate call.
+
+## Choose a workflow
+
+| Goal | Operations and verification |
+| --- | --- |
+| Stage | Search `stage.components`, `stage.create` and `stage.set`. Read back IDs with `stage.get`. |
+| Import | Review `assets.plan_import` with a project-relative source. Pass its revision to `assets.import`. Use the returned `action.id` in the next script. |
+| Layout | Use `ui.open` or `ui.create`, edit and `ui.validate` within one script. Use `ui.preview` and capture `ui` in the editor, or finish with `ui.save`. |
+| Motion | Create transform tracks with `animation.create` and `animation.keyframe`. Compare `animation.sample` with headless `capture` at the same `time` in seconds. |
+| Playtest | Use `test FILE.lua --attach --port 7777` for an existing game. `--launch` builds and runs project code in a temporary development game. |
+
+Save, build and launch only within the user's authorization. Headless
+persistence requires `--allow-save` and an explicit save or import. For a new
+stage add `stage:save("Main")` before returning. To update an existing one
+use `stage:save()`. Check persistence with a fresh `inspect`. Keep each
+import or UI save in a separate call from stage mutations. These content
+writes are outside stage undo.
+
+See the [Lua guide](https://kaijuengine.com/engine/automation/) for variations
+and reusable tools, [MCP setup](https://kaijuengine.com/engine/automation_mcp/)
+for client configuration and [llms.txt](https://kaijuengine.com/llms.txt)
+for examples.

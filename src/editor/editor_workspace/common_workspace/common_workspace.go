@@ -55,8 +55,9 @@ func (w *CommonWorkspace) CommonOpen() {
 
 func (w *CommonWorkspace) CommonClose() {
 	defer tracing.NewRegion("CommonWorkspace.CommonClose").End()
-	w.UiMan.DisableUpdate()
 	w.Doc.Deactivate()
+	// Closing from a palette can skip the final paint pass entirely.
+	w.UiMan.Suspend()
 }
 
 func (w *CommonWorkspace) Focus() {

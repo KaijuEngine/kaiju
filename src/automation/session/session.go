@@ -44,7 +44,7 @@ func (s Session) Help(q string) []Operation {
 	if s.Capture != nil && strings.Contains("render.capture", query) {
 		out = append(out, Operation{Name: "render.capture", Usage: "kaiju.render.capture(options) or kaiju.test.capture(options) requests one PNG after commit."})
 	}
-	for _, op := range append(slices.Clone(s.Operations), s.Tools.operations()...) {
+	for _, op := range append(s.catalogOperations(), s.Tools.operations()...) {
 		if strings.Contains(strings.ToLower(op.Name+" "+op.Usage), query) {
 			out = append(out, op)
 		}
@@ -59,9 +59,9 @@ func (s Session) Handler() mcp.Handler {
 		if s.Tools == nil {
 			s.Tools = &Toolbox{}
 		}
-		s.Capabilities = append(slices.Clone(s.Capabilities), "tools")
+		s.Capabilities = append(slices.Clone(s.Capabilities), "tools", "extensions")
 	}
-	bindings := compileCatalog(s.Operations)
+	bindings := compileCatalog(s.catalogOperations())
 	gate := make(chan struct{}, 1)
 	return func(ctx context.Context, tool string, raw json.RawMessage) (res mcp.Result, err error) {
 		var a Args
@@ -103,6 +103,10 @@ func (s Session) Handler() mcp.Handler {
 				return nil, err
 			}
 			switch name {
+			case "extensions.list", "extensions.describe":
+				if s.Tools != nil {
+					return s.Tools.inspectExtension(name, args)
+				}
 			case "params":
 				if params, ok := a["params"].(Args); ok {
 					return params, nil
@@ -173,7 +177,10 @@ func (s Session) Handler() mcp.Handler {
 					opts[k] = v
 				}
 			}
-			if filter, ok := a["filter"].(string); ok {
+			if filter, exists := a["filter"]; exists {
+				if _, ok := filter.(string); !ok {
+					return res, fmt.Errorf("filter must be a string")
+				}
 				opts["query"] = filter
 			}
 			if _, ok := opts["limit"]; !ok && strings.HasSuffix(q, ".list") {

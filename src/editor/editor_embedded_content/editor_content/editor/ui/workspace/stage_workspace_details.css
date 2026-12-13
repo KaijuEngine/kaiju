@@ -10,6 +10,8 @@
 .identity .icon { color: #DAD5D1; font-size: 21px; }
 #detailsName { flex: 1; height: 34px; font-size: 14px; font-weight: 600; }
 #detailsMultiSelect { color: #BCB6B1; margin-bottom: 10px; }
+#extensionRows { padding: 4px 10px; }
+.extensionTool { width: 100%; margin: 4px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dataBindingBlock {
 	background-color: #252423; border: 1px solid #413E3C;
 	border-radius: 6px; margin-bottom: 12px;

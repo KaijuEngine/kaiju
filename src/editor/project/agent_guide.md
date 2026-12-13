@@ -1,0 +1,83 @@
+# Kaiju project automation
+
+Use the Kaiju editor executable for Lua and MCP. In the examples below, replace
+`kaiju` with its path (often `kaijuengine.com.exe` on Windows). The project
+root contains `database/project.json`, `Content/` and `src/`. Run commands
+there with `--project .` or pass its absolute path. A developer build with
+`rawsrc` runs from the engine checkout with absolute project and script paths.
+`kaiju guide` prints this guide offline.
+
+## Choose a session
+
+If Kaiju MCP is connected, call `inspect` with `{"query":"session"}`. Check
+`mode` and `capabilities`, then call `help` with `{"query":"stage"}` or a
+relevant namespace. Use the running version's help for exact arguments.
+
+| Mode | State | How to connect |
+| --- | --- | --- |
+| `headless` | Saved project, including a blank stage in a new game | Run a CLI command or start `kaiju mcp --project .` for persistent stdio. |
+| `editor` | Unsaved stage, undo history, viewport and UI | Enable MCP in Settings → Editor. Use `kaiju mcp --attach` or replace `--project .` with `--attach` in CLI calls. |
+| `game` | Running simulation and input | Attach to an instrumented game with `--attach --port 7777`. Inspect `game.state` and search `game`. |
+
+For attachment, supply the server's key through `KAIJU_MCP_TOKEN` in the client
+environment. Direct HTTP clients use a bearer token at `http://127.0.0.1:1337/mcp`
+for the editor by default. Keep keys out of scripts, reports and version control.
+
+## Inspect and preview without saving
+
+```sh
+kaiju inspect session --project .
+kaiju help stage
+kaiju inspect stage.summary --project .
+kaiju eval "return kaiju.stage.current():summary()" --project .
+```
+
+To preview an edit, put this Lua in a scratch file such as `preview.lua`.
+
+```lua
+local s = kaiju.stage.current()
+local box = s:create("cube", {name="PreviewBox", position=vec3(0,1,0)})
+return {id=box.id, summary=s:summary()}
+```
+
+Run `kaiju run preview.lua --project . --out preview.png`. Choose an unused
+output path. Inspect the returned changes and image. Omit `--out` on machines
+without Vulkan. Select a saved stage with `--stage NAME`. A one-shot headless
+command discards unsaved edits on exit, so capture in the same call.
+
+For MCP, send the Lua as `execute`'s `script` and optionally include
+`"capture":{"target":"geometry"}` in a headless request. Pass data via
+`params` (CLI `--params`) and read it with `kaiju.params()`. Sessions keep
+stage edits across requests, but Lua variables last one call. Return IDs and
+reuse them. Check the stage before retrying if a post-edit capture fails.
+
+## Choose an operation
+
+- Search `stage` and `history` for entities, components, undo and named previews.
+  A live edit takes effect immediately as one undo step per successful script.
+- Use `assets.plan_import` to review a project-relative source before
+  `assets.import`. Use `ui` to author and validate HTML/CSS in a single script.
+  Run a UI save or import separately from stage edits.
+- Use `animation` for transform keyframes. Inspect `animation.sample` or run
+  `kaiju render --project . --time 1 --target material --out pose.png`.
+- MCP `capture` returns a PNG. Use `viewport` in the editor's Stage workspace,
+  `ui` after `kaiju.ui.preview{}`, or `game` for a live frame. Headless passes
+  approximate materials. Use the live renderer to check custom shaders.
+
+## Persist and verify
+
+Save, build and launch only with authorization. For a new stage add
+`s:save("Main")` before the return in the authoring script and grant
+`--allow-save` on that headless run. For an existing stage use `s:save()`.
+Reopen the saved stage with `kaiju inspect stage.summary --project . --stage Main`.
+For an open editor use its connection and grants. The editor holds the write lock.
+
+Gameplay code lives in `src/`. If the project embeds an engine copy in
+`kaiju/`, upgrades can replace it. Use `kaiju test checks.lua --project .`
+for Lua assertions. Adding
+`--launch` builds and runs the project's code in a temporary instrumented game
+and requires a saved entry stage. Use `--attach` for an existing session.
+
+See the [Lua reference](https://kaijuengine.com/engine/automation/),
+[MCP setup](https://kaijuengine.com/engine/automation_mcp/) and
+[documentation index](https://kaijuengine.com/llms.txt).

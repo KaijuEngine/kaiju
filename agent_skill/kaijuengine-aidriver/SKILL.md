@@ -9,6 +9,9 @@ description: >-
 
 # Kaiju game automation
 
+For stage, asset and layout authoring, see the `kaijuengine-automation` skill
+or run the editor executable with `guide`.
+
 ## Choose a session
 
 Use an existing Kaiju MCP connection when available. Call `inspect` with

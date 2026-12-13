@@ -339,6 +339,14 @@ func (man *Manager) DisableUpdate() {
 	man.Host.RunNextFrame(func() { man.skipUpdate++ })
 }
 
+// Suspend pauses a hidden interface until EnableUpdate and retires its
+// retained drawings. A blurred interface uses DisableUpdate alone so it
+// remains visible behind a dialog.
+func (man *Manager) Suspend() {
+	man.DisableUpdate()
+	man.clearPaint()
+}
+
 func (man *Manager) EnableUpdate() { man.skipUpdate = max(0, man.skipUpdate-1) }
 
 func (man *Manager) SetModalLayer(modal, backdrop *UI) {
