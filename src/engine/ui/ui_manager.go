@@ -8,6 +8,7 @@ package ui
 
 import (
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"weak"
@@ -18,6 +19,7 @@ import (
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/concurrent"
+	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/rendering"
@@ -48,6 +50,13 @@ type Manager struct {
 	// rehover makes this frame's element updates re-run hover checks even
 	// though the cursor did not move.
 	rehover bool
+	// seenChanges is the uiChanges count this manager last handled.
+	seenChanges uint64
+	// tickers are elements that need an update every frame even when nothing
+	// changed and there is no input, such as animated images. The focused
+	// element is updated on those frames too (see updateIdle).
+	tickMu  sync.Mutex
+	tickers []*UI
 	// Per-frame scheduling state. The function values are bound once (see
 	// bindFrameFuncs) so handing them to the thread pool does not allocate.
 	cleanJob, updateJob concurrent.RangeJob
@@ -96,15 +105,24 @@ func (man *Manager) update(deltaTime float64) {
 	}
 	man.bindFrameFuncs()
 	man.tickStyleTimelines(deltaTime)
-	man.collectElements()
 	threads := man.Host.UIThreads()
-	// Clean the roots first: cleaning a root lays out its whole tree, so the
-	// element updates below see settled positions.
-	man.cleanJob.Run(threads, len(man.itrRoots), 1, man.cleanRootsFn)
+	// The element lists and the trees' layout can only go stale after a
+	// change, so frames without one skip collecting and cleaning.
+	changed := man.claimChanges()
+	if changed {
+		man.collectElements()
+		// Clean the roots first: cleaning a root lays out its whole tree, so
+		// the element updates below see settled positions.
+		man.cleanJob.Run(threads, len(man.itrRoots), 1, man.cleanRootsFn)
+	}
 	man.rehover = man.layoutChanged.Swap(false) || man.windowResized || man.modalLayerChanged
 	man.frameDelta = deltaTime
-	man.resetHovered(threads.ThreadCount())
-	man.updateJob.Run(threads, len(man.itrAll), elementsPerChunk, man.updateElementsFn)
+	if changed || man.rehover || man.pointerActive() {
+		man.resetHovered(threads.ThreadCount())
+		man.updateJob.Run(threads, len(man.itrAll), elementsPerChunk, man.updateElementsFn)
+	} else {
+		man.updateIdle()
+	}
 	// Rooted previews can attach elements from another manager. Finish layout
 	// and input for every manager before capturing the shared paint tree.
 	if man.Host.HasRenderer() {
@@ -112,6 +130,69 @@ func (man *Manager) update(deltaTime float64) {
 	}
 	man.modalLayerChanged = false
 	man.windowResized = false
+}
+
+// claimChanges reports whether any UI changed since this manager last
+// handled changes (see uiChanges). Changes made after the check are handled
+// next frame.
+func (man *Manager) claimChanges() bool {
+	now := uiChanges.Load()
+	if now == man.seenChanges {
+		return false
+	}
+	man.seenChanges = now
+	return true
+}
+
+// pointerActive reports whether this frame has pointer input that element
+// updates react to: motion, a press, a release or a scroll. A held button
+// counts too, because drags, sliders and text selection update every frame
+// while it is down.
+func (man *Manager) pointerActive() bool {
+	w := man.Host.Window
+	if w == nil {
+		return false
+	}
+	cursor, mouse := &w.Cursor, &w.Mouse
+	return cursor.Moved() || cursor.Pressed() || cursor.Held() || cursor.Released() ||
+		mouse.Pressed(hid.MouseButtonRight) || mouse.Released(hid.MouseButtonRight) ||
+		mouse.Scrolled()
+}
+
+// updateIdle runs on frames with no change and no pointer input. Every other
+// element's update would do nothing, so only the elements with timers run:
+// the focused element (a text caret blinks) and the registered tickers. The
+// hovered lists are kept from the last full update, since hover cannot
+// change without input or a layout change.
+func (man *Manager) updateIdle() {
+	if focus := man.Group.focus; focus != nil {
+		focus.updateFromManager(man.frameDelta)
+	}
+	man.tickMu.Lock()
+	defer man.tickMu.Unlock()
+	live := man.tickers[:0]
+	for _, t := range man.tickers {
+		if t.flags&uiBitsTicking == 0 || !t.IsValid() || t.entity.IsDestroyed() {
+			continue
+		}
+		live = append(live, t)
+		if t != man.Group.focus {
+			t.updateFromManager(man.frameDelta)
+		}
+	}
+	clear(man.tickers[len(live):])
+	man.tickers = live
+}
+
+// addTicker makes elm update every frame, even when the UI is idle. Elements
+// stay registered until they are destroyed.
+func (man *Manager) addTicker(elm *UI) {
+	man.tickMu.Lock()
+	defer man.tickMu.Unlock()
+	elm.flags |= uiBitsTicking
+	if !slices.Contains(man.tickers, elm) {
+		man.tickers = append(man.tickers, elm)
+	}
 }
 
 // bindFrameFuncs creates, once, the function values that update hands to the
@@ -176,6 +257,9 @@ func (man *Manager) resetHovered(threadCount int) {
 	}
 }
 
+// Hovered returns the elements with a background that the cursor is over.
+// The lists are rebuilt only by full updates, so elements deactivated or
+// destroyed since then are left out here.
 func (man *Manager) Hovered() []*UI {
 	defer tracing.NewRegion("ui.Manager.Hovered").End()
 	count := 0
@@ -184,8 +268,10 @@ func (man *Manager) Hovered() []*UI {
 	}
 	out := make([]*UI, 0, count)
 	for i := range man.hovered {
-		for j := range man.hovered[i] {
-			out = append(out, man.hovered[i][j])
+		for _, e := range man.hovered[i] {
+			if e.IsActive() && !e.entity.IsDestroyed() {
+				out = append(out, e)
+			}
 		}
 	}
 	return out
@@ -343,6 +429,8 @@ func (man *Manager) Add() *UI {
 		host:   man.Host,
 	}
 	ui.entity.Init(man.Host.WorkGroup())
+	// A new element must be collected into the element lists.
+	ui.noteChange()
 	return ui
 }
 

@@ -72,6 +72,17 @@ func (img *Image) resetDelay() {
 	data.frameDelay = 1.0 / data.fps
 }
 
+// startAnimating registers an image that has frames with its manager, so its
+// frame timer keeps running on frames where the UI is otherwise idle.
+func (img *Image) startAnimating() {
+	if img.ImageData().frameCount == 0 {
+		return
+	}
+	if man := img.man.Value(); man != nil {
+		man.addTicker(img.Base())
+	}
+}
+
 func (img *Image) update(deltaTime float64) {
 	defer tracing.NewFineRegion("Image.update").End()
 	img.Base().ToPanel().update(deltaTime)
@@ -105,6 +116,7 @@ func (img *Image) SetFlipBookAnimation(framesPerSecond float32, textures ...*ren
 	data.currentFrame = 0
 	img.resetDelay()
 	img.SetTexture(data.flipBook[data.currentFrame])
+	img.startAnimating()
 }
 
 func (img *Image) SetSpriteSheet(framesPerSecond float32, texture *rendering.Texture, jsonStr string) {
@@ -121,6 +133,7 @@ func (img *Image) SetSpriteSheet(framesPerSecond float32, texture *rendering.Tex
 	img.resetDelay()
 	img.SetTexture(texture)
 	img.SetFrame(0)
+	img.startAnimating()
 }
 
 func (img *Image) Frame() int { return img.ImageData().currentFrame }

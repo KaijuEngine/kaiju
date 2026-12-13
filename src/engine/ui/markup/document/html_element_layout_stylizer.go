@@ -562,6 +562,11 @@ func (s *ElementLayoutStylizer) queueComputedDiff(next []style.Rule) {
 	layoutChanged, paintChanged := computedRuleDiff(s.appliedRules, next)
 	s.pendingLayout = layoutChanged
 	s.pendingPaint = paintChanged
+	if s.HasPendingStyle() {
+		if elm := s.element.Value(); elm != nil && elm.UI != nil {
+			elm.UI.StyleChanged()
+		}
+	}
 }
 
 func computedRuleDiff(previous, next []style.Rule) (layoutChanged, paintChanged bool) {

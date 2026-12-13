@@ -625,6 +625,7 @@ func (p *Panel) boundsChildren(bounds *matrix.Vec2) {
 func (p *Panel) invalidateScroll() {
 	if p.Base().IsType(ElementTypePanel) && p.usesHTMLFlow() {
 		p.flags |= uiBitsScrollPending
+		p.Base().noteChange()
 	} else {
 		p.Base().SetDirty(DirtyTypeLayout)
 	}
@@ -2041,16 +2042,48 @@ func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 		maxMainUsed+innerTop+p.layout.padding.Bottom()+p.layout.border.Bottom()), preferredHeight
 }
 
-func (p *Panel) computeGridColumnWidths(innerWidth, gapX float32, columns ...int) []float32 {
+// gridScratch is the reusable working memory for laying out one grid
+// container. Like flexScratch, each layout borrows its own and returns it
+// when the container is done.
+type gridScratch struct {
+	items    []gridLayoutItem
+	columns  []float32 // column widths, then column line offsets
+	rows     []float32 // row heights, then row line offsets
+	occupied gridOccupancy
+}
+
+var gridScratches scratchList[gridScratch]
+
+// release returns the scratch. Only the items hold references; the tracks
+// and occupancy are reset when they are next used.
+func (s *gridScratch) release() {
+	clear(s.items)
+	s.items = s.items[:0]
+	gridScratches.put(s)
+}
+
+// gridTracks resizes tracks to n zeroed sizes, reusing its memory, and
+// leaves room for the end line that gridLineOffsets appends.
+func gridTracks(tracks []float32, n int) []float32 {
+	tracks = slices.Grow(tracks[:0], n+1)[:n]
+	clear(tracks)
+	return tracks
+}
+
+// computeGridColumnWidths returns the widths of the grid's columns in newly
+// allocated memory.
+func (p *Panel) computeGridColumnWidths(innerWidth, gapX float32) []float32 {
+	return p.gridColumnWidths(nil, innerWidth, gapX, p.PanelData().gridColumns)
+}
+
+// gridColumnWidths fills out with the widths of cols columns, reusing its
+// memory. Columns past the explicit ones are implicit grid columns.
+func (p *Panel) gridColumnWidths(out []float32, innerWidth, gapX float32, cols int) []float32 {
 	pd := p.PanelData()
-	cols := pd.gridColumns
-	if len(columns) > 0 && columns[0] > cols {
-		cols = columns[0]
-	}
 	if cols <= 0 {
-		return []float32{}
+		return out[:0]
 	}
-	out := make([]float32, cols, cols+1)
+	out = gridTracks(out, cols)
 	explicitCols := pd.gridColumns
 	if explicitCols <= 0 {
 		explicitCols = cols
@@ -2121,13 +2154,28 @@ func gridTrackSpan(start, end int) int {
 	return 1
 }
 
-func isGridAreaFree(occupied map[int]map[int]bool, columns, row, col, rowSpan, colSpan int) bool {
-	if col < 0 || col+colSpan > columns {
+// gridOccupancy records which cells of a grid are taken while its items are
+// placed. Cells are stored row by row in memory reused between layouts, and
+// rows past the end are free. Placement only ever returns areas inside the
+// columns, so a cell index never spills into the next row.
+type gridOccupancy struct {
+	columns int
+	cells   []bool
+}
+
+// reset empties the occupancy for a grid with the given number of columns.
+func (o *gridOccupancy) reset(columns int) {
+	o.columns = columns
+	o.cells = o.cells[:0]
+}
+
+func (o *gridOccupancy) isFree(row, col, rowSpan, colSpan int) bool {
+	if col < 0 || col+colSpan > o.columns {
 		return false
 	}
-	for y := 0; y < rowSpan; y++ {
-		for x := 0; x < colSpan; x++ {
-			if occupied[row+y][col+x] {
+	for y := row; y < row+rowSpan; y++ {
+		for x := col; x < col+colSpan; x++ {
+			if i := y*o.columns + x; i < len(o.cells) && o.cells[i] {
 				return false
 			}
 		}
@@ -2135,73 +2183,73 @@ func isGridAreaFree(occupied map[int]map[int]bool, columns, row, col, rowSpan, c
 	return true
 }
 
-func occupyGridArea(occupied map[int]map[int]bool, row, col, rowSpan, colSpan int) {
-	for y := 0; y < rowSpan; y++ {
-		r := row + y
-		if _, ok := occupied[r]; !ok {
-			occupied[r] = map[int]bool{}
-		}
-		for x := 0; x < colSpan; x++ {
-			occupied[r][col+x] = true
+func (o *gridOccupancy) occupy(row, col, rowSpan, colSpan int) {
+	if end := (row + rowSpan) * o.columns; end > len(o.cells) {
+		// Add the missing rows as free cells, reusing spare capacity.
+		o.cells = append(o.cells, make([]bool, end-len(o.cells))...)
+	}
+	for y := row; y < row+rowSpan; y++ {
+		for x := col; x < col+colSpan; x++ {
+			o.cells[y*o.columns+x] = true
 		}
 	}
 }
 
-func nextGridCell(occupied map[int]map[int]bool, columns, row, col, rowSpan, colSpan int) (int, int) {
+// nextCell finds the first free area at or after row, col in row-major order.
+func (o *gridOccupancy) nextCell(row, col, rowSpan, colSpan int) (int, int) {
 	for {
-		if col >= columns || col+colSpan > columns {
+		if col >= o.columns || col+colSpan > o.columns {
 			row++
 			col = 0
 		}
-		if _, ok := occupied[row]; !ok {
-			occupied[row] = map[int]bool{}
-		}
-		if isGridAreaFree(occupied, columns, row, col, rowSpan, colSpan) {
+		if o.isFree(row, col, rowSpan, colSpan) {
 			return row, col
 		}
 		col++
 	}
 }
 
-func nextGridCellInColumn(occupied map[int]map[int]bool, columns, row, col, rowSpan, colSpan int) (int, int) {
-	if col+colSpan > columns {
-		return nextGridCell(occupied, columns, row, 0, rowSpan, colSpan)
+// nextCellInColumn finds the first free area in col at or below row.
+func (o *gridOccupancy) nextCellInColumn(row, col, rowSpan, colSpan int) (int, int) {
+	if col+colSpan > o.columns {
+		return o.nextCell(row, 0, rowSpan, colSpan)
 	}
 	for {
-		if _, ok := occupied[row]; !ok {
-			occupied[row] = map[int]bool{}
-		}
-		if isGridAreaFree(occupied, columns, row, col, rowSpan, colSpan) {
+		if o.isFree(row, col, rowSpan, colSpan) {
 			return row, col
 		}
 		row++
 	}
 }
 
-func firstGridCellInRow(occupied map[int]map[int]bool, columns, row, rowSpan, colSpan int) (int, int) {
-	for col := 0; col < columns; col++ {
-		if isGridAreaFree(occupied, columns, row, col, rowSpan, colSpan) {
+// firstCellInRow finds the first free area in row, or the next free area
+// after that row when it is full.
+func (o *gridOccupancy) firstCellInRow(row, rowSpan, colSpan int) (int, int) {
+	for col := 0; col < o.columns; col++ {
+		if o.isFree(row, col, rowSpan, colSpan) {
 			return row, col
 		}
 	}
-	return nextGridCell(occupied, columns, row+1, 0, rowSpan, colSpan)
+	return o.nextCell(row+1, 0, rowSpan, colSpan)
 }
 
-func requestedGridCell(occupied map[int]map[int]bool, columns, cursorRow, cursorCol, rowStart, colStart, rowSpan, colSpan int) (int, int) {
+// requestedCell places an item at its requested 1-based start lines (0 is
+// auto), continuing from the auto-placement cursor for any auto axis.
+func (o *gridOccupancy) requestedCell(cursorRow, cursorCol, rowStart, colStart, rowSpan, colSpan int) (int, int) {
 	if rowStart > 0 && colStart > 0 {
-		return nextGridCellInColumn(occupied, columns, rowStart-1, colStart-1, rowSpan, colSpan)
+		return o.nextCellInColumn(rowStart-1, colStart-1, rowSpan, colSpan)
 	}
 	if rowStart > 0 {
-		return firstGridCellInRow(occupied, columns, rowStart-1, rowSpan, colSpan)
+		return o.firstCellInRow(rowStart-1, rowSpan, colSpan)
 	}
 	if colStart > 0 {
-		return nextGridCellInColumn(occupied, columns, cursorRow, colStart-1, rowSpan, colSpan)
+		return o.nextCellInColumn(cursorRow, colStart-1, rowSpan, colSpan)
 	}
-	return nextGridCell(occupied, columns, cursorRow, cursorCol, rowSpan, colSpan)
+	return o.nextCell(cursorRow, cursorCol, rowSpan, colSpan)
 }
 
 func (p *Panel) layoutGridChildren(pd *panelData, offsetStart matrix.Vec2, ps matrix.Vec2) matrix.Vec2 {
-	defer tracing.NewRegion("Panel.layoutGridChildren").End()
+	defer tracing.NewFineRegion("Panel.layoutGridChildren").End()
 	innerLeft := p.layout.padding.Left() + p.layout.border.Left()
 	innerTop := p.layout.padding.Top() + p.layout.border.Top()
 	startX := offsetStart.X() + innerLeft
@@ -2240,9 +2288,10 @@ func (p *Panel) layoutGridChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 			effectiveColumns = max(effectiveColumns, start+span-1)
 		}
 	}
-	colWidths := p.computeGridColumnWidths(innerWidth, gapX, effectiveColumns)
-	items := make([]gridLayoutItem, 0, len(p.entity.Children))
-	occupied := map[int]map[int]bool{}
+	s := gridScratches.get()
+	defer s.release()
+	s.columns = p.gridColumnWidths(s.columns, innerWidth, gapX, effectiveColumns)
+	s.occupied.reset(effectiveColumns)
 	cursorRow := 0
 	cursorCol := 0
 	rowCount := 0
@@ -2268,14 +2317,14 @@ func (p *Panel) layoutGridChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 		if colSpan > effectiveColumns {
 			colSpan = effectiveColumns
 		}
-		row, col := requestedGridCell(occupied, effectiveColumns, cursorRow, cursorCol,
+		row, col := s.occupied.requestedCell(cursorRow, cursorCol,
 			kLayout.GridRowStart(), kLayout.GridColumnStart(), rowSpan, colSpan)
 		if kLayout.GridRowStart() == 0 && kLayout.GridColumnStart() == 0 {
 			cursorRow, cursorCol = row, col+colSpan
 		}
-		occupyGridArea(occupied, row, col, rowSpan, colSpan)
+		s.occupied.occupy(row, col, rowSpan, colSpan)
 		rowCount = max(rowCount, row+rowSpan)
-		items = append(items, gridLayoutItem{
+		s.items = append(s.items, gridLayoutItem{
 			ui:      kui,
 			row:     row,
 			col:     col,
@@ -2286,7 +2335,9 @@ func (p *Panel) layoutGridChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 	if rowCount == 0 {
 		return matrix.Vec2{innerWidth, innerTop + p.layout.padding.Bottom() + p.layout.border.Bottom()}
 	}
-	rowHeights := make([]float32, rowCount, rowCount+1)
+	items := s.items
+	s.rows = gridTracks(s.rows, rowCount)
+	rowHeights := s.rows
 	if pd.gridAutoRows > 0 {
 		for i := range rowHeights {
 			rowHeights[i] = pd.gridAutoRows
@@ -2308,7 +2359,7 @@ func (p *Panel) layoutGridChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 	}
 	// Include the end grid line so spans can use a pair of offsets, also
 	// avoiding a walk over every preceding column for every item.
-	colOffsets := gridLineOffsets(colWidths, startX, gapX)
+	colOffsets := gridLineOffsets(s.columns, startX, gapX)
 	rowOffsets := gridLineOffsets(rowHeights, startY, gapY)
 	contentSize := matrix.Vec2{innerWidth, innerTop}
 	for i := range items {
@@ -2627,6 +2678,9 @@ func (p *Panel) AllowClickThrough() {
 
 func (p *Panel) FlexDirection() FlexDirection { return p.PanelData().flexDirection }
 
+// gridLineOffsets turns track sizes into the offsets of their start lines in
+// place and appends the end line. Tracks from gridTracks have room for it, so
+// the result shares their memory.
 func gridLineOffsets(tracks []float32, start, gap float32) []float32 {
 	for i, size := range tracks {
 		tracks[i] = start

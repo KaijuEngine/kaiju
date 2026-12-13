@@ -59,6 +59,11 @@ type paintSlot struct {
 	generation uint32
 	state      *paintState
 }
+
+// livePaintStates counts the CSS paint states held by every manager. While
+// it is zero no element has one, so hit tests skip looking for a paint owner.
+var livePaintStates atomic.Int64
+
 type paintStore struct {
 	rotated atomic.Int32
 	rasters paint.EffectCache
@@ -80,6 +85,7 @@ func (s *paintStore) allocate() PaintHandle {
 	}
 	slot := &s.slots[i]
 	slot.state = &paintState{scale: matrix.Vec2{1, 1}, origin: matrix.Vec2{.5, .5}, opacity: 1}
+	livePaintStates.Add(1)
 	return PaintHandle(uint64(slot.generation)<<32 | uint64(i+1))
 }
 func (s *paintStore) release(h PaintHandle) {
@@ -102,6 +108,7 @@ func (s *paintStore) release(h PaintHandle) {
 	slot.state = nil
 	slot.generation++
 	s.free = append(s.free, i)
+	livePaintStates.Add(-1)
 }
 func (s *paintStore) get(h PaintHandle) *paintState {
 	if h == 0 {
@@ -129,6 +136,7 @@ func (p *Panel) paintState(create bool) *paintState {
 	}
 	if pd.paint == 0 && create {
 		pd.paint = man.paint.allocate()
+		p.flags |= uiBitsHasPaint
 	}
 	return man.paint.get(pd.paint)
 }
@@ -288,9 +296,16 @@ func (p *Panel) SetBorderImage(b paint.BorderImage) {
 	s.borderEffect = paintEffect{}
 	p.Base().SetDirty(DirtyTypeColorChange)
 }
+
+// cssPaintOwner returns the nearest of u and its ancestors that has a CSS
+// paint state, or nil when none does.
 func (u *UI) cssPaintOwner() *UI {
+	if livePaintStates.Load() == 0 {
+		return nil
+	}
 	for target := u; target != nil; {
-		if !target.IsType(ElementTypeLabel) && target.elmData != nil && target.ToPanel().PanelData().paint != 0 {
+		if target.flags&uiBitsHasPaint != 0 && !target.IsType(ElementTypeLabel) &&
+			target.elmData != nil && target.ToPanel().PanelData().paint != 0 {
 			return target
 		}
 		if target.entity.Parent == nil {

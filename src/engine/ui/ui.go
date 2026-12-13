@@ -95,7 +95,7 @@ func diagAncestry(t *UI) string {
 
 type DirtyType = int
 type ElementType = uint8
-type uiBits uint16
+type uiBits uint32
 
 const (
 	DirtyTypeNone = iota
@@ -145,7 +145,39 @@ const (
 	// uiBitsPaintTarget marks an element that a scroll-only Clean must
 	// re-render. Clean sets and clears it within one pass.
 	uiBitsPaintTarget
+	// uiBitsCleaning marks an element whose tree Clean is laying out right
+	// now, so the changes layout makes to it are not counted as new changes
+	// (see noteChange). Clean sets and clears it within one pass.
+	uiBitsCleaning
+	// uiBitsHasPaint is set when the element gets a CSS paint state, so
+	// cssPaintOwner can skip ancestors without one by reading only their
+	// flags. Elements keep their paint state until they are destroyed.
+	uiBitsHasPaint
+	// uiBitsTicking marks an element registered with Manager.addTicker. A
+	// pooled UI that is reused starts without it, so a stale registration is
+	// dropped instead of ticking the new element.
+	uiBitsTicking
 )
+
+// uiChanges counts changes that can leave a UI tree needing Clean or its
+// elements needing an update: an element was dirtied, scrolled, restyled,
+// activated, deactivated or destroyed. Each manager compares it with the
+// count it last handled, so frames where nothing changed skip per-element
+// work. It is shared by all managers because rooted previews can place one
+// manager's elements in another manager's tree.
+var uiChanges atomic.Uint64
+
+// noteChange records that ui changed, unless ui is in a tree that Clean is
+// laying out right now: that Clean handles the change itself (see endClean).
+func (ui *UI) noteChange() {
+	if ui.flags&uiBitsCleaning == 0 {
+		uiChanges.Add(1)
+	}
+}
+
+// StyleChanged tells the UI that its layout stylizer has a new pending style
+// (see PendingLayoutStylizer), so the next manager update cleans its tree.
+func (ui *UI) StyleChanged() { ui.noteChange() }
 
 type UIElementData interface {
 	innerPanelData() *panelData
@@ -166,10 +198,12 @@ type UI struct {
 	dragStartPos     matrix.Vec3
 	downPos          matrix.Vec2
 	// The small fields are grouped here so they pack without padding.
-	elmType     ElementType
-	id          pooling.PoolIndex
-	flags       uiBits
-	dirtyType   DirtyType
+	flags   uiBits
+	elmType ElementType
+	id      pooling.PoolIndex
+	// dirtyType holds a DirtyType. Its values fit in a byte, which keeps the
+	// pooled UI small.
+	dirtyType   uint8
 	shaderData  *ShaderData
 	textureSize matrix.Vec2
 	lastClick   float64
@@ -240,11 +274,15 @@ func (ui *UI) init(textureSize matrix.Vec2) {
 	// Entity activation remains public and some callers use it directly. Keep
 	// that path represented in the UI visibility layer so a later CSS refresh
 	// cannot accidentally undo an application-requested deactivation.
-	ui.entity.OnActivate.Add(func() { ui.flags.resetHidden() })
+	ui.entity.OnActivate.Add(func() {
+		ui.flags.resetHidden()
+		ui.noteChange()
+	})
 	ui.entity.OnDeactivate.Add(func() {
 		if !ui.flags.locallyHidden() && !ui.hasInactiveParent() {
 			ui.flags.setHidden()
 		}
+		ui.noteChange()
 	})
 	ui.shaderData.Scissor = matrix.Vec4{-matrix.FloatMax, -matrix.FloatMax, matrix.FloatMax, matrix.FloatMax}
 	ui.entity.SetOwner(ui)
@@ -253,6 +291,8 @@ func (ui *UI) init(textureSize matrix.Vec2) {
 	ui.layout.initialize(ui)
 	// Window resizes are handled once per manager (Manager.onWindowResize).
 	ui.entity.OnDestroy.Add(func() {
+		ui.noteChange()
+		ui.flags &^= uiBitsHasPaint
 		ui.shaderData.Destroy()
 		ui.events[EventTypeDestroy].Execute()
 		ui.elmData = nil
@@ -273,7 +313,7 @@ func (ui *UI) Entity() *engine.Entity          { return &ui.entity }
 func (ui *UI) Layout() *Layout                 { return &ui.layout }
 func (ui *UI) hasScissor() bool                { return ui.shaderData.Scissor.X() > -matrix.FloatMax }
 func (ui *UI) selfScissor() matrix.Vec4        { return ui.shaderData.Scissor }
-func (ui *UI) dirty() DirtyType                { return ui.dirtyType }
+func (ui *UI) dirty() DirtyType                { return DirtyType(ui.dirtyType) }
 func (ui *UI) ShaderData() *ShaderData         { return ui.shaderData }
 func (ui *UI) IsType(elmType ElementType) bool { return ui.elmType == elmType }
 func (ui *UI) Type() ElementType               { return ui.elmType }
@@ -288,11 +328,14 @@ func (ui *UI) Host() *engine.Host {
 	return nil
 }
 
+// SetDontClean stops (true) or resumes (false) layout of the tree rooted at
+// ui. Resuming records a change, so a tree dirtied meanwhile is cleaned.
 func (ui *UI) SetDontClean(val bool) {
 	if val {
 		ui.flags.setDontClean()
 	} else {
 		ui.flags.resetDontClean()
+		ui.noteChange()
 	}
 }
 
@@ -422,15 +465,15 @@ func (ui *UI) setDirtyInternal(dirtyType DirtyType) {
 	}
 	if ui.dirtyType == DirtyTypeNone || ui.dirtyType >= DirtyTypeParent || dirtyType == DirtyTypeGenerated ||
 		(ui.dirtyType == DirtyTypeColorChange && dirtyRequiresLayout(dirtyType)) {
-		ui.dirtyType = dirtyType
+		ui.dirtyType = uint8(dirtyType)
 		for i := 0; i < len(ui.entity.Children); i++ {
 			if cui := FirstOnEntity(ui.entity.Children[i]); cui != nil {
 				if cui.dirty() == DirtyTypeNone || cui.dirty() > DirtyTypeParent {
 					// TODO:  Let it know it was from the parent and what type
-					if ui.dirtyType < DirtyTypeParent {
-						cui.setDirtyInternal(DirtyTypeParent + ui.dirtyType)
+					if ui.dirty() < DirtyTypeParent {
+						cui.setDirtyInternal(DirtyTypeParent + ui.dirty())
 					} else {
-						cui.setDirtyInternal(ui.dirtyType)
+						cui.setDirtyInternal(ui.dirty())
 					}
 				}
 			}
@@ -444,6 +487,7 @@ func (ui *UI) SetDirty(dirtyType DirtyType) {
 		diagRecord(ui, dirtyType)
 	}
 	ui.setDirtyInternal(dirtyType)
+	ui.noteChange()
 }
 
 func (ui *UI) rootUI() *UI {
@@ -475,6 +519,8 @@ func (ui *UI) Clean() {
 	defer scratch.release()
 	scratch.tree = appendUITree(append(scratch.tree, root), root.Entity())
 	tree := scratch.tree
+	beginClean(tree)
+	defer endClean(tree)
 	for i := range tree {
 		if stylizer, ok := tree[i].pendingStylizer(); ok {
 			stylizer.ProcessPendingStyle(tree[i].Layout())
@@ -623,6 +669,28 @@ func appendUITree(tree []*UI, target *engine.Entity) []*UI {
 		}
 	}
 	return tree
+}
+
+// beginClean marks the elements of tree as being laid out, so the changes
+// layout makes to them are not counted as new changes (see noteChange).
+func beginClean(tree []*UI) {
+	for _, t := range tree {
+		t.flags |= uiBitsCleaning
+	}
+}
+
+// endClean clears the marks from beginClean. If an element still needs
+// cleaning, such as a layout that did not settle, it records a change so the
+// next manager update cleans the tree again.
+func endClean(tree []*UI) {
+	pending := false
+	for _, t := range tree {
+		t.flags &^= uiBitsCleaning
+		pending = pending || t.needsClean()
+	}
+	if pending {
+		uiChanges.Add(1)
+	}
 }
 
 // markLayoutChanged tells each manager that owns an element in tree that
@@ -801,9 +869,9 @@ func (ui *UI) eventUpdates() {
 	mouse := &host.Window.Mouse
 	// Layout can move elements under a still cursor, so hover is also
 	// re-checked on frames where the manager saw a layout change.
+	pos := ui.cursorPos(cursor)
 	if cursor.Moved() || ui.rehoverRequested() {
-		pos := ui.cursorPos(cursor)
-		ui.containedCheck(cursor, &ui.entity)
+		ui.containedCheck(pos)
 		if ui.IsDisabled() {
 			return
 		}
@@ -820,13 +888,13 @@ func (ui *UI) eventUpdates() {
 		}
 	}
 	if cursor.Pressed() {
-		ui.containedCheck(cursor, &ui.entity)
+		ui.containedCheck(pos)
 		if ui.IsDisabled() {
 			return
 		}
 		if ui.flags.hovering() && !ui.flags.isDown() {
 			ui.flags.setIsDown()
-			ui.downPos = ui.cursorPos(cursor)
+			ui.downPos = pos
 			ui.requestEvent(EventTypeDown)
 			ui.flags.setCantMiss()
 		} else if !ui.flags.hovering() && !ui.flags.cantMiss() {
@@ -836,13 +904,13 @@ func (ui *UI) eventUpdates() {
 		}
 	}
 	if mouse.Pressed(hid.MouseButtonRight) {
-		ui.containedCheck(cursor, &ui.entity)
+		ui.containedCheck(pos)
 		if ui.IsDisabled() {
 			return
 		}
 		if ui.flags.hovering() && !ui.flags.isRightDown() {
 			ui.flags.setIsRightDown()
-			ui.downPos = ui.cursorPos(cursor)
+			ui.downPos = pos
 			ui.requestEvent(EventTypeRightDown)
 			ui.flags.setCantMiss()
 		}
@@ -937,10 +1005,11 @@ func (ui *UI) cursorPos(cursor *hid.Cursor) matrix.Vec2 {
 	return pos
 }
 
-func (ui *UI) containedCheck(cursor *hid.Cursor, entity *engine.Entity) {
+// containedCheck updates the hover state for the cursor at cp, in UI space
+// (see cursorPos), and requests the enter, exit and move events.
+func (ui *UI) containedCheck(cp matrix.Vec2) {
 	defer tracing.NewFineRegion("UI.containedCheck").End()
-	cp := ui.cursorPos(cursor)
-	contained := entity.Transform.ContainsPoint2D(cp)
+	contained := ui.entity.Transform.ContainsPoint2D(cp)
 	if ui.cssPaintOwner() != nil {
 		contained = ui.PaintContainsPoint(cp)
 	} else if contained && ui.hasScissor() {
@@ -1005,19 +1074,25 @@ func (ui *UI) cleanIfNeeded() {
 	}
 }
 
-func (ui *UI) anyChildDirty() bool {
-	defer tracing.NewFineRegion("UI.anyChildDirty").End()
+// needsClean reports whether ui, not counting its children, needs its tree
+// cleaned: it has a pending style, or it is active and dirty or scrolled.
+func (ui *UI) needsClean() bool {
 	if ui.entity.IsDestroyed() {
 		return false
 	}
 	if _, ok := ui.pendingStylizer(); ok {
 		return true
 	}
-	if !ui.IsActive() {
-		return false
-	}
-	if ui.dirtyType != DirtyTypeNone || ui.flags&uiBitsScrollPending != 0 {
+	return ui.IsActive() && (ui.dirtyType != DirtyTypeNone || ui.flags&uiBitsScrollPending != 0)
+}
+
+func (ui *UI) anyChildDirty() bool {
+	defer tracing.NewFineRegion("UI.anyChildDirty").End()
+	if ui.needsClean() {
 		return true
+	}
+	if !ui.IsActive() || ui.entity.IsDestroyed() {
+		return false
 	}
 	for i := range ui.entity.Children {
 		cui := FirstOnEntity(ui.entity.Children[i])

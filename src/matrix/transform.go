@@ -322,8 +322,11 @@ func (t *Transform) SetWorldScale(scale Vec3) {
 }
 
 // uses centered coordinates
+// ContainsPoint2D reports whether point lies inside the transform's world
+// rectangle in X and Y, ignoring rotation.
 func (t *Transform) ContainsPoint2D(point Vec2) bool {
-	p, _, s := t.WorldTransform()
+	wm := t.WorldMatrix()
+	p, s := wm.ExtractPosition(), wm.ExtractScale()
 	l := p.X() - (s.X() * 0.5)
 	r := p.X() + (s.X() * 0.5)
 	u := p.Y() + (s.Y() * 0.5)
@@ -331,8 +334,11 @@ func (t *Transform) ContainsPoint2D(point Vec2) bool {
 	return point.X() >= l && point.X() <= r && point.Y() >= d && point.Y() <= u
 }
 
+// ContainsPoint reports whether point lies inside the transform's world box,
+// ignoring rotation.
 func (t *Transform) ContainsPoint(point Vec3) bool {
-	p, _, s := t.WorldTransform()
+	wm := t.WorldMatrix()
+	p, s := wm.ExtractPosition(), wm.ExtractScale()
 	l := p.X() - (s.X() * 0.5)
 	r := p.X() + (s.X() * 0.5)
 	u := p.Y() + (s.Y() * 0.5)
