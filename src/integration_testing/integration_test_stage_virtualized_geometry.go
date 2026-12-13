@@ -169,26 +169,43 @@ func testStageVirtualizedGeometry(host *engine.Host) {
 		}
 	})
 	click(87, "stageCompare")
+	var comparison *image.RGBA
 	host.RunAfterFrames(96, func() {
 		ref, ok := host.RenderViews.View(primary().Name() + "-shaded")
 		if !ok || ref.Camera() != primary().Camera() || ref.GeometryView() != rendering.GeometryShaded {
 			fail("missing synchronized shaded reference")
 		}
-		shot("comparison")
+		comparison = shot("comparison")
 	})
 	mouse := func(fraction float32) {
 		toolbar, _ := ed.stage.Doc.GetElementById("stageToolbar")
 		bar := elementBoundsRectangle(host, image.Rect(0, 0, win.Width(), win.Height()), toolbar.UI)
 		win.Mouse.SetPosition(float32(bar.Min.X)+fraction*float32(bar.Dx()), float32(bar.Max.Y)+120, float32(win.Width()), float32(win.Height()))
 	}
-	host.RunAfterFrames(97, func() { mouse(.5); win.Mouse.SetDown(hid.MouseButtonLeft) })
-	host.RunAfterFrames(99, func() { mouse(.33) })
-	host.RunAfterFrames(101, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
-	host.RunAfterFrames(103, func() {
-		img := shot("dragged")
+	checkComparison := func(img *image.RGBA, percent int) {
 		toolbar, _ := ed.stage.Doc.GetElementById("stageToolbar")
 		bar := elementBoundsRectangle(host, img.Bounds(), toolbar.UI)
-		x := bar.Min.X + bar.Dx()*33/100
+		x := bar.Min.X + bar.Dx()*percent/100
+		center := bar.Min.X + bar.Dx()/2
+		revealed := 0
+		// The arch and grid left of both handle positions must stay registered.
+		// Allow one level of sampling noise per channel at clipped triangles.
+		for y := bar.Max.Y + 50; y < img.Bounds().Dy()*2/3; y++ {
+			for i := bar.Min.X + 5; i < min(x, center)-20; i++ {
+				a, b := comparison.RGBAAt(i, y), img.RGBAAt(i, y)
+				if !isColorNear(a, b, 1) {
+					fail(fmt.Sprintf("shaded pixel at (%d, %d) changed from %v to %v after dragging", i, y, a, b))
+				}
+			}
+			for i := min(x, center) + 20; i < max(x, center)-20; i++ {
+				if !isColorNear(comparison.RGBAAt(i, y), img.RGBAAt(i, y), 10) {
+					revealed++
+				}
+			}
+		}
+		if revealed < 500 {
+			fail("dragging the divider did not reveal the other view")
+		}
 		for y := bar.Max.Y + 15; y < bar.Max.Y+85; y++ {
 			found := false
 			for i := x - 2; i <= x+2; i++ {
@@ -202,7 +219,17 @@ func testStageVirtualizedGeometry(host *engine.Host) {
 				fail("comparison divider did not follow the drag")
 			}
 		}
+	}
+	host.RunAfterFrames(97, func() { mouse(.5); win.Mouse.SetDown(hid.MouseButtonLeft) })
+	host.RunAfterFrames(98, func() { mouse(.63) })
+	host.RunAfterFrames(100, func() {
+		img, err := captureScreenshotImage(host)
+		must(err)
+		checkComparison(img, 63)
+		mouse(.33)
 	})
+	host.RunAfterFrames(101, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
+	host.RunAfterFrames(103, func() { checkComparison(shot("dragged"), 33) })
 	click(104, "stageCompare")
 	click(114, "stageViewMode")
 	host.RunAfterFrames(123, func() {

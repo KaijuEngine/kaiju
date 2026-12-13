@@ -21,6 +21,7 @@ There are two ways to start making games in Kaiju. Both paths use the same runti
 - [Start with the editor](getting_started/start_with_editor.md) for a visual workflow with scene, content, shading, VFX, and UI tools.
 - [Start without the editor](getting_started/start_without_editor.md) to use Kaiju directly from a Go project.
 - [Build Kaiju from source](engine/build_from_source.md) if you want to work on the engine or create your own editor build.
+- [Automate Kaiju with Lua](engine/automation.md) to edit and render a saved project headlessly, or [connect an MCP client](engine/automation_mcp.md) to control the live editor or game. Agents can start with the [documentation index](llms.txt).
 - [Download the latest release](https://github.com/KaijuEngine/kaiju/releases) to get a prebuilt version.
 
 A typical first project follows four steps:

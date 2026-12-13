@@ -2,6 +2,12 @@
 
 Use the same Lua script in the Scripting workspace, in a terminal or from an [MCP client](automation_mcp.md). The four MCP tools are `help`, `inspect`, `execute` and `capture`. Choose a session before editing. Headless commands read the saved project. Attaching to an editor sees its unsaved changes and uses its undo stack.
 
+## Start as an agent
+
+Run the editor executable with `--help` for commands, `guide` for a standalone Markdown walkthrough or `help stage` for JSON examples from this build. None needs a project. New games include the walkthrough in `AGENTS.md` and a `CLAUDE.md` pointer. Templates can supply their own instructions. Opening and upgrading a project leave these files alone.
+
+With an existing MCP connection, call `inspect` with `{"query":"session"}`. Check the mode and capabilities. Search `help` for `stage`, `assets`, `animation`, `ui` or `game` as appropriate. A command such as `inspect stage.summary --project DIR` reads a saved stage. Use `--attach` to read unsaved editor state. For the full documentation map, see [llms.txt](../llms.txt).
+
 ## Try a stage
 
 Build the editor according to [Build from source](build_from_source.md). These examples use PowerShell from the repository root. Use a new project for the example. The [courtyard script](../examples/automation/courtyard.lua) updates existing objects by name if they are present.
@@ -33,6 +39,7 @@ For a direct local run, paste Lua in **Scripting** and choose **Run**. The works
 
 | Command | Behavior |
 | --- | --- |
+| `guide` | Print the project agent guide as Markdown without connecting to a server. |
 | `help [query]` | Search the available Lua API. No project is required for offline help. |
 | `inspect [query]` | Read state. Try `session`, `stage.summary`, `stage.components`, `stage.list`, `assets.list` or `history.list`. |
 | `eval 'return ...'` | Execute inline Lua. Use `return` for the JSON value. |

@@ -70,6 +70,13 @@ func newGeometryOverlay(w *StageWorkspace, kind editor_stage_view.StageViewportK
 	o.image = w.UiMan.Add().ToImage()
 	o.image.Init(nil)
 	o.image.Base().ToPanel().AllowClickThrough()
+	// UI vertices snap to pixels. Keep the full viewport and UVs fixed, and
+	// move only the right clip edge after layout regenerates the scissor.
+	o.image.Base().AddEvent(ui.EventTypeRender, func() {
+		img := o.image.Base()
+		clip := &img.ShaderData().Scissor
+		clip.SetZ(clip.X() + img.Layout().PixelSize().X()*o.fraction)
+	})
 	o.divider = panel(matrix.NewColor(.95, .93, .91, 1))
 	o.handle = button("< >")
 	o.hide()
@@ -284,8 +291,7 @@ func (o *geometryOverlay) releaseComparison(w *StageWorkspace) {
 	o.reference = nil
 }
 
-// A separate shaded pass uses the exact same camera and dimensions. Cropping
-// its UI image, rather than resizing the camera, keeps both sides registered.
+// The shaded pass shares the visualizer's camera and target dimensions.
 func (o *geometryOverlay) createComparison(w *StageWorkspace, view *rendering.RenderView) error {
 	opts := view.Options()
 	opts.Name += "-shaded"
@@ -347,7 +353,10 @@ func (o *geometryOverlay) updateComparison(w *StageWorkspace, view *rendering.Re
 	}
 	consume := over || o.dragging
 	if o.dragging {
-		o.fraction = max(.05, min(.95, x/b.width))
+		if fraction := max(.05, min(.95, x/b.width)); fraction != o.fraction {
+			o.fraction = fraction
+			o.image.Base().SetDirty(ui.DirtyTypeScissor)
+		}
 		if !mouse.Held(hid.MouseButtonLeft) && !mouse.Pressed(hid.MouseButtonLeft) {
 			o.dragging = false
 		}
@@ -356,8 +365,7 @@ func (o *geometryOverlay) updateComparison(w *StageWorkspace, view *rendering.Re
 	if o.image.Base().ToPanel().Background() != tex {
 		o.image.SetTexture(tex)
 	}
-	o.image.Base().ShaderData().UVs = matrix.Vec4{0, 0, o.fraction, 1}
-	applyStageWorkspaceUIBounds(o.image.Base(), stageWorkspaceUIBounds{b.left, b.top, width, b.height}, 2.5)
+	applyStageWorkspaceUIBounds(o.image.Base(), b, 2.5)
 	applyStageWorkspaceUIBounds(o.divider.Base(), stageWorkspaceUIBounds{b.left + width - scale, b.top, 2 * scale, h}, 4)
 	applyStageWorkspaceUIBounds(o.handle.Base(), stageWorkspaceUIBounds{b.left + width - 14*scale, b.top + h/2 - 14*scale, 28 * scale, 28 * scale}, 5)
 	o.handle.Label().SetFontSize(12 * scale)

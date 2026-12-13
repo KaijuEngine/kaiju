@@ -108,7 +108,7 @@ var tools = []tool{
 		"params":  {"object", "Optional JSON inputs. Access them in Lua with kaiju.params()."},
 		"capture": {"object", "Optional capture arguments for one PNG after the script commits."},
 	}, []string{"script"}}},
-	{"inspect", "Inspect the active session, project or game.", schema{"object", map[string]property{
+	{"inspect", `Start with {"query":"session"} for the mode and capabilities. Use help to discover read queries for this project or game.`, schema{"object", map[string]property{
 		"query":  {"string", "Read operation name. Use help to see operations with effect read."},
 		"params": {"object", "Named arguments for the selected operation, e.g. id and time for animation.sample."},
 		"id":     {"string", "Object identifier."},

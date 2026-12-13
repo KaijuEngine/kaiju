@@ -2,6 +2,23 @@
 
 This file provides essential information for AI agents working with the Kaiju Engine codebase.
 
+## Start here for editor automation, headless Lua and MCP
+
+For stage, asset, UI or animation work, read [the automation skill](agent_skill/kaijuengine-automation/SKILL.md). For gameplay input and simulation see [the game testing skill](agent_skill/kaijuengine-aidriver/SKILL.md). Both are plain Markdown and work without installing a skill.
+
+With a Kaiju MCP connection, call `inspect` with `{"query":"session"}` first. Check `mode` and `capabilities`, search `help` for an operation, then use `execute` for Lua and `capture` for PNGs. Attach to see unsaved editor changes. Headless commands start from the saved project.
+
+From this checkout, build the editor as described under Integration testing below. On Windows, start with these commands from the repository root. Substitute the game directory containing `database/project.json`.
+
+```powershell
+.\kaijuengine.com.exe guide
+.\kaijuengine.com.exe help stage
+.\kaijuengine.com.exe inspect session --project C:\Games\Demo
+.\kaijuengine.com.exe inspect stage.summary --project C:\Games\Demo
+```
+
+See [Lua commands and API](docs/engine/automation.md), [MCP setup](docs/engine/automation_mcp.md) and [runnable examples](docs/examples/automation/). Capture a one-shot change with `run script.lua --project DIR --out preview.png` before it expires. Save, build and launch only when authorized. For new editor features, follow [Extend automation](docs/engine/automation.md#extend-automation) to expose shared operations and test the relevant sessions.
+
 ## Project Overview
 
 Kaiju Engine is a 2D/3D game engine written in Go (Golang) backed by Vulkan. It features a custom-built math library, hierarchical entity system, and modular rendering architecture. The engine is cross-platform (Windows, Linux, Mac, Android).
