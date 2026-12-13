@@ -154,6 +154,7 @@ func RemoveComponent[T any](e *Entity, instance ...*T) bool {
 }
 
 type componentManager struct {
+	gameplay          luaGameplayVM
 	phases            [phaseCount][]*componentRunner
 	pools             map[reflect.Type]interface{ close() }
 	pending, spare    []componentInit
