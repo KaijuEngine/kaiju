@@ -19,6 +19,8 @@ type StaticInstances struct {
 	index                *scene_visibility.Index
 	ranges               *staticRanges
 	minPixels, maxPixels matrix.Float
+	bounds               geometry.AABB
+	affine               bool
 }
 
 // EnableRangeCulling builds finer frustum bounds before mesh upload. Use
@@ -61,14 +63,21 @@ func NewStaticInstanceLOD(mesh *Mesh, models []matrix.Mat4, bounds geometry.AABB
 			}
 		}
 	}
+	affine := true
 	index, err := scene_visibility.BuildFrom(len(models), func(i int) scene_visibility.Placement {
-		box := bounds.Transform(models[i])
+		m := models[i]
+		// The GPU projects an enclosing world-space box. A projective model
+		// could cross w=0 between corners, invalidating that enclosure.
+		if m[3] != 0 || m[7] != 0 || m[11] != 0 || m[15] != 1 {
+			affine = false
+		}
+		box := bounds.Transform(m)
 		return scene_visibility.Placement{Center: box.Center, Extent: box.Extent}
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &StaticInstances{mesh: mesh, models: slices.Clone(models), index: index, minPixels: minPixels, maxPixels: maxPixels}, nil
+	return &StaticInstances{mesh: mesh, models: slices.Clone(models), index: index, minPixels: minPixels, maxPixels: maxPixels, bounds: bounds, affine: affine}, nil
 }
 
 // StaticInstanceStats reports camera draws only. Visible is read from the last
@@ -79,7 +88,7 @@ type StaticInstanceStats struct {
 	// material bound once per draw. It follows the same slot as Visible.
 	InstanceBytes int
 	// Occluded counts sections passing frustum and LOD tests but hidden
-	// by a matching static depth history, from the same slot as Visible.
+	// by the depth pyramid, from the same slot as Visible.
 	Occluded int
 	// Subranges counts indirect commands for large rigid meshes. The
 	// broad-phase Visible count still includes fully clipped sections.
@@ -101,6 +110,7 @@ type staticInstanceKey struct {
 	indexCount uint32
 	direct     bool
 	ranged     bool
+	late       bool
 }
 
 type staticDepthPush struct {

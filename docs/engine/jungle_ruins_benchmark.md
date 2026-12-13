@@ -84,6 +84,23 @@ Remove-Item Env:KAIJU_JUNGLE_OPAQUE_CHECK
 
 `opaque-comparison.json` records full-frame RGB differences for poses 0, 30, 60, 90 and 119. A pose fails if RGB RMSE exceeds 1 on the 0–255 scale or more than 0.1% of pixels differ by over 8 in any channel. The independent timing gate `KAIJU_JUNGLE_REQUIRE_ZERO=1` fails on any idle Go allocation.
 
+#### Current-frame occlusion
+
+Run the same executable with `KAIJU_HIZ_CURRENT=0` for the control and `KAIJU_HIZ_CURRENT=1` for the candidate. Leave the two legacy history flags off. Save `scene-report.json` after each run. For image checks, use the control for `reference` and the candidate for `compare`. The timing check requires the opening visible and rejected counts to sum to the independent CPU section count, plus nonzero rejections at rest and in the moving sample. The two reported counts come from completed GPU slots, not a sum over the path.
+
+Measurements on the original RTX 4080 SUPER system used 1280 × 720, TAA, incremental shadows, validation, 180 warmup frames, 360 stationary frames and the same 120 moving poses. Each moving GPU summary includes 104 samples. The opaque interval includes the attachment stores, pyramid, late culling and resumed drawing. The first control was built from `be89afe64`. The second used the updated build with current-frame culling off.
+
+| Run | Idle GPU median ms | Moving opaque median ms | Moving GPU median ms | Moving GPU p95 ms | Moving wall median ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Control 1 | 5.134 | 5.349 | 5.771 | 8.286 | 13.31 |
+| Current 1 | 3.893 | 3.591 | 4.016 | 6.594 | 10.78 |
+| Control 2 | 5.735 | 6.082 | 6.557 | 9.508 | 19.28 |
+| Current 2 | 6.194 | 4.795 | 5.379 | 8.865 | 13.33 |
+
+Both enabled runs rejected 1,285,646 of 2,120,533 opening section instances, leaving 834,887. The compacted stream fell from 135,714,112 to 53,432,768 bytes. Range culling still issued 229 commands and skipped 2,357,872 triangles. The moving endpoint reported 1,279,262 rejections. All four runs measured zero Go allocations during both intervals. Moving GPU medians fell 30.4% and 18.0%. Idle timing regressed in the second pair, and unrelated passes also varied. Keep this mode opt-in and profile on the target workload.
+
+With jitter disabled the five settled views passed against the control. Maximum RGB RMSE was 0.087 on the 0–255 scale. At most three pixels per view differed by more than eight in any channel. See [current-frame instance occlusion](virtualized_geometry.md#current-frame-instance-occlusion) for eligibility and the separate moving-occluder test.
+
 #### Opaque benchmark results
 
 The control used the Phase 5 renderer with the image harness (`46ba2a1c`). All four launches used the same Blender 5.3 extraction, warm texture cache, 1280 × 720 HDR, TAA, incremental shadows, Ryzen 9 7900X, RTX 4080 SUPER and Vulkan validation. Times below are GPU milliseconds. Each launch ran 180 warmup, 360 idle and 120 path frames. The moving GPU summary uses distinct completed samples after trimming both ends.

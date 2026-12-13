@@ -30,7 +30,7 @@ type jungleSceneReport struct {
 	Sky                                                                                    rendering.SkyEnvironment
 	IndirectLighting                                                                       rendering.IndirectLighting
 	ClusteredLighting, TemporalAA                                                          bool
-	ShadowMode                                                                             string
+	ShadowMode, OcclusionMode                                                              string
 	IdleShadows, PathShadows                                                               rendering.ShadowTotals
 	IdleShadowGPU, PathShadowGPU                                                           jungleShadowTimings
 	SurfacePlacements, StagedPlacements, VirtualSections, InstanceSections, MaskedSections int
@@ -38,6 +38,38 @@ type jungleSceneReport struct {
 	Idle, Path                                                                             jungle.Measurement
 	IdleGeometry, PathGeometry                                                             rendering.GeometryStats
 	IdleGPU, PathGPU                                                                       jungleGPUReport
+}
+
+func jungleOcclusionMode() string {
+	if os.Getenv("KAIJU_HIZ_CURRENT") == "1" {
+		return "current"
+	}
+	if os.Getenv("KAIJU_HIZ") == "1" && os.Getenv("KAIJU_HIZ_STATIC") == "1" {
+		return "static"
+	}
+	return "off"
+}
+
+func (r *jungleSceneReport) checkOcclusion() error {
+	idle, moving := r.IdleGeometry.Static, r.PathGeometry.Static
+	if idle.Visible+idle.Occluded != r.OpeningSectionInstances {
+		return fmt.Errorf("opening view drew %d and occluded %d section instances, expected %d", idle.Visible, idle.Occluded, r.OpeningSectionInstances)
+	}
+	switch r.OcclusionMode {
+	case "current":
+		if idle.Occluded <= 0 || moving.Occluded <= 0 {
+			return fmt.Errorf("expected current-frame occlusion at rest and in motion, got %d and %d rejections (TAA %t)", idle.Occluded, moving.Occluded, r.TemporalAA)
+		}
+	case "static":
+		if idle.Occluded <= 0 || moving.Occluded != 0 {
+			return fmt.Errorf("expected instance occlusion only with matching static camera history")
+		}
+	case "off":
+		if idle.Occluded != 0 || moving.Occluded != 0 {
+			return fmt.Errorf("occlusion control unexpectedly rejected %d idle and %d moving instances", idle.Occluded, moving.Occluded)
+		}
+	}
+	return nil
 }
 
 type junglePart struct {
@@ -126,6 +158,11 @@ func testJungleScene(host *engine.Host) {
 		panic(err)
 	}
 	r := &jungleSceneReport{SourceSHA256: s.SourceSHA256, Source: s.Totals, GoVersion: runtime.Version(), Width: host.Window.Width(), Height: host.Window.Height(), Warmup: 180}
+	r.OcclusionMode = jungleOcclusionMode()
+	output := jungleOutput(root)
+	if err := os.MkdirAll(output, 0755); err != nil {
+		panic(err)
+	}
 	settings := vg.DefaultSettings()
 	settings.MemoryBudgetMiB = 512
 	settings.UploadBudgetMiB = 16
@@ -164,10 +201,8 @@ func testJungleScene(host *engine.Host) {
 			view.SetIndirectLighting(r.IndirectLighting)
 		}
 		r.ClusteredLighting = os.Getenv("KAIJU_JUNGLE_CLUSTERED") != "0"
-		// Static Hi-Z compares exact raster samples. Jitter would invalidate
-		// that experiment on every frame.
-		r.TemporalAA = os.Getenv("KAIJU_JUNGLE_TAA") != "0" && os.Getenv("KAIJU_JUNGLE_SHADOW_CHECK") != "1" &&
-			!(os.Getenv("KAIJU_HIZ") == "1" && os.Getenv("KAIJU_HIZ_STATIC") == "1")
+		// Only the history experiment requires unjittered raster samples.
+		r.TemporalAA = os.Getenv("KAIJU_JUNGLE_TAA") != "0" && os.Getenv("KAIJU_JUNGLE_SHADOW_CHECK") != "1" && r.OcclusionMode != "static"
 		view.SetClusteredLighting(r.ClusteredLighting)
 		view.SetTemporalAA(r.TemporalAA)
 		light.SetDiffuse(r.Sky.SunRadiance)
@@ -259,7 +294,7 @@ func testJungleScene(host *engine.Host) {
 		}
 	}
 	fmt.Printf("Jungle Ruins staged %d/%d surfaces, %d virtual sections, %d instance sections (%d masked) in %s\n", r.StagedPlacements, r.SurfacePlacements, r.VirtualSections, r.InstanceSections, r.MaskedSections, time.Since(start))
-	runJungleScene(host, c, world.SunDirection, jungleOutput(root), r)
+	runJungleScene(host, c, world.SunDirection, output, r)
 }
 
 func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output string, r *jungleSceneReport) {
@@ -408,12 +443,8 @@ func finishJungleScene(output string, r *jungleSceneReport) {
 		panic(err)
 	}
 	fmt.Println(string(data))
-	static := r.IdleGeometry.Static
-	if static.Visible+static.Occluded != r.OpeningSectionInstances {
-		panic(fmt.Sprintf("opening view drew %d and occluded %d section instances, expected %d", static.Visible, static.Occluded, r.OpeningSectionInstances))
-	}
-	if os.Getenv("KAIJU_HIZ") == "1" && os.Getenv("KAIJU_HIZ_STATIC") == "1" && (static.Occluded == 0 || r.PathGeometry.Static.Occluded != 0) {
-		panic("expected instance occlusion only with matching static camera history")
+	if err := r.checkOcclusion(); err != nil {
+		panic(err)
 	}
 	validateJungleShadows(r)
 	if r.IdleGeometry.CachedCascades != 3 || r.PathGeometry.Static.Dispatches == 0 {

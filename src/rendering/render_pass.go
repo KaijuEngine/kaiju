@@ -119,6 +119,7 @@ type RenderPassDataCompiled struct {
 	Subpass                []RenderPassSubpassDataCompiled
 	SkipCombine            bool
 	depthPyramid           bool
+	currentDepth           bool
 }
 
 func (r *RenderPassDataCompiled) setClearColor(color matrix.Color) bool {
@@ -236,6 +237,7 @@ func (d *RenderPassData) Compile(device *GPUDevice) RenderPassDataCompiled {
 			a.Image.Access = b.Image.AccessToGpu()
 			if d.Name == "opaque" && a.Image.Name == "opaque.depth" {
 				c.depthPyramid = configureDepthPyramid(device, a)
+				c.currentDepth = c.depthPyramid && currentDepthEnabled()
 			}
 			b.Image.Clear.IsDepth = a.IsDepthFormat()
 			c.ImageClears = append(c.ImageClears, b.Image.Clear)

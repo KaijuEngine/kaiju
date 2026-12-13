@@ -9,6 +9,53 @@ import (
 	"testing"
 )
 
+func TestJungleOcclusionMode(t *testing.T) {
+	t.Setenv("KAIJU_HIZ_CURRENT", "0")
+	t.Setenv("KAIJU_HIZ", "1")
+	t.Setenv("KAIJU_HIZ_STATIC", "0")
+	if jungleOcclusionMode() != "off" {
+		t.Fatal("pyramid construction alone should not cull instances")
+	}
+	t.Setenv("KAIJU_HIZ_STATIC", "1")
+	if jungleOcclusionMode() != "static" {
+		t.Fatal("expected matching-camera history")
+	}
+	t.Setenv("KAIJU_HIZ_CURRENT", "1")
+	if jungleOcclusionMode() != "current" {
+		t.Fatal("current-frame occlusion must take priority over static history")
+	}
+	t.Setenv("KAIJU_HIZ", "0")
+	t.Setenv("KAIJU_HIZ_STATIC", "0")
+	if jungleOcclusionMode() != "current" {
+		t.Fatal("current-frame occlusion should work independently")
+	}
+}
+
+func TestJungleOcclusionFeedback(t *testing.T) {
+	for _, tt := range []struct {
+		mode                  string
+		visible, idle, moving int
+		valid                 bool
+	}{
+		{"off", 10, 0, 0, true},
+		{"off", 6, 4, 0, false},
+		{"static", 6, 4, 0, true},
+		{"static", 6, 4, 1, false},
+		{"current", 6, 4, 3, true},
+		{"current", 5, 4, 3, false},
+		{"current", 10, 0, 3, false},
+		{"current", 6, 4, 0, false},
+	} {
+		r := jungleSceneReport{OcclusionMode: tt.mode, OpeningSectionInstances: 10, TemporalAA: tt.mode != "static"}
+		r.IdleGeometry.Static.Visible = tt.visible
+		r.IdleGeometry.Static.Occluded = tt.idle
+		r.PathGeometry.Static.Occluded = tt.moving
+		if err := r.checkOcclusion(); (err == nil) != tt.valid {
+			t.Errorf("unexpected validation for %+v: %v", tt, err)
+		}
+	}
+}
+
 func TestJungleOpaqueComparison(t *testing.T) {
 	rect := image.Rect(0, 0, 2, 2)
 	a, b := image.NewRGBA(rect), image.NewRGBA(rect)

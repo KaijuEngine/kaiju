@@ -43,8 +43,10 @@ type staticInstanceFrame struct {
 type staticInstanceCompute struct {
 	tried         bool
 	hiz           bool
+	current       bool
 	shader        *Shader
 	jobs          []*staticInstanceFrame
+	late          []*staticInstanceFrame
 	shadows       [maxFramesInFlight]shadowCasterFrame
 	feedbackFrame uint64
 	barrier       vk.MemoryBarrier
@@ -62,9 +64,11 @@ func (c *staticInstanceCompute) init(g *GPUDevice) {
 	path := "scene_cells.comp.spv"
 	layouts := []ShaderLayout{{Binding: 0, Type: "StorageBuffer", Count: 1, Source: "buffer"}}
 	// Keep the single-buffer shader for the offscreen visibility tool and
-	// devices running without a static depth history.
+	// devices running without a depth pyramid.
 	const depthPath = "scene_cells_hiz.comp.spv"
-	if os.Getenv("KAIJU_HIZ") == "1" && os.Getenv("KAIJU_HIZ_STATIC") == "1" && db.Exists(depthPath) {
+	history := os.Getenv("KAIJU_HIZ") == "1" && os.Getenv("KAIJU_HIZ_STATIC") == "1"
+	c.current = currentDepthEnabled()
+	if (c.current || history) && db.Exists(depthPath) {
 		path = depthPath
 		layouts = append(layouts, ShaderLayout{Binding: 2, Type: "StorageBuffer", Count: 1, Source: "buffer"})
 		c.hiz = true
@@ -86,13 +90,23 @@ func (c *staticInstanceCompute) init(g *GPUDevice) {
 }
 
 func (c *staticInstanceCompute) record(cmd vk.CommandBuffer) {
-	if len(c.jobs) == 0 {
+	c.dispatch(cmd, c.jobs)
+	c.jobs = c.jobs[:0]
+}
+
+func (c *staticInstanceCompute) recordLate(cmd vk.CommandBuffer) {
+	c.dispatch(cmd, c.late)
+	c.late = c.late[:0]
+}
+
+func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticInstanceFrame) {
+	if len(jobs) == 0 {
 		return
 	}
 	// A large chunk has one GPU-local copy, shared between fence slots.
 	// Wait for earlier draws and count readbacks before changing that copy.
 	transfer := false
-	for _, f := range c.jobs {
+	for _, f := range jobs {
 		ch := f.chunk
 		if ch.resident == nil {
 			continue
@@ -121,7 +135,7 @@ func (c *staticInstanceCompute) record(cmd vk.CommandBuffer) {
 	}
 	id := &c.shader.RenderId
 	vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointCompute, vk.Pipeline(id.computePipeline.Handle))
-	for _, f := range c.jobs {
+	for _, f := range jobs {
 		vk.CmdBindDescriptorSets(cmd, vulkan_const.PipelineBindPointCompute, vk.PipelineLayout(id.pipelineLayout.Handle), 0, 1, &f.set, 0, nil)
 		if c.hiz {
 			vk.CmdPushConstants(cmd, vk.PipelineLayout(id.pipelineLayout.Handle), vk.ShaderStageFlags(vulkan_const.ShaderStageComputeBit), 0, uint32(unsafe.Sizeof(f.key.depth)), unsafe.Pointer(&f.key.depth))
@@ -131,7 +145,7 @@ func (c *staticInstanceCompute) record(cmd vk.CommandBuffer) {
 	c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessIndirectCommandReadBit | vulkan_const.AccessVertexAttributeReadBit | vulkan_const.AccessHostReadBit | vulkan_const.AccessTransferReadBit)}
 	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit), vk.PipelineStageFlags(vulkan_const.PipelineStageDrawIndirectBit|vulkan_const.PipelineStageVertexInputBit|vulkan_const.PipelineStageHostBit|vulkan_const.PipelineStageTransferBit), 0, 1, &c.barrier, 0, nil, 0, nil)
 	if transfer {
-		for _, f := range c.jobs {
+		for _, f := range jobs {
 			if f.chunk.resident == nil {
 				continue
 			}
@@ -143,8 +157,7 @@ func (c *staticInstanceCompute) record(cmd vk.CommandBuffer) {
 		c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessTransferWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessHostReadBit)}
 		vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit), vk.PipelineStageFlags(vulkan_const.PipelineStageHostBit), 0, 1, &c.barrier, 0, nil, 0, nil)
 	}
-	clear(c.jobs)
-	c.jobs = c.jobs[:0]
+	clear(jobs)
 }
 
 func (v *staticInstanceView) destroy(ld *GPULogicalDevice) {
@@ -274,7 +287,9 @@ func (f *staticInstanceFrame) bindDepth(g *GPUDevice, history *depthFrame) {
 func (f *staticInstanceFrame) update(key staticInstanceKey, tail []uint32) bool {
 	b := &f.batch
 	shared := b.SharedTail()
-	reuse := key == f.key && slices.Equal(shared[:len(tail)], tail)
+	// The same camera can see different occluders every frame. Always
+	// reset the indirect and rejection counts for current-depth jobs.
+	reuse := !key.late && key == f.key && slices.Equal(shared[:len(tail)], tail)
 	if !key.direct && f.chunk != nil && f.chunk.resident != nil {
 		last := f.chunk.latest
 		reuse = reuse && last != nil && last.key == key && slices.Equal(last.batch.SharedTail()[:len(tail)], tail)
@@ -370,7 +385,50 @@ func (s *StaticInstances) rangeCapacity(device *GPUPhysicalDevice) int {
 	return min(s.ranges.maxCommands(), int(limit)/n) * n
 }
 
-func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceViewState, view RenderViewFrame, lights LightsForRender, split bool) bool {
+// Keep small groups in the first pass as occluders. The world-space boxes
+// used by scene_cells must contain the actual vertices for every LOD.
+const minDepthPlacements = 1024
+
+func (group *DrawInstanceGroup) currentDepthCandidate() bool {
+	src, m := group.static, group.MaterialInstance
+	if src == nil || len(src.models) < minDepthPlacements || !src.affine || src.ranges != nil ||
+		src.mesh == nil || src.mesh != group.Mesh || src.mesh.dynamic ||
+		!src.bounds.ContainsAABB(src.mesh.Bounds()) || group.shadowCaster ||
+		m == nil || m.renderPass == nil || m.renderPass.construction.Name != "opaque" ||
+		m.Shader == nil || m.Shader.pipelineInfo == nil {
+		return false
+	}
+	// Custom shaders may displace vertices or override fragment depth.
+	s, p := &m.Shader.data, m.Shader.pipelineInfo
+	if s.Vertex != "pbr.vert.spv" || (s.Fragment != "pbr.frag.spv" && s.Fragment != "pbr_masked.frag.spv") ||
+		s.Geometry != "" || s.TessellationControl != "" || s.TessellationEvaluation != "" ||
+		p.InputAssembly.Topology != gpu_enums.PrimitiveTopologyTriangleList ||
+		p.Rasterization.PolygonMode != gpu_enums.PolygonModeFill || p.Rasterization.DepthBiasEnable ||
+		p.Rasterization.DepthClampEnable || !p.DepthStencil.DepthTestEnable || !p.DepthStencil.DepthWriteEnable ||
+		p.DepthStencil.DepthCompareOp != gpu_enums.CompareOpLess || p.DepthStencil.StencilTestEnable ||
+		p.ColorBlend.LogicOpEnable {
+		return false
+	}
+	for _, attachment := range p.ColorBlendAttachments {
+		if attachment.BlendEnable {
+			return false
+		}
+	}
+	return true
+}
+
+// If any chunk needs CPU compaction, compact the entire group normally.
+// The draw stays in its original position relative to the split.
+func (v *staticInstanceView) canDefer(slot int) bool {
+	for i := range v.chunks {
+		if !v.chunks[i].sets[slot].IsValid() {
+			return false
+		}
+	}
+	return len(v.chunks) != 0
+}
+
+func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceViewState, view RenderViewFrame, lights LightsForRender, split bool, depth *depthFrame) bool {
 	stride := int(state.instanceBuffer.size / 4)
 	slot := g.Painter.currentFrame
 	base := state.rawData.byteMapping[slot]
@@ -415,10 +473,16 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 			}
 		}
 	} else if g.static.hiz && !reference && rp.construction.depthPyramid {
-		history = g.depthHistory(view)
+		if g.static.current {
+			if depth != nil && depth.key.view == view.Key() && state.static.canDefer(slot) {
+				history, key.late = depth, true
+			}
+		} else {
+			history = g.depthHistory(view)
+		}
 	}
 	commands := 0
-	if stats != nil && !reference && !g.static.hiz && p.pixelScale > 0 && len(state.static.chunks) == 1 {
+	if stats != nil && !reference && (!g.static.hiz || g.static.current) && p.pixelScale > 0 && len(state.static.chunks) == 1 {
 		commands = src.rangeCapacity(&g.PhysicalDevice)
 	}
 	key.ranged = commands > 0
@@ -469,7 +533,11 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 				if g.static.hiz {
 					f.bindDepth(g, history)
 				}
-				g.static.jobs = append(g.static.jobs, f)
+				if key.late {
+					g.static.late = append(g.static.late, f)
+				} else {
+					g.static.jobs = append(g.static.jobs, f)
+				}
 				if stats != nil {
 					stats.Dispatches++
 				} else {

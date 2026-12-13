@@ -271,7 +271,8 @@ func runPyramidFrames(host *engine.Host, root, sha string, mesh jungle.Mesh) {
 		SourceSHA256: sha, GoVersion: runtime.Version(), GOMAXPROCS: runtime.GOMAXPROCS(0),
 		Width: host.Window.Width(), Height: host.Window.Height(), Sections: len(mesh.Sections), Warmup: warmup,
 		RenderThread: host.RenderThreadActive(), VerifyGeometry: os.Getenv("KAIJU_VERIFY_GEOMETRY") == "1",
-		DepthPyramid: os.Getenv("KAIJU_HIZ") == "1", StaticOcclusion: os.Getenv("KAIJU_HIZ") == "1" && os.Getenv("KAIJU_HIZ_STATIC") == "1",
+		// This isolated mesh never triggers a dense-instance continuation.
+		DepthPyramid: os.Getenv("KAIJU_HIZ") == "1" && jungleOcclusionMode() != "current", StaticOcclusion: jungleOcclusionMode() == "static",
 	}
 	var samples [frames]time.Duration
 	var before, after runtime.MemStats

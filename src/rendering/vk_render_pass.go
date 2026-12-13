@@ -24,6 +24,7 @@ import (
 
 type RenderPass struct {
 	Handle       vk.RenderPass
+	continuation vk.RenderPass
 	Buffer       gpu_types.FrameBuffer
 	textures     []Texture
 	construction RenderPassDataCompiled
@@ -632,6 +633,20 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 	}
 	p.Handle = handle
 	device.LogicalDevice.dbg.track(unsafe.Pointer(p.Handle))
+	if r.currentDepth && r.canContinueOpaque() {
+		// Load ops do not affect render pass compatibility. Reuse the
+		// framebuffer and all pipelines, including project overrides.
+		for i := range attachments {
+			attachments[i].LoadOp = vulkan_const.AttachmentLoadOpLoad
+		}
+		var continuation vk.RenderPass
+		if vk.CreateRenderPass(vk.Device(device.LogicalDevice.Handle), &info, nil, &continuation) == vulkan_const.Success {
+			p.continuation = continuation
+			device.LogicalDevice.dbg.track(unsafe.Pointer(continuation))
+		} else {
+			slog.Warn("Could not create opaque continuation, disabling current-frame depth culling")
+		}
+	}
 	for i := range r.Subpass {
 		if err := p.setupSubpass(&r.Subpass[i], device, i+1); err != nil {
 			return err
@@ -677,6 +692,11 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 func (p *RenderPass) Destroy(device *GPUDevice) {
 	if p.Handle == vk.NullRenderPass {
 		return
+	}
+	if p.continuation != vk.NullRenderPass {
+		vk.DestroyRenderPass(vk.Device(device.LogicalDevice.Handle), p.continuation, nil)
+		device.LogicalDevice.dbg.remove(unsafe.Pointer(p.continuation))
+		p.continuation = vk.NullRenderPass
 	}
 	vk.DestroyRenderPass(vk.Device(device.LogicalDevice.Handle), p.Handle, nil)
 	device.LogicalDevice.dbg.remove(unsafe.Pointer(p.Handle))

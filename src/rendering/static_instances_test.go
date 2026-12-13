@@ -9,6 +9,7 @@ import (
 
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gpu_enums"
 	"kaijuengine.com/rendering/offscreen"
 	"kaijuengine.com/rendering/scene_visibility"
 )
@@ -91,6 +92,23 @@ func TestStaticStreamReuseAndDrawIsolation(t *testing.T) {
 		if !frame.update(key, tail) || frame.update(key, tail) {
 			t.Fatal("depth history must invalidate the draw only once")
 		}
+		// Identical view and LOD parameters do not imply identical depth.
+		// Exercise both a host-only stream and a shared GPU-local stream.
+		for _, resident := range []*geometryBlock{nil, {}} {
+			frame.chunk = &staticInstanceChunk{resident: resident, latest: &frame}
+			key.late = true
+			for range 2 {
+				b.Words[b.CommandOffset(0)+1] = 23
+				b.Words[b.RejectionOffset(0)] = 7
+				if !frame.update(key, tail) || b.Words[b.CommandOffset(0)+1] != 0 || b.Words[b.RejectionOffset(0)] != 0 {
+					t.Fatal("current depth must reset both counters every frame")
+				}
+			}
+			key.late = false
+			if !frame.update(key, tail) || frame.update(key, tail) {
+				t.Fatal("switch from current depth did not restore reuse")
+			}
+		}
 		b.Words[b.RejectionOffset(0)] = 7
 		key.depth = staticHistory(nil)
 		if !frame.update(key, tail) || b.Words[b.RejectionOffset(0)] != 0 {
@@ -104,6 +122,83 @@ func TestStaticStreamReuseAndDrawIsolation(t *testing.T) {
 		}); n != 0 {
 			t.Fatalf("static depth transitions allocated %g", n)
 		}
+	}
+}
+
+func TestCurrentDepthCandidate(t *testing.T) {
+	mesh := NewMesh("rigid", testVerts(), []uint32{0, 1, 0})
+	models := make([]matrix.Mat4, minDepthPlacements)
+	for i := range models {
+		models[i] = matrix.Mat4Identity()
+	}
+	p := ShaderPipelineDataCompiled{
+		InputAssembly:         ShaderPipelineInputAssemblyCompiled{Topology: gpu_enums.PrimitiveTopologyTriangleList},
+		DepthStencil:          ShaderPipelineDepthStencilCompiled{DepthTestEnable: true, DepthWriteEnable: true, DepthCompareOp: gpu_enums.CompareOpLess},
+		ColorBlendAttachments: []ShaderPipelineColorBlendAttachmentsCompiled{{}},
+	}
+	s := NewShader(ShaderDataCompiled{Vertex: "pbr.vert.spv", Fragment: "pbr_masked.frag.spv"})
+	s.pipelineInfo = &p
+	pass := &RenderPass{construction: RenderPassDataCompiled{Name: "opaque"}}
+	src, err := NewStaticInstances(mesh, models)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := DrawInstanceGroup{Mesh: mesh, static: src, MaterialInstance: &Material{Shader: s, renderPass: pass}}
+	if !g.currentDepthCandidate() {
+		t.Fatal("rigid masked group must be eligible")
+	}
+	s.data.Fragment = "pbr.frag.spv"
+	if !g.currentDepthCandidate() {
+		t.Fatal("rigid opaque group must be eligible")
+	}
+	reject := func(reason string) {
+		t.Helper()
+		if g.currentDepthCandidate() {
+			t.Errorf("expected early pass fallback for %s", reason)
+		}
+	}
+	p.ColorBlendAttachments[0].BlendEnable = true
+	reject("blending")
+	p.ColorBlendAttachments[0].BlendEnable = false
+	p.Rasterization.DepthBiasEnable = true
+	reject("depth bias")
+	p.Rasterization.DepthBiasEnable = false
+	p.DepthStencil.DepthCompareOp = gpu_enums.CompareOpGreater
+	reject("reversed depth")
+	p.DepthStencil.DepthCompareOp = gpu_enums.CompareOpLess
+	g.shadowCaster = true
+	reject("shadow caster")
+	g.shadowCaster = false
+	s.data.Vertex = "wind.vert.spv"
+	reject("vertex displacement")
+	s.data.Vertex = "pbr.vert.spv"
+	s.data.Fragment = "custom.frag.spv"
+	reject("custom fragment depth")
+	s.data.Fragment = "pbr_masked.frag.spv"
+	mesh.dynamic = true
+	reject("dynamic mesh")
+	mesh.dynamic = false
+	src.models = models[:minDepthPlacements-1]
+	reject("small group")
+	src.models = models
+	src.bounds.Center[0] += 1
+	reject("undersized bounds")
+	models[0][3] = 1
+	g.static, err = NewStaticInstances(mesh, models)
+	if err != nil || g.currentDepthCandidate() {
+		t.Fatalf("projective model should disable occlusion, err=%v", err)
+	}
+}
+
+func TestCurrentDepthRequiresAllGPUChunks(t *testing.T) {
+	v := staticInstanceView{chunks: make([]staticInstanceChunk, 2)}
+	v.chunks[0].sets[0].Handle = unsafe.Pointer(new(int))
+	if v.canDefer(0) {
+		t.Fatal("partial GPU path must not split a group")
+	}
+	v.chunks[1].sets[0].Handle = unsafe.Pointer(new(int))
+	if !v.canDefer(0) || v.canDefer(1) {
+		t.Fatal("expected all chunks ready only on the first slot")
 	}
 }
 
