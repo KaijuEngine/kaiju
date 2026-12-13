@@ -97,7 +97,9 @@ func (u *Updater) Update(deltaTime float64) {
 	if len(u.updates) == 0 {
 		return
 	}
-	if u.IsConcurrent() {
+	// A lone callback has no work to overlap. Dispatching it to a worker
+	// only parks the caller and can allocate a waiter in WaitGroup.Wait.
+	if len(u.updates) > 1 && u.IsConcurrent() {
 		if n := min(len(u.updates), u.threads.ThreadCount()); n > 0 {
 			u.concurrentUpdate(deltaTime, n)
 			return

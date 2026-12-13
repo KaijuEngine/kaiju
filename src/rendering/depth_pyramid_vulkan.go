@@ -13,7 +13,10 @@ import (
 )
 
 // Select at resource creation, like the legacy stationary history mode.
-func currentDepthEnabled() bool { return os.Getenv("KAIJU_HIZ_CURRENT") == "1" }
+func currentDepthEnabled() bool {
+	mode := os.Getenv("KAIJU_HIZ_CURRENT")
+	return mode == "1" || mode == "adaptive"
+}
 
 // The depth attachment belongs to the render pass. Add sampled usage only
 // on supported devices and keep the original layout for all later passes.
@@ -35,6 +38,8 @@ func configureDepthPyramid(g *GPUDevice, a *RenderPassAttachmentDescriptionCompi
 
 type gpuDepthPyramid struct {
 	static, verify, tried bool
+	adaptive              bool
+	schedule              occlusionSchedule
 	shader                *Shader
 	pool                  gpu_types.DescriptorPool
 	sets                  [maxFramesInFlight]gpu_types.DescriptorSet
@@ -88,6 +93,7 @@ func rasterDepthKey(v RenderViewFrame, width, height int) (depthKey, bool) {
 
 type depthFrame struct {
 	key                        depthKey
+	feedback                   occlusionFeedback
 	block                      *geometryBlock
 	bytes                      int
 	recorded, submitted, ready bool
@@ -109,6 +115,9 @@ func (p *gpuDepthPyramid) submitted(g *GPUDevice) {
 // results, or history from a recorded command that wasn't submitted.
 func (p *gpuDepthPyramid) beginFrame(g *GPUDevice) {
 	f := &p.frames[g.Painter.currentFrame]
+	if p.adaptive {
+		p.schedule.consume(f)
+	}
 	f.ready = f.submitted
 	f.submitted, f.recorded = false, false
 }
@@ -116,6 +125,11 @@ func (p *gpuDepthPyramid) beginFrame(g *GPUDevice) {
 // Even an unmoving scene can change silhouettes after a page replacement.
 // Retire all histories, including pending slots, without waiting on a fence.
 func (p *gpuDepthPyramid) invalidate() {
+	// Adaptive scheduling only reads count feedback. A streaming upload
+	// invalidates depth history but can't invalidate completed work counts.
+	if p.adaptive {
+		return
+	}
 	for i := range p.frames {
 		f := &p.frames[i]
 		f.ready, f.submitted = false, false
@@ -160,6 +174,7 @@ func (f *depthFrame) occluded(center matrix.Vec3, radius matrix.Float) bool {
 
 func (p *gpuDepthPyramid) init(g *GPUDevice) {
 	p.tried = true
+	p.adaptive = os.Getenv("KAIJU_HIZ_CURRENT") == "adaptive"
 	p.static = !currentDepthEnabled() && os.Getenv("KAIJU_HIZ_STATIC") == "1"
 	p.verify = os.Getenv("KAIJU_VERIFY_GEOMETRY") == "1"
 	const path = "depth_pyramid.comp.spv"
@@ -251,6 +266,10 @@ func (p *gpuDepthPyramid) prepare(g *GPUDevice, pass *RenderPass, view RenderVie
 	if size <= 0 || uint64(size) > uint64(limits.MaxStorageBufferRange) ||
 		uint32((key.width+15)/16) > limits.MaxComputeWorkGroupCount[0] ||
 		uint32((key.height+15)/16) > limits.MaxComputeWorkGroupCount[1] {
+		return nil, nil
+	}
+	if p.adaptive && p.schedule.bypass(key) {
+		g.passes.geometry.Static.DepthBypasses++
 		return nil, nil
 	}
 	if f.block == nil || f.bytes != size {

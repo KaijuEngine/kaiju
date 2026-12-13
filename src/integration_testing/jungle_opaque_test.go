@@ -24,10 +24,30 @@ func TestJungleOcclusionMode(t *testing.T) {
 	if jungleOcclusionMode() != "current" {
 		t.Fatal("current-frame occlusion must take priority over static history")
 	}
+	t.Setenv("KAIJU_HIZ_CURRENT", "adaptive")
+	if jungleOcclusionMode() != "adaptive" {
+		t.Fatal("adaptive occlusion must take priority over static history")
+	}
+	t.Setenv("KAIJU_HIZ_CURRENT", "1")
 	t.Setenv("KAIJU_HIZ", "0")
 	t.Setenv("KAIJU_HIZ_STATIC", "0")
 	if jungleOcclusionMode() != "current" {
 		t.Fatal("current-frame occlusion should work independently")
+	}
+}
+
+func TestAdaptiveJungleOcclusionFeedback(t *testing.T) {
+	r := jungleSceneReport{OcclusionMode: "adaptive", OpeningSectionInstances: 10,
+		IdleDepth: jungleDepth{Bypasses: 32}, PathDepth: jungleDepth{Splits: 9, Probes: 1}}
+	r.IdleGeometry.Static.Visible = 10
+	if err := r.checkOcclusion(); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []jungleDepth{{}, {Splits: 1, Probes: 2}} {
+		r.PathDepth = d
+		if r.checkOcclusion() == nil {
+			t.Errorf("accepted bad scheduling counters %+v", d)
+		}
 	}
 }
 

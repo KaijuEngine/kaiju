@@ -5,6 +5,7 @@ package integration_testing
 import (
 	"fmt"
 	"os"
+	"runtime"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/matrix"
@@ -17,8 +18,9 @@ func init() { tests["current-depth"] = testCurrentDepth }
 // Keep all camera and static placement inputs unchanged. Moving only the
 // occluder must expose the masked field in the very first rendered frame.
 func testCurrentDepth(host *engine.Host) {
-	if os.Getenv("KAIJU_HIZ_CURRENT") != "1" {
-		panic("current-depth requires KAIJU_HIZ_CURRENT=1")
+	adaptive := os.Getenv("KAIJU_HIZ_CURRENT") == "adaptive"
+	if !adaptive && os.Getenv("KAIJU_HIZ_CURRENT") != "1" {
+		panic("current-depth requires KAIJU_HIZ_CURRENT=1 or adaptive")
 	}
 	cam := host.PrimaryCamera()
 	cam.SetProperties(60, .1, 20, float32(host.Window.Width()), float32(host.Window.Height()))
@@ -81,22 +83,103 @@ func testCurrentDepth(host *engine.Host) {
 	}
 	// A synchronous screenshot on the next update sees the first frame
 	// after each move. Statistics arrive later through a fenced slot.
+	var coveredTotals rendering.OcclusionTotals
 	host.RunAfterFrames(24, func() {
 		checkPixel(true)
 		checkCounts(true)
+		coveredTotals = view.OcclusionTotals()
 		// Keep the occluder in view so both phases continue to run.
 		sphere.Transform.SetPosition(matrix.Vec3{1.75, 0, 2})
 		host.RunNextFrame(func() { checkPixel(false) })
 	})
-	host.RunAfterFrames(36, func() {
+	// Leave the field exposed long enough to enter cooldown and reprobe.
+	// Restore the occluder during a bypass, then allow fenced feedback to
+	// re-enable culling. Every intermediate frame must still draw correctly.
+	restore, finish := 36, 48
+	if adaptive {
+		restore, finish = 108, 180
+	}
+	if os.Getenv("KAIJU_HIZ_MEASURE") == "1" {
+		// Sample a settled, exposed field for both policies. Keep screenshots
+		// and the occluder's transitions outside the measurement window.
+		measureExposedField(host, view, adaptive)
+		restore, finish = 480, 552
+	}
+	var exposedTotals rendering.OcclusionTotals
+	host.RunAfterFrames(restore, func() {
 		checkCounts(false)
+		exposedTotals = view.OcclusionTotals()
+		if adaptive {
+			d := exposedTotals.Since(coveredTotals)
+			fmt.Printf("Exposed field decisions %+v\n", d)
+			if d.DepthBypasses <= d.DepthSplits || d.DepthProbes == 0 {
+				panic("adaptive depth did not bypass and reprobe the exposed field")
+			}
+		}
 		sphere.Transform.SetPosition(front)
 		host.RunNextFrame(func() { checkPixel(true) })
 	})
-	host.RunAfterFrames(48, func() {
+	host.RunAfterFrames(finish, func() {
 		checkCounts(true)
+		if adaptive {
+			d := view.OcclusionTotals().Since(exposedTotals)
+			fmt.Printf("Covered field decisions %+v\n", d)
+			if d.DepthProbes == 0 || d.DepthSplits <= d.DepthProbes {
+				panic("adaptive depth did not resume after the occluder returned")
+			}
+		}
 		red.Destroy()
 		green.Destroy()
 		os.Exit(0)
+	})
+}
+
+func measureExposedField(host *engine.Host, view *rendering.RenderView, adaptive bool) {
+	const warmup, frames = 96, 360
+	host.SetFrameRateLimit(0)
+	device := host.Window.GpuInstance.PrimaryDevice()
+	device.SetGPUTimingEnabled(true)
+	var timings [frames]rendering.GPUFrameTiming
+	var before, after runtime.MemStats
+	var start rendering.OcclusionTotals
+	profile := os.Getenv("KAIJU_HIZ_PROFILE") == "1"
+	if profile {
+		runtime.MemProfileRate = 1
+	}
+	frame := -warmup
+	host.AddAnimationUpdate(func(float64) {
+		frame++
+		if frame < 0 || frame > frames {
+			return
+		}
+		if frame == 0 {
+			host.RunOnRenderThread(func(*rendering.GPUDevice) {})
+			start = view.OcclusionTotals()
+			if profile {
+				writeJungleHeap(jungleOutput("."), "exposed-before")
+			}
+			runtime.ReadMemStats(&before)
+			return
+		}
+		timings[frame-1] = device.GPUTiming()
+		if frame != frames {
+			return
+		}
+		runtime.ReadMemStats(&after)
+		if profile {
+			fmt.Printf("Exposed profile mallocs=%d bytes=%d\n", after.Mallocs-before.Mallocs, after.TotalAlloc-before.TotalAlloc)
+			writeJungleHeap(jungleOutput("."), "exposed-after")
+			os.Exit(0)
+		}
+		host.RunOnRenderThread(func(*rendering.GPUDevice) {})
+		d := view.OcclusionTotals().Since(start)
+		gpu := summarizeGPU(timings[8 : frames-8])
+		fmt.Printf("Exposed field adaptive=%t decisions=%+v GPU=%+v mallocs=%d bytes=%d\n",
+			adaptive, d, gpu, after.Mallocs-before.Mallocs, after.TotalAlloc-before.TotalAlloc)
+		if d.DepthSplits+d.DepthBypasses != frames || d.DepthSplits == 0 ||
+			adaptive != (d.DepthBypasses > d.DepthSplits && d.DepthProbes != 0) ||
+			gpu.Samples == 0 || gpu.PassMedianMS["opaque"] <= 0 || after.Mallocs != before.Mallocs {
+			panic("invalid exposed-field benchmark")
+		}
 	})
 }

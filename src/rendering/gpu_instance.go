@@ -13,10 +13,15 @@ import (
 )
 
 type GPUInstance struct {
-	handle unsafe.Pointer
+	handle            unsafe.Pointer
+	validationEnabled bool
 }
 
 func (g *GPUInstance) IsValid() bool { return g.handle != nil }
+
+// ValidationEnabled reports whether the engine enabled Vulkan validation
+// layers when creating this instance. A debug build can run without them.
+func (g *GPUInstance) ValidationEnabled() bool { return g.validationEnabled }
 
 func (g *GPUInstance) Setup(window RenderingContainer, app *GPUApplication) error {
 	defer tracing.NewRegion("GPUInstance.Create").End()

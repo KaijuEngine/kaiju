@@ -80,6 +80,10 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	}
 	if len(g.static.late) == 0 {
 		split.draw = len(drawings)
+	} else if g.geometry.depthPyramid.adaptive {
+		// A later bypass can move every late chunk into the early queue.
+		// Reserve the combined capacity during scene warmup.
+		g.static.jobs = slices.Grow(g.static.jobs, len(g.static.late))
 	}
 	scratch.descriptors.submit(vk.Device(g.LogicalDevice.Handle))
 	w := g.LogicalDevice.SwapChain.Extent.Width()
@@ -155,6 +159,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 			cmd := renderPass.activePrimaryCommand().buffer
 			vk.CmdEndRenderPass(cmd)
 			pyramid := &g.geometry.depthPyramid
+			pyramid.trackSplit(split.frame, g.static.late, &g.passes.geometry.Static)
 			split.frame.reduce(cmd, &split.depth.TextureId, &pyramid.shader.RenderId, pyramid.verify)
 			g.static.recordLate(cmd)
 			record(renderPass.beginContinuation(), true)

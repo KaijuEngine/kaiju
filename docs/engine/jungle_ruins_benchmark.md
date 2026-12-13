@@ -284,6 +284,58 @@ At rest, 663,954 visible sections plus 1,456,579 depth rejections matched the in
 
 The isolated pyramid comparison verified 837 GPU frames through the orbit. Terrain reached 296 verified frames. Both foliage poses matched direct CPU drawing with zero interior holes and zero RGB RMSE. These comparisons use the same lighting model and do not evaluate PBR fidelity against Cycles.
 
+### Phase 6 comparative benchmark
+
+Use a single integration build and a new output directory. The runner verifies the extracted assets before launching nine fresh processes sequentially. It rotates the order of off, current and adaptive across three rounds, so each mode goes first, second and last once. Only the texture cache is shared between processes. The first launch decodes textures before warmup. Loading and screenshot time are outside the frame intervals.
+
+From the repository root, after setting `KAIJU_JUNGLE` as above, run
+
+```powershell
+$env:CGO_ENABLED = "0"
+Set-Location src
+go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
+go run ./tools/jungle/cmd/junglecompare -run ../kaijuengine.com.exe -dir ../.cache/jungle-rounds
+Set-Location ..
+```
+
+The directory contains numbered JSON reports, screenshots and logs plus `summary.json`. To reanalyze existing reports from `src`, pass the numbered JSON paths as positional arguments to `go run ./tools/jungle/cmd/junglecompare -out summary.json`. Include the off control and an equal number of launches for each candidate. Avoid mixing executables or other background GPU work. The tool compares recorded settings, including the scene manifest and camera fingerprints, GPU, driver, validation state, lighting and staging counts. Each launch must have zero idle allocations and GPU samples covering at least 90% of the trimmed interval.
+
+The launch median, minimum and maximum describe the distribution of each per-run statistic. For example, `Path.GPUP95.MedianMS` is the median of the per-launch moving GPU p95s. `DeltaPercent` is 100 × (candidate / off − 1). Negative values indicate lower time. Wall measurements include CPU and presentation waits. GPU timestamps cover recorded passes. Avoid deriving presented FPS from GPU timestamps.
+
+Keep the five-pose image test separate from timing. Use `KAIJU_HIZ_CURRENT=0` for reference and `adaptive` for comparison. Run `current-depth` separately to exercise bypass and recovery [with a moving occluder](virtualized_geometry.md#current-frame-instance-occlusion).
+
+The [Godot pyramid control](../../src/tools/jungle/godot/README.md) checks an isolated cross-engine workload. It cannot be compared to full-scene timings.
+
+#### Phase 6 results
+
+On the Ryzen 9 7900X and RTX 4080 SUPER with driver 621.14, the integration build used Go 1.27, 24 logical processors, Vulkan validation, the render thread, 1280 × 720, TAA, clustered lighting, indirect lighting, incremental shadows, range culling and split instance records. Each row summarizes three launches with 180 warmup, 360 stationary and 120 moving frames per launch. All nine runs recorded zero Go heap objects and zero allocated bytes in both timed intervals.
+
+| Mode | Idle GPU ms | Idle wall ms | Moving opaque ms | Moving GPU ms | Moving GPU p95 ms | Moving wall ms | Moving wall p99 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Off | 5.202 | 9.195 | 5.433 | 5.853 | 8.356 | 11.567 | 24.975 |
+| Current | 3.771 | 9.794 | 3.645 | 4.090 | 6.841 | 11.332 | 25.380 |
+| Adaptive | 3.846 | 9.705 | 3.574 | 3.989 | 6.764 | 10.704 | 25.531 |
+
+The adaptive mode reduced moving GPU time by 31.8% and moving wall time by 7.5% against off. Idle GPU time fell by 26.1% while idle wall time rose 5.5%. Moving wall p99 increased 2.2%. One forced launch measured 6.126 ms idle GPU and 19.218 ms idle wall. It remains in the results. Distinct GPU counts ranged from 327–344 at rest and 103–104 in motion.
+
+Both enabled modes split all 1,440 measured frames per policy. Adaptive never entered cooldown on this path. Their moving GPU ranges overlap (3.912–4.447 ms forced and 3.973–4.103 ms adaptive). This experiment supports using current depth on this GPU workload. It does not demonstrate an advantage for the scheduling heuristic in dense foliage. Investigate CPU submission, render-thread waits and presentation before enabling it by default.
+
+The independent unjittered off versus adaptive test passed all five poses. Maximum per-view RGB RMSE was 0.087/255 and at most four pixels exceeded eight levels in any channel. A single channel differed by as much as 94 levels.
+
+#### Low-occlusion control and allocations
+
+An initial exposed-card test intermittently allocated 112 bytes in both modes. A paired heap profile traced this to `sync.runtime_SemacquireWaitGroup` in `Updater.concurrentUpdate`. The engine now runs a single callback inline and still dispatches multiple callbacks through the worker pool. The nine-launch series above predates that change.
+
+After the change, six fresh runs per policy measured 360 exposed frames each with zero allocated bytes or objects. The median GPU frame time across launch medians fell from 0.174 ms forced to 0.134 ms adaptive. Each adaptive launch used 11 probes and bypassed 349 splits. The covered field recovered after the next probe. Treat these as small synthetic GPU costs. They measure the benefit of avoiding the depth split on a workload with no rejection.
+
+A separate final-build check ran one full-scene launch per policy after the updater change. All 1,440 measured frames recorded zero Go allocations. Moving GPU medians were 5.822 ms off, 3.877 ms forced and 4.718 ms adaptive. Moving wall medians were 12.489, 12.563 and 13.559 ms respectively. The earlier wall-time gain did not repeat. Keep these single launches separate from the rotated series.
+
+To diagnose future allocations, set `KAIJU_HIZ_MEASURE=1` and `KAIJU_HIZ_PROFILE=1` together for a separate `current-depth` run. The profiler writes `exposed-before.pprof` and `exposed-after.pprof` to the existing `KAIJU_JUNGLE_OUTPUT` directory or the working directory. Use `go tool pprof -alloc_space -traces -base exposed-before.pprof exposed-after.pprof`. Profiling exits after the exposed interval and perturbs timing.
+
+#### Cross-engine check
+
+The Godot 4.2.2 Forward+ and Kaiju pyramid captures matched all 176,585 foreground pixels in the opening silhouette. Foreground RGB RMSE was 15.47/255 against the virtualized mesh. Godot reported two Vulkan validation errors (`VUID-vkQueueSubmit-pSignalSemaphores-00067`) with mailbox presentation both with and without a separate render thread. Exclude these timings from speedup claims. The full Jungle scene has no measured cross-engine baseline yet.
+
 ## Run the isolated benchmarks
 
 Set `KAIJU_JUNGLE` in each new shell. Skip extraction for an existing dataset. Run each timing workload separately, keep the window size fixed and record the GPU, driver, build tags and power settings alongside results. The commands below refresh the local reports.

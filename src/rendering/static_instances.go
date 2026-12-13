@@ -90,6 +90,9 @@ type StaticInstanceStats struct {
 	// Occluded counts sections passing frustum and LOD tests but hidden
 	// by the depth pyramid, from the same slot as Visible.
 	Occluded int
+	// Current-frame decisions, independent of the delayed visibility counts.
+	// A probe is also counted as a split.
+	DepthSplits, DepthBypasses, DepthProbes int
 	// Subranges counts indirect commands for large rigid meshes. The
 	// broad-phase Visible count still includes fully clipped sections.
 	Subranges, ClippedTriangles int

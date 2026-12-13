@@ -3,6 +3,7 @@
 package integration_testing
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -25,6 +26,11 @@ func init() { tests["jungle-scene"] = testJungleScene }
 
 type jungleSceneReport struct {
 	SourceSHA256, GoVersion                                                                string
+	SceneSHA256, CameraSHA256, GPUName                                                     string
+	DriverVersion                                                                          uint32
+	GOMAXPROCS                                                                             int
+	Validation, RenderThread, Ranges, SplitInstances                                       bool
+	IdleDepth, PathDepth                                                                   jungleDepth
 	Width, Height, Warmup                                                                  int
 	Source                                                                                 jungle.Totals
 	Sky                                                                                    rendering.SkyEnvironment
@@ -40,8 +46,19 @@ type jungleSceneReport struct {
 	IdleGPU, PathGPU                                                                       jungleGPUReport
 }
 
+type jungleDepth struct {
+	Splits, Bypasses, Probes uint64
+}
+
+func depthDecisions(d rendering.OcclusionTotals) jungleDepth {
+	return jungleDepth{d.DepthSplits, d.DepthBypasses, d.DepthProbes}
+}
+
 func jungleOcclusionMode() string {
-	if os.Getenv("KAIJU_HIZ_CURRENT") == "1" {
+	switch os.Getenv("KAIJU_HIZ_CURRENT") {
+	case "adaptive":
+		return "adaptive"
+	case "1":
 		return "current"
 	}
 	if os.Getenv("KAIJU_HIZ") == "1" && os.Getenv("KAIJU_HIZ_STATIC") == "1" {
@@ -56,6 +73,14 @@ func (r *jungleSceneReport) checkOcclusion() error {
 		return fmt.Errorf("opening view drew %d and occluded %d section instances, expected %d", idle.Visible, idle.Occluded, r.OpeningSectionInstances)
 	}
 	switch r.OcclusionMode {
+	case "adaptive":
+		// Bypasses can legitimately yield no rejections, and the endpoints
+		// reflect older fenced slots. Validate the whole decision window.
+		for _, d := range []jungleDepth{r.IdleDepth, r.PathDepth} {
+			if d.Splits+d.Bypasses == 0 || d.Probes > d.Splits {
+				return fmt.Errorf("missing or inconsistent adaptive decisions: %+v", d)
+			}
+		}
 	case "current":
 		if idle.Occluded <= 0 || moving.Occluded <= 0 {
 			return fmt.Errorf("expected current-frame occlusion at rest and in motion, got %d and %d rejections (TAA %t)", idle.Occluded, moving.Occluded, r.TemporalAA)
@@ -159,6 +184,17 @@ func testJungleScene(host *engine.Host) {
 	}
 	r := &jungleSceneReport{SourceSHA256: s.SourceSHA256, Source: s.Totals, GoVersion: runtime.Version(), Width: host.Window.Width(), Height: host.Window.Height(), Warmup: 180}
 	r.OcclusionMode = jungleOcclusionMode()
+	props := host.Window.GpuInstance.PhysicalDevice().Properties
+	r.GPUName, r.DriverVersion = props.DeviceName, props.DriverVersion
+	r.Validation = host.Window.GpuInstance.ValidationEnabled()
+	r.RenderThread, r.GOMAXPROCS = host.RenderThreadActive(), runtime.GOMAXPROCS(0)
+	r.Ranges = os.Getenv("KAIJU_JUNGLE_RANGES") != "0"
+	r.SplitInstances = os.Getenv("KAIJU_STATIC_SPLIT") != "0" && runtime.GOOS != "darwin" && runtime.GOOS != "ios"
+	manifest, err := os.ReadFile(filepath.Join(root, "scene.json"))
+	if err != nil {
+		panic(err)
+	}
+	r.SceneSHA256 = fmt.Sprintf("%x", sha256.Sum256(manifest))
 	output := jungleOutput(root)
 	if err := os.MkdirAll(output, 0755); err != nil {
 		panic(err)
@@ -171,6 +207,11 @@ func testJungleScene(host *engine.Host) {
 	cam := host.PrimaryCamera().(*cameras.StandardCamera)
 	c := s.Camera
 	c.Width, c.Height = r.Width, r.Height
+	camera, err := json.Marshal(c)
+	if err != nil {
+		panic(err)
+	}
+	r.CameraSHA256 = fmt.Sprintf("%x", sha256.Sum256(camera))
 	cam.SetProperties(c.VerticalFOV, c.Near, c.Far, float32(c.Width), float32(c.Height))
 	cam.SetShadowDistance(128)
 	light := rendering.NewLight(host.Window.GpuInstance.PrimaryDevice(), host.AssetDatabase(), host.MaterialCache(), rendering.LightTypeDirectional)
@@ -284,7 +325,7 @@ func testJungleScene(host *engine.Host) {
 				if err != nil {
 					panic(err)
 				}
-				if os.Getenv("KAIJU_JUNGLE_RANGES") != "0" {
+				if r.Ranges {
 					d.Static.EnableRangeCulling()
 				}
 				d.SkipShadows = !t.CastsShadow
@@ -324,6 +365,7 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 	// windows to count every published frame without serializing the benchmark.
 	syncRender := func() { host.RunOnRenderThread(func(*rendering.GPUDevice) {}) }
 	var baseline rendering.ShadowTotals
+	var depthBaseline rendering.OcclusionTotals
 	const idle = 360
 	end := idle + len(c.Path)
 	cpu := make([]time.Duration, end)
@@ -362,6 +404,7 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 		if frame == 0 {
 			syncRender()
 			baseline = view.ShadowTotals()
+			depthBaseline = view.OcclusionTotals()
 			if profile {
 				writeJungleHeap(output, "scene-before")
 			}
@@ -401,6 +444,9 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 			syncRender()
 			total := view.ShadowTotals()
 			r.IdleShadows = total.Since(baseline)
+			depth := view.OcclusionTotals()
+			r.IdleDepth = depthDecisions(depth.Since(depthBaseline))
+			depthBaseline = depth
 			baseline = total
 			r.IdleGeometry = view.GeometryStats()
 			fmt.Println("Idle", r.Idle, r.IdleGeometry)
@@ -424,6 +470,7 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 		}
 		syncRender()
 		r.PathShadows = view.ShadowTotals().Since(baseline)
+		r.PathDepth = depthDecisions(view.OcclusionTotals().Since(depthBaseline))
 		r.PathGeometry = view.GeometryStats()
 		trim := min(8, (len(c.Path)-1)/2)
 		stationary, moving := gpu[8:idle-8], gpu[idle+trim:end-trim]
@@ -437,9 +484,6 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 func finishJungleScene(output string, r *jungleSceneReport) {
 	data, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
-		panic(err)
-	}
-	if err = os.WriteFile(filepath.Join(output, "scene-report.json"), data, 0644); err != nil {
 		panic(err)
 	}
 	fmt.Println(string(data))
@@ -463,6 +507,9 @@ func finishJungleScene(output string, r *jungleSceneReport) {
 	}
 	if os.Getenv("KAIJU_JUNGLE_REQUIRE_ZERO") == "1" && r.Idle.TotalMallocs != 0 {
 		panic(fmt.Sprintf("idle frames allocated %d objects", r.Idle.TotalMallocs))
+	}
+	if err = os.WriteFile(filepath.Join(output, "scene-report.json"), data, 0644); err != nil {
+		panic(err)
 	}
 	os.Exit(0)
 }

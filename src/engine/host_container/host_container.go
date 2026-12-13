@@ -31,8 +31,8 @@ type Container struct {
 }
 
 // RunFunction queues f for a gameplay update. Register a single callback
-// only while there is work to do. An idle registration would force a lone
-// gameplay update through the worker pool every frame.
+// only while there is work to do. An idle registration could turn a lone
+// gameplay update into a parallel batch every frame.
 func (c *Container) RunFunction(f func()) {
 	c.runMutex.Lock()
 	defer c.runMutex.Unlock()

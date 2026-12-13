@@ -478,6 +478,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 			v.mutex.Lock()
 			v.geometry.stats = scratch.geometry
 			v.geometry.shadows.add(&scratch.geometry)
+			v.geometry.occlusion.add(&scratch.geometry.Static)
 			v.mutex.Unlock()
 		}
 		if len(drawnPasses) == 0 {
