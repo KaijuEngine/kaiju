@@ -1006,6 +1006,7 @@ go build -tags="debug,editor,filedrop" -o ../ ./
 ### Build Tags
 
 - `debug`: Include debug information
+- `tracefine`: With `debug`, also record per-element trace regions (`tracing.NewFineRegion`), such as each UI element's update. Leave it off for normal profiling so traces stay readable with many elements.
 - `editor`: Build with editor support
 - Platform-specific: `.windows.go`, `.darwin.go`, `.linux.go`, `.android.go`
 

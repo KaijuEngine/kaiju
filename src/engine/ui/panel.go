@@ -7,9 +7,9 @@
 package ui
 
 import (
+	"cmp"
 	"log/slog"
 	"slices"
-	"sort"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
@@ -423,7 +423,7 @@ func (p *Panel) FitContent() {
 func (p *Panel) onScroll() {
 	defer tracing.NewRegion("Panel.onScroll").End()
 	pd := p.PanelData()
-	host := p.man.Value().Host
+	host := p.Base().Host()
 	mouse := &host.Window.Mouse
 	delta := mouse.Scroll()
 	scroll := pd.scroll
@@ -458,7 +458,7 @@ func (p *Panel) onScroll() {
 }
 
 func (p *Panel) update(deltaTime float64) {
-	defer tracing.NewRegion("Panel.update").End()
+	defer tracing.NewFineRegion("Panel.update").End()
 	base := p.Base()
 	if !base.IsActive() {
 		return
@@ -489,33 +489,6 @@ func (p *Panel) update(deltaTime float64) {
 	}
 }
 
-type rowBuilder struct {
-	elements        []*UI
-	maxMarginTop    float32
-	maxMarginBottom float32
-	x               float32
-	height          float32
-}
-
-func (rb *rowBuilder) addElement(areaWidth float32, e *UI) bool {
-	eSize := e.Layout().PixelSize()
-	h := eSize.Height()
-	w := eSize.Width() + e.layout.margin.Horizontal()
-	if len(rb.elements) > 0 && rb.x+w > areaWidth {
-		return false
-	}
-	rb.elements = append(rb.elements, e)
-	rb.maxMarginTop = max(rb.maxMarginTop, e.Layout().margin.Y())
-	rb.maxMarginBottom = max(rb.maxMarginBottom, e.Layout().margin.W())
-	rb.x += w
-	rb.height = max(rb.height, h)
-	return true
-}
-
-func (rb rowBuilder) Width() float32 {
-	return rb.x
-}
-
 type gridLayoutItem struct {
 	ui      *UI
 	row     int
@@ -524,24 +497,74 @@ type gridLayoutItem struct {
 	colSpan int
 }
 
-func (rb rowBuilder) Height() float32 {
-	return rb.height + rb.maxMarginTop + rb.maxMarginBottom
+// flowRow is one row of the native (non-HTML) flow layout. A row only
+// remembers which children it spans, so laying out never allocates: when the
+// row closes, place walks that span of children again.
+type flowRow struct {
+	first, end      int // span of the parent's children, [first, end)
+	count           int // in-flow children in the span
+	maxMarginTop    float32
+	maxMarginBottom float32
+	x               float32
+	height          float32
 }
 
-func (rb rowBuilder) setElements(offsetX, offsetY float32) {
-	defer tracing.NewRegion("Panel.Init").End()
-	for _, e := range rb.elements {
+// legacyFlowChild returns the UI that the native flow layout places for kid,
+// or nil when kid is inactive, has no UI, or is positioned out of flow.
+func legacyFlowChild(kid *engine.Entity) *UI {
+	if !kid.IsActive() || kid.IsDestroyed() {
+		return nil
+	}
+	kui := FirstOnEntity(kid)
+	if kui == nil {
+		slog.Error("No UI component on entity")
+		return nil
+	}
+	switch kui.Layout().Positioning() {
+	case PositioningRelative, PositioningStatic:
+		return kui
+	}
+	return nil
+}
+
+// add appends the child at index to the row, or reports false when it does
+// not fit in areaWidth. A row always accepts its first child.
+func (r *flowRow) add(areaWidth float32, index int, e *UI) bool {
+	eSize := e.Layout().PixelSize()
+	w := eSize.Width() + e.layout.margin.Horizontal()
+	if r.count > 0 && r.x+w > areaWidth {
+		return false
+	}
+	if r.count == 0 {
+		r.first = index
+	}
+	r.end = index + 1
+	r.count++
+	r.maxMarginTop = max(r.maxMarginTop, e.layout.margin.Y())
+	r.maxMarginBottom = max(r.maxMarginBottom, e.layout.margin.W())
+	r.x += w
+	r.height = max(r.height, eSize.Height())
+	return true
+}
+
+func (r *flowRow) Height() float32 {
+	return r.height + r.maxMarginTop + r.maxMarginBottom
+}
+
+// place sets the row layout offset of each in-flow child in the row.
+func (r *flowRow) place(children []*engine.Entity, offsetX, offsetY float32) {
+	for _, kid := range children[r.first:r.end] {
+		e := legacyFlowChild(kid)
+		if e == nil {
+			continue
+		}
 		layout := e.Layout()
-		x, y := offsetX, offsetY
-		switch e.Layout().Positioning() {
-		case PositioningAbsolute:
-			fallthrough
-		case PositioningRelative:
+		x := offsetX
+		if layout.Positioning() == PositioningRelative {
 			x += layout.InnerOffset().Left()
 		}
 		x += layout.margin.X()
-		y += rb.maxMarginTop
-		layout.SetRowLayoutOffset(matrix.Vec2{x, y})
+		layout.SetRowLayoutOffset(matrix.Vec2{x, offsetY + r.maxMarginTop})
 		offsetX += layout.PixelSize().Width() + layout.margin.X() + layout.margin.Z()
 	}
 }
@@ -573,7 +596,7 @@ func (p *Panel) updateShaderVisibility() {
 }
 
 func (p *Panel) boundsChildren(bounds *matrix.Vec2) {
-	// defer tracing.NewRegion("Panel.boundsChildren").End()
+	// defer tracing.NewFineRegion("Panel.boundsChildren").End()
 	for _, kid := range p.entity.Children {
 		kui := FirstOnEntity(kid)
 		if kui.Layout().Positioning() == PositioningAbsolute {
@@ -620,8 +643,41 @@ func (pd *panelData) resolveScroll() {
 	}
 }
 
+// layoutFlowRows places in-flow children left to right, wrapping into rows
+// that fit areaWidth. It returns the content height (in maxSize.Y) and the
+// widest row.
+func (p *Panel) layoutFlowRows(offsetStart matrix.Vec2, areaWidth float32) (maxSize matrix.Vec2, maxRowsX float32) {
+	x := offsetStart.X() + p.layout.padding.Left() + p.layout.border.Left()
+	top := p.layout.padding.Top() + p.layout.border.Top()
+	y := offsetStart.Y() + top
+	maxSize[matrix.Vy] = top
+	children := p.entity.Children
+	var row flowRow
+	closeRow := func() {
+		row.place(children, x, y)
+		y += row.Height()
+		maxSize[matrix.Vy] += row.Height()
+		maxRowsX = max(maxRowsX, row.x)
+		row = flowRow{}
+	}
+	for i, kid := range children {
+		kui := legacyFlowChild(kid)
+		if kui == nil {
+			continue
+		}
+		if !row.add(areaWidth, i, kui) {
+			closeRow()
+			row.add(areaWidth, i, kui)
+		}
+	}
+	if row.count > 0 {
+		closeRow()
+	}
+	return maxSize, maxRowsX
+}
+
 func (p *Panel) panelPostLayoutUpdate() {
-	defer tracing.NewRegion("Panel.panelPostLayoutUpdate").End()
+	defer tracing.NewFineRegion("Panel.panelPostLayoutUpdate").End()
 	if !p.Base().IsActive() {
 		return
 	}
@@ -659,44 +715,7 @@ func (p *Panel) panelPostLayoutUpdate() {
 		maxSize = p.layoutHTMLChildren(offsetStart)
 		maxRowsX = maxSize.X()
 	} else {
-		rows := make([]rowBuilder, 0)
-		areaWidth := ps.X()
-		for _, kid := range p.entity.Children {
-			if !kid.IsActive() || kid.IsDestroyed() {
-				continue
-			}
-			kui := FirstOnEntity(kid)
-			if kui == nil {
-				slog.Error("No UI component on entity")
-				continue
-			}
-			kLayout := kui.Layout()
-			switch kLayout.Positioning() {
-			case PositioningAbsolute:
-			case PositioningRelative:
-				fallthrough
-			case PositioningStatic:
-				if len(rows) == 0 || !rows[len(rows)-1].addElement(areaWidth, kui) {
-					rows = append(rows, rowBuilder{})
-					rows[len(rows)-1].addElement(areaWidth, kui)
-				}
-			case PositioningFixed:
-			case PositioningSticky:
-			}
-		}
-		nextPos := offsetStart
-		nextPos[matrix.Vx] += p.layout.padding.Left() + p.layout.border.Left()
-		addY := p.layout.padding.Top() + p.layout.border.Top()
-		nextPos[matrix.Vy] += addY
-		maxSize[matrix.Vy] += addY
-		maxRowsX = matrix.Float(0)
-		for i := range rows {
-			rows[i].setElements(nextPos[matrix.Vx], nextPos[matrix.Vy])
-			addY = rows[i].height + rows[i].maxMarginTop + rows[i].maxMarginBottom
-			maxRowsX = max(maxRowsX, rows[i].x)
-			nextPos[matrix.Vy] += addY
-			maxSize[matrix.Vy] += addY
-		}
+		maxSize, maxRowsX = p.layoutFlowRows(offsetStart, ps.X())
 	}
 	bounds := matrix.Vec2{maxSize.X(), maxSize.Y()}
 	if p.FittingContent() {
@@ -1014,7 +1033,7 @@ func (p *Panel) ResetScroll() {
 
 func (p *Panel) ensureBGExists(tex *rendering.Texture) {
 	pd := p.PanelData()
-	host := p.man.Value().Host
+	host := p.Base().Host()
 	if !host.HasRenderer() {
 		return
 	}
@@ -1111,7 +1130,7 @@ func (p *Panel) SetBackground(tex *rendering.Texture) {
 		p.textureSize = matrix.NewVec2(float32(tex.Width), float32(tex.Height))
 		p.shaderData.resetSize2D(p.Base())
 		pd.drawing.Material = pd.drawing.Material.SelectRoot().CreateInstance(t)
-		host := p.man.Value().Host
+		host := p.Base().Host()
 		host.Drawings.AddDrawing(pd.drawing)
 		if pd.transparentDrawing.Material != nil {
 			pd.transparentDrawing.Material = pd.transparentDrawing.Material.SelectRoot().CreateInstance(t)
@@ -1431,6 +1450,25 @@ type flexLayoutLine struct {
 	cross float32
 }
 
+// flexScratch is the reusable working memory for laying out one flex
+// container. Containers lay out on several workers at once, so each layout
+// borrows its own and returns it when the container is done.
+type flexScratch struct {
+	items   []flexLayoutItem  // item storage
+	ordered []*flexLayoutItem // items in layout order; lines are runs of it
+	lines   []flexLayoutLine
+}
+
+var flexScratches scratchList[flexScratch]
+
+func (s *flexScratch) release() {
+	clear(s.items)
+	clear(s.ordered)
+	clear(s.lines)
+	s.items, s.ordered, s.lines = s.items[:0], s.ordered[:0], s.lines[:0]
+	flexScratches.put(s)
+}
+
 func flexItemSize(kui *UI) matrix.Vec2 {
 	if kui.elmType == ElementTypeLabel {
 		size := kui.ToLabel().Measure()
@@ -1538,8 +1576,11 @@ func clampFlexItemSize(kui *UI, row bool, size float32) float32 {
 	return size
 }
 
-func (p *Panel) collectFlexItems(pd *panelData, row bool, containerMain float32) []*flexLayoutItem {
-	items := make([]*flexLayoutItem, 0, len(p.entity.Children))
+// collectFlexItems measures the in-flow children into s and returns them in
+// layout order. The result points into s and is valid until s is released.
+func (p *Panel) collectFlexItems(s *flexScratch, pd *panelData, row bool, containerMain float32) []*flexLayoutItem {
+	items := s.items[:0]
+	explicitOrder := false
 	for _, kid := range p.entity.Children {
 		if !kid.IsActive() || kid.IsDestroyed() {
 			continue
@@ -1586,7 +1627,7 @@ func (p *Panel) collectFlexItems(pd *panelData, row bool, containerMain float32)
 			baseMain = max(baseMain, edges)
 		}
 		baseMain = clampFlexItemSize(kui, row, baseMain)
-		item := &flexLayoutItem{
+		item := flexLayoutItem{
 			ui:        kui,
 			order:     kLayout.FlexOrder(),
 			baseMain:  baseMain,
@@ -1597,45 +1638,56 @@ func (p *Panel) collectFlexItems(pd *panelData, row bool, containerMain float32)
 		if pd.cssDisplay != CSSDisplayLegacy && !kui.IsType(ElementTypeLabel) {
 			item.auto = kui.ToPanel().PanelData().cssMarginAuto
 		}
+		explicitOrder = explicitOrder || item.order != 0
 		items = append(items, item)
 	}
-	sort.SliceStable(items, func(i, j int) bool {
-		return items[i].order < items[j].order
-	})
-	if pd.cssDisplay == CSSDisplayLegacy && (pd.flexDirection == FlexDirectionRowReverse || pd.flexDirection == FlexDirectionColumnReverse) {
-		slices.Reverse(items)
-	}
-	return items
-}
-
-func appendFlexLine(lines *[]flexLayoutLine, line flexLayoutLine) {
-	if len(line.items) > 0 {
-		*lines = append(*lines, line)
-	}
-}
-
-func buildFlexLines(items []*flexLayoutItem, row, wrap bool, containerMain, gapMain float32) []flexLayoutLine {
-	lines := make([]flexLayoutLine, 0, 1)
-	line := flexLayoutLine{}
+	s.items = items
+	// Take pointers only once items has stopped growing.
+	ordered := s.ordered[:0]
 	for i := range items {
-		item := items[i]
+		ordered = append(ordered, &items[i])
+	}
+	s.ordered = ordered
+	if explicitOrder {
+		slices.SortStableFunc(ordered, func(a, b *flexLayoutItem) int {
+			return cmp.Compare(a.order, b.order)
+		})
+	}
+	if pd.cssDisplay == CSSDisplayLegacy && (pd.flexDirection == FlexDirectionRowReverse || pd.flexDirection == FlexDirectionColumnReverse) {
+		slices.Reverse(ordered)
+	}
+	return ordered
+}
+
+// buildFlexLines splits items into flex lines, stored in s. Each line's items
+// are a run of the items slice, capped so appending to one line can never
+// overwrite the next.
+func buildFlexLines(s *flexScratch, items []*flexLayoutItem, row, wrap bool, containerMain, gapMain float32) []flexLayoutLine {
+	lines := s.lines[:0]
+	line := flexLayoutLine{}
+	start := 0
+	for i, item := range items {
 		outerMain := item.baseMain + flexMainMargin(item.margin, row)
 		if !wrap {
 			outerMain = item.baseMain
 		}
-		if len(line.items) > 0 {
+		if i > start {
 			outerMain += gapMain
 		}
-		if wrap && len(line.items) > 0 && line.main+outerMain > containerMain {
-			appendFlexLine(&lines, line)
-			line = flexLayoutLine{}
+		if wrap && i > start && line.main+outerMain > containerMain {
+			line.items = items[start:i:i]
+			lines = append(lines, line)
+			line, start = flexLayoutLine{}, i
 			outerMain = item.baseMain + flexMainMargin(item.margin, row)
 		}
-		line.items = append(line.items, item)
 		line.main += outerMain
 		line.cross = max(line.cross, item.cross)
 	}
-	appendFlexLine(&lines, line)
+	if start < len(items) {
+		line.items = items[start:len(items):len(items)]
+		lines = append(lines, line)
+	}
+	s.lines = lines
 	return lines
 }
 
@@ -1785,7 +1837,7 @@ func flexItemCrossOffset(lineCross, itemCross float32, margin matrix.Vec4, row b
 }
 
 func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps matrix.Vec2) (matrix.Vec2, float32) {
-	defer tracing.NewRegion("Panel.layoutFlexChildren").End()
+	defer tracing.NewFineRegion("Panel.layoutFlexChildren").End()
 	row := pd.flexDirection == FlexDirectionRow || pd.flexDirection == FlexDirectionRowReverse
 	reverse := pd.cssDisplay != CSSDisplayLegacy && (pd.flexDirection == FlexDirectionRowReverse || pd.flexDirection == FlexDirectionColumnReverse)
 	innerLeft := p.layout.padding.Left() + p.layout.border.Left()
@@ -1816,7 +1868,9 @@ func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 	if gapCross < 0 {
 		gapCross = 0
 	}
-	items := p.collectFlexItems(pd, row, containerMain)
+	scratch := flexScratches.get()
+	defer scratch.release()
+	items := p.collectFlexItems(scratch, pd, row, containerMain)
 	if len(items) == 0 {
 		return matrix.NewVec2(innerLeft+p.layout.padding.Right()+p.layout.border.Right(),
 			innerTop+p.layout.padding.Bottom()+p.layout.border.Bottom()), 0
@@ -1832,7 +1886,7 @@ func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 			containerMain += item.baseMain + flexMainMargin(item.margin, row)
 		}
 	}
-	lines := buildFlexLines(items, row, wrap, containerMain, gapMain)
+	lines := buildFlexLines(scratch, items, row, wrap, containerMain, gapMain)
 	var preferredHeight float32
 	for i := range lines {
 		baseMain := p.distributeFlexLine(&lines[i], row, containerMain, gapMain)
@@ -2498,7 +2552,7 @@ func (p *Panel) SetOutline(width, offset float32, color matrix.Color) {
 func (p *Panel) SetUseBlending(useBlending bool) {
 	p.recreateDrawing()
 	pd := p.PanelData()
-	host := p.man.Value().Host
+	host := p.Base().Host()
 	host.Drawings.AddDrawing(pd.drawing)
 	if useBlending {
 		pd.transparentDrawing = pd.drawing
@@ -2532,7 +2586,7 @@ func (p *Panel) setColorInternal(bgColor matrix.Color) {
 	if p.shaderData.FgColor.Equals(bgColor) {
 		return
 	}
-	host := p.man.Value().Host
+	host := p.Base().Host()
 	hasBlending := p.shaderData.FgColor.A() < 1.0
 	shouldBlend := bgColor.A() < 1.0
 	if pd := p.PanelData(); pd.drawing.IsValid() && hasBlending != shouldBlend {

@@ -44,7 +44,6 @@ type paintState struct {
 	opacity                       float32
 	filter                        opacityFilter
 
-	children                          []cssPaintEntry
 	zIndex                            int
 	hasZIndex                         bool
 	listStyle                         string
@@ -63,7 +62,7 @@ type paintSlot struct {
 type paintStore struct {
 	rotated atomic.Int32
 	rasters paint.EffectCache
-	mu      sync.Mutex
+	mu      sync.RWMutex // reads (get) are concurrent during hover checks
 	slots   []paintSlot
 	free    []uint32
 }
@@ -105,12 +104,12 @@ func (s *paintStore) release(h PaintHandle) {
 	s.free = append(s.free, i)
 }
 func (s *paintStore) get(h PaintHandle) *paintState {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if h == 0 {
 		return nil
 	}
 	i := uint32(h) - 1
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if int(i) >= len(s.slots) || s.slots[i].generation != uint32(uint64(h)>>32) {
 		return nil
 	}

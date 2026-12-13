@@ -315,7 +315,7 @@ func (textarea *TextArea) applyHeightMode() {
 // font, used as the fixed row height in no-wrap mode (and for the gutter).
 func (textarea *TextArea) singleLineHeight() float32 {
 	data := textarea.Data()
-	host := textarea.man.Value().Host
+	host := textarea.Base().Host()
 	sz := host.FontCache().MeasureStringWithinWithLetterSpacing(
 		data.fontFace, "Xg", data.effectiveFontSize(), 0, data.lineHeight, data.letterSpacing)
 	if sz.Y() > 0 {
@@ -330,7 +330,7 @@ func (textarea *TextArea) measureLineHeight(index int) float32 {
 	if !data.wrap {
 		return lh
 	}
-	host := textarea.man.Value().Host
+	host := textarea.Base().Host()
 	text := data.doc.line(index)
 	if text == "" {
 		return lh
@@ -354,7 +354,7 @@ func (textarea *TextArea) lineRects(line int) []matrix.Vec4 {
 	if d.wrap {
 		maxW = textarea.textContentWidth()
 	}
-	return textarea.man.Value().Host.FontCache().StringRectsWithinWithLetterSpacing(
+	return textarea.Base().Host().FontCache().StringRectsWithinWithLetterSpacing(
 		d.fontFace, d.doc.line(line), d.effectiveFontSize(), maxW, d.lineHeight, d.letterSpacing)
 }
 
@@ -657,7 +657,7 @@ func (textarea *TextArea) ensureSelectionPanelIndex(index int) *Panel {
 	if len(data.selectionPanels) > index {
 		return data.selectionPanels[index]
 	}
-	tex := controlTexture(textarea.man.Value().Host, assets.TextureSquare)
+	tex := controlTexture(textarea.Base().Host(), assets.TextureSquare)
 	panel := textarea.man.Value().Add().ToPanel()
 	panel.Init(tex, ElementTypePanel)
 	panel.DontFitContent()
@@ -723,7 +723,7 @@ func (textarea *TextArea) notifyScrollIfChanged() {
 }
 
 func (textarea *TextArea) update(deltaTime float64) {
-	defer tracing.NewRegion("TextArea.update").End()
+	defer tracing.NewFineRegion("TextArea.update").End()
 	textarea.Base().ToPanel().update(deltaTime)
 	data := textarea.Data()
 	if data.resizing {
@@ -947,7 +947,7 @@ func (textarea *TextArea) ensureCursorVisible() {
 // scroll term is needed.
 func (textarea *TextArea) pointerPosWithin() textPos {
 	data := textarea.Data()
-	host := textarea.man.Value().Host
+	host := textarea.Base().Host()
 	cur := textarea.Base().cursorPos(&host.Window.Cursor)
 	content := data.list.Content()
 	cwp := content.entity.Transform.WorldPosition()
@@ -1209,11 +1209,11 @@ func (textarea *TextArea) onEnter() {
 	if textarea.IsDisabled() {
 		return
 	}
-	textarea.man.Value().Host.Window.CursorIbeam()
+	textarea.Base().Host().Window.CursorIbeam()
 }
 
 func (textarea *TextArea) onExit() {
-	textarea.man.Value().Host.Window.CursorStandard()
+	textarea.Base().Host().Window.CursorStandard()
 }
 
 func (textarea *TextArea) onDown() {
@@ -1364,7 +1364,7 @@ func (textarea *TextArea) pasteFromClipboard() {
 	if textarea.IsReadOnly() {
 		return
 	}
-	textarea.InsertText(textarea.man.Value().Host.Window.ClipboardContents())
+	textarea.InsertText(textarea.Base().Host().Window.ClipboardContents())
 }
 
 // --- validation / disabled / readonly ---------------------------------------
@@ -1636,7 +1636,7 @@ func (textarea *TextArea) keyPressed(keyId int, keyState hid.KeyState) {
 	if textarea.IsDisabled() {
 		return
 	}
-	host := textarea.man.Value().Host
+	host := textarea.Base().Host()
 	data := textarea.Data()
 	if !textarea.entity.IsActive() || !data.isActive {
 		return

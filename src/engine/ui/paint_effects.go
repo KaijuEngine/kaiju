@@ -61,7 +61,7 @@ func (p *Panel) queueShadow(man *Manager, inset bool) {
 			return
 		}
 		e.bounds = raster.Bounds()
-		if err := e.upload(p.man.Value().Host, raster); err != nil {
+		if err := e.upload(p.Base().Host(), raster); err != nil {
 			e.failed = true
 			slog.Error("CSS effect upload failed", "error", err)
 			return
@@ -86,7 +86,7 @@ func (p *Panel) queueBorderImage(man *Manager) {
 			return
 		}
 		e.bounds = raster.Bounds()
-		if err = e.upload(p.man.Value().Host, raster); err != nil {
+		if err = e.upload(p.Base().Host(), raster); err != nil {
 			e.failed = true
 			slog.Error("CSS border image upload failed", "error", err)
 			return

@@ -307,7 +307,7 @@ func (input *Input) charX(index int) float32 {
 	if len(tmp) == 0 {
 		strWidth = 0
 	} else {
-		host := input.man.Value().Host
+		host := input.Base().Host()
 		strWidth = host.FontCache().MeasureString(data.label.LabelData().fontFace, tmp, data.label.LabelData().fontSize)
 	}
 	return left + strWidth
@@ -479,7 +479,7 @@ func (input *Input) pointerPosWithin() int {
 	if len(data.text) == 0 {
 		return 0
 	} else {
-		host := input.man.Value().Host
+		host := input.Base().Host()
 		pos := (*UI)(input).cursorPos(&host.Window.Cursor)
 		pos[matrix.Vx] -= data.labelShift
 		wp := input.entity.Transform.WorldPosition()
@@ -504,7 +504,7 @@ func (input *Input) pointerPosWithin() int {
 //#endif
 
 func (input *Input) update(deltaTime float64) {
-	defer tracing.NewRegion("Input.update").End()
+	defer tracing.NewFineRegion("Input.update").End()
 	input.Base().ToPanel().update(deltaTime)
 	data := input.InputData()
 	if data.isActive {
@@ -564,11 +564,11 @@ func (input *Input) onEnter() {
 	if input.IsDisabled() {
 		return
 	}
-	input.man.Value().Host.Window.CursorIbeam()
+	input.Base().Host().Window.CursorIbeam()
 }
 
 func (input *Input) onExit() {
-	input.man.Value().Host.Window.CursorStandard()
+	input.Base().Host().Window.CursorStandard()
 }
 
 func (input *Input) onDown() {
@@ -624,7 +624,7 @@ func (input *Input) detectDoubleClick() bool {
 
 func (input *Input) onMiss() {
 	input.RemoveFocus()
-	input.man.Value().Host.Window.CursorStandard()
+	input.Base().Host().Window.CursorStandard()
 }
 
 func (input *Input) deactivated() {
@@ -1145,6 +1145,6 @@ func (input *Input) internalCutToClipboard() {
 }
 
 func (input *Input) internalPasteFromClipboard() {
-	text := input.man.Value().Host.Window.ClipboardContents()
+	text := input.Base().Host().Window.ClipboardContents()
 	input.InsertText(text)
 }

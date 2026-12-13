@@ -346,7 +346,7 @@ func scrollNeedsLayout(tree []*UI, scrollers []*Panel) bool {
 
 // A scroll-only clean reuses the settled line breaks and row sizes. Move
 // direct flow children once and let their transforms carry descendants.
-func (p *Panel) scrollHTMLChildren(paintTargets map[*UI]struct{}) {
+func (p *Panel) scrollHTMLChildren() {
 	p.flags &^= uiBitsScrollPending
 	pd := p.PanelData()
 	pd.resolveScroll()
@@ -374,13 +374,15 @@ func (p *Panel) scrollHTMLChildren(paintTargets map[*UI]struct{}) {
 			u.layout.rowLayoutOffset.AddAssign(delta)
 		}
 		layoutFloating(&u.layout)
-		u.refreshScrolledSubtree(paintTargets, fractional)
+		u.refreshScrolledSubtree(fractional)
 	}
 }
 
-func (u *UI) refreshScrolledSubtree(paintTargets map[*UI]struct{}, fractional bool) {
+// refreshScrolledSubtree regenerates scissors below a scrolled panel and marks
+// each element as a paint target for the Clean pass in progress.
+func (u *UI) refreshScrolledSubtree(fractional bool) {
 	u.GenerateScissor()
-	paintTargets[u] = struct{}{}
+	u.flags |= uiBitsPaintTarget
 	if u.IsType(ElementTypeLabel) {
 		// Whole-pixel translation preserves the glyph grid.
 		if fractional {
@@ -391,13 +393,25 @@ func (u *UI) refreshScrolledSubtree(paintTargets map[*UI]struct{}, fractional bo
 	u.ToPanel().PanelData().flags.setWasDirtied()
 	for _, child := range u.entity.Children {
 		if c := FirstOnEntity(child); c != nil && c.IsActive() {
-			c.refreshScrolledSubtree(paintTargets, fractional)
+			c.refreshScrolledSubtree(fractional)
 		}
 	}
 }
 
-// HTML flow is opt-in cold panel state; native pooled UI keeps rowBuilder.
+// htmlLines lends layoutHTMLChildren a buffer for the inline boxes of the
+// current line. HTML blocks lay out on several workers at once, so each call
+// borrows its own.
+var htmlLines scratchList[[]*UI]
+
+// HTML flow is opt-in cold panel state; native pooled UI keeps flowRow.
 func (p *Panel) layoutHTMLChildren(offset matrix.Vec2) matrix.Vec2 {
+	lineBuf := htmlLines.get()
+	line := (*lineBuf)[:0]
+	defer func() {
+		clear(line[:cap(line)])
+		*lineBuf = line[:0]
+		htmlLines.put(lineBuf)
+	}()
 	left := offset.X() + p.layout.padding.Left() + p.layout.border.Left()
 	y := offset.Y() + p.layout.padding.Top() + p.layout.border.Top()
 	area := p.htmlAvailableWidth()
@@ -408,7 +422,6 @@ func (p *Panel) layoutHTMLChildren(offset matrix.Vec2) matrix.Vec2 {
 	}
 	hasFlow := false
 	maxWidth := float32(0)
-	var line []*UI
 	var pendingSpace *UI
 	previousBlock := false
 	previousBottom := float32(0)

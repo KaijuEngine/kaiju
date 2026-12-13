@@ -55,7 +55,13 @@ type nativePaint struct {
 	panelMaterial, glyphMaterial *rendering.Material
 	white                        *rendering.Texture
 	checkMasks                   *rendering.Texture
+	// paintStack holds the ordered child entries of every queuePaintTree
+	// call in progress. Each call works on its own range at the end, and
+	// nested calls push past it, so one buffer serves the whole paint walk.
+	paintStack []cssPaintEntry
 }
+
+func comparePaintPhase(a, b cssPaintEntry) int { return cmp.Compare(a.phase, b.phase) }
 
 func (man *Manager) clearPaint() {
 	for _, p := range man.native.primitives {
@@ -171,22 +177,20 @@ func (u *UI) queuePaintTree(man *Manager, depth int) {
 		}
 	}
 	u.queuePaintBox(man)
-	var entries []cssPaintEntry
-	if s != nil {
-		entries = s.children[:0]
-	}
-	entries = u.collectCSSPaint(entries, 0)
-	if s != nil {
-		s.children = entries
-	}
-	slices.SortStableFunc(entries, func(a, b cssPaintEntry) int { return cmp.Compare(a.phase, b.phase) })
-	for _, e := range entries {
-		if e.context {
+	start := len(n.paintStack)
+	n.paintStack = u.collectCSSPaint(n.paintStack, 0)
+	end := len(n.paintStack)
+	slices.SortStableFunc(n.paintStack[start:end], comparePaintPhase)
+	for i := start; i < end; i++ {
+		// Index the stack each time: nested calls may grow (move) it.
+		if e := n.paintStack[i]; e.context {
 			e.ui.queuePaintTree(man, depth+1)
 		} else {
 			e.ui.queuePaintBox(man)
 		}
 	}
+	clear(n.paintStack[start:])
+	n.paintStack = n.paintStack[:start]
 	if layer != nil {
 		n.view = previous
 		if tex, err := layer.target.Texture(rendering.RenderTargetOutputColor); err == nil {

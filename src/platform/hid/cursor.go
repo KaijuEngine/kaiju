@@ -30,7 +30,7 @@ func NewCursor(mouse *Mouse, touch *Touch, stylus *Stylus) Cursor {
 }
 
 func (c *Cursor) Moved() bool {
-	return c.mouse.Moved() || c.touch.Moved() || c.stylus.Moved() || matrix.Vec2Approx(c.lastPos, c.pos)
+	return c.mouse.Moved() || c.touch.Moved() || c.stylus.Moved() || !matrix.Vec2Approx(c.lastPos, c.pos)
 }
 
 func (c *Cursor) Pressed() bool {

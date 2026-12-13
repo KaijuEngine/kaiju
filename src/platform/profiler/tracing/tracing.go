@@ -23,6 +23,10 @@ func NewRegion(name string) TraceRegion {
 	return TraceRegion{r: trace.StartRegion(ctx, name)}
 }
 
+// End closes the region. A zero TraceRegion, such as a disabled fine region,
+// does nothing.
 func (t TraceRegion) End() {
-	t.r.End()
+	if t.r != nil {
+		t.r.End()
+	}
 }

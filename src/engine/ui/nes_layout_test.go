@@ -49,7 +49,7 @@ func TestCSSGridAnonymousWhitespaceAndImplicitColumn(t *testing.T) {
 		t.Fatalf("second grid item offset = %v, want [60 0]", got)
 	}
 	grid.SetFlex()
-	if items := grid.collectFlexItems(grid.PanelData(), true, 120); len(items) != 2 {
+	if items := grid.collectFlexItems(&flexScratch{}, grid.PanelData(), true, 120); len(items) != 2 {
 		t.Fatalf("flex container has %d items, want 2", len(items))
 	}
 }

@@ -142,6 +142,9 @@ const (
 	uiBitsCSSVisibilityHidden
 	uiBitsDisclosureHidden
 	uiBitsDocumentHidden
+	// uiBitsPaintTarget marks an element that a scroll-only Clean must
+	// re-render. Clean sets and clears it within one pass.
+	uiBitsPaintTarget
 )
 
 type UIElementData interface {
@@ -149,7 +152,11 @@ type UIElementData interface {
 }
 
 type UI struct {
-	man              weak.Pointer[Manager]
+	man weak.Pointer[Manager]
+	// host is cached from the manager when the element is created. The manager
+	// pointer stays weak so a dropped Manager can still be cleaned up, but the
+	// host outlives every manager, so hot paths can read it directly.
+	host             *engine.Host
 	entity           engine.Entity
 	elmData          UIElementData
 	events           [EventTypeEnd]events.Event
@@ -158,14 +165,15 @@ type UI struct {
 	layout           Layout
 	dragStartPos     matrix.Vec3
 	downPos          matrix.Vec2
-	elmType          ElementType
-	dirtyType        DirtyType
-	shaderData       *ShaderData
-	textureSize      matrix.Vec2
-	lastClick        float64
-	poolId           pooling.PoolGroupId
-	id               pooling.PoolIndex
-	flags            uiBits
+	// The small fields are grouped here so they pack without padding.
+	elmType     ElementType
+	id          pooling.PoolIndex
+	flags       uiBits
+	dirtyType   DirtyType
+	shaderData  *ShaderData
+	textureSize matrix.Vec2
+	lastClick   float64
+	poolId      pooling.PoolGroupId
 }
 
 func (b uiBits) hovering() bool    { return b&uiBitsHovering != 0 }
@@ -239,22 +247,12 @@ func (ui *UI) init(textureSize matrix.Vec2) {
 		}
 	})
 	ui.shaderData.Scissor = matrix.Vec4{-matrix.FloatMax, -matrix.FloatMax, matrix.FloatMax, matrix.FloatMax}
+	ui.entity.SetOwner(ui)
 	ui.entity.AddNamedData(EntityDataName, ui)
 	ui.textureSize = textureSize
 	ui.layout.initialize(ui)
-	host := ui.man.Value().Host
-	rzId := host.Window.OnResize.Add(func() {
-		ui.SetDirty(DirtyTypeResize)
-		if ui.Type() == ElementTypeInput {
-			// Labels that make up the input box don't always re-render with
-			// minor events, this is a full window resize so it needs to happen.
-			ui.ToInput().forceLabelAndPlaceholderRerender()
-		} else if ui.Type() == ElementTypeTextArea {
-			ui.ToTextArea().forceLabelAndPlaceholderRerender()
-		}
-	})
+	// Window resizes are handled once per manager (Manager.onWindowResize).
 	ui.entity.OnDestroy.Add(func() {
-		host.Window.OnResize.Remove(rzId)
 		ui.shaderData.Destroy()
 		ui.events[EventTypeDestroy].Execute()
 		ui.elmData = nil
@@ -281,8 +279,11 @@ func (ui *UI) IsType(elmType ElementType) bool { return ui.elmType == elmType }
 func (ui *UI) Type() ElementType               { return ui.elmType }
 
 func (ui *UI) Host() *engine.Host {
-	if ui.man.Value() != nil {
-		return ui.man.Value().Host
+	if ui.host != nil {
+		return ui.host
+	}
+	if man := ui.man.Value(); man != nil {
+		return man.Host
 	}
 	return nil
 }
@@ -352,7 +353,7 @@ func (ui *UI) disabledBlocksEvent(evtType EventType) bool {
 }
 
 func (ui *UI) ExecuteEvent(evtType EventType) bool {
-	defer tracing.NewRegion("UI.ExecuteEvent").End()
+	defer tracing.NewFineRegion("UI.ExecuteEvent").End()
 	ui.events[evtType].Execute()
 	return !ui.events[evtType].IsEmpty()
 }
@@ -411,7 +412,7 @@ func (ui *UI) pendingStylizer() (PendingLayoutStylizer, bool) {
 }
 
 func (ui *UI) setDirtyInternal(dirtyType DirtyType) {
-	defer tracing.NewRegion("UI.setDirtyInternal").End()
+	defer tracing.NewFineRegion("UI.setDirtyInternal").End()
 	if ui.IsType(ElementTypeLabel) {
 		if labelDirtyRequiresRender(dirtyType) {
 			ui.ToLabel().LabelData().renderRequired = true
@@ -423,9 +424,7 @@ func (ui *UI) setDirtyInternal(dirtyType DirtyType) {
 		(ui.dirtyType == DirtyTypeColorChange && dirtyRequiresLayout(dirtyType)) {
 		ui.dirtyType = dirtyType
 		for i := 0; i < len(ui.entity.Children); i++ {
-			kid := ui.entity.Children[i]
-			all := AllOnEntity(kid)
-			for _, cui := range all {
+			if cui := FirstOnEntity(ui.entity.Children[i]); cui != nil {
 				if cui.dirty() == DirtyTypeNone || cui.dirty() > DirtyTypeParent {
 					// TODO:  Let it know it was from the parent and what type
 					if ui.dirtyType < DirtyTypeParent {
@@ -440,7 +439,7 @@ func (ui *UI) setDirtyInternal(dirtyType DirtyType) {
 }
 
 func (ui *UI) SetDirty(dirtyType DirtyType) {
-	defer tracing.NewRegion("UI.SetDirty").End()
+	defer tracing.NewFineRegion("UI.SetDirty").End()
 	if uiDiagEnabled && diagCapturing.Load() {
 		diagRecord(ui, dirtyType)
 	}
@@ -448,7 +447,7 @@ func (ui *UI) SetDirty(dirtyType DirtyType) {
 }
 
 func (ui *UI) rootUI() *UI {
-	defer tracing.NewRegion("UI.rootUI").End()
+	defer tracing.NewFineRegion("UI.rootUI").End()
 	root := &ui.entity
 	var rootUI *UI = FirstOnEntity(root)
 	for root.Parent != nil {
@@ -472,52 +471,49 @@ func (ui *UI) Clean() {
 		diagStart = time.Now()
 	}
 	root := ui.rootUI()
-	tree := []*UI{root}
-	var createTree func(target *engine.Entity)
-	createTree = func(target *engine.Entity) {
-		for _, child := range target.Children {
-			cui := FirstOnEntity(child)
-			if cui != nil {
-				tree = append(tree, cui)
-				createTree(child)
-			}
-		}
-	}
-	createTree(root.Entity())
-	paintTargets := make(map[*UI]struct{})
+	scratch := cleanScratches.get()
+	defer scratch.release()
+	scratch.tree = appendUITree(append(scratch.tree, root), root.Entity())
+	tree := scratch.tree
 	for i := range tree {
 		if stylizer, ok := tree[i].pendingStylizer(); ok {
 			stylizer.ProcessPendingStyle(tree[i].Layout())
-			paintTargets[tree[i]] = struct{}{}
+			tree[i].flags |= uiBitsPaintTarget
 		}
 	}
 	requiresLayout := false
-	var scrollers []*Panel
 	for i := range tree {
 		if !tree[i].IsActive() {
 			continue
 		}
 		if tree[i].flags&uiBitsScrollPending != 0 {
-			scrollers = append(scrollers, tree[i].ToPanel())
+			scratch.scrollers = append(scratch.scrollers, tree[i].ToPanel())
 		}
 		if tree[i].dirty() != DirtyTypeNone {
-			paintTargets[tree[i]] = struct{}{}
+			tree[i].flags |= uiBitsPaintTarget
 			requiresLayout = requiresLayout || dirtyRequiresLayout(tree[i].dirty())
 		}
 	}
+	scrollers := scratch.scrollers
 	if !requiresLayout && len(scrollers) > 0 {
 		requiresLayout = scrollNeedsLayout(tree, scrollers)
 	}
 	if !requiresLayout {
+		if len(scrollers) > 0 {
+			markLayoutChanged(tree)
+		}
 		for _, panel := range scrollers {
-			panel.scrollHTMLChildren(paintTargets)
+			panel.scrollHTMLChildren()
 		}
 		for i := range tree {
 			tree[i].cleanDirty()
 		}
-		for i := range tree {
-			if _, ok := paintTargets[tree[i]]; ok && tree[i].IsActive() {
-				tree[i].render()
+		for _, t := range tree {
+			if t.flags&uiBitsPaintTarget != 0 {
+				t.flags &^= uiBitsPaintTarget
+				if t.IsActive() {
+					t.render()
+				}
 			}
 		}
 		return
@@ -588,12 +584,61 @@ func (ui *UI) Clean() {
 			uiCleanDiag(root, tree, iterations, elapsed, stabilized)
 		}
 	}
-	for i := range tree {
-		if !tree[i].IsActive() {
+	markLayoutChanged(tree)
+	for _, t := range tree {
+		t.flags &^= uiBitsPaintTarget // a full layout re-renders everything
+		if !t.IsActive() {
 			continue
 		}
-		tree[i].GenerateScissor()
-		tree[i].render()
+		t.GenerateScissor()
+		t.render()
+	}
+}
+
+// cleanScratch is the reusable working memory of one Clean pass. Roots are
+// cleaned on several UI workers at once, so each pass borrows its own.
+type cleanScratch struct {
+	tree      []*UI
+	scrollers []*Panel
+}
+
+var cleanScratches scratchList[cleanScratch]
+
+// release drops the element references, keeps the storage, and returns the
+// scratch for the next pass.
+func (s *cleanScratch) release() {
+	clear(s.tree)
+	clear(s.scrollers)
+	s.tree, s.scrollers = s.tree[:0], s.scrollers[:0]
+	cleanScratches.put(s)
+}
+
+// appendUITree appends the UI elements below target to tree in depth-first
+// pre-order, the order Clean lays elements out in.
+func appendUITree(tree []*UI, target *engine.Entity) []*UI {
+	for _, child := range target.Children {
+		if cui := FirstOnEntity(child); cui != nil {
+			tree = append(tree, cui)
+			tree = appendUITree(tree, child)
+		}
+	}
+	return tree
+}
+
+// markLayoutChanged tells each manager that owns an element in tree that
+// positions may have moved, so its next update re-runs hover checks even when
+// the cursor is still. Trees normally belong to one manager, but rooted
+// previews can mix managers, so only dereference when the owner changes.
+func markLayoutChanged(tree []*UI) {
+	var last weak.Pointer[Manager]
+	for _, t := range tree {
+		if t.man == last {
+			continue
+		}
+		last = t.man
+		if man := last.Value(); man != nil {
+			man.layoutChanged.Store(true)
+		}
 	}
 }
 
@@ -733,7 +778,7 @@ func (ui *UI) setScissorInternal(scissor matrix.Vec4) {
 }
 
 func (ui *UI) requestEvent(evtType EventType) bool {
-	defer tracing.NewRegion("UI.requestEvent").End()
+	defer tracing.NewFineRegion("UI.requestEvent").End()
 	if ui.disabledBlocksEvent(evtType) {
 		return ui.disabledEventBlocksSiblings(evtType)
 	}
@@ -750,19 +795,21 @@ func (ui *UI) requestEvent(evtType EventType) bool {
 }
 
 func (ui *UI) eventUpdates() {
-	defer tracing.NewRegion("UI.eventUpdates").End()
-	host := ui.man.Value().Host
+	defer tracing.NewFineRegion("UI.eventUpdates").End()
+	host := ui.Host()
 	cursor := &host.Window.Cursor
 	mouse := &host.Window.Mouse
-	if cursor.Moved() {
+	// Layout can move elements under a still cursor, so hover is also
+	// re-checked on frames where the manager saw a layout change.
+	if cursor.Moved() || ui.rehoverRequested() {
 		pos := ui.cursorPos(cursor)
 		ui.containedCheck(cursor, &ui.entity)
 		if ui.IsDisabled() {
 			return
 		}
 		if ui.flags.isDown() && !ui.flags.drag() {
-			w := ui.Host().Window.Width()
-			h := ui.Host().Window.Height()
+			w := host.Window.Width()
+			h := host.Window.Height()
 			wmm, hmm, _ := host.Window.SizeMM()
 			threshold := max(windowing.DPI2PX(w, wmm, 1), windowing.DPI2PX(h, hmm, 1))
 			if ui.downPos.Distance(pos) > float32(threshold) {
@@ -859,7 +906,7 @@ func (ui *UI) eventUpdates() {
 }
 
 func (ui *UI) Update(deltaTime float64) {
-	defer tracing.NewRegion("UI.Update").End()
+	defer tracing.NewFineRegion("UI.Update").End()
 	// TODO:  Everything should be clean by this point, there is a bug where
 	// by the time the wait group in ui_manager.go:~49 is done, something is
 	// still in-flight to be cleaned?
@@ -873,17 +920,25 @@ func (ui *UI) Update(deltaTime float64) {
 	}
 }
 
+// rehoverRequested reports whether the manager asked for hover to be checked
+// again this frame because layout may have moved elements (see
+// Manager.rehover).
+func (ui *UI) rehoverRequested() bool {
+	man := ui.man.Value()
+	return man != nil && man.rehover
+}
+
 func (ui *UI) cursorPos(cursor *hid.Cursor) matrix.Vec2 {
-	defer tracing.NewRegion("UI.cursorPos").End()
+	defer tracing.NewFineRegion("UI.cursorPos").End()
 	pos := cursor.Position()
-	host := ui.man.Value().Host
+	host := ui.Host()
 	pos[matrix.Vx] -= matrix.Float(host.Window.Width()) * 0.5
 	pos[matrix.Vy] -= matrix.Float(host.Window.Height()) * 0.5
 	return pos
 }
 
 func (ui *UI) containedCheck(cursor *hid.Cursor, entity *engine.Entity) {
-	defer tracing.NewRegion("UI.containedCheck").End()
+	defer tracing.NewFineRegion("UI.containedCheck").End()
 	cp := ui.cursorPos(cursor)
 	contained := entity.Transform.ContainsPoint2D(cp)
 	if ui.cssPaintOwner() != nil {
@@ -934,12 +989,12 @@ func (ui *UI) containedCheck(cursor *hid.Cursor, entity *engine.Entity) {
 }
 
 func (ui *UI) changed() {
-	defer tracing.NewRegion("UI.changed").End()
+	defer tracing.NewFineRegion("UI.changed").End()
 	ui.ExecuteEvent(EventTypeChange)
 }
 
 func (ui *UI) layoutChanged(dirtyType DirtyType) {
-	defer tracing.NewRegion("UI.layoutChanged").End()
+	defer tracing.NewFineRegion("UI.layoutChanged").End()
 	ui.SetDirty(dirtyType)
 }
 
@@ -951,7 +1006,7 @@ func (ui *UI) cleanIfNeeded() {
 }
 
 func (ui *UI) anyChildDirty() bool {
-	defer tracing.NewRegion("UI.anyChildDirty").End()
+	defer tracing.NewFineRegion("UI.anyChildDirty").End()
 	if ui.entity.IsDestroyed() {
 		return false
 	}
@@ -974,7 +1029,7 @@ func (ui *UI) anyChildDirty() bool {
 }
 
 func (ui *UI) updateFromManager(deltaTime float64) {
-	defer tracing.NewRegion("UI.updateFromManager").End()
+	defer tracing.NewFineRegion("UI.updateFromManager").End()
 	if !ui.IsActive() {
 		return
 	}
@@ -1119,7 +1174,7 @@ func (ui *UI) FindByName(name string) *UI {
 }
 
 func (ui *UI) IsInFrontOf(other *UI) bool {
-	defer tracing.NewRegion("UI.IsInFrontOf").End()
+	defer tracing.NewFineRegion("UI.IsInFrontOf").End()
 	if ui == other {
 		return true
 	}

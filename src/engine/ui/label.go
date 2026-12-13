@@ -73,6 +73,22 @@ type labelData struct {
 	renderRequired       bool
 	transparentBG        bool
 	textOverflowEllipsis bool
+	// The last measurement and what it was measured from. Layout measures a
+	// label several times per pass; an unchanged key skips the font work.
+	measureKey   labelMeasureKey
+	measured     matrix.Vec2
+	measureValid bool
+}
+
+// labelMeasureKey holds every input that a label's measured size depends on.
+// A font cache resolves faces and ligatures the same way for its lifetime,
+// so equal keys always measure to equal sizes.
+type labelMeasureKey struct {
+	text                                          string
+	face                                          rendering.FontFace
+	baseline                                      rendering.FontBaseline
+	fontSize, maxWidth, lineHeight, letterSpacing float32
+	selectable, colored, renderer, breakWords     bool
 }
 
 func (l *labelData) innerPanelData() *panelData { panic("label isn't a panel") }
@@ -175,7 +191,7 @@ func (label *Label) clearDrawings() {
 }
 
 func (label *Label) labelPostLayoutUpdate() {
-	defer tracing.NewRegion("Label.labelPostLayoutUpdate").End()
+	defer tracing.NewFineRegion("Label.labelPostLayoutUpdate").End()
 	if label.layout.stylizerControlsHeight() || label.htmlInlineParent() != nil {
 		return
 	}
@@ -226,10 +242,34 @@ func (label *Label) displayText() string {
 	return host.FontCache().ShapeStaticText(label.layoutFontFace(), d.text)
 }
 
+// currentMeasureKey describes what measuring the label at maxWidth depends on.
+func (label *Label) currentMeasureKey(maxWidth float32) labelMeasureKey {
+	ld := label.LabelData()
+	return labelMeasureKey{
+		text:          ld.text,
+		face:          ld.fontFace,
+		baseline:      ld.baseline,
+		fontSize:      ld.fontSize,
+		maxWidth:      maxWidth,
+		lineHeight:    ld.lineHeight,
+		letterSpacing: ld.letterSpacing,
+		selectable:    ld.selectable,
+		colored:       len(ld.colorRanges) > 0,
+		renderer:      label.Base().Host().HasRenderer(),
+		breakWords:    ld.wordWrap && ld.breakWords,
+	}
+}
+
 func (label *Label) measure(maxWidth float32) matrix.Vec2 {
 	ld := label.LabelData()
-	return label.man.Value().Host.FontCache().MeasureWrappedString(label.layoutFontFace(),
-		label.displayText(), ld.fontSize, maxWidth, ld.lineHeight, ld.letterSpacing, ld.wordWrap && ld.breakWords)
+	key := label.currentMeasureKey(maxWidth)
+	if ld.measureValid && ld.measureKey == key {
+		return ld.measured
+	}
+	size := label.Base().Host().FontCache().MeasureWrappedString(label.layoutFontFace(),
+		label.displayText(), ld.fontSize, maxWidth, ld.lineHeight, ld.letterSpacing, key.breakWords)
+	ld.measureKey, ld.measured, ld.measureValid = key, size, true
+	return size
 }
 
 func (label *Label) renderText() {
@@ -283,7 +323,7 @@ func (label *Label) renderText() {
 		if inlineParent == nil && !label.layout.stylizerControlsHeight() {
 			label.layout.ScaleHeight(label.measure(renderMaxWidth).Height())
 		}
-		host := label.man.Value().Host
+		host := label.Base().Host()
 
 		renderText := label.displayText()
 		if ld.textOverflowEllipsis && !ld.wordWrap && maxWidth > 0 {
@@ -341,7 +381,7 @@ func (label *Label) renderText() {
 }
 
 func (label *Label) labelRender() {
-	defer tracing.NewRegion("Label.labelRender").End()
+	defer tracing.NewFineRegion("Label.labelRender").End()
 	//label.Base().render() ---v
 	label.events[EventTypeRender].Execute()
 	maxWidth := label.nonOverrideMaxWidth()
@@ -637,7 +677,7 @@ func (label *Label) MaxWidth() float32 {
 func (label *Label) SetWidthAutoHeight(width float32) {
 	defer tracing.NewRegion("Label.SetWidthAutoHeight").End()
 	ld := label.LabelData()
-	textSize := label.Base().man.Value().Host.FontCache().MeasureWrappedString(
+	textSize := label.Base().Host().FontCache().MeasureWrappedString(
 		ld.fontFace, ld.text, ld.fontSize, width, ld.lineHeight, ld.letterSpacing, ld.wordWrap && ld.breakWords)
 	label.layout.Scale(width, textSize.Y())
 }
@@ -770,7 +810,7 @@ func (label *Label) CalculateMaxWidth() float32 {
 	//if parent == nil || (p.Base().layout.Positioning() == PositioningAbsolute && p.FittingContent()) {
 	if parent == nil {
 		// TODO:  This will need to be bounded by left offset
-		maxWidth = matrix.Float(label.man.Value().Host.Window.Width())
+		maxWidth = matrix.Float(label.Base().Host().Window.Width())
 	} else {
 		panel := FirstPanelOnEntity(parent)
 		o := panel.layout.Padding()

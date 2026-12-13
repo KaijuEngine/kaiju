@@ -391,7 +391,7 @@ func (vl *VirtualList) onLayoutUpdating() {
 }
 
 func (vl *VirtualList) update(deltaTime float64) {
-	defer tracing.NewRegion("VirtualList.update").End()
+	defer tracing.NewFineRegion("VirtualList.update").End()
 	// NOTE: update() runs on a manager WORKER THREAD (updateFromManager), in
 	// parallel with other elements. It must NOT create rows (man.Add is not
 	// thread-safe) or render (the font cache is not concurrency-safe). All row
@@ -530,7 +530,7 @@ func (vl *VirtualList) reflow(force bool) {
 	// the usable pool once the host frame has moved past F, guaranteeing they have
 	// been through a clean/render pass (they are not in the frame-F clean tree, so
 	// using one in frame F would render it blank).
-	if host := vl.man.Value().Host; host != nil {
+	if host := vl.Base().Host(); host != nil {
 		if f := host.Frame(); f != data.frame {
 			data.frame = f
 			vl.promoteWarm()

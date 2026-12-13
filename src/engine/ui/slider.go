@@ -79,7 +79,7 @@ func (slider *Slider) onLayoutUpdating() {
 }
 
 func (slider *Slider) update(deltaTime float64) {
-	defer tracing.NewRegion("Slider.update").End()
+	defer tracing.NewFineRegion("Slider.update").End()
 	slider.Base().ToPanel().update(deltaTime)
 	if slider.IsDisabled() {
 		slider.SliderData().dragging = false
@@ -95,7 +95,7 @@ func (slider *Slider) update(deltaTime float64) {
 }
 
 func (slider *Slider) Delta() float32 {
-	host := slider.man.Value().Host
+	host := slider.Base().Host()
 	width := slider.entity.Transform.WorldScale().X()
 	if width <= 0 {
 		return 0

@@ -624,7 +624,7 @@ func (s *Select) collapse() {
 }
 
 func (s *Select) update(deltaTime float64) {
-	defer tracing.NewRegion("Select.update").End()
+	defer tracing.NewFineRegion("Select.update").End()
 	s.Base().ToPanel().update(deltaTime)
 	data := s.SelectData()
 	data.label.SetBGColor(s.Base().ToPanel().Color())

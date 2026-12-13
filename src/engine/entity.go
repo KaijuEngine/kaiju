@@ -40,6 +40,7 @@ type Entity struct {
 	Parent                *Entity
 	Children              []*Entity
 	namedData             sync.Map
+	owner                 any
 	OnDestroy             events.Event
 	OnDestroyRequested    events.Event
 	OnActivate            events.Event
@@ -291,6 +292,16 @@ func (e *Entity) RemoveNamedData(key string, data any) {
 func (e *Entity) RemoveNamedDataByName(key string) {
 	e.namedData.Delete(key)
 }
+
+// Owner returns the object this entity is embedded in or driven by, such as a
+// UI element, or nil. Systems that own their entities use it to map an entity
+// back to their own type with one type assertion, which is much cheaper than a
+// named data lookup on hot paths.
+func (e *Entity) Owner() any { return e.owner }
+
+// SetOwner records the object this entity is embedded in or driven by. See
+// [Entity.Owner].
+func (e *Entity) SetOwner(owner any) { e.owner = owner }
 
 // NamedData will return the data associated with the specified key. If the key
 // does not exist, nil will be returned.

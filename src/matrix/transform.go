@@ -53,6 +53,16 @@ func (t *Transform) Initialize(workGroup *concurrent.WorkGroup) {
 
 func (t *Transform) SetupRawTransform() { t.setup() }
 
+// transformUpdateTask and transformResetTask queue a Transform on a
+// work group as a concurrent.Task. Converting the pointer type stores the
+// Transform itself in the queue, where a method value would allocate a
+// closure every time a transform became dirty.
+type transformUpdateTask Transform
+type transformResetTask Transform
+
+func (t *transformUpdateTask) Run() { (*Transform)(t).updateMatrices() }
+func (t *transformResetTask) Run()  { (*Transform)(t).ResetDirty() }
+
 func (t *Transform) SetChildrenOrdered()   { t.orderedChildren = true }
 func (t *Transform) SetChildrenUnordered() { t.orderedChildren = false }
 
@@ -114,8 +124,8 @@ func (t *Transform) SetParent(parent *Transform) {
 func (t *Transform) SetDirty() {
 	if !t.isDirty {
 		if !t.frameDirty && t.workGroup != nil {
-			t.workGroup.Add(TransformWorkGroup, t.updateMatrices)
-			t.workGroup.Add(TransformResetWorkGroup, t.ResetDirty)
+			t.workGroup.AddTask(TransformWorkGroup, (*transformUpdateTask)(t))
+			t.workGroup.AddTask(TransformResetWorkGroup, (*transformResetTask)(t))
 		}
 		t.isDirty = true
 		t.frameDirty = true
