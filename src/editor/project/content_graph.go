@@ -10,7 +10,6 @@ import (
 
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
-	"kaijuengine.com/engine/terrain"
 )
 
 // Read each owner once, including code literals and nested submesh references.
@@ -99,19 +98,7 @@ func (p *Project) packageContent() ([]db.CachedContent, error) {
 		if err != nil {
 			return nil, err
 		}
-		if cc.Config.Type == "Terrain" {
-			content, err := terrain.DeserializeAsset(data)
-			if err != nil {
-				return nil, fmt.Errorf("reading terrain %s: %w", cc.Path, err)
-			}
-			for _, layer := range content.Layers {
-				if id := ids[layer.TextureContentID]; id != "" {
-					refs[id] = true
-				}
-			}
-		} else {
-			scan(data, refs)
-		}
+		scan(data, refs)
 	}
 	err = fs.WalkDir(p.fileSystem.FS(), pfs.ProjectCodeFolder, func(path string, d fs.DirEntry, err error) error {
 		if path == pfs.ProjectCodeFolder && errors.Is(err, fs.ErrNotExist) {

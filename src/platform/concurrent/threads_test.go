@@ -25,6 +25,8 @@ func TestWorkerQueueConcurrentAppend(t *testing.T) {
 			order = append(order, i)
 			if i == 0 {
 				threads.AddWork(work[3:])
+				// Producers can reuse their input slice as soon as AddWork returns.
+				clear(work)
 			}
 			done.Done()
 		}
@@ -43,6 +45,7 @@ func TestWorkerQueueConcurrentAppend(t *testing.T) {
 		}
 	}
 }
+
 func TestWorkerQueueWrapAndGrow(t *testing.T) {
 	var threads Threads
 	threads.Initialize()

@@ -47,7 +47,6 @@
 .dataCheck { width: 16px; height: 16px; }
 .colorField { gap: 9px; font-size: 12px; }
 .edColorPickInput { width: 30px; height: 19px; border-radius: 3px; cursor: pointer; }
-.entityDataValidation { width: 100%; padding: 8px; background-color: #3A311B; border-left: 3px solid #D6A533; color: #FFD56A; }
 .dataActions { gap: 8px; }
 .addEntityDataButton { flex: 1; }
 .dataEntityIdClear, .deleteButton, .copyIcon, .pasteIcon, #entityDataSelectorHeader button {

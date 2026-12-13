@@ -46,7 +46,7 @@ func testSettingsInputs(host *engine.Host) {
 	ed.settings.UseBatteryRefreshRate = true
 	ed.settings.MCP.Port = 1337
 	ed.settings.MCP.APIKey = "sample-test-key"
-	for _, id := range []string{"stage", "terrain", "content", "settings"} {
+	for _, id := range []string{"stage", "content", "vfx", "settings"} {
 		ed.settings.Workspaces = append(ed.settings.Workspaces, editor_settings.WorkspaceConfig{ID: id, Enabled: true})
 	}
 	w := new(settings_workspace.SettingsWorkspace)

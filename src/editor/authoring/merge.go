@@ -119,7 +119,6 @@ func Merge(base, proposed, current *Document, onlyIDs []string) (*Document, erro
 	result := *current
 	result.Stage.Entities = cloneEntities(entities)
 	result.index = nil
-	result.sample = nil
 	return &result, nil
 }
 

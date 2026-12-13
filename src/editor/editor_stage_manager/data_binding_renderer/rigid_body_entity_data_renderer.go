@@ -16,7 +16,6 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/geometry"
-	"kaijuengine.com/engine/terrain"
 	"kaijuengine.com/engine_entity_data/content_id"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_physics"
 	"kaijuengine.com/matrix"
@@ -35,8 +34,6 @@ type rigidBodyGizmo struct {
 	AssetKey   content_id.Mesh
 	Mesh       geometry.AABB
 	HasMesh    bool
-	Terrain    geometry.AABB
-	HasTerrain bool
 }
 
 type RigidBodyEntityDataRenderer struct {
@@ -57,7 +54,7 @@ func (c *RigidBodyEntityDataRenderer) Attached(host *engine.Host, manager *edito
 		c.Detatched(host, manager, target, data)
 	}
 	g := rigidBodyGizmo{}
-	g.reloadData(data, target, host)
+	g.reloadData(data, host)
 	var err error
 	if g.ShaderData, err = rigidBodyLoadWireframe(host, g, &target.Transform); err == nil {
 		c.Wireframes[target] = g
@@ -94,7 +91,7 @@ func (c *RigidBodyEntityDataRenderer) Hide(host *engine.Host, target *editor_sta
 
 func (c *RigidBodyEntityDataRenderer) Update(host *engine.Host, target *editor_stage_manager.StageEntity, data *entity_data_binding.EntityDataEntry) {
 	if g, ok := c.Wireframes[target]; ok {
-		if g.reloadData(data, target, host) {
+		if g.reloadData(data, host) {
 			if g.ShaderData != nil {
 				g.ShaderData.Destroy()
 			}
@@ -157,8 +154,6 @@ func rigidBodyWireframe(host *engine.Host, g rigidBodyGizmo, transform *matrix.T
 		wireframe = rendering.NewMeshWireCone(host.MeshCache(), g.Radius, g.Height, 5, 1)
 	case engine_entity_data_physics.ShapeMesh:
 		wireframe = rendering.NewMeshWireCube(host.MeshCache(), "rigidbody_mesh_gizmo", matrix.ColorWhite())
-	case engine_entity_data_physics.ShapeTerrain:
-		wireframe = rendering.NewMeshWireCube(host.MeshCache(), "rigidbody_terrain_gizmo", matrix.ColorWhite())
 	}
 	if wireframe == nil {
 		slog.Error("missing shape for rigid body wireframe")
@@ -170,8 +165,7 @@ func rigidBodyWireframe(host *engine.Host, g rigidBodyGizmo, transform *matrix.T
 	if layer == rendering.RenderLayerEditorCollision {
 		gsd.Color = matrix.NewColor(.18, .8, 1, 1)
 	}
-	if (g.Shape == engine_entity_data_physics.ShapeMesh && !g.HasMesh) ||
-		(g.Shape == engine_entity_data_physics.ShapeTerrain && !g.HasTerrain) {
+	if g.Shape == engine_entity_data_physics.ShapeMesh && !g.HasMesh {
 		gsd.Color = matrix.ColorYellow()
 	}
 	if g.Shape == engine_entity_data_physics.ShapeBox {
@@ -183,11 +177,6 @@ func rigidBodyWireframe(host *engine.Host, g rigidBodyGizmo, transform *matrix.T
 		model.Translate(g.Mesh.Center)
 		model.Scale(g.Mesh.Size())
 		gsd.SetModel(model)
-	} else if g.Shape == engine_entity_data_physics.ShapeTerrain {
-		model := matrix.Mat4Identity()
-		model.Translate(g.Terrain.Center)
-		model.Scale(g.Terrain.Size())
-		gsd.SetModel(model)
 	}
 	host.Drawings.AddDrawing(rendering.Drawing{
 		Material:   material,
@@ -198,21 +187,6 @@ func rigidBodyWireframe(host *engine.Host, g rigidBodyGizmo, transform *matrix.T
 		ViewCuller: &host.Cameras.Primary,
 	})
 	return gsd, nil
-}
-
-func rigidBodyTerrainBounds(target *editor_stage_manager.StageEntity) (geometry.AABB, bool) {
-	if target != nil {
-		for _, data := range target.NamedData("Terrain") {
-			model, ok := data.(*terrain.Terrain)
-			if !ok {
-				continue
-			}
-			if model.HeightField != nil {
-				return model.CollisionBounds(), true
-			}
-		}
-	}
-	return geometry.NewAABB(matrix.Vec3Zero(), matrix.NewVec3XYZ(0.5)), false
 }
 
 func rigidBodyMeshBounds(host *engine.Host, assetKey content_id.Mesh) (geometry.AABB, bool) {
@@ -230,11 +204,7 @@ func rigidBodyMeshBounds(host *engine.Host, assetKey content_id.Mesh) (geometry.
 	return geometry.AABBFromPoints(points), true
 }
 
-func (g *rigidBodyGizmo) reloadData(data *entity_data_binding.EntityDataEntry, target *editor_stage_manager.StageEntity, hosts ...*engine.Host) bool {
-	var host *engine.Host
-	if len(hosts) > 0 {
-		host = hosts[0]
-	}
+func (g *rigidBodyGizmo) reloadData(data *entity_data_binding.EntityDataEntry, host *engine.Host) bool {
 	assetKey := data.FieldValueByName("AssetKey").(content_id.Mesh)
 	e := data.FieldValueByName("Extent").(matrix.Vec3)
 	r := data.FieldValueByName("Radius").(float32)
@@ -243,10 +213,6 @@ func (g *rigidBodyGizmo) reloadData(data *entity_data_binding.EntityDataEntry, t
 	meshBounds, hasMesh := geometry.NewAABB(matrix.Vec3Zero(), matrix.NewVec3XYZ(0.5)), false
 	if s == engine_entity_data_physics.ShapeMesh {
 		meshBounds, hasMesh = rigidBodyMeshBounds(host, assetKey)
-	}
-	terrainBounds, hasTerrain := geometry.NewAABB(matrix.Vec3Zero(), matrix.NewVec3XYZ(0.5)), false
-	if s == engine_entity_data_physics.ShapeTerrain {
-		terrainBounds, hasTerrain = rigidBodyTerrainBounds(target)
 	}
 	changed := g.Shape != s ||
 		g.AssetKey != assetKey ||
@@ -261,9 +227,7 @@ func (g *rigidBodyGizmo) reloadData(data *entity_data_binding.EntityDataEntry, t
 			(s == engine_entity_data_physics.ShapeCapsule ||
 				s == engine_entity_data_physics.ShapeCone)) ||
 		(s == engine_entity_data_physics.ShapeMesh &&
-			(g.HasMesh != hasMesh || g.Mesh != meshBounds)) ||
-		(s == engine_entity_data_physics.ShapeTerrain &&
-			(g.HasTerrain != hasTerrain || g.Terrain != terrainBounds))
+			(g.HasMesh != hasMesh || g.Mesh != meshBounds))
 	g.Extent = e
 	g.Radius = r
 	g.Height = height
@@ -271,7 +235,5 @@ func (g *rigidBodyGizmo) reloadData(data *entity_data_binding.EntityDataEntry, t
 	g.AssetKey = assetKey
 	g.Mesh = meshBounds
 	g.HasMesh = hasMesh
-	g.Terrain = terrainBounds
-	g.HasTerrain = hasTerrain
 	return changed
 }

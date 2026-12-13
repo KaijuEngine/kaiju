@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"weak"
 
+	"kaijuengine.com/editor/codegen"
 	"kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
@@ -62,7 +63,7 @@ func testStageVirtualizedGeometry(host *engine.Host) {
 	must(menu.bar.Initialize(host, menu))
 	menu.bar.RebuildWorkspaceTabs([]menu_bar.WorkspaceTab{
 		{ID: "stage", DisplayName: "Stage"}, {ID: "content", DisplayName: "Content"},
-		{ID: "terrain", DisplayName: "Terrain"}, {ID: "settings", DisplayName: "Settings"},
+		{ID: "vfx", DisplayName: "VFX"}, {ID: "settings", DisplayName: "Settings"},
 	}, "content")
 	menu.bar.SetActiveTab("stage")
 	status, err := markup.DocumentFromHTMLAsset(uiMan, "editor/ui/global/status_bar.go.html", nil, stageHierarchyNoopFuncs())
@@ -94,19 +95,20 @@ func testStageVirtualizedGeometry(host *engine.Host) {
 	}
 	ground.Transform.SetPosition(matrix.NewVec3(0, -.35, 0))
 	ground.Transform.SetScale(matrix.NewVec3(15, .5, 5))
-	body := entity_data_binding.ToDataBinding("Box3D body", &physics.Box3DBodyEntityData{Shape: physics.ShapeBox, Extent: matrix.NewVec3(.52, .61, .52), Radius: 1, Height: 1, Density: 1000, Friction: .6})
+	gen := codegen.GeneratedTypeFromValue(physics.BindingKey(), physics.Box3DBodyEntityData{})
 	// Supply the enum metadata that a real project's code generator adds.
-	for i, field := range body.Fields {
+	for i, field := range gen.Fields {
 		switch field.Name {
 		case "Shape":
-			body.Gen.FieldGens[i].Name = field.Name
-			body.Gen.FieldGens[i].EnumValues = map[string]any{"ShapeBox": physics.ShapeBox}
+			gen.FieldGens[i].EnumValues = map[string]any{"ShapeBox": physics.ShapeBox}
 		case "BodyType":
-			body.Gen.FieldGens[i].Name = field.Name
-			body.Gen.FieldGens[i].EnumValues = map[string]any{"BodyStatic": physics.BodyStatic}
+			gen.FieldGens[i].EnumValues = map[string]any{"BodyStatic": physics.BodyStatic}
 		}
 	}
-	body.Gen.RegisterKey = physics.BindingKey()
+	var body entity_data_binding.EntityDataEntry
+	must(body.LoadSaved(gen, 1, map[string]any{
+		"Extent": matrix.NewVec3(.52, .61, .52), "Height": 1, "Friction": .6,
+	}, false))
 	ground.AddDataBinding(&body)
 	data_binding_renderer.Attached(&body, weak.Make(host), man, ground)
 	man.ClearSelection()

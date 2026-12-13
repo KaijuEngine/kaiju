@@ -403,11 +403,16 @@ func TestWalkBox3DPhysicsBindings(t *testing.T) {
 		if rigidBody.Fields[i].Name != "Shape" {
 			continue
 		}
-		if len(rigidBody.FieldGens[i].EnumValues) == 0 {
-			t.Fatal("expected Shape field to have enum metadata")
+		// These values are serialized in stages and templates.
+		shapes := []string{"ShapeBox", "ShapeSphere", "ShapeCapsule", "ShapeCylinder", "ShapeCone", "ShapeMesh"}
+		values := rigidBody.FieldGens[i].EnumValues
+		if len(values) != len(shapes) {
+			t.Fatalf("unexpected collider choices: %v", values)
 		}
-		if got := rigidBody.FieldGens[i].EnumValues["ShapeTerrain"]; got != int64(6) {
-			t.Fatalf("expected ShapeTerrain enum value 6, got %v", got)
+		for value, name := range shapes {
+			if got := values[name]; got != int64(value) {
+				t.Errorf("expected %s enum value %d, got %v", name, value, got)
+			}
 		}
 		return
 	}

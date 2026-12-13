@@ -22,11 +22,9 @@ if entry != nil {
 
 Pass `physics.World()` to native queries such as `WorldCastRayClosest` or `WorldCastShape`. `physics.FindHit(result)` resolves a ray hit to its owning entity. For shape callbacks, use `physics.FindBody(box3d.ShapeGetBody(shapeID))`. Authored native joint IDs are available through `entity.NamedData(engine.PhysicsJointNamedData)`. Check native IDs for validity if retaining them across removal. A physics world belongs to its stage. Use `physics.Destroy()` to stop it.
 
-## Bodies and terrain in the editor
+## Bodies in the editor
 
 Add `Box3DBodyEntityData` to the entity and choose static, kinematic, or dynamic. Density and collider geometry determine mass. Friction, restitution, and the sensor flag apply to the shape. Box extents are half sizes. Capsule height measures the distance between its hemisphere centers. Cylinder and cone colliders use 16-sided hulls. Mesh colliders read the indexed geometry from the selected mesh asset.
-
-Terrain requires terrain data on the same entity and creates a static body. Physics uses the rendered grid's origin, spacing, and triangle diagonal. Sculpting and height undo rebuild the compressed collider before the next physics update. Texture painting affects the weight map independently.
 
 ## Joints in the editor
 

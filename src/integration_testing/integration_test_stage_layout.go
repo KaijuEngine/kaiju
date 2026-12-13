@@ -70,7 +70,7 @@ func testStageLayout(host *engine.Host) {
 	menu.bar.RebuildWorkspaceTabs([]menu_bar.WorkspaceTab{
 		{ID: "stage", DisplayName: "Stage"},
 		{ID: "content", DisplayName: "Content"},
-		{ID: "terrain", DisplayName: "Terrain"},
+		{ID: "vfx", DisplayName: "VFX"},
 		{ID: "settings", DisplayName: "Settings"},
 	}, "content")
 	menu.bar.SetActiveTab("stage")
