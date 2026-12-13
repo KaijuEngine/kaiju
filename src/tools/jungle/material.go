@@ -4,12 +4,25 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+
+	"kaijuengine.com/matrix"
 )
 
 // PBRMaps describes the Principled subset used by the ruins, terrain and
 // cutout vegetation. Follow sockets instead of guessing from file names.
 type PBRMaps struct {
 	BaseColor, Normal, Roughness, Metallic string
+}
+
+// Surface keeps constants in the instance data, so different paint colors
+// can share the same white texture. Opacity is a separate grayscale map
+// when present. Otherwise a masked material uses the base image's alpha.
+type Surface struct {
+	PBRMaps
+	Opacity                                         string
+	Masked                                          bool
+	Color                                           matrix.Color
+	MetallicFactor, RoughnessFactor, NormalStrength matrix.Float
 }
 
 type materialNode struct {
@@ -19,7 +32,12 @@ type materialNode struct {
 }
 
 func (m Material) PBRMaps() (PBRMaps, error) {
-	var maps PBRMaps
+	s, err := m.Surface()
+	return s.PBRMaps, err
+}
+
+func (m Material) Surface() (Surface, error) {
+	maps := Surface{Masked: m.AlphaLinked, Color: matrix.ColorWhite(), MetallicFactor: 1, RoughnessFactor: 1, NormalStrength: 1}
 	var output materialNode
 	nodes := make(map[string]materialNode, len(m.Nodes))
 	for _, raw := range m.Nodes {
@@ -44,13 +62,25 @@ func (m Material) PBRMaps() (PBRMaps, error) {
 	}
 	shader := link(output, "Surface", "BSDF")
 	normal := link(shader, "Normal", "Normal")
-	if shader.Type != "BSDF_PRINCIPLED" || normal.Type != "NORMAL_MAP" || normal.Space != "TANGENT" {
-		return maps, fmt.Errorf("%s: expected Principled surface with tangent normals", m.Name)
+	if shader.Type != "BSDF_PRINCIPLED" {
+		return maps, fmt.Errorf("%s: expected Principled surface", m.Name)
+	}
+	if normal.Type == "NORMAL_MAP" && normal.Space == "TANGENT" {
+		if raw, ok := normal.Inputs["Strength"]; ok && json.Unmarshal(raw, &maps.NormalStrength) != nil {
+			return maps, fmt.Errorf("%s: unsupported normal strength", m.Name)
+		}
+	} else {
+		var n []matrix.Float
+		if json.Unmarshal(shader.Inputs["Normal"], &n) != nil || len(n) != 3 || n[0] != 0 || n[1] != 0 || n[2] != 0 {
+			return maps, fmt.Errorf("%s: expected tangent normal map or geometry normal", m.Name)
+		}
 	}
 	if m.AlphaLinked {
 		alpha := link(shader, "Alpha", "Alpha")
-		if alpha.Type != "TEX_IMAGE" || alpha.Name != link(shader, "Base Color", "Color").Name {
-			return maps, fmt.Errorf("%s: opacity must come from base color alpha", m.Name)
+		if mask := link(shader, "Alpha", "Color"); mask.Type == "TEX_IMAGE" && filepath.IsLocal(mask.Path) {
+			maps.Opacity = mask.Path
+		} else if alpha.Type != "TEX_IMAGE" || alpha.Name != link(shader, "Base Color", "Color").Name {
+			return maps, fmt.Errorf("%s: expected base alpha or a local opacity image", m.Name)
 		}
 	}
 	for _, input := range []struct {
@@ -64,16 +94,33 @@ func (m Material) PBRMaps() (PBRMaps, error) {
 		{shader, "Metallic", "Non-Color", &maps.Metallic},
 	} {
 		tex := link(input.node, input.socket, "Color")
-		if input.socket == "Metallic" && tex.Name == "" {
-			var value *float32
-			if json.Unmarshal(shader.Inputs["Metallic"], &value) == nil && value != nil && *value == 0 {
-				continue
+		if tex.Name == "" {
+			switch input.socket {
+			case "Color":
+				if normal.Name == "" {
+					continue
+				}
+			case "Base Color":
+				var rgba []float32
+				if json.Unmarshal(shader.Inputs[input.socket], &rgba) == nil && len(rgba) == 4 {
+					copy(maps.Color[:3], rgba)
+					continue
+				}
+			case "Metallic", "Roughness":
+				var value *matrix.Float
+				if json.Unmarshal(shader.Inputs[input.socket], &value) == nil && value != nil && *value >= 0 && *value <= 1 {
+					if input.socket == "Metallic" {
+						maps.MetallicFactor = *value
+					} else {
+						maps.RoughnessFactor = *value
+					}
+					continue
+				}
 			}
 		}
-		// Use the socket semantic for tangent data. A source normal map
-		// tagged sRGB must still reach the PBR shader as raw components.
-		normalData := input.dst == &maps.Normal && tex.ColorSpace == "sRGB"
-		if tex.Type != "TEX_IMAGE" || (tex.ColorSpace != input.space && !normalData) || !filepath.IsLocal(tex.Path) {
+		// Several tree data maps are tagged sRGB. Interpret normal and
+		// scalar sockets as data and decode only the base color in GLSL.
+		if tex.Type != "TEX_IMAGE" || (tex.ColorSpace != input.space && tex.ColorSpace != "sRGB") || !filepath.IsLocal(tex.Path) {
 			return maps, fmt.Errorf("%s: expected local %s image for %s.%s", m.Name, input.space, input.node.Name, input.socket)
 		}
 		*input.dst = tex.Path

@@ -267,17 +267,47 @@ def export(dg, root, sha):
     temp.rename(root / "scene.json")
 
 
+def bake_tree_maps(root, directory):
+    # The palm trunk uses DWAA-compressed OpenEXR. Keep the source and graph
+    # intact and let Blender write linear UNORM sidecars for the Go importer.
+    raw = bpy.data.scenes.new("Linear data maps")
+    raw.view_settings.view_transform = "Raw"
+    raw.render.image_settings.file_format = "PNG"
+    raw.render.image_settings.color_mode = "RGB"
+    raw.render.image_settings.color_depth = "8"
+    raw.render.dither_intensity = 0
+    for source in sorted((root / "JungleRuins/textures/Trees").glob("*.exr")):
+        target = directory / "linear" / source.relative_to(root).with_suffix(".png")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        image = bpy.data.images.load(str(source), check_existing=False)
+        try:
+            image.colorspace_settings.name = "Non-Color"
+            image.save_render(filepath=str(target), scene=raw)
+            print("Baked", target, flush=True)
+        finally:
+            bpy.data.images.remove(image)
+    bpy.data.scenes.remove(raw)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("archive", type=Path)
+    parser.add_argument("archive", type=Path, nargs="?")
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--bake-exr", type=Path, metavar="OUTPUT",
+                        help="Only prepare linear sidecars for an existing extraction")
     args = parser.parse_args(sys.argv[sys.argv.index("--")+1:])
     if bpy.app.version[:2] != (5, 3):
         raise RuntimeError("Use Blender 5.3")
     root = args.directory.resolve()
+    if args.bake_exr is not None:
+        bake_tree_maps(root, args.bake_exr.resolve())
+        return
+    if not args.archive:
+        parser.error("archive is required for a new extraction")
     if (root / "scene.json").exists():
         raise FileExistsError("Use a new directory for another dataset")
     sha = unpack(args.archive, root)
+    bake_tree_maps(root, root)
     source = root / "JungleRuins/Blender/JungleRuins_Main.blend"
     bpy.ops.wm.open_mainfile(filepath=str(source), load_ui=False, use_scripts=False)
     bpy.context.scene.frame_set(0)

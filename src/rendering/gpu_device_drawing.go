@@ -125,6 +125,20 @@ func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, 
 		group.generateInstanceDriverData(g, material, state)
 		iSize := g.PhysicalDevice.PadBufferSize(uintptr(material.Shader.DriverData.Stride))
 		state.instanceBuffer.size = iSize
+		if group.static != nil {
+			// Only the compacted stream is bound to the GPU. Keep one small
+			// CPU material template per slot for the capture/upload cache.
+			for i := range state.rawData.byteMapping {
+				state.rawData.byteMapping[i] = unsafe.Pointer(&make([]byte, iSize)[0])
+			}
+			group.AlterPadding(int(iSize))
+			group.syncViewStateTemplates()
+			state.rawData.padding = group.rawData.padding
+			state.rawData.length = group.rawData.length
+			state.InstanceDriverData.instanceCapacity.Commit(capacity)
+			state.InstanceDriverData.descriptorCache.Invalidate()
+			return nil
+		}
 		var err error
 		for i := 0; i < maxFramesInFlight; i++ {
 			state.instanceBuffer.buffers[i], state.instanceBuffer.memories[i], err = g.CreateBuffer(iSize*uintptr(capacity),

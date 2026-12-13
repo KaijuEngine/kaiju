@@ -66,6 +66,7 @@ func testJungleFoliage(host *engine.Host) {
 	cam := host.PrimaryCamera()
 	cam.SetProperties(48, .001, 12, float32(host.Window.Width()), float32(host.Window.Height()))
 	view, _ := host.RenderViews.Default()
+	view.SetStaticShadowCache(true)
 	center := m.Low.Add(m.High).Scale(.5)
 	pose := func(i int) {
 		target := models[i].TransformPoint(center)
@@ -87,7 +88,11 @@ func testJungleFoliage(host *engine.Host) {
 		}
 		var compare func(int)
 		compare = func(i int) {
-			gpu := view.GeometryStats().Static
+			stats := view.GeometryStats()
+			if stats.CachedCascades != int(cam.NumCSMCascades()) {
+				panic(fmt.Sprint("missing stationary foliage shadow maps ", stats.CachedCascades))
+			}
+			gpu := stats.Static
 			if gpu.Placements != len(models) || gpu.IndirectDraws == 0 || gpu.Dispatches != 0 || gpu.Visible == 0 {
 				panic(fmt.Sprint("invalid stationary GPU stream ", gpu))
 			}
@@ -100,13 +105,17 @@ func testJungleFoliage(host *engine.Host) {
 			}
 			view.SetGeometryView(rendering.GeometryOriginal)
 			host.RunAfterFrames(10, func() {
-				cpu := view.GeometryStats().Static
+				source := view.GeometryStats()
+				if source.CachedCascades != 0 {
+					panic("original geometry reused cached cascades")
+				}
+				cpu := source.Static
 				ref, err := captureScreenshotImage(host)
 				if err != nil {
 					panic(err)
 				}
 				diff := measureGeometryDifference(img, ref)
-				fmt.Printf("Foliage pose %d: GPU %+v CPU %+v image %+v\n", i, gpu, cpu, diff)
+				fmt.Printf("Foliage pose %d: GPU %+v CPU %+v cached cascades %d image %+v\n", i, gpu, cpu, stats.CachedCascades, diff)
 				if cpu.DirectDraws == 0 || cpu.Visible != gpu.Visible || !diff.acceptable() {
 					panic("static GPU/CPU mismatch")
 				}

@@ -14,12 +14,26 @@ import (
 // Large sets are partitioned into spatial chunks to fit storage bindings.
 // Refinable meshes use ordinary drawings for per-placement detail selection.
 type StaticInstances struct {
-	mesh   *Mesh
-	models []matrix.Mat4
-	index  *scene_visibility.Index
+	mesh                 *Mesh
+	models               []matrix.Mat4
+	index                *scene_visibility.Index
+	minPixels, maxPixels matrix.Float
 }
 
 func NewStaticInstances(mesh *Mesh, models []matrix.Mat4) (*StaticInstances, error) {
+	if mesh == nil {
+		return nil, fmt.Errorf("missing static mesh")
+	}
+	return NewStaticInstanceLOD(mesh, models, mesh.Bounds(), 0, 0)
+}
+
+// NewStaticInstanceLOD uses the same full prototype bounds for every
+// section and tier. Adjacent bands share an exclusive upper / inclusive
+// lower threshold in pixels. Zero upper threshold means full detail.
+func NewStaticInstanceLOD(mesh *Mesh, models []matrix.Mat4, bounds geometry.AABB, minPixels, maxPixels matrix.Float) (*StaticInstances, error) {
+	if minPixels < 0 || (maxPixels != 0 && maxPixels <= minPixels) {
+		return nil, fmt.Errorf("invalid static detail band")
+	}
 	if mesh == nil || len(models) == 0 {
 		return nil, fmt.Errorf("static instances require a mesh and at least one transform")
 	}
@@ -30,7 +44,6 @@ func NewStaticInstances(mesh *Mesh, models []matrix.Mat4) (*StaticInstances, err
 			}
 		}
 	}
-	bounds := mesh.Bounds()
 	index, err := scene_visibility.BuildFrom(len(models), func(i int) scene_visibility.Placement {
 		box := bounds.Transform(models[i])
 		return scene_visibility.Placement{Center: box.Center, Extent: box.Extent}
@@ -38,7 +51,7 @@ func NewStaticInstances(mesh *Mesh, models []matrix.Mat4) (*StaticInstances, err
 	if err != nil {
 		return nil, err
 	}
-	return &StaticInstances{mesh: mesh, models: slices.Clone(models), index: index}, nil
+	return &StaticInstances{mesh: mesh, models: slices.Clone(models), index: index, minPixels: minPixels, maxPixels: maxPixels}, nil
 }
 
 // StaticInstanceStats reports camera draws only. Visible is read from the last
@@ -53,6 +66,7 @@ type staticInstanceView struct {
 }
 
 type staticInstanceKey struct {
+	detail     scene_visibility.DetailBand
 	frustum    geometry.Frustum
 	indexCount uint32
 	direct     bool

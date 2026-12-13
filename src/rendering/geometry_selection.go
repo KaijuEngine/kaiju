@@ -36,16 +36,19 @@ type GeometryStats struct {
 	VerifiedGPUFrames                                      uint64
 	IndirectPages                                          int
 	IndirectBatches, ShadowBatches                         int
+	CachedCascades                                         int
 	ArenaFallbacks, ShadowGPUPlacements                    int
 	SourceTriangles, Triangles, Clusters, Groups           int
 	ResidentPages, TotalPages, PendingPages, ResidentBytes int
 }
 
 type geometryViewState struct {
-	mode       GeometryViewMode
-	frozen     bool
-	projection geometryProjection
-	stats      GeometryStats
+	staticShadows  bool
+	shadowRevision uint64
+	mode           GeometryViewMode
+	frozen         bool
+	projection     geometryProjection
+	stats          GeometryStats
 }
 
 func (v *RenderView) SetGeometryView(mode GeometryViewMode) {

@@ -14,16 +14,21 @@ import (
 )
 
 type staticInstanceChunk struct {
-	pool   gpu_types.DescriptorPool
-	sets   [maxFramesInFlight]gpu_types.DescriptorSet
-	frames [maxFramesInFlight]staticInstanceFrame
+	resident *geometryBlock
+	latest   *staticInstanceFrame
+	template scene_visibility.CellBatch
+	pool     gpu_types.DescriptorPool
+	sets     [maxFramesInFlight]gpu_types.DescriptorSet
+	frames   [maxFramesInFlight]staticInstanceFrame
 }
 
 type staticInstanceFrame struct {
-	batch scene_visibility.CellBatch
-	block *geometryBlock
-	set   vk.DescriptorSet
-	key   staticInstanceKey
+	chunk  *staticInstanceChunk
+	region vk.BufferCopy
+	batch  scene_visibility.CellBatch
+	block  *geometryBlock
+	set    vk.DescriptorSet
+	key    staticInstanceKey
 }
 
 type staticInstanceCompute struct {
@@ -58,22 +63,70 @@ func (c *staticInstanceCompute) record(cmd vk.CommandBuffer) {
 	if len(c.jobs) == 0 {
 		return
 	}
+	// A large chunk has one GPU-local copy, shared between fence slots.
+	// Wait for earlier draws and count readbacks before changing that copy.
+	transfer := false
+	for _, f := range c.jobs {
+		ch := f.chunk
+		if ch.resident == nil {
+			continue
+		}
+		if !transfer {
+			vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageVertexInputBit|vulkan_const.PipelineStageDrawIndirectBit|vulkan_const.PipelineStageTransferBit|vulkan_const.PipelineStageComputeShaderBit), vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit|vulkan_const.PipelineStageComputeShaderBit), 0, 0, nil, 0, nil, 0, nil)
+			transfer = true
+		}
+		dst := vk.Buffer(ch.resident.buffer.Handle)
+		b := f.batch
+		if ch.latest == nil {
+			f.region = vk.BufferCopy{Size: vk.DeviceSize(b.InstanceOffset(0)) * 4}
+			vk.CmdCopyBuffer(cmd, vk.Buffer(f.block.buffer.Handle), dst, 1, &f.region)
+			// All subsequent slots only need a header and command. The CPU
+			// reference path reads placements from the original spatial tree.
+			ch.template.Words = slices.Clone(ch.template.Words[:b.Words[1]])
+		} else {
+			// Only the planes, LOD parameters, material and indirect command change.
+			vk.CmdUpdateBuffer(cmd, dst, 0, vk.DeviceSize(b.Words[1])*4, &b.Words[0])
+			at := b.CommandOffset(0)
+			vk.CmdUpdateBuffer(cmd, dst, vk.DeviceSize(at)*4, 20, &b.Words[at])
+		}
+		ch.latest = f
+	}
+	if transfer {
+		c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessTransferWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessShaderReadBit | vulkan_const.AccessShaderWriteBit | vulkan_const.AccessIndirectCommandReadBit)}
+		vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit), vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit|vulkan_const.PipelineStageDrawIndirectBit), 0, 1, &c.barrier, 0, nil, 0, nil)
+	}
 	id := &c.shader.RenderId
 	vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointCompute, vk.Pipeline(id.computePipeline.Handle))
 	for _, f := range c.jobs {
 		vk.CmdBindDescriptorSets(cmd, vulkan_const.PipelineBindPointCompute, vk.PipelineLayout(id.pipelineLayout.Handle), 0, 1, &f.set, 0, nil)
 		vk.CmdDispatch(cmd, f.batch.GroupsX, 1, 1)
 	}
+	c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessIndirectCommandReadBit | vulkan_const.AccessVertexAttributeReadBit | vulkan_const.AccessHostReadBit | vulkan_const.AccessTransferReadBit)}
+	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit), vk.PipelineStageFlags(vulkan_const.PipelineStageDrawIndirectBit|vulkan_const.PipelineStageVertexInputBit|vulkan_const.PipelineStageHostBit|vulkan_const.PipelineStageTransferBit), 0, 1, &c.barrier, 0, nil, 0, nil)
+	if transfer {
+		for _, f := range c.jobs {
+			if f.chunk.resident == nil {
+				continue
+			}
+			at := vk.DeviceSize(f.batch.CommandOffset(0)+1) * 4
+			f.region = vk.BufferCopy{SrcOffset: at, DstOffset: at, Size: 4}
+			vk.CmdCopyBuffer(cmd, vk.Buffer(f.chunk.resident.buffer.Handle), vk.Buffer(f.block.buffer.Handle), 1, &f.region)
+		}
+		c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessTransferWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessHostReadBit)}
+		vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit), vk.PipelineStageFlags(vulkan_const.PipelineStageHostBit), 0, 1, &c.barrier, 0, nil, 0, nil)
+	}
 	clear(c.jobs)
 	c.jobs = c.jobs[:0]
-	c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessIndirectCommandReadBit | vulkan_const.AccessVertexAttributeReadBit | vulkan_const.AccessHostReadBit)}
-	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit), vk.PipelineStageFlags(vulkan_const.PipelineStageDrawIndirectBit|vulkan_const.PipelineStageVertexInputBit|vulkan_const.PipelineStageHostBit), 0, 1, &c.barrier, 0, nil, 0, nil)
 }
 
 func (v *staticInstanceView) destroy(ld *GPULogicalDevice) {
 	for i := range v.chunks {
 		ch := &v.chunks[i]
 		trash := bufferTrash{delay: maxFramesInFlight, pool: ch.pool, sets: ch.sets}
+		if ch.resident != nil {
+			trash.namedBuffers[0] = []gpu_types.Buffer{ch.resident.buffer}
+			trash.namedMemories[0] = []gpu_types.DeviceMemory{ch.resident.memory}
+		}
 		for slot := range ch.frames {
 			if b := ch.frames[slot].block; b != nil {
 				ld.bufferTrash.device.UnmapMemory(b.memory)
@@ -94,10 +147,10 @@ func (v *staticInstanceView) init(g *GPUDevice, src *StaticInstances, stride int
 		return err
 	}
 	for b := range batches {
-		b.SetSharedTail(uint32(stride - 16))
+		b.PackSourceTail(uint32(stride - 16))
 		records := b.Records()
 		for i, id := range b.PlacementIDs() {
-			copy(records[i*stride:], unsafe.Slice((*uint32)(unsafe.Pointer(&src.models[id])), 16))
+			copy(records[i*16:], unsafe.Slice((*uint32)(unsafe.Pointer(&src.models[id])), 16))
 		}
 		v.chunks = append(v.chunks, staticInstanceChunk{})
 		ch := &v.chunks[len(v.chunks)-1]
@@ -107,22 +160,59 @@ func (v *staticInstanceView) init(g *GPUDevice, src *StaticInstances, stride int
 			if err != nil {
 				return err
 			}
-		}
-		for slot := range ch.frames {
-			f := &ch.frames[slot]
-			f.block = newGeometryBlock(g, size, gpu_types.BufferUsageStorageBufferBit|gpu_types.BufferUsageVertexBufferBit|gpu_types.BufferUsageIndirectBufferBit)
-			if f.block == nil {
-				return fmt.Errorf("could not allocate %d-byte static instance buffer", size)
-			}
-			f.batch = scene_visibility.CellBatch{GroupsX: b.GroupsX, GroupsY: 1, Words: unsafe.Slice((*uint32)(unsafe.Pointer(&f.block.mapped[0])), len(b.Words))}
-			copy(f.batch.Words, b.Words)
-			if ch.sets[slot].IsValid() {
-				f.set = vk.DescriptorSet(ch.sets[slot].Handle)
-				info := bufferInfo(vk.Buffer(f.block.buffer.Handle), vk.DeviceSize(size))
-				write := prepareSetWriteBuffer(f.set, []vk.DescriptorBufferInfo{info}, 0, vulkan_const.DescriptorTypeStorageBuffer)
-				vk.UpdateDescriptorSets(vk.Device(g.LogicalDevice.Handle), 1, &write, 0, nil)
+			if size >= 32<<10 && b.Words[1] <= 16384 {
+				ch.resident = allocateGeometryBlock(g, size, staticStreamUsage|gpu_types.BufferUsageTransferDstBit|gpu_types.BufferUsageTransferSrcBit, gpu_types.MemoryPropertyDeviceLocalBit)
 			}
 		}
+		// The swapchain generally uses only a few of maxFramesInFlight.
+		// Allocate large streams on first use of each actual fence slot.
+		ch.template = scene_visibility.CellBatch{GroupsX: b.GroupsX, GroupsY: 1, Words: slices.Clone(b.Words[:b.InstanceOffset(0)])}
+	}
+	return nil
+}
+
+const staticStreamUsage = gpu_types.BufferUsageStorageBufferBit | gpu_types.BufferUsageVertexBufferBit | gpu_types.BufferUsageIndirectBufferBit
+
+func (ch *staticInstanceChunk) ensureFrame(g *GPUDevice, slot int, reference bool) error {
+	f := &ch.frames[slot]
+	b := ch.template
+	size := int(b.InstanceOffset(1)) * 4
+	// GPU-local chunks never read the output back except for a single
+	// command counter. Reserve full vertex storage only for direct draws.
+	mappedSize := size
+	if ch.resident != nil && !reference {
+		mappedSize = int(b.CommandOffset(0)+5) * 4
+		if ch.latest == nil {
+			mappedSize = int(b.InstanceOffset(0)) * 4
+		}
+	}
+	if f.block != nil && len(f.block.mapped) >= mappedSize {
+		return nil
+	}
+	f.chunk = ch
+	next := newGeometryBlock(g, mappedSize, staticStreamUsage|gpu_types.BufferUsageTransferSrcBit|gpu_types.BufferUsageTransferDstBit)
+	if next == nil {
+		return fmt.Errorf("could not allocate %d-byte static instance buffer", mappedSize)
+	}
+	if f.block != nil {
+		// This slot's fence has completed. Only the resident buffer can
+		// still be in use by other slots.
+		f.block.destroy(g)
+		f.key = staticInstanceKey{}
+	}
+	f.block = next
+	f.batch = scene_visibility.CellBatch{GroupsX: b.GroupsX, GroupsY: 1, Words: unsafe.Slice((*uint32)(unsafe.Pointer(&f.block.mapped[0])), mappedSize/4)}
+	copy(f.batch.Words, b.Words)
+	clear(f.batch.Words[b.CommandOffset(0) : b.CommandOffset(0)+5])
+	if ch.sets[slot].IsValid() {
+		f.set = vk.DescriptorSet(ch.sets[slot].Handle)
+		buf := f.block
+		if ch.resident != nil {
+			buf = ch.resident
+		}
+		info := bufferInfo(vk.Buffer(buf.buffer.Handle), vk.DeviceSize(size))
+		write := prepareSetWriteBuffer(f.set, []vk.DescriptorBufferInfo{info}, 0, vulkan_const.DescriptorTypeStorageBuffer)
+		vk.UpdateDescriptorSets(vk.Device(g.LogicalDevice.Handle), 1, &write, 0, nil)
 	}
 	return nil
 }
@@ -132,13 +222,18 @@ func (v *staticInstanceView) init(g *GPUDevice, src *StaticInstances, stride int
 func (f *staticInstanceFrame) update(key staticInstanceKey, tail []uint32) bool {
 	b := &f.batch
 	shared := b.SharedTail()
-	if key == f.key && slices.Equal(shared[:len(tail)], tail) {
+	reuse := key == f.key && slices.Equal(shared[:len(tail)], tail)
+	if !key.direct && f.chunk != nil && f.chunk.resident != nil {
+		last := f.chunk.latest
+		reuse = reuse && last != nil && last.key == key && slices.Equal(last.batch.SharedTail()[:len(tail)], tail)
+	}
+	if reuse {
 		return false
 	}
 	f.key = key
 	copy(shared, tail)
 	clear(shared[len(tail):])
-	b.Prepare(0, key.frustum)
+	b.PrepareDetail(0, key.frustum, key.detail)
 	b.Words[b.CommandOffset(0)] = key.indexCount
 	return true
 }
@@ -149,12 +244,15 @@ func (f *staticInstanceFrame) compactCPU(src *StaticInstances, visible scene_vis
 	b := f.batch
 	dst := b.Words[b.InstanceOffset(0):]
 	n := uint32(0)
-	end := start + uint32(len(b.PlacementIDs()))
+	end := start + b.PlacementCount()
 	for _, span := range visible.Ranges {
 		if span.First >= end {
 			break
 		}
 		for j := max(start, span.First); j < min(end, span.First+span.Count); j++ {
+			if !src.index.InBand(j, f.key.detail) {
+				continue
+			}
 			id := src.index.PlacementIDs()[j]
 			copy(dst, unsafe.Slice((*uint32)(unsafe.Pointer(&src.models[id])), 16))
 			copy(dst[16:], b.SharedTail())
@@ -182,7 +280,11 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		}
 		state.static = v
 	}
-	key := staticInstanceKey{frustum: view.geometryProjection().frustum, indexCount: group.Mesh.MeshId.indexCount}
+	p := view.geometryProjection()
+	key := staticInstanceKey{frustum: p.frustum, indexCount: group.Mesh.MeshId.indexCount}
+	if src.minPixels != 0 || src.maxPixels != 0 {
+		key.detail = scene_visibility.DetailBand{Eye: p.eye, PixelScale: p.pixelScale, MinPixels: src.minPixels, MaxPixels: src.maxPixels}
+	}
 	reference := view.Key() != nil && view.Key().GeometryView() == GeometryOriginal
 	stats := &g.passes.geometry.Static
 	if rp := group.MaterialInstance.renderPass; rp.IsShadowPass() {
@@ -198,9 +300,13 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 	var first uint32
 	var result scene_visibility.Result
 	for i := range state.static.chunks {
+		if err := state.static.chunks[i].ensureFrame(g, slot, reference); err != nil {
+			slog.Error("Failed to allocate static instance stream", "error", err)
+			return false
+		}
 		f := &state.static.chunks[i].frames[slot]
 		b := &f.batch
-		n := uint32(len(b.PlacementIDs()))
+		n := b.PlacementCount()
 		key.direct = reference || f.set == nil
 		if stats != nil {
 			stats.Placements += int(n)

@@ -52,3 +52,27 @@ func TestCascadeCaptureUsesUpdatedIndependentProjectionCache(t *testing.T) {
 		t.Fatal("snapshot did not preserve the camera basis")
 	}
 }
+
+func TestShadowDistanceLimitsOnlyShadowProjections(t *testing.T) {
+	c := NewStandardCamera(1920, 1080, 1920, 1080, matrix.Vec3Zero())
+	c.SetFarPlane(1000)
+	main := c.Projection()
+	for _, count := range []uint8{0, 1, 3} {
+		c.SetNumCSMCascades(count)
+		c.NewFrame()
+		c.SetShadowDistance(128)
+		if !c.IsDirty() || c.Projection() != main || c.FarPlane() != 1000 {
+			t.Fatal("shadow range must invalidate light state without changing camera projection")
+		}
+		snapshot := NewSnapshotCamera(c)
+		splits := snapshot.CSMCascadeDistances()
+		last := snapshot.NumCSMCascades() - 1
+		if splits[last] != 128 || snapshot.LightFrustumCSMProjections()[last] == main {
+			t.Fatalf("invalid capped splits for count %d: %v", count, splits)
+		}
+		c.SetShadowDistance(0)
+		if c.CSMCascadeDistances()[last] != 1000 {
+			t.Fatal("reset did not restore camera far plane")
+		}
+	}
+}

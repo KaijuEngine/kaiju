@@ -1,0 +1,333 @@
+//go:build debug && editor
+
+package integration_testing
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"sync"
+	"time"
+
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/engine/geometry"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
+	vg "kaijuengine.com/rendering/virtual_geometry"
+	"kaijuengine.com/tools/jungle"
+)
+
+func init() { tests["jungle-scene"] = testJungleScene }
+
+type jungleSceneReport struct {
+	SourceSHA256, GoVersion                                                                string
+	Width, Height, Warmup                                                                  int
+	Source                                                                                 jungle.Totals
+	SurfacePlacements, StagedPlacements, VirtualSections, InstanceSections, MaskedSections int
+	OpeningInstances, OpeningSectionInstances                                              int
+	Idle, Path                                                                             jungle.Measurement
+	IdleGeometry, PathGeometry                                                             rendering.GeometryStats
+	IdleGPU, PathGPU                                                                       jungleGPUReport
+}
+
+type junglePart struct {
+	vertices  []vg.Vertex
+	indices   []uint32
+	hierarchy *vg.Hierarchy
+	section   int
+	tier      jungle.InstanceTier
+}
+
+func cookJunglePrototype(s *jungle.Scene, id int, tiers []jungle.InstanceTier) []junglePart {
+	m := s.Meshes[id]
+	vertices, indices, err := s.Geometry(id)
+	if err != nil {
+		panic(err)
+	}
+	var locked map[matrix.Vec3]bool
+	if m.Placements == 1 && len(m.Sections) > 1 {
+		locked = make(map[matrix.Vec3]bool)
+		owner := make(map[matrix.Vec3]int)
+		at := 0
+		for i, sec := range m.Sections {
+			for _, index := range indices[at : at+3*sec.Triangles] {
+				p := vertices[index].Position
+				if prev, ok := owner[p]; ok && prev != i {
+					locked[p] = true
+				}
+				owner[p] = i
+			}
+			at += 3 * sec.Triangles
+		}
+	}
+	var parts []junglePart
+	at := 0
+	for i, sec := range m.Sections {
+		if sec.Triangles == 0 {
+			continue
+		}
+		src := indices[at : at+3*sec.Triangles]
+		at += len(src)
+		masked := s.Materials[sec.Material].AlphaLinked
+		if m.Placements == 1 {
+			v, idx := vertices, src
+			if len(m.Sections) > 1 {
+				v, idx = jungle.CompactSection(vertices, src)
+			}
+			build := vg.Build
+			if masked {
+				build = vg.BuildFoliage
+			}
+			h, err := build(v, idx, locked)
+			if err != nil {
+				panic(err)
+			}
+			parts = append(parts, junglePart{vertices: v, indices: idx, hierarchy: h, section: i})
+			continue
+		}
+		lod := jungle.NewSectionLOD(vertices, src, masked)
+		for _, t := range tiers {
+			if len(t.Models) == 0 {
+				continue
+			}
+			target := t.Triangles
+			if len(m.Sections) > 1 {
+				target = max(6, target*sec.Triangles/m.Triangles)
+			}
+			v, idx := lod.Simplify(target)
+			if len(idx) == 0 {
+				panic("empty vegetation section " + m.Name)
+			}
+			parts = append(parts, junglePart{vertices: v, indices: idx, section: i, tier: t})
+		}
+	}
+	return parts
+}
+
+func testJungleScene(host *engine.Host) {
+	start := time.Now()
+	root := os.Getenv("KAIJU_JUNGLE")
+	s, err := jungle.Open(root)
+	if err != nil {
+		panic(err)
+	}
+	models, err := s.AllModels()
+	if err != nil {
+		panic(err)
+	}
+	r := &jungleSceneReport{SourceSHA256: s.SourceSHA256, Source: s.Totals, GoVersion: runtime.Version(), Width: host.Window.Width(), Height: host.Window.Height(), Warmup: 180}
+	settings := vg.DefaultSettings()
+	settings.MemoryBudgetMiB = 512
+	settings.UploadBudgetMiB = 16
+	settings.PixelError = 2
+	host.MeshCache().SetGeometrySettings(settings)
+	cam := host.PrimaryCamera().(*cameras.StandardCamera)
+	c := s.Camera
+	c.Width, c.Height = r.Width, r.Height
+	cam.SetProperties(c.VerticalFOV, c.Near, c.Far, float32(c.Width), float32(c.Height))
+	cam.SetShadowDistance(128)
+	light := rendering.NewLight(host.Window.GpuInstance.PrimaryDevice(), host.AssetDatabase(), host.MaterialCache(), rendering.LightTypeDirectional)
+	// Blender SINGLE_SCATTERING sky at frame zero, converted to Y-up.
+	light.SetDirection(matrix.Vec3{-.9866, -.1478, -.0690}.Normal())
+	light.SetDiffuse(matrix.Vec3{1, .635, .247})
+	light.SetIntensity(7)
+	light.SetAmbient(matrix.Vec3{.32, .38, .48})
+	addJungleSun(host, light)
+	host.SetSwapChainClearColor(matrix.Color{.82, .9, 1, 1})
+	window := c.Window(192)
+	opening := c.Frustum(0)
+	fmt.Println("Jungle Ruins loading", r.Source.Instances, "placements at", r.Width, r.Height)
+	// Cook pure mesh data concurrently. Register assets and drawings on the
+	// host thread in export order to keep the submission order deterministic.
+	cooked := make([][]junglePart, len(models))
+	staged := make([]int, len(models))
+	var wg sync.WaitGroup
+	jobs := make(chan int, len(models))
+	for range min(runtime.GOMAXPROCS(0), 4) {
+		wg.Go(func() {
+			for i := range jobs {
+				m := s.Meshes[i]
+				if m.Placements == 1 {
+					staged[i] = 1
+					cooked[i] = cookJunglePrototype(s, i, nil)
+				} else {
+					tiers, n := window.Tiers(m, models[i])
+					staged[i] = n
+					if n > 0 {
+						cooked[i] = cookJunglePrototype(s, i, tiers)
+					}
+				}
+			}
+		})
+	}
+	for i, m := range s.Meshes {
+		if m.Triangles == 0 {
+			continue
+		}
+		r.SurfacePlacements += m.Placements
+		jobs <- i
+		if m.Placements > 1 {
+			// Independent of the loading volume and of GPU detail selection.
+			// Every visible prototype must contribute each section exactly once.
+			bounds := geometry.AABBFromMinMax(m.Low, m.High)
+			for _, world := range models[i] {
+				box := bounds.Transform(world)
+				if box.IntersectsFrustum(opening) {
+					r.OpeningInstances++
+					r.OpeningSectionInstances += len(m.Sections)
+				}
+			}
+		}
+	}
+	close(jobs)
+	wg.Wait()
+	fmt.Println("Jungle Ruins cooked", time.Since(start))
+	for id, parts := range cooked {
+		m := s.Meshes[id]
+		r.StagedPlacements += staged[id]
+		for j, part := range parts {
+			material := s.Materials[m.Sections[part.section].Material]
+			mat, sd, err := jungleSceneMaterial(host, root, material, 1024)
+			if err != nil {
+				panic(err)
+			}
+			key := fmt.Sprintf("jungle-scene-%d-%d", id, j)
+			d := rendering.Drawing{Material: mat, ShaderData: sd}
+			if material.AlphaLinked {
+				r.MaskedSections++
+			}
+			if part.hierarchy != nil {
+				sd.SetModel(models[id][0])
+				d.Mesh = host.MeshCache().MeshWithGeometry(key, part.vertices, part.indices, part.hierarchy)
+				d.ViewCuller = &host.Cameras.Primary
+				r.VirtualSections++
+			} else {
+				t := part.tier
+				d.Mesh = host.MeshCache().Mesh(key, part.vertices, part.indices)
+				d.Static, err = rendering.NewStaticInstanceLOD(d.Mesh, t.Models, geometry.AABBFromMinMax(m.Low, m.High), t.MinPixels, t.MaxPixels)
+				if err != nil {
+					panic(err)
+				}
+				d.SkipShadows = !t.CastsShadow
+				r.InstanceSections++
+			}
+			host.Drawings.AddDrawing(d)
+		}
+	}
+	fmt.Printf("Jungle Ruins staged %d/%d surfaces, %d virtual sections, %d instance sections (%d masked) in %s\n", r.StagedPlacements, r.SurfacePlacements, r.VirtualSections, r.InstanceSections, r.MaskedSections, time.Since(start))
+	runJungleScene(host, c, jungleOutput(root), r)
+}
+
+func runJungleScene(host *engine.Host, c jungle.Camera, output string, r *jungleSceneReport) {
+	cam := host.PrimaryCamera().(*cameras.StandardCamera)
+	pose := func(i int) {
+		p := c.Path[i]
+		cam.SetPositionAndLookAtWithUp(p.Eye, p.Eye.Add(p.Forward), p.Up)
+	}
+	pose(0)
+	device := host.Window.GpuInstance.PrimaryDevice()
+	device.SetGPUTimingEnabled(true)
+	view, _ := host.RenderViews.Default()
+	view.SetStaticShadowCache(true)
+	const idle = 360
+	end := idle + len(c.Path)
+	cpu := make([]time.Duration, end)
+	gpu := make([]rendering.GPUFrameTiming, end)
+	var before, after runtime.MemStats
+	var last time.Time
+	profile := os.Getenv("KAIJU_JUNGLE_PROFILE") == "1"
+	frame := -r.Warmup
+	// Drive the camera on the host thread. Registering the benchmark as a
+	// gameplay job would turn a single idle updater into a parallel batch.
+	host.AddAnimationUpdate(func(_ float64) {
+		defer func() { frame++ }()
+		if frame < 0 {
+			if frame == -r.Warmup+20 {
+				fmt.Println("Jungle Ruins warming up", view.GeometryStats())
+				// The one-time cook drops gigabytes of corner and placement
+				// scratch. Reclaim it here, before the timed steady state, so
+				// the background scavenger needn't pace that work over the shot.
+				debug.FreeOSMemory()
+				if profile {
+					runtime.MemProfileRate = 1
+				}
+			}
+			if frame == -24 {
+				img, err := captureScreenshotImage(host)
+				if err != nil {
+					panic(err)
+				}
+				if err = writeScreenshotImage(img, filepath.Join(output, "scene.png")); err != nil {
+					panic(err)
+				}
+			}
+			return
+		}
+		if frame == 0 {
+			if profile {
+				writeJungleHeap(output, "scene-before")
+			}
+			runtime.ReadMemStats(&before)
+			last = time.Now()
+			return
+		}
+		now := time.Now()
+		cpu[frame-1] = now.Sub(last)
+		gpu[frame-1] = device.GPUTiming()
+		last = now
+		if frame == idle {
+			runtime.ReadMemStats(&after)
+			if profile {
+				writeJungleHeap(output, "scene-idle")
+				os.Exit(0)
+			}
+			r.Idle = jungle.Summarize(cpu[:idle], before, after)
+			r.IdleGeometry = view.GeometryStats()
+			fmt.Println("Idle", r.Idle, r.IdleGeometry)
+			runtime.ReadMemStats(&before)
+			last = time.Now()
+		}
+		if frame >= idle && frame < end {
+			pose(frame - idle)
+		}
+		if frame != end {
+			return
+		}
+		runtime.ReadMemStats(&after)
+		r.Path = jungle.Summarize(cpu[idle:], before, after)
+		r.PathGeometry = view.GeometryStats()
+		trim := min(8, (len(c.Path)-1)/2)
+		r.IdleGPU = summarizeGPU(gpu[8 : idle-8])
+		r.PathGPU = summarizeGPU(gpu[idle+trim : end-trim])
+		data, err := json.MarshalIndent(r, "", "  ")
+		if err != nil {
+			panic(err)
+		}
+		if err = os.WriteFile(filepath.Join(output, "scene-report.json"), data, 0644); err != nil {
+			panic(err)
+		}
+		fmt.Println(string(data))
+		if r.IdleGeometry.Static.Visible != r.OpeningSectionInstances {
+			panic(fmt.Sprintf("opening view drew %d section instances, expected %d", r.IdleGeometry.Static.Visible, r.OpeningSectionInstances))
+		}
+		if r.IdleGeometry.CachedCascades != 3 || r.PathGeometry.CachedCascades != 0 || r.PathGeometry.Static.Dispatches == 0 {
+			panic("unexpected shadow or instance cache state")
+		}
+		for _, stats := range []rendering.GeometryStats{r.IdleGeometry, r.PathGeometry} {
+			if stats.Triangles == 0 || stats.IndirectPages == 0 || (stats.ShadowGPUPlacements == 0 && stats.CachedCascades == 0) || stats.Static.Visible == 0 || stats.Static.IndirectDraws == 0 || stats.Static.DirectDraws != 0 || r.MaskedSections == 0 {
+				panic("incomplete Jungle Ruins draw")
+			}
+		}
+		if r.IdleGPU.Supported && (r.IdleGPU.Samples == 0 || r.PathGPU.Samples == 0) {
+			panic("missing scene GPU timing")
+		}
+		if os.Getenv("KAIJU_JUNGLE_REQUIRE_ZERO") == "1" && r.Idle.TotalMallocs != 0 {
+			panic(fmt.Sprintf("idle frames allocated %d objects", r.Idle.TotalMallocs))
+		}
+		os.Exit(0)
+	})
+}

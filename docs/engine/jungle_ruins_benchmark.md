@@ -1,6 +1,6 @@
 # Jungle Ruins benchmark
 
-The fixture measures full-scene CPU and Vulkan visibility, terrain and foliage cooking, and separate Vulkan renders of the textured pyramid, a terrain tile and one instanced foliage prototype. Keep those workloads separate when comparing revisions.
+`jungle-scene` renders the Blender camera shot with virtualized terrain and architecture, instanced vegetation, PBR and three directional shadow cascades. Separate CPU and Vulkan visibility, pyramid, terrain and foliage tests isolate individual costs.
 
 ## Initial measurements
 
@@ -35,7 +35,51 @@ The custom render engine enumerates the **render** dependency graph. The viewpor
 
 The original reference images are under `JungleRuins/Render_*.png` with `JungleRuins/credits_license.txt`. Treat them as artist references. They are not pixel-matched golden frames for the isolated pyramid. Preserve the credits and license with the dataset. The scene is credited to Cristiano Siqueira with additional artistic support from Charlene Teets. Follow the publication citation in the supplied credits.
 
-## Run the benchmarks
+## Run the full scene
+
+New Blender 5.3 extractions include linear PNG copies of the two DWAA palm maps. For an older extraction missing the `linear` directory, prepare them once from the repository root.
+
+```powershell
+& 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' --background --factory-startup --disable-autoexec --python-exit-code 1 --python src/tools/jungle/extract.py -- $env:KAIJU_JUNGLE --bake-exr $env:KAIJU_JUNGLE
+```
+
+Run the benchmark in a fresh process with the editor integration tags. The first launch caches decoded textures in the output directory. Set `KAIJU_JUNGLE_OUTPUT` to redirect the cache, screenshot and reports outside the dataset.
+
+```powershell
+$env:KAIJU_JUNGLE = "$HOME\Documents\KaijuBenchmarks\JungleRuins_1_0_1b"
+$env:KAIJU_JUNGLE_REQUIRE_ZERO = "1"
+$env:CGO_ENABLED = "0"
+Set-Location src
+go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
+Set-Location ..
+.\kaijuengine.com.exe -integrationtest=jungle-scene
+```
+
+The loader scans all 8,653,286 placements once and excludes 205 empty emitters. It cooks all 104 single-placement material sections as virtual geometry, locking shared borders. A 512 MiB detail pool streams up to 16 MiB per frame with a two-pixel error target. Vegetation uses indexed indirect draws with fixed topology per detail level. The CPU stages the camera path envelope and nearby casters within 192 m. GPU compute tests individual bounds and selects one detail level per section using the current camera. Camera and light views share the same detail thresholds. A new path requires restaging. This benchmark covers the supplied 120 poses, with no free-roaming streaming or wind animation.
+
+At 1280 × 720 the loading window includes 3,142,364 surface placements. The independent CPU frustum scan expects 1,918,575 repeated placements in the opening pose, yielding 2,120,533 visible section instances. The test checks the completed GPU count against that result. `Static.Placements` includes material sections and overlapping detail candidates. `Static.Visible` counts sections after visibility and detail selection, with readback delayed by a fence slot. Virtual geometry triangle counts exclude instanced foliage.
+
+The material adapter resolves 111 referenced materials, including 13 cutouts. It caps textures at 1024 pixels, packs metallic and roughness and samples the same alpha mask in the color and depth passes. The sun approximates the exported sky at frame zero. The PBR shader uses ACES and does not reproduce Blender's Filmic transform, transmission, subsurface scattering or custom water IOR. Thin vegetation can alias at this resolution.
+
+The camera uses 128 m of directional shadow coverage. `RenderView.SetStaticShadowCache(true)` enables reuse on this immutable shot. Moving the camera, changing a caster or streaming detail invalidates reuse. Call `InvalidateStaticShadows()` after editing a mesh, shader or opacity texture in place. Leave caching disabled for animated caster shaders.
+
+`scene.png` captures the opening view outside timing. `scene-report.json` includes 180 warmup frames followed by 360 stationary and 120 moving samples. Warmup releases the temporary cook buffers. Timed frames keep Go GC enabled and count process-wide Go heap activity with `runtime.ReadMemStats`. The strict check fails for any idle allocation. Run `KAIJU_JUNGLE_PROFILE=1` separately to write `scene-before.pprof` and `scene-idle.pprof` for allocation analysis.
+
+### Full-scene Vulkan results
+
+Three fresh launches on the Ryzen 9 7900X and RTX 4080 SUPER used Go 1.27.0, the debug/editor build above, Vulkan validation, 1280 × 720 and a warm texture cache. The camera runs on the host animation callback, leaving the gameplay updater unchanged. Wall measurements span host frames. GPU timestamps cover the recorded passes within each frame.
+
+| Run | Idle median / p95 ms | Idle GPU median ms | Moving median / p95 ms | Moving GPU median ms | Idle / moving Go allocations |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 10.23 / 13.45 | 6.76 | 37.16 / 46.87 | 36.49 | 0 / 0 |
+| 2 | 13.29 / 20.50 | 6.77 | 40.04 / 54.53 | 35.04 | 0 / 0 |
+| 3 | 10.29 / 21.49 | 6.78 | 46.56 / 88.71 | 35.33 | 0 / 0 |
+
+All 1,080 stationary and 360 moving samples together recorded zero Go heap objects, zero allocated bytes and zero garbage collections. Earlier runs caught intermittent allocations during memory reclamation, window events and worker scheduling. Keep the strict gate enabled. The measurements exclude native allocations and do not establish a speedup over another engine.
+
+All three opening views matched the CPU section count. The renderer issued 399 indexed indirect instance draws with zero direct fallbacks, reused three cached cascades at idle, then redrew all three during motion. The moving GPU medians for the individual cascades were approximately 7.3, 8.2 and 12.0 ms. Moving shadows and the variability in wall times merit further profiling.
+
+## Run the isolated benchmarks
 
 Set `KAIJU_JUNGLE` in each new shell. Skip extraction for an existing dataset. Run each timing workload separately, keep the window size fixed and record the GPU, driver, build tags and power settings alongside results. The commands below refresh the local reports.
 

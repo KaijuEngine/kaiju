@@ -8,8 +8,15 @@ layout(push_constant) uniform Push {
 };
 
 layout(location = LOCATION_START) in int lightIndex;
+#ifdef MASKED
+layout(location = LOCATION_START + 1) in float opacity;
+layout(location = 0) out vec3 uvAlpha;
+#endif
 
 void main() {
+#ifdef MASKED
+	uvAlpha = vec3(UV0, Color.a * opacity);
+#endif
 	if (lightIndex < 0 || lightIndex >= MAX_LIGHTS) {
 		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 		return;

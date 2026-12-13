@@ -309,7 +309,8 @@ type DrawInstanceViewState struct {
 }
 
 type DrawInstanceFrameData struct {
-	uiOrder []UIPaintPlacement
+	uiOrder  []UIPaintPlacement
+	revision uint64
 	// Packed CPU bytes, independent of Vulkan's aligned instance stride.
 	raw          []byte
 	uploaded     [maxFramesInFlight]bool
@@ -660,6 +661,7 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 		}
 	}
 	if changed {
+		state.frameData.revision++
 		clear(state.frameData.uploaded[:])
 	}
 	d.visibleCount = state.visibleCount

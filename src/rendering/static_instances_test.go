@@ -85,3 +85,41 @@ func TestStaticStreamReuseAndDrawIsolation(t *testing.T) {
 		}
 	}
 }
+
+func TestResidentStaticStreamTracksLastWriter(t *testing.T) {
+	idx, err := scene_visibility.Build([]scene_visibility.Placement{{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	batches, err := idx.DrawBatches([]geometry.Frustum{{}}, func(uint32) scene_visibility.DrawGeometry { return scene_visibility.DrawGeometry{IndexCount: 3} }, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for b := range batches {
+		b.PackSourceTail(4)
+		ch := staticInstanceChunk{resident: &geometryBlock{}}
+		a, z := &ch.frames[0], &ch.frames[1]
+		for _, f := range []*staticInstanceFrame{a, z} {
+			f.chunk = &ch
+			f.batch = scene_visibility.CellBatch{Words: slices.Clone(b.Words), GroupsY: 1}
+		}
+		key := staticInstanceKey{indexCount: 3}
+		tail := []uint32{12}
+		a.update(key, tail)
+		ch.latest = a
+		if a.update(key, tail) {
+			t.Fatal("unchanged resident stream dispatched again")
+		}
+		z.update(key, []uint32{13})
+		ch.latest = z
+		if !a.update(key, tail) {
+			t.Fatal("reused stale material after another slot wrote the stream")
+		}
+		moved := key
+		moved.detail.Eye[0] = 9
+		z.update(moved, tail)
+		if !a.update(key, tail) {
+			t.Fatal("reused stale camera after another slot wrote the stream")
+		}
+	}
+}

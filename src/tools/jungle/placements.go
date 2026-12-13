@@ -41,3 +41,34 @@ func (s *Scene) Models(id int) ([]matrix.Mat4, error) {
 	}
 	return models, nil
 }
+
+// AllModels reads the cell-ordered instance stream once, grouping affine
+// matrices by prototype without allocating an object for each placement.
+func (s *Scene) AllModels() ([][]matrix.Mat4, error) {
+	f, err := os.Open(filepath.Join(s.root, "instances.bin"))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	groups := make([][]matrix.Mat4, len(s.Meshes))
+	for i, m := range s.Meshes {
+		groups[i] = make([]matrix.Mat4, 0, m.Placements)
+	}
+	buf := make([]byte, 52*8192)
+	for i := 0; i < s.Totals.Instances; {
+		n := min(s.Totals.Instances-i, len(buf)/52)
+		if _, err = f.ReadAt(buf[:n*52], int64(i)*52); err != nil {
+			return nil, err
+		}
+		for j := range n {
+			b := buf[j*52:]
+			id := binary.LittleEndian.Uint32(b)
+			if uint64(id) >= uint64(len(groups)) || len(groups[id]) >= cap(groups[id]) {
+				return nil, fmt.Errorf("unexpected mesh %d at placement %d", id, i+j)
+			}
+			groups[id] = append(groups[id], model(b[4:]))
+		}
+		i += n
+	}
+	return groups, nil
+}

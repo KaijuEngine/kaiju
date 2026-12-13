@@ -431,13 +431,16 @@ func defWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	return r
 }
 
+// LazyProc.Call forces its variadic arguments and pointed-to buffers onto
+// the heap. Use SyscallN directly for frequent synchronous window messages.
+// Pass pointer conversions at the call site so Go keeps the storage live.
 func getWindowRect(hwnd uintptr, r *rect) bool {
-	v, _, _ := procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(r)))
+	v, _, _ := syscall.SyscallN(procGetWindowRect.Addr(), hwnd, uintptr(unsafe.Pointer(r)))
 	return v != 0
 }
 
 func getClientRect(hwnd uintptr, r *rect) bool {
-	v, _, _ := procGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(r)))
+	v, _, _ := syscall.SyscallN(procGetClientRect.Addr(), hwnd, uintptr(unsafe.Pointer(r)))
 	return v != 0
 }
 
@@ -451,7 +454,7 @@ func setWindowLongW(hwnd uintptr, index int32, value uint32) {
 }
 
 func postMessage(hwnd uintptr, msg uint32, wParam, lParam uintptr) {
-	procPostMessageW.Call(hwnd, uintptr(msg), wParam, lParam)
+	syscall.SyscallN(procPostMessageW.Addr(), hwnd, uintptr(msg), wParam, lParam)
 }
 
 func monitorProc(hmonitor, hdc uintptr, r *rect, query *monitorResolutionQuery) uintptr {
@@ -534,7 +537,7 @@ func windowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			s.lockCursor.dx, s.lockCursor.dy = 0, 0
 			s.lockCursor.absolute = rawAbsolutePointer{}
 			if s.lockCursor.active {
-				procClipCursor.Call(0)
+				syscall.SyscallN(procClipCursor.Addr(), 0)
 			}
 			s.push(Event{Kind: Blur})
 		}
@@ -590,7 +593,7 @@ func windowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		s.mouseY = int(y)
 		if !s.lockCursor.active {
 			s.push(Event{Kind: MouseMove, X: x, Y: y})
-		} else if fg, _, _ := procGetForegroundWindow.Call(); fg == s.hwnd && !s.rawInputRegistered {
+		} else if fg, _, _ := syscall.SyscallN(procGetForegroundWindow.Addr()); fg == s.hwnd && !s.rawInputRegistered {
 			// Legacy fallback measures pixel travel from the lock point.
 			dx := int(x) - s.lockCursor.x
 			dy := int(y) - s.lockCursor.y
@@ -625,7 +628,7 @@ func windowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		// Wheel messages carry screen coordinates even though mouse moves
 		// carry client coordinates. Route the wheel at its actual location.
 		pos := point{lowWord(lParam), highWord(lParam)}
-		ok, _, _ := procScreenToClient.Call(hwnd, uintptr(unsafe.Pointer(&pos)))
+		ok, _, _ := syscall.SyscallN(procScreenToClient.Addr(), hwnd, uintptr(unsafe.Pointer(&pos)))
 		if ok == 0 {
 			pos = point{int32(s.mouseX), int32(s.mouseY)}
 		} else if !s.lockCursor.active && (s.mouseX != int(pos.x) || s.mouseY != int(pos.y)) {
@@ -659,11 +662,11 @@ func windowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		s.push(Event{Kind: Key, Button: buttonId, Down: down})
 	case wmSetCursor:
 		if s.activeCursor != 0 && !s.cursorHidden && lowWord(lParam) == 1 {
-			procSetCursor.Call(s.activeCursor)
+			syscall.SyscallN(procSetCursor.Addr(), s.activeCursor)
 			return 1
 		}
 		if s.cursorHidden {
-			procSetCursor.Call(0)
+			syscall.SyscallN(procSetCursor.Addr(), 0)
 			return 1 // TRUE
 		}
 		return defWindowProc(hwnd, msg, wParam, lParam)
@@ -675,9 +678,9 @@ func windowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		if c != 0 {
 			s.activeCursor = c
 			if s.cursorHidden {
-				procSetCursor.Call(0)
+				syscall.SyscallN(procSetCursor.Addr(), 0)
 			} else {
-				procSetCursor.Call(c)
+				syscall.SyscallN(procSetCursor.Addr(), c)
 			}
 		}
 	case uwmSetTitle:
@@ -687,10 +690,10 @@ func windowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		if wParam != 0 {
 			if !s.cursorHidden {
 				s.cursorHidden = true
-				procSetCursor.Call(0)
+				syscall.SyscallN(procSetCursor.Addr(), 0)
 				// Hide cursor: bring counter to -1 (hidden)
 				for {
-					v, _, _ := procShowCursor.Call(0)
+					v, _, _ := syscall.SyscallN(procShowCursor.Addr(), 0)
 					if int32(v) < 0 {
 						break
 					}
@@ -700,13 +703,13 @@ func windowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			s.cursorHidden = false
 			// Restore cursor visibility: bring counter back to 0 (visible)
 			for {
-				v, _, _ := procShowCursor.Call(1)
+				v, _, _ := syscall.SyscallN(procShowCursor.Addr(), 1)
 				if int32(v) >= 0 {
 					break
 				}
 			}
 			if c := s.activeCursor; c != 0 {
-				procSetCursor.Call(c)
+				syscall.SyscallN(procSetCursor.Addr(), c)
 			}
 		}
 	case uwmSetTitleBarMode:
@@ -725,15 +728,15 @@ func windowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 
 func (s *Window) legacyMouseButton(lParam uintptr, buttonId int32, down bool) {
 	if down {
-		procSetCapture.Call(s.hwnd)
+		syscall.SyscallN(procSetCapture.Addr(), s.hwnd)
 	} else {
-		procReleaseCapture.Call()
+		syscall.SyscallN(procReleaseCapture.Addr())
 	}
 	s.push(Event{Kind: MouseButton, Button: buttonId, Down: down, X: lowWord(lParam), Y: highWord(lParam)})
 }
 
 func mapVirtualKeyW(code uint32, mapType uint32) uint32 {
-	v, _, _ := procMapVirtualKeyW.Call(uintptr(code), uintptr(mapType))
+	v, _, _ := syscall.SyscallN(procMapVirtualKeyW.Addr(), uintptr(code), uintptr(mapType))
 	return uint32(v)
 }
 
@@ -757,7 +760,7 @@ func applyTitleBarMode(hwnd uintptr, mode int) {
 	// Force title-bar style redraw (needed for titlebar color change after
 	// window creation). NOTE: RedrawWindow() and DwmFlush() did not work here.
 	var isActive uint32
-	if fg, _, _ := procGetForegroundWindow.Call(); fg == hwnd {
+	if fg, _, _ := syscall.SyscallN(procGetForegroundWindow.Addr()); fg == hwnd {
 		isActive = 1
 	} else if act, _, _ := procGetActiveWindow.Call(); act == hwnd {
 		isActive = 1
@@ -791,14 +794,14 @@ func utf16Ptr(s string) *uint16 {
 
 func (s *Window) setCursorPositionRelativeToWindow(x, y int) {
 	target := point{int32(x), int32(y)}
-	if ok, _, _ := procClientToScreen.Call(s.hwnd, uintptr(unsafe.Pointer(&target))); ok == 0 {
+	if ok, _, _ := syscall.SyscallN(procClientToScreen.Addr(), s.hwnd, uintptr(unsafe.Pointer(&target))); ok == 0 {
 		return
 	}
 	var current point
-	if ok, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&current))); ok != 0 && current == target {
+	if ok, _, _ := syscall.SyscallN(procGetCursorPos.Addr(), uintptr(unsafe.Pointer(&current))); ok != 0 && current == target {
 		return
 	}
-	procSetCursorPos.Call(uintptr(target.x), uintptr(target.y))
+	syscall.SyscallN(procSetCursorPos.Addr(), uintptr(target.x), uintptr(target.y))
 }
 
 func (s *Window) enableRawMouse() {
@@ -811,7 +814,7 @@ func (s *Window) enableRawMouse() {
 		// Keep legacy messages enabled for wheel and window input.
 		hwndTarget: s.hwnd,
 	}
-	v, _, _ := procRegisterRawInputDevices.Call(uintptr(unsafe.Pointer(&rid)), 1, unsafe.Sizeof(rid))
+	v, _, _ := syscall.SyscallN(procRegisterRawInputDevices.Addr(), uintptr(unsafe.Pointer(&rid)), 1, unsafe.Sizeof(rid))
 	s.rawInputRegistered = v != 0
 }
 
@@ -825,7 +828,7 @@ func (s *Window) disableRawMouse() {
 		dwFlags:     ridevRemove,
 		hwndTarget:  0, // Must be NULL for removal
 	}
-	procRegisterRawInputDevices.Call(uintptr(unsafe.Pointer(&rid)), 1, unsafe.Sizeof(rid))
+	syscall.SyscallN(procRegisterRawInputDevices.Addr(), uintptr(unsafe.Pointer(&rid)), 1, unsafe.Sizeof(rid))
 	s.rawInputRegistered = false
 }
 
@@ -848,7 +851,7 @@ func loadXInputGetState() *windows.LazyProc {
 
 func ToggleKeys() (caps, num, scroll bool) {
 	toggled := func(key uintptr) bool {
-		state, _, _ := procGetKeyState.Call(key)
+		state, _, _ := syscall.SyscallN(procGetKeyState.Addr(), key)
 		return state&1 != 0
 	}
 	return toggled(vkCapital), toggled(vkNumLock), toggled(vkScroll)
@@ -1067,11 +1070,11 @@ func (s *Window) confineCursor() {
 	// the game is foreground so the (hidden) cursor cannot drift out over
 	// other applications. Skip empty bounds and release the clip on blur.
 	if s.lockCursor.active {
-		if fg, _, _ := procGetForegroundWindow.Call(); fg == s.hwnd && s.clientRect.right > 0 && s.clientRect.bottom > 0 {
+		if fg, _, _ := syscall.SyscallN(procGetForegroundWindow.Addr()); fg == s.hwnd && s.clientRect.right > 0 && s.clientRect.bottom > 0 {
 			var origin point
-			if ok, _, _ := procClientToScreen.Call(s.hwnd, uintptr(unsafe.Pointer(&origin))); ok != 0 {
+			if ok, _, _ := syscall.SyscallN(procClientToScreen.Addr(), s.hwnd, uintptr(unsafe.Pointer(&origin))); ok != 0 {
 				clipRect := rect{origin.x, origin.y, origin.x + s.clientRect.right, origin.y + s.clientRect.bottom}
-				procClipCursor.Call(uintptr(unsafe.Pointer(&clipRect)))
+				syscall.SyscallN(procClipCursor.Addr(), uintptr(unsafe.Pointer(&clipRect)))
 				// Legacy moves measure travel from the lock point. Bring a fast
 				// flick back into the window if its move events stopped arriving.
 				if !s.rawInputRegistered {
@@ -1079,7 +1082,7 @@ func (s *Window) confineCursor() {
 				}
 			}
 		} else {
-			procClipCursor.Call(0)
+			syscall.SyscallN(procClipCursor.Addr(), 0)
 		}
 	}
 }
@@ -1382,7 +1385,7 @@ func (s *Window) LockCursor(x, y int) {
 func (s *Window) UnlockCursor() {
 	if s != nil {
 		s.lockCursor.active = false
-		procClipCursor.Call(0)
+		syscall.SyscallN(procClipCursor.Addr(), 0)
 	}
 }
 

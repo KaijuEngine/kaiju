@@ -3,8 +3,6 @@
 package integration_testing
 
 import (
-	"bytes"
-	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -19,7 +17,6 @@ import (
 	"strconv"
 	"time"
 
-	"golang.org/x/image/tiff"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
@@ -94,18 +91,7 @@ func loadJungleMesh(host *engine.Host, name string, triangles int) (string, stri
 		material := s.Materials[sec.Material]
 		images := jungleTextures(host, root, material)
 		// Compact each section before uploading the original or building its hierarchy.
-		var vertices []rendering.Vertex
-		remap := make(map[uint32]uint32)
-		local := make([]uint32, 3*sec.Triangles)
-		for j, index := range indices[at : at+len(local)] {
-			k, ok := remap[index]
-			if !ok {
-				k = uint32(len(vertices))
-				remap[index] = k
-				vertices = append(vertices, verts[index])
-			}
-			local[j] = k
-		}
+		vertices, local := jungle.CompactSection(verts, indices[at:at+3*sec.Triangles])
 		at += len(local)
 		h, err := vg.Build(vertices, local, locked)
 		if err != nil {
@@ -126,11 +112,15 @@ func setupJungleSun(host *engine.Host) {
 	light.SetDirection(matrix.Vec3{-.7, -1, -.45}.Normal())
 	light.SetIntensity(4)
 	light.SetAmbient(matrix.Vec3{.22, .24, .28})
+	addJungleSun(host, light)
+	host.SetSwapChainClearColor(matrix.Color{.24, .34, .44, 1})
+}
+
+func addJungleSun(host *engine.Host, light rendering.Light) {
 	light.SetCastsShadows(true)
 	sun := engine.NewEntity(host.WorkGroup())
 	host.Lighting().Lights.Add(&sun.Transform, light)
 	host.SetFrameRateLimit(0)
-	host.SetSwapChainClearColor(matrix.Color{.24, .34, .44, 1})
 }
 
 func jungleImage(root, path string) *image.NRGBA {
@@ -162,7 +152,7 @@ func jungleTextures(host *engine.Host, root string, mat jungle.Material) []*rend
 	for slot, path := range []string{maps.BaseColor, maps.Normal, maps.Roughness} {
 		var rgba *image.NRGBA
 		if slot == 0 && mat.AlphaLinked && filepath.Ext(path) == ".tif" {
-			rgba, err = jungleCutoutTIFF(filepath.Join(root, path))
+			rgba, err = jungle.CutoutTIFF(filepath.Join(root, path))
 			if err != nil {
 				panic(err)
 			}
@@ -196,45 +186,6 @@ func jungleTextures(host *engine.Host, root string, mat jungle.Material) []*rend
 		panic(err)
 	}
 	return images
-}
-
-// These Photoshop TIFFs mark the fourth sample as unspecified. Only when
-// Blender explicitly links this image's Alpha socket, interpret that sample
-// as straight alpha in the decoder's private copy. Leave source bytes intact.
-func jungleCutoutTIFF(path string) (*image.NRGBA, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	if len(data) < 8 || string(data[:4]) != "II*\x00" {
-		return nil, fmt.Errorf("expected little-endian TIFF: %s", path)
-	}
-	le := binary.LittleEndian
-	at := int(le.Uint32(data[4:]))
-	if at < 8 || at > len(data)-2 {
-		return nil, fmt.Errorf("invalid TIFF directory")
-	}
-	count := int(le.Uint16(data[at:]))
-	at += 2
-	if count > (len(data)-at)/12 {
-		return nil, fmt.Errorf("truncated TIFF directory")
-	}
-	for range count {
-		entry := data[at : at+12]
-		if le.Uint16(entry) == 338 && le.Uint16(entry[2:]) == 3 && le.Uint32(entry[4:]) == 1 && le.Uint16(entry[8:]) == 0 {
-			le.PutUint16(entry[8:], 2)
-		}
-		at += 12
-	}
-	img, err := tiff.Decode(bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
-	rgba, ok := img.(*image.NRGBA)
-	if !ok {
-		return nil, fmt.Errorf("expected RGBA8 cutout: %s", path)
-	}
-	return rgba, nil
 }
 
 type pyramidReport struct {
@@ -494,9 +445,13 @@ func testJungleTerrain(host *engine.Host) {
 // Profile in a separate process run so GC and heap sampling do not pollute
 // timing data. Compare the two snapshots with go tool pprof -base.
 func writeJungleProfile(root, name string) {
+	writeJungleHeap(root, "pyramid-"+name)
+}
+
+func writeJungleHeap(root, name string) {
 	runtime.GC()
 	runtime.GC()
-	f, err := os.Create(filepath.Join(root, "pyramid-"+name+".pprof"))
+	f, err := os.Create(filepath.Join(root, name+".pprof"))
 	if err != nil {
 		panic(err)
 	}

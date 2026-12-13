@@ -74,7 +74,16 @@ func (g *GPUDevice) createBufferImpl(size uintptr, usage gpu_types.BufferUsageFl
 		SType:          vulkan_const.StructureTypeMemoryAllocateInfo,
 		AllocationSize: memRequirements.Size,
 	}
-	memType := g.PhysicalDevice.FindMemoryType(memRequirements.MemoryTypeBits, properties)
+	// Indirect streams are bidirectional. The CPU reads completed counters,
+	// page feedback and slot keys after the frame fence. Avoid uncached PCIe
+	// or write-combined reads where coherent cached memory is available.
+	memType := -1
+	if usage&gpu_types.BufferUsageIndirectBufferBit != 0 && properties&gpu_types.MemoryPropertyHostVisibleBit != 0 {
+		memType = g.PhysicalDevice.FindMemoryType(memRequirements.MemoryTypeBits, properties|gpu_types.MemoryPropertyHostCachedBit)
+	}
+	if memType < 0 {
+		memType = g.PhysicalDevice.FindMemoryType(memRequirements.MemoryTypeBits, properties)
+	}
 	if memType == -1 {
 		slog.Error("Failed to find suitable memory type")
 		return buffer, bufferMemory, fmt.Errorf("failed to find suitable memory type")

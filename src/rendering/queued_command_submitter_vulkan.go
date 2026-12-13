@@ -73,11 +73,14 @@ type queuedCommandSubmitOptions struct {
 	errorContext     string
 }
 
-func (s QueuedCommandSubmitter) submit(options queuedCommandSubmitOptions) bool {
+func (s QueuedCommandSubmitter) submit(options queuedCommandSubmitOptions) (submitted bool) {
 	if s.device == nil || len(s.device.Painter.writtenCommands) == 0 {
 		return true
 	}
 	defer func() {
+		if !submitted {
+			clear(s.device.passes.shadowCache[:])
+		}
 		s.device.Painter.writtenCommands = s.device.Painter.writtenCommands[:0]
 	}()
 	countTrace := tracing.NewRegion("QueuedCommandSubmitter.CommandCount")

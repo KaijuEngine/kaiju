@@ -247,14 +247,19 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		state := group.viewStateForView(view.Key())
 		if err := g.resizeBuffers(material, group, state); err != nil {
 			slog.Error("failed to resize draw instance buffers", "error", err)
+			g.passes.shadowFailed = true
 			continue
 		}
 		group.UpdateDataForView(g, g.Painter.currentFrame, lights, view.Key())
 		if !group.AnyVisibleForView(view.Key()) {
+			if state.frameData.visibleCount > 0 {
+				g.passes.shadowFailed = true
+			}
 			continue
 		}
 		if group.static != nil {
 			if !g.prepareStatic(group, state, view, lights) {
+				g.passes.shadowFailed = true
 				state.visibleCount = 0
 				continue
 			}
@@ -265,6 +270,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		globalBuffer, err := g.globalUniformBuffer(view.Key(), g.Painter.currentFrame)
 		if err != nil {
 			slog.Error("failed to resolve global uniform buffer", "error", err)
+			g.passes.shadowFailed = true
 			continue
 		}
 		texCount := len(group.MaterialInstance.Textures)
@@ -289,6 +295,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 					vk.Sampler(t.Sampler.Handle))
 			}
 			if !validTextures {
+				g.passes.shadowFailed = true
 				continue
 			}
 			if group.MaterialInstance.ReceivesShadows {
@@ -474,6 +481,9 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 			for i := range state.static.chunks {
 				f := &state.static.chunks[i].frames[frame]
 				buffer := vk.Buffer(f.block.buffer.Handle)
+				if !f.key.direct && f.chunk.resident != nil {
+					buffer = vk.Buffer(f.chunk.resident.buffer.Handle)
+				}
 				scratch.bindVertex(cmd, uint32(state.instanceBuffer.bindingId), buffer, vk.DeviceSize(f.batch.InstanceOffset(0))*4)
 				at := f.batch.CommandOffset(0)
 				if !f.key.direct {

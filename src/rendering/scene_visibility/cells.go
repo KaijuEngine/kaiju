@@ -7,6 +7,7 @@ import (
 	"math/bits"
 
 	"kaijuengine.com/engine/geometry"
+	"kaijuengine.com/matrix"
 )
 
 // CellBatch describes a single scene_cells.comp dispatch. A spatial cell
@@ -34,11 +35,12 @@ type Draw struct {
 
 // scene_cells.comp header: leaf count, leaves, masks, commands, draw count,
 // placement remap, placement count, source records, output records, stride,
-// shared tail size. A template record follows the array of camera planes.
+// shared tail size. Each camera has six planes and an optional detail band.
+// A template record follows the array of cameras.
 // Addresses and strides throughout the buffer are measured in uint32 words.
 const (
 	headerWords  = 11
-	cameraWords  = 24
+	cameraWords  = 30
 	cellWords    = 10
 	boxWords     = 6
 	commandWords = 5
@@ -144,6 +146,11 @@ func (idx *Index) cellBatches(frusta []geometry.Frustum, geometryFor func(uint32
 				end += len(ids) * int(max(1, recordWords)) * len(frusta)
 			}
 			b := CellBatch{Words: words[:end], Cells: cells, GroupsX: uint32((len(cells) + 63) / 64), GroupsY: uint32(len(frusta)), Draws: draws}
+			// A full workgroup cooperates on each leaf's instance copies.
+			// Larger dispatches retain the one-invocation-per-leaf path.
+			if recordWords != 0 && len(cells) <= 65535 {
+				b.GroupsX = uint32(len(cells))
+			}
 			for pose, f := range frusta {
 				for i, d := range draws {
 					at := b.CommandOffset(pose) + uint32(i)*commandWords
@@ -160,6 +167,16 @@ func (idx *Index) cellBatches(frusta []geometry.Frustum, geometryFor func(uint32
 
 // PlacementIDs returns the stable source IDs ordered by spatial leaf.
 func (b CellBatch) PlacementIDs() []uint32 { return b.Words[b.Words[5]:b.Words[7]] }
+
+func (b CellBatch) PlacementCount() uint32 { return b.Words[6] }
+
+// PackSourceTail omits shared words from the immutable input. Call this
+// before populating Records. The output keeps the full vertex binding stride.
+func (b *CellBatch) PackSourceTail(n uint32) {
+	b.SetSharedTail(n)
+	b.Words[8] = b.Words[7] + b.PlacementCount()*(b.Words[9]-n)
+	b.Words = b.Words[:b.InstanceOffset(int(b.GroupsY))]
+}
 
 // Records is the writable source stream for a nonzero record stride.
 func (b CellBatch) Records() []uint32 { return b.Words[b.Words[7]:b.Words[8]] }
@@ -190,9 +207,34 @@ func (b CellBatch) InstanceOffset(pose int) uint32 {
 	return b.Words[8] + uint32(pose)*b.Words[6]*max(1, b.Words[9])
 }
 
+// DetailBand selects a half-open range of projected bounding radii. The
+// radial metric is independent of view direction so offscreen casters get
+// the same detail as their color pass. Zero MaxPixels means unbounded.
+type DetailBand struct {
+	Eye                              matrix.Vec3
+	PixelScale, MinPixels, MaxPixels matrix.Float
+}
+
+func (d DetailBand) accepts(b bounds) bool {
+	if d.PixelScale == 0 {
+		return true
+	}
+	center := b[0].Add(b[1]).Scale(.5)
+	d2 := center.Subtract(d.Eye).LengthSquared()
+	r2 := b[1].Subtract(b[0]).Scale(.5).LengthSquared() * d.PixelScale * d.PixelScale
+	return r2 >= d.MinPixels*d.MinPixels*d2 && (d.MaxPixels == 0 || r2 < d.MaxPixels*d.MaxPixels*d2)
+}
+
+// InBand is the graphics-only fallback for the compute shader's LOD test.
+func (idx *Index) InBand(j uint32, d DetailBand) bool { return d.accepts(idx.boxes[j]) }
+
 // Prepare updates a camera and clears its draw counters without reallocating.
 // Call for each pose before reusing a completed dispatch slot.
 func (b CellBatch) Prepare(pose int, f geometry.Frustum) {
+	b.PrepareDetail(pose, f, DetailBand{})
+}
+
+func (b CellBatch) PrepareDetail(pose int, f geometry.Frustum, d DetailBand) {
 	if pose < 0 || pose >= int(b.GroupsY) {
 		panic("invalid cell camera index")
 	}
@@ -203,6 +245,10 @@ func (b CellBatch) Prepare(pose int, f geometry.Frustum) {
 			at++
 		}
 		b.Words[at] = math.Float32bits(float32(p.Dot))
+		at++
+	}
+	for _, v := range [...]matrix.Float{d.Eye[0], d.Eye[1], d.Eye[2], d.PixelScale, d.MinPixels, d.MaxPixels} {
+		b.Words[at] = math.Float32bits(float32(v))
 		at++
 	}
 	for i := range b.DrawCount() {

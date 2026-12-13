@@ -85,17 +85,23 @@ func TestCompactDrawsVulkan(t *testing.T) {
 	poses[1].Planes[0].Dot = -1 // All hidden.
 	view := idx.NewView()
 	scratch := make([]uint32, len(src))
-	for _, stride := range []uint32{0, 4} {
+	for _, stride := range []uint32{0, 4, 32} {
 		batches, err := idx.DrawBatches(poses, testDraw, stride)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for b := range batches {
 			if stride != 0 {
-				for i, id := range b.PlacementIDs() {
-					copy(b.Records()[uint32(i)*stride:], []uint32{id, id + 7, 123, 456})
+				inputStride := stride
+				if stride == 32 {
+					b.PackSourceTail(stride - 2)
+					inputStride = 2
+				} else {
+					b.SetSharedTail(2)
 				}
-				b.SetSharedTail(2)
+				for i, id := range b.PlacementIDs() {
+					copy(b.Records()[uint32(i)*inputStride:], []uint32{id, id + 7})
+				}
 			}
 			for pass := range 2 {
 				if stride != 0 {
@@ -104,7 +110,11 @@ func TestCompactDrawsVulkan(t *testing.T) {
 				for i := range poses {
 					b.Prepare(i, poses[(i+pass)%len(poses)])
 				}
-				if err := offscreen.Run(shader, b.Words, b.GroupsX, b.GroupsY); err != nil {
+				x := b.GroupsX
+				if pass == 1 && stride > 0 {
+					x = uint32((len(b.Cells) + 63) / 64)
+				}
+				if err := offscreen.Run(shader, b.Words, x, b.GroupsY); err != nil {
 					t.Fatal(err)
 				}
 				for i := range poses {

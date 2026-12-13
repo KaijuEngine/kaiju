@@ -24,6 +24,8 @@ type Drawing struct {
 	// Static supplies immutable world matrices in place of Transform. Each
 	// static draw has one shader template and its own visibility stream.
 	Static *StaticInstances
+	// SkipShadows omits this caster from every cascade without changing its shared material.
+	SkipShadows bool
 	// Material defines the visual appearance and render pass for the drawing.
 	Material *Material
 	// Mesh contains the geometry to be rendered.
@@ -108,10 +110,12 @@ func (d *Drawings) compilePasses() {
 
 // Owned by the device's render thread, separate from update-side capture.
 type passScratch struct {
-	geometry GeometryStats
-	views    []RenderViewFrame
-	drawn    []*RenderPass
-	shadows  [MaxLocalLights]TextureId
+	shadowCache  [MaxCascades]staticShadowEntry
+	shadowFailed bool
+	geometry     GeometryStats
+	views        []RenderViewFrame
+	drawn        []*RenderPass
+	shadows      [MaxLocalLights]TextureId
 }
 
 func NewDrawings() Drawings {
@@ -223,8 +227,8 @@ func (d *Drawings) PreparePending(shadowCascades uint8) {
 		if d.addToRenderPassGroup(drawing, rpGroup) {
 			recompile = true
 		}
-		if drawing.Material.CastsShadows {
-			for i := range shadowCascades {
+		if drawing.Material.CastsShadows && !drawing.SkipShadows {
+			for i := range min(shadowCascades, MaxCascades) {
 				d.backDraws = append(d.backDraws, lightTransformDrawingToDepth(drawing, i))
 			}
 		}
@@ -318,6 +322,9 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 			continue
 		}
 		if !rp.Buffer.IsValid() {
+			if step.shadow {
+				clear(scratch.shadowCache[:])
+			}
 			if err := rp.Recontstruct(device); err != nil {
 				slog.Error("failed to reconstruct render pass", "renderPass", rp.construction.Name, "error", err)
 				continue
@@ -362,7 +369,16 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 			if !rpGroup.MatchesLayer(layerMask) {
 				continue
 			}
-			device.DrawView(rp, rpGroup.draws, lights, shadows, view, layerMask)
+			if step.shadow && step.cascade >= 0 && step.cascade < MaxCascades {
+				// Keep the stored depth descriptor in shadows. A cache hit
+				// records no render pass, clear, or compute dispatch.
+				if device.drawShadow(view, rpGroup, lights, shadowLightIndex, step.cascade) {
+					scratch.geometry.CachedCascades++
+					continue
+				}
+			} else {
+				device.DrawView(rp, rpGroup.draws, lights, shadows, view, layerMask)
+			}
 			drawnPasses = append(drawnPasses, rp)
 		}
 		// Publish once per view. The update thread may read the previous

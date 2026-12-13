@@ -153,6 +153,18 @@ func TestFixture(t *testing.T) {
 	if err = scene.Verify(); err != nil {
 		t.Fatal(err)
 	}
+	groups, err := scene.AllModels()
+	if err != nil || len(groups) != 1 || len(groups[0]) != 2 || groups[0][0][14] != -5 || groups[0][1][14] != 5 {
+		t.Fatalf("wrong grouped transforms: %v, %v", groups, err)
+	}
+	tiers, staged := scene.Camera.Window(0).Tiers(scene.Meshes[0], groups[0])
+	if staged != 1 || len(tiers[3].Models) != 1 {
+		t.Fatalf("expected one in-frustum level: %v", tiers)
+	}
+	_, staged = scene.Camera.Window(10).Tiers(scene.Meshes[0], groups[0])
+	if staged != 2 {
+		t.Fatal("dropped offscreen caster")
+	}
 	idx, err := scene.Index()
 	if err != nil {
 		t.Fatal(err)
@@ -170,6 +182,9 @@ func TestFixture(t *testing.T) {
 	}
 	instances[0] = 1
 	write("instances.bin", instances)
+	if _, err = scene.AllModels(); err == nil {
+		t.Fatal("accepted invalid prototype in grouped stream")
+	}
 	if scene.Verify() == nil {
 		t.Fatal("accepted corrupt data")
 	}

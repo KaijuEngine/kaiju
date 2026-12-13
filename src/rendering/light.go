@@ -33,8 +33,9 @@ const (
 )
 
 var (
-	lightDepthMaterial     [MaxCascades]weak.Pointer[Material]
-	lightCubeDepthMaterial weak.Pointer[Material]
+	lightDepthMaterial       [MaxCascades]weak.Pointer[Material]
+	lightMaskedDepthMaterial [MaxCascades]weak.Pointer[Material]
+	lightCubeDepthMaterial   weak.Pointer[Material]
 )
 
 type LightType int
@@ -102,11 +103,35 @@ type Light struct {
 type LightShadowShaderData struct {
 	ShaderDataBase
 	LightIndex int32
+	// CPU-only source after the GPU payload for transform-less drawings.
+	modelSource *matrix.Mat4
 }
 
 func (t LightShadowShaderData) Size() int {
 	return int(ShaderBaseDataSize +
 		unsafe.Sizeof(LightShadowShaderData{}.LightIndex))
+}
+
+type maskedShadowShaderData struct {
+	ShaderDataBase
+	LightIndex  int32
+	Opacity     float32
+	modelSource *matrix.Mat4
+	source      interface{ ShadowOpacity() float32 }
+}
+
+func (s *maskedShadowShaderData) Size() int {
+	return int(ShaderBaseDataSize + unsafe.Sizeof(s.LightIndex) + unsafe.Sizeof(s.Opacity))
+}
+
+func (s *maskedShadowShaderData) SelectLights(lights LightsForRender) {
+	s.LightIndex = lights.directionalShadowLightIndex()
+	if s.modelSource != nil {
+		s.model = *s.modelSource
+	}
+	if s.source != nil {
+		s.Opacity = s.source.ShadowOpacity()
+	}
 }
 
 func SetupLightMaterials(materialCache *MaterialCache) error {
@@ -123,11 +148,26 @@ func SetupLightMaterials(materialCache *MaterialCache) error {
 		assets.MaterialDefinitionLightDepthCSM1,
 		assets.MaterialDefinitionLightDepthCSM2,
 	}
+	masked := [...]string{
+		assets.MaterialDefinitionMaskedDepth,
+		assets.MaterialDefinitionMaskedDepthCSM1,
+		assets.MaterialDefinitionMaskedDepthCSM2,
+	}
+	// Older asset packs have no masked materials or depth variants.
+	hasMasked := materialCache.assetDatabase.Exists(masked[0])
 	for i := range mats {
 		if mat, err := setupMat(mats[i], materialCache); err != nil {
 			return err
 		} else {
 			lightDepthMaterial[i] = weak.Make(mat)
+		}
+		lightMaskedDepthMaterial[i] = weak.Pointer[Material]{}
+		if hasMasked {
+			mat, err := setupMat(masked[i], materialCache)
+			if err != nil {
+				return err
+			}
+			lightMaskedDepthMaterial[i] = weak.Make(mat)
 		}
 	}
 	//if lightCubeDepthMaterial, err = setupMat(assets.MaterialDefinitionLightCubeDepth, materialCache); err != nil {
@@ -205,20 +245,31 @@ func (l LightsForRender) directionalShadowLightIndex() int32 {
 
 func (t *LightShadowShaderData) SelectLights(lights LightsForRender) {
 	t.LightIndex = lights.directionalShadowLightIndex()
+	if t.modelSource != nil {
+		t.model = *t.modelSource
+	}
 }
 
 func lightTransformDrawingToDepth(drawing *Drawing, cascades uint8) Drawing {
 	copy := *drawing
 	copy.Material = lightDepthMaterial[cascades].Value()
-	copy.Material.IsLit = false
-	copy.Material.ReceivesShadows = false
-	copy.Material.CastsShadows = false
-	sd := &LightShadowShaderData{
-		ShaderDataBase: NewShaderDataBase(),
-		LightIndex:     -1,
+	base := NewShaderDataBase()
+	var modelSource *matrix.Mat4
+	if drawing.Transform == nil {
+		modelSource = drawing.ShaderData.Base().ModelPtr()
+		base.SetModel(*modelSource)
+	} else {
+		base.SetModel(drawing.ShaderData.Base().InitModel)
 	}
-	drawing.ShaderData.addShadow(sd)
-	copy.ShaderData = sd
+	masked := lightMaskedDepthMaterial[cascades].Value()
+	if masked != nil && drawing.Material.shaderInfo.Name == "pbr_masked" && len(drawing.Material.Textures) > 0 {
+		copy.Material = masked.CreateInstance(drawing.Material.Textures[:1])
+		source, _ := drawing.ShaderData.(interface{ ShadowOpacity() float32 })
+		copy.ShaderData = &maskedShadowShaderData{ShaderDataBase: base, LightIndex: -1, Opacity: 1, modelSource: modelSource, source: source}
+	} else {
+		copy.ShaderData = &LightShadowShaderData{ShaderDataBase: base, LightIndex: -1, modelSource: modelSource}
+	}
+	drawing.ShaderData.addShadow(copy.ShaderData)
 	return copy
 }
 
@@ -232,24 +283,47 @@ func (l *Light) recalculate(camera cameras.Camera) {
 	}
 	switch l.lightType {
 	case LightTypeDirectional:
-		lightView := matrix.Mat4Identity()
-		lightProjection := matrix.Mat4Identity()
-		camView := camera.View()
+		direction := l.direction
+		if direction.LengthSquared() == 0 {
+			direction = matrix.Vec3Down()
+		}
+		direction.Normalize()
+		up := matrix.Vec3Up()
+		if matrix.Abs(direction.Y()) > 0.999 {
+			up = matrix.Vec3Right()
+		}
+		rotation := matrix.Mat4LookAt(matrix.Vec3Zero(), direction, up)
+		cameraToLight := camera.View()
+		cameraToLight.Inverse()
+		cameraToLight = matrix.Mat4Multiply(cameraToLight, rotation)
+		splits := camera.CSMCascadeDistances()
+		near := camera.NearPlane()
 		csmProjections := camera.LightFrustumCSMProjections()
-		for i := range csmProjections {
-			// TODO:  This shouldn't happen all the time, when the view changes,
-			// might be best to store it along side the camera frustum?
-			corners := geometry.FrustumExtractCorners(camView, csmProjections[i])
-			center := corners.Center()
-			lightView.Reset()
-			lightEye := center.Add(l.direction)
-			lightEye.AddAssign(matrix.NewVec3(0.00001, 0, 0.00001))
-			lightView.LookAt(lightEye, center, matrix.Vec3Up())
-			mm := l.minMaxFromCorners(lightView, corners)
-			lightProjection.Reset()
-			lightProjection.Orthographic(mm.Min.X(), mm.Max.X(),
-				mm.Min.Y(), mm.Max.Y(), mm.Max.Z(), mm.Min.Z())
-			l.lightSpaceMatrix[i] = matrix.Mat4Multiply(lightView, lightProjection)
+		for i := range min(len(csmProjections), MaxCascades) {
+			// Fit a rotation-invariant sphere around each camera slice. Computing
+			// its extent in view space avoids cancellation at large world offsets.
+			far := splits[i]
+			scale := far
+			if camera.IsOrthographic() {
+				scale = 1
+			}
+			proj := csmProjections[i]
+			extent := matrix.Vec3{scale / proj[0], scale / proj[5], (far - near) * 0.5}
+			center := matrix.Mat4MultiplyVec4(cameraToLight, matrix.Vec4{0, 0, -(near + far) * 0.5, 1})
+			// Leave a texel border for filtering and snap in the fixed light
+			// basis so sub-texel camera movement cannot slide the depth grid.
+			texel := 2 * extent.Length() / (lightDepthMapWidth - 4)
+			radius := texel * lightDepthMapWidth * 0.5
+			view := rotation
+			view.Translate(matrix.Vec3{-matrix.Round(center.X()/texel) * texel,
+				-matrix.Round(center.Y()/texel) * texel, -center.Z()})
+			var projection matrix.Mat4
+			// Off-camera casters between the sun and the slice can still
+			// shadow it. Vulkan depth increases along the light direction.
+			projection.Orthographic(-radius, radius, -radius, radius,
+				-radius-lightDirectionalScaleOut, radius)
+			l.lightSpaceMatrix[i] = matrix.Mat4Multiply(view, projection)
+			near = far
 		}
 	case LightTypePoint:
 	case LightTypeSpot:

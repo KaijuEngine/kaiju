@@ -1,0 +1,1 @@
+{"Name":"light_depth_masked","Shader":"light_depth_masked.shader","RenderPass":"light_depth_csm1.renderpass","ShaderPipeline":"light_depth_masked.shaderpipeline","Textures":[{"Label":"Diffuse","Texture":"square.png","Filter":"Linear"}]}

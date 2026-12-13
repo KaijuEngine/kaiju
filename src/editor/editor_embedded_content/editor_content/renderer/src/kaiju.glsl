@@ -494,54 +494,50 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 	}
 
 	#ifdef SHADOW_SAMPLERS
-		int selectCSMLayer() {
-			vec4 fragPosViewSpace = view * vec4(fragPos, 1.0);
-			float depthValue = abs(fragPosViewSpace.z);
-			int layer = -1;
-			for (int i = 0; i < cascadeCount; ++i) {
-				if (depthValue < cascadePlaneDistances[i] - (cascadePlaneDistances[i] * 0.075)) {
-					layer = i;
-					break;
-				}
-			}
-			if (layer == -1) {
-				layer = cascadeCount;
-			}
-			return layer;
+		// Bilinear PCF compares four actual depths, avoiding interpolation
+		// between unrelated foreground and background depths on foliage.
+		float cascadePCF(sampler2D depthMap, vec3 coords, float depthSlope) {
+			vec2 size = vec2(textureSize(depthMap, 0));
+			vec2 uv = clamp(coords.xy, 1.0 / size, 1.0 - 1.0 / size);
+			vec2 weight = fract(uv * size - 0.5);
+			float bias = 1.5 / 65535.0 + depthSlope / size.x;
+			vec4 hits = vec4(lessThan(textureGather(depthMap, uv), vec4(coords.z - bias)));
+			return mix(mix(hits.w, hits.z, weight.x), mix(hits.x, hits.y, weight.x), weight.y);
 		}
 
+		float directShadowCalculation(vec3 normal, vec3 lightDir, int lightIdx, int shadowIndex);
+
+		// Existing render graphs supplied the light far plane. Cascade
+		// distances now come from the view and use orthographic depth.
 		float directShadowCalculation(vec3 normal, vec3 lightDir, int lightIdx, int shadowIndex, float farPlane) {
-			int layer = selectCSMLayer();
-			int shadowMapIndex = shadowIndex + layer;
-			vec4 fragPosLightSpace = vertLights[lightIdx].matrix[layer] * vec4(fragPos, 1.0);
-			// Perform perspective divide
-			vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
-			// Transform to [0,1] range
-			projCoords.xy = projCoords.xy * 0.5 + 0.5;
-			// Get closest depth value from light's perspective
-			// (using [0,1] range fragPosLight as coords)
-			float closestDepth = texture(shadowMap[shadowMapIndex], projCoords.xy).r;
-			// Get depth of current fragment from light's perspective
-			float currentDepth = projCoords.z;
-			float bias = max(0.001 * (1.0 - dot(normal, lightDir)), 0.001);
-			if (layer == cascadeCount) {
-				bias *= 1 / (farPlane * 0.5);
-			} else {
-				bias *= 1 / (cascadePlaneDistances[layer] * 0.5);
+			return directShadowCalculation(normal, lightDir, lightIdx, shadowIndex);
+		}
+
+		float directShadowCalculation(vec3 normal, vec3 lightDir, int lightIdx, int shadowIndex) {
+			float depth = -(view * vec4(fragPos, 1.0)).z;
+			int count = min(cascadeCount, 3);
+			int layer = 0;
+			while (layer < count && depth > cascadePlaneDistances[layer]) ++layer;
+			if (layer >= count || depth < 0.0) return 0.0;
+			mat4 lightMatrix = vertLights[lightIdx].matrix[layer];
+			vec3 coords = (lightMatrix * vec4(fragPos, 1.0)).xyz;
+			coords.xy = coords.xy * 0.5 + 0.5;
+			if (any(lessThan(coords, vec3(0))) || any(greaterThan(coords, vec3(1)))) return 0.0;
+
+			// Convert one shadow texel to normalized depth via the orthographic
+			// scales. Limit slope bias on nearly grazing leaves.
+			mat3 axes = transpose(mat3(lightMatrix));
+			float scale = 2.0 * length(axes[2]) / max(length(axes[0]), 1e-6);
+			float cosine = clamp(dot(normal, lightDir), 0.0, 1.0);
+			float slope = scale * (0.25 + 1.5 * (1.0 - cosine));
+			// Cascade choice varies within a draw. Keep descriptor indices
+			// constant so devices without nonuniform indexing can use CSM.
+			switch (shadowIndex + layer) {
+				case 0: return cascadePCF(shadowMap[0], coords, slope);
+				case 1: return cascadePCF(shadowMap[1], coords, slope);
+				case 2: return cascadePCF(shadowMap[2], coords, slope);
+				default: return 0.0;
 			}
-			float shadow = 0.0;
-			int samples = 16;
-			vec2 texelSize = 1.0 / vec2(textureSize(shadowMap[shadowMapIndex], 0));
-			for(int i = 0; i < samples; ++i) {
-				vec2 offset = poissonDisk[i] * texelSize * 1.5;  // Tune radius (1.0-2.0) for penumbra
-				float pcfDepth = texture(shadowMap[shadowMapIndex], projCoords.xy + offset).r;
-				shadow += (currentDepth - bias) > pcfDepth ? 1.0 : 0.0;
-			}
-			shadow /= float(samples);
-			if (projCoords.z > 1.0) {
-				shadow = 0.0;
-			}
-			return shadow;
 		}
 
 		float spotShadowCalculation(vec4 fragPosLightSpace, vec3 normal, vec3 lightDir, float near, float far, int lightIdx) {

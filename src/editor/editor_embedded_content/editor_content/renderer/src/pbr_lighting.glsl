@@ -39,8 +39,7 @@ float pbrLightVisibility(int lightType, int lightIndex, vec3 normal, vec3 lightD
 		return 1.0;
 	}
 	if (lightType == 0) {
-		return 1.0 - directShadowCalculation(normal, lightDirection, lightIndex,
-			light.shadowIndex, light.farPlane);
+		return 1.0 - directShadowCalculation(normal, lightDirection, lightIndex, light.shadowIndex);
 	}
 	if (lightType == 1) {
 		return 1.0 - pointShadowCalculation(fragPos, light.position, light.farPlane,
