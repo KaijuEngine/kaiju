@@ -307,14 +307,7 @@ func (c *Cache) Build(root *pfs.FileSystem) error {
 		if err != nil {
 			return err
 		}
-		record := &productRecord{Product: processed.Product, Dependencies: processed.Dependencies}
-		record.Input = productInput(root, processed, fp.Hash, processed.Dependencies, byPath)
-		for _, entry := range next.cache[start:] {
-			if entry.Virtual && entry.Config.LinkedId == cc.Id() {
-				record.Children = append(record.Children, productChild{entry.Id(), entry.Config.Name, entry.Config.Type, entry.Config.Variant, entry.Product})
-			}
-		}
-		fp.Conversion = record
+		fp.Conversion = conversionRecord(root, processed, fp.Hash, byPath, next.cache[start:])
 		next.history[cc.Id()] = fp
 	}
 	if err := next.generateGo(root); err != nil {

@@ -70,6 +70,24 @@ Each execute call uses a fresh restricted Lua VM. Scripts can grow a stage to 10
 
 Saving, building and launching through the editor require separate grants. Editor builds save the stage first, so they also need the save grant. Launch actions require all three. Switching workspaces can write settings and requires the save grant. The editor locks the project against simultaneous headless writes. A stale offline save reports a conflict. Reopen the stage and reapply the change after inspection.
 
+## Work with project content
+
+| Task | Start here | How changes persist |
+| --- | --- | --- |
+| [Import assets](automation_assets.md) | Review `kaiju.assets.plan_import`. Use the revision when calling `kaiju.assets.import`. | Read `action.id` after a successful import. In the next script create a mesh with `s:create("mesh",{mesh=id})`. |
+| [Create a HUD](automation_ui.md) | Build a layout with `kaiju.ui.create`, edit elements and validate HTML or CSS. | A draft lasts one execution. Finish with `ui.preview{}` in the editor or `ui.save{}` to write its source. |
+| [Animate a platform](automation_animation.md) | Add transform keyframes, sample a pose and test playback in a game. | Timelines are stage edits. Use the same undo, variations and save flow as other entity changes. |
+
+A UI save or import requires save permission. Run one content write per script, separately from stage changes and variations. The adapter checks permission again before the write. A script error discards the queued write. The stage undo stack covers stage edits only.
+
+Pass structured inputs to `inspect`, `run`, `eval` or `test` with `--params`. Scripts read the object with `kaiju.params()`. For example, on the saved Lift stage in PowerShell 7.3+ use the following commands.
+
+```powershell
+& $kaiju inspect animation.sample --project $project --stage Lift --params '{"id":"Lift","time":0.5}'
+& $kaiju eval 'return kaiju.animation.sample(kaiju.params())' --project $project --stage Lift --params '{"id":"Lift","time":0.5}'
+& $kaiju render --project $project --stage Lift --target material --time 0.5 --out lift.png
+```
+
 ## Compare variations
 
 Use a persistent session. Each call below is a separate script.
@@ -98,11 +116,11 @@ Use MCP `capture` or include `capture` options alongside `script` in `execute`. 
 
 | Session | Capture targets |
 | --- | --- |
-| Editor | `editor` for the window or `viewport` for the stage area. Open Stage first. |
+| Editor | `editor` for the window or `viewport` for the stage area. Open Stage for a viewport capture. Use `ui` after `kaiju.ui.preview{}` for the cropped UI preview. |
 | Instrumented game | `game` for a presented frame. |
-| Headless | `geometry`, `object_ids`, `normals`, `wireframe`, `depth` or `lighting`. Choose `width` and `height` from 1 to 2048, `camera` by ID or name, or `eye` and `lookAt` vectors. A named `variation` can be rendered before acceptance. |
+| Headless | `geometry`, `material`, `object_ids`, `normals`, `wireframe`, `depth` or `lighting`. Choose `width` and `height` from 1 to 2048, `camera` by ID or name, or `eye` and `lookAt` vectors. A named `variation` can be rendered before acceptance. |
 
-Windowless previews use Vulkan compute to rasterize project mesh triangles and basic colors. The response lists visible IDs, pixel bounds and object indices. The `object_ids` image encodes indices in RGB, least significant byte first. `lighting` shows a neutral directional light. These passes omit textures, animation, shadows and full material evaluation. Triangles crossing the camera plane can disappear. Use a live capture for final appearance.
+Windowless previews use Vulkan compute to rasterize project mesh triangles and basic colors. The response lists visible IDs, pixel bounds and object indices. The `object_ids` image encodes indices in RGB, least significant byte first. `lighting` shows a neutral directional light. Use `material` to sample the first texture with a color tint and basic lighting. Supply `time` in seconds to sample transform timelines on a temporary stage copy for any headless pass. These previews omit skeletal deformation, shadows and custom shader evaluation. Triangles crossing the camera plane can disappear. Use a live capture for final appearance.
 
 ## Register a reusable tool
 
@@ -122,6 +140,18 @@ Run the definition alone. Then call `return kaiju.editor.run_tool("Steps",{count
 
 ## Extend automation
 
-The standard-library MCP implementation in `src/automation/mcp` knows about four tools. `automation/session` provides serialization, capability discovery and Lua bindings. `automation/scripting` owns VM limits and JSON conversion. Place portable document operations in `editor/authoring` and expose them via `editor/automation` and `automation/session/api.lua`. Live editor changes go through the main-thread adapter and stage manager history. Game operations live in `engine/aidriver`. Add read-only operations to the inspection allowlist only after checking their effects.
+Keep the four MCP tools stable. `src/automation/mcp` handles the protocol and transports, `automation/session` serializes requests and builds Lua bindings, and `automation/scripting` limits the VM and converts values.
 
-The current API focuses on stages, built-in components, existing assets and game control. Terrain sculpting and painting, general asset import, timeline editing and UI layout authoring still need dedicated operations.
+1. Put portable project logic in `src/editor/authoring`. Provide a handler in `src/editor/automation/operations.go` and add a descriptor to `documentMethods`. For example, `table("animation.sample", session.Read, "kaiju.animation.sample{id=e.id,time=0.5}", animate)` registers a Lua function, its help entry and inspection support. Only positional arguments or special handles need a wrapper in `automation/session/api.lua`.
+2. Choose the effect from the table below. A session advertises only operations it can provide. Put live-only behavior behind the editor adapter or in `engine/aidriver` for game controls. For a game method taking an options table, use `session.Operation` with `Bind: true` and dispatch it in the game batch.
+3. Exercise the method through the session handler. Test denied calls and errors as well as success. For persistent edits, reopen the project and verify the result. See `src/automation/session/operations_test.go`, `src/editor/automation/content_test.go` and the `automation-editor` integration test.
+
+| Effect | Contract |
+| --- | --- |
+| `Read` | Accept inspection without modifying state. |
+| `Edit` | Mutate the private stage copy. Successful edits enter stage history together. |
+| `Draft` | Modify scratch data that expires at the end of the script. |
+| `Save` | Require save permission. Defer disk changes to commit and recheck the project and permissions in the adapter. |
+| `Command` | Perform a host or session action. Check any required grants in the handler. |
+
+Registered Lua tools can use read, edit and draft methods. Keeping save and command calls outside these tools lets callers review side effects separately.

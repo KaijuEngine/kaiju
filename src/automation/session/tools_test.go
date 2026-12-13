@@ -25,7 +25,7 @@ func (b *fakeToolBatch) Commit() error { b.commits++; return nil }
 func TestSessionTools(t *testing.T) {
 	var b fakeToolBatch
 	var example string
-	s := Session{Mode: "editor", Begin: func(context.Context) Batch { return &b }, Tools: &Toolbox{OnRegister: func(name, usage string) { example = usage }}}
+	s := Session{Mode: "editor", Operations: []Operation{{Name: "stage.create", Effect: Edit}}, Begin: func(context.Context) Batch { return &b }, Tools: &Toolbox{OnRegister: func(name, usage string) { example = usage }}}
 	call := s.Handler()
 	run := func(script string) (any, error) {
 		raw, _ := json.Marshal(Args{"script": script})

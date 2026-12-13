@@ -84,6 +84,7 @@ local function key(k,n) return call("game.input",{actions={{type="key_press",key
 kaiju={
     supports=function(k) return call("supports",{name=k}) end,
     session=op("session"),
+    params=op("params"),
     help={search=help,describe=help},
     stage={current=function() return stage end,components=op("stage.components")},
     terrain={sample=function(k,x,z) return call("terrain.sample",{id=id(k),x=x,z=z}) end},

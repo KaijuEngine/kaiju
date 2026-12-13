@@ -105,10 +105,12 @@ type tool struct {
 var tools = []tool{
 	{"execute", "Run a Lua script in the connected Kaiju session. Use help to discover functions.", schema{"object", map[string]property{
 		"script":  {"string", "Lua source code. Return a value for structured output."},
+		"params":  {"object", "Optional JSON inputs. Access them in Lua with kaiju.params()."},
 		"capture": {"object", "Optional capture arguments for one PNG after the script commits."},
 	}, []string{"script"}}},
 	{"inspect", "Inspect the active session, project or game.", schema{"object", map[string]property{
-		"query":  {"string", "Kind of information to inspect."},
+		"query":  {"string", "Read operation name. Use help to see operations with effect read."},
+		"params": {"object", "Named arguments for the selected operation, e.g. id and time for animation.sample."},
 		"id":     {"string", "Object identifier."},
 		"limit":  {"integer", "Maximum number of results."},
 		"filter": {"string", "Text or glob filter for stage and asset lists."},
@@ -117,7 +119,8 @@ var tools = []tool{
 		"query": {"string", "Namespace or search term."},
 	}, nil}},
 	{"capture", "Capture a rendered frame as a PNG image.", schema{"object", map[string]property{
-		"target":    {"string", "Editor, viewport, game window or offline geometry pass."},
+		"target":    {"string", "Editor, viewport, ui, game window or offline geometry pass."},
+		"time":      {"number", "Sample the offscreen scene's transform clips at this time in seconds."},
 		"width":     {"integer", "Offscreen width in pixels."},
 		"height":    {"integer", "Offscreen height in pixels."},
 		"camera":    {"string", "Offscreen camera ID or name."},
@@ -146,7 +149,8 @@ func validate(name string, args json.RawMessage) error {
 				continue
 			}
 			var n int64
-			if prop.Type == "object" && value[0] != '{' || prop.Type == "string" && value[0] != '"' ||
+			var number float64
+			if prop.Type == "number" && (string(value) == "null" || json.Unmarshal(value, &number) != nil) || prop.Type == "object" && value[0] != '{' || prop.Type == "string" && value[0] != '"' ||
 				prop.Type == "integer" && (string(value) == "null" || json.Unmarshal(value, &n) != nil) {
 				return fmt.Errorf("%s must be of type %s", key, prop.Type)
 			}

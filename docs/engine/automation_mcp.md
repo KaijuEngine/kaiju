@@ -93,6 +93,16 @@ Start with `inspect` and `{"query":"session"}` to identify the session and its c
 | `execute` | `{"script":"return kaiju.game.find('Player')"}` | Script return value and captured print output |
 | `capture` | `{"target":"game","settle":2}` | PNG image plus framebuffer width, height and presented frame ID |
 
+The session reports `apiVersion` (currently `1`), `mode` and `capabilities`. Use `help` to look up a method's `effect` and usage. For example, ask for `animation` in the editor, then pass the following objects as tool arguments on the [Lift example](automation_animation.md).
+
+| Tool | Arguments |
+| --- | --- |
+| `inspect` | `{"query":"animation.sample","params":{"id":"Lift","time":0.5}}` |
+| `execute` | `{"script":"return kaiju.animation.sample(kaiju.params())","params":{"id":"Lift","time":0.5}}` |
+| `capture` in a headless session | `{"target":"material","time":0.5,"width":800,"height":500}` |
+
+Pass inputs as a JSON object in `params` to keep data separate from Lua source. Only operations marked `read` are available for general inspection. Session discovery is always available. See [project imports](automation_assets.md) for reviewing source files and [UI authoring](automation_ui.md) for previewing a draft and returning the `ui` image with `execute`.
+
 Each execution gets a fresh Lua VM. Stage and game state persist in the connected session. Return a tape or entity ID to the client if it will be needed in another request. Gameplay actions have immediate effects. Cancellation or a later assertion failure cannot rewind completed ticks.
 
 ### Simulation and input
@@ -101,6 +111,7 @@ Each execution gets a fresh Lua VM. Stage and game state persist in the connecte
 - `game.pause()` stops gameplay, tweening, physics and late updates. UI, host frame and time callbacks, host runtime and rendering continue. Read `game.state().simulation.frame` to count gameplay updates. The outer `frame` counts host frames.
 - `game.step(n)` pauses, runs 1–1800 ticks using the host's fixed physics timestep and stays paused. `game.resume()` returns to variable-time updates. Each scheduled input frame while paused advances one fixed tick.
 - `game.record(fn)` executes and collects successful `game.input` and `game.step` calls, including `press` and `hold`. `game.replay(tape)` reissues them. It does not restore initial state, capture physical device events or control random seeds. Pause first for repeatable tick counts.
+- `game.timeline{id='Lift'}` reads playback state. Use `game.play`, `game.pause_timeline` and `game.seek` for [per-entity playback](automation_animation.md).
 - `game.resize({width=1280,height=720})` takes logical window dimensions. Mouse input defaults to framebuffer pixels with the origin at the upper left. Use `coordinate_space="window"` for logical points. `game.state()` reports both sizes and their scale.
 
 ```lua

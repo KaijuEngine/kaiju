@@ -3,10 +3,12 @@
 package integration_testing
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"image/png"
 	"os"
 	"path/filepath"
 	"time"
@@ -103,8 +105,74 @@ func integrationAutomationEditor(host *engine.Host) {
 			check(run(`assert(kaiju.stage.current():summary().count==0)`))
 			check(run(`kaiju.history.redo()`))
 			check(run(`assert(kaiju.stage.current():summary().count==15)`))
+			exerciseContent(ctx, h, root)
 			cancel()
 			host.RunOnMainThread(func() { cleanup(); os.RemoveAll(root); fmt.Println("automation-editor passed"); os.Exit(0) })
 		}()
 	})
+}
+
+// Follow the same path as an attached agent, including durable project content,
+// editor history and the embedded asset database used by the live renderer.
+func exerciseContent(ctx context.Context, h mcp.Handler, root string) {
+	check := func(err error) {
+		if err != nil {
+			panic(err)
+		}
+	}
+	run := func(script string) mcp.Result {
+		raw, _ := json.Marshal(session.Args{"script": script})
+		r, err := h(ctx, "execute", raw)
+		check(err)
+		return r
+	}
+	example := func(name string) string {
+		raw, err := os.ReadFile("docs/examples/automation/" + name + ".lua")
+		check(err)
+		return string(raw)
+	}
+	run(`kaiju.stage.current():get('Courtyard'):delete()`)
+	run(example("moving_platform"))
+	run(`kaiju.animation.seek{id='Lift',time=1}
+      assert(kaiju.stage.current():get('Lift').position.y==1)`)
+	run(`kaiju.history.undo()`)
+	run(`assert(kaiju.stage.current():get('Lift').position.y==0)
+      assert(kaiju.animation.get{id='Lift'}.count==3)`)
+	doc, err := authoring.Open(root, "Main")
+	check(err)
+	_, err = doc.Animation("animation.get", session.Args{"id": "Lift"})
+	doc.Close()
+	check(err)
+	const obj = "o Flag\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1\n"
+	check(os.WriteFile(filepath.Join(root, "Flag.obj"), []byte(obj), 0600))
+	run(`local plan=kaiju.assets.plan_import{source='Flag.obj'}
+      kaiju.assets.import{source=plan.source,revision=plan.revision}`)
+	run(`local asset=kaiju.assets.get('Content/Flag.obj')
+      local s=kaiju.stage.current()
+      s:create('mesh',{name='Flag',mesh=asset,position=vec3(0,0,1)})
+      assert(s:get('Flag').kind=='mesh')
+      kaiju.viewport.frame_all()`)
+	r := run(example("hud"))
+	img, err := png.Decode(bytes.NewReader(r.PNG))
+	check(err)
+	// Verify that capture includes the light label in the upper left. A
+	// viewport computed without CSS transforms can contain only the backdrop.
+	bright := 0
+	for y := 0; y < min(img.Bounds().Dy(), 210); y++ {
+		for x := 0; x < min(img.Bounds().Dx(), 390); x++ {
+			r, g, b, _ := img.At(x, y).RGBA()
+			if r > 0xc000 && g > 0xc000 && b > 0xc000 {
+				bright++
+			}
+		}
+	}
+	if bright < 30 {
+		panic("UI preview omitted the label")
+	}
+	check(os.WriteFile("integration_test_automation_ui.png", r.PNG, 0600))
+	run(`local ui=kaiju.ui
+      ui.create{path='Content/UI/Saved.html'}
+      ui.append{parent='root',tag='div',id='score',text='100'}
+      ui.save{}`)
+	run(`assert(kaiju.ui.inspect{path='Content/UI/Saved.html',id='score'}.text=='100')`)
 }

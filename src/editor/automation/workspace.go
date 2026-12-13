@@ -21,32 +21,47 @@ type Document = authoring.Document
 
 type Adapter interface {
 	Snapshot(context.Context) (*Document, error)
+	WriteContent(context.Context, *Document, ContentWrite) (Args, error)
 	Apply(ctx context.Context, before, after *Document, save, frame bool) error
 	Invoke(context.Context, string, Args) (any, error)
 }
 
 type Permissions struct{ Save, Build, Launch bool }
 
-var catalog = []session.Operation{
+var editorOperations = []session.Operation{
+	{Name: "actions.list", Effect: session.Read, Usage: "actions.list(query) searches the editor action registry."},
+	{Name: "actions.definitions", Effect: session.Read, Usage: "actions.definitions() returns action parameters and metadata."},
+	{Name: "actions.can_run", Effect: session.Read, Usage: "actions.can_run(id,params) checks current permissions and availability."},
+	{Name: "actions.run", Effect: session.Command, Usage: "actions.run(id,params) queues one editor action. Read action on the completed response."},
+	{Name: "selection", Effect: session.Read, Usage: "kaiju.viewport.selection() returns selected IDs."},
+	{Name: "viewport.pick", Effect: session.Read, Usage: "kaiju.viewport.pick(x,y) resolves a pick ID at a viewport pixel."},
+	{Name: "viewport.mode", Effect: session.Command, Usage: "kaiju.viewport.mode('wireframe') in its own script. Also normal, unlit or profile."},
+	{Name: "viewport.frame_all", Effect: session.Command, Usage: "kaiju.viewport.frame_all() fits the stage. Capture target viewport or editor."},
+}
+
+var workspaceOperations = []session.Operation{
 	{Name: "session", Usage: "kaiju.session(), kaiju.supports('viewport'), kaiju.help.search('stage')"},
-	{Name: "terrain.sample", Usage: "kaiju.terrain.sample(id,x,z) returns height, weights and layers"},
-	{Name: "stage.components", Usage: "kaiju.stage.components() lists binding schemas. Set e.components={light={Intensity=2}} or pass components in create."},
-	{Name: "stage.summary", Usage: "local s=kaiju.stage.current(); return s:summary()"},
-	{Name: "stage.list", Usage: "s:find('Tree_*'), s:find_in_radius(vec3(0,0,0),20), s:query{kind='cube',limit=100}"},
-	{Name: "stage.get", Usage: "s:get(id_or_name) returns an entity handle. e:describe() refreshes its values."},
-	{Name: "stage.create", Usage: "s:create('cube',{name='Box',position=vec3(0,1,0)}) supports entity, cube, sphere, plane, capsule, cone, cylinder, arrow, camera, light"},
-	{Name: "stage.set", Usage: "e.position=vec3(1,2,3); e.parent=another; e:set{rotation=vec3(0,45,0),scale=vec3(2,2,2)}. Also worldPosition/worldRotation/worldScale, locked, material, fields."},
-	{Name: "stage.delete", Usage: "e:delete() deletes a subtree"},
-	{Name: "stage.duplicate", Usage: "local copy=e:duplicate()"},
-	{Name: "stage.save", Usage: "s:save('Main') requests persistence on success, requires save permission"},
-	{Name: "assets.list", Usage: "kaiju.assets.list('Stone*')"},
-	{Name: "assets.get", Usage: "kaiju.assets.get(id_or_name)"},
+	{Name: "stage.save", Effect: session.Save, Usage: "s:save('Main') requests persistence on success, requires save permission"},
 	{Name: "history", Usage: "kaiju.history.transaction('label',function() ... end). Stage edits commit once per script. Use undo() or redo() separately."},
-	{Name: "history.list", Usage: "kaiju.history.preview('A') before edits stores a private variation. list(), accept('A', optionalIDs) or discard('A') in a separate script."},
+	{Name: "history.list", Effect: session.Read, Usage: "kaiju.history.preview('A') before edits stores a private variation. list(), accept('A', optionalIDs) or discard('A') in a separate script."},
+}
+
+var handleOperations = []session.Operation{
+	{Name: "terrain.sample", Usage: "kaiju.terrain.sample(id,x,z) returns height, weights and layers"},
+	{Name: "stage.components", Effect: session.Read, Usage: "kaiju.stage.components() lists binding schemas. Set e.components={light={Intensity=2}} or pass components in create."},
+	{Name: "stage.summary", Effect: session.Read, Usage: "local s=kaiju.stage.current(); return s:summary()"},
+	{Name: "stage.list", Effect: session.Read, Usage: "s:find('Tree_*'), s:find_in_radius(vec3(0,0,0),20), s:query{kind='cube',limit=100}"},
+	{Name: "stage.get", Effect: session.Read, Usage: "s:get(id_or_name) returns an entity handle. e:describe() refreshes its values."},
+	{Name: "stage.create", Effect: session.Edit, Usage: "s:create('cube',{name='Box',position=vec3(0,1,0)}) supports entity, mesh (pass mesh=asset), cube, sphere, plane, capsule, cone, cylinder, arrow, camera, light"},
+	{Name: "stage.set", Effect: session.Edit, Usage: "e.position=vec3(1,2,3); e.parent=another; e:set{rotation=vec3(0,45,0),scale=vec3(2,2,2)}. Also worldPosition/worldRotation/worldScale, locked, material, fields."},
+	{Name: "stage.delete", Effect: session.Edit, Usage: "e:delete() deletes a subtree"},
+	{Name: "stage.duplicate", Effect: session.Edit, Usage: "local copy=e:duplicate()"},
+	{Name: "assets.list", Effect: session.Read, Usage: "kaiju.assets.list('Stone*')"},
+	{Name: "assets.get", Effect: session.Read, Usage: "kaiju.assets.get(id_or_name)"},
 }
 
 func Session(mode string, a Adapter, p Permissions) session.Session {
-	caps := []string{"stage", "assets", "history"}
+	caps := []string{"stage", "assets", "history", "animation", "ui"}
 	if p.Save {
 		caps = append(caps, "save")
 	}
@@ -56,17 +71,29 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	if p.Launch {
 		caps = append(caps, "launch")
 	}
-	ops := slices.Clone(catalog)
-	if mode == "editor" {
-		caps = append(caps, "viewport", "capture", "actions")
-		ops = append(ops, session.Operation{Name: "actions", Usage: "actions.list(query), actions.definitions(), actions.can_run(id,params), actions.run(id,params). Invoke one UI action in a separate script."}, session.Operation{Name: "viewport", Usage: "kaiju.viewport.frame_all(), kaiju.viewport.selection(), kaiju.viewport.pick(x,y), kaiju.viewport.mode('wireframe') in its own script. Capture target viewport or editor."})
+	ops := slices.Clone(workspaceOperations)
+	methods := make(map[string]method)
+	register := func(m method) {
+		methods[m.Name] = m
+		ops = append(ops, m.Operation)
 	}
-	w := &workspace{a: a, p: p, variants: map[string]variation{}}
+	for _, op := range handleOperations {
+		register(method{Operation: op})
+	}
+	for _, m := range documentMethods {
+		register(m)
+	}
+	if mode == "editor" {
+		caps = append(caps, "viewport", "capture", "actions", "ui.preview")
+		register(previewLayout)
+		ops = append(ops, editorOperations...)
+	}
+	w := &workspace{a: a, p: p, variants: map[string]variation{}, methods: methods}
 	s := session.Session{Mode: mode, Capabilities: caps, Operations: ops, Begin: func(ctx context.Context) session.Batch { return &batch{workspace: w, ctx: ctx} }}
 	if mode == "headless" {
 		s.Capture = w.capture
 		s.Capabilities = append(s.Capabilities, "capture")
-		s.Operations = append(s.Operations, session.Operation{Name: "capture", Usage: "Windowless Vulkan geometry preview. Choose target geometry, depth, object_ids, normals, lighting or wireframe. Optional width, height, camera, eye, lookAt and variation."})
+		s.Operations = append(s.Operations, session.Operation{Name: "capture", Usage: "Windowless Vulkan geometry preview. Choose target geometry, material (first texture and tint), depth, object_ids, normals, lighting or wireframe. Optional width, height, camera, eye, lookAt, variation and time in clip seconds."})
 	}
 	return s
 }
@@ -79,8 +106,11 @@ type workspace struct {
 	a        Adapter
 	p        Permissions
 	variants map[string]variation
+	methods  map[string]method
 }
 type batch struct {
+	layout authoring.UILayout
+	write  ContentWrite
 	*workspace
 	ctx                                      context.Context
 	base, doc                                *Document
@@ -109,8 +139,8 @@ func (b *batch) Call(name string, a Args) (any, error) {
 		b.aborted = true
 		return true, nil
 	}
-	if b.action != "" || b.discard != "" {
-		return nil, errors.New("run UI and history actions in separate scripts")
+	if b.action != "" || b.discard != "" || b.write != nil {
+		return nil, errors.New("queue the content, UI or history action last in its own script")
 	}
 	switch name {
 	case "history.label":
@@ -213,21 +243,23 @@ func (b *batch) Call(name string, a Args) (any, error) {
 		}
 		return true, nil
 	}
-	if err := b.load(); err != nil {
-		return nil, err
-	}
-	switch name {
-	case "stage.create", "stage.set", "stage.delete", "stage.duplicate":
-		b.dirty = true
-	case "terrain.sample", "stage.components", "stage.list", "stage.get", "stage.summary", "assets.list", "assets.get":
-	default:
-		return nil, fmt.Errorf("unavailable operation %q", name)
-	}
-	return b.doc.Call(name, a)
+	return b.documentCall(name, a)
 }
+
 func (b *batch) Commit() error {
 	if b.aborted {
 		return errors.New("transaction aborted")
+	}
+	if b.write != nil {
+		if !b.p.Save {
+			return errors.New("save permission required")
+		}
+		if err := b.ctx.Err(); err != nil {
+			return err
+		}
+		v, err := b.a.WriteContent(b.ctx, b.base, b.write)
+		b.result = v
+		return err
 	}
 	if b.action != "" {
 		v, err := b.a.Invoke(b.ctx, b.action, b.params)
@@ -293,6 +325,13 @@ func (o *Offline) Apply(_ context.Context, before, after *Document, save, frame 
 	o.Current = after
 	return nil
 }
+func (o *Offline) WriteContent(ctx context.Context, before *Document, write ContentWrite) (Args, error) {
+	if o.Current != before {
+		return nil, errors.New("project changed during script")
+	}
+	return write(ctx, before)
+}
+
 func (o *Offline) Invoke(_ context.Context, k string, _ Args) (any, error) {
 	from, to := &o.undo, &o.redo
 	switch k {

@@ -106,7 +106,7 @@ func editorGroups(e *editor_settings.Settings) []inspectorGroup {
 		}},
 		{"api", "MCP", []inspectorField{
 			{"MCP.Enabled", "Enable MCP", "Listen on localhost at /mcp using bearer authentication.", e.MCP.Enabled, ""},
-			{"MCP.AllowSave", "Allow saving", "Let scripts write stage files.", e.MCP.AllowSave, ""},
+			{"MCP.AllowSave", "Allow saving", "Allow scripts to save stages and UI files and import project assets.", e.MCP.AllowSave, ""},
 			{"MCP.AllowBuild", "Allow builds", "Let scripts compile project code.", e.MCP.AllowBuild, ""},
 			{"MCP.AllowLaunch", "Allow launching", "Let scripts launch the built game.", e.MCP.AllowLaunch, ""},
 			{"MCP.Port", "Port", "Port used by the editor MCP.", e.MCP.Port, ""},

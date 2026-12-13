@@ -70,7 +70,7 @@ Paths to required build tools:
 ### MCP
 Enable [MCP](../engine/automation_mcp.md) to expose the open project at `http://127.0.0.1:1337/mcp`. Use the eye button to reveal the key. Rotating it invalidates the previous key. Changing connection settings restarts the session and clears pending drafts.
 
-[Lua automation](../engine/automation.md) can edit the stage with undo support by default. Grant saving, building and launching separately. The same permissions apply to the local Scripting workspace when the listener is off. Building through an editor action also needs permission to save. Launching a build needs all three grants.
+[Lua automation](../engine/automation.md) can edit the stage with undo support by default. Grant saving, building and launching separately. The save grant covers stages, [UI sources](../engine/automation_ui.md) and [project imports](../engine/automation_assets.md). The same permissions apply to the local Scripting workspace when the listener is off. Building through an editor action also needs permission to save. Launching a build needs all three grants.
 
 ## Workspaces
 Enable optional workspaces and use the arrows to reorder the workspace tabs. Required workspaces stay enabled. Changes take effect immediately.

@@ -29,18 +29,24 @@ type previewOptions struct {
 	Width, Height             int
 	Target, Camera, Variation string
 	Eye, LookAt               *matrix.Vec3
+	Time                      *float64
 }
 type surface struct {
-	vertices []matrix.Vec3
-	indices  []uint32
-	id, name string
-	color    matrix.Vec3
+	material  previewMaterial
+	texOffset uint32
+	source    []rendering.Vertex
+	vertices  []matrix.Vec3
+	indices   []uint32
+	id, name  string
+	color     matrix.Vec3
 }
 type meshData struct {
 	vertices []rendering.Vertex
 	indices  []uint32
 }
 type previewScene struct {
+	materials         map[string]previewMaterial
+	atlas             []uint32
 	meshes            map[string]meshData
 	vertices, indices int
 	surfaces          []surface
@@ -96,6 +102,15 @@ func (s *previewScene) collect(ctx context.Context, d *Document, entities []stag
 				return errors.New("preview mesh budget exceeded")
 			}
 			obj := surface{vertices: make([]matrix.Vec3, len(verts)), indices: ids, id: e.Id, name: e.Name, color: matrix.Vec3{.86, .87, .89}}
+			if s.materials != nil {
+				material, err := s.material(d, &e)
+				if err != nil {
+					return fmt.Errorf("material for %s: %w", e.Name, err)
+				}
+				obj.material = material
+				obj.source = verts
+				obj.color = matrix.Vec3One()
+			}
 			for _, f := range e.ShaderData {
 				if f.Name == "Color" {
 					var rgba matrix.Color
@@ -149,6 +164,8 @@ func (s *previewScene) render(ctx context.Context, o previewOptions, mode uint32
 	view := matrix.Mat4LookAt(s.eye, s.at, s.up)
 	focal := matrix.Float(height) * .5 / matrix.Tan(matrix.Deg2Rad(s.fov)*.5)
 	words := make([]uint32, 5+nx*ny)
+	atlasOffset := uint32(len(words))
+	words = append(words, s.atlas...)
 	words[0], words[1], words[2], words[3] = uint32(width), uint32(height), mode, bits(1/s.eye.Distance(s.at))
 	tiles := make([][]uint32, nx*ny)
 	var entries int
@@ -198,6 +215,22 @@ func (s *previewScene) render(ctx context.Context, o previewOptions, mode uint32
 				}
 			}
 			words = append(words, bits(a[0]), bits(a[1]), bits(a[2]), bits(b[0]), bits(b[1]), bits(b[2]), bits(c[0]), bits(c[1]), bits(c[2]), uint32(i+1), bits(normal[0]), bits(normal[1]), bits(normal[2]), bits(obj.color[0]), bits(obj.color[1]), bits(obj.color[2]))
+			if s.materials != nil {
+				var addr, lit uint32
+				if obj.material.texture != "" {
+					addr = atlasOffset + obj.texOffset
+				}
+				if obj.material.lit {
+					lit = 1
+				}
+				words = append(words, addr, lit)
+				if addr != 0 {
+					for _, index := range obj.indices[j : j+3] {
+						uv := obj.source[index].UV0
+						words = append(words, bits(uv[0]), bits(uv[1]))
+					}
+				}
+			}
 		}
 	}
 	for i, tile := range tiles {
@@ -246,10 +279,10 @@ func (w *workspace) capture(ctx context.Context, args Args) (mcp.Result, error) 
 	if o.Width < 1 || o.Height < 1 || o.Width > 2048 || o.Height > 2048 {
 		return mcp.Result{}, errors.New("capture dimensions must be 1 to 2048")
 	}
-	modes := map[string]uint32{"geometry": 0, "object_ids": 1, "depth": 2, "normals": 3, "wireframe": 4, "lighting": 5}
+	modes := map[string]uint32{"geometry": 0, "object_ids": 1, "depth": 2, "normals": 3, "wireframe": 4, "lighting": 5, "material": 6}
 	mode, ok := modes[o.Target]
 	if !ok {
-		return mcp.Result{}, errors.New("choose geometry, object_ids, depth, normals, wireframe or lighting")
+		return mcp.Result{}, errors.New("choose geometry, material, object_ids, depth, normals, wireframe or lighting")
 	}
 	d, err := w.a.Snapshot(ctx)
 	if err != nil {
@@ -262,9 +295,28 @@ func (w *workspace) capture(ctx context.Context, args Args) (mcp.Result, error) 
 		}
 		d = v.doc
 	}
+	if o.Time != nil {
+		d, err = d.AtTime(ctx, *o.Time)
+		if err != nil {
+			return mcp.Result{}, err
+		}
+	}
 	s := previewScene{meshes: map[string]meshData{}, up: matrix.Vec3Up(), fov: 55}
+	if o.Target == "material" {
+		s.materials = make(map[string]previewMaterial)
+	}
 	if err = s.collect(ctx, d, d.Stage.Entities, matrix.Mat4Identity(), o.Camera); err != nil {
 		return mcp.Result{}, err
 	}
-	return s.render(ctx, o, mode)
+	if s.materials != nil {
+		s.atlas, err = s.textures(ctx, d)
+		if err != nil {
+			return mcp.Result{}, err
+		}
+	}
+	result, err := s.render(ctx, o, mode)
+	if err == nil && o.Time != nil {
+		result.Data.(Args)["time"] = *o.Time
+	}
+	return result, err
 }

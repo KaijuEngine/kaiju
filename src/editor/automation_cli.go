@@ -36,6 +36,7 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	launch := fs.Bool("launch", false, "build and launch an instrumented game for this command")
 	root := fs.String("project", ".", "project directory")
+	paramJSON := fs.String("params", "", "JSON object for inspect or kaiju.params() in scripts")
 	selector := fs.String("stage", "", "stage name or ID")
 	attach := fs.Bool("attach", false, "connect to a running Kaiju MCP session")
 	port := fs.Int("port", 1337, "localhost MCP port")
@@ -46,6 +47,7 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	target := fs.String("target", "", "window, viewport or an offscreen geometry pass")
 	width := fs.Int("width", 960, "offscreen preview width")
 	height := fs.Int("height", 540, "offscreen preview height")
+	clipTime := fs.Float64("time", -1, "sample headless transform timelines at this time in seconds")
 	camera := fs.String("camera", "", "offscreen camera name or id")
 	path := fs.String("out", "", "output image path")
 	var arg string
@@ -66,6 +68,24 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	}
 	if *launch && (*attach || *release || *save || cmd == "build") {
 		return errors.New("--launch requires a standalone debug session")
+	}
+	hasTime := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "time" {
+			hasTime = true
+		}
+	})
+	if hasTime && (*attach || *launch || *path == "" || !(*clipTime >= 0 && *clipTime <= 86400)) {
+		return errors.New("--time requires headless output via --out and 0 to 86400 seconds")
+	}
+	var options session.Args
+	if *paramJSON != "" {
+		if cmd != "inspect" && cmd != "run" && cmd != "eval" && cmd != "test" {
+			return errors.New("--params requires inspect, run, eval or test")
+		}
+		if json.Unmarshal([]byte(*paramJSON), &options) != nil || options == nil {
+			return errors.New("expected a JSON object for --params")
+		}
 	}
 	switch cmd {
 	case "build", "mcp", "render":
@@ -135,6 +155,9 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	}
 	var params = session.Args{}
 	captureOptions := session.Args{}
+	if hasTime {
+		captureOptions["time"] = *clipTime
+	}
 	if *target != "" {
 		captureOptions["target"] = *target
 	}
@@ -164,6 +187,7 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 		}
 	case "inspect", "help":
 		params["query"] = arg
+
 	case "render":
 		cmd = "capture"
 		params = captureOptions
@@ -173,6 +197,9 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 		}
 		cmd = "execute"
 		params["script"] = arg
+	}
+	if options != nil {
+		params["params"] = options
 	}
 	data, err := json.Marshal(params)
 	if err != nil {

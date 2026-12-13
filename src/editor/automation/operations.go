@@ -1,0 +1,142 @@
+package automation
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"kaijuengine.com/automation/session"
+)
+
+// A document method supplies a single descriptor for dispatch, discoverability,
+// access checks and Lua. Use Bind for operations taking one options table.
+// Only Edit operations participate in stage history and three-way merges.
+type method struct {
+	session.Operation
+	run func(*batch, string, Args) (any, error)
+}
+
+func table(name string, effect session.Effect, usage string, run func(*batch, string, Args) (any, error)) method {
+	return method{session.Operation{Name: name, Effect: effect, Usage: usage, Bind: true}, run}
+}
+
+var documentMethods = []method{
+	table("assets.plan_import", session.Read, "kaiju.assets.plan_import{source='Imports/box.obj',path='Content/Models/box.obj'} checks project sources and destination without writing.", importAsset),
+	table("assets.import", session.Save, "kaiju.assets.import{source='Imports/box.obj',path='Content/Models/box.obj',revision=plan.revision} queues import. Read action.id after commit.", importAsset),
+
+	table("animation.list", session.Read, "kaiju.animation.list{query='Player',limit=10} lists transform timelines.", animate),
+	table("animation.get", session.Read, "kaiju.animation.get{id=e.id} returns the entity timeline.", animate),
+	table("animation.clips", session.Read, "kaiju.animation.clips{id=meshID} lists imported mesh animation clips.", animate),
+	table("animation.sample", session.Read, "kaiju.animation.sample{id=e.id,time=0.5} returns the pose at a time in seconds.", animate),
+	table("animation.create", session.Edit, "kaiju.animation.create{id=e.id,name='Move',mode='pingpong',autoplay=true,keyframes={{time=0,position=vec3()},{time=1,position=vec3(2,0,0)}}}", animate),
+	table("animation.set", session.Edit, "kaiju.animation.set{id=e.id,mode='loop',speed=2,autoplay=true,duration=3}. Modes are once, loop and pingpong.", animate),
+	table("animation.keyframe", session.Edit, "kaiju.animation.keyframe{id=e.id,time=1,position=vec3(1,2,3),interpolation='linear'}. Set position, rotation or scale.", animate),
+	table("animation.remove_keyframe", session.Edit, "kaiju.animation.remove_keyframe{id=e.id,time=1}", animate),
+	table("animation.seek", session.Edit, "kaiju.animation.seek{id=e.id,time=0.5} applies a sampled pose to the stage.", animate),
+	table("animation.delete", session.Edit, "kaiju.animation.delete{id=e.id} removes the timeline.", animate),
+
+	table("ui.create", session.Draft, `kaiju.ui.create{path="Content/UI/Hud.html",html='<div id="hud">Score</div>'} or use path and css. Drafts last one script.`, layout),
+	table("ui.open", session.Draft, "kaiju.ui.open{path='Content/UI/Hud.html'} opens a script-local draft by path or asset id.", layout),
+	table("ui.inspect", session.Read, "kaiju.ui.inspect{path='Content/UI/Hud.html',id='hud'} inspects a saved layout. Omit path for the open draft.", layout),
+	table("ui.source", session.Read, "kaiju.ui.source{} returns the draft source or pass path to read a saved layout.", layout),
+	table("ui.replace", session.Draft, "kaiju.ui.replace{html=source} or kaiju.ui.replace{css=source}", layout),
+	table("ui.append", session.Draft, "kaiju.ui.append{parent='hud',tag='span',id='score',text='0'}", layout),
+	table("ui.set", session.Draft, "kaiju.ui.set{id='score',text='10',style={color='#ffffff'}}. Use attrs for HTML attributes.", layout),
+	table("ui.remove", session.Draft, "kaiju.ui.remove{id='score'} deletes an element from the draft.", layout),
+	table("ui.validate", session.Draft, "kaiju.ui.validate{data={Score=10}} checks the current draft before saving or previewing.", layout),
+	table("ui.save", session.Save, "kaiju.ui.save{} queues the draft for writing. Read action.id after commit.", layout),
+}
+
+var previewLayout = table("ui.preview", session.Command, "kaiju.ui.preview{data={Score=10}} shows the draft in the editor UI workspace. Capture target ui after commit.", layout)
+
+func animate(b *batch, name string, a Args) (any, error) { return b.doc.Animation(name, a) }
+
+// ContentWrite is run only after a successful script, once the adapter
+// has revalidated project identity and grants. One write per request avoids
+// reporting an atomic stage transaction across separate file formats.
+type ContentWrite func(context.Context, *Document) (Args, error)
+
+func (b *batch) independent() error {
+	if b.dirty || b.save || b.frame || b.preview != "" {
+		return errors.New("run a content operation separately from stage changes or variations")
+	}
+	return nil
+}
+
+func importAsset(b *batch, name string, a Args) (any, error) {
+	if name == "assets.plan_import" {
+		return b.doc.PlanImport(a)
+	}
+	if err := b.independent(); err != nil {
+		return nil, err
+	}
+	b.write = func(ctx context.Context, d *Document) (Args, error) { return d.ImportAsset(ctx, a) }
+	return true, nil
+}
+
+func layout(b *batch, name string, a Args) (any, error) {
+	if b.doc.Files == nil || b.doc.Cache == nil {
+		return nil, errors.New("UI authoring needs an open project")
+	}
+	if b.preview != "" {
+		return nil, errors.New("use ui.preview to preview layouts in the editor")
+	}
+	if name == "ui.save" || name == "ui.preview" {
+		if err := b.independent(); err != nil {
+			return nil, err
+		}
+	}
+	v, err := b.layout.Call(b.doc, name, a)
+	if err != nil {
+		return nil, err
+	}
+	switch name {
+	case "ui.save":
+		info, _ := v.(Args)
+		b.write = func(_ context.Context, d *Document) (Args, error) {
+			id, err := b.layout.Save(d)
+			if err != nil {
+				return nil, err
+			}
+			result := Args{"id": id, "path": info["path"]}
+			if info["new"] == true {
+				result["ids"] = []string{id}
+			} else {
+				result["updated"] = true
+			}
+			return result, nil
+		}
+	case "ui.preview":
+		source, err := b.layout.Preview()
+		if err != nil {
+			return nil, err
+		}
+		b.action = name
+		b.params = Args{"source": source}
+	}
+	return v, nil
+}
+
+func (b *batch) documentCall(name string, a Args) (any, error) {
+	m, ok := b.methods[name]
+	if !ok {
+		return nil, fmt.Errorf("unavailable operation %q", name)
+	}
+	if m.Effect == session.Save && !b.p.Save {
+		return nil, errors.New("save permission required")
+	}
+	if err := b.load(); err != nil {
+		return nil, err
+	}
+	var v any
+	var err error
+	if m.run == nil {
+		v, err = b.doc.Call(name, a)
+	} else {
+		v, err = m.run(b, name, a)
+	}
+	if err == nil && m.Effect == session.Edit {
+		b.dirty = true
+	}
+	return v, err
+}

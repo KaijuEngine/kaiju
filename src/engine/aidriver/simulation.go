@@ -10,6 +10,7 @@ import (
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/box3d"
 	"kaijuengine.com/engine"
+	tween "kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
 	"kaijuengine.com/matrix"
 )
 
@@ -61,7 +62,7 @@ func describeEntity(host *engine.Host, e *engine.Entity) session.Args {
 	return data
 }
 
-func findEntity(h *engine.Host, key string) (session.Args, error) {
+func entityOperation(h *engine.Host, key, name string, seek *float64) (session.Args, error) {
 	if key == "" {
 		return nil, errors.New("an entity ID or name is required")
 	}
@@ -80,7 +81,27 @@ func findEntity(h *engine.Host, key string) (session.Args, error) {
 	if e == nil {
 		return nil, fmt.Errorf("unknown entity %q", key)
 	}
-	return describeEntity(h, e), nil
+	if name == "game.entity" {
+		return describeEntity(h, e), nil
+	}
+	p := tween.TimelineFor(e)
+	if p == nil {
+		return nil, fmt.Errorf("entity %q has no transform timeline", key)
+	}
+	switch name {
+	case "game.play":
+		p.Play()
+	case "game.pause_timeline":
+		p.Pause()
+	case "game.seek":
+		if seek == nil {
+			return nil, errors.New("game.seek requires time in seconds")
+		}
+		if err := p.Seek(*seek); err != nil {
+			return nil, err
+		}
+	}
+	return session.Args{"id": string(e.Id()), "name": p.Name(), "mode": p.Mode(), "speed": p.Speed(), "duration": p.Duration(), "time": p.Time(), "playing": p.Playing()}, nil
 }
 
 func (b *batch) entities(data []byte) (any, error) {

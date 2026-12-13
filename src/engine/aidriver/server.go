@@ -51,13 +51,17 @@ func NewSession(host *engine.Host) session.Session {
 	d := &driver{host: host, focused: true}
 	host.Window.OnActivate.Add(func() { d.focused = true })
 	host.Window.OnDeactivate.Add(func() { d.focused = false })
-	s := session.Session{Mode: "game", Capabilities: []string{"game", "capture", "input", "simulation", "gamepad"}, Operations: []session.Operation{
-		{Name: "game.state", Usage: "kaiju.game.state() returns window, framebuffer, scale, frame and simulation {paused,frame,seconds,step}"},
+	s := session.Session{Mode: "game", Capabilities: []string{"game", "capture", "input", "simulation", "gamepad", "timeline"}, Operations: []session.Operation{
+		{Name: "game.timeline", Effect: session.Read, Bind: true, Usage: "kaiju.game.timeline{id='Player'} returns clip name, duration, playing state, time, mode and speed."},
+		{Name: "game.play", Effect: session.Command, Bind: true, Usage: "kaiju.game.play{id='Player'} plays or resumes an entity timeline. A completed once clip restarts."},
+		{Name: "game.pause_timeline", Effect: session.Command, Bind: true, Usage: "kaiju.game.pause_timeline{id='Player'} pauses just the entity's transform timeline."},
+		{Name: "game.seek", Effect: session.Command, Bind: true, Usage: "kaiju.game.seek{id='Player',time=0.5} pauses and applies the pose at this clip time in seconds."},
+		{Name: "game.state", Effect: session.Read, Usage: "kaiju.game.state() returns window, framebuffer, scale, frame and simulation {paused,frame,seconds,step}"},
 		{Name: "game.pause", Usage: "kaiju.game.pause() pauses gameplay and physics. UI and host callbacks continue."},
 		{Name: "game.resume", Usage: "kaiju.game.resume() resumes real-time updates"},
 		{Name: "game.step", Usage: "kaiju.game.step(n) pauses, runs n fixed simulation steps and returns the simulation status"},
-		{Name: "game.entity", Usage: "kaiju.game.find(idOrUniqueName) returns transform, name and physics state where available"},
-		{Name: "game.list", Usage: "kaiju.game.list({query='Player',limit=100}) lists registered entities by name or ID substring"},
+		{Name: "game.entity", Effect: session.Read, Usage: "kaiju.game.find(idOrUniqueName) returns transform, name and physics state where available"},
+		{Name: "game.list", Effect: session.Read, Usage: "kaiju.game.list({query='Player',limit=100}) lists registered entities by name or ID substring"},
 		{Name: "game.input", Usage: "kaiju.game.input({actions={{type='key_press',key='Space'}}}) or kaiju.game.press(key), hold(key,frames). While paused each input frame advances the simulation one fixed tick."},
 		{Name: "game.record", Usage: "local tape=kaiju.game.record(function() kaiju.game.press('W') end) records input and step calls. Use kaiju.game.replay(tape) to repeat them."},
 		{Name: "game.gamepad", Usage: "kaiju.game.input({actions={{type='gamepad_press',button='bottom',device=0},{type='gamepad_axis',axis='left_x',value=1}}})"},
@@ -118,14 +122,20 @@ func (b *batch) execute(name string, a session.Args) (any, error) {
 		})
 	case "game.list":
 		return b.entities(data)
-	case "game.entity":
+	case "game.entity", "game.timeline", "game.play", "game.pause_timeline", "game.seek":
 		id, _ := a["id"].(string)
+		var seek struct{ Time *float64 }
+		if name == "game.seek" {
+			if err := json.Unmarshal(data, &seek); err != nil || seek.Time == nil {
+				return nil, errors.New("game.seek requires time in seconds")
+			}
+		}
 		type lookup struct {
 			data session.Args
 			err  error
 		}
 		result, err := dispatch(b.ctx, h, func(ch chan lookup) {
-			v, err := findEntity(h, id)
+			v, err := entityOperation(h, id, name, seek.Time)
 			ch <- lookup{v, err}
 		})
 		if err != nil {

@@ -31,6 +31,9 @@ func TestAutomationCLI(t *testing.T) {
 		}
 		return out.String(), err
 	}
+	if out, err := call("eval", "return kaiju.params().id", "--params", `{"id":"Pilot"}`); err != nil || !strings.Contains(out, `"value":"Pilot"`) {
+		t.Fatal(out, err)
+	}
 	if _, err := call("eval", "kaiju.stage.current():save()"); err == nil || !strings.Contains(err.Error(), "permission") {
 		t.Fatal(err)
 	}
@@ -51,6 +54,9 @@ func TestAutomationCLI(t *testing.T) {
 		if out, err := call("inspect", "stage.summary", "--stage", "Courtyard"); err != nil || !strings.Contains(out, `"count":15`) {
 			t.Fatal(out, err)
 		}
+	}
+	if out, err := call("inspect", "stage.get", "--params", `{"id":"Foundation"}`); err != nil || !strings.Contains(out, `"name":"Foundation"`) {
+		t.Fatal(out, err)
 	}
 	if os.Getenv("KAIJU_TEST_VULKAN") == "1" {
 		img := filepath.Join(root, "test.png")

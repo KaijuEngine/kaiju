@@ -112,6 +112,7 @@ type Host struct {
 	stepRequested               bool
 	simulationFrame             FrameId
 	simulationTime              float64
+	animations                  []*animationUpdate
 	Closing                     bool
 	UIUpdater                   Updater
 	UILateUpdater               Updater
@@ -480,6 +481,18 @@ func (host *Host) SimulationState() (paused bool, frame FrameId, seconds float64
 	return host.simulationPaused, host.simulationFrame, host.simulationTime
 }
 
+type animationUpdate struct{ tick func(float64) }
+
+// AddAnimationUpdate schedules a simulation-time callback before the concurrent
+// gameplay updater. Stage initialization registers parents before children, so
+// sampling animated hierarchies in registration order avoids transform races.
+// Call this and the returned cancellation function on the host thread.
+func (host *Host) AddAnimationUpdate(tick func(float64)) func() {
+	entry := &animationUpdate{tick: tick}
+	host.animations = append(host.animations, entry)
+	return func() { entry.tick = nil }
+}
+
 func (host *Host) updateSimulation(deltaTime float64) {
 	if host.simulationPaused {
 		if !host.stepRequested {
@@ -489,6 +502,15 @@ func (host *Host) updateSimulation(deltaTime float64) {
 		deltaTime = host.physics.FixedTimeStep()
 	}
 	tweening.Update(deltaTime)
+	if len(host.animations) > 0 {
+		// Release cancelled entries and preserve the relative order of survivors.
+		host.animations = slices.DeleteFunc(host.animations, func(entry *animationUpdate) bool { return entry.tick == nil })
+		for _, entry := range host.animations {
+			if entry.tick != nil {
+				entry.tick(deltaTime)
+			}
+		}
+	}
 	host.Updater.Update(deltaTime)
 	if !build.Editor {
 		if host.physics.IsActive() {

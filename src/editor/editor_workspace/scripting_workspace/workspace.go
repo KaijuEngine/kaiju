@@ -214,10 +214,20 @@ func formatResult(value any) string {
 	var output string
 	if data, ok := value.(map[string]any); ok {
 		if out, ok := data["output"].(string); ok {
-			if data["value"] == nil {
+			if data["action"] != nil {
+				if data["value"] == nil || data["value"] == true {
+					value = data["action"]
+				} else {
+					value = map[string]any{"value": data["value"], "action": data["action"]}
+				}
+			} else if data["value"] != nil {
+				value = data["value"]
+			} else if data["changes"] != nil {
+				value = data["changes"]
+			} else {
 				return out
 			}
-			output, value = out, data["value"]
+			output = out
 		}
 	}
 	b, err := json.MarshalIndent(value, "", "  ")

@@ -6,6 +6,9 @@ layout(set=0,binding=0,std430) buffer Preview { uint data[]; };
 vec3 point(uint i) {
     return uintBitsToFloat(uvec3(data[i],data[i+1],data[i+2]));
 }
+vec2 uv(uint i) {
+    return uintBitsToFloat(uvec2(data[i],data[i+1]));
+}
 float area(vec2 a,vec2 b){return a.x*b.y-a.y*b.x;}
 void main(){
     uvec2 p=gl_GlobalInvocationID.xy;
@@ -27,6 +30,17 @@ void main(){
         if(min(min(u,v),w)<0)continue;
         float depth=u*a.z+v*b.z+w*c.z;
         if(depth<=z)continue;
+        vec3 texel=vec3(1.0);
+        if(mode==6 && data[t+16]!=0) {
+            uint offset=data[t+16];
+            uvec2 size=uvec2(data[offset],data[offset+1]);
+            vec2 coord=(u*a.z*uv(t+18)+v*b.z*uv(t+20)+w*c.z*uv(t+22))/depth;
+            if(any(isnan(coord))||any(isinf(coord)))continue;
+            uvec2 pixel=min(uvec2(fract(coord)*vec2(size)),size-1);
+            vec4 sampleColor=unpackUnorm4x8(data[offset+2+pixel.y*size.x+pixel.x]);
+            if(sampleColor.a<0.5)continue;
+            texel=sampleColor.rgb;
+        }
         z=depth;
         id=data[t+9];
         vec3 n=point(t+10);
@@ -41,6 +55,7 @@ void main(){
             color=mix(vec3(0.9),bg,smoothstep(0.25,1.15,edge));
         }
         if(mode==5)color=vec3(light);
+        if(mode==6)color=texel*albedo*(data[t+17]==0 ? 1.0 : light);
     }
     uint dst=data[4+gl_NumWorkGroups.x*gl_NumWorkGroups.y]+(p.y*width+p.x)*2;
     data[dst]=packUnorm4x8(vec4(color,1));

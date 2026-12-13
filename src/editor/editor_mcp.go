@@ -250,11 +250,67 @@ func (l *liveAdapter) Apply(ctx context.Context, before, after *authoring.Docume
 	})
 	return err
 }
+func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Document, write automation.ContentWrite) (session.Args, error) {
+	v, err := l.main(ctx, func() (any, error) {
+		ed := l.ed
+		if !l.permissions.Save || !ed.settings.MCP.AllowSave {
+			return nil, errors.New("save permission required")
+		}
+		if ed.mcpServer == nil || ed.mcpServer.unlock == nil || before.Files != ed.ProjectFileSystem() || before.Cache != ed.Cache() {
+			return nil, errors.New("project changed or no editor write lock")
+		}
+		if ed.history.IsInTransaction() {
+			return nil, errors.New("finish the current editor operation first")
+		}
+		result, err := write(ctx, before)
+		if err != nil {
+			return nil, err
+		}
+		ids, _ := result["ids"].([]string)
+		if len(ids) > 0 {
+			ed.events.OnContentAdded.Execute(ids)
+		}
+		if updated, _ := result["updated"].(bool); updated {
+			id, _ := result["id"].(string)
+			ed.events.OnContentChangesSaved.Execute(id)
+		}
+		return result, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.(session.Args), nil
+}
+
 func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args) (any, error) {
 	return l.main(ctx, func() (any, error) {
 		ed := l.ed
 		m := ed.stageView.Manager()
 		switch name {
+		case "ui.preview":
+			w, ok := ed.Workspace("ui")
+			previewer, available := w.(interface{ PreviewLayout(string) error })
+			if !ok || !available {
+				return nil, errors.New("enable the UI workspace before previewing a layout")
+			}
+			if ed.currentWorkspace != w {
+				// Closing Settings or a plugin workspace may persist changes.
+				switch ed.workspaceState {
+				case "stage", "scripting":
+				default:
+					if !l.permissions.Save || !ed.settings.MCP.AllowSave {
+						return nil, errors.New("switch to Stage, Scripting or UI before previewing")
+					}
+				}
+				if err := ed.SelectWorkspace("ui"); err != nil {
+					return nil, err
+				}
+			}
+			source, _ := args["source"].(string)
+			if err := previewer.PreviewLayout(source); err != nil {
+				return nil, err
+			}
+			return session.Args{"target": "ui"}, nil
 		case "actions.definitions":
 			return ed.Actions().Definitions(), nil
 		case "actions.list":
@@ -367,8 +423,11 @@ func (l *liveAdapter) capture(ctx context.Context, a session.Args) (mcp.Result, 
 	if target == "" || target == "editor" || target == "window" {
 		return aidriver.Capture(ctx, ed.host, a)
 	}
-	if target != "viewport" {
-		return mcp.Result{}, errors.New("choose editor or viewport")
+	if target != "viewport" && target != "ui" {
+		return mcp.Result{}, errors.New("choose editor, viewport or ui")
+	}
+	if target == "ui" && a["settle"] == nil {
+		a["settle"] = 3
 	}
 	a["target"] = "window"
 	r, err := aidriver.Capture(ctx, ed.host, a)
@@ -380,9 +439,23 @@ func (l *liveAdapter) capture(ctx context.Context, a session.Args) (mcp.Result, 
 		return mcp.Result{}, err
 	}
 	box, err := l.main(ctx, func() (any, error) {
-		x, y, w, h := ed.stageView.ViewportRect()
+		var x, y, w, h float32
+		if target == "ui" {
+			view, ok := ed.currentWorkspace.(interface {
+				PreviewRect() (float32, float32, float32, float32)
+			})
+			if !ok || ed.currentWorkspace.ID() != "ui" {
+				return nil, errors.New("preview a layout in the UI workspace first")
+			}
+			x, y, w, h = view.PreviewRect()
+		} else {
+			if ed.currentWorkspace == nil || ed.currentWorkspace.ID() != "stage" {
+				return nil, errors.New("open the stage workspace first")
+			}
+			x, y, w, h = ed.stageView.ViewportRect()
+		}
 		if w <= 0 || h <= 0 {
-			return nil, errors.New("open the stage viewport first")
+			return nil, fmt.Errorf("%s capture area is empty", target)
 		}
 		sx := float32(img.Bounds().Dx()) / float32(ed.host.Window.Width())
 		sy := float32(img.Bounds().Dy()) / float32(ed.host.Window.Height())
@@ -393,7 +466,7 @@ func (l *liveAdapter) capture(ctx context.Context, a session.Args) (mcp.Result, 
 	}
 	rect := box.(image.Rectangle)
 	if rect.Empty() {
-		return mcp.Result{}, errors.New("stage viewport is outside the captured frame")
+		return mcp.Result{}, errors.New("requested area is outside the captured frame")
 	}
 	crop := img.(interface {
 		SubImage(image.Rectangle) image.Image
@@ -404,6 +477,7 @@ func (l *liveAdapter) capture(ctx context.Context, a session.Args) (mcp.Result, 
 	}
 	r.PNG = buf.Bytes()
 	meta := r.Data.(session.Args)
+	meta["target"] = target
 	meta["width"] = rect.Dx()
 	meta["height"] = rect.Dy()
 	return r, nil

@@ -21,10 +21,6 @@ import (
 var prelude string
 
 type Args = map[string]any
-type Operation struct {
-	Name  string `json:"name"`
-	Usage string `json:"usage"`
-}
 type Batch interface {
 	Call(string, Args) (any, error)
 	Commit() error
@@ -40,11 +36,16 @@ type Session struct {
 
 func (s Session) Help(q string) []Operation {
 	out := []Operation{}
-	if s.Capture != nil && strings.Contains("render.capture", strings.ToLower(q)) {
+	query := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(q)), "kaiju.")
+	params := Operation{Name: "params", Usage: "kaiju.params() returns the JSON inputs supplied to execute or CLI --params."}
+	if strings.Contains(strings.ToLower(params.Name+" "+params.Usage), query) {
+		out = append(out, params)
+	}
+	if s.Capture != nil && strings.Contains("render.capture", query) {
 		out = append(out, Operation{Name: "render.capture", Usage: "kaiju.render.capture(options) or kaiju.test.capture(options) requests one PNG after commit."})
 	}
 	for _, op := range append(slices.Clone(s.Operations), s.Tools.operations()...) {
-		if strings.Contains(strings.ToLower(op.Name+" "+op.Usage), strings.ToLower(q)) {
+		if strings.Contains(strings.ToLower(op.Name+" "+op.Usage), query) {
 			out = append(out, op)
 		}
 	}
@@ -60,6 +61,7 @@ func (s Session) Handler() mcp.Handler {
 		}
 		s.Capabilities = append(slices.Clone(s.Capabilities), "tools")
 	}
+	bindings := compileCatalog(s.Operations)
 	gate := make(chan struct{}, 1)
 	return func(ctx context.Context, tool string, raw json.RawMessage) (res mcp.Result, err error) {
 		var a Args
@@ -68,11 +70,14 @@ func (s Session) Handler() mcp.Handler {
 				return
 			}
 		}
+		if a == nil {
+			a = Args{}
+		}
 		q, _ := a["query"].(string)
 		if tool == "help" {
 			return mcp.Result{Data: s.Help(q)}, nil
 		}
-		info := Args{"mode": s.Mode, "capabilities": s.Capabilities}
+		info := Args{"mode": s.Mode, "apiVersion": 1, "capabilities": s.Capabilities}
 		if tool == "inspect" && q == "session" {
 			return mcp.Result{Data: info}, nil
 		}
@@ -98,6 +103,11 @@ func (s Session) Handler() mcp.Handler {
 				return nil, err
 			}
 			switch name {
+			case "params":
+				if params, ok := a["params"].(Args); ok {
+					return params, nil
+				}
+				return Args{}, nil
 			case "render.capture":
 				if s.Capture == nil {
 					return nil, errors.New("capture unavailable")
@@ -118,10 +128,19 @@ func (s Session) Handler() mcp.Handler {
 			case "session":
 				return info, nil
 			}
+			if bindings.effects[name] == Save && !slices.Contains(caps, "save") {
+				return nil, errors.New("save permission required")
+			}
 			v, err := b.Call(name, args)
 			if name == "history.preview" && err == nil {
 				// A variation has no live UI or persistent effects.
-				caps = []string{"stage", "assets", "history", "tools", "preview"}
+				caps = []string{"preview"}
+				for _, cap := range s.Capabilities {
+					switch cap {
+					case "stage", "assets", "history", "animation", "tools":
+						caps = append(caps, cap)
+					}
+				}
 				if s.Mode == "headless" && s.Capture != nil {
 					caps = append(caps, "capture")
 				}
@@ -131,33 +150,47 @@ func (s Session) Handler() mcp.Handler {
 		}
 		switch tool {
 		case "inspect":
-			// This allowlist must never include a mutating operation.
-			switch q {
-			case "":
+			if q == "" {
+				q = "stage.summary"
 				if s.Mode == "game" {
 					q = "game.state"
-				} else {
-					q = "stage.summary"
 				}
-			case "stage.summary", "stage.list", "stage.get", "assets.list", "assets.get", "actions.list", "actions.definitions", "game.state", "game.entity", "game.list", "stage.components", "selection", "history.list":
-			default:
-				return res, fmt.Errorf("unknown inspection %q, use help to discover queries", q)
+			}
+			if bindings.effects[q] != Read {
+				return res, fmt.Errorf("unknown inspection %q, use help to discover read operations", q)
+			}
+			// Keep the operation selector distinct from the operation's own query.
+			opts := Args{}
+			if nested, exists := a["params"]; exists {
+				var ok bool
+				opts, ok = nested.(Args)
+				if !ok {
+					return res, errors.New("inspect params must be an object")
+				}
+			}
+			for k, v := range a {
+				if k != "query" && k != "params" && k != "filter" {
+					opts[k] = v
+				}
 			}
 			if filter, ok := a["filter"].(string); ok {
-				a["query"] = filter
-			} else {
-				delete(a, "query")
+				opts["query"] = filter
 			}
-			if _, ok := a["limit"]; !ok {
-				a["limit"] = 100
+			if _, ok := opts["limit"]; !ok && strings.HasSuffix(q, ".list") {
+				opts["limit"] = 100
 			}
-			v, e := call(q, a)
+			v, e := call(q, opts)
 			if e != nil {
 				return res, e
 			}
 			info["result"] = v
 			return mcp.Result{Data: info}, nil
 		case "execute":
+			if v, present := a["params"]; present {
+				if _, ok := v.(Args); !ok {
+					return res, errors.New("execute params must be an object")
+				}
+			}
 			script, _ := a["script"].(string)
 			if strings.TrimSpace(script) == "" {
 				return res, errors.New("script is required")
@@ -165,8 +198,8 @@ func (s Session) Handler() mcp.Handler {
 			if source, ok := b.(interface{ SetSource(string) }); ok {
 				source.SetSource(script)
 			}
-			pending := &toolRun{registry: s.Tools}
-			v, out, e := scripting.Run(ctx, script, prelude, pending.wrap(ctx, script, call))
+			pending := &toolRun{registry: s.Tools, catalog: bindings}
+			v, out, e := scripting.Run(ctx, script, bindings.prelude, pending.wrap(ctx, script, call))
 			if e == nil {
 				e = pending.failure
 			}

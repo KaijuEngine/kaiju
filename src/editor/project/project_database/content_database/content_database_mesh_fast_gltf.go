@@ -142,6 +142,17 @@ func meshFastReadGLBDocument(src string) (map[string]any, [][]byte, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	doc, binBytes, err := meshFastGLBChunks(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	buffers, err := meshFastReadGLTFBuffers(doc, src, binBytes)
+	return doc, buffers, err
+}
+
+// Extract the document before resolving any referenced buffers. This lets
+// rooted importers check the same URI values the converter will use.
+func meshFastGLBChunks(data []byte) (map[string]any, []byte, error) {
 	if len(data) < 12 || !bytes.Equal(data[:4], fastGLBMagic[:]) {
 		return nil, nil, errors.New("invalid glb file")
 	}
@@ -177,8 +188,7 @@ func meshFastReadGLBDocument(src string) (map[string]any, [][]byte, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	buffers, err := meshFastReadGLTFBuffers(doc, src, binBytes)
-	return doc, buffers, err
+	return doc, binBytes, nil
 }
 
 func meshFastDecodeJSON(data []byte) (map[string]any, error) {

@@ -17,6 +17,14 @@ sending gameplay commands. A live editor, a headless project, and a running
 game support different operations. Check `help` with a query such as `game`
 to see the current session's API.
 
+For project work, search `help` for `assets.plan_import`, `animation` or
+`ui`. Pass object inputs with `params` for `inspect` or `execute` and read
+them with `kaiju.params()` in scripts. Review an import before granting a
+write. Keep imports and UI saves separate from stage edits. For visual
+checks, use `capture` with `target="material"` and `time` in seconds in a
+headless project, `target="ui"` after an editor layout preview, or a live
+game capture for final rendering.
+
 Use the Kaiju editor executable for the CLI examples below. Replace `kaiju`
 with its actual path, such as `.\kaijuengine.com.exe` on Windows.
 

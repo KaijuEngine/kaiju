@@ -1,9 +1,13 @@
 package content_database
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"path"
+	"strings"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
 )
@@ -45,5 +49,67 @@ func ReadSources(root *pfs.FileSystem) (*Cache, error) {
 	if err != nil {
 		return nil, err
 	}
+	cache.readEmbeddedTextures(root, dirs)
 	return &cache, nil
+}
+
+// Preserve source-only mesh reads. Only virtual textures have no original
+// authoring file to load. Ignore missing, stale or malformed cache records.
+func (c *Cache) readEmbeddedTextures(root *pfs.FileSystem, dirs map[string]directory) {
+	data, err := optionalBytes(root, historyPath)
+	var history map[string]fingerprint
+	if err != nil || len(data) == 0 || json.Unmarshal(data, &history) != nil || regularProjectFile(root, pfs.ProjectConfigFile) != nil {
+		return
+	}
+	byPath := make(map[string]string, len(c.cache))
+	for _, cc := range c.cache {
+		byPath[cc.Path] = cc.Id()
+	}
+	for _, cc := range c.cache {
+		fp := history[cc.Id()]
+		r := fp.Conversion
+		if cc.Config.Type != "Mesh" || r == nil || r.Input == "" || len(r.Children) == 0 ||
+			fp.Path != cc.Path || fp.Folder != dirs[path.Dir(cc.Path)].ID ||
+			r.Product != pfs.EditorCache+"/meshes/"+cc.Id()+".glb" || ValidateSourcePath(root, cc.Path) != nil {
+			continue
+		}
+		actual, err := fingerprintFile(root, cc.Path, fingerprint{})
+		if err != nil || fp.Hash != actual.Hash || r.Input != productInput(root, cc, actual.Hash, r.Dependencies, byPath) {
+			continue
+		}
+		for _, child := range r.Children {
+			key := child.Variant
+			cfg := ContentConfig{ID: child.ID, LinkedId: cc.Id(), Type: child.Type, Name: cc.Config.Name + " / " + key, Variant: key, Tags: cc.Config.variantTags(key)}
+			texture := CachedContent{Path: cc.Path, Product: child.Product, Config: cfg, Virtual: true, Defaults: cc.Defaults}
+			if _, ok := c.lookup[child.ID]; !ok && ValidateTextureProduct(root, texture) == nil {
+				c.IndexCachedContent(texture)
+			}
+		}
+	}
+}
+
+// ValidateTextureProduct accepts only content-addressed PNGs belonging to a
+// virtual child of the named mesh. Never treat an index path as a source.
+func ValidateTextureProduct(root *pfs.FileSystem, cc CachedContent) error {
+	key, parent := cc.Config.Variant, cc.Config.LinkedId
+	if !cc.Virtual || cc.Config.Type != "Texture" || !strings.HasPrefix(key, "embedded_") || parent == "" || cc.Id() != childID(parent, key) {
+		return fmt.Errorf("invalid embedded texture identity %q", cc.Id())
+	}
+	product := cc.Product
+	hash, found := strings.CutPrefix(product, pfs.EditorCache+"/products/")
+	if !found || len(hash) != sha256.Size*2 {
+		return fmt.Errorf("invalid embedded texture path %q", product)
+	}
+	if _, err := hex.DecodeString(hash); err != nil || regularProjectFile(root, product) != nil {
+		return fmt.Errorf("invalid embedded texture path %q", product)
+	}
+	info, err := root.Stat(product)
+	if err != nil || info.Size() > importBudget {
+		return fmt.Errorf("missing or oversized embedded texture %q", product)
+	}
+	data, err := root.ReadFile(product)
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != hash {
+		return fmt.Errorf("embedded texture digest mismatch %q", product)
+	}
+	return validateImport("image.png", data)
 }

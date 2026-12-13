@@ -27,6 +27,7 @@ type scriptTool struct {
 }
 
 type toolRun struct {
+	catalog  catalog
 	registry *Toolbox
 	pending  *scriptTool
 	used     bool
@@ -86,18 +87,15 @@ func (t *toolRun) wrap(ctx context.Context, source string, call scripting.Call) 
 			return nil, err
 		}
 		started := false
-		v, _, err := scripting.Run(ctx, def.source, prelude, func(name string, p Args) (any, error) {
+		v, _, err := scripting.Run(ctx, def.source, t.catalog.prelude, func(name string, p Args) (any, error) {
 			if !started && name == "tools.define" && p["name"] == def.name {
 				started = true
 				return args, nil
 			}
 			// A reusable tool may be authored by another client. Restrict
 			// it to queries and reversible changes even in a trusted session.
-			if started {
-				switch name {
-				case "stage.summary", "stage.components", "stage.list", "stage.get", "stage.create", "stage.set", "stage.duplicate", "stage.delete", "selection", "assets.list", "assets.get", "history.label", "history.abort", "supports", "session", "help":
-					return call(name, p)
-				}
+			if started && t.catalog.toolAllowed(name) {
+				return call(name, p)
 			}
 			return nil, fmt.Errorf("%s is unavailable in registered tools", name)
 		})

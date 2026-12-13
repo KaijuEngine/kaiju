@@ -300,7 +300,9 @@ func (d *Document) asset(key, kind string) (db.CachedContent, error) {
 		if cc.Missing || kind != "" && cc.Config.Type != kind {
 			continue
 		}
-		if cc.Config.Name == key || cc.Path == key || strings.TrimPrefix(cc.Path, pfs.ContentFolder+"/") == key {
+		// Embedded textures share their model's source path. Use their ID or
+		// display name to address them, and reserve the path for the model.
+		if cc.Config.Name == key || !cc.Virtual && (cc.Path == key || strings.TrimPrefix(cc.Path, pfs.ContentFolder+"/") == key) {
 			if found.Id() != "" {
 				return found, fmt.Errorf("ambiguous asset %q, specify its ID", key)
 			}
