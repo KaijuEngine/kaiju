@@ -406,6 +406,14 @@ func testJungleScene(host *engine.Host) {
 					d.Static.EnableRangeCulling()
 				}
 				d.SkipShadows = !t.CastsShadow
+				// Large projected tiers rarely disappear behind the depth
+				// pyramid. Keep their compacted streams reusable at rest.
+				if t.MinPixels >= 128 {
+					d.Static.SetDepthOccluder(true)
+					if material.AlphaLinked {
+						d.Sort = -1
+					}
+				}
 				r.InstanceSections++
 			}
 			host.Drawings.AddDrawing(d)

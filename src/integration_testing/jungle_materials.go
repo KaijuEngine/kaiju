@@ -18,7 +18,9 @@ func jungleSceneMaterial(host *engine.Host, root string, mat jungle.Material, ma
 	if err != nil {
 		return nil, nil, err
 	}
-	name := assets.MaterialDefinitionPBR
+	// The cooker forces unlinked alpha to one. Keep actual cutouts
+	// two-sided and use depth-writing, unblended PBR for solid surfaces.
+	name := "pbr_opaque.material"
 	if s.Masked {
 		name = "pbr_masked.material"
 	}

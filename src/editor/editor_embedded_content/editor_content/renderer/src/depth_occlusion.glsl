@@ -3,9 +3,8 @@
 
 layout(std430, set = 0, binding = 2) readonly buffer DepthPyramid { vec2 limits[]; } hiz;
 
-// Only reject fully in-frustum bounds. Keep the full box of each placement
-// instead of inflating thin objects to a cube. With positive w, extrema of
-// projected edges occur at their endpoints.
+// With positive w, projected edges reach their extrema at the endpoints.
+// Never occlude across the near or far plane.
 bool depthBoxOccluded(vec3 low, vec3 high, mat4 clipFromWorld, uvec2 size) {
     if (!all(lessThanEqual(low, high)) || any(equal(size, uvec2(0)))) return false;
     vec2 lo = vec2(1.0), hi = vec2(-1.0);
@@ -15,21 +14,37 @@ bool depthBoxOccluded(vec3 low, vec3 high, mat4 clipFromWorld, uvec2 size) {
         vec4 p = clipFromWorld * vec4(corner, 1.0);
         if (!(p.w > 1e-6 && p.z > 0.0 && p.z < p.w) || isinf(p.w)) return false;
         vec3 q = p.xyz / p.w;
+#ifdef KAIJU_STATIC_HIZ
+        if (any(isnan(q.xy)) || any(isinf(q.xy))) return false;
+#else
         if (!all(lessThanEqual(abs(q.xy), vec2(1.0)))) return false;
+#endif
         lo = min(lo, q.xy);
         hi = max(hi, q.xy);
         nearest = min(nearest, q.z);
     }
+#ifdef KAIJU_STATIC_HIZ
+    // Only the on-screen part of a static box can contribute fragments.
+    // Check depth over the entire visible rectangle, including edge pixels.
+    lo = max(lo, vec2(-1.0));
+    hi = min(hi, vec2(1.0));
+    if (any(greaterThan(lo, hi))) return false;
+    // A finer level reduces leakage from holes outside thin foliage bounds.
+    const uint span = 4u;
+#else
+    // Virtual clusters retain the same footprint as their CPU verifier.
+    const uint span = 2u;
+#endif
     // Expand by one pixel to cover raster rounding.
     uvec2 first = uvec2(max(floor((lo * 0.5 + 0.5) * vec2(size)) - 1.0, vec2(0.0)));
     uvec2 last = min(uvec2((hi * 0.5 + 0.5) * vec2(size)) + 1u, size - 1u);
     uint base = 0;
-    // Choose a level where at most 2 x 2 cells cover the entire rectangle.
+    // Choose the finest level within the per-axis sample budget.
     for (;;) {
         size = (size + 1u) / 2u;
         first /= 2u;
         last /= 2u;
-        if (all(lessThanEqual(last - first, uvec2(1)))) break;
+        if (all(lessThanEqual(last - first, uvec2(span - 1u)))) break;
         base += size.x * size.y;
     }
     for (uint y = first.y; y <= last.y; ++y) {

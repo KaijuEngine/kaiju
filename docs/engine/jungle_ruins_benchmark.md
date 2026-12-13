@@ -436,6 +436,32 @@ Two more launches with the updated shadow layout and the original PBR fragments 
 
 In separate validated runs, all five unjittered views passed against the original build (worst RGB RMSE 0.154/255 or less, at most three pixels per view above eight levels). All ten local, diagonal and path comparisons passed against forced redraws with CPU geometry verification enabled. At pose 89 the separate refinement check had RGB RMSE 0.012/255 and one pixel above eight levels. Both shadow checks also passed in ring mode. The moving-sphere test refreshed 25 pages and matched the forced redraw exactly.
 
+#### Opaque rendering and masked foliage
+
+The Jungle adapter now uses `pbr_opaque.material` for Blender surfaces without an alpha link. The cooker writes alpha one for these surfaces. The material disables blending, enables early depth tests and shares the existing PBR lighting model. This makes dense solid fields eligible for current-frame occlusion. The legacy PBR material retains its alpha handling. Masked foliage keeps the two-sided shader, 0.5 alpha cutoff, normal maps, shadow filtering and transmission.
+
+The dedicated solid material registers large occluders before dense instance fields within equal world sort priorities. This can change equal-depth ties. The Jungle loader keeps tiers with a minimum projected radius of 128 pixels or more out of late compaction and gives these large cutouts priority within their masked group. This allows reuse of their static streams while stationary. Smaller fields use fresh depth each frame. A 4 × 4 depth lookup covers each visible, padded box at a finer pyramid level than the previous 2 × 2 lookup. An 8 × 8 trial rejected more sections but showed no meaningful additional speedup. Packing PBR light indices and specializing single-sun lighting also showed no consistent win.
+
+Four fresh launches per build compared `cb026fa71` with the updated renderer on the same RTX 4080 SUPER and Ryzen 9 7900X. Both used Go 1.27.0, 1280 × 720, the same Blender 5.3 extraction, adaptive current-frame occlusion, incremental shadows, TAA and clustered lighting. Vulkan validation was off for timing. Each process warmed up for 180 frames, then measured 360 idle frames and the same 120 camera poses. The table reports medians of each per-launch statistic in milliseconds. GPU and opaque medians use the 104 interior poses. Both p99 values use all poses, so each run contributes its second-slowest frame.
+
+| Metric | Control | Updated | Reduction |
+| --- | ---: | ---: | ---: |
+| Idle wall median | 4.039 | 3.392 | 16.0% |
+| Moving wall median | 4.194 | 3.601 | 14.1% |
+| Moving wall p95 | 7.266 | 6.038 | 16.9% |
+| Moving wall p99 | 8.503 | 7.575 | 10.9% |
+| Moving GPU median | 3.957 | 3.347 | 15.4% |
+| Moving GPU p99 | 6.918 | 6.502 | 6.0% |
+| Moving opaque GPU median | 3.538 | 2.900 | 18.0% |
+
+All eight launches measured zero Go allocations, bytes and garbage collections in both windows. All paths refreshed 544 shadow pages and issued 3,314 fresh static shadow dispatches. Wall p99 ranged from 7.78 to 10.96 ms for the control and 6.84 to 7.75 ms for the updated renderer.
+
+At the opening pose, the same 2,120,533 section instances passed frustum and detail selection. Current depth rejected 1,535,855 versus 1,285,646, leaving 584,678 versus 834,887. The additional visibility work raised idle static dispatches from 95 to 150. A separate control launch with the new counters measured 5,659,774 static triangles, including 3,480,902 masked triangles across 636,077 instances. The updated build submitted 4,229,588 static triangles, including 3,093,450 across 524,002 masked instances. `Static.Triangles`, `Static.MaskedTriangles` and `Static.MaskedInstances` follow the fenced instance counts. They measure work submitted after culling. Pixel overdraw and fragment invocations are not measured.
+
+With Vulkan validation enabled, five poses compared against fresh control images had a maximum RGB RMSE of 0.231 on a 0–255 scale. At most nine of 921,600 pixels per pose differed by more than eight in any channel. The moving occluder test hid, exposed and hid all 4,225 cards. The PBR environment test passed. Both standalone foliage poses matched the CPU reference exactly on a passing run.
+
+The standalone foliage test's process-wide zero-allocation check failed intermittently. Three of four updated launches recorded one to six 16-byte allocations over 360 idle frames. All three control executable reruns also failed with five or six each. A separate 1,800-frame heap trace captured a 16-byte allocation in the Go background scavenger growing its timer heap (`runtime.bgscavenge` → `runtime.(*timers).addHeap`). The check still counts runtime allocations.
+
 #### Cross-engine check
 
 The Godot 4.2.2 Forward+ and Kaiju pyramid captures matched all 176,585 foreground pixels in the opening silhouette. Foreground RGB RMSE was 15.47/255 against the virtualized mesh. Godot reported two Vulkan validation errors (`VUID-vkQueueSubmit-pSignalSemaphores-00067`) with mailbox presentation both with and without a separate render thread. Exclude these timings from speedup claims. The full Jungle scene has no measured cross-engine baseline yet.

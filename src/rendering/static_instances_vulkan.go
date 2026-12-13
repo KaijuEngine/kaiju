@@ -392,17 +392,23 @@ func (s *StaticInstances) rangeCapacity(device *GPUPhysicalDevice) int {
 const minDepthPlacements = 1024
 
 func (group *DrawInstanceGroup) currentDepthCandidate() bool {
-	src, m := group.static, group.MaterialInstance
-	if src == nil || len(src.models) < minDepthPlacements || !src.affine || src.ranges != nil ||
+	src := group.static
+	if src == nil || src.earlyDepth || len(src.models) < minDepthPlacements || !src.affine || src.ranges != nil ||
 		src.mesh == nil || src.mesh != group.Mesh || src.mesh.dynamic ||
-		!src.bounds.ContainsAABB(src.mesh.Bounds()) || group.shadowCaster ||
-		m == nil || m.renderPass == nil || m.renderPass.construction.Name != "opaque" ||
+		!src.bounds.ContainsAABB(src.mesh.Bounds()) || group.shadowCaster {
+		return false
+	}
+	return group.MaterialInstance.depthWritingPBR()
+}
+
+func (m *Material) depthWritingPBR() bool {
+	if m == nil || m.renderPass == nil || m.renderPass.construction.Name != "opaque" ||
 		m.Shader == nil || m.Shader.pipelineInfo == nil {
 		return false
 	}
 	// Custom shaders may displace vertices or override fragment depth.
 	s, p := &m.Shader.data, m.Shader.pipelineInfo
-	if s.Vertex != "pbr.vert.spv" || (s.Fragment != "pbr.frag.spv" && s.Fragment != "pbr_masked.frag.spv") ||
+	if !s.staticPBR() ||
 		s.Geometry != "" || s.TessellationControl != "" || s.TessellationEvaluation != "" ||
 		p.InputAssembly.Topology != gpu_enums.PrimitiveTopologyTriangleList ||
 		p.Rasterization.PolygonMode != gpu_enums.PolygonModeFill || p.Rasterization.DepthBiasEnable ||
@@ -518,6 +524,18 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 			stats.Placements += int(n)
 			visible := int(b.Words[b.CommandOffset(0)+1])
 			stats.Visible += visible
+			if shader := group.MaterialInstance.Shader; shader != nil && shader.pipelineInfo != nil &&
+				shader.pipelineInfo.InputAssembly.Topology == gpu_enums.PrimitiveTopologyTriangleList {
+				triangles := visible * int(key.indexCount/3)
+				if key.ranged {
+					triangles -= f.clipped
+				}
+				stats.Triangles += triangles
+				if shader.data.Fragment == "pbr_masked.frag.spv" {
+					stats.MaskedTriangles += triangles
+					stats.MaskedInstances += visible
+				}
+			}
 			stats.InstanceBytes += visible * stride * 4
 			stats.Occluded += int(b.Words[b.RejectionOffset(0)])
 			if key.ranged {

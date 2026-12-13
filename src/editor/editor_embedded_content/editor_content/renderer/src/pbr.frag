@@ -2,6 +2,12 @@
 #define FRAGMENT_SHADER
 #define HAS_GBUFFER
 
+// Only the unblended, always-opaque material may update depth before
+// shading. Cutouts must evaluate the alpha test before writing depth.
+#ifdef KAIJU_OPAQUE
+layout(early_fragment_tests) in;
+#endif
+
 #define SAMPLER_COUNT   4 // color, normal, metallicRoughness, emissive
 #define SHADOW_SAMPLERS
 
@@ -93,5 +99,9 @@ void main() {
 #ifndef OIT
 	outNormal.w = indirectMaterial(ambient, color, albedo * ((1.0 - metallic) * occlusion));
 #endif
+#ifdef KAIJU_OPAQUE
+	outColor = vec4(color, 1.0);
+#else
 	processFinalColor(vec4(color, alpha));
+#endif
 }

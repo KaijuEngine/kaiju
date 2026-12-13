@@ -17,6 +17,31 @@ import (
 	"kaijuengine.com/rendering"
 )
 
+func TestOpaquePBRMaterial(t *testing.T) {
+	root := filepath.FromSlash("editor_content/renderer")
+	var mat rendering.MaterialData
+	readJSON(t, filepath.Join(root, "materials", "pbr_opaque.material"), &mat)
+	var shader rendering.ShaderData
+	var pipeline rendering.ShaderPipelineData
+	readJSON(t, filepath.Join(root, "shaders", mat.Shader), &shader)
+	readJSON(t, filepath.Join(root, "pipelines", mat.ShaderPipeline), &pipeline)
+	if shader.Name != "pbr_opaque" || shader.DrawInstanceData != "pbr" ||
+		shader.FragmentFlags != "-DKAIJU_OPAQUE" || shader.FragmentSpv != "pbr_opaque.frag.spv" ||
+		shader.VertexSpv != "pbr.vert.spv" || !mat.CastsShadows || !mat.ReceivesShadows {
+		t.Fatal("expected a distinct opaque shader with shared PBR instance data and shadows")
+	}
+	if !pipeline.DepthStencil.DepthTestEnable || !pipeline.DepthStencil.DepthWriteEnable ||
+		pipeline.DepthStencil.DepthCompareOp != "Less" || pipeline.Rasterization.CullMode != "Back" ||
+		len(pipeline.ColorBlendAttachments) != 3 {
+		t.Fatal("invalid opaque depth or raster configuration")
+	}
+	for _, attachment := range pipeline.ColorBlendAttachments {
+		if attachment.BlendEnable {
+			t.Fatal("blending prevents opaque depth culling")
+		}
+	}
+}
+
 func TestMaskedDepthMaterialBindings(t *testing.T) {
 	root := filepath.FromSlash("editor_content/renderer")
 	var main rendering.MaterialData

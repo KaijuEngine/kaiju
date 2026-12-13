@@ -97,12 +97,16 @@ func vertexGetAttributeDescription(shader *Shader) []vk.VertexInputAttributeDesc
 	return descriptions
 }
 
+func (s *ShaderDataCompiled) staticPBR() bool {
+	return s.Vertex == "pbr.vert.spv" &&
+		(s.Fragment == "pbr.frag.spv" || s.Fragment == "pbr_opaque.frag.spv" || s.Fragment == "pbr_masked.frag.spv")
+}
+
 // staticPBRBindings rewrites the temporary vertex input descriptions after
 // the ordinary pipeline has been created. All placements share the material
 // and light IDs. Only the model matrix advances with the instance index.
 func staticPBRBindings(shader *Shader, bindings []vk.VertexInputBindingDescription, attributes []vk.VertexInputAttributeDescription) []vk.VertexInputBindingDescription {
-	if shader.data.Vertex != "pbr.vert.spv" ||
-		(shader.data.Fragment != "pbr.frag.spv" && shader.data.Fragment != "pbr_masked.frag.spv") ||
+	if !shader.data.staticPBR() ||
 		len(bindings) != 2 || len(attributes) != baseVertexAttributeCount+11 {
 		return nil
 	}

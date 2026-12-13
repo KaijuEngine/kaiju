@@ -13,7 +13,7 @@ import (
 )
 
 func TestStaticPBRBindings(t *testing.T) {
-	for _, name := range []string{"pbr", "pbr_masked", "pbr_skinned", "pbr_transparent"} {
+	for _, name := range []string{"pbr", "pbr_opaque", "pbr_masked", "pbr_skinned", "pbr_transparent"} {
 		t.Run(name, func(t *testing.T) {
 			data, err := os.ReadFile("../editor/editor_embedded_content/editor_content/renderer/shaders/" + name + ".shader")
 			if err != nil {

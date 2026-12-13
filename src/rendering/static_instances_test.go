@@ -152,6 +152,11 @@ func TestCurrentDepthCandidate(t *testing.T) {
 	if !g.currentDepthCandidate() {
 		t.Fatal("rigid opaque group must be eligible")
 	}
+	src.SetDepthOccluder(true)
+	if g.currentDepthCandidate() {
+		t.Fatal("explicit occluder selected for late depth culling")
+	}
+	src.SetDepthOccluder(false)
 	reject := func(reason string) {
 		t.Helper()
 		if g.currentDepthCandidate() {
@@ -201,6 +206,63 @@ func TestCurrentDepthRequiresAllGPUChunks(t *testing.T) {
 	if !v.canDefer(0) || v.canDefer(1) {
 		t.Fatal("expected all chunks ready only on the first slot")
 	}
+}
+
+func TestOpaqueOrder(t *testing.T) {
+	mesh := NewMesh("rigid", testVerts(), []uint32{0, 1, 0})
+	s := NewShader(ShaderDataCompiled{Vertex: "pbr.vert.spv", Fragment: "pbr_opaque.frag.spv"})
+	s.pipelineInfo = &ShaderPipelineDataCompiled{
+		InputAssembly:         ShaderPipelineInputAssemblyCompiled{Topology: gpu_enums.PrimitiveTopologyTriangleList},
+		DepthStencil:          ShaderPipelineDepthStencilCompiled{DepthTestEnable: true, DepthWriteEnable: true, DepthCompareOp: gpu_enums.CompareOpLess},
+		ColorBlendAttachments: []ShaderPipelineColorBlendAttachmentsCompiled{{}},
+	}
+	pass := &RenderPass{construction: RenderPassDataCompiled{Name: "opaque", currentDepth: true}}
+	mat := &Material{Shader: s, renderPass: pass}
+	src := &StaticInstances{mesh: mesh, bounds: mesh.Bounds(), affine: true, models: make([]matrix.Mat4, minDepthPlacements)}
+	early := DrawInstanceGroup{Mesh: mesh, MaterialInstance: mat}
+	late := early
+	late.static = src
+	groups := []DrawInstanceGroup{late, early, late, early, late, early}
+	for i := range groups {
+		groups[i].instanceSize = i
+	}
+	// An explicit ordering and a different layer both constrain the move.
+	groups[4].sort, groups[5].sort = -1, 1
+	draw := NewShaderDraw(mat)
+	draw.instanceGroups = make([]DrawInstanceGroup, 0, len(groups))
+	check := func(want []int) {
+		draw.instanceGroups = draw.instanceGroups[:0]
+		for _, group := range groups {
+			draw.AddInstanceGroup(group)
+		}
+		for i, id := range want {
+			if got := draw.instanceGroups[i].instanceSize; got != id {
+				t.Fatalf("at index %d got group %d, want %d", i, got, id)
+			}
+		}
+	}
+	if n := testing.AllocsPerRun(50, func() { check([]int{4, 1, 3, 0, 2, 5}) }); n != 0 {
+		t.Fatalf("ordering into reserved capacity allocated %g times", n)
+	}
+	groups[2].Layer = RenderLayerEditor
+	check([]int{4, 1, 0, 2, 3, 5})
+	groups[2].Layer = RenderLayerWorld
+	original := []int{4, 0, 1, 2, 3, 5}
+	s.data.Fragment = "pbr_masked.frag.spv"
+	draw = NewShaderDraw(mat)
+	check(original)
+	s.data.Fragment = "pbr_opaque.frag.spv"
+	s.pipelineInfo.ColorBlendAttachments[0].BlendEnable = true
+	draw = NewShaderDraw(mat)
+	check(original)
+	s.pipelineInfo.ColorBlendAttachments[0].BlendEnable = false
+	pass.construction.currentDepth = false
+	draw = NewShaderDraw(mat)
+	check(original)
+	pass.construction.currentDepth = true
+	s.data.Fragment = "pbr.frag.spv"
+	draw = NewShaderDraw(mat)
+	check(original)
 }
 
 func TestStaticShadowSkipsEmptyRepair(t *testing.T) {

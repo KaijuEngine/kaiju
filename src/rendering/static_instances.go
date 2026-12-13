@@ -21,6 +21,14 @@ type StaticInstances struct {
 	minPixels, maxPixels matrix.Float
 	bounds               geometry.AABB
 	affine               bool
+	earlyDepth           bool
+}
+
+// SetDepthOccluder keeps this field out of the late Hi-Z dispatches.
+// Submit it ahead of the occlusion candidates to contribute depth. Configure
+// it before registration, while the placement set is still private.
+func (s *StaticInstances) SetDepthOccluder(early bool) {
+	s.earlyDepth = early
 }
 
 // EnableRangeCulling builds finer frustum bounds before mesh upload. Use
@@ -84,6 +92,9 @@ func NewStaticInstanceLOD(mesh *Mesh, models []matrix.Mat4, bounds geometry.AABB
 // completed slot and can lag the displayed frame. Shadows have separate cuts.
 type StaticInstanceStats struct {
 	Placements, Visible, IndirectDraws, DirectDraws, Dispatches int
+	// Selected triangle lists after instance and range culling, before
+	// backface, clipping and depth tests. MaskedTriangles counts PBR cutouts.
+	Triangles, MaskedTriangles, MaskedInstances int
 	// InstanceBytes is the visible compacted stream size, excluding any
 	// material bound once per draw. It follows the same slot as Visible.
 	InstanceBytes int
