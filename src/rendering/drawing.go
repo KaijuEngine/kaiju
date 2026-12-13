@@ -82,11 +82,19 @@ func (d *RenderPassGroup) activeForView(view *RenderViewFrame) bool {
 	return d.MatchesLayer(view.LayerMask()) && (!view.Options.UIIsolation || d.renderPass.construction.Name == "ui_css")
 }
 
+func (view RenderViewFrame) shadowCascadeCount() int {
+	if camera := renderViewCameraForGlobals(view, nil); camera != nil {
+		return int(camera.NumCSMCascades())
+	}
+	return MaxCascades
+}
+
 type Drawings struct {
 	renderPassGroups []RenderPassGroup
 	plan             []passStep
 	captureViews     []RenderViewFrame
 	backDraws        []Drawing
+	retiredShadows   []*DrawInstanceViewState
 	mutex            sync.RWMutex
 }
 
@@ -119,12 +127,17 @@ func (d *Drawings) compilePasses() {
 
 // Owned by the device's render thread, separate from update-side capture.
 type passScratch struct {
-	shadowCache  [MaxCascades]staticShadowEntry
-	shadowFailed bool
-	geometry     GeometryStats
-	views        []RenderViewFrame
-	drawn        []*RenderPass
-	shadows      [MaxLocalLights]TextureId
+	shadowUpdate      shadowUpdate
+	shadowPatches     shadowPatches
+	shadowRing        bool
+	shadowEye         matrix.Vec3
+	shadowEyeOverride bool
+	shadowCache       [MaxCascades]staticShadowEntry
+	shadowFailed      bool
+	geometry          GeometryStats
+	views             []RenderViewFrame
+	drawn             []*RenderPass
+	shadows           [MaxLocalLights]TextureId
 }
 
 func NewDrawings() Drawings {
@@ -241,9 +254,14 @@ func (d *Drawings) PreparePending(shadowCascades uint8) {
 		if d.addToRenderPassGroup(drawing, rpGroup) {
 			recompile = true
 		}
-		if drawing.Material.CastsShadows && !drawing.SkipShadows {
-			for i := range min(shadowCascades, MaxCascades) {
-				d.backDraws = append(d.backDraws, lightTransformDrawingToDepth(drawing, i))
+		if shadowCascades > 0 && drawing.Material.CastsShadows && !drawing.SkipShadows {
+			// The primary camera can change or another view can request more
+			// splits. Register all passes against one caster record. The split
+			// index is a push constant and each group owns its own view streams.
+			var depth Drawing
+			for i := range uint8(MaxCascades) {
+				depth = lightTransformDrawingToDepth(drawing, i, depth.ShaderData)
+				d.backDraws = append(d.backDraws, depth)
 			}
 		}
 	}
@@ -261,10 +279,12 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 	views = d.captureViews
 	defer clear(views)
 	shadowLightIndex := lights.directionalShadowLightIndex()
+	retireShadows := false
 	for i := range views {
 		layerMask := views[i].LayerMask()
+		cascades := views[i].shadowCascadeCount()
 		for _, step := range d.plan {
-			if step.shadow && shadowLightIndex < 0 {
+			if step.shadow && (shadowLightIndex < 0 || step.cascade >= cascades) {
 				continue
 			}
 			rpGroup := &d.renderPassGroups[step.group]
@@ -274,13 +294,63 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 			for k := range rpGroup.draws {
 				draw := &rpGroup.draws[k]
 				for g := range draw.instanceGroups {
-					if draw.instanceGroups[g].MatchesLayer(layerMask) {
-						draw.instanceGroups[g].CaptureDataForView(lights, views[i])
+					group := &draw.instanceGroups[g]
+					if group.MatchesLayer(layerMask) {
+						before := len(group.Instances)
+						group.CaptureDataForView(lights, views[i])
+						if step.cascade == 0 && len(group.Instances) < before {
+							retireShadows = true
+						}
 					}
 				}
 			}
 		}
 	}
+	if retireShadows {
+		d.retireShadowCasters()
+	}
+}
+
+// Inactive splits miss normal capture compaction. Sweep only after the
+// first split actually lost a caster. Read mutable instances on the capture
+// thread and leave disposal of their GPU streams to the render thread.
+func (d *Drawings) retireShadowCasters() {
+	for _, step := range d.plan {
+		if step.cascade <= 0 {
+			continue
+		}
+		p := &d.renderPassGroups[step.group]
+		for i := range p.draws {
+			groups := p.draws[i].instanceGroups
+			for j := range groups {
+				g := &groups[j]
+				if !g.shadowCaster || g.destroyed {
+					continue
+				}
+				for _, s := range g.viewStates {
+					clear(s.visible)
+					s.visible = s.visible[:0]
+				}
+				before := len(g.Instances)
+				g.Instances = slices.DeleteFunc(g.Instances, func(s DrawInstance) bool { return s.IsDestroyed() })
+				if len(g.Instances) != before {
+					g.rawData.length = g.TotalSize()
+					g.syncViewStateTemplates()
+				}
+				g.retireEmptyStatic(func(s *DrawInstanceViewState) {
+					d.retiredShadows = append(d.retiredShadows, s)
+				})
+			}
+		}
+	}
+}
+
+func (d *Drawings) releaseRetiredShadows(device *GPUDevice) {
+	for _, s := range d.retiredShadows {
+		device.LogicalDevice.destroyGroupViewState(s)
+	}
+	clear(d.retiredShadows)
+	d.retiredShadows = d.retiredShadows[:0]
 }
 
 func (d *Drawings) AddDrawing(drawing Drawing) {
@@ -321,8 +391,9 @@ func (d *Drawings) AddDrawings(drawings []Drawing) {
 
 func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []RenderViewFrame) {
 	defer tracing.NewRegion("Drawings.Render").End()
-	d.mutex.RLock()
-	defer d.mutex.RUnlock()
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	d.releaseRetiredShadows(device)
 	if len(d.renderPassGroups) == 0 {
 		return
 	}
@@ -331,7 +402,6 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 	views = scratch.views
 	defer clear(views)
 	shadows := scratch.shadows[:]
-	clear(shadows)
 	shadowLightIndex := lights.directionalShadowLightIndex()
 	for _, step := range d.plan {
 		rp := d.renderPassGroups[step.group].renderPass
@@ -351,12 +421,13 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 			slog.Error("skipping render pass with invalid framebuffer", "renderPass", rp.construction.Name)
 			continue
 		}
-		if step.cascade >= 0 && step.cascade < len(shadows) {
-			shadows[step.cascade] = rp.textures[0].TextureId
-		}
 	}
 	for _, view := range views {
+		// The pass plan orders shadow writers before receivers. A view
+		// that excludes a writer must not sample a previous view's depth.
+		clear(shadows)
 		scratch.geometry = GeometryStats{}
+		device.collectShadowFeedback(view.Key(), &scratch.geometry)
 		viewLights := lights
 		if state := device.globalUniformsForView(view.Key()); state != nil {
 			viewLights.Lights = state.lights.values[:state.lights.count]
@@ -378,10 +449,11 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 		}
 		drawnPasses := scratch.drawn[:0]
 		layerMask := view.LayerMask()
+		cascades := view.shadowCascadeCount()
 		for _, step := range d.plan {
 			rpGroup := &d.renderPassGroups[step.group]
 			rp := rpGroup.renderPass
-			if !rp.Buffer.IsValid() || (step.shadow && shadowLightIndex < 0) {
+			if !rp.Buffer.IsValid() || (step.shadow && (shadowLightIndex < 0 || step.cascade >= cascades)) {
 				continue
 			}
 			if !rpGroup.activeForView(&view) {
@@ -390,6 +462,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 			if step.shadow && step.cascade >= 0 && step.cascade < MaxCascades {
 				// Keep the stored depth descriptor in shadows. A cache hit
 				// records no render pass, clear, or compute dispatch.
+				shadows[step.cascade] = rp.textures[0].TextureId
 				if device.drawShadow(view, rpGroup, viewLights, shadowLightIndex, step.cascade) {
 					scratch.geometry.CachedCascades++
 					continue
@@ -404,6 +477,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 		if v := view.Key(); v != nil {
 			v.mutex.Lock()
 			v.geometry.stats = scratch.geometry
+			v.geometry.shadows.add(&scratch.geometry)
 			v.mutex.Unlock()
 		}
 		if len(drawnPasses) == 0 {
@@ -465,6 +539,7 @@ func appendDrawViews(targetViews, views []RenderViewFrame) []RenderViewFrame {
 
 func (d *Drawings) Destroy(device *GPUDevice) {
 	defer tracing.NewRegion("Drawings.Destroy").End()
+	d.releaseRetiredShadows(device)
 	for i := range d.renderPassGroups {
 		for j := range d.renderPassGroups[i].draws {
 			d.renderPassGroups[i].draws[j].Destroy(device)
@@ -483,6 +558,9 @@ func (d *Drawings) DestroyViewState(device *GPUDevice, view *RenderView) {
 	}
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
+	if device != nil {
+		d.releaseRetiredShadows(device)
+	}
 	for i := range d.renderPassGroups {
 		for j := range d.renderPassGroups[i].draws {
 			draw := &d.renderPassGroups[i].draws[j]

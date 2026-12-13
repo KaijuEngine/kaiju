@@ -25,6 +25,8 @@ type GPUDevice struct {
 	submission                 submissionScratch
 	timing                     atomic.Pointer[gpuTimer]
 	geometry                   geometryPool
+	temporal                   gpuTemporal
+	shadowScroll               gpuShadowScroll
 	static                     staticInstanceCompute
 	PhysicalDevice             GPUPhysicalDevice
 	LogicalDevice              GPULogicalDevice
@@ -214,6 +216,11 @@ func (g *GPUDevice) invalidateDescriptorCache() {
 }
 
 func (g *GPUDevice) destroyGlobalUniforms() {
+	clear(g.static.shadows[:])
+	g.static.feedbackFrame = 0
+	clear(g.passes.shadowCache[:])
+	g.shadowScroll.destroy(g)
+	g.temporal.destroy(g)
 	for _, state := range g.globalUniforms {
 		g.destroyGlobalUniformBufferSet(state)
 	}
@@ -381,8 +388,21 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		return err
 	}
 	viewCamera := renderViewCameraForGlobals(view, camera)
-	viewLights := state.lights.capture(viewCamera, lights)
+	viewLights := state.lights.captureGrid(viewCamera, lights, view.incrementalShadowView())
 	ubo := globalShaderDataForCamera(viewCamera, uiCamera, viewLights, runtime, screenSize)
+	if view.hasSky() {
+		ubo.setSky(view.Options.Sky)
+		indirect := view.Options.IndirectLighting
+		ubo.SceneIndirect = matrix.Vec4{max(0, indirect.Radius), max(0, indirect.Strength), max(0, indirect.Bounce), 0}
+		if view.Options.TemporalAA && view.Target() == nil && view.Name() == DefaultRenderViewName &&
+			view.IsEnabled() && viewCamera != nil && !viewCamera.IsOrthographic() &&
+			view.View.GeometryView() == GeometryShaded && !view.View.GeometryFrozen() {
+			g.temporal.prepare(g, view, &ubo)
+		}
+	}
+	if view.Options.ClusteredLighting {
+		ubo.buildLightClusters(viewCamera, viewLights)
+	}
 	frame := g.Painter.currentFrame
 	// Host-coherent memory remains mapped for the slot's lifetime. The
 	// frame fence has completed before this write.

@@ -192,7 +192,12 @@ func (r *RenderPass) setupSubpass(c *RenderPassSubpassDataCompiled, device *GPUD
 		}
 		sp.shaderPipeline = pipe.Compile(&device.PhysicalDevice)
 		shaderCache := device.Painter.caches.ShaderCache()
-		sp.shader, _ = shaderCache.Shader(rawSD.Compile())
+		// A shader cache entry owns a graphics pipeline. The scene and UI
+		// transparency resolves use the same shader modules but incompatible
+		// destination formats. Never reuse one pass's pipeline in the other.
+		shader := rawSD.Compile()
+		shader.Name = fmt.Sprintf("%s@%s/%d", shader.Name, r.construction.Name, index)
+		sp.shader, _ = shaderCache.Shader(shader)
 		sp.shader.pipelineInfo = &sp.shaderPipeline
 		sp.shader.renderPass = weak.Make(r)
 		shaderCache.CreatePending()
@@ -264,6 +269,17 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 		if compute != nil {
 			g.static.record(cmd.buffer)
 			compute.record(cmd.buffer, currentFrame)
+		}
+		if u := g.passes.shadowUpdate; u.w > 0 && r.IsShadowPass() {
+			// Keep projection and viewport at cascade resolution. The render
+			// area limits the load-op clear, the scissor limits raster writes.
+			if !g.passes.shadowRing && (u.dx != 0 || u.dy != 0) {
+				g.shadowScroll.record(cmd.buffer, vk.Image(r.textures[0].Image.Handle), u.dx, u.dy)
+			}
+			patch := g.passes.shadowPatches.patches[0]
+			viewport.X, viewport.Y = float32(patch.vx), float32(patch.vy)
+			scissor = patch.area.rect()
+			r.beginInfo.RenderArea = scissor
 		}
 		vk.CmdBeginRenderPass(cmd.buffer, &r.beginInfo, vulkan_const.SubpassContentsSecondaryCommandBuffers)
 		r.beginInfo.PClearValues = nil
@@ -469,6 +485,14 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 			img := &a.Image
 			if a.Image.IsInvalid() {
 				continue
+			}
+			if p.IsShadowPass() && img.Usage&shadowTransferUsage == shadowTransferUsage {
+				// Older devices can still draw complete cascades when the depth
+				// format lacks either direction of optimal-image transfers.
+				const required = gpu_types.FormatFeatureTransferSrcBit | gpu_types.FormatFeatureTransferDstBit
+				if device.PhysicalDevice.FormatProperties(a.Format).OptimalTilingFeatures&required != required {
+					img.Usage &^= shadowTransferUsage
+				}
 			}
 			p.textures[i].Width = int(w)
 			p.textures[i].Height = int(h)

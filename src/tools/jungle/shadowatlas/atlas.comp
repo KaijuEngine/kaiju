@@ -1,0 +1,216 @@
+#version 450
+
+// Test layout shared with atlas_test.go. Page keys are fixed in the light
+// plane. Camera motion only changes the requested rows of page bits.
+const uint pages = 256, slots = 24, side = 16, tile = 8, frames = 8;
+const uint fresh = 0x80000000u;
+struct Frame {
+    uint rows[side];
+    uint caster;
+    uint hits, fills, evictions, overflow;
+    uint image[pages*tile*tile];
+};
+layout(std430, set=0, binding=0) buffer Experiment {
+    uint cursor;
+    Frame f[frames];
+    uint owner[slots], age[slots]; // page + 1, last use
+    uint table[pages];            // slot + 1, zero means coarse fallback
+    uint coarse[pages];
+    uint atlas[slots*tile*tile];
+    uint bins[pages+1];
+    uint data[];
+};
+
+bool requested(uint frame, uint page) {
+    return (f[frame].rows[page/side] & (1u << (page%side))) != 0;
+}
+
+#ifdef RESIDENT
+// One workgroup owns this cache. Each slot independently computes its LRU
+// rank (age, then slot index) and claims that rank in the row-major miss
+// mask. No two slots can claim the same page, regardless of lane order.
+layout(local_size_x=64) in;
+shared uint tick, hits, fills, evictions, demand;
+shared uint hitRows[side], priority[slots], entries[pages];
+
+uint missAt(uint frame, uint rank) {
+    for (uint y=0; y<side; ++y) {
+        uint row = f[frame].rows[y] & ~hitRows[y];
+        uint count = bitCount(row);
+        if (rank < count) {
+            for (uint i=0; i<rank; ++i) row &= row-1;
+            return y*side + findLSB(row);
+        }
+        rank -= count;
+    }
+    return pages;
+}
+
+void main() {
+    uint lane = gl_LocalInvocationIndex;
+    if (lane == 0) {
+        tick = min(cursor+1, frames);
+        hits = fills = evictions = demand = 0;
+    }
+    if (lane < side) hitRows[lane] = 0;
+    for (uint p=lane; p<pages; p+=gl_WorkGroupSize.x) entries[p] = 0;
+    barrier();
+
+    uint frame = tick-1;
+    if (lane < side) atomicAdd(demand, bitCount(f[frame].rows[lane]));
+    uint page = 0, stamp = 0;
+    if (lane < slots) {
+        page = owner[lane];
+        stamp = age[lane];
+        uint now = f[frame].caster;
+        uint old = frame == 0 ? now : f[frame-1].caster;
+        // Invalidate both caster bounds even outside current demand.
+        if (old != now && (page == old+1 || page == now+1)) {
+            page = stamp = 0;
+        } else if (page != 0 && requested(frame,page-1)) {
+            stamp = tick;
+            entries[page-1] = lane+1;
+            atomicOr(hitRows[(page-1)/side], 1u << ((page-1)%side));
+            atomicAdd(hits,1);
+        }
+        priority[lane] = stamp*slots + lane;
+    }
+    barrier();
+
+    if (lane < slots) {
+        if (stamp < tick) {
+            uint rank = 0;
+            for (uint s=0; s<slots; ++s) rank += uint(priority[s] < priority[lane]);
+            uint p = missAt(frame,rank);
+            if (p < pages) {
+                if (page != 0) atomicAdd(evictions,1);
+                atomicAdd(fills,1);
+                entries[p] = fresh | (lane+1);
+                page = p+1;
+                stamp = tick;
+            }
+        }
+        owner[lane] = page;
+        age[lane] = stamp;
+    }
+    barrier();
+
+    for (uint p=lane; p<pages; p+=gl_WorkGroupSize.x) {
+        table[p] = entries[p];
+        if (entries[p] == 0 && requested(frame,p)) coarse[p] = 4095;
+    }
+    if (lane == 0) {
+        cursor = tick;
+        f[frame].hits = hits;
+        f[frame].fills = fills;
+        f[frame].evictions = evictions;
+        f[frame].overflow = demand-hits-fills;
+    }
+}
+#else
+layout(local_size_x=8, local_size_y=8) in;
+
+#if defined(RASTER) || defined(RECEIVERS)
+int edge(ivec2 a, ivec2 b, ivec2 p) {
+    return (b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x);
+}
+ivec2 xy(uint i) { return ivec2(data[i], data[i+1]); }
+
+// 128x128 orthographic projection, 1/8 pixel positions. The weighted
+// numerator is bounded by 1024^2 * 4095, which fits a uint.
+uint depthAt(uint page, ivec2 local) {
+    ivec2 p = (ivec2(gl_WorkGroupID.xy)*8 + local)*8 + 4;
+    uint depth = 4095;
+#ifdef RECEIVERS
+    // Camera pass uses a second set of bins after the projection and crops.
+    uint first = data[0]+12+frames*4;
+    uint base = first+pages+1;
+    uint start = data[first+page], end = data[first+page+1];
+#else
+    uint start = bins[page], end = bins[page+1], base = 0;
+#endif
+    for (uint i=start; i<end; ++i) {
+        uint a = base+data[base+i], b = a+3, c = a+6;
+        int u = edge(xy(b),xy(c),p), v = edge(xy(c),xy(a),p), w = edge(xy(a),xy(b),p);
+        if (min(u,min(v,w)) < 0) continue;
+        uint z = (uint(u)*data[a+2] + uint(v)*data[b+2] + uint(w)*data[c+2])/uint(u+v+w);
+        depth = min(depth,z);
+    }
+#ifdef RASTER
+    if (page == f[cursor-1].caster && all(greaterThanEqual(local,ivec2(2))) && all(lessThan(local,ivec2(6))))
+        depth = 1;
+#endif
+    return depth;
+}
+#endif
+
+#ifdef FILTER
+#include "../../../editor/editor_embedded_content/editor_content/renderer/src/shadow_filter.glsl"
+// Resolve each tap independently. A footprint can straddle unrelated
+// physical pages or mix resident texels and coarse fallback depths.
+float sampleDepth(uvec2 texel) {
+    uint page = (texel.y/tile)*side + texel.x/tile;
+    uint slot = table[page] & ~fresh;
+    if (slot == 0) return float(coarse[page]);
+    return float(atlas[(slot-1)*tile*tile + (texel.y%tile)*tile + texel.x%tile]);
+}
+
+void main() {
+    uint width = side*tile;
+    uint index = ((cursor-1)*width + gl_GlobalInvocationID.y)*width + gl_GlobalInvocationID.x;
+    uint start = data[1]+3*index;
+    if (data[start+2] == 0xffffffffu) return;
+    vec2 pos = vec2(data[start],data[start+1])/65536.0 - 0.5;
+    uvec2 lo = uvec2(pos);
+    vec4 depths = vec4(sampleDepth(lo+uvec2(0,1)), sampleDepth(lo+1),
+                       sampleDepth(lo+uvec2(1,0)), sampleDepth(lo));
+    // One unit of bias in the experiment's 12-bit depth space.
+    float shadow = shadowBilinearPCF(depths, float(data[start+2])-1.0, fract(pos));
+    data[data[2]+index] = uint(round(shadow * 65535.0));
+}
+#elif defined(RECEIVERS)
+// Each pixel contributes only the nearest camera-visible surface. Transform
+// pixel center and depth to 16.16 light texel coordinates for 2x2 PCF.
+int project(uint axis, ivec2 pixel, uint depth) {
+    uint i = data[0]+axis*4;
+    return int(data[i])*pixel.x + int(data[i+1])*pixel.y +
+           int(data[i+2])*int(depth) + int(data[i+3]);
+}
+
+void main() {
+    uint frame = min(cursor,frames-1);
+    uvec2 pixel = gl_GlobalInvocationID.xy;
+    uint width = side*tile;
+    uint outAt = data[1]+((frame*width+pixel.y)*width+pixel.x)*3;
+    data[outAt+2] = 0xffffffffu;
+    uint crop = data[0]+12+4*frame;
+    if (pixel.x<data[crop] || pixel.y<data[crop+1] ||
+        pixel.x>=data[crop+2] || pixel.y>=data[crop+3]) return;
+    uint z = depthAt(gl_WorkGroupID.y*side + gl_WorkGroupID.x,ivec2(gl_LocalInvocationID.xy));
+    if (z == 4095) return;
+    for (uint i=0; i<2; ++i)
+        data[outAt+i] = uint(clamp(project(i,ivec2(pixel),z),65536,int(width-1)*65536));
+    data[outAt+2] = uint(clamp((project(2,ivec2(pixel),z)+32768)>>16,0,4095));
+    uvec2 lo = (uvec2(data[outAt],data[outAt+1])-32768u)>>16;
+    uvec2 hi = (lo+1)/tile;
+    lo /= tile;
+    uint mask = (1u<<lo.x) | (1u<<hi.x);
+    atomicOr(f[frame].rows[lo.y],mask);
+    if (hi.y != lo.y) atomicOr(f[frame].rows[hi.y],mask);
+}
+#else
+void main() {
+    uint p = gl_WorkGroupID.y*side + gl_WorkGroupID.x;
+    if (!requested(cursor-1,p)) return;
+    uint entry = table[p], slot = entry & ~fresh, lane = gl_LocalInvocationIndex;
+#ifdef RASTER
+    if (entry != 0 && (entry & fresh) == 0) return;
+    uint z = depthAt(p,ivec2(gl_LocalInvocationID.xy));
+    if (slot != 0) atlas[(slot-1)*tile*tile+lane] = z;
+    else atomicMin(coarse[p],z);
+#else
+    f[cursor-1].image[p*tile*tile+lane] = slot == 0 ? coarse[p] : atlas[(slot-1)*tile*tile+lane];
+#endif
+}
+#endif
+#endif

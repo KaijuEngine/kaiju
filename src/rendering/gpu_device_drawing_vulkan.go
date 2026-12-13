@@ -61,6 +61,10 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		c := &renderPass.construction.ImageClears[i]
 		if c.IsDepth {
 			clears[i].SetDepthStencil(c.Depth, c.Stencil)
+		} else if i == 0 && renderPass.construction.Name == "opaque" && view.hasSky() {
+			// Uncovered HDR pixels must contribute no light before OIT
+			// resolves against them and the compositor supplies the sky.
+			clears[i] = vk.ClearValue{}
 		} else {
 			clears[i].SetColor([]float32{c.R, c.G, c.B, c.A})
 		}
@@ -68,26 +72,36 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	renderPass.beginNextSubpass(g, ext, clears, &g.geometry.compute)
 	if renderPass.construction.Name == "ui_css" {
 		g.renderOrderedUI(renderPass.activeSecondaryCommand().buffer, drawings, viewMaterials, doDrawings, view, layerMask, ext)
+		renderPass.ExecuteSecondaryCommands()
 	} else {
 		shadow := renderPass.IsShadowPass()
 		if shadow {
 			scratch.cascade, _ = shadowCascadeIndex(renderPass.construction.Name)
 		}
-		for i := range drawings {
-			d := &drawings[i]
-			if doDrawings[i] {
+		record := func(cmd vk.CommandBuffer) {
+			for i := range drawings {
+				if !doDrawings[i] {
+					continue
+				}
+				d := &drawings[i]
 				shader := viewMaterials[i].Shader
 				s := &shader.RenderId
 				push := d.pushConstantData
 				if shadow {
 					push = unsafe.Pointer(&scratch.cascade)
 				}
-				g.renderEach(renderPass.activeSecondaryCommand().buffer,
+				g.renderEach(cmd,
 					s.graphicsPipeline, s.pipelineLayout, d.instanceGroups, shader, push, view, layerMask)
 			}
 		}
+		record(renderPass.activeSecondaryCommand().buffer)
+		renderPass.ExecuteSecondaryCommands()
+		if patches := &g.passes.shadowPatches; shadow && patches.count > 1 {
+			for _, patch := range patches.patches[1:patches.count] {
+				record(renderPass.beginNextShadowPatch(patch, clears))
+			}
+		}
 	}
-	renderPass.ExecuteSecondaryCommands()
 	for i := range renderPass.subpasses {
 		s := &renderPass.subpasses[i]
 		renderPass.beginNextSubpass(g, ext, clears, nil)
@@ -221,6 +235,17 @@ func (g *GPUDevice) blitTargetsToRenderTargetImpl(passes []*RenderPass, target *
 		gpu_types.ImageAspectColorBit, gpu_types.AccessShaderReadBit, cmd)
 }
 
+func (group *DrawInstanceGroup) retireEmptyStatic(retire func(*DrawInstanceViewState)) {
+	if group.static != nil && group.IsEmpty() {
+		for _, state := range group.viewStates {
+			retire(state)
+		}
+		group.viewStates = nil
+		group.static = nil
+		group.destroyed = true
+	}
+}
+
 func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawInstanceGroup, lights LightsForRender, shadows []TextureId, view RenderViewFrame, layerMask RenderLayerMask) bool {
 	defer tracing.NewRegion("Vulkan.writeDrawingDescriptors").End()
 	batch := &g.Painter.drawScratch.descriptors
@@ -234,14 +259,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		if !group.IsReady() {
 			// Capture can remove a destroyed template before UpdateDataForView
 			// runs. Retire its potentially large streams even on this path.
-			if group.static != nil && group.IsEmpty() {
-				for _, state := range group.viewStates {
-					g.LogicalDevice.destroyGroupViewState(state)
-				}
-				group.viewStates = nil
-				group.static = nil
-				group.destroyed = true
-			}
+			group.retireEmptyStatic(g.LogicalDevice.destroyGroupViewState)
 			continue
 		}
 		state := group.viewStateForView(view.Key())
@@ -557,6 +575,7 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 
 type combinedTargetSpec struct {
 	premultiplied bool
+	scene         bool
 	sort          int
 	color         *Texture
 	position      *Texture
@@ -586,6 +605,7 @@ func (g *GPUDevice) combinedTargetSpecs(passes []*RenderPass) []combinedTargetSp
 		}
 		specs = append(specs, combinedTargetSpec{
 			premultiplied: p.construction.Name == "ui_css",
+			scene:         p.construction.Name == "opaque",
 			sort:          passes[i].construction.Sort,
 			color:         tex,
 			position:      pTex,
@@ -606,6 +626,8 @@ func appendCombinedTargetSignature(dst []byte, specs []combinedTargetSpec) []byt
 		dst = binary.LittleEndian.AppendUint64(dst, uint64(spec.sort))
 		if spec.premultiplied {
 			dst = append(dst, 1)
+		} else if spec.scene {
+			dst = append(dst, 2)
 		} else {
 			dst = append(dst, 0)
 		}
@@ -670,6 +692,9 @@ func (g *GPUDevice) combineTargets(entry *combinedTargetDrawEntry, view RenderVi
 		for j := range mi.Textures {
 			g.TransitionImageLayout(&mi.Textures[j].TextureId, gpu_types.ImageLayoutShaderReadOnlyOptimal,
 				gpu_types.ImageAspectColorBit, gpu_types.AccessShaderReadBit, cmd)
+		}
+		if view.Target() == nil && len(mi.Textures) >= 2 {
+			g.temporal.record(g, cmd.buffer, mi.Textures[0], mi.Textures[1])
 		}
 	}
 	// View overrides apply to the scene, never the full-screen composite quad.

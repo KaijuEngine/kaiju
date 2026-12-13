@@ -63,7 +63,8 @@ type depthKey struct {
 }
 
 func depthViewKey(v RenderViewFrame, width, height int) (depthKey, bool) {
-	if v.Target() != nil || v.Name() != DefaultRenderViewName || !v.IsEnabled() ||
+	// The static history assumes exactly the same raster projection.
+	if v.Options.TemporalAA || v.Target() != nil || v.Name() != DefaultRenderViewName || !v.IsEnabled() ||
 		v.ViewMode() != RenderViewModeNormal || width < 1 || height < 1 ||
 		v.View == nil || v.View.GeometryView() != GeometryShaded || v.View.GeometryFrozen() {
 		return depthKey{}, false

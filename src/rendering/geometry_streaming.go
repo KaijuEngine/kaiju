@@ -392,6 +392,8 @@ func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
 		p.deviceLocalBytes = 0
 	}
 	p.settings = settings
+	slot := g.Painter.currentFrame
+	g.static.feedbackFrame = g.static.shadows[slot].begin(p.frame+1, p.compute.frames[slot].submitted)
 	p.compute.feedback(p, g.Painter.currentFrame)
 	p.depthPyramid.beginFrame(g)
 	p.compute.beginFrame(g.Painter.currentFrame, g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange)

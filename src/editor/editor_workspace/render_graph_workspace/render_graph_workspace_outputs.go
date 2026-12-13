@@ -243,19 +243,24 @@ func (s stagedRenderGraphFragment) cleanup(pfs *project_file_system.FileSystem) 
 }
 
 func ensureRenderGraphShaderInclude(pfs *project_file_system.FileSystem) error {
-	includePath := filepath.ToSlash(filepath.Join(project_file_system.SrcShaderFolder, "kaiju.glsl"))
-	if pfs.FileExists(includePath) {
-		return nil
+	for _, name := range []string{"shadow_filter.glsl", "kaiju.glsl"} {
+		includePath := filepath.ToSlash(filepath.Join(project_file_system.SrcShaderFolder, name))
+		if pfs.FileExists(includePath) {
+			continue
+		}
+		data, err := project_file_system.EngineFS.ReadFile(
+			"editor/editor_embedded_content/editor_content/renderer/src/" + name)
+		if err != nil {
+			return err
+		}
+		if err = pfs.MkdirAll(project_file_system.SrcShaderFolder, os.ModePerm); err != nil {
+			return err
+		}
+		if err = pfs.WriteFile(includePath, data, os.ModePerm); err != nil {
+			return err
+		}
 	}
-	data, err := project_file_system.EngineFS.ReadFile(
-		"editor/editor_embedded_content/editor_content/renderer/src/kaiju.glsl")
-	if err != nil {
-		return err
-	}
-	if err = pfs.MkdirAll(project_file_system.SrcShaderFolder, os.ModePerm); err != nil {
-		return err
-	}
-	return pfs.WriteFile(includePath, data, os.ModePerm)
+	return nil
 }
 
 func parseRenderGraphShaderLayout(pfs *project_file_system.FileSystem, sourcePath string) (rendering.ShaderLayoutGroup, error) {

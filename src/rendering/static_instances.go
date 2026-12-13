@@ -66,11 +66,12 @@ type StaticInstanceStats struct {
 type staticInstanceView struct {
 	chunks []staticInstanceChunk
 	cpu    *scene_visibility.View
+	other  *scene_visibility.View
 }
 
 type staticInstanceKey struct {
+	casterFrusta
 	detail     scene_visibility.DetailBand
-	frustum    geometry.Frustum
 	depth      staticDepthPush
 	indexCount uint32
 	direct     bool

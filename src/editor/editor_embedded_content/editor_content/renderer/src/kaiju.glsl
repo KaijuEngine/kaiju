@@ -86,6 +86,7 @@ struct LightInfo {
 	float farPlane;
 	int type;
 	int shadowIndex;
+	float clusterRange;
 };
 
 // cameraPosition.w = [0=perspective, 1=orthographic]
@@ -99,9 +100,25 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 	float time;
 	vec2 screenSize;
 	int cascadeCount;
+	#ifdef SHADOW_SAMPLERS
+	// Use the std140 padding before the next vec4. Non-shadow stages
+	// keep the same layout and offsets as previously compiled projects.
+	uint shadowOrigins;
+	#endif
 	vec4 cascadePlaneDistances;
 	Light vertLights[MAX_LIGHTS];
 	LightInfo lightInfos[MAX_LIGHTS];
+	// Sky radiances and controls. Mirrors the tail of GlobalShaderData.
+	// Alpha components encode enabled, exposure multiplier, transmission
+	// and extinction per metre respectively. sceneSun.xyz points to the sun.
+	vec4 sceneSky;
+	vec4 sceneHorizon;
+	vec4 sceneGround;
+	vec4 sceneSun;
+	vec4 sceneSunRadiance;
+	vec4 sceneIndirect;
+	vec4 clusterParams;
+	uvec4 clusterMasks[8];
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -350,6 +367,17 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 // Fragment shader helper functions
 ////////////////////////////////////////////////////////////////////////////////
 #ifdef FRAGMENT_SHADER
+	vec3 pbrLinearToSrgb(vec3 color) {
+		vec3 c = max(color, vec3(0.0));
+		return mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055,
+			12.92 * c, lessThanEqual(c, vec3(0.0031308)));
+	}
+
+	vec3 pbrAcesTonemap(vec3 color) {
+		vec3 x = clamp(color, vec3(0.0), vec3(65504.0));
+		return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+	}
+
 	const vec2 poissonDisk[16] = vec2[](
 		vec2(-0.94201624, -0.39906216),
 		vec2(0.94558609, -0.76890725),
@@ -394,6 +422,9 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 			discard;
 		}
 		float weight = clamp(pow(min(1.0, inColor.a * 10.0) + 0.01, 3.0) * 1e8 * pow(1.0 - gl_FragCoord.z * 0.9, 3.0), 1e-2, 3e3);
+		// Common scaling cancels in the resolve and leaves FP16 headroom
+		// for bright surfaces behind multiple layers of transparency.
+		if (sceneSky.w > 0.0) weight *= 1.0 / 3000.0;
 		outColor = vec4(inColor.rgb * inColor.a, inColor.a) * weight;
 	#else
 		if (inColor.a < (1.0 - 0.001)) {
@@ -442,13 +473,15 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 	#ifdef SHADOW_SAMPLERS
 		// Bilinear PCF compares four actual depths, avoiding interpolation
 		// between unrelated foreground and background depths on foliage.
-		float cascadePCF(sampler2D depthMap, vec3 coords, float depthSlope) {
+		#include "shadow_filter.glsl"
+		float cascadePCF(sampler2D depthMap, vec3 coords, float depthSlope, vec2 origin) {
 			vec2 size = vec2(textureSize(depthMap, 0));
 			vec2 uv = clamp(coords.xy, 1.0 / size, 1.0 - 1.0 / size);
 			vec2 weight = fract(uv * size - 0.5);
 			float bias = 1.5 / 65535.0 + depthSlope / size.x;
-			vec4 hits = vec4(lessThan(textureGather(depthMap, uv), vec4(coords.z - bias)));
-			return mix(mix(hits.w, hits.z, weight.x), mix(hits.x, hits.y, weight.x), weight.y);
+			// Clamp in logical space. The repeat sampler then wraps each of
+			// the four taps independently at the physical attachment seam.
+			return shadowBilinearPCF(textureGather(depthMap, uv + origin), coords.z - bias, weight);
 		}
 
 		float directShadowCalculation(vec3 normal, vec3 lightDir, int lightIdx, int shadowIndex);
@@ -478,10 +511,12 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 			float slope = scale * (0.25 + 1.5 * (1.0 - cosine));
 			// Cascade choice varies within a draw. Keep descriptor indices
 			// constant so devices without nonuniform indexing can use CSM.
+			uint base = shadowOrigins >> (10 * layer);
+			vec2 origin = vec2(base & 31u, (base >> 5u) & 31u) / 32.0;
 			switch (shadowIndex + layer) {
-				case 0: return cascadePCF(shadowMap[0], coords, slope);
-				case 1: return cascadePCF(shadowMap[1], coords, slope);
-				case 2: return cascadePCF(shadowMap[2], coords, slope);
+				case 0: return cascadePCF(shadowMap[0], coords, slope, origin);
+				case 1: return cascadePCF(shadowMap[1], coords, slope, origin);
+				case 2: return cascadePCF(shadowMap[2], coords, slope, origin);
 				default: return 0.0;
 			}
 		}

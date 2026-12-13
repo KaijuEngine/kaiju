@@ -87,6 +87,43 @@ func TestGeometryCommandPacking(t *testing.T) {
 	}
 }
 
+func TestGeometryNewShadowBlockKeepsWarmTables(t *testing.T) {
+	// Simulate an extra detail block entering the cut as a page scrolls.
+	// Other meshes have already warmed the device's block directory.
+	h := &vg.Hierarchy{}
+	for i := range 17 {
+		h.Indices = append(h.Indices, 0, 1, 2)
+		h.Groups = append(h.Groups, vg.Group{Clusters: []vg.Cluster{
+			{First: uint32(3 * i), Count: 3, Refined: -1},
+		}})
+	}
+	if err := h.Validate(3); err != nil {
+		t.Fatal(err)
+	}
+	a := &virtualMesh{h: h, pages: make([]geometryPage, len(h.Groups))}
+	for i := range 16 {
+		a.pages[i].block = &geometryBlock{slot: i}
+	}
+	a.pages[16].block = a.pages[0].block
+	c := geometryCompute{compact: true, outputs: make([]geometryOutput, 18)}
+	f := geometryCommands{words: make([]uint32, 0, 512)}
+	s := geometryDrawState{models: []matrix.Mat4{matrix.Mat4Identity()}}
+	pack := func() {
+		f.words, f.jobs, f.counts, f.feedback = f.words[:0], f.jobs[:0], f.counts[:0], f.feedback[:0]
+		s.indirect = s.indirect[:0]
+		if !c.pack(&f, &s, a, geometryProjection{ortho: true}, 1, 100, nil) {
+			t.Fatal("unexpected direct fallback")
+		}
+	}
+	pack()
+	spans, counts := cap(s.indirect), cap(f.counts)
+	a.pages[16].block = &geometryBlock{slot: 16}
+	pack()
+	if len(f.counts) != 17 || len(s.indirect) != 17 || cap(s.indirect) != spans || cap(f.counts) != counts {
+		t.Fatal("new block reallocated a warmed shadow command table")
+	}
+}
+
 func TestGeometryBatchBoundaries(t *testing.T) {
 	block := &geometryBlock{}
 	a, b, c := &geometryPage{}, &geometryPage{block: block}, &geometryPage{block: block}

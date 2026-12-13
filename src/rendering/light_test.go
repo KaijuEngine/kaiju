@@ -7,6 +7,7 @@
 package rendering
 
 import (
+	"runtime"
 	"testing"
 	"unsafe"
 	"weak"
@@ -220,9 +221,110 @@ func TestDirectionalCascadesCoverSliceAndOrderDepth(t *testing.T) {
 	}
 }
 
+func TestShadowCascadesFollowEachCapturedView(t *testing.T) {
+	old := lightDepthMaterial
+	defer func() { lightDepthMaterial = old }()
+	var depths [MaxCascades]Material
+	defer runtime.KeepAlive(&depths)
+	for i, name := range [...]string{"light_offscreen", "light_offscreen_csm1", "light_offscreen_csm2"} {
+		depths[i].renderPass = &RenderPass{construction: RenderPassDataCompiled{Name: name}}
+		lightDepthMaterial[i] = weak.Make(&depths[i])
+	}
+	lights := LightsForRender{Lights: []Light{{device: &GPUDevice{}, lightType: LightTypeDirectional, castsShadows: true}}}
+	d := NewDrawings()
+	caster := &ShaderDataCombine{ShaderDataBase: NewShaderDataBase()}
+	mesh := NewMesh("caster", testVerts(), []uint32{0, 1})
+	d.AddDrawing(Drawing{Material: &Material{renderPass: &RenderPass{}, CastsShadows: true},
+		Mesh: mesh, Static: &StaticInstances{mesh: mesh}, ShaderData: caster})
+	d.PreparePending(1)
+	if len(caster.shadows) != 1 {
+		t.Fatal("expected a shared depth record")
+	}
+	camera := cameras.NewStandardCamera(1280, 720, 1280, 720, matrix.Vec3Zero())
+	camera.SetNumCSMCascades(1)
+	a := newRenderView(RenderViewOptions{Camera: camera}, 0)
+	b := newRenderView(RenderViewOptions{Camera: cameras.NewSnapshotCamera(
+		cameras.NewStandardCamera(1280, 720, 1280, 720, matrix.Vec3Zero())), Target: &RenderTarget{}}, 1)
+	views := []RenderViewFrame{newRenderViewFrame(a), newRenderViewFrame(b)}
+	capture := func() { d.CaptureFrameData(lights, views) }
+	check := func(view *RenderView, want int) {
+		t.Helper()
+		got := 0
+		for _, step := range d.plan {
+			if step.shadow {
+				g := &d.renderPassGroups[step.group].draws[0].instanceGroups[0]
+				if state := g.viewStates[view]; state != nil {
+					got += state.frameData.visibleCount
+				}
+			}
+		}
+		if got != want {
+			t.Fatalf("view %d: %d captured casters, want %d", view.order, got, want)
+		}
+	}
+	capture()
+	check(a, 1)
+	check(b, 3)
+	camera.SetNumCSMCascades(3)
+	d.PreparePending(3)
+	capture()
+	check(a, 3)
+	caster.Deactivate()
+	capture()
+	check(a, 0)
+	check(b, 0)
+	camera.SetNumCSMCascades(1)
+	caster.Activate()
+	capture()
+	check(a, 1)
+	check(b, 3)
+	if n := testing.AllocsPerRun(100, capture); n != 0 {
+		t.Fatalf("warmed multi-view capture allocated %g times", n)
+	}
+	d.DestroyViewState(nil, a)
+	capture()
+	check(a, 1)
+	check(b, 3)
+	views = views[:1] // only the first split observes destruction during capture
+	caster.Destroy()
+	capture()
+	check(a, 0)
+	if len(d.retiredShadows) != 2 {
+		t.Fatal("dormant split cleanup was not scheduled")
+	}
+	d.releaseRetiredShadows(lights.Lights[0].device)
+	for _, step := range d.plan {
+		if step.cascade > 0 {
+			g := &d.renderPassGroups[step.group].draws[0].instanceGroups[0]
+			if !g.IsEmpty() || g.static != nil || len(g.viewStates) != 0 {
+				t.Fatalf("dormant split %d retained destroyed caster data", step.cascade)
+			}
+		}
+	}
+}
+
 type testMaskedCaster struct{ ShaderDataCombine }
 
 func (s *testMaskedCaster) ShadowOpacity() float32 { return s.Color[3] }
+
+func TestShadowCascadeWithoutMaskedMaterialUsesOpaqueLayout(t *testing.T) {
+	old, oldMasked := lightDepthMaterial, lightMaskedDepthMaterial
+	defer func() { lightDepthMaterial, lightMaskedDepthMaterial = old, oldMasked }()
+	masked, opaque := &Material{}, &Material{}
+	lightMaskedDepthMaterial[0] = weak.Make(masked)
+	lightMaskedDepthMaterial[1] = weak.Pointer[Material]{}
+	lightDepthMaterial[1] = weak.Make(opaque)
+	d := Drawing{Material: &Material{shaderInfo: ShaderDataCompiled{Name: "pbr_masked"}, Textures: []*Texture{{}}},
+		ShaderData: &testMaskedCaster{}}
+	first := lightTransformDrawingToDepth(&d, 0, nil)
+	second := lightTransformDrawingToDepth(&d, 1, first.ShaderData)
+	if first.Material.Root.Value() != masked || second.Material != opaque {
+		t.Fatal("wrong cascade material")
+	}
+	if _, ok := second.ShaderData.(*LightShadowShaderData); !ok {
+		t.Fatal("opaque fallback retained the masked layout")
+	}
+}
 
 func TestMaskedShadowRetainsPlacementAndTexture(t *testing.T) {
 	old := lightMaskedDepthMaterial
@@ -239,7 +341,7 @@ func TestMaskedShadowRetainsPlacementAndTexture(t *testing.T) {
 		lightMaskedDepthMaterial[i] = weak.Make(root)
 		for _, texture := range textures {
 			drawing.Material.Textures = []*Texture{texture, textures[0]}
-			depth := lightTransformDrawingToDepth(&drawing, i)
+			depth := lightTransformDrawingToDepth(&drawing, i, nil)
 			s := depth.ShaderData.(*maskedShadowShaderData)
 			world.Translate(matrix.Vec3{1, 0, -1})
 			source.SetModel(world)

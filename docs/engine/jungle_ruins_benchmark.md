@@ -61,13 +61,148 @@ The loader scans all 8,653,286 placements once and excludes 205 empty emitters. 
 
 At 1280 × 720 the loading window includes 3,142,364 surface placements. The independent CPU frustum scan expects 1,918,575 repeated placements in the opening pose, yielding 2,120,533 visible section instances. The test checks the completed GPU count against that result. `Static.Placements` includes material sections and overlapping detail candidates. `Static.Visible` counts sections after visibility and detail selection, with readback delayed by a fence slot. Virtual geometry triangle counts exclude instanced foliage.
 
-The material adapter resolves 111 referenced materials, including 13 cutouts. It caps textures at 1024 pixels, packs metallic and roughness and samples the same alpha mask in the color and depth passes. The sun approximates the exported sky at frame zero. The PBR shader uses ACES and does not reproduce Blender's Filmic transform, transmission, subsurface scattering or custom water IOR. Thin vegetation can alias at this resolution.
+The material adapter resolves 111 referenced materials, including 13 cutouts. It caps textures at 1024 pixels, packs metallic and roughness and samples the same alpha mask in the color and depth passes. The sun approximates the exported sky at frame zero. The PBR shader uses a fitted ACES curve and does not reproduce Blender's Filmic transform, full transmission model, subsurface scattering or custom water IOR. Thin vegetation can alias at this resolution.
 
-The camera uses 128 m of directional shadow coverage. `RenderView.SetStaticShadowCache(true)` enables reuse on this immutable shot. Moving the camera, changing a caster or streaming detail invalidates reuse. Call `InvalidateStaticShadows()` after editing a mesh, shader or opacity texture in place. Leave caching disabled for animated caster shaders.
+### Phase 4 lighting
 
-`scene.png` captures the opening view outside timing. `scene-report.json` includes 180 warmup frames followed by 360 stationary and 120 moving samples. Warmup releases the temporary cook buffers. Timed frames keep Go GC enabled and count process-wide Go heap activity with `runtime.ReadMemStats`. The strict check fails for any idle allocation. Run `KAIJU_JUNGLE_PROFILE=1` separately to write `scene-before.pprof` and `scene-idle.pprof` for allocation analysis.
+The full shot reads the active Blender sky, approximates direct sunlight and single scattering, and uses a diffuse ground bounce. Older manifests default missing aerosol density to 1. The benchmark sets a linear exposure multiplier of 1.4 and a maximum leaf transmission of 0.30. The report records the resulting radiances and settings in `Sky`. Set `KAIJU_JUNGLE_SKY=0` to run the fixed directional light and fill control with the same updated materials, then remove the override for subsequent runs. This control still uses the new BRDF.
 
-### Full-scene Vulkan results
+For another scene, compute `SkyAtmosphere.Environment` when the sun or atmosphere changes and pass its value to `RenderView.SetSkyEnvironment`. Supply the shadow-casting directional light separately, with direction opposite `SunDirection`, diffuse color `SunRadiance` and intensity 1. A zero environment disables the sky. With positive exposure the view uses the environment in place of the PBR fill terms. Lit PBR and ocean write linear radiance into the floating-point scene. The combine pass applies aerial perspective, exposure, tone mapping and sRGB encoding before outlines and UI. Custom scene shaders must also supply linear color in this mode. The opaque attachment uses RGBA16F in both modes, adding four bytes per pixel compared with the previous RGBA8 target.
+
+The sky lighting uses a hemispherical approximation for diffuse and rough reflections. It has no local reflection probes or visibility of nearby occluders. Masked PBR uses `ShaderDataPBRFlagTransmission` to read linear transmission from the packed material texture's alpha channel. Nine cutout materials link a Blender transmission image. Other masks keep their original opacity behavior. The full scene cooker flips tangent-space normal Y to match the inverted texture V coordinate.
+
+Run `.\kaijuengine.com.exe -integrationtest=pbr-environment` without a dataset to check the display transform. The test reads back an emissive sphere and uniform sky at two exposures, then checks a half-transparent sphere over sky. Pre-exposure clipping and duplicate tone mapping change the expected pixel values. Use the full scene for timing and memory measurements.
+
+The camera uses 128 m of directional shadow coverage. The Jungle benchmark enables `RenderView.SetStaticShadowCache(true)` and `SetIncrementalShadows(true)` for this static scene. Both settings are opt-in in the engine. Call `InvalidateStaticShadows()` after editing a mesh, shader or opacity texture in place.
+
+`scene.png` captures the opening view outside timing. `scene-report.json` includes 180 warmup frames followed by 360 stationary and 120 moving samples. Warmup releases the temporary cook buffers. Timed frames keep Go GC enabled and count process-wide Go heap activity with `runtime.ReadMemStats`. The strict check fails for any idle allocation. Run `KAIJU_JUNGLE_PROFILE=1` separately to write `scene-before.pprof` and `scene-idle.pprof` for allocation analysis. Use `KAIJU_JUNGLE_PROFILE=path` for `scene-path-before.pprof` and `scene-path-after.pprof`.
+
+### Phase 5 directional shadows
+
+Each existing 4096 × 4096 D16 cascade retains a dense grid of 32 × 32 pages, each 128 texels square. The light projection snaps to page boundaries. Half a page of travel and two filter texels fit inside the border, increasing world space per texel by about 3.2%. A depth guard of one quarter of the slice radius keeps stored depths valid during small camera moves. Shadow instance detail uses a fixed eye until the camera moves more than one eighth of the first split distance. The color pass still follows the actual eye.
+
+On a page crossing the graphics queue copies overlapping depth once through a shared 32 MiB device-local buffer. A diagonal crossing exposes two disjoint strips. The vertical strip includes the corner. Both GPU selectors and the CPU fallback select the union of the strips with a two-texel guard and the full depth range for off-camera casters. The renderer reuses that draw stream for both restricted render areas. Each scissor limits raster writes to the corresponding clear.
+
+For a stationary grid, changes to ordinary rigid and masked depth records automatically invalidate the page-aligned rectangle covering the old and new world-space bounds. This handles transform, opacity, activation and membership changes within a group. The renderer redraws all contributing casters inside the rectangle to restore previously occluded depth. It skips the transfer. Widely separated edits can invalidate the whole cascade.
+
+For animation known only to a shader, call `view.InvalidateShadowBounds(sweptBounds)` before each changed frame is captured. Include the old and new poses in this world-space `geometry.AABB` and keep mesh culling bounds conservative. Each view retains 16 explicit edits so cascades and queued snapshots can consume their own intervals. If bounds are unknown, disable caching or call `InvalidateStaticShadows()`. Full refreshes also cover overwritten history, incompatible motion, concurrent grid and caster changes, lost overlap, resource or owner changes, evictions and unresolved geometry requests.
+
+Set `KAIJU_JUNGLE_SHADOWS` before each fresh launch of `jungle-scene`. Save the report before the next launch.
+
+* `legacy` uses the original camera-dependent shadow cache.
+* `full` uses the stabilized projection and detail anchor with `SetShadowScrollEnabled(false)`. It redraws an entire cascade whenever its grid changes.
+* `incremental` is the benchmark default and scrolls compatible depth pages.
+* `ring` retains depth in place and wraps the exposed strips around the attachment. This mode requires receivers compiled with the current `kaiju.glsl`.
+
+The following runs used the same Blender 5.3 extraction, warm texture cache, HDR lighting and TAA at 1280 × 720 on the Ryzen 9 7900X and RTX 4080 SUPER with Vulkan validation enabled. Each recorded zero Go heap allocations, allocated bytes and garbage collections over both intervals. An earlier development run of the full control caught one 112-byte idle allocation. It did not recur under profiling or in these four launches.
+
+| Shadow mode | Idle wall median ms | Moving wall median ms | Moving GPU median / p95 ms | Mean shadow pass sum ms | Cached / scrolled / full cascades |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Incremental 1 | 9.59 | 11.99 | 6.66 / 9.15 | 0.574 | 345 / 12 / 3 |
+| Legacy | 11.43 | 38.85 | 31.10 / 32.95 | 24.611 | 3 / 0 / 357 |
+| Full | 12.16 | 14.17 | 6.61 / 14.06 | 1.029 | 345 / 0 / 15 |
+| Incremental 2 | 10.75 | 12.82 | 6.59 / 9.14 | 0.575 | 345 / 12 / 3 |
+
+`PathGPU` measures elapsed GPU time. `PathShadowGPU.MeanMS` sums the three shadow pass durations per sample, counting cache hits as zero. Passes can overlap. Both use 104 distinct samples after trimming eight at each end. The stabilized grid accounts for most of the median improvement. Scrolling reduced the p95 frame cost and mean shadow work relative to the full control.
+
+`PathShadows` covers all 120 moving frames. Each incremental run reused 365,184 of 368,640 pages (99.06%). Fenced GPU counters reported 390,668 survivors out of 50,974,656 strip candidates. These count placement and detail candidates across fresh dispatches, including repeated tests of the same objects. All 1,080 idle cascades were cache hits.
+
+#### Diagonal and local update verification
+
+Set `KAIJU_JUNGLE_SHADOW_CHECK=1` in incremental mode for a separate run with TAA disabled. The test requests a bounded update, crosses the light grid diagonally in both directions, then traverses the path forward and backward. At each comparison it forces all three cascades to redraw at the same pose. The run writes paired PNGs and `shadow-check.json`. It fails above 1 RGB RMS level on a 0–255 scale or if over 0.1% of pixels differ by more than eight levels in any channel. Add `KAIJU_VERIFY_GEOMETRY=1` to compare GPU virtual geometry commands with the CPU selection.
+
+On the same RTX 4080 SUPER, the bounded probe refreshed 15 of 3,072 pages. Each diagonal probe refreshed 158 pages across two diagonal cascades and one single-axis cascade. All eight comparisons passed in each of two runs, including one with geometry verification. The worst RMS was 0.129 or less, and at most six pixels per 921,600-pixel image exceeded eight levels. The bounded Jungle probe changes no geometry. Run `.\kaijuengine.com.exe -integrationtest=shadow-motion` to move an actual sphere in front of a fixed receiver. This updated 16 pages, brightened 83 and darkened 83 center-column pixels, and matched the forced redraw byte for byte.
+
+The standard 120-pose timing path includes no diagonal or local edits. A fresh incremental run with validation recorded 0 Go allocations, 0 bytes and 0 collections over 360 idle and 120 moving frames. Median GPU times were 5.72 ms idle and 6.53 ms moving, including a 6.10 ms moving opaque pass median. The mean sum of shadow passes was 0.564 ms while moving. These timings measure the existing path only. `DiagonalCascades` is a subset of `ScrolledCascades`. `LocalCascades` counts stationary partial redraws separately.
+
+#### Copy-free scrolling
+
+Enable `SetStaticShadowCache(true)`, `SetIncrementalShadows(true)` and `SetShadowRing(true)` on the view. The ring keeps the three dense D16 attachments. It avoids allocating the shared 32 MiB transfer buffer when no other view uses copy-based scrolling. A previously allocated buffer remains until device teardown.
+
+Each cascade stores a two-dimensional origin in page units. On a grid crossing, subtract the signed page displacement modulo 32. Retained depth stays at the same physical address. Split newly exposed strips or bounded edits at each seam and translate the viewport for each physical rectangle. Culling still uses the original logical rectangles. `RingCascades` counts partial updates using the ring and `ShadowPatches` counts the physical render areas for all partial updates. Extra areas replay the selected draw stream and can cost more on complicated crossings.
+
+The per-view uniform at byte 300 packs three 10-bit origins, five bits per axis. PBR computes filter weights and clamps in logical coordinates before applying the origin to a repeat-addressed gather. This preserves the footprint across physical seams. A full redraw resets the origin. Projects with older or custom shadow sampling should retain copy-based scrolling until their receivers support the mapping. Render graph shaders require both `kaiju.glsl` and `shadow_filter.glsl`.
+
+Run `KAIJU_JUNGLE_SHADOW_CHECK=1` with `KAIJU_JUNGLE_SHADOWS=ring` to compare against full redraws, including a hold after the first diagonal move and a subsequent local refresh at the wrapped origin. Run timing separately with the check disabled.
+
+All eight comparisons passed on the RTX 4080 SUPER at 1280 × 720 with validation enabled. The worst RGB RMS error was 0.139 on the 0–255 scale. At most six pixels per frame exceeded eight levels in any channel. The largest single-channel difference was 124. The first diagonal update split 158 pages into seven physical render areas across the three cascades. The held and locally refreshed images were identical.
+
+The following paired launches used the same build, warm texture cache, 180 warm-up frames, HDR lighting, TAA and validation. Both recorded zero Go allocations, bytes and collections during 360 idle and 120 moving frames. Both reused 345 cascades, scrolled 12 and redrew three during movement. The ring handled all 12 crossings without transfer copies.
+
+| Mode | Moving wall median ms | Moving GPU median / p95 ms | Opaque GPU median ms | Shadow sum mean / p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Incremental | 13.31 | 6.59 / 9.20 | 6.15 | 0.583 / 2.559 |
+| Ring | 12.30 | 6.81 / 8.29 | 6.38 | 0.488 / 1.457 |
+
+The mean sum of shadow pass times fell by about 16%. The moving GPU median rose slightly in this pair and fell slightly in an earlier pair. Most frames have no shadow updates. The measurements support a reduction in shadow work and tail latency on this path, with no clear improvement in median GPU frame time.
+
+#### Sparse shadow atlas experiment
+
+From `src`, with the Blender extraction in `KAIJU_JUNGLE`, `CGO_ENABLED=0`, `KAIJU_TEST_VULKAN=1` and `glslc` on PATH, run `go test -count=1 -v ./tools/jungle/shadowatlas`. This isolated Vulkan test projects the 303,580-triangle Jungle pyramid along the exported sun. The GPU manages 24 physical slots for 256 logical pages, rasterizes missing depth and resolves the page table. Each page contains 8 × 8 texels with 12-bit depth stored in 32-bit words. Overflow uses the nearest depth across the page, which can over-shadow receivers.
+
+Scripted masks test diagonal movement, moving casters and overload against 9,024 reference depths. The allocator uses one 64-lane workgroup. It protects hits, ranks each remaining slot by last use and slot number in parallel, then matches those ranks to misses in row order. A separate test seeds tied ages and simultaneous invalidations to check deterministic ownership.
+
+`TestJungleReceivers` rasterizes camera depth on the GPU from CPU-binned triangles, reprojects the nearest surfaces and requests every page touched by the four comparison taps. The full 128 × 128 orthographic view followed by seven crops requested 167, 4, 3, 5, 6, 12, 4 and 4 pages. Independent CPU checks matched 9,837 receiver projections and 13,120 depths. Of the filter footprints, 2,281 crossed page boundaries. The shader resolves each tap through the page table and uses the same bilinear comparison function as PBR. The 32 settled submissions allocated zero Go heap objects.
+
+The sparse path runs in an offscreen harness that waits for each submission. Production integration still needs full-view demand, a scalable allocator (the slot ranking is quadratic), safe page retirement across concurrent frames, a suitable coarse fallback and a material binding for the page table and physical atlas. The production ring is a dense addressing optimization.
+
+### Indirect lighting, light clusters and temporal AA
+
+These features are opt-in per render view. The HDR Jungle run enables all three and records their settings in the report. Set any of `KAIJU_JUNGLE_INDIRECT`, `KAIJU_JUNGLE_CLUSTERED` or `KAIJU_JUNGLE_TAA` to `0` for an independent control. Save each screenshot and report before the next launch.
+
+* `SetIndirectLighting(rendering.IndirectLighting{Radius: 1.2, Strength: .9, Bounce: .4})` enables a six-direction horizon search with three taps per direction. The combine pass uses the visible world positions and normals after the HDR color resolve. The normal target's spare FP16 component stores six bits of ambient luminance share and five bits of diffuse reflectance. This approximates occlusion of the ambient term and one diffuse bounce from neighboring radiance. The receiver reflectance is grayscale. Hidden and offscreen donors contribute nothing. Transparent pixels use the underlying opaque geometry.
+* `SetClusteredLighting(true)` lets PBR fragments evaluate up to the engine's 20 lights. The CPU writes 16 horizontal, eight vertical and eight depth masks, plus parameters, in 144 bytes per view. Each fragment intersects three masks and includes global lights. Perspective depth uses logarithmic slices. Point and spot lights default to 50 and 10 world units with a smooth fade over the last 10%. `Light.SetClusterRange` overrides this radius and a nonpositive value gives unlimited range. The Jungle sun alone uses the global mask. The separate five-light test exercises local assignment.
+* `SetTemporalAA(true)` uses eight centered jitter offsets on the default perspective HDR view. The camera matrices used for geometry selection and shadow caching stay stable. A fixed camera accumulates subpixel coverage with neighborhood bounds. Moving cameras reproject from world positions and reject history taps by depth. Call `ResetTemporalHistory()` on a cut or scene change. There are no per-object motion vectors. Moving foliage and transparency can still alias or leave trails. Static Hi-Z verification requires identical projections, so the benchmark disables TAA when both Hi-Z switches are set.
+
+The temporal pass runs before indirect light and display composition. Each of two device-local buffers stores eight bytes of color and four bytes of depth per pixel, totaling 21.1 MiB at 1280 × 720. Only resolved color copies back to the opaque attachment. The benchmark checks for a `temporal` GPU timing in both intervals when timestamps are supported.
+
+From the repository root, the following tests read back rendered pixels without loading the Jungle dataset.
+
+```powershell
+.\kaijuengine.com.exe -integrationtest=pbr-indirect
+.\kaijuengine.com.exe -integrationtest=clustered-lights
+.\kaijuengine.com.exe -integrationtest=temporal-aa
+```
+
+### Visibility buffer experiment
+
+With `KAIJU_JUNGLE` pointing to the Blender extraction and `glslc` on PATH, run this separate test from `src`.
+
+```powershell
+$env:KAIJU_TEST_VULKAN = "1"
+go test -count=1 -v ./tools/jungle/visibility
+```
+
+The first Vulkan compute pass stores a packed instance and triangle ID plus reciprocal depth per pixel. The second reconstructs attributes for visible samples. The CPU reference checks coverage, depth, IDs and RGBA8. The 640 × 360 pyramid run used 303,580 triangles, 179,475 covered fragments and 44,151 visible samples. All 230,400 IDs and colors matched exactly. The warmed command buffer recorded zero Go allocations over 32 synchronous replays. Projection and tile binning run once on the CPU. The experiment uses opaque geometry and diagnostic shading. The full Jungle renderer still uses forward PBR, including masked foliage.
+
+### Earlier Phase 4 lighting measurements
+
+Four fresh debug/editor launches at 1280 × 720 on the Ryzen 9 7900X and RTX 4080 SUPER used the same Blender 5.3 extraction, warm texture cache and Vulkan validation. The control keeps the same HDR sky and disables indirect light, clustered lighting and TAA. Each run measured **zero Go heap allocations, zero allocated bytes and zero garbage collections** over 360 idle frames and 120 path frames. The table lists the runs in execution order.
+
+| Lighting and AA | Idle wall median / p95 ms | Idle GPU median ms | Path wall median / p95 ms | Path GPU median ms |
+| --- | ---: | ---: | ---: | ---: |
+| Control 1 | 10.10 / 15.42 | 5.46 | 32.53 / 36.90 | 30.42 |
+| Enabled 1 | 16.35 / 28.82 | 5.75 | 42.48 / 55.75 | 30.73 |
+| Enabled 2 | 9.77 / 11.84 | 5.75 | 32.61 / 35.94 | 30.89 |
+| Control 2 | 21.14 / 35.04 | 6.36 | 50.67 / 85.07 | 31.15 |
+
+Wall time varied considerably. In the enabled runs the temporal pass took about 0.17 ms idle and 0.18 ms in motion. The combine pass took 0.19 ms with indirect lighting and 0.09 ms in the controls. The three moving shadow passes measured 6.21, 7.16 and 10.84 ms median in the second enabled run. This makes shadow reuse during movement a higher priority for this shot than further reducing the cost of the resolve.
+
+The separate 20-light CPU benchmark measured 1.93 μs per grid build with 0 B/op and 0 allocs/op. On the GPU the fifth light raised the center pixel's red channel from 75 to 231, then reducing its range restored 75. The indirect lighting test measured mean red and green at 129 each before occlusion, 111.38 after occlusion and 115.00 / 111.38 with the red wall's bounce. The temporal test counted 675 intermediate edge pixels versus zero with the pass disabled.
+
+#### Earlier HDR vertex interface comparison
+
+At 1280 × 720 on the Ryzen 9 7900X and RTX 4080 SUPER, each launch ran 360 idle and 120 path frames with validation enabled. The first row uses the new HDR lighting with the older PBR vertex interface. The next two replace the tangent-space light vectors and per-light shadow positions with four flat light IDs. Spot projections are evaluated only for shadowed spots. Every row recorded zero Go heap objects, allocated bytes and garbage collections in both intervals.
+
+| Vertex interface | Idle wall median / p95 ms | Idle GPU median ms | Path wall median / p95 ms | Path GPU median ms |
+| --- | ---: | ---: | ---: | ---: |
+| Original with HDR | 11.73 / 15.93 | 6.79 | 37.93 / 46.75 | 33.47 |
+| Compact, first run | 24.31 / 34.59 | 6.20 | 61.43 / 92.65 | 30.55 |
+| Compact, repeat | 11.75 / 14.74 | 5.50 | 36.62 / 44.30 | 32.56 |
+
+The two compact captures differed from the first HDR capture by less than 0.12 RGB RMSE on a 0–255 scale. The repeated run measured 6.21, 7.42 and 11.67 ms median GPU time in the three moving shadow passes. The wide wall-time spread limits conclusions about throughput. These measurements do not establish a speedup over other engines.
+
+### Phase 3 full-scene Vulkan results
 
 Three fresh launches on the Ryzen 9 7900X and RTX 4080 SUPER used Go 1.27.0, the debug/editor build above, Vulkan validation, 1280 × 720 and a warm texture cache. The camera runs on the host animation callback, leaving the gameplay updater unchanged. Wall measurements span host frames. GPU timestamps cover the recorded passes within each frame.
 
@@ -165,7 +300,7 @@ Index and view creation took 2.49 seconds. Retained index storage was 273,443,38
 
 The separate `junglegpu` check runs `scene_cells.comp` over 395,654 spatial leaves and 8,653,081 surface placements. Each invocation can reject or accept the whole leaf before testing individual boxes. The default run checked 1,038,369,720 membership decisions, 225,106,164 compacted IDs and 9,240 nonempty indexed indirect commands across 120 poses in 76 dispatches. The older six-dispatch mask test remains available with `-masks-only`. Both runs include offscreen device setup and readback, and neither rasterizes the forest.
 
-The `jungle-foliage` integration test uses all 90,675 authored transforms of `ShrubSorrel_07_Translucent`. It cooks the mesh with the foliage builder and draws it with the two-sided `pbr_masked` material using a 0.5 base-alpha cutoff. The source TIFF marks its fourth sample as unspecified, so the loader treats it as straight alpha only for an explicit Blender alpha link. The test compares two GPU indirect views against CPU direct rendering and checks for zero extra visibility dispatches after settling. The two views retained 1 and 383 placements respectively with zero interior errors. This material does not cast cutout shadows yet. The test excludes transmission and distant vegetation proxies.
+The `jungle-foliage` integration test uses all 90,675 authored transforms of `ShrubSorrel_07_Translucent`. It cooks the mesh with the foliage builder and draws it with the two-sided `pbr_masked` material using a 0.5 base-alpha cutoff. The source TIFF marks its fourth sample as unspecified, so the loader treats it as straight alpha only for an explicit Blender alpha link. The test compares two GPU indirect views against CPU direct rendering and checks for zero extra visibility dispatches after settling. The two views retained 1 and 383 placements respectively with zero interior errors. The masked depth passes use the foliage opacity texture and instance alpha for cutout shadows. The test excludes transmission and distant vegetation proxies.
 
 The foliage test selects the largest two-sided alpha-linked section by expanded triangle count. The static snapshot of `RiverForest_05_Animated_Translucent` has 803,190 placements. The cooker kept all 182,873 triangles in 201 root pages and 3,206 clusters. No shared source edges crossed cluster boundaries. The directed outline and total UV area matched the source. This validates geometric preservation only. Reducing the distant canopy will require a representation that preserves projected leaf coverage and a test of its alpha-tested shading.
 

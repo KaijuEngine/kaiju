@@ -14,6 +14,7 @@ import (
 	"sort"
 	"sync"
 
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
@@ -30,15 +31,29 @@ const (
 	RenderViewModeDefault = RenderViewModeNormal
 )
 
+// IndirectLighting controls screen-space diffuse lighting on HDR views.
+// Radius is in world units. Zero radius disables the pass.
+type IndirectLighting struct {
+	Radius, Strength, Bounce matrix.Float
+}
+
 type RenderViewOptions struct {
-	UIIsolation bool // Render only CSS instances owned by this offscreen view.
-	Name        string
-	Target      *RenderTarget
-	Camera      any
-	LayerMask   RenderLayerMask
-	Clear       bool
-	Sort        int
-	ViewMode    RenderViewMode
+	UIIsolation         bool // Render only CSS instances owned by this offscreen view.
+	Name                string
+	Target              *RenderTarget
+	Camera              any
+	LayerMask           RenderLayerMask
+	Clear               bool
+	Sort                int
+	ViewMode            RenderViewMode
+	Sky                 SkyEnvironment
+	IndirectLighting    IndirectLighting
+	ClusteredLighting   bool
+	TemporalAA          bool
+	temporalRevision    uint64
+	incrementalShadows  bool
+	shadowRing          bool
+	disableShadowScroll bool
 }
 
 type RenderView struct {
@@ -51,11 +66,12 @@ type RenderView struct {
 }
 
 type RenderViewFrame struct {
-	View      *RenderView
-	Options   RenderViewOptions
-	Order     uint64
-	Enabled   bool
-	Destroyed bool
+	shadowBoundsRevision uint64
+	View                 *RenderView
+	Options              RenderViewOptions
+	Order                uint64
+	Enabled              bool
+	Destroyed            bool
 }
 
 func newRenderView(options RenderViewOptions, order uint64) *RenderView {
@@ -74,11 +90,12 @@ func newRenderViewFrame(view *RenderView) RenderViewFrame {
 	view.mutex.RLock()
 	defer view.mutex.RUnlock()
 	return RenderViewFrame{
-		View:      view,
-		Options:   view.options,
-		Order:     view.order,
-		Enabled:   view.enabled,
-		Destroyed: view.destroyed,
+		shadowBoundsRevision: view.geometry.shadowBounds.revision,
+		View:                 view,
+		Options:              view.options,
+		Order:                view.order,
+		Enabled:              view.enabled,
+		Destroyed:            view.destroyed,
 	}
 }
 
@@ -104,6 +121,10 @@ func (v RenderViewFrame) IsEnabled() bool {
 	return v.Enabled && !v.IsDestroyed() && (v.Target() == nil || !v.Target().Destroyed())
 }
 func (v RenderViewFrame) Key() *RenderView { return v.View }
+
+func (v RenderViewFrame) hasSky() bool {
+	return v.Options.Sky.Exposure > 0 && v.ViewMode() == RenderViewModeNormal && !v.Options.UIIsolation
+}
 
 func (v *RenderView) Name() string {
 	v.mutex.RLock()
@@ -133,6 +154,43 @@ func (v *RenderView) SetCamera(camera any) {
 	v.mutex.Lock()
 	defer v.mutex.Unlock()
 	v.options.Camera = camera
+}
+
+// SetSkyEnvironment enables linear PBR shading and sky composition for this
+// view when Exposure is positive. A zero value restores legacy output.
+func (v *RenderView) SetSkyEnvironment(env SkyEnvironment) {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	v.options.Sky = env
+}
+
+func (v *RenderView) SetIndirectLighting(lighting IndirectLighting) {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	v.options.IndirectLighting = lighting
+}
+
+func (v *RenderView) SetClusteredLighting(enabled bool) {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	v.options.ClusteredLighting = enabled
+}
+
+// SetTemporalAA enables camera reprojection on the default perspective HDR view.
+func (v *RenderView) SetTemporalAA(enabled bool) {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	if v.options.TemporalAA != enabled {
+		v.options.TemporalAA = enabled
+		v.options.temporalRevision++
+	}
+}
+
+// ResetTemporalHistory discards accumulated color on a camera cut or scene change.
+func (v *RenderView) ResetTemporalHistory() {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	v.options.temporalRevision++
 }
 
 func (v *RenderView) LayerMask() RenderLayerMask {

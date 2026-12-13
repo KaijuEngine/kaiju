@@ -27,6 +27,12 @@ type jungleSceneReport struct {
 	SourceSHA256, GoVersion                                                                string
 	Width, Height, Warmup                                                                  int
 	Source                                                                                 jungle.Totals
+	Sky                                                                                    rendering.SkyEnvironment
+	IndirectLighting                                                                       rendering.IndirectLighting
+	ClusteredLighting, TemporalAA                                                          bool
+	ShadowMode                                                                             string
+	IdleShadows, PathShadows                                                               rendering.ShadowTotals
+	IdleShadowGPU, PathShadowGPU                                                           jungleShadowTimings
 	SurfacePlacements, StagedPlacements, VirtualSections, InstanceSections, MaskedSections int
 	OpeningInstances, OpeningSectionInstances                                              int
 	Idle, Path                                                                             jungle.Measurement
@@ -131,16 +137,44 @@ func testJungleScene(host *engine.Host) {
 	cam.SetProperties(c.VerticalFOV, c.Near, c.Far, float32(c.Width), float32(c.Height))
 	cam.SetShadowDistance(128)
 	light := rendering.NewLight(host.Window.GpuInstance.PrimaryDevice(), host.AssetDatabase(), host.MaterialCache(), rendering.LightTypeDirectional)
-	sun, err := s.SunDirection()
+	world, err := s.SkyLight()
 	if err != nil {
 		panic(err)
 	}
-	light.SetDirection(sun)
-	light.SetDiffuse(matrix.Vec3{1, .635, .247})
-	light.SetIntensity(7)
-	light.SetAmbient(matrix.Vec3{.32, .38, .48})
+	light.SetDirection(world.SunDirection)
+	if os.Getenv("KAIJU_JUNGLE_SKY") == "0" {
+		// Fixed-light control for the same camera, materials and geometry.
+		light.SetDiffuse(matrix.Vec3{1, .635, .247})
+		light.SetIntensity(7)
+		light.SetAmbient(matrix.Vec3{.32, .38, .48})
+		host.SetSwapChainClearColor(matrix.Color{.82, .9, 1, 1})
+	} else {
+		atmosphere := rendering.SkyAtmosphere{
+			Altitude: world.Altitude, AirDensity: world.AirDensity, AerosolDensity: world.AerosolDensity,
+			OzoneDensity: world.OzoneDensity, GroundAlbedo: world.GroundAlbedo,
+		}
+		r.Sky = atmosphere.Environment(world.SunDirection.Negative(), world.Strength, world.SunIntensity)
+		// Fixed camera exposure and leaf transmission for both benchmark intervals.
+		r.Sky.Exposure = 1.4
+		r.Sky.Transmission = .30
+		view, _ := host.RenderViews.Default()
+		view.SetSkyEnvironment(r.Sky)
+		if os.Getenv("KAIJU_JUNGLE_INDIRECT") != "0" {
+			r.IndirectLighting = rendering.IndirectLighting{Radius: 1.2, Strength: .9, Bounce: .4}
+			view.SetIndirectLighting(r.IndirectLighting)
+		}
+		r.ClusteredLighting = os.Getenv("KAIJU_JUNGLE_CLUSTERED") != "0"
+		// Static Hi-Z compares exact raster samples. Jitter would invalidate
+		// that experiment on every frame.
+		r.TemporalAA = os.Getenv("KAIJU_JUNGLE_TAA") != "0" && os.Getenv("KAIJU_JUNGLE_SHADOW_CHECK") != "1" &&
+			!(os.Getenv("KAIJU_HIZ") == "1" && os.Getenv("KAIJU_HIZ_STATIC") == "1")
+		view.SetClusteredLighting(r.ClusteredLighting)
+		view.SetTemporalAA(r.TemporalAA)
+		light.SetDiffuse(r.Sky.SunRadiance)
+		light.SetIntensity(1)
+		light.SetAmbient(matrix.Vec3Zero())
+	}
 	addJungleSun(host, light)
-	host.SetSwapChainClearColor(matrix.Color{.82, .9, 1, 1})
 	window := c.Window(192)
 	opening := c.Frustum(0)
 	fmt.Println("Jungle Ruins loading", r.Source.Instances, "placements at", r.Width, r.Height)
@@ -222,10 +256,10 @@ func testJungleScene(host *engine.Host) {
 		}
 	}
 	fmt.Printf("Jungle Ruins staged %d/%d surfaces, %d virtual sections, %d instance sections (%d masked) in %s\n", r.StagedPlacements, r.SurfacePlacements, r.VirtualSections, r.InstanceSections, r.MaskedSections, time.Since(start))
-	runJungleScene(host, c, jungleOutput(root), r)
+	runJungleScene(host, c, world.SunDirection, jungleOutput(root), r)
 }
 
-func runJungleScene(host *engine.Host, c jungle.Camera, output string, r *jungleSceneReport) {
+func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output string, r *jungleSceneReport) {
 	cam := host.PrimaryCamera().(*cameras.StandardCamera)
 	pose := func(i int) {
 		p := c.Path[i]
@@ -236,6 +270,18 @@ func runJungleScene(host *engine.Host, c jungle.Camera, output string, r *jungle
 	device.SetGPUTimingEnabled(true)
 	view, _ := host.RenderViews.Default()
 	view.SetStaticShadowCache(true)
+	r.ShadowMode = configureJungleShadows(view, os.Getenv("KAIJU_JUNGLE_SHADOWS"))
+	if os.Getenv("KAIJU_JUNGLE_SHADOW_CHECK") == "1" {
+		if r.ShadowMode != "incremental" && r.ShadowMode != "ring" {
+			panic("shadow verification requires incremental shadows")
+		}
+		checkJungleShadows(host, view, c.Path, sun, output, r.Warmup)
+		return
+	}
+	// The host and renderer can overlap. Synchronize only outside measurement
+	// windows to count every published frame without serializing the benchmark.
+	syncRender := func() { host.RunOnRenderThread(func(*rendering.GPUDevice) {}) }
+	var baseline rendering.ShadowTotals
 	const idle = 360
 	end := idle + len(c.Path)
 	cpu := make([]time.Duration, end)
@@ -243,6 +289,7 @@ func runJungleScene(host *engine.Host, c jungle.Camera, output string, r *jungle
 	var before, after runtime.MemStats
 	var last time.Time
 	profile := os.Getenv("KAIJU_JUNGLE_PROFILE") == "1"
+	profilePath := os.Getenv("KAIJU_JUNGLE_PROFILE") == "path"
 	frame := -r.Warmup
 	// Drive the camera on the host thread. Registering the benchmark as a
 	// gameplay job would turn a single idle updater into a parallel batch.
@@ -255,7 +302,7 @@ func runJungleScene(host *engine.Host, c jungle.Camera, output string, r *jungle
 				// scratch. Reclaim it here, before the timed steady state, so
 				// the background scavenger needn't pace that work over the shot.
 				debug.FreeOSMemory()
-				if profile {
+				if profile || profilePath {
 					runtime.MemProfileRate = 1
 				}
 			}
@@ -271,11 +318,31 @@ func runJungleScene(host *engine.Host, c jungle.Camera, output string, r *jungle
 			return
 		}
 		if frame == 0 {
+			syncRender()
+			baseline = view.ShadowTotals()
 			if profile {
 				writeJungleHeap(output, "scene-before")
 			}
 			runtime.ReadMemStats(&before)
 			last = time.Now()
+			return
+		}
+		if frame > end {
+			syncRender()
+			if view.GeometryStats().ShadowFeedbackFrame < r.PathGeometry.ShadowFrame {
+				if frame > end+32 {
+					panic("timed out waiting for shadow caster feedback")
+				}
+				return
+			}
+			// No shadow dispatches occur during the preceding settled idle
+			// interval. Include only the missing tail of the moving interval.
+			feedback := view.ShadowTotals().Since(baseline)
+			r.PathShadows.ShadowStripCandidates = feedback.ShadowStripCandidates
+			r.PathShadows.ShadowStripVisible = feedback.ShadowStripVisible
+			r.PathShadows.ShadowFullCandidates = feedback.ShadowFullCandidates
+			r.PathShadows.ShadowFullVisible = feedback.ShadowFullVisible
+			finishJungleScene(output, r)
 			return
 		}
 		now := time.Now()
@@ -289,8 +356,15 @@ func runJungleScene(host *engine.Host, c jungle.Camera, output string, r *jungle
 				os.Exit(0)
 			}
 			r.Idle = jungle.Summarize(cpu[:idle], before, after)
+			syncRender()
+			total := view.ShadowTotals()
+			r.IdleShadows = total.Since(baseline)
+			baseline = total
 			r.IdleGeometry = view.GeometryStats()
 			fmt.Println("Idle", r.Idle, r.IdleGeometry)
+			if profilePath {
+				writeJungleHeap(output, "scene-path-before")
+			}
 			runtime.ReadMemStats(&before)
 			last = time.Now()
 		}
@@ -302,39 +376,55 @@ func runJungleScene(host *engine.Host, c jungle.Camera, output string, r *jungle
 		}
 		runtime.ReadMemStats(&after)
 		r.Path = jungle.Summarize(cpu[idle:], before, after)
+		if profilePath {
+			writeJungleHeap(output, "scene-path-after")
+			os.Exit(0)
+		}
+		syncRender()
+		r.PathShadows = view.ShadowTotals().Since(baseline)
 		r.PathGeometry = view.GeometryStats()
 		trim := min(8, (len(c.Path)-1)/2)
-		r.IdleGPU = summarizeGPU(gpu[8 : idle-8])
-		r.PathGPU = summarizeGPU(gpu[idle+trim : end-trim])
-		data, err := json.MarshalIndent(r, "", "  ")
-		if err != nil {
-			panic(err)
-		}
-		if err = os.WriteFile(filepath.Join(output, "scene-report.json"), data, 0644); err != nil {
-			panic(err)
-		}
-		fmt.Println(string(data))
-		static := r.IdleGeometry.Static
-		if static.Visible+static.Occluded != r.OpeningSectionInstances {
-			panic(fmt.Sprintf("opening view drew %d and occluded %d section instances, expected %d", static.Visible, static.Occluded, r.OpeningSectionInstances))
-		}
-		if os.Getenv("KAIJU_HIZ") == "1" && os.Getenv("KAIJU_HIZ_STATIC") == "1" && (static.Occluded == 0 || r.PathGeometry.Static.Occluded != 0) {
-			panic("expected instance occlusion only with matching static camera history")
-		}
-		if r.IdleGeometry.CachedCascades != 3 || r.PathGeometry.CachedCascades != 0 || r.PathGeometry.Static.Dispatches == 0 {
-			panic("unexpected shadow or instance cache state")
-		}
-		for _, stats := range []rendering.GeometryStats{r.IdleGeometry, r.PathGeometry} {
-			if stats.Triangles == 0 || stats.IndirectPages == 0 || (stats.ShadowGPUPlacements == 0 && stats.CachedCascades == 0) || stats.Static.Visible == 0 || stats.Static.IndirectDraws == 0 || stats.Static.DirectDraws != 0 || r.MaskedSections == 0 {
-				panic("incomplete Jungle Ruins draw")
-			}
-		}
-		if r.IdleGPU.Supported && (r.IdleGPU.Samples == 0 || r.PathGPU.Samples == 0) {
-			panic("missing scene GPU timing")
-		}
-		if os.Getenv("KAIJU_JUNGLE_REQUIRE_ZERO") == "1" && r.Idle.TotalMallocs != 0 {
-			panic(fmt.Sprintf("idle frames allocated %d objects", r.Idle.TotalMallocs))
-		}
-		os.Exit(0)
+		stationary, moving := gpu[8:idle-8], gpu[idle+trim:end-trim]
+		r.IdleGPU = summarizeGPU(stationary)
+		r.PathGPU = summarizeGPU(moving)
+		r.IdleShadowGPU = summarizeShadowGPU(stationary)
+		r.PathShadowGPU = summarizeShadowGPU(moving)
 	})
+}
+
+func finishJungleScene(output string, r *jungleSceneReport) {
+	data, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		panic(err)
+	}
+	if err = os.WriteFile(filepath.Join(output, "scene-report.json"), data, 0644); err != nil {
+		panic(err)
+	}
+	fmt.Println(string(data))
+	static := r.IdleGeometry.Static
+	if static.Visible+static.Occluded != r.OpeningSectionInstances {
+		panic(fmt.Sprintf("opening view drew %d and occluded %d section instances, expected %d", static.Visible, static.Occluded, r.OpeningSectionInstances))
+	}
+	if os.Getenv("KAIJU_HIZ") == "1" && os.Getenv("KAIJU_HIZ_STATIC") == "1" && (static.Occluded == 0 || r.PathGeometry.Static.Occluded != 0) {
+		panic("expected instance occlusion only with matching static camera history")
+	}
+	validateJungleShadows(r)
+	if r.IdleGeometry.CachedCascades != 3 || r.PathGeometry.Static.Dispatches == 0 {
+		panic("unexpected shadow or instance cache state")
+	}
+	for _, stats := range []rendering.GeometryStats{r.IdleGeometry, r.PathGeometry} {
+		if stats.Triangles == 0 || stats.IndirectPages == 0 || (stats.ShadowGPUPlacements == 0 && stats.CachedCascades == 0) || stats.Static.Visible == 0 || stats.Static.IndirectDraws == 0 || stats.Static.DirectDraws != 0 || r.MaskedSections == 0 {
+			panic("incomplete Jungle Ruins draw")
+		}
+	}
+	if r.IdleGPU.Supported && (r.IdleGPU.Samples == 0 || r.PathGPU.Samples == 0) {
+		panic("missing scene GPU timing")
+	}
+	if r.TemporalAA && r.IdleGPU.Supported && (r.IdleGPU.PassMedianMS["temporal"] <= 0 || r.PathGPU.PassMedianMS["temporal"] <= 0) {
+		panic("missing temporal resolve")
+	}
+	if os.Getenv("KAIJU_JUNGLE_REQUIRE_ZERO") == "1" && r.Idle.TotalMallocs != 0 {
+		panic(fmt.Sprintf("idle frames allocated %d objects", r.Idle.TotalMallocs))
+	}
+	os.Exit(0)
 }

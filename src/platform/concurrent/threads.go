@@ -14,18 +14,18 @@ import (
 )
 
 type Threads struct {
-	queue    []func(int)
-	head     int
-	mutex    sync.Mutex
-	cond     *sync.Cond
-	shutdown bool
-	count    int
+	queue        []func(int)
+	head, queued int
+	mutex        sync.Mutex
+	cond         *sync.Cond
+	shutdown     bool
+	count        int
 }
 
 func (t *Threads) Initialize() {
 	defer tracing.NewRegion("Threads.Initialize").End()
 	t.queue = nil
-	t.head = 0
+	t.head, t.queued = 0, 0
 	t.shutdown = false
 	t.cond = sync.NewCond(&t.mutex)
 }
@@ -55,7 +55,7 @@ func (t *Threads) Stop() {
 		t.cond.Wait()
 	}
 	t.queue = nil
-	t.head = 0
+	t.head, t.queued = 0, 0
 	t.mutex.Unlock()
 }
 
@@ -65,21 +65,45 @@ func (t *Threads) AddWork(work []func(threadId int)) {
 		return
 	}
 	t.mutex.Lock()
-	// Reuse the queue between batches. Concurrent producers append behind
-	// any remaining jobs, preserving FIFO order without one allocation per job.
-	if t.head > 0 && len(t.queue)+len(work) > cap(t.queue) {
-		n := copy(t.queue, t.queue[t.head:])
-		clear(t.queue[n:])
-		t.queue = t.queue[:n]
+	t.push(work)
+	workers := t.count
+	t.mutex.Unlock()
+	if len(work) >= workers {
+		t.cond.Broadcast()
+	} else {
+		for range work {
+			t.cond.Signal()
+		}
+	}
+}
+
+// push copies the task references into a growable FIFO. Callers can reuse
+// their source slices immediately. Both push and pop require the queue lock.
+func (t *Threads) push(work []func(int)) {
+	if needed := t.queued + len(work); needed > len(t.queue) {
+		next := make([]func(int), max(needed, 2*len(t.queue)))
+		n := copy(next, t.queue[t.head:])
+		if n < t.queued {
+			copy(next[n:], t.queue[:t.queued-n])
+		}
+		t.queue = next
 		t.head = 0
 	}
-	t.queue = append(t.queue, work...)
-	t.mutex.Unlock()
-	if len(work) == 1 {
-		t.cond.Signal()
-	} else {
-		t.cond.Broadcast()
+	tail := (t.head + t.queued) % len(t.queue)
+	n := copy(t.queue[tail:], work)
+	copy(t.queue, work[n:])
+	t.queued += len(work)
+}
+
+func (t *Threads) pop() func(int) {
+	action := t.queue[t.head]
+	t.queue[t.head] = nil
+	t.head = (t.head + 1) % len(t.queue)
+	t.queued--
+	if t.queued == 0 {
+		t.head = 0
 	}
+	return action
 }
 
 func (t *Threads) work(id int) {
@@ -91,20 +115,14 @@ func (t *Threads) work(id int) {
 	}()
 	for {
 		t.mutex.Lock()
-		for !t.shutdown && len(t.queue) == 0 {
+		for !t.shutdown && t.queued == 0 {
 			t.cond.Wait()
 		}
 		if t.shutdown {
 			t.mutex.Unlock()
 			return
 		}
-		action := t.queue[t.head]
-		t.queue[t.head] = nil
-		t.head++
-		if t.head == len(t.queue) {
-			t.queue = t.queue[:0]
-			t.head = 0
-		}
+		action := t.pop()
 		t.mutex.Unlock()
 		if action != nil {
 			action(id)

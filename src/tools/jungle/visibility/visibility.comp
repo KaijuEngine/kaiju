@@ -1,0 +1,98 @@
+#version 450
+
+// Two variants of the same indexed geometry interface. Visibility only
+// fetches positions. Resolve reconstructs attributes once per covered sample.
+layout(local_size_x=8, local_size_y=8) in;
+layout(std430, set=0, binding=0) buffer Arena {
+    uint width, height, tiles, visibility, image;
+    uint data[];
+};
+const uint background = 0xffffffffu;
+
+struct Vertex {
+    ivec2 p; // 1/16 pixel units
+    float invW;
+    uint attr;
+};
+
+Vertex loadVertex(uint key, uint corner) {
+    uint instance = (key >> 20u) * 3u;
+    uint vertex = data[data[instance] + (key & 0xfffffu) * 3u + corner];
+    uint pos = data[instance + 1u] + vertex * 3u;
+    return Vertex(ivec2(data[pos], data[pos+1u]),
+                  uintBitsToFloat(data[pos+2u]), data[instance + 2u] + vertex * 5u);
+}
+
+int edge(ivec2 a, ivec2 b, ivec2 p) {
+    ivec2 ab = b - a, ap = p - a;
+    return ab.x * ap.y - ab.y * ap.x;
+}
+
+ivec3 weights(Vertex a, Vertex b, Vertex c, ivec2 p) {
+    return ivec3(edge(b.p,c.p,p), edge(c.p,a.p,p), edge(a.p,b.p,p));
+}
+
+bool excludeEdge(ivec2 direction) {
+    return direction.y > 0 || (direction.y == 0 && direction.x < 0);
+}
+
+#ifdef RESOLVE
+vec3 normalAt(Vertex v) {
+    return uintBitsToFloat(uvec3(data[v.attr], data[v.attr+1u], data[v.attr+2u]));
+}
+
+vec2 uvAt(Vertex v) {
+    return uintBitsToFloat(uvec2(data[v.attr+3u], data[v.attr+4u]));
+}
+#endif
+
+void main() {
+    uvec2 pixel = gl_GlobalInvocationID.xy;
+    if (pixel.x >= width || pixel.y >= height) return;
+    uint i = pixel.y * width + pixel.x;
+    ivec2 p = ivec2(pixel) * 16 + 8;
+#ifndef RESOLVE
+    uint tile = tiles + gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x;
+    uint winner = background;
+    float nearest = 0.0, nearestArea = 1.0;
+    for (uint j = data[tile]; j < data[tile+1u]; ++j) {
+        uint key = data[j];
+        Vertex a = loadVertex(key,0), b = loadVertex(key,1), c = loadVertex(key,2);
+        ivec3 w = weights(a,b,c,p);
+        int area = w.x + w.y + w.z;
+        if (area == 0 || any(lessThan(w * sign(area), ivec3(0)))) continue;
+        // Top-left fill rule in a Y-down viewport, for either winding.
+        if ((w.x == 0 && excludeEdge((c.p-b.p)*sign(area))) ||
+            (w.y == 0 && excludeEdge((a.p-c.p)*sign(area))) ||
+            (w.z == 0 && excludeEdge((b.p-a.p)*sign(area)))) continue;
+        // Reciprocal W is affine. Cross-multiply to keep the implementation-
+        // dependent rounding of GPU division out of close depth comparisons.
+        precise float z = abs(w.x*a.invW + w.y*b.invW + w.z*c.invW);
+        precise float lhs = z * nearestArea;
+        precise float rhs = nearest * abs(float(area));
+        if (lhs > rhs) {
+            nearest = z;
+            nearestArea = abs(float(area));
+            winner = key;
+        }
+    }
+    data[visibility + i*2u] = winner;
+    data[visibility + i*2u+1u] = floatBitsToUint(nearest/nearestArea);
+#else
+    uint key = data[visibility + i*2u];
+    if (key == background) {
+        data[image+i] = 0;
+        return;
+    }
+    Vertex a = loadVertex(key,0), b = loadVertex(key,1), c = loadVertex(key,2);
+    vec3 w = vec3(weights(a,b,c,p)) * vec3(a.invW, b.invW, c.invW);
+    w /= w.x + w.y + w.z;
+    vec3 n = w.x*normalAt(a) + w.y*normalAt(b) + w.z*normalAt(c);
+    vec2 uv = w.x*uvAt(a) + w.y*uvAt(b) + w.z*uvAt(c);
+    n *= inversesqrt(max(dot(n,n), 1e-10));
+    // Continuous diagnostic material exposes UV and split-normal mistakes.
+    vec3 albedo = vec3(clamp(uv, 0.0, 1.0), 1.0);
+    float light = 0.2 + 0.8 * max(dot(n, normalize(vec3(.7,1,.45))), 0.0);
+    data[image+i] = packUnorm4x8(vec4(albedo * light, 1.0));
+#endif
+}

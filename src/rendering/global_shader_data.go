@@ -32,15 +32,34 @@ type GlobalShaderData struct {
 	Time                  float32
 	ScreenSize            matrix.Vec2
 	CascadeCount          int32
-	_                     float32
+	ShadowOrigins         uint32
 	CascadePlaneDistances [4]float32
 	VertLights            [MaxLocalLights]GPULight
 	LightInfos            [MaxLocalLights]GPULightInfo
+	// Keep this tail in std140 order with kaiju.glsl. Older shaders read
+	// just the prefix, including the existing directional shadow uniforms.
+	SceneSky         matrix.Vec4
+	SceneHorizon     matrix.Vec4
+	SceneGround      matrix.Vec4
+	SceneSun         matrix.Vec4
+	SceneSunRadiance matrix.Vec4
+	SceneIndirect    matrix.Vec4
+	ClusteredLights
+}
+
+func (ubo *GlobalShaderData) setSky(env SkyEnvironment) {
+	ubo.SceneSky = env.Zenith.AsVec4WithW(1)
+	ubo.SceneHorizon = env.Horizon.AsVec4WithW(env.Exposure)
+	ubo.SceneGround = env.Ground.AsVec4WithW(min(1, max(0, env.Transmission)))
+	ubo.SceneSun = env.SunDirection.AsVec4WithW(max(0, env.AerialDensity))
+	ubo.SceneSunRadiance = env.SunRadiance.AsVec4WithW(0)
 }
 
 // Snapshots can move between slots, be reused at a new pose or belong to
 // different cameras. Cache the actual inputs to Light.recalculate per view.
 type cascadeCameraKey struct {
+	paged       bool
+	gridLight   int32
 	view        matrix.Mat4
 	near, far   float32
 	ortho       bool
@@ -53,12 +72,17 @@ type cascadeCameraKey struct {
 // all view UBOs before recording draws must not overwrite another view's
 // light matrices or mutate the caller's retained frame snapshot.
 type viewLights struct {
-	camera cascadeCameraKey
-	values [MaxLocalLights]Light
-	count  int
+	camera     cascadeCameraKey
+	shadowGrid shadowGrid
+	values     [MaxLocalLights]Light
+	count      int
 }
 
 func (v *viewLights) capture(camera cameras.Camera, src LightsForRender) LightsForRender {
+	return v.captureGrid(camera, src, false)
+}
+
+func (v *viewLights) captureGrid(camera cameras.Camera, src LightsForRender, paged bool) LightsForRender {
 	limit := min(len(src.Lights), len(v.values))
 	if limit < v.count {
 		clear(v.values[limit:v.count])
@@ -82,6 +106,13 @@ func (v *viewLights) capture(camera cameras.Camera, src LightsForRender) LightsF
 			key.ortho = camera.IsOrthographic()
 			key.splits = camera.CSMCascadeDistances()
 			key.count = copy(key.projections[:], camera.LightFrustumCSMProjections())
+			if paged && key.count > 0 && key.splits[0] > 0 {
+				key.gridLight = src.directionalShadowLightIndex()
+				key.paged = key.gridLight >= 0
+			}
+			if key.paged {
+				v.shadowGrid.move(camera.Position(), key.splits[0], !v.camera.paged)
+			}
 			haveCamera = true
 		}
 		if out.IsValid() && out.lightType == LightTypeDirectional && out.direction == in.direction &&
@@ -94,7 +125,11 @@ func (v *viewLights) capture(camera cameras.Camera, src LightsForRender) LightsF
 		}
 		*out = *in
 		out.reset = true
-		out.recalculate(camera)
+		if key.paged && int32(i) == key.gridLight {
+			out.recalculateGrid(camera, &v.shadowGrid)
+		} else {
+			out.recalculate(camera)
+		}
 	}
 	v.camera, v.count = key, limit
 	return LightsForRender{Lights: v.values[:limit], HasChanges: src.HasChanges}

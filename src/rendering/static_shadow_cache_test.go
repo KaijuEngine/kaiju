@@ -32,6 +32,40 @@ func TestStaticShadowCacheWaitsForFeedbackAndTracksLastWriter(t *testing.T) {
 	}
 }
 
+func TestShadowDescriptorsFollowViewLayers(t *testing.T) {
+	g := &GPUDevice{}
+	lights := LightsForRender{Lights: []Light{{lightType: LightTypeDirectional, castsShadows: true, device: g}}}
+	pass := &RenderPass{textures: make([]Texture, 1)}
+	pass.construction.Name = "light_offscreen"
+	pass.Buffer.Handle = unsafe.Pointer(new(byte))
+	pass.textures[0].Image.Handle = unsafe.Pointer(new(byte))
+	d := NewDrawings()
+	d.renderPassGroups = []RenderPassGroup{{renderPass: pass, layers: RenderLayerWorld}}
+	d.compilePasses()
+
+	// Seed an existing cache hit so the world view needs no GPU submission.
+	world := newRenderView(RenderViewOptions{LayerMask: RenderLayerWorld}, 0)
+	world.SetStaticShadowCache(true)
+	view := newRenderViewFrame(world)
+	g.passes.shadows[0] = pass.textures[0].TextureId
+	key, ok := g.staticShadowKey(view, &d.renderPassGroups[0], lights, 0, 0, &shadowChanges{})
+	if !ok {
+		t.Fatal("failed to prepare cached cascade")
+	}
+	g.geometry.frame = maxFramesInFlight + 1
+	g.passes.shadowCache[0] = staticShadowEntry{key: key, frame: g.geometry.frame - 1, stable: maxFramesInFlight}
+	d.Render(g, lights, []RenderViewFrame{view})
+	if !g.passes.shadows[0].IsValid() || g.passes.geometry.CachedCascades != 1 {
+		t.Fatal("cache hit lost the world shadow descriptor")
+	}
+	// A receiver on another layer must fall back to unshadowed lighting.
+	other := newRenderView(RenderViewOptions{LayerMask: RenderLayerEditor}, 1)
+	d.Render(g, lights, []RenderViewFrame{newRenderViewFrame(other)})
+	if g.passes.shadows[0].IsValid() {
+		t.Fatal("view without a matching caster pass inherited world shadow depth")
+	}
+}
+
 func TestStaticShadowCacheInputsAndAllocations(t *testing.T) {
 	g := &GPUDevice{}
 	v := newRenderView(RenderViewOptions{}, 0)
@@ -53,7 +87,7 @@ func TestStaticShadowCacheInputsAndAllocations(t *testing.T) {
 	group.MaterialInstance = mat
 	group.AddInstance(s)
 	group.CaptureDataForView(lights, view)
-	key := func() (staticShadowKey, bool) { return g.staticShadowKey(view, &pass, lights, 0, 0) }
+	key := func() (staticShadowKey, bool) { return g.staticShadowKey(view, &pass, lights, 0, 0, &shadowChanges{}) }
 	if _, ok := key(); ok {
 		t.Fatal("static caching must be opt-in")
 	}
@@ -97,6 +131,33 @@ func TestStaticShadowCacheInputsAndAllocations(t *testing.T) {
 	if _, ok := key(); ok {
 		t.Fatal("cached shadow while pages were changing")
 	}
+	g.passes.shadowEyeOverride = true
+	paged, ok := key()
+	if !ok || !paged.paged || paged.refining {
+		t.Fatal("an unrelated camera upload invalidated the light grid")
+	}
+	geo := &group.viewStates[v].geometry
+	geo.shadowPending = true
+	if k, ok := key(); !ok || !k.refining {
+		t.Fatal("synchronous shadow page request missed")
+	}
+	geo.shadowPending = false
+	geo.indirect = []geometryIndirect{{}}
+	geo.gpuStats.PendingPages = 1
+	if k, ok := key(); !ok || k.refining {
+		t.Fatal("CPU ranges packed as indirect draws inherited stale GPU page requests")
+	}
+	geo.indirectPages = 1
+	if k, ok := key(); !ok || !k.refining {
+		t.Fatal("fenced shadow page request missed")
+	}
+	geo.gpuStats.PendingPages = 0
+	v.geometry.projection.eye[1]++
+	if k, ok := key(); !ok || k != paged {
+		t.Fatal("shadow LOD did not retain its own camera anchor")
+	}
+	geo.indirect = nil
+	g.passes.shadowEyeOverride = false
 	g.geometry.uploaded = 0
 	v.SetGeometryView(GeometryOriginal)
 	if _, ok := key(); ok {
@@ -105,7 +166,8 @@ func TestStaticShadowCacheInputsAndAllocations(t *testing.T) {
 	v.SetGeometryView(GeometryShaded)
 	s.Destroy()
 	group.CaptureDataForView(lights, view)
-	if _, ok := key(); ok {
-		t.Fatal("empty group retained stale shadow")
+	geo.shadowPending = true
+	if k, ok := key(); !ok || k.refining || k.instances == original.instances {
+		t.Fatal("empty group must invalidate old depth and allow the empty result to be cached")
 	}
 }

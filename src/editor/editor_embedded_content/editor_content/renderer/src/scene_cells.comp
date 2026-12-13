@@ -25,17 +25,50 @@ float distanceToPlane(vec3 p, vec3 n, float offset) {
     return d;
 }
 
-uint classify(uint cell, uint camera, uint start, uint stepSize) {
-    vec3 lo = read3(cell+2), hi = read3(cell+5);
+const uint outside = 64u; // distinct from the six partial-plane bits
+
+uint cellPlanes(vec3 lo, vec3 hi, uint camera, uint sides) {
     uint partial = 0;
     for (uint i = 0; i < 6; ++i) {
         uint at = camera + i*4;
         vec3 normal = read3(at);
-        float offset = uintBitsToFloat(data[at+3]);
+        float offset = uintBitsToFloat(data[sides != 0 && i < 4 ? sides+i : at+3]);
         bvec3 positive = greaterThan(normal, vec3(0.0));
-        if (distanceToPlane(mix(lo, hi, positive), normal, offset) < 0.0) return 0;
+        if (distanceToPlane(mix(lo, hi, positive), normal, offset) < 0.0) return outside;
         if (distanceToPlane(mix(hi, lo, positive), normal, offset) < 0.0) partial |= 1u << i;
     }
+    return partial;
+}
+
+bool intersects(vec3 low, vec3 high, uint camera, uint sides, uint bits) {
+    if (bits == outside) return false;
+    for (; bits != 0; bits &= bits-1) {
+        uint i = uint(findLSB(bits));
+        uint at = camera + 4*i;
+        vec3 normal = read3(at);
+        vec3 p = mix(low, high, greaterThan(normal, vec3(0.0)));
+        float offset = uintBitsToFloat(data[sides != 0 && i < 4 ? sides+i : at+3]);
+        if (distanceToPlane(p, normal, offset) < 0.0) return false;
+    }
+    return true;
+}
+
+uint classify(uint cell, uint camera, uint start, uint stepSize) {
+    vec3 lo = read3(cell+2), hi = read3(cell+5);
+    uint partial = cellPlanes(lo, hi, camera, 0);
+    uint other = outside, sides = 0;
+    // Static records reserve the leading model words of the shared template.
+    // A diagonal shadow scroll supplies four alternate side-plane offsets
+    // here. The two strips share depth, LOD and one compacted draw stream.
+    if (data[9]-data[10] >= 16 && gl_NumWorkGroups.y == 1 && data[4] == 1) {
+        uint at = data[1]-data[9];
+        if (data[at] != 0) {
+            sides = at+1;
+            other = cellPlanes(lo, hi, camera, sides);
+        }
+    }
+    if (partial == outside && other == outside) return 0;
+    if (other == 0) partial = 0;
     uint count = data[cell+1];
     uint mask = 0xffffffffu >> (32u-count);
     vec3 detail = read3(camera+27);
@@ -59,17 +92,13 @@ uint classify(uint cell, uint camera, uint start, uint stepSize) {
                 continue;
             }
         }
-        for (uint bits = partial; bits != 0; bits &= bits-1) {
-            uint at = camera + 4*findLSB(bits);
-            vec3 normal = read3(at);
-            vec3 p = mix(low, high, greaterThan(normal, vec3(0.0)));
-            if (distanceToPlane(p, normal, uintBitsToFloat(data[at+3])) < 0.0) {
-                mask &= ~(1u << j);
-                break;
-            }
+        if (!intersects(low, high, camera, 0, partial) &&
+            !intersects(low, high, camera, sides, other)) {
+            mask &= ~(1u << j);
+            continue;
         }
 #ifdef KAIJU_STATIC_HIZ
-        if (useDepth && (mask & (1u << j)) != 0) {
+        if (useDepth) {
             vec3 e = (high-low)*0.5;
             float r = max(max(e.x,e.y),e.z);
             if (depthOccluded((high+low)*0.5, r, history.clipFromWorld, history.size)) {

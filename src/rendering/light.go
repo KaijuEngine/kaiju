@@ -55,22 +55,23 @@ type GPULight struct {
 }
 
 type GPULightInfo struct {
-	Position    matrix.Vec3
-	Intensity   float32
-	Direction   matrix.Vec3
-	Cutoff      float32
-	Ambient     matrix.Vec3
-	OuterCutoff float32
-	Diffuse     matrix.Vec3
-	Constant    float32
-	Specular    matrix.Vec3
-	Linear      float32
-	Quadratic   float32
-	NearPlane   float32
-	FarPlane    float32
-	Type        int32
-	ShadowIndex int32
-	_           [3]int32
+	Position     matrix.Vec3
+	Intensity    float32
+	Direction    matrix.Vec3
+	Cutoff       float32
+	Ambient      matrix.Vec3
+	OuterCutoff  float32
+	Diffuse      matrix.Vec3
+	Constant     float32
+	Specular     matrix.Vec3
+	Linear       float32
+	Quadratic    float32
+	NearPlane    float32
+	FarPlane     float32
+	Type         int32
+	ShadowIndex  int32
+	ClusterRange float32
+	_            [2]int32
 }
 
 type LightsForRender struct {
@@ -92,6 +93,7 @@ type Light struct {
 	constant         float32
 	linear           float32
 	quadratic        float32
+	clusterRange     float32
 	cutoff           float32
 	outerCutoff      float32
 	lightType        LightType
@@ -212,12 +214,14 @@ func NewLight(device *GPUDevice, _ assets.Database, _ *MaterialCache, lightType 
 		// Make FOV exactly large enough for each face of cubemap
 		light.camera.SetFOV(90)
 		light.camera.SetFarPlane(50.0)
+		light.clusterRange = 50
 	case LightTypeSpot:
 		light.camera = cameras.NewStandardCamera(lightDepthMapWidth, lightDepthMapHeight,
 			lightDepthMapWidth, lightDepthMapHeight, v30)
 		light.camera.SetFOV(90)
 		light.camera.SetNearPlane(0.01)
 		light.camera.SetFarPlane(10.0)
+		light.clusterRange = 10
 	}
 	return light
 }
@@ -250,9 +254,20 @@ func (t *LightShadowShaderData) SelectLights(lights LightsForRender) {
 	}
 }
 
-func lightTransformDrawingToDepth(drawing *Drawing, cascades uint8) Drawing {
+func lightTransformDrawingToDepth(drawing *Drawing, cascade uint8, shared DrawInstance) Drawing {
 	copy := *drawing
-	copy.Material = lightDepthMaterial[cascades].Value()
+	copy.Material = lightDepthMaterial[cascade].Value()
+	masked := lightMaskedDepthMaterial[cascade].Value()
+	cutout := masked != nil && drawing.Material.shaderInfo.Name == "pbr_masked" && len(drawing.Material.Textures) > 0
+	if cutout {
+		copy.Material = masked.CreateInstance(drawing.Material.Textures[:1])
+	}
+	// Older asset packs may have only some of the cutout passes. Never
+	// share a masked instance buffer layout with an opaque depth shader.
+	if _, isMasked := shared.(*maskedShadowShaderData); shared != nil && isMasked == cutout {
+		copy.ShaderData = shared
+		return copy
+	}
 	base := NewShaderDataBase()
 	var modelSource *matrix.Mat4
 	if drawing.Transform == nil {
@@ -261,9 +276,7 @@ func lightTransformDrawingToDepth(drawing *Drawing, cascades uint8) Drawing {
 	} else {
 		base.SetModel(drawing.ShaderData.Base().InitModel)
 	}
-	masked := lightMaskedDepthMaterial[cascades].Value()
-	if masked != nil && drawing.Material.shaderInfo.Name == "pbr_masked" && len(drawing.Material.Textures) > 0 {
-		copy.Material = masked.CreateInstance(drawing.Material.Textures[:1])
+	if cutout {
 		source, _ := drawing.ShaderData.(interface{ ShadowOpacity() float32 })
 		copy.ShaderData = &maskedShadowShaderData{ShaderDataBase: base, LightIndex: -1, Opacity: 1, modelSource: modelSource, source: source}
 	} else {
@@ -274,6 +287,10 @@ func lightTransformDrawingToDepth(drawing *Drawing, cascades uint8) Drawing {
 }
 
 func (l *Light) recalculate(camera cameras.Camera) {
+	l.recalculateGrid(camera, nil)
+}
+
+func (l *Light) recalculateGrid(camera cameras.Camera, grid *shadowGrid) {
 	if !l.reset && !camera.IsDirty() {
 		return
 	}
@@ -310,6 +327,11 @@ func (l *Light) recalculate(camera cameras.Camera) {
 			proj := csmProjections[i]
 			extent := matrix.Vec3{scale / proj[0], scale / proj[5], (far - near) * 0.5}
 			center := matrix.Mat4MultiplyVec4(cameraToLight, matrix.Vec4{0, 0, -(near + far) * 0.5, 1})
+			if grid != nil {
+				l.lightSpaceMatrix[i] = grid.cascade(i, rotation, center, extent.Length())
+				near = far
+				continue
+			}
 			// Leave a texel border for filtering and snap in the fixed light
 			// basis so sub-texel camera movement cannot slide the depth grid.
 			texel := 2 * extent.Length() / (lightDepthMapWidth - 4)
@@ -358,21 +380,22 @@ func (l *Light) transformToGPULight() GPULight {
 
 func (l *Light) transformToGPULightInfo() GPULightInfo {
 	return GPULightInfo{
-		Position:    l.position,
-		Intensity:   l.intensity,
-		Cutoff:      l.cutoff,
-		Direction:   l.direction,
-		OuterCutoff: l.outerCutoff,
-		Ambient:     l.ambient,
-		Constant:    l.constant,
-		Diffuse:     l.diffuse,
-		Linear:      l.linear,
-		Specular:    l.specular,
-		Quadratic:   l.quadratic,
-		NearPlane:   float32(l.camera.NearPlane()),
-		FarPlane:    float32(l.camera.FarPlane()),
-		Type:        int32(l.lightType),
-		ShadowIndex: -1,
+		Position:     l.position,
+		Intensity:    l.intensity,
+		Cutoff:       l.cutoff,
+		Direction:    l.direction,
+		OuterCutoff:  l.outerCutoff,
+		Ambient:      l.ambient,
+		Constant:     l.constant,
+		Diffuse:      l.diffuse,
+		Linear:       l.linear,
+		Specular:     l.specular,
+		Quadratic:    l.quadratic,
+		NearPlane:    float32(l.camera.NearPlane()),
+		FarPlane:     float32(l.camera.FarPlane()),
+		Type:         int32(l.lightType),
+		ShadowIndex:  -1,
+		ClusterRange: l.clusterRange,
 	}
 }
 
@@ -434,6 +457,17 @@ func (l *Light) SetQuadratic(quadratic float32) {
 		return
 	}
 	l.quadratic = quadratic
+	l.setDirty()
+}
+
+// SetClusterRange sets the influence radius in world units for clustered
+// point and spot lights. Their last 10% fades to zero. A nonpositive range
+// makes the light unbounded. The shadow projection is independent.
+func (l *Light) SetClusterRange(radius float32) {
+	if l.clusterRange == radius {
+		return
+	}
+	l.clusterRange = radius
 	l.setDirty()
 }
 

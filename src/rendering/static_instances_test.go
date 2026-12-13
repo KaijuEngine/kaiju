@@ -1,12 +1,15 @@
 package rendering
 
 import (
+	"math"
+	"os"
 	"slices"
 	"testing"
 	"unsafe"
 
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/offscreen"
 	"kaijuengine.com/rendering/scene_visibility"
 )
 
@@ -45,12 +48,12 @@ func TestStaticStreamReuseAndDrawIsolation(t *testing.T) {
 	for b := range batches {
 		b.SetSharedTail(4)
 		frame := staticInstanceFrame{batch: b}
-		key := staticInstanceKey{frustum: f, indexCount: 2, direct: true}
+		key := staticInstanceKey{casterFrusta: casterFrusta{frustum: f}, indexCount: 2, direct: true}
 		tail := []uint32{42, 43}
 		if !frame.update(key, tail) || frame.update(key, tail) {
 			t.Fatal("incorrect first slot reuse")
 		}
-		allocs := testing.AllocsPerRun(100, func() { frame.compactCPU(src, v.Cull(f), 0, 20) })
+		allocs := testing.AllocsPerRun(100, func() { frame.compactCPU(src, v.Cull(f), scene_visibility.Result{}, 0, 20) })
 		if allocs != 0 {
 			t.Fatalf("CPU fallback allocated %g", allocs)
 		}
@@ -100,6 +103,93 @@ func TestStaticStreamReuseAndDrawIsolation(t *testing.T) {
 			frame.update(key, tail)
 		}); n != 0 {
 			t.Fatalf("static depth transitions allocated %g", n)
+		}
+	}
+}
+
+func TestStaticShadowDiagonalUnion(t *testing.T) {
+	// Tiny casters centered on each page plus one spanning both strips.
+	// The last box covers the same area but fails the shared depth test.
+	const side = lightDepthMapWidth / shadowPageSize
+	const count = side*side + 2
+	idx, err := scene_visibility.BuildFrom(count, func(i int) scene_visibility.Placement {
+		if i >= side*side {
+			return scene_visibility.Placement{Center: matrix.Vec3{0, 0, matrix.Float(i-side*side) * 4}, Extent: matrix.Vec3{1, 1, .1}}
+		}
+		return scene_visibility.Placement{Center: matrix.Vec3{matrix.Float(2*(i%side)+1)/side - 1, matrix.Float(2*(i/side)+1)/side - 1, .5}}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const stride = 20
+	batches, err := idx.DrawBatches([]geometry.Frustum{{}}, func(uint32) scene_visibility.DrawGeometry {
+		return scene_visibility.DrawGeometry{IndexCount: 3}
+	}, stride)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shader []byte
+	if os.Getenv("KAIJU_TEST_VULKAN") == "1" {
+		shader, err = os.ReadFile("../editor/editor_embedded_content/editor_content/renderer/spv/scene_cells.comp.spv")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := StaticInstances{models: make([]matrix.Mat4, count), index: idx}
+	a, z := idx.NewView(), idx.NewView()
+	for b := range batches {
+		b.PackSourceTail(stride - 16)
+		for i, id := range b.PlacementIDs() {
+			src.models[id][0] = matrix.Float(id + 1)
+			b.Records()[16*i] = floatWord(src.models[id][0])
+		}
+		f := staticInstanceFrame{batch: b}
+		key := staticInstanceKey{indexCount: 3}
+		tail := []uint32{42}
+		base := staticShadowKey{matrix: matrix.Mat4Identity()}
+		for _, delta := range [][2]int{{1, 2}, {1, -2}, {1, 0}, {-1, 2}, {-1, -2}} {
+			next := base
+			next.matrix[12], next.matrix[13] = matrix.Float(delta[0])*2/side, matrix.Float(delta[1])*2/side
+			update := shadowStrip(base, next)
+			key.shadowFrusta(base.matrix, update)
+			if !f.update(key, tail) || f.update(key, tail) {
+				t.Fatalf("incorrect strip cache reuse for %v", delta)
+			}
+			if shader != nil {
+				if err := offscreen.Run(shader, b.Words, b.GroupsX, b.GroupsY); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if n := testing.AllocsPerRun(50, func() {
+					var other scene_visibility.Result
+					if key.twoStrips {
+						other = z.Cull(key.otherFrustum())
+					}
+					f.compactCPU(&src, a.Cull(key.frustum), other, 0, stride)
+				}); n != 0 {
+					t.Fatalf("strip union allocated %g", n)
+				}
+			}
+			n := int(b.Words[b.CommandOffset(0)+1])
+			if n != update.pages()+1 {
+				t.Fatalf("scroll %v selected %d casters, want %d", delta, n, update.pages()+1)
+			}
+			var seen [count]bool
+			dst := b.Words[b.InstanceOffset(0):]
+			for i := range n {
+				id := int(math.Float32frombits(dst[stride*i])) - 1
+				if id < 0 || id >= count || seen[id] || dst[stride*i+16] != 42 {
+					t.Fatalf("scroll %v duplicated or corrupted caster %d", delta, id)
+				}
+				seen[id] = true
+			}
+			for id, got := range seen {
+				x, y := id%side, id/side
+				want := id == side*side || (id < side*side && (x < delta[0] || x >= side+delta[0] || y < delta[1] || y >= side+delta[1]))
+				if got != want {
+					t.Fatalf("scroll %v caster %d visibility %t, want %t", delta, id, got, want)
+				}
+			}
 		}
 	}
 }
