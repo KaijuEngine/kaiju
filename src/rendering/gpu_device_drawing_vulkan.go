@@ -679,6 +679,9 @@ func (g *GPUDevice) combineTargets(entry *combinedTargetDrawEntry, view RenderVi
 			g.TransitionImageLayout(&mi.Textures[j].TextureId, gpu_types.ImageLayoutShaderReadOnlyOptimal,
 				gpu_types.ImageAspectColorBit, gpu_types.AccessShaderReadBit, cmd)
 		}
+		if view.Target() == nil && len(mi.Textures) >= 2 {
+			g.temporal.record(g, cmd.buffer, mi.Textures[0], mi.Textures[1])
+		}
 	}
 	// View overrides apply to the scene, never the full-screen composite quad.
 	view.Options.ViewMode = RenderViewModeNormal

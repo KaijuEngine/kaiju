@@ -14,6 +14,7 @@ import (
 	"sort"
 	"sync"
 
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
@@ -30,16 +31,26 @@ const (
 	RenderViewModeDefault = RenderViewModeNormal
 )
 
+// IndirectLighting controls screen-space diffuse lighting on HDR views.
+// Radius is in world units. Zero radius disables the pass.
+type IndirectLighting struct {
+	Radius, Strength, Bounce matrix.Float
+}
+
 type RenderViewOptions struct {
-	UIIsolation bool // Render only CSS instances owned by this offscreen view.
-	Name        string
-	Target      *RenderTarget
-	Camera      any
-	LayerMask   RenderLayerMask
-	Clear       bool
-	Sort        int
-	ViewMode    RenderViewMode
-	Sky         SkyEnvironment
+	UIIsolation       bool // Render only CSS instances owned by this offscreen view.
+	Name              string
+	Target            *RenderTarget
+	Camera            any
+	LayerMask         RenderLayerMask
+	Clear             bool
+	Sort              int
+	ViewMode          RenderViewMode
+	Sky               SkyEnvironment
+	IndirectLighting  IndirectLighting
+	ClusteredLighting bool
+	TemporalAA        bool
+	temporalRevision  uint64
 }
 
 type RenderView struct {
@@ -146,6 +157,35 @@ func (v *RenderView) SetSkyEnvironment(env SkyEnvironment) {
 	v.mutex.Lock()
 	defer v.mutex.Unlock()
 	v.options.Sky = env
+}
+
+func (v *RenderView) SetIndirectLighting(lighting IndirectLighting) {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	v.options.IndirectLighting = lighting
+}
+
+func (v *RenderView) SetClusteredLighting(enabled bool) {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	v.options.ClusteredLighting = enabled
+}
+
+// SetTemporalAA enables camera reprojection on the default perspective HDR view.
+func (v *RenderView) SetTemporalAA(enabled bool) {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	if v.options.TemporalAA != enabled {
+		v.options.TemporalAA = enabled
+		v.options.temporalRevision++
+	}
+}
+
+// ResetTemporalHistory discards accumulated color on a camera cut or scene change.
+func (v *RenderView) ResetTemporalHistory() {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	v.options.temporalRevision++
 }
 
 func (v *RenderView) LayerMask() RenderLayerMask {

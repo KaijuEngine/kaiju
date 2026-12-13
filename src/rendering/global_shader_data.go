@@ -43,6 +43,8 @@ type GlobalShaderData struct {
 	SceneGround      matrix.Vec4
 	SceneSun         matrix.Vec4
 	SceneSunRadiance matrix.Vec4
+	SceneIndirect    matrix.Vec4
+	ClusteredLights
 }
 
 func (ubo *GlobalShaderData) setSky(env SkyEnvironment) {

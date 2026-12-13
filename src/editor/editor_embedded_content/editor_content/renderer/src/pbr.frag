@@ -16,6 +16,7 @@
 
 #include "kaiju.glsl"
 #include "pbr_lighting.glsl"
+#include "scene_indirect.glsl"
 
 layout(location = 8) in flat ivec4 fragLightIds;
 
@@ -80,13 +81,12 @@ void main() {
 	vec3 Lo = vec3(0.0);
 	vec3 ambient = pbrEnvironment(albedo, N, V, metallic, roughness, occlusion, transmission);
 
-	for (int i = 0; i < 4; ++i) {
-		int lightIdx = fragLightIds[i];
-		if (lightIdx < 0 || lightIdx >= MAX_LIGHTS) continue;
-		pbrAccumulateLight(lightIdx, albedo, N, V,
-			metallic, roughness, occlusion, transmission, Lo, ambient);
-	}
+	pbrAccumulateLights(fragLightIds, albedo, N, V,
+		metallic, roughness, occlusion, transmission, Lo, ambient);
 
 	vec3 color = pbrFinalColor(ambient, Lo, emission);
+#ifndef OIT
+	outNormal.w = indirectMaterial(ambient, color, albedo * ((1.0 - metallic) * occlusion));
+#endif
 	processFinalColor(vec4(color, alpha));
 }

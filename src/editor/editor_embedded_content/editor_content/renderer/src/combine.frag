@@ -2,6 +2,7 @@
 
 #define FRAGMENT_SHADER
 #include "kaiju.glsl"
+#include "scene_indirect.glsl"
 
 layout(location = 0) in vec4 fragColor;
 layout(location = 1) in vec2 fragTexCoords;
@@ -44,6 +45,64 @@ float cameraDepth(vec4 pos) {
 	return abs((view * vec4(pos.xyz, 1.0)).z);
 }
 
+// Resolve the current frame in linear HDR after temporal filtering, before fog or
+// display transforms. Only opaque surfaces with a lit material participate.
+vec3 indirectLighting(vec3 radiance, vec4 position, ivec2 texel, ivec2 gBufferMax) {
+	if (!indirectEnabled() || !isOccupied(gBufferFlags(position))) return radiance;
+	vec4 normal = texelFetch(textures[2], texel, 0);
+	vec2 response = indirectResponse(normal.w);
+	float bounceGain = response.y * max(sceneIndirect.z, 0.0);
+	if (response.x * sceneIndirect.y <= 0.0 && bounceGain <= 0.0) return radiance;
+
+	float radius = sceneIndirect.x;
+	float depth = mix(max(cameraDepth(position), 1e-4), 1.0, cameraPosition.w);
+	float pixels = radius * abs(projection[1][1]) * float(gBufferMax.y + 1) * 0.5 / depth;
+	if (pixels <= 1.0) return radiance;
+	float invRadius2 = 1.0 / (radius * radius);
+	// Six fixed azimuths keep static views stable. Concentrate taps near the
+	// contact and cap the footprint for surfaces very close to the camera.
+	float reach = min(pixels, 48.0);
+	vec3 steps = max(vec3(1.0, 2.0, 3.0), reach * vec3(0.06, 0.30, 0.78));
+	vec2 axis = vec2(0.965926, 0.258819);
+	const mat2 turn = mat2(0.5, 0.866025, -0.866025, 0.5);
+	float blocked = 0.0;
+	vec3 bounce = vec3(0.0);
+	for (int i = 0; i < 6; ++i, axis = turn * axis) {
+		float horizon = 0.0;
+		for (int j = 0; j < 3; ++j) {
+			ivec2 coord = texel + ivec2(round(axis * steps[j]));
+			if (any(greaterThan(uvec2(coord), uvec2(gBufferMax)))) continue;
+			vec4 neighbor = texelFetch(textures[1], coord, 0);
+			if (!isOccupied(gBufferFlags(neighbor))) continue;
+			vec3 delta = neighbor.xyz - position.xyz;
+			float d2 = dot(delta, delta);
+			// Reject unrelated silhouettes in world space. The bias suppresses
+			// grazing self-occlusion on flat and lightly bumped surfaces.
+			float falloff = 1.0 - d2 * invRadius2;
+			if (falloff <= 0.0 || d2 <= 1e-10) continue;
+			vec3 direction = delta * inversesqrt(d2);
+			float elevation = (dot(normal.xyz, direction) - 0.06) * falloff * falloff;
+			if (elevation <= horizon) continue;
+			// Only the newly covered portion of the hemisphere contributes.
+			// Bound donor luminance so specular highlights cannot dominate.
+			if (bounceGain > 0.0) {
+				vec3 donorNormal = texelFetch(textures[2], coord, 0).xyz;
+				float facing = max(0.0, -dot(donorNormal, direction));
+				vec3 donor = texelFetch(textures[0], coord, 0).rgb;
+				donor *= 4.0 / max(4.0, dot(donor, indirectLuma));
+				bounce += donor * (facing * (elevation - horizon));
+			}
+			horizon = elevation;
+		}
+		blocked += horizon;
+	}
+	// Misses see open sky, including samples off screen. Renormalizing by
+	// the hit count would create dark fringes along silhouettes.
+	float weight = smoothstep(1.0, 3.0, pixels) / 6.0;
+	float attenuation = response.x * clamp(sceneIndirect.y * weight * blocked, 0.0, 1.0);
+	return radiance * (1.0 - attenuation) + bounce * (bounceGain * weight);
+}
+
 bool isCoplanar(vec4 aPos, ivec2 aTexel, vec4 bPos, ivec2 bTexel) {
 	vec3 aNml = texelFetch(textures[2], aTexel, 0).xyz;
 	vec3 bNml = texelFetch(textures[2], bTexel, 0).xyz;
@@ -80,7 +139,8 @@ vec3 displayScene(vec4 scene, vec4 position, vec2 uv) {
 	if (isOccupied(gBufferFlags(position))) {
 		float distanceToSurface = length(position.xyz - cameraPosition.xyz);
 		float transmittance = exp(-sceneSun.w * distanceToSurface);
-		linear = mix(sky, scene.rgb, transmittance);
+		// Temporal coverage can leave some sky visible at a cutout edge.
+		linear = mix(sky, scene.rgb + sky * (1.0 - scene.a), transmittance);
 	} else {
 		float disc = smoothstep(0.999983, 0.999994, mu);
 		sky += sceneSunRadiance.rgb * (disc * 16.0);
@@ -132,6 +192,7 @@ void main() {
 	}
 	if (fragColor.a > 1.5) {
 		if (sceneSky.w > 0.0) {
+			sceneColor.rgb = indirectLighting(sceneColor.rgb, centerPos, texel, gBufferMax);
 			sceneColor = vec4(displayScene(sceneColor, centerPos, gl_FragCoord.xy / vec2(gBufferMax + 1)), 1.0);
 		}
 	} else {

@@ -86,6 +86,7 @@ struct LightInfo {
 	float farPlane;
 	int type;
 	int shadowIndex;
+	float clusterRange;
 };
 
 // cameraPosition.w = [0=perspective, 1=orthographic]
@@ -110,6 +111,9 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 	vec4 sceneGround;
 	vec4 sceneSun;
 	vec4 sceneSunRadiance;
+	vec4 sceneIndirect;
+	vec4 clusterParams;
+	uvec4 clusterMasks[8];
 };
 
 ////////////////////////////////////////////////////////////////////////////////

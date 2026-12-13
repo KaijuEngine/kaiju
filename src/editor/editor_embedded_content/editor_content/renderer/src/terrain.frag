@@ -29,6 +29,7 @@
 
 #include "kaiju.glsl"
 #include "pbr_lighting.glsl"
+#include "scene_indirect.glsl"
 
 layout(location = 9) flat in ivec4 fragTerrainLightIds;
 layout(location = 10) flat in int fragTerrainInstance;
@@ -174,15 +175,12 @@ void main() {
 	vec3 viewDirection = pbrSafeNormalize(cameraPosition.xyz - fragPos, geometricNormal);
 	vec3 directLighting = vec3(0.0);
 	vec3 ambientLighting = pbrEnvironment(albedo, normal, viewDirection, metallic, roughness, occlusion, 0.0);
-	for (int slot = 0; slot < 4; ++slot) {
-		int lightIndex = fragTerrainLightIds[slot];
-		if (lightIndex < 0 || lightIndex >= MAX_LIGHTS) {
-			continue;
-		}
-		pbrAccumulateLight(lightIndex, albedo, normal, viewDirection,
-			metallic, roughness, occlusion, 0.0, directLighting, ambientLighting);
-	}
+	pbrAccumulateLights(fragTerrainLightIds, albedo, normal, viewDirection,
+		metallic, roughness, occlusion, 0.0, directLighting, ambientLighting);
 	vec3 color = pbrFinalColor(ambientLighting, directLighting, vec3(0.0));
+#ifndef OIT
+	outNormal.w = indirectMaterial(ambientLighting, color, albedo);
+#endif
 #endif
 	color = applyBrushOverlay(color);
 	processFinalColor(vec4(color, fragColor.a));

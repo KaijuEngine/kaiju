@@ -28,6 +28,8 @@ type jungleSceneReport struct {
 	Width, Height, Warmup                                                                  int
 	Source                                                                                 jungle.Totals
 	Sky                                                                                    rendering.SkyEnvironment
+	IndirectLighting                                                                       rendering.IndirectLighting
+	ClusteredLighting, TemporalAA                                                          bool
 	SurfacePlacements, StagedPlacements, VirtualSections, InstanceSections, MaskedSections int
 	OpeningInstances, OpeningSectionInstances                                              int
 	Idle, Path                                                                             jungle.Measurement
@@ -154,6 +156,17 @@ func testJungleScene(host *engine.Host) {
 		r.Sky.Transmission = .30
 		view, _ := host.RenderViews.Default()
 		view.SetSkyEnvironment(r.Sky)
+		if os.Getenv("KAIJU_JUNGLE_INDIRECT") != "0" {
+			r.IndirectLighting = rendering.IndirectLighting{Radius: 1.2, Strength: .9, Bounce: .4}
+			view.SetIndirectLighting(r.IndirectLighting)
+		}
+		r.ClusteredLighting = os.Getenv("KAIJU_JUNGLE_CLUSTERED") != "0"
+		// Static Hi-Z compares exact raster samples. Jitter would invalidate
+		// that experiment on every frame.
+		r.TemporalAA = os.Getenv("KAIJU_JUNGLE_TAA") != "0" &&
+			!(os.Getenv("KAIJU_HIZ") == "1" && os.Getenv("KAIJU_HIZ_STATIC") == "1")
+		view.SetClusteredLighting(r.ClusteredLighting)
+		view.SetTemporalAA(r.TemporalAA)
 		light.SetDiffuse(r.Sky.SunRadiance)
 		light.SetIntensity(1)
 		light.SetAmbient(matrix.Vec3Zero())
@@ -349,6 +362,9 @@ func runJungleScene(host *engine.Host, c jungle.Camera, output string, r *jungle
 		}
 		if r.IdleGPU.Supported && (r.IdleGPU.Samples == 0 || r.PathGPU.Samples == 0) {
 			panic("missing scene GPU timing")
+		}
+		if r.TemporalAA && r.IdleGPU.Supported && (r.IdleGPU.PassMedianMS["temporal"] <= 0 || r.PathGPU.PassMedianMS["temporal"] <= 0) {
+			panic("missing temporal resolve")
 		}
 		if os.Getenv("KAIJU_JUNGLE_REQUIRE_ZERO") == "1" && r.Idle.TotalMallocs != 0 {
 			panic(fmt.Sprintf("idle frames allocated %d objects", r.Idle.TotalMallocs))

@@ -102,30 +102,32 @@ void pbrAccumulateLight(int lightIndex, vec3 albedo, vec3 normal,
 		return;
 	}
 	LightInfo light = lightInfos[lightIndex];
-	// Sky irradiance replaces both the constant and the per-light fill.
-	if (sceneSky.w <= 0.0) {
-		ambientLighting += max(light.ambient, vec3(0.0)) * albedo * occlusion;
-	}
 	vec3 lightDirection = vec3(0.0);
 	float attenuation = 0.0;
+	float influence = 1.0;
 	if (light.type == 0) {
 		lightDirection = pbrSafeNormalize(-light.direction, normal);
 		attenuation = max(light.intensity, 0.0);
-	} else if (light.type == 1) {
+	} else if (light.type == 1 || light.type == 2) {
 		vec3 toLight = light.position - fragPos;
 		float distanceToLight = length(toLight);
+		if (clusterParams.x > 0.0 && light.clusterRange > 0.0) {
+			if (distanceToLight >= light.clusterRange) return;
+			influence = 1.0 - smoothstep(0.9 * light.clusterRange, light.clusterRange, distanceToLight);
+		}
 		lightDirection = pbrSafeNormalize(toLight, normal);
-		attenuation = pbrDistanceAttenuation(light, distanceToLight);
-	} else if (light.type == 2) {
-		vec3 toLight = light.position - fragPos;
-		float distanceToLight = length(toLight);
-		lightDirection = pbrSafeNormalize(toLight, normal);
-		attenuation = pbrDistanceAttenuation(light, distanceToLight);
-		float theta = dot(pbrSafeNormalize(light.direction, -lightDirection), -lightDirection);
-		float epsilon = max(light.cutoff - light.outerCutoff, 0.0001);
-		attenuation *= clamp((theta - light.outerCutoff) / epsilon, 0.0, 1.0);
+		attenuation = pbrDistanceAttenuation(light, distanceToLight) * influence;
+		if (light.type == 2) {
+			float theta = dot(pbrSafeNormalize(light.direction, -lightDirection), -lightDirection);
+			float epsilon = max(light.cutoff - light.outerCutoff, 0.0001);
+			attenuation *= clamp((theta - light.outerCutoff) / epsilon, 0.0, 1.0);
+		}
 	} else {
 		return;
+	}
+	// Apply the same finite support to legacy fill to avoid tile seams.
+	if (sceneSky.w <= 0.0) {
+		ambientLighting += max(light.ambient, vec3(0.0)) * albedo * (occlusion * influence);
 	}
 
 	float nDotL = dot(normal, lightDirection);
@@ -153,6 +155,39 @@ void pbrAccumulateLight(int lightIndex, vec3 albedo, vec3 normal,
 	float visibility = pbrLightVisibility(light.type, lightIndex, normal,
 		lightDirection, light);
 	directLighting += (diffuseFactor * albedo / PI + specular) * radiance * nDotL * visibility;
+}
+
+uint pbrClusterAxis(int index) {
+	return clusterMasks[index >> 2][index & 3];
+}
+
+uint pbrClusterMask() {
+	uint globalMask = uint(clusterParams.w);
+	if (clusterParams.x < 2.0) return globalMask;
+	// Match the active projection, including jitter and offscreen views.
+	vec4 eye = view * vec4(fragPos, 1.0);
+	vec4 clip = projection * eye;
+	vec2 uv = (clip.xy / clip.w) * 0.5 + 0.5;
+	ivec2 tile = clamp(ivec2(uv * vec2(16, 8)), ivec2(0), ivec2(15, 7));
+	float depth = cameraPosition.w == 0.0 ? log2(max(-eye.z, 1e-30)) : -eye.z;
+	int slice = clamp(int(depth * clusterParams.y + clusterParams.z), 0, 7);
+	return globalMask | (pbrClusterAxis(tile.x) & pbrClusterAxis(16 + tile.y)
+		& pbrClusterAxis(24 + slice));
+}
+
+void pbrAccumulateLights(ivec4 ids, vec3 albedo, vec3 normal,
+	vec3 viewDirection, float metallic, float roughness, float occlusion, float transmission,
+	inout vec3 directLighting, inout vec3 ambientLighting) {
+	bool clustered = clusterParams.x > 0.0;
+	// In legacy mode each bit identifies an instance slot, preserving order.
+	uint mask = clustered ? pbrClusterMask() : 15u;
+	while (mask != 0u) {
+		int index = findLSB(mask);
+		mask &= mask - 1u;
+		if (!clustered) index = ids[index];
+		pbrAccumulateLight(index, albedo, normal, viewDirection,
+			metallic, roughness, occlusion, transmission, directLighting, ambientLighting);
+	}
 }
 
 vec3 pbrFinalColor(vec3 ambientLighting, vec3 directLighting, vec3 emission) {

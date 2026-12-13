@@ -16,7 +16,7 @@ import (
 
 func TestSkyUniformsFollowFrameSnapshots(t *testing.T) {
 	var data GlobalShaderData
-	if unsafe.Offsetof(data.SceneSky) != 10880 || unsafe.Offsetof(data.SceneSunRadiance) != 10944 {
+	if unsafe.Offsetof(data.SceneSky) != 10880 || unsafe.Offsetof(data.SceneSunRadiance) != 10944 || unsafe.Offsetof(data.SceneIndirect) != 10960 {
 		t.Fatal("environment does not match the std140 offsets in kaiju.glsl")
 	}
 	v := newRenderView(RenderViewOptions{Name: DefaultRenderViewName}, 0)
@@ -25,7 +25,9 @@ func TestSkyUniformsFollowFrameSnapshots(t *testing.T) {
 		SunDirection: matrix.Vec3Up(), SunRadiance: matrix.Vec3{10, 11, 12},
 		Exposure: 2, Transmission: .5, AerialDensity: .01,
 	})
+	v.SetIndirectLighting(IndirectLighting{Radius: 1.2, Strength: .9, Bounce: .4})
 	frame := newRenderViewFrame(v)
+	v.SetIndirectLighting(IndirectLighting{})
 	v.SetSkyEnvironment(SkyEnvironment{})
 	g := GPUDevice{globalUniforms: map[*RenderView]*globalUniformBufferSet{nil: {}}}
 	g.globalUniforms[nil].mapped[0] = unsafe.Pointer(&data)
@@ -39,12 +41,12 @@ func TestSkyUniformsFollowFrameSnapshots(t *testing.T) {
 	}
 	if data.SceneSky != (matrix.Vec4{1, 2, 3, 1}) || data.SceneHorizon != (matrix.Vec4{4, 5, 6, 2}) ||
 		data.SceneGround != (matrix.Vec4{7, 8, 9, .5}) || data.SceneSun != (matrix.Vec4{0, 1, 0, .01}) ||
-		data.SceneSunRadiance != (matrix.Vec4{10, 11, 12, 0}) {
+		data.SceneSunRadiance != (matrix.Vec4{10, 11, 12, 0}) || data.SceneIndirect != (matrix.Vec4{1.2, .9, .4, 0}) {
 		t.Fatal("captured environment lost or incorrectly packed")
 	}
 	frame.Options.ViewMode = RenderViewModeUnlit
 	update()
-	if data.SceneSky != (matrix.Vec4{}) {
+	if data.SceneSky != (matrix.Vec4{}) || data.SceneIndirect != (matrix.Vec4{}) {
 		t.Fatal("debug override inherited scene exposure")
 	}
 	frame = newRenderViewFrame(v)

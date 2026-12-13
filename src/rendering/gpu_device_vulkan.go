@@ -313,6 +313,7 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 		return false
 	}
 	g.geometry.depthPyramid.submitted(g)
+	g.temporal.submitted()
 	g.geometry.compute.frames[g.Painter.currentFrame].submitted = true
 	if t := g.timing.Load(); t != nil && t.active != nil {
 		t.active.submitted = true
@@ -425,6 +426,7 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 	}
 	ld.bufferTrash.Cycle()
 	g.recycleGPUTiming(frame)
+	g.temporal.active, g.temporal.recorded = false, false
 	err := g.updateGlobalUniformBuffers(views, camera, uiCamera, lights, runtime)
 	if err != nil {
 		return false
