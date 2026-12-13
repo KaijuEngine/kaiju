@@ -7,8 +7,10 @@
 package rendering
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 
@@ -387,12 +389,27 @@ func (m *RenderViewManager) Views() []*RenderView {
 }
 
 func (m *RenderViewManager) FrameViews() []RenderViewFrame {
+	return m.AppendFrameViews(nil)
+}
+
+// AppendFrameViews appends a sorted snapshot to caller-owned storage. Sort
+// the copied options so each view is locked and read exactly once.
+func (m *RenderViewManager) AppendFrameViews(frames []RenderViewFrame) []RenderViewFrame {
 	defer tracing.NewRegion("RenderViewManager.FrameViews").End()
-	views := m.Views()
-	frames := make([]RenderViewFrame, 0, len(views))
-	for i := range views {
-		frames = append(frames, newRenderViewFrame(views[i]))
+	start := len(frames)
+	m.mutex.RLock()
+	frames = slices.Grow(frames, len(m.views))
+	for _, view := range m.views {
+		frame := newRenderViewFrame(view)
+		if !frame.Destroyed {
+			frames = append(frames, frame)
+		}
 	}
+	m.mutex.RUnlock()
+	slices.SortFunc(frames[start:], func(a, b RenderViewFrame) int {
+		return cmp.Or(cmp.Compare(a.Options.Sort, b.Options.Sort),
+			cmp.Compare(a.Options.Name, b.Options.Name), cmp.Compare(a.Order, b.Order))
+	})
 	return frames
 }
 

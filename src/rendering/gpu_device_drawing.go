@@ -31,17 +31,6 @@ func (g *GPUDevice) DrawView(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		return
 	}
 	layerMask = normalizeRenderLayerMask(layerMask)
-	// TODO:  This is some goofy stuff, I'll need to refactor after
-	// getting this shadow stuff working
-	if renderPass.IsShadowPass() {
-		lpc := struct{ CascadeIndex int }{}
-		if cascade, ok := shadowCascadeIndex(renderPass.construction.Name); ok {
-			lpc.CascadeIndex = cascade
-		}
-		for i := range drawings {
-			drawings[i].pushConstantData = unsafe.Pointer(&lpc)
-		}
-	}
 	g.drawImpl(renderPass, drawings, lights, shadows, view, layerMask)
 }
 

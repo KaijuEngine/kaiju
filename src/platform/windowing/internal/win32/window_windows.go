@@ -19,6 +19,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"kaijuengine.com/platform/dynlib"
 )
 
 var (
@@ -366,6 +367,7 @@ type Window struct {
 	icon                     uintptr
 	titleMu                  sync.Mutex
 	gamepadLastPoll          time.Time
+	gamepadState             xinputState
 	gamepadCooldowns         [xuserMaxCount]float64
 	onDrop                   func(x, y int, paths []string)
 	dispatch                 func(Event)
@@ -989,8 +991,8 @@ func (s *Window) pollGamepad() {
 			s.gamepadCooldowns[i] -= delta
 			continue
 		}
-		var state xinputState
-		dwResult, _, _ := getState.Call(uintptr(i), uintptr(unsafe.Pointer(&state)))
+		state := &s.gamepadState
+		dwResult := dynlib.Call2(getState.Addr(), uintptr(i), uintptr(unsafe.Pointer(state)))
 		evt := GamepadState{ID: uint8(i)}
 		if dwResult == 0 { // ERROR_SUCCESS
 			evt.Connected = true

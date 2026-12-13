@@ -128,6 +128,7 @@ type Host struct {
 	swapChainClear              matrix.Color
 	hasSwapChainClear           bool
 	renderThread                *RenderThread
+	renderSlot                  *renderFrameStorage
 }
 
 // NewHost creates a new host with the given name and log stream. The log stream
@@ -534,9 +535,16 @@ func (host *Host) Render() {
 	host.RenderViews.SetDefaultCamera(host.Cameras.Primary.Camera)
 	host.Drawings.PreparePending(host.PrimaryCamera().NumCSMCascades())
 	host.ProcessPendingRenderResources()
-	frame := host.captureRenderFrame()
-	host.Drawings.CaptureFrameData(frame.Lights, frame.Views)
-	host.renderCapturedFrame(frame)
+	slot := host.renderSlot
+	host.renderSlot = nil
+	if slot == nil {
+		slot = &renderFrameStorage{}
+	}
+	host.captureRenderFrame(slot)
+	host.Drawings.CaptureFrameData(slot.frame.Lights, slot.frame.Views)
+	if !host.renderCapturedFrame(slot.frame) {
+		host.renderSlot = slot
+	}
 	host.workGroup.Execute(matrix.TransformResetWorkGroup, &host.threads)
 }
 

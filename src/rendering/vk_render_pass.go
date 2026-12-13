@@ -33,6 +33,8 @@ type RenderPass struct {
 	viewCmds     [maxFramesInFlight][]RenderPassCommandSet
 	viewCmdCount [maxFramesInFlight]int
 	activeCmds   *RenderPassCommandSet
+	beginInfo    vk.RenderPassBeginInfo
+	timing       gpuTimingScope
 	currentIdx   int
 	subpassIdx   int
 	frame        int
@@ -99,14 +101,12 @@ func shadowCascadeIndex(renderPassName string) (int, bool) {
 }
 
 func (r *RenderPass) ExecuteSecondaryCommands() {
-	buffs := [1]vk.CommandBuffer{}
 	rec := r.activeSecondaryCommand()
 	if r.currentIdx > 0 {
 		rec = r.activeSubpassCommand(r.currentIdx - 1)
 	}
 	rec.End()
-	buffs[0] = rec.buffer
-	vk.CmdExecuteCommands(r.activePrimaryCommand().buffer, uint32(len(buffs)), &buffs[0])
+	vk.CmdExecuteCommands(r.activePrimaryCommand().buffer, 1, &rec.buffer)
 }
 
 func (r *RenderPass) SelectOutputAttachment(device *GPUDevice) *Texture {
@@ -224,10 +224,12 @@ func (r *RenderPass) setupSubpass(c *RenderPassSubpassDataCompiled, device *GPUD
 func (r *RenderPass) endSubpasses() {
 	cmd := r.activePrimaryCommand()
 	vk.CmdEndRenderPass(cmd.buffer)
+	r.timing.end()
 	cmd.End()
 }
 
-func (r *RenderPass) beginNextSubpass(currentFrame int, extent vk.Extent2D, clearColors []vk.ClearValue, compute *geometryCompute) {
+func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearColors []vk.ClearValue, compute *geometryCompute) {
+	currentFrame := g.Painter.currentFrame
 	r.frame = currentFrame
 	viewport := vk.Viewport{
 		X:        0,
@@ -242,7 +244,7 @@ func (r *RenderPass) beginNextSubpass(currentFrame int, extent vk.Extent2D, clea
 		Extent: extent,
 	}
 	if r.subpassIdx == 0 {
-		renderPassInfo := vk.RenderPassBeginInfo{
+		r.beginInfo = vk.RenderPassBeginInfo{
 			SType:       vulkan_const.StructureTypeRenderPassBeginInfo,
 			RenderPass:  r.Handle,
 			Framebuffer: vk.Framebuffer(r.Buffer.Handle),
@@ -253,18 +255,19 @@ func (r *RenderPass) beginNextSubpass(currentFrame int, extent vk.Extent2D, clea
 			ClearValueCount: uint32(len(clearColors)),
 		}
 		if len(clearColors) > 0 {
-			renderPassInfo.PClearValues = &clearColors[0]
+			r.beginInfo.PClearValues = &clearColors[0]
 		}
 		cmd := r.activePrimaryCommand()
 		cmd.Begin()
+		r.timing = g.beginGPUTiming(cmd.buffer, r.construction.Name)
 		if compute != nil {
 			compute.record(cmd.buffer, currentFrame)
 		}
-		vk.CmdBeginRenderPass(cmd.buffer, &renderPassInfo, vulkan_const.SubpassContentsSecondaryCommandBuffers)
+		vk.CmdBeginRenderPass(cmd.buffer, &r.beginInfo, vulkan_const.SubpassContentsSecondaryCommandBuffers)
+		r.beginInfo.PClearValues = nil
 		r.activeSecondaryCommand().Begin(viewport, scissor)
 	} else {
 		spCmd := r.activeSubpassCommand(r.subpassIdx - 1)
-		spCmd.Reset()
 		vk.CmdNextSubpass(r.activePrimaryCommand().buffer, vulkan_const.SubpassContentsSecondaryCommandBuffers)
 		spCmd.Begin(viewport, scissor)
 	}

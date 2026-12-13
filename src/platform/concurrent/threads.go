@@ -7,7 +7,6 @@
 package concurrent
 
 import (
-	"container/list"
 	"runtime"
 	"sync"
 
@@ -15,16 +14,19 @@ import (
 )
 
 type Threads struct {
-	queue    *list.List
-	mutex    sync.Mutex
-	cond     *sync.Cond
-	shutdown bool
-	count    int
+	queue        []func(int)
+	head, queued int
+	mutex        sync.Mutex
+	cond         *sync.Cond
+	shutdown     bool
+	count        int
 }
 
 func (t *Threads) Initialize() {
 	defer tracing.NewRegion("Threads.Initialize").End()
-	t.queue = list.New()
+	t.queue = nil
+	t.head, t.queued = 0, 0
+	t.shutdown = false
 	t.cond = sync.NewCond(&t.mutex)
 }
 
@@ -55,11 +57,42 @@ func (t *Threads) AddWork(work []func(threadId int)) {
 		return
 	}
 	t.mutex.Lock()
-	for _, w := range work {
-		t.queue.PushBack(w)
-	}
+	t.push(work)
+	workers := t.count
 	t.mutex.Unlock()
-	t.cond.Broadcast()
+	if len(work) >= workers {
+		t.cond.Broadcast()
+	} else {
+		for range work {
+			t.cond.Signal()
+		}
+	}
+}
+
+// push copies the task references into a growable FIFO. Callers can reuse
+// their source slices immediately. Both push and pop require the queue lock.
+func (t *Threads) push(work []func(int)) {
+	if needed := t.queued + len(work); needed > len(t.queue) {
+		next := make([]func(int), max(needed, 2*len(t.queue)))
+		n := copy(next, t.queue[t.head:])
+		if n < t.queued {
+			copy(next[n:], t.queue[:t.queued-n])
+		}
+		t.queue = next
+		t.head = 0
+	}
+	tail := (t.head + t.queued) % len(t.queue)
+	n := copy(t.queue[tail:], work)
+	copy(t.queue, work[n:])
+	t.queued += len(work)
+}
+
+func (t *Threads) pop() func(int) {
+	action := t.queue[t.head]
+	t.queue[t.head] = nil
+	t.head = (t.head + 1) % len(t.queue)
+	t.queued--
+	return action
 }
 
 func (t *Threads) work(id int) {
@@ -71,25 +104,15 @@ func (t *Threads) work(id int) {
 	}()
 	for {
 		t.mutex.Lock()
+		for !t.shutdown && t.queued == 0 {
+			t.cond.Wait()
+		}
 		if t.shutdown {
 			t.mutex.Unlock()
 			return
 		}
-		for t.queue != nil && t.queue.Len() == 0 {
-			t.cond.Wait()
-			if t.shutdown {
-				t.mutex.Unlock()
-				return
-			}
-		}
-		if t.queue == nil {
-			t.mutex.Unlock()
-			return
-		}
-		elem := t.queue.Front()
-		t.queue.Remove(elem)
+		action := t.pop()
 		t.mutex.Unlock()
-		action := elem.Value.(func(int))
 		if action != nil {
 			action(id)
 		}

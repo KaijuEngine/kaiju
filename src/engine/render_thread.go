@@ -26,13 +26,19 @@ type RenderThread struct {
 	stopOnce sync.Once
 	stopped  chan struct{}
 	threadID atomic.Uint64
+	// The automatic frame producer acquires this slot only after the
+	// previous submission and pending resource processing have completed.
+	prepared chan *renderFrameStorage
+	spare    *renderFrameStorage
 }
 
 type renderThreadRequest struct {
-	frame *RenderFrame
-	call  func(*rendering.GPUDevice) error
-	done  chan error
-	stop  bool
+	frame   *RenderFrame
+	slot    *renderFrameStorage
+	prepare bool
+	call    func(*rendering.GPUDevice) error
+	done    chan error
+	stop    bool
 }
 
 func NewRenderThread(host *Host) *RenderThread {
@@ -42,7 +48,28 @@ func NewRenderThread(host *Host) *RenderThread {
 		initDone: make(chan error, 1),
 		done:     make(chan error, 1),
 		stopped:  make(chan struct{}),
+		prepared: make(chan *renderFrameStorage, 1),
 	}
+}
+
+// RenderThreadNextFrame captures and queues one frame from the main loop.
+// The preparation barrier also protects the per-view draw data, which must
+// not be recaptured while the prior submission still reads it.
+func (host *Host) RenderThreadNextFrame() error {
+	r := host.renderThread
+	if r == nil {
+		host.Render()
+		return nil
+	}
+	if err := r.enqueue(renderThreadRequest{prepare: true}); err != nil {
+		return err
+	}
+	slot, ok := <-r.prepared
+	if !ok {
+		return errors.New("render thread stopped during frame preparation")
+	}
+	host.prepareRenderFrame(slot)
+	return r.enqueue(renderThreadRequest{slot: slot})
 }
 
 func (host *Host) StartRenderThread() error {
@@ -176,6 +203,7 @@ func (r *RenderThread) loop() {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer close(r.stopped)
+	defer close(r.prepared)
 	r.threadID.Store(currentOSThreadID())
 	if err := r.host.InitializeRenderer(); err != nil {
 		r.initDone <- err
@@ -207,10 +235,24 @@ func (r *RenderThread) handleRequest(request renderThreadRequest) error {
 		device := r.host.Window.GpuInstance.PrimaryDevice()
 		return request.call(device)
 	}
+	if request.prepare {
+		r.host.ProcessPendingRenderResources()
+		if r.spare == nil {
+			r.spare = &renderFrameStorage{}
+		}
+		r.prepared <- r.spare
+		r.spare = nil
+		return nil
+	}
+	if request.slot != nil {
+		request.frame = &request.slot.frame
+	}
 	if request.frame != nil {
 		r.host.runBeforeRenderCallbacks()
 		r.host.ProcessPendingRenderResources()
-		r.host.renderCapturedFrame(*request.frame)
+		if !r.host.renderCapturedFrame(*request.frame) && request.slot != nil {
+			r.spare = request.slot
+		}
 	}
 	return nil
 }

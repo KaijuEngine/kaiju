@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"kaijuengine.com/platform/dynlib"
 	"kaijuengine.com/soloud"
 )
 
@@ -67,7 +68,9 @@ type wasapiData struct {
 	done             chan struct{}
 	soloud           *soloud.Soloud
 	bufferFrames     uint32 // UINT32
-	duration         int64  // REFERENCE_TIME
+	padding          uint32
+	buffer           *int16
+	duration         int64 // REFERENCE_TIME
 	sampleRate       uint32
 	// resetRequired mirrors volatile bool resetRequired; atomic.Bool gives
 	// the same cross-thread visibility (and keeps the race detector quiet).
@@ -201,20 +204,21 @@ func (d *wasapiData) releaseEndpoint() {
 }
 
 func (d *wasapiData) fillBuffer() bool {
-	var padding uint32
-	if failed(comCall(d.audioClient, vtblAudioClientGetCurrentPadding, uintptr(unsafe.Pointer(&padding)))) || padding > d.bufferFrames {
+	// The audio thread exclusively owns these out parameters. COM writes
+	// them synchronously, and the returned samples belong to WASAPI.
+	if failed(dynlib.Call2(comMethod(d.audioClient, vtblAudioClientGetCurrentPadding), d.audioClient, uintptr(unsafe.Pointer(&d.padding)))) || d.padding > d.bufferFrames {
 		return false
 	}
-	frames := d.bufferFrames - padding
+	frames := d.bufferFrames - d.padding
 	if frames == 0 {
 		return true
 	}
-	var buffer *int16
-	if failed(comCall(d.renderClient, vtblRenderGetBuffer, uintptr(frames), uintptr(unsafe.Pointer(&buffer)))) {
+	if failed(dynlib.Call3(comMethod(d.renderClient, vtblRenderGetBuffer), d.renderClient, uintptr(frames), uintptr(unsafe.Pointer(&d.buffer)))) {
 		return false
 	}
-	d.soloud.MixSigned16(unsafe.Slice(buffer, int(frames)*2), uint(frames))
-	return !failed(comCall(d.renderClient, vtblRenderReleaseBuffer, uintptr(frames), 0))
+	d.soloud.MixSigned16(unsafe.Slice(d.buffer, int(frames)*2), uint(frames))
+	d.buffer = nil
+	return !failed(dynlib.Call3(comMethod(d.renderClient, vtblRenderReleaseBuffer), d.renderClient, uintptr(frames), 0))
 }
 
 func (d *wasapiData) run(flags uint, ready chan<- bool) {

@@ -1,0 +1,199 @@
+package rendering
+
+import (
+	"log/slog"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unsafe"
+
+	vk "kaijuengine.com/rendering/vulkan"
+	"kaijuengine.com/rendering/vulkan_const"
+)
+
+const maxTimedPasses = 64
+
+// GPUPassTiming includes any virtual geometry compute recorded in the pass.
+// Passes can overlap on the GPU. Their durations are not additive.
+type GPUPassTiming struct {
+	Name     string
+	Duration time.Duration
+}
+
+// GPUFrameTiming is the most recent completed sample. Duration spans the
+// measured passes, excluding CPU work and presentation. Repeated names can
+// occur in multi-view rendering. Dropped counts passes beyond the fixed cap.
+type GPUFrameTiming struct {
+	Sequence       uint64
+	Duration       time.Duration
+	Supported      bool
+	Count, Dropped int
+	Passes         [maxTimedPasses]GPUPassTiming
+}
+
+type gpuTimer struct {
+	enabled   atomic.Bool
+	mu        sync.Mutex
+	latest    GPUFrameTiming
+	pool      vk.QueryPool
+	tried     bool
+	period    float64
+	validBits uint32
+	values    [2 * maxTimedPasses]uint64
+	active    *gpuQuerySlot
+	slots     [maxFramesInFlight]gpuQuerySlot
+}
+
+type gpuQuerySlot struct {
+	names          [maxTimedPasses]string
+	count, dropped int
+	submitted      bool
+}
+
+// SetGPUTimingEnabled requests timestamp collection from the next frame.
+// This can be called from the update thread. Vulkan objects stay render-owned.
+func (g *GPUDevice) SetGPUTimingEnabled(enabled bool) {
+	t := g.timing.Load()
+	for t == nil {
+		if !enabled {
+			return
+		}
+		g.timing.CompareAndSwap(nil, new(gpuTimer))
+		t = g.timing.Load()
+	}
+	t.enabled.Store(enabled)
+}
+
+// GPUTiming returns a copy without waiting for the GPU. Sequence remains
+// zero until a frame slot with available timestamps is recycled.
+func (g *GPUDevice) GPUTiming() GPUFrameTiming {
+	t := g.timing.Load()
+	if t == nil {
+		return GPUFrameTiming{}
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.latest
+}
+
+type gpuTimingScope struct {
+	cmd   vk.CommandBuffer
+	pool  vk.QueryPool
+	query uint32
+}
+
+func (s gpuTimingScope) end() {
+	if s.pool != nil {
+		vk.CmdWriteTimestamp(s.cmd, vulkan_const.PipelineStageBottomOfPipeBit, s.pool, s.query+1)
+	}
+}
+
+func (g *GPUDevice) beginGPUTiming(cmd vk.CommandBuffer, name string) gpuTimingScope {
+	t := g.timing.Load()
+	if t == nil || t.active == nil {
+		return gpuTimingScope{}
+	}
+	slot := t.active
+	if slot.count >= maxTimedPasses {
+		slot.dropped++
+		return gpuTimingScope{}
+	}
+	scope := gpuTimingScope{cmd, t.pool, uint32(2 * (g.Painter.currentFrame*maxTimedPasses + slot.count))}
+	slot.names[slot.count] = name
+	slot.count++
+	vk.CmdResetQueryPool(cmd, t.pool, scope.query, 2)
+	vk.CmdWriteTimestamp(cmd, vulkan_const.PipelineStageTopOfPipeBit, t.pool, scope.query)
+	return scope
+}
+
+func (t *gpuTimer) init(g *GPUDevice) {
+	t.tried = true
+	t.validBits = g.PhysicalDevice.FindGraphicsFamiliy().TimestampValidBits
+	t.period = float64(g.PhysicalDevice.Properties.Limits.TimestampPeriod)
+	if t.validBits == 0 || t.validBits > 64 || t.period <= 0 {
+		slog.Warn("GPU timestamps unavailable on the graphics queue")
+		return
+	}
+	info := vk.QueryPoolCreateInfo{
+		SType:      vulkan_const.StructureTypeQueryPoolCreateInfo,
+		QueryType:  vulkan_const.QueryTypeTimestamp,
+		QueryCount: 2 * maxTimedPasses * maxFramesInFlight,
+	}
+	var pool vk.QueryPool
+	if res := vk.CreateQueryPool(vk.Device(g.LogicalDevice.Handle), &info, nil, &pool); res != vulkan_const.Success {
+		slog.Warn("Failed to create timestamp pool", "result", res)
+		return
+	}
+	g.LogicalDevice.dbg.track(unsafe.Pointer(pool))
+	t.pool = pool
+	t.mu.Lock()
+	t.latest.Supported = true
+	t.mu.Unlock()
+}
+
+// The existing slot fence has already signalled. Reset individual pairs in
+// their own primary command buffers to allow shadow passes to be reordered.
+// A failed submission never makes stale timestamps eligible for publication.
+func (g *GPUDevice) recycleGPUTiming(frame int) {
+	t := g.timing.Load()
+	if t == nil {
+		return
+	}
+	t.active = nil
+	if !t.enabled.Load() {
+		t.slots[frame] = gpuQuerySlot{}
+		return
+	}
+	if !t.tried {
+		t.init(g)
+	}
+	if t.pool == nil {
+		return
+	}
+	slot := &t.slots[frame]
+	if slot.submitted && slot.count > 0 {
+		count := uint32(2 * slot.count)
+		res := vk.GetQueryPoolResults(vk.Device(g.LogicalDevice.Handle), t.pool, uint32(2*maxTimedPasses*frame), count,
+			uint(count)*8, unsafe.Pointer(&t.values[0]), 8, vk.QueryResultFlags(vulkan_const.QueryResult64Bit))
+		if res == vulkan_const.Success {
+			t.publish(slot)
+		} else if res != vulkan_const.NotReady {
+			slog.Warn("GPU timestamp read failed", "result", res)
+		}
+	}
+	*slot = gpuQuerySlot{}
+	t.active = slot
+}
+
+func (t *gpuTimer) publish(slot *gpuQuerySlot) {
+	sample := GPUFrameTiming{Supported: true, Count: slot.count, Dropped: slot.dropped}
+	// Sign-extend differences from the first timestamp before converting
+	// ticks to nanoseconds. Submission order can differ from recording order.
+	// A frame must span less than half the timestamp counter's wrap period.
+	shift := 64 - t.validBits
+	offset := func(v uint64) int64 { return int64((v-t.values[0])<<shift) >> shift }
+	ns := func(ticks int64) time.Duration { return time.Duration(float64(ticks)*t.period + 0.5) }
+	var first, last int64
+	for i := range slot.count {
+		start, end := offset(t.values[i*2]), offset(t.values[i*2+1])
+		if end < start {
+			return
+		}
+		first = min(first, start)
+		last = max(last, end)
+		sample.Passes[i] = GPUPassTiming{Name: slot.names[i], Duration: ns(end - start)}
+	}
+	sample.Duration = ns(last - first)
+	t.mu.Lock()
+	sample.Sequence = t.latest.Sequence + 1
+	t.latest = sample
+	t.mu.Unlock()
+}
+
+func (g *GPUDevice) destroyGPUTiming() {
+	t := g.timing.Swap(nil)
+	if t != nil && t.pool != nil {
+		vk.DestroyQueryPool(vk.Device(g.LogicalDevice.Handle), t.pool, nil)
+		g.LogicalDevice.dbg.remove(unsafe.Pointer(t.pool))
+	}
+}

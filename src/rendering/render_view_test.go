@@ -207,11 +207,14 @@ func TestRetiredTargetSkippedAfterFrameCapture(t *testing.T) {
 		t.Fatal(err)
 	}
 	targets.ProcessPending(nil)
-	for _, selectViews := range []func([]RenderViewFrame) []RenderViewFrame{renderViewsForDraw, renderViewsForGlobalUniforms} {
-		for _, view := range selectViews(frames) {
-			if view.Target() == target {
-				t.Fatal("captured frame still refers to retired target")
-			}
+	for _, view := range renderViewsForDraw(frames) {
+		if view.Target() == target {
+			t.Fatal("draw still refers to retired target")
+		}
+	}
+	for view := range renderViewsForGlobalUniforms(frames) {
+		if view.Target() == target {
+			t.Fatal("uniforms still refer to retired target")
 		}
 	}
 }

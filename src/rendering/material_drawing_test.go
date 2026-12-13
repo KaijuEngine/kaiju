@@ -7,6 +7,7 @@
 package rendering
 
 import (
+	"slices"
 	"testing"
 	"weak"
 
@@ -155,6 +156,28 @@ func TestDrawingsPreparePendingGroups(t *testing.T) {
 	if instances.Mesh != mesh || len(instances.Instances) != 2 || instances.sort != 5 ||
 		instances.MaterialInstance.Textures[0].Key != "t" {
 		t.Fatalf("unexpected instance group: %+v", instances)
+	}
+}
+
+func TestPassPlanStableOrderAndGrowth(t *testing.T) {
+	d := NewDrawings()
+	mesh := NewMesh("mesh", testVerts(), []uint32{0, 1})
+	add := func(name string, order int) {
+		rp := &RenderPass{construction: RenderPassDataCompiled{Name: name, Sort: order}}
+		d.AddDrawing(Drawing{Material: &Material{renderPass: rp}, Mesh: mesh, ShaderData: newTestDrawInstance()})
+	}
+	add("opaque", 3)
+	add("light_offscreen_csm1", 1)
+	d.PreparePending(0)
+	add("overlay", 3)
+	add("light_offscreen", 0)
+	d.PreparePending(0)
+	want := []passStep{{3, true, 0}, {1, true, 1}, {0, false, -1}, {2, false, -1}}
+	if !slices.Equal(d.plan, want) {
+		t.Fatalf("got pass plan %+v, want %+v", d.plan, want)
+	}
+	if n := testing.AllocsPerRun(100, func() { d.PreparePending(0) }); n != 0 {
+		t.Fatalf("unchanged pass plan allocated %g times", n)
 	}
 }
 

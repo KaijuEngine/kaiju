@@ -69,7 +69,35 @@ The standalone tests use small generated data and do not require Blender or the 
 
 After 120 warm-up frames, the test collects 360 stationary and 360 orbit frame intervals. It writes `pyramid.json` and `pyramid.png` next to the dataset. The verification pass checks indirect commands after fences and adds overhead. Use the second run for timing. Geometry statistics are snapshots at the end of each interval.
 
-Frame intervals measure elapsed wall time between updater callbacks, including engine and presentation waits. These are debug/editor results with Vulkan validation. GPU pass timestamps and release-mode frame measurements are separate work. Both tools sample process-wide Go heap counters around each measured span, with sample storage prepared in advance. Divide total mallocs and total bytes by frames to get averages. At fewer than 1,000 samples the nearest-rank p99.9 is the maximum.
+Frame intervals measure elapsed wall time between updater callbacks, including engine and presentation waits. These are debug/editor results with Vulkan validation. Both tools sample process-wide Go heap counters around each measured span, with sample storage prepared in advance. Divide total mallocs and total bytes by frames to get averages. At fewer than 1,000 samples the nearest-rank p99.9 is the maximum.
+
+### Phase 2 measurements
+
+The pyramid test enables Vulkan timestamps. Other applications can opt in with `GPUDevice.SetGPUTimingEnabled(true)`. The render thread reads each slot after its existing fence signals, without an extra GPU wait. `GPUTiming()` returns the latest completed snapshot. The report discards eight samples at both ends of each interval and ignores duplicate sequence numbers. Check `Supported`, `Samples` and `DroppedPasses` before comparing timings. A frame records up to 64 passes. The GPU interval spans the earliest recorded start to the latest end, including geometry compute inside the measured passes. Passes can overlap. Adding pass medians or subtracting the GPU interval from wall time does not give CPU time.
+
+Two runs on the baseline machine with the dedicated render thread, `GOMAXPROCS=24`, 120 warm-up frames and indirect verification off produced these results. Allocation counts are **totals across 360 frames**. No measured interval triggered a GC.
+
+| Run | Camera | Wall median ms | Wall p95 ms | GPU median ms | Go mallocs | Go bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Stationary | 3.56 | 4.36 | 0.69 | 5 | 400 |
+| 2 | Stationary | 3.72 | 4.67 | 0.71 | 3 | 240 |
+| 1 | Orbit | 3.55 | 4.34 | 0.89 | 3 | 336 |
+| 2 | Orbit | 3.91 | 5.76 | 1.04 | 0 | 0 |
+
+The stationary screenshot matched the Phase 1 PNG byte for byte. A separate verification run checked 837 GPU command frames. All 303,580 triangles still came from 356 indirect pages. The split-normal simplification issue remains open. These runs measure one isolated asset and cannot establish a speedup over another engine.
+
+### Allocation regression checks
+
+Set `KAIJU_JUNGLE_REQUIRE_ZERO=1` to fail after writing the report if even one Go heap allocation occurred during idle. Counts include the scheduler, audio, UI and background work. They exclude native driver allocations. The process-wide idle check still fails even when individual warmed paths pass allocation tests. `KAIJU_JUNGLE_WARMUP` overrides the 120-frame default for startup diagnostics. A separate 5,000-frame warmup still left one 112-byte allocation during idle. Keep warmup, render thread mode, verification and scheduler settings identical across comparisons.
+
+Run heap profiling separately. It enables full allocation sampling after loading the meshes, forces collections around profile writes and exits after the stationary interval. The profile writer itself allocates. Use the ordinary run for timing and exact counts.
+
+```powershell
+$env:KAIJU_JUNGLE_PROFILE = "1"
+.\kaijuengine.com.exe -integrationtest=jungle-pyramid
+$env:KAIJU_JUNGLE_PROFILE = "0"
+go tool pprof -top -alloc_objects -ignore=runtime/pprof -base "$env:KAIJU_JUNGLE\pyramid-before.pprof" "$env:KAIJU_JUNGLE\pyramid-idle.pprof"
+```
 
 ## Version 1 interchange
 

@@ -34,13 +34,19 @@ func NewSnapshotCamera(camera Camera) *SnapshotCamera {
 	if camera == nil {
 		return nil
 	}
-	projections := camera.LightFrustumCSMProjections()
-	csm := make([]matrix.Mat4, len(projections))
-	copy(csm, projections)
+	c := &SnapshotCamera{}
+	c.Capture(camera)
+	return c
+}
+
+// Capture copies the current camera into an exclusively owned snapshot.
+// The receiver's projection storage can be reused once its readers are done.
+func (c *SnapshotCamera) Capture(camera Camera) {
+	csm := append(c.csmProjections[:0], camera.LightFrustumCSMProjections()...)
 	view := camera.View()
 	iView := view
 	iView.Inverse()
-	return &SnapshotCamera{
+	*c = SnapshotCamera{
 		view:             view,
 		iView:            iView,
 		projection:       camera.Projection(),

@@ -9,18 +9,21 @@ package rendering
 import (
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/pooling"
-	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
 )
 
 type GPUDevice struct {
+	passes                     passScratch
+	submission                 submissionScratch
+	timing                     atomic.Pointer[gpuTimer]
 	geometry                   geometryPool
 	PhysicalDevice             GPUPhysicalDevice
 	LogicalDevice              GPULogicalDevice
@@ -35,6 +38,7 @@ type GPUDevice struct {
 }
 
 type globalUniformBufferSet struct {
+	mapped  [maxFramesInFlight]unsafe.Pointer
 	buffers [maxFramesInFlight]gpu_types.Buffer
 	memory  [maxFramesInFlight]gpu_types.DeviceMemory
 }
@@ -190,10 +194,15 @@ func (g *GPUDevice) createGlobalUniformBufferSet() (*globalUniformBufferSet, err
 		b, m, err := g.CreateBuffer(bufferSize, gpu_types.BufferUsageUniformBufferBit,
 			gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
 		if err != nil {
+			g.destroyGlobalUniformBufferSet(state)
 			return nil, err
 		}
 		state.buffers[i] = b
 		state.memory[i] = m
+		if err = g.MapMemory(m, 0, bufferSize, 0, &state.mapped[i]); err != nil {
+			g.destroyGlobalUniformBufferSet(state)
+			return nil, err
+		}
 	}
 	return state, nil
 }
@@ -217,6 +226,10 @@ func (g *GPUDevice) destroyGlobalUniformBufferSet(state *globalUniformBufferSet)
 		return
 	}
 	for i := range maxFramesInFlight {
+		if state.mapped[i] != nil {
+			g.UnmapMemory(state.memory[i])
+			state.mapped[i] = nil
+		}
 		if state.buffers[i].IsValid() {
 			g.DestroyBuffer(state.buffers[i])
 			state.buffers[i].Reset()
@@ -245,6 +258,10 @@ func (g *GPUDevice) deferGlobalUniformBufferSetDestroy(state *globalUniformBuffe
 	}
 	pd := bufferTrash{delay: maxFramesInFlight + 1}
 	for i := range maxFramesInFlight {
+		if state.mapped[i] != nil {
+			g.UnmapMemory(state.memory[i])
+			state.mapped[i] = nil
+		}
 		pd.buffers[i] = state.buffers[i]
 		pd.memories[i] = state.memory[i]
 	}
@@ -313,31 +330,30 @@ func (g *GPUDevice) ReadyFrame(inst *GPUApplicationInstance, window RenderingCon
 }
 
 func (g *GPUDevice) updateGlobalUniformBuffers(views []RenderViewFrame, camera cameras.Camera, uiCamera cameras.Camera, lights LightsForRender, runtime float32) error {
-	selected := renderViewsForGlobalUniforms(views)
-	for i := range selected {
-		if err := g.updateGlobalUniformBufferForView(selected[i], camera, uiCamera, lights, runtime); err != nil {
+	for view := range renderViewsForGlobalUniforms(views) {
+		if err := g.updateGlobalUniformBufferForView(view, camera, uiCamera, lights, runtime); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func renderViewsForGlobalUniforms(views []RenderViewFrame) []RenderViewFrame {
-	selected := make([]RenderViewFrame, 0, len(views))
-	hasLiveViews := false
-	for i := range views {
-		if views[i].IsDestroyed() {
-			continue
+func renderViewsForGlobalUniforms(views []RenderViewFrame) func(func(RenderViewFrame) bool) {
+	return func(yield func(RenderViewFrame) bool) {
+		hasLiveViews := false
+		for i := range views {
+			if views[i].IsDestroyed() {
+				continue
+			}
+			hasLiveViews = true
+			if views[i].IsEnabled() && !yield(views[i]) {
+				return
+			}
 		}
-		hasLiveViews = true
-		if views[i].IsEnabled() {
-			selected = append(selected, views[i])
+		if !hasLiveViews {
+			yield(RenderViewFrame{})
 		}
 	}
-	if len(selected) == 0 && !hasLiveViews {
-		selected = append(selected, RenderViewFrame{})
-	}
-	return selected
 }
 
 func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camera cameras.Camera, uiCamera cameras.Camera, lights LightsForRender, runtime float32) error {
@@ -360,15 +376,9 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	if err != nil {
 		return err
 	}
-	var data unsafe.Pointer
-	err = g.MapMemory(state.memory[frame],
-		0, unsafe.Sizeof(ubo), 0, &data)
-	if err != nil {
-		slog.Error("Failed to map uniform buffer memory", "error", err)
-		return err
-	}
-	g.Memcopy(data, klib.StructToByteArray(ubo))
-	g.UnmapMemory(state.memory[frame])
+	// Host-coherent memory remains mapped for the slot's lifetime. The
+	// frame fence has completed before this write.
+	*(*GlobalShaderData)(state.mapped[frame]) = ubo
 	return nil
 }
 

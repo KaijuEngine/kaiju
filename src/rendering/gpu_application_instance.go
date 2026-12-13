@@ -128,6 +128,7 @@ func (g *GPUApplicationInstance) Destroy() {
 			continue
 		}
 		device.LogicalDevice.WaitForRender(device)
+		device.destroyGPUTiming()
 		device.Painter.combinedTargets.Destroy(device)
 		device.LogicalDevice.bufferTrash.Purge()
 		for k := range device.LogicalDevice.renderPassCache {

@@ -47,11 +47,8 @@ func (c renderViewCameraCuller) ViewChanged() bool {
 	return c.camera.IsDirty()
 }
 
-func renderViewCuller(view *RenderView, fallback ViewCuller) ViewCuller {
-	if view == nil {
-		return fallback
-	}
-	camera := view.Camera()
+func (c *renderViewCameraCuller) forCamera(camera any, fallback ViewCuller) ViewCuller {
+	c.camera = nil
 	if camera == nil {
 		return fallback
 	}
@@ -59,21 +56,8 @@ func renderViewCuller(view *RenderView, fallback ViewCuller) ViewCuller {
 		return culler
 	}
 	if camera, ok := camera.(renderViewFrustumCamera); ok {
-		return renderViewCameraCuller{camera: camera}
-	}
-	return fallback
-}
-
-func renderViewFrameCuller(view RenderViewFrame, fallback ViewCuller) ViewCuller {
-	camera := view.Camera()
-	if camera == nil {
-		return fallback
-	}
-	if culler, ok := camera.(ViewCuller); ok {
-		return culler
-	}
-	if camera, ok := camera.(renderViewFrustumCamera); ok {
-		return renderViewCameraCuller{camera: camera}
+		c.camera = camera
+		return c
 	}
 	return fallback
 }
@@ -293,6 +277,7 @@ func InstanceCopyDataNew(padding int) InstanceCopyData {
 
 type DrawInstanceViewState struct {
 	InstanceDriverData
+	culler            renderViewCameraCuller
 	rawData           InstanceCopyData
 	boundInstanceData []InstanceCopyData
 	visible           []DrawInstance
@@ -514,9 +499,9 @@ func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, ligh
 	state.visibleCount = 0
 	state.geometry.models = state.geometry.models[:0]
 	instanceIndex := 0
-	viewCuller := renderViewCuller(view, d.viewCuller)
-	if d.EffectiveLayer() == RenderLayerUI {
-		viewCuller = d.viewCuller
+	viewCuller := d.viewCuller
+	if view != nil && d.EffectiveLayer() != RenderLayerUI {
+		viewCuller = state.culler.forCamera(view.Camera(), d.viewCuller)
 	}
 	d.collectVisibleInstancesForView(state, view, viewCuller, lights)
 	for _, instance := range state.visible {
@@ -595,9 +580,9 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 		state.frameData.bound[i] = state.frameData.bound[i][:0]
 	}
 	state.visibleCount = 0
-	viewCuller := renderViewFrameCuller(view, d.viewCuller)
-	if d.EffectiveLayer() == RenderLayerUI {
-		viewCuller = d.viewCuller
+	viewCuller := d.viewCuller
+	if d.EffectiveLayer() != RenderLayerUI {
+		viewCuller = state.culler.forCamera(view.Camera(), d.viewCuller)
 	}
 	d.collectVisibleInstancesForView(state, view.Key(), viewCuller, lights)
 	for _, instance := range state.visible {

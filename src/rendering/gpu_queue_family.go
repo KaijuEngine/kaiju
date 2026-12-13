@@ -10,6 +10,7 @@ import "kaijuengine.com/matrix"
 
 type GPUQueueFamily struct {
 	Index                       int
+	TimestampValidBits          uint32
 	MinImageTransferGranularity matrix.Vec3i
 	IsGraphics                  bool
 	IsCompute                   bool

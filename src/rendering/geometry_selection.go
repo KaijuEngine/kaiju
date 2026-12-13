@@ -325,8 +325,7 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 		}
 	}
 	if !shadow {
-		v.mutex.Lock()
-		x := &v.geometry.stats
+		x := &g.passes.geometry
 		x.Evictions = g.geometry.evictions
 		x.UploadedBytes = g.geometry.uploaded
 		x.PoolBytes = g.geometry.allocated
@@ -340,6 +339,5 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 		x.ResidentPages += stats.ResidentPages
 		x.ResidentBytes += stats.ResidentBytes
 		x.PendingPages += stats.PendingPages
-		v.mutex.Unlock()
 	}
 }

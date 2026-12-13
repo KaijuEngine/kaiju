@@ -26,10 +26,13 @@ type geometryIndirect struct {
 }
 
 type geometryCommands struct {
-	block    *geometryBlock
-	words    []uint32
-	jobs     []uint32
-	expected []geometryCheck
+	dispatchSet vk.DescriptorSet
+	jobOffset   uint32
+	barrier     vk.MemoryBarrier
+	block       *geometryBlock
+	words       []uint32
+	jobs        []uint32
+	expected    []geometryCheck
 }
 
 type geometryCheck struct {
@@ -223,14 +226,14 @@ func (c *geometryCompute) record(cmd vk.CommandBuffer, frame int) {
 	}
 	id := &c.shader.RenderId
 	layout := vk.PipelineLayout(id.pipelineLayout.Handle)
-	set := vk.DescriptorSet(c.sets[frame].Handle)
+	f.dispatchSet = vk.DescriptorSet(c.sets[frame].Handle)
 	vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointCompute, vk.Pipeline(id.computePipeline.Handle))
-	vk.CmdBindDescriptorSets(cmd, vulkan_const.PipelineBindPointCompute, layout, 0, 1, &set, 0, nil)
-	first := uint32(len(f.words))
+	vk.CmdBindDescriptorSets(cmd, vulkan_const.PipelineBindPointCompute, layout, 0, 1, &f.dispatchSet, 0, nil)
+	f.jobOffset = uint32(len(f.words))
 	f.words = append(f.words, f.jobs...)
-	vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vulkan_const.ShaderStageComputeBit), 0, 4, unsafe.Pointer(&first))
+	vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vulkan_const.ShaderStageComputeBit), 0, 4, unsafe.Pointer(&f.jobOffset))
 	vk.CmdDispatch(cmd, uint32(len(f.jobs)), 1, 1)
 	f.jobs = f.jobs[:0]
-	barrier := vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessIndirectCommandReadBit | vulkan_const.AccessHostReadBit)}
-	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit), vk.PipelineStageFlags(vulkan_const.PipelineStageDrawIndirectBit|vulkan_const.PipelineStageHostBit), 0, 1, &barrier, 0, nil, 0, nil)
+	f.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessIndirectCommandReadBit | vulkan_const.AccessHostReadBit)}
+	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit), vk.PipelineStageFlags(vulkan_const.PipelineStageDrawIndirectBit|vulkan_const.PipelineStageHostBit), 0, 1, &f.barrier, 0, nil, 0, nil)
 }

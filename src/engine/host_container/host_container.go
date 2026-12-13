@@ -9,8 +9,8 @@ package host_container
 import (
 	"log/slog"
 	"runtime"
+	"runtime/trace"
 	"strconv"
-	"strings"
 	"weak"
 
 	"kaijuengine.com/engine"
@@ -83,27 +83,21 @@ func (c *Container) Run(width, height, x, y int, platformState any) error {
 		c.Host.Render()
 	}
 	c.PrepLock <- struct{}{}
-	traceRegionName := strings.Builder{}
 	for !c.Host.Closing {
-		traceRegionName.Reset()
-		traceRegionName.WriteString("Frame: ")
-		traceRegionName.WriteString(strconv.FormatUint(c.Host.Frame(), 10))
-		r := tracing.NewRegion(traceRegionName.String())
+		name := "Frame"
+		if trace.IsEnabled() {
+			name = "Frame: " + strconv.FormatUint(c.Host.Frame(), 10)
+		}
+		r := tracing.NewRegion(name)
 		c.Host.WaitForFrameRate()
 		deltaTime := clock.Stop()
 		clock.Start()
 		c.Host.Update(deltaTime)
 		if !c.Host.Closing {
 			if useRenderThread {
-				if err := c.Host.RenderThreadProcessPending(); err != nil {
-					slog.Error("Failed to prepare render-thread frame", "error", err)
+				if err := c.Host.RenderThreadNextFrame(); err != nil {
+					slog.Error("Failed to submit render-thread frame", "error", err)
 					c.Host.Close()
-				} else {
-					frame := c.Host.CaptureRenderFrame()
-					if err := c.Host.SubmitRenderFrame(frame); err != nil {
-						slog.Error("Failed to submit render-thread frame", "error", err)
-						c.Host.Close()
-					}
 				}
 			} else {
 				c.Host.Render()

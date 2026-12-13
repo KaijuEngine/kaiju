@@ -11,6 +11,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/pprof"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -168,26 +171,86 @@ func junglePyramidTextures(host *engine.Host, root string, mat jungle.Material) 
 }
 
 type pyramidReport struct {
-	SourceSHA256, GoVersion     string
-	Width, Height, Sections     int
-	Idle, Orbit                 jungle.Measurement
-	IdleGeometry, OrbitGeometry rendering.GeometryStats
+	SourceSHA256, GoVersion         string
+	Width, Height, Sections, Warmup int
+	GOMAXPROCS                      int
+	RenderThread, VerifyGeometry    bool
+	Idle, Orbit                     jungle.Measurement
+	IdleGeometry, OrbitGeometry     rendering.GeometryStats
+	IdleGPU, OrbitGPU               jungleGPUReport
+}
+
+type jungleGPUReport struct {
+	Supported              bool
+	Samples, DroppedPasses int
+	MedianMS, P95MS        float64
+	PassMedianMS           map[string]float64
+}
+
+// GPU results arrive behind the frame loop. Drop a transition window on
+// either side of the change in camera motion and deduplicate completed slots.
+func summarizeGPU(samples []rendering.GPUFrameTiming) jungleGPUReport {
+	r := jungleGPUReport{PassMedianMS: make(map[string]float64)}
+	var durations []time.Duration
+	passes := make(map[string][]time.Duration)
+	var sequence uint64
+	for _, s := range samples {
+		r.Supported = r.Supported || s.Supported
+		if s.Sequence <= sequence {
+			continue
+		}
+		sequence = s.Sequence
+		durations = append(durations, s.Duration)
+		r.DroppedPasses += s.Dropped
+		for _, p := range s.Passes[:s.Count] {
+			passes[p.Name] = append(passes[p.Name], p.Duration)
+		}
+	}
+	r.Samples = len(durations)
+	if len(durations) > 0 {
+		slices.Sort(durations)
+		r.MedianMS = float64(durations[(len(durations)-1)/2]) / 1e6
+		r.P95MS = float64(durations[(95*len(durations)-1)/100]) / 1e6
+	}
+	for k, t := range passes {
+		slices.Sort(t)
+		r.PassMedianMS[k] = float64(t[(len(t)-1)/2]) / 1e6
+	}
+	return r
 }
 
 func runPyramidFrames(host *engine.Host, root, sha string, mesh jungle.Mesh) {
+	profile := os.Getenv("KAIJU_JUNGLE_PROFILE") == "1"
+	if profile {
+		runtime.MemProfileRate = 1
+	}
 	cam := host.PrimaryCamera()
 	cam.SetProperties(43, .1, 180, float32(host.Window.Width()), float32(host.Window.Height()))
 	view, _ := host.RenderViews.Default()
 	center := mesh.Low.Add(mesh.High).Scale(.5)
-	const warmup = 120
+	warmup := 120
+	if raw := os.Getenv("KAIJU_JUNGLE_WARMUP"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			panic("KAIJU_JUNGLE_WARMUP must be a non-negative frame count")
+		}
+		warmup = n
+	}
 	const frames = 360
+	device := host.Window.GpuInstance.PrimaryDevice()
+	device.SetGPUTimingEnabled(true)
+	var timings [frames * 2]rendering.GPUFrameTiming
 	pose := func(i int) {
 		a := matrix.Deg2Rad(matrix.Float(i) + 30)
 		eye := center.Add(matrix.Vec3{matrix.Sin(a) * 64, 17, matrix.Cos(a) * 64})
 		cam.SetPositionAndLookAt(eye, center)
 	}
 	pose(0)
-	report := pyramidReport{SourceSHA256: sha, GoVersion: runtime.Version(), Width: host.Window.Width(), Height: host.Window.Height(), Sections: len(mesh.Sections)}
+	report := pyramidReport{
+		SourceSHA256: sha, GoVersion: runtime.Version(), GOMAXPROCS: runtime.GOMAXPROCS(0),
+		Width: host.Window.Width(), Height: host.Window.Height(), Sections: len(mesh.Sections), Warmup: warmup,
+		RenderThread: host.RenderThreadActive(), VerifyGeometry: os.Getenv("KAIJU_VERIFY_GEOMETRY") == "1",
+	}
 	var samples [frames]time.Duration
 	var before, after runtime.MemStats
 	var last time.Time
@@ -198,22 +261,30 @@ func runPyramidFrames(host *engine.Host, root, sha string, mesh jungle.Mesh) {
 			return
 		}
 		if frame == 0 {
+			if profile {
+				writeJungleProfile(root, "before")
+			}
 			runtime.ReadMemStats(&before)
 			last = time.Now()
 		} else if frame <= frames*2 {
 			now := time.Now()
 			samples[(frame-1)%frames] = now.Sub(last)
 			last = now
+			timings[frame-1] = device.GPUTiming()
 			if frame%frames == 0 {
 				runtime.ReadMemStats(&after)
 				stats := view.GeometryStats()
-				if stats.Triangles == 0 || stats.SourceTriangles == 0 {
+				if stats.Triangles == 0 || stats.SourceTriangles != int(mesh.Triangles) || stats.IndirectPages == 0 {
 					panic("missing virtualized pyramid geometry")
 				}
-				if os.Getenv("KAIJU_VERIFY_GEOMETRY") == "1" && stats.VerifiedGPUFrames == 0 {
+				if report.VerifyGeometry && stats.VerifiedGPUFrames == 0 {
 					panic("indirect command verification did not run")
 				}
 				if frame == frames {
+					if profile {
+						writeJungleProfile(root, "idle")
+						os.Exit(0)
+					}
 					report.Idle = jungle.Summarize(samples[:], before, after)
 					report.IdleGeometry = stats
 					runtime.ReadMemStats(&before)
@@ -221,6 +292,8 @@ func runPyramidFrames(host *engine.Host, root, sha string, mesh jungle.Mesh) {
 				} else {
 					report.Orbit = jungle.Summarize(samples[:], before, after)
 					report.OrbitGeometry = stats
+					report.IdleGPU = summarizeGPU(timings[8 : frames-8])
+					report.OrbitGPU = summarizeGPU(timings[frames+8 : 2*frames-8])
 					pose(0)
 					host.RunAfterFrames(8, func() {
 						img, err := captureScreenshotImage(host)
@@ -238,6 +311,12 @@ func runPyramidFrames(host *engine.Host, root, sha string, mesh jungle.Mesh) {
 							panic(err)
 						}
 						fmt.Println(string(data))
+						if report.IdleGPU.Supported && (report.IdleGPU.Samples == 0 || report.OrbitGPU.Samples == 0) {
+							panic("missing GPU timing results")
+						}
+						if os.Getenv("KAIJU_JUNGLE_REQUIRE_ZERO") == "1" && report.Idle.TotalMallocs != 0 {
+							panic(fmt.Sprintf("idle benchmark allocated %d objects", report.Idle.TotalMallocs))
+						}
 						os.Exit(0)
 					})
 				}
@@ -248,4 +327,21 @@ func runPyramidFrames(host *engine.Host, root, sha string, mesh jungle.Mesh) {
 		}
 		frame++
 	})
+}
+
+// Profile in a separate process run so GC and heap sampling do not pollute
+// timing data. Compare the two snapshots with go tool pprof -base.
+func writeJungleProfile(root, name string) {
+	runtime.GC()
+	runtime.GC()
+	f, err := os.Create(filepath.Join(root, "pyramid-"+name+".pprof"))
+	if err != nil {
+		panic(err)
+	}
+	if err = pprof.Lookup("allocs").WriteTo(f, 0); err != nil {
+		panic(err)
+	}
+	if err = f.Close(); err != nil {
+		panic(err)
+	}
 }
