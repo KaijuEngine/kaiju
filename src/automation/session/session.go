@@ -137,7 +137,7 @@ func (s Session) Handler() mcp.Handler {
 				caps = []string{"preview"}
 				for _, cap := range s.Capabilities {
 					switch cap {
-					case "stage", "assets", "history", "animation", "tools":
+					case "stage", "assets", "history", "animation", "components", "tools":
 						caps = append(caps, cap)
 					}
 				}

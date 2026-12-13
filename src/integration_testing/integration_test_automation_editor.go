@@ -34,8 +34,22 @@ func integrationAutomationEditor(host *engine.Host) {
 			panic(err)
 		}
 	}
-	if err = os.WriteFile(filepath.Join(root, "database", "project.json"), []byte(`{"Name":"Fixture"}`), 0600); err != nil {
+	sdk, err := filepath.Abs("src")
+	if err != nil {
 		panic(err)
+	}
+	for name, data := range map[string]string{
+		"database/project.json": `{"Name":"Fixture"}`,
+		"go.work":               fmt.Sprintf("go 1.27.0\nuse ./src\nuse %q\n", filepath.ToSlash(sdk)),
+		"src/go.mod":            "module game\ngo 1.27.0\n",
+		"src/components.go": `package main
+import "kaijuengine.com/engine"
+type Spinner struct{ Speed int }
+func (*Spinner) Init(*engine.Entity, *engine.Host) {}`,
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
+			panic(err)
+		}
 	}
 	handler, cleanup, err := editor.IntegrationAutomation(host, root)
 	if err != nil {
@@ -60,6 +74,10 @@ func integrationAutomationEditor(host *engine.Host) {
 				_, e := h(ctx, "execute", raw)
 				return e
 			}
+			check(run(`local matches=kaiju.components.list{query="Spinner"}
+   assert(#matches==1)
+   local spinner=kaiju.components.describe{id=matches[1].id}
+   assert(spinner.name=="Spinner" and spinner.fields[1].name=="Speed")`))
 			check(run(`local s=kaiju.stage.current()
    s:create('cube',{name='Block',shader={Color={1,0.2,0.1,1}}})
    local b=s:create('sphere',{name='Ball',position=vec3(2,0,0)})

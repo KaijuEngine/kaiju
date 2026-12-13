@@ -41,6 +41,7 @@ type MenuBarHandler interface {
 	BuildAndRun(buildMode project.GameBuildMode)
 	BuildAndRunCurrentStage()
 	OpenCodeEditor()
+	OpenCodeEditorAt(path string)
 	CreateNewStage()
 	SaveCurrentStage()
 	CreateNewCamera()

@@ -11,7 +11,7 @@ This guide explains how to build and run a Kaiju game **without** using the grap
 ---
 ## Prerequisites
 
-* **Go 1.26+** installed and available on your `PATH`.
+* **Go 1.27+** installed and available on your `PATH`.
 * A recent **Git** client to clone the repository.
 * Use `CGO_ENABLED=0` for desktop builds. Android packaging still requires the NDK.
 

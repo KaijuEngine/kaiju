@@ -8,6 +8,8 @@ part thought out before writing any code.
 *Note: "the developer" is used to describe the person interacting with the
 editor who is actively developing a game/application.*
 
+See [Choosing a project engine](../../docs/engine/project_engines.md) for managed SDKs, embedded engines, custom checkouts and upgrades.
+
 ## Go code design
 Every attempt is made to make the code as performant as possible and generate
 as little of memory garbage as possible. All new code must be thoroughly planned

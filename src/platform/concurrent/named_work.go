@@ -14,6 +14,8 @@ import (
 )
 
 type WorkGroup struct {
+	// Owner is an optional creation context, set once before sharing the group.
+	Owner any
 	work  map[string][]func()
 	mutex sync.Mutex
 }

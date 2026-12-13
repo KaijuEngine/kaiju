@@ -13,13 +13,12 @@ import (
 	"image/draw"
 	"io"
 	"sync"
+	"uuid"
 
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/textures"
-
-	"github.com/KaijuEngine/uuid"
 )
 
 type GPUImageWriteRequest struct {
@@ -274,7 +273,7 @@ func (t *Texture) pendingDataSize() uintptr {
 
 func selectKey(req string) string {
 	if req == textures.GenerateUniqueTextureKey {
-		return uuid.NewString()
+		return uuid.NewV4().String()
 	}
 	return req
 }

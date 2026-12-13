@@ -7,11 +7,15 @@
 // Package aidriver implements the game-thread operations of an instrumented game.
 package aidriver
 
-import "kaijuengine.com/engine"
+import (
+	"kaijuengine.com/automation/components"
+	"kaijuengine.com/engine"
+)
 
 type driver struct {
 	host    *engine.Host
 	focused bool
+	schemas components.Source
 }
 
 // framebufferSize returns the swap-chain pixel dimensions (what a screenshot

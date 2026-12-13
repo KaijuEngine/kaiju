@@ -15,6 +15,9 @@ import (
 )
 
 func main() {
+	if !prepareLaunch() {
+		return
+	}
 	runtime.LockOSThread()
 	go func() {
 		_main(nil)

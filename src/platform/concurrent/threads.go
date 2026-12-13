@@ -30,10 +30,16 @@ func (t *Threads) Initialize() {
 	t.cond = sync.NewCond(&t.mutex)
 }
 
-func (t *Threads) ThreadCount() int { return t.count }
+func (t *Threads) ThreadCount() int {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+	return t.count
+}
 
 func (t *Threads) Start() {
 	defer tracing.NewRegion("Threads.Start").End()
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
 	t.count = runtime.NumCPU()
 	for i := 0; i < t.count; i++ {
 		go t.work(i)
@@ -48,6 +54,8 @@ func (t *Threads) Stop() {
 	for t.count > 0 {
 		t.cond.Wait()
 	}
+	t.queue = nil
+	t.head, t.queued = 0, 0
 	t.mutex.Unlock()
 }
 
@@ -92,6 +100,9 @@ func (t *Threads) pop() func(int) {
 	t.queue[t.head] = nil
 	t.head = (t.head + 1) % len(t.queue)
 	t.queued--
+	if t.queued == 0 {
+		t.head = 0
+	}
 	return action
 }
 
