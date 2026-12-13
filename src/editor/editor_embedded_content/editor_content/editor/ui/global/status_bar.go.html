@@ -23,30 +23,33 @@
 				margin-left: 5px;
 			}
 			#logPopup {
-				position: absolute;
-				bottom: 2em;
-				width: 50%;
-				left: 50%;
-				height: 30%;
-				transform: translateX(-50%);
-				background-color: #1C1B1A;
-				border: 2px solid #575757;
-				border-radius: 5px;
-				color: white;
-				overflow-y: scroll;
-				z-index: 90;
+				position: absolute; bottom: calc(var(--ed-status-bar-height) + 6px);
+				left: 50%; transform: translateX(-50%); width: 760px; max-width: 96vw;
+				height: 320px; max-height: 65vh; z-index: 90;
+				display: flex; flex-direction: column;
+				background-color: #252423; color: #F4F4F5; font-size: 13px;
+				border: 1px solid #504D4A; border-radius: 10px;
 			}
+			.logHeader {
+				display: flex; align-items: center; width: 100%; height: 46px;
+				padding: 0 12px 0 16px; border-bottom: 1px solid #413E3C;
+			}
+			.logTitle { flex: 1; font-size: 15px; font-weight: 600; }
+			.logHeader button {
+				font-family: 'MaterialIcons-Regular'; font-size: 17px; width: 28px; height: 28px;
+				background-color: transparent; color: #BCB6B1; border: none; border-radius: 5px; padding: 0;
+			}
+			.logHeader button:hover { background-color: #423E3A; color: white; }
+			#logList { flex: 1; width: 100%; min-height: 0; overflow-y: auto; padding: 6px; }
 			.logLine {
-				padding: 5px;
+				width: 100%; padding: 6px 10px; border-radius: 5px; line-height: 1.4;
+				color: #DAD5D1; overflow-wrap: anywhere;
 			}
-			.error {
-				background-color: #9C2121;
-			}
-			.warn {
-				background-color: #A87A2A;
-			}
-			.errorStatus { color: #ee6b6b; }
-			.warnStatus { color: #f7ed69; }
+			.logLine:hover { background-color: #393532; }
+			.logLine.error { background-color: #482B2B; }
+			.logLine.warn { background-color: #403522; }
+			.logLine.error, .errorStatus { color: #FFAA99; }
+			.logLine.warn, .warnStatus { color: #F6CC87; }
 		</style>
 	</head>
 	<body>
@@ -55,8 +58,14 @@
 				<span style="font-family: 'MaterialIcons-Regular';">&#xE5CC;</span><span id="log" onclick="openLogWindow">No logs</span>
 			</div>
 		</div>
-		<div id="logPopup" onclick="closePopup" onmiss="closePopup" oncontextmenu="rightClickLogEntry">
-			<div id="logEntryTemplate" class="logLine" oncontextmenu="rightClickLogEntry">Logs...</div>
+		<div id="logPopup" onclick="closePopup" onmiss="closePopup">
+			<div class="logHeader">
+				<span class="logTitle">Editor log</span>
+				<button title="Close" onclick="closePopup">&#xE5CD;</button>
+			</div>
+			<div id="logList">
+				<div id="logEntryTemplate" class="logLine" oncontextmenu="rightClickLogEntry">Logs...</div>
+			</div>
 		</div>
 	</body>
 </html>

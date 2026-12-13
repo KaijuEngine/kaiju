@@ -112,7 +112,7 @@ func testMenuBar(host *engine.Host) {
 			count := 0
 			for y := area.Min.Y; y < area.Max.Y; y++ {
 				for x := area.Min.X; x < area.Max.X; x++ {
-					if img.RGBAAt(x, y) == (color.RGBA{37, 37, 38, 255}) {
+					if img.RGBAAt(x, y) == (color.RGBA{43, 41, 39, 255}) {
 						count++
 					}
 				}

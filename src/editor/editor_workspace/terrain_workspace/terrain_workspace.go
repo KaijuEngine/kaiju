@@ -293,9 +293,6 @@ func (w *TerrainWorkspace) Open() {
 	}
 	w.refreshToolPanels()
 	w.stageView.Open()
-	if w.tooltip != nil {
-		w.tooltip.UI.Hide()
-	}
 	w.stageView.SetViewportToolOwner(w)
 }
 
@@ -1249,6 +1246,9 @@ func (w *TerrainWorkspace) hideCreateDialog() {
 	if w.createDialog != nil {
 		w.createDialog.UI.Hide()
 	}
+	if w.tooltip != nil {
+		w.tooltip.UI.Hide()
+	}
 }
 
 func (w *TerrainWorkspace) setActiveName(text string) {
@@ -2001,6 +2001,7 @@ func (w *TerrainWorkspace) buttonMouseEnter(e *document.Element) {
 	}
 	w.tooltip.InnerLabel().SetText(text)
 	w.tooltip.UI.Show()
+	w.buttonMouseMove(e)
 }
 
 func (w *TerrainWorkspace) buttonMouseMove(e *document.Element) {
@@ -2012,9 +2013,8 @@ func (w *TerrainWorkspace) buttonMouseMove(e *document.Element) {
 	if !ui.Entity().IsActive() {
 		ui.Show()
 	}
-	p := w.Host.Window.Mouse.ScreenPosition()
 	w.Host.RunOnMainThread(func() {
-		ui.Layout().SetOffset(p.X()+12, p.Y()+18)
+		common_workspace.PositionTooltip(ui)
 	})
 }
 

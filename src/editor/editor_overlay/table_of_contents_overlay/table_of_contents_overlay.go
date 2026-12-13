@@ -53,8 +53,12 @@ func (o *TableOfContentsOverlay) Close() {
 
 func (o *TableOfContentsOverlay) clickRemove(e *document.Element) {
 	defer tracing.NewRegion("TableOfContentsOverlay.clickRemove").End()
-	o.config.TOC.Remove(e.Attribute("id"))
+	o.config.TOC.Remove(e.Attribute("data-key"))
 	o.changed = true
+	if len(o.config.TOC.Entries) == 0 {
+		empty, _ := o.doc.GetElementById("empty")
+		o.doc.SetElementClassesWithoutApply(empty, "pickerMessage")
+	}
 	o.doc.RemoveElement(e.Parent.Value())
 }
 

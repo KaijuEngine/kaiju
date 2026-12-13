@@ -1,0 +1,44 @@
+.backdrop {
+	position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+	background-color: rgba(0, 0, 0, 0.48);
+}
+.modal {
+	position: absolute; top: 50%; left: 50%; transform: translate(-50% -50%);
+	display: flex; flex-direction: column;
+	width: 480px; max-width: 94vw; max-height: 94vh;
+	background-color: #252423; border: 1px solid #504D4A; border-radius: 10px;
+	font-size: 13px; color: #F4F4F5;
+}
+.modalHeader, .modalFooter {
+	display: flex; align-items: center; gap: 8px; width: 100%; padding: 0 20px;
+}
+.modalHeader { height: 56px; border-bottom: 1px solid #413E3C; }
+.modalTitle {
+	flex: 1; min-width: 0; font-size: 18px; font-weight: 600; margin: 0;
+	white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.modalFooter { height: 62px; justify-content: flex-end; border-top: 1px solid #413E3C; }
+.modalFields {
+	width: 100%; padding: 18px 20px 20px; max-height: calc(94vh - 120px);
+	overflow-y: auto;
+}
+.modalDescription {
+	width: 100%; margin: 0; line-height: 1.5; color: #DAD5D1;
+	white-space: pre-wrap; overflow-wrap: anywhere;
+}
+button.modalClose {
+	font-family: 'MaterialIcons-Regular'; font-size: 17px; font-weight: normal; line-height: 1;
+	width: 30px; height: 30px; padding: 0; color: #BCB6B1; background-color: transparent;
+	border: none; border-radius: 6px; cursor: pointer;
+}
+button.modalButton, input.modalInput {
+	height: 34px; border-radius: 6px; color: #F4F4F5; font-size: 13px;
+}
+button.modalButton {
+	background-color: #32302E; border: 1px solid #504D4A; padding: 0 14px; cursor: pointer;
+}
+button.modalClose:hover, button.modalButton:hover { background-color: #423E3A; color: white; }
+button.modalButton.primary { background-color: #B44733; border-color: #C75A43; font-weight: 600; }
+button.modalButton.primary:hover { background-color: #CA523D; }
+input.modalInput { padding: 0 10px; background-color: #1B1A1A; border: 1px solid #494644; }
+input.modalInput:focus { border-color: #ABA7A5; }

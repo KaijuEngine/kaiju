@@ -2,6 +2,7 @@
 <html data-kaiju-trim-indent>
 	<head>
 		<link rel="stylesheet" href="kaiju:theme" />
+		<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
 		<style>
 			body {
 				color: white;
@@ -119,32 +120,24 @@
 				border-color: #a52222;
 			}
 			#createTerrainDialog {
-				position: absolute;
-				left: 19em;
-				top: calc(var(--ed-menu-bar-height) + 0.8em);
-				width: 17em;
-				padding: 0.7em;
-				background-color: #121212;
-				border: 3px solid #575757;
-				z-index: 20;
+				width: 392px; max-height: calc(100vh - 64px); z-index: 20;
 			}
-			input {
-					height: 2em;
+			#createTerrainDialog .modalFields { max-height: calc(100vh - 184px); }
+			.createField {
+				display: flex; width: 100%; align-items: center; height: 34px;
+				color: #DAD5D1; font-size: 13px;
 			}
+			.createField + .createField { margin-top: 10px; }
+			.createField span { flex: 1; }
+			.createField input { width: 50%; }
+			input { height: 2em; }
 			#tooltip {
-				position: absolute;
-				padding: 5px;
-				background-color: #282828;
-				border: 2px solid #AAA;
-				color: #DDD;
-				top: 0;
-				left: 0;
-				z-index: 30;
-				pointer-events: none;
-				white-space: pre;
-				font-size: 0.85em;
+				position: absolute; z-index: 30; pointer-events: none;
+				padding: 7px 10px; max-width: 94vw;
+				background-color: #2B2927; border: 1px solid #56514D; border-radius: 6px;
+				color: #F4F4F5; font-size: 12px;
 			}
-	.toolRow { display: flex; flex-wrap: wrap; }
+			.toolRow { display: flex; flex-wrap: wrap; }
 		</style>
 
 	<body>
@@ -325,34 +318,41 @@
 			<div id="terrainStatus">Hover a terrain to inspect coordinates</div>
 		</div>
 
-		<div id="createTerrainDialog">
-			<h3>Create Terrain</h3>
-			<div class="field">
-				<span>Resolution</span>
-				<input id="createResolution" type="number" value="33" />
+		<div id="createTerrainDialog" class="modal">
+			<div class="modalHeader">
+				<span class="modalTitle">Create terrain</span>
+				<button class="modalClose" onclick="clickCancelCreate" title="Close">&#xE5CD;</button>
 			</div>
-			<div class="field">
-				<span>Size X</span>
-				<input id="createSizeX" type="number" value="100" />
+			<div class="modalFields">
+				<div class="createField">
+					<span>Resolution</span>
+					<input class="modalInput" id="createResolution" type="number" value="33" />
+				</div>
+				<div class="createField">
+					<span>Size X</span>
+					<input class="modalInput" id="createSizeX" type="number" value="100" />
+				</div>
+				<div class="createField">
+					<span>Size Z</span>
+					<input class="modalInput" id="createSizeZ" type="number" value="100" />
+				</div>
+				<div class="createField">
+					<span>Floor height</span>
+					<input class="modalInput" id="createFloorHeight" type="number" value="-100" />
+				</div>
+				<div class="createField">
+					<span>Ceiling height</span>
+					<input class="modalInput" id="createCeilingHeight" type="number" value="100" />
+				</div>
+				<div class="createField">
+					<span>Initial height</span>
+					<input class="modalInput" id="createInitialHeight" type="number" value="0" />
+				</div>
 			</div>
-			<div class="field">
-				<span>Size Z</span>
-				<input id="createSizeZ" type="number" value="100" />
+			<div class="modalFooter">
+				<button class="modalButton" onclick="clickCancelCreate" onmouseenter="buttonMouseEnter" onmouseleave="buttonMouseLeave" onmousemove="buttonMouseMove" data-tooltip="Cancel terrain creation">Cancel</button>
+				<button class="modalButton primary" onclick="clickConfirmCreate" onmouseenter="buttonMouseEnter" onmouseleave="buttonMouseLeave" onmousemove="buttonMouseMove" data-tooltip="Create the new terrain asset">Create terrain</button>
 			</div>
-			<div class="field">
-				<span>Floor</span>
-				<input id="createFloorHeight" type="number" value="-100" />
-			</div>
-			<div class="field">
-				<span>Ceiling</span>
-				<input id="createCeilingHeight" type="number" value="100" />
-			</div>
-			<div class="field">
-				<span>Initial</span>
-				<input id="createInitialHeight" type="number" value="0" />
-			</div>
-			<button onclick="clickConfirmCreate" onmouseenter="buttonMouseEnter" onmouseleave="buttonMouseLeave" onmousemove="buttonMouseMove" data-tooltip="Create the new terrain asset">Create</button>
-			<button onclick="clickCancelCreate" onmouseenter="buttonMouseEnter" onmouseleave="buttonMouseLeave" onmousemove="buttonMouseMove" data-tooltip="Cancel terrain creation">Cancel</button>
 		</div>
 		<span id="tooltip">Tooltip...</span>
 	</body>

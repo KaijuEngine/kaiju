@@ -1,51 +1,41 @@
 <!DOCTYPE html>
 <html data-kaiju-trim-indent>
-	<head>
-		<link rel="stylesheet" href="kaiju:theme" />
-		<style>
-			body {
-				padding: 0;
-				margin: 0;
-			}
-			#console {
-				position: absolute;
-				top: 0;
-				width: 100%;
-				height: 50%;
-				background-color: #000;
-				padding: 10px;
-				border-bottom: 1px solid white;
-				z-index: 100;
-			}
-			#consoleContent {
-				padding: 0;
-				width: 100%;
-				height: calc(100% - 42px);
-				overflow-y: scroll;
-				color: white;
-			}
-			#consoleInputArea {
-				position: absolute;
-				left: 10px;
-				bottom: 10px;
-				width: calc(100% - 20px);
-				height: 32px;
-			}
-			#consoleInput {
-				width: 100%;
-				height: 100%;
-				padding-left: 0.6em;
-			}
-		</style>
-	</head>
-	<body>
-		<div id="console">
-			<div id="consoleContent">
-				[Kaiju Console]
-			</div>
-			<div id="consoleInputArea">
-				<input id="consoleInput" type="text" placeholder="Command..." />
-			</div>
+<head>
+	<link rel="stylesheet" href="kaiju:theme" />
+	<style>
+		#console {
+			position: absolute; top: 0; left: 0; width: 100%; height: 50%; z-index: 100;
+			display: flex; flex-direction: column; font-size: 13px;
+			background-color: #252423; color: #F4F4F5; border-bottom: 1px solid #504D4A;
+		}
+		.header, #consoleInputArea { display: flex; align-items: center; width: 100%; padding: 0 16px; gap: 10px; }
+		.header { height: 42px; border-bottom: 1px solid #413E3C; }
+		.title { flex: 1; font-weight: 600; font-size: 15px; }
+		.key { padding: 2px 7px; font-size: 12px; color: #C6C0BC; border: 1px solid #504D4A; border-radius: 4px; }
+		#consoleContent {
+			width: 100%; flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px;
+			background-color: #1C1B1A; color: #DAD5D1; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5;
+		}
+		#consoleInputArea { height: 56px; border-top: 1px solid #413E3C; }
+		.prompt { font-family: 'MaterialIcons-Regular'; font-size: 18px; color: #EFB09D; }
+		#consoleInput {
+			flex: 1; min-width: 0; height: 34px; padding: 0 10px; background-color: #1B1A1A;
+			color: #F4F4F5; font-size: 13px; border: 1px solid #494644; border-radius: 6px;
+		}
+		#consoleInput:focus { border-color: #ABA7A5; }
+	</style>
+</head>
+<body>
+	<div id="console">
+		<div class="header">
+			<span class="title">Kaiju console</span>
+			<span class="key">F1</span>
 		</div>
-	</body>
+		<div id="consoleContent">Type help to list available commands.</div>
+		<div id="consoleInputArea">
+			<span class="prompt">&#xE5CC;</span>
+			<input id="consoleInput" type="text" placeholder="Enter command..." />
+		</div>
+	</div>
+</body>
 </html>
