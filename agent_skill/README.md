@@ -7,12 +7,11 @@ the agent loads on demand.
 
 | Skill | Folder | What it does |
 |-------|--------|--------------|
+| `kaijuengine-automation` | [`kaijuengine-automation/`](kaijuengine-automation/SKILL.md) | Author stages, assets, layouts and animations through editor MCP or headless Lua. Inspect state and verify changes with captures. |
 | `kaijuengine-game-dev` | [`kaijuengine-game-dev/`](kaijuengine-game-dev/) | Building games/tools on the engine: `GameInterface` bootstrap, `Host` runtime, entities & the custom `matrix` library, the Vulkan Drawing system, the HTML/CSS-like UI, build tags, testing. |
 | `kaijuengine-aidriver` | [`kaijuengine-aidriver/`](kaijuengine-aidriver/) | Attach to Kaiju MCP over stdio or authenticated localhost HTTP. Inspect live entities, capture images, send input, and run Lua playtests in instrumented games. |
 
-The skill format is Anthropic's. Tools that natively support skills (Claude Code, the Claude
-apps) load them directly. Other agentic tools don't have a "skills" concept, but they all read
-some form of rules/instructions file — so you point that file at these markdown files instead.
+The [engine instructions](../AGENTS.md) link directly to the Markdown. No installation is needed to read it. For a standalone game, see its generated `AGENTS.md` or run the editor executable with `guide`.
 
 ---
 
@@ -25,22 +24,16 @@ Skills are auto-discovered from two locations:
 - **Personal** (all your projects): `~/.claude/skills/`
 - **Project** (this repo only, shareable via git): `<repo>/.claude/skills/`
 
-Copy or symlink each skill directory into one of those. Symlinking keeps them in sync with
-this folder:
+Run these examples from the repository root to link the desired skills on your machine.
 
 ```bash
-# Personal — available in every project
 mkdir -p ~/.claude/skills
-ln -s "$PWD/kaijuengine-game-dev"   ~/.claude/skills/kaijuengine-game-dev
-ln -s "$PWD/kaijuengine-aidriver"   ~/.claude/skills/kaijuengine-aidriver
-
-# …or project-scoped (checked in, shared with the team)
-mkdir -p .claude/skills
-ln -s "$PWD/kaijuengine-game-dev"   .claude/skills/kaijuengine-game-dev
-ln -s "$PWD/kaijuengine-aidriver"   .claude/skills/kaijuengine-aidriver
+ln -s "$PWD/agent_skill/kaijuengine-automation" ~/.claude/skills/kaijuengine-automation
+ln -s "$PWD/agent_skill/kaijuengine-game-dev"   ~/.claude/skills/kaijuengine-game-dev
+ln -s "$PWD/agent_skill/kaijuengine-aidriver"   ~/.claude/skills/kaijuengine-aidriver
 ```
 
-Run `cd <skill>` from the repo root so `$PWD` resolves correctly, or use absolute paths.
+For project-scoped installation, copy the desired folders into `.claude/skills/` at the repository root.
 Verify with `/skills` (or just start a session — skills are listed at startup). No restart of
 an existing session picks them up; start a new one.
 
@@ -60,7 +53,7 @@ exact option name in your SDK version.
 
 ---
 
-## Tools without native skills
+## Using project instructions
 
 These tools load a rules/instructions file automatically. They won't parse the `SKILL.md`
 frontmatter, so the reliable pattern is: **add a short pointer in the tool's rules file that
@@ -71,6 +64,8 @@ Drop a block like this into the relevant file:
 
 ```markdown
 ## Kaiju Engine skills
+For editor MCP, headless Lua and project authoring, read
+`agent_skill/kaijuengine-automation/SKILL.md`.
 When working on Kaiju Engine code (anything importing `kaijuengine.com/...`), first read
 `agent_skill/kaijuengine-game-dev/SKILL.md` and its `reference/` files.
 To inspect or control a game using Kaiju MCP or the automation CLI, read

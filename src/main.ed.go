@@ -10,6 +10,7 @@ package main
 
 import (
 	"embed"
+	"flag"
 	"fmt"
 	"os"
 
@@ -25,6 +26,7 @@ import (
 var src embed.FS
 
 func init() {
+	flag.Usage = editor.AutomationUsage
 	project_file_system.EngineFS.EngineFileSystemInterface = src
 }
 

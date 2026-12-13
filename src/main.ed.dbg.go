@@ -9,6 +9,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"io/fs"
 	"os"
@@ -27,6 +28,7 @@ func (r srcRoot) ReadDir(name string) ([]os.DirEntry, error) {
 }
 
 func init() {
+	flag.Usage = editor.AutomationUsage
 	// TODO:  A different working directory could be set, "src" wouldn't work
 	fs, err := os.OpenRoot("src")
 	if err != nil {

@@ -68,8 +68,11 @@ git clone https://github.com/KaijuEngine/kaiju.git
 
 You can fetch the content tools later with `git submodule update --init --recursive`.
 
+## AI agents and automation
+
+Run the editor executable with `guide` for an offline introduction to Lua and MCP. Start with [AGENTS.md](AGENTS.md) or the [automation skill](agent_skill/kaijuengine-automation/SKILL.md). See [Lua commands and examples](docs/engine/automation.md), [MCP and gameplay testing](docs/engine/automation_mcp.md) and the [documentation index](docs/llms.txt).
+
 ## Documentation
-To edit a stage from Lua, run scripts without opening a window, or connect an AI client, see [Automation](docs/engine/automation.md) and [MCP and gameplay testing](docs/engine/automation_mcp.md).
 
 To run the documentation locally, you need to install `mkdocs` and `mkdocs-material`.
 

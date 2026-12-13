@@ -128,6 +128,9 @@ Each frame the host runs, in order:
 
 ## Verifying visually
 
+For Lua stage authoring, live editor MCP or headless previews, see the
+`kaijuengine-automation` skill or run the editor executable with `guide`.
+
 - For automated visual checks, use the **integration testing** framework
   (screenshots / video) — see `reference/building-and-testing.md`.
 - To inspect a running game, capture screenshots or simulate input, use the

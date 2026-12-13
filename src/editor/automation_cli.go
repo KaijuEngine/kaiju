@@ -19,6 +19,31 @@ import (
 	"kaijuengine.com/editor/project"
 )
 
+// AutomationUsage includes automation in the editor's top-level -h / --help.
+// Keep the ordinary engine launcher flags discoverable as well.
+func AutomationUsage() {
+	fmt.Fprint(flag.CommandLine.Output(), `Kaiju editor
+
+  guide                             Print the offline Lua and MCP guide as Markdown
+  help [query]                      Search the Lua API and examples as JSON
+  inspect session --project DIR     Show the session mode and capabilities
+  inspect stage.summary --attach    Read the open editor using KAIJU_MCP_TOKEN
+  eval "return kaiju.session()" --project DIR
+  run FILE.lua --project DIR [--out preview.png]
+  render --project DIR --stage NAME --out image.png
+  mcp --project DIR                 Serve a headless project over stdio
+  mcp --attach                      Bridge stdio to an authenticated local editor
+  test FILE.lua --project DIR       Run Lua assertions (--launch builds and runs a game)
+  build --project DIR               Build and package a game
+
+Headless edits expire on exit. Saving requires --allow-save and a script save call.
+Use COMMAND --help for flags. Without a command Kaiju opens the editor.
+
+Launch flags
+`)
+	flag.PrintDefaults()
+}
+
 // AutomationCLI is called by both embedded and raw-source entry points before
 // bootstrap initializes a window, audio, rendering or game code.
 func AutomationCLI(args []string) (bool, error) {
@@ -26,13 +51,20 @@ func AutomationCLI(args []string) (bool, error) {
 		return false, nil
 	}
 	switch args[0] {
-	case "run", "eval", "mcp", "inspect", "help", "test", "build", "render":
+	case "guide", "run", "eval", "mcp", "inspect", "help", "test", "build", "render":
 		return true, runAutomationCLI(args[0], args[1:], os.Stdin, os.Stdout)
 	}
 	return false, nil
 }
 
 func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) error {
+	if cmd == "guide" {
+		if len(args) != 0 && !(len(args) == 1 && (args[0] == "--help" || args[0] == "-h")) {
+			return errors.New("guide takes no arguments")
+		}
+		_, err := io.WriteString(out, project.AgentGuide())
+		return err
+	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	launch := fs.Bool("launch", false, "build and launch an instrumented game for this command")
 	root := fs.String("project", ".", "project directory")
@@ -41,21 +73,23 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	attach := fs.Bool("attach", false, "connect to a running Kaiju MCP session")
 	port := fs.Int("port", 1337, "localhost MCP port")
 	transport := fs.String("transport", "stdio", "stdio or http")
-	save := fs.Bool("allow-save", false, "grant stage:save() permission")
+	save := fs.Bool("allow-save", false, "permit stage saves, UI saves and asset imports")
 	release := fs.Bool("release", false, "package a release build")
 	instrument := fs.Bool("ai-driver", false, "include game MCP in a development build")
-	target := fs.String("target", "", "window, viewport or an offscreen geometry pass")
+	target := fs.String("target", "", "editor, viewport, ui, game or a headless pass such as geometry or material")
 	width := fs.Int("width", 960, "offscreen preview width")
 	height := fs.Int("height", 540, "offscreen preview height")
 	clipTime := fs.Float64("time", -1, "sample headless transform timelines at this time in seconds")
 	camera := fs.String("camera", "", "offscreen camera name or id")
 	path := fs.String("out", "", "output image path")
 	var arg string
-	if len(args) > 0 && !strings.HasPrefix(args[0], "--") {
+	if len(args) > 0 && args[0] != "-h" && !strings.HasPrefix(args[0], "--") {
 		arg = args[0]
 		args = args[1:]
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
+		return nil
+	} else if err != nil {
 		return err
 	}
 	if fs.NArg() == 1 && arg == "" {
