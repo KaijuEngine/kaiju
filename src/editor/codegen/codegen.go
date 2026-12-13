@@ -174,6 +174,7 @@ func DiscoverContext(ctx context.Context, dir string, patterns, tags, env []stri
 			}
 			g.AutoRegister = !registered
 			g.Lifecycle = hooks
+			g.Metadata = marker.metadata
 			g.PointerReceiver = hasInit && !types.Implements(named, entityData)
 			g.MainPackage = pkg.Name == "main"
 			if registered && reg != pkg.PkgPath {
@@ -186,6 +187,19 @@ func DiscoverContext(ctx context.Context, dir string, patterns, tags, env []stri
 				g.RegisterKey = marker.id
 			}
 			record(seen, "component ID", g.RegisterKey, named.String())
+			result = append(result, g)
+		}
+	}
+	// Projects keep Lua beside gameplay Go sources. General package queries
+	// (including the SDK's own package tests) have no implicit script root.
+	if slices.Contains(patterns, "./src/...") {
+		scripts, err := discoverLua(ctx, dir)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		for _, g := range scripts {
+			record(seenPOD, "POD name", g.Pkg+"."+g.Name, g.Lua.Path)
+			record(seen, "component ID", g.RegisterKey, g.Lua.Path)
 			result = append(result, g)
 		}
 	}

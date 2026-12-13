@@ -18,7 +18,6 @@ import (
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/component_schema"
-	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
@@ -264,7 +263,7 @@ func (p *Project) findEntityRefs(e *stages.EntityDescription, id string) []Conte
 			if s, ok := dataBindingReferenceString(v); !ok || s != id {
 				continue
 			}
-			if content, known := p.contentReferenceField(e.DataBinding[i].RegistraionKey, k); content || !known {
+			if content, known := p.contentReferenceField(e.DataBinding[i].RegistraionKey, e.DataBinding[i].Version, k); content || !known {
 				sub.SubReference = append(sub.SubReference, ContentReference{
 					Id:     id,
 					Name:   k,
@@ -287,17 +286,14 @@ func (p *Project) findEntityRefs(e *stages.EntityDescription, id string) []Conte
 
 // Missing bindings are possible references during search but must never be
 // rewritten. A malformed default doesn't change the field's reference kind.
-func (p *Project) contentReferenceField(key, fieldName string) (content, knownBinding bool) {
+func (p *Project) contentReferenceField(key string, version int, fieldName string) (content, knownBinding bool) {
 	g, ok := p.EntityDataBinding(key)
 	if !ok {
 		return false, false
 	}
-	for _, field := range g.Fields {
-		if go_binding.FieldKey(field) == fieldName {
-			return go_binding.KindOf(field.Type) == component_schema.Content, true
-		}
-	}
-	return false, true
+	schema, _ := g.ComponentSchema()
+	field, known := schema.SavedField(version, fieldName)
+	return field.Kind == component_schema.Content, known
 }
 
 func dataBindingReferenceString(value any) (string, bool) {

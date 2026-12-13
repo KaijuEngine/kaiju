@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	db "kaijuengine.com/editor/project/project_database/content_database"
@@ -157,13 +158,21 @@ func (w *guidFields) entity(obj map[string]any) {
 	for _, key := range []string{"Data", "DataBinding"} {
 		objects(obj[key], func(binding map[string]any) {
 			name, _ := binding["RegistraionKey"].(string)
+			version := 0
+			if raw, exists := binding["Version"]; exists {
+				if n, err := strconv.Atoi(fmt.Sprint(raw)); err == nil {
+					version = n
+				} else {
+					version = -1
+				}
+			}
 			fields, _ := binding["Fields"].(map[string]any)
 			for field, v := range fields {
 				s, ok := v.(string)
 				if !ok || kaiju_mesh.ParseMeshRef(s).Asset != w.change.From {
 					continue
 				}
-				content, known := w.project.contentReferenceField(name, field)
+				content, known := w.project.contentReferenceField(name, version, field)
 				if !known {
 					w.unknown = true
 				} else if content {

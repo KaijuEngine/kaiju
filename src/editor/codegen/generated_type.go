@@ -25,6 +25,8 @@ type GeneratedType struct {
 	AutoRegister    bool
 	PointerReceiver bool
 	Lifecycle       ComponentLifecycle
+	Metadata        string
+	Lua             *LuaSource
 	// A library can also live in a directory called main.
 	MainPackage bool
 	// RegistrationPkgPath records an explicit registration outside the

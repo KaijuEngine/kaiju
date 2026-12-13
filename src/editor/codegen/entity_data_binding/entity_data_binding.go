@@ -26,6 +26,7 @@ type EntityDataEntry struct {
 	Gen       codegen.GeneratedType
 	BoundData any
 	Name      string
+	Version   int // Original version on unresolved bindings. Zero denotes v1.
 	Fields    []EntityDataField
 	// Saved values the current script cannot represent. Keep them for a
 	// subsequent save even if the developer edits other fields.
@@ -119,9 +120,48 @@ func (de *EntityDataEntry) ReadEntityDataBindingType(g codegen.GeneratedType) *E
 	if err != nil {
 		slog.Warn("invalid component metadata", "error", err)
 	}
+	return de.readSchema(g, schema)
+}
+
+// LoadSaved applies the same migrations and checked Go assignments for
+// editable stages, templates and packaged games. On failure the destination
+// is untouched so the editor can preserve the original binding verbatim.
+func (de *EntityDataEntry) LoadSaved(g codegen.GeneratedType, version int, saved map[string]any, preserveUnknown bool) error {
+	schema, err := g.ComponentSchema()
+	if err != nil {
+		return err
+	}
+	if err := schema.Validate(); err != nil {
+		return err
+	}
+	fields, err := schema.Migrate(version, saved)
+	if err != nil {
+		return err
+	}
+	var entry EntityDataEntry
+	entry.readSchema(g, schema)
+	for k, v := range fields {
+		if err := entry.TrySetFieldByName(k, v); err != nil {
+			if !preserveUnknown || !errors.Is(err, ErrUnknownField) {
+				return err
+			}
+			if entry.UnresolvedFields == nil {
+				entry.UnresolvedFields = make(map[string]any)
+			}
+			entry.UnresolvedFields[k] = v
+		}
+	}
+	*de = entry
+	return nil
+}
+
+func (de *EntityDataEntry) readSchema(g codegen.GeneratedType, schema component_schema.Component) *EntityDataEntry {
 	v := g.New().Value
 	*de = EntityDataEntry{Name: schema.Name, Gen: g, BoundData: v.Interface(),
 		Fields: make([]EntityDataField, 0, len(schema.Fields))}
+	if schema.Version > 1 {
+		de.Version = schema.Version
+	}
 	for _, field := range schema.Fields {
 		sf, ok := go_binding.LookupField(g.Type, field.Name)
 		if !ok || len(sf.Index) != 1 {

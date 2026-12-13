@@ -79,8 +79,10 @@ func compareCompiledBindings(bindings []codegen.GeneratedType, compiled []compon
 		}
 		// Go reflection cannot enumerate named constants. Keep the source
 		// enums for the inspector and compare everything else.
-		for i := range expected.Fields {
-			expected.Fields[i].Enum = nil
+		if expected.Language == "go" {
+			for i := range expected.Fields {
+				expected.Fields[i].Enum = nil
+			}
 		}
 		if !reflect.DeepEqual(expected, actual) {
 			for i := range min(len(expected.Fields), len(actual.Fields)) {

@@ -7,7 +7,6 @@
 package editor_stage_manager
 
 import (
-	"errors"
 	"log/slog"
 	"maps"
 	"slices"
@@ -47,23 +46,9 @@ func (e *StageEntity) loadDataBindings(p *project.Project, saved []stages.Entity
 		entry := &entity_data_binding.EntityDataEntry{}
 		g, ok := p.EntityDataBinding(db.RegistraionKey)
 		if ok {
-			entry.ReadEntityDataBindingType(g)
-			for k, v := range db.Fields {
-				err := entry.TrySetFieldByName(k, v)
-				if err == nil {
-					continue
-				}
-				slog.Warn("preserving unresolved entity field", "entity", e.Name(), "key", db.RegistraionKey, "field", k, "error", err)
-				if !errors.Is(err, entity_data_binding.ErrUnknownField) {
-					// An incompatible value would be overwritten by the
-					// field's default on save. Preserve the entire binding.
-					ok = false
-					break
-				}
-				if entry.UnresolvedFields == nil {
-					entry.UnresolvedFields = make(map[string]any)
-				}
-				entry.UnresolvedFields[k] = v
+			if err := entry.LoadSaved(g, db.Version, db.Fields, true); err != nil {
+				slog.Warn("preserving unresolved entity binding", "entity", e.Name(), "key", db.RegistraionKey, "error", err)
+				ok = false
 			}
 		} else {
 			slog.Warn("preserving missing entity binding", "entity", e.Name(), "key", db.RegistraionKey)
@@ -71,6 +56,7 @@ func (e *StageEntity) loadDataBindings(p *project.Project, saved []stages.Entity
 		if !ok {
 			entry = &entity_data_binding.EntityDataEntry{
 				Name:             "Unresolved " + db.RegistraionKey,
+				Version:          db.Version,
 				UnresolvedKey:    db.RegistraionKey,
 				UnresolvedFields: maps.Clone(db.Fields),
 			}

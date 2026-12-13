@@ -8,9 +8,50 @@ import (
 	"testing"
 
 	"kaijuengine.com/editor/codegen"
+	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/matrix"
 )
+
+type migrationArchiveData struct {
+	Speed int `field:"speed"`
+}
+
+func TestStageArchiveMigratesBindings(t *testing.T) {
+	gen := codegen.GeneratedTypeFromValue("motion", migrationArchiveData{})
+	gen.Metadata = `{"version":2,"migrations":[{"from":1,"rename":{"rpm":"speed"},"convert":{"speed":"int"}}]}`
+	bindings := stageBindings{gen.RegisterKey: &gen}
+	defer pod.Unregister(migrationArchiveData{})
+	for _, tc := range []struct {
+		version   int
+		value     string
+		wantError bool
+	}{{0, "42", false}, {1, "invalid", true}, {3, "42", true}} {
+		b := stages.EntityDataBinding{RegistraionKey: gen.RegisterKey, Version: tc.version, Fields: map[string]any{"rpm": tc.value}}
+		s := stages.Stage{Entities: []stages.EntityDescription{{DataBinding: []stages.EntityDataBinding{b}}}}
+		raw, err := json.Marshal(s.ToMinimized())
+		if err != nil {
+			t.Fatal(err)
+		}
+		packed, err := bindings.stageArchiveSerializer(nil, raw)
+		if tc.wantError {
+			if err == nil || !bytes.Equal(raw, packed) {
+				t.Fatalf("expected original data on failed migration, got %v", err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded stages.Stage
+		if err := pod.NewDecoder(bytes.NewReader(packed)).Decode(&decoded); err != nil {
+			t.Fatal(err)
+		}
+		if got := decoded.Entities[0].RawDataBinding; len(got) != 1 || got[0] != (migrationArchiveData{Speed: 42}) {
+			t.Fatalf("decoded bindings: %v", got)
+		}
+	}
+}
 
 func TestStageArchiveRejectsUnresolvedBindings(t *testing.T) {
 	type Spinner struct {

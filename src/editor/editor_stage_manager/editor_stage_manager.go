@@ -473,12 +473,14 @@ func (h stageHierarchy) describe(parent *StageEntity) stages.EntityDescription {
 		if d.BoundData == nil {
 			desc.DataBinding = append(desc.DataBinding, stages.EntityDataBinding{
 				RegistraionKey: d.UnresolvedKey,
+				Version:        d.Version,
 				Fields:         maps.Clone(d.UnresolvedFields),
 			})
 			continue
 		}
 		db := stages.EntityDataBinding{
 			RegistraionKey: d.Gen.RegisterKey,
+			Version:        d.Version,
 			Fields:         make(map[string]any),
 		}
 		maps.Copy(db.Fields, d.UnresolvedFields)

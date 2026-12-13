@@ -38,6 +38,7 @@ func bindingTestStage(t *testing.T) (*StageManager, *project.Project) {
 		"engine/engine.go": `package engine
 type Entity struct{}
 type Host struct{}
+type Context struct{}
 type EntityData interface { Init(*Entity, *Host) }
 func RegisterEntityData(EntityData) error { return nil }
 `,
@@ -54,6 +55,13 @@ type Spinner struct {
 	Speed int
 }
 func (Spinner) Init(e *engine.Entity, host *engine.Host) {}
+
+//kaiju:component controller
+//kaiju:version 2
+//kaiju:migrate {"from":1,"rename":{"rpm":"speed"},"convert":{"speed":"int"}}
+type Controller struct {
+	Rate int "field:\"speed\" formerly:\"Speed\""
+}
 `
 	if err := root.WriteFile("src/gameplay/spinner.go", []byte(source), 0644); err != nil {
 		t.Fatal(err)
@@ -63,6 +71,35 @@ func (Spinner) Init(e *engine.Entity, host *engine.Host) {}
 		t.Fatal("failed to discover fixture")
 	}
 	return m, p
+}
+
+func TestStageMigrationsPreserveUnresolvedVersions(t *testing.T) {
+	m, p := bindingTestStage(t)
+	old := []stages.EntityDataBinding{
+		{RegistraionKey: "controller", Fields: map[string]any{"rpm": "42", "unknown": true}},
+		{RegistraionKey: "controller", Version: 2, Fields: map[string]any{"Speed": 9}},
+		{RegistraionKey: "controller", Version: 1, Fields: map[string]any{"rpm": "invalid"}},
+		{RegistraionKey: "controller", Version: 2, Fields: map[string]any{"speed": 2, "Speed": 3}},
+		{RegistraionKey: "controller", Version: 3, Fields: map[string]any{"speed": 5}},
+		{RegistraionKey: "missing-script", Version: 8, Fields: map[string]any{"label": "keep"}},
+	}
+	wanted := append([]stages.EntityDataBinding{
+		{RegistraionKey: "controller", Version: 2, Fields: map[string]any{"speed": 42, "unknown": true}},
+		{RegistraionKey: "controller", Version: 2, Fields: map[string]any{"speed": 9}},
+	}, old[2:]...)
+	e := &StageEntity{}
+	e.loadDataBindings(p, old)
+	if entries := e.DataBindingsByKey("controller"); len(entries) != 2 {
+		t.Fatalf("expected two successfully migrated entries, got %d", len(entries))
+	}
+	got := m.entityToTemplate(e).DataBinding
+	if !reflect.DeepEqual(got, wanted) || old[0].Fields["rpm"] != "42" {
+		t.Fatalf("migration changed source fields or saved the wrong data: %+v", got)
+	}
+	e.loadDataBindings(p, got)
+	if again := m.entityToTemplate(e).DataBinding; !reflect.DeepEqual(again, wanted) {
+		t.Fatalf("reloaded data = %+v", again)
+	}
 }
 
 func TestPreserveUnresolvedBindingsOnStageAndTemplateSave(t *testing.T) {

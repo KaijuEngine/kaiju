@@ -81,3 +81,19 @@ func TestUnresolvedComponentReferencesAreReportedButNeverRewritten(t *testing.T)
 		t.Fatalf("failed to protect unresolved reference: %+v", fields)
 	}
 }
+
+func TestReferencesFollowHistoricalKeysWithoutMigratingStage(t *testing.T) {
+	g := codegen.GeneratedTypeFromValue("material", referenceScanBindingData{})
+	g.Metadata = `{"version":3,"migrations":[{"from":1,"rename":{"old":"image"}},{"from":2,"rename":{"image":"Texture"}}]}`
+	p := Project{entityDataMap: stageBindings{g.RegisterKey: &g}}
+	fields := map[string]any{"old": "asset", "Label": "asset"}
+	desc := stages.EntityDescription{DataBinding: []stages.EntityDataBinding{{RegistraionKey: g.RegisterKey, Fields: fields}}}
+	if refs := p.findEntityRefs(&desc, "asset"); len(refs) != 1 || len(refs[0].SubReference) != 1 {
+		t.Fatalf("references: %+v", refs)
+	}
+	w := guidFields{project: &p, change: ContentGuidChange{From: "asset", To: "updated"}}
+	w.entity(map[string]any{"Data": []any{map[string]any{"RegistraionKey": g.RegisterKey, "Fields": fields}}})
+	if w.unknown || !w.changed || fields["old"] != "updated" || fields["Label"] != "asset" || len(fields) != 2 {
+		t.Fatalf("rewritten fields: %+v", fields)
+	}
+}

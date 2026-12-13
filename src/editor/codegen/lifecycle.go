@@ -1,14 +1,18 @@
 package codegen
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
+	"kaijuengine.com/engine/component_schema"
+	"kaijuengine.com/engine/component_schema/go_binding"
 )
 
 // ComponentLifecycle records only methods directly declared by the component.
@@ -101,8 +105,9 @@ func takesContextPointer(args *types.Tuple, context types.Type) bool {
 }
 
 type componentMarker struct {
-	id      string
-	invalid bool
+	id       string
+	metadata string
+	invalid  bool
 }
 
 func componentMarkers(pkg *packages.Package) (map[types.Object]componentMarker, error) {
@@ -117,21 +122,73 @@ func componentMarkers(pkg *packages.Package) (map[types.Object]componentMarker, 
 			for _, spec := range group.Specs {
 				s := spec.(*ast.TypeSpec)
 				marker, ok := parseComponentMarker(group.Doc, s.Doc)
-				if !ok {
+				meta, err := migrationDirectives(group.Doc, s.Doc)
+				if !ok && err == nil && meta == nil {
 					continue
 				}
 				obj := pkg.TypesInfo.Defs[s.Name]
-				if marker.invalid {
+				if !ok {
+					errs = append(errs, fmt.Errorf("%s: versioned components require //kaiju:component and a stable ID", pkg.Fset.Position(s.Pos())))
+					marker.invalid = true
+				} else if marker.invalid {
 					errs = append(errs, fmt.Errorf("%s: expected one //kaiju:component marker with an optional single ID", pkg.Fset.Position(s.Pos())))
+				} else if err != nil {
+					errs = append(errs, fmt.Errorf("%s: %w", pkg.Fset.Position(s.Pos()), err))
+					marker.invalid = true
 				} else if componentStruct(obj) == nil || !obj.Exported() {
 					errs = append(errs, fmt.Errorf("%s: //kaiju:component requires an exported, non-generic struct declaration", pkg.Fset.Position(s.Pos())))
 					continue
+				} else if meta != nil {
+					raw, err := json.Marshal(meta)
+					if err != nil {
+						return nil, err
+					}
+					marker.metadata = string(raw)
 				}
 				marked[obj] = marker
 			}
 		}
 	}
 	return marked, errors.Join(errs...)
+}
+
+func migrationDirectives(docs ...*ast.CommentGroup) (*go_binding.Metadata, error) {
+	var m go_binding.Metadata
+	for _, doc := range docs {
+		if doc == nil {
+			continue
+		}
+		for _, c := range doc.List {
+			key, value, _ := strings.Cut(strings.ReplaceAll(c.Text, "\t", " "), " ")
+			value = strings.TrimSpace(value)
+			switch key {
+			case "//kaiju:version":
+				v, err := strconv.Atoi(value)
+				if err != nil || v <= 0 || m.Version != 0 {
+					return nil, errors.New("expected a single positive //kaiju:version")
+				}
+				m.Version = v
+			case "//kaiju:migrate":
+				var step component_schema.Migration
+				if !json.Valid([]byte(value)) {
+					return nil, errors.New("expected JSON after //kaiju:migrate")
+				}
+				dec := json.NewDecoder(strings.NewReader(value))
+				dec.DisallowUnknownFields()
+				if err := dec.Decode(&step); err != nil {
+					return nil, fmt.Errorf("//kaiju:migrate: %w", err)
+				}
+				m.Migrations = append(m.Migrations, step)
+			}
+		}
+	}
+	if m.Version == 0 && len(m.Migrations) == 0 {
+		return nil, nil
+	}
+	if m.Version != len(m.Migrations)+1 {
+		return nil, errors.New("expected //kaiju:version and one //kaiju:migrate per upgrade")
+	}
+	return &m, nil
 }
 
 func parseComponentMarker(docs ...*ast.CommentGroup) (marker componentMarker, found bool) {

@@ -1,6 +1,8 @@
 package project
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +13,7 @@ import (
 	"testing"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/stages"
 )
 
 // Exercise the real entry point and runtime in a two-module game workspace.
@@ -54,15 +57,42 @@ func TestDebugGameRegistry(t *testing.T) {
 import (
     "kaijuengine.com/bootstrap"
     "kaijuengine.com/engine"
+    "kaijuengine.com/engine/stages"
+    "os"
 )
-func getGame() bootstrap.GameInterface { panic("inspection launched gameplay") }
+func getGame() bootstrap.GameInterface {
+    file:=os.Getenv("KAIJU_TEST_STAGE")
+    if file=="" {panic("inspection launched gameplay")}
+    raw,err:=os.ReadFile(file)
+    if err!=nil {panic(err)}
+    s,err:=stages.Deserialize(raw)
+    if err!=nil {panic(err)}
+    h:=engine.NewHost("lua",nil,nil)
+    e:=s.Load(h).Entities[0]
+    if engine.MustGetComponent[Health](e).Maximum!=42 {panic("Go migration")}
+    h.AdvanceSimulation(1.0/60)
+    if y:=e.Transform.Rotation()[1]; y<1.999 || y>2.001 {panic("Lua rotation")}
+    h.DestroyEntity(e)
+    h.AdvanceSimulation(1.0/60)
+    os.Exit(0)
+    return nil
+}
 type Local struct{}
 func (Local) Init(*engine.Entity, *engine.Host) {}
 //kaiju:component player-health
+//kaiju:version 2
+//kaiju:migrate {"from":1,"rename":{"hp":"max"}}
 type Health struct { Maximum int "field:\"max\""; scratch chan int }
 type LocalBehaviour struct{}
 func (*LocalBehaviour) Start(engine.Context) {}
 `,
+		"src/motion/spin.component.lua": `return {
+    id="lua-spin", name="Spin", version=2,
+    migrations={{from=1,rename={Speed="speed"},convert={speed="float"}}},
+    fields={speed={type="float",default=90}, axis={type="vec3",default={0,1,0}},
+        texture={type="content",contentType="Texture"}, target={type="entity"}},
+    update=function(self,dt) self.entity:rotate(0,self.axis[2]*self.speed*dt,0) end
+}`,
 		"src/main/example.go": `package example
 import "kaijuengine.com/engine"
 type Library struct{}
@@ -102,6 +132,10 @@ func (Extra) Init(*engine.Entity, *engine.Host) {}
 		}
 	}
 	p.ReadSourceCode()
+	spin, err := p.ComponentSchema("lua-spin")
+	if err != nil || spin.Language != "lua" || spin.Version != 2 || spin.Name != "Spin" {
+		t.Fatalf("Lua discovery: %+v %v", spin, err)
+	}
 	health, err := p.ComponentSchema("player-health")
 	if err != nil || len(health.Fields) != 1 || health.Fields[0].Name != "max" || health.Name != "Health" {
 		t.Fatalf("stable stage keys = %+v, error = %v", health, err)
@@ -116,7 +150,8 @@ func (Extra) Init(*engine.Entity, *engine.Host) {}
 		}
 	}
 	started := false
-	err = p.BuildDesktop(nil, func(string) error { started = true; return nil }, "debug")
+	var binary string
+	err = p.BuildDesktop(nil, func(path string) error { started = true; binary = path; return nil }, "debug")
 	if err != nil || !started {
 		t.Fatalf("debug launch: %v, started = %v", err, started)
 	}
@@ -129,6 +164,35 @@ func (Extra) Init(*engine.Entity, *engine.Host) {}
 			t.Fatalf("missing typed %s loop in generated registry:\n%s", call, generated)
 		}
 	}
+	// Process the same pre-migration data through source and archive loading.
+	old := stages.Stage{Entities: []stages.EntityDescription{{DataBinding: []stages.EntityDataBinding{
+		{RegistraionKey: "player-health", Fields: map[string]any{"hp": 42}},
+		{RegistraionKey: "lua-spin", Fields: map[string]any{"Speed": "120"}},
+	}}}}
+	raw, err := json.Marshal(old.ToMinimized())
+	if err != nil {
+		t.Fatal(err)
+	}
+	packed, err := bindingsByID(p.EntityData()).stageArchiveSerializer(nil, bytes.Clone(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{"src/legacy.json": raw, "src/legacy.pod": packed} {
+		if err := root.WriteFile(name, data, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A Go test binary uses the module path for package main. Run the
+	// actual game so the archive exercises the deployed POD identities.
+	runGame := func(stage string) {
+		cmd := exec.Command(binary)
+		cmd.Dir = root.Name()
+		cmd.Env = append(os.Environ(), "KAIJU_TEST_STAGE=src/"+stage)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", stage, err, out)
+		}
+	}
+	runGame("legacy.json")
 	// Run the emitted code on a real stage without opening a renderer.
 	if err := root.WriteFile("src/lifecycle_test.go", []byte(`package main
 import (
@@ -167,9 +231,34 @@ func TestGeneratedLifecycle(t *testing.T) {
 	if err := p.CompileChecked(); err != nil {
 		t.Fatalf("release compile with a debug-only component: %v", err)
 	}
+	runGame("legacy.pod")
 	if _, ok := p.EntityDataBinding("motion.Extra"); !ok {
 		t.Fatal("release build replaced the editor's debug bindings")
 	}
+	// Port the script to Go without touching the original stage. A stale
+	// generated Lua wrapper must not shadow the replacement implementation.
+	if err := root.Remove("src/motion/spin.component.lua"); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.WriteFile("src/motion/rotor.go", []byte(`package movement
+import (
+    "kaijuengine.com/engine"
+    "kaijuengine.com/matrix"
+)
+//kaiju:component lua-spin
+//kaiju:version 2
+//kaiju:migrate {"from":1,"rename":{"Speed":"speed"},"convert":{"speed":"float"}}
+type Rotor struct { Degrees matrix.Float "field:\"speed\" default:\"90\"" }
+func (r *Rotor) Update(ctx engine.Context, dt matrix.Float) {
+    ctx.Entity.Transform.AddRotation(matrix.Vec3{0,r.Degrees*dt,0})
+}
+`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.BuildDesktop(nil, func(path string) error { binary = path; return nil }, "debug"); err != nil {
+		t.Fatal(err)
+	}
+	runGame("legacy.json")
 	// A registration in a conditional init can compile but be absent at
 	// runtime. This must stop Play before the start callback is invoked.
 	if err := root.WriteFile("src/motion/conditional.go", []byte(`package movement

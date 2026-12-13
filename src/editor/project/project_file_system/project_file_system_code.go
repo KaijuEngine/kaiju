@@ -306,6 +306,19 @@ func bindingRegistrySource(bindings []codegen.GeneratedType) ([]byte, error) {
 		if g.AutoRegister || g.Lifecycle.Persistent {
 			generated = append(generated, g)
 			imports["kaijuengine.com/engine"] = "kaijuEngine"
+			if g.Metadata != "" {
+				imports["kaijuengine.com/engine/component_schema/go_binding"] = "kaijuSchema"
+			}
+			if g.Lua != nil {
+				for _, t := range g.Lua.Types {
+					if strings.HasPrefix(t, "kaijuContent.") {
+						imports["kaijuengine.com/engine_entity_data/content_id"] = "kaijuContent"
+					}
+					if strings.HasPrefix(t, "kaijuMatrix.") {
+						imports["kaijuengine.com/matrix"] = "kaijuMatrix"
+					}
+				}
+			}
 			if g.Lifecycle.HasTicks() {
 				imports["kaijuengine.com/matrix"] = "kaijuMatrix"
 			}
@@ -340,8 +353,16 @@ package main
 		slices.SortFunc(generated, func(a, b codegen.GeneratedType) int {
 			return strings.Compare(a.RegisterKey, b.RegisterKey)
 		})
+		for _, g := range generated {
+			if g.Lua != nil {
+				writeLuaWrapper(&f, g)
+			}
+		}
 		f.WriteString("\nfunc init() {\n")
 		for _, g := range generated {
+			if g.Metadata != "" {
+				fmt.Fprintf(&f, "kaijuSchema.RegisterMetadata(%q,%q)\n", g.RegisterKey, g.Metadata)
+			}
 			name := g.Name
 			if !g.MainPackage {
 				name = imports[g.PkgPath] + "." + name
@@ -358,6 +379,32 @@ package main
 		f.WriteString("}\n")
 	}
 	return format.Source([]byte(f.String()))
+}
+
+// Give each Lua component a typed POD layout and the same scheduling path as
+// a native component. The private runtime state never enters the archive.
+func writeLuaWrapper(f *strings.Builder, g codegen.GeneratedType) {
+	fmt.Fprintf(f, "type %s struct {\n", g.Name)
+	for i, field := range g.Fields {
+		fmt.Fprintf(f, "%s %s %q\n", field.Name, g.Lua.Types[i], string(field.Tag))
+	}
+	f.WriteString("script kaijuEngine.LuaBehaviour\n}\n")
+	fmt.Fprintf(f, "func (c *%s) Start(ctx kaijuEngine.Context) {\nc.script.Start(ctx,%q,%q,map[string]any{\n", g.Name, g.Lua.Text, g.Lua.Path)
+	for _, field := range g.Fields {
+		fmt.Fprintf(f, "%q:c.%s,\n", field.Tag.Get("field"), field.Name)
+	}
+	f.WriteString("})\n}\n")
+	fmt.Fprintf(f, "func (c *%s) Destroy(ctx kaijuEngine.Context) { c.script.Destroy(ctx) }\n", g.Name)
+	for _, phase := range []struct {
+		name    string
+		enabled bool
+	}{
+		{"Update", g.Lifecycle.Update}, {"FixedUpdate", g.Lifecycle.FixedUpdate}, {"LateUpdate", g.Lifecycle.LateUpdate},
+	} {
+		if phase.enabled {
+			fmt.Fprintf(f, "func (c *%s) %s(ctx kaijuEngine.Context,dt kaijuMatrix.Float) { c.script.%s(ctx,dt) }\n", g.Name, phase.name, phase.name)
+		}
+	}
 }
 
 // Each participating type gets one direct loop per implemented phase. The

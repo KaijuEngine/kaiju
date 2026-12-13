@@ -10,7 +10,6 @@ import (
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/component_schema"
-	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/engine/stages"
 )
 
@@ -33,13 +32,10 @@ func rewriteProjectEntityIdReferences(desc *stages.EntityDescription, proj *proj
 			if !ok {
 				continue
 			}
-			for _, field := range g.Fields {
-				if go_binding.KindOf(field.Type) != component_schema.Entity {
-					continue
-				}
-				key := go_binding.FieldKey(field)
-				value, exists := binding.Fields[key]
-				if !exists {
+			schema, _ := g.ComponentSchema()
+			for key, value := range binding.Fields {
+				field, ok := schema.SavedField(binding.Version, key)
+				if !ok || field.Kind != component_schema.Entity {
 					continue
 				}
 				if newId, ok := idMap[entityIdFromBindingValue(value)]; ok {

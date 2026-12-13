@@ -24,10 +24,14 @@ func (g GeneratedType) ComponentSchema() (component_schema.Component, error) {
 			g.Name = g.Type.Name()
 		}
 	}
-	return go_binding.Describe(g.RegisterKey, g.Name, g.Fields, func(i int) map[string]any {
+	c, err := go_binding.Describe(g.RegisterKey, g.Name, g.Fields, func(i int) map[string]any {
 		if i < len(g.FieldGens) {
 			return g.FieldGens[i].EnumValues
 		}
 		return nil
 	})
+	if err == nil {
+		err = go_binding.ApplyMetadata(&c, g.Metadata)
+	}
+	return c, err
 }
