@@ -40,6 +40,7 @@ type GeometryStats struct {
 	CachedCascades                                   int
 	ScrolledCascades, FullCascades                   int
 	DiagonalCascades, LocalCascades                  int
+	RingCascades, ShadowPatches                      int
 	ShadowPagesUpdated, ShadowPagesReused            int
 	ArenaFallbacks, ShadowGPUPlacements              int
 	ShadowStaticDispatches                           int

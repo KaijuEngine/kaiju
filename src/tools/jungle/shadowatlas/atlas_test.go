@@ -1,6 +1,6 @@
 // Package shadowatlas tests a compute-managed sparse shadow cache. The GPU
-// owns all residency state across submissions. Only the input light-space
-// triangles, coarse bins and synthetic receiver requests are staged on the CPU.
+// owns all residency state across submissions. Tests exercise scripted page
+// masks and GPU-generated requests from a camera depth pass.
 package shadowatlas
 
 import (
@@ -12,6 +12,7 @@ import (
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/offscreen"
+	vg "kaijuengine.com/rendering/virtual_geometry"
 	"kaijuengine.com/tools/jungle"
 )
 
@@ -23,6 +24,8 @@ const (
 	texels     = tile * tile
 	size       = side * tile
 	frameWords = side + 5 + pages*texels
+	header     = 1 + len(path)*frameWords + slots*2 + pages*2 + slots*texels
+	payload    = header + pages + 1
 )
 
 type request struct {
@@ -51,9 +54,9 @@ type triangle [3]vertex
 // independently of page requests, allocation or binning.
 func stage(t *testing.T, tris []triangle) ([]uint32, []uint32) {
 	t.Helper()
-	const header = 1 + len(path)*frameWords + slots*2 + pages*2 + slots*texels
-	const payload = header + pages + 1
-	buf := make([]uint32, payload)
+	// First three data words hold optional receiver metadata, sample and
+	// filtered result offsets. All bin addresses are relative to data[].
+	buf := make([]uint32, payload+3)
 	for i, r := range path {
 		frame := buf[1+i*frameWords:]
 		for y := r.y; y < r.y+r.h; y++ {
@@ -113,8 +116,14 @@ func stage(t *testing.T, tris []triangle) ([]uint32, []uint32) {
 func check(t *testing.T, tris []triangle) {
 	t.Helper()
 	buf, depth := stage(t, tris)
+	runAtlas(t, buf, atlasPasses(t, "RESIDENT", "RASTER", "RESOLVE"))
+	checkScripted(t, tris, buf, depth)
+}
+
+func atlasPasses(t *testing.T, modes ...string) []offscreen.Pass {
+	t.Helper()
 	var passes []offscreen.Pass
-	for _, mode := range []string{"RESIDENT", "RASTER", "RESOLVE"} {
+	for _, mode := range modes {
 		cmd := exec.Command("glslc", "-O", "-D"+mode, "atlas.comp", "-o", "-")
 		cmd.Stderr = os.Stderr
 		code, err := cmd.Output()
@@ -127,6 +136,11 @@ func check(t *testing.T, tris []triangle) {
 		}
 		passes = append(passes, offscreen.Pass{SPIRV: code, GroupsX: n, GroupsY: n})
 	}
+	return passes
+}
+
+func runAtlas(t *testing.T, buf []uint32, passes []offscreen.Pass) {
+	t.Helper()
 	err := offscreen.RunSequence(passes, buf, func(submit func() error) error {
 		debug.FreeOSMemory()
 		for range len(path) + 4 {
@@ -150,6 +164,10 @@ func check(t *testing.T, tris []triangle) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func checkScripted(t *testing.T, tris []triangle, buf, depth []uint32) {
+	t.Helper()
 	checked, covered := 0, 0
 	for i, r := range path {
 		frame := buf[1+i*frameWords:]
@@ -212,6 +230,12 @@ func TestSparseDepth(t *testing.T) {
 }
 
 func TestJunglePyramid(t *testing.T) {
+	vertices, indices, sun := pyramid(t)
+	check(t, fit(vertices, sun).triangles(vertices, indices))
+}
+
+func pyramid(t *testing.T) ([]vg.Vertex, []uint32, matrix.Vec3) {
+	t.Helper()
 	root := os.Getenv("KAIJU_JUNGLE")
 	if os.Getenv("KAIJU_TEST_VULKAN") != "1" || root == "" {
 		t.Skip("set KAIJU_TEST_VULKAN=1 and KAIJU_JUNGLE")
@@ -232,26 +256,38 @@ func TestJunglePyramid(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Fit the pyramid in an orthographic projection along the exported sun.
-		view := matrix.Mat4LookAt(matrix.Vec3Zero(), sun, matrix.Vec3Up())
-		bounds := matrix.NewVec3MinMax()
-		for _, v := range vertices {
-			p := view.TransformPoint(v.Position)
-			bounds.Min = matrix.Vec3Min(bounds.Min, p)
-			bounds.Max = matrix.Vec3Max(bounds.Max, p)
-		}
-		span := bounds.Max.Subtract(bounds.Min)
-		projected := make([]vertex, len(vertices))
-		for i, v := range vertices {
-			p := view.TransformPoint(v.Position).Subtract(bounds.Min)
-			projected[i] = vertex{int(matrix.Round(1024 * p[0] / span[0])), int(matrix.Round(1024 * p[1] / span[1])), 4094 - int(matrix.Round(4092*p[2]/span[2]))}
-		}
-		tris := make([]triangle, len(indices)/3)
-		for i, j := range indices {
-			tris[i/3][i%3] = projected[j]
-		}
-		check(t, tris)
-		return
+		return vertices, indices, sun
 	}
 	t.Fatal("missing pyramid")
+	return nil, nil, matrix.Vec3{}
+}
+
+type projection struct {
+	view      matrix.Mat4
+	low, span matrix.Vec3
+}
+
+// Fit the pyramid in an orthographic projection along the given direction.
+func fit(vertices []vg.Vertex, direction matrix.Vec3) projection {
+	view := matrix.Mat4LookAt(matrix.Vec3Zero(), direction, matrix.Vec3Up())
+	bounds := matrix.NewVec3MinMax()
+	for _, v := range vertices {
+		p := view.TransformPoint(v.Position)
+		bounds.Min = matrix.Vec3Min(bounds.Min, p)
+		bounds.Max = matrix.Vec3Max(bounds.Max, p)
+	}
+	return projection{view, bounds.Min, bounds.Max.Subtract(bounds.Min)}
+}
+
+func (proj projection) triangles(vertices []vg.Vertex, indices []uint32) []triangle {
+	projected := make([]vertex, len(vertices))
+	for i, v := range vertices {
+		p := proj.view.TransformPoint(v.Position).Subtract(proj.low)
+		projected[i] = vertex{int(matrix.Round(1024 * p[0] / proj.span[0])), int(matrix.Round(1024 * p[1] / proj.span[1])), 4094 - int(matrix.Round(4092*p[2]/proj.span[2]))}
+	}
+	tris := make([]triangle, len(indices)/3)
+	for i, j := range indices {
+		tris[i/3][i%3] = projected[j]
+	}
+	return tris
 }

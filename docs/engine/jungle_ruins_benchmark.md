@@ -92,6 +92,7 @@ Set `KAIJU_JUNGLE_SHADOWS` before each fresh launch of `jungle-scene`. Save the 
 * `legacy` uses the original camera-dependent shadow cache.
 * `full` uses the stabilized projection and detail anchor with `SetShadowScrollEnabled(false)`. It redraws an entire cascade whenever its grid changes.
 * `incremental` is the benchmark default and scrolls compatible depth pages.
+* `ring` retains depth in place and wraps the exposed strips around the attachment. This mode requires receivers compiled with the current `kaiju.glsl`.
 
 The following runs used the same Blender 5.3 extraction, warm texture cache, HDR lighting and TAA at 1280 × 720 on the Ryzen 9 7900X and RTX 4080 SUPER with Vulkan validation enabled. Each recorded zero Go heap allocations, allocated bytes and garbage collections over both intervals. An earlier development run of the full control caught one 112-byte idle allocation. It did not recur under profiling or in these four launches.
 
@@ -114,11 +115,36 @@ On the same RTX 4080 SUPER, the bounded probe refreshed 15 of 3,072 pages. Each 
 
 The standard 120-pose timing path includes no diagonal or local edits. A fresh incremental run with validation recorded 0 Go allocations, 0 bytes and 0 collections over 360 idle and 120 moving frames. Median GPU times were 5.72 ms idle and 6.53 ms moving, including a 6.10 ms moving opaque pass median. The mean sum of shadow passes was 0.564 ms while moving. These timings measure the existing path only. `DiagonalCascades` is a subset of `ScrolledCascades`. `LocalCascades` counts stationary partial redraws separately.
 
+#### Copy-free scrolling
+
+Enable `SetStaticShadowCache(true)`, `SetIncrementalShadows(true)` and `SetShadowRing(true)` on the view. The ring keeps the three dense D16 attachments. It avoids allocating the shared 32 MiB transfer buffer when no other view uses copy-based scrolling. A previously allocated buffer remains until device teardown.
+
+Each cascade stores a two-dimensional origin in page units. On a grid crossing, subtract the signed page displacement modulo 32. Retained depth stays at the same physical address. Split newly exposed strips or bounded edits at each seam and translate the viewport for each physical rectangle. Culling still uses the original logical rectangles. `RingCascades` counts partial updates using the ring and `ShadowPatches` counts the physical render areas for all partial updates. Extra areas replay the selected draw stream and can cost more on complicated crossings.
+
+The per-view uniform at byte 300 packs three 10-bit origins, five bits per axis. PBR computes filter weights and clamps in logical coordinates before applying the origin to a repeat-addressed gather. This preserves the footprint across physical seams. A full redraw resets the origin. Projects with older or custom shadow sampling should retain copy-based scrolling until their receivers support the mapping. Render graph shaders require both `kaiju.glsl` and `shadow_filter.glsl`.
+
+Run `KAIJU_JUNGLE_SHADOW_CHECK=1` with `KAIJU_JUNGLE_SHADOWS=ring` to compare against full redraws, including a hold after the first diagonal move and a subsequent local refresh at the wrapped origin. Run timing separately with the check disabled.
+
+All eight comparisons passed on the RTX 4080 SUPER at 1280 × 720 with validation enabled. The worst RGB RMS error was 0.139 on the 0–255 scale. At most six pixels per frame exceeded eight levels in any channel. The largest single-channel difference was 124. The first diagonal update split 158 pages into seven physical render areas across the three cascades. The held and locally refreshed images were identical.
+
+The following paired launches used the same build, warm texture cache, 180 warm-up frames, HDR lighting, TAA and validation. Both recorded zero Go allocations, bytes and collections during 360 idle and 120 moving frames. Both reused 345 cascades, scrolled 12 and redrew three during movement. The ring handled all 12 crossings without transfer copies.
+
+| Mode | Moving wall median ms | Moving GPU median / p95 ms | Opaque GPU median ms | Shadow sum mean / p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Incremental | 13.31 | 6.59 / 9.20 | 6.15 | 0.583 / 2.559 |
+| Ring | 12.30 | 6.81 / 8.29 | 6.38 | 0.488 / 1.457 |
+
+The mean sum of shadow pass times fell by about 16%. The moving GPU median rose slightly in this pair and fell slightly in an earlier pair. Most frames have no shadow updates. The measurements support a reduction in shadow work and tail latency on this path, with no clear improvement in median GPU frame time.
+
 #### Sparse shadow atlas experiment
 
-From `src`, with the Blender extraction in `KAIJU_JUNGLE`, `CGO_ENABLED=0`, `KAIJU_TEST_VULKAN=1` and `glslc` on PATH, run `go test -count=1 -v ./tools/jungle/shadowatlas`. This isolated Vulkan test projects the 303,580-triangle Jungle pyramid along the exported sun. It uses CPU triangle bins and synthetic receiver windows. The GPU manages 24 physical slots for 256 logical pages, rasterizes missing depth and resolves the page table. Each page contains 8 × 8 texels with 12-bit depth stored in 32-bit words. Overflow uses the nearest depth across the page, which can over-shadow receivers.
+From `src`, with the Blender extraction in `KAIJU_JUNGLE`, `CGO_ENABLED=0`, `KAIJU_TEST_VULKAN=1` and `glslc` on PATH, run `go test -count=1 -v ./tools/jungle/shadowatlas`. This isolated Vulkan test projects the 303,580-triangle Jungle pyramid along the exported sun. The GPU manages 24 physical slots for 256 logical pages, rasterizes missing depth and resolves the page table. Each page contains 8 × 8 texels with 12-bit depth stored in 32-bit words. Overflow uses the nearest depth across the page, which can over-shadow receivers.
 
-The GPU retained nine of 16 pages after a diagonal move and 14 of 16 after caster motion. The overflow test requested 36 pages and used the coarse fallback for 12. All 9,024 depth samples matched the reference including the fallback rule. The 32 settled submissions allocated zero Go heap objects. The single-lane allocator tests correctness at small scale. Full-scene integration still needs real receiver demand, parallel allocation, filtering across page boundaries and frame-safe reuse. The main renderer continues to use the dense D16 cascades.
+Scripted masks test diagonal movement, moving casters and overload against 9,024 reference depths. The allocator uses one 64-lane workgroup. It protects hits, ranks each remaining slot by last use and slot number in parallel, then matches those ranks to misses in row order. A separate test seeds tied ages and simultaneous invalidations to check deterministic ownership.
+
+`TestJungleReceivers` rasterizes camera depth on the GPU from CPU-binned triangles, reprojects the nearest surfaces and requests every page touched by the four comparison taps. The full 128 × 128 orthographic view followed by seven crops requested 167, 4, 3, 5, 6, 12, 4 and 4 pages. Independent CPU checks matched 9,837 receiver projections and 13,120 depths. Of the filter footprints, 2,281 crossed page boundaries. The shader resolves each tap through the page table and uses the same bilinear comparison function as PBR. The 32 settled submissions allocated zero Go heap objects.
+
+The sparse path runs in an offscreen harness that waits for each submission. Production integration still needs full-view demand, a scalable allocator (the slot ranking is quadratic), safe page retirement across concurrent frames, a suitable coarse fallback and a material binding for the page table and physical atlas. The production ring is a dense addressing optimization.
 
 ### Indirect lighting, light clusters and temporal AA
 
@@ -274,7 +300,7 @@ Index and view creation took 2.49 seconds. Retained index storage was 273,443,38
 
 The separate `junglegpu` check runs `scene_cells.comp` over 395,654 spatial leaves and 8,653,081 surface placements. Each invocation can reject or accept the whole leaf before testing individual boxes. The default run checked 1,038,369,720 membership decisions, 225,106,164 compacted IDs and 9,240 nonempty indexed indirect commands across 120 poses in 76 dispatches. The older six-dispatch mask test remains available with `-masks-only`. Both runs include offscreen device setup and readback, and neither rasterizes the forest.
 
-The `jungle-foliage` integration test uses all 90,675 authored transforms of `ShrubSorrel_07_Translucent`. It cooks the mesh with the foliage builder and draws it with the two-sided `pbr_masked` material using a 0.5 base-alpha cutoff. The source TIFF marks its fourth sample as unspecified, so the loader treats it as straight alpha only for an explicit Blender alpha link. The test compares two GPU indirect views against CPU direct rendering and checks for zero extra visibility dispatches after settling. The two views retained 1 and 383 placements respectively with zero interior errors. This material does not cast cutout shadows yet. The test excludes transmission and distant vegetation proxies.
+The `jungle-foliage` integration test uses all 90,675 authored transforms of `ShrubSorrel_07_Translucent`. It cooks the mesh with the foliage builder and draws it with the two-sided `pbr_masked` material using a 0.5 base-alpha cutoff. The source TIFF marks its fourth sample as unspecified, so the loader treats it as straight alpha only for an explicit Blender alpha link. The test compares two GPU indirect views against CPU direct rendering and checks for zero extra visibility dispatches after settling. The two views retained 1 and 383 placements respectively with zero interior errors. The masked depth passes use the foliage opacity texture and instance alpha for cutout shadows. The test excludes transmission and distant vegetation proxies.
 
 The foliage test selects the largest two-sided alpha-linked section by expanded triangle count. The static snapshot of `RiverForest_05_Animated_Translucent` has 803,190 placements. The cooker kept all 182,873 triangles in 201 root pages and 3,206 clusters. No shared source edges crossed cluster boundaries. The directed outline and total UV area matched the source. This validates geometric preservation only. Reducing the distant canopy will require a representation that preserves projected leaf coverage and a test of its alpha-tested shading.
 

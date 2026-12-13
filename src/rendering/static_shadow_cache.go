@@ -32,6 +32,7 @@ func (v *RenderView) InvalidateStaticShadows() {
 // A render pass owns one stored depth image across all views and frame slots.
 // Only its most recent writer can reuse it.
 type staticShadowKey struct {
+	ring                             bool
 	paged                            bool
 	refining                         bool
 	view                             *RenderView
@@ -50,7 +51,16 @@ type staticShadowKey struct {
 // depth or LOD in the overlap. Pending residency and caster changes are
 // checked by staticShadowKey before every reuse decision.
 func (e *staticShadowEntry) update(key staticShadowKey, frame uint64) (bool, shadowUpdate) {
-	if key.paged && e.frame+1 == frame && e.stable >= maxFramesInFlight {
+	if key.paged && e.frame+1 == frame {
+		if e.stable < maxFramesInFlight {
+			// A full redraw still warms a slot if the camera crossed a page
+			// boundary. Keep the streak only for a compatible translation.
+			if !key.refining && shadowStrip(e.key, key).w != 0 {
+				e.key = key
+			}
+			e.reuse(key, frame)
+			return false, shadowUpdate{}
+		}
 		old := e.key
 		old.refining = key.refining
 		if old == key {
@@ -74,6 +84,7 @@ func (e *staticShadowEntry) update(key staticShadowKey, frame uint64) (bool, sha
 
 type staticShadowEntry struct {
 	key    staticShadowKey
+	origin shadowOrigin
 	frame  uint64
 	stable int
 }
@@ -95,21 +106,36 @@ func (e *staticShadowEntry) reuse(key staticShadowKey, frame uint64) bool {
 func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, lights LightsForRender, light int32, cascade int) bool {
 	s := &g.passes
 	entry := &s.shadowCache[cascade]
-	if state := g.globalUniformsForView(view.Key()); state != nil && state.lights.camera.paged {
+	state := g.globalUniformsForView(view.Key())
+	if state != nil && state.lights.camera.paged {
 		s.shadowEye, s.shadowEyeOverride = state.lights.shadowGrid.eye, true
 	}
 	defer func() {
 		s.shadowEyeOverride = false
 		s.shadowUpdate = shadowUpdate{}
+		s.shadowPatches.count = 0
+		s.shadowRing = false
 	}()
 	var changes shadowChanges
 	key, ok := g.staticShadowKey(view, pass, lights, light, cascade, &changes)
 	// Allocate transfer scratch at initial population, never on the first
 	// movement of an already warmed view.
-	scroll := s.shadowEyeOverride && !view.Options.disableShadowScroll && g.ensureShadowScroll(pass.renderPass)
+	scroll := s.shadowEyeOverride && !view.Options.disableShadowScroll
+	s.shadowRing = scroll && view.Options.shadowRing && pass.renderPass.canRetainShadow()
+	scroll = scroll && (s.shadowRing || g.ensureShadowScroll(pass.renderPass))
+	key.ring = s.shadowRing
+	// Origin belongs to the last writer of the attachment. Publish it on
+	// cache hits too, since each fenced frame slot has its own fresh UBO.
+	publishOrigin := func() {
+		if s.shadowRing {
+			ubo := (*GlobalShaderData)(state.mapped[g.Painter.currentFrame])
+			ubo.ShadowOrigins |= entry.origin.pack(cascade)
+		}
+	}
 	if ok {
 		reuse, update := entry.updateWithDamage(key, g.geometry.frame, changes)
 		if reuse {
+			publishOrigin()
 			s.geometry.ShadowPagesReused += shadowPages
 			return true
 		}
@@ -118,6 +144,12 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 		}
 	}
 	if u := s.shadowUpdate; u.w != 0 {
+		if s.shadowRing {
+			entry.origin = entry.origin.shift(u)
+			s.geometry.RingCascades++
+		}
+		s.shadowPatches.prepare(u, entry.origin)
+		s.geometry.ShadowPatches += s.shadowPatches.count
 		dirty := u.pages()
 		if u.dx == 0 && u.dy == 0 {
 			s.geometry.LocalCascades++
@@ -130,9 +162,11 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 		s.geometry.ShadowPagesUpdated += dirty
 		s.geometry.ShadowPagesReused += shadowPages - dirty
 	} else {
+		entry.origin = shadowOrigin{}
 		s.geometry.FullCascades++
 		s.geometry.ShadowPagesUpdated += shadowPages
 	}
+	publishOrigin()
 	before := len(g.Painter.writtenCommands)
 	s.shadowFailed = false
 	g.DrawView(pass.renderPass, pass.draws, lights, s.shadows[:], view, view.LayerMask())
@@ -189,7 +223,9 @@ func (g *GPUDevice) staticShadowKey(view RenderViewFrame, pass *RenderPassGroup,
 			// Camera-only uploads do not change the orthographic shadow cut.
 			// Keep selecting until the CPU or fenced GPU reports no requests.
 			geo := &state.geometry
-			if state.frameData.visibleCount > 0 && (geo.shadowPending || (len(geo.indirect) != 0 && geo.gpuStats.PendingPages != 0)) {
+			// The CPU fallback can pack indirect draws too. Only GPU
+			// hierarchy dispatches produce page feedback for this cut.
+			if state.frameData.visibleCount > 0 && (geo.shadowPending || (geo.indirectPages > 0 && geo.gpuStats.PendingPages != 0)) {
 				if !key.paged {
 					return staticShadowKey{}, false
 				}

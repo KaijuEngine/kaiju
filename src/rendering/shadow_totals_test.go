@@ -9,16 +9,18 @@ func TestShadowTotalsInterval(t *testing.T) {
 		v.geometry.shadows.add(&stats)
 		v.mutex.Unlock()
 	}
-	publish(GeometryStats{FullCascades: 3, ShadowPagesUpdated: 3072})
+	publish(GeometryStats{FullCascades: 1, ScrolledCascades: 2, RingCascades: 2, ShadowPatches: 3})
 	start := v.ShadowTotals()
 	// The main thread observes only the last frame's GeometryStats.
 	// The intervening scroll and its delayed GPU feedback both count.
 	publish(GeometryStats{CachedCascades: 1, ScrolledCascades: 1, FullCascades: 1,
+		RingCascades: 1, ShadowPatches: 2,
 		ShadowPagesReused: 2016, ShadowPagesUpdated: 1056, ShadowStaticDispatches: 21})
 	publish(GeometryStats{CachedCascades: 3, ShadowPagesReused: 3072,
 		ShadowStripCandidates: 1500, ShadowStripVisible: 17,
 		ShadowFullCandidates: 1600, ShadowFullVisible: 404})
 	want := ShadowTotals{Frames: 2, CachedCascades: 4, ScrolledCascades: 1, FullCascades: 1,
+		RingCascades: 1, ShadowPatches: 2,
 		ShadowPagesReused: 5088, ShadowPagesUpdated: 1056, ShadowStaticDispatches: 21,
 		ShadowStripCandidates: 1500, ShadowStripVisible: 17,
 		ShadowFullCandidates: 1600, ShadowFullVisible: 404}

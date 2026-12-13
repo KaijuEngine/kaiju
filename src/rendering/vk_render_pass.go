@@ -273,10 +273,12 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 		if u := g.passes.shadowUpdate; u.w > 0 && r.IsShadowPass() {
 			// Keep projection and viewport at cascade resolution. The render
 			// area limits the load-op clear, the scissor limits raster writes.
-			if u.dx != 0 || u.dy != 0 {
+			if !g.passes.shadowRing && (u.dx != 0 || u.dy != 0) {
 				g.shadowScroll.record(cmd.buffer, vk.Image(r.textures[0].Image.Handle), u.dx, u.dy)
 			}
-			scissor = u.rect()
+			patch := g.passes.shadowPatches.patches[0]
+			viewport.X, viewport.Y = float32(patch.vx), float32(patch.vy)
+			scissor = patch.area.rect()
 			r.beginInfo.RenderArea = scissor
 		}
 		vk.CmdBeginRenderPass(cmd.buffer, &r.beginInfo, vulkan_const.SubpassContentsSecondaryCommandBuffers)

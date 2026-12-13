@@ -15,11 +15,11 @@ func (u shadowUpdate) rect() vk.Rect2D {
 	}
 }
 
-// The attachment's load op clears exactly one rectangle. Finish the first
+// The attachment's load op clears exactly one rectangle. Finish the preceding
 // pass, order the two layout transitions, then replay the already selected
 // draws inline on the same primary. Neither the secondary command buffer
 // nor any per-slot compute output may be rewritten before its fence.
-func (r *RenderPass) beginSecondShadowStrip(u shadowUpdate, clears []vk.ClearValue) vk.CommandBuffer {
+func (r *RenderPass) beginNextShadowPatch(patch shadowPatch, clears []vk.ClearValue) vk.CommandBuffer {
 	primary := r.activePrimaryCommand()
 	cmd := primary.buffer
 	vk.CmdEndRenderPass(cmd)
@@ -34,11 +34,13 @@ func (r *RenderPass) beginSecondShadowStrip(u shadowUpdate, clears []vk.ClearVal
 		SrcAccessMask: write, DstAccessMask: write | vk.AccessFlags(vc.AccessDepthStencilAttachmentReadBit),
 	}
 	vk.CmdPipelineBarrier(cmd, tests, tests, 0, 0, nil, 0, nil, 1, barrier)
-	r.beginInfo.RenderArea = u.rect()
+	r.beginInfo.RenderArea = patch.area.rect()
 	r.beginInfo.PClearValues = &clears[0]
 	vk.CmdBeginRenderPass(cmd, &r.beginInfo, vc.SubpassContentsInline)
 	r.beginInfo.PClearValues = nil
-	vk.CmdSetViewport(cmd, 0, 1, &r.activeSecondaryCommand().viewport)
+	viewport := &r.activeSecondaryCommand().viewport
+	viewport.X, viewport.Y = float32(patch.vx), float32(patch.vy)
+	vk.CmdSetViewport(cmd, 0, 1, viewport)
 	vk.CmdSetScissor(cmd, 0, 1, &r.beginInfo.RenderArea)
 	return cmd
 }
@@ -63,7 +65,7 @@ func (s *gpuShadowScroll) destroy(g *GPUDevice) {
 
 // A project may override the built-in pass. Its depth layout, dimensions,
 // sampling and storage must match the persistent pages before we reuse them.
-func (p *RenderPass) canScrollShadow() bool {
+func (p *RenderPass) canRetainShadow() bool {
 	if p == nil || !p.Buffer.IsValid() || len(p.textures) != 1 {
 		return false
 	}
@@ -78,12 +80,12 @@ func (p *RenderPass) canScrollShadow() bool {
 		a.InitialLayout == gpu_types.ImageLayoutShaderReadOnlyOptimal && a.FinalLayout == a.InitialLayout &&
 		a.LoadOp == gpu_types.AttachmentLoadOpClear && a.StoreOp == gpu_types.AttachmentStoreOpStore &&
 		a.Image.Aspect == gpu_types.ImageAspectDepthBit && a.Image.MipLevels == 1 && a.Image.LayerCount == 1 &&
-		a.Image.Tiling == gpu_types.ImageTilingOptimal && a.Image.Usage&shadowTransferUsage == shadowTransferUsage &&
+		a.Image.Tiling == gpu_types.ImageTilingOptimal &&
 		tex.IsValid() && tex.Width == r.Width && tex.Height == r.Height && tex.Format == a.Format && tex.Layout == a.InitialLayout
 }
 
 func (g *GPUDevice) ensureShadowScroll(pass *RenderPass) bool {
-	if !pass.canScrollShadow() {
+	if !pass.canRetainShadow() || pass.construction.AttachmentDescriptions[0].Image.Usage&shadowTransferUsage != shadowTransferUsage {
 		return false
 	}
 	s := &g.shadowScroll

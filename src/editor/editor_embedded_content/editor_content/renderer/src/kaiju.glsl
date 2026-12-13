@@ -100,6 +100,11 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 	float time;
 	vec2 screenSize;
 	int cascadeCount;
+	#ifdef SHADOW_SAMPLERS
+	// Use the std140 padding before the next vec4. Non-shadow stages
+	// keep the same layout and offsets as previously compiled projects.
+	uint shadowOrigins;
+	#endif
 	vec4 cascadePlaneDistances;
 	Light vertLights[MAX_LIGHTS];
 	LightInfo lightInfos[MAX_LIGHTS];
@@ -468,13 +473,15 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 	#ifdef SHADOW_SAMPLERS
 		// Bilinear PCF compares four actual depths, avoiding interpolation
 		// between unrelated foreground and background depths on foliage.
-		float cascadePCF(sampler2D depthMap, vec3 coords, float depthSlope) {
+		#include "shadow_filter.glsl"
+		float cascadePCF(sampler2D depthMap, vec3 coords, float depthSlope, vec2 origin) {
 			vec2 size = vec2(textureSize(depthMap, 0));
 			vec2 uv = clamp(coords.xy, 1.0 / size, 1.0 - 1.0 / size);
 			vec2 weight = fract(uv * size - 0.5);
 			float bias = 1.5 / 65535.0 + depthSlope / size.x;
-			vec4 hits = vec4(lessThan(textureGather(depthMap, uv), vec4(coords.z - bias)));
-			return mix(mix(hits.w, hits.z, weight.x), mix(hits.x, hits.y, weight.x), weight.y);
+			// Clamp in logical space. The repeat sampler then wraps each of
+			// the four taps independently at the physical attachment seam.
+			return shadowBilinearPCF(textureGather(depthMap, uv + origin), coords.z - bias, weight);
 		}
 
 		float directShadowCalculation(vec3 normal, vec3 lightDir, int lightIdx, int shadowIndex);
@@ -504,10 +511,12 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 			float slope = scale * (0.25 + 1.5 * (1.0 - cosine));
 			// Cascade choice varies within a draw. Keep descriptor indices
 			// constant so devices without nonuniform indexing can use CSM.
+			uint base = shadowOrigins >> (10 * layer);
+			vec2 origin = vec2(base & 31u, (base >> 5u) & 31u) / 32.0;
 			switch (shadowIndex + layer) {
-				case 0: return cascadePCF(shadowMap[0], coords, slope);
-				case 1: return cascadePCF(shadowMap[1], coords, slope);
-				case 2: return cascadePCF(shadowMap[2], coords, slope);
+				case 0: return cascadePCF(shadowMap[0], coords, slope, origin);
+				case 1: return cascadePCF(shadowMap[1], coords, slope, origin);
+				case 2: return cascadePCF(shadowMap[2], coords, slope, origin);
 				default: return 0.0;
 			}
 		}

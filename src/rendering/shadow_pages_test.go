@@ -65,6 +65,34 @@ func TestShadowPageRegions(t *testing.T) {
 	}
 }
 
+func TestContinuousCameraMotionWarmsShadowCache(t *testing.T) {
+	var entry staticShadowEntry
+	key := staticShadowKey{paged: true, matrix: matrix.Mat4Identity()}
+	const step = matrix.Float(2*shadowPageSize) / lightDepthMapWidth
+	for cycle := range 2 {
+		// Start moving immediately, then keep moving through an explicit
+		// invalidation. Neither pass gets a stationary frame to warm up.
+		key.revision++
+		for i := range maxFramesInFlight + 3 {
+			key.matrix[12] += step
+			if cycle != 0 {
+				key.matrix[13] -= step
+			}
+			hit, u := entry.update(key, entry.frame+1)
+			want := 0
+			if i >= maxFramesInFlight {
+				want = lightDepthMapHeight / shadowPageSize
+				if cycle != 0 {
+					want += lightDepthMapWidth/shadowPageSize - 1
+				}
+			}
+			if hit || u.pages() != want || entry.key != key {
+				t.Fatalf("cycle %d step %d: hit=%v update=%+v, want %d pages", cycle, i, hit, u, want)
+			}
+		}
+	}
+}
+
 func TestPagedShadowFeedback(t *testing.T) {
 	k := staticShadowKey{paged: true, matrix: matrix.Mat4Identity()}
 	e := staticShadowEntry{key: k, frame: 10, stable: maxFramesInFlight}

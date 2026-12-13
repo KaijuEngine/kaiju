@@ -96,8 +96,10 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		}
 		record(renderPass.activeSecondaryCommand().buffer)
 		renderPass.ExecuteSecondaryCommands()
-		if second := g.passes.shadowUpdate.second(); shadow && second.w > 0 {
-			record(renderPass.beginSecondShadowStrip(second, clears))
+		if patches := &g.passes.shadowPatches; shadow && patches.count > 1 {
+			for _, patch := range patches.patches[1:patches.count] {
+				record(renderPass.beginNextShadowPatch(patch, clears))
+			}
 		}
 	}
 	for i := range renderPass.subpasses {
@@ -233,6 +235,17 @@ func (g *GPUDevice) blitTargetsToRenderTargetImpl(passes []*RenderPass, target *
 		gpu_types.ImageAspectColorBit, gpu_types.AccessShaderReadBit, cmd)
 }
 
+func (group *DrawInstanceGroup) retireEmptyStatic(retire func(*DrawInstanceViewState)) {
+	if group.static != nil && group.IsEmpty() {
+		for _, state := range group.viewStates {
+			retire(state)
+		}
+		group.viewStates = nil
+		group.static = nil
+		group.destroyed = true
+	}
+}
+
 func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawInstanceGroup, lights LightsForRender, shadows []TextureId, view RenderViewFrame, layerMask RenderLayerMask) bool {
 	defer tracing.NewRegion("Vulkan.writeDrawingDescriptors").End()
 	batch := &g.Painter.drawScratch.descriptors
@@ -246,14 +259,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		if !group.IsReady() {
 			// Capture can remove a destroyed template before UpdateDataForView
 			// runs. Retire its potentially large streams even on this path.
-			if group.static != nil && group.IsEmpty() {
-				for _, state := range group.viewStates {
-					g.LogicalDevice.destroyGroupViewState(state)
-				}
-				group.viewStates = nil
-				group.static = nil
-				group.destroyed = true
-			}
+			group.retireEmptyStatic(g.LogicalDevice.destroyGroupViewState)
 			continue
 		}
 		state := group.viewStateForView(view.Key())

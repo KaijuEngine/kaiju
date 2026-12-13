@@ -272,7 +272,7 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 	view.SetStaticShadowCache(true)
 	r.ShadowMode = configureJungleShadows(view, os.Getenv("KAIJU_JUNGLE_SHADOWS"))
 	if os.Getenv("KAIJU_JUNGLE_SHADOW_CHECK") == "1" {
-		if r.ShadowMode != "incremental" {
+		if r.ShadowMode != "incremental" && r.ShadowMode != "ring" {
 			panic("shadow verification requires incremental shadows")
 		}
 		checkJungleShadows(host, view, c.Path, sun, output, r.Warmup)

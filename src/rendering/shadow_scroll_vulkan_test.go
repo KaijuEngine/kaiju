@@ -115,6 +115,9 @@ func TestShadowScrollBuiltInPassesAndFallback(t *testing.T) {
 		}
 		tex.Layout = gpu_types.ImageLayoutShaderReadOnlyOptimal
 		p.construction.AttachmentDescriptions[0].Image.Usage &^= gpu_types.ImageUsageTransferDstBit
+		if !p.canRetainShadow() {
+			t.Fatal("copy-free ring required transfer usage")
+		}
 		if g.ensureShadowScroll(&p) {
 			t.Fatal("accepted an image missing transfer usage")
 		}

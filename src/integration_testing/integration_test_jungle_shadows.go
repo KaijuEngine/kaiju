@@ -69,11 +69,12 @@ func configureJungleShadows(view *rendering.RenderView, mode string) string {
 	switch mode {
 	case "", "incremental":
 		mode = "incremental"
-	case "legacy", "full":
+	case "legacy", "full", "ring":
 	default:
-		panic("KAIJU_JUNGLE_SHADOWS must be incremental, full or legacy")
+		panic("KAIJU_JUNGLE_SHADOWS must be incremental, ring, full or legacy")
 	}
 	view.SetIncrementalShadows(mode != "legacy")
+	view.SetShadowRing(mode == "ring")
 	view.SetShadowScrollEnabled(mode != "full")
 	return mode
 }
@@ -96,10 +97,13 @@ func validateJungleShadows(r *jungleSceneReport) {
 		panic("settled Jungle shadows were redrawn")
 	}
 	p := r.PathShadows
+	if r.ShadowMode == "ring" && (p.RingCascades != p.ScrolledCascades+p.LocalCascades || p.ShadowPatches < p.RingCascades+p.DiagonalCascades) {
+		panic("missing copy-free shadow patches")
+	}
 	if p.ShadowStaticDispatches == 0 || p.ShadowPagesUpdated == 0 {
 		panic("moving Jungle camera did not update shadows")
 	}
-	if r.ShadowMode == "incremental" {
+	if r.ShadowMode == "incremental" || r.ShadowMode == "ring" {
 		if p.ScrolledCascades == 0 || p.ShadowPagesReused == 0 || p.ShadowStripCandidates == 0 ||
 			p.ShadowStripVisible >= p.ShadowStripCandidates {
 			panic("missing incremental shadow reuse or strip caster rejection")
@@ -112,6 +116,7 @@ func validateJungleShadows(r *jungleSceneReport) {
 type jungleShadowComparison struct {
 	Step, Pose, ScrolledCascades, UpdatedPages int
 	DiagonalCascades, LocalCascades            int
+	RingCascades, ShadowPatches                int
 	Eye                                        matrix.Vec3
 	Pixels, LargeErrors, MaxError              int
 	RMSE                                       float64
@@ -173,9 +178,17 @@ func checkJungleShadows(host *engine.Host, view *rendering.RenderView, path []ju
 	}
 	var comparisons []jungleShadowComparison
 	var scroll *image.RGBA
+	checkRetained := func(step int, kind string) {
+		cached := capture(step, kind)
+		var comparison jungleShadowComparison
+		comparison.compare(scroll, cached)
+		if comparison.RMSE > 1 || comparison.LargeErrors*1000 > comparison.Pixels {
+			panic(fmt.Sprintf("ring %s differed from scroll: %+v", kind, comparison))
+		}
+	}
 	var lastFrame uint64
 	frame, step, nextCheck := -warmup, -1, pathStart
-	var stalled, settling int
+	var stalled, settling, hold int
 	host.AddAnimationUpdate(func(float64) {
 		if frame < 0 {
 			if frame == -warmup+20 {
@@ -194,7 +207,29 @@ func checkJungleShadows(host *engine.Host, view *rendering.RenderView, path []ju
 			return
 		}
 		lastFrame, stalled = stats.ShadowFrame, 0
-		if settling > 0 {
+		if hold > 0 {
+			// The first diagonal shift changed all physical origins. Cycle
+			// through every frame slot, then redraw a bounded caster region
+			// without resetting the ring. Both must leave the image intact.
+			hold--
+			if hold > 0 {
+				if stats.CachedCascades != 3 {
+					panic("ring did not retain the diagonal shadow update")
+				}
+				if hold == 1 {
+					checkRetained(step, "cached")
+					view.InvalidateShadowBounds(dirty)
+				}
+				return
+			}
+			if stats.LocalCascades == 0 || stats.RingCascades != stats.LocalCascades {
+				panic("missing local update after ring scroll")
+			}
+			checkRetained(step, "retained")
+			view.SetShadowScrollEnabled(false)
+			view.InvalidateStaticShadows()
+			return
+		} else if settling > 0 {
 			// A full invalidation must warm all frame slots before reuse.
 			if stats.CachedCascades != 3 {
 				settling++
@@ -230,7 +265,12 @@ func checkJungleShadows(host *engine.Host, view *rendering.RenderView, path []ju
 			comparisons = append(comparisons, jungleShadowComparison{
 				Step: step, Pose: pose, Eye: current.Eye, UpdatedPages: stats.ShadowPagesUpdated,
 				ScrolledCascades: stats.ScrolledCascades, DiagonalCascades: stats.DiagonalCascades, LocalCascades: stats.LocalCascades,
+				RingCascades: stats.RingCascades, ShadowPatches: stats.ShadowPatches,
 			})
+			if step == 1 && stats.RingCascades > 0 {
+				hold = 12
+				return
+			}
 			view.SetShadowScrollEnabled(false)
 			view.InvalidateStaticShadows()
 			if step >= pathStart {

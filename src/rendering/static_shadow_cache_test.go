@@ -32,6 +32,40 @@ func TestStaticShadowCacheWaitsForFeedbackAndTracksLastWriter(t *testing.T) {
 	}
 }
 
+func TestShadowDescriptorsFollowViewLayers(t *testing.T) {
+	g := &GPUDevice{}
+	lights := LightsForRender{Lights: []Light{{lightType: LightTypeDirectional, castsShadows: true, device: g}}}
+	pass := &RenderPass{textures: make([]Texture, 1)}
+	pass.construction.Name = "light_offscreen"
+	pass.Buffer.Handle = unsafe.Pointer(new(byte))
+	pass.textures[0].Image.Handle = unsafe.Pointer(new(byte))
+	d := NewDrawings()
+	d.renderPassGroups = []RenderPassGroup{{renderPass: pass, layers: RenderLayerWorld}}
+	d.compilePasses()
+
+	// Seed an existing cache hit so the world view needs no GPU submission.
+	world := newRenderView(RenderViewOptions{LayerMask: RenderLayerWorld}, 0)
+	world.SetStaticShadowCache(true)
+	view := newRenderViewFrame(world)
+	g.passes.shadows[0] = pass.textures[0].TextureId
+	key, ok := g.staticShadowKey(view, &d.renderPassGroups[0], lights, 0, 0, &shadowChanges{})
+	if !ok {
+		t.Fatal("failed to prepare cached cascade")
+	}
+	g.geometry.frame = maxFramesInFlight + 1
+	g.passes.shadowCache[0] = staticShadowEntry{key: key, frame: g.geometry.frame - 1, stable: maxFramesInFlight}
+	d.Render(g, lights, []RenderViewFrame{view})
+	if !g.passes.shadows[0].IsValid() || g.passes.geometry.CachedCascades != 1 {
+		t.Fatal("cache hit lost the world shadow descriptor")
+	}
+	// A receiver on another layer must fall back to unshadowed lighting.
+	other := newRenderView(RenderViewOptions{LayerMask: RenderLayerEditor}, 1)
+	d.Render(g, lights, []RenderViewFrame{newRenderViewFrame(other)})
+	if g.passes.shadows[0].IsValid() {
+		t.Fatal("view without a matching caster pass inherited world shadow depth")
+	}
+}
+
 func TestStaticShadowCacheInputsAndAllocations(t *testing.T) {
 	g := &GPUDevice{}
 	v := newRenderView(RenderViewOptions{}, 0)
@@ -110,6 +144,10 @@ func TestStaticShadowCacheInputsAndAllocations(t *testing.T) {
 	geo.shadowPending = false
 	geo.indirect = []geometryIndirect{{}}
 	geo.gpuStats.PendingPages = 1
+	if k, ok := key(); !ok || k.refining {
+		t.Fatal("CPU ranges packed as indirect draws inherited stale GPU page requests")
+	}
+	geo.indirectPages = 1
 	if k, ok := key(); !ok || !k.refining {
 		t.Fatal("fenced shadow page request missed")
 	}

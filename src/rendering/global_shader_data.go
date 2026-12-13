@@ -32,7 +32,7 @@ type GlobalShaderData struct {
 	Time                  float32
 	ScreenSize            matrix.Vec2
 	CascadeCount          int32
-	_                     float32
+	ShadowOrigins         uint32
 	CascadePlaneDistances [4]float32
 	VertLights            [MaxLocalLights]GPULight
 	LightInfos            [MaxLocalLights]GPULightInfo

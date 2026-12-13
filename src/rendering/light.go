@@ -254,9 +254,20 @@ func (t *LightShadowShaderData) SelectLights(lights LightsForRender) {
 	}
 }
 
-func lightTransformDrawingToDepth(drawing *Drawing, cascades uint8) Drawing {
+func lightTransformDrawingToDepth(drawing *Drawing, cascade uint8, shared DrawInstance) Drawing {
 	copy := *drawing
-	copy.Material = lightDepthMaterial[cascades].Value()
+	copy.Material = lightDepthMaterial[cascade].Value()
+	masked := lightMaskedDepthMaterial[cascade].Value()
+	cutout := masked != nil && drawing.Material.shaderInfo.Name == "pbr_masked" && len(drawing.Material.Textures) > 0
+	if cutout {
+		copy.Material = masked.CreateInstance(drawing.Material.Textures[:1])
+	}
+	// Older asset packs may have only some of the cutout passes. Never
+	// share a masked instance buffer layout with an opaque depth shader.
+	if _, isMasked := shared.(*maskedShadowShaderData); shared != nil && isMasked == cutout {
+		copy.ShaderData = shared
+		return copy
+	}
 	base := NewShaderDataBase()
 	var modelSource *matrix.Mat4
 	if drawing.Transform == nil {
@@ -265,9 +276,7 @@ func lightTransformDrawingToDepth(drawing *Drawing, cascades uint8) Drawing {
 	} else {
 		base.SetModel(drawing.ShaderData.Base().InitModel)
 	}
-	masked := lightMaskedDepthMaterial[cascades].Value()
-	if masked != nil && drawing.Material.shaderInfo.Name == "pbr_masked" && len(drawing.Material.Textures) > 0 {
-		copy.Material = masked.CreateInstance(drawing.Material.Textures[:1])
+	if cutout {
 		source, _ := drawing.ShaderData.(interface{ ShadowOpacity() float32 })
 		copy.ShaderData = &maskedShadowShaderData{ShaderDataBase: base, LightIndex: -1, Opacity: 1, modelSource: modelSource, source: source}
 	} else {

@@ -48,18 +48,20 @@ func TestRenderGraphCompilerDefaultFragmentCompiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compileRenderGraphDocumentOutput() error = %v", err)
 	}
-	include, err := os.ReadFile(filepath.Join("..", "..", "editor_embedded_content",
-		"editor_content", "renderer", "src", "kaiju.glsl"))
-	if err != nil {
-		t.Fatalf("read embedded kaiju.glsl: %v", err)
-	}
 	dir := t.TempDir()
 	fragmentPath := filepath.Join(dir, "render_graph_test.frag")
 	if err = os.WriteFile(fragmentPath, []byte(out.FragmentSource), 0o600); err != nil {
 		t.Fatalf("write generated fragment: %v", err)
 	}
-	if err = os.WriteFile(filepath.Join(dir, "kaiju.glsl"), include, 0o600); err != nil {
-		t.Fatalf("write kaiju.glsl: %v", err)
+	for _, name := range []string{"kaiju.glsl", "shadow_filter.glsl"} {
+		include, err := os.ReadFile(filepath.Join("..", "..", "editor_embedded_content",
+			"editor_content", "renderer", "src", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(dir, name), include, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	spvPath := filepath.Join(dir, "render_graph_test.frag.spv")
 	if output, compileErr := exec.Command(glslc, fragmentPath, "-o", spvPath).CombinedOutput(); compileErr != nil {

@@ -52,6 +52,7 @@ type RenderViewOptions struct {
 	TemporalAA          bool
 	temporalRevision    uint64
 	incrementalShadows  bool
+	shadowRing          bool
 	disableShadowScroll bool
 }
 
