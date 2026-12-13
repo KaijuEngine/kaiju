@@ -12,8 +12,10 @@ import (
 	"slices"
 	"strings"
 
+	"kaijuengine.com/automation/components"
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/project"
 )
 
 type Args = session.Args
@@ -47,8 +49,7 @@ var workspaceOperations = []session.Operation{
 }
 
 var handleOperations = []session.Operation{
-	{Name: "terrain.sample", Usage: "kaiju.terrain.sample(id,x,z) returns height, weights and layers"},
-	{Name: "stage.components", Effect: session.Read, Usage: "kaiju.stage.components() lists binding schemas. Set e.components={light={Intensity=2}} or pass components in create."},
+	{Name: "stage.components", Effect: session.Read, Usage: "kaiju.stage.components() lists built-in aliases. Pass components in create or set e.components={light={Intensity=2},['my-script-id']={speed=30}}. Use false to detach."},
 	{Name: "stage.summary", Effect: session.Read, Usage: "local s=kaiju.stage.current(); return s:summary()"},
 	{Name: "stage.list", Effect: session.Read, Usage: "s:find('Tree_*'), s:find_in_radius(vec3(0,0,0),20), s:query{kind='cube',limit=100}"},
 	{Name: "stage.get", Effect: session.Read, Usage: "s:get(id_or_name) returns an entity handle. e:describe() refreshes its values."},
@@ -61,7 +62,7 @@ var handleOperations = []session.Operation{
 }
 
 func Session(mode string, a Adapter, p Permissions) session.Session {
-	caps := []string{"stage", "assets", "history", "animation", "ui"}
+	caps := []string{"stage", "assets", "history", "animation", "ui", components.Capability}
 	if p.Save {
 		caps = append(caps, "save")
 	}
@@ -82,6 +83,9 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	}
 	for _, m := range documentMethods {
 		register(m)
+	}
+	for _, op := range components.Operations() {
+		register(method{op, inspectComponents})
 	}
 	if mode == "editor" {
 		caps = append(caps, "viewport", "capture", "actions", "ui.preview")
@@ -109,8 +113,10 @@ type workspace struct {
 	methods  map[string]method
 }
 type batch struct {
-	layout authoring.UILayout
-	write  ContentWrite
+	schemas   project.ComponentBindings
+	schemaErr error
+	layout    authoring.UILayout
+	write     ContentWrite
 	*workspace
 	ctx                                      context.Context
 	base, doc                                *Document

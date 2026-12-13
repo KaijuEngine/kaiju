@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"testing"
 
-	"kaijuengine.com/editor/codegen"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/stages"
@@ -17,11 +16,6 @@ import (
 func TestTimelineArchive(t *testing.T) {
 	p := Project{}
 	p.ensureBuiltInEntityDataBindings()
-	p.entityDataMap = map[string]*codegen.GeneratedType{}
-	for i := range p.entityData {
-		g := &p.entityData[i]
-		p.entityDataMap[g.RegisterKey] = g
-	}
 	const clip = `{"name":"Lift","mode":"loop","speed":1,"autoplay":true,"keyframes":[{"time":0,"position":[1,0,0],"rotation":[0,0,0],"scale":[1,1,1],"interpolation":"linear"},{"time":2,"position":[1,4,0],"interpolation":"linear"}]}`
 	binding := stages.EntityDataBinding{RegistraionKey: tween.TimelineBindingKey(), Fields: map[string]any{"Clip": clip}}
 	stage := stages.Stage{Entities: []stages.EntityDescription{{Id: "lift", DataBinding: []stages.EntityDataBinding{binding}}}}
@@ -29,7 +23,7 @@ func TestTimelineArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	packed, err := p.stageArchiveSerializer(nil, raw)
+	packed, err := bindingsByID(p.entityData).stageArchiveSerializer(nil, raw)
 	if err != nil {
 		t.Fatal(err)
 	}

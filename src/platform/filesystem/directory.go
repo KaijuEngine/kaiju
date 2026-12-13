@@ -192,12 +192,13 @@ func Zip(srcDir, outFile string, skipFiles, skipFolders, skipExtensions []string
 		if err != nil {
 			return err
 		}
+		relPath = filepath.ToSlash(relPath)
 		if d.IsDir() && slices.Contains(skipFolders, relPath) {
 			return filepath.SkipDir
 		}
 		if !d.IsDir() {
 			ext := filepath.Ext(d.Name())
-			if slices.Contains(skipExtensions, ext) {
+			if slices.Contains(skipFiles, relPath) || slices.Contains(skipExtensions, ext) {
 				return nil
 			}
 		}

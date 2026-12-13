@@ -12,76 +12,10 @@ import (
 	"kaijuengine.com/box3d"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
-	"kaijuengine.com/engine/terrain"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
-
-func TestTerrainSculptMovesNativeRayAndContactSurface(t *testing.T) {
-	h := testPhysicsHost(t)
-	e := engine.NewEntity(h.WorkGroup())
-	e.Transform.SetPosition(matrix.NewVec3(10, 2, 3))
-	model, err := terrain.NewModel(terrain.TerrainConfig{Resolution: 3, WorldSize: matrix.NewVec2(8, 6), MinHeight: -3, MaxHeight: 9})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.AddNamedData("Terrain", model)
-	Box3DBodyEntityData{Shape: ShapeTerrain}.Init(e, h)
-	p := h.Physics()
-	checkHeight := func(want float32) {
-		t.Helper()
-		hit := box3d.WorldCastRayClosest(p.World(), box3d.Pos{X: 9, Y: 14, Z: 2}, box3d.Vec3{Y: -20}, box3d.DefaultQueryFilter())
-		entry, ok := p.FindHit(hit)
-		if !ok || entry.Entity != e || matrix.Abs(hit.Point.Y-want) > 0.002 {
-			t.Fatalf("wanted terrain y=%v, got %+v", want, hit)
-		}
-	}
-	checkHeight(2)
-	for z := range 3 {
-		for x := range 3 {
-			model.HeightField.SetHeight(x, z, 3)
-		}
-	}
-	model.HeightField.ClearDirty()
-	p.Update(0)
-	checkHeight(5)
-	ball := engine.NewEntity(h.WorkGroup())
-	ball.Transform.SetPosition(matrix.NewVec3(9, 7, 2))
-	Box3DBodyEntityData{BodyType: BodyDynamic, Shape: ShapeSphere, Radius: 0.5, Density: 1}.Init(ball, h)
-	for range 180 {
-		p.Update(1.0 / 60)
-	}
-	if y := ball.Transform.WorldPosition().Y(); matrix.Abs(y-5.5) > 0.04 {
-		t.Fatalf("sphere settled at %v", y)
-	}
-}
-
-func TestTerrainColliderMatchesRenderedCellDiagonal(t *testing.T) {
-	for _, scale := range []matrix.Vec3{{2, 1, 3}, {-2, 1, 3}, {2, 1, -3}, {-2, 1, -3}} {
-		h := testPhysicsHost(t)
-		e := engine.NewEntity(h.WorkGroup())
-		e.Transform.SetRotation(matrix.NewVec3(0, 32, 0))
-		e.Transform.SetScale(scale)
-		e.Transform.SetPosition(matrix.NewVec3(5, 1, -3))
-		model, err := terrain.NewModel(terrain.TerrainConfig{Resolution: 2, WorldSize: matrix.NewVec2(8, 4), MinHeight: 0, MaxHeight: 8})
-		if err != nil {
-			t.Fatal(err)
-		}
-		model.HeightField.SetHeight(1, 1, 8)
-		e.AddNamedData("Terrain", model)
-		Box3DBodyEntityData{Shape: ShapeTerrain}.Init(e, h)
-		// The rendered diagonal joins (0,0,0) and (1,8,1). At grid
-		// coordinates (0.6,0.4) the rendered triangle has height 3.2.
-		worldPoint := e.Transform.WorldMatrix().TransformPoint(matrix.NewVec3(0.8, 3.2, -0.4))
-		ray := engine.PhysicsVector(worldPoint)
-		ray.Y += 5
-		hit := box3d.WorldCastRayClosest(h.Physics().World(), ray, box3d.Vec3{Y: -15}, box3d.DefaultQueryFilter())
-		if !hit.Hit || matrix.Abs(hit.Point.Y-worldPoint.Y()) > 0.002 {
-			t.Fatalf("scale %v: want %v, ray hit %+v", scale, worldPoint, hit)
-		}
-	}
-}
 
 func TestAuthoredColliderShapes(t *testing.T) {
 	mesh := kaiju_mesh.KaijuMesh{Name: "ground", Verts: []rendering.Vertex{

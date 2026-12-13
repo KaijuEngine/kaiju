@@ -23,8 +23,6 @@ const (
 	MaterialDefinitionBasic               = "basic.material"
 	MaterialDefinitionBasicTransparent    = "basic_transparent.material"
 	MaterialDefinitionPBR                 = "pbr.material"
-	MaterialDefinitionTerrain             = "terrain.material"
-	MaterialDefinitionTerrainUnlit        = "terrain_unlit.material"
 	MaterialDefinitionOcean               = "ocean.material"
 	MaterialDefinitionBasicSkinned        = "basic_skinned.material"
 	MaterialDefinitionText3D              = "text3d.material"

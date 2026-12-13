@@ -41,11 +41,21 @@ func (p *Project) BuildRunAndroid(reader content_archive.FileReader, ndkHome, ja
 
 func (p *Project) BuildAndroid(reader content_archive.FileReader, ndkHome, javaHome string, tags []string) error {
 	defer tracing.NewRegion("Project.BuildAndroid").End()
+	p.buildMu.Lock()
+	defer p.buildMu.Unlock()
 	if ndkHome == "" {
 		return errors.New("the Android NDK folder path hasn't yet been setup in the editor settings")
 	}
 	sdkHome := filepath.Join(ndkHome, "../../")
-	if err := p.Package(reader); err != nil {
+	env, err := androidBuildEnvironment(sdkHome, ndkHome)
+	if err != nil {
+		return err
+	}
+	bindings, err := p.prepareBindings(tags, env)
+	if err != nil {
+		return err
+	}
+	if err := p.packageWithBindings(reader, bindings); err != nil {
 		return err
 	}
 	if err := p.copyAndroidProjectTemplate(); err != nil {
@@ -54,7 +64,7 @@ func (p *Project) BuildAndroid(reader content_archive.FileReader, ndkHome, javaH
 	if err := p.cleanKaijuAndroidLibrary(sdkHome, javaHome); err != nil {
 		return err
 	}
-	if err := p.buildKaijuAndroidLibrary(sdkHome, ndkHome, tags); err != nil {
+	if err := p.buildKaijuAndroidLibrary(env, tags); err != nil {
 		return err
 	}
 	if err := p.copyAndroidContentToAssets(); err != nil {
@@ -141,22 +151,34 @@ func (p *Project) cleanKaijuAndroidLibrary(sdkHome, javaHome string) error {
 	return nil
 }
 
-func (p *Project) buildKaijuAndroidLibrary(sdkHome, ndkHome string, tags []string) error {
-	defer tracing.NewRegion("Project.buildKaijuAndroidLibrary").End()
-	if ndkHome == "" {
-		return errors.New("the NDK folder path hasn't yet been setup in the editor settings")
-	}
+func androidBuildEnvironment(sdkHome, ndkHome string) ([]string, error) {
 	if s, err := os.Stat(ndkHome); err != nil || !s.IsDir() {
-		return errors.New("the NDK folder specified in the editor settings is not valid")
+		return nil, errors.New("the NDK folder specified in the editor settings is not valid")
 	}
-	arch := "arm64-v8a"
 	plat := ""
 	switch runtime.GOOS {
 	case "windows":
 		plat = "windows-x86_64"
 	default:
-		return errors.New("the NDK platform for this platform hasn't yet been set, this requires an engine code edit")
+		return nil, errors.New("the NDK platform for this platform hasn't yet been set, this requires an engine code edit")
 	}
+	return append(os.Environ(),
+		"CC="+filepath.Join(ndkHome, "toolchains/llvm/prebuilt", plat, "bin/aarch64-linux-android21-clang"),
+		"CXX="+filepath.Join(ndkHome, "toolchains/llvm/prebuilt", plat, "bin/aarch64-linux-android21-clang++"),
+		"AR="+filepath.Join(ndkHome, "toolchains/llvm/prebuilt", plat, "bin/llvm-ar"),
+		"RANLIB="+filepath.Join(ndkHome, "toolchains/llvm/prebuilt", plat, "bin/llvm-ranlib"),
+		"ANDROID_HOME="+sdkHome,
+		"GOOS=android",
+		"CGO_ENABLED=1",
+		"GOARCH=arm64",
+		"CGO_CFLAGS=-D__android__=1 -I"+ndkHome+"/sources/android/native_app_glue",
+		"CGO_LDFLAGS=-landroid",
+	), nil
+}
+
+func (p *Project) buildKaijuAndroidLibrary(env, tags []string) error {
+	defer tracing.NewRegion("Project.buildKaijuAndroidLibrary").End()
+	arch := "arm64-v8a"
 	slog.Info("building Android native libraries")
 	androidPath := p.fileSystem.FullPath(project_file_system.ProjectBuildAndroidFolder)
 	outPath := filepath.Join(androidPath, "app/src/main/jniLibs/", arch)
@@ -169,20 +191,7 @@ func (p *Project) buildKaijuAndroidLibrary(sdkHome, ndkHome string, tags []strin
 	}
 	args = append(args, "-o", filepath.Join(outPath, "/libkaiju_android.so"), ".")
 	cmd := exec.Command("go", args...)
-	env := os.Environ()
-	env = append(env,
-		"CC="+filepath.Join(ndkHome, "toolchains/llvm/prebuilt", plat, "bin/aarch64-linux-android21-clang"),
-		"CXX="+filepath.Join(ndkHome, "toolchains/llvm/prebuilt", plat, "bin/aarch64-linux-android21-clang++"),
-		"AR="+filepath.Join(ndkHome, "toolchains/llvm/prebuilt", plat, "bin/llvm-ar"),
-		"RANLIB="+filepath.Join(ndkHome, "toolchains/llvm/prebuilt", plat, "bin/llvm-ranlib"),
-		"ANDROID_HOME="+sdkHome,
-		"GOOS=android",
-		"CGO_ENABLED=1",
-		"GOARCH=arm64",
-		"CGO_CFLAGS=-D__android__=1 -I"+ndkHome+"/sources/android/native_app_glue",
-		"CGO_LDFLAGS=-landroid",
-	)
-	cmd.Env = env
+	cmd.Env = p.buildEnvironment(env)
 	cmd.Dir = p.fileSystem.FullPath(project_file_system.ProjectCodeFolder)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

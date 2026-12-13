@@ -7,7 +7,6 @@
 package engine
 
 import (
-	"log/slog"
 	"slices"
 
 	"kaijuengine.com/box3d"
@@ -26,87 +25,30 @@ func PhysicsRotation(degrees matrix.Vec3) box3d.Quat {
 }
 
 type StagePhysicsEntry struct {
-	Entity *Entity
-	Body   box3d.BodyId
-	// Static height fields use a corner origin and grid axes in entity space.
-	localOrigin   matrix.Vec3
-	localRotation box3d.Quat
-	// RefreshShape runs before stepping, while the world is unlocked.
-	RefreshShape func()
+	Entity       *Entity
+	Body         box3d.BodyId
 	lastPose     box3d.WorldTransform
 	destroyEvent events.Id
 	synced       uint64
 }
 
 type StagePhysics struct {
-	world              box3d.WorldId
-	ground             box3d.BodyId
-	joints             map[box3d.JointId]*Entity
-	bodies             map[box3d.BodyId]*StagePhysicsEntry
-	entities           map[*Entity]*StagePhysicsEntry
-	ordered            []*StagePhysicsEntry
-	frame              uint64
-	accumulatedTime    float64
-	fixedTimeStep      float64
-	maxAccumulatedTime float64
-	customMaxAccumTime bool
-	maxSubSteps        int
+	world    box3d.WorldId
+	ground   box3d.BodyId
+	joints   map[box3d.JointId]*Entity
+	bodies   map[box3d.BodyId]*StagePhysicsEntry
+	entities map[*Entity]*StagePhysicsEntry
+	ordered  []*StagePhysicsEntry
+	frame    uint64
+	FixedClock
+	hostDriven bool
 }
-
-const (
-	defaultPhysicsFixedTimeStep = 1.0 / 60.0
-	defaultPhysicsMaxSubSteps   = 5
-)
 
 func (p *StagePhysics) IsActive() bool       { return box3d.WorldIsValid(p.world) }
 func (p *StagePhysics) World() box3d.WorldId { return p.world }
 
 // WorldAnchor returns the fixed body used for joints attached to the world.
 func (p *StagePhysics) WorldAnchor() box3d.BodyId { return p.ground }
-func (p *StagePhysics) FixedTimeStep() float64 {
-	p.ensureStepConfig()
-	return p.fixedTimeStep
-}
-
-func (p *StagePhysics) SetFixedTimeStep(step float64) {
-	if step <= 0 {
-		slog.Error("stage physics fixed time step must be greater than zero")
-		return
-	}
-	p.fixedTimeStep = step
-	p.ensureMaxAccumulatedTime()
-}
-
-func (p *StagePhysics) MaxSubSteps() int {
-	p.ensureStepConfig()
-	return p.maxSubSteps
-}
-
-func (p *StagePhysics) SetMaxSubSteps(maxSubSteps int) {
-	if maxSubSteps < 1 {
-		slog.Error("stage physics max substeps must be at least one")
-		return
-	}
-	p.maxSubSteps = maxSubSteps
-	p.ensureMaxAccumulatedTime()
-}
-
-func (p *StagePhysics) MaxAccumulatedTime() float64 {
-	p.ensureStepConfig()
-	return p.maxAccumulatedTime
-}
-
-func (p *StagePhysics) SetMaxAccumulatedTime(maxAccumulatedTime float64) {
-	if maxAccumulatedTime <= 0 {
-		slog.Error("stage physics max accumulated time must be greater than zero")
-		return
-	}
-	p.maxAccumulatedTime = maxAccumulatedTime
-	p.customMaxAccumTime = true
-	if p.accumulatedTime > p.maxAccumulatedTime {
-		p.accumulatedTime = p.maxAccumulatedTime
-	}
-}
 
 func (p *StagePhysics) Start() {
 	if p.IsActive() {
@@ -140,7 +82,9 @@ func (p *StagePhysics) Destroy() {
 	p.ordered = nil
 	p.entities = nil
 	p.bodies = nil
-	p.accumulatedTime = 0
+	if !p.hostDriven {
+		p.accumulatedTime = 0
+	}
 }
 
 const PhysicsJointNamedData = "PhysicsJoint"
@@ -212,7 +156,7 @@ func (p *StagePhysics) AddEntity(e *Entity, def box3d.BodyDef) *StagePhysicsEntr
 	if !box3d.BodyIsValid(id) {
 		return nil
 	}
-	entry := &StagePhysicsEntry{Entity: e, Body: id, localRotation: box3d.QuatIdentity, lastPose: box3d.WorldTransform{P: def.Position, Q: def.Rotation}}
+	entry := &StagePhysicsEntry{Entity: e, Body: id, lastPose: box3d.WorldTransform{P: def.Position, Q: def.Rotation}}
 	entry.destroyEvent = e.OnDestroy.Add(func() { p.detach(entry) })
 	p.entities[e] = entry
 	p.bodies[id] = entry
@@ -241,19 +185,9 @@ func (p *StagePhysics) RemoveEntity(e *Entity) {
 	}
 }
 
-// SetStaticBodyFrame positions native geometry whose origin or axes differ from the entity.
-func (entry *StagePhysicsEntry) SetStaticBodyFrame(offset matrix.Vec3, rotation box3d.Quat) {
-	if box3d.BodyGetType(entry.Body) != box3d.StaticBody {
-		return
-	}
-	entry.localRotation = rotation
-	entry.localOrigin = offset
-	entry.syncToBody()
-}
-
 func (entry *StagePhysicsEntry) syncToBody() {
 	t := &entry.Entity.Transform
-	pose := box3d.WorldTransform{P: PhysicsVector(t.WorldMatrix().TransformPoint(entry.localOrigin)), Q: box3d.MulQuat(PhysicsRotation(t.WorldRotation()), entry.localRotation)}
+	pose := box3d.WorldTransform{P: PhysicsVector(t.WorldPosition()), Q: PhysicsRotation(t.WorldRotation())}
 	if pose != entry.lastPose || box3d.BodyGetType(entry.Body) == box3d.KinematicBody && pose != box3d.BodyGetTransform(entry.Body) {
 		box3d.BodySetTransform(entry.Body, pose.P, pose.Q)
 	}
@@ -284,6 +218,13 @@ func (p *StagePhysics) Update(deltaTime float64) {
 	if !p.IsActive() {
 		return
 	}
+	step, ticks := p.advance(deltaTime)
+	p.step(step, ticks)
+}
+
+// step synchronizes transforms even on a frame with no fixed ticks so that
+// ray casts and other scene queries see authored changes immediately.
+func (p *StagePhysics) step(step float64, ticks int) {
 	p.frame++
 	p.pruneJoints()
 	// Native broad-phase updates follow registration order for reproducible stepping.
@@ -294,41 +235,14 @@ func (p *StagePhysics) Update(deltaTime float64) {
 			continue
 		}
 		i++
-		if entry.RefreshShape != nil {
-			entry.RefreshShape()
-		}
 		if box3d.BodyGetType(entry.Body) != box3d.DynamicBody {
 			entry.syncToBody()
 		}
 	}
-	p.accumulatedTime = min(p.maxAccumulatedTime, p.accumulatedTime+max(0, deltaTime))
-	for i := 0; i < p.maxSubSteps && p.accumulatedTime >= p.fixedTimeStep; i++ {
-		box3d.WorldStep(p.world, float32(p.fixedTimeStep), 4)
-		p.accumulatedTime -= p.fixedTimeStep
+	for range ticks {
+		box3d.WorldStep(p.world, float32(step), 4)
 	}
 	for _, entry := range p.ordered {
 		p.syncToEntity(entry)
-	}
-}
-
-func (p *StagePhysics) ensureStepConfig() {
-	if p.fixedTimeStep <= 0 {
-		p.fixedTimeStep = defaultPhysicsFixedTimeStep
-	}
-	if p.maxSubSteps < 1 {
-		p.maxSubSteps = defaultPhysicsMaxSubSteps
-	}
-	p.ensureMaxAccumulatedTime()
-}
-
-func (p *StagePhysics) ensureMaxAccumulatedTime() {
-	if p.fixedTimeStep <= 0 || p.maxSubSteps < 1 {
-		return
-	}
-	if !p.customMaxAccumTime {
-		p.maxAccumulatedTime = p.fixedTimeStep * float64(p.maxSubSteps)
-	}
-	if p.accumulatedTime > p.maxAccumulatedTime {
-		p.accumulatedTime = p.maxAccumulatedTime
 	}
 }

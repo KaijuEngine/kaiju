@@ -5,6 +5,17 @@
 	<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
 	<style>
 		body { z-index: 98; }
+		.modalDescription, button.language, button.modalButton { font-weight: 600; }
+		.languages {
+			display: flex; width: 100%; padding: 3px; gap: 3px;
+			background-color: #1B1A1A; border-radius: 7px;
+		}
+		button.language {
+			flex: 1; height: 30px; border: none; border-radius: 5px; cursor: pointer;
+			font-size: 13px; color: #C6C0BC; background-color: transparent;
+		}
+		button.language:hover { background-color: #393532; color: white; }
+		button.language.active { background-color: #4E322C; border: 1px solid #D58066; color: white; }
 		.fieldLabel, #nameInput, .folderRow, #error { width: 100%; }
 		.fieldLabel { margin: 16px 0 7px; font-weight: 600; }
 		.folderRow { display: flex; align-items: center; gap: 8px; }
@@ -16,19 +27,24 @@
 	<div class="backdrop"></div>
 	<div class="modal">
 		<div class="modalHeader">
-			<h1 class="modalTitle">Create entity data</h1>
+			<h1 class="modalTitle">Create gameplay component</h1>
 			<button class="modalClose" onclick="cancel" title="Close">&#xE5CD;</button>
 		</div>
 		<div class="modalFields">
-			<p class="modalDescription">Create a Go struct to bind to entities.</p>
-			<div class="fieldLabel">Struct name</div>
-			<input id="nameInput" class="modalInput" type="text" placeholder="Start with an uppercase letter" />
+			<p class="modalDescription">Choose a language and a folder under src.</p>
+			<div class="fieldLabel">Language</div>
+			<div class="languages">
+				<button id="go" data-language="go" class="language active" onclick="chooseLanguage">Go</button>
+				<button id="lua" data-language="lua" class="language" onclick="chooseLanguage">Lua</button>
+			</div>
+			<div class="fieldLabel">Component name</div>
+			<input id="nameInput" class="modalInput" type="text" placeholder="e.g. Spinner" onsubmit="confirm" />
 			<div class="fieldLabel">Folder</div>
 			<div class="folderRow">
-				<input id="folder" class="modalInput" type="text" placeholder="Enter a folder path" />
+				<input id="folder" class="modalInput" type="text" value="src/gameplay" onsubmit="confirm" />
 				<button class="modalButton" onclick="browse">Browse...</button>
 			</div>
-			<div id="error">Struct name is required</div>
+			<div id="error">Enter a component name such as PlayerController</div>
 		</div>
 		<div class="modalFooter">
 			<button class="modalButton cancel" onclick="cancel">Cancel</button>

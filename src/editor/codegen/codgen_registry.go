@@ -19,17 +19,16 @@ var (
 )
 
 func init() {
-	RegisterTypeName("matrix.Float", matrix.Float(0))
 	RegisterType[matrix.Color]()
 	RegisterType[matrix.Mat3]()
 	RegisterType[matrix.Mat4]()
 	RegisterType[matrix.Quaternion]()
 	RegisterType[matrix.Transform]()
-	RegisterTypeName("matrix.Vec2", matrix.Vec2{})
+	RegisterType[matrix.Vec2]()
 	RegisterType[matrix.Vec2i]()
-	RegisterTypeName("matrix.Vec3", matrix.Vec3{})
+	RegisterType[matrix.Vec3]()
 	RegisterType[matrix.Vec3i]()
-	RegisterTypeName("matrix.Vec4", matrix.Vec4{})
+	RegisterType[matrix.Vec4]()
 	RegisterType[matrix.Vec4i]()
 	RegisterType[engine.Entity]()
 	RegisterType[engine.EntityId]()
@@ -48,16 +47,16 @@ func init() {
 	RegisterType[content_id.Sound]()
 	RegisterType[content_id.TableOfContents]()
 	RegisterType[content_id.Template]()
-	RegisterType[content_id.Terrain]()
 	RegisterType[content_id.Texture]()
 	RegisterType[content_id.Stage]()
 }
 
 func RegisterType[T any]() {
 	t := reflect.TypeFor[T]()
-	registry[reflect.TypeFor[T]().String()] = t
+	registry[t.PkgPath()+"."+t.Name()] = t
 }
 
+// RegisterTypeName takes a fully qualified import path and type name.
 func RegisterTypeName(name string, t any) {
 	registry[name] = reflect.TypeOf(t)
 }

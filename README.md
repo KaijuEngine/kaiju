@@ -43,7 +43,7 @@ Commit the source files and each folder’s `.kaiju.json` manifest to preserve i
 ## Getting started building the engine/editor
 Clone recursively to include the content tools used for font generation.
 
-Desktop builds require Go 1.26+ and a Vulkan runtime. Set `CGO_ENABLED=0` to build without a C compiler. Android still requires the NDK.
+Desktop builds require Go 1.27+ and a Vulkan runtime. Set `CGO_ENABLED=0` to build without a C compiler. Android still requires the NDK.
 
 ### Clone the repository with content tools
 ```sh

@@ -1,0 +1,11 @@
+return {
+    id = "{{.ComponentID}}",
+    name = "{{.StructName}}",
+    version = 1,
+    fields = {
+        speed = { type = "float", default = 90 },
+    },
+    update = function(self, dt)
+        self.entity:rotate(0, self.speed * dt, 0)
+    end,
+}

@@ -28,6 +28,7 @@ nav:
   - Kaiju Engine:
     - Design goals: engine/design_goals.md
     - Build from source: engine/build_from_source.md
+    - Gameplay components: engine/gameplay_components.md
     - Lua automation: engine/automation.md
     - Import project assets: engine/automation_assets.md
     - Author UI layouts: engine/automation_ui.md

@@ -96,10 +96,10 @@ func TestReadRawTextureDataJPEG(t *testing.T) {
 }
 
 func TestTextureFileFormatDetectsJPEGByNameAndSignature(t *testing.T) {
-	if got := textures.InferFileFormat("terrain.JPG", nil); got != textures.FileFormatJpeg {
+	if got := textures.InferFileFormat("sample.JPG", nil); got != textures.FileFormatJpeg {
 		t.Fatalf("JPG extension format = %s, want %s", got, textures.FileFormatJpeg)
 	}
-	if got := textures.InferFileFormat("terrain", []byte{0xff, 0xd8, 0xff, 0xe0}); got != textures.FileFormatJpeg {
+	if got := textures.InferFileFormat("sample", []byte{0xff, 0xd8, 0xff, 0xe0}); got != textures.FileFormatJpeg {
 		t.Fatalf("JPEG signature format = %s, want %s", got, textures.FileFormatJpeg)
 	}
 }

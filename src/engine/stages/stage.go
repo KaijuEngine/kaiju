@@ -11,12 +11,14 @@ import (
 	"encoding/json"
 	"log/slog"
 	"reflect"
-	"sort"
+	"strconv"
 
 	"kaijuengine.com/build"
 	"kaijuengine.com/debug"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/component_schema"
+	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
@@ -88,7 +90,41 @@ type EntityDescriptionJson struct {
 
 type EntityDataBinding struct {
 	RegistraionKey string
+	Version        int            `json:",omitempty"` // omitted in legacy v1 stages
 	Fields         map[string]any `json:",omitempty"`
+}
+
+// UnmarshalJSON keeps numbers that would lose precision in a float64 intact
+// until the binding's field types are known. Missing scripts may leave them
+// untyped across many editor saves.
+func (b *EntityDataBinding) UnmarshalJSON(data []byte) error {
+	type binding EntityDataBinding
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if err := dec.Decode((*binding)(b)); err != nil {
+		return err
+	}
+	restoreBindingNumbers(b.Fields)
+	return nil
+}
+
+// Preserve the usual float64 representation for round-trippable JSON values.
+func restoreBindingNumbers(value any) any {
+	switch v := value.(type) {
+	case json.Number:
+		if n, err := v.Float64(); err == nil && strconv.FormatFloat(n, 'f', -1, 64) == v.String() {
+			return n
+		}
+	case []any:
+		for i, item := range v {
+			v[i] = restoreBindingNumbers(item)
+		}
+	case map[string]any:
+		for key, item := range v {
+			v[key] = restoreBindingNumbers(item)
+		}
+	}
+	return value
 }
 
 func init() {
@@ -244,22 +280,17 @@ func (s *Stage) Load(host *engine.Host) LoadResult {
 	res := LoadResult{
 		EntitiesById: make(map[engine.EntityId]*engine.Entity),
 	}
-	type entityBindingInit struct {
-		phase engine.EntityDataPhase
-		init  func()
+	var bindings engine.ComponentLoad
+	// Older stages can omit newly added fields. Start with the same defaults
+	// used by release packaging, computed once per Go type for this load.
+	type layout struct {
+		schema  component_schema.Component
+		initial reflect.Value
 	}
-	entityBindings := []entityBindingInit{}
-	addEntityBinding := func(data engine.EntityData, entity *engine.Entity) {
-		entityBindings = append(entityBindings, entityBindingInit{
-			phase: engine.EntityDataInitPhase(data),
-			init: func() {
-				data.Init(entity, host)
-			},
-		})
-	}
+	defaults := make(map[string]layout)
 	var proc func(se *EntityDescription, parent *engine.Entity)
 	proc = func(se *EntityDescription, parent *engine.Entity) {
-		e := engine.NewEntity(host.WorkGroup())
+		e := host.NewEntity()
 		res.Entities = append(res.Entities, e)
 		if se.Id != "" {
 			id := engine.EntityId(se.Id)
@@ -276,29 +307,61 @@ func (s *Stage) Load(host *engine.Host) LoadResult {
 		e.Transform.SetPosition(se.Position)
 		e.Transform.SetRotation(se.Rotation)
 		e.Transform.SetScale(se.Scale)
-		// TODO:  Entity data should have been serialized
 		if build.Debug {
-			for i := range se.DataBinding {
-				b, ok := engine.DebugEntityDataRegistry[se.DataBinding[i].RegistraionKey]
-				if ok {
-					bi := reflect.ValueOf(b).Interface()
-					nb := reflect.New(reflect.TypeOf(bi)).Elem()
-					for k, v := range se.DataBinding[i].Fields {
-						f := nb.FieldByName(k)
-						engine.ReflectValueFromJson(v, f)
+		bindings:
+			for _, binding := range se.DataBinding {
+				b, ok := engine.DebugEntityDataRegistry[binding.RegistraionKey]
+				if !ok {
+					slog.Error("unresolved binding", "entity", se.Id, "key", binding.RegistraionKey)
+					continue
+				}
+				typ := reflect.TypeOf(b)
+				if typ.Kind() == reflect.Pointer {
+					typ = typ.Elem()
+				}
+				if typ.Kind() != reflect.Struct {
+					slog.Error("invalid binding type", "entity", se.Id, "key", binding.RegistraionKey, "type", typ)
+					continue
+				}
+				data, ok := defaults[binding.RegistraionKey]
+				if !ok {
+					var err error
+					data.schema, err = go_binding.RegisteredSchema(binding.RegistraionKey, typ)
+					if err != nil {
+						slog.Error("invalid component metadata", "key", binding.RegistraionKey, "error", err)
+						continue
 					}
-					reflect.ValueOf(&b).Elem().Set(nb)
-					addEntityBinding(b, e)
-				} else {
-					slog.Error("failed to locate the registered key", "key", se.DataBinding[i].RegistraionKey)
+					data.initial, err = go_binding.DefaultsFor(data.schema, typ)
+					if err != nil {
+						slog.Error("invalid component defaults", "key", binding.RegistraionKey, "error", err)
+						continue
+					}
+					defaults[binding.RegistraionKey] = data
+				}
+				fields, err := data.schema.Migrate(binding.Version, binding.Fields)
+				if err != nil {
+					slog.Error("cannot migrate binding", "entity", se.Id, "key", binding.RegistraionKey, "error", err)
+					continue
+				}
+				nb := reflect.New(typ).Elem()
+				nb.Set(data.initial)
+				for k, v := range fields {
+					if err := engine.TrySetEntityDataValue(go_binding.FieldValue(nb, k), v); err != nil {
+						slog.Error("invalid binding", "entity", se.Id, "key", binding.RegistraionKey, "field", k, "error", err)
+						continue bindings
+					}
+				}
+				if reflect.TypeOf(b).Kind() == reflect.Pointer {
+					nb = nb.Addr()
+				}
+				if !bindings.Bind(host, e, nb.Interface()) {
+					slog.Error("invalid component registration", "key", binding.RegistraionKey)
 				}
 			}
 		} else {
 			for i := range se.RawDataBinding {
-				if data, ok := se.RawDataBinding[i].(engine.EntityData); ok {
-					addEntityBinding(data, e)
-				} else {
-					slog.Error("raw data binding does not implement engine.EntityData",
+				if !bindings.Bind(host, e, se.RawDataBinding[i]) {
+					slog.Error("unregistered component or invalid entity data",
 						"type", reflect.TypeOf(se.RawDataBinding[i]))
 				}
 			}
@@ -310,17 +373,11 @@ func (s *Stage) Load(host *engine.Host) LoadResult {
 		for i := range se.Children {
 			proc(&se.Children[i], e)
 		}
-		// TODO:  Call the init for bound data after all have been created
 	}
 	for i := range s.Entities {
 		proc(&s.Entities[i], nil)
 	}
-	sort.SliceStable(entityBindings, func(i, j int) bool {
-		return entityBindings[i].phase < entityBindings[j].phase
-	})
-	for i := range entityBindings {
-		entityBindings[i].init()
-	}
+	bindings.Finish(host)
 	return res
 }
 

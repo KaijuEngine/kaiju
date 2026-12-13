@@ -10,7 +10,7 @@ The best way to get started with the engine is to get the editor up and running 
 ## Installing the editor
 Kaiju is a portable program and doesn't require installation at this time. You can either [download a prebuilt version](https://github.com/KaijuEngine/kaiju/tags) or [build from source](../engine/build_from_source.md).
 
-Use a Vulkan-capable driver. Desktop builds use Go 1.26+ with CGO disabled.
+Use a Vulkan-capable driver. Desktop builds use Go 1.27+ with CGO disabled.
 See the [platform prerequisites](../engine/build_from_source.md#prerequisites).
 
 ## Learn through the Sudoku series

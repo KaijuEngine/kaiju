@@ -34,6 +34,12 @@ func TestAutomationCLI(t *testing.T) {
 	if out, err := call("eval", "return kaiju.params().id", "--params", `{"id":"Pilot"}`); err != nil || !strings.Contains(out, `"value":"Pilot"`) {
 		t.Fatal(out, err)
 	}
+	if out, err := call("inspect", "components.list", "--params", `{"query":"Camera*"}`); err != nil || !strings.Contains(out, `"name":"CameraEntityData"`) {
+		t.Fatal(out, err)
+	}
+	if out, err := call("run", filepath.Join("..", "..", "docs", "examples", "automation", "components.lua")); err != nil || !strings.Contains(out, `"name":"FOV"`) {
+		t.Fatal(out, err)
+	}
 	if _, err := call("eval", "kaiju.stage.current():save()"); err == nil || !strings.Contains(err.Error(), "permission") {
 		t.Fatal(err)
 	}

@@ -7,7 +7,7 @@ Imported from Adventure revision `b6d61cf`. Phase history below describes the do
 ## Package & Build
 - Package home: `src/box3d` (import path `kaijuengine.com/box3d`)
 - Pure Go (zero cgo), builds on `windows/amd64`, `linux/amd64`, `darwin/amd64`, `linux/arm64`, `darwin/arm64`, `js/wasm`
-- Box3D uses single-precision floats. On ARM64, Go 1.26 builds the scalar Go kernels and Go 1.27 or newer builds the 4-wide NEON kernels. On AMD64, `golang.org/x/sys/cpu` detects 8-wide AVX2 at runtime and `WorldEnableSSE2Fallback` selects 4-wide SSE2. Other architectures use the scalar Go kernels. The SIMD assembly keeps multiplication and addition separate to preserve float32 rounding.
+- Box3D uses single-precision floats. ARM64 builds use the 4-wide NEON kernels. On AMD64, `golang.org/x/sys/cpu` detects 8-wide AVX2 at runtime and `WorldEnableSSE2Fallback` selects 4-wide SSE2. Other architectures use the scalar Go kernels. The SIMD assembly keeps multiplication and addition separate to preserve float32 rounding.
 
 ## Determinism
 

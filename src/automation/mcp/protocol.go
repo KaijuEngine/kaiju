@@ -113,7 +113,7 @@ var tools = []tool{
 		"params": {"object", "Named arguments for the selected operation, e.g. id and time for animation.sample."},
 		"id":     {"string", "Object identifier."},
 		"limit":  {"integer", "Maximum number of results."},
-		"filter": {"string", "Text or glob filter for stage and asset lists."},
+		"filter": {"string", "Text or glob filter for stage, asset and component lists."},
 	}, nil}},
 	{"help", "Discover supported Kaiju operations and Lua examples.", schema{"object", map[string]property{
 		"query": {"string", "Namespace or search term."},

@@ -87,7 +87,6 @@ kaiju={
     params=op("params"),
     help={search=help,describe=help},
     stage={current=function() return stage end,components=op("stage.components")},
-    terrain={sample=function(k,x,z) return call("terrain.sample",{id=id(k),x=x,z=z}) end},
     assets={get=function(k) return call("assets.get",{id=k,name=k}) end,
             list=function(q) return call("assets.list",{query=q}) end},
     history={transaction=function(label,fn)
