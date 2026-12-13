@@ -9,14 +9,18 @@
 				position: relative;
 				width: 100%;
 				height: var(--ed-menu-bar-height);
-				background-color: #121212;
-				color: #AAA;
+				padding: 0 12px;
+				align-items: center;
+				background-color: #1C1B1A;
+				border-bottom: 1px solid #413E3C;
+				color: #DAD5D1;
+				font-size: 13px;
 			}
 			.logo {
-				width: var(--ed-menu-bar-height);
-				height: var(--ed-menu-bar-height);
+				width: 21px;
+				height: 21px;
 				margin-right: 10px;
-				background-color: #AAA;
+				background-color: #F4F4F5;
 			}
 			.logo:hover { background-color: white; }
 			.menuEntry {
@@ -26,31 +30,32 @@
 			}
 			.bar span {
 				position: relative;
-				top: 6px;
-				height: 18px;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				height: 27px;
+				white-space: nowrap;
 				text-align: center;
 			}
 			.bar span:hover {
 				color: white;
 			}
 			.workspaceTab {
-				border-radius: 5px 5px 0 0;
+				background-color: transparent;
+				color: #BCB6B1;
+				border-radius: 5px;
 				padding: 0 10px;
 				margin: 0 2px;
 			}
-			.tabSelected {
-				background-color: var(--ed-row-selected);
+			.workspaceTab:hover {
+				background-color: #393532;
 				color: white;
 			}
-			.stageMenu .bar {
-				height: 38px; padding: 0 12px; align-items: center;
-				background-color: #1C1B1A; border-bottom: 1px solid #413E3C; color: #DAD5D1; font-size: 13px;
+			.tabSelected {
+				background-color: #4E322C;
+				color: #FFCCB9;
+				font-weight: 600;
 			}
-			.stageMenu .logo { width: 21px; height: 21px; background-color: #F4F4F5; }
-			.stageMenu .bar span { top: 0; display: flex; align-items: center; justify-content: center; height: 27px; white-space: nowrap; }
-			.stageMenu .workspaceTab { background-color: transparent; color: #BCB6B1; border-radius: 5px; }
-			.stageMenu .workspaceTab:hover { background-color: #393532; color: white; }
-			.stageMenu .tabSelected { background-color: #4E322C; color: #FFCCB9; font-weight: 600; }
 			#runStage { display: none; }
 			.stageMenu #runStage {
 				display: flex; align-items: center; gap: 5px; height: 28px; margin-left: auto; padding: 0 10px;
@@ -58,47 +63,27 @@
 			}
 			#runStage .play { font-family: 'MaterialIcons-Regular'; font-size: 17px; }
 			.stageMenu #runStage:hover { background-color: #CA523D; }
-			.stageMenu .popup { top: 39px; }
 			@media (max-width: 1100px) {
-				.stageMenu .workspaceTab { padding: 0 6px; }
+				.workspaceTab { padding: 0 6px; }
 				.stageMenu #runStage { display: none; }
 			}
 			.popup {
-				position: absolute;
-				top: calc(var(--ed-menu-bar-height) + 2px);
-				color: #CCCCCC;
-				width: 270px;
-				background-color: #252526;
-				border: 1px solid #454545;
-				border-radius: 3px;
-				padding: 4px;
+				position: absolute; top: calc(var(--ed-menu-bar-height) + 1px);
+				width: 294px; max-width: 100vw; max-height: calc(100vh - 44px); overflow-y: auto;
+				color: #F4F4F5; background-color: #2B2927; border: 1px solid #56514D;
+				border-radius: 8px; padding: 5px;
 			}
 			.popupEntry {
-				color: inherit;
-				background-color: #252526;
-				width: 100%;
-				padding: 4px 16px;
-				border-radius: 4px;
-				cursor: pointer;
-				font-size: 0.9em;
-				position: relative;
+				position: relative; width: 100%; padding: 6px 10px;
+				font-size: 13px; line-height: 18px; color: inherit;
+				border-radius: 5px; cursor: pointer;
 			}
-			.popupEntry:hover {
-				color: #FFFFFF;
-				background-color: #3A3A3D;
-			}
+			.popupEntry:hover { background-color: #423E3A; color: white; }
 			.shortcut {
-				opacity: 0.6;
-				position: absolute;
-				right: 20px;
+				position: absolute; top: 6px; right: 10px;
+				font-size: 12px; color: #BCB6B1; pointer-events: none;
 			}
-			hr {
-				background-color: #454545;
-				height: 1px;
-				border: none;
-				width: 100%;
-				margin: 4px 0;
-			}
+			hr { background-color: #484441; height: 1px; border: none; margin: 4px 6px; }
 		</style>
 	</head>
 	<body id="menu" class="{{if eq .ActiveTabID "stage"}}stageMenu{{end}}">
@@ -109,7 +94,7 @@
 			<span class="menuEntry" data-target="createPopup" onclick="clickCreate" onmouseenter="hoverMenuTarget">Create</span>
 			<span class="menuEntry" data-target="viewPopup" onclick="clickView" onmouseenter="hoverMenuTarget">View</span>
 			<span class="menuEntry" data-target="helpPopup" onclick="clickHelp" onmouseenter="hoverMenuTarget">Help</span>
-			{{range .WorkspaceTabs}}<span id="tab_{{.ID}}" data-workspace-id="{{.ID}}" group="tabs" class="workspaceTab edPanelBgHoverable{{if eq .ID $.ActiveTabID}} tabSelected{{end}}" onclick="clickWorkspace">{{.DisplayName}}</span>{{end}}
+			{{range .WorkspaceTabs}}<span id="tab_{{.ID}}" data-workspace-id="{{.ID}}" group="tabs" class="workspaceTab{{if eq .ID $.ActiveTabID}} tabSelected{{end}}" onclick="clickWorkspace">{{.DisplayName}}</span>{{end}}
 			<div id="runStage" onclick="clickRunCurrentStage"><span class="play">&#xE037;</span><span>Run stage</span></div>
 		</div>
 		<div id="logoPopup" class="popup" onmiss="popupMiss">

@@ -14,6 +14,9 @@ import (
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
+// MenuBarHeight matches --ed-menu-bar-height for workspaces laid out in Go.
+const MenuBarHeight = 38
+
 type CommonWorkspace struct {
 	Host      *engine.Host
 	Doc       *document.Document
@@ -70,6 +73,46 @@ func (w *CommonWorkspace) Blur() {
 
 func (w *CommonWorkspace) IsFocusedOnInput() bool {
 	return w.UiMan.Group.IsFocusedOnInput()
+}
+
+// TypeIcon returns the Material Icons glyph shared by Content, the Stage shelf and the asset selector.
+func TypeIcon(name string) string {
+	switch name {
+	case "Mesh":
+		return "\ue9fe"
+	case "Material":
+		return "\ue3a5"
+	case "Music", "Sound":
+		return "\ue405"
+	case "Texture":
+		return "\ue3f4"
+	case "Html", "Css", "Shader", "Spv":
+		return "\ue86f"
+	case "Stage":
+		return "\ue564"
+	case "Font":
+		return "\ue262"
+	default:
+		return "\ue24d"
+	}
+}
+
+// PositionTooltip keeps a measured tooltip beside the pointer, clear of the
+// window edges and status bar.
+func PositionTooltip(tooltip *ui.UI) {
+	win := tooltip.Host().Window
+	p := win.Mouse.ScreenPosition()
+	layout := tooltip.Layout()
+	size := layout.PixelSize()
+	gapX, gapY, statusBarHeight := win.ScalePixels(10), win.ScalePixels(20), win.ScalePixels(20)
+	x, y := p.X()+gapX, p.Y()+gapY
+	if x+size.Width() > float32(win.Width()) {
+		x = max(0, p.X()-size.Width()-gapX)
+	}
+	if y+size.Height()+statusBarHeight > float32(win.Height()) {
+		y = max(0, p.Y()-size.Height()-gapY)
+	}
+	layout.SetOffset(x, y)
 }
 
 // CommonShutdown tears down the workspace's UI document AND its UI manager.

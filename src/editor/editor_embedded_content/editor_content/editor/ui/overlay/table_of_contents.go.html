@@ -1,73 +1,43 @@
 <!DOCTYPE html>
 <html data-kaiju-trim-indent>
-	<head>
-		<link rel="stylesheet" href="kaiju:theme" />
-		<style>
-			body { z-index: 97; }
-			.overlay {
-				position: absolute;
-				width: 80%;
-				height: 80%;
-				left: 50%;
-				top: 50%;
-				transform: translate(-50% -50%);
-				color: white;
-				background-color: #121212;
-				border: 5px solid #575757;
-				border-radius: 5px;
-			}
-			.header, .entry {
-				display: flex;
-				position: relative;
-				width: 100%;
-			}
-			.entry {
-				background-color: #121212;
-				height: 2em;
-			}
-			#entryList {
-				margin-top: 5px;
-				width: 100%;
-				height: calc(100% - 20px);
-				background-color: #121212;
-				overflow-y: scroll;
-			}
-			.entry:hover {
-				background-color: #575757;
-			}
-			.entryField {
-				width: 50%;
-				white-space: nowrap;
-				overflow: hidden;
-				text-overflow: ellipsis;
-			}
-			.entryField + .entryField {
-				padding-right: 2.5em;
-			}
-			.removeBtn {
-				position: absolute;
-				top: 0;
-				right: 0;
-				width: 2em;
-				height: 100%;
-			}
-		</style>
-	</head>
-	<body>
-		<div class="overlay" onmiss="clickMiss">
-			<div id="entryList">
-				<div class="header">
-					<div class="entryField">Key</div>
-					<div class="entryField">Id</div>
-				</div>
-				{{range $k, $v := .Entries}}
-				<div class="entry">
-					<div class="entryField">{{$k}}</div>
-					<div class="entryField">{{$v.Id}}</div>
-					<button id="{{$k}}" class="removeBtn" onclick="clickRemove">X</button>
-				</div>
-				{{end}}
-			</div>
+<head>
+	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
+	<link rel="stylesheet" href="editor/ui/overlay/picker.css" />
+	<style>
+		body { z-index: 97; }
+		.modal { width: 860px; height: 560px; }
+		.columns {
+			display: flex; align-items: center; gap: 12px; width: 100%; height: 38px;
+			padding: 0 20px; color: #C6C0BC; background-color: #302D2B; font-size: 12px; font-weight: 600;
+		}
+		.pickerRow { height: 38px; }
+		.key { width: 37%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+		.pickerText { color: #C6C0BC; }
+		button.removeBtn:hover { background-color: #482B2B; color: #FFAA99; }
+	</style>
+</head>
+<body>
+	<div class="backdrop"></div>
+	<div class="modal" onmiss="clickMiss">
+		<div class="modalHeader">
+			<div class="modalTitle">Table of contents</div>
+			<button class="modalClose" title="Close" onclick="clickMiss">&#xE5CD;</button>
 		</div>
-	</body>
+		<div class="columns">
+			<span class="key">Key</span>
+			<span class="pickerText">Asset ID</span>
+		</div>
+		<div id="entryList" class="pickerList">
+			{{range $k, $v := .Entries}}
+			<div class="pickerRow">
+				<span class="key" title="{{$k}}">{{$k}}</span>
+				<span class="pickerText" title="{{$v.Id}}">{{$v.Id}}</span>
+				<button data-key="{{$k}}" class="modalClose removeBtn" title="Remove entry" onclick="clickRemove">&#xE872;</button>
+			</div>
+			{{end}}
+			<div id="empty" class="pickerMessage{{if .Entries}} hidden{{end}}">No entries</div>
+		</div>
+	</div>
+</body>
 </html>

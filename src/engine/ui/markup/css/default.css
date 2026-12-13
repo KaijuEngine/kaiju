@@ -448,7 +448,7 @@ button.primary:hover, .button.primary:hover {
 
 /** EDITOR STYLES **/
 :root {
-	--ed-menu-bar-height: 24px;
+	--ed-menu-bar-height: 38px;
 	--ed-status-bar-height: 1.3em;
 	--ed-row-selected: #682A2D;
 }

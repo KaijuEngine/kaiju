@@ -1,123 +1,55 @@
 <!DOCTYPE html>
 <html data-kaiju-trim-indent>
-	<head>
-		<link rel="stylesheet" href="kaiju:theme" />
-		<style>
-			body { z-index: 98; }
-			.overlay {
-				position: absolute;
-				width: 32em;
-				max-width: 94%;
-				left: 50%;
-				top: 50%;
-				transform: translate(-50% -50%);
-				color: white;
-				border: 1px solid #575757;
-				padding: 1em;
-				border-radius: 5px;
-			}
-			h1 {
-				font-size: 1.35em;
-				margin: 0 0 0.5em 0;
-			}
-			p {
-				color: #C9C9CD;
-				margin: 0 0 1em 0;
-				height: 1.5em;
-			}
-			.btns {
-				position: relative;
-				width: 100%;
-				height: 2em;
-				margin: 0.5em 0;
-			}
-			.confirm, .cancel {
-				position: absolute;
-				top: 0;
-			}
-			.confirm { right: 0; }
-			.cancel { left: 0; }
-			.language {
-				position: absolute;
-				width: 49%;
-				height: 100%;
-				top: 0;
-				color: #E0E0E0;
-				background-color: #343436;
-				border: 1px solid #525254;
-			}
-			#go { left: 0; }
-			#lua { right: 0; }
-			.language.active {
-				background-color: #682A2D;
-				border-color: #B75A5D;
-				color: #FFFFFF;
-			}
-			.inputPanel {
-				position: relative;
-				width: 100%;
-				height: 2em;
-				margin-bottom: 0.6em;
-			}
-			.inputPanel input {
-				position: relative;
-				height: 100%;
-				padding-left: 0.75em;
-				color: #FFFFFF;
-				background-color: #121212;
-				font-size: 0.95em;
-				font-family: inherit;
-				outline: none;
-				border: 1px solid #222224;
-			}
-			.fullWidth { width: 100%; }
-			.folderInput { width: calc(100% - 7.5em); }
-			.browseButton {
-				position: absolute;
-				right: 0;
-				top: 0;
-				width: 6.5em;
-				height: 100%;
-				background-color: #2A2A2C;
-				border: 1px solid #3A3A3D;
-				color: #E0E0E0;
-				border-radius: 2px;
-				font-size: 0.95em;
-				font-weight: 500;
-				font-family: inherit;
-				cursor: pointer;
-				transition: all 0.15s ease;
-			}
-			.browseButton:hover {
-				background-color: #353538;
-				border: 1px solid #5A5A5F;
-				color: #FFFFFF;
-			}
-			#error { color: #C7655D; }
-		</style>
-	</head>
-	<body>
-		<div class="overlay edPanelBg">
-			<h1>Create gameplay component</h1>
-			<p>Choose a language and a folder under src.</p>
-			<div id="error">Error message...</div>
-			<div class="fullWidth">
-				<div class="inputPanel">
-					<button id="go" data-language="go" class="language active" onclick="chooseLanguage">Go</button>
-					<button id="lua" data-language="lua" class="language" onclick="chooseLanguage">Lua</button>
-				</div>
-				<div class="inputPanel">
-					<input id="nameInput" class="fullWidth" type="text" placeholder="Component name, e.g. Spinner" onsubmit="confirm" />
-				</div>
-				<div class="inputPanel">
-					<input id="folder" class="folderInput" type="text" value="src/gameplay" onsubmit="confirm" />
-					<button class="browseButton" onclick="browse">Browse...</button>
-				</div>
-			</div>
-			<div class="btns">
-				<button class="cancel" onclick="cancel">Cancel</button>
-				<button class="confirm primary" onclick="confirm">Create</button>
-			</div>
+<head>
+	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
+	<style>
+		body { z-index: 98; }
+		.modalDescription, button.language, button.modalButton { font-weight: 600; }
+		.languages {
+			display: flex; width: 100%; padding: 3px; gap: 3px;
+			background-color: #1B1A1A; border-radius: 7px;
+		}
+		button.language {
+			flex: 1; height: 30px; border: none; border-radius: 5px; cursor: pointer;
+			font-size: 13px; color: #C6C0BC; background-color: transparent;
+		}
+		button.language:hover { background-color: #393532; color: white; }
+		button.language.active { background-color: #4E322C; border: 1px solid #D58066; color: white; }
+		.fieldLabel, #nameInput, .folderRow, #error { width: 100%; }
+		.fieldLabel { margin: 16px 0 7px; font-weight: 600; }
+		.folderRow { display: flex; align-items: center; gap: 8px; }
+		#folder { flex: 1; min-width: 0; }
+		#error { margin-top: 12px; color: #FFAA99; line-height: 1.5; overflow-wrap: anywhere; }
+	</style>
+</head>
+<body>
+	<div class="backdrop"></div>
+	<div class="modal">
+		<div class="modalHeader">
+			<h1 class="modalTitle">Create gameplay component</h1>
+			<button class="modalClose" onclick="cancel" title="Close">&#xE5CD;</button>
 		</div>
-	</body>
+		<div class="modalFields">
+			<p class="modalDescription">Choose a language and a folder under src.</p>
+			<div class="fieldLabel">Language</div>
+			<div class="languages">
+				<button id="go" data-language="go" class="language active" onclick="chooseLanguage">Go</button>
+				<button id="lua" data-language="lua" class="language" onclick="chooseLanguage">Lua</button>
+			</div>
+			<div class="fieldLabel">Component name</div>
+			<input id="nameInput" class="modalInput" type="text" placeholder="e.g. Spinner" onsubmit="confirm" />
+			<div class="fieldLabel">Folder</div>
+			<div class="folderRow">
+				<input id="folder" class="modalInput" type="text" value="src/gameplay" onsubmit="confirm" />
+				<button class="modalButton" onclick="browse">Browse...</button>
+			</div>
+			<div id="error">Enter a component name such as PlayerController</div>
+		</div>
+		<div class="modalFooter">
+			<button class="modalButton cancel" onclick="cancel">Cancel</button>
+			<button class="modalButton primary confirm" onclick="confirm">Create</button>
+		</div>
+	</div>
+</body>
 </html>

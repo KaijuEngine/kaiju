@@ -95,9 +95,12 @@ func testStageNamePrompt(host *engine.Host) {
 		}
 		host.RunAfterFrames(12, func() {
 			img := shot(button + "_open")
-			model := doc.GetElementsByTagName("h1")[0].UI.PaintModel()
+			heading := doc.GetElementsByTagName("h1")[0].UI
+			model := heading.PaintModel()
 			center := img.Bounds().Max.Div(2).Add(image.Pt(int(model[12]), -int(model[13])))
-			title = image.Rect(-100, -22, 100, 22).Add(center)
+			size := heading.Layout().PixelSize()
+			half := image.Pt(int(size.X()/2), int(size.Y()/2))
+			title = image.Rectangle{Min: center.Sub(half), Max: center.Add(half)}
 			if bright(img) < 80 {
 				fail("missing prompt before " + button)
 			}

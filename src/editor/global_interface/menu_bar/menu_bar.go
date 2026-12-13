@@ -87,9 +87,9 @@ func (b *MenuBar) SetActiveTab(id string) {
 	tabs := b.doc.GetElementsByGroup("tabs")
 	for i := range tabs {
 		if tabs[i].Attribute("data-workspace-id") == id {
-			b.doc.SetElementClassesWithoutApply(tabs[i], "workspaceTab", "edPanelBgHoverable", "tabSelected")
+			b.doc.SetElementClassesWithoutApply(tabs[i], "workspaceTab", "tabSelected")
 		} else {
-			b.doc.SetElementClassesWithoutApply(tabs[i], "workspaceTab", "edPanelBgHoverable")
+			b.doc.SetElementClassesWithoutApply(tabs[i], "workspaceTab")
 		}
 	}
 	b.doc.ApplyStyles()

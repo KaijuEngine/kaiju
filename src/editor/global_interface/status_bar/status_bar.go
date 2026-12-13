@@ -82,11 +82,13 @@ func (b *StatusBar) bindToSlog() {
 			return
 		}
 		b.uiMan.Host.RunOnMainThread(func() {
-			bar.doc.SetElementClasses(bar.log, msg.Category+"Status")
+			bar.doc.SetElementClassesWithoutApply(bar.log, msg.Category+"Status")
+			bar.doc.ApplySubtreeStyles(bar.log)
 			bar.setLog(msg.Message)
 			elm := b.doc.DuplicateElement(b.logEntryTemplate)
 			elm.Children[0].UI.ToLabel().SetText(msg.ToString())
 			b.doc.SetElementClassesWithoutApply(elm, "logLine", msg.Category)
+			b.doc.ApplySubtreeStyles(elm)
 			parent := elm.Parent.Value()
 			if len(parent.Children) > maxLogEntries {
 				// +1 because template is 0
@@ -117,7 +119,7 @@ func (b *StatusBar) openLogWindow(*document.Element) {
 	b.inPopup = true
 	b.logPopup.UI.Show()
 	b.logEntryTemplate.UI.Hide()
-	pnl := b.logPopup.UI.ToPanel()
+	pnl := b.logEntryTemplate.Parent.Value().UIPanel
 	b.uiMan.Host.RunAfterFrames(2, func() {
 		pnl.SetScrollY(pnl.MaxScroll().Y())
 	})
@@ -126,6 +128,9 @@ func (b *StatusBar) openLogWindow(*document.Element) {
 
 func (b *StatusBar) closePopup(*document.Element) {
 	defer tracing.NewRegion("StatusBar.closePopup").End()
+	if !b.inPopup {
+		return
+	}
 	b.logPopup.UI.Hide()
 	b.outerInterface.FocusInterface()
 	b.inPopup = false

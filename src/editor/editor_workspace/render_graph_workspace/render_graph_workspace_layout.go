@@ -7,6 +7,7 @@
 package render_graph_workspace
 
 import (
+	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 )
@@ -20,14 +21,14 @@ func (w *RenderGraphWorkspace) applyLayout() {
 	windowWidth := float32(w.Host.Window.Width())
 	windowHeight := float32(w.Host.Window.Height())
 	viewX := w.Host.Window.ScalePixels(renderGraphSidePanelWidth)
-	menuHeight := w.Host.Window.ScalePixels(renderGraphMenuBarHeight)
+	menuHeight := w.Host.Window.ScalePixels(common_workspace.MenuBarHeight)
 	viewWidth := max(1, windowWidth-viewX)
 	contentHeight := max(1, windowHeight-menuHeight-w.Host.Window.ScalePixels(renderGraphStatusBarHeight))
 	stageHeight := max(1, contentHeight*0.5)
 	graphHeight := max(1, contentHeight-stageHeight)
 	graphTop := menuHeight + stageHeight
 
-	w.applyPanelLayout(w.sidePanel, 0, 0, viewX, windowHeight, 5)
+	w.applyPanelLayout(w.sidePanel, 0, menuHeight, viewX, contentHeight, 5)
 	w.applyStageViewportLayout(w.stageViewport, viewX, menuHeight, viewWidth, stageHeight, 2)
 	w.applyPanelLayout(w.renderGraphArea, viewX, graphTop, viewWidth, graphHeight, 1)
 	w.graph.SetViewport(viewX, graphTop, viewWidth, graphHeight)
