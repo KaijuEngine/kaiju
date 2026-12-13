@@ -19,13 +19,14 @@ import (
 const renderThreadFrameQueueDepth = 1
 
 type RenderThread struct {
-	host     *Host
-	requests chan renderThreadRequest
-	initDone chan error
-	done     chan error
-	stopOnce sync.Once
-	stopped  chan struct{}
-	threadID atomic.Uint64
+	host        *Host
+	requests    chan renderThreadRequest
+	requestWait renderWait
+	initDone    chan error
+	done        chan error
+	stopOnce    sync.Once
+	stopped     chan struct{}
+	threadID    atomic.Uint64
 	// The automatic frame producer acquires this slot only after the
 	// previous submission and pending resource processing have completed.
 	prepared chan *renderFrameStorage
@@ -114,6 +115,7 @@ func (host *Host) SubmitRenderFrameAndWait(frame RenderFrame) error {
 }
 
 func (r *RenderThread) Start() error {
+	r.requestWait.initialize()
 	go r.loop()
 	return <-r.initDone
 }
@@ -193,9 +195,10 @@ func (r *RenderThread) enqueue(request renderThreadRequest) error {
 		region := tracing.NewRegion("RenderThread.QueueBackpressure")
 		r.requests <- request
 		region.End()
-		return nil
+	} else {
+		r.requests <- request
 	}
-	r.requests <- request
+	r.requestWait.notify()
 	return nil
 }
 
@@ -213,7 +216,7 @@ func (r *RenderThread) loop() {
 	r.initDone <- nil
 	for {
 		wait := tracing.NewRegion("RenderThread.WaitForFrame")
-		request := <-r.requests
+		request, _ := renderReceive(&r.requestWait, r.requests)
 		wait.End()
 		err := r.handleRequest(request)
 		if request.done != nil {

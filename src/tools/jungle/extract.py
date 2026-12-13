@@ -178,10 +178,19 @@ def camera_record(scene, dg):
     cam = scene.camera.evaluated_get(dg)
     data = cam.data
     r = scene.render
+    if (data.type != "PERSP" or data.shift_x or data.shift_y or
+            r.pixel_aspect_x != r.pixel_aspect_y):
+        raise ValueError("Jungle benchmark requires a centered, square-pixel perspective camera")
     projection = cam.calc_matrix_camera(dg, x=r.resolution_x, y=r.resolution_y,
                                         scale_x=r.pixel_aspect_x, scale_y=r.pixel_aspect_y)
     basis = y_up(np.asarray(cam.matrix_world, dtype=float)[:3].T.copy())
     right, up, back, eye = basis
+    # Blender camera scale does not change field of view or dolly distance.
+    lengths = np.linalg.norm(basis[:3], axis=1)
+    if not np.allclose(lengths, 1, rtol=1e-6):
+        basis[:3] /= lengths[:, None]
+    if not np.allclose(np.cross(right, up), back, atol=1e-5):
+        raise ValueError("Invalid camera basis")
     # Deterministic closed dolly. Frame zero is the authored camera.
     path = []
     for i in range(120):
@@ -193,10 +202,29 @@ def camera_record(scene, dg):
                 verticalFOV=math.degrees(2 * math.atan(1 / projection[1][1])), path=path)
 
 
+def asset_inventory(manifest, root):
+    # These images are artist references, not camera-matched render outputs.
+    refs = sorted(p.relative_to(root).as_posix()
+                  for p in (root / "JungleRuins").glob("Render_*.png"))
+    if not refs:
+        raise ValueError("Missing Jungle Ruins reference images")
+    credits = "JungleRuins/credits_license.txt"
+    paths = {credits, *refs}
+    for graph in [manifest["sky"], *(m["nodes"] for m in manifest["materials"])]:
+        paths.update(n["path"] for n in graph if "path" in n)
+    manifest.update(referenceImages=refs, credits=credits,
+                    assetSHA256={name: digest(root / name) for name in sorted(paths)})
+
+
 def export(dg, root, sha):
     if dg.mode != "RENDER":
         raise RuntimeError("Viewport geometry would omit the scatter")
     scene = bpy.context.scene
+    missing = [lib.name for lib in bpy.data.libraries if lib.is_missing]
+    if missing:
+        raise ValueError(f"Missing linked libraries: {missing}")
+    if scene.frame_current != 0 or scene.unit_settings.scale_length != 1:
+        raise ValueError("Expected the original frame 0 scene in meters")
     materials = list(bpy.data.materials)
     ids = {m: i for i, m in enumerate(materials)}
     manifest = dict(version=1, sourceSHA256=sha, blender=bpy.app.version_string,
@@ -231,6 +259,7 @@ def export(dg, root, sha):
                   triangles=sum(m["triangles"] for m in meshes),
                   expanded=sum(m["triangles"]*m["placements"] for m in meshes))
     print(totals, flush=True)
+    asset_inventory(manifest, root)
     manifest.update(meshes=meshes, totals=totals,
                     sha256={f: digest(root / f) for f in ("cells.bin", "instances.bin", "meshes.bin")})
     temp = root / "scene.tmp"

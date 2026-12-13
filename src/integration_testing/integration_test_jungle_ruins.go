@@ -3,20 +3,23 @@
 package integration_testing
 
 import (
+	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"image"
 	"image/draw"
-	"image/png"
+	_ "image/jpeg"
+	_ "image/png"
 	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/pprof"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
+	"golang.org/x/image/tiff"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
@@ -27,11 +30,26 @@ import (
 	"kaijuengine.com/tools/jungle"
 )
 
-func init() { tests["jungle-pyramid"] = testJunglePyramid }
+func init() {
+	tests["jungle-pyramid"] = testJunglePyramid
+	tests["jungle-terrain"] = testJungleTerrain
+}
+
+func jungleOutput(root string) string {
+	if output := os.Getenv("KAIJU_JUNGLE_OUTPUT"); output != "" {
+		return output
+	}
+	return root
+}
 
 // Deliberately isolate the opaque pyramid. This is a repeatable VG and
 // material workload on the current renderer, not a full forest frame time.
 func testJunglePyramid(host *engine.Host) {
+	root, sha, mesh := loadJungleMesh(host, "Pyramid_EmitterShell", 303580)
+	runPyramidFrames(host, root, sha, mesh)
+}
+
+func loadJungleMesh(host *engine.Host, name string, triangles int) (string, string, jungle.Mesh) {
 	root := os.Getenv("KAIJU_JUNGLE")
 	s, err := jungle.Open(root)
 	if err != nil {
@@ -39,13 +57,13 @@ func testJunglePyramid(host *engine.Host) {
 	}
 	id := -1
 	for i, m := range s.Meshes {
-		if m.Name == "Pyramid_EmitterShell" {
+		if m.Name == name {
 			id = i
 			break
 		}
 	}
-	if id < 0 || s.Meshes[id].Triangles != 303580 {
-		panic("missing Jungle Ruins pyramid")
+	if id < 0 || s.Meshes[id].Triangles != triangles {
+		panic("unexpected Jungle Ruins mesh " + name)
 	}
 	verts, indices, err := s.Geometry(id)
 	if err != nil {
@@ -74,7 +92,7 @@ func testJunglePyramid(host *engine.Host) {
 	at = 0
 	for i, sec := range mesh.Sections {
 		material := s.Materials[sec.Material]
-		images := junglePyramidTextures(host, root, material)
+		images := jungleTextures(host, root, material)
 		// Compact each section before uploading the original or building its hierarchy.
 		var vertices []rendering.Vertex
 		remap := make(map[uint32]uint32)
@@ -93,13 +111,17 @@ func testJunglePyramid(host *engine.Host) {
 		if err != nil {
 			panic(err)
 		}
-		key := fmt.Sprintf("jungle-pyramid-%d", i)
+		key := fmt.Sprintf("jungle-%s-%d", name, i)
 		part := host.MeshCache().MeshWithGeometry(key, vertices, local, h)
 		sd := shader_data_registry.Create("pbr").(*shader_data_registry.ShaderDataPBR)
-		sd.MeRoEmAo[0] = 0
 		entity.OnDestroy.Add(sd.Destroy)
 		host.Drawings.AddDrawing(rendering.Drawing{Material: mat.CreateInstance(images), Mesh: part, ShaderData: sd, Transform: &entity.Transform, ViewCuller: &host.Cameras.Primary})
 	}
+	setupJungleSun(host)
+	return jungleOutput(root), s.SourceSHA256, mesh
+}
+
+func setupJungleSun(host *engine.Host) {
 	light := rendering.NewLight(host.Window.GpuInstance.PrimaryDevice(), host.AssetDatabase(), host.MaterialCache(), rendering.LightTypeDirectional)
 	light.SetDirection(matrix.Vec3{-.7, -1, -.45}.Normal())
 	light.SetIntensity(4)
@@ -109,72 +131,119 @@ func testJunglePyramid(host *engine.Host) {
 	host.Lighting().Lights.Add(&sun.Transform, light)
 	host.SetFrameRateLimit(0)
 	host.SetSwapChainClearColor(matrix.Color{.24, .34, .44, 1})
-	runPyramidFrames(host, root, s.SourceSHA256, mesh)
 }
 
-// This fixture uses three PNGs per stone material. PBR already decodes the
-// base color in the shader. Pack roughness in G with neutral AO and metal.
-func junglePyramidTextures(host *engine.Host, root string, mat jungle.Material) []*rendering.Texture {
+func jungleImage(root, path string) *image.NRGBA {
+	file, err := os.Open(filepath.Join(root, path))
+	if err != nil {
+		panic(err)
+	}
+	defer file.Close()
+	img, _, err := image.Decode(file)
+	if err != nil {
+		panic(err)
+	}
+	if raw, ok := img.(*image.NRGBA); ok {
+		return raw
+	}
+	rgba := image.NewNRGBA(img.Bounds())
+	draw.Draw(rgba, rgba.Bounds(), img, img.Bounds().Min, draw.Src)
+	return rgba
+}
+
+// Upload linear UNORM. The PBR shader decodes only base color as sRGB.
+// The fixture uses grayscale roughness and metallic maps on the same UVs.
+func jungleTextures(host *engine.Host, root string, mat jungle.Material) []*rendering.Texture {
+	maps, err := mat.PBRMaps()
+	if err != nil {
+		panic(err)
+	}
 	images := make([]*rendering.Texture, 4)
-	for _, raw := range mat.Nodes {
-		var n struct{ Path string }
-		if err := json.Unmarshal(raw, &n); err != nil {
-			panic(err)
-		}
-		if n.Path == "" {
-			continue
-		}
-		if !filepath.IsLocal(n.Path) {
-			panic("invalid image path")
-		}
-		slot := -1
-		for i, suffix := range []string{"_BaseColor.png", "_Normal.png", "_Roughness.png"} {
-			if strings.HasSuffix(n.Path, suffix) {
-				slot = i
+	for slot, path := range []string{maps.BaseColor, maps.Normal, maps.Roughness} {
+		var rgba *image.NRGBA
+		if slot == 0 && mat.AlphaLinked && filepath.Ext(path) == ".tif" {
+			rgba, err = jungleCutoutTIFF(filepath.Join(root, path))
+			if err != nil {
+				panic(err)
 			}
+		} else {
+			rgba = jungleImage(root, path)
 		}
-		if slot < 0 {
-			panic(n.Path)
-		}
-		file, err := os.Open(filepath.Join(root, n.Path))
-		if err != nil {
-			panic(err)
-		}
-		img, err := png.Decode(file)
-		file.Close()
-		if err != nil {
-			panic(err)
-		}
-		rgba := image.NewNRGBA(img.Bounds())
-		draw.Draw(rgba, rgba.Bounds(), img, img.Bounds().Min, draw.Src)
 		if slot == 2 {
-			for i := 0; i < len(rgba.Pix); i += 4 {
-				rgba.Pix[i], rgba.Pix[i+1], rgba.Pix[i+2], rgba.Pix[i+3] = 255, rgba.Pix[i], 0, 255
+			var metal *image.NRGBA
+			if maps.Metallic != "" {
+				metal = jungleImage(root, maps.Metallic)
+				if metal.Bounds() != rgba.Bounds() {
+					panic("mismatched metallic and roughness dimensions for " + mat.Name)
+				}
 			}
+			for i := 0; i < len(rgba.Pix); i += 4 {
+				var m byte
+				if metal != nil {
+					m = metal.Pix[i]
+				}
+				rgba.Pix[i], rgba.Pix[i+1], rgba.Pix[i+2], rgba.Pix[i+3] = 255, rgba.Pix[i], m, 255
+			}
+			path += ".orm." + maps.Metallic
 		}
-		images[slot], err = host.TextureCache().InsertRawLinearTextureWithPriority(n.Path+".raw", rgba.Pix, rgba.Rect.Dx(), rgba.Rect.Dy(), textures.TextureFilterLinear, rendering.TextureUploadPriorityHigh)
+		images[slot], err = host.TextureCache().InsertRawLinearTextureWithPriority(path+".raw", rgba.Pix, rgba.Rect.Dx(), rgba.Rect.Dy(), textures.TextureFilterLinear, rendering.TextureUploadPriorityHigh)
 		if err != nil {
 			panic(err)
 		}
 	}
-	var err error
 	images[3], err = host.TextureCache().Texture(assets.TextureBlankSquare, textures.TextureFilterLinear)
 	if err != nil {
 		panic(err)
 	}
-	for _, im := range images {
-		if im == nil {
-			panic("missing pyramid texture for " + mat.Name)
-		}
-	}
 	return images
 }
 
+// These Photoshop TIFFs mark the fourth sample as unspecified. Only when
+// Blender explicitly links this image's Alpha socket, interpret that sample
+// as straight alpha in the decoder's private copy. Leave source bytes intact.
+func jungleCutoutTIFF(path string) (*image.NRGBA, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) < 8 || string(data[:4]) != "II*\x00" {
+		return nil, fmt.Errorf("expected little-endian TIFF: %s", path)
+	}
+	le := binary.LittleEndian
+	at := int(le.Uint32(data[4:]))
+	if at < 8 || at > len(data)-2 {
+		return nil, fmt.Errorf("invalid TIFF directory")
+	}
+	count := int(le.Uint16(data[at:]))
+	at += 2
+	if count > (len(data)-at)/12 {
+		return nil, fmt.Errorf("truncated TIFF directory")
+	}
+	for range count {
+		entry := data[at : at+12]
+		if le.Uint16(entry) == 338 && le.Uint16(entry[2:]) == 3 && le.Uint32(entry[4:]) == 1 && le.Uint16(entry[8:]) == 0 {
+			le.PutUint16(entry[8:], 2)
+		}
+		at += 12
+	}
+	img, err := tiff.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	rgba, ok := img.(*image.NRGBA)
+	if !ok {
+		return nil, fmt.Errorf("expected RGBA8 cutout: %s", path)
+	}
+	return rgba, nil
+}
+
 type pyramidReport struct {
+	Difference                      geometryDifference
 	SourceSHA256, GoVersion         string
 	Width, Height, Sections, Warmup int
 	GOMAXPROCS                      int
 	RenderThread, VerifyGeometry    bool
+	DepthPyramid, StaticOcclusion   bool
 	Idle, Orbit                     jungle.Measurement
 	IdleGeometry, OrbitGeometry     rendering.GeometryStats
 	IdleGPU, OrbitGPU               jungleGPUReport
@@ -220,7 +289,8 @@ func summarizeGPU(samples []rendering.GPUFrameTiming) jungleGPUReport {
 }
 
 func runPyramidFrames(host *engine.Host, root, sha string, mesh jungle.Mesh) {
-	profile := os.Getenv("KAIJU_JUNGLE_PROFILE") == "1"
+	profileOrbit := os.Getenv("KAIJU_JUNGLE_PROFILE") == "orbit"
+	profile := os.Getenv("KAIJU_JUNGLE_PROFILE") == "1" || profileOrbit
 	if profile {
 		runtime.MemProfileRate = 1
 	}
@@ -250,6 +320,7 @@ func runPyramidFrames(host *engine.Host, root, sha string, mesh jungle.Mesh) {
 		SourceSHA256: sha, GoVersion: runtime.Version(), GOMAXPROCS: runtime.GOMAXPROCS(0),
 		Width: host.Window.Width(), Height: host.Window.Height(), Sections: len(mesh.Sections), Warmup: warmup,
 		RenderThread: host.RenderThreadActive(), VerifyGeometry: os.Getenv("KAIJU_VERIFY_GEOMETRY") == "1",
+		DepthPyramid: os.Getenv("KAIJU_HIZ") == "1", StaticOcclusion: os.Getenv("KAIJU_HIZ") == "1" && os.Getenv("KAIJU_HIZ_STATIC") == "1",
 	}
 	var samples [frames]time.Duration
 	var before, after runtime.MemStats
@@ -281,28 +352,29 @@ func runPyramidFrames(host *engine.Host, root, sha string, mesh jungle.Mesh) {
 					panic("indirect command verification did not run")
 				}
 				if frame == frames {
-					if profile {
+					if profile && !profileOrbit {
 						writeJungleProfile(root, "idle")
 						os.Exit(0)
+					}
+					if profileOrbit {
+						writeJungleProfile(root, "pre-orbit")
 					}
 					report.Idle = jungle.Summarize(samples[:], before, after)
 					report.IdleGeometry = stats
 					runtime.ReadMemStats(&before)
 					last = time.Now()
 				} else {
+					if profileOrbit {
+						writeJungleProfile(root, "orbit")
+						os.Exit(0)
+					}
 					report.Orbit = jungle.Summarize(samples[:], before, after)
 					report.OrbitGeometry = stats
 					report.IdleGPU = summarizeGPU(timings[8 : frames-8])
 					report.OrbitGPU = summarizeGPU(timings[frames+8 : 2*frames-8])
 					pose(0)
-					host.RunAfterFrames(8, func() {
-						img, err := captureScreenshotImage(host)
-						if err != nil {
-							panic(err)
-						}
-						if err = writeScreenshotImage(img, filepath.Join(root, "pyramid.png")); err != nil {
-							panic(err)
-						}
+					checkJungleImage(host, root, "pyramid", mesh.Triangles, 8, func(stats rendering.GeometryStats, diff geometryDifference) {
+						report.Difference = diff
 						data, err := json.MarshalIndent(report, "", "  ")
 						if err != nil {
 							panic(err)
@@ -311,6 +383,12 @@ func runPyramidFrames(host *engine.Host, root, sha string, mesh jungle.Mesh) {
 							panic(err)
 						}
 						fmt.Println(string(data))
+						if !diff.acceptable() {
+							panic("pyramid differs from original geometry")
+						}
+						if report.StaticOcclusion && (report.IdleGeometry.OccludedGroups == 0 || report.OrbitGeometry.OccludedGroups != 0) {
+							panic("expected pyramid occlusion only with a stationary camera")
+						}
 						if report.IdleGPU.Supported && (report.IdleGPU.Samples == 0 || report.OrbitGPU.Samples == 0) {
 							panic("missing GPU timing results")
 						}
@@ -327,6 +405,90 @@ func runPyramidFrames(host *engine.Host, root, sha string, mesh jungle.Mesh) {
 		}
 		frame++
 	})
+}
+
+// Compare the same camera and light against the uncooked mesh after timing.
+// Allow several frames for queued submissions and lazy source buffer creation.
+func checkJungleImage(host *engine.Host, root, name string, triangles, settle int, done func(rendering.GeometryStats, geometryDifference)) {
+	view, _ := host.RenderViews.Default()
+	capture := func(suffix string) *image.RGBA {
+		img, err := captureScreenshotImage(host)
+		if err != nil {
+			panic(err)
+		}
+		if err = writeScreenshotImage(img, filepath.Join(root, name+suffix+".png")); err != nil {
+			panic(err)
+		}
+		return img
+	}
+	host.RunAfterFrames(settle, func() {
+		stats := view.GeometryStats()
+		if stats.SourceTriangles != triangles || stats.Triangles <= 0 || stats.PendingPages != 0 || stats.IndirectBatches == 0 {
+			panic(fmt.Sprintf("%s incomplete geometry %+v", name, stats))
+		}
+		if os.Getenv("KAIJU_VERIFY_GEOMETRY") == "1" && stats.VerifiedGPUFrames == 0 {
+			panic("no verified GPU results")
+		}
+		img := capture("")
+		view.SetGeometryView(rendering.GeometryOriginal)
+		host.RunAfterFrames(8, func() {
+			source := view.GeometryStats()
+			if source.Triangles != triangles || source.IndirectPages != 0 {
+				panic("incomplete original geometry")
+			}
+			diff := measureGeometryDifference(img, capture("-original"))
+			view.SetGeometryView(rendering.GeometryShaded)
+			done(stats, diff)
+		})
+	})
+}
+
+func testJungleTerrain(host *engine.Host) {
+	root, sha, mesh := loadJungleMesh(host, "T_E_37", 244824)
+	center := mesh.Low.Add(mesh.High).Scale(.5)
+	cam := host.PrimaryCamera()
+	cam.SetProperties(43, .01, 50, float32(host.Window.Width()), float32(host.Window.Height()))
+	type sample struct {
+		Offset     matrix.Vec3
+		Geometry   rendering.GeometryStats
+		Difference geometryDifference
+	}
+	report := struct {
+		SourceSHA256, Mesh string
+		Views              [2]sample
+	}{SourceSHA256: sha, Mesh: mesh.Name}
+	report.Views[0].Offset = matrix.Vec3{.7, 2, 3}
+	report.Views[1].Offset = matrix.Vec3{-3, 4, 7}
+	var run func(int)
+	run = func(i int) {
+		v := &report.Views[i]
+		cam.SetPositionAndLookAt(center.Add(v.Offset), center)
+		checkJungleImage(host, root, fmt.Sprintf("terrain-%d", i), mesh.Triangles, 150, func(stats rendering.GeometryStats, d geometryDifference) {
+			v.Geometry, v.Difference = stats, d
+			if i+1 < len(report.Views) {
+				run(i + 1)
+				return
+			}
+			data, err := json.MarshalIndent(report, "", "  ")
+			if err != nil {
+				panic(err)
+			}
+			if err = os.WriteFile(filepath.Join(root, "terrain.json"), data, 0644); err != nil {
+				panic(err)
+			}
+			fmt.Println(string(data))
+			for _, result := range report.Views {
+				if !result.Difference.acceptable() {
+					panic("terrain differs from original geometry")
+				}
+			}
+			if report.Views[1].Geometry.Triangles >= mesh.Triangles {
+				panic("terrain did not simplify")
+			}
+			os.Exit(0)
+		})
+	}
+	run(0)
 }
 
 // Profile in a separate process run so GC and heap sampling do not pollute

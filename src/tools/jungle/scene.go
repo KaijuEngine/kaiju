@@ -6,6 +6,7 @@ package jungle
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -21,18 +22,52 @@ import (
 type Pose struct{ Eye, Forward, Up matrix.Vec3 }
 
 type Camera struct {
+	Name                   string
+	Lens                   matrix.Float
 	Width, Height          int
 	Near, Far, VerticalFOV matrix.Float
+	Projection             *[4][4]matrix.Float // Blender row-major, Y up
 	Path                   []Pose
+}
+
+func (c Camera) projection() matrix.Mat4 {
+	var p matrix.Mat4
+	p.Perspective(matrix.Deg2Rad(c.VerticalFOV), matrix.Float(c.Width)/matrix.Float(c.Height), c.Near, c.Far)
+	return p
+}
+
+// Check that Kaiju can reproduce the exported perspective. A shifted lens,
+// an invalid pose or a corrupted path can otherwise pass every CPU/GPU check
+// because both visibility implementations consume the same frustum.
+func (c Camera) validate() error {
+	if len(c.Path) == 0 || c.Width <= 0 || c.Height <= 0 || c.Near <= 0 || c.Far <= c.Near || c.VerticalFOV <= 0 || c.VerticalFOV >= 180 {
+		return fmt.Errorf("invalid camera parameters")
+	}
+	if c.Projection != nil {
+		p := c.projection()
+		p[5] = matrix.Abs(p[5])
+		for row, values := range c.Projection {
+			for col, got := range values {
+				want := p[col*4+row]
+				if matrix.Abs(got-want) > 1e-5*max(1, matrix.Abs(want)) {
+					return fmt.Errorf("incompatible camera projection at row %d column %d", row, col)
+				}
+			}
+		}
+	}
+	for i, p := range c.Path {
+		if matrix.Abs(p.Forward.LengthSquared()-1) > 1e-4 || matrix.Abs(p.Up.LengthSquared()-1) > 1e-4 || matrix.Abs(p.Forward.Dot(p.Up)) > 1e-4 {
+			return fmt.Errorf("invalid camera basis at pose %d", i)
+		}
+	}
+	return nil
 }
 
 func (c Camera) Frustum(frame int) geometry.Frustum {
 	p := c.Path[frame%len(c.Path)]
 	v := matrix.Mat4LookAt(p.Eye, p.Eye.Add(p.Forward), p.Up)
-	var projection matrix.Mat4
-	projection.Perspective(matrix.Deg2Rad(c.VerticalFOV), matrix.Float(c.Width)/matrix.Float(c.Height), c.Near, c.Far)
 	var f geometry.Frustum
-	f.ExtractPlanes(matrix.Mat4Multiply(v, projection))
+	f.ExtractPlanes(matrix.Mat4Multiply(v, c.projection()))
 	return f
 }
 
@@ -48,7 +83,7 @@ type Mesh struct {
 }
 
 type Material struct {
-	Name                         string
+	Name, Library                string
 	AlphaLinked, BackfaceCulling bool
 	Nodes                        []json.RawMessage
 }
@@ -59,16 +94,22 @@ type Totals struct {
 }
 
 type Scene struct {
-	Version      int
-	SourceSHA256 string
-	SHA256       map[string]string
-	Camera       Camera
-	Sky          []json.RawMessage
-	Meshes       []Mesh
-	Materials    []Material
-	Totals       Totals
-	CellSize     int
-	root         string
+	Version                int
+	SourceSHA256           string
+	SHA256                 map[string]string
+	Blender, ViewTransform string
+	Frame                  int
+	Units, Exposure        matrix.Float
+	ReferenceImages        []string
+	Credits                string
+	AssetSHA256            map[string]string
+	Camera                 Camera
+	Sky                    []json.RawMessage
+	Meshes                 []Mesh
+	Materials              []Material
+	Totals                 Totals
+	CellSize               int
+	root                   string
 }
 
 func Open(root string) (*Scene, error) {
@@ -80,9 +121,24 @@ func Open(root string) (*Scene, error) {
 	if err = json.Unmarshal(data, s); err != nil {
 		return nil, err
 	}
-	c := s.Camera
-	if s.Version != 1 || len(c.Path) == 0 || c.Width <= 0 || c.Height <= 0 || c.Near <= 0 || c.Far <= c.Near || c.VerticalFOV <= 0 || c.VerticalFOV >= 180 || s.CellSize <= 0 {
-		return nil, fmt.Errorf("unsupported scene version or invalid camera/cell size")
+	if s.Version != 1 || s.CellSize <= 0 || s.Frame != 0 || (s.Blender != "" && s.Units != 1) {
+		return nil, fmt.Errorf("unsupported scene version, frame, units or cell size")
+	}
+	if err := s.Camera.validate(); err != nil {
+		return nil, err
+	}
+	// Earlier Blender exports unpacked the references without listing them.
+	if s.Blender != "" && s.AssetSHA256 == nil && len(s.ReferenceImages) == 0 {
+		names, err := os.ReadDir(filepath.Join(root, "JungleRuins"))
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range names {
+			if ok, _ := filepath.Match("Render_*.png", entry.Name()); ok {
+				s.ReferenceImages = append(s.ReferenceImages, "JungleRuins/"+entry.Name())
+			}
+		}
+		s.Credits = "JungleRuins/credits_license.txt"
 	}
 	t := Totals{Cells: s.Totals.Cells, Prototypes: len(s.Meshes)}
 	var offset int64
@@ -90,11 +146,17 @@ func Open(root string) (*Scene, error) {
 		if m.Offset != offset || m.Corners < 0 || m.Triangles < 0 || (m.Corners == 0) != (m.Triangles == 0) || m.Placements <= 0 || len(m.UVLayers) > 8 {
 			return nil, fmt.Errorf("invalid mesh %d (%s)", i, m.Name)
 		}
-		n := 0
+		for axis := range m.Low {
+			if m.Low[axis] > m.High[axis] {
+				return nil, fmt.Errorf("inverted bounds in %s", m.Name)
+			}
+		}
+		n, lastSlot := 0, -1
 		for _, sec := range m.Sections {
-			if sec.Triangles <= 0 || sec.Material < -1 || sec.Material >= len(s.Materials) {
+			if sec.Slot <= lastSlot || sec.Triangles <= 0 || sec.Material < -1 || sec.Material >= len(s.Materials) {
 				return nil, fmt.Errorf("invalid section in %s", m.Name)
 			}
+			lastSlot = sec.Slot
 			n += sec.Triangles
 		}
 		if n != m.Triangles {
@@ -122,41 +184,93 @@ func Open(root string) (*Scene, error) {
 
 // Verify checks the entire interchange, outside the timed frame loop.
 func (s *Scene) Verify() error {
-	for _, m := range s.Materials {
-		for _, raw := range m.Nodes {
+	if s.SourceSHA256 != "" {
+		sha, err := hex.DecodeString(s.SourceSHA256)
+		if err != nil || len(sha) != sha256.Size {
+			return fmt.Errorf("invalid source digest")
+		}
+		marker, err := os.ReadFile(filepath.Join(s.root, "source.sha256"))
+		if err != nil {
+			return err
+		}
+		if string(marker) != s.SourceSHA256 {
+			return fmt.Errorf("source digest does not match extraction marker")
+		}
+	}
+	// Existing version-one datasets predate asset hashes. Still require every
+	// referenced texture to exist, including images used by the world shader.
+	assets := make(map[string]struct{})
+	if s.AssetSHA256 != nil || s.Blender != "" {
+		if s.Credits == "" || len(s.ReferenceImages) == 0 {
+			return fmt.Errorf("missing credits or reference images")
+		}
+		assets[s.Credits] = struct{}{}
+		for _, path := range s.ReferenceImages {
+			assets[path] = struct{}{}
+		}
+	}
+	addImages := func(nodes []json.RawMessage) error {
+		for _, raw := range nodes {
 			var node struct{ Path string }
 			if err := json.Unmarshal(raw, &node); err != nil {
 				return err
 			}
-			if node.Path == "" {
-				continue
+			if node.Path != "" {
+				assets[node.Path] = struct{}{}
 			}
-			if !filepath.IsLocal(node.Path) {
-				return fmt.Errorf("non-local texture path in %s", m.Name)
+		}
+		return nil
+	}
+	if err := addImages(s.Sky); err != nil {
+		return err
+	}
+	for _, m := range s.Materials {
+		if err := addImages(m.Nodes); err != nil {
+			return err
+		}
+	}
+	if s.AssetSHA256 != nil && len(s.AssetSHA256) != len(assets) {
+		return fmt.Errorf("asset inventory has %d hashes for %d assets", len(s.AssetSHA256), len(assets))
+	}
+	for name := range assets {
+		if !filepath.IsLocal(name) {
+			return fmt.Errorf("non-local asset path %q", name)
+		}
+		if s.AssetSHA256 != nil {
+			if err := s.verifyFile(name, s.AssetSHA256[name]); err != nil {
+				return err
 			}
-			info, err := os.Stat(filepath.Join(s.root, node.Path))
+		} else {
+			info, err := os.Stat(filepath.Join(s.root, name))
 			if err != nil {
 				return err
 			}
 			if !info.Mode().IsRegular() || info.Size() == 0 {
-				return fmt.Errorf("invalid texture %s", node.Path)
+				return fmt.Errorf("invalid texture %s", name)
 			}
 		}
 	}
 	for _, name := range []string{"cells.bin", "instances.bin", "meshes.bin"} {
-		f, err := os.Open(filepath.Join(s.root, name))
-		if err != nil {
+		if err := s.verifyFile(name, s.SHA256[name]); err != nil {
 			return err
 		}
-		h := sha256.New()
-		_, err = io.Copy(h, f)
-		f.Close()
-		if err != nil {
-			return err
-		}
-		if fmt.Sprintf("%x", h.Sum(nil)) != s.SHA256[name] {
-			return fmt.Errorf("checksum failed for %s", name)
-		}
+	}
+	return nil
+}
+
+func (s *Scene) verifyFile(name, digest string) error {
+	f, err := os.Open(filepath.Join(s.root, name))
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	if err != nil {
+		return err
+	}
+	if n == 0 || fmt.Sprintf("%x", h.Sum(nil)) != digest {
+		return fmt.Errorf("checksum failed for %s", name)
 	}
 	return nil
 }

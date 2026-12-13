@@ -26,6 +26,68 @@ func TestAffineBounds(t *testing.T) {
 	}
 }
 
+func TestExportedCamera(t *testing.T) {
+	c := Camera{
+		Width: 1920, Height: 1080, Near: .1, Far: 1000, VerticalFOV: 22.895192899387926,
+		Projection: &[4][4]matrix.Float{{2.77777767}, {0, 4.93827152}, {0, 0, -1.000199914, -0.20002}, {0, 0, -1, 0}},
+		Path:       []Pose{{Forward: matrix.Vec3{0, 0, -1}, Up: matrix.Vec3Up()}},
+	}
+	if err := c.validate(); err != nil {
+		t.Fatal(err)
+	}
+	c.Projection[0][2] = .01
+	if err := c.validate(); err == nil {
+		t.Fatal("accepted unreproducible lens shift")
+	}
+	c.Projection[0][2] = 0
+	c.Path[0].Forward = c.Path[0].Up
+	if err := c.validate(); err == nil {
+		t.Fatal("accepted degenerate camera basis")
+	}
+}
+
+func TestAssetInventory(t *testing.T) {
+	root := t.TempDir()
+	s := Scene{root: root, Blender: "5.3.0", SourceSHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("zip"))),
+		ReferenceImages: []string{"reference.png"}, Credits: "credits.txt",
+		Sky:       []json.RawMessage{json.RawMessage(`{"path":"sky.exr"}`)},
+		Materials: []Material{{Nodes: []json.RawMessage{json.RawMessage(`{"path":"leaf.png"}`)}}},
+		SHA256:    map[string]string{}, AssetSHA256: map[string]string{},
+	}
+	write := func(name, data string) string {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%x", sha256.Sum256([]byte(data)))
+	}
+	write("source.sha256", s.SourceSHA256)
+	for _, name := range []string{"cells.bin", "instances.bin", "meshes.bin"} {
+		s.SHA256[name] = write(name, name)
+	}
+	for _, name := range []string{"reference.png", "credits.txt", "sky.exr", "leaf.png"} {
+		s.AssetSHA256[name] = write(name, name)
+	}
+	if err := s.Verify(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"reference.png", "credits.txt", "sky.exr", "leaf.png"} {
+		write(name, "changed")
+		if s.Verify() == nil {
+			t.Fatalf("undetected asset change in %s", name)
+		}
+		write(name, name)
+	}
+	s.AssetSHA256 = nil // Original v1 exports did not hash textures.
+	if err := s.Verify(); err != nil {
+		t.Fatal(err)
+	}
+	write("source.sha256", "other")
+	if s.Verify() == nil {
+		t.Fatal("accepted mismatched archive marker")
+	}
+}
+
 func TestTreeMatchesScan(t *testing.T) {
 	s := &Scene{Meshes: []Mesh{{Triangles: 7}, {Triangles: 11}, {}}}
 	idx := &Index{}

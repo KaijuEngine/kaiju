@@ -1,6 +1,7 @@
 package rendering
 
 import (
+	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 	vg "kaijuengine.com/rendering/virtual_geometry"
@@ -28,10 +29,14 @@ func (mode GeometryViewMode) String() string {
 }
 
 type GeometryStats struct {
+	Static                                                 StaticInstanceStats
+	DeviceLocalBytes, StagedBytes, OccludedGroups          int
 	Evictions                                              uint64
 	UploadedBytes, PoolBytes                               int
 	VerifiedGPUFrames                                      uint64
 	IndirectPages                                          int
+	IndirectBatches, ShadowBatches                         int
+	ArenaFallbacks, ShadowGPUPlacements                    int
 	SourceTriangles, Triangles, Clusters, Groups           int
 	ResidentPages, TotalPages, PendingPages, ResidentBytes int
 }
@@ -76,18 +81,25 @@ type geometryProjection struct {
 	frustum          geometry.Frustum
 }
 
+type geometryCamera interface {
+	Position() matrix.Vec3
+	Forward() matrix.Vec3
+	Projection() matrix.Mat4
+	NearPlane() float32
+	Viewport() matrix.Vec4
+	IsOrthographic() bool
+	Frustum() geometry.Frustum
+}
+
 func (v RenderViewFrame) geometryProjection() geometryProjection {
-	c, ok := v.Camera().(interface {
-		Position() matrix.Vec3
-		Forward() matrix.Vec3
-		Projection() matrix.Mat4
-		NearPlane() float32
-		Viewport() matrix.Vec4
-		IsOrthographic() bool
-		Frustum() geometry.Frustum
-	})
-	if !ok {
-		return geometryProjection{}
+	var c geometryCamera
+	if snapshot, ok := v.Camera().(*cameras.SnapshotCamera); ok {
+		c = snapshot
+	} else {
+		c, ok = v.Camera().(geometryCamera)
+		if !ok {
+			return geometryProjection{}
+		}
 	}
 	height := c.Viewport()[3]
 	if v.Target() != nil {
@@ -140,8 +152,12 @@ func (p *geometryProjection) want(h *vg.Hierarchy, i int, model matrix.Mat4, sca
 }
 
 type geometryDrawState struct {
+	gpuStats       GeometryStats
+	reference      bool
+	history        *depthFrame
 	selectionFrame uint64
 	indirect       []geometryIndirect
+	indirectPages  int
 	models         []matrix.Mat4
 	ranges         []geometryRange
 	expanded       []bool
@@ -206,6 +222,9 @@ func (s *geometryDrawState) selectRanges(pool *geometryPool, a *virtualMesh, p g
 		pixels := func(i int) matrix.Float { return p.pixels(h.Groups[i], model, scale) }
 		last := -1
 		h.CutVisible(s.expanded, func(i int) bool {
+			if s.history != nil && s.history.occluded(model.TransformPoint(h.Groups[i].Center), h.Groups[i].Radius*scale) {
+				return false
+			}
 			// Leave rejected roots visible in the frozen culling overlay.
 			return (mode == GeometryCulling && h.Root(i)) || p.want(h, i, model, scale, limit)
 		}, func(i int) bool {
@@ -216,7 +235,9 @@ func (s *geometryDrawState) selectRanges(pool *geometryPool, a *virtualMesh, p g
 			if page.block == nil || page.uploaded > s.selectionFrame {
 				return false
 			}
-			page.last = pool.frame
+			if !s.reference {
+				page.last = pool.frame
+			}
 			return true
 		}, func(i int) {
 			stats.PendingPages++
@@ -252,7 +273,7 @@ func (s *geometryDrawState) selectRanges(pool *geometryPool, a *virtualMesh, p g
 			s.ranges = append(s.ranges, geometryRange{page, first, cluster.Count, uint32(instance), 1, color})
 		})
 		// Preserve hardware instancing when adjacent placements select the same cut.
-		equal := instance > 0 && previousEnd-previousStart == len(s.ranges)-start
+		equal := !s.reference && instance > 0 && previousEnd-previousStart == len(s.ranges)-start
 		if equal {
 			for j, r := range s.ranges[start:] {
 				old := s.ranges[previousStart+j]
@@ -282,6 +303,7 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 	s.culled = false
 	s.debug = false
 	s.indirect = s.indirect[:0]
+	s.indirectPages = 0
 	a := group.Mesh.virtual
 	if a == nil || view.Key() == nil {
 		return
@@ -295,10 +317,13 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 	if shadow {
 		// Off-camera casters can contribute shadows to the visible scene.
 		p.frustum = geometry.Frustum{}
-		mode = GeometryShaded
+		if mode != GeometryOriginal {
+			mode = GeometryShaded
+		}
 		if cascade, ok := shadowCascadeIndex(material.renderPass.construction.Name); ok {
 			if light := lights.directionalShadowLightIndex(); light >= 0 && cascade < MaxCascades {
 				m := lights.Lights[light].lightSpaceMatrix[cascade]
+				p.frustum.ExtractPlanes(m)
 				p.ortho = true
 				p.pixelScale = .5 * lightDepthMapWidth * max(matrix.Vec3{m[0], m[4], m[8]}.Length(), matrix.Vec3{m[1], m[5], m[9]}.Length())
 			}
@@ -318,19 +343,36 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 		}
 		stats.SourceTriangles = a.sourceTriangles * state.visibleCount
 		stats.Triangles = stats.SourceTriangles
+	} else if !frozen && mode == GeometryShaded && g.geometry.compute.prepare(g, s, a, p, view, shadow) {
+		stats = s.gpuStats
 	} else {
 		stats = s.selectRanges(&g.geometry, a, p, mode, frozen)
-		if !shadow && !frozen && mode == GeometryShaded {
-			g.geometry.compute.prepare(g, s, a, p)
-		}
 	}
-	if !shadow {
+	if len(s.indirect) == 0 && !s.debug {
+		s.mergeDirectRanges()
+	}
+	if shadow {
+		if len(s.indirect) == 0 {
+			g.geometry.compute.shadow(g, s)
+		} else {
+			g.passes.geometry.ShadowGPUPlacements += len(s.models)
+		}
+		if len(s.indirect) > 0 {
+			g.passes.geometry.ShadowBatches += len(s.indirect)
+		} else {
+			g.passes.geometry.ShadowBatches += len(s.ranges)
+		}
+	} else {
 		x := &g.passes.geometry
 		x.Evictions = g.geometry.evictions
 		x.UploadedBytes = g.geometry.uploaded
+		x.DeviceLocalBytes = g.geometry.deviceLocalBytes
+		x.StagedBytes = g.geometry.stagedBytes
+		x.OccludedGroups += stats.OccludedGroups
 		x.PoolBytes = g.geometry.allocated
 		x.VerifiedGPUFrames = g.geometry.compute.verified
-		x.IndirectPages += len(s.indirect)
+		x.IndirectPages += s.indirectPages
+		x.IndirectBatches += len(s.indirect)
 		x.SourceTriangles += stats.SourceTriangles
 		x.Triangles += stats.Triangles
 		x.Clusters += stats.Clusters
@@ -340,4 +382,22 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 		x.ResidentBytes += stats.ResidentBytes
 		x.PendingPages += stats.PendingPages
 	}
+}
+
+// Pinned roots are contiguous in the mesh buffers. Merge only after CPU
+// verification data and instancing decisions no longer need page identity.
+func (s *geometryDrawState) mergeDirectRanges() {
+	out := s.ranges[:0]
+	for _, r := range s.ranges {
+		if len(out) > 0 {
+			last := &out[len(out)-1]
+			if last.page.block == r.page.block && last.first+last.count == r.first &&
+				last.instance == r.instance && last.instances == r.instances {
+				last.count += r.count
+				continue
+			}
+		}
+		out = append(out, r)
+	}
+	s.ranges = out
 }

@@ -60,6 +60,29 @@ func TestRenderFrameStorage(t *testing.T) {
 	}
 }
 
+func TestTurntableFrameStorage(t *testing.T) {
+	h := NewHost("turntable", nil, nil)
+	h.Window = &windowing.Window{}
+	primary := cameras.ToTurntable(cameras.NewStandardCamera(320, 240, 320, 240, matrix.Vec3Backward()))
+	h.Cameras.Primary.Camera = primary
+	secondary := cameras.ToTurntable(cameras.NewStandardCamera(320, 240, 320, 240, matrix.Vec3Backward()))
+	if _, err := h.RenderViews.Create(rendering.RenderViewOptions{Name: "secondary", Sort: -1, Camera: secondary}); err != nil {
+		t.Fatal(err)
+	}
+	slot := &renderFrameStorage{}
+	frame := func() {
+		primary.SetYawPitchZoom(10, 15, 2)
+		h.prepareRenderFrame(slot)
+	}
+	frame()
+	if slot.frame.Views[1].Camera() != slot.frame.PrimaryCamera || slot.frame.Views[0].Camera() == slot.frame.PrimaryCamera {
+		t.Fatal("turntable views should reuse only their own snapshot")
+	}
+	if n := testing.AllocsPerRun(100, frame); n != 0 {
+		t.Fatalf("turntable capture allocated %g times", n)
+	}
+}
+
 func TestThreadedFrameHandoff(t *testing.T) {
 	h := NewHost("thread", nil, nil)
 	h.Window = &windowing.Window{}

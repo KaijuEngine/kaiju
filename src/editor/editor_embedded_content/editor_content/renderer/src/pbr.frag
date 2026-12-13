@@ -58,6 +58,10 @@ void main() {
 	vec4 baseSample = texture(textures[0], fragTexCoords);
 	vec3 albedo = pbrSrgbToLinear(baseSample.rgb) * max(fragColor.rgb, vec3(0.0));
 	float alpha = baseSample.a * fragColor.a;
+#ifdef MASKED
+	if (alpha < 0.5) discard;
+	alpha = 1.0;
+#endif
 
 	vec4 mrSample = texture(textures[2], fragTexCoords);
 	float metallic = clamp(mrSample.b * max(fragMetallic, 0.0), 0.0, 1.0);
@@ -67,6 +71,9 @@ void main() {
 
 	vec3 geometricNormal = pbrSafeNormalize(fragNormal, vec3(0.0, 1.0, 0.0));
 	vec3 N = pbrNormal(geometricNormal);
+#ifdef MASKED
+	if (!gl_FrontFacing) N = -N;
+#endif
 	vec3 V = pbrSafeNormalize(cameraPosition.xyz - fragPos, geometricNormal);
 
 	processGBuffer(N);

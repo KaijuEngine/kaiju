@@ -72,9 +72,6 @@ func (c *StandardCamera) NewFrame()                 { c.frameDirty = false }
 
 func (c *StandardCamera) LightFrustumCSMProjections() []matrix.Mat4 {
 	defer tracing.NewRegion("StandardCamera.LightFrustums").End()
-	if c.csmNumCascades == 0 {
-		return []matrix.Mat4{c.projection}
-	}
 	c.updateCSM()
 	return c.csmProjections
 }
@@ -291,14 +288,16 @@ func (c *StandardCamera) Viewport() matrix.Vec4 {
 	return matrix.NewVec4(0, 0, c.viewWidth, c.viewHeight)
 }
 
-func (c *StandardCamera) NumCSMCascades() uint8 { return max(1, c.csmNumCascades) }
+func (c *StandardCamera) NumCSMCascades() uint8 {
+	if c.isOrthographic {
+		return 1
+	}
+	return max(1, c.csmNumCascades)
+}
 
 func (c *StandardCamera) CSMCascadeDistances() [4]float32 {
 	out := [4]float32{}
-	if len(c.csmSplits) < int(c.csmNumCascades) {
-		c.csmDirty = true
-		c.updateCSM()
-	}
+	c.updateCSM()
 	for i := range out {
 		out[i] = c.farPlane
 	}
@@ -432,22 +431,18 @@ func (c *StandardCamera) callUpdateProjection() {
 
 func (c *StandardCamera) updateCSM() {
 	defer tracing.NewRegion("StandardCamera.updateCSM").End()
-	if !c.csmDirty {
+	if !c.csmDirty && len(c.csmProjections) > 0 {
 		return
 	}
-	num := int(c.csmNumCascades)
-	if num == 0 {
-		num = 1
-	}
-	c.csmSplits = c.csmSplits[:0]
-	c.csmSplits = slices.Grow(c.csmSplits, int(c.csmNumCascades))
-	if num <= 1 || c.isOrthographic {
-		c.csmNumCascades = 1
+	num := int(c.NumCSMCascades())
+	c.csmSplits = slices.Grow(c.csmSplits[:0], num+1)
+	c.csmProjections = slices.Grow(c.csmProjections[:0], num)
+	if num == 1 {
 		c.csmSplits = append(c.csmSplits, c.nearPlane, c.farPlane)
+		c.csmProjections = append(c.csmProjections, c.projection)
 		c.csmDirty = false
 		return
 	}
-	c.csmSplits = slices.Grow(c.csmSplits, num+1)
 	c.csmSplits = append(c.csmSplits, c.nearPlane)
 	const lambda float32 = 0.5
 	near64 := float64(c.nearPlane)
@@ -460,10 +455,7 @@ func (c *StandardCamera) updateCSM() {
 		split64 := lambda*float32(logSplit) + (1-lambda)*float32(uniSplit)
 		c.csmSplits = append(c.csmSplits, float32(split64))
 	}
-	for range int(c.csmNumCascades+1) - len(c.csmSplits) {
-		c.csmSplits = append(c.csmSplits, c.farPlane)
-	}
-	c.csmProjections = c.csmProjections[:0]
+	c.csmSplits = append(c.csmSplits, c.farPlane)
 	for i := range len(c.csmSplits) - 1 {
 		c.csmProjections = append(c.csmProjections, c.createProjection(c.csmSplits[i], c.csmSplits[i+1]))
 	}

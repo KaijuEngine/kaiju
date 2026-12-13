@@ -108,11 +108,11 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		vk.CmdDrawIndexed(cmd.buffer, mid.indexCount, 1, 0, 0, 0)
 		renderPass.ExecuteSecondaryCommands()
 	}
-	renderPass.endSubpasses()
-	// TODO:  Make this more generic so that there can be a sequence of stages
-	// that require other stages to be done. For now I'm just adding the pre and
-	// post stages to make sure shadows go first
-	g.Painter.forceQueueCommand(*renderPass.activePrimaryCommand(), renderPass.IsShadowPass())
+	renderPass.endSubpasses(g, view)
+	// Preserve the compiled order within each view. Moving all shadows ahead
+	// of all views lets later cameras overwrite earlier cameras' shadow maps.
+	// Resource uploads still run in the earlier transfer stage.
+	g.Painter.forceQueueCommand(*renderPass.activePrimaryCommand(), false)
 }
 
 func colorBlitRegion(src *TextureId, dstWidth, dstHeight int32) (vk.ImageBlit, bool) {
@@ -232,6 +232,16 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			continue
 		}
 		if !group.IsReady() {
+			// Capture can remove a destroyed template before UpdateDataForView
+			// runs. Retire its potentially large streams even on this path.
+			if group.static != nil && group.IsEmpty() {
+				for _, state := range group.viewStates {
+					g.LogicalDevice.destroyGroupViewState(state)
+				}
+				group.viewStates = nil
+				group.static = nil
+				group.destroyed = true
+			}
 			continue
 		}
 		state := group.viewStateForView(view.Key())
@@ -243,7 +253,14 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		if !group.AnyVisibleForView(view.Key()) {
 			continue
 		}
-		g.prepareGeometry(group, state, view, lights)
+		if group.static != nil {
+			if !g.prepareStatic(group, state, view, lights) {
+				state.visibleCount = 0
+				continue
+			}
+		} else {
+			g.prepareGeometry(group, state, view, lights)
+		}
 		set := state.InstanceDriverData.descriptorSets[g.Painter.currentFrame]
 		globalBuffer, err := g.globalUniformBuffer(view.Key(), g.Painter.currentFrame)
 		if err != nil {
@@ -429,8 +446,11 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 		if !group.MatchesLayer(layerMask) {
 			continue
 		}
+		if !group.IsReady() {
+			continue
+		}
 		state := group.viewStateForView(view.Key())
-		if !group.IsReady() || state.visibleCount == 0 {
+		if state.visibleCount == 0 {
 			continue
 		}
 		if state.geometry.culled && count == 0 {
@@ -447,6 +467,23 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 			}
 		}
 		scratch.bindSet(cmd, vk.PipelineLayout(groupLayout.Handle), vk.DescriptorSet(state.InstanceDriverData.descriptorSets[frame].Handle))
+		if state.static != nil {
+			mesh := &group.Mesh.MeshId
+			scratch.bindVertex(cmd, 0, vk.Buffer(mesh.vertexBuffer.Handle), 0)
+			vk.CmdBindIndexBuffer(cmd, vk.Buffer(mesh.indexBuffer.Handle), 0, vulkan_const.IndexTypeUint32)
+			for i := range state.static.chunks {
+				f := &state.static.chunks[i].frames[frame]
+				buffer := vk.Buffer(f.block.buffer.Handle)
+				scratch.bindVertex(cmd, uint32(state.instanceBuffer.bindingId), buffer, vk.DeviceSize(f.batch.InstanceOffset(0))*4)
+				at := f.batch.CommandOffset(0)
+				if !f.key.direct {
+					vk.CmdDrawIndexedIndirect(cmd, buffer, vk.DeviceSize(at)*4, 1, 20)
+				} else if n := f.batch.Words[at+1]; n > 0 {
+					vk.CmdDrawIndexed(cmd, mesh.indexCount, n, 0, 0, 0)
+				}
+			}
+			continue
+		}
 		scratch.bindVertex(cmd, uint32(state.instanceBuffer.bindingId), vk.Buffer(state.instanceBuffer.buffers[frame].Handle), 0)
 		for k := range state.boundBuffers {
 			b := &state.boundBuffers[k]
@@ -454,7 +491,7 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 				scratch.bindVertex(cmd, uint32(b.bindingId), vk.Buffer(b.buffers[frame].Handle), 0)
 			}
 		}
-		if count > 0 || len(state.geometry.ranges) == 0 {
+		if count > 0 || (len(state.geometry.ranges) == 0 && len(state.geometry.indirect) == 0) {
 			meshId := group.Mesh.MeshId
 			if state.geometry.original != nil {
 				meshId = state.geometry.original.MeshId
@@ -470,17 +507,15 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 		}
 		var bound *geometryPage
 		bindPage := func(page *geometryPage) {
-			// All pinned roots of this mesh share vertex and index bindings.
-			// The draw command selects the page through its first index.
-			if bound == nil || bound.block != page.block || bound.offset != page.offset || bound.indexOffset != page.indexOffset {
+			if bound == nil || bound.block != page.block {
 				bound = page
 				vertex, index := group.Mesh.MeshId.vertexBuffer, group.Mesh.MeshId.indexBuffer
 				if bound.block != nil {
 					vertex = bound.block.buffer
 					index = vertex
 				}
-				scratch.bindVertex(cmd, 0, vk.Buffer(vertex.Handle), vk.DeviceSize(bound.offset))
-				vk.CmdBindIndexBuffer(cmd, vk.Buffer(index.Handle), vk.DeviceSize(bound.indexOffset), vulkan_const.IndexTypeUint32)
+				scratch.bindVertex(cmd, 0, vk.Buffer(vertex.Handle), 0)
+				vk.CmdBindIndexBuffer(cmd, vk.Buffer(index.Handle), 0, vulkan_const.IndexTypeUint32)
 			}
 		}
 		if len(state.geometry.indirect) > 0 {

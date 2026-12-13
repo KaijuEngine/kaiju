@@ -36,18 +36,45 @@ Statistics count Virtualized Geometry draws in the view. Page totals include pin
 
 ## Implementation and limits
 
-The Go cooker in `src/rendering/virtual_geometry` partitions each section into clusters of up to 128 triangles and 128 vertices, then groups up to 16 clusters per page. It simplifies each group while protecting boundary vertices, split attributes and shared material borders. A finer group can replace multiple coarse patches only when all parents participate and its page is resident. Missing detail leaves the coarser surface visible.
+The Go cooker in `src/rendering/virtual_geometry` partitions each section into clusters of up to 128 triangles and 128 vertices, then groups up to 16 clusters per page. A finer group can replace multiple coarse patches only when all parents participate and its page is resident. Missing detail leaves the coarser surface visible.
 
-The CPU evaluates screen error, culling and page requests. Supported Vulkan devices also resolve shared refinements and emit indexed indirect commands through `virtual_geometry.comp`. Direct indexed draws handle unsupported devices, command-buffer overflow, shared instanced cuts, shadow passes and diagnostics. The renderer uses the existing material and vertex layout.
+Cook version 2 separates connectivity from the authored corner attributes. Coincident corners can share a topology vertex when all normal pairs are within 25 degrees and every other attribute matches. The pairwise test prevents a chain of similar normals from crossing a hard crease. Boundaries, locked material borders and incompatible attributes remain protected. A collapse selects an existing destination corner for each affected face and includes a normal-change estimate in the refinement error. The finest cut keeps the original attributes. This policy changes the editor mesh product key without changing the archive layout.
 
-- **Eligible assets** include opaque static triangle sections imported through the GLB, glTF, OBJ and FBX pipelines. Animated, skinned, morph-target, masked and blended sections keep their original geometry. Enabling an asset preserves these exclusions. There is no special foliage or skeletal cooker.
+### GPU traversal and streaming
+
+On supported Vulkan devices, `virtual_geometry.comp` runs one workgroup per shaded placement. A shared 16 MiB storage buffer caches immutable bounds, errors, level offsets, parent links and cluster ranges. Each level visits groups in parallel and synchronizes before the next level. The shader tests the view frustum and projected error, checks every parent, and leaves the coarser patch in place when any dependency is missing. Finest-level clusters share one contiguous index span.
+
+Per-frame storage contains camera and placement transforms, page addresses, selection results and output commands. After the swapchain slot fence, the CPU reads missing-page scores, refreshes residency and merges requests from different views. The readback uses coherent storage and adds no fence wait. Selection and request statistics describe the last completed slot. During startup they can be zero until the first feedback arrives. Residency and submitted batch counts describe the current frame.
+
+Detail pages use device-local blocks when available. Each active slot owns a recyclable staging buffer. Once streaming starts, each active slot reserves space for a page when its fence completes. Transfers run before shadow and main draws on the graphics queue. Block-relative indices are rebased once on upload. Placements in a batch share a page address table and feedback scores. The compute shader emits contiguous indexed runs in block order across placements. Each call respects the device's multi-draw limit.
+
+Directional shadow draws use the light frustum and exclude camera depth history. Casters outside the camera can contribute. Repeated placements with only pinned roots can use direct instancing. CPU selection remains available for diagnostics, frozen views, meshes with host-mapped detail, unsupported devices and capacity limits. Each command arena starts at 2 MiB and grows after its fence based on demand, up to the smaller of 32 MiB and the device storage limit. Inspect `ArenaFallbacks` and `ShadowGPUPlacements` to distinguish CPU fallback from GPU selection.
+
+### Static placement batches
+
+For a fixed mesh or a cooked mesh whose groups are all roots, create a set with `rendering.NewStaticInstances(mesh, worldMatrices)`. Assign it to `Drawing.Static`, use the same mesh and supply one shared shader instance. Leave `Transform` nil. Destroying that shader instance retires the batch. This path supports opaque and masked world materials with no additional per-instance buffer bindings. Use ordinary drawings for refinable meshes, animated content and blended transparency.
+
+Each view owns fenced streams. The GPU classifies spatial leaves, tests individual boxes where needed, compacts the visible matrices with shared material data and writes indexed indirect commands. Unchanged camera planes and shader data reuse the previous stream for that slot. The Original view and graphics-only fallback use CPU spatial ranges and direct instancing. `GeometryStats.Static` reports placement and draw counts, compute dispatches and visible placements from the previously completed slot. These allocations are separate from the streamed detail budget. Chunking bounds individual storage bindings, while aggregate memory still scales with placements, views and in-flight slots.
+
+### Pass scheduling
+
+The renderer compiles pass order when a pass or shader group is added. Named attachment imports, material prepasses and shadow receivers create ordering dependencies. The sort value breaks ties between ready passes. Uploads precede graphics work, and each view submits its passes in compiled order. Vulkan attachment layouts and barriers remain explicit. The scheduler does not alias transient attachments.
+
+### Optional depth occlusion
+
+Set `KAIJU_HIZ=1` before launching to build a min/max pyramid after the default opaque pass on supported single-sample depth attachments. Set `KAIJU_HIZ_STATIC=1` as well only when occluders are static. The renderer cannot detect all changes to object visibility, vertex deformation, material coverage or streamed silhouettes. Leave this option off in dynamic scenes. The test requires matching camera and projection matrices, viewport dimensions, layer mask and view identity in the completed frame slot. Bounds that cross the clip planes stay visible. Rejection requires the entire padded rectangle to lie behind the farthest covered depth, with a bias. Moving cameras fall back to frustum and error selection.
+
+`GeometryStats.IndirectPages` counts page records submitted for compute selection, including records that resolve to empty draws. `IndirectBatches` counts the corresponding multi-draw calls. `ShadowBatches` includes direct and indirect virtual geometry batches across cascades. The original comparison mode uses the source mesh in both the shaded and shadow passes.
+
+- **Eligible assets** include opaque static triangle sections imported through the GLB, glTF, OBJ and FBX pipelines. Animated, skinned, morph-target and blended sections keep their original geometry.
+- **Static foliage** can opt into masked-section cooking with `MeshConfig.Foliage` set to true. The normal eligibility threshold and asset overrides apply. `virtual_geometry.BuildFoliage` keeps small connected cards together and limits simplification to planar interiors with affine UVs and constant vertex alpha. Some assets retain every triangle. Alpha testing, cutoff and face culling depend on the material.
 - **Editor and debug builds** retain the source geometry and cooked hierarchy in the mesh product. The editor uses source geometry for snapping and picking data.
 - **Packaged stages** open metadata and coarse roots first. Desktop archives read individual checksummed group pages asynchronously from disk. Android retains its existing in-memory archive backing. A failed detail read leaves that region coarse. The package retains the original mesh product for fallback, increasing disk space and peak packaging memory.
 - **Programmatic meshes** can use `virtual_geometry.Build` and `MeshCache.MeshWithGeometry`. Pass a map of shared positions to the cooker when preparing adjacent sections. Ordinary `MeshCache.Mesh` calls keep the supplied topology. Updating vertices through `MeshCache.UpdateMeshVertices` switches a virtualized mesh back to the source topology.
 
 ## Verification
 
-Run from the repository root in PowerShell. The optional GPU verification flag requires a Vulkan device supporting the indirect path. It compares generated commands with the CPU result after the frame fence.
+Run from the repository root in PowerShell. The optional GPU verification flag requires a Vulkan device supporting the indirect path. It compares every generated command and the triangle, cluster, group and request counts with a CPU reference after the frame fence.
 
 ```powershell
 $env:CGO_ENABLED = "0"

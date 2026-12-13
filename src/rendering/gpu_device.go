@@ -25,6 +25,7 @@ type GPUDevice struct {
 	submission                 submissionScratch
 	timing                     atomic.Pointer[gpuTimer]
 	geometry                   geometryPool
+	static                     staticInstanceCompute
 	PhysicalDevice             GPUPhysicalDevice
 	LogicalDevice              GPULogicalDevice
 	Painter                    GPUPainter
@@ -385,6 +386,9 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 func renderViewCameraForGlobals(view RenderViewFrame, fallback cameras.Camera) cameras.Camera {
 	if view.IsDestroyed() {
 		return fallback
+	}
+	if snapshot, ok := view.Camera().(*cameras.SnapshotCamera); ok {
+		return snapshot
 	}
 	if camera, ok := view.Camera().(cameras.Camera); ok && camera != nil {
 		return camera

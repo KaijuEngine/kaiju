@@ -303,6 +303,8 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 	if !g.queuedCommandSubmitter().SubmitForPresent(scratch.wait[:], scratch.stages[:], scratch.signal[:], fence) {
 		return false
 	}
+	g.geometry.depthPyramid.submitted(g)
+	g.geometry.compute.frames[g.Painter.currentFrame].submitted = true
 	if t := g.timing.Load(); t != nil && t.active != nil {
 		t.active.submitted = true
 		t.active = nil
@@ -414,15 +416,15 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 	}
 	ld.bufferTrash.Cycle()
 	g.recycleGPUTiming(frame)
+	err := g.updateGlobalUniformBuffers(views, camera, uiCamera, lights, runtime)
+	if err != nil {
+		return false
+	}
 	if painter.caches != nil {
 		g.geometry.beginFrame(g, painter.caches.MeshCache().GeometrySettings())
 	}
 	painter.combinedTargets.beginFrame(g)
 	g.recordPendingImageWrites(frame)
-	err := g.updateGlobalUniformBuffers(views, camera, uiCamera, lights, runtime)
-	if err != nil {
-		return false
-	}
 	for _, r := range painter.preRuns {
 		r()
 	}

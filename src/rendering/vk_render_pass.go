@@ -221,9 +221,10 @@ func (r *RenderPass) setupSubpass(c *RenderPassSubpassDataCompiled, device *GPUD
 	return nil
 }
 
-func (r *RenderPass) endSubpasses() {
+func (r *RenderPass) endSubpasses(g *GPUDevice, view RenderViewFrame) {
 	cmd := r.activePrimaryCommand()
 	vk.CmdEndRenderPass(cmd.buffer)
+	g.geometry.depthPyramid.record(g, cmd.buffer, r, view)
 	r.timing.end()
 	cmd.End()
 }
@@ -261,6 +262,7 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 		cmd.Begin()
 		r.timing = g.beginGPUTiming(cmd.buffer, r.construction.Name)
 		if compute != nil {
+			g.static.record(cmd.buffer)
 			compute.record(cmd.buffer, currentFrame)
 		}
 		vk.CmdBeginRenderPass(cmd.buffer, &r.beginInfo, vulkan_const.SubpassContentsSecondaryCommandBuffers)

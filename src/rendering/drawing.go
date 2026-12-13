@@ -21,6 +21,9 @@ import (
 // the material, mesh, shader instance data, transform, sorting order, and an
 // optional view culler used during rendering.
 type Drawing struct {
+	// Static supplies immutable world matrices in place of Transform. Each
+	// static draw has one shader template and its own visibility stream.
+	Static *StaticInstances
 	// Material defines the visual appearance and render pass for the drawing.
 	Material *Material
 	// Mesh contains the geometry to be rendered.
@@ -98,6 +101,9 @@ func (d *Drawings) compilePasses() {
 	slices.SortStableFunc(d.plan, func(a, b passStep) int {
 		return cmp.Compare(d.renderPassGroups[a.group].renderPass.construction.Sort, d.renderPassGroups[b.group].renderPass.construction.Sort)
 	})
+	if err := orderPassDependencies(d.plan, d.renderPassGroups); err != nil {
+		slog.Error("invalid render pass dependencies", "error", err)
+	}
 }
 
 // Owned by the device's render thread, separate from update-side capture.
@@ -121,9 +127,17 @@ func (d *Drawings) HasDrawings() bool { return len(d.renderPassGroups) > 0 }
 func (d *Drawings) matchGroup(sd *ShaderDraw, dg *Drawing) int {
 	defer tracing.NewRegion("Drawings.matchGroup").End()
 	idx := -1
+	if dg.Static != nil {
+		for i := range sd.instanceGroups {
+			if sd.instanceGroups[i].destroyed {
+				return i
+			}
+		}
+		return idx
+	}
 	for i := 0; i < len(sd.instanceGroups) && idx < 0; i++ {
 		g := &sd.instanceGroups[i]
-		if g.Mesh == dg.Mesh &&
+		if g.static == nil && g.Mesh == dg.Mesh &&
 			g.EffectiveLayer() == dg.EffectiveLayer() &&
 			(g.MaterialInstance == dg.Material || g.MaterialInstance.Root.Value() == dg.Material) {
 			idx = i
@@ -160,7 +174,7 @@ func (d *Drawings) findRenderPassGroup(renderPass *RenderPass) (*RenderPassGroup
 	return nil, false
 }
 
-func (d *Drawings) addToRenderPassGroup(drawing *Drawing, rpGroup *RenderPassGroup) {
+func (d *Drawings) addToRenderPassGroup(drawing *Drawing, rpGroup *RenderPassGroup) bool {
 	defer tracing.NewRegion("Drawings.addToRenderPassGroup").End()
 	draw, ok := rpGroup.findShaderDraw(drawing.Material)
 	if !ok {
@@ -168,12 +182,16 @@ func (d *Drawings) addToRenderPassGroup(drawing *Drawing, rpGroup *RenderPassGro
 		rpGroup.draws = append(rpGroup.draws, newDraw)
 		draw = &rpGroup.draws[len(rpGroup.draws)-1]
 	}
+	if drawing.Static != nil && (drawing.Static.mesh != drawing.Mesh || drawing.Transform != nil || drawing.ShaderData.InstanceBoundDataSize() != 0 || drawing.EffectiveLayer() == RenderLayerUI || drawing.Material.HasTransparentSuffix()) {
+		panic("static instances require their original mesh and an opaque or masked world drawing with no transform or per-instance bound data")
+	}
 	drawing.ShaderData.setTransform(drawing.Transform)
 	idx := d.matchGroup(draw, drawing)
 	if idx >= 0 && !draw.instanceGroups[idx].destroyed {
 		draw.instanceGroups[idx].AddInstance(drawing.ShaderData)
 	} else {
 		group := NewDrawInstanceGroup(drawing.Mesh, drawing.ShaderData.Size(), drawing.ViewCuller)
+		group.static = drawing.Static
 		group.Layer = drawing.EffectiveLayer()
 		group.MaterialInstance = drawing.Material
 		group.AddInstance(drawing.ShaderData)
@@ -185,12 +203,14 @@ func (d *Drawings) addToRenderPassGroup(drawing *Drawing, rpGroup *RenderPassGro
 			draw.AddInstanceGroup(group)
 		}
 	}
+	return !ok
 }
 
 func (d *Drawings) PreparePending(shadowCascades uint8) {
 	defer tracing.NewRegion("Drawings.PreparePending").End()
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
+	recompile := false
 	for i := 0; i < len(d.backDraws); i++ {
 		drawing := &d.backDraws[i]
 		rpGroup, ok := d.findRenderPassGroup(drawing.Material.renderPass)
@@ -200,7 +220,9 @@ func (d *Drawings) PreparePending(shadowCascades uint8) {
 			})
 			rpGroup = &d.renderPassGroups[len(d.renderPassGroups)-1]
 		}
-		d.addToRenderPassGroup(drawing, rpGroup)
+		if d.addToRenderPassGroup(drawing, rpGroup) {
+			recompile = true
+		}
 		if drawing.Material.CastsShadows {
 			for i := range shadowCascades {
 				d.backDraws = append(d.backDraws, lightTransformDrawingToDepth(drawing, i))
@@ -208,7 +230,7 @@ func (d *Drawings) PreparePending(shadowCascades uint8) {
 		}
 	}
 	d.backDraws = klib.WipeSlice(d.backDraws)
-	if len(d.plan) != len(d.renderPassGroups) {
+	if recompile || len(d.plan) != len(d.renderPassGroups) {
 		d.compilePasses()
 	}
 }

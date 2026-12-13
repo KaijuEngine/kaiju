@@ -97,6 +97,23 @@ func testVirtualizedGeometry(host *engine.Host) {
 // Ignore a one-pixel silhouette band, then compare interior coverage and
 // foreground color, using the full-resolution draw as the reference.
 func compareGeometrySilhouettes(cut, original *image.RGBA) {
+	diff := measureGeometryDifference(cut, original)
+	fmt.Printf("Arch: %d foreground pixels, %d interior errors, RGB RMSE %.3f/255\n", diff.Pixels, diff.Holes, diff.RMSE)
+	if !diff.acceptable() {
+		panic("arch differs from reference")
+	}
+}
+
+type geometryDifference struct {
+	Pixels, Holes int
+	RMSE          float64
+}
+
+func (d geometryDifference) acceptable() bool {
+	return d.Pixels >= 1000 && d.Holes == 0 && d.RMSE <= 8
+}
+
+func measureGeometryDifference(cut, original *image.RGBA) geometryDifference {
 	if cut.Bounds() != original.Bounds() {
 		panic("arch frame size changed")
 	}
@@ -126,10 +143,7 @@ func compareGeometrySilhouettes(cut, original *image.RGBA) {
 		}
 	}
 	rmse := math.Sqrt(squared / float64(max(1, 3*pixels)))
-	fmt.Printf("Arch: %d foreground pixels, %d interior errors, RGB RMSE %.3f/255\n", pixels, holes, rmse)
-	if pixels < 1000 || holes != 0 || rmse > 8 {
-		panic("arch differs from reference")
-	}
+	return geometryDifference{pixels, holes, rmse}
 }
 
 func testGeometryPressure(host *engine.Host, view *rendering.RenderView, sections [2]rendering.DrawInstance) {

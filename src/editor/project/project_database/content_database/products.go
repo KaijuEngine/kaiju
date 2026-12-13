@@ -68,7 +68,7 @@ func productInput(root *pfs.FileSystem, cc CachedContent, hash string, dependenc
 	case "Mesh":
 		// Hash only the policy that applies. Folder changes must not invalidate
 		// an explicit asset choice or a closer folder override.
-		fmt.Fprintln(h, vg.BlobFormat)
+		fmt.Fprintln(h, vg.BlobFormat, vg.CookVersion)
 		if mode := cc.VirtualizedGeometryMode(); mode == "" {
 			s := geometrySettings(root)
 			fmt.Fprintln(h, s.Enabled, s.MinimumTriangles)

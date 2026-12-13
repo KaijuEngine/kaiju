@@ -116,11 +116,28 @@ func (host *Host) captureRenderViews(slot *renderFrameStorage) []rendering.Rende
 	}
 	slot.viewCameras = slices.Grow(slot.viewCameras[:0], len(views))[:len(views)]
 	for i := range views {
-		if views[i].Options.Camera == nil {
-			views[i].Options.Camera = &slot.primary
-			continue
+		// Reuse the primary snapshot and keep built-in camera types off the
+		// dynamic interface assertion path, which can allocate a type cache.
+		var camera cameras.Camera
+		switch src := views[i].Options.Camera.(type) {
+		case nil:
+		case *cameras.StandardCamera:
+			if src != nil && src != host.Cameras.Primary.Camera {
+				camera = src
+			}
+		case *cameras.TurntableCamera:
+			if src != nil && src != host.Cameras.Primary.Camera {
+				camera = src
+			}
+		default:
+			var ok bool
+			if camera, ok = src.(cameras.Camera); !ok {
+				continue
+			}
 		}
-		if camera, ok := views[i].Options.Camera.(cameras.Camera); ok {
+		if camera == nil {
+			views[i].Options.Camera = &slot.primary
+		} else {
 			slot.viewCameras[i].Capture(camera)
 			views[i].Options.Camera = &slot.viewCameras[i]
 		}

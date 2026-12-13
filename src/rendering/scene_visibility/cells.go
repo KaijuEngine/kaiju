@@ -1,0 +1,310 @@
+package scene_visibility
+
+import (
+	"fmt"
+	"iter"
+	"math"
+	"math/bits"
+
+	"kaijuengine.com/engine/geometry"
+)
+
+// CellBatch describes a single scene_cells.comp dispatch. A spatial cell
+// is one leaf of a prototype's tree and has at most 32 placements. The
+// returned slices are valid until the iterator advances.
+type CellBatch struct {
+	Words            []uint32
+	Cells            []Range
+	GroupsX, GroupsY uint32
+	Draws            []Draw
+}
+
+// DrawGeometry describes a prototype's section in the caller's shared buffers.
+type DrawGeometry struct {
+	IndexCount, FirstIndex uint32
+	VertexOffset           int32
+}
+
+// Draw reserves a disjoint region of the instance stream for a prototype.
+// FirstInstance indexes the local PlacementIDs and the compacted output.
+type Draw struct {
+	DrawGeometry
+	Prototype, FirstInstance, Capacity uint32
+}
+
+// scene_cells.comp header: leaf count, leaves, masks, commands, draw count,
+// placement remap, placement count, source records, output records, stride,
+// shared tail size. A template record follows the array of camera planes.
+// Addresses and strides throughout the buffer are measured in uint32 words.
+const (
+	headerWords  = 11
+	cameraWords  = 24
+	cellWords    = 10
+	boxWords     = 6
+	commandWords = 5
+)
+
+// CellBatches packs camera planes, leaf records and placement bounds into
+// one SSBO per dispatch. Chunk by storage, not by scene size. Each placement
+// crosses the upload boundary once, even for a whole camera path.
+func (idx *Index) CellBatches(frusta []geometry.Frustum) (iter.Seq[CellBatch], error) {
+	return idx.cellBatches(frusta, nil, 0)
+}
+
+// DrawBatches additionally generates one indexed indirect command per
+// prototype per chunk. With recordWords == 0 the shader writes original
+// placement IDs. Otherwise populate Records in PlacementIDs order before
+// dispatch to compact the vertex instance records themselves. Order within
+// a draw is unspecified. Render opaque or masked surfaces with this path.
+//
+// Copy Words to persistent storage once per slot. For subsequent dispatches
+// only the camera and command counts need resetting via Prepare. Synchronize
+// compute writes with both indirect command and instance reads before drawing.
+func (idx *Index) DrawBatches(frusta []geometry.Frustum, geometryFor func(prototype uint32) DrawGeometry, recordWords uint32) (iter.Seq[CellBatch], error) {
+	if geometryFor == nil {
+		return nil, fmt.Errorf("missing prototype geometry")
+	}
+	return idx.cellBatches(frusta, geometryFor, recordWords)
+}
+
+func (idx *Index) cellBatches(frusta []geometry.Frustum, geometryFor func(uint32) DrawGeometry, recordWords uint32) (iter.Seq[CellBatch], error) {
+	if len(frusta) == 0 || len(frusta) > 65535 {
+		return nil, fmt.Errorf("invalid camera count %d", len(frusta))
+	}
+	// Vulkan 1.1 guarantees a 128 MiB storage range. Leave some headroom.
+	const maxWords = 96 << 18
+	first := headerWords + len(frusta)*cameraWords
+	perCell := uint64(cellWords + leafSize*boxWords + len(frusta))
+	if geometryFor != nil {
+		perCell += leafSize*(1+uint64(recordWords)+uint64(max(1, recordWords))*uint64(len(frusta))) + commandWords*uint64(len(frusta))
+	}
+	if perCell+uint64(recordWords) > uint64(maxWords-first) {
+		return nil, fmt.Errorf("a cell with %d cameras and %d words per record exceeds dispatch storage", len(frusta), recordWords)
+	}
+	first += int(recordWords)
+	limit := min(len(idx.nodes), (maxWords-first)/int(perCell))
+	return func(yield func(CellBatch) bool) {
+		words := make([]uint32, first+limit*int(perCell))
+		cells := make([]Range, 0, limit)
+		var draws []Draw
+		prototypeIndex := 0
+		putBox := func(at int, b bounds) {
+			for _, v := range b {
+				for _, n := range v {
+					words[at] = math.Float32bits(float32(n))
+					at++
+				}
+			}
+		}
+		for cursor := 0; cursor < len(idx.nodes); {
+			words[10] = 0
+			cells = cells[:0]
+			draws = draws[:0]
+			box := first + limit*cellWords
+			for cursor < len(idx.nodes) && len(cells) < limit {
+				n := &idx.nodes[cursor]
+				cursor++
+				if n.right != 0 {
+					continue
+				}
+				offset := first + len(cells)*cellWords
+				words[offset], words[offset+1] = uint32(box), n.end-n.first
+				putBox(offset+2, n.box)
+				cells = append(cells, Range{n.first, n.end - n.first})
+				if geometryFor != nil {
+					for n.first >= idx.nodes[idx.prototypes[prototypeIndex].root].end {
+						prototypeIndex++
+					}
+					p := idx.prototypes[prototypeIndex].id
+					local := n.first - cells[0].First
+					if len(draws) == 0 || draws[len(draws)-1].Prototype != p {
+						draws = append(draws, Draw{DrawGeometry: geometryFor(p), Prototype: p, FirstInstance: local})
+					}
+					draws[len(draws)-1].Capacity += n.end - n.first
+					words[offset+8], words[offset+9] = uint32(len(draws)-1), local
+				}
+				for _, b := range idx.boxes[n.first:n.end] {
+					putBox(box, b)
+					box += boxWords
+				}
+			}
+			words[0], words[1], words[2] = uint32(len(cells)), uint32(first), uint32(box)
+			end := box + len(cells)*len(frusta)
+			clear(words[box:end])
+			if geometryFor != nil {
+				words[3], words[4] = uint32(end), uint32(len(draws))
+				end += len(draws) * commandWords * len(frusta)
+				start, last := cells[0].First, cells[len(cells)-1]
+				ids := idx.ids[start : last.First+last.Count]
+				words[5], words[6] = uint32(end), uint32(len(ids))
+				end += copy(words[end:], ids)
+				words[7], words[9] = uint32(end), recordWords
+				end += len(ids) * int(recordWords)
+				words[8] = uint32(end)
+				end += len(ids) * int(max(1, recordWords)) * len(frusta)
+			}
+			b := CellBatch{Words: words[:end], Cells: cells, GroupsX: uint32((len(cells) + 63) / 64), GroupsY: uint32(len(frusta)), Draws: draws}
+			for pose, f := range frusta {
+				for i, d := range draws {
+					at := b.CommandOffset(pose) + uint32(i)*commandWords
+					words[at], words[at+2], words[at+3], words[at+4] = d.IndexCount, d.FirstIndex, uint32(d.VertexOffset), d.FirstInstance
+				}
+				b.Prepare(pose, f)
+			}
+			if !yield(b) {
+				return
+			}
+		}
+	}, nil
+}
+
+// PlacementIDs returns the stable source IDs ordered by spatial leaf.
+func (b CellBatch) PlacementIDs() []uint32 { return b.Words[b.Words[5]:b.Words[7]] }
+
+// Records is the writable source stream for a nonzero record stride.
+func (b CellBatch) Records() []uint32 { return b.Words[b.Words[7]:b.Words[8]] }
+
+// SetSharedTail replaces the last n words of every output record with a
+// shared template. Source records retain their original stride.
+func (b CellBatch) SetSharedTail(n uint32) {
+	if n > b.Words[9] {
+		panic("shared tail exceeds instance stride")
+	}
+	b.Words[10] = n
+}
+
+func (b CellBatch) SharedTail() []uint32 {
+	return b.Words[b.Words[1]-b.Words[10] : b.Words[1]]
+}
+
+func (b CellBatch) DrawCount() uint32 { return b.Words[4] }
+
+// CommandOffset points at packed VkDrawIndexedIndirectCommand records in words.
+func (b CellBatch) CommandOffset(pose int) uint32 {
+	return b.Words[3] + uint32(pose)*b.DrawCount()*commandWords
+}
+
+// InstanceOffset points at the compacted vertex stream in words. Bind here
+// and use the command's firstInstance to index each prototype's survivors.
+func (b CellBatch) InstanceOffset(pose int) uint32 {
+	return b.Words[8] + uint32(pose)*b.Words[6]*max(1, b.Words[9])
+}
+
+// Prepare updates a camera and clears its draw counters without reallocating.
+// Call for each pose before reusing a completed dispatch slot.
+func (b CellBatch) Prepare(pose int, f geometry.Frustum) {
+	if pose < 0 || pose >= int(b.GroupsY) {
+		panic("invalid cell camera index")
+	}
+	at := headerWords + pose*cameraWords
+	for _, p := range f.Planes {
+		for _, value := range p.Normal {
+			b.Words[at] = math.Float32bits(float32(value))
+			at++
+		}
+		b.Words[at] = math.Float32bits(float32(p.Dot))
+		at++
+	}
+	for i := range b.DrawCount() {
+		b.Words[b.CommandOffset(pose)+commandWords*i+1] = 0
+	}
+}
+
+// Masks returns one survivor mask per cell after this dispatch has completed.
+// Bit j refers to Index.PlacementIDs()[Cells[i].First+j].
+func (b CellBatch) Masks(pose int) []uint32 {
+	base := int(b.Words[2]) + pose*len(b.Cells)
+	return b.Words[base : base+len(b.Cells)]
+}
+
+// CompareIDs checks the packed commands and exact, unordered placement IDs
+// after an ID-only DrawBatches dispatch. ids is Index.PlacementIDs. scratch
+// must be zeroed, sized to the original placement table, and can be reused
+// on success. The returned counts are visible placements and nonempty draws.
+func (b CellBatch) CompareIDs(pose int, ref Result, ids, scratch []uint32) (int, int, error) {
+	if b.Words[9] != 0 || b.DrawCount() == 0 {
+		return 0, 0, fmt.Errorf("expected a compact placement ID stream")
+	}
+	want, err := b.Compare(pose, ref)
+	if err != nil {
+		return 0, 0, err
+	}
+	// Intersect each CPU prototype's ranges with this chunk. Tag IDs with
+	// their expected draw number to catch cross-prototype writes and duplicates.
+	start := b.Cells[0].First
+	end := start + uint32(len(b.PlacementIDs()))
+	draw := 0
+	for _, batch := range ref.Batches {
+		for _, span := range ref.Ranges[batch.FirstRange : batch.FirstRange+batch.RangeCount] {
+			lo, hi := max(span.First, start), min(span.First+span.Count, end)
+			if lo >= hi {
+				continue
+			}
+			for draw < len(b.Draws) && b.Draws[draw].Prototype < batch.Prototype {
+				draw++
+			}
+			if draw == len(b.Draws) || b.Draws[draw].Prototype != batch.Prototype {
+				return 0, 0, fmt.Errorf("missing draw for prototype %d", batch.Prototype)
+			}
+			for _, id := range ids[lo:hi] {
+				if uint64(id) >= uint64(len(scratch)) {
+					return 0, 0, fmt.Errorf("insufficient scratch for placement %d", id)
+				}
+				scratch[id] = uint32(draw) + 1
+			}
+		}
+	}
+	visible, nonempty := 0, 0
+	for i, d := range b.Draws {
+		at := b.CommandOffset(pose) + uint32(i)*commandWords
+		cmd := b.Words[at : at+commandWords]
+		if cmd[0] != d.IndexCount || cmd[1] > d.Capacity || cmd[2] != d.FirstIndex || int32(cmd[3]) != d.VertexOffset || cmd[4] != d.FirstInstance {
+			return 0, 0, fmt.Errorf("pose %d prototype %d: invalid indirect command %v", pose, d.Prototype, cmd)
+		}
+		if cmd[1] == 0 {
+			continue
+		}
+		nonempty++
+		first := b.InstanceOffset(pose) + cmd[4]
+		for _, id := range b.Words[first : first+cmd[1]] {
+			if uint64(id) >= uint64(len(scratch)) || scratch[id] != uint32(i)+1 {
+				return 0, 0, fmt.Errorf("pose %d prototype %d: unexpected or repeated ID %d", pose, d.Prototype, id)
+			}
+			scratch[id] = 0
+			visible++
+		}
+	}
+	if visible != want {
+		return 0, 0, fmt.Errorf("pose %d compacted %d of %d placements", pose, visible, want)
+	}
+	return visible, nonempty, nil
+}
+
+// Compare checks every membership bit against CPU ranges in index order.
+func (b CellBatch) Compare(pose int, ref Result) (int, error) {
+	visible, r := 0, 0
+	for i, mask := range b.Masks(pose) {
+		cell := b.Cells[i]
+		end := cell.First + cell.Count
+		var want uint32
+		for r < len(ref.Ranges) {
+			span := ref.Ranges[r]
+			if span.First >= end {
+				break
+			}
+			a, z := max(span.First, cell.First), min(span.First+span.Count, end)
+			if z > a {
+				want |= (uint32(1)<<(z-a) - 1) << (a - cell.First)
+			}
+			if span.First+span.Count > end {
+				break
+			}
+			r++
+		}
+		if mask != want {
+			return 0, fmt.Errorf("pose %d, placements [%d,%d): GPU mask %08x, CPU mask %08x", pose, cell.First, end, mask, want)
+		}
+		visible += bits.OnesCount32(mask)
+	}
+	return visible, nil
+}

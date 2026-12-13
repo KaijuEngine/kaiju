@@ -44,8 +44,20 @@ func NewSnapshotCamera(camera Camera) *SnapshotCamera {
 func (c *SnapshotCamera) Capture(camera Camera) {
 	csm := append(c.csmProjections[:0], camera.LightFrustumCSMProjections()...)
 	view := camera.View()
-	iView := view
-	iView.Inverse()
+	// Built-in cameras already maintain the inverse when the view changes.
+	// Custom cameras only expose View, so reuse our inverse while it matches.
+	iView := c.iView
+	switch src := camera.(type) {
+	case *StandardCamera:
+		iView = src.iView
+	case *TurntableCamera:
+		iView = src.iView
+	default:
+		if view != c.view || c.cascadeCount == 0 {
+			iView = view
+			iView.Inverse()
+		}
+	}
 	*c = SnapshotCamera{
 		view:             view,
 		iView:            iView,

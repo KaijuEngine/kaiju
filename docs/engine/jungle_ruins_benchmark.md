@@ -1,6 +1,6 @@
 # Jungle Ruins benchmark
 
-The fixture has three distinct workloads. The CPU benchmark counts conservative frustum survivors in the full Intel Jungle Ruins scene. Its terrain experiment cooks one tile with the existing virtual geometry builder. The Vulkan integration test renders the textured pyramid on its own. Keep those timings separate when comparing revisions.
+The fixture measures full-scene CPU and Vulkan visibility, terrain and foliage cooking, and separate Vulkan renders of the textured pyramid, a terrain tile and one instanced foliage prototype. Keep those workloads separate when comparing revisions.
 
 ## Initial measurements
 
@@ -44,17 +44,20 @@ $env:KAIJU_JUNGLE = "$HOME\Documents\KaijuBenchmarks\JungleRuins_1_0_1b"
 $env:CGO_ENABLED = "0"
 Set-Location src
 go test ./tools/jungle/... ./rendering ./rendering/virtual_geometry ./engine/cameras ./registry/shader_data_registry
-go run ./tools/jungle/cmd/junglebench -loops 3 -out "$env:KAIJU_JUNGLE\visibility.json"
+go run ./tools/jungle/cmd/junglebench -loops 3 -verify-all-ids -out "$env:KAIJU_JUNGLE\visibility.json"
+go run ./tools/jungle/cmd/junglegpu -out "$env:KAIJU_JUNGLE\visibility-gpu.json"
 go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
 Set-Location ..
 $env:KAIJU_VERIFY_GEOMETRY = "1"
+.\kaijuengine.com.exe -integrationtest=jungle-terrain
+.\kaijuengine.com.exe -integrationtest=jungle-foliage
 .\kaijuengine.com.exe -integrationtest=jungle-pyramid
 Copy-Item "$env:KAIJU_JUNGLE\pyramid.json" "$env:KAIJU_JUNGLE\pyramid-verified.json"
 $env:KAIJU_VERIFY_GEOMETRY = "0"
 .\kaijuengine.com.exe -integrationtest=jungle-pyramid
 ```
 
-The standalone tests use small generated data and do not require Blender or the archive. The CLI verifies binary hashes, sizes, texture presence, mesh references, material section totals, placement frequencies and the known frame-0 census. The archive SHA-256 identifies the source used to extract the data.
+The standalone tests use small generated data and do not require Blender or the archive. The CLI verifies binary hashes, sizes, texture presence, mesh references, material section totals, placement frequencies and the known frame-0 census. The archive SHA-256 identifies the source used to extract the data. New exports also record asset hashes, reference paths and credits. Older datasets remain readable with presence checks for these assets. Set `KAIJU_JUNGLE_OUTPUT` to an existing directory to keep integration images, profiles and reports separate from the dataset.
 
 ### CPU visibility
 
@@ -84,11 +87,73 @@ Two runs on the baseline machine with the dedicated render thread, `GOMAXPROCS=2
 | 1 | Orbit | 3.55 | 4.34 | 0.89 | 3 | 336 |
 | 2 | Orbit | 3.91 | 5.76 | 1.04 | 0 | 0 |
 
-The stationary screenshot matched the Phase 1 PNG byte for byte. A separate verification run checked 837 GPU command frames. All 303,580 triangles still came from 356 indirect pages. The split-normal simplification issue remains open. These runs measure one isolated asset and cannot establish a speedup over another engine.
+The stationary screenshot matched the Phase 1 PNG byte for byte. A separate verification run checked 837 GPU command frames. All 303,580 triangles still came from 356 indirect pages. The split-normal simplification issue was still open in Phase 2. These runs measure one isolated asset and cannot establish a speedup over another engine.
+
+### Phase 3 visibility and geometry
+
+`Static` measures a persistent index in `rendering/scene_visibility`. Each prototype has its own spatial tree. The CPU drops fully satisfied planes as it descends, emits ranges of placement IDs for contained subtrees and tests individual boxes at partially visible leaves. A view owns its output until its next query. Separate views can share the index. An unchanged camera still runs the entire query.
+
+The three-loop run checked the exact IDs, prototype membership and uniqueness at all 120 poses against a brute-force scan. Omit `-verify-all-ids` for four exact checks. Aggregate counts are checked on every sample in either mode. The opening pose produced 1,918,586 visible placements in 11,881 ranges and 44 prototype batches. These ranges index a persistent remap.
+
+| CPU query | Median ms | p95 ms | Go allocations in 360 queries |
+| --- | ---: | ---: | ---: |
+| Static batches, stationary | 1.006 | 1.544 | 0 |
+| Static batches, moving | 1.008 | 1.551 | 0 |
+
+Index and view creation took 2.49 seconds. Retained index storage was 273,443,384 bytes. Each view reserves 34,614,944 bytes for worst-case fragmented output. The benchmark also retains the older reference structures for comparison.
+
+The separate `junglegpu` check runs `scene_cells.comp` over 395,654 spatial leaves and 8,653,081 surface placements. Each invocation can reject or accept the whole leaf before testing individual boxes. The default run checked 1,038,369,720 membership decisions, 225,106,164 compacted IDs and 9,240 nonempty indexed indirect commands across 120 poses in 76 dispatches. The older six-dispatch mask test remains available with `-masks-only`. Both runs include offscreen device setup and readback, and neither rasterizes the forest.
+
+The `jungle-foliage` integration test uses all 90,675 authored transforms of `ShrubSorrel_07_Translucent`. It cooks the mesh with the foliage builder and draws it with the two-sided `pbr_masked` material using a 0.5 base-alpha cutoff. The source TIFF marks its fourth sample as unspecified, so the loader treats it as straight alpha only for an explicit Blender alpha link. The test compares two GPU indirect views against CPU direct rendering and checks for zero extra visibility dispatches after settling. The two views retained 1 and 383 placements respectively with zero interior errors. This material does not cast cutout shadows yet. The test excludes transmission and distant vegetation proxies.
+
+The foliage test selects the largest two-sided alpha-linked section by expanded triangle count. The static snapshot of `RiverForest_05_Animated_Translucent` has 803,190 placements. The cooker kept all 182,873 triangles in 201 root pages and 3,206 clusters. No shared source edges crossed cluster boundaries. The directed outline and total UV area matched the source. This validates geometric preservation only. Reducing the distant canopy will require a representation that preserves projected leaf coverage and a test of its alpha-tested shading.
+
+The version 2 cooker preserved 244,824 finest triangles on `T_E_37`. Its root cut fell from 276 pages to 82 pages and from 244,824 to 70,034 triangles. The hierarchy now spans six levels and 530 total pages. The material adapter follows active Principled BSDF socket links, including embedded grayscale maps. It treats tangent normals as raw data even for the pyramid normal map tagged sRGB. Terrain tests use local coordinates, the original 8K base color and normal JPEGs and a fixed directional light.
+
+Each Vulkan comparison captures the selected cut, then draws the original mesh with the same camera, PBR material and light. The check excludes a one-pixel silhouette band from the interior coverage test, requires at least 1,000 shared foreground pixels and rejects any interior coverage error or RGB RMSE above 8/255. The original and selected images are saved beside `terrain.json` and `pyramid.json`.
+
+| View at 1280 × 720 | Selected triangles | Indirect pages | Indirect batches | Shadow batches | Interior errors | RGB RMSE out of 255 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Terrain, near | 206,020 | 477 | 21 | 43 | 0 | 0.514 |
+| Terrain, far | 150,708 | 485 | 21 | 50 | 0 | 1.532 |
+| Pyramid, stationary | 297,542 | 371 | 26 | 70 | 0 | 0.291 |
+
+Pages include resident groups evaluated by the GPU, even when they emit no triangles. The far view follows the near view and can retain previously streamed pages. Shadow counts cover the cascades. These are geometry comparisons against the same renderer and do not establish lighting accuracy against Blender.
+
+The GPU verification run compared commands and feedback for 837 pyramid frames through the end of the orbit. The streamed device-local pool reached 8 MiB for the pyramid and 80 MiB for terrain. These figures exclude the pinned roots and scratch buffers. The independent two-section arch test exercised eviction with a 4 MiB pool and a 1 MiB upload budget.
+
+To test occlusion on this static scene, run the following separately. These options leave both camera motion and selection active. The benchmark requires stationary rejections and checks the last moving sample for stale history.
+
+```powershell
+$env:KAIJU_VERIFY_GEOMETRY = "1"
+$env:KAIJU_HIZ = "1"
+$env:KAIJU_HIZ_STATIC = "1"
+.\kaijuengine.com.exe -integrationtest=jungle-pyramid
+$env:KAIJU_HIZ_STATIC = "0"
+$env:KAIJU_HIZ = "0"
+$env:KAIJU_VERIFY_GEOMETRY = "0"
+```
+
+The stationary pyramid rejected eight groups and selected 290,597 triangles. No groups were rejected at the moving endpoint or in the separate terrain views. The image comparisons retained the same interior errors and RMSE as above. Leave temporal depth rejection off for changing occluders.
 
 ### Allocation regression checks
 
-Set `KAIJU_JUNGLE_REQUIRE_ZERO=1` to fail after writing the report if even one Go heap allocation occurred during idle. Counts include the scheduler, audio, UI and background work. They exclude native driver allocations. The process-wide idle check still fails even when individual warmed paths pass allocation tests. `KAIJU_JUNGLE_WARMUP` overrides the 120-frame default for startup diagnostics. A separate 5,000-frame warmup still left one 112-byte allocation during idle. Keep warmup, render thread mode, verification and scheduler settings identical across comparisons.
+After the phase review, two separate runs of the default pyramid benchmark measured zero Go allocations and zero bytes during both 360-frame intervals. In the second run the stationary wall median was 1.524 ms and the GPU median was 0.632 ms. The foliage test also completed a 360-frame stationary interval at zero allocations. These results cover the isolated workloads on the baseline hardware. Keep the process-wide check enabled for regressions, since occasional allocations occurred during development. GPU verification and profiling have separate costs. Set `KAIJU_JUNGLE_PROFILE=orbit` for a moving-camera profile and compare `pyramid-pre-orbit.pprof` with `pyramid-orbit.pprof`.
+
+#### Earlier phase 3 measurements
+
+The final build used the default scheduler, dedicated render thread and 120 warm-up frames. GPU verification was disabled for timing. Each row covers one process launch and 360 stationary frames. The three default runs passed the strict check. The static occlusion run and one earlier default run each recorded a single 48-byte allocation. No measured interval triggered a GC. Zero process-wide allocations remain an open target.
+
+| Pyramid run | Wall median ms | Wall p95 ms | GPU median ms | Total Go mallocs | Total Go bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Default 1 | 1.530 | 2.097 | 0.582 | 0 | 0 |
+| Default 2 | 1.534 | 2.159 | 0.629 | 0 | 0 |
+| Default 3 | 3.874 | 7.216 | 1.036 | 0 | 0 |
+| Static occlusion | 1.575 | 2.880 | 0.620 | 1 | 48 |
+
+The default orbit intervals recorded four, five and three allocations respectively. The spread in wall and GPU times makes a single best-run comparison unreliable. These runs do not compare equivalent workloads against another engine.
+
+Set `KAIJU_JUNGLE_REQUIRE_ZERO=1` to fail after writing the report if even one Go heap allocation occurred during idle. Counts include the scheduler, audio, UI and background work. They exclude native driver allocations. `KAIJU_JUNGLE_WARMUP` overrides the 120-frame default for startup diagnostics. Keep warmup, render thread mode, verification and scheduler settings identical across comparisons.
 
 Run heap profiling separately. It enables full allocation sampling after loading the meshes, forces collections around profile writes and exits after the stationary interval. The profile writer itself allocates. Use the ordinary run for timing and exact counts.
 

@@ -86,6 +86,7 @@ func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, 
 		return nil
 	}
 	defer tracing.NewRegion("Vulkan.resizeUniformBuffer.DoResize").End()
+	clear(state.frameData.uploaded[:])
 	for i := range maxFramesInFlight {
 		if state.instanceBuffer.memories[i].IsValid() {
 			g.UnmapMemory(state.instanceBuffer.memories[i])

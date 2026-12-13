@@ -33,10 +33,10 @@ type Manager struct {
 	pools                      pooling.PoolGroup[UI]
 	hovered                    [][]*UI
 	itrRoots                   []*UI
-	itrChildren                []*UI
 	itrAll                     []*UI
 	updateJobs                 []func(int)
 	cleanJobs                  []func(int)
+	cleanCount                 int
 	jobWait                    sync.WaitGroup
 	jobDelta                   float64
 	paintJob                   func()
@@ -75,6 +75,10 @@ func (man *Manager) SetRootBackgroundColor(c matrix.Color) {
 	})
 }
 
+// Amortize the worker queue and wakeup over several elements. Small
+// overlays need only one batch and can stay on the calling thread.
+const uiBatchSize = 16
+
 func (man *Manager) update(deltaTime float64) {
 	defer tracing.NewRegion("ui.Manager.update").End()
 	if man.windowMinimized || (man.skipUpdate > 0 && !man.windowResized) {
@@ -82,7 +86,6 @@ func (man *Manager) update(deltaTime float64) {
 	}
 	man.tickStyleTimelines(deltaTime)
 	man.itrRoots = klib.WipeSlice(man.itrRoots)
-	man.itrChildren = klib.WipeSlice(man.itrChildren)
 	man.itrAll = klib.WipeSlice(man.itrAll)
 	man.pools.Each(func(elm *UI) {
 		if elm.entity.IsDestroyed() {
@@ -91,25 +94,26 @@ func (man *Manager) update(deltaTime float64) {
 		if elm.entity.IsRoot() {
 			man.itrRoots = append(man.itrRoots, elm)
 		} else {
-			man.itrChildren = append(man.itrChildren, elm)
+			man.itrAll = append(man.itrAll, elm)
 		}
 	})
-	// First we update all the root UI elements, this will stabilize the tree
-	threads := man.Host.UIThreads()
-	// Each job owns an index, not a UI pointer. The batch finishes before
-	// the next update changes the iteration slices or delta.
-	for len(man.cleanJobs) < len(man.itrRoots) {
+	man.itrAll = append(man.itrAll, man.itrRoots...)
+	batches := (len(man.itrAll) + uiBatchSize - 1) / uiBatchSize
+	// Stabilize the tree first. Cleaning a root visits its descendants,
+	// so use total element count to size this phase but never split a tree.
+	man.cleanCount = min(batches, len(man.itrRoots))
+	for len(man.cleanJobs) < man.cleanCount {
 		i := len(man.cleanJobs)
 		man.cleanJobs = append(man.cleanJobs, func(int) {
-			man.itrRoots[i].cleanIfNeeded()
+			n := len(man.itrRoots)
+			for _, root := range man.itrRoots[i*n/man.cleanCount : (i+1)*n/man.cleanCount] {
+				root.cleanIfNeeded()
+			}
 			man.jobWait.Done()
 		})
 	}
-	man.runJobs(man.cleanJobs[:len(man.itrRoots)])
-	// Then we go through and update all the remaining UI elements
-	man.itrAll = append(man.itrAll, man.itrChildren...)
-	man.itrAll = append(man.itrAll, man.itrRoots...)
-	tCount := threads.ThreadCount()
+	man.runJobs(man.cleanJobs[:man.cleanCount])
+	tCount := max(1, man.Host.UIThreads().ThreadCount())
 	if len(man.hovered) != tCount {
 		man.hovered = make([][]*UI, tCount)
 	} else {
@@ -118,18 +122,22 @@ func (man *Manager) update(deltaTime float64) {
 		}
 	}
 	man.jobDelta = deltaTime
-	for len(man.updateJobs) < len(man.itrAll) {
-		i := len(man.updateJobs)
+	// Cached workers capture offsets only. The batch finishes before the
+	// next update changes the iteration slices or delta.
+	for len(man.updateJobs) < batches {
+		start := len(man.updateJobs) * uiBatchSize
 		man.updateJobs = append(man.updateJobs, func(threadId int) {
-			e := man.itrAll[i]
-			e.updateFromManager(man.jobDelta)
-			if e.IsActive() && e.flags.hovering() && !e.IsType(ElementTypeLabel) && e.ToPanel().Background() != nil {
-				man.hovered[threadId] = append(man.hovered[threadId], e)
+			end := min(start+uiBatchSize, len(man.itrAll))
+			for _, e := range man.itrAll[start:end] {
+				e.updateFromManager(man.jobDelta)
+				if e.IsActive() && e.flags.hovering() && !e.IsType(ElementTypeLabel) && e.ToPanel().Background() != nil {
+					man.hovered[threadId] = append(man.hovered[threadId], e)
+				}
 			}
 			man.jobWait.Done()
 		})
 	}
-	man.runJobs(man.updateJobs[:len(man.itrAll)])
+	man.runJobs(man.updateJobs[:batches])
 	// Rooted previews can attach elements from another manager. Finish layout
 	// and input for every manager before capturing the shared paint tree.
 	if man.Host.HasRenderer() {
@@ -307,8 +315,11 @@ func (man *Manager) Remove(ui *UI) {
 	}
 	id := ui.id
 	pid := ui.poolId
-	man.pools.Remove(pid, id)
 	ui.layout.Stylizer = nil
+	if ui.elmData != nil {
+		*ui.pendingCache() = pendingStyleCache{}
+	}
+	man.pools.Remove(pid, id)
 }
 
 func (man *Manager) Reserve(additionalElements int) {

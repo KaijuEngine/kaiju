@@ -1,0 +1,124 @@
+package rendering
+
+import (
+	"testing"
+
+	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/matrix"
+)
+
+// Form the reference hierarchy directly from original pixels, independently
+// of the shader's iterative reduction and offsets.
+func referenceDepth(width, height int, pixels []float32) []depthInterval {
+	var result []depthInterval
+	for span := 2; ; span *= 2 {
+		for y := 0; y < height; y += span {
+			for x := 0; x < width; x += span {
+				d := depthInterval{1, 0}
+				for j := y; j < min(y+span, height); j++ {
+					for i := x; i < min(x+span, width); i++ {
+						z := pixels[j*width+i]
+						d.near, d.far = min(d.near, z), max(d.far, z)
+					}
+				}
+				result = append(result, d)
+			}
+		}
+		if span >= max(width, height) {
+			return result
+		}
+	}
+}
+
+func TestDepthPyramidOcclusion(t *testing.T) {
+	clip := matrix.Mat4Identity()
+	for _, size := range [][2]int{{1, 1}, {1, 13}, {7, 5}, {8, 8}, {19, 11}} {
+		w, h := size[0], size[1]
+		pixels := make([]float32, w*h)
+		for i := range pixels {
+			pixels[i] = .25
+		}
+		limits := referenceDepth(w, h, pixels)
+		if len(limits) != depthPyramidElements(w, h) {
+			t.Fatalf("incorrect storage for %dx%d", w, h)
+		}
+		if !depthOccluded(limits, w, h, matrix.Vec3{0, 0, .7}, .1, clip) {
+			t.Fatalf("fully covered bounds survived at %dx%d", w, h)
+		}
+		for _, c := range []matrix.Vec3{{0, 0, .35001}, {0, 0, .09}, {0, 0, .94}, {.95, 0, .5}, {matrix.Inf(1), 0, .5}} {
+			if depthOccluded(limits, w, h, c, .1, clip) {
+				t.Fatalf("unsafe rejection of %v", c)
+			}
+		}
+		// Even one clear pixel at a projected corner must prevent rejection.
+		for i := range pixels {
+			pixels[i] = 1
+			c := matrix.Vec3{(matrix.Float(i%w)+.5)*2/matrix.Float(w) - 1, (matrix.Float(i/w)+.5)*2/matrix.Float(h) - 1, .7}
+			if depthOccluded(referenceDepth(w, h, pixels), w, h, c, 0, clip) {
+				t.Fatalf("dropped clear edge at %dx%d, pixel %d", w, h, i)
+			}
+			pixels[i] = .25
+		}
+	}
+}
+
+func TestDepthPyramidHistory(t *testing.T) {
+	g := &GPUDevice{}
+	g.LogicalDevice.SwapChain.Extent = matrix.Vec2i{640, 360}
+	cam := cameras.NewStandardCamera(640, 360, 640, 360, matrix.Vec3Backward())
+	snapshot := &cameras.SnapshotCamera{}
+	snapshot.Capture(cam)
+	v := newRenderViewFrame(newRenderView(RenderViewOptions{Camera: snapshot}, 0))
+	p := &g.geometry.depthPyramid
+	f := &p.frames[0]
+	f.key, _ = depthViewKey(v, 640, 360)
+	f.block = &geometryBlock{}
+	f.recorded = true
+	p.static = true
+	p.beginFrame(g)
+	if g.depthHistory(v) != nil {
+		t.Fatal("unsubmitted history reused")
+	}
+	f.recorded = true
+	p.submitted(g)
+	if g.depthHistory(v) != nil {
+		t.Fatal("history reused before fence")
+	}
+	p.beginFrame(g)
+	if g.depthHistory(v) != f {
+		t.Fatal("valid stationary history missing")
+	}
+	v.View.SetGeometryView(GeometryOriginal)
+	if g.depthHistory(v) != nil || g.depthBinding() != f {
+		t.Fatal("original topology must not use shaded depth")
+	}
+	v.View.SetGeometryView(GeometryShaded)
+	v.View.SetGeometryFrozen(true)
+	if g.depthHistory(v) != nil {
+		t.Fatal("frozen geometry reused history")
+	}
+	v.View.SetGeometryFrozen(false)
+	if n := testing.AllocsPerRun(100, func() { g.depthHistory(v) }); n != 0 {
+		t.Fatalf("history lookup allocated %g times", n)
+	}
+	p.static = false
+	if g.depthHistory(v) != nil {
+		t.Fatal("accepted dynamic scene history")
+	}
+	p.static = true
+	g.LogicalDevice.SwapChain.Extent[0]++
+	if g.depthHistory(v) != nil {
+		t.Fatal("accepted stale dimensions")
+	}
+	g.LogicalDevice.SwapChain.Extent[0]--
+	cam.SetPosition(matrix.Vec3{0, 3, 4})
+	snapshot.Capture(cam)
+	if g.depthHistory(v) != nil {
+		t.Fatal("accepted moved camera")
+	}
+	p.frames[1].submitted = true
+	p.invalidate()
+	if g.depthBinding() != nil || p.frames[1].submitted {
+		t.Fatal("occluder changes must also invalidate pending slots")
+	}
+}

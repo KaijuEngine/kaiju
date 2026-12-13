@@ -19,13 +19,16 @@ type result struct {
 	Idle, Dolly                       jungle.Measurement
 	TreeBuildMS                       float64
 	TreeIdle, TreeDolly               jungle.Measurement
+	Static                            jungle.StaticReport
 	Terrain                           jungle.TerrainReport
+	Foliage                           jungle.FoliageReport
 	First, Peak                       jungle.Visibility
 }
 
 func main() {
 	root := flag.String("scene", os.Getenv("KAIJU_JUNGLE"), "extracted dataset directory")
 	loops := flag.Int("loops", 1, "repetitions of the 120-pose path")
+	verifyAll := flag.Bool("verify-all-ids", false, "compare every pose's batched placement IDs to a brute-force scan (default every 30th pose)")
 	output := flag.String("out", "", "optional JSON report file")
 	flag.Parse()
 	if *root == "" || *loops < 1 {
@@ -92,7 +95,15 @@ func main() {
 		runtime.ReadMemStats(&after)
 		*target = jungle.Summarize(samples, before, after)
 	}
+	report.Static, err = idx.BenchmarkStatic(s, expected, *loops, *verifyAll)
+	if err != nil {
+		log.Fatal(err)
+	}
 	report.Terrain, err = s.TerrainCuts()
+	if err != nil {
+		log.Fatal(err)
+	}
+	report.Foliage, err = s.FoliageCuts()
 	if err != nil {
 		log.Fatal(err)
 	}

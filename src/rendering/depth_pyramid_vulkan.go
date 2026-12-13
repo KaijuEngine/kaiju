@@ -1,0 +1,275 @@
+package rendering
+
+import (
+	"os"
+	"unsafe"
+
+	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gpu_enums"
+	"kaijuengine.com/rendering/gpu_types"
+	vk "kaijuengine.com/rendering/vulkan"
+	vc "kaijuengine.com/rendering/vulkan_const"
+)
+
+// The depth attachment belongs to the render pass. Add sampled usage only
+// on supported devices and keep the original layout for all later passes.
+func configureDepthPyramid(g *GPUDevice, a *RenderPassAttachmentDescriptionCompiled) bool {
+	if os.Getenv("KAIJU_HIZ") != "1" || g == nil || !a.IsDepthFormat() ||
+		a.Samples != gpu_types.SampleCount1Bit || a.StoreOp != gpu_types.AttachmentStoreOpStore ||
+		a.FinalLayout != gpu_types.ImageLayoutDepthStencilAttachmentOptimal ||
+		a.Image.LayerCount != 1 || a.Image.MipLevels != 1 || a.Image.Tiling != gpu_types.ImageTilingOptimal ||
+		a.Image.Aspect != gpu_types.ImageAspectDepthBit || !g.PhysicalDevice.FindGraphicsFamiliy().IsCompute {
+		return false
+	}
+	if g.PhysicalDevice.FormatProperties(a.Format).OptimalTilingFeatures&gpu_types.FormatFeatureSampledImageBit == 0 {
+		return false
+	}
+	a.Image.Usage |= gpu_types.ImageUsageSampledBit
+	a.Image.Filter = gpu_types.FilterNearest
+	return true
+}
+
+type gpuDepthPyramid struct {
+	static, verify, tried bool
+	shader                *Shader
+	pool                  gpu_types.DescriptorPool
+	sets                  [maxFramesInFlight]gpu_types.DescriptorSet
+	frames                [maxFramesInFlight]depthFrame
+}
+
+type depthKey struct {
+	view               *RenderView
+	mask               RenderLayerMask
+	width, height      int
+	camera, projection matrix.Mat4
+}
+
+func depthViewKey(v RenderViewFrame, width, height int) (depthKey, bool) {
+	if v.Target() != nil || v.Name() != DefaultRenderViewName || !v.IsEnabled() ||
+		v.ViewMode() != RenderViewModeNormal || width < 1 || height < 1 ||
+		v.View == nil || v.View.GeometryView() != GeometryShaded || v.View.GeometryFrozen() {
+		return depthKey{}, false
+	}
+	cam, ok := v.Camera().(*cameras.SnapshotCamera)
+	if !ok || cam == nil {
+		return depthKey{}, false
+	}
+	return depthKey{v.View, v.LayerMask(), width, height, cam.View(), cam.Projection()}, true
+}
+
+type depthFrame struct {
+	key                        depthKey
+	block                      *geometryBlock
+	bytes                      int
+	recorded, submitted, ready bool
+	set                        vk.DescriptorSet
+	images                     [1]vk.DescriptorImageInfo
+	buffers                    [1]vk.DescriptorBufferInfo
+	writes                     [2]vk.WriteDescriptorSet
+	imageBarrier               vk.ImageMemoryBarrier
+	barrier                    vk.MemoryBarrier
+	push                       [4]uint32
+}
+
+func (p *gpuDepthPyramid) submitted(g *GPUDevice) {
+	f := &p.frames[g.Painter.currentFrame]
+	f.submitted = f.recorded
+}
+
+// The owning frame fence has signaled. Never consume another slot's
+// results, or history from a recorded command that wasn't submitted.
+func (p *gpuDepthPyramid) beginFrame(g *GPUDevice) {
+	f := &p.frames[g.Painter.currentFrame]
+	f.ready = f.submitted
+	f.submitted, f.recorded = false, false
+}
+
+// Even an unmoving scene can change silhouettes after a page replacement.
+// Retire all histories, including pending slots, without waiting on a fence.
+func (p *gpuDepthPyramid) invalidate() {
+	for i := range p.frames {
+		f := &p.frames[i]
+		f.ready, f.submitted = false, false
+	}
+}
+
+// A target view or shadow can record a dispatch before the main camera.
+// Bind its slot's depth buffer up front, but only enable tests when the
+// complete view key matches. A resized target can replace the allocation.
+func (g *GPUDevice) depthBinding() *depthFrame {
+	p := &g.geometry.depthPyramid
+	f := &p.frames[g.Painter.currentFrame]
+	if !p.static || !f.ready || f.recorded || f.block == nil {
+		return nil
+	}
+	ext := g.LogicalDevice.SwapChain.Extent
+	if f.key.width == int(ext.Width()) && f.key.height == int(ext.Height()) {
+		return f
+	}
+	return nil
+}
+
+func (g *GPUDevice) depthHistory(v RenderViewFrame) *depthFrame {
+	if f := g.depthBinding(); f != nil {
+		if key, ok := depthViewKey(v, f.key.width, f.key.height); ok && f.key == key {
+			return f
+		}
+	}
+	return nil
+}
+
+// Used by the optional CPU vs GPU verification path only. Normal runs keep
+// the pyramid entirely on the GPU.
+func (f *depthFrame) occluded(center matrix.Vec3, radius matrix.Float) bool {
+	if f == nil || f.block == nil || f.bytes == 0 || len(f.block.mapped) < f.bytes {
+		return false
+	}
+	limits := unsafe.Slice((*depthInterval)(unsafe.Pointer(&f.block.mapped[0])), f.bytes/8)
+	k := &f.key
+	return depthOccluded(limits, k.width, k.height, center, radius, matrix.Mat4Multiply(k.camera, k.projection))
+}
+
+func (p *gpuDepthPyramid) init(g *GPUDevice) {
+	p.tried = true
+	p.static = os.Getenv("KAIJU_HIZ_STATIC") == "1"
+	p.verify = os.Getenv("KAIJU_VERIFY_GEOMETRY") == "1"
+	const path = "depth_pyramid.comp.spv"
+	if g.Painter.caches == nil || !g.Painter.caches.AssetDatabase().Exists(path) {
+		return
+	}
+	shader := NewShader(ShaderDataCompiled{Name: "Depth pyramid", Compute: path, LayoutGroups: []ShaderLayoutGroup{
+		{Type: "Compute", Layouts: []ShaderLayout{
+			{Binding: 0, Count: 1, Type: "sampler2D"},
+			{Binding: 1, Count: 1, Type: "StorageBuffer", Source: "buffer"},
+		}},
+	}})
+	shader.pipelineInfo = &ShaderPipelineDataCompiled{PushConstant: ShaderPipelinePushConstantCompiled{Size: 16, StageFlags: gpu_enums.ShaderStageComputeBit}}
+	if g.CreateShader(shader, g.Painter.caches.AssetDatabase()) != nil {
+		g.destroyShaderHandleImpl(shader.RenderId)
+		return
+	}
+	sets, pool, err := g.createDescriptorSet(shader.RenderId.descriptorSetLayout, 0)
+	if err != nil {
+		g.destroyShaderHandleImpl(shader.RenderId)
+		return
+	}
+	p.shader, p.sets, p.pool = shader, sets, pool
+}
+
+func (p *gpuDepthPyramid) destroy(g *GPUDevice) {
+	if p.shader != nil {
+		gpuBufferTrashReleaser{device: g}.FreeDescriptorSets(p.pool, validDescriptorSets(p.sets))
+		g.destroyShaderHandleImpl(p.shader.RenderId)
+	}
+	for i := range p.frames {
+		if b := p.frames[i].block; b != nil {
+			b.destroy(g)
+		}
+	}
+	*p = gpuDepthPyramid{}
+}
+
+func (p *gpuDepthPyramid) record(g *GPUDevice, cmd vk.CommandBuffer, pass *RenderPass, view RenderViewFrame) {
+	if !pass.construction.depthPyramid {
+		return
+	}
+	idx := g.Painter.currentFrame
+	f := &p.frames[idx]
+	if f.recorded {
+		return
+	}
+	tex, ok := pass.findTextureByName("opaque.depth")
+	if !ok || !tex.TextureId.IsValid() || !tex.Sampler.IsValid() || !tex.View.IsValid() {
+		return
+	}
+	// A history descriptor may have been recorded earlier in this command
+	// buffer. Its dimensions already match the swapchain, so only permit
+	// replacement when the earlier lookup necessarily failed.
+	ext := g.LogicalDevice.SwapChain.Extent
+	key, ok := depthViewKey(view, tex.Width, tex.Height)
+	if !ok || tex.Width != int(ext.Width()) || tex.Height != int(ext.Height()) {
+		return
+	}
+	if !p.tried {
+		p.init(g)
+	}
+	if p.shader == nil || !p.sets[idx].IsValid() {
+		return
+	}
+	limits := &g.PhysicalDevice.Properties.Limits
+	size := depthPyramidElements(key.width, key.height) * 8
+	if size <= 0 || uint64(size) > uint64(limits.MaxStorageBufferRange) ||
+		uint32((key.width+15)/16) > limits.MaxComputeWorkGroupCount[0] ||
+		uint32((key.height+15)/16) > limits.MaxComputeWorkGroupCount[1] {
+		return
+	}
+	if f.block == nil || f.bytes != size {
+		if f.block != nil {
+			f.block.destroy(g)
+		}
+		flags := gpu_types.MemoryPropertyDeviceLocalBit
+		if p.verify {
+			flags = gpu_types.MemoryPropertyHostVisibleBit | gpu_types.MemoryPropertyHostCoherentBit
+		}
+		f.block = allocateGeometryBlock(g, size, gpu_types.BufferUsageStorageBufferBit, flags)
+		if f.block == nil {
+			return
+		}
+		f.bytes = size
+	}
+	f.key, f.recorded = key, true
+	f.set = vk.DescriptorSet(p.sets[idx].Handle)
+	f.images[0] = imageInfoVk(vk.ImageView(tex.View.Handle), vk.Sampler(tex.Sampler.Handle))
+	f.buffers[0] = bufferInfo(vk.Buffer(f.block.buffer.Handle), vk.DeviceSize(size))
+	f.writes[0] = prepareSetWriteImage(f.set, f.images[:], 0, false)
+	f.writes[1] = prepareSetWriteBuffer(f.set, f.buffers[:], 1, vc.DescriptorTypeStorageBuffer)
+	vk.UpdateDescriptorSets(vk.Device(g.LogicalDevice.Handle), 2, &f.writes[0], 0, nil)
+	f.reduce(cmd, &tex.TextureId, &p.shader.RenderId, p.verify)
+}
+
+func (f *depthFrame) reduce(cmd vk.CommandBuffer, tex *TextureId, shader *ShaderId, verify bool) {
+	const tests = vk.PipelineStageFlags(vc.PipelineStageEarlyFragmentTestsBit | vc.PipelineStageLateFragmentTestsBit)
+	const compute = vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit)
+	const depthAccess = vk.AccessFlags(vc.AccessDepthStencilAttachmentReadBit | vc.AccessDepthStencilAttachmentWriteBit)
+	aspects := vk.ImageAspectFlags(vc.ImageAspectDepthBit)
+	if formatHasStencil(tex.Format) {
+		aspects |= vk.ImageAspectFlags(vc.ImageAspectStencilBit)
+	}
+	ib := &f.imageBarrier
+	*ib = vk.ImageMemoryBarrier{
+		SType: vc.StructureTypeImageMemoryBarrier, Image: vk.Image(tex.Image.Handle),
+		SrcQueueFamilyIndex: vc.QueueFamilyIgnored, DstQueueFamilyIndex: vc.QueueFamilyIgnored,
+		SubresourceRange: vk.ImageSubresourceRange{AspectMask: aspects, LevelCount: 1, LayerCount: 1},
+		OldLayout:        vc.ImageLayoutDepthStencilAttachmentOptimal, NewLayout: vc.ImageLayoutShaderReadOnlyOptimal,
+		SrcAccessMask: depthAccess, DstAccessMask: vk.AccessFlags(vc.AccessShaderReadBit),
+	}
+	// Wait for both raster depth writes and any compute reads of this
+	// frame slot's previous pyramid before reusing its storage.
+	vk.CmdPipelineBarrier(cmd, tests|compute, compute, 0, 0, nil, 0, nil, 1, ib)
+	layout := vk.PipelineLayout(shader.pipelineLayout.Handle)
+	vk.CmdBindPipeline(cmd, vc.PipelineBindPointCompute, vk.Pipeline(shader.computePipeline.Handle))
+	vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointCompute, layout, 0, 1, &f.set, 0, nil)
+	f.barrier = vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vc.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessShaderReadBit)}
+	w, h := uint32(tex.Width), uint32(tex.Height)
+	var src, dst uint32
+	for {
+		f.push = [4]uint32{w, h, src, dst}
+		vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vc.ShaderStageComputeBit), 0, 16, unsafe.Pointer(&f.push))
+		w, h = (w+1)/2, (h+1)/2
+		vk.CmdDispatch(cmd, (w+7)/8, (h+7)/8, 1)
+		if w == 1 && h == 1 {
+			break
+		}
+		vk.CmdPipelineBarrier(cmd, compute, compute, 0, 1, &f.barrier, 0, nil, 0, nil)
+		src, dst = dst, dst+w*h
+	}
+	ib.OldLayout, ib.NewLayout = ib.NewLayout, ib.OldLayout
+	ib.SrcAccessMask, ib.DstAccessMask = ib.DstAccessMask, ib.SrcAccessMask
+	dest := compute | tests
+	if verify {
+		dest |= vk.PipelineStageFlags(vc.PipelineStageHostBit)
+		f.barrier.DstAccessMask |= vk.AccessFlags(vc.AccessHostReadBit)
+	}
+	vk.CmdPipelineBarrier(cmd, compute, dest, 0, 1, &f.barrier, 0, nil, 1, ib)
+}
