@@ -57,30 +57,55 @@ func (h *History) BeginTransaction() {
 // CommitTransaction finalizes the current transaction, adding all queued
 // mementos to the history as a single atomic operation.
 func (h *History) CommitTransaction() {
+	if h.transaction == nil {
+		return
+	}
 	h.transactionDepth--
 	if h.transactionDepth == 0 {
 		if h.transaction != nil {
 			t := h.transaction
 			h.transaction = nil
-			h.Add(t)
+			if len(t.stack) > 0 {
+				h.Add(t)
+			}
 		}
 	}
 }
 
 // CancelTransaction aborts the current transaction, discarding any queued
 // mementos.
-func (h *History) CancelTransaction() { h.transaction = nil }
+func (h *History) CancelTransaction() {
+	h.transaction = nil
+	h.transactionDepth = 0
+}
+
+// RollbackTransaction reverses all nested changes before releasing their resources.
+func (h *History) RollbackTransaction() {
+	t := h.transaction
+	if t == nil {
+		return
+	}
+	h.CancelTransaction()
+	h.LockAdditions()
+	defer h.UnlockAdditions()
+	t.Undo()
+	t.Delete()
+}
 
 // Add inserts a new memento into the history. If a transaction is active, the
 // memento is queued instead of being added immediately.
 func (h *History) Add(m Memento) {
 	defer tracing.NewRegion("History.Add").End()
+	if h.AreAdditionsLocked() {
+		return
+	}
 	if h.IsInTransaction() {
 		h.transaction.stack = append(h.transaction.stack, m)
 		return
 	}
-	if h.AreAdditionsLocked() {
-		return
+
+	if h.savedPosition > h.position {
+		h.savedPosition = -1
 	}
 	for i := len(h.undoStack) - 1; i >= h.position; i-- {
 		h.undoStack[i].Delete()
@@ -90,6 +115,9 @@ func (h *History) Add(m Memento) {
 	h.position++
 	if h.position > h.limit {
 		h.position = h.limit
+		if h.savedPosition >= 0 {
+			h.savedPosition--
+		}
 		h.undoStack[0].Exit()
 		h.undoStack = h.undoStack[1:]
 	}
@@ -109,18 +137,22 @@ func (h *History) Last() (Memento, bool) {
 // strokes) into a single undo step.
 func (h *History) AddOrReplaceLast(m Memento) {
 	defer tracing.NewRegion("History.AddOrReplaceLast").End()
+	if h.AreAdditionsLocked() {
+		return
+	}
 	if h.IsInTransaction() {
 		h.transaction.stack = append(h.transaction.stack, m)
 		return
 	}
-	if h.AreAdditionsLocked() {
-		return
-	}
+
 	if h.position > 0 {
 		lastIdx := h.position - 1
 		last := h.undoStack[lastIdx]
 		if reflect.TypeOf(last) == reflect.TypeOf(m) {
 			last.Delete()
+			if h.savedPosition == h.position {
+				h.savedPosition = -1
+			}
 			h.undoStack[lastIdx] = m
 			return
 		}
@@ -164,6 +196,7 @@ func (h *History) Clear() {
 	}
 	h.undoStack = klib.RemakeSlice(h.undoStack)
 	h.position = 0
+	h.savedPosition = 0
 }
 
 // SetSavePosition records the current position as the saved state.

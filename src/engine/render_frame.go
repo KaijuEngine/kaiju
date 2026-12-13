@@ -17,6 +17,7 @@ import (
 )
 
 type RenderFrame struct {
+	ID            FrameId
 	Window        rendering.RenderingContainer
 	PrimaryCamera cameras.Camera
 	UICamera      cameras.Camera
@@ -59,6 +60,7 @@ func (host *Host) captureRenderFrame() RenderFrame {
 	primaryCamera := cameras.NewSnapshotCamera(host.Cameras.Primary.Camera)
 	uiCamera := cameras.NewSnapshotCamera(host.Cameras.UI.Camera)
 	frame := RenderFrame{
+		ID: host.Frame(),
 		Window: renderWindowSnapshot{
 			window: host.Window,
 			width:  width,
@@ -177,11 +179,9 @@ func (host *Host) runBeforeRenderCallbacks() {
 
 func (host *Host) runAfterRenderCallbacks(device *rendering.GPUDevice, frame RenderFrame) {
 	defer tracing.NewRegion("Host.RunAfterRenderCallbacks").End()
-	if len(host.postRenderRunner) == 0 {
-		return
-	}
 	host.runnerMutex.Lock()
-	callbacks := append([]afterRenderRun{}, host.postRenderRunner...)
+	callbacks := append([]afterRenderRun(nil), host.postRenderRunner...)
+	clear(host.postRenderRunner)
 	host.postRenderRunner = host.postRenderRunner[:0]
 	host.runnerMutex.Unlock()
 	for i := range callbacks {

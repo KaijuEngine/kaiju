@@ -127,8 +127,10 @@ func (Mesh) Import(src string, _ *project_file_system.FileSystem) (ProcessedImpo
 			if strings.HasPrefix(v, "embedded_") {
 				continue
 			}
+			// Relative texture paths belong to the model, regardless of
+			// which directory launched the editor or command-line tools.
 			tp := v
-			if _, err := os.Stat(tp); err != nil {
+			if !filepath.IsAbs(tp) {
 				tp = filepath.Join(filepath.Dir(src), v)
 			}
 			if _, err := os.Stat(tp); err != nil {

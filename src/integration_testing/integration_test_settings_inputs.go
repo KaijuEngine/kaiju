@@ -44,8 +44,8 @@ func testSettingsInputs(host *engine.Host) {
 	ed.settings.ShowFirstTimePopups = true
 	ed.settings.ShowGrid = true
 	ed.settings.UseBatteryRefreshRate = true
-	ed.settings.WebAPI.Port = 1337
-	ed.settings.WebAPI.APIKey = "sample-test-key"
+	ed.settings.MCP.Port = 1337
+	ed.settings.MCP.APIKey = "sample-test-key"
 	for _, id := range []string{"stage", "terrain", "content", "settings"} {
 		ed.settings.Workspaces = append(ed.settings.Workspaces, editor_settings.WorkspaceConfig{ID: id, Enabled: true})
 	}
@@ -187,7 +187,7 @@ func testSettingsInputs(host *engine.Host) {
 		if element("settingsScroll").UIPanel.ScrollY() <= 0 {
 			panic("subsection link did not scroll")
 		}
-		if strings.Contains(element("WebAPI.APIKey").UI.ToInput().Label().Text(), ed.settings.WebAPI.APIKey) {
+		if strings.Contains(element("MCP.APIKey").UI.ToInput().Label().Text(), ed.settings.MCP.APIKey) {
 			panic("API key was visible by default")
 		}
 		modifier := hid.KeyboardKeyLeftCtrl

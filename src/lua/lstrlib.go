@@ -9,6 +9,7 @@
 package lua
 
 import (
+	"bytes"
 	"fmt"
 	"math"
 	"strconv"
@@ -128,6 +129,7 @@ func str_rep(L *State) int {
 		var b LuaL_Buffer
 		p := LuaL_BuffInitSize(L, &b, totalLen)
 		for n > 1 {
+			pollLibrary(L)
 			memcpy(p, s, int(len))
 			p = (*byte)(unsafe.Add(unsafe.Pointer(p), int(len)))
 			if lsep > 0 {
@@ -282,13 +284,13 @@ const (
 
 // MatchState is the pattern matching state.
 type MatchState struct {
-	SrcInit   *byte
-	SrcEnd    *byte
-	PEnd      *byte
-	L         *State
+	SrcInit    *byte
+	SrcEnd     *byte
+	PEnd       *byte
+	L          *State
 	Matchdepth int
-	Level     int
-	Capture   [LUA_MAXCAPTURES]Capture
+	Level      int
+	Capture    [LUA_MAXCAPTURES]Capture
 }
 
 // Capture is a single capture (init + len).
@@ -413,7 +415,9 @@ func isUpper(c byte) bool  { return c >= 'A' && c <= 'Z' }
 func isPunct(c byte) bool {
 	return (c >= '!' && c <= '/') || (c >= ':' && c <= '@') || (c >= '[' && c <= '`') || (c >= '{' && c <= '~')
 }
-func isSpace(c byte) bool  { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v' }
+func isSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'
+}
 
 // matchbracketclass tests a character against a bracket class.
 func matchbracketclass(c int, p *byte, ec *byte) int {
@@ -455,6 +459,7 @@ func byteDiff2(p *byte, off int) int {
 
 // singlematch tests a single character match.
 func singlematch(ms *MatchState, s, p, ep *byte) int {
+	pollLibrary(ms.L)
 	if uintptr(unsafe.Pointer(s)) >= uintptr(unsafe.Pointer(ms.SrcEnd)) {
 		return 0
 	}
@@ -483,6 +488,7 @@ func matchbalance(ms *MatchState, s, p *byte) *byte {
 	e := byteAt(p, 1)
 	cont := 1
 	for {
+		pollLibrary(ms.L)
 		s = (*byte)(unsafe.Add(unsafe.Pointer(s), 1))
 		if uintptr(unsafe.Pointer(s)) >= uintptr(unsafe.Pointer(ms.SrcEnd)) {
 			break
@@ -578,6 +584,7 @@ func match(ms *MatchState, s, p *byte) *byte {
 	}
 	ms.Matchdepth--
 	for {
+		pollLibrary(ms.L)
 		if uintptr(unsafe.Pointer(p)) == uintptr(unsafe.Pointer(ms.PEnd)) {
 			break
 		}
@@ -613,9 +620,9 @@ func match(ms *MatchState, s, p *byte) *byte {
 				}
 			case 'f':
 				p = (*byte)(unsafe.Add(unsafe.Pointer(p), 2))
-			if byteAt(p, 0) != '[' {
-				LuaL_Error(ms.L, bytePtrFromString("missing '[' after '%%f' in pattern"))
-			}
+				if byteAt(p, 0) != '[' {
+					LuaL_Error(ms.L, bytePtrFromString("missing '[' after '%%f' in pattern"))
+				}
 				ep := classend(ms, p)
 				var previous byte
 				if uintptr(unsafe.Pointer(s)) == uintptr(unsafe.Pointer(ms.SrcInit)) {
@@ -689,25 +696,8 @@ func dfltMatch(ms *MatchState, s **byte, p **byte) bool {
 
 // lmemfind finds a substring (lstrlib.c).
 func lmemfind(s1 *byte, l1 uint64, s2 *byte, l2 uint64) *byte {
-	if l2 == 0 {
-		return s1
-	} else if l2 > l1 {
-		return nil
-	}
-	var init *byte
-	l2--
-	l1 = l1 - l2
-	for l1 > 0 {
-		init = findByte(s1, byteAt(s2, 0), l1)
-		if init == nil {
-			break
-		}
-		init = (*byte)(unsafe.Add(unsafe.Pointer(init), 1))
-		if memeq(init, (*byte)(unsafe.Add(unsafe.Pointer(s2), 1)), int(l2)) {
-			return (*byte)(unsafe.Add(unsafe.Pointer(init), -1))
-		}
-		l1 -= uint64(uintptr(unsafe.Pointer(init)) - uintptr(unsafe.Pointer(s1)))
-		s1 = init
+	if i := bytes.Index(unsafe.Slice(s1, l1), unsafe.Slice(s2, l2)); i >= 0 {
+		return (*byte)(unsafe.Add(unsafe.Pointer(s1), i))
 	}
 	return nil
 }
@@ -1050,7 +1040,7 @@ func num2straux(buff *byte, sz uint64, x Number) int {
 	return n
 }
 
-const L_NBFD = (53 - 1)%4 + 1
+const L_NBFD = (53-1)%4 + 1
 
 // adddigit adds the integer part of x to the buffer.
 func adddigit(buff *byte, n int, x Number) Number {
@@ -1487,9 +1477,9 @@ const (
 
 // Header is pack/unpack state.
 type Header struct {
-	L         *State
-	IsLittle  int
-	MaxAlign  uint
+	L        *State
+	IsLittle int
+	MaxAlign uint
 }
 
 // initheader initializes a Header.
@@ -1944,4 +1934,3 @@ func luaopen_string(L *State) int {
 
 var _ = utf8.RuneLen
 var _ = strings.ReplaceAll
-

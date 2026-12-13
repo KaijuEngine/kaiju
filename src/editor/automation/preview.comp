@@ -1,0 +1,63 @@
+#version 450
+// Each 16x16 tile has a list of projected triangle offsets. The two output
+// words per pixel hold the preview color and the visible object's index.
+layout(local_size_x=16, local_size_y=16) in;
+layout(set=0,binding=0,std430) buffer Preview { uint data[]; };
+vec3 point(uint i) {
+    return uintBitsToFloat(uvec3(data[i],data[i+1],data[i+2]));
+}
+vec2 uv(uint i) {
+    return uintBitsToFloat(uvec2(data[i],data[i+1]));
+}
+float area(vec2 a,vec2 b){return a.x*b.y-a.y*b.x;}
+void main(){
+    uvec2 p=gl_GlobalInvocationID.xy;
+    uint width=data[0],height=data[1],mode=data[2];
+    if(p.x>=width||p.y>=height)return;
+    uint tile=gl_WorkGroupID.y*gl_NumWorkGroups.x+gl_WorkGroupID.x;
+    vec2 samplePoint=vec2(p)+0.5;
+    vec3 bg=mix(vec3(0.10,0.13,0.18),vec3(0.28,0.34,0.42),float(p.y)/height);
+    vec3 color=mode==1?vec3(0):bg;
+    float z=0;
+    uint id=0;
+    for(uint j=data[4+tile];j<data[5+tile];j++){
+        uint t=data[j];
+        vec3 a=point(t),b=point(t+3),c=point(t+6);
+        vec2 ab=b.xy-a.xy,ac=c.xy-a.xy,d=samplePoint-a.xy;
+        float det=area(ab,ac);
+        if(abs(det)<0.00001)continue;
+        float v=area(d,ac)/det,w=area(ab,d)/det,u=1-v-w;
+        if(min(min(u,v),w)<0)continue;
+        float depth=u*a.z+v*b.z+w*c.z;
+        if(depth<=z)continue;
+        vec3 texel=vec3(1.0);
+        if(mode==6 && data[t+16]!=0) {
+            uint offset=data[t+16];
+            uvec2 size=uvec2(data[offset],data[offset+1]);
+            vec2 coord=(u*a.z*uv(t+18)+v*b.z*uv(t+20)+w*c.z*uv(t+22))/depth;
+            if(any(isnan(coord))||any(isinf(coord)))continue;
+            uvec2 pixel=min(uvec2(fract(coord)*vec2(size)),size-1);
+            vec4 sampleColor=unpackUnorm4x8(data[offset+2+pixel.y*size.x+pixel.x]);
+            if(sampleColor.a<0.5)continue;
+            texel=sampleColor.rgb;
+        }
+        z=depth;
+        id=data[t+9];
+        vec3 n=point(t+10);
+        vec3 albedo=point(t+13);
+        float light=0.34+0.66*max(dot(n,normalize(vec3(-0.4,0.85,0.55))),0);
+        color=albedo*light;
+        if(mode==1)color=unpackUnorm4x8(id).rgb;
+        if(mode==2)color=vec3(z/(z+uintBitsToFloat(data[3])));
+        if(mode==3)color=n*0.5+0.5;
+        if(mode==4){
+            float edge=abs(det)*min(min(u/length(b.xy-c.xy),v/length(ac)),w/length(ab));
+            color=mix(vec3(0.9),bg,smoothstep(0.25,1.15,edge));
+        }
+        if(mode==5)color=vec3(light);
+        if(mode==6)color=texel*albedo*(data[t+17]==0 ? 1.0 : light);
+    }
+    uint dst=data[4+gl_NumWorkGroups.x*gl_NumWorkGroups.y]+(p.y*width+p.x)*2;
+    data[dst]=packUnorm4x8(vec4(color,1));
+    data[dst+1]=id;
+}

@@ -6,35 +6,52 @@
 
 package editor_settings
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
 
-func TestNormalizeWebAPIUsesDefaultPortAndGeneratesKey(t *testing.T) {
-	settings := Settings{}
-	settings.NormalizeWebAPI()
-	if settings.WebAPI.Port != 1337 {
-		t.Fatalf("port = %d, want 1337", settings.WebAPI.Port)
+func TestLegacyCredentialsNeverActivateMCP(t *testing.T) {
+	s := Settings{}
+	s.setDefaults()
+	err := s.decodeSettings(json.NewDecoder(strings.NewReader(`{"WebAPI":{"Enabled":true,"AllowSave":true,"Port":2200,"APIKey":"old"}}`)))
+	if err != nil || s.MCP != (MCPSettings{Port: 2200, APIKey: "old"}) {
+		t.Fatal(s.MCP, err)
 	}
-	if settings.WebAPI.APIKey == "" {
+	err = s.decodeSettings(json.NewDecoder(strings.NewReader(`{"MCP":{"Enabled":true,"Port":2201,"AllowBuild":true,"APIKey":"new"}}`)))
+	if err != nil || s.MCP != (MCPSettings{Port: 2201, APIKey: "new", Enabled: true, AllowBuild: true}) {
+		t.Fatal(s.MCP, err)
+	}
+}
+
+func TestNormalizeMCPUsesDefaultPortAndGeneratesKey(t *testing.T) {
+	settings := Settings{}
+	settings.NormalizeMCP()
+	if settings.MCP.Port != 1337 {
+		t.Fatalf("port = %d, want 1337", settings.MCP.Port)
+	}
+	if settings.MCP.APIKey == "" {
 		t.Fatal("expected generated API key")
 	}
 }
 
-func TestNormalizeWebAPIPreservesValidValues(t *testing.T) {
+func TestNormalizeMCPPreservesValidValues(t *testing.T) {
 	settings := Settings{
-		WebAPI: WebAPISettings{
+		MCP: MCPSettings{
 			Enabled: true,
 			Port:    2020,
 			APIKey:  "secret",
 		},
 	}
-	settings.NormalizeWebAPI()
-	if !settings.WebAPI.Enabled {
+	settings.NormalizeMCP()
+	if !settings.MCP.Enabled {
 		t.Fatal("enabled should be preserved")
 	}
-	if settings.WebAPI.Port != 2020 {
-		t.Fatalf("port = %d, want 2020", settings.WebAPI.Port)
+	if settings.MCP.Port != 2020 {
+		t.Fatalf("port = %d, want 2020", settings.MCP.Port)
 	}
-	if settings.WebAPI.APIKey != "secret" {
-		t.Fatalf("APIKey = %q, want secret", settings.WebAPI.APIKey)
+	if settings.MCP.APIKey != "secret" {
+		t.Fatalf("APIKey = %q, want secret", settings.MCP.APIKey)
 	}
 }

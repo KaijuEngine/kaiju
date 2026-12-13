@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+<head>
+	<link rel="stylesheet" href="kaiju:theme" />
+	<style>
+		#scripting {
+			position: absolute;
+			top: var(--ed-menu-bar-height);
+			width: 100%;
+			height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height));
+			display: flex;
+			color: #F4F4F5;
+			background-color: #211F1E;
+			font-size: 13px;
+		}
+		.scriptColumn {
+			display: flex;
+			flex-direction: column;
+			width: 68%;
+			height: 100%;
+			padding: 0 12px 12px 12px;
+		}
+		#api {
+			width: 32%;
+			background-color: #1C1B1A;
+			border-left: 1px solid #413E3C;
+		}
+		.scriptToolbar { display: flex; align-items: center; width: 100%; height: 46px; }
+		.scriptTitle { font-weight: 600; color: #F2D0C5; margin-right: 16px; }
+		#status { flex: 1; color: #C6BFBA; }
+		#scripting button {
+			height: 28px;
+			width: 65px;
+			margin-right: 5px;
+			color: #F4F4F5;
+			background-color: #353230;
+			border: 1px solid #484441;
+			border-radius: 4px;
+			cursor: pointer;
+		}
+		#scripting button:hover { background-color: #484441; }
+		#scripting #run, #scripting #record.active { background-color: #682A2D; border-color: #995254; }
+		#scripting #run:hover { background-color: #881E1E; }
+		#scripting #record, #scripting #previous { width: 82px; }
+		#scripting #preview, #scripting #discard { width: 76px; }
+		#scripting #previousVariation, #scripting #nextVariation { width: 50px; }
+		#scripting button.disabled { color: #8F8884; background-color: #282625; }
+		#scripting input, #scripting textarea {
+			width: 100%;
+			color: #E4E7EC;
+			background-color: #151414;
+			border: 1px solid #413E3C;
+			border-radius: 4px;
+			padding: 6px;
+			font-size: 14px;
+		}
+		#script { height: calc(60% - 46px); }
+		#result { height: calc(40% - 46px); }
+		#search { height: 30px; margin-bottom: 10px; }
+		#reference { height: calc(100% - 86px); }
+		@media (max-width: 930px) {
+			.scriptColumn { width: 100%; }
+			#api { display: none; }
+		}
+	</style>
+</head>
+<body>
+	<div id="scripting">
+		<div class="scriptColumn">
+			<div class="scriptToolbar">
+				<span class="scriptTitle">Lua</span>
+				<button id="run" onclick="runScript">Run</button>
+				<button id="preview" onclick="previewScript">Preview</button>
+				<button id="cancel" onclick="cancelScript">Cancel</button>
+				<button id="record" onclick="recordScript">Record</button>
+				<button id="previous" onclick="previousScript">Previous</button>
+				<button id="next" onclick="nextScript">Next</button>
+				<button onclick="copyScript">Copy</button>
+			</div>
+			<textarea id="script" placeholder="Enter Lua here"></textarea>
+			<div class="scriptToolbar">
+				<span class="scriptTitle">Output</span>
+				<span id="status">Ready</span>
+				<button id="review" onclick="review">Review</button>
+				<button id="previousVariation" onclick="previousVariation">Prev</button>
+				<button id="nextVariation" onclick="nextVariation">Next</button>
+				<button id="accept" onclick="accept">Accept</button>
+				<button id="discard" onclick="discard">Discard</button>
+				<button onclick="copyResult">Copy</button>
+			</div>
+			<textarea id="result" placeholder="Print output and return values appear here"></textarea>
+		</div>
+		<div id="api" class="scriptColumn">
+			<div class="scriptToolbar"><span class="scriptTitle">API reference</span></div>
+			<input id="search" type="text" placeholder="Search functions and examples" onchange="searchHelp" />
+			<textarea id="reference"></textarea>
+		</div>
+	</div>
+</body>
+</html>

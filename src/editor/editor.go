@@ -26,7 +26,7 @@ import (
 	"kaijuengine.com/editor/memento"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_previews"
-	"kaijuengine.com/editor/webapi"
+
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/ui"
@@ -84,7 +84,7 @@ type Editor struct {
 	}
 	contentPreviewer content_previews.ContentPreviewer
 	updateId         engine.UpdateId
-	webAPIServer     *webapi.Server[*Editor]
+	mcpServer        *editorMCP
 	actions          *editor_action.Service
 	blurred          int
 	actionPaletteKey struct {
@@ -184,13 +184,13 @@ func (ed *Editor) UpdateSettings() {
 	if matrix.Approx(ed.settings.UIScrollSpeed, 0) {
 		ed.settings.UIScrollSpeed = 1
 	}
-	ed.settings.NormalizeWebAPI()
+	ed.settings.NormalizeMCP()
 	ui.UIScrollSpeed = ed.settings.UIScrollSpeed
+	ed.updateMCP()
 	if err := ed.settings.Save(); err != nil {
 		slog.Error("failed to save the editor settings", "error", err)
 		return
 	}
-	ed.updateWebAPI()
 }
 
 func (ed *Editor) queryAndCachePowerStatus() platformPower.Status {
@@ -231,6 +231,10 @@ func (ed *Editor) effectiveRefreshRate(status platformPower.Status) int32 {
 
 func (ed *Editor) postProjectLoad(onComplete func()) {
 	defer tracing.NewRegion("Editor.lateLoadUI").End()
+	if err := ed.lockProject(); err != nil {
+		ed.retryNewProjectOverlay(err)
+		return
+	}
 	ed.settings.AddRecentProject(ed.project.FileSystem().FullPath(""))
 	slog.Info("compiling the project to get things ready")
 
@@ -310,6 +314,7 @@ var defaultWorkspaceOrder = []string{
 	"vfx",
 	"ui",
 	"vulkan",
+	"scripting",
 	"settings",
 }
 

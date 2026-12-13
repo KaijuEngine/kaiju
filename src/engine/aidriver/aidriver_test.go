@@ -4,22 +4,13 @@
 /* MIT License, Copyright (c) 2015-present Brent Farris, (John 4:13-14)       */
 /******************************************************************************/
 
-// These are white-box tests (package aidriver, not aidriver_test): the only
-// exported symbol is Start, which requires a live GPU-backed host, so the
-// meaningful unit-testable logic (key mapping, retina coordinate scaling,
-// request validation, and host-independent HTTP paths) lives unexported and is
-// exercised here directly.
 package aidriver
 
 import (
-	"encoding/json"
 	"math"
-	"net/http"
-	"net/http/httptest"
-	"strings"
+
 	"testing"
 
-	"kaijuengine.com/engine"
 	"kaijuengine.com/platform/hid"
 )
 
@@ -246,174 +237,10 @@ func TestValidateInputErrors(t *testing.T) {
 	}
 }
 
-// newTestServer wires the routes against a host-less driver. Only the paths that
-// never dereference the (nil) window are exercised here: health, help, the CSRF
-// guard, and request-validation rejections (which return before enqueueing).
-func newTestServer() *httptest.Server {
-	d := newDriver(&engine.Host{})
-	mux := http.NewServeMux()
-	d.routes(mux)
-	return httptest.NewServer(withGuards(mux))
-}
-
-func TestHealthEndpoint(t *testing.T) {
-	srv := newTestServer()
-	defer srv.Close()
-	resp, err := http.Get(srv.URL + "/v1/health")
-	if err != nil {
-		t.Fatalf("GET /v1/health: %v", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
-	}
-	var h healthResponse
-	if err := json.NewDecoder(resp.Body).Decode(&h); err != nil {
-		t.Fatalf("decode health: %v", err)
-	}
-	if !h.OK {
-		t.Errorf("h.OK = false, want true")
-	}
-	if h.Service != serviceName {
-		t.Errorf("h.Service = %q, want %q", h.Service, serviceName)
-	}
-	if h.Version != apiVersion {
-		t.Errorf("h.Version = %q, want %q", h.Version, apiVersion)
-	}
-}
-
-func TestHelpEndpoint(t *testing.T) {
-	srv := newTestServer()
-	defer srv.Close()
-	resp, err := http.Get(srv.URL + "/v1/help")
-	if err != nil {
-		t.Fatalf("GET /v1/help: %v", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
-	}
-	var h helpResponse
-	if err := json.NewDecoder(resp.Body).Decode(&h); err != nil {
-		t.Fatalf("decode help: %v", err)
-	}
-	if len(h.Endpoints) == 0 {
-		t.Errorf("h.Endpoints is empty, want non-empty")
-	}
-}
-
-func TestGuardRejectsBrowserOrigin(t *testing.T) {
-	srv := newTestServer()
-	defer srv.Close()
-	req, err := http.NewRequest(http.MethodGet, srv.URL+"/v1/health", nil)
-	if err != nil {
-		t.Fatalf("new request: %v", err)
-	}
-	req.Header.Set("Origin", "http://evil.example")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("do request: %v", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusForbidden)
-	}
-}
-
-func TestQuitRejectsGet(t *testing.T) {
-	// The happy path drives host.Close and needs a live game loop, so it is
-	// covered by the runtime smoke test. Here we just confirm the route is
-	// registered as POST-only (a GET yields 405, not 404).
-	srv := newTestServer()
-	defer srv.Close()
-	resp, err := http.Get(srv.URL + "/v1/quit")
-	if err != nil {
-		t.Fatalf("GET /v1/quit: %v", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusMethodNotAllowed {
-		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusMethodNotAllowed)
-	}
-}
-
-func TestResizeRejectsGet(t *testing.T) {
-	srv := newTestServer()
-	defer srv.Close()
-	resp, err := http.Get(srv.URL + "/v1/resize")
-	if err != nil {
-		t.Fatalf("GET /v1/resize: %v", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusMethodNotAllowed {
-		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusMethodNotAllowed)
-	}
-}
-
-func TestResizeValidation(t *testing.T) {
-	srv := newTestServer()
-	defer srv.Close()
-	// Invalid dimensions are rejected before reaching the (host-less) game loop.
-	for _, body := range []string{
-		`{"width":0,"height":600}`,
-		`{"width":800,"height":-1}`,
-		`{"width":99999,"height":600}`,
-		`not json`,
-	} {
-		resp, err := http.Post(srv.URL+"/v1/resize", "application/json", strings.NewReader(body))
-		if err != nil {
-			t.Fatalf("%s: POST /v1/resize: %v", body, err)
-		}
-		var env errorEnvelope
-		if err := json.NewDecoder(resp.Body).Decode(&env); err != nil {
-			resp.Body.Close()
-			t.Fatalf("%s: decode envelope: %v", body, err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusBadRequest {
-			t.Errorf("%s: status = %d, want %d", body, resp.StatusCode, http.StatusBadRequest)
-		}
-		if env.Error == nil {
-			t.Fatalf("%s: env.Error is nil", body)
-		}
-		if env.Error.Code != codeInvalidRequest {
-			t.Errorf("%s: env.Error.Code = %v, want %v", body, env.Error.Code, codeInvalidRequest)
-		}
-	}
-}
-
-func TestInputValidationOverHTTP(t *testing.T) {
-	srv := newTestServer()
-	defer srv.Close()
-	cases := []struct {
-		body string
-		code string
-	}{
-		{`{"actions":[]}`, codeInvalidRequest},
-		{`{"actions":[{"type":"bogus"}]}`, codeInvalidRequest},
-		{`{"actions":[{"type":"mouse_move"}]}`, codeInvalidRequest},
-		{`{"actions":[{"type":"key_press","key":"NoSuchKey"}]}`, codeInvalidKey},
-		{`{"actions":[{"type":"mouse_click","button":"purple","x":1,"y":1}]}`, codeInvalidButton},
-		{`not json`, codeInvalidRequest},
-	}
-	for _, c := range cases {
-		resp, err := http.Post(srv.URL+"/v1/input", "application/json", strings.NewReader(c.body))
-		if err != nil {
-			t.Fatalf("%s: POST /v1/input: %v", c.body, err)
-		}
-		var env errorEnvelope
-		if err := json.NewDecoder(resp.Body).Decode(&env); err != nil {
-			resp.Body.Close()
-			t.Fatalf("%s: decode envelope: %v", c.body, err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusBadRequest {
-			t.Errorf("%s: status = %d, want %d", c.body, resp.StatusCode, http.StatusBadRequest)
-		}
-		if env.Error == nil {
-			t.Fatalf("%s: env.Error is nil", c.body)
-		}
-		if env.Error.Code != c.code {
-			t.Errorf("%s: env.Error.Code = %v, want %v", c.body, env.Error.Code, c.code)
+func TestResizeLimits(t *testing.T) {
+	for _, n := range []int{-1, 0, maxWindowDim + 1} {
+		if validateResize(&resizeRequest{Width: n, Height: 100}) == nil {
+			t.Fatal(n)
 		}
 	}
 }

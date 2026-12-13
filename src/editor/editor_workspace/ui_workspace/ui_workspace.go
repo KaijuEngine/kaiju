@@ -8,6 +8,7 @@ package ui_workspace
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -97,6 +98,10 @@ func (w *UIWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) e
 
 func (w *UIWorkspace) Shutdown() {
 	defer tracing.NewRegion("UIWorkspace.Shutdown").End()
+	if w.previewDoc != nil {
+		w.previewDoc.Destroy()
+		w.previewDoc = nil
+	}
 	if w.ed != nil {
 		w.ed.Events().OnRequestViewHtmlUi.Remove(w.openHtmlSubID)
 	}
@@ -220,6 +225,9 @@ func (w *UIWorkspace) Update(deltaTime float64) {
 }
 
 func (w *UIWorkspace) processFilesChanges() {
+	if w.html == "" {
+		return
+	}
 	pfs := w.ed.ProjectFileSystem()
 	htmlChanged := false
 	if s, err := pfs.Stat(w.ed.Cache().SourcePath(w.html)); err == nil && s.ModTime().After(w.lastMod) {
@@ -276,6 +284,9 @@ func (w *UIWorkspace) OpenHtml(html string) {
 		w.previewDoc = nil
 	}
 	w.Host.RunOnMainThread(func() {
+		if w.html != html {
+			return
+		}
 		if doc, err := markup.DocumentFromHTMLAssetRooted(&w.previewMan,
 			w.html, w.bindingData, nil, w.previewArea); err == nil {
 			w.previewDoc = doc
@@ -285,6 +296,40 @@ func (w *UIWorkspace) OpenHtml(html string) {
 		}
 	})
 	w.lastMod = time.Now()
+}
+
+// PreviewLayout renders the validated markup from authoring.UILayout.Preview
+// on the main thread. It is independent of the previously watched asset.
+func (w *UIWorkspace) PreviewLayout(source string) error {
+	if w.previewArea == nil || !w.previewArea.UI.IsActive() {
+		return errors.New("open the UI workspace before previewing a layout")
+	}
+	w.html, w.data, w.styles, w.bindingData = "", "", nil, nil
+	w.previewHelp.UI.Hide()
+	if w.previewDoc != nil {
+		w.previewDoc.Destroy()
+	}
+	w.previewDoc = markup.DocumentFromHTMLString(&w.previewMan, source, "", nil, nil, w.previewArea)
+	if len(w.previewDoc.TopElements) == 0 {
+		w.previewDoc.Destroy()
+		w.previewDoc = nil
+		w.previewHelp.UI.Show()
+		return errors.New("UI preview produced no elements")
+	}
+	return nil
+}
+
+// PreviewRect reports logical window coordinates with a top-left origin.
+func (w *UIWorkspace) PreviewRect() (x, y, width, height float32) {
+	if w.previewDoc == nil || w.previewArea == nil || !w.previewArea.UI.IsActive() {
+		return 0, 0, 0, 0
+	}
+	// The preview is centered by a CSS translate. Only the paint model
+	// includes that offset along with any ancestor transforms.
+	m := w.previewArea.UI.PaintModel()
+	width, height = matrix.Abs(m[0])+matrix.Abs(m[4]), matrix.Abs(m[1])+matrix.Abs(m[5])
+	return (float32(w.Host.Window.Width())-width)*.5 + m[12],
+		(float32(w.Host.Window.Height())-height)*.5 - m[13], width, height
 }
 
 func loadBindingData(bindingFile string) any {

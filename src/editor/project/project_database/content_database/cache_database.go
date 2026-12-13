@@ -196,6 +196,10 @@ func (c *Cache) SearchSources(typeName, src string) []CachedContent {
 func (c *Cache) IndexCachedContent(cc CachedContent) {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
+	c.indexLocked(cc)
+}
+
+func (c *Cache) indexLocked(cc CachedContent) {
 	if c.lookup == nil {
 		c.lookup = make(map[string]int)
 	}
@@ -217,6 +221,10 @@ func (c *Cache) Remove(id string) {
 	defer tracing.NewRegion("Cache.Remove").End()
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
+	c.removeLocked(id)
+}
+
+func (c *Cache) removeLocked(id string) {
 	if idx, ok := c.lookup[id]; ok {
 		lastCacheIdx := len(c.cache) - 1
 		delete(c.lookup, id)

@@ -17,8 +17,8 @@ import (
 
 const nameSetCodeTitleFileContentFormat = `package build
 
-const Title = GameTitle("%s")
-const ArchiveEncryptionKey = "%s"
+const Title = GameTitle(%q)
+const ArchiveEncryptionKey = %q
 `
 
 func (p *Project) writeProjectTitle() {

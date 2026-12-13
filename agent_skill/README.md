@@ -8,7 +8,7 @@ the agent loads on demand.
 | Skill | Folder | What it does |
 |-------|--------|--------------|
 | `kaijuengine-game-dev` | [`kaijuengine-game-dev/`](kaijuengine-game-dev/) | Building games/tools on the engine: `GameInterface` bootstrap, `Host` runtime, entities & the custom `matrix` library, the Vulkan Drawing system, the HTML/CSS-like UI, build tags, testing. |
-| `kaijuengine-aidriver` | [`kaijuengine-aidriver/`](kaijuengine-aidriver/) | Drive a *running* Kaiju game via its built-in AI Driver HTTP server (screenshot + inject mouse/keyboard) when built with the `ai_driver` tag. |
+| `kaijuengine-aidriver` | [`kaijuengine-aidriver/`](kaijuengine-aidriver/) | Attach to Kaiju MCP over stdio or authenticated localhost HTTP. Inspect live entities, capture images, send input, and run Lua playtests in instrumented games. |
 
 The skill format is Anthropic's. Tools that natively support skills (Claude Code, the Claude
 apps) load them directly. Other agentic tools don't have a "skills" concept, but they all read
@@ -73,7 +73,7 @@ Drop a block like this into the relevant file:
 ## Kaiju Engine skills
 When working on Kaiju Engine code (anything importing `kaijuengine.com/...`), first read
 `agent_skill/kaijuengine-game-dev/SKILL.md` and its `reference/` files.
-To inspect or drive a running game built with the `ai_driver` tag, read
+To inspect or control a game using Kaiju MCP or the automation CLI, read
 `agent_skill/kaijuengine-aidriver/SKILL.md`.
 ```
 

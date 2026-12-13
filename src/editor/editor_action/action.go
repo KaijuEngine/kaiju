@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"kaijuengine.com/engine/systems/events"
 )
 
 type ActionID string
@@ -26,7 +28,7 @@ const (
 	SourcePalette Source = "palette"
 	SourceKeybind Source = "keybinding"
 	SourceLua     Source = "lua"
-	SourceREST    Source = "rest"
+	SourceMCP     Source = "mcp"
 )
 
 const (
@@ -271,7 +273,15 @@ func matchesEntry(entry Entry, query string) bool {
 	return true
 }
 
+// Execution reports a normalized action after a successful commit. Observers
+// run synchronously on the editor thread and should copy any retained data.
+type Execution struct {
+	Request Request
+	Result  Result
+}
+
 type Service struct {
+	OnExecuted        events.EventWithArg[Execution]
 	registry          *Registry
 	context           func() Context
 	beginTransaction  func()
@@ -418,7 +428,7 @@ func (s *Service) Run(req Request) Result {
 			if s.commitTransaction != nil {
 				s.commitTransaction()
 			}
-			s.recordUsage(req.ID)
+			s.completed(req, result)
 		} else if s.cancelTransaction != nil {
 			s.cancelTransaction()
 		} else if s.commitTransaction != nil {
@@ -429,10 +439,17 @@ func (s *Service) Run(req Request) Result {
 	}
 	result := action.handler(ctx, req)
 	if result.OK {
-		s.recordUsage(req.ID)
+		s.completed(req, result)
 	}
 	s.feedback(ctx, result)
 	return result
+}
+
+func (s *Service) completed(req Request, result Result) {
+	s.recordUsage(req.ID)
+	if !s.OnExecuted.IsEmpty() {
+		s.OnExecuted.Execute(Execution{req, result})
+	}
 }
 
 func (s *Service) RunOnMainThread(req Request) Result {

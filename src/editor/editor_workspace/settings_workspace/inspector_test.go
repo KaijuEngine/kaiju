@@ -12,7 +12,7 @@ import (
 // editable field is represented exactly once and still has its original type.
 func TestInspectorBindings(t *testing.T) {
 	p := project.Settings{Name: "Test"}
-	e := editor_settings.Settings{ShowGrid: false, RefreshRate: 0, WebAPI: editor_settings.WebAPISettings{Port: 1337}}
+	e := editor_settings.Settings{ShowGrid: false, RefreshRate: 0, MCP: editor_settings.MCPSettings{Port: 1337}}
 	for _, page := range []struct {
 		source any
 		groups []inspectorGroup
@@ -24,7 +24,7 @@ func TestInspectorBindings(t *testing.T) {
 		collect = func(v reflect.Value, prefix string) {
 			for i := range v.NumField() {
 				field := v.Type().Field(i)
-				if field.Tag.Get("visible") == "false" && field.Name != "WebAPI" {
+				if field.Tag.Get("visible") == "false" && field.Name != "MCP" {
 					continue
 				}
 				path := prefix + field.Name

@@ -1,0 +1,134 @@
+package automation
+
+import (
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/draw"
+	"io"
+
+	db "kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/stages"
+	"kaijuengine.com/rendering"
+)
+
+// The preview uses the first material sampler, with a stage texture override
+// taking precedence. It never compiles user shaders or executes project code.
+type previewMaterial struct {
+	texture string
+	lit     bool
+}
+
+func (s *previewScene) material(d *Document, e *stages.EntityDescription) (previewMaterial, error) {
+	mat, ok := s.materials[e.Material]
+	if !ok {
+		if e.Material != "" && e.Material != assets.MaterialDefinitionBasic {
+			file, err := sourceFile(d, e.Material, "Material")
+			if err != nil {
+				return mat, err
+			}
+			defer file.Close()
+			var data rendering.MaterialData
+			if err := json.NewDecoder(io.LimitReader(file, 1<<20)).Decode(&data); err != nil {
+				return mat, err
+			}
+			mat.lit = data.IsLit
+			if len(data.Textures) > 0 {
+				mat.texture = data.Textures[0].Texture
+			}
+		}
+		s.materials[e.Material] = mat
+	}
+	if len(e.Textures) > 0 && e.Textures[0] != "" {
+		mat.texture = e.Textures[0]
+	}
+	if mat.texture == assets.TextureSquare {
+		mat.texture = ""
+	}
+	return mat, nil
+}
+
+func sourceFile(d *Document, id, kind string) (io.ReadSeekCloser, error) {
+	if d.Cache == nil || d.Files == nil {
+		return nil, errors.New("material capture requires a project")
+	}
+	cc, err := d.Cache.Read(id)
+	if err != nil || cc.Missing || cc.Config.Type != kind {
+		return nil, fmt.Errorf("missing %s asset %q", kind, id)
+	}
+	file := cc.Path
+	if cc.Virtual {
+		if err := db.ValidateTextureProduct(d.Files, cc); err != nil {
+			return nil, err
+		}
+		file = cc.ContentPath()
+	} else if err := db.ValidateSourcePath(d.Files, file); err != nil {
+		return nil, err
+	}
+	return d.Files.Open(file)
+}
+
+// Store one copy of each referenced texture before the triangle records.
+// Pixels use the same RGBA byte order as the output buffer.
+func (s *previewScene) textures(ctx context.Context, d *Document) ([]uint32, error) {
+	var atlas []uint32
+	offsets := make(map[string]uint32)
+	for i := range s.surfaces {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		obj := &s.surfaces[i]
+		key := obj.material.texture
+		if key == "" {
+			continue
+		}
+		offset, ok := offsets[key]
+		if !ok {
+			offset = uint32(len(atlas))
+			var err error
+			atlas, err = appendTexture(d, atlas, key)
+			if err != nil {
+				return nil, fmt.Errorf("texture for %q: %w", obj.name, err)
+			}
+			offsets[key] = offset
+		}
+		obj.texOffset = offset
+	}
+	return atlas, nil
+}
+
+func appendTexture(d *Document, atlas []uint32, key string) ([]uint32, error) {
+	file, err := sourceFile(d, key, "Texture")
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	cfg, _, err := image.DecodeConfig(io.LimitReader(file, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 8192 || cfg.Height > 8192 || cfg.Width*cfg.Height > 8<<20-len(atlas)-2 {
+		return nil, errors.New("preview exceeds the 8 megapixel texture budget")
+	}
+	if _, err = file.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	src, _, err := image.Decode(io.LimitReader(file, 64<<20))
+	if err != nil {
+		return nil, err
+	}
+	if src.Bounds().Dx() != cfg.Width || src.Bounds().Dy() != cfg.Height {
+		return nil, errors.New("texture dimensions changed")
+	}
+	img := image.NewNRGBA(image.Rect(0, 0, cfg.Width, cfg.Height))
+	draw.Draw(img, img.Bounds(), src, src.Bounds().Min, draw.Src)
+	atlas = append(atlas, uint32(cfg.Width), uint32(cfg.Height))
+	for i := 0; i < len(img.Pix); i += 4 {
+		atlas = append(atlas, binary.LittleEndian.Uint32(img.Pix[i:]))
+	}
+	return atlas, nil
+}

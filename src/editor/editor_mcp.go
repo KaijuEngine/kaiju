@@ -1,0 +1,484 @@
+package editor
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/png"
+	"log/slog"
+	"net/http"
+	"reflect"
+	"strings"
+
+	"kaijuengine.com/automation/mcp"
+	"kaijuengine.com/automation/session"
+	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/automation"
+	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/editor/editor_settings"
+	"kaijuengine.com/engine/aidriver"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
+)
+
+type editorMCP struct {
+	tools  session.Toolbox
+	server *http.Server
+	config editor_settings.MCPSettings
+	cancel context.CancelFunc
+	local  mcp.Handler
+	unlock func()
+}
+
+func (ed *Editor) initializeMCP() {
+	state := &editorMCP{}
+	state.tools.OnRegister = ed.registerScriptTool
+	ed.mcpServer = state
+	ed.host.OnClose.Add(func() {
+		state.stop()
+		if state.unlock != nil {
+			state.unlock()
+		}
+	})
+}
+func (state *editorMCP) stop() {
+	if state.cancel != nil {
+		state.cancel()
+		state.cancel = nil
+	}
+	if state.server != nil {
+		state.server.Close()
+		state.server = nil
+	}
+	state.local = nil
+}
+func (ed *Editor) lockProject() error {
+	if ed.mcpServer == nil {
+		ed.initializeMCP()
+	}
+	state := ed.mcpServer
+	if state.unlock != nil {
+		state.unlock()
+		state.unlock = nil
+	}
+	unlock, err := authoring.AcquireEditorLock(ed.ProjectFileSystem().FullPath(""))
+	if err != nil {
+		return err
+	}
+	state.unlock = unlock
+	return nil
+}
+func (ed *Editor) updateMCP() {
+	if ed.mcpServer == nil {
+		ed.initializeMCP()
+	}
+	state := ed.mcpServer
+	cfg := ed.settings.MCP
+	if cfg == state.config && (!cfg.Enabled || state.server != nil) {
+		return
+	}
+	state.stop()
+	state.config = cfg
+	if !cfg.Enabled {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	state.cancel = cancel
+	state.local = ed.automationSession().Handler()
+	srv, err := session.Listen(ctx, int(cfg.Port), cfg.APIKey, state.local)
+	if err != nil {
+		cancel()
+		slog.Error("MCP disabled", "error", err)
+		return
+	}
+	state.server = srv
+	slog.Info("Editor MCP listening", "address", srv.Addr)
+}
+
+func (ed *Editor) MCPStatus() string {
+	if !ed.settings.MCP.Enabled {
+		return "MCP (disabled)"
+	}
+	if ed.mcpServer == nil || ed.mcpServer.server == nil {
+		return "MCP (offline, check log)"
+	}
+	return "MCP (" + ed.mcpServer.server.Addr + "/mcp)"
+}
+func (ed *Editor) automationSession() session.Session {
+	cfg := ed.settings.MCP
+	permissions := automation.Permissions{Save: cfg.AllowSave, Build: cfg.AllowBuild, Launch: cfg.AllowLaunch}
+	live := &liveAdapter{ed, permissions}
+	s := automation.Session("editor", live, permissions)
+	if ed.mcpServer != nil {
+		s.Tools = &ed.mcpServer.tools
+	}
+	s.Capture = live.capture
+	return s
+}
+func (ed *Editor) AutomationHelp() string {
+	var text strings.Builder
+	for _, op := range ed.automationSession().Help("") {
+		fmt.Fprintf(&text, "%s  %s\n", op.Name, op.Usage)
+	}
+	return text.String()
+}
+func (ed *Editor) RunAutomationScript(script string, done func(any, error)) func() {
+	if ed.mcpServer == nil {
+		ed.initializeMCP()
+	}
+	if ed.mcpServer.local == nil {
+		ed.mcpServer.local = ed.automationSession().Handler()
+	}
+	h := ed.mcpServer.local
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		defer cancel()
+		raw, _ := json.Marshal(session.Args{"script": script})
+		r, err := h(ctx, "execute", raw)
+		ed.host.RunOnMainThread(func() { done(r.Data, err) })
+	}()
+	return cancel
+}
+
+type liveAdapter struct {
+	ed          *Editor
+	permissions automation.Permissions
+}
+
+func (l *liveAdapter) main(ctx context.Context, fn func() (any, error)) (any, error) {
+	type response struct {
+		value any
+		err   error
+	}
+	result := make(chan response, 1)
+	l.ed.host.RunOnMainThread(func() {
+		if ctx.Err() != nil {
+			return
+		}
+		if _, ok := l.ed.Workspace("stage"); !ok || l.ed.stageView.WorkspaceHost() == nil {
+			result <- response{nil, errors.New("open a project with the stage workspace enabled first")}
+			return
+		}
+		v, err := fn()
+		result <- response{v, err}
+	})
+	select {
+	case r := <-result:
+		return r.value, r.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+func (l *liveAdapter) document() *authoring.Document {
+	m := l.ed.stageView.Manager()
+	d := &authoring.Document{Stage: m.Snapshot(), Name: m.StageName(), Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem()}
+	return d.Clone()
+}
+func (l *liveAdapter) Snapshot(ctx context.Context) (*authoring.Document, error) {
+	v, err := l.main(ctx, func() (any, error) { return l.document(), nil })
+	if err != nil {
+		return nil, err
+	}
+	return v.(*authoring.Document), nil
+}
+
+func (l *liveAdapter) Apply(ctx context.Context, before, after *authoring.Document, save, frame bool) error {
+	_, err := l.main(ctx, func() (any, error) {
+		ed := l.ed
+		m := ed.stageView.Manager()
+		if ed.history.IsInTransaction() {
+			return nil, errors.New("finish the current editor operation first")
+		}
+		if !reflect.DeepEqual(l.document().Stage, before.Stage) {
+			return nil, errors.New("stage changed while script ran, inspect and retry")
+		}
+		if save && (!l.permissions.Save || !ed.settings.MCP.AllowSave) {
+			return nil, errors.New("save permission required")
+		}
+		ed.history.BeginTransaction()
+		defer func() {
+			if ed.history.IsInTransaction() {
+				ed.history.RollbackTransaction()
+			}
+		}()
+		if err := m.ApplyStage(&ed.project, after.Stage); err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if save {
+			fresh := m.IsNew()
+			if fresh {
+				name := strings.TrimSpace(after.Name)
+				if name == "" {
+					name = "Main"
+				}
+				if err := m.SetStageId(name, ed.Cache()); err != nil {
+					return nil, err
+				}
+			}
+			if err := m.SaveStage(ed.Cache(), ed.ProjectFileSystem()); err != nil {
+				if fresh {
+					m.ResetUnsavedIdentity()
+				}
+				return nil, err
+			}
+			if fresh {
+				ed.events.OnContentAdded.Execute([]string{m.StageId()})
+			}
+			settings := &ed.project.Settings
+			settings.EditorSettings.LatestOpenStage = m.StageId()
+			if settings.EntryPointStage == "" {
+				settings.EntryPointStage = m.StageId()
+			}
+			if err := settings.Save(ed.ProjectFileSystem()); err != nil {
+				slog.Error("Stage saved but project settings failed", "error", err)
+			}
+		}
+		ed.history.CommitTransaction()
+		if save {
+			ed.history.SetSavePosition()
+		}
+		if frame && len(m.List()) > 0 {
+			ed.stageView.Camera().FrameBounds(m.StageBounds())
+		}
+		return true, nil
+	})
+	return err
+}
+func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Document, write automation.ContentWrite) (session.Args, error) {
+	v, err := l.main(ctx, func() (any, error) {
+		ed := l.ed
+		if !l.permissions.Save || !ed.settings.MCP.AllowSave {
+			return nil, errors.New("save permission required")
+		}
+		if ed.mcpServer == nil || ed.mcpServer.unlock == nil || before.Files != ed.ProjectFileSystem() || before.Cache != ed.Cache() {
+			return nil, errors.New("project changed or no editor write lock")
+		}
+		if ed.history.IsInTransaction() {
+			return nil, errors.New("finish the current editor operation first")
+		}
+		result, err := write(ctx, before)
+		if err != nil {
+			return nil, err
+		}
+		ids, _ := result["ids"].([]string)
+		if len(ids) > 0 {
+			ed.events.OnContentAdded.Execute(ids)
+		}
+		if updated, _ := result["updated"].(bool); updated {
+			id, _ := result["id"].(string)
+			ed.events.OnContentChangesSaved.Execute(id)
+		}
+		return result, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.(session.Args), nil
+}
+
+func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args) (any, error) {
+	return l.main(ctx, func() (any, error) {
+		ed := l.ed
+		m := ed.stageView.Manager()
+		switch name {
+		case "ui.preview":
+			w, ok := ed.Workspace("ui")
+			previewer, available := w.(interface{ PreviewLayout(string) error })
+			if !ok || !available {
+				return nil, errors.New("enable the UI workspace before previewing a layout")
+			}
+			if ed.currentWorkspace != w {
+				// Closing Settings or a plugin workspace may persist changes.
+				switch ed.workspaceState {
+				case "stage", "scripting":
+				default:
+					if !l.permissions.Save || !ed.settings.MCP.AllowSave {
+						return nil, errors.New("switch to Stage, Scripting or UI before previewing")
+					}
+				}
+				if err := ed.SelectWorkspace("ui"); err != nil {
+					return nil, err
+				}
+			}
+			source, _ := args["source"].(string)
+			if err := previewer.PreviewLayout(source); err != nil {
+				return nil, err
+			}
+			return session.Args{"target": "ui"}, nil
+		case "actions.definitions":
+			return ed.Actions().Definitions(), nil
+		case "actions.list":
+			q, _ := args["query"].(string)
+			return ed.Actions().Search(q), nil
+		case "selection":
+			return stageEntityIDs(m.Selection()), nil
+		case "viewport.mode":
+			mode, _ := args["mode"].(string)
+			kind, _ := ed.stageView.ActiveViewportKind()
+			view := ed.stageView.ViewportRenderView(kind)
+			if view == nil {
+				return nil, errors.New("open the stage viewport first")
+			}
+			modes := map[string]rendering.RenderViewMode{"normal": rendering.RenderViewModeNormal, "wireframe": rendering.RenderViewModeWireframe, "unlit": rendering.RenderViewModeUnlit, "profile": rendering.RenderViewModeProfile}
+			m, ok := modes[mode]
+			if !ok {
+				return nil, errors.New("choose normal, wireframe, unlit or profile")
+			}
+			view.SetViewMode(m)
+			return mode, nil
+		case "viewport.pick":
+			var pt struct{ X, Y matrix.Float }
+			data, _ := json.Marshal(args)
+			if err := json.Unmarshal(data, &pt); err != nil {
+				return nil, err
+			}
+			id, ok := ed.stageView.PickIDAtViewportPoint(matrix.NewVec2(pt.X, pt.Y))
+			if !ok {
+				return nil, errors.New("picking target not ready, retry after a frame")
+			}
+			e, ok := m.EntityByPickID(id)
+			if !ok {
+				return nil, nil
+			}
+			return session.Args{"name": e.Name(), "id": e.StageData.Description.Id}, nil
+		case "actions.run", "actions.can_run", "history.undo", "history.redo":
+			id, _ := args["id"].(string)
+			if name == "history.undo" {
+				id = string(ActionEditorUndo)
+			}
+			if name == "history.redo" {
+				id = string(ActionEditorRedo)
+			}
+			req := editor_action.Request{ID: editor_action.ActionID(id), Params: args["params"], Source: editor_action.SourceMCP}
+			if err := l.authorize(req.ID); err != nil {
+				return nil, err
+			}
+			if name == "actions.can_run" {
+				return ed.Actions().CanRun(req), nil
+			}
+			r := ed.Actions().Run(req)
+			if !r.OK {
+				return nil, errors.New(r.Error)
+			}
+			return r, nil
+		}
+		return nil, fmt.Errorf("unknown editor operation %q", name)
+	})
+}
+func (l *liveAdapter) authorize(id editor_action.ActionID) error {
+	p := l.permissions
+	cfg := l.ed.settings.MCP
+	p.Save = p.Save && cfg.AllowSave
+	p.Build = p.Build && cfg.AllowBuild
+	p.Launch = p.Launch && cfg.AllowLaunch
+	// Build actions also save the current stage before compiling.
+	switch id {
+	case ActionEditorBuildAndRun, ActionEditorBuildAndRunDebug, ActionEditorBuildAndRunRelease, ActionEditorRunCurrentStage:
+		if !p.Launch {
+			return errors.New("launch permission required")
+		}
+		fallthrough
+	case ActionEditorBuild, ActionEditorBuildDebug, ActionEditorBuildRelease:
+		if !p.Build {
+			return errors.New("build permission required")
+		}
+		fallthrough
+	case ActionEditorSaveStage, ActionStageCreateTemplate, ActionStageSetGridVisible, "renderGraph.save", ActionEditorOpenWorkspace:
+		if !p.Save {
+			return errors.New("save permission required")
+		}
+	case ActionEditorUndo, ActionEditorRedo, ActionEditorOpenPalette,
+		"renderGraph.showCreateNodeMenu", "renderGraph.centerView", "renderGraph.focusSelection", "renderGraph.createNode", "renderGraph.createComment", "renderGraph.deleteSelection",
+		ActionStageSpawnEntity, ActionStageSpawnLight, ActionStageSpawnCamera, ActionStageSpawnPrimitive,
+		ActionStageSpawnCube, ActionStageSpawnSphere, ActionStageSpawnPlane, ActionStageSpawnCapsule, ActionStageSpawnCylinder, ActionStageSpawnCone, ActionStageSpawnArrow,
+		ActionStageSelectAll, ActionStageClearSelection, ActionStageSelectByID, ActionStageDeleteSelection, ActionStageDuplicate, ActionStageRemoveFromParent,
+		ActionStageToggleViewportLayout, ActionStageToggleContentPanel, ActionStageToggleHierarchyPanel, ActionStageToggleDetailsPanel,
+		ActionStageRenameActor, ActionStageFocusSelection, ActionStageAlignWithView, ActionStageTransformMove, ActionStageTransformRotate, ActionStageTransformScale,
+		ActionStageWireframeMove, ActionStageWireframeRotate, ActionStageWireframeScale,
+		ActionTerrainDecreaseBrushRadius, ActionTerrainIncreaseBrushRadius, ActionTerrainDecreaseBrushStrength, ActionTerrainIncreaseBrushStrength:
+	default:
+		if strings.HasPrefix(string(id), "editor.openWorkspace.") {
+			if !p.Save {
+				return errors.New("changing workspaces can save settings, save permission required")
+			}
+		} else {
+			return fmt.Errorf("action %q unavailable through automation", id)
+		}
+	}
+	return nil
+}
+
+func (l *liveAdapter) capture(ctx context.Context, a session.Args) (mcp.Result, error) {
+	ed := l.ed
+	if a["variation"] != nil {
+		return mcp.Result{}, errors.New("render a private variation in a headless session or accept it before capturing the editor")
+	}
+	target, _ := a["target"].(string)
+	if target == "" || target == "editor" || target == "window" {
+		return aidriver.Capture(ctx, ed.host, a)
+	}
+	if target != "viewport" && target != "ui" {
+		return mcp.Result{}, errors.New("choose editor, viewport or ui")
+	}
+	if target == "ui" && a["settle"] == nil {
+		a["settle"] = 3
+	}
+	a["target"] = "window"
+	r, err := aidriver.Capture(ctx, ed.host, a)
+	if err != nil {
+		return r, err
+	}
+	img, err := png.Decode(bytes.NewReader(r.PNG))
+	if err != nil {
+		return mcp.Result{}, err
+	}
+	box, err := l.main(ctx, func() (any, error) {
+		var x, y, w, h float32
+		if target == "ui" {
+			view, ok := ed.currentWorkspace.(interface {
+				PreviewRect() (float32, float32, float32, float32)
+			})
+			if !ok || ed.currentWorkspace.ID() != "ui" {
+				return nil, errors.New("preview a layout in the UI workspace first")
+			}
+			x, y, w, h = view.PreviewRect()
+		} else {
+			if ed.currentWorkspace == nil || ed.currentWorkspace.ID() != "stage" {
+				return nil, errors.New("open the stage workspace first")
+			}
+			x, y, w, h = ed.stageView.ViewportRect()
+		}
+		if w <= 0 || h <= 0 {
+			return nil, fmt.Errorf("%s capture area is empty", target)
+		}
+		sx := float32(img.Bounds().Dx()) / float32(ed.host.Window.Width())
+		sy := float32(img.Bounds().Dy()) / float32(ed.host.Window.Height())
+		return image.Rect(int(x*sx), int(y*sy), int((x+w)*sx), int((y+h)*sy)).Intersect(img.Bounds()), nil
+	})
+	if err != nil {
+		return mcp.Result{}, err
+	}
+	rect := box.(image.Rectangle)
+	if rect.Empty() {
+		return mcp.Result{}, errors.New("requested area is outside the captured frame")
+	}
+	crop := img.(interface {
+		SubImage(image.Rectangle) image.Image
+	}).SubImage(rect)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, crop); err != nil {
+		return mcp.Result{}, err
+	}
+	r.PNG = buf.Bytes()
+	meta := r.Data.(session.Args)
+	meta["target"] = target
+	meta["width"] = rect.Dx()
+	meta["height"] = rect.Dy()
+	return r, nil
+}

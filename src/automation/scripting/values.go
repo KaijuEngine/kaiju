@@ -1,0 +1,222 @@
+package scripting
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"unicode/utf8"
+
+	"kaijuengine.com/lua"
+)
+
+const (
+	maxDepth = 48
+	maxItems = 250000
+)
+
+// Bound the expanded representation, including repeated references to shared
+// tables and strings, independently from the VM's backing store.
+type decoder struct {
+	L     *lua.State
+	path  []int
+	items int
+	bytes int
+}
+
+func newDecoder(L *lua.State) *decoder {
+	return &decoder{L: L, items: maxItems, bytes: 8 << 20}
+}
+
+func (d *decoder) text(idx int) (string, error) {
+	d.bytes -= int(lua.RawLen(d.L, idx))
+	if d.bytes < 0 {
+		return "", errors.New("Lua data exceeds 8 MiB")
+	}
+	s := lua.ToGoString(d.L, idx)
+	if !utf8.ValidString(s) {
+		return "", errors.New("Lua data contains invalid UTF-8")
+	}
+	return s, nil
+}
+
+func (d *decoder) read(idx int) (any, error) {
+	L := d.L
+	d.items--
+	if d.items < 0 {
+		return nil, errors.New("Lua data exceeds item limit")
+	}
+	switch lua.Type(L, idx) {
+	case lua.LUA_TNIL:
+		return nil, nil
+	case lua.LUA_TBOOLEAN:
+		return lua.ToBoolean(L, idx) != 0, nil
+	case lua.LUA_TSTRING:
+		return d.text(idx)
+	case lua.LUA_TNUMBER:
+		if lua.IsInteger(L, idx) != 0 {
+			return lua.ToIntegerX(L, idx, nil), nil
+		}
+		v := lua.ToNumberX(L, idx, nil)
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return nil, errors.New("Lua data contains a non-finite number")
+		}
+		return v, nil
+	case lua.LUA_TTABLE:
+		return d.table(lua.AbsIndex(L, idx))
+	default:
+		return nil, fmt.Errorf("cannot serialize Lua %s", lua.BytesToString(lua.TypeName(L, lua.Type(L, idx))))
+	}
+}
+
+func (d *decoder) table(idx int) (any, error) {
+	L := d.L
+	if len(d.path) >= maxDepth || lua.CheckStack(L, 4) == 0 {
+		return nil, errors.New("Lua table nesting limit exceeded")
+	}
+	for _, parent := range d.path {
+		if lua.RawEqual(L, parent, idx) != 0 {
+			return nil, errors.New("cannot serialize a cyclic Lua table")
+		}
+	}
+	d.path = append(d.path, idx)
+	top := lua.GetTop(L)
+	defer func() {
+		d.path = d.path[:len(d.path)-1]
+		lua.SetTop(L, top)
+	}()
+	// The trusted prelude may wrap entity data with property accessors.
+	// Never invoke a user-defined iterator or metamethod during decoding.
+	isArray := false
+	if lua.GetMetatable(L, idx) != 0 {
+		lua.PushGoString(L, "__data")
+		if lua.RawGet(L, -2) == lua.LUA_TTABLE {
+			return d.read(-1)
+		}
+		lua.Pop(L, 1)
+		lua.PushGoString(L, "__array")
+		lua.RawGet(L, -2)
+		isArray = lua.ToBoolean(L, -1) != 0
+		lua.Pop(L, 2)
+	}
+	var object map[string]any
+	type element struct {
+		i int64
+		v any
+	}
+	var array []element
+	lua.PushNil(L)
+	for lua.Next(L, idx) != 0 {
+		v, err := d.read(-1)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case lua.Type(L, -2) == lua.LUA_TSTRING && array == nil:
+			key, err := d.text(-2)
+			if err != nil {
+				return nil, err
+			}
+			if object == nil {
+				object = make(map[string]any)
+			}
+			object[key] = v
+		case lua.IsInteger(L, -2) != 0 && object == nil:
+			// Iteration order isn't guaranteed. Recover elements in index
+			// order below, after validating the entire key set.
+			i := lua.ToIntegerX(L, -2, nil)
+			if i < 1 || i > maxItems {
+				return nil, errors.New("array indices must be contiguous from 1")
+			}
+			array = append(array, element{i, v})
+		default:
+			return nil, errors.New("Lua tables must be objects or arrays")
+		}
+		lua.Pop(L, 1)
+	}
+	if array != nil {
+		result := make([]any, len(array))
+		for _, p := range array {
+			if p.i > int64(len(array)) {
+				return nil, errors.New("array indices must be contiguous from 1")
+			}
+			result[p.i-1] = p.v
+		}
+		return result, nil
+	}
+	if object == nil && isArray {
+		return []any{}, nil
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	return object, nil
+}
+
+// push accepts plain Go results and honors JSON tags on typed operation data.
+func push(L *lua.State, v any, depth int) error {
+	if depth > maxDepth || lua.CheckStack(L, 3) == 0 {
+		return errors.New("operation result nesting limit exceeded")
+	}
+	switch x := v.(type) {
+	case nil:
+		lua.PushNil(L)
+	case string:
+		lua.PushGoString(L, x)
+	case bool:
+		lua.PushGoBoolean(L, x)
+	case int:
+		lua.PushInteger(L, int64(x))
+	case int64:
+		lua.PushInteger(L, x)
+	case float64:
+		lua.PushNumber(L, x)
+	case json.Number:
+		if n, err := x.Int64(); err == nil {
+			lua.PushInteger(L, n)
+		} else if f, err := x.Float64(); err == nil {
+			lua.PushNumber(L, f)
+		} else {
+			return err
+		}
+	case []any:
+		lua.NewTable(L, len(x), 0)
+		// Lua has no distinct empty array type. Preserve empty operation
+		// results across a Lua round trip without adding enumerable fields.
+		if len(x) == 0 {
+			lua.NewTable(L, 0, 1)
+			lua.PushGoBoolean(L, true)
+			lua.SetField(L, -2, lua.StringToBytes("__array"))
+			lua.SetMetatable(L, -2)
+		}
+		for i, item := range x {
+			if err := push(L, item, depth+1); err != nil {
+				return err
+			}
+			lua.RawSetI(L, -2, int64(i+1))
+		}
+	case map[string]any:
+		lua.NewTable(L, 0, len(x))
+		for key, item := range x {
+			lua.PushGoString(L, key)
+			if err := push(L, item, depth+1); err != nil {
+				return err
+			}
+			lua.RawSet(L, -3)
+		}
+	default:
+		b, err := json.Marshal(x)
+		if err != nil {
+			return err
+		}
+		dec := json.NewDecoder(bytes.NewReader(b))
+		dec.UseNumber()
+		var decoded any
+		if err = dec.Decode(&decoded); err != nil {
+			return err
+		}
+		return push(L, decoded, depth)
+	}
+	return nil
+}

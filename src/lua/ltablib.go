@@ -127,11 +127,13 @@ func tmove(L *State) int {
 		LuaL_ArgCheck(L, t <= LUA_MAXINTEGER-n+1, 4, bytePtrFromString("destination wrap around"))
 		if t > e || t <= f || (tt != 1 && Compare(L, 1, tt, LUA_OPEQ) == 0) {
 			for i = 0; i < n; i++ {
+				pollLibrary(L)
 				GetI(L, 1, f+i)
 				SetI(L, tt, t+i)
 			}
 		} else {
 			for i = n - 1; i >= 0; i-- {
+				pollLibrary(L)
 				GetI(L, 1, f+i)
 				SetI(L, tt, t+i)
 			}
@@ -270,7 +272,7 @@ func partition(L *State, lo, up IdxT) IdxT {
 // choosePivot chooses an element in the middle of [lo,up].
 func choosePivot(lo, up IdxT, rnd uint32) IdxT {
 	r4 := (up - lo) / 4
-	p := (rnd ^ lo ^ up) % (r4*2) + (lo + r4)
+	p := (rnd^lo^up)%(r4*2) + (lo + r4)
 	lua_assert(lo+r4 <= p && p <= up-r4)
 	return p
 }

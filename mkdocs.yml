@@ -28,6 +28,11 @@ nav:
   - Kaiju Engine:
     - Design goals: engine/design_goals.md
     - Build from source: engine/build_from_source.md
+    - Lua automation: engine/automation.md
+    - Import project assets: engine/automation_assets.md
+    - Author UI layouts: engine/automation_ui.md
+    - Animate and test transforms: engine/automation_animation.md
+    - MCP and gameplay testing: engine/automation_mcp.md
     - Build tags: engine/build_tags.md
     - Render targets and views: engine/render_targets.md
     - FBX importer: engine/fbx_importer.md

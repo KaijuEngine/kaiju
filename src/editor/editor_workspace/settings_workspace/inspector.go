@@ -33,7 +33,7 @@ func (f inspectorField) Kind() string {
 	switch f.Path {
 	case "EntryPointStage":
 		return "stage"
-	case "ArchiveEncryptionKey", "WebAPI.APIKey":
+	case "ArchiveEncryptionKey", "MCP.APIKey":
 		return "password"
 	}
 	switch f.Value.(type) {
@@ -104,10 +104,13 @@ func editorGroups(e *editor_settings.Settings) []inspectorGroup {
 			{"BuildTools.AndroidNDK", "Android NDK", "Path to the Android Native Development Kit.", e.BuildTools.AndroidNDK, ""},
 			{"BuildTools.JavaHome", "Java home", "Path to the Java installation.", e.BuildTools.JavaHome, ""},
 		}},
-		{"api", "Web API", []inspectorField{
-			{"WebAPI.Enabled", "Enable Web API", "Allow requests to the editor Web API.", e.WebAPI.Enabled, ""},
-			{"WebAPI.Port", "Port", "Port used by the editor Web API.", e.WebAPI.Port, ""},
-			{"WebAPI.APIKey", "API key", "Rotating this key invalidates the previous key.", e.WebAPI.APIKey, ""},
+		{"api", "MCP", []inspectorField{
+			{"MCP.Enabled", "Enable MCP", "Listen on localhost at /mcp using bearer authentication.", e.MCP.Enabled, ""},
+			{"MCP.AllowSave", "Allow saving", "Allow scripts to save stages and UI files and import project assets.", e.MCP.AllowSave, ""},
+			{"MCP.AllowBuild", "Allow builds", "Let scripts compile project code.", e.MCP.AllowBuild, ""},
+			{"MCP.AllowLaunch", "Allow launching", "Let scripts launch the built game.", e.MCP.AllowLaunch, ""},
+			{"MCP.Port", "Port", "Port used by the editor MCP.", e.MCP.Port, ""},
+			{"MCP.APIKey", "API key", "Rotating this key invalidates the previous key.", e.MCP.APIKey, ""},
 		}},
 	}
 }

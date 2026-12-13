@@ -28,9 +28,14 @@ func CreateNewProjectFromCLI(path string) {
 			slog.Error("failed to create the project", "error", err, "path", path)
 			return
 		}
-		if name := engine.LaunchParams.ProjectName; name != "" {
-			proj.SetName(name)
+		name := engine.LaunchParams.ProjectName
+		if name == "" {
+			name = proj.Settings.Name
 		}
+		if name == "" {
+			name = "Game"
+		}
+		proj.SetName(name)
 		if err := proj.Close(); err != nil {
 			slog.Error("failed to save the project configuration", "error", err)
 			return

@@ -321,6 +321,21 @@ func (e *EditorCamera) Focus(bounds geometry.AABB) {
 	}
 }
 
+// FrameBounds fits the bounding sphere inside the narrower field of view.
+// Keep Focus's wider framing for interactive selection.
+func (e *EditorCamera) FrameBounds(bounds geometry.AABB) {
+	c, ok := e.camera.(*cameras.TurntableCamera)
+	radius := bounds.Extent.Length()
+	if !ok || radius <= 0.01 {
+		e.Focus(bounds)
+		return
+	}
+	projection := c.Projection()
+	cot := max(matrix.Abs(projection[0]), matrix.Abs(projection[5]))
+	c.SetLookAt(bounds.Center)
+	c.SetZoom(1.1 * radius * matrix.Sqrt(1+cot*cot))
+}
+
 func (e *EditorCamera) pan3d(tc *cameras.TurntableCamera, mp matrix.Vec2) {
 	defer tracing.NewRegion("EditorCamera.pan3d").End()
 	if hitPoint, ok := tc.ForwardPlaneHit(mp, tc.LookAt()); ok {

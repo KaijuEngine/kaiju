@@ -439,7 +439,25 @@ func (m *StageManager) entityToTemplate(target *StageEntity) stages.EntityDescri
 	return desc
 }
 
+// Index children in stage order once per snapshot. Walking every entity
+// again for each parent made even flat stage reads quadratic.
+type stageHierarchy map[*engine.Entity][]*StageEntity
+
+func (m *StageManager) hierarchy() stageHierarchy {
+	h := make(stageHierarchy)
+	for _, e := range m.entities {
+		if !e.isDeleted {
+			h[e.Parent] = append(h[e.Parent], e)
+		}
+	}
+	return h
+}
+
 func (m *StageManager) entityToDescription(parent *StageEntity) stages.EntityDescription {
+	return m.hierarchy().describe(parent)
+}
+
+func (h stageHierarchy) describe(parent *StageEntity) stages.EntityDescription {
 	desc := &parent.StageData.Description
 	desc.Name = parent.Name()
 	desc.Locked = parent.IsLocked()
@@ -449,7 +467,7 @@ func (m *StageManager) entityToDescription(parent *StageEntity) stages.EntityDes
 	desc.DataBinding = make([]stages.EntityDataBinding, 0, len(parent.dataBindings))
 	desc.ShaderData = make([]stages.EntityDescriptionShaderDataField, 0)
 	desc.RawDataBinding = make([]any, 0, len(parent.dataBindings))
-	desc.Children = make([]stages.EntityDescription, 0)
+	desc.Children = make([]stages.EntityDescription, 0, len(h[&parent.Entity]))
 	for _, d := range parent.dataBindings {
 		db := stages.EntityDataBinding{
 			RegistraionKey: d.Gen.RegisterKey,
@@ -479,39 +497,18 @@ func (m *StageManager) entityToDescription(parent *StageEntity) stages.EntityDes
 			})
 		}
 	}
-	for _, e := range m.entities {
-		if e.isDeleted {
-			continue
-		}
-		if e.Parent == &parent.Entity {
-			m.entityToDescription(e)
-			desc.Children = append(desc.Children, e.StageData.Description)
-		}
+	for _, e := range h[&parent.Entity] {
+		desc.Children = append(desc.Children, h.describe(e))
 	}
-	return parent.StageData.Description
+	return *desc
 }
 
 func (m *StageManager) toStage() stages.Stage {
 	defer tracing.NewRegion("StageManager.toStage").End()
-	s := stages.Stage{Id: m.stageId}
-	rootCount := 0
-	for i := range m.entities {
-		if m.entities[i].isDeleted {
-			continue
-		}
-		if m.entities[i].IsRoot() {
-			rootCount++
-		}
-	}
-	s.Entities = make([]stages.EntityDescription, 0, rootCount)
-	for _, e := range m.entities {
-		if e.isDeleted {
-			continue
-		}
-		if e.IsRoot() {
-			m.entityToDescription(e)
-			s.Entities = append(s.Entities, e.StageData.Description)
-		}
+	h := m.hierarchy()
+	s := stages.Stage{Id: m.stageId, Entities: make([]stages.EntityDescription, 0, len(h[nil]))}
+	for _, root := range h[nil] {
+		s.Entities = append(s.Entities, h.describe(root))
 	}
 	return s
 }
@@ -749,7 +746,11 @@ func (m *StageManager) spawnLoadedEntity(e *StageEntity, host *engine.Host, fs *
 	e.StageData.Mesh = mesh
 	e.StageData.Bvh = km.GenerateBVH(host.Threads(), &e.Transform, e)
 	m.AddBVH(e)
+	shader := e.StageData.ShaderData
 	host.RunOnMainThread(func() {
+		if e.StageData.ShaderData != shader {
+			return
+		}
 		host.RunOnRenderThread(func(device *rendering.GPUDevice) {
 			for i := range texs {
 				texs[i].DelayedCreate(device)
