@@ -7,10 +7,10 @@
 package entity_data_binding
 
 import (
+	"log/slog"
 	"reflect"
 
-	"kaijuengine.com/editor/codegen"
-	"kaijuengine.com/editor/codegen/reflect_helpers"
+	"kaijuengine.com/engine/component_schema/go_binding"
 )
 
 func ToDataBinding(name string, target any) EntityDataEntry {
@@ -24,18 +24,11 @@ func ToDataBinding(name string, target any) EntityDataEntry {
 	g.Fields = make([]EntityDataField, t.NumField())
 	g.BoundData = target
 	for i := range t.NumField() {
-		f := t.Field(i)
-		fieldValue := v.Field(i)
-		g.Fields[i] = EntityDataField{
-			Idx:  i,
-			Name: f.Name,
-			Type: reflect_helpers.CanonicalTypeName(f.Type.Name()),
-			Pkg:  f.Type.PkgPath(),
+		field, err := go_binding.DescribeField(t.Field(i), nil)
+		if err != nil {
+			slog.Warn("invalid reflected field metadata", "field", field.Name, "error", err)
 		}
-		if fieldValue.IsValid() && fieldValue.CanInterface() {
-			g.Fields[i].Value = fieldValue.Interface()
-		}
-		g.Gen.FieldGens = append(g.Gen.FieldGens, codegen.GeneratedType{})
+		g.Fields[i] = bindingField(field, i, v.Field(i))
 	}
 	return g
 }

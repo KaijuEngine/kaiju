@@ -11,21 +11,24 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"uuid"
 
-	"github.com/KaijuEngine/uuid"
-
+	"kaijuengine.com/editor/project"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/stages"
 )
 
 type Document struct {
-	Stage  stages.Stage
-	Name   string
-	Cache  *db.Cache
-	Files  *pfs.FileSystem
-	source *stageFile
-	index  map[string]entitySlot
+	// The live editor supplies its current snapshot. Offline scripts discover
+	// components lazily, without persisting metadata in undo or stage data.
+	Bindings project.ComponentBindings
+	Stage    stages.Stage
+	Name     string
+	Cache    *db.Cache
+	Files    *pfs.FileSystem
+	source   *stageFile
+	index    map[string]entitySlot
 }
 
 // Clones share the project's file handle and last saved revision. Undoing an
@@ -74,7 +77,7 @@ func openDocument(fs *pfs.FileSystem, selector string) (*Document, error) {
 		selector = config.EditorSettings.LatestOpenStage
 	}
 	if selector == "" {
-		d.Stage.Id = uuid.NewString()
+		d.Stage.Id = uuid.NewV4().String()
 		d.Name = "Main"
 		return d, nil
 	}
@@ -224,7 +227,7 @@ func (d *Document) setEntryPoint() error {
 	if err != nil {
 		return err
 	}
-	temp := pfs.DatabaseFolder + "/.project-" + uuid.NewString()
+	temp := pfs.DatabaseFolder + "/.project-" + uuid.NewV4().String()
 	if err = d.Files.WriteFile(temp, append(raw, '\n'), 0644); err != nil {
 		return err
 	}

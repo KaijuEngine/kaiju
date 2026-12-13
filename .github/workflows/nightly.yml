@@ -10,6 +10,7 @@ permissions:
 
 env:
   CGO_ENABLED: "0"
+  GO_VERSION: "1.27.x"
 
 jobs:
   check-changes:
@@ -76,7 +77,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.26.x"
+          go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: src/go.sum
 
       - name: Restore Vulkan SDK from Cache
@@ -132,7 +133,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.26.x"
+          go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: src/go.sum
 
       - name: Install system dependencies
@@ -187,7 +188,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.26.x"
+          go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: src/go.sum
 
       - name: Restore Vulkan SDK from Cache

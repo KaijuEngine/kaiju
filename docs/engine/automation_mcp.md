@@ -90,10 +90,17 @@ Start with `inspect` and `{"query":"session"}` to identify the session and its c
 |---|---|---|
 | `help` | `{"query":"game"}` | Matching operation names and usage examples |
 | `inspect` | `{"query":"game.list","filter":"player","limit":10}` | Read-only state with matching registered entities |
+| `inspect` | `{"query":"components.list","filter":"Camera*","limit":10}` | Matching schema summaries in ID order |
+| `inspect` | `{"query":"components.describe","params":{"id":"engine_entity_data_camera.CameraEntityData"}}` | Field types, defaults and constraints for an exact component ID |
 | `execute` | `{"script":"return kaiju.game.find('Player')"}` | Script return value and captured print output |
 | `capture` | `{"target":"game","settle":2}` | PNG image plus framebuffer width, height and presented frame ID |
 
-The session reports `apiVersion` (currently `1`), `mode` and `capabilities`. Use `help` to look up a method's `effect` and usage. For example, ask for `animation` in the editor, then pass the following objects as tool arguments on the [Lift example](automation_animation.md).
+The session reports `apiVersion` (currently `1`), `mode` and `capabilities`.
+With the `components` capability, use the ID returned by `components.list` for
+[schema inspection](automation.md#inspect-component-schemas). MCP inspection
+defaults to 100 list results. Narrow the filter or raise the limit for larger projects.
+
+Use `help` to look up a method's `effect` and usage. For example, ask for `animation` in the editor, then pass the following objects as tool arguments on the [Lift example](automation_animation.md).
 
 | Tool | Arguments |
 | --- | --- |

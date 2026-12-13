@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	db "kaijuengine.com/editor/project/project_database/content_database"
-	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"kaijuengine.com/rendering/vfx"
 )
@@ -157,18 +157,24 @@ func (w *guidFields) entity(obj map[string]any) {
 	for _, key := range []string{"Data", "DataBinding"} {
 		objects(obj[key], func(binding map[string]any) {
 			name, _ := binding["RegistraionKey"].(string)
-			b := stages.EntityDataBinding{RegistraionKey: name}
+			version := 0
+			if raw, exists := binding["Version"]; exists {
+				if n, err := strconv.Atoi(fmt.Sprint(raw)); err == nil {
+					version = n
+				} else {
+					version = -1
+				}
+			}
 			fields, _ := binding["Fields"].(map[string]any)
 			for field, v := range fields {
 				s, ok := v.(string)
 				if !ok || kaiju_mesh.ParseMeshRef(s).Asset != w.change.From {
 					continue
 				}
-				if _, ok := w.project.EntityDataBinding(name); !ok {
+				content, known := w.project.contentReferenceField(name, version, field)
+				if !known {
 					w.unknown = true
-					continue
-				}
-				if w.project.isContentIdDataBindingField(&b, field) {
+				} else if content {
 					fields[field] = w.value(v)
 				}
 			}

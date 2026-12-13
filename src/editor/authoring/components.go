@@ -1,16 +1,19 @@
 package authoring
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"reflect"
 	"slices"
-	"strings"
 
-	"kaijuengine.com/editor/codegen/reflect_helpers"
+	"kaijuengine.com/editor/codegen"
+	"kaijuengine.com/editor/project"
+	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/component_schema"
+	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/engine_entity_data/content_id"
@@ -24,8 +27,8 @@ import (
 	"kaijuengine.com/matrix"
 )
 
-// Only concrete, built-in data types are writable. Unknown game-defined
-// bindings survive edits unchanged.
+// The original shorthand names remain available independently of source
+// discovery. Gameplay components are addressed by stable schema ID.
 var componentTypes = map[string]engine.EntityData{
 	"camera":    camera.CameraEntityData{},
 	"light":     light.LightEntityData{},
@@ -47,33 +50,83 @@ func init() {
 	}
 }
 
-func initialBinding(data engine.EntityData) stages.EntityDataBinding {
-	fields := args{}
-	t := reflect.TypeOf(data)
-	for i := 0; i < t.NumField(); i++ {
-		f := t.Field(i)
-		if !f.IsExported() {
-			continue
-		}
-		v := reflect.Zero(f.Type).Interface()
-		s, ok := f.Tag.Lookup("default")
-		if clamp, has := f.Tag.Lookup("clamp"); has {
-			s, _, ok = strings.Cut(clamp, ",")
-		}
-		if ok {
-			v = reflect_helpers.StringToTypeValue(f.Type.Name(), s)
-		}
-		fields[f.Name] = v
+// ComponentBindings is independent of the built-in aliases used by stage
+// edits. Content-only projects can still inspect the stock components.
+func (d *Document) ComponentBindings(ctx context.Context) (project.ComponentBindings, error) {
+	if d.Bindings != nil {
+		return d.Bindings, nil
 	}
-	return stages.EntityDataBinding{RegistraionKey: pod.QualifiedNameForLayout(data), Fields: fields}
+	if d.Files != nil && d.Files.FileExists(project_file_system.ProjectModFile) {
+		return project.DiscoverComponentBindings(ctx, d.Files)
+	}
+	bindings := make(project.ComponentBindings, 0, len(componentTypes))
+	for id, alias := range componentNames {
+		bindings = append(bindings, codegen.GeneratedTypeFromValue(id, componentTypes[alias]))
+	}
+	return bindings, nil
 }
 
-func componentSpecs() []args {
+func initialBinding(data engine.EntityData) (stages.EntityDataBinding, error) {
+	t := reflect.TypeOf(data)
+	schema, err := go_binding.Describe(pod.QualifiedNameForLayout(data), t.Name(), reflect.VisibleFields(t), nil)
+	if err != nil {
+		return stages.EntityDataBinding{}, err
+	}
+	// Keep concrete reference and enum types for the stage without registering
+	// a temporary layout in the runtime POD registry.
+	instance := reflect.New(t).Elem()
+	fields := make(args, len(schema.Fields))
+	for _, field := range schema.Fields {
+		dst := go_binding.FieldValue(instance, field.Name)
+		if err := go_binding.ApplyDefault(dst, field); err != nil {
+			return stages.EntityDataBinding{}, fmt.Errorf("%s.%s: %w", schema.ID, field.Name, err)
+		}
+		fields[field.Name] = dst.Interface()
+	}
+	return stages.EntityDataBinding{RegistraionKey: schema.ID, Fields: fields}, nil
+}
+
+// NeedsComponentBindings keeps ordinary built-in edits available even if a
+// project cannot currently compile. Automation resolves only one discovery
+// snapshot for all script edits and schema queries in a transaction.
+func NeedsComponentBindings(a map[string]any) bool {
+	changes, _ := a["components"].(args)
+	for key := range changes {
+		if _, ok := componentTypes[key]; !ok {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Document) componentLayout(name string) (component_schema.Component, reflect.Type, error) {
+	if typ, ok := componentTypes[name]; ok {
+		t := reflect.TypeOf(typ)
+		c, err := go_binding.Describe(pod.QualifiedNameForLayout(typ), t.Name(), reflect.VisibleFields(t), nil)
+		return c, t, err
+	}
+	c, err := d.Bindings.ComponentSchema(name)
+	if err != nil {
+		return c, nil, err
+	}
+	for _, g := range d.Bindings {
+		if g.RegisterKey == name && g.Type != nil && g.Type.Kind() == reflect.Struct {
+			return c, g.Type, nil
+		}
+	}
+	return c, nil, fmt.Errorf("missing layout for component %q", name)
+}
+
+func componentSpecs() ([]args, error) {
 	out := make([]args, 0, len(componentTypes))
 	for _, name := range slices.Sorted(maps.Keys(componentTypes)) {
-		out = append(out, args{"name": name, "fields": initialBinding(componentTypes[name]).Fields})
+		binding, err := initialBinding(componentTypes[name])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, args{"name": name, "fields": binding.Fields})
 	}
-	return out
+	return out, nil
 }
 
 func (d *Document) editComponents(e *entity, a args) error {
@@ -97,14 +150,19 @@ func (d *Document) editComponents(e *entity, a args) error {
 	}
 	e.DataBinding = slices.Clone(e.DataBinding)
 	e.RawDataBinding = nil
+	edited := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(changes)) {
-		data, ok := componentTypes[name]
-		if !ok {
-			return fmt.Errorf("unknown component %q", name)
+		schema, typ, err := d.componentLayout(name)
+		if err != nil {
+			return err
 		}
+		if edited[schema.ID] {
+			return fmt.Errorf("multiple edits to component %q", schema.ID)
+		}
+		edited[schema.ID] = true
 		idx := -1
 		for i, b := range e.DataBinding {
-			if componentNames[b.RegistraionKey] == name {
+			if b.RegistraionKey == schema.ID {
 				if idx != -1 {
 					return fmt.Errorf("ambiguous component %q", name)
 				}
@@ -122,25 +180,47 @@ func (d *Document) editComponents(e *entity, a args) error {
 		if !ok {
 			return fmt.Errorf("%s needs a table of fields", name)
 		}
-		if idx == -1 {
-			idx = len(e.DataBinding)
-			e.DataBinding = append(e.DataBinding, initialBinding(data))
+		instance, err := go_binding.DefaultsFor(schema, typ)
+		if err != nil {
+			return err
 		}
-		b := &e.DataBinding[idx]
-		b.Fields = maps.Clone(b.Fields)
-		if b.Fields == nil {
-			b.Fields = args{}
+		binding := stages.EntityDataBinding{RegistraionKey: schema.ID, Fields: args{}}
+		if schema.Version > 1 {
+			binding.Version = schema.Version
+		}
+		if idx >= 0 {
+			old := e.DataBinding[idx]
+			saved, err := schema.Migrate(old.Version, old.Fields)
+			if err != nil {
+				return err
+			}
+			for key, value := range saved {
+				dst := go_binding.FieldValue(instance, key)
+				if !dst.IsValid() {
+					binding.Fields[key] = value // preserve unknown fields on edit
+				} else if err := engine.TrySetEntityDataValue(dst, value); err != nil {
+					return fmt.Errorf("%s.%s: %w", name, key, err)
+				}
+			}
+		}
+		for _, field := range schema.Fields {
+			binding.Fields[field.Name] = go_binding.FieldValue(instance, field.Name).Interface()
 		}
 		for key, value := range fields {
-			f, ok := reflect.TypeOf(data).FieldByName(key)
-			if !ok || !f.IsExported() || value == nil {
+			f, ok := go_binding.LookupField(typ, key)
+			if !ok || value == nil {
 				return fmt.Errorf("invalid field %s.%s", name, key)
 			}
 			converted, err := d.fieldValue(f.Type, value)
 			if err != nil {
 				return fmt.Errorf("%s.%s: %w", name, key, err)
 			}
-			b.Fields[key] = converted
+			binding.Fields[key] = converted
+		}
+		if idx < 0 {
+			e.DataBinding = append(e.DataBinding, binding)
+		} else {
+			e.DataBinding[idx] = binding
 		}
 	}
 	return nil
@@ -169,13 +249,9 @@ func (d *Document) fieldValue(t reflect.Type, value any) (any, error) {
 		}
 		value = l.id()
 	}
-	raw, err := json.Marshal(value)
-	if err != nil {
+	v := reflect.New(t).Elem()
+	if err := engine.TrySetEntityDataValue(v, value); err != nil {
 		return nil, err
 	}
-	v := reflect.New(t)
-	if err = json.Unmarshal(raw, v.Interface()); err != nil {
-		return nil, err
-	}
-	return v.Elem().Interface(), nil
+	return v.Interface(), nil
 }

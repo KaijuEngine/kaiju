@@ -159,14 +159,15 @@ type UI struct {
 	layout           Layout
 	dragStartPos     matrix.Vec3
 	downPos          matrix.Vec2
-	elmType          ElementType
-	dirtyType        DirtyType
-	shaderData       *ShaderData
-	textureSize      matrix.Vec2
-	lastClick        float64
-	poolId           pooling.PoolGroupId
-	id               pooling.PoolIndex
-	flags            uiBits
+	// Pack these small fields before the next word-aligned field.
+	elmType     ElementType
+	id          pooling.PoolIndex
+	flags       uiBits
+	dirtyType   DirtyType
+	shaderData  *ShaderData
+	textureSize matrix.Vec2
+	lastClick   float64
+	poolId      pooling.PoolGroupId
 }
 
 func (b uiBits) hovering() bool    { return b&uiBitsHovering != 0 }

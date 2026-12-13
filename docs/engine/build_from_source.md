@@ -6,7 +6,7 @@ title: Build from source | Kaiju Engine
 
 ## Prerequisites
 
-Use Go 1.26 or newer on amd64 or arm64. The desktop engine, editor and generated games
+Use Go 1.27 or newer on amd64 or arm64. The desktop engine, editor and generated games
 build with `CGO_ENABLED=0` and need no C compiler, Vulkan headers or import libraries.
 You still need a Vulkan driver at runtime and the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home)
 for shader development and validation tools.
@@ -101,7 +101,7 @@ go test -count=1 ./platform/dynlib ./rendering/vulkan ./rendering
 The driver test creates a Vulkan instance and device, maps memory, submits command
 buffers and tears down the device without opening a window. On Linux this command
 also runs `TestPthreadCalls`. The thread startup hooks in `platform/dynlib` supply
-the thread-local storage graphics drivers expect on Go 1.26 and 1.27. Linux builds
+the thread-local storage graphics drivers expect on Go 1.27. Linux builds
 with CGO enabled use the toolchain's thread support and locate the system loader
 through `/proc/self/maps`.
 

@@ -17,8 +17,13 @@ var LaunchParams = LaunchParameters{}
 
 type LaunchParameters struct {
 	Generate        string
+	SchemaOutput    string
 	NewProject      string
 	UpgradeProject  string
+	EngineProject   string
+	EngineMode      string
+	EnginePath      string
+	EngineVersion   string
 	ProjectName     string
 	ProjectTemplate string
 	IntegrationTest string
@@ -31,9 +36,14 @@ type LaunchParameters struct {
 }
 
 func LoadLaunchParams() {
-	flag.StringVar(&LaunchParams.Generate, "generate", "", "The generator to run: 'pluginapi'")
+	flag.StringVar(&LaunchParams.Generate, "generate", "", "The generator to run: 'pluginapi' or 'schema' (debug builds)")
+	flag.StringVar(&LaunchParams.SchemaOutput, "schema-output", "", "Write generated component schema JSON to this file instead of stdout")
 	flag.StringVar(&LaunchParams.NewProject, "newproject", "", "Create a new blank project at the specified path")
-	flag.StringVar(&LaunchParams.UpgradeProject, "upgradeproject", "", "Upgrade the engine code at the specified path")
+	flag.StringVar(&LaunchParams.UpgradeProject, "upgradeproject", "", "Upgrade a project and refresh stock content")
+	flag.StringVar(&LaunchParams.EngineProject, "engineproject", "", "Configure the engine of an existing project at this path")
+	flag.StringVar(&LaunchParams.EngineMode, "enginemode", "", "Engine for -newproject or -engineproject (managed, embedded, custom)")
+	flag.StringVar(&LaunchParams.EnginePath, "enginepath", "", "Custom checkout or module path, absolute or relative to the project")
+	flag.StringVar(&LaunchParams.EngineVersion, "engineversion", "", "Managed SDK version to pin (defaults to this editor's SDK)")
 	flag.StringVar(&LaunchParams.ProjectName, "projectname", "", "Name of the project to create (used with -newproject)")
 	flag.StringVar(&LaunchParams.ProjectTemplate, "projecttemplate", "", "Path to a template zip to use (used with -newproject)")
 	if runtime.GOOS == "windows" {

@@ -11,11 +11,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"uuid"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/klib"
-
-	"github.com/KaijuEngine/uuid"
 )
 
 const ManifestName = ".kaiju.json"
@@ -47,7 +46,7 @@ type Manifest struct {
 	Files    map[string]ContentConfig `json:"files,omitempty"`
 }
 
-func newID() string                  { return uuid.Must(uuid.NewV7()).String() }
+func newID() string                  { return uuid.NewV7().String() }
 func ManifestPath(dir string) string { return filepath.ToSlash(filepath.Join(dir, ManifestName)) }
 
 func ReadManifest(root *pfs.FileSystem, dir string) (Manifest, error) {

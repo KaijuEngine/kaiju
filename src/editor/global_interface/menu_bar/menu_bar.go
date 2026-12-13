@@ -123,6 +123,7 @@ func (b *MenuBar) renderDocument() error {
 			"clickOpenStage":           b.clickOpenStage,
 			"clickSaveStage":           b.clickSaveStage,
 			"clickOpenCodeEditor":      b.clickOpenCodeEditor,
+			"clickProjectEngine":       b.clickProjectEngine,
 			"clickBuild":               b.clickBuild,
 			"clickBuildAndRun":         b.clickBuildAndRun,
 			"clickBuildRelease":        b.clickBuildRelease,
@@ -230,6 +231,14 @@ func (b *MenuBar) showPopup(target, pop *document.Element) {
 	}
 	b.setPopupUiPos(target, pop)
 	b.doc.ApplySubtreeStyles(pop)
+	if pop.Attribute("id") == "filePopup" {
+		entry, _ := b.doc.GetElementById("projectEngine")
+		label := "Project engine..."
+		if cfg, err := b.handler.Project().EngineConfig(); err == nil {
+			label = "Project engine (" + cfg.Mode + ")..."
+		}
+		entry.InnerLabel().SetText(label)
+	}
 	if pop.Attribute("id") == "viewPopup" {
 		grid, _ := b.doc.GetElementById("toggleGrid")
 		label := "Show Grid"
@@ -305,17 +314,18 @@ func (b *MenuBar) clickCreateEntityData(*document.Element) {
 	defer tracing.NewRegion("MenuBar.clickCreateEntityData").End()
 	b.hidePopups()
 	b.handler.BlurInterface()
-	create_entity_data.Show(b.uiMan.Host, b.handler.ProjectFileSystem(), create_entity_data.Config{
-		OnCreate: func() {
-			// TODO:  Rather than doing a broad ReadSourceCode, just do a
-			// targeted import of the specific file. Would need to return it
-			// in the callback.
-			// goroutine
+	_, err := create_entity_data.Show(b.uiMan.Host, b.handler.ProjectFileSystem(), create_entity_data.Config{
+		OnCreate: func(path string) {
 			go b.handler.Project().ReadSourceCode()
 			b.handler.FocusInterface()
+			b.handler.OpenCodeEditorAt(path)
 		},
 		OnCancel: b.handler.FocusInterface,
 	})
+	if err != nil {
+		b.handler.FocusInterface()
+		slog.Error("failed to open gameplay component dialog", "error", err)
+	}
 }
 
 func (b *MenuBar) clickCreateHtmlUi(*document.Element) {

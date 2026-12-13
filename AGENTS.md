@@ -7,7 +7,7 @@ This file provides essential information for AI agents working with the Kaiju En
 Kaiju Engine is a 2D/3D game engine written in Go (Golang) backed by Vulkan. It features a custom-built math library, hierarchical entity system, and modular rendering architecture. The engine is cross-platform (Windows, Linux, Mac, Android).
 
 - **Module**: `kaijuengine.com`
-- **Go Version**: 1.26.0+
+- **Go Version**: 1.27.0+
 - **Build Tags**: `debug`, `editor`, platform-specific (`.windows.go`, `.darwin.go`, `.linux.go`, `.android.go`)
 
 ## Native bindings
@@ -954,7 +954,7 @@ uiCamera := host.Cameras.UI
 ## Building the Project
 
 ### Prerequisites
-- Go 1.26.0+
+- Go 1.27.0+
 - Desktop builds use `CGO_ENABLED=0`. Set this in the shell before building or testing. Android packaging still requires CGO and the NDK.
 - Vulkan SDK
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"unicode/utf8"
 
 	"kaijuengine.com/lua"
@@ -175,6 +176,10 @@ func push(L *lua.State, v any, depth int) error {
 	case json.Number:
 		if n, err := x.Int64(); err == nil {
 			lua.PushInteger(L, n)
+		} else if _, err := strconv.ParseUint(x.String(), 10, 64); err == nil {
+			// Lua integers are signed. Preserve large uint64 defaults and
+			// enum values as decimal text instead of rounding through a double.
+			lua.PushGoString(L, x.String())
 		} else if f, err := x.Float64(); err == nil {
 			lua.PushNumber(L, f)
 		} else {
