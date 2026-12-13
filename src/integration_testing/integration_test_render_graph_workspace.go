@@ -20,6 +20,7 @@ import (
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_workspace"
+	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace/render_graph_workspace"
 	"kaijuengine.com/editor/memento"
 	"kaijuengine.com/editor/project"
@@ -259,7 +260,7 @@ func assertRenderGraphSplineScreenshot(host *engine.Host, workspace *render_grap
 	}
 	graphRect := renderGraphWorkspaceGraphRect(host, workspace, bounds)
 	graphTop := graphRect.Min.Y
-	stageRect := image.Rect(graphRect.Min.X, bounds.Min.Y+24, graphRect.Max.X, graphTop)
+	stageRect := image.Rect(graphRect.Min.X, bounds.Min.Y+int(host.Window.ScalePixels(common_workspace.MenuBarHeight)), graphRect.Max.X, graphTop)
 	if pixels := countSaturatedPixels(img, stageRect); pixels < 150 {
 		return fmt.Errorf("expected rendered scene content in top stage viewport, found %d saturated pixels", pixels)
 	}
@@ -513,7 +514,8 @@ func renderGraphWorkspaceGraphRect(host *engine.Host, workspace *render_graph_wo
 			}
 		}
 	}
-	graphTop := bounds.Min.Y + int(24+float32(bounds.Dy()-45)*0.5)
+	menuHeight := host.Window.ScalePixels(common_workspace.MenuBarHeight)
+	graphTop := bounds.Min.Y + int(menuHeight+(float32(bounds.Dy())-menuHeight-host.Window.ScalePixels(20.8))*0.5)
 	return image.Rect(bounds.Min.X, graphTop, bounds.Max.X, bounds.Max.Y)
 }
 

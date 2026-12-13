@@ -9,6 +9,7 @@ package render_graph_workspace
 import (
 	"strings"
 
+	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
@@ -193,7 +194,7 @@ func (m *renderGraphCreateNodeMenu) positionRoot() {
 	layout := m.root.UI.Layout()
 	size := layout.PixelSize()
 	margin := win.ScalePixels(8)
-	top := win.ScalePixels(renderGraphMenuBarHeight) + margin
+	top := win.ScalePixels(common_workspace.MenuBarHeight) + margin
 	bottom := matrix.Float(win.Height()) - win.ScalePixels(renderGraphStatusBarHeight) - margin
 	x := matrix.Clamp(position.X(), margin, max(margin, matrix.Float(win.Width())-size.X()-margin))
 	y := matrix.Clamp(position.Y(), top, max(top, bottom-size.Y()))

@@ -189,7 +189,7 @@ func (w *UIWorkspace) readRatio() {
 func (w *UIWorkspace) applyRatio() {
 	ww := matrix.Float(w.Host.Window.Width())
 	wh := matrix.Float(w.Host.Window.Height())
-	top := float32(24)
+	top := w.Host.Window.ScalePixels(common_workspace.MenuBarHeight)
 	bottom := helpers.NumFromLength("3.3em", w.Host.Window)
 	drawArea := matrix.NewVec4(0, top, ww, wh-top-bottom)
 	drawW := drawArea.Z()

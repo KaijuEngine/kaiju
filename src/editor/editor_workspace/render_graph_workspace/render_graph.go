@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 
+	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/memento"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
@@ -18,7 +19,6 @@ import (
 )
 
 const (
-	renderGraphMenuBarHeight   = float32(24.0)
 	renderGraphStatusBarHeight = float32(20.8)
 	renderGraphMinZoom         = matrix.Float(0.35)
 	renderGraphMaxZoom         = matrix.Float(1.0)
@@ -733,11 +733,11 @@ func (g *renderGraph) applyLayout() bool {
 	if viewport.width <= 0 || viewport.height <= 0 {
 		windowWidth := float32(g.host.Window.Width())
 		windowHeight := float32(g.host.Window.Height())
-		contentHeight := max(1, windowHeight-g.host.Window.ScalePixels(renderGraphMenuBarHeight+renderGraphStatusBarHeight))
+		contentHeight := max(1, windowHeight-g.host.Window.ScalePixels(common_workspace.MenuBarHeight+renderGraphStatusBarHeight))
 		stageHeight := max(1, contentHeight*0.5)
 		viewport = renderGraphViewport{
 			x:      0,
-			y:      g.host.Window.ScalePixels(renderGraphMenuBarHeight) + stageHeight,
+			y:      g.host.Window.ScalePixels(common_workspace.MenuBarHeight) + stageHeight,
 			width:  max(1, windowWidth),
 			height: max(1, contentHeight-stageHeight),
 		}

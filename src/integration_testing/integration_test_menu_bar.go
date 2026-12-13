@@ -14,6 +14,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
+	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/platform/hid"
 )
 
@@ -28,6 +29,7 @@ type menuTestHandler struct {
 
 func (h *menuTestHandler) Project() *project.Project           { return &h.project }
 func (h *menuTestHandler) Settings() *editor_settings.Settings { return &editor_settings.Settings{} }
+func (h *menuTestHandler) WorkspaceSelected(id string)         { h.bar.SetActiveTab(id) }
 func (h *menuTestHandler) CreateNewStage()                     { h.newStages++ }
 func (h *menuTestHandler) BlurInterface() {
 	h.blurDepth++
@@ -60,6 +62,20 @@ func testMenuBar(host *engine.Host) {
 	if err := h.bar.Initialize(host, h); err != nil {
 		panic(err)
 	}
+	var menu *document.Document
+	markup.InspectDocument = func(_ string, doc *document.Document) { menu = doc }
+	h.bar.RebuildWorkspaceTabs([]menu_bar.WorkspaceTab{
+		{ID: "stage", DisplayName: "Stage"},
+		{ID: "content", DisplayName: "Content"},
+		{ID: "graph", DisplayName: "Render Graph"},
+		{ID: "vfx", DisplayName: "VFX"},
+		{ID: "ui", DisplayName: "UI"},
+		{ID: "vulkan", DisplayName: "Vulkan"},
+		{ID: "settings", DisplayName: "Settings"},
+		{ID: "scripting", DisplayName: "Scripting"},
+	}, "stage")
+	markup.InspectDocument = nil
+	contentTab, _ := menu.GetElementById("tab_content")
 	// Stage creates its independent panel documents after the global menu.
 	// Their backgrounds overlap the left side of the dropdown.
 	h.workspace.Init(host)
@@ -91,8 +107,8 @@ func testMenuBar(host *engine.Host) {
 	}
 	fileBrightness := func(img *image.RGBA) uint8 {
 		var peak uint8
-		for y := scale(4); y < scale(24); y++ {
-			for x := scale(36); x < scale(66); x++ {
+		for y := scale(4); y < scale(30); y++ {
+			for x := scale(45); x < scale(70); x++ {
 				peak = max(peak, img.RGBAAt(x, y).R)
 			}
 		}
@@ -100,13 +116,35 @@ func testMenuBar(host *engine.Host) {
 	}
 	var idle, hovered, exited uint8
 	var coversHierarchy, coversTray bool
-	host.RunAfterFrames(8, func() {
-		idle = fileBrightness(shot())
-		move(48, 15) // File
+	checkTabs := func(img *image.RGBA, active string) {
+		for _, tab := range menu.GetElementsByGroup("tabs") {
+			id := tab.Attribute("data-workspace-id")
+			rect := elementBoundsRectangle(host, img.Bounds(), tab.UI)
+			// Sample the padding to avoid the rounded corners and text.
+			fill := img.RGBAAt(rect.Min.X+scale(4), rect.Min.Y+rect.Dy()/2)
+			want := color.RGBA{28, 27, 26, 255}
+			if id == active {
+				want = color.RGBA{78, 50, 44, 255}
+			}
+			if fill != want || tab.HasClass("tabSelected") != (id == active) {
+				panic(fmt.Sprintf("active %s, tab %s at %v has fill %v and classes %v", active, id, rect, fill, tab.ClassList()))
+			}
+		}
+	}
+	host.RunAfterFrames(4, func() { move(2, 2) })
+	host.RunAfterFrames(7, func() {
+		checkTabs(shot(), "stage")
+		contentTab.UI.ExecuteEvent(ui.EventTypeClick)
+	})
+	host.RunAfterFrames(10, func() {
+		img := shot()
+		checkTabs(img, "content")
+		idle = fileBrightness(img)
+		move(58, 19) // File
 	})
 	host.RunAfterFrames(14, func() {
 		hovered = fileBrightness(shot())
-		move(145, 15) // Create
+		move(152, 19) // Create
 	})
 	host.RunAfterFrames(20, func() {
 		exited = fileBrightness(shot())
@@ -131,21 +169,20 @@ func testMenuBar(host *engine.Host) {
 			}
 			return count > area.Dx()*area.Dy()/2
 		}
-		coversHierarchy = rowVisible(image.Rect(scale(130), scale(34), scale(150), scale(44)))
+		coversHierarchy = rowVisible(image.Rect(scale(135), scale(47), scale(147), scale(57)))
 		content, _ := tray.GetElementById("contentArea")
 		trayY := elementBoundsRectangle(host, img.Bounds(), content.UI).Min.Y + scale(12)
 		coversTray = trayY >= scale(465) || rowVisible(image.Rect(scale(200), trayY, scale(218), trayY+scale(8)))
-		move(48, 15) // Switch to File while Create is open.
+		move(58, 19) // Switch to File while Create is open.
 	})
-	host.RunAfterFrames(34, func() {
-		move(100, 39) // New stage, overlapping the hierarchy.
-		win.Mouse.SetDown(hid.MouseButtonLeft)
-	})
+	// Let the File menu process hover before pressing New stage.
+	host.RunAfterFrames(32, func() { move(100, 56) })
+	host.RunAfterFrames(34, func() { win.Mouse.SetDown(hid.MouseButtonLeft) })
 	host.RunAfterFrames(36, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
 	host.RunAfterFrames(42, func() {
 		h.project.FileSystem().Close()
 		os.Remove(dir)
-		if idle >= 200 || int(hovered) <= int(idle)+20 || exited != idle || !coversHierarchy || !coversTray || h.newStages != 1 || h.blurDepth != 0 {
+		if idle >= 235 || int(hovered) <= int(idle)+20 || exited != idle || !coversHierarchy || !coversTray || h.newStages != 1 || h.blurDepth != 0 {
 			panic(fmt.Errorf("menu caption brightness idle/hover/exit %d/%d/%d, covered hierarchy/tray %t/%t, New stage calls %d, remaining blur depth %d", idle, hovered, exited, coversHierarchy, coversTray, h.newStages, h.blurDepth))
 		}
 		os.Exit(0)

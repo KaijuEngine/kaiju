@@ -14,6 +14,9 @@ import (
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
+// MenuBarHeight matches --ed-menu-bar-height for workspaces laid out in Go.
+const MenuBarHeight = 38
+
 type CommonWorkspace struct {
 	Host      *engine.Host
 	Doc       *document.Document
