@@ -21,8 +21,8 @@ type vulkanDrawScratch struct {
 	specs       []combinedTargetSpec
 	signature   []byte
 	set         vk.DescriptorSet
-	buffer      vk.Buffer
-	offset      vk.DeviceSize
+	buffers     [3]vk.Buffer
+	offsets     [3]vk.DeviceSize
 	blit        vk.ImageBlit
 	scissor     vk.Rect2D
 	cascade     int
@@ -41,8 +41,28 @@ func (s *vulkanDrawScratch) bindSet(cmd vk.CommandBuffer, layout vk.PipelineLayo
 }
 
 func (s *vulkanDrawScratch) bindVertex(cmd vk.CommandBuffer, binding uint32, buffer vk.Buffer, offset vk.DeviceSize) {
-	s.buffer, s.offset = buffer, offset
-	vk.CmdBindVertexBuffers(cmd, binding, 1, &s.buffer, &s.offset)
+	s.buffers[0], s.offsets[0] = buffer, offset
+	vk.CmdBindVertexBuffers(cmd, binding, 1, &s.buffers[0], &s.offsets[0])
+}
+
+// Mesh and instance data always occupy bindings 0 and 1. A split static
+// pipeline adds the zero-stride material header at 2. Bind all three in
+// one call, even when the model stream lives in device-local memory.
+func (s *vulkanDrawScratch) staticBindings(vertices vk.Buffer, f *staticInstanceFrame, split bool) uint32 {
+	header := vk.Buffer(f.block.buffer.Handle)
+	models := header
+	if !f.key.direct && f.chunk.resident != nil {
+		models = vk.Buffer(f.chunk.resident.buffer.Handle)
+	}
+	// Read immutable offsets from the CPU template, not the GPU mapping.
+	b := &f.chunk.template
+	s.buffers[0], s.offsets[0] = vertices, 0
+	s.buffers[1], s.offsets[1] = models, vk.DeviceSize(b.InstanceOffset(0))*4
+	if split {
+		s.buffers[2], s.offsets[2] = header, vk.DeviceSize(b.StaticTailOffset())*4
+		return 3
+	}
+	return 2
 }
 
 // Append descriptor payloads only on cache misses. The growable arrays may

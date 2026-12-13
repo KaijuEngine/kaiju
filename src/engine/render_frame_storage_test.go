@@ -83,21 +83,55 @@ func TestTurntableFrameStorage(t *testing.T) {
 	}
 }
 
+func TestRenderThreadRejectsRequestsDuringTeardown(t *testing.T) {
+	r := NewRenderThread(nil)
+	done := make(chan error, 1)
+	go func() { done <- r.Stop() }()
+	stop := <-r.requests
+	if !stop.stop {
+		t.Fatal("missing stop request")
+	}
+	// The last request is being processed, but stopped is still open.
+	if err := r.Submit(RenderFrame{}); err == nil {
+		t.Error("queued frame after the stop request")
+	}
+	if err := r.enqueueExternal(renderThreadRequest{done: make(chan error, 1)}); err == nil {
+		t.Error("queued synchronous request during teardown")
+	}
+	stop.done <- nil
+	close(r.stopped)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestThreadedFrameHandoff(t *testing.T) {
 	h := NewHost("thread", nil, nil)
 	h.Window = &windowing.Window{}
 	r := NewRenderThread(h)
+	r.requestWait.initialize()
+	r.preparedWait.initialize()
 	h.renderThread = r
+	prep := FramePreparationTiming{Wait: -1, Capture: -1}
+	h.TrackFramePreparation(&prep)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for req := range r.requests {
+		for {
+			req, ok := renderReceive(&r.requestWait, r.requests)
+			if !ok {
+				return
+			}
 			if err := r.handleRequest(req); err != nil {
 				t.Error(err)
 			}
 		}
 	}()
-	defer func() { close(r.requests); <-done }()
+	defer func() {
+		close(r.requests)
+		r.requestWait.notify()
+		<-done
+	}()
 	for range 3 {
 		if err := h.RenderThreadNextFrame(); err != nil {
 			t.Fatal(err)
@@ -109,5 +143,13 @@ func TestThreadedFrameHandoff(t *testing.T) {
 		}
 	}); n != 0 {
 		t.Fatalf("warmed threaded frame handoff allocated %g times", n)
+	}
+	if prep.Wait < 0 || prep.Capture < 0 {
+		t.Fatalf("missing preparation measurements: %+v", prep)
+	}
+	h.TrackFramePreparation(nil)
+	before := prep
+	if err := h.RenderThreadNextFrame(); err != nil || prep != before {
+		t.Fatalf("disabled preparation measurements changed: %+v, %v", prep, err)
 	}
 }

@@ -135,9 +135,11 @@ func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticIns
 	}
 	id := &c.shader.RenderId
 	vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointCompute, vk.Pipeline(id.computePipeline.Handle))
-	for _, f := range jobs {
+	for i, f := range jobs {
 		vk.CmdBindDescriptorSets(cmd, vulkan_const.PipelineBindPointCompute, vk.PipelineLayout(id.pipelineLayout.Handle), 0, 1, &f.set, 0, nil)
-		if c.hiz {
+		// Binding a new chunk's descriptor does not disturb the camera
+		// constants. Start each dispatch sequence with a fresh push.
+		if c.hiz && (i == 0 || jobs[i-1].key.depth != f.key.depth) {
 			vk.CmdPushConstants(cmd, vk.PipelineLayout(id.pipelineLayout.Handle), vk.ShaderStageFlags(vulkan_const.ShaderStageComputeBit), 0, uint32(unsafe.Sizeof(f.key.depth)), unsafe.Pointer(&f.key.depth))
 		}
 		vk.CmdDispatch(cmd, f.batch.GroupsX, 1, 1)

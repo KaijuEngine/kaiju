@@ -52,7 +52,7 @@ func TestDescriptorSignatureChangesAcrossDescriptorGenerationOnReusedHandle(t *t
 	globalBuffer := gpu_types.Buffer{GpuHandle: gpu_types.GpuHandle{Handle: unsafe.Pointer(uintptr(0x2000))}}
 	var device GPUDevice
 
-	sig0 := descriptorSignatureForDrawGroup(nil, nil, &state, 1, device.descriptorGeneration, set, globalBuffer, nil, nil, nil)
+	sig0 := descriptorSignatureForDrawGroup(nil, nil, &state, 1, device.descriptorGeneration, set, globalBuffer, nil, NewDescriptorWriteSignature())
 	if !cache.ShouldWrite(1, sig0) {
 		t.Fatalf("initial descriptor signature should write")
 	}
@@ -62,7 +62,7 @@ func TestDescriptorSignatureChangesAcrossDescriptorGenerationOnReusedHandle(t *t
 
 	// Simulate swapchain rebuild destroying and reallocating the exact same VkBuffer handle (ABA).
 	device.invalidateDescriptorCache()
-	sig1 := descriptorSignatureForDrawGroup(nil, nil, &state, 1, device.descriptorGeneration, set, globalBuffer, nil, nil, nil)
+	sig1 := descriptorSignatureForDrawGroup(nil, nil, &state, 1, device.descriptorGeneration, set, globalBuffer, nil, NewDescriptorWriteSignature())
 	if sig0.Equal(sig1) {
 		t.Fatalf("expected descriptor signature to change when descriptorGeneration advances even with identical handles")
 	}

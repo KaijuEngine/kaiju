@@ -70,6 +70,26 @@ func TestIdlePanelsDoNotAllocate(t *testing.T) {
 	}
 }
 
+func TestHiddenManagerSkipsInputWorkers(t *testing.T) {
+	man := idlePanelManager(t, uiBatchSize+1)
+	for _, panel := range man.itrAll {
+		panel.Entity().Deactivate()
+		panel.flags.resetLastActive()
+	}
+	last := man.itrAll[len(man.itrAll)-1]
+	man.hovered[0] = append(man.hovered[0], last)
+	man.updateJobs = nil
+	man.update(0)
+	if len(man.updateJobs) != 0 || len(man.Hovered()) != 0 {
+		t.Fatal("hidden overlay dispatched input workers or retained stale hover state")
+	}
+	last.Entity().Activate()
+	man.update(0)
+	if !last.flags.lastActive() {
+		t.Fatal("reactivated panel in the last batch missed input")
+	}
+}
+
 type sliceStylizer []int
 
 func (sliceStylizer) ProcessStyle(*Layout) []error { return nil }

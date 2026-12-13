@@ -11,12 +11,17 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
+	"time"
 
+	"kaijuengine.com/platform/chrono"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
 )
 
-const renderThreadFrameQueueDepth = 1
+// A frame can still be queued when the host requests the next preparation.
+// Give both messages room without parking the producer on a channel send.
+// The prepared reply remains the ownership barrier before the next capture.
+const renderThreadRequestCapacity = 2
 
 type RenderThread struct {
 	host        *Host
@@ -27,10 +32,29 @@ type RenderThread struct {
 	stopOnce    sync.Once
 	stopped     chan struct{}
 	threadID    atomic.Uint64
+	externalMu  sync.Mutex
+	stopping    bool
 	// The automatic frame producer acquires this slot only after the
 	// previous submission and pending resource processing have completed.
-	prepared chan *renderFrameStorage
-	spare    *renderFrameStorage
+	prepared     chan *renderFrameStorage
+	preparedWait renderWait
+	spare        *renderFrameStorage
+	timing       *FramePreparationTiming
+	clock        chrono.HighResolutionTimer
+}
+
+// FramePreparationTiming measures the main-thread barrier and capture.
+// Wait overlaps the previous render and must not be added to render time.
+type FramePreparationTiming struct {
+	Wait, Capture time.Duration
+}
+
+// TrackFramePreparation writes each automatic frame's timings into dst.
+// Register and read on the main thread only. Pass nil to stop sampling.
+func (host *Host) TrackFramePreparation(dst *FramePreparationTiming) {
+	if r := host.renderThread; r != nil {
+		r.timing = dst
+	}
 }
 
 type renderThreadRequest struct {
@@ -45,7 +69,7 @@ type renderThreadRequest struct {
 func NewRenderThread(host *Host) *RenderThread {
 	return &RenderThread{
 		host:     host,
-		requests: make(chan renderThreadRequest, renderThreadFrameQueueDepth),
+		requests: make(chan renderThreadRequest, renderThreadRequestCapacity),
 		initDone: make(chan error, 1),
 		done:     make(chan error, 1),
 		stopped:  make(chan struct{}),
@@ -62,14 +86,23 @@ func (host *Host) RenderThreadNextFrame() error {
 		host.Render()
 		return nil
 	}
+	if r.timing != nil {
+		r.clock.Start()
+	}
 	if err := r.enqueue(renderThreadRequest{prepare: true}); err != nil {
 		return err
 	}
-	slot, ok := <-r.prepared
+	slot, ok := renderReceive(&r.preparedWait, r.prepared)
 	if !ok {
 		return errors.New("render thread stopped during frame preparation")
 	}
+	if r.timing != nil {
+		r.timing.Wait = r.clock.Elapsed()
+	}
 	host.prepareRenderFrame(slot)
+	if r.timing != nil {
+		r.timing.Capture = r.clock.Elapsed() - r.timing.Wait
+	}
 	return r.enqueue(renderThreadRequest{slot: slot})
 }
 
@@ -116,6 +149,7 @@ func (host *Host) SubmitRenderFrameAndWait(frame RenderFrame) error {
 
 func (r *RenderThread) Start() error {
 	r.requestWait.initialize()
+	r.preparedWait.initialize()
 	go r.loop()
 	return <-r.initDone
 }
@@ -128,12 +162,12 @@ func (r *RenderThread) ProcessPending() error {
 }
 
 func (r *RenderThread) Submit(frame RenderFrame) error {
-	return r.enqueue(renderThreadRequest{frame: &frame})
+	return r.enqueueExternal(renderThreadRequest{frame: &frame})
 }
 
 func (r *RenderThread) SubmitAndWait(frame RenderFrame) error {
 	done := make(chan error, 1)
-	if err := r.enqueue(renderThreadRequest{frame: &frame, done: done}); err != nil {
+	if err := r.enqueueExternal(renderThreadRequest{frame: &frame, done: done}); err != nil {
 		return err
 	}
 	return <-done
@@ -165,7 +199,7 @@ func (r *RenderThread) Stop() error {
 	var err error
 	r.stopOnce.Do(func() {
 		done := make(chan error, 1)
-		err = r.enqueue(renderThreadRequest{stop: true, done: done})
+		err = r.enqueueExternal(renderThreadRequest{stop: true, done: done})
 		if err == nil {
 			err = <-done
 		}
@@ -176,10 +210,26 @@ func (r *RenderThread) Stop() error {
 
 func (r *RenderThread) runSync(call func(*rendering.GPUDevice) error) error {
 	done := make(chan error, 1)
-	if err := r.enqueue(renderThreadRequest{call: call, done: done}); err != nil {
+	if err := r.enqueueExternal(renderThreadRequest{call: call, done: done}); err != nil {
 		return err
 	}
 	return <-done
+}
+
+// External submitters can race teardown. Queue their requests before the
+// stop message or reject them, since nothing will answer after that message.
+// The host owns automatic capture and stops producing frames before Stop.
+func (r *RenderThread) enqueueExternal(request renderThreadRequest) error {
+	if r == nil {
+		return errors.New("render thread is nil")
+	}
+	r.externalMu.Lock()
+	defer r.externalMu.Unlock()
+	if r.stopping {
+		return errors.New("render thread is stopping")
+	}
+	r.stopping = request.stop
+	return r.enqueue(request)
 }
 
 func (r *RenderThread) enqueue(request renderThreadRequest) error {
@@ -206,6 +256,7 @@ func (r *RenderThread) loop() {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer close(r.stopped)
+	defer r.preparedWait.notify()
 	defer close(r.prepared)
 	r.threadID.Store(currentOSThreadID())
 	if err := r.host.InitializeRenderer(); err != nil {
@@ -244,6 +295,7 @@ func (r *RenderThread) handleRequest(request renderThreadRequest) error {
 			r.spare = &renderFrameStorage{}
 		}
 		r.prepared <- r.spare
+		r.preparedWait.notify()
 		r.spare = nil
 		return nil
 	}

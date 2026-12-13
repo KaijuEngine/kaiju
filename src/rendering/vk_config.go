@@ -7,6 +7,7 @@
 package rendering
 
 import (
+	"os"
 	"unsafe"
 
 	"kaijuengine.com/build"
@@ -14,8 +15,10 @@ import (
 	"kaijuengine.com/rendering/vulkan_const"
 )
 
+// Allow explicit driver-cost comparisons with the same debug binary.
+var useValidationLayers = build.Debug && os.Getenv("KAIJU_VULKAN_VALIDATION") != "0"
+
 const (
-	useValidationLayers  = build.Debug
 	BytesInPixel         = 4
 	MaxCommandPools      = 5
 	MaxSecondaryCommands = 25

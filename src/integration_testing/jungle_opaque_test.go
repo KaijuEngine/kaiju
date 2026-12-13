@@ -7,7 +7,26 @@ import (
 	"image/color"
 	"math"
 	"testing"
+	"time"
+
+	"kaijuengine.com/engine"
+	"kaijuengine.com/rendering"
 )
+
+func TestJungleCPUStageSamples(t *testing.T) {
+	frame := func(seq uint64, ms time.Duration) rendering.GPUFrameTiming {
+		return rendering.GPUFrameTiming{Sequence: seq, CPU: rendering.RenderCPUTiming{Record: ms * time.Millisecond}}
+	}
+	frames := []rendering.GPUFrameTiming{frame(0, 0), frame(1, 3), frame(1, 3), frame(2, 1), frame(3, 2)}
+	main := []engine.FramePreparationTiming{{Wait: time.Millisecond, Capture: 200 * time.Microsecond}}
+	got := summarizeJungleCPU(frames, main)
+	if got["record"] != (jungleCPUStage{3, 2, 3}) || got["hostWait"].Samples != 1 || got["capture"].MedianMS != .2 {
+		t.Fatalf("unexpected frame timings: %+v", got)
+	}
+	if got := summarizeJungleCPU(nil, nil); len(got) != 0 {
+		t.Fatalf("reported missing timings as zero: %+v", got)
+	}
+}
 
 func TestJungleOcclusionMode(t *testing.T) {
 	t.Setenv("KAIJU_HIZ_CURRENT", "0")

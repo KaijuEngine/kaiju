@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"time"
 
@@ -44,6 +45,44 @@ type jungleSceneReport struct {
 	Idle, Path                                                                             jungle.Measurement
 	IdleGeometry, PathGeometry                                                             rendering.GeometryStats
 	IdleGPU, PathGPU                                                                       jungleGPUReport
+	IdleCPU, PathCPU                                                                       map[string]jungleCPUStage
+}
+
+type jungleCPUStage struct {
+	Samples         int
+	MedianMS, P95MS float64
+}
+
+// Render samples trail the host by the swapchain depth. Summarize each
+// timeline independently, ignoring repeated reads of the same GPU slot.
+func summarizeJungleCPU(frames []rendering.GPUFrameTiming, main []engine.FramePreparationTiming) map[string]jungleCPUStage {
+	stages := make(map[string][]time.Duration)
+	var sequence uint64
+	for _, frame := range frames {
+		if frame.Sequence <= sequence {
+			continue
+		}
+		sequence = frame.Sequence
+		c := frame.CPU
+		stages["between"] = append(stages["between"], c.Between)
+		stages["fence"] = append(stages["fence"], c.Fence)
+		stages["acquire"] = append(stages["acquire"], c.Acquire)
+		stages["setup"] = append(stages["setup"], c.Setup)
+		stages["record"] = append(stages["record"], c.Record)
+		stages["submit"] = append(stages["submit"], c.Submit)
+		stages["present"] = append(stages["present"], c.Present)
+	}
+	for _, m := range main {
+		stages["hostWait"] = append(stages["hostWait"], m.Wait)
+		stages["capture"] = append(stages["capture"], m.Capture)
+	}
+	report := make(map[string]jungleCPUStage)
+	for name, samples := range stages {
+		slices.Sort(samples)
+		n := len(samples)
+		report[name] = jungleCPUStage{n, float64(samples[(n-1)/2]) / 1e6, float64(samples[(95*n-1)/100]) / 1e6}
+	}
+	return report
 }
 
 type jungleDepth struct {
@@ -370,6 +409,12 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 	end := idle + len(c.Path)
 	cpu := make([]time.Duration, end)
 	gpu := make([]rendering.GPUFrameTiming, end)
+	var prep engine.FramePreparationTiming
+	var main []engine.FramePreparationTiming
+	if host.RenderThreadActive() {
+		main = make([]engine.FramePreparationTiming, end)
+		host.TrackFramePreparation(&prep)
+	}
 	var before, after runtime.MemStats
 	var last time.Time
 	profile := os.Getenv("KAIJU_JUNGLE_PROFILE") == "1"
@@ -433,6 +478,9 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 		now := time.Now()
 		cpu[frame-1] = now.Sub(last)
 		gpu[frame-1] = device.GPUTiming()
+		if main != nil {
+			main[frame-1] = prep
+		}
 		last = now
 		if frame == idle {
 			runtime.ReadMemStats(&after)
@@ -474,6 +522,8 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 		r.PathGeometry = view.GeometryStats()
 		trim := min(8, (len(c.Path)-1)/2)
 		stationary, moving := gpu[8:idle-8], gpu[idle+trim:end-trim]
+		r.IdleCPU = summarizeJungleCPU(stationary, main[:min(idle, len(main))])
+		r.PathCPU = summarizeJungleCPU(moving, main[min(idle, len(main)):])
 		r.IdleGPU = summarizeGPU(stationary)
 		r.PathGPU = summarizeGPU(moving)
 		r.IdleShadowGPU = summarizeShadowGPU(stationary)

@@ -332,6 +332,72 @@ A separate final-build check ran one full-scene launch per policy after the upda
 
 To diagnose future allocations, set `KAIJU_HIZ_MEASURE=1` and `KAIJU_HIZ_PROFILE=1` together for a separate `current-depth` run. The profiler writes `exposed-before.pprof` and `exposed-after.pprof` to the existing `KAIJU_JUNGLE_OUTPUT` directory or the working directory. Use `go tool pprof -alloc_space -traces -base exposed-before.pprof exposed-after.pprof`. Profiling exits after the exposed interval and perturbs timing.
 
+#### CPU submission and presentation
+
+Run `jungle-scene` with the same executable, resolution, camera and occlusion policy for both measurements. Debug builds request Vulkan validation by default. For driver timing, explicitly suppress the engine's layer request in a separate process. Check the report's `Validation` field and avoid external layers or profilers. The opt-out leaves the other debug build features enabled. Keep validation enabled for image and correctness checks.
+
+```powershell
+$env:KAIJU_HIZ = "0"
+$env:KAIJU_HIZ_STATIC = "0"
+$env:KAIJU_HIZ_CURRENT = "adaptive"
+$env:KAIJU_JUNGLE_REQUIRE_ZERO = "1"
+$env:KAIJU_VULKAN_VALIDATION = "1"
+.\kaijuengine.com.exe -integrationtest=jungle-scene
+if ($LASTEXITCODE) { throw "Validated run failed" }
+Copy-Item "$env:KAIJU_JUNGLE_OUTPUT/scene-report.json" "$env:KAIJU_JUNGLE_OUTPUT/validated.json"
+try {
+    $env:KAIJU_VULKAN_VALIDATION = "0"
+    .\kaijuengine.com.exe -integrationtest=jungle-scene
+    if ($LASTEXITCODE) { throw "Driver run failed" }
+    Copy-Item "$env:KAIJU_JUNGLE_OUTPUT/scene-report.json" "$env:KAIJU_JUNGLE_OUTPUT/driver.json"
+} finally {
+    Remove-Item Env:KAIJU_VULKAN_VALIDATION
+}
+```
+
+`IdleCPU` and `PathCPU` report sample counts, medians and p95s in milliseconds. The main thread samples every automatic frame. Render-thread measurements travel with their timestamp query slot, using the same trimmed, deduplicated samples as the GPU summary. No extra GPU waits are inserted. Windows uses the engine's performance counter to resolve short Vulkan calls.
+
+| Thread | Field | Interval |
+|---|---|---|
+| Main | `hostWait` | Prepare request through receipt of reusable frame storage. Includes the prior render and pending resources. |
+| Main | `capture` | Transform work, view snapshots and packing draw data. |
+| Render | `between` | Return from the preceding present to the next slot wait. Includes capture and thread handoff. |
+| Render | `fence` | Waiting for the GPU to retire the frame slot. |
+| Render | `acquire` | CPU time inside image acquisition. |
+| Render | `setup` | Slot reset, feedback, uniforms and other frame setup. |
+| Render | `record` | Draw preparation and recording, including compositing and the final blit. |
+| Render | `submit` | Batch assembly, fence reset and queue submission. |
+| Render | `present` | CPU time inside queue presentation. |
+
+Main-thread, render-thread and GPU work overlap. Adding the three timelines double counts work. A longer fence wait can mean the CPU finished earlier while the GPU stayed busy. Queue presentation time does not measure display latency.
+
+Uploads precede graphics in one batch with the original acquire semaphore and frame fence. This also retires the slot's upload ring. A separate wait on the upload recorder's private fence could time out when a geometry transfer followed the upload. A trial delaying the image wait to a separate final blit batch measured 3.931 ms idle wall time without validation, up from 3.823 ms in the control. The single-batch version avoids that extra submission boundary.
+
+The request queue can hold the submitted frame and the following preparation request together. Automatic capture still waits for the render thread to return the storage, so there is one owner of the shared draw data at a time. Explicit producers can now queue two requests before backpressure. On Windows both sides use address waits around buffered channels. They recheck the channel after a late notification.
+
+##### Matched Jungle Ruins measurements
+
+The control used `ec5793280` with the same timing and layer controls added via a Go build overlay. Both builds used Go 1.27.0, a Ryzen 9 7900X, RTX 4080 SUPER, 1280 × 720, adaptive current depth, incremental shadows, TAA and a warm texture cache. Each fresh process warmed up for 180 frames, held the camera still for 360 and moved for 120. The table gives the median of each per-launch statistic in milliseconds. Each build had three driver runs and two validated runs. Control measurements preceded the final optimization runs, so small differences may reflect clock speeds or background load.
+
+| Layer | Interval | Build | Capture | Record | Submit | Present | Fence | GPU | Wall | Wall p95 |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Off | Idle | Control | 0.877 | 0.899 | 0.039 | 0.077 | 1.944 | 3.779 | 3.823 | 4.663 |
+| Off | Idle | Updated | 0.290 | 0.636 | 0.035 | 0.071 | 2.782 | 3.831 | 3.832 | 4.774 |
+| Off | Moving | Control | 0.961 | 1.343 | 0.049 | 0.077 | 1.536 | 3.928 | 4.103 | 8.052 |
+| Off | Moving | Updated | 0.340 | 1.084 | 0.052 | 0.076 | 2.462 | 3.976 | 4.096 | 7.600 |
+| On | Idle | Control | 1.025 | 9.010 | 0.073 | 0.115 | 0.164 | 3.989 | 10.493 | 12.415 |
+| On | Idle | Updated | 0.427 | 8.147 | 0.069 | 0.106 | 0.154 | 3.864 | 8.955 | 9.969 |
+| On | Moving | Control | 1.102 | 10.762 | 0.086 | 0.137 | 0.179 | 4.154 | 12.602 | 21.471 |
+| On | Moving | Updated | 0.467 | 9.532 | 0.076 | 0.115 | 0.168 | 3.979 | 10.491 | 18.457 |
+
+Validation accounted for most of the earlier gap. Without validation, capture fell by 67% idle and 65% moving. Recording fell by 29% and 19%. The renderer reached the frame fence sooner, and acquisition took about 0.001 ms. Both wall medians stayed within 0.01 ms of the control. Moving wall p95 improved by 5.6% while idle p95 rose by 2.4%. The GPU limits throughput on this workload. The validated wall improvements of 14.7% idle and 16.8% moving apply only to that configuration.
+
+An early run allocated eleven 112-byte objects at idle. A separate heap profile traced allocations to UI worker waits. Fully inactive managers now skip input dispatch after layout and hover cleanup. A later long profile found additional channel waits on both sides of the render handoff. With the queue and wake changes, a separate 3,600-frame idle run plus 120 moving frames recorded zero allocated objects, bytes and collections. All ten standard launches also reported zero allocations and collections in both intervals. The updated build kept 834,887 opening instances and 989 virtual groups.
+
+After these measurements, explicit submissions gained a shutdown guard. They queue before the stop request or return an error. The automatic frame path bypasses the guard.
+
+The rebuilt executable passed all five unjittered camera checks against the original `ec5793280` executable with adaptive depth enabled in both. Maximum RGB RMSE was 0.153/255. At most four of 921,600 pixels per view differed by more than eight levels in any channel, with a largest channel difference of 172. The moving-occluder test also passed. It skipped the depth split on 349 of 360 exposed frames, allocated zero Go objects and recovered when the occluder returned.
+
 #### Cross-engine check
 
 The Godot 4.2.2 Forward+ and Kaiju pyramid captures matched all 176,585 foreground pixels in the opening silhouette. Foreground RGB RMSE was 15.47/255 against the virtualized mesh. Godot reported two Vulkan validation errors (`VUID-vkQueueSubmit-pSignalSemaphores-00067`) with mailbox presentation both with and without a separate render thread. Exclude these timings from speedup claims. The full Jungle scene has no measured cross-engine baseline yet.

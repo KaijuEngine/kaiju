@@ -9,6 +9,78 @@ import (
 	"kaijuengine.com/rendering/vulkan_const"
 )
 
+func TestStaticVertexBindings(t *testing.T) {
+	var scratch vulkanDrawScratch
+	var slot, resident geometryBlock
+	slot.buffer.Handle = unsafe.Pointer(new(int))
+	resident.buffer.Handle = unsafe.Pointer(new(int))
+	vertices := vk.Buffer(unsafe.Pointer(new(int)))
+	chunk := staticInstanceChunk{resident: &resident}
+	chunk.template.GroupsY = 1
+	chunk.template.Words = []uint32{0, 0, 0, 12, 1, 0, 20, 0, 100, 16}
+	f := staticInstanceFrame{chunk: &chunk, block: &slot}
+	check := func(split bool, stream vk.Buffer) {
+		t.Helper()
+		n := scratch.staticBindings(vertices, &f, split)
+		if scratch.buffers[0] != vertices || scratch.offsets[0] != 0 ||
+			scratch.buffers[1] != stream || scratch.offsets[1] != 400 {
+			t.Fatal("batched bindings lost the mesh or model stream")
+		}
+		if split {
+			if n != 3 || scratch.buffers[2] != vk.Buffer(slot.buffer.Handle) || scratch.offsets[2] != (12+5+1)*4 {
+				t.Fatal("split material must stay in the fenced slot")
+			}
+		} else if n != 2 {
+			t.Fatal("interleaved models included a stale material binding")
+		}
+	}
+	check(true, vk.Buffer(resident.buffer.Handle))
+	check(false, vk.Buffer(resident.buffer.Handle))
+	f.key.direct = true
+	check(true, vk.Buffer(slot.buffer.Handle))
+	f.key.direct, chunk.resident = false, nil
+	check(true, vk.Buffer(slot.buffer.Handle))
+}
+
+func TestPassShadowBindings(t *testing.T) {
+	texture := func() TextureId {
+		var id TextureId
+		id.Image.Handle = unsafe.Pointer(new(int))
+		id.View.Handle = unsafe.Pointer(new(int))
+		id.Sampler.Handle = unsafe.Pointer(new(int))
+		return id
+	}
+	fallback, cube, cascade := texture(), texture(), texture()
+	shared := drawShadowBindings{shadows: []TextureId{{}, cascade}}
+	shared.prepare(&fallback, &cube)
+	for i := range MaxLocalLights {
+		want := fallback
+		if i == 1 {
+			want = cascade
+		}
+		if shared.images[0][i] != imageInfoVk(vk.ImageView(want.View.Handle), vk.Sampler(want.Sampler.Handle)) ||
+			shared.images[1][i] != imageInfoVk(vk.ImageView(cube.View.Handle), vk.Sampler(cube.Sampler.Handle)) {
+			t.Fatalf("wrong shared shadow descriptors at light %d", i)
+		}
+	}
+	var state DrawInstanceViewState
+	sig := func() DescriptorWriteSignature {
+		return descriptorSignatureForDrawGroup(nil, nil, &state, 0, 0, gpu_types.DescriptorSet{}, gpu_types.Buffer{}, nil, shared.signature)
+	}
+	initial := sig()
+	if n := testing.AllocsPerRun(100, func() { shared.prepare(&fallback, &cube) }); n != 0 || !initial.Equal(sig()) {
+		t.Fatalf("unchanged pass allocated %g times or changed signature", n)
+	}
+	for _, id := range []*TextureId{&fallback, &cube, &shared.shadows[1]} {
+		prev := sig()
+		id.View.Handle = unsafe.Pointer(new(int))
+		shared.prepare(&fallback, &cube)
+		if prev.Equal(sig()) {
+			t.Fatal("replacement shadow map failed to invalidate receiver descriptors")
+		}
+	}
+}
+
 func TestDrawScratchDescriptorGrowthAndReuse(t *testing.T) {
 	var s vulkanDrawScratch
 	b := &s.descriptors
@@ -83,7 +155,7 @@ func TestDrawScratchCombinedTargetReuse(t *testing.T) {
 func TestDrawScratchStorageBufferInvalidation(t *testing.T) {
 	var state DrawInstanceViewState
 	sig := func() DescriptorWriteSignature {
-		return descriptorSignatureForDrawGroup(nil, nil, &state, 0, 0, gpu_types.DescriptorSet{}, gpu_types.Buffer{}, state.boundBuffers, nil, nil)
+		return descriptorSignatureForDrawGroup(nil, nil, &state, 0, 0, gpu_types.DescriptorSet{}, gpu_types.Buffer{}, state.boundBuffers, NewDescriptorWriteSignature())
 	}
 	initial := sig()
 	state.boundBuffers = []ShaderBuffer{{bindingId: 7}}

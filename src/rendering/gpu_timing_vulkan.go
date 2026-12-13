@@ -7,6 +7,7 @@ import (
 	"time"
 	"unsafe"
 
+	"kaijuengine.com/platform/chrono"
 	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
 )
@@ -26,12 +27,23 @@ type GPUPassTiming struct {
 type GPUFrameTiming struct {
 	Sequence       uint64
 	Duration       time.Duration
+	CPU            RenderCPUTiming
 	Supported      bool
 	Count, Dropped int
 	Passes         [maxTimedPasses]GPUPassTiming
 }
 
+// RenderCPUTiming measures CPU wall time for the same submitted frame as
+// the GPU queries. Between includes the handoff and capture since the last
+// present. Record covers all drawing work between ReadyFrame and SwapFrame.
+type RenderCPUTiming struct {
+	Between, Fence, Acquire, Setup, Record, Submit, Present time.Duration
+}
+
 type gpuTimer struct {
+	clock     chrono.HighResolutionTimer
+	previous  time.Duration
+	started   bool
 	enabled   atomic.Bool
 	mu        sync.Mutex
 	latest    GPUFrameTiming
@@ -44,7 +56,25 @@ type gpuTimer struct {
 	slots     [maxFramesInFlight]gpuQuerySlot
 }
 
+// Each checkpoint is taken on the render thread. The ordinary Windows
+// clock can round individual acquire and submit calls down to zero.
+func (t *gpuTimer) checkpoint() time.Duration {
+	if t == nil {
+		return 0
+	}
+	if !t.started {
+		t.clock.Start()
+		t.started = true
+		return 0
+	}
+	now := t.clock.Elapsed()
+	d := now - t.previous
+	t.previous = now
+	return d
+}
+
 type gpuQuerySlot struct {
+	cpu            RenderCPUTiming
 	names          [maxTimedPasses]string
 	count, dropped int
 	submitted      bool
@@ -166,7 +196,7 @@ func (g *GPUDevice) recycleGPUTiming(frame int) {
 }
 
 func (t *gpuTimer) publish(slot *gpuQuerySlot) {
-	sample := GPUFrameTiming{Supported: true, Count: slot.count, Dropped: slot.dropped}
+	sample := GPUFrameTiming{Supported: true, Count: slot.count, Dropped: slot.dropped, CPU: slot.cpu}
 	// Sign-extend differences from the first timestamp before converting
 	// ticks to nanoseconds. Submission order can differ from recording order.
 	// A frame must span less than half the timestamp counter's wrap period.

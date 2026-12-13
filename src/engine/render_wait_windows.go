@@ -8,8 +8,8 @@ import (
 	"kaijuengine.com/platform/dynlib"
 )
 
-// The dedicated Windows render thread has a single-consumer request queue.
-// Wait on an address to avoid repeatedly parking its locked goroutine.
+// Each direction of the Windows frame handoff has a single consumer.
+// Wait on an address to avoid repeatedly parking each locked goroutine.
 // The buffered channel remains responsible for ordering and publication.
 type renderWait struct {
 	waiting    atomic.Uint32
@@ -38,7 +38,7 @@ func (w *renderWait) notify() {
 }
 
 func renderReceive[T any](w *renderWait, queue <-chan T) (T, bool) {
-	if w.wait != 0 && cap(queue) > 0 && len(queue) == 0 {
+	for w.wait != 0 && cap(queue) > 0 && len(queue) == 0 {
 		w.waiting.Store(1)
 		// A send or close can race with advertising the wait. A length
 		// check alone cannot distinguish an empty queue from a closed one.
@@ -47,12 +47,17 @@ func renderReceive[T any](w *renderWait, queue <-chan T) (T, bool) {
 			w.waiting.Store(0)
 			return value, ok
 		default:
-			dynlib.Call4(w.wait, uintptr(unsafe.Pointer(&w.waiting)),
-				uintptr(unsafe.Pointer(&renderWaitCompare)), 4, windows.INFINITE)
 		}
+		// A notification for an already consumed message can arrive late.
+		// Recheck on every wake instead of blocking on an empty channel.
+		ok := dynlib.Call4(w.wait, uintptr(unsafe.Pointer(&w.waiting)),
+			uintptr(unsafe.Pointer(&renderWaitCompare)), 4, windows.INFINITE)
 		w.waiting.Store(0)
+		if ok == 0 {
+			break
+		}
 	}
-	// This also covers spurious wakes and unsupported/failed system calls.
+	// Also covers unsupported or failed system calls.
 	value, ok := <-queue
 	return value, ok
 }

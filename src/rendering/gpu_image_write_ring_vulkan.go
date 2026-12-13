@@ -153,13 +153,10 @@ func (g *GPUDevice) recordPendingImageWrites(frame int) {
 			return
 		}
 		ring.cmd = cmd
-	} else {
-		if ring.cmd.fence != vk.NullFence {
-			f := ring.cmd.fence
-			vk.WaitForFences(vk.Device(g.LogicalDevice.Handle), 1, &f, vulkan_const.True, 1e9)
-		}
-		ring.cmd.Reset()
 	}
+	// readyFrameImpl already retired this slot's complete submission, including
+	// image and geometry transfers. Begin resets the recorder. Its private
+	// fence is not signaled by a frame submission.
 	var stageData unsafe.Pointer
 	if err := g.MapMemory(ring.memory, 0, totalBytes, 0, &stageData); err != nil {
 		slog.Error("failed to map image write staging ring", "error", err)

@@ -11,8 +11,7 @@ import (
 
 // One persistently mapped transfer arena per active swapchain slot. The
 // frame fence covers both stage-0 transfers and all subsequent draws on the
-// graphics queue. Do not use the recorder's own fence: the submitter only
-// signals the last command's fence in each stage.
+// graphics queue. Frame submissions never signal a recorder's private fence.
 type geometryTransfer struct {
 	arena   *geometryBlock
 	cmd     CommandRecorder

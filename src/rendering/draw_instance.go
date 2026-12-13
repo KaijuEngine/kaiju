@@ -250,19 +250,25 @@ func (s *ShaderDataBase) UpdateModelForView(view *RenderView, viewCuller ViewCul
 		// whole system on/off with a tiny camera turn when far from origin (e.g. rain on a
 		// Kelethin platform). model is identity by default, so static transform-less draws
 		// are unchanged. Recalc every frame — a directly-written model has no dirty flag.
-		s.aabb = container.Transform(s.model)
+		// Static placement groups use an identity template for the main
+		// pass and each shadow cascade. Their bounds are already in place.
+		s.aabb = container
+		if s.model != matrix.Mat4Identity() {
+			s.aabb = container.Transform(s.model)
+		}
 		recalcCulling = true
 	}
 	if s.viewCullStates == nil {
 		s.viewCullStates = make(map[*RenderView]bool)
 	}
-	culled, known := s.viewCullStates[view]
+	previous, known := s.viewCullStates[view]
+	culled := previous
 	if viewCuller == nil {
 		culled = false
 	} else if recalcCulling || !known {
 		culled = !viewCuller.IsInView(s.aabb)
 	}
-	if recalcCulling || !known || viewCuller == nil {
+	if !known || previous != culled {
 		s.viewCullStates[view] = culled
 	}
 	if view == nil {
@@ -490,7 +496,7 @@ func (d *DrawInstanceGroup) collectVisibleInstancesForView(state *DrawInstanceVi
 	view *RenderView, viewCuller ViewCuller, lights LightsForRender) {
 	clear(state.visible)
 	state.visible = state.visible[:0]
-	isolated := view != nil && view.Options().UIIsolation
+	isolated := d.hasOrderedUI && view != nil && view.Options().UIIsolation
 	count := len(d.Instances)
 	for i := 0; i < count; i++ {
 		instance := d.Instances[i]

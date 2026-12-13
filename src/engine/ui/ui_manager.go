@@ -8,6 +8,7 @@ package ui
 
 import (
 	"runtime"
+	"slices"
 	"sync"
 	"weak"
 
@@ -122,6 +123,11 @@ func (man *Manager) update(deltaTime float64) {
 		}
 	}
 	man.jobDelta = deltaTime
+	// Layout can reactivate elements. Once it settles, a hidden overlay
+	// has no input or hover work, so avoid dispatching empty worker batches.
+	if !slices.ContainsFunc(man.itrAll, (*UI).IsActive) {
+		batches = 0
+	}
 	// Cached workers capture offsets only. The batch finishes before the
 	// next update changes the iteration slices or delta.
 	for len(man.updateJobs) < batches {

@@ -63,13 +63,14 @@ func TestGPUTimingWrapAndOverlap(t *testing.T) {
 	timer.validBits = mapQueueFamily(vk.QueueFamilyProperties{TimestampValidBits: 36}, 0).TimestampValidBits
 	slot := &timer.slots[1]
 	slot.count, slot.dropped = 2, 3
+	slot.cpu = RenderCPUTiming{Record: time.Millisecond, Present: time.Microsecond}
 	slot.names[0], slot.names[1] = "opaque", "shadow"
 	// A shadow recorded second was submitted first. It starts four ticks
 	// before the counter wraps and finishes halfway through the opaque pass.
 	copy(timer.values[:], []uint64{2, 10, (1 << 36) - 4, 6})
 	timer.publish(slot)
 	got := g.GPUTiming()
-	if !got.Supported || got.Sequence != 1 || got.Count != 2 || got.Dropped != 3 || got.Duration != 21*time.Nanosecond {
+	if !got.Supported || got.Sequence != 1 || got.Count != 2 || got.Dropped != 3 || got.Duration != 21*time.Nanosecond || got.CPU != slot.cpu {
 		t.Fatalf("unexpected frame: %+v", got)
 	}
 	if got.Passes[0] != (GPUPassTiming{"opaque", 12 * time.Nanosecond}) || got.Passes[1] != (GPUPassTiming{"shadow", 15 * time.Nanosecond}) {

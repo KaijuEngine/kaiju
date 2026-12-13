@@ -309,16 +309,19 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 	scratch.stages[0] = vk.PipelineStageFlags(vulkan_const.PipelineStageColorAttachmentOutputBit | vulkan_const.PipelineStageTransferBit)
 	scratch.signal[0] = vk.Semaphore(g.LogicalDevice.SwapChain.renderFinishedSemaphores[g.Painter.imageIndex[g.Painter.currentFrame]].Handle)
 	fence := vk.Fence(g.LogicalDevice.SwapChain.renderFences[g.Painter.currentFrame].Handle)
+	t := g.timing.Load()
+	if t != nil && t.active != nil {
+		t.active.cpu.Record = t.checkpoint()
+	}
 	if !g.queuedCommandSubmitter().SubmitForPresent(scratch.wait[:], scratch.stages[:], scratch.signal[:], fence) {
 		return false
+	}
+	if t != nil && t.active != nil {
+		t.active.cpu.Submit = t.checkpoint()
 	}
 	g.geometry.depthPyramid.submitted(g)
 	g.temporal.submitted()
 	g.geometry.compute.frames[g.Painter.currentFrame].submitted = true
-	if t := g.timing.Load(); t != nil && t.active != nil {
-		t.active.submitted = true
-		t.active = nil
-	}
 	qPresent := tracing.NewRegion("Vulkan.QueuePresent")
 	//dependency := vk.SubpassDependency{
 	//	SrcSubpass:    vulkan_const.SubpassExternal,
@@ -338,7 +341,15 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 		PImageIndices:      &g.Painter.imageIndex[g.Painter.currentFrame],
 		PResults:           nil, // Optional
 	}
+	if t != nil && t.active != nil {
+		t.checkpoint()
+	}
 	res := vk.QueuePresent(vk.Queue(g.LogicalDevice.presentQueue), &scratch.present)
+	if t != nil && t.active != nil {
+		t.active.cpu.Present = t.checkpoint()
+		t.active.submitted = true
+		t.active = nil
+	}
 	qPresent.End()
 	switch res {
 	case vulkan_const.Success:
@@ -386,19 +397,27 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 	}
 
 	g.submission.fence = vk.Fence(ld.SwapChain.renderFences[painter.currentFrame].Handle)
+	t := g.timing.Load()
+	if t != nil && !t.enabled.Load() {
+		t = nil
+	}
+	cpu := RenderCPUTiming{Between: t.checkpoint()}
 	if res := vk.WaitForFences(vk.Device(ld.Handle), 1, &g.submission.fence, vulkan_const.True, math.MaxUint64); res != vulkan_const.Success {
 		slog.Error("failed to wait for frame slot", "result", res)
 		return false
 	}
+	cpu.Fence = t.checkpoint()
 	painter.resetTargetBlitCommands(painter.currentFrame)
 	for _, renderPass := range ld.renderPassCache {
 		renderPass.resetViewCommandSets(painter.currentFrame)
 	}
 	frame := painter.currentFrame
+	cpu.Setup = t.checkpoint()
 	res := vk.AcquireNextImage(vk.Device(ld.Handle),
 		vk.Swapchain(ld.SwapChain.Handle),
 		math.MaxUint64, vk.Semaphore(ld.SwapChain.imageSemaphores[frame].Handle),
 		vk.Fence(vk.NullHandle), &painter.imageIndex[frame])
+	cpu.Acquire = t.checkpoint()
 	switch res {
 	case vulkan_const.Success:
 		// Do nothing
@@ -441,5 +460,9 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 	}
 	painter.preRuns = klib.WipeSlice(painter.preRuns)
 	painter.executeCompute(g)
+	if t != nil && t.active != nil {
+		cpu.Setup += t.checkpoint()
+		t.active.cpu = cpu
+	}
 	return true
 }

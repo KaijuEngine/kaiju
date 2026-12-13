@@ -174,6 +174,18 @@ func TestShaderDataBaseCullingIsPerRenderView(t *testing.T) {
 	if !base.IsInView() {
 		t.Fatalf("legacy default culling state should not be overwritten by named views")
 	}
+	// A caller can switch from frustum culling to indirect selection and
+	// write the model directly between captures without a Transform.
+	base.ModelPtr().Translate(matrix.Vec3{4, 0, 0})
+	base.UpdateModelForView(left, nil, box)
+	if !base.IsInViewForView(left) || base.renderBounds().Center.X() != 4 {
+		t.Fatal("bypassing culling retained stale visibility or bounds")
+	}
+	*base.ModelPtr() = matrix.Mat4Identity()
+	base.UpdateModelForView(left, nil, box)
+	if base.renderBounds() != box {
+		t.Fatal("identity model did not restore mesh bounds")
+	}
 }
 
 func TestDrawInstanceGroupPaddingAndSizes(t *testing.T) {

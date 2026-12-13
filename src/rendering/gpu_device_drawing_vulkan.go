@@ -73,10 +73,11 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	if renderPass.continuation != nil {
 		split.pass = renderPass
 	}
+	shared := drawShadowBindings{shadows: shadows}
 	for i := range drawings {
 		d := &drawings[i]
 		viewMaterials[i] = g.materialForRenderView(view, d.material)
-		doDrawings[i] = g.writeDrawingDescriptors(viewMaterials[i], d.instanceGroups, lights, shadows, view, layerMask, &split, i)
+		doDrawings[i] = g.writeDrawingDescriptors(viewMaterials[i], d.instanceGroups, lights, &shared, view, layerMask, &split, i)
 	}
 	if len(g.static.late) == 0 {
 		split.draw = len(drawings)
@@ -314,7 +315,33 @@ func (group *DrawInstanceGroup) retireEmptyStatic(retire func(*DrawInstanceViewS
 	}
 }
 
-func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawInstanceGroup, lights LightsForRender, shadows []TextureId, view RenderViewFrame, layerMask RenderLayerMask, split *opaqueSplit, drawIndex int) bool {
+// A pass's receivers all use the same shadow and cube arrays. Resolve and
+// hash them once on first use, before extending the signature per group.
+type drawShadowBindings struct {
+	shadows   []TextureId
+	images    [2][MaxLocalLights]vk.DescriptorImageInfo
+	signature DescriptorWriteSignature
+	ready     bool
+}
+
+func (b *drawShadowBindings) prepare(fallback, cube *TextureId) {
+	b.signature = NewDescriptorWriteSignature()
+	for j := range b.images {
+		for i := range b.images[j] {
+			t := fallback
+			if j == 1 {
+				t = cube
+			} else if i < len(b.shadows) && b.shadows[i].IsValid() {
+				t = &b.shadows[i]
+			}
+			addTextureIdToDescriptorSignature(&b.signature, t)
+			b.images[j][i] = imageInfoVk(vk.ImageView(t.View.Handle), vk.Sampler(t.Sampler.Handle))
+		}
+	}
+	b.ready = true
+}
+
+func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawInstanceGroup, lights LightsForRender, shadows *drawShadowBindings, view RenderViewFrame, layerMask RenderLayerMask, split *opaqueSplit, drawIndex int) bool {
 	defer tracing.NewRegion("Vulkan.writeDrawingDescriptors").End()
 	batch := &g.Painter.drawScratch.descriptors
 	frame := g.Painter.currentFrame
@@ -337,7 +364,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			continue
 		}
 		group.UpdateDataForView(g, g.Painter.currentFrame, lights, view.Key())
-		if !group.AnyVisibleForView(view.Key()) {
+		if state.visibleCount == 0 {
 			if state.frameData.visibleCount > 0 {
 				g.passes.shadowFailed = true
 			}
@@ -365,8 +392,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			state.imageInfos = make([]gpu_types.DescriptorImageInfo, texCount)
 			state.descriptorCache.Invalidate()
 		}
-		var shadowMaps [MaxLocalLights]*TextureId
-		var shadowCubeMaps [MaxLocalLights]*TextureId
+		seed := NewDescriptorWriteSignature()
 		validTextures := true
 		if texCount > 0 {
 			for j := range texCount {
@@ -386,21 +412,14 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 				continue
 			}
 			if group.MaterialInstance.ReceivesShadows {
-				for j := range MaxLocalLights {
-					sm := &g.Painter.fallbackShadowMap.TextureId
-					smCube := &g.Painter.fallbackCubeShadowMap.TextureId
-					if len(shadows) > j {
-						if shadows[j].IsValid() {
-							sm = &shadows[j]
-						}
-					}
-					shadowMaps[j] = sm
-					shadowCubeMaps[j] = smCube
+				if !shadows.ready {
+					shadows.prepare(&g.Painter.fallbackShadowMap.TextureId, &g.Painter.fallbackCubeShadowMap.TextureId)
 				}
+				seed = shadows.signature
 			}
 		}
 		signature := descriptorSignatureForDrawGroup(material, group, state, frame,
-			g.descriptorGeneration, set, globalBuffer, state.boundBuffers, shadowMaps[:], shadowCubeMaps[:])
+			g.descriptorGeneration, set, globalBuffer, state.boundBuffers, seed)
 		shouldDraw = true
 		if !state.descriptorCache.ShouldWrite(frame, signature) {
 			continue
@@ -414,11 +433,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 				infos[j] = vk.DescriptorImageInfo{Sampler: vk.Sampler(t.Sampler.Handle), ImageView: vk.ImageView(t.ImageView.Handle), ImageLayout: vulkan_const.ImageLayout(t.ImageLayout)}
 			}
 			if group.MaterialInstance.ReceivesShadows {
-				for j, maps := range [2][]*TextureId{shadowMaps[:], shadowCubeMaps[:]} {
-					infos := batch.addImages(ds, uint32(j+2), vulkan_const.DescriptorTypeCombinedImageSampler, len(maps))
-					for k, t := range maps {
-						infos[k] = imageInfoVk(vk.ImageView(t.View.Handle), vk.Sampler(t.Sampler.Handle))
-					}
+				for j := range shadows.images {
+					infos := batch.addImages(ds, uint32(j+2), vulkan_const.DescriptorTypeCombinedImageSampler, MaxLocalLights)
+					copy(infos, shadows.images[j][:])
 				}
 			}
 			for k := range state.boundBuffers {
@@ -434,8 +451,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 }
 
 func descriptorSignatureForDrawGroup(material *Material, group *DrawInstanceGroup, state *DrawInstanceViewState, frame int,
-	descriptorGeneration uint64, set gpu_types.DescriptorSet, globalBuffer gpu_types.Buffer, boundBuffers []ShaderBuffer, shadowMaps []*TextureId, shadowCubeMaps []*TextureId) DescriptorWriteSignature {
-	signature := NewDescriptorWriteSignature()
+	descriptorGeneration uint64, set gpu_types.DescriptorSet, globalBuffer gpu_types.Buffer, boundBuffers []ShaderBuffer, signature DescriptorWriteSignature) DescriptorWriteSignature {
 	signature.AddUint64(descriptorGeneration)
 	signature.AddHandle(set.GpuHandle)
 	signature.AddHandle(globalBuffer.GpuHandle)
@@ -475,12 +491,6 @@ func descriptorSignatureForDrawGroup(material *Material, group *DrawInstanceGrou
 		signature.AddHandle(state.imageInfos[i].Sampler.GpuHandle)
 		signature.AddHandle(state.imageInfos[i].ImageView.GpuHandle)
 		signature.AddInt(int(state.imageInfos[i].ImageLayout))
-	}
-	for i := range shadowMaps {
-		addTextureIdToDescriptorSignature(&signature, shadowMaps[i])
-	}
-	for i := range shadowCubeMaps {
-		addTextureIdToDescriptorSignature(&signature, shadowCubeMaps[i])
 	}
 	return signature
 }
@@ -527,11 +537,10 @@ func writePushConstants(s *Shader, cmd vk.CommandBuffer, layout vk.PipelineLayou
 
 func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types.Pipeline, layout gpu_types.PipelineLayout, groups []DrawInstanceGroup, s *Shader, pushConstantData unsafe.Pointer, view RenderViewFrame, layerMask RenderLayerMask, first, count uint32) {
 	defer tracing.NewRegion("Vulkan.renderEach").End()
-	vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointGraphics, vk.Pipeline(pipeline.Handle))
 	writePushConstants(s, cmd, vk.PipelineLayout(layout.Handle), pushConstantData)
 	scratch := &g.Painter.drawScratch
 	frame := g.Painter.currentFrame
-	splitBound := false
+	var boundPipeline vk.Pipeline
 	for i := range groups {
 		group := &groups[i]
 		if !group.MatchesLayer(layerMask) {
@@ -548,13 +557,13 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 			continue
 		}
 		split := state.static != nil && state.static.split
-		if splitBound != split {
-			active := pipeline
-			if split {
-				active = s.RenderId.staticPipeline
-			}
-			vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointGraphics, vk.Pipeline(active.Handle))
-			splitBound = split
+		active := vk.Pipeline(pipeline.Handle)
+		if split {
+			active = vk.Pipeline(s.RenderId.staticPipeline.Handle)
+		}
+		if boundPipeline != active {
+			vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointGraphics, active)
+			boundPipeline = active
 		}
 		groupLayout := layout
 		debug := state.geometry.debug && count == 0 && !split
@@ -569,24 +578,18 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 		scratch.bindSet(cmd, vk.PipelineLayout(groupLayout.Handle), vk.DescriptorSet(state.InstanceDriverData.descriptorSets[frame].Handle))
 		if state.static != nil {
 			mesh := &group.Mesh.MeshId
-			scratch.bindVertex(cmd, 0, vk.Buffer(mesh.vertexBuffer.Handle), 0)
 			vk.CmdBindIndexBuffer(cmd, vk.Buffer(mesh.indexBuffer.Handle), 0, vulkan_const.IndexTypeUint32)
 			for i := range state.static.chunks {
 				f := &state.static.chunks[i].frames[frame]
-				buffer := vk.Buffer(f.block.buffer.Handle)
-				if !f.key.direct && f.chunk.resident != nil {
-					buffer = vk.Buffer(f.chunk.resident.buffer.Handle)
+				if f.key.ranged && len(f.draws) == 0 {
+					continue
 				}
-				scratch.bindVertex(cmd, uint32(state.instanceBuffer.bindingId), buffer, vk.DeviceSize(f.batch.InstanceOffset(0))*4)
-				if split {
-					// Even a resident model stream keeps a fenced material header.
-					scratch.bindVertex(cmd, 2, vk.Buffer(f.block.buffer.Handle), vk.DeviceSize(f.batch.StaticTailOffset())*4)
-				}
-				at := f.batch.CommandOffset(0)
+				n := scratch.staticBindings(vk.Buffer(mesh.vertexBuffer.Handle), f, split)
+				vk.CmdBindVertexBuffers(cmd, 0, n, &scratch.buffers[0], &scratch.offsets[0])
+				buffer := scratch.buffers[1]
+				at := f.chunk.template.CommandOffset(0)
 				if f.key.ranged {
-					if len(f.draws) != 0 {
-						vk.CmdDrawIndexedIndirect(cmd, buffer, vk.DeviceSize(f.batch.InstanceOffset(1))*4, uint32(len(f.draws)), 20)
-					}
+					vk.CmdDrawIndexedIndirect(cmd, buffer, vk.DeviceSize(f.chunk.template.InstanceOffset(1))*4, uint32(len(f.draws)), 20)
 				} else if !f.key.direct {
 					vk.CmdDrawIndexedIndirect(cmd, buffer, vk.DeviceSize(at)*4, 1, 20)
 				} else if n := f.batch.Words[at+1]; n > 0 {
@@ -595,7 +598,24 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 			}
 			continue
 		}
-		scratch.bindVertex(cmd, uint32(state.instanceBuffer.bindingId), vk.Buffer(state.instanceBuffer.buffers[frame].Handle), 0)
+		// Bind contiguous mesh and instance streams together on the first
+		// page. Later page changes only replace the mesh binding.
+		instances := vk.Buffer(state.instanceBuffer.buffers[frame].Handle)
+		pair := state.instanceBuffer.bindingId == 1 && len(state.boundBuffers) == 0
+		if !pair {
+			scratch.bindVertex(cmd, uint32(state.instanceBuffer.bindingId), instances, 0)
+		}
+		bindMesh := func(vertices, indices vk.Buffer) {
+			if pair {
+				scratch.buffers[0], scratch.buffers[1] = vertices, instances
+				scratch.offsets[0], scratch.offsets[1] = 0, 0
+				vk.CmdBindVertexBuffers(cmd, 0, 2, &scratch.buffers[0], &scratch.offsets[0])
+				pair = false
+			} else {
+				scratch.bindVertex(cmd, 0, vertices, 0)
+			}
+			vk.CmdBindIndexBuffer(cmd, indices, 0, vulkan_const.IndexTypeUint32)
+		}
 		for k := range state.boundBuffers {
 			b := &state.boundBuffers[k]
 			if b.size > 0 {
@@ -607,8 +627,7 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 			if state.geometry.original != nil {
 				meshId = state.geometry.original.MeshId
 			}
-			scratch.bindVertex(cmd, 0, vk.Buffer(meshId.vertexBuffer.Handle), 0)
-			vk.CmdBindIndexBuffer(cmd, vk.Buffer(meshId.indexBuffer.Handle), 0, vulkan_const.IndexTypeUint32)
+			bindMesh(vk.Buffer(meshId.vertexBuffer.Handle), vk.Buffer(meshId.indexBuffer.Handle))
 			n := count
 			if n == 0 {
 				n = uint32(state.visibleCount)
@@ -625,8 +644,7 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 					vertex = bound.block.buffer
 					index = vertex
 				}
-				scratch.bindVertex(cmd, 0, vk.Buffer(vertex.Handle), 0)
-				vk.CmdBindIndexBuffer(cmd, vk.Buffer(index.Handle), 0, vulkan_const.IndexTypeUint32)
+				bindMesh(vk.Buffer(vertex.Handle), vk.Buffer(index.Handle))
 			}
 		}
 		if len(state.geometry.indirect) > 0 {
