@@ -293,7 +293,7 @@ func (p *Project) contentReferenceField(key, fieldName string) (content, knownBi
 		return false, false
 	}
 	for _, field := range g.Fields {
-		if field.Name == fieldName {
+		if go_binding.FieldKey(field) == fieldName {
 			return go_binding.KindOf(field.Type) == component_schema.Content, true
 		}
 	}

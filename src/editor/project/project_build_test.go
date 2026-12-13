@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -57,6 +58,10 @@ import (
 func getGame() bootstrap.GameInterface { panic("inspection launched gameplay") }
 type Local struct{}
 func (Local) Init(*engine.Entity, *engine.Host) {}
+//kaiju:component player-health
+type Health struct { Maximum int "field:\"max\""; scratch chan int }
+type LocalBehaviour struct{}
+func (*LocalBehaviour) Start(engine.Context) {}
 `,
 		"src/main/example.go": `package example
 import "kaijuengine.com/engine"
@@ -64,14 +69,25 @@ type Library struct{}
 func (Library) Init(*engine.Entity, *engine.Host) {}
 `,
 		"src/motion/components.go": `package movement
-import k "kaijuengine.com/engine"
+import (
+    k "kaijuengine.com/engine"
+    m "kaijuengine.com/matrix"
+)
 type Mode uint8
 const ( Idle Mode = iota; Run )
 type Spinner struct { X, Y int; Mode Mode }
 func (*Spinner) Init(*k.Entity, *k.Host) {}
+//kaiju:component manual-camera
 type Legacy struct { Target k.EntityId }
 func (Legacy) Init(*k.Entity, *k.Host) {}
+func (*Legacy) Start(k.Context) {}
 func init() { println("registering legacy"); k.RegisterEntityData(Legacy{}) }
+type Behaviour struct { Speed m.Float; runtime chan int }
+func (b *Behaviour) Start(k.Context) { b.Speed++ }
+func (b *Behaviour) Update(k.Context, m.Float) { b.Speed+=2 }
+func (b *Behaviour) FixedUpdate(k.Context, m.Float) { b.Speed+=4 }
+func (b *Behaviour) LateUpdate(k.Context, m.Float) { b.Speed+=8 }
+func (b *Behaviour) Destroy(c k.Context) { c.Host.SetGame(b.Speed) }
 `,
 		"src/motion/extra.go": `//go:build debug
 
@@ -86,11 +102,15 @@ func (Extra) Init(*engine.Entity, *engine.Host) {}
 		}
 	}
 	p.ReadSourceCode()
+	health, err := p.ComponentSchema("player-health")
+	if err != nil || len(health.Fields) != 1 || health.Fields[0].Name != "max" || health.Name != "Health" {
+		t.Fatalf("stable stage keys = %+v, error = %v", health, err)
+	}
 	schema, err := p.ComponentSchema("motion.Spinner")
 	if err != nil || len(schema.Fields) != 3 || string(schema.Fields[2].Enum["Run"]) != "1" {
 		t.Fatalf("game schema = %+v, error = %v", schema, err)
 	}
-	for _, id := range []string{"motion.Extra", "motion.Legacy", "main.Local", "main.Library", "engine_entity_data_light.LightEntityData"} {
+	for _, id := range []string{"motion.Extra", "manual-camera", "motion.Behaviour", "player-health", "main.Local", "main.LocalBehaviour", "main.Library", "engine_entity_data_light.LightEntityData"} {
 		if _, ok := p.EntityDataBinding(id); !ok {
 			t.Fatal("missing component", id)
 		}
@@ -99,6 +119,50 @@ func (Extra) Init(*engine.Entity, *engine.Host) {}
 	err = p.BuildDesktop(nil, func(string) error { started = true; return nil }, "debug")
 	if err != nil || !started {
 		t.Fatalf("debug launch: %v, started = %v", err, started)
+	}
+	generated, err := root.ReadFile(pfs.EntityDataBindingInit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range []string{"Update", "FixedUpdate", "LateUpdate"} {
+		if !strings.Contains(string(generated), "b.Values[i]."+call+"(") {
+			t.Fatalf("missing typed %s loop in generated registry:\n%s", call, generated)
+		}
+	}
+	// Run the emitted code on a real stage without opening a renderer.
+	if err := root.WriteFile("src/lifecycle_test.go", []byte(`package main
+import (
+    "testing"
+    "kaijuengine.com/engine"
+    "kaijuengine.com/engine/stages"
+    "kaijuengine.com/matrix"
+    "example.org/test-game/motion"
+)
+func TestGeneratedLifecycle(t *testing.T) {
+    h := engine.NewHost("generated", nil, nil)
+    s := stages.Stage{Entities: []stages.EntityDescription{{DataBinding: []stages.EntityDataBinding{
+        {RegistraionKey:"motion.Behaviour"},
+        {RegistraionKey:"player-health", Fields:map[string]any{"max":42}},
+    }}}}
+    e := s.Load(h).Entities[0]
+    b := engine.MustGetComponent[movement.Behaviour](e)
+    if b.Speed != 1 || engine.MustGetComponent[Health](e).Maximum != 42 { t.Fatal("stage registration") }
+    frame := func(){ h.AdvanceSimulation(h.FixedClock().FixedTimeStep()) }
+    frame()
+    if b.Speed != 15 { t.Fatalf("first frame: %v",b.Speed) }
+    if n:=testing.AllocsPerRun(100,frame); n!=0 { t.Fatalf("generated dispatch: %v allocations",n) }
+    want:=b.Speed
+    h.DestroyEntity(e)
+    frame()
+    if got,ok:=h.Game().(matrix.Float); !ok || got!=want { t.Fatalf("destroy: %v",h.Game()) }
+}
+`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	check := exec.Command("go", "test", "-tags=debug", "./src")
+	check.Dir = root.Name()
+	if out, err := check.CombinedOutput(); err != nil {
+		t.Fatalf("generated gameplay: %v\n%s", err, out)
 	}
 	if err := p.CompileChecked(); err != nil {
 		t.Fatalf("release compile with a debug-only component: %v", err)

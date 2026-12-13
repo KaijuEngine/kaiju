@@ -24,6 +24,7 @@ type GeneratedType struct {
 	// AutoRegister is false for types already registered by game code.
 	AutoRegister    bool
 	PointerReceiver bool
+	Lifecycle       ComponentLifecycle
 	// A library can also live in a directory called main.
 	MainPackage bool
 	// RegistrationPkgPath records an explicit registration outside the

@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"log/slog"
 	"reflect"
-	"sort"
 	"strconv"
 
 	"kaijuengine.com/build"
@@ -275,45 +274,17 @@ func EntityDescriptionArchiveDeserializer(rawData []byte) (EntityDescription, er
 	return desc, err
 }
 
-// POD decodes interface entries as struct values. A component whose Init
-// method has a pointer receiver needs an addressable instance per entity.
-func archiveEntityData(raw any) (engine.EntityData, bool) {
-	if data, ok := raw.(engine.EntityData); ok {
-		return data, true
-	}
-	v := reflect.ValueOf(raw)
-	if v.Kind() != reflect.Struct {
-		return nil, false
-	}
-	ptr := reflect.New(v.Type())
-	ptr.Elem().Set(v)
-	data, ok := ptr.Interface().(engine.EntityData)
-	return data, ok
-}
-
 func (s *Stage) Load(host *engine.Host) LoadResult {
 	res := LoadResult{
 		EntitiesById: make(map[engine.EntityId]*engine.Entity),
 	}
-	type entityBindingInit struct {
-		phase engine.EntityDataPhase
-		init  func()
-	}
-	entityBindings := []entityBindingInit{}
+	var bindings engine.ComponentLoad
 	// Older stages can omit newly added fields. Start with the same defaults
 	// used by release packaging, computed once per Go type for this load.
 	defaults := make(map[reflect.Type]reflect.Value)
-	addEntityBinding := func(data engine.EntityData, entity *engine.Entity) {
-		entityBindings = append(entityBindings, entityBindingInit{
-			phase: engine.EntityDataInitPhase(data),
-			init: func() {
-				data.Init(entity, host)
-			},
-		})
-	}
 	var proc func(se *EntityDescription, parent *engine.Entity)
 	proc = func(se *EntityDescription, parent *engine.Entity) {
-		e := engine.NewEntity(host.WorkGroup())
+		e := host.NewEntity()
 		res.Entities = append(res.Entities, e)
 		if se.Id != "" {
 			id := engine.EntityId(se.Id)
@@ -358,7 +329,7 @@ func (s *Stage) Load(host *engine.Host) LoadResult {
 				nb := reflect.New(typ).Elem()
 				nb.Set(initial)
 				for k, v := range binding.Fields {
-					if err := engine.TrySetEntityDataValue(nb.FieldByName(k), v); err != nil {
+					if err := engine.TrySetEntityDataValue(go_binding.FieldValue(nb, k), v); err != nil {
 						slog.Error("invalid binding", "entity", se.Id, "key", binding.RegistraionKey, "field", k, "error", err)
 						continue bindings
 					}
@@ -366,14 +337,14 @@ func (s *Stage) Load(host *engine.Host) LoadResult {
 				if reflect.TypeOf(b).Kind() == reflect.Pointer {
 					nb = nb.Addr()
 				}
-				addEntityBinding(nb.Interface().(engine.EntityData), e)
+				if !bindings.Bind(host, e, nb.Interface()) {
+					slog.Error("invalid component registration", "key", binding.RegistraionKey)
+				}
 			}
 		} else {
 			for i := range se.RawDataBinding {
-				if data, ok := archiveEntityData(se.RawDataBinding[i]); ok {
-					addEntityBinding(data, e)
-				} else {
-					slog.Error("raw data binding does not implement engine.EntityData",
+				if !bindings.Bind(host, e, se.RawDataBinding[i]) {
+					slog.Error("unregistered component or invalid entity data",
 						"type", reflect.TypeOf(se.RawDataBinding[i]))
 				}
 			}
@@ -385,17 +356,11 @@ func (s *Stage) Load(host *engine.Host) LoadResult {
 		for i := range se.Children {
 			proc(&se.Children[i], e)
 		}
-		// TODO:  Call the init for bound data after all have been created
 	}
 	for i := range s.Entities {
 		proc(&s.Entities[i], nil)
 	}
-	sort.SliceStable(entityBindings, func(i, j int) bool {
-		return entityBindings[i].phase < entityBindings[j].phase
-	})
-	for i := range entityBindings {
-		entityBindings[i].init()
-	}
+	bindings.Finish(host)
 	return res
 }
 

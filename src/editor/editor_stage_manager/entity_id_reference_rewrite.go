@@ -37,12 +37,13 @@ func rewriteProjectEntityIdReferences(desc *stages.EntityDescription, proj *proj
 				if go_binding.KindOf(field.Type) != component_schema.Entity {
 					continue
 				}
-				value, exists := binding.Fields[field.Name]
+				key := go_binding.FieldKey(field)
+				value, exists := binding.Fields[key]
 				if !exists {
 					continue
 				}
 				if newId, ok := idMap[entityIdFromBindingValue(value)]; ok {
-					binding.Fields[field.Name] = newId
+					binding.Fields[key] = newId
 				}
 			}
 		}

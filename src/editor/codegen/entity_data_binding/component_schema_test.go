@@ -49,6 +49,21 @@ func TestComponentInspectorDefaultsAndSavedOverrides(t *testing.T) {
 	}
 }
 
+func TestStableFieldKeySurvivesGoRename(t *testing.T) {
+	type Renamed struct {
+		MovementSpeed matrix.Float `field:"speed" default:"5"`
+	}
+	g := codegen.GeneratedTypeFromValue("controller", Renamed{})
+	defer pod.UnregisterGenerated(g.Pkg, g.Name)
+	entry := new(EntityDataEntry).ReadEntityDataBindingType(g)
+	if entry.Fields[0].Name != "speed" || entry.FieldValueByName("speed") != matrix.Float(5) {
+		t.Fatal("editor did not resolve the authored key or its default")
+	}
+	if err := entry.TrySetFieldByName("speed", 10); err != nil || entry.BoundData.(*Renamed).MovementSpeed != 10 {
+		t.Fatalf("unable to restore authored field: %v", err)
+	}
+}
+
 func TestReflectedInspectorLeavesExistingValuesIntact(t *testing.T) {
 	data := struct {
 		UV   matrix.Vec4  `default:"0,0,1,1"`

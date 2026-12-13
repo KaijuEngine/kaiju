@@ -24,9 +24,13 @@ func testModule(t *testing.T, files map[string]string) string {
 	dir := t.TempDir()
 	t.Setenv("GOWORK", "off")
 	files["go.mod"] = "module kaijuengine.com\ngo 1.26.0\n"
+	files["matrix/float.go"] = "package matrix\ntype Float = float32\n"
 	files["engine/api.go"] = `package engine
+import "kaijuengine.com/matrix"
+var _ matrix.Float
 type Entity struct{}
 type Host struct{}
+type Context struct { Host *Host; Entity *Entity }
 type EntityData interface { Init(*Entity, *Host) }
 func RegisterEntityData(value EntityData) error { return nil }
 `
@@ -40,6 +44,112 @@ func RegisterEntityData(value EntityData) error { return nil }
 		}
 	}
 	return dir
+}
+
+func TestDiscoverComponentLifecycle(t *testing.T) {
+	dir := testModule(t, map[string]string{
+		"game/game.go": `package game
+import (
+	k "kaijuengine.com/engine"
+	m "kaijuengine.com/matrix"
+)
+type (
+	//kaiju:component
+	Data struct { Speed m.Float; runtime chan int }
+	Behaviour struct{ counter int }
+	Ignored struct { Behaviour }
+)
+type Ctx = k.Context
+func (*Behaviour) Start(Ctx) {}
+func (*Behaviour) Update(k.Context, m.Float) {}
+func (*Behaviour) LateUpdate(k.Context, m.Float) {}
+func (Behaviour) FixedUpdate(k.Context, m.Float) {}
+func (Behaviour) Destroy(k.Context) {}
+type Manual struct{}
+func (Manual) Init(*k.Entity, *k.Host) {}
+func (*Manual) Update(k.Context, m.Float) {}
+func init() { k.RegisterEntityData(Manual{}) }
+type Legacy struct{}
+func (*Legacy) Init(*k.Entity, *k.Host) {}
+func (Legacy) Update(float64) {}
+type Unrelated struct{}
+func (Unrelated) Update(float64) {}
+func (Unrelated) Destroy() {}
+//kaiju:component
+type PersistentInit struct{}
+func (PersistentInit) Init(*k.Entity, *k.Host) {}
+`,
+	})
+	g, err := Discover(dir, []string{"./game"}, nil, nil)
+	if err != nil || len(g) != 5 {
+		t.Fatalf("got %+v, %v", g, err)
+	}
+	all := ComponentLifecycle{Persistent: true, Start: true, Update: true, FixedUpdate: true, LateUpdate: true, Destroy: true}
+	if g[0].Lifecycle != all || !g[0].AutoRegister || len(g[0].Fields) != 0 {
+		t.Fatalf("behaviour = %+v", g[0])
+	}
+	data := ComponentLifecycle{Persistent: true}
+	if g[1].Lifecycle != data || len(g[1].Fields) != 1 || g[1].Fields[0].Name != "Speed" {
+		t.Fatalf("data = %+v", g[1])
+	}
+	if g[2].Lifecycle.Persistent || !g[2].PointerReceiver || g[3].AutoRegister || !g[3].Lifecycle.Update || g[4].Lifecycle != data {
+		t.Fatalf("Init bindings = %+v", g[2:])
+	}
+}
+
+func TestDiscoverInvalidComponentLifecycle(t *testing.T) {
+	dir := testModule(t, map[string]string{
+		"game/game.go": `package game
+import "kaijuengine.com/engine"
+type WrongDelta struct{}
+func (WrongDelta) Update(engine.Context, float64) {}
+type WrongContext struct{}
+func (WrongContext) Destroy(*engine.Context) {}
+type WithResult struct{}
+func (WithResult) Start(engine.Context) error { return nil }
+//kaiju:component
+type unexported struct{}
+//kaiju:component too many words
+type InvalidID struct{}
+func (InvalidID) Start(engine.Context) {}
+//kaiju:component
+//kaiju:component repeated
+type DuplicateMarker struct{}
+//kaiju:component
+type Good struct{}
+`,
+	})
+	got, err := Discover(dir, []string{"./game"}, nil, nil)
+	if err == nil || len(got) != 1 || got[0].Name != "Good" {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	for _, want := range []string{"Update(engine.Context, matrix.Float)", "Destroy(engine.Context)", "Start(engine.Context)", "exported", "optional single ID"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("missing %q in %v", want, err)
+		}
+	}
+}
+
+func TestComponentIDsIndependentOfPODNames(t *testing.T) {
+	dir := testModule(t, map[string]string{
+		"game/types.go": `package game
+//kaiju:component player-controller
+type CharacterController struct { Speed int }
+//kaiju:component duplicate
+type A struct{}
+//kaiju:component duplicate
+type B struct{}
+`,
+		"first/motion/spin.go":  "package motion\n//kaiju:component first-spinner\ntype Spin struct{}",
+		"second/motion/spin.go": "package motion\n//kaiju:component second-spinner\ntype Spin struct{}",
+	})
+	got, err := Discover(dir, []string{"./..."}, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), `duplicate component ID "duplicate"`) || !strings.Contains(err.Error(), `duplicate POD name "motion.Spin"`) {
+		t.Fatalf("expected both collision diagnostics, got %v", err)
+	}
+	if len(got) != 1 || got[0].RegisterKey != "player-controller" || got[0].Pkg != "game" || got[0].Name != "CharacterController" {
+		t.Fatalf("unexpected surviving component: %+v", got)
+	}
 }
 
 func TestWalkSkipsInvalidLayoutAndContinues(t *testing.T) {

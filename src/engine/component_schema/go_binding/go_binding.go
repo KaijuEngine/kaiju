@@ -52,6 +52,36 @@ func Describe(id, name string, fields []reflect.StructField, enums func(int) map
 	return c, errors.Join(errs...)
 }
 
+// FieldKey is the stable authored name shared by the editor and debug loader.
+func FieldKey(f reflect.StructField) string {
+	if name, ok := f.Tag.Lookup("field"); ok {
+		return name
+	}
+	return f.Name
+}
+
+// LookupField resolves an authored field key to its direct exported Go slot.
+// POD still packs the current Go layout after resolving authoring keys.
+func LookupField(t reflect.Type, key string) (reflect.StructField, bool) {
+	if f, ok := t.FieldByName(key); ok && f.IsExported() && len(f.Index) == 1 && FieldKey(f) == key {
+		return f, true
+	}
+	for i := range t.NumField() {
+		f := t.Field(i)
+		if f.IsExported() && FieldKey(f) == key {
+			return f, true
+		}
+	}
+	return reflect.StructField{}, false
+}
+
+func FieldValue(v reflect.Value, key string) reflect.Value {
+	if f, ok := LookupField(v.Type(), key); ok {
+		return v.Field(f.Index[0])
+	}
+	return reflect.Value{}
+}
+
 // Defaults returns the initial value for a compiled struct without touching
 // the POD registry. Missing or malformed defaults leave their fields zero.
 func Defaults(id string, t reflect.Type) (reflect.Value, error) {
@@ -59,7 +89,7 @@ func Defaults(id string, t reflect.Type) (reflect.Value, error) {
 	v := reflect.New(t).Elem()
 	for _, f := range c.Fields {
 		if f.Default != nil {
-			err = errors.Join(err, ApplyDefault(v.FieldByName(f.Name), f))
+			err = errors.Join(err, ApplyDefault(FieldValue(v, f.Name), f))
 		}
 	}
 	return v, err
@@ -67,7 +97,7 @@ func Defaults(id string, t reflect.Type) (reflect.Value, error) {
 
 // DescribeField translates Go inspector tags into portable JSON metadata.
 func DescribeField(f reflect.StructField, enumValues map[string]any) (component_schema.Field, error) {
-	field := component_schema.Field{Name: f.Name, Tip: f.Tag.Get("tip"), Kind: component_schema.Opaque}
+	field := component_schema.Field{Name: FieldKey(f), Tip: f.Tag.Get("tip"), Kind: component_schema.Opaque}
 	if f.Type == nil {
 		return field, errors.New("missing field type")
 	}

@@ -113,31 +113,58 @@ func DiscoverContext(ctx context.Context, dir string, patterns, tags, env []stri
 	}
 	var result []GeneratedType
 	seen := make(map[string]string)
+	seenPOD := make(map[string]string)
+	record := func(names map[string]string, kind, key, owner string) {
+		if previous, ok := names[key]; ok {
+			if previous != "" {
+				errs = append(errs, fmt.Errorf("duplicate %s %q in %q and %q", kind, key, previous, owner))
+			}
+			names[key] = ""
+		} else {
+			names[key] = owner
+		}
+	}
+	lifecycle := resolveLifecycleTypes(engine)
 	for _, pkg := range valid {
+		marked, err := componentMarkers(pkg)
+		if err != nil {
+			errs = append(errs, err)
+		}
 		scope := pkg.Types.Scope()
 		for _, name := range scope.Names() {
-			decl, ok := scope.Lookup(name).(*types.TypeName)
-			if !ok || decl.IsAlias() {
-				continue
-			}
-			named, ok := decl.Type().(*types.Named)
-			if !ok || named.TypeParams().Len() != 0 {
-				continue
-			}
-			if _, ok := named.Underlying().(*types.Struct); !ok {
+			decl := scope.Lookup(name)
+			named := componentStruct(decl)
+			if named == nil {
 				continue
 			}
 			reg, registered := explicit[named]
+			if !decl.Exported() && !registered {
+				continue
+			}
+			marker, persistent := marked[decl]
+			if marker.invalid {
+				continue
+			}
+			hooks, err := lifecycle.inspect(named, persistent)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			if hooks.Persistent && !decl.Exported() && pkg.Name != "main" {
+				errs = append(errs, fmt.Errorf("persistent component %s must be exported for generated dispatch", named))
+				continue
+			}
 			ptr := types.NewPointer(named)
 			// Promoting a method via embedding alone shouldn't expose a new
 			// component. Explicit registration can opt in to that behavior.
-			if !registered {
+			if !registered && !hooks.Persistent {
 				_, index, _ := types.LookupFieldOrMethod(ptr, false, pkg.Types, "Init")
-				if !decl.Exported() || len(index) != 1 {
+				if len(index) != 1 {
 					continue
 				}
 			}
-			if !types.Implements(ptr, entityData) {
+			hasInit := types.Implements(ptr, entityData)
+			if !hooks.Persistent && !hasInit {
 				continue
 			}
 			g, err := componentLayout(named)
@@ -146,26 +173,45 @@ func DiscoverContext(ctx context.Context, dir string, patterns, tags, env []stri
 				continue
 			}
 			g.AutoRegister = !registered
-			g.PointerReceiver = !types.Implements(named, entityData)
+			g.Lifecycle = hooks
+			g.PointerReceiver = hasInit && !types.Implements(named, entityData)
 			g.MainPackage = pkg.Name == "main"
 			if registered && reg != pkg.PkgPath {
 				g.RegistrationPkgPath = reg
 			}
-			if other, exists := seen[g.RegisterKey]; exists {
-				seen[g.RegisterKey] = ""
-				errs = append(errs, fmt.Errorf("duplicate component ID %q in %q and %q", g.RegisterKey, other, g.PkgPath))
-				continue
+			// Stages use the authored ID. POD still registers the Go layout
+			// under its package and type name, so both must remain unique.
+			record(seenPOD, "POD name", g.RegisterKey, named.String())
+			if marker.id != "" {
+				g.RegisterKey = marker.id
 			}
-			seen[g.RegisterKey] = g.PkgPath
+			record(seen, "component ID", g.RegisterKey, named.String())
 			result = append(result, g)
 		}
 	}
 	// Even a partial catalog must never expose an arbitrary winner.
-	result = slices.DeleteFunc(result, func(g GeneratedType) bool { return seen[g.RegisterKey] == "" })
+	result = slices.DeleteFunc(result, func(g GeneratedType) bool {
+		return seen[g.RegisterKey] == "" || seenPOD[g.Pkg+"."+g.Name] == ""
+	})
 	slices.SortFunc(result, func(a, b GeneratedType) int {
 		return strings.Compare(a.RegisterKey, b.RegisterKey)
 	})
 	return result, errors.Join(errs...)
+}
+
+func componentStruct(decl types.Object) *types.Named {
+	obj, ok := decl.(*types.TypeName)
+	if !ok || obj.IsAlias() {
+		return nil
+	}
+	named, ok := obj.Type().(*types.Named)
+	if !ok || named.TypeParams().Len() != 0 {
+		return nil
+	}
+	if _, ok := named.Underlying().(*types.Struct); !ok {
+		return nil
+	}
+	return named
 }
 
 // Recognize the actual registration function, regardless of aliases, spacing

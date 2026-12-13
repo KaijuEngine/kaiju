@@ -12,6 +12,7 @@ import (
 	"github.com/KaijuEngine/uuid"
 
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/component_schema/go_binding"
 )
 
 var entityIdType = reflect.TypeFor[engine.EntityId]()
@@ -90,7 +91,7 @@ func isRegisteredEntityIdField(registrationKey, fieldName string) bool {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	field, ok := t.FieldByName(fieldName)
+	field, ok := go_binding.LookupField(t, fieldName)
 	return ok && field.Type == entityIdType
 }
 

@@ -38,7 +38,7 @@ func TestCompiledSchemas(t *testing.T) {
 		return
 	}
 	prev := engine.DebugEntityDataRegistry
-	engine.DebugEntityDataRegistry = map[string]engine.EntityData{}
+	engine.DebugEntityDataRegistry = map[string]any{}
 	t.Cleanup(func() { engine.DebugEntityDataRegistry = prev })
 	if err := engine.RegisterEntityData(valueComponent{}); err != nil {
 		t.Fatal(err)

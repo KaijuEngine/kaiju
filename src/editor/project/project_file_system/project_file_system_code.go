@@ -282,8 +282,8 @@ func (pfs *FileSystem) ReadModName() string {
 	return name
 }
 
-// Explicit registrations only need their package initialized. Use stable
-// aliases for generated calls, even if packages share a declared name.
+// Emit the generated lifecycle and any missing POD registrations. Existing
+// explicit registrations still require the registering package's init.
 func (pfs *FileSystem) WriteDataBindingRegistryInit(bindings []codegen.GeneratedType) error {
 	src, err := bindingRegistrySource(bindings)
 	if err != nil {
@@ -297,19 +297,21 @@ func (pfs *FileSystem) WriteDataBindingRegistryInit(bindings []codegen.Generated
 
 func bindingRegistrySource(bindings []codegen.GeneratedType) ([]byte, error) {
 	imports := make(map[string]string)
-	var automatic []codegen.GeneratedType
+	var generated []codegen.GeneratedType
 	for _, g := range bindings {
 		path := g.PkgPath
 		if g.MainPackage {
 			path = "main"
 		}
-		if g.AutoRegister {
-			automatic = append(automatic, g)
+		if g.AutoRegister || g.Lifecycle.Persistent {
+			generated = append(generated, g)
 			imports["kaijuengine.com/engine"] = "kaijuEngine"
+			if g.Lifecycle.HasTicks() {
+				imports["kaijuengine.com/matrix"] = "kaijuMatrix"
+			}
 			if path != "main" {
 				imports[path] = ""
 			}
-			continue
 		}
 		if g.RegistrationPkgPath != "" {
 			path = g.RegistrationPkgPath
@@ -334,15 +336,19 @@ package main
 		}
 		f.WriteString(")\n")
 	}
-	if len(automatic) > 0 {
-		slices.SortFunc(automatic, func(a, b codegen.GeneratedType) int {
+	if len(generated) > 0 {
+		slices.SortFunc(generated, func(a, b codegen.GeneratedType) int {
 			return strings.Compare(a.RegisterKey, b.RegisterKey)
 		})
 		f.WriteString("\nfunc init() {\n")
-		for _, g := range automatic {
+		for _, g := range generated {
 			name := g.Name
 			if !g.MainPackage {
 				name = imports[g.PkgPath] + "." + name
+			}
+			if g.Lifecycle.Persistent {
+				writeComponentHooks(&f, name, g)
+				continue
 			}
 			if g.PointerReceiver {
 				name = "&" + name
@@ -352,4 +358,41 @@ package main
 		f.WriteString("}\n")
 	}
 	return format.Source([]byte(f.String()))
+}
+
+// Each participating type gets one direct loop per implemented phase. The
+// engine supplies only active batches, so no type checks or per-slot lifecycle
+// decisions are necessary on a tick.
+func writeComponentHooks(f *strings.Builder, name string, g codegen.GeneratedType) {
+	fmt.Fprintf(f, "kaijuEngine.RegisterComponent[%s](kaijuEngine.ComponentHooks[%s]{\n", name, name)
+	if g.RegisterKey != g.Pkg+"."+g.Name {
+		fmt.Fprintf(f, "ID: %q,\n", g.RegisterKey)
+	}
+	if !g.AutoRegister {
+		f.WriteString("AlreadyRegistered: true,\n")
+	}
+	l := g.Lifecycle
+	if l.Start {
+		fmt.Fprintf(f, "Start: (*%s).Start,\n", name)
+	}
+	if l.Destroy {
+		fmt.Fprintf(f, "Destroy: (*%s).Destroy,\n", name)
+	}
+	for _, phase := range []struct {
+		name    string
+		enabled bool
+	}{{"Update", l.Update}, {"FixedUpdate", l.FixedUpdate}, {"LateUpdate", l.LateUpdate}} {
+		if !phase.enabled {
+			continue
+		}
+		fmt.Fprintf(f, `%s: func(batches []*kaijuEngine.ComponentBatch[%s], dt kaijuMatrix.Float) {
+			for _, b := range batches {
+				for _, i := range b.Active {
+					b.Values[i].%s(kaijuEngine.Context{Host: b.Host, Entity: b.Entities[i]}, dt)
+				}
+			}
+		},
+`, phase.name, name, phase.name)
+	}
+	f.WriteString("})\n")
 }

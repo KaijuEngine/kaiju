@@ -19,7 +19,8 @@ import (
 	"kaijuengine.com/matrix"
 )
 
-var DebugEntityDataRegistry = map[string]EntityData{}
+// DebugEntityDataRegistry includes persistent components without an Init method.
+var DebugEntityDataRegistry = map[string]any{}
 var registrationErrors error
 
 type EntityData interface {
@@ -51,6 +52,30 @@ func EntityDataInitPhase(data EntityData) EntityDataPhase {
 func EntityDataRegistrationErrors() error { return registrationErrors }
 
 func RegisterEntityData(value EntityData) (err error) {
+	return registerLayout(value, "")
+}
+
+// An explicit init may run before or after generated hooks in package main.
+func rekeyDebugLayout(t reflect.Type, id string) error {
+	if !build.Debug {
+		return nil
+	}
+	old := pod.QualifiedNameForLayout(reflect.Zero(t).Interface())
+	if v, ok := DebugEntityDataRegistry[old]; ok && old != id {
+		registered := reflect.TypeOf(v)
+		if registered != t && registered != reflect.PointerTo(t) {
+			return nil
+		}
+		if _, used := DebugEntityDataRegistry[id]; used {
+			return fmt.Errorf("duplicate component ID %q", id)
+		}
+		delete(DebugEntityDataRegistry, old)
+		DebugEntityDataRegistry[id] = v
+	}
+	return nil
+}
+
+func registerLayout(value any, id string) (err error) {
 	defer func() {
 		if err != nil {
 			registrationErrors = errors.Join(registrationErrors, err)
@@ -70,7 +95,17 @@ func RegisterEntityData(value EntityData) (err error) {
 		return fmt.Errorf("register entity data %s.%s: %w", t.PkgPath(), t.Name(), err)
 	}
 	if build.Debug {
-		DebugEntityDataRegistry[pod.QualifiedNameForLayout(layout)] = value
+		if id == "" {
+			id = componentRegistry[t].id
+		}
+		if id == "" {
+			id = pod.QualifiedNameForLayout(layout)
+		}
+		if _, used := DebugEntityDataRegistry[id]; used {
+			pod.Unregister(layout)
+			return fmt.Errorf("duplicate component ID %q", id)
+		}
+		DebugEntityDataRegistry[id] = value
 	}
 	return nil
 }

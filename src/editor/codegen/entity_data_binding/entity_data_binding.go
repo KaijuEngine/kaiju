@@ -78,7 +78,7 @@ func (de *EntityDataEntry) TrySetFieldByName(name string, value any) error {
 
 // SetFieldByName assigns an already validated editor value.
 func (de *EntityDataEntry) SetFieldByName(name string, value any) {
-	f := reflect.ValueOf(de.BoundData).Elem().FieldByName(name)
+	f := go_binding.FieldValue(reflect.ValueOf(de.BoundData).Elem(), name)
 	engine.ReflectValueFromJson(value, f)
 }
 
@@ -123,7 +123,7 @@ func (de *EntityDataEntry) ReadEntityDataBindingType(g codegen.GeneratedType) *E
 	*de = EntityDataEntry{Name: schema.Name, Gen: g, BoundData: v.Interface(),
 		Fields: make([]EntityDataField, 0, len(schema.Fields))}
 	for _, field := range schema.Fields {
-		sf, ok := g.Type.FieldByName(field.Name)
+		sf, ok := go_binding.LookupField(g.Type, field.Name)
 		if !ok || len(sf.Index) != 1 {
 			continue
 		}
@@ -258,7 +258,7 @@ func (g *EntityDataEntry) FieldValue(fieldIdx int) any {
 // its name, and returns the field's value as an interface{}. The bound
 // data is read‑only; no modifications are performed.
 func (g *EntityDataEntry) FieldValueByName(name string) any {
-	v := reflect.ValueOf(g.BoundData).Elem().FieldByName(name)
+	v := go_binding.FieldValue(reflect.ValueOf(g.BoundData).Elem(), name)
 	if v.IsValid() {
 		return v.Interface()
 	}

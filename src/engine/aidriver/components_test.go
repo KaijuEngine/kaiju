@@ -74,7 +74,7 @@ func TestGameInvalidComponentRegistry(t *testing.T) {
 		t.Skip("requires the debug game registry")
 	}
 	prev := engine.DebugEntityDataRegistry
-	engine.DebugEntityDataRegistry = map[string]engine.EntityData{"broken.Component": nil}
+	engine.DebugEntityDataRegistry = map[string]any{"broken.Component": nil}
 	t.Cleanup(func() { engine.DebugEntityDataRegistry = prev })
 
 	handler := NewSession(&engine.Host{Window: &windowing.Window{}}).Handler()

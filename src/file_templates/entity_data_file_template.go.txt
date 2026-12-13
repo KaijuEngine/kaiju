@@ -3,9 +3,13 @@ package {{.FolderName}}
 import "kaijuengine.com/engine"
 
 type {{.StructName}} struct {
-    // Setup your POD
+	// Export editable fields. Keep runtime state private.
 }
 
-func (d {{.StructName}}) Init(entity *engine.Entity, host *engine.Host) {
-    // host.Updater.AddUpdate = create update, host.Game() = *game_host.GameHost
+func (d *{{.StructName}}) Start(ctx engine.Context) {
+	// Runs once after initialization, when the entity first becomes active.
 }
+
+// For per-frame work, import "kaijuengine.com/matrix" and implement
+// func (d *{{.StructName}}) Update(ctx engine.Context, dt matrix.Float) {}
+// Use only Init(*engine.Entity, *engine.Host) for a disposable binding.
