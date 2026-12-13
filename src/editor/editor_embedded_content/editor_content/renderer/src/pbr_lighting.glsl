@@ -42,7 +42,8 @@ vec3 pbrEnvironment(vec3 albedo, vec3 normal, vec3 viewDirection,
 	vec3 f0 = mix(vec3(0.04), albedo, metallic);
 	vec3 specular = pbrEnvironmentFresnel(f0, nDotV, roughness);
 	vec3 diffuse = (1.0 - specular) * (1.0 - metallic) * albedo;
-	vec3 irradiance = pbrSkyIrradianceOverPi(normal.y);
+	vec3 frontIrradiance = pbrSkyIrradianceOverPi(normal.y);
+	vec3 irradiance = frontIrradiance;
 #ifdef MASKED
 	irradiance = mix(irradiance, pbrSkyIrradianceOverPi(-normal.y), transmission);
 #endif
@@ -50,7 +51,7 @@ vec3 pbrEnvironment(vec3 albedo, vec3 normal, vec3 viewDirection,
 	// increases. The solar disk is already integrated by direct lighting.
 	float y = reflect(-viewDirection, normal).y;
 	vec3 reflected = mix(sceneHorizon.rgb, y > 0.0 ? sceneSky.rgb : sceneGround.rgb, abs(y));
-	reflected = mix(reflected, pbrSkyIrradianceOverPi(normal.y), roughness * roughness);
+	reflected = mix(reflected, frontIrradiance, roughness * roughness);
 	return (diffuse * irradiance + specular * reflected) * occlusion;
 }
 
@@ -131,19 +132,27 @@ void pbrAccumulateLight(int lightIndex, vec3 albedo, vec3 normal,
 	}
 
 	float nDotL = dot(normal, lightDirection);
-	if (attenuation <= 0.0 || nDotL <= 0.0) {
+	vec3 shadowNormal = normal;
 #ifdef MASKED
-		// A thin sheet transmits a share of the diffuse energy from the
-		// opposite hemisphere. Bias the shadow test toward the light.
-		if (attenuation > 0.0 && nDotL < 0.0 && transmission > 0.0) {
-			float visibility = pbrLightVisibility(light.type, lightIndex, -normal,
-				lightDirection, light);
-			float transmitted = transmission * (1.0 - metallic) * 0.96 * (-nDotL) / PI;
-			directLighting += max(light.diffuse, vec3(0.0)) * albedo * (attenuation * visibility * transmitted);
-		}
-#endif
+	// Share one shadow query across front and back lighting. Bias the
+	// transmitted side toward the light as well.
+	bool backlit = nDotL < 0.0 && transmission > 0.0;
+	if (attenuation <= 0.0 || (nDotL <= 0.0 && !backlit)) return;
+	if (backlit) shadowNormal = -normal;
+#else
+	if (attenuation <= 0.0 || nDotL <= 0.0) {
 		return;
 	}
+#endif
+	float visibility = pbrLightVisibility(light.type, lightIndex, shadowNormal,
+		lightDirection, light);
+#ifdef MASKED
+	if (backlit) {
+		float transmitted = transmission * (1.0 - metallic) * 0.96 * (-nDotL) / PI;
+		directLighting += max(light.diffuse, vec3(0.0)) * albedo * (attenuation * visibility * transmitted);
+		return;
+	}
+#endif
 	float nDotV = clamp(dot(normal, viewDirection), 1e-4, 1.0);
 	vec3 halfway = pbrSafeNormalize(viewDirection + lightDirection, normal);
 	vec3 f0 = mix(vec3(0.04), albedo, metallic);
@@ -152,8 +161,6 @@ void pbrAccumulateLight(int lightIndex, vec3 albedo, vec3 normal,
 	vec3 diffuseFactor = (vec3(1.0) - fresnel) * (1.0 - metallic) * (1.0 - transmission);
 	vec3 specular = pbrGGX(nDotV, nDotL, nDotH, roughness) * fresnel;
 	vec3 radiance = max(light.diffuse, vec3(0.0)) * attenuation;
-	float visibility = pbrLightVisibility(light.type, lightIndex, normal,
-		lightDirection, light);
 	directLighting += (diffuseFactor * albedo / PI + specular) * radiance * nDotL * visibility;
 }
 

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/editor/editor_plugin"
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_workspace/settings_workspace"
 	"kaijuengine.com/editor/project"
@@ -24,6 +25,20 @@ import (
 )
 
 func init() { tests["settings-inputs"] = testSettingsInputs }
+
+type settingsExtensionEditor struct {
+	*renderGraphWorkspaceTestEditor
+	reloads int
+}
+
+func (ed *settingsExtensionEditor) LuaExtensions() ([]editor_plugin.LuaExtension, string) {
+	return []editor_plugin.LuaExtension{{
+		ID: "org.example.stairs", Name: "Stair Generator", Version: "1.0.0",
+		Description: "Create stairs from blocks.", Path: ed.projectDir, Enabled: true,
+	}}, ""
+}
+
+func (ed *settingsExtensionEditor) ReloadLuaExtensions() { ed.reloads++ }
 
 func testSettingsInputs(host *engine.Host) {
 	ed, err := newWorkspaceTestEditor(host)
@@ -50,7 +65,8 @@ func testSettingsInputs(host *engine.Host) {
 		ed.settings.Workspaces = append(ed.settings.Workspaces, editor_settings.WorkspaceConfig{ID: id, Enabled: true})
 	}
 	w := new(settings_workspace.SettingsWorkspace)
-	if err := w.Initialize(ed); err != nil {
+	extensions := &settingsExtensionEditor{renderGraphWorkspaceTestEditor: ed}
+	if err := w.Initialize(extensions); err != nil {
 		panic(err)
 	}
 	w.Open()
@@ -230,7 +246,20 @@ func testSettingsInputs(host *engine.Host) {
 	clickNav(70, "navShortcuts")
 	host.RunAfterFrames(77, func() { snapshot("shortcuts") })
 	clickNav(78, "navPlugins")
-	host.RunAfterFrames(85, func() { snapshot("plugins") })
+	host.RunAfterFrames(85, func() {
+		snapshot("plugins")
+		check := element("luaExtension0").UI
+		scope := element("projectLua").UI
+		if !check.IsActive() || !check.ToCheckbox().IsChecked() || !element("luaPluginUrl").UI.IsActive() ||
+			!scope.IsActive() || scope.ToCheckbox().IsChecked() {
+			panic("missing Lua installation controls")
+		}
+		check.ExecuteEvent(ui.EventTypeChange)
+		check.ExecuteEvent(ui.EventTypeChange)
+		if extensions.reloads != 2 {
+			panic("toggling a Lua extension did not request a reload")
+		}
+	})
 	clickNav(86, "navWorkspaces")
 	host.RunAfterFrames(93, func() {
 		snapshot("sidebar")
@@ -306,12 +335,28 @@ func testSettingsInputs(host *engine.Host) {
 			panic("project settings did not round trip")
 		}
 		w.Open()
+		doc = w.Doc
+		stage = element("EntryPointStage").UI.ToSelect()
 		if stage.Value() != ed.project.Settings.EntryPointStage {
 			panic("stage changed on reopen")
 		}
-		host.Updater.RemoveUpdate(&updateID)
-		ed.cleanup()
-		os.Exit(0)
+		element("navPlugins").UI.ExecuteEvent(ui.EventTypeClick)
+		element("luaPluginUrl").UI.ToInput().SetTextWithoutEvent("https://github.com/org/test")
+		element("projectLua").UI.ToCheckbox().SetCheckedWithoutEvent(true)
+		w.RequestReload()
+		host.RunAfterFrames(6, func() {
+			if w.Doc == doc {
+				panic("extension list did not reload")
+			}
+			doc = w.Doc
+			if !element("luaExtension0").UI.IsActive() || element("luaPluginUrl").UI.ToInput().Text() != "https://github.com/org/test" ||
+				!element("projectLua").UI.ToCheckbox().IsChecked() {
+				panic("extension reload did not preserve plugin page, URL and project scope")
+			}
+			host.Updater.RemoveUpdate(&updateID)
+			ed.cleanup()
+			os.Exit(0)
+		})
 	}
 	host.RunAfterFrames(129, func() {
 		resizeDeadline = time.Now().Add(5 * time.Second)

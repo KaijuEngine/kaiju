@@ -196,6 +196,40 @@ func (b *CellBatch) PackSourceTail(n uint32) {
 	b.Words = b.Words[:b.InstanceOffset(int(b.GroupsY))]
 }
 
+// SplitStaticTail follows PackSourceTail on a single-prototype, single-pose
+// batch before filling Records. Compact only the model, keeping the material
+// in the fenced header for a zero-stride binding. The last sixteen words
+// must remain available for the alternate shadow planes in scene_cells.comp.
+func (b *CellBatch) SplitStaticTail() {
+	if b.GroupsY != 1 || b.DrawCount() != 1 || b.Words[9]-b.Words[10] != 16 ||
+		b.Words[1] != b.StaticTailOffset()+b.Words[9] || uint32(len(b.Records())) != b.PlacementCount()*16 {
+		panic("expected a packed static model batch")
+	}
+	b.Words[9], b.Words[10] = 16, 0
+	// Spend at most 15 of the reclaimed words to align both matrix streams
+	// on 64-byte boundaries. Keep the remap contiguous with the source.
+	pad := -b.Words[7] & 15
+	if pad != 0 && int(b.InstanceOffset(1)+pad) <= len(b.Words) {
+		copy(b.Words[b.Words[5]+pad:], b.PlacementIDs())
+		b.Words[5] += pad
+		b.Words[7] += pad
+		b.Words[8] += pad
+	}
+	b.Words = b.Words[:b.InstanceOffset(1)]
+}
+
+// StaticTailOffset locates the separate material payload in words.
+func (b CellBatch) StaticTailOffset() uint32 { return b.RejectionOffset(0) + 1 }
+
+func (b CellBatch) WriteStaticTail(tail []uint32) {
+	dst := b.Words[b.StaticTailOffset() : b.Words[1]-16]
+	if len(tail) > len(dst) {
+		panic("material exceeds static header")
+	}
+	copy(dst, tail)
+	clear(dst[len(tail):])
+}
+
 // Records is the writable source stream for a nonzero record stride.
 func (b CellBatch) Records() []uint32 { return b.Words[b.Words[7]:b.Words[8]] }
 

@@ -6,11 +6,55 @@ import (
 	"testing"
 
 	"kaijuengine.com/engine/geometry"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/offscreen"
 )
 
 func testDraw(p uint32) DrawGeometry {
 	return DrawGeometry{IndexCount: 3 + p*3, FirstIndex: p * 6, VertexOffset: -int32(p)}
+}
+
+func TestSplitStaticTail(t *testing.T) {
+	idx, err := Build(make([]Placement, 100))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stride := range []uint32{29, 32, 64} {
+		batches, err := idx.DrawBatches([]geometry.Frustum{{}}, testDraw, stride)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for b := range batches {
+			b.PackSourceTail(stride - 16)
+			end := b.InstanceOffset(1)
+			ids := slices.Clone(b.PlacementIDs())
+			b.SplitStaticTail()
+			if !slices.Equal(ids, b.PlacementIDs()) || b.InstanceOffset(0)%16 != 0 {
+				t.Fatal("corrupt placement remap or misaligned matrix stream")
+			}
+			if len(b.SharedTail()) != 0 || len(b.Records()) != 1600 || uint32(len(b.Words)) != b.InstanceOffset(1) ||
+				b.InstanceOffset(1)-b.InstanceOffset(0) != 1600 || (stride-16)*100-(end-b.InstanceOffset(1)) > 15 {
+				t.Fatal("expected only model matrices in source and compacted streams")
+			}
+			// Resident batches retain just this header in each fenced slot.
+			b.Words = b.Words[:b.Words[1]]
+			tail := []uint32{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}
+			reserved := b.Words[1] - 16
+			b.Words[reserved] = 88
+			b.Words[b.RejectionOffset(0)] = 99
+			if allocs := testing.AllocsPerRun(100, func() { b.WriteStaticTail(tail) }); allocs != 0 {
+				t.Fatalf("%g allocs updating static material", allocs)
+			}
+			if b.Words[b.RejectionOffset(0)] != 99 || b.Words[reserved] != 88 {
+				t.Fatal("material overwrote counters or alternate planes")
+			}
+			b.Prepare(0, geometry.Frustum{})
+			at := b.StaticTailOffset()
+			if !slices.Equal(b.Words[at:at+13], tail) {
+				t.Fatal("camera update corrupted the shared material")
+			}
+		}
+	}
 }
 
 func TestPersistentInstanceHeader(t *testing.T) {
@@ -95,6 +139,65 @@ func TestCompactPlacementValidation(t *testing.T) {
 		}
 		if b.Words[at+1] != 0 || b.Words[at+6] != 0 || b.Words[b.CommandOffset(1)+1] != 2 {
 			t.Fatal("prepare reset wrong commands")
+		}
+	}
+}
+
+func TestSplitMatricesVulkan(t *testing.T) {
+	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {
+		t.Skip("set KAIJU_TEST_VULKAN=1 for a live compute test")
+	}
+	shader, err := os.ReadFile("../../editor/editor_embedded_content/editor_content/renderer/spv/scene_cells.comp.spv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{1, 32, 257} {
+		src := make([]Placement, n)
+		for i := range src {
+			src[i].Center[0] = matrix.Float(i)
+		}
+		idx, err := Build(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		batches, err := idx.DrawBatches([]geometry.Frustum{{}}, testDraw, 32)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for b := range batches {
+			b.PackSourceTail(16)
+			b.SplitStaticTail()
+			b.WriteStaticTail([]uint32{777})
+			for i, id := range b.PlacementIDs() {
+				for j := range 16 {
+					b.Records()[16*i+j] = 16*id + uint32(j)
+				}
+			}
+			for _, cut := range []int{0, n / 2, n - 1, n} {
+				var f geometry.Frustum
+				f.Planes[0].Normal[0], f.Planes[0].Dot = 1, -matrix.Float(cut)
+				b.Prepare(0, f)
+				if err := offscreen.Run(shader, b.Words, b.GroupsX, b.GroupsY); err != nil {
+					t.Fatal(err)
+				}
+				if b.Words[b.StaticTailOffset()] != 777 || int(b.Words[b.CommandOffset(0)+1]) != n-cut {
+					t.Fatal("incorrect material or visible count")
+				}
+				seen := make([]bool, n)
+				for i := range n - cut {
+					at := b.InstanceOffset(0) + uint32(16*i)
+					id := b.Words[at] / 16
+					if int(id) < cut || int(id) >= n || seen[id] {
+						t.Fatalf("invalid placement %d", id)
+					}
+					seen[id] = true
+					for j := range uint32(16) {
+						if b.Words[at+j] != id*16+j {
+							t.Fatalf("matrix %d corrupted at %d", id, j)
+						}
+					}
+				}
+			}
 		}
 	}
 }

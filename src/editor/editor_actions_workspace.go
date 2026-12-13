@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"kaijuengine.com/editor/editor_action"
-	"kaijuengine.com/editor/editor_workspace_registry"
 )
 
 const (
@@ -48,7 +47,7 @@ func (ed *Editor) registerRegisteredWorkspaceActions() {
 	if ed.actions == nil {
 		return
 	}
-	for _, workspace := range editor_workspace_registry.All() {
+	for _, workspace := range ed.registeredWorkspaces() {
 		id := strings.TrimSpace(workspace.ID())
 		if id == "" {
 			continue

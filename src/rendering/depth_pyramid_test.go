@@ -62,6 +62,34 @@ func TestDepthPyramidOcclusion(t *testing.T) {
 	}
 }
 
+func TestCurrentDepthView(t *testing.T) {
+	cam := cameras.NewStandardCamera(641, 359, 641, 359, matrix.Vec3Backward())
+	snapshot := cameras.NewSnapshotCamera(cam)
+	v := newRenderViewFrame(newRenderView(RenderViewOptions{Camera: snapshot, TemporalAA: true}, 0))
+	if _, ok := depthViewKey(v, 641, 359); ok {
+		t.Fatal("jittered view accepted previous-frame depth")
+	}
+	if _, ok := rasterDepthKey(v, 641, 359); !ok {
+		t.Fatal("jittered view cannot use current-frame depth")
+	}
+	for _, mode := range []GeometryViewMode{GeometryOriginal, GeometryClusters} {
+		v.View.SetGeometryView(mode)
+		if _, ok := rasterDepthKey(v, 641, 359); ok {
+			t.Fatal("comparison mode used depth rejection")
+		}
+	}
+	v.View.SetGeometryView(GeometryShaded)
+	v.Options.ViewMode = RenderViewModeWireframe
+	if _, ok := rasterDepthKey(v, 641, 359); ok {
+		t.Fatal("wireframe view used depth rejection")
+	}
+	v.Options.ViewMode = RenderViewModeNormal
+	v.Options.Name = "other"
+	if _, ok := rasterDepthKey(v, 641, 359); ok {
+		t.Fatal("secondary view used the main depth attachment")
+	}
+}
+
 func TestDepthPyramidHistory(t *testing.T) {
 	g := &GPUDevice{}
 	g.LogicalDevice.SwapChain.Extent = matrix.Vec2i{640, 360}

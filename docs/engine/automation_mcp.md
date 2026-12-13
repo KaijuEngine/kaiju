@@ -112,6 +112,19 @@ Pass inputs as a JSON object in `params` to keep data separate from Lua source. 
 
 Each execution gets a fresh Lua VM. Stage and game state persist in the connected session. Return a tape or entity ID to the client if it will be needed in another request. Gameplay actions have immediate effects. Cancellation or a later assertion failure cannot rewind completed ticks.
 
+### Discover extension commands
+
+When the session advertises `extensions`, use the existing MCP tools to discover and invoke installed Lua commands. The editor exposes active global and project tools. Standalone project sessions load [approved project extensions](../editor/plugins.md#share-a-project-extension) at startup. Restart a standalone session to refresh the list.
+
+| MCP tool | Arguments |
+|---|---|
+| `inspect` | `{"query":"extensions.list","filter":"stairs","limit":10}` |
+| `inspect` | `{"query":"extensions.describe","params":{"id":"org.kaiju.stairs"}}` |
+| `help` | `{"query":"tools.org.kaiju.stairs"}` |
+| `execute` | `{"script":"return kaiju.editor.run_tool('org.kaiju.stairs.Create Stairs',kaiju.params())","params":{"steps":6}}` |
+
+Use the returned `id` for inspection and the qualified `name` for invocation. The description includes `inputSchema` with types, defaults and bounds, and a runnable `example`. Lua also exposes `kaiju.extensions.list{query="stairs"}` and `kaiju.extensions.describe{id="org.kaiju.stairs"}`. Inspect first to check that the named tool is installed. To review proposed stage edits, call `kaiju.history.preview("Stairs")` before the invocation in the same script.
+
 ### Simulation and input
 
 - `game` below means `local game = kaiju.game`. `game.find(key)` accepts an ID or a unique exact name. Use `game.list({query="Player", limit=20})` to disambiguate. Only entities with registered IDs are visible. Rigid bodies also expose velocity and awake state.

@@ -206,7 +206,7 @@ return kaiju.editor.tool{
 }
 ```
 
-Run the definition alone. Then call `return kaiju.editor.run_tool("Steps",{count=8})` in the same session. In the editor, the command palette opens the invocation with editable defaults. Tool sources live in memory. Registered tools can only query state and make reversible edits. Supported parameters are `int`, `float`, `bool`, `string` and `material`.
+Run the definition alone. Then call `return kaiju.editor.run_tool("Steps",{count=8})` in the same session. In the editor, the command palette opens a parameter form with editable defaults. Session tools live in memory. Package a [Lua extension](../editor/plugins.md) to keep a tool across editor restarts. Registered tools can query state, work with temporary drafts and make reversible edits. Supported parameters are `int`, `float`, `bool`, `string` and `material`.
 
 ## Extend automation
 

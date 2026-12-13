@@ -74,6 +74,7 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 	w.stageView.Initialize(host, ed)
 	w.pageData.SetupUIData(w.ed.Cache(), ed.StageView().Camera().ModeString())
 	funcs := map[string]func(*document.Element){
+		"stopViewportTool": func(*document.Element) { w.stageView.StopInteractiveTool() },
 		"toggleViewMenu":   func(*document.Element) { w.toggleViewMenu() },
 		"toggleCompare":    func(*document.Element) { w.toggleCompare() },
 		"viewAction":       w.viewAction,
@@ -429,7 +430,35 @@ func (w *StageWorkspace) updateToolbar() {
 		changed = true
 	}
 	active := w.stageView.TransformToolState()
+	tool := w.stageView.InteractiveToolLabel()
+	if stop, found := w.Doc.GetElementById("viewportToolStop"); found {
+		if stop.HasClass("active") != (tool != "") {
+			if tool != "" {
+				w.Doc.SetElementClassesWithoutApply(stop, "active")
+			} else {
+				w.Doc.SetElementClassesWithoutApply(stop)
+			}
+			changed = true
+		}
+		if tool != "" {
+			label := stop.UI.ToButton().Label()
+			if title := "Stop (Esc)  •  " + tool; label.Text() != title {
+				label.SetText(title)
+			}
+		}
+	}
 	for i, el := range w.Doc.GetElementsByGroup("tools") {
+		if tool != "" {
+			if !el.HasClass("toolHidden") {
+				w.Doc.SetElementClassesWithoutApply(el, "icon", "toolHidden")
+				changed = true
+			}
+			continue
+		}
+		if el.HasClass("toolHidden") {
+			w.Doc.SetElementClassesWithoutApply(el, "icon")
+			changed = true
+		}
 		setActive(el, int(active) == i)
 	}
 	grid, _ := w.Doc.GetElementById("stageGrid")

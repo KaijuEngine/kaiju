@@ -87,6 +87,7 @@ func (p *Plugin) Launch(ed editor_plugin.EditorInterface) error {
 `
 
 type PluginConfig struct {
+	Type        string `json:"type,omitempty"`
 	Name        string
 	PackageName string
 	Description string
@@ -131,10 +132,13 @@ func IsPluginFolder(path string) bool {
 	if err = json.NewDecoder(f).Decode(&cfg); err != nil {
 		return false
 	}
-	if cfg.PackageName == "" {
-		return false
-	}
-	return true
+	return cfg.native()
+}
+
+// Older native manifests do not specify a type. Never pass script
+// extensions to the native registry generator or the Go module installer.
+func (cfg PluginConfig) native() bool {
+	return cfg.PackageName != "" && (cfg.Type == "" || cfg.Type == "go")
 }
 
 func PluginsFolder() (string, error) {
@@ -182,7 +186,7 @@ func AvailablePlugins() []PluginInfo {
 			continue
 		}
 		var cfg PluginConfig
-		if err = json.NewDecoder(f).Decode(&cfg); err == nil {
+		if err = json.NewDecoder(f).Decode(&cfg); err == nil && cfg.native() {
 			path := folders[i]
 			if cfg.GitModule != "" {
 				path = "git://" + cfg.GitModule

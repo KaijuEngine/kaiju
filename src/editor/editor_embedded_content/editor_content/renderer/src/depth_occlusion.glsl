@@ -3,17 +3,16 @@
 
 layout(std430, set = 0, binding = 2) readonly buffer DepthPyramid { vec2 limits[]; } hiz;
 
-// The projected cube encloses the sphere. Only reject fully in-frustum
-// bounds, and expand the rectangle by one pixel to cover raster rounding.
-bool depthOccluded(vec3 center, float radius, mat4 clipFromWorld, uvec2 size) {
-    if (!(radius >= 0.0) || any(equal(size, uvec2(0)))) return false;
+// Only reject fully in-frustum bounds. Keep the full box of each placement
+// instead of inflating thin objects to a cube. With positive w, extrema of
+// projected edges occur at their endpoints.
+bool depthBoxOccluded(vec3 low, vec3 high, mat4 clipFromWorld, uvec2 size) {
+    if (!all(lessThanEqual(low, high)) || any(equal(size, uvec2(0)))) return false;
     vec2 lo = vec2(1.0), hi = vec2(-1.0);
     float nearest = 1.0;
     for (int i = 0; i < 8; ++i) {
-        vec3 corner = vec3((i & 1) == 0 ? -radius : radius,
-                           (i & 2) == 0 ? -radius : radius,
-                           (i & 4) == 0 ? -radius : radius);
-        vec4 p = clipFromWorld * vec4(center + corner, 1.0);
+        vec3 corner = mix(low, high, notEqual(ivec3(i) & ivec3(1,2,4), ivec3(0)));
+        vec4 p = clipFromWorld * vec4(corner, 1.0);
         if (!(p.w > 1e-6 && p.z > 0.0 && p.z < p.w) || isinf(p.w)) return false;
         vec3 q = p.xyz / p.w;
         if (!all(lessThanEqual(abs(q.xy), vec2(1.0)))) return false;
@@ -21,6 +20,7 @@ bool depthOccluded(vec3 center, float radius, mat4 clipFromWorld, uvec2 size) {
         hi = max(hi, q.xy);
         nearest = min(nearest, q.z);
     }
+    // Expand by one pixel to cover raster rounding.
     uvec2 first = uvec2(max(floor((lo * 0.5 + 0.5) * vec2(size)) - 1.0, vec2(0.0)));
     uvec2 last = min(uvec2((hi * 0.5 + 0.5) * vec2(size)) + 1u, size - 1u);
     uint base = 0;
@@ -41,5 +41,9 @@ bool depthOccluded(vec3 center, float radius, mat4 clipFromWorld, uvec2 size) {
         }
     }
     return true;
+}
+
+bool depthOccluded(vec3 center, float radius, mat4 clipFromWorld, uvec2 size) {
+    return radius >= 0.0 && depthBoxOccluded(center-radius, center+radius, clipFromWorld, size);
 }
 #endif

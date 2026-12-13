@@ -17,7 +17,26 @@ type StaticInstances struct {
 	mesh                 *Mesh
 	models               []matrix.Mat4
 	index                *scene_visibility.Index
+	ranges               *staticRanges
 	minPixels, maxPixels matrix.Float
+	bounds               geometry.AABB
+	affine               bool
+}
+
+// EnableRangeCulling builds finer frustum bounds before mesh upload. Use
+// only for immutable triangle lists whose vertex shader applies the model
+// matrix without displacement. Small meshes and dense fields stay on the
+// regular GPU instance path. Call before submitting the drawing.
+func (s *StaticInstances) EnableRangeCulling() bool {
+	if s.ranges != nil {
+		return true
+	}
+	m := s.mesh
+	if m == nil || m.dynamic || m.virtual != nil || len(m.pendingIndexes) < 3*4096 || len(s.models) > 512 {
+		return false
+	}
+	s.ranges = newStaticRanges(m.pendingVerts, m.pendingIndexes)
+	return s.ranges != nil
 }
 
 func NewStaticInstances(mesh *Mesh, models []matrix.Mat4) (*StaticInstances, error) {
@@ -44,26 +63,44 @@ func NewStaticInstanceLOD(mesh *Mesh, models []matrix.Mat4, bounds geometry.AABB
 			}
 		}
 	}
+	affine := true
 	index, err := scene_visibility.BuildFrom(len(models), func(i int) scene_visibility.Placement {
-		box := bounds.Transform(models[i])
+		m := models[i]
+		// The GPU projects an enclosing world-space box. A projective model
+		// could cross w=0 between corners, invalidating that enclosure.
+		if m[3] != 0 || m[7] != 0 || m[11] != 0 || m[15] != 1 {
+			affine = false
+		}
+		box := bounds.Transform(m)
 		return scene_visibility.Placement{Center: box.Center, Extent: box.Extent}
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &StaticInstances{mesh: mesh, models: slices.Clone(models), index: index, minPixels: minPixels, maxPixels: maxPixels}, nil
+	return &StaticInstances{mesh: mesh, models: slices.Clone(models), index: index, minPixels: minPixels, maxPixels: maxPixels, bounds: bounds, affine: affine}, nil
 }
 
 // StaticInstanceStats reports camera draws only. Visible is read from the last
 // completed slot and can lag the displayed frame. Shadows have separate cuts.
 type StaticInstanceStats struct {
 	Placements, Visible, IndirectDraws, DirectDraws, Dispatches int
+	// InstanceBytes is the visible compacted stream size, excluding any
+	// material bound once per draw. It follows the same slot as Visible.
+	InstanceBytes int
 	// Occluded counts sections passing frustum and LOD tests but hidden
-	// by a matching static depth history, from the same slot as Visible.
+	// by the depth pyramid, from the same slot as Visible.
 	Occluded int
+	// Current-frame decisions, independent of the delayed visibility counts.
+	// A probe is also counted as a split.
+	DepthSplits, DepthBypasses, DepthProbes int
+	// Subranges counts indirect commands for large rigid meshes. The
+	// broad-phase Visible count still includes fully clipped sections.
+	Subranges, ClippedTriangles int
 }
 
 type staticInstanceView struct {
+	split  bool
+	stride int // original padded instance stride in words, including material
 	chunks []staticInstanceChunk
 	cpu    *scene_visibility.View
 	other  *scene_visibility.View
@@ -75,6 +112,8 @@ type staticInstanceKey struct {
 	depth      staticDepthPush
 	indexCount uint32
 	direct     bool
+	ranged     bool
+	late       bool
 }
 
 type staticDepthPush struct {

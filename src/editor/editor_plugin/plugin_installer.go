@@ -13,10 +13,16 @@ import (
 	"path/filepath"
 	"strings"
 
+	"golang.org/x/mod/module"
 	"kaijuengine.com/platform/filesystem"
 )
 
 func AddGitPluginToStorage(modulePath string) error {
+	path, ref, hasRef := strings.Cut(modulePath, "@")
+	if !strings.Contains(path, "/") || module.CheckImportPath(path) != nil ||
+		strings.HasPrefix(path, "-") || hasRef && (ref == "" || strings.ContainsAny(ref, "@\\: \t\r\n")) {
+		return fmt.Errorf("invalid plugin module %q", modulePath)
+	}
 	plugFolder, err := PluginsFolder()
 	if err != nil {
 		return err
@@ -30,8 +36,7 @@ func AddGitPluginToStorage(modulePath string) error {
 		return nil
 	}
 
-	module := extractModule(modulePath)
-	author, packageName := extractAuthorAndPackage(module)
+	author, packageName := extractAuthorAndPackage(path)
 
 	folderPath := filepath.Join(plugFolder, buildFolderName(modulePath))
 
@@ -39,7 +44,7 @@ func AddGitPluginToStorage(modulePath string) error {
 		return err
 	}
 
-	cfg := buildPluginConfig(modulePath, module, author, packageName)
+	cfg := buildPluginConfig(modulePath, path, author, packageName)
 
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
@@ -126,6 +131,9 @@ func loadPluginConfig(basePath, dirName string) (PluginConfig, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return PluginConfig{}, err
 	}
+	if !cfg.native() {
+		return PluginConfig{}, fmt.Errorf("not a native plugin")
+	}
 
 	return cfg, nil
 }
@@ -143,10 +151,6 @@ func gitPluginAlreadyStored(modulePath string) (bool, error) {
 	}
 
 	return false, nil
-}
-
-func extractModule(modulePath string) string {
-	return strings.Split(modulePath, "@")[0]
 }
 
 // For a module path like "github.com/author/package@ref", this returns "author" and "package"
@@ -190,7 +194,6 @@ func parseGitURL(gitURL string) (modulePath, ref string) {
 	clean = strings.TrimPrefix(clean, "http://")
 	clean = strings.TrimPrefix(clean, "git://")
 
-	clean = strings.TrimSuffix(clean, ".git")
 	clean = strings.TrimSuffix(clean, "/")
 
 	ref = "latest"
@@ -204,16 +207,15 @@ func parseGitURL(gitURL string) (modulePath, ref string) {
 		}
 	}
 
-	modulePath = clean
+	modulePath = strings.TrimSuffix(clean, ".git")
 	return
 }
 
 func AddPluginFromGit(gitURL string) (string, error) {
 	modulePath, ref := parseGitURL(gitURL)
 
-	if strings.Contains(modulePath, "github.com/KaijuEngine/kaiju") {
-		modulePath = "kaijuengine.com"
-		ref = ""
+	if strings.EqualFold(modulePath, "github.com/KaijuEngine/kaiju") {
+		return "", fmt.Errorf("the engine repository is not an editor plugin")
 	}
 
 	fullModuleRef := modulePath

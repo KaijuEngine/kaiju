@@ -1,0 +1,256 @@
+package automation
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"kaijuengine.com/automation/session"
+)
+
+// Lua types refer to the names in Classes or LuaLS built-in types.
+type luaField struct {
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Optional bool   `json:"optional,omitempty"`
+}
+
+func field(name, typ string) luaField { return luaField{name, typ, false} }
+func opt(name, typ string) luaField   { return luaField{name, typ, true} }
+
+type luaFunction struct {
+	Name       string         `json:"name"`
+	Parameters []luaField     `json:"parameters,omitempty"`
+	Returns    string         `json:"returns"`
+	Usage      string         `json:"usage"`
+	Operation  string         `json:"operation,omitempty"`
+	Effect     session.Effect `json:"effect,omitempty"`
+	EditorOnly bool           `json:"editorOnly,omitempty"`
+}
+
+type extensionSchema struct {
+	APIVersion int                   `json:"apiVersion"`
+	Classes    map[string][]luaField `json:"classes"`
+	Functions  []luaFunction         `json:"functions"`
+}
+
+// ExtensionAPI builds fresh reference files without a project or live editor.
+// Derive availability and effects from the same catalogs used by tool dispatch.
+func ExtensionAPI() (map[string][]byte, error) {
+	api := extensionSchema{APIVersion: 1, Classes: extensionClasses()}
+	headless := map[string]bool{}
+	for _, op := range Session("headless", nil, Permissions{}).ExtensionOperations() {
+		headless[op.Name] = true
+	}
+	for _, op := range Session("editor", nil, Permissions{}).ExtensionOperations() {
+		for _, f := range extensionSignatures(op) {
+			f.Operation, f.Effect, f.EditorOnly = op.Name, op.Effect, !headless[op.Name]
+			api.Functions = append(api.Functions, f)
+		}
+	}
+	// Prelude helpers have no corresponding dispatchable catalog operation.
+	api.Functions = append(api.Functions,
+		luaFunction{Name: "kaiju.editor.tool", Parameters: []luaField{field("definition", "KaijuTool")}, Returns: "any", Usage: "Define exactly one tool at the top level. Return its result from the script."},
+		luaFunction{Name: "kaiju.stage.current", Returns: "KaijuStage", Usage: "Access the current stage inside execute."},
+		luaFunction{Name: "kaiju.supports", Parameters: []luaField{field("capability", "string")}, Returns: "boolean", Usage: "Check a session capability before using editor-only calls."},
+		luaFunction{Name: "kaiju.help.search", Parameters: []luaField{opt("query", "string")}, Returns: "table[]", Usage: "Search session operations, including ones unavailable to registered tools."},
+		luaFunction{Name: "kaiju.help.describe", Parameters: []luaField{opt("query", "string")}, Returns: "table[]", Usage: "Look up operation usage."},
+		luaFunction{Name: "kaiju.history.transaction", Parameters: []luaField{field("label", "string"), field("callback", "function")}, Returns: "any", Usage: "Abort the script's stage edits if the callback fails."},
+		luaFunction{Name: "vec3", Parameters: []luaField{opt("x", "number"), opt("y", "number"), opt("z", "number")}, Returns: "KaijuVec3", Usage: "Create a vector with x, y and z fields. Missing values default to zero."},
+	)
+	slices.SortFunc(api.Functions, func(a, b luaFunction) int { return cmp.Compare(a.Name, b.Name) })
+	data, err := json.MarshalIndent(api, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	lua, md := api.references()
+	return map[string][]byte{"kaiju-api.json": append(data, '\n'), "kaiju.d.lua": lua, "kaiju-api.md": md}, nil
+}
+
+func extensionClasses() map[string][]luaField {
+	transform := []luaField{opt("position", "KaijuVec3"), opt("rotation", "KaijuVec3"), opt("scale", "KaijuVec3")}
+	options := append(transform, opt("worldPosition", "KaijuVec3"), opt("worldRotation", "KaijuVec3"), opt("worldScale", "KaijuVec3"),
+		opt("name", "string"), opt("locked", "boolean"), opt("parent", "string|KaijuEntity"), opt("material", "string|table"), opt("mesh", "string|table"),
+		opt("components", "table"), opt("fields", "table"), opt("shader", "table"), opt("textures", "table"))
+	return map[string][]luaField{
+		"KaijuTool":           {field("name", "string"), opt("parameters", "table<string, KaijuParameter>"), field("execute", "fun(p: table): any"), opt("ui", "KaijuExtensionUI"), opt("onEvent", "fun(event: KaijuEditorEvent): KaijuEventResult?")},
+		"KaijuExtensionUI":    {opt("menu", "string"), opt("contextMenu", "boolean"), opt("inspector", "boolean"), opt("workspace", "string"), opt("html", "string"), opt("css", "string"), opt("viewport", "boolean"), opt("events", "('selectionChanged'|'contentSaved'|'actionExecuted')[]")},
+		"KaijuEditorEvent":    {field("kind", "'panel'|'viewport'|'draw'|'selectionChanged'|'contentSaved'|'actionExecuted'"), field("preferences", "table"), opt("action", "string"), opt("values", "table"), opt("ids", "string[]"), opt("id", "string"), opt("source", "string"), opt("x", "number"), opt("y", "number"), opt("view", "string"), opt("origin", "number[]"), opt("direction", "number[]"), opt("position", "number[]"), opt("hit", "string"), opt("ctrl", "boolean"), opt("shift", "boolean")},
+		"KaijuEventResult":    {opt("message", "string"), opt("preferences", "table<string, string|number|boolean>"), opt("overlay", "KaijuOverlaySegment[]")},
+		"KaijuOverlaySegment": {field("from", "number[]|KaijuVec3"), field("to", "number[]|KaijuVec3"), opt("color", "number[]")},
+		"KaijuParameter":      {field("type", "'int'|'float'|'bool'|'string'|'material'"), opt("default", "number|string|boolean"), opt("min", "number"), opt("max", "number")},
+		"KaijuVec3":           {field("x", "number"), field("y", "number"), field("z", "number")},
+		"KaijuStage":          {},
+		"KaijuEntity":         append(slices.Clone(options), field("id", "string"), field("kind", "string"), field("children", "integer"), field("template", "string")),
+		"KaijuEntityOptions":  options,
+		"KaijuCreateOptions":  append(slices.Clone(options), opt("template", "string")),
+		"KaijuQuery":          {opt("query", "string"), opt("kind", "string"), opt("center", "KaijuVec3"), opt("radius", "number"), opt("limit", "integer")},
+		"KaijuList":           {opt("query", "string"), opt("limit", "integer")},
+		"KaijuID":             {field("id", "string")},
+		"KaijuTime":           {field("id", "string"), field("time", "number")},
+		"KaijuTimeline":       {field("id", "string"), opt("name", "string"), opt("mode", "'once'|'loop'|'pingpong'"), opt("speed", "number"), opt("autoplay", "boolean"), opt("duration", "number"), opt("keyframes", "KaijuKey[]")},
+		"KaijuKey":            append(transform, field("time", "number"), opt("interpolation", "string")),
+		"KaijuFrame":          append(transform, field("id", "string"), field("time", "number"), opt("interpolation", "string")),
+		"KaijuImport":         {field("source", "string"), field("path", "string"), opt("revision", "string")},
+		"KaijuLayout":         {field("path", "string"), opt("html", "string"), opt("css", "string")},
+		"KaijuLayoutSource":   {opt("html", "string"), opt("css", "string")},
+		"KaijuLayoutTarget":   {opt("path", "string"), opt("id", "string")},
+		"KaijuChild":          {opt("parent", "string"), field("tag", "string"), opt("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
+		"KaijuElement":        {field("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
+		"KaijuTemplateData":   {opt("data", "table")},
+	}
+}
+
+// Signatures describe the Lua-facing wrappers, including entity methods whose
+// receiver supplies the id. New bound operations work with an options table
+// even before a more specific type is documented.
+func extensionSignatures(op session.Operation) []luaFunction {
+	fn := func(name, result string, params ...luaField) luaFunction {
+		return luaFunction{Name: name, Parameters: params, Returns: result, Usage: op.Usage}
+	}
+	key := field("key", "string")
+	query := opt("query", "string")
+	if op.Bind {
+		options, result, optional := "table", "any", true
+		switch op.Name {
+		case "extensions.list", "components.list", "animation.list":
+			options, result = "KaijuList", "table[]"
+		case "extensions.describe", "components.describe", "animation.get", "ui.remove":
+			options, result, optional = "KaijuID", "table", false
+		case "animation.clips":
+			options, result, optional = "KaijuID", "table[]", false
+		case "animation.delete":
+			options, result, optional = "KaijuID", "boolean", false
+		case "animation.create", "animation.set":
+			options, result, optional = "KaijuTimeline", "table", false
+		case "animation.sample", "animation.seek", "animation.remove_keyframe":
+			options, result, optional = "KaijuTime", "table", false
+		case "animation.keyframe":
+			options, result, optional = "KaijuFrame", "table", false
+		case "assets.plan_import":
+			options, result, optional = "KaijuImport", "table", false
+		case "ui.create":
+			options, result, optional = "KaijuLayout", "table", false
+		case "ui.open", "ui.inspect", "ui.source":
+			options, result, optional = "KaijuLayoutTarget", "table", op.Name != "ui.open"
+			if op.Name == "ui.source" {
+				result = "string"
+			}
+		case "ui.replace":
+			options, result, optional = "KaijuLayoutSource", "table", false
+		case "ui.validate":
+			options, result = "KaijuTemplateData", "table"
+		case "ui.set":
+			options, result, optional = "KaijuElement", "table", false
+		case "ui.append":
+			options, result, optional = "KaijuChild", "table", false
+		}
+		return []luaFunction{fn("kaiju."+op.Name, result, luaField{"options", options, optional})}
+	}
+	switch op.Name {
+	case "stage.create":
+		return []luaFunction{fn("KaijuStage:create", "KaijuEntity", field("kind", "string"), opt("options", "KaijuCreateOptions"))}
+	case "stage.list":
+		return []luaFunction{fn("KaijuStage:query", "KaijuEntity[]", opt("options", "KaijuQuery")), fn("KaijuStage:find", "KaijuEntity[]", query), fn("KaijuStage:find_in_radius", "KaijuEntity[]", field("center", "KaijuVec3"), field("radius", "number"))}
+	case "stage.get":
+		return []luaFunction{fn("KaijuStage:get", "KaijuEntity", key), fn("KaijuEntity:describe", "table")}
+	case "stage.summary":
+		return []luaFunction{fn("KaijuStage:summary", "table")}
+	case "stage.set":
+		return []luaFunction{fn("KaijuEntity:set", "KaijuEntity", field("options", "KaijuEntityOptions"))}
+	case "stage.delete":
+		return []luaFunction{fn("KaijuEntity:delete", "boolean")}
+	case "stage.duplicate":
+		return []luaFunction{fn("KaijuEntity:duplicate", "KaijuEntity")}
+	case "stage.components":
+		return []luaFunction{fn("kaiju.stage.components", "table[]")}
+	case "assets.get":
+		return []luaFunction{fn("kaiju.assets.get", "table", key)}
+	case "assets.list":
+		return []luaFunction{fn("kaiju.assets.list", "table[]", query)}
+	case "history.list":
+		op.Usage = "List existing private variations with kaiju.history.list()."
+		return []luaFunction{fn("kaiju.history.list", "table[]")}
+	case "session":
+		return []luaFunction{fn("kaiju.session", "table")}
+	case "selection":
+		return []luaFunction{fn("kaiju.viewport.selection", "string[]")}
+	case "viewport.pick":
+		return []luaFunction{fn("kaiju.viewport.pick", "table|nil", field("x", "number"), field("y", "number"))}
+	case "actions.list":
+		return []luaFunction{fn("actions.list", "table[]", query)}
+	case "actions.definitions":
+		return []luaFunction{fn("actions.definitions", "table[]")}
+	case "actions.can_run":
+		return []luaFunction{fn("actions.can_run", "table", field("id", "string"), opt("params", "table"))}
+	}
+	return nil
+}
+
+func (api extensionSchema) references() ([]byte, []byte) {
+	var lua, md strings.Builder
+	lua.WriteString("---@meta\n-- Generated Kaiju extension declarations. Do not execute this file.\n\n")
+	fmt.Fprintf(&md, "# Kaiju Lua extension API %d\n\n", api.APIVersion)
+	md.WriteString("Return one `kaiju.editor.tool{...}` per file. Call the operations below inside `execute(p)`. Changes to the stage commit together. Drafts last one invocation. Tools cannot save files, dispatch editor commands or run other tools.\n\n")
+	md.WriteString("Use `local s = kaiju.stage.current()` for stage methods and `local e = s:get(key)` for entity methods. Check `kaiju.supports('viewport')` and `kaiju.supports('actions')` before using editor-only features. A question mark marks optional inputs.\n\n## Functions\n\n")
+	var fields strings.Builder
+	for _, class := range slices.Sorted(maps.Keys(api.Classes)) {
+		fmt.Fprintf(&lua, "---@class %s\n", class)
+		fmt.Fprintf(&fields, "### %s\n\n", class)
+		for _, f := range api.Classes[class] {
+			fmt.Fprintf(&lua, "---@field %s %s\n", f.label(), f.Type)
+			fmt.Fprintf(&fields, "- `%s` (%s)\n", f.label(), "`"+f.Type+"`")
+		}
+		if class == "KaijuStage" || class == "KaijuEntity" {
+			fmt.Fprintf(&lua, "local %s = {}\n", class)
+		}
+		if len(api.Classes[class]) == 0 {
+			fields.WriteString("See stage methods above.\n")
+		}
+		fields.WriteString("\n")
+		lua.WriteString("\n")
+	}
+	lua.WriteString("kaiju = {}\nactions = {}\nkaiju.editor = {}\nkaiju.editor.actions = actions\n")
+	ns := map[string]bool{"editor": true}
+	for _, f := range api.Functions {
+		parts := strings.Split(f.Name, ".")
+		if len(parts) == 3 && !ns[parts[1]] {
+			fmt.Fprintf(&lua, "kaiju.%s = {}\n", parts[1])
+			ns[parts[1]] = true
+		}
+	}
+	for _, f := range api.Functions {
+		var args, typed []string
+		label := string(f.Effect)
+		if f.EditorOnly {
+			label += ", editor only"
+		}
+		if label != "" {
+			label = "[" + label + "] "
+		}
+		fmt.Fprintf(&lua, "\n---%s%s\n", label, f.Usage)
+		for _, p := range f.Parameters {
+			fmt.Fprintf(&lua, "---@param %s %s\n", p.label(), p.Type)
+			args = append(args, p.Name)
+			typed = append(typed, p.label()+" "+p.Type)
+		}
+		fmt.Fprintf(&lua, "---@return %s\nfunction %s(%s) end\n", f.Returns, f.Name, strings.Join(args, ", "))
+		fmt.Fprintf(&md, "### `%s(%s) → %s`\n\n%s%s\n\n", f.Name, strings.Join(typed, ", "), f.Returns, label, f.Usage)
+	}
+	md.WriteString("## Types\n\n" + fields.String())
+	// The scaffold also contains tests/*.lua. Keep the invocation helper
+	// separate so it is never advertised as callable from execute(p).
+	lua.WriteString("\n---For test scripts only. Unavailable inside a registered tool.\n---@param name string\n---@param args? table\n---@return any\nfunction kaiju.editor.run_tool(name, args) end\n")
+	md.WriteString("## Testing\n\nCall `kaiju.editor.run_tool(name, args)` once per test script with the qualified command name and optional arguments. This helper is unavailable inside a registered tool.\n")
+	return []byte(lua.String()), []byte(md.String())
+}
+
+func (f luaField) label() string {
+	if f.Optional {
+		return f.Name + "?"
+	}
+	return f.Name
+}

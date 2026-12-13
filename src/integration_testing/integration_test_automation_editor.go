@@ -22,9 +22,7 @@ import (
 
 func init() { tests["automation-editor"] = integrationAutomationEditor }
 
-// Drive the live adapter over an authenticated ephemeral MCP listener, then
-// reopen the saved stage independently of the editor to check interoperability.
-func integrationAutomationEditor(host *engine.Host) {
+func automationEditorFixture() string {
 	root, err := os.MkdirTemp("", "kaiju-automation-")
 	if err != nil {
 		panic(err)
@@ -51,6 +49,13 @@ func (*Spinner) Init(*engine.Entity, *engine.Host) {}`,
 			panic(err)
 		}
 	}
+	return root
+}
+
+// Drive the live adapter over an authenticated ephemeral MCP listener, then
+// reopen the saved stage independently of the editor to check interoperability.
+func integrationAutomationEditor(host *engine.Host) {
+	root := automationEditorFixture()
 	handler, cleanup, err := editor.IntegrationAutomation(host, root)
 	if err != nil {
 		panic(err)

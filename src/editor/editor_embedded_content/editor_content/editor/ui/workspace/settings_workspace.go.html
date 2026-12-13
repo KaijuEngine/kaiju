@@ -97,6 +97,7 @@
 		#settingsScroll { width: 100%; flex: 1; overflow-y: auto; }
 		.inner { width: 100%; max-width: 1028px; margin: 0 auto; padding: 24px 36px; }
 		.toolbar { height: 32px; margin-bottom: 18px; justify-content: space-between; }
+		#extensionScope { display: flex; align-items: center; width: 100%; height: 24px; margin-bottom: 8px; }
 		#scope, .muted, .unit, .actionId { color: #B9B3AF; font-size: 12px; }
 		#scope { max-width: 48%; }
 		#scope, .fieldLabel, .actionId, .actionName { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -169,7 +170,8 @@
 		.pluginEntry { padding: 14px; }
 		.pluginName { font-weight: 600; font-size: 15px; }
 		.pluginWebsite { color: #E7B4A5; cursor: pointer; }
-		.content #gitPluginUrl { width: calc(100% - 110px); }
+		.content #gitPluginUrl, .content #luaPluginUrl { width: calc(100% - 110px); }
+		.extensionError { color: #FFAE9D; width: 100%; margin-bottom: 12px; }
 		.content .addPlugin { background-color: #B44733; border-color: #C75D48; width: 104px; }
 		@media (max-width: 950px) {
 			.sidebar { width: 204px; padding: 18px 12px; }
@@ -216,7 +218,7 @@
 				<div class="navItem" id="navShortcuts" data-page="keyboard" data-title="Keyboard shortcuts" data-scope="All projects" onclick="showPage">
 					<span class="icon">&#xE312;</span><span>Shortcuts</span>
 				</div>
-				<div class="navItem" id="navPlugins" data-page="plugin" data-title="Plugins" data-scope="All projects" onclick="showPage">
+				<div class="navItem" id="navPlugins" data-page="plugin" data-title="Plugins" data-scope="Project and global" onclick="showPage">
 					<span class="icon">&#xE87B;</span><span>Plugins</span>
 				</div>
 			</div>
@@ -280,11 +282,40 @@
 					</div>
 					<div class="page" id="pluginSettingsBox">
 						<div class="toolbar">
-							<div class="toolbarText">Manage plugins</div>
-							<button onclick="clickOpenPlugins">Open folder</button>
+							<div class="toolbarText">Lua extensions</div>
+							<button onclick="clickOpenPlugins">Global folder</button>
+						</div>
+						<div class="listRow" data-search="Plugins Lua extensions GitHub install repository URL project local lock">
+							<div class="listName">
+								<div class="toolbar">
+									<input id="luaPluginUrl" type="text" placeholder="https://github.com/author/extension" />
+									<button class="addPlugin" onclick="installLua">Install Lua</button>
+								</div>
+								<div id="extensionScope">
+									<input id="projectLua" type="checkbox" />
+									<label class="state" for="projectLua">Install for this project only</label>
+								</div>
+								<div id="luaInstallStatus" class="hint">{{if .InstallStatus}}{{.InstallStatus}}{{else}}Use a public GitHub URL. Project installs also accept a local folder and pin the version in extensions.lock.{{end}}</div>
+							</div>
+						</div>
+						{{if .ExtensionError}}<div class="extensionError">{{.ExtensionError}}</div>{{end}}
+						{{range $i, $p := .Extensions}}
+						<div class="listRow pluginEntry" data-search="Plugins Lua extensions {{$p.ID}} {{$p.Name}} {{$p.Author}} {{$p.Description}}">
+							<div class="listName">
+								<div class="pluginName">{{$p.Name}}</div>
+								{{if $p.Description}}<div>{{$p.Description}}</div>{{end}}
+								<div class="muted">{{if $p.Project}}This project{{else}}All projects{{end}} · {{$p.ID}} · {{$p.Version}}{{if $p.Author}} · {{$p.Author}}{{end}}</div>
+								{{if and $p.Project (not $p.Enabled)}}<div class="hint">Review the files in Extensions/lua_{{$p.ID}} before enabling. Approval applies only to this revision on your machine.</div>{{end}}
+							</div>
+							<input id="luaExtension{{$i}}" type="checkbox" data-idx="{{$i}}" {{if $p.Enabled}}checked{{end}} onchange="toggleExtension" />
+							<label for="luaExtension{{$i}}" class="state">Enabled</label>
+						</div>
+						{{end}}
+						<div class="toolbar">
+							<div class="toolbarText">Native Go plugins</div>
 							<button onclick="recompileEditor">Recompile editor</button>
 						</div>
-						<div class="hint">Recompile the editor after enabling or disabling a plugin.</div>
+						<div class="hint">Native plugins run with full editor access. Recompile after changing which native plugins are enabled.</div>
 						{{range $i, $p := .Plugins}}
 						<div class="listRow pluginEntry" data-search="Plugins {{$p.Config.Name}} {{$p.Config.Author}} {{$p.Config.Description}}">
 							<div class="listName">
@@ -299,12 +330,12 @@
 						{{end}}
 						<div class="listRow" data-search="Plugins Add from Git repository URL">
 							<div class="listName">
-								<div class="subheading">Add from Git</div>
+								<div class="subheading">Add a native Go plugin from Git</div>
 								<div class="toolbar">
 									<input id="gitPluginUrl" type="text" placeholder="Public repository URL" />
 									<button class="addPlugin" onclick="addPluginFromGit">Add plugin</button>
 								</div>
-								<div id="pluginDownloadStatus" class="hint">The plugin will be added to go.mod during recompilation.</div>
+								<div id="pluginDownloadStatus" class="hint">Adding a native plugin rebuilds and restarts the editor.</div>
 							</div>
 						</div>
 					</div>

@@ -23,6 +23,37 @@ import (
 	"kaijuengine.com/rendering/vulkan_const"
 )
 
+// Split the original draw sequence at one boundary. Reordering even opaque
+// groups changes depth ties and can move cutouts across blended draws.
+type opaqueSplit struct {
+	pass        *RenderPass
+	frame       *depthFrame
+	depth       *Texture
+	occluders   bool
+	draw, group int
+}
+
+func (s *opaqueSplit) candidate(g *GPUDevice, view RenderViewFrame, group *DrawInstanceGroup, drawIndex, groupIndex int) *depthFrame {
+	if s.pass == nil {
+		return nil
+	}
+	if !group.currentDepthCandidate() {
+		s.occluders = true
+		return nil
+	}
+	if !s.occluders {
+		return nil
+	}
+	if s.frame == nil {
+		s.frame, s.depth = g.geometry.depthPyramid.prepare(g, s.pass, view)
+		s.draw, s.group = drawIndex, groupIndex
+		if s.frame == nil {
+			s.pass = nil
+		}
+	}
+	return s.frame
+}
+
 func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, lights LightsForRender, shadows []TextureId, view RenderViewFrame, layerMask RenderLayerMask) {
 	defer tracing.NewRegion("GPUDevice.drawImpl").End()
 	if view.Target() != nil {
@@ -38,10 +69,21 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	scratch.begin(len(drawings), len(renderPass.construction.ImageClears))
 	doDrawings, viewMaterials := scratch.active, scratch.materials
 	defer clear(viewMaterials)
+	var split opaqueSplit
+	if renderPass.continuation != nil {
+		split.pass = renderPass
+	}
 	for i := range drawings {
 		d := &drawings[i]
 		viewMaterials[i] = g.materialForRenderView(view, d.material)
-		doDrawings[i] = g.writeDrawingDescriptors(viewMaterials[i], d.instanceGroups, lights, shadows, view, layerMask)
+		doDrawings[i] = g.writeDrawingDescriptors(viewMaterials[i], d.instanceGroups, lights, shadows, view, layerMask, &split, i)
+	}
+	if len(g.static.late) == 0 {
+		split.draw = len(drawings)
+	} else if g.geometry.depthPyramid.adaptive {
+		// A later bypass can move every late chunk into the early queue.
+		// Reserve the combined capacity during scene warmup.
+		g.static.jobs = slices.Grow(g.static.jobs, len(g.static.late))
 	}
 	scratch.descriptors.submit(vk.Device(g.LogicalDevice.Handle))
 	w := g.LogicalDevice.SwapChain.Extent.Width()
@@ -78,27 +120,53 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		if shadow {
 			scratch.cascade, _ = shadowCascadeIndex(renderPass.construction.Name)
 		}
-		record := func(cmd vk.CommandBuffer) {
-			for i := range drawings {
+		record := func(cmd vk.CommandBuffer, late bool) {
+			start, end := 0, min(split.draw+1, len(drawings))
+			if late {
+				start, end = split.draw, len(drawings)
+			}
+			for i := start; i < end; i++ {
 				if !doDrawings[i] {
 					continue
 				}
 				d := &drawings[i]
+				groups := d.instanceGroups
+				if i == split.draw {
+					if late {
+						groups = groups[split.group:]
+					} else {
+						groups = groups[:split.group]
+					}
+					if len(groups) == 0 {
+						continue
+					}
+				}
 				shader := viewMaterials[i].Shader
 				s := &shader.RenderId
 				push := d.pushConstantData
 				if shadow {
 					push = unsafe.Pointer(&scratch.cascade)
 				}
-				g.renderEach(cmd,
-					s.graphicsPipeline, s.pipelineLayout, d.instanceGroups, shader, push, view, layerMask)
+				g.renderInstanceRange(cmd,
+					s.graphicsPipeline, s.pipelineLayout, groups, shader, push, view, layerMask, 0, 0)
 			}
 		}
-		record(renderPass.activeSecondaryCommand().buffer)
+		record(renderPass.activeSecondaryCommand().buffer, false)
 		renderPass.ExecuteSecondaryCommands()
+		if len(g.static.late) != 0 {
+			// Finish storing the actual occluders before consuming their
+			// depth. Keep both phases inside the opaque GPU timing interval.
+			cmd := renderPass.activePrimaryCommand().buffer
+			vk.CmdEndRenderPass(cmd)
+			pyramid := &g.geometry.depthPyramid
+			pyramid.trackSplit(split.frame, g.static.late, &g.passes.geometry.Static)
+			split.frame.reduce(cmd, &split.depth.TextureId, &pyramid.shader.RenderId, pyramid.verify)
+			g.static.recordLate(cmd)
+			record(renderPass.beginContinuation(), true)
+		}
 		if patches := &g.passes.shadowPatches; shadow && patches.count > 1 {
 			for _, patch := range patches.patches[1:patches.count] {
-				record(renderPass.beginNextShadowPatch(patch, clears))
+				record(renderPass.beginNextShadowPatch(patch, clears), false)
 			}
 		}
 	}
@@ -246,7 +314,7 @@ func (group *DrawInstanceGroup) retireEmptyStatic(retire func(*DrawInstanceViewS
 	}
 }
 
-func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawInstanceGroup, lights LightsForRender, shadows []TextureId, view RenderViewFrame, layerMask RenderLayerMask) bool {
+func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawInstanceGroup, lights LightsForRender, shadows []TextureId, view RenderViewFrame, layerMask RenderLayerMask, split *opaqueSplit, drawIndex int) bool {
 	defer tracing.NewRegion("Vulkan.writeDrawingDescriptors").End()
 	batch := &g.Painter.drawScratch.descriptors
 	frame := g.Painter.currentFrame
@@ -275,8 +343,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			}
 			continue
 		}
+		depth := split.candidate(g, view, group, drawIndex, i)
 		if group.static != nil {
-			if !g.prepareStatic(group, state, view, lights) {
+			if !g.prepareStatic(group, state, view, lights, material.Shader.RenderId.staticPipeline.IsValid(), depth) {
 				g.passes.shadowFailed = true
 				state.visibleCount = 0
 				continue
@@ -456,16 +525,13 @@ func writePushConstants(s *Shader, cmd vk.CommandBuffer, layout vk.PipelineLayou
 		s.pipelineInfo.PushConstant.Size, pushConstantData)
 }
 
-func (g *GPUDevice) renderEach(cmd vk.CommandBuffer, pipeline gpu_types.Pipeline, layout gpu_types.PipelineLayout, groups []DrawInstanceGroup, s *Shader, pushConstantData unsafe.Pointer, view RenderViewFrame, layerMask RenderLayerMask) {
-	g.renderInstanceRange(cmd, pipeline, layout, groups, s, pushConstantData, view, layerMask, 0, 0)
-}
-
 func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types.Pipeline, layout gpu_types.PipelineLayout, groups []DrawInstanceGroup, s *Shader, pushConstantData unsafe.Pointer, view RenderViewFrame, layerMask RenderLayerMask, first, count uint32) {
 	defer tracing.NewRegion("Vulkan.renderEach").End()
 	vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointGraphics, vk.Pipeline(pipeline.Handle))
 	writePushConstants(s, cmd, vk.PipelineLayout(layout.Handle), pushConstantData)
 	scratch := &g.Painter.drawScratch
 	frame := g.Painter.currentFrame
+	splitBound := false
 	for i := range groups {
 		group := &groups[i]
 		if !group.MatchesLayer(layerMask) {
@@ -481,8 +547,17 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 		if state.geometry.culled && count == 0 {
 			continue
 		}
+		split := state.static != nil && state.static.split
+		if splitBound != split {
+			active := pipeline
+			if split {
+				active = s.RenderId.staticPipeline
+			}
+			vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointGraphics, vk.Pipeline(active.Handle))
+			splitBound = split
+		}
 		groupLayout := layout
-		debug := state.geometry.debug && count == 0
+		debug := state.geometry.debug && count == 0 && !split
 		if debug {
 			if special := g.geometryDebugShader(s); special != nil {
 				groupLayout = special.RenderId.pipelineLayout
@@ -503,8 +578,16 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 					buffer = vk.Buffer(f.chunk.resident.buffer.Handle)
 				}
 				scratch.bindVertex(cmd, uint32(state.instanceBuffer.bindingId), buffer, vk.DeviceSize(f.batch.InstanceOffset(0))*4)
+				if split {
+					// Even a resident model stream keeps a fenced material header.
+					scratch.bindVertex(cmd, 2, vk.Buffer(f.block.buffer.Handle), vk.DeviceSize(f.batch.StaticTailOffset())*4)
+				}
 				at := f.batch.CommandOffset(0)
-				if !f.key.direct {
+				if f.key.ranged {
+					if len(f.draws) != 0 {
+						vk.CmdDrawIndexedIndirect(cmd, buffer, vk.DeviceSize(f.batch.InstanceOffset(1))*4, uint32(len(f.draws)), 20)
+					}
+				} else if !f.key.direct {
 					vk.CmdDrawIndexedIndirect(cmd, buffer, vk.DeviceSize(at)*4, 1, 20)
 				} else if n := f.batch.Words[at+1]; n > 0 {
 					vk.CmdDrawIndexed(cmd, mesh.indexCount, n, 0, 0, 0)

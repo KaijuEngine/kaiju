@@ -12,10 +12,16 @@ import (
 	vc "kaijuengine.com/rendering/vulkan_const"
 )
 
+// Select at resource creation, like the legacy stationary history mode.
+func currentDepthEnabled() bool {
+	mode := os.Getenv("KAIJU_HIZ_CURRENT")
+	return mode == "1" || mode == "adaptive"
+}
+
 // The depth attachment belongs to the render pass. Add sampled usage only
 // on supported devices and keep the original layout for all later passes.
 func configureDepthPyramid(g *GPUDevice, a *RenderPassAttachmentDescriptionCompiled) bool {
-	if os.Getenv("KAIJU_HIZ") != "1" || g == nil || !a.IsDepthFormat() ||
+	if (!currentDepthEnabled() && os.Getenv("KAIJU_HIZ") != "1") || g == nil || !a.IsDepthFormat() ||
 		a.Samples != gpu_types.SampleCount1Bit || a.StoreOp != gpu_types.AttachmentStoreOpStore ||
 		a.FinalLayout != gpu_types.ImageLayoutDepthStencilAttachmentOptimal ||
 		a.Image.LayerCount != 1 || a.Image.MipLevels != 1 || a.Image.Tiling != gpu_types.ImageTilingOptimal ||
@@ -32,6 +38,8 @@ func configureDepthPyramid(g *GPUDevice, a *RenderPassAttachmentDescriptionCompi
 
 type gpuDepthPyramid struct {
 	static, verify, tried bool
+	adaptive              bool
+	schedule              occlusionSchedule
 	shader                *Shader
 	pool                  gpu_types.DescriptorPool
 	sets                  [maxFramesInFlight]gpu_types.DescriptorSet
@@ -64,7 +72,14 @@ type depthKey struct {
 
 func depthViewKey(v RenderViewFrame, width, height int) (depthKey, bool) {
 	// The static history assumes exactly the same raster projection.
-	if v.Options.TemporalAA || v.Target() != nil || v.Name() != DefaultRenderViewName || !v.IsEnabled() ||
+	if v.Options.TemporalAA {
+		return depthKey{}, false
+	}
+	return rasterDepthKey(v, width, height)
+}
+
+func rasterDepthKey(v RenderViewFrame, width, height int) (depthKey, bool) {
+	if v.Target() != nil || v.Name() != DefaultRenderViewName || !v.IsEnabled() ||
 		v.ViewMode() != RenderViewModeNormal || width < 1 || height < 1 ||
 		v.View == nil || v.View.GeometryView() != GeometryShaded || v.View.GeometryFrozen() {
 		return depthKey{}, false
@@ -78,6 +93,7 @@ func depthViewKey(v RenderViewFrame, width, height int) (depthKey, bool) {
 
 type depthFrame struct {
 	key                        depthKey
+	feedback                   occlusionFeedback
 	block                      *geometryBlock
 	bytes                      int
 	recorded, submitted, ready bool
@@ -99,6 +115,9 @@ func (p *gpuDepthPyramid) submitted(g *GPUDevice) {
 // results, or history from a recorded command that wasn't submitted.
 func (p *gpuDepthPyramid) beginFrame(g *GPUDevice) {
 	f := &p.frames[g.Painter.currentFrame]
+	if p.adaptive {
+		p.schedule.consume(f)
+	}
 	f.ready = f.submitted
 	f.submitted, f.recorded = false, false
 }
@@ -106,6 +125,11 @@ func (p *gpuDepthPyramid) beginFrame(g *GPUDevice) {
 // Even an unmoving scene can change silhouettes after a page replacement.
 // Retire all histories, including pending slots, without waiting on a fence.
 func (p *gpuDepthPyramid) invalidate() {
+	// Adaptive scheduling only reads count feedback. A streaming upload
+	// invalidates depth history but can't invalidate completed work counts.
+	if p.adaptive {
+		return
+	}
 	for i := range p.frames {
 		f := &p.frames[i]
 		f.ready, f.submitted = false, false
@@ -150,7 +174,8 @@ func (f *depthFrame) occluded(center matrix.Vec3, radius matrix.Float) bool {
 
 func (p *gpuDepthPyramid) init(g *GPUDevice) {
 	p.tried = true
-	p.static = os.Getenv("KAIJU_HIZ_STATIC") == "1"
+	p.adaptive = os.Getenv("KAIJU_HIZ_CURRENT") == "adaptive"
+	p.static = !currentDepthEnabled() && os.Getenv("KAIJU_HIZ_STATIC") == "1"
 	p.verify = os.Getenv("KAIJU_VERIFY_GEOMETRY") == "1"
 	const path = "depth_pyramid.comp.spv"
 	if g.Painter.caches == nil || !g.Painter.caches.AssetDatabase().Exists(path) {
@@ -189,38 +214,63 @@ func (p *gpuDepthPyramid) destroy(g *GPUDevice) {
 }
 
 func (p *gpuDepthPyramid) record(g *GPUDevice, cmd vk.CommandBuffer, pass *RenderPass, view RenderViewFrame) {
-	if !pass.construction.depthPyramid {
+	if !pass.construction.depthPyramid || pass.construction.currentDepth {
 		return
 	}
+	if f, tex := p.prepare(g, pass, view); f != nil {
+		f.reduce(cmd, &tex.TextureId, &p.shader.RenderId, p.verify)
+	}
+}
+
+// Prepare storage and descriptors before choosing a draw phase. Any failure
+// leaves all groups on the usual single-pass path. Never read a previous
+// slot's depth while deciding visibility for a changing scene.
+func (p *gpuDepthPyramid) prepare(g *GPUDevice, pass *RenderPass, view RenderViewFrame) (*depthFrame, *Texture) {
 	idx := g.Painter.currentFrame
 	f := &p.frames[idx]
 	if f.recorded {
-		return
+		return nil, nil
 	}
 	tex, ok := pass.findTextureByName("opaque.depth")
 	if !ok || !tex.TextureId.IsValid() || !tex.Sampler.IsValid() || !tex.View.IsValid() {
-		return
+		return nil, nil
 	}
 	// A history descriptor may have been recorded earlier in this command
 	// buffer. Its dimensions already match the swapchain, so only permit
 	// replacement when the earlier lookup necessarily failed.
 	ext := g.LogicalDevice.SwapChain.Extent
-	key, ok := depthViewKey(view, tex.Width, tex.Height)
+	key, ok := rasterDepthKey(view, tex.Width, tex.Height)
 	if !ok || tex.Width != int(ext.Width()) || tex.Height != int(ext.Height()) {
-		return
+		return nil, nil
+	}
+	if pass.construction.currentDepth {
+		// Use the exact matrices sent to the vertex shader including any
+		// temporal jitter. A view can request TAA even when it is unavailable.
+		u := g.globalUniformsForView(view.Key())
+		if u == nil || u.mapped[idx] == nil {
+			return nil, nil
+		}
+		globals := (*GlobalShaderData)(u.mapped[idx])
+		key.camera, key.projection = globals.View, globals.Projection
+	} else if view.Options.TemporalAA {
+		return nil, nil
 	}
 	if !p.tried {
 		p.init(g)
 	}
 	if p.shader == nil || !p.sets[idx].IsValid() {
-		return
+		return nil, nil
 	}
 	limits := &g.PhysicalDevice.Properties.Limits
 	size := depthPyramidElements(key.width, key.height) * 8
 	if size <= 0 || uint64(size) > uint64(limits.MaxStorageBufferRange) ||
 		uint32((key.width+15)/16) > limits.MaxComputeWorkGroupCount[0] ||
 		uint32((key.height+15)/16) > limits.MaxComputeWorkGroupCount[1] {
-		return
+		return nil, nil
+	}
+	if p.adaptive && p.schedule.bypass(key) {
+		g.passes.geometry.Static.DepthBypasses++
+		return nil, nil
 	}
 	if f.block == nil || f.bytes != size {
 		if f.block != nil {
@@ -232,21 +282,22 @@ func (p *gpuDepthPyramid) record(g *GPUDevice, cmd vk.CommandBuffer, pass *Rende
 		}
 		f.block = allocateGeometryBlock(g, size, gpu_types.BufferUsageStorageBufferBit, flags)
 		if f.block == nil {
-			return
+			return nil, nil
 		}
 		f.bytes = size
 	}
-	f.key, f.recorded = key, true
+	f.key = key
 	f.set = vk.DescriptorSet(p.sets[idx].Handle)
 	f.images[0] = imageInfoVk(vk.ImageView(tex.View.Handle), vk.Sampler(tex.Sampler.Handle))
 	f.buffers[0] = bufferInfo(vk.Buffer(f.block.buffer.Handle), vk.DeviceSize(size))
 	f.writes[0] = prepareSetWriteImage(f.set, f.images[:], 0, false)
 	f.writes[1] = prepareSetWriteBuffer(f.set, f.buffers[:], 1, vc.DescriptorTypeStorageBuffer)
 	vk.UpdateDescriptorSets(vk.Device(g.LogicalDevice.Handle), 2, &f.writes[0], 0, nil)
-	f.reduce(cmd, &tex.TextureId, &p.shader.RenderId, p.verify)
+	return f, tex
 }
 
 func (f *depthFrame) reduce(cmd vk.CommandBuffer, tex *TextureId, shader *ShaderId, verify bool) {
+	f.recorded = true
 	const tests = vk.PipelineStageFlags(vc.PipelineStageEarlyFragmentTestsBit | vc.PipelineStageLateFragmentTestsBit)
 	const compute = vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit)
 	const depthAccess = vk.AccessFlags(vc.AccessDepthStencilAttachmentReadBit | vc.AccessDepthStencilAttachmentWriteBit)

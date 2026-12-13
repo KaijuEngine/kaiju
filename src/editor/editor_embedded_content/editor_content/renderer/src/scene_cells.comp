@@ -13,6 +13,12 @@ layout(push_constant) uniform History {
     mat4 clipFromWorld;
     uvec2 size;
 } history;
+shared uint rejected;
+
+void addRejections(uint pose, uint count) {
+    if (count != 0)
+        atomicAdd(data[data[3] + 5*data[4]*gl_NumWorkGroups.y + pose], count);
+}
 #endif
 
 vec3 read3(uint at) {
@@ -98,13 +104,12 @@ uint classify(uint cell, uint camera, uint start, uint stepSize) {
             continue;
         }
 #ifdef KAIJU_STATIC_HIZ
-        if (useDepth) {
-            vec3 e = (high-low)*0.5;
-            float r = max(max(e.x,e.y),e.z);
-            if (depthOccluded((high+low)*0.5, r, history.clipFromWorld, history.size)) {
-                mask &= ~(1u << j);
-                atomicAdd(data[data[3] + 5*data[4]*gl_NumWorkGroups.y + gl_GlobalInvocationID.y], 1u);
-            }
+        if (useDepth && depthBoxOccluded(low, high, history.clipFromWorld, history.size)) {
+            mask &= ~(1u << j);
+            // The cooperative path needs just one global counter update
+            // per leaf. The large-dispatch fallback owns a leaf per lane.
+            if (stepSize == 32) atomicAdd(rejected, 1u);
+            else addRejections(gl_GlobalInvocationID.y, 1u);
         }
 #endif
     }
@@ -125,6 +130,9 @@ void compactLeaf(uint index, uint pose) {
     uint lane = gl_LocalInvocationIndex;
     uint cell = data[1] + 10*index;
     if (lane == 0) visible = 0;
+#ifdef KAIJU_STATIC_HIZ
+    if (lane == 0) rejected = 0;
+#endif
     barrier();
     if (lane < data[cell+1]) {
         uint bit = 1u << lane;
@@ -134,6 +142,9 @@ void compactLeaf(uint index, uint pose) {
     barrier();
     uint mask = visible;
     if (lane == 0) {
+#ifdef KAIJU_STATIC_HIZ
+        addRejections(pose, rejected);
+#endif
         data[data[2] + pose*data[0] + index] = mask;
         if (mask != 0) {
             uint command = data[3] + 5*(pose*data[4] + data[cell+8]);

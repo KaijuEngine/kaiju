@@ -97,6 +97,8 @@ type WorkspaceDetailsUI struct {
 	detailsScaleY              *document.Element
 	detailsScaleZ              *document.Element
 	detailsMultiSelect         *document.Element
+	extensionGroup             *document.Element
+	extensionRows              *document.Element
 	detailsMesh                *document.Element
 	detailsMaterial            *document.Element
 	shaderInstanceData         *document.Element
@@ -135,8 +137,12 @@ func (dui *WorkspaceDetailsUI) setupFuncs() map[string]func(*document.Element) {
 				dui.unpin()
 			} else if sel := dui.selection(); len(sel) == 1 {
 				dui.pinned = sel[0]
+				dui.extensionGroup.UI.Hide()
 				dui.doc.SetElementClasses(dui.pinButton, "icon", "active")
 			}
+		},
+		"openExtension": func(el *document.Element) {
+			dui.workspace.Value().ed.Actions().OpenLuaExtension(el.Attribute("data-extension"))
 		},
 		"submitDetailsName":       dui.submitDetailsName,
 		"setPosX":                 dui.setPosX,
@@ -203,6 +209,9 @@ func (dui *WorkspaceDetailsUI) setup(w *StageWorkspace) {
 	dui.detailsScaleY, _ = dui.doc.GetElementById("detailsScaleY")
 	dui.detailsScaleZ, _ = dui.doc.GetElementById("detailsScaleZ")
 	dui.detailsMultiSelect, _ = dui.doc.GetElementById("detailsMultiSelect")
+	dui.extensionGroup, _ = dui.doc.GetElementById("extensionGroup")
+	dui.extensionRows, _ = dui.doc.GetElementById("extensionRows")
+	w.RefreshExtensionTools()
 	dui.detailsMesh, _ = dui.doc.GetElementById("detailsMesh")
 	dui.detailsMaterial, _ = dui.doc.GetElementById("detailsMaterial")
 	dui.shaderInstanceData, _ = dui.doc.GetElementById("shaderInstanceData")
@@ -1234,6 +1243,7 @@ func (dui *WorkspaceDetailsUI) reload() {
 	sel := dui.selection()
 	dui.detailsEmpty.UI.SetVisibility(len(sel) == 0)
 	dui.detailsBody.UI.SetVisibility(len(sel) > 0)
+	dui.updateExtensionVisibility()
 	dui.pinButton.UI.SetVisibility(len(sel) == 1)
 	dui.renderingGroup.UI.SetVisibility(len(sel) == 1)
 	if len(sel) == 0 {

@@ -22,6 +22,7 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/textures"
 	vg "kaijuengine.com/rendering/virtual_geometry"
 	"kaijuengine.com/tools/jungle"
@@ -188,9 +189,14 @@ func jungleTextures(host *engine.Host, root string, mat jungle.Material) []*rend
 	return images
 }
 
+const pyramidFrames = 360
+
 type pyramidReport struct {
 	Difference                      geometryDifference
 	SourceSHA256, GoVersion         string
+	GPUName                         string
+	DriverVersion                   uint32
+	Validation, Mailbox             bool
 	Width, Height, Sections, Warmup int
 	GOMAXPROCS                      int
 	RenderThread, VerifyGeometry    bool
@@ -198,6 +204,7 @@ type pyramidReport struct {
 	Idle, Orbit                     jungle.Measurement
 	IdleGeometry, OrbitGeometry     rendering.GeometryStats
 	IdleGPU, OrbitGPU               jungleGPUReport
+	WallSamplesUS                   [2 * pyramidFrames]int64
 }
 
 type jungleGPUReport struct {
@@ -257,7 +264,7 @@ func runPyramidFrames(host *engine.Host, root, sha string, mesh jungle.Mesh) {
 		}
 		warmup = n
 	}
-	const frames = 360
+	const frames = pyramidFrames
 	device := host.Window.GpuInstance.PrimaryDevice()
 	device.SetGPUTimingEnabled(true)
 	var timings [frames * 2]rendering.GPUFrameTiming
@@ -267,17 +274,24 @@ func runPyramidFrames(host *engine.Host, root, sha string, mesh jungle.Mesh) {
 		cam.SetPositionAndLookAt(eye, center)
 	}
 	pose(0)
+	mode := jungleOcclusionMode()
 	report := pyramidReport{
 		SourceSHA256: sha, GoVersion: runtime.Version(), GOMAXPROCS: runtime.GOMAXPROCS(0),
-		Width: host.Window.Width(), Height: host.Window.Height(), Sections: len(mesh.Sections), Warmup: warmup,
+		GPUName: device.PhysicalDevice.Properties.DeviceName, DriverVersion: device.PhysicalDevice.Properties.DriverVersion,
+		Validation: host.Window.GpuInstance.ValidationEnabled(),
+		Mailbox:    device.LogicalDevice.SwapChain.SelectPresentMode(&device.PhysicalDevice) == gpu_types.PresentModeMailbox,
+		Width:      host.Window.Width(), Height: host.Window.Height(), Sections: len(mesh.Sections), Warmup: warmup,
 		RenderThread: host.RenderThreadActive(), VerifyGeometry: os.Getenv("KAIJU_VERIFY_GEOMETRY") == "1",
-		DepthPyramid: os.Getenv("KAIJU_HIZ") == "1", StaticOcclusion: os.Getenv("KAIJU_HIZ") == "1" && os.Getenv("KAIJU_HIZ_STATIC") == "1",
+		// This isolated mesh never triggers a dense-instance continuation.
+		DepthPyramid:    os.Getenv("KAIJU_HIZ") == "1" && mode != "current" && mode != "adaptive",
+		StaticOcclusion: mode == "static",
 	}
 	var samples [frames]time.Duration
 	var before, after runtime.MemStats
 	var last time.Time
 	frame := -warmup
-	host.Updater.AddUpdate(func(_ float64) {
+	// Match the full scene's host-thread camera and timing boundaries.
+	host.AddAnimationUpdate(func(_ float64) {
 		if frame < 0 {
 			frame++
 			return
@@ -291,6 +305,7 @@ func runPyramidFrames(host *engine.Host, root, sha string, mesh jungle.Mesh) {
 		} else if frame <= frames*2 {
 			now := time.Now()
 			samples[(frame-1)%frames] = now.Sub(last)
+			report.WallSamplesUS[frame-1] = now.Sub(last).Microseconds()
 			last = now
 			timings[frame-1] = device.GPUTiming()
 			if frame%frames == 0 {

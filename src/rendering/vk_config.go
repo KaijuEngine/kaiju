@@ -93,3 +93,34 @@ func vertexGetAttributeDescription(shader *Shader) []vk.VertexInputAttributeDesc
 	descriptions = append(descriptions, uniformDescriptions...)
 	return descriptions
 }
+
+// staticPBRBindings rewrites the temporary vertex input descriptions after
+// the ordinary pipeline has been created. All placements share the material
+// and light IDs. Only the model matrix advances with the instance index.
+func staticPBRBindings(shader *Shader, bindings []vk.VertexInputBindingDescription, attributes []vk.VertexInputAttributeDescription) []vk.VertexInputBindingDescription {
+	if shader.data.Vertex != "pbr.vert.spv" ||
+		(shader.data.Fragment != "pbr.frag.spv" && shader.data.Fragment != "pbr_masked.frag.spv") ||
+		len(bindings) != 2 || len(attributes) != baseVertexAttributeCount+11 {
+		return nil
+	}
+	instance := attributes[baseVertexAttributeCount:]
+	// mat4, color, material factors, flags, four light IDs
+	offsets := [...]uint32{0, 16, 32, 48, 64, 80, 96, 100, 104, 108, 112}
+	for i, a := range instance {
+		format := vulkan_const.FormatR32g32b32a32Sfloat
+		if i == 6 {
+			format = vulkan_const.FormatR32Uint
+		} else if i > 6 {
+			format = vulkan_const.FormatR32Sint
+		}
+		if a.Binding != 1 || a.Location != uint32(baseVertexAttributeCount+i) || a.Offset != offsets[i] || a.Format != format {
+			return nil
+		}
+	}
+	bindings[1].Stride = 64
+	for i := 4; i < len(instance); i++ {
+		instance[i].Binding = 2
+		instance[i].Offset -= 64
+	}
+	return append(bindings, vk.VertexInputBindingDescription{Binding: 2, Stride: 0, InputRate: vulkan_const.VertexInputRateInstance})
+}

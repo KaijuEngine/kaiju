@@ -66,6 +66,26 @@ The renderer compiles pass order when a pass or shader group is added. Named att
 
 ### Optional depth occlusion
 
+#### Current-frame instance occlusion
+
+Set `KAIJU_HIZ_CURRENT=1` before launch to cull dense static instances using this frame's opaque depth. It takes precedence over both history flags. This is opt-in because storing and reloading attachments and recompacting every frame costs time even with few hidden objects.
+
+Set `KAIJU_HIZ_CURRENT=adaptive` to let the default shaded swapchain view skip that work when little geometry is hidden. Each completed frame slot contributes the visible and rejected counts from its late GPU streams. Three consecutive samples with fewer than 10% of post-frustum, post-detail instances rejected (including empty samples) start a cooldown. The next 30 eligible passes use ordinary visibility, then one pass rebuilds fresh depth to probe again. A probe rejecting at least 20% ends the cooldown once its slot completes. These thresholds use instance counts as a cost estimate. They do not account for the pixel coverage or triangle count of each instance.
+
+Camera movement and jitter preserve the schedule. Changing the view, layer mask or extent resets it. No earlier depth sample can hide a newly visible instance. On bypass the renderer uses the ordinary frustum and detail stream, invalidating the previous late stream on the transition. `RenderView.OcclusionTotals()` counts actual depth splits, bypasses and probes across submitted work. Probes are included in splits. Take differences with `Since` after draining the render queue at the boundaries of a measurement window.
+
+Run `current-depth` with both `1` and `adaptive`. It covers and uncovers 4,225 cards, checks the first displayed frame after each move and waits for fenced counts. Add `KAIJU_HIZ_MEASURE=1` to time 360 steady exposed frames and require zero Go allocations. The GPU summary trims eight samples at each boundary. See the [Jungle comparison](jungle_ruins_benchmark.md#phase-6-comparative-benchmark) for the dense workload.
+
+The default shaded swapchain view draws a prefix of the original draw list, builds a GPU min/max depth pyramid, compacts eligible instances, then resumes the same draw sequence with all attachments loaded. The split is before the first eligible group following an ordinary group. Submit large occluders early. Draw order, including ties and blending, is preserved across the split. Only the already drawn prefix supplies occluders. There is no duplicate depth prepass or CPU visibility readback on the critical path.
+
+Eligible groups contain at least 1,024 static placements with affine transforms and prototype bounds enclosing their mesh. The renderer accepts the rigid stock PBR vertex transform with opaque or masked PBR fragments, blending disabled, forward Less depth testing and depth writes. Keep custom displacement and fragment-depth overrides in separate shader modules. CPU range culling remains active. Shadows, virtual geometry selection, comparison views and render targets do not use current-frame rejection. Unsupported passes and devices keep the original draw path.
+
+The GPU projects each world-space box with the actual raster matrices, including temporal jitter. Boxes crossing a clip plane stay visible. A rejection requires the nearest corner to be behind the farthest depth across the full one-pixel-padded rectangle, including a depth bias. A clear sample prevents rejection. The camera and occluders can move independently. Even with a fixed camera the late jobs rebuild their counters and compacted streams every frame. `Static.Occluded` and `Static.Visible` are delayed by the same frame fence.
+
+With this mode enabled, run `.\kaijuengine.com.exe -integrationtest=current-depth` to verify a moving sphere hides, reveals and hides 4,225 cards. The test checks the first frame after each move and the settled GPU counters. It requires no external scene data.
+
+#### Stationary history experiment
+
 Set `KAIJU_HIZ=1` before launching to build a min/max pyramid after the default opaque pass on supported single-sample depth attachments. Set `KAIJU_HIZ_STATIC=1` as well only when occluders are static. The renderer cannot detect all changes to object visibility, vertex deformation, material coverage or streamed silhouettes. Leave this option off in dynamic scenes. The test requires matching camera and projection matrices, viewport dimensions, layer mask and view identity in the completed frame slot. Bounds that cross the clip planes stay visible. Rejection requires the entire padded rectangle to lie behind the farthest covered depth, with a bias. Moving cameras fall back to frustum and error selection.
 
 The same depth pyramid can reject opaque and masked static placements after frustum and detail tests. The static dispatch cache includes the projection and history dimensions. Shadow draws and direct CPU comparisons exclude this test. Compare `Static.Visible + Static.Occluded` against the reference frustum and detail count for the completed slot. The offscreen ID checker uses the single-buffer shader. Run these commands from the embedded renderer directory to rebuild both variants.
@@ -73,6 +93,8 @@ The same depth pyramid can reject opaque and masked static placements after frus
 ```powershell
 glslc -O src/scene_cells.comp -o spv/scene_cells.comp.spv
 glslc -O -DKAIJU_STATIC_HIZ src/scene_cells.comp -o spv/scene_cells_hiz.comp.spv
+# Rebuild this consumer too when changing depth_occlusion.glsl.
+glslc -O src/virtual_geometry.comp -o spv/virtual_geometry.comp.spv
 ```
 
 `GeometryStats.IndirectPages` counts page records submitted for compute selection, including records that resolve to empty draws. `IndirectBatches` counts the corresponding multi-draw calls. `ShadowBatches` includes direct and indirect virtual geometry batches across cascades. The original comparison mode uses the source mesh in both the shaded and shadow passes.

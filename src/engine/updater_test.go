@@ -80,6 +80,29 @@ func TestUpdaterDispatchAllocs(t *testing.T) {
 	}
 }
 
+func TestUpdaterSingleCallbackStaysInline(t *testing.T) {
+	u := runningUpdater(t)
+	var sum atomic.Int64
+	u.AddUpdate(func(dt float64) { sum.Add(int64(dt)) })
+	u.Update(1)
+	if len(u.jobs) != 0 || sum.Load() != 1 {
+		t.Fatal("single callback should run inline exactly once")
+	}
+	if n := testing.AllocsPerRun(100, func() { u.Update(0) }); n != 0 {
+		t.Fatalf("single callback allocated %g times", n)
+	}
+	second := u.AddUpdate(func(dt float64) { sum.Add(10 * int64(dt)) })
+	u.Update(2)
+	if u.threads.ThreadCount() > 0 && len(u.jobs) == 0 {
+		t.Fatal("multiple callbacks should still use the worker pool")
+	}
+	u.RemoveUpdate(&second)
+	u.Update(4)
+	if sum.Load() != 27 {
+		t.Fatal("callback membership changed across dispatch modes")
+	}
+}
+
 func TestUpdaterRemovalAndCompaction(t *testing.T) {
 	inline := NewUpdater()
 	for _, u := range []*Updater{&inline, runningUpdater(t)} {

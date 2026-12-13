@@ -62,6 +62,7 @@ type geometryViewState struct {
 	projection     geometryProjection
 	stats          GeometryStats
 	shadows        ShadowTotals
+	occlusion      OcclusionTotals
 	casters        shadowCasterCounts // render-thread scratch until GeometryStats is published
 }
 

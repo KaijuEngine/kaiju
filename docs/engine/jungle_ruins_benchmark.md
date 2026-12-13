@@ -57,11 +57,64 @@ Set-Location ..
 .\kaijuengine.com.exe -integrationtest=jungle-scene
 ```
 
-The loader scans all 8,653,286 placements once and excludes 205 empty emitters. It cooks all 104 single-placement material sections as virtual geometry, locking shared borders. A 512 MiB detail pool streams up to 16 MiB per frame with a two-pixel error target. Vegetation uses indexed indirect draws with fixed topology per detail level. The CPU stages the camera path envelope and nearby casters within 192 m. GPU compute tests individual bounds and selects one detail level per section using the current camera. Camera and light views share the same detail thresholds. A new path requires restaging. This benchmark covers the supplied 120 poses, with no free-roaming streaming or wind animation.
+The loader scans all 8,653,286 placements once and excludes 205 empty emitters. It cooks all 104 single-placement material sections as virtual geometry, locking shared borders. A 512 MiB detail pool streams up to 16 MiB per frame with a two-pixel error target. Vegetation uses indexed indirect draws with fixed topology per detail level. The CPU stages the camera path envelope and nearby casters within 192 m. GPU compute selects detail and tests individual bounds for dense fields. Large rigid sections can also use CPU range culling. Camera and light views share the same detail thresholds. A new path requires restaging. This benchmark covers the supplied 120 poses, with no free-roaming streaming or wind animation.
 
-At 1280 × 720 the loading window includes 3,142,364 surface placements. The independent CPU frustum scan expects 1,918,575 repeated placements in the opening pose, yielding 2,120,533 visible section instances. The test checks the completed GPU count against that result. `Static.Placements` includes material sections and overlapping detail candidates. `Static.Visible` counts sections after visibility and detail selection, with readback delayed by a fence slot. Virtual geometry triangle counts exclude instanced foliage.
+At 1280 × 720 the loading window includes 3,142,364 surface placements. The independent CPU frustum scan expects 1,918,575 repeated placements in the opening pose, yielding 2,120,533 visible section instances. The test checks the completed section count against that result. `Static.Placements` includes material sections and overlapping detail candidates. `Static.Visible` counts sections after visibility and detail selection, with readback delayed by a fence slot. Virtual geometry triangle counts exclude instanced foliage.
 
 The material adapter resolves 111 referenced materials, including 13 cutouts. It caps textures at 1024 pixels, packs metallic and roughness and samples the same alpha mask in the color and depth passes. The sun approximates the exported sky at frame zero. The PBR shader uses a fitted ACES curve and does not reproduce Blender's Filmic transform, full transmission model, subsurface scattering or custom water IOR. Thin vegetation can alias at this resolution.
+
+### Opaque rendering and image checks
+
+For rigid triangle lists, call `StaticInstances.EnableRangeCulling()` after constructing the instance set and before uploading the mesh. The Jungle loader does this by default. It builds local bounds over contiguous groups of 128 triangles, preserving the original index order. Large meshes with at least 4,096 triangles and up to 512 placements use CPU frustum and detail tests followed by range traversal. The renderer expands planes for jitter and merges adjacent runs into indexed indirect commands. If a placement exhausts its command budget, the final run spans the remaining gaps. Shadow casters, static Hi-Z, reference views and devices without multi-draw and indirect first-instance support keep the whole-section path. Do not enable this for vertex displacement or mutable geometry.
+
+The opening view still selects 2,120,533 sections. `Static.ClippedTriangles` measures omitted triangles within those sections, including sections with no surviving ranges. `Static.Subranges` counts the resulting commands. Compatible opaque and masked PBR pipelines compact only a 64-byte matrix per placement and bind the material and light IDs once per draw. `Static.InstanceBytes` reports visible records, excluding shared data, reserved capacity and source records. The renderer retains interleaved inputs for other shaders and on Apple platforms.
+
+Set `KAIJU_JUNGLE_RANGES=0` to disable range culling or `KAIJU_STATIC_SPLIT=0` to force interleaved records. Both controls retain the current PBR shader. Non-emissive instances skip the emissive texture fetch and conversion. Masked surfaces use one shadow sampling path for front lighting and transmission.
+
+Use the same output directory, camera path, resolution and lighting for both image runs. Run the reference with the control build and the comparison with the candidate build. Both require the image harness. This mode disables temporal jitter and waits for geometry and shadow caches to settle after each cut. Timing runs retain TAA.
+
+```powershell
+$env:KAIJU_JUNGLE_OPAQUE_CHECK = "reference"
+.\kaijuengine.com.exe -integrationtest=jungle-scene
+# Switch to the candidate build before comparing.
+$env:KAIJU_JUNGLE_OPAQUE_CHECK = "compare"
+.\kaijuengine.com.exe -integrationtest=jungle-scene
+Remove-Item Env:KAIJU_JUNGLE_OPAQUE_CHECK
+```
+
+`opaque-comparison.json` records full-frame RGB differences for poses 0, 30, 60, 90 and 119. A pose fails if RGB RMSE exceeds 1 on the 0–255 scale or more than 0.1% of pixels differ by over 8 in any channel. The independent timing gate `KAIJU_JUNGLE_REQUIRE_ZERO=1` fails on any idle Go allocation.
+
+#### Current-frame occlusion
+
+Run the same executable with `KAIJU_HIZ_CURRENT=0` for the control and `KAIJU_HIZ_CURRENT=1` for the candidate. Leave the two legacy history flags off. Save `scene-report.json` after each run. For image checks, use the control for `reference` and the candidate for `compare`. The timing check requires the opening visible and rejected counts to sum to the independent CPU section count, plus nonzero rejections at rest and in the moving sample. The two reported counts come from completed GPU slots, not a sum over the path.
+
+Measurements on the original RTX 4080 SUPER system used 1280 × 720, TAA, incremental shadows, validation, 180 warmup frames, 360 stationary frames and the same 120 moving poses. Each moving GPU summary includes 104 samples. The opaque interval includes the attachment stores, pyramid, late culling and resumed drawing. The first control was built from `be89afe64`. The second used the updated build with current-frame culling off.
+
+| Run | Idle GPU median ms | Moving opaque median ms | Moving GPU median ms | Moving GPU p95 ms | Moving wall median ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Control 1 | 5.134 | 5.349 | 5.771 | 8.286 | 13.31 |
+| Current 1 | 3.893 | 3.591 | 4.016 | 6.594 | 10.78 |
+| Control 2 | 5.735 | 6.082 | 6.557 | 9.508 | 19.28 |
+| Current 2 | 6.194 | 4.795 | 5.379 | 8.865 | 13.33 |
+
+Both enabled runs rejected 1,285,646 of 2,120,533 opening section instances, leaving 834,887. The compacted stream fell from 135,714,112 to 53,432,768 bytes. Range culling still issued 229 commands and skipped 2,357,872 triangles. The moving endpoint reported 1,279,262 rejections. All four runs measured zero Go allocations during both intervals. Moving GPU medians fell 30.4% and 18.0%. Idle timing regressed in the second pair, and unrelated passes also varied. Keep this mode opt-in and profile on the target workload.
+
+With jitter disabled the five settled views passed against the control. Maximum RGB RMSE was 0.087 on the 0–255 scale. At most three pixels per view differed by more than eight in any channel. See [current-frame instance occlusion](virtualized_geometry.md#current-frame-instance-occlusion) for eligibility and the separate moving-occluder test.
+
+#### Opaque benchmark results
+
+The control used the Phase 5 renderer with the image harness (`46ba2a1c`). All four launches used the same Blender 5.3 extraction, warm texture cache, 1280 × 720 HDR, TAA, incremental shadows, Ryzen 9 7900X, RTX 4080 SUPER and Vulkan validation. Times below are GPU milliseconds. Each launch ran 180 warmup, 360 idle and 120 path frames. The moving GPU summary uses distinct completed samples after trimming both ends.
+
+| Build | Idle opaque median | Idle GPU median | Moving opaque median | Moving GPU median | Moving GPU p95 | Moving GPU samples |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control 1 | 5.311 | 5.717 | 6.107 | 6.562 | 9.047 | 104 |
+| Control 2 | 5.294 | 5.707 | 6.138 | 6.593 | 9.186 | 97 |
+| Optimized 1 | 4.792 | 5.194 | 5.427 | 5.854 | 8.350 | 104 |
+| Optimized 2 | 4.773 | 5.175 | 5.420 | 5.844 | 8.357 | 104 |
+
+The mean of the two moving medians fell 11.4% for opaque and 11.1% for the GPU frame. Moving wall-clock medians varied from 12.88 to 24.41 ms in the controls and 12.96 to 13.65 ms in the optimized runs. These measurements do not establish an end-to-end speedup. The opening pose skipped 2,357,872 triangles and issued 229 surviving range commands. With range culling and the new shaders alone the visible stream measured 271,428,224 bytes and the opaque pass took 4.69 ms idle and 5.55 ms moving. Splitting material data halved that stream to 135,714,112 bytes, trading about 0.09 ms at idle for better moving time on this GPU.
+
+All four launches measured zero Go heap objects, bytes and collections in both intervals. An earlier development run caught one 16-byte idle allocation. It did not recur under profiling. The final five-pose comparison had maximum RGB RMSE 0.119 and at most four pixels per pose over the channel threshold. Repeating the control against itself also produced up to four such pixels. With TAA enabled, opening RGB PSNR against control 1 was 85.77 and 85.96 dB for the optimized runs and 83.64 dB for control 2.
 
 ### Phase 4 lighting
 
@@ -230,6 +283,58 @@ Both runs measured zero Go bytes and zero collections over 360 idle and 120 movi
 At rest, 663,954 visible sections plus 1,456,579 depth rejections matched the independently expected 2,120,533. The opening captures differed at four pixels out of 921,600, with RGB RMSE 0.0211 on a 0–255 scale. The camera issued 1,309 compacted virtual geometry commands out of 7,159 reserved across 238 counted batches. Static foliage issued 399 indirect draws, with no direct fallbacks or repeated instance dispatches. All three directional cascades were cached.
 
 The isolated pyramid comparison verified 837 GPU frames through the orbit. Terrain reached 296 verified frames. Both foliage poses matched direct CPU drawing with zero interior holes and zero RGB RMSE. These comparisons use the same lighting model and do not evaluate PBR fidelity against Cycles.
+
+### Phase 6 comparative benchmark
+
+Use a single integration build and a new output directory. The runner verifies the extracted assets before launching nine fresh processes sequentially. It rotates the order of off, current and adaptive across three rounds, so each mode goes first, second and last once. Only the texture cache is shared between processes. The first launch decodes textures before warmup. Loading and screenshot time are outside the frame intervals.
+
+From the repository root, after setting `KAIJU_JUNGLE` as above, run
+
+```powershell
+$env:CGO_ENABLED = "0"
+Set-Location src
+go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
+go run ./tools/jungle/cmd/junglecompare -run ../kaijuengine.com.exe -dir ../.cache/jungle-rounds
+Set-Location ..
+```
+
+The directory contains numbered JSON reports, screenshots and logs plus `summary.json`. To reanalyze existing reports from `src`, pass the numbered JSON paths as positional arguments to `go run ./tools/jungle/cmd/junglecompare -out summary.json`. Include the off control and an equal number of launches for each candidate. Avoid mixing executables or other background GPU work. The tool compares recorded settings, including the scene manifest and camera fingerprints, GPU, driver, validation state, lighting and staging counts. Each launch must have zero idle allocations and GPU samples covering at least 90% of the trimmed interval.
+
+The launch median, minimum and maximum describe the distribution of each per-run statistic. For example, `Path.GPUP95.MedianMS` is the median of the per-launch moving GPU p95s. `DeltaPercent` is 100 × (candidate / off − 1). Negative values indicate lower time. Wall measurements include CPU and presentation waits. GPU timestamps cover recorded passes. Avoid deriving presented FPS from GPU timestamps.
+
+Keep the five-pose image test separate from timing. Use `KAIJU_HIZ_CURRENT=0` for reference and `adaptive` for comparison. Run `current-depth` separately to exercise bypass and recovery [with a moving occluder](virtualized_geometry.md#current-frame-instance-occlusion).
+
+The [Godot pyramid control](../../src/tools/jungle/godot/README.md) checks an isolated cross-engine workload. It cannot be compared to full-scene timings.
+
+#### Phase 6 results
+
+On the Ryzen 9 7900X and RTX 4080 SUPER with driver 621.14, the integration build used Go 1.27, 24 logical processors, Vulkan validation, the render thread, 1280 × 720, TAA, clustered lighting, indirect lighting, incremental shadows, range culling and split instance records. Each row summarizes three launches with 180 warmup, 360 stationary and 120 moving frames per launch. All nine runs recorded zero Go heap objects and zero allocated bytes in both timed intervals.
+
+| Mode | Idle GPU ms | Idle wall ms | Moving opaque ms | Moving GPU ms | Moving GPU p95 ms | Moving wall ms | Moving wall p99 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Off | 5.202 | 9.195 | 5.433 | 5.853 | 8.356 | 11.567 | 24.975 |
+| Current | 3.771 | 9.794 | 3.645 | 4.090 | 6.841 | 11.332 | 25.380 |
+| Adaptive | 3.846 | 9.705 | 3.574 | 3.989 | 6.764 | 10.704 | 25.531 |
+
+The adaptive mode reduced moving GPU time by 31.8% and moving wall time by 7.5% against off. Idle GPU time fell by 26.1% while idle wall time rose 5.5%. Moving wall p99 increased 2.2%. One forced launch measured 6.126 ms idle GPU and 19.218 ms idle wall. It remains in the results. Distinct GPU counts ranged from 327–344 at rest and 103–104 in motion.
+
+Both enabled modes split all 1,440 measured frames per policy. Adaptive never entered cooldown on this path. Their moving GPU ranges overlap (3.912–4.447 ms forced and 3.973–4.103 ms adaptive). This experiment supports using current depth on this GPU workload. It does not demonstrate an advantage for the scheduling heuristic in dense foliage. Investigate CPU submission, render-thread waits and presentation before enabling it by default.
+
+The independent unjittered off versus adaptive test passed all five poses. Maximum per-view RGB RMSE was 0.087/255 and at most four pixels exceeded eight levels in any channel. A single channel differed by as much as 94 levels.
+
+#### Low-occlusion control and allocations
+
+An initial exposed-card test intermittently allocated 112 bytes in both modes. A paired heap profile traced this to `sync.runtime_SemacquireWaitGroup` in `Updater.concurrentUpdate`. The engine now runs a single callback inline and still dispatches multiple callbacks through the worker pool. The nine-launch series above predates that change.
+
+After the change, six fresh runs per policy measured 360 exposed frames each with zero allocated bytes or objects. The median GPU frame time across launch medians fell from 0.174 ms forced to 0.134 ms adaptive. Each adaptive launch used 11 probes and bypassed 349 splits. The covered field recovered after the next probe. Treat these as small synthetic GPU costs. They measure the benefit of avoiding the depth split on a workload with no rejection.
+
+A separate final-build check ran one full-scene launch per policy after the updater change. All 1,440 measured frames recorded zero Go allocations. Moving GPU medians were 5.822 ms off, 3.877 ms forced and 4.718 ms adaptive. Moving wall medians were 12.489, 12.563 and 13.559 ms respectively. The earlier wall-time gain did not repeat. Keep these single launches separate from the rotated series.
+
+To diagnose future allocations, set `KAIJU_HIZ_MEASURE=1` and `KAIJU_HIZ_PROFILE=1` together for a separate `current-depth` run. The profiler writes `exposed-before.pprof` and `exposed-after.pprof` to the existing `KAIJU_JUNGLE_OUTPUT` directory or the working directory. Use `go tool pprof -alloc_space -traces -base exposed-before.pprof exposed-after.pprof`. Profiling exits after the exposed interval and perturbs timing.
+
+#### Cross-engine check
+
+The Godot 4.2.2 Forward+ and Kaiju pyramid captures matched all 176,585 foreground pixels in the opening silhouette. Foreground RGB RMSE was 15.47/255 against the virtualized mesh. Godot reported two Vulkan validation errors (`VUID-vkQueueSubmit-pSignalSemaphores-00067`) with mailbox presentation both with and without a separate render thread. Exclude these timings from speedup claims. The full Jungle scene has no measured cross-engine baseline yet.
 
 ## Run the isolated benchmarks
 
