@@ -153,32 +153,41 @@ func measureExposedField(host *engine.Host, view *rendering.RenderView, adaptive
 			return
 		}
 		if frame == 0 {
-			host.RunOnRenderThread(func(*rendering.GPUDevice) {})
-			start = view.OcclusionTotals()
 			if profile {
 				writeJungleHeap(jungleOutput("."), "exposed-before")
 			}
-			runtime.ReadMemStats(&before)
+			readSettledMemStats(host, &before)
+			start = view.OcclusionTotals()
 			return
 		}
 		timings[frame-1] = device.GPUTiming()
 		if frame != frames {
 			return
 		}
-		runtime.ReadMemStats(&after)
+		readSettledMemStats(host, &after)
 		if profile {
 			fmt.Printf("Exposed profile mallocs=%d bytes=%d\n", after.Mallocs-before.Mallocs, after.TotalAlloc-before.TotalAlloc)
 			writeJungleHeap(jungleOutput("."), "exposed-after")
 			os.Exit(0)
 		}
-		host.RunOnRenderThread(func(*rendering.GPUDevice) {})
 		d := view.OcclusionTotals().Since(start)
 		gpu := summarizeGPU(timings[8 : frames-8])
-		fmt.Printf("Exposed field adaptive=%t decisions=%+v GPU=%+v mallocs=%d bytes=%d\n",
-			adaptive, d, gpu, after.Mallocs-before.Mallocs, after.TotalAlloc-before.TotalAlloc)
+		fmt.Printf("Exposed field adaptive=%t decisions=%+v samples=%d medianMS=%g passes=%v mallocs=%d bytes=%d\n",
+			adaptive, d, gpu.Samples, gpu.MedianMS, gpu.PassMedianMS, after.Mallocs-before.Mallocs, after.TotalAlloc-before.TotalAlloc)
+		if junglePipelineMode(device) == "enabled" {
+			p := gpu.PipelineTotals
+			fmt.Printf("Exposed field pipeline totals %+v\n", p)
+			// Forced splits always render the field late. An adaptive run
+			// also exercises the unsplit path between probes.
+			if p == nil || p.Dropped != 0 || p.Samples != gpu.Samples ||
+				p.EarlySolid.Fragment == 0 || p.LateMasked.Fragment == 0 ||
+				(p.EarlyMasked.Fragment > 0) != adaptive {
+				panic("unexpected exposed-field pipeline statistics")
+			}
+		}
 		if d.DepthSplits+d.DepthBypasses != frames || d.DepthSplits == 0 ||
 			adaptive != (d.DepthBypasses > d.DepthSplits && d.DepthProbes != 0) ||
-			gpu.Samples == 0 || gpu.PassMedianMS["opaque"] <= 0 || after.Mallocs != before.Mallocs {
+			gpu.Samples == 0 || gpu.PassMedianMS["opaque"] <= 0 || after.Mallocs != before.Mallocs || after.TotalAlloc != before.TotalAlloc {
 			panic("invalid exposed-field benchmark")
 		}
 	})

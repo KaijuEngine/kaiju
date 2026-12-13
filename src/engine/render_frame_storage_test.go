@@ -2,12 +2,40 @@ package engine
 
 import (
 	"testing"
+	"time"
 
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/rendering"
 )
+
+func TestRenderCallbacksIndependentOfHostTimers(t *testing.T) {
+	h := &Host{}
+	// The next host update may be advancing timers while the render
+	// thread drains both queues for the previous frame.
+	h.runnerMutex.Lock()
+	defer h.runnerMutex.Unlock()
+	done := make(chan int, 1)
+	go func() {
+		calls := 0
+		h.RunBeforeRender(func() {
+			calls++
+			h.RunAfterRender(func(*rendering.GPUDevice, RenderFrame) { calls++ })
+		})
+		h.runBeforeRenderCallbacks()
+		h.runAfterRenderCallbacks(nil, RenderFrame{})
+		done <- calls
+	}()
+	select {
+	case n := <-done:
+		if n != 2 {
+			t.Fatalf("render callbacks executed %d times", n)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("render callbacks stalled on host timers")
+	}
+}
 
 func TestRenderFrameStorage(t *testing.T) {
 	h := NewHost("capture", nil, nil)
@@ -85,6 +113,7 @@ func TestTurntableFrameStorage(t *testing.T) {
 
 func TestRenderThreadRejectsRequestsDuringTeardown(t *testing.T) {
 	r := NewRenderThread(nil)
+	h := Host{renderThread: r}
 	done := make(chan error, 1)
 	go func() { done <- r.Stop() }()
 	stop := <-r.requests
@@ -98,6 +127,9 @@ func TestRenderThreadRejectsRequestsDuringTeardown(t *testing.T) {
 	if err := r.enqueueExternal(renderThreadRequest{done: make(chan error, 1)}); err == nil {
 		t.Error("queued synchronous request during teardown")
 	}
+	if err := h.WaitForRenderThread(); err == nil {
+		t.Error("queued a drain during teardown")
+	}
 	stop.done <- nil
 	close(r.stopped)
 	if err := <-done; err != nil {
@@ -107,10 +139,14 @@ func TestRenderThreadRejectsRequestsDuringTeardown(t *testing.T) {
 
 func TestThreadedFrameHandoff(t *testing.T) {
 	h := NewHost("thread", nil, nil)
+	if err := h.WaitForRenderThread(); err != nil {
+		t.Fatal(err)
+	}
 	h.Window = &windowing.Window{}
 	r := NewRenderThread(h)
 	r.requestWait.initialize()
 	r.preparedWait.initialize()
+	r.drainWait.initialize()
 	h.renderThread = r
 	prep := FramePreparationTiming{Wait: -1, Capture: -1}
 	h.TrackFramePreparation(&prep)
@@ -122,7 +158,7 @@ func TestThreadedFrameHandoff(t *testing.T) {
 			if !ok {
 				return
 			}
-			if err := r.handleRequest(req); err != nil {
+			if err := r.processRequest(req); err != nil {
 				t.Error(err)
 			}
 		}
@@ -151,5 +187,23 @@ func TestThreadedFrameHandoff(t *testing.T) {
 	before := prep
 	if err := h.RenderThreadNextFrame(); err != nil || prep != before {
 		t.Fatalf("disabled preparation measurements changed: %+v, %v", prep, err)
+	}
+	if err := h.WaitForRenderThread(); err != nil {
+		t.Fatal(err)
+	}
+	var delivered bool
+	h.RunBeforeRender(func() { delivered = true })
+	if err := h.RenderThreadNextFrame(); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.WaitForRenderThread(); err != nil || !delivered {
+		t.Fatalf("barrier did not include last frame: delivered=%t err=%v", delivered, err)
+	}
+	if n := testing.AllocsPerRun(100, func() {
+		if err := h.WaitForRenderThread(); err != nil {
+			t.Fatal(err)
+		}
+	}); n != 0 {
+		t.Fatalf("warmed render barrier allocated %g times", n)
 	}
 }

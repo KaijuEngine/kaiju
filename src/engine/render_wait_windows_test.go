@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+func TestRenderWaitRejectsSelf(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	h := Host{renderThread: NewRenderThread(nil)}
+	h.renderThread.threadID.Store(currentOSThreadID())
+	if err := h.WaitForRenderThread(); err == nil {
+		t.Fatal("render thread waited on itself")
+	}
+}
+
 func TestRenderWaitRechecksLateNotification(t *testing.T) {
 	var wait renderWait
 	wait.initialize()

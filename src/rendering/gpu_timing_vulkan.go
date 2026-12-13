@@ -28,6 +28,7 @@ type GPUFrameTiming struct {
 	Sequence                                           uint64
 	Duration                                           time.Duration
 	CPU                                                RenderCPUTiming
+	Statistics                                         GPUPipelineStatistics
 	FullCascades, ShadowPagesUpdated, ShadowDispatches int
 	Supported                                          bool
 	Count, Dropped                                     int
@@ -42,20 +43,21 @@ type RenderCPUTiming struct {
 }
 
 type gpuTimer struct {
-	clock     chrono.HighResolutionTimer
-	previous  time.Duration
-	started   bool
-	enabled   atomic.Bool
-	mu        sync.Mutex
-	latest    GPUFrameTiming
-	pool      vk.QueryPool
-	tried     bool
-	period    float64
-	validBits uint32
-	values    [2 * maxTimedPasses]uint64
-	active    *gpuQuerySlot
-	capture   []GPUFrameTiming
-	slots     [maxFramesInFlight]gpuQuerySlot
+	clock      chrono.HighResolutionTimer
+	previous   time.Duration
+	started    bool
+	enabled    atomic.Bool
+	mu         sync.Mutex
+	latest     GPUFrameTiming
+	pool       vk.QueryPool
+	statistics *gpuStatisticsPool
+	tried      bool
+	period     float64
+	validBits  uint32
+	values     [2 * maxTimedPasses]uint64
+	active     *gpuQuerySlot
+	capture    []GPUFrameTiming
+	slots      [maxFramesInFlight]gpuQuerySlot
 }
 
 // Each checkpoint is taken on the render thread. The ordinary Windows
@@ -79,6 +81,7 @@ type gpuQuerySlot struct {
 	output                  *GPUFrameTiming
 	full, pages, dispatches int
 	cpu                     RenderCPUTiming
+	statistics              gpuStatisticsSlot
 	names                   [maxTimedPasses]string
 	count, dropped          int
 	submitted               bool
@@ -149,6 +152,10 @@ func (s gpuTimingScope) end() {
 }
 
 func (g *GPUDevice) beginGPUTiming(cmd vk.CommandBuffer, name string) gpuTimingScope {
+	return g.beginGPUTimingAt(cmd, name, vulkan_const.PipelineStageTopOfPipeBit)
+}
+
+func (g *GPUDevice) beginGPUTimingAt(cmd vk.CommandBuffer, name string, stage vulkan_const.PipelineStageFlagBits) gpuTimingScope {
 	t := g.timing.Load()
 	if t == nil || t.active == nil {
 		return gpuTimingScope{}
@@ -162,7 +169,7 @@ func (g *GPUDevice) beginGPUTiming(cmd vk.CommandBuffer, name string) gpuTimingS
 	slot.names[slot.count] = name
 	slot.count++
 	vk.CmdResetQueryPool(cmd, t.pool, scope.query, 2)
-	vk.CmdWriteTimestamp(cmd, vulkan_const.PipelineStageTopOfPipeBit, t.pool, scope.query)
+	vk.CmdWriteTimestamp(cmd, stage, t.pool, scope.query)
 	return scope
 }
 
@@ -186,8 +193,12 @@ func (t *gpuTimer) init(g *GPUDevice) {
 	}
 	g.LogicalDevice.dbg.track(unsafe.Pointer(pool))
 	t.pool = pool
+	if g.LogicalDevice.pipelineStatistics {
+		t.statistics = newGPUStatisticsPool(g)
+	}
 	t.mu.Lock()
 	t.latest.Supported = true
+	t.latest.Statistics.Supported = t.statistics != nil
 	t.mu.Unlock()
 }
 
@@ -216,6 +227,9 @@ func (g *GPUDevice) recycleGPUTiming(frame int) {
 		res := vk.GetQueryPoolResults(vk.Device(g.LogicalDevice.Handle), t.pool, uint32(2*maxTimedPasses*frame), count,
 			uint(count)*8, unsafe.Pointer(&t.values[0]), 8, vk.QueryResultFlags(vulkan_const.QueryResult64Bit))
 		if res == vulkan_const.Success {
+			if t.statistics != nil {
+				t.statistics.read(vk.Device(g.LogicalDevice.Handle), &slot.statistics, frame)
+			}
 			t.publish(slot)
 		} else if res != vulkan_const.NotReady {
 			slog.Warn("GPU timestamp read failed", "result", res)
@@ -227,6 +241,7 @@ func (g *GPUDevice) recycleGPUTiming(frame int) {
 
 func (t *gpuTimer) publish(slot *gpuQuerySlot) {
 	sample := GPUFrameTiming{Supported: true, Count: slot.count, Dropped: slot.dropped, CPU: slot.cpu}
+	sample.Statistics = slot.statistics.sample
 	sample.FullCascades, sample.ShadowPagesUpdated, sample.ShadowDispatches = slot.full, slot.pages, slot.dispatches
 	// Sign-extend differences from the first timestamp before converting
 	// ticks to nanoseconds. Submission order can differ from recording order.
@@ -258,6 +273,10 @@ func (t *gpuTimer) publish(slot *gpuQuerySlot) {
 func (g *GPUDevice) destroyGPUTiming() {
 	t := g.timing.Swap(nil)
 	if t != nil && t.pool != nil {
+		if t.statistics != nil {
+			vk.DestroyQueryPool(vk.Device(g.LogicalDevice.Handle), t.statistics.pool, nil)
+			g.LogicalDevice.dbg.remove(unsafe.Pointer(t.statistics.pool))
+		}
 		vk.DestroyQueryPool(vk.Device(g.LogicalDevice.Handle), t.pool, nil)
 		g.LogicalDevice.dbg.remove(unsafe.Pointer(t.pool))
 	}

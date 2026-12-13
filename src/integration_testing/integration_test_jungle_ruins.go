@@ -197,6 +197,7 @@ type pyramidReport struct {
 	GPUName                         string
 	DriverVersion                   uint32
 	Validation, Mailbox             bool
+	PipelineStatistics              string
 	Width, Height, Sections, Warmup int
 	GOMAXPROCS                      int
 	RenderThread, VerifyGeometry    bool
@@ -212,6 +213,7 @@ type jungleGPUReport struct {
 	Samples, DroppedPasses int
 	MedianMS, P95MS        float64
 	PassMedianMS           map[string]float64
+	PipelineTotals         *junglePipelineTotals `json:",omitempty"`
 }
 
 // GPU results arrive behind the frame loop. Drop a transition window on
@@ -227,6 +229,12 @@ func summarizeGPU(samples []rendering.GPUFrameTiming) jungleGPUReport {
 			continue
 		}
 		sequence = s.Sequence
+		if s.Statistics.Supported {
+			if r.PipelineTotals == nil {
+				r.PipelineTotals = new(junglePipelineTotals)
+			}
+			r.PipelineTotals.add(s.Statistics)
+		}
 		durations = append(durations, s.Duration)
 		r.DroppedPasses += s.Dropped
 		for _, p := range s.Passes[:s.Count] {
@@ -278,9 +286,10 @@ func runPyramidFrames(host *engine.Host, root, sha string, mesh jungle.Mesh) {
 	report := pyramidReport{
 		SourceSHA256: sha, GoVersion: runtime.Version(), GOMAXPROCS: runtime.GOMAXPROCS(0),
 		GPUName: device.PhysicalDevice.Properties.DeviceName, DriverVersion: device.PhysicalDevice.Properties.DriverVersion,
-		Validation: host.Window.GpuInstance.ValidationEnabled(),
-		Mailbox:    device.LogicalDevice.SwapChain.SelectPresentMode(&device.PhysicalDevice) == gpu_types.PresentModeMailbox,
-		Width:      host.Window.Width(), Height: host.Window.Height(), Sections: len(mesh.Sections), Warmup: warmup,
+		Validation:         host.Window.GpuInstance.ValidationEnabled(),
+		PipelineStatistics: junglePipelineMode(device),
+		Mailbox:            device.LogicalDevice.SwapChain.SelectPresentMode(&device.PhysicalDevice) == gpu_types.PresentModeMailbox,
+		Width:              host.Window.Width(), Height: host.Window.Height(), Sections: len(mesh.Sections), Warmup: warmup,
 		RenderThread: host.RenderThreadActive(), VerifyGeometry: os.Getenv("KAIJU_VERIFY_GEOMETRY") == "1",
 		// This isolated mesh never triggers a dense-instance continuation.
 		DepthPyramid:    os.Getenv("KAIJU_HIZ") == "1" && mode != "current" && mode != "adaptive",
@@ -300,7 +309,7 @@ func runPyramidFrames(host *engine.Host, root, sha string, mesh jungle.Mesh) {
 			if profile {
 				writeJungleProfile(root, "before")
 			}
-			runtime.ReadMemStats(&before)
+			readSettledMemStats(host, &before)
 			last = time.Now()
 		} else if frame <= frames*2 {
 			now := time.Now()
@@ -309,7 +318,7 @@ func runPyramidFrames(host *engine.Host, root, sha string, mesh jungle.Mesh) {
 			last = now
 			timings[frame-1] = device.GPUTiming()
 			if frame%frames == 0 {
-				runtime.ReadMemStats(&after)
+				readSettledMemStats(host, &after)
 				stats := view.GeometryStats()
 				if stats.Triangles == 0 || stats.SourceTriangles != int(mesh.Triangles) || stats.IndirectPages == 0 {
 					panic("missing virtualized pyramid geometry")
@@ -327,7 +336,7 @@ func runPyramidFrames(host *engine.Host, root, sha string, mesh jungle.Mesh) {
 					}
 					report.Idle = jungle.Summarize(samples[:], before, after)
 					report.IdleGeometry = stats
-					runtime.ReadMemStats(&before)
+					readSettledMemStats(host, &before)
 					last = time.Now()
 				} else {
 					if profileOrbit {
@@ -358,8 +367,18 @@ func runPyramidFrames(host *engine.Host, root, sha string, mesh jungle.Mesh) {
 						if report.IdleGPU.Supported && (report.IdleGPU.Samples == 0 || report.OrbitGPU.Samples == 0) {
 							panic("missing GPU timing results")
 						}
-						if os.Getenv("KAIJU_JUNGLE_REQUIRE_ZERO") == "1" && report.Idle.TotalMallocs != 0 {
-							panic(fmt.Sprintf("idle benchmark allocated %d objects", report.Idle.TotalMallocs))
+						if report.PipelineStatistics == "enabled" {
+							for _, interval := range []jungleGPUReport{report.IdleGPU, report.OrbitGPU} {
+								p := interval.PipelineTotals
+								if p == nil || p.Dropped != 0 || p.Samples != interval.Samples ||
+									p.EarlySolid.Fragment == 0 || p.ShadowSolid.Vertex == 0 ||
+									p.EarlyMasked.Add(p.LateMasked).Add(p.ShadowMasked) != (rendering.GPUInvocationCounts{}) {
+									panic("invalid solid-only pyramid statistics")
+								}
+							}
+						}
+						if os.Getenv("KAIJU_JUNGLE_REQUIRE_ZERO") == "1" && (report.Idle.TotalMallocs != 0 || report.Idle.TotalBytes != 0) {
+							panic(fmt.Sprintf("idle benchmark allocated %d objects, %d bytes", report.Idle.TotalMallocs, report.Idle.TotalBytes))
 						}
 						os.Exit(0)
 					})

@@ -36,6 +36,8 @@ type RenderPass struct {
 	activeCmds   *RenderPassCommandSet
 	beginInfo    vk.RenderPassBeginInfo
 	timing       gpuTimingScope
+	opaqueTiming gpuTimingScope
+	queries      gpuDrawQueries
 	currentIdx   int
 	subpassIdx   int
 	frame        int
@@ -227,9 +229,21 @@ func (r *RenderPass) setupSubpass(c *RenderPassSubpassDataCompiled, device *GPUD
 	return nil
 }
 
+// Use adjacent bottom-of-pipe checkpoints for the nested opaque phases.
+// Only the enclosing pass and its first phase start at top of pipe.
+func (r *RenderPass) nextOpaqueTiming(g *GPUDevice, cmd vk.CommandBuffer, name string) {
+	if r.queries.slot != nil {
+		r.opaqueTiming.end()
+		r.opaqueTiming = g.beginGPUTimingAt(cmd, name, vulkan_const.PipelineStageBottomOfPipeBit)
+	}
+}
+
 func (r *RenderPass) endSubpasses(g *GPUDevice, view RenderViewFrame) {
 	cmd := r.activePrimaryCommand()
 	vk.CmdEndRenderPass(cmd.buffer)
+	r.opaqueTiming.end()
+	r.opaqueTiming = gpuTimingScope{}
+	r.queries = gpuDrawQueries{}
 	g.geometry.depthPyramid.record(g, cmd.buffer, r, view)
 	r.timing.end()
 	cmd.End()
@@ -267,9 +281,18 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 		cmd := r.activePrimaryCommand()
 		cmd.Begin()
 		r.timing = g.beginGPUTiming(cmd.buffer, r.construction.Name)
+		if r.construction.Name == "opaque" || r.IsShadowPass() {
+			r.queries = g.beginDrawStatistics(cmd.buffer)
+		}
+		if r.queries.slot != nil && r.construction.Name == "opaque" {
+			r.opaqueTiming = g.beginGPUTiming(cmd.buffer, "opaque-prepare")
+		}
 		if compute != nil {
 			g.static.record(cmd.buffer)
 			compute.record(cmd.buffer, currentFrame)
+		}
+		if r.construction.Name == "opaque" {
+			r.nextOpaqueTiming(g, cmd.buffer, "opaque-early")
 		}
 		if u := g.passes.shadowUpdate; u.w > 0 && r.IsShadowPass() {
 			// Keep projection and viewport at cascade resolution. The render

@@ -44,6 +44,7 @@ type decisions struct{ Splits, Bypasses, Probes uint64 }
 type report struct {
 	setup
 	OcclusionMode        string
+	PipelineStatistics   string
 	Idle, Path           jungle.Measurement
 	IdleGPU, PathGPU     gpu
 	IdleDepth, PathDepth decisions
@@ -58,6 +59,11 @@ func readReport(path string) (report, error) {
 	}
 	if err := json.Unmarshal(data, &r); err != nil {
 		return r, err
+	}
+	// Older captures predate the opt-in pipeline queries. Their timings
+	// remain comparable to runs with those queries disabled.
+	if r.PipelineStatistics != "" && r.PipelineStatistics != "disabled" {
+		return r, fmt.Errorf("use timing captures with KAIJU_GPU_STATS=0")
 	}
 	// A missing boolean in an older capture must not pass as an explicit false.
 	var fields map[string]json.RawMessage

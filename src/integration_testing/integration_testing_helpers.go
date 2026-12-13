@@ -13,6 +13,7 @@ import (
 	"image/png"
 	"log/slog"
 	"os"
+	"runtime"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
@@ -26,6 +27,16 @@ import (
 const (
 	standardScreenshotOutput = "integration_test.png"
 )
+
+// readSettledMemStats brackets complete host and render thread submissions.
+// Use it for both endpoints so warmup work stays outside the interval and
+// work from the final queued frame stays inside it.
+func readSettledMemStats(host *engine.Host, dst *runtime.MemStats) {
+	if err := host.WaitForRenderThread(); err != nil {
+		panic(err)
+	}
+	runtime.ReadMemStats(dst)
+}
 
 func takeScreenshot(host *engine.Host) {
 	takeScreenshotToFile(host, standardScreenshotOutput)

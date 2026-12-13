@@ -38,6 +38,7 @@ type jungleSceneReport struct {
 	IndirectLighting                                                                       rendering.IndirectLighting
 	ClusteredLighting, TemporalAA                                                          bool
 	ShadowMode, OcclusionMode                                                              string
+	PipelineStatistics                                                                     string
 	IdleShadows, PathShadows                                                               rendering.ShadowTotals
 	IdleShadowGPU, PathShadowGPU                                                           jungleShadowTimings
 	SurfacePlacements, StagedPlacements, VirtualSections, InstanceSections, MaskedSections int
@@ -55,6 +56,7 @@ type junglePoseTiming struct {
 	Pose, FullCascades, Pages, ShadowDispatches int
 	WallMS, GPUMS, RecordMS, FenceMS, OpaqueMS  float64
 	ShadowMS                                    [3]float64
+	Statistics                                  *rendering.GPUPipelineStatistics `json:",omitempty"`
 }
 
 func junglePoseTimings(wall []time.Duration, gpu []rendering.GPUFrameTiming) []junglePoseTiming {
@@ -70,6 +72,9 @@ func junglePoseTimings(wall []time.Duration, gpu []rendering.GPUFrameTiming) []j
 		p.Pose, p.FullCascades, p.Pages, p.ShadowDispatches = i, s.FullCascades, s.ShadowPagesUpdated, s.ShadowDispatches
 		p.WallMS, p.GPUMS = float64(wall[i])/1e6, float64(s.Duration)/1e6
 		p.RecordMS, p.FenceMS = float64(s.CPU.Record)/1e6, float64(s.CPU.Fence)/1e6
+		if s.Statistics.Supported {
+			p.Statistics = &s.Statistics
+		}
 		for _, pass := range s.Passes[:s.Count] {
 			ms := float64(pass.Duration) / 1e6
 			switch pass.Name {
@@ -264,6 +269,7 @@ func testJungleScene(host *engine.Host) {
 	props := host.Window.GpuInstance.PhysicalDevice().Properties
 	r.GPUName, r.DriverVersion = props.DeviceName, props.DriverVersion
 	r.Validation = host.Window.GpuInstance.ValidationEnabled()
+	r.PipelineStatistics = junglePipelineMode(host.Window.GpuInstance.PrimaryDevice())
 	r.RenderThread, r.GOMAXPROCS = host.RenderThreadActive(), runtime.GOMAXPROCS(0)
 	r.Ranges = os.Getenv("KAIJU_JUNGLE_RANGES") != "0"
 	r.SplitInstances = os.Getenv("KAIJU_STATIC_SPLIT") != "0" && runtime.GOOS != "darwin" && runtime.GOOS != "ios"
@@ -448,7 +454,6 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 	}
 	// The host and renderer can overlap. Synchronize only outside measurement
 	// windows to count every published frame without serializing the benchmark.
-	syncRender := func() { host.RunOnRenderThread(func(*rendering.GPUDevice) {}) }
 	var baseline rendering.ShadowTotals
 	var depthBaseline rendering.OcclusionTotals
 	const idle = 360
@@ -499,12 +504,14 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 			if profile {
 				writeJungleHeap(output, "scene-before")
 			}
-			runtime.ReadMemStats(&before)
+			readSettledMemStats(host, &before)
 			last = time.Now()
 			return
 		}
 		if frame > end {
-			syncRender()
+			if err := host.WaitForRenderThread(); err != nil {
+				panic(err)
+			}
 			supported := device.GPUTiming().Supported
 			if view.GeometryStats().ShadowFeedbackFrame < r.PathGeometry.ShadowFrame || (supported && gpu[end-1].Sequence == 0) {
 				if frame > end+32 {
@@ -519,6 +526,11 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 			r.PathShadows.ShadowStripVisible = feedback.ShadowStripVisible
 			r.PathShadows.ShadowFullCandidates = feedback.ShadowFullCandidates
 			r.PathShadows.ShadowFullVisible = feedback.ShadowFullVisible
+			if r.PipelineStatistics == "enabled" {
+				if err := checkJunglePipeline(gpu, idle); err != nil {
+					panic(err)
+				}
+			}
 			if supported {
 				r.PathFrames = junglePoseTimings(cpu[idle:], gpu[idle:])
 			}
@@ -540,13 +552,12 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 		}
 		last = now
 		if frame == idle {
-			runtime.ReadMemStats(&after)
+			readSettledMemStats(host, &after)
 			if profile {
 				writeJungleHeap(output, "scene-idle")
 				os.Exit(0)
 			}
 			r.Idle = jungle.Summarize(cpu[:idle], before, after)
-			syncRender()
 			total := view.ShadowTotals()
 			r.IdleShadows = total.Since(baseline)
 			depth := view.OcclusionTotals()
@@ -558,7 +569,7 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 			if profilePath {
 				writeJungleHeap(output, "scene-path-before")
 			}
-			runtime.ReadMemStats(&before)
+			readSettledMemStats(host, &before)
 			last = time.Now()
 		}
 		if frame >= idle && frame < end {
@@ -567,14 +578,13 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 		if frame != end {
 			return
 		}
-		runtime.ReadMemStats(&after)
+		readSettledMemStats(host, &after)
 		// Summarize sorts its input. Keep the original host intervals in pose order.
 		r.Path = jungle.Summarize(slices.Clone(cpu[idle:]), before, after)
 		if profilePath {
 			writeJungleHeap(output, "scene-path-after")
 			os.Exit(0)
 		}
-		syncRender()
 		r.PathShadows = view.ShadowTotals().Since(baseline)
 		r.PathDepth = depthDecisions(view.OcclusionTotals().Since(depthBaseline))
 		r.PathGeometry = view.GeometryStats()
@@ -605,8 +615,8 @@ func finishJungleScene(output string, r *jungleSceneReport) {
 	if r.TemporalAA && r.IdleGPU.Supported && (r.IdleGPU.PassMedianMS["temporal"] <= 0 || r.PathGPU.PassMedianMS["temporal"] <= 0) {
 		panic("missing temporal resolve")
 	}
-	if os.Getenv("KAIJU_JUNGLE_REQUIRE_ZERO") == "1" && r.Idle.TotalMallocs != 0 {
-		panic(fmt.Sprintf("idle frames allocated %d objects", r.Idle.TotalMallocs))
+	if os.Getenv("KAIJU_JUNGLE_REQUIRE_ZERO") == "1" && (r.Idle.TotalMallocs != 0 || r.Idle.TotalBytes != 0) {
+		panic(fmt.Sprintf("idle frames allocated %d objects, %d bytes", r.Idle.TotalMallocs, r.Idle.TotalBytes))
 	}
 	if err = os.WriteFile(filepath.Join(output, "scene-report.json"), data, 0644); err != nil {
 		panic(err)

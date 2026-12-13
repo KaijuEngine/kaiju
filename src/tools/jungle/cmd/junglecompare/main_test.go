@@ -115,6 +115,7 @@ func TestIncompatibleCaptures(t *testing.T) {
 		func(r *report) { r.CameraSHA256 = "changed" },
 		func(r *report) { r.Width++ },
 		func(r *report) { r.Validation = true },
+		func(r *report) { r.PipelineStatistics = "enabled" },
 		func(r *report) { r.Sky.Exposure++ },
 		func(r *report) { r.Idle.TotalMallocs++ },
 		func(r *report) { r.IdleGeometry.Static.Visible-- },

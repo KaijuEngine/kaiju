@@ -88,7 +88,7 @@ func launch(exe, dir, scene, mode, name string) error {
 	// used for image validation, profiling or a history experiment.
 	cmd.Env = append(cmd.Environ(), "KAIJU_JUNGLE="+scene, "KAIJU_JUNGLE_OUTPUT="+dir,
 		"KAIJU_JUNGLE_PROFILE=", "KAIJU_JUNGLE_OPAQUE_CHECK=", "KAIJU_JUNGLE_SHADOW_CHECK=0",
-		"KAIJU_VERIFY_GEOMETRY=0", "KAIJU_HIZ=0", "KAIJU_HIZ_STATIC=0", "KAIJU_HIZ_CURRENT="+current[mode],
+		"KAIJU_GPU_STATS=0", "KAIJU_VERIFY_GEOMETRY=0", "KAIJU_HIZ=0", "KAIJU_HIZ_STATIC=0", "KAIJU_HIZ_CURRENT="+current[mode],
 		"KAIJU_JUNGLE_REQUIRE_ZERO=1", "KAIJU_JUNGLE_RANGES=1", "KAIJU_STATIC_SPLIT=1",
 		"KAIJU_JUNGLE_SKY=1", "KAIJU_JUNGLE_INDIRECT=1", "KAIJU_JUNGLE_CLUSTERED=1",
 		"KAIJU_JUNGLE_TAA=1", "KAIJU_JUNGLE_SHADOWS=incremental")

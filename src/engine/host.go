@@ -126,11 +126,14 @@ type Host struct {
 	CloseSignal                 chan struct{}
 	frameRateLimit              *time.Ticker
 	runnerMutex                 sync.Mutex
-	renderConfigMutex           sync.RWMutex
-	swapChainClear              matrix.Color
-	hasSwapChainClear           bool
-	renderThread                *RenderThread
-	renderSlot                  *renderFrameStorage
+	// Rendering drains its callback queues concurrently with the next host
+	// update. Keep those drains off the lock for frame counters and timers.
+	renderCallbackMutex sync.Mutex
+	renderConfigMutex   sync.RWMutex
+	swapChainClear      matrix.Color
+	hasSwapChainClear   bool
+	renderThread        *RenderThread
+	renderSlot          *renderFrameStorage
 }
 
 // NewHost creates a new host with the given name and log stream. The log stream
@@ -612,9 +615,9 @@ func (host *Host) RunBeforeRender(call func()) {
 	if call == nil {
 		return
 	}
-	host.runnerMutex.Lock()
+	host.renderCallbackMutex.Lock()
 	host.preRenderRunner = append(host.preRenderRunner, call)
-	host.runnerMutex.Unlock()
+	host.renderCallbackMutex.Unlock()
 }
 
 // RunAfterRender runs call once after the next successfully swapped render
@@ -623,9 +626,9 @@ func (host *Host) RunAfterRender(call func(*rendering.GPUDevice, RenderFrame)) {
 	if call == nil {
 		return
 	}
-	host.runnerMutex.Lock()
+	host.renderCallbackMutex.Lock()
 	host.postRenderRunner = append(host.postRenderRunner, call)
-	host.runnerMutex.Unlock()
+	host.renderCallbackMutex.Unlock()
 }
 
 func (host *Host) RunOnMainThread(call func()) {

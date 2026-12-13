@@ -36,6 +36,7 @@ func comparePyramid(kaiju, godot string) (pyramidPair, error) {
 	var pair pyramidPair
 	var k struct {
 		SourceSHA256, GPUName, GoVersion                  string
+		PipelineStatistics                                string
 		Validation, Mailbox, VerifyGeometry, DepthPyramid bool
 		Width, Height, Sections, Warmup                   int
 		Idle, Orbit                                       wallStats
@@ -56,6 +57,9 @@ func comparePyramid(kaiju, godot string) (pyramidPair, error) {
 	}
 	if err := read(filepath.Join(kaiju, "pyramid.json"), &k); err != nil {
 		return pair, err
+	}
+	if k.PipelineStatistics != "" && k.PipelineStatistics != "disabled" {
+		return pair, fmt.Errorf("use timing captures with KAIJU_GPU_STATS=0")
 	}
 	if err := read(filepath.Join(godot, "godot-pyramid.json"), &g); err != nil {
 		return pair, err

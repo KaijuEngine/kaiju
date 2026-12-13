@@ -28,3 +28,47 @@ func TestJungleGPUReportUsesCompletedSamplesOnce(t *testing.T) {
 		t.Fatalf("unavailable sample contributed timings %+v", r)
 	}
 }
+
+func TestJunglePipelineCapture(t *testing.T) {
+	counts := rendering.GPUInvocationCounts{Vertex: 5, Clipping: 3, Fragment: 21}
+	idle := rendering.GPUFrameTiming{Sequence: 8, Statistics: rendering.GPUPipelineStatistics{
+		Supported: true, Queries: 2, EarlySolid: counts, LateMasked: counts,
+	}}
+	moving := idle
+	moving.Sequence++
+	moving.Statistics.Queries += 2
+	moving.Statistics.ShadowMasked = counts
+	moving.Statistics.ShadowSolid.Vertex = 7
+	capture := []rendering.GPUFrameTiming{idle, moving}
+	if err := checkJunglePipeline(capture, 1); err != nil {
+		t.Fatal(err)
+	}
+	report := summarizeGPU([]rendering.GPUFrameTiming{{}, idle, idle, moving})
+	p := report.PipelineTotals
+	if p == nil || p.Samples != 2 || p.Queries != 6 || p.Dropped != 0 ||
+		p.EarlySolid.Fragment != 42 || p.LateMasked.Clipping != 6 || p.ShadowMasked != counts ||
+		p.ShadowSolid.Vertex != 7 || p.EarlyMasked.Fragment != 0 {
+		t.Fatalf("wrong pipeline totals %+v", p)
+	}
+	poses := junglePoseTimings([]time.Duration{0, 0}, capture)
+	if poses[1].Statistics == nil || *poses[1].Statistics != moving.Statistics {
+		t.Fatalf("missing per-pose counters %+v", poses[1])
+	}
+	if p := summarizeGPU([]rendering.GPUFrameTiming{{Sequence: 1}}).PipelineTotals; p != nil {
+		t.Fatalf("unavailable counters reported as measured: %+v", p)
+	}
+	for _, mutate := range []func(*rendering.GPUFrameTiming){
+		func(f *rendering.GPUFrameTiming) { f.Sequence = 0 },
+		func(f *rendering.GPUFrameTiming) { f.Statistics.Supported = false },
+		func(f *rendering.GPUFrameTiming) { f.Statistics.Dropped++ },
+		func(f *rendering.GPUFrameTiming) { f.Statistics.Queries = 0 },
+		func(f *rendering.GPUFrameTiming) { f.Statistics.LateMasked.Fragment = 0 },
+		func(f *rendering.GPUFrameTiming) { f.Statistics.ShadowSolid.Vertex++ },
+	} {
+		bad := idle
+		mutate(&bad)
+		if err := checkJunglePipeline([]rendering.GPUFrameTiming{bad, moving}, 1); err == nil {
+			t.Fatalf("accepted invalid frame %+v", bad.Statistics)
+		}
+	}
+}

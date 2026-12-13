@@ -17,13 +17,14 @@ import (
 
 type GPULogicalDevice struct {
 	gpu_types.GpuHandle
-	graphicsQueue   unsafe.Pointer
-	computeQueue    unsafe.Pointer
-	presentQueue    unsafe.Pointer
-	SwapChain       GPUSwapChain
-	bufferTrash     bufferDestroyer
-	dbg             memoryDebugger
-	renderPassCache map[string]*RenderPass
+	pipelineStatistics bool
+	graphicsQueue      unsafe.Pointer
+	computeQueue       unsafe.Pointer
+	presentQueue       unsafe.Pointer
+	SwapChain          GPUSwapChain
+	bufferTrash        bufferDestroyer
+	dbg                memoryDebugger
+	renderPassCache    map[string]*RenderPass
 }
 
 type GPUImageCreateRequest struct {

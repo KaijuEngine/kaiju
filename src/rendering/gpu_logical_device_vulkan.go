@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"os"
 	"sort"
 	"unsafe"
 
@@ -44,6 +45,10 @@ func (g *GPULogicalDevice) setupImpl(inst *GPUApplicationInstance, physicalDevic
 		TessellationShader: vulkan_const.True,
 		IndependentBlend:   vulkan_const.True,
 		//TextureCompressionASTC_LDR: vk.True,
+	}
+	g.pipelineStatistics = os.Getenv("KAIJU_GPU_STATS") == "1" && physicalDevice.Features.PipelineStatisticsQuery
+	if g.pipelineStatistics {
+		deviceFeatures.PipelineStatisticsQuery = vulkan_const.True
 	}
 	if physicalDevice.Features.MultiDrawIndirect && physicalDevice.Features.DrawIndirectFirstInstance {
 		deviceFeatures.MultiDrawIndirect = vulkan_const.True

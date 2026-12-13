@@ -213,10 +213,11 @@ func (host *Host) hasValidRenderer() bool {
 
 func (host *Host) runBeforeRenderCallbacks() {
 	defer tracing.NewRegion("Host.RunBeforeRenderCallbacks").End()
-	host.runnerMutex.Lock()
+	host.renderCallbackMutex.Lock()
 	callbacks := append([]func(){}, host.preRenderRunner...)
+	clear(host.preRenderRunner)
 	host.preRenderRunner = host.preRenderRunner[:0]
-	host.runnerMutex.Unlock()
+	host.renderCallbackMutex.Unlock()
 	for i := range callbacks {
 		callbacks[i]()
 	}
@@ -224,11 +225,11 @@ func (host *Host) runBeforeRenderCallbacks() {
 
 func (host *Host) runAfterRenderCallbacks(device *rendering.GPUDevice, frame RenderFrame) bool {
 	defer tracing.NewRegion("Host.RunAfterRenderCallbacks").End()
-	host.runnerMutex.Lock()
+	host.renderCallbackMutex.Lock()
 	callbacks := append([]afterRenderRun(nil), host.postRenderRunner...)
 	clear(host.postRenderRunner)
 	host.postRenderRunner = host.postRenderRunner[:0]
-	host.runnerMutex.Unlock()
+	host.renderCallbackMutex.Unlock()
 	for i := range callbacks {
 		callbacks[i](device, frame)
 	}

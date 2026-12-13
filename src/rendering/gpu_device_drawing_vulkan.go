@@ -143,6 +143,9 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 					}
 				}
 				shader := viewMaterials[i].Shader
+				if renderPass.queries.slot != nil {
+					renderPass.queries.selectClass(cmd, classifyDraw(shader.data.Fragment, shadow, late))
+				}
 				s := &shader.RenderId
 				push := d.pushConstantData
 				if shadow {
@@ -151,6 +154,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 				g.renderInstanceRange(cmd,
 					s.graphicsPipeline, s.pipelineLayout, groups, shader, push, view, layerMask, 0, 0)
 			}
+			renderPass.queries.selectClass(cmd, noDrawClass)
 		}
 		record(renderPass.activeSecondaryCommand().buffer, false)
 		renderPass.ExecuteSecondaryCommands()
@@ -159,10 +163,13 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 			// depth. Keep both phases inside the opaque GPU timing interval.
 			cmd := renderPass.activePrimaryCommand().buffer
 			vk.CmdEndRenderPass(cmd)
+			renderPass.nextOpaqueTiming(g, cmd, "opaque-depth")
 			pyramid := &g.geometry.depthPyramid
 			pyramid.trackSplit(split.frame, g.static.late, &g.passes.geometry.Static)
 			split.frame.reduce(cmd, &split.depth.TextureId, &pyramid.shader.RenderId, pyramid.verify)
+			renderPass.nextOpaqueTiming(g, cmd, "opaque-cull")
 			g.static.recordLate(cmd)
+			renderPass.nextOpaqueTiming(g, cmd, "opaque-late")
 			record(renderPass.beginContinuation(), true)
 		}
 		if patches := &g.passes.shadowPatches; shadow && patches.count > 1 {

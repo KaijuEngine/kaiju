@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"slices"
 
 	"kaijuengine.com/engine"
@@ -74,17 +75,38 @@ func testJungleFoliage(host *engine.Host) {
 		cam.SetPositionAndLookAt(target.Add(matrix.Vec3{1, 1.5, 2}.Scale(radius)), target)
 	}
 	pose(0)
+	device := host.Window.GpuInstance.PrimaryDevice()
+	measurePipeline := junglePipelineMode(device) == "enabled"
+	if measurePipeline {
+		device.SetGPUTimingEnabled(true)
+	}
+	// Release the one-time placement and texture decode scratch during warmup,
+	// as in jungle-scene. Otherwise Go can still be scavenging hundreds of MiB
+	// at frame 120 and growing the scavenger timer heap on newly used Ps.
+	host.RunAfterFrames(20, debug.FreeOSMemory)
 	var before, after runtime.MemStats
 	host.RunAfterFrames(120, func() {
-		runtime.ReadMemStats(&before)
+		readSettledMemStats(host, &before)
 	})
 	// Register both callbacks before measuring. Scheduling the second inside
 	// the first would measure the test harness's closure allocation.
 	host.RunAfterFrames(480, func() {
-		runtime.ReadMemStats(&after)
-		fmt.Printf("Static foliage settled interval: %d mallocs, %d bytes\n", after.Mallocs-before.Mallocs, after.TotalAlloc-before.TotalAlloc)
-		if os.Getenv("KAIJU_JUNGLE_REQUIRE_ZERO") == "1" && after.Mallocs != before.Mallocs {
+		readSettledMemStats(host, &after)
+		mallocs, bytes := after.Mallocs-before.Mallocs, after.TotalAlloc-before.TotalAlloc
+		fmt.Printf("Static foliage settled interval: %d mallocs, %d bytes, %d GCs, heap released delta %d bytes\n",
+			mallocs, bytes, after.NumGC-before.NumGC, int64(after.HeapReleased)-int64(before.HeapReleased))
+		if os.Getenv("KAIJU_JUNGLE_REQUIRE_ZERO") == "1" && (mallocs != 0 || bytes != 0) {
 			panic("static foliage idle interval allocated")
+		}
+		if measurePipeline {
+			s := device.GPUTiming().Statistics
+			fmt.Printf("Settled foliage statistics %+v\n", s)
+			if !s.Supported || s.Dropped != 0 || s.Queries == 0 ||
+				s.EarlyMasked.Add(s.LateMasked).Fragment == 0 ||
+				s.EarlySolid.Add(s.LateSolid) != (rendering.GPUInvocationCounts{}) ||
+				s.ShadowSolid.Add(s.ShadowMasked) != (rendering.GPUInvocationCounts{}) {
+				panic("invalid masked-only foliage pipeline statistics")
+			}
 		}
 		var compare func(int)
 		compare = func(i int) {

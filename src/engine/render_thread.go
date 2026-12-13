@@ -34,6 +34,9 @@ type RenderThread struct {
 	threadID    atomic.Uint64
 	externalMu  sync.Mutex
 	stopping    bool
+	drainMu     sync.Mutex
+	drained     chan error
+	drainWait   renderWait
 	// The automatic frame producer acquires this slot only after the
 	// previous submission and pending resource processing have completed.
 	prepared     chan *renderFrameStorage
@@ -74,6 +77,7 @@ func NewRenderThread(host *Host) *RenderThread {
 		done:     make(chan error, 1),
 		stopped:  make(chan struct{}),
 		prepared: make(chan *renderFrameStorage, 1),
+		drained:  make(chan error, 1),
 	}
 }
 
@@ -123,6 +127,28 @@ func (host *Host) RenderThreadActive() bool {
 	return host.renderThread != nil
 }
 
+// WaitForRenderThread waits on the host thread for all previously queued
+// work, including presentation and callbacks. GPU execution may still be in
+// flight. Never call it from a render-thread callback.
+func (host *Host) WaitForRenderThread() error {
+	r := host.renderThread
+	if r == nil {
+		return nil
+	}
+	if r.IsRenderThread() {
+		return errors.New("render thread cannot wait for its own queue")
+	}
+	// A request with only a completion channel is a FIFO barrier. Reuse the
+	// reply channel so measuring a frame interval doesn't itself allocate.
+	r.drainMu.Lock()
+	defer r.drainMu.Unlock()
+	if err := r.enqueueExternal(renderThreadRequest{done: r.drained}); err != nil {
+		return err
+	}
+	err, _ := renderReceive(&r.drainWait, r.drained)
+	return err
+}
+
 func (host *Host) RenderThreadProcessPending() error {
 	if host.renderThread == nil {
 		host.ProcessPendingRenderResources()
@@ -150,6 +176,7 @@ func (host *Host) SubmitRenderFrameAndWait(frame RenderFrame) error {
 func (r *RenderThread) Start() error {
 	r.requestWait.initialize()
 	r.preparedWait.initialize()
+	r.drainWait.initialize()
 	go r.loop()
 	return <-r.initDone
 }
@@ -269,15 +296,23 @@ func (r *RenderThread) loop() {
 		wait := tracing.NewRegion("RenderThread.WaitForFrame")
 		request, _ := renderReceive(&r.requestWait, r.requests)
 		wait.End()
-		err := r.handleRequest(request)
-		if request.done != nil {
-			request.done <- err
-		}
+		err := r.processRequest(request)
 		if request.stop {
 			r.done <- err
 			return
 		}
 	}
+}
+
+func (r *RenderThread) processRequest(request renderThreadRequest) error {
+	err := r.handleRequest(request)
+	if request.done != nil {
+		request.done <- err
+		if request.done == r.drained {
+			r.drainWait.notify()
+		}
+	}
+	return err
 }
 
 func (r *RenderThread) handleRequest(request renderThreadRequest) error {

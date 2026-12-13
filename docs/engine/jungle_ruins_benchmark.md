@@ -456,7 +456,7 @@ Four fresh launches per build compared `cb026fa71` with the updated renderer on 
 
 All eight launches measured zero Go allocations, bytes and garbage collections in both windows. All paths refreshed 544 shadow pages and issued 3,314 fresh static shadow dispatches. Wall p99 ranged from 7.78 to 10.96 ms for the control and 6.84 to 7.75 ms for the updated renderer.
 
-At the opening pose, the same 2,120,533 section instances passed frustum and detail selection. Current depth rejected 1,535,855 versus 1,285,646, leaving 584,678 versus 834,887. The additional visibility work raised idle static dispatches from 95 to 150. A separate control launch with the new counters measured 5,659,774 static triangles, including 3,480,902 masked triangles across 636,077 instances. The updated build submitted 4,229,588 static triangles, including 3,093,450 across 524,002 masked instances. `Static.Triangles`, `Static.MaskedTriangles` and `Static.MaskedInstances` follow the fenced instance counts. They measure work submitted after culling. Pixel overdraw and fragment invocations are not measured.
+At the opening pose, the same 2,120,533 section instances passed frustum and detail selection. Current depth rejected 1,535,855 versus 1,285,646, leaving 584,678 versus 834,887. The additional visibility work raised idle static dispatches from 95 to 150. A separate control launch with the new counters measured 5,659,774 static triangles, including 3,480,902 masked triangles across 636,077 instances. The updated build submitted 4,229,588 static triangles, including 3,093,450 across 524,002 masked instances. `Static.Triangles`, `Static.MaskedTriangles` and `Static.MaskedInstances` follow the fenced instance counts. They measure work submitted after culling. These runs predate the Phase 7A fragment counters.
 
 With Vulkan validation enabled, five poses compared against fresh control images had a maximum RGB RMSE of 0.231 on a 0–255 scale. At most nine of 921,600 pixels per pose differed by more than eight in any channel. The moving occluder test hid, exposed and hid all 4,225 cards. The PBR environment test passed. Both standalone foliage poses matched the CPU reference exactly on a passing run.
 
@@ -465,6 +465,55 @@ The standalone foliage test's process-wide zero-allocation check failed intermit
 #### Cross-engine check
 
 The Godot 4.2.2 Forward+ and Kaiju pyramid captures matched all 176,585 foreground pixels in the opening silhouette. Foreground RGB RMSE was 15.47/255 against the virtualized mesh. Godot reported two Vulkan validation errors (`VUID-vkQueueSubmit-pSignalSemaphores-00067`) with mailbox presentation both with and without a separate render thread. Exclude these timings from speedup claims. The full Jungle scene has no measured cross-engine baseline yet.
+
+## Phase 7A hardware counters and allocation checks
+
+Set `KAIJU_GPU_STATS=1` **before starting the process** to enable Vulkan pipeline statistics on supported devices. The renderer also needs `GPUDevice.SetGPUTimingEnabled(true)`, which the full scene and pyramid already use. Launch the usual integration build with the extracted dataset and an existing output directory.
+
+```powershell
+$env:KAIJU_HIZ = "0"
+$env:KAIJU_HIZ_STATIC = "0"
+$env:KAIJU_HIZ_CURRENT = "adaptive"
+$env:KAIJU_JUNGLE_REQUIRE_ZERO = "1"
+$env:KAIJU_GPU_STATS = "1"
+try {
+    .\kaijuengine.com.exe -integrationtest=jungle-scene
+    if ($LASTEXITCODE) { throw "Pipeline statistics run failed" }
+    $r = Get-Content "$env:KAIJU_JUNGLE_OUTPUT/scene-report.json" -Raw | ConvertFrom-Json
+    $r.PipelineStatistics
+    $r.PathGPU.PassMedianMS
+    $r.PathGPU.PipelineTotals
+} finally {
+    Remove-Item Env:KAIJU_GPU_STATS
+}
+```
+
+`PipelineStatistics` is `disabled`, `unsupported` or `enabled`. The disabled path uses the original timestamps without recording statistics queries. Unsupported devices can still render. Check for a complete enabled capture before using the counters. The full-scene test rejects gaps, dropped queries, missing solid or masked camera work, shadow work during settled idle, and a moving path with no shadow vertices. Use ordinary runs for timing comparisons. The extra queries can affect scheduling and timing. The comparison runner disables them and rejects diagnostic reports. Save each report before the next launch.
+
+* `IdleGPU.PipelineTotals` and `PathGPU.PipelineTotals` sum the same distinct completed frames as the timestamp summaries. Divide by `Samples` for the mean per frame. `PathFrames[i].Statistics` retains all 120 poses, including the eight at each end excluded from the summaries.
+* `EarlySolid`, `EarlyMasked`, `LateSolid` and `LateMasked` cover the camera's opaque pass before and after current-frame depth reduction. Unsplit frames record all their work as early. `ShadowSolid` and `ShadowMasked` cover the directional shadow draws. The stock masked PBR and masked depth fragment shaders identify cutouts. Other shaders in these passes count as solid.
+* `Vertex` and `Fragment` count shader invocations. `Clipping` counts primitives leaving clipping. A solid depth-only draw can report zero fragment invocations. Discarded fragments can still execute the shader. Dividing camera fragment invocations by screen pixels estimates shading workload per output pixel, without identifying spatial overdraw or the cost of each invocation.
+* The opaque timestamp includes `opaque-prepare` (initial compute), `opaque-early` (initial render), and on split frames `opaque-depth` (pyramid), `opaque-cull` (late culling) and `opaque-late` (resumed rendering). Each median uses only frames containing that stage. Do not add the nested timings to the parent.
+* Each frame slot reserves 256 query ranges across all views. Consecutive draws of the same class share a query. Results are 64-bit and read after the existing frame fence. `Dropped` marks overflow or failed readback. Discard incomplete samples.
+
+### Measured workload
+
+One launch per policy on the RTX 4080 SUPER at 1280 × 720, with validation off, TAA and incremental shadows, gave these means over the 104 interior moving poses. The two policies used the same camera and materials.
+
+| Current-frame depth | Masked vertex invocations | Masked fragment invocations | Solid fragment invocations | Masked share of camera fragments |
+| --- | ---: | ---: | ---: | ---: |
+| Off | 13,976,484 | 6,770,016 | 1,711,411 | 79.8% |
+| Adaptive | 5,964,315 | 5,992,391 | 1,691,739 | 78.0% |
+
+Adaptive depth cut masked vertex work by 57.3% and masked fragment work by 11.5%. The latter still averaged 6.50 invocations per output pixel. A selective masked depth prepass needs its own image and GPU time comparison to establish whether avoiding shading pays for the extra vertex and opacity work.
+
+### Allocation boundaries
+
+The full scene, isolated pyramid, foliage and exposed-field tests now drain prior render-thread submissions before **both** process-wide heap snapshots. A reusable FIFO barrier includes presentation and render callbacks without forcing a GPU idle wait. The wall clock intervals retain their original host update boundaries. With `KAIJU_JUNGLE_REQUIRE_ZERO=1`, any idle Go allocation or allocated byte fails the Jungle tests. No runtime or background allocations are subtracted.
+
+The foliage benchmark releases temporary extraction and texture data with `debug.FreeOSMemory` once at warmup frame 20, matching the full scene. This lets Go finish reclaiming startup memory before frames 120 to 480 are measured. The 360-frame interval, scheduler and garbage collector remain unchanged. The test reports collections and the change in released heap memory alongside the raw counters. With statistics enabled it also verifies that the settled camera uses only masked draws and cached shadows. Run `-integrationtest=current-depth` with `KAIJU_HIZ_MEASURE=1` and `KAIJU_HIZ_CURRENT=1` or `adaptive` to check the split and bypass paths without the dataset.
+
+In a separate development run with counters enabled the foliage test caught one 112-byte allocation. Its origin remained unconfirmed across 24,480 profiled frames. The host now uses separate locks for render callback queues and host timers so the two threads can drain unrelated work concurrently. All 16 final fresh foliage launches passed with zero objects, bytes and collections across 5,760 idle frames. Each combination of validation and hardware counters ran four times. Keep the strict check enabled to catch any recurrence.
 
 ## Run the isolated benchmarks
 
