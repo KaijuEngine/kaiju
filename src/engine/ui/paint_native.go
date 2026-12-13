@@ -72,6 +72,13 @@ func (man *Manager) releaseLayer(l *isolationLayer) {
 	man.Host.RenderTargets.Destroy(l.target.Name())
 }
 
+// Event handlers can destroy a document after the roots were gathered.
+// Skip those elements so their primitives retire in this same paint pass,
+// even if the document's manager never runs again.
+func (u *UI) canPaint() bool {
+	return u.IsValid() && u.IsActive() && !u.entity.IsDestroyed()
+}
+
 func (man *Manager) updatePaint() {
 	if !man.Host.HasRenderer() {
 		return
@@ -84,14 +91,14 @@ func (man *Manager) updatePaint() {
 	n.frame++
 	n.order = 0
 	for _, root := range man.itrRoots {
-		if root == man.modal || root == man.backdrop || !root.IsValid() || !root.IsActive() {
+		if root == man.modal || root == man.backdrop || !root.canPaint() {
 			continue
 		}
 		n.rootZ = root.entity.Transform.WorldPosition().Z()
 		man.visitPaintRoot(root)
 	}
 	for _, u := range []*UI{man.backdrop, man.modal} {
-		if u != nil && u.IsActive() {
+		if u != nil && u.canPaint() {
 			n.rootZ = matrix.FloatMax
 			u.queuePaintTree(man, 0)
 		}
@@ -111,7 +118,7 @@ func (man *Manager) updatePaint() {
 }
 
 func (man *Manager) visitPaintRoot(u *UI) {
-	if !u.IsActive() || u == man.modal || u == man.backdrop {
+	if !u.canPaint() || u == man.modal || u == man.backdrop {
 		return
 	}
 	if !u.IsType(ElementTypeLabel) && (u.ToPanel().paintState(false) != nil || u.ToPanel().SortKey() != 0) {

@@ -57,6 +57,7 @@ type inputData struct {
 	inputType                         InputType
 	required                          bool
 	isActive                          bool
+	submitOnBlur                      bool
 	prevFocusInput                    weak.Pointer[Input]
 	nextFocusInput                    weak.Pointer[Input]
 	prevFocusElement                  weak.Pointer[UI]
@@ -113,7 +114,7 @@ func (input *Input) SetNextFocusedElement(next *UI) {
 }
 
 func (input *Input) Init(placeholderText string) {
-	data := &inputData{}
+	data := &inputData{submitOnBlur: true}
 	input.elmData = data
 	p := input.Base().ToPanel()
 	man := p.man.Value()
@@ -913,6 +914,12 @@ func (input *Input) removeFocusWithoutEvents() {
 	}
 }
 
+// SetSubmitOnBlur controls whether leaving an edited field submits its value.
+// It defaults to true. Enter always submits the field.
+func (input *Input) SetSubmitOnBlur(enabled bool) {
+	input.InputData().submitOnBlur = enabled
+}
+
 func (input *Input) RemoveFocus() {
 	data := input.InputData()
 	if data.isActive {
@@ -922,7 +929,9 @@ func (input *Input) RemoveFocus() {
 		txt := input.Text()
 		if data.textOnFocus != txt {
 			data.textOnFocus = txt
-			input.submit()
+			if data.submitOnBlur {
+				input.submit()
+			}
 		}
 		man := input.man.Value()
 		if man != nil {

@@ -51,6 +51,8 @@ func Show(host *engine.Host, config Config) (*InputPrompt, error) {
 	}
 	ip.input, _ = ip.doc.GetElementById("input")
 	box := ip.input.UI.ToInput()
+	// Losing focus precedes the button click, including clicks on Cancel.
+	box.SetSubmitOnBlur(false)
 	box.Focus()
 	box.SelectAll()
 	return ip, err

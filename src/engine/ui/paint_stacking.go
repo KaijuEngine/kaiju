@@ -24,7 +24,7 @@ type cssPaintEntry struct {
 func (u *UI) collectCSSPaint(list []cssPaintEntry, inheritedPhase int) []cssPaintEntry {
 	for _, entity := range u.entity.Children {
 		child := FirstOnEntity(entity)
-		if child == nil || !child.IsActive() {
+		if child == nil || !child.canPaint() {
 			continue
 		}
 		if man := child.man.Value(); man != nil && (child == man.modal || child == man.backdrop) {
