@@ -12,11 +12,12 @@ import (
 	"errors"
 	"io/fs"
 	"path/filepath"
-	"reflect"
 
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/component_schema"
+	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
@@ -247,10 +248,10 @@ func (p *Project) findEntityRefs(e *stages.EntityDescription, id string) []Conte
 	}
 	for i := range e.DataBinding {
 		for k, v := range e.DataBinding[i].Fields {
-			if !p.isContentIdDataBindingField(&e.DataBinding[i], k) {
+			if s, ok := dataBindingReferenceString(v); !ok || s != id {
 				continue
 			}
-			if s, ok := dataBindingReferenceString(v); ok && s == id {
+			if content, known := p.contentReferenceField(e.DataBinding[i].RegistraionKey, k); content || !known {
 				sub.SubReference = append(sub.SubReference, ContentReference{
 					Id:     id,
 					Name:   k,
@@ -271,22 +272,19 @@ func (p *Project) findEntityRefs(e *stages.EntityDescription, id string) []Conte
 	return refs
 }
 
-func (p *Project) isContentIdDataBindingField(binding *stages.EntityDataBinding, fieldName string) bool {
-	g, ok := p.EntityDataBinding(binding.RegistraionKey)
+// Missing bindings are possible references during search but must never be
+// rewritten. A malformed default doesn't change the field's reference kind.
+func (p *Project) contentReferenceField(key, fieldName string) (content, knownBinding bool) {
+	g, ok := p.EntityDataBinding(key)
 	if !ok {
-		return true
+		return false, false
 	}
-	entityIdType := reflect.TypeFor[engine.EntityId]()
-	for i := range g.Fields {
-		if g.Fields[i].Name != fieldName {
-			continue
+	for _, field := range g.Fields {
+		if field.Name == fieldName {
+			return go_binding.KindOf(field.Type) == component_schema.Content, true
 		}
-		if g.Fields[i].Type == entityIdType {
-			return false
-		}
-		return g.Fields[i].Type.PkgPath() == "kaijuengine.com/engine_entity_data/content_id"
 	}
-	return false
+	return false, true
 }
 
 func dataBindingReferenceString(value any) (string, bool) {

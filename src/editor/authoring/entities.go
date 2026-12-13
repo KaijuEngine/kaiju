@@ -37,7 +37,11 @@ func newEntity(kind string) (entity, error) {
 	if kind == "mesh" {
 		e.Material = assets.MaterialDefinitionBasic
 	} else if typ, ok := componentTypes[kind]; ok {
-		e.DataBinding = []stages.EntityDataBinding{initialBinding(typ)}
+		binding, err := initialBinding(typ)
+		if err != nil {
+			return e, err
+		}
+		e.DataBinding = []stages.EntityDataBinding{binding}
 	} else if kind != "entity" {
 		primitive, ok := primitives[kind]
 		if !ok {
@@ -223,7 +227,7 @@ func (d *Document) Call(name string, a map[string]any) (any, error) {
 	case "terrain.sample":
 		return d.sampleTerrain(key, a)
 	case "stage.components":
-		return componentSpecs(), nil
+		return componentSpecs()
 	case "stage.summary":
 		count := 0
 		kinds := map[string]int{}

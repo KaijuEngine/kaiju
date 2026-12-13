@@ -7,10 +7,9 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"strings"
 
-	"kaijuengine.com/editor/codegen/reflect_helpers"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/engine_entity_data/content_id"
@@ -49,33 +48,36 @@ func init() {
 	}
 }
 
-func initialBinding(data engine.EntityData) stages.EntityDataBinding {
-	fields := args{}
+func initialBinding(data engine.EntityData) (stages.EntityDataBinding, error) {
 	t := reflect.TypeOf(data)
-	for i := 0; i < t.NumField(); i++ {
-		f := t.Field(i)
-		if !f.IsExported() {
-			continue
-		}
-		v := reflect.Zero(f.Type).Interface()
-		s, ok := f.Tag.Lookup("default")
-		if clamp, has := f.Tag.Lookup("clamp"); has {
-			s, _, ok = strings.Cut(clamp, ",")
-		}
-		if ok {
-			v = reflect_helpers.StringToTypeValue(f.Type.Name(), s)
-		}
-		fields[f.Name] = v
+	schema, err := go_binding.Describe(pod.QualifiedNameForLayout(data), t.Name(), reflect.VisibleFields(t), nil)
+	if err != nil {
+		return stages.EntityDataBinding{}, err
 	}
-	return stages.EntityDataBinding{RegistraionKey: pod.QualifiedNameForLayout(data), Fields: fields}
+	// Keep concrete reference and enum types for the stage without registering
+	// a temporary layout in the runtime POD registry.
+	instance := reflect.New(t).Elem()
+	fields := make(args, len(schema.Fields))
+	for _, field := range schema.Fields {
+		dst := instance.FieldByName(field.Name)
+		if err := go_binding.ApplyDefault(dst, field); err != nil {
+			return stages.EntityDataBinding{}, fmt.Errorf("%s.%s: %w", schema.ID, field.Name, err)
+		}
+		fields[field.Name] = dst.Interface()
+	}
+	return stages.EntityDataBinding{RegistraionKey: schema.ID, Fields: fields}, nil
 }
 
-func componentSpecs() []args {
+func componentSpecs() ([]args, error) {
 	out := make([]args, 0, len(componentTypes))
 	for _, name := range slices.Sorted(maps.Keys(componentTypes)) {
-		out = append(out, args{"name": name, "fields": initialBinding(componentTypes[name]).Fields})
+		binding, err := initialBinding(componentTypes[name])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, args{"name": name, "fields": binding.Fields})
 	}
-	return out
+	return out, nil
 }
 
 func (d *Document) editComponents(e *entity, a args) error {
@@ -125,8 +127,12 @@ func (d *Document) editComponents(e *entity, a args) error {
 			return fmt.Errorf("%s needs a table of fields", name)
 		}
 		if idx == -1 {
+			binding, err := initialBinding(data)
+			if err != nil {
+				return err
+			}
 			idx = len(e.DataBinding)
-			e.DataBinding = append(e.DataBinding, initialBinding(data))
+			e.DataBinding = append(e.DataBinding, binding)
 		}
 		b := &e.DataBinding[idx]
 		b.Fields = maps.Clone(b.Fields)

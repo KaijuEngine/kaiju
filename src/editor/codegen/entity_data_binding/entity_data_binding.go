@@ -7,24 +7,19 @@
 package entity_data_binding
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"reflect"
 	"strconv"
-	"strings"
 
 	"kaijuengine.com/editor/codegen"
 	"kaijuengine.com/editor/codegen/reflect_helpers"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/component_schema"
+	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/klib"
-)
-
-var (
-	tagParsers = map[string]func(f *EntityDataField, value string){
-		"default": tagDefault,
-		"clamp":   tagClamp,
-	}
 )
 
 type EntityDataEntry struct {
@@ -41,25 +36,27 @@ type EntityDataEntry struct {
 }
 
 type EntityDataField struct {
-	Idx   int
-	Name  string
-	Type  string
-	Pkg   string
-	Value any
-	Min   any
-	Max   any
+	Schema component_schema.Field
+	Idx    int // Original Go struct slot, including any preceding private fields.
+	Name   string
+	Type   string
+	Pkg    string
+	Value  any
+	Min    any
+	Max    any
 }
 
-func (f *EntityDataField) IsNumber() bool   { return isNumber(f.Type) }
-func (f *EntityDataField) IsInput() bool    { return isInput(f.Type) }
-func (f *EntityDataField) IsVec2() bool     { return isVec2(f.Type) }
-func (f *EntityDataField) IsVec3() bool     { return isVec3(f.Type) }
-func (f *EntityDataField) IsVec4() bool     { return isVec4(f.Type) }
-func (f *EntityDataField) IsColor() bool    { return isColor(f.Type) }
-func (f *EntityDataField) IsCheckbox() bool { return isCheckbox(f.Type) }
-
-func (f *EntityDataField) IsContentId() bool { return isContentId(f.Pkg) }
-func (f *EntityDataField) IsEntityId() bool  { return isEntityId(f.Pkg, f.Type) }
+func (f *EntityDataField) IsNumber() bool { return f.Schema.Kind.IsNumber() }
+func (f *EntityDataField) IsInput() bool {
+	return f.Schema.Kind == component_schema.String || f.IsNumber()
+}
+func (f *EntityDataField) IsVec2() bool      { return f.Schema.Kind == component_schema.Vec2 }
+func (f *EntityDataField) IsVec3() bool      { return f.Schema.Kind == component_schema.Vec3 }
+func (f *EntityDataField) IsVec4() bool      { return f.Schema.Kind == component_schema.Vec4 }
+func (f *EntityDataField) IsColor() bool     { return f.Schema.Kind == component_schema.Color }
+func (f *EntityDataField) IsCheckbox() bool  { return f.Schema.Kind == component_schema.Bool }
+func (f *EntityDataField) IsContentId() bool { return f.Schema.Kind == component_schema.Content }
+func (f *EntityDataField) IsEntityId() bool  { return f.Schema.Kind == component_schema.Entity }
 
 var ErrUnknownField = errors.New("unknown entity data field")
 
@@ -90,77 +87,74 @@ func (de *EntityDataEntry) SetField(idx int, value any) {
 	engine.ReflectValueFromJson(value, f)
 }
 
-// ReadEntityDataBindingType populates the EntityDataEntry with information
-// from the provided GeneratedType. It sets the entry's name, generated
-// type reference, and creates a slice of EntityDataField values for each
-// exported struct field. Tag values are parsed (e.g., "default", "clamp")
-// and applied to the corresponding field. The underlying bound data
-// instance is created and stored in de.BoundData, and each field's value
-// is written back to the new instance. The method returns the updated
-// *EntityDataEntry.
-//
-// Parameters:
-//
-//	g - a codegen.GeneratedType describing the struct to bind.
-//
-// Side effects:
-//   - de.Name, de.Gen, de.Fields, and de.BoundData are modified.
-//   - The newly created struct instance is populated with default or
-//     clamped values based on struct tags.
-//
-// Returns:
-//
-//	The same *EntityDataEntry pointer for chaining.
-func (de *EntityDataEntry) ReadEntityDataBindingType(g codegen.GeneratedType) *EntityDataEntry {
-	v := g.New().Value
-	de.Name = g.Name
-	de.Gen = g
-	for i := range g.Fields {
-		if g.Fields[i].IsExported() {
-			ef := EntityDataField{
-				Idx:   i,
-				Name:  g.Fields[i].Name,
-				Type:  reflect_helpers.CanonicalTypeName(g.Fields[i].Type.Name()),
-				Pkg:   g.Fields[i].Type.PkgPath(),
-				Value: v.Elem().Field(i).Interface(),
-			}
-			if string(g.Fields[i].Tag) != "" {
-				for k, fn := range tagParsers {
-					if v, ok := g.Fields[i].Tag.Lookup(k); ok {
-						fn(&ef, v)
-						break
-					}
-				}
-			}
-			de.Fields = append(de.Fields, ef)
-			fv := v.Elem().Field(i)
-			if ef.Value != nil {
-				fv.Set(reflect.ValueOf(ef.Value))
-			}
-		}
+func bindingField(schema component_schema.Field, slot int, v reflect.Value) EntityDataField {
+	t := v.Type()
+	f := EntityDataField{
+		Schema: schema, Idx: slot, Name: schema.Name,
+		Type: reflect_helpers.CanonicalTypeName(t.Name()), Pkg: t.PkgPath(),
 	}
-	de.BoundData = v.Interface()
+	if v.CanInterface() {
+		f.Value = v.Interface()
+	}
+	// Keep concrete bounds available to existing Go editor extensions.
+	bound := func(raw json.RawMessage) any {
+		if raw == nil {
+			return nil
+		}
+		dst := reflect.New(t)
+		if err := json.Unmarshal(raw, dst.Interface()); err != nil {
+			slog.Warn("invalid component bound", "field", schema.Name, "error", err)
+			return nil
+		}
+		return dst.Elem().Interface()
+	}
+	f.Min, f.Max = bound(schema.Min), bound(schema.Max)
+	return f
+}
+
+// ReadEntityDataBindingType binds schema fields to the actual Go layout.
+// A malformed tag must not hide the remaining fields or drop saved data.
+func (de *EntityDataEntry) ReadEntityDataBindingType(g codegen.GeneratedType) *EntityDataEntry {
+	schema, err := g.ComponentSchema()
+	if err != nil {
+		slog.Warn("invalid component metadata", "error", err)
+	}
+	v := g.New().Value
+	*de = EntityDataEntry{Name: schema.Name, Gen: g, BoundData: v.Interface(),
+		Fields: make([]EntityDataField, 0, len(schema.Fields))}
+	for _, field := range schema.Fields {
+		sf, ok := g.Type.FieldByName(field.Name)
+		if !ok || len(sf.Index) != 1 {
+			continue
+		}
+		slot := sf.Index[0]
+		dst := v.Elem().Field(slot)
+		if err := go_binding.ApplyDefault(dst, field); err != nil {
+			slog.Warn("invalid component default", "component", schema.ID, "error", err)
+		}
+		de.Fields = append(de.Fields, bindingField(field, slot, dst))
+	}
 	return de
 }
 
+// RunTagParserOnField applies a shader field's declared default on demand.
+// ToDataBinding also wraps live data for inspection, so it must not reset it.
 func (de *EntityDataEntry) RunTagParserOnField(fieldIndex int) bool {
-	if fieldIndex < 0 {
+	if fieldIndex < 0 || fieldIndex >= len(de.Fields) {
 		return false
 	}
-	t := reflect.ValueOf(de.BoundData).Elem().Type()
-	if fieldIndex >= t.NumField() {
+	f := &de.Fields[fieldIndex]
+	v := reflect.ValueOf(f.Value)
+	if f.Schema.Default == nil || !v.IsValid() || !v.IsZero() {
 		return false
 	}
-	f := t.Field(fieldIndex)
-	if string(f.Tag) != "" {
-		for k, fn := range tagParsers {
-			if v, ok := f.Tag.Lookup(k); ok {
-				fn(&de.Fields[fieldIndex], v)
-				return true
-			}
-		}
+	dst := reflect.New(v.Type()).Elem()
+	if err := go_binding.ApplyDefault(dst, f.Schema); err != nil {
+		slog.Warn("invalid shader field default", "error", err)
+		return false
 	}
-	return false
+	f.Value = dst.Interface()
+	return true
 }
 
 // FieldNumberAsString returns the numeric value of the field at the given
@@ -175,87 +169,41 @@ func (g *EntityDataEntry) FieldNumberAsString(fieldIdx int) string {
 		return "0"
 	}
 	v := reflect.ValueOf(g.BoundData).Elem().Field(f.Idx)
-	switch f.Value.(type) {
-	case int:
+	switch f.Schema.Kind {
+	case component_schema.Int:
 		return strconv.FormatInt(v.Int(), 10)
-	case int8:
-		return strconv.FormatInt(v.Int(), 10)
-	case int16:
-		return strconv.FormatInt(v.Int(), 10)
-	case int32:
-		return strconv.FormatInt(v.Int(), 10)
-	case int64:
-		return strconv.FormatInt(v.Int(), 10)
-	case uint:
+	case component_schema.Uint:
 		return strconv.FormatUint(v.Uint(), 10)
-	case uint8:
-		return strconv.FormatUint(v.Uint(), 10)
-	case uint16:
-		return strconv.FormatUint(v.Uint(), 10)
-	case uint32:
-		return strconv.FormatUint(v.Uint(), 10)
-	case uint64:
-		return strconv.FormatUint(v.Uint(), 10)
-	case float32:
-		return klib.StripFloatStringZeros(strconv.FormatFloat(v.Float(), 'f', 5, 32))
-	case float64:
-		return klib.StripFloatStringZeros(strconv.FormatFloat(v.Float(), 'f', 5, 64))
+	case component_schema.Float:
+		return klib.StripFloatStringZeros(strconv.FormatFloat(v.Float(), 'f', 5, v.Type().Bits()))
 	}
 	return "0"
 }
 
 func (g *EntityDataEntry) FieldNumber(fieldIdx int) float64 {
-	f := g.Fields[fieldIdx]
-	if !f.IsNumber() {
-		return 0
-	}
-	v := reflect.ValueOf(g.BoundData).Elem().Field(f.Idx)
-	switch f.Value.(type) {
-	case int, int8, int16, int32, int64:
-		return float64(v.Int())
-	case uint, uint8, uint16, uint32, uint64:
-		return float64(v.Uint())
-	case float32, float64:
-		return v.Float()
-	default:
-		return 0
-	}
+	return fieldNumber[float64](g, fieldIdx)
 }
 
 func (g *EntityDataEntry) FieldInteger(fieldIdx int) int64 {
-	f := g.Fields[fieldIdx]
-	if !f.IsNumber() {
-		return 0
-	}
-	v := reflect.ValueOf(g.BoundData).Elem().Field(f.Idx)
-	switch f.Value.(type) {
-	case int, int8, int16, int32, int64:
-		return v.Int()
-	case uint, uint8, uint16, uint32, uint64:
-		return int64(v.Uint())
-	case float32, float64:
-		return int64(v.Float())
-	default:
-		return 0
-	}
+	return fieldNumber[int64](g, fieldIdx)
 }
 
 func (g *EntityDataEntry) FieldUnsignedInteger(fieldIdx int) uint64 {
-	f := g.Fields[fieldIdx]
-	if !f.IsNumber() {
-		return 0
-	}
+	return fieldNumber[uint64](g, fieldIdx)
+}
+
+func fieldNumber[T int64 | uint64 | float64](g *EntityDataEntry, i int) T {
+	f := g.Fields[i]
 	v := reflect.ValueOf(g.BoundData).Elem().Field(f.Idx)
-	switch f.Value.(type) {
-	case int, int8, int16, int32, int64:
-		return uint64(v.Int())
-	case uint, uint8, uint16, uint32, uint64:
-		return v.Uint()
-	case float32, float64:
-		return uint64(v.Float())
-	default:
-		return 0
+	switch f.Schema.Kind {
+	case component_schema.Int:
+		return T(v.Int())
+	case component_schema.Uint:
+		return T(v.Uint())
+	case component_schema.Float:
+		return T(v.Float())
 	}
+	return 0
 }
 
 // FieldString returns the string representation of the field at the given
@@ -315,63 +263,4 @@ func (g *EntityDataEntry) FieldValueByName(name string) any {
 		return v.Interface()
 	}
 	return nil
-}
-
-func tagDefault(f *EntityDataField, value string) {
-	v := reflect.New(reflect.TypeOf(f.Value))
-	if v.Elem().Equal(reflect.ValueOf(f.Value)) {
-		f.Value = reflect_helpers.StringToTypeValue(f.Type, value)
-	}
-}
-
-func tagClamp(f *EntityDataField, value string) {
-	if !f.IsNumber() {
-		slog.Warn("cannot use the clamp tag on non-numeric field", "field", f.Name)
-		return
-	}
-	parts := strings.Split(value, ",")
-	if len(parts) == 2 {
-		parts = append([]string{"0"}, parts...)
-	}
-	if len(parts) == 3 {
-		values := make([]any, len(parts))
-		for i := range parts {
-			values[i] = reflect_helpers.StringToTypeValue(f.Type, parts[i])
-		}
-		f.Value = values[0]
-		f.Min = values[1]
-		f.Max = values[2]
-	} else {
-		slog.Warn("invalid format for the 'clamp' tag on field", "field", f.Name)
-	}
-}
-
-func isNumber(typeName string) bool {
-	switch typeName {
-	case "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "float32", "float64", "complex64", "complex128":
-		return true
-	default:
-		return false
-	}
-}
-
-func isVec2(typeName string) bool  { return typeName == "Vec2" }
-func isVec3(typeName string) bool  { return typeName == "Vec3" }
-func isVec4(typeName string) bool  { return typeName == "Vec4" }
-func isColor(typeName string) bool { return typeName == "Color" }
-
-func isInput(typeName string) bool {
-	return typeName == "string" || isNumber(typeName)
-}
-
-func isCheckbox(typeName string) bool {
-	return typeName == "bool"
-}
-
-func isEntityId(packageName, typeName string) bool {
-	return packageName == "kaijuengine.com/engine" && typeName == "EntityId"
-}
-
-func isContentId(packageName string) bool {
-	return packageName == "kaijuengine.com/engine_entity_data/content_id"
 }

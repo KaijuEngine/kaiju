@@ -7,6 +7,7 @@
 package stage_workspace
 
 import (
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"reflect"
@@ -505,27 +506,21 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		dui.doc.ApplySubtreeStyles(cpy)
 		return
 	}
-	t := reflect.ValueOf(g.BoundData).Elem().Type()
 	for i := range g.Fields {
 		for _, c := range fields[i].Children {
 			c.UI.Hide()
 		}
 		fields[i].SetAttribute("data-fieldidx", strconv.Itoa(i))
 		fields[i].SetAttribute("data-bindidx", strconv.Itoa(bindIdx))
-		optionsSelect := []string{}
-		if f, ok := t.FieldByName(g.Fields[i].Name); ok {
-			if f.Tag.Get("visible") == "false" {
-				fields[i].SetAttribute("data-visible", "false")
-				fields[i].UI.Hide()
-				continue
-			} else if ops := f.Tag.Get("options"); ops != "" {
-				switch ops {
-				case "animations":
-					optionsSelect = dui.selectAnimationNames(g)
-				default:
-					optionsSelect = strings.Split(ops, ",")
-				}
-			}
+		field := g.Fields[i].Schema
+		if field.Hidden {
+			fields[i].SetAttribute("data-visible", "false")
+			fields[i].UI.Hide()
+			continue
+		}
+		optionsSelect := field.Options
+		if field.OptionsSource == "animations" {
+			optionsSelect = dui.selectAnimationNames(g)
 		}
 		nameSpan := fields[i].Children[0]
 		nameSpan.UI.Show()
@@ -545,13 +540,10 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 			entityIdInput = fields[i].Children[9]
 		}
 		nameSpan.InnerLabel().SetText(propertyWordBoundary.ReplaceAllString(g.Fields[i].Name, "$1 $2"))
-		// Private fields are absent from the inspector, but still have
-		// slots in the underlying Go struct and generated field metadata.
 		slot := g.Fields[i].Idx
-		fg := &g.Gen.FieldGens[slot]
 		v := reflect.ValueOf(g.BoundData).Elem().Field(slot)
 		var valReload func()
-		if len(optionsSelect) > 0 || (fg.IsValid() && len(fg.EnumValues) > 0) {
+		if len(optionsSelect) > 0 || len(field.Enum) > 0 {
 			selectInput.UI.Show()
 			valReload = func() {
 				sel := selectInput.Children[0].UI.ToSelect()
@@ -562,8 +554,14 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 						opts = append(opts, ui.SelectOption{Name: optionsSelect[i], Value: optionsSelect[i]})
 					}
 				} else {
-					for k, v := range fg.EnumValues {
-						opts = append(opts, ui.SelectOption{Name: enumOptionName(g.Fields[i].Name, k), Value: fmt.Sprintf("%v", v)})
+					for k, raw := range field.Enum {
+						value := string(raw)
+						if len(raw) > 0 && raw[0] == '"' {
+							if err := json.Unmarshal(raw, &value); err != nil {
+								continue
+							}
+						}
+						opts = append(opts, ui.SelectOption{Name: enumOptionName(field.Name, k), Value: value})
 					}
 				}
 				slices.SortStableFunc(opts, func(a, b ui.SelectOption) int {
@@ -572,20 +570,16 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 				for _, opt := range opts {
 					sel.AddOption(opt.Name, opt.Value)
 				}
-				if len(optionsSelect) > 0 {
-					sel.PickOptionByLabelWithoutEvent(g.FieldString(slot))
-				} else {
-					sel.PickOptionByLabelWithoutEvent(g.FieldNumberAsString(i))
-				}
+				sel.PickOptionByLabelWithoutEvent(fmt.Sprint(v.Interface()))
 			}
 		} else if g.Fields[i].IsContentId() {
 			contentIdInput.UI.Show()
 			child := contentIdInput.Children[0]
-			child.SetAttribute("data-type", g.Fields[i].Type)
+			child.SetAttribute("data-type", field.ContentType)
 			valReload = func() {
 				str := g.FieldString(slot)
 				if str == "" {
-					str = fmt.Sprintf("empty (%s)", g.Fields[i].Type)
+					str = fmt.Sprintf("empty (%s)", field.ContentType)
 				} else {
 					cc, err := dui.workspace.Value().ed.Cache().Read(str)
 					if err == nil {

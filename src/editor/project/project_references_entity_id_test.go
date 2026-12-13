@@ -63,3 +63,21 @@ func TestFindEntityRefsTreatsEntityIdFieldsSeparatelyFromContentIds(t *testing.T
 		t.Fatalf("expected Texture content reference, got %q", refs[0].SubReference[0].Name)
 	}
 }
+
+func TestUnresolvedComponentReferencesAreReportedButNeverRewritten(t *testing.T) {
+	var p Project
+	fields := map[string]any{"Texture": "old"}
+	desc := stages.EntityDescription{
+		DataBinding: []stages.EntityDataBinding{{RegistraionKey: "missing", Fields: fields}},
+	}
+	if refs := p.findEntityRefs(&desc, "old"); len(refs) != 1 || len(refs[0].SubReference) != 1 {
+		t.Fatalf("lost possible reference in unresolved binding: %+v", refs)
+	}
+	walker := guidFields{project: &p, change: ContentGuidChange{From: "old", To: "new"}}
+	walker.entity(map[string]any{"Data": []any{
+		map[string]any{"RegistraionKey": "missing", "Fields": fields},
+	}})
+	if !walker.unknown || walker.changed || fields["Texture"] != "old" {
+		t.Fatalf("failed to protect unresolved reference: %+v", fields)
+	}
+}

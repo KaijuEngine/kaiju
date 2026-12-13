@@ -18,6 +18,7 @@ import (
 	"kaijuengine.com/debug"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
@@ -283,6 +284,9 @@ func (s *Stage) Load(host *engine.Host) LoadResult {
 		init  func()
 	}
 	entityBindings := []entityBindingInit{}
+	// Older stages can omit newly added fields. Start with the same defaults
+	// used by release packaging, computed once per Go type for this load.
+	defaults := make(map[reflect.Type]reflect.Value)
 	addEntityBinding := func(data engine.EntityData, entity *engine.Entity) {
 		entityBindings = append(entityBindings, entityBindingInit{
 			phase: engine.EntityDataInitPhase(data),
@@ -310,7 +314,6 @@ func (s *Stage) Load(host *engine.Host) LoadResult {
 		e.Transform.SetPosition(se.Position)
 		e.Transform.SetRotation(se.Rotation)
 		e.Transform.SetScale(se.Scale)
-		// TODO:  Entity data should have been serialized
 		if build.Debug {
 		bindings:
 			for _, binding := range se.DataBinding {
@@ -327,7 +330,17 @@ func (s *Stage) Load(host *engine.Host) LoadResult {
 					slog.Error("invalid binding type", "entity", se.Id, "key", binding.RegistraionKey, "type", typ)
 					continue
 				}
+				initial, ok := defaults[typ]
+				if !ok {
+					var err error
+					initial, err = go_binding.Defaults(binding.RegistraionKey, typ)
+					if err != nil {
+						slog.Warn("invalid component metadata", "error", err)
+					}
+					defaults[typ] = initial
+				}
 				nb := reflect.New(typ).Elem()
+				nb.Set(initial)
 				for k, v := range binding.Fields {
 					if err := engine.TrySetEntityDataValue(nb.FieldByName(k), v); err != nil {
 						slog.Error("invalid binding", "entity", se.Id, "key", binding.RegistraionKey, "field", k, "error", err)
