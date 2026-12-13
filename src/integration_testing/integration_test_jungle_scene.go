@@ -249,6 +249,9 @@ func testJungleScene(host *engine.Host) {
 				if err != nil {
 					panic(err)
 				}
+				if os.Getenv("KAIJU_JUNGLE_RANGES") != "0" {
+					d.Static.EnableRangeCulling()
+				}
 				d.SkipShadows = !t.CastsShadow
 				r.InstanceSections++
 			}

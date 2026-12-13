@@ -17,7 +17,24 @@ type StaticInstances struct {
 	mesh                 *Mesh
 	models               []matrix.Mat4
 	index                *scene_visibility.Index
+	ranges               *staticRanges
 	minPixels, maxPixels matrix.Float
+}
+
+// EnableRangeCulling builds finer frustum bounds before mesh upload. Use
+// only for immutable triangle lists whose vertex shader applies the model
+// matrix without displacement. Small meshes and dense fields stay on the
+// regular GPU instance path. Call before submitting the drawing.
+func (s *StaticInstances) EnableRangeCulling() bool {
+	if s.ranges != nil {
+		return true
+	}
+	m := s.mesh
+	if m == nil || m.dynamic || m.virtual != nil || len(m.pendingIndexes) < 3*4096 || len(s.models) > 512 {
+		return false
+	}
+	s.ranges = newStaticRanges(m.pendingVerts, m.pendingIndexes)
+	return s.ranges != nil
 }
 
 func NewStaticInstances(mesh *Mesh, models []matrix.Mat4) (*StaticInstances, error) {
@@ -58,12 +75,20 @@ func NewStaticInstanceLOD(mesh *Mesh, models []matrix.Mat4, bounds geometry.AABB
 // completed slot and can lag the displayed frame. Shadows have separate cuts.
 type StaticInstanceStats struct {
 	Placements, Visible, IndirectDraws, DirectDraws, Dispatches int
+	// InstanceBytes is the visible compacted stream size, excluding any
+	// material bound once per draw. It follows the same slot as Visible.
+	InstanceBytes int
 	// Occluded counts sections passing frustum and LOD tests but hidden
 	// by a matching static depth history, from the same slot as Visible.
 	Occluded int
+	// Subranges counts indirect commands for large rigid meshes. The
+	// broad-phase Visible count still includes fully clipped sections.
+	Subranges, ClippedTriangles int
 }
 
 type staticInstanceView struct {
+	split  bool
+	stride int // original padded instance stride in words, including material
 	chunks []staticInstanceChunk
 	cpu    *scene_visibility.View
 	other  *scene_visibility.View
@@ -75,6 +100,7 @@ type staticInstanceKey struct {
 	depth      staticDepthPush
 	indexCount uint32
 	direct     bool
+	ranged     bool
 }
 
 type staticDepthPush struct {

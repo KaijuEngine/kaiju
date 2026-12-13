@@ -8,6 +8,8 @@ package rendering
 
 import (
 	"log/slog"
+	"os"
+	"runtime"
 	"unsafe"
 
 	"kaijuengine.com/platform/profiler/tracing"
@@ -195,6 +197,21 @@ func (s *ShaderPipelineDataCompiled) ConstructPipeline(device *GPUDevice, shader
 		device.LogicalDevice.dbg.track(unsafe.Pointer(pipelines[0]))
 	}
 	shader.RenderId.graphicsPipeline.Handle = unsafe.Pointer(pipelines[0])
+	// Keep the ordinary pipeline for mixed static and dynamic draw groups.
+	// MoltenVK's portability subset can restrict zero-stride inputs.
+	if success && runtime.GOOS != "darwin" && runtime.GOOS != "ios" && os.Getenv("KAIJU_STATIC_SPLIT") != "0" {
+		if split := staticPBRBindings(shader, bDesc, aDesc); split != nil {
+			vertexInputInfo.VertexBindingDescriptionCount = uint32(len(split))
+			vertexInputInfo.PVertexBindingDescriptions = &split[0]
+			var variant vk.Pipeline
+			if vk.CreateGraphicsPipelines(vk.Device(device.LogicalDevice.Handle), vk.PipelineCache(vk.NullHandle), 1, &pipelineInfo, nil, &variant) == vulkan_const.Success {
+				shader.RenderId.staticPipeline.Handle = unsafe.Pointer(variant)
+				device.LogicalDevice.dbg.track(unsafe.Pointer(variant))
+			} else {
+				slog.Warn("Failed to create static PBR pipeline, using interleaved instances")
+			}
+		}
+	}
 	return success
 }
 

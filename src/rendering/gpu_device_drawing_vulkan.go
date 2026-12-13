@@ -276,7 +276,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			continue
 		}
 		if group.static != nil {
-			if !g.prepareStatic(group, state, view, lights) {
+			if !g.prepareStatic(group, state, view, lights, material.Shader.RenderId.staticPipeline.IsValid()) {
 				g.passes.shadowFailed = true
 				state.visibleCount = 0
 				continue
@@ -466,6 +466,7 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 	writePushConstants(s, cmd, vk.PipelineLayout(layout.Handle), pushConstantData)
 	scratch := &g.Painter.drawScratch
 	frame := g.Painter.currentFrame
+	splitBound := false
 	for i := range groups {
 		group := &groups[i]
 		if !group.MatchesLayer(layerMask) {
@@ -481,8 +482,17 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 		if state.geometry.culled && count == 0 {
 			continue
 		}
+		split := state.static != nil && state.static.split
+		if splitBound != split {
+			active := pipeline
+			if split {
+				active = s.RenderId.staticPipeline
+			}
+			vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointGraphics, vk.Pipeline(active.Handle))
+			splitBound = split
+		}
 		groupLayout := layout
-		debug := state.geometry.debug && count == 0
+		debug := state.geometry.debug && count == 0 && !split
 		if debug {
 			if special := g.geometryDebugShader(s); special != nil {
 				groupLayout = special.RenderId.pipelineLayout
@@ -503,8 +513,16 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 					buffer = vk.Buffer(f.chunk.resident.buffer.Handle)
 				}
 				scratch.bindVertex(cmd, uint32(state.instanceBuffer.bindingId), buffer, vk.DeviceSize(f.batch.InstanceOffset(0))*4)
+				if split {
+					// Even a resident model stream keeps a fenced material header.
+					scratch.bindVertex(cmd, 2, vk.Buffer(f.block.buffer.Handle), vk.DeviceSize(f.batch.StaticTailOffset())*4)
+				}
 				at := f.batch.CommandOffset(0)
-				if !f.key.direct {
+				if f.key.ranged {
+					if len(f.draws) != 0 {
+						vk.CmdDrawIndexedIndirect(cmd, buffer, vk.DeviceSize(f.batch.InstanceOffset(1))*4, uint32(len(f.draws)), 20)
+					}
+				} else if !f.key.direct {
 					vk.CmdDrawIndexedIndirect(cmd, buffer, vk.DeviceSize(at)*4, 1, 20)
 				} else if n := f.batch.Words[at+1]; n > 0 {
 					vk.CmdDrawIndexed(cmd, mesh.indexCount, n, 0, 0, 0)

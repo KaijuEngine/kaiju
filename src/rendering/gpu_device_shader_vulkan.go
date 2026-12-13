@@ -250,6 +250,10 @@ func (g *GPUDevice) destroyShaderHandleImpl(id ShaderId) {
 	g.LogicalDevice.WaitIdle()
 	vk.DestroyPipeline(vkDevice, vk.Pipeline(id.graphicsPipeline.Handle), nil)
 	g.LogicalDevice.dbg.remove(id.graphicsPipeline.Handle)
+	if id.staticPipeline.IsValid() {
+		vk.DestroyPipeline(vkDevice, vk.Pipeline(id.staticPipeline.Handle), nil)
+		g.LogicalDevice.dbg.remove(id.staticPipeline.Handle)
+	}
 	vk.DestroyPipeline(vkDevice, vk.Pipeline(id.computePipeline.Handle), nil)
 	g.LogicalDevice.dbg.remove(id.computePipeline.Handle)
 	vk.DestroyPipelineLayout(vkDevice, vk.PipelineLayout(id.pipelineLayout.Handle), nil)

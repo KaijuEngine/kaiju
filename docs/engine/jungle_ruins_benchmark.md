@@ -57,11 +57,47 @@ Set-Location ..
 .\kaijuengine.com.exe -integrationtest=jungle-scene
 ```
 
-The loader scans all 8,653,286 placements once and excludes 205 empty emitters. It cooks all 104 single-placement material sections as virtual geometry, locking shared borders. A 512 MiB detail pool streams up to 16 MiB per frame with a two-pixel error target. Vegetation uses indexed indirect draws with fixed topology per detail level. The CPU stages the camera path envelope and nearby casters within 192 m. GPU compute tests individual bounds and selects one detail level per section using the current camera. Camera and light views share the same detail thresholds. A new path requires restaging. This benchmark covers the supplied 120 poses, with no free-roaming streaming or wind animation.
+The loader scans all 8,653,286 placements once and excludes 205 empty emitters. It cooks all 104 single-placement material sections as virtual geometry, locking shared borders. A 512 MiB detail pool streams up to 16 MiB per frame with a two-pixel error target. Vegetation uses indexed indirect draws with fixed topology per detail level. The CPU stages the camera path envelope and nearby casters within 192 m. GPU compute selects detail and tests individual bounds for dense fields. Large rigid sections can also use CPU range culling. Camera and light views share the same detail thresholds. A new path requires restaging. This benchmark covers the supplied 120 poses, with no free-roaming streaming or wind animation.
 
-At 1280 × 720 the loading window includes 3,142,364 surface placements. The independent CPU frustum scan expects 1,918,575 repeated placements in the opening pose, yielding 2,120,533 visible section instances. The test checks the completed GPU count against that result. `Static.Placements` includes material sections and overlapping detail candidates. `Static.Visible` counts sections after visibility and detail selection, with readback delayed by a fence slot. Virtual geometry triangle counts exclude instanced foliage.
+At 1280 × 720 the loading window includes 3,142,364 surface placements. The independent CPU frustum scan expects 1,918,575 repeated placements in the opening pose, yielding 2,120,533 visible section instances. The test checks the completed section count against that result. `Static.Placements` includes material sections and overlapping detail candidates. `Static.Visible` counts sections after visibility and detail selection, with readback delayed by a fence slot. Virtual geometry triangle counts exclude instanced foliage.
 
 The material adapter resolves 111 referenced materials, including 13 cutouts. It caps textures at 1024 pixels, packs metallic and roughness and samples the same alpha mask in the color and depth passes. The sun approximates the exported sky at frame zero. The PBR shader uses a fitted ACES curve and does not reproduce Blender's Filmic transform, full transmission model, subsurface scattering or custom water IOR. Thin vegetation can alias at this resolution.
+
+### Opaque rendering and image checks
+
+For rigid triangle lists, call `StaticInstances.EnableRangeCulling()` after constructing the instance set and before uploading the mesh. The Jungle loader does this by default. It builds local bounds over contiguous groups of 128 triangles, preserving the original index order. Large meshes with at least 4,096 triangles and up to 512 placements use CPU frustum and detail tests followed by range traversal. The renderer expands planes for jitter and merges adjacent runs into indexed indirect commands. If a placement exhausts its command budget, the final run spans the remaining gaps. Shadow casters, static Hi-Z, reference views and devices without multi-draw and indirect first-instance support keep the whole-section path. Do not enable this for vertex displacement or mutable geometry.
+
+The opening view still selects 2,120,533 sections. `Static.ClippedTriangles` measures omitted triangles within those sections, including sections with no surviving ranges. `Static.Subranges` counts the resulting commands. Compatible opaque and masked PBR pipelines compact only a 64-byte matrix per placement and bind the material and light IDs once per draw. `Static.InstanceBytes` reports visible records, excluding shared data, reserved capacity and source records. The renderer retains interleaved inputs for other shaders and on Apple platforms.
+
+Set `KAIJU_JUNGLE_RANGES=0` to disable range culling or `KAIJU_STATIC_SPLIT=0` to force interleaved records. Both controls retain the current PBR shader. Non-emissive instances skip the emissive texture fetch and conversion. Masked surfaces use one shadow sampling path for front lighting and transmission.
+
+Use the same output directory, camera path, resolution and lighting for both image runs. Run the reference with the control build and the comparison with the candidate build. Both require the image harness. This mode disables temporal jitter and waits for geometry and shadow caches to settle after each cut. Timing runs retain TAA.
+
+```powershell
+$env:KAIJU_JUNGLE_OPAQUE_CHECK = "reference"
+.\kaijuengine.com.exe -integrationtest=jungle-scene
+# Switch to the candidate build before comparing.
+$env:KAIJU_JUNGLE_OPAQUE_CHECK = "compare"
+.\kaijuengine.com.exe -integrationtest=jungle-scene
+Remove-Item Env:KAIJU_JUNGLE_OPAQUE_CHECK
+```
+
+`opaque-comparison.json` records full-frame RGB differences for poses 0, 30, 60, 90 and 119. A pose fails if RGB RMSE exceeds 1 on the 0–255 scale or more than 0.1% of pixels differ by over 8 in any channel. The independent timing gate `KAIJU_JUNGLE_REQUIRE_ZERO=1` fails on any idle Go allocation.
+
+#### Opaque benchmark results
+
+The control used the Phase 5 renderer with the image harness (`46ba2a1c`). All four launches used the same Blender 5.3 extraction, warm texture cache, 1280 × 720 HDR, TAA, incremental shadows, Ryzen 9 7900X, RTX 4080 SUPER and Vulkan validation. Times below are GPU milliseconds. Each launch ran 180 warmup, 360 idle and 120 path frames. The moving GPU summary uses distinct completed samples after trimming both ends.
+
+| Build | Idle opaque median | Idle GPU median | Moving opaque median | Moving GPU median | Moving GPU p95 | Moving GPU samples |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control 1 | 5.311 | 5.717 | 6.107 | 6.562 | 9.047 | 104 |
+| Control 2 | 5.294 | 5.707 | 6.138 | 6.593 | 9.186 | 97 |
+| Optimized 1 | 4.792 | 5.194 | 5.427 | 5.854 | 8.350 | 104 |
+| Optimized 2 | 4.773 | 5.175 | 5.420 | 5.844 | 8.357 | 104 |
+
+The mean of the two moving medians fell 11.4% for opaque and 11.1% for the GPU frame. Moving wall-clock medians varied from 12.88 to 24.41 ms in the controls and 12.96 to 13.65 ms in the optimized runs. These measurements do not establish an end-to-end speedup. The opening pose skipped 2,357,872 triangles and issued 229 surviving range commands. With range culling and the new shaders alone the visible stream measured 271,428,224 bytes and the opaque pass took 4.69 ms idle and 5.55 ms moving. Splitting material data halved that stream to 135,714,112 bytes, trading about 0.09 ms at idle for better moving time on this GPU.
+
+All four launches measured zero Go heap objects, bytes and collections in both intervals. An earlier development run caught one 16-byte idle allocation. It did not recur under profiling. The final five-pose comparison had maximum RGB RMSE 0.119 and at most four pixels per pose over the channel threshold. Repeating the control against itself also produced up to four such pixels. With TAA enabled, opening RGB PSNR against control 1 was 85.77 and 85.96 dB for the optimized runs and 83.64 dB for control 2.
 
 ### Phase 4 lighting
 

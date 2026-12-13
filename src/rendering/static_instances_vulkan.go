@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"kaijuengine.com/engine/geometry"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_enums"
 	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/scene_visibility"
@@ -22,16 +23,21 @@ type staticInstanceChunk struct {
 	pool     gpu_types.DescriptorPool
 	sets     [maxFramesInFlight]gpu_types.DescriptorSet
 	frames   [maxFramesInFlight]staticInstanceFrame
+	// Build and merge in ordinary memory. GPU-visible mappings can be
+	// write-combined, making even a read of the previous command costly.
+	scratch []vk.DrawIndexedIndirectCommand
 }
 
 type staticInstanceFrame struct {
-	chunk  *staticInstanceChunk
-	region vk.BufferCopy
-	batch  scene_visibility.CellBatch
-	block  *geometryBlock
-	set    vk.DescriptorSet
-	key    staticInstanceKey
-	depth  depthDescriptor
+	chunk   *staticInstanceChunk
+	region  vk.BufferCopy
+	batch   scene_visibility.CellBatch
+	block   *geometryBlock
+	set     vk.DescriptorSet
+	key     staticInstanceKey
+	depth   depthDescriptor
+	draws   []vk.DrawIndexedIndirectCommand
+	clipped int
 }
 
 type staticInstanceCompute struct {
@@ -172,6 +178,9 @@ func (v *staticInstanceView) init(g *GPUDevice, src *StaticInstances, stride int
 	}
 	for b := range batches {
 		b.PackSourceTail(uint32(stride - 16))
+		if v.split {
+			b.SplitStaticTail()
+		}
 		records := b.Records()
 		for i, id := range b.PlacementIDs() {
 			copy(records[i*16:], unsafe.Slice((*uint32)(unsafe.Pointer(&src.models[id])), 16))
@@ -197,13 +206,13 @@ func (v *staticInstanceView) init(g *GPUDevice, src *StaticInstances, stride int
 
 const staticStreamUsage = gpu_types.BufferUsageStorageBufferBit | gpu_types.BufferUsageVertexBufferBit | gpu_types.BufferUsageIndirectBufferBit
 
-func (ch *staticInstanceChunk) ensureFrame(g *GPUDevice, slot int, reference bool) error {
+func (ch *staticInstanceChunk) ensureFrame(g *GPUDevice, slot int, reference bool, commands int) error {
 	f := &ch.frames[slot]
 	b := ch.template
 	size := int(b.InstanceOffset(1)) * 4
 	// GPU-local chunks only read back the command counters.
-	mappedSize := size
-	if ch.resident != nil && !reference {
+	mappedSize := size + commands*int(unsafe.Sizeof(vk.DrawIndexedIndirectCommand{}))
+	if ch.resident != nil && !reference && commands == 0 {
 		mappedSize = int(b.Words[1]) * 4
 		if ch.latest == nil {
 			mappedSize = int(b.InstanceOffset(0)) * 4
@@ -211,7 +220,7 @@ func (ch *staticInstanceChunk) ensureFrame(g *GPUDevice, slot int, reference boo
 	}
 	// Release the initial placement upload after this slot's first fence.
 	// A settled GPU-local chunk needs only a header per swapchain slot.
-	if f.block != nil && len(f.block.mapped) == mappedSize {
+	if f.block != nil && len(f.block.mapped) == mappedSize && cap(f.draws) == commands {
 		return nil
 	}
 	f.chunk = ch
@@ -226,7 +235,14 @@ func (ch *staticInstanceChunk) ensureFrame(g *GPUDevice, slot int, reference boo
 		f.key = staticInstanceKey{}
 	}
 	f.block = next
-	f.batch = scene_visibility.CellBatch{GroupsX: b.GroupsX, GroupsY: 1, Words: unsafe.Slice((*uint32)(unsafe.Pointer(&f.block.mapped[0])), mappedSize/4)}
+	f.draws = nil
+	if commands != 0 {
+		if cap(ch.scratch) < commands {
+			ch.scratch = make([]vk.DrawIndexedIndirectCommand, commands)
+		}
+		f.draws = unsafe.Slice((*vk.DrawIndexedIndirectCommand)(unsafe.Pointer(&next.mapped[size])), commands)[:0]
+	}
+	f.batch = scene_visibility.CellBatch{GroupsX: b.GroupsX, GroupsY: 1, Words: unsafe.Slice((*uint32)(unsafe.Pointer(&f.block.mapped[0])), min(size, mappedSize)/4)}
 	copy(f.batch.Words, b.Words)
 	clear(f.batch.Words[b.CommandOffset(0) : b.RejectionOffset(0)+1])
 	if ch.sets[slot].IsValid() {
@@ -289,6 +305,7 @@ func (f *staticInstanceFrame) update(key staticInstanceKey, tail []uint32) bool 
 // the same instance records directly into the fenced vertex stream.
 func (f *staticInstanceFrame) compactCPU(src *StaticInstances, visible, other scene_visibility.Result, start uint32, stride int) {
 	b := f.batch
+	f.draws, f.clipped = f.draws[:0], 0
 	dst := b.Words[b.InstanceOffset(0):]
 	n := uint32(0)
 	end := start + b.PlacementCount()
@@ -309,6 +326,9 @@ func (f *staticInstanceFrame) compactCPU(src *StaticInstances, visible, other sc
 				continue
 			}
 			id := src.index.PlacementIDs()[j]
+			if f.key.ranged {
+				f.appendRanges(src, src.models[id], n)
+			}
 			copy(dst, unsafe.Slice((*uint32)(unsafe.Pointer(&src.models[id])), 16))
 			copy(dst[16:], b.SharedTail())
 			dst = dst[stride:]
@@ -317,9 +337,40 @@ func (f *staticInstanceFrame) compactCPU(src *StaticInstances, visible, other sc
 		start = max(start, span.First+span.Count)
 	}
 	b.Words[b.CommandOffset(0)+1] = n
+	if len(f.draws) > 0 {
+		copy(f.draws, f.chunk.scratch[:len(f.draws)])
+	}
 }
 
-func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceViewState, view RenderViewFrame, lights LightsForRender) bool {
+// Leave two pixels around every plane for temporal jitter. Distance to
+// the farthest possible vertex bounds the size of a perspective pixel.
+func (f *staticInstanceFrame) appendRanges(src *StaticInstances, model matrix.Mat4, instance uint32) {
+	d := f.key.detail
+	box := src.mesh.Bounds().Transform(model)
+	far := box.Center.Subtract(d.Eye).Length() + box.Extent.Length()
+	guard := 2 * max(1, far) / d.PixelScale
+	first := len(f.draws)
+	limit := first + cap(f.draws)/int(f.batch.PlacementCount())
+	commands := src.ranges.appendVisible(f.chunk.scratch[:first:limit], model, f.key.frustum, instance, guard)
+	f.draws = f.draws[:len(commands)]
+	f.clipped += int(f.key.indexCount) / 3
+	for _, cmd := range commands[first:] {
+		f.clipped -= int(cmd.IndexCount) / 3
+	}
+}
+
+// Reserve a bounded, disjoint command budget for each placement. If the
+// device cannot support it, retain the regular whole-mesh draw.
+func (s *StaticInstances) rangeCapacity(device *GPUPhysicalDevice) int {
+	if s.ranges == nil || !device.Features.MultiDrawIndirect || !device.Features.DrawIndirectFirstInstance {
+		return 0
+	}
+	n := len(s.models)
+	limit := min(device.Properties.Limits.MaxDrawIndirectCount, 8192)
+	return min(s.ranges.maxCommands(), int(limit)/n) * n
+}
+
+func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceViewState, view RenderViewFrame, lights LightsForRender, split bool) bool {
 	stride := int(state.instanceBuffer.size / 4)
 	slot := g.Painter.currentFrame
 	base := state.rawData.byteMapping[slot]
@@ -327,8 +378,13 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		return false
 	}
 	src := group.static
+	// Reloads and view overrides can switch the vertex input layout.
+	if v := state.static; v != nil && (v.split != split || v.stride != stride) {
+		v.destroy(&g.LogicalDevice)
+		state.static = nil
+	}
 	if state.static == nil {
-		v := &staticInstanceView{}
+		v := &staticInstanceView{split: split, stride: stride}
 		if err := v.init(g, src, stride); err != nil {
 			v.destroy(&g.LogicalDevice)
 			slog.Error("Failed to create static instance stream", "error", err)
@@ -336,9 +392,12 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		}
 		state.static = v
 	}
+	if split {
+		stride = 16
+	}
 	p := view.geometryProjection()
 	key := staticInstanceKey{casterFrusta: p.casterFrusta, indexCount: group.Mesh.MeshId.indexCount}
-	if src.minPixels != 0 || src.maxPixels != 0 {
+	if src.minPixels != 0 || src.maxPixels != 0 || src.ranges != nil {
 		key.detail = scene_visibility.DetailBand{Eye: p.eye, PixelScale: p.pixelScale, MinPixels: src.minPixels, MaxPixels: src.maxPixels}
 	}
 	reference := view.Key() != nil && view.Key().GeometryView() == GeometryOriginal
@@ -358,18 +417,23 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 	} else if g.static.hiz && !reference && rp.construction.depthPyramid {
 		history = g.depthHistory(view)
 	}
+	commands := 0
+	if stats != nil && !reference && !g.static.hiz && p.pixelScale > 0 && len(state.static.chunks) == 1 {
+		commands = src.rangeCapacity(&g.PhysicalDevice)
+	}
+	key.ranged = commands > 0
 	tail := unsafe.Slice((*uint32)(base), group.instanceSize/4)[16:]
 	var first uint32
 	var result, other scene_visibility.Result
 	for i := range state.static.chunks {
-		if err := state.static.chunks[i].ensureFrame(g, slot, reference); err != nil {
+		if err := state.static.chunks[i].ensureFrame(g, slot, reference, commands); err != nil {
 			slog.Error("Failed to allocate static instance stream", "error", err)
 			return false
 		}
 		f := &state.static.chunks[i].frames[slot]
 		b := &f.batch
 		n := b.PlacementCount()
-		key.direct = reference || f.set == nil
+		key.direct = reference || f.set == nil || key.ranged
 		if !key.direct && g.static.hiz {
 			key.depth = staticHistory(history)
 		} else {
@@ -377,15 +441,30 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		}
 		if stats != nil {
 			stats.Placements += int(n)
-			stats.Visible += int(b.Words[b.CommandOffset(0)+1])
+			visible := int(b.Words[b.CommandOffset(0)+1])
+			stats.Visible += visible
+			stats.InstanceBytes += visible * stride * 4
 			stats.Occluded += int(b.Words[b.RejectionOffset(0)])
-			if !key.direct {
+			if key.ranged {
+				if len(f.draws) > 0 {
+					stats.IndirectDraws++
+				}
+				stats.Subranges += len(f.draws)
+				stats.ClippedTriangles += f.clipped
+			} else if !key.direct {
 				stats.IndirectDraws++
 			} else {
 				stats.DirectDraws++
 			}
 		}
-		if f.update(key, tail) {
+		compactTail := tail
+		if split {
+			// The separate material binding can change without invalidating
+			// the compacted model stream or scheduling another dispatch.
+			b.WriteStaticTail(tail)
+			compactTail = nil
+		}
+		if f.update(key, compactTail) {
 			if !key.direct {
 				if g.static.hiz {
 					f.bindDepth(g, history)

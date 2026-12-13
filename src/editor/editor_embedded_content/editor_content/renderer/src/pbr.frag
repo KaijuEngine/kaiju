@@ -59,8 +59,13 @@ void main() {
 	float metallic = clamp(mrSample.b * max(fragMetallic, 0.0), 0.0, 1.0);
 	float roughness = clamp(mrSample.g * max(fragRoughness, PBR_MIN_ROUGHNESS), PBR_MIN_ROUGHNESS, 1.0);
 	float occlusion = clamp(mrSample.r, 0.0, 1.0);
-	vec3 emission = pbrSrgbToLinear(textureGrad(textures[3], fragTexCoords, duvdx, duvdy).rgb)
-		* max(fragEmissive, 0.0);
+	// The emissive scale is constant across an instance. Non-emissive
+	// materials need neither the texture lookup nor the sRGB conversion.
+	vec3 emission = vec3(0.0);
+	if (fragEmissive > 0.0) {
+		emission = pbrSrgbToLinear(textureGrad(textures[3], fragTexCoords, duvdx, duvdy).rgb)
+			* fragEmissive;
+	}
 
 	vec3 geometricNormal = pbrSafeNormalize(fragNormal, vec3(0.0, 1.0, 0.0));
 	vec3 N = pbrNormal(geometricNormal, dpdx, dpdy, duvdx, duvdy);
