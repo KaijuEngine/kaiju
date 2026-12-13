@@ -99,6 +99,7 @@ type stageRenderViewport struct {
 	target         *rendering.RenderTarget
 	renderView     *rendering.RenderView
 	geometryMode   rendering.GeometryViewMode
+	viewMode       rendering.RenderViewMode
 	geometryFrozen bool
 	texture        *rendering.Texture
 	bounds         stageViewportBounds
@@ -363,6 +364,7 @@ func (v *StageView) disableStageRenderView(viewport *stageRenderViewport) {
 		}
 	}
 	viewport.geometryMode = viewport.renderView.GeometryView()
+	viewport.viewMode = viewport.renderView.ViewMode()
 	viewport.geometryFrozen = viewport.renderView.GeometryFrozen()
 	if err := v.host.RenderViews.Destroy(name); err != nil {
 		slog.Error("failed to destroy hidden stage render view", "view", name, "error", err)
@@ -459,6 +461,7 @@ func (v *StageView) ensureStageRenderTarget(viewport *stageRenderViewport) {
 				Target:    viewport.target,
 				Camera:    viewport.camera.Camera(),
 				LayerMask: rendering.RenderLayerWorld | rendering.RenderLayerEditor,
+				ViewMode:  viewport.viewMode,
 				Clear:     true,
 				Sort:      -100,
 			})

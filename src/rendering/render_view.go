@@ -96,8 +96,12 @@ func (v RenderViewFrame) Clear() bool              { return v.Options.Clear }
 func (v RenderViewFrame) Sort() int                { return v.Options.Sort }
 func (v RenderViewFrame) ViewMode() RenderViewMode { return v.Options.ViewMode }
 func (v RenderViewFrame) IsDestroyed() bool        { return v.Destroyed || v.View == nil }
-func (v RenderViewFrame) IsEnabled() bool          { return v.Enabled && !v.IsDestroyed() }
-func (v RenderViewFrame) Key() *RenderView         { return v.View }
+func (v RenderViewFrame) IsEnabled() bool {
+	// An offscreen target may have been retired by ProcessPending between
+	// frame capture and submission. Never rebuild resources for that frame.
+	return v.Enabled && !v.IsDestroyed() && (v.Target() == nil || !v.Target().Destroyed())
+}
+func (v RenderViewFrame) Key() *RenderView { return v.View }
 
 func (v *RenderView) Name() string {
 	v.mutex.RLock()
@@ -133,6 +137,12 @@ func (v *RenderView) LayerMask() RenderLayerMask {
 	v.mutex.RLock()
 	defer v.mutex.RUnlock()
 	return normalizeRenderLayerMask(v.options.LayerMask)
+}
+
+func (v *RenderView) SetLayerMask(mask RenderLayerMask) {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	v.options.LayerMask = normalizeRenderLayerMask(mask)
 }
 
 func (v *RenderView) Clear() bool {

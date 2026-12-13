@@ -6,6 +6,39 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+func TestCSSFlexAutoMargins(t *testing.T) {
+	row := testLayoutUI(200, 100).ToPanel()
+	row.SetCSSDisplay(CSSDisplayBlock)
+	row.SetFlex()
+	row.SetFlexJustify(FlexJustifyCenter)
+	first := testLayoutUI(40, 20).ToPanel()
+	last := testLayoutUI(40, 20).ToPanel()
+	for _, child := range []*Panel{first, last} {
+		child.SetCSSDisplay(CSSDisplayBlock)
+		row.AddChild(child.Base())
+		child.SetCSSWidth(40)
+		child.SetCSSHeight(20)
+	}
+	check := func(x, y float32) {
+		t.Helper()
+		row.panelPostLayoutUpdate()
+		if got := last.layout.CalcOffset(); !matrix.Vec2Approx(got, matrix.Vec2{x, y}) {
+			t.Fatalf("last item at %v, want (%g, %g)", got, x, y)
+		}
+	}
+	last.SetCSSMarginAuto(0, true)
+	last.SetCSSMarginAuto(1, true)
+	last.SetCSSMarginAuto(3, true)
+	check(160, 40)
+	last.SetCSSMarginAuto(2, true)
+	check(100, 40)
+	row.SetFlexDirection(FlexDirectionColumnReverse)
+	check(80, 30)
+	row.SetFlexDirection(FlexDirectionRow)
+	row.layout.ScaleWidth(80)
+	check(40, 40)
+}
+
 func TestCSSFlexAutoCrossSize(t *testing.T) {
 	root := buildPanel(ElementTypePanel, ContentFitNone, 400, 600)
 	row := buildPanel(ElementTypePanel, ContentFitBoth, 1, 1)

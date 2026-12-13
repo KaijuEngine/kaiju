@@ -167,7 +167,7 @@ func (w *ContentWorkspace) refreshFilters() {
 	w.el("allTypes").Children[2].InnerLabel().SetText(fmt.Sprint(total))
 	for _, e := range w.Doc.GetElementsByGroup("type") {
 		name := e.Attribute("data-type")
-		e.Children[0].InnerLabel().SetText(typeIcon(name))
+		e.Children[0].InnerLabel().SetText(TypeIcon(name))
 		e.Children[2].InnerLabel().SetText(fmt.Sprint(types[name]))
 		e.UI.SetVisibility(types[name] > 0)
 		if types[name] == 0 {

@@ -82,7 +82,7 @@ func populateStageHierarchyMock(doc *document.Document) error {
 	if !ok {
 		return fmt.Errorf("missing #hierarchyArea")
 	}
-	doc.SetElementClasses(hierarchyArea, "edPanelBg", "sideBarTall")
+	doc.SetElementClasses(hierarchyArea, "sideBarTall")
 	hideStageHierarchyElement(doc, "hierarchyDragPreview")
 
 	entityList, ok := doc.GetElementById("entityList")
@@ -151,6 +151,16 @@ func addMockHierarchyRow(doc *document.Document, template, parent *document.Elem
 	stageHierarchyActionLabel(row, 0).SetText(stageHierarchyEyeIcon(entity.hidden))
 	stageHierarchyActionLabel(row, 1).SetText(stageHierarchyLockIcon(entity.locked))
 	stageHierarchyActionLabel(row, 2).SetText(stageHierarchyToggleIcon(len(entity.children) > 0))
+	header := stageHierarchyEntryHeader(row)
+	if entity.hidden {
+		doc.SetElementClassesWithoutApply(header.Children[0], "icon", "entryActionIcon", "eye", "set")
+	}
+	if entity.locked {
+		doc.SetElementClassesWithoutApply(header.Children[1], "icon", "entryActionIcon", "lock", "set")
+	}
+	if len(entity.children) > 0 {
+		header.Children[4].InnerLabel().SetText("\ue2c8")
+	}
 	stageHierarchyNameLabel(row).SetText(entity.name)
 	stage_workspace.SetHierarchyRowDepth(doc, row, depth)
 	for i := range entity.children {
@@ -209,6 +219,11 @@ func stageHierarchyToggleIcon(hasChildren bool) string {
 func stageHierarchyNoopFuncs() map[string]func(*document.Element) {
 	noop := func(*document.Element) {}
 	names := []string{
+		"setTool", "toggleGrid", "toggleSplit", "maximizeViewport", "openContent",
+		"toggleViewMenu", "toggleCompare", "viewAction", "previewView", "leaveView",
+		"togglePropertyGroup", "pinDetails", "foldHierarchy", "addEntity", "toggleShelf",
+		"toggleFilters", "closeFilters", "setShelfView", "toggleMeshEntry",
+		"openLogWindow", "closePopup", "rightClickLogEntry",
 		"toggleDimension", "hierarchyDrop", "hierarchySearch", "selectEntity",
 		"entityContextMenu", "entityDragStart", "entityDrop", "entityDragEnter",
 		"entityDragExit", "entityToggleVisibility", "entityToggleLock",
@@ -251,7 +266,7 @@ func assertStageHierarchyScreenshot(img image.Image) error {
 			if r >= 28 && r <= 52 && g >= 28 && g <= 52 && b >= 28 && b <= 58 {
 				headerPixels++
 			}
-			if r > 95 && g < 80 && b < 80 {
+			if r >= 76 && r <= 80 && g >= 48 && g <= 52 && b >= 42 && b <= 46 {
 				accentPixels++
 			}
 			if r > 175 && g > 175 && b > 175 {

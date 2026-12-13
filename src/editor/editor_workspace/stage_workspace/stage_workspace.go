@@ -7,6 +7,7 @@
 package stage_workspace
 
 import (
+	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_controls"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_workspace"
@@ -16,7 +17,6 @@ import (
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/platform/windowing"
 )
@@ -42,24 +42,24 @@ func init() {
 
 type StageWorkspace struct {
 	common_workspace.CommonWorkspace
-	ed            editor_workspace.WorkspaceEditorInterface
-	stageView     *editor_stage_view.StageView
-	pageData      WorkspaceUIData
-	hierarchyDoc  *document.Document
-	detailsDoc    *document.Document
-	contentDoc    *document.Document
-	contentUI     WorkspaceContentUI
-	hierarchyUI   WorkspaceHierarchyUI
-	detailsUI     WorkspaceDetailsUI
-	stageViewport stageWorkspaceStageViewport
-	cameraPreview stageWorkspaceCameraPreview
-	isOpen        bool
-	ftde          struct {
-		arrow *document.Element
-		y     float32
-	}
-	openStageSubID          events.Id
-	resizeSubID, scaleSubID events.Id
+	ed             editor_workspace.WorkspaceEditorInterface
+	stageView      *editor_stage_view.StageView
+	pageData       WorkspaceUIData
+	hierarchyDoc   *document.Document
+	detailsDoc     *document.Document
+	contentDoc     *document.Document
+	contentUI      WorkspaceContentUI
+	hierarchyUI    WorkspaceHierarchyUI
+	detailsUI      WorkspaceDetailsUI
+	stageViewport  stageWorkspaceStageViewport
+	viewMenu       stageViewMenu
+	cameraPreview  stageWorkspaceCameraPreview
+	isOpen         bool
+	toolbar        *document.Element
+	hideTree       bool
+	hideDetails    bool
+	maximized      bool
+	openStageSubID events.Id
 }
 
 func (w *StageWorkspace) ID() string          { return ID }
@@ -74,7 +74,24 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 	w.stageView.Initialize(host, ed)
 	w.pageData.SetupUIData(w.ed.Cache(), ed.StageView().Camera().ModeString())
 	funcs := map[string]func(*document.Element){
-		"toggleDimension": w.toggleDimension,
+		"toggleViewMenu":   func(*document.Element) { w.toggleViewMenu() },
+		"toggleCompare":    func(*document.Element) { w.toggleCompare() },
+		"viewAction":       w.viewAction,
+		"previewView":      w.previewView,
+		"leaveView":        w.leaveView,
+		"toggleDimension":  w.toggleDimension,
+		"openContent":      func(*document.Element) { w.removeFtde(); w.ed.SelectWorkspace("content") },
+		"toggleSplit":      func(*document.Element) { w.ToggleViewportSplitFocus() },
+		"toggleGrid":       func(*document.Element) { w.setGridVisible(!w.stageView.IsGridVisible()) },
+		"maximizeViewport": func(*document.Element) { w.maximized = !w.maximized; w.layoutPanels() },
+		"setTool": func(el *document.Element) {
+			for i, tool := range w.Doc.GetElementsByGroup("tools") {
+				if tool == el {
+					w.stageView.EnableTransformTool(editor_stage_view.ToolState(i))
+					break
+				}
+			}
+		},
 	}
 	if err := w.CommonWorkspace.InitializeWithUI(host,
 		"editor/ui/workspace/stage_workspace.go.html", w.pageData, funcs); err != nil {
@@ -85,18 +102,11 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 		w.CommonShutdown()
 		return err
 	}
+	w.toolbar, _ = w.Doc.GetElementById("stageToolbar")
+	w.initViewMenu()
 	w.stageViewport.init(w)
 	w.cameraPreview.init(&w.UiMan, w.stageView, w)
-	relayout := func() {
-		if w.isOpen {
-			w.applyViewportLayout()
-		}
-	}
-	w.resizeSubID = w.Host.Window.OnResize.Add(relayout)
-	w.scaleSubID = w.Host.Window.OnDisplayScaleChanged.Add(relayout)
-	w.applyViewportLayout()
 	w.hideManualRenderTargetUI()
-	w.ftde.arrow, _ = w.Doc.GetElementById("ftdeArrow")
 	w.contentUI.setup(w, w.ed.Events())
 	w.hierarchyUI.setup(w)
 	w.detailsUI.setup(w)
@@ -188,13 +198,10 @@ func (w *StageWorkspace) panelDocuments() []*document.Document {
 
 func (w *StageWorkspace) Shutdown() {
 	defer tracing.NewRegion("StageWorkspace.Shutdown").End()
+	w.closeDiagnostics()
 	w.contentUI.contentLoader.Stop()
 	if w.ed != nil {
 		w.ed.Events().OnRequestOpenStage.Remove(w.openStageSubID)
-	}
-	if w.Host != nil && w.Host.Window != nil {
-		w.Host.Window.OnResize.Remove(w.resizeSubID)
-		w.Host.Window.OnDisplayScaleChanged.Remove(w.scaleSubID)
 	}
 	w.destroyPanelDocuments()
 	w.CommonShutdown()
@@ -225,8 +232,9 @@ func (w *StageWorkspace) Open() {
 	w.hierarchyUI.open()
 	w.detailsUI.open()
 	w.stageViewport.bind(w.stageView)
-	w.applyViewportLayout()
+	w.layoutPanels()
 	w.stageView.Open()
+	w.updateToolbar()
 	if !w.ed.Settings().ShowFirstTimePopups {
 		w.removeFtde()
 	}
@@ -236,6 +244,7 @@ func (w *StageWorkspace) Open() {
 
 func (w *StageWorkspace) Close() {
 	defer tracing.NewRegion("StageWorkspace.Close").End()
+	w.closeDiagnostics()
 	w.isOpen = false
 	w.contentUI.tooltip.Hide()
 	w.stageView.Close()
@@ -252,13 +261,25 @@ func (w *StageWorkspace) FocusRename() bool {
 	if len(w.stageView.Manager().Selection()) == 0 {
 		return false
 	}
+	if w.detailsUI.pinned != nil {
+		w.detailsUI.unpin()
+	}
 	w.detailsUI.focusRename()
 	return true
 }
 
 func (w *StageWorkspace) Update(deltaTime float64) {
 	defer tracing.NewRegion("StageWorkspace.update").End()
-	w.updateFtde(deltaTime)
+	if !w.isOpen {
+		return
+	}
+	w.updateToolbar()
+	// Styles (including responsive media queries) settle in the UI update,
+	// after the window's resize notification.
+	if area := w.viewportArea(); area != w.stageViewport.area {
+		w.stageViewport.applyLayout(w, area)
+		w.cameraPreview.updatePlacement(w)
+	}
 	if w.UiMan.IsUpdateDisabled() {
 		return
 	}
@@ -269,7 +290,9 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 		return
 	}
 	w.stageView.SyncStageViewport()
-	w.stageViewport.updateGeometry(w, deltaTime)
+	if w.updateDiagnostics(deltaTime) {
+		return
+	}
 	resumeCameraPan := w.IsFocusedOnInput() && w.stageView.IsCameraPanInputStarting()
 	if resumeCameraPan {
 		w.UiMan.Group.ClearFocus()
@@ -287,6 +310,7 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 
 func (w *StageWorkspace) ToggleViewportSplitFocus() bool {
 	defer tracing.NewRegion("StageWorkspace.ToggleViewportSplitFocus").End()
+	w.closeViewMenu()
 	if w.stageView == nil {
 		return false
 	}
@@ -302,16 +326,9 @@ func (w *StageWorkspace) ToggleContentPanel() bool {
 	if w.contentUI.contentArea == nil || w.contentUI.contentArea.UI == nil {
 		return false
 	}
-	if w.contentUI.contentArea.UI.Entity().IsActive() {
-		w.contentUI.contentArea.UI.Hide()
-		w.hierarchyUI.extendHeight()
-		w.detailsUI.extendHeight()
-	} else {
-		w.contentUI.contentArea.UI.Show()
-		w.hierarchyUI.standardHeight()
-		w.detailsUI.standardHeight()
-	}
-	w.applyViewportLayout()
+	w.maximized = false
+	w.contentUI.collapsed = !w.contentUI.collapsed
+	w.layoutPanels()
 	return true
 }
 
@@ -320,12 +337,9 @@ func (w *StageWorkspace) ToggleHierarchyPanel() bool {
 	if w.hierarchyUI.hierarchyArea == nil || w.hierarchyUI.hierarchyArea.UI == nil {
 		return false
 	}
-	if w.hierarchyUI.hierarchyArea.UI.Entity().IsActive() {
-		w.hierarchyUI.hierarchyArea.UI.Hide()
-	} else {
-		w.hierarchyUI.hierarchyArea.UI.Show()
-	}
-	w.applyViewportLayout()
+	w.maximized = false
+	w.hideTree = !w.hideTree
+	w.layoutPanels()
 	return true
 }
 
@@ -334,18 +348,17 @@ func (w *StageWorkspace) ToggleDetailsPanel() bool {
 	if w.detailsUI.detailsArea == nil || w.detailsUI.detailsArea.UI == nil {
 		return false
 	}
-	if w.detailsUI.detailsArea.UI.Entity().IsActive() {
-		w.detailsUI.detailsArea.UI.Hide()
-	} else {
-		w.detailsUI.detailsArea.UI.Show()
-	}
-	w.applyViewportLayout()
+	w.maximized = false
+	w.hideDetails = !w.hideDetails
+	w.layoutPanels()
 	return true
 }
 
 func (w *StageWorkspace) applyViewportLayout() {
 	defer tracing.NewRegion("StageWorkspace.applyViewportLayout").End()
-	w.stageViewport.applyLayout(w)
+	w.Doc.Clean()
+	w.contentDoc.Clean()
+	w.stageViewport.applyLayout(w, w.viewportArea())
 	w.cameraPreview.updatePlacement(w)
 }
 
@@ -360,7 +373,7 @@ func elementIsActive(elm *document.Element) bool {
 
 func (w *StageWorkspace) toggleDimension(e *document.Element) {
 	defer tracing.NewRegion("StageWorkspace.toggleDimension").End()
-	lbl := e.InnerLabel()
+	lbl := e.UI.ToButton().Label()
 	switch lbl.Text() {
 	case "3D":
 		lbl.SetText("2D")
@@ -371,19 +384,77 @@ func (w *StageWorkspace) toggleDimension(e *document.Element) {
 	}
 }
 
-func (w *StageWorkspace) updateFtde(deltaTime float64) {
-	defer tracing.NewRegion("StageWorkspace.updateFtde").End()
-	if w.ftde.arrow == nil {
-		return
+func (w *StageWorkspace) setGridVisible(visible bool) {
+	if actions := w.ed.Actions(); actions != nil {
+		actions.Run(editor_action.Request{ID: "stage.setGridVisible", Source: editor_action.SourceMenu, Params: map[string]bool{"visible": visible}})
+	} else {
+		w.stageView.SetGridVisible(visible)
 	}
-	w.ftde.y += float32(deltaTime) * 5
-	w.ftde.arrow.UI.Layout().SetOffsetY((1 + matrix.Cos(w.ftde.y)) * 10)
+}
+
+func (w *StageWorkspace) layoutPanels() {
+	w.closeViewMenu()
+	tree, details := !w.hideTree && !w.maximized, !w.hideDetails && !w.maximized
+	w.hierarchyUI.hierarchyArea.UI.SetVisibility(tree)
+	w.detailsUI.detailsArea.UI.SetVisibility(details)
+	w.contentUI.contentArea.UI.SetVisibility(!w.maximized)
+	w.contentUI.layout(!details)
+	if w.contentUI.collapsed {
+		w.hierarchyUI.extendHeight()
+	} else {
+		w.hierarchyUI.standardHeight()
+	}
+	var classes []string
+	if !tree {
+		classes = append(classes, "noTree")
+	}
+	if !details {
+		classes = append(classes, "noDetails")
+	}
+	w.Doc.SetElementClasses(w.toolbar, classes...)
+	w.applyViewportLayout()
+}
+
+func (w *StageWorkspace) updateToolbar() {
+	changed := false
+	setActive := func(el *document.Element, on bool) {
+		if el.HasClass("active") == on {
+			return
+		}
+		classes := []string{"icon"}
+		if on {
+			classes = append(classes, "active")
+		}
+		w.Doc.SetElementClassesWithoutApply(el, classes...)
+		changed = true
+	}
+	active := w.stageView.TransformToolState()
+	for i, el := range w.Doc.GetElementsByGroup("tools") {
+		setActive(el, int(active) == i)
+	}
+	grid, _ := w.Doc.GetElementById("stageGrid")
+	split, _ := w.Doc.GetElementById("stageSplit")
+	expand, _ := w.Doc.GetElementById("stageExpand")
+	setActive(grid, w.stageView.IsGridVisible())
+	setActive(split, w.stageViewport.layoutMode == stageViewportLayoutQuad)
+	setActive(expand, w.maximized)
+	w.updateViewToolbar(setActive)
+	if changed {
+		w.Doc.ApplyStyles()
+	}
+	name, _ := w.Doc.GetElementById("stageName")
+	title := w.stageView.Manager().StageName()
+	if title == "" {
+		title = "Untitled"
+	}
+	if name.InnerLabel().Text() != title {
+		name.InnerLabel().SetText(title)
+	}
 }
 
 func (w *StageWorkspace) removeFtde() {
 	defer tracing.NewRegion("StageWorkspace.hideFtde").End()
 	if ftde, ok := w.Doc.GetElementById("ftdePrompt"); ok {
 		w.Doc.RemoveElement(ftde)
-		w.ftde.arrow = nil
 	}
 }

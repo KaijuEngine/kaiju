@@ -11,152 +11,74 @@ package integration_testing
 import (
 	"fmt"
 	"image"
-	"log/slog"
 	"os"
 
-	"kaijuengine.com/editor/editor_controls"
+	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
+	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/engine"
-	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup"
-	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/matrix"
-	"kaijuengine.com/rendering"
 )
 
 const stageWorkspaceRenderTargetsScreenshotOutput = "integration_test_stage_workspace_render_targets.png"
-
-type stageWorkspaceRenderTargetSpec struct {
-	id     string
-	name   string
-	mode   editor_controls.EditorCameraMode
-	ui     *ui.UI
-	target *rendering.RenderTarget
-}
-
-var stageWorkspaceRenderTargetsTestUIMan *ui.Manager
 
 func init() {
 	tests["stage-workspace-render-targets"] = IntegrationTestStageWorkspaceRenderTargets
 }
 
+// The stage owns four native image widgets. Verify their real render targets
+// and sample the expected pane centers independently of the widget positions.
 func IntegrationTestStageWorkspaceRenderTargets(host *engine.Host) {
-	host.PrimaryCamera().SetPositionAndLookAt(matrix.NewVec3(0, 0, 5), matrix.Vec3Zero())
-	uiMan := ui.Manager{}
-	uiMan.Init(host)
-	stageWorkspaceRenderTargetsTestUIMan = &uiMan
-	doc, err := markup.DocumentFromHTMLAsset(&uiMan,
-		"editor/ui/workspace/stage_workspace.go.html", stageViewportUIData(), stageHierarchyNoopFuncs())
+	ed, err := newWorkspaceTestEditor(host)
 	if err != nil {
-		stageWorkspaceRenderTargetsIntegrationFail("load stage workspace UI", err)
+		panic(err)
 	}
-	hideStageWorkspaceRenderTargetChrome(doc)
-	applyStageWorkspaceRenderTargetsQuadLayout(doc)
-	specs := []stageWorkspaceRenderTargetSpec{
-		{id: "stageViewport", name: "stage-workspace-perspective", mode: editor_controls.EditorCameraMode3d},
-		{id: "stageViewportTop", name: "stage-workspace-top", mode: editor_controls.EditorCameraModeTop},
-		{id: "stageViewportSide", name: "stage-workspace-side", mode: editor_controls.EditorCameraModeSide},
-		{id: "stageViewportFront", name: "stage-workspace-front", mode: editor_controls.EditorCameraModeFront},
+	w := new(stage_workspace.StageWorkspace)
+	if err := w.Initialize(ed); err != nil {
+		ed.cleanup()
+		panic(err)
 	}
-	for i := range specs {
-		viewport, ok := doc.GetElementById(specs[i].id)
-		if !ok {
-			stageWorkspaceRenderTargetsIntegrationFail("missing "+specs[i].id, nil)
-		}
-		viewport.UIPanel.AllowClickThrough()
-		specs[i].ui = viewport.UI
-	}
+	w.Open()
+	host.Updater.AddUpdate(w.Update)
 	createStageViewportSelectedSphere(host)
-
-	host.RunAfterFrames(8, func() {
-		for i := range specs {
-			size := specs[i].ui.Layout().PixelSize()
-			specs[i].target = createStageMultiViewportTarget(host, specs[i].name, specs[i].mode, size)
-		}
-	})
-	host.RunAfterFrames(10, func() {
-		for i := range specs {
-			tex, err := specs[i].target.Texture(rendering.RenderTargetOutputColor)
-			if err != nil {
-				stageWorkspaceRenderTargetsIntegrationFail("resolve target texture "+specs[i].name, err)
-			}
-			specs[i].ui.ToImage().SetTexture(tex)
-		}
-	})
+	host.RunAfterFrames(8, func() { w.ToggleViewportSplitFocus() })
 	host.RunAfterFrames(24, func() {
 		img, err := captureScreenshotImage(host)
+		if err == nil {
+			err = writeScreenshotImage(img, stageWorkspaceRenderTargetsScreenshotOutput)
+		}
+		if err == nil {
+			toolbar, _ := w.Doc.GetElementById("stageToolbar")
+			bar := elementBoundsRectangle(host, img.Bounds(), toolbar.UI)
+			err = assertStageWorkspaceRenderTargetsScreenshot(ed.StageView(), img, bar)
+		}
+		ed.cleanup()
 		if err != nil {
-			stageWorkspaceRenderTargetsIntegrationFail("capture screenshot", err)
-		}
-		if err = assertStageWorkspaceRenderTargetsScreenshot(host, img, specs); err != nil {
-			_ = writeScreenshotImage(img, stageWorkspaceRenderTargetsScreenshotOutput)
-			stageWorkspaceRenderTargetsIntegrationFail("workspace render target screenshot check", err)
-		}
-		if err = writeScreenshotImage(img, stageWorkspaceRenderTargetsScreenshotOutput); err != nil {
-			stageWorkspaceRenderTargetsIntegrationFail("write screenshot", err)
+			panic(err)
 		}
 		os.Exit(0)
 	})
 }
 
-func applyStageWorkspaceRenderTargetsQuadLayout(doc *document.Document) {
-	classes := map[string]string{
-		"stageViewport":      "stageViewportQuadPerspective",
-		"stageViewportTop":   "stageViewportQuadTop",
-		"stageViewportSide":  "stageViewportQuadSide",
-		"stageViewportFront": "stageViewportQuadFront",
+func assertStageWorkspaceRenderTargetsScreenshot(view *editor_stage_view.StageView, img *image.RGBA, bar image.Rectangle) error {
+	size := view.ViewportSize()
+	width, height := int(size.X()), int(size.Y())
+	if width < 1 || height < 1 || bar.Dx()-2*width > 2 || 2*width-bar.Dx() > 2 {
+		return fmt.Errorf("invalid quad viewport size %v below toolbar %v", size, bar)
 	}
-	for id, layoutClass := range classes {
-		if elm, ok := doc.GetElementById(id); ok {
-			doc.SetElementClassesWithoutApply(elm, "stageViewport", layoutClass)
+	for i, kind := range editor_stage_view.StageViewportKinds() {
+		renderView := view.ViewportRenderView(kind)
+		if renderView == nil || !renderView.Enabled() || renderView.Target() == nil {
+			return fmt.Errorf("missing active render target for %s", kind.Label())
 		}
-	}
-	doc.ApplyStyles()
-}
-
-func hideStageWorkspaceRenderTargetChrome(doc *document.Document) {
-	for _, id := range []string{
-		"ftdePrompt", "dragPreview", "hierarchyDragPreview",
-		"entityDataSelectorOverlay", "tooltip", "hierarchyArea",
-		"contentArea", "detailsArea", "dimensionToggle",
-	} {
-		hideStageHierarchyElement(doc, id)
-	}
-}
-
-func assertStageWorkspaceRenderTargetsScreenshot(host *engine.Host, img *image.RGBA, specs []stageWorkspaceRenderTargetSpec) error {
-	for _, spec := range specs {
-		rect := elementBoundsRectangle(host, img.Bounds(), spec.ui)
-		if rect.Dx() <= 0 || rect.Dy() <= 0 {
-			return fmt.Errorf("%s viewport has invalid bounds %v", spec.name, rect)
+		tw, th := renderView.Target().Size()
+		if tw < 1 || th < 1 {
+			return fmt.Errorf("%s has invalid target size %dx%d", kind.Label(), tw, th)
 		}
-		center := image.Rect(
-			rect.Min.X+rect.Dx()/4,
-			rect.Min.Y+rect.Dy()/4,
-			rect.Max.X-rect.Dx()/4,
-			rect.Max.Y-rect.Dy()/4,
-		)
+		origin := image.Pt(bar.Min.X+(i%2)*width, bar.Max.Y+(i/2)*height)
+		center := image.Rect(width/4, height/4, 3*width/4, 3*height/4).Add(origin)
 		if pixels := countSaturatedPixels(img, center); pixels < 80 {
-			width, height := 0, 0
-			if spec.target != nil {
-				width, height = spec.target.Size()
-			}
-			size := spec.ui.Layout().PixelSize()
-			return fmt.Errorf("%s viewport did not show rendered target content; saturatedPixels=%d rect=%v uiSize=%v targetSize=%dx%d",
-				spec.name, pixels, center, size, width, height)
+			return fmt.Errorf("%s viewport did not show rendered content, saturated pixels %d at %v, target %dx%d",
+				kind.Label(), pixels, center, tw, th)
 		}
 	}
 	return nil
-}
-
-func stageWorkspaceRenderTargetsIntegrationFail(message string, err error) {
-	if err != nil {
-		slog.Error("stage workspace render target integration test failed",
-			"path", stageWorkspaceRenderTargetsScreenshotOutput,
-			"message", message, "error", err)
-	} else {
-		slog.Error("stage workspace render target integration test failed",
-			"path", stageWorkspaceRenderTargetsScreenshotOutput,
-			"message", message)
-	}
-	os.Exit(1)
 }

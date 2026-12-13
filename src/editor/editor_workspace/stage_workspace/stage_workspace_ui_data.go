@@ -15,6 +15,7 @@ type WorkspaceUIData struct {
 	Filters    map[string]int
 	Tags       map[string]int
 	CameraMode string
+	ViewPages  []viewMenuPage
 }
 
 func (w *WorkspaceUIData) SetupUIData(cdb *content_database.Cache, cm string) []string {
@@ -34,5 +35,6 @@ func (w *WorkspaceUIData) SetupUIData(cdb *content_database.Cache, cm string) []
 		}
 	}
 	w.CameraMode = cm
+	w.ViewPages = stageViewPages()
 	return ids
 }

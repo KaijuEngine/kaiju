@@ -1,84 +1,29 @@
 #hierarchyArea {
-				position: absolute;
-	top: var(--ed-menu-bar-height);
-	width: 18%;
-	color: white;
-	border-right: 2px solid black;
+	width: var(--stage-tree); background-color: #1C1B1A;
+	border-right: 1px solid #413E3C; display: flex; flex-direction: column;
 }
-#entityList {
-	width: 100%;
-	height: calc(100% - 3em);
-	overflow-y: scroll;
-}
-.hierarchyEntry {
-	width: 100%;
-	min-height: 18px;
-	color: white;
-	background-color: #1C1C1C;
-}
-.hierarchyEntry:hover {
-	background-color: #313232;
-}
-.hierarchyEntrySelected {
-	background-color: var(--ed-row-selected);
-}
-.hierarchyEntryDragHover:hover {
-	background-color: var(--ed-row-selected);
-}
-.hierarchyEntry img {
-	position: absolute;
-	width: 16px;
-	height: 16px;
-	left: 0;
-	top: 4px;
-}
+#hierarchyArea .search { width: calc(100% - 26px); margin: 0 13px 10px; }
+#entityList { width: 100%; flex: 1; min-height: 0; padding: 0 10px 8px; overflow-y: auto; }
+.hierarchyEntry, .entryHeader { width: 100%; }
 .entryHeader {
-	position: relative;
-	width: 100%;
-	height: 18px;
-	overflow: hidden;
+	display: flex; align-items: center; position: relative;
+	height: 28px; color: #DAD5D1; border-radius: 6px; overflow: hidden;
 }
-.entryEye { background-color: rgb(200, 200, 200); }
-.entryEye:hover { background-color: rgb(255, 255, 255); }
-.entryEye:active { background-color: rgb(200, 200, 200); }
-.entryActionIcon {
-	width: 16px;
-	height: 16px;
-	top: 0;
-	font-family: 'MaterialIcons-Regular';
-	font-size: 16px;
-	line-height: 16px;
-	white-space: nowrap;
-	text-align: center;
-}
-.entryActionIcon:hover { color: #AAA; }
-.hierarchyToggle {
-	position: absolute;
-	width: 16px;
-	height: 24px;
-	left: 40px;
-	top: 0;
-	font-family: 'MaterialIcons-Regular';
-	font-size: 16px;
-	line-height: 16px;
-	white-space: nowrap;
-	text-align: center;
-}
-.hierarchyToggle:hover {
-	color: #AAA;
-}
+.entryHeader:hover { background-color: #393532; color: white; }
+.hierarchyEntrySelected > .entryHeader, .hierarchyEntryDragHover > .entryHeader { background-color: #4E322C; color: white; }
+.entryHeader .icon { display: flex; align-items: center; justify-content: center; height: 100%; font-size: 16px; color: #BCB6B1; }
+.entryActionIcon { position: absolute; top: 0; width: 21px; cursor: pointer; }
+.entryHeader .entryActionIcon { color: transparent; }
+.entryHeader:hover .entryActionIcon, .entryHeader .entryActionIcon.set { color: #BCB6B1; }
+.hierarchyEntrySelected > .entryHeader .icon { color: #EFB09D; }
+.entryHeader .entryActionIcon:hover, .entryHeader .hierarchyToggle:hover { color: white; }
+.lock { right: 4px; }
+.eye { right: 25px; }
+.hierarchyToggle { position: absolute; left: 2px; top: 0; width: 18px; cursor: pointer; }
+.kind { position: absolute; left: 21px; top: 0; width: 16px; pointer-events: none; }
 .entryName {
-	position: absolute;
-	left: 58px;
-	top: 0;
-	width: calc(100% - 58px);
-	height: 18px;
-	overflow: hidden;
-	word-wrap: unset;
+	position: absolute; left: 44px; top: 0; width: calc(100% - 90px);
+	display: flex; align-items: center; height: 100%; pointer-events: none;
 }
-#hierarchyDragPreview {
-	position: absolute;
-	width: 2em;
-	height: 2em;
-	z-index: 10;
-}
+.entryName span { width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#hierarchyDragPreview { position: absolute; width: 32px; height: 32px; z-index: 10; }

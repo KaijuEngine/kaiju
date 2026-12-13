@@ -1,26 +1,33 @@
 <!DOCTYPE html>
 <html data-kaiju-trim-indent>
-	<head>
-		<link rel="stylesheet" href="kaiju:theme" />
-		<link rel="stylesheet" href="editor/ui/workspace/stage_workspace_panels.css" />
-		<link rel="stylesheet" href="editor/ui/workspace/stage_workspace_hierarchy.css" />
-	</head>
-	<body>
-		<div id="hierarchyArea" class="edPanelBg sideBarStandard" ondrop="hierarchyDrop">
-			<input type="text" class="topSearch" placeholder="Search..." onsubmit="hierarchySearch" onchange="hierarchySearch" />
-			<div id="entityList">
-				<div id="entityTemplate" class="hierarchyEntry" onclick="selectEntity" onrightclick="entityContextMenu" ondragstart="entityDragStart" ondrop="entityDrop" ondragenter="entityDragEnter" ondragleave="entityDragExit">
-					<div class="entryHeader">
-						<span class="entryActionIcon" onclick="entityToggleVisibility">&#xE8F4;</span>
-						<span class="entryActionIcon" onclick="entityToggleLock">&#xE898;</span>
-						<span class="hierarchyToggle" onclick="entityToggleChildren">&#xE5C5;</span>
-						<div class="entryName">
-							<span>Name...</span>
-						</div>
-					</div>
+<head>
+	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/workspace/stage_workspace_panels.css" />
+	<link rel="stylesheet" href="editor/ui/workspace/stage_workspace_hierarchy.css" />
+</head>
+<body>
+	<div id="hierarchyArea" class="sideBarStandard" ondrop="hierarchyDrop">
+		<div class="panelTitle">
+			<span class="icon">&#xE97A;</span><span class="heading">Hierarchy</span>
+			<button class="icon" onclick="foldHierarchy" title="Collapse or expand all">&#xE5D6;</button>
+			<button class="icon" onclick="addEntity" title="New entity">&#xE145;</button>
+		</div>
+		<div class="search">
+			<input type="text" placeholder="Search entities" onsubmit="hierarchySearch" onchange="hierarchySearch" />
+			<span class="icon">&#xE8B6;</span>
+		</div>
+		<div id="entityList">
+			<div id="entityTemplate" class="hierarchyEntry" onclick="selectEntity" onrightclick="entityContextMenu" ondragstart="entityDragStart" ondrop="entityDrop" ondragenter="entityDragEnter" ondragleave="entityDragExit">
+				<div class="entryHeader">
+					<span class="icon entryActionIcon eye" onclick="entityToggleVisibility" title="Toggle visibility">&#xE8F4;</span>
+					<span class="icon entryActionIcon lock" onclick="entityToggleLock" title="Toggle lock">&#xE898;</span>
+					<span class="icon hierarchyToggle" onclick="entityToggleChildren">&#xE5C5;</span>
+					<div class="entryName"><span>Name...</span></div>
+					<span class="icon kind">&#xE9FE;</span>
 				</div>
 			</div>
 		</div>
-		<img id="hierarchyDragPreview" src="editor/textures/icons/menu_bar_logo.png" />
-	</body>
+	</div>
+	<img id="hierarchyDragPreview" src="editor/textures/icons/menu_bar_logo.png" />
+</body>
 </html>

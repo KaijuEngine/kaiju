@@ -159,7 +159,7 @@ func (label *Label) colorRange(section colorRange) {
 	ld := label.LabelData()
 	end := len(ld.runeShaderData)
 	fg, bg := label.resolveFontColors(section.hue, section.bgHue)
-	for i := section.start; i < section.end && end > section.end; i++ {
+	for i := max(0, section.start); i < min(section.end, end); i++ {
 		ld.runeShaderData[i].FgColor = fg
 		ld.runeShaderData[i].BgColor = bg
 	}
@@ -669,7 +669,6 @@ func (label *Label) ColorRange(start, end int, newColor, bgColor matrix.Color) {
 	cRange.hue = newColor
 	cRange.bgHue = bgColor
 	label.colorRange(*cRange)
-	label.updateColors()
 }
 
 // ClearColorRanges drops every persisted color range overlay on this

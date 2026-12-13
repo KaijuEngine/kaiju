@@ -194,6 +194,28 @@ func TestRenderViewFrameSnapshotsEnabledState(t *testing.T) {
 	}
 }
 
+func TestRetiredTargetSkippedAfterFrameCapture(t *testing.T) {
+	targets := NewRenderTargetManager()
+	target, err := targets.Create(RenderTargetOptions{Name: "comparison", Width: 64, Height: 64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	views := NewRenderViewManager()
+	mustCreateRenderView(t, &views, RenderViewOptions{Name: "comparison", Target: target})
+	frames := views.FrameViews()
+	if err := targets.Destroy("comparison"); err != nil {
+		t.Fatal(err)
+	}
+	targets.ProcessPending(nil)
+	for _, selectViews := range []func([]RenderViewFrame) []RenderViewFrame{renderViewsForDraw, renderViewsForGlobalUniforms} {
+		for _, view := range selectViews(frames) {
+			if view.Target() == target {
+				t.Fatal("captured frame still refers to retired target")
+			}
+		}
+	}
+}
+
 func TestRenderViewDestroyMarksViewDestroyedAndRemovesIt(t *testing.T) {
 	manager := NewRenderViewManager()
 	view := mustCreateRenderView(t, &manager, RenderViewOptions{Name: "preview"})

@@ -1422,6 +1422,7 @@ type flexLayoutItem struct {
 	finalMain float32
 	cross     float32
 	margin    matrix.Vec4
+	auto      [4]bool
 }
 
 type flexLayoutLine struct {
@@ -1585,14 +1586,18 @@ func (p *Panel) collectFlexItems(pd *panelData, row bool, containerMain float32)
 			baseMain = max(baseMain, edges)
 		}
 		baseMain = clampFlexItemSize(kui, row, baseMain)
-		items = append(items, &flexLayoutItem{
+		item := &flexLayoutItem{
 			ui:        kui,
 			order:     kLayout.FlexOrder(),
 			baseMain:  baseMain,
 			finalMain: baseMain,
 			cross:     flexCrossSize(size, row),
 			margin:    kLayout.Margin(),
-		})
+		}
+		if pd.cssDisplay != CSSDisplayLegacy && !kui.IsType(ElementTypeLabel) {
+			item.auto = kui.ToPanel().PanelData().cssMarginAuto
+		}
+		items = append(items, item)
 	}
 	sort.SliceStable(items, func(i, j int) bool {
 		return items[i].order < items[j].order
@@ -1887,9 +1892,36 @@ func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 	maxMainUsed := float32(0)
 	maxCrossUsed := float32(0)
 	crossPos := lineStart
+	mainSide, crossSide := 0, 1
+	if !row {
+		mainSide, crossSide = crossSide, mainSide
+	}
 	for lineIdx := range lines {
 		line := &lines[lineIdx]
 		mainFree := containerMain - line.main
+		// Auto margins absorb remaining space after flexing, before
+		// justification. Only change the used margins for this layout pass.
+		if mainFree > 0 && pd.cssDisplay != CSSDisplayLegacy {
+			count := 0
+			for _, item := range line.items {
+				for side := mainSide; side < 4; side += 2 {
+					if item.auto[side] {
+						count++
+					}
+				}
+			}
+			if count > 0 {
+				for _, item := range line.items {
+					for side := mainSide; side < 4; side += 2 {
+						if item.auto[side] {
+							item.margin[side] = mainFree / float32(count)
+						}
+					}
+				}
+				line.main = containerMain
+				mainFree = 0
+			}
+		}
 		mainStart, extraMainGap := flexDistributedStart(mainFree, len(line.items), pd.flexJustify)
 		mainPos := mainStart
 		for itemIdx := range line.items {
@@ -1899,6 +1931,16 @@ func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 				align = pd.flexAlignItems
 			}
 			itemCross := item.cross
+			if item.auto[crossSide] || item.auto[crossSide+2] {
+				align = FlexAlignStart
+				if item.auto[crossSide] {
+					space := max(0, line.cross-itemCross-flexCrossMargin(item.margin, row))
+					if item.auto[crossSide+2] {
+						space *= 0.5
+					}
+					item.margin[crossSide] = space
+				}
+			}
 			stretch := align == FlexAlignStretch
 			if stretch && pd.cssDisplay != CSSDisplayLegacy && !item.ui.IsType(ElementTypeLabel) {
 				child := item.ui.ToPanel()

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -68,6 +69,10 @@ var copyPasteStrToKindMap = map[string]copyPasteKind{
 	"entityName":     entityName,
 }
 
+// Split property labels at word boundaries without breaking acronyms or
+// changing the field names used by bindings and history.
+var propertyWordBoundary = regexp.MustCompile(`([a-z])([A-Z])`)
+
 var fieldMap = map[copyPasteKind]reflect.Kind{
 	entityPosition: reflect.TypeFor[matrix.Vec3]().Kind(),
 	entityRotation: reflect.TypeFor[matrix.Vec3]().Kind(),
@@ -79,6 +84,11 @@ type WorkspaceDetailsUI struct {
 	workspace                  weak.Pointer[StageWorkspace]
 	doc                        *document.Document
 	detailsArea                *document.Element
+	detailsBody                *document.Element
+	detailsEmpty               *document.Element
+	renderingGroup             *document.Element
+	pinButton                  *document.Element
+	pinned                     *editor_stage_manager.StageEntity
 	detailsName                *document.Element
 	detailsPosX                *document.Element
 	detailsPosY                *document.Element
@@ -90,9 +100,7 @@ type WorkspaceDetailsUI struct {
 	detailsScaleY              *document.Element
 	detailsScaleZ              *document.Element
 	detailsMultiSelect         *document.Element
-	detailsMeshBlock           *document.Element
 	detailsMesh                *document.Element
-	detailsMaterialBlock       *document.Element
 	detailsMaterial            *document.Element
 	shaderInstanceData         *document.Element
 	detailsEntityDataTable     *document.Element
@@ -115,6 +123,24 @@ type WorkspaceDetailsUI struct {
 func (dui *WorkspaceDetailsUI) setupFuncs() map[string]func(*document.Element) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.setupFuncs").End()
 	return map[string]func(*document.Element){
+		"togglePropertyGroup": func(title *document.Element) {
+			rows := title.Parent.Value().Parent.Value().Children[1]
+			closed := rows.UI.IsActive()
+			rows.UI.SetVisibility(!closed)
+			arrow := "\ue5cf"
+			if closed {
+				arrow = "\ue5cc"
+			}
+			title.Children[0].InnerLabel().SetText(arrow)
+		},
+		"pinDetails": func(*document.Element) {
+			if dui.pinned != nil {
+				dui.unpin()
+			} else if sel := dui.selection(); len(sel) == 1 {
+				dui.pinned = sel[0]
+				dui.doc.SetElementClasses(dui.pinButton, "icon", "active")
+			}
+		},
 		"submitDetailsName":       dui.submitDetailsName,
 		"setPosX":                 dui.setPosX,
 		"setPosY":                 dui.setPosY,
@@ -165,6 +191,10 @@ func (dui *WorkspaceDetailsUI) setup(w *StageWorkspace) {
 	dui.doc = w.detailsDoc
 	dui.TargetedElementValueReload = make(map[reflect.Value]func())
 	dui.detailsArea, _ = dui.doc.GetElementById("detailsArea")
+	dui.detailsBody, _ = dui.doc.GetElementById("detailsBody")
+	dui.detailsEmpty, _ = dui.doc.GetElementById("detailsEmpty")
+	dui.renderingGroup, _ = dui.doc.GetElementById("renderingGroup")
+	dui.pinButton, _ = dui.doc.GetElementById("pinDetails")
 	dui.detailsName, _ = dui.doc.GetElementById("detailsName")
 	dui.detailsPosX, _ = dui.doc.GetElementById("detailsPosX")
 	dui.detailsPosY, _ = dui.doc.GetElementById("detailsPosY")
@@ -176,9 +206,7 @@ func (dui *WorkspaceDetailsUI) setup(w *StageWorkspace) {
 	dui.detailsScaleY, _ = dui.doc.GetElementById("detailsScaleY")
 	dui.detailsScaleZ, _ = dui.doc.GetElementById("detailsScaleZ")
 	dui.detailsMultiSelect, _ = dui.doc.GetElementById("detailsMultiSelect")
-	dui.detailsMeshBlock, _ = dui.doc.GetElementById("detailsMeshBlock")
 	dui.detailsMesh, _ = dui.doc.GetElementById("detailsMesh")
-	dui.detailsMaterialBlock, _ = dui.doc.GetElementById("detailsMaterialBlock")
 	dui.detailsMaterial, _ = dui.doc.GetElementById("detailsMaterial")
 	dui.shaderInstanceData, _ = dui.doc.GetElementById("shaderInstanceData")
 	dui.detailsEntityDataTable, _ = dui.doc.GetElementById("detailsEntityDataTable")
@@ -194,7 +222,12 @@ func (dui *WorkspaceDetailsUI) setup(w *StageWorkspace) {
 	man.OnEntitySelected.Add(dui.entitySelected)
 	man.OnEntityDeselected.Add(dui.entityDeselected)
 	man.OnEntitySpawn.Add(func(*editor_stage_manager.StageEntity) { dui.reloadTargetedValues() })
-	man.OnEntityDestroy.Add(func(*editor_stage_manager.StageEntity) { dui.reloadTargetedValues() })
+	man.OnEntityDestroy.Add(func(e *editor_stage_manager.StageEntity) {
+		if e == dui.pinned {
+			dui.unpin()
+		}
+		dui.reloadTargetedValues()
+	})
 	w.ed.Project().OnEntityDataUpdated.Add(dui.reloadDataList)
 	dui.reloadDataList(w.ed.Project().EntityData())
 }
@@ -206,29 +239,32 @@ func (dui *WorkspaceDetailsUI) open() {
 	dui.entityDataListTemplate.UI.Hide()
 	dui.boundEntityDataTemplate.UI.Hide()
 	dui.shaderInstanceDataTemplate.UI.Hide()
-	dui.hideIfNothingSelected()
 	dui.reload()
 }
 
-func (dui *WorkspaceDetailsUI) entitySelected(e *editor_stage_manager.StageEntity) {
-	defer tracing.NewRegion("WorkspaceDetailsUI.entitySelected").End()
+func (dui *WorkspaceDetailsUI) selection() []*editor_stage_manager.StageEntity {
+	if dui.pinned != nil {
+		return []*editor_stage_manager.StageEntity{dui.pinned}
+	}
+	return dui.workspace.Value().stageView.Manager().Selection()
+}
+
+func (dui *WorkspaceDetailsUI) unpin() {
+	dui.pinned = nil
+	dui.doc.SetElementClasses(dui.pinButton, "icon")
 	dui.reload()
-	// Scrolling happens on the detailsBody content wrapper (the overflow-y
-	// scroll container), not on detailsArea itself.
-	if len(dui.detailsArea.Children) > 0 {
-		dui.detailsArea.Children[0].UI.ToPanel().SetScrollY(0)
+}
+
+func (dui *WorkspaceDetailsUI) entitySelected(*editor_stage_manager.StageEntity) {
+	if dui.pinned == nil {
+		dui.reload()
+		dui.detailsBody.UIPanel.ResetScroll()
 	}
 }
 
-func (dui *WorkspaceDetailsUI) entityDeselected(e *editor_stage_manager.StageEntity) {
-	defer tracing.NewRegion("WorkspaceDetailsUI.entityDeselected").End()
-	dui.hideIfNothingSelected()
-}
-
-func (dui *WorkspaceDetailsUI) hideIfNothingSelected() {
-	defer tracing.NewRegion("WorkspaceDetailsUI.hideIfNothingSelected").End()
-	if len(dui.workspace.Value().stageView.Manager().Selection()) == 0 {
-		dui.detailsArea.Children[0].UI.Hide()
+func (dui *WorkspaceDetailsUI) entityDeselected(*editor_stage_manager.StageEntity) {
+	if dui.pinned == nil {
+		dui.reload()
 	}
 }
 
@@ -240,7 +276,7 @@ func (dui *WorkspaceDetailsUI) submitDetailsName(e *document.Element) {
 		w:        dui,
 		nextName: newName,
 	}
-	for _, e := range w.stageView.Manager().Selection() {
+	for _, e := range dui.selection() {
 		h.entities = append(h.entities, e)
 		h.prevName = append(h.prevName, e.Name())
 		e.SetName(newName)
@@ -251,7 +287,10 @@ func (dui *WorkspaceDetailsUI) submitDetailsName(e *document.Element) {
 
 func (dui *WorkspaceDetailsUI) applyTransform(kind transformKind, axis int, v float32) {
 	man := dui.workspace.Value().stageView.Manager()
-	sel := man.HierarchyRespectiveSelection()
+	sel := dui.selection()
+	if len(sel) > 1 {
+		sel = man.HierarchyRespectiveSelection()
+	}
 	typ := transformHistoryTypePosition
 	switch kind {
 	case transformPos:
@@ -300,11 +339,13 @@ func (dui *WorkspaceDetailsUI) applyTransform(kind transformKind, axis int, v fl
 	}
 	history := dui.workspace.Value().ed.History()
 	if last, ok := history.Last(); ok {
-		if t, ok := last.(*detailTransformHistory); ok {
+		if t, ok := last.(*detailTransformHistory); ok && t.transformType == typ && slices.Equal(t.entities, sel) {
 			tformHistory.prevValues = t.prevValues
+			history.AddOrReplaceLast(tformHistory)
+			return
 		}
 	}
-	history.AddOrReplaceLast(tformHistory)
+	history.Add(tformHistory)
 }
 
 func (dui *WorkspaceDetailsUI) setPosX(e *document.Element) {
@@ -363,7 +404,7 @@ func (dui *WorkspaceDetailsUI) setScaleZ(e *document.Element) {
 
 func (dui *WorkspaceDetailsUI) showEntityDataSelector(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.showEntityDataSelector").End()
-	if len(dui.workspace.Value().stageView.Manager().Selection()) == 0 {
+	if len(dui.selection()) == 0 {
 		return
 	}
 	dui.entityDataSelectorOverlay.UI.Show()
@@ -410,8 +451,10 @@ func (dui *WorkspaceDetailsUI) addEntityDataBykey(key string) (*entity_data_bind
 		slog.Error("failed to locate the entity binding data", "key", key)
 		return nil, false
 	}
-	sel := w.stageView.Manager().Selection()
-	// TODO:  Multi-select stuff
+	sel := dui.selection()
+	if len(sel) != 1 {
+		return nil, false
+	}
 	target := sel[0]
 	de := w.attachEntityData(target, g)
 	dui.createDataBindingEntry(de, dui.boundEntityDataTemplate)
@@ -429,27 +472,22 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 	defer tracing.NewRegion("WorkspaceDetailsUI.createDataBindingEntry").End()
 	bindIdx := len(tpl.Parent.Value().Children) - 1
 	cpy := dui.doc.DuplicateElementWithoutApplyStyles(tpl)
-	var nameSpan *document.Element
-	var fieldDiv *document.Element
-	for _, c := range cpy.Children {
-		switch {
-		case c.HasClass("dataControls"):
-			for _, control := range c.Children {
-				control.SetAttribute("data-bindidx", strconv.Itoa(bindIdx))
-			}
-		case c.HasClass("entityDataField") && fieldDiv == nil:
-			fieldDiv = c
-		case c.HasClass("entityDataValidation"):
-			c.SetAttribute("data-bindidx", strconv.Itoa(bindIdx))
-			c.UI.Hide()
-		case nameSpan == nil:
-			nameSpan = c
+	header, rows := cpy.Children[0], cpy.Children[1]
+	header.Children[0].Children[1].InnerLabel().SetText(g.Name)
+	if len(header.Children) > 1 {
+		for _, control := range header.Children[1].Children {
+			control.SetAttribute("data-bindidx", strconv.Itoa(bindIdx))
 		}
 	}
-	if nameSpan == nil || fieldDiv == nil {
-		return
+	var fieldDiv *document.Element
+	for _, c := range rows.Children {
+		if c.HasClass("entityDataField") {
+			fieldDiv = c
+			break
+		}
+		c.SetAttribute("data-bindidx", strconv.Itoa(bindIdx))
+		c.UI.Hide()
 	}
-	nameSpan.InnerLabel().SetText(g.Name)
 	fields := []*document.Element{fieldDiv}
 	if len(g.Fields) == 0 {
 		fieldDiv.UI.Hide()
@@ -495,7 +533,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		if len(fields[i].Children) > 9 {
 			entityIdInput = fields[i].Children[9]
 		}
-		nameSpan.InnerLabel().SetText(g.Fields[i].Name)
+		nameSpan.InnerLabel().SetText(propertyWordBoundary.ReplaceAllString(g.Fields[i].Name, "$1 $2"))
 		fg := &g.Gen.FieldGens[i]
 		v := reflect.ValueOf(g.BoundData).Elem().Field(i)
 		var valReload func()
@@ -558,13 +596,11 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 				} else {
 					u.SetTextWithoutEvent(g.FieldString(i))
 				}
-				dui.doc.RemoveElementWithoutApplyStyles(checkInput)
 			}
 		} else if g.Fields[i].IsCheckbox() {
 			checkInput.UI.Show()
 			valReload = func() {
 				checkInput.Children[0].UI.ToCheckbox().SetCheckedWithoutEvent(g.FieldBool(i))
-				dui.doc.RemoveElementWithoutApplyStyles(textInput)
 			}
 		} else if g.Fields[i].IsVec2() {
 			vec2Input.UI.Show()
@@ -600,7 +636,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 				for j := range 4 {
 					color[j] = g.FieldVectorComponent(i, j)
 				}
-				colorInput.Children[0].UI.ToPanel().SetColor(color)
+				setColorField(colorInput.Children[0], color)
 			}
 		}
 		if valReload != nil {
@@ -608,10 +644,8 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 			valReload()
 		}
 	}
-	dui.refreshShapeSpecificFieldVisibility(g, cpy)
-	if len(g.Fields) == 0 {
-		dui.doc.ApplyStyles()
-	}
+	dui.refreshShapeSpecificFieldVisibility(g, rows)
+	dui.doc.ApplySubtreeStyles(cpy)
 	dui.doc.SetupInputTabIndexs()
 }
 
@@ -721,7 +755,7 @@ func (dui *WorkspaceDetailsUI) selectedEntity() *editor_stage_manager.StageEntit
 	if w == nil {
 		return nil
 	}
-	sel := w.stageView.Manager().Selection()
+	sel := dui.selection()
 	if len(sel) == 0 {
 		return nil
 	}
@@ -869,6 +903,11 @@ func (dui *WorkspaceDetailsUI) changeData(e *document.Element) {
 	dui.commonChangeData(e, false)
 }
 
+func setColorField(e *document.Element, color matrix.Color) {
+	e.UIPanel.SetColor(color)
+	e.Parent.Value().Children[1].InnerLabel().SetText(strings.ToUpper(color.Hex()))
+}
+
 func (dui *WorkspaceDetailsUI) showColorPicker(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.showColorPicker").End()
 	w := dui.workspace.Value()
@@ -877,7 +916,7 @@ func (dui *WorkspaceDetailsUI) showColorPicker(e *document.Element) {
 		Color: e.UI.ToPanel().Color(),
 		OnAccept: func(color matrix.Color) {
 			w.ed.FocusInterface()
-			e.UI.ToPanel().SetColor(color)
+			setColorField(e, color)
 			dui.commonChangeData(e, e.Attribute("data-shader") == "true")
 		},
 		OnCancel: w.ed.FocusInterface,
@@ -1251,7 +1290,7 @@ func (dui *WorkspaceDetailsUI) materialIdDragExit(e *document.Element) {
 func (dui *WorkspaceDetailsUI) changeMesh(meshId string) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.changeMesh").End()
 	w := dui.workspace.Value()
-	sel := w.stageView.Manager().Selection()
+	sel := dui.selection()
 	if len(sel) == 0 {
 		return
 	}
@@ -1279,7 +1318,7 @@ func (dui *WorkspaceDetailsUI) changeMesh(meshId string) {
 func (dui *WorkspaceDetailsUI) changeMaterial(materialId string) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.changeMaterial").End()
 	w := dui.workspace.Value()
-	sel := w.stageView.Manager().Selection()
+	sel := dui.selection()
 	if len(sel) == 0 {
 		return
 	}
@@ -1314,7 +1353,7 @@ func (dui *WorkspaceDetailsUI) commonChangeData(e *document.Element, isShaderDat
 		return false
 	}
 	w := dui.workspace.Value()
-	sel := w.stageView.Manager().Selection()
+	sel := dui.selection()
 	if len(sel) == 0 {
 		return false
 	}
@@ -1430,17 +1469,18 @@ func enumOptionName(fieldName, enumName string) string {
 
 func (dui *WorkspaceDetailsUI) reload() {
 	defer tracing.NewRegion("WorkspaceDetailsUI.reload").End()
-	sel := dui.workspace.Value().stageView.Manager().Selection()
+	sel := dui.selection()
+	dui.detailsEmpty.UI.SetVisibility(len(sel) == 0)
+	dui.detailsBody.UI.SetVisibility(len(sel) > 0)
+	dui.pinButton.UI.SetVisibility(len(sel) == 1)
+	dui.renderingGroup.UI.SetVisibility(len(sel) == 1)
 	if len(sel) == 0 {
-		dui.detailsArea.Children[0].UI.Hide()
+		dui.entityDataSelectorOverlay.UI.Hide()
 		return
 	}
-	dui.detailsArea.Children[0].UI.Show()
 	if len(sel) > 1 {
-		// TODO:  Support multiple objects being selected here
+		dui.detailsName.UI.ToInput().SetTextWithoutEvent("")
 		dui.detailsMultiSelect.UI.Show()
-		dui.detailsMeshBlock.UI.Hide()
-		dui.detailsMaterialBlock.UI.Hide()
 		dui.shaderInstanceData.UI.Hide()
 		dui.detailsEntityDataTable.UI.Hide()
 		return
@@ -1451,8 +1491,6 @@ func (dui *WorkspaceDetailsUI) reload() {
 	}
 	e := sel[len(sel)-1]
 	dui.detailsName.UI.ToInput().SetTextWithoutEvent(e.Name())
-	dui.detailsMeshBlock.UI.Show()
-	dui.detailsMaterialBlock.UI.Show()
 	dui.setMeshInputValue(e.StageData.Description.Mesh)
 	dui.setMaterialInputValue(e.StageData.Description.Material)
 	dui.previousPosition = matrix.Vec3Inf(1)
@@ -1469,18 +1507,13 @@ func (dui *WorkspaceDetailsUI) reload() {
 	}
 	clear(dui.TargetedElementValueReload)
 	if e.StageData.ShaderData != nil {
-		g := entity_data_binding.ToDataBinding("Shader Data", e.StageData.ShaderData)
+		g := entity_data_binding.ToDataBinding("Shader data", e.StageData.ShaderData)
 		dui.createDataBindingEntry(&g, dui.shaderInstanceDataTemplate)
 	}
 	// TODO:  Multi-select stuff
 	db := e.DataBindings()
 	for _, a := range db {
 		dui.createDataBindingEntry(a, dui.boundEntityDataTemplate)
-	}
-	// Lazy hiding of children
-	if !dui.detailsArea.UI.Entity().IsActive() {
-		dui.detailsArea.UI.Show()
-		dui.detailsArea.UI.Hide()
 	}
 }
 
@@ -1623,8 +1656,7 @@ func (dui *WorkspaceDetailsUI) entityDataForElement(e *document.Element) (*edito
 	if err != nil {
 		return nil, nil, false
 	}
-	w := dui.workspace.Value()
-	sel := w.stageView.Manager().Selection()
+	sel := dui.selection()
 	if len(sel) == 0 {
 		return nil, nil, false
 	}
@@ -1637,7 +1669,7 @@ func (dui *WorkspaceDetailsUI) entityDataForElement(e *document.Element) (*edito
 
 func (dui *WorkspaceDetailsUI) update() {
 	defer tracing.NewRegion("WorkspaceDetailsUI.update").End()
-	sel := dui.workspace.Value().stageView.Manager().Selection()
+	sel := dui.selection()
 	if len(sel) == 0 {
 		return
 	}
@@ -1695,16 +1727,6 @@ func (dui *WorkspaceDetailsUI) selectAnimationNames(g *entity_data_binding.Entit
 	return out
 }
 
-func (dui *WorkspaceDetailsUI) extendHeight() {
-	defer tracing.NewRegion("WorkspaceDetailsUI.extendHeight").End()
-	dui.doc.SetElementClasses(dui.detailsArea, "edPanelBg", "sideBarTall")
-}
-
-func (dui *WorkspaceDetailsUI) standardHeight() {
-	defer tracing.NewRegion("WorkspaceDetailsUI.standardHeight").End()
-	dui.doc.SetElementClasses(dui.detailsArea, "edPanelBg", "sideBarStandard")
-}
-
 func toInt(str string) int64 {
 	defer tracing.NewRegion("stage_workspace.toInt").End()
 	if str == "" {
@@ -1748,7 +1770,7 @@ func (dui *WorkspaceDetailsUI) copyAttribute(e *document.Element) {
 		slog.Error("WorkspaceDetailsUI.copyAttribute workspace ptr is nil")
 		return
 	}
-	sel := w.stageView.Manager().Selection()
+	sel := dui.selection()
 
 	fieldToCopy := copyPasteStrToKindMap[e.Attribute(copyPasteDataAttr)]
 	switch fieldToCopy {
@@ -1781,7 +1803,7 @@ func (dui *WorkspaceDetailsUI) pasteAttribute(e *document.Element) {
 		slog.Error("WorkspaceDetailsUI:pasteAttribute workspace ptr is nil")
 		return
 	}
-	sel := w.stageView.Manager().Selection()
+	sel := dui.selection()
 
 	pasteToField := copyPasteStrToKindMap[e.Attribute(copyPasteDataAttr)]
 	var history memento.Memento

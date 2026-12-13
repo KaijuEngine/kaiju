@@ -8,16 +8,16 @@
 				bottom: 0;
 				width: 100%;
 				height: var(--ed-status-bar-height);
-				color: white;
-				background-color: #1f1f1f;
+				color: #BCB6B1;
+				background-color: #1C1B1A;
 				z-index: 90;
 			}
 			.msg {
-				font-size: 0.9em;
-				background-color: #1f1f1f;
+				display: flex; align-items: center; font-size: 12px; padding: 0 10px;
+				background-color: #1C1B1A;
 				width:100%;
 				height: 100%;
-				border: 2px solid #575757;
+				border-top: 1px solid #413E3C;
 			}
 			.msg span {
 				margin-left: 5px;
@@ -29,7 +29,7 @@
 				left: 50%;
 				height: 30%;
 				transform: translateX(-50%);
-				background-color: #1f1f1f;
+				background-color: #1C1B1A;
 				border: 2px solid #575757;
 				border-radius: 5px;
 				color: white;
@@ -52,7 +52,7 @@
 	<body>
 		<div id="bar">
 			<div class="msg">
-				<span id="log" onclick="openLogWindow">No logs</span>
+				<span style="font-family: 'MaterialIcons-Regular';">&#xE5CC;</span><span id="log" onclick="openLogWindow">No logs</span>
 			</div>
 		</div>
 		<div id="logPopup" onclick="closePopup" onmiss="closePopup" oncontextmenu="rightClickLogEntry">

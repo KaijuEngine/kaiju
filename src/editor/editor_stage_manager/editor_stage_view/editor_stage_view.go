@@ -215,6 +215,13 @@ func (v *StageView) FocusSelection() bool {
 	return true
 }
 
+func (v *StageView) TransformToolState() ToolState {
+	if !v.manager.HasSelection() {
+		return ToolStateNone
+	}
+	return v.transformMan.currentTool
+}
+
 func (v *StageView) EnableTransformTool(state ToolState) bool {
 	defer tracing.NewRegion("StageView.EnableTransformTool").End()
 	return v.transformMan.EnableToolState(state)

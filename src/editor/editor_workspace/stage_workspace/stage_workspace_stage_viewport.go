@@ -13,13 +13,7 @@ import (
 )
 
 const (
-	stageSidePanelWidthPercent = 0.18
-	stageContentOpenPercent    = 0.70
-	stageMenuBarHeight         = 24.0
-	stageStatusBarHeight       = 20.8
-	stageMenuHalfHeight        = 12.0
-	stageStatusHalfHeight      = 10.4
-	stageViewportLabelInset    = 8.0
+	stageViewportLabelInset = 10.0
 )
 
 type stageViewportLayoutMode int
@@ -33,6 +27,8 @@ type stageWorkspaceStageViewport struct {
 	viewports   map[editor_stage_view.StageViewportKind]*ui.Image
 	labels      map[editor_stage_view.StageViewportKind]*ui.Label
 	geometry    map[editor_stage_view.StageViewportKind]*geometryOverlay
+	overlays    stageDiagnosticDrawings
+	area        stageWorkspaceUIBounds
 	statsDelay  float64
 	layoutMode  stageViewportLayoutMode
 	focusedView editor_stage_view.StageViewportKind
@@ -82,19 +78,17 @@ func (v *stageWorkspaceStageViewport) toggleSplitFocus(stageView *editor_stage_v
 	}
 	focused, ok := stageView.HoveredViewportKind()
 	if !ok {
-		focused, ok = stageView.ActiveViewportKind()
-	}
-	if !ok {
-		focused = editor_stage_view.StageViewportPerspective
+		focused = v.focusedView
 	}
 	v.focusedView = focused
 	stageView.FocusViewportKind(focused)
 	v.layoutMode = stageViewportLayoutSingle
 }
 
-func (v *stageWorkspaceStageViewport) applyLayout(w *StageWorkspace) {
+func (v *stageWorkspaceStageViewport) applyLayout(w *StageWorkspace, area stageWorkspaceUIBounds) {
+	v.area = area
 	for _, kind := range editor_stage_view.StageViewportKinds() {
-		bounds := v.viewportBounds(w, kind)
+		bounds := v.viewportBounds(kind)
 		visible := v.viewportVisible(kind)
 		if overlay := v.geometry[kind]; overlay != nil {
 			overlay.layout(bounds, w.Host.UIScale(), visible)
@@ -108,8 +102,8 @@ func (v *stageWorkspaceStageViewport) applyLayout(w *StageWorkspace) {
 		}
 		if label := v.labels[kind]; label != nil {
 			scale := w.Host.UIScale()
-			label.SetFontSize(10 * scale)
-			label.Base().Layout().Scale(70*scale, 16*scale)
+			label.SetFontSize(12 * scale)
+			label.Base().Layout().Scale(min(195*scale, bounds.width), 18*scale)
 			inset := stageViewportLabelInset * scale
 			applyStageWorkspaceUILabelPosition(label, matrix.NewVec2(bounds.left+inset, bounds.top+inset), 3)
 			label.Base().SetVisibility(visible)
@@ -122,8 +116,7 @@ func (v *stageWorkspaceStageViewport) applyLayout(w *StageWorkspace) {
 
 func (v *stageWorkspaceStageViewport) hide() {
 	for _, overlay := range v.geometry {
-		overlay.button.Base().Hide()
-		overlay.stats.Base().Hide()
+		overlay.hide()
 	}
 	for _, viewport := range v.viewports {
 		if viewport != nil {
@@ -141,87 +134,41 @@ func (v *stageWorkspaceStageViewport) viewportVisible(kind editor_stage_view.Sta
 	return v.layoutMode == stageViewportLayoutQuad || kind == v.focusedView
 }
 
-func (v *stageWorkspaceStageViewport) viewportBounds(w *StageWorkspace, kind editor_stage_view.StageViewportKind) stageWorkspaceUIBounds {
-	windowWidth, windowHeight, ok := stageWorkspaceWindowSize(w)
-	if !ok {
+// The toolbar and shelf share the CSS panel edges. Measure them after
+// layout so the native render targets also follow responsive breakpoints.
+func (w *StageWorkspace) viewportArea() stageWorkspaceUIBounds {
+	width, height, ok := stageWorkspaceWindowSize(w)
+	if !ok || w.toolbar == nil {
 		return stageWorkspaceUIBounds{}
 	}
-	if v.layoutMode == stageViewportLayoutSingle {
-		if kind != v.focusedView {
-			return stageWorkspaceUIBounds{}
+	bar := w.toolbar.UI
+	pos, size := bar.Entity().Transform.WorldPosition(), bar.Layout().PixelSize()
+	left := width/2 + pos.X() - size.X()/2
+	top := height/2 - pos.Y() + size.Y()/2
+	bottom := height - 20.8*w.Host.UIScale()
+	if elementIsActive(w.contentUI.contentArea) {
+		shelf := w.contentUI.contentArea.UI
+		bottom = height/2 - shelf.Entity().Transform.WorldPosition().Y() - shelf.Layout().PixelSize().Y()/2
+	}
+	return stageWorkspaceUIBounds{left: left, top: top, width: max(1, size.X()), height: max(1, bottom-top)}
+}
+
+func (v *stageWorkspaceStageViewport) viewportBounds(kind editor_stage_view.StageViewportKind) stageWorkspaceUIBounds {
+	if !v.viewportVisible(kind) {
+		return stageWorkspaceUIBounds{}
+	}
+	b := v.area
+	if v.layoutMode == stageViewportLayoutQuad {
+		b.width = max(1, b.width/2)
+		b.height = max(1, b.height/2)
+		if kind == editor_stage_view.StageViewportTop || kind == editor_stage_view.StageViewportFront {
+			b.left += b.width
 		}
-		return singleStageViewportBounds(w, windowWidth, windowHeight)
+		if kind == editor_stage_view.StageViewportSide || kind == editor_stage_view.StageViewportFront {
+			b.top += b.height
+		}
 	}
-	return v.quadViewportBounds(w, kind, windowWidth, windowHeight)
-}
-
-func singleStageViewportBounds(w *StageWorkspace, windowWidth, windowHeight float32) stageWorkspaceUIBounds {
-	left := float32(0)
-	width := windowWidth
-	if elementIsActive(w.hierarchyUI.hierarchyArea) {
-		left = windowWidth * stageSidePanelWidthPercent
-		width -= left
-	}
-	if elementIsActive(w.detailsUI.detailsArea) {
-		width -= windowWidth * stageSidePanelWidthPercent
-	}
-	heightPercent := float32(1)
-	if elementIsActive(w.contentUI.contentArea) {
-		heightPercent = stageContentOpenPercent
-	}
-	return stageWorkspaceUIBounds{
-		left:   left,
-		top:    stageMenuBarHeight * w.Host.UIScale(),
-		width:  max(1, width),
-		height: max(1, windowHeight*heightPercent-(stageMenuBarHeight+stageStatusBarHeight)*w.Host.UIScale()),
-	}
-}
-
-func (v *stageWorkspaceStageViewport) quadViewportBounds(w *StageWorkspace, kind editor_stage_view.StageViewportKind, windowWidth, windowHeight float32) stageWorkspaceUIBounds {
-	leftColumn := kind == editor_stage_view.StageViewportPerspective || kind == editor_stage_view.StageViewportSide
-	topRow := kind == editor_stage_view.StageViewportPerspective || kind == editor_stage_view.StageViewportTop
-	leftWidth, rightLeft, rightWidth := quadViewportColumnBounds(w, windowWidth)
-	topHeight, bottomTop, bottomHeight := quadViewportRowBounds(w, windowHeight)
-	bounds := stageWorkspaceUIBounds{top: bottomTop, height: bottomHeight}
-	if topRow {
-		bounds.top = stageMenuBarHeight * w.Host.UIScale()
-		bounds.height = topHeight
-	}
-	if leftColumn {
-		bounds.left = leftWidth.left
-		bounds.width = leftWidth.width
-	} else {
-		bounds.left = rightLeft
-		bounds.width = rightWidth
-	}
-	bounds.width = max(1, bounds.width)
-	bounds.height = max(1, bounds.height)
-	return bounds
-}
-
-func quadViewportColumnBounds(w *StageWorkspace, windowWidth float32) (stageWorkspaceUIBounds, float32, float32) {
-	hierarchyOpen := elementIsActive(w.hierarchyUI.hierarchyArea)
-	detailsOpen := elementIsActive(w.detailsUI.detailsArea)
-	switch {
-	case hierarchyOpen && detailsOpen:
-		return stageWorkspaceUIBounds{left: windowWidth * stageSidePanelWidthPercent, width: windowWidth * 0.32}, windowWidth * 0.50, windowWidth * 0.32
-	case hierarchyOpen:
-		return stageWorkspaceUIBounds{left: windowWidth * stageSidePanelWidthPercent, width: windowWidth * 0.41}, windowWidth * 0.59, windowWidth * 0.41
-	case detailsOpen:
-		return stageWorkspaceUIBounds{left: 0, width: windowWidth * 0.41}, windowWidth * 0.41, windowWidth * 0.41
-	default:
-		return stageWorkspaceUIBounds{left: 0, width: windowWidth * 0.50}, windowWidth * 0.50, windowWidth * 0.50
-	}
-}
-
-func quadViewportRowBounds(w *StageWorkspace, windowHeight float32) (float32, float32, float32) {
-	heightPercent := float32(0.50)
-	if elementIsActive(w.contentUI.contentArea) {
-		heightPercent = stageContentOpenPercent * 0.5
-	}
-	height := windowHeight*heightPercent - (stageMenuHalfHeight+stageStatusHalfHeight)*w.Host.UIScale()
-	bottomTop := windowHeight*heightPercent + (stageMenuHalfHeight-stageStatusHalfHeight)*w.Host.UIScale()
-	return max(1, height), bottomTop, max(1, height)
+	return b
 }
 
 type stageWorkspaceUIBounds struct {

@@ -1135,6 +1135,11 @@ func (ui *UI) Clone(parent *engine.Entity) *UI {
 	case ElementTypePanel:
 		t := ui.ToPanel()
 		cpy.ToPanel().Init(t.Background(), ElementTypePanel)
+		// CSS borders allocate a solid texture even when the fill is
+		// transparent. Cloning only the texture makes that fill opaque white.
+		if t.HasBackground() {
+			cpy.ToPanel().SetColor(t.Color())
+		}
 	case ElementTypeButton:
 		t := ui.ToButton()
 		cpy.ToButton().Init(ui.ToPanel().Background(), t.Label().Text())

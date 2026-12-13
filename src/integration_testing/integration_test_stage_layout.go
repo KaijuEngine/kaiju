@@ -1,0 +1,270 @@
+//go:build editor
+
+package integration_testing
+
+import (
+	"fmt"
+	"image"
+	"os"
+	"path/filepath"
+	"runtime"
+	"time"
+
+	"kaijuengine.com/editor/codegen/entity_data_binding"
+	"kaijuengine.com/editor/editor_embedded_content"
+	"kaijuengine.com/editor/editor_workspace/stage_workspace"
+	"kaijuengine.com/editor/global_interface/menu_bar"
+	"kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/engine/ui/markup"
+	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/rendering"
+)
+
+func init() { tests["stage-layout"] = testStageLayout }
+
+// Exercise the same independently loaded documents, selection events and
+// native render targets as the editor, using only a temporary project.
+func testStageLayout(host *engine.Host) {
+	ed, err := newWorkspaceTestEditor(host)
+	if err != nil {
+		panic(err)
+	}
+	fail := func(format string, args ...any) { ed.cleanup(); panic(fmt.Sprintf(format, args...)) }
+	must := func(err error) {
+		if err != nil {
+			fail("%v", err)
+		}
+	}
+	ed.settings.ShowGrid = true
+	fs := ed.ProjectFileSystem()
+	must(fs.MkdirAll("Content/Environment", 0755))
+	must(ed.Cache().SetFolder("Content/Environment"))
+	var ids []string
+	for _, name := range []string{"cube", "cone", "ico_sphere", "torus", "cylinder", "sphere", "plane"} {
+		path, err := filepath.Abs("src/editor/editor_embedded_content/editor_content/editor/meshes/" + name + ".glb")
+		must(err)
+		files, err := content_database.Import(path, fs, ed.Cache(), "")
+		must(err)
+		ids = append(ids, files[0].Id)
+		cc, err := ed.Cache().Read(files[0].Id)
+		must(err)
+		cc.Config.AddTag("Primitives")
+		must(content_database.WriteConfig(cc.Path, cc.Config, fs))
+		ed.Cache().IndexCachedContent(cc)
+	}
+	db := host.AssetDatabase().(*editor_embedded_content.EditorContent)
+	db.Pfs = fs
+	db.SetProjectContentIndex(ed.Cache().List())
+	must(ed.contentPreview.Initialize(ed))
+	man := new(ui.Manager)
+	man.Init(host)
+	menu := new(menuTestHandler)
+	must(menu.bar.Initialize(host, menu))
+	docs := map[string]*document.Document{}
+	markup.InspectDocument = func(path string, d *document.Document) { docs[filepath.Base(path)] = d }
+	menu.bar.RebuildWorkspaceTabs([]menu_bar.WorkspaceTab{
+		{ID: "stage", DisplayName: "Stage"},
+		{ID: "content", DisplayName: "Content"},
+		{ID: "terrain", DisplayName: "Terrain"},
+		{ID: "settings", DisplayName: "Settings"},
+	}, "content")
+	menu.bar.SetActiveTab("stage")
+	status, err := markup.DocumentFromHTMLAsset(man, "editor/ui/global/status_bar.go.html", nil, stageHierarchyNoopFuncs())
+	must(err)
+	hideStageHierarchyElement(status, "logPopup")
+	w := new(stage_workspace.StageWorkspace)
+	must(w.Initialize(ed))
+	markup.InspectDocument = nil
+	w.Open()
+	host.Updater.AddUpdate(w.Update)
+	ed.Events().OnContentAdded.Execute(ids)
+	el := func(id string) *document.Element {
+		for _, doc := range docs {
+			if e, ok := doc.GetElementById(id); ok {
+				return e
+			}
+		}
+		fail("missing #%s", id)
+		return nil
+	}
+	click := func(id string) { el(id).UI.ExecuteEvent(ui.EventTypeClick) }
+	shot := func(name string) *image.RGBA {
+		img, err := captureScreenshotImage(host)
+		must(err)
+		must(writeScreenshotImage(img, "integration_test_stage_"+name+".png"))
+		return img
+	}
+	rect := func(id string) image.Rectangle {
+		return elementBoundsRectangle(host, image.Rect(0, 0, host.Window.Width(), host.Window.Height()), el(id).UI)
+	}
+	near := func(a, b int) bool { return a >= b-2 && a <= b+2 }
+	check := func(quad bool) {
+		tree, toolbar, details, shelf := rect("hierarchyArea"), rect("stageToolbar"), rect("detailsArea"), rect("contentArea")
+		size := ed.StageView().ViewportSize()
+		n := 1
+		if quad {
+			n = 2
+		}
+		if !near(tree.Max.X, toolbar.Min.X) || !near(toolbar.Max.X, details.Min.X) || !near(details.Min.X, shelf.Max.X) || !near(tree.Max.Y, shelf.Min.Y) || !near(shelf.Max.Y, details.Max.Y) || !near(n*int(size.X()), toolbar.Dx()) || !near(n*int(size.Y()), shelf.Min.Y-toolbar.Max.Y) {
+			fail("hierarchy %v toolbar %v viewport %v quad %v details %v shelf %v", tree, toolbar, size, quad, details, shelf)
+		}
+	}
+	m := ed.StageView().Manager()
+	var cubeID string
+	host.RunAfterFrames(6, func() {
+		host.Window.Mouse.SetPosition(2, 2, float32(host.Window.Width()), float32(host.Window.Height()))
+		root := m.AddEntity("Environment", matrix.Vec3Zero())
+		for _, name := range []string{"Stone steps", "Lantern", "Pines"} {
+			child := m.AddEntity(name, matrix.Vec3Zero())
+			m.SetEntityParent(child, root)
+			if name == "Pines" {
+				m.SetEntityLocked(child, true)
+			}
+		}
+		m.AddEntity("Main camera", matrix.Vec3Zero())
+		cube, ok := w.CreatePrimitive(rendering.PrimitiveMeshTexturableCube)
+		if !ok {
+			fail("create primitive")
+		}
+		cam := ed.StageView().Camera().Camera().(*cameras.TurntableCamera)
+		cam.SetYawPitchZoom(35, -22, 3.5)
+		cam.SetLookAt(matrix.NewVec3(0, 0.5, 0))
+		cubeID = cube.StageData.Description.Id
+		cube.Transform.SetPosition(matrix.NewVec3(0, 0.5, 0))
+		properties := entity_data_binding.ToDataBinding("Surface", &struct {
+			Friction float32
+			IsSensor bool
+			Extent   matrix.Vec3
+		}{0.6, false, matrix.Vec3One()})
+		cube.AddDataBinding(&properties)
+		m.ClearSelection()
+		m.SelectEntity(cube)
+	})
+	host.RunAfterFrames(30, func() {
+		shot("layout")
+		if float32(host.Window.Width())/host.UIScale() > 1100 && !near(rect("runStage").Max.X, host.Window.Width()-int(12*host.UIScale())) {
+			fail("run button not aligned to menu edge %v", rect("runStage"))
+		}
+		check(false)
+		if el("detailsName").UI.ToInput().Text() != "Cube" {
+			fail("selection not reflected in details")
+		}
+		row := el("shaderInstanceDataList").Children[1].Children[1].Children[0]
+		if row.UIPanel.Color().A() != 0 {
+			fail("cloned border-only row has nontransparent fill %v", row.UIPanel.Color())
+		}
+		if len(el("contentPreviewArea").Children) != len(ids)+1 {
+			fail("shelf assets missing")
+		}
+		click("pinDetails")
+		m.ClearSelection()
+		m.SelectEntity(m.List()[0])
+		el("detailsPosX").UI.ToInput().SetText("1.25")
+		binding := el("boundEntityDataList").Children[1]
+		rows := binding.Children[1]
+		for _, field := range rows.Children {
+			if field.HasClass("entityDataField") && field.Children[0].InnerLabel().Text() == "Friction" {
+				field.Children[1].Children[0].UI.ToInput().SetText("0.75")
+			}
+		}
+		binding.Children[0].Children[0].UI.ExecuteEvent(ui.EventTypeClick)
+		if rows.UI.IsActive() {
+			fail("property group did not collapse")
+		}
+		binding.Children[0].Children[0].UI.ExecuteEvent(ui.EventTypeClick)
+		click("listView")
+		click("stageSplit")
+	})
+	host.RunAfterFrames(43, func() {
+		shot("split")
+		check(true)
+		cube, _ := m.EntityById(cubeID)
+		if cube.DataBindings()[0].FieldNumber(0) != 0.75 {
+			fail("pinned data binding was not edited")
+		}
+		if cube.Transform.Position().X() != 1.25 || m.LastSelected().Transform.Position().X() != 0 {
+			fail("pinned edit went to the wrong entity")
+		}
+		click("pinDetails")
+		click("stageSplit")
+		moveToPaintedCenter(host, el("filterToggle").UI)
+	})
+	host.RunAfterFrames(46, func() { host.Window.Mouse.SetDown(hid.MouseButtonLeft) })
+	host.RunAfterFrames(48, func() { host.Window.Mouse.SetUp(hid.MouseButtonLeft) })
+	host.RunAfterFrames(53, func() {
+		shot("filters")
+		if !el("filterArea").UI.IsActive() {
+			fail("missing filter popover")
+		}
+		filters := docs["stage_workspace_content.go.html"].GetElementsByClass("filterBtn")
+		for _, filter := range filters {
+			if filter.Attribute("data-type") == "Texture" {
+				filter.UI.ExecuteEvent(ui.EventTypeClick)
+				if !el("shelfEmpty").UI.IsActive() || !el("filterToggle").HasClass("active") {
+					fail("texture filter did not exclude mesh entries")
+				}
+				filter.UI.ExecuteEvent(ui.EventTypeClick)
+				break
+			}
+		}
+		if el("shelfEmpty").UI.IsActive() || el("filterToggle").HasClass("active") {
+			fail("clearing type filter did not restore the shelf")
+		}
+		w.ToggleContentPanel()
+	})
+	host.RunAfterFrames(63, func() {
+		check(false)
+		w.ToggleDetailsPanel()
+		w.ToggleHierarchyPanel()
+	})
+	host.RunAfterFrames(73, func() {
+		if !near(rect("contentArea").Dx(), host.Window.Width()) || !near(rect("stageToolbar").Dx(), host.Window.Width()) {
+			fail("hidden panels still reserve space")
+		}
+		w.ToggleHierarchyPanel()
+		w.ToggleDetailsPanel()
+		w.ToggleContentPanel()
+		click("gridView")
+		click("stageExpand")
+	})
+	host.RunAfterFrames(80, func() {
+		if el("contentArea").UI.IsActive() || !near(rect("stageToolbar").Dx(), host.Window.Width()) {
+			fail("maximized viewport did not hide the shelf and sidebars")
+		}
+		click("stageExpand")
+		cube, _ := m.EntityById(cubeID)
+		m.ClearSelection()
+		m.SelectEntity(cube)
+		host.Window.SetSize(1060, 710)
+	})
+	var finish func()
+	size, name := image.Pt(1060, 710), "resized"
+	deadline := time.Now().Add(15 * time.Second)
+	finish = func() {
+		if img := shot(name); img.Bounds().Size() != size {
+			if time.Now().After(deadline) {
+				fail("resize timed out at %v", img.Bounds())
+			}
+			host.RunAfterFrames(5, finish)
+			return
+		}
+		check(false)
+		if name == "resized" {
+			size, name = image.Pt(1440, 900), "wide"
+			host.Window.SetSize(size.X, size.Y)
+			host.RunAfterFrames(20, finish)
+			return
+		}
+		runtime.KeepAlive(man)
+		runtime.KeepAlive(menu)
+		runtime.KeepAlive(status)
+		ed.cleanup()
+		os.Exit(0)
+	}
+	host.RunAfterFrames(95, finish)
+}

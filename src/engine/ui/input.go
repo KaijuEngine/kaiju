@@ -312,20 +312,6 @@ func (input *Input) charX(index int) float32 {
 	return left + strWidth
 }
 
-func (input *Input) setBgColors() {
-	data := input.InputData()
-	ld := data.label.LabelData()
-	if len(ld.runeDrawings) > 0 {
-		sd := ld.runeDrawings[0].ShaderData.(*rendering.TextShaderData)
-		data.label.ColorRange(0, ld.textLength,
-			ld.fgColor, sd.FgColor)
-		//if data.selectStart != data.selectEnd {
-		//	data.label.ColorRange(data.selectStart, data.selectEnd,
-		//		ld.fgColor, data.highlight.shaderData.FgColor)
-		//}
-	}
-}
-
 func (input *Input) setSelect(start, end int) {
 	data := input.InputData()
 	start, end = editableTextNormalizeSelection(data.text, start, end)
@@ -337,8 +323,9 @@ func (input *Input) setSelect(start, end int) {
 		} else if start != end && !data.highlight.entity.IsActive() {
 			input.showHighlight()
 		}
+		// Selection is painted by the highlight panel. Keep the label's
+		// foreground and background independent of the selected range.
 		input.layoutHighlight()
-		input.setBgColors()
 	}
 }
 
@@ -860,7 +847,6 @@ func (input *Input) SetBGColor(newColor matrix.Color) {
 	(*Panel)(input).SetColor(newColor)
 	data.label.SetBGColor(newColor)
 	data.placeholder.SetBGColor(newColor)
-	input.setBgColors()
 	useBlending := newColor.A() <= (1.0 - math.SmallestNonzeroFloat32)
 	(*Panel)(input).SetUseBlending(useBlending)
 }

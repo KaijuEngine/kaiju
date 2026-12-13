@@ -14,7 +14,6 @@ import (
 
 const (
 	stageCameraPreviewInsetX = 12.0
-	stageCameraPreviewInsetY = 32.0
 )
 
 type stageWorkspaceCameraPreview struct {
@@ -43,22 +42,23 @@ func (p *stageWorkspaceCameraPreview) updatePlacement(w *StageWorkspace) {
 	if p.image == nil {
 		return
 	}
-	windowWidth, windowHeight, ok := stageWorkspaceWindowSize(w)
-	if !ok {
+	area := w.stageViewport.area
+	bottomPane := w.stageViewport.focusedView
+	if w.stageViewport.layoutMode == stageViewportLayoutQuad {
+		bottomPane = editor_stage_view.StageViewportFront
+	}
+	if o := w.stageViewport.geometry[bottomPane]; o != nil && o.showStats {
+		area.height -= 32 * w.Host.UIScale()
+	}
+	inset := w.Host.Window.ScalePixels(stageCameraPreviewInsetX)
+	scale := min(w.Host.UIScale(), (area.width-2*inset)/260, (area.height-2*inset)/146)
+	if scale <= 0 {
 		return
 	}
-	size := matrix.NewVec2(260, 146).Scale(w.Host.UIScale())
-	right := w.Host.Window.ScalePixels(stageCameraPreviewInsetX)
-	if elementIsActive(w.detailsUI.detailsArea) {
-		right += windowWidth * stageSidePanelWidthPercent
-	}
-	bottom := w.Host.Window.ScalePixels(stageCameraPreviewInsetY)
-	if elementIsActive(w.contentUI.contentArea) {
-		bottom += windowHeight * (1 - stageContentOpenPercent)
-	}
+	size := matrix.NewVec2(260, 146).Scale(scale)
 	applyStageWorkspaceUIBounds(p.image.Base(), stageWorkspaceUIBounds{
-		left:   windowWidth - right - size.X(),
-		top:    windowHeight - bottom - size.Y(),
+		left:   area.left + area.width - inset - size.X(),
+		top:    area.top + area.height - inset - size.Y(),
 		width:  size.X(),
 		height: size.Y(),
 	}, 3)

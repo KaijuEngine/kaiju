@@ -42,6 +42,27 @@
 				background-color: var(--ed-row-selected);
 				color: white;
 			}
+			.stageMenu .bar {
+				height: 38px; padding: 0 12px; align-items: center;
+				background-color: #1C1B1A; border-bottom: 1px solid #413E3C; color: #DAD5D1; font-size: 13px;
+			}
+			.stageMenu .logo { width: 21px; height: 21px; background-color: #F4F4F5; }
+			.stageMenu .bar span { top: 0; display: flex; align-items: center; justify-content: center; height: 27px; white-space: nowrap; }
+			.stageMenu .workspaceTab { background-color: transparent; color: #BCB6B1; border-radius: 5px; }
+			.stageMenu .workspaceTab:hover { background-color: #393532; color: white; }
+			.stageMenu .tabSelected { background-color: #4E322C; color: #FFCCB9; font-weight: 600; }
+			#runStage { display: none; }
+			.stageMenu #runStage {
+				display: flex; align-items: center; gap: 5px; height: 28px; margin-left: auto; padding: 0 10px;
+				background-color: #B44733; border: 1px solid #C75A43; border-radius: 5px; color: white; cursor: pointer;
+			}
+			#runStage .play { font-family: 'MaterialIcons-Regular'; font-size: 17px; }
+			.stageMenu #runStage:hover { background-color: #CA523D; }
+			.stageMenu .popup { top: 39px; }
+			@media (max-width: 1100px) {
+				.stageMenu .workspaceTab { padding: 0 6px; }
+				.stageMenu #runStage { display: none; }
+			}
 			.popup {
 				position: absolute;
 				top: calc(var(--ed-menu-bar-height) + 2px);
@@ -80,7 +101,7 @@
 			}
 		</style>
 	</head>
-	<body>
+	<body id="menu" class="{{if eq .ActiveTabID "stage"}}stageMenu{{end}}">
 		<div class="bar">
 			<img class="logo" src="editor/textures/icons/menu_bar_logo.png" data-target="logoPopup" onclick="clickLogo" onmouseenter="hoverMenuTarget" />
 			<span class="menuEntry" data-target="filePopup" onclick="clickFile" onmouseenter="hoverMenuTarget">File</span>
@@ -89,6 +110,7 @@
 			<span class="menuEntry" data-target="viewPopup" onclick="clickView" onmouseenter="hoverMenuTarget">View</span>
 			<span class="menuEntry" data-target="helpPopup" onclick="clickHelp" onmouseenter="hoverMenuTarget">Help</span>
 			{{range .WorkspaceTabs}}<span id="tab_{{.ID}}" data-workspace-id="{{.ID}}" group="tabs" class="workspaceTab edPanelBgHoverable{{if eq .ID $.ActiveTabID}} tabSelected{{end}}" onclick="clickWorkspace">{{.DisplayName}}</span>{{end}}
+			<div id="runStage" onclick="clickRunCurrentStage"><span class="play">&#xE037;</span><span>Run stage</span></div>
 		</div>
 		<div id="logoPopup" class="popup" onmiss="popupMiss">
 			<div class="popupEntry" onclick="clickAbout">About Kaiju Engine</div>
@@ -143,7 +165,7 @@
 			<div class="popupEntry" onclick="clickCreateArrow">Arrow</div>
 		</div>
 		<div id="viewPopup" class="popup" onmiss="popupMiss">
-			<div class="popupEntry" onclick="clickToggleGrid">{{if .ShowGrid}}Hide Grid{{else}}Show Grid{{end}}</div>
+			<div class="popupEntry" id="toggleGrid" onclick="clickToggleGrid">{{if .ShowGrid}}Hide Grid{{else}}Show Grid{{end}}</div>
 			<div class="popupEntry" onclick="clickScreenshot">Screenshot</div>
 		</div>
 		<div id="helpPopup" class="popup" onmiss="popupMiss">

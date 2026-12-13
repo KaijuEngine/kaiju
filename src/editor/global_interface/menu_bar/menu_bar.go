@@ -78,6 +78,12 @@ func (b *MenuBar) SetActiveTab(id string) {
 	if b.doc == nil {
 		return
 	}
+	menu, _ := b.doc.GetElementById("menu")
+	if id == "stage" {
+		b.doc.SetElementClassesWithoutApply(menu, "stageMenu")
+	} else {
+		b.doc.SetElementClassesWithoutApply(menu)
+	}
 	tabs := b.doc.GetElementsByGroup("tabs")
 	for i := range tabs {
 		if tabs[i].Attribute("data-workspace-id") == id {
@@ -195,7 +201,7 @@ func (b *MenuBar) openMenuTarget(e *document.Element) {
 		b.hidePopups()
 		return
 	}
-	b.showPopup(pop)
+	b.showPopup(e, pop)
 }
 
 func (b *MenuBar) hoverMenuTarget(e *document.Element) {
@@ -207,7 +213,7 @@ func (b *MenuBar) hoverMenuTarget(e *document.Element) {
 	if pop == nil || pop == b.selectedPopup {
 		return
 	}
-	b.showPopup(pop)
+	b.showPopup(e, pop)
 }
 
 func (b *MenuBar) popupForMenuTarget(e *document.Element) *document.Element {
@@ -216,11 +222,21 @@ func (b *MenuBar) popupForMenuTarget(e *document.Element) *document.Element {
 	return pop
 }
 
-func (b *MenuBar) showPopup(pop *document.Element) {
+func (b *MenuBar) showPopup(target, pop *document.Element) {
 	defer tracing.NewRegion("MenuBar.showPopup").End()
 	if b.selectedPopup == nil {
 		b.handler.BlurInterface()
 		b.uiMan.Host.RunOnMainThread(b.Focus)
+	}
+	b.setPopupUiPos(target, pop)
+	b.doc.ApplySubtreeStyles(pop)
+	if pop.Attribute("id") == "viewPopup" {
+		grid, _ := b.doc.GetElementById("toggleGrid")
+		label := "Show Grid"
+		if b.handler.Settings().ShowGrid {
+			label = "Hide Grid"
+		}
+		grid.InnerLabel().SetText(label)
 	}
 	b.selectedPopup = pop
 	pops := b.doc.GetElementsByClass("popup")

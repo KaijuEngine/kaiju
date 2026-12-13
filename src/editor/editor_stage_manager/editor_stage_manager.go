@@ -86,6 +86,13 @@ func (m *StageManager) NewStage() {
 	m.stageId = ""
 }
 
+func (m *StageManager) StageName() string {
+	if m.IsNew() {
+		return ""
+	}
+	return m.stageName
+}
+
 func (m *StageManager) IsNew() bool     { return m.stageId == "" }
 func (m *StageManager) StageId() string { return m.stageId }
 

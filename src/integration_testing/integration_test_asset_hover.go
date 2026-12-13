@@ -40,7 +40,7 @@ func testAssetHover(host *engine.Host, workspace string) {
 		panic(err)
 	}
 	tip.Init(man, &cache)
-	for _, id := range []string{"dragPreview", "ftdePrompt", "rightBody", "empty", "tagSearch", "tagFilterTemplate", "folderTemplate"} {
+	for _, id := range []string{"dragPreview", "filterArea", "shelfEmpty", "ftdePrompt", "rightBody", "empty", "tagSearch", "tagFilterTemplate", "folderTemplate"} {
 		if e, ok := doc.GetElementById(id); ok {
 			e.UI.Hide()
 		}
@@ -84,10 +84,7 @@ func testAssetHover(host *engine.Host, workspace string) {
 				panic(fmt.Sprintf("%s hover step %d: %s", workspace, i, msg))
 			}
 			for j, entry := range entries {
-				want, hover := matrix.ColorRGBInt(40, 40, 40), matrix.ColorRGBInt(87, 87, 87)
-				if workspace == "content_workspace" {
-					want, hover = matrix.ColorRGBInt(43, 41, 39), matrix.ColorRGBInt(57, 53, 50)
-				}
+				want, hover := matrix.ColorRGBInt(43, 41, 39), matrix.ColorRGBInt(57, 53, 50)
 				if target != nil && entry == target.Parent.Value() {
 					want = hover
 				}
@@ -96,7 +93,7 @@ func testAssetHover(host *engine.Host, workspace string) {
 				}
 			}
 			if target != nil {
-				p, width := assetTooltipBorder(img, host.Window.Mouse.ScreenPosition())
+				p, width := assetTooltipBorder(img, host.Window.Mouse.ScreenPosition(), int(host.Window.ScalePixels(20)))
 				if width == 0 {
 					fail("no tooltip rendered beside the pointer")
 				}
@@ -116,11 +113,11 @@ func testAssetHover(host *engine.Host, workspace string) {
 
 // Look for the tooltip's white horizontal border and dark padding. Near the
 // bottom edge of the window the tooltip ends above the pointer instead.
-func assetTooltipBorder(img *image.RGBA, cursor matrix.Vec2) (image.Point, int) {
-	x := int(cursor.X()) + 20
+func assetTooltipBorder(img *image.RGBA, cursor matrix.Vec2, gap int) (image.Point, int) {
+	x := int(cursor.X()) + gap
 	for _, side := range []int{1, -1} {
 		for dy := -2; dy <= 2; dy++ {
-			y := int(cursor.Y()) + side*20 + dy
+			y := int(cursor.Y()) + side*gap + dy
 			if img.RGBAAt(x, y+side*4).R > 80 {
 				continue
 			}

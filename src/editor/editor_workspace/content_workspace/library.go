@@ -48,10 +48,11 @@ func templateRows(doc *document.Document, t *document.Element, count int) []*doc
 	return rows
 }
 
-func typeIcon(name string) string {
+// TypeIcon returns the Material Icons glyph shared by Content and the Stage shelf.
+func TypeIcon(name string) string {
 	switch name {
 	case "Mesh":
-		return "\ue3a7"
+		return "\ue9fe"
 	case "Material":
 		return "\ue3a5"
 	case "Music", "Sound":
@@ -70,7 +71,7 @@ func typeIcon(name string) string {
 }
 
 func (w *ContentWorkspace) setEntryType(e *document.Element, name string) {
-	icon := typeIcon(name)
+	icon := TypeIcon(name)
 	e.Children[0].Children[1].InnerLabel().SetText(icon)
 	e.Children[2].InnerLabel().SetText(icon)
 	e.Children[4].InnerLabel().SetText(name)

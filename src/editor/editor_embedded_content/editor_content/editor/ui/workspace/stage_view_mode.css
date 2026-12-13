@@ -1,0 +1,54 @@
+#stageViewMode {
+	display: flex; align-items: center; justify-content: center; gap: 5px;
+	width: 119px; height: 28px; border-radius: 5px; cursor: pointer;
+	background-color: #32302E; border: 1px solid #504D4A; color: #F4F4F5;
+	font-size: 12px; white-space: nowrap;
+}
+#stageViewMode span, .viewRow span { pointer-events: none; }
+#stageViewMode.active { background-color: #4E322C; color: #FFD0BD; border-color: #865246; }
+#stageViewMode:hover { background-color: #423E3A; border-color: #84756D; }
+#stageCompare.muted { color: #736F6C; }
+.viewMenu {
+	position: absolute; top: 81px; right: calc(var(--stage-details) + 8px);
+	width: 246px; padding: 6px; z-index: 18;
+	font-size: 13px; color: #EDEAE7; background-color: #252423;
+	border: 1px solid #55504D; border-radius: 7px;
+}
+.viewMenu.noDetails { right: 8px; }
+.viewRow, .viewHeading {
+	display: flex; align-items: center; width: 100%; gap: 9px; padding: 0 10px; height: 32px;
+}
+.viewHeading {
+	color: #BCB6B1; font-size: 12px; font-weight: 600; justify-content: space-between;
+}
+#modeCamera { font-weight: normal; font-size: 11px; }
+.viewRow { cursor: pointer; border-radius: 5px; }
+.viewText { flex: 1; white-space: nowrap; }
+.viewRow .icon { width: 18px; }
+.viewRow .marker { font-size: 18px; color: #C4BDB8; }
+.viewRow:hover, .viewRow.focus { background-color: #413D39; color: white; }
+.viewRow.chosen { background-color: #50332D; color: #FFD0BD; }
+.viewRow.chosen .marker { color: #FF9879; }
+.viewSwitch {
+	display: flex; align-items: center; width: 26px; height: 14px; padding: 0 3px;
+	pointer-events: none; border-radius: 7px; background-color: #55514D;
+}
+.viewKnob { width: 8px; height: 8px; pointer-events: none; border-radius: 4px; background-color: #D3CDC8; }
+.viewRow.enabled .viewSwitch { background-color: #C85F46; justify-content: flex-end; }
+.viewRow.enabled .viewKnob { background-color: white; }
+#viewMain-Reset, #viewMain-Geometry, #viewGeometry-Back, #viewGeometry-Original {
+	border-bottom: 1px solid #4B4744; margin-bottom: 4px;
+}
+#viewMain-Reset { border-bottom: none; border-top: 1px solid #4B4744; margin: 4px 0 0; color: #BCB6B1; font-size: 12px; }
+@media (max-width: 1190px) {
+	#stageToolbar .stageTitle { display: none; }
+}
+@media (max-width: 940px) {
+	#stageToolbar { gap: 1px; padding: 0 2px; }
+	#stageToolbar button.icon { width: 24px; }
+	#stageViewMode { width: 98px; gap: 2px; }
+	#modeGlyph { display: none; }
+}
+@media (max-height: 540px) {
+	.viewRow, .viewHeading { height: 26px; }
+}

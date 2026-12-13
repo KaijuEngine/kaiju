@@ -3,140 +3,366 @@ package stage_workspace
 import (
 	"fmt"
 	"log/slog"
+	"weak"
 
-	"kaijuengine.com/editor/editor_overlay/context_menu"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/rendering"
 )
 
-// Like the viewport image and its camera label, these controls are positioned
-// relative to each pane so they follow panel resizing and quad/single layout.
+// Each pane keeps its diagnostic settings when its render view is released.
 type geometryOverlay struct {
-	button    *ui.Button
-	stats     *ui.Label
-	showStats bool
+	showStats, collision, navigation bool
+	bar, divider                     *ui.Panel
+	stats, legend                    *ui.Label
+	legendMode                       rendering.GeometryViewMode
+	legendLayers                     rendering.RenderLayerMask
+	freeze, close, handle            *ui.Button
+	compare, dragging                bool
+	fraction                         float32
+	reference                        *rendering.RenderView
+	image                            *ui.Image
 }
 
 func newGeometryOverlay(w *StageWorkspace, kind editor_stage_view.StageViewportKind) *geometryOverlay {
-	o := &geometryOverlay{
-		button: w.UiMan.Add().ToButton(),
-		stats:  w.UiMan.Add().ToLabel(),
+	o := &geometryOverlay{fraction: .5}
+	bg := matrix.NewColor(.145, .14, .135, 1)
+	panel := func(color matrix.Color) *ui.Panel {
+		p := w.UiMan.Add().ToPanel()
+		p.Init(nil, ui.ElementTypePanel)
+		p.DontFitContent()
+		p.SetColor(color)
+		return p
 	}
-	o.button.Init(nil, "Virtualized Geometry")
-	o.button.Base().ToPanel().DontFitContent()
-	o.button.SetColor(matrix.NewColor(.16, .16, .16, 1))
-	o.button.Label().SetColor(matrix.ColorWhite())
-	o.button.Label().SetWrap(false)
-	o.button.Base().AddEvent(ui.EventTypeClick, func() {
-		view := w.stageView.ViewportRenderView(kind)
-		if view == nil {
-			return
-		}
-		w.ed.BlurInterface()
-		if _, err := context_menu.Show(w.Host, o.options(view), w.Host.Window.Cursor.ScreenPosition(), w.ed.FocusInterface); err != nil {
-			slog.Error("Opening Virtualized Geometry menu", "error", err)
+	label := func() *ui.Label {
+		l := w.UiMan.Add().ToLabel()
+		l.Init("")
+		l.SetColor(matrix.NewColor(.92, .9, .88, 1))
+		l.SetBGColor(bg)
+		l.SetWrap(false)
+		l.SetTextOverflowEllipsis(true)
+		l.SetBaseline(rendering.FontBaselineCenter)
+		return l
+	}
+	button := func(text string) *ui.Button {
+		b := w.UiMan.Add().ToButton()
+		b.Init(nil, text)
+		b.Base().ToPanel().DontFitContent()
+		b.Base().ToPanel().SetBorderRadius(4, 4, 4, 4)
+		b.SetColor(matrix.NewColor(.22, .21, .20, 1))
+		b.Label().SetColor(matrix.ColorWhite())
+		b.Label().SetWrap(false)
+		return b
+	}
+	o.bar = panel(bg)
+	o.stats, o.legend = label(), label()
+	o.stats.Base().Layout().Stylizer = ui.StretchHeightStylizer{BasicStylizer: ui.BasicStylizer{Parent: weak.Make(o.bar.Base())}}
+	o.freeze, o.close = button("Freeze"), button("×")
+	o.freeze.Base().AddEvent(ui.EventTypeClick, func() {
+		if view := w.stageView.ViewportRenderView(kind); view != nil {
+			view.SetGeometryFrozen(!view.GeometryFrozen())
+			w.styleViewMenu()
 		}
 	})
-	o.stats.Init("")
-	o.stats.SetBGColor(matrix.NewColor(.12, .12, .12, 1))
-	o.stats.SetWrap(false)
+	o.close.Base().AddEvent(ui.EventTypeClick, func() { o.showStats = false; w.styleViewMenu() })
+	o.image = w.UiMan.Add().ToImage()
+	o.image.Init(nil)
+	o.image.Base().ToPanel().AllowClickThrough()
+	o.divider = panel(matrix.NewColor(.95, .93, .91, 1))
+	o.handle = button("< >")
+	o.hide()
 	return o
 }
 
-func (o *geometryOverlay) layout(bounds stageWorkspaceUIBounds, scale float32, visible bool) {
-	inset := stageViewportLabelInset * scale
-	width := min(162*scale, bounds.width-2*inset)
-	visible = visible && width > 0
-	o.button.Base().SetVisibility(visible)
-	o.stats.Base().SetVisibility(visible && o.showStats)
+func (o *geometryOverlay) hide() {
+	o.legend.Base().Hide()
+	o.setBarVisible(false)
+	o.hideComparison()
+}
+
+func (o *geometryOverlay) setBarVisible(show bool) {
+	o.bar.Base().SetVisibility(show)
+	o.stats.Base().SetVisibility(show)
+	o.close.Base().SetVisibility(show)
+	o.freeze.Base().SetVisibility(show)
+}
+
+func (o *geometryOverlay) layout(b stageWorkspaceUIBounds, scale float32, visible bool) {
 	if !visible {
+		o.hide()
 		return
 	}
-	// Keep the menu clear of the centered 2D/3D toggle on narrower panes.
-	top := bounds.top + inset
-	if bounds.width < 380*scale {
-		top += 24 * scale
-	}
-	o.button.Label().SetFontSize(11 * scale)
-	applyStageWorkspaceUIBounds(o.button.Base(), stageWorkspaceUIBounds{
-		left: bounds.left + bounds.width - inset - width, top: top, width: width, height: 22 * scale,
-	}, 4)
-	o.stats.SetFontSize(11 * scale)
-	applyStageWorkspaceUIBounds(o.stats.Base(), stageWorkspaceUIBounds{
-		left: bounds.left + inset, top: top + 26*scale, width: bounds.width - 2*inset, height: 66 * scale,
-	}, 4)
-}
-
-func (o *geometryOverlay) options(view *rendering.RenderView) []context_menu.ContextMenuOption {
-	var options []context_menu.ContextMenuOption
-	for _, mode := range []rendering.GeometryViewMode{
-		rendering.GeometryShaded, rendering.GeometryClusters, rendering.GeometryGroups,
-		rendering.GeometryDetail, rendering.GeometryError, rendering.GeometryResidency,
-		rendering.GeometryCulling, rendering.GeometryOriginal,
-	} {
-		name := mode.String()
-		if view.GeometryView() == mode {
-			name += " (active)"
-		}
-		options = append(options, context_menu.ContextMenuOption{Label: name, Call: func() {
-			view.SetGeometryView(mode)
-			o.update(view)
-		}})
-	}
-	freeze, stats := "Freeze selection", "Show statistics"
-	if view.GeometryFrozen() {
-		freeze = "Resume selection"
-	}
+	o.setBarVisible(o.showStats)
+	y := b.top + b.height
 	if o.showStats {
-		stats = "Hide statistics"
+		y -= 32 * scale
+		right := b.left + b.width
+		o.stats.SetFontSize(11 * scale)
+		o.freeze.Label().SetFontSize(11 * scale)
+		o.close.Label().SetFontSize(16 * scale)
+		applyStageWorkspaceUIBounds(o.bar.Base(), stageWorkspaceUIBounds{b.left, y, b.width, 32 * scale}, 6)
+		applyStageWorkspaceUIBounds(o.stats.Base(), stageWorkspaceUIBounds{b.left + 10*scale, y, max(1, b.width-112*scale), 32 * scale}, 7)
+		applyStageWorkspaceUIBounds(o.freeze.Base(), stageWorkspaceUIBounds{right - 94*scale, y + 5*scale, 62 * scale, 22 * scale}, 7)
+		applyStageWorkspaceUIBounds(o.close.Base(), stageWorkspaceUIBounds{right - 27*scale, y + 5*scale, 22 * scale, 22 * scale}, 7)
 	}
-	return append(options,
-		context_menu.ContextMenuOption{Label: freeze, Call: func() {
-			view.SetGeometryFrozen(!view.GeometryFrozen())
-			o.update(view)
-		}},
-		context_menu.ContextMenuOption{Label: stats, Call: func() {
-			o.showStats = !o.showStats
-			o.stats.Base().SetVisibility(o.showStats)
-			o.update(view)
-		}},
-	)
+	o.legend.SetFontSize(11 * scale)
+	applyStageWorkspaceUIBounds(o.legend.Base(), stageWorkspaceUIBounds{b.left + 10*scale, y - 30*scale, max(1, b.width-20*scale), 22 * scale}, 5)
 }
 
-func (v *stageWorkspaceStageViewport) updateGeometry(w *StageWorkspace, dt float64) {
-	v.statsDelay -= dt
-	if v.statsDelay > 0 {
-		return
-	}
-	v.statsDelay = .2
-	for kind, overlay := range v.geometry {
-		if view := w.stageView.ViewportRenderView(kind); view != nil {
-			overlay.update(view)
-		}
-	}
-}
-
-func (o *geometryOverlay) update(view *rendering.RenderView) {
-	name := "Virtualized Geometry"
-	if mode := view.GeometryView(); mode != rendering.GeometryShaded || view.GeometryFrozen() {
-		name = mode.String()
-		if view.GeometryFrozen() {
-			name += " (frozen)"
-		}
-	}
-	o.button.Label().SetText(name)
-	if o.showStats {
-		o.stats.SetText(geometryStatsText(view.GeometryStats()))
-	}
-}
-
-func geometryStatsText(s rendering.GeometryStats) string {
+func geometryStatsText(s rendering.GeometryStats, width float32, mode rendering.GeometryViewMode) string {
 	if s.SourceTriangles == 0 {
-		return "No Virtualized Geometry in view"
+		return "No virtualized geometry in view"
 	}
-	return fmt.Sprintf("Triangles %d / %d\nClusters %d   Groups %d\nPages %d / %d   Pending %d\nResident %.1f MiB",
-		s.Triangles, s.SourceTriangles, s.Clusters, s.Groups, s.ResidentPages, s.TotalPages,
-		s.PendingPages, matrix.Float(s.ResidentBytes)/(1<<20))
+	if width < 185 {
+		return fmt.Sprintf("%d tris", s.Triangles)
+	}
+	text := fmt.Sprintf("Triangles  %d / %d", s.Triangles, s.SourceTriangles)
+	if mode == rendering.GeometryOriginal {
+		if width >= 280 {
+			text += "     Original mesh"
+		}
+		return text
+	}
+	if width >= 255 {
+		text += fmt.Sprintf("     Clusters  %d", s.Clusters)
+	}
+	if width >= 340 {
+		text += fmt.Sprintf("     Groups  %d", s.Groups)
+	}
+	if width >= 450 {
+		text += fmt.Sprintf("     Pages  %d / %d", s.ResidentPages, s.TotalPages)
+	}
+	if width >= 560 {
+		text += fmt.Sprintf("     Resident  %.1f MiB", matrix.Float(s.ResidentBytes)/(1<<20))
+	}
+	if width >= 660 && s.PendingPages > 0 {
+		text += fmt.Sprintf("     Pending  %d", s.PendingPages)
+	}
+	return text
+}
+
+func (o *geometryOverlay) updateLegend(view *rendering.RenderView) {
+	mode, layers := view.GeometryView(), view.LayerMask()
+	if mode == o.legendMode && layers == o.legendLayers {
+		o.legend.Base().SetVisibility(o.legend.Text() != "")
+		return
+	}
+	o.legendMode, o.legendLayers = mode, layers
+	type key struct {
+		name  string
+		color matrix.Color
+	}
+	var items []key
+	red, green := matrix.NewColor(1, .48, .42, 1), matrix.NewColor(.49, .95, .61, 1)
+	switch mode {
+	case rendering.GeometryDetail:
+		items = []key{{"Depth 0", red}, {"Depth 5+", matrix.NewColor(.5, .64, 1, 1)}}
+	case rendering.GeometryError:
+		items = []key{{"Low error", green}, {"High error", red}}
+	case rendering.GeometryResidency:
+		items = []key{{"Resident", green}, {"Fallback", matrix.NewColor(1, .58, .33, 1)}}
+	case rendering.GeometryCulling:
+		items = []key{{"Visible", green}, {"Culled", red}}
+	}
+	if o.collision {
+		items = append(items, key{"Collision", matrix.NewColor(.38, .86, 1, 1)})
+	}
+	if o.navigation {
+		items = append(items, key{"Slope preview (45°)", matrix.NewColor(.5, .95, .7, 1)})
+	}
+	text := ""
+	for i, k := range items {
+		if i > 0 {
+			text += "     "
+		}
+		text += k.name
+	}
+	o.legend.SetText(text)
+	o.legend.ClearColorRanges()
+	pos := 0
+	for _, k := range items {
+		end := pos + len([]rune(k.name))
+		o.legend.ColorRange(pos, end, k.color, matrix.NewColor(.16, .16, .16, 1))
+		pos = end + 5
+	}
+	o.legend.Base().SetVisibility(text != "")
+}
+
+func (w *StageWorkspace) updateDiagnostics(dt float64) bool {
+	v := &w.stageViewport
+	handled := w.handleViewInput()
+	v.statsDelay -= dt
+	var layers rendering.RenderLayerMask
+	for kind, o := range v.geometry {
+		view := w.stageView.ViewportRenderView(kind)
+		if view == nil || !v.viewportVisible(kind) {
+			o.releaseComparison(w)
+			continue
+		}
+		mask := view.LayerMask() &^ (rendering.RenderLayerEditorCollision | rendering.RenderLayerEditorNavigation)
+		if o.collision {
+			mask |= rendering.RenderLayerEditorCollision
+		}
+		if o.navigation {
+			mask |= rendering.RenderLayerEditorNavigation
+		}
+		if view.LayerMask() != mask {
+			view.SetLayerMask(mask)
+		}
+		layers |= mask
+		b, scale := v.viewportBounds(kind), w.Host.UIScale()
+		if o.showStats != o.bar.Base().IsActive() {
+			o.layout(b, scale, true)
+			v.statsDelay = 0
+		}
+		if o.showStats {
+			if v.statsDelay <= 0 {
+				o.stats.SetText(geometryStatsText(view.GeometryStats(), b.width/scale-112, view.GeometryView()))
+			}
+			if view.GeometryFrozen() {
+				o.freeze.Label().SetText("Frozen")
+			} else {
+				o.freeze.Label().SetText("Freeze")
+			}
+			pos := w.Host.Window.Mouse.ScreenPosition()
+			if pos.X() >= b.left && pos.X() < b.left+b.width && pos.Y() >= b.top+b.height-32*scale && pos.Y() < b.top+b.height {
+				handled = true
+			}
+		}
+		o.updateLegend(view)
+		if o.updateComparison(w, view, b, scale) {
+			handled = true
+		}
+		caption := kind.Label()
+		if o.compare && o.reference != nil {
+			caption = "Shaded   |   " + viewModeName(view.GeometryView(), view.ViewMode())
+		} else if v.layoutMode == stageViewportLayoutQuad {
+			caption += "   " + viewModeName(view.GeometryView(), view.ViewMode())
+		}
+		label := v.labels[kind]
+		if v.layoutMode == stageViewportLayoutQuad && kind == v.focusedView {
+			label.SetColor(matrix.NewColor(1, .69, .55, 1))
+		} else {
+			label.SetColor(matrix.ColorWhite())
+		}
+		if label.Text() != caption {
+			label.SetText(caption)
+		}
+	}
+	if v.statsDelay <= 0 {
+		v.statsDelay = .2
+	}
+	v.overlays.sync(w, layers)
+	return handled
+}
+
+func (w *StageWorkspace) closeDiagnostics() {
+	w.closeViewMenu()
+	for _, o := range w.stageViewport.geometry {
+		o.releaseComparison(w)
+	}
+	w.stageViewport.overlays.sync(w, 0)
+}
+
+func (o *geometryOverlay) hideComparison() {
+	o.image.Base().Hide()
+	o.divider.Base().Hide()
+	o.handle.Base().Hide()
+	o.dragging = false
+}
+
+func (o *geometryOverlay) releaseComparison(w *StageWorkspace) {
+	if o.reference == nil {
+		return
+	}
+	o.hideComparison()
+	name := o.reference.Name()
+	w.Host.RenderViews.Destroy(name)
+	w.Host.RenderTargets.Destroy(name)
+	o.reference = nil
+}
+
+// A separate shaded pass uses the exact same camera and dimensions. Cropping
+// its UI image, rather than resizing the camera, keeps both sides registered.
+func (o *geometryOverlay) createComparison(w *StageWorkspace, view *rendering.RenderView) error {
+	opts := view.Options()
+	opts.Name += "-shaded"
+	opts.ViewMode = rendering.RenderViewModeNormal
+	width, height := opts.Target.Size()
+	target, err := w.Host.RenderTargets.Create(rendering.RenderTargetOptions{Name: opts.Name, Width: width, Height: height, Depth: true})
+	if err != nil {
+		return err
+	}
+	opts.Target = target
+	o.reference, err = w.Host.RenderViews.Create(opts)
+	if err != nil {
+		w.Host.RenderTargets.Destroy(opts.Name)
+	}
+	return err
+}
+
+func (o *geometryOverlay) updateComparison(w *StageWorkspace, view *rendering.RenderView, b stageWorkspaceUIBounds, scale float32) bool {
+	if !o.compare {
+		o.releaseComparison(w)
+		return false
+	}
+	if view.GeometryView() == rendering.GeometryShaded && view.ViewMode() == rendering.RenderViewModeNormal {
+		o.hideComparison()
+		if o.reference != nil {
+			o.reference.SetEnabled(false)
+		}
+		return false
+	}
+	if o.reference == nil {
+		if err := o.createComparison(w, view); err != nil {
+			slog.Error("Creating shaded comparison", "error", err)
+			o.compare = false
+			return false
+		}
+	}
+	o.reference.SetEnabled(true)
+	o.reference.SetCamera(view.Camera())
+	o.reference.SetLayerMask(view.LayerMask())
+	target := o.reference.Target()
+	if target.Resize(view.Target().Size()) || target.ResizeDirty() {
+		o.hideComparison()
+		return false
+	}
+	tex, err := target.Texture(rendering.RenderTargetOutputColor)
+	if err != nil {
+		return false
+	}
+	mouse := &w.Host.Window.Mouse
+	p := mouse.ScreenPosition()
+	x, y := p.X()-b.left, p.Y()-b.top
+	h := b.height
+	if o.showStats {
+		h -= 32 * scale
+	}
+	over := w.viewMenu.page == nil && y >= 0 && y < h && matrix.Abs(x-b.width*o.fraction) < 14*scale
+	if over && mouse.Pressed(hid.MouseButtonLeft) {
+		o.dragging = true
+	}
+	consume := over || o.dragging
+	if o.dragging {
+		o.fraction = max(.05, min(.95, x/b.width))
+		if !mouse.Held(hid.MouseButtonLeft) && !mouse.Pressed(hid.MouseButtonLeft) {
+			o.dragging = false
+		}
+	}
+	width := b.width * o.fraction
+	if o.image.Base().ToPanel().Background() != tex {
+		o.image.SetTexture(tex)
+	}
+	o.image.Base().ShaderData().UVs = matrix.Vec4{0, 0, o.fraction, 1}
+	applyStageWorkspaceUIBounds(o.image.Base(), stageWorkspaceUIBounds{b.left, b.top, width, b.height}, 2.5)
+	applyStageWorkspaceUIBounds(o.divider.Base(), stageWorkspaceUIBounds{b.left + width - scale, b.top, 2 * scale, h}, 4)
+	applyStageWorkspaceUIBounds(o.handle.Base(), stageWorkspaceUIBounds{b.left + width - 14*scale, b.top + h/2 - 14*scale, 28 * scale, 28 * scale}, 5)
+	o.handle.Label().SetFontSize(12 * scale)
+	o.image.Base().Show()
+	o.divider.Base().Show()
+	o.handle.Base().Show()
+	return consume
 }

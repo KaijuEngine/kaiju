@@ -1,33 +1,49 @@
 <!DOCTYPE html>
 <html data-kaiju-trim-indent>
-	<head>
-		<link rel="stylesheet" href="kaiju:theme" />
-		<link rel="stylesheet" href="editor/ui/workspace/stage_workspace_panels.css" />
-		<link rel="stylesheet" href="editor/ui/workspace/stage_workspace_content.css" />
-	</head>
-	<body>
-		<img id="dragPreview" src="editor/textures/icons/file.png" />
-		<div id="contentArea">
-			<div id="filterArea" class="left edPanelBg">
-				<input type="text" class="topSearch" placeholder="Content search..." onchange="inputFilter" />
-				{{range $filter , $count := .Filters}}
-					<span class="filterBtn" data-type="{{$filter}}" onclick="clickFilter">{{$filter}}</span>
-				{{end}}
-				<input type="text" placeholder="Tag search..." onchange="tagFilter" />
-				<div id="tagFilterList">
-					{{range $tag , $count := .Tags}}
-					<span class="filterBtn" group="tag" data-tag="{{$tag}}" onclick="clickFilter">{{$tag}}</span>
-					{{end}}
-				</div>
+<head>
+	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/workspace/stage_workspace_panels.css" />
+	<link rel="stylesheet" href="editor/ui/workspace/stage_workspace_content.css" />
+</head>
+<body>
+	<img id="dragPreview" src="editor/textures/icons/file.png" />
+	<div id="contentArea">
+		<div class="shelfBar">
+			<div class="shelfTitle" onclick="toggleShelf" title="Toggle content shelf">
+				<span class="icon accent">&#xE2C8;</span><span>Content</span><span id="shelfArrow" class="icon">&#xE5CF;</span>
 			</div>
-			<div id="contentPreviewArea" class="right edPanelBgDark">
-				<span id="entryTemplate" data-type="" group="entry" class="entry" ondblclick="dblClickEntry" ondragstart="entryDragStart" onmouseenter="entryMouseEnter" onmouseleave="entryMouseLeave" onmousemove="entryMouseMove" onrightclick="rightClickContent">
-					<img class="preview" src="editor/textures/icons/file.png" />
-					<div class="entryLabel">Name...</div>
-					<img class="typeThumb" src="editor/textures/icons/file.png" />
-					<span class="meshExpand" onclick="toggleMeshEntry">+</span>
-				</span>
+			<span class="assetCount" id="assetCount">0 assets</span>
+			<div class="search"><input type="text" placeholder="Search content" onchange="inputFilter" /><span class="icon">&#xE8B6;</span></div>
+			<button class="icon" id="filterToggle" title="Filter by type or tag" onclick="toggleFilters">&#xE152;</button>
+			<div class="views">
+				<button class="icon active" id="gridView" title="Grid view" onclick="setShelfView">&#xE5C3;</button>
+				<button class="icon" id="listView" title="List view" onclick="setShelfView">&#xE896;</button>
 			</div>
 		</div>
-	</body>
+		<div id="contentPreviewArea">
+			<div id="entryTemplate" group="entry" class="entry" ondblclick="dblClickEntry" ondragstart="entryDragStart" onmouseenter="entryMouseEnter" onmouseleave="entryMouseLeave" onmousemove="entryMouseMove" onrightclick="rightClickContent">
+				<img class="preview" src="editor/textures/icons/file.png" />
+				<div class="entryLabel">Name...</div>
+				<span class="icon typeThumb">&#xE24D;</span>
+				<span class="meshExpand" onclick="toggleMeshEntry">+</span>
+				<span class="typeLabel">Mesh</span>
+			</div>
+		</div>
+		<div id="shelfEmpty">No matching assets</div>
+	</div>
+	<div id="filterArea" onmiss="closeFilters">
+		<div class="filterTitle"><span>Asset type</span><button class="icon" onclick="closeFilters" title="Close filters">&#xE5CD;</button></div>
+		<div class="filterList">{{range $filter , $count := .Filters}}
+			<div class="filterBtn" data-type="{{$filter}}" onclick="clickFilter">{{$filter}}</div>
+		{{end}}</div>
+		<input type="text" id="tagSearch" placeholder="Search tags" onchange="tagFilter" />
+		<div class="filterList" id="tagFilterList">
+			<div class="filterBtn" id="tagTemplate" group="tag" data-tag="" onclick="clickFilter">Tag</div>
+			{{range $tag , $count := .Tags}}
+			<div class="filterBtn" group="tag" data-tag="{{$tag}}" onclick="clickFilter">{{$tag}}</div>
+			{{end}}
+		</div>
+		<div class="hint">Alt + click to exclude</div>
+	</div>
+</body>
 </html>

@@ -45,16 +45,24 @@ const (
 	hierarchyLockLocked      = "\ue897"
 	hierarchyLockUnlocked    = "\ue898"
 	hierarchyEntryChildStart = 1
-	hierarchyIndentStep      = 10
+	hierarchyIndentStep      = 14
 	// Match the left offsets of .hierarchyToggle and .entryName in
 	// stage_workspace_hierarchy.css, rows at depth 0 use those as-is
-	hierarchyToggleLeft = 40
-	hierarchyNameLeft   = 58
+	hierarchyToggleLeft = 2
+	hierarchyNameLeft   = 44
 )
 
 func (hui *WorkspaceHierarchyUI) setupFuncs() map[string]func(*document.Element) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.setupFuncs").End()
 	return map[string]func(*document.Element){
+		"addEntity": func(*document.Element) {
+			w := hui.workspace.Value()
+			if e, ok := w.CreateNewEntity(); ok {
+				w.stageView.Manager().ClearSelection()
+				w.stageView.Manager().SelectEntity(e)
+			}
+		},
+		"foldHierarchy":          hui.foldAll,
 		"hierarchySearch":        hui.hierarchySearch,
 		"selectEntity":           hui.selectEntity,
 		"entityContextMenu":      hui.entityContextMenu,
@@ -91,6 +99,22 @@ func (hui *WorkspaceHierarchyUI) open() {
 	hui.entityTemplate.UI.Hide()
 	hui.hierarchyArea.UI.Show()
 	hui.hierarchyDragPreview.UI.Hide()
+}
+
+func (hui *WorkspaceHierarchyUI) foldAll(*document.Element) {
+	if hui.isSearching() {
+		return
+	}
+	rows := hui.hierarchyRows()
+	collapse := slices.ContainsFunc(rows, func(row *document.Element) bool {
+		return hui.hasHierarchyChildren(row) && row.Attribute("data-collapsed") != "true"
+	})
+	for _, row := range rows {
+		if hui.hasHierarchyChildren(row) {
+			row.SetAttribute("data-collapsed", strconv.FormatBool(collapse))
+		}
+	}
+	hui.refreshRowVisibility()
 }
 
 func (hui *WorkspaceHierarchyUI) hierarchySearch(e *document.Element) {
@@ -689,17 +713,21 @@ func (hui *WorkspaceHierarchyUI) entityCreated(e *editor_stage_manager.StageEnti
 	cpy := hui.doc.DuplicateElement(hui.entityTemplate)
 	hui.doc.SetElementId(cpy, e.StageData.Description.Id)
 	cpy.SetAttribute("data-collapsed", "false")
-	eye := cpy.Children[0].Children[0].InnerLabel()
+	eye := entryHeader(cpy).Children[0]
+	refreshEye := func(visible bool) {
+		hui.setActionState(eye, "eye", !visible, hierarchyEyeOpen, hierarchyEyeClosed)
+	}
+	refreshEye(e.IsActive())
 	hui.refreshEntityLock(cpy, e.IsLocked())
 	entryNameLabel(cpy).SetText(e.Name())
 	hui.refreshHierarchyToggle(cpy)
 	activateEvtId := e.OnActivate.Add(func() {
-		eye.SetText(hierarchyEyeOpen)
+		refreshEye(true)
 	})
 	deactivateEvtId := e.OnDeactivate.Add(func() {
-		eye.SetText(hierarchyEyeClosed)
+		refreshEye(false)
 	})
-	eye.Base().Entity().OnDestroy.Add(func() {
+	eye.UI.Entity().OnDestroy.Add(func() {
 		e.OnActivate.Remove(activateEvtId)
 		e.OnDeactivate.Remove(deactivateEvtId)
 	})
@@ -860,10 +888,11 @@ func SetHierarchyRowDepth(doc *document.Document, row *document.Element, depth i
 	nameLeft := hierarchyNameLeft + indent
 	doc.SetElementStylePropertyWithoutApply(entryToggle(row),
 		"left", strconv.Itoa(hierarchyToggleLeft+indent)+"px")
+	doc.SetElementStylePropertyWithoutApply(entryHeader(row).Children[4], "left", strconv.Itoa(21+indent)+"px")
 	name := entryName(row)
 	doc.SetElementStylePropertyWithoutApply(name, "left", strconv.Itoa(nameLeft)+"px")
 	doc.SetElementStylePropertyWithoutApply(name, "width",
-		"calc(100% - "+strconv.Itoa(nameLeft)+"px)")
+		"calc(100% - "+strconv.Itoa(nameLeft+46)+"px)")
 }
 
 // rowDepth returns how many hierarchy rows are above the given row, a row
@@ -882,11 +911,14 @@ func (hui *WorkspaceHierarchyUI) refreshHierarchyToggle(row *document.Element) {
 	if toggle == nil {
 		return
 	}
+	kind := entryHeader(row).Children[4].InnerLabel()
 	if !hui.hasHierarchyChildren(row) {
+		kind.SetText("\ue9fe")
 		row.SetAttribute("data-collapsed", "false")
 		toggle.InnerLabel().SetText("")
 		return
 	}
+	kind.SetText("\ue2c8")
 	if row.Attribute("data-collapsed") == "true" {
 		toggle.InnerLabel().SetText(hierarchyToggleCollapsed)
 	} else {
@@ -900,10 +932,22 @@ func (hui *WorkspaceHierarchyUI) refreshEntityLock(row *document.Element, locked
 	if lock == nil {
 		return
 	}
-	if locked {
-		lock.InnerLabel().SetText(hierarchyLockLocked)
+	hui.setActionState(lock, "lock", locked, hierarchyLockUnlocked, hierarchyLockLocked)
+}
+
+func (hui *WorkspaceHierarchyUI) setActionState(el *document.Element, class string, set bool, off, on string) {
+	if set {
+		el.InnerLabel().SetText(on)
 	} else {
-		lock.InnerLabel().SetText(hierarchyLockUnlocked)
+		el.InnerLabel().SetText(off)
+	}
+	if el.HasClass("set") != set {
+		classes := []string{"icon", "entryActionIcon", class}
+		if set {
+			classes = append(classes, "set")
+		}
+		hui.doc.SetElementClassesWithoutApply(el, classes...)
+		hui.queueApplyStyles()
 	}
 }
 
@@ -953,12 +997,12 @@ func (hui *WorkspaceHierarchyUI) updateEntityName(id, name string) {
 
 func (hui *WorkspaceHierarchyUI) extendHeight() {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.extendHeight").End()
-	hui.doc.SetElementClasses(hui.hierarchyArea, "edPanelBg", "sideBarTall")
+	hui.doc.SetElementClasses(hui.hierarchyArea, "sideBarClosed")
 }
 
 func (hui *WorkspaceHierarchyUI) standardHeight() {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.standardHeight").End()
-	hui.doc.SetElementClasses(hui.hierarchyArea, "edPanelBg", "sideBarStandard")
+	hui.doc.SetElementClasses(hui.hierarchyArea, "sideBarStandard")
 }
 
 func entryToggle(row *document.Element) *document.Element {

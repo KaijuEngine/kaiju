@@ -37,6 +37,7 @@ type WorkspaceContentUI struct {
 	contentArea        *document.Element
 	contentPreviewArea *document.Element
 	filterArea         *document.Element
+	collapsed          bool
 	dragPreview        *document.Element
 	entryTemplate      *document.Element
 	contentLoader      content_workspace.BatchedContentLoader
@@ -70,6 +71,18 @@ func (d StageDragContent) DragUpdate() {
 
 func (cui *WorkspaceContentUI) setupFuncs() map[string]func(*document.Element) {
 	return map[string]func(*document.Element){
+		"toggleShelf": func(*document.Element) { cui.workspace.Value().ToggleContentPanel() },
+		"toggleFilters": func(*document.Element) {
+			if cui.collapsed {
+				cui.workspace.Value().ToggleContentPanel()
+			}
+			hasTags := len(cui.workspace.Value().pageData.Tags) > 0
+			cui.element("tagSearch").UI.SetVisibility(hasTags)
+			cui.element("tagFilterList").UI.SetVisibility(hasTags)
+			cui.filterArea.UI.SetVisibility(!cui.filterArea.UI.IsActive())
+		},
+		"closeFilters":      func(*document.Element) { cui.filterArea.UI.Hide() },
+		"setShelfView":      cui.setShelfView,
 		"inputFilter":       cui.inputFilter,
 		"tagFilter":         cui.tagFilter,
 		"clickFilter":       cui.clickFilter,
@@ -112,8 +125,55 @@ func (cui *WorkspaceContentUI) setup(w *StageWorkspace, edEvts *editor_events.Ed
 	edEvts.OnTagNoLongerInUse.Add(cui.handleTagNoLongerInUse)
 }
 
+func (cui *WorkspaceContentUI) element(id string) *document.Element {
+	el, _ := cui.doc.GetElementById(id)
+	return el
+}
+
+func (cui *WorkspaceContentUI) setShelfView(e *document.Element) {
+	if cui.collapsed {
+		cui.workspace.Value().ToggleContentPanel()
+	}
+	for _, id := range []string{"gridView", "listView"} {
+		button := cui.element(id)
+		classes := []string{"icon"}
+		if button == e {
+			classes = append(classes, "active")
+		}
+		cui.doc.SetElementClassesWithoutApply(button, classes...)
+	}
+	if e.Attribute("id") == "listView" {
+		cui.doc.SetElementClasses(cui.contentPreviewArea, "list")
+	} else {
+		cui.doc.SetElementClasses(cui.contentPreviewArea)
+	}
+	cui.contentPreviewArea.UIPanel.ResetScroll()
+}
+
+func (cui *WorkspaceContentUI) layout(full bool) {
+	classes := []string{}
+	if full {
+		classes = append(classes, "full")
+	}
+	cui.doc.SetElementClassesWithoutApply(cui.filterArea, classes...)
+	if cui.collapsed {
+		classes = append(classes, "closed")
+	}
+	cui.doc.SetElementClasses(cui.contentArea, classes...)
+	cui.filterArea.UI.Hide()
+	cui.contentPreviewArea.UI.SetVisibility(!cui.collapsed)
+	if cui.collapsed {
+		cui.element("shelfArrow").InnerLabel().SetText("\ue5ce")
+	} else {
+		cui.element("shelfArrow").InnerLabel().SetText("\ue5cf")
+	}
+	cui.runFilter()
+}
+
 func (cui *WorkspaceContentUI) open() {
 	defer tracing.NewRegion("WorkspaceContentUI.open").End()
+	cui.element("tagTemplate").UI.Hide()
+	cui.filterArea.UI.Hide()
 	cui.entryTemplate.UI.Hide()
 	cui.dragPreview.UI.Hide()
 	cui.tooltip.Hide()
@@ -163,13 +223,9 @@ func (cui *WorkspaceContentUI) addContentBatch(ids []string) {
 		cpys[i].SetAttribute("data-expanded", "false")
 		lbl := cpys[i].Children[1].Children[0].UI.ToLabel()
 		lbl.SetText(cc.Config.Name)
+		cpys[i].Children[4].InnerLabel().SetText(cc.Config.Type)
 		cui.loadEntryImage(cpys[i], cc)
-		tex, err := w.Host.TextureCache().TextureWithPriority(
-			fmt.Sprintf("editor/textures/icons/%s.png", cc.Config.Type),
-			textures.TextureFilterLinear, rendering.TextureUploadPriorityHigh)
-		if err == nil {
-			cpys[i].Children[2].UI.ToPanel().SetBackground(tex)
-		}
+		cpys[i].Children[2].InnerLabel().SetText(content_workspace.TypeIcon(cc.Config.Type))
 		submeshes := meshSubmeshes(cc.Config.Mesh)
 		cpys[i].SetAttribute("data-has-submeshes", fmt.Sprintf("%t", len(submeshes) > 1))
 		cui.setMeshExpandVisible(cpys[i], len(submeshes) > 1)
@@ -210,7 +266,7 @@ func (cui *WorkspaceContentUI) setSubmeshEntryIcon(e *document.Element) {
 		return
 	}
 	e.Children[0].UI.ToPanel().SetBackground(tex)
-	e.Children[2].UI.ToPanel().SetBackground(tex)
+	e.Children[2].InnerLabel().SetText(content_workspace.TypeIcon("Mesh"))
 }
 
 func (cui *WorkspaceContentUI) setMeshExpandVisible(e *document.Element, visible bool) {
@@ -237,12 +293,13 @@ func (cui *WorkspaceContentUI) removeContent(ids []string) {
 		} else {
 			slog.Error("failed to find element to remove", "id", id)
 		}
-		for _, entry := range cui.doc.GetElementsByGroup("entry") {
+		for _, entry := range slices.Clone(cui.doc.GetElementsByGroup("entry")) {
 			if entry != nil && entry.Attribute("data-parent-id") == id {
 				cui.doc.RemoveElement(entry)
 			}
 		}
 	}
+	cui.runFilter()
 }
 
 func (cui *WorkspaceContentUI) renameContent(id string) {
@@ -334,7 +391,18 @@ func (cui *WorkspaceContentUI) tagFilter(e *document.Element) {
 func (cui *WorkspaceContentUI) runFilter() {
 	defer tracing.NewRegion("WorkspaceContentUI.runFilter").End()
 	w := cui.workspace.Value()
+	button := cui.element("filterToggle")
+	filtered := len(cui.typeFilters)+len(cui.tagFilters)+len(cui.typeFiltersDisable)+len(cui.tagFiltersDisable) > 0
+	if button.HasClass("active") != filtered {
+		if filtered {
+			cui.doc.SetElementClassesWithoutApply(button, "icon", "active")
+		} else {
+			cui.doc.SetElementClassesWithoutApply(button, "icon")
+		}
+		cui.doc.ApplySubtreeStyles(button)
+	}
 	entries := cui.doc.GetElementsByGroup("entry")
+	count := 0
 	for i := range entries {
 		e := entries[i]
 		id, _ := stageContentEntryRef(e)
@@ -353,8 +421,25 @@ func (cui *WorkspaceContentUI) runFilter() {
 				visible = true
 			}
 		}
+		if visible && e.Attribute("data-parent-id") == "" {
+			count++
+		}
 		e.UI.SetVisibility(visible)
 		cui.setMeshExpandVisible(e, visible && e.Attribute("data-parent-id") == "" && e.Attribute("data-has-submeshes") == "true")
+	}
+	caption := fmt.Sprintf("%d assets", count)
+	if count == 1 {
+		caption = "1 asset"
+	}
+	cui.element("assetCount").InnerLabel().SetText(caption)
+	empty := cui.element("shelfEmpty")
+	empty.UI.SetVisibility(count == 0 && !cui.collapsed)
+	if count == 0 {
+		msg := "No matching assets"
+		if len(entries) <= 1 {
+			msg = "Add files in the Content workspace to get started."
+		}
+		empty.InnerLabel().SetText(msg)
 	}
 	w.contentUI.contentPreviewArea.UIPanel.ResetScroll()
 	w.Host.RunOnMainThread(cui.doc.Clean)
@@ -394,14 +479,15 @@ func (cui *WorkspaceContentUI) clickFilter(e *document.Element) {
 		if inverted {
 			className = "inverted"
 		}
-		cui.doc.SetElementClasses(e, "filterBtn", className)
+		cui.doc.SetElementClassesWithoutApply(e, "filterBtn", className)
 		targetList.Add(name)
 	} else {
-		cui.doc.SetElementClasses(e, "filterBtn")
+		cui.doc.SetElementClassesWithoutApply(e, "filterBtn")
 		targetList.Remove(name)
 	}
 	// Remove it from inverse list in both cases intentionally
 	invTargetList.Remove(name)
+	cui.doc.ApplySubtreeStyles(e)
 	cui.runFilter()
 }
 
@@ -436,10 +522,7 @@ func (cui *WorkspaceContentUI) dropContent() {
 	w := cui.workspace.Value()
 	m := &w.Host.Window.Mouse
 	defer tracing.NewRegion("WorkspaceContentUI.dropContent").End()
-	inContentArea := cui.contentArea.UI.Entity().Transform.ContainsPoint2D(m.CenteredPosition())
-	inDetailsArea := w.hierarchyUI.hierarchyArea.UI.Entity().Transform.ContainsPoint2D(m.CenteredPosition())
-	inHierarchyArea := w.detailsUI.detailsArea.UI.Entity().Transform.ContainsPoint2D(m.CenteredPosition())
-	if !inContentArea && !inDetailsArea && !inHierarchyArea {
+	if _, inside := w.stageView.HoveredViewportKind(); inside {
 		cc, err := w.ed.Cache().Read(cui.dragContentId)
 		if err != nil {
 			slog.Error("failed to read the content to spawn from cache", "id", cui.dragContentId)
@@ -566,12 +649,12 @@ func (cui *WorkspaceContentUI) refreshFilterOnContentChange() {
 }
 
 func (cui *WorkspaceContentUI) handleNewFilterTag(newTag string) {
-	slog.Info("New Tag recieved")
 	w := cui.workspace.Value()
 	w.pageData.Tags[newTag]++
 
-	tagBtnElms := cui.doc.GetElementsByClass("filterBtn")[0]
-	newFilterBtn := cui.doc.DuplicateElement(tagBtnElms)
+	newFilterBtn := cui.doc.DuplicateElement(cui.element("tagTemplate"))
+	cui.doc.SetElementId(newFilterBtn, "")
+	newFilterBtn.UI.Show()
 
 	newFilterBtn.SetAttribute("data-tag", newTag)
 	newFilterBtn.SetAttribute("group", "tag")
@@ -584,11 +667,14 @@ func (cui *WorkspaceContentUI) handleTagNoLongerInUse(removedTag string) {
 
 	w := cui.workspace.Value()
 	delete(w.pageData.Tags, removedTag)
+	cui.tagFilters.Remove(removedTag)
+	cui.tagFiltersDisable.Remove(removedTag)
 
 	tagElms := cui.doc.GetElementsByClass("filterBtn")
 	for _, elm := range tagElms {
 		if elm.Attribute("data-tag") == removedTag {
 			cui.doc.RemoveElement(elm)
+			cui.runFilter()
 			break
 		}
 	}

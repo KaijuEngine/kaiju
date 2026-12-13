@@ -8,7 +8,30 @@ package document
 
 import (
 	"testing"
+
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/platform/windowing"
 )
+
+func TestBodyIndexedLikeOtherElements(t *testing.T) {
+	host := engine.NewHost("body", nil, assets.NewMockDB(nil))
+	host.Window = &windowing.Window{}
+	host.UILateUpdater = engine.NewUpdater()
+	man := &ui.Manager{Host: host}
+	man.Group.Attach(host)
+	doc := DocumentFromHTMLString(man, `<body id="menu" class="active" group="chrome"><div></div></body>`, nil, nil)
+	body, ok := doc.GetElementById("menu")
+	if !ok || body != doc.Elements[0] {
+		t.Fatal("missing body ID")
+	}
+	for _, result := range [][]*Element{doc.GetElementsByTagName("body"), doc.GetElementsByClass("active"), doc.GetElementsByGroup("chrome")} {
+		if len(result) != 1 || result[0] != body {
+			t.Fatal("expected the body to be indexed exactly once")
+		}
+	}
+}
 
 func TestClassifyHTMLInputType(t *testing.T) {
 	t.Parallel()

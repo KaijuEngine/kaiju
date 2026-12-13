@@ -110,6 +110,32 @@ func (c *RigidBodyEntityDataRenderer) Update(host *engine.Host, target *editor_s
 }
 
 func rigidBodyLoadWireframe(host *engine.Host, g rigidBodyGizmo, transform *matrix.Transform) (rendering.DrawInstance, error) {
+	return rigidBodyWireframe(host, g, transform, rendering.RenderLayerEditor)
+}
+
+// SyncCollisionOverlay shares the authored shape and mesh with the selection
+// gizmo. A separate drawing lets individual cameras opt in without changing
+// the selected entity or activating gizmos in other panes.
+func SyncCollisionOverlay(host *engine.Host, target *editor_stage_manager.StageEntity, source, overlay rendering.DrawInstance) (rendering.DrawInstance, rendering.DrawInstance) {
+	r, _ := renderers[engine_entity_data_physics.BindingKey()].(*RigidBodyEntityDataRenderer)
+	if r == nil {
+		return nil, nil
+	}
+	g := r.Wireframes[target]
+	if g.ShaderData == source {
+		return source, overlay
+	}
+	if overlay != nil {
+		overlay.Destroy()
+	}
+	if g.ShaderData == nil {
+		return nil, nil
+	}
+	draw, _ := rigidBodyWireframe(host, g, &target.Transform, rendering.RenderLayerEditorCollision)
+	return g.ShaderData, draw
+}
+
+func rigidBodyWireframe(host *engine.Host, g rigidBodyGizmo, transform *matrix.Transform, layer rendering.RenderLayerMask) (rendering.DrawInstance, error) {
 	material, err := host.MaterialCache().Material(assets.MaterialDefinitionEdTransformWire)
 	if err != nil {
 		slog.Error("failed to load the grid material", "error", err)
@@ -141,6 +167,9 @@ func rigidBodyLoadWireframe(host *engine.Host, g rigidBodyGizmo, transform *matr
 	sd := shader_data_registry.Create(material.Shader.DrawInstanceDataName())
 	gsd := sd.(*shader_data_registry.ShaderDataEdTransformWire)
 	gsd.Color = matrix.NewColor(0, 1, 0, 1)
+	if layer == rendering.RenderLayerEditorCollision {
+		gsd.Color = matrix.NewColor(.18, .8, 1, 1)
+	}
 	if (g.Shape == engine_entity_data_physics.ShapeMesh && !g.HasMesh) ||
 		(g.Shape == engine_entity_data_physics.ShapeTerrain && !g.HasTerrain) {
 		gsd.Color = matrix.ColorYellow()
@@ -165,7 +194,7 @@ func rigidBodyLoadWireframe(host *engine.Host, g rigidBodyGizmo, transform *matr
 		Mesh:       wireframe,
 		ShaderData: gsd,
 		Transform:  transform,
-		Layer:      rendering.RenderLayerEditor,
+		Layer:      layer,
 		ViewCuller: &host.Cameras.Primary,
 	})
 	return gsd, nil

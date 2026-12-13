@@ -1,208 +1,81 @@
-#detailsArea {
-	position: absolute;
-	right: 0;
-	top: var(--ed-menu-bar-height);
-	width: 18%;
-	color: white;
-	border-left: 2px solid black;
+#detailsArea { right: 0; width: var(--stage-details); border-left: 1px solid #413E3C; background-color: #211F1E; }
+#detailsEmpty { padding: 8px 18px; width: 100%; color: #BCB6B1; }
+#detailsBody { width: 100%; height: calc(100% - 48px); padding: 0 14px 14px; overflow-y: auto; }
+.identity, .groupTitle, .groupHeader, .dataControls, .field, .dataActions, .components, .entityDataField, #entityDataSelectorHeader {
+	display: flex; align-items: center;
 }
-.detailsBody {
-	width: 100%;
-	height: 100%;
-	overflow-y: scroll;
-}
-#detailsName {
-	margin-top: 0.5em;
-}
-.tformX, .tformY, .tformZ {
-	vertical-align: top;
-	height: 1.2em;
-	padding-left: 3px;
-	margin-left: 0.25em;
-	margin-bottom: 0.5em;
-}
-.tformX { background-color: #A00; }
-.tformY { background-color: #080; }
-.tformZ { background-color: #00C; }
-.dataContentId {
-	width: 100%;
-	background-color: #282828;
-	color: #AAA;
-	border: 2px solid black;
-}
-.dataContentId .dragHover {
-	background-color: var(--ed-row-selected);
-}
-.dataEntityId {
-	display: inline-block;
-	width: calc(100% - 2em);
-	background-color: #282828;
-	color: #AAA;
-	border: 2px solid black;
-}
-.dataEntityId.dragHover {
-	background-color: #26465F;
-}
-.dataEntityIdInvalid {
-	color: #FFB3B3;
-	border-color: #A33;
-}
-.dataTable {
-	width: calc(100% - 0.5em);
-	padding: 5px;
-	font-size: 0.8em;
-}
+.identity, .dataTable, .dataBindingBlock, .groupHeader, .groupRows, .field, .entityDataField,
+#boundEntityDataList, #shaderInstanceDataList, .dataActions, #entityDataSelectorHeader { width: 100%; }
+.identity { gap: 10px; height: 34px; margin-bottom: 13px; }
+.identity .icon { color: #DAD5D1; font-size: 21px; }
+#detailsName { flex: 1; height: 34px; font-size: 14px; font-weight: 600; }
+#detailsMultiSelect { color: #BCB6B1; margin-bottom: 10px; }
 .dataBindingBlock {
-	background-color: #282828;
-	color: white;
-	border: 2px solid #AAA;
-	margin-bottom: 0.2em;
+	background-color: #252423; border: 1px solid #413E3C;
+	border-radius: 6px; margin-bottom: 12px;
 }
-.center { text-align: center; }
-.entityDataFieldHidden {
-	display: none;
+.groupHeader { height: 35px; background-color: #302D2B; border-radius: 5px 5px 0 0; padding: 0 8px 0 11px; }
+.groupTitle { flex: 1; min-width: 0; height: 100%; gap: 8px; font-weight: 600; color: #F2D0C5; cursor: pointer; }
+.titleText { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.groupTitle:hover { color: white; }
+.field, .entityDataField {
+	height: 40px; padding: 0 10px; border-top: 1px solid #363331; gap: 6px; color: #DAD5D1;
 }
-.entityDataFieldDisabled {
-	color: #777;
+.field:hover, .entityDataField:hover { background-color: #2C2927; }
+.label { width: 60px; }
+.axis, .asset { flex: 1; min-width: 0; position: relative; height: 29px; }
+.axis input[type="text"] { height: 100%; font-size: 12px; padding: 0 3px 0 21px; }
+.axis span, .asset .icon { display: flex; align-items: center; position: absolute; height: 100%; left: 7px; top: 0; pointer-events: none; }
+.axis span { font-size: 11px; font-weight: 600; }
+.axisX { color: #EE9989; }
+.axisY { color: #A2CF92; }
+.axisZ { color: #94B6FB; }
+.asset .arrow { left: calc(100% - 24px); }
+.asset .dataContentId { padding: 0 26px 0 31px; }
+.dataContentId, .dataEntityId, .colorField {
+	display: flex; align-items: center; height: 29px; width: 100%; padding: 0 8px;
+	background-color: #1B1A1A; border: 1px solid #494644; color: #F4F4F5;
+	border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
 }
-.entityDataValidation {
-	width: calc(100% - 0.7em);
-	padding: 0.35em;
-	margin: 0.25em;
-	background-color: #1C1C1C;
-	border-left: 3px solid #AAA;
-	color: #DDD;
-	font-size: 0.85em;
+.dataContentId:hover, .dataEntityId:hover, .edColorPickInput:hover { border-color: #ABA7A5; }
+.dataContentId.dragHover, .dataEntityId.dragHover { background-color: #4E322C; border-color: #D58066; }
+.dataEntityIdInvalid { color: #FFB3B3; border-color: #A33; }
+.entityDataField > span { width: 36%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.entityDataField > div { flex: 1; min-width: 0; }
+.components { gap: 4px; }
+.components input[type="text"], .components .dataEntityId { flex: 1; min-width: 0; padding: 0 4px; font-size: 12px; }
+.dataCheck { width: 16px; height: 16px; }
+.colorField { gap: 9px; font-size: 12px; }
+.edColorPickInput { width: 30px; height: 19px; border-radius: 3px; cursor: pointer; }
+.entityDataValidation { width: 100%; padding: 8px; background-color: #3A311B; border-left: 3px solid #D6A533; color: #FFD56A; }
+.dataActions { gap: 8px; }
+.addEntityDataButton { flex: 1; }
+.dataEntityIdClear, .deleteButton, .copyIcon, .pasteIcon, #entityDataSelectorHeader button {
+	width: 26px; height: 26px; padding: 0; font-size: 16px; font-family: 'MaterialIcons-Regular';
+	color: #BCB6B1; background-color: transparent; border: none;
 }
-.entityDataValidationWarning {
-	background-color: #3A311B;
-	border-left-color: #D6A533;
-	color: #FFD56A;
-}
-.dataInput {
-	width: 100%;
-	height: 1.6em;
-	font-size: 0.8em;
-	margin-bottom: 0.2em;
-}
-.dataCheck {
-	width: 0.8em;
-	height: 0.8em;
-	margin-left: 5px;
-	margin-bottom: 0.2em;
-}
-.smallInput, .smallerInput {
-	width: 4.3em;
-	height: 1.6em;
-	font-size: 0.8em;
-}
-.tformInput {
-	margin-left: 0;
-	width: calc(33% - 9px);
-	max-width: 5.375em;
-	height: 1.5em;
-	font-size: 0.8em;
-	vertical-align: top;
-}
-.smallerInput {
-	width: 3.15em;
-}
-.entityDataListEntry {
-	width: 100%;
-	background-color: #282828;
-	color: #AAA;
-	padding: 0.35em;
-	margin-bottom: 0.2em;
-}
-.entityDataListEntry:hover {
-	background-color: #353535;
-	color: white;
-}
-.addEntityDataButton {
-	width: calc(100% - 2em);
-	height: 2em;
-	margin: 0.25em;
-	background-color: #282828;
-	color: #AAA;
-	border: 2px solid #575757;
-}
-.addEntityDataButton:hover {
-	background-color: #575757;
-	color: white;
-}
-.edColorPickInput {
-	width: 100%;
-	height: 2em;
-	border: 5px solid black;
-}
-.dataControls {
-	width: 4.5em;
-	height: 1.5em;
-}
-.dataEntityIdClear, .deleteButton, .copyIcon, .pasteIcon {
-	padding: 0;
-	line-height: 1em;
-	width: 1.5em;
-	height: 1.5em;
-	font-size: 0.7em;
-	font-family: 'MaterialIcons-Regular';
-}
+.dataActions .pasteIcon { width: 32px; height: 31px; border: 1px solid #504D4A; background-color: #32302E; }
+.deleteButton:hover { color: #FFAA99; }
 #entityDataSelectorOverlay {
-	position: absolute;
-	left: 0;
-	top: 0;
-	width: 100%;
-	height: 100%;
-	background-color: rgba(0, 0, 0, 0.65);
-	z-index: 80;
+	position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+	background-color: rgba(0, 0, 0, 0.6); z-index: 80;
 }
 #entityDataSelectorWindow {
-	position: absolute;
-	width: 50%;
-	height: 65%;
-	left: 50%;
-	top: 50%;
-	transform: translate(-50%, -50%);
-	color: white;
-	background-color: #121212;
-	border: 5px solid #575757;
-	border-radius: 5px;
-	padding: 1em;
+	position: absolute; width: 50%; height: 65%; left: 50%; top: 50%; transform: translate(-50%, -50%);
+	color: #F4F4F5; background-color: #252423; border: 1px solid #504D4A; border-radius: 9px; padding: 18px;
 }
-#entityDataSelectorHeader {
-	position: relative;
-	height: 2em;
-	margin-bottom: 0.5em;
+#entityDataSelectorHeader { height: 30px; margin-bottom: 10px; }
+#entityDataSelectorHeader span { flex: 1; font-size: 17px; font-weight: 600; }
+#entityDataSearch { margin-bottom: 10px; }
+#entityDataList { width: 100%; height: calc(100% - 80px); overflow-y: auto; }
+.entityDataListEntry { width: 100%; padding: 7px 10px; border-radius: 5px; color: #DAD5D1; }
+.entityDataListEntry:hover { background-color: #393532; color: white; }
+@media (max-width: 1050px) {
+	#detailsBody { padding: 0 9px 10px; }
+	.field, .entityDataField { padding: 0 7px; gap: 4px; }
 }
-#entityDataSelectorHeader span {
-	width: calc(100% - 2em);
-	font-size: 1.1em;
-}
-#entityDataSelectorHeader button {
-	position: absolute;
-	top: 0;
-	right: 0;
-	width: 2em;
-	height: 100%;
-	font-size: 1em;
-	line-height: 1em;
-	font-family: 'MaterialIcons-Regular';
-	background-color: #282828;
-	color: #AAA;
-	border: 2px solid #575757;
-}
-#entityDataSelectorHeader button:hover {
-	background-color: #575757;
-	color: white;
-}
-#entityDataSearch {
-	width: 100%;
-	height: 2em;
-	margin-left: 0;
-	margin-bottom: 0.5em;
-}
-#entityDataList {
-	width: 100%;
-	height: calc(100% - 5em);
-	overflow-y: scroll;
+@media (max-height: 800px) {
+	.identity, .dataBindingBlock { margin-bottom: 8px; }
+	.groupHeader { height: 31px; }
+	.field, .entityDataField { height: 36px; }
 }

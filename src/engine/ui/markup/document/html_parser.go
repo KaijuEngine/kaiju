@@ -585,19 +585,7 @@ func (d *Document) setupBody(h *Element, uiMan *ui.Manager) *Element {
 	bodyPanel.Base().Clean()
 	body.UI = bodyPanel.Base()
 	body.UIPanel = bodyPanel
-	d.Elements = append(d.Elements, body)
-	d.tagElements["body"] = []*Element{body}
-	bodyClasses := body.ClassList()
-	for _, c := range bodyClasses {
-		if len(c) == 0 {
-			continue
-		}
-		if m, ok := d.classElements[c]; ok {
-			d.classElements[c] = append(m, body)
-		} else {
-			d.classElements[c] = []*Element{body}
-		}
-	}
+	d.indexElement(body)
 	return body
 }
 

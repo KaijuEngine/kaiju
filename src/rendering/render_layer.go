@@ -15,6 +15,8 @@ const (
 	RenderLayerIndexEditor
 	RenderLayerIndexEditorPicking
 	RenderLayerIndexEditorGizmoPicking
+	RenderLayerIndexEditorCollision
+	RenderLayerIndexEditorNavigation
 )
 
 const (
@@ -23,6 +25,8 @@ const (
 	RenderLayerEditor             RenderLayerMask = 1 << RenderLayerIndexEditor
 	RenderLayerEditorPicking      RenderLayerMask = 1 << RenderLayerIndexEditorPicking
 	RenderLayerEditorGizmoPicking RenderLayerMask = 1 << RenderLayerIndexEditorGizmoPicking
+	RenderLayerEditorCollision    RenderLayerMask = 1 << RenderLayerIndexEditorCollision
+	RenderLayerEditorNavigation   RenderLayerMask = 1 << RenderLayerIndexEditorNavigation
 	RenderLayerAll                RenderLayerMask = RenderLayerWorld | RenderLayerUI | RenderLayerEditor
 )
 

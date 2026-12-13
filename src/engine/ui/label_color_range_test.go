@@ -46,7 +46,20 @@ import (
 	"testing"
 
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
 )
+
+func TestLabelColorRangeAtEnd(t *testing.T) {
+	data := &labelData{runeShaderData: []*rendering.TextShaderData{{}, {}, {}}}
+	label := &Label{elmData: data}
+	label.ColorRange(0, 1, matrix.ColorRed(), matrix.ColorBlack())
+	label.ColorRange(1, 3, matrix.ColorGreen(), matrix.ColorBlack())
+	for i, want := range []matrix.Color{matrix.ColorRed(), matrix.ColorGreen(), matrix.ColorGreen()} {
+		if got := data.runeShaderData[i].FgColor; got != want {
+			t.Fatalf("glyph %d = %v, want %v", i, got, want)
+		}
+	}
+}
 
 // TestFindColorRangeAppendsAndReturnsStablePointer pins the storage invariant
 // that the old findColorRange implementation violated: each call must append a

@@ -59,12 +59,12 @@ func testMenuBar(host *engine.Host) {
 		panic(err)
 	}
 	sidebar, _ := hierarchy.GetElementById("hierarchyArea")
-	hierarchy.SetElementClasses(sidebar, "edPanelBg", "sideBarStandard")
+	hierarchy.SetElementClasses(sidebar, "sideBarStandard")
 	tray, err := markup.DocumentFromHTMLAsset(&h.workspace, "editor/ui/workspace/stage_workspace_content.go.html", stageViewportUIData(), stageHierarchyNoopFuncs())
 	if err != nil {
 		panic(err)
 	}
-	hideStageHierarchyElement(tray, "dragPreview")
+	hideStageTrayOverlays(tray)
 	win := host.Window
 	scale := func(px int) int { return int(float32(px) * host.UIScale()) }
 	move := func(x, y int) {
