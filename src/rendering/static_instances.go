@@ -22,6 +22,14 @@ type StaticInstances struct {
 	bounds               geometry.AABB
 	affine               bool
 	earlyDepth           bool
+	maskedDepth          bool
+}
+
+// SetMaskedDepthPrepass opts this field into an alpha-tested depth draw
+// before ordinary masked PBR shading. Configure before registration and
+// enable KAIJU_MASKED_PREPASS at startup to build the optional pipeline.
+func (s *StaticInstances) SetMaskedDepthPrepass(enabled bool) {
+	s.maskedDepth = enabled
 }
 
 // SetDepthOccluder keeps this field out of the late Hi-Z dispatches.
@@ -92,6 +100,9 @@ func NewStaticInstanceLOD(mesh *Mesh, models []matrix.Mat4, bounds geometry.AABB
 // completed slot and can lag the displayed frame. Shadows have separate cuts.
 type StaticInstanceStats struct {
 	Placements, Visible, IndirectDraws, DirectDraws, Dispatches int
+	// Additional depth-only draw calls issued this frame, counted separately
+	// so replay never inflates the visibility, geometry or shading totals.
+	MaskedDepthDraws int
 	// Selected triangle lists after instance and range culling, before
 	// backface, clipping and depth tests. MaskedTriangles counts PBR cutouts.
 	Triangles, MaskedTriangles, MaskedInstances int

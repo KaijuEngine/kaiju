@@ -143,16 +143,23 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 					}
 				}
 				shader := viewMaterials[i].Shader
-				if renderPass.queries.slot != nil {
-					renderPass.queries.selectClass(cmd, classifyDraw(shader.data.Fragment, shadow, late))
-				}
-				s := &shader.RenderId
 				push := d.pushConstantData
 				if shadow {
 					push = unsafe.Pointer(&scratch.cascade)
 				}
-				g.renderInstanceRange(cmd,
-					s.graphicsPipeline, s.pipelineLayout, groups, shader, push, view, layerMask, 0, 0)
+				// Replay only this phase's selected fields. Positive depth bias
+				// lets all color draws retain their original order and strict
+				// depth test, even with unselected draws between them.
+				if !shadow && viewMaterials[i].maskedDepthEnabled(view) {
+					if renderPass.queries.slot != nil {
+						renderPass.queries.selectClass(cmd, maskedDepth)
+					}
+					g.passes.geometry.Static.MaskedDepthDraws += g.renderInstanceRange(cmd, true, groups, shader, push, view, layerMask, 0, 0)
+				}
+				if renderPass.queries.slot != nil {
+					renderPass.queries.selectClass(cmd, classifyDraw(shader.data.Fragment, shadow, late))
+				}
+				g.renderInstanceRange(cmd, false, groups, shader, push, view, layerMask, 0, 0)
 			}
 			renderPass.queries.selectClass(cmd, noDrawClass)
 		}
@@ -542,12 +549,29 @@ func writePushConstants(s *Shader, cmd vk.CommandBuffer, layout vk.PipelineLayou
 		s.pipelineInfo.PushConstant.Size, pushConstantData)
 }
 
-func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types.Pipeline, layout gpu_types.PipelineLayout, groups []DrawInstanceGroup, s *Shader, pushConstantData unsafe.Pointer, view RenderViewFrame, layerMask RenderLayerMask, first, count uint32) {
+func (m *Material) maskedDepthEnabled(view RenderViewFrame) bool {
+	s := &m.Shader.RenderId
+	if !s.maskedDepthPipeline.IsValid() || !s.staticPipeline.IsValid() ||
+		view.ViewMode() != RenderViewModeNormal || !m.depthWritingPBR() || m.Shader.data.Fragment != "pbr_masked.frag.spv" {
+		return false
+	}
+	v := view.Key()
+	return v == nil || (v.GeometryView() == GeometryShaded && !v.GeometryFrozen())
+}
+
+func (g *DrawInstanceGroup) maskedDepthSelected() bool {
+	return g.static != nil && g.static.maskedDepth && !g.shadowCaster &&
+		g.EffectiveLayer() == RenderLayerWorld && g.Mesh != nil && !g.Mesh.dynamic
+}
+
+func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, depthOnly bool, groups []DrawInstanceGroup, s *Shader, pushConstantData unsafe.Pointer, view RenderViewFrame, layerMask RenderLayerMask, first, count uint32) int {
 	defer tracing.NewRegion("Vulkan.renderEach").End()
+	pipeline, layout := s.RenderId.graphicsPipeline, s.RenderId.pipelineLayout
 	writePushConstants(s, cmd, vk.PipelineLayout(layout.Handle), pushConstantData)
 	scratch := &g.Painter.drawScratch
 	frame := g.Painter.currentFrame
 	var boundPipeline vk.Pipeline
+	staticDraws := 0
 	for i := range groups {
 		group := &groups[i]
 		if !group.MatchesLayer(layerMask) {
@@ -565,7 +589,12 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 		}
 		split := state.static != nil && state.static.split
 		active := vk.Pipeline(pipeline.Handle)
-		if split {
+		if depthOnly {
+			if !split || !group.maskedDepthSelected() {
+				continue
+			}
+			active = vk.Pipeline(s.RenderId.maskedDepthPipeline.Handle)
+		} else if split {
 			active = vk.Pipeline(s.RenderId.staticPipeline.Handle)
 		}
 		if boundPipeline != active {
@@ -601,7 +630,10 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 					vk.CmdDrawIndexedIndirect(cmd, buffer, vk.DeviceSize(at)*4, 1, 20)
 				} else if n := f.batch.Words[at+1]; n > 0 {
 					vk.CmdDrawIndexed(cmd, mesh.indexCount, n, 0, 0, 0)
+				} else {
+					continue
 				}
+				staticDraws++
 			}
 			continue
 		}
@@ -679,6 +711,7 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 			writePushConstants(s, cmd, vk.PipelineLayout(layout.Handle), pushConstantData)
 		}
 	}
+	return staticDraws
 }
 
 type combinedTargetSpec struct {
@@ -879,7 +912,7 @@ func (g *GPUDevice) renderOrderedUI(cmd vk.CommandBuffer, draws []ShaderDraw, ma
 		shader := materials[e.draw].Shader
 		groups := draws[e.draw].instanceGroups[e.group : e.group+1]
 		draw := func() {
-			g.renderInstanceRange(cmd, shader.RenderId.graphicsPipeline, shader.RenderId.pipelineLayout, groups, shader, unsafe.Pointer(&e.placement.Axes), view, mask, e.first, uint32(end-i))
+			g.renderInstanceRange(cmd, false, groups, shader, unsafe.Pointer(&e.placement.Axes), view, mask, e.first, uint32(end-i))
 		}
 		if len(e.placement.ExtraAxes) == 0 {
 			draw()

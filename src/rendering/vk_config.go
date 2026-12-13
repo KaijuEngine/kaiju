@@ -18,6 +18,17 @@ import (
 // Allow explicit driver-cost comparisons with the same debug binary.
 var useValidationLayers = build.Debug && os.Getenv("KAIJU_VULKAN_VALIDATION") != "0"
 
+// MaskedPrepassMode is a startup option. Both enabled modes build the same
+// pipelines. The scene chooses which static instance groups to mark for replay.
+func MaskedPrepassMode() string {
+	switch mode := os.Getenv("KAIJU_MASKED_PREPASS"); mode {
+	case "selective", "all":
+		return mode
+	default:
+		return "off"
+	}
+}
+
 const (
 	BytesInPixel         = 4
 	MaxCommandPools      = 5

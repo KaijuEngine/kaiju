@@ -16,7 +16,7 @@ import (
 	"kaijuengine.com/tools/jungle"
 )
 
-// Only the occlusion policy may vary. Include both the requested settings and
+// Only the tested policy may vary. Include both the requested settings and
 // independent opening counts to catch accidentally changed scene staging.
 type setup struct {
 	SourceSHA256, SceneSHA256, CameraSHA256, GoVersion, GPUName                            string
@@ -43,12 +43,14 @@ type decisions struct{ Splits, Bypasses, Probes uint64 }
 
 type report struct {
 	setup
-	OcclusionMode        string
-	PipelineStatistics   string
-	Idle, Path           jungle.Measurement
-	IdleGPU, PathGPU     gpu
-	IdleDepth, PathDepth decisions
-	IdleGeometry         struct{ Static rendering.StaticInstanceStats }
+	OcclusionMode              string
+	PipelineStatistics         string
+	MaskedPrepass              string
+	MaskedPrepassSections      int
+	Idle, Path                 jungle.Measurement
+	IdleGPU, PathGPU           gpu
+	IdleDepth, PathDepth       decisions
+	IdleGeometry, PathGeometry struct{ Static rendering.StaticInstanceStats }
 }
 
 func readReport(path string) (report, error) {
@@ -194,16 +196,63 @@ type mode struct {
 	Idle, Path interval
 }
 
-type comparison struct {
-	Control string
-	Setup   setup
-	Modes   map[string]mode
+type experiment string
+
+const (
+	occlusion experiment = "occlusion"
+	masked    experiment = "masked"
+)
+
+func (e experiment) modes() [3]string {
+	if e == masked {
+		return [3]string{"off", "selective", "all"}
+	}
+	return [3]string{"off", "current", "adaptive"}
 }
 
-func compare(paths []string) (comparison, error) {
-	out := comparison{Control: "off", Modes: make(map[string]mode)}
+func (e experiment) mode(r report) (string, error) {
+	prepass := r.MaskedPrepass
+	if prepass == "" { // Captures from before the prepass.
+		prepass = "off"
+	}
+	on := prepass != "off"
+	if (r.MaskedPrepassSections > 0) != on || (r.IdleGeometry.Static.MaskedDepthDraws > 0) != on ||
+		(r.PathGeometry.Static.MaskedDepthDraws > 0) != on {
+		return "", fmt.Errorf("masked depth draws inconsistent with %q", prepass)
+	}
+	if e == masked {
+		modes := e.modes()
+		if r.OcclusionMode != "adaptive" || !slices.Contains(modes[:], prepass) {
+			return "", fmt.Errorf("expected adaptive occlusion and off, selective or all prepass")
+		}
+		if r.Path.TotalMallocs != 0 || r.Path.TotalBytes != 0 {
+			return "", fmt.Errorf("moving path allocated %d objects, %d bytes", r.Path.TotalMallocs, r.Path.TotalBytes)
+		}
+		s := r.IdleGeometry.Static
+		if s.MaskedInstances <= 0 || s.MaskedInstances > s.Visible ||
+			s.MaskedTriangles <= 0 || s.MaskedTriangles > s.Triangles {
+			return "", fmt.Errorf("missing or inconsistent opening masked geometry")
+		}
+		return prepass, nil
+	}
+	if on {
+		return "", fmt.Errorf("use -masked to compare masked prepass captures")
+	}
+	return r.OcclusionMode, nil
+}
+
+type comparison struct {
+	Experiment experiment
+	Control    string
+	Setup      setup
+	Modes      map[string]mode
+}
+
+func (e experiment) compare(paths []string) (comparison, error) {
+	out := comparison{Experiment: e, Control: "off", Modes: make(map[string]mode)}
 	groups := make(map[string][]report)
 	var inputs []os.FileInfo
+	var opening rendering.StaticInstanceStats
 	for i, path := range paths {
 		info, err := os.Stat(path)
 		if err != nil {
@@ -221,6 +270,7 @@ func compare(paths []string) (comparison, error) {
 		}
 		if i == 0 {
 			out.Setup = r.setup
+			opening = r.IdleGeometry.Static
 		} else {
 			a, b := reflect.ValueOf(out.Setup), reflect.ValueOf(r.setup)
 			for j := range a.NumField() {
@@ -229,7 +279,14 @@ func compare(paths []string) (comparison, error) {
 				}
 			}
 		}
-		m := r.OcclusionMode
+		m, err := e.mode(r)
+		if err != nil {
+			return out, fmt.Errorf("%s: %w", path, err)
+		}
+		if s := r.IdleGeometry.Static; e == masked && (s.Visible != opening.Visible || s.Triangles != opening.Triangles ||
+			s.MaskedTriangles != opening.MaskedTriangles || s.MaskedInstances != opening.MaskedInstances) {
+			return out, fmt.Errorf("%s: opening geometry differs from %s", path, paths[0])
+		}
 		groups[m] = append(groups[m], r)
 		out.Modes[m] = mode{Runs: append(out.Modes[m].Runs, path)}
 	}
@@ -237,7 +294,7 @@ func compare(paths []string) (comparison, error) {
 	if n == 0 || len(groups) < 2 {
 		return out, fmt.Errorf("need an off control and at least one candidate mode")
 	}
-	for _, name := range []string{out.Control, "current", "adaptive"} {
+	for _, name := range e.modes() {
 		runs := groups[name]
 		if len(runs) == 0 {
 			continue
@@ -258,16 +315,22 @@ func main() {
 	engine := flag.String("run", "", "launch this Kaiju executable from its own directory for three rounds")
 	dir := flag.String("dir", "", "new run directory for -run (required)")
 	pyramid := flag.Bool("pyramid", false, "compare the Kaiju and Godot isolated pyramid output directories")
+	prepass := flag.Bool("masked", false, "compare masked depth prepass modes with adaptive occlusion fixed")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: junglecompare [-out summary.json] off.json current.json [adaptive.json ...]")
+		fmt.Fprintln(os.Stderr, "   or: junglecompare -masked off.json selective.json [all.json ...]")
 		fmt.Fprintln(os.Stderr, "   or: junglecompare -run ../kaijuengine.com.exe -dir ../.cache/jungle-runs")
 		fmt.Fprintln(os.Stderr, "   or: junglecompare -pyramid <Kaiju directory> <Godot directory>")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
 	paths := flag.Args()
+	e := occlusion
+	if *prepass {
+		e = masked
+	}
 	if *pyramid {
-		if len(paths) != 2 || *dir != "" || *engine != "" {
+		if len(paths) != 2 || *dir != "" || *engine != "" || *prepass {
 			flag.Usage()
 			os.Exit(2)
 		}
@@ -280,7 +343,7 @@ func main() {
 	}
 	if *engine != "" && *dir != "" && len(paths) == 0 {
 		var err error
-		paths, err = capture(*engine, *dir, os.Getenv("KAIJU_JUNGLE"))
+		paths, err = e.capture(*engine, *dir, os.Getenv("KAIJU_JUNGLE"))
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -291,7 +354,7 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	result, err := compare(paths)
+	result, err := e.compare(paths)
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -39,6 +39,8 @@ type jungleSceneReport struct {
 	ClusteredLighting, TemporalAA                                                          bool
 	ShadowMode, OcclusionMode                                                              string
 	PipelineStatistics                                                                     string
+	MaskedPrepass                                                                          string
+	MaskedPrepassSections                                                                  int
 	IdleShadows, PathShadows                                                               rendering.ShadowTotals
 	IdleShadowGPU, PathShadowGPU                                                           jungleShadowTimings
 	SurfacePlacements, StagedPlacements, VirtualSections, InstanceSections, MaskedSections int
@@ -253,6 +255,22 @@ func cookJunglePrototype(s *jungle.Scene, id int, tiers []jungle.InstanceTier) [
 	return parts
 }
 
+// Use already classified LODs. Small cutouts are cheap to shade and the
+// unbounded, full-resolution tier can cost millions of vertices to replay.
+func jungleMaskedPrepass(mode string, masked bool, t jungle.InstanceTier) bool {
+	return masked && (mode == "all" || (mode == "selective" && t.MinPixels >= 128 && t.MaxPixels != 0))
+}
+
+// An unavailable shader or a fallback to interleaved instances must never
+// pass an image or timing comparison as a successful prepass.
+func (r *jungleSceneReport) checkMaskedPrepass(s rendering.StaticInstanceStats) {
+	enabled := r.MaskedPrepass != "off"
+	if (r.MaskedPrepassSections > 0) != enabled || (s.MaskedDepthDraws > 0) != enabled {
+		panic(fmt.Sprintf("Jungle masked prepass %s: selected %d sections, issued %d depth draws",
+			r.MaskedPrepass, r.MaskedPrepassSections, s.MaskedDepthDraws))
+	}
+}
+
 func testJungleScene(host *engine.Host) {
 	start := time.Now()
 	root := os.Getenv("KAIJU_JUNGLE")
@@ -273,6 +291,13 @@ func testJungleScene(host *engine.Host) {
 	r.RenderThread, r.GOMAXPROCS = host.RenderThreadActive(), runtime.GOMAXPROCS(0)
 	r.Ranges = os.Getenv("KAIJU_JUNGLE_RANGES") != "0"
 	r.SplitInstances = os.Getenv("KAIJU_STATIC_SPLIT") != "0" && runtime.GOOS != "darwin" && runtime.GOOS != "ios"
+	r.MaskedPrepass = rendering.MaskedPrepassMode()
+	if mode := os.Getenv("KAIJU_MASKED_PREPASS"); mode != "" && mode != r.MaskedPrepass {
+		panic("KAIJU_MASKED_PREPASS must be off, selective or all")
+	}
+	if r.MaskedPrepass != "off" && !r.SplitInstances {
+		panic("Jungle masked depth prepass requires split static instances")
+	}
 	manifest, err := os.ReadFile(filepath.Join(root, "scene.json"))
 	if err != nil {
 		panic(err)
@@ -412,6 +437,10 @@ func testJungleScene(host *engine.Host) {
 					d.Static.EnableRangeCulling()
 				}
 				d.SkipShadows = !t.CastsShadow
+				if jungleMaskedPrepass(r.MaskedPrepass, material.AlphaLinked, t) {
+					d.Static.SetMaskedDepthPrepass(true)
+					r.MaskedPrepassSections++
+				}
 				// Large projected tiers rarely disappear behind the depth
 				// pyramid. Keep their compacted streams reusable at rest.
 				if t.MinPixels >= 128 {
@@ -527,7 +556,7 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 			r.PathShadows.ShadowFullCandidates = feedback.ShadowFullCandidates
 			r.PathShadows.ShadowFullVisible = feedback.ShadowFullVisible
 			if r.PipelineStatistics == "enabled" {
-				if err := checkJunglePipeline(gpu, idle); err != nil {
+				if err := checkJunglePipeline(gpu, idle, r.MaskedPrepass != "off"); err != nil {
 					panic(err)
 				}
 			}
@@ -605,6 +634,7 @@ func finishJungleScene(output string, r *jungleSceneReport) {
 		panic("unexpected shadow or instance cache state")
 	}
 	for _, stats := range []rendering.GeometryStats{r.IdleGeometry, r.PathGeometry} {
+		r.checkMaskedPrepass(stats.Static)
 		if stats.Triangles == 0 || stats.IndirectPages == 0 || (stats.ShadowGPUPlacements == 0 && stats.CachedCascades == 0) || stats.Static.Visible == 0 || stats.Static.IndirectDraws == 0 || stats.Static.DirectDraws != 0 || r.MaskedSections == 0 {
 			panic("incomplete Jungle Ruins draw")
 		}

@@ -28,7 +28,7 @@ func TestPyramidMasks(t *testing.T) {
 }
 
 func TestLaunchOrder(t *testing.T) {
-	order := launchOrder()
+	order := occlusion.launchOrder()
 	if len(order) != 9 {
 		t.Fatal(order)
 	}
@@ -84,7 +84,7 @@ func TestComparison(t *testing.T) {
 	a := fixture("adaptive", 4)
 	a.Path.TotalMallocs, a.Path.TotalBytes = 2, 32
 	a.PathGPU.Samples = 102
-	got, err := compare([]string{save(t, a), save(t, fixture("off", 10)), save(t, fixture("current", 8)),
+	got, err := occlusion.compare([]string{save(t, a), save(t, fixture("off", 10)), save(t, fixture("current", 8)),
 		save(t, fixture("current", 4)), save(t, fixture("adaptive", 8)), save(t, fixture("off", 6))})
 	if err != nil {
 		t.Fatal(err)
@@ -103,10 +103,48 @@ func TestComparison(t *testing.T) {
 	}
 }
 
+func TestMaskedComparison(t *testing.T) {
+	control := fixture("adaptive", 4)
+	r := fixture("adaptive", 5)
+	r.MaskedPrepass, r.MaskedPrepassSections = "selective", 7
+	r.IdleGeometry.Static.MaskedDepthDraws, r.PathGeometry.Static.MaskedDepthDraws = 4, 3
+	if _, err := masked.compare([]string{save(t, control), save(t, r)}); err == nil {
+		t.Fatal("accepted missing opening masked geometry")
+	}
+	for _, run := range []*report{&control, &r} {
+		s := &run.IdleGeometry.Static
+		s.Triangles, s.MaskedTriangles, s.MaskedInstances = 90, 50, 15
+	}
+	paths := []string{save(t, control), save(t, r)}
+	got, err := masked.compare(paths)
+	if err != nil || got.Modes["selective"].Path.GPUMedian.DeltaPercent != 25 {
+		t.Fatalf("wrong masked comparison %+v, %v", got, err)
+	}
+	if _, err := occlusion.mode(r); err == nil {
+		t.Fatal("mixed masked and occlusion experiments")
+	}
+	if _, err := masked.mode(fixture("current", 4)); err == nil {
+		t.Fatal("accepted non-adaptive occlusion")
+	}
+	r.Path.TotalBytes++
+	if _, err := masked.mode(r); err == nil {
+		t.Fatal("accepted allocations on the moving path")
+	}
+	r.Path.TotalBytes = 0
+	r.IdleGeometry.Static.MaskedTriangles++
+	if _, err := masked.compare([]string{paths[0], save(t, r)}); err == nil {
+		t.Fatal("accepted a change in submitted geometry")
+	}
+	r.PathGeometry.Static.MaskedDepthDraws = 0
+	if _, err := masked.mode(r); err == nil {
+		t.Fatal("accepted missing prepass")
+	}
+}
+
 func TestIncompatibleCaptures(t *testing.T) {
 	off, current := save(t, fixture("off", 4)), save(t, fixture("current", 3))
 	for _, paths := range [][]string{{current}, {off}, {off, current, off}, {off, current, save(t, fixture("off", 5))}} {
-		if _, err := compare(paths); err == nil {
+		if _, err := occlusion.compare(paths); err == nil {
 			t.Fatalf("accepted invalid group %v", paths)
 		}
 	}
@@ -129,7 +167,7 @@ func TestIncompatibleCaptures(t *testing.T) {
 	} {
 		r := fixture("current", 3)
 		mutate(&r)
-		if _, err := compare([]string{off, save(t, r)}); err == nil {
+		if _, err := occlusion.compare([]string{off, save(t, r)}); err == nil {
 			t.Fatalf("accepted incompatible capture %+v", r)
 		}
 	}
@@ -138,11 +176,11 @@ func TestIncompatibleCaptures(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacy := strings.Replace(string(data), `"Validation":false,`, "", 1)
-	if _, err := compare([]string{off, save(t, json.RawMessage(legacy))}); err == nil || !strings.Contains(err.Error(), "Validation") {
+	if _, err := occlusion.compare([]string{off, save(t, json.RawMessage(legacy))}); err == nil || !strings.Contains(err.Error(), "Validation") {
 		t.Fatalf("expected missing Validation, got %v", err)
 	}
 	partial := strings.Replace(string(data), `"TotalMallocs":0,`, "", 1)
-	if _, err := compare([]string{off, save(t, json.RawMessage(partial))}); err == nil || !strings.Contains(err.Error(), "heap counters") {
+	if _, err := occlusion.compare([]string{off, save(t, json.RawMessage(partial))}); err == nil || !strings.Contains(err.Error(), "heap counters") {
 		t.Fatalf("expected missing allocation data, got %v", err)
 	}
 }

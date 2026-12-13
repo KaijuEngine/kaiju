@@ -109,6 +109,7 @@ func checkJungleOpaque(host *engine.Host, view *rendering.RenderView, camera jun
 			}
 			return
 		}
+		r.checkMaskedPrepass(s.Static)
 		lastCapture = s.ShadowFrame
 		index := poses[step]
 		img, err := captureScreenshotImage(host)

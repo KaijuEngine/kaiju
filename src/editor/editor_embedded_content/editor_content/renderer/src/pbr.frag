@@ -57,6 +57,11 @@ void main() {
 	float alpha = clamp(baseSample.a * fragColor.a, 0.0, 1.0);
 #ifdef MASKED
 	if (alpha < 0.5) discard;
+#ifdef KAIJU_MASKED_DEPTH
+	// Use the exact same texture sample and cutout for the static prepass.
+	// Color writes are disabled. The optimizer drops all lighting and gradients.
+	return;
+#endif
 	alpha = 1.0;
 #endif
 

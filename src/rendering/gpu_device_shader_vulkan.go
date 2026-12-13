@@ -250,9 +250,11 @@ func (g *GPUDevice) destroyShaderHandleImpl(id ShaderId) {
 	g.LogicalDevice.WaitIdle()
 	vk.DestroyPipeline(vkDevice, vk.Pipeline(id.graphicsPipeline.Handle), nil)
 	g.LogicalDevice.dbg.remove(id.graphicsPipeline.Handle)
-	if id.staticPipeline.IsValid() {
-		vk.DestroyPipeline(vkDevice, vk.Pipeline(id.staticPipeline.Handle), nil)
-		g.LogicalDevice.dbg.remove(id.staticPipeline.Handle)
+	for _, p := range [...]gpu_types.Pipeline{id.staticPipeline, id.maskedDepthPipeline} {
+		if p.IsValid() {
+			vk.DestroyPipeline(vkDevice, vk.Pipeline(p.Handle), nil)
+			g.LogicalDevice.dbg.remove(p.Handle)
+		}
 	}
 	vk.DestroyPipeline(vkDevice, vk.Pipeline(id.computePipeline.Handle), nil)
 	g.LogicalDevice.dbg.remove(id.computePipeline.Handle)

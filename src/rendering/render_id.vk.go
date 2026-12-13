@@ -37,6 +37,7 @@ type ShaderId struct {
 	currentUBSizes      [maxFramesInFlight]uint64
 	graphicsPipeline    gpu_types.Pipeline
 	staticPipeline      gpu_types.Pipeline
+	maskedDepthPipeline gpu_types.Pipeline
 	computePipeline     gpu_types.Pipeline
 	pipelineLayout      gpu_types.PipelineLayout
 	descriptorSetLayout gpu_types.DescriptorSetLayout

@@ -22,12 +22,14 @@ func (a GPUInvocationCounts) Add(b GPUInvocationCounts) GPUInvocationCounts {
 // GPUPipelineStatistics covers opaque and directional shadow draws in all
 // views. Set KAIJU_GPU_STATS=1 before device creation and enable GPU timing.
 // Unsplit opaque draws are early. Masked denotes the stock PBR and depth
-// cutout shaders. Discard samples with any dropped query ranges.
+// cutout shaders. MaskedDepth counts the optional depth replay separately
+// from color shading in both phases. Discard samples with any dropped ranges.
 type GPUPipelineStatistics struct {
 	Supported                 bool
 	Queries, Dropped          int
 	EarlySolid, EarlyMasked   GPUInvocationCounts
 	LateSolid, LateMasked     GPUInvocationCounts
+	MaskedDepth               GPUInvocationCounts
 	ShadowSolid, ShadowMasked GPUInvocationCounts
 }
 
@@ -41,6 +43,7 @@ const (
 	lateMasked
 	shadowSolid
 	shadowMasked
+	maskedDepth
 )
 
 func classifyDraw(fragment string, shadow, late bool) gpuDrawClass {
@@ -163,6 +166,7 @@ func (p *gpuStatisticsPool) sum(slot *gpuStatisticsSlot) {
 		earlySolid: &s.EarlySolid, earlyMasked: &s.EarlyMasked,
 		lateSolid: &s.LateSolid, lateMasked: &s.LateMasked,
 		shadowSolid: &s.ShadowSolid, shadowMasked: &s.ShadowMasked,
+		maskedDepth: &s.MaskedDepth,
 	}
 	for i, class := range slot.classes[:s.Queries] {
 		// Vulkan packs selected statistics in increasing bit order.

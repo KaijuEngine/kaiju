@@ -515,6 +515,72 @@ The foliage benchmark releases temporary extraction and texture data with `debug
 
 In a separate development run with counters enabled the foliage test caught one 112-byte allocation. Its origin remained unconfirmed across 24,480 profiled frames. The host now uses separate locks for render callback queues and host timers so the two threads can drain unrelated work concurrently. All 16 final fresh foliage launches passed with zero objects, bytes and collections across 5,760 idle frames. Each combination of validation and hardware counters ran four times. Keep the strict check enabled to catch any recurrence.
 
+## Phase 7B masked depth prepass
+
+`KAIJU_MASKED_PREPASS` defaults to `off`. Set it before device and shader creation. Both opt-in modes build the same Vulkan pipeline. The Jungle scene marks eligible static fields with `StaticInstances.SetMaskedDepthPrepass(true)` before registering the drawings.
+
+| Mode | Selection at the existing projected-radius LOD boundaries | Staged sections | Opening depth draws |
+| --- | --- | ---: | ---: |
+| `off` | Original single-pass shading | 0 | 0 |
+| `selective` | Masked tiers from 128 up to 1000 pixels, excluding full-resolution trees | 68 | 54 |
+| `all` | Every eligible static masked tier | 185 | 167 |
+
+Selection uses the existing GPU detail decisions. The additional draws read the same compacted instance buffers, indirect commands, vertex shader and descriptors. Each replay stays in the corresponding early or late opaque phase. The unselected virtual section, debug views and shadow passes retain their existing paths. The prepass requires split static streams. The scene checks for actual replay draws in both timing and image runs to catch missing pipelines or unsupported configurations.
+
+The depth shader shares the PBR opacity sample, vertex alpha and 0.5 cutoff. It masks writes to every color attachment. A positive constant depth bias of two units places temporary depth behind the winning surface. The original strict `Less` color draws then restore the final depth in their original order. This preserves the tie-breaking rule for overlapping cutouts. An earlier `Equal` color experiment reduced shading more aggressively but changed up to 44 pixels per selective pose and 344 with full replay. Rebuild the depth variant from `src/editor/editor_embedded_content/editor_content/renderer` with the Vulkan SDK when updating the cutout.
+
+```powershell
+glslc -O -DMASKED -DKAIJU_MASKED_DEPTH src/pbr.frag -o spv/pbr_masked_depth.frag.spv
+spirv-val spv/pbr_masked_depth.frag.spv
+```
+
+### Reproduce the comparison
+
+From `src`, use the extracted scene in `KAIJU_JUNGLE` and a fresh output directory. The runner rotates three launches of each mode with adaptive Hi-Z fixed. It disables statistics during timing and rejects changes to opening geometry, incomplete draws or nonzero Go heap counts in either interval. For existing timing reports use `junglecompare -masked off.json selective.json all.json` with equal launch counts for each supplied mode.
+
+```powershell
+$env:CGO_ENABLED = "0"
+$env:KAIJU_VULKAN_VALIDATION = "0"
+go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
+go run ./tools/jungle/cmd/junglecompare -masked -run ../kaijuengine.com.exe -dir ../.cache/phase7b-timings
+```
+
+For a separate diagnostic launch per mode, use the Phase 7A command with `KAIJU_GPU_STATS=1`, `KAIJU_VULKAN_VALIDATION=1` and the desired `KAIJU_MASKED_PREPASS`. Save each report separately. Sum `EarlyMasked` and `LateMasked` for color, then add `MaskedDepth` to measure total camera cutout work. The prepass and PBR fragment programs have different costs. `Static.MaskedDepthDraws` counts issued depth draw calls separately from normal draws. The original geometry counts still describe the visible scene once.
+
+### Hardware workload
+
+One validated launch per mode on an RTX 4080 SUPER at 1280 × 720 with adaptive Hi-Z, incremental shadows and TAA. Values are mean invocations per frame over the 344 interior idle frames and 104 interior moving poses. No query ranges were dropped.
+
+| Interval | Mode | Masked PBR fragments | Extra depth fragments | Extra depth vertices |
+| --- | --- | ---: | ---: | ---: |
+| Idle | Off | 6,852,510 | 0 | 0 |
+| Idle | Selective | 6,394,581 | 1,418,638 | 1,270,294 |
+| Idle | All | 4,930,622 | 6,826,598 | 6,198,113 |
+| Moving | Off | 5,994,479 | 0 | 0 |
+| Moving | Selective | 5,533,759 | 1,321,888 | 1,259,664 |
+| Moving | All | 4,389,642 | 5,944,739 | 5,964,315 |
+
+On the path, selective replay removed 7.7% of the masked PBR fragment invocations while adding 21.1% to masked vertex work. Full replay removed 26.8% but doubled masked vertex work. The original masked color draw vertex counts were identical in all modes. Each opening pose showed 584,678 visible static instances and 4,229,588 static triangles, including 3,093,450 masked triangles.
+
+The five settled no-jitter image checks used poses 0, 30, 60, 90 and 119 and fresh references from Phase 7A commit `9249bb2b`. A new launch with replay disabled differed by 0–6 pixels per pose. Selective replay differed by 2–6 pixels, and full replay differed by 0–9. The worst RGB RMSE across all three comparisons was below 0.154 on the 0–255 scale. All passed the existing limits. The captures were not bit-identical.
+
+### Timing and decision
+
+Keep the prepass **off by default**. The reduction in expensive PBR invocations did not translate into a repeatable GPU time saving on this scene and device. The additional vertex and opacity work is included in the opaque timestamp.
+
+The control executable was built from `9249bb2b`. The candidates used the same Go 1.27.0 build tags, RTX 4080 SUPER, adaptive Hi-Z, TAA and incremental shadows. Validation and pipeline statistics were disabled for timing. Each mode ran first, second and last once over three rounds. Values in milliseconds are medians of the three launch statistics. Brackets show the range of GPU medians.
+
+| Interval | Mode | GPU median [range] | GPU change | GPU p95 | Opaque median | Wall median |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Idle | Off | 3.320 [3.316–3.338] | — | 3.852 | 2.916 | 3.583 |
+| Idle | Selective | 3.421 [3.415–3.471] | +3.0% | 3.587 | 3.018 | 3.561 |
+| Idle | All | 4.418 [4.402–4.536] | +33.1% | 5.140 | 4.009 | 4.831 |
+| Moving | Off | 3.361 [3.329–3.570] | — | 5.894 | 2.933 | 3.710 |
+| Moving | Selective | 3.440 [3.428–3.498] | +2.4% | 5.849 | 3.005 | 3.574 |
+| Moving | All | 4.440 [4.370–4.640] | +32.1% | 6.965 | 4.002 | 4.895 |
+
+Selective replay had slightly lower median wall time and GPU p95. The moving GPU median ranges overlap, and both idle and moving opaque medians rose. Three launches per mode on one GPU do not establish a general speedup. All nine launches recorded **zero heap objects, zero allocated bytes and zero garbage collections** across 3,240 idle and 1,080 moving frames. Every launch updated 544 shadow pages over the camera path.
+
 ## Run the isolated benchmarks
 
 Set `KAIJU_JUNGLE` in each new shell. Skip extraction for an existing dataset. Run each timing workload separately, keep the window size fixed and record the GPU, driver, build tags and power settings alongside results. The commands below refresh the local reports.

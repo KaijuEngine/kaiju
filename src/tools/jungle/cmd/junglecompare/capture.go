@@ -13,8 +13,8 @@ import (
 )
 
 // Rotate launch order so each policy runs first, second and last once.
-func launchOrder() []string {
-	modes := [...]string{"off", "current", "adaptive"}
+func (e experiment) launchOrder() []string {
+	modes := e.modes()
 	var order []string
 	for i := range modes {
 		for j := range modes {
@@ -24,7 +24,7 @@ func launchOrder() []string {
 	return order
 }
 
-func capture(exe, dir, scene string) ([]string, error) {
+func (e experiment) capture(exe, dir, scene string) ([]string, error) {
 	if scene == "" {
 		return nil, fmt.Errorf("set KAIJU_JUNGLE to the extracted scene directory")
 	}
@@ -46,10 +46,10 @@ func capture(exe, dir, scene string) ([]string, error) {
 		return nil, fmt.Errorf("use a new output directory: %w", err)
 	}
 	var paths []string
-	for i, mode := range launchOrder() {
+	for i, mode := range e.launchOrder() {
 		name := fmt.Sprintf("%02d-%s", i+1, mode)
 		log.Printf("running %s", name)
-		if err := launch(exe, dir, scene, mode, name); err != nil {
+		if err := e.launch(exe, dir, scene, mode, name); err != nil {
 			return nil, fmt.Errorf("%s (see %s): %w", name, filepath.Join(dir, name+".log"), err)
 		}
 		path := filepath.Join(dir, name+".json")
@@ -63,8 +63,12 @@ func capture(exe, dir, scene string) ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
-		if r.OcclusionMode != mode {
-			return nil, fmt.Errorf("%s: renderer reported %q", name, r.OcclusionMode)
+		got, err := e.mode(r)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		if got != mode {
+			return nil, fmt.Errorf("%s: unexpected occlusion %q, prepass %q", name, r.OcclusionMode, r.MaskedPrepass)
 		}
 		log.Printf("%s GPU median idle %.3f ms, moving %.3f ms", name, r.IdleGPU.MedianMS, r.PathGPU.MedianMS)
 		paths = append(paths, path)
@@ -72,7 +76,7 @@ func capture(exe, dir, scene string) ([]string, error) {
 	return paths, nil
 }
 
-func launch(exe, dir, scene, mode, name string) error {
+func (e experiment) launch(exe, dir, scene, mode, name string) error {
 	out, err := os.Create(filepath.Join(dir, name+".log"))
 	if err != nil {
 		return err
@@ -84,11 +88,16 @@ func launch(exe, dir, scene, mode, name string) error {
 	cmd.Dir = filepath.Dir(exe)
 	cmd.Stdout, cmd.Stderr = out, out
 	current := map[string]string{"off": "0", "current": "1", "adaptive": "adaptive"}
+	occlusion, prepass := mode, "off"
+	if e == masked {
+		occlusion, prepass = "adaptive", mode
+	}
 	// Keep all other rendering options fixed, even in a shell previously
 	// used for image validation, profiling or a history experiment.
 	cmd.Env = append(cmd.Environ(), "KAIJU_JUNGLE="+scene, "KAIJU_JUNGLE_OUTPUT="+dir,
 		"KAIJU_JUNGLE_PROFILE=", "KAIJU_JUNGLE_OPAQUE_CHECK=", "KAIJU_JUNGLE_SHADOW_CHECK=0",
-		"KAIJU_GPU_STATS=0", "KAIJU_VERIFY_GEOMETRY=0", "KAIJU_HIZ=0", "KAIJU_HIZ_STATIC=0", "KAIJU_HIZ_CURRENT="+current[mode],
+		"KAIJU_GPU_STATS=0", "KAIJU_VERIFY_GEOMETRY=0", "KAIJU_HIZ=0", "KAIJU_HIZ_STATIC=0", "KAIJU_HIZ_CURRENT="+current[occlusion],
+		"KAIJU_MASKED_PREPASS="+prepass,
 		"KAIJU_JUNGLE_REQUIRE_ZERO=1", "KAIJU_JUNGLE_RANGES=1", "KAIJU_STATIC_SPLIT=1",
 		"KAIJU_JUNGLE_SKY=1", "KAIJU_JUNGLE_INDIRECT=1", "KAIJU_JUNGLE_CLUSTERED=1",
 		"KAIJU_JUNGLE_TAA=1", "KAIJU_JUNGLE_SHADOWS=incremental")

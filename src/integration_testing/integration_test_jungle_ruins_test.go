@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/tools/jungle"
 )
 
 func TestJungleGPUReportUsesCompletedSamplesOnce(t *testing.T) {
@@ -40,7 +41,7 @@ func TestJunglePipelineCapture(t *testing.T) {
 	moving.Statistics.ShadowMasked = counts
 	moving.Statistics.ShadowSolid.Vertex = 7
 	capture := []rendering.GPUFrameTiming{idle, moving}
-	if err := checkJunglePipeline(capture, 1); err != nil {
+	if err := checkJunglePipeline(capture, 1, false); err != nil {
 		t.Fatal(err)
 	}
 	report := summarizeGPU([]rendering.GPUFrameTiming{{}, idle, idle, moving})
@@ -67,8 +68,37 @@ func TestJunglePipelineCapture(t *testing.T) {
 	} {
 		bad := idle
 		mutate(&bad)
-		if err := checkJunglePipeline([]rendering.GPUFrameTiming{bad, moving}, 1); err == nil {
+		if err := checkJunglePipeline([]rendering.GPUFrameTiming{bad, moving}, 1, false); err == nil {
 			t.Fatalf("accepted invalid frame %+v", bad.Statistics)
+		}
+	}
+	if err := checkJunglePipeline(capture, 1, true); err == nil {
+		t.Fatal("accepted missing depth queries")
+	}
+	for i := range capture {
+		capture[i].Statistics.MaskedDepth = counts
+	}
+	if err := checkJunglePipeline(capture, 1, false); err == nil {
+		t.Fatal("accepted depth replay in the control")
+	}
+	if err := checkJunglePipeline(capture, 1, true); err != nil {
+		t.Fatal(err)
+	}
+	if p := summarizeGPU(capture).PipelineTotals; p.MaskedDepth != counts.Add(counts) || p.LateMasked != counts.Add(counts) {
+		t.Fatalf("masked color and depth work must be separate: %+v", p)
+	}
+}
+
+func TestJungleMaskedPrepass(t *testing.T) {
+	for _, tier := range []jungle.InstanceTier{
+		{MaxPixels: 12}, {MinPixels: 40, MaxPixels: 128}, {MinPixels: 128, MaxPixels: 420},
+		{MinPixels: 420, MaxPixels: 1000}, {MinPixels: 1000},
+	} {
+		selected := tier.MinPixels == 128 || tier.MinPixels == 420
+		if jungleMaskedPrepass("off", true, tier) || jungleMaskedPrepass("all", false, tier) ||
+			jungleMaskedPrepass("selective", false, tier) || !jungleMaskedPrepass("all", true, tier) ||
+			jungleMaskedPrepass("selective", true, tier) != selected {
+			t.Fatalf("wrong masked prepass policy for %+v", tier)
 		}
 	}
 }

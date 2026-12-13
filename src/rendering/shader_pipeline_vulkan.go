@@ -207,12 +207,71 @@ func (s *ShaderPipelineDataCompiled) ConstructPipeline(device *GPUDevice, shader
 			if vk.CreateGraphicsPipelines(vk.Device(device.LogicalDevice.Handle), vk.PipelineCache(vk.NullHandle), 1, &pipelineInfo, nil, &variant) == vulkan_const.Success {
 				shader.RenderId.staticPipeline.Handle = unsafe.Pointer(variant)
 				device.LogicalDevice.dbg.track(unsafe.Pointer(variant))
+				if s.Name == "pbr_masked" && shader.data.Fragment == "pbr_masked.frag.spv" && MaskedPrepassMode() != "off" {
+					device.createMaskedDepthPipeline(&shader.RenderId, pipelineInfo, stages)
+				}
 			} else {
 				slog.Warn("Failed to create static PBR pipeline, using interleaved instances")
 			}
 		}
 	}
 	return success
+}
+
+// Reuse the exact vertex shader, vertex streams, subpass and pipeline layout.
+func maskedDepthPipelineInfo(base vk.GraphicsPipelineCreateInfo, stages []vk.PipelineShaderStageCreateInfo, depthModule vk.ShaderModule) vk.GraphicsPipelineCreateInfo {
+	depth := base
+	depthStages := [2]vk.PipelineShaderStageCreateInfo{stages[0], stages[1]}
+	depthStages[1].Module = depthModule
+	depth.PStages = &depthStages[0]
+	blend := *base.PColorBlendState
+	// Zero write masks on every attachment, including position and normal.
+	blend.PAttachments = &make([]vk.PipelineColorBlendAttachmentState, blend.AttachmentCount)[0]
+	depth.PColorBlendState = &blend
+
+	// Place the temporary depth slightly behind the winner. Replaying the
+	// original Less+write shader then restores exact depth and preserves
+	// first-writer ties, even against unselected coplanar geometry. A close
+	// runner-up can shade too, which is preferable to changing coverage.
+	raster := *base.PRasterizationState
+	raster.DepthBiasEnable = 1
+	raster.DepthBiasConstantFactor = 2
+	raster.DepthBiasSlopeFactor = 0
+	raster.DepthBiasClamp = 0
+	depth.PRasterizationState = &raster
+	return depth
+}
+
+func (g *GPUDevice) createMaskedDepthPipeline(id *ShaderId, base vk.GraphicsPipelineCreateInfo, stages []vk.PipelineShaderStageCreateInfo) {
+	test := base.PDepthStencilState
+	if g.Painter.caches == nil || len(stages) != 2 || base.PColorBlendState.AttachmentCount == 0 ||
+		test == nil || test.DepthTestEnable == 0 || test.DepthWriteEnable == 0 ||
+		test.DepthCompareOp != vulkan_const.CompareOpLess || test.StencilTestEnable != 0 ||
+		base.PRasterizationState.DepthBiasEnable != 0 || base.PMultisampleState.AlphaToCoverageEnable != 0 {
+		return
+	}
+	const path = "pbr_masked_depth.frag.spv"
+	code, err := g.Painter.caches.AssetDatabase().Read(path)
+	if err != nil || len(code) == 0 {
+		slog.Warn("Masked depth shader unavailable, using single-pass shading", "error", err)
+		return
+	}
+	module, ok := g.createSpvModule(code)
+	if !ok {
+		return
+	}
+	device := vk.Device(g.LogicalDevice.Handle)
+	info := maskedDepthPipelineInfo(base, stages, module)
+	var variant vk.Pipeline
+	result := vk.CreateGraphicsPipelines(device, vk.PipelineCache(vk.NullHandle), 1, &info, nil, &variant)
+	vk.DestroyShaderModule(device, module, nil)
+	g.LogicalDevice.dbg.remove(unsafe.Pointer(module))
+	if result != vulkan_const.Success {
+		slog.Warn("Masked depth pipeline unavailable, using single-pass shading", "result", result)
+		return
+	}
+	id.maskedDepthPipeline.Handle = unsafe.Pointer(variant)
+	g.LogicalDevice.dbg.track(id.maskedDepthPipeline.Handle)
 }
 
 func (s *ShaderPipelineData) PrimitiveRestartToVK() vk.Bool32 {
