@@ -47,23 +47,34 @@ func (w *SettingsWorkspace) installLua(*document.Element) {
 	}
 	url := strings.TrimSpace(w.element("luaPluginUrl").UI.ToInput().Text())
 	if url == "" {
-		w.extensionStatus("Enter a public GitHub repository URL.")
+		w.extensionStatus("Enter a public GitHub repository URL or a local project extension directory.")
 		return
 	}
+	project := ""
+	if w.element("projectLua").UI.ToCheckbox().IsChecked() {
+		project = w.editor.ProjectFileSystem().FullPath("")
+	}
 	w.downloadingPlugin = true
-	w.extensionStatus("Downloading and validating Lua extension…")
+	w.extensionStatus("Validating Lua extension…")
 	host := w.Host
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		var label string
-		err := editor_plugin.InstallGitHubLua(ctx, url, func(id, source string) error {
-			tool, err := session.PrepareExtension(ctx, id, source)
-			if err == nil {
-				label = tool.Info().Label
-			}
-			return err
-		})
+		var message string
+		var err error
+		if project != "" {
+			var ext editor_plugin.LuaExtension
+			ext, err = editor_plugin.InstallProjectLua(ctx, project, url)
+			message = "Installed " + ext.Name + " for this project. Share Extensions and extensions.lock together."
+		} else {
+			err = editor_plugin.InstallGitHubLua(ctx, url, func(id, source string) error {
+				tool, err := session.PrepareExtension(ctx, id, source)
+				if err == nil {
+					message = "Installed. Search for “" + tool.Info().Label + "” in the command palette."
+				}
+				return err
+			})
+		}
 		host.RunOnMainThread(func() {
 			w.downloadingPlugin = false
 			if err != nil {
@@ -76,7 +87,7 @@ func (w *SettingsWorkspace) installLua(*document.Element) {
 					input.SetTextWithoutEvent("")
 				}
 			}
-			w.extensionStatus("Installed. Search for “" + label + "” in the command palette.")
+			w.extensionStatus(message)
 			controller.ReloadLuaExtensions()
 		})
 	}()
@@ -86,6 +97,7 @@ func (w *SettingsWorkspace) installLua(*document.Element) {
 func (w *SettingsWorkspace) refreshPluginSettings() {
 	query := w.element("settingsSearch").UI.ToInput().Text()
 	url := w.element("luaPluginUrl").UI.ToInput().Text()
+	project := w.element("projectLua").UI.ToCheckbox().IsChecked()
 	nativeURL := w.element("gitPluginUrl").UI.ToInput().Text()
 	scroll := w.element("settingsScroll").UIPanel.ScrollY()
 	if err := w.ReloadUI(uiFile, w.uiData(), w.funcMap()); err != nil {
@@ -95,6 +107,7 @@ func (w *SettingsWorkspace) refreshPluginSettings() {
 	w.reloadedUI()
 	w.element("settingsSearch").UI.ToInput().SetTextWithoutEvent(query)
 	w.element("luaPluginUrl").UI.ToInput().SetTextWithoutEvent(url)
+	w.element("projectLua").UI.ToCheckbox().SetCheckedWithoutEvent(project)
 	w.element("gitPluginUrl").UI.ToInput().SetTextWithoutEvent(nativeURL)
 	w.CommonOpen()
 	w.refreshMCPStatus()

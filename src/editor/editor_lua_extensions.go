@@ -2,6 +2,7 @@ package editor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -53,6 +54,7 @@ func (ed *Editor) watchLuaExtensions() {
 	ed.host.OnClose.Add(cancel)
 	refresh := make(chan struct{}, 1)
 	ed.extensions.refresh = refresh
+	projectRoot := ed.ProjectFileSystem().FullPath("")
 	go func() {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
@@ -61,7 +63,8 @@ func (ed *Editor) watchLuaExtensions() {
 		var err error
 		for {
 			entries, err = editor_plugin.LuaExtensions(entries)
-			next := prepareExtensions(ctx, previous, entries, err)
+			all, projectErr := editor_plugin.ProjectLuaExtensions(projectRoot, entries...)
+			next := prepareExtensions(ctx, previous, all, errors.Join(err, projectErr))
 			if ctx.Err() != nil {
 				return
 			}

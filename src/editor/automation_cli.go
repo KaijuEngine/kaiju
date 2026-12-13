@@ -26,6 +26,10 @@ func AutomationCLI(args []string) (bool, error) {
 		return false, nil
 	}
 	switch args[0] {
+	case "extension":
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer cancel()
+		return true, runExtensionCLI(ctx, args[1:], os.Stdout)
 	case "run", "eval", "mcp", "inspect", "help", "test", "build", "render":
 		return true, runAutomationCLI(args[0], args[1:], os.Stdin, os.Stdout)
 	}
@@ -142,16 +146,18 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 		}
 		h = mcp.Client(fmt.Sprintf("http://127.0.0.1:%d/mcp", *port), token)
 	} else {
-		if cmd == "help" {
-			h = automation.Session("headless", nil, automation.Permissions{}).Handler()
-		} else {
+		var adapter automation.Adapter
+		if cmd != "help" {
 			d, err := authoring.Open(*root, *selector)
 			if err != nil {
 				return err
 			}
 			defer d.Close()
-			h = automation.Session("headless", &automation.Offline{Current: d}, automation.Permissions{Save: *save}).Handler()
+			adapter = &automation.Offline{Current: d}
 		}
+		s := automation.Session("headless", adapter, automation.Permissions{Save: *save})
+		s.Tools = projectToolbox(ctx, *root, os.Stderr)
+		h = s.Handler()
 	}
 	var params = session.Args{}
 	captureOptions := session.Args{}

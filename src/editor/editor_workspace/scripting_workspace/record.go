@@ -1,10 +1,13 @@
 package scripting_workspace
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
 	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/editor/editor_overlay/input_prompt"
+	"kaijuengine.com/editor/editor_plugin"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/systems/events"
@@ -99,7 +102,66 @@ func (w *Workspace) record(button *document.Element) {
 	}
 	w.remember(w.code.Text())
 	w.code.SetTextWithoutEvent(script)
+	w.recorded = true
 	w.status("Recording ready")
-	w.result.SetTextWithoutEvent("Run creates new objects. Previous restores your prior script.")
+	w.result.SetTextWithoutEvent("Choose Save as Extension to keep this recording. Run creates new objects.")
 	w.controls()
+}
+
+func (w *Workspace) saveExtension(*document.Element) {
+	if !w.recorded || w.Busy() || w.form != nil {
+		return
+	}
+	doc, ed := w.Doc, w.editor
+	ed.BlurInterface()
+	_, err := input_prompt.Show(w.Host, input_prompt.Config{
+		Title:       "Save as Extension",
+		Description: "Save the current recording as a Lua tool for all projects.",
+		Placeholder: "Tool name",
+		Value:       "My Recording",
+		ConfirmText: "Save",
+		CancelText:  "Cancel",
+		OnCancel:    ed.FocusInterface,
+		OnConfirm: func(name string) {
+			ed.FocusInterface()
+			if w.Doc == doc {
+				w.writeRecording(name)
+			}
+		},
+	})
+	if err != nil {
+		ed.FocusInterface()
+		w.status("Save failed")
+		w.result.SetTextWithoutEvent(err.Error())
+	}
+}
+
+// Validation starts a Lua VM. Keep that and disk I/O off the UI thread.
+func (w *Workspace) writeRecording(name string) {
+	ctx, cancel := context.WithCancel(context.Background())
+	w.cancel = cancel
+	w.status("Saving extension")
+	w.controls()
+	doc, host, script := w.Doc, w.Host, w.code.Text()
+	go func() {
+		defer cancel()
+		ext, err := editor_plugin.SaveLuaRecording(ctx, name, script)
+		host.RunOnMainThread(func() {
+			if w.Doc != doc {
+				return
+			}
+			w.cancel = nil
+			w.controls()
+			if err != nil {
+				w.status("Save failed")
+				w.result.SetTextWithoutEvent(err.Error())
+				return
+			}
+			if reload, ok := w.editor.(interface{ ReloadLuaExtensions() }); ok {
+				reload.ReloadLuaExtensions()
+			}
+			w.status("Extension saved")
+			w.result.SetTextWithoutEvent(fmt.Sprintf("Search for Lua / %s in the command palette.\n%s", ext.Name, ext.Path))
+		})
+	}()
 }

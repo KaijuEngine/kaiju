@@ -79,10 +79,10 @@ Enable optional workspaces and use the arrows to reorder the workspace tabs. Req
 Search for an action or key combination. Click a binding to replace it, **+** to add another, or **×** to clear the action’s shortcuts. Use **Reset**, **Export**, and **Import** to manage your shortcut profile.
 
 ## Plugin Settings
-The Plugin Settings section manages [Lua extensions and native Go plugins](plugins.md). Use **Install Lua** for a public GitHub extension repository or **Open folder** to add a local tool. Lua tools reload automatically. Their enabled state persists across sessions.
+The Plugin Settings section manages [Lua extensions and native Go plugins](plugins.md). Use **Install Lua** for a public GitHub extension repository. Select **Install for this project only** to pin a local directory or GitHub extension in [extensions.lock](plugins.md#share-a-project-extension). Review shared project extensions before enabling them. Approvals are local to each user and revision.
 
 ### Managing Plugins
-- **Open folder** opens the plugins directory in your file browser.
+- **Global folder** opens the plugins directory in your file browser. Copy a local extension here for automatic reload across projects.
 - **Recompile Editor** applies changes to native Go plugins.
 
 ### Plugin List

@@ -97,6 +97,7 @@
 		#settingsScroll { width: 100%; flex: 1; overflow-y: auto; }
 		.inner { width: 100%; max-width: 1028px; margin: 0 auto; padding: 24px 36px; }
 		.toolbar { height: 32px; margin-bottom: 18px; justify-content: space-between; }
+		#extensionScope { display: flex; align-items: center; width: 100%; height: 24px; margin-bottom: 8px; }
 		#scope, .muted, .unit, .actionId { color: #B9B3AF; font-size: 12px; }
 		#scope { max-width: 48%; }
 		#scope, .fieldLabel, .actionId, .actionName { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -217,7 +218,7 @@
 				<div class="navItem" id="navShortcuts" data-page="keyboard" data-title="Keyboard shortcuts" data-scope="All projects" onclick="showPage">
 					<span class="icon">&#xE312;</span><span>Shortcuts</span>
 				</div>
-				<div class="navItem" id="navPlugins" data-page="plugin" data-title="Plugins" data-scope="All projects" onclick="showPage">
+				<div class="navItem" id="navPlugins" data-page="plugin" data-title="Plugins" data-scope="Project and global" onclick="showPage">
 					<span class="icon">&#xE87B;</span><span>Plugins</span>
 				</div>
 			</div>
@@ -282,15 +283,19 @@
 					<div class="page" id="pluginSettingsBox">
 						<div class="toolbar">
 							<div class="toolbarText">Lua extensions</div>
-							<button onclick="clickOpenPlugins">Open folder</button>
+							<button onclick="clickOpenPlugins">Global folder</button>
 						</div>
-						<div class="listRow" data-search="Plugins Lua extensions GitHub install repository URL">
+						<div class="listRow" data-search="Plugins Lua extensions GitHub install repository URL project local lock">
 							<div class="listName">
 								<div class="toolbar">
 									<input id="luaPluginUrl" type="text" placeholder="https://github.com/author/extension" />
 									<button class="addPlugin" onclick="installLua">Install Lua</button>
 								</div>
-								<div id="luaInstallStatus" class="hint">{{if .InstallStatus}}{{.InstallStatus}}{{else}}Install from a public GitHub repository. Open tools in the command palette and preview changes before applying them.{{end}}</div>
+								<div id="extensionScope">
+									<input id="projectLua" type="checkbox" />
+									<label class="state" for="projectLua">Install for this project only</label>
+								</div>
+								<div id="luaInstallStatus" class="hint">{{if .InstallStatus}}{{.InstallStatus}}{{else}}Use a public GitHub URL. Project installs also accept a local folder and pin the version in extensions.lock.{{end}}</div>
 							</div>
 						</div>
 						{{if .ExtensionError}}<div class="extensionError">{{.ExtensionError}}</div>{{end}}
@@ -299,7 +304,8 @@
 							<div class="listName">
 								<div class="pluginName">{{$p.Name}}</div>
 								{{if $p.Description}}<div>{{$p.Description}}</div>{{end}}
-								<div class="muted">{{$p.ID}} · {{$p.Version}}{{if $p.Author}} · {{$p.Author}}{{end}}</div>
+								<div class="muted">{{if $p.Project}}This project{{else}}All projects{{end}} · {{$p.ID}} · {{$p.Version}}{{if $p.Author}} · {{$p.Author}}{{end}}</div>
+								{{if and $p.Project (not $p.Enabled)}}<div class="hint">Review the files in Extensions/lua_{{$p.ID}} before enabling. Approval applies only to this revision on your machine.</div>{{end}}
 							</div>
 							<input id="luaExtension{{$i}}" type="checkbox" data-idx="{{$i}}" {{if $p.Enabled}}checked{{end}} onchange="toggleExtension" />
 							<label for="luaExtension{{$i}}" class="state">Enabled</label>

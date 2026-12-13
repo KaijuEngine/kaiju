@@ -42,6 +42,7 @@
 		#scripting #run, #scripting #record.active { background-color: #682A2D; border-color: #995254; }
 		#scripting #run:hover { background-color: #881E1E; }
 		#scripting #record, #scripting #previous { width: 82px; }
+		#scripting #saveExtension { width: 140px; }
 		#scripting #preview, #scripting #discard { width: 76px; }
 		#scripting #previousVariation, #scripting #nextVariation { width: 50px; }
 		#scripting button.disabled { color: #8F8884; background-color: #282625; }
@@ -82,6 +83,12 @@
 		#result { height: calc(40% - 46px); }
 		#search { height: 30px; margin-bottom: 10px; }
 		#reference { height: calc(100% - 86px); }
+		@media (max-width: 1120px) {
+			#scriptHeading { display: none; }
+			#scripting #record, #scripting #previous, #scripting #preview { width: 68px; }
+			#scripting #run, #scripting #next { width: 45px; }
+			#scripting #cancel, #scripting #copyScript { width: 58px; }
+		}
 		@media (max-width: 930px) {
 			.scriptColumn { width: 100%; }
 			#api { display: none; }
@@ -92,14 +99,15 @@
 	<div id="scripting">
 		<div class="scriptColumn">
 			<div class="scriptToolbar">
-				<span class="scriptTitle">Lua</span>
+				<span class="scriptTitle" id="scriptHeading">Lua</span>
 				<button id="run" onclick="runScript">Run</button>
 				<button id="preview" onclick="previewScript">Preview</button>
 				<button id="cancel" onclick="cancelScript">Cancel</button>
 				<button id="record" onclick="recordScript">Record</button>
+				<button id="saveExtension" onclick="saveExtension" title="Record and stop to save a Lua tool for all projects">Save as Extension</button>
 				<button id="previous" onclick="previousScript">Previous</button>
 				<button id="next" onclick="nextScript">Next</button>
-				<button onclick="copyScript">Copy</button>
+				<button id="copyScript" onclick="copyScript">Copy</button>
 			</div>
 			<textarea id="script" placeholder="Enter Lua here"></textarea>
 			<div id="toolForm">

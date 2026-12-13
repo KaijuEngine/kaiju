@@ -35,6 +35,8 @@ type LuaExtension struct {
 	Path    string `json:"-"`
 	Source  string `json:"-"`
 	Enabled bool   `json:"-"`
+	Project string `json:"-"` // Absolute project root, empty for global installations.
+	Digest  string `json:"-"`
 }
 
 type luaManifest struct {
@@ -74,6 +76,10 @@ func readLimited(r io.Reader, limit int64) ([]byte, error) {
 }
 
 func readLuaFile(dir *os.Root, file string) ([]byte, error) {
+	return readBoundedFile(dir, file, maxLuaFile)
+}
+
+func readBoundedFile(dir *os.Root, file string, limit int64) ([]byte, error) {
 	info, err := dir.Stat(file)
 	if err != nil {
 		return nil, err
@@ -86,7 +92,18 @@ func readLuaFile(dir *os.Root, file string) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	return readLimited(f, maxLuaFile)
+	return readLimited(f, limit)
+}
+
+// ReadLuaExtension reads both files for explicit validation, even if disabled.
+// Call session.PrepareExtension to validate the tool definition before use.
+func ReadLuaExtension(path string) (LuaExtension, error) {
+	dir, err := os.OpenRoot(path)
+	if err != nil {
+		return LuaExtension{}, err
+	}
+	defer dir.Close()
+	return readLuaExtension(dir, false)
 }
 
 // Ignore native manifests before decoding Lua fields (native Version is a number).
@@ -96,27 +113,35 @@ func loadLuaExtension(path string) (LuaExtension, error) {
 		return LuaExtension{}, err
 	}
 	defer dir.Close()
+	return readLuaExtension(dir, true)
+}
+
+func readLuaExtension(dir *os.Root, discover bool) (LuaExtension, error) {
 	data, err := readLuaFile(dir, pluginConfigFile)
-	if errors.Is(err, os.ErrNotExist) {
+	if discover && errors.Is(err, os.ErrNotExist) {
 		return LuaExtension{}, nil
 	}
 	if err != nil {
 		return LuaExtension{}, err
 	}
-	var header struct{ Type string }
-	if err := json.Unmarshal(data, &header); err != nil || header.Type != "lua" {
-		return LuaExtension{}, err
+	if discover {
+		var header struct{ Type string }
+		if err := json.Unmarshal(data, &header); err != nil || header.Type != "lua" {
+			return LuaExtension{}, err
+		}
 	}
 	m, err := parseLuaManifest(data)
 	if err != nil {
 		return LuaExtension{}, err
 	}
 	ext := m.LuaExtension
-	ext.Path = path
-	if _, err := dir.Lstat(luaDisabled); err == nil {
-		return ext, nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return ext, err
+	ext.Path = dir.Name()
+	if discover {
+		if _, err := dir.Lstat(luaDisabled); err == nil {
+			return ext, nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return ext, err
+		}
 	}
 	source, err := readLuaFile(dir, ext.Entry)
 	if err != nil {
@@ -184,6 +209,9 @@ func scanLuaExtensions(dir string, previous []LuaExtension) ([]LuaExtension, map
 
 // SetLuaEnabled keeps user preferences separate from the author's manifest.
 func SetLuaEnabled(ext LuaExtension, enabled bool) error {
+	if ext.Project != "" {
+		return setProjectApproval(ext, enabled)
+	}
 	dir, err := os.OpenRoot(ext.Path)
 	if err != nil {
 		return err

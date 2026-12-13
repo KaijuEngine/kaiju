@@ -2,10 +2,12 @@ package scripting_workspace
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/editor/editor_plugin"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/memento"
 	"kaijuengine.com/engine"
@@ -75,5 +77,9 @@ func TestRecordSuccessfulSpawn(t *testing.T) {
 	got := rec.script(&manager)
 	if len(rec.spawns) != 1 || !strings.Contains(got, `stage:create("cube"`) || !strings.Contains(got, `name = "My \"cube\""`) || !strings.Contains(got, "vec3(1, 2, 3)") {
 		t.Fatalf("unexpected recording %q", got)
+	}
+	ext, err := editor_plugin.ScaffoldLuaExtension(t.Context(), filepath.Join(t.TempDir(), "spawn"), "local.spawn", "Recorded Spawn", got)
+	if err != nil || !strings.Contains(ext.Source, got) {
+		t.Fatalf("could not turn recorded Lua into an extension: %v", err)
 	}
 }

@@ -249,7 +249,9 @@ func testSettingsInputs(host *engine.Host) {
 	host.RunAfterFrames(85, func() {
 		snapshot("plugins")
 		check := element("luaExtension0").UI
-		if !check.IsActive() || !check.ToCheckbox().IsChecked() || !element("luaPluginUrl").UI.IsActive() {
+		scope := element("projectLua").UI
+		if !check.IsActive() || !check.ToCheckbox().IsChecked() || !element("luaPluginUrl").UI.IsActive() ||
+			!scope.IsActive() || scope.ToCheckbox().IsChecked() {
 			panic("missing Lua installation controls")
 		}
 		check.ExecuteEvent(ui.EventTypeChange)
@@ -340,14 +342,16 @@ func testSettingsInputs(host *engine.Host) {
 		}
 		element("navPlugins").UI.ExecuteEvent(ui.EventTypeClick)
 		element("luaPluginUrl").UI.ToInput().SetTextWithoutEvent("https://github.com/org/test")
+		element("projectLua").UI.ToCheckbox().SetCheckedWithoutEvent(true)
 		w.RequestReload()
 		host.RunAfterFrames(6, func() {
 			if w.Doc == doc {
 				panic("extension list did not reload")
 			}
 			doc = w.Doc
-			if !element("luaExtension0").UI.IsActive() || element("luaPluginUrl").UI.ToInput().Text() != "https://github.com/org/test" {
-				panic("extension reload did not preserve plugin page and URL")
+			if !element("luaExtension0").UI.IsActive() || element("luaPluginUrl").UI.ToInput().Text() != "https://github.com/org/test" ||
+				!element("projectLua").UI.ToCheckbox().IsChecked() {
+				panic("extension reload did not preserve plugin page, URL and project scope")
 			}
 			host.Updater.RemoveUpdate(&updateID)
 			ed.cleanup()

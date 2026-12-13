@@ -28,22 +28,39 @@ func InstallGitHubLua(ctx context.Context, repoURL string, validate func(id, sou
 	if err != nil {
 		return err
 	}
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+	return installGitHubLua(ctx, githubLuaClient(), dir, repoURL, validate)
+}
+
+func githubLuaClient() *http.Client {
+	return &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	return installGitHubLua(ctx, client, dir, repoURL, validate)
 }
 
 func installGitHubLua(ctx context.Context, client *http.Client, dir, repoURL string, validate func(id, source string) error) error {
+	if validate == nil {
+		return errors.New("Lua tool validation is required")
+	}
+	ext, err := fetchGitHubLua(ctx, client, repoURL)
+	if err != nil {
+		return err
+	}
+	if err := validate(ext.ID, ext.Source); err != nil {
+		return fmt.Errorf("%s: %w", ext.Entry, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return storeLuaExtension(dir, luaManifest{"lua", 1, ext}, []byte(ext.Source))
+}
+
+func fetchGitHubLua(ctx context.Context, client *http.Client, repoURL string) (LuaExtension, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	path, ref := parseGitURL(repoURL)
 	match := githubRepository.FindStringSubmatch(path)
 	if match == nil || !githubRef.MatchString(ref) || strings.Contains(ref, "..") {
-		return errors.New("expected a public GitHub repository URL, optionally followed by @ref")
-	}
-	if validate == nil {
-		return errors.New("Lua tool validation is required")
+		return LuaExtension{}, errors.New("expected a public GitHub repository URL, optionally followed by @ref")
 	}
 	if ref == "latest" {
 		ref = "HEAD"
@@ -67,33 +84,28 @@ func installGitHubLua(ctx context.Context, client *http.Client, dir, repoURL str
 	}
 	sha, err := fetch("https://api.github.com/repos/"+repo+"/commits/"+url.PathEscape(ref), "application/vnd.github.sha")
 	if err != nil {
-		return err
+		return LuaExtension{}, err
 	}
 	commit := strings.TrimSpace(string(sha))
 	if !githubSHA.MatchString(commit) {
-		return errors.New("GitHub returned an invalid commit ID")
+		return LuaExtension{}, errors.New("GitHub returned an invalid commit ID")
 	}
 	base := "https://raw.githubusercontent.com/" + repo + "/" + commit + "/"
 	data, err := fetch(base+pluginConfigFile, "application/json")
 	if err != nil {
-		return err
+		return LuaExtension{}, err
 	}
 	m, err := parseLuaManifest(data)
 	if err != nil {
-		return fmt.Errorf("%s: %w", pluginConfigFile, err)
+		return LuaExtension{}, fmt.Errorf("%s: %w", pluginConfigFile, err)
 	}
 	source, err := fetch(base+m.Entry, "text/plain")
 	if err != nil {
-		return err
-	}
-	if err := validate(m.ID, string(source)); err != nil {
-		return fmt.Errorf("%s: %w", m.Entry, err)
-	}
-	if err := ctx.Err(); err != nil {
-		return err
+		return LuaExtension{}, err
 	}
 	m.Repository, m.Commit = "https://github.com/"+repo, commit
-	return storeLuaExtension(dir, m, source)
+	m.Source = string(source)
+	return m.LuaExtension, nil
 }
 
 // Only publish a fully validated directory. Never replace a developer's

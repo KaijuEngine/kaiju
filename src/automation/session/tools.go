@@ -44,10 +44,11 @@ func (r *Toolbox) operations() []Operation {
 	out := []Operation{{Name: "editor.tool", Usage: `return kaiju.editor.tool{name="Blocks",parameters={count={type="int",default=3}},execute=function(p) return p.count end}`}}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	for _, tools := range []map[string]*scriptTool{r.items, r.extensions} {
-		for _, tool := range tools {
-			out = append(out, Operation{Name: "tools." + tool.Name, Usage: tool.Example})
-		}
+	for _, tool := range r.items {
+		out = append(out, Operation{Name: "tools." + tool.Name, Usage: tool.Example})
+	}
+	for id, tool := range r.extensions {
+		out = append(out, Operation{Name: "tools." + tool.Name, Usage: tool.Example, Extension: tool.command(id)})
 	}
 	slices.SortFunc(out[1:], func(a, b Operation) int { return cmp.Compare(a.Name, b.Name) })
 	return out

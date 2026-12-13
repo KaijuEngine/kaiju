@@ -4,12 +4,44 @@
 
 ## Try a Lua extension
 
-1. Open **Settings → Plugins → Open folder**. Copy the entire [stairs example](../examples/extensions/stairs/main.lua) directory, including [plugin.json](../examples/extensions/stairs/plugin.json), into that folder. Each extension lives in its own subdirectory.
+1. Open **Settings → Plugins → Global folder**. Copy the entire [stairs example](../examples/extensions/stairs/main.lua) directory, including [plugin.json](../examples/extensions/stairs/plugin.json), into that folder. Each extension lives in its own subdirectory.
 2. With the Scripting workspace enabled, tap **Space** outside a text field and search for **Create Stairs**. Choose **Lua / Create Stairs**.
 3. Adjust the fields, then choose **Preview** to review the proposed changes. Choose **Accept** or **Discard**. **Run** applies the edits immediately. A single undo reverts the stage edits.
 4. Edit the Lua file and save it. The editor checks for changes once a second. If the new definition fails validation, the previous working version remains available and Settings shows the error.
 
-Tools are installed for all projects. **Enabled** takes effect without a rebuild. Disabling creates a local `.disabled` marker and removes the tool from the palette and automation help. Re-enabling restores the tool. Remove its directory to uninstall. Keep local preference markers out of source control.
+Global tools are available in all projects. **Enabled** takes effect without a rebuild. Disabling a global tool creates a local `.disabled` marker and removes the tool from the palette and automation help. Re-enabling restores the tool. Remove its directory to uninstall. Keep local preference markers out of source control.
+
+## Create and test a tool
+
+Use the editor executable in a terminal. These examples use `kaiju` as the executable name. From a Windows source checkout, use `.\kaijuengine.com.exe` from the repository root.
+
+```sh
+kaiju extension new block-row --id org.example.row --name "Block Row"
+kaiju extension validate block-row
+kaiju extension test block-row
+kaiju extension preview block-row --params '{"count":6}' --out row.png
+kaiju extension install block-row --project MyGame
+```
+
+**New** creates a fresh directory containing a working tool, `plugin.json`, and `tests/smoke.lua`. Omit the ID and name to derive them from the folder. For example, `block-row` becomes `local.block-row` and **Block Row**. Choose a unique ID before publishing. Open the directory in a Lua language server workspace to pick up `kaiju.d.lua`. The scaffold also includes `kaiju-api.md` and `kaiju-api.json`. Run `kaiju extension api --format lua`, `--format md` or `--format json` to print a fresh copy from your current editor.
+
+**Validate** checks the manifest and loads the definition in a restricted VM. It returns the qualified command, input schema and example invocation as JSON. It skips the tool's execute callback.
+
+**Test** runs each `tests/*.lua` file in a separate headless session with only the extension under test installed. Call `kaiju.editor.run_tool` once per script and use Lua assertions to check the result. The command prints a JSON report and exits with an error if any test fails or no tests are found. See the [stairs tests](../examples/extensions/stairs/tests/generation.lua) for an example.
+
+**Preview** invokes the tool with defaults or the supplied parameters and reports changes as JSON. Only `--out` requires a Vulkan device. Omit it for a text-only preview. Test and preview start with an empty stage by default. Pass `--project MyGame` and optionally `--stage Main` to work on a private copy with project assets. Neither command saves the stage. Check the generated API reference for calls that need a live editor.
+
+### Save a recording
+
+Choose **Record** in Scripting, switch to Stage, spawn objects, then return and choose **Stop**. Review or edit the generated script. Choose **Save as Extension** and enter a unique tool name. Kaiju wraps the script in a tool, writes it to the global folder and refreshes the command palette. Use **Global folder** to edit its source, add parameters or run its smoke test. A recording that references project materials needs those assets in the target project.
+
+### Share a project extension
+
+In **Settings → Plugins**, select **Install for this project only**, enter a local directory or public GitHub URL, then choose **Install Lua**. The CLI `extension install` command also installs for one project and defaults to the current directory. Keep your development copy separate. Installation copies the manifest and Lua entry file, leaving tests and generated references in the source directory.
+
+Commit `Extensions/lua_<id>/` and `extensions.lock` together. The lock records the version, SHA-256 digest and any GitHub origin and resolved commit. An explicit installation enables that revision locally. On another machine, review the checked-in files and select **Enabled** in Settings. Each user's approval stays outside the project. A pinned ID takes precedence over a global tool with the same ID, even when the project copy is disabled or fails verification.
+
+Kaiju skips a tool whose files disagree with its lock. To pin reviewed local changes, run `kaiju extension install MyGame/Extensions/lua_org.example.row --project MyGame`. To install a different release, first move the old installed folder outside the project, then install the desired revision. The installer refuses to overwrite differing files. To remove a project tool, remove its directory and its ID from the lock.
 
 ### Install from GitHub
 
@@ -50,7 +82,7 @@ return kaiju.editor.tool{
 
 Define exactly one tool. Keep all editor operations inside `execute`. Each invocation uses a fresh, bounded Lua VM and may query state, edit the stage reversibly and work with temporary drafts. Tools cannot save, launch programs or dispatch editor commands. The editor generates fields for `int`, `float`, `bool`, `string` and `material` (asset ID). Use **Edit Lua** to edit the invocation. Change the definition in the extension folder.
 
-The Scripting workspace and clients attached to the editor through MCP share these tools. Search help for `tools.org.example.row` and execute `return kaiju.editor.run_tool("org.example.row.Build Row", {count=6})`. The tool key combines the extension ID and the local tool name. Standalone sessions do not load editor installations. See [automation](../engine/automation.md#register-a-reusable-tool) for temporary tools.
+The Scripting workspace and clients attached to the editor through MCP share these tools. Search help for `tools.org.example.row` and execute `return kaiju.editor.run_tool("org.example.row.Build Row", {count=6})`. The tool key combines the extension ID and the local tool name. Standalone automation loads approved project tools at startup and skips global installations. See [MCP discovery](../engine/automation_mcp.md#discover-extension-commands) and [temporary tools](../engine/automation.md#register-a-reusable-tool).
 
 ---
 
