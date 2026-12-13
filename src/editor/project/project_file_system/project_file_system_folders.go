@@ -38,7 +38,7 @@ const (
 const (
 	KaijuSrcFolder            = "kaiju"
 	ProjectCodeFolder         = "src"
-	ProjectFileTemplates      = KaijuSrcFolder + "/file_templates"
+	ProjectFileTemplates      = "file_templates"
 	ProjectCodeGameHostFolder = ProjectCodeFolder + "/game_host"
 	ProjectBuildFolder        = "build"
 	ProjectBuildAndroidFolder = ProjectBuildFolder + "/android"

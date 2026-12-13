@@ -11,6 +11,9 @@ package main
 import "os"
 
 func main() {
+	if !prepareLaunch() {
+		return
+	}
 	if err := _main(nil); err != nil {
 		os.Exit(1)
 	}

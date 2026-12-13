@@ -8,10 +8,10 @@ package project_file_system
 
 import (
 	"errors"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 
 	"kaijuengine.com/platform/profiler/tracing"
 )
@@ -53,7 +53,8 @@ var (
 // to the files within the project.
 type FileSystem struct {
 	*os.Root
-	fileLocks sync.Map
+	fileLocks    sync.Map
+	activeEngine atomic.Pointer[activeEngine]
 }
 
 // New creates a new FileSystem that is rooted to the given project path. This
@@ -97,7 +98,7 @@ func (fs *FileSystem) Unlock(path string) {
 // structure layout, please review the high level editor design documentation
 // in the
 // [README](https://github.com/KaijuEngine/kaiju/blob/master/src/editor/README.md).
-func (fs *FileSystem) SetupStructure() error {
+func (fs *FileSystem) SetupStructure(engineRoot string) error {
 	defer tracing.NewRegion("FileSystem.SetupStructure").End()
 	for i := range baseStructure {
 		if err := fs.Mkdir(baseStructure[i], os.ModePerm); err != nil {
@@ -115,19 +116,14 @@ func (fs *FileSystem) SetupStructure() error {
 	if err := fs.WriteFile(ProjectConfigFile, []byte("{}"), os.ModePerm); err != nil {
 		return err
 	}
-	if err := fs.createCodeProject(); err != nil {
+	if err := fs.createCodeProject(engineRoot); err != nil {
 		return err
 	}
 	return fs.copyStockContent()
 }
 
-func (fs *FileSystem) TryUpgrade() error {
-	defer tracing.NewRegion("FileSystem.TryUpgrade").End()
-	slog.Info("deleting all previous Kaiju engine source code")
-	fs.RemoveAll(KaijuSrcFolder)
-	if err := fs.createCodeProject(); err != nil {
-		return err
-	}
+// RefreshStock updates editor-owned assets without regenerating project code.
+func (fs *FileSystem) RefreshStock() error {
 	return fs.copyStockContent()
 }
 
@@ -148,11 +144,6 @@ func (fs *FileSystem) EnsureDatabaseExists() error {
 		}
 	}
 	return nil
-}
-
-func (fs *FileSystem) HasEngineCode() bool {
-	s, err := fs.Stat(KaijuSrcFolder)
-	return err == nil && s.IsDir()
 }
 
 // ReadDir is a wrapper around [os.ReadDir] since [os.Root] doesn't provide an

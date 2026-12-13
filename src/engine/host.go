@@ -79,6 +79,8 @@ type Host struct {
 	AutomaticWindowScaling      bool
 	name                        string
 	game                        any
+	components                  *componentManager
+	inSimulation                bool
 	destroyedEntities           []*Entity
 	entitiesById                map[EntityId]*Entity
 	lighting                    lighting.LightingInformation
@@ -164,6 +166,7 @@ func NewHost(name string, logStream *logging.LogStream, assetDb assets.Database)
 		},
 	}
 	host.workGroup.Init()
+	host.workGroup.Owner = weak.Make(host)
 	host.threads.Initialize()
 	host.updateThreads.Initialize()
 	host.uiThreads.Initialize()
@@ -377,6 +380,10 @@ func (host *Host) SetEntityId(entity *Entity, id EntityId) bool {
 		slog.Error("can't assign id to destroyed entity", "id", id)
 		return false
 	}
+	if entity.components != nil && entity.idHost.Value() != host {
+		slog.Error("cannot transfer live components between hosts", "id", id)
+		return false
+	}
 	if entity.id == id {
 		return true
 	}
@@ -388,7 +395,6 @@ func (host *Host) SetEntityId(entity *Entity, id EntityId) bool {
 	}
 	host.unregisterEntityId(entity)
 	entity.id = id
-	entity.idHost = weak.Pointer[Host]{}
 	if id != "" {
 		host.entitiesById[id] = entity
 		entity.idHost = weak.Make(host)
@@ -428,14 +434,9 @@ func (host *Host) Lighting() *lighting.LightingInformation {
 // events, update the entities, and render the scene. This will also check if
 // the window has been closed or crashed and set the closing flag accordingly.
 //
-// The update order is FrameRunner -> Update -> LateUpdate -> EndUpdate:
-//
-// [-] FrameRunner: Functions added to RunAfterFrames
-// [-] UIUpdate: Functions added to UIUpdater
-// [-] UILateUpdate: Functions added to UILateUpdater
-// [-] Update: Functions added to Updater
-// [-] LateUpdate: Functions added to LateUpdater
-// [-] EndUpdate: Internal functions for preparing for the next frame
+// Frame callbacks and UI run first. Simulation admits components, runs
+// gameplay Update, the manual Updater, fixed ticks and physics, gameplay
+// LateUpdate, the manual LateUpdater, collisions and deferred removals.
 //
 // Any destroyed entities will also be ticked for their cleanup. This will also
 // tick the editor entities for cleanup.
@@ -459,6 +460,18 @@ func (host *Host) Update(deltaTime float64) {
 		host.Closing = true
 	}
 	host.Window.EndUpdate()
+}
+
+// AdvanceSimulation runs one simulation frame on a windowless host for
+// gameplay tests. It honors pause and single-step. It does not poll input,
+// advance wall time, run UI/frame callbacks, or render. Use Update instead
+// when the host is already running its normal frame loop.
+func (host *Host) AdvanceSimulation(deltaTime float64) {
+	if host.inSimulation {
+		panic("cannot recursively advance a simulation")
+	}
+	host.processDestroyedEntities()
+	host.updateSimulation(max(0, deltaTime))
 }
 
 // SetSimulationPaused controls gameplay on the main thread. Host callbacks,
@@ -494,13 +507,15 @@ func (host *Host) AddAnimationUpdate(tick func(float64)) func() {
 }
 
 func (host *Host) updateSimulation(deltaTime float64) {
-	if host.simulationPaused {
-		if !host.stepRequested {
-			return
-		}
-		host.stepRequested = false
-		deltaTime = host.physics.FixedTimeStep()
+	singleStep := host.stepRequested
+	if host.simulationPaused && !singleStep {
+		return
 	}
+	if singleStep {
+		host.stepRequested = false
+		deltaTime = host.FixedClock().FixedTimeStep()
+	}
+	host.beginComponents()
 	tweening.Update(deltaTime)
 	if len(host.animations) > 0 {
 		// Release cancelled entries and preserve the relative order of survivors.
@@ -511,14 +526,16 @@ func (host *Host) updateSimulation(deltaTime float64) {
 			}
 		}
 	}
+	// Manual updaters finish their worker jobs before returning. Never
+	// overlap a generated batch with callbacks that may use the same state.
+	dt := matrix.Float(deltaTime)
+	host.updateComponents(dt)
 	host.Updater.Update(deltaTime)
-	if !build.Editor {
-		if host.physics.IsActive() {
-			host.physics.Update(deltaTime)
-		}
-	}
+	host.updateFixed(deltaTime, singleStep)
+	host.lateComponents(dt)
 	host.LateUpdater.Update(deltaTime)
 	host.collisionManager.Update(deltaTime)
+	host.endComponents()
 	host.simulationFrame++
 	host.simulationTime += deltaTime
 }
@@ -639,6 +656,7 @@ func (host *Host) RunAfterTime(wait time.Duration, call func()) {
 // execute the OnClose event. This will also signal the CloseSignal channel.
 func (host *Host) Teardown() {
 	host.OnClose.Execute()
+	host.closeComponents()
 	host.processDestroyedEntities()
 	host.physics.Destroy()
 	host.UIUpdater.Destroy()
@@ -701,6 +719,9 @@ func (host *Host) Close() {
 // DestroyEntity marks the given entity for destruction. The entity will be
 // cleaned up at the beginning of the next frame.
 func (host *Host) DestroyEntity(entity *Entity) {
+	if entity.isDestroyed {
+		return
+	}
 	entity.destroy(host)
 	host.destroyedEntities = append(host.destroyedEntities, entity)
 }
@@ -725,7 +746,7 @@ func (host *Host) resized() {
 }
 
 func (host *Host) processDestroyedEntities() {
-	for i := range host.destroyedEntities {
+	for i := 0; i < len(host.destroyedEntities); i++ {
 		host.destroyedEntities[i].ForceCleanup()
 	}
 	host.destroyedEntities = klib.WipeSlice(host.destroyedEntities)
@@ -780,7 +801,6 @@ func (host *Host) unregisterEntityId(entity *Entity) {
 		delete(host.entitiesById, entity.id)
 	}
 	entity.id = ""
-	entity.idHost = weak.Pointer[Host]{}
 }
 
 func (host *Host) swapChainClearColorOverride() (matrix.Color, bool) {

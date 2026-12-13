@@ -12,16 +12,26 @@ import (
 )
 
 type GeneratedType struct {
-	Pkg                string
-	PkgPath            string
-	Name               string
-	Fields             []reflect.StructField
-	FieldGens          []GeneratedType
-	Type               reflect.Type
-	EnumValues         map[string]any
-	RegisterKey        string
-	registered         bool
-	satisfiesInterface bool
+	Pkg         string
+	PkgPath     string
+	Name        string
+	Fields      []reflect.StructField
+	FieldGens   []GeneratedType
+	Type        reflect.Type
+	EnumValues  map[string]any
+	RegisterKey string
+	registered  bool
+	// AutoRegister is false for types already registered by game code.
+	AutoRegister    bool
+	PointerReceiver bool
+	Lifecycle       ComponentLifecycle
+	Metadata        string
+	Lua             *LuaSource
+	// A library can also live in a directory called main.
+	MainPackage bool
+	// RegistrationPkgPath records an explicit registration outside the
+	// defining package. "main" denotes the game entry point.
+	RegistrationPkgPath string
 }
 
 func (g *GeneratedType) IsValid() bool { return g.Name != "" }

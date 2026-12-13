@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"reflect"
 	"slices"
 	"weak"
@@ -469,12 +470,22 @@ func (h stageHierarchy) describe(parent *StageEntity) stages.EntityDescription {
 	desc.RawDataBinding = make([]any, 0, len(parent.dataBindings))
 	desc.Children = make([]stages.EntityDescription, 0, len(h[&parent.Entity]))
 	for _, d := range parent.dataBindings {
+		if d.BoundData == nil {
+			desc.DataBinding = append(desc.DataBinding, stages.EntityDataBinding{
+				RegistraionKey: d.UnresolvedKey,
+				Version:        d.Version,
+				Fields:         maps.Clone(d.UnresolvedFields),
+			})
+			continue
+		}
 		db := stages.EntityDataBinding{
 			RegistraionKey: d.Gen.RegisterKey,
+			Version:        d.Version,
 			Fields:         make(map[string]any),
 		}
-		for i := range d.Fields {
-			db.Fields[d.Fields[i].Name] = d.FieldValue(i)
+		maps.Copy(db.Fields, d.UnresolvedFields)
+		for _, field := range d.Fields {
+			db.Fields[field.Name] = d.FieldValue(field.Idx)
 		}
 		desc.DataBinding = append(desc.DataBinding, db)
 		desc.RawDataBinding = append(desc.RawDataBinding, d.BoundData)
@@ -661,21 +672,7 @@ func (m *StageManager) importEntityByDescription(host *engine.Host, proj *projec
 			desc.Mesh = ""
 		}
 	}
-	for i := range desc.DataBinding {
-		db := &desc.DataBinding[i]
-		g, ok := proj.EntityDataBinding(db.RegistraionKey)
-		if !ok {
-			slog.Error("failed to locate the data binding for entity",
-				"key", db.RegistraionKey)
-			continue
-		}
-		b := &entity_data_binding.EntityDataEntry{}
-		b.ReadEntityDataBindingType(g)
-		for k, v := range db.Fields {
-			b.SetFieldByName(k, v)
-		}
-		e.AddDataBinding(b)
-	}
+	e.loadDataBindings(proj, desc.DataBinding)
 	if e.StageData.ShaderData != nil {
 		db := entity_data_binding.ToDataBinding("Shader data", e.StageData.ShaderData)
 		for i := range desc.ShaderData {

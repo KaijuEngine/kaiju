@@ -38,6 +38,8 @@ func integrationAutomationGame(host *engine.Host) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		script := `
+			local matches=kaiju.components.list{query="CameraEntityData"}
+			assert(#matches==1 and kaiju.components.describe{id=matches[1].id}.name=="CameraEntityData")
 			local g=kaiju.game
 			local before=g.pause()
 			assert(before.paused)

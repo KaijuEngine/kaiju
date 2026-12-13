@@ -22,18 +22,23 @@ type engineUpdate struct {
 	update func(float64)
 }
 
-// Updater is a struct that stores update functions to be called when the
-// [Updater.Update] function is called. This simply goes through the list
-// from top to bottom and calls each function.
-//
-// *Note that update functions are unordered, so don't rely on the order*
+// Updater runs registered callbacks in unspecified order. The owner calls
+// Update and Destroy serially. Callbacks may queue additions and removals,
+// including from worker threads, which take effect on the next Update.
 type Updater struct {
-	updates    map[UpdateId]engineUpdate
-	threads    *concurrent.Threads
+	updates []engineUpdate
+	indices map[UpdateId]int
+
+	pending    sync.Mutex
 	backAdd    []engineUpdate
 	backRemove []UpdateId
-	nextId     atomic.Int32
-	lastDelta  float64
+	nextId     UpdateId
+
+	threads *concurrent.Threads
+	jobs    []func(int)
+	done    sync.WaitGroup
+	cursor  atomic.Int64
+	delta   float64
 }
 
 // IsConcurrent will return if this updater is a concurrent updater
@@ -43,14 +48,12 @@ func (u *Updater) IsConcurrent() bool {
 
 // NewUpdater creates a new [Updater] struct and returns it
 func NewUpdater() Updater {
-	return Updater{updates: make(map[UpdateId]engineUpdate)}
+	return Updater{}
 }
 
 // NewConcurrentUpdater creates a new concurrent #Updater struct and returns it
 func NewConcurrentUpdater(threads *concurrent.Threads) Updater {
-	u := NewUpdater()
-	u.threads = threads
-	return u
+	return Updater{threads: threads}
 }
 
 // AddUpdate adds an update function to the list of updates to be called when
@@ -60,12 +63,14 @@ func NewConcurrentUpdater(threads *concurrent.Threads) Updater {
 // The update function is added to a back-buffer so it will not begin updating
 // until the next call to [Updater.Update].
 func (u *Updater) AddUpdate(update func(float64)) UpdateId {
-	id := UpdateId(u.nextId.Add(1))
+	u.pending.Lock()
+	defer u.pending.Unlock()
+	u.nextId++
 	u.backAdd = append(u.backAdd, engineUpdate{
-		id:     id,
+		id:     u.nextId,
 		update: update,
 	})
-	return id
+	return u.nextId
 }
 
 // RemoveUpdate removes an update function from the list of updates to be called
@@ -75,6 +80,8 @@ func (u *Updater) AddUpdate(update func(float64)) UpdateId {
 // The update function is removed from a back-buffer so it will not be removed
 // until the next call to [Updater.Update].
 func (u *Updater) RemoveUpdate(id *UpdateId) {
+	u.pending.Lock()
+	defer u.pending.Unlock()
 	if *id > 0 {
 		u.backRemove = append(u.backRemove, *id)
 	}
@@ -86,23 +93,28 @@ func (u *Updater) RemoveUpdate(id *UpdateId) {
 // the last call to [Updater.Update].
 func (u *Updater) Update(deltaTime float64) {
 	defer tracing.NewRegion("Updater.Update").End()
-	u.lastDelta = deltaTime
-	u.addInternal()
-	u.removeInternal()
-	if u.IsConcurrent() {
-		u.concurrentUpdate(deltaTime)
-	} else {
-		u.inlineUpdate(deltaTime)
+	u.applyPending()
+	if len(u.updates) == 0 {
+		return
 	}
+	if u.IsConcurrent() {
+		if n := min(len(u.updates), u.threads.ThreadCount()); n > 0 {
+			u.concurrentUpdate(deltaTime, n)
+			return
+		}
+	}
+	u.inlineUpdate(deltaTime)
 }
 
-// Destroy cleans up the updater and should be called when the updater is no
-// longer needed. It will close the pending and complete channels and clear the
-// updates map.
+// Destroy releases all callbacks and cached dispatch storage.
 func (u *Updater) Destroy() {
-	clear(u.updates)
-	u.backAdd = make([]engineUpdate, 0)
-	u.backRemove = make([]UpdateId, 0)
+	u.pending.Lock()
+	defer u.pending.Unlock()
+	u.updates = nil
+	u.indices = nil
+	u.jobs = nil
+	u.backAdd = nil
+	u.backRemove = nil
 }
 
 func (u *UpdateId) IsValid() bool { return *u != 0 }
@@ -113,30 +125,56 @@ func (u *Updater) inlineUpdate(deltaTime float64) {
 	}
 }
 
-func (u *Updater) concurrentUpdate(deltaTime float64) {
-	work := make([]func(int), 0, len(u.updates))
-	wg := sync.WaitGroup{}
-	wg.Add(len(u.updates))
-	for _, v := range u.updates {
-		work = append(work, func(int) {
-			v.update(deltaTime)
-			wg.Done()
-		})
+func (u *Updater) concurrentUpdate(deltaTime float64, n int) {
+	// Only queue one job per available worker. Each job competes for the
+	// next callback so a slow callback cannot hold up its entire partition.
+	if len(u.jobs) < n {
+		run := u.runUpdates
+		for len(u.jobs) < n {
+			u.jobs = append(u.jobs, run)
+		}
 	}
-	u.threads.AddWork(work)
-	wg.Wait()
+	u.delta = deltaTime
+	u.cursor.Store(0)
+	u.done.Add(n)
+	u.threads.AddWork(u.jobs[:n])
+	u.done.Wait()
 }
 
-func (u *Updater) addInternal() {
+func (u *Updater) runUpdates(_ int) {
+	for {
+		i := u.cursor.Add(1) - 1
+		if i >= int64(len(u.updates)) {
+			break
+		}
+		u.updates[i].update(u.delta)
+	}
+	u.done.Done()
+}
+
+func (u *Updater) applyPending() {
+	u.pending.Lock()
+	defer u.pending.Unlock()
+	if len(u.backAdd) > 0 && u.indices == nil {
+		u.indices = make(map[UpdateId]int, len(u.backAdd))
+		u.updates = make([]engineUpdate, 0, len(u.backAdd))
+	}
 	for _, update := range u.backAdd {
-		u.updates[update.id] = update
+		u.indices[update.id] = len(u.updates)
+		u.updates = append(u.updates, update)
 	}
 	u.backAdd = klib.WipeSlice(u.backAdd)
-}
-
-func (u *Updater) removeInternal() {
 	for _, id := range u.backRemove {
-		delete(u.updates, id)
+		i, ok := u.indices[id]
+		if !ok {
+			continue
+		}
+		last := len(u.updates) - 1
+		u.updates[i] = u.updates[last]
+		u.indices[u.updates[i].id] = i
+		delete(u.indices, id)
+		u.updates[last] = engineUpdate{}
+		u.updates = u.updates[:last]
 	}
 	u.backRemove = klib.WipeSlice(u.backRemove)
 }

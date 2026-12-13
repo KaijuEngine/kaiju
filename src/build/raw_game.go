@@ -8,4 +8,7 @@
 
 package build
 
-const Title = GameTitleRawGame
+// The game bootstrap sets these before launching the host. A runtime SDK
+// can be shared by games with different titles and archive settings.
+var Title = GameTitleRawGame
+var ArchiveEncryptionKey string
