@@ -82,3 +82,37 @@ func TestComponentSchemaErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestCompareCompiledBindings(t *testing.T) {
+	g := codegen.GeneratedTypeFromValue("motion.Spinner", struct {
+		Speed int `default:"90"`
+	}{})
+	bindings := []codegen.GeneratedType{g}
+	got, err := g.ComponentSchema()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.FieldGens[0].EnumValues = map[string]any{"Fast": 90}
+	if err := compareCompiledBindings(bindings, []component_schema.Component{got}); err != nil {
+		t.Fatal(err)
+	}
+	extra := got
+	extra.ID = "motion.Extra"
+	for _, tc := range []struct {
+		registry []component_schema.Component
+		want     string
+	}{
+		{nil, "array"},
+		{[]component_schema.Component{got, got}, "duplicate"},
+		{[]component_schema.Component{got, extra}, extra.ID},
+		{[]component_schema.Component{}, g.RegisterKey},
+	} {
+		if err := compareCompiledBindings(bindings, tc.registry); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("registry = %+v, want error containing %q, got %v", tc.registry, tc.want, err)
+		}
+	}
+	got.Fields[0].Default = []byte("45")
+	if err := compareCompiledBindings(bindings, []component_schema.Component{got}); err == nil || !strings.Contains(err.Error(), "Speed") {
+		t.Fatalf("changed field metadata was missed: %v", err)
+	}
+}

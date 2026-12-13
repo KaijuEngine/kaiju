@@ -2,10 +2,6 @@ package {{.FolderName}}
 
 import "kaijuengine.com/engine"
 
-func init() {
-	engine.RegisterEntityData({{.StructName}}{})
-}
-
 type {{.StructName}} struct {
     // Setup your POD
 }

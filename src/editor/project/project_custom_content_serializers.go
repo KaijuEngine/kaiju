@@ -12,8 +12,8 @@ import (
 	"fmt"
 	"reflect"
 
+	"kaijuengine.com/editor/codegen"
 	"kaijuengine.com/editor/codegen/entity_data_binding"
-	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/assets/content_archive"
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/stages"
@@ -21,14 +21,19 @@ import (
 	"kaijuengine.com/rendering"
 )
 
-func (p *Project) initializeCustomSerializers() {
-	p.contentSerializers = make(map[string]func(content_archive.FileReader, []byte) ([]byte, error))
-	p.contentSerializers[(content_database.Stage{}).TypeName()] = p.stageArchiveSerializer
-	toc := content_database.TableOfContents{}
-	p.contentSerializers[toc.TypeName()] = toc.ArchiveSerializer
+// The inspector and a target build may use different build constraints.
+// Keep each archive tied to its own discovery snapshot.
+type stageBindings map[string]*codegen.GeneratedType
+
+func bindingsByID(bindings []codegen.GeneratedType) stageBindings {
+	index := make(stageBindings, len(bindings))
+	for i := range bindings {
+		index[bindings[i].RegisterKey] = &bindings[i]
+	}
+	return index
 }
 
-func (p *Project) stageArchiveSerializer(reader content_archive.FileReader, rawData []byte) ([]byte, error) {
+func (bindings stageBindings) stageArchiveSerializer(reader content_archive.FileReader, rawData []byte) ([]byte, error) {
 	var ss stages.StageJson
 	if err := json.Unmarshal(rawData, &ss); err != nil {
 		return rawData, err
@@ -38,12 +43,12 @@ func (p *Project) stageArchiveSerializer(reader content_archive.FileReader, rawD
 	var removeUnpackedDataBindings func(desc *stages.EntityDescription) error
 	removeUnpackedDataBindings = func(desc *stages.EntityDescription) error {
 		for _, binding := range desc.DataBinding {
-			g, ok := p.EntityDataBinding(binding.RegistraionKey)
+			g, ok := bindings[binding.RegistraionKey]
 			if !ok {
 				return fmt.Errorf("stage %q entity %q (%s): unresolved binding %q",
 					s.Id, desc.Name, desc.Id, binding.RegistraionKey)
 			}
-			de := new(entity_data_binding.EntityDataEntry).ReadEntityDataBindingType(g)
+			de := new(entity_data_binding.EntityDataEntry).ReadEntityDataBindingType(*g)
 			for k, v := range binding.Fields {
 				if err := de.TrySetFieldByName(k, v); err != nil {
 					return fmt.Errorf("stage %q entity %q (%s) binding %q: %w",

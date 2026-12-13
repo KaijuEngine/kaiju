@@ -231,7 +231,6 @@ func buildProject(root string, release, instrument bool, start func(string) erro
 		return err
 	}
 	defer p.FileSystem().Close()
-	p.ReadSourceCode()
 	if p.Settings.EntryPointStage == "" {
 		return errors.New("configure an entry point stage before building")
 	}

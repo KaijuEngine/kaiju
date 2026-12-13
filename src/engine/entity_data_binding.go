@@ -20,6 +20,7 @@ import (
 )
 
 var DebugEntityDataRegistry = map[string]EntityData{}
+var registrationErrors error
 
 type EntityData interface {
 	Init(entity *Entity, host *Host)
@@ -45,18 +46,33 @@ func EntityDataInitPhase(data EntityData) EntityDataPhase {
 	return EntityDataPhaseDefault
 }
 
-func RegisterEntityData(value EntityData) error {
-	var err error
+// EntityDataRegistrationErrors reports failed registrations even when a
+// package's init function ignored the return value of RegisterEntityData.
+func EntityDataRegistrationErrors() error { return registrationErrors }
+
+func RegisterEntityData(value EntityData) (err error) {
 	defer func() {
-		if r := recover(); r != nil {
-			err = errors.New(r.(string))
+		if err != nil {
+			registrationErrors = errors.Join(registrationErrors, err)
 		}
 	}()
-	pod.Register(value)
-	if build.Debug {
-		DebugEntityDataRegistry[pod.QualifiedNameForLayout(value)] = value
+	// POD stores the struct even when Init requires a pointer receiver.
+	// The prototype in the debug registry retains the receiver type.
+	t := reflect.TypeOf(value)
+	if t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
 	}
-	return err
+	if t == nil || t.Kind() != reflect.Struct || t.Name() == "" {
+		return fmt.Errorf("entity data must be a named struct or pointer to one, got %T", value)
+	}
+	layout := reflect.Zero(t).Interface()
+	if err := pod.Register(layout); err != nil {
+		return fmt.Errorf("register entity data %s.%s: %w", t.PkgPath(), t.Name(), err)
+	}
+	if build.Debug {
+		DebugEntityDataRegistry[pod.QualifiedNameForLayout(layout)] = value
+	}
+	return nil
 }
 
 // TrySetEntityDataValue checks a saved field against the current script type.

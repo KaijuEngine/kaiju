@@ -26,8 +26,23 @@ func bindingTestStage(t *testing.T) (*StageManager, *project.Project) {
 	}
 	t.Cleanup(func() { root.Close() })
 	p.FileSystem().Root = root
-	for _, dir := range []string{"kaiju/engine_entity_data", "src/gameplay"} {
+	t.Setenv("GOWORK", "off")
+	for _, dir := range []string{"engine", "engine_entity_data", "src/gameplay"} {
 		if err := root.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, data := range map[string]string{
+		"go.mod":                     "module kaijuengine.com\n\ngo 1.26.0\n",
+		"engine_entity_data/data.go": "package engine_entity_data\n",
+		"engine/engine.go": `package engine
+type Entity struct{}
+type Host struct{}
+type EntityData interface { Init(*Entity, *Host) }
+func RegisterEntityData(EntityData) error { return nil }
+`,
+	} {
+		if err := root.WriteFile(name, []byte(data), 0644); err != nil {
 			t.Fatal(err)
 		}
 	}

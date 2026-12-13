@@ -18,7 +18,7 @@ func TestStageArchiveRejectsUnresolvedBindings(t *testing.T) {
 		Axis  matrix.Vec3
 	}
 	gen := codegen.GeneratedTypeFromValue("game.Spinner", Spinner{})
-	p := Project{entityDataMap: map[string]*codegen.GeneratedType{gen.RegisterKey: &gen}}
+	bindings := stageBindings{gen.RegisterKey: &gen}
 	for _, tc := range []struct {
 		name, key, field string
 		value            any
@@ -44,7 +44,7 @@ func TestStageArchiveRejectsUnresolvedBindings(t *testing.T) {
 				t.Fatal(err)
 			}
 			original := bytes.Clone(raw)
-			_, err = p.stageArchiveSerializer(nil, raw)
+			_, err = bindings.stageArchiveSerializer(nil, raw)
 			if err == nil || !bytes.Equal(original, raw) {
 				t.Fatalf("expected an error with original data preserved, got %v", err)
 			}

@@ -62,8 +62,7 @@ type Project struct {
 	cacheDatabase       content_database.Cache
 	Settings            Settings
 	entityData          []codegen.GeneratedType
-	entityDataMap       map[string]*codegen.GeneratedType
-	contentSerializers  map[string]func(content_archive.FileReader, []byte) ([]byte, error)
+	entityDataMap       stageBindings
 	readCodeMu          sync.Mutex
 	entityDataMu        sync.RWMutex
 	buildMu             sync.Mutex
@@ -179,7 +178,6 @@ func (p *Project) Open(path string) error {
 }
 
 func (p *Project) commonInit() {
-	p.initializeCustomSerializers()
 	if err := p.PackageDebug(); err != nil {
 		slog.Warn("writing initial debug index", "error", err)
 	}
@@ -248,6 +246,9 @@ func (p *Project) CompileWithTags(tags ...string) {
 func (p *Project) CompileChecked(tags ...string) error {
 	p.buildMu.Lock()
 	defer p.buildMu.Unlock()
+	if _, err := p.prepareBindings(tags, gobuild.Environment()); err != nil {
+		return err
+	}
 	_, err := p.compile(tags...)
 	return err
 }
@@ -258,12 +259,16 @@ func (p *Project) CompileChecked(tags ...string) error {
 func (p *Project) BuildDesktop(reader content_archive.FileReader, start func(string) error, tags ...string) error {
 	p.buildMu.Lock()
 	defer p.buildMu.Unlock()
+	bindings, err := p.prepareBindings(tags, gobuild.Environment())
+	if err != nil {
+		return err
+	}
 	packaged := make(chan error, 1)
 	go func() {
 		if slices.Contains(tags, "debug") {
 			packaged <- p.PackageDebug()
 		} else {
-			packaged <- p.Package(reader)
+			packaged <- p.packageWithBindings(reader, bindings)
 		}
 	}()
 	path, compileErr := p.compile(tags...)
@@ -275,22 +280,43 @@ func (p *Project) BuildDesktop(reader content_archive.FileReader, start func(str
 		return err
 	}
 	if start != nil {
+		// Running a game to inspect it executes package initializers. Only
+		// do this for an explicitly requested debug launch.
+		if slices.Contains(tags, "debug") {
+			if err := p.verifyCompiledBindings(path, bindings); err != nil {
+				return fmt.Errorf("verify game component registry: %w", err)
+			}
+		}
 		return start(path)
 	}
 	return nil
 }
 
-func (p *Project) compile(tags ...string) (string, error) {
-	defer tracing.NewRegion("Project.CompileWithTags").End()
-
+// Discover again for the exact target before both packaging and compilation.
+// A cached inspector snapshot may be stale or include debug-only components.
+func (p *Project) prepareBindings(tags, env []string) ([]codegen.GeneratedType, error) {
 	if !p.fileSystem.Exists(project_file_system.ProjectCodeGameTitle) {
 		if err := p.writeProjectTitle(); err != nil {
-			return "", err
+			return nil, err
 		}
 	}
-	if err := p.fileSystem.WriteDataBindingRegistryInit(p.EntityData()); err != nil {
-		return "", fmt.Errorf("write data binding registry: %w", err)
+	data, err := p.discoverEntityData(tags, env)
+	if err != nil {
+		return nil, fmt.Errorf("discover game components: %w", err)
 	}
+	for _, g := range data {
+		if _, err := validatedComponentSchema(g); err != nil {
+			return nil, err
+		}
+	}
+	if err := p.fileSystem.WriteDataBindingRegistryInit(data); err != nil {
+		return nil, fmt.Errorf("write data binding registry: %w", err)
+	}
+	return data, nil
+}
+
+func (p *Project) compile(tags ...string) (string, error) {
+	defer tracing.NewRegion("Project.CompileWithTags").End()
 	name := "game"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
@@ -346,7 +372,13 @@ func (p *Project) PackageDebug() error {
 }
 
 func (p *Project) Package(reader content_archive.FileReader) error {
+	return p.packageWithBindings(reader, p.EntityData())
+}
+
+func (p *Project) packageWithBindings(reader content_archive.FileReader, bindings []codegen.GeneratedType) error {
 	defer tracing.NewRegion("Project.Package").End()
+	byID := bindingsByID(bindings)
+	toc := content_database.TableOfContents{}
 	outPath := p.packagePath()
 	allReferencedContent, err := p.packageContent()
 	if err != nil {
@@ -360,8 +392,11 @@ func (p *Project) Package(reader content_archive.FileReader) error {
 			Key:      allReferencedContent[i].Id(),
 			FullPath: filepath.Join(p.fileSystem.FullPath(relPath)),
 		}
-		if s, ok := p.contentSerializers[allReferencedContent[i].Config.Type]; ok {
-			sc.CustomSerializer = s
+		switch allReferencedContent[i].Config.Type {
+		case (content_database.Stage{}).TypeName():
+			sc.CustomSerializer = byID.stageArchiveSerializer
+		case toc.TypeName():
+			sc.CustomSerializer = toc.ArchiveSerializer
 		}
 		files = append(files, sc)
 		// Preserve the original product for source queries and legacy draws.
@@ -522,24 +557,21 @@ func (p *Project) ReadSourceCode() {
 	}
 	defer p.readCodeMu.Unlock()
 	slog.Info("reading through project code to find bindable data")
-	data, err := p.discoverEntityData()
+	p.buildMu.Lock()
+	data, err := p.discoverEntityData([]string{"debug"}, gobuild.Environment())
 	if err != nil {
 		slog.Error("failed to refresh entity data", "error", err)
 		if p.EntityData() != nil {
+			p.buildMu.Unlock()
 			return
 		}
 	}
 	// A focus-triggered scan can overlap a stage load or build. Never
 	// expose a half-populated registry or reuse a previous snapshot's array.
-	// Compilation and packaging must also see the same set of bindings.
-	p.buildMu.Lock()
 	p.entityDataMu.Lock()
 	p.entityData = data
 	p.ensureBuiltInEntityDataBindings()
-	p.entityDataMap = make(map[string]*codegen.GeneratedType, len(p.entityData))
-	for i := range p.entityData {
-		p.entityDataMap[p.entityData[i].RegisterKey] = &p.entityData[i]
-	}
+	p.entityDataMap = bindingsByID(p.entityData)
 	data = p.entityData
 	p.entityDataMu.Unlock()
 	p.buildMu.Unlock()
@@ -547,34 +579,8 @@ func (p *Project) ReadSourceCode() {
 	p.OnEntityDataUpdated.Execute(data)
 }
 
-func (p *Project) discoverEntityData() ([]codegen.GeneratedType, error) {
-	kaijuRoot, err := os.OpenRoot(filepath.Join(p.fileSystem.Name(), "kaiju"))
-	if err != nil {
-		return nil, err
-	}
-	defer kaijuRoot.Close()
-
-	kaijuBindings, err := os.OpenRoot(filepath.Join(p.fileSystem.Name(), "kaiju/engine_entity_data"))
-	if err != nil {
-		return nil, err
-	}
-	defer kaijuBindings.Close()
-
-	srcRoot, err := os.OpenRoot(filepath.Join(p.fileSystem.Name(), "src"))
-	if err != nil {
-		return nil, err
-	}
-	defer srcRoot.Close()
-
-	a, err := codegen.Walk(kaijuRoot, kaijuBindings, "kaijuengine.com")
-	if err != nil {
-		return nil, err
-	}
-	b, err := codegen.Walk(srcRoot, srcRoot, p.fileSystem.ReadModName())
-	if err != nil {
-		return nil, err
-	}
-	return append(a, b...), nil
+func (p *Project) discoverEntityData(tags, env []string) ([]codegen.GeneratedType, error) {
+	return codegen.Discover(p.fileSystem.Name(), []string{"kaijuengine.com/engine_entity_data/...", "./src/..."}, tags, env)
 }
 
 func (p *Project) ensureBuiltInEntityDataBindings() {

@@ -275,6 +275,22 @@ func EntityDescriptionArchiveDeserializer(rawData []byte) (EntityDescription, er
 	return desc, err
 }
 
+// POD decodes interface entries as struct values. A component whose Init
+// method has a pointer receiver needs an addressable instance per entity.
+func archiveEntityData(raw any) (engine.EntityData, bool) {
+	if data, ok := raw.(engine.EntityData); ok {
+		return data, true
+	}
+	v := reflect.ValueOf(raw)
+	if v.Kind() != reflect.Struct {
+		return nil, false
+	}
+	ptr := reflect.New(v.Type())
+	ptr.Elem().Set(v)
+	data, ok := ptr.Interface().(engine.EntityData)
+	return data, ok
+}
+
 func (s *Stage) Load(host *engine.Host) LoadResult {
 	res := LoadResult{
 		EntitiesById: make(map[engine.EntityId]*engine.Entity),
@@ -354,7 +370,7 @@ func (s *Stage) Load(host *engine.Host) LoadResult {
 			}
 		} else {
 			for i := range se.RawDataBinding {
-				if data, ok := se.RawDataBinding[i].(engine.EntityData); ok {
+				if data, ok := archiveEntityData(se.RawDataBinding[i]); ok {
 					addEntityBinding(data, e)
 				} else {
 					slog.Error("raw data binding does not implement engine.EntityData",
