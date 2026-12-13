@@ -579,8 +579,10 @@ func (p *Project) ReadSourceCode() {
 	p.OnEntityDataUpdated.Execute(data)
 }
 
+var componentPackages = []string{"kaijuengine.com/engine_entity_data/...", "./src/..."}
+
 func (p *Project) discoverEntityData(tags, env []string) ([]codegen.GeneratedType, error) {
-	return codegen.Discover(p.fileSystem.Name(), []string{"kaijuengine.com/engine_entity_data/...", "./src/..."}, tags, env)
+	return codegen.Discover(p.fileSystem.Name(), componentPackages, tags, env)
 }
 
 func (p *Project) ensureBuiltInEntityDataBindings() {

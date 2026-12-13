@@ -14,19 +14,23 @@ import (
 
 	"github.com/KaijuEngine/uuid"
 
+	"kaijuengine.com/editor/project"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/stages"
 )
 
 type Document struct {
-	Stage  stages.Stage
-	Name   string
-	Cache  *db.Cache
-	Files  *pfs.FileSystem
-	source *stageFile
-	index  map[string]entitySlot
-	sample *terrainReader
+	// The live editor supplies its current snapshot. Offline scripts discover
+	// components lazily, without persisting metadata in undo or stage data.
+	Bindings project.ComponentBindings
+	Stage    stages.Stage
+	Name     string
+	Cache    *db.Cache
+	Files    *pfs.FileSystem
+	source   *stageFile
+	index    map[string]entitySlot
+	sample   *terrainReader
 }
 
 // Clones share the project's file handle and last saved revision. Undoing an

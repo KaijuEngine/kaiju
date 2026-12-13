@@ -128,6 +128,9 @@ type SomeEntityDataModule struct {
 Kaiju derives a schema from each discovered component. Keep declaring your
 data in Go. There is no additional project file to maintain.
 
+From [Lua or MCP](../../engine/automation.md#inspect-component-schemas), use
+`components.list` to find an ID and `components.describe` to inspect its fields.
+
 Editor tools can call `project.ComponentSchema("gameplay.Spinner")` or
 `project.ComponentSchemas()` on a loaded project. Both return caller-owned
 metadata and an error. The catalog is sorted by ID and rejects duplicate

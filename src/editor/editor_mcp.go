@@ -174,7 +174,7 @@ func (l *liveAdapter) main(ctx context.Context, fn func() (any, error)) (any, er
 }
 func (l *liveAdapter) document() *authoring.Document {
 	m := l.ed.stageView.Manager()
-	d := &authoring.Document{Stage: m.Snapshot(), Name: m.StageName(), Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem()}
+	d := &authoring.Document{Stage: m.Snapshot(), Name: m.StageName(), Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem(), Bindings: l.ed.project.EntityData()}
 	return d.Clone()
 }
 func (l *liveAdapter) Snapshot(ctx context.Context) (*authoring.Document, error) {

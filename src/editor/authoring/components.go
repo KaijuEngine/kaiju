@@ -1,6 +1,7 @@
 package authoring
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,9 @@ import (
 	"reflect"
 	"slices"
 
+	"kaijuengine.com/editor/codegen"
+	"kaijuengine.com/editor/project"
+	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/engine/encoding/pod"
@@ -46,6 +50,22 @@ func init() {
 	for kind, data := range componentTypes {
 		componentNames[pod.QualifiedNameForLayout(data)] = kind
 	}
+}
+
+// ComponentBindings is independent of the built-in aliases used by stage
+// edits. Content-only projects can still inspect the stock components.
+func (d *Document) ComponentBindings(ctx context.Context) (project.ComponentBindings, error) {
+	if d.Bindings != nil {
+		return d.Bindings, nil
+	}
+	if d.Files != nil && d.Files.FileExists(project_file_system.ProjectModFile) {
+		return project.DiscoverComponentBindings(ctx, d.Files)
+	}
+	bindings := make(project.ComponentBindings, 0, len(componentTypes))
+	for id, alias := range componentNames {
+		bindings = append(bindings, codegen.GeneratedTypeFromValue(id, componentTypes[alias]))
+	}
+	return bindings, nil
 }
 
 func initialBinding(data engine.EntityData) (stages.EntityDataBinding, error) {

@@ -9,10 +9,12 @@ import (
 	"os"
 	"strconv"
 
+	"kaijuengine.com/automation/components"
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/build"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/rendering"
 )
 
@@ -68,6 +70,11 @@ func NewSession(host *engine.Host) session.Session {
 		{Name: "game.resize", Usage: "kaiju.game.resize({width=1280,height=720})"},
 		{Name: "game.quit", Usage: "kaiju.game.quit() closes this game"},
 	}, Begin: func(ctx context.Context) session.Batch { return &batch{ctx: ctx, d: d} }, Capture: func(ctx context.Context, a session.Args) (mcp.Result, error) { return Capture(ctx, host, a) }}
+	if build.Debug {
+		d.schemas = components.Registry(go_binding.CompiledSchemas)
+		s.Capabilities = append(s.Capabilities, components.Capability)
+		s.Operations = append(s.Operations, components.Operations()...)
+	}
 	return s
 }
 
@@ -102,6 +109,12 @@ func (b *batch) execute(name string, a session.Args) (any, error) {
 		return nil, err
 	}
 	switch name {
+	case components.List, components.Describe:
+		// The compiled registry is fixed at package initialization. Reading
+		// its metadata doesn't need a frame or access to live entities.
+		if b.d.schemas != nil {
+			return components.Inspect(name, a, b.d.schemas)
+		}
 	case "game.state":
 		return dispatch(b.ctx, h, func(ch chan stateResponse) { (&stateCommand{reply: ch}).apply(b.d) })
 	case "game.pause", "game.resume":

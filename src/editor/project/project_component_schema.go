@@ -98,11 +98,23 @@ func compareCompiledBindings(bindings []codegen.GeneratedType, compiled []compon
 	return nil
 }
 
+// ComponentBindings is a read-only discovery snapshot. Hold one across a
+// script so an editor refresh cannot change the meaning of a listed ID.
+type ComponentBindings []codegen.GeneratedType
+
+func (p *Project) ComponentSchemas() ([]component_schema.Component, error) {
+	return ComponentBindings(p.EntityData()).ComponentSchemas()
+}
+
+func (p *Project) ComponentSchema(id string) (component_schema.Component, error) {
+	return ComponentBindings(p.EntityData()).ComponentSchema(id)
+}
+
 // ComponentSchemas describes a single discovery snapshot in component ID order.
 // The returned metadata is owned by the caller. Reject ambiguous IDs before a
 // consumer can accidentally select a different component by discovery order.
-func (p *Project) ComponentSchemas() ([]component_schema.Component, error) {
-	bindings := slices.Clone(p.EntityData())
+func (snapshot ComponentBindings) ComponentSchemas() ([]component_schema.Component, error) {
+	bindings := slices.Clone(snapshot)
 	slices.SortFunc(bindings, func(a, b codegen.GeneratedType) int {
 		return strings.Compare(a.RegisterKey, b.RegisterKey)
 	})
@@ -122,8 +134,7 @@ func (p *Project) ComponentSchemas() ([]component_schema.Component, error) {
 
 // ComponentSchema describes one component by its existing stage registration
 // key. An invalid, unrelated component doesn't prevent inspecting this one.
-func (p *Project) ComponentSchema(id string) (component_schema.Component, error) {
-	bindings := p.EntityData()
+func (bindings ComponentBindings) ComponentSchema(id string) (component_schema.Component, error) {
 	var match *codegen.GeneratedType
 	for i := range bindings {
 		if bindings[i].RegisterKey != id {

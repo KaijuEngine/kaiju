@@ -70,6 +70,45 @@ Each execute call uses a fresh restricted Lua VM. Scripts can grow a stage to 10
 
 Saving, building and launching through the editor require separate grants. Editor builds save the stage first, so they also need the save grant. Launch actions require all three. Switching workspaces can write settings and requires the save grant. The editor locks the project against simultaneous headless writes. A stale offline save reports a conflict. Reopen the stage and reapply the change after inspection.
 
+## Inspect component schemas
+
+Use `kaiju.supports("components")` to check availability. The same calls work
+in a headless project, the Scripting workspace and an instrumented debug game.
+They read field definitions without attaching a component or changing the stage.
+
+```lua
+local matches = kaiju.components.list{query="Camera*", limit=10}
+for _, row in ipairs(matches) do
+    if row.name == "CameraEntityData" then
+        return kaiju.components.describe{id=row.id}
+    end
+end
+```
+
+The list contains `id`, `name`, `language` and `version` in ID order. The optional
+`query` matches a case-insensitive substring or glob on the ID or name.
+Use the exact returned ID for `describe` to get the ordered [fields and their
+metadata](../editor/programming/data_binding.md#component-schemas). For the
+writable built-in aliases and their initial values, keep using `kaiju.stage.components()`.
+Unsigned values above Lua's signed integer range arrive in Lua as decimal
+strings. Direct MCP `inspect` results keep the original JSON numbers.
+
+```powershell
+& $kaiju inspect components.list --project $project --params '{"query":"Camera*"}'
+& $kaiju run .\docs\examples\automation\components.lua --project $project
+```
+
+| Session | Where the schema comes from |
+| --- | --- |
+| Editor | The editor's current discovery snapshot, which may be the last successful scan while code is broken. |
+| Headless | The saved debug sources, scanned once per request that uses these operations. A content-only project without `src/go.mod` gets the built-in catalog. |
+| Debug game | The compiled registry of the running build. Source-only enum names are unavailable. |
+
+For headless Go projects, keep the project's `go.work`, engine sources, a
+compatible local Go toolchain and cached dependencies available. Discovery
+uses CGO-disabled desktop settings and never launches the game. If a scan
+fails, fix the reported diagnostic and retry. Other stage operations still work.
+
 ## Work with project content
 
 | Task | Start here | How changes persist |

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"kaijuengine.com/automation/components"
 	"kaijuengine.com/automation/session"
 )
 
@@ -50,6 +51,16 @@ var documentMethods = []method{
 var previewLayout = table("ui.preview", session.Command, "kaiju.ui.preview{data={Score=10}} shows the draft in the editor UI workspace. Capture target ui after commit.", layout)
 
 func animate(b *batch, name string, a Args) (any, error) { return b.doc.Animation(name, a) }
+
+func inspectComponents(b *batch, name string, a Args) (any, error) {
+	if b.schemas == nil {
+		b.schemas, b.schemaErr = b.doc.ComponentBindings(b.ctx)
+	}
+	if b.schemaErr != nil {
+		return nil, b.schemaErr
+	}
+	return components.Inspect(name, a, b.schemas)
+}
 
 // ContentWrite is run only after a successful script, once the adapter
 // has revalidated project identity and grants. One write per request avoids

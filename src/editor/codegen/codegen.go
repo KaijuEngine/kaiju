@@ -8,6 +8,7 @@ package codegen
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -39,11 +40,19 @@ func Walk(srcRoot, readRoot *os.Root, _ string) ([]GeneratedType, error) {
 // a single identity. No project code runs during discovery. A partial result
 // may accompany diagnostics so the editor can still show unaffected packages.
 func Discover(dir string, patterns, tags, env []string) ([]GeneratedType, error) {
+	return DiscoverContext(context.Background(), dir, patterns, tags, env)
+}
+
+// DiscoverContext lets an automation request cancel package loading.
+func DiscoverContext(ctx context.Context, dir string, patterns, tags, env []string) ([]GeneratedType, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
 	}
-	cfg := &packages.Config{Dir: dir, Mode: packages.LoadSyntax, Env: env}
+	cfg := &packages.Config{Context: ctx, Dir: dir, Mode: packages.LoadSyntax, Env: env}
 	if len(tags) != 0 {
 		cfg.BuildFlags = []string{"-tags=" + strings.Join(tags, ",")}
 	}
@@ -57,6 +66,9 @@ func Discover(dir string, patterns, tags, env []string) ([]GeneratedType, error)
 		}
 	}
 	pkgs, err := packages.Load(cfg, append(slices.Clone(patterns), enginePath)...)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if err != nil {
 		return nil, err
 	}
