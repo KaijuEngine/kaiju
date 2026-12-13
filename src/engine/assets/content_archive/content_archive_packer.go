@@ -7,8 +7,10 @@
 package content_archive
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"log/slog"
@@ -144,11 +146,13 @@ func CreateArchiveFromFiles(reader FileReader, outPath string, files []SourceCon
 		indexWritePos += uint64(unsafe.Sizeof(entries[i].Offset) +
 			unsafe.Sizeof(entries[i].Size) + unsafe.Sizeof(entries[i].CRC))
 	}
-	f, err := os.Create(outPath)
+	file, err := os.Create(outPath)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	// The buffered writer retains the first write failure through Flush.
+	// Report both write and close errors before Play can start the game.
+	f := bufio.NewWriter(file)
 	f.Write(title())
 	binary.Write(f, binary.LittleEndian, uint16(1))
 	binary.Write(f, binary.LittleEndian, uint32(len(entries)))
@@ -162,6 +166,9 @@ func CreateArchiveFromFiles(reader FileReader, outPath string, files []SourceCon
 			f.Write(make([]byte, pad))
 		}
 		totalSize += uint64(len(entries[i].Data) + pad)
+	}
+	if err := errors.Join(f.Flush(), file.Close()); err != nil {
+		return fmt.Errorf("write archive %q: %w", outPath, err)
 	}
 	slog.Info("packaged content archive", "count", len(entries),
 		"size", totalSize, "obfuscated", len(key) > 0)

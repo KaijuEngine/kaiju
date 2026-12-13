@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"text/template"
 
 	"kaijuengine.com/editor/editor_action"
@@ -39,103 +38,33 @@ func (ed *Editor) WorkspaceSelected(id string) {
 }
 
 func (ed *Editor) Build(buildMode project.GameBuildMode) {
-	ed.SaveCurrentStageWithCallback(func(saved bool) {
-		if !saved {
-			return
-		}
-		if !ed.ensureMainStageExists() {
-			return
-		}
-		// goroutine
-		go ed.project.CompileGame(buildMode)
-		// goroutine
-		go func() {
-			if buildMode == project.GameBuildModeDebug {
-				if err := ed.project.PackageDebug(); err != nil {
-					slog.Error("writing debug content index", "error", err)
-				}
-				return
-			}
-			if err := ed.project.Package(ed.host.AssetDatabase()); err != nil {
-				slog.Error("failed to package project", "error", err)
-			}
-		}()
-	})
+	ed.requestBuild(buildMode, false, false)
 }
 
 func (ed *Editor) BuildAndRun(buildMode project.GameBuildMode) {
-	ed.SaveCurrentStageWithCallback(func(saved bool) {
-		if !saved {
-			return
-		}
-		if !ed.ensureMainStageExists() {
-			return
-		}
-		wg := sync.WaitGroup{}
-		wg.Add(2)
-		var packageErr error
-		// goroutine
-		go func() {
-			defer wg.Done()
-			ed.project.CompileGame(buildMode)
-		}()
-		// goroutine
-		go func() {
-			defer wg.Done()
-			// Archiving isn't required for debug builds as they don't use
-			// the packaged content archive, but we still need to write any
-			// generated files like the starting stage id
-			if buildMode == project.GameBuildModeDebug {
-				if err := ed.project.PackageDebug(); err != nil {
-					slog.Error("writing debug content index", "error", err)
-					packageErr = err
-				}
-			} else {
-				if err := ed.project.Package(ed.host.AssetDatabase()); err != nil {
-					slog.Error("failed to package project", "error", err)
-					packageErr = err
-				}
-			}
-		}()
-		// goroutine
-		go func() {
-			wg.Wait()
-			if packageErr != nil {
-				return
-			}
-			ed.project.Run()
-		}()
-	})
+	ed.requestBuild(buildMode, true, false)
 }
 
 func (ed *Editor) BuildAndRunCurrentStage() {
+	ed.requestBuild(project.GameBuildModeDebug, true, true)
+}
+
+func (ed *Editor) requestBuild(mode project.GameBuildMode, play, currentStage bool) {
 	ed.SaveCurrentStageWithCallback(func(saved bool) {
 		if !saved {
 			return
 		}
-		stageId := ed.stageView.Manager().StageId()
-		if err := ed.project.PackageDebug(); err != nil {
-			slog.Error("writing debug content index", "error", err)
+		var args []string
+		if currentStage {
+			args = []string{"-startStage", ed.stageView.Manager().StageId()}
+		} else if !ed.ensureMainStageExists() {
 			return
 		}
-		wg := sync.WaitGroup{}
-		wg.Add(1)
-		// goroutine
+		reader := ed.host.AssetDatabase()
 		go func() {
-			ed.project.CompileDebug()
-			wg.Done()
-		}()
-		// Archiving isn't required for build and run current stage because
-		// debug builds don't use the packaged content archive
-		// goroutine
-		//go func() {
-		//	ed.project.Package(ed.host.AssetDatabase())
-		//	wg.Done()
-		//}()
-		// goroutine
-		go func() {
-			wg.Wait()
-			ed.project.Run("-startStage", stageId)
+			if err := ed.project.BuildGame(mode, reader, play, args...); err != nil {
+				slog.Error("project build failed", "error", err)
+			}
 		}()
 	})
 }

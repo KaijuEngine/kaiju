@@ -7,6 +7,8 @@
 package entity_data_binding
 
 import (
+	"errors"
+	"fmt"
 	"log/slog"
 	"reflect"
 	"strconv"
@@ -30,6 +32,12 @@ type EntityDataEntry struct {
 	BoundData any
 	Name      string
 	Fields    []EntityDataField
+	// Saved values the current script cannot represent. Keep them for a
+	// subsequent save even if the developer edits other fields.
+	UnresolvedFields map[string]any
+	// UnresolvedKey preserves the serialized identity when BoundData is nil
+	// and Gen is empty to suppress renderer dispatch.
+	UnresolvedKey string
 }
 
 type EntityDataField struct {
@@ -53,12 +61,25 @@ func (f *EntityDataField) IsCheckbox() bool { return isCheckbox(f.Type) }
 func (f *EntityDataField) IsContentId() bool { return isContentId(f.Pkg) }
 func (f *EntityDataField) IsEntityId() bool  { return isEntityId(f.Pkg, f.Type) }
 
-// SetFieldByName sets the struct field identified by `name` to `value`.
-// It reflects into the bound data instance (de.BoundData), finds the
-// exported field, and uses engine.ReflectEntityDataBindingValueFromJson
-// to convert the JSON‑compatible value to the field's concrete type.
-// The underlying bound struct is mutated. Panics if the field does not
-// exist or cannot be set.
+var ErrUnknownField = errors.New("unknown entity data field")
+
+// TrySetFieldByName is the checked path for fields from a saved stage.
+// A removed field can coexist with editable fields. An incompatible value
+// for a known field requires preserving the whole binding instead.
+func (de *EntityDataEntry) TrySetFieldByName(name string, value any) error {
+	for _, field := range de.Fields {
+		if field.Name == name {
+			f := reflect.ValueOf(de.BoundData).Elem().Field(field.Idx)
+			if err := engine.TrySetEntityDataValue(f, value); err != nil {
+				return fmt.Errorf("field %q: %w", name, err)
+			}
+			return nil
+		}
+	}
+	return fmt.Errorf("%w %q", ErrUnknownField, name)
+}
+
+// SetFieldByName assigns an already validated editor value.
 func (de *EntityDataEntry) SetFieldByName(name string, value any) {
 	f := reflect.ValueOf(de.BoundData).Elem().FieldByName(name)
 	engine.ReflectValueFromJson(value, f)
@@ -112,7 +133,7 @@ func (de *EntityDataEntry) ReadEntityDataBindingType(g codegen.GeneratedType) *E
 				}
 			}
 			de.Fields = append(de.Fields, ef)
-			fv := v.Elem().Field(len(de.Fields) - 1)
+			fv := v.Elem().Field(i)
 			if ef.Value != nil {
 				fv.Set(reflect.ValueOf(ef.Value))
 			}
@@ -153,7 +174,7 @@ func (g *EntityDataEntry) FieldNumberAsString(fieldIdx int) string {
 	if !f.IsNumber() {
 		return "0"
 	}
-	v := reflect.ValueOf(g.BoundData).Elem().Field(fieldIdx)
+	v := reflect.ValueOf(g.BoundData).Elem().Field(f.Idx)
 	switch f.Value.(type) {
 	case int:
 		return strconv.FormatInt(v.Int(), 10)
@@ -188,7 +209,7 @@ func (g *EntityDataEntry) FieldNumber(fieldIdx int) float64 {
 	if !f.IsNumber() {
 		return 0
 	}
-	v := reflect.ValueOf(g.BoundData).Elem().Field(fieldIdx)
+	v := reflect.ValueOf(g.BoundData).Elem().Field(f.Idx)
 	switch f.Value.(type) {
 	case int, int8, int16, int32, int64:
 		return float64(v.Int())
@@ -206,7 +227,7 @@ func (g *EntityDataEntry) FieldInteger(fieldIdx int) int64 {
 	if !f.IsNumber() {
 		return 0
 	}
-	v := reflect.ValueOf(g.BoundData).Elem().Field(fieldIdx)
+	v := reflect.ValueOf(g.BoundData).Elem().Field(f.Idx)
 	switch f.Value.(type) {
 	case int, int8, int16, int32, int64:
 		return v.Int()
@@ -224,7 +245,7 @@ func (g *EntityDataEntry) FieldUnsignedInteger(fieldIdx int) uint64 {
 	if !f.IsNumber() {
 		return 0
 	}
-	v := reflect.ValueOf(g.BoundData).Elem().Field(fieldIdx)
+	v := reflect.ValueOf(g.BoundData).Elem().Field(f.Idx)
 	switch f.Value.(type) {
 	case int, int8, int16, int32, int64:
 		return uint64(v.Int())

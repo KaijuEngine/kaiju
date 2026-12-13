@@ -120,7 +120,7 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 		if *release && *instrument {
 			return errors.New("instrumentation is for development builds only")
 		}
-		return buildProject(*root, *release, *instrument)
+		return buildProject(*root, *release, *instrument, nil)
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
@@ -220,7 +220,7 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	return json.NewEncoder(out).Encode(r.Data)
 }
 
-func buildProject(root string, release, instrument bool) error {
+func buildProject(root string, release, instrument bool, start func(string) error) error {
 	unlock, err := authoring.AcquireEditorLock(root)
 	if err != nil {
 		return err
@@ -242,11 +242,5 @@ func buildProject(root string, release, instrument bool) error {
 	if instrument {
 		tags = append(tags, "ai_driver")
 	}
-	if err := p.CompileChecked(tags...); err != nil {
-		return err
-	}
-	if release {
-		return p.Package(&editor_embedded_content.EditorContent{Pfs: p.FileSystem()})
-	}
-	return p.PackageDebug()
+	return p.BuildDesktop(&editor_embedded_content.EditorContent{Pfs: p.FileSystem()}, start, tags...)
 }

@@ -17,6 +17,34 @@ import (
 	"kaijuengine.com/engine/encoding/pod"
 )
 
+func TestWalkSkipsInvalidLayoutAndContinues(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	for _, name := range []string{"Broken", "Good"} {
+		if err := root.Mkdir(name, 0755); err != nil {
+			t.Fatal(err)
+		}
+		fields := "Speed int"
+		if name == "Broken" {
+			fields += "; Speed string" // StructOf rejects duplicate field names.
+		}
+		src := "package " + name + "\n" +
+			"func init() { engine.RegisterEntityData(Spinner{}) }\n" +
+			"type Spinner struct { " + fields + " }\n" +
+			"func (Spinner) Init(e *engine.Entity, host *engine.Host) {}"
+		if err := root.WriteFile(filepath.Join(name, "spinner.go"), []byte(src), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := Walk(root, root, "game")
+	if err != nil || len(got) != 1 || got[0].RegisterKey != "Good.Spinner" {
+		t.Fatalf("discovered %v, error = %v", got, err)
+	}
+}
+
 func TestWalk(t *testing.T) {
 	srcRoot, err := os.OpenRoot("test_structure")
 	if err != nil {

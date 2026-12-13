@@ -7,6 +7,7 @@
 package stage_workspace
 
 import (
+	"slices"
 	"weak"
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
@@ -19,10 +20,12 @@ type EntityDataDetachHistory struct {
 	DetailsWorkspace *WorkspaceDetailsUI
 	Entity           *editor_stage_manager.StageEntity
 	Data             *entity_data_binding.EntityDataEntry
+	index            int
 }
 
 func (h *EntityDataDetachHistory) Redo() {
 	defer tracing.NewRegion("EntityDataDetachHistory.Redo").End()
+	h.index = slices.Index(h.Entity.DataBindings(), h.Data)
 	h.Entity.DetachDataBinding(h.Data)
 	w := h.DetailsWorkspace.workspace.Value()
 	data_binding_renderer.Detatched(h.Data, weak.Make(w.Host), w.stageView.Manager(), h.Entity)
@@ -31,7 +34,7 @@ func (h *EntityDataDetachHistory) Redo() {
 
 func (h *EntityDataDetachHistory) Undo() {
 	defer tracing.NewRegion("EntityDataDetachHistory.Undo").End()
-	h.Entity.AttachDataBinding(h.Data)
+	h.Entity.InsertDataBinding(h.index, h.Data)
 	w := h.DetailsWorkspace.workspace.Value()
 	data_binding_renderer.Attached(h.Data, weak.Make(w.Host), w.stageView.Manager(), h.Entity)
 	h.DetailsWorkspace.entitySelected(h.Entity)

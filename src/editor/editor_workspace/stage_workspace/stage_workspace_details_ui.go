@@ -473,10 +473,17 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 	bindIdx := len(tpl.Parent.Value().Children) - 1
 	cpy := dui.doc.DuplicateElementWithoutApplyStyles(tpl)
 	header, rows := cpy.Children[0], cpy.Children[1]
-	header.Children[0].Children[1].InnerLabel().SetText(g.Name)
+	title := g.Name
+	if g.BoundData != nil && len(g.UnresolvedFields) > 0 {
+		title += " (unresolved fields)"
+	}
+	header.Children[0].Children[1].InnerLabel().SetText(title)
 	if len(header.Children) > 1 {
 		for _, control := range header.Children[1].Children {
 			control.SetAttribute("data-bindidx", strconv.Itoa(bindIdx))
+			if g.BoundData == nil && !control.HasClass("deleteButton") {
+				control.UI.Hide()
+			}
 		}
 	}
 	var fieldDiv *document.Element
@@ -493,6 +500,10 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		fieldDiv.UI.Hide()
 	} else if len(g.Fields) > 1 {
 		fields = append(fields, dui.doc.DuplicateElementRepeatWithoutApplyStyles(fieldDiv, len(g.Fields)-1)...)
+	}
+	if g.BoundData == nil {
+		dui.doc.ApplySubtreeStyles(cpy)
+		return
 	}
 	t := reflect.ValueOf(g.BoundData).Elem().Type()
 	for i := range g.Fields {
@@ -534,8 +545,11 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 			entityIdInput = fields[i].Children[9]
 		}
 		nameSpan.InnerLabel().SetText(propertyWordBoundary.ReplaceAllString(g.Fields[i].Name, "$1 $2"))
-		fg := &g.Gen.FieldGens[i]
-		v := reflect.ValueOf(g.BoundData).Elem().Field(i)
+		// Private fields are absent from the inspector, but still have
+		// slots in the underlying Go struct and generated field metadata.
+		slot := g.Fields[i].Idx
+		fg := &g.Gen.FieldGens[slot]
+		v := reflect.ValueOf(g.BoundData).Elem().Field(slot)
 		var valReload func()
 		if len(optionsSelect) > 0 || (fg.IsValid() && len(fg.EnumValues) > 0) {
 			selectInput.UI.Show()
@@ -559,7 +573,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 					sel.AddOption(opt.Name, opt.Value)
 				}
 				if len(optionsSelect) > 0 {
-					sel.PickOptionByLabelWithoutEvent(g.FieldString(i))
+					sel.PickOptionByLabelWithoutEvent(g.FieldString(slot))
 				} else {
 					sel.PickOptionByLabelWithoutEvent(g.FieldNumberAsString(i))
 				}
@@ -569,7 +583,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 			child := contentIdInput.Children[0]
 			child.SetAttribute("data-type", g.Fields[i].Type)
 			valReload = func() {
-				str := g.FieldString(i)
+				str := g.FieldString(slot)
 				if str == "" {
 					str = fmt.Sprintf("empty (%s)", g.Fields[i].Type)
 				} else {
@@ -584,7 +598,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 			entityIdInput.UI.Show()
 			child := entityIdInput.Children[0]
 			valReload = func() {
-				dui.setEntityIdInputValue(child, engine.EntityId(g.FieldString(i)))
+				dui.setEntityIdInputValue(child, engine.EntityId(g.FieldString(slot)))
 			}
 		} else if g.Fields[i].IsInput() {
 			textInput.UI.Show()
@@ -594,20 +608,20 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 				if g.Fields[i].IsNumber() {
 					u.SetTextWithoutEvent(g.FieldNumberAsString(i))
 				} else {
-					u.SetTextWithoutEvent(g.FieldString(i))
+					u.SetTextWithoutEvent(g.FieldString(slot))
 				}
 			}
 		} else if g.Fields[i].IsCheckbox() {
 			checkInput.UI.Show()
 			valReload = func() {
-				checkInput.Children[0].UI.ToCheckbox().SetCheckedWithoutEvent(g.FieldBool(i))
+				checkInput.Children[0].UI.ToCheckbox().SetCheckedWithoutEvent(g.FieldBool(slot))
 			}
 		} else if g.Fields[i].IsVec2() {
 			vec2Input.UI.Show()
 			valReload = func() {
 				for j := range 2 {
 					c := vec2Input.Children[j].UI.ToInput()
-					c.SetTextWithoutEvent(g.FieldVectorComponentAsString(i, j))
+					c.SetTextWithoutEvent(g.FieldVectorComponentAsString(slot, j))
 					vec2Input.Children[j].SetAttribute("data-inneridx", strconv.Itoa(j))
 				}
 			}
@@ -616,7 +630,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 			valReload = func() {
 				for j := range 3 {
 					c := vec3Input.Children[j].UI.ToInput()
-					c.SetTextWithoutEvent(g.FieldVectorComponentAsString(i, j))
+					c.SetTextWithoutEvent(g.FieldVectorComponentAsString(slot, j))
 					vec3Input.Children[j].SetAttribute("data-inneridx", strconv.Itoa(j))
 				}
 			}
@@ -625,7 +639,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 			valReload = func() {
 				for j := range 4 {
 					c := vec4Input.Children[j].UI.ToInput()
-					c.SetTextWithoutEvent(g.FieldVectorComponentAsString(i, j))
+					c.SetTextWithoutEvent(g.FieldVectorComponentAsString(slot, j))
 					vec4Input.Children[j].SetAttribute("data-inneridx", strconv.Itoa(j))
 				}
 			}
@@ -634,7 +648,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 			valReload = func() {
 				color := matrix.Color{}
 				for j := range 4 {
-					color[j] = g.FieldVectorComponent(i, j)
+					color[j] = g.FieldVectorComponent(slot, j)
 				}
 				setColorField(colorInput.Children[0], color)
 			}
@@ -1376,9 +1390,12 @@ func (dui *WorkspaceDetailsUI) commonChangeData(e *document.Element, isShaderDat
 		}
 	} else {
 		pIdx, err := strconv.Atoi(root.Attribute("data-bindidx"))
-		if err == nil {
+		if err == nil && pIdx >= 0 && pIdx < len(entity.DataBindings()) {
 			target := entity.DataBindings()[pIdx]
-			v := reflect.ValueOf(target.BoundData).Elem().Field(idx)
+			if idx < 0 || idx >= len(target.Fields) {
+				return false
+			}
+			v := reflect.ValueOf(target.BoundData).Elem().Field(target.Fields[idx].Idx)
 			bindingElement := root.Parent.Value()
 			h.ValueChangeProcedure = func(newVal reflect.Value) {
 				v.Set(newVal)
@@ -1555,6 +1572,9 @@ func (dui *WorkspaceDetailsUI) pasteEntityData(e *document.Element) {
 }
 
 func (dui *WorkspaceDetailsUI) pasteEntityDataTo(src, dst *entity_data_binding.EntityDataEntry) bool {
+	if src.BoundData == nil || dst.BoundData == nil {
+		return false
+	}
 	if src.Gen.RegisterKey != dst.Gen.RegisterKey {
 		slog.Warn("the copied data doesn't match the target", "key", src.Gen.RegisterKey)
 		return false
@@ -1570,9 +1590,9 @@ func (dui *WorkspaceDetailsUI) pasteEntityDataTo(src, dst *entity_data_binding.E
 		}
 	}
 	v := reflect.ValueOf(dst.BoundData).Elem()
-	for i := range dst.Fields {
-		dst.SetField(i, src.FieldValue(i))
-		if r, ok := dui.TargetedElementValueReload[v.Field(i)]; ok {
+	for i, field := range dst.Fields {
+		dst.SetField(field.Idx, src.FieldValue(src.Fields[i].Idx))
+		if r, ok := dui.TargetedElementValueReload[v.Field(field.Idx)]; ok {
 			r()
 		}
 	}

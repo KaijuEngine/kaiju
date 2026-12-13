@@ -9,7 +9,7 @@ package project
 import (
 	"bytes"
 	"encoding/json"
-	"log/slog"
+	"fmt"
 	"reflect"
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
@@ -37,19 +37,20 @@ func (p *Project) stageArchiveSerializer(reader content_archive.FileReader, rawD
 	s.FromMinimized(ss)
 	var removeUnpackedDataBindings func(desc *stages.EntityDescription) error
 	removeUnpackedDataBindings = func(desc *stages.EntityDescription) error {
-		for i := range desc.DataBinding {
-			g, ok := p.EntityDataBinding(desc.DataBinding[i].RegistraionKey)
-			if ok {
-				de := entity_data_binding.EntityDataEntry{}
-				de.ReadEntityDataBindingType(g)
-				for k, v := range desc.DataBinding[i].Fields {
-					de.SetFieldByName(k, v)
-				}
-				desc.RawDataBinding = append(desc.RawDataBinding, de.BoundData)
-			} else {
-				slog.Warn("failed to locate the data binding for registration key",
-					"key", desc.DataBinding[i].RegistraionKey)
+		for _, binding := range desc.DataBinding {
+			g, ok := p.EntityDataBinding(binding.RegistraionKey)
+			if !ok {
+				return fmt.Errorf("stage %q entity %q (%s): unresolved binding %q",
+					s.Id, desc.Name, desc.Id, binding.RegistraionKey)
 			}
+			de := new(entity_data_binding.EntityDataEntry).ReadEntityDataBindingType(g)
+			for k, v := range binding.Fields {
+				if err := de.TrySetFieldByName(k, v); err != nil {
+					return fmt.Errorf("stage %q entity %q (%s) binding %q: %w",
+						s.Id, desc.Name, desc.Id, binding.RegistraionKey, err)
+				}
+			}
+			desc.RawDataBinding = append(desc.RawDataBinding, de.BoundData)
 		}
 		desc.DataBinding = make([]stages.EntityDataBinding, 0)
 		// Simpler than most ideas I had, essentially pull the shader data

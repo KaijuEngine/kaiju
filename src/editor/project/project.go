@@ -10,16 +10,17 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
-	"time"
 
 	"kaijuengine.com/editor/codegen"
 	"kaijuengine.com/editor/internal/gobuild"
@@ -63,16 +64,23 @@ type Project struct {
 	entityData          []codegen.GeneratedType
 	entityDataMap       map[string]*codegen.GeneratedType
 	contentSerializers  map[string]func(content_archive.FileReader, []byte) ([]byte, error)
-	readingCode         bool
-	isCompiling         atomic.Bool
+	readCodeMu          sync.Mutex
+	entityDataMu        sync.RWMutex
+	buildMu             sync.Mutex
 }
 
-// EntityData returns all of the generated/reflected entity data binding types
-func (p *Project) EntityData() []codegen.GeneratedType { return p.entityData }
+// EntityData returns a read-only snapshot of the discovered bindings.
+func (p *Project) EntityData() []codegen.GeneratedType {
+	p.entityDataMu.RLock()
+	defer p.entityDataMu.RUnlock()
+	return p.entityData
+}
 
 // EntityDataBinding will search through the generated/reflected entity data
 // binding types for the one with the matching registration key
 func (p *Project) EntityDataBinding(name string) (codegen.GeneratedType, bool) {
+	p.entityDataMu.RLock()
+	defer p.entityDataMu.RUnlock()
 	if g, ok := p.entityDataMap[name]; !ok {
 		return codegen.GeneratedType{}, ok
 	} else {
@@ -195,7 +203,9 @@ func (p *Project) SetName(name string) {
 		p.OnNameChange(p.Settings.Name)
 	}
 	p.Settings.Android.RootProjectName = p.Settings.Name
-	p.writeProjectTitle()
+	if err := p.writeProjectTitle(); err != nil {
+		slog.Error("could not set the title in source", "error", err)
+	}
 }
 
 // CompileDebug will build all of the Go code for the project without
@@ -234,27 +244,74 @@ func (p *Project) CompileWithTags(tags ...string) {
 	}
 }
 
-// CompileChecked returns compilation errors to non-interactive callers.
+// CompileChecked compiles without packaging or starting the game.
 func (p *Project) CompileChecked(tags ...string) error {
+	p.buildMu.Lock()
+	defer p.buildMu.Unlock()
+	_, err := p.compile(tags...)
+	return err
+}
+
+// BuildDesktop compiles and packages one build. If provided, start receives
+// the exact executable produced by this build while the output is still
+// protected from concurrent builds. It should return once the process starts.
+func (p *Project) BuildDesktop(reader content_archive.FileReader, start func(string) error, tags ...string) error {
+	p.buildMu.Lock()
+	defer p.buildMu.Unlock()
+	packaged := make(chan error, 1)
+	go func() {
+		if slices.Contains(tags, "debug") {
+			packaged <- p.PackageDebug()
+		} else {
+			packaged <- p.Package(reader)
+		}
+	}()
+	path, compileErr := p.compile(tags...)
+	packageErr := <-packaged
+	if packageErr != nil {
+		packageErr = fmt.Errorf("package game content: %w", packageErr)
+	}
+	if err := errors.Join(compileErr, packageErr); err != nil {
+		return err
+	}
+	if start != nil {
+		return start(path)
+	}
+	return nil
+}
+
+func (p *Project) compile(tags ...string) (string, error) {
 	defer tracing.NewRegion("Project.CompileWithTags").End()
 
-	for !p.isCompiling.CompareAndSwap(false, true) {
-		time.Sleep(time.Millisecond)
-	}
-	defer p.isCompiling.Store(false)
-
 	if !p.fileSystem.Exists(project_file_system.ProjectCodeGameTitle) {
-		p.writeProjectTitle()
+		if err := p.writeProjectTitle(); err != nil {
+			return "", err
+		}
 	}
-	if err := p.fileSystem.WriteDataBindingRegistryInit(p.entityData); err == nil {
-		slog.Info("successfully created data binding init registry")
-	} else {
-		return fmt.Errorf("write data binding registry: %w", err)
+	if err := p.fileSystem.WriteDataBindingRegistryInit(p.EntityData()); err != nil {
+		return "", fmt.Errorf("write data binding registry: %w", err)
 	}
-	args := []string{
-		"build",
-		"-o", project_file_system.ProjectBuildFolder + "/",
+	name := "game"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
 	}
+	path, err := filepath.Abs(p.fileSystem.FullPath(filepath.Join(project_file_system.ProjectBuildFolder, name)))
+	if err != nil {
+		return "", fmt.Errorf("resolve game executable: %w", err)
+	}
+	// A successful command can still omit its output (e.g. GOFLAGS=-n).
+	// Publish only an executable created by this invocation.
+	if err := p.fileSystem.MkdirAll(project_file_system.ProjectBuildFolder, 0755); err != nil {
+		return "", fmt.Errorf("prepare game build folder: %w", err)
+	}
+	temp, err := os.MkdirTemp(filepath.Dir(path), ".kaiju-build-")
+	if err != nil {
+		return "", fmt.Errorf("prepare game build: %w", err)
+	}
+	defer os.Remove(temp)
+	output := filepath.Join(temp, name)
+	defer os.Remove(output)
+	args := []string{"build", "-o", output}
 	if len(tags) > 0 {
 		tagList := strings.Join(tags, ",")
 		slog.Info("compiling the project with tags", "tags", tagList)
@@ -271,10 +328,13 @@ func (p *Project) CompileChecked(tags ...string) error {
 	var stderr, stdout bytes.Buffer
 	cmd.Stderr, cmd.Stdout = &stderr, &stdout
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("compile: %w\n%s%s", err, stdout.String(), stderr.String())
+		return "", fmt.Errorf("compile: %w\n%s%s", err, stdout.String(), stderr.String())
 	}
-	slog.Info("project executable successfully compiled")
-	return nil
+	if err := os.Rename(output, path); err != nil {
+		return "", fmt.Errorf("publish game executable: %w", err)
+	}
+	slog.Info("project executable successfully compiled", "path", path)
+	return path, nil
 }
 
 func (p *Project) packagePath() string {
@@ -380,45 +440,40 @@ func (p *Project) Package(reader content_archive.FileReader) error {
 	return err
 }
 
-func (p *Project) Run(args ...string) {
-	defer tracing.NewRegion("Project.Run").End()
-	if len(args) > 0 {
-		slog.Info("compiling the project with args", "args", strings.Join(args, ","))
-	} else {
-		slog.Info("compiling the project")
+// BuildGame runs the same checked build for Play, Play Current Stage and Build.
+func (p *Project) BuildGame(mode GameBuildMode, reader content_archive.FileReader, play bool, args ...string) error {
+	var tags []string
+	switch mode {
+	case GameBuildModeDebug:
+		tags = []string{"debug"}
+	case GameBuildModeRelease:
+	default:
+		return fmt.Errorf("invalid game build mode %d", mode)
 	}
-	files, err := p.fileSystem.ReadDir(project_file_system.ProjectBuildFolder)
-	if err != nil {
-		slog.Error("failed to run, could not locate the files in the project's build folder", "error", err)
-		return
+	var start func(string) error
+	if play {
+		start = func(path string) error { return p.startGame(path, args...) }
 	}
-	target := ""
-	for i := range files {
-		if filepath.Ext(files[i].Name()) == ".dat" {
-			continue
-		}
-		target = files[i].Name()
-	}
-	if target == "" {
-		slog.Error("failed to run, could not find the executable file")
-		return
-	}
-	target = filepath.Join(project_file_system.ProjectBuildFolder, target)
-	targetPath := p.fileSystem.FullPath(target)
-	cmd := exec.Command(targetPath, args...)
+	return p.BuildDesktop(reader, start, tags...)
+}
+
+func (p *Project) startGame(path string, args ...string) error {
+	defer tracing.NewRegion("Project.startGame").End()
+	cmd := exec.Command(path, args...)
 	cmd.Dir = p.fileSystem.Name()
-	outPipe, err := cmd.StderrPipe()
+	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		slog.Warn("failed to grab the stdout pipe, no logs will be read")
-		return
+		return fmt.Errorf("open game stderr: %w", err)
 	}
-
-	scanner := bufio.NewScanner(outPipe)
 	if err := cmd.Start(); err != nil {
-		slog.Error("failed to run", "error", err)
-		return
+		return fmt.Errorf("start game: %w", err)
 	}
+	go monitorGame(cmd, stderr)
+	return nil
+}
 
+func monitorGame(cmd *exec.Cmd, stderr io.Reader) {
+	scanner := bufio.NewScanner(stderr)
 	asStr := func(k string, m map[string]any) (string, bool) {
 		if iface, ok := m[k]; ok {
 			if v, ok := iface.(string); ok {
@@ -453,6 +508,7 @@ func (p *Project) Run(args ...string) {
 	}
 	if err := scanner.Err(); err != nil {
 		slog.Warn("failed while reading process logs", "error", err)
+		io.Copy(io.Discard, stderr)
 	}
 	if err := cmd.Wait(); err != nil {
 		slog.Error("process exited with error", "error", err)
@@ -461,48 +517,64 @@ func (p *Project) Run(args ...string) {
 
 func (p *Project) ReadSourceCode() {
 	defer tracing.NewRegion("Project.ReadSourceCode").End()
-	if p.readingCode {
+	if !p.readCodeMu.TryLock() {
 		return
 	}
-	p.readingCode = true
-	defer func() {
-		p.ensureBuiltInEntityDataBindings()
-		p.entityDataMap = make(map[string]*codegen.GeneratedType)
-		for i := range p.entityData {
-			p.entityDataMap[p.entityData[i].RegisterKey] = &p.entityData[i]
-		}
-		slog.Info("completed reading through code for bindable data", "count", len(p.entityData))
-		p.OnEntityDataUpdated.Execute(p.entityData)
-		p.readingCode = false
-	}()
-
-	p.entityData = p.entityData[:0]
-	p.entityDataMap = make(map[string]*codegen.GeneratedType)
+	defer p.readCodeMu.Unlock()
 	slog.Info("reading through project code to find bindable data")
+	data, err := p.discoverEntityData()
+	if err != nil {
+		slog.Error("failed to refresh entity data", "error", err)
+		if p.EntityData() != nil {
+			return
+		}
+	}
+	// A focus-triggered scan can overlap a stage load or build. Never
+	// expose a half-populated registry or reuse a previous snapshot's array.
+	// Compilation and packaging must also see the same set of bindings.
+	p.buildMu.Lock()
+	p.entityDataMu.Lock()
+	p.entityData = data
+	p.ensureBuiltInEntityDataBindings()
+	p.entityDataMap = make(map[string]*codegen.GeneratedType, len(p.entityData))
+	for i := range p.entityData {
+		p.entityDataMap[p.entityData[i].RegisterKey] = &p.entityData[i]
+	}
+	data = p.entityData
+	p.entityDataMu.Unlock()
+	p.buildMu.Unlock()
+	slog.Info("completed reading through code for bindable data", "count", len(data))
+	p.OnEntityDataUpdated.Execute(data)
+}
+
+func (p *Project) discoverEntityData() ([]codegen.GeneratedType, error) {
 	kaijuRoot, err := os.OpenRoot(filepath.Join(p.fileSystem.Name(), "kaiju"))
 	if err != nil {
-		slog.Error("failed to read the kaiju source code folder for the project", "error", err)
-		return
+		return nil, err
 	}
 	defer kaijuRoot.Close()
 
 	kaijuBindings, err := os.OpenRoot(filepath.Join(p.fileSystem.Name(), "kaiju/engine_entity_data"))
 	if err != nil {
-		slog.Error("failed to read the kaiju engine entity data folder for the project", "error", err)
-		return
+		return nil, err
 	}
 	defer kaijuBindings.Close()
 
 	srcRoot, err := os.OpenRoot(filepath.Join(p.fileSystem.Name(), "src"))
 	if err != nil {
-		slog.Error("failed to read the source code folder for the project", "error", err)
-		return
+		return nil, err
 	}
 	defer srcRoot.Close()
 
-	a, _ := codegen.Walk(kaijuRoot, kaijuBindings, "kaijuengine.com")
-	b, _ := codegen.Walk(srcRoot, srcRoot, p.fileSystem.ReadModName())
-	p.entityData = append(a, b...)
+	a, err := codegen.Walk(kaijuRoot, kaijuBindings, "kaijuengine.com")
+	if err != nil {
+		return nil, err
+	}
+	b, err := codegen.Walk(srcRoot, srcRoot, p.fileSystem.ReadModName())
+	if err != nil {
+		return nil, err
+	}
+	return append(a, b...), nil
 }
 
 func (p *Project) ensureBuiltInEntityDataBindings() {
@@ -536,8 +608,7 @@ func (p *Project) TryUpgrade() error {
 	if err := p.fileSystem.TryUpgrade(); err != nil {
 		return err
 	}
-	p.writeProjectTitle()
-	return nil
+	return p.writeProjectTitle()
 }
 
 func (p *Project) ExportAsTemplate(path, name string) error {

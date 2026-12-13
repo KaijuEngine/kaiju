@@ -33,11 +33,6 @@ func (m *StageManager) ApplyStage(p *project.Project, s stages.Stage) error {
 			e := old[d.Id]
 			delete(old, d.Id)
 			if e == nil {
-				for _, binding := range d.DataBinding {
-					if _, ok := p.EntityDataBinding(binding.RegistraionKey); !ok {
-						return fmt.Errorf("unknown binding %s", binding.RegistraionKey)
-					}
-				}
 				hadMesh := d.Mesh != ""
 				var err error
 				e, err = m.importEntityByDescription(m.host, p, parent, &d)
@@ -101,19 +96,7 @@ func (c *descriptionChange) set(d stages.EntityDescription, parent *StageEntity)
 	e, m := c.e, c.m
 	from := e.StageData.Description
 	if !reflect.DeepEqual(from.DataBinding, d.DataBinding) {
-		bindings := make([]*entity_data_binding.EntityDataEntry, 0, len(d.DataBinding))
-		for _, db := range d.DataBinding {
-			g, ok := c.project.EntityDataBinding(db.RegistraionKey)
-			if !ok {
-				return fmt.Errorf("unknown binding %s", db.RegistraionKey)
-			}
-			entry := new(entity_data_binding.EntityDataEntry).ReadEntityDataBindingType(g)
-			for k, v := range db.Fields {
-				entry.SetFieldByName(k, v)
-			}
-			bindings = append(bindings, entry)
-		}
-		e.dataBindings = bindings
+		e.loadDataBindings(c.project, d.DataBinding)
 	}
 	if EntityToStageEntity(e.Parent) != parent {
 		if parent == nil {

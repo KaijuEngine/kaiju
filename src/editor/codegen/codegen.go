@@ -8,6 +8,7 @@ package codegen
 
 import (
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -96,6 +97,9 @@ func readAst(srcRoot *os.Root, file string, registrations *map[string]string, lo
 		return nil, err
 	}
 	ast, err := parser.ParseFile(fs, "", src, parser.ParseComments)
+	if err != nil {
+		return nil, err
+	}
 	for _, r := range registerRe.FindAllStringSubmatch(string(src), -1) {
 		if len(r) <= 1 {
 			continue
@@ -112,11 +116,19 @@ func readAst(srcRoot *os.Root, file string, registrations *map[string]string, lo
 		(*registrations)[key] = typeName
 		(*localRegs)[typeName] = key
 	}
-	return ast, err
+	return ast, nil
 }
 
-func create(srcRoot *os.Root, file, ext string, skips *[]string, registrations *map[string]string) ([]GeneratedType, error) {
+func create(srcRoot *os.Root, file, ext string, skips *[]string, registrations *map[string]string) (result []GeneratedType, err error) {
 	defer tracing.NewRegion("codegen.create").End()
+	// A script may be mid-edit or contain a layout that reflect.StructOf
+	// rejects. Let the editor retain its bindings as unresolved in that case.
+	defer func() {
+		if failure := recover(); failure != nil {
+			result = nil
+			err = fmt.Errorf("cannot inspect %s: %v", file, failure)
+		}
+	}()
 	genTypes := []GeneratedType{}
 	localRegs := map[string]string{}
 	a, err := readAst(srcRoot, file, registrations, &localRegs)

@@ -7,7 +7,10 @@
 package engine
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"reflect"
 
@@ -54,6 +57,62 @@ func RegisterEntityData(value EntityData) error {
 		DebugEntityDataRegistry[pod.QualifiedNameForLayout(value)] = value
 	}
 	return err
+}
+
+// TrySetEntityDataValue checks a saved field against the current script type.
+// Decode into a temporary so a malformed vector cannot partially update it.
+func TrySetEntityDataValue(field reflect.Value, value any) error {
+	if !field.CanSet() {
+		return errors.New("missing or unexported field")
+	}
+	src := reflect.ValueOf(value)
+	if src.IsValid() && src.Type().AssignableTo(field.Type()) {
+		field.Set(src)
+		return nil
+	}
+	if number, ok := value.(float64); ok && (field.Kind() == reflect.Float32 || field.Kind() == reflect.Float64) {
+		if field.OverflowFloat(number) {
+			return fmt.Errorf("%v overflows %s", number, field.Type())
+		}
+		field.SetFloat(number)
+		return nil
+	}
+	// encoding/json accepts null for scalars and silently pads or truncates
+	// fixed arrays. Both would destroy authored data after a type change.
+	if value == nil {
+		switch field.Kind() {
+		case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Interface:
+			field.SetZero()
+			return nil
+		default:
+			return fmt.Errorf("cannot assign null to %s", field.Type())
+		}
+	}
+	if field.Kind() == reflect.Array {
+		if (src.Kind() != reflect.Array && src.Kind() != reflect.Slice) || src.Len() != field.Len() {
+			return fmt.Errorf("expected %d elements for %s", field.Len(), field.Type())
+		}
+		tmp := reflect.New(field.Type()).Elem()
+		for i := range src.Len() {
+			if err := TrySetEntityDataValue(tmp.Index(i), src.Index(i).Interface()); err != nil {
+				return fmt.Errorf("element %d: %w", i, err)
+			}
+		}
+		field.Set(tmp)
+		return nil
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	tmp := reflect.New(field.Type())
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(tmp.Interface()); err != nil {
+		return err
+	}
+	field.Set(tmp.Elem())
+	return nil
 }
 
 func ReflectValueFromJson(v any, f reflect.Value) {

@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"reflect"
 	"sort"
+	"strconv"
 
 	"kaijuengine.com/build"
 	"kaijuengine.com/debug"
@@ -89,6 +90,39 @@ type EntityDescriptionJson struct {
 type EntityDataBinding struct {
 	RegistraionKey string
 	Fields         map[string]any `json:",omitempty"`
+}
+
+// UnmarshalJSON keeps numbers that would lose precision in a float64 intact
+// until the binding's field types are known. Missing scripts may leave them
+// untyped across many editor saves.
+func (b *EntityDataBinding) UnmarshalJSON(data []byte) error {
+	type binding EntityDataBinding
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if err := dec.Decode((*binding)(b)); err != nil {
+		return err
+	}
+	restoreBindingNumbers(b.Fields)
+	return nil
+}
+
+// Preserve the usual float64 representation for round-trippable JSON values.
+func restoreBindingNumbers(value any) any {
+	switch v := value.(type) {
+	case json.Number:
+		if n, err := v.Float64(); err == nil && strconv.FormatFloat(n, 'f', -1, 64) == v.String() {
+			return n
+		}
+	case []any:
+		for i, item := range v {
+			v[i] = restoreBindingNumbers(item)
+		}
+	case map[string]any:
+		for key, item := range v {
+			v[key] = restoreBindingNumbers(item)
+		}
+	}
+	return value
 }
 
 func init() {
@@ -278,20 +312,32 @@ func (s *Stage) Load(host *engine.Host) LoadResult {
 		e.Transform.SetScale(se.Scale)
 		// TODO:  Entity data should have been serialized
 		if build.Debug {
-			for i := range se.DataBinding {
-				b, ok := engine.DebugEntityDataRegistry[se.DataBinding[i].RegistraionKey]
-				if ok {
-					bi := reflect.ValueOf(b).Interface()
-					nb := reflect.New(reflect.TypeOf(bi)).Elem()
-					for k, v := range se.DataBinding[i].Fields {
-						f := nb.FieldByName(k)
-						engine.ReflectValueFromJson(v, f)
-					}
-					reflect.ValueOf(&b).Elem().Set(nb)
-					addEntityBinding(b, e)
-				} else {
-					slog.Error("failed to locate the registered key", "key", se.DataBinding[i].RegistraionKey)
+		bindings:
+			for _, binding := range se.DataBinding {
+				b, ok := engine.DebugEntityDataRegistry[binding.RegistraionKey]
+				if !ok {
+					slog.Error("unresolved binding", "entity", se.Id, "key", binding.RegistraionKey)
+					continue
 				}
+				typ := reflect.TypeOf(b)
+				if typ.Kind() == reflect.Pointer {
+					typ = typ.Elem()
+				}
+				if typ.Kind() != reflect.Struct {
+					slog.Error("invalid binding type", "entity", se.Id, "key", binding.RegistraionKey, "type", typ)
+					continue
+				}
+				nb := reflect.New(typ).Elem()
+				for k, v := range binding.Fields {
+					if err := engine.TrySetEntityDataValue(nb.FieldByName(k), v); err != nil {
+						slog.Error("invalid binding", "entity", se.Id, "key", binding.RegistraionKey, "field", k, "error", err)
+						continue bindings
+					}
+				}
+				if reflect.TypeOf(b).Kind() == reflect.Pointer {
+					nb = nb.Addr()
+				}
+				addEntityBinding(nb.Interface().(engine.EntityData), e)
 			}
 		} else {
 			for i := range se.RawDataBinding {

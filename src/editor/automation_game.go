@@ -12,14 +12,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/editor/authoring"
-	"kaijuengine.com/editor/project/project_file_system"
 )
 
 type automationGame struct {
@@ -36,25 +34,23 @@ func launchAutomationGame(ctx context.Context, root, stage string) (*automationG
 	if err != nil {
 		return nil, err
 	}
-	if err := buildProject(dir, false, true); err != nil {
-		return nil, err
-	}
-	name := "game"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	var args []string
-	if stage != "" {
-		doc, err := authoring.Open(dir, stage)
-		if err != nil {
-			return nil, err
+	var game *automationGame
+	err = buildProject(dir, false, true, func(path string) error {
+		var args []string
+		if stage != "" {
+			doc, err := authoring.Open(dir, stage)
+			if err != nil {
+				return err
+			}
+			args = append(args, "-startStage="+doc.Stage.Id)
+			doc.Close()
 		}
-		args = append(args, "-startStage="+doc.Stage.Id)
-		doc.Close()
-	}
-	cmd := exec.CommandContext(ctx, filepath.Join(dir, project_file_system.ProjectBuildFolder, name), args...)
-	cmd.Dir = dir
-	return startAutomationGame(ctx, cmd)
+		cmd := exec.CommandContext(ctx, path, args...)
+		cmd.Dir = dir
+		game, err = startAutomationGame(ctx, cmd)
+		return err
+	})
+	return game, err
 }
 
 func startAutomationGame(ctx context.Context, cmd *exec.Cmd) (*automationGame, error) {
