@@ -35,11 +35,13 @@ type staticInstanceFrame struct {
 }
 
 type staticInstanceCompute struct {
-	tried   bool
-	hiz     bool
-	shader  *Shader
-	jobs    []*staticInstanceFrame
-	barrier vk.MemoryBarrier
+	tried         bool
+	hiz           bool
+	shader        *Shader
+	jobs          []*staticInstanceFrame
+	shadows       [maxFramesInFlight]shadowCasterFrame
+	feedbackFrame uint64
+	barrier       vk.MemoryBarrier
 }
 
 func (c *staticInstanceCompute) init(g *GPUDevice) {
@@ -151,6 +153,8 @@ func (v *staticInstanceView) destroy(ld *GPULogicalDevice) {
 			if b := ch.frames[slot].block; b != nil {
 				ld.bufferTrash.device.UnmapMemory(b.memory)
 				trash.buffers[slot], trash.memories[slot] = b.buffer, b.memory
+				// A pending caster readback must not follow an unmapped stream.
+				ch.frames[slot].batch.Words = nil
 			}
 		}
 		ld.bufferTrash.Add(trash)
@@ -322,10 +326,13 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 	var history *depthFrame
 	if rp := group.MaterialInstance.renderPass; rp.IsShadowPass() {
 		stats = nil
+		if key.detail.PixelScale != 0 {
+			key.detail.Eye = g.shadowDetailEye(p.eye)
+		}
 		key.frustum = geometry.Frustum{}
 		if cascade, ok := shadowCascadeIndex(rp.construction.Name); ok {
 			if light := lights.directionalShadowLightIndex(); light >= 0 {
-				key.frustum.ExtractPlanes(lights.Lights[light].lightSpaceMatrix[cascade])
+				key.frustum = shadowCasterFrustum(lights.Lights[light].lightSpaceMatrix[cascade], g.passes.shadowUpdate)
 			}
 		}
 	} else if g.static.hiz && !reference && rp.construction.depthPyramid {
@@ -366,6 +373,9 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 				g.static.jobs = append(g.static.jobs, f)
 				if stats != nil {
 					stats.Dispatches++
+				} else {
+					g.passes.geometry.ShadowStaticDispatches++
+					g.static.shadows[slot].track(view.Key(), f, g.passes.shadowUpdate.w > 0)
 				}
 			} else {
 				if state.static.cpu == nil {

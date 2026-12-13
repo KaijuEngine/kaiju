@@ -119,12 +119,15 @@ func (d *Drawings) compilePasses() {
 
 // Owned by the device's render thread, separate from update-side capture.
 type passScratch struct {
-	shadowCache  [MaxCascades]staticShadowEntry
-	shadowFailed bool
-	geometry     GeometryStats
-	views        []RenderViewFrame
-	drawn        []*RenderPass
-	shadows      [MaxLocalLights]TextureId
+	shadowUpdate      shadowUpdate
+	shadowEye         matrix.Vec3
+	shadowEyeOverride bool
+	shadowCache       [MaxCascades]staticShadowEntry
+	shadowFailed      bool
+	geometry          GeometryStats
+	views             []RenderViewFrame
+	drawn             []*RenderPass
+	shadows           [MaxLocalLights]TextureId
 }
 
 func NewDrawings() Drawings {
@@ -357,6 +360,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 	}
 	for _, view := range views {
 		scratch.geometry = GeometryStats{}
+		device.collectShadowFeedback(view.Key(), &scratch.geometry)
 		viewLights := lights
 		if state := device.globalUniformsForView(view.Key()); state != nil {
 			viewLights.Lights = state.lights.values[:state.lights.count]
@@ -404,6 +408,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 		if v := view.Key(); v != nil {
 			v.mutex.Lock()
 			v.geometry.stats = scratch.geometry
+			v.geometry.shadows.add(&scratch.geometry)
 			v.mutex.Unlock()
 		}
 		if len(drawnPasses) == 0 {

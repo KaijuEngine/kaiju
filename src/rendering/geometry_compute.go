@@ -422,6 +422,19 @@ func (c *geometryCompute) pack(f *geometryCommands, s *geometryDrawState, a *vir
 		counters = min(counters, cap(f.words)-len(f.words)-len(f.jobs)-int(required))
 	}
 	f.words = f.words[:output+outputs*instances+counters]
+	// Streaming can put the next detail page in a different block. Budget
+	// for one span per group up to the initial 64-block working set, even
+	// when only roots are present. Larger or split outputs can still grow.
+	if cap(s.indirect) == 0 {
+		s.indirect = make([]geometryIndirect, 0, min(64, len(h.Groups)))
+	}
+	// Keep the fenced count table on geometric capacity boundaries. An
+	// extra block in a moving cascade should fit the preceding warmup.
+	if counters > cap(f.counts)-len(f.counts) {
+		next := make([]geometryCount, len(f.counts), max(64, 2*cap(f.counts), len(f.counts)+counters))
+		copy(next, f.counts)
+		f.counts = next
+	}
 	c.layout(s, uint32(output), limit, uint32(counters))
 	firstCount := len(f.counts)
 	for _, o := range c.outputs {

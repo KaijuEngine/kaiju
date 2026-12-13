@@ -278,6 +278,10 @@ func lightTransformDrawingToDepth(drawing *Drawing, cascades uint8) Drawing {
 }
 
 func (l *Light) recalculate(camera cameras.Camera) {
+	l.recalculateGrid(camera, nil)
+}
+
+func (l *Light) recalculateGrid(camera cameras.Camera, grid *shadowGrid) {
 	if !l.reset && !camera.IsDirty() {
 		return
 	}
@@ -314,6 +318,11 @@ func (l *Light) recalculate(camera cameras.Camera) {
 			proj := csmProjections[i]
 			extent := matrix.Vec3{scale / proj[0], scale / proj[5], (far - near) * 0.5}
 			center := matrix.Mat4MultiplyVec4(cameraToLight, matrix.Vec4{0, 0, -(near + far) * 0.5, 1})
+			if grid != nil {
+				l.lightSpaceMatrix[i] = grid.cascade(i, rotation, center, extent.Length())
+				near = far
+				continue
+			}
 			// Leave a texel border for filtering and snap in the fixed light
 			// basis so sub-texel camera movement cannot slide the depth grid.
 			texel := 2 * extent.Length() / (lightDepthMapWidth - 4)

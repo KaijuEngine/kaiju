@@ -38,19 +38,21 @@ type IndirectLighting struct {
 }
 
 type RenderViewOptions struct {
-	UIIsolation       bool // Render only CSS instances owned by this offscreen view.
-	Name              string
-	Target            *RenderTarget
-	Camera            any
-	LayerMask         RenderLayerMask
-	Clear             bool
-	Sort              int
-	ViewMode          RenderViewMode
-	Sky               SkyEnvironment
-	IndirectLighting  IndirectLighting
-	ClusteredLighting bool
-	TemporalAA        bool
-	temporalRevision  uint64
+	UIIsolation         bool // Render only CSS instances owned by this offscreen view.
+	Name                string
+	Target              *RenderTarget
+	Camera              any
+	LayerMask           RenderLayerMask
+	Clear               bool
+	Sort                int
+	ViewMode            RenderViewMode
+	Sky                 SkyEnvironment
+	IndirectLighting    IndirectLighting
+	ClusteredLighting   bool
+	TemporalAA          bool
+	temporalRevision    uint64
+	incrementalShadows  bool
+	disableShadowScroll bool
 }
 
 type RenderView struct {

@@ -270,6 +270,16 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 			g.static.record(cmd.buffer)
 			compute.record(cmd.buffer, currentFrame)
 		}
+		if u := g.passes.shadowUpdate; (u.dx != 0 || u.dy != 0) && r.IsShadowPass() {
+			// Keep projection and viewport at cascade resolution. The render
+			// area limits the load-op clear, the scissor limits raster writes.
+			g.shadowScroll.record(cmd.buffer, vk.Image(r.textures[0].Image.Handle), u.dx, u.dy)
+			scissor = vk.Rect2D{
+				Offset: vk.Offset2D{X: int32(u.x), Y: int32(u.y)},
+				Extent: vk.Extent2D{Width: uint32(u.w), Height: uint32(u.h)},
+			}
+			r.beginInfo.RenderArea = scissor
+		}
 		vk.CmdBeginRenderPass(cmd.buffer, &r.beginInfo, vulkan_const.SubpassContentsSecondaryCommandBuffers)
 		r.beginInfo.PClearValues = nil
 		r.activeSecondaryCommand().Begin(viewport, scissor)
@@ -474,6 +484,14 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 			img := &a.Image
 			if a.Image.IsInvalid() {
 				continue
+			}
+			if p.IsShadowPass() && img.Usage&shadowTransferUsage == shadowTransferUsage {
+				// Older devices can still draw complete cascades when the depth
+				// format lacks either direction of optimal-image transfers.
+				const required = gpu_types.FormatFeatureTransferSrcBit | gpu_types.FormatFeatureTransferDstBit
+				if device.PhysicalDevice.FormatProperties(a.Format).OptimalTilingFeatures&required != required {
+					img.Usage &^= shadowTransferUsage
+				}
 			}
 			p.textures[i].Width = int(w)
 			p.textures[i].Height = int(h)

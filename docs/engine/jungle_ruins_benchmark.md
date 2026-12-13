@@ -73,9 +73,36 @@ The sky lighting uses a hemispherical approximation for diffuse and rough reflec
 
 Run `.\kaijuengine.com.exe -integrationtest=pbr-environment` without a dataset to check the display transform. The test reads back an emissive sphere and uniform sky at two exposures, then checks a half-transparent sphere over sky. Pre-exposure clipping and duplicate tone mapping change the expected pixel values. Use the full scene for timing and memory measurements.
 
-The camera uses 128 m of directional shadow coverage. `RenderView.SetStaticShadowCache(true)` enables reuse on this immutable shot. Moving the camera, changing a caster or streaming detail invalidates reuse. Call `InvalidateStaticShadows()` after editing a mesh, shader or opacity texture in place. Leave caching disabled for animated caster shaders.
+The camera uses 128 m of directional shadow coverage. The Jungle benchmark enables `RenderView.SetStaticShadowCache(true)` and `SetIncrementalShadows(true)` for this static scene. Both settings are opt-in in the engine. Call `InvalidateStaticShadows()` after editing a mesh, shader or opacity texture in place. Leave caching disabled for animated caster shaders.
 
-`scene.png` captures the opening view outside timing. `scene-report.json` includes 180 warmup frames followed by 360 stationary and 120 moving samples. Warmup releases the temporary cook buffers. Timed frames keep Go GC enabled and count process-wide Go heap activity with `runtime.ReadMemStats`. The strict check fails for any idle allocation. Run `KAIJU_JUNGLE_PROFILE=1` separately to write `scene-before.pprof` and `scene-idle.pprof` for allocation analysis.
+`scene.png` captures the opening view outside timing. `scene-report.json` includes 180 warmup frames followed by 360 stationary and 120 moving samples. Warmup releases the temporary cook buffers. Timed frames keep Go GC enabled and count process-wide Go heap activity with `runtime.ReadMemStats`. The strict check fails for any idle allocation. Run `KAIJU_JUNGLE_PROFILE=1` separately to write `scene-before.pprof` and `scene-idle.pprof` for allocation analysis. Use `KAIJU_JUNGLE_PROFILE=path` for `scene-path-before.pprof` and `scene-path-after.pprof`.
+
+### Moving directional shadows
+
+Each existing 4096 × 4096 D16 cascade retains a dense grid of 32 × 32 pages, each 128 texels square. The light projection snaps to page boundaries. Half a page of travel and two filter texels fit inside the border, increasing world space per texel by about 3.2%. A depth guard of one quarter of the slice radius keeps stored depths valid during small camera moves. Shadow instance detail uses a fixed eye until the camera moves more than one eighth of the first split distance. The color pass still follows the actual eye.
+
+On a single-axis crossing the graphics queue copies overlapping depth through a shared 32 MiB device-local buffer. A restricted render area clears the newly exposed strip and the scissor limits writes. The existing GPU selectors for static instances and virtual geometry test the strip bounds with a two-texel guard, preserving the cascade's full depth range for off-camera casters. The CPU fallback uses the same bounds. Diagonal shifts, loss of overlap, changes to depth or detail anchor, and incompatible transfer formats require complete redraws on changes. Changes to casters, ownership or evictions invalidate cached depth. Pending virtual geometry requests force a refresh of the requesting cascade.
+
+Set `KAIJU_JUNGLE_SHADOWS` before each fresh launch of `jungle-scene`. Save the report before the next launch.
+
+* `legacy` uses the original camera-dependent shadow cache.
+* `full` uses the stabilized projection and detail anchor with `SetShadowScrollEnabled(false)`. It redraws an entire cascade whenever its grid changes.
+* `incremental` is the benchmark default and scrolls compatible depth pages.
+
+The following runs used the same Blender 5.3 extraction, warm texture cache, HDR lighting and TAA at 1280 × 720 on the Ryzen 9 7900X and RTX 4080 SUPER with Vulkan validation enabled. Each recorded zero Go heap allocations, allocated bytes and garbage collections over both intervals. An earlier development run of the full control caught one 112-byte idle allocation. It did not recur under profiling or in these four launches.
+
+| Shadow mode | Idle wall median ms | Moving wall median ms | Moving GPU median / p95 ms | Mean shadow pass sum ms | Cached / scrolled / full cascades |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Incremental 1 | 9.59 | 11.99 | 6.66 / 9.15 | 0.574 | 345 / 12 / 3 |
+| Legacy | 11.43 | 38.85 | 31.10 / 32.95 | 24.611 | 3 / 0 / 357 |
+| Full | 12.16 | 14.17 | 6.61 / 14.06 | 1.029 | 345 / 0 / 15 |
+| Incremental 2 | 10.75 | 12.82 | 6.59 / 9.14 | 0.575 | 345 / 12 / 3 |
+
+`PathGPU` measures elapsed GPU time. `PathShadowGPU.MeanMS` sums the three shadow pass durations per sample, counting cache hits as zero. Passes can overlap. Both use 104 distinct samples after trimming eight at each end. The stabilized grid accounts for most of the median improvement. Scrolling reduced the p95 frame cost and mean shadow work relative to the full control.
+
+`PathShadows` covers all 120 moving frames. Each incremental run reused 365,184 of 368,640 pages (99.06%). Fenced GPU counters reported 390,668 survivors out of 50,974,656 strip candidates. These count placement and detail candidates across fresh dispatches, including repeated tests of the same objects. All 1,080 idle cascades were cache hits.
+
+Set `KAIJU_JUNGLE_SHADOW_CHECK=1` in incremental mode for a separate run with TAA disabled. It traverses the path forward and backward, captures actual scrolls, then forces all three cascades to redraw at the same pose. The run writes paired PNGs and `shadow-check.json`. It fails above 1 RGB RMS level on a 0–255 scale or if over 0.1% of pixels differ by more than eight levels in any channel. Five comparisons measured at most 0.044 RMS and five such pixels per 921,600-pixel frame. This checks page reuse against the same stabilized projection.
 
 ### Indirect lighting, light clusters and temporal AA
 
@@ -106,7 +133,7 @@ go test -count=1 -v ./tools/jungle/visibility
 
 The first Vulkan compute pass stores a packed instance and triangle ID plus reciprocal depth per pixel. The second reconstructs attributes for visible samples. The CPU reference checks coverage, depth, IDs and RGBA8. The 640 × 360 pyramid run used 303,580 triangles, 179,475 covered fragments and 44,151 visible samples. All 230,400 IDs and colors matched exactly. The warmed command buffer recorded zero Go allocations over 32 synchronous replays. Projection and tile binning run once on the CPU. The experiment uses opaque geometry and diagnostic shading. The full Jungle renderer still uses forward PBR, including masked foliage.
 
-### Phase 4 Vulkan measurements
+### Earlier Phase 4 lighting measurements
 
 Four fresh debug/editor launches at 1280 × 720 on the Ryzen 9 7900X and RTX 4080 SUPER used the same Blender 5.3 extraction, warm texture cache and Vulkan validation. The control keeps the same HDR sky and disables indirect light, clustered lighting and TAA. Each run measured **zero Go heap allocations, zero allocated bytes and zero garbage collections** over 360 idle frames and 120 path frames. The table lists the runs in execution order.
 

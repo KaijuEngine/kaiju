@@ -97,6 +97,29 @@ func TestStaticShadowCacheInputsAndAllocations(t *testing.T) {
 	if _, ok := key(); ok {
 		t.Fatal("cached shadow while pages were changing")
 	}
+	g.passes.shadowEyeOverride = true
+	paged, ok := key()
+	if !ok || !paged.paged || paged.refining {
+		t.Fatal("an unrelated camera upload invalidated the light grid")
+	}
+	geo := &group.viewStates[v].geometry
+	geo.shadowPending = true
+	if k, ok := key(); !ok || !k.refining {
+		t.Fatal("synchronous shadow page request missed")
+	}
+	geo.shadowPending = false
+	geo.indirect = []geometryIndirect{{}}
+	geo.gpuStats.PendingPages = 1
+	if k, ok := key(); !ok || !k.refining {
+		t.Fatal("fenced shadow page request missed")
+	}
+	geo.gpuStats.PendingPages = 0
+	v.geometry.projection.eye[1]++
+	if k, ok := key(); !ok || k != paged {
+		t.Fatal("shadow LOD did not retain its own camera anchor")
+	}
+	geo.indirect = nil
+	g.passes.shadowEyeOverride = false
 	g.geometry.uploaded = 0
 	v.SetGeometryView(GeometryOriginal)
 	if _, ok := key(); ok {

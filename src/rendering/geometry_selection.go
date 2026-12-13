@@ -29,16 +29,24 @@ func (mode GeometryViewMode) String() string {
 }
 
 type GeometryStats struct {
-	Static                                                 StaticInstanceStats
-	DeviceLocalBytes, StagedBytes, OccludedGroups          int
-	Evictions                                              uint64
-	UploadedBytes, PoolBytes                               int
-	VerifiedGPUFrames                                      uint64
-	IndirectPages                                          int
-	IndirectBatches, ShadowBatches                         int
-	CompactBatches, CompactCommands, CompactCapacity       int
-	CachedCascades                                         int
-	ArenaFallbacks, ShadowGPUPlacements                    int
+	Static                                           StaticInstanceStats
+	DeviceLocalBytes, StagedBytes, OccludedGroups    int
+	Evictions                                        uint64
+	UploadedBytes, PoolBytes                         int
+	VerifiedGPUFrames                                uint64
+	IndirectPages                                    int
+	IndirectBatches, ShadowBatches                   int
+	CompactBatches, CompactCommands, CompactCapacity int
+	CachedCascades                                   int
+	ScrolledCascades, FullCascades                   int
+	ShadowPagesUpdated, ShadowPagesReused            int
+	ArenaFallbacks, ShadowGPUPlacements              int
+	ShadowStaticDispatches                           int
+	// ShadowFrame identifies the recorded frame. ShadowFeedbackFrame identifies
+	// the previously submitted frame whose static caster counters are ready.
+	ShadowFrame, ShadowFeedbackFrame                       uint64
+	ShadowStripCandidates, ShadowStripVisible              int
+	ShadowFullCandidates, ShadowFullVisible                int
 	SourceTriangles, Triangles, Clusters, Groups           int
 	ResidentPages, TotalPages, PendingPages, ResidentBytes int
 }
@@ -50,6 +58,8 @@ type geometryViewState struct {
 	frozen         bool
 	projection     geometryProjection
 	stats          GeometryStats
+	shadows        ShadowTotals
+	casters        shadowCasterCounts // render-thread scratch until GeometryStats is published
 }
 
 func (v *RenderView) SetGeometryView(mode GeometryViewMode) {
@@ -157,6 +167,7 @@ func (p *geometryProjection) want(h *vg.Hierarchy, i int, model matrix.Mat4, sca
 
 type geometryDrawState struct {
 	gpuStats       GeometryStats
+	shadowPending  bool
 	reference      bool
 	history        *depthFrame
 	selectionFrame uint64
@@ -327,7 +338,7 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 		if cascade, ok := shadowCascadeIndex(material.renderPass.construction.Name); ok {
 			if light := lights.directionalShadowLightIndex(); light >= 0 && cascade < MaxCascades {
 				m := lights.Lights[light].lightSpaceMatrix[cascade]
-				p.frustum.ExtractPlanes(m)
+				p.frustum = shadowCasterFrustum(m, g.passes.shadowUpdate)
 				p.ortho = true
 				p.pixelScale = .5 * lightDepthMapWidth * max(matrix.Vec3{m[0], m[4], m[8]}.Length(), matrix.Vec3{m[1], m[5], m[9]}.Length())
 			}
@@ -356,6 +367,9 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 		s.mergeDirectRanges()
 	}
 	if shadow {
+		// CPU fallback requests are synchronous. GPU selections publish
+		// their own per-cascade PendingPages after the frame fence.
+		s.shadowPending = len(s.indirect) == 0 && stats.PendingPages > 0
 		if len(s.indirect) == 0 {
 			g.geometry.compute.shadow(g, s)
 		} else {
