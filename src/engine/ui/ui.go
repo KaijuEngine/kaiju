@@ -191,9 +191,9 @@ const (
 	// update (see Manager.updateTargets), so it is updated once however many
 	// reasons it has. Set and cleared within one manager update.
 	uiBitsTargeted
-	// uiBitsLayoutTop marks the top of a subtree that was laid out earlier
-	// in the same frame, so a change inside it is not laid out again. Set and
-	// cleared within one manager update.
+	// uiBitsLayoutTop marks the top of a subtree that was laid out or moved
+	// earlier in the same frame, so a change inside it is not handled again.
+	// Set and cleared within one manager update.
 	uiBitsLayoutTop
 	// uiBitsHitPending marks an element in its manager's hit index list of
 	// elements that may have moved since the last frame that used the index
@@ -203,6 +203,10 @@ const (
 	// grid is out of date, because it moved since the grid was packed (see
 	// hitIndex).
 	uiBitsHitMoved
+	// uiBitsMoved marks an element whose offset changed outside layout since
+	// it was last placed (see UI.offsetChanged). Layout places it again
+	// without laying out anything else.
+	uiBitsMoved
 )
 
 // uiBitsEngaged are the pointer states that only an element's own update
@@ -516,7 +520,11 @@ func (ui *UI) clearEvent(evtType EventType) {
 	}
 }
 
-func (ui *UI) cleanDirty() { ui.dirtyType = DirtyTypeNone }
+// cleanDirty clears ui's dirty type and its move, once layout has placed it.
+func (ui *UI) cleanDirty() {
+	ui.dirtyType = DirtyTypeNone
+	ui.flags &^= uiBitsMoved
+}
 
 func labelDirtyRequiresRender(dirtyType DirtyType) bool {
 	switch dirtyType {
@@ -636,22 +644,45 @@ func (ui *UI) Clean() {
 // something top reads. When top is not a root, its ancestors are left
 // alone: layoutTree reports what changed that they may read, for layoutFrom
 // to decide whether to lay them out too. parentLayout means top changed in a
-// way its parent's layout reads. sizeChanged means a size that native
+// way its parent's layout reads, such as its size or the last baseline a
+// block parent takes from it. sizeChanged means a size that native
 // fit-content ancestors measure may have changed (see Panel.boundsChildren).
 func (top *UI) layoutTree(by *Manager, force bool) (parentLayout, sizeChanged bool) {
 	scratch := cleanScratches.get()
 	defer scratch.release()
 	scratch.tree = appendUITree(append(scratch.tree, top), top.Entity())
+	baseline, readsBaseline := top.flowBaseline()
 	beginClean(scratch.tree)
 	top.layoutElements(scratch, force)
 	parentLayout, sizeChanged = endClean(scratch.tree)
+	if after, _ := top.flowBaseline(); readsBaseline && after != baseline {
+		parentLayout = true
+	}
 	queueElementUpdates(scratch.tree, by)
 	return parentLayout, sizeChanged
 }
 
+// moveTree applies the moves and scrolls in top's subtree without laying
+// anything out (see repositionElements), then queues the subtree for an
+// update like layoutTree. It reports false, having changed nothing, when
+// something in the subtree needs layout instead (see collectMoves).
+func (top *UI) moveTree(by *Manager) bool {
+	scratch := cleanScratches.get()
+	defer scratch.release()
+	scratch.tree = appendUITree(append(scratch.tree, top), top.Entity())
+	if collectMoves(scratch) {
+		return false
+	}
+	beginClean(scratch.tree)
+	repositionElements(scratch)
+	endClean(scratch.tree)
+	queueElementUpdates(scratch.tree, by)
+	return true
+}
+
 // layoutElements lays out scratch.tree, whose first element is top: it
-// applies pending styles, then either scrolls and repaints when nothing
-// needs layout, or runs layout until the tree settles.
+// applies pending styles, then either moves, scrolls and repaints when
+// nothing needs layout, or runs layout until the tree settles.
 func (top *UI) layoutElements(scratch *cleanScratch, force bool) {
 	var diagStart time.Time
 	if uiDiagEnabled {
@@ -664,41 +695,8 @@ func (top *UI) layoutElements(scratch *cleanScratch, force bool) {
 			tree[i].flags |= uiBitsPaintTarget
 		}
 	}
-	requiresLayout := force
-	for i := range tree {
-		if !tree[i].IsActive() {
-			continue
-		}
-		if tree[i].flags&uiBitsScrollPending != 0 {
-			scratch.scrollers = append(scratch.scrollers, tree[i].ToPanel())
-		}
-		if tree[i].dirty() != DirtyTypeNone {
-			tree[i].flags |= uiBitsPaintTarget
-			requiresLayout = requiresLayout || dirtyRequiresLayout(tree[i].dirty())
-		}
-	}
-	scrollers := scratch.scrollers
-	if !requiresLayout && len(scrollers) > 0 {
-		requiresLayout = scrollNeedsLayout(tree, scrollers)
-	}
-	if !requiresLayout {
-		if len(scrollers) > 0 {
-			markLayoutChanged(tree)
-		}
-		for _, panel := range scrollers {
-			panel.scrollHTMLChildren()
-		}
-		for i := range tree {
-			tree[i].cleanDirty()
-		}
-		for _, t := range tree {
-			if t.flags&uiBitsPaintTarget != 0 {
-				t.flags &^= uiBitsPaintTarget
-				if t.IsActive() {
-					t.render()
-				}
-			}
-		}
+	if !force && !collectMoves(scratch) {
+		repositionElements(scratch)
 		return
 	}
 	stabilized := false
@@ -778,11 +776,75 @@ func (top *UI) layoutElements(scratch *cleanScratch, force bool) {
 	}
 }
 
+// collectMoves lists the moved elements and the scrollers of scratch.tree,
+// and marks the elements dirty in a way that needs no layout, such as a new
+// color, for a render. It reports true instead, stopping early, when the
+// tree needs layout: an element has a pending style or is dirty in a way
+// layout handles, or an element below a moved element or a scrolled child
+// cannot simply move with it (see movesNeedLayout).
+func collectMoves(scratch *cleanScratch) bool {
+	for _, t := range scratch.tree {
+		if _, ok := t.pendingStylizer(); ok {
+			return true
+		}
+		if !t.IsActive() {
+			continue
+		}
+		if dirtyRequiresLayout(t.dirty()) {
+			return true
+		}
+		if t.dirty() != DirtyTypeNone {
+			t.flags |= uiBitsPaintTarget
+		}
+		if t.flags&uiBitsScrollPending != 0 {
+			scratch.scrollers = append(scratch.scrollers, t.ToPanel())
+		}
+		if t.flags&uiBitsMoved != 0 {
+			scratch.moved = append(scratch.moved, t)
+		}
+	}
+	return movesNeedLayout(scratch.tree, scratch.moved, scratch.scrollers)
+}
+
+// repositionElements finishes a tree that needs no layout: it places the
+// moved elements again from their offsets, scrolls the scrollers' children,
+// refreshes what depends on world positions below both, and renders the
+// elements that changed.
+func repositionElements(scratch *cleanScratch) {
+	tree := scratch.tree
+	if len(scratch.moved) > 0 || len(scratch.scrollers) > 0 {
+		markLayoutChanged(tree)
+	}
+	// Place every moved element before refreshing below any of them, so one
+	// moved inside another is refreshed at its new place.
+	for _, u := range scratch.moved {
+		layoutFloating(&u.layout)
+	}
+	for _, u := range scratch.moved {
+		u.refreshMovedSubtree()
+	}
+	for _, panel := range scratch.scrollers {
+		panel.scrollChildren()
+	}
+	for _, t := range tree {
+		t.cleanDirty()
+	}
+	for _, t := range tree {
+		if t.flags&uiBitsPaintTarget != 0 {
+			t.flags &^= uiBitsPaintTarget
+			if t.IsActive() {
+				t.render()
+			}
+		}
+	}
+}
+
 // cleanScratch is the reusable working memory of one Clean pass. Roots are
 // cleaned on several UI workers at once, so each pass borrows its own.
 type cleanScratch struct {
 	tree      []*UI
 	scrollers []*Panel
+	moved     []*UI
 }
 
 var cleanScratches scratchList[cleanScratch]
@@ -792,7 +854,8 @@ var cleanScratches scratchList[cleanScratch]
 func (s *cleanScratch) release() {
 	clear(s.tree)
 	clear(s.scrollers)
-	s.tree, s.scrollers = s.tree[:0], s.scrollers[:0]
+	clear(s.moved)
+	s.tree, s.scrollers, s.moved = s.tree[:0], s.scrollers[:0], s.moved[:0]
 	cleanScratches.put(s)
 }
 
@@ -983,18 +1046,21 @@ func (ui *UI) GenerateScissor() {
 		bounds.SetZ(bounds.Z() + outset)
 		bounds.SetW(bounds.W() + outset)
 	}
-	if !ui.entity.IsRoot() {
-		p := FirstPanelOnEntity(ui.entity.Parent)
-		for p.PanelData().overflow == OverflowVisible && !p.entity.IsRoot() {
-			p = FirstPanelOnEntity(p.entity.Parent)
+	// Clip to the nearest ancestor that clips, or else to the top of the UI
+	// tree. A UI tree attached to a non-UI entity has nothing above it.
+	if p := ui.parentUI(); p != nil {
+		for p.ToPanel().PanelData().overflow == OverflowVisible {
+			next := p.parentUI()
+			if next == nil {
+				break
+			}
+			p = next
 		}
-		//if !p.entity.IsRoot() {
-		ps := p.Base().selfScissor()
+		ps := p.selfScissor()
 		bounds.SetX(max(bounds.X(), ps.X()))
 		bounds.SetY(max(bounds.Y(), ps.Y()))
 		bounds.SetZ(min(bounds.Z(), ps.Z()))
 		bounds.SetW(min(bounds.W(), ps.W()))
-		//}
 	}
 	ui.setScissor(bounds)
 }
@@ -1014,9 +1080,8 @@ func (ui *UI) setScissorInternal(scissor matrix.Vec4) {
 		}
 	}
 	ui.shaderData.Scissor = scissor
-	me := FirstOnEntity(&ui.entity)
-	if me.elmType == ElementTypeLabel {
-		ld := me.ToLabel().LabelData()
+	if ui.elmType == ElementTypeLabel {
+		ld := ui.ToLabel().LabelData()
 		for i := range ld.runeDrawings {
 			ld.runeDrawings[i].ShaderData.(*rendering.TextShaderData).Scissor = scissor
 		}
@@ -1267,8 +1332,26 @@ func (ui *UI) layoutChanged(dirtyType DirtyType) {
 	ui.SetDirty(dirtyType)
 }
 
+// offsetChanged records that ui's offset changed. An offset places only the
+// element itself: no layout reads it from its children (native and HTML
+// flow, flex, grid and Panel.boundsChildren read sizes, margins and
+// positioning), and the descendants' transforms follow ui's. So outside
+// layout the change is a move, which layout applies without laying anything
+// out (see UI.moveTree). During layout ui is dirtied as before, so the pass
+// that changed the offset places ui again. (A markup child whose left, right
+// or bottom is inherit copies ui's offset when it is styled, not on a move.)
+func (ui *UI) offsetChanged() {
+	if ui.flags&uiBitsCleaning != 0 {
+		ui.layoutChanged(DirtyTypeLayout)
+		return
+	}
+	ui.flags |= uiBitsMoved
+	ui.noteChange()
+}
+
 // needsClean reports whether ui, not counting its children, needs its tree
-// cleaned: it has a pending style, or it is active and dirty or scrolled.
+// cleaned: it has a pending style, or it is active and dirty, moved or
+// scrolled.
 func (ui *UI) needsClean() bool {
 	if ui.entity.IsDestroyed() {
 		return false
@@ -1276,7 +1359,18 @@ func (ui *UI) needsClean() bool {
 	if _, ok := ui.pendingStylizer(); ok {
 		return true
 	}
-	return ui.IsActive() && (ui.dirtyType != DirtyTypeNone || ui.flags&uiBitsScrollPending != 0)
+	return ui.IsActive() && (ui.dirtyType != DirtyTypeNone || ui.flags&(uiBitsScrollPending|uiBitsMoved) != 0)
+}
+
+// onlyMoved reports whether ui, which needs cleaning, only moved or scrolled
+// its children since it was last laid out (see offsetChanged and
+// Panel.invalidateScroll). Neither changes anything another element's layout
+// reads, so ui's subtree can be moved without layout (see UI.moveTree).
+func (ui *UI) onlyMoved() bool {
+	if _, ok := ui.pendingStylizer(); ok {
+		return false
+	}
+	return ui.dirtyType == DirtyTypeNone && ui.flags&(uiBitsParentLayout|uiBitsSizeChanged) == 0
 }
 
 func (ui *UI) anyChildDirty() bool {

@@ -25,21 +25,30 @@ import (
 //     parent's layout reads (uiBitsParentLayout, see UI.layoutChangeBits),
 //     and at the element itself when only its own content or children
 //     changed.
-//   - It widens to the nearest layout boundary (see UI.isLayoutBoundary),
-//     falling back to the whole tree for markup and CSS layout.
+//   - It widens to the nearest layout boundary (see UI.isLayoutBoundary):
+//     native panels, and CSS boxes sized independently of their content.
+//     Without one, it falls back to the whole tree.
 //   - After laying out the subtree, layout climbs to a larger one while the
 //     result changes something an ancestor reads (see Manager.layoutFrom).
 //
+// An element that only moved or scrolled its children is not laid out at
+// all: its subtree is placed again and refreshed where it depends on world
+// positions (see Manager.moveFrom).
+//
 // Subtrees inside one laid out earlier in the same frame are skipped, and
-// only the elements laid out are re-rendered and updated afterwards.
+// only the elements laid out or moved are re-rendered and updated
+// afterwards.
 
 // layoutStart is a subtree that the manager update lays out: top and its
 // descendants. root is the root of top's tree and depth the number of
 // ancestors top has; starts are laid out root by root, shallowest first, so
-// that a subtree laid out first can cover the starts inside it.
+// that a subtree laid out first can cover the starts inside it. move marks
+// a subtree whose only change is that top moved or scrolled (see
+// UI.onlyMoved).
 type layoutStart struct {
 	top, root *UI
 	depth     int
+	move      bool
 }
 
 // queueChange adds elm to the elements to look at on the next update.
@@ -102,7 +111,11 @@ func (man *Manager) layoutChanges(threads *concurrent.Threads) {
 func (man *Manager) runLayouts(start, end, _ int) {
 	for r := start; r < end; r++ {
 		for _, s := range man.layoutStarts[man.layoutRuns[r]:man.layoutRuns[r+1]] {
-			if s.top.IsValid() && !s.top.entity.IsDestroyed() && !s.top.layoutCovered() {
+			switch {
+			case !s.top.IsValid() || s.top.entity.IsDestroyed() || s.top.layoutCovered():
+			case s.move:
+				man.moveFrom(s.top)
+			default:
 				man.layoutFrom(s.top)
 			}
 		}
@@ -142,6 +155,8 @@ func (man *Manager) planLayout(elm *UI, starts []layoutStart) []layoutStart {
 		if root.anyChildDirty() {
 			return append(starts, layoutStart{top: root, root: root})
 		}
+	case elm.needsClean() && elm.onlyMoved():
+		return append(starts, layoutStart{top: elm, root: root, depth: elm.depth(), move: true})
 	case elm.needsClean():
 		top := root
 		if _, restyle := elm.pendingStylizer(); !restyle {
@@ -186,13 +201,81 @@ func (ui *UI) layoutBoundary() *UI {
 // includes whenever they change.
 //
 // CSS layout also reads state that changes without dirtying anything, such
-// as preferred sizes, baselines, collapsed margins and table tracks, and a
-// markup stylizer re-resolves an element's whole box, so markup elements are
-// never boundaries and fall back to laying out the whole tree. So do labels,
-// which a native parent measures through their text.
+// as preferred sizes, baselines, collapsed margins and table tracks, so only
+// CSS boxes whose parent reads none of it from their content are boundaries
+// (see cssLayoutBoundary). Everything else, labels included (a native parent
+// measures them through their text), falls back to a larger subtree, up to
+// the whole tree.
 func (ui *UI) isLayoutBoundary() bool {
 	parent := ui.parentUI()
-	return parent == nil || ui.nativeLayout() && parent.nativeLayout()
+	switch {
+	case parent == nil:
+		return true
+	case ui.nativeLayout():
+		return parent.nativeLayout()
+	default:
+		return ui.cssLayoutBoundary(parent)
+	}
+}
+
+// cssLayoutBoundary reports whether ui, a box that is not laid out by native
+// rules alone, is a layout boundary under parent. A pass at ui runs its
+// stylizer again, so its own box is resolved afresh, and a change to that
+// box sets a change flag that makes layout climb. What must not depend on
+// ui's content is what parent reads without a flag:
+//
+//   - ui is a plain panel. Controls lay out their own parts, and a label's
+//     size is its text.
+//   - ui is block-level. Inline and inline-block boxes are shrink-to-fit and
+//     are placed in line boxes measured from their content.
+//   - Neither its width nor its height fits its content. Lengths and
+//     percentages resolve against the containing block, which the pass
+//     does not change, and a flex container sizes such an item from its
+//     basis, preferred size and factors, which come from its style.
+//   - Its content's margins cannot collapse through it, because it is a flex
+//     or grid container or clips its overflow. A block parent reads the
+//     margins that collapse through a child without a flag.
+//   - It is static, relative or absolute. Fixed and sticky boxes are left to
+//     the fallback.
+//   - parent is not a grid or a table part, whose tracks are sized from
+//     every item together.
+//
+// A block parent also reads its child's last baseline without a flag, so
+// layout climbs when a boundary's baseline changes (see UI.flowBaseline).
+func (ui *UI) cssLayoutBoundary(parent *UI) bool {
+	if !ui.IsType(ElementTypePanel) || parent.IsType(ElementTypeLabel) {
+		return false
+	}
+	p, pp := ui.ToPanel(), parent.ToPanel()
+	if p.usedCSSDisplay() != CSSDisplayBlock || p.FittingContentWidth() || p.FittingContentHeight() {
+		return false
+	}
+	if !p.IsFlex() && !p.IsGrid() && p.Overflow() == OverflowVisible {
+		return false
+	}
+	switch ui.layout.Positioning() {
+	case PositioningFixed, PositioningSticky:
+		return false
+	}
+	switch pp.CSSDisplay() {
+	case CSSDisplayTable, CSSDisplayTableRowGroup, CSSDisplayTableRow, CSSDisplayTableCell, CSSDisplayTableCaption:
+		return false
+	}
+	return !pp.IsGrid()
+}
+
+// flowBaseline returns ui's last baseline, and whether its parent's block
+// flow reads it: the parent places its own last baseline from it without a
+// change flag (see Panel.layoutHTMLChildren).
+func (ui *UI) flowBaseline() (float32, bool) {
+	parent := ui.parentUI()
+	if parent == nil || ui.IsType(ElementTypeLabel) || parent.IsType(ElementTypeLabel) || !parent.ToPanel().usesHTMLFlow() {
+		return 0, false
+	}
+	if s := ui.ToPanel().paintState(false); s != nil {
+		return s.lastBaseline, true
+	}
+	return 0, false
 }
 
 // nativeLayout reports whether ui is a panel laid out by native rules only,
@@ -238,6 +321,18 @@ func (man *Manager) layoutFrom(top *UI) {
 			return
 		}
 		top = next.layoutBoundary()
+	}
+}
+
+// moveFrom places the subtree at top again after top moved or scrolled,
+// without laying it out (see UI.moveTree), which settles every change inside
+// it. When something in the subtree needs layout, it lays out from top's
+// layout boundary instead: a move changes nothing outside top's subtree.
+func (man *Manager) moveFrom(top *UI) {
+	if top.moveTree(man) {
+		top.flags |= uiBitsLayoutTop
+	} else {
+		man.layoutFrom(top.layoutBoundary())
 	}
 }
 

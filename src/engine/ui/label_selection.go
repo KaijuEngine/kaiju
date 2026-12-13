@@ -323,9 +323,9 @@ func labelDragSelection(text string, anchorStart, anchorEnd, idx int) (int, int)
 // pointerIndexWithin maps the window cursor to a rune index in the label's
 // rendered text. It hit-tests the baked glyph instances, so it follows word
 // wrap, justify, baseline, letter spacing, and ellipsis exactly as rendered.
-// Note the instances bake the label's world transform at render time (see
-// renderText): a consumer that moves the label's parent must dirty the label
-// (DirtyTypeGenerated) or hit-testing uses the stale transform.
+// The instances are rebuilt from the label's world matrix each time it
+// paints (see paintTextEffects), so they follow moves of the label and of
+// its ancestors.
 func (label *Label) pointerIndexWithin() int {
 	ld := label.LabelData()
 	if len(ld.runeInstances) == 0 {

@@ -318,42 +318,68 @@ func collapsedMargin(a, b float32) float32 {
 	return max(0, a, b) + min(0, a, b)
 }
 
-// A descendant anchored outside its moving row needs fresh CSS insets.
-func scrollNeedsLayout(tree []*UI, scrollers []*Panel) bool {
+// movesNeedLayout reports whether an element below a moved element, or below
+// a scrolled child of a scroller, must be laid out instead of moving with it
+// (see anchoredOutside). A scroller's direct children are placed again by
+// the scroll itself.
+func movesNeedLayout(tree []*UI, moved []*UI, scrollers []*Panel) bool {
+	if len(moved) == 0 && len(scrollers) == 0 {
+		return false
+	}
 	for _, u := range tree {
 		if !u.IsActive() || u.IsType(ElementTypeLabel) || u.layout.Positioning() == PositioningStatic {
 			continue
 		}
-		for _, p := range scrollers {
-			if u.entity.Parent == &p.entity || !u.entity.HasParent(&p.entity) {
-				continue
-			}
-			switch u.layout.Positioning() {
-			case PositioningFixed, PositioningSticky:
+		for _, m := range moved {
+			if u != m && u.entity.HasParent(&m.entity) && u.anchoredOutside(m, true) {
 				return true
-			case PositioningAbsolute:
-				if u.ToPanel().UsesCSSPaint() {
-					block := u.ToPanel().CSSAbsoluteContainingBlock()
-					if block == nil || !block.entity.HasParent(&p.entity) {
-						return true
-					}
-				}
+			}
+		}
+		for _, p := range scrollers {
+			if u.entity.Parent != &p.entity && u.entity.HasParent(&p.entity) && u.anchoredOutside(p.Base(), false) {
+				return true
 			}
 		}
 	}
 	return false
 }
 
+// anchoredOutside reports whether u, a panel below mover, is placed from
+// something that does not move with mover's subtree: fixed and sticky
+// elements follow the viewport or their scroll container, and a CSS absolute
+// box needs fresh insets unless its containing block moves with it. mover
+// moves with its subtree when it was moved, but not when it is a scroller,
+// whose children move.
+func (u *UI) anchoredOutside(mover *UI, moverMoves bool) bool {
+	switch u.layout.Positioning() {
+	case PositioningFixed, PositioningSticky:
+		return true
+	case PositioningAbsolute:
+		if !u.ToPanel().UsesCSSPaint() {
+			return false
+		}
+		block := u.ToPanel().CSSAbsoluteContainingBlock()
+		if block == nil {
+			return true
+		}
+		if block.Base() == mover {
+			return !moverMoves
+		}
+		return !block.entity.HasParent(&mover.entity)
+	}
+	return false
+}
+
 // A scroll-only clean reuses the settled line breaks and row sizes. Move
 // direct flow children once and let their transforms carry descendants.
-func (p *Panel) scrollHTMLChildren() {
+func (p *Panel) scrollChildren() {
 	p.flags &^= uiBitsScrollPending
 	pd := p.PanelData()
 	pd.resolveScroll()
 	delta := pd.scroll.Subtract(pd.layoutScroll)
 	delta[0] = -delta[0]
 	pd.layoutScroll = pd.scroll
-	fractional := delta.X() != matrix.Round(delta.X()) || delta.Y() != matrix.Round(delta.Y())
+	nativeFlow := p.usesNativeFlow()
 	for _, child := range p.entity.Children {
 		u := FirstOnEntity(child)
 		if u == nil || !u.IsActive() || child.IsDestroyed() {
@@ -362,6 +388,9 @@ func (p *Panel) scrollHTMLChildren() {
 		if u.ToPanel() != pd.scrollBarX && u.ToPanel() != pd.scrollBarY {
 			if delta == (matrix.Vec2{}) || u.layout.Positioning() == PositioningFixed {
 				continue
+			}
+			if nativeFlow && legacyFlowChild(child) == nil {
+				continue // native flow scrolls only the children it places
 			}
 			if u.layout.Positioning() == PositioningAbsolute {
 				if u.IsType(ElementTypeLabel) {
@@ -374,26 +403,27 @@ func (p *Panel) scrollHTMLChildren() {
 			u.layout.rowLayoutOffset.AddAssign(delta)
 		}
 		layoutFloating(&u.layout)
-		u.refreshScrolledSubtree(fractional)
+		u.refreshMovedSubtree()
 	}
 }
 
-// refreshScrolledSubtree regenerates scissors below a scrolled panel and marks
-// each element as a paint target for the Clean pass in progress.
-func (u *UI) refreshScrolledSubtree(fractional bool) {
+// refreshMovedSubtree refreshes what depends on world positions in a subtree
+// that moved without layout: it regenerates the scissors, has the panels
+// check their visibility against them on their next update, and marks each
+// element as a paint target for the Clean pass in progress. Rendering a
+// label refreshes its glyph scissors; glyphs follow the label's transform,
+// so only text snapped to the pixel grid is rebuilt, and only after a move
+// by a fraction of a pixel (see Label.pixelGridChanged).
+func (u *UI) refreshMovedSubtree() {
 	u.GenerateScissor()
 	u.flags |= uiBitsPaintTarget
 	if u.IsType(ElementTypeLabel) {
-		// Whole-pixel translation preserves the glyph grid.
-		if fractional {
-			u.ToLabel().LabelData().renderRequired = true
-		}
 		return
 	}
 	u.ToPanel().PanelData().flags.setWasDirtied()
 	for _, child := range u.entity.Children {
 		if c := FirstOnEntity(child); c != nil && c.IsActive() {
-			c.refreshScrolledSubtree(fractional)
+			c.refreshMovedSubtree()
 		}
 	}
 }

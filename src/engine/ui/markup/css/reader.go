@@ -99,7 +99,8 @@ func (z Stylizer) variables(s style.StyleSheet, elm *document.Element, target st
 	// Inherited variables are computed in the scope of their defining element.
 	// Observe conditional definitions on their owner so a state change rematches
 	// the subject, including a generated box that inherits from it.
-	var ancestors []*document.Element
+	var ancestorSpace [32]*document.Element
+	ancestors := ancestorSpace[:0]
 	start := elm.Parent.Value()
 	if target != "" {
 		start = elm
@@ -112,9 +113,20 @@ func (z Stylizer) variables(s style.StyleSheet, elm *document.Element, target st
 	var vars style.Variables
 	for i := len(ancestors) - 1; i >= 0; i-- {
 		p := ancestors[i]
-		vars = elementVariables(vars, z.matchRules(s, p, elm, ""), p, elm)
+		vars = elementVariables(vars, z.match(&s, p, elm, "", declaresCustomProperties), p, elm)
 	}
 	return elementVariables(vars, raw, elm, elm)
+}
+
+// declaresCustomProperties reports whether a group declares a custom
+// property, the only declarations an ancestor's variables come from.
+func declaresCustomProperties(group *style.SelectorGroup) bool {
+	for i := range group.Rules {
+		if strings.HasPrefix(group.Rules[i].Property, "--") {
+			return true
+		}
+	}
+	return false
 }
 
 func elementVariables(parent style.Variables, rules []style.Rule, owner, subject *document.Element) style.Variables {
@@ -128,34 +140,71 @@ func elementVariables(parent style.Variables, rules []style.Rule, owner, subject
 }
 
 func (z Stylizer) matchRules(s style.StyleSheet, elm, subject *document.Element, target string) []style.Rule {
+	return z.match(&s, elm, subject, target, nil)
+}
+
+// selectorMatch is a selector that matched an element, with the state its
+// declarations apply in.
+type selectorMatch struct {
+	group *style.SelectorGroup
+	sel   *style.Selector
+	mask  style.RuleInvoke
+}
+
+// match returns the cascaded declarations of the groups whose selectors
+// match elm for target, limited to the groups keep accepts unless keep is
+// nil, and elm's inline declarations.
+func (z Stylizer) match(s *style.StyleSheet, elm, subject *document.Element, target string, keep func(*style.SelectorGroup) bool) []style.Rule {
 	if elm == nil || elm.Type != html.ElementNode {
 		return nil
 	}
 	ctx := z.conditionContext()
-	var out []style.Rule
-	for _, group := range s.Groups {
-		if !group.Conditions.Match(ctx) {
-			continue
+	var matchSpace [32]selectorMatch
+	matches := matchSpace[:0]
+	count := 0
+	try := func(gi, si int) {
+		group := &s.Groups[gi]
+		if keep != nil && !keep(group) || !group.Conditions.Match(ctx) {
+			return
 		}
-		for _, sel := range group.Selectors {
-			mask, ok := pseudos.Match(elm, subject, sel, target)
-			if !ok {
-				continue
-			}
-			specificity := sel.Specificity()
-			for _, r := range group.Rules {
-				r.Invocation |= mask
-				r.Specificity = specificity
-				out = append(out, r)
+		sel := &group.Selectors[si]
+		if mask, ok := pseudos.Match(elm, subject, *sel, target); ok {
+			matches = append(matches, selectorMatch{group, sel, mask})
+			count += len(group.Rules)
+		}
+	}
+	var candidateSpace [32]style.SelectorRef
+	query := style.CandidateQuery{Target: target, ID: elm.Attribute("id"), Classes: elm.Classes(), Tag: elm.Data}
+	if candidates, ok := s.Candidates(candidateSpace[:0], query); ok {
+		for _, ref := range candidates {
+			try(ref.Group(), ref.Selector())
+		}
+	} else {
+		for gi := range s.Groups {
+			for si := range s.Groups[gi].Selectors {
+				try(gi, si)
 			}
 		}
 	}
+	var inline []style.Rule
 	if target == "" {
-		if inline := elm.Attribute("style"); inline != "" {
-			out = append(out, elm.InlineDeclarations(inline)...)
+		if source := elm.Attribute("style"); source != "" {
+			inline = elm.InlineDeclarations(source)
 		}
 	}
-	return style.Cascade(out)
+	if count+len(inline) == 0 {
+		return nil
+	}
+	out := make([]style.Rule, 0, count+len(inline))
+	for _, m := range matches {
+		specificity := m.sel.Specificity()
+		for _, r := range m.group.Rules {
+			r.Invocation |= m.mask
+			r.Specificity = specificity
+			out = append(out, r)
+		}
+	}
+	return style.CascadeInPlace(append(out, inline...))
 }
 
 func (z Stylizer) ApplyStyles(s style.StyleSheet, doc *document.Document) {

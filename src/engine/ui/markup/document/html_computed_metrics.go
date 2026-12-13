@@ -13,7 +13,7 @@ import (
 // SetAncestorRules computes inherited state on boxless ancestors such as html.
 func (d *Document) SetAncestorRules(e *Element, next []style.Rule) {
 	e.doc = weak.Make(d)
-	e.Stylizer.styleRules = style.CloneRules(next)
+	e.Stylizer.useRuleSet(internRuleSet(d, style.CloneRules(next)))
 	invalidateFontMetrics()
 	// The html element owns viewport scrollbar styling. Its rendered
 	// scrollport is the body panel, even though the html node has no UI box.

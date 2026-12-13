@@ -109,6 +109,10 @@ func (t *Transform) removeChild(child *Transform) {
 	}
 }
 
+// SetParent moves the transform under parent, keeping its world transform.
+// Doing so reads parent's world matrix, which cleans parent and its
+// ancestors, so the transform may stay clean under parent without breaking
+// SetDirty's rule that a dirty transform has only dirty descendants.
 func (t *Transform) SetParent(parent *Transform) {
 	if t.parent == parent {
 		return
@@ -126,6 +130,12 @@ func (t *Transform) SetParent(parent *Transform) {
 	t.SetWorldScale(scale)
 }
 
+// SetDirty marks the transform and its descendants for their matrices to be
+// recomputed. It skips the subtree of a child that is already dirty, since
+// the descendants of a dirty transform are always dirty: this walk dirties
+// them all, and a transform is only cleaned once its ancestors are, because
+// computing its world matrix first computes its parent's (see
+// updateWorldMatrix). SetParent keeps this too, see there.
 func (t *Transform) SetDirty() {
 	if !t.isDirty {
 		if !t.frameDirty && t.workGroup != nil {
@@ -136,7 +146,9 @@ func (t *Transform) SetDirty() {
 		t.frameDirty = true
 	}
 	for _, child := range t.children {
-		child.SetDirty()
+		if !child.isDirty {
+			child.SetDirty()
+		}
 	}
 }
 

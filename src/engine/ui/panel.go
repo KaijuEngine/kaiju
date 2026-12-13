@@ -625,15 +625,22 @@ func (p *Panel) boundsChildren(bounds *matrix.Vec2) {
 	}
 }
 
-// HTML flow places rows independently of scroll. Other layout modes and
+// HTML and native flow place rows independently of scroll, so a scroll only
+// moves the flow children (see Panel.scrollChildren). Other layout modes and
 // specialized controls (notably virtual lists) can change content on scroll.
 func (p *Panel) invalidateScroll() {
-	if p.Base().IsType(ElementTypePanel) && p.usesHTMLFlow() {
+	if p.Base().IsType(ElementTypePanel) && (p.usesHTMLFlow() || p.usesNativeFlow()) {
 		p.flags |= uiBitsScrollPending
 		p.Base().noteChange()
 	} else {
 		p.Base().SetDirty(DirtyTypeLayout)
 	}
+}
+
+// usesNativeFlow reports whether p places its children in native flow rows
+// (see Panel.layoutFlowRows).
+func (p *Panel) usesNativeFlow() bool {
+	return p.CSSDisplay() == CSSDisplayLegacy && !p.IsFlex() && !p.IsGrid()
 }
 
 func (pd *panelData) resolveScroll() {
@@ -840,18 +847,21 @@ func (p *Panel) panelPostLayoutUpdate() {
 	}
 	pd.maxScroll = matrix.NewVec2(max(0, bounds.X()-ws.X()), max(0.0, yScroll))
 	if pd.cssViewport {
+		placed := pd.scroll
 		pd.scroll.SetX(min(pd.scroll.X(), pd.maxScroll.X()))
 		pd.scroll.SetY(max(pd.scroll.Y(), -pd.maxScroll.Y()))
+		if !matrix.Vec2Approx(placed, pd.scroll) {
+			// The children were placed at the old scroll above.
+			p.invalidateScroll()
+		}
 		p.syncScrollEvent(pd)
 	}
-	// Re-dirty/reveal scrollbars only when maxScroll moves by at least the
-	// same fraction-of-a-pixel that Scale/ScaleWidth/ScaleHeight require to
-	// actually apply a resize. Using a tighter tolerance here (the old
-	// Vec2Roughly == 0.001) created a dead zone: a sub-0.2px content drift
-	// re-dirtied this panel every layout pass, but Scale refused to resolve a
-	// sub-0.2px change, so Clean() never converged and burned all 100
-	// iterations every frame (frame-rate collapse). maxScroll is still stored
-	// precisely above, so scrolling stays exact.
+	// Reveal the scroll bars only when maxScroll moves by at least the same
+	// fraction of a pixel that Scale/ScaleWidth/ScaleHeight need to apply a
+	// resize, so sub-pixel content drift can't keep this panel changing.
+	// maxScroll is still stored precisely above, so scrolling stays exact.
+	// The bars take their new size when the panel next updates, which
+	// follows its layout; the children don't need laying out again.
 	if !matrix.Vec2ApproxTo(last, pd.maxScroll, fractionOfPixel) {
 		if pd.scrollBarX != nil {
 			pd.scrollBarX.Base().Show()
@@ -859,7 +869,6 @@ func (p *Panel) panelPostLayoutUpdate() {
 		if pd.scrollBarY != nil {
 			pd.scrollBarY.Base().Show()
 		}
-		p.Base().SetDirty(DirtyTypeGenerated)
 	}
 }
 
@@ -2454,11 +2463,7 @@ func (p *Panel) createScrollBar() *Panel {
 }
 
 func (p *Panel) positionScrollBar(bar *Panel, x, y float32) {
-	offset := matrix.Vec2{x, y}
-	if !matrix.Vec2ApproxTo(bar.layout.offset, offset, fractionOfPixel) {
-		bar.layout.offset = offset
-		p.invalidateScroll()
-	}
+	bar.layout.SetOffset(x, y)
 }
 
 func (p *Panel) updateScrollBars() {

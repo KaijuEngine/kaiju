@@ -227,8 +227,8 @@ func BenchmarkStyleIdleFrame(b *testing.B) {
 }
 
 // BenchmarkStylePositionalShift measures a frame in which the groups'
-// container moves by one pixel, so every element below it is laid out again
-// with the same styles and sizes.
+// container moves by one pixel. Its offset places only itself, so the
+// elements below it are moved without being laid out again.
 func BenchmarkStylePositionalShift(b *testing.B) {
 	runStylePerfBenchmark(b, stylePerfBenchmarkRows, (*stylePerfScene).shiftContent)
 }
@@ -245,18 +245,36 @@ func BenchmarkStyleClassChange(b *testing.B) {
 	runStylePerfBenchmark(b, stylePerfBenchmarkRows, (*stylePerfScene).selectRow)
 }
 
+// BenchmarkStyleApplyStyles measures re-applying the styles of every element
+// of an unchanged document, as a window resize does, or ApplyStyles after a
+// batch of ...WithoutApply changes.
+func BenchmarkStyleApplyStyles(b *testing.B) {
+	for _, rows := range stylePerfBenchmarkRows {
+		b.Run(fmt.Sprintf("%d_rows", rows), func(b *testing.B) {
+			s := newStylePerfScene(b, rows)
+			b.ReportAllocs()
+			for b.Loop() {
+				s.doc.ApplyStyles()
+			}
+		})
+	}
+}
+
 // TestStyleFramesAllocationFree guards that steady-state frames of a CSS
 // styled document do not allocate, even when a garbage collection runs
-// between frames: neither idle frames nor frames that lay the document out
-// again after a positional change.
+// between frames: neither idle frames, nor frames that move part of the
+// document, nor :hover changes once both states were seen.
 func TestStyleFramesAllocationFree(t *testing.T) {
 	const rows = 100
 	cases := []struct {
 		name   string
 		change func(s *stylePerfScene, frame int)
+		// moves reports whether change moves the first row's unit by a pixel.
+		moves bool
 	}{
-		{"idle", nil},
-		{"positional shift", (*stylePerfScene).shiftContent},
+		{"idle", nil, false},
+		{"positional shift", (*stylePerfScene).shiftContent, true},
+		{"hover", (*stylePerfScene).hoverRow, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -276,11 +294,11 @@ func TestStyleFramesAllocationFree(t *testing.T) {
 			if allocs != 0 {
 				t.Errorf("%v allocations per frame after a GC, want 0", allocs)
 			}
-			if c.change == nil {
+			if !c.moves {
 				return
 			}
-			// Make sure the frames did real layout work: the shift must have
-			// moved the unit in the first row.
+			// Make sure the frames did real work: the shift must have moved
+			// the unit in the first row.
 			step()
 			before := s.unit.UI.Entity().Transform.WorldPosition().Y()
 			step()

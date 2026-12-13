@@ -951,7 +951,7 @@ func (textarea *TextArea) pointerPosWithin() textPos {
 	cur := textarea.Base().cursorPos(&host.Window.Cursor)
 	content := data.list.Content()
 	cwp := content.entity.Transform.WorldPosition()
-	cws := content.entity.Transform.WorldScale()
+	cws := content.layout.PixelSize()
 	docY := (cwp.Y() + cws.Y()*0.5) - cur.Y()
 	docX := cur.X() - (cwp.X() - cws.X()*0.5)
 	if docY < 0 {

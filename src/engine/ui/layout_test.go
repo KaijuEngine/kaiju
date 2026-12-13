@@ -249,3 +249,30 @@ func TestCSSFacingPanelSettersOnlyDirtyOnChange(t *testing.T) {
 		})
 	}
 }
+
+// TestGenerateScissorUnderNonUIEntity guards that a UI tree attached to a
+// non-UI entity clips to its own bounds instead of looking for a clipping UI
+// above it.
+func TestGenerateScissorUnderNonUIEntity(t *testing.T) {
+	s := newUIPerfScene(t, 0, false)
+	newPanel := func(w, h float32) *Panel {
+		p := s.man.Add().ToPanel()
+		p.Init(nil, ElementTypePanel)
+		p.DontFitContent()
+		p.layout.Scale(w, h)
+		return p
+	}
+	parent, child := newPanel(100, 50), newPanel(20, 10)
+	parent.AddChild(child.Base())
+	parent.entity.SetParent(engine.NewEntity(nil))
+	parent.Base().GenerateScissor()
+	child.Base().GenerateScissor()
+	pos := parent.entity.Transform.WorldPosition()
+	want := matrix.Vec4{pos.X() - 50, pos.Y() - 25, pos.X() + 50, pos.Y() + 25}
+	if got := parent.Base().selfScissor(); !matrix.Vec4ApproxTo(got, want, 0.001) {
+		t.Errorf("parent scissor = %v, want %v", got, want)
+	}
+	if got := child.Base().selfScissor(); got.X() < want.X() || got.Y() < want.Y() || got.Z() > want.Z() || got.W() > want.W() {
+		t.Errorf("child scissor %v extends past its parent's %v", got, want)
+	}
+}

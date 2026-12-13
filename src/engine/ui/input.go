@@ -483,7 +483,7 @@ func (input *Input) pointerPosWithin() int {
 		pos := (*UI)(input).cursorPos(&host.Window.Cursor)
 		pos[matrix.Vx] -= data.labelShift
 		wp := input.entity.Transform.WorldPosition()
-		ws := input.entity.Transform.WorldScale()
+		ws := input.layout.PixelSize()
 		pos.SetX(pos.X() - (wp.X() - ws.X()*0.5) - input.layout.Border().Left() - input.layout.Padding().Left())
 		pos.SetY(pos.Y() - (wp.Y() - ws.Y()*0.5))
 		return host.FontCache().PointOffsetWithin(

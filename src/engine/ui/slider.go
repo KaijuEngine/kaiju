@@ -96,7 +96,7 @@ func (slider *Slider) update(deltaTime float64) {
 
 func (slider *Slider) Delta() float32 {
 	host := slider.Base().Host()
-	width := slider.entity.Transform.WorldScale().X()
+	width := slider.layout.PixelSize().X()
 	if width <= 0 {
 		return 0
 	}
@@ -112,8 +112,8 @@ func (slider *Slider) Value() float32 {
 func (slider *Slider) SetValueWithoutEvent(value float32) {
 	ld := slider.SliderData()
 	ld.value = matrix.Clamp(value, 0, 1)
-	w := ld.bgPanel.entity.Transform.WorldScale().X()
-	x := matrix.Clamp((w * ld.value), 0, w-ld.fgPanel.entity.Transform.WorldScale().X())
+	w := ld.bgPanel.layout.PixelSize().X()
+	x := matrix.Clamp((w * ld.value), 0, w-ld.fgPanel.layout.PixelSize().X())
 	ld.fgPanel.layout.SetInnerOffsetLeft(x)
 }
 

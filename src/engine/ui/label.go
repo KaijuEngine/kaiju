@@ -303,7 +303,7 @@ func (label *Label) renderText() {
 			}
 		} else if label.entity.Parent != nil && !matrix.Approx(label.entity.Transform.Scale().X(), 0) {
 			pl := &FirstPanelOnEntity(label.entity.Parent).layout
-			contentWidth := label.entity.Parent.Transform.WorldScale().X() -
+			contentWidth := pl.PixelSize().X() -
 				pl.padding.Horizontal() - pl.border.Horizontal()
 			if contentWidth > 0 {
 				if ld.overrideMaxWidth <= 0 {
@@ -362,10 +362,11 @@ func (label *Label) renderText() {
 		if ld.gridSnapped {
 			grid = &ld.gridOrigin
 		}
+		size := label.layout.PixelSize()
 		ld.runeDrawings = host.FontCache().AppendWrappedMeshesOnPixelGrid(ld.runeDrawings,
 			host, renderText, 0, 0, 0, ld.fontSize,
 			renderMaxWidth, fg, bg, ld.justify,
-			ld.baseline, label.entity.Transform.WorldScale(),
+			ld.baseline, matrix.Vec3{size.X(), size.Y(), 1},
 			true, false, label.layoutFontFace(), ld.lineHeight, ld.letterSpacing, &host.Cameras.UI, grid, ld.wordWrap && ld.breakWords)
 		ld.renderedText = renderText
 		for i := range ld.runeDrawings {
@@ -712,7 +713,7 @@ func (label *Label) nonOverrideMaxWidth() float32 {
 	} else if label.LabelData().wordWrap {
 		return label.CalculateMaxWidth()
 	} else {
-		return label.entity.Transform.WorldScale().X()
+		return label.layout.PixelSize().X()
 	}
 }
 
@@ -864,7 +865,7 @@ func (label *Label) CalculateMaxWidth() float32 {
 	} else {
 		panel := FirstPanelOnEntity(parent)
 		o := panel.layout.Padding()
-		w := parent.Transform.WorldScale().X()
+		w := panel.layout.PixelSize().X()
 		if panel.FittingContentWidth() {
 			w = label.measure(matrix.FloatMax).X() + o.X() + o.Z() + 1
 		} else {

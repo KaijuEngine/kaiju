@@ -107,13 +107,16 @@ func (l *Layout) CalcOffset() matrix.Vec2 {
 	return l.rowLayoutOffset.Add(l.offset)
 }
 
+// SetOffset moves the element by (x, y) pixels from where layout places it.
+// Its descendants move with it, and nothing else is laid out again (see
+// UI.offsetChanged).
 func (l *Layout) SetOffset(x, y float32) {
 	if matrix.Vec2ApproxTo(l.offset, matrix.Vec2{x, y}, fractionOfPixel) {
 		return
 	}
 	l.offset.SetX(x)
 	l.offset.SetY(y)
-	l.ui.layoutChanged(DirtyTypeLayout)
+	l.ui.offsetChanged()
 }
 
 func (l *Layout) SetOffsetX(x float32) {
@@ -121,7 +124,7 @@ func (l *Layout) SetOffsetX(x float32) {
 		return
 	}
 	l.offset.SetX(x)
-	l.ui.layoutChanged(DirtyTypeLayout)
+	l.ui.offsetChanged()
 }
 
 func (l *Layout) SetOffsetY(y float32) {
@@ -129,7 +132,7 @@ func (l *Layout) SetOffsetY(y float32) {
 		return
 	}
 	l.offset.SetY(y)
-	l.ui.layoutChanged(DirtyTypeLayout)
+	l.ui.offsetChanged()
 }
 
 func (l *Layout) SetInnerOffset(left, top, right, bottom float32) {

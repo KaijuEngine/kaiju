@@ -131,6 +131,8 @@ type Document struct {
 	tagElements       map[string][]*Element
 	style             style.StyleSheet
 	stylizer          Stylizer
+	stylesStale       bool         // a style-affecting change wasn't applied, so the next restyle covers everything
+	ruleSets          ruleSetCache // shares computed styles between elements
 	firstFocusElement *ui.UI
 	lastFocusElement  *ui.UI
 	fragmentStart     weak.Pointer[Element] // sequential focus starting point after following a fragment
@@ -171,7 +173,7 @@ func (d *Document) SetupStyle(style style.StyleSheet, host *engine.Host, stylize
 	d.style = style
 	d.stylizer = stylizer
 	d.host = weak.Make(host)
-	d.stylizer.ApplyStyles(d.style, d)
+	d.ApplyStyles()
 	if previous == host && d.onWindowResizeId != 0 {
 		return
 	}
@@ -809,6 +811,7 @@ func (d *Document) Clean() {
 func (d *Document) indexElement(elm *Element) {
 	d.bindControl(elm)
 	d.Elements = append(d.Elements, elm)
+	d.stylesStale = true
 	if id := elm.Attribute("id"); id != "" {
 		d.setId(id, elm)
 	}
@@ -831,6 +834,7 @@ func (d *Document) indexElement(elm *Element) {
 }
 
 func (d *Document) removeIndexedElement(elm *Element) {
+	d.stylesStale = true
 	elm.Stylizer.ReleaseStyle()
 	delete(d.defaultSummaries, elm)
 	for _, source := range d.Elements {
@@ -903,7 +907,7 @@ func (d *Document) AddChildElement(parent *Element, elm *Element) {
 // 6. Applies all document styles to reflect changes
 func (d *Document) RemoveElement(elm *Element) {
 	d.RemoveElementWithoutApplyStyles(elm)
-	d.stylizer.ApplyStyles(d.style, d)
+	d.ApplyStyles()
 }
 
 func (d *Document) RemoveElementWithoutApplyStyles(elm *Element) {
@@ -954,11 +958,33 @@ func (d *Document) RemoveElementWithoutApplyStyles(elm *Element) {
 // 4. Sets the new class list on the element
 // 5. Adds element to the appropriate class lists in classElements map
 func (d *Document) SetElementClassesWithoutApply(elm *Element, classes ...string) {
+	if before, changed := d.updateElementClasses(elm, classes); changed {
+		d.deferRestyle(d.style.ClassChangeScope(before, classes))
+	}
+}
+
+// SetElementClasses updates the class list of the given element and restyles
+// the elements the change can affect (see restyle).
+//
+// Parameters:
+//   - elm: pointer to the Element whose classes will be updated
+//   - classes: variadic string parameters representing the new class names
+func (d *Document) SetElementClasses(elm *Element, classes ...string) {
+	scope := style.ScopeNone
+	if before, changed := d.updateElementClasses(elm, classes); changed {
+		scope = d.style.ClassChangeScope(before, classes)
+	}
+	d.restyle(elm, scope)
+}
+
+// updateElementClasses sorts classes, gives them to elm and updates the
+// class index, unless elm already has them. It returns the classes elm had.
+func (d *Document) updateElementClasses(elm *Element, classes []string) (before []string, changed bool) {
 	elmClasses := elm.ClassList()
 	sort.Strings(classes)
 	sort.Strings(elmClasses)
 	if klib.SlicesAreTheSame(classes, elmClasses) {
-		return
+		return elmClasses, false
 	}
 	for i := range elmClasses {
 		elms := d.classElements[elmClasses[i]]
@@ -967,7 +993,7 @@ func (d *Document) SetElementClassesWithoutApply(elm *Element, classes ...string
 			d.classElements[elmClasses[i]] = slices.Delete(elms, target, target+1)
 		}
 	}
-	elm.SetClasses(classes...)
+	elm.setClasses(classes)
 	for _, c := range classes {
 		if len(c) == 0 {
 			continue
@@ -978,18 +1004,7 @@ func (d *Document) SetElementClassesWithoutApply(elm *Element, classes ...string
 			d.classElements[c] = []*Element{elm}
 		}
 	}
-}
-
-// SetElementClasses updates the class list of the given element and applies
-// style changes to the entire document. It calls SetElementClassesWithoutApply
-// to update classes, then applies all styles in the document.
-//
-// Parameters:
-//   - elm: pointer to the Element whose classes will be updated
-//   - classes: variadic string parameters representing the new class names
-func (d *Document) SetElementClasses(elm *Element, classes ...string) {
-	d.SetElementClassesWithoutApply(elm, classes...)
-	d.stylizer.ApplyStyles(d.style, d)
+	return elmClasses, true
 }
 
 // SetElementStylePropertyWithoutApply adds or overwrites a single inline CSS
@@ -997,39 +1012,55 @@ func (d *Document) SetElementClasses(elm *Element, classes ...string) {
 // This is useful when changing several runtime style values before calling
 // ApplyStyles once.
 func (d *Document) SetElementStylePropertyWithoutApply(elm *Element, property, value string) {
+	if d.updateElementStyleProperty(elm, property, value) {
+		d.deferRestyle(d.ownAttributeChangeScope("style"))
+	}
+}
+
+// SetElementStyleProperty adds or overwrites a single inline CSS property on
+// the given element and restyles the elements the change can affect.
+func (d *Document) SetElementStyleProperty(elm *Element, property, value string) {
+	scope := style.ScopeNone
+	if d.updateElementStyleProperty(elm, property, value) {
+		scope = d.ownAttributeChangeScope("style")
+	}
+	d.restyle(elm, scope)
+}
+
+// updateElementStyleProperty sets one inline declaration on elm and reports
+// whether its style attribute changed.
+func (d *Document) updateElementStyleProperty(elm *Element, property, value string) bool {
 	property = strings.TrimSpace(property)
 	value = strings.TrimSpace(value)
 	value = strings.TrimSuffix(value, ";")
 	value = strings.TrimSpace(value)
 	if property == "" {
-		return
+		return false
 	}
 	next := setInlineStyleProperty(elm.Attribute("style"), property, value)
 	if next == elm.Attribute("style") {
-		return
+		return false
 	}
-	elm.SetAttribute("style", next)
-}
-
-// SetElementStyleProperty adds or overwrites a single inline CSS property on
-// the given element and reapplies document styles.
-func (d *Document) SetElementStyleProperty(elm *Element, property, value string) {
-	d.SetElementStylePropertyWithoutApply(elm, property, value)
-	d.stylizer.ApplyStyles(d.style, d)
+	elm.setAttribute("style", next)
+	return true
 }
 
 func (d *Document) SetElementDisabled(elm *Element, disabled bool) {
 	if elm == nil || !elementSupportsDisabled(elm) {
 		return
 	}
+	scope := style.ScopeNone
+	if elm.HasAttribute("disabled") != disabled {
+		scope = d.ownAttributeChangeScope("disabled")
+	}
 	if disabled {
-		elm.SetAttribute("disabled", "")
+		elm.setAttribute("disabled", "")
 	} else {
-		elm.RemoveAttribute("disabled")
+		elm.removeAttribute("disabled")
 	}
 	syncElementDisabledState(elm)
 	if d.stylizer != nil {
-		d.stylizer.ApplyStyles(d.style, d)
+		d.restyle(elm, scope)
 	}
 }
 
@@ -1041,7 +1072,10 @@ func setInlineStyleProperty(style, property, value string) string {
 // document. This is typically used after [SetElementClassesWithoutApply]. The
 // typical flow is to call [SetElementClassesWithoutApply] in a loop to change
 // styles of many elements at the same time, then apply styles after.
-func (d *Document) ApplyStyles() { d.stylizer.ApplyStyles(d.style, d) }
+func (d *Document) ApplyStyles() {
+	d.stylesStale = false
+	d.stylizer.ApplyStyles(d.style, d)
+}
 
 // ApplySubtreeStyles rematches a local change, including descendant selectors
 // and inherited styles. Use ApplyStyles if siblings or ancestors can also match.
@@ -1051,14 +1085,7 @@ func (d *Document) ApplySubtreeStyles(root *Element) {
 		d.ApplyStyles()
 		return
 	}
-	var visit func(*Element)
-	visit = func(e *Element) {
-		z.ApplyElementStyles(d.style, d, e)
-		for _, child := range e.Children {
-			visit(child)
-		}
-	}
-	visit(root)
+	d.applyTreeStyles(z, root)
 }
 
 // DuplicateElement will create a duplicate of a given element, nesting it under
@@ -1067,7 +1094,7 @@ func (d *Document) ApplySubtreeStyles(root *Element) {
 // Element.Clone followed by an Insert function instead
 func (d *Document) DuplicateElement(elm *Element) *Element {
 	cpy := d.DuplicateElementWithoutApplyStyles(elm)
-	d.stylizer.ApplyStyles(d.style, d)
+	d.ApplyStyles()
 	return cpy
 }
 
@@ -1117,7 +1144,7 @@ func (d *Document) DuplicateElementToParent(elm, parent *Element) *Element {
 	}
 	d.appendElement(cpy)
 	d.ChangeElementParentWithoutApply(cpy, parent)
-	d.stylizer.ApplyStyles(d.style, d)
+	d.ApplyStyles()
 	return cpy
 }
 
@@ -1127,7 +1154,7 @@ func (d *Document) DuplicateElementToParent(elm, parent *Element) *Element {
 // end, after all copies are created.
 func (d *Document) DuplicateElementRepeat(elm *Element, count int) []*Element {
 	elms := d.DuplicateElementRepeatWithoutApplyStyles(elm, count)
-	d.stylizer.ApplyStyles(d.style, d)
+	d.ApplyStyles()
 	return elms
 }
 
@@ -1148,20 +1175,35 @@ func (d *Document) DuplicateElementRepeatWithoutApplyStyles(elm *Element, count 
 
 func (d *Document) SetElementIdWithoutApplyStyles(elm *Element, id string) {
 	defer tracing.NewRegion("Document.SetElementIdWithoutApplyStyles").End()
-	currentId := elm.Attribute("id")
-	if currentId != "" {
-		d.removeId(currentId)
-	}
-	elm.SetAttribute("id", id)
-	if id != "" {
-		d.setId(id, elm)
+	if before, changed := d.updateElementId(elm, id); changed {
+		d.deferRestyle(d.style.IDChangeScope(before, id))
 	}
 }
 
+// SetElementId changes the id of elm and restyles the elements the change
+// can affect.
 func (d *Document) SetElementId(elm *Element, id string) {
 	defer tracing.NewRegion("Document.SetElementId").End()
-	d.SetElementIdWithoutApplyStyles(elm, id)
-	d.ApplyStyles()
+	scope := style.ScopeNone
+	if before, changed := d.updateElementId(elm, id); changed {
+		scope = d.style.IDChangeScope(before, id)
+	}
+	d.restyle(elm, scope)
+}
+
+// updateElementId gives elm the id and updates the id index. It returns the
+// id elm had and whether its id attribute changed.
+func (d *Document) updateElementId(elm *Element, id string) (before string, changed bool) {
+	before = elm.Attribute("id")
+	changed = !elm.HasAttribute("id") || before != id
+	if before != "" {
+		d.removeId(before)
+	}
+	elm.setAttribute("id", id)
+	if id != "" {
+		d.setId(id, elm)
+	}
+	return before, changed
 }
 
 func (d *Document) ChangeElementParent(child, parent *Element) {
@@ -1192,6 +1234,7 @@ func (d *Document) ChangeElementParentWithoutApply(child, parent *Element) {
 	child.Parent = weak.Make(parent)
 	parent.UIPanel.AddChild(child.UI)
 	invalidateFontMetrics()
+	d.stylesStale = true
 }
 
 func (d *Document) appendElement(elm *Element) {
@@ -1200,6 +1243,7 @@ func (d *Document) appendElement(elm *Element) {
 }
 
 func (d *Document) appendElementTree(elm *Element) {
+	d.stylesStale = true
 	var addChildren func(target *Element)
 	addChildren = func(target *Element) {
 		if target.UI != nil {
@@ -1223,6 +1267,7 @@ func (d *Document) SortChildrenWithoutApply(parent *Element, compare func(a, b *
 	if slices.IsSortedFunc(parent.Children, compare) {
 		return
 	}
+	d.stylesStale = true
 	slices.SortStableFunc(parent.Children, compare)
 	ordered := make([]*engine.Entity, 0, len(parent.Children))
 	members := make(map[*engine.Entity]bool, len(parent.Children))
@@ -1314,7 +1359,7 @@ func (d *Document) insertElementAt(elm *Element, parent *Element, index int) {
 	if !d.isElementInDocument(elm) {
 		d.appendElement(elm)
 	}
-	d.stylizer.ApplyStyles(d.style, d)
+	d.ApplyStyles()
 }
 
 func (d *Document) setId(id string, elm *Element) {

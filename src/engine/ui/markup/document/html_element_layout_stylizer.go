@@ -85,17 +85,17 @@ type ElementLayoutStylizer struct {
 	currentState     style.RuleInvoke
 	interestedStates style.RuleInvoke
 	appliedRules     []style.Rule
-	computedCache    []style.Rule
-	cachedState      style.RuleInvoke
-	cacheValid       bool
+	// shared is the rule set behind styleRules, which the element may share
+	// with others, and computed its computed style for currentState as last
+	// resolved (see computedStyle).
+	shared           *ruleSet
+	computed         *computedStyle
+	settled          settledStyle // the last full style pass
 	motion           *elementMotion
 	styled           bool
 	motionHiddenLast bool
 	pendingLayout    bool
 	pendingPaint     bool
-	// computedProcessors holds the processor of each computedCache rule (see
-	// ruleProcessors), so layout passes don't look them up by name.
-	computedProcessors []CSSProperty
 	// font remembers the font metrics layout last resolved (see fontMemo).
 	font fontMemo
 }
@@ -177,17 +177,27 @@ func (s *ElementLayoutStylizer) ClearRules() {
 func (s *ElementLayoutStylizer) ReplaceRules(next []style.Rule) {
 	// Deferred first so it runs last. Restyles also follow element tree changes.
 	defer invalidateFontMetrics()
-	before := s.computedCache
+	before := s.lastComputedRules()
 	defer s.reconcileStyle(before)
 	if sourceRuleListsEqual(s.styleRules, next) {
 		s.queueComputedDiff(s.computedRules())
 		return
 	}
 	s.clearRuleBindings()
-	s.cacheValid = false
-	s.styleRules = s.styleRules[:0]
-	for _, r := range next {
-		s.AddRule(r)
+	if elm := s.element.Value(); elm == nil {
+		s.useRuleSet(nil)
+	} else {
+		rules := make([]style.Rule, 0, len(next))
+		for _, r := range next {
+			if r, ok := stylizerRule(r); ok {
+				rules = append(rules, r)
+			}
+		}
+		s.useRuleSet(internRuleSet(elm.doc.Value(), rules))
+		for i := range s.styleRules {
+			s.bindStates(elm, s.styleRules[i].Invocation)
+		}
+		s.syncValidationState()
 	}
 	s.queueComputedDiff(s.computedRules())
 }
@@ -210,20 +220,38 @@ func (s *ElementLayoutStylizer) AddRule(rule style.Rule) {
 	if elm == nil {
 		return
 	}
+	rule, ok := stylizerRule(rule)
+	if !ok {
+		return
+	}
+	// Clipped, so appending never writes into a rule set others share.
+	s.useRuleSet(internRuleSet(elm.doc.Value(), append(slices.Clip(s.styleRules), rule)))
+	s.bindStates(elm, rule.Invocation)
+	s.syncValidationState()
+	invalidateFontMetrics()
+}
+
+// stylizerRule prepares rule for styleRules. It reports false for a property
+// without a processor, which the stylizer ignores.
+func stylizerRule(rule style.Rule) (style.Rule, bool) {
+	p, ok := LinkedPropertyMap[rule.Property]
+	if !ok {
+		return rule, false
+	}
+	_, rule.SelfDestruct = selfDestructingRules[rule.Property]
+	rule.Sort = p.Sort()
+	return rule, true
+}
+
+// bindStates subscribes to the events that switch the pseudo-class states in
+// invocation on and off, once per state.
+func (s *ElementLayoutStylizer) bindStates(elm *Element, invocation style.RuleInvoke) {
 	bindings := elm
 	if owner := elm.GeneratedOwner.Value(); owner != nil {
 		elm = owner
 	}
-	_, rule.SelfDestruct = selfDestructingRules[rule.Property]
-	p, ok := LinkedPropertyMap[rule.Property]
-	if !ok {
-		return
-	}
-	rule.Sort = p.Sort()
-	s.cacheValid = false
-	s.styleRules = append(s.styleRules, rule)
-	s.interestedStates = s.interestedStates.With(rule.Invocation)
-	if rule.Invocation&style.RuleInvokeHover != 0 {
+	s.interestedStates = s.interestedStates.With(invocation)
+	if invocation&style.RuleInvokeHover != 0 {
 		if s.hoverEvtId == 0 {
 			s.hoverEvtId = elm.UI.AddEvent(ui.EventTypeEnter, func() {
 				s.setState(style.RuleInvokeHover, true)
@@ -233,7 +261,7 @@ func (s *ElementLayoutStylizer) AddRule(rule style.Rule) {
 			})
 		}
 	}
-	if rule.Invocation&style.RuleInvokeFocus != 0 {
+	if invocation&style.RuleInvokeFocus != 0 {
 		if s.focusEvt.focusId == 0 {
 			// Standards-mode controls route keyboard and pointer activation
 			// through Group.Focus. A click may itself move focus elsewhere.
@@ -253,7 +281,7 @@ func (s *ElementLayoutStylizer) AddRule(rule style.Rule) {
 			})
 		}
 	}
-	if rule.Invocation&style.RuleInvokeActive != 0 {
+	if invocation&style.RuleInvokeActive != 0 {
 		if s.activeEvt.enterId == 0 {
 			s.activeEvt.enterId = elm.UI.AddEvent(ui.EventTypeEnter, func() {
 				if elm.UI.IsDown() {
@@ -275,8 +303,6 @@ func (s *ElementLayoutStylizer) AddRule(rule style.Rule) {
 			bindings.UIEventIds[ui.EventTypeExit] = append(bindings.UIEventIds[ui.EventTypeExit], s.activeEvt.exitId)
 		}
 	}
-	s.syncValidationState()
-	invalidateFontMetrics()
 }
 
 func (s *ElementLayoutStylizer) setState(state style.RuleInvoke, enabled bool) {
@@ -294,7 +320,7 @@ func (s *ElementLayoutStylizer) setState(state style.RuleInvoke, enabled bool) {
 		next &^= state
 	}
 	if next != s.currentState {
-		before := s.computedCache
+		before := s.lastComputedRules()
 		s.currentState = next
 		s.queueComputedDiff(s.computedRules())
 		s.reconcileStyle(before)
@@ -349,15 +375,24 @@ func (s *ElementLayoutStylizer) syncValidationState() {
 }
 
 func (s *ElementLayoutStylizer) ProcessStyle(layout *ui.Layout) []error {
-	computed := s.computedRules()
-	processors := s.computedProcessors
+	c := s.computedStyle()
+	if c == nil {
+		return []error{errors.New("missing element when processing rules")}
+	}
+	computed, processors := c.rules, c.processors
 	// A full layout can consume a class change before ProcessPendingStyle.
 	// Reset dropped declarations before replacing the applied rule snapshot.
 	var problems []error
 	if s.HasPendingStyle() && len(s.appliedRules) > 0 {
 		problems = s.resetRemovedRules(layout, computed)
 	}
-	problems = append(problems, s.processRuleList(layout, computed, processors)...)
+	var apply func(int) bool
+	settled := s.settledStyleFor(s.element.Value(), c, layout)
+	if settled.computed != nil && settled == s.settled {
+		apply = func(i int) bool { return !c.layoutIndependent[i] }
+	}
+	problems = append(problems, s.processRuleList(layout, computed, processors, apply)...)
+	s.settled = settled
 	s.appliedRules = computed
 	s.pendingLayout = false
 	s.pendingPaint = false
@@ -369,8 +404,11 @@ func (s *ElementLayoutStylizer) HasPendingStyle() bool {
 }
 
 func (s *ElementLayoutStylizer) ProcessPendingStyle(layout *ui.Layout) []error {
-	computed := s.computedRules()
-	processors := s.computedProcessors
+	c := s.computedStyle()
+	if c == nil {
+		return []error{errors.New("missing element when processing rules")}
+	}
+	computed, processors := c.rules, c.processors
 	s.queueComputedDiff(computed)
 	if !s.HasPendingStyle() {
 		return nil
@@ -381,22 +419,16 @@ func (s *ElementLayoutStylizer) ProcessPendingStyle(layout *ui.Layout) []error {
 		if !layout.Ui().IsType(ui.ElementTypeLabel) {
 			layout.Ui().ToPanel().ClearLayoutStyles()
 		}
-		problems = append(problems, s.processRuleList(layout, computed, processors)...)
+		problems = append(problems, s.processRuleList(layout, computed, processors, nil)...)
+		s.settled = s.settledStyleFor(s.element.Value(), c, layout)
 	} else {
-		changed, removed := changedPaintRules(s.appliedRules, computed)
-		elm := s.element.Value()
-		if elm != nil {
-			for _, property := range removed {
-				if p, ok := LinkedPropertyMap[property]; ok {
-					if resetter, ok := p.(CSSPropertyResetter); ok {
-						if err := resetter.Reset(layout.Ui().ToPanel(), elm, elm.UI.Host()); err != nil {
-							problems = append(problems, err)
-						}
-					}
-				}
-			}
-		}
-		problems = append(problems, s.processRuleList(layout, changed, ruleProcessors(changed))...)
+		s.settled = settledStyle{}
+		previous := s.appliedRules
+		removed, errs := s.resetRemovedPaintRules(layout, previous, computed)
+		problems = append(problems, errs...)
+		problems = append(problems, s.processRuleList(layout, computed, processors, func(i int) bool {
+			return paintRuleChanged(previous, computed, i, removed)
+		})...)
 	}
 	s.appliedRules = computed
 	s.pendingLayout = false
@@ -427,32 +459,47 @@ func (s *ElementLayoutStylizer) resetRemovedRules(layout *ui.Layout, computed []
 }
 
 func (s *ElementLayoutStylizer) computedRules() []style.Rule {
+	if c := s.computedStyle(); c != nil {
+		return c.rules
+	}
+	return nil
+}
+
+// computedStyle returns the element's computed style in its current state,
+// or nil without an element. It is shared with every element of the document
+// that has identical rules in the same state.
+func (s *ElementLayoutStylizer) computedStyle() *computedStyle {
 	elm := s.element.Value()
 	if elm == nil {
 		return nil
 	}
 	s.syncValidationState()
-	if s.cacheValid && s.cachedState == s.currentState {
-		return s.computedCache
+	if s.shared == nil {
+		// The element's rules were never interned: it has none yet, or
+		// styleRules was set directly.
+		s.useRuleSet(internRuleSet(elm.doc.Value(), s.styleRules))
 	}
-	// Filter in cascade order before folding shorthands. Several simultaneous
-	// state masks can match the same property with different specificity.
-	var matching []style.Rule
-	for _, r := range s.styleRules {
-		if r.Invocation.Matches(s.currentState) {
-			r.Invocation = style.RuleInvokeImmediate
-			matching = append(matching, r)
-		}
+	if c := s.computed; c == nil || c.state != s.currentState&s.shared.states {
+		s.computed = s.shared.computedStyle(s.currentState)
 	}
-	all := style.ComputeLonghands(matching)
-	slices.SortStableFunc(all, func(x, y style.Rule) int { return styleApplicationOrder(x) - styleApplicationOrder(y) })
-	for i := range all {
-		all[i].Invocation = style.RuleInvokeImmediate
-		all[i].SelfDestruct = false
+	return s.computed
+}
+
+// lastComputedRules returns the computed rules the element last resolved,
+// without resolving them for its current state.
+func (s *ElementLayoutStylizer) lastComputedRules() []style.Rule {
+	if s.computed == nil {
+		return nil
 	}
-	s.cachedState, s.cacheValid, s.computedCache = s.currentState, true, all
-	s.computedProcessors = ruleProcessors(all)
-	return all
+	return s.computed.rules
+}
+
+// useRuleSet makes rs the element's rules. A nil rs clears them.
+func (s *ElementLayoutStylizer) useRuleSet(rs *ruleSet) {
+	s.shared, s.computed, s.styleRules = rs, nil, nil
+	if rs != nil {
+		s.styleRules = rs.rules
+	}
 }
 
 // ruleProcessors returns the processor of each rule for processRuleList, nil
@@ -481,9 +528,10 @@ func styleApplicationOrder(r style.Rule) int {
 	return r.Sort
 }
 
-// processRuleList applies the rules in all to the element. processors holds
-// the processor of each rule (see ruleProcessors).
-func (s *ElementLayoutStylizer) processRuleList(layout *ui.Layout, all []style.Rule, processors []CSSProperty) []error {
+// processRuleList applies the rules in all to the element, or only those
+// apply reports true for when apply isn't nil. processors holds the processor
+// of each rule (see ruleProcessors).
+func (s *ElementLayoutStylizer) processRuleList(layout *ui.Layout, all []style.Rule, processors []CSSProperty, apply func(i int) bool) []error {
 	problems := make([]error, 0)
 	elm := s.element.Value()
 	if elm == nil {
@@ -509,7 +557,7 @@ func (s *ElementLayoutStylizer) processRuleList(layout *ui.Layout, all []style.R
 	}
 	doc := elm.doc.Value()
 	for i, p := range processors {
-		if p == nil {
+		if p == nil || apply != nil && !apply(i) {
 			continue
 		}
 		if isLabel && isPanelOnlyProperty(all[i].Property) {
@@ -650,39 +698,43 @@ func lastRuleFor(rules []style.Rule, property string) int {
 	return -1
 }
 
-func changedPaintRules(previous, next []style.Rule) (changed []style.Rule, removed []string) {
-	for i := range next {
-		property := next[i].Property
-		if lastRuleFor(next, property) != i || propertyChangeImpact(property) != StyleImpactPaint {
-			continue
-		}
-		if j := lastRuleFor(previous, property); j < 0 || !ruleComputedEqual(previous[j], next[i]) {
-			changed = append(changed, next[i].Clone())
-		}
-	}
+// resetRemovedPaintRules resets the paint properties that previous set and
+// next no longer does. It reports whether there were any.
+func (s *ElementLayoutStylizer) resetRemovedPaintRules(layout *ui.Layout, previous, next []style.Rule) (removed bool, problems []error) {
+	elm := s.element.Value()
 	for i := range previous {
 		property := previous[i].Property
 		if lastRuleFor(previous, property) != i || lastRuleFor(next, property) >= 0 {
 			continue
 		}
-		if p, ok := LinkedPropertyMap[property]; ok && p.StyleImpact() == StyleImpactPaint {
-			removed = append(removed, property)
+		p, ok := LinkedPropertyMap[property]
+		if !ok || p.StyleImpact() != StyleImpactPaint {
+			continue
 		}
-	}
-	if len(removed) > 0 {
-		changed = changed[:0]
-		for i := range next {
-			property := next[i].Property
-			if lastRuleFor(next, property) != i {
-				continue
-			}
-			if p, ok := LinkedPropertyMap[property]; ok && p.StyleImpact() == StyleImpactPaint {
-				changed = append(changed, next[i].Clone())
+		removed = true
+		if resetter, ok := p.(CSSPropertyResetter); ok && elm != nil {
+			if err := resetter.Reset(layout.Ui().ToPanel(), elm, elm.UI.Host()); err != nil {
+				problems = append(problems, err)
 			}
 		}
 	}
-	slices.SortStableFunc(changed, func(x, y style.Rule) int { return x.Sort - y.Sort })
-	return
+	return removed, problems
+}
+
+// paintRuleChanged reports whether next[i] is the rule that sets a paint
+// property in next and previous set that property differently, or at all
+// when all is true. next is in processor order, which a paint-only restyle
+// applies its changed rules in.
+func paintRuleChanged(previous, next []style.Rule, i int, all bool) bool {
+	property := next[i].Property
+	if lastRuleFor(next, property) != i || propertyChangeImpact(property) != StyleImpactPaint {
+		return false
+	}
+	if all {
+		return true
+	}
+	j := lastRuleFor(previous, property)
+	return j < 0 || !ruleComputedEqual(previous[j], next[i])
 }
 
 func propertyChangeImpact(property string) StyleImpact {

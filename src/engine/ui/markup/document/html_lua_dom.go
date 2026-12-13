@@ -9,6 +9,7 @@ package document
 import (
 	"errors"
 	"slices"
+	"strings"
 	"weak"
 
 	"kaijuengine.com/engine/ui"
@@ -357,13 +358,18 @@ func (d *Document) elmSetAttribute(L *lua.State) int {
 	if lua.GetTop(L) < 3 || lua.IsString(L, 2) == 0 || lua.IsString(L, 3) == 0 {
 		return lua.LuaL_ArgError(L, 2, lua.StringToBytes("setAttribute expects name and value strings"))
 	}
-	name := lua.ToGoString(L, 2)
-	elm.SetAttribute(name, lua.ToGoString(L, 3))
+	name, value := lua.ToGoString(L, 2), lua.ToGoString(L, 3)
+	scope := d.attributeChangeScope(elm, name, value, true)
+	if name == "class" {
+		elm.setClasses(strings.Split(value, " "))
+	} else {
+		elm.setAttribute(name, value)
+	}
 	if name == "class" || name == "id" {
 		d.reloadElementCaches()
 	}
 	if d.stylizer != nil {
-		d.ApplyStyles()
+		d.restyle(elm, scope)
 	}
 	return 0
 }
@@ -377,12 +383,13 @@ func (d *Document) elmRemoveAttribute(L *lua.State) int {
 		return lua.LuaL_ArgError(L, 2, lua.StringToBytes("removeAttribute expects an attribute name string"))
 	}
 	name := lua.ToGoString(L, 2)
-	elm.RemoveAttribute(name)
+	scope := d.attributeChangeScope(elm, name, "", false)
+	elm.removeAttribute(name)
 	if name == "class" || name == "id" {
 		d.reloadElementCaches()
 	}
 	if d.stylizer != nil {
-		d.ApplyStyles()
+		d.restyle(elm, scope)
 	}
 	return 0
 }

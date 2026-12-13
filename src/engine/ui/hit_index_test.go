@@ -227,11 +227,11 @@ func TestHitIndexRepacksOnceManyElementsMoved(t *testing.T) {
 	s := newUIPerfScene(t, 100, false)
 	s.pointAt(s.leaf.Base(), 0, 0)
 	s.frame()
-	// shift moves a cell in each of rows [from, to), which lays out those
-	// rows, then moves the cursor so the index is used.
+	// shift moves each of rows [from, to), which moves their cells too, then
+	// moves the cursor so the index is used.
 	shift := func(from, to int) {
 		for i := from; i < to; i++ {
-			s.cell(i, 1).layout.SetOffset(5, 0)
+			FirstOnEntity(s.content.entity.Children[i]).layout.SetOffset(5, 0)
 		}
 		s.pointAt(s.leaf.Base(), float32(from%7+1), 0)
 		s.frame()

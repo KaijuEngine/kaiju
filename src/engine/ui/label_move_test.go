@@ -182,6 +182,31 @@ func TestSnappedLabelsRebuildGlyphsOnlyForSubPixelMoves(t *testing.T) {
 	}
 }
 
+// TestOffsetMovedLabelsRebuildGlyphsOnlyForSubPixelMoves guards labels in a
+// panel moved by its offset, which moves without layout: their glyph
+// scissors follow the move, and snapped text rebuilds its glyphs only when
+// the move is by a fraction of a pixel.
+func TestOffsetMovedLabelsRebuildGlyphsOnlyForSubPixelMoves(t *testing.T) {
+	s := newLabelMoveScene(t, true)
+	s.content.layout.SetOffset(0, 3)
+	s.frame()
+	for i, l := range s.labels {
+		if s.rebuilt(i) {
+			t.Errorf("label %d rebuilt its glyphs after a whole-pixel move", i)
+		}
+		if got, want := s.glyphs[i].Scissor, FirstOnEntity(l.entity.Parent).selfScissor(); got != want {
+			t.Errorf("label %d glyph scissor is %v after a move, want its parent's %v", i, got, want)
+		}
+	}
+	s.content.layout.SetOffset(0, 3.5)
+	s.frame()
+	for i := range s.labels {
+		if !s.rebuilt(i) {
+			t.Errorf("label %d kept its glyphs after a half-pixel move", i)
+		}
+	}
+}
+
 func TestWholePixelMove(t *testing.T) {
 	from := matrix.Vec2{100.25, 40.5}
 	for _, tc := range []struct {
