@@ -191,7 +191,7 @@ func (p *Project) buildKaijuAndroidLibrary(env, tags []string) error {
 	}
 	args = append(args, "-o", filepath.Join(outPath, "/libkaiju_android.so"), ".")
 	cmd := exec.Command("go", args...)
-	cmd.Env = env
+	cmd.Env = p.buildEnvironment(env)
 	cmd.Dir = p.fileSystem.FullPath(project_file_system.ProjectCodeFolder)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

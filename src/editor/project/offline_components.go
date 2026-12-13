@@ -21,7 +21,19 @@ func DiscoverComponentBindings(ctx context.Context, fs *pfs.FileSystem) ([]codeg
 	if err != nil {
 		return nil, err
 	}
-	data, err := fs.ReadFile(pfs.ProjectWorkFile)
+	var data []byte
+	if fs.Exists(pfs.EngineConfigFile) {
+		engine, err := fs.EngineRoot()
+		if err != nil {
+			return nil, err
+		}
+		data, err = fs.Workspace(engine)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		data, err = fs.ReadFile(pfs.ProjectWorkFile)
+	}
 	if err != nil {
 		return nil, err
 	}

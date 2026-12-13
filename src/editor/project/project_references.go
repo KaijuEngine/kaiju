@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
 
 	"kaijuengine.com/editor/project/project_database/content_database"
@@ -145,9 +146,8 @@ func (p *Project) findContentReferences(id string, onFound func(ContentReference
 
 func (p *Project) findReferencesCode(id string, onFound func(ref ContentReference)) error {
 	defer tracing.NewRegion("Project.findReferencesCode").End()
-	root := p.fileSystem.FS()
-	for _, dir := range []string{project_file_system.KaijuSrcFolder, project_file_system.ProjectCodeFolder} {
-		err := fs.WalkDir(root, dir, func(path string, entry fs.DirEntry, err error) error {
+	scan := func(root fs.FS, dir, prefix string) error {
+		return fs.WalkDir(root, dir, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				if path == dir && errors.Is(err, fs.ErrNotExist) {
 					return nil
@@ -157,20 +157,33 @@ func (p *Project) findReferencesCode(id string, onFound func(ref ContentReferenc
 			if !entry.Type().IsRegular() {
 				return nil
 			}
-			data, err := p.fileSystem.ReadFile(path)
+			data, err := fs.ReadFile(root, path)
 			if err != nil {
 				return err
 			}
 			if bytes.Contains(data, []byte(id)) {
+				path = filepath.ToSlash(filepath.Join(prefix, path))
 				onFound(ContentReference{Id: path, Name: filepath.Base(path), Source: path})
 			}
 			return nil
 		})
-		if err != nil {
-			return err
-		}
 	}
-	return nil
+	if err := scan(p.fileSystem.FS(), project_file_system.ProjectCodeFolder, ""); err != nil {
+		return err
+	}
+	if !p.fileSystem.Exists(project_file_system.EngineConfigFile) {
+		return scan(p.fileSystem.FS(), project_file_system.KaijuSrcFolder, "")
+	}
+	root, err := p.fileSystem.EngineRoot()
+	if err != nil {
+		return err
+	}
+	engine, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer engine.Close()
+	return scan(engine.FS(), ".", project_file_system.KaijuSrcFolder)
 }
 
 func (p *Project) findReferencesSettings(id string, onFound func(ref ContentReference)) error {

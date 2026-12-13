@@ -110,7 +110,7 @@ func (c *CreateEntityDataOverlay) confirm(e *document.Element) {
 		FolderName: filepath.Base(folder),
 		StructName: name,
 	}
-	data, err := c.fs.ReadFile(filepath.Join(project_file_system.ProjectFileTemplates,
+	data, err := c.fs.ReadEngineFile(filepath.Join(project_file_system.ProjectFileTemplates,
 		"entity_data_file_template.go.txt"))
 	if err != nil {
 		c.writeError("failed to read "+project_file_system.ProjectFileTemplates+"/entity_data_file_template.go.txt", err)

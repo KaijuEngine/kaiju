@@ -31,14 +31,6 @@ var skipFiles = []string{
 	"build/generator.go",
 }
 
-const srcWorkFileData = `go %s
-
-use (
-	./src
-	./kaiju
-)
-`
-
 const srcGitignoreFileData = `# Binaries for programs and plugins
 *.exe
 *.exe~
@@ -71,9 +63,10 @@ trace.out
 # Kaiju editor cache
 /.kaiju/
 
-# Kaiju engine code
-#   Feel free to comment this out if you modify the engine code in your project
-kaiju/
+# Machine-local workspace and generated game configuration
+/go.work
+/go.work.sum
+/src/kaiju_config.gen.go
 `
 
 const srcModFileData = `module game
@@ -132,11 +125,9 @@ func (Game) ContentDatabase() (assets.Database, error) {
 		pDir := filepath.Dir(p)
 		dat := filepath.Join(pDir, "game.dat")
 		if _, err := os.Stat(dat); err != nil {
-			if _, err := os.Stat(filepath.Join(pDir, "../kaiju")); err == nil {
-				if _, err := os.Stat(filepath.Join(pDir, "../src/go.mod")); err == nil {
-					if _, err := os.Stat(filepath.Join(pDir, "../build/game.dat")); err == nil {
-						dat = filepath.Join(pDir, "../build/game.dat")
-					}
+			if _, err := os.Stat(filepath.Join(pDir, "../src/go.mod")); err == nil {
+				if _, err := os.Stat(filepath.Join(pDir, "../build/game.dat")); err == nil {
+					dat = filepath.Join(pDir, "../build/game.dat")
 				}
 			}
 		}
@@ -219,12 +210,9 @@ const srcLaunchJsonFileData = `{
 }
 `
 
-func (pfs *FileSystem) createCodeProject() error {
-	defer tracing.NewRegion("FileSystem.ReadcreateCodeProjectModName").End()
+func (pfs *FileSystem) createCodeProject(engineRoot string) error {
+	defer tracing.NewRegion("FileSystem.createCodeProject").End()
 	slog.Info("creating project code structure")
-	if err := pfs.Mkdir(KaijuSrcFolder, os.ModePerm); err != nil && !errors.Is(err, os.ErrExist) {
-		return err
-	}
 	if err := pfs.Mkdir(ProjectCodeFolder, os.ModePerm); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
@@ -241,10 +229,6 @@ func (pfs *FileSystem) createCodeProject() error {
 	}
 	slog.Info("creating workspace management files")
 	goVersion := strings.Split(strings.TrimPrefix(runtime.Version(), "go"), " ")[0]
-	workFile := []byte(fmt.Sprintf(srcWorkFileData, goVersion))
-	if err := pfs.WriteFile(ProjectWorkFile, workFile, os.ModePerm); err != nil {
-		return err
-	}
 	gitignoreFile := []byte(srcGitignoreFileData)
 	if err := pfs.WriteFile(ProjectGitignoreFile, gitignoreFile, os.ModePerm); err != nil {
 		return err
@@ -267,9 +251,14 @@ func (pfs *FileSystem) createCodeProject() error {
 	if err := pfs.WriteFile(ProjectCodeGame, []byte(srcGameFileData), os.ModePerm); err != nil {
 		return err
 	}
+	runtimeSource, err := os.OpenRoot(engineRoot)
+	if err != nil {
+		return err
+	}
+	defer runtimeSource.Close()
 	mains := []string{"main.go", "main.std.go", "main.android.go", "main.darwin.go"}
 	for i := range mains {
-		main, err := EngineFS.ReadFile(mains[i])
+		main, err := runtimeSource.ReadFile(mains[i])
 		if err != nil {
 			return err
 		}
@@ -277,8 +266,7 @@ func (pfs *FileSystem) createCodeProject() error {
 			return err
 		}
 	}
-	slog.Info("copying over all of the Kiaju engine source code")
-	return EngineFS.CopyFolder(pfs, ".", "kaiju", []string{".exe"})
+	return nil
 }
 
 func (pfs *FileSystem) ReadModName() string {

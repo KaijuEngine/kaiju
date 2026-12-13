@@ -208,7 +208,7 @@ func (ed *Editor) CreatePluginProject(path string) {
 func (ed *Editor) CreateHtmlUiFile(name string) {
 	tplPath := filepath.Join(project_file_system.ProjectFileTemplates,
 		"html_file_template.html.txt")
-	data, err := ed.project.FileSystem().ReadFile(tplPath)
+	data, err := ed.project.FileSystem().ReadEngineFile(tplPath)
 	if err != nil {
 		slog.Error("failed to read the html template file", "file", tplPath, "error", err)
 		return

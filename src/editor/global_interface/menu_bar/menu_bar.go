@@ -123,6 +123,7 @@ func (b *MenuBar) renderDocument() error {
 			"clickOpenStage":           b.clickOpenStage,
 			"clickSaveStage":           b.clickSaveStage,
 			"clickOpenCodeEditor":      b.clickOpenCodeEditor,
+			"clickProjectEngine":       b.clickProjectEngine,
 			"clickBuild":               b.clickBuild,
 			"clickBuildAndRun":         b.clickBuildAndRun,
 			"clickBuildRelease":        b.clickBuildRelease,
@@ -230,6 +231,14 @@ func (b *MenuBar) showPopup(target, pop *document.Element) {
 	}
 	b.setPopupUiPos(target, pop)
 	b.doc.ApplySubtreeStyles(pop)
+	if pop.Attribute("id") == "filePopup" {
+		entry, _ := b.doc.GetElementById("projectEngine")
+		label := "Project engine..."
+		if cfg, err := b.handler.Project().EngineConfig(); err == nil {
+			label = "Project engine (" + cfg.Mode + ")..."
+		}
+		entry.InnerLabel().SetText(label)
+	}
 	if pop.Attribute("id") == "viewPopup" {
 		grid, _ := b.doc.GetElementById("toggleGrid")
 		label := "Show Grid"

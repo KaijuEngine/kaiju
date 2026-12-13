@@ -105,7 +105,14 @@ func (p *Project) CacheDatabase() *content_database.Cache {
 // function can fail if the project path already exists and is not empty, or if
 // the supplied path is to that of a file and not a folder.
 func (p *Project) Initialize(path, templatePath string, editorVersion float64) error {
+	return p.InitializeWithEngine(path, templatePath, editorVersion, EngineConfig{Mode: "managed"})
+}
+
+func (p *Project) InitializeWithEngine(path, templatePath string, editorVersion float64, config EngineConfig) error {
 	defer tracing.NewRegion("Project.Initialize").End()
+	if config.Mode == "" {
+		config.Mode = "managed"
+	}
 	var err error
 	if err = ensurePathIsNewOrEmpty(path); err != nil {
 		return err
@@ -114,14 +121,32 @@ func (p *Project) Initialize(path, templatePath string, editorVersion float64) e
 		return err
 	}
 	if templatePath != "" {
-		if s, err := os.Stat(templatePath); err != nil && s.IsDir() {
+		if s, err := os.Stat(templatePath); err != nil || s.IsDir() {
 			return fmt.Errorf("the path '%s' is not a valid template", templatePath)
 		}
+	}
+	// Validate the requested SDK before writing any game files so a failed
+	// checkout or pin can be corrected and retried in the same directory.
+	config, engineRoot, err := p.fileSystem.ResolveEngine(config, true)
+	if err != nil {
+		return err
+	}
+	if templatePath != "" {
 		if err = filesystem.Unzip(templatePath, path); err != nil {
 			return err
 		}
-		p.TryUpgrade()
-	} else if err = p.fileSystem.SetupStructure(); err != nil {
+		if err = p.fileSystem.MkdirAll(project_file_system.StockFolder, 0755); err != nil {
+			return err
+		}
+		if !p.fileSystem.Exists(project_file_system.ProjectConfigFile) {
+			if err = p.fileSystem.WriteFile(project_file_system.ProjectConfigFile, []byte("{}"), 0600); err != nil {
+				return err
+			}
+		}
+		if err = p.fileSystem.RefreshStock(); err != nil {
+			return err
+		}
+	} else if err = p.fileSystem.SetupStructure(engineRoot); err != nil {
 		return err
 	}
 	if err = p.cacheDatabase.Build(&p.fileSystem); err != nil {
@@ -133,6 +158,12 @@ func (p *Project) Initialize(path, templatePath string, editorVersion float64) e
 		return ConfigLoadError{Err: err}
 	}
 	p.Settings.EditorVersion = editorVersion
+	if err = p.useEngine(config, engineRoot); err != nil {
+		return err
+	}
+	if err = p.Settings.Save(&p.fileSystem); err != nil {
+		return err
+	}
 	p.commonInit()
 	return nil
 }
@@ -172,6 +203,17 @@ func (p *Project) Open(path string) error {
 	p.Settings = Settings{}
 	if err = p.Settings.load(&p.fileSystem); err != nil {
 		return ConfigLoadError{Err: err}
+	}
+	if p.fileSystem.Exists(project_file_system.EngineConfigFile) {
+		cfg, err := p.EngineConfig()
+		if err != nil {
+			return err
+		}
+		if cfg.Mode != "embedded" || p.fileSystem.Exists(project_file_system.KaijuSrcFolder) {
+			if err := p.configureEngine(cfg, false); err != nil {
+				return err
+			}
+		}
 	}
 	p.commonInit()
 	return nil
@@ -295,10 +337,22 @@ func (p *Project) BuildDesktop(reader content_archive.FileReader, start func(str
 // Discover again for the exact target before both packaging and compilation.
 // A cached inspector snapshot may be stale or include debug-only components.
 func (p *Project) prepareBindings(tags, env []string) ([]codegen.GeneratedType, error) {
-	if !p.fileSystem.Exists(project_file_system.ProjectCodeGameTitle) {
-		if err := p.writeProjectTitle(); err != nil {
+	if p.fileSystem.Exists(project_file_system.EngineConfigFile) {
+		cfg, err := p.EngineConfig()
+		if err != nil {
 			return nil, err
 		}
+		// Open and SetEngine have already verified the SDK. Reuse that
+		// root so Play does not hash the entire runtime on each build.
+		root, err := p.fileSystem.EngineRoot()
+		if err != nil {
+			return nil, err
+		}
+		if err := p.useEngine(cfg, root); err != nil {
+			return nil, err
+		}
+	} else if err := p.writeProjectTitle(); err != nil {
+		return nil, err
 	}
 	data, err := p.discoverEntityData(tags, env)
 	if err != nil {
@@ -350,6 +404,7 @@ func (p *Project) compile(tags ...string) (string, error) {
 	}
 	args = append(args, "./src")
 	cmd := gobuild.Command(args...)
+	cmd.Env = p.buildEnvironment(cmd.Env)
 	cmd.Dir = p.fileSystem.Name()
 	var stderr, stdout bytes.Buffer
 	cmd.Stderr, cmd.Stdout = &stderr, &stdout
@@ -582,7 +637,7 @@ func (p *Project) ReadSourceCode() {
 var componentPackages = []string{"kaijuengine.com/engine_entity_data/...", "./src/..."}
 
 func (p *Project) discoverEntityData(tags, env []string) ([]codegen.GeneratedType, error) {
-	return codegen.Discover(p.fileSystem.Name(), componentPackages, tags, env)
+	return codegen.Discover(p.fileSystem.Name(), componentPackages, tags, p.buildEnvironment(env))
 }
 
 func (p *Project) ensureBuiltInEntityDataBindings() {
@@ -612,11 +667,19 @@ func (p *Project) ensureBuiltInEntityDataBindings() {
 }
 
 func (p *Project) TryUpgrade() error {
-
-	if err := p.fileSystem.TryUpgrade(); err != nil {
+	p.buildMu.Lock()
+	defer p.buildMu.Unlock()
+	config, err := p.EngineConfig()
+	if err != nil {
 		return err
 	}
-	return p.writeProjectTitle()
+	if config.Mode == "managed" {
+		config.Version = ""
+	}
+	if err := p.configureEngine(config, true); err != nil {
+		return err
+	}
+	return p.fileSystem.RefreshStock()
 }
 
 func (p *Project) ExportAsTemplate(path, name string) error {
@@ -629,7 +692,8 @@ func (p *Project) ExportAsTemplate(path, name string) error {
 		return fmt.Errorf("export template path '%s' already exists: %v", fullPath, err)
 	}
 	err := filesystem.Zip(p.fileSystem.FullPath(""), fullPath,
-		[]string{"database/project.json"},
+		[]string{project_file_system.ProjectConfigFile, project_file_system.EngineConfigFile,
+			project_file_system.ProjectWorkFile, project_file_system.ProjectWorkFile + ".sum", gameConfigFile},
 		[]string{"build", "kaiju", ".kaiju"},
 		[]string{".exe"})
 	if err != nil {
