@@ -40,8 +40,8 @@ func integrationAutomationEditor(host *engine.Host) {
 	}
 	for name, data := range map[string]string{
 		"database/project.json": `{"Name":"Fixture"}`,
-		"go.work":               fmt.Sprintf("go 1.26.0\nuse ./src\nuse %q\n", filepath.ToSlash(sdk)),
-		"src/go.mod":            "module game\ngo 1.26.0\n",
+		"go.work":               fmt.Sprintf("go 1.27.0\nuse ./src\nuse %q\n", filepath.ToSlash(sdk)),
+		"src/go.mod":            "module game\ngo 1.27.0\n",
 		"src/components.go": `package main
 import "kaijuengine.com/engine"
 type Spinner struct{ Speed int }

@@ -13,6 +13,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"uuid"
 	"weak"
 
 	"kaijuengine.com/editor/codegen"
@@ -35,8 +36,6 @@ import (
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"kaijuengine.com/rendering/textures"
-
-	"github.com/KaijuEngine/uuid"
 )
 
 // StageManager represents the current stage in the editor. It contains all of
@@ -133,7 +132,7 @@ func (m *StageManager) Entities() []*StageEntity {
 
 func (m *StageManager) SetStageId(name string, cache *content_database.Cache) error {
 	defer tracing.NewRegion("StageManager.SetStageId").End()
-	newId := uuid.NewString()
+	newId := uuid.NewV4().String()
 	if _, err := cache.Read(newId); err == nil {
 		return StageAlreadyExistsError{newId}
 	}
@@ -172,7 +171,7 @@ func (m *StageManager) SetEntityLocked(e *StageEntity, locked bool) {
 // will internally just call [StageManager.AddEntityWithId].
 func (m *StageManager) AddEntity(name string, point matrix.Vec3) *StageEntity {
 	defer tracing.NewRegion("StageManager.AddEntity").End()
-	e := m.AddEntityWithId(uuid.NewString(), name, point)
+	e := m.AddEntityWithId(uuid.NewV4().String(), name, point)
 	return e
 }
 

@@ -7,8 +7,7 @@ import (
 	"path"
 	"slices"
 	"strings"
-
-	"github.com/KaijuEngine/uuid"
+	"uuid"
 
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/stages"
@@ -30,7 +29,7 @@ var primitives = map[string]rendering.PrimitiveMesh{
 }
 
 func newEntity(kind string) (entity, error) {
-	e := entity{Id: uuid.NewString(), Scale: matrix.Vec3One()}
+	e := entity{Id: uuid.NewV4().String(), Scale: matrix.Vec3One()}
 	if kind == "" {
 		kind = "entity"
 	}

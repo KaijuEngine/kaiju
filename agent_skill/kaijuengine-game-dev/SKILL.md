@@ -16,7 +16,7 @@ description: >-
 
 # Kaiju Engine — Game Development
 
-Kaiju Engine is a 2D/3D game engine in Go (`kaijuengine.com`, Go 1.25.0+) backed
+Kaiju Engine is a 2D/3D game engine in Go (`kaijuengine.com`, Go 1.27.0+) backed
 by Vulkan, with a custom math library, a hierarchical entity system, and a
 web-inspired UI. Cross-platform: Windows, Linux, macOS, Android.
 

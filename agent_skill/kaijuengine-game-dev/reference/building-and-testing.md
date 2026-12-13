@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Go 1.26.0+
+- Go 1.27.0+
 - Desktop builds use pure Go with `CGO_ENABLED=0`
 - Vulkan SDK
 

@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/KaijuEngine/uuid"
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -125,10 +124,8 @@ func (s *Settings) NormalizeMCP() {
 
 func GenerateMCPKey() string {
 	key := make([]byte, 32)
-	if _, err := rand.Read(key); err == nil {
-		return base64.RawURLEncoding.EncodeToString(key)
-	}
-	return uuid.NewString() + uuid.NewString()
+	rand.Read(key)
+	return base64.RawURLEncoding.EncodeToString(key)
 }
 
 func (s *Settings) AddRecentProject(path string) {

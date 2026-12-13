@@ -1,9 +1,8 @@
 module kaijuengine.com
 
-go 1.26.0
+go 1.27.0
 
 require (
-	github.com/KaijuEngine/uuid v1.0.0
 	golang.org/x/image v0.30.0
 	golang.org/x/mod v0.39.0
 	golang.org/x/net v0.58.0

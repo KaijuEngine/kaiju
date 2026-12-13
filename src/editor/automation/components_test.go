@@ -106,8 +106,8 @@ func TestHeadlessGameSchema(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("go.work", fmt.Sprintf("go 1.26.0\nuse ./src\nuse %q\n", filepath.ToSlash(engine)))
-	write("src/go.mod", "module game\ngo 1.26.0\n")
+	write("go.work", fmt.Sprintf("go 1.27.0\nuse ./src\nuse %q\n", filepath.ToSlash(engine)))
+	write("src/go.mod", "module game\ngo 1.27.0\n")
 	const file = "src/motion/spinner.go"
 	const src = `package motion
 import "kaijuengine.com/engine"

@@ -9,20 +9,19 @@ package debug
 import (
 	"log/slog"
 	"time"
+	"uuid"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
-
-	"github.com/KaijuEngine/uuid"
 )
 
 func DrawRay(host *engine.Host, from, to matrix.Vec3, duration time.Duration) {
 	// TODO:  Return the handle to delete this thing
 	grid := rendering.NewMeshGrid(host.MeshCache(),
-		"raycast_"+uuid.NewString(),
+		"raycast_"+uuid.NewV4().String(),
 		[]matrix.Vec3{from, to}, matrix.ColorWhite())
 	material, err := host.MaterialCache().Material(assets.MaterialDefinitionGrid)
 	if err != nil {

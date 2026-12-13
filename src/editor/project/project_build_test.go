@@ -51,8 +51,8 @@ func TestDebugGameRegistry(t *testing.T) {
 		}
 	}
 	for name, data := range map[string]string{
-		"go.work":    fmt.Sprintf("go 1.26.0\nuse ./src\nuse %q\n", filepath.ToSlash(engineDir)),
-		"src/go.mod": "module example.org/test-game\ngo 1.26.0\n",
+		"go.work":    fmt.Sprintf("go 1.27.0\nuse ./src\nuse %q\n", filepath.ToSlash(engineDir)),
+		"src/go.mod": "module example.org/test-game\ngo 1.27.0\n",
 		"src/game.go": `package main
 import (
     "kaijuengine.com/bootstrap"

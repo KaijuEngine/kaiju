@@ -8,8 +8,7 @@ package stages
 
 import (
 	"reflect"
-
-	"github.com/KaijuEngine/uuid"
+	"uuid"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/component_schema"
@@ -26,7 +25,7 @@ func RegenerateEntityIds(desc *EntityDescription) map[engine.EntityId]engine.Ent
 	regenerate = func(d *EntityDescription) {
 		if d.Id != "" {
 			oldId := engine.EntityId(d.Id)
-			newId := engine.EntityId(uuid.NewString())
+			newId := engine.EntityId(uuid.NewV4().String())
 			idMap[oldId] = newId
 			d.Id = string(newId)
 		}

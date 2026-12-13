@@ -14,27 +14,22 @@ on:
 
 env:
   CGO_ENABLED: "0"
+  GO_VERSION: '1.27.x'
 
 jobs:
 
   box3d:
-    name: Box3D (${{ matrix.os }}, Go ${{ matrix.go }})
+    name: Box3D (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-22.04
-            go: '1.26.x'
-          - os: macos-15
-            go: '1.26.x'
-          - os: macos-15
-            go: '1.27.x'
+        os: [ubuntu-22.04, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: ${{ matrix.go }}
+          go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: src/go.sum
       - name: Test Box3D against the reference simulation hashes
         working-directory: src
@@ -69,7 +64,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26.x'
+          go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: src/go.sum
 
       - name: Restore Vulkan SDK from Cache
@@ -234,7 +229,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26.x'
+          go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: src/go.sum
 
       - name: Test MP3 decoder
@@ -339,7 +334,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26.x'
+          go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: src/go.sum
 
       - name: Install system dependencies
@@ -478,7 +473,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26.x'
+          go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: src/go.sum
 
       - name: Install system dependencies
