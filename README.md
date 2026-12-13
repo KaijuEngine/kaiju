@@ -69,6 +69,8 @@ git clone https://github.com/KaijuEngine/kaiju.git
 You can fetch the content tools later with `git submodule update --init --recursive`.
 
 ## Documentation
+To edit a stage from Lua, run scripts without opening a window, or connect an AI client, see [Automation](docs/engine/automation.md) and [MCP and gameplay testing](docs/engine/automation_mcp.md).
+
 To run the documentation locally, you need to install `mkdocs` and `mkdocs-material`.
 
 1. Install dependencies:

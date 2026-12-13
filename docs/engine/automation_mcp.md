@@ -1,0 +1,161 @@
+# Connect an MCP client and test gameplay
+
+Kaiju exposes four Model Context Protocol (MCP) tools through the same executable that runs the editor. Choose the session first. A headless session owns a stage in memory, the editor exposes live unsaved changes, and an instrumented game exposes the running simulation.
+
+The examples use PowerShell and an editor build named `kaijuengine.com.exe`. For a `rawsrc` build, run commands from the repository root so the executable can find `src`. See [Building from source](build_from_source.md).
+
+## Run a gameplay test
+
+This example creates a disposable project, saves a stage with a cube named Player and checks that recording and replay advance the simulation by exactly 12 ticks. It requires a desktop and a Vulkan device. Close any editor using this project before building it.
+
+```powershell
+$kaiju = (Resolve-Path .\kaijuengine.com.exe).Path
+$project = Join-Path $env:TEMP ("kaiju-demo-" + [guid]::NewGuid())
+& $kaiju "-newproject=$project" -projectname=AutomationDemo
+$scene = @'
+local stage = kaiju.stage.current()
+stage:create('cube', {name='Player'})
+stage:save('Demo')
+return stage:summary()
+'@
+& $kaiju eval $scene --project $project --allow-save
+& $kaiju test .\docs\examples\automation\gameplay.lua --launch --project $project --stage Demo
+if ($LASTEXITCODE -ne 0) { throw "Gameplay test failed" }
+```
+
+The [example script](../examples/automation/gameplay.lua) returns a JSON-compatible table containing `steps`, `player`, `position` and `tape`. The cube has no movement controller. The test checks input timing and playback. Add position assertions when your player responds to input.
+
+`--launch` explicitly authorizes a debug build and game process for this command. Kaiju compiles the project with `debug,ai_driver`, starts the game with a fresh token and an OS-assigned loopback port, then waits for a main-thread state query to succeed. On completion it requests a graceful quit and stops its child if necessary. Only launch projects whose code you trust. Older projects may need an engine source upgrade first.
+
+The project must have an entry point stage even when `--stage` selects another stage by name or ID. The launcher expects the generated `game` executable in the project's `build` folder. `test` runs the supplied Lua file once. An assertion failure returns a nonzero CLI exit status. Without `--launch` or `--attach`, `test` runs against a headless authoring session.
+
+## Choose a connection
+
+| Target | Command or address | Lifecycle |
+|---|---|---|
+| Headless stage | `kaijuengine.com.exe mcp --project C:\Games\Demo` | The client starts a stdio process. Use `--allow-save` to grant explicit stage saves. |
+| Open editor | `http://127.0.0.1:1337/mcp` | Enable MCP in editor settings and supply its API key. |
+| Existing session through stdio | `kaijuengine.com.exe mcp --attach --port 1337` | The proxy reads `KAIJU_MCP_TOKEN`. The existing session retains its permissions and lifetime. |
+| New instrumented game | `kaijuengine.com.exe mcp --launch --project C:\Games\Demo` | The game stays open for the client session. |
+| Existing instrumented game | `http://127.0.0.1:7777/mcp` | Launch separately using the instructions below. |
+
+### Local model clients
+
+For clients that use an `mcpServers` configuration, register the executable directly. Replace the two paths with absolute paths on your machine.
+
+```json
+{
+  "mcpServers": {
+    "kaiju": {
+      "command": "C:/Tools/Kaiju/kaijuengine.com.exe",
+      "args": ["mcp", "--project", "C:/Games/Demo"]
+    }
+  }
+}
+```
+
+To connect to the editor instead, change `args` to `["mcp", "--attach", "--port", "1337"]` and give the client process the editor key as `KAIJU_MCP_TOKEN` through its environment or secret store. For direct HTTP, configure the client with the loopback URL and an `Authorization: Bearer <token>` header. Keep credentials out of shared configuration files. Editor settings control save, build and launch permissions. Migrating old Web API settings preserves the key and port and leaves MCP disabled until enabled explicitly.
+
+### Standalone HTTP service and instrumented games
+
+Start a persistent project session for local tools with a fresh secret. Stop it with Ctrl+C.
+
+```powershell
+$bytes = New-Object byte[] 32
+[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+$env:KAIJU_MCP_TOKEN = [Convert]::ToBase64String($bytes)
+& $kaiju mcp --transport http --port 1337 --project $project
+```
+
+To keep a game alive across multiple commands, use the same token in the game's environment and the calling shell. Launch the debug game from its project directory.
+
+```powershell
+& $kaiju build --project $project --ai-driver
+$env:AI_DRIVER_PORT = "7777"
+Start-Process -FilePath (Join-Path $project "build\game.exe") -WorkingDirectory $project
+# Once the game reports that MCP is listening
+& $kaiju inspect game.state --attach --port 7777
+& $kaiju test .\docs\examples\automation\gameplay.lua --attach --port 7777
+& $kaiju render --attach --port 7777 --out frame.png
+& $kaiju eval "kaiju.game.quit()" --attach --port 7777
+```
+
+An instrumented game with no token runs with MCP disabled. Ordinary game builds omit the automation server. The CLI rejects combining `--release` and `--ai-driver`. The former Web API and AI Driver REST routes have been removed. Send tool calls to `/mcp`.
+
+## Discover and operate a session
+
+Start with `inspect` and `{"query":"session"}` to identify the session and its capabilities. Request `help` for the relevant namespace before writing Lua.
+
+| Tool | Example arguments | Result |
+|---|---|---|
+| `help` | `{"query":"game"}` | Matching operation names and usage examples |
+| `inspect` | `{"query":"game.list","filter":"player","limit":10}` | Read-only state with matching registered entities |
+| `execute` | `{"script":"return kaiju.game.find('Player')"}` | Script return value and captured print output |
+| `capture` | `{"target":"game","settle":2}` | PNG image plus framebuffer width, height and presented frame ID |
+
+Each execution gets a fresh Lua VM. Stage and game state persist in the connected session. Return a tape or entity ID to the client if it will be needed in another request. Gameplay actions have immediate effects. Cancellation or a later assertion failure cannot rewind completed ticks.
+
+### Simulation and input
+
+- `game` below means `local game = kaiju.game`. `game.find(key)` accepts an ID or a unique exact name. Use `game.list({query="Player", limit=20})` to disambiguate. Only entities with registered IDs are visible. Rigid bodies also expose velocity and awake state.
+- `game.pause()` stops gameplay, tweening, physics and late updates. UI, host frame and time callbacks, host runtime and rendering continue. Read `game.state().simulation.frame` to count gameplay updates. The outer `frame` counts host frames.
+- `game.step(n)` pauses, runs 1–1800 ticks using the host's fixed physics timestep and stays paused. `game.resume()` returns to variable-time updates. Each scheduled input frame while paused advances one fixed tick.
+- `game.record(fn)` executes and collects successful `game.input` and `game.step` calls, including `press` and `hold`. `game.replay(tape)` reissues them. It does not restore initial state, capture physical device events or control random seeds. Pause first for repeatable tick counts.
+- `game.resize({width=1280,height=720})` takes logical window dimensions. Mouse input defaults to framebuffer pixels with the origin at the upper left. Use `coordinate_space="window"` for logical points. `game.state()` reports both sizes and their scale.
+
+```lua
+local game = kaiju.game
+game.input({
+    coordinate_space = "framebuffer",
+    actions = {
+        {type="mouse_click", button="left", x=100, y=80},
+        {type="type_text", text="demo"},
+        {type="key_press", key="Enter"},
+        {type="wait_frames", frames=5},
+        {type="gamepad_press", device=0, button="bottom"},
+        {type="gamepad_axis", device=0, axis="left_x", value=0.5, hold_frames=12}
+    }
+})
+return game.state()
+```
+
+Use `mouse_move`, `mouse_down`, `mouse_up`, `scroll`, `key_down` and `key_up` for finer control. Pair explicit down events with matching releases. Text entry maps supported characters to keys and reports skipped characters in warnings. Gamepad axes are `left_x`, `left_y`, `right_x`, `right_y`, `left_trigger` and `right_trigger`. A gamepad press or axis action holds for at least one tick and then releases.
+
+## Use the Go API
+
+The following helper connects to a Kaiju endpoint from Go. The returned handler supports all four tools. The caller controls the deadline and can cancel the HTTP request.
+
+```go
+package example
+
+import (
+    "context"
+    "encoding/json"
+    "os"
+    "time"
+
+    "kaijuengine.com/automation/mcp"
+)
+
+func CaptureGame(ctx context.Context) (mcp.Result, error) {
+    ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+    defer cancel()
+    call := mcp.Client("http://127.0.0.1:7777/mcp", os.Getenv("KAIJU_MCP_TOKEN"))
+    return call(ctx, "capture", json.RawMessage(`{"target":"game","settle":2}`))
+}
+```
+
+Read `Result.PNG` for the image bytes and `Result.Data` for decoded metadata. The client targets Kaiju's JSON HTTP responses. For in-process testing, construct `h := aidriver.NewSession(host).Handler()` on the main thread after window creation. Invoke `h` from a worker goroutine so the host can process the scheduled work. Reuse one handler per session to serialize scripts. The `engine/aidriver` package belongs in instrumented builds.
+
+To host a custom session, pass its handler to `mcp.ServeStdio(ctx, in, out, h)` or `session.Listen(ctx, port, token, h)` from `kaijuengine.com/automation/session`. The latter listens on IPv4 loopback and shuts down on context cancellation. Custom handlers own authorization for their underlying operations.
+
+## Protocol and operational limits
+
+Kaiju supports the [2026-07-28 discovery model](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) and the [2025-11-25 initialization handshake](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle). It advertises tools only.
+
+- Modern requests include `params._meta` with `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities`. Call `server/discover` to see supported versions. For HTTP include matching `MCP-Protocol-Version`, `Mcp-Method` and, for `tools/call`, `Mcp-Name` headers as specified by [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
+- Legacy clients send `initialize`, then `notifications/initialized`. Include `MCP-Protocol-Version: 2025-11-25` on subsequent HTTP requests. Both revisions use `tools/list` and `tools/call`.
+- HTTP accepts one JSON-RPC message per POST with `Content-Type: application/json`. It returns JSON or an empty 202 for accepted notifications. Requests with an Origin header or a nonlocal host are rejected. There is no independent SSE stream. Use the stdio proxy for clients that cannot supply the required headers.
+- Stdio uses one JSON-RPC message per line. Read diagnostics from stderr. Cancel work with `notifications/cancelled` and the original `requestId`. On HTTP, cancel the in-flight request. Tool errors set `isError` on the result. Protocol failures return JSON-RPC errors.
+- Requests are limited to 2 MiB. Lua has a 1 MiB source limit, 64 KiB print budget, 64 MiB VM arena and 20 million instruction budget. Session work has a 30-second deadline. Split long gameplay tests across calls to a persistent game when necessary.
+- Input batches allow up to 512 actions and a combined budget of 4096 text bytes and requested frame counts. Settling is limited to 300 frames. Capture requires a presented frame and can time out if presentation stops.

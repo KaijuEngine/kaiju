@@ -12,7 +12,7 @@ import (
 	"kaijuengine.com/platform/hid"
 )
 
-// keyNames maps friendly, case-insensitive key names used by the HTTP API onto
+// keyNames maps friendly, case-insensitive key names used by the input API onto
 // the engine's hid.KeyboardKey enum. It is the single source of truth for the
 // "key" field of key_down / key_up / key_press actions.
 var keyNames = buildKeyNames()

@@ -228,6 +228,13 @@ func (p *Project) CompileGame(buildMode GameBuildMode) {
 // error slog. Look for the fields "error", "log", and "errorlog" for more
 // details.
 func (p *Project) CompileWithTags(tags ...string) {
+	if err := p.CompileChecked(tags...); err != nil {
+		slog.Error("project build failed", "error", err)
+	}
+}
+
+// CompileChecked returns compilation errors to non-interactive callers.
+func (p *Project) CompileChecked(tags ...string) error {
 	defer tracing.NewRegion("Project.CompileWithTags").End()
 
 	for !p.isCompiling.CompareAndSwap(false, true) {
@@ -235,10 +242,13 @@ func (p *Project) CompileWithTags(tags ...string) {
 	}
 	defer p.isCompiling.Store(false)
 
+	if !p.fileSystem.Exists(project_file_system.ProjectCodeGameTitle) {
+		p.writeProjectTitle()
+	}
 	if err := p.fileSystem.WriteDataBindingRegistryInit(p.entityData); err == nil {
 		slog.Info("successfully created data binding init registry")
 	} else {
-		slog.Error("failed to create the data binding init registry", "error", err)
+		return fmt.Errorf("write data binding registry: %w", err)
 	}
 	args := []string{
 		"build",
@@ -260,11 +270,10 @@ func (p *Project) CompileWithTags(tags ...string) {
 	var stderr, stdout bytes.Buffer
 	cmd.Stderr, cmd.Stdout = &stderr, &stdout
 	if err := cmd.Run(); err != nil {
-		slog.Error("project executable failed to compile!", "error", err,
-			"log", stdout.String(), "errlog", stderr.String())
-	} else {
-		slog.Info("project executable successfully compiled")
+		return fmt.Errorf("compile: %w\n%s%s", err, stdout.String(), stderr.String())
 	}
+	slog.Info("project executable successfully compiled")
+	return nil
 }
 
 func (p *Project) packagePath() string {

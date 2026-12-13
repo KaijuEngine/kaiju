@@ -128,6 +128,7 @@ func (w *SettingsWorkspace) Open() {
 		w.reloadedUI()
 	}
 	w.CommonOpen()
+	w.refreshMCPStatus()
 	w.refreshStages()
 	w.showPage(w.element("navProject"))
 }
@@ -235,8 +236,8 @@ func (w *SettingsWorkspace) applyWorkspaceChanges(reloadUI bool) {
 func (w *SettingsWorkspace) valueChanged(e *document.Element) {
 	defer tracing.NewRegion("SettingsWorkspace.valueChanged").End()
 	path := e.Attribute("data-path")
-	if strings.HasPrefix(path, "WebAPI.") {
-		w.webAPIValueChanged(e)
+	if strings.HasPrefix(path, "MCP.") {
+		w.mcpValueChanged(e)
 	} else if e.Attribute("data-page") == "project" {
 		common_workspace.SetObjectValueFromUI(w.projectSettings, e)
 		if path == "Name" && w.page == "project" && w.element("settingsSearch").UI.ToInput().Text() == "" {
@@ -250,19 +251,21 @@ func (w *SettingsWorkspace) valueChanged(e *document.Element) {
 	}
 }
 
-func (w *SettingsWorkspace) webAPIValueChanged(e *document.Element) {
-	defer tracing.NewRegion("SettingsWorkspace.webAPIValueChanged").End()
+func (w *SettingsWorkspace) mcpValueChanged(e *document.Element) {
+	defer tracing.NewRegion("SettingsWorkspace.mcpValueChanged").End()
 	common_workspace.SetObjectValueFromUI(w.editorSettings, e)
-	w.editorSettings.NormalizeWebAPI()
-	w.syncWebAPIInputs()
+	w.editorSettings.NormalizeMCP()
+	w.syncMCPInputs()
 	w.editor.UpdateSettings()
+	w.refreshMCPStatus()
 }
 
-func (w *SettingsWorkspace) rotateWebAPIKey(*document.Element) {
-	defer tracing.NewRegion("SettingsWorkspace.rotateWebAPIKey").End()
-	w.editorSettings.WebAPI.APIKey = editor_settings.GenerateWebAPIKey()
-	w.syncWebAPIInputs()
+func (w *SettingsWorkspace) rotateMCPKey(*document.Element) {
+	defer tracing.NewRegion("SettingsWorkspace.rotateMCPKey").End()
+	w.editorSettings.MCP.APIKey = editor_settings.GenerateMCPKey()
+	w.syncMCPInputs()
 	w.editor.UpdateSettings()
+	w.refreshMCPStatus()
 }
 
 func (w *SettingsWorkspace) openPluginWebsite(e *document.Element) {
@@ -517,7 +520,7 @@ func (w *SettingsWorkspace) funcMap() map[string]func(*document.Element) {
 		"toggleWorkspaceEnabled": w.toggleWorkspaceEnabled,
 		"moveWorkspaceUp":        w.moveWorkspaceUp,
 		"moveWorkspaceDown":      w.moveWorkspaceDown,
-		"rotateWebAPIKey":        w.rotateWebAPIKey,
+		"rotateMCPKey":           w.rotateMCPKey,
 		"captureShortcut":        w.captureShortcut,
 		"clearShortcut":          w.clearShortcut,
 		"resetShortcuts":         w.resetShortcuts,
@@ -535,17 +538,25 @@ func (w *SettingsWorkspace) reloadedUI() {
 	w.element("BatteryRefreshRate").UI.SetDisabled(!w.editorSettings.UseBatteryRefreshRate)
 }
 
-func (w *SettingsWorkspace) syncWebAPIInputs() {
+func (w *SettingsWorkspace) refreshMCPStatus() {
+	if status, ok := w.editor.(interface{ MCPStatus() string }); ok && w.Doc != nil {
+		if e := w.element("mcpStatus"); e != nil {
+			e.InnerLabel().SetText(status.MCPStatus())
+		}
+	}
+}
+
+func (w *SettingsWorkspace) syncMCPInputs() {
 	if w.Doc == nil {
 		return
 	}
-	if elm, ok := w.Doc.GetElementById("WebAPI.Enabled"); ok && elm.UI != nil {
-		elm.UI.ToCheckbox().SetCheckedWithoutEvent(w.editorSettings.WebAPI.Enabled)
+	if elm, ok := w.Doc.GetElementById("MCP.Enabled"); ok && elm.UI != nil {
+		elm.UI.ToCheckbox().SetCheckedWithoutEvent(w.editorSettings.MCP.Enabled)
 	}
-	if elm, ok := w.Doc.GetElementById("WebAPI.Port"); ok && elm.UI != nil {
-		elm.UI.ToInput().SetTextWithoutEvent(strconv.Itoa(int(w.editorSettings.WebAPI.Port)))
+	if elm, ok := w.Doc.GetElementById("MCP.Port"); ok && elm.UI != nil {
+		elm.UI.ToInput().SetTextWithoutEvent(strconv.Itoa(int(w.editorSettings.MCP.Port)))
 	}
-	if elm, ok := w.Doc.GetElementById("WebAPI.APIKey"); ok && elm.UI != nil {
-		elm.UI.ToInput().SetTextWithoutEvent(w.editorSettings.WebAPI.APIKey)
+	if elm, ok := w.Doc.GetElementById("MCP.APIKey"); ok && elm.UI != nil {
+		elm.UI.ToInput().SetTextWithoutEvent(w.editorSettings.MCP.APIKey)
 	}
 }

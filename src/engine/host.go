@@ -8,8 +8,10 @@ package engine
 
 import (
 	"log/slog"
+	"maps"
 	"math"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 	"weak"
@@ -106,6 +108,10 @@ type Host struct {
 	Localization                localization.Localization
 	frame                       FrameId
 	frameTime                   float64
+	simulationPaused            bool
+	stepRequested               bool
+	simulationFrame             FrameId
+	simulationTime              float64
 	Closing                     bool
 	UIUpdater                   Updater
 	UILateUpdater               Updater
@@ -397,6 +403,11 @@ func (host *Host) EntityById(id EntityId) *Entity {
 	return host.entitiesById[id]
 }
 
+// EntityIDs returns a stable snapshot of registered IDs on the main thread.
+func (host *Host) EntityIDs() []EntityId {
+	return slices.Sorted(maps.Keys(host.entitiesById))
+}
+
 // Plugins returns all of the loaded plugins for the host
 func (host *Host) Plugins() []*plugins.LuaVM {
 	return host.plugins
@@ -442,6 +453,41 @@ func (host *Host) Update(deltaTime float64) {
 	host.UIUpdater.Update(deltaTime)
 	host.UILateUpdater.Update(deltaTime)
 	host.flushAfterUI()
+	host.updateSimulation(deltaTime)
+	if host.Window.IsClosed() || host.Window.IsCrashed() {
+		host.Closing = true
+	}
+	host.Window.EndUpdate()
+}
+
+// SetSimulationPaused controls gameplay on the main thread. Host callbacks,
+// Runtime, UI, input and rendering run independently of the simulation clock.
+func (host *Host) SetSimulationPaused(paused bool) {
+	host.simulationPaused = paused
+	host.stepRequested = false
+}
+
+// StepSimulation requests one fixed timestep in this update, then keeps
+// gameplay paused. Call on the main thread before the gameplay updater runs.
+func (host *Host) StepSimulation() {
+	host.simulationPaused = true
+	host.stepRequested = true
+}
+
+// SimulationState returns completed gameplay updates and simulated seconds.
+// Like the simulation controls it must be called on the main thread.
+func (host *Host) SimulationState() (paused bool, frame FrameId, seconds float64) {
+	return host.simulationPaused, host.simulationFrame, host.simulationTime
+}
+
+func (host *Host) updateSimulation(deltaTime float64) {
+	if host.simulationPaused {
+		if !host.stepRequested {
+			return
+		}
+		host.stepRequested = false
+		deltaTime = host.physics.FixedTimeStep()
+	}
 	tweening.Update(deltaTime)
 	host.Updater.Update(deltaTime)
 	if !build.Editor {
@@ -451,10 +497,8 @@ func (host *Host) Update(deltaTime float64) {
 	}
 	host.LateUpdater.Update(deltaTime)
 	host.collisionManager.Update(deltaTime)
-	if host.Window.IsClosed() || host.Window.IsCrashed() {
-		host.Closing = true
-	}
-	host.Window.EndUpdate()
+	host.simulationFrame++
+	host.simulationTime += deltaTime
 }
 
 // Render will render the scene. This starts by preparing any drawings that are

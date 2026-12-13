@@ -1,0 +1,241 @@
+// Package mcp exposes Kaiju's automation API over stdio and local Streamable
+// HTTP. The protocol has no dependencies on a renderer, project, or editor.
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+)
+
+const (
+	version       = "2026-07-28"
+	legacyVersion = "2025-11-25"
+	maxRequest    = 2 << 20
+)
+
+// Handler receives a validated tool name and a JSON object. Implementations
+// own session permissions and synchronization of concurrent HTTP requests.
+type Handler func(context.Context, string, json.RawMessage) (Result, error)
+
+type Result struct {
+	Data any
+	PNG  []byte
+}
+
+type object = map[string]any
+
+type request struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  struct {
+		Version string `json:"protocolVersion,omitempty"`
+		Meta    struct {
+			Version      string `json:"io.modelcontextprotocol/protocolVersion"`
+			Capabilities object `json:"io.modelcontextprotocol/clientCapabilities"`
+		} `json:"_meta"`
+		Name      string          `json:"name,omitempty"`
+		Arguments json.RawMessage `json:"arguments,omitempty"`
+		RequestID json.RawMessage `json:"requestId,omitempty"`
+	} `json:"params"`
+}
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
+}
+
+type response struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  any             `json:"result,omitempty"`
+	Error   *rpcError       `json:"error,omitempty"`
+}
+
+func failure(id json.RawMessage, code int, message string) response {
+	return response{JSONRPC: "2.0", ID: id, Error: &rpcError{Code: code, Message: message}}
+}
+
+func unsupported(id json.RawMessage, requested string) response {
+	res := failure(id, -32022, "Unsupported protocol version")
+	res.Error.Data = object{"supported": []string{version, legacyVersion}, "requested": requested}
+	return res
+}
+
+func validID(id json.RawMessage) bool {
+	if len(id) == 0 || id[0] == '"' {
+		return true
+	}
+	var n int64
+	return string(id) != "null" && json.Unmarshal(id, &n) == nil
+}
+
+func parse(data []byte) (request, response) {
+	var req request
+	if !json.Valid(data) {
+		return req, failure(nil, -32700, "Parse error")
+	}
+	if json.Unmarshal(data, &req) != nil || req.JSONRPC != "2.0" || req.Method == "" || !validID(req.ID) {
+		return req, failure(nil, -32600, "Invalid Request")
+	}
+	return req, response{}
+}
+
+type schema struct {
+	Type       string              `json:"type"`
+	Properties map[string]property `json:"properties"`
+	Required   []string            `json:"required,omitempty"`
+}
+
+type property struct {
+	Type        string `json:"type"`
+	Description string `json:"description"`
+}
+
+type tool struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	InputSchema schema `json:"inputSchema"`
+}
+
+var tools = []tool{
+	{"execute", "Run a Lua script in the connected Kaiju session. Use help to discover functions.", schema{"object", map[string]property{
+		"script":  {"string", "Lua source code. Return a value for structured output."},
+		"capture": {"object", "Optional capture arguments for one PNG after the script commits."},
+	}, []string{"script"}}},
+	{"inspect", "Inspect the active session, project or game.", schema{"object", map[string]property{
+		"query":  {"string", "Kind of information to inspect."},
+		"id":     {"string", "Object identifier."},
+		"limit":  {"integer", "Maximum number of results."},
+		"filter": {"string", "Text or glob filter for stage and asset lists."},
+	}, nil}},
+	{"help", "Discover supported Kaiju operations and Lua examples.", schema{"object", map[string]property{
+		"query": {"string", "Namespace or search term."},
+	}, nil}},
+	{"capture", "Capture a rendered frame as a PNG image.", schema{"object", map[string]property{
+		"target":    {"string", "Editor, viewport, game window or offline geometry pass."},
+		"width":     {"integer", "Offscreen width in pixels."},
+		"height":    {"integer", "Offscreen height in pixels."},
+		"camera":    {"string", "Offscreen camera ID or name."},
+		"variation": {"string", "Name of a private offscreen preview."},
+		"settle":    {"integer", "Frames to wait before capture."},
+	}, nil}},
+}
+
+func validate(name string, args json.RawMessage) error {
+	var params map[string]json.RawMessage
+	if json.Unmarshal(args, &params) != nil || params == nil {
+		return errors.New("arguments must be an object")
+	}
+	for _, t := range tools {
+		if t.Name != name {
+			continue
+		}
+		for _, key := range t.InputSchema.Required {
+			if _, ok := params[key]; !ok {
+				return fmt.Errorf("%s is required", key)
+			}
+		}
+		for key, value := range params {
+			prop, ok := t.InputSchema.Properties[key]
+			if !ok {
+				continue
+			}
+			var n int64
+			if prop.Type == "object" && value[0] != '{' || prop.Type == "string" && value[0] != '"' ||
+				prop.Type == "integer" && (string(value) == "null" || json.Unmarshal(value, &n) != nil) {
+				return fmt.Errorf("%s must be of type %s", key, prop.Type)
+			}
+		}
+		return nil
+	}
+	return errors.New("unknown tool")
+}
+
+func toolResult(result Result, err error, modern bool) object {
+	var content []object
+	out := object{}
+	if result.Data != nil && err == nil {
+		var data []byte
+		data, err = json.Marshal(result.Data)
+		if err == nil {
+			content = append(content, object{"type": "text", "text": string(data)})
+			// Structured output before 2026-07-28 requires an object.
+			if modern || bytes.HasPrefix(data, []byte("{")) {
+				out["structuredContent"] = json.RawMessage(data)
+			} else {
+				out["structuredContent"] = object{"value": json.RawMessage(data)}
+			}
+		}
+	}
+	if err != nil {
+		out["isError"] = true
+		content = []object{{"type": "text", "text": err.Error()}}
+	} else if len(result.PNG) != 0 {
+		content = append(content, object{"type": "image", "mimeType": "image/png", "data": result.PNG})
+	} else if len(content) == 0 {
+		content = []object{{"type": "text", "text": "OK"}}
+	}
+	out["content"] = content
+	return out
+}
+
+func dispatch(ctx context.Context, req request, h Handler) response {
+	modern := req.Params.Meta.Version != ""
+	if modern && req.Params.Meta.Version != version {
+		return unsupported(req.ID, req.Params.Meta.Version)
+	}
+	server := object{"name": "kaiju", "version": "1.0.0"}
+	caps := object{"tools": object{}}
+	result := object{}
+	if modern {
+		result["resultType"] = "complete"
+		result["_meta"] = object{"io.modelcontextprotocol/serverInfo": server}
+	}
+	switch req.Method {
+	case "initialize":
+		if modern {
+			return failure(req.ID, -32601, "Method not found")
+		}
+		// A client proposing another handshake revision may accept ours.
+		result["protocolVersion"] = legacyVersion
+		result["serverInfo"] = server
+		result["capabilities"] = caps
+	case "server/discover":
+		if !modern {
+			return failure(req.ID, -32602, "Missing protocol version metadata")
+		}
+		result["supportedVersions"] = []string{version, legacyVersion}
+		result["capabilities"] = caps
+		result["ttlMs"], result["cacheScope"] = 0, "private"
+	case "ping":
+		// Legacy ping returns the empty result object.
+	case "tools/list":
+		result["tools"] = tools
+		if modern {
+			result["ttlMs"], result["cacheScope"] = 0, "private"
+		}
+	case "tools/call":
+		args := req.Params.Arguments
+		if args == nil {
+			args = json.RawMessage("{}")
+		}
+		if err := validate(req.Params.Name, args); err != nil {
+			return failure(req.ID, -32602, err.Error())
+		}
+		if err := ctx.Err(); err != nil {
+			return failure(req.ID, -32603, err.Error())
+		}
+		value, err := h(ctx, req.Params.Name, args)
+		for k, v := range toolResult(value, err, modern) {
+			result[k] = v
+		}
+	default:
+		return failure(req.ID, -32601, "Method not found")
+	}
+	return response{JSONRPC: "2.0", ID: req.ID, Result: result}
+}

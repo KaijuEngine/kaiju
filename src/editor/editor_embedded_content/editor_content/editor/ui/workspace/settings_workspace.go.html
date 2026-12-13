@@ -5,7 +5,7 @@
 	<div class="inspectorGroup" id="{{.ID}}">
 		<div id="{{.ID}}Header" class="groupHeader" data-group="{{.ID}}" onclick="toggleGroup">
 			<span class="icon" id="{{.ID}}Arrow">&#xE5CF;</span>
-			<span>{{.Title}}</span>
+			<span{{if eq .ID "api"}} id="mcpStatus"{{end}}>{{.Title}}</span>
 		</div>
 		<div class="rows" id="{{.ID}}Rows">
 			{{range .Fields}}
@@ -20,11 +20,11 @@
 					<select class="stagePicker" id="{{.Path}}" data-page="{{$.ID}}" data-path="{{.Path}}" onchange="valueChanged" onfocus="fieldHelp"></select>
 					<span class="icon stageIcon">&#xE53B;</span>
 					{{else if eq .Kind "password"}}
-					<div class="secret{{if eq .Path "WebAPI.APIKey"}} withAction{{end}}">
+					<div class="secret{{if eq .Path "MCP.APIKey"}} withAction{{end}}">
 						<input id="{{.Path}}" type="password" data-page="{{$.ID}}" data-path="{{.Path}}" value="{{.Value}}" placeholder="No key set" onchange="valueChanged" onfocus="fieldHelp" />
 						<button class="icon reveal" title="Show or hide key" data-target="{{.Path}}" onclick="toggleSecret">&#xE8F4;</button>
 					</div>
-					{{if eq .Path "WebAPI.APIKey"}}<button class="rotate" onclick="rotateWebAPIKey">Rotate</button>{{end}}
+					{{if eq .Path "MCP.APIKey"}}<button class="rotate" onclick="rotateMCPKey">Rotate</button>{{end}}
 					{{else if eq .Kind "number"}}
 					<div class="number">
 						<input id="{{.Path}}" type="number" value="{{.Value}}" data-page="{{$.ID}}" data-path="{{.Path}}" onchange="valueChanged" onfocus="fieldHelp" />

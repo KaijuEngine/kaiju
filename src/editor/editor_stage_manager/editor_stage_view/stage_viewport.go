@@ -641,6 +641,12 @@ func firstValidStageViewport(viewports []stageRenderViewport) int {
 	return -1
 }
 
+// ViewportRect returns logical window coordinates with a top-left origin.
+func (v *StageView) ViewportRect() (left, top, width, height float32) {
+	b := v.currentViewportBounds()
+	return b.Left, b.Top, b.Width, b.Height
+}
+
 func (v *StageView) ViewportSize() matrix.Vec2 {
 	bounds := v.viewport
 	if !bounds.Valid() {

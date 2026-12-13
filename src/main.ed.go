@@ -36,6 +36,13 @@ func init() {
 }
 
 func getGame() bootstrap.GameInterface {
+	if handled, err := editor.AutomationCLI(os.Args[1:]); handled {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	if engine.LaunchParams.NewProject != "" {
 		editor.CreateNewProjectFromCLI(engine.LaunchParams.NewProject)
 		os.Exit(0)

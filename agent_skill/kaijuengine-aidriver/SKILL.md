@@ -1,191 +1,129 @@
 ---
 name: kaijuengine-aidriver
 description: >-
-  Drive an already-running Kaiju game through its built-in AI Driver HTTP server
-  (localhost, enabled by the `ai_driver` build tag): capture screenshots of the
-  game window and inject mouse/keyboard input (click, type, scroll, key presses),
-  loop screenshot then reason then act then re-screenshot, and quit the game
-  gracefully. Use this whenever the user wants to look at, inspect, interact with,
-  control, or visually verify the running kaiju game — for example "screenshot the
-  game", "click the start button", "type into the name field", "is the menu
-  rendering correctly", or "check my UI change in the running app" — even if they
-  don't mention ai_driver or curl. Prefer this over the generic run/verify skills
-  for a kaiju game that exposes the AI Driver server, since it talks to the live
-  process via curl rather than launching or rebuilding it. Requires the game built
-  with the `ai_driver` tag.
+  Inspect, control, and visually test a running Kaiju game through Kaiju MCP.
+  Use for screenshots, mouse and keyboard input, gamepad simulation, stepping
+  physics, checking live entity state, or verifying a menu in the game. Also
+  covers attaching to a running editor and using Kaiju's Lua CLI for tests.
 ---
 
-# Kaiju AI Driver
+# Kaiju game automation
 
-You control a running kaiju game by taking screenshots and injecting
-mouse/keyboard input through a localhost HTTP server compiled into the game. You
-talk to it with `curl`. No authentication; it binds `127.0.0.1` only.
+## Choose a session
 
-## Preconditions
+Use an existing Kaiju MCP connection when available. Call `inspect` with
+`{"query":"session"}` and confirm the target reports `mode: game` before
+sending gameplay commands. A live editor, a headless project, and a running
+game support different operations. Check `help` with a query such as `game`
+to see the current session's API.
 
-The game must be running and built with the `ai_driver` tag:
+Use the Kaiju editor executable for the CLI examples below. Replace `kaiju`
+with its actual path, such as `.\kaijuengine.com.exe` on Windows.
 
-```
-go run -tags ai_driver .          # or: go build -tags ai_driver -o game . && ./game
-```
+- **Running game.** Instrumented development builds use the `ai_driver`
+  build tag. Set `KAIJU_MCP_TOKEN` to a private random token in the game
+  process environment before starting it. The game listens on
+  `http://127.0.0.1:7777/mcp` by default. `AI_DRIVER_PORT` changes the port.
+- **Running editor.** Enable MCP in editor settings and use its configured
+  key and port. The default endpoint is `http://127.0.0.1:1337/mcp`.
+  Attach to access unsaved editor state.
+- **Authorized test launch.** Use `kaiju test play.lua --project ./MyGame --launch`
+  to build and start an instrumented game for one test. The launcher handles
+  connection details and cleanup. Avoid relaunching a game being inspected.
+- **Headless project.** Use `kaiju mcp --project ./MyGame` for a persistent
+  stdio session with stage and asset operations. Saving requires the
+  `--allow-save` grant and an explicit Lua save call.
 
-On startup it logs `AI Driver started addr=127.0.0.1:7777`. Default port is
-`7777`; override with the `AI_DRIVER_PORT` env var.
+For Streamable HTTP, use a bearer token. For a stdio client or CLI attachment,
+supply the same key in the client process environment as `KAIJU_MCP_TOKEN`.
+Keep it out of command arguments, project files, screenshots and reports.
 
-Confirm it is up before doing anything else:
-
-```
-curl -s http://127.0.0.1:7777/v1/health
-```
-
-If this fails to connect, the game is not running or was built without
-`-tags ai_driver`. Ask the user to launch it that way; do not try to start it
-yourself unless asked.
-
-## Coordinate & timing contract (do not violate)
-
-- **Coordinates are SCREENSHOT PIXELS, top-left origin (+x right, +y down).**
-  Read a pixel straight off the screenshot you just looked at and send that exact
-  pixel. The server converts to the engine's logical points for you — never
-  multiply or divide coordinates yourself, even on a Retina display.
-- **Input takes effect over frames, not milliseconds.** A click is a press then a
-  release on a later frame; typing is one character per frame. After acting, let
-  the frame settle so the screenshot reflects your input: pass `settle_frames`
-  (POST) or `?settle=N` (screenshot). `settle_frames: 2` is a good default.
-- Coordinates outside the framebuffer are rejected with `400 invalid_coordinate`.
-  If the window may have resized, re-check `/v1/state` and re-screenshot.
-
-## Core loop
-
-1. **Learn the geometry** (once, and again after any resize):
-
-   ```
-   curl -s http://127.0.0.1:7777/v1/state
-   ```
-
-   Returns `window` (logical size), `framebuffer` (screenshot pixel size),
-   `scale` (e.g. 2.0 on Retina), `focused`, and `frame`. The screenshot will be
-   `framebuffer` pixels; send coordinates in that space.
-
-2. **See the game** — capture a PNG to a temp file, then Read it:
-
-   ```
-   curl -s "http://127.0.0.1:7777/v1/screenshot?settle=1" --output /tmp/kaiju-shot.png
-   ```
-
-   Then use the Read tool on `/tmp/kaiju-shot.png` to view the frame.
-
-3. **Reason** about what to do and note the target pixel from the image.
-
-4. **Act and re-screenshot in one call** — POST input with
-   `return_screenshot:true` and write the resulting frame straight to a file:
-
-   ```
-   curl -s -X POST http://127.0.0.1:7777/v1/input \
-     -H 'Content-Type: application/json' \
-     -d '{"settle_frames":2,"return_screenshot":true,
-          "actions":[{"type":"mouse_click","button":"left","x":1280,"y":980}]}' \
-     --output /tmp/kaiju-after.png
-   ```
-
-   Then Read `/tmp/kaiju-after.png` to verify the result.
-
-5. Repeat until the task is done.
-
-## Resizing the window
-
-Resize the game window (dimensions are logical points, the same space as
-`/v1/state`'s `window`). Rendering pauses for a couple of frames while the window
-resizes and the swap chain rebuilds — the last frame is held on screen, so it's a
-brief freeze, not a flicker. The call waits for the new size to become stable
-before it returns, so the reported geometry (and any screenshot) already reflect
-the resize; you don't need to poll, but re-read `/v1/state` if you cached sizes.
-
-```
-curl -s -X POST http://127.0.0.1:7777/v1/resize \
-  -H 'Content-Type: application/json' \
-  -d '{"width":1600,"height":900}'
+```sh
+kaiju mcp --attach --port 7777
 ```
 
-It returns `{"ok":true,"frame":...,"window":{...},"framebuffer":{...},"scale":{...}}`
-with the *actual* resulting size (the OS may clamp to screen or minimum bounds, so
-the height you get back can be smaller than requested). Add `"return_screenshot":true`
-(with `--output FILE`) to get the post-resize frame in one call, or
-`"settle_frames":N` to wait extra frames before the read-back.
+This starts a stdio bridge for a client to manage. For one-off CLI calls use
+`--attach` directly on the command. If a connection fails, verify the mode,
+configured port, matching token and development build before continuing.
 
-## Closing the game
+## Inspect, act, and verify
 
-When you are finished, shut the game down gracefully through the API instead of
-killing the process:
+1. Call `inspect` with `{"query":"game.state"}` to check the frame, window
+   dimensions, framebuffer dimensions, scale, focus and simulation status.
+2. Call `capture` with `{"target":"window","settle":1}` to view a PNG.
+3. Call `execute` with a `script` string containing Lua. Use the screenshot's
+   pixel coordinates from the top left, with X right and Y down. The engine
+   converts to logical coordinates, including on high-DPI displays.
+4. Capture again with `settle` set to 1 or 2. Verify the actual result before
+   sending additional input. Recheck dimensions after resizing.
 
-```
-curl -s -X POST http://127.0.0.1:7777/v1/quit
-```
+Equivalent CLI commands for a running game follow. Choose click coordinates
+from the first capture.
 
-It responds `{"ok":true,"message":"host is shutting down"}` and the game closes
-its window and exits on its own a couple of frames later. Do not use `pkill`.
-
-## POST /v1/input reference
-
-Body fields:
-
-- `coordinate_space`: `"framebuffer"` (default; screenshot pixels) or `"window"`
-  (logical points). Use the default.
-- `settle_frames`: frames to advance after the actions (default applied as-is;
-  use 1-2 so a returned/next screenshot reflects the input).
-- `return_screenshot`: if `true`, the response body is the resulting PNG (use
-  `--output FILE`); otherwise it is JSON `{ok, frame_after, actions_run, warnings}`.
-- `actions`: array, run in order, each spanning one or more frames:
-
-  | type          | fields                          | effect |
-  |---------------|---------------------------------|--------|
-  | `mouse_move`  | `x`, `y`                        | move cursor |
-  | `mouse_down`  | `button`, `x?`, `y?`            | press and hold |
-  | `mouse_up`    | `button`, `x?`, `y?`            | release |
-  | `mouse_click` | `button`, `x?`, `y?`, `hold_frames?` | press then release |
-  | `scroll`      | `dx`, `dy`, `x?`, `y?`          | scroll wheel |
-  | `key_down`    | `key`                           | hold a key |
-  | `key_up`      | `key`                           | release a key |
-  | `key_press`   | `key`, `hold_frames?`           | tap a key |
-  | `type_text`   | `text`                          | type a string (US-QWERTY) |
-  | `wait_frames` | `frames`                        | idle N frames |
-
-- `button`: `left`, `middle`, `right`, `x1`, `x2`.
-- `key`: symbolic names, case-insensitive — `Return`/`Enter`, `Escape`/`Esc`,
-  `Space`, `Tab`, `Backspace`, `Delete`, `Left`/`Right`/`Up`/`Down`, `A`..`Z`,
-  `0`..`9`, `F1`..`F12`, `Home`, `End`, `PageUp`, `PageDown`, modifiers
-  (`Shift`, `Ctrl`, `Alt`, `Cmd`).
-
-Examples:
-
-```
-# Type into a focused field, then submit
-curl -s -X POST http://127.0.0.1:7777/v1/input -H 'Content-Type: application/json' \
-  -d '{"settle_frames":1,"actions":[{"type":"type_text","text":"Player1"},
-       {"type":"key_press","key":"Return"}]}'
-
-# Press Escape and capture the result
-curl -s -X POST http://127.0.0.1:7777/v1/input -H 'Content-Type: application/json' \
-  -d '{"settle_frames":2,"return_screenshot":true,
-       "actions":[{"type":"key_press","key":"Escape"}]}' --output /tmp/kaiju-after.png
+```sh
+kaiju inspect game.state --attach --port 7777
+kaiju render --attach --port 7777 --target window --out before.png
+kaiju eval "return kaiju.game.input({actions={{type='mouse_click', button='left', x=420, y=310}}, settle_frames=2})" --attach --port 7777
+kaiju render --attach --port 7777 --target window --out after.png
 ```
 
-## Caveats
+Use `kaiju run play.lua --attach --port 7777` for a longer sequence. This
+example types into an already focused input and submits it.
 
-- `type_text` is best-effort and assumes a US-QWERTY layout; symbols outside that
-  layout and IME input are not handled. For anything non-alphanumeric, prefer
-  explicit `key_press` actions. Unmapped characters are skipped and reported in
-  the JSON `warnings` field.
-- If `/v1/state` shows `focused:false`, injected input may be ignored — ask the
-  user to click the game window once to focus it.
-- The screenshot is the last *presented* frame, so always use a `settle` of 1-2
-  when you need to see the effect of input you just sent.
-- The server only moves the in-game cursor/keyboard — it cannot drive other apps
-  or the OS, so its blast radius is the game window alone.
-
-## Debugging
-
+```lua
+return kaiju.game.input({
+    settle_frames = 2,
+    actions = {
+        {type="type_text", text="Player1"},
+        {type="key_press", key="Return"},
+    }
+})
 ```
-curl -s http://127.0.0.1:7777/v1/help     # list endpoints
-curl -s http://127.0.0.1:7777/v1/state    # geometry + focus + frame
+
+## Input reference
+
+Actions run in order. A click or key press spans a press and a release.
+Typing advances one character per frame with a US-QWERTY mapping. Inspect
+the returned warnings for skipped characters. Use `coordinate_space="window"`
+only for coordinates measured in logical window points.
+
+| Action type | Fields |
+|---|---|
+| `mouse_move` | `x`, `y` |
+| `mouse_down`, `mouse_up`, `mouse_click` | `button`, optional `x` and `y`, optional `hold_frames` for clicks |
+| `scroll` | `dx`, `dy`, optional `x` and `y` |
+| `key_down`, `key_up`, `key_press` | `key`, optional `hold_frames` for presses |
+| `type_text` | `text` |
+| `wait_frames` | `frames` |
+| `gamepad_press` | `device`, `button` such as `bottom` |
+| `gamepad_axis` | `device`, `axis` such as `left_x`, `value` between -1 and 1 |
+
+Mouse buttons include `left`, `middle`, `right`, `x1`, and `x2`. Key names
+include `Return`, `Escape`, `Space`, arrow keys, letters, digits, function
+keys and modifiers. Release any held keys and reset axes after the test.
+
+## Simulation and diagnostics
+
+Find entities using `kaiju.game.list({query="Player"})` and inspect an ID or
+unique name with `kaiju.game.find("Player")`. Fixed steps pause the simulation.
+While paused, an input frame advances the simulation by one tick. Restore
+the prior simulation state after testing.
+
+```lua
+local game = kaiju.game
+local paused = game.state().simulation.paused
+game.pause()
+game.press("Space")
+game.step(12)
+local player = game.find("Player")
+if not paused then game.resume() end
+return player
 ```
+
+- Resize with `kaiju.game.resize({width=1280,height=720})`. The OS may clamp
+  the requested window size. Capture a new frame before using coordinates.
+- Record input and step calls with
+  `local tape=kaiju.game.record(function() kaiju.game.press("W") end)`.
+  Replay from a comparable state with `kaiju.game.replay(tape)`.
+- Close a game only when authorized using `kaiju.game.quit()`. An existing
+  user's game should remain running after inspection.

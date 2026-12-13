@@ -130,5 +130,6 @@ Each frame the host runs, in order:
 
 - For automated visual checks, use the **integration testing** framework
   (screenshots / video) — see `reference/building-and-testing.md`.
-- To drive a *running* game interactively (screenshot + inject input), build with
-  `-tags ai_driver` and use the **`kaiju-aidriver`** skill.
+- To inspect a running game, capture screenshots or simulate input, use the
+  **`kaijuengine-aidriver`** skill. The development game needs the `ai_driver`
+  tag and a `KAIJU_MCP_TOKEN` supplied by its launcher.

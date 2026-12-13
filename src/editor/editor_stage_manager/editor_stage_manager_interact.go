@@ -265,11 +265,13 @@ func (m *StageManager) SelectionPivotCenter() matrix.Vec3 {
 	return center
 }
 
-func (m *StageManager) SelectionBounds() geometry.AABB {
+func (m *StageManager) SelectionBounds() geometry.AABB { return m.bounds(m.selected) }
+func (m *StageManager) StageBounds() geometry.AABB     { return m.bounds(m.entities) }
+func (m *StageManager) bounds(entities []*StageEntity) geometry.AABB {
 	defer tracing.NewRegion("StageManager.SelectionBounds").End()
 	var bounds geometry.AABB
 	hasBounds := false
-	for _, e := range m.selected {
+	for _, e := range entities {
 		if e == nil || e.IsDeleted() {
 			continue
 		}

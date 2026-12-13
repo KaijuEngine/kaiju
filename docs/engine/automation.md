@@ -1,0 +1,127 @@
+# Automate Kaiju with Lua
+
+Use the same Lua script in the Scripting workspace, in a terminal or from an [MCP client](automation_mcp.md). The four MCP tools are `help`, `inspect`, `execute` and `capture`. Choose a session before editing. Headless commands read the saved project. Attaching to an editor sees its unsaved changes and uses its undo stack.
+
+## Try a stage
+
+Build the editor according to [Build from source](build_from_source.md). These examples use PowerShell from the repository root. Use a new project for the example. The [courtyard script](../examples/automation/courtyard.lua) updates existing objects by name if they are present.
+
+```powershell
+$kaiju = (Resolve-Path .\kaijuengine.com.exe).Path
+$project = Join-Path $env:TEMP ("kaiju-courtyard-" + [guid]::NewGuid())
+$script = ".\docs\examples\automation\courtyard.lua"
+& $kaiju "-newproject=$project" -projectname=CourtyardDemo
+& $kaiju run $script --project $project
+& $kaiju run $script --project $project --allow-save
+& $kaiju inspect stage.summary --project $project --stage Courtyard
+& $kaiju render --project $project --stage Courtyard --out courtyard.png
+```
+
+The first run reports a proposed 15-entity stage and exits without saving. The second grants the script's explicit `s:save("Courtyard")` call. The first save also fills an empty project entry point. Use `--stage` with a stage ID, name or project-relative path. The default is the entry point, then the last open stage, then a blank stage.
+
+Open the project in the editor, enable **Settings → Editor → MCP** and supply the editor key in the calling process's `KAIJU_MCP_TOKEN` environment variable. Leave saving disabled to review edits first.
+
+```powershell
+& $kaiju inspect session --attach
+& $kaiju run $script --attach --target viewport --out live.png
+& $kaiju eval 'kaiju.history.undo()' --attach
+```
+
+For a direct local run, paste Lua in **Scripting** and choose **Run**. The workspace works with the listener disabled. Use **Preview** to keep edits separate from the active stage. The **Review** controls show the source, stage and changes. Record supported spawn actions in the Stage workspace and stop recording to get Lua with final transforms. Recording covers a subset of actions.
+
+## Choose a command
+
+| Command | Behavior |
+| --- | --- |
+| `help [query]` | Search the available Lua API. No project is required for offline help. |
+| `inspect [query]` | Read state. Try `session`, `stage.summary`, `stage.components`, `stage.list`, `assets.list` or `history.list`. |
+| `eval 'return ...'` | Execute inline Lua. Use `return` for the JSON value. |
+| `run file.lua` | Execute a file. A one-shot headless session discards in-memory edits at exit. |
+| `render --out image.png` | Capture the selected session. `run`, `eval` and `test` also accept `--out` for a post-script capture. |
+| `mcp` | Keep a session open over stdio. Use `--transport http --port 1337` with a token for an authenticated localhost listener. |
+| `build --project DIR` | Explicitly build and package the project. Add `--release` or `--ai-driver` for an instrumented development build. |
+| `test file.lua` | Run assertions. `--launch` builds and starts a temporary game. See [gameplay testing](automation_mcp.md). |
+
+Use `--attach --port 1337` to direct calls to an existing server. With `mcp --attach`, stdio forwards requests to that server. The server owns permissions. Ordinary stage commands run before window, audio and renderer startup. Only captures use a GPU in a headless session. Build and launch commands execute project code, so use trusted projects.
+
+## Write a script
+
+```lua
+local s = kaiju.stage.current()
+local group = s:create("entity", {name="Row"})
+for i=1,5 do
+    local e = s:create("cube", {name="Block_"..i, parent=group})
+    e:set{position=vec3(i*2,0,0), scale=vec3(1,i,1)}
+    e.shader = {Color={0.1,0.5,0.8,1}}
+end
+if kaiju.supports("viewport") then kaiju.viewport.frame_all() end
+return s:find("Block_*")
+```
+
+- Use `s:get(id)` or a unique name. Entity IDs survive saves. `s:query{kind="cube",limit=50}` and `s:find_in_radius(vec3(),10)` return handles. `e:duplicate()` copies a subtree with new IDs. `e:delete()` removes the subtree.
+- Assign complete local or world vectors, such as `e.worldPosition=vec3(0,1,0)`. Read components as `e.position.x`. Mutating a nested Lua table alone changes a copy. Use `s:get(e.id)` to fetch a fresh handle after changing another object. Rotations use degrees.
+- Set `e.parent` to another handle or `nil`. Use `e.locked` to protect an object. Create a primitive, an empty `entity`, a built-in component or a `template` with `{template=id}`.
+- Find project content with `kaiju.assets.list("Stone*")` and `kaiju.assets.get(id)`. Assign mesh, material and texture references to existing assets. The basic shader supports RGBA `Color`.
+- Query `kaiju.stage.components()` for built-in field names and defaults. Use `e.components={light={Intensity=2}}` or `s:create("camera",{fields={FOV=60}})`. Other bindings include rigid bodies, joints, terrain, particles, music, sound, skin animation and transform tweens. Custom game bindings are preserved. `kaiju.terrain.sample(id,x,z)` reads height, weights and layers.
+- In the editor, use `kaiju.viewport.selection()`, `kaiju.viewport.pick(x,y)` and `kaiju.viewport.frame_all()`. Run `kaiju.viewport.mode("wireframe")` separately. Other modes are `normal`, `unlit` and `profile`.
+- `actions.definitions()`, `actions.list("spawn")`, `actions.can_run(id,params)` and `actions.run(id,params)` expose editor actions. A permitted run queues one action in its own script. Check the response's `action` field. Discovery can include actions excluded from remote use, including the unrestricted plugin script runner.
+
+Each execute call uses a fresh restricted Lua VM. Scripts can grow a stage to 100,000 entities and nest objects up to 128 levels deep. Persist values in the stage or return them to the caller. Script errors discard pending stage changes. A successful script applies the edits as one undo step and reports added, modified and removed IDs. An explicit `kaiju.history.transaction(label,fn)` aborts the entire batch if the function fails. Invoke `kaiju.history.undo()` and `kaiju.history.redo()` in separate calls. Undo affects memory. Save again to change disk.
+
+Saving, building and launching through the editor require separate grants. Editor builds save the stage first, so they also need the save grant. Launch actions require all three. Switching workspaces can write settings and requires the save grant. The editor locks the project against simultaneous headless writes. A stale offline save reports a conflict. Reopen the stage and reapply the change after inspection.
+
+## Compare variations
+
+Use a persistent session. Each call below is a separate script.
+
+```lua
+kaiju.history.preview("Taller")
+local c = kaiju.stage.current():get("Column 1")
+c.scale = vec3(0.55,5,0.55)
+if kaiju.supports("capture") then kaiju.render.capture{target="geometry"} end
+return c
+```
+
+```lua
+return kaiju.history.list()
+```
+
+```lua
+kaiju.history.accept("Taller")
+```
+
+A session holds up to eight named variations in memory. Review `changes` and `version` from the list. To accept only selected changes, use `kaiju.history.accept(name,{id1,id2},version)`. Pass `nil` for the IDs to accept everything. Accepting consumes the entire draft. Use `kaiju.history.discard(name,version)` to drop it. A version check protects against a draft being replaced between review and approval. The merge preserves unrelated changes and rejects conflicts or missing dependencies. Restarting the session clears drafts. Everyone connected to one server shares the session.
+
+## Verify a result
+
+Use MCP `capture` or include `capture` options alongside `script` in `execute`. A script can also request one image with `kaiju.render.capture{target="viewport",settle=3}` or `kaiju.test.capture`. The image arrives in the tool response after commit. A capture failure at that point leaves edits applied. The CLI writes PNG bytes only when an output path is provided.
+
+| Session | Capture targets |
+| --- | --- |
+| Editor | `editor` for the window or `viewport` for the stage area. Open Stage first. |
+| Instrumented game | `game` for a presented frame. |
+| Headless | `geometry`, `object_ids`, `normals`, `wireframe`, `depth` or `lighting`. Choose `width` and `height` from 1 to 2048, `camera` by ID or name, or `eye` and `lookAt` vectors. A named `variation` can be rendered before acceptance. |
+
+Windowless previews use Vulkan compute to rasterize project mesh triangles and basic colors. The response lists visible IDs, pixel bounds and object indices. The `object_ids` image encodes indices in RGB, least significant byte first. `lighting` shows a neutral directional light. These passes omit textures, animation, shadows and full material evaluation. Triangles crossing the camera plane can disappear. Use a live capture for final appearance.
+
+## Register a reusable tool
+
+```lua
+return kaiju.editor.tool{
+    name="Steps",
+    parameters={count={type="int",min=1,max=50,default=5}},
+    execute=function(p)
+        local s = kaiju.stage.current()
+        for i=1,p.count do s:create("cube",{position=vec3(i,i,0)}) end
+        return s:summary()
+    end
+}
+```
+
+Run the definition alone. Then call `return kaiju.editor.run_tool("Steps",{count=8})` in the same session. In the editor, the command palette opens the invocation with editable defaults. Tool sources live in memory. Registered tools can only query state and make reversible edits. Supported parameters are `int`, `float`, `bool`, `string` and `material`.
+
+## Extend automation
+
+The standard-library MCP implementation in `src/automation/mcp` knows about four tools. `automation/session` provides serialization, capability discovery and Lua bindings. `automation/scripting` owns VM limits and JSON conversion. Place portable document operations in `editor/authoring` and expose them via `editor/automation` and `automation/session/api.lua`. Live editor changes go through the main-thread adapter and stage manager history. Game operations live in `engine/aidriver`. Add read-only operations to the inspection allowlist only after checking their effects.
+
+The current API focuses on stages, built-in components, existing assets and game control. Terrain sculpting and painting, general asset import, timeline editing and UI layout authoring still need dedicated operations.

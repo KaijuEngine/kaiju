@@ -87,6 +87,7 @@ type freeBlock struct {
 	size uintptr
 	next *freeBlock
 }
+
 // arenaChunk is one contiguous backing allocation.
 type arenaChunk struct {
 	base   []byte
@@ -96,6 +97,12 @@ type arenaChunk struct {
 // Arena is the stable memory pool backing a Lua state.
 type Arena struct {
 	chunks []*arenaChunk
+	// Optional per-VM budgets used by embedded scripts. The Go-side arena
+	// roots the callback and its captures for the lifetime of the state.
+	limit, reserved uintptr
+	exhausted       bool
+	poll            func()
+	work            int
 	// classes holds one free list per size class; every block in class i is
 	// exactly the class's size (see arenaClassIndex).
 	classes [arenaNumClasses]*freeBlock
@@ -108,9 +115,9 @@ type Arena struct {
 	boxBufs map[uintptr][]byte
 	// debugLive tracks live blocks when KAIJU_ARENA_DEBUG is set: alloc adds,
 	// free validates. Used to pinpoint allocator contract violations.
-	debugLive map[unsafe.Pointer]uintptr
+	debugLive  map[unsafe.Pointer]uintptr
 	debugFreed map[unsafe.Pointer]string
-	debug     bool
+	debug      bool
 }
 
 // NewArena creates an empty arena.
@@ -122,6 +129,37 @@ func NewArena() *Arena {
 		a.debugFreed = make(map[unsafe.Pointer]string)
 	}
 	return a
+}
+
+// NewLimitedArena caps the backing store (including retained free blocks).
+// poll is called periodically from long-running library code that runs
+// outside the bytecode interpreter's count hook. Zero bytes means unlimited.
+func NewLimitedArena(bytes uintptr, poll func()) *Arena {
+	a := NewArena()
+	a.limit, a.poll = bytes, poll
+	return a
+}
+
+// Exhausted reports whether the arena has refused a chunk allocation.
+func (a *Arena) Exhausted() bool { return a.exhausted }
+
+func (a *Arena) reserve(n uintptr) bool {
+	if a.limit != 0 && n > a.limit-a.reserved {
+		a.exhausted = true
+		return false
+	}
+	a.reserved += n
+	return true
+}
+
+func pollLibrary(L *State) {
+	if a, ok := G(L).Ud.(*Arena); ok && a.poll != nil {
+		a.work++
+		if a.work == 1024 {
+			a.work = 0
+			a.poll()
+		}
+	}
 }
 
 // alloc returns a new zero-initialized block of at least n bytes.
@@ -153,9 +191,15 @@ func (a *Arena) alloc(n uintptr) unsafe.Pointer {
 	// Bump allocate a full class-size block so the block's true size always
 	// matches its class (release relies on that invariant).
 	chunk := a.current()
+	if chunk == nil {
+		return nil
+	}
 	off := alignUp(uintptr(chunk.offset))
 	if off+blockSize > uintptr(len(chunk.base)) {
 		chunk = a.addChunk()
+		if chunk == nil {
+			return nil
+		}
 		off = 0
 	}
 	chunk.offset = int(off + blockSize)
@@ -173,14 +217,12 @@ func (a *Arena) allocOversized(n uintptr) unsafe.Pointer {
 	for ptr, size := range a.oversized {
 		if size >= n {
 			delete(a.oversized, ptr)
-			if size > n {
-				// Lua records the block as n bytes; drop the excess from
-				// tracking so a later release of n bytes zeroes and
-				// re-registers only what Lua knows about.
-				a.oversized[ptr] = n
-			}
+			// A reused block is live until freeBlock registers it again.
 			return ptr
 		}
+	}
+	if !a.reserve(n) {
+		return nil
 	}
 	c := &arenaChunk{base: make([]byte, n)}
 	c.offset = int(n)
@@ -289,6 +331,9 @@ func (a *Arena) current() *arenaChunk {
 
 // addChunk appends a fresh chunk and returns it.
 func (a *Arena) addChunk() *arenaChunk {
+	if !a.reserve(ArenaChunkSize) {
+		return nil
+	}
 	c := &arenaChunk{base: make([]byte, ArenaChunkSize)}
 	a.chunks = append(a.chunks, c)
 	return c

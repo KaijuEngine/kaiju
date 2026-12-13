@@ -7,6 +7,7 @@
 package aidriver
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 
@@ -19,18 +20,20 @@ const (
 	spaceWindow      = "window"
 )
 
-// Action type discriminators for the POST /v1/input payload.
+// Action type discriminators for the game.input payload.
 const (
-	actionMouseMove  = "mouse_move"
-	actionMouseDown  = "mouse_down"
-	actionMouseUp    = "mouse_up"
-	actionMouseClick = "mouse_click"
-	actionScroll     = "scroll"
-	actionKeyDown    = "key_down"
-	actionKeyUp      = "key_up"
-	actionKeyPress   = "key_press"
-	actionTypeText   = "type_text"
-	actionWaitFrames = "wait_frames"
+	actionMouseMove    = "mouse_move"
+	actionMouseDown    = "mouse_down"
+	actionMouseUp      = "mouse_up"
+	actionMouseClick   = "mouse_click"
+	actionScroll       = "scroll"
+	actionKeyDown      = "key_down"
+	actionKeyUp        = "key_up"
+	actionKeyPress     = "key_press"
+	actionTypeText     = "type_text"
+	actionWaitFrames   = "wait_frames"
+	actionGamepadPress = "gamepad_press"
+	actionGamepadAxis  = "gamepad_axis"
 )
 
 // Error envelope codes returned to clients.
@@ -39,9 +42,6 @@ const (
 	codeInvalidCoordinate = "invalid_coordinate"
 	codeInvalidKey        = "invalid_key"
 	codeInvalidButton     = "invalid_button"
-	codeCaptureFailed     = "capture_failed"
-	codeBusy              = "busy"
-	codeTimeout           = "timeout"
 )
 
 // apiError is the single error envelope marshaled to clients. It implements the
@@ -84,12 +84,11 @@ func toLogical(space string, x, y float32, winW, winH, fbW, fbH int) (float32, f
 	return x * float32(winW) / float32(fbW), y * float32(winH) / float32(fbH), nil
 }
 
-// inputRequest is the decoded body of POST /v1/input.
+// inputRequest is the decoded body of game.input.
 type inputRequest struct {
-	CoordinateSpace  string        `json:"coordinate_space"`
-	SettleFrames     int           `json:"settle_frames"`
-	ReturnScreenshot bool          `json:"return_screenshot"`
-	Actions          []inputAction `json:"actions"`
+	CoordinateSpace string        `json:"coordinate_space"`
+	SettleFrames    int           `json:"settle_frames"`
+	Actions         []inputAction `json:"actions"`
 }
 
 // inputAction is a single step in a batched input request. X/Y are pointers so
@@ -105,6 +104,21 @@ type inputAction struct {
 	Text       string   `json:"text"`
 	HoldFrames int      `json:"hold_frames"`
 	Frames     int      `json:"frames"`
+	Device     int      `json:"device"`
+	Axis       string   `json:"axis"`
+	Value      float32  `json:"value"`
+}
+
+var gamepadButtons = map[string]hid.GamepadButton{
+	"up": hid.GamepadButtonUp, "down": hid.GamepadButtonDown, "left": hid.GamepadButtonLeft, "right": hid.GamepadButtonRight,
+	"start": hid.GamepadButtonStart, "select": hid.GamepadButtonSelect, "left_stick": hid.GamepadButtonLeftStick, "right_stick": hid.GamepadButtonRightStick,
+	"left_bumper": hid.GamepadButtonLeftBumper, "right_bumper": hid.GamepadButtonRightBumper,
+	"bottom": hid.GamepadButtonActionBottom, "top": hid.GamepadButtonActionTop, "action_left": hid.GamepadButtonActionLeft, "action_right": hid.GamepadButtonActionRight,
+}
+var gamepadAxes = map[string]int{
+	"left_x": hid.GamepadAxisLeftHorizontal, "left_y": hid.GamepadAxisLeftVertical,
+	"right_x": hid.GamepadAxisRightHorizontal, "right_y": hid.GamepadAxisRightVertical,
+	"left_trigger": hid.GamepadAxisLeftTrigger, "right_trigger": hid.GamepadAxisRightTrigger,
 }
 
 func (r *inputRequest) space() string {
@@ -128,6 +142,17 @@ func validateInput(req *inputRequest) *apiError {
 	for i := range req.Actions {
 		a := &req.Actions[i]
 		switch a.Type {
+		case actionGamepadPress, actionGamepadAxis:
+			if a.Device < 0 || a.Device >= hid.GamepadMaxDevices {
+				return reqErr("invalid gamepad device")
+			}
+			if a.Type == actionGamepadPress {
+				if _, ok := gamepadButtons[a.Button]; !ok {
+					return reqErr("unknown gamepad button")
+				}
+			} else if _, ok := gamepadAxes[a.Axis]; !ok || a.Value < -1 || a.Value > 1 {
+				return reqErr("unknown gamepad axis or value outside [-1,1]")
+			}
 		case actionMouseMove:
 			if a.X == nil || a.Y == nil {
 				return reqErr("mouse_move requires x and y")
@@ -160,22 +185,19 @@ func validateInput(req *inputRequest) *apiError {
 	return nil
 }
 
-// inputResult is delivered from the game-loop thread back to the HTTP handler.
+// inputResult is delivered from the game-loop thread back to the caller.
 type inputResult struct {
-	png        []byte
-	fbW, fbH   int
-	winW, winH int
 	frame      uint64
 	actionsRun int
 	warnings   []string
 	reqErr     *apiError // request-level failure (e.g. out-of-bounds coordinate)
-	shotErr    error     // screenshot capture failure
 }
 
 // inputCommand executes a batched input request on the game-loop thread,
 // spreading multi-frame effects (clicks, typing, settle) across frames via
-// host.RunAfterFrames, then replies (optionally with a screenshot).
+// host.RunNextFrame, then replies once the final frame is complete.
 type inputCommand struct {
+	ctx   context.Context
 	req   *inputRequest
 	reply chan inputResult
 }
@@ -207,11 +229,35 @@ func (c *inputCommand) apply(d *driver) {
 
 	warnings := []string{}
 	cursor := 1 // frame offsets start at 1 (offset 0 would collide with 1)
-	schedule := host.RunAfterFrames
+	// A single queued callback lets cancellation discard the remaining
+	// timeline, including long waits, without cancelling unrelated callbacks.
+	timeline := make(map[int]func())
+	schedule := func(frame int, fn func()) { timeline[frame] = fn }
+	var release func()
+	holdFor := func(frame, count int, down, up func()) {
+		schedule(frame, func() { down(); release = up })
+		schedule(frame+count, func() { up(); release = nil })
+	}
 
 	for i := range c.req.Actions {
 		a := &c.req.Actions[i]
 		switch a.Type {
+		case actionGamepadPress:
+			btn := gamepadButtons[a.Button]
+			hold := max(a.HoldFrames, 1)
+			holdFor(cursor, hold, func() {
+				host.Window.Gamepad.Connected(a.Device)
+				host.Window.Gamepad.SetButtonDown(a.Device, btn)
+			}, func() { host.Window.Gamepad.SetButtonUp(a.Device, btn) })
+			cursor += hold + 1
+		case actionGamepadAxis:
+			axis := gamepadAxes[a.Axis]
+			hold := max(a.HoldFrames, 1)
+			holdFor(cursor, hold, func() {
+				host.Window.Gamepad.Connected(a.Device)
+				host.Window.Gamepad.SetAxis(a.Device, axis, a.Value)
+			}, func() { host.Window.Gamepad.SetAxis(a.Device, axis, 0) })
+			cursor += hold + 1
 		case actionMouseMove:
 			lx, ly, _ := convert(*a.X, *a.Y)
 			f := cursor
@@ -238,13 +284,12 @@ func (c *inputCommand) apply(d *driver) {
 			hold := max(a.HoldFrames, 1)
 			lx, ly, hasPos := resolvePos(a, convert)
 			f := cursor
-			schedule(f, func() {
+			holdFor(f, hold, func() {
 				if hasPos {
 					host.Window.Mouse.MoveTo(lx, ly, fwinW, fwinH)
 				}
 				host.Window.Mouse.SetDown(btn)
-			})
-			schedule(f+hold, func() { host.Window.Mouse.SetUp(btn) })
+			}, func() { host.Window.Mouse.SetUp(btn) })
 			cursor = f + hold + 1
 		case actionScroll:
 			dx, dy := a.DX, a.DY
@@ -272,8 +317,7 @@ func (c *inputCommand) apply(d *driver) {
 			f := cursor
 			if a.HoldFrames >= 1 {
 				hold := a.HoldFrames
-				schedule(f, func() { host.Window.Keyboard.SetKeyDown(key) })
-				schedule(f+hold, func() { host.Window.Keyboard.SetKeyUp(key) })
+				holdFor(f, hold, func() { host.Window.Keyboard.SetKeyDown(key) }, func() { host.Window.Keyboard.SetKeyUp(key) })
 				cursor = f + hold + 1
 			} else {
 				schedule(f, func() { host.Window.Keyboard.SetKeyDownUp(key) })
@@ -289,11 +333,10 @@ func (c *inputCommand) apply(d *driver) {
 				}
 				k := key
 				if shift {
-					schedule(f, func() {
+					holdFor(f, 1, func() {
 						host.Window.Keyboard.SetKeyDown(hid.KeyboardKeyLeftShift)
 						host.Window.Keyboard.SetKeyDownUp(k)
-					})
-					schedule(f+1, func() { host.Window.Keyboard.SetKeyUp(hid.KeyboardKeyLeftShift) })
+					}, func() { host.Window.Keyboard.SetKeyUp(hid.KeyboardKeyLeftShift) })
 					f += 2
 				} else {
 					schedule(f, func() { host.Window.Keyboard.SetKeyDownUp(k) })
@@ -308,26 +351,29 @@ func (c *inputCommand) apply(d *driver) {
 
 	settle := max(c.req.SettleFrames, 0)
 	actionsRun := len(c.req.Actions)
-	wantShot := c.req.ReturnScreenshot
-	schedule(cursor+settle, func() {
-		res := inputResult{
-			frame:      host.Frame(),
-			actionsRun: actionsRun,
-			warnings:   warnings,
-			winW:       winW,
-			winH:       winH,
-			fbW:        fbW,
-			fbH:        fbH,
-		}
-		if wantShot {
-			png, w, h, err := capturePNG(host)
-			res.png, res.shotErr = png, err
-			if err == nil {
-				res.fbW, res.fbH = w, h
+	frame := 1
+	var next func()
+	next = func() {
+		if c.ctx.Err() != nil {
+			if release != nil {
+				release()
 			}
+			return
 		}
-		c.reply <- res
-	})
+		if frame == cursor+settle {
+			c.reply <- inputResult{frame: host.Frame(), actionsRun: actionsRun, warnings: warnings}
+			return
+		}
+		if action := timeline[frame]; action != nil {
+			action()
+		}
+		if paused, _, _ := host.SimulationState(); paused {
+			host.StepSimulation()
+		}
+		frame++
+		host.RunNextFrame(next)
+	}
+	host.RunNextFrame(next)
 }
 
 // resolvePos converts an action's optional coordinate. The coordinate has
@@ -340,62 +386,12 @@ func resolvePos(a *inputAction, convert func(x, y float32) (float32, float32, *a
 	return lx, ly, true
 }
 
-// shotResult is delivered from the game-loop thread to the GET /v1/screenshot
-// handler.
-type shotResult struct {
-	png        []byte
-	fbW, fbH   int
-	winW, winH int
-	frame      uint64
-	err        error
-}
-
-// shotCommand captures a screenshot, optionally after settling N frames so the
-// image reflects recently injected input.
-type shotCommand struct {
-	settle int
-	reply  chan shotResult
-}
-
-func (c *shotCommand) apply(d *driver) {
-	capture := func() {
-		png, w, h, err := capturePNG(d.host)
-		c.reply <- shotResult{
-			png:   png,
-			fbW:   w,
-			fbH:   h,
-			winW:  d.host.Window.Width(),
-			winH:  d.host.Window.Height(),
-			frame: d.host.Frame(),
-			err:   err,
-		}
-	}
-	if c.settle > 0 {
-		d.host.RunAfterFrames(c.settle, capture)
-	} else {
-		capture()
-	}
-}
-
-// quitCommand gracefully shuts the game down. It replies first so the HTTP
-// response can flush, then triggers host.Close a couple of frames later; the
-// game loop then exits and tears the server down via host.OnClose.
-type quitCommand struct {
-	reply chan struct{}
-}
-
-func (c *quitCommand) apply(d *driver) {
-	close(c.reply)
-	d.host.RunAfterFrames(2, d.host.Close)
-}
-
-// resizeRequest is the decoded body of POST /v1/resize. Width/Height are the
+// resizeRequest is the decoded body of game.resize. Width/Height are the
 // requested logical window size in points.
 type resizeRequest struct {
-	Width            int  `json:"width"`
-	Height           int  `json:"height"`
-	SettleFrames     int  `json:"settle_frames"`
-	ReturnScreenshot bool `json:"return_screenshot"`
+	Width        int `json:"width"`
+	Height       int `json:"height"`
+	SettleFrames int `json:"settle_frames"`
 }
 
 const maxWindowDim = 16384
@@ -411,11 +407,8 @@ func validateResize(req *resizeRequest) *apiError {
 }
 
 type resizeResult struct {
-	png        []byte
-	fbW, fbH   int
-	winW, winH int
-	frame      uint64
-	shotErr    error
+	fbW, fbH int
+	frame    uint64
 }
 
 // resizeCommand resizes the window on the game-loop thread. The OS resize is
@@ -425,7 +418,6 @@ type resizeResult struct {
 type resizeCommand struct {
 	width, height int
 	settle        int
-	wantShot      bool
 	reply         chan resizeResult
 }
 
@@ -454,15 +446,7 @@ func (c *resizeCommand) apply(d *driver) {
 			d.host.RunAfterFrames(2, finish)
 			return
 		}
-		res := resizeResult{winW: winW, winH: winH, fbW: fbW, fbH: fbH, frame: d.host.Frame()}
-		if c.wantShot {
-			png, w, h, err := capturePNG(d.host)
-			res.png, res.shotErr = png, err
-			if err == nil {
-				res.fbW, res.fbH = w, h
-			}
-		}
-		c.reply <- res
+		c.reply <- resizeResult{fbW: fbW, fbH: fbH, frame: d.host.Frame()}
 	}
 	d.host.RunAfterFrames(settle, finish)
 }

@@ -45,7 +45,7 @@ type Settings struct {
 	EditorCamera        EditorCameraSettings
 	Snapping            SnapSettings
 	BuildTools          BuildToolSettings
-	WebAPI              WebAPISettings                `visible:"false" label:"Web API"`
+	MCP                 MCPSettings                   `visible:"false" label:"MCP"`
 	ActionBindings      []editor_action.ActionBinding `visible:"false" label:"Action Bindings"`
 	// Workspaces is the persisted enable / visible / order state for every
 	// known workspace, keyed by Workspace.ID(). Slice order is the load /
@@ -86,10 +86,13 @@ type BuildToolSettings struct {
 	JavaHome   string
 }
 
-type WebAPISettings struct {
-	Enabled bool
-	Port    int32  `default:"1337"`
-	APIKey  string `label:"API Key"`
+type MCPSettings struct {
+	AllowSave   bool
+	AllowBuild  bool
+	AllowLaunch bool
+	Enabled     bool
+	Port        int32  `default:"1337"`
+	APIKey      string `label:"API Key"`
 }
 
 // setDefaults explicitly sets default values for all settings.
@@ -108,19 +111,19 @@ func (s *Settings) setDefaults() {
 	s.EditorCamera.FlyBoostMultiplier = 4
 	s.EditorCamera.FlyXSensitivity = 0.2
 	s.EditorCamera.FlyYSensitivity = 0.2
-	s.NormalizeWebAPI()
+	s.NormalizeMCP()
 }
 
-func (s *Settings) NormalizeWebAPI() {
-	if s.WebAPI.Port <= 0 || s.WebAPI.Port > 65535 {
-		s.WebAPI.Port = 1337
+func (s *Settings) NormalizeMCP() {
+	if s.MCP.Port <= 0 || s.MCP.Port > 65535 {
+		s.MCP.Port = 1337
 	}
-	if strings.TrimSpace(s.WebAPI.APIKey) == "" {
-		s.WebAPI.APIKey = GenerateWebAPIKey()
+	if strings.TrimSpace(s.MCP.APIKey) == "" {
+		s.MCP.APIKey = GenerateMCPKey()
 	}
 }
 
-func GenerateWebAPIKey() string {
+func GenerateMCPKey() string {
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err == nil {
 		return base64.RawURLEncoding.EncodeToString(key)
@@ -144,7 +147,7 @@ func (s *Settings) AddRecentProject(path string) {
 
 func (s *Settings) Save() error {
 	defer tracing.NewRegion("Settings.Save").End()
-	s.NormalizeWebAPI()
+	s.NormalizeMCP()
 	appData, err := filesystem.GameDirectory()
 	if err != nil {
 		return AppDataMissingError{err}
@@ -182,16 +185,31 @@ func (s *Settings) Load() error {
 		return ReadError{err, false}
 	}
 	defer f.Close()
-	if err := json.NewDecoder(f).Decode(s); err != nil {
+	if err := s.decodeSettings(json.NewDecoder(f)); err != nil {
 		return ReadError{err, true}
 	}
-	s.NormalizeWebAPI()
 	if s.BuildTools.AndroidNDK == "" {
 		s.tryFindAndroidNDKPath()
 	}
 	if s.BuildTools.JavaHome == "" {
 		s.tryFindJavaHomePath()
 	}
+	return nil
+}
+func (s *Settings) decodeSettings(decoder *json.Decoder) error {
+	// Import credentials only. Legacy enablement never opts a user into MCP.
+	var stored struct {
+		*Settings
+		WebAPI *MCPSettings
+	}
+	stored.Settings = s
+	if err := decoder.Decode(&stored); err != nil {
+		return err
+	}
+	if stored.WebAPI != nil {
+		s.MCP = MCPSettings{Port: stored.WebAPI.Port, APIKey: stored.WebAPI.APIKey}
+	}
+	s.NormalizeMCP()
 	return nil
 }
 

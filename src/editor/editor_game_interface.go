@@ -46,7 +46,7 @@ func (EditorGame) Launch(host *engine.Host) {
 		slog.Error("failed to load the settings for the editor", "error", err)
 	}
 	ed.initializeActions()
-	ed.initializeWebAPI()
+	ed.initializeMCP()
 	// goroutine
 	go func() {
 		data, err := host.AssetDatabase().Read("kaiju-icon.png")

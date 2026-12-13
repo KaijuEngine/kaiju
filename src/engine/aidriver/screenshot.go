@@ -12,41 +12,18 @@ import (
 	"image"
 	"image/png"
 
-	"kaijuengine.com/engine"
 	"kaijuengine.com/rendering"
 )
 
-// capturePNG grabs the last presented frame and returns it PNG-encoded along
-// with its pixel dimensions. It MUST be called on the game-loop thread: it
-// dispatches the GPU readback through host.RunOnRenderThread, which on Windows
-// hops to the render thread and elsewhere runs inline on the caller. The logic
-// mirrors integration_testing's screenshot helpers but encodes to memory
-// instead of a file so the bytes can be streamed straight over HTTP.
-func capturePNG(host *engine.Host) ([]byte, int, int, error) {
-	pixels, width, height, err := capturePixels(host)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	img := image.NewRGBA(image.Rect(0, 0, width, height))
-	copy(img.Pix, pixels)
+// The swapchain already has top-left orientation. Encode the CPU copy on
+// the request worker, outside the window's presentation lock.
+func encodePNG(pixels []byte, width, height int) ([]byte, error) {
+	img := &image.RGBA{Pix: pixels, Stride: width * rendering.BytesInPixel, Rect: image.Rect(0, 0, width, height)}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
-		return nil, 0, 0, fmt.Errorf("failed to encode screenshot: %w", err)
+		return nil, fmt.Errorf("failed to encode screenshot: %w", err)
 	}
-	return buf.Bytes(), width, height, nil
-}
-
-func capturePixels(host *engine.Host) ([]byte, int, int, error) {
-	var pixels []byte
-	var width, height int
-	err := fmt.Errorf("cannot capture screenshot without a valid renderer")
-	host.RunOnRenderThread(func(device *rendering.GPUDevice) {
-		pixels, width, height, err = readDevicePixels(device)
-	})
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	return pixels, width, height, nil
+	return buf.Bytes(), nil
 }
 
 func readDevicePixels(device *rendering.GPUDevice) ([]byte, int, int, error) {

@@ -1,0 +1,225 @@
+package editor
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strings"
+
+	"kaijuengine.com/automation/mcp"
+	"kaijuengine.com/automation/session"
+	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/automation"
+	"kaijuengine.com/editor/editor_embedded_content"
+	"kaijuengine.com/editor/project"
+)
+
+// AutomationCLI is called by both embedded and raw-source entry points before
+// bootstrap initializes a window, audio, rendering or game code.
+func AutomationCLI(args []string) (bool, error) {
+	if len(args) == 0 {
+		return false, nil
+	}
+	switch args[0] {
+	case "run", "eval", "mcp", "inspect", "help", "test", "build", "render":
+		return true, runAutomationCLI(args[0], args[1:], os.Stdin, os.Stdout)
+	}
+	return false, nil
+}
+
+func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) error {
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	launch := fs.Bool("launch", false, "build and launch an instrumented game for this command")
+	root := fs.String("project", ".", "project directory")
+	selector := fs.String("stage", "", "stage name or ID")
+	attach := fs.Bool("attach", false, "connect to a running Kaiju MCP session")
+	port := fs.Int("port", 1337, "localhost MCP port")
+	transport := fs.String("transport", "stdio", "stdio or http")
+	save := fs.Bool("allow-save", false, "grant stage:save() permission")
+	release := fs.Bool("release", false, "package a release build")
+	instrument := fs.Bool("ai-driver", false, "include game MCP in a development build")
+	target := fs.String("target", "", "window, viewport or an offscreen geometry pass")
+	width := fs.Int("width", 960, "offscreen preview width")
+	height := fs.Int("height", 540, "offscreen preview height")
+	camera := fs.String("camera", "", "offscreen camera name or id")
+	path := fs.String("out", "", "output image path")
+	var arg string
+	if len(args) > 0 && !strings.HasPrefix(args[0], "--") {
+		arg = args[0]
+		args = args[1:]
+	}
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() == 1 && arg == "" {
+		arg = fs.Arg(0)
+	} else if fs.NArg() != 0 {
+		return errors.New("unexpected arguments")
+	}
+	if *port < 1 || *port > 65535 {
+		return errors.New("invalid port")
+	}
+	if *launch && (*attach || *release || *save || cmd == "build") {
+		return errors.New("--launch requires a standalone debug session")
+	}
+	switch cmd {
+	case "build", "mcp", "render":
+		if arg != "" {
+			return fmt.Errorf("%s takes flags only", cmd)
+		}
+		if cmd == "render" && *path == "" {
+			return errors.New("render requires --out <image.png>")
+		}
+	case "run", "test", "eval":
+		if arg == "" {
+			return errors.New("a Lua script or expression is required")
+		}
+		if cmd != "eval" {
+			data, err := os.ReadFile(arg)
+			if err != nil {
+				return err
+			}
+			arg = string(data)
+		}
+	}
+	if *transport != "stdio" && (cmd != "mcp" || *transport != "http") {
+		return errors.New("use --transport http with mcp or choose stdio")
+	}
+	if *transport == "http" && strings.TrimSpace(os.Getenv("KAIJU_MCP_TOKEN")) == "" {
+		return errors.New("KAIJU_MCP_TOKEN is required for HTTP")
+	}
+	if cmd == "build" {
+		if *attach {
+			return errors.New("build expects a project directory")
+		}
+		if *release && *instrument {
+			return errors.New("instrumentation is for development builds only")
+		}
+		return buildProject(*root, *release, *instrument)
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer cancel()
+	token := os.Getenv("KAIJU_MCP_TOKEN")
+	var h mcp.Handler
+	if *launch {
+		game, err := launchAutomationGame(ctx, *root, *selector)
+		if err != nil {
+			return err
+		}
+		defer game.Close()
+		h = game.Handler
+	} else if *attach {
+		if token == "" {
+			return errors.New("set KAIJU_MCP_TOKEN to the server's key")
+		}
+		if *transport != "stdio" || *save {
+			return errors.New("attachment uses stdio and the server's permissions")
+		}
+		h = mcp.Client(fmt.Sprintf("http://127.0.0.1:%d/mcp", *port), token)
+	} else {
+		if cmd == "help" {
+			h = automation.Session("headless", nil, automation.Permissions{}).Handler()
+		} else {
+			d, err := authoring.Open(*root, *selector)
+			if err != nil {
+				return err
+			}
+			defer d.Close()
+			h = automation.Session("headless", &automation.Offline{Current: d}, automation.Permissions{Save: *save}).Handler()
+		}
+	}
+	var params = session.Args{}
+	captureOptions := session.Args{}
+	if *target != "" {
+		captureOptions["target"] = *target
+	}
+	if !*attach && !*launch {
+		captureOptions["width"] = *width
+		captureOptions["height"] = *height
+		if *camera != "" {
+			captureOptions["camera"] = *camera
+		}
+	}
+	switch cmd {
+	case "mcp":
+		switch *transport {
+		case "stdio":
+			return mcp.ServeStdio(ctx, in, out, h)
+		case "http":
+			server, err := session.Listen(ctx, *port, token, h)
+			if err != nil {
+				return err
+			}
+			defer server.Close()
+			fmt.Fprintln(os.Stderr, "Kaiju MCP listening at http://"+server.Addr+"/mcp")
+			<-ctx.Done()
+			return nil
+		default:
+			return errors.New("choose stdio or http")
+		}
+	case "inspect", "help":
+		params["query"] = arg
+	case "render":
+		cmd = "capture"
+		params = captureOptions
+	case "run", "test", "eval":
+		if *path != "" {
+			params["capture"] = captureOptions
+		}
+		cmd = "execute"
+		params["script"] = arg
+	}
+	data, err := json.Marshal(params)
+	if err != nil {
+		return err
+	}
+	r, err := h(ctx, cmd, data)
+	if err != nil {
+		return err
+	}
+	if cmd == "capture" || cmd == "execute" && *path != "" {
+		if len(r.PNG) == 0 {
+			return errors.New("no image returned")
+		}
+		if err := os.WriteFile(*path, r.PNG, 0600); err != nil {
+			return err
+		}
+	}
+	return json.NewEncoder(out).Encode(r.Data)
+}
+
+func buildProject(root string, release, instrument bool) error {
+	unlock, err := authoring.AcquireEditorLock(root)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	var p project.Project
+	if err := p.Open(root); err != nil {
+		return err
+	}
+	defer p.FileSystem().Close()
+	p.ReadSourceCode()
+	if p.Settings.EntryPointStage == "" {
+		return errors.New("configure an entry point stage before building")
+	}
+	var tags []string
+	if !release {
+		tags = append(tags, "debug")
+	}
+	if instrument {
+		tags = append(tags, "ai_driver")
+	}
+	if err := p.CompileChecked(tags...); err != nil {
+		return err
+	}
+	if release {
+		return p.Package(&editor_embedded_content.EditorContent{Pfs: p.FileSystem()})
+	}
+	return p.PackageDebug()
+}

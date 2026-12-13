@@ -2,8 +2,8 @@
 
 ## Prerequisites
 
-- Go 1.25.0+
-- C build tools
+- Go 1.26.0+
+- Desktop builds use pure Go with `CGO_ENABLED=0`
 - Vulkan SDK
 
 ## Build
@@ -18,8 +18,8 @@ go build -tags="debug,editor,filedrop" -o ../ ./
 - `debug` — include debug information
 - `editor` — build with editor support
 - `filedrop`, `rawsrc` — additional editor/source modes
-- `ai_driver` — compile in the localhost AI-driver control server (see the
-  `kaiju-aidriver` skill)
+- `ai_driver` — include game MCP support in a development build. The listener
+  requires `KAIJU_MCP_TOKEN` at launch.
 - Platform-specific source files: `*.windows.go`, `*.darwin.go`, `*.linux.go`,
   `*.android.go` (selected automatically by GOOS)
 
@@ -96,6 +96,17 @@ rec.Stop() // call BEFORE any os.Exit so the encoder can finalize
 
 ## Driving a running game
 
-To interact with a *live* game (screenshot + inject mouse/keyboard, then loop),
-build with `-tags ai_driver` and use the **`kaiju-aidriver`** skill, which talks to
-the in-game localhost control server.
+Use the **`kaijuengine-aidriver`** skill for Kaiju MCP. The editor executable
+provides a stdio bridge and one-shot CLI commands. Set `KAIJU_MCP_TOKEN` in
+the client environment to match the running game's token. Substitute your
+editor executable path for `kaiju`.
+
+```sh
+kaiju inspect game.state --attach --port 7777
+kaiju render --attach --port 7777 --out preview.png
+kaiju run playtest.lua --attach --port 7777
+```
+
+For an authorized standalone test launch, use
+`kaiju test playtest.lua --launch --project ./MyGame`. For editor automation,
+enable MCP in Settings and attach on the editor port (default 1337).
