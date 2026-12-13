@@ -14,7 +14,8 @@ import (
 
 func mapQueueFamily(prop vk.QueueFamilyProperties, index int) GPUQueueFamily {
 	return GPUQueueFamily{
-		Index: index,
+		Index:              index,
+		TimestampValidBits: prop.TimestampValidBits,
 		MinImageTransferGranularity: matrix.Vec3i{
 			int32(prop.MinImageTransferGranularity.Width),
 			int32(prop.MinImageTransferGranularity.Height),

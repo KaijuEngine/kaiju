@@ -123,6 +123,7 @@ type requestScroll struct {
 }
 
 type panelData struct {
+	pendingStyle     pendingStyleCache
 	customMaterial   bool
 	cssViewport      bool
 	cssGutter        float32

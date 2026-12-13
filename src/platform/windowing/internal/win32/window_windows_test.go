@@ -133,6 +133,43 @@ func TestNativeWindow(t *testing.T) {
 	}
 }
 
+func TestWindowMessageAllocations(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	w, err := New("Message allocations", 320, 240, 10, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Destroy()
+	w.Poll()
+	var moved, scrolled int
+	w.dispatch = func(e Event) {
+		switch e.Kind {
+		case Move:
+			moved++
+		case MouseScroll:
+			scrolled++
+		}
+	}
+	current, _, _ := user32.NewProc("GetCursor").Call()
+	defer procSetCursor.Call(current)
+	const runs = 100
+	allocs := testing.AllocsPerRun(runs, func() {
+		windowProc(w.hwnd, uwmSetCursor, idcArrow, 0)
+		windowProc(w.hwnd, wmSetCursor, w.hwnd, 1)
+		windowProc(w.hwnd, wmMouseMove, 0, 5|7<<16)
+		windowProc(w.hwnd, wmMouseWheel, 120<<16, 10|20<<16)
+		windowProc(w.hwnd, wmMove, 0, 0)
+	})
+	// AllocsPerRun performs one warmup invocation before measurement.
+	if moved < runs+1 || scrolled < runs+1 || w.activeCursor == 0 {
+		t.Fatalf("missing input: %d moves, %d scrolls, cursor %x", moved, scrolled, w.activeCursor)
+	}
+	if allocs != 0 {
+		t.Fatalf("%g allocations per window message sequence", allocs)
+	}
+}
+
 func TestWin32WheelMessages(t *testing.T) {
 	var native Window
 	var x, y float32

@@ -22,6 +22,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"kaijuengine.com/platform/dynlib"
 )
 
 var (
@@ -84,10 +85,14 @@ func failed(hr uintptr) bool {
 //
 //go:uintptrescapes
 func comCall(aItf uintptr, aIndex int, aArgs ...uintptr) uintptr {
-	vtbl := *(*uintptr)(unsafe.Pointer(aItf))
-	fn := *(*uintptr)(unsafe.Pointer(vtbl + uintptr(aIndex)*unsafe.Sizeof(uintptr(0))))
+	fn := comMethod(aItf, aIndex)
 	r1, _, _ := syscall.SyscallN(fn, append([]uintptr{aItf}, aArgs...)...)
 	return r1
+}
+
+func comMethod(itf uintptr, index int) uintptr {
+	vtbl := *(*uintptr)(unsafe.Pointer(itf))
+	return *(*uintptr)(unsafe.Pointer(vtbl + uintptr(index)*unsafe.Sizeof(uintptr(0))))
 }
 
 // coCreateInstance mirrors CoCreateInstance(rclsid, NULL, CLSCTX_ALL, riid,
@@ -118,8 +123,7 @@ func setEvent(aHandle uintptr) {
 // waitForSingleObject mirrors WaitForSingleObject; returns WAIT_OBJECT_0,
 // WAIT_TIMEOUT, ... .
 func waitForSingleObject(aHandle uintptr, aMilliseconds uint32) uint32 {
-	r, _, _ := procWaitForSingleObject.Call(aHandle, uintptr(aMilliseconds))
-	return uint32(r)
+	return uint32(dynlib.Call2(procWaitForSingleObject.Addr(), aHandle, uintptr(aMilliseconds)))
 }
 
 // closeHandle mirrors CloseHandle.

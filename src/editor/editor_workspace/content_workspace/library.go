@@ -61,7 +61,7 @@ func TypeIcon(name string) string {
 		return "\ue3f4"
 	case "Html", "Css", "Shader", "Spv":
 		return "\ue86f"
-	case "Stage", "Terrain":
+	case "Stage":
 		return "\ue564"
 	case "Font":
 		return "\ue262"

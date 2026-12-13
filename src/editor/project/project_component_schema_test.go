@@ -7,7 +7,7 @@ import (
 
 	"kaijuengine.com/editor/codegen"
 	"kaijuengine.com/engine/component_schema"
-	"kaijuengine.com/engine_entity_data/engine_entity_data_terrain"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_particles"
 )
 
 func TestComponentSchemasSnapshot(t *testing.T) {
@@ -34,12 +34,12 @@ func TestComponentSchemasSnapshot(t *testing.T) {
 			t.Fatalf("inconsistent lookup for %s: %v", schema.ID, err)
 		}
 	}
-	terrain, err := p.ComponentSchema(engine_entity_data_terrain.BindingKey())
+	particles, err := p.ComponentSchema(engine_entity_data_particles.BindingKey())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id, ok := terrain.Field("Id"); !ok || id.Kind != component_schema.Content || !id.Hidden || id.ContentType != "Terrain" {
-		t.Fatalf("hidden terrain reference = %+v", id)
+	if id, ok := particles.Field("Id"); !ok || id.Kind != component_schema.Content || !id.Hidden || id.ContentType != "ParticleSystem" {
+		t.Fatalf("hidden particle system reference = %+v", id)
 	}
 	one, err := p.ComponentSchema(game.RegisterKey)
 	if err != nil {

@@ -63,6 +63,36 @@ func TestDrawAllocations(t *testing.T) {
 	}
 }
 
+func TestDrawIndexedIndirectCountKHR(t *testing.T) {
+	var table dispatch
+	physical := PhysicalDevice(unsafe.Pointer(new(int)))
+	cb := CommandBuffer(unsafe.Pointer(new(int)))
+	buffer := Buffer(unsafe.Pointer(new(int)))
+	bind(physical, &table, nil, nil)
+	bind(cb, &table, nil, nil)
+	defer bindings.Delete(physical)
+	defer bindings.Delete(cb)
+	if HasDrawIndexedIndirectCountKHR(physical) {
+		t.Fatal("reported absent optional entry point")
+	}
+	var got [7]uintptr
+	table[vkCmdDrawIndexedIndirectCountKHR] = syscall.NewCallback(func(cmd, draws, offset, counts, at, limit, stride uintptr) uintptr {
+		got = [7]uintptr{cmd, draws, offset, counts, at, limit, stride}
+		return 0
+	})
+	if !HasDrawIndexedIndirectCountKHR(physical) {
+		t.Fatal("failed to find optional entry point")
+	}
+	if n := testing.AllocsPerRun(100, func() {
+		CmdDrawIndexedIndirectCountKHR(cb, buffer, 40, buffer, 36, 12, 20)
+	}); n != 0 {
+		t.Fatalf("draw count allocated %g times", n)
+	}
+	if got != [7]uintptr{uintptr(cb), uintptr(buffer), 40, uintptr(buffer), 36, 12, 20} {
+		t.Fatalf("unexpected call arguments %v", got)
+	}
+}
+
 func BenchmarkDrawIndexed(b *testing.B) {
 	cb := mockDraw(b)
 	b.ReportAllocs()

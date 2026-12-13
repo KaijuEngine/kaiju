@@ -48,7 +48,8 @@ func TestDispatch(t *testing.T) {
 	if dispatchFor(a) != globals.Load() {
 		t.Fatal("published incomplete table")
 	}
-	missing = ""
+	// The indirect-count extension must remain optional on Vulkan 1.1.
+	missing = "vkCmdDrawIndexedIndirectCountKHR"
 	for _, i := range []Instance{a, b, a} {
 		if err := InitInstance(i); err != nil {
 			t.Fatal(err)
@@ -57,6 +58,9 @@ func TestDispatch(t *testing.T) {
 	}
 	if dispatchFor(a)[vkQueueSubmit] != uintptr(a) || dispatchFor(b)[vkQueueSubmit] != uintptr(b) || dispatchFor(a)[vkCreateInstance] != 1 {
 		t.Fatal("dispatch tables mixed")
+	}
+	if dispatchFor(a)[vkCmdDrawIndexedIndirectCountKHR] != 0 {
+		t.Fatal("missing indirect-count command unexpectedly loaded")
 	}
 	if CreateDebugReportCallback(a, nil, nil, nil) != vk.NotReady {
 		t.Fatal("missing debug extension")

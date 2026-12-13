@@ -1,0 +1,36 @@
+#version 450
+
+// Level 0 stays in the opaque depth attachment. The buffer contains
+// levels 1..N in row-major order, each rounded UP to keep odd edges.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D opaqueDepth;
+layout(std430, set = 0, binding = 1) buffer Pyramid { vec2 limits[]; };
+layout(push_constant) uniform Reduce {
+    uvec2 sourceSize;
+    uint source;
+    uint target;
+};
+
+void main() {
+    uvec2 dst = gl_GlobalInvocationID.xy;
+    uvec2 size = (sourceSize + 1u) / 2u;
+    if (any(greaterThanEqual(dst, size))) return;
+
+    vec2 bounds = vec2(1.0, 0.0);
+    for (uint y = 0; y < 2; ++y) {
+        for (uint x = 0; x < 2; ++x) {
+            uvec2 p = 2u * dst + uvec2(x, y);
+            if (any(greaterThanEqual(p, sourceSize))) continue;
+            vec2 child;
+            if (target == 0) {
+                float z = texelFetch(opaqueDepth, ivec2(p), 0).r;
+                // Unknown coverage cannot be an occluder.
+                child = (z >= 0.0 && z <= 1.0) ? vec2(z) : vec2(0.0, 1.0);
+            } else {
+                child = limits[source + p.y * sourceSize.x + p.x];
+            }
+            bounds = vec2(min(bounds.x, child.x), max(bounds.y, child.y));
+        }
+    }
+    limits[target + dst.y * size.x + dst.x] = bounds;
+}

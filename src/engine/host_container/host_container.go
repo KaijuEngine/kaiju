@@ -9,28 +9,50 @@ package host_container
 import (
 	"log/slog"
 	"runtime"
+	"runtime/trace"
 	"strconv"
-	"strings"
-	"weak"
+	"sync"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/systems/logging"
-	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/chrono"
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
 type Container struct {
 	Host         *engine.Host
+	runMutex     sync.Mutex
+	runID        engine.UpdateId
 	runFunctions []func()
 	// PrepLock receives one value after the first frame. It closes without
 	// a value if startup fails.
 	PrepLock chan struct{}
 }
 
+// RunFunction queues f for a gameplay update. Register a single callback
+// only while there is work to do. An idle registration would force a lone
+// gameplay update through the worker pool every frame.
 func (c *Container) RunFunction(f func()) {
+	c.runMutex.Lock()
+	defer c.runMutex.Unlock()
 	c.runFunctions = append(c.runFunctions, f)
+	if !c.runID.IsValid() {
+		c.runID = c.Host.Updater.AddUpdate(c.runQueued)
+	}
+}
+
+func (c *Container) runQueued(float64) {
+	defer tracing.NewRegion("engine.Host.runFunctions").End()
+	c.runMutex.Lock()
+	c.Host.Updater.RemoveUpdate(&c.runID)
+	batch := c.runFunctions
+	c.runFunctions = nil
+	c.runMutex.Unlock()
+	// Callbacks can enqueue more work for the following update.
+	for _, f := range batch {
+		f()
+	}
 }
 
 func (c *Container) Run(width, height, x, y int, platformState any) error {
@@ -83,27 +105,21 @@ func (c *Container) Run(width, height, x, y int, platformState any) error {
 		c.Host.Render()
 	}
 	c.PrepLock <- struct{}{}
-	traceRegionName := strings.Builder{}
 	for !c.Host.Closing {
-		traceRegionName.Reset()
-		traceRegionName.WriteString("Frame: ")
-		traceRegionName.WriteString(strconv.FormatUint(c.Host.Frame(), 10))
-		r := tracing.NewRegion(traceRegionName.String())
+		name := "Frame"
+		if trace.IsEnabled() {
+			name = "Frame: " + strconv.FormatUint(c.Host.Frame(), 10)
+		}
+		r := tracing.NewRegion(name)
 		c.Host.WaitForFrameRate()
 		deltaTime := clock.Stop()
 		clock.Start()
 		c.Host.Update(deltaTime)
 		if !c.Host.Closing {
 			if useRenderThread {
-				if err := c.Host.RenderThreadProcessPending(); err != nil {
-					slog.Error("Failed to prepare render-thread frame", "error", err)
+				if err := c.Host.RenderThreadNextFrame(); err != nil {
+					slog.Error("Failed to submit render-thread frame", "error", err)
 					c.Host.Close()
-				} else {
-					frame := c.Host.CaptureRenderFrame()
-					if err := c.Host.SubmitRenderFrame(frame); err != nil {
-						slog.Error("Failed to submit render-thread frame", "error", err)
-						c.Host.Close()
-					}
 				}
 			} else {
 				c.Host.Render()
@@ -118,26 +134,10 @@ func (c *Container) Run(width, height, x, y int, platformState any) error {
 func New(name string, logStream *logging.LogStream, adb assets.Database) *Container {
 	defer tracing.NewRegion("host_container.New").End()
 	host := engine.NewHost(name, logStream, adb)
-	c := &Container{
-		Host:         host,
-		runFunctions: []func(){},
-		PrepLock:     make(chan struct{}, 1),
+	return &Container{
+		Host:     host,
+		PrepLock: make(chan struct{}, 1),
 	}
-	cw := weak.Make(c)
-	c.Host.Updater.AddUpdate(func(deltaTime float64) {
-		defer tracing.NewRegion("engine.Host.runFunctions").End()
-		cc := cw.Value()
-		if cc == nil {
-			return
-		}
-		if len(cc.runFunctions) > 0 {
-			for _, f := range cc.runFunctions {
-				f()
-			}
-			cc.runFunctions = klib.WipeSlice(cc.runFunctions)
-		}
-	})
-	return c
 }
 
 func (c *Container) Close() {

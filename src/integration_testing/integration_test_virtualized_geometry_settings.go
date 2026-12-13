@@ -127,16 +127,32 @@ func testVirtualizedGeometrySettings(host *engine.Host) {
 		}
 	}
 	click := func(frame int, target func() *ui.UI) {
-		host.RunAfterFrames(frame, func() { moveToPaintedCenter(host, target()) })
-		host.RunAfterFrames(frame+2, func() { host.Window.Mouse.SetDown(hid.MouseButtonLeft) })
-		host.RunAfterFrames(frame+4, func() { host.Window.Mouse.SetUp(hid.MouseButtonLeft) })
+		var button *ui.UI
+		host.RunAfterFrames(frame, func() {
+			button = target()
+			moveToPaintedCenter(host, button)
+		})
+		host.RunAfterFrames(frame+2, func() {
+			moveToPaintedCenter(host, button)
+			host.Window.Mouse.SetDown(hid.MouseButtonLeft)
+		})
+		host.RunAfterFrames(frame+4, func() {
+			moveToPaintedCenter(host, button)
+			host.Window.Mouse.SetUp(hid.MouseButtonLeft)
+		})
 	}
-	open := func() *ui.UI { return control(content.Doc, "folderSettings") }
+	open := func() *ui.UI {
+		modal = nil // The previous document is destroyed on save.
+		return control(content.Doc, "folderSettings")
+	}
 	option := func(index int) *document.Element {
 		if modal == nil {
 			fail("folder settings did not open")
 		}
-		row, _ := modal.GetElementById("geometryOptions")
+		row, ok := modal.GetElementById("geometryOptions")
+		if !ok || len(row.Children) <= index {
+			fail("folder settings missing geometry options")
+		}
 		return row.Children[index]
 	}
 	save := func() *ui.UI { return control(modal, "save") }

@@ -7,12 +7,14 @@
 package rendering
 
 import (
+	"bytes"
 	"log/slog"
 	"reflect"
 	"sync/atomic"
 	"unsafe"
 
 	"kaijuengine.com/build"
+	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
@@ -36,46 +38,41 @@ type renderViewFrustumCamera interface {
 }
 
 type renderViewCameraCuller struct {
-	camera renderViewFrustumCamera
+	frustum geometry.Frustum
+	valid   bool
+	changed bool
 }
 
-func (c renderViewCameraCuller) IsInView(box geometry.AABB) bool {
-	return box.IntersectsFrustum(c.camera.Frustum())
+func (c *renderViewCameraCuller) IsInView(box geometry.AABB) bool {
+	return box.IntersectsFrustum(c.frustum)
 }
 
-func (c renderViewCameraCuller) ViewChanged() bool {
-	return c.camera.IsDirty()
+func (c *renderViewCameraCuller) ViewChanged() bool {
+	return c.changed
 }
 
-func renderViewCuller(view *RenderView, fallback ViewCuller) ViewCuller {
-	if view == nil {
-		return fallback
-	}
-	camera := view.Camera()
-	if camera == nil {
-		return fallback
+func (c *renderViewCameraCuller) forCamera(camera any, fallback ViewCuller) ViewCuller {
+	// Keep the usual path free of interface-to-interface type assertions.
+	if snapshot, ok := camera.(*cameras.SnapshotCamera); ok {
+		return c.forFrustum(snapshot.Frustum())
 	}
 	if culler, ok := camera.(ViewCuller); ok {
+		c.valid = false
 		return culler
 	}
 	if camera, ok := camera.(renderViewFrustumCamera); ok {
-		return renderViewCameraCuller{camera: camera}
+		return c.forFrustum(camera.Frustum())
 	}
+	c.valid = false
 	return fallback
 }
 
-func renderViewFrameCuller(view RenderViewFrame, fallback ViewCuller) ViewCuller {
-	camera := view.Camera()
-	if camera == nil {
-		return fallback
-	}
-	if culler, ok := camera.(ViewCuller); ok {
-		return culler
-	}
-	if camera, ok := camera.(renderViewFrustumCamera); ok {
-		return renderViewCameraCuller{camera: camera}
-	}
-	return fallback
+func (c *renderViewCameraCuller) forFrustum(f geometry.Frustum) ViewCuller {
+	// The snapshot object can be reused or reordered between frames.
+	// Compare the planes actually consumed by this group, once per view.
+	c.changed = !c.valid || f != c.frustum
+	c.frustum, c.valid = f, true
+	return c
 }
 
 type DrawInstance interface {
@@ -236,9 +233,14 @@ func (s *ShaderDataBase) UpdateModelForView(view *RenderView, viewCuller ViewCul
 	if viewCuller != nil {
 		recalcCulling = viewCuller.ViewChanged()
 	}
-	if s.transform != nil && s.transform.IsDirty() {
+	if s.transform != nil && (s.transform.IsDirty() || s.viewCullStates == nil) {
 		s.forceUpdateTransformModel()
-		s.aabb = container.Transform(s.model)
+		bounds := container.Transform(s.model)
+		if bounds != s.aabb {
+			// A different view may have been hidden while the model moved.
+			clear(s.viewCullStates)
+			s.aabb = bounds
+		}
 		recalcCulling = true
 	} else if s.transform == nil {
 		// No Transform: the model matrix is authoritative — particles write their world
@@ -260,7 +262,9 @@ func (s *ShaderDataBase) UpdateModelForView(view *RenderView, viewCuller ViewCul
 	} else if recalcCulling || !known {
 		culled = !viewCuller.IsInView(s.aabb)
 	}
-	s.viewCullStates[view] = culled
+	if recalcCulling || !known || viewCuller == nil {
+		s.viewCullStates[view] = culled
+	}
 	if view == nil {
 		s.viewCulled = culled
 	}
@@ -293,6 +297,8 @@ func InstanceCopyDataNew(padding int) InstanceCopyData {
 
 type DrawInstanceViewState struct {
 	InstanceDriverData
+	static            *staticInstanceView
+	culler            renderViewCameraCuller
 	rawData           InstanceCopyData
 	boundInstanceData []InstanceCopyData
 	visible           []DrawInstance
@@ -303,8 +309,11 @@ type DrawInstanceViewState struct {
 }
 
 type DrawInstanceFrameData struct {
-	uiOrder      []UIPaintPlacement
+	uiOrder  []UIPaintPlacement
+	revision uint64
+	// Packed CPU bytes, independent of Vulkan's aligned instance stride.
 	raw          []byte
+	uploaded     [maxFramesInFlight]bool
 	bound        [][]byte
 	models       []matrix.Mat4
 	visibleCount int
@@ -321,6 +330,7 @@ func NewDrawInstanceViewState(dataSize int) DrawInstanceViewState {
 type DrawInstanceGroup struct {
 	Mesh *Mesh
 	InstanceDriverData
+	static            *StaticInstances
 	MaterialInstance  *Material
 	Layer             RenderLayerMask
 	viewCuller        ViewCuller
@@ -332,6 +342,7 @@ type DrawInstanceGroup struct {
 	visibleCount      int
 	sort              int
 	destroyed         bool
+	hasOrderedUI      bool
 }
 
 func NewDrawInstanceGroup(mesh *Mesh, dataSize int, viewCuller ViewCuller) DrawInstanceGroup {
@@ -414,6 +425,11 @@ func (d *DrawInstanceGroup) syncViewStateTemplates() {
 }
 
 func (d *DrawInstanceGroup) AddInstance(instance DrawInstance) {
+	// Determine the optional paint capability at registration. The 3D
+	// path avoids probing every instance in every cascade and camera.
+	if !d.hasOrderedUI {
+		_, d.hasOrderedUI = instance.(orderedUIInstance)
+	}
 	d.Instances = append(d.Instances, instance)
 	d.rawData.length = d.TotalSize()
 	for i := range d.MaterialInstance.shaderInfo.LayoutGroups {
@@ -479,10 +495,12 @@ func (d *DrawInstanceGroup) collectVisibleInstancesForView(state *DrawInstanceVi
 		if instanceBase.uiPaintReplaced {
 			continue
 		}
-		if paint, ok := instance.(orderedUIInstance); ok {
-			owner := paint.UIPaintPlacement().View
-			if owner != nil && owner != view || owner == nil && isolated {
-				continue
+		if d.hasOrderedUI {
+			if paint, ok := instance.(orderedUIInstance); ok {
+				owner := paint.UIPaintPlacement().View
+				if owner != nil && owner != view || owner == nil && isolated {
+					continue
+				}
 			}
 		}
 		if !instanceBase.UpdateModelForView(view, viewCuller, d.Mesh.Bounds()) {
@@ -493,6 +511,7 @@ func (d *DrawInstanceGroup) collectVisibleInstancesForView(state *DrawInstanceVi
 	}
 	if count < len(d.Instances) {
 		d.rawData.length = count * (d.instanceSize + d.rawData.padding)
+		clear(d.Instances[count:])
 		d.Instances = d.Instances[:count]
 		d.syncViewStateTemplates()
 	}
@@ -500,6 +519,13 @@ func (d *DrawInstanceGroup) collectVisibleInstancesForView(state *DrawInstanceVi
 
 func (d *DrawInstanceGroup) UpdateData(device *GPUDevice, frame int, lights LightsForRender) {
 	d.UpdateDataForView(device, frame, lights, nil)
+}
+
+// GPU placement culling and light-space caster selection both require
+// candidates that may lie outside the camera's own frustum.
+func (d *DrawInstanceGroup) bypassCameraCulling() bool {
+	mat := d.MaterialInstance
+	return d.static != nil || (mat != nil && mat.renderPass != nil && mat.renderPass.IsShadowPass())
 }
 
 func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, lights LightsForRender, view *RenderView) {
@@ -514,9 +540,11 @@ func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, ligh
 	state.visibleCount = 0
 	state.geometry.models = state.geometry.models[:0]
 	instanceIndex := 0
-	viewCuller := renderViewCuller(view, d.viewCuller)
-	if d.EffectiveLayer() == RenderLayerUI {
-		viewCuller = d.viewCuller
+	viewCuller := d.viewCuller
+	if d.bypassCameraCulling() {
+		viewCuller = nil
+	} else if view != nil && d.EffectiveLayer() != RenderLayerUI {
+		viewCuller = state.culler.forCamera(view.Camera(), d.viewCuller)
 	}
 	d.collectVisibleInstancesForView(state, view, viewCuller, lights)
 	for _, instance := range state.visible {
@@ -573,15 +601,13 @@ func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, ligh
 }
 
 func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view RenderViewFrame) {
+	if d.destroyed {
+		return
+	}
 	defer tracing.NewRegion("DrawInstanceGroup.CaptureData").End()
 	state := d.viewStateForView(view.Key())
 	d.syncCapturePadding(state)
-	stride := d.instanceSize + state.rawData.padding
 	count := len(d.Instances)
-	if cap(state.frameData.raw) < count*stride {
-		state.frameData.raw = make([]byte, 0, count*stride)
-	}
-	state.frameData.raw = state.frameData.raw[:0]
 	state.frameData.uiOrder = state.frameData.uiOrder[:0]
 	state.frameData.models = state.frameData.models[:0]
 	if len(state.frameData.bound) < len(state.boundInstanceData) {
@@ -595,28 +621,48 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 		state.frameData.bound[i] = state.frameData.bound[i][:0]
 	}
 	state.visibleCount = 0
-	viewCuller := renderViewFrameCuller(view, d.viewCuller)
-	if d.EffectiveLayer() == RenderLayerUI {
-		viewCuller = d.viewCuller
+	viewCuller := d.viewCuller
+	if d.bypassCameraCulling() {
+		viewCuller = nil
+	} else if d.EffectiveLayer() != RenderLayerUI {
+		viewCuller = state.culler.forCamera(view.Camera(), d.viewCuller)
 	}
 	d.collectVisibleInstancesForView(state, view.Key(), viewCuller, lights)
+	// Compare the actual shader bytes. Gameplay can mutate them directly even
+	// when neither the transform nor the camera changed.
+	need := len(state.visible) * d.instanceSize
+	changed := len(state.frameData.raw) != need
+	if cap(state.frameData.raw) < need {
+		state.frameData.raw = make([]byte, need)
+	}
+	state.frameData.raw = state.frameData.raw[:need]
 	for _, instance := range state.visible {
-		if ordered, ok := instance.(orderedUIInstance); ok {
-			state.frameData.uiOrder = append(state.frameData.uiOrder, ordered.UIPaintPlacement())
+		if d.hasOrderedUI {
+			if ordered, ok := instance.(orderedUIInstance); ok {
+				state.frameData.uiOrder = append(state.frameData.uiOrder, ordered.UIPaintPlacement())
+			}
 		}
 		if len(state.boundInstanceData) > 0 {
 			for binding := range state.boundInstanceData {
 				d.captureBoundData(state, binding, instance)
 			}
 		}
-		start := len(state.frameData.raw)
-		state.frameData.raw = append(state.frameData.raw, make([]byte, stride)...)
-		copyFromPointer(state.frameData.raw[start:start+d.instanceSize],
-			instance.Base().DataPointer(), d.instanceSize)
+		start := state.visibleCount * d.instanceSize
+		dst := state.frameData.raw[start : start+d.instanceSize]
+		base := instance.Base()
+		src := unsafe.Slice((*byte)(base.DataPointer()), d.instanceSize)
+		if changed || !bytes.Equal(dst, src) {
+			copy(dst, src)
+			changed = true
+		}
 		state.visibleCount++
 		if d.Mesh.virtual != nil {
-			state.frameData.models = append(state.frameData.models, instance.Base().model)
+			state.frameData.models = append(state.frameData.models, base.model)
 		}
+	}
+	if changed {
+		state.frameData.revision++
+		clear(state.frameData.uploaded[:])
 	}
 	d.visibleCount = state.visibleCount
 	state.frameData.visibleCount = state.visibleCount
@@ -675,8 +721,12 @@ func (d *DrawInstanceGroup) captureBoundStride(state *DrawInstanceViewState, bin
 
 func (d *DrawInstanceGroup) applyCapturedDataForView(device *GPUDevice, frame int, state *DrawInstanceViewState) {
 	if state.generatedSets {
-		if base := state.rawData.byteMapping[frame]; base != nil && len(state.frameData.raw) > 0 {
-			copyToPointer(base, state.frameData.raw)
+		if !state.frameData.uploaded[frame] && len(state.frameData.raw) > 0 {
+			if !d.uploadCapturedInstances(frame, state) {
+				state.visibleCount, d.visibleCount = 0, 0
+				return
+			}
+			state.frameData.uploaded[frame] = true
 		}
 		for binding := range state.frameData.bound {
 			if binding >= len(state.boundInstanceData) {
@@ -689,13 +739,35 @@ func (d *DrawInstanceGroup) applyCapturedDataForView(device *GPUDevice, frame in
 		}
 	}
 	state.visibleCount = state.frameData.visibleCount
-	state.geometry.models = append(state.geometry.models[:0], state.frameData.models...)
+	// The capture barrier protects both slices through command recording.
+	state.geometry.models = state.frameData.models
 	d.visibleCount = state.visibleCount
 	d.bindInstanceDriverData(state)
 	if len(d.Instances) == 0 {
 		device.LogicalDevice.DestroyGroup(d)
 		d.destroyed = true
 	}
+}
+
+func (d *DrawInstanceGroup) uploadCapturedInstances(frame int, state *DrawInstanceViewState) bool {
+	// The first resize may run after capture. Use the actual GPU layout here,
+	// including on the first submission and after a shader layout change.
+	base := state.rawData.byteMapping[frame]
+	stride := int(state.instanceBuffer.size)
+	count := state.frameData.visibleCount
+	if base == nil || stride < d.instanceSize || count > state.instanceCapacity.Capacity() {
+		return false
+	}
+	src := state.frameData.raw
+	if stride == d.instanceSize {
+		copyToPointer(base, src)
+	} else {
+		dst := unsafe.Slice((*byte)(base), count*stride)
+		for i := range count {
+			copy(dst[i*stride:], src[i*d.instanceSize:(i+1)*d.instanceSize])
+		}
+	}
+	return true
 }
 
 func copyFromPointer(dst []byte, src unsafe.Pointer, size int) {

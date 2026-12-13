@@ -7,6 +7,7 @@
 package engine
 
 import (
+	"slices"
 	"unsafe"
 
 	"kaijuengine.com/engine/cameras"
@@ -34,6 +35,15 @@ type renderWindowSnapshot struct {
 	height int32
 }
 
+// A single owner holds the CPU snapshot through command recording. GPU data
+// lives separately in the renderer's per-swapchain-frame buffers.
+type renderFrameStorage struct {
+	frame       RenderFrame
+	window      renderWindowSnapshot
+	primary, ui cameras.SnapshotCamera
+	viewCameras []cameras.SnapshotCamera
+}
+
 func (w renderWindowSnapshot) GetDrawableSize() (int32, int32) { return w.width, w.height }
 func (w renderWindowSnapshot) GetInstanceExtensions() []string {
 	return w.window.GetInstanceExtensions()
@@ -43,44 +53,53 @@ func (w renderWindowSnapshot) PlatformInstance() unsafe.Pointer {
 	return w.window.PlatformInstance()
 }
 
+// CaptureRenderFrame gives callers an independent snapshot they can retain.
+// The automatic frame loop reuses private storage instead.
 func (host *Host) CaptureRenderFrame() RenderFrame {
+	slot := &renderFrameStorage{}
+	host.prepareRenderFrame(slot)
+	return slot.frame
+}
+
+func (host *Host) prepareRenderFrame(slot *renderFrameStorage) {
 	defer tracing.NewRegion("Host.CaptureRenderFrame").End()
 	host.workGroup.Execute(matrix.TransformWorkGroup, &host.threads)
 	host.RenderViews.SetDefaultCamera(host.Cameras.Primary.Camera)
 	host.Drawings.PreparePending(host.PrimaryCamera().NumCSMCascades())
-	frame := host.captureRenderFrame()
-	host.Drawings.CaptureFrameData(frame.Lights, frame.Views)
+	host.captureRenderFrame(slot)
+	host.Drawings.CaptureFrameData(slot.frame.Lights, slot.frame.Views)
 	host.workGroup.Execute(matrix.TransformResetWorkGroup, &host.threads)
-	return frame
 }
 
-func (host *Host) captureRenderFrame() RenderFrame {
+func (host *Host) captureRenderFrame(slot *renderFrameStorage) {
 	width := int32(host.Window.Width())
 	height := int32(host.Window.Height())
-	primaryCamera := cameras.NewSnapshotCamera(host.Cameras.Primary.Camera)
-	uiCamera := cameras.NewSnapshotCamera(host.Cameras.UI.Camera)
-	frame := RenderFrame{
-		ID: host.Frame(),
-		Window: renderWindowSnapshot{
-			window: host.Window,
-			width:  width,
-			height: height,
-		},
-		PrimaryCamera: primaryCamera,
-		UICamera:      uiCamera,
+	slot.window = renderWindowSnapshot{window: host.Window, width: width, height: height}
+	slot.primary.Capture(host.Cameras.Primary.Camera)
+	slot.ui.Capture(host.Cameras.UI.Camera)
+	host.lighting.Update(slot.primary.Position())
+	lights := host.captureRenderLights(slot.frame.Lights.Lights)
+	views := host.captureRenderViews(slot)
+	slot.frame = RenderFrame{
+		ID:            host.Frame(),
+		Window:        &slot.window,
+		PrimaryCamera: &slot.primary,
+		UICamera:      &slot.ui,
+		Lights:        lights,
+		Views:         views,
 		Runtime:       matrix.Float(host.Runtime()),
 		Width:         width,
 		Height:        height,
 	}
-	host.lighting.Update(primaryCamera.Position())
-	frame.Lights = host.captureRenderLights()
-	frame.Views = host.captureRenderViews(primaryCamera)
-	return frame
 }
 
-func (host *Host) captureRenderLights() rendering.LightsForRender {
+func (host *Host) captureRenderLights(dst []rendering.Light) rendering.LightsForRender {
+	src := host.lighting.Lights.Cache
+	if len(src) < len(dst) {
+		clear(dst[len(src):])
+	}
 	lights := rendering.LightsForRender{
-		Lights:     append([]rendering.Light(nil), host.lighting.Lights.Cache...),
+		Lights:     append(dst[:0], src...),
 		HasChanges: host.lighting.Lights.HasChanges(),
 	}
 	if host.lighting.Lights.ConsumeFrameDirty() {
@@ -89,15 +108,38 @@ func (host *Host) captureRenderLights() rendering.LightsForRender {
 	return lights
 }
 
-func (host *Host) captureRenderViews(primaryCamera cameras.Camera) []rendering.RenderViewFrame {
-	views := host.RenderViews.FrameViews()
+func (host *Host) captureRenderViews(slot *renderFrameStorage) []rendering.RenderViewFrame {
+	previous := slot.frame.Views
+	views := host.RenderViews.AppendFrameViews(previous[:0])
+	if len(views) < len(previous) {
+		clear(previous[len(views):])
+	}
+	slot.viewCameras = slices.Grow(slot.viewCameras[:0], len(views))[:len(views)]
 	for i := range views {
-		if views[i].Options.Camera == nil {
-			views[i].Options.Camera = primaryCamera
-			continue
+		// Reuse the primary snapshot and keep built-in camera types off the
+		// dynamic interface assertion path, which can allocate a type cache.
+		var camera cameras.Camera
+		switch src := views[i].Options.Camera.(type) {
+		case nil:
+		case *cameras.StandardCamera:
+			if src != nil && src != host.Cameras.Primary.Camera {
+				camera = src
+			}
+		case *cameras.TurntableCamera:
+			if src != nil && src != host.Cameras.Primary.Camera {
+				camera = src
+			}
+		default:
+			var ok bool
+			if camera, ok = src.(cameras.Camera); !ok {
+				continue
+			}
 		}
-		if camera, ok := views[i].Options.Camera.(cameras.Camera); ok {
-			views[i].Options.Camera = cameras.NewSnapshotCamera(camera)
+		if camera == nil {
+			views[i].Options.Camera = &slot.primary
+		} else {
+			slot.viewCameras[i].Capture(camera)
+			views[i].Options.Camera = &slot.viewCameras[i]
 		}
 	}
 	return views
@@ -116,7 +158,9 @@ func (host *Host) ProcessPendingRenderResources() {
 	host.meshCache.ProcessPending()
 }
 
-func (host *Host) renderCapturedFrame(frame RenderFrame) {
+// A successful RunAfterRender callback can retain the snapshot indefinitely.
+// Return true when the owner must relinquish it instead of reusing its slot.
+func (host *Host) renderCapturedFrame(frame RenderFrame) (published bool) {
 	defer tracing.NewRegion("RenderThread.RenderFrame").End()
 	if !host.hasValidRenderer() || !host.Drawings.HasDrawings() {
 		return
@@ -137,9 +181,10 @@ func (host *Host) renderCapturedFrame(frame RenderFrame) {
 		frame.UICamera, frame.Lights, float32(frame.Runtime), frame.Views) {
 		host.Drawings.Render(gpuDevice, frame.Lights, frame.Views)
 		if host.Window.SwapBuffersWithContainer(frame.Window, frame.Width, frame.Height) {
-			host.runAfterRenderCallbacks(gpuDevice, frame)
+			return host.runAfterRenderCallbacks(gpuDevice, frame)
 		}
 	}
+	return false
 }
 
 func (host *Host) TeardownRenderer() {
@@ -177,7 +222,7 @@ func (host *Host) runBeforeRenderCallbacks() {
 	}
 }
 
-func (host *Host) runAfterRenderCallbacks(device *rendering.GPUDevice, frame RenderFrame) {
+func (host *Host) runAfterRenderCallbacks(device *rendering.GPUDevice, frame RenderFrame) bool {
 	defer tracing.NewRegion("Host.RunAfterRenderCallbacks").End()
 	host.runnerMutex.Lock()
 	callbacks := append([]afterRenderRun(nil), host.postRenderRunner...)
@@ -187,4 +232,5 @@ func (host *Host) runAfterRenderCallbacks(device *rendering.GPUDevice, frame Ren
 	for i := range callbacks {
 		callbacks[i](device, frame)
 	}
+	return len(callbacks) != 0
 }

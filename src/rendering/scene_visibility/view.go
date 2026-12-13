@@ -1,0 +1,123 @@
+package scene_visibility
+
+import (
+	"math/bits"
+	"unsafe"
+
+	"kaijuengine.com/engine/geometry"
+	"kaijuengine.com/matrix"
+)
+
+// Range indexes the persistent placement ID table. All offsets and counts
+// are in elements, not bytes.
+type Range struct{ First, Count uint32 }
+
+// Batch refers to consecutive ranges for one prototype. Count is the number
+// of visible placements across those ranges. Only nonempty batches are emitted.
+type Batch struct{ Prototype, FirstRange, RangeCount, Count uint32 }
+
+// Result holds read-only slices valid until the next Cull on the same View.
+type Result struct {
+	Batches []Batch
+	Ranges  []Range
+}
+
+// View owns the reusable scratch for one frustum query. Use independent views
+// for concurrent cameras or frame slots that still consume previous results.
+type View struct {
+	index   *Index
+	batches []Batch
+	ranges  []Range
+	planes  [6]plane
+}
+
+func (idx *Index) NewView() *View {
+	return &View{index: idx, batches: make([]Batch, 0, len(idx.prototypes)), ranges: make([]Range, 0, idx.maxRanges)}
+}
+
+// StorageBytes counts the reserved backing arrays of this view.
+func (v *View) StorageBytes() uint64 {
+	return uint64(cap(v.batches))*uint64(unsafe.Sizeof(Batch{})) + uint64(cap(v.ranges))*uint64(unsafe.Sizeof(Range{}))
+}
+
+// Cull returns exact AABB/frustum survivors in ascending prototype order.
+// Even an unchanged frustum is re-evaluated. No per-placement stream is copied.
+func (v *View) Cull(f geometry.Frustum) Result {
+	v.batches = v.batches[:0]
+	v.ranges = v.ranges[:0]
+	for i, p := range f.Planes {
+		v.planes[i] = plane{normal: p.Normal, dot: p.Dot}
+		for axis, n := range p.Normal {
+			if n > 0 {
+				v.planes[i].far[axis] = 1
+			}
+		}
+	}
+	for _, p := range v.index.prototypes {
+		b := Batch{Prototype: p.id, FirstRange: uint32(len(v.ranges))}
+		v.visit(p.root, 0x3f, &b)
+		if b.Count != 0 {
+			b.RangeCount = uint32(len(v.ranges)) - b.FirstRange
+			v.batches = append(v.batches, b)
+		}
+	}
+	return Result{v.batches, v.ranges}
+}
+
+// Match geometry.AABB.IntersectsFrustum exactly, including evaluation order on
+// boundary cases. The opposite corner determines which planes can be skipped
+// for all descendants of a fully contained node.
+type plane struct {
+	normal matrix.Vec3
+	dot    matrix.Float
+	far    [3]uint8
+}
+
+func (p *plane) distance(b *bounds, opposite uint8) matrix.Float {
+	return p.normal[0]*b[p.far[0]^opposite][0] +
+		p.normal[1]*b[p.far[1]^opposite][1] +
+		p.normal[2]*b[p.far[2]^opposite][2] + p.dot
+}
+
+func (v *View) visit(id uint32, mask uint8, batch *Batch) {
+	n := &v.index.nodes[id]
+	for todo := mask; todo != 0; todo &= todo - 1 {
+		i := bits.TrailingZeros8(todo)
+		p := &v.planes[i]
+		if p.distance(&n.box, 0) < 0 {
+			return
+		}
+		if p.distance(&n.box, 1) >= 0 {
+			mask &^= 1 << i
+		}
+	}
+	if mask == 0 {
+		v.emit(n.first, n.end-n.first, batch)
+	} else if n.right != 0 {
+		v.visit(id+1, mask, batch)
+		v.visit(n.right, mask, batch)
+	} else {
+	placements:
+		for i := n.first; i < n.end; i++ {
+			for todo := mask; todo != 0; todo &= todo - 1 {
+				p := &v.planes[bits.TrailingZeros8(todo)]
+				if p.distance(&v.index.boxes[i], 0) < 0 {
+					continue placements
+				}
+			}
+			v.emit(i, 1, batch)
+		}
+	}
+}
+
+func (v *View) emit(first, count uint32, b *Batch) {
+	b.Count += count
+	if uint32(len(v.ranges)) > b.FirstRange {
+		last := &v.ranges[len(v.ranges)-1]
+		if last.First+last.Count == first {
+			last.Count += count
+			return
+		}
+	}
+	v.ranges = append(v.ranges, Range{first, count})
+}

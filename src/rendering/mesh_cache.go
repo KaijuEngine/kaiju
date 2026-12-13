@@ -239,6 +239,10 @@ func (m *MeshCache) Destroy() {
 	clear(m.refresh)
 	if m.device != nil {
 		m.device.geometry.destroy(m.device)
+		if c := &m.device.static; c.shader != nil {
+			m.device.destroyShaderHandleImpl(c.shader.RenderId)
+			*c = staticInstanceCompute{}
+		}
 	}
 	m.meshes = make(map[string]*Mesh)
 }

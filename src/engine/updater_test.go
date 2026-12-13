@@ -49,7 +49,12 @@ func TestUpdaterConcurrentCallbackChanges(t *testing.T) {
 		id = u.AddUpdate(func(dt float64) {
 			u.RemoveUpdate(&id)
 			removed.Add(1)
-			u.AddUpdate(func(dt float64) { added.Add(1) })
+			u.AddUpdate(func(dt float64) {
+				if dt != 2 {
+					t.Errorf("replacement callback received delta %v, want 2", dt)
+				}
+				added.Add(1)
+			})
 		})
 	}
 	u.Update(1)

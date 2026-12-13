@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"image"
 	"runtime"
+	"syscall"
 	"unsafe"
 )
 
@@ -82,6 +83,6 @@ func (s *Window) SetCursorHandle(cursor uintptr) {
 }
 
 func LoadSharedCursor(resource uintptr) uintptr {
-	handle, _, _ := procLoadCursorW.Call(0, resource)
+	handle, _, _ := syscall.SyscallN(procLoadCursorW.Addr(), 0, resource)
 	return handle
 }

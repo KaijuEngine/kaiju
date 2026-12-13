@@ -29,6 +29,10 @@ func ToTurntable(camera *StandardCamera) *TurntableCamera {
 	}
 	tc.updateView = tc.internalUpdateView
 	tc.updateProjection = tc.internalUpdateProjection
+	// The copied camera must not rewrite its source's projection cache.
+	tc.csmSplits = nil
+	tc.csmProjections = nil
+	tc.csmDirty = true
 	return tc
 }
 

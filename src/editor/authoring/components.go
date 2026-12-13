@@ -23,7 +23,6 @@ import (
 	particles "kaijuengine.com/engine_entity_data/engine_entity_data_particles"
 	physics "kaijuengine.com/engine_entity_data/engine_entity_data_physics"
 	animation "kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
-	terrain "kaijuengine.com/engine_entity_data/engine_entity_data_terrain"
 	tween "kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
 	"kaijuengine.com/matrix"
 )
@@ -35,7 +34,6 @@ var componentTypes = map[string]engine.EntityData{
 	"light":     light.LightEntityData{},
 	"particles": particles.ParticleSystemEntityData{},
 	"rigidbody": physics.Box3DBodyEntityData{},
-	"terrain":   terrain.TerrainEntityData{},
 	"sound":     audio.PlaySoundEntityData{},
 	"music":     audio.PlayMusicEntityData{},
 	"animation": animation.SkinAnimationEntityData{},

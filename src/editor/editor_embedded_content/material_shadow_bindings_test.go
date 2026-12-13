@@ -13,8 +13,42 @@ import (
 	"strings"
 	"testing"
 
+	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/rendering"
 )
+
+func TestMaskedDepthMaterialBindings(t *testing.T) {
+	root := filepath.FromSlash("editor_content/renderer")
+	var main rendering.MaterialData
+	readJSON(t, filepath.Join(root, "materials", "pbr_masked.material"), &main)
+	if !main.CastsShadows || !main.ReceivesShadows {
+		t.Fatal("masked material must cast and receive directional shadows")
+	}
+	for _, pair := range [rendering.MaxCascades][2]string{
+		{assets.MaterialDefinitionLightDepth, assets.MaterialDefinitionMaskedDepth},
+		{assets.MaterialDefinitionLightDepthCSM1, assets.MaterialDefinitionMaskedDepthCSM1},
+		{assets.MaterialDefinitionLightDepthCSM2, assets.MaterialDefinitionMaskedDepthCSM2},
+	} {
+		var opaque, masked rendering.MaterialData
+		readJSON(t, filepath.Join(root, "materials", pair[0]), &opaque)
+		readJSON(t, filepath.Join(root, "materials", pair[1]), &masked)
+		if opaque.RenderPass != masked.RenderPass || len(masked.Textures) != 1 ||
+			masked.CastsShadows || masked.ReceivesShadows || masked.IsLit {
+			t.Fatalf("%s must write the shared depth attachment with one alpha texture", pair[1])
+		}
+		var pipeline rendering.ShaderPipelineData
+		readJSON(t, filepath.Join(root, "pipelines", masked.ShaderPipeline), &pipeline)
+		if pipeline.Rasterization.CullMode != "None" || !pipeline.DepthStencil.DepthWriteEnable {
+			t.Fatalf("%s must write depth from both faces", pair[1])
+		}
+		var shader rendering.ShaderData
+		readJSON(t, filepath.Join(root, "shaders", masked.Shader), &shader)
+		if shader.VertexFlags != "-DMASKED" || shader.FragmentFlags != "-DMASKED" ||
+			!hasDescriptorBinding(shader.Compile(), 1, "sampler2D", 1) {
+			t.Fatalf("%s lacks a masked depth variant or diffuse sampler", pair[1])
+		}
+	}
+}
 
 func TestPBRAmbientIsAppliedBeforeDirectLightFacingGuard(t *testing.T) {
 	path := filepath.FromSlash("editor_content/renderer/src/pbr_lighting.glsl")

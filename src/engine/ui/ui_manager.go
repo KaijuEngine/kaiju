@@ -33,8 +33,13 @@ type Manager struct {
 	pools                      pooling.PoolGroup[UI]
 	hovered                    [][]*UI
 	itrRoots                   []*UI
-	itrChildren                []*UI
 	itrAll                     []*UI
+	updateJobs                 []func(int)
+	cleanJobs                  []func(int)
+	cleanCount                 int
+	jobWait                    sync.WaitGroup
+	jobDelta                   float64
+	paintJob                   func()
 	updateId                   engine.UpdateId
 	skipUpdate                 int
 	resizeEvtId, scaleEvtId    events.Id
@@ -70,6 +75,10 @@ func (man *Manager) SetRootBackgroundColor(c matrix.Color) {
 	})
 }
 
+// Amortize the worker queue and wakeup over several elements. Small
+// overlays need only one batch and can stay on the calling thread.
+const uiBatchSize = 16
+
 func (man *Manager) update(deltaTime float64) {
 	defer tracing.NewRegion("ui.Manager.update").End()
 	if man.windowMinimized || (man.skipUpdate > 0 && !man.windowResized) {
@@ -77,10 +86,7 @@ func (man *Manager) update(deltaTime float64) {
 	}
 	man.tickStyleTimelines(deltaTime)
 	man.itrRoots = klib.WipeSlice(man.itrRoots)
-	man.itrChildren = klib.WipeSlice(man.itrChildren)
 	man.itrAll = klib.WipeSlice(man.itrAll)
-	// There is no update without a host, this is safe
-	wg := sync.WaitGroup{}
 	man.pools.Each(func(elm *UI) {
 		if elm.entity.IsDestroyed() {
 			return
@@ -88,26 +94,26 @@ func (man *Manager) update(deltaTime float64) {
 		if elm.entity.IsRoot() {
 			man.itrRoots = append(man.itrRoots, elm)
 		} else {
-			man.itrChildren = append(man.itrChildren, elm)
+			man.itrAll = append(man.itrAll, elm)
 		}
 	})
-	// First we update all the root UI elements, this will stabilize the tree
-	wg.Add(len(man.itrRoots))
-	threads := man.Host.UIThreads()
-	work := make([]func(int), len(man.itrRoots))
-	for i := range man.itrRoots {
-		work[i] = func(int) {
-			man.itrRoots[i].cleanIfNeeded()
-			wg.Done()
-		}
-	}
-	threads.AddWork(work)
-	wg.Wait()
-	// Then we go through and update all the remaining UI elements
-	man.itrAll = append(man.itrAll, man.itrChildren...)
 	man.itrAll = append(man.itrAll, man.itrRoots...)
-	wg.Add(len(man.itrAll))
-	tCount := threads.ThreadCount()
+	batches := (len(man.itrAll) + uiBatchSize - 1) / uiBatchSize
+	// Stabilize the tree first. Cleaning a root visits its descendants,
+	// so use total element count to size this phase but never split a tree.
+	man.cleanCount = min(batches, len(man.itrRoots))
+	for len(man.cleanJobs) < man.cleanCount {
+		i := len(man.cleanJobs)
+		man.cleanJobs = append(man.cleanJobs, func(int) {
+			n := len(man.itrRoots)
+			for _, root := range man.itrRoots[i*n/man.cleanCount : (i+1)*n/man.cleanCount] {
+				root.cleanIfNeeded()
+			}
+			man.jobWait.Done()
+		})
+	}
+	man.runJobs(man.cleanJobs[:man.cleanCount])
+	tCount := max(1, man.Host.UIThreads().ThreadCount())
 	if len(man.hovered) != tCount {
 		man.hovered = make([][]*UI, tCount)
 	} else {
@@ -115,26 +121,47 @@ func (man *Manager) update(deltaTime float64) {
 			man.hovered[i] = klib.WipeSlice(man.hovered[i])
 		}
 	}
-	work = make([]func(int), len(man.itrAll))
-	for i := range man.itrAll {
-		work[i] = func(threadId int) {
-			e := man.itrAll[i]
-			e.updateFromManager(deltaTime)
-			if e.IsActive() && e.flags.hovering() && !e.IsType(ElementTypeLabel) && e.ToPanel().Background() != nil {
-				man.hovered[threadId] = append(man.hovered[threadId], e)
+	man.jobDelta = deltaTime
+	// Cached workers capture offsets only. The batch finishes before the
+	// next update changes the iteration slices or delta.
+	for len(man.updateJobs) < batches {
+		start := len(man.updateJobs) * uiBatchSize
+		man.updateJobs = append(man.updateJobs, func(threadId int) {
+			end := min(start+uiBatchSize, len(man.itrAll))
+			for _, e := range man.itrAll[start:end] {
+				e.updateFromManager(man.jobDelta)
+				if e.IsActive() && e.flags.hovering() && !e.IsType(ElementTypeLabel) && e.ToPanel().Background() != nil {
+					man.hovered[threadId] = append(man.hovered[threadId], e)
+				}
 			}
-			wg.Done()
-		}
+			man.jobWait.Done()
+		})
 	}
-	threads.AddWork(work)
-	wg.Wait()
+	man.runJobs(man.updateJobs[:batches])
 	// Rooted previews can attach elements from another manager. Finish layout
 	// and input for every manager before capturing the shared paint tree.
 	if man.Host.HasRenderer() {
-		man.Host.RunAfterUI(man.updatePaint)
+		if man.paintJob == nil {
+			man.paintJob = man.updatePaint
+		}
+		man.Host.RunAfterUI(man.paintJob)
 	}
 	man.modalLayerChanged = false
 	man.windowResized = false
+}
+
+func (man *Manager) runJobs(jobs []func(int)) {
+	if len(jobs) == 0 {
+		return
+	}
+	man.jobWait.Add(len(jobs))
+	if len(jobs) == 1 {
+		// No other worker is accessing this manager's hover lists.
+		jobs[0](0)
+		return
+	}
+	man.Host.UIThreads().AddWork(jobs)
+	man.jobWait.Wait()
 }
 
 func (man *Manager) Hovered() []*UI {
@@ -288,8 +315,11 @@ func (man *Manager) Remove(ui *UI) {
 	}
 	id := ui.id
 	pid := ui.poolId
-	man.pools.Remove(pid, id)
 	ui.layout.Stylizer = nil
+	if ui.elmData != nil {
+		*ui.pendingCache() = pendingStyleCache{}
+	}
+	man.pools.Remove(pid, id)
 }
 
 func (man *Manager) Reserve(additionalElements int) {

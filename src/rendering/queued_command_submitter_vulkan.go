@@ -17,6 +17,18 @@ import (
 
 const queuedCommandStageCount = 2
 
+// Vulkan consumes the submit and present arguments synchronously. Reuse
+// their backing storage on the render thread across stages and frame slots.
+type submissionScratch struct {
+	commands     []vk.CommandBuffer
+	fence        vk.Fence
+	info         vk.SubmitInfo
+	wait, signal [1]vk.Semaphore
+	stages       [1]vk.PipelineStageFlags
+	chain        vk.Swapchain
+	present      vk.PresentInfo
+}
+
 type QueuedCommandSubmitter struct {
 	device *GPUDevice
 }
@@ -61,11 +73,14 @@ type queuedCommandSubmitOptions struct {
 	errorContext     string
 }
 
-func (s QueuedCommandSubmitter) submit(options queuedCommandSubmitOptions) bool {
+func (s QueuedCommandSubmitter) submit(options queuedCommandSubmitOptions) (submitted bool) {
 	if s.device == nil || len(s.device.Painter.writtenCommands) == 0 {
 		return true
 	}
 	defer func() {
+		if !submitted {
+			clear(s.device.passes.shadowCache[:])
+		}
 		s.device.Painter.writtenCommands = s.device.Painter.writtenCommands[:0]
 	}()
 	countTrace := tracing.NewRegion("QueuedCommandSubmitter.CommandCount")
@@ -75,7 +90,8 @@ func (s QueuedCommandSubmitter) submit(options queuedCommandSubmitOptions) bool 
 	if lastStage < 0 {
 		return true
 	}
-	commands := make([]vk.CommandBuffer, 0, len(s.device.Painter.writtenCommands))
+	scratch := &s.device.submission
+	commands := scratch.commands[:0]
 	waited := false
 	for stage := range queuedCommandStageCount {
 		if stageCount[stage] == 0 {
@@ -118,6 +134,7 @@ func (s QueuedCommandSubmitter) submit(options queuedCommandSubmitOptions) bool 
 			submitInfo.SignalSemaphoreCount = uint32(len(options.signalSemaphores))
 			submitInfo.PSignalSemaphores = &options.signalSemaphores[0]
 		}
+		scratch.commands = commands
 		if !s.submitStage(stage, commands, submitInfo, fence, options) {
 			return false
 		}
@@ -152,8 +169,10 @@ func lastQueuedCommandStage(counts [queuedCommandStageCount]int) int {
 func (s QueuedCommandSubmitter) submitStage(stage int, commands []vk.CommandBuffer, submitInfo vk.SubmitInfo, fence vk.Fence, options queuedCommandSubmitOptions) bool {
 	defer tracing.NewRegion("QueuedCommandSubmitter.QueueSubmit").End()
 	vkDevice := vk.Device(s.device.LogicalDevice.Handle)
+	scratch := &s.device.submission
+	scratch.fence = fence
 	if fence != vk.NullFence {
-		res := vk.ResetFences(vkDevice, 1, &fence)
+		res := vk.ResetFences(vkDevice, 1, &scratch.fence)
 		if res != vulkan_const.Success {
 			slog.Error("failed to reset queued command fence",
 				slog.String("context", options.errorContext),
@@ -163,7 +182,9 @@ func (s QueuedCommandSubmitter) submitStage(stage int, commands []vk.CommandBuff
 			return false
 		}
 	}
-	eCode := vk.QueueSubmit(vk.Queue(s.device.LogicalDevice.graphicsQueue), 1, &submitInfo, fence)
+	scratch.info = submitInfo
+	eCode := vk.QueueSubmit(vk.Queue(s.device.LogicalDevice.graphicsQueue), 1, &scratch.info, fence)
+	scratch.info = vk.SubmitInfo{}
 	if eCode != vulkan_const.Success {
 		slog.Error("failed to submit queued command buffers",
 			slog.String("context", options.errorContext),
@@ -176,7 +197,7 @@ func (s QueuedCommandSubmitter) submitStage(stage int, commands []vk.CommandBuff
 		return true
 	}
 	wait := tracing.NewRegion("QueuedCommandSubmitter.WaitForFences")
-	res := vk.WaitForFences(vkDevice, 1, &fence, vulkan_const.True, math.MaxUint64)
+	res := vk.WaitForFences(vkDevice, 1, &scratch.fence, vulkan_const.True, math.MaxUint64)
 	wait.End()
 	if res != vulkan_const.Success {
 		slog.Error("failed to wait for queued command buffers",
@@ -186,6 +207,6 @@ func (s QueuedCommandSubmitter) submitStage(stage int, commands []vk.CommandBuff
 			slog.Int("code", int(res)))
 		return false
 	}
-	vk.ResetFences(vkDevice, 1, &fence)
+	vk.ResetFences(vkDevice, 1, &scratch.fence)
 	return true
 }

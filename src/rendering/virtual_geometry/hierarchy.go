@@ -22,6 +22,13 @@ type Vertex struct {
 	MorphTarget  matrix.Vec3
 }
 
+// HasMorphTarget follows the mesh serializer's two representations of a
+// static vertex. The glTF loader initializes the target to the base position
+// when a primitive has no morph attributes. Other loaders leave it zero.
+func (v *Vertex) HasMorphTarget() bool {
+	return v.MorphTarget != (matrix.Vec3{}) && v.MorphTarget != v.Position
+}
+
 const (
 	MaxClusterTriangles = 128
 	MaxClusterVertices  = 128
@@ -36,8 +43,9 @@ type Cluster struct {
 }
 
 // Group is the atomic unit of refinement. Its sphere bounds the entire
-// represented surface, including descendants. Error measures the geometric
+// represented surface, including descendants. Error bounds geometric
 // deviation in model units if the next coarser representation is used.
+// Split-normal collapses can increase this bound to retain shading detail.
 type Group struct {
 	Center        matrix.Vec3
 	Radius, Error matrix.Float

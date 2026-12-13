@@ -53,7 +53,7 @@ func TestShaderLayoutIsBuffer(t *testing.T) {
 		want   bool
 	}{
 		{ShaderLayout{Type: "StorageBuffer"}, true},
-		{ShaderLayout{Type: "TerrainLayerBuffer", Source: "buffer", Binding: 4, Fields: []ShaderLayoutStructField{{Type: "vec4", Name: "data[24]"}}}, true},
+		{ShaderLayout{Type: "LayerBuffer", Source: "buffer", Binding: 4, Fields: []ShaderLayoutStructField{{Type: "vec4", Name: "data[24]"}}}, true},
 		{ShaderLayout{Type: "UniformBufferObject", Location: 0, Fields: []ShaderLayoutStructField{{Type: "vec4"}}}, false},
 		{ShaderLayout{Type: "Custom", Location: -1, Fields: []ShaderLayoutStructField{{Type: "vec4"}}}, false},
 		{ShaderLayout{Type: "Custom", Location: 2}, false},

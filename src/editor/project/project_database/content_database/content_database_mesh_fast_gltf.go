@@ -54,6 +54,7 @@ type meshFastGLTFSubmesh struct {
 	TextureImages     map[string]int
 	IsAnimated        bool
 	GeometryTriangles int
+	GeometryMasked    bool
 	Primitive         primitiveID
 }
 
@@ -543,6 +544,7 @@ func meshFastGLTFSubmeshes(
 			}
 			textures, textureImages := meshFastGLTFPrimitiveTextures(doc, primitive, imageSources)
 			position, rotation, scale := meshFastGLTFNodeTransform(node)
+			triangles, masked := meshGeometryTriangles(doc, node, primitive)
 			out = append(out, meshFastGLTFSubmesh{
 				Key:               kaiju_mesh.StableMeshKey(keyName, len(out), usedKeys),
 				Name:              name,
@@ -554,7 +556,8 @@ func meshFastGLTFSubmeshes(
 				Textures:          textures,
 				TextureImages:     textureImages,
 				IsAnimated:        animated[nodeIndex],
-				GeometryTriangles: meshGeometryTriangles(doc, node, primitive),
+				GeometryTriangles: triangles,
+				GeometryMasked:    masked,
 				Primitive:         primitiveID{meshIndex, primitiveIndex},
 			})
 		}
@@ -724,7 +727,7 @@ func writeGLTFProduct(
 	imageURIs := meshFastGLTFTextureImageURIs(data, textureURIs, res, fs, cache, cc.Path)
 	meshFastGLTFApplyImageURIs(data.doc, imageURIs)
 	meshFastGLTFApplyKaijuExtras(data.doc, data.submeshes, materials)
-	if err := data.cookGeometry(source, geometrySettings(fs), cc.VirtualizedGeometryMode()); err != nil {
+	if err := data.cookGeometry(source, geometrySettings(fs), cc.VirtualizedGeometryMode(), cc.Config.Mesh != nil && cc.Config.Mesh.Foliage); err != nil {
 		return err
 	}
 	out, err := meshFastEncodeGLB(data.doc, data.bin)

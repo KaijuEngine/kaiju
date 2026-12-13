@@ -33,11 +33,11 @@ func (w *WorkGroup) Add(name string, work func()) {
 }
 
 func (w *WorkGroup) Execute(name string, threads *Threads) {
-	defer tracing.NewRegion("WorkGroup: " + name).End()
 	work := w.work[name]
 	if len(work) == 0 {
 		return
 	}
+	defer tracing.NewRegion("WorkGroup: " + name).End()
 	calls := make([]func(int), len(work))
 	wg := sync.WaitGroup{}
 	wg.Add(len(calls))

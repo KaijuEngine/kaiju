@@ -38,6 +38,69 @@ type GlobalShaderData struct {
 	LightInfos            [MaxLocalLights]GPULightInfo
 }
 
+// Snapshots can move between slots, be reused at a new pose or belong to
+// different cameras. Cache the actual inputs to Light.recalculate per view.
+type cascadeCameraKey struct {
+	view        matrix.Mat4
+	near, far   float32
+	ortho       bool
+	splits      [4]float32
+	projections [MaxCascades]matrix.Mat4
+	count       int
+}
+
+// Keep CPU culling in sync with the UBO recorded for this view. Updating
+// all view UBOs before recording draws must not overwrite another view's
+// light matrices or mutate the caller's retained frame snapshot.
+type viewLights struct {
+	camera cascadeCameraKey
+	values [MaxLocalLights]Light
+	count  int
+}
+
+func (v *viewLights) capture(camera cameras.Camera, src LightsForRender) LightsForRender {
+	limit := min(len(src.Lights), len(v.values))
+	if limit < v.count {
+		clear(v.values[limit:v.count])
+	}
+	var key cascadeCameraKey
+	haveCamera := false
+	for i := range limit {
+		in, out := &src.Lights[i], &v.values[i]
+		if !in.IsValid() {
+			if out.IsValid() {
+				*out = Light{}
+			}
+			continue
+		}
+		if in.lightType != LightTypeDirectional || camera == nil {
+			*out = *in
+			continue
+		}
+		if !haveCamera {
+			key.view, key.near, key.far = camera.View(), camera.NearPlane(), camera.FarPlane()
+			key.ortho = camera.IsOrthographic()
+			key.splits = camera.CSMCascadeDistances()
+			key.count = copy(key.projections[:], camera.LightFrustumCSMProjections())
+			haveCamera = true
+		}
+		if out.IsValid() && out.lightType == LightTypeDirectional && out.direction == in.direction &&
+			out.lastFollowPos == in.lastFollowPos && v.camera == key {
+			// Color, intensity, and shadow ownership can change independently.
+			matrices, position := out.lightSpaceMatrix, out.position
+			*out = *in
+			out.lightSpaceMatrix, out.position, out.reset = matrices, position, false
+			continue
+		}
+		*out = *in
+		out.reset = true
+		out.recalculate(camera)
+	}
+	v.camera, v.count = key, limit
+	return LightsForRender{Lights: v.values[:limit], HasChanges: src.HasChanges}
+}
+
+// lights contains the view-specific transforms prepared by viewLights.capture.
 func globalShaderDataForCamera(camera cameras.Camera, uiCamera cameras.Camera, lights LightsForRender, runtime float32, screenSize matrix.Vec2) GlobalShaderData {
 	ubo := GlobalShaderData{
 		View:         matrix.Mat4Identity(),
@@ -73,7 +136,6 @@ func globalShaderDataForCamera(camera cameras.Camera, uiCamera cameras.Camera, l
 		shadowLightIndex := lights.directionalShadowLightIndex()
 		for i := range lights.Lights {
 			if lights.Lights[i].IsValid() {
-				lights.Lights[i].recalculate(camera)
 				ubo.VertLights[i] = lights.Lights[i].transformToGPULight()
 				info := lights.Lights[i].transformToGPULightInfo()
 				if int32(i) == shadowLightIndex {

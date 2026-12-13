@@ -9,6 +9,7 @@ package ui
 import (
 	"log/slog"
 	"os"
+	"reflect"
 	"runtime"
 	"sort"
 	"strconv"
@@ -158,14 +159,15 @@ type UI struct {
 	layout           Layout
 	dragStartPos     matrix.Vec3
 	downPos          matrix.Vec2
-	elmType          ElementType
-	dirtyType        DirtyType
-	shaderData       *ShaderData
-	textureSize      matrix.Vec2
-	lastClick        float64
-	poolId           pooling.PoolGroupId
-	id               pooling.PoolIndex
-	flags            uiBits
+	// Pack these small fields before the next word-aligned field.
+	elmType     ElementType
+	id          pooling.PoolIndex
+	flags       uiBits
+	dirtyType   DirtyType
+	shaderData  *ShaderData
+	textureSize matrix.Vec2
+	lastClick   float64
+	poolId      pooling.PoolGroupId
 }
 
 func (b uiBits) hovering() bool    { return b&uiBitsHovering != 0 }
@@ -405,9 +407,37 @@ func dirtyRequiresLayout(dirtyType DirtyType) bool {
 	}
 }
 
+type pendingStyleCache struct {
+	source  LayoutStylizer
+	pending PendingLayoutStylizer
+}
+
+func (ui *UI) pendingCache() *pendingStyleCache {
+	if label, ok := ui.elmData.(*labelData); ok {
+		return &label.pendingStyle
+	}
+	return &ui.elmData.innerPanelData().pendingStyle
+}
+
 func (ui *UI) pendingStylizer() (PendingLayoutStylizer, bool) {
-	stylizer, ok := ui.layout.Stylizer.(PendingLayoutStylizer)
-	return stylizer, ok && stylizer.HasPendingStyle()
+	// Repeated interface assertions can allocate a runtime type cache in an
+	// otherwise idle frame. Resolve the capability only on assignment changes.
+	// The field is public and custom stylizers need not be comparable.
+	src := ui.layout.Stylizer
+	if ui.elmData == nil {
+		pending, _ := src.(PendingLayoutStylizer)
+		return pending, pending != nil && pending.HasPendingStyle()
+	}
+	cache := ui.pendingCache()
+	if src != cache.source {
+		pending, _ := src.(PendingLayoutStylizer)
+		if src != nil && !reflect.ValueOf(src).Comparable() {
+			*cache = pendingStyleCache{}
+			return pending, pending != nil && pending.HasPendingStyle()
+		}
+		*cache = pendingStyleCache{source: src, pending: pending}
+	}
+	return cache.pending, cache.pending != nil && cache.pending.HasPendingStyle()
 }
 
 func (ui *UI) setDirtyInternal(dirtyType DirtyType) {

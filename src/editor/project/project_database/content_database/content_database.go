@@ -216,8 +216,6 @@ func needsProduct(cat ContentCategory, path string) bool {
 		return true
 	case Texture:
 		return !strings.EqualFold(filepath.Ext(path), ".png")
-	case Terrain:
-		return !strings.EqualFold(filepath.Ext(path), ".terrain")
 	}
 	return false
 }

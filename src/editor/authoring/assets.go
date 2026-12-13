@@ -5,13 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path"
 	"slices"
 	"strings"
 
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/stages"
-	"kaijuengine.com/engine/terrain"
 	"kaijuengine.com/rendering"
 )
 
@@ -79,19 +77,6 @@ func (d *Document) assetDetails(cc db.CachedContent) (args, error) {
 			return nil, fmt.Errorf("decode %s: %w", cc.Path, err)
 		}
 		result[strings.ToLower(cc.Config.Type)] = target
-	case "Terrain":
-		if !strings.EqualFold(path.Ext(cc.Path), ".terrain") {
-			break
-		}
-		raw, err := d.Files.ReadFile(cc.ContentPath())
-		if err != nil {
-			return nil, err
-		}
-		data, err := terrain.DeserializeAsset(raw)
-		if err != nil {
-			return nil, fmt.Errorf("decode %s: %w", cc.Path, err)
-		}
-		result["terrain"] = args{"config": data.Config, "layers": data.Layers, "weightMapResolution": data.WeightMapResolution}
 	}
 	return result, nil
 }

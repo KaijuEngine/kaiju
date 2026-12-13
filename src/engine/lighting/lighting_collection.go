@@ -7,7 +7,8 @@
 package lighting
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 
 	"kaijuengine.com/debug"
 	"kaijuengine.com/engine/pooling"
@@ -105,14 +106,14 @@ func (c *LightCollection) findLocalLights(point matrix.Vec3, writeTo []rendering
 			}
 			c.itrDists = append(c.itrDists, elm)
 		})
-		sort.Slice(c.itrDists, func(i, j int) bool {
-			if c.itrDists[i].Light.Type() == rendering.LightTypeDirectional {
-				return true
-			} else if c.itrDists[j].Light.Type() == rendering.LightTypeDirectional {
-				return false
-			} else {
-				return c.itrDists[i].lastDist < c.itrDists[j].lastDist
+		slices.SortStableFunc(c.itrDists, func(a, b *LightEntry) int {
+			if a.Type() == rendering.LightTypeDirectional && b.Type() != rendering.LightTypeDirectional {
+				return -1
 			}
+			if b.Type() == rendering.LightTypeDirectional && a.Type() != rendering.LightTypeDirectional {
+				return 1
+			}
+			return cmp.Compare(a.lastDist, b.lastDist)
 		})
 		c.lastPoint = point
 		clear(writeTo)

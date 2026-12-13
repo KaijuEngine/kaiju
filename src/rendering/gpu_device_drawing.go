@@ -31,17 +31,6 @@ func (g *GPUDevice) DrawView(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		return
 	}
 	layerMask = normalizeRenderLayerMask(layerMask)
-	// TODO:  This is some goofy stuff, I'll need to refactor after
-	// getting this shadow stuff working
-	if renderPass.IsShadowPass() {
-		lpc := struct{ CascadeIndex int }{}
-		if cascade, ok := shadowCascadeIndex(renderPass.construction.Name); ok {
-			lpc.CascadeIndex = cascade
-		}
-		for i := range drawings {
-			drawings[i].pushConstantData = unsafe.Pointer(&lpc)
-		}
-	}
 	g.drawImpl(renderPass, drawings, lights, shadows, view, layerMask)
 }
 
@@ -97,6 +86,7 @@ func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, 
 		return nil
 	}
 	defer tracing.NewRegion("Vulkan.resizeUniformBuffer.DoResize").End()
+	clear(state.frameData.uploaded[:])
 	for i := range maxFramesInFlight {
 		if state.instanceBuffer.memories[i].IsValid() {
 			g.UnmapMemory(state.instanceBuffer.memories[i])
@@ -135,6 +125,20 @@ func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, 
 		group.generateInstanceDriverData(g, material, state)
 		iSize := g.PhysicalDevice.PadBufferSize(uintptr(material.Shader.DriverData.Stride))
 		state.instanceBuffer.size = iSize
+		if group.static != nil {
+			// Only the compacted stream is bound to the GPU. Keep one small
+			// CPU material template per slot for the capture/upload cache.
+			for i := range state.rawData.byteMapping {
+				state.rawData.byteMapping[i] = unsafe.Pointer(&make([]byte, iSize)[0])
+			}
+			group.AlterPadding(int(iSize))
+			group.syncViewStateTemplates()
+			state.rawData.padding = group.rawData.padding
+			state.rawData.length = group.rawData.length
+			state.InstanceDriverData.instanceCapacity.Commit(capacity)
+			state.InstanceDriverData.descriptorCache.Invalidate()
+			return nil
+		}
 		var err error
 		for i := 0; i < maxFramesInFlight; i++ {
 			state.instanceBuffer.buffers[i], state.instanceBuffer.memories[i], err = g.CreateBuffer(iSize*uintptr(capacity),

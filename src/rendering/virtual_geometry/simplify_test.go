@@ -29,6 +29,64 @@ func TestSimplifyStuck(t *testing.T) {
 	}
 }
 
+func TestSplitNormalSeams(t *testing.T) {
+	// Either tilted normal is compatible with the center, but the pair
+	// spans a crease. Test both discovery orders, including a late seam.
+	flat := Vertex{Normal: matrix.Vec3{0, 1, 0}}
+	left := Vertex{Normal: matrix.Vec3{-.35, 1, 0}.Normal()}
+	right := Vertex{Normal: matrix.Vec3{.35, 1, 0}.Normal()}
+	for _, tc := range []struct {
+		name  string
+		verts []Vertex
+		fixed bool
+	}{
+		{"soft", []Vertex{flat, left, flat}, false},
+		{"crease", []Vertex{flat, left, right}, true},
+		{"chain", []Vertex{left, flat, right}, true},
+		{"opposite", []Vertex{flat, left, {Normal: matrix.Vec3{0, -1, 0}}}, true},
+		{"missing", []Vertex{flat, left, {}}, true},
+		{"uv", []Vertex{flat, left, {Normal: flat.Normal, UV0: matrix.Vec2{1, 0}}}, true},
+		{"tangent", []Vertex{flat, left, {Normal: flat.Normal, Tangent: matrix.Vec4{1, 0, 0, -1}}}, true},
+		{"color", []Vertex{flat, left, {Normal: flat.Normal, Color: matrix.ColorWhite()}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := builder{verts: tc.verts, remap: make([]uint32, len(tc.verts)), fixed: make([]bool, len(tc.verts))}
+			if err := b.prepare(nil); err != nil {
+				t.Fatal(err)
+			}
+			for i := range b.verts {
+				if b.fixed[i] != tc.fixed || (tc.fixed && b.remap[i] != uint32(i)) || (!tc.fixed && b.remap[i] != 0) {
+					t.Fatalf("incorrect corner mapping %v, pinned %v", b.remap, b.fixed)
+				}
+			}
+		})
+	}
+}
+
+func TestSplitNormalPlanarError(t *testing.T) {
+	// Only the center of this planar fan can collapse. A purely geometric
+	// error would make the tilted center normal disappear at every distance.
+	var verts []Vertex
+	var indices []uint32
+	up := matrix.Vec3{0, 1, 0}
+	tilt := matrix.Vec3{.1, 1, 0}.Normal()
+	for i, p := range []matrix.Vec3{{-1, 0, -1}, {-1, 0, 1}, {1, 0, 1}, {1, 0, -1}} {
+		verts = append(verts, Vertex{Position: p, Normal: up})
+		indices = append(indices, uint32(i), uint32((i+1)%4), 4)
+	}
+	verts = append(verts, Vertex{Normal: up}, Vertex{Normal: tilt})
+	indices[2] = 5
+	b := builder{verts: verts, remap: make([]uint32, len(verts)), fixed: make([]bool, len(verts))}
+	if err := b.prepare(nil); err != nil {
+		t.Fatal(err)
+	}
+	var s simplifier
+	out, deviation := s.reduce(&b, indices)
+	if len(out) != 6 || deviation < tilt.Distance(up) || !finite(deviation) {
+		t.Fatalf("planar split collapse produced %v, error %g", out, deviation)
+	}
+}
+
 func TestSimplifyLockBorder(t *testing.T) {
 	var verts []Vertex
 	var idx []uint32

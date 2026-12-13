@@ -225,8 +225,6 @@ func (d *Document) Call(name string, a map[string]any) (any, error) {
 		limit = int(n)
 	}
 	switch name {
-	case "terrain.sample":
-		return d.sampleTerrain(key, a)
 	case "stage.components":
 		return componentSpecs()
 	case "stage.summary":

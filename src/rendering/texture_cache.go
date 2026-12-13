@@ -39,9 +39,12 @@ type textureLoadCall struct {
 	err     error
 }
 
+type textureFilterSource interface{ ContentFilter(string) string }
+
 type TextureCache struct {
 	device          *GPUDevice
 	assetDatabase   assets.Database
+	filterSource    textureFilterSource
 	textures        [textures.TextureFilterMax]map[string]*Texture
 	loading         [textures.TextureFilterMax]map[string]*textureLoadCall
 	pendingTextures []pendingTextureUpload
@@ -60,6 +63,9 @@ func NewTextureCache(device *GPUDevice, assetDatabase assets.Database) TextureCa
 		pendingFree:     make([]TextureId, 0),
 		mutex:           sync.Mutex{},
 	}
+	// Database capabilities are fixed. The filter itself can change on
+	// reimport, so still query it for every key.
+	tc.filterSource, _ = assetDatabase.(textureFilterSource)
 	for i := range tc.textures {
 		tc.textures[i] = make(map[string]*Texture)
 		tc.loading[i] = make(map[string]*textureLoadCall)
@@ -83,7 +89,7 @@ func (t *TextureCache) Find(textureKey string, filter textures.Filter) (*Texture
 
 // TexturePixels returns decoded CPU pixels from a pending cached texture when
 // available, falling back to the cache's asset database. This allows generated
-// textures such as terrain atlases to consume content before its GPU upload.
+// textures to consume content before its GPU upload.
 func (t *TextureCache) TexturePixels(textureKey string, filter textures.Filter) (textures.TextureData, error) {
 	filter = t.contentFilter(textureKey, filter)
 	textureKey = selectKey(textureKey)
@@ -427,7 +433,7 @@ func textureUploadBudgetExceeded(budget TextureUploadBudget, selected int, bytes
 }
 
 func (t *TextureCache) contentFilter(key string, filter textures.Filter) textures.Filter {
-	if db, ok := t.assetDatabase.(interface{ ContentFilter(string) string }); ok {
+	if db := t.filterSource; db != nil {
 		switch db.ContentFilter(key) {
 		case "Nearest":
 			return textures.TextureFilterNearest

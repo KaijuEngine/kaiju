@@ -34,8 +34,11 @@ func init() { addCategory(Mesh{}) }
 // are assigned to the meshes. The textures will be imported as dependencies.
 type Mesh struct{}
 type MeshConfig struct {
-	VirtualizedGeometry string              `json:",omitempty"`
-	Submeshes           []MeshSubmeshConfig `json:",omitempty"`
+	VirtualizedGeometry string `json:",omitempty"`
+	// Foliage opts static MASK sections into coverage-preserving geometry
+	// cooking. It does not select or replace the authored cutout material.
+	Foliage   bool                `json:",omitempty"`
+	Submeshes []MeshSubmeshConfig `json:",omitempty"`
 }
 
 type MeshSubmeshConfig struct {
@@ -509,7 +512,7 @@ func (Mesh) writeProduct(proc ProcessedImport, res *ImportResult, fs *project_fi
 	for i := range data.set.Meshes {
 		data.set.Meshes[i].Material = materials[data.set.Meshes[i].Key]
 	}
-	if err := cookImportedGeometry(data, geometrySettings(fs), cc.VirtualizedGeometryMode()); err != nil {
+	if err := cookImportedGeometry(data, geometrySettings(fs), cc.VirtualizedGeometryMode(), cc.Config.Mesh != nil && cc.Config.Mesh.Foliage); err != nil {
 		return err
 	}
 	serialized, err := data.set.SerializeWithOptions(kaiju_mesh.SerializeOptions{

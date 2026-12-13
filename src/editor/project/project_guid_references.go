@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	db "kaijuengine.com/editor/project/project_database/content_database"
-	"kaijuengine.com/engine/terrain"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"kaijuengine.com/rendering/vfx"
 )
@@ -187,16 +186,6 @@ func (w *guidFields) entity(obj map[string]any) {
 
 func unsupportedGuidReference(kind string, data []byte, id string) (bool, error) {
 	switch kind {
-	case "Terrain":
-		asset, err := terrain.DeserializeAsset(data)
-		if err != nil {
-			return false, err
-		}
-		for _, l := range asset.Layers {
-			if l.TextureContentID == id || l.NormalContentID == id || l.RoughnessContentID == id {
-				return true, nil
-			}
-		}
 	case "Mesh":
 		if kaiju_mesh.IsGLB(data) {
 			return kaiju_mesh.GLBReferencesAsset(data, id)

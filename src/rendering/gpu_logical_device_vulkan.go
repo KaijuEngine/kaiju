@@ -60,6 +60,9 @@ func (g *GPULogicalDevice) setupImpl(inst *GPUApplicationInstance, physicalDevic
 		ShaderDrawParameters: vulkan_const.True,
 	}
 	extensions := requiredDeviceExtensions()
+	if physicalDevice.supportsDrawIndirectCount() {
+		extensions = append(extensions, vulkan_const.KhrDrawIndirectCountExtensionName)
+	}
 	createInfo := &vk.DeviceCreateInfo{
 		SType:                vulkan_const.StructureTypeDeviceCreateInfo,
 		PQueueCreateInfos:    &queueCreateInfos[:qFamCount][0],
@@ -92,6 +95,12 @@ func (g *GPULogicalDevice) setupImpl(inst *GPUApplicationInstance, physicalDevic
 	g.presentQueue = unsafe.Pointer(presentQueue)
 	g.computeQueue = unsafe.Pointer(computeQueue)
 	return nil
+}
+
+func (g *GPUPhysicalDevice) supportsDrawIndirectCount() bool {
+	return g.Features.MultiDrawIndirect && g.Features.DrawIndirectFirstInstance &&
+		g.IsExtensionSupported(vulkan_const.KhrDrawIndirectCountExtensionName) &&
+		vk.HasDrawIndexedIndirectCountKHR(vk.PhysicalDevice(g.handle))
 }
 
 func (g *GPULogicalDevice) waitIdleImpl() {

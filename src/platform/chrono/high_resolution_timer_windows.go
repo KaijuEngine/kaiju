@@ -10,6 +10,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"kaijuengine.com/platform/dynlib"
 )
 
 var kernel32 = windows.NewLazySystemDLL("kernel32.dll")
@@ -23,20 +24,20 @@ var (
 type HighResolutionTimer struct {
 	freq  int64
 	begin int64
+	end   int64
 }
 
 func (t *HighResolutionTimer) start() {
-	var freq int64
-	procQueryPerformanceFrequency.Call(uintptr(unsafe.Pointer(&freq)))
-	t.freq = freq
-	var counter int64
-	procQueryPerformanceCounter.Call(uintptr(unsafe.Pointer(&counter)))
-	t.begin = counter
+	// QueryPerformanceFrequency is constant for the lifetime of the system.
+	// The syscall output lives in the timer so repeated calls reuse storage.
+	if t.freq == 0 {
+		dynlib.Call1(procQueryPerformanceFrequency.Addr(), uintptr(unsafe.Pointer(&t.freq)))
+	}
+	dynlib.Call1(procQueryPerformanceCounter.Addr(), uintptr(unsafe.Pointer(&t.begin)))
 }
 
 func (t *HighResolutionTimer) stop() (seconds float64) {
-	var end int64
-	procQueryPerformanceCounter.Call(uintptr(unsafe.Pointer(&end)))
-	elapsedTicks := end - t.begin
+	dynlib.Call1(procQueryPerformanceCounter.Addr(), uintptr(unsafe.Pointer(&t.end)))
+	elapsedTicks := t.end - t.begin
 	return float64(elapsedTicks) / float64(t.freq)
 }
