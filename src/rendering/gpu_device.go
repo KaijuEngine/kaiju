@@ -41,10 +41,11 @@ type GPUDevice struct {
 }
 
 type globalUniformBufferSet struct {
-	lights  viewLights
-	mapped  [maxFramesInFlight]unsafe.Pointer
-	buffers [maxFramesInFlight]gpu_types.Buffer
-	memory  [maxFramesInFlight]gpu_types.DeviceMemory
+	lights         viewLights
+	mapped         [maxFramesInFlight]unsafe.Pointer
+	buffers        [maxFramesInFlight]gpu_types.Buffer
+	memory         [maxFramesInFlight]gpu_types.DeviceMemory
+	directionalSky [maxFramesInFlight]bool
 }
 
 func (g *GPUDevice) QueueCompute(buffer *ComputeShaderBuffer) {
@@ -406,6 +407,9 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	frame := g.Painter.currentFrame
 	// Host-coherent memory remains mapped for the slot's lifetime. The
 	// frame fence has completed before this write.
+	// Cache the shader decision here to avoid reading write-combined memory
+	// when recording draws, and to account for per-view lighting changes.
+	state.directionalSky[frame] = ubo.singleDirectionalSky()
 	*(*GlobalShaderData)(state.mapped[frame]) = ubo
 	return nil
 }

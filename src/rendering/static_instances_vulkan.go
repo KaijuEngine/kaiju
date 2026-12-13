@@ -47,6 +47,8 @@ type staticInstanceCompute struct {
 	shader        *Shader
 	jobs          []*staticInstanceFrame
 	late          []*staticInstanceFrame
+	order         []maskedFieldKey
+	orderEnabled  bool
 	shadows       [maxFramesInFlight]shadowCasterFrame
 	feedbackFrame uint64
 	barrier       vk.MemoryBarrier
@@ -497,6 +499,13 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		} else {
 			history = g.depthHistory(view)
 		}
+	}
+	if stats != nil && len(src.depthSamples) != 0 {
+		g.static.orderEnabled = true
+		if state.static.order == nil {
+			state.static.order = new(maskedFieldDepth)
+		}
+		state.static.order.update(src, p)
 	}
 	commands := 0
 	if stats != nil && !reference && (!g.static.hiz || g.static.current) && p.pixelScale > 0 && len(state.static.chunks) == 1 {

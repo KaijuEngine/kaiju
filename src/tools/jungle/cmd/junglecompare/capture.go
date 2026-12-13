@@ -12,12 +12,17 @@ import (
 	"kaijuengine.com/tools/jungle"
 )
 
-// Rotate launch order so each policy runs first, second and last once.
+// Rotate policies through every position. In the four-way experiment the
+// 0, 1, 3, 2 order also balances immediate predecessors within rounds.
 func (e experiment) launchOrder() []string {
 	modes := e.modes()
+	positions := []int{0, 1, 2}
+	if e == vegetation {
+		positions = []int{0, 1, 3, 2}
+	}
 	var order []string
 	for i := range modes {
-		for j := range modes {
+		for _, j := range positions {
 			order = append(order, modes[(i+j)%len(modes)])
 		}
 	}
@@ -68,7 +73,7 @@ func (e experiment) capture(exe, dir, scene string) ([]string, error) {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
 		if got != mode {
-			return nil, fmt.Errorf("%s: unexpected occlusion %q, prepass %q", name, r.OcclusionMode, r.MaskedPrepass)
+			return nil, fmt.Errorf("%s: expected %s policy %q, got %q", name, e, mode, got)
 		}
 		log.Printf("%s GPU median idle %.3f ms, moving %.3f ms", name, r.IdleGPU.MedianMS, r.PathGPU.MedianMS)
 		paths = append(paths, path)
@@ -87,19 +92,33 @@ func (e experiment) launch(exe, dir, scene, mode, name string) error {
 	cmd := exec.CommandContext(ctx, exe, "-integrationtest=jungle-scene")
 	cmd.Dir = filepath.Dir(exe)
 	cmd.Stdout, cmd.Stderr = out, out
-	current := map[string]string{"off": "0", "current": "1", "adaptive": "adaptive"}
-	occlusion, prepass := mode, "off"
-	if e == masked {
-		occlusion, prepass = "adaptive", mode
-	}
 	// Keep all other rendering options fixed, even in a shell previously
 	// used for image validation, profiling or a history experiment.
 	cmd.Env = append(cmd.Environ(), "KAIJU_JUNGLE="+scene, "KAIJU_JUNGLE_OUTPUT="+dir,
 		"KAIJU_JUNGLE_PROFILE=", "KAIJU_JUNGLE_OPAQUE_CHECK=", "KAIJU_JUNGLE_SHADOW_CHECK=0",
-		"KAIJU_GPU_STATS=0", "KAIJU_VERIFY_GEOMETRY=0", "KAIJU_HIZ=0", "KAIJU_HIZ_STATIC=0", "KAIJU_HIZ_CURRENT="+current[occlusion],
-		"KAIJU_MASKED_PREPASS="+prepass,
+		"KAIJU_GPU_STATS=0", "KAIJU_VERIFY_GEOMETRY=0", "KAIJU_HIZ=0", "KAIJU_HIZ_STATIC=0",
 		"KAIJU_JUNGLE_REQUIRE_ZERO=1", "KAIJU_JUNGLE_RANGES=1", "KAIJU_STATIC_SPLIT=1",
 		"KAIJU_JUNGLE_SKY=1", "KAIJU_JUNGLE_INDIRECT=1", "KAIJU_JUNGLE_CLUSTERED=1",
 		"KAIJU_JUNGLE_TAA=1", "KAIJU_JUNGLE_SHADOWS=incremental")
+	cmd.Env = append(cmd.Env, e.policyEnv(mode)...)
 	return cmd.Run()
+}
+
+func (e experiment) policyEnv(mode string) []string {
+	current, prepass, shading, ordering := "adaptive", "off", "0", "0"
+	switch e {
+	case occlusion:
+		current = map[string]string{"off": "0", "current": "1", "adaptive": "adaptive"}[mode]
+	case masked:
+		prepass = mode
+	case vegetation:
+		if mode == "shading" || mode == "both" {
+			shading = "1"
+		}
+		if mode == "ordering" || mode == "both" {
+			ordering = "1"
+		}
+	}
+	return []string{"KAIJU_HIZ_CURRENT=" + current, "KAIJU_MASKED_PREPASS=" + prepass,
+		"KAIJU_MASKED_SHADING=" + shading, "KAIJU_VEGETATION_ORDER=" + ordering}
 }

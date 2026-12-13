@@ -27,10 +27,17 @@ func TestMaskedDepthPipeline(t *testing.T) {
 			DepthCompareOp: vulkan_const.CompareOpLess, DepthWriteEnable: 1, DepthTestEnable: 1,
 		},
 	}
-	depth := maskedDepthPipelineInfo(base, stages, cutout)
+	shading := maskedPipelineInfo(base, stages, cutout, false)
+	ss := unsafe.Slice(shading.PStages, shading.StageCount)
+	if ss[0].Module != vertex || ss[1].Module != cutout || stages[1].Module != color ||
+		shading.PRasterizationState != base.PRasterizationState || shading.PColorBlendState != base.PColorBlendState ||
+		shading.PDepthStencilState != base.PDepthStencilState {
+		t.Fatal("shading specialization must change only the fragment module")
+	}
+	depth := maskedPipelineInfo(base, stages, cutout, true)
 	ds := unsafe.Slice(depth.PStages, depth.StageCount)
 	if ds[0].Module != vertex || ds[1].Module != cutout || stages[1].Module != color {
-		t.Fatal("only the depth draw may substitute its fragment module")
+		t.Fatal("depth replay must change only its own fragment module")
 	}
 	if depth.PDepthStencilState != base.PDepthStencilState || base.PDepthStencilState.DepthWriteEnable != 1 ||
 		base.PDepthStencilState.DepthCompareOp != vulkan_const.CompareOpLess {

@@ -18,6 +18,14 @@ import (
 // Allow explicit driver-cost comparisons with the same debug binary.
 var useValidationLayers = build.Debug && os.Getenv("KAIJU_VULKAN_VALIDATION") != "0"
 
+// MaskedShadingEnabled opts into building the single-sun masked PBR variant
+// at startup. Each view still has to meet its lighting requirements.
+func MaskedShadingEnabled() bool { return os.Getenv("KAIJU_MASKED_SHADING") == "1" }
+
+// VegetationOrderingEnabled lets scenes opt static foliage fields into
+// front-to-back ordering at registration, independently of the shader.
+func VegetationOrderingEnabled() bool { return os.Getenv("KAIJU_VEGETATION_ORDER") == "1" }
+
 // MaskedPrepassMode is a startup option. Both enabled modes build the same
 // pipelines. The scene chooses which static instance groups to mark for replay.
 func MaskedPrepassMode() string {

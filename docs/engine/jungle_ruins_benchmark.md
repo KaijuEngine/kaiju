@@ -581,6 +581,71 @@ The control executable was built from `9249bb2b`. The candidates used the same G
 
 Selective replay had slightly lower median wall time and GPU p95. The moving GPU median ranges overlap, and both idle and moving opaque medians rose. Three launches per mode on one GPU do not establish a general speedup. All nine launches recorded **zero heap objects, zero allocated bytes and zero garbage collections** across 3,240 idle and 1,080 moving frames. Every launch updated 544 shadow pages over the camera path.
 
+## Phase 7C masked shading and vegetation ordering
+
+Two independent experiments use the existing masked color pass. Both default to off. The comparison fixes adaptive current-frame Hi-Z and disables the Phase 7B prepass.
+
+* `KAIJU_MASKED_SHADING=1` builds a second static PBR pipeline for a sky-lit view with one directional light in slot zero. The renderer checks the uploaded lighting state for each view and frame slot. The specialized shader omits the light loop, cluster lookup, point and spot branches, and the legacy lighting fallback. It keeps every material texture, alpha cutoff, two-sided normal, transmission, directional shadow, indirect-lighting and HDR calculation. Other lighting configurations and unavailable pipelines use the stock shader.
+* `KAIJU_VEGETATION_ORDER=1` makes Jungle Ruins call `StaticInstances.SetMaskedFrontToBack(true)` on static cutouts before registration. Each field stores up to 32 bounds sampled evenly in spatial leaf order. Its sort key is the nearest sampled center in camera space among samples passing the frustum and projected-radius tier. Each view reuses its last key while the projection and pose stay fixed. Empty samples sort last and ties preserve submission order. The renderer sorts indices within the same shader, opaque phase and explicit sort priority. It keeps each GPU-compacted field intact, so placements within a single draw can still overlap in depth.
+
+`Static.MaskedSpecializedDraws` counts actual color draw commands using the sun variant. `MaskedOrderedDraws` counts draw commands inside ordered runs, and `MaskedReorderedDraws` counts those whose field changed position. One command can contribute to all three. The Jungle image and timing checks reject silent fallback and ordering that moved no draws. Shadows, virtual geometry, visibility, indirect streams and the depth pyramid keep their existing paths.
+
+Rebuild the specialized shader from `src/editor/editor_embedded_content/editor_content/renderer` after changes to the shared PBR shader.
+
+```powershell
+glslc -O -DMASKED -DKAIJU_MASKED_SUN src/pbr.frag -o spv/pbr_masked_sun.frag.spv
+spirv-val spv/pbr_masked_sun.frag.spv
+```
+
+### Reproduce the four-way comparison
+
+From `src`, set `KAIJU_JUNGLE` to the extracted dataset and use a new run directory. The runner launches four rounds of four modes. Each mode occupies every position once, and every ordered pair occurs once in consecutive positions within a round. Each run requires zero Go heap allocations and bytes during both idle and camera motion. The comparison also checks the scene, camera, device, opening geometry, feature counters and timing coverage.
+
+```powershell
+$env:CGO_ENABLED = "0"
+$env:KAIJU_VULKAN_VALIDATION = "0"
+go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
+go run ./tools/jungle/cmd/junglecompare -vegetation -run ../kaijuengine.com.exe -dir ../.cache/phase7c-timings
+```
+
+To compare saved reports from different builds, pass the timing JSON files to `junglecompare -vegetation` instead of using `-run`. Use equal launch counts, including an off control. Run statistics and image checks separately with the same scene, adaptive depth and `KAIJU_MASKED_PREPASS=off`. Use the Phase 7A diagnostic command for each row below. Keep the reports separately as the integration test overwrites `scene-report.json`.
+
+### Hardware counters and quality
+
+One validated capture per mode on the RTX 4080 SUPER at 1280 × 720, with TAA and incremental shadows. The table reports mean masked PBR fragment invocations over 344 idle frames and 104 interior camera poses. Each mean uses the sum of `EarlyMasked.Fragment` and `LateMasked.Fragment` divided by the corresponding sample count. The shader changes work per invocation, so invocation counts alone cannot predict GPU time.
+
+| Mode | Shading | Ordering | Idle fragments | Moving fragments | Moving change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Off | 0 | 0 | 6,874,137 | 5,992,133 | — |
+| Shading | 1 | 0 | 6,872,190 | 6,051,503 | +1.0% |
+| Ordering | 0 | 1 | 6,949,210 | 6,135,725 | +2.4% |
+| Both | 1 | 1 | 6,960,446 | 6,139,618 | +2.5% |
+
+All four modes averaged 5,964,315 masked vertex invocations and 2,522,622 masked primitives leaving clipping on the path. Those counts matched at every interior pose, with zero dropped queries. All modes updated 544 shadow pages. The ordered modes moved 147 of 167 opening draw commands. Both reduced fragment invocations at only 13 of the 104 moving poses.
+
+The image comparison used a fresh control built from `1ca58907d` and settled, unjittered poses 0, 30, 60, 90 and 119. A repeat control changed 0–5 pixels per pose. Shading changed 1–6, ordering 6–21 and both 7–19 out of 921,600. Worst RGB RMSE was below 0.177 on the 0–255 scale. No pose had more than 12 pixels exceeding an 8-level channel difference. All passed the existing limits. Reordering can change which surface wins at equal depth, so bitwise identity is not guaranteed.
+
+### Timing and decision
+
+Sixteen fresh launches used the same RTX 4080 SUPER, Go 1.27.0, 1280 × 720, TAA, incremental shadows and adaptive Hi-Z. The off executable was built from `1ca58907d`. The other three modes used a single Phase 7C binary. Both validation and pipeline statistics were disabled for timing. Each value is the median of four launch statistics in milliseconds. Brackets show the range of GPU medians. Recording is the render thread's CPU time for command recording. It overlaps GPU and host work.
+
+| Interval | Mode | GPU median [range] | Change | GPU p95 | Opaque median | Recording | Wall median |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Idle | Off | 3.380 [3.299–3.457] | — | 3.924 | 2.948 | 1.017 | 3.600 |
+| Idle | Shading | 3.219 [3.182–3.269] | −4.8% | 3.747 | 2.795 | 1.136 | 3.452 |
+| Idle | Ordering | 3.313 [3.281–3.404] | −2.0% | 3.901 | 2.893 | 1.168 | 3.618 |
+| Idle | Both | 3.246 [3.164–3.384] | −4.0% | 3.800 | 2.826 | 1.420 | 3.591 |
+| Moving | Off | 3.438 [3.329–3.490] | — | 5.886 | 2.958 | 1.411 | 3.651 |
+| Moving | Shading | 3.305 [3.236–3.447] | −3.9% | 5.753 | 2.828 | 1.652 | 3.616 |
+| Moving | Ordering | 3.375 [3.312–3.510] | −1.8% | 5.821 | 2.920 | 1.839 | 3.585 |
+| Moving | Both | 3.262 [3.206–3.380] | −5.1% | 5.643 | 2.831 | 1.752 | 3.545 |
+
+All 5,760 idle and 1,920 moving frames recorded **zero Go heap objects, zero allocated bytes and zero garbage collections**. Each launch used 344 idle and 104 moving GPU samples and the same opening geometry.
+
+As a separate TAA check, each timing launch's opening screenshot was compared with the off diagnostic screenshot. RGB RMSE stayed below 0.015 for both the control and shading alone, and below 0.047 for both ordered modes. At most eight pixels in a frame changed by more than eight levels in any channel. These checks cover the opening view and do not quantify temporal artifacts along the entire camera path.
+
+Prefer the specialized shader for further testing. It had the lowest opaque median in both intervals and beat the control's moving GPU median in all four rounds. Combining it with ordering produced the lowest overall moving GPU median, but beat shading alone in only two rounds. The moving GPU ranges overlap. Ordering alone had higher CPU recording time, and its hardware counters showed more fragment invocations. This group-level ordering has not demonstrated a reliable overdraw reduction. Keep both features opt-in pending measurements on other scenes and devices.
+
 ## Run the isolated benchmarks
 
 Set `KAIJU_JUNGLE` in each new shell. Skip extraction for an existing dataset. Run each timing workload separately, keep the window size fixed and record the GPU, driver, build tags and power settings alongside results. The commands below refresh the local reports.

@@ -207,8 +207,13 @@ func (s *ShaderPipelineDataCompiled) ConstructPipeline(device *GPUDevice, shader
 			if vk.CreateGraphicsPipelines(vk.Device(device.LogicalDevice.Handle), vk.PipelineCache(vk.NullHandle), 1, &pipelineInfo, nil, &variant) == vulkan_const.Success {
 				shader.RenderId.staticPipeline.Handle = unsafe.Pointer(variant)
 				device.LogicalDevice.dbg.track(unsafe.Pointer(variant))
-				if s.Name == "pbr_masked" && shader.data.Fragment == "pbr_masked.frag.spv" && MaskedPrepassMode() != "off" {
-					device.createMaskedDepthPipeline(&shader.RenderId, pipelineInfo, stages)
+				if s.Name == "pbr_masked" && shader.data.Fragment == "pbr_masked.frag.spv" {
+					if MaskedPrepassMode() != "off" {
+						device.createMaskedPipeline(&shader.RenderId.maskedDepthPipeline, pipelineInfo, stages, true)
+					}
+					if MaskedShadingEnabled() {
+						device.createMaskedPipeline(&shader.RenderId.maskedShadingPipeline, pipelineInfo, stages, false)
+					}
 				}
 			} else {
 				slog.Warn("Failed to create static PBR pipeline, using interleaved instances")
@@ -219,11 +224,14 @@ func (s *ShaderPipelineDataCompiled) ConstructPipeline(device *GPUDevice, shader
 }
 
 // Reuse the exact vertex shader, vertex streams, subpass and pipeline layout.
-func maskedDepthPipelineInfo(base vk.GraphicsPipelineCreateInfo, stages []vk.PipelineShaderStageCreateInfo, depthModule vk.ShaderModule) vk.GraphicsPipelineCreateInfo {
+func maskedPipelineInfo(base vk.GraphicsPipelineCreateInfo, stages []vk.PipelineShaderStageCreateInfo, module vk.ShaderModule, depthOnly bool) vk.GraphicsPipelineCreateInfo {
+	variantStages := [2]vk.PipelineShaderStageCreateInfo{stages[0], stages[1]}
+	variantStages[1].Module = module
+	base.PStages = &variantStages[0]
+	if !depthOnly {
+		return base
+	}
 	depth := base
-	depthStages := [2]vk.PipelineShaderStageCreateInfo{stages[0], stages[1]}
-	depthStages[1].Module = depthModule
-	depth.PStages = &depthStages[0]
 	blend := *base.PColorBlendState
 	// Zero write masks on every attachment, including position and normal.
 	blend.PAttachments = &make([]vk.PipelineColorBlendAttachmentState, blend.AttachmentCount)[0]
@@ -242,7 +250,7 @@ func maskedDepthPipelineInfo(base vk.GraphicsPipelineCreateInfo, stages []vk.Pip
 	return depth
 }
 
-func (g *GPUDevice) createMaskedDepthPipeline(id *ShaderId, base vk.GraphicsPipelineCreateInfo, stages []vk.PipelineShaderStageCreateInfo) {
+func (g *GPUDevice) createMaskedPipeline(target *gpu_types.Pipeline, base vk.GraphicsPipelineCreateInfo, stages []vk.PipelineShaderStageCreateInfo, depthOnly bool) {
 	test := base.PDepthStencilState
 	if g.Painter.caches == nil || len(stages) != 2 || base.PColorBlendState.AttachmentCount == 0 ||
 		test == nil || test.DepthTestEnable == 0 || test.DepthWriteEnable == 0 ||
@@ -250,10 +258,13 @@ func (g *GPUDevice) createMaskedDepthPipeline(id *ShaderId, base vk.GraphicsPipe
 		base.PRasterizationState.DepthBiasEnable != 0 || base.PMultisampleState.AlphaToCoverageEnable != 0 {
 		return
 	}
-	const path = "pbr_masked_depth.frag.spv"
+	path := "pbr_masked_sun.frag.spv"
+	if depthOnly {
+		path = "pbr_masked_depth.frag.spv"
+	}
 	code, err := g.Painter.caches.AssetDatabase().Read(path)
 	if err != nil || len(code) == 0 {
-		slog.Warn("Masked depth shader unavailable, using single-pass shading", "error", err)
+		slog.Warn("Masked shader unavailable, using standard shading", "shader", path, "error", err)
 		return
 	}
 	module, ok := g.createSpvModule(code)
@@ -261,17 +272,17 @@ func (g *GPUDevice) createMaskedDepthPipeline(id *ShaderId, base vk.GraphicsPipe
 		return
 	}
 	device := vk.Device(g.LogicalDevice.Handle)
-	info := maskedDepthPipelineInfo(base, stages, module)
+	info := maskedPipelineInfo(base, stages, module, depthOnly)
 	var variant vk.Pipeline
 	result := vk.CreateGraphicsPipelines(device, vk.PipelineCache(vk.NullHandle), 1, &info, nil, &variant)
 	vk.DestroyShaderModule(device, module, nil)
 	g.LogicalDevice.dbg.remove(unsafe.Pointer(module))
 	if result != vulkan_const.Success {
-		slog.Warn("Masked depth pipeline unavailable, using single-pass shading", "result", result)
+		slog.Warn("Masked pipeline unavailable, using standard shading", "shader", path, "result", result)
 		return
 	}
-	id.maskedDepthPipeline.Handle = unsafe.Pointer(variant)
-	g.LogicalDevice.dbg.track(id.maskedDepthPipeline.Handle)
+	target.Handle = unsafe.Pointer(variant)
+	g.LogicalDevice.dbg.track(target.Handle)
 }
 
 func (s *ShaderPipelineData) PrimitiveRestartToVK() vk.Bool32 {

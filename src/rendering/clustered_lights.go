@@ -21,6 +21,21 @@ type ClusteredLights struct {
 	ClusterMasks  [clusterColumns + clusterRows + clusterSlices]uint32
 }
 
+// singleDirectionalSky is the exact lighting contract of the specialized
+// masked shader. Mode 1 has no local clusters and mask 1 visits only slot 0.
+func (ubo *GlobalShaderData) singleDirectionalSky() bool {
+	return ubo.SceneSky[3] > 0 && ubo.ClusterParams[0] == 1 && ubo.ClusterParams[3] == 1 &&
+		LightType(ubo.LightInfos[0].Type) == LightTypeDirectional
+}
+
+func (g *GPUDevice) maskedShadingEnabled(view RenderViewFrame, shader *Shader) bool {
+	if !shader.RenderId.maskedShadingPipeline.IsValid() || !view.maskedShadedView() {
+		return false
+	}
+	state := g.globalUniformsForView(view.Key())
+	return state != nil && state.directionalSky[g.Painter.currentFrame]
+}
+
 func (ubo *GlobalShaderData) buildLightClusters(camera cameras.Camera, lights LightsForRender) {
 	grid := &ubo.ClusteredLights
 	*grid = ClusteredLights{}

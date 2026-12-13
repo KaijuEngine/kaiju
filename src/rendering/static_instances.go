@@ -23,6 +23,26 @@ type StaticInstances struct {
 	affine               bool
 	earlyDepth           bool
 	maskedDepth          bool
+	depthSamples         []geometry.AABB
+}
+
+// SetMaskedFrontToBack opts an opaque PBR cutout field into approximate
+// camera-depth ordering. Configure before registration. The draw remains
+// indivisible, so even a large GPU-compacted field needs only one sort key.
+func (s *StaticInstances) SetMaskedFrontToBack(enabled bool) {
+	if !enabled {
+		s.depthSamples = nil
+		return
+	}
+	// Sample evenly across the spatial tree's leaf order. Only the ordering
+	// hint uses these bounds. Actual culling and LOD still run on every box.
+	ids := s.index.PlacementIDs()
+	n := min(len(ids), 32)
+	s.depthSamples = make([]geometry.AABB, n)
+	for i := range n {
+		j := (2*i + 1) * len(ids) / (2 * n)
+		s.depthSamples[i] = s.bounds.Transform(s.models[ids[j]])
+	}
 }
 
 // SetMaskedDepthPrepass opts this field into an alpha-tested depth draw
@@ -103,6 +123,9 @@ type StaticInstanceStats struct {
 	// Additional depth-only draw calls issued this frame, counted separately
 	// so replay never inflates the visibility, geometry or shading totals.
 	MaskedDepthDraws int
+	// Color draw calls in ordered runs and using the specialized shader.
+	// A single draw can contribute to both.
+	MaskedOrderedDraws, MaskedReorderedDraws, MaskedSpecializedDraws int
 	// Selected triangle lists after instance and range culling, before
 	// backface, clipping and depth tests. MaskedTriangles counts PBR cutouts.
 	Triangles, MaskedTriangles, MaskedInstances int
@@ -126,6 +149,7 @@ type staticInstanceView struct {
 	chunks []staticInstanceChunk
 	cpu    *scene_visibility.View
 	other  *scene_visibility.View
+	order  *maskedFieldDepth
 }
 
 type staticInstanceKey struct {

@@ -102,3 +102,21 @@ func TestJungleMaskedPrepass(t *testing.T) {
 		}
 	}
 }
+
+func TestJungleVegetationDraws(t *testing.T) {
+	// Require the requested features to have run. Falling back to the
+	// baseline would make a comparison pass without exercising the variant.
+	for mode := range 4 {
+		r := jungleSceneReport{MaskedShading: mode&1 != 0, VegetationOrdering: mode&2 != 0}
+		for draws := range 4 {
+			s := rendering.StaticInstanceStats{MaskedSpecializedDraws: draws & 1, MaskedOrderedDraws: draws & 2, MaskedReorderedDraws: (draws & 2) >> 1}
+			if err := r.checkVegetation(s); (err == nil) != (mode == draws) {
+				t.Fatalf("requested %d, recorded %d: %v", mode, draws, err)
+			}
+		}
+	}
+	r := jungleSceneReport{VegetationOrdering: true}
+	if err := r.checkVegetation(rendering.StaticInstanceStats{MaskedOrderedDraws: 12}); err == nil {
+		t.Fatal("accepted unchanged vegetation order")
+	}
+}

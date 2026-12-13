@@ -41,6 +41,7 @@ type jungleSceneReport struct {
 	PipelineStatistics                                                                     string
 	MaskedPrepass                                                                          string
 	MaskedPrepassSections                                                                  int
+	MaskedShading, VegetationOrdering                                                      bool
 	IdleShadows, PathShadows                                                               rendering.ShadowTotals
 	IdleShadowGPU, PathShadowGPU                                                           jungleShadowTimings
 	SurfacePlacements, StagedPlacements, VirtualSections, InstanceSections, MaskedSections int
@@ -263,12 +264,26 @@ func jungleMaskedPrepass(mode string, masked bool, t jungle.InstanceTier) bool {
 
 // An unavailable shader or a fallback to interleaved instances must never
 // pass an image or timing comparison as a successful prepass.
-func (r *jungleSceneReport) checkMaskedPrepass(s rendering.StaticInstanceStats) {
+func (r *jungleSceneReport) checkMaskedDraws(s rendering.StaticInstanceStats) {
 	enabled := r.MaskedPrepass != "off"
 	if (r.MaskedPrepassSections > 0) != enabled || (s.MaskedDepthDraws > 0) != enabled {
 		panic(fmt.Sprintf("Jungle masked prepass %s: selected %d sections, issued %d depth draws",
 			r.MaskedPrepass, r.MaskedPrepassSections, s.MaskedDepthDraws))
 	}
+	if err := r.checkVegetation(s); err != nil {
+		panic(err)
+	}
+}
+
+func (r *jungleSceneReport) checkVegetation(s rendering.StaticInstanceStats) error {
+	if (s.MaskedReorderedDraws > 0) != r.VegetationOrdering || s.MaskedReorderedDraws > s.MaskedOrderedDraws {
+		return fmt.Errorf("Jungle vegetation ordering=%t moved %d of %d draws", r.VegetationOrdering, s.MaskedReorderedDraws, s.MaskedOrderedDraws)
+	}
+	if (s.MaskedSpecializedDraws > 0) != r.MaskedShading || (s.MaskedOrderedDraws > 0) != r.VegetationOrdering {
+		return fmt.Errorf("Jungle vegetation requested shading=%t ordering=%t, recorded %d specialized and %d ordered draws",
+			r.MaskedShading, r.VegetationOrdering, s.MaskedSpecializedDraws, s.MaskedOrderedDraws)
+	}
+	return nil
 }
 
 func testJungleScene(host *engine.Host) {
@@ -292,11 +307,20 @@ func testJungleScene(host *engine.Host) {
 	r.Ranges = os.Getenv("KAIJU_JUNGLE_RANGES") != "0"
 	r.SplitInstances = os.Getenv("KAIJU_STATIC_SPLIT") != "0" && runtime.GOOS != "darwin" && runtime.GOOS != "ios"
 	r.MaskedPrepass = rendering.MaskedPrepassMode()
+	r.MaskedShading, r.VegetationOrdering = rendering.MaskedShadingEnabled(), rendering.VegetationOrderingEnabled()
+	for _, key := range []string{"KAIJU_MASKED_SHADING", "KAIJU_VEGETATION_ORDER"} {
+		if v := os.Getenv(key); v != "" && v != "0" && v != "1" {
+			panic(key + " must be 0 or 1")
+		}
+	}
 	if mode := os.Getenv("KAIJU_MASKED_PREPASS"); mode != "" && mode != r.MaskedPrepass {
 		panic("KAIJU_MASKED_PREPASS must be off, selective or all")
 	}
 	if r.MaskedPrepass != "off" && !r.SplitInstances {
 		panic("Jungle masked depth prepass requires split static instances")
+	}
+	if (r.MaskedShading || r.VegetationOrdering) && (!r.SplitInstances || r.MaskedPrepass != "off") {
+		panic("Jungle vegetation comparison requires split static instances and KAIJU_MASKED_PREPASS=off")
 	}
 	manifest, err := os.ReadFile(filepath.Join(root, "scene.json"))
 	if err != nil {
@@ -357,6 +381,9 @@ func testJungleScene(host *engine.Host) {
 		light.SetDiffuse(r.Sky.SunRadiance)
 		light.SetIntensity(1)
 		light.SetAmbient(matrix.Vec3Zero())
+	}
+	if r.MaskedShading && !r.ClusteredLighting {
+		panic("Jungle masked shading requires sky and clustered lighting")
 	}
 	addJungleSun(host, light)
 	window := c.Window(192)
@@ -437,6 +464,9 @@ func testJungleScene(host *engine.Host) {
 					d.Static.EnableRangeCulling()
 				}
 				d.SkipShadows = !t.CastsShadow
+				if r.VegetationOrdering && material.AlphaLinked {
+					d.Static.SetMaskedFrontToBack(true)
+				}
 				if jungleMaskedPrepass(r.MaskedPrepass, material.AlphaLinked, t) {
 					d.Static.SetMaskedDepthPrepass(true)
 					r.MaskedPrepassSections++
@@ -634,7 +664,7 @@ func finishJungleScene(output string, r *jungleSceneReport) {
 		panic("unexpected shadow or instance cache state")
 	}
 	for _, stats := range []rendering.GeometryStats{r.IdleGeometry, r.PathGeometry} {
-		r.checkMaskedPrepass(stats.Static)
+		r.checkMaskedDraws(stats.Static)
 		if stats.Triangles == 0 || stats.IndirectPages == 0 || (stats.ShadowGPUPlacements == 0 && stats.CachedCascades == 0) || stats.Static.Visible == 0 || stats.Static.IndirectDraws == 0 || stats.Static.DirectDraws != 0 || r.MaskedSections == 0 {
 			panic("incomplete Jungle Ruins draw")
 		}
