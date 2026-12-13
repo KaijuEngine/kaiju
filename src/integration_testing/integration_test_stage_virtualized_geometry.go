@@ -62,7 +62,7 @@ func testStageVirtualizedGeometry(host *engine.Host) {
 	must(menu.bar.Initialize(host, menu))
 	menu.bar.RebuildWorkspaceTabs([]menu_bar.WorkspaceTab{
 		{ID: "stage", DisplayName: "Stage"}, {ID: "content", DisplayName: "Content"},
-		{ID: "terrain", DisplayName: "Terrain"}, {ID: "settings", DisplayName: "Settings"},
+		{ID: "vfx", DisplayName: "VFX"}, {ID: "settings", DisplayName: "Settings"},
 	}, "content")
 	menu.bar.SetActiveTab("stage")
 	status, err := markup.DocumentFromHTMLAsset(uiMan, "editor/ui/global/status_bar.go.html", nil, stageHierarchyNoopFuncs())

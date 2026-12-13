@@ -89,7 +89,7 @@ func (t *TextureCache) Find(textureKey string, filter textures.Filter) (*Texture
 
 // TexturePixels returns decoded CPU pixels from a pending cached texture when
 // available, falling back to the cache's asset database. This allows generated
-// textures such as terrain atlases to consume content before its GPU upload.
+// textures to consume content before its GPU upload.
 func (t *TextureCache) TexturePixels(textureKey string, filter textures.Filter) (textures.TextureData, error) {
 	filter = t.contentFilter(textureKey, filter)
 	textureKey = selectKey(textureKey)

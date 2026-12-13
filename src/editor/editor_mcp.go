@@ -400,8 +400,7 @@ func (l *liveAdapter) authorize(id editor_action.ActionID) error {
 		ActionStageSelectAll, ActionStageClearSelection, ActionStageSelectByID, ActionStageDeleteSelection, ActionStageDuplicate, ActionStageRemoveFromParent,
 		ActionStageToggleViewportLayout, ActionStageToggleContentPanel, ActionStageToggleHierarchyPanel, ActionStageToggleDetailsPanel,
 		ActionStageRenameActor, ActionStageFocusSelection, ActionStageAlignWithView, ActionStageTransformMove, ActionStageTransformRotate, ActionStageTransformScale,
-		ActionStageWireframeMove, ActionStageWireframeRotate, ActionStageWireframeScale,
-		ActionTerrainDecreaseBrushRadius, ActionTerrainIncreaseBrushRadius, ActionTerrainDecreaseBrushStrength, ActionTerrainIncreaseBrushStrength:
+		ActionStageWireframeMove, ActionStageWireframeRotate, ActionStageWireframeScale:
 	default:
 		if strings.HasPrefix(string(id), "editor.openWorkspace.") {
 			if !p.Save {

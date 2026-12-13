@@ -13,7 +13,6 @@ import (
 	"kaijuengine.com/editor/codegen"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
-	"kaijuengine.com/engine/terrain"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
@@ -213,16 +212,8 @@ func TestGuidBlockers(t *testing.T) {
 	if guidRead(t, p, path) != "original" || guidRead(t, p, ref) != `{"Textures":["orig.png"]}` {
 		t.Fatal("changed blocked asset")
 	}
-	asset := terrain.TerrainAsset{Version: terrain.AssetVersion, Config: terrain.TerrainConfig{Resolution: 2}, Heights: make([]uint16, 4), Layers: []terrain.TerrainLayer{{TextureContentID: "orig.png"}}, WeightMapResolution: 2, Weights: []uint16{65535, 65535, 65535, 65535}}
-	data, err := asset.Serialize()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ok, err := unsupportedGuidReference("Terrain", data, "orig.png"); !ok || err != nil {
-		t.Fatal(ok, err)
-	}
 	mesh := kaiju_mesh.KaijuMesh{Material: "orig.material", Verts: make([]rendering.Vertex, 3), Indexes: []uint32{0, 1, 2}}
-	data, err = mesh.Serialize()
+	data, err := mesh.Serialize()
 	if err != nil {
 		t.Fatal(err)
 	}

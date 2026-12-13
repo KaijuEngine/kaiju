@@ -26,7 +26,6 @@ type Document struct {
 	Files  *pfs.FileSystem
 	source *stageFile
 	index  map[string]entitySlot
-	sample *terrainReader
 }
 
 // Clones share the project's file handle and last saved revision. Undoing an
@@ -238,7 +237,6 @@ func (d *Document) setEntryPoint() error {
 func (d *Document) Clone() *Document {
 	next := *d
 	next.index = nil
-	next.sample = nil
 	next.Stage.Entities = cloneEntities(d.Stage.Entities)
 	return &next
 }

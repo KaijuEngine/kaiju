@@ -26,13 +26,8 @@ func PhysicsRotation(degrees matrix.Vec3) box3d.Quat {
 }
 
 type StagePhysicsEntry struct {
-	Entity *Entity
-	Body   box3d.BodyId
-	// Static height fields use a corner origin and grid axes in entity space.
-	localOrigin   matrix.Vec3
-	localRotation box3d.Quat
-	// RefreshShape runs before stepping, while the world is unlocked.
-	RefreshShape func()
+	Entity       *Entity
+	Body         box3d.BodyId
 	lastPose     box3d.WorldTransform
 	destroyEvent events.Id
 	synced       uint64
@@ -212,7 +207,7 @@ func (p *StagePhysics) AddEntity(e *Entity, def box3d.BodyDef) *StagePhysicsEntr
 	if !box3d.BodyIsValid(id) {
 		return nil
 	}
-	entry := &StagePhysicsEntry{Entity: e, Body: id, localRotation: box3d.QuatIdentity, lastPose: box3d.WorldTransform{P: def.Position, Q: def.Rotation}}
+	entry := &StagePhysicsEntry{Entity: e, Body: id, lastPose: box3d.WorldTransform{P: def.Position, Q: def.Rotation}}
 	entry.destroyEvent = e.OnDestroy.Add(func() { p.detach(entry) })
 	p.entities[e] = entry
 	p.bodies[id] = entry
@@ -241,19 +236,9 @@ func (p *StagePhysics) RemoveEntity(e *Entity) {
 	}
 }
 
-// SetStaticBodyFrame positions native geometry whose origin or axes differ from the entity.
-func (entry *StagePhysicsEntry) SetStaticBodyFrame(offset matrix.Vec3, rotation box3d.Quat) {
-	if box3d.BodyGetType(entry.Body) != box3d.StaticBody {
-		return
-	}
-	entry.localRotation = rotation
-	entry.localOrigin = offset
-	entry.syncToBody()
-}
-
 func (entry *StagePhysicsEntry) syncToBody() {
 	t := &entry.Entity.Transform
-	pose := box3d.WorldTransform{P: PhysicsVector(t.WorldMatrix().TransformPoint(entry.localOrigin)), Q: box3d.MulQuat(PhysicsRotation(t.WorldRotation()), entry.localRotation)}
+	pose := box3d.WorldTransform{P: PhysicsVector(t.WorldPosition()), Q: PhysicsRotation(t.WorldRotation())}
 	if pose != entry.lastPose || box3d.BodyGetType(entry.Body) == box3d.KinematicBody && pose != box3d.BodyGetTransform(entry.Body) {
 		box3d.BodySetTransform(entry.Body, pose.P, pose.Q)
 	}
@@ -294,9 +279,6 @@ func (p *StagePhysics) Update(deltaTime float64) {
 			continue
 		}
 		i++
-		if entry.RefreshShape != nil {
-			entry.RefreshShape()
-		}
 		if box3d.BodyGetType(entry.Body) != box3d.DynamicBody {
 			entry.syncToBody()
 		}
