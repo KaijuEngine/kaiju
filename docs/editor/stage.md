@@ -80,20 +80,21 @@ Transform tools allow precise manipulation of selected entities through visual g
 - Blue box: Z-axis scaling
 
 ### Tool Usage
-- **Activation**: Press 1, 2, or 3 to select translate, rotate, or scale gizmo
-- **Snapping**: Hold `Ctrl` for grid snapping during transforms
+Choose **Move**, **Rotate**, or **Scale** on the toolbar before or after selecting an entity. The active tool stays highlighted when you clear the selection. Its gizmo appears on the last selected entity. Drag a handle to transform the selection, or hold `Ctrl` while dragging to snap.
+
+Choose **Select** or toggle the active tool again to hide the gizmo. The shortcuts below work with the pointer over the viewport.
 
 ## Hotkeys
 
 | Key | Action |
 |-----|--------|
 | `Tab` | Toggle between 3D/2D camera modes |
-| `1` | Translation tool |
-| `2` | Rotation tool |
-| `3` | Scaling tool |
-| `G` | Grab (blender style [X, Y, Z lock axis]) |
-| `R` | Rotate (blender style [X, Y, Z lock axis]) |
-| `S` | Scale (blender style [X, Y, Z lock axis]) |
+| `W` | Move tool |
+| `E` | Rotate tool |
+| `R` | Scale tool |
+| `Alt+W` | Wireframe move |
+| `Alt+E` | Wireframe rotate |
+| `Alt+R` | Wireframe scale |
 | `F` | Focus camera on selection |
 | `Delete` | Delete selected entities |
 | `Ctrl+D` | Duplicate selected entities |

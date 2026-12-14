@@ -38,7 +38,7 @@ func (h *transformHistory) Redo() {
 	//	}
 	man := h.tman.manager
 	man.RefitBVH(h.entities[0])
-	h.tman.translateTool.Show(h.toolTarget.Transform.Position())
+	h.tman.RefreshToolVisibility()
 }
 
 func (h *transformHistory) Undo() {
@@ -53,7 +53,7 @@ func (h *transformHistory) Undo() {
 	//	}
 	man := h.tman.manager
 	man.RefitBVH(h.entities[0])
-	h.tman.translateTool.Show(h.toolTarget.Transform.Position())
+	h.tman.RefreshToolVisibility()
 }
 
 func (h *transformHistory) apply(values []transformHistoryPRS) {
