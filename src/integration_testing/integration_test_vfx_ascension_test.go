@@ -12,9 +12,9 @@ import (
 	"kaijuengine.com/vfx"
 )
 
-// The docs site serves these four downloads at their original URLs.
+// The docs site serves these downloads at their original URLs.
 func TestPublishedPresets(t *testing.T) {
-	for _, id := range []string{"double-pulse", "helix-conduit", "solar-wind", "violet-ascension"} {
+	for _, id := range []string{"double-pulse", "helix-conduit", "solar-wind", "violet-ascension", "arcane-charge"} {
 		published, err := os.ReadFile(filepath.Join("..", "..", "docs", "examples", "vfx", id+".vfx"))
 		if err != nil {
 			t.Fatal(err)

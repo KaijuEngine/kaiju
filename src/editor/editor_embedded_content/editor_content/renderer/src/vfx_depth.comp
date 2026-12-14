@@ -1,0 +1,7 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#define VFX_PROCEDURAL
+#define VFX_VARIABLE
+#define VFX_COLLISION
+#define VFX_DEPTH
+#include "vfx_simulation.glsl"

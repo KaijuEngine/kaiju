@@ -383,6 +383,23 @@ jobs:
           KAIJU_TEST_VULKAN: '1'
         run: go test -count=1 ./platform/dynlib ./rendering/vulkan ./rendering
 
+      - name: Test VFX simulation, allocation budgets and preset validation
+        working-directory: src
+        run: |
+          go test -count=1 ./vfx ./engine/effects ./tools/vfxcheck
+          go test -count=1 -tags=purego ./vfx ./engine/effects
+          go test -count=1 -run '^Test(PoseFollowers|AnimationPhase)' ./engine
+          go run ./tools/vfxcheck -library
+
+      - name: Test VFX workspace, automation, GPU coverage and published examples
+        working-directory: src
+        env:
+          KAIJU_TEST_VULKAN: '1'
+        run: |
+          go test -count=1 -tags=debug,editor,filedrop,rawsrc ./editor/authoring/vfxdoc ./editor/editor_workspace/vfx_workspace
+          go test -count=1 -tags=debug,editor,filedrop,rawsrc -run '^Test(VFX|Helix|Effect|PublishedPresets|Ascension)' \
+            ./editor/authoring ./editor/automation ./editor ./integration_testing ./editor/editor_embedded_content
+
       - name: Build editor (debug mode)
         working-directory: ./src
         run: |

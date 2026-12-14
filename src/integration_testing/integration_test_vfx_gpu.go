@@ -12,12 +12,15 @@ import (
 	"kaijuengine.com/vfx"
 )
 
-func init() { tests["vfx-gpu"] = vfxGPU }
+func init() {
+	tests["vfx-gpu"] = func(host *engine.Host) { vfxGPU(host, false) }
+	tests["vfx-gpu-cinematic"] = func(host *engine.Host) { vfxGPU(host, true) }
+}
 
 // Use deterministic spawn points and glow masks, which ignore random spin
 // and phase. Each layer has its own color channel and material pass so that
 // a missing indirect draw cannot be hidden by another working layer.
-func vfxGPU(host *engine.Host) {
+func vfxGPU(host *engine.Host, cinematic bool) {
 	view, _ := host.RenderViews.Default()
 	view.SetSkyEnvironment(rendering.SkyEnvironment{Exposure: 1})
 	host.PrimaryCamera().SetFOV(50)
@@ -27,7 +30,10 @@ func vfxGPU(host *engine.Host) {
 		Offset: matrix.Vec3{-.65, -.35, 0}, Velocity: matrix.Vec3{0, 1.65, 0},
 		Acceleration: matrix.Vec3{.35, -1.2, 0},
 		Appearance: vfx.Appearance{Shape: "glow", Blend: "additive", Color: []string{"#ff0000", "#780000"},
-			Size: []matrix.Float{.12, .21, .09}, Opacity: []matrix.Float{.09, .04}},
+			// Both GPU paths should use the same timed curves as CPU playback.
+			SizeKeys:  []vfx.CurveKey{{Ease: "bezier", Handles: matrix.Vec4{.1, .7, .3, 1}}, {Time: .32, Ease: "smooth"}, {Time: 1}},
+			ColorKeys: []vfx.CurveKey{{Ease: "in"}, {Time: .85}},
+			Size:      []matrix.Float{.12, .21, .09}, Opacity: []matrix.Float{.09, .04}},
 	}
 	right := left.Clone("Wind")
 	right.Offset[0] = .65
@@ -38,6 +44,14 @@ func vfxGPU(host *engine.Host) {
 	}
 	right.Appearance.Blend = "weighted"
 	right.Appearance.Color = []string{"#0000ff", "#000096"}
+	if cinematic {
+		// A camera-facing sun makes the lighting independent of random
+		// billboard spin. Compare both indirect pipelines against CPU draws.
+		view.SetSkyEnvironment(rendering.SkyEnvironment{Exposure: 1,
+			SunDirection: matrix.Vec3{0, 0, 1}, SunRadiance: matrix.Vec3{3, 3, 3}})
+		left.Appearance.Cinematic = vfx.Cinematic{Lighting: "lit", Shadow: .6, Fresnel: .35}
+		right.Appearance.Cinematic = vfx.Cinematic{Lighting: "lit", Scattering: -.2}
+	}
 	must := func(err error) {
 		if err != nil {
 			panic(err)

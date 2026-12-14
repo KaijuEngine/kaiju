@@ -138,6 +138,16 @@ return report
   merge by field. Arrays and flipbook layouts replace the previous value.
   Unchanged recipe references and explicit zero overrides survive edits.
   See the [effect format](../editor/vfx.md#version-1).
+- Try the [Silkwing halo](../examples/automation/vfx-procedural.lua) to
+  build a morph target cloud, retime a gradient or curve, and capture the
+  result. When patching the number of values, update the corresponding
+  `sizeKeys`, `opacityKeys` or `colorKeys` array too.
+- Use `kaiju.vfx.bake_surface{layer="Sparks",mesh="cube"}` on a draft to
+  [emit from a mesh](../editor/vfx.md#emit-from-a-mesh). Supply a project
+  mesh ID or path to use your own geometry. Select a part with `#mesh=`.
+  Inspect the returned `triangleCount`, then preview or save the draft.
+  The snapshot counts toward the 1 MiB automation source limit. Bake again
+  after editing a mesh. Both headless and attached sessions support baking.
 - Finish with one of `preview`, `variation`, `discard` or `save`. Keep it
   separate from stage changes and other commands. A script error cancels the
   operation. Image capture runs after commit and can fail independently.
@@ -145,6 +155,66 @@ return report
   `kaiju.history.redo()` use VFX history. Call each in a separate script.
 - In the live editor, `kaiju.vfx.seek{time=1.4,solo="Echo"}` pauses and
   isolates Echo. Use `solo={}` to clear solos and `playing=true` to resume.
+  Existing mute settings still apply. Run seek separately from edits.
+- For a live GPU preview, use `kaiju.vfx.preview{resolution="adaptive",overdraw=false}`.
+  Choose `full`, `half`, `quarter` or `adaptive` for eligible weighted particles.
+  In the VFX workspace these controls sit below the effect library.
+  Use `kaiju.vfx.seek{time=1.4,overdraw=true}` to inspect overlap at a fixed tick.
+  Read the requested settings from `kaiju.vfx.current().resolution` and
+  `.overdraw`. The workspace keeps them across edits, comparisons and live
+  captures. Omitted values stay unchanged. These controls require the live
+  editor and never change the saved effect.
+- Choose **Move source** or call `kaiju.vfx.preview{moving=true,time=1}`
+  to test trails and distance emission. The source follows a horizontal
+  circle of radius one every four seconds, sampled at each simulation tick.
+  Motion starts disabled and never changes the asset. Read
+  `kaiju.vfx.current().moving` and use `moving=false` to reset. Editor and
+  headless captures inherit preview motion for the current effect and its
+  variations. Pass `moving` to override it for one capture, or use
+  `kaiju.vfx.profile{moving=true,time=1}` to measure a moving simulation.
+- Try [Starlight shower](../examples/automation/vfx-events.lua) to drop six
+  particles and emit rings and spray at the actual [collision points](../editor/vfx.md#collisions-and-secondary-emission).
+  `kaiju.vfx.preview{trigger="rain",time=0.6,playing=false}` fires the named
+  event once at tick zero of every replay. `current().trigger` reports the
+  selection. Use `trigger=""` to clear it. Capturing the current effect
+  inherits its trigger. Pass `trigger` to override it for one capture or
+  sample a variation. Pass it explicitly to
+  `kaiju.vfx.profile{time=0.6,trigger="rain"}` to measure that replay.
+  A headless player can collide with authored shapes. Use the game to test
+  scene physics and custom collision queries.
+
+### Drive exposed parameters
+
+[Aurora signal](../examples/automation/vfx-parameters.lua) binds one charge
+control to a fountain's emission rate and a shockwave's size. Run it in a
+fresh VFX workspace, then change the color and direction at the same tick.
+
+```lua
+local fx = kaiju.vfx
+local current = fx.current()
+local controls = current.overrides
+controls.tint = {1, 0.24, 0.1, 1}
+controls.drift = {-0.8, 2.2, 0}
+fx.preview{parameters=controls, time=0.5, playing=false}
+kaiju.render.capture{target="vfx", time=0.5}
+return current.parameters
+```
+
+- Read `inspect().parameters` for authored names, types, defaults and float
+  ranges. Read `inspect{layer="Fountain"}.layer.bindings` for the targets.
+  Use `patch{set={parameters=...}}` to replace declarations and
+  `patch{layer="Fountain", set={bindings=...}}` to replace a layer's bindings.
+  Clear a list with `{}`. Each edit must leave every reference valid.
+- `preview` and live `seek` accept a complete `parameters` table. Supply
+  numbers, three-component XYZ arrays or four-component RGBA arrays by exact
+  name. `parameters={}` restores all defaults. Omit the option to preserve
+  compatible overrides when editing the current effect. Invalid names, types
+  and ranges reject the whole update. Overrides never modify the saved asset.
+- Capturing the current effect replays its overrides from tick zero. Use
+  MCP `capture` with `{"target":"vfx","time":0.5,"parameters":{"charge":1}}`
+  for a one-shot comparison. Saved assets, private variations and `profile`
+  start from authored defaults. Pass `fx.profile{time=0.5,parameters=current.overrides,trigger=current.trigger}`
+  to profile the same parameter and event settings.
 
 Try the [Helix study](../examples/automation/helix.lua) in a fresh workspace.
 It builds a beam, coil, trails, mesh burst, decal, refraction and a point light
@@ -152,9 +222,14 @@ using the same recipes as the inspector. To change winding in an open study,
 run `local fx=kaiju.vfx; fx.current(); fx.patch{layer="Spiral",set={appearance={turns=-2,coil=0.35}}}; fx.preview{}`.
 Headless captures show approximate mesh and decal silhouettes and expanded
 strips. Use live capture for opaque depth, project assets, distortion and lights.
-  Existing mute settings still apply. Run seek separately from edits.
 
 ### Compare and measure
+
+With `vfx.direction`, use `autoFrame=true` with `shots` for angle, lighting,
+parameter and variation sweeps. `vfx.bounds` samples a draft before capture.
+`vfx.optimize` tests emission rates on a private draft. Attach to compare
+the results against a GPU budget with `profileFrames` and `gpuBudgetMs`.
+For examples and loop baking see [Direct and compare particle effects](vfx_direction.md).
 
 In a persistent session, end an edit with `fx.variation{name="Late"}` in
 place of `fx.preview{}`. The artist's source stays unchanged. Use MCP
@@ -197,7 +272,9 @@ when it exits.
   current and peak populations, layer bounds and dropped births. Isolating
   a layer changes visible counts while the full simulation continues.
 - In the live editor `kaiju.vfx.current().execution` maps each layer name
-  to `cpu`, `analytical` or `compute`. Both GPU paths dispatch before the
+  to `cpu`, `analytical` or `compute`. The `layerLightingPercent` map reports
+  [lighting tiers](vfx_adaptive_lighting.md) before view-specific adjustments.
+  Both GPU paths dispatch before the
   associated graphics pass. The `vfx_compute` timestamp includes spawning,
   simulation, culling and compaction. See [GPU execution](../editor/vfx.md#gpu-execution)
   for selection rules and the difference between random streams.

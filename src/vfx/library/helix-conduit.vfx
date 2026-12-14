@@ -65,18 +65,18 @@
       "appearance": {"color": ["#1696ff", "#22ccff", "#4a13ff"], "emission": 3.5, "size": [1,2.3,1.75,2.2,0.9]}
     },
     {
-      "name": "Impact", "capacity": 1, "lifetime": [2,2], "offset": [1.65, 1.52, 0],
+      "name": "Impact", "capacity": 1, "lifetime": [2,2], "attach": "end:Conduit", "space": "local",
       "emission": {"at": "connect", "bursts": [{"count":1}]},
       "appearance": {"shape": "glow", "blend": "additive", "size": [0.07, 1.5, 0.8, 1.1, 0],
         "color": ["#ffffff", "#fc7340", "#e43aff"], "emission": 2.4, "opacity": [0.3, 1, 0.55, 0.7, 0]}
     },
     {
-      "name": "Crystal fragments", "recipe": "builtin/mesh", "offset": [1.65,1.52,0],
+      "name": "Crystal fragments", "recipe": "builtin/mesh", "attach": "end:Conduit",
       "emission": {"at": "strike"}, "velocity": [0,0.55,0], "spread": [1.48,1.8,1.4], "acceleration": [0,-2.1,0],
       "appearance": {"size": [0.012,0.135,0.09,0.015], "color": ["#fffcdc", "#ff8749", "#cc2274"], "emission": 3.5}
     },
     {
-      "name": "Cinders", "recipe": "builtin/sparks", "offset": [1.65,1.52,0], "radius": 0.09,
+      "name": "Cinders", "recipe": "builtin/sparks", "attach": "end:Conduit", "radius": 0.09,
       "emission": {"at": "strike", "loop": false, "duration": 1.45, "bursts": [{"count": 42}]},
       "capacity": 128, "rate": 56, "lifetime": [0.32,0.88], "velocity": [0.16,0.24,0], "spread": [1.8,1.9,1.6],
       "appearance": {"size": [0.016,0.022,0.01,0.001], "aspect": 4.6, "emission": 4}

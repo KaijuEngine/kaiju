@@ -24,7 +24,8 @@ type gpuTemporal struct {
 	next                           matrix.Mat4
 	push                           temporalPush
 	set                            vk.DescriptorSet
-	images                         [2]vk.DescriptorImageInfo
+	images                         [3]vk.DescriptorImageInfo
+	motion                         vfxMotionFrame
 	buffers                        [2]vk.DescriptorBufferInfo
 	writes                         [3]vk.WriteDescriptorSet
 	barrier                        vk.MemoryBarrier
@@ -61,7 +62,7 @@ func (t *gpuTemporal) init(g *GPUDevice, w, h int) {
 	}
 	shader := NewShader(ShaderDataCompiled{Name: "Temporal AA", Compute: path, LayoutGroups: []ShaderLayoutGroup{
 		{Type: "Compute", Layouts: []ShaderLayout{
-			{Binding: 0, Count: 2, Type: "sampler2D"},
+			{Binding: 0, Count: 3, Type: "sampler2D"},
 			{Binding: 1, Count: 1, Type: "StorageBuffer", Source: "buffer"},
 			{Binding: 2, Count: 1, Type: "StorageBuffer", Source: "buffer"},
 		}},
@@ -145,6 +146,7 @@ func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
 	u.Projection[8] -= 2 * (offset[0] - .4453125) / u.ScreenSize[0]
 	u.Projection[9] -= 2 * (offset[1]/9 - .5) / u.ScreenSize[1]
 	t.next = matrix.Mat4Multiply(u.View, u.Projection)
+	t.motion.reset(t.push.previous, u.Time)
 	t.push.depth = matrix.Vec4{-u.View[2], -u.View[6], -u.View[10], -u.View[14]}
 	t.active = true
 }
@@ -169,6 +171,11 @@ func (t *gpuTemporal) record(g *GPUDevice, cmd vk.CommandBuffer, color, pos *Tex
 	t.set = vk.DescriptorSet(t.sets[g.Painter.currentFrame].Handle)
 	t.images[0] = imageInfoVk(vk.ImageView(color.View.Handle), vk.Sampler(color.Sampler.Handle))
 	t.images[1] = imageInfoVk(vk.ImageView(pos.View.Handle), vk.Sampler(pos.Sampler.Handle))
+	t.images[2] = t.images[1]
+	if m := t.motion.texture; m != nil {
+		t.images[2] = imageInfoVk(vk.ImageView(m.View.Handle), vk.Sampler(m.Sampler.Handle))
+		t.push.valid |= 4
+	}
 	t.writes[0] = prepareSetWriteImage(t.set, t.images[:], 0, false)
 	for i, b := range [2]*geometryBlock{t.history[t.dst^1], t.history[t.dst]} {
 		t.buffers[i] = bufferInfo(vk.Buffer(b.buffer.Handle), vk.DeviceSize(t.width*t.height*12))

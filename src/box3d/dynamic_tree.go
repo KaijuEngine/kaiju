@@ -1021,7 +1021,7 @@ func b3QueryClosestTreeView(view *b3TreeView, point Vec3, maskBits uint64, requi
 
 // b3RayCastTreeView traverses the tree for a ray cast.
 func b3RayCastTreeView(view *b3TreeView, input *RayCastInput, maskBits uint64, requireAllBits bool,
-	callback TreeRayCastCallbackFcn, context any, hasProxies bool, relaxedFlags bool) TreeStats {
+	callback TreeRayCastCallbackFcn, context any, hasProxies bool, relaxedFlags bool, subInput *RayCastInput) TreeStats {
 	var result TreeStats
 
 	nodes := view.nodes
@@ -1050,7 +1050,12 @@ func b3RayCastTreeView(view *b3TreeView, input *RayCastInput, maskBits uint64, r
 	}
 	stackCount++
 
-	subInput := *input
+	// A callback can retain its input. Only private, synchronous callbacks
+	// may supply reusable storage for it.
+	if subInput == nil {
+		subInput = new(RayCastInput)
+	}
+	*subInput = *input
 
 	for stackCount > 0 {
 		stackCount--
@@ -1107,7 +1112,7 @@ func b3RayCastTreeView(view *b3TreeView, input *RayCastInput, maskBits uint64, r
 
 				subInput.MaxFraction = maxFraction
 
-				value := callback(&subInput, proxyId, userData, context)
+				value := callback(subInput, proxyId, userData, context)
 				result.LeafVisits += 1
 
 				// The user may return -1 to indicate this shape should be skipped
@@ -1297,24 +1302,24 @@ func DynamicTreeQueryClosest(tree *DynamicTree, point Vec3, maskBits uint64, req
 }
 
 func b3RayCastDynamicTree(tree *DynamicTree, input *RayCastInput, maskBits uint64, requireAllBits bool,
-	callback TreeRayCastCallbackFcn, context any, relaxedFlags bool) TreeStats {
+	callback TreeRayCastCallbackFcn, context any, relaxedFlags bool, subInput *RayCastInput) TreeStats {
 	if tree.ProxyCount == 0 {
 		return TreeStats{}
 	}
 
 	view := b3MakeTreeView(tree)
-	return b3RayCastTreeView(&view, input, maskBits, requireAllBits, callback, context, true, relaxedFlags)
+	return b3RayCastTreeView(&view, input, maskBits, requireAllBits, callback, context, true, relaxedFlags, subInput)
 }
 
 // DynamicTreeRayCast casts a ray against proxies in the tree.
 func DynamicTreeRayCast(tree *DynamicTree, input *RayCastInput, maskBits uint64, requireAllBits bool,
 	callback TreeRayCastCallbackFcn, context any) TreeStats {
-	return b3RayCastDynamicTree(tree, input, maskBits, requireAllBits, callback, context, false)
+	return b3RayCastDynamicTree(tree, input, maskBits, requireAllBits, callback, context, false, nil)
 }
 
 func b3DynamicTreeRayCastRelaxed(tree *DynamicTree, input *RayCastInput, maskBits uint64, requireAllBits bool,
 	callback TreeRayCastCallbackFcn, context any) TreeStats {
-	return b3RayCastDynamicTree(tree, input, maskBits, requireAllBits, callback, context, true)
+	return b3RayCastDynamicTree(tree, input, maskBits, requireAllBits, callback, context, true, nil)
 }
 
 func b3BoxCastDynamicTree(tree *DynamicTree, input *BoxCastInput, maskBits uint64, requireAllBits bool,
@@ -1350,7 +1355,7 @@ func b3TreeViewQueryClosest(view *b3TreeView, point Vec3, maskBits uint64, requi
 
 func b3TreeViewRayCast(view *b3TreeView, input *RayCastInput, maskBits uint64, requireAllBits bool,
 	callback TreeRayCastCallbackFcn, context any) TreeStats {
-	return b3RayCastTreeView(view, input, maskBits, requireAllBits, callback, context, view.proxies != nil, false)
+	return b3RayCastTreeView(view, input, maskBits, requireAllBits, callback, context, view.proxies != nil, false, nil)
 }
 
 func b3TreeViewBoxCast(view *b3TreeView, input *BoxCastInput, maskBits uint64, requireAllBits bool,

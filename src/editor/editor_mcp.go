@@ -299,7 +299,7 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 		ed := l.ed
 		m := ed.stageView.Manager()
 		switch name {
-		case "vfx.current", "vfx.preview":
+		case "vfx.current", "vfx.preview", "vfx.share", "vfx.context":
 			return l.invokeVFX(name, args)
 		case "ui.preview":
 			w, ok := ed.Workspace("ui")

@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "name": "Moon Jelly",
+  "seed": 42397,
+  "parameters": [{"name": "current", "type": "float", "min": 0, "max": 2, "default": 1}],
+  "recipes": {
+    "bell": {
+      "capacity": 3420, "rate": 3600, "lifetime": [0.95,0.95], "offset": [0,1.8,0], "radius": 0.83, "velocity": [0,1.35,0],
+      "emission": {"shape": "ring"}, "motion": [{"type": "attract", "strength": 2.25}],
+      "appearance": {"shape": "glow", "blend": "additive", "size": [0.045,0.024,0.034,0.014], "color": ["#7ffff1", "#009afa", "#3060e5", "#fa1bdb", "#ff7abd"], "opacity": [0.7,0.48,0.26,0.35,0.11], "emission": 1.3, "sizeRange": [0.3,1]}
+    },
+    "thread": {
+      "capacity": 36, "rate": 18, "lifetime": [1.4,2], "offset": [0,1.8,0], "radius": 0.56, "velocity": [0,-0.86,0],
+      "emission": {"shape": "ring"},
+      "motion": [{"type": "oscillate", "axis": [1,0,0], "frequency": 0.77, "strength": 0.135},{"type": "curl", "frequency": 0.55, "speed": 0.31, "strength": 0.35}],
+      "bindings": [{"parameter": "current", "target": "motion.1.strength"}],
+      "appearance": {"shape": "ribbon", "blend": "additive", "size": [0.046,0.041,0.019,0.006], "color": ["#ff95f3", "#436bff", "#06ecfd", "#47e8ff"], "opacity": [0.93,0.93,0.86,0.19,0], "emission": 2.23, "segments": 78}
+    }
+  },
+  "layers": [
+    {
+      "name": "Bell", "group": "Mantle", "recipe": "bell", "qualityPriority": "high"
+    },
+    {
+      "name": "Capillaries", "group": "Mantle", "recipe": "bell", "capacity": 26, "rate": 26,
+      "appearance": {"shape": "ribbon", "segments": 42, "size": [0.005,0.01,0.005], "opacity": [0,0.58,0.45,0]}
+    },
+    {
+      "name": "Fringe", "group": "Mantle", "capacity": 527, "rate": 810, "lifetime": [0.65,0.65], "offset": [0,1.8,0],
+      "radius": 0.83, "emission": {"shape": "ring"},
+      "motion": [{"type": "oscillate", "axis": [0,1,0], "frequency": 0.9, "strength": 0.032}],
+      "appearance": {"shape": "glow", "blend": "additive", "size": [0.02,0.067,0.008], "color": ["#ff9acd", "#f72dde", "#9155ff"], "opacity": [0.48,0.78,0], "emission": 1.8, "sizeRange": [0.36,1]}
+    },
+    {
+      "name": "Heartbeat", "group": "Mantle", "capacity": 1, "lifetime": [2.2,2.2], "offset": [0,1.91,0],
+      "emission": {"duration": 2.2, "loop": true, "bursts": [{"count": 1}]},
+      "appearance": {"shape": "glow", "blend": "additive", "size": [1.29,1.76,1.29], "color": ["#3d10af", "#eb207a", "#3d10af"], "opacity": [0.66,0.84,0.66], "emission": 1.24, "aspect": 0.63, "cinematic": {"pattern": "cells", "frequency": 6}}
+    },
+    {
+      "name": "Lantern", "group": "Mantle", "capacity": 1, "lifetime": [2.2,2.2], "offset": [0,1.86,0],
+      "emission": {"duration": 2.2, "loop": true, "bursts": [{"count": 1}]},
+      "appearance": {"shape": "glow", "blend": "additive", "size": [0.51,0.92,0.51], "color": ["#ff6eee", "#ff8193", "#ff6eee"], "opacity": [0.79,1,0.79], "emission": 1.67}
+    },
+    {
+      "name": "Long threads", "group": "Arms", "recipe": "thread"
+    },
+    {
+      "name": "Tendrils", "group": "Arms", "recipe": "thread", "radius": 0.18, "rate": 14, "velocity": [0,-1.03,0],
+      "appearance": {"segments": 63, "size": [0.023,0.082,0.041,0.001], "color": ["#ff368a", "#a316b0", "#0377ff", "#19eada"]}
+    },
+    {
+      "name": "Beaded veil", "group": "Arms", "capacity": 1500, "rate": 1200, "lifetime": [0.45,1.24], "offset": [0,1.8,0],
+      "radius": 0.72, "emission": {"shape": "ring"},
+      "motion": [{"type": "oscillate", "axis": [1,0,0], "frequency": 1.35, "strength": 0.023},{"type": "vortex", "axis": [0,1,0], "strength": 1.7}],
+      "velocity": [0,-0.87,0],
+      "appearance": {"shape": "glow", "blend": "additive", "size": [0.016,0.034,0.007], "color": ["#ff3888", "#4a68ff", "#27f4fa"], "opacity": [0.63,0.53,0], "emission": 1.72, "sizeRange": [0.32,1]}
+    },
+    {
+      "name": "Bubbles", "group": "Water", "capacity": 77, "rate": 22, "lifetime": [1.5,3.5], "offset": [0,-0.11,0],
+      "radius": 2.48, "velocity": [0,0.94,0], "spread": [0.15,0.24,0.15],
+      "appearance": {"shape": "sprite", "blend": "additive", "size": [0.02,0.095,0.14], "color": ["#1863fd", "#68edff", "#89c5dc"], "opacity": [0,0.59,0.27,0], "emission": 1, "sizeRange": [0.17,1], "texture": "builtin/vfx/orb"}
+    },
+    {
+      "name": "Plankton", "group": "Water", "capacity": 693, "rate": 198, "lifetime": [1.9,3.5], "offset": [0,-0.35,0],
+      "radius": 3.9, "velocity": [0,1.04,0], "spread": [0.19,0.27,0.14], "qualityPriority": "background",
+      "appearance": {"shape": "glow", "blend": "additive", "size": [0.011,0.035,0.01], "color": ["#0e56d6", "#37f0ff", "#2759fd"], "opacity": [0,0.48,0.63,0], "emission": 1.32, "sizeRange": [0.32,1]}
+    },
+    {
+      "name": "Deep sea", "group": "Water", "capacity": 1, "lifetime": [5,5], "offset": [0.12,1.48,-0.61],
+      "emission": {"duration": 5, "loop": true, "bursts": [{"count": 1}]},
+      "appearance": {"shape": "glow", "blend": "additive", "size": [5.3,6.5,5.3], "color": ["#061556", "#02316a", "#061556"], "opacity": [0.52,0.54,0.52]}
+    },
+    {
+      "name": "Frills", "group": "Arms", "capacity": 63, "rate": 36, "lifetime": [1.34,1.73], "offset": [0,1.8,0],
+      "radius": 0.37, "emission": {"shape": "ring"}, "velocity": [0,-0.91,0],
+      "motion": [{"type": "oscillate", "axis": [1,0,0], "frequency": 2.72, "strength": 0.055},{"type": "curl", "frequency": 0.55, "speed": 0.31, "strength": 0.35}],
+      "bindings": [{"parameter": "current", "target": "motion.1.strength"}],
+      "appearance": {"shape": "ribbon", "blend": "additive", "size": [0.057,0.052,0.016,0.008], "color": ["#d043ff", "#4045ff", "#02b8fa", "#0398ff"], "opacity": [0.82,0.81,0.6,0], "emission": 1.83, "segments": 61}
+    }
+  ]
+}

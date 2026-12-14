@@ -20,9 +20,10 @@ import (
 func TestEffectRecipeReferences(t *testing.T) {
 	data := []byte(`{"version":1,"name":"Test","recipes":{
 		"flare":{"capacity":1,"rate":1,"lifetime":[1,1],
-			"appearance":{"shape":"sprite","texture":"original","color":["#ffffff"],"size":[1]}}
+			"appearance":{"shape":"sprite","texture":"original","color":["#ffffff"],"size":[1],
+				"cinematic":{"lighting":"lit","normal":"cloudNormal"}}}
 	},"layers":[{"name":"Instance","recipe":"flare","appearance":{"texture":"override"}}]}`)
-	for _, id := range []string{"original", "override", "flare"} {
+	for _, id := range []string{"original", "override", "cloudNormal", "flare"} {
 		used, err := unsupportedGuidReference("Effect", data, id)
 		if err != nil || used != (id != "flare") {
 			t.Fatalf("reference %q: %v, %v", id, used, err)

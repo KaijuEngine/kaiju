@@ -181,8 +181,12 @@ func (d *ShaderData) Compile() ShaderDataCompiled {
 	if fragment := compiled.SelectLayout("Fragment"); fragment != nil {
 		for i := range fragment.Layouts {
 			l := &fragment.Layouts[i]
-			if l.Type == "subpassInput" && l.Binding >= 0 {
+			if l.Binding >= 0 && l.Type == "subpassInput" {
 				compiled.drawInputs = append(compiled.drawInputs, shaderDrawInput{l.InputAttachment, uint32(l.Binding)})
+			} else if compiled.Fragment == reducedFragment && l.Binding >= 0 && l.Name == "opaqueDepth" {
+				// The first input reference is sampled in full-resolution
+				// coordinates. GLSL samplers have no input_attachment_index.
+				compiled.drawInputs = append(compiled.drawInputs, shaderDrawInput{0, uint32(l.Binding)})
 			}
 		}
 	}

@@ -2,7 +2,6 @@ package editor
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"image"
@@ -14,7 +13,7 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/editor/editor_workspace/vfx_workspace"
-	"kaijuengine.com/engine/aidriver"
+	"kaijuengine.com/matrix"
 )
 
 // invokeVFX runs on the editor thread. Reading a background draft never
@@ -27,6 +26,26 @@ func (l *liveAdapter) invokeVFX(name string, a session.Args) (any, error) {
 	}
 	if name == "vfx.current" {
 		return w.AutomationState(true)
+	}
+	if name == "vfx.context" {
+		if ed.currentWorkspace != w || ed.history.IsInTransaction() {
+			return nil, errors.New("return to the working VFX preview first")
+		}
+		id, _ := a["entity"].(string)
+		joint, _ := a["joint"].(string)
+		volume, _ := a["volume"].(bool)
+		if err := w.PreviewContext(id, joint, volume); err != nil {
+			return nil, err
+		}
+		return w.AutomationState(false)
+	}
+	if name == "vfx.share" {
+		label, _ := a["name"].(string)
+		data, _ := a["data"].([]byte)
+		if err := w.ShareVariation(label, data); err != nil {
+			return nil, err
+		}
+		return session.Args{"shared": label}, nil
 	}
 	if ed.history.IsInTransaction() {
 		return nil, errors.New("finish the current editor operation first")
@@ -50,8 +69,29 @@ func (l *liveAdapter) invokeVFX(name string, a session.Args) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	opts := vfx_workspace.PreviewOptions{Solo: sample.Solo}
+	opts := vfx_workspace.PreviewOptions{Solo: sample.Solo, Moving: sample.Moving, Trigger: sample.Trigger, Parameters: sample.Parameters}
 	opts.Revision, _ = a["revision"].(string)
+	if v, present := a["resolution"]; present {
+		resolution, ok := v.(string)
+		if !ok {
+			return nil, errors.New("resolution must be a string")
+		}
+		opts.Resolution = &resolution
+	}
+	if v, present := a["overdraw"]; present {
+		overdraw, ok := v.(bool)
+		if !ok {
+			return nil, errors.New("overdraw must be a boolean")
+		}
+		opts.Overdraw = &overdraw
+	}
+	if v, present := a["qualityPercent"]; present {
+		n, ok := v.(int64)
+		if !ok || n < 25 || n > 100 {
+			return nil, errors.New("qualityPercent must be 25, 50, 75 or 100")
+		}
+		opts.QualityPercent = new(int(n))
+	}
 	if a["time"] != nil {
 		opts.Time = &sample.Times[0]
 	}
@@ -96,8 +136,8 @@ func (l *liveAdapter) SaveVFX(ctx context.Context, before *authoring.Document, d
 }
 
 func (l *liveAdapter) captureVFX(ctx context.Context, a session.Args) (mcp.Result, error) {
-	if a["path"] != nil || a["id"] != nil || a["span"] != nil || a["lookAt"] != nil {
-		return mcp.Result{}, errors.New("editor capture uses the current VFX workspace and camera")
+	if a["path"] != nil || a["id"] != nil || a["transparent"] == true {
+		return mcp.Result{}, errors.New("editor capture uses the open VFX workspace and opaque viewport. For additive output use studio='black'")
 	}
 	o, err := automation.VFXSamples(a, true)
 	if err != nil {
@@ -134,7 +174,27 @@ func (l *liveAdapter) captureVFX(ctx context.Context, a session.Args) (mcp.Resul
 		}
 		var err error
 		variation, _ := a["variationData"].([]byte)
-		capture, err = w.BeginCapture(o.Times, o.Solo, variation)
+		settings := vfx_workspace.PreviewOptions{QualityPercent: o.Quality, Resolution: o.Resolution, Overdraw: o.Overdraw, Trigger: o.Trigger, Moving: o.Moving}
+		capture, err = w.BeginCapture(o.Times, o.Solo, variation, settings)
+		if err == nil {
+			var center *matrix.Vec3
+			if a["lookAt"] != nil {
+				center = &o.LookAt
+			}
+			option := func(key string, value matrix.Float) *matrix.Float {
+				if a[key] != nil {
+					return &value
+				}
+				return nil
+			}
+			if a["yaw"] != nil || a["pitch"] != nil || a["span"] != nil || center != nil || o.Studio != "" || a["exposure"] != nil {
+				aspect := matrix.Float(o.Width/o.Columns) / matrix.Float(o.Height/o.Rows())
+				err = capture.SetView(option("yaw", o.Yaw), option("pitch", o.Pitch), option("span", o.Span), center, o.Studio, option("exposure", o.Exposure), aspect)
+			}
+		}
+		if err == nil && o.Parameters != nil {
+			err = capture.SetParameters(o.Parameters)
+		}
 		return nil, err
 	})
 	if err != nil {
@@ -153,32 +213,39 @@ func (l *liveAdapter) captureVFX(ctx context.Context, a session.Args) (mcp.Resul
 			}
 			frame = raw.(session.Args)
 		}
-		shot, err := aidriver.Capture(ctx, ed.host, session.Args{"target": "window", "settle": cmp.Or[any](a["settle"], 3)})
-		if err != nil {
-			return mcp.Result{}, err
-		}
-		img, err := png.Decode(bytes.NewReader(shot.PNG))
-		if err != nil {
-			return mcp.Result{}, err
-		}
-		raw, err := l.main(ctx, func() (any, error) {
-			if _, err := capture.Sample(nil); err != nil {
-				return nil, err
+		if o.ProfileFrames != 0 {
+			gpu, err := l.profileVFXGPU(ctx, session.Args{"frames": int64(o.ProfileFrames)})
+			if err != nil {
+				return mcp.Result{}, err
 			}
-			x, y, w, h := ed.stageView.ViewportRect()
-			sx := float32(img.Bounds().Dx()) / float32(ed.host.Window.Width())
-			sy := float32(img.Bounds().Dy()) / float32(ed.host.Window.Height())
-			return image.Rect(int(x*sx), int(y*sy), int((x+w)*sx), int((y+h)*sy)).Intersect(img.Bounds()), nil
-		})
+			frame["gpu"] = gpu
+		}
+		for _, k := range []string{"yaw", "pitch", "studio", "exposure", "span", "lookAt"} {
+			if v, ok := a[k]; ok {
+				frame[k] = v
+			}
+		}
+		img, err := l.captureVFXViewport(ctx, o.Settle)
 		if err != nil {
 			return mcp.Result{}, err
 		}
-		src := raw.(image.Rectangle)
-		if src.Empty() {
-			return mcp.Result{}, errors.New("empty VFX viewport")
+		_, err = l.main(ctx, func() (any, error) { return capture.Sample(nil) })
+		if err != nil {
+			return mcp.Result{}, err
 		}
+		src := img.Bounds()
 		// Keep the viewport aspect ratio even for tall or narrow sheet cells.
 		w, h := o.Width/o.Columns, o.Height/o.Rows()
+		if a["span"] != nil {
+			// SetView framed the subject for this crop. Leave the artist's
+			// full viewport intact for captures without a requested span.
+			cw, ch := max(1, min(src.Dx(), src.Dy()*w/h)), max(1, min(src.Dy(), src.Dx()*h/w))
+			start := src.Min.Add(image.Pt((src.Dx()-cw)/2, (src.Dy()-ch)/2))
+			src = image.Rectangle{Min: start, Max: start.Add(image.Pt(cw, ch))}
+			draw.ApproxBiLinear.Scale(sheet, image.Rect(0, 0, w, h).Add(image.Pt(i%o.Columns*w, i/o.Columns*h)), img, src, draw.Src, nil)
+			frames[i] = frame
+			continue
+		}
 		dw, dh := max(1, min(w, h*src.Dx()/src.Dy())), max(1, min(h, w*src.Dy()/src.Dx()))
 		x, y := i%o.Columns*w+(w-dw)/2, i/o.Columns*h+(h-dh)/2
 		draw.ApproxBiLinear.Scale(sheet, image.Rect(x, y, x+dw, y+dh), img, src, draw.Src, nil)
@@ -188,8 +255,9 @@ func (l *liveAdapter) captureVFX(ctx context.Context, a session.Args) (mcp.Resul
 	if err := png.Encode(&buf, sheet); err != nil {
 		return mcp.Result{}, err
 	}
-	meta := session.Args{"target": "vfx", "name": frames[0]["name"], "renderer": "Vulkan editor viewport",
-		"width": o.Width, "height": o.Height, "rows": o.Rows(), "columns": o.Columns, "frames": frames, "solo": o.Solo}
+	meta := session.Args{"target": "vfx", "name": frames[0]["name"], "renderer": "Vulkan editor viewport", "moving": frames[0]["moving"], "trigger": frames[0]["trigger"],
+		"overrides": frames[0]["overrides"],
+		"width":     o.Width, "height": o.Height, "rows": o.Rows(), "columns": o.Columns, "frames": frames, "solo": o.Solo}
 	if len(frames) == 1 {
 		meta["time"] = o.Times[0]
 	}

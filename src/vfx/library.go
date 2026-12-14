@@ -22,7 +22,7 @@ var presetFiles embed.FS
 var presets = []Preset{
 	{"campfire", "Windblown campfire", "Environment", "Change wind to bend the flames, sparks and smoke together.", 3},
 	{"lantern-glen", "Lantern Glen", "Environment", "Fireflies drift through banks of teal mist.", 3.3},
-	{"silver-rain", "Silver Rain", "Environment", "Wind drives rain across ripples and fine spray.", 2.5},
+	{"silver-rain", "Silver Rain", "Environment", "Falling drops raise rings and fine spray where they land.", 2.5},
 	{"frost-crown", "Frost Crown", "Elemental", "A crown of ice crystals bursts from freezing mist.", 0.62},
 	{"magma-vent", "Magma Vent", "Elemental", "A pulsing volcanic jet throws hot stones and ash.", 1.25},
 	{"verdant-mend", "Verdant Mend", "Gameplay", "A mint healing cross rises above a golden spiral.", 1.05},
@@ -33,6 +33,14 @@ var presets = []Preset{
 	{"skyfall", "Skyfall", "Cinematic", "A falling comet breaks into a shower of fiery fragments.", 1.04},
 	{"event-horizon", "Event Horizon", "Cinematic", "A dark star with opposing accretion streams collapses in a flash.", 2.2},
 	{"solar-wind", "Solar Wind", "Cinematic", "A dense rotating disk surrounds two polar jets.", 3},
+	{"ashen-dawn", "Ashen Dawn", "Cinematic", "A miniature sun lights drifting ash and low fog as flecks of fire rise through its corona.", 2.35},
+	{"arcane-charge", "Arcane Charge", "Gameplay", "Adjust charge, tint and drift, then trigger release for a ring and a starburst.", 2.25},
+	{"silkwing", "Silkwing", "Magic", "Trace luminous wings with splines, mesh surface dust and timed gradients.", 2.5},
+	{"moon-jelly", "Moon Jelly", "Environment", "Translucent streamers drift beneath a glowing bell in deep water.", 3.4},
+	{"rose-gale", "Rose Gale", "Environment", "A gust carries petals from a flowering tree across a setting sun.", 3.1},
+	{"iris-gate", "Iris Gate", "Magic", "Counter-rotating gold wheels surround a rippling portal.", 2.35},
+	{"festival-sky", "Festival Sky", "Cinematic", "Three rising lights bloom into trails and secondary bursts of gold.", 1.63},
+	{"pulse-trace", "Pulse Trace", "Gameplay", "A heartbeat traces a luminous heart above expanding rings.", 2.75},
 }
 
 // Library returns the built-in effects in gallery order. Unlike Recipes,

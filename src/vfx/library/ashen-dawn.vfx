@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "name": "Ashen Dawn",
+  "seed": 60914,
+  "wind": [0.31, 0, -0.09],
+  "recipes": {
+    "sun": {
+      "capacity": 1, "offset": [0, 1.26, 0], "lifetime": [5, 5],
+      "emission": {"duration": 5, "loop": true, "bursts": [{"count": 1}]},
+      "appearance": {
+        "shape": "glow", "blend": "additive", "size": [0.82, 0.93, 0.82],
+        "color": ["#ff6108", "#ffae25", "#ff6108"], "opacity": [0.84, 1, 0.84], "emission": 3.8
+      }
+    }
+  },
+  "layers": [
+    {
+      "name": "Dawn light", "recipe": "builtin/light", "offset": [0, 1.26, 0], "lifetime": [5, 5],
+      "emission": {"duration": 5, "loop": true},
+      "appearance": {
+        "color": ["#ff2002", "#ff640a", "#ff2002"], "size": [2.68, 3.34, 2.68],
+        "opacity": [0.79, 1, 0.79], "emission": 6.8
+      }
+    },
+    {
+      "name": "Valley fog", "capacity": 7, "rate": 1, "offset": [-0.43, 0.3, 0],
+      "radius": 1.56, "velocity": [0.14, 0.03, 0], "windResponse": 0.21, "lifetime": [4.1, 4.9],
+      "emission": {"bursts": [{"count": 2}]},
+      "appearance": {
+        "shape": "smoke", "size": [1.84, 2.96, 3.58], "aspect": 0.37,
+        "opacity": [0, 0.81, 0.64, 0.43, 0], "color": ["#2438fb", "#1839ea", "#0649ed"],
+        "cinematic": {"volume": true, "lighting": "lit", "density": 2.7, "scattering": 0.25, "shadow": 0.52, "flow": [-1.4, 0.12], "erosion": 0.56, "edge": 0.74}
+      }
+    },
+    {
+      "name": "Night mist", "capacity": 20, "rate": 5, "offset": [-0.45, 0.24, 0],
+      "radius": 1.99, "velocity": [0.11, 0.09, 0], "windResponse": 0.33, "lifetime": [2.3, 3.9],
+      "appearance": {
+        "shape": "sprite", "blend": "additive", "texture": "builtin/vfx/smoke_dense", "softDistance": 0.4,
+        "size": [1.15, 2.03, 2.77], "aspect": 0.4, "opacity": [0, 0.22, 0.12, 0], "color": ["#02244c", "#014579", "#033d97"],
+        "cinematic": {"erosion": 0.92, "edge": 1.3}
+      }
+    },
+    {
+      "name": "Billowing ash", "capacity": 7, "rate": 2, "offset": [-0.27, 0.18, -0.19],
+      "radius": 0.31, "lifetime": [2.63, 3.23], "velocity": [0.06, 0.84, 0], "spread": [0.26, 0.13, 0.14],
+      "windResponse": 0.74, "motion": [{"type": "turbulence", "strength": 0.28, "speed": 0.6, "frequency": 1.6}],
+      "appearance": {
+        "shape": "smoke", "size": [0.68, 1.47, 1.89, 2.06], "aspect": 1.13,
+        "opacity": [0, 0.78, 0.85, 0.64, 0], "color": ["#dc6534", "#ffb953", "#31529e", "#1d336a"],
+        "cinematic": {
+          "volume": true, "lighting": "lit", "density": 3.6, "scattering": 0.33, "shadow": 0.38,
+          "flow": [-0.58, 0.31], "erosion": 0.69, "edge": 0.14
+        }
+      }
+    },
+    {
+      "name": "Silver lining", "capacity": 23, "rate": 8, "offset": [-0.23, 0.2, 0.12],
+      "radius": 0.53, "lifetime": [1.75, 2.75], "velocity": [0, 0.95, 0], "spread": [0.48, 0.28, 0.21],
+      "windResponse": 0.62, "motion": [{"type": "turbulence", "strength": 0.6, "speed": 1.2, "frequency": 2.1}],
+      "appearance": {
+        "shape": "smoke", "size": [0.38, 0.97, 1.49], "softDistance": 0.24,
+        "color": ["#a7310a", "#df7846", "#4978dc"], "opacity": [0, 0.64, 0.42, 0],
+        "cinematic": {"lighting": "lit", "flow": [0.28, -0.18], "erosion": 0.74, "edge": 0.25, "fresnel": 0.29}
+      }
+    },
+    {"name": "First light", "recipe": "sun"},
+    {
+      "name": "Corona", "recipe": "sun",
+      "appearance": {
+        "shape": "sprite", "texture": "builtin/vfx/shockwave", "size": [0.82, 0.97, 0.82],
+        "color": ["#ff2601", "#ff7708", "#ff2601"], "emission": 1.62
+      }
+    },
+    {
+      "name": "Sunbeams", "recipe": "sun",
+      "appearance": {
+        "size": [3.36, 4.31, 3.36], "color": ["#ff3501", "#ff7a0c", "#ff3501"],
+        "opacity": [0, 0.48, 0.67, 0.5, 0], "emission": 0.84,
+        "cinematic": {"pattern": "rays", "frequency": 43}
+      }
+    },
+    {
+      "name": "Horizon flare", "recipe": "sun",
+      "appearance": {
+        "size": [3.61, 4.87, 3.61], "aspect": 0.019, "color": ["#ff3803", "#ff7306", "#ff3803"],
+        "opacity": [0.19, 0.43, 0.36, 0.19], "emission": 1.4
+      }
+    },
+    {
+      "name": "Solar prominences", "capacity": 12, "rate": 8, "offset": [0, 1.04, 0],
+      "radius": 0.33, "lifetime": [0.84, 1.42], "velocity": [0, 0.57, 0], "spread": [0.26, 0.2, 0.18],
+      "windResponse": 0.62, "emission": {"shape": "ring"},
+      "appearance": {
+        "shape": "flame", "blend": "additive", "size": [0.35, 0.73, 0.95], "aspect": 1.46,
+        "color": ["#ff7606", "#ff1f01", "#ed0601"], "opacity": [0, 0.71, 0.37, 0], "emission": 1.61,
+        "cinematic": {"pattern": "veins", "frequency": 3.4, "erosion": 0.83, "edge": 1.8, "flow": [0.07, 0.52]}
+      }
+    },
+    {
+      "name": "Cinders", "capacity": 188, "rate": 64, "radius": 1.36, "offset": [-0.34, 0.06, 0],
+      "lifetime": [1.29, 2.91], "velocity": [0.04, 1.14, 0], "spread": [0.31, 0.53, 0.27], "windResponse": 0.68,
+      "motion": [{"type": "turbulence", "strength": 1.39, "frequency": 2.4, "speed": 1.1}, {"type": "drag", "strength": 0.27}],
+      "appearance": {
+        "shape": "spark", "blend": "additive", "size": [0.011, 0.039, 0.022, 0.031, 0.006], "aspect": 1.88,
+        "opacity": [0, 1, 0.45, 0.92, 0.62, 0], "color": ["#ff5503", "#ff8c0a", "#ff2301", "#ef0601"], "emission": 3.1
+      }
+    },
+    {
+      "name": "Heat shimmer", "recipe": "builtin/distortion", "offset": [0, 0.65, -0.04],
+      "appearance": {"size": [0.82, 1.24, 1.55], "emission": 5.7, "cinematic": {"flow": [0.18, 0.41], "erosion": 0.7}}
+    }
+  ]
+}

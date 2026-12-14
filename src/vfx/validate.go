@@ -10,6 +10,7 @@ import (
 // Report describes a checked source without reserving a player. Asset IDs
 // include those in unused recipes, even if all instances override them.
 type Report struct {
+	Parameters     []Parameter   `json:"parameters,omitempty"`
 	Name           string        `json:"name"`
 	Capacity       int           `json:"capacity"`
 	Layers         []LayerBudget `json:"layers"`
@@ -18,12 +19,17 @@ type Report struct {
 	RenderCapacity int           `json:"renderCapacity"`
 }
 
-// LayerBudget compares reserved sprites with estimated peak demand assuming
-// maximum lifetime. A smaller capacity is legal and may drop births.
+// Peak covers scheduled births at maximum lifetime. Distance and event
+// births depend on gameplay and are reported separately.
 type LayerBudget struct {
-	Name     string `json:"name"`
-	Capacity int    `json:"capacity"`
-	Peak     uint64 `json:"peak"`
+	Group           string       `json:"group,omitempty"`
+	Locked          bool         `json:"locked,omitempty"`
+	Name            string       `json:"name"`
+	QualityPriority string       `json:"qualityPriority"`
+	Capacity        int          `json:"capacity"`
+	Peak            uint64       `json:"peak"`
+	RatePerUnit     matrix.Float `json:"ratePerUnit,omitempty"`
+	EventBudget     int          `json:"eventBudget,omitempty"`
 }
 
 // Validate uses the same compiler as Parse. No host, GPU or filesystem is
@@ -35,16 +41,26 @@ func Validate(data []byte) (Report, error) {
 	}
 	textures := make(map[string]struct{})
 	meshes := make(map[string]struct{})
-	for _, r := range s.Recipes {
-		textures[r.Appearance.Texture] = struct{}{}
-		meshes[r.Appearance.Mesh] = struct{}{}
+	collect := func(a Appearance) {
+		textures[a.Texture] = struct{}{}
+		textures[a.Cinematic.Normal] = struct{}{}
+		textures[a.Cinematic.Positive] = struct{}{}
+		textures[a.Cinematic.Negative] = struct{}{}
+		meshes[a.Mesh] = struct{}{}
 	}
-	report := Report{Name: p.name, Capacity: p.capacity, Layers: make([]LayerBudget, len(p.layers))}
+	for _, r := range s.Recipes {
+		collect(r.Appearance)
+	}
+	report := Report{Name: p.name, Capacity: p.capacity, Layers: make([]LayerBudget, len(p.layers)), Parameters: p.Parameters()}
 	for i := range p.layers {
 		l := &p.layers[i]
-		report.Layers[i] = LayerBudget{l.name, l.capacity, l.peak()}
-		textures[l.texture] = struct{}{}
-		meshes[l.mesh] = struct{}{}
+		report.Layers[i] = LayerBudget{Name: l.name, Capacity: l.capacity, Peak: l.peak(),
+			Group: s.Effect.Layers[i].Group, Locked: s.Effect.Layers[i].Locked,
+			QualityPriority: l.qualityPriority, RatePerUnit: s.Effect.Layers[i].RatePerUnit}
+		if l.events != nil {
+			report.Layers[i].EventBudget = l.events.budget
+		}
+		collect(s.Effect.Layers[i].Appearance)
 	}
 	report.RenderCapacity = p.RenderCapacity()
 	delete(meshes, "")
@@ -67,7 +83,7 @@ func (l *layerPlan) peak() uint64 {
 	if !e.loop && e.duration > 0 {
 		window = min(window, e.duration)
 	}
-	total := uint64(matrix.Ceil(float64(window) * l.rate / tickRate))
+	total := uint64(matrix.Ceil(float64(window) * l.peakRate() / tickRate))
 	n := len(e.bursts)
 	if n == 0 {
 		return total

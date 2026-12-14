@@ -45,9 +45,19 @@ func vfxLibrary(host *engine.Host) {
 	material.MeRoEmAo = matrix.Vec4{0, .92, 0, 1}
 	host.Drawings.AddDrawing(floor)
 	lib := vfx.Library()
-	const cols, width, height, caption = 4, 448, 252, 36
+	const cols, width, height, caption = 6, 448, 252, 36
 	const stride = height + caption
-	rows := (len(lib) + 3 + cols - 1) / cols
+	// Each featured effect takes a 2x2 block in place of its own cell.
+	featured := map[string]image.Point{
+		"violet-ascension": {0, 0}, "arcane-charge": {2, 0},
+		"silkwing": {0, 2}, "ashen-dawn": {2, 2}, "moon-jelly": {0, 4},
+	}
+	rows := (len(lib) + 3*len(featured) + cols - 1) / cols
+	taken := make([]bool, rows*cols)
+	for _, pos := range featured {
+		i := pos.Y*cols + pos.X
+		taken[i], taken[i+1], taken[i+cols], taken[i+cols+1] = true, true, true, true
+	}
 	sheet := image.NewRGBA(image.Rect(0, 0, cols*width, rows*stride))
 	draw.Draw(sheet, sheet.Bounds(), image.NewUniform(color.RGBA{11, 13, 21, 255}), image.Point{}, draw.Src)
 	f, err := opentype.Parse(goregular.TTF)
@@ -55,18 +65,25 @@ func vfxLibrary(host *engine.Host) {
 	face, err := opentype.NewFace(f, &opentype.FaceOptions{Size: 16, DPI: 72})
 	must(err)
 	label := font.Drawer{Dst: sheet, Face: face, Src: image.NewUniform(color.RGBA{222, 225, 238, 255})}
-	// The featured frame spans two rows and columns.
 	cell := 0
 	add := func(p vfx.Preset, img *image.RGBA) {
 		x, y, span := 0, 0, 2
-		if p.ID != "violet-ascension" {
-			for cell/cols < 2 && cell%cols < 2 {
+		if p.ID == "ashen-dawn" {
+			must(writeScreenshotImage(img, "integration_test_ashen_dawn.png"))
+		}
+		if pos, ok := featured[p.ID]; ok {
+			x, y = pos.X*width, pos.Y*stride
+		} else {
+			for taken[cell] {
 				cell++
 			}
 			x, y, span = cell%cols*width, cell/cols*stride, 1
 			cell++
 		}
 		rect := image.Rect(x+3, y+3, x+width*span-3, y+stride*span-caption)
+		if !rect.In(sheet.Bounds()) {
+			panic("VFX gallery clipped " + p.Name)
+		}
 		// Crop centrally to fill each cell without distorting circular effects.
 		src := img.Bounds()
 		if w := src.Dy() * rect.Dx() / rect.Dy(); w < src.Dx() {
@@ -111,6 +128,23 @@ func vfxLibrary(host *engine.Host) {
 		eye, aim := matrix.Vec3{.6, 2.45, 4.95}, matrix.Vec3{0, 1, 0}
 		material.Activate()
 		switch p.ID {
+		case "moon-jelly":
+			material.Deactivate()
+			eye, aim = matrix.Vec3{.35, 1.58, 4.22}, matrix.Vec3{0, 1.36, 0}
+		case "rose-gale":
+			eye, aim = matrix.Vec3{.25, 1.73, 4.14}, matrix.Vec3{0, 1.32, 0}
+		case "iris-gate":
+			eye, aim = matrix.Vec3{1.53, 1.52, 4.12}, matrix.Vec3{0, 1.31, 0}
+		case "festival-sky":
+			material.Deactivate()
+			eye, aim = matrix.Vec3{0, 1.12, 4.62}, matrix.Vec3{0, 1.39, 0}
+		case "pulse-trace":
+			eye, aim = matrix.Vec3{0, 1.88, 3.97}, matrix.Vec3{0, 1.19, 0}
+		case "ashen-dawn":
+			eye, aim = matrix.Vec3{0, 1.72, 4.8}, matrix.Vec3{0, 1.30, 0}
+		case "silkwing":
+			material.Deactivate()
+			eye, aim = matrix.Vec3{0, 1.28, 4}, matrix.Vec3{0, 1.28, 0}
 		case "solar-wind":
 			material.Deactivate()
 			eye, aim = matrix.Vec3{1.8, 2.1, 4.9}, matrix.Vec3Zero()
@@ -132,7 +166,8 @@ func vfxLibrary(host *engine.Host) {
 			// burst, then cut directly to the next composition.
 			lead, frames := 0, 90
 			switch p.ID {
-			case "campfire", "lantern-glen", "solar-wind", "silver-rain":
+			case "campfire", "lantern-glen", "solar-wind", "silver-rain", "silkwing", "ashen-dawn",
+				"moon-jelly", "rose-gale", "iris-gate", "pulse-trace":
 				lead = 110
 			case "frost-crown", "double-pulse", "verdant-mend":
 				frames = 60
