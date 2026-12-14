@@ -15,9 +15,10 @@ import (
 	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
+	vk "kaijuengine.com/rendering/vulkan"
 )
 
-func (g *GPUDevice) createVertexBufferImpl(verts []Vertex, shadow shadowStream) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
+func (g *GPUDevice) createVertexBufferImpl(verts []Vertex, shadow shadowStream, dst shadowLayout) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
 	var vertexBuffer gpu_types.Buffer
 	var vertexBufferMemory gpu_types.DeviceMemory
 	if len(verts) == 0 {
@@ -42,7 +43,9 @@ func (g *GPUDevice) createVertexBufferImpl(verts []Vertex, shadow shadowStream) 
 	shadow.write(data, layout)
 	g.UnmapMemory(stagingBufferMemory)
 	useFlags := gpu_types.BufferUsageTransferSrcBit | gpu_types.BufferUsageTransferDstBit | gpu_types.BufferUsageVertexBufferBit
-	if layout.index != 0 {
+	if dst.block != nil {
+		bufferSize = uintptr(len(vertBuff))
+	} else if layout.index != 0 {
 		useFlags |= gpu_types.BufferUsageIndexBufferBit
 	}
 	vertexBuffer, vertexBufferMemory, err = g.CreateBuffer(
@@ -51,7 +54,19 @@ func (g *GPUDevice) createVertexBufferImpl(verts []Vertex, shadow shadowStream) 
 		slog.Error("Failed to create from staging buffer for the verts")
 		return vertexBuffer, vertexBufferMemory, err
 	}
-	g.CopyBuffer(stagingBuffer, vertexBuffer, bufferSize)
+	if dst.block == nil {
+		g.CopyBuffer(stagingBuffer, vertexBuffer, bufferSize)
+	} else {
+		// Upload both slices in one submission. The camera buffer retains
+		// its original vertex indices, stride and readback interface.
+		cmd := g.beginSingleTimeCommands()
+		src := vk.Buffer(stagingBuffer.Handle)
+		camera := vk.BufferCopy{Size: vk.DeviceSize(bufferSize)}
+		depth := vk.BufferCopy{SrcOffset: camera.Size, DstOffset: vk.DeviceSize(dst.offset), Size: vk.DeviceSize(dst.bytes)}
+		vk.CmdCopyBuffer(cmd.buffer, src, vk.Buffer(vertexBuffer.Handle), 1, &camera)
+		vk.CmdCopyBuffer(cmd.buffer, src, vk.Buffer(dst.block.buffer.Handle), 1, &depth)
+		g.endSingleTimeCommands(cmd)
+	}
 	return vertexBuffer, vertexBufferMemory, nil
 }
 

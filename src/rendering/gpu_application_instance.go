@@ -141,6 +141,7 @@ func (g *GPUApplicationInstance) Destroy() {
 			}
 		}
 		device.Painter.preRuns = make([]func(), 0)
+		device.shadowMeshes.destroy(device)
 		device.Painter.caches = nil
 		for i := range device.Painter.combineCmds {
 			device.Painter.combineCmds[i].Destroy(device)

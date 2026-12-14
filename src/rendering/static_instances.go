@@ -249,13 +249,14 @@ type StaticInstanceStats struct {
 }
 
 type staticInstanceView struct {
-	paged  bool
-	split  bool
-	stride int // original padded instance stride in words, including material
-	chunks []staticInstanceChunk
-	cpu    *scene_visibility.View
-	other  *scene_visibility.View
-	order  *maskedFieldDepth
+	shadowTail [2]uint32 // bitwise light index and optional opacity for multi-draw compatibility
+	paged      bool
+	split      bool
+	stride     int // original padded instance stride in words, including material
+	chunks     []staticInstanceChunk
+	cpu        *scene_visibility.View
+	other      *scene_visibility.View
+	order      *maskedFieldDepth
 }
 
 type staticInstanceKey struct {

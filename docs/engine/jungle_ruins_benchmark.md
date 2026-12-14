@@ -1242,6 +1242,81 @@ Separate hardware counter runs showed 2,155,215,149 shadow vertex invocations in
 
 The final validation launch passed all 150 comparisons against the previous unpaced 7N capture, including every moving pose. Maximum RGB RMSE was below 0.279/255. At most 59 pixels per image exceeded eight levels of difference in any channel. The Vulkan validation log contained no warnings or errors.
 
+## Phase 7O multi-draw shadow submission and receiver cuts
+
+The control is `cf61e5b73`. Use the unpaced 7N traversal settings and the same Blender export and converted textures for each launch. Both 7O paths tighten the primary frustum's four sides on rapid turns while reserving three more planes for oblique cuts. Each retained plane participates in shadow cache validation. The benchmark uses the same opacity sampling, proxy geometry, light resolution and camera track.
+
+Both experiments are opt-in. Set `KAIJU_SHADOW_RECEIVER_SIDES=1` for the receiver cuts. Also set `KAIJU_SHADOW_MDI=1` to reproduce the [multi-draw configuration](virtualized_geometry.md#multi-draw-shadow-submission). Leave both unset for the original 7N selection and submission policy. The first two timing trials preceded the final switches and the change limiting the extra transfer barrier to batches that use it. The multi-draw-only trial used the final build.
+
+Each timing comparison alternates the launch order across three pairs, starting with the candidate. The tables give medians of per-launch statistics on the RTX 4080 SUPER at 1280 × 720. Worst frame and miss counts cover all 432 timed frames per build. Validation, counters and moving readbacks run separately.
+
+### Shared mesh experiment
+
+The CPU records mesh offsets and first-instance addresses. The GPU fills the live counts after visibility classification. Each traversal grouped 57,648 of 106,375 compact shadow draws into 12,020 multi-draw calls. This saved 45,628 submissions (42.9%). The live shadow payload grew from 89.4 to 93.1 MiB, with 96 MiB reserved in shared blocks. The command templates use the placement arena.
+
+| Metric | 7N control | 7O with multi-draw |
+|---|---:|---:|
+| CPU recording p99 | 5.94 ms | 6.29 ms |
+| GPU p99 | 12.49 ms | 13.09 ms |
+| Shadow time per traversal | 351.44 ms | 359.71 ms |
+| Far cascade per traversal | 137.40 ms | 144.40 ms |
+| Wall median | 5.99 ms | 5.82 ms |
+| Wall p99 | 13.15 ms | 15.17 ms |
+| Worst wall frame | 14.82 ms | 22.52 ms |
+| Frames over 16.67 ms | 0 | 3 |
+
+The three missed frames occurred at poses 14, 96 and 98. Presentation took 11.44, 14.47 and 11.26 ms respectively. GPU work on those frames took 5.72, 4.76 and 5.27 ms. The measurements include those stalls and do not establish their cause. Shadow time increased in all three pairs, so multi-draw remains opt-in.
+
+Against the archived 7N hardware counters, the combined changes reduced shadow vertex invocations from 1,999,033,694 to 1,976,528,049. At pose 3 the near, middle and far masked counts went from 7.00, 18.12 and 29.74 million to 6.75, 17.51 and 29.42 million. Page counts and full redraws stayed at 157,377 and 150. Pose 19 required six additional dispatches. Geometry streaming, staged placements and placement upload bytes matched the control at every pose.
+
+All 18 timed comparisons passed. The validation run passed 150 comparisons against the archived 7N capture with maximum RGB RMSE below 0.287/255 and at most 58 pixels above eight levels of difference. The validation log was clean. The three candidate launches recorded zero Go allocations, bytes and collections over 1,080 warmed idle frames.
+
+### Receiver cuts alone
+
+A second three-pair test kept compact mesh storage and individual submissions. One 1280 × 1000 control launch changed the camera projection. It was discarded and the pair repeated at 1280 × 720.
+
+| Metric | 7N control | 7O with receiver cuts |
+|---|---:|---:|
+| CPU recording p99 | 6.17 ms | 6.56 ms |
+| GPU p99 | 13.66 ms | 13.81 ms |
+| Shadow time per traversal | 357.27 ms | 376.10 ms |
+| Far cascade per traversal | 140.66 ms | 149.10 ms |
+| Wall median | 6.01 ms | 6.87 ms |
+| Wall p99 | 14.29 ms | 16.01 ms |
+| Worst wall frame | 23.15 ms | 30.51 ms |
+| Frames over 16.67 ms | 1 | 5 |
+
+The candidate missed at poses 45, 90, 3, 5 and 6 across three launches. Its third launch had a CPU recording p99 of 9.76 ms. The control GPU p99 also varied between 12.45 and 14.47 ms. Compare each candidate with its paired controls. Neither trial demonstrates a reliable improvement in frame time.
+
+All 18 timed comparisons and 150 validation comparisons passed. The largest validation RGB RMSE was below 0.210/255, with at most 48 pixels above eight levels of difference. Vulkan validation was clean. The three candidate launches recorded zero Go allocations, bytes and collections across 1,080 warmed idle frames. Streaming, staged placements, upload bytes, updated pages and full redraws matched at every pose. The same six extra shadow dispatches occurred at pose 19.
+
+### Multi-draw alone
+
+With only `KAIJU_SHADOW_MDI=1`, the final binary retained 7N's receiver cuts. The same 106,381 compact draws now took 60,749 Vulkan calls. Of those draws, 57,654 were grouped into 12,022 batches, saving 45,632 calls (42.9%). Streaming, staged placements, placement upload bytes, full redraws, pages and dispatch counts matched at every pose. All 18 image checks passed. The three candidate launches had zero Go allocations, bytes and collections over 1,080 warmed idle frames.
+
+| Metric | 7N control | 7O with multi-draw alone |
+|---|---:|---:|
+| CPU recording p99 | 6.97 ms | 6.96 ms |
+| GPU p99 | 12.62 ms | 13.17 ms |
+| Shadow time per traversal | 346.75 ms | 356.43 ms |
+| Far cascade per traversal | 135.99 ms | 144.03 ms |
+| Wall median | 5.88 ms | 6.13 ms |
+| Wall p99 | 14.16 ms | 14.15 ms |
+| Worst wall frame | 27.41 ms | 28.89 ms |
+| Frames over 16.67 ms | 30 | 37 |
+
+Both builds slowed sharply in the third pair. CPU recording p99 reached 16.28 ms in the control and 22.35 ms in the candidate. Misses by launch were 0, 1, 29 and 0, 0, 37 respectively. The cause remains unresolved. All three pairs are included. Median launch p99 can hide a slow launch.
+
+Shadow time increased by 9.68, 8.87 and 9.53 ms per traversal. The far cascade accounted for 8.04, 6.57 and 5.89 ms of those differences. At the 47 poses using multi-draw, the median change in CPU recording time was -0.120 ms and in shadow time was +0.028 ms. For this diagnostic, take each build's median across the three launches at each pose, subtract the control, then take the median across poses. CPU recording also fell by 0.124 ms at the 33 poses without page updates. These data do not isolate a CPU gain from batching.
+
+### Final build checks
+
+A repeat with both switches enabled on the final binary passed all 150 image comparisons with Vulkan validation clean. The maximum RGB RMSE was below 0.252/255 and at most 52 pixels differed by more than eight levels. The same 57,648 commands went into 12,020 batches.
+
+Separate GPU counter runs of the final binary isolated the effect of receiver cuts with multi-draw disabled. With both switches off, the renderer matched 7N's 106,381 compact draws, 23,779 dispatches, 157,377 updated pages and 150 full redraws. No shared blocks were reserved. Enabling the cuts alone reduced total shadow vertex invocations from 1,999,032,272 to 1,976,517,796 (1.13%). Far masked vertex invocations at pose 3 fell from 29,740,108 to 29,421,403. Across the traversal the far masked fragment count only fell from 1,064,024,461 to 1,061,868,490 (0.20%). Both runs passed their six image checks and 360 idle frames each with zero Go allocations.
+
+The next experiment should measure count-copy and binding costs separately. One option is for the classifier to write survivor counts directly into persistent command records, including explicit zeroes for empty groups. That would remove the per-command copy regions. The far cascade also warrants testing a tighter foliage representation against the same opacity and moving-image checks.
+
 ## Run the isolated benchmarks
 
 Set `KAIJU_JUNGLE` in each new shell. Skip extraction for an existing dataset. Run each timing workload separately, keep the window size fixed and record the GPU, driver, build tags and power settings alongside results. The commands below refresh the local reports.

@@ -7,6 +7,31 @@ import "kaijuengine.com/matrix"
 // the grid doesn't move the retained half-space in world coordinates.
 type shadowHull [3]matrix.Vec4
 
+// Keep the four axis-aligned cuts in the primary frustum. The placement
+// shader's three extra slots are then all available for oblique cuts.
+type shadowReceiverHull struct {
+	shadowHull
+	sides matrix.Vec4
+	tight bool
+}
+
+func (s *shadowReceiverSlice) sideOffsets(m matrix.Mat4) matrix.Vec4 {
+	return matrix.Vec4{
+		s.support(matrix.Vec3{1, 0, 0}, m), s.support(matrix.Vec3{-1, 0, 0}, m),
+		s.support(matrix.Vec3{0, 1, 0}, m), s.support(matrix.Vec3{0, -1, 0}, m),
+	}
+}
+
+// Apply before widening the crop for proxy overhang. A diagonal strip
+// repair never uses the receiver hull.
+func (h *shadowReceiverHull) clip(f *casterFrusta) {
+	if h.tight && !f.twoStrips {
+		for i, d := range h.sides {
+			f.frustum.Planes[i].Dot = min(f.frustum.Planes[i].Dot, d)
+		}
+	}
+}
+
 func (s *shadowReceiverSlice) support(n matrix.Vec3, m matrix.Mat4) matrix.Float {
 	column := func(i int) matrix.Float {
 		return n.Dot(matrix.Vec3{s.toLight[i], s.toLight[i+1], s.toLight[i+2]})
@@ -31,15 +56,18 @@ func (e *staticShadowEntry) fastTurn(next staticShadowKey) bool {
 			matrix.Abs(old.matrix[13]-next.matrix[13]) > 2.0*shadowPageSize/lightDepthMapHeight)
 }
 
-func (s *shadowReceiverSlice) hull(m matrix.Mat4, tight bool) shadowHull {
-	var out shadowHull
+func (s *shadowReceiverSlice) hull(m matrix.Mat4, tight, receiverSides bool) shadowReceiverHull {
+	out := shadowReceiverHull{tight: tight && receiverSides}
 	var scores [3]matrix.Float
 	var lo, hi matrix.Vec3
 	margin := matrix.Float(2.0 * shadowPageSize / lightDepthMapWidth)
 	if tight {
-		// Rank candidates against the actual page-rounded caster volume.
+		// Rank oblique cuts against the original page-rounded volume.
 		// Keep all safety padding in support, dropping only speculative reuse.
 		margin = 0
+		if receiverSides {
+			out.sides = s.sideOffsets(m)
+		}
 		c := s.coverage()
 		lo[0], hi[0] = matrix.Float(c.x)*2/lightDepthMapWidth-1, matrix.Float(c.x+c.w)*2/lightDepthMapWidth-1
 		lo[1], hi[1] = matrix.Float(c.y)*2/lightDepthMapHeight-1, matrix.Float(c.y+c.h)*2/lightDepthMapHeight-1
@@ -59,10 +87,10 @@ func (s *shadowReceiverSlice) hull(m matrix.Mat4, tight bool) shadowHull {
 			return
 		}
 		plane := n.AsVec4WithW(w + margin)
-		for i := range out {
+		for i := range out.shadowHull {
 			if score > scores[i] {
 				scores[i], score = score, scores[i]
-				out[i], plane = plane, out[i]
+				out.shadowHull[i], plane = plane, out.shadowHull[i]
 			}
 		}
 	}
@@ -79,9 +107,9 @@ func (s *shadowReceiverSlice) hull(m matrix.Mat4, tight bool) shadowHull {
 			add(n.Normal())
 		}
 	}
-	if tight {
-		// Looking along the sun yields an almost rectangular projection.
-		// Trim casters in the unsampled part of each outermost page.
+	if tight && !receiverSides {
+		// By default all six faces and the four page edges compete for
+		// the same three slots, as in the original rapid-turn crop.
 		for _, n := range [...]matrix.Vec3{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}} {
 			add(n)
 		}
@@ -89,8 +117,15 @@ func (s *shadowReceiverSlice) hull(m matrix.Mat4, tight bool) shadowHull {
 	return out
 }
 
-func (h shadowHull) covers(s *shadowReceiverSlice, m matrix.Mat4) bool {
-	for _, p := range h {
+func (h shadowReceiverHull) covers(s *shadowReceiverSlice, m matrix.Mat4) bool {
+	if h.tight {
+		for i, d := range s.sideOffsets(m) {
+			if !(d <= h.sides[i]) {
+				return false
+			}
+		}
+	}
+	for _, p := range h.shadowHull {
 		if p != (matrix.Vec4{}) && !(s.support(p.AsVec3(), m) <= p[3]) {
 			return false
 		}

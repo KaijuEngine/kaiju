@@ -11,8 +11,8 @@ import (
 )
 
 // The stock paged depth shaders only need position, opacity and UV.
-// Keep the original precision, triangles and winding. The tail shares
-// the normal vertex allocation and its staging copy and lifetime.
+// Keep the original precision, triangles and winding. Both storage paths
+// share the camera mesh's staging allocation and lifetime.
 type shadowVertex struct {
 	position matrix.Vec3
 	alpha    matrix.Float
@@ -122,9 +122,13 @@ func orderShadowTriangles(verts []shadowVertex, indices []uint32) shadowStream {
 }
 
 type shadowLayout struct {
+	block                *geometryBlock // nil for a tail on the camera vertex buffer
 	offset, index, bytes uintptr
 	narrow               bool
+	invalid              bool // retain the allocation until the updated mesh retires
 }
+
+func (l shadowLayout) active() bool { return l.offset != 0 && !l.invalid }
 
 func (l shadowLayout) indexType() vulkan_const.IndexType {
 	if l.narrow {

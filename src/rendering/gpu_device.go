@@ -28,6 +28,7 @@ type GPUDevice struct {
 	geometry                   geometryPool
 	temporal                   gpuTemporal
 	shadowScroll               gpuShadowScroll
+	shadowMeshes               shadowMeshPool
 	static                     staticInstanceCompute
 	PhysicalDevice             GPUPhysicalDevice
 	LogicalDevice              GPULogicalDevice

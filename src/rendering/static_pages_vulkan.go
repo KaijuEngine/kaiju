@@ -36,6 +36,7 @@ type staticPageCache struct {
 	shader         *Shader
 	compactShader  *Shader
 	disableSharing bool
+	receiverSides  bool
 	sources        map[*uint32]*staticPageSource
 	stats          StaticPageStats
 	pending        []*staticPageSource
@@ -121,6 +122,7 @@ func (c *staticPageCache) init(g *GPUDevice) {
 	}
 	c.tried = true
 	c.disableSharing = os.Getenv("KAIJU_STATIC_SHARE") == "0"
+	c.receiverSides = os.Getenv("KAIJU_SHADOW_RECEIVER_SIDES") == "1"
 	c.shader = loadPageShader(g, "scene_cells_paged")
 	if c.shader != nil {
 		c.sources = make(map[*uint32]*staticPageSource)
