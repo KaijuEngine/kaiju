@@ -127,17 +127,18 @@ func (d *Drawings) compilePasses() {
 
 // Owned by the device's render thread, separate from update-side capture.
 type passScratch struct {
-	shadowUpdate      shadowUpdate
-	shadowPatches     shadowPatches
-	shadowRing        bool
-	shadowEye         matrix.Vec3
-	shadowEyeOverride bool
-	shadowCache       [MaxCascades]staticShadowEntry
-	shadowFailed      bool
-	geometry          GeometryStats
-	views             []RenderViewFrame
-	drawn             []*RenderPass
-	shadows           [MaxLocalLights]TextureId
+	shadowUpdate        shadowUpdate
+	shadowFullSelection bool
+	shadowPatches       shadowPatches
+	shadowRing          bool
+	shadowEye           matrix.Vec3
+	shadowEyeOverride   bool
+	shadowCache         [MaxCascades]staticShadowEntry
+	shadowFailed        bool
+	geometry            GeometryStats
+	views               []RenderViewFrame
+	drawn               []*RenderPass
+	shadows             [MaxLocalLights]TextureId
 }
 
 func NewDrawings() Drawings {
@@ -460,8 +461,8 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 				continue
 			}
 			if step.shadow && step.cascade >= 0 && step.cascade < MaxCascades {
-				// Keep the stored depth descriptor in shadows. A cache hit
-				// records no render pass, clear, or compute dispatch.
+				// Keep the stored depth descriptor even when only the
+				// hierarchy feedback runs and no depth pass is needed.
 				shadows[step.cascade] = rp.textures[0].TextureId
 				if device.drawShadow(view, rpGroup, viewLights, shadowLightIndex, step.cascade) {
 					scratch.geometry.CachedCascades++

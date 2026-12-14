@@ -315,7 +315,7 @@ func (s *geometryDrawState) selectRanges(pool *geometryPool, a *virtualMesh, p g
 	return stats
 }
 
-func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanceViewState, view RenderViewFrame, lights LightsForRender) {
+func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanceViewState, view RenderViewFrame, lights LightsForRender, feedbackOnly bool) {
 	s := &state.geometry
 	s.ranges = s.ranges[:0]
 	s.original = nil
@@ -342,7 +342,13 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 		if cascade, ok := shadowCascadeIndex(material.renderPass.construction.Name); ok {
 			if light := lights.directionalShadowLightIndex(); light >= 0 && cascade < MaxCascades {
 				m := lights.Lights[light].lightSpaceMatrix[cascade]
-				p.shadowFrusta(m, g.passes.shadowUpdate)
+				area := g.passes.shadowUpdate
+				if g.passes.shadowFullSelection {
+					// The raster scissor still limits the write. Keep the full
+					// request set alive until the resident cut has settled.
+					area = shadowUpdate{}
+				}
+				p.shadowFrusta(m, area)
 				p.ortho = true
 				p.pixelScale = .5 * lightDepthMapWidth * max(matrix.Vec3{m[0], m[4], m[8]}.Length(), matrix.Vec3{m[1], m[5], m[9]}.Length())
 			}
@@ -367,13 +373,18 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 	} else {
 		stats = s.selectRanges(&g.geometry, a, p, mode, frozen)
 	}
-	if len(s.indirect) == 0 && !s.debug {
+	if len(s.indirect) == 0 && !s.debug && !feedbackOnly {
 		s.mergeDirectRanges()
 	}
 	if shadow {
 		// CPU fallback requests are synchronous. GPU selections publish
 		// their own per-cascade PendingPages after the frame fence.
 		s.shadowPending = len(s.indirect) == 0 && stats.PendingPages > 0
+		if feedbackOnly {
+			// No indirect CPU ranges or graphics batches are submitted
+			// for a retained depth image.
+			return
+		}
 		if len(s.indirect) == 0 {
 			g.geometry.compute.shadow(g, s)
 		} else {

@@ -45,14 +45,19 @@ func writeReport(t *testing.T, c capture) string {
 
 func TestReadRejectsPartialReports(t *testing.T) {
 	for name, mutate := range map[string]func(*capture){
-		"incomplete":       func(c *capture) { c.Complete = false },
-		"missing frame":    func(c *capture) { c.Frames = c.Frames[:143] },
-		"stale GPU sample": func(c *capture) { c.Frames[8].GPU.Pose = 7 },
-		"missing memory":   func(c *capture) { c.Frames[40].Placements.ArenaBytes = 0 },
-		"duplicate leg":    func(c *capture) { c.Legs[1] = c.Legs[0] },
-		"missing image":    func(c *capture) { c.Checks = c.Checks[:4] },
-		"wrong image":      func(c *capture) { c.Checks[2].Image = c.Checks[3].Image },
-		"visibility":       func(c *capture) { c.Checks[1].Visible-- },
+		"incomplete":             func(c *capture) { c.Complete = false },
+		"missing frame":          func(c *capture) { c.Frames = c.Frames[:143] },
+		"stale GPU sample":       func(c *capture) { c.Frames[8].GPU.Pose = 7 },
+		"missing memory":         func(c *capture) { c.Frames[40].Placements.ArenaBytes = 0 },
+		"duplicate leg":          func(c *capture) { c.Legs[1] = c.Legs[0] },
+		"missing image":          func(c *capture) { c.Checks = c.Checks[:4] },
+		"wrong image":            func(c *capture) { c.Checks[2].Image = c.Checks[3].Image },
+		"missing moving capture": func(c *capture) { c.MovingPoses = []int{2, 3} },
+		"duplicate moving pose":  func(c *capture) { c.MovingPoses = make([]int, 12) },
+		"moving pose outside path": func(c *capture) {
+			c.MovingPoses = []int{1, 2, 6, 15, 39, 41, 52, 62, 79, 84, 137, 144}
+		},
+		"visibility": func(c *capture) { c.Checks[1].Visible-- },
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := sample()
@@ -61,6 +66,48 @@ func TestReadRejectsPartialReports(t *testing.T) {
 				t.Fatal("accepted invalid traversal")
 			}
 		})
+	}
+}
+
+func TestMovingCaptureChecks(t *testing.T) {
+	c := sample()
+	c.MovingPoses = []int{1, 2, 6, 15, 39, 41, 52, 62, 79, 84, 137, 143}
+	c.Frames[0].Placements.VisibilityDispatches = 4
+	c.Frames[0].Placements.SharedDispatches = 2
+	a, err := read(writeReport(t, c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := read(writeReport(t, c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compatible(a, sample()) == nil {
+		t.Fatal("accepted mixed capture and timing runs")
+	}
+	b.MovingPoses[0] = 0
+	if compatible(a, b) == nil {
+		t.Fatal("accepted incompatible moving poses")
+	}
+	b.MovingPoses[0] = 1
+	img := image.NewRGBA(image.Rect(0, 0, c.Width, c.Height))
+	for i := 3; i < len(img.Pix); i += 4 {
+		img.Pix[i] = 255
+	}
+	for _, dir := range []string{a.dir, b.dir} {
+		writePNG(t, dir, "traversal-opening.png", img)
+		for _, check := range c.Checks {
+			writePNG(t, dir, check.Image, img)
+		}
+		for _, pose := range c.MovingPoses {
+			writePNG(t, dir, fmt.Sprintf("traversal-moving-%03d.png", pose), img)
+		}
+	}
+	img.Pix[0] = 255
+	writePNG(t, b.dir, "traversal-moving-143.png", img)
+	r, err := compare(a, b, true)
+	if err != nil || len(r.Images) != 18 || len(r.MovingPoses) != 12 || len(r.Failures) != 1 || r.Failures[0] != "RGB regression in traversal-moving-143.png" {
+		t.Fatalf("expected one moving capture failure: %v, %v", r.Failures, err)
 	}
 }
 
@@ -75,6 +122,19 @@ func writePNG(t *testing.T, dir, name string, img *image.RGBA) {
 	}
 	if err = f.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFramePacing(t *testing.T) {
+	if deltaP95([]float64{9}) != 0 || deltaP95([]float64{9, 1, 7}) != 8 {
+		t.Fatal("deltas must follow pose order")
+	}
+	c := sample()
+	c.Frames[3].GPU.FullCascades = 2
+	c.Frames[3].GPU.Pages = 2112
+	s := summarize(c.Frames)
+	if s.GPUDeltaP95MS != 1 || s.WallDeltaP95MS != 1 || s.FullCascades != 2 || s.ShadowPagesUpdated != 2112 {
+		t.Fatalf("unexpected pacing or raster work %+v", s)
 	}
 }
 
@@ -125,5 +185,57 @@ func TestTraversalComparison(t *testing.T) {
 	b.Validation = true
 	if _, err = compare(a, b, false); err == nil {
 		t.Fatal("accepted mismatched validation modes")
+	}
+}
+
+func TestRepeatedTiming(t *testing.T) {
+	runs := []capture{sample(), sample(), sample()}
+	for i := range runs[1].Frames {
+		runs[1].Frames[i].WallMS += 2
+		runs[2].Frames[i].GPU.GPUMS += 3
+	}
+	runs[2].Frames[138].WallMS = 300
+	runs[1].Frames[139].GPU.GPUMS = 200
+	all := repeated(runs, leg{"all", 0, 144})
+	if all.WallP95MS != 138 || all.WallP99MS != 144 || all.WallMaxMS != 146 || all.WallWorstMS != 300 ||
+		all.GPUP95MS != 137 || all.GPUP99MS != 144 || all.GPUMaxMS != 147 || all.GPUWorstMS != 200 {
+		t.Fatalf("unexpected medians of run statistics %+v", all)
+	}
+	if all.WallPoseRange != (poseRange{2, 2, 294, 138}) || all.GPUPoseRange != (poseRange{3, 3, 60, 139}) {
+		t.Fatalf("unexpected pose ranges %+v", all)
+	}
+	back := repeated(runs, runs[0].Legs[4])
+	if back.WallPoseRange != (poseRange{2, 294, 294, 138}) || back.GPUPoseRange != (poseRange{3, 60, 60, 139}) {
+		t.Fatalf("unexpected return ranges %+v", back)
+	}
+}
+
+func TestRepeatedChecks(t *testing.T) {
+	fixture := func(c capture) string {
+		dir := writeReport(t, c)
+		img := image.NewRGBA(image.Rect(0, 0, c.Width, c.Height))
+		writePNG(t, dir, "traversal-opening.png", img)
+		for _, check := range c.Checks {
+			writePNG(t, dir, check.Image, img)
+		}
+		return dir
+	}
+	c := sample()
+	c.Frames[0].Placements.VisibilityDispatches = 4
+	c.Frames[0].Placements.SharedDispatches = 2
+	bases := []string{fixture(c), fixture(c)}
+	candidates := []string{fixture(c)}
+	*c.Idle.TotalMallocs = 1
+	candidates = append(candidates, fixture(c))
+	r, err := compareRuns(bases, candidates, true)
+	if err != nil || len(r.Runs) != 2 || len(r.Failures) != 1 || len(r.Runs[1].Failures) != 1 ||
+		len(r.Runs[1].Images) != 6 || len(r.Legs) != 5 || r.Legs[4].Name != "return" {
+		t.Fatalf("failed to check each run: %v, %v", r.Failures, err)
+	}
+	// Both pairs match internally, but their drivers differ.
+	c.DriverVersion++
+	bases[1], candidates[1] = fixture(c), fixture(c)
+	if _, err := compareRuns(bases, candidates, false); err == nil {
+		t.Fatal("combined results across drivers")
 	}
 }

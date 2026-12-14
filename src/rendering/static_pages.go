@@ -24,6 +24,7 @@ func (l *staticLeafList) reset() {
 }
 
 func (l *staticLeafList) include(first, count int) {
+	l.version++
 	a, n := uint32(first/placementsPerLeaf), uint32((count+placementsPerLeaf-1)/placementsPerLeaf)
 	l.count += count
 	if size := len(l.spans); size != 0 {

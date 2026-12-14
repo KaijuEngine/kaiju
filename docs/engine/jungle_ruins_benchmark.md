@@ -819,6 +819,68 @@ Total wall time fell 6.4% and median GPU time fell 6.9%. The eight-frame return 
 
 All three candidates matched the third baseline's visible and occluded counts at each settled checkpoint. Across 18 image comparisons the largest RGB RMS error was 0.262 on a 0–255 scale. At most 26 of 921,600 pixels per capture differed by more than eight in any channel. These checks cover the opening and settled poses. Separate validation runs completed without Vulkan warnings or errors for the default, masked depth prepass and masked shading paths. The cold-entry test completed all three checks within the 16 MiB per-frame upload budget. The fixed-selection dolly recorded zero Go allocations, bytes and collections over 360 idle and 120 moving frames.
 
+## Phase 7G shadow depth during refinement
+
+Phase 7F redrew every cascade on all 144 poses under the 32 MiB pool limit. During the return the camera had stopped moving and no geometry pages changed, yet the outstanding refinement requests still triggered 24 full cascade draws in eight frames. The renderer now [keeps depth when the resident selection is unchanged](virtualized_geometry.md#shadow-depth-during-refinement) and runs the virtual geometry selectors separately when requests remain outstanding.
+
+### Repeated comparisons
+
+Use the Phase 7F setup with compact IDs and sharing enabled for both builds. Save each run in its own output directory. From `src`, repeat the two directory flags in matching order. For example, with captures in the repository's local cache, run
+
+```powershell
+$env:CGO_ENABLED = "0"
+$d = "../.cache/jungle-phase7g"
+go run ./tools/jungle/cmd/junglecheck -require-zero -out "$d/check.json" `
+    -baseline "$d/base1" -candidate "$d/final1" `
+    -baseline "$d/base3" -candidate "$d/final2" `
+    -baseline "$d/base4" -candidate "$d/final3"
+```
+
+The checker keeps every pair's results. For each run it computes nearest-rank percentiles and the 95th percentile of absolute differences between consecutive frame times. The combined results use the median of each run statistic and report the absolute worst frame separately. The pose range measures the slowest minus fastest time for each identical pose across launches. Use an odd number of launches for an unambiguous middle value.
+
+For a separate image check, set `KAIJU_TRAVERSAL_CAPTURE=1` in both builds with the capture hook. This writes 12 additional PNGs during the default route before restoring normal residency budgets. The checker applies the same RGB limits and rejects mismatched capture modes or pose lists. Readback affects timing, so leave the setting off for performance comparisons.
+
+### Phase 7G results
+
+The Phase 7F baseline (`8080dd033`) and Phase 7G each ran in three fresh processes. Both used a Ryzen 9 7900X, RTX 4080 SUPER, driver 621.47, Go 1.27.0, 1280 × 720, adaptive Hi-Z, incremental shadows, TAA and the 32/4 MiB pool and upload budgets. Each run covered 180 warmup, 360 idle and 144 timed frames. Validation, pipeline statistics and moving captures were off during timing.
+
+| Metric | Phase 7F | Phase 7G |
+| --- | ---: | ---: |
+| GPU median | 17.99 ms | 6.46 ms |
+| GPU p95 | 31.61 ms | 26.62 ms |
+| GPU p99 | 33.51 ms | 33.22 ms |
+| Sum of GPU frame intervals | 2,296.87 ms | 1,551.06 ms |
+| Total wall time | 2,309.74 ms | 1,578.29 ms |
+| Wall p95 | 31.14 ms | 26.61 ms |
+| Wall p99 | 34.54 ms | 33.51 ms |
+| GPU frames over 16.67 ms | 85 | 41 |
+| Wall frames over 16.67 ms | 78 | 39 |
+| Same-pose GPU range p95 | 1.57 ms | 1.18 ms |
+| Same-pose wall range p95 | 6.18 ms | 4.28 ms |
+| Adjacent GPU delta p95 | 3.85 ms | 14.27 ms |
+| Adjacent wall delta p95 | 11.05 ms | 17.78 ms |
+| Full cascade draws | 432 | 152 |
+| Shadow pages updated | 442,368 | 159,213 |
+| Peak placement arena | 280 MiB | 280 MiB |
+
+| GPU median by camera segment | Phase 7F | Phase 7G |
+| --- | ---: | ---: |
+| Turn | 19.88 ms | 19.01 ms |
+| Canopy | 18.82 ms | 6.99 ms |
+| Foliage | 16.22 ms | 6.48 ms |
+| Aerial | 4.36 ms | 4.38 ms |
+| Return | 30.74 ms | 5.94 ms |
+
+The return required three full cascade draws instead of 24. The first pose after the cut still took 31.84 ms on the GPU. The seven following poses reused all three depth maps. Across launches the worst wall frame fell from 72.08 to 35.05 ms. Same-pose repeatability improved, but consecutive frame times varied more, especially when the shared shadow LOD anchor changed and all three cascades refreshed together in the canopy.
+
+The reported pairs exclude a baseline launch that overlapped a build and all diagnostic launches. A separate experiment staggered the LOD anchors across cascades. It exceeded the normal image thresholds at moving poses 39, 41, 52 and 84, even though all settled screenshots passed. Phase 7G retains the original common anchor.
+
+All three Phase 7G traversals recorded zero Go allocations, bytes and collections across 1,080 idle frames. Per-pose uploaded page counts, bytes, evictions and resident page counts matched the baseline throughout all three pairs, including 209 uploads and 37 evictions per traversal. Each pair matched visible and rejected counts at every checkpoint.
+
+All 18 opening and settled image comparisons passed. A separate diagnostic pair used the Phase 7F renderer with the same capture hook and checked six opening and settled images plus 12 moving images. Across the 36 comparisons the maximum RGB RMS error was 0.300 on a 0–255 scale. At most 40 of 921,600 pixels per capture differed by more than eight in any channel. The maximum moving-image RMS error was 0.083. A separate traversal with Vulkan validation and `KAIJU_VERIFY_GEOMETRY=1` passed.
+
+The separate fixed-selection dolly recorded zero allocations, bytes and collections for 360 idle and 120 moving frames. The ring shadow test passed ten comparisons against forced full redraws with Vulkan validation and CPU geometry verification enabled.
+
 ## Run the isolated benchmarks
 
 Set `KAIJU_JUNGLE` in each new shell. Skip extraction for an existing dataset. Run each timing workload separately, keep the window size fixed and record the GPU, driver, build tags and power settings alongside results. The commands below refresh the local reports.

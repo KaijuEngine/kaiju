@@ -1,6 +1,8 @@
-// Command junglecheck compares two completed built-in jungle-traversal runs.
-// Keep the JSON report and all six PNGs together for each run. Timing is
+// Command junglecheck compares completed built-in jungle-traversal runs.
+// Keep the JSON report and all PNGs together for each run. Timing is
 // reported for review, since one replay cannot establish a speedup.
+// Repeat -baseline and -candidate in matching order to measure consistency.
+// MovingPoses identifies diagnostic captures that perturb frame timings.
 package main
 
 import (
@@ -41,8 +43,8 @@ type frame struct {
 		VisibilityDispatches, SharedDispatches uint64
 	}
 	GPU struct {
-		Pose, ShadowDispatches int
-		GPUMS                  float64
+		Pose, ShadowDispatches, FullCascades, Pages int
+		GPUMS                                       float64
 	}
 }
 
@@ -66,12 +68,13 @@ func (i *idle) clean() bool {
 
 type capture struct {
 	setup
-	Complete bool
-	Idle     *idle
-	Frames   []frame
-	Legs     []leg
-	Checks   []checkpoint
-	dir      string
+	Complete    bool
+	Idle        *idle
+	Frames      []frame
+	Legs        []leg
+	Checks      []checkpoint
+	MovingPoses []int `json:",omitempty"`
+	dir         string
 }
 
 func read(path string) (capture, error) {
@@ -99,6 +102,16 @@ func read(path string) (capture, error) {
 	}
 	if !c.Complete || len(c.Frames) != 144 || len(c.Legs) != 5 || len(c.Checks) != 5 || c.CameraSHA256 == "" || c.SceneSHA256 == "" || c.SourceSHA256 == "" {
 		return c, fmt.Errorf("%s requires a complete built-in traversal", path)
+	}
+	if _, diagnostic := fields["MovingPoses"]; diagnostic {
+		if len(c.MovingPoses) != 12 {
+			return c, fmt.Errorf("%s requires twelve moving captures", path)
+		}
+		for i, pose := range c.MovingPoses {
+			if pose < 0 || pose >= len(c.Frames) || i > 0 && pose <= c.MovingPoses[i-1] {
+				return c, fmt.Errorf("%s invalid moving pose %d", path, pose)
+			}
+		}
 	}
 	for i, f := range c.Frames {
 		if f.Pose != i || f.GPU.Pose != i || f.WallMS <= 0 || f.GPU.GPUMS <= 0 || f.Placements.ArenaBytes == 0 {
@@ -132,10 +145,12 @@ func read(path string) (capture, error) {
 }
 
 type timing struct {
-	WallTotalMS, WallMedianMS, WallP95MS, WallMaxMS float64
-	GPUMedianMS, GPUP95MS, GPUMaxMS                 float64
-	Over100MS, ShadowDispatches                     int
-	PeakArenaBytes                                  uint64
+	WallTotalMS, WallMedianMS, WallP95MS, WallP99MS, WallMaxMS float64
+	GPUMedianMS, GPUP95MS, GPUP99MS, GPUMaxMS                  float64
+	Over100MS, ShadowDispatches                                int
+	FullCascades, ShadowPagesUpdated                           int
+	WallDeltaP95MS, GPUDeltaP95MS                              float64
+	PeakArenaBytes                                             uint64
 	// Phase 7E did not record paged dispatch counts.
 	VisibilityDispatches uint64 `json:",omitempty"`
 	SharedDispatches     uint64 `json:",omitempty"`
@@ -152,15 +167,33 @@ func summarize(frames []frame) timing {
 		t.SharedDispatches += f.Placements.SharedDispatches
 		t.WallTotalMS += f.WallMS
 		t.ShadowDispatches += f.GPU.ShadowDispatches
+		t.FullCascades += f.GPU.FullCascades
+		t.ShadowPagesUpdated += f.GPU.Pages
 		if f.WallMS > 100 {
 			t.Over100MS++
 		}
 	}
+	t.WallDeltaP95MS, t.GPUDeltaP95MS = deltaP95(wall), deltaP95(gpu)
 	slices.Sort(wall)
 	slices.Sort(gpu)
 	t.WallMedianMS, t.WallP95MS, t.WallMaxMS = wall[(n-1)/2], wall[(95*n-1)/100], wall[n-1]
 	t.GPUMedianMS, t.GPUP95MS, t.GPUMaxMS = gpu[(n-1)/2], gpu[(95*n-1)/100], gpu[n-1]
+	t.WallP99MS, t.GPUP99MS = wall[(99*n-1)/100], gpu[(99*n-1)/100]
 	return t
+}
+
+// Adjacent-frame deltas reveal changes in pacing within a run even when
+// the timings at any one pose are consistent across launches.
+func deltaP95(times []float64) float64 {
+	if len(times) < 2 {
+		return 0
+	}
+	deltas := make([]float64, len(times)-1)
+	for i := range deltas {
+		deltas[i] = math.Abs(times[i+1] - times[i])
+	}
+	slices.Sort(deltas)
+	return deltas[(95*len(deltas)-1)/100]
 }
 
 type diff struct {
@@ -215,26 +248,37 @@ type pair struct {
 }
 
 type result struct {
-	Total    pair
-	Legs     []pair
-	Images   []diff
-	Idle     *idle
-	Failures []string
+	MovingPoses []int `json:",omitempty"`
+	Total       pair
+	Legs        []pair
+	Images      []diff
+	Idle        *idle
+	Failures    []string
 }
 
-func compare(a, b capture, requireZero bool) (result, error) {
-	var r result
+func compatible(a, b capture) error {
 	if a.setup != b.setup {
 		base, next := reflect.ValueOf(a.setup), reflect.ValueOf(b.setup)
 		for i := 0; i < base.NumField(); i++ {
 			if !base.Field(i).Equal(next.Field(i)) {
-				return r, fmt.Errorf("incompatible %s: baseline %v, candidate %v",
+				return fmt.Errorf("incompatible %s: baseline %v, candidate %v",
 					base.Type().Field(i).Name, base.Field(i), next.Field(i))
 			}
 		}
 	}
 	if !slices.Equal(a.Legs, b.Legs) {
-		return r, fmt.Errorf("incompatible camera legs")
+		return fmt.Errorf("incompatible camera legs")
+	}
+	if !slices.Equal(a.MovingPoses, b.MovingPoses) {
+		return fmt.Errorf("incompatible moving capture poses")
+	}
+	return nil
+}
+
+func compare(a, b capture, requireZero bool) (result, error) {
+	var r result
+	if err := compatible(a, b); err != nil {
+		return r, err
 	}
 	r.Total = pair{"all", summarize(a.Frames), summarize(b.Frames)}
 	for _, l := range a.Legs {
@@ -247,6 +291,7 @@ func compare(a, b capture, requireZero bool) (result, error) {
 		r.Failures = append(r.Failures, "no evidence of shared placement visibility")
 	}
 	r.Idle = b.Idle
+	r.MovingPoses = b.MovingPoses
 	if requireZero && !b.Idle.clean() {
 		r.Failures = append(r.Failures, "require 360 idle frames with zero allocations, bytes and GCs")
 	}
@@ -259,6 +304,9 @@ func compare(a, b capture, requireZero bool) (result, error) {
 			r.Failures = append(r.Failures, fmt.Sprintf("visible or occluded section count changed at pose %d", c.Pose))
 		}
 		names = append(names, c.Image)
+	}
+	for _, pose := range b.MovingPoses {
+		names = append(names, fmt.Sprintf("traversal-moving-%03d.png", pose))
 	}
 	for _, name := range names {
 		ref, err := a.image(name)
@@ -279,28 +327,31 @@ func compare(a, b capture, requireZero bool) (result, error) {
 }
 
 func main() {
-	base := flag.String("baseline", "", "baseline traversal report or directory")
-	candidate := flag.String("candidate", "", "candidate traversal report or directory")
+	var bases, candidates []string
+	flag.Func("baseline", "baseline traversal report or directory (repeat for each run)", func(s string) error {
+		bases = append(bases, s)
+		return nil
+	})
+	flag.Func("candidate", "candidate traversal report or directory (repeat in baseline order)", func(s string) error {
+		candidates = append(candidates, s)
+		return nil
+	})
 	zero := flag.Bool("require-zero", false, "require a clean 360-frame idle interval in the candidate")
 	out := flag.String("out", "", "optional comparison JSON path")
 	flag.Parse()
-	if *base == "" || *candidate == "" || flag.NArg() != 0 {
+	if len(bases) == 0 || len(bases) != len(candidates) || flag.NArg() != 0 {
 		flag.Usage()
 		os.Exit(2)
 	}
-	a, err := read(*base)
+	r, err := compareRuns(bases, candidates, *zero)
 	if err != nil {
 		log.Fatal(err)
 	}
-	b, err := read(*candidate)
-	if err != nil {
-		log.Fatal(err)
+	var report any = r
+	if len(r.Runs) == 1 {
+		report = r.Runs[0].result
 	}
-	r, err := compare(a, b, *zero)
-	if err != nil {
-		log.Fatal(err)
-	}
-	data, err := json.MarshalIndent(r, "", "  ")
+	data, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
 		log.Fatal(err)
 	}

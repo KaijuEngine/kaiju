@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -214,6 +215,7 @@ type jungleWalkReport struct {
 	Legs                                                        []jungleTraversalSummary
 	Frames                                                      []jungleTraversalFrame
 	Checks                                                      []jungleTraversalCheck
+	MovingPoses                                                 []int             `json:",omitempty"`
 	ReturnImage                                                 *jungleOpaqueDiff `json:",omitempty"`
 	Complete                                                    bool
 }
@@ -239,6 +241,11 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 		Ranges: false, SplitInstances: r.SplitInstances, MaskedPrepass: r.MaskedPrepass, MaskedShading: r.MaskedShading, VegetationOrdering: r.VegetationOrdering,
 		OcclusionMode: r.OcclusionMode, ShadowMode: r.ShadowMode, PipelineStatistics: r.PipelineStatistics}
 	n := len(c.Path)
+	// A readback drains GPU work and changes the timing of subsequent
+	// poses. Keep these diagnostic captures separate from measured runs.
+	if !w.custom && os.Getenv("KAIJU_TRAVERSAL_CAPTURE") == "1" {
+		report.MovingPoses = []int{1, 2, 6, 15, 39, 41, 52, 62, 79, 84, 137, 143}
+	}
 	report.Frames = make([]jungleTraversalFrame, n)
 	gpu := make([]rendering.GPUFrameTiming, n)
 	wall := make([]time.Duration, n)
@@ -330,6 +337,18 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 			f.WallMS = float64(wall[frame-1]) / 1e6
 			f.Streaming = device.GeometryStreamingStats()
 			f.Placements = device.StaticPageStats()
+			// The drained frame is the preceding pose. Capture it before
+			// changing the camera, history, residency window or budgets.
+			if slices.Contains(report.MovingPoses, f.Pose) {
+				img, err := captureScreenshotImage(host)
+				if err != nil {
+					panic(err)
+				}
+				name := fmt.Sprintf("traversal-moving-%03d.png", f.Pose)
+				if err := writeScreenshotImage(img, filepath.Join(w.output, name)); err != nil {
+					panic(err)
+				}
+			}
 		}
 		if frame >= n {
 			if frame == n {

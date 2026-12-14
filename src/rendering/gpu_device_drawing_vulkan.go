@@ -54,6 +54,51 @@ func (s *opaqueSplit) candidate(g *GPUDevice, view RenderViewFrame, group *DrawI
 	return s.frame
 }
 
+// Run the same full-cascade virtual geometry cuts as a redraw. Their
+// feedback keeps page requests and last-use ages current even if the
+// memory budget cannot accommodate the requested detail for many frames.
+func (g *GPUDevice) refreshShadowFeedback(view RenderViewFrame, pass *RenderPassGroup, lights LightsForRender) bool {
+	r := pass.renderPass
+	frame := g.Painter.currentFrame
+	if view.Target() != nil {
+		if err := r.useViewCommandSet(g, frame); err != nil {
+			return false
+		}
+		defer r.useDefaultCommandSet()
+	} else {
+		r.useDefaultCommandSet()
+	}
+	for i := range pass.draws {
+		groups := pass.draws[i].instanceGroups
+		for j := range groups {
+			group := &groups[j]
+			if group.static != nil || group.destroyed || !group.MatchesLayer(view.LayerMask()) || group.Mesh.virtual == nil {
+				continue
+			}
+			// staticShadowKey already verified the captured state. No
+			// instance or material buffers are read by the selector.
+			s := group.viewStates[view.Key()]
+			if s.frameData.visibleCount > 0 {
+				s.visibleCount = s.frameData.visibleCount
+				s.geometry.models = s.frameData.models
+				g.prepareGeometry(group, s, view, lights, true)
+			}
+		}
+	}
+	compute := &g.geometry.compute
+	if len(compute.frames[frame].jobs) != 0 {
+		r.frame = frame
+		cmd := r.activePrimaryCommand()
+		cmd.Begin()
+		timing := g.beginGPUTiming(cmd.buffer, r.construction.Name)
+		compute.record(cmd.buffer, frame)
+		timing.end()
+		cmd.End()
+		g.Painter.forceQueueCommand(*cmd, false)
+	}
+	return true
+}
+
 func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, lights LightsForRender, shadows []TextureId, view RenderViewFrame, layerMask RenderLayerMask) {
 	defer tracing.NewRegion("GPUDevice.drawImpl").End()
 	if view.Target() != nil {
@@ -398,7 +443,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 				continue
 			}
 		} else {
-			g.prepareGeometry(group, state, view, lights)
+			g.prepareGeometry(group, state, view, lights, false)
 		}
 		set := state.InstanceDriverData.descriptorSets[g.Painter.currentFrame]
 		globalBuffer, err := g.globalUniformBuffer(view.Key(), g.Painter.currentFrame)

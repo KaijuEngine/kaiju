@@ -70,6 +70,16 @@ Sections placed on the same band share visibility within a pass when their sourc
 
 Set `KAIJU_STATIC_SHARE=0` before launch to isolate compact IDs without section sharing. `KAIJU_STATIC_IDS=0` selects legacy matrix compaction. Unsupported shader layouts and missing optional variants retain matrix streams. The compact path requires split instance support and follows the existing platform exclusions.
 
+#### Shadow depth during refinement
+
+With static caching and incremental directional shadows enabled, the renderer tracks the last successful full virtual geometry selection per cascade. A pending page request can persist for many frames under a tight geometry budget. Repeating that request requires selection work, but the existing depth remains valid until the resident cut or another input changes.
+
+* On an exact match during refinement, the renderer reruns the virtual geometry selectors using the captured caster models. This retains page priorities and last-use tracking. GPU jobs use the ordinary fenced feedback buffers and timestamp interval. The cascade keeps its depth and origin, skipping static compaction, the clear and rasterization. This does not advance graphics warmup.
+* For a compatible integer page shift during warmup or refinement, the renderer retains the overlap and rasterizes the exposed strips. Static caster queries use the strip frusta. Virtual geometry still selects against the entire new cascade so pending requests outside the strips continue to arrive.
+* The previous selection must belong to the preceding frame. Uploads, evictions, caster changes, a changed shadow LOD anchor or a partial selection disqualify these shortcuts. Each paged shadow list contributes its version to the caster signature. Camera-only additions do not invalidate depth.
+
+The settled cache, bounded damage and delayed strip repair rules still apply independently. See [Phase 7G measurements](jungle_ruins_benchmark.md#phase-7g-shadow-depth-during-refinement).
+
 ### Pass scheduling
 
 The renderer compiles pass order when a pass or shader group is added. Named attachment imports, material prepasses and shadow receivers create ordering dependencies. The sort value breaks ties between ready passes. Uploads precede graphics work, and each view submits its passes in compiled order. Vulkan attachment layouts and barriers remain explicit. The scheduler does not alias transient attachments.

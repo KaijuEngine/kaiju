@@ -3,7 +3,62 @@ package rendering
 import (
 	"testing"
 	"unsafe"
+
+	"kaijuengine.com/matrix"
 )
+
+func TestPendingShadowReuseRequiresUnchangedFullCut(t *testing.T) {
+	k := staticShadowKey{view: &RenderView{}, paged: true, refining: true, matrix: matrix.Mat4Identity()}
+	e := staticShadowEntry{fullCut: true, key: k, frame: 10, stable: 1}
+	shift := k
+	shift.matrix[12] += 2.0 * shadowPageSize / lightDepthMapWidth
+	if !e.canRefresh(k, 11, false) || e.canRefresh(shift, 11, false) {
+		t.Fatal("only the unchanged projection can retain the complete raster")
+	}
+	want := shadowUpdate{dx: shadowPageSize, w: shadowPageSize, h: lightDepthMapHeight}
+	if u := e.pendingStrip(shift, 11, false); u != want {
+		t.Fatalf("pending scroll: got %+v want %+v", u, want)
+	}
+	miss := func(entry staticShadowEntry, key staticShadowKey, frame uint64, upload bool) {
+		t.Helper()
+		if entry.canRefresh(key, frame, upload) {
+			t.Fatal("stale full map")
+		}
+		key.matrix[12] += 2.0 * shadowPageSize / lightDepthMapWidth
+		if entry.pendingStrip(key, frame, upload).w != 0 {
+			t.Fatal("stale overlap")
+		}
+	}
+	miss(e, k, 12, false)
+	miss(e, k, 11, true)
+	partial := e
+	partial.fullCut = false
+	miss(partial, k, 11, false)
+	for _, change := range []func(*staticShadowKey){
+		func(k *staticShadowKey) { k.view = &RenderView{} },
+		func(k *staticShadowKey) { k.evictions++ },
+		func(k *staticShadowKey) { k.boundsRevision++ },
+		func(k *staticShadowKey) { k.descriptors++ },
+		func(k *staticShadowKey) { k.casters.AddInt(10) },
+		func(k *staticShadowKey) { k.instances.AddInt(10) },
+		func(k *staticShadowKey) { k.projection.eye[0]++ },
+		func(k *staticShadowKey) { k.matrix[14]++ },
+		func(k *staticShadowKey) { k.ring = true },
+		func(k *staticShadowKey) { k.refining = false },
+	} {
+		changed := k
+		change(&changed)
+		miss(e, changed, 11, false)
+	}
+	k.refining, e.key.refining, shift.refining = false, false, false
+	if e.canRefresh(k, 11, false) || e.pendingStrip(shift, 11, false) != want {
+		t.Fatal("warmup should preserve stream initialization and allow integer translations")
+	}
+	e.stable = maxFramesInFlight
+	if e.pendingStrip(shift, 11, false).w != 0 {
+		t.Fatal("settled grid should use normal strip feedback")
+	}
+}
 
 func TestStaticShadowCacheWaitsForFeedbackAndTracksLastWriter(t *testing.T) {
 	var entry staticShadowEntry
@@ -132,6 +187,30 @@ func TestStaticShadowCacheInputsAndAllocations(t *testing.T) {
 		t.Fatal("cached shadow while pages were changing")
 	}
 	g.passes.shadowEyeOverride = true
+	band, err := pageFixture(t, 96).NewPagedBand(0, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	group.static = band
+	band.IncludePages(0, 32, true)
+	first, ok := key()
+	if !ok {
+		t.Fatal("paged caster rejected")
+	}
+	band.IncludePages(32, 32, false)
+	if next, ok := key(); !ok || next != first {
+		t.Fatal("camera-only additions invalidated the shadow selection")
+	}
+	band.IncludePages(64, 32, true)
+	if next, ok := key(); !ok || next == first {
+		t.Fatal("adding shadow casters retained stale depth")
+	}
+	band.ResetPages()
+	band.IncludePages(32, 32, true)
+	if next, ok := key(); !ok || next == first {
+		t.Fatal("equal-size replacement retained stale depth")
+	}
+	group.static = nil
 	paged, ok := key()
 	if !ok || !paged.paged || paged.refining {
 		t.Fatal("an unrelated camera upload invalidated the light grid")

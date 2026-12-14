@@ -83,11 +83,30 @@ func (e *staticShadowEntry) update(key staticShadowKey, frame uint64) (bool, sha
 }
 
 type staticShadowEntry struct {
-	key    staticShadowKey
-	origin shadowOrigin
-	frame  uint64
-	stable int
-	patch  shadowPatchFeedback
+	fullCut bool
+	key     staticShadowKey
+	origin  shadowOrigin
+	frame   uint64
+	stable  int
+	patch   shadowPatchFeedback
+}
+
+// A pending refinement is a request, not a change to the resident cut.
+// While the inputs and residency are identical we can keep the last full
+// raster and run just the hierarchy selectors. Never extend this shortcut
+// across a partial selection, a skipped submission, or an eviction (in key).
+func (e *staticShadowEntry) canRefresh(key staticShadowKey, frame uint64, uploaded bool) bool {
+	return e.fullCut && key.paged && key.refining && !uploaded && e.frame+1 == frame && e.key == key
+}
+
+// During warmup or refinement the ordinary strip path cannot drop feedback
+// outside the strip. If residency is unchanged, translate the depth but keep
+// selecting virtual geometry across the whole map until feedback settles.
+func (e *staticShadowEntry) pendingStrip(key staticShadowKey, frame uint64, uploaded bool) shadowUpdate {
+	if !e.fullCut || !key.paged || uploaded || e.frame+1 != frame || (!key.refining && e.stable >= maxFramesInFlight) {
+		return shadowUpdate{}
+	}
+	return shadowStrip(e.key, key)
 }
 
 // Keep the last single-rectangle submission across intervening cache hits.
@@ -159,6 +178,7 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 	defer func() {
 		s.shadowEyeOverride = false
 		s.shadowUpdate = shadowUpdate{}
+		s.shadowFullSelection = false
 		s.shadowPatches.count = 0
 		s.shadowRing = false
 	}()
@@ -179,6 +199,18 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 		}
 	}
 	if ok {
+		if entry.canRefresh(key, g.geometry.frame, g.geometry.uploaded != 0) && g.refreshShadowFeedback(view, pass, lights) {
+			// Do not count a selector-only pass toward draw-stream warmup.
+			entry.frame = g.geometry.frame
+			publishOrigin()
+			s.geometry.ShadowPagesReused += shadowPages
+			return true
+		}
+		var pending shadowUpdate
+		if scroll {
+			pending = entry.pendingStrip(key, g.geometry.frame, g.geometry.uploaded != 0)
+		}
+		entry.fullCut = false
 		reuse, update := entry.selectUpdate(key, g.geometry.frame, g.static.feedbackFrame, changes, scroll, g.geometry.uploaded != 0)
 		if reuse {
 			publishOrigin()
@@ -186,6 +218,10 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 			return true
 		}
 		s.shadowUpdate = update
+		if pending.w != 0 && update.w == 0 {
+			s.shadowUpdate = pending
+			s.shadowFullSelection = true
+		}
 	}
 	if u := s.shadowUpdate; u.w != 0 {
 		if s.shadowRing {
@@ -216,6 +252,8 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 	g.DrawView(pass.renderPass, pass.draws, lights, s.shadows[:], view, view.LayerMask())
 	if !ok || s.shadowFailed || len(g.Painter.writtenCommands) == before {
 		*entry = staticShadowEntry{}
+	} else {
+		entry.fullCut = s.shadowUpdate.w == 0 || s.shadowFullSelection
 	}
 	return false
 }
@@ -282,6 +320,11 @@ func (g *GPUDevice) staticShadowKey(view RenderViewFrame, pass *RenderPassGroup,
 			key.instances.AddUint64(state.frameData.revision)
 			changes.addGroup(&state.frameData)
 			sig.AddPointer(unsafe.Pointer(group.static))
+			if group.static != nil && group.static.pages != nil {
+				for k := range group.static.pages.chunks {
+					sig.AddUint64(group.static.pages.chunks[k].shadow.version)
+				}
+			}
 			sig.AddHandle(group.Mesh.MeshId.vertexBuffer.GpuHandle)
 			sig.AddHandle(group.Mesh.MeshId.indexBuffer.GpuHandle)
 			sig.AddInt(int(group.Mesh.MeshId.indexCount))
