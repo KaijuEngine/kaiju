@@ -19,17 +19,17 @@ var vfxMethods = []method{
 	table("vfx.library", session.Read, "kaiju.vfx.library() lists presets with id, name, category, description and previewTime in seconds, layer recipes and built-in textures.", effectCall),
 	table("vfx.create", session.Draft, "kaiju.vfx.create{preset='campfire',name='Bonfire'} copies a complete effect into a script-local draft. See vfx.library. Or use recipe='builtin/sparks' for a single layer or source=JSON text or table. Optional path under Content/.", effectCall),
 	table("vfx.open", session.Draft, "kaiju.vfx.open{path='Content/Fire.vfx'} loads a saved effect. Or pass id or variation instead.", effectCall),
-	table("vfx.current", session.Read, "kaiju.vfx.current() reads the unsaved editor effect or headless preview into this script, including parameter definitions in parameters and preview values in overrides. In the live editor, execution maps each layer name to cpu, analytical or compute.", effectCall),
+	table("vfx.current", session.Read, "kaiju.vfx.current() reads the unsaved editor effect or headless preview into this script, including parameter definitions in parameters and preview values in overrides. In the live editor, execution maps layer names to cpu, analytical or compute. Check qualityPercent for the preview and layerQualityPercent by layer name.", effectCall),
 	table("vfx.inspect", session.Read, "kaiju.vfx.inspect{layer='Smoke'} returns budgets, parameters, markers, revision and optionally an expanded layer including bindings. Omit layer for a summary. Optional path, id or variation.", effectCall),
 	table("vfx.source", session.Read, "kaiju.vfx.source{} returns the original JSON including recipes. Optional path, id or variation.", effectCall),
 	table("vfx.validate", session.Read, "kaiju.vfx.validate{} compiles the draft, saved path, variation or supplied source. Check particle and render capacities, texture and mesh references.", effectCall),
-	table("vfx.patch", session.Draft, "kaiju.vfx.patch{layer='Sparks',set={rate=50,capacity=136}} merges fields, replacing arrays. Omit layer to edit parameters or markers. Bind an existing parameter with set={bindings={{parameter='charge',target='size'}}} on a layer. Optional revision.", effectCall),
+	table("vfx.patch", session.Draft, "kaiju.vfx.patch{layer='Sparks',set={rate=50,capacity=136}} merges fields, replacing arrays. Omit layer to edit parameters or markers. Bind an existing parameter with set={bindings={{parameter='charge',target='size'}}} on a layer. Set qualityPriority to background, normal, high or critical to control GPU density under load. Optional revision.", effectCall),
 	table("vfx.bake_surface", session.Draft, "kaiju.vfx.bake_surface{layer='Sparks',mesh='cube'} snapshots a primitive or project mesh ID, path or #mesh= part into a draft layer. Returns triangleCount and draft summary. Re-bake to refresh. Optional revision. Use vfx.patch to set emission.normalSpeed.", effectCall),
 	table("vfx.replace", session.Draft, "kaiju.vfx.replace{source=json} replaces the entire draft with valid JSON text or a table.", effectCall),
 	table("vfx.add", session.Draft, "kaiju.vfx.add{name='Pulse',recipe='builtin/shockwave'} appends a layer. Other builtin/ recipes include spiral, smoke, sparks, beam, ribbon, mesh, decal, distortion and light.", effectCall),
 	table("vfx.remove", session.Draft, "kaiju.vfx.remove{layer='Pulse'} removes a named layer.", effectCall),
 	table("vfx.profile", session.Read, "kaiju.vfx.profile{time=2} replays the seeded CPU simulation and reports timings and per-layer live, peak and dropped counts. Optional path, id, variation, layer, parameters={charge=0.5}, moving=true for circular motion or trigger='release' at tick zero. Omitted parameters use authored defaults.", effectCall),
-	table("vfx.preview", session.Command, "kaiju.vfx.preview{time=1.2,playing=false} publishes this draft after success. Optional solo layer, variation, moving=true for circular motion or trigger='release' at tick zero (empty string clears). Pass parameters={charge=0.5,tint={1,0,0,1}} to replace preview overrides, {} to clear. The live editor accepts resolution='full'|'half'|'quarter'|'adaptive' and overdraw=true|false. Use kaiju.render.capture{target='vfx',times={0.5,1,2},columns=3} for a PNG contact sheet.", effectCall),
+	table("vfx.preview", session.Command, "kaiju.vfx.preview{time=1.2,playing=false} publishes this draft after success. Optional solo layer, variation, moving=true for circular motion or trigger='release' at tick zero (empty string clears). Pass parameters={charge=0.5,tint={1,0,0,1}} to replace preview overrides, {} to clear. The live editor accepts resolution='full'|'half'|'quarter'|'adaptive', qualityPercent=25|50|75|100 and overdraw=true|false. Use kaiju.render.capture{target='vfx',times={0.5,1,2},columns=3} for a PNG contact sheet.", effectCall),
 	table("vfx.variation", session.Command, "kaiju.vfx.variation{name='Windy'} keeps this draft private in the session. Use vfx.open{variation='Windy'} to edit it or vfx.preview{variation='Windy'} to apply.", effectCall),
 	table("vfx.variations", session.Read, "kaiju.vfx.variations() lists private VFX drafts, paths and revisions.", effectCall),
 	table("vfx.discard", session.Command, "kaiju.vfx.discard{name='Windy'} drops one private draft. Optional revision.", effectCall),
@@ -281,7 +281,7 @@ func (b *batch) previewEffect(name string, a Args) (any, error) {
 		switch key {
 		case "time", "playing", "solo", "moving", "trigger", "parameters":
 			opts[key] = value
-		case "resolution", "overdraw":
+		case "resolution", "overdraw", "qualityPercent":
 			if !b.fx.live {
 				return nil, fmt.Errorf("VFX %s requires a live editor preview", key)
 			}

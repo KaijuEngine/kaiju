@@ -117,7 +117,7 @@ func TestVFXFlockReadback(t *testing.T) {
 		v.words = packVFX(v.words, s, nil)
 		v.flock.capture(s)
 		batch := SpriteBatch{GPU: s, MaxDraw: limit}
-		n := batch.gpuDrawCount(v.words)
+		n := batch.gpuDrawCount(v.words, nil)
 		v.groups = vfxDispatchGroups(n)
 		out := make([]uint32, vfxSpriteOffset/4+n*16)
 		out[0] = 6

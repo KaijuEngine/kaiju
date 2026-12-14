@@ -491,7 +491,7 @@ without emitter transform inheritance, emitter velocity mix or `ratePerUnit`.
 
 ### Keep bursts within budget
 
-The pool reserves a queue per receiving layer. All rules on the layer share
+CPU playback reserves a queue per receiving layer. All rules on the layer share
 `eventBudget`, measured in **particles per tick**. Omit it or set it to
 zero to reserve the smaller of the layer capacity and 4,096. To override it,
 choose a value from 1 through the layer's capacity. For example, six hits
@@ -888,15 +888,18 @@ or set an opaque `RenderViewOptions.WorldBackground` when creating it.
 Stage viewports use a neutral background when the scene has no sky.
 
 `effects.New` and `effects.Reserve` select GPU execution for eligible layers
-with capacity at least 16,384. This threshold avoids a dispatch for every
-small effect. Each GPU layer uses a fixed lifetime, such as `[2, 2]`.
+with at least 16,384 drawable slots. For ribbons this includes the
+segments per head. For compatible pooled layers, the threshold applies to
+the entire pool when each lease has at least 32 slots and at least one
+slot per retained history tick. This keeps sparse, long-lived layers from
+spending more on history uploads than on CPU sprite uploads.
 
 World-space translation from an attachment uses the existing GPU tick
 history. Local simulation, inherited rotation, scale or velocity, distance
 emission, path, box and surface shapes and the single head read by a
-`particle:` attachment use CPU simulation. Collision, event source and
-event receiver layers and non-default size or opacity ranges also use
-CPU simulation. All eleven motion operations, timed curves and gradients
+`particle:` attachment use CPU simulation. Collision, complex event graphs
+and non-default size or opacity ranges also use CPU simulation. All
+eleven motion operations, timed curves and gradients
 preserve GPU eligibility. Other eligible layers can still run on the GPU. A local layer
 reserves an extra world-space sprite per slot at pool creation so the renderer
 can read the transformed result without allocating or changing simulation state.
@@ -905,43 +908,68 @@ can read the transformed result without allocating or changing simulation state.
 |---|---|---|
 | Analytical | No motion operations, zero wind response, constant acceleration, lifetime up to 4,096 ticks | Recreate each birth from its serial and evaluate position and velocity at the current age. |
 | Compute | Wind response, bound acceleration or motion operations, lifetime up to 240 ticks | Keep position and velocity on the device. Apply the motion stack in authored order, then wind and acceleration. |
-| CPU | Other layers, including variable lifetimes, beams, ribbons, meshes, shards, lights, distortion and decals | Run the existing fixed-step simulation and capture visible instances. |
+| CPU | Other layers, including beams, non-ballistic ribbons, lights, distortion and decals | Run the fixed-step simulation and capture visible instances. |
+
+Meshes and shards use the same 64-byte GPU instance format as sprites.
+For fixed-lifetime ballistic ribbons with no bindings, each GPU invocation
+reconstructs one segment from the recorded emitter origins. The newest
+endpoint follows the source and older points stay behind. Density controls
+sample whole trails. A hard cap below one trail keeps its newest segments.
 
 Rate, offset and appearance bindings preserve GPU eligibility. A binding
 to speed, velocity or a motion strength selects CPU simulation for that layer.
 
 For manual control, use `effects.ReserveCPU(host, plan, count)` or
 `effects.ReserveGPU(host, plan, count)` and acquire a playback from the pool.
-The latter also considers small layers. A pool can reserve up to 64 GPU
-streams across all leases, selected in layer order. The remaining layers
+The latter also considers small layers. A pool of up to 4,096 leases can
+reserve up to 64 GPU groups and 262,144 total history ticks (8 MiB),
+selected in layer order. The remaining layers
 run on the CPU. A missing compute shader or unsupported device also selects
 CPU playback. Check `playback.LayerExecution(i)` for the actual path.
 The same information is available in the live editor via
 `kaiju.vfx.current().execution`, keyed by layer name.
 
-Layers with attraction, repulsion, oscillation, curl, splines, morphing,
-vector fields or flocking use `vfx_advanced.comp.spv`. Include this module
-alongside `vfx.comp.spv` when updating an older project. Selection is
-automatic. A mixed stack runs entirely in one pipeline.
+When upgrading a project, refresh the stock compute modules together.
+The engine selects `vfx.comp.spv`, `vfx_advanced.comp.spv` (procedural
+motion and flocking), `vfx_variable.comp.spv`, `vfx_event.comp.spv`,
+`vfx_ribbon.comp.spv`, `vfx_pool.comp.spv` or `vfx_pool_variable.comp.spv`
+for each group.
+
+For many copies of an effect, reserve one pool and call `AcquireInstance`
+for each independent seed. Fixed or variable lifetimes with shared style curves,
+no strips or event rules, at most 1,048,576 combined slots and only
+ballistic motion, wind, drag, turbulence or vortex use one group across
+leases. The renderer packs a 48-byte directory entry per active lease and
+draws all of them in one indirect draw per pass. Muting or recycling a lease
+leaves every other lease's simulation slots in place. Other layers use
+one group per lease.
+
+Different effects share a device-wide allocator. State and indirect
+output buffers up to 1 MiB occupy aligned ranges in 2 MiB blocks.
+Ranges are reusable after the in-flight frame fences complete. The
+allocator keeps one spare block. Larger buffers retire independently.
 
 The CPU retains the 60 Hz birth schedule and exact live and dropped counts.
 It copies the baked layer parameters and a ring of birth ticks into a
 snapshot for each view. A one-second layer uploads 11,072 bytes per full
 snapshot at any population. The GPU writes the visible prefix and indexed
-indirect command together. Playback needs no readback. Each active view
-uses one device-local output per GPU stream, shared across frame slots.
+indirect command together. Playback needs no readback. Each group uses one
+device-local output shared across frame slots and cameras.
 The graphics queue orders indirect and vertex reads before the next write.
 The output uses 32 bytes for the command header plus 64 bytes per drawable
 sprite. Each frame slot still has its own small mapped input buffer.
 Stateful layers also reserve 48 bytes per logical slot for simulation.
-Analytical layers use a single 48-byte placeholder. Each additional camera
-needs independent storage. Buffers are allocated on first use and retired
+Analytical layers use a single 48-byte placeholder. Consecutive cameras
+with identical snapshots reuse the draw. Different frusta repeat visibility
+compaction while reusing state advanced to the same tick.
+Buffers are allocated on first use and retired
 through the renderer's fence queue.
 
 Spline controls, morph targets and field vectors use a table at the end
-of each input buffer. The renderer uploads it once per frame slot. Each
+of a device-local input buffer shared across frame slots and cameras.
+The renderer uploads the table once and updates the tick prefix. Each
 point costs 16 bytes, with the table rounded up to a multiple of 32 bytes.
-Flocking adds 1,536 bytes of device storage per view for up to 32 sampled
+Flocking adds 1,536 bytes of device storage per group for up to 32 sampled
 neighbors. One workgroup snapshots the sample before the update so every
 workgroup reads the same positions and velocities. Sample indices rotate
 in birth order on the GPU. CPU compaction can give a different ordering.
@@ -953,13 +981,16 @@ a single output for 2,097,152 sprites exceeds the limit by the 32-byte
 header. Split the layer or set a smaller draw limit. A full 4,194,304-slot
 stateful layer needs 192 MiB of simulation storage even with a draw limit.
 
-Hiding a layer or skipping a view stops dispatches. On return the stateful
+Hiding a layer or skipping a view stops dispatches. Analytical layers
+also skip whole leases when every live tick's spawn and motion bounds
+fall outside the camera. Event receivers and ribbons retain per-instance
+culling. The birth clock keeps running while offscreen. On return the stateful
 path replays missing ticks for survivors using recorded emitter positions
 and wind. A long gap can make the first visible frame more expensive.
 Restart invalidates prior state even when the new serials match.
 
 Flocking replays a whole population one tick at a time. Gaps within the
-retained lifetime include neighbors that died during the gap. A new view
+retained lifetime include neighbors that died during the gap. A new group
 or longer gap starts from the oldest retained births. Earlier neighbors
 are unavailable, so a long-hidden flock can diverge from continuous playback.
 
@@ -971,15 +1002,62 @@ paths. Use `plan.NewPool` for CPU-readable sprite data. At the lower level,
 `player.GPUStream(i)`. Those layers return nil from `Sprites` and
 `RenderSprites`. Use `player.Live(i)` to count either kind.
 
+### Variable lifetimes and secondary emitters
+
+Use a range such as `"lifetime": [0.5, 1.5]` to stagger the end of a
+burst. The GPU path divides that range into equal intervals, one for each
+accepted birth on the tick. A seeded offset picks a duration inside each
+interval. Even a single burst covers the range evenly. The CPU path samples
+lifetimes independently, so the two paths can give different live counts
+and capacity drops for the same seed.
+
+The scheduler orders each tick's births from longest to shortest life.
+It can find the survivors with a binary search per tick, keeping one
+32-byte record per tick up to the maximum lifetime. The GPU maps those
+survivor counts back to the original birth serials. Under heavy turnover,
+an older particle may outlive its state slot. The GPU then reconstructs
+its motion from birth. Leave capacity for your longest-lived particles
+to reduce this extra work. Analytical and stateful layers can both use
+ranges. Flocking, ribbons and GPU event pairs need a fixed lifetime.
+
+For example, add this layer to scatter two sparks when each particle
+in a fixed-lifetime layer named `Comets` expires. Set `on` to `birth` to
+scatter them at launch instead.
+
+```json
+{
+  "name": "Sparks", "capacity": 32768, "lifetime": [0.6, 0.6],
+  "eventBudget": 8192,
+  "events": [{"on": "death", "source": "Comets", "count": 2, "inheritVelocity": 0.4}],
+  "spread": [2, 2, 2], "acceleration": [0, -4, 0],
+  "appearance": {"shape": "glow", "color": ["#fff8ce", "#ff6820"], "size": [0.1, 0]}
+}
+```
+
+Both layers must qualify individually for analytical GPU playback and
+have fixed lifetimes, no bindings and no strips. Use one source and one
+receiver connected by a single `birth` or `death` rule. The source can
+have a rate and bursts. Leave both off the receiver. Adding a collision,
+trigger, second rule or another link in the chain keeps the connected
+layers on the CPU.
+
+Each tick the scheduler applies the receiving layer's event budget and
+remaining capacity. The receiver records the source origin and birth
+serials. The GPU reconstructs the parent's position and velocity at birth
+or on its last live tick, then applies the child's offset, spread and
+velocity inheritance. This works even when the source is hidden or has
+already drained. No parent readback or per-child CPU queue is needed.
+
 ### Limit GPU work and adapt to load
 
-Keep critical effects at full density with `effects.Reserve`. For dense
-background particles, use a separate pool and give it a budget.
+Use `effects.Reserve` for full density. To adjust dense GPU layers as
+frame times change, give their pool a budget.
 
 ```go
 pool, err := effects.ReserveBudgeted(host, plan, 1, effects.Budget{
     MaxDrawPerLayer: 1 << 20,
     TargetGPUFrame:  14 * time.Millisecond,
+    TargetCoverage:  2,
     MinPercent:      35,
 })
 if err != nil { return err }
@@ -998,9 +1076,19 @@ host.OnClose.Add(pool.Close)
   samples after a change and restores density in five-point steps after
   24 samples with at least 20% headroom. Missing or incomplete timestamps
   leave quality unchanged. Other GPU work can keep the frame over budget.
-* `pool.QualityPercent()` reports the requested share of the capped live
-  population. `MinPercent` sets the lower bound on this request and defaults
-  to 25. Sampling rounds down in blocks before frustum and opacity culling.
+* `TargetCoverage` gives each GPU layer in each lease a projected area
+  target per camera. A value of 2 allows about two screens of overlapping
+  particles. A close camera seeing four screens requests 50% density. A
+  distant camera seeing one screen can keep 100%. Zero disables this work.
+  The estimate uses up to 64 samples of birth positions and baked sprite
+  sizes. Motion away from the emitter, transparent edges and occlusion
+  can make the actual shaded area different.
+* The tighter of the pool and coverage requests wins before layer priority
+  and the `MinPercent` floor (default 25) apply. Both can raise the result
+  above the coverage target. The hard draw cap always applies.
+  `pool.QualityPercent()` reports the pool request.
+  `playback.LayerQualityPercent(i)` includes priority and excludes per-camera
+  adjustments. Sampling rounds down in blocks before frustum and opacity culling.
   At fewer than 256 requested candidates, sampling takes evenly spaced
   positions in the live interval. Larger samples use stable birth serials.
 * Skipped particles still count in `LayerStats`. Restoring density can cost
@@ -1009,6 +1097,36 @@ host.OnClose.Add(pool.Close)
   The shader boosts additive energy or weighted opacity up to a factor of
   four to approximate the original brightness. Sparse effects can visibly
   change. CPU layers and CPU fallback keep full density and storage.
+
+In **Emission → GPU priority**, set decorative particles to **Background**
+to thin them first. **Normal** follows the pool by default. **High** begins
+thinning only after Background reaches the floor. **Critical** keeps its
+full capped count, which may prevent the pool from meeting its target.
+These are the requested percentages with the default floor.
+
+| Pool | Background | Normal | High | Critical |
+|---:|---:|---:|---:|---:|
+| 100 | 100 | 100 | 100 | 100 |
+| 75 | 50 | 75 | 100 | 100 |
+| 50 | 25 | 50 | 75 | 100 |
+| 25 | 25 | 25 | 25 | 100 |
+
+Open **Solar Wind**, pause at 3 s and choose **GPU quality** of **50%**.
+Compare **Outer dust** (25%) with **Polar jets** (75%). This preview setting
+also applies to captures and private variations. Only the layer priority
+is saved in the effect. In the live editor, try this Lua edit.
+
+```lua
+local f = kaiju.vfx
+f.current()
+f.patch{layer="Outer dust", set={qualityPriority="critical"}}
+f.preview{time=3, playing=false, qualityPercent=50}
+```
+
+On the next call, inspect `kaiju.vfx.current().layerQualityPercent` by
+layer name. Restore full quality with `kaiju.vfx.seek{time=3, qualityPercent=100}`
+in its own script. In game code, set `effects.Budget.FixedPercent` between
+the floor and 100 with `TargetGPUFrame` left at zero to hold a specific request.
 
 ### Light smoke and preview at game resolution
 
@@ -1076,6 +1194,8 @@ Set-Location ..
 .\kaijuengine.com.exe -integrationtest=vfx-distortion
 .\kaijuengine.com.exe -integrationtest=helix-conduit
 .\kaijuengine.com.exe -integrationtest=vfx-gpu
+.\kaijuengine.com.exe -integrationtest=vfx-gpu-layers
+.\kaijuengine.com.exe -integrationtest=vfx-views
 .\kaijuengine.com.exe -integrationtest=solar-wind
 $env:KAIJU_VULKAN_VALIDATION = '0'
 .\kaijuengine.com.exe -integrationtest=campfire-alloc
@@ -1083,6 +1203,7 @@ $env:KAIJU_VULKAN_VALIDATION = '0'
 .\kaijuengine.com.exe -integrationtest=helix-alloc
 .\kaijuengine.com.exe -integrationtest=vfx-pool-alloc
 .\kaijuengine.com.exe -integrationtest=vfx-spatial-alloc
+.\kaijuengine.com.exe -integrationtest=vfx-pool
 .\kaijuengine.com.exe -integrationtest=vfx-million
 ```
 
@@ -1094,16 +1215,22 @@ next five seconds after measurement. `vfx-reduced` checks foreground silhouettes
 
 `vfx-gpu` and `vfx-gpu-cinematic` require GPU support and compare analytical and stateful layers
 against CPU reference images, including a restart and a gap in rendering.
+`vfx-gpu-layers` checks ribbons, variable-lifetime mesh particles and
+death-triggered particles, including independent visibility. `vfx-views`
+checks compute counts for matching and distinct frusta and removes the
+first camera while a second camera is still drawing.
 `solar-wind` writes `solar-wind.png`. Set `KAIJU_SOLAR_IMAGE` to choose a
 path and `KAIJU_SOLAR_VIDEO` to save a six-second camera move at 60 FPS.
 After editing the compute shader, rebuild it from the repository root with
 
 ```powershell
 $renderer = 'src/editor/editor_embedded_content/editor_content/renderer'
-glslc -O "$renderer/src/vfx.comp" -o "$renderer/spv/vfx.comp.spv"
-spirv-val --target-env vulkan1.0 "$renderer/spv/vfx.comp.spv"
-glslc -O "$renderer/src/vfx_advanced.comp" -o "$renderer/spv/vfx_advanced.comp.spv"
-spirv-val --target-env vulkan1.0 "$renderer/spv/vfx_advanced.comp.spv"
+foreach ($kernel in 'vfx','vfx_advanced','vfx_variable','vfx_event','vfx_ribbon','vfx_pool','vfx_pool_variable') {
+    glslc -O "$renderer/src/$kernel.comp" -o "$renderer/spv/$kernel.comp.spv"
+    if ($LASTEXITCODE) { throw "Compilation failed for $kernel" }
+    spirv-val --target-env vulkan1.0 "$renderer/spv/$kernel.comp.spv"
+    if ($LASTEXITCODE) { throw "Invalid SPIR-V for $kernel" }
+}
 ```
 
 The campfire test writes `campfire.png`. Set `KAIJU_CAMPFIRE_VIDEO` to a
@@ -1472,3 +1599,55 @@ and checked the image afterward. Median GPU compute time ranged from
 and mean wall time from 1.295 to 1.314 ms per frame. Each measured
 interval recorded zero Go heap allocations and zero collections. These
 figures describe this workload and exclude setup and image readback.
+
+### Phase 16 GPU scaling checks
+
+`vfx-pool` draws a 40 × 25 grid of independently seeded emitters with
+256 slots each. `vfx-million` draws a single field. Both run one fixed
+tick per frame with continuous turnover, warm up for 120 frames, measure
+240 frames and verify the rendered image. `KAIJU_VFX_COUNT` sets slots
+**per emitter**. Leave it unset for the grid. In a fresh PowerShell session
+from the repository root, run the following after building the editor.
+
+```powershell
+$env:KAIJU_VULKAN_VALIDATION = '0'
+foreach ($motion in '0','1') {
+    $env:KAIJU_VFX_MOTION = $motion
+    foreach ($cpu in '0','1','0','1','0','1') {
+        $env:KAIJU_VFX_CPU = $cpu
+        .\kaijuengine.com.exe -integrationtest=vfx-pool
+    }
+}
+$env:KAIJU_VFX_CPU = '0'
+$env:KAIJU_VFX_VARIABLE = '1'
+.\kaijuengine.com.exe -integrationtest=vfx-pool
+.\kaijuengine.com.exe -integrationtest=vfx-million
+```
+
+Windows amd64 debug editor, RTX 4080 SUPER, 1280 × 720, full density,
+no frame limit. Each fixed-lifetime entry is the median of three launch
+means. Both paths include rendering. The CPU path forces `ReserveCPU`
+and uses the same authored rates, motion, particle count and camera.
+
+| 1,000 emitters, 256,000 live | CPU frame | GPU frame | Wall speedup |
+|---|---:|---:|---:|
+| Ballistic | 3.459 ms | 0.611 ms | 5.7× |
+| Drag and turbulence | 9.145 ms | 0.500 ms | 18.3× |
+
+All 12 measured intervals recorded zero Go allocations and collections.
+These ratios compare Kaiju backends on this workload. Individual random
+positions differ between the two paths.
+
+With `KAIJU_VFX_VARIABLE=1`, lifetimes span 0.5–1 second. A single run
+with drag and turbulence measured 0.566 ms per frame for 194,530 live
+particles after warmup in the grid, and 1.033 ms for 758,331 live after
+warmup in the million-slot field. Both recorded zero Go heap allocations
+and collections. Variable lifetimes reduce the steady population at the
+same birth rate, so compare live counts alongside frame times.
+
+The fixed-lifetime million-spark field also ran with `KAIJU_GPU_STATS=1`.
+It recorded 4,000,000 vertex invocations per frame, 0.104 ms median
+compute time and 0.851 ms median additive time. The analytical path
+keeps the compact indirect output. A vertex-only implementation would
+repeat the birth lookup and motion evaluation for each vertex and would
+need another strategy for culling. No vertex-only timing was measured.

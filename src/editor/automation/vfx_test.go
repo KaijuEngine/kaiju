@@ -59,9 +59,11 @@ func TestVFXCinematic(t *testing.T) {
 			run(t, h, `
  local f=kaiju.vfx
  f.create{recipe="builtin/campfire"}
- f.patch{layer="Smoke",set={appearance={cinematic={lighting="lit",volume=true,density=2}}}}
+ f.patch{layer="Smoke",set={qualityPriority="background",appearance={cinematic={lighting="lit",volume=true,density=2}}}}
  f.patch{layer="Smoke",set={appearance={cinematic={flow={0,-1},shadow=0.5}}}}
- local c=f.inspect{layer="Smoke"}.layer.appearance.cinematic
+ local smoke=f.inspect{layer="Smoke"}.layer
+ assert(smoke.qualityPriority=="background")
+ local c=smoke.appearance.cinematic
  assert(c.lighting=="lit" and c.volume and c.density==2 and c.flow[2]==-1 and c.shadow==0.5)`)
 		})
 	}
@@ -82,12 +84,16 @@ func TestVFXLiveRenderSettings(t *testing.T) {
 	_, project := contentProject(t)
 	p := &liveEffectPreview{Adapter: project}
 	h := Session("editor", p, Permissions{}).Handler()
-	run(t, h, `local f=kaiju.vfx; f.create{recipe="builtin/campfire"}; f.preview{resolution="adaptive",overdraw=true}`)
-	if p.name != "vfx.preview" || p.opts["resolution"] != "adaptive" || p.opts["overdraw"] != true || p.opts["data"] == nil {
+	run(t, h, `local f=kaiju.vfx
+ f.create{preset="solar-wind"}
+ f.patch{layer="Polar jets",set={qualityPriority="critical"}}
+ assert(f.inspect{layer="Polar jets"}.layer.qualityPriority=="critical")
+ f.preview{resolution="adaptive",overdraw=true,qualityPercent=50}`)
+	if p.name != "vfx.preview" || p.opts["resolution"] != "adaptive" || p.opts["overdraw"] != true || p.opts["data"] == nil || p.opts["qualityPercent"] != int64(50) {
 		t.Fatal("missing live preview settings")
 	}
 	run(t, h, `kaiju.vfx.seek{time=1,overdraw=false}`)
-	if p.name != "vfx.preview" || p.opts["resolution"] != nil || p.opts["overdraw"] != false || p.opts["data"] != nil {
+	if p.name != "vfx.preview" || p.opts["resolution"] != nil || p.opts["overdraw"] != false || p.opts["data"] != nil || p.opts["qualityPercent"] != nil {
 		t.Fatal("seek must forward false and preserve omitted settings")
 	}
 }
@@ -385,6 +391,7 @@ func TestVFXIsolation(t *testing.T) {
 		{h, "f.preview{trigger='missing'}", "unknown"},
 		{h, "f.preview{resolution='quarter'}", "live editor"},
 		{h, "f.preview{overdraw=true}", "live editor"},
+		{h, "f.preview{qualityPercent=25}", "live editor"},
 		{h, "f.profile{trigger='missing'}", "unknown"},
 		{h, "f.patch{layer='Smoke',set={rate=-2}}", "rate"},
 		{h, "f.patch{revision='old',set={seed=123}}", "revision"},

@@ -66,6 +66,13 @@ func (l *liveAdapter) invokeVFX(name string, a session.Args) (any, error) {
 		}
 		opts.Overdraw = &overdraw
 	}
+	if v, present := a["qualityPercent"]; present {
+		n, ok := v.(int64)
+		if !ok || n < 25 || n > 100 {
+			return nil, errors.New("qualityPercent must be 25, 50, 75 or 100")
+		}
+		opts.QualityPercent = new(int(n))
+	}
 	if a["time"] != nil {
 		opts.Time = &sample.Times[0]
 	}

@@ -21,6 +21,7 @@ type previewPlayback interface {
 	SetLayerVisible(int, bool)
 	LayerStats(int) (int, uint64)
 	LayerExecution(int) string
+	LayerQualityPercent(int) int
 	Close()
 }
 
@@ -42,6 +43,13 @@ type transport struct {
 	// Keep the desired frame separate so a drag can supersede a long seek.
 	frame, target int
 	fraction      float64
+}
+
+func (t *transport) qualityPercent() int {
+	if t.budget.FixedPercent == 0 {
+		return 100
+	}
+	return t.budget.FixedPercent
 }
 
 func (t *transport) replace(host *engine.Host, plan *vfx.Plan, reset bool) error {

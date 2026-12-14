@@ -309,6 +309,7 @@ var studios = [...]rendering.SkyEnvironment{
 
 type playbackReadout struct {
 	execution                               string
+	quality                                 int
 	target, live, capacity                  int
 	dropped                                 uint64
 	duration, speed                         float64
@@ -322,7 +323,9 @@ func (w *Workspace) refreshPlayback() {
 	}
 	live, dropped := p.stats(-1)
 	var execution string
+	quality := 100
 	if w.selected >= 0 && w.selected < p.plan.Layers() && p == &w.player {
+		quality = p.preview.LayerQualityPercent(w.selected)
 		switch p.preview.LayerExecution(w.selected) {
 		case "analytical":
 			execution = "GPU analytical    "
@@ -332,7 +335,7 @@ func (w *Workspace) refreshPlayback() {
 			execution = "CPU    "
 		}
 	}
-	next := playbackReadout{execution, p.target, live, p.plan.Capacity(), dropped, p.duration, w.player.speed, p.paused, w.player.loop, w.player.reversed, p.moving, p.seeking()}
+	next := playbackReadout{execution, quality, p.target, live, p.plan.Capacity(), dropped, p.duration, w.player.speed, p.paused, w.player.loop, w.player.reversed, p.moving, p.seeking()}
 	if w.lastReadout == next {
 		return
 	}
@@ -363,6 +366,9 @@ func (w *Workspace) refreshPlayback() {
 		state = "  Seeking"
 	}
 	w.element("vfxTime").InnerLabel().SetText(fmt.Sprintf("%.2f / %.2f s%s", p.seconds(), p.duration, state))
+	if quality < 100 {
+		execution += fmt.Sprintf("%d%%    ", quality)
+	}
 	w.element("vfxStats").InnerLabel().SetText(fmt.Sprintf("%s%d / %d live    %d dropped", execution, live, next.capacity, dropped))
 }
 

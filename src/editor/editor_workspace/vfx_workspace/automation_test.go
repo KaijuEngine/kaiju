@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"slices"
+	"strconv"
 	"testing"
 
 	"kaijuengine.com/editor/authoring"
@@ -147,8 +148,9 @@ func TestLiveDraftSafetyAndControls(t *testing.T) {
 func TestLivePreviewRendering(t *testing.T) {
 	w := headlessWorkspace(t)
 	rev := w.revision()
-	for _, name := range []string{"full", "half", "quarter", "adaptive"} {
-		opts := PreviewOptions{Resolution: &name, Overdraw: new(true)}
+	for i, name := range []string{"full", "half", "quarter", "adaptive"} {
+		percent := (i + 1) * 25
+		opts := PreviewOptions{Resolution: &name, Overdraw: new(true), QualityPercent: &percent}
 		budget, err := opts.renderBudget(effects.Budget{})
 		if err != nil {
 			t.Fatal(err)
@@ -161,6 +163,8 @@ func TestLivePreviewRendering(t *testing.T) {
 		}
 		state, err := w.AutomationState(false)
 		if err != nil || state["resolution"] != name || state["overdraw"] != true ||
+			state["qualityPercent"] != percent || state["layerQualityPercent"].(map[string]any)["Smoke"] != 100 ||
+			w.element("previewQuality").UI.ToSelect().Value() != strconv.Itoa(percent) ||
 			w.element("previewResolution").UI.ToSelect().Value() != name ||
 			!w.element("previewOverdraw").UI.ToCheckbox().IsChecked() || w.revision() != rev {
 			t.Fatalf("settings lost after resetting preview: %+v %v", state, err)
@@ -168,6 +172,9 @@ func TestLivePreviewRendering(t *testing.T) {
 	}
 	if err := w.Publish(&authoring.VFXDraft{}, PreviewOptions{Resolution: new("invalid")}, nil); err == nil {
 		t.Fatal("accepted invalid resolution")
+	}
+	if err := w.Publish(&authoring.VFXDraft{}, PreviewOptions{QualityPercent: new(52)}, nil); err == nil {
+		t.Fatal("accepted invalid quality")
 	}
 	b, err := (PreviewOptions{Overdraw: new(false)}).renderBudget(w.player.budget)
 	if err != nil || b.Overdraw || b.Resolution != effects.VFXAdaptive {
@@ -177,7 +184,7 @@ func TestLivePreviewRendering(t *testing.T) {
 
 func TestCapturePreservesLivePreview(t *testing.T) {
 	w := headlessWorkspace(t)
-	budget := effects.Budget{Resolution: effects.VFXHalf, Overdraw: true}
+	budget := effects.Budget{Resolution: effects.VFXHalf, Overdraw: true, FixedPercent: 50}
 	w.player.budget = budget
 	p := bindPreview(t, &w.player, *w.model.Effect(), true)
 	w.player.seek(2.2)
@@ -209,7 +216,7 @@ func TestCapturePreservesLivePreview(t *testing.T) {
 	}
 	settle(t, &c.player)
 	if sample, err := c.Sample(nil); err != nil || sample["tick"] != 60 || sample["name"] != "Private" || sample["moving"] != true ||
-		sample["resolution"] != "half" || sample["overdraw"] != true {
+		sample["resolution"] != "half" || sample["overdraw"] != true || sample["qualityPercent"] != 50 {
 		t.Fatal(sample, err)
 	}
 	c.SetMoving(false)

@@ -10,8 +10,9 @@ import (
 
 const vfxFlockSamples = 32
 
-// Flocks advance together. Each view tracks only the ticks it actually
-// submitted, since a hidden or skipped view can lag behind the simulation.
+// Flocks advance together. Each view snapshots the survivor counts since
+// the group's last dispatch. Recording refreshes the submitted tick so a
+// second camera never repeats work already performed by the first one.
 type vfxFlock struct {
 	tick, generation         uint64
 	lastTick, lastGeneration uint64

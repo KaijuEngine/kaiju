@@ -117,6 +117,12 @@
    </select>
    <span class="faint" id="previewOverdrawLabel">Overdraw</span><input type="checkbox" id="previewOverdraw" onchange="previewRender" title="Visualize particle overlap in the preview and captures" />
   </div>
+  <div class="toolRow">
+   <span class="faint">GPU quality</span>
+   <select class="grow" id="previewQuality" onchange="previewRender" title="Preview GPU density at a fixed budget. Layer priorities can change each layer's share.">
+    <option value="100" selected>100%</option><option value="75">75%</option><option value="50">50%</option><option value="25">25%</option>
+   </select>
+  </div>
   <div class="section">Effect</div>
   <input type="text" id="effectName" onsubmit="effectField" />
   <div id="sourceState">Built-in</div>
@@ -242,6 +248,9 @@
 			<div class="fxRow"><span class="fxLabel">Rate / s</span><input id="fxRate" type="text" onsubmit="fxSubmit" /></div>
 			<div class="fxRow"><span class="fxLabel">Rate / unit</span><input id="fxRatePerUnit" type="text" title="Extra births per world unit traveled. Move the emitter to see them." onsubmit="fxSubmit" /></div>
 			<div class="fxRow"><span class="fxLabel">Capacity</span><input id="fxCapacity" type="text" onsubmit="fxSubmit" /></div>
+			<div class="fxRow"><span class="fxLabel">GPU priority</span><select id="fxQualityPriority" onchange="fxSubmit" title="Under load, background layers thin first. Critical layers keep their full capped count. CPU layers always keep full density.">
+				<option value="background">Background</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="critical">Critical</option>
+			</select></div>
 			<div class="fxRow"><span class="fxLabel">Lifetime (s)</span><input id="fxMin" type="text" title="Minimum" onsubmit="fxSubmit" /><input id="fxMax" type="text" title="Maximum" onsubmit="fxSubmit" /></div>
 			<div class="fxRow"><span class="fxLabel">Spawn</span><select id="fxSpawn" onchange="fxSubmit">
 				<option value="disk">Disk</option><option value="ring">Ring</option><option value="sphere">Sphere</option><option value="ball">Ball</option><option value="path">Path</option>

@@ -52,7 +52,7 @@ func packVFXPoints(dst []uint32, points []matrix.Vec4) {
 
 // Snapshot only the layer constants and chronological tick directory. No
 // references into simulation memory survive capture. The directory uses low
-// 32-bit serials (at most MaxParticles consecutive births), but the slot
+// 32-bit serials (at most MaxParticles births per tick), but the slot
 // modulo and persistent tags must use the full serial to survive rollover.
 func packVFX(dst []uint32, s *vfx.GPUStream, planes []geometry.Plane) []uint32 {
 	p := s.Plan
@@ -60,7 +60,7 @@ func packVFX(dst []uint32, s *vfx.GPUStream, planes []geometry.Plane) []uint32 {
 	n := len(older) + len(newer)
 	dst = dst[:vfxLayerWords+n*vfxTickWords]
 	h := (*vfxLayerHeader)(unsafe.Pointer(unsafe.SliceData(dst)))
-	first := s.NextSerial - uint64(s.Live)
+	first := vfxSerialAnchor(s)
 	h.candidates, h.capacity = uint32(s.Live), uint32(p.Capacity)
 	h.historyLength, h.motionCount = uint32(n), uint32(len(p.Motion))
 	h.firstSerial = [2]uint32{uint32(first), uint32(first >> 32)}
@@ -79,10 +79,41 @@ func packVFX(dst []uint32, s *vfx.GPUStream, planes []geometry.Plane) []uint32 {
 	}
 	h.curve = p.Curve
 	copy(h.motion[:], p.Motion)
+	if e := s.Parent; e != nil {
+		// Analytical event receivers have no motion operators. Reuse
+		// their fixed lanes for the source constants in vfx_event.glsl.
+		h.motion[0] = vfx.GPUMotion{Kind: e.Spawn, Gain: e.Radius, Frequency: e.Inherit,
+			Speed: e.Age, Axis: e.Velocity, Seed: e.Seed, PointOffset: e.Count}
+		h.motion[1].Axis = e.Spread
+		h.motion[2].Axis = e.Acceleration
+		h.motion[3].Axis = e.ChildAcceleration
+	}
 	if n != 0 {
 		ticks := unsafe.Slice((*vfx.GPUTick)(unsafe.Pointer(&dst[vfxLayerWords])), n)
-		copy(ticks, older)
-		copy(ticks[len(older):], newer)
+		packVFXTicks(ticks, older, newer, p.Variable)
+		if p.Variable {
+			h.curve[0].Reserved[0] = p.MinLifetime
+		}
 	}
 	return dst
+}
+
+func vfxSerialAnchor(s *vfx.GPUStream) uint64 {
+	if s.Plan.Variable {
+		// Sparse serials. Anchor tags and cache slots to the exclusive end.
+		return s.NextSerial
+	}
+	return s.NextSerial - uint64(s.Live)
+}
+
+func packVFXTicks(ticks, older, newer []vfx.GPUTick, variable bool) {
+	copy(ticks, older)
+	copy(ticks[len(older):], newer)
+	if variable {
+		// Map each compact invocation to a birth tick by upper bound.
+		// Keep the serials intact for resumed motion and random seeds.
+		for i := 1; i < len(ticks); i++ {
+			ticks[i].Count += ticks[i-1].Count
+		}
+	}
 }

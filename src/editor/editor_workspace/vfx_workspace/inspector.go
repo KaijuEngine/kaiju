@@ -87,7 +87,8 @@ func (s *inspectorState) fields(l *vfx.Layer) map[string]any {
 	a, e := &l.Appearance, &l.Emission
 	fields := map[string]any{
 		"Name": &l.Name, "Rate": &l.Rate, "Capacity": &l.Capacity,
-		"RatePerUnit": &l.RatePerUnit, "Space": &l.Space,
+		"QualityPriority": &l.QualityPriority,
+		"RatePerUnit":     &l.RatePerUnit, "Space": &l.Space,
 		"InheritTransform": &l.InheritTransform, "InheritVelocity": &l.InheritVelocity,
 		"Min": &l.Lifetime[0], "Max": &l.Lifetime[1], "Radius": &l.Radius,
 		"Wind": &l.WindResponse, "Spawn": &e.Shape, "At": &e.At,
@@ -166,6 +167,9 @@ func (s *inspectorState) fields(l *vfx.Layer) map[string]any {
 func inspectorText(id string, field any) string {
 	switch p := field.(type) {
 	case *string:
+		if id == "QualityPriority" {
+			return cmp.Or(*p, "normal")
+		}
 		if id == "Response" {
 			return cmp.Or(*p, "kill")
 		}

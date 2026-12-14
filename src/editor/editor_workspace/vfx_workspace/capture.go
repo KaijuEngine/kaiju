@@ -124,6 +124,7 @@ func (c *PreviewCapture) Sample(at *float64) (map[string]any, error) {
 		"name": p.plan.Name(), "time": p.seconds(), "tick": p.frame, "visible": visible,
 		"moving": p.moving, "trigger": p.trigger, "overrides": p.parameters.Clone(),
 		"resolution": previewResolutions[p.budget.Resolution], "overdraw": p.budget.Overdraw,
+		"qualityPercent": p.qualityPercent(),
 	}, nil
 }
 

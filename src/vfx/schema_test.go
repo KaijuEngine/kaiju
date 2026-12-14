@@ -67,6 +67,28 @@ func TestSchema(t *testing.T) {
 		check(value, slices.Sorted(maps.Keys(doc.Defs[name].Properties)))
 	}
 	layer := doc.Defs["layer"].Properties
+	priorities := layer["qualityPriority"].Enum
+	if !slices.Equal(priorities, []string{"background", "normal", "high", "critical", ""}) {
+		t.Fatalf("unexpected quality priorities %q", priorities)
+	}
+	for _, priority := range priorities {
+		data := []byte(`{"version":1,"name":"Wind","layers":[{"name":"Dust","recipe":"builtin/smoke","qualityPriority":"` + priority + `"}]}`)
+		report, err := Validate(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if priority == "" {
+			priority = "normal"
+		}
+		if got := report.Layers[0].QualityPriority; got != priority {
+			t.Errorf("recipe priority %q, want %q", got, priority)
+		}
+	}
+	bad := fixture()
+	bad.Layers[0].QualityPriority = "unknown"
+	if _, err := Compile(bad); err == nil || !strings.Contains(err.Error(), "qualityPriority") {
+		t.Fatalf("unknown priority should yield a field error, got %v", err)
+	}
 	if doc.Properties["version"].Const != Version || doc.Properties["layers"].MaxItems != maxLayers ||
 		doc.Properties["parameters"].MaxItems != MaxParameters || layer["bindings"].MaxItems != MaxBindings ||
 		doc.Properties["recipes"].MaxProperties != maxLayers || doc.Properties["markers"].MaxProperties != maxMarkers ||

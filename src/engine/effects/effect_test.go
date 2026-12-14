@@ -5,6 +5,7 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
 	"kaijuengine.com/vfx"
 )
 
@@ -157,8 +158,41 @@ func TestPlaybackLayerControls(t *testing.T) {
 	}
 }
 
+func TestPooledGPUDrawings(t *testing.T) {
+	layer := vfx.Mesh("Pooled")
+	layer.Lifetime = matrix.Vec2{1, 1}
+	private := vfx.Sparks("Private")
+	private.Motion = []vfx.Motion{{Type: "curl", Strength: 1, Frequency: 1}}
+	p, err := vfx.Compile(vfx.NewEffect("Mixed", layer, vfx.Beam("CPU"), private))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const leases = 3
+	pool := reserveBindings(p, leases, 1)
+	defer pool.Close()
+	draws := make([]rendering.Drawing, leases*p.Layers())
+	for i := range pool.slots {
+		for j := range p.Layers() {
+			draws[i*p.Layers()+j] = rendering.Drawing{Mesh: &rendering.Mesh{}, ShaderData: &pool.slots[i].batches[j]}
+		}
+	}
+	got := pool.combineDrawings(draws, p.Layers())
+	first := &pool.slots[0].batches[0]
+	if len(got) != 1+2*leases || got[0].ShaderData != first || len(first.Pooled) != leases {
+		t.Fatal("expected one pooled group and two private drawings per lease")
+	}
+	for j := range pool.slots {
+		b := pool.slots[j].batches
+		if first.Pooled[j] != &b[0] || got[1+2*j].ShaderData != &b[1] || got[2+2*j].ShaderData != &b[2] {
+			t.Fatal("lost a private drawing or changed lease order")
+		}
+	}
+}
+
 func TestSeededBindingsZeroAllocs(t *testing.T) {
-	plan, err := vfx.Compile(vfx.NewEffect("Mixed", vfx.Sparks("CPU"), vfx.Shockwave("GPU")))
+	sparks := vfx.Sparks("CPU")
+	sparks.Appearance.SizeRange = matrix.Vec2{.8, 1}
+	plan, err := vfx.Compile(vfx.NewEffect("Mixed", sparks, vfx.Shockwave("GPU")))
 	if err != nil {
 		t.Fatal(err)
 	}

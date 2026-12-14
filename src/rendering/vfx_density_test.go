@@ -23,7 +23,7 @@ func TestVFXDensityBounds(t *testing.T) {
 			b.MaxDraw = limit
 			for percent := 1; percent <= 100; percent++ {
 				b.DrawPercent = percent
-				n := b.gpuDrawCount(words[:])
+				n := b.gpuDrawCount(words[:], nil)
 				target := (min(live, limit)*percent + 99) / 100
 				if n < 1 || n > target || (target == live && n != live) {
 					t.Fatalf("live %d cap %d percentage %d candidates %d target %d", live, limit, percent, n, target)
@@ -57,7 +57,7 @@ func TestVFXDensityReadback(t *testing.T) {
 		t.Helper()
 		input := packVFX(words, g, nil)
 		b := SpriteBatch{GPU: g, MaxDraw: limit, Additive: additive}
-		n := b.gpuDrawCount(input)
+		n := b.gpuDrawCount(input, nil)
 		end := vfxSpriteOffset/4 + n*16
 		out := make([]uint32, end+vfxWorkgroupSize*16)
 		out[0] = 6

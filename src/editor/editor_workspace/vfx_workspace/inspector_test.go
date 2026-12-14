@@ -71,6 +71,27 @@ func TestLibraryProtectsUnsavedChanges(t *testing.T) {
 	}
 }
 
+func TestInspectorQualityPriority(t *testing.T) {
+	w := headlessWorkspace(t)
+	w.refreshInspector()
+	picker := w.fx("QualityPriority").UI.ToSelect()
+	if picker.Value() != "normal" || w.model.Dirty() {
+		t.Fatal("omitted priority must display normal without editing")
+	}
+	for _, value := range []string{"high", "background", "critical", "normal"} {
+		picker.PickOptionByLabel(value)
+		w.refreshInspector()
+		if w.inspectedLayer().QualityPriority != value || w.model.Plan().LayerQualityPriority(0) != value || w.model.Recipe(0) != "builtin/smoke" {
+			t.Fatalf("lost priority or recipe after picking %q", value)
+		}
+	}
+	w.Undo()
+	w.refreshInspector()
+	if picker.Value() != "critical" {
+		t.Fatal("undo did not restore critical priority")
+	}
+}
+
 func TestBuiltinTexturePicker(t *testing.T) {
 	w := headlessWorkspace(t)
 	w.refreshInspector()

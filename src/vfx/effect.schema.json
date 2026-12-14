@@ -155,6 +155,10 @@
           "description": "Maximum live particles. Excess births are dropped.",
           "type": "integer", "minimum": 1, "maximum": 4194304
         },
+        "qualityPriority": {
+          "description": "GPU density response to quality budgets. Background thins first, normal follows the pool, high thins last, critical keeps the full capped count.",
+          "enum": ["background", "normal", "high", "critical", ""], "default": "normal"
+        },
         "rate": {
           "description": "Births per second in addition to distance emission and bursts.",
           "type": "number", "minimum": 0, "maximum": 4194304

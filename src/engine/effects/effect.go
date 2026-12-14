@@ -172,6 +172,9 @@ func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int, budget B
 	}
 	if supported {
 		pool.configureBudget(host.Window.GpuInstance.PrimaryDevice(), p, budget)
+	} else {
+		// Keep the pool request observable even when every layer runs at 100% on CPU.
+		pool.quality.percent = budget.FixedPercent
 	}
 	pool.players.SetThreads(host.Threads())
 	if len(lightLayers) > 0 {
@@ -195,15 +198,33 @@ func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int, budget B
 			draws[k].ShaderData = batch
 		}
 	}
-	if len(lightLayers) != 0 {
-		draws = slices.DeleteFunc(draws, func(d rendering.Drawing) bool { return d.Mesh == nil })
-	}
+	draws = pool.combineDrawings(draws, p.Layers())
 	if len(draws) != 0 {
 		host.Drawings.RequireWorldPass(base)
 		host.Drawings.AddDrawings(draws)
 	}
 	pool.cancel = host.AddPoseFollower(pool.update)
 	return pool, nil
+}
+
+// A pool owns all its leases for the same lifetime. One registration per
+// batchable layer is enough, even if the first lease isn't currently playing.
+func (p *Pool) combineDrawings(draws []rendering.Drawing, layers int) []rendering.Drawing {
+	for i := range layers {
+		first := &p.slots[0].batches[i]
+		if first.GPU == nil || !first.GPU.Plan.Batched {
+			continue
+		}
+		first.Pooled = make([]*rendering.SpriteBatch, len(p.slots))
+		for j := range p.slots {
+			first.Pooled[j] = &p.slots[j].batches[i]
+			if j != 0 {
+				draws[j*layers+i] = rendering.Drawing{}
+			}
+		}
+	}
+	// Light layers have no geometry either.
+	return slices.DeleteFunc(draws, func(d rendering.Drawing) bool { return d.Mesh == nil })
 }
 
 func effectTexture(cache *rendering.TextureCache, id string, rgba bool) (*rendering.Texture, error) {
@@ -336,8 +357,8 @@ func (p *Pool) update(dt float64) {
 func (p *Pool) Close() {
 	if q := &p.quality; q.stop != nil {
 		q.stop()
-		*q = qualityController{}
 	}
+	p.quality = qualityController{}
 	if p.cancel != nil {
 		p.cancel()
 		p.cancel = nil

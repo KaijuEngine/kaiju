@@ -53,6 +53,7 @@ type Layer struct {
 	Events           []Event      `json:"events,omitempty"`
 	EventBudget      int          `json:"eventBudget,omitempty"`
 	Capacity         int          `json:"capacity"`
+	QualityPriority  string       `json:"qualityPriority,omitempty"`
 	Rate             matrix.Float `json:"rate"`
 	Lifetime         matrix.Vec2  `json:"lifetime"`
 	Offset           matrix.Vec3  `json:"offset"`
@@ -195,6 +196,7 @@ type sample struct {
 
 type layerPlan struct {
 	name, texture, mesh                    string
+	qualityPriority                        string
 	additive                               bool
 	capacity                               int
 	rate                                   float64
@@ -241,6 +243,10 @@ func (p *Plan) Decal(i int) bool        { return int(p.layers[i].shape)&15 == de
 func (p *Plan) Distortion(i int) bool   { return int(p.layers[i].shape)&15 == distortionShape }
 func (p *Plan) Light(i int) bool        { return int(p.layers[i].shape)&15 == lightShape }
 func (p *Plan) Additive(i int) bool     { return p.layers[i].additive }
+
+// LayerQualityPriority controls how density reductions affect GPU layers.
+// The pool's draw cap applies to every priority, including critical.
+func (p *Plan) LayerQualityPriority(i int) string { return p.layers[i].qualityPriority }
 
 // AtlasGrid returns flipbook columns and rows before any voxel subdivision.
 func (p *Plan) AtlasGrid(i int) (int, int) {
@@ -345,6 +351,13 @@ func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Floa
 	if l.Capacity < 1 || l.Capacity > MaxParticles {
 		return fmt.Errorf("capacity must be in [1,%d]", MaxParticles)
 	}
+	switch l.QualityPriority {
+	case "":
+		l.QualityPriority = "normal"
+	case "background", "normal", "high", "critical":
+	default:
+		return fmt.Errorf("qualityPriority must be background, normal, high or critical")
+	}
 	if err := validateEvents(l); err != nil {
 		return err
 	}
@@ -386,7 +399,8 @@ func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Floa
 	}
 	*p = layerPlan{
 		name: l.Name, capacity: l.Capacity, rate: float64(l.Rate), lifetime: l.Lifetime,
-		offset: l.Offset, radius: l.Radius, velocity: l.Velocity, spread: l.Spread,
+		qualityPriority: l.QualityPriority,
+		offset:          l.Offset, radius: l.Radius, velocity: l.Velocity, spread: l.Spread,
 		acceleration: l.Acceleration, windResponse: l.WindResponse,
 		texture: a.Texture, mesh: a.Mesh, aspect: a.Aspect, seed: layerSeed(seed, l.Name),
 		emission: emission, motion: motion,

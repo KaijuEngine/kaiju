@@ -23,6 +23,7 @@ type GPULogicalDevice struct {
 	presentQueue       unsafe.Pointer
 	SwapChain          GPUSwapChain
 	bufferTrash        bufferDestroyer
+	vfxArena           vfxArena
 	dbg                memoryDebugger
 	renderPassCache    map[string]*RenderPass
 }

@@ -234,12 +234,14 @@ func TestGPUPlanAndFallback(t *testing.T) {
 	forced, _ := p.NewGPUPool(1, 1).Acquire()
 	for i, req := range p.GPULayers(1, 1) {
 		g := forced.GPUStream(i).Plan
-		if req.Procedural || req.Flock || req.PointCount != 0 || g.Procedural || g.Flock || len(g.Points) != 0 {
+		variable := i == 5 || i == 8 // Smoke and mesh
+		if req.Variable != variable || g.Variable != variable || req.Procedural != variable ||
+			req.Flock || req.PointCount != 0 || g.Procedural != variable || g.Flock || len(g.Points) != 0 {
 			t.Fatalf("unexpected procedural pipeline for %s", p.LayerName(i))
 		}
 	}
 	for i := range p.Layers() {
-		if (h.GPUStream(i) != nil) != (i < 2) || (forced.GPUStream(i) != nil) != (i < 2 || i == 4) {
+		if (h.GPUStream(i) != nil) != (i < 2) || (forced.GPUStream(i) != nil) != (i < 2 || i == 4 || i == 5 || i == 8) {
 			t.Fatalf("wrong execution path for %s", p.LayerName(i))
 		}
 	}

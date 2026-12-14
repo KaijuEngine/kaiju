@@ -88,13 +88,8 @@ func adaptiveVFXDivisor(area matrix.Float, extent vk.Extent2D) int {
 // Estimate from bounded snapshots, never from the live player. GPU-only
 // particles use the birth positions and baked size curve, avoiding readback.
 func estimatedVFXArea(camera geometryProjection, state *DrawInstanceViewState) matrix.Float {
-	area := func(pos matrix.Vec3, width, height matrix.Float) matrix.Float {
-		scale := camera.pixelScale
-		if !camera.ortho {
-			scale /= max(.001, camera.near, pos.Subtract(camera.eye).Dot(camera.forward))
-		}
-		return width * height * scale * scale
-	}
+	proj := vfxProjection{eye: camera.eye, forward: camera.forward, near: camera.near,
+		ortho: camera.ortho, scaleSquared: camera.pixelScale * camera.pixelScale}
 	var total matrix.Float
 	n := state.visibleCount
 	count := min(64, n)
@@ -109,10 +104,18 @@ func estimatedVFXArea(camera geometryProjection, state *DrawInstanceViewState) m
 		if layer.historyLength == 0 || layer.historyLength > uint32((len(gpu.words)-vfxLayerWords)/vfxTickWords) {
 			return 0
 		}
-		history := unsafe.Slice((*vfx.GPUTick)(unsafe.Pointer(&gpu.words[vfxLayerWords])), int(layer.historyLength))
 		for i := range count {
 			key := &layer.curve[(2*i+1)*len(layer.curve)/(2*count)]
-			total += area(history[i*len(history)/count].Origin, key.Width, key.Height)
+			at, length := vfxLayerWords, int(layer.historyLength)
+			if batch := gpu.batch; batch != nil {
+				// Sample across leases rather than treating the directory
+				// at the start of the arena as positions.
+				row := i * int(batch.y) / count
+				entry := (*vfxLease)(unsafe.Pointer(&gpu.words[at+row*vfxLeaseWords]))
+				at, length = at+int(entry.start)*4, int(entry.historyLength)
+			}
+			history := unsafe.Slice((*vfx.GPUTick)(unsafe.Pointer(&gpu.words[at])), length)
+			total += proj.area(history[i*len(history)/count].Origin, key.Width, key.Height)
 		}
 	} else {
 		raw := state.frameData.raw
@@ -122,7 +125,7 @@ func estimatedVFXArea(camera geometryProjection, state *DrawInstanceViewState) m
 		}
 		for i := range count {
 			s := &sprites[i*len(sprites)/count]
-			total += area(s.Position, s.Width, s.Height)
+			total += proj.area(s.Position, s.Width, s.Height)
 		}
 	}
 	return total * matrix.Float(n) / matrix.Float(count)

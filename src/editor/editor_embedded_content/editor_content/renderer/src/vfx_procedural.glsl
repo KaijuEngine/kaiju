@@ -62,7 +62,7 @@ vec3 sampleField(Motion op, vec3 pos) {
     return a + (b-a)*f.z;
 }
 
-void proceduralMotion(inout Particle p, Motion op, Tick stepData, uint tick, float phase) {
+void proceduralMotion(inout Particle p, Motion op, Tick stepData, uint tick, float phase, float lifetime) {
     float age = float(tick-p.born);
     if (op.kind == 3u || op.kind == 4u) { // attract, repel
         vec3 d = stepData.origin + op.axis - p.position;
@@ -79,13 +79,13 @@ void proceduralMotion(inout Particle p, Motion op, Tick stepData, uint tick, flo
     } else if (op.kind == 6u) {
         p.velocity += op.gain*curlNoise(p.position, op, tick);
     } else if (op.kind == 7u) { // spline
-        float t = age/(ceil(layer.lifetime)-1.);
+        float t = age/(ceil(lifetime)-1.);
         vec3 target = stepData.origin + splinePoint(op, t);
         p.velocity += ((target-p.position)*60.-p.velocity)*op.gain;
     } else if (op.kind == 8u) { // morph
         uint i = uint(phase*float(op.seed.z));
         vec3 d = stepData.origin + motionPoint(op.seed.y+i) - p.position;
-        p.velocity += (d*(60./(ceil(layer.lifetime)-age))-p.velocity)*op.gain;
+        p.velocity += (d*(60./(ceil(lifetime)-age))-p.velocity)*op.gain;
     } else if (op.kind == 9u) {
         p.velocity += op.gain*sampleField(op, p.position-stepData.origin-op.axis);
     }

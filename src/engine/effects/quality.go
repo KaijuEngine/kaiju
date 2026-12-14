@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"kaijuengine.com/engine"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/vfx"
 )
@@ -25,16 +26,31 @@ type Budget struct {
 	MaxDrawPerLayer int
 	TargetGPUFrame  time.Duration
 	MinPercent      int
+	// FixedPercent simulates a chosen density request without GPU feedback.
+	// Use zero for full quality or when TargetGPUFrame is enabled.
+	FixedPercent int
+	// TargetCoverage limits the estimated projected area in multiples of
+	// the viewport per GPU layer, lease and view. Zero disables the estimate.
+	TargetCoverage matrix.Float
 }
 
 // ReserveBudgeted uses the same eligibility rules as Reserve. A positive
 // target enables automatic adjustment using completed GPU timestamp samples.
 func ReserveBudgeted(host *engine.Host, plan *vfx.Plan, count int, budget Budget) (*Pool, error) {
 	if budget.Resolution > VFXAdaptive || budget.MaxDrawPerLayer < 0 || budget.MaxDrawPerLayer > vfx.MaxParticles ||
-		budget.TargetGPUFrame < 0 || budget.MinPercent < 0 || budget.MinPercent > 100 {
+		budget.TargetGPUFrame < 0 || budget.MinPercent < 0 || budget.MinPercent > 100 ||
+		!(budget.TargetCoverage >= 0) || matrix.IsInf(budget.TargetCoverage, 1) ||
+		budget.FixedPercent != 0 && (budget.TargetGPUFrame != 0 || budget.FixedPercent < budget.floor() || budget.FixedPercent > 100) {
 		return nil, fmt.Errorf("invalid VFX budget %+v", budget)
 	}
 	return reserve(host, plan, count, 16384, budget)
+}
+
+func (b Budget) floor() int {
+	if b.MinPercent == 0 {
+		return 25
+	}
+	return b.MinPercent
 }
 
 type qualityController struct {
@@ -47,37 +63,65 @@ type qualityController struct {
 }
 
 func (p *Pool) configureBudget(device *rendering.GPUDevice, plan *vfx.Plan, budget Budget) {
-	for i := range p.slots {
-		for j := range p.slots[i].batches {
+	var density []rendering.VFXDensity
+	if budget.TargetCoverage > 0 || budget.FixedPercent != 0 || budget.TargetGPUFrame > 0 {
+		density = make([]rendering.VFXDensity, plan.Layers())
+	}
+	for j := range plan.Layers() {
+		if p.slots[0].batches[j].GPU == nil {
+			continue
+		}
+		var settings *rendering.VFXDensity
+		if density != nil {
+			settings = &density[j]
+			*settings = rendering.VFXDensity{Priority: plan.LayerQualityPriority(j),
+				MinPercent: budget.floor(), TargetCoverage: budget.TargetCoverage}
+		}
+		for i := range p.slots {
 			b := &p.slots[i].batches[j]
-			if b.GPU != nil {
-				b.MaxDraw, b.Additive = budget.MaxDrawPerLayer, plan.Additive(j)
-			}
+			b.MaxDraw, b.Additive, b.Density = budget.MaxDrawPerLayer, plan.Additive(j), settings
 		}
 	}
-	if budget.TargetGPUFrame > 0 {
-		floor := budget.MinPercent
-		if floor == 0 {
-			floor = 25
-		}
+	if budget.FixedPercent != 0 {
+		p.quality = qualityController{percent: budget.FixedPercent, floor: budget.floor()}
+		p.applyQuality()
+	} else if budget.TargetGPUFrame > 0 {
 		p.quality = qualityController{device: device, stop: device.ObserveGPUTiming(),
-			target: budget.TargetGPUFrame, last: device.GPUTiming().Sequence, percent: 100, floor: floor}
+			target: budget.TargetGPUFrame, last: device.GPUTiming().Sequence, percent: 100, floor: budget.floor()}
 	}
 }
 
-// QualityPercent reports the requested density relative to the hard limit.
+// QualityPercent reports the requested density before layer priorities.
 // The final visible population also depends on quantization and culling.
 func (p *Pool) QualityPercent() int {
-	if p.quality.device == nil {
+	if p.quality.percent == 0 {
 		return 100
 	}
 	return p.quality.percent
 }
 
+// LayerQualityPercent reports the requested percentage of this layer's
+// capped live count before per-view coverage, quantization and culling.
+// CPU layers return 100, invalid layers and leases zero.
+func (b *Playback) LayerQualityPercent(layer int) int {
+	if !b.player.Valid() || layer < 0 || layer >= len(b.pool.slots[b.player.Index()].batches) {
+		return 0
+	}
+	if n := b.pool.slots[b.player.Index()].batches[layer].DrawPercent; n > 0 {
+		return n
+	}
+	return 100
+}
+
 func (p *Pool) applyQuality() {
-	for i := range p.slots {
-		for j := range p.slots[i].batches {
-			p.slots[i].batches[j].DrawPercent = p.quality.percent
+	for j := range p.slots[0].batches {
+		density := p.slots[0].batches[j].Density
+		if density == nil {
+			continue
+		}
+		percent := density.Percent(p.quality.percent)
+		for i := range p.slots {
+			p.slots[i].batches[j].DrawPercent = percent
 		}
 	}
 }

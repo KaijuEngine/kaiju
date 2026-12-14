@@ -78,6 +78,7 @@ type route struct {
 }
 
 type eventPlan struct {
+	trigger                                      bool
 	collider                                     Collision
 	sources                                      []int
 	budget                                       int
@@ -109,6 +110,7 @@ func (p *Plan) compileEvents(layers []Layer) error {
 		for k, e := range l.Events {
 			r := route{i, e.Count, e.InheritVelocity, e.Threshold}
 			if e.On == "trigger" {
+				dst.trigger = true
 				if p.triggers == nil {
 					p.triggers = make(map[string][]route)
 				}
@@ -160,7 +162,9 @@ func (p *Plan) reserveEvents(slots []slot) {
 		l := &p.layers[i]
 		if e := l.events; e != nil {
 			states++
-			births += e.budget
+			if slots[0].streams[i].gpu == nil {
+				births += e.budget
+			}
 			if len(e.distance) != 0 {
 				distances += l.capacity
 			}
@@ -183,6 +187,12 @@ func (p *Plan) reserveEvents(slots []slot) {
 			pool = pool[1:]
 			s.streams[j].events = e
 			e.owner = s
+			if g := s.streams[j].gpu; g != nil {
+				if g.Plan.Event {
+					g.Parent = s.newGPUEvent(l)
+				}
+				continue
+			}
 			n := l.events.budget
 			e.pending, queue = queue[:0:n], queue[n:]
 			if len(l.events.distance) != 0 {
@@ -287,6 +297,10 @@ func (e *eventState) emitDistance(routes []route, i int, from, to, velocity matr
 // the caller. Pure receivers and birth-only sources still use SIMD/worker
 // compaction. Streams unrelated to events never enter this path.
 func (s *stream) tickEvents(sim *simulation, l *layerPlan, origin, wind matrix.Vec3) {
+	if s.gpu != nil {
+		s.tickGPUEvents(l, origin, wind)
+		return
+	}
 	e, p := s.events, l.events
 	if s.stopped && len(s.life) == 0 && e.triggered == 0 && len(e.pending) == 0 {
 		// Later events must sample motion at the effect's current time.

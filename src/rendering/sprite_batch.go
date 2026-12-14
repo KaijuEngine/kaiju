@@ -33,10 +33,15 @@ type SpriteBatch struct {
 	Resolution VFXResolution
 	// GPU replaces Sprites for the lifetime of a compute-driven layer.
 	GPU *vfx.GPUStream
+	// Pooled is set only on the registered batch of a homogeneous GPU pool.
+	// Includes the registered batch itself. Membership and order are immutable.
+	Pooled []*SpriteBatch
 	// MaxDraw is immutable after registration. Zero reserves full output.
 	// DrawPercent is a live density target (zero means full quality).
 	MaxDraw, DrawPercent int
-	Additive             bool
+	// Density is immutable and shared by the leases of a GPU layer.
+	Density  *VFXDensity
+	Additive bool
 }
 
 func (*SpriteBatch) Size() int { return int(unsafe.Sizeof(vfx.Sprite{})) }

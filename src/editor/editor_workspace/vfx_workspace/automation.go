@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/authoring/vfxdoc"
@@ -19,15 +20,16 @@ import (
 // PreviewOptions uses pointers to distinguish an omitted control (preserve
 // the artist's setting) from false or zero. An empty non-nil Solo clears it.
 type PreviewOptions struct {
-	Revision   string
-	Time       *float64
-	Playing    *bool
-	Resolution *string
-	Overdraw   *bool
-	Moving     *bool
-	Trigger    *string
-	Parameters vfx.ParameterValues
-	Solo       []string
+	Revision       string
+	Time           *float64
+	Playing        *bool
+	Resolution     *string
+	QualityPercent *int
+	Overdraw       *bool
+	Moving         *bool
+	Trigger        *string
+	Parameters     vfx.ParameterValues
+	Solo           []string
 }
 
 var previewResolutions = [...]string{
@@ -45,13 +47,25 @@ func (o PreviewOptions) renderBudget(b effects.Budget) (effects.Budget, error) {
 	if o.Overdraw != nil {
 		b.Overdraw = *o.Overdraw
 	}
+	if o.QualityPercent != nil {
+		switch n := *o.QualityPercent; n {
+		case 25, 50, 75:
+			b.FixedPercent = n
+		case 100:
+			b.FixedPercent = 0
+		default:
+			return b, errors.New("VFX qualityPercent must be 25, 50, 75 or 100")
+		}
+	}
 	return b, nil
 }
 
 func (w *Workspace) changeRenderSettings(_ *document.Element) {
 	resolution := w.element("previewResolution").UI.ToSelect().Value()
 	overdraw := w.element("previewOverdraw").UI.ToCheckbox().IsChecked()
-	if err := w.Publish(&authoring.VFXDraft{}, PreviewOptions{Resolution: &resolution, Overdraw: &overdraw}, nil); err != nil {
+	quality, _ := strconv.Atoi(w.element("previewQuality").UI.ToSelect().Value())
+	opts := PreviewOptions{Resolution: &resolution, Overdraw: &overdraw, QualityPercent: &quality}
+	if err := w.Publish(&authoring.VFXDraft{}, opts, nil); err != nil {
 		w.syncRenderSettings()
 		w.fail(err)
 	}
@@ -60,6 +74,7 @@ func (w *Workspace) changeRenderSettings(_ *document.Element) {
 func (w *Workspace) syncRenderSettings() {
 	w.element("previewResolution").UI.ToSelect().PickOptionByLabelWithoutEvent(previewResolutions[w.player.budget.Resolution])
 	w.element("previewOverdraw").UI.ToCheckbox().SetCheckedWithoutEvent(w.player.budget.Overdraw)
+	w.element("previewQuality").UI.ToSelect().PickOptionByLabelWithoutEvent(strconv.Itoa(w.player.qualityPercent()))
 }
 
 func (o PreviewOptions) check(f *vfx.Effect) error {
@@ -104,8 +119,10 @@ func (w *Workspace) AutomationState(source bool) (map[string]any, error) {
 	live, dropped := p.stats(-1)
 	solo, muted := []string{}, []string{}
 	execution := make(map[string]any, len(p.filters))
+	layerQuality := make(map[string]any, len(p.filters))
 	for i, f := range p.filters {
 		execution[p.plan.LayerName(i)] = p.preview.LayerExecution(i)
+		layerQuality[p.plan.LayerName(i)] = p.preview.LayerQualityPercent(i)
 		if f.solo {
 			solo = append(solo, p.plan.LayerName(i))
 		}
@@ -119,6 +136,7 @@ func (w *Workspace) AutomationState(source bool) (map[string]any, error) {
 		"seeking": p.seeking(), "moving": p.moving, "live": live, "dropped": dropped, "solo": solo, "muted": muted,
 		"execution": execution, "trigger": p.trigger, "overrides": p.parameters.Clone(),
 		"resolution": previewResolutions[p.budget.Resolution], "overdraw": p.budget.Overdraw,
+		"qualityPercent": p.qualityPercent(), "layerQualityPercent": layerQuality,
 	}
 	if source {
 		state["revision"] = w.revision()

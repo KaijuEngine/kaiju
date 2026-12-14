@@ -104,7 +104,7 @@ func (p *Plan) newPool(count, gpuMinCapacity int) *Pool {
 	streams := make([]stream, count*len(p.layers))
 	life := make([]lifetime, count*total)
 	sprites := make([]Sprite, len(life))
-	strips := p.reserveStrips(count)
+	strips := p.reserveStrips(count, gpu)
 	pool.hasCoils = len(strips.frames) != 0
 	for i := range slots {
 		s := &slots[i]

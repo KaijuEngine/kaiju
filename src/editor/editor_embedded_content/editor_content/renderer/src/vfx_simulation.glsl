@@ -33,8 +33,33 @@ layout(set=0,binding=0,std430) readonly buffer Layer {
     vec4 planes[6];
     Style curve[256];
     Motion motion[16];
+#ifdef VFX_POOL
+    uvec4 records[];
+#else
     Tick history[];
+#endif
 } layer;
+
+#ifdef VFX_POOL
+// The Y coordinate selects one visible lease. State slots stay fixed even
+// when a different subset of the pool is visible on the next frame.
+struct Lease {
+    uvec2 firstSerial;
+    uint firstSlot, now;
+    uvec2 generation;
+    uint seed, historyLength;
+    uint candidates, sampling, start, stateBase;
+};
+Lease lease;
+Tick tickAt(uint i) {
+    uint at = lease.start + 2u*i;
+    uvec4 a = layer.records[at], b = layer.records[at+1u];
+    return Tick(uintBitsToFloat(a.xyz),a.w,uintBitsToFloat(b.xyz),b.w);
+}
+#else
+#define lease layer
+#define tickAt(i) layer.history[i]
+#endif
 
 struct Sprite {
     vec4 positionPhase;
@@ -73,14 +98,13 @@ float random01(uint key, uint lane) {
     return float(hash(key + lane * 0x9e3779b9u) >> 8) * (1./16777216.);
 }
 
-vec3 spawnOffset(uint key) {
-    float r = layer.radius;
+vec3 spawnOffset(uint key, float r, uint shape) {
     if (r == 0.) return vec3(0.);
     float angle = random01(key, 2u) * 6.283185307179586;
     float y = 0.;
-    if (layer.spawn == 0u) r *= sqrt(random01(key, 3u)); // disk
-    if (layer.spawn >= 2u) {
-        if (layer.spawn == 3u) r *= pow(random01(key, 3u), 1./3.); // ball
+    if (shape == 0u) r *= sqrt(random01(key, 3u)); // disk
+    if (shape >= 2u) {
+        if (shape == 3u) r *= pow(random01(key, 3u), 1./3.); // ball
         float h = 2.*random01(key, 4u) - 1.;
         y = r*h;
         r *= sqrt(max(0., 1.-h*h));
@@ -92,10 +116,10 @@ vec3 spawnOffset(uint key) {
 // serial so the 32-bit tick directory works across serial rollover. Empty
 // ticks stay in the directory to replay the exact wind and emitter path.
 uint birthIndex(uint id) {
-    uint lo = 0u, hi = layer.historyLength;
+    uint lo = 0u, hi = lease.historyLength;
     while (lo+1u < hi) {
         uint mid = (lo+hi)/2u;
-        if (layer.history[mid].first - layer.firstSerial.x <= id) lo = mid;
+        if (tickAt(mid).first - lease.firstSerial.x <= id) lo = mid;
         else hi = mid;
     }
     return lo;
@@ -115,7 +139,7 @@ vec3 turbulence(vec3 position, Motion op, uint tick) {
     vec3 p = position*op.frequency + vec3(.48,-.80,.36)*t;
     uvec3 cell = uvec3(ivec3(floor(p)));
     vec3 f = smoothstep(vec3(0.), vec3(1.), fract(p));
-    uint seed = layer.seed ^ op.seed.x;
+    uint seed = lease.seed ^ op.seed.x;
     return vec3(noisePlane(cell.yz, f.yz, seed),
                 noisePlane(cell.zx, f.zx, seed+0x9e3779b9u),
                 noisePlane(cell.xy, f.xy, seed+0x3c6ef372u));
@@ -126,13 +150,13 @@ vec3 turbulence(vec3 position, Motion op, uint tick) {
 // Read the two XYZ lanes of each 32-byte record, ignoring the padding.
 vec3 motionPoint(uint i) {
     uint at = uint(ceil(layer.lifetime)) + i/2u;
-    return (i & 1u) == 0u ? layer.history[at].origin : layer.history[at].acceleration;
+    return (i & 1u) == 0u ? tickAt(at).origin : tickAt(at).acceleration;
 }
 #include "vfx_procedural.glsl"
 #include "vfx_flock.glsl"
 #endif
 
-void integrate(inout Particle p, Tick stepData, uint tick, float phase) {
+void integrate(inout Particle p, Tick stepData, uint tick, float phase, float lifetime) {
     for (uint j=0u; j<layer.motionCount; ++j) {
         Motion op = layer.motion[j];
         if (op.kind == 0u) {
@@ -147,7 +171,7 @@ void integrate(inout Particle p, Tick stepData, uint tick, float phase) {
         } else if (op.kind == 10u) {
             steer(p, op);
         } else {
-            proceduralMotion(p, op, stepData, tick, phase);
+            proceduralMotion(p, op, stepData, tick, phase, lifetime);
 #endif
         }
     }
@@ -156,13 +180,20 @@ void integrate(inout Particle p, Tick stepData, uint tick, float phase) {
     p.velocity += dv;
 }
 
+#ifdef VFX_EVENT
+#include "vfx_event.glsl"
+#endif
+
 Particle spawnParticle(uvec4 tag, uint key, uint tick, Tick stepData) {
     Particle p;
     p.tag = tag;
     p.born = p.updated = tick;
-    p.position = stepData.origin + spawnOffset(key);
+    p.position = stepData.origin + spawnOffset(key, layer.radius, layer.spawn);
     vec3 v = vec3(random01(key,5u),random01(key,6u),random01(key,7u));
     p.velocity = layer.velocity + layer.spread.xyz*(2.*v - 1.);
+#ifdef VFX_EVENT
+    inheritEvent(p, stepData);
+#endif
     return p;
 }
 
@@ -170,64 +201,92 @@ Particle spawnParticle(uvec4 tag, uint key, uint tick, Tick stepData) {
 // Replay one whole flock tick before the next snapshot. Each survivor
 // owns its slot. Births replace expired slots after sampling the flock.
 void advanceFlock(uint id) {
-    Tick stepData = layer.history[layer.historyLength-1u-behind()];
+    Tick stepData = tickAt(lease.historyLength-1u-behind());
     uint n = survivors();
     if (id >= n + stepData.count) return;
     uint slot = flockSlot(stepData, id);
-    uint tick = layer.now-behind();
+    uint tick = lease.now-behind();
     if (id < n) {
         Particle p = particles[slot];
-        uint key = hash(p.tag.x ^ layer.seed) + p.tag.y;
-        integrate(p, stepData, tick, random01(key,0u));
+        uint key = hash(p.tag.x ^ lease.seed) + p.tag.y;
+        integrate(p, stepData, tick, random01(key,0u), layer.lifetime);
         p.updated = tick;
         particles[slot] = p;
     } else {
         // All replayed births belong to the current active interval.
         uint low = stepData.first + (id-n);
-        uvec2 serial = uvec2(low, layer.firstSerial.y + uint(low < layer.firstSerial.x));
-        uint key = hash(low ^ layer.seed) + serial.y;
-        particles[slot] = spawnParticle(uvec4(serial,layer.generation), key, tick, stepData);
+        uvec2 serial = uvec2(low, lease.firstSerial.y + uint(low < lease.firstSerial.x));
+        uint key = hash(low ^ lease.seed) + serial.y;
+        particles[slot] = spawnParticle(uvec4(serial,lease.generation), key, tick, stepData);
     }
 }
 #endif
 
+#ifdef VFX_VARIABLE
+#include "vfx_variable.glsl"
+#endif
+
 bool simulate(uint id, out Sprite result) {
+#ifdef VFX_VARIABLE
+    uvec2 serial;
+    float lifetime;
+    uint i = variableBirth(id, serial, lifetime);
+    // Only the most recent capacity serials own ring slots. Older lives
+    // in an overcommitted layer replay without accessing an aliased slot.
+    uint lag = lease.firstSerial.x - serial.x;
+    bool cacheable = lag <= layer.capacity;
+    uint slot = lease.firstSlot + layer.capacity - lag;
+#else
+    float lifetime = layer.lifetime;
+    bool cacheable = true;
     // At most capacity consecutive serials are live. The host has already
     // reduced the oldest 64-bit serial modulo capacity, even for odd sizes.
-    uint slot = layer.firstSlot + id;
+    uint slot = lease.firstSlot + id;
+    uint low = lease.firstSerial.x + id;
+    uvec2 serial = uvec2(low, lease.firstSerial.y + uint(low < id));
+#endif
     if (slot >= layer.capacity) slot -= layer.capacity;
-    uint low = layer.firstSerial.x + id;
-    uvec2 serial = uvec2(low, layer.firstSerial.y + uint(low < id));
-    uint key = hash(serial.x ^ layer.seed) + serial.y;
-    uvec4 tag = uvec4(serial, layer.generation);
+#ifdef VFX_POOL
+    slot += lease.stateBase;
+#endif
+    uint key = hash(serial.x ^ lease.seed) + serial.y;
+    uvec4 tag = uvec4(serial, lease.generation);
     Particle p;
     bool resume = false;
-    if (layer.analytical == 0u) {
+    if (layer.analytical == 0u && cacheable) {
         p = particles[slot];
         resume = all(equal(p.tag, tag));
     }
     if (!resume) {
+#ifndef VFX_VARIABLE
         uint i = birthIndex(id);
-        p = spawnParticle(tag, key, layer.now - (layer.historyLength-1u-i), layer.history[i]);
+#endif
+        p = spawnParticle(tag, key, lease.now - (lease.historyLength-1u-i), tickAt(i));
     }
-    float ticks = float(layer.now - p.born);
+    float ticks = float(lease.now - p.born);
     if (layer.analytical != 0u) {
         // Constant acceleration. No persistent particle state or tick loop.
         float t = ticks*dt;
-        vec3 dv = layer.history[layer.historyLength-1u].acceleration*t;
+#ifdef VFX_EVENT
+        vec3 dv = layer.motion[3].axis*t;
+#else
+        vec3 dv = tickAt(lease.historyLength-1u).acceleration*t;
+#endif
         p.position += (p.velocity + .5*dv)*t;
         p.velocity += dv;
     } else {
         // Replay missing ticks, including those skipped while a layer was
         // muted. New particles need no integration on their birth tick.
-        for (uint n = layer.now-p.updated; n > 0u; --n) {
-            integrate(p, layer.history[layer.historyLength-n], layer.now-n+1u, random01(key,0u));
+        for (uint n = lease.now-p.updated; n > 0u; --n) {
+            integrate(p, tickAt(lease.historyLength-n), lease.now-n+1u, random01(key,0u), lifetime);
         }
-        p.updated = layer.now;
-        particles[slot] = p;
+        if (cacheable && (!resume || p.updated != lease.now)) {
+            p.updated = lease.now;
+            particles[slot] = p;
+        }
     }
 
-    float age = ticks/layer.lifetime;
+    float age = ticks/lifetime;
     Style style = layer.curve[uint(age*255.)];
     vec2 size = style.size.xy;
     if (style.color.a <= 0. || min(size.x,size.y) <= 0.) return false;
@@ -242,15 +301,25 @@ bool simulate(uint id, out Sprite result) {
     return true;
 }
 
+#ifdef VFX_RIBBON
+#include "vfx_ribbon.glsl"
+#endif
+
 shared uint count, base;
 void main() {
+#ifdef VFX_POOL
+    uint offset = 3u*gl_WorkGroupID.y;
+    uvec4 a = layer.records[offset], b = layer.records[offset+1u], c = layer.records[offset+2u];
+    lease = Lease(a.xy,a.z,a.w,b.xy,b.z,b.w,c.x,c.y,c.z,c.w);
+    if (gl_WorkGroupID.x*gl_WorkGroupSize.x >= lease.candidates) return;
+#endif
 #ifdef VFX_PROCEDURAL
     // All lanes take the same branch before any workgroup barriers.
     if ((dispatch.control & 256u) != 0u) {
         snapshotFlock(gl_LocalInvocationIndex);
         return;
     }
-    if (dispatch.control != 0u && (behind() != 0u || layer.sampling != 0u)) {
+    if (dispatch.control != 0u && (behind() != 0u || lease.sampling != 0u)) {
         advanceFlock(gl_GlobalInvocationID.x);
         return;
     }
@@ -258,36 +327,56 @@ void main() {
     if (gl_LocalInvocationIndex == 0u) count = 0u;
     barrier();
     uint id = gl_GlobalInvocationID.x;
-    bool activeLane = id < layer.candidates;
-    uint live = layer.candidates;
+#ifdef VFX_RIBBON
+    uint stride = uint(layer.curve[0].size.w);
+    uint segment = id % stride;
+    id /= stride;
+#endif
+    bool activeLane = id < lease.candidates;
+    uint live = lease.candidates;
     float gain = 1.;
-    if (layer.sampling != 0u) {
+    if (lease.sampling != 0u) {
         // The newest tick ends at the next birth serial, even on empty
         // ticks. The subtraction stays exact across low-word rollover.
-        Tick newest = layer.history[layer.historyLength-1u];
-        live = newest.first + newest.count - layer.firstSerial.x;
+        Tick newest = tickAt(lease.historyLength-1u);
+#ifdef VFX_VARIABLE
+        live = newest.count;
+#else
+        live = newest.first + newest.count - lease.firstSerial.x;
+#endif
         // Phase is anchored to birth serials, not the moving active interval.
         // Preserve the original id for state slots, replay and random numbers.
-        uint keep = layer.sampling & 255u;
-        uint shift = (layer.sampling >> 8u) & 255u;
+        uint keep = lease.sampling & 255u;
+        uint shift = (lease.sampling >> 8u) & 255u;
         if (shift == 0u) {
             gain = float(live)/float(keep);
             id = (id*live + live/2u)/keep;
         } else {
             uint period = 1u << shift;
             uint offset = bitfieldReverse(id%keep) >> (32u-shift);
-            id = (id/keep)*period + ((offset-layer.firstSerial.x) & (period-1u));
+#ifdef VFX_VARIABLE
+            // Sparse births use compact ranks. Anchor the newest rank to
+            // its serial, so new births and earlier deaths keep the suffix
+            // stable while the sampling period and quota stay unchanged.
+            id = (id/keep)*period + ((offset+live-lease.firstSerial.x) & (period-1u));
+#else
+            id = (id/keep)*period + ((offset-lease.firstSerial.x) & (period-1u));
+#endif
             gain = float(period)/float(keep);
         }
     }
     Sprite sprite;
+#ifdef VFX_RIBBON
+    bool visible = activeLane && id < live && ribbonSegment(id,segment,stride,sprite);
+#else
     bool visible = activeLane && id < live && simulate(id,sprite);
+#endif
     uint local = 0u;
     if (visible) {
         // Bound compensation to avoid a handful of very bright outliers.
         if (gain > 1.) {
             gain = min(gain,4.);
-            if ((layer.sampling & 65536u) != 0u) sprite.color.rgb *= gain;
+            if ((lease.sampling & 65536u) != 0u) sprite.color.rgb *= gain;
             else sprite.color.a = 1.-pow(1.-clamp(sprite.color.a,0.,1.),gain);
         }
         local = atomicAdd(count,1u);

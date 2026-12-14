@@ -225,6 +225,36 @@ func automationVFX(host *engine.Host) {
    assert(e.Photosphere=="cpu")
    assert((e["Magnetic equator"]=="compute" and e["Polar jets"]=="analytical") or
           (e["Magnetic equator"]=="cpu" and e["Polar jets"]=="cpu"))`)
+			reject(`kaiju.vfx.seek{time=3,qualityPercent=51}`)
+			run(`kaiju.vfx.seek{time=3,qualityPercent=50}`)
+			run(`local f=kaiju.vfx
+   local d=f.current()
+   local q=d.layerQualityPercent
+   assert(d.qualityPercent==50 and q.Photosphere==100)
+   if d.execution["Outer dust"]~="cpu" then
+     assert(q["Magnetic equator"]==50 and q["Outer dust"]==25 and q["Polar jets"]==75)
+   else
+     assert(q["Outer dust"]==100)
+   end
+   f.patch{layer="Outer dust",set={qualityPriority="critical"}}
+   f.variation{name="Full dust"}`)
+			dust := func(variation string) []byte {
+				opts := session.Args{"target": "vfx", "time": 3, "layer": "Outer dust"}
+				if variation != "" {
+					opts["variation"] = variation
+				}
+				frame, err := call("capture", opts)
+				check(err)
+				return frame.PNG
+			}
+			thin, full := dust(""), dust("Full dust")
+			if bytes.Equal(thin, full) {
+				run(`assert(kaiju.vfx.current().execution["Outer dust"]=="cpu")`)
+			}
+			run(`local f=kaiju.vfx
+   assert(f.current().qualityPercent==50 and f.inspect{layer="Outer dust"}.layer.qualityPriority=="background")`)
+			run(`kaiju.vfx.seek{time=3,qualityPercent=100}`)
+			run(`assert(kaiju.vfx.current().layerQualityPercent["Outer dust"]==100)`)
 			comet, err := os.ReadFile("docs/examples/vfx/comet-trail.vfx")
 			check(err)
 			_, err = call("execute", session.Args{

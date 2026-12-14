@@ -22,11 +22,12 @@ type Report struct {
 // Peak covers scheduled births at maximum lifetime. Distance and event
 // births depend on gameplay and are reported separately.
 type LayerBudget struct {
-	Name        string       `json:"name"`
-	Capacity    int          `json:"capacity"`
-	Peak        uint64       `json:"peak"`
-	RatePerUnit matrix.Float `json:"ratePerUnit,omitempty"`
-	EventBudget int          `json:"eventBudget,omitempty"`
+	Name            string       `json:"name"`
+	QualityPriority string       `json:"qualityPriority"`
+	Capacity        int          `json:"capacity"`
+	Peak            uint64       `json:"peak"`
+	RatePerUnit     matrix.Float `json:"ratePerUnit,omitempty"`
+	EventBudget     int          `json:"eventBudget,omitempty"`
 }
 
 // Validate uses the same compiler as Parse. No host, GPU or filesystem is
@@ -51,7 +52,8 @@ func Validate(data []byte) (Report, error) {
 	report := Report{Name: p.name, Capacity: p.capacity, Layers: make([]LayerBudget, len(p.layers)), Parameters: p.Parameters()}
 	for i := range p.layers {
 		l := &p.layers[i]
-		report.Layers[i] = LayerBudget{Name: l.name, Capacity: l.capacity, Peak: l.peak(), RatePerUnit: s.Effect.Layers[i].RatePerUnit}
+		report.Layers[i] = LayerBudget{Name: l.name, Capacity: l.capacity, Peak: l.peak(),
+			QualityPriority: l.qualityPriority, RatePerUnit: s.Effect.Layers[i].RatePerUnit}
 		if l.events != nil {
 			report.Layers[i].EventBudget = l.events.budget
 		}

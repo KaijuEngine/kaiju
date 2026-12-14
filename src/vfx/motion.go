@@ -276,10 +276,13 @@ func noisePlane(x, y uint32, u, v matrix.Float, seed uint32) matrix.Float {
 
 // Stateless lattice hash keeps samples independent of traversal order.
 func noiseValue(h uint32) matrix.Float {
+	return matrix.Float(int32(noiseHash(h))) * (1.0 / (1 << 31))
+}
+
+func noiseHash(h uint32) uint32 {
 	h ^= h >> 16
 	h *= 0x7feb352d
 	h ^= h >> 15
 	h *= 0x846ca68b
-	h ^= h >> 16
-	return matrix.Float(int32(h)) * (1.0 / (1 << 31))
+	return h ^ (h >> 16)
 }

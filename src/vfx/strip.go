@@ -94,11 +94,11 @@ type stripStorage struct {
 	free    []int32
 }
 
-func (p *Plan) reserveStrips(count int) stripStorage {
+func (p *Plan) reserveStrips(count int, gpu []*GPUPlan) stripStorage {
 	var strips, quads, points, heads, coils int
 	for i := range p.layers {
 		l := &p.layers[i]
-		if l.strip.segments != 0 {
+		if l.strip.segments != 0 && (gpu == nil || gpu[i] == nil) {
 			strips++
 			quads += l.capacity * l.strip.segments
 			if int(l.shape)&15 == ribbonShape {

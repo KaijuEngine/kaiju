@@ -716,12 +716,13 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		}
 		if group.gpuSprites {
 			mesh := &group.Mesh.MeshId
-			output := vk.Buffer(state.vfx.output.buffer.Handle)
+			output := vk.Buffer(state.vfx.output.block.buffer.Handle)
+			offset := state.vfx.output.offset
 			scratch.buffers[0], scratch.buffers[1] = vk.Buffer(mesh.vertexBuffer.Handle), output
-			scratch.offsets[0], scratch.offsets[1] = 0, vfxSpriteOffset
+			scratch.offsets[0], scratch.offsets[1] = 0, offset+vfxSpriteOffset
 			vk.CmdBindVertexBuffers(cmd, 0, 2, &scratch.buffers[0], &scratch.offsets[0])
 			vk.CmdBindIndexBuffer(cmd, vk.Buffer(mesh.indexBuffer.Handle), 0, vulkan_const.IndexTypeUint32)
-			vk.CmdDrawIndexedIndirect(cmd, output, 0, 1, 20)
+			vk.CmdDrawIndexedIndirect(cmd, output, offset, 1, 20)
 			continue
 		}
 		if state.static != nil {
