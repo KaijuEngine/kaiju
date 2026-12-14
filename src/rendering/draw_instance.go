@@ -652,7 +652,11 @@ func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, ligh
 	defer tracing.NewRegion("DrawInstanceGroup.UpdateData").End()
 	state := d.viewStateForView(view)
 	if d.spriteBatch && !state.frameData.ready {
-		d.captureSprites(state)
+		var camera any
+		if view != nil {
+			camera = view.Camera()
+		}
+		d.captureSprites(state, camera)
 	}
 	if state.frameData.ready {
 		d.applyCapturedDataForView(device, frame, state)
@@ -737,7 +741,7 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 	state := d.viewStateForView(view.Key())
 	d.syncCapturePadding(state)
 	if d.spriteBatch {
-		d.captureSprites(state)
+		d.captureSprites(state, view.Camera())
 		return
 	}
 	// UI groups cull with their own culler, and shadow and static groups

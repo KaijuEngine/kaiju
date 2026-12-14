@@ -119,7 +119,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	for i := range drawings {
 		d := &drawings[i]
 		viewMaterials[i] = g.materialForRenderView(view, d.material)
-		doDrawings[i] = g.writeDrawingDescriptors(viewMaterials[i], d.instanceGroups, lights, &shared, view, layerMask, &split, i)
+		doDrawings[i] = g.writeDrawingDescriptors(viewMaterials[i], d.instanceGroups, renderPass.drawInputs, lights, &shared, view, layerMask, &split, i)
 	}
 	if len(g.static.late) == 0 {
 		split.draw = len(drawings)
@@ -395,10 +395,17 @@ func (b *drawShadowBindings) prepare(fallback, cube *TextureId) {
 	b.ready = true
 }
 
-func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawInstanceGroup, lights LightsForRender, shadows *drawShadowBindings, view RenderViewFrame, layerMask RenderLayerMask, split *opaqueSplit, drawIndex int) bool {
+func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawInstanceGroup, inputs []vk.DescriptorImageInfo, lights LightsForRender, shadows *drawShadowBindings, view RenderViewFrame, layerMask RenderLayerMask, split *opaqueSplit, drawIndex int) bool {
 	defer tracing.NewRegion("Vulkan.writeDrawingDescriptors").End()
 	batch := &g.Painter.drawScratch.descriptors
 	frame := g.Painter.currentFrame
+	bindings := material.Shader.data.drawInputs
+	for _, b := range bindings {
+		if b.index < 0 || b.index >= len(inputs) || inputs[b.index].ImageView == nil {
+			slog.Error("skipping draw with missing input attachment", "material", material.Id, "input", b.index)
+			return false
+		}
+	}
 	shouldDraw := false
 	for i := range groups {
 		group := &groups[i]
@@ -475,6 +482,11 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 				seed = shadows.signature
 			}
 		}
+		for _, b := range bindings {
+			seed.AddUint64(uint64(b.binding))
+			seed.AddPointer(unsafe.Pointer(inputs[b.index].ImageView))
+			seed.AddInt(int(inputs[b.index].ImageLayout))
+		}
 		signature := descriptorSignatureForDrawGroup(material, group, state, frame,
 			g.descriptorGeneration, set, globalBuffer, state.boundBuffers, seed)
 		shouldDraw = true
@@ -484,6 +496,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		ds := vk.DescriptorSet(set.Handle)
 		batch.addBuffer(ds, 0, vulkan_const.DescriptorTypeUniformBuffer, bufferInfo(
 			vk.Buffer(globalBuffer.Handle), vk.DeviceSize(unsafe.Sizeof(GlobalShaderData{}))))
+		for _, b := range bindings {
+			batch.addImages(ds, b.binding, vulkan_const.DescriptorTypeInputAttachment, 1)[0] = inputs[b.index]
+		}
 		if texCount > 0 {
 			infos := batch.addImages(ds, 1, vulkan_const.DescriptorTypeCombinedImageSampler, texCount)
 			for j, t := range state.imageInfos {
@@ -816,8 +831,11 @@ func (g *GPUDevice) combinedTargetSpecs(passes []*RenderPass) []combinedTargetSp
 	}
 	specs := g.Painter.drawScratch.specs[:0]
 	for i, p := range passes {
+		if p.construction.SkipCombine {
+			continue
+		}
 		tex := p.SelectOutputAttachment(g)
-		if tex == nil || p.construction.SkipCombine {
+		if tex == nil {
 			continue
 		}
 		pTex, ok := p.SelectOutputAttachmentWithSuffix(".position")

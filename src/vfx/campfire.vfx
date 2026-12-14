@@ -13,7 +13,7 @@
         {"type": "drag", "strength": 0.14}
       ],
       "appearance": {
-        "shape": "smoke", "size": [0.38, 0.79, 1.4, 2.3],
+        "shape": "smoke", "softDistance": 0.32, "size": [0.38, 0.79, 1.4, 2.3],
         "color": ["#d07b47", "#796864", "#605e68", "#494958"],
         "opacity": [0, 0.24, 0.18, 0.09, 0]
       }
@@ -22,8 +22,9 @@
       "name": "Firelight", "capacity": 12, "rate": 12, "lifetime": [0.46, 0.7],
       "radius": 0.17, "offset": [0, 0.22, 0], "velocity": [0, 0.24, 0],
       "appearance": {
-        "shape": "glow", "size": [1.3, 2.4, 1.7], "color": ["#ff4506", "#e52903"],
-        "opacity": [0, 0.15, 0], "emission": 1.4
+        "shape": "glow", "blend": "additive", "softDistance": 0.28,
+        "size": [1.9, 2.8, 2.1], "color": ["#ff5406", "#eb2d03"],
+        "opacity": [0, 0.09, 0], "emission": 1.35
       }
     },
     {
@@ -33,7 +34,7 @@
       "acceleration": [0, 0.42, 0], "windResponse": 0.96,
       "motion": [{"type": "turbulence", "strength": 2.2, "frequency": 3.8, "speed": 2.4}],
       "appearance": {
-        "shape": "flame", "size": [0.24, 0.4, 0.3, 0.16, 0], "aspect": 2.4,
+        "shape": "flame", "softDistance": 0.065, "size": [0.24, 0.4, 0.3, 0.16, 0], "aspect": 2.4,
         "color": ["#ffce44", "#ff850d", "#ed3303", "#a60d01"],
         "opacity": [0.5, 0.94, 0.67, 0.28, 0], "emission": 1.35
       }
@@ -43,7 +44,7 @@
       "radius": 0.26, "offset": [0, 0.06, 0],
       "velocity": [0, 0.91, 0], "spread": [0.14, 0.4, 0.12], "windResponse": 0.54,
       "appearance": {
-        "shape": "flame", "size": [0.27, 0.23, 0.09, 0], "aspect": 2.1,
+        "shape": "flame", "softDistance": 0.05, "size": [0.27, 0.23, 0.09, 0], "aspect": 2.1,
         "color": ["#fff6ac", "#ffcf38", "#ff5803"],
         "opacity": [0.9, 1, 0.72, 0], "emission": 1.7
       }
@@ -62,7 +63,8 @@
         {"type": "drag", "strength": 0.16}
       ],
       "appearance": {
-        "shape": "spark", "size": [0.036, 0.022, 0.012, 0.004], "aspect": 3.2,
+        "shape": "spark", "blend": "additive", "softDistance": 0.035,
+        "size": [0.036, 0.022, 0.012, 0.004], "aspect": 3.2,
         "color": ["#ffda68", "#ff760b", "#ef2302"],
         "opacity": [1, 1, 0.88, 0], "emission": 2.6
       }

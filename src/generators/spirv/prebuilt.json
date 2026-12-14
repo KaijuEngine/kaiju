@@ -18,6 +18,7 @@
         "editor/editor_embedded_content/editor_content/renderer/shaders/pbr_skinned.shader",
         "editor/editor_embedded_content/editor_content/renderer/shaders/pbr_transparent.shader",
         "editor/editor_embedded_content/editor_content/renderer/shaders/vfx_transparent.shader",
+        "editor/editor_embedded_content/editor_content/renderer/shaders/vfx_additive.shader",
         "editor/editor_embedded_content/editor_content/renderer/shaders/light_cube_depth.shader",
         "editor/editor_embedded_content/editor_content/renderer/shaders/light_depth.shader",
         "editor/editor_embedded_content/editor_content/renderer/shaders/combine.shader",

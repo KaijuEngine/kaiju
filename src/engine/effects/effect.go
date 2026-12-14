@@ -56,18 +56,29 @@ func Reserve(host *engine.Host, p *vfx.Plan, count int) (*Pool, error) {
 	if p == nil || p.Capacity() == 0 || count <= 0 || count > vfx.MaxParticles/p.Capacity() {
 		return nil, fmt.Errorf("invalid effect or pool capacity exceeds %d sprites", vfx.MaxParticles)
 	}
-	// Weighted transparency loads the world color and depth attachments.
+	// Both particle passes load the opaque color and depth attachments.
 	base, err := host.MaterialCache().Material(assets.MaterialDefinitionBasic)
 	if err != nil {
 		return nil, err
 	}
-	mat, err := host.MaterialCache().Material(assets.MaterialDefinitionVFX)
-	if err != nil {
-		return nil, err
-	}
-	mesh := rendering.NewMeshQuad(host.MeshCache())
 	draws := make([]rendering.Drawing, count*p.Layers())
 	for i := range p.Layers() {
+		id := assets.MaterialDefinitionVFX
+		if p.Additive(i) {
+			id = assets.MaterialDefinitionVFXAdditive
+		}
+		mat, err := host.MaterialCache().Material(id)
+		if err != nil {
+			return nil, err
+		}
+		var mesh *rendering.Mesh
+		if p.Shard(i) {
+			mesh = shardMesh(host.MeshCache())
+		} else if p.FullQuad(i) {
+			mesh = rendering.NewMeshQuad(host.MeshCache())
+		} else {
+			mesh = roundMesh(host.MeshCache())
+		}
 		texID := p.Texture(i)
 		if texID == "" {
 			texID = assets.TextureSquare

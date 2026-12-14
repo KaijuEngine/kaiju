@@ -53,13 +53,88 @@ type Layer struct {
 }
 
 type Appearance struct {
-	Shape    string         `json:"shape"`
-	Texture  string         `json:"texture,omitempty"`
-	Size     []matrix.Float `json:"size"`
-	Aspect   matrix.Float   `json:"aspect,omitempty"`
-	Color    []string       `json:"color"`
-	Opacity  []matrix.Float `json:"opacity,omitempty"`
-	Emission matrix.Float   `json:"emission,omitempty"`
+	Shape        string         `json:"shape"`
+	Blend        string         `json:"blend,omitempty"`
+	SoftDistance matrix.Float   `json:"softDistance,omitempty"`
+	Texture      string         `json:"texture,omitempty"`
+	Flipbook     Flipbook       `json:"flipbook,omitzero"`
+	Size         []matrix.Float `json:"size"`
+	Aspect       matrix.Float   `json:"aspect,omitempty"`
+	Color        []string       `json:"color"`
+	Opacity      []matrix.Float `json:"opacity,omitempty"`
+	Emission     matrix.Float   `json:"emission,omitempty"`
+}
+
+// Flipbook plays a row-major sprite sheet once over each particle's lifetime.
+type Flipbook struct {
+	Columns int `json:"columns"`
+	Rows    int `json:"rows"`
+}
+
+// Render mode occupies the existing Shape lane, an exact 24-bit integer
+// even in float32. Keep in sync with vfx.vert. No per-frame packing.
+const (
+	glowShape = iota
+	flameShape
+	smokeShape
+	sparkShape
+	sigilShape
+	orbShape
+	spriteShape
+	arcShape
+	shardShape
+	shockwaveShape
+)
+
+func (a Appearance) renderMode() (matrix.Float, error) {
+	if a.Blend != "" && a.Blend != "weighted" && a.Blend != "additive" {
+		return 0, fmt.Errorf("unknown appearance.blend %q", a.Blend)
+	}
+	var mode int
+	switch a.Shape {
+	case "glow":
+		mode = glowShape
+	case "flame":
+		mode = flameShape
+	case "smoke":
+		mode = smokeShape
+	case "spark":
+		mode = sparkShape
+	case "sigil":
+		mode = sigilShape
+	case "orb":
+		mode = orbShape
+	case "arc":
+		mode = arcShape
+	case "shard":
+		mode = shardShape
+	case "shockwave":
+		mode = shockwaveShape
+	case "sprite":
+		if a.Texture == "" {
+			return 0, fmt.Errorf("appearance.shape sprite requires a texture")
+		}
+		mode = spriteShape
+	default:
+		return 0, fmt.Errorf("unknown appearance.shape %q", a.Shape)
+	}
+	if a.Texture != "" {
+		mode |= 1 << 4
+	}
+	if d := a.SoftDistance; d != 0 {
+		if !(d >= 0.0001 && d <= 1000) {
+			return 0, fmt.Errorf("appearance.softDistance must be zero or in [0.0001,1000]")
+		}
+		// 20 steps per octave, relative quantization error below 1.8%.
+		mode |= int(matrix.Round(matrix.Log2(d)*20+280)) << 5
+	}
+	if f := a.Flipbook; f != (Flipbook{}) {
+		if a.Texture == "" || f.Columns < 1 || f.Columns > 32 || f.Rows < 1 || f.Rows > 32 {
+			return 0, fmt.Errorf("appearance.flipbook requires a texture and 1..32 columns and rows")
+		}
+		mode |= (f.Columns-1)<<14 | (f.Rows-1)<<19
+	}
+	return matrix.Float(mode), nil
 }
 
 type sample struct {
@@ -69,6 +144,7 @@ type sample struct {
 
 type layerPlan struct {
 	name, texture                          string
+	additive                               bool
 	capacity                               int
 	rate                                   float64
 	lifetime                               matrix.Vec2
@@ -92,8 +168,18 @@ func (p *Plan) Name() string           { return p.name }
 func (p *Plan) Layers() int            { return len(p.layers) }
 func (p *Plan) LayerName(i int) string { return p.layers[i].name }
 func (p *Plan) Texture(i int) string   { return p.layers[i].texture }
-func (p *Plan) Capacity() int          { return p.capacity }
-func (p *Plan) Wind() matrix.Vec3      { return p.wind }
+func (p *Plan) Additive(i int) bool    { return p.layers[i].additive }
+
+// FullQuad selects the four-vertex mesh for rectangular artwork and tiny
+// streaks. Other shapes can trim the transparent corners of the quad.
+func (p *Plan) FullQuad(i int) bool {
+	shape := int(p.layers[i].shape) & 15
+	return shape == spriteShape || shape == sparkShape || shape == arcShape
+}
+
+func (p *Plan) Shard(i int) bool  { return int(p.layers[i].shape)&15 == shardShape }
+func (p *Plan) Capacity() int     { return p.capacity }
+func (p *Plan) Wind() matrix.Vec3 { return p.wind }
 
 func Parse(data []byte) (*Plan, error) {
 	var e Effect
@@ -163,17 +249,9 @@ func (p *layerPlan) compile(l Layer, seed uint64) error {
 		texture: a.Texture, aspect: a.Aspect, seed: seed,
 		emission: emission, motion: motion,
 	}
-	switch a.Shape {
-	case "glow":
-		p.shape = 0
-	case "flame":
-		p.shape = 1
-	case "smoke":
-		p.shape = 2
-	case "spark":
-		p.shape = 3
-	default:
-		return fmt.Errorf("unknown appearance.shape %q", a.Shape)
+	p.additive = a.Blend == "additive"
+	if p.shape, err = a.renderMode(); err != nil {
+		return err
 	}
 	if a.Texture != "" && (strings.ContainsAny(a.Texture, "/\\:") || a.Texture == ".." || a.Texture == ".") {
 		return fmt.Errorf("texture must be a project content ID")

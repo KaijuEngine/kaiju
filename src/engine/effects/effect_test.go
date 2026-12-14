@@ -8,6 +8,28 @@ import (
 	"kaijuengine.com/vfx"
 )
 
+func TestRoundMeshCoverage(t *testing.T) {
+	verts, indices := roundMeshData()
+	var area matrix.Float
+	for i := 0; i < len(indices); i += 3 {
+		a, b, c := verts[indices[i]].Position, verts[indices[i+1]].Position, verts[indices[i+2]].Position
+		cross := b.Subtract(a).Cross(c.Subtract(a))
+		if cross[2] <= 0 {
+			t.Fatal("reversed winding")
+		}
+		area += .5 * cross[2]
+	}
+	if matrix.Abs(area-.828427) > 1e-5 {
+		t.Fatalf("covered area %g", area)
+	}
+	for i, v := range verts {
+		a, b := v.Position, verts[(i+1)%len(verts)].Position
+		if matrix.Abs(a.Add(b).Length()-1) > 1e-5 || v.UV0 != (matrix.Vec2{a[0] + .5, .5 - a[1]}) {
+			t.Fatalf("edge %d clips the disk or has distorted UVs", i)
+		}
+	}
+}
+
 func TestReuseDrawingBindings(t *testing.T) {
 	p, err := vfx.Campfire()
 	if err != nil {

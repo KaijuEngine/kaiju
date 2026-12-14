@@ -45,6 +45,7 @@ const (
 	MaterialDefinitionMaskedDepthCSM2   = "light_depth_masked_csm2.material"
 	MaterialDefinitionLightCubeDepth    = "light_cube_depth.material"
 	MaterialDefinitionVFX               = "vfx_transparent.material"
+	MaterialDefinitionVFXAdditive       = "vfx_additive.material"
 
 	MaterialDefinitionEdTransformWire = "ed_transform_wire.material"
 	MaterialDefinitionEdFrustumWire   = "ed_frustum_wire.material"

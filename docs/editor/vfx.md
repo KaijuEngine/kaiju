@@ -2,12 +2,18 @@
 title: VFX preview | Kaiju Engine Editor
 ---
 
-# Preview a windblown campfire
+# Preview particle effects
 
 Open **VFX** to start the built-in campfire. Pause the effect to inspect a frame,
 reverse the wind to see the plume change direction, or restart to replay the
 same sequence. Restart keeps your current wind. **Load campfire** restores
 the authored values.
+
+Try [Violet Ascension](../examples/vfx/violet-ascension.vfx) for a 15-layer
+spell with a bladed seal, a fractured core, branching lightning, shockwaves
+and tumbling obsidian shards. Copy it into your project's `Content` folder and open the imported
+effect. The five-second loop needs no external textures. Its stone platform
+and pillars belong to the integration scene.
 
 ## Make your own variation
 
@@ -72,8 +78,11 @@ binding were removed. Reauthor existing effects and replace their bindings.
 | `emission.shape` | Uniform XZ `disk` (default), XZ `ring`, `sphere` surface or solid `ball`. |
 | `velocity`, `spread` | Initial XYZ units per second and independent random half-ranges. |
 | `acceleration`, `windResponse` | XYZ units per second squared plus the effect wind multiplied by the layer response. |
-| `appearance.shape` | Procedural mask, one of `flame`, `glow`, `smoke`, or `spark`. Flames and sparks follow projected velocity. |
-| `appearance.texture` | Optional project texture ID. Its red channel multiplies the procedural mask. |
+| `appearance.shape` | `flame`, `glow`, `smoke`, `spark`, `orb`, `sigil`, `sprite`, `arc`, `shockwave` or `shard`. Flames and sparks follow projected velocity. |
+| `appearance.blend` | `weighted` (default) for smoke, fire and translucent surfaces, or `additive` for emitted light. |
+| `appearance.softDistance` | Fade within this view-space distance of opaque surfaces, in world units. Zero disables fading. Positive values range from 0.0001 to 1,000. |
+| `appearance.texture` | Project texture ID. Required for `sprite`, which multiplies authored color and opacity by the image's RGBA. On procedural shapes an optional texture multiplies the mask by its red channel. |
+| `appearance.flipbook` | Optional `columns` and `rows` from 1 to 32 each. Plays the texture's cells from left to right, top to bottom, once over the particle's life. |
 | `appearance.size`, `aspect` | Width keys in world units and height divided by width. Default aspect is 1. |
 | `appearance.color`, `opacity` | RGB hex keys and optional opacity keys from 0 to 1. Default opacity is 1. |
 | `appearance.emission` | RGB multiplier. Omitted or zero uses 1. |
@@ -81,6 +90,48 @@ binding were removed. Reauthor existing effects and replace their bindings.
 The compiler bakes each curve from 1–256 evenly spaced linear keys across
 particle age. A plan supports up to 128 layers and 1,048,576 reserved sprites.
 The simulation advances at 60 Hz and limits catch-up to 250 ms per call.
+
+## Materials and depth
+
+Use weighted transparency for layers that obscure the world. Additive layers
+draw after the weighted resolve and brighten everything behind them, including
+smoke. Both modes depth-test against opaque geometry. Use a small
+`softDistance` on sparks and a larger one on broad smoke plumes. Leave it
+at zero for a seal that sits just above a floor. The renderer quantizes
+positive distances to 20 steps per octave, within 1.8% of the authored value.
+
+To tune the spell, start with the following shapes.
+
+- `sigil` and `shockwave` lie on the XZ plane. The seal turns once per
+  lifetime as the outer blades counter-rotate. Animate the wave's size
+  from small to large for an expanding impact.
+- `arc` draws a branching lightning ribbon. Its endpoints span the height
+  of the sprite, centered vertically on the particle. With aspect at most
+  one it travels from a random point on a ring to the center above it.
+  With aspect above one it fans out from the base instead. The ring radius
+  is 33% of the width. Overlap short bursts for an electrical discharge.
+- `orb` draws an eclipsed core whose fissure opens near the end of its
+  life. Use weighted blending to keep the center dark.
+- `shard` spins a faceted 3D crystal about two axes. Increase aspect to
+  elongate it and use a ring emitter with a vortex to orbit the seal.
+
+For an animated explosion, try this `appearance` object with the content ID
+of a 4×4 RGBA sheet. Give every cell equal dimensions and pad the artwork
+inside each cell for filtering at smaller mip levels.
+
+```json
+{
+  "shape": "sprite", "texture": "replace-with-texture-id",
+  "flipbook": {"columns": 4, "rows": 4},
+  "blend": "additive", "softDistance": 0.18,
+  "size": [0.4, 1.75, 2.1], "color": ["#ffffff", "#ffa657"],
+  "opacity": [0.8, 1, 0], "emission": 1.6
+}
+```
+
+Custom render passes for the stock VFX shaders must expose `opaque.depth` as
+both the read-only depth attachment and input attachment 0. Disable depth
+writes. The engine's stock passes already provide these settings.
 
 ## Timing and motion
 
@@ -179,11 +230,15 @@ $env:CGO_ENABLED = '0'
 Set-Location src
 go test ./vfx ./engine/effects ./rendering
 go test ./vfx -bench . -benchmem -count=5
+go test ./rendering -run '^TestSprite' -bench '^BenchmarkSpriteCapture' -benchmem -count=3
 go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
 Set-Location ..
 .\kaijuengine.com.exe -integrationtest=campfire
 .\kaijuengine.com.exe -integrationtest=campfire-alloc
 .\kaijuengine.com.exe -integrationtest=effect-preview
+.\kaijuengine.com.exe -integrationtest=violet-ascension
+.\kaijuengine.com.exe -integrationtest=vfx-materials
+.\kaijuengine.com.exe -integrationtest=vfx-million
 ```
 
 The campfire test writes `campfire.png`. Set `KAIJU_CAMPFIRE_VIDEO` to a
@@ -193,6 +248,11 @@ change. The editor test changes an imported source in an isolated project
 and writes `effect-preview.png`. CPU benchmarks measure one tick with births,
 deaths, motion, curve sampling and sprite preparation. They exclude graphics
 submission and GPU time.
+
+The spell test writes `violet-ascension.png` and `violet-afterglow.png`.
+Set `KAIJU_VIOLET_VIDEO` to a fresh MP4 path for one full loop. The
+material test samples rendered pixels for occlusion, soft fades in both
+blend modes, additive overlap, flipbook order and transparency.
 
 ## Phase 1 baseline
 
@@ -234,3 +294,38 @@ In a separate debug/editor Vulkan run at 1280×720, the campfire scene recorded
 zero Go heap allocations, bytes allocated and collections over 360 warmed
 frames. This measures the running scene. Compilation, registration, source
 reload, video recording and driver memory allocation are outside that check.
+
+## Phase 3 rendering
+
+The renderer takes one immutable snapshot per view. It tests groups of
+256 sprites against the camera, copies fully visible groups together and
+individually tests sprites along frustum boundaries. Invisible sprites
+still simulate. A visible instance uses 64 bytes, independent of the
+device's uniform-buffer alignment. A view with 100,000 visible sprites
+therefore uploads 6.4 MB of instance data. With half of those visible the
+upload is 3.2 MB. Fully culled batches upload no sprite data. Each view
+reserves storage for the full capacity.
+
+Most round shapes use an eight-vertex footprint tangent to the circular
+mask. It removes 17.16% of the quad area at the cost of four extra vertices.
+Sparks, arcs and full-color sprites use quads. Shards use a twelve-triangle
+mesh. Material, texture and mesh changes can split batches.
+
+In the debug editor Vulkan build on a Ryzen 9 7900X and RTX 4080 SUPER at
+1280×720, `vfx-million` measured 240 frames after warming 120. The test
+advances one 60 Hz tick per rendered frame with one million small additive
+sparks, continuously replacing them across a spherical volume.
+
+| Measurement | Result |
+|---|---:|
+| Median GPU duration of the additive pass | 4.599 ms |
+| 95th percentile GPU duration of the additive pass | 5.290 ms |
+| Mean elapsed time per frame | 12.788 ms |
+| Process-wide Go allocations during measurement | 9 allocations, 1,008 bytes |
+| Go garbage collections | 0 |
+
+The GPU timestamps exclude CPU simulation and presentation. Frame time
+includes overlapping CPU and GPU work. Larger sprites, smoke, high
+resolutions and overlapping layers can increase fill cost considerably.
+The separate campfire test again recorded zero Go allocations and
+collections over 360 warmed frames.

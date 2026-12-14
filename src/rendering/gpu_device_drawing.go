@@ -74,6 +74,17 @@ func (g *GPUDevice) FlushForReadback() bool {
 	return g.flushQueuedCommandsImpl()
 }
 
+// Keep pipeline binding 1 and the upload stride identical. VFX records are
+// vertex attributes only, so they don't need uniform-buffer offset padding.
+// A packed stride lets copyInstances upload the visible prefix in one copy.
+func (g *GPUPhysicalDevice) instanceVertexStride(shader *Shader) uintptr {
+	stride := uintptr(shader.DriverData.Stride)
+	if shader.data.Vertex == "vfx.vert.spv" {
+		return stride
+	}
+	return g.PadBufferSize(stride)
+}
+
 func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, state *DrawInstanceViewState) error {
 	defer tracing.NewRegion("GPUDevice.resizeUniformBuffer").End()
 	currentCount := len(group.Instances)
@@ -128,7 +139,7 @@ func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, 
 	}
 	if currentCount > 0 {
 		group.generateInstanceDriverData(g, material, state)
-		iSize := g.PhysicalDevice.PadBufferSize(uintptr(material.Shader.DriverData.Stride))
+		iSize := g.PhysicalDevice.instanceVertexStride(material.Shader)
 		state.instanceBuffer.size = iSize
 		if group.static != nil {
 			// Only the compacted stream is bound to the GPU. Keep one small
