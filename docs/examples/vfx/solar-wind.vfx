@@ -19,6 +19,7 @@
     },
     {
       "name": "Outer dust", "capacity": 36000, "rate": 12000, "lifetime": [3, 3],
+      "qualityPriority": "background",
       "radius": 2.35, "spread": [0, 0.1, 0],
       "motion": [
         {"type": "vortex", "axis": [-0.13, 1, 0.08], "strength": 0.78},
@@ -31,6 +32,7 @@
     },
     {
       "name": "Polar jets", "capacity": 24000, "rate": 12000, "lifetime": [2, 2],
+      "qualityPriority": "high",
       "radius": 0.022, "spread": [0.08, 1.08, 0.08],
       "appearance": {
         "shape": "spark", "blend": "additive", "size": [0.006, 0.008, 0.004], "aspect": 4,

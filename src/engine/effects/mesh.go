@@ -33,6 +33,11 @@ func shardMesh(cache *rendering.MeshCache) *rendering.Mesh {
 	if mesh, ok := cache.FindMesh(key); ok {
 		return mesh
 	}
+	verts, ids := shardMeshData()
+	return cache.Mesh(key, verts, ids)
+}
+
+func shardMeshData() ([]rendering.Vertex, []uint32) {
 	rim := [6]matrix.Vec3{{.4, .12, 0}, {.16, .06, .32}, {-.19, .17, .31}, {-.4, .03, 0}, {-.22, .13, -.31}, {.22, .04, -.32}}
 	var verts []rendering.Vertex
 	var ids []uint32
@@ -50,5 +55,5 @@ func shardMesh(cache *rendering.MeshCache) *rendering.Mesh {
 			}
 		}
 	}
-	return cache.Mesh(key, verts, ids)
+	return verts, ids
 }

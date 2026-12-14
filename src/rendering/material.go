@@ -187,7 +187,7 @@ func (d *MaterialData) CompileExt(assets assets.Database, device *GPUDevice, cop
 		c.renderPass = pass
 	}
 	c.pipelineInfo = sp.Compile(&device.PhysicalDevice)
-	if c.shaderInfo.Vertex == "vfx.vert.spv" {
+	if isVFXVertex(c.shaderInfo.Vertex) {
 		if err := c.validateVFXDepth(); err != nil {
 			return c, err
 		}

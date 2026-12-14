@@ -49,9 +49,13 @@ type Workspace struct {
 	poll, readout   float64
 	refreshPending  bool
 	recipes         []string
+	triggers        []string
 	shift           *document.Element
 	shiftX          matrix.Float
 	revealSelection bool
+	gallery         galleryState
+	production      productionState
+	scene           scenePreview
 }
 
 func (*Workspace) ID() string                         { return ID }
@@ -61,11 +65,24 @@ func (*Workspace) Hotkeys() []common_workspace.HotKey { return nil }
 
 func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error {
 	w.ed = ed
+	w.player.cacheEnabled = true
 	w.exposure = 1
 	actions := map[string]func(*document.Element){
-		"restart":     func(_ *document.Element) { w.player.restart() },
-		"pause":       func(_ *document.Element) { w.player.paused = !w.player.paused },
-		"wind":        func(_ *document.Element) { w.endComparison(); w.player.reverseWind() },
+		"restart":       func(_ *document.Element) { w.player.restart() },
+		"pause":         func(_ *document.Element) { w.player.paused = !w.player.paused },
+		"wind":          func(_ *document.Element) { w.endComparison(); w.player.reverseWind() },
+		"previewRender": w.changeRenderSettings,
+		"previewTrigger": func(e *document.Element) {
+			w.endComparison()
+			w.player.setTrigger(e.UI.ToSelect().Value())
+			w.player.restart()
+		},
+		"moveSource": func(_ *document.Element) {
+			w.player.setMoving(!w.player.moving)
+			if w.original.preview != nil {
+				w.original.setMoving(w.player.moving)
+			}
+		},
 		"compare":     func(_ *document.Element) { w.compare() },
 		"loop":        func(_ *document.Element) { w.player.loop = !w.player.loop },
 		"stepBack":    func(_ *document.Element) { w.player.step(-1) },
@@ -110,11 +127,18 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	}
 	maps.Copy(actions, w.timelineFuncs())
 	maps.Copy(actions, w.inspectorFuncs())
+	maps.Copy(actions, w.parameterFuncs())
+	maps.Copy(actions, w.galleryFuncs())
+	maps.Copy(actions, w.productionFuncs())
+	maps.Copy(actions, w.sceneFuncs())
 	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/effect_preview.go.html", nil, actions); err != nil {
 		return err
 	}
+	w.initGallery()
 	w.element("scrub").UI.ToSlider().SetBGColor(matrix.NewColor(.16, .15, .15, 1))
 	w.element("scrub").UI.ToSlider().SetFGColor(matrix.NewColor(1, .55, .35, 1))
+	w.fx("ParamSlider").UI.ToSlider().SetBGColor(matrix.NewColor(.16, .15, .15, 1))
+	w.fx("ParamSlider").UI.ToSlider().SetFGColor(matrix.NewColor(1, .55, .35, 1))
 	w.element("newMarker").UI.ToInput().SetSubmitOnBlur(false)
 	for _, preset := range vfx.Library() {
 		w.element("vfxPreset").UI.ToSelect().AddOption(preset.Name, preset.ID)
@@ -127,6 +151,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 			slog.Error("opening VFX", "error", err)
 			return
 		}
+		w.closeGallery()
 		w.confirmReplace(func() { w.load(id) })
 	})
 	return nil
@@ -161,7 +186,9 @@ func (w *Workspace) Open() {
 	view.Open()
 	if w.restoreCamera == nil {
 		w.grid = view.IsGridVisible()
-		w.origin = w.Host.PrimaryCamera().LookAt()
+		// World-space colliders and headless samples share a fixed origin.
+		// Retain the Stage camera separately and restore it on close.
+		w.origin = matrix.Vec3Zero()
 		if c, ok := w.Host.PrimaryCamera().(*cameras.TurntableCamera); ok {
 			yaw, pitch, zoom, target := matrix.Rad2Deg(c.Yaw()), matrix.Rad2Deg(c.Pitch()), c.Zoom(), c.LookAt()
 			w.restoreCamera = func() { c.SetYawPitchZoom(yaw, pitch, zoom); c.SetLookAt(target) }
@@ -182,10 +209,12 @@ func (w *Workspace) frameEffect() {
 	}
 }
 
-// Retain Stage camera navigation but keep selection and transforms out of VFX.
-func (*Workspace) UpdateViewportTool(*editor_stage_view.StageView) bool { return true }
-
 func (w *Workspace) Close() {
+	w.clearVolume()
+	if w.scene.entity != "" {
+		w.detachStage()
+	}
+	w.closeGallery()
 	w.capture.Close()
 	w.endComparison()
 	w.floor.hide()
@@ -225,8 +254,14 @@ func (w *Workspace) Update(dt float64) {
 	if w.UiMan.IsUpdateDisabled() || w.IsBlurred {
 		return
 	}
+	if w.gallery.open || w.capture != nil {
+		w.clearVolume()
+	}
+	if w.updateGallery(dt) {
+		return
+	}
 	w.poll -= dt
-	if w.poll <= 0 && !w.IsFocusedOnInput() && w.shift == nil && w.inspector.drag == nil {
+	if w.poll <= 0 && !w.editing() {
 		w.poll = .25
 		w.checkSource()
 	}
@@ -240,7 +275,7 @@ func (w *Workspace) Update(dt float64) {
 		w.refreshTimeline()
 		w.refreshInspector()
 	}
-	if !w.UiMan.Group.HasRequests() && !w.IsFocusedOnInput() {
+	if w.capture == nil && !w.UiMan.Group.HasRequests() && !w.IsFocusedOnInput() {
 		if w.Host.Window.Keyboard.KeyDown(hid.KeyboardKeySpace) {
 			w.player.paused = !w.player.paused
 		}
@@ -263,6 +298,7 @@ func (w *Workspace) Update(dt float64) {
 		w.capture.player.update(0, w.origin)
 		return
 	}
+	w.followStage()
 	if w.original.preview != nil {
 		if !w.player.paused {
 			w.endComparison()
@@ -273,6 +309,7 @@ func (w *Workspace) Update(dt float64) {
 	}
 	w.syncFloor()
 	w.player.update(dt, w.origin)
+	w.updateVolume()
 	w.updatePlayhead()
 	w.readout -= dt
 	if w.readout <= 0 || w.player.paused {
@@ -283,16 +320,20 @@ func (w *Workspace) Update(dt float64) {
 
 var studios = [...]rendering.SkyEnvironment{
 	{Zenith: matrix.Vec3{.002, .003, .01}, Horizon: matrix.Vec3{.017, .019, .032}, Ground: matrix.Vec3{.004, .004, .01}},
-	{Zenith: matrix.Vec3{.04, .04, .04}, Horizon: matrix.Vec3{.15, .15, .15}, Ground: matrix.Vec3{.03, .03, .03}},
-	{Zenith: matrix.Vec3{.08, .25, .63}, Horizon: matrix.Vec3{.67, .82, 1}, Ground: matrix.Vec3{.1, .09, .07}},
+	{Zenith: matrix.Vec3{.04, .04, .04}, Horizon: matrix.Vec3{.15, .15, .15}, Ground: matrix.Vec3{.03, .03, .03},
+		SunDirection: matrix.Vec3{-.6, .48, .64}, SunRadiance: matrix.Vec3{3, 2.9, 2.75}},
+	{Zenith: matrix.Vec3{.08, .25, .63}, Horizon: matrix.Vec3{.67, .82, 1}, Ground: matrix.Vec3{.1, .09, .07},
+		SunDirection: matrix.Vec3{.6, .8, 0}, SunRadiance: matrix.Vec3{4, 3.8, 3.4}},
+	{}, // Black backdrop for additive atlas captures.
 }
 
 type playbackReadout struct {
-	execution                       string
-	target, live, capacity          int
-	dropped                         uint64
-	duration, speed                 float64
-	paused, loop, reversed, seeking bool
+	execution                               string
+	quality, lighting                       int
+	target, live, capacity                  int
+	dropped                                 uint64
+	duration, speed                         float64
+	paused, loop, reversed, moving, seeking bool
 }
 
 func (w *Workspace) refreshPlayback() {
@@ -302,7 +343,11 @@ func (w *Workspace) refreshPlayback() {
 	}
 	live, dropped := p.stats(-1)
 	var execution string
+	quality := 100
+	lighting := 0
 	if w.selected >= 0 && w.selected < p.plan.Layers() && p == &w.player {
+		quality = p.preview.LayerQualityPercent(w.selected)
+		lighting = p.preview.LayerLightingPercent(w.selected)
 		switch p.preview.LayerExecution(w.selected) {
 		case "analytical":
 			execution = "GPU analytical    "
@@ -311,8 +356,11 @@ func (w *Workspace) refreshPlayback() {
 		case "cpu":
 			execution = "CPU    "
 		}
+		if p.preview.GPUEventSchedule(w.selected) {
+			execution = "GPU events    "
+		}
 	}
-	next := playbackReadout{execution, p.target, live, p.plan.Capacity(), dropped, p.duration, w.player.speed, p.paused, w.player.loop, w.player.reversed, p.seeking()}
+	next := playbackReadout{execution, quality, lighting, p.target, live, p.plan.Capacity(), dropped, p.duration, w.player.speed, p.paused, w.player.loop, w.player.reversed, p.moving, p.seeking()}
 	if w.lastReadout == next {
 		return
 	}
@@ -333,11 +381,22 @@ func (w *Workspace) refreshPlayback() {
 		wind = "Reset wind"
 	}
 	w.element("wind").InnerLabel().SetText(wind)
+	source := "Move source"
+	if next.moving {
+		source = "Reset source"
+	}
+	w.element("moveSource").InnerLabel().SetText(source)
 	state := ""
 	if p.seeking() {
 		state = "  Seeking"
 	}
 	w.element("vfxTime").InnerLabel().SetText(fmt.Sprintf("%.2f / %.2f s%s", p.seconds(), p.duration, state))
+	if quality < 100 {
+		execution += fmt.Sprintf("%d%%    ", quality)
+	}
+	if lighting > 0 && lighting < 100 {
+		execution += fmt.Sprintf("Lit %d%%    ", lighting)
+	}
 	w.element("vfxStats").InnerLabel().SetText(fmt.Sprintf("%s%d / %d live    %d dropped", execution, live, next.capacity, dropped))
 }
 
@@ -354,6 +413,7 @@ func (w *Workspace) compare() {
 	}
 	plan, err := vfx.Parse(w.baseline)
 	if err == nil {
+		w.original.budget = w.player.budget
 		err = w.original.replace(w.Host, plan, true)
 	}
 	if err != nil {
@@ -361,6 +421,11 @@ func (w *Workspace) compare() {
 		return
 	}
 	w.original.setDuration(w.player.duration)
+	w.original.sourcePose = w.player.sourcePose
+	w.original.moving = w.player.moving
+	if plan.HasTrigger(w.player.trigger) {
+		w.original.trigger = w.player.trigger
+	}
 	w.player.paused = true
 	w.player.setVisible(false)
 	w.element("compare").InnerLabel().SetText("Show edits")

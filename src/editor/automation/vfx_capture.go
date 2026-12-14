@@ -13,30 +13,45 @@ import (
 	"time"
 
 	"kaijuengine.com/automation/mcp"
+	"kaijuengine.com/editor/authoring/vfxdoc"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
 
 // VFXOptions shares time and contact sheet layout between both renderers.
-// Span and LookAt set the orthographic camera of the CPU diagnostic only.
+// Span controls vertical orthographic size on CPU or framing diameter in Vulkan.
 type VFXOptions struct {
-	Time    float64      `json:"time"`
-	Times   []float64    `json:"times"`
-	Columns int          `json:"columns"`
-	Width   int          `json:"width"`
-	Height  int          `json:"height"`
-	Span    matrix.Float `json:"span"`
-	LookAt  matrix.Vec3  `json:"lookAt"`
-	Layer   string       `json:"layer"`
-	Solo    []string     `json:"solo"`
+	Time          float64             `json:"time"`
+	Times         []float64           `json:"times"`
+	Columns       int                 `json:"columns"`
+	Width         int                 `json:"width"`
+	Height        int                 `json:"height"`
+	Span          matrix.Float        `json:"span"`
+	LookAt        matrix.Vec3         `json:"lookAt"`
+	Layer         string              `json:"layer"`
+	Solo          []string            `json:"solo"`
+	Moving        *bool               `json:"moving"`
+	Trigger       *string             `json:"trigger"`
+	Parameters    vfx.ParameterValues `json:"parameters"`
+	Yaw           matrix.Float        `json:"yaw"`
+	Pitch         matrix.Float        `json:"pitch"`
+	Studio        string              `json:"studio"`
+	Exposure      matrix.Float        `json:"exposure"`
+	Transparent   bool                `json:"transparent"`
+	Overdraw      *bool               `json:"overdraw"`
+	Quality       *int                `json:"qualityPercent"`
+	Resolution    *string             `json:"resolution"`
+	ProfileFrames int                 `json:"profileFrames"`
+	Settle        int                 `json:"settle"`
+	right, up     matrix.Vec3
 }
 
 // VFXSamples validates capture options for headless and editor sessions.
 // Times are rounded to fixed 60 Hz ticks and keep the caller's order.
 func VFXSamples(a Args, sheet bool) (VFXOptions, error) {
-	o := VFXOptions{Time: 1, Width: 960, Height: 540, Span: 5.5, LookAt: matrix.Vec3{0, 1, 0}}
+	o := VFXOptions{Time: 1, Width: 960, Height: 540, Span: 5.5, LookAt: matrix.Vec3{0, 1, 0}, Pitch: -20, Exposure: 1, Settle: 3}
 	opts := Args{}
-	for _, k := range []string{"time", "times", "columns", "width", "height", "span", "lookAt", "layer", "solo"} {
+	for _, k := range []string{"time", "times", "columns", "width", "height", "span", "lookAt", "layer", "solo", "moving", "trigger", "parameters", "yaw", "pitch", "studio", "exposure", "transparent", "overdraw", "qualityPercent", "resolution", "profileFrames", "settle"} {
 		if v, ok := a[k]; ok {
 			if v == nil {
 				return o, fmt.Errorf("vfx: %s cannot be null", k)
@@ -64,6 +79,23 @@ func VFXSamples(a Args, sheet bool) (VFXOptions, error) {
 	if err := json.Unmarshal(raw, &o); err != nil {
 		return o, fmt.Errorf("vfx sample options: %w", err)
 	}
+	if !(o.Yaw >= -360 && o.Yaw <= 360 && o.Pitch >= -89 && o.Pitch <= 89 && o.Exposure >= 0.01 && o.Exposure <= 16) {
+		return o, errors.New("vfx: yaw must be in [-360,360], pitch in [-89,89] degrees and exposure in [0.01,16]")
+	}
+	switch o.Studio {
+	case "", "night", "studio", "day", "black":
+	default:
+		return o, errors.New("vfx: studio must be night, studio, day or black")
+	}
+	if opts["profileFrames"] != nil && (o.ProfileFrames < 1 || o.ProfileFrames > 120) {
+		return o, errors.New("vfx: use 1..120 profileFrames")
+	}
+	if o.Settle < 0 || o.Settle > 300 {
+		return o, errors.New("settle must be between 0 and 300 frames")
+	}
+	y, p := matrix.Deg2Rad(o.Yaw), matrix.Deg2Rad(o.Pitch)
+	o.right = matrix.Vec3{matrix.Cos(y), 0, -matrix.Sin(y)}
+	o.up = matrix.Vec3{matrix.Sin(y) * matrix.Sin(p), matrix.Cos(p), matrix.Cos(y) * matrix.Sin(p)}
 	if opts["layer"] != nil {
 		if o.Layer == "" || opts["solo"] != nil {
 			return o, errors.New("vfx: use a single layer name or solo")
@@ -108,6 +140,8 @@ type vfxReplay struct {
 	plan     *vfx.Plan
 	layers   []vfx.Layer
 	player   vfx.Player
+	moving   bool
+	trigger  string
 	tick     int
 	visible  []bool
 	peak     []int
@@ -128,7 +162,26 @@ func (o *VFXOptions) replay(ctx context.Context, data []byte) (*vfxReplay, error
 		return nil, err
 	}
 	s := &vfxReplay{plan: plan, layers: effect.Layers, tick: -1, visible: visible, peak: make([]int, plan.Layers())}
+	s.moving = o.Moving != nil && *o.Moving
+	if o.Trigger != nil {
+		s.trigger = *o.Trigger
+	}
+	if s.trigger != "" && !plan.HasTrigger(s.trigger) {
+		return nil, fmt.Errorf("vfx: unknown trigger %q", s.trigger)
+	}
+	if err := o.Parameters.Validate(plan); err != nil {
+		return nil, err
+	}
 	s.player, _ = plan.NewPool(1).Acquire()
+	if o.Parameters != nil {
+		if err := o.Parameters.Apply(plan, s.player); err != nil {
+			s.player.Release()
+			return nil, err
+		}
+	}
+	if s.trigger != "" {
+		s.player.Trigger(s.trigger)
+	}
 	return s, nil
 }
 
@@ -160,12 +213,13 @@ func (s *vfxReplay) advance(ctx context.Context, seconds float64, timings *[]tim
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		origin := vfxdoc.PreviewOrigin(matrix.Vec3{}, s.tick+1, s.moving)
 		if timings != nil {
 			start := time.Now()
-			s.player.Step(vfx.Tick, matrix.Vec3{})
+			s.player.Step(vfx.Tick, origin)
 			*timings = append(*timings, time.Since(start))
 		} else {
-			s.player.Step(vfx.Tick, matrix.Vec3{})
+			s.player.Step(vfx.Tick, origin)
 		}
 		s.tick++
 		live := 0
@@ -238,8 +292,9 @@ func profileVFX(ctx context.Context, data []byte, a Args) (any, error) {
 		total += d
 	}
 	return Args{
-		"name": s.plan.Name(), "time": o.Times[0], "ticks": len(timings),
-		"capacity": s.plan.Capacity(), "renderCapacity": s.plan.RenderCapacity(), "live": live, "visible": visible, "peakLive": s.peakLive, "dropped": dropped, "layers": layers,
+		"name": s.plan.Name(), "time": o.Times[0], "ticks": len(timings), "moving": s.moving, "trigger": s.trigger,
+		"overrides": o.Parameters.Clone(),
+		"capacity":  s.plan.Capacity(), "renderCapacity": s.plan.RenderCapacity(), "live": live, "visible": visible, "peakLive": s.peakLive, "dropped": dropped, "layers": layers,
 		"measurement": "Single-thread CPU Step from tick zero, excluding setup, bounds and rendering",
 		"cpuTotalNs":  total.Nanoseconds(), "cpuMeanNs": total.Nanoseconds() / int64(len(timings)),
 		"cpuP95Ns": timings[(95*len(timings)-1)/100].Nanoseconds(),
@@ -250,6 +305,24 @@ func captureVFX(ctx context.Context, data []byte, a Args) (mcp.Result, error) {
 	o, err := VFXSamples(a, true)
 	if err != nil {
 		return mcp.Result{}, err
+	}
+	if o.ProfileFrames != 0 || o.Quality != nil || o.Resolution != nil {
+		return mcp.Result{}, errors.New("vfx: profileFrames, qualityPercent and resolution require the editor")
+	}
+	if o.Transparent && (o.Studio != "" || o.Overdraw != nil && *o.Overdraw) {
+		return mcp.Result{}, errors.New("vfx: transparent needs the default background without overdraw")
+	}
+	background := matrix.Vec3{.003, .004, .012}
+	switch o.Studio {
+	case "black":
+		background = matrix.Vec3{}
+	case "studio":
+		background = matrix.Vec3{.15, .15, .15}
+	case "day":
+		background = matrix.Vec3{.67, .82, 1}
+	}
+	if o.Transparent {
+		background = matrix.Vec3{}
 	}
 	s, err := o.replay(ctx, data)
 	if err != nil {
@@ -279,10 +352,11 @@ func captureVFX(ctx context.Context, data []byte, a Args) (mcp.Result, error) {
 		clear(pixels)
 		before := budget
 		live := 0
+		instances := 0
 		for _, additive := range []bool{false, true} {
 			if additive {
 				for j := range pixels {
-					pixels[j].resolve()
+					pixels[j].resolve(background)
 				}
 			}
 			for j, selected := range s.visible {
@@ -294,6 +368,7 @@ func captureVFX(ctx context.Context, data []byte, a Args) (mcp.Result, error) {
 					continue
 				}
 				sprites := s.player.RenderSprites(j)
+				instances += len(sprites)
 				appearance := &s.layers[j].Appearance
 				mask := masks[appearance.Texture]
 				for k, sprite := range sprites {
@@ -309,21 +384,30 @@ func captureVFX(ctx context.Context, data []byte, a Args) (mcp.Result, error) {
 		x0, y0 := (i%o.Columns)*w, (i/o.Columns)*h
 		for j, p := range pixels {
 			base := img.PixOffset(x0+j%w, y0+j/w)
-			for k, c := range p.rgb {
-				img.Pix[base+k] = byte(255 * matrix.Sqrt(1-1/(1+c)))
+			alpha := byte(255)
+			if o.Transparent {
+				alpha = byte(255 * p.coverage)
 			}
-			img.Pix[base+3] = 255
+			if o.Overdraw != nil && *o.Overdraw {
+				n := matrix.Float(p.hits)
+				p.rgb = matrix.Vec3{max(0, n-2) * .25, min(1, n*.25), min(1, n) * .5}
+			}
+			for k, c := range p.rgb {
+				img.Pix[base+k] = byte(255 * matrix.Sqrt(1-1/(1+c*o.Exposure)))
+				alpha = max(alpha, img.Pix[base+k])
+			}
+			img.Pix[base+3] = alpha
 		}
-		frames[i] = Args{"time": o.Times[i], "tick": s.tick, "visible": live, "spriteRectPixels": before - budget}
+		frames[i] = Args{"time": o.Times[i], "tick": s.tick, "visible": live, "renderInstances": instances, "spriteRectPixels": before - budget, "moving": s.moving, "trigger": s.trigger, "yaw": o.Yaw, "pitch": o.Pitch, "studio": o.Studio, "exposure": o.Exposure}
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
 		return mcp.Result{}, err
 	}
 	result := Args{"target": "vfx", "name": s.plan.Name(), "renderer": "CPU sprite diagnostic",
-		"limitations": "Approximate geometry, decals and blending. No project textures, scene depth, lights, distortion or post-processing. Use editor capture for final appearance.",
+		"limitations": "Approximate geometry, decals and blending. No project textures, cinematic shading, volumes, scene depth, lights, distortion or post-processing. Use editor capture for final appearance.",
 		"width":       o.Width, "height": o.Height, "columns": o.Columns, "rows": o.Rows(), "frames": frames,
-		"lookAt": o.LookAt, "span": o.Span, "solo": o.Solo}
+		"lookAt": o.LookAt, "span": o.Span, "solo": o.Solo, "moving": s.moving, "trigger": s.trigger, "overrides": o.Parameters.Clone()}
 	if len(frames) == 1 {
 		result["time"] = o.Times[0]
 	}
@@ -334,10 +418,10 @@ func captureVFX(ctx context.Context, data []byte, a Args) (mcp.Result, error) {
 type vfxPixel struct {
 	rgb              matrix.Vec3
 	weight, coverage matrix.Float
+	hits             uint32
 }
 
-func (p *vfxPixel) resolve() {
-	base := matrix.Vec3{.003, .004, .012}
+func (p *vfxPixel) resolve(base matrix.Vec3) {
 	if p.weight == 0 {
 		p.rgb = base
 		return
@@ -345,9 +429,8 @@ func (p *vfxPixel) resolve() {
 	p.rgb = base.Scale(1 - p.coverage).Add(p.rgb.Scale(p.coverage / p.weight))
 }
 
-func vfxProject(v matrix.Vec3) matrix.Vec2 {
-	// Looking down by 20 degrees, with the positive Y axis pointing up.
-	return matrix.Vec2{v[0], .939693*v[1] - .342020*v[2]}
+func (o *VFXOptions) project(v matrix.Vec3) matrix.Vec2 {
+	return matrix.Vec2{v.Dot(o.right), v.Dot(o.up)}
 }
 
 func (o *VFXOptions) drawSprite(ctx context.Context, pixels []vfxPixel, w, h int, s vfx.Sprite, appearance *vfx.Appearance, texture *image.Gray, additive bool, budget *int) error {
@@ -355,33 +438,33 @@ func (o *VFXOptions) drawSprite(ctx context.Context, pixels []vfxPixel, w, h int
 		return nil
 	}
 	scale := matrix.Float(h) / o.Span
-	center := vfxProject(s.Position.Subtract(o.LookAt)).Scale(scale)
+	center := o.project(s.Position.Subtract(o.LookAt)).Scale(scale)
 	up := matrix.Vec2{0, 1}
 	shape := appearance.Shape
 	switch shape {
 	case "flame", "spark":
-		if v := vfxProject(s.Velocity); v.Length() > .01 {
+		if v := o.project(s.Velocity); v.Length() > .01 {
 			up = v.Normal()
 		}
 	case "beam", "ribbon":
-		axis := vfxProject(s.Velocity)
+		axis := o.project(s.Velocity)
 		s.Height = axis.Length()
 		if s.Height > 0 {
 			up = axis.Normal()
 		}
 	case "decal":
-		s.Height = s.Width * .342020
+		s.Height = s.Width * matrix.Abs(o.up[2]*o.right[0]-o.up[0]*o.right[2])
 	case "sigil", "shockwave":
-		s.Height *= .342020
+		s.Height *= matrix.Abs(o.up[2]*o.right[0] - o.up[0]*o.right[2])
 	case "arc":
 		angle := 6.283185*s.Phase + .38*s.Age
 		base := matrix.Vec3{.33 * s.Width * matrix.Cos(angle), 0, .33 * s.Width * matrix.Sin(angle)}
-		center.AddAssign(vfxProject(base).Scale(scale * .5))
+		center.AddAssign(o.project(base).Scale(scale * .5))
 		if s.Height <= s.Width {
 			base = base.Negative()
 		}
 		base[1] = s.Height
-		axis := vfxProject(base)
+		axis := o.project(base)
 		s.Width, s.Height = .33*s.Width, axis.Length()
 		if s.Height > 0 {
 			up = axis.Normal()
@@ -436,6 +519,9 @@ func (o *VFXOptions) drawSprite(ctx context.Context, pixels []vfxPixel, w, h int
 			}
 			p := &pixels[j*w+i]
 			alpha := min(1, mask*matrix.Float(s.Color.A()))
+			if alpha > 0 {
+				p.hits++
+			}
 			if !additive {
 				p.coverage += (1 - p.coverage) * alpha
 				p.weight += alpha

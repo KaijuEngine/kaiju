@@ -25,11 +25,21 @@ func Run(spirv []byte, words []uint32, groupsX, groupsY uint32) error {
 // per slice at consecutive bindings of set 0. All bindings are copied back
 // on success, so callers can inspect results and replay persistent state.
 func RunBindings(spirv []byte, bindings [][]uint32, groupsX, groupsY uint32) error {
-	return runSequence([]Pass{{spirv, groupsX, groupsY}}, bindings, nil)
+	return runSequence([]Pass{{spirv, groupsX, groupsY}}, bindings, nil, nil)
+}
+
+// RunBindingsPushed dispatches ordered passes sharing the storage buffers
+// from RunBindings. Each pass receives one uint32 compute push constant at
+// offset zero. Shader writes become visible to the next pass before it runs.
+func RunBindingsPushed(passes []Pass, bindings [][]uint32, pushes []uint32) error {
+	if len(pushes) == 0 || len(pushes) != len(passes) {
+		return errors.New("expected one compute push constant per pass")
+	}
+	return runSequence(passes, bindings, pushes, nil)
 }
 
 // Pass supplies one compute shader and its dispatch size. All passes share
-// the same storage buffer at set 0, binding 0.
+// the same storage bindings at set 0.
 type Pass struct {
 	SPIRV            []byte
 	GroupsX, GroupsY uint32
@@ -43,10 +53,10 @@ type Replay func(submit func() error) error
 // A nil replay submits once. Each submission waits for completion.
 // words is uploaded once before replay and read back once after the last frame.
 func RunSequence(passes []Pass, words []uint32, replay Replay) error {
-	return runSequence(passes, [][]uint32{words}, replay)
+	return runSequence(passes, [][]uint32{words}, nil, replay)
 }
 
-func runSequence(passes []Pass, bindings [][]uint32, replay Replay) error {
+func runSequence(passes []Pass, bindings [][]uint32, pushes []uint32, replay Replay) error {
 	if len(bindings) == 0 || len(passes) == 0 {
 		return errors.New("empty compute buffer or dispatch")
 	}
@@ -122,7 +132,7 @@ func runSequence(passes []Pass, bindings [][]uint32, replay Replay) error {
 			if q.QueueCount == 0 || q.QueueFlags&vk.QueueFlags(c.QueueComputeBit) == 0 {
 				continue
 			}
-			last = runDevice(pd, uint32(i), passes, bindings, limits.MinStorageBufferOffsetAlignment, replay)
+			last = runDevice(pd, uint32(i), passes, bindings, limits.MinStorageBufferOffsetAlignment, pushes, replay)
 			if last == nil || started {
 				return last
 			}
@@ -132,7 +142,7 @@ func runSequence(passes []Pass, bindings [][]uint32, replay Replay) error {
 	return fmt.Errorf("offscreen compute: %w", last)
 }
 
-func runDevice(pd vk.PhysicalDevice, family uint32, passes []Pass, bindings [][]uint32, alignment vk.DeviceSize, replay Replay) error {
+func runDevice(pd vk.PhysicalDevice, family uint32, passes []Pass, bindings [][]uint32, alignment vk.DeviceSize, pushes []uint32, replay Replay) error {
 	priority := float32(1)
 	info := vk.DeviceCreateInfo{
 		SType: c.StructureTypeDeviceCreateInfo, QueueCreateInfoCount: 1,
@@ -212,7 +222,7 @@ func runDevice(pd vk.PhysicalDevice, family uint32, passes []Pass, bindings [][]
 		infos[i].Buffer = buffer
 		copy(mapped[infos[i].Offset/4:], words)
 	}
-	if err := runPipeline(dev, family, passes, infos, replay); err != nil {
+	if err := runPipeline(dev, family, passes, infos, pushes, replay); err != nil {
 		return err
 	}
 	for i, words := range bindings {
@@ -221,7 +231,7 @@ func runDevice(pd vk.PhysicalDevice, family uint32, passes []Pass, bindings [][]
 	return nil
 }
 
-func runPipeline(dev vk.Device, family uint32, passes []Pass, infos []vk.DescriptorBufferInfo, replay Replay) error {
+func runPipeline(dev vk.Device, family uint32, passes []Pass, infos []vk.DescriptorBufferInfo, pushes []uint32, replay Replay) error {
 	const storage = c.DescriptorTypeStorageBuffer
 	n := uint32(len(infos))
 	bindings := make([]vk.DescriptorSetLayoutBinding, n)
@@ -258,6 +268,11 @@ func runPipeline(dev vk.Device, family uint32, passes []Pass, infos []vk.Descrip
 
 	var pl vk.PipelineLayout
 	pli := vk.PipelineLayoutCreateInfo{SType: c.StructureTypePipelineLayoutCreateInfo, SetLayoutCount: 1, PSetLayouts: &layout}
+	const computeStage = vk.ShaderStageFlags(c.ShaderStageComputeBit)
+	if pushes != nil {
+		pli.PushConstantRangeCount = 1
+		pli.PPushConstantRanges = &vk.PushConstantRange{StageFlags: computeStage, Size: 4}
+	}
 	if err := vk.Error(vk.CreatePipelineLayout(dev, &pli, nil, &pl)); err != nil {
 		return err
 	}
@@ -290,6 +305,9 @@ func runPipeline(dev vk.Device, family uint32, passes []Pass, infos []vk.Descrip
 			vk.CmdPipelineBarrier(cmd, compute, compute, 0, 1, &barrier, 0, nil, 0, nil)
 		}
 		vk.CmdBindPipeline(cmd, c.PipelineBindPointCompute, pipeline)
+		if pushes != nil {
+			vk.CmdPushConstants(cmd, pl, computeStage, 0, 4, unsafe.Pointer(&pushes[i]))
+		}
 		vk.CmdDispatch(cmd, pass.GroupsX, pass.GroupsY, 1)
 	}
 	// Make earlier writes available both for host readback and the next replay.

@@ -34,6 +34,24 @@ const example = `{
   ]
 }`
 
+func TestCinematicRecipeOverrides(t *testing.T) {
+	src := strings.Replace(example, `"shape":"glow"`, `"shape":"glow","cinematic":{"lighting":"lit","shadow":0.4}`, 1)
+	d, err := New([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Edit(func(e *vfx.Effect) { e.Layers[0].Appearance.Cinematic.Shadow = 0 }); err != nil {
+		t.Fatal(err)
+	}
+	if d.Plan().Cinematic(0).Shadow != 0 || d.Plan().Cinematic(1).Shadow != .4 ||
+		bytes.Count(d.Data(), []byte(`"lighting"`)) != 1 || d.Recipe(0) != "wave" {
+		t.Fatalf("explicit zero must clear just the overridden field: %s", d.Data())
+	}
+	if !d.Undo() || d.Plan().Cinematic(0).Shadow != .4 || !d.Redo() || d.Plan().Cinematic(0).Shadow != 0 {
+		t.Fatal("cinematic override was not restored")
+	}
+}
+
 func openExample(t *testing.T) *Document {
 	t.Helper()
 	data := []byte(example)
@@ -46,6 +64,47 @@ func openExample(t *testing.T) *Document {
 		t.Fatal("expected an independent clean copy of the original source")
 	}
 	return d
+}
+
+func TestParameterRecipeEdits(t *testing.T) {
+	raw := strings.Replace(example, `"version": 1,`, `"version":1,
+		"parameters":[{"name":"power","type":"float","default":1,"max":2}],`, 1)
+	raw = strings.Replace(raw, `"rate": 4,`, `"rate":4, "bindings":[{"target":"size","parameter":"power"}],`, 1)
+	raw = strings.Replace(raw, `"name":"Smoke",`, `"name":"Smoke","bindings":[{"target":"opacity","parameter":"power"}],`, 1)
+	d, err := New([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Edit(func(e *vfx.Effect) {
+		e.Parameters[0].Default = 4
+		e.Layers[0].Bindings[0].Target = "bad"
+	}); err == nil || d.Effect().Parameters[0].Default != 1 || d.Effect().Layers[0].Bindings[0].Target != "size" {
+		t.Fatal("invalid edit mutated borrowed parameter storage")
+	}
+	if err := d.RenameParameter("power", "charge"); err != nil {
+		t.Fatal(err)
+	}
+	if _, flattened := d.source.Layers[0].Overrides["bindings"]; flattened {
+		t.Fatal("rename flattened an inherited recipe binding")
+	}
+	for _, l := range d.Effect().Layers {
+		if len(l.Bindings) != 1 || l.Bindings[0].Parameter != "charge" {
+			t.Fatal("reference was not renamed", l.Bindings)
+		}
+	}
+	if !d.Undo() || string(d.Data()) != raw || !d.Redo() {
+		t.Fatal("rename did not round-trip in one undo step")
+	}
+	if err := d.Edit(func(e *vfx.Effect) {
+		e.Parameters[0].Default = .5
+		e.Layers[1].Bindings = nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if d.Effect().Parameters[0].Default != .5 || len(d.Effect().Layers[1].Bindings) != 0 ||
+		string(d.source.Layers[1].Overrides["bindings"]) != "[]" || d.Recipe(1) != "wave" {
+		t.Fatalf("explicit empty override or parameter edit missing\n%s", d.Data())
+	}
 }
 
 func TestRecipeOverrides(t *testing.T) {
@@ -134,6 +193,56 @@ func TestHistory(t *testing.T) {
 	}
 	if err := d.Edit(func(e *vfx.Effect) { e.Name = "Branch" }); err != nil || d.CanRedo() || !d.Dirty() {
 		t.Fatal("new history should replace redo without aliasing old save point", err)
+	}
+}
+
+func TestCollisionAndEventOverrides(t *testing.T) {
+	d, err := New([]byte(`{
+		"version":1,"name":"Drops",
+		"recipes":{"fall":{"rate":1,"capacity":8,"lifetime":[1,1],
+			"collision":{"shape":"sphere","center":[1,2,3],"radius":2},
+			"events":[{"on":"trigger","name":"release","count":3}],
+			"appearance":{"shape":"glow","size":[1],"color":["#ffffff"]}}},
+		"layers":[{"name":"A","recipe":"fall"},{"name":"B","recipe":"fall"}]
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Edit(func(e *vfx.Effect) {
+		e.Layers[0].Collision.Radius = 3
+		e.Layers[0].Events[0].Count = 0
+	}); err == nil || d.Dirty() || d.Effect().Layers[0].Events[0].Count != 3 {
+		t.Fatal("failed edit mutated the recipe instance")
+	}
+	if err := d.Edit(func(e *vfx.Effect) {
+		e.Layers[0].Collision.Radius = 3
+		e.Layers[0].Events[0].Count = 5
+		e.Layers[0].EventBudget = 4
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var override map[string]matrix.Float
+	if err := json.Unmarshal(d.source.Layers[0].Overrides["collision"], &override); err != nil || len(override) != 1 || override["radius"] != 3 {
+		t.Fatalf("unexpected collision override %v (%v)", override, err)
+	}
+	if err := d.Edit(func(e *vfx.Effect) {
+		l := &e.Layers[0]
+		l.Events, l.EventBudget, l.Collision = nil, 0, vfx.Collision{}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	saved := bytes.Clone(d.Data())
+	if !d.Undo() || d.Effect().Layers[0].Events[0].Count != 5 || !d.Redo() || !bytes.Equal(d.Data(), saved) {
+		t.Fatal("failed to restore event history")
+	}
+	reopened, err := New(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := reopened.Effect().Layers[0], reopened.Effect().Layers[1]
+	if reopened.Recipe(0) != "fall" || a.Collision != (vfx.Collision{}) || len(a.Events) != 0 || a.EventBudget != 0 ||
+		b.Collision.Radius != 2 || b.Events[0].Count != 3 {
+		t.Fatal(string(saved))
 	}
 }
 

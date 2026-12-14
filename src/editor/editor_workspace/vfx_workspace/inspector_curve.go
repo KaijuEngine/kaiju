@@ -1,7 +1,9 @@
 package vfx_workspace
 
 import (
+	"cmp"
 	"fmt"
+	"math"
 	"slices"
 
 	"kaijuengine.com/engine/ui/markup/document"
@@ -62,16 +64,120 @@ func (s *inspectorState) setScalar(l *vfx.Layer, n matrix.Float) {
 	}
 }
 
+func (s *inspectorState) timing(a *vfx.Appearance) *[]vfx.CurveKey {
+	switch s.channel {
+	case "color":
+		return &a.ColorKeys
+	case "opacity":
+		return &a.OpacityKeys
+	default:
+		return &a.SizeKeys
+	}
+}
+
+func (s *inspectorState) scaleRange(a *vfx.Appearance) *matrix.Vec2 {
+	if s.channel == "opacity" {
+		return &a.OpacityRange
+	}
+	return &a.SizeRange
+}
+
+func curveKey(keys []vfx.CurveKey, n, i int) vfx.CurveKey {
+	if len(keys) == 0 {
+		return vfx.CurveKey{Time: matrix.Float(i) / matrix.Float(max(1, n-1))}
+	}
+	return keys[i]
+}
+
+// Keep inherited curve timing implicit until it is edited.
+func (s *inspectorState) editableTiming(l *vfx.Layer) []vfx.CurveKey {
+	keys := s.timing(&l.Appearance)
+	if len(*keys) == 0 {
+		n := s.keyCount(l)
+		*keys = make([]vfx.CurveKey, n)
+		for i := range *keys {
+			(*keys)[i] = curveKey(nil, n, i)
+		}
+	}
+	return *keys
+}
+
+var handleFields = []string{"CurveX1", "CurveY1", "CurveX2", "CurveY2"}
+
+func (s *inspectorState) setCurveField(l *vfx.Layer, id, value string) error {
+	if id == "CurveEase" {
+		k := &s.editableTiming(l)[s.key]
+		if k.Ease != value {
+			k.Ease, k.Handles = value, matrix.Vec4{}
+			if value == "bezier" {
+				k.Handles = matrix.Vec4{.42, 0, .58, 1}
+			}
+		}
+		return nil
+	}
+	v, err := inspectorNumber(value)
+	if err != nil {
+		return err
+	}
+	switch id {
+	case "CurveTime":
+		s.editableTiming(l)[s.key].Time = v
+	case "CurveMin", "CurveMax":
+		r := s.scaleRange(&l.Appearance)
+		if *r == (matrix.Vec2{}) {
+			*r = matrix.Vec2One()
+		}
+		if id == "CurveMin" {
+			r[0] = v
+		} else {
+			r[1] = v
+		}
+	default:
+		i := slices.Index(handleFields, id)
+		if i < 0 {
+			return fmt.Errorf("unknown curve field %s", id)
+		}
+		s.editableTiming(l)[s.key].Handles[i] = v
+	}
+	return nil
+}
+
 func (s *inspectorState) resizeCurve(l *vfx.Layer, add bool) {
-	if !add && s.keyCount(l) == 1 {
+	n := s.keyCount(l)
+	if !add && n == 1 {
 		return
+	}
+	timing := s.timing(&l.Appearance)
+	lo, hi, blend := s.key, min(s.key+1, n-1), matrix.Float(.5)
+	index := s.key
+	if add {
+		index++
+		if len(*timing) > 0 {
+			// Split the selected segment without shifting unrelated keys.
+			// At the right edge split the preceding interval instead.
+			if index == n && (*timing)[n-1].Time == 1 {
+				index--
+			}
+			t := matrix.Float(1)
+			if index == 0 {
+				t = 0
+			} else if index < n {
+				t = matrix.Lerp((*timing)[index-1].Time, (*timing)[index].Time, .5)
+			}
+			lo, hi, blend = vfx.CurveSegment(*timing, n, t)
+			*timing = slices.Insert(*timing, index, vfx.CurveKey{Time: t})
+		}
+	} else if len(*timing) > 0 {
+		*timing = slices.Delete(*timing, index, index+1)
+		last := &(*timing)[n-2]
+		last.Ease, last.Handles = "", matrix.Vec4{}
 	}
 	if s.channel == "color" {
 		keys := l.Appearance.Color
 		if add {
-			a, _ := matrix.ColorFromHexString(keys[s.key])
-			b, _ := matrix.ColorFromHexString(keys[min(s.key+1, len(keys)-1)])
-			keys = slices.Insert(keys, s.key+1, matrix.ColorMix(a, b, .5).Hex()[:7])
+			a, _ := matrix.ColorFromHexString(keys[lo])
+			b, _ := matrix.ColorFromHexString(keys[hi])
+			keys = slices.Insert(keys, index, matrix.ColorMix(a, b, blend).Hex()[:7])
 		} else {
 			keys = slices.Delete(keys, s.key, s.key+1)
 		}
@@ -79,8 +185,8 @@ func (s *inspectorState) resizeCurve(l *vfx.Layer, add bool) {
 	} else {
 		keys := s.values(l)
 		if add {
-			mid := matrix.Lerp(keys[s.key], keys[min(s.key+1, len(keys)-1)], .5)
-			keys = slices.Insert(keys, s.key+1, mid)
+			mid := matrix.Lerp(keys[lo], keys[hi], blend)
+			keys = slices.Insert(keys, index, mid)
 		} else {
 			keys = slices.Delete(keys, s.key, s.key+1)
 		}
@@ -90,15 +196,33 @@ func (s *inspectorState) resizeCurve(l *vfx.Layer, add bool) {
 			l.Appearance.Size = keys
 		}
 	}
-	if add {
-		s.key++
-	}
-	s.key = min(s.key, s.keyCount(l)-1)
+	s.key = min(index, s.keyCount(l)-1)
 }
 
-func curveSegment(t matrix.Float, n int) (int, int, matrix.Float) {
-	x := matrix.Clamp(t, 0, 1) * matrix.Float(n-1)
-	return int(x), min(int(x)+1, n-1), x - matrix.Float(int(x))
+func (w *Workspace) drawKeyControls(l *vfx.Layer, k vfx.CurveKey, n int) {
+	s := &w.inspector
+	show := func(id string, v matrix.Float) {
+		w.fx(id).UI.ToInput().SetTextWithoutEvent(inspectorText(id, &v))
+	}
+	w.fx("CurveTiming").UI.SetVisibility(n > 1)
+	w.fx("CurveSegment").UI.SetVisibility(s.key < n-1)
+	w.fx("CurveHandles").UI.SetVisibility(k.Ease == "bezier")
+	show("CurveTime", k.Time)
+	w.fx("CurveEase").UI.ToSelect().PickOptionByLabelWithoutEvent(cmp.Or(k.Ease, "linear"))
+	if k.Ease == "bezier" {
+		for i, id := range handleFields {
+			show(id, k.Handles[i])
+		}
+	}
+	w.fx("CurveVariation").UI.SetVisibility(s.channel != "color")
+	if s.channel != "color" {
+		r := *s.scaleRange(&l.Appearance)
+		if r == (matrix.Vec2{}) {
+			r = matrix.Vec2One()
+		}
+		show("CurveMin", r[0])
+		show("CurveMax", r[1])
+	}
 }
 
 // Reuse the same columns for every layer, including during a drag. Scale
@@ -124,19 +248,28 @@ func (w *Workspace) drawCurve(l *vfx.Layer) {
 		w.fx("Range").InnerLabel().SetText(fmt.Sprintf("0 to %.3g", s.peak))
 	}
 	bars := w.fx("Graph").Children
-	selected := int(matrix.Round(matrix.Float(s.key) * matrix.Float(len(bars)-1) / matrix.Float(max(1, n-1))))
+	timing := *s.timing(&l.Appearance)
+	k := curveKey(timing, n, s.key)
+	w.drawKeyControls(l, k, n)
+	selected := int(matrix.Round(k.Time * matrix.Float(len(bars)-1)))
+	next := 0
 	for i, bar := range bars {
 		t := matrix.Float(i) / matrix.Float(len(bars)-1)
-		left, right, f := curveSegment(t, n)
+		left, right, f := vfx.CurveSegment(timing, n, t)
 		color := matrix.ColorRGBInt(185, 98, 74)
 		height := matrix.Float(1)
 		if colorChannel {
 			color = matrix.ColorMix(colors[left], colors[right], f)
 		} else {
 			height = max(.025, matrix.Lerp(keys[left], keys[right], f)/s.peak)
-			if min(f, 1-f)*matrix.Float(len(bars)-1) < matrix.Float(n-1)*.5 {
+		}
+		for next < n && int(matrix.Round(curveKey(timing, n, next).Time*matrix.Float(len(bars)-1))) <= i {
+			if colorChannel {
+				height = .82
+			} else {
 				color = matrix.ColorRGBInt(251, 183, 132)
 			}
+			next++
 		}
 		if i == selected {
 			color = matrix.ColorWhite()
@@ -156,7 +289,13 @@ func (w *Workspace) graphDown(e *document.Element) {
 	}
 	s := &w.inspector
 	n := s.keyCount(l)
-	s.key = int(matrix.Round(matrix.Clamp(point[0], 0, 1) * matrix.Float(n-1)))
+	timing := *s.timing(&l.Appearance)
+	dist := matrix.FloatMax
+	for i := range n {
+		if d := matrix.Abs(curveKey(timing, n, i).Time - point[0]); d < dist {
+			dist, s.key = d, i
+		}
+	}
 	w.showPage("Key", s.key, n)
 	w.drawCurve(l)
 	s.drag = nil
@@ -164,7 +303,7 @@ func (w *Workspace) graphDown(e *document.Element) {
 
 func (w *Workspace) graphMove(e *document.Element) {
 	s := &w.inspector
-	if s.channel == "color" || !e.UI.IsDown() {
+	if !e.UI.IsDown() {
 		return
 	}
 	if p, ok := e.UI.CursorPositionInBox(); ok {
@@ -176,7 +315,15 @@ func (w *Workspace) graphMove(e *document.Element) {
 			draft := l.Clone(l.Name)
 			s.drag = &draft
 		}
-		s.setScalar(s.drag, matrix.Clamp(1-p[1], 0, 1)*s.peak)
+		if s.channel != "color" {
+			s.setScalar(s.drag, matrix.Clamp(1-p[1], 0, 1)*s.peak)
+		}
+		if n := s.keyCount(s.drag); s.key > 0 && s.key < n-1 {
+			keys := s.editableTiming(s.drag)
+			lo := math.Nextafter32(keys[s.key-1].Time, 1)
+			hi := math.Nextafter32(keys[s.key+1].Time, 0)
+			keys[s.key].Time = matrix.Clamp(p[0], lo, hi)
+		}
 		w.drawCurve(s.drag)
 	}
 }
@@ -188,8 +335,7 @@ func (w *Workspace) graphUp(*document.Element) {
 	w.inspector.drag = nil
 	if draft != nil && w.inspectedLayer() != nil && w.inspectedLayer().Name == draft.Name {
 		w.editLayer(func(l *vfx.Layer) {
-			l.Appearance.Size = draft.Appearance.Size
-			l.Appearance.Opacity = draft.Appearance.Opacity
+			l.Appearance = draft.Appearance
 		})
 	}
 }

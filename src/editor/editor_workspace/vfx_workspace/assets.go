@@ -120,6 +120,7 @@ func (w *Workspace) installSource(id string, model *vfxdoc.Document, baseline []
 	w.model = model
 	w.baseline = baseline
 	if reset {
+		w.production.filter = ""
 		w.selected = 0
 		w.revealSelection = false
 		w.inspector = inspectorState{}
@@ -171,6 +172,9 @@ func (w *Workspace) Save(asCopy bool) error {
 }
 
 func (w *Workspace) save(asCopy bool) error {
+	if w.gallery.open {
+		return errors.New("close the gallery before saving")
+	}
 	if w.model == nil {
 		return errors.New("no effect loaded")
 	}
@@ -289,6 +293,9 @@ func (w *Workspace) changed() {
 }
 
 func (w *Workspace) Undo() {
+	if w.gallery.open {
+		return
+	}
 	if w.model != nil && w.model.CanUndo() {
 		if w.model.Undo() {
 			w.changed()
@@ -300,6 +307,9 @@ func (w *Workspace) Undo() {
 }
 
 func (w *Workspace) Redo() {
+	if w.gallery.open {
+		return
+	}
 	if w.model != nil && w.model.CanRedo() {
 		if w.model.Redo() {
 			w.changed()

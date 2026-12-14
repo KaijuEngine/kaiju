@@ -462,9 +462,12 @@ func (v *StageView) ensureStageRenderTarget(viewport *stageRenderViewport) {
 				Target:    viewport.target,
 				Camera:    viewport.camera.Camera(),
 				LayerMask: rendering.RenderLayerWorld | rendering.RenderLayerEditor,
-				ViewMode:  viewport.viewMode,
-				Clear:     true,
-				Sort:      -100,
+				// UI composition needs coverage behind additive particles, even
+				// in an empty stage. A sky, when present, takes precedence.
+				WorldBackground: matrix.Color{.18, .18, .18, 1},
+				ViewMode:        viewport.viewMode,
+				Clear:           true,
+				Sort:            -100,
 			})
 			if err != nil {
 				slog.Error("failed to create stage render view", "error", err)

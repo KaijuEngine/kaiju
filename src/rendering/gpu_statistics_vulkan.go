@@ -58,7 +58,7 @@ func (r *RenderPass) statisticsClass(shader *Shader, shadow, late bool) gpuDrawC
 	if shadow || r.construction.Name == "opaque" {
 		return classifyDraw(shader.data.Fragment, shadow, late)
 	}
-	if shader.data.Vertex == "vfx.vert.spv" {
+	if isVFXVertex(shader.data.Vertex) {
 		return vfxDraw
 	}
 	return noDrawClass

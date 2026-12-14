@@ -1,6 +1,7 @@
 package vfx_workspace
 
 import (
+	"os"
 	"testing"
 
 	"kaijuengine.com/engine/ui"
@@ -8,6 +9,27 @@ import (
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/vfx"
 )
+
+func TestGPUCollisionExample(t *testing.T) {
+	data, err := os.ReadFile("../../../../docs/examples/vfx/ember-rain.vfx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := vfx.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !(&previewFloor{}).visible(p) {
+		t.Fatal("missing automatic floor for Ember Rain")
+	}
+	player, _ := p.NewGPUPool(1, 16384).Acquire()
+	for i, response := range []string{"bounce", "slide"} {
+		stream := player.GPUStream(i)
+		if stream == nil || stream.Plan.Collision.Shape != "depth" || stream.Plan.Collision.Response != response {
+			t.Fatalf("missing GPU depth %s in the example", response)
+		}
+	}
+}
 
 func TestPreviewFloor(t *testing.T) {
 	w := headlessWorkspace(t)
@@ -20,7 +42,9 @@ func TestPreviewFloor(t *testing.T) {
 	if data.IsInView() {
 		t.Fatal("preview floor changed an ordinary effect")
 	}
-	for _, layer := range []vfx.Layer{vfx.Decal("Decal"), vfx.Light("Light"), vfx.Distortion("Heat")} {
+	drops := vfx.Sparks("Drops")
+	drops.Collision = vfx.Collision{Shape: "depth", Response: "bounce"}
+	for _, layer := range []vfx.Layer{vfx.Decal("Decal"), vfx.Light("Light"), vfx.Distortion("Heat"), drops} {
 		bindPreview(t, &w.original, vfx.NewEffect("Original", layer), true)
 		w.syncFloor()
 		if !data.IsInView() || data.ModelPtr().ExtractPosition().Subtract(w.origin).Length() > .003 {

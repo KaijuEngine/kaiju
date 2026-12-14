@@ -17,6 +17,9 @@ func (p *testPreview) SetLayerVisible(i int, visible bool) { p.visible[i] = visi
 func (p *testPreview) LayerStats(i int) (int, uint64)      { return len(p.Sprites(i)), p.Dropped(i) }
 func (p *testPreview) Close()                              { p.Release() }
 func (p *testPreview) LayerExecution(int) string           { return "cpu" }
+func (p *testPreview) GPUEventSchedule(int) bool           { return false }
+func (p *testPreview) LayerQualityPercent(int) int         { return 100 }
+func (p *testPreview) LayerLightingPercent(int) int        { return 0 }
 
 func bindPreview(t *testing.T, tr *transport, e vfx.Effect, reset bool) *testPreview {
 	t.Helper()
@@ -79,6 +82,53 @@ func TestTransportDeterministicScrub(t *testing.T) {
 	settle(t, &tr)
 	if !slices.Equal(want, b.Sprites(0)) {
 		t.Fatal("duration clamp failed to supersede the seek")
+	}
+}
+
+func TestTransportMovingSource(t *testing.T) {
+	trail := vfx.Shockwave("Trail")
+	trail.Emission = vfx.Emission{}
+	trail.RatePerUnit, trail.Capacity = 10, 64
+	trail.Lifetime = matrix.Vec2{2, 2}
+	e := vfx.NewEffect("Distance", trail)
+	var tr transport
+	b := bindPreview(t, &tr, e, true)
+	tr.seek(1)
+	settle(t, &tr)
+	if len(b.Sprites(0)) != 0 {
+		t.Fatal("stationary preview emitted distance particles")
+	}
+	tr.setMoving(true)
+	settle(t, &tr)
+	want := slices.Clone(b.Sprites(0))
+	// One second travels a quarter circle, just over 1.57 units.
+	if len(want) != 15 || !tr.paused || tr.frame != 60 {
+		t.Fatalf("moving preview at tick %d emitted %d particles", tr.frame, len(want))
+	}
+	tr.seek(.25)
+	settle(t, &tr)
+	tr.seek(1)
+	settle(t, &tr)
+	if !slices.Equal(want, b.Sprites(0)) {
+		t.Fatal("scrub changed the source trajectory")
+	}
+	b = bindPreview(t, &tr, e, false)
+	settle(t, &tr)
+	if !slices.Equal(want, b.Sprites(0)) {
+		t.Fatal("reload changed the source trajectory")
+	}
+	if allocs := testing.AllocsPerRun(100, func() {
+		tr.rewind()
+		for tr.seeking() {
+			tr.update(0, matrix.Vec3{})
+		}
+	}); allocs != 0 {
+		t.Fatalf("moving replay allocated %v times", allocs)
+	}
+	tr.setMoving(false)
+	settle(t, &tr)
+	if len(b.Sprites(0)) != 0 || tr.frame != 60 {
+		t.Fatal("disabling motion left old distance particles at the playhead")
 	}
 }
 

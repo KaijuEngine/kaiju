@@ -1,0 +1,1 @@
+{"Name":"vfx_reduced_transparent","Shader":"vfx_reduced_transparent.shader","RenderPass":"vfx_reduced.renderpass","ShaderPipeline":"vfx_reduced_transparent.shaderpipeline","Textures":[{"Texture":"square.png"},{"Texture":"square.png"},{"Texture":"square.png"},{"Texture":"square.png"}]}

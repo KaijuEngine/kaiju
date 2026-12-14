@@ -6,21 +6,75 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/authoring/vfxdoc"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/effects"
+	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/rendering"
 	"kaijuengine.com/vfx"
 )
 
 // PreviewOptions uses pointers to distinguish an omitted control (preserve
 // the artist's setting) from false or zero. An empty non-nil Solo clears it.
 type PreviewOptions struct {
-	Revision string
-	Time     *float64
-	Playing  *bool
-	Solo     []string
+	Revision       string
+	Time           *float64
+	Playing        *bool
+	Resolution     *string
+	QualityPercent *int
+	Overdraw       *bool
+	Moving         *bool
+	Trigger        *string
+	Parameters     vfx.ParameterValues
+	Solo           []string
+}
+
+var previewResolutions = [...]string{
+	effects.VFXFull: "full", effects.VFXHalf: "half", effects.VFXQuarter: "quarter", effects.VFXAdaptive: "adaptive",
+}
+
+func (o PreviewOptions) renderBudget(b effects.Budget) (effects.Budget, error) {
+	if o.Resolution != nil {
+		i := slices.Index(previewResolutions[:], *o.Resolution)
+		if i < 0 {
+			return b, errors.New("VFX resolution must be full, half, quarter or adaptive")
+		}
+		b.Resolution = rendering.VFXResolution(i)
+	}
+	if o.Overdraw != nil {
+		b.Overdraw = *o.Overdraw
+	}
+	if o.QualityPercent != nil {
+		switch n := *o.QualityPercent; n {
+		case 25, 50, 75:
+			b.FixedPercent = n
+		case 100:
+			b.FixedPercent = 0
+		default:
+			return b, errors.New("VFX qualityPercent must be 25, 50, 75 or 100")
+		}
+	}
+	return b, nil
+}
+
+func (w *Workspace) changeRenderSettings(_ *document.Element) {
+	resolution := w.element("previewResolution").UI.ToSelect().Value()
+	overdraw := w.element("previewOverdraw").UI.ToCheckbox().IsChecked()
+	quality, _ := strconv.Atoi(w.element("previewQuality").UI.ToSelect().Value())
+	opts := PreviewOptions{Resolution: &resolution, Overdraw: &overdraw, QualityPercent: &quality}
+	if err := w.Publish(&authoring.VFXDraft{}, opts, nil); err != nil {
+		w.syncRenderSettings()
+		w.fail(err)
+	}
+}
+
+func (w *Workspace) syncRenderSettings() {
+	w.element("previewResolution").UI.ToSelect().PickOptionByLabelWithoutEvent(previewResolutions[w.player.budget.Resolution])
+	w.element("previewOverdraw").UI.ToCheckbox().SetCheckedWithoutEvent(w.player.budget.Overdraw)
+	w.element("previewQuality").UI.ToSelect().PickOptionByLabelWithoutEvent(strconv.Itoa(w.player.qualityPercent()))
 }
 
 func (o PreviewOptions) check(f *vfx.Effect) error {
@@ -36,7 +90,7 @@ func (o PreviewOptions) check(f *vfx.Effect) error {
 }
 
 func (w *Workspace) editing() bool {
-	return w.IsBlurred || w.IsFocusedOnInput() || w.shift != nil || w.inspector.drag != nil
+	return w.gallery.open || w.IsBlurred || w.IsFocusedOnInput() || w.shift != nil || w.inspector.drag != nil || w.scene.wire.drag != nil
 }
 
 func (w *Workspace) sourcePath() string {
@@ -65,8 +119,18 @@ func (w *Workspace) AutomationState(source bool) (map[string]any, error) {
 	live, dropped := p.stats(-1)
 	solo, muted := []string{}, []string{}
 	execution := make(map[string]any, len(p.filters))
+	scheduled := []string{}
+	layerQuality := make(map[string]any, len(p.filters))
+	layerLighting := make(map[string]any)
 	for i, f := range p.filters {
 		execution[p.plan.LayerName(i)] = p.preview.LayerExecution(i)
+		if p.preview.GPUEventSchedule(i) {
+			scheduled = append(scheduled, p.plan.LayerName(i))
+		}
+		layerQuality[p.plan.LayerName(i)] = p.preview.LayerQualityPercent(i)
+		if percent := p.preview.LayerLightingPercent(i); percent > 0 {
+			layerLighting[p.plan.LayerName(i)] = percent
+		}
 		if f.solo {
 			solo = append(solo, p.plan.LayerName(i))
 		}
@@ -75,10 +139,20 @@ func (w *Workspace) AutomationState(source bool) (map[string]any, error) {
 		}
 	}
 	state := map[string]any{
+		"gpuScheduledLayers": scheduled,
+		"stageEntity":        w.scene.entity, "volume": w.scene.volume, "sourcePosition": w.origin,
 		"target": "vfx", "id": w.assetID, "path": w.sourcePath(),
+		"galleryOpen": w.gallery.open, "galleryCount": len(w.gallery.variants),
 		"dirty": w.model.Dirty(), "time": p.seconds(), "duration": p.duration, "playing": !p.paused,
-		"seeking": p.seeking(), "live": live, "dropped": dropped, "solo": solo, "muted": muted,
-		"execution": execution,
+		"seeking": p.seeking(), "moving": p.moving, "live": live, "dropped": dropped, "solo": solo, "muted": muted,
+		"execution": execution, "trigger": p.trigger, "overrides": p.parameters.Clone(),
+		"resolution": previewResolutions[p.budget.Resolution], "overdraw": p.budget.Overdraw,
+		"qualityPercent": p.qualityPercent(), "layerQualityPercent": layerQuality,
+		"layerLightingPercent": layerLighting,
+		"reversed":             p.reversed,
+	}
+	if w.scene.entity != "" && w.scene.joint >= 0 {
+		state["stageJoint"] = w.scene.joint
 	}
 	if source {
 		state["revision"] = w.revision()
@@ -149,9 +223,19 @@ func (w *Workspace) Publish(d *authoring.VFXDraft, o PreviewOptions, save func()
 	if err := o.check(model.Effect()); err != nil {
 		return err
 	}
+	if o.Trigger != nil && *o.Trigger != "" && !model.Plan().HasTrigger(*o.Trigger) {
+		return fmt.Errorf("unknown VFX trigger %q", *o.Trigger)
+	}
+	if err := o.Parameters.Validate(model.Plan()); err != nil {
+		return err
+	}
+	budget, err := o.renderBudget(w.player.budget)
+	if err != nil {
+		return err
+	}
 	var next *effects.Playback
-	if model != w.model {
-		next, err = effects.New(w.Host, model.Plan())
+	if model != w.model || budget != w.player.budget {
+		next, err = effects.NewBudgeted(w.Host, model.Plan(), budget)
 		if err != nil {
 			return err
 		}
@@ -167,9 +251,11 @@ func (w *Workspace) Publish(d *authoring.VFXDraft, o PreviewOptions, save func()
 		baseline = model.Data()
 	}
 	if next != nil {
+		w.player.budget = budget
 		w.player.install(next, model.Plan(), !same)
+		w.syncRenderSettings()
 	}
-	if next != nil || save != nil {
+	if model != w.model || save != nil {
 		w.installSource(d.ID, model, baseline, !same)
 		if d.ID == "" {
 			w.pendingPath = d.Path
@@ -181,6 +267,19 @@ func (w *Workspace) Publish(d *authoring.VFXDraft, o PreviewOptions, save func()
 	}
 	if o.Playing != nil {
 		w.player.paused = !*o.Playing
+	}
+	if o.Moving != nil {
+		w.player.setMoving(*o.Moving)
+	}
+	if o.Trigger != nil {
+		w.player.setTrigger(*o.Trigger)
+		w.refreshPending = true
+	}
+	if o.Parameters != nil {
+		if err := w.player.setParameters(o.Parameters); err != nil {
+			return err
+		}
+		w.refreshPending = true
 	}
 	if o.Solo != nil {
 		for i := range w.player.filters {

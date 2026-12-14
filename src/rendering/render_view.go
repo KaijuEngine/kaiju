@@ -39,17 +39,20 @@ type IndirectLighting struct {
 }
 
 type RenderViewOptions struct {
-	skyBake             *lighting.Bake
-	skyVersion          uint64
-	Lighting            lighting.Profile
-	UIIsolation         bool // Render only CSS instances owned by this offscreen view.
-	Name                string
-	Target              *RenderTarget
-	Camera              any
-	LayerMask           RenderLayerMask
-	Clear               bool
-	Sort                int
-	ViewMode            RenderViewMode
+	skyBake     *lighting.Bake
+	skyVersion  uint64
+	Lighting    lighting.Profile
+	UIIsolation bool // Render only CSS instances owned by this offscreen view.
+	Name        string
+	Target      *RenderTarget
+	Camera      any
+	LayerMask   RenderLayerMask
+	Clear       bool
+	Sort        int
+	ViewMode    RenderViewMode
+	// WorldBackground overrides the opaque pass clear color for views without
+	// a sky. Zero alpha preserves the render pass default.
+	WorldBackground     matrix.Color
 	Sky                 SkyEnvironment
 	IndirectLighting    IndirectLighting
 	ClusteredLighting   bool

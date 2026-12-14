@@ -24,6 +24,23 @@ func TestLibrary(t *testing.T) {
 	}
 }
 
+func TestPlatform(t *testing.T) {
+	var out, stderr bytes.Buffer
+	if run([]string{"-library", "-platform", "mobile", "campfire"}, &out, &stderr) != 0 {
+		t.Fatal(stderr.String())
+	}
+	e, err := vfx.Decode(out.Bytes())
+	if err != nil || !bytes.Contains(out.Bytes(), []byte("builtin/smoke")) || e.Layers[2].Rate != 42 {
+		t.Fatal(out.String(), err)
+	}
+	for _, args := range [][]string{{"-library", "-platform", "mobile"}, {"-library", "-platform", "mobile", "-expand", "campfire"}, {"-library", "-platform", "unknown", "campfire"}} {
+		out.Reset()
+		if run(args, &out, &stderr) == 0 || out.Len() != 0 {
+			t.Fatal(args, out.String())
+		}
+	}
+}
+
 func TestCheck(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, data string) string {

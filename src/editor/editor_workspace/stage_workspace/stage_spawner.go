@@ -789,16 +789,27 @@ func (w *StageWorkspace) spawnEffect(cc *content_database.CachedContent, point m
 		de.SetFieldByName("Id", cc.Id())
 		data_binding_renderer.Updated(de, weak.Make(w.Host), e)
 	}
-	changeEvtId := w.ed.Events().OnContentChangesSaved.Add(func(id string) {
-		for _, de := range e.DataBindingsByKey(bindKey) {
-			if de.FieldValueByName("Id") == content_id.Effect(id) {
-				data_binding_renderer.Updated(de, weak.Make(w.Host), e)
-			}
+	// The entity was selected before its effect ID was assigned.
+	if selected := w.detailsUI.selection(); len(selected) == 1 && selected[0] == e {
+		w.detailsUI.reload()
+	}
+}
+
+func (w *StageWorkspace) refreshEffect(id string) {
+	data_binding_renderer.ReloadEffects(w.Host, w.stageView.Manager(), content_id.Effect(id))
+	if !w.isOpen {
+		return
+	}
+	selected := w.detailsUI.selection()
+	if len(selected) != 1 {
+		return
+	}
+	for _, de := range selected[0].DataBindingsByKey(engine_entity_data_effect.BindingKey()) {
+		if de.FieldValueByName("Id") == content_id.Effect(id) {
+			w.detailsUI.reload()
+			return
 		}
-	})
-	e.OnDestroy.Add(func() {
-		w.ed.Events().OnContentChangesSaved.Remove(changeEvtId)
-	})
+	}
 }
 
 func (w *StageWorkspace) attachMaterial(cc *content_database.CachedContent, e *editor_stage_manager.StageEntity) {

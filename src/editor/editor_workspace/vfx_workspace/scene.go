@@ -1,0 +1,147 @@
+package vfx_workspace
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"kaijuengine.com/editor/editor_stage_manager"
+	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/matrix"
+)
+
+type scenePreview struct {
+	entity string
+	joint  int32
+	pose   matrix.Mat4
+	volume bool
+	wire   volumeWire
+}
+
+func (w *Workspace) sceneFuncs() map[string]func(*document.Element) {
+	return map[string]func(*document.Element){
+		"showVolume": func(*document.Element) {
+			w.setVolume(!w.scene.volume)
+		},
+		"followStage": func(*document.Element) {
+			m := w.ed.StageView().Manager()
+			if !m.HasSelection() {
+				w.message("Select an entity in Stage first")
+				return
+			}
+			joint := strings.TrimSpace(w.element("previewJoint").UI.ToInput().Text())
+			if err := w.PreviewContext(m.LastSelected().StageData.Description.Id, joint, w.scene.volume); err != nil {
+				w.fail(err)
+			}
+		},
+		"detachStage": func(*document.Element) {
+			w.player.moving = false
+			w.detachStage()
+			w.frameEffect()
+		},
+	}
+}
+
+func stagePose(e *editor_stage_manager.StageEntity, joint int32) (matrix.Mat4, error) {
+	if e == nil || e.IsDeleted() || e.IsDestroyed() {
+		return matrix.Mat4{}, errors.New("stage preview entity is unavailable")
+	}
+	if joint < 0 {
+		return e.Transform.WorldMatrix(), nil
+	}
+	if data := e.StageData.ShaderData; data != nil {
+		if skin := data.SkinningHeader(); skin != nil {
+			if b := skin.FindBone(joint); b != nil {
+				return b.Transform.WorldMatrix(), nil
+			}
+		}
+	}
+	return matrix.Mat4{}, fmt.Errorf("selected entity has no animated joint %d", joint)
+}
+
+// PreviewContext affects only the workspace transport. Never reparent or edit
+// the stage entity. Resolve the ID again on each frame in case of a reload.
+func (w *Workspace) PreviewContext(id, joint string, volume bool) error {
+	if w.model == nil || w.capture != nil || w.gallery.open || w.IsBlurred || w.scene.wire.drag != nil {
+		return errors.New("return to the working VFX preview first")
+	}
+	if id == "" {
+		if joint != "" {
+			return errors.New("a joint requires a stage entity")
+		}
+		if w.scene.entity != "" || w.player.moving {
+			w.player.moving = false
+			w.detachStage()
+			w.frameEffect()
+		}
+	} else {
+		j := int64(-1)
+		if joint != "" {
+			n, err := strconv.ParseInt(joint, 10, 32)
+			if err != nil || n < 0 {
+				return errors.New("enter a nonnegative joint ID")
+			}
+			j = n
+		}
+		e, _ := w.ed.StageView().Manager().EntityById(id)
+		pose, err := stagePose(e, int32(j))
+		if err != nil {
+			return err
+		}
+		w.endComparison()
+		w.scene.entity, w.scene.joint, w.scene.pose = id, int32(j), pose
+		w.origin = pose.ExtractPosition()
+		w.player.sourcePose = &w.scene.pose
+		w.player.moving = false
+		w.player.rewind()
+		w.frameEffect()
+		w.message("Following " + e.Name())
+	}
+	w.element("previewJoint").UI.ToInput().SetTextWithoutEvent(joint)
+	w.setVolume(volume)
+	return nil
+}
+
+func (w *Workspace) detachStage() {
+	w.endComparison()
+	w.scene.entity = ""
+	w.scene.joint = -1
+	w.player.sourcePose = nil
+	w.origin = matrix.Vec3{}
+	w.player.rewind()
+	w.message("Preview at world origin")
+}
+
+func (w *Workspace) followStage() {
+	if w.scene.entity == "" {
+		return
+	}
+	if w.player.moving {
+		w.detachStage()
+		w.frameEffect()
+		return
+	}
+	e, _ := w.ed.StageView().Manager().EntityById(w.scene.entity)
+	pose, err := stagePose(e, w.scene.joint)
+	if err != nil {
+		w.detachStage()
+		w.frameEffect()
+		w.fail(err)
+		return
+	}
+	w.scene.pose = pose
+	w.origin = pose.ExtractPosition()
+}
+
+func (w *Workspace) setVolume(on bool) {
+	w.scene.volume = on
+	label := "Show volume"
+	if on {
+		label = "Hide volume"
+		w.message("Drag to move. Shift + drag to resize.")
+	} else {
+		w.clearVolume()
+	}
+	w.element("showVolume").InnerLabel().SetText(label)
+}

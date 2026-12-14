@@ -223,7 +223,30 @@ func (w *Workspace) rows(list *document.Element, n int) []*document.Element {
 
 func (w *Workspace) refreshTimeline() {
 	w.refreshSource()
+	w.refreshProduction()
 	f := w.model.Effect()
+	names := make(map[string]bool)
+	for i := range f.Layers {
+		for _, event := range f.Layers[i].Events {
+			if event.On == "trigger" {
+				names[event.Name] = true
+			}
+		}
+	}
+	w.element("previewTriggerRow").UI.SetVisibility(len(names) != 0)
+	triggers := slices.Sorted(maps.Keys(names))
+	trigger := w.element("previewTrigger").UI.ToSelect()
+	if !slices.Equal(triggers, w.triggers) {
+		w.triggers = triggers
+		trigger.ClearOptions()
+		trigger.AddOption("No trigger", "")
+		for _, name := range triggers {
+			trigger.AddOption(name, name)
+		}
+	}
+	if len(triggers) > 0 {
+		trigger.PickOptionWithoutEvent(1 + slices.Index(triggers, w.player.trigger))
+	}
 	w.element("effectName").UI.ToInput().SetTextWithoutEvent(f.Name)
 	w.element("vfxSeed").UI.ToInput().SetTextWithoutEvent(strconv.FormatUint(f.Seed, 10))
 	for i, axis := range "XYZ" {
@@ -253,7 +276,16 @@ func (w *Workspace) refreshTimeline() {
 	for i, row := range w.rows(w.element("trackList"), len(f.Layers)) {
 		l := &f.Layers[i]
 		w.highlight(row, "vfxTrack", "selected", i == w.selected)
-		row.Children[0].InnerLabel().SetText(l.Name)
+		row.UI.SetVisibility(inFolder(l.Group, w.production.filter))
+		label := l.Name
+		if l.Group != "" {
+			label = strings.TrimPrefix(l.Name, l.Group+"/") + "  · " + l.Group
+		}
+		if l.Locked {
+			label = "[L] " + label
+		}
+		row.Children[0].InnerLabel().SetText(label)
+		row.Children[0].SetAttribute("title", label)
 		w.highlight(row.Children[1], "toggle", "active", w.player.muted(i))
 		w.highlight(row.Children[2], "toggle", "active", w.player.soloed(i))
 		w.placeClip(row.Children[3], l, f.Markers)
@@ -273,10 +305,13 @@ func (w *Workspace) highlight(e *document.Element, base, extra string, active bo
 // The bar spans the interval from first emission through the last possible
 // survivor. Bright ticks mark scheduled bursts in the first authored cycle.
 func clipSpan(l *vfx.Layer, markers map[string]matrix.Float, duration matrix.Float) (start, end matrix.Float) {
+	if len(l.Events) != 0 {
+		return 0, duration // Events are independent of the scheduled emission window.
+	}
 	em := &l.Emission
 	begin := markers[em.At] + em.Delay
 	start, end = begin, begin
-	if l.Rate > 0 {
+	if l.Rate > 0 || l.RatePerUnit > 0 {
 		if em.Duration == 0 || em.Loop {
 			end = duration
 		} else {
