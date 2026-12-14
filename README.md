@@ -47,13 +47,9 @@ The Kaiju editor is itself a game running on Kaiju. I originally ported my C eng
 - **Build a reusable editor tool.** The [Create Stairs Lua extension](docs/editor/plugins.md#try-a-lua-extension) lets a level designer set the step count, rise, depth, width and material, then preview the staircase. Lua extensions hot reload. Native Go plugins can add entire workspaces.
 - **Customize the engine.** [Choose a project engine](docs/engine/project_engines.md) to pin a shared SDK, keep an editable copy of the runtime with your game, or work directly from a local Kaiju checkout.
 
-[kaiju-editor-plugins.mp4](https://github.com/user-attachments/assets/4c7b7c65-f77b-47de-8d45-175dcb421afa)
-
 ## Performance and profiling
 
 The [Jungle Ruins benchmark](docs/engine/jungle_ruins_benchmark.md) measures how Kaiju handles a Blender scene with over 8 million placements. It includes hardware details, frame timings, Go allocation counts and instructions for repeating the tests. To investigate a slowdown in your own game, [record a Go execution trace](docs/engine/performance_profiling.md).
-
-[development_velocity.mp4](https://github.com/user-attachments/assets/36bd06e8-dbe0-40ae-ab6a-8e8515949942)
 
 ## Build Kaiju from source
 
