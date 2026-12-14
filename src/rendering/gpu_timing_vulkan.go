@@ -25,7 +25,6 @@ type GPUPassTiming struct {
 // measured passes, excluding CPU work and presentation. Repeated names can
 // occur in multi-view rendering. Dropped counts passes beyond the fixed cap.
 type GPUFrameTiming struct {
-	TemporalWidth, TemporalHeight                      int
 	Sequence                                           uint64
 	Duration                                           time.Duration
 	CPU                                                RenderCPUTiming
@@ -82,15 +81,14 @@ func (t *gpuTimer) checkpoint() time.Duration {
 }
 
 type gpuQuerySlot struct {
-	temporalWidth, temporalHeight int
-	output                        *GPUFrameTiming
-	full, pages, dispatches       int
-	shadowCache                   [MaxCascades]ShadowCacheCounters
-	cpu                           RenderCPUTiming
-	statistics                    gpuStatisticsSlot
-	names                         [maxTimedPasses]string
-	count, dropped                int
-	submitted                     bool
+	output                  *GPUFrameTiming
+	full, pages, dispatches int
+	shadowCache             [MaxCascades]ShadowCacheCounters
+	cpu                     RenderCPUTiming
+	statistics              gpuStatisticsSlot
+	names                   [maxTimedPasses]string
+	count, dropped          int
+	submitted               bool
 }
 
 // CaptureGPUTimings assigns the next len(dst) submitted frames to dst in
@@ -254,7 +252,6 @@ func (t *gpuTimer) publish(slot *gpuQuerySlot) {
 	sample.Statistics = slot.statistics.sample
 	sample.FullCascades, sample.ShadowPagesUpdated, sample.ShadowDispatches = slot.full, slot.pages, slot.dispatches
 	sample.ShadowCache = slot.shadowCache
-	sample.TemporalWidth, sample.TemporalHeight = slot.temporalWidth, slot.temporalHeight
 	// Sign-extend differences from the first timestamp before converting
 	// ticks to nanoseconds. Submission order can differ from recording order.
 	// A frame must span less than half the timestamp counter's wrap period.

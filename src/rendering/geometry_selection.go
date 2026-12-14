@@ -29,8 +29,6 @@ func (mode GeometryViewMode) String() string {
 }
 
 type GeometryStats struct {
-	TemporalWidth, TemporalHeight                    int
-	TemporalMotionInstances                          int
 	Static                                           StaticInstanceStats
 	DeviceLocalBytes, StagedBytes, OccludedGroups    int
 	Evictions                                        uint64
@@ -124,8 +122,6 @@ func (v RenderViewFrame) geometryProjection() geometryProjection {
 	height := c.Viewport()[3]
 	if v.Target() != nil {
 		height = matrix.Float(v.Target().Height())
-	} else if v.Name() == DefaultRenderViewName && v.Options.resolution.DetailScale > 0 {
-		height *= v.Options.resolution.DetailScale
 	}
 	return geometryProjection{eye: c.Position(), forward: c.Forward(), near: matrix.Float(c.NearPlane()), ortho: c.IsOrthographic(), pixelScale: matrix.Abs(c.Projection()[5]) * height * .5, casterFrusta: casterFrusta{frustum: c.Frustum()}}
 }

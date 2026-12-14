@@ -374,7 +374,6 @@ type DrawInstanceViewState struct {
 }
 
 type DrawInstanceFrameData struct {
-	motion  []temporalInstance
 	uiOrder []UIPaintPlacement
 	// uiOrderGen changes whenever uiOrder's contents may have changed. It
 	// comes from uiOrderGenerations, so it is unique across view states.
@@ -745,9 +744,6 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 	isolated := d.hasOrderedUI && view.Key() != nil && view.Options.UIIsolation
 	if !d.captureRetainedChanges(state, view.Key(), isolated, viewCuller, lights) {
 		d.captureAll(state, view.Key(), isolated, viewCuller, lights)
-	}
-	if d.static == nil && !d.shadowCaster && d.EffectiveLayer() != RenderLayerUI {
-		state.captureTemporalMotion(view.Options.TemporalAA && view.Options.resolution.Scale > 0 && view.Options.resolution.Scale < 1 && view.Target() == nil)
 	}
 	d.visibleCount = state.visibleCount
 }

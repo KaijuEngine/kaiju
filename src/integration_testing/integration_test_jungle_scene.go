@@ -56,7 +56,6 @@ type jungleSceneReport struct {
 // WallMS is the host interval for this pose. Because rendering is pipelined,
 // a long GPU pass may cause host backpressure several poses later.
 type junglePoseTiming struct {
-	TemporalWidth, TemporalHeight                                int
 	TemporalMS                                                   float64
 	OpaqueStages                                                 *jungleOpaqueStages `json:",omitempty"`
 	BetweenMS, AcquireMS, SetupMS, SubmitMS, PresentMS, PacingMS float64
@@ -80,7 +79,6 @@ func junglePoseTimings(wall []time.Duration, gpu []rendering.GPUFrameTiming) []j
 	out := make([]junglePoseTiming, len(gpu))
 	for i := range gpu {
 		s, p := &gpu[i], &out[i]
-		p.TemporalWidth, p.TemporalHeight = s.TemporalWidth, s.TemporalHeight
 		if s.Sequence == 0 || s.Dropped != 0 || (i > 0 && s.Sequence != gpu[i-1].Sequence+1) {
 			panic(fmt.Sprintf("incomplete GPU capture at Jungle pose %d", i))
 		}
@@ -515,7 +513,7 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 		return
 	}
 	if jungleShadowCheckEnabled() {
-		if r.ShadowMode != "incremental" && r.ShadowMode != "ring" && r.ShadowMode != "persistent" {
+		if r.ShadowMode != "incremental" && r.ShadowMode != "ring" {
 			panic("shadow verification requires incremental shadows")
 		}
 		checkJungleShadows(host, view, c.Path, sun, output, r.Warmup)

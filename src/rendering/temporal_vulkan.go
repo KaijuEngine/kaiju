@@ -1,7 +1,6 @@
 package rendering
 
 import (
-	"time"
 	"unsafe"
 
 	"kaijuengine.com/matrix"
@@ -16,11 +15,6 @@ import (
 type gpuTemporal struct {
 	tried, active, recorded, ready bool
 	shader                         *Shader
-	reconstruct                    *Shader
-	triedReconstruct, scaled       bool
-	inputWidth, inputHeight        int
-	controller                     temporalController
-	motion                         temporalMotion
 	pool                           gpu_types.DescriptorPool
 	sets                           [maxFramesInFlight]gpu_types.DescriptorSet
 	history                        [2]*geometryBlock
@@ -48,36 +42,12 @@ type temporalKey struct {
 }
 
 type temporalPush struct {
-	previous         matrix.Mat4
-	depth            matrix.Vec4
-	valid            uint32
-	jitterX, jitterY float32
-	width, height    uint32
-	motionCount      uint32
+	previous matrix.Mat4
+	depth    matrix.Vec4
+	valid    uint32
 }
 
 const temporalPushBytes = 84
-const reconstructionPushBytes = 104
-const temporalMotionBytes = TemporalMotionSlots * 64
-
-func createTemporalShader(g *GPUDevice, path string, size uint32) *Shader {
-	if !g.Painter.caches.AssetDatabase().Exists(path) {
-		return nil
-	}
-	shader := NewShader(ShaderDataCompiled{Name: "Temporal AA", Compute: path, LayoutGroups: []ShaderLayoutGroup{
-		{Type: "Compute", Layouts: []ShaderLayout{
-			{Binding: 0, Count: 2, Type: "sampler2D"},
-			{Binding: 1, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-			{Binding: 2, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-		}},
-	}})
-	shader.pipelineInfo = &ShaderPipelineDataCompiled{PushConstant: ShaderPipelinePushConstantCompiled{Size: size, StageFlags: gpu_enums.ShaderStageComputeBit}}
-	if g.CreateShader(shader, g.Painter.caches.AssetDatabase()) != nil {
-		g.destroyShaderHandleImpl(shader.RenderId)
-		return nil
-	}
-	return shader
-}
 
 func (t *gpuTemporal) init(g *GPUDevice, w, h int) {
 	t.tried = true
@@ -86,11 +56,19 @@ func (t *gpuTemporal) init(g *GPUDevice, w, h int) {
 	size := w * h * 12
 	if w <= 0 || h <= 0 || uint64(size) > uint64(limits.MaxStorageBufferRange) ||
 		uint32((w+7)/8) > limits.MaxComputeWorkGroupCount[0] || uint32((h+7)/8) > limits.MaxComputeWorkGroupCount[1] ||
-		!g.PhysicalDevice.FindGraphicsFamiliy().IsCompute || g.Painter.caches == nil {
+		!g.PhysicalDevice.FindGraphicsFamiliy().IsCompute || g.Painter.caches == nil || !g.Painter.caches.AssetDatabase().Exists(path) {
 		return
 	}
-	shader := createTemporalShader(g, path, temporalPushBytes)
-	if shader == nil {
+	shader := NewShader(ShaderDataCompiled{Name: "Temporal AA", Compute: path, LayoutGroups: []ShaderLayoutGroup{
+		{Type: "Compute", Layouts: []ShaderLayout{
+			{Binding: 0, Count: 2, Type: "sampler2D"},
+			{Binding: 1, Count: 1, Type: "StorageBuffer", Source: "buffer"},
+			{Binding: 2, Count: 1, Type: "StorageBuffer", Source: "buffer"},
+		}},
+	}})
+	shader.pipelineInfo = &ShaderPipelineDataCompiled{PushConstant: ShaderPipelinePushConstantCompiled{Size: temporalPushBytes, StageFlags: gpu_enums.ShaderStageComputeBit}}
+	if g.CreateShader(shader, g.Painter.caches.AssetDatabase()) != nil {
+		g.destroyShaderHandleImpl(shader.RenderId)
 		return
 	}
 	sets, pool, err := g.createDescriptorSet(shader.RenderId.descriptorSetLayout, 0)
@@ -99,13 +77,8 @@ func (t *gpuTemporal) init(g *GPUDevice, w, h int) {
 		return
 	}
 	t.sets, t.pool, t.shader = sets, pool, shader
-	if uint64(size+temporalMotionBytes) <= uint64(limits.MaxStorageBufferRange) {
-		size += temporalMotionBytes
-	} else {
-		t.triedReconstruct = true
-	}
 	for i := range t.history {
-		t.history[i] = allocateGeometryBlock(g, size, gpu_types.BufferUsageStorageBufferBit|gpu_types.BufferUsageTransferSrcBit|gpu_types.BufferUsageTransferDstBit, gpu_types.MemoryPropertyDeviceLocalBit)
+		t.history[i] = allocateGeometryBlock(g, size, gpu_types.BufferUsageStorageBufferBit|gpu_types.BufferUsageTransferSrcBit, gpu_types.MemoryPropertyDeviceLocalBit)
 		if t.history[i] == nil {
 			t.destroy(g)
 			t.tried = true
@@ -116,9 +89,6 @@ func (t *gpuTemporal) init(g *GPUDevice, w, h int) {
 }
 
 func (t *gpuTemporal) destroy(g *GPUDevice) {
-	if t.reconstruct != nil {
-		g.destroyShaderHandleImpl(t.reconstruct.RenderId)
-	}
 	if t.shader != nil {
 		gpuBufferTrashReleaser{device: g}.FreeDescriptorSets(t.pool, validDescriptorSets(t.sets))
 		g.destroyShaderHandleImpl(t.shader.RenderId)
@@ -154,37 +124,6 @@ func (t *gpuTemporal) prepare(g *GPUDevice, v RenderViewFrame, u *GlobalShaderDa
 	if t.shader == nil || w != t.width || h != t.height || !t.sets[g.Painter.currentFrame].IsValid() {
 		return
 	}
-	r := v.Options.resolution.normalized()
-	if r.Scale < 1 && !t.triedReconstruct {
-		t.reconstruct = createTemporalShader(g, "reconstruct.comp.spv", reconstructionPushBytes)
-		t.triedReconstruct = true
-	}
-	t.inputWidth, t.inputHeight = w, h
-	if r.Scale < 1 && t.reconstruct != nil && pass.construction.Width == 0 && pass.construction.Height == 0 && len(pass.construction.SubpassDescriptions) == 1 {
-		var sequence uint64
-		var gpuDuration time.Duration
-		if r.GPUFrameBudget > 0 {
-			if timer := g.timing.Load(); timer != nil && timer.enabled.Load() {
-				timer.mu.Lock()
-				sequence, gpuDuration = timer.latest.Sequence, timer.latest.Duration
-				timer.mu.Unlock()
-			}
-		}
-		scale := t.controller.update(r, sequence, gpuDuration)
-		t.inputWidth, t.inputHeight = temporalExtent(w, h, scale)
-	} else {
-		t.controller = temporalController{}
-	}
-	scaled := t.inputWidth != w || t.inputHeight != h
-	if scaled != t.scaled {
-		t.ready = false
-	}
-	t.scaled = scaled
-	t.motion.begin()
-	if scaled {
-		u.ScreenSize = matrix.Vec2{matrix.Float(t.inputWidth), matrix.Float(t.inputHeight)}
-		u.SceneIndirect[3] = 1
-	}
 	t.jitter(v, u)
 }
 
@@ -203,25 +142,15 @@ func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
 	// Halton bases 2 and 3, centered over one eight-frame cycle.
 	offsets := [8]matrix.Vec2{{.5, 3}, {.25, 6}, {.75, 1}, {.125, 4}, {.625, 7}, {.375, 2}, {.875, 5}, {.0625, 8}}
 	offset := offsets[t.phase]
-	if t.scaled {
-		// Output history lives on an unjittered pixel grid. Jitter moves
-		// samples in the input raster only.
-		t.next = matrix.Mat4Multiply(u.View, u.Projection)
-		t.push.jitterX, t.push.jitterY = float32(offset[0]-.4453125), float32(offset[1]/9-.5)
-		t.push.width, t.push.height = uint32(t.inputWidth), uint32(t.inputHeight)
-	}
 	u.Projection[8] -= 2 * (offset[0] - .4453125) / u.ScreenSize[0]
 	u.Projection[9] -= 2 * (offset[1]/9 - .5) / u.ScreenSize[1]
-	if !t.scaled {
-		t.next = matrix.Mat4Multiply(u.View, u.Projection)
-	}
+	t.next = matrix.Mat4Multiply(u.View, u.Projection)
 	t.push.depth = matrix.Vec4{-u.View[2], -u.View[6], -u.View[10], -u.View[14]}
 	t.active = true
 }
 
 func (t *gpuTemporal) submitted() {
 	t.ready = t.recorded
-	t.motion.submit(t.ready && t.scaled)
 	if t.ready {
 		t.push.previous = t.next
 		t.dst ^= 1
@@ -237,48 +166,27 @@ func (t *gpuTemporal) record(g *GPUDevice, cmd vk.CommandBuffer, color, pos *Tex
 	}
 	defer g.beginGPUTiming(cmd, "temporal").end()
 	t.recorded = true
-	if timer := g.timing.Load(); timer != nil && timer.active != nil {
-		timer.active.temporalWidth, timer.active.temporalHeight = t.inputWidth, t.inputHeight
-	}
 	t.set = vk.DescriptorSet(t.sets[g.Painter.currentFrame].Handle)
 	t.images[0] = imageInfoVk(vk.ImageView(color.View.Handle), vk.Sampler(color.Sampler.Handle))
 	t.images[1] = imageInfoVk(vk.ImageView(pos.View.Handle), vk.Sampler(pos.Sampler.Handle))
 	t.writes[0] = prepareSetWriteImage(t.set, t.images[:], 0, false)
 	for i, b := range [2]*geometryBlock{t.history[t.dst^1], t.history[t.dst]} {
-		t.buffers[i] = bufferInfo(vk.Buffer(b.buffer.Handle), vk.DeviceSize(b.capacity))
+		t.buffers[i] = bufferInfo(vk.Buffer(b.buffer.Handle), vk.DeviceSize(t.width*t.height*12))
 		t.writes[i+1] = prepareSetWriteBuffer(t.set, t.buffers[i:i+1], uint32(i+1), vc.DescriptorTypeStorageBuffer)
 	}
 	vk.UpdateDescriptorSets(vk.Device(g.LogicalDevice.Handle), 3, &t.writes[0], 0, nil)
 
 	const compute = vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit)
 	const transfer = vk.PipelineStageFlags(vc.PipelineStageTransferBit)
-	t.push.motionCount = 0
-	if t.scaled && t.motion.used > 0 && t.push.valid != 0 {
-		t.motion.resolve(t.push.previous)
-		t.push.motionCount = t.motion.used
-		// Queue-ordered, disjoint tail of this slot's output buffer. Host
-		// source data is copied immediately by vkCmdUpdateBuffer.
-		t.barrier = vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vc.AccessShaderReadBit), DstAccessMask: vk.AccessFlags(vc.AccessTransferWriteBit)}
-		vk.CmdPipelineBarrier(cmd, compute, transfer, 0, 1, &t.barrier, 0, nil, 0, nil)
-		vk.CmdUpdateBuffer(cmd, vk.Buffer(t.history[t.dst].buffer.Handle), vk.DeviceSize(t.width*t.height*12), vk.DeviceSize(t.motion.used*64), (*uint32)(unsafe.Pointer(&t.motion.transforms[0])))
-	}
 	// Make the previous dispatch and this frame's raster output visible.
 	// Wait for earlier reads (including copy-out) before reusing a slot.
 	t.barrier = vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vc.AccessShaderWriteBit | vc.AccessColorAttachmentWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessShaderReadBit | vc.AccessShaderWriteBit)}
-	if t.push.motionCount != 0 {
-		t.barrier.SrcAccessMask |= vk.AccessFlags(vc.AccessTransferWriteBit)
-	}
 	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vc.PipelineStageAllCommandsBit), compute, 0, 1, &t.barrier, 0, nil, 0, nil)
 	id := &t.shader.RenderId
-	pushBytes := uint32(temporalPushBytes)
-	if t.scaled {
-		id = &t.reconstruct.RenderId
-		pushBytes = reconstructionPushBytes
-	}
 	layout := vk.PipelineLayout(id.pipelineLayout.Handle)
 	vk.CmdBindPipeline(cmd, vc.PipelineBindPointCompute, vk.Pipeline(id.computePipeline.Handle))
 	vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointCompute, layout, 0, 1, &t.set, 0, nil)
-	vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vc.ShaderStageComputeBit), 0, pushBytes, unsafe.Pointer(&t.push))
+	vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vc.ShaderStageComputeBit), 0, temporalPushBytes, unsafe.Pointer(&t.push))
 	w, h := uint32(t.width), uint32(t.height)
 	vk.CmdDispatch(cmd, (w+7)/8, (h+7)/8, 1)
 

@@ -9,8 +9,8 @@ import (
 func TestShadowPageRegions(t *testing.T) {
 	base := staticShadowKey{paged: true, matrix: matrix.Mat4Identity()}
 	for _, want := range []shadowUpdate{
-		{dx: 128, w: 128, h: 4096}, {dx: -256, x: 3840, w: 256, h: 4096},
-		{dy: 128, w: 4096, h: 128}, {dy: -384, y: 3712, w: 4096, h: 384},
+		{128, 0, 0, 0, 128, 4096}, {-256, 0, 3840, 0, 256, 4096},
+		{0, 128, 0, 0, 4096, 128}, {0, -384, 0, 3712, 4096, 384},
 	} {
 		next := base
 		next.matrix[12], next.matrix[13] = matrix.Float(want.dx)/2048, matrix.Float(want.dy)/2048

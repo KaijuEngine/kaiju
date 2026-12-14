@@ -90,7 +90,6 @@ type junglePrototype struct {
 }
 
 type jungleWalk struct {
-	detailScale  matrix.Float
 	profile      jungleProfile
 	grassShadows bool
 	scene        *jungleSceneReport
@@ -303,9 +302,6 @@ func (part *jungleFieldPart) cameraChild(f *jungleField, index int) rendering.Dr
 // share the band selection, so no material section sees a partial change.
 func (w *jungleWalk) restage(c jungle.Camera, eye matrix.Vec3) {
 	w.window = c.Residency(eye, 8, 192)
-	if w.detailScale > 0 {
-		w.window = w.window.WithDetailScale(w.detailScale)
-	}
 	w.staged = w.scene.StagedPlacements + w.selection.run(w.window)
 }
 
@@ -402,7 +398,6 @@ func (p *junglePrototype) selectPages(window jungle.ResidencyWindow) int {
 }
 
 type jungleWalkReport struct {
-	RasterScale, DetailScale                                    matrix.Float
 	PacingBudgetMS                                              float64
 	GrassShadowLOD                                              bool
 	ReceiverCulling                                             bool
@@ -426,18 +421,6 @@ type jungleWalkReport struct {
 type jungleTraversalCheck struct {
 	Pose, Expected, Visible, Occluded, ResidentPages, HoldFrames int
 	Image                                                        string
-}
-
-func traversalFraction(name string, fallback matrix.Float) matrix.Float {
-	raw := os.Getenv(name)
-	if raw == "" {
-		return fallback
-	}
-	f, err := strconv.ParseFloat(raw, 32)
-	if err != nil || !(f >= .5 && f <= 1) {
-		panic(name + " must be between 0.5 and 1")
-	}
-	return matrix.Float(f)
 }
 
 func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
@@ -469,15 +452,6 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 		Ranges: false, SplitInstances: r.SplitInstances,
 		OcclusionMode: r.OcclusionMode, ShadowMode: r.ShadowMode, PipelineStatistics: r.PipelineStatistics}
 	n := len(c.Path)
-	if os.Getenv("KAIJU_JUNGLE_SCALE") != "" {
-		if !r.TemporalAA {
-			panic("temporal resolution requires TAA")
-		}
-		report.RasterScale = traversalFraction("KAIJU_JUNGLE_SCALE", 1)
-		report.DetailScale = traversalFraction("KAIJU_JUNGLE_DETAIL", 1)
-		w.detailScale = report.DetailScale
-		view.SetTemporalResolution(rendering.TemporalResolution{Scale: report.RasterScale, DetailScale: report.DetailScale})
-	}
 	// A readback drains GPU work and changes the timing of subsequent
 	// poses. Keep these diagnostic captures separate from measured runs.
 	if !w.custom {
@@ -530,11 +504,7 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 			if !w.custom {
 				switch frame {
 				case -80:
-					if report.RasterScale > 0 {
-						view.ResetTemporalHistory()
-					} else {
-						view.SetTemporalAA(false)
-					}
+					view.SetTemporalAA(false)
 				case -48:
 					var err error
 					w.opening, err = captureScreenshotImage(host)
@@ -677,9 +647,7 @@ func (w *jungleWalk) write(r *jungleWalkReport) {
 // Revisit representative views outside timing. Hold until uploads and
 // readbacks settle. Check all source placements, including those never staged.
 func (w *jungleWalk) checkpoints(host *engine.Host, v *rendering.RenderView, c jungle.Camera, setPose func(int), report *jungleWalkReport) func() {
-	if report.RasterScale == 0 {
-		v.SetTemporalAA(false)
-	}
+	v.SetTemporalAA(false)
 	// First check the actual final camera and resident set, before any
 	// other checkpoint can reload vegetation or change the cache contents.
 	poses := []int{len(c.Path) - 1}
@@ -712,7 +680,7 @@ func (w *jungleWalk) checkpoints(host *engine.Host, v *rendering.RenderView, c j
 			v.ResetTemporalHistory()
 		}
 		hold++
-		if hold < 24 || (report.RasterScale > 0 && (hold < 33 || (hold-1)%8 != 0)) {
+		if hold < 24 {
 			return
 		}
 		stats := v.GeometryStats()

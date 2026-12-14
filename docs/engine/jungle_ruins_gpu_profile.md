@@ -1,10 +1,10 @@
 # Jungle Ruins GPU profile
 
-**[Phase 10](#phase-10-temporal-reconstruction) remains experimental.** Scaling the raster and geometry together reduced GPU time, but the reconstructed images lost fine detail. Native rendering remains the default.
+**The renderer is back at [Phase 8E](#phase-8e-spatial-foliage-culling).** It uses incremental shadows and native resolution. The benchmark retains native temporal pass timings and can still compare archived reports from both experiments.
 
 **[Phase 8E](#phase-8e-spatial-foliage-culling) reduced the 4K GPU frame from 23.91 to 23.10 ms.** Smaller frustum tests removed 18.2% of masked vertex invocations. All three timing pairs improved. The six largest full-detail cutouts retain every triangle and share their mesh buffers with the shadow passes.
 
-**[Phase 9](#phase-9-persistent-shadow-pages) stopped at the redraw experiment.** The incremental renderer remains the default. During the 4K turn only 4% of requested pages escaped rasterization.
+**Two experiments were removed.** [Phase 9](#phase-9-persistent-shadow-pages) avoided rasterizing only 4% of requested pages during the 4K turn. [Phase 10](#phase-10-temporal-reconstruction) reduced GPU time by scaling raster and geometry together, but the reconstructed images lost fine detail.
 
 ## Phase 7 closeout
 
@@ -420,6 +420,8 @@ Omit `-run`, `-baseline` and `-exe` to regenerate the CSVs from existing capture
 
 ## Phase 9 persistent shadow pages
 
+> Archived at `553982d07`. The API, launch modes and tests in this section require that revision. Use its matching executable and shader assets. The current `junglecheck -shadow-pages` still analyzes saved pairs.
+
 The first experiment tested whether tracking page validity individually saves enough raster work to justify sparse storage. `RenderView.SetPersistentShadowPages(true)` opts a standard perspective view into the experiment. Each cascade tracks a 32 × 32 grid of 128 × 128 texel pages in the existing D16 attachment. The three depth maps use 96 MiB and the shared copy buffer uses 32 MiB. This experiment adds fixed CPU tables and no GPU storage.
 
 An exact light-space page translation moves the validity tags with the depth. Each tag identifies a bounded record of the caster volume used to draw it. Reuse requires that the recorded volume cover the current receivers and their upstream casters. Receiver bounds include the filtering and jitter margins. Streamed geometry changes mark disjoint page ranges across placements. Missing event history, incompatible light or depth coordinates, and unknown damage force a redraw. Custom mutable caster resources still require explicit invalidation through `InvalidateStaticShadows`. The ordinary cascade path handles incompatible views.
@@ -439,7 +441,7 @@ At 4K the turn had 38 depth changes and 43 potential geometry uploads across 96 
 
 The next stage would need a demonstrated way to preserve depth and caster validity across turns. The configurable sparse pool, independent clipmap depth mappings, GPU receiver feedback and separate dynamic depth layer remain deferred at this gate.
 
-### Validation and reproduction
+### Phase 9 validation and archived commands
 
 All 24 timing checkpoints passed. Each candidate recorded zero allocations, zero bytes and zero collections across 360 warmed idle frames. The separate 4K validation run passed all 150 images against 8E with maximum RGB RMSE 0.2963 and at most 549 large errors. The original Phase 8 reference still failed on the same 13 images as 8E. Neither the 4K validation run nor the synthetic motion test logged Vulkan validation errors.
 
@@ -471,7 +473,9 @@ $env:KAIJU_VULKAN_VALIDATION = "1"
 
 ## Phase 10 temporal reconstruction
 
-### Using the renderer
+> Archived at `3258c40d5`. The API, environment variables and integration tests in this section describe that revision. Use its matching executable and shader assets for reproduction. The current `junglecheck -temporal` still analyzes saved pairs.
+
+### Experimental renderer at 3258c40d5
 
 On the default perspective HDR view, `SetTemporalResolution` enables scaled temporal rendering. Keep geometry at native detail by leaving `DetailScale` unset. The example uses a fixed raster at five sixths of each output dimension.
 
@@ -513,7 +517,7 @@ At 720p the 83% raster with full geometry took 6.034 ms against 6.128 ms native 
 
 Pose 32 showed substantial canopy changes. Thin leaves and the small plants covering the temple steps lost detail. The consecutive-frame measurement compares the change in each output RGB component with the same change in the reference, including moving edges and cuts. It cannot isolate ghosting. Changing both raster and detail at once cannot identify their individual contributions. With the first filter at 1080p, restoring native detail while holding the raster at 1280 × 720 changed GPU time from 6.48 to 8.62 ms against 9.21 ms native. Opening RMSE improved from 22.39 to 13.98 and remained above the limit.
 
-### Running a pair
+### Archived Phase 10 commands
 
 Use the build, dataset, pool, upload, and occlusion settings from the Phase 9 example. Use incremental shadows throughout. For the validation pair set `KAIJU_VULKAN_VALIDATION=1` and `KAIJU_TRAVERSAL_CAPTURE=all`. Use zero for both when timing. Run the following from the root in fresh directories.
 
@@ -534,6 +538,23 @@ Set-Location ..
 ```
 
 Leave both scale variables unset for historical runs with unjittered checkpoints. An explicit scale keeps AA enabled for the checkpoints. The checker verifies all recorded internal dimensions and temporal timestamps. Every checkpoint must still account for every expected section. Occlusion can change on a different depth grid, so this mode reports the number of changed partitions separately. Image failures retain a nonzero exit status. Run `-integrationtest=temporal-resolution` to test the synthetic moving foreground, a history reset, adaptive scaling and native restore.
+
+## Return to 8E
+
+The renderer, shader sources, SPIR-V and shader registry match `9c433f94d` byte for byte. The benchmark records native TAA time per pose. The offline checker reproduced the archived 720p results for both experiments, including all six Phase 10 checkpoint failures.
+
+Each row compares one saved 8E control from the Phase 9 sweep with one fresh traversal on the RTX 4080 SUPER. Both runs used 144 poses, native resolution, adaptive Hi-Z and incremental shadows. Timing excludes validation and moving captures. These single runs check for regressions and cannot establish a speedup.
+
+| Resolution | 8E mean GPU ms | Restored mean GPU ms | Change | 8E p95 ms | Restored p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1280 × 720 | 6.341 | 6.141 | −3.15% | 10.33 | 9.92 |
+| 1920 × 1080 | 9.092 | 9.193 | +1.10% | 16.94 | 16.89 |
+| 2560 × 1440 | 13.083 | 13.013 | −0.54% | 25.32 | 26.23 |
+| 3840 × 2160 | 23.144 | 22.963 | −0.78% | 40.27 | 40.09 |
+
+All 24 timing checkpoints passed. A separate 4K run with Vulkan validation passed all 150 images against 8E, including all 144 moving poses. Peak RGB RMSE was 0.2982 on a 0–255 scale. At most 546 pixels per image differed by more than eight levels in any channel. Against the original Phase 8 reference, the same 13 images failed as on 8E (peak RMSE 1.1254 and 9,734 large errors).
+
+All five traversals recorded zero Go heap allocations, zero bytes allocated and zero collections across 1,800 warmed idle frames. The native TAA test passed and the moving shadow test matched a full redraw after repairing 25 pages across three cascades. Both tests and the 4K image run logged no Vulkan validation errors.
 
 ## Reproduce
 

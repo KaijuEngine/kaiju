@@ -149,7 +149,6 @@ type passScratch struct {
 	shadowEye           matrix.Vec3
 	shadowEyeOverride   bool
 	shadowCache         [MaxCascades]staticShadowEntry
-	shadowPageTables    [MaxCascades]shadowPageTable
 	shadowFailed        bool
 	geometry            GeometryStats
 	views               []RenderViewFrame
@@ -477,9 +476,6 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 		// that excludes a writer must not sample a previous view's depth.
 		clear(shadows)
 		scratch.geometry = GeometryStats{}
-		if t := &device.temporal; t.active && t.key.view == view.Key() {
-			scratch.geometry.TemporalWidth, scratch.geometry.TemporalHeight = t.inputWidth, t.inputHeight
-		}
 		device.collectShadowFeedback(view.Key(), &scratch.geometry)
 		viewLights := lights
 		if state := device.globalUniformsForView(view.Key()); state != nil {

@@ -69,13 +69,12 @@ func configureJungleShadows(view *rendering.RenderView, mode string) string {
 	switch mode {
 	case "", "incremental":
 		mode = "incremental"
-	case "legacy", "full", "ring", "persistent":
+	case "legacy", "full", "ring":
 	default:
-		panic("KAIJU_JUNGLE_SHADOWS must be incremental, persistent, ring, full or legacy")
+		panic("KAIJU_JUNGLE_SHADOWS must be incremental, ring, full or legacy")
 	}
 	view.SetIncrementalShadows(mode != "legacy")
 	view.SetShadowRing(mode == "ring")
-	view.SetPersistentShadowPages(mode == "persistent")
 	view.SetShadowScrollEnabled(mode != "full")
 	return mode
 }
@@ -109,11 +108,7 @@ func validateJungleShadows(r *jungleSceneReport) {
 	if p.ShadowStaticDispatches == 0 || p.ShadowPagesUpdated == 0 {
 		panic("moving Jungle camera did not update shadows")
 	}
-	if r.ShadowMode == "persistent" {
-		if p.ShadowPagesReused == 0 || p.ScrolledCascades+p.LocalCascades == 0 {
-			panic("missing persistent shadow page reuse")
-		}
-	} else if r.ShadowMode == "incremental" || r.ShadowMode == "ring" {
+	if r.ShadowMode == "incremental" || r.ShadowMode == "ring" {
 		if p.ScrolledCascades == 0 || p.ShadowPagesReused == 0 || p.ShadowStripCandidates == 0 ||
 			p.ShadowStripVisible >= p.ShadowStripCandidates {
 			panic("missing incremental shadow reuse or strip caster rejection")

@@ -52,25 +52,6 @@ func (s *ShaderDataPBR) SelectLights(lights rendering.LightsForRender) {
 
 func (s *ShaderDataPBR) ShadowOpacity() float32 { return s.VertColors[3] }
 
-// SetTemporalMotionSlot tags a rigid PBR instance for temporal reconstruction.
-// Assign each moving instance a stable slot 1..62. Zero is static. Use 63
-// for deforming surfaces or overflow to reject history on those pixels.
-func (s *ShaderDataPBR) SetTemporalMotionSlot(slot uint32) {
-	slot = min(slot, rendering.TemporalMotionSlots)
-	if slot == s.TemporalMotionSlot() {
-		return
-	}
-	s.Flags = (s.Flags &^ (63 << 2)) | (slot << 2)
-	if s.Flags&^ShaderDataStandardFlagEnable == 0 {
-		s.Flags = 0
-	} else {
-		s.Flags |= ShaderDataStandardFlagEnable
-	}
-	s.MarkDataChanged()
-}
-
-func (s *ShaderDataPBR) TemporalMotionSlot() uint32 { return (s.Flags >> 2) & 63 }
-
 func selectPBRLights(base *rendering.ShaderDataBase, ids *[4]int32, lights rendering.LightsForRender) {
 	shouldUpdate := lights.HasChanges
 	t := base.Transform()

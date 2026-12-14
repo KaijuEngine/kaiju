@@ -7,33 +7,28 @@ package rendering
 // Upload and Evictions count potential changes to the cascade's visible cut.
 // Residency counts changes to the generation used in the cache key.
 type ShadowCacheCounters struct {
-	RequestedPages   uint16 `json:",omitempty"`
-	HitPages         uint16 `json:",omitempty"`
-	RasterPages      uint16 `json:",omitempty"`
-	InvalidatedPages uint16 `json:",omitempty"`
-	EvictedPages     uint16 `json:",omitempty"`
-	Persistent       uint16 `json:",omitempty"`
-	DepthExtent      uint16 `json:",omitempty"`
-	Coverage         uint16 `json:",omitempty"`
-	Full             uint16 `json:",omitempty"`
-	Partial          uint16 `json:",omitempty"`
-	Cached           uint16 `json:",omitempty"`
-	Feedback         uint16 `json:",omitempty"`
-	Fallback         uint16 `json:",omitempty"`
-	Cold             uint16 `json:",omitempty"`
-	LODEye           uint16 `json:",omitempty"`
-	XY               uint16 `json:",omitempty"`
-	Depth            uint16 `json:",omitempty"`
-	Projection       uint16 `json:",omitempty"`
-	Membership       uint16 `json:",omitempty"`
-	Casters          uint16 `json:",omitempty"`
-	Instances        uint16 `json:",omitempty"`
-	Bounds           uint16 `json:",omitempty"`
-	Evictions        uint16 `json:",omitempty"`
-	Residency        uint16 `json:",omitempty"`
-	Pending          uint16 `json:",omitempty"`
-	Upload           uint16 `json:",omitempty"`
-	Config           uint16 `json:",omitempty"`
+	Persistent  uint16 `json:",omitempty"`
+	DepthExtent uint16 `json:",omitempty"`
+	Coverage    uint16 `json:",omitempty"`
+	Full        uint16 `json:",omitempty"`
+	Partial     uint16 `json:",omitempty"`
+	Cached      uint16 `json:",omitempty"`
+	Feedback    uint16 `json:",omitempty"`
+	Fallback    uint16 `json:",omitempty"`
+	Cold        uint16 `json:",omitempty"`
+	LODEye      uint16 `json:",omitempty"`
+	XY          uint16 `json:",omitempty"`
+	Depth       uint16 `json:",omitempty"`
+	Projection  uint16 `json:",omitempty"`
+	Membership  uint16 `json:",omitempty"`
+	Casters     uint16 `json:",omitempty"`
+	Instances   uint16 `json:",omitempty"`
+	Bounds      uint16 `json:",omitempty"`
+	Evictions   uint16 `json:",omitempty"`
+	Residency   uint16 `json:",omitempty"`
+	Pending     uint16 `json:",omitempty"`
+	Upload      uint16 `json:",omitempty"`
+	Config      uint16 `json:",omitempty"`
 }
 
 // Observe the original key before the reuse and damage paths modify the entry.
