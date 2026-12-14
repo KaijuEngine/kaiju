@@ -86,9 +86,27 @@ When the detail eye changes under a compatible light projection, the ordered pla
 
 The geometry pool records up to 128 uploads and evictions each frame. Each cascade checks mesh ownership, projected error and caster visibility, including the old footprint during scrolling. Overflow invalidates reuse. A camera-only residency change outside the shadow selection no longer forces a redraw.
 
-Enable `RenderView.SetShadowReceiverCulling(true)` for the standard perspective directional receiver with conservative caster bounds and incremental scrolling. This option defaults to off. Full draws clear the complete attachment, scissor rasterization to the projected camera slice and restrict paged static visibility to that area. The query covers temporal jitter, filter taps and the full upstream depth range. Virtual selection continues across the entire cascade. The cache records the valid rectangle in logical pixels, translates it with the grid and repairs a newly exposed edge when possible. Larger changes rebuild the map. Unsupported lenses and render targets use the full footprint.
+Enable `RenderView.SetShadowReceiverCulling(true)` for the standard perspective directional receiver with conservative caster bounds and incremental scrolling. This option defaults to off. Full draws clear the complete attachment, scissor rasterization to the projected camera slice and restrict paged static visibility to that area. The query covers temporal jitter, filter taps and the full upstream depth range. Virtual selection continues across the entire cascade. The cache records the valid rectangle in logical pixels, translates it with the grid and repairs a newly exposed edge when possible. Unsupported lenses and render targets use the full footprint.
 
 `GPUFrameTiming.ShadowCache` reports the draw outcome and simultaneous input changes for each cascade. `Feedback` is a subset of `Cached`. A change such as `Membership` can accompany a cache hit. `Coverage` means the requested receiver region extended beyond valid depth. Full draws still count all cleared pages even when the scissor reduces shading work. See [Phase 7H measurements](jungle_ruins_benchmark.md#phase-7h-caster-changes-and-receiver-coverage).
+
+#### Retaining pages across depth changes
+
+The receiver cache also records the deepest valid light-space Z. For standard paged static depth passes, the renderer rejects casters wholly before Vulkan's near plane or behind all possible receivers. It rounds the farthest jittered receiver outward to a multiple of 1/32 of the cascade depth range, allowing for D16 quantization, floating-point error and proxy overhang. Overlapping views add two steps of headroom. A new view or a jump beyond the map starts with a tight bound. The renderer rebuilds depth if a later receiver exceeds the retained limit. This optimization requires an unclamped, unbiased depth pipeline with the standard less-than comparison.
+
+An arbitrary translation in Z changes the rounding of each D16 sample. Adding a constant to stored depths cannot recover the discarded precision. On a compatible depth change, the cache projects the union of the old and new caster volumes into the new page grid. It keeps clear pages outside that footprint. The repair rectangle includes both disappearing and arriving casters plus any exposed scroll strip. All occupied pages inside the rectangle are cleared and drawn with the current light matrix and current LOD. The receiver and virtual feedback use the same matrix.
+
+The query covers all possible detail levels. Large in-memory virtual meshes build an extra CPU spatial index over blocks of up to 32 triangles within each cluster. This costs construction time and CPU memory. Archived meshes use their conservative mesh bounds without paging in the source. Static sections share the existing placement index. A 16,384-unit budget bounds tree visits and ordinary instance checks per attempted repair. Incompatible keys, incomplete residency history, unsupported pipelines, diagonal scrolls, exhausted budgets or a repair as large as the receiver crop fall back to the ordinary redraw path.
+
+`GPUFrameTiming.ShadowCache[i].Persistent` counts depth changes accepted for reuse. Check `Cached` or `Partial` on the same submission for the outcome. `DepthExtent` counts invalidations when the old receiver depth interval is insufficient. See [Phase 7I measurements](jungle_ruins_benchmark.md#phase-7i-depth-page-reuse).
+
+### Shared cascade classification
+
+On a receiver-culled swapchain view, the renderer queues a compute command buffer ahead of the first cropped full shadow draw. It finishes recording that buffer after collecting the consecutive cascade passes. The first cascade's GPU interval includes this shared work. Compare total frame time across builds because the timing boundaries between cascades changed.
+
+When three full draws select the same resident leaf list, source, version and detail band, `scene_casters.comp` tests the detail band once per placement. It tests each cascade separately and compacts model IDs into three independent indirect draws. Material followers keep their own command counts and tails. Partial updates, host-backed leaves, incompatible streams and missing shader support retain the single-output path. Set `KAIJU_SHADOW_CLASSIFY=0` before launch for the control.
+
+For compatible depth pipelines, three additional planes bound the perspective receivers extruded toward the sun. The support calculation includes camera jitter, filter taps and depth precision. A page of extra margin allows small movements. Proxy overhang expands the planes per section. The cache checks the retained planes against incoming receiver corners even when the rectangular coverage still fits. A failed check contributes to `DepthExtent`. A fallback dispatch records a wider selection in the instance cache so its count cannot address a narrower stream.
 
 ### Pass scheduling
 
@@ -133,6 +151,7 @@ glslc -O -DKAIJU_STATIC_PAGED src/scene_cells.comp -o spv/scene_cells_paged.comp
 glslc -O -DKAIJU_STATIC_PAGED -DKAIJU_STATIC_HIZ src/scene_cells.comp -o spv/scene_cells_paged_hiz.comp.spv
 glslc -O -DKAIJU_STATIC_PAGED -DKAIJU_STATIC_IDS src/scene_cells.comp -o spv/scene_cells_ids.comp.spv
 glslc -O -DKAIJU_STATIC_PAGED -DKAIJU_STATIC_IDS -DKAIJU_STATIC_HIZ src/scene_cells.comp -o spv/scene_cells_ids_hiz.comp.spv
+glslc -O src/scene_casters.comp -o spv/scene_casters.comp.spv
 glslc -O -DKAIJU_PAGED_VERTEX src/pbr.vert -o spv/pbr_paged.vert.spv
 glslc -O -DKAIJU_PAGED_VERTEX src/depth.vert -o spv/depth_paged.vert.spv
 glslc -O -DKAIJU_PAGED_VERTEX -DMASKED src/depth.vert -o spv/depth_masked_paged.vert.spv

@@ -16,6 +16,7 @@ import (
 // In the editor the full CPU mesh supports exact picking and snapping.
 // Packaged stages only load the metadata and roots before the first draw.
 type virtualMesh struct {
+	shadowBounds    *virtualShadowBounds
 	hierarchy       geometryHierarchyHandle
 	h               *vg.Hierarchy
 	sourceTriangles int
@@ -44,6 +45,7 @@ func prepareGeometryMesh(key string, vertices []Vertex, indices []uint32, h *vg.
 		return m
 	}
 	a := &virtualMesh{h: h, sourceTriangles: len(indices) / 3, vertices: vertices, indices: indices, pages: make([]geometryPage, len(h.Groups))}
+	a.shadowBounds = buildVirtualShadowBounds(vertices, h)
 	var roots geometryScratch
 	for i := range h.Groups {
 		if !h.Root(i) {
@@ -441,6 +443,7 @@ func (p *geometryPool) resetDetail(g *GPUDevice) {
 // from all views in the previous frame compete for the same upload budget.
 func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
 	p.shadowPages.reset()
+	g.static.casters.used = false
 	pages := &g.static.pages
 	pages.arena.advance(g)
 	pages.stats = StaticPageStats{ResidentBytes: pages.stats.ResidentBytes, ArenaBytes: pages.stats.ArenaBytes}

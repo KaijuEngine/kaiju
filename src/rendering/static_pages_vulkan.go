@@ -59,6 +59,9 @@ func (c *staticPageCache) init(g *GPUDevice) {
 		c.sources = make(map[*uint32]*staticPageSource)
 		if os.Getenv("KAIJU_STATIC_IDS") != "0" {
 			c.compactShader = loadPageShader(g, "scene_cells_ids")
+			if c.compactShader != nil {
+				g.static.casters.init(g)
+			}
 		}
 	}
 }

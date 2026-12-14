@@ -7,6 +7,14 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+func shadowReceivers(c *cascadeCameraKey, cascade int, m matrix.Mat4, size matrix.Vec2) shadowUpdate {
+	s, ok := receiverSlice(c, cascade, m, size)
+	if !ok {
+		return shadowUpdate{w: lightDepthMapWidth, h: lightDepthMapHeight}
+	}
+	return s.coverage()
+}
+
 func TestShadowReceivers(t *testing.T) {
 	c := cameras.NewStandardCamera(1280, 720, 1280, 720, matrix.Vec3Zero())
 	c.SetProperties(22.895193, .1, 1000, 1280, 720)

@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"kaijuengine.com/tools/jungle"
 )
 
 func sample() capture {
@@ -54,6 +56,13 @@ func TestReadRejectsPartialReports(t *testing.T) {
 		"wrong image":            func(c *capture) { c.Checks[2].Image = c.Checks[3].Image },
 		"missing moving capture": func(c *capture) { c.MovingPoses = []int{2, 3} },
 		"duplicate moving pose":  func(c *capture) { c.MovingPoses = make([]int, 12) },
+		"truncated depth captures": func(c *capture) {
+			c.MovingPoses = jungle.TraversalCapturePoses("depth")[:12]
+		},
+		"substituted depth capture": func(c *capture) {
+			c.MovingPoses = jungle.TraversalCapturePoses("depth")
+			c.MovingPoses[3] = 5
+		},
 		"moving pose outside path": func(c *capture) {
 			c.MovingPoses = []int{1, 2, 6, 15, 39, 41, 52, 62, 79, 84, 137, 144}
 		},
@@ -70,8 +79,14 @@ func TestReadRejectsPartialReports(t *testing.T) {
 }
 
 func TestMovingCaptureChecks(t *testing.T) {
+	t.Run("standard", func(t *testing.T) { checkMovingCapture(t, "1", 143, 18) })
+	t.Run("depth", func(t *testing.T) { checkMovingCapture(t, "depth", 136, 50) })
+	t.Run("all", func(t *testing.T) { checkMovingCapture(t, "all", 3, 150) })
+}
+
+func checkMovingCapture(t *testing.T, mode string, changed, count int) {
 	c := sample()
-	c.MovingPoses = []int{1, 2, 6, 15, 39, 41, 52, 62, 79, 84, 137, 143}
+	c.MovingPoses = jungle.TraversalCapturePoses(mode)
 	c.Frames[0].Placements.VisibilityDispatches = 4
 	c.Frames[0].Placements.SharedDispatches = 2
 	a, err := read(writeReport(t, c))
@@ -85,11 +100,11 @@ func TestMovingCaptureChecks(t *testing.T) {
 	if compatible(a, sample()) == nil {
 		t.Fatal("accepted mixed capture and timing runs")
 	}
-	b.MovingPoses[0] = 0
+	b.MovingPoses[0]++
 	if compatible(a, b) == nil {
 		t.Fatal("accepted incompatible moving poses")
 	}
-	b.MovingPoses[0] = 1
+	b.MovingPoses[0]--
 	img := image.NewRGBA(image.Rect(0, 0, c.Width, c.Height))
 	for i := 3; i < len(img.Pix); i += 4 {
 		img.Pix[i] = 255
@@ -104,9 +119,10 @@ func TestMovingCaptureChecks(t *testing.T) {
 		}
 	}
 	img.Pix[0] = 255
-	writePNG(t, b.dir, "traversal-moving-143.png", img)
+	name := fmt.Sprintf("traversal-moving-%03d.png", changed)
+	writePNG(t, b.dir, name, img)
 	r, err := compare(a, b, true)
-	if err != nil || len(r.Images) != 18 || len(r.MovingPoses) != 12 || len(r.Failures) != 1 || r.Failures[0] != "RGB regression in traversal-moving-143.png" {
+	if err != nil || len(r.Images) != count || len(r.MovingPoses) != count-6 || len(r.Failures) != 1 || r.Failures[0] != "RGB regression in "+name {
 		t.Fatalf("expected one moving capture failure: %v, %v", r.Failures, err)
 	}
 }

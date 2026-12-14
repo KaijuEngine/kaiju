@@ -1,0 +1,74 @@
+#version 450
+
+// One resident leaf, one LOD decision per lane, three independent compact
+// streams. See scene_visibility/cells.go for the single-pose header.
+layout(local_size_x=32) in;
+layout(std430,binding=0) readonly buffer Source { uint src[]; };
+layout(std430,binding=1) buffer Near { uint a[]; };
+layout(std430,binding=2) buffer Middle { uint b[]; };
+layout(std430,binding=3) buffer Far { uint c[]; };
+
+shared uint masks[3];
+shared uint starts[3];
+
+vec3 boundsAt(uint i) {
+    return uintBitsToFloat(uvec3(src[i], src[i+1], src[i+2]));
+}
+
+vec3 headerAt(uint i) {
+    return uintBitsToFloat(uvec3(a[i], a[i+1], a[i+2]));
+}
+
+bool inBand(vec3 lo, vec3 hi) {
+    vec3 detail = headerAt(11+27);
+    if (detail.x == 0.0) return true;
+    precise vec3 delta = (lo+hi)*0.5 - headerAt(11+24);
+    precise vec3 extent = (hi-lo)*0.5;
+    precise float d2 = dot(delta, delta);
+    precise float r2 = dot(extent, extent)*detail.x*detail.x;
+    return r2 >= detail.y*detail.y*d2 && (detail.z == 0.0 || r2 < detail.z*detail.z*d2);
+}
+
+// Keep support-point arithmetic identical to scene_cells.comp. The three
+// crops, proxy padding and receiver depth limits may all differ.
+bool inside(vec3 lo, vec3 hi, uint cascade) {
+    // The unused model template holds three oblique receiver planes.
+    for (uint plane=0; plane<9; ++plane) {
+        uint i = plane < 6 ? 11+4*plane : a[1]-15+4*(plane-6);
+        uvec4 raw;
+        if (cascade == 0) raw = uvec4(a[i],a[i+1],a[i+2],a[i+3]);
+        else if (cascade == 1) raw = uvec4(b[i],b[i+1],b[i+2],b[i+3]);
+        else raw = uvec4(c[i],c[i+1],c[i+2],c[i+3]);
+        vec4 n = uintBitsToFloat(raw);
+        vec3 p = mix(lo, hi, greaterThan(n.xyz, vec3(0.0)));
+        precise float d = n.x*p.x + n.y*p.y + n.z*p.z + n.w;
+        if (d < 0.0) return false;
+    }
+    return true;
+}
+
+void main() {
+    uint lane = gl_LocalInvocationIndex, bit = 1u << lane;
+    uint leaf = a[a[2]+gl_WorkGroupID.x];
+    uint cell = a[5]+10u*leaf;
+    if (lane < 3) masks[lane] = 0;
+    barrier();
+    if (lane < src[cell+1]) {
+        uint box = src[cell]+6*lane;
+        vec3 lo = boundsAt(box), hi = boundsAt(box+3);
+        if (inBand(lo,hi)) {
+            if (inside(lo,hi,0)) atomicOr(masks[0],bit);
+            if (inside(lo,hi,1)) atomicOr(masks[1],bit);
+            if (inside(lo,hi,2)) atomicOr(masks[2],bit);
+        }
+    }
+    barrier();
+    if (lane == 0 && masks[0] != 0) starts[0] = atomicAdd(a[a[3]+1],uint(bitCount(masks[0])));
+    if (lane == 1 && masks[1] != 0) starts[1] = atomicAdd(b[b[3]+1],uint(bitCount(masks[1])));
+    if (lane == 2 && masks[2] != 0) starts[2] = atomicAdd(c[c[3]+1],uint(bitCount(masks[2])));
+    barrier();
+    uint id = a[7] + (src[cell+9]+lane)*16u;
+    if ((masks[0]&bit) != 0) a[a[8]+starts[0]+bitCount(masks[0]&(bit-1))] = id;
+    if ((masks[1]&bit) != 0) b[b[8]+starts[1]+bitCount(masks[1]&(bit-1))] = id;
+    if ((masks[2]&bit) != 0) c[c[8]+starts[2]+bitCount(masks[2]&(bit-1))] = id;
+}

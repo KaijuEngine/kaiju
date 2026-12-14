@@ -140,6 +140,7 @@ func (d *Drawings) compilePasses() {
 
 // Owned by the device's render thread, separate from update-side capture.
 type passScratch struct {
+	shadowDepth         shadowDepthVolume
 	shadowCoverage      shadowUpdate
 	shadowUpdate        shadowUpdate
 	shadowFullSelection bool
@@ -516,10 +517,12 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 					continue
 				}
 			} else {
+				device.finishShadowClassification()
 				device.DrawView(rp, rpGroup.draws, viewLights, shadows, view, layerMask)
 			}
 			drawnPasses = append(drawnPasses, rp)
 		}
+		device.finishShadowClassification()
 		// Publish once per view. The update thread may read the previous
 		// frame while this thread is still recording a partial selection.
 		if t := device.timing.Load(); t != nil && t.active != nil {

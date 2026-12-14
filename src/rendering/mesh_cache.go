@@ -240,6 +240,7 @@ func (m *MeshCache) Destroy() {
 	if m.device != nil {
 		m.device.geometry.destroy(m.device)
 		if c := &m.device.static; c.shader != nil {
+			c.casters.destroy(m.device)
 			if c.pages.shader != nil {
 				c.pages.arena.destroy(m.device)
 				m.device.destroyShaderHandleImpl(c.pages.shader.RenderId)

@@ -81,6 +81,72 @@ func (v *View) intersectsCells(id uint32, mask uint8) bool {
 		v.intersectsCells(id+1, mask) || v.intersectsCells(n.right, mask)
 }
 
+// VisitCasterBounds visits the bounds of each fully contained subtree or
+// intersecting leaf. The boxes conservatively cover every potential caster
+// without reading individual placements. Each node tested costs one budget
+// unit, including rejected nodes. A false result means the query stopped
+// early and the caller cannot assume complete coverage.
+func (idx *Index) VisitCasterBounds(f geometry.Frustum, budget *int, visit func(geometry.AABB) bool) bool {
+	return idx.casterBounds(f, budget, false, visit)
+}
+
+// VisitCasterBlocks refines partially clipped leaves down to individual
+// boxes. Each box covers a block of triangles in a virtual mesh. As with
+// VisitCasterBounds, the budget is in tree nodes, including leaves.
+func (idx *Index) VisitCasterBlocks(f geometry.Frustum, budget *int, visit func(geometry.AABB) bool) bool {
+	return idx.casterBounds(f, budget, true, visit)
+}
+
+func (idx *Index) casterBounds(f geometry.Frustum, budget *int, refine bool, visit func(geometry.AABB) bool) bool {
+	v := View{index: idx}
+	v.setPlanes(f)
+	for _, p := range idx.prototypes {
+		if !v.visitCasterBounds(p.root, 0x3f, budget, refine, visit) {
+			return false
+		}
+	}
+	return true
+}
+
+func (v *View) visitCasterBounds(id uint32, mask uint8, budget *int, refine bool, visit func(geometry.AABB) bool) bool {
+	if *budget <= 0 {
+		return false
+	}
+	*budget--
+	n := &v.index.nodes[id]
+	mask, inside := v.clipNode(n, mask)
+	if !inside {
+		return true
+	}
+	if mask == 0 || n.right == 0 && !refine {
+		return visit(n.box.casterBox())
+	}
+	if n.right != 0 {
+		return v.visitCasterBounds(id+1, mask, budget, refine, visit) &&
+			v.visitCasterBounds(n.right, mask, budget, refine, visit)
+	}
+	for _, b := range v.index.boxes[n.first:n.end] {
+		if _, inside := v.clipNode(&node{box: b}, mask); inside && !visit(b.casterBox()) {
+			return false
+		}
+	}
+	return true
+}
+
+func (box bounds) casterBox() geometry.AABB {
+	// At large world offsets rounding the midpoint can shrink one side.
+	// Expand only when converting back would miss an original endpoint.
+	lo, hi := box[0], box[1]
+	b := geometry.AABBFromMinMax(lo, hi)
+	for i, c := range b.Center {
+		r := b.Extent[i]
+		if c-r > lo[i] || c+r < hi[i] {
+			b.Extent[i] = max(c-lo[i], hi[i]-c) * (1 + matrix.FloatEpsilon)
+		}
+	}
+	return b
+}
+
 func (v *View) setPlanes(f geometry.Frustum) {
 	for i, p := range f.Planes {
 		v.planes[i] = plane{normal: p.Normal, dot: p.Dot}

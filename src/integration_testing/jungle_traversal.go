@@ -246,8 +246,8 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 	n := len(c.Path)
 	// A readback drains GPU work and changes the timing of subsequent
 	// poses. Keep these diagnostic captures separate from measured runs.
-	if !w.custom && os.Getenv("KAIJU_TRAVERSAL_CAPTURE") == "1" {
-		report.MovingPoses = []int{1, 2, 6, 15, 39, 41, 52, 62, 79, 84, 137, 143}
+	if !w.custom {
+		report.MovingPoses = jungle.TraversalCapturePoses(os.Getenv("KAIJU_TRAVERSAL_CAPTURE"))
 	}
 	report.Frames = make([]jungleTraversalFrame, n)
 	gpu := make([]rendering.GPUFrameTiming, n)

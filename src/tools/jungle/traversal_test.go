@@ -60,6 +60,45 @@ func TestTraversal(t *testing.T) {
 	}
 }
 
+func TestTraversalCapturePoses(t *testing.T) {
+	all := TraversalCapturePoses("all")
+	if len(all) != 144 {
+		t.Fatal("incomplete all-pose capture")
+	}
+	for i, pose := range all {
+		if i != pose {
+			t.Fatalf("pose %d replaced by %d", i, pose)
+		}
+	}
+	if TraversalCapturePoses("") != nil || TraversalCapturePoses("0") != nil {
+		t.Fatal("timing runs must not capture moving poses")
+	}
+	standard := TraversalCapturePoses("1")
+	if !slices.Equal(standard, []int{1, 2, 6, 15, 39, 41, 52, 62, 79, 84, 137, 143}) {
+		t.Fatalf("changed standard capture schedule %v", standard)
+	}
+	depth := TraversalCapturePoses("depth")
+	if len(depth) != 44 || !slices.IsSorted(depth) {
+		t.Fatalf("bad depth capture schedule %v", depth)
+	}
+	route, legs := traversalCamera().Traversal()
+	for i, pose := range depth {
+		if pose >= len(route.Path) || i > 0 && depth[i-1] == pose {
+			t.Fatalf("invalid or repeated capture at pose %d", pose)
+		}
+	}
+	for _, leg := range legs {
+		if !slices.Contains(depth, leg.Start) {
+			t.Fatalf("missed cut at start of %s", leg.Name)
+		}
+	}
+	for _, pose := range append(standard, 37, 42, 47, 57, 67, 85, 111, 126) {
+		if !slices.Contains(depth, pose) {
+			t.Fatalf("missed motion or anchor change at pose %d", pose)
+		}
+	}
+}
+
 func TestWithTraversal(t *testing.T) {
 	c := traversalCamera()
 	var custom []Pose

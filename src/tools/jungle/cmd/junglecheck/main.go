@@ -18,6 +18,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+
+	"kaijuengine.com/tools/jungle"
 )
 
 type setup struct {
@@ -104,13 +106,10 @@ func read(path string) (capture, error) {
 		return c, fmt.Errorf("%s requires a complete built-in traversal", path)
 	}
 	if _, diagnostic := fields["MovingPoses"]; diagnostic {
-		if len(c.MovingPoses) != 12 {
-			return c, fmt.Errorf("%s requires twelve moving captures", path)
-		}
-		for i, pose := range c.MovingPoses {
-			if pose < 0 || pose >= len(c.Frames) || i > 0 && pose <= c.MovingPoses[i-1] {
-				return c, fmt.Errorf("%s invalid moving pose %d", path, pose)
-			}
+		if !slices.Equal(c.MovingPoses, jungle.TraversalCapturePoses("1")) &&
+			!slices.Equal(c.MovingPoses, jungle.TraversalCapturePoses("depth")) &&
+			!slices.Equal(c.MovingPoses, jungle.TraversalCapturePoses("all")) {
+			return c, fmt.Errorf("%s requires a complete moving, depth or all-pose capture list", path)
 		}
 	}
 	for i, f := range c.Frames {

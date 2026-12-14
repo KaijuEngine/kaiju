@@ -84,6 +84,8 @@ func (e *staticShadowEntry) update(key staticShadowKey, frame uint64) (bool, sha
 }
 
 type staticShadowEntry struct {
+	hull     shadowHull
+	depth    shadowDepthVolume
 	coverage shadowUpdate
 	fullCut  bool
 	key      staticShadowKey
@@ -178,6 +180,7 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 		s.shadowEye, s.shadowEyeOverride = state.lights.shadowGrid.eye, true
 	}
 	defer func() {
+		s.shadowDepth = shadowDepthVolume{}
 		s.shadowCoverage = shadowUpdate{}
 		s.shadowEyeOverride = false
 		s.shadowUpdate = shadowUpdate{}
@@ -195,11 +198,45 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 	key.ring = s.shadowRing
 	counters := g.observeShadowCache(cascade, entry, &key, &changes.residency, ok)
 	coverage := shadowUpdate{w: lightDepthMapWidth, h: lightDepthMapHeight}
+	var slice shadowReceiverSlice
+	var cropped bool
+	cut := entry.key.view != key.view || matrix.Abs(key.matrix[12]-entry.key.matrix[12]) >= 2 || matrix.Abs(key.matrix[13]-entry.key.matrix[13]) >= 2
 	var repair shadowUpdate
 	if ok && scroll && view.Options.shadowReceivers && view.Target() == nil && state.lights.receiverLensMatches(cascade) {
 		ubo := (*GlobalShaderData)(state.mapped[g.Painter.currentFrame])
-		coverage = shadowReceivers(&state.lights.camera, cascade, key.matrix, ubo.ScreenSize)
-		if entry.coverage.w != 0 && !entry.coversReceivers(coverage, key) {
+		if projected, valid := receiverSlice(&state.lights.camera, cascade, key.matrix, ubo.ScreenSize); valid {
+			slice = projected
+			coverage = slice.coverage()
+			cropped = coverage.w < lightDepthMapWidth || coverage.h < lightDepthMapHeight
+		}
+		if cropped {
+			if area, reusable := entry.depthRepair(key, g.geometry.frame, pass, coverage, &changes.residency); reusable {
+				// Retained texels within the new footprint are clear under
+				// both mappings. Publish only the certified volume.
+				entry.depth = shadowDepthVolume{}
+				entry.hull = shadowHull{}
+				if area.w != 0 {
+					entry.depth = slice.volume(key.matrix, false)
+					s.shadowDepth = entry.depth
+				}
+				entry.coverage = coverage
+				entry.patch = shadowPatchFeedback{}
+				repair = area
+				if area.w == 0 {
+					entry.key = key
+				}
+				if counters != nil {
+					counters.Persistent++
+				}
+			}
+		}
+		if entry.depth.end != 0 && (!cropped || !entry.depth.covers(&slice, key.matrix) || !entry.hull.covers(&slice, key.matrix)) {
+			*entry = staticShadowEntry{}
+			if counters != nil {
+				counters.DepthExtent++
+			}
+		}
+		if repair.w == 0 && entry.coverage.w != 0 && !entry.coversReceivers(coverage, key) {
 			repair = entry.receiverRepair(coverage, key, g.geometry.frame, changes.residency.uploaded)
 			if repair.w == 0 {
 				*entry = staticShadowEntry{}
@@ -298,8 +335,15 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 		s.geometry.ShadowPagesReused += shadowPages - dirty
 	} else {
 		entry.origin = shadowOrigin{}
+		entry.hull = shadowHull{}
+		entry.depth = shadowDepthVolume{}
 		entry.coverage = coverage
-		if coverage.w < lightDepthMapWidth || coverage.h < lightDepthMapHeight {
+		if cropped {
+			entry.depth = slice.volume(key.matrix, cut)
+			if g.static.casters.shader != nil && (cascade == 0 || g.static.casters.active != nil) {
+				entry.hull = slice.hull(key.matrix)
+			}
+			s.shadowDepth = entry.depth
 			s.shadowCoverage = coverage
 		}
 		if counters != nil {

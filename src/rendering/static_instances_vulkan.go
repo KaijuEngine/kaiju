@@ -17,6 +17,7 @@ import (
 )
 
 type staticInstanceChunk struct {
+	cascades *shadowBindings
 	output   staticSlice
 	pages    *staticPageView
 	inactive bool
@@ -33,6 +34,8 @@ type staticInstanceChunk struct {
 }
 
 type staticInstanceFrame struct {
+	cascadeSet       vk.DescriptorSet
+	joined           bool
 	leader, follower *staticInstanceFrame
 	pageVersion      uint64
 	cachedCaster     bool
@@ -50,6 +53,7 @@ type staticInstanceFrame struct {
 }
 
 type staticInstanceCompute struct {
+	casters       shadowClassification
 	visibility    staticVisibilityPass
 	pages         staticPageCache
 	tried         bool
@@ -102,11 +106,16 @@ func (c *staticInstanceCompute) init(g *GPUDevice) {
 	}
 }
 
-func (c *staticInstanceCompute) record(cmd vk.CommandBuffer) {
-	// All groups in this pass have now been prepared. No later view,
-	// cascade or repair can borrow an output from this pass.
+func (c *staticInstanceCompute) record(cmd vk.CommandBuffer, pass string, full bool) {
+	// Section followers belong to this pass only. The cascade classifier
+	// can share the input work but always emits independent output streams.
 	clear(c.visibility)
-	c.dispatch(cmd, c.jobs)
+	if c.casters.active != nil {
+		cascade, _ := shadowCascadeIndex(pass)
+		c.casters.collect(c.jobs, cascade, full)
+	} else {
+		c.dispatch(cmd, c.jobs)
+	}
 	c.jobs = c.jobs[:0]
 }
 
@@ -159,8 +168,22 @@ func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticIns
 	}
 	var bound *Shader
 	for i, f := range jobs {
+		if f.joined {
+			f.joined = false
+			continue
+		}
+		// Only the three-output shader consumes the oblique planes. A
+		// fallback dispatch can emit more instances. Never reuse its
+		// count for an output generated with a tighter volume, or vice versa.
+		if f.cascadeSet == nil {
+			f.key.hull = shadowHull{}
+		}
+		set := &f.set
 		shader := c.shader
-		if f.chunk.pages != nil {
+		if f.cascadeSet != nil {
+			shader = c.casters.shader
+			set = &f.cascadeSet
+		} else if f.chunk.pages != nil {
 			shader = c.pages.shader
 			if f.chunk.pages.compact {
 				shader = c.pages.compactShader
@@ -172,13 +195,14 @@ func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticIns
 			vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointCompute, vk.Pipeline(id.computePipeline.Handle))
 			bound = shader
 		}
-		vk.CmdBindDescriptorSets(cmd, vulkan_const.PipelineBindPointCompute, vk.PipelineLayout(id.pipelineLayout.Handle), 0, 1, &f.set, 0, nil)
+		vk.CmdBindDescriptorSets(cmd, vulkan_const.PipelineBindPointCompute, vk.PipelineLayout(id.pipelineLayout.Handle), 0, 1, set, 0, nil)
 		// Binding a new chunk's descriptor does not disturb the camera
 		// constants. Start each dispatch sequence with a fresh push.
-		if c.hiz && (changed || i == 0 || jobs[i-1].key.depth != f.key.depth) {
+		if c.hiz && f.cascadeSet == nil && (changed || i == 0 || jobs[i-1].key.depth != f.key.depth) {
 			vk.CmdPushConstants(cmd, vk.PipelineLayout(id.pipelineLayout.Handle), vk.ShaderStageFlags(vulkan_const.ShaderStageComputeBit), 0, uint32(unsafe.Sizeof(f.key.depth)), unsafe.Pointer(&f.key.depth))
 		}
 		vk.CmdDispatch(cmd, f.batch.GroupsX, 1, 1)
+		f.cascadeSet = nil
 	}
 	c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessIndirectCommandReadBit | vulkan_const.AccessVertexAttributeReadBit | vulkan_const.AccessHostReadBit | vulkan_const.AccessTransferReadBit)}
 	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit), vk.PipelineStageFlags(vulkan_const.PipelineStageDrawIndirectBit|vulkan_const.PipelineStageVertexInputBit|vulkan_const.PipelineStageHostBit|vulkan_const.PipelineStageTransferBit), 0, 1, &c.barrier, 0, nil, 0, nil)
@@ -206,6 +230,9 @@ func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticIns
 func (v *staticInstanceView) destroy(ld *GPULogicalDevice) {
 	for i := range v.chunks {
 		ch := &v.chunks[i]
+		if b := ch.cascades; b != nil {
+			ld.bufferTrash.Add(bufferTrash{delay: maxFramesInFlight, pool: b.pool, sets: b.sets})
+		}
 		ld.bufferTrash.Add(bufferTrash{delay: maxFramesInFlight, pool: ch.pool, sets: ch.sets})
 		if ch.pages != nil {
 			ld.bufferTrash.device.static.pages.arena.retire(ch.output)
@@ -616,17 +643,25 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 			if light := lights.directionalShadowLightIndex(); light >= 0 {
 				m := lights.Lights[light].lightSpaceMatrix[cascade]
 				area := g.passes.shadowUpdate
-				if cover := g.passes.shadowCoverage; cover.w > 0 && src.pages != nil && src.affine {
+				cover := g.passes.shadowCoverage
+				cropped := cover.w > 0 && src.pages != nil && src.affine
+				if cropped {
 					area = cover
 				}
 				key.shadowFrusta(m, area)
 				if area.w != 0 && src.pages != nil && src.affine {
-					key.padShadowProxy(m, src.expandShadowBounds(geometry.AABB{}).Extent[0])
+					pad := src.expandShadowBounds(geometry.AABB{}).Extent[0]
+					key.padShadowProxy(m, pad)
+					if g.passes.shadowDepth.end > 0 && shader.clipsShadowDepth() {
+						g.passes.shadowDepth.clip(&key.casterFrusta, m, pad)
+						if cropped && compact {
+							key.hull = g.passes.shadowCache[cascade].hull.world(m, pad)
+						}
+					}
 				}
-				// Partial repairs often miss an entire prototype. Skip both
-				// dispatch and draw without disturbing the last fenced stream.
-				// Full cascades still warm every slot and feedback buffer.
-				if g.passes.shadowUpdate.w > 0 && !src.index.IntersectsCells(key.frustum) &&
+				// Repairs and receiver crops can miss an entire prototype.
+				// Keep its last fenced stream and skip dispatch and draw.
+				if area.w > 0 && !src.index.IntersectsCells(key.frustum) &&
 					(!key.twoStrips || !src.index.IntersectsCells(key.otherFrustum())) {
 					state.geometry.culled = true
 					return true

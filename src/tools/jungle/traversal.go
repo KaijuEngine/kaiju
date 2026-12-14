@@ -35,6 +35,33 @@ type TraversalLeg struct {
 	Start, End int
 }
 
+// TraversalCapturePoses selects a fixed set of diagnostic readbacks on the
+// built-in route. Keep the same readback schedule on both sides of a comparison,
+// even when a candidate avoids a depth change seen in the control.
+func TraversalCapturePoses(mode string) []int {
+	switch mode {
+	case "all":
+		poses := make([]int, 144)
+		for i := range poses {
+			poses[i] = i
+		}
+		return poses
+	case "1":
+		return []int{1, 2, 6, 15, 39, 41, 52, 62, 79, 84, 137, 143}
+	case "depth":
+		// Include the initial flush, the original moving captures and every
+		// depth translation recorded on the Phase 7H route.
+		return []int{
+			0, 1, 2, 6, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 24, 26, 27, 28, 29, 30, 31,
+			32, 37, 39, 41, 42, 47, 52, 57, 62, 67,
+			72, 79, 84, 85, 89, 93, 95,
+			96, 111, 126,
+			136, 137, 143,
+		}
+	}
+	return nil
+}
+
 // WithTraversal validates a custom camera track in Kaiju world coordinates.
 // Keep the original projection and own the poses independently of the caller.
 func (c Camera) WithTraversal(poses []Pose) (Camera, error) {

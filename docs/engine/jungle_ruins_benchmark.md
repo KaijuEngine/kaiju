@@ -927,6 +927,100 @@ The strict check found an intermittent 48-byte allocation in the first receiver 
 
 To investigate idle allocations separately, set `KAIJU_JUNGLE_PROFILE=1` for `jungle-traversal`. This diagnostic launch samples 3,600 idle frames, writes `traversal-before.pprof` and `traversal-idle.pprof` and exits before traversal timing. It retains the zero-allocation check. Profile serialization forces collections outside the sample and can change the timing of intermittent allocations. Unset the variable for timing runs.
 
+## Phase 7I depth page reuse
+
+The [depth repair path](virtualized_geometry.md#retaining-pages-across-depth-changes) keeps the 7H light matrix, caster detail eye, D16 format and PCF comparison. It retains clear pages outside the union of possible old and new caster footprints. It also culls paged static casters beyond the receiver depth interval on compatible pipelines. Both changes use the existing receiver-culling option, enabled in the traversal.
+
+### Validation procedure
+
+Use the Phase 7G repeated-pair command with the Phase 7H traversal settings. The reference for this comparison was the merged 7H renderer at `2db11449f` with only the capture harness extended. Use the same Blender 5.3 export, texture cache, camera, 1280 × 720 target, 32 MiB geometry pool, 4 MiB upload budget, adaptive Hi-Z, TAA, incremental shadows and compact shared streams for both builds. Keep `KAIJU_JUNGLE_REQUIRE_ZERO=1` and turn off validation, pipeline statistics and moving readbacks during timing.
+
+For a separate diagnostic pair, set `KAIJU_TRAVERSAL_CAPTURE=depth` on both builds. This adds 44 moving readbacks, covering every pose with a 7H depth translation, the initial flush and all original moving comparisons. Together with the six opening and settled images, the checker validates 50 images. The original `KAIJU_TRAVERSAL_CAPTURE=1` mode still checks 18. Both use the existing RGB thresholds. The checker rejects missing or substituted poses and mismatched capture schedules.
+
+### Design tradeoffs
+
+Reusing an old depth origin only on apparent cache hits passed the sampled images, but changed the projection and could miss a caster crossing the upstream clip plane. The retained path always rasterizes occupied pages with the current projection. A box around an entire virtual terrain mesh was too broad to prove that any page could survive. The additional CPU index resolves this at triangle-block granularity across all detail levels.
+
+Tightening the receiver depth limit without room for motion increased full redraws to 200 per traversal. A sloped depth boundary also caused extra refreshes. The final implementation retains a guarded interval during motion and uses a tighter limit after nonoverlapping camera cuts.
+
+### Phase 7I results
+
+Three interleaved pairs on a Ryzen 9 7900X and RTX 4080 SUPER used Go 1.27.0 with the debug, editor, filedrop and rawsrc tags. Each run covered the same 144 poses. The table gives the median across launches for each statistic except the two worst frames, which are maxima across all three launches.
+
+| Metric | Merged 7H | 7I |
+| --- | ---: | ---: |
+| GPU median | 6.68 ms | 6.52 ms |
+| GPU p95 | 16.82 ms | 16.43 ms |
+| GPU p99 | 25.18 ms | 24.73 ms |
+| GPU worst | 25.83 ms | 27.80 ms |
+| Adjacent GPU delta p95 | 8.61 ms | 8.14 ms |
+| First return GPU time, pose 136 | 21.04 ms | 19.85 ms |
+| Total wall time | 1,231.00 ms | 1,178.79 ms |
+| Wall median | 6.84 ms | 6.50 ms |
+| Wall p95 | 18.16 ms | 17.23 ms |
+| Wall p99 | 26.12 ms | 26.66 ms |
+| Wall worst | 27.47 ms | 29.61 ms |
+| Adjacent wall delta p95 | 11.18 ms | 10.79 ms |
+| Total CPU recording time | 631.29 ms | 649.52 ms |
+| Full cascade draws | 141 | 137 |
+| Shadow pages updated | 147,824 | 144,744 |
+| Shadow dispatches | 37,966 | 35,863 |
+| Peak placement arena | 280 MiB | 280 MiB |
+
+GPU p95 fell 2.3% and total wall time fell 4.2% by median. CPU recording time rose 2.9%. Only the first two pairs improved GPU p95 (16.37 and 16.43 ms) and met the 20 ms first-return goal (19.85 and 19.69 ms). The third pair regressed from 16.75 to 17.17 ms at GPU p95 and from 21.04 to 21.22 ms on return. All three missed the 5 ms adjacent GPU delta target. The return still redraws all three cascades.
+
+Of 89 depth translations, 10 allowed reuse. Four needed partial repairs in the middle cascade at canopy poses 37, 42, 52 and 67. At aerial poses 111 and 126 all three cascades retained depth. The remaining 79 translations required full draws. Ten receiver depth extensions also invalidated the cache, sometimes alongside other changes. The net saving was four full redraws. Each traversal recorded 196 cached, 99 partial and 137 full cascades.
+
+Per-pose uploads, bytes, evictions, resident page counts, pool sizes and checkpoint visibility matched across all pairs. Each traversal uploaded 209 pages and evicted 37. All 1,080 candidate idle frames recorded zero Go allocations, bytes and collections.
+
+All 18 timing-run images passed. Separate standard and expanded comparisons passed 18 and 50 images respectively, including all recorded depth changes. Across the 86 comparisons, the highest RGB RMS error was 0.3113 on a 0–255 scale. At most 39 of 921,600 pixels differed by more than eight in any channel. The expanded moving set peaked at 0.197 RMS.
+
+The fixed-selection dolly recorded zero allocations, bytes and collections across 360 idle and 120 moving frames. The moving caster repaired 25 pages across three cascades and matched a forced full redraw byte for byte. Vulkan validation and CPU geometry verification completed the 144-pose traversal without a reported warning or error.
+
+A separate 3,600-frame idle profile recorded zero Go allocations, bytes and collections. The sampled Go heap before the interval attributed approximately 7.53 MiB of retained memory to `buildVirtualShadowBounds`. That CPU index is built at mesh preparation time for in-memory hierarchies even if a view leaves receiver culling off. Its storage is separate from the GPU placement arena.
+
+### Remaining frame spikes
+
+In the three candidate runs, 22 of 432 frames exceeded 16.67 ms on the GPU. They spent 370.21 of 467.87 ms on shadows. Nineteen redrew all three cascades. The initial six poses accounted for 18 slow frames, with the others at pose 30 and the return cut. The six largest adjacent GPU time differences occurred entering and leaving pose 136. The next sixteen occurred in the canopy. Further reductions in the cost of simultaneous redraws matter most at these transitions.
+
+## Phase 7J shared cascade classification
+
+The [shared cascade classifier](virtualized_geometry.md#shared-cascade-classification) reads a resident placement once and produces three receiver-specific compact ID lists. The first experiment shared classification alone. Its single launch reduced shadow dispatches to 25,105 but GPU p95 rose from 16.32 to 17.47 ms. The retained version adds oblique receiver planes and separates the cached counts for wide and tight selections. The initial version of that cache failed to restore the opening image. The corrected version passed the return check in every measured launch.
+
+### Reproduction
+
+Use the Phase 7F setup, incremental shadows, receiver culling, default traversal and placement budgets, and the Phase 7G repeated-pair checker. The timing control was built from the uncommitted 7I checkout before the 7J changes. With the current build, `KAIJU_SHADOW_CLASSIFY=0` selects the previous single-output shader and disables the additional hull. Set it to `1` for the candidate. Use a fresh process and save the report and images together after each launch. Leave `KAIJU_TRAVERSAL_CAPTURE` unset and set `KAIJU_JUNGLE_REQUIRE_ZERO=1` for timing.
+
+For a separate image pair, enable Vulkan validation, set `KAIJU_TRAVERSAL_CAPTURE=all` and disable the idle interval with `KAIJU_JUNGLE_REQUIRE_ZERO=0`. Run both classifier settings and compare with `junglecheck` without the strict idle flag. This checks the opening, five settled views and all 144 moving poses. Readback perturbs the timing.
+
+### Results
+
+Three consecutive control and candidate pairs used the Ryzen 9 7900X, RTX 4080 SUPER, Go 1.27.0, 1280 × 720, TAA, adaptive Hi-Z, 32 MiB geometry pool and 4 MiB detail upload budget. Validation and pipeline statistics were off for timing. Each launch covered 180 warmup, 360 idle and 144 moving frames. Times are medians of per-launch statistics except for the absolute worst GPU frame.
+
+| Metric | 7I | 7J |
+| --- | ---: | ---: |
+| GPU median | 6.72 ms | 6.78 ms |
+| GPU p95 | 16.78 ms | 15.07 ms |
+| GPU p99 | 25.31 ms | 25.18 ms |
+| GPU worst | 26.34 ms | 26.13 ms |
+| Adjacent GPU delta p95 | 8.33 ms | 8.43 ms |
+| First return GPU time, pose 136 | 20.58 ms | 17.51 ms |
+| Total wall time | 1,212.69 ms | 1,193.59 ms |
+| Wall p95 | 17.58 ms | 15.83 ms |
+| Wall p99 | 26.91 ms | 27.15 ms |
+| Total CPU recording time | 667.84 ms | 671.04 ms |
+| Shadow dispatches per traversal | 35,863 | 24,515 |
+| Full cascade draws | 137 | 145 |
+| Shadow pages updated | 144,744 | 152,573 |
+| Peak placement arena | 280 MiB | 280 MiB |
+| GPU frames above 16.67 ms across 432 poses | 23 | 18 |
+
+GPU p95 improved in each pair, by 10.2% across launch medians. The return improved 14.9%, meeting the 20 ms goal in all three runs. The narrower validity region caused eight more full draws per traversal. Median GPU time and CPU recording time rose slightly. Adjacent GPU delta p95 still exceeds the 5 ms target. Geometry streaming counters and placement upload bytes matched at every pose. Each of the six launches recorded zero Go allocations, bytes and collections in the idle window.
+
+The 18 timing comparisons and the 150 separate validation comparisons passed. Validation reported no warning or error. Maximum RGB RMSE was 0.261/255 rounded up, with at most 41 of 921,600 pixels exceeding eight levels in any channel. All checkpoint visibility counts matched.
+
+Every candidate launch exceeded 16.67 ms at poses 1–5 and 136. All 18 frames drew three full cascades. The summed shadow intervals were 302.87 ms against 384.30 ms of frame time. Pass timestamps can overlap. The first cascade now includes the shared dispatches. At pose 3 the far cascade alone still took 10.52–10.86 ms. The next investigation should separate far-cascade vertex work, masked fragment work and depth bandwidth before changing the foliage representation.
+
 ## Run the isolated benchmarks
 
 Set `KAIJU_JUNGLE` in each new shell. Skip extraction for an existing dataset. Run each timing workload separately, keep the window size fixed and record the GPU, driver, build tags and power settings alongside results. The commands below refresh the local reports.

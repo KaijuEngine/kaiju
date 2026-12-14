@@ -108,6 +108,71 @@ func TestExactRanges(t *testing.T) {
 	checkRanges(t, src, idx, fs)
 }
 
+func TestVisitCasterBounds(t *testing.T) {
+	idx, err := BuildSpatiallyOrdered(4*leafSize, func(i int) Placement {
+		return Placement{Center: matrix.Vec3{matrix.Float(i), 0, 0}}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The plane touches only the final placement in the second leaf.
+	// Expect that whole leaf and a single box for the right subtree.
+	var f geometry.Frustum
+	f.Planes[0].Normal[0], f.Planes[0].Dot = 1, -(2*leafSize - 1)
+	var budget, count int
+	visit := func(b geometry.AABB) bool {
+		if count >= 2 || b.Min()[0] != matrix.Float((count+1)*leafSize) ||
+			b.Max()[0] != matrix.Float((count+1)*2*leafSize-1) {
+			t.Fatalf("unexpected box %d: %+v", count, b)
+		}
+		count++
+		return true
+	}
+	if n := testing.AllocsPerRun(100, func() {
+		budget, count = 5, 0
+		if !idx.VisitCasterBounds(f, &budget, visit) || count != 2 || budget != 0 {
+			t.Fatalf("received %d boxes, remaining budget %d", count, budget)
+		}
+	}); n != 0 {
+		t.Fatalf("%g allocations per caster query", n)
+	}
+	budget, count = 4, 0
+	if idx.VisitCasterBounds(f, &budget, visit) || count != 1 || budget != 0 {
+		t.Fatal("insufficient budget must stop after the first box")
+	}
+	budget = 5
+	if idx.VisitCasterBounds(f, &budget, func(geometry.AABB) bool { return false }) || budget != 1 {
+		t.Fatal("visitor stop must prevent descent into the right subtree")
+	}
+}
+
+func TestVisitCasterBoundsCoverage(t *testing.T) {
+	_, idx, fs := fixture(t)
+	for pose, f := range fs {
+		var cover []bounds
+		budget := len(idx.nodes)
+		if !idx.VisitCasterBounds(f, &budget, func(b geometry.AABB) bool {
+			cover = append(cover, bounds{b.Min(), b.Max()})
+			return true
+		}) {
+			t.Fatal("complete tree budget exhausted")
+		}
+		for i, box := range idx.boxes {
+			b := idx.PlacementBounds(uint32(i))
+			if b.IntersectsFrustum(f) && !slices.ContainsFunc(cover, func(c bounds) bool {
+				for axis := range 3 {
+					if c[0][axis] > box[0][axis] || c[1][axis] < box[1][axis] {
+						return false
+					}
+				}
+				return true
+			}) {
+				t.Fatalf("pose %d missed caster %d", pose, i)
+			}
+		}
+	}
+}
+
 func TestBuildSpatiallyOrdered(t *testing.T) {
 	src, _, fs := fixture(t)
 	for i := range src {

@@ -280,7 +280,7 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 		}
 		cmd := r.activePrimaryCommand()
 		cmd.Begin()
-		r.timing = g.beginGPUTiming(cmd.buffer, r.construction.Name)
+		r.timing = g.static.casters.begin(g, r, cmd.buffer)
 		if r.construction.Name == "opaque" || r.IsShadowPass() {
 			r.queries = g.beginDrawStatistics(cmd.buffer)
 		}
@@ -288,7 +288,7 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 			r.opaqueTiming = g.beginGPUTiming(cmd.buffer, "opaque-prepare")
 		}
 		if compute != nil {
-			g.static.record(cmd.buffer)
+			g.static.record(cmd.buffer, r.construction.Name, g.passes.shadowCoverage.w > 0)
 			compute.record(cmd.buffer, currentFrame)
 		}
 		if r.construction.Name == "opaque" {

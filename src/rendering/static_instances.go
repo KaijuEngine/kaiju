@@ -234,6 +234,7 @@ type staticInstanceView struct {
 
 type staticInstanceKey struct {
 	casterFrusta
+	hull       shadowHull
 	detail     scene_visibility.DetailBand
 	depth      staticDepthPush
 	indexCount uint32
