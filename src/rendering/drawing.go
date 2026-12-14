@@ -605,6 +605,13 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 		if len(drawnPasses) == 0 {
 			continue
 		}
+		// Capture exactly the attachments offered to this view's receivers.
+		// Shadow caches and layer masks can omit passes from drawnPasses.
+		if view.Options.Lighting.Atmosphere.ShaftsActive() {
+			if state := device.globalUniformsForView(view.Key()); state != nil {
+				copy(state.lights.atmosphere.shadows[:], shadows)
+			}
+		}
 		if target != nil {
 			device.BlitTargetsToRenderTarget(drawnPasses, target, view)
 		} else {

@@ -51,6 +51,7 @@ func init() {
 				}
 				el.UI.ExecuteEvent(ui.EventTypeClick)
 			}
+			click("profileTab")
 			click("ultra")
 			click("performance")
 			click("undo")
@@ -80,6 +81,61 @@ func init() {
 			if err != nil || cfg.Default.Skylight.Strength != .42 {
 				panic("skylight undo/redo failed")
 			}
+			edit := func(id, value string) {
+				el, ok := w.Doc.GetElementById(id)
+				if !ok {
+					panic(id)
+				}
+				el.UI.ToInput().SetTextWithoutEvent(value)
+				el.UI.ExecuteEvent(ui.EventTypeChange)
+			}
+			pick := func(id string, index int) {
+				el, ok := w.Doc.GetElementById(id)
+				if !ok {
+					panic(id)
+				}
+				el.UI.ToSelect().PickOptionWithoutEvent(index)
+				el.UI.ExecuteEvent(ui.EventTypeChange)
+			}
+			click("atmosphereTab")
+			edit("fogDensity", "0.006")
+			pick("atmosphereSlot", 3)
+			click("atmosphereCenter")
+			edit("localFogColor1", "0.7")
+			click("reflectionsTab")
+			pick("reflectionsSlot", 1)
+			click("reflectionsCenter")
+			edit("probeRotation", "74")
+			fs := ed.ProjectFileSystem()
+			if err := fs.MkdirAll("Content", 0755); err != nil {
+				panic(err)
+			}
+			upload := func(id, path, data string) {
+				if err := fs.WriteFile(path, []byte(data), 0644); err != nil {
+					panic(err)
+				}
+				edit(id+"Path", path)
+				click(id + "Import")
+			}
+			upload("local", "Content/Studio.hdr", "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n\x80\x90\x40\x80\x20\x40\x80\x82")
+			click("postTab")
+			upload("grade", "Content/Neutral.cube", "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n")
+			pick("toneMap", 2)
+			edit("bloom", "0.16")
+			click("postCenter")
+			edit("localExposure", "1.2")
+			click("undo")
+			click("redo")
+			click("save")
+			cfg, err = lighting.ReadProject(ed.ProjectFileSystem())
+			p := cfg.Default
+			if err != nil || p.Atmosphere.FogDensity != .006 || p.Atmosphere.Volumes[3].Color[1] != .7 ||
+				p.Atmosphere.Volumes[3].Radius != 8 || p.Atmosphere.Volumes[0].Radius != 0 ||
+				p.Reflections.Probes[1].Rotation != 74 || p.Reflections.Probes[0].Rotation != 0 ||
+				p.Reflections.Probes[1].Map == "" || p.Reflections.Map != "" || p.Post.LUT == "" ||
+				p.Post.ToneMap != "neutral" || p.Post.Bloom != .16 || p.Post.Volumes[0].Exposure != 1.2 {
+				panic("lighting effects did not survive save and reload")
+			}
 			host.RunAfterTime(650*time.Millisecond, func() {
 				if t := host.Window.GpuInstance.PrimaryDevice().GPUTiming(); t.Supported && (t.Sequence == 0 || t.Duration == 0) {
 					panic("missing completed editor timing")
@@ -87,11 +143,19 @@ func init() {
 				if err := os.MkdirAll(".cache/lighting", 0755); err != nil {
 					panic(err)
 				}
-				takeScreenshotToFile(host, ".cache/lighting/workspace.png")
-				w.Close()
-				w.Shutdown()
-				ed.cleanup()
-				os.Exit(0)
+				takeScreenshotToFile(host, ".cache/lighting/camera.png")
+				click("reflectionsTab")
+				host.RunAfterFrames(8, func() {
+					takeScreenshotToFile(host, ".cache/lighting/materials.png")
+					click("atmosphereTab")
+					host.RunAfterFrames(8, func() {
+						takeScreenshotToFile(host, ".cache/lighting/workspace.png")
+						w.Close()
+						w.Shutdown()
+						ed.cleanup()
+						os.Exit(0)
+					})
+				})
 			})
 		})
 	}

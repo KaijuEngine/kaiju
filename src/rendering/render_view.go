@@ -139,7 +139,8 @@ func (v RenderViewFrame) IsEnabled() bool {
 func (v RenderViewFrame) Key() *RenderView { return v.View }
 
 func (v RenderViewFrame) hasSky() bool {
-	return v.Options.Sky.Exposure > 0 && v.ViewMode() == RenderViewModeNormal && !v.Options.UIIsolation
+	p := &v.Options.Lighting
+	return (v.Options.Sky.Exposure > 0 || p.Atmosphere.Enabled || p.Reflections.Enabled || p.Post.Enabled) && v.ViewMode() == RenderViewModeNormal && !v.Options.UIIsolation
 }
 
 func (v *RenderView) Name() string {

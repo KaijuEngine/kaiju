@@ -2,10 +2,93 @@ package automation
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"kaijuengine.com/editor/authoring"
 )
+
+func TestLightingEnvironmentAuthoring(t *testing.T) {
+	root, o := contentProject(t)
+	for file, data := range map[string]string{
+		"sky.hdr":    "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n\x80\x90\x40\x80\x20\x40\x80\x82",
+		"grade.cube": "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n",
+		"bad.cube":   "LUT_3D_SIZE 2\n1 1 1",
+	} {
+		if err := os.WriteFile(filepath.Join(root, "Content", file), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	run(t, h, `kaiju.stage.current():save("TestLighting")`)
+	run(t, h, `
+kaiju.render.configure{stage=true,
+  atmosphere={clock=true, hour=18, samples=12, volumes={{density=.01},{center={1,2,3},radius=10}}},
+  reflections={normalFilter=.6, probes={{radius=7},{radius=5,rotation=50}}},
+  post={toneMap="neutral", tint={.9,.97,1}, volumes={{exposure=1.5,radius=4}}}}
+kaiju.render.environment{stage=true,path="Content/sky.hdr"}
+kaiju.render.environment{stage=true,probe=2,path="Content/sky.hdr"}
+kaiju.render.lut{stage=true,path="Content/grade.cube"}
+kaiju.render.configure{stage=true,
+  atmosphere={volumes={{radius=20}}},reflections={probes={{rotation=90}}},post={bloom=.2}}
+local x=kaiju.render.settings()
+assert(x.effective.atmosphere.volumes[2].center[3]==3)
+assert(x.effective.atmosphere.volumes[1].density>.009)
+assert(x.effective.reflections.probes[1].radius==7)
+assert(x.effective.reflections.probes[2].rotation==50)
+assert(x.effective.post.volumes[1].exposure==1.5)
+assert(x.effective.reflections.map==true and x.effective.reflections.probes[2].map==true)
+assert(x.effective.post.lut==true and x.config.default.post.lut==false)
+kaiju.render.save{}`)
+	d, err := authoring.Open(root, "TestLighting")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	h = Session("headless", &Offline{Current: d}, Permissions{}).Handler()
+	for _, script := range []string{
+		`kaiju.render.configure{atmosphere={volumes={{},{},{},{},{radius=1}}}}`,
+		`kaiju.render.configure{atmosphere={fogColor={1,1}}}`,
+		`kaiju.render.configure{atmosphere={volumes={{badField=1}}}}`,
+		`kaiju.render.configure{reflections={probes={{map="input"}}}}`,
+		`kaiju.render.configure{shadows={post={bloom=1}}}`,
+		`kaiju.render.configure{post={toneMap="unknown"}}`,
+		`kaiju.render.configure{post={lut="bad"}}`,
+		`kaiju.render.environment{probe=3,path="Content/sky.hdr"}`,
+		`kaiju.render.environment{path="Content/../sky.hdr"}`,
+		`kaiju.render.lut{path="Content/bad.cube"}`,
+		`kaiju.render.lut{stage=true,remove=true} kaiju.render.save{}`,
+		`kaiju.render.environment{stage=true,remove=true} error("rollback")`,
+	} {
+		raw, _ := json.Marshal(Args{"script": script})
+		if _, err := h(t.Context(), "execute", raw); err == nil {
+			t.Fatal(script)
+		}
+	}
+	run(t, h, `
+local p=kaiju.render.settings().effective
+assert(p.atmosphere.hour==18 and p.post.toneMap=="neutral")
+assert(p.reflections.map and p.reflections.probes[2].map and p.post.lut)
+kaiju.render.environment{stage=true,probe=2,remove=true}
+kaiju.render.lut{stage=true,remove=true}
+local q=kaiju.render.settings().effective
+assert(q.reflections.map and not q.reflections.probes[2].map and not q.post.lut)`)
+}
+
+func TestLightingExample(t *testing.T) {
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{}).Handler()
+	source, err := os.ReadFile("../../../docs/examples/automation/environment.lua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, h, string(source))
+	run(t, h, `kaiju.render.configure{stage=true,atmosphere={volumes={{},{radius=17,density=.05}}}}
+local p=kaiju.render.settings().effective
+assert(p.atmosphere.hour==16 and p.atmosphere.volumes[1].radius==6 and p.atmosphere.volumes[2].radius==17)
+assert(p.post.toneMap=="neutral" and p.reflections.enabled)`)
+}
 
 func TestSkylightBake(t *testing.T) {
 	_, o := contentProject(t)

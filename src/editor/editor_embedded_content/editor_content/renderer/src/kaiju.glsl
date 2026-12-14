@@ -49,7 +49,7 @@
 	#define FRAG_INOUT out
 #elif defined(TESS_CONTROL_SHADER) || defined(TESS_EVALUATION_SHADER)
 	#define FRAG_INOUT out
-#else
+#elif !defined(KAIJU_COMPUTE)
 	#error "FRAG_INOUT can only be used in vertex, fragment, or tessellation shaders"
 #endif
 
@@ -104,7 +104,7 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 	float time;
 	vec2 screenSize;
 	int cascadeCount;
-	#ifdef SHADOW_SAMPLERS
+	#if defined(SHADOW_SAMPLERS) || defined(KAIJU_COMPUTE)
 	// Use the std140 padding before the next vec4. Non-shadow stages
 	// keep the same layout and offsets as previously compiled projects.
 	uint shadowOrigins;
@@ -126,6 +126,13 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
  vec4 skyGrids[2];
  vec4 skyParams;
  vec4 skyTint;
+ #include "reflection_uniforms.glsl"
+ #include "atmosphere_uniforms.glsl"
+ vec4 postRuntime;
+ vec4 postGrade;
+ vec4 postTint;
+ vec4 postLens;
+ uvec4 postCube[54];
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -495,14 +502,30 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 		// Bilinear PCF compares four actual depths, avoiding interpolation
 		// between unrelated foreground and background depths on foliage.
 		#include "shadow_filter.glsl"
+		#ifdef KAIJU_OPAQUE
+		vec3 receiverPlane;
+		vec2 receiverGradient;
+		#endif
 		float cascadePCF(sampler2D depthMap, vec3 coords, float depthSlope, vec2 origin) {
 			vec2 size = vec2(textureSize(depthMap, 0));
 			vec2 uv = clamp(coords.xy, 1.0 / size, 1.0 - 1.0 / size);
-			vec2 weight = fract(uv * size - 0.5);
+			vec2 pixel = uv * size - 0.5;
+			vec2 weight = fract(pixel);
+			// Gather at the centre of the selected four texels. Hardware
+			// rounding near a texel boundary can otherwise shift the
+			// footprint by one while our bilinear weights stay unchanged.
+			uv = (floor(pixel) + 1.0) / size;
 			float bias = 1.5 / 65535.0 + depthSlope / size.x;
 			// Clamp in logical space. The repeat sampler then wraps each of
 			// the four taps independently at the physical attachment seam.
-			return shadowBilinearPCF(textureGather(depthMap, uv + origin), coords.z - bias, weight);
+			vec4 taps = textureGather(depthMap, uv + origin);
+			#ifdef KAIJU_OPAQUE
+			// Compare each opaque tap at its own point on the receiver.
+			// A single centre depth stripes large planes under a low sun.
+			vec2 dz = receiverGradient / size;
+			taps -= vec4(dz.y, dz.x + dz.y, dz.x, 0.0) - dot(weight, dz);
+			#endif
+			return shadowBilinearPCF(taps, coords.z - bias, weight);
 		}
 
 		float directShadowCalculation(vec3 normal, vec3 lightDir, int lightIdx, int shadowIndex);
@@ -525,6 +548,11 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 			float scale = 2.0 * length(axes[2]) / max(length(axes[0]), 1e-6);
 			float cosine = clamp(dot(normal, lightDir), 0.0, 1.0);
 			float slope = scale * (0.25 + 1.5 * (1.0 - cosine));
+			#ifdef KAIJU_OPAQUE
+			vec3 plane = vec3(dot(receiverPlane, normalize(axes[0])),
+				dot(receiverPlane, normalize(axes[1])), dot(receiverPlane, normalize(axes[2])));
+			receiverGradient = -scale * plane.xy * sign(plane.z) / max(abs(plane.z), 0.125);
+			#endif
 			// Cascade choice varies within a draw. Keep descriptor indices
 			// constant so devices without nonuniform indexing can use CSM.
 			uint base = shadowOrigins >> (10 * layer);

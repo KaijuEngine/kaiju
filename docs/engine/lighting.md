@@ -1,8 +1,8 @@
-# Lighting, skylight and directional shadows
+# Lighting, atmosphere and camera
 
 Open **Lighting** in the editor with a stage loaded. The workspace shares the stage camera. Select **Shadows** to adjust the sun. Use a PBR surface and a directional light with **Casts Shadows** enabled. The first eligible light owns the maps. Changing the sun angles requires **Override stage sun**. It changes the light direction for the view without rewriting the stage entity.
 
-Choose the game default, one platform, the current saved stage, or a stage on one platform. The viewport previews that scope immediately. **Save** writes `database/lighting.json`. **Undo** and **Redo** step through the current workspace session. Save again to persist an undo. **Reset** removes the selected override or restores the Balanced game default. **Reload** discards previews and reads the file. Switching back to Stage shows the effective profile for the current machine.
+Choose the game default, one platform, the current saved stage, or a stage on one platform. The viewport previews that scope immediately. **Save** writes `database/lighting.json`. **Undo** and **Redo** step through the current workspace session. Save again to persist an undo. **Profile → Reset** removes the selected override or restores the Balanced game default. **Reload** discards previews and reads the file. Switching back to Stage shows the effective profile for the current machine.
 
 | Preset | Near coverage | Total range | Active D16 depth | Contact reach | Shadow detail | Far cutoff |
 |---|---:|---:|---:|---:|---:|---:|
@@ -12,6 +12,54 @@ Choose the game default, one platform, the current saved stage, or a stage on on
 | Disabled (`off` or clear Enabled) | — | — | 0 | — | — | — |
 
 Presets replace the complete selected profile, including debug mode and the sun override. Each override is a snapshot. Precedence runs from stage and platform together, to stage, to platform, to game default. Keys use `stageID@platform`, `stageID@` and `@platform`. Supported platforms are `windows`, `linux`, `darwin` and `android`. The debug build and release archive both package the resolved configuration as the asset `lighting.json`. The last stage loaded on the host determines default-view lighting.
+
+## Air & fog
+
+Start with **Profile → Balanced**, then open **Air & fog**. Increase **Aerosol haze** for a hazier sky. **Air density** and **Sky strength** control atmospheric scattering and sun brightness. Enable **Animate sun** to use the profile's noon angles from **Shadows**. Set **Day length** to zero to freeze the selected hour for repeatable shots, or enter the number of real seconds per day. An animated sun changes the direction of shadows and can increase redraws.
+
+With atmosphere enabled, the sky determines the color and intensity of the sun. Its direction follows the first shadow-casting directional light, falling back to the first directional light, unless the clock or sun override supplies the direction. A horizontal beam gives sunset lighting. Disable atmosphere to use the light's own color and intensity.
+
+To make a low mist, place the fog base near ground level, start with density 0.002 per metre and falloff 0.03 per metre, then adjust the color in linear RGB. Increase falloff to thin the mist more quickly with altitude. **Start** gives a clear band in front of the camera. Use a shadow-casting directional light for shafts. Try strength 0.5 and eight steps. Set strength or steps to zero to skip shaft tracing. Valid nonzero step counts span 4 to 64.
+
+Choose one of four local fog slots. **Place at camera** sets its world center and gives a new fog sphere an 8 m radius. Change its center, density and color independently. Set radius to zero to disable a slot. The same placement controls work for local reflection probes and camera grades.
+
+## Materials
+
+Enable reflections and start with the procedural sky. Use **Normal filter** to reduce sparkling from fine normal maps and **Leaf scattering** for foliage. Both controls range from 0 to 1. To light materials with a panorama, put a linear Radiance RGBE latitude-longitude image under the project’s `Content/` folder, enter its path such as `Content/Sky.hdr` in **World HDR** and choose **Import**. Use **Clear** to restore the sky. Adjust intensity and rotation in degrees. The panorama supplies image-based lighting. The visible sky remains procedural.
+
+For an indoor area, select one of the two local probes, place it, then import a separate panorama into **Probe HDR**. Use the radius to set the influence on shaded surfaces. The probe fades into its surroundings across the outer half of the sphere. Probe intensity is relative to the world intensity. These probes use prefiltered imports, so rebake by reimporting a changed source image. They do not capture moving objects.
+
+## Camera
+
+Tune **Exposure** manually or enable **Auto exposure** and use the exposure multiplier to bias it. Available tone maps are ACES, Neutral and Reinhard. Raise **Bloom** above zero for glow and set the threshold to isolate bright areas. Use **Vignette** to darken the corners. **Tint RGB** multiplies linear light. Contrast and saturation apply after display conversion.
+
+For a custom look, import a red-fastest 3D `.cube` file from `Content/`. Use **LUT strength** from 0 to 1 to mix the result. The importer resamples tables with 2 to 128 entries per axis onto a 6 × 6 × 6 display-space lattice. Use smooth grades and verify the result in the viewport. Two local camera grades blend exposure, saturation and tint as the camera enters a sphere. Overlapping grades apply in slot order.
+
+Both HDR and LUT imports live in the preview until **Save**. The game reads the baked data directly from the lighting profile. The source files stay untouched. Applying a preset replaces the entire selected profile, including imports and local settings.
+
+### Preview and automate
+
+The editor, headless CLI and MCP use the same profiles. Use [the sample script](../examples/automation/environment.lua) with a saved stage and a directional light. It previews the current stage without saving. For example, in PowerShell run
+
+```powershell
+.\kaijuengine.com.exe run docs/examples/automation/environment.lua --project $project --stage Courtyard --target production --out afternoon.png
+```
+
+Use `render.settings` to inspect the effective profile. Configure just the fields you want to change. Arrays patch consecutive slots starting at one. Pass an empty table to skip a slot. Later, omitted slots retain their previous values.
+
+```lua
+kaiju.render.configure{stage=true,
+    atmosphere={volumes={{}, {center={0,1,0}, radius=8, density=.03}}},
+    reflections={enabled=true, probes={{center={0,1,0}, radius=6}}},
+    post={enabled=true, lutStrength=.75}}
+kaiju.render.environment{stage=true, path="Content/Sky.hdr"}
+kaiju.render.environment{stage=true, probe=1, path="Content/Interior.hdr"}
+kaiju.render.lut{stage=true, path="Content/Warm.cube"}
+local p = kaiju.render.settings().effective
+assert(p.reflections.map and p.reflections.probes[1].map and p.post.lut)
+```
+
+Each import accepts `remove=true` in place of `path` to clear that slot. Inspection returns presence flags in place of baked pixel data. Keep `stage` and `platform` consistent across edits. Call `kaiju.render.save{}` with save permission to persist a preview. Capture `production` headlessly or `viewport` in Lighting. Use `kaiju.render.profile{frames=60}` after the preview commits. When GPU timestamps are available, `passMeanMS` sums passes with the same name and divides by the number of sampled frames, including frames where the pass was skipped.
 
 ## Sky & AO
 
@@ -120,6 +168,21 @@ if err := view.SetLighting(p); err != nil {
 ```
 
 Runtime overrides last until another profile is applied. A packaged game rejects a request above its startup reservation. For a custom host without a packaged profile, start from `lighting.Default().Default` in `kaijuengine.com/rendering/lighting`. A view without a configured profile uses the camera's own cascade settings.
+
+## Milestone 3 measurements
+
+Balanced includes atmospheric scattering, height fog, filtered sky reflections and ACES. Ultra adds volumetric shafts, automatic exposure and bloom. The atmosphere caches 32 elevation samples for each of the Rayleigh and Mie terms. Shafts and bloom run at a quarter of the width and height. Balanced skips both compute effects. The compact prefiltered reflection maps favor rough surfaces over sharp mirror detail.
+
+The table compares a pair of 144-pose traversals on Windows with an RTX 4080 SUPER at native 1920 × 1080, 24 Go workers, adaptive Hi-Z, temporal AA, the render thread and 180 warmup frames. Both runs used the same binary, shadows and skylight. Times are milliseconds.
+
+| Profile | Mean GPU | Median GPU | p95 GPU | Mean wall |
+|---|---:|---:|---:|---:|
+| Balanced with atmosphere, reflections and post disabled | 9.193 | 7.795 | 16.573 | 9.296 |
+| Balanced | 9.507 | 8.179 | 17.527 | 9.602 |
+
+The added effects cost 0.315 ms of mean GPU time (3.4%) in this pair. The 95th percentile exceeded the 16.67 ms budget for 60 fps. Both 360-frame warmed idle samples had zero Go allocations and zero garbage collections. Repeat paired runs on the target device before choosing a preset.
+
+Use the traversal commands below with `KAIJU_LIGHTING=balanced`. For the control, use a scratch project, run `kaiju.render.configure{preset="balanced", atmosphere={enabled=false}, reflections={enabled=false}, post={enabled=false}}` and `kaiju.render.save{}` with save permission, then set `KAIJU_LIGHTING` to that project's `database/lighting.json`. Run `-integrationtest=lighting-cinematic` separately to isolate the visual changes and verify that restoring the profile restores the image.
 
 ## Milestone 2 measurements
 

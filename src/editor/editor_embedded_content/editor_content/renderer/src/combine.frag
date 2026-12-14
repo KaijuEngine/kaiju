@@ -130,6 +130,10 @@ bool isVisibleOver(vec4 frontPos, ivec2 frontTexel, vec4 backPos, ivec2 backTexe
 	return isCoplanar(frontPos, frontTexel, backPos, backTexel);
 }
 
+layout(std430,binding=9) readonly buffer PostBuffer { uint postData[]; };
+#include "post.glsl"
+#include "atmosphere.glsl"
+
 // The forward pass writes linear light into the floating-point scene target.
 // Apply aerial perspective and the display transform once, after OIT resolve
 // and before the selection outline or any display-referred UI layers.
@@ -137,6 +141,7 @@ vec3 displayScene(vec4 scene, vec4 position, vec2 uv) {
 	vec2 ndc = uv * 2.0 - 1.0;
 	vec2 slope = (ndc + projection[2].xy) / vec2(projection[0][0], projection[1][1]);
 	vec3 ray = normalize(transpose(mat3(view)) * vec3(slope * (1.0 - cameraPosition.w), -1.0));
+	if (atmoFog.w > 0.0) return cameraDisplay(atmosphereScene(scene,position,ray,uv),uv);
 	vec3 sky = mix(sceneHorizon.rgb, ray.y > 0.0 ? sceneSky.rgb : sceneGround.rgb, abs(ray.y));
 	// Forward-scattered sunlight, with a separate half-degree solar disc.
 	float mu = clamp(dot(ray, sceneSun.xyz), -1.0, 1.0);
@@ -154,7 +159,7 @@ vec3 displayScene(vec4 scene, vec4 position, vec2 uv) {
 		// The OIT resolve can cover sky without writing opaque depth.
 		linear = scene.rgb + sky * (1.0 - scene.a);
 	}
-	return pbrLinearToSrgb(pbrAcesTonemap(linear * sceneHorizon.w));
+	return cameraDisplay(linear,uv);
 }
 
 // March from the visible surface toward the shadow-casting sun. Require

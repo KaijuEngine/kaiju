@@ -239,12 +239,13 @@ func RunProductionWorker() error {
 		return err
 	}
 	data := LightingTimings(samples)
-	data["target"], data["renderer"], data["width"], data["height"], data["lights"], data["profile"] = "production", "Vulkan", w, h, count, r.Profile
+	data["target"], data["renderer"], data["width"], data["height"], data["lights"], data["profile"] = "production", "Vulkan", w, h, count, lightingReport(r.Profile)
 	return json.NewEncoder(writer).Encode(productionReply{data, buf.Bytes()})
 }
 
 func LightingTimings(samples []rendering.GPUFrameTiming) Args {
 	var total, shadow, sky time.Duration
+	passes := make(map[string]float64)
 	var updated, upload, bytes int
 	var pages, full, n, cached, deferred int
 	var last uint64
@@ -265,6 +266,7 @@ func LightingTimings(samples []rendering.GPUFrameTiming) Args {
 			deferred += int(c.Deferred)
 		}
 		for _, p := range s.Passes[:s.Count] {
+			passes[p.Name] += float64(p.Duration) / float64(time.Millisecond)
 			if p.Name == "sky_visibility" {
 				sky += p.Duration
 			}
@@ -275,6 +277,10 @@ func LightingTimings(samples []rendering.GPUFrameTiming) Args {
 	}
 	result := Args{"frames": n, "timestamps": n > 0, "pages": pages, "fullCascades": full, "cachedCascades": cached, "deferredCascades": deferred}
 	if n > 0 {
+		for name := range passes {
+			passes[name] /= float64(n)
+		}
+		result["passMeanMS"] = passes
 		result["skyMeanMS"] = float64(sky) / 1e6 / float64(n)
 		result["skyUpdated"], result["skyUploadBytes"], result["skyBufferBytes"] = updated, upload, bytes
 		result["gpuMeanMS"] = float64(total) / float64(time.Millisecond) / float64(n)

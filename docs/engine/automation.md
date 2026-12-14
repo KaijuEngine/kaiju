@@ -2,7 +2,7 @@
 
 Use the same Lua script in the Scripting workspace, in a terminal or from an [MCP client](automation_mcp.md). The four MCP tools are `help`, `inspect`, `execute` and `capture`. Choose a session before editing. Headless commands read the saved project. Attaching to an editor sees its unsaved changes and uses its undo stack.
 
-Use [Lighting](lighting.md) for per-game directional shadows, world-space skylight, ambient occlusion, `render.bake`, the Lighting workspace, `render.configure`, `render.save`, `render.profile` and production captures.
+Use [Lighting](lighting.md) for directional shadows, skylight, ambient occlusion, atmosphere, reflections and camera grading. [Preview a lighting profile](lighting.md#preview-and-automate) with `render.configure`, import HDR maps and 3D LUTs with `render.environment` and `render.lut`, and measure the result with `render.profile`.
 
 ## Start as an agent
 

@@ -21,6 +21,7 @@ import (
 )
 
 type GPUDevice struct {
+	shaftsShader, postShader   *Shader
 	skyShader                  *Shader
 	shadowCapacity             int
 	passes                     passScratch
@@ -50,6 +51,9 @@ type GPUDevice struct {
 }
 
 type globalUniformBufferSet struct {
+	request postRequest
+	post    *postGPU
+	grade   gradeCache
 	sky     *skyGPU
 	lights  viewLights
 	mapped  [maxFramesInFlight]unsafe.Pointer
@@ -236,6 +240,12 @@ func (g *GPUDevice) destroyGlobalUniforms() {
 		g.destroyShaderHandleImpl(g.skyShader.RenderId)
 		g.skyShader = nil
 	}
+	for _, shader := range []*Shader{g.shaftsShader, g.postShader} {
+		if shader != nil {
+			g.destroyShaderHandleImpl(shader.RenderId)
+		}
+	}
+	g.shaftsShader, g.postShader = nil, nil
 	g.globalUniforms = nil
 	g.globalUniformBuffers = [maxFramesInFlight]gpu_types.Buffer{}
 	g.globalUniformBuffersMemory = [maxFramesInFlight]gpu_types.DeviceMemory{}
@@ -247,6 +257,7 @@ func (g *GPUDevice) destroyGlobalUniformBufferSet(state *globalUniformBufferSet)
 		return
 	}
 	g.releaseSky(state, false)
+	g.releasePost(state, false)
 	for i := range maxFramesInFlight {
 		if state.mapped[i] != nil {
 			g.UnmapMemory(state.memory[i])
@@ -279,6 +290,7 @@ func (g *GPUDevice) deferGlobalUniformBufferSetDestroy(state *globalUniformBuffe
 		return
 	}
 	g.releaseSky(state, true)
+	g.releasePost(state, true)
 	pd := bufferTrash{delay: maxFramesInFlight + 1}
 	for i := range maxFramesInFlight {
 		if state.mapped[i] != nil {
@@ -408,10 +420,26 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	if profile.OverrideSun {
 		state.lights.sunOverride = profile.Sun()
 	}
+	state.lights.atmosphere.prepare(profile, runtime, lights, &state.lights.sunOverride)
 	viewLights := state.lights.captureGrid(viewCamera, lights, view.incrementalShadowView())
 	ubo := globalShaderDataForCamera(viewCamera, uiCamera, viewLights, runtime, screenSize)
+	state.request = postRequest{}
+	if state.post != nil {
+		state.post.recorded = false
+	}
 	if view.hasSky() {
-		ubo.setSky(view.Options.Sky)
+		state.request = postRequest{
+			meter:    profile.Post.Enabled && profile.Post.AutoExposure,
+			bloom:    profile.Post.Enabled && profile.Post.Bloom > 0,
+			revision: view.Options.temporalRevision,
+		}
+		env := view.Options.Sky
+		if env.Exposure <= 0 {
+			env = SkyEnvironment{Exposure: 1, Transmission: .3, Zenith: matrix.Vec3{.15, .18, .24}, Horizon: matrix.Vec3{.25, .26, .28}, Ground: matrix.Vec3{.07, .06, .05}}
+		}
+		ubo.setSky(env)
+		state.lights.atmosphere.apply(&ubo)
+		state.grade.apply(&ubo, profile)
 		indirect := view.Options.IndirectLighting
 		ubo.SceneIndirect = matrix.Vec4{max(0, indirect.Radius), max(0, indirect.Strength), max(0, indirect.Bounce), 0}
 		if view.Options.TemporalAA && view.Target() == nil && view.Name() == DefaultRenderViewName &&
@@ -425,6 +453,8 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		if idx := viewLights.directionalShadowLightIndex(); idx >= 0 {
 			ubo.SceneIndirect[3] = profile.Contact
 			ubo.SceneSunRadiance[3] = matrix.Float(idx + 1)
+			state.request.shafts = profile.Atmosphere.ShaftsActive() && ubo.SceneSky[3] > 0 &&
+				ubo.CameraPosition[3] == 0 && ubo.SceneSun[1] > 0
 			if profile.Debug == "cascades" {
 				ubo.SceneIndirect[3] = -1
 			}
@@ -432,6 +462,9 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 				ubo.SceneIndirect[3] = -2 - profile.Contact
 			}
 		}
+	}
+	if state.post != nil && !(state.request.shafts || state.request.meter || state.request.bloom) {
+		g.releasePost(state, true)
 	}
 	if view.Options.ClusteredLighting {
 		ubo.buildLightClusters(viewCamera, viewLights)

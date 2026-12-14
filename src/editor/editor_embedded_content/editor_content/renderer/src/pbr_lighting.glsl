@@ -1,6 +1,8 @@
 const float PBR_MIN_ROUGHNESS = 0.045;
 const float PBR_DEFAULT_AMBIENT_STRENGTH = 0.03;
 
+#include "reflection.glsl"
+
 vec3 pbrSafeNormalize(vec3 value, vec3 fallback) {
 	float len2 = dot(value, value);
 	if (len2 <= 0.00000001) {
@@ -40,8 +42,6 @@ vec3 pbrEnvironment(vec3 albedo, vec3 normal, vec3 viewDirection,
 	if (sceneSky.w <= 0.0) return vec3(PBR_DEFAULT_AMBIENT_STRENGTH) * albedo * occlusion;
 	float nDotV = clamp(dot(normal, viewDirection), 0.0, 1.0);
 	vec3 f0 = mix(vec3(0.04), albedo, metallic);
-	vec3 specular = pbrEnvironmentFresnel(f0, nDotV, roughness);
-	vec3 diffuse = (1.0 - specular) * (1.0 - metallic) * albedo;
 	vec3 frontIrradiance = pbrSkyIrradianceOverPi(normal.y);
 	vec3 irradiance = frontIrradiance;
 #ifdef MASKED
@@ -49,9 +49,18 @@ vec3 pbrEnvironment(vec3 albedo, vec3 normal, vec3 viewDirection,
 #endif
 	// Broaden reflections toward the cosine-weighted lobe as roughness
 	// increases. The solar disk is already integrated by direct lighting.
-	float y = reflect(-viewDirection, normal).y;
+	vec3 ray = reflect(-viewDirection, normal);
+	float y = ray.y;
 	vec3 reflected = mix(sceneHorizon.rgb, y > 0.0 ? sceneSky.rgb : sceneGround.rgb, abs(y));
 	reflected = mix(reflected, frontIrradiance, roughness * roughness);
+	vec3 specular;
+	if (reflectionSettings.x > 0.0) {
+		specular = reflectionFresnel(f0, nDotV, roughness);
+		reflectionLighting(fragPos, normal, ray, roughness, transmission, irradiance, reflected);
+	} else {
+		specular = pbrEnvironmentFresnel(f0, nDotV, roughness);
+	}
+	vec3 diffuse = (1.0 - specular) * (1.0 - metallic) * albedo;
 	return (diffuse * irradiance + specular * reflected) * occlusion;
 }
 
@@ -152,6 +161,12 @@ void pbrAccumulateLight(int lightIndex, vec3 albedo, vec3 normal,
 #ifdef MASKED
 	if (backlit) {
 		float transmitted = transmission * (1.0 - metallic) * 0.96 * (-nDotL) / PI;
+		// Prefer forward scatter through a thin leaf. Subtract the
+		// cosine-weighted mean of dot(-L,V) so that changing the lobe
+		// leaves total transmitted flux unchanged.
+		float phase = dot(-lightDirection, viewDirection)
+			+ (2.0/3.0) * nDotL * max(0.0, dot(normal, viewDirection));
+		transmitted *= max(0.0, 1.0 + reflectionSettings.z * phase);
 		directLighting += max(light.diffuse, vec3(0.0)) * albedo * (attenuation * visibility * transmitted);
 		return;
 	}

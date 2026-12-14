@@ -71,6 +71,7 @@ type ShaderDataCompiled struct {
 	SamplerLabels          []string
 	drawInputs             []shaderDrawInput
 	skyField               bool
+	postField              bool
 }
 
 // Fragment input indices select the subpass's input references, independently
@@ -184,6 +185,9 @@ func (d *ShaderData) Compile() ShaderDataCompiled {
 			l := &fragment.Layouts[i]
 			if l.Binding == 8 && l.Source == "buffer" && l.Name == "skyProbes" {
 				compiled.skyField = true
+			}
+			if l.Binding == 9 && l.Source == "buffer" && l.Name == "postData" {
+				compiled.postField = true
 			}
 			if l.Type == "subpassInput" && l.Binding >= 0 {
 				compiled.drawInputs = append(compiled.drawInputs, shaderDrawInput{l.InputAttachment, uint32(l.Binding)})

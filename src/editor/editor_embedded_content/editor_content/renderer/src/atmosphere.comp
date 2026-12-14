@@ -1,0 +1,95 @@
+#version 460
+#define KAIJU_COMPUTE
+#include "kaiju.glsl"
+
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=1) uniform sampler2D inputs[4]; // position, three CSM layers
+layout(std430,binding=2) readonly buffer History { uint prior[]; };
+layout(std430,binding=3) writeonly buffer Volumetric { uint result[]; };
+layout(push_constant) uniform ShaftHistory {
+	mat4 previousVP;
+	uint valid;
+	uint phase;
+};
+
+float sunlight(vec3 p, float z) {
+	int layer = 0;
+	while (layer < cascadeCount && z > cascadePlaneDistances[layer]) ++layer;
+	if (layer >= cascadeCount) return 1.0;
+	vec3 projected = (vertLights[int(sceneSunRadiance.w)-1].matrix[layer]*vec4(p,1.0)).xyz;
+	projected.xy = projected.xy*0.5+0.5;
+	if (any(lessThan(projected,vec3(0))) || any(greaterThan(projected,vec3(1)))) return 1.0;
+	// Ring origins are encoded in multiples of 1/32 of the attachment.
+	uint base = shadowOrigins >> (10*layer);
+	vec2 uv = fract(projected.xy + vec2(base&31u, (base>>5u)&31u)/32.0);
+	// Point fetch: linear filtering raw depths leaks light through foliage.
+	// Keep sampler indices constant for devices without descriptor indexing.
+	float blocker;
+	if (layer == 0) blocker = texelFetch(inputs[1],ivec2(uv*textureSize(inputs[1],0)),0).r;
+	else if (layer == 1) blocker = texelFetch(inputs[2],ivec2(uv*textureSize(inputs[2],0)),0).r;
+	else blocker = texelFetch(inputs[3],ivec2(uv*textureSize(inputs[3],0)),0).r;
+	return step(projected.z - 1.5/65535.0,blocker);
+}
+
+float density(vec3 p, float d) {
+	float medium = sceneSun.w;
+	if (d > atmoColor.a) medium += atmoFog.x * exp(-max(0.0,p.y-atmoFog.y)*atmoFog.z);
+	for (int i=0; i<int(atmoControls.z); ++i) {
+		vec3 v = (p-atmoSpheres[i].xyz)/atmoSpheres[i].w;
+		medium += atmoMedia[i].a*max(0.0,1.0-dot(v,v));
+	}
+	return medium;
+}
+
+void main() {
+	ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 size = textureSize(inputs[0],0);
+	ivec2 reduced = (size+3)/4;
+	if (any(greaterThanEqual(q,reduced))) return;
+	ivec2 pixel = min(q*4+ivec2(2),size-1);
+	vec4 pos = texelFetch(inputs[0],pixel,0);
+	bool hit = (floatBitsToUint(pos.w)&0x40000000u) != 0u;
+	float depth = hit ? max(0.0,-(view*vec4(pos.xyz,1)).z) : 0.0;
+	vec2 ndc = (vec2(pixel)+0.5)*2.0/vec2(size)-1.0;
+	vec2 slope = (ndc+projection[2].xy)/vec2(projection[0][0],projection[1][1]);
+	vec3 ray = transpose(mat3(view))*vec3(slope,-1.0);
+	float far = cascadePlaneDistances[cascadeCount-1];
+	float end = hit ? min(depth,far) : far;
+	float distanceScale = length(ray);
+	float jitter = fract(52.982*fract(dot(vec2(q),vec2(0.06711056,0.00583715)))+float(phase)*0.61803399);
+	float transmission = 1.0, scatter = 0.0;
+	// Quadratic stratification gives more samples to near-camera shafts.
+	int steps = int(atmoControls.y);
+	float a = 0.0;
+	for (int i=0; i<steps; ++i) {
+		float t = float(i+1)/float(steps);
+		float b = end*t*t;
+		float z = mix(a,b,jitter);
+		vec3 p = cameraPosition.xyz + ray*z;
+		float optical = density(p,z*distanceScale)*(b-a)*distanceScale;
+		float lost = transmission*(1.0-exp(-optical));
+		scatter += lost*sunlight(p,z);
+		transmission -= lost;
+		if (transmission < 0.001) break;
+		a = b;
+	}
+	if (valid != 0u) {
+		// Reproject at the middle of the sampled segment. Reject changes in
+		// sky coverage and depth and bound reuse during fast camera motion.
+		vec4 clip = previousVP*vec4(cameraPosition.xyz+ray*(0.5*end),1.0);
+		vec2 prevPixel = (clip.xy/max(clip.w,1e-5)*0.5+0.5)*vec2(size)*0.25;
+		if (clip.w>0.0 && all(greaterThanEqual(prevPixel,vec2(0))) && all(lessThan(prevPixel,vec2(reduced)))) {
+			ivec2 old = ivec2(prevPixel);
+			int off = 2*(old.y*reduced.x+old.x);
+			float z = uintBitsToFloat(prior[off+1]);
+			float diff = abs(z-depth);
+			if ((z>0.0)==hit && diff<0.1+0.04*depth) {
+				float reuse = mix(0.86,0.2,smoothstep(0.5,8.0,length(prevPixel-vec2(q)-0.5)));
+				scatter = mix(scatter,clamp(uintBitsToFloat(prior[off]),0.0,1.0-transmission),reuse);
+			}
+		}
+	}
+	int offset = 2*(q.y*reduced.x+q.x);
+	result[offset] = floatBitsToUint(scatter);
+	result[offset+1] = floatBitsToUint(depth);
+}

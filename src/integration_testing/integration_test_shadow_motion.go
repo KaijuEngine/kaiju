@@ -18,7 +18,7 @@ func init() {
 	tests["lighting-motion"] = func(host *engine.Host) { testShadowMotion(host, true) }
 }
 
-// The sun projects the sphere at (-2, y, 2) onto (0, y, 0). The center
+// The sun projects the sphere at (-2, y, 2) onto the x=0 line of the wall. The center
 // column of the image sees only the stationary receiver at both poses.
 func testShadowMotion(host *engine.Host, profiled bool) {
 	cam := host.PrimaryCamera().(*cameras.StandardCamera)
@@ -29,8 +29,12 @@ func testShadowMotion(host *engine.Host, profiled bool) {
 	view.SetStaticShadowCache(true)
 	view.SetIncrementalShadows(true)
 	cascades := rendering.MaxCascades
+	beam := matrix.Vec3{1, 0, -1}
 	if profiled {
 		p := lighting.Default().Default
+		// Keep the sun above the horizon so sunset extinction doesn't mask
+		// the shadow contrast. Both projected silhouettes stay on the wall.
+		beam[1] = -.3
 		// Put the moving caster in the distant cache with refinement credit exhausted.
 		p.Stable, p.Pages, p.Near, p.Distance = true, 1, 3, 48
 		if err := view.SetLighting(p); err != nil {
@@ -42,7 +46,7 @@ func testShadowMotion(host *engine.Host, profiled bool) {
 	sun := engine.NewEntity(host.WorkGroup())
 	light := rendering.NewLight(host.Window.GpuInstance.PrimaryDevice(), host.AssetDatabase(),
 		host.MaterialCache(), rendering.LightTypeDirectional)
-	light.SetDirection(matrix.Vec3{1, 0, -1}.Normal())
+	light.SetDirection(beam.Normal())
 	light.SetAmbient(matrix.Vec3Zero())
 	light.SetIntensity(3)
 	light.SetCastsShadows(true)

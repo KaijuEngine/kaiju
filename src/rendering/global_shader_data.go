@@ -47,6 +47,9 @@ type GlobalShaderData struct {
 	ClusteredLights
 	SkyGrids           [2]matrix.Vec4
 	SkyParams, SkyTint matrix.Vec4
+	reflectionUniforms
+	Atmosphere atmosphereUniforms
+	Post       postUniforms
 }
 
 func (ubo *GlobalShaderData) setSky(env SkyEnvironment) {
@@ -75,6 +78,7 @@ type cascadeCameraKey struct {
 // all view UBOs before recording draws must not overwrite another view's
 // light matrices or mutate the caller's retained frame snapshot.
 type viewLights struct {
+	atmosphere         atmosphereCache
 	profileCamera      shadowCamera
 	sunOverride        matrix.Vec3
 	camera             cascadeCameraKey

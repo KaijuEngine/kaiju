@@ -27,6 +27,7 @@ type Workspace struct {
 	stop         func()
 	delay        float64
 	invalid      bool
+	slots        [3]int
 }
 
 func (*Workspace) ID() string                         { return "lighting" }
@@ -63,14 +64,18 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 				w.change(lighting.Profile{}, true)
 			}
 		},
-		"reload":    func(*document.Element) { w.reload() },
-		"skyTab":    func(*document.Element) { w.panel(true) },
-		"shadowTab": func(*document.Element) { w.panel(false) },
-		"skyEdit":   func(*document.Element) { w.editSky() },
-		"bake":      func(*document.Element) { w.bake(false) },
-		"unbake":    func(*document.Element) { w.bake(true) },
+		"reload":      func(*document.Element) { w.reload() },
+		"panel":       func(e *document.Element) { w.panel(e.Attribute("data-panel")) },
+		"environment": func(e *document.Element) { w.editEnvironment(e.Attribute("data-panel")) },
+		"slot":        func(e *document.Element) { w.pickSlot(e.Attribute("data-panel")) },
+		"center":      func(e *document.Element) { w.centerVolume(e.Attribute("data-panel")) },
+		"asset":       func(e *document.Element) { w.asset(e.Attribute("data-asset"), e.Attribute("data-clear") == "true") },
+		"skyEdit":     func(*document.Element) { w.editSky() },
+		"bake":        func(*document.Element) { w.bake(false) },
+		"unbake":      func(*document.Element) { w.bake(true) },
 	}
-	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/lighting_workspace.go.html", map[string]any{"Shadows": numbers, "Sky": skyNumbers}, callbacks); err != nil {
+	forms := w.environmentForms(&lighting.Profile{})
+	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/lighting_workspace.go.html", map[string]any{"Shadows": numbers, "Sky": skyNumbers, "Forms": forms}, callbacks); err != nil {
 		return err
 	}
 	options := func(id string, labels, values []string) {
@@ -86,17 +91,31 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	options("skyMode", []string{"Off", "Dynamic", "Static", "Baked"}, skyModes)
 	options("skyDebug", []string{"Shaded", "Sky visibility", "Bent normals", "Occlusion"}, skyDebugModes)
 	options("skyResolution", []string{"16³ × 2", "24³ × 2", "32³ × 2", "40³ × 2", "48³ × 2"}, []string{"16", "24", "32", "40", "48"})
+	options("toneMap", []string{"ACES", "Reinhard", "Neutral"}, toneMaps)
+	for _, form := range forms {
+		s := w.el(form.ID + "Slot").UI.ToSelect()
+		for i := range form.Slots {
+			s.AddOption(form.SlotLabel+" "+strconv.Itoa(i+1), strconv.Itoa(i))
+		}
+		s.PickOptionWithoutEvent(0)
+	}
 	return nil
 }
-func (w *Workspace) panel(sky bool) {
-	a, b := "sky", "shadow"
-	if !sky {
-		a, b = b, a
+func (w *Workspace) panel(active string) {
+	for _, name := range []string{"profile", "sky", "shadow", "atmosphere", "reflections", "post"} {
+		if name == active {
+			w.Doc.SetElementClasses(w.el(name+"Panel"), "group")
+			w.Doc.SetElementClasses(w.el(name+"Tab"), "tab", "active")
+		} else {
+			w.Doc.SetElementClasses(w.el(name+"Panel"), "group", "hidden")
+			w.Doc.SetElementClasses(w.el(name+"Tab"), "tab")
+		}
 	}
-	w.Doc.SetElementClasses(w.el(b+"Panel"), "group", "hidden")
-	w.Doc.SetElementClasses(w.el(a+"Panel"), "group")
-	w.Doc.SetElementClasses(w.el(b+"Tab"), "tab")
-	w.Doc.SetElementClasses(w.el(a+"Tab"), "tab", "active")
+	w.el("controls").UI.ToPanel().SetScrollY(0)
+	if w.invalid {
+		w.refresh()
+		w.status("Discarded invalid input.")
+	}
 }
 func (w *Workspace) bake(remove bool) {
 	if w.invalid {
@@ -174,7 +193,7 @@ func (w *Workspace) refreshSky(s lighting.Skylight) {
 }
 func (w *Workspace) Open() {
 	w.CommonOpen()
-	w.panel(true)
+	w.panel("sky")
 	v := w.ed.StageView()
 	v.SetViewportUI(w.el("view").UI)
 	v.Open()
@@ -250,6 +269,7 @@ func (w *Workspace) refresh() {
 	stage, platform := w.scope()
 	p := w.config.Resolve(stage, platform)
 	w.refreshSky(p.Skylight)
+	w.refreshEnvironment(&p)
 	for i, val := range []matrix.Float{p.Near, p.Distance, p.Blend, p.Contact, p.Detail, p.MinRadius, matrix.Float(p.Pages), p.Azimuth, p.Elevation} {
 		w.el(numbers[i].ID).UI.ToInput().SetTextWithoutEvent(strconv.FormatFloat(float64(val), 'f', -1, 32))
 	}

@@ -513,6 +513,14 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			}
 			seed.AddInt(int(inputs[b.index].ImageLayout))
 		}
+		postBuffer, postSize := globalBuffer, 16
+		if material.Shader.data.postField {
+			if uniforms := g.globalUniformsForView(view.Key()); uniforms != nil && uniforms.post != nil && uniforms.post.recorded {
+				b := uniforms.post.history[uniforms.post.dst]
+				postBuffer, postSize = b.buffer, b.capacity
+			}
+			seed.AddHandle(postBuffer.GpuHandle)
+		}
 		skyBuffer, skySize := globalBuffer, 16
 		if material.Shader.data.skyField {
 			if uniforms := g.globalUniformsForView(view.Key()); uniforms != nil && uniforms.sky != nil {
@@ -529,6 +537,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			continue
 		}
 		ds := vk.DescriptorSet(set.Handle)
+		if material.Shader.data.postField {
+			batch.addBuffer(ds, 9, vulkan_const.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(postBuffer.Handle), vk.DeviceSize(postSize)))
+		}
 		if material.Shader.data.skyField {
 			batch.addBuffer(ds, 8, vulkan_const.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(skyBuffer.Handle), vk.DeviceSize(skySize)))
 		}
@@ -1049,6 +1060,9 @@ func (g *GPUDevice) combineTargets(entry *combinedTargetDrawEntry, view RenderVi
 		}
 		if view.Target() == nil && len(mi.Textures) >= 2 {
 			g.temporal.record(g, cmd.buffer, mi.Textures[0], mi.Textures[1])
+		}
+		if len(mi.Textures) >= 2 {
+			g.recordPost(cmd.buffer, view.Key(), mi.Textures[0], mi.Textures[1])
 		}
 	}
 	// View overrides apply to the scene, never the full-screen composite quad.

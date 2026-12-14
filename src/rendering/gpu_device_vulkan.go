@@ -336,6 +336,15 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 	}
 	g.geometry.depthPyramid.submitted(g)
 	g.temporal.submitted()
+	for _, state := range g.globalUniforms {
+		if p := state.post; p != nil {
+			p.ready = p.recorded
+			if p.ready {
+				p.dst ^= 1
+			}
+			p.recorded = false
+		}
+	}
 	g.geometry.compute.frames[g.Painter.currentFrame].submitted = true
 	qPresent := tracing.NewRegion("Vulkan.QueuePresent")
 	//dependency := vk.SubpassDependency{

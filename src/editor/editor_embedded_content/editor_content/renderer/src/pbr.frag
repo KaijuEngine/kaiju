@@ -27,12 +27,15 @@ layout(early_fragment_tests) in;
 
 layout(location = 8) in flat ivec4 fragLightIds;
 
-vec3 pbrNormal(vec3 n, vec3 dpdx, vec3 dpdy, vec2 duvdx, vec2 duvdy) {
+vec3 pbrNormal(vec3 n, vec3 dpdx, vec3 dpdy, vec2 duvdx, vec2 duvdy, inout float variance) {
 	vec3 normalSample = textureGrad(textures[1], fragTexCoords, duvdx, duvdy).rgb;
 	vec3 tangentNormal = normalSample * 2.0 - 1.0;
 	if (all(greaterThanEqual(normalSample, vec3(0.999))) || dot(tangentNormal, tangentNormal) <= 0.0001) {
 		return n;
 	}
+	// A filtered average of unit normals shortens proportionally to
+	// subpixel disagreement. Account for this variance before normalization.
+	variance += max(0.0, 1.0 - dot(tangentNormal, tangentNormal));
 	// Solve dp = T du + B dv. Only the determinant sign survives normalization.
 	// Recover handedness from B to support mirrored islands and back faces.
 	float orientation = sign(duvdx.x * duvdy.y - duvdx.y * duvdy.x);
@@ -53,8 +56,18 @@ void main() {
 	// remaining texture fetches after the discard, with explicit gradients.
 	vec3 dpdx = dFdx(fragPos);
 	vec3 dpdy = dFdy(fragPos);
+#ifdef KAIJU_OPAQUE
+	// Use the actual triangle, independent of the normal map or smoothing.
+	vec3 face = cross(dpdx, dpdy);
+	receiverPlane = face * inversesqrt(max(dot(face, face), 1e-30));
+#endif
 	vec2 duvdx = dFdx(fragTexCoords);
 	vec2 duvdy = dFdy(fragTexCoords);
+	float variance = 0.0;
+	if (reflectionSettings.y > 0.0) {
+		vec3 dx = dFdx(fragNormal), dy = dFdy(fragNormal);
+		variance = (dot(dx, dx) + dot(dy, dy)) / 12.0;
+	}
 	float alpha = clamp(baseSample.a * fragColor.a, 0.0, 1.0);
 #ifdef MASKED
 	if (alpha < 0.5) discard;
@@ -75,7 +88,12 @@ void main() {
 	}
 
 	vec3 geometricNormal = pbrSafeNormalize(fragNormal, vec3(0.0, 1.0, 0.0));
-	vec3 N = pbrNormal(geometricNormal, dpdx, dpdy, duvdx, duvdy);
+	vec3 N = pbrNormal(geometricNormal, dpdx, dpdy, duvdx, duvdy, variance);
+	if (reflectionSettings.y > 0.0) {
+		// Add variance in squared GGX width, with an upper bound on blur.
+		float a = roughness * roughness;
+		roughness = sqrt(sqrt(min(1.0, a*a + min(0.18, variance * reflectionSettings.y))));
+	}
 	float transmission = 0.0;
 #ifdef MASKED
 	if (!gl_FrontFacing) N = -N;

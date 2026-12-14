@@ -95,6 +95,9 @@ func extensionClasses() map[string][]luaField {
 		"KaijuKey":            append(transform, field("time", "number"), opt("interpolation", "string")),
 		"KaijuFrame":          append(transform, field("id", "string"), field("time", "number"), opt("interpolation", "string")),
 		"KaijuImport":         {field("source", "string"), field("path", "string"), opt("revision", "string")},
+		"KaijuLighting":       {opt("stage", "boolean"), opt("platform", "string"), opt("preset", "'off'|'performance'|'balanced'|'ultra'"), opt("remove", "boolean"), opt("shadows", "table"), opt("skylight", "table"), opt("atmosphere", "table"), opt("reflections", "table"), opt("post", "table")},
+		"KaijuEnvironment":    {opt("stage", "boolean"), opt("platform", "string"), opt("path", "string"), opt("remove", "boolean"), opt("probe", "integer")},
+		"KaijuLUT":            {opt("stage", "boolean"), opt("platform", "string"), opt("path", "string"), opt("remove", "boolean")},
 		"KaijuLayout":         {field("path", "string"), opt("html", "string"), opt("css", "string")},
 		"KaijuLayoutSource":   {opt("html", "string"), opt("css", "string")},
 		"KaijuLayoutTarget":   {opt("path", "string"), opt("id", "string")},
@@ -144,6 +147,12 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuFrame", "table", false
 		case "assets.plan_import":
 			options, result, optional = "KaijuImport", "table", false
+		case "render.configure":
+			options, result = "KaijuLighting", "table"
+		case "render.environment":
+			options, result, optional = "KaijuEnvironment", "table", false
+		case "render.lut":
+			options, result, optional = "KaijuLUT", "table", false
 		case "ui.create":
 			options, result, optional = "KaijuLayout", "table", false
 		case "ui.open", "ui.inspect", "ui.source":
@@ -279,7 +288,7 @@ func (api extensionSchema) references() ([]byte, []byte) {
 		if label != "" {
 			label = "[" + label + "] "
 		}
-		fmt.Fprintf(&lua, "\n---%s%s\n", label, f.Usage)
+		fmt.Fprintf(&lua, "\n---%s%s\n", label, strings.ReplaceAll(f.Usage, "\n", "\n---"))
 		for _, p := range f.Parameters {
 			fmt.Fprintf(&lua, "---@param %s %s\n", p.label(), p.Type)
 			args = append(args, p.Name)

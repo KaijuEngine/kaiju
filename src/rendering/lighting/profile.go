@@ -19,6 +19,9 @@ const AssetKey = "lighting.json"
 const ProjectPath = "database/" + AssetKey
 
 type Profile struct {
+	Atmosphere  Atmosphere   `json:"atmosphere"`
+	Reflections Reflections  `json:"reflections"`
+	Post        Post         `json:"post"`
 	Skylight    Skylight     `json:"skylight"`
 	Enabled     bool         `json:"enabled"`
 	Near        matrix.Float `json:"near"`
@@ -61,11 +64,23 @@ func Preset(name string) (Profile, error) {
 		return Profile{}, fmt.Errorf("unknown lighting preset %q", name)
 	}
 	p.Skylight = SkyPreset(name)
+	p.Atmosphere = AtmospherePreset(name)
+	p.Reflections = ReflectionPreset(name)
+	p.Post = PostPreset(name)
 	return p, nil
 }
 func Default() Config { p, _ := Preset("balanced"); return Config{Default: p} }
 
 func (p Profile) Validate() error {
+	if err := p.Atmosphere.Validate(); err != nil {
+		return err
+	}
+	if err := p.Reflections.Validate(); err != nil {
+		return err
+	}
+	if err := p.Post.Validate(); err != nil {
+		return err
+	}
 	if err := p.Skylight.Validate(); err != nil {
 		return err
 	}

@@ -105,8 +105,8 @@ func (l *ShaderLayout) FullName() string {
 }
 
 func (l *ShaderLayout) IsBuffer() bool {
-	// The view supplies the shared sky field, independent of instance data.
-	if l.Binding == 8 && l.Name == "skyProbes" {
+	// The view supplies these shared fields, independent of instance data.
+	if l.Binding == 8 && l.Name == "skyProbes" || l.Binding == 9 && l.Name == "postData" {
 		return false
 	}
 	// Ignore the global uniform buffer for now
