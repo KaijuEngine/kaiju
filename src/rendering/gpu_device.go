@@ -21,6 +21,7 @@ import (
 )
 
 type GPUDevice struct {
+	skyShader                  *Shader
 	shadowCapacity             int
 	passes                     passScratch
 	submission                 submissionScratch
@@ -49,6 +50,7 @@ type GPUDevice struct {
 }
 
 type globalUniformBufferSet struct {
+	sky     *skyGPU
 	lights  viewLights
 	mapped  [maxFramesInFlight]unsafe.Pointer
 	buffers [maxFramesInFlight]gpu_types.Buffer
@@ -201,7 +203,7 @@ func (g *GPUDevice) createGlobalUniformBufferSet() (*globalUniformBufferSet, err
 	bufferSize := unsafe.Sizeof(*(*GlobalShaderData)(nil))
 	state := &globalUniformBufferSet{}
 	for i := range g.LogicalDevice.SwapChain.Images {
-		b, m, err := g.CreateBuffer(bufferSize, gpu_types.BufferUsageUniformBufferBit,
+		b, m, err := g.CreateBuffer(bufferSize, gpu_types.BufferUsageUniformBufferBit|gpu_types.BufferUsageStorageBufferBit,
 			gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
 		if err != nil {
 			g.destroyGlobalUniformBufferSet(state)
@@ -230,6 +232,10 @@ func (g *GPUDevice) destroyGlobalUniforms() {
 	for _, state := range g.globalUniforms {
 		g.destroyGlobalUniformBufferSet(state)
 	}
+	if g.skyShader != nil {
+		g.destroyShaderHandleImpl(g.skyShader.RenderId)
+		g.skyShader = nil
+	}
 	g.globalUniforms = nil
 	g.globalUniformBuffers = [maxFramesInFlight]gpu_types.Buffer{}
 	g.globalUniformBuffersMemory = [maxFramesInFlight]gpu_types.DeviceMemory{}
@@ -240,6 +246,7 @@ func (g *GPUDevice) destroyGlobalUniformBufferSet(state *globalUniformBufferSet)
 	if state == nil {
 		return
 	}
+	g.releaseSky(state, false)
 	for i := range maxFramesInFlight {
 		if state.mapped[i] != nil {
 			g.UnmapMemory(state.memory[i])
@@ -271,6 +278,7 @@ func (g *GPUDevice) deferGlobalUniformBufferSetDestroy(state *globalUniformBuffe
 	if state == nil {
 		return
 	}
+	g.releaseSky(state, true)
 	pd := bufferTrash{delay: maxFramesInFlight + 1}
 	for i := range maxFramesInFlight {
 		if state.mapped[i] != nil {

@@ -357,6 +357,13 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 	for i := range views {
 		layerMask := views[i].LayerMask()
 		cascades := views[i].shadowCascadeCount()
+		var scene *skyScene
+		if s := views[i].Options.Lighting.Skylight; s.Active() && s.Mode != "baked" && views[i].Key() != nil {
+			scene = &views[i].Key().skyScene
+			scene.begin()
+		} else if v := views[i].Key(); v != nil && (len(v.skyScene.objects) != 0 || len(v.skyScene.fields) != 0) {
+			v.skyScene = skyScene{}
+		}
 		for _, step := range d.plan {
 			if step.shadow && (shadowLightIndex < 0 || step.cascade >= cascades) {
 				continue
@@ -372,6 +379,9 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 					if group.MatchesLayer(layerMask) {
 						before := len(group.Instances)
 						group.CaptureDataForView(lights, views[i])
+						if scene != nil && !step.shadow {
+							scene.add(group)
+						}
 						if step.cascade == 0 && len(group.Instances) < before {
 							retireShadows = true
 						}
@@ -528,6 +538,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 		viewLights := lights
 		if state := device.globalUniformsForView(view.Key()); state != nil {
 			viewLights.Lights = state.lights.values[:state.lights.count]
+			device.prepareSkylight(state, view)
 		}
 		if v := view.Key(); v != nil {
 			projection := view.geometryProjection()

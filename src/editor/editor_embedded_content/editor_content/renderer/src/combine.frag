@@ -54,7 +54,7 @@ float cameraDepth(vec4 pos) {
 vec3 indirectLighting(vec3 radiance, vec4 position, ivec2 texel, ivec2 gBufferMax) {
 	if (!indirectEnabled() || !isOccupied(gBufferFlags(position))) return radiance;
 	vec4 normal = texelFetch(textures[2], texel, 0);
-	vec2 response = indirectResponse(normal.w);
+	vec3 response = indirectResponse(normal.w);
 	float bounceGain = response.y * max(sceneIndirect.z, 0.0);
 	if (response.x * sceneIndirect.y <= 0.0 && bounceGain <= 0.0) return radiance;
 
@@ -103,7 +103,10 @@ vec3 indirectLighting(vec3 radiance, vec4 position, ivec2 texel, ivec2 gBufferMa
 	// Misses see open sky, including samples off screen. Renormalizing by
 	// the hit count would create dark fringes along silhouettes.
 	float weight = smoothstep(1.0, 3.0, pixels) / 6.0;
-	float attenuation = response.x * clamp(sceneIndirect.y * weight * blocked, 0.0, 1.0);
+	// Apply only occlusion beyond the amount already in the PBR output.
+	float local = clamp(sceneIndirect.y * weight * blocked, 0.0, 1.0);
+	float extra = max(0.0, local - (1.0 - response.z));
+	float attenuation = response.x * extra / max(response.z, 1.0 / 15.0);
 	return radiance * (1.0 - attenuation) + bounce * (bounceGain * weight);
 }
 
@@ -244,6 +247,7 @@ void main() {
 		return;
 	}
 	if (fragColor.a > 1.5) {
+		if (skyTint.w > 0.0) { outColor=vec4(sceneColor.rgb,1); return; }
 		float control = sceneIndirect.w;
 		if (control != 0.0 && sceneSunRadiance.w > 0.0 && isOccupied(gBufferFlags(centerPos))) {
 			if (control == -1.0) {
@@ -259,8 +263,8 @@ void main() {
 			float directShare = indirectEnabled() ? 1.0-indirectResponse(n.w).x : 1.0;
 			sceneColor.rgb *= 1.0 - 0.65 * shade * directShare;
 		}
+		sceneColor.rgb = indirectLighting(sceneColor.rgb, centerPos, texel, gBufferMax);
 		if (sceneSky.w > 0.0) {
-			sceneColor.rgb = indirectLighting(sceneColor.rgb, centerPos, texel, gBufferMax);
 #ifdef VFX_DISTORTION
 			sceneColor = vec4(displayScene(sceneColor, centerPos, uv), 1.0);
 #else

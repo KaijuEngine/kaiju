@@ -22,7 +22,9 @@ func TestVirtualizedGeometryGamePackaging(t *testing.T) {
 	}
 	lights := lighting.Default()
 	mobile, _ := lighting.Preset("performance")
-	lights = lights.With("test", "android", mobile, false)
+	mobile.Skylight.Mode = "baked"
+	bake := lighting.BakeVisibility(mobile.Skylight, [3]float32{1, 2, 3}, func(*lighting.Volume) {})
+	lights = lights.With("test", "android", mobile, false).WithBake("test", "android", bake)
 	rawLights, err := json.Marshal(lights)
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +81,7 @@ func TestVirtualizedGeometryGamePackaging(t *testing.T) {
 			t.Fatal(err)
 		}
 		gotLights, err := lighting.Decode(rawLights)
-		if err != nil || gotLights.Default != lights.Default || gotLights.Resolve("test", "android") != mobile {
+		if err != nil || gotLights.Default != lights.Default || gotLights.Resolve("test", "android") != mobile || !gotLights.BakeFor("test", "android").Matches(mobile.Skylight) {
 			t.Fatalf("%T: lighting %#v, %v", db, gotLights, err)
 		}
 		data, err := db.Read(mesh.Id())

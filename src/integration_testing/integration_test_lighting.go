@@ -68,6 +68,18 @@ func init() {
 			if err != nil || cfg.Default.Distance != 128 || cfg.Default.MemoryMiB != 64 {
 				panic("lighting workspace did not persist redo")
 			}
+			click("shadowTab")
+			click("skyTab")
+			strength, _ := w.Doc.GetElementById("skyStrength")
+			strength.UI.ToInput().SetTextWithoutEvent("0.42")
+			strength.UI.ExecuteEvent(ui.EventTypeChange)
+			click("undo")
+			click("redo")
+			click("save")
+			cfg, err = lighting.ReadProject(ed.ProjectFileSystem())
+			if err != nil || cfg.Default.Skylight.Strength != .42 {
+				panic("skylight undo/redo failed")
+			}
 			host.RunAfterTime(650*time.Millisecond, func() {
 				if t := host.Window.GpuInstance.PrimaryDevice().GPUTiming(); t.Supported && (t.Sequence == 0 || t.Duration == 0) {
 					panic("missing completed editor timing")

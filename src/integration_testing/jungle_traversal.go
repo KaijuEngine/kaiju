@@ -136,6 +136,9 @@ func newJungleWalk(c *jungle.Camera, r *jungleSceneReport, output string) *jungl
 			}
 			p = cfg.Default
 		}
+		if mode := os.Getenv("KAIJU_SKYLIGHT"); mode != "" {
+			p.Skylight.Mode = mode
+		}
 		w.lighting = p
 		w.casterDistance = p.CasterDistance()
 	}

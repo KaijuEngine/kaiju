@@ -2,6 +2,7 @@
 package lighting_workspace
 
 import (
+	"context"
 	"fmt"
 	"runtime"
 	"slices"
@@ -35,6 +36,11 @@ func (*Workspace) Hotkeys() []common_workspace.HotKey { return nil }
 func (w *Workspace) el(id string) *document.Element   { e, _ := w.Doc.GetElementById(id); return e }
 func (w *Workspace) status(s string)                  { w.el("status").InnerLabel().SetText(s) }
 
+var skyModes = []string{"off", "dynamic", "static", "baked"}
+var skyDebugModes = []string{"off", "sky_visibility", "bent_normals", "occlusion"}
+var skyNumbers = []struct{ ID, Label string }{
+	{"skyIntensity", "Intensity"}, {"skyStrength", "Occlusion strength"}, {"skyDistance", "Distance (m)"}, {"skyIndoor", "Indoor fill"}, {"skyOutdoor", "Outdoor gain"}, {"skyThin", "Transmission"}, {"skyR", "Red"}, {"skyG", "Green"}, {"skyB", "Blue"}, {"skyInterval", "Update interval"}, {"skyRadius", "Screen range (m)"}, {"skySSAO", "Screen strength"},
+}
 var debugModes = []string{"off", "cascades", "contact"}
 var numbers = []struct{ ID, Label string }{
 	{"near", "Near range (m)"}, {"distance", "Shadow distance (m)"}, {"blend", "Transition (0 to 0.4)"}, {"contact", "Contact reach (m)"}, {"detail", "Shadow detail"}, {"radius", "Far cutoff (texels)"}, {"pages", "Pages per frame"}, {"azimuth", "Azimuth (degrees)"}, {"elevation", "Elevation (degrees)"},
@@ -57,9 +63,14 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 				w.change(lighting.Profile{}, true)
 			}
 		},
-		"reload": func(*document.Element) { w.reload() },
+		"reload":    func(*document.Element) { w.reload() },
+		"skyTab":    func(*document.Element) { w.panel(true) },
+		"shadowTab": func(*document.Element) { w.panel(false) },
+		"skyEdit":   func(*document.Element) { w.editSky() },
+		"bake":      func(*document.Element) { w.bake(false) },
+		"unbake":    func(*document.Element) { w.bake(true) },
 	}
-	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/lighting_workspace.go.html", numbers, callbacks); err != nil {
+	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/lighting_workspace.go.html", map[string]any{"Shadows": numbers, "Sky": skyNumbers}, callbacks); err != nil {
 		return err
 	}
 	options := func(id string, labels, values []string) {
@@ -72,10 +83,98 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	options("platform", []string{"All platforms", "Windows", "Linux", "macOS", "Android"}, []string{"", "windows", "linux", "darwin", "android"})
 	options("memory", []string{"32 MiB", "64 MiB", "96 MiB"}, []string{"32", "64", "96"})
 	options("debug", []string{"Shaded", "Cascades", "Contact"}, debugModes)
+	options("skyMode", []string{"Off", "Dynamic", "Static", "Baked"}, skyModes)
+	options("skyDebug", []string{"Shaded", "Sky visibility", "Bent normals", "Occlusion"}, skyDebugModes)
+	options("skyResolution", []string{"16³ × 2", "24³ × 2", "32³ × 2", "40³ × 2", "48³ × 2"}, []string{"16", "24", "32", "40", "48"})
 	return nil
+}
+func (w *Workspace) panel(sky bool) {
+	a, b := "sky", "shadow"
+	if !sky {
+		a, b = b, a
+	}
+	w.Doc.SetElementClasses(w.el(b+"Panel"), "group", "hidden")
+	w.Doc.SetElementClasses(w.el(a+"Panel"), "group")
+	w.Doc.SetElementClasses(w.el(b+"Tab"), "tab")
+	w.Doc.SetElementClasses(w.el(a+"Tab"), "tab", "active")
+}
+func (w *Workspace) bake(remove bool) {
+	if w.invalid {
+		w.status("Correct the settings before baking.")
+		return
+	}
+	_, platform := w.scope()
+	v := w.ed.StageView()
+	d := authoring.Document{Stage: v.Manager().Snapshot(), Cache: w.ed.Cache(), Files: w.ed.ProjectFileSystem()}
+	cfg, err := d.BakeSkylight(context.Background(), w.config, platform, v.Camera().Camera().Position(), remove)
+	if err != nil {
+		w.status(err.Error())
+		return
+	}
+	w.el("stage").UI.ToCheckbox().SetCheckedWithoutEvent(true)
+	w.commit(cfg)
+	if remove {
+		w.status("Bake cleared. Save to persist.")
+	} else {
+		w.status("Visibility baked. Save to persist.")
+	}
+}
+func (w *Workspace) editSky() {
+	w.invalid = true
+	stage, platform := w.scope()
+	p := w.config.Resolve(stage, platform)
+	s := &p.Skylight
+	values := []*float32{&s.Intensity, &s.Strength, &s.Distance, &s.Indoor, &s.Outdoor, &s.Transmission, &s.Color[0], &s.Color[1], &s.Color[2], nil, &s.ScreenRadius, &s.ScreenStrength}
+	for i, f := range skyNumbers {
+		text := w.el(f.ID).UI.ToInput().Text()
+		if f.ID == "skyInterval" {
+			n, err := strconv.Atoi(text)
+			if err != nil {
+				w.status("Enter a whole number of frames.")
+				return
+			}
+			s.Interval = n
+			continue
+		}
+		x, err := strconv.ParseFloat(text, 32)
+		if err != nil {
+			w.status("Enter a number for " + f.Label)
+			return
+		}
+		*values[i] = float32(x)
+	}
+	s.Resolution, _ = strconv.Atoi(w.el("skyResolution").UI.ToSelect().Value())
+	s.Mode = w.el("skyMode").UI.ToSelect().Value()
+	s.Debug = w.el("skyDebug").UI.ToSelect().Value()
+	if err := s.Validate(); err != nil {
+		w.status(err.Error())
+		return
+	}
+	if s.Debug != "off" {
+		p.Debug = "off"
+	}
+	w.change(p, false)
+}
+func (w *Workspace) refreshSky(s lighting.Skylight) {
+	if s.Resolution == 0 {
+		s = lighting.SkyPreset("off")
+	}
+	w.el("skyMode").UI.ToSelect().PickOptionWithoutEvent(slices.Index(skyModes, s.Mode))
+	w.el("skyDebug").UI.ToSelect().PickOptionWithoutEvent(slices.Index(skyDebugModes, s.Debug))
+	w.el("skyResolution").UI.ToSelect().PickOptionWithoutEvent(s.Resolution/8 - 2)
+	for i, x := range []float32{s.Intensity, s.Strength, s.Distance, s.Indoor, s.Outdoor, s.Transmission, s.Color[0], s.Color[1], s.Color[2], float32(s.Interval), s.ScreenRadius, s.ScreenStrength} {
+		w.el(skyNumbers[i].ID).UI.ToInput().SetTextWithoutEvent(strconv.FormatFloat(float64(x), 'f', -1, 32))
+	}
+	msg := fmt.Sprintf("%d KiB per frame slot", s.SlotBytes()/1024)
+	stage, platform := w.scope()
+	if s.Mode == "baked" && !w.config.BakeFor(stage, platform).Matches(s) {
+		msg = "Bake needed for this stage and grid."
+	}
+	w.el("skyCost").InnerLabel().SetText(msg)
 }
 func (w *Workspace) Open() {
 	w.CommonOpen()
+	w.panel(true)
 	v := w.ed.StageView()
 	v.SetViewportUI(w.el("view").UI)
 	v.Open()
@@ -122,7 +221,7 @@ func (w *Workspace) Close() {
 	}
 	v := w.ed.StageView()
 	v.OnLightingChange = nil
-	v.PreviewLighting(w.config.Resolve(v.Manager().StageId(), runtime.GOOS))
+	v.PreviewLighting(w.config.Resolve(v.Manager().StageId(), runtime.GOOS), w.config.BakeFor(v.Manager().StageId(), runtime.GOOS))
 	v.SetViewportUI(nil)
 	v.Close()
 	w.CommonClose()
@@ -150,6 +249,7 @@ func (w *Workspace) refresh() {
 	w.Host.LightingProfiles = w.config
 	stage, platform := w.scope()
 	p := w.config.Resolve(stage, platform)
+	w.refreshSky(p.Skylight)
 	for i, val := range []matrix.Float{p.Near, p.Distance, p.Blend, p.Contact, p.Detail, p.MinRadius, matrix.Float(p.Pages), p.Azimuth, p.Elevation} {
 		w.el(numbers[i].ID).UI.ToInput().SetTextWithoutEvent(strconv.FormatFloat(float64(val), 'f', -1, 32))
 	}
@@ -158,14 +258,15 @@ func (w *Workspace) refresh() {
 	}
 	w.el("memory").UI.ToSelect().PickOptionWithoutEvent(p.MemoryMiB/32 - 1)
 	w.el("debug").UI.ToSelect().PickOptionWithoutEvent(slices.Index(debugModes, p.Debug))
-	w.ed.StageView().PreviewLighting(p)
+	w.ed.StageView().PreviewLighting(p, w.config.BakeFor(stage, platform))
 	if stage == "" && w.el("stage").UI.ToCheckbox().IsChecked() {
 		w.status("Save the stage before adding an override.")
 	}
 }
 func (w *Workspace) edit() {
 	w.invalid = true
-	var p lighting.Profile
+	stage, platform := w.scope()
+	p := w.config.Resolve(stage, platform)
 	values := []*matrix.Float{&p.Near, &p.Distance, &p.Blend, &p.Contact, &p.Detail, &p.MinRadius, nil, &p.Azimuth, &p.Elevation}
 	for i, f := range numbers {
 		value := w.el(f.ID).UI.ToInput().Text()
@@ -190,6 +291,9 @@ func (w *Workspace) edit() {
 	p.Cache = w.el("cache").UI.ToCheckbox().IsChecked()
 	p.OverrideSun = w.el("sun").UI.ToCheckbox().IsChecked()
 	p.Debug = w.el("debug").UI.ToSelect().Value()
+	if p.Debug != "off" && p.Skylight.Active() {
+		p.Skylight.Debug = "off"
+	}
 	p.MemoryMiB, _ = strconv.Atoi(w.el("memory").UI.ToSelect().Value())
 	if err := p.Validate(); err != nil {
 		w.status(err.Error())
@@ -266,6 +370,6 @@ func (w *Workspace) Update(dt float64) {
 			w.el("timing").InnerLabel().SetText("Waiting for Vulkan timestamps")
 			return
 		}
-		w.el("timing").InnerLabel().SetText(fmt.Sprintf("%s   /   %.2f ms GPU   /   %d pages   /   %d cached   /   %d deferred   /   game %d MiB", platform, float64(t.Duration)/1e6, t.ShadowPagesUpdated, cached, deferred, w.config.CapacityFor(platform)*32))
+		w.el("timing").InnerLabel().SetText(fmt.Sprintf("%s   /   %.2f ms GPU   /   %d pages   /   %d cached   /   %d deferred   /   depth %d MiB   /   sky %d KiB   /   %d probes updated", platform, float64(t.Duration)/1e6, t.ShadowPagesUpdated, cached, deferred, w.config.CapacityFor(platform)*32, t.Skylight.BufferBytes/1024, t.Skylight.Updated))
 	}
 }

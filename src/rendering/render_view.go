@@ -39,6 +39,8 @@ type IndirectLighting struct {
 }
 
 type RenderViewOptions struct {
+	skyBake             *lighting.Bake
+	skyVersion          uint64
 	Lighting            lighting.Profile
 	UIIsolation         bool // Render only CSS instances owned by this offscreen view.
 	Name                string
@@ -60,6 +62,8 @@ type RenderViewOptions struct {
 }
 
 type RenderView struct {
+	skyScene    skyScene
+	skyStats    SkylightStats
 	shadowLimit *int // Immutable depth allocation for packaged games.
 	geometry    geometryViewState
 	options     RenderViewOptions
@@ -277,6 +281,7 @@ func (v *RenderView) setOptions(options RenderViewOptions) {
 	options.LayerMask = normalizeRenderLayerMask(options.LayerMask)
 	if options.Lighting.MemoryMiB == 0 {
 		options.Lighting = v.options.Lighting
+		options.skyBake = v.options.skyBake
 	}
 	v.options = options
 	if options.Lighting.MemoryMiB != 0 {

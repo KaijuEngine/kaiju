@@ -35,6 +35,7 @@ func (l *liveAdapter) profileGPU(ctx context.Context, a session.Args, vfx bool) 
 	defer stop()
 	seq := gpu.GPUTiming().Sequence
 	var skipped uint64
+	var probes, upload, skyBytes int
 	pages, full, cached, deferred := 0, 0, 0, 0
 	frames := make([]int64, 0, n)
 	passes := map[string][]int64{}
@@ -66,6 +67,9 @@ func (l *liveAdapter) profileGPU(ctx context.Context, a session.Args, vfx bool) 
 			continue
 		}
 		frames = append(frames, s.Duration.Nanoseconds())
+		probes += s.Skylight.Updated
+		upload += s.Skylight.UploadedBytes
+		skyBytes = max(skyBytes, s.Skylight.BufferBytes)
 		pages += s.ShadowPagesUpdated
 		full += s.FullCascades
 		for _, c := range s.ShadowCache {
@@ -94,6 +98,7 @@ func (l *liveAdapter) profileGPU(ctx context.Context, a session.Args, vfx bool) 
 		"measurement": "Completed Vulkan timestamps across editor views. Passes may overlap. Shared transparency includes non-VFX draws."}
 	if !vfx {
 		result["measurement"] = "Completed Vulkan timestamps across editor views. Shadow counters are totals for sampled frames."
+		result["skyUpdated"], result["skyUploadBytes"], result["skyBufferBytes"] = probes, upload, skyBytes
 		result["pages"], result["fullCascades"], result["cachedCascades"], result["deferredCascades"] = pages, full, cached, deferred
 	} else if statsFrames != 0 {
 		result["vfxInvocations"] = session.Args{

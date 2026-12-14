@@ -19,6 +19,7 @@ const AssetKey = "lighting.json"
 const ProjectPath = "database/" + AssetKey
 
 type Profile struct {
+	Skylight    Skylight     `json:"skylight"`
 	Enabled     bool         `json:"enabled"`
 	Near        matrix.Float `json:"near"`
 	Distance    matrix.Float `json:"distance"`
@@ -39,6 +40,7 @@ type Profile struct {
 // Config holds full profile snapshots. Stage wins over platform, with an
 // optional combined override for an individual stage on one platform.
 type Config struct {
+	Bakes     map[string]*Bake   `json:"bakes,omitempty"`
 	Default   Profile            `json:"default"`
 	Overrides map[string]Profile `json:"overrides,omitempty"`
 }
@@ -58,11 +60,15 @@ func Preset(name string) (Profile, error) {
 	default:
 		return Profile{}, fmt.Errorf("unknown lighting preset %q", name)
 	}
+	p.Skylight = SkyPreset(name)
 	return p, nil
 }
 func Default() Config { p, _ := Preset("balanced"); return Config{Default: p} }
 
 func (p Profile) Validate() error {
+	if err := p.Skylight.Validate(); err != nil {
+		return err
+	}
 	for _, v := range []matrix.Float{p.Near, p.Distance, p.Contact, p.Blend, p.Detail, p.MinRadius, p.Azimuth, p.Elevation} {
 		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
 			return fmt.Errorf("lighting values must be finite")
@@ -121,6 +127,9 @@ func (c Config) With(stage, platform string, p Profile, remove bool) Config {
 	key := stage + "@" + platform
 	if remove {
 		delete(m, key)
+		if stage != "" && c.Bakes[key] != nil {
+			c = c.WithBake(stage, platform, nil)
+		}
 	} else {
 		m[key] = p
 	}
@@ -194,10 +203,22 @@ func Decode(data []byte) (Config, error) {
 	if err := c.Default.Validate(); err != nil {
 		return Config{}, err
 	}
+	if c.Default.Skylight.Mode == "baked" {
+		return Config{}, fmt.Errorf("baked skylight needs a stage override")
+	}
+	for id, b := range c.Bakes {
+		stage, platform, found := strings.Cut(id, "@")
+		if !found || stage == "" || !ValidPlatform(platform) || !b.valid() {
+			return Config{}, fmt.Errorf("invalid visibility bake %q", id)
+		}
+	}
 	for name, p := range c.Overrides {
 		stage, platform, found := strings.Cut(name, "@")
 		if !found || (stage == "" && platform == "") || !ValidPlatform(platform) {
 			return Config{}, fmt.Errorf("invalid lighting scope %q", name)
+		}
+		if p.Skylight.Mode == "baked" && (stage == "" || !c.BakeFor(stage, platform).Matches(p.Skylight)) {
+			return Config{}, fmt.Errorf("%s: bake this stage with the selected grid and transmission before saving", name)
 		}
 		if err := p.Validate(); err != nil {
 			return Config{}, fmt.Errorf("%s: %w", name, err)

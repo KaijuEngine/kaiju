@@ -326,6 +326,9 @@ func (b *batch) Commit() error {
 			return err
 		}
 		v, err := b.a.WriteContent(b.ctx, b.base, b.write)
+		if b.savingLighting && err == nil {
+			v = Args{"saved": true}
+		}
 		b.result = v
 		return err
 	}

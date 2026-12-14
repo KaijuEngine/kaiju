@@ -25,6 +25,7 @@ type GPUPassTiming struct {
 // measured passes, excluding CPU work and presentation. Repeated names can
 // occur in multi-view rendering. Dropped counts passes beyond the fixed cap.
 type GPUFrameTiming struct {
+	Skylight                                           SkylightStats
 	Sequence                                           uint64
 	Duration                                           time.Duration
 	CPU                                                RenderCPUTiming
@@ -82,6 +83,7 @@ func (t *gpuTimer) checkpoint() time.Duration {
 }
 
 type gpuQuerySlot struct {
+	sky                     SkylightStats
 	output                  *GPUFrameTiming
 	full, pages, dispatches int
 	shadowCache             [MaxCascades]ShadowCacheCounters
@@ -267,6 +269,7 @@ func (g *GPUDevice) recycleGPUTiming(frame int) {
 func (t *gpuTimer) publish(slot *gpuQuerySlot) {
 	sample := GPUFrameTiming{Supported: true, Count: slot.count, Dropped: slot.dropped, CPU: slot.cpu}
 	sample.Statistics = slot.statistics.sample
+	sample.Skylight = slot.sky
 	sample.FullCascades, sample.ShadowPagesUpdated, sample.ShadowDispatches = slot.full, slot.pages, slot.dispatches
 	sample.ShadowCache = slot.shadowCache
 	// Sign-extend differences from the first timestamp before converting

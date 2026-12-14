@@ -32,6 +32,7 @@ type productionRequest struct {
 	Root                          string
 	Stage                         stages.Stage
 	Profile                       lighting.Profile
+	Bake                          *lighting.Bake
 	Eye, At, Up                   matrix.Vec3
 	FOV                           matrix.Float
 	Width, Height, Frames, Settle int
@@ -77,7 +78,7 @@ func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Co
 	if err = scene.frameCamera(o.previewOptions); err != nil {
 		return empty, err
 	}
-	req := productionRequest{d.Files.Root.Name(), d.Stage, cfg.Resolve(d.Stage.Id, runtime.GOOS), scene.eye, scene.at, scene.up, scene.fov, o.Width, o.Height, o.Frames, o.Settle}
+	req := productionRequest{d.Files.Root.Name(), d.Stage, cfg.Resolve(d.Stage.Id, runtime.GOOS), cfg.BakeFor(d.Stage.Id, runtime.GOOS), scene.eye, scene.at, scene.up, scene.fov, o.Width, o.Height, o.Frames, o.Settle}
 	data, err = json.Marshal(req)
 	if err != nil {
 		return empty, err
@@ -111,12 +112,12 @@ func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Co
 // build or execute project code or resolve absolute workstation paths.
 type previewAssets struct {
 	editor_embedded_content.EditorContent
-	profile lighting.Profile
+	config lighting.Config
 }
 
 func (a *previewAssets) Read(k string) ([]byte, error) {
 	if k == lighting.AssetKey {
-		return json.Marshal(lighting.Config{Default: a.profile})
+		return json.Marshal(a.config)
 	}
 	if !filepath.IsLocal(k) {
 		return nil, fmt.Errorf("invalid asset key %q", k)
@@ -145,7 +146,15 @@ func RunProductionWorker() error {
 	if err = r.Profile.Validate(); err != nil {
 		return err
 	}
-	assets := &previewAssets{profile: r.Profile}
+	cfg := lighting.Config{Default: r.Profile}
+	if r.Profile.Skylight.Mode == "baked" {
+		if r.Stage.Id == "" || !r.Bake.Matches(r.Profile.Skylight) {
+			return errors.New("missing or outdated visibility bake, run render.bake")
+		}
+		cfg.Default.Skylight.Mode = "off"
+		cfg = cfg.With(r.Stage.Id, "", r.Profile, false).WithBake(r.Stage.Id, "", r.Bake)
+	}
+	assets := &previewAssets{config: cfg}
 	assets.Pfs = d.Files
 	assets.SetProjectContentIndex(d.Cache.List())
 	host := engine.NewHost("Kaiju lighting capture", nil, assets)
@@ -158,6 +167,7 @@ func RunProductionWorker() error {
 	}
 	defer host.Teardown()
 	v, _ := host.RenderViews.Default()
+	host.ApplyStageLighting(r.Stage.Id)
 	if v.Lighting() != r.Profile {
 		return errors.New("renderer did not load the requested lighting profile")
 	}
@@ -234,7 +244,8 @@ func RunProductionWorker() error {
 }
 
 func LightingTimings(samples []rendering.GPUFrameTiming) Args {
-	var total, shadow time.Duration
+	var total, shadow, sky time.Duration
+	var updated, upload, bytes int
 	var pages, full, n, cached, deferred int
 	var last uint64
 	for _, s := range samples {
@@ -244,6 +255,9 @@ func LightingTimings(samples []rendering.GPUFrameTiming) Args {
 		last = s.Sequence
 		n++
 		total += s.Duration
+		updated += s.Skylight.Updated
+		upload += s.Skylight.UploadedBytes
+		bytes = max(bytes, s.Skylight.BufferBytes)
 		pages += s.ShadowPagesUpdated
 		full += s.FullCascades
 		for _, c := range s.ShadowCache {
@@ -251,6 +265,9 @@ func LightingTimings(samples []rendering.GPUFrameTiming) Args {
 			deferred += int(c.Deferred)
 		}
 		for _, p := range s.Passes[:s.Count] {
+			if p.Name == "sky_visibility" {
+				sky += p.Duration
+			}
 			if len(p.Name) >= 15 && p.Name[:15] == "light_offscreen" {
 				shadow += p.Duration
 			}
@@ -258,6 +275,8 @@ func LightingTimings(samples []rendering.GPUFrameTiming) Args {
 	}
 	result := Args{"frames": n, "timestamps": n > 0, "pages": pages, "fullCascades": full, "cachedCascades": cached, "deferredCascades": deferred}
 	if n > 0 {
+		result["skyMeanMS"] = float64(sky) / 1e6 / float64(n)
+		result["skyUpdated"], result["skyUploadBytes"], result["skyBufferBytes"] = updated, upload, bytes
 		result["gpuMeanMS"] = float64(total) / float64(time.Millisecond) / float64(n)
 		result["shadowMeanMS"] = float64(shadow) / float64(time.Millisecond) / float64(n)
 	}

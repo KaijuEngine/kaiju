@@ -497,6 +497,15 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			seed.AddPointer(unsafe.Pointer(inputs[b.index].ImageView))
 			seed.AddInt(int(inputs[b.index].ImageLayout))
 		}
+		skyBuffer, skySize := globalBuffer, 16
+		if material.Shader.data.skyField {
+			if uniforms := g.globalUniformsForView(view.Key()); uniforms != nil && uniforms.sky != nil {
+				if b := uniforms.sky.slots[frame].block; b != nil {
+					skyBuffer, skySize = b.buffer, b.capacity
+				}
+			}
+			seed.AddHandle(skyBuffer.GpuHandle)
+		}
 		signature := descriptorSignatureForDrawGroup(material, group, state, frame,
 			g.descriptorGeneration, set, globalBuffer, state.boundBuffers, seed)
 		shouldDraw = true
@@ -504,6 +513,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			continue
 		}
 		ds := vk.DescriptorSet(set.Handle)
+		if material.Shader.data.skyField {
+			batch.addBuffer(ds, 8, vulkan_const.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(skyBuffer.Handle), vk.DeviceSize(skySize)))
+		}
 		batch.addBuffer(ds, 0, vulkan_const.DescriptorTypeUniformBuffer, bufferInfo(
 			vk.Buffer(globalBuffer.Handle), vk.DeviceSize(unsafe.Sizeof(GlobalShaderData{}))))
 		for _, b := range bindings {

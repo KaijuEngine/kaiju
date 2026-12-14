@@ -70,6 +70,7 @@ type ShaderDataCompiled struct {
 	LayoutGroups           []ShaderLayoutGroup
 	SamplerLabels          []string
 	drawInputs             []shaderDrawInput
+	skyField               bool
 }
 
 // Fragment input indices select the subpass's input references, independently
@@ -181,6 +182,9 @@ func (d *ShaderData) Compile() ShaderDataCompiled {
 	if fragment := compiled.SelectLayout("Fragment"); fragment != nil {
 		for i := range fragment.Layouts {
 			l := &fragment.Layouts[i]
+			if l.Binding == 8 && l.Source == "buffer" && l.Name == "skyProbes" {
+				compiled.skyField = true
+			}
 			if l.Type == "subpassInput" && l.Binding >= 0 {
 				compiled.drawInputs = append(compiled.drawInputs, shaderDrawInput{l.InputAttachment, uint32(l.Binding)})
 			}

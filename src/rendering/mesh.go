@@ -58,6 +58,7 @@ const (
 )
 
 type Mesh struct {
+	sky            *skySurface
 	MeshId         MeshId
 	key            string
 	pendingVerts   []Vertex
@@ -70,6 +71,11 @@ type Mesh struct {
 }
 
 func NewMesh(key string, verts []Vertex, indexes []uint32) *Mesh {
+	m := newMesh(key, verts, indexes)
+	m.setVisibilityGeometry(verts, indexes)
+	return m
+}
+func newMesh(key string, verts []Vertex, indexes []uint32) *Mesh {
 	defer tracing.NewRegion("rendering.NewMesh").End()
 	m := &Mesh{
 		key:            key,
@@ -88,7 +94,7 @@ func NewMesh(key string, verts []Vertex, indexes []uint32) *Mesh {
 }
 
 func NewDynamicMesh(key string, verts []Vertex, indexes []uint32) *Mesh {
-	m := NewMesh(key, verts, indexes)
+	m := newMesh(key, verts, indexes)
 	m.dynamic = true
 	return m
 }

@@ -331,6 +331,8 @@ func (host *Host) ApplyStageLighting(id string) {
 	}
 	if v, ok := host.RenderViews.Default(); ok {
 		v.SetLighting(host.LightingProfiles.Resolve(id, runtime.GOOS))
+		v.SetSkyBake(host.LightingProfiles.BakeFor(id, runtime.GOOS))
+		v.InvalidateSkylight()
 	}
 }
 

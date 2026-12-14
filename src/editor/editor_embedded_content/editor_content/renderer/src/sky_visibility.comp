@@ -1,0 +1,32 @@
+#version 460
+layout(local_size_x=64) in;
+layout(std430, binding=0) buffer Field { uint data[]; };
+void main() {
+ int level=int(gl_GlobalInvocationID.y), off=2+level*7, n=int(data[0]);
+ int i=int(gl_GlobalInvocationID.x);
+ if (i>=int(data[off+6])) return;
+ int sx=int(data[off+3]), sy=int(data[off+4]);
+ ivec3 p=ivec3(data[off],data[off+1],data[off+2])+ivec3(i%sx,(i/sx)%sy,i/(sx*sy));
+ int cells=n*n*n, base=16+level*cells;
+ vec3 moment=vec3(0);
+ float total=0;
+ int steps=min(n-p.y-1,level==0?n:n/4);
+ for (int z=-1; z<=1; z++) for (int x=-1; x<=1; x++) {
+  ivec3 d=ivec3(x,1,z);
+  int addr=base+2*cells+p.x+n*(p.y+n*p.z);
+  int stride=x+n*(1+n*z);
+  float tr=1.0, prev=0.0;
+  int limit=min(steps,min(x==0?n:x>0?n-p.x-1:p.x,z==0?n:z>0?n-p.z-1:p.z));
+  for (int k=0;k<limit;++k) {
+   addr+=stride;
+   float opacity=float(data[addr]);
+   if(opacity>prev) tr*=(255.0-opacity)/(255.0-prev);
+   if(tr<0.003) break;
+   prev=opacity;
+  }
+  moment+=normalize(vec3(d))*tr;
+  total+=tr;
+ }
+ vec3 bent=total<0.001?vec3(0,1,0):normalize(moment);
+ data[base+p.x+n*(p.y+n*p.z)]=packUnorm4x8(vec4(bent*0.5+0.5,total/9.0));
+}

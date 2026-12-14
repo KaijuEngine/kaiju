@@ -20,6 +20,11 @@
  #save:hover {background-color:#A63F43;}
  #status { height:36px; width:100%; color:#D3CBBD; }
  .help {height:42px; width:100%; color:#ADADB2; font-size:12px;}
+ .tab {width:136px;}
+ .tab.active {background-color:#882F34;}
+ .group {width:100%;height:auto;}
+ .hidden {display:none;}
+ #skyCost {height:20px;width:100%;color:#ADADB2;font-size:12px;}
  </style>
 </head>
 <body>
@@ -34,13 +39,30 @@
  <div class="row"><label>Current stage only</label><input type="checkbox" id="stage" onchange="scope" /></div>
  <div class="row"><button onclick="preset" data-preset="performance" id="performance">Fast</button><button onclick="preset" data-preset="balanced">Balanced</button><button onclick="preset" data-preset="ultra" id="ultra">Ultra</button></div>
  <div class="row"><button onclick="reload">Reload</button><button onclick="reset" id="reset">Reset</button></div>
+ <div class="row"><button id="skyTab" class="tab active" onclick="skyTab">Sky &amp; AO</button><button id="shadowTab" class="tab" onclick="shadowTab">Shadows</button></div>
+ <div id="skyPanel" class="group">
+ <div class="section">World skylight</div>
+ <div class="row"><label>Visibility</label><select id="skyMode" onchange="skyEdit"></select></div>
+ <div class="row"><label>Show</label><select id="skyDebug" onchange="skyEdit"></select></div>
+ <div class="row"><label>Resolution</label><select id="skyResolution" onchange="skyEdit"></select></div>
+ <div id="skyCost">Visibility budget</div>
+ {{range .Sky}}
+ {{if eq .ID "skyR"}}<div class="section">Sky color · linear RGB</div>{{end}}
+ {{if eq .ID "skyInterval"}}<div class="section">Updates and screen detail</div>{{end}}
+ <div class="row"><label for="{{.ID}}">{{.Label}}</label><input id="{{.ID}}" type="number" onchange="skyEdit" /></div>
+ {{end}}
+ <div class="section">Static visibility</div>
+ <div class="help">Bake the current stage around the camera. Rebuild after geometry changes.</div>
+ <div class="row"><button class="tab" id="bake" onclick="bake">Bake here</button><button class="tab" id="unbake" onclick="unbake">Clear bake</button></div>
+ </div>
+ <div id="shadowPanel" class="group hidden">
  <div class="section">Directional shadows</div>
  <div class="row"><label>Enabled</label><input id="enabled" type="checkbox" onchange="edit" /></div>
  <div class="row"><label>Cache static depth</label><input id="cache" type="checkbox" onchange="edit" /></div>
  <div class="row"><label>Stable far map</label><input id="stable" type="checkbox" onchange="edit" /></div>
  <div class="row"><label>Depth budget</label><select id="memory" onchange="edit"></select></div>
  <div class="row"><label>Show</label><select id="debug" onchange="edit"></select></div>
- {{range .}}
+ {{range .Shadows}}
  {{if eq .ID "azimuth"}}
  <div class="help">Pages limit detail refreshes on a stable far map. Zero allows immediate updates.</div>
  <div class="section">Sun direction</div>
@@ -49,6 +71,7 @@
  <div class="row"><label for="{{.ID}}">{{.Label}}</label><input id="{{.ID}}" type="number" onchange="edit" /></div>
  {{end}}
  <div class="help">Uses the first directional light with shadows enabled. Reset removes the selected override.</div>
+ </div>
  </div>
 </body>
 </html>

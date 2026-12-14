@@ -216,7 +216,6 @@ func (v *StageView) Update(deltaTime float64, proj *project.Project) bool {
 	defer tracing.NewRegion("StageView.Update").End()
 	v.syncStageViewport()
 	if v.manager.StageId() != v.lightingStage && v.host.LightingProfiles.Default.MemoryMiB != 0 {
-		v.lightingStage = v.manager.StageId()
 		v.SetLightingProfiles(v.host.LightingProfiles, false)
 	}
 	v.syncCameraPreview()

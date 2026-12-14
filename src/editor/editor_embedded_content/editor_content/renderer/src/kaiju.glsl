@@ -123,6 +123,9 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 	vec4 sceneIndirect;
 	vec4 clusterParams;
 	uvec4 clusterMasks[8];
+ vec4 skyGrids[2];
+ vec4 skyParams;
+ vec4 skyTint;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
