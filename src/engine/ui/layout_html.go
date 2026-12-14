@@ -318,86 +318,129 @@ func collapsedMargin(a, b float32) float32 {
 	return max(0, a, b) + min(0, a, b)
 }
 
-// A descendant anchored outside its moving row needs fresh CSS insets.
-func scrollNeedsLayout(tree []*UI, scrollers []*Panel) bool {
+// movesNeedLayout reports whether an element below a moved element, or below
+// a scrolled child of a scroller, must be laid out instead of moving with it
+// (see anchoredOutside). A scroller's direct children are placed again by
+// the scroll itself.
+func movesNeedLayout(tree []*UI, moved []*UI, scrollers []*Panel) bool {
+	if len(moved) == 0 && len(scrollers) == 0 {
+		return false
+	}
 	for _, u := range tree {
 		if !u.IsActive() || u.IsType(ElementTypeLabel) || u.layout.Positioning() == PositioningStatic {
 			continue
 		}
-		for _, p := range scrollers {
-			if u.entity.Parent == &p.entity || !u.entity.HasParent(&p.entity) {
-				continue
-			}
-			switch u.layout.Positioning() {
-			case PositioningFixed, PositioningSticky:
+		for _, m := range moved {
+			if u != m && u.entity.HasParent(&m.entity) && u.anchoredOutside(m, true) {
 				return true
-			case PositioningAbsolute:
-				if u.ToPanel().UsesCSSPaint() {
-					block := u.ToPanel().CSSAbsoluteContainingBlock()
-					if block == nil || !block.entity.HasParent(&p.entity) {
-						return true
-					}
-				}
+			}
+		}
+		for _, p := range scrollers {
+			if u.entity.Parent != &p.entity && u.entity.HasParent(&p.entity) && u.anchoredOutside(p.Base(), false) {
+				return true
 			}
 		}
 	}
 	return false
 }
 
+// anchoredOutside reports whether u, a panel below mover, is placed from
+// something that does not move with mover's subtree: fixed and sticky
+// elements follow the viewport or their scroll container, and a CSS absolute
+// box needs fresh insets unless its containing block moves with it. mover
+// moves with its subtree when it was moved, but not when it is a scroller,
+// whose children move.
+func (u *UI) anchoredOutside(mover *UI, moverMoves bool) bool {
+	switch u.layout.Positioning() {
+	case PositioningFixed, PositioningSticky:
+		return true
+	case PositioningAbsolute:
+		if !u.ToPanel().UsesCSSPaint() {
+			return false
+		}
+		block := u.ToPanel().CSSAbsoluteContainingBlock()
+		if block == nil {
+			return true
+		}
+		if block.Base() == mover {
+			return !moverMoves
+		}
+		return !block.entity.HasParent(&mover.entity)
+	}
+	return false
+}
+
 // A scroll-only clean reuses the settled line breaks and row sizes. Move
 // direct flow children once and let their transforms carry descendants.
-func (p *Panel) scrollHTMLChildren(paintTargets map[*UI]struct{}) {
+// When the renderer moves p's content (see Panel.scrollsInPlace), nothing
+// derived from the content's world positions needs a refresh, and
+// scrollChildren reports true: the scrolled children's subtrees are then
+// left out of the elements updated after the move (see
+// cleanScratch.updatedElements).
+func (p *Panel) scrollChildren() (inPlace bool) {
 	p.flags &^= uiBitsScrollPending
 	pd := p.PanelData()
 	pd.resolveScroll()
-	delta := pd.scroll.Subtract(pd.layoutScroll)
-	delta[0] = -delta[0]
+	delta := pd.scrollDelta()
 	pd.layoutScroll = pd.scroll
-	fractional := delta.X() != matrix.Round(delta.X()) || delta.Y() != matrix.Round(delta.Y())
+	inPlace = p.scrollsInPlace(delta)
+	if man := p.man.Value(); man != nil {
+		man.native.nodesMoved.Store(true)
+	}
 	for _, child := range p.entity.Children {
 		u := FirstOnEntity(child)
 		if u == nil || !u.IsActive() || child.IsDestroyed() {
 			continue
 		}
-		if u.ToPanel() != pd.scrollBarX && u.ToPanel() != pd.scrollBarY {
-			if delta == (matrix.Vec2{}) || u.layout.Positioning() == PositioningFixed {
+		if !p.isScrollBar(u) {
+			if delta == (matrix.Vec2{}) || !p.scrollsChild(u) {
 				continue
-			}
-			if u.layout.Positioning() == PositioningAbsolute {
-				if u.IsType(ElementTypeLabel) {
-					continue
-				}
-				if s := u.ToPanel().paintState(false); s == nil || !s.staticDialogPosition {
-					continue
-				}
 			}
 			u.layout.rowLayoutOffset.AddAssign(delta)
 		}
 		layoutFloating(&u.layout)
-		u.refreshScrolledSubtree(paintTargets, fractional)
+		if !inPlace || p.isScrollBar(u) {
+			u.refreshMovedSubtree()
+		}
 	}
+	return inPlace
 }
 
-func (u *UI) refreshScrolledSubtree(paintTargets map[*UI]struct{}, fractional bool) {
+// refreshMovedSubtree refreshes what depends on world positions in a subtree
+// that moved without layout: it regenerates the scissors, has the panels
+// check their visibility against them on their next update, and marks each
+// element as a paint target for the Clean pass in progress. Rendering a
+// label refreshes its glyph scissors; glyphs follow the label's transform,
+// so only text snapped to the pixel grid is rebuilt, and only after a move
+// by a fraction of a pixel (see Label.pixelGridChanged).
+func (u *UI) refreshMovedSubtree() {
 	u.GenerateScissor()
-	paintTargets[u] = struct{}{}
+	u.flags |= uiBitsPaintTarget
 	if u.IsType(ElementTypeLabel) {
-		// Whole-pixel translation preserves the glyph grid.
-		if fractional {
-			u.ToLabel().LabelData().renderRequired = true
-		}
 		return
 	}
 	u.ToPanel().PanelData().flags.setWasDirtied()
 	for _, child := range u.entity.Children {
 		if c := FirstOnEntity(child); c != nil && c.IsActive() {
-			c.refreshScrolledSubtree(paintTargets, fractional)
+			c.refreshMovedSubtree()
 		}
 	}
 }
 
-// HTML flow is opt-in cold panel state; native pooled UI keeps rowBuilder.
+// htmlLines lends layoutHTMLChildren a buffer for the inline boxes of the
+// current line. HTML blocks lay out on several workers at once, so each call
+// borrows its own.
+var htmlLines scratchList[[]*UI]
+
+// HTML flow is opt-in cold panel state; native pooled UI keeps flowRow.
 func (p *Panel) layoutHTMLChildren(offset matrix.Vec2) matrix.Vec2 {
+	lineBuf := htmlLines.get()
+	line := (*lineBuf)[:0]
+	defer func() {
+		clear(line[:cap(line)])
+		*lineBuf = line[:0]
+		htmlLines.put(lineBuf)
+	}()
 	left := offset.X() + p.layout.padding.Left() + p.layout.border.Left()
 	y := offset.Y() + p.layout.padding.Top() + p.layout.border.Top()
 	area := p.htmlAvailableWidth()
@@ -408,7 +451,6 @@ func (p *Panel) layoutHTMLChildren(offset matrix.Vec2) matrix.Vec2 {
 	}
 	hasFlow := false
 	maxWidth := float32(0)
-	var line []*UI
 	var pendingSpace *UI
 	previousBlock := false
 	previousBottom := float32(0)

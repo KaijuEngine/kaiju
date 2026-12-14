@@ -10,5 +10,6 @@ package tracing
 
 type TraceRegion struct{}
 
-func NewRegion(name string) TraceRegion { return TraceRegion{} }
-func (t TraceRegion) End()              {}
+func NewRegion(name string) TraceRegion     { return TraceRegion{} }
+func NewFineRegion(name string) TraceRegion { return TraceRegion{} }
+func (t TraceRegion) End()                  {}

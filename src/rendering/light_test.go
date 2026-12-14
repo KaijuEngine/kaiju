@@ -337,7 +337,7 @@ func TestMaskedShadowRetainsPlacementAndTexture(t *testing.T) {
 		ShaderData: source, Static: &StaticInstances{}}
 	textures := [2]*Texture{{Key: "leaf"}, {Key: "leaf"}}
 	for i := range uint8(MaxCascades) {
-		root := &Material{Instances: make(map[string]*Material)}
+		root := &Material{Instances: make(map[MaterialInstanceKey]*Material)}
 		lightMaskedDepthMaterial[i] = weak.Make(root)
 		for _, texture := range textures {
 			drawing.Material.Textures = []*Texture{texture, textures[0]}

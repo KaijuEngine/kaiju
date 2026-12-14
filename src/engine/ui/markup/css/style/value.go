@@ -123,6 +123,30 @@ func (v Value) URL() (string, error) {
 	}
 	return "", fmt.Errorf("expected URL, got %q", v.CSS())
 }
+
+// Identical reports whether v and o hold the same values down to their source
+// text and whitespace. A prepared calc() result is compared only for a value
+// with no arguments to compute it from again (see SetComputedLength).
+func (v Values) Identical(o Values) bool {
+	if len(v) != len(o) {
+		return false
+	}
+	if len(v) == 0 || &v[0] == &o[0] {
+		return true
+	}
+	for i := range v {
+		a, b := &v[i], &o[i]
+		if a.Kind != b.Kind || a.Str != b.Str || a.Raw != b.Raw || a.Unit != b.Unit || a.gap != b.gap ||
+			math.Float64bits(a.Num) != math.Float64bits(b.Num) || !a.Children.Identical(b.Children) {
+			return false
+		}
+		if a.calc != b.calc && len(a.Children) == 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func (v Value) Clone() Value { v.calc = nil; v.Children = v.Children.Clone(); return v }
 func (v Values) Clone() Values {
 	out := slices.Clone(v)

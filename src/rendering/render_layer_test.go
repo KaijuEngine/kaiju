@@ -85,7 +85,7 @@ func TestZeroValueDrawingWithMaterialUsesWorldLayer(t *testing.T) {
 
 func TestDrawingsPreparePendingSeparatesLayerGroups(t *testing.T) {
 	rp := &RenderPass{}
-	mat := &Material{renderPass: rp, Instances: make(map[string]*Material), Textures: []*Texture{{Key: "t"}}}
+	mat := &Material{renderPass: rp, Instances: make(map[MaterialInstanceKey]*Material), Textures: []*Texture{{Key: "t"}}}
 	mesh := NewMesh("mesh", testVerts(), []uint32{0, 1})
 	drawings := NewDrawings()
 	drawings.AddDrawing(Drawing{Material: mat, Mesh: mesh, ShaderData: newTestDrawInstance()})

@@ -207,7 +207,10 @@ func (n *renderGraphNode) applyViewOffset() {
 		}
 	}
 	if !n.root.Base().Entity().Transform.Scale().Equals(scale) {
+		// Zooming scales the node's contents with it, which layout's
+		// Scale would not, so the pixel sizes below are re-read.
 		n.root.Base().Entity().Transform.SetScale(scale)
+		n.root.Base().SyncPixelSizes()
 		n.root.Base().SetDirty(ui.DirtyTypeResize)
 	}
 	n.root.Base().Layout().SetOffset(position.X(), position.Y())

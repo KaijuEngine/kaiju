@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"image"
 	"log/slog"
-	"math"
 	"slices"
 
 	"kaijuengine.com/engine"
@@ -61,7 +60,7 @@ func (p *Panel) queueShadow(man *Manager, inset bool) {
 			return
 		}
 		e.bounds = raster.Bounds()
-		if err := e.upload(p.man.Value().Host, raster); err != nil {
+		if err := e.upload(p.Base().Host(), raster); err != nil {
 			e.failed = true
 			slog.Error("CSS effect upload failed", "error", err)
 			return
@@ -86,7 +85,7 @@ func (p *Panel) queueBorderImage(man *Manager) {
 			return
 		}
 		e.bounds = raster.Bounds()
-		if err = e.upload(p.man.Value().Host, raster); err != nil {
+		if err = e.upload(p.Base().Host(), raster); err != nil {
 			e.failed = true
 			slog.Error("CSS border image upload failed", "error", err)
 			return
@@ -123,42 +122,6 @@ func (p *Panel) queuePaintEffect(man *Manager, e *paintEffect) {
 	model.Scale(matrix.NewVec3(float32(r.Dx()), float32(r.Dy()), 1))
 	model.Translate(matrix.NewVec3(wp.X()-size.X()/2+float32(r.Min.X+r.Max.X)/2, wp.Y()+size.Y()/2-float32(r.Min.Y+r.Max.Y)/2, wp.Z()))
 	p.Base().paintQuad(man, e.texture, model, matrix.ColorWhite())
-}
-func (u *UI) ancestorPaintClip() matrix.Vec4 {
-	clip := matrix.Vec4{-matrix.FloatMax, -matrix.FloatMax, matrix.FloatMax, matrix.FloatMax}
-	for parent := u.entity.Parent; parent != nil; parent = parent.Parent {
-		if p := FirstPanelOnEntity(parent); p != nil {
-			clipX, clipY := p.clipsPaintAxes()
-			if !clipX && !clipY {
-				continue
-			}
-			model := p.Base().paintBoxModel()
-			// Oblique intervals are evaluated in the owner's local axes by the
-			// fragment shader. Two clipped axes also admit a world AABB.
-			if model[0] == 0 && model[5] == 0 {
-				clipX, clipY = clipY, clipX
-				model[0], model[5] = model[4], model[1]
-			} else if model[1] != 0 || model[4] != 0 {
-				if clipX && clipY {
-					x := (matrix.Abs(model[0]) + matrix.Abs(model[4])) / 2
-					y := (matrix.Abs(model[1]) + matrix.Abs(model[5])) / 2
-					clip[0], clip[1], clip[2], clip[3] = max(clip[0], model[12]-x), max(clip[1], model[13]-y), min(clip[2], model[12]+x), min(clip[3], model[13]+y)
-				}
-				continue
-			}
-			halfX := float32(math.Abs(float64(model[0]))) / 2
-			halfY := float32(math.Abs(float64(model[5]))) / 2
-			if clipX {
-				clip[0] = max(clip[0], model[12]-halfX)
-				clip[2] = min(clip[2], model[12]+halfX)
-			}
-			if clipY {
-				clip[1] = max(clip[1], model[13]-halfY)
-				clip[3] = min(clip[3], model[13]+halfY)
-			}
-		}
-	}
-	return clip
 }
 
 func InlineSVGTexture(host *engine.Host, source string) (*rendering.Texture, error) {

@@ -169,7 +169,7 @@ func (input *Input) Init(placeholderText string) {
 	base.AddEvent(EventTypeDown, input.onDown)
 	base.AddEvent(EventTypeClick, input.onClick)
 	base.AddEvent(EventTypeDoubleClick, input.onDoubleClick)
-	base.AddEvent(EventTypeMiss, input.onMiss)
+	base.AddStateMissEvent(input.onMiss)
 	base.AddEvent(EventTypeRebuild, input.onRebuild)
 	input.SetFGColor(matrix.ColorBlack())
 	input.SetBGColor(matrix.ColorWhite())
@@ -180,6 +180,7 @@ func (input *Input) Init(placeholderText string) {
 	input.entity.OnDeactivate.Add(input.deactivated)
 	input.entity.OnActivate.Add(input.activated)
 	input.hideCursor()
+	base.syncCursorReset()
 }
 
 func (input *Input) SetFontFace(face rendering.FontFace) {
@@ -307,7 +308,7 @@ func (input *Input) charX(index int) float32 {
 	if len(tmp) == 0 {
 		strWidth = 0
 	} else {
-		host := input.man.Value().Host
+		host := input.Base().Host()
 		strWidth = host.FontCache().MeasureString(data.label.LabelData().fontFace, tmp, data.label.LabelData().fontSize)
 	}
 	return left + strWidth
@@ -479,11 +480,11 @@ func (input *Input) pointerPosWithin() int {
 	if len(data.text) == 0 {
 		return 0
 	} else {
-		host := input.man.Value().Host
+		host := input.Base().Host()
 		pos := (*UI)(input).cursorPos(&host.Window.Cursor)
 		pos[matrix.Vx] -= data.labelShift
 		wp := input.entity.Transform.WorldPosition()
-		ws := input.entity.Transform.WorldScale()
+		ws := input.layout.PixelSize()
 		pos.SetX(pos.X() - (wp.X() - ws.X()*0.5) - input.layout.Border().Left() - input.layout.Padding().Left())
 		pos.SetY(pos.Y() - (wp.Y() - ws.Y()*0.5))
 		return host.FontCache().PointOffsetWithin(
@@ -504,7 +505,7 @@ func (input *Input) pointerPosWithin() int {
 //#endif
 
 func (input *Input) update(deltaTime float64) {
-	defer tracing.NewRegion("Input.update").End()
+	defer tracing.NewFineRegion("Input.update").End()
 	input.Base().ToPanel().update(deltaTime)
 	data := input.InputData()
 	if data.isActive {
@@ -564,11 +565,11 @@ func (input *Input) onEnter() {
 	if input.IsDisabled() {
 		return
 	}
-	input.man.Value().Host.Window.CursorIbeam()
+	input.Base().Host().Window.CursorIbeam()
 }
 
 func (input *Input) onExit() {
-	input.man.Value().Host.Window.CursorStandard()
+	input.Base().Host().Window.CursorStandard()
 }
 
 func (input *Input) onDown() {
@@ -622,9 +623,14 @@ func (input *Input) detectDoubleClick() bool {
 	return false
 }
 
+// onMiss blurs a focused input and resets the window's cursor. A press
+// updates an input it is not on only while the input has the focus, which is
+// when the blur acts (see AddStateMissEvent); the manager makes the cursor
+// resets of the other inputs a press is a miss to (see
+// Manager.cursorResetters).
 func (input *Input) onMiss() {
 	input.RemoveFocus()
-	input.man.Value().Host.Window.CursorStandard()
+	input.Base().Host().Window.CursorStandard()
 }
 
 func (input *Input) deactivated() {
@@ -1021,7 +1027,7 @@ func (input *Input) keyPressed(keyId int, keyState hid.KeyState) {
 				// event request start state, however, if that's not bound, it
 				// wont and will cause type-through (hotkey triggers) in other
 				// parts of the code that rely on Group.HasRequests
-				if input.events[EventTypeKeyDown].IsEmpty() {
+				if !input.Base().hasEvent(EventTypeKeyDown) {
 					input.man.Value().Group.triggerRequestStartState()
 				}
 			} else {
@@ -1145,6 +1151,6 @@ func (input *Input) internalCutToClipboard() {
 }
 
 func (input *Input) internalPasteFromClipboard() {
-	text := input.man.Value().Host.Window.ClipboardContents()
+	text := input.Base().Host().Window.ClipboardContents()
 	input.InsertText(text)
 }

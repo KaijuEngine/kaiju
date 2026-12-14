@@ -92,11 +92,24 @@ func (view RenderViewFrame) shadowCascadeCount() int {
 type Drawings struct {
 	renderPassGroups []RenderPassGroup
 	plan             []passStep
-	captureViews     []RenderViewFrame
-	backDraws        []Drawing
-	retiredShadows   []*DrawInstanceViewState
-	mutex            sync.RWMutex
+	// captureViews is reused by every capture so it does not allocate. The
+	// render thread keeps its own list (passScratch.views).
+	captureViews []RenderViewFrame
+	// backDraws holds the drawings added since the last PreparePending,
+	// guarded by pendingMu alone, so adding a drawing never waits for a
+	// render, which holds mutex throughout. spareDraws is the list
+	// PreparePending last took, kept for reuse.
+	backDraws      []Drawing
+	spareDraws     []Drawing
+	pendingMu      sync.Mutex
+	retiredShadows []*DrawInstanceViewState
+	mutex          sync.RWMutex
+	uiNodes        UINodeTable
 }
+
+// UINodes returns the scroll nodes that ordered UI instances are placed by
+// (see ui_nodes.go).
+func (d *Drawings) UINodes() *UINodeTable { return &d.uiNodes }
 
 // Compile the stable part of the schedule on topology changes. One group
 // per pass is guaranteed by PreparePending. Keep indices instead of pointers
@@ -241,9 +254,13 @@ func (d *Drawings) PreparePending(shadowCascades uint8) {
 	defer tracing.NewRegion("Drawings.PreparePending").End()
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
+	d.pendingMu.Lock()
+	pending := d.backDraws
+	d.backDraws = d.spareDraws
+	d.pendingMu.Unlock()
 	recompile := false
-	for i := 0; i < len(d.backDraws); i++ {
-		drawing := &d.backDraws[i]
+	for i := 0; i < len(pending); i++ {
+		drawing := &pending[i]
 		rpGroup, ok := d.findRenderPassGroup(drawing.Material.renderPass)
 		if !ok {
 			d.renderPassGroups = append(d.renderPassGroups, RenderPassGroup{
@@ -261,16 +278,19 @@ func (d *Drawings) PreparePending(shadowCascades uint8) {
 			var depth Drawing
 			for i := range uint8(MaxCascades) {
 				depth = lightTransformDrawingToDepth(drawing, i, depth.ShaderData)
-				d.backDraws = append(d.backDraws, depth)
+				pending = append(pending, depth)
 			}
 		}
 	}
-	d.backDraws = klib.WipeSlice(d.backDraws)
+	d.spareDraws = klib.WipeSlice(pending)
 	if recompile || len(d.plan) != len(d.renderPassGroups) {
 		d.compilePasses()
 	}
 }
 
+// CaptureFrameData copies what every view will draw, for the render thread.
+// It runs once per frame, as one capture round for every group (see
+// draw_instance_retained.go).
 func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFrame) {
 	defer tracing.NewRegion("Drawings.CaptureFrameData").End()
 	d.mutex.Lock()
@@ -278,6 +298,9 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 	d.captureViews = appendDrawViews(d.captureViews[:0], views)
 	views = d.captureViews
 	defer clear(views)
+	d.setCaptureRounds(true)
+	defer d.setCaptureRounds(false)
+	d.uiNodes.capture()
 	shadowLightIndex := lights.directionalShadowLightIndex()
 	retireShadows := false
 	for i := range views {
@@ -332,7 +355,13 @@ func (d *Drawings) retireShadowCasters() {
 					s.visible = s.visible[:0]
 				}
 				before := len(g.Instances)
-				g.Instances = slices.DeleteFunc(g.Instances, func(s DrawInstance) bool { return s.IsDestroyed() })
+				g.Instances = slices.DeleteFunc(g.Instances, func(s DrawInstance) bool {
+					if !s.IsDestroyed() {
+						return false
+					}
+					g.untrackInstance(s.Base())
+					return true
+				})
 				if len(g.Instances) != before {
 					g.rawData.length = g.TotalSize()
 					g.syncViewStateTemplates()
@@ -353,9 +382,25 @@ func (d *Drawings) releaseRetiredShadows(device *GPUDevice) {
 	d.retiredShadows = d.retiredShadows[:0]
 }
 
+// setCaptureRounds begins or ends a capture round in every group.
+func (d *Drawings) setCaptureRounds(begin bool) {
+	for i := range d.renderPassGroups {
+		for j := range d.renderPassGroups[i].draws {
+			groups := d.renderPassGroups[i].draws[j].instanceGroups
+			for k := range groups {
+				if begin {
+					groups[k].beginCaptureRound()
+				} else {
+					groups[k].endCaptureRound()
+				}
+			}
+		}
+	}
+}
+
 func (d *Drawings) AddDrawing(drawing Drawing) {
-	d.mutex.Lock()
-	defer d.mutex.Unlock()
+	d.pendingMu.Lock()
+	defer d.pendingMu.Unlock()
 	drawing.Layer = drawing.EffectiveLayer()
 	if p := drawing.Material.PrepassMaterial.Value(); p != nil {
 		cpy := drawing
@@ -369,8 +414,8 @@ func (d *Drawings) AddDrawing(drawing Drawing) {
 }
 
 func (d *Drawings) AddDrawings(drawings []Drawing) {
-	d.mutex.Lock()
-	defer d.mutex.Unlock()
+	d.pendingMu.Lock()
+	defer d.pendingMu.Unlock()
 	normalized := make([]Drawing, len(drawings))
 	for i := range drawings {
 		normalized[i] = drawings[i]
@@ -397,6 +442,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 	if len(d.renderPassGroups) == 0 {
 		return
 	}
+	device.uiNodes = d.uiNodes.captured
 	scratch := &device.passes
 	scratch.views = appendDrawViews(scratch.views[:0], views)
 	views = scratch.views
@@ -481,6 +527,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 			v.geometry.occlusion.add(&scratch.geometry.Static)
 			v.mutex.Unlock()
 		}
+		scratch.drawn = drawnPasses
 		if len(drawnPasses) == 0 {
 			continue
 		}
@@ -494,10 +541,14 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 	}
 }
 
+// renderViewsForDraw returns the enabled views that render to targets, then
+// the one view that renders to the swap chain.
 func renderViewsForDraw(views []RenderViewFrame) []RenderViewFrame {
 	return appendDrawViews(nil, views)
 }
 
+// appendDrawViews is renderViewsForDraw appending to targetViews, so callers
+// can reuse a list between frames.
 func appendDrawViews(targetViews, views []RenderViewFrame) []RenderViewFrame {
 	var defaultView RenderViewFrame
 	var firstSwapchainView RenderViewFrame
@@ -546,7 +597,9 @@ func (d *Drawings) Destroy(device *GPUDevice) {
 			d.renderPassGroups[i].draws[j].Destroy(device)
 		}
 	}
+	d.pendingMu.Lock()
 	d.backDraws = klib.WipeSlice(d.backDraws)
+	d.pendingMu.Unlock()
 	d.renderPassGroups = klib.WipeSlice(d.renderPassGroups)
 	d.plan = nil
 	d.captureViews = nil
@@ -570,6 +623,9 @@ func (d *Drawings) DestroyViewState(device *GPUDevice, view *RenderView) {
 			}
 		}
 	}
+	// Views are destroyed on the render thread, which owns the device's
+	// kept ordered UI passes.
+	device.forgetOrderedUI(view)
 }
 
 func (d *Drawings) Clear() {

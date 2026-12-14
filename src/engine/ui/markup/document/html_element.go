@@ -45,20 +45,37 @@ type Element struct {
 	progressParts         [2]*Element
 	Stylizer              ElementLayoutStylizer
 	UIEventIds            [ui.EventTypeEnd][]events.Id
+	// classes caches the class attribute split on spaces while classesParsed
+	// is set. Every change to the class attribute refreshes it, so selector
+	// matching never splits it.
+	classes       []string
+	classesParsed bool
+	// collapsed is collapsedFrom, the Data last formatted, with its
+	// whitespace collapsed (see collapsedData).
+	collapsed     string
+	collapsedFrom string
 }
 
+// ClassList returns a copy of the element's class list (see Classes).
 func (e *Element) ClassList() []string {
+	return slices.Clone(e.Classes())
+}
+
+// Classes returns the class attribute split on spaces. The slice is shared
+// with the element, so don't modify it; ClassList returns a copy.
+func (e *Element) Classes() []string {
+	if e.classesParsed {
+		return e.classes
+	}
 	return strings.Split(e.Attribute("class"), " ")
 }
 
 func (e *Element) HasClass(class string) bool {
-	all := e.ClassList()
-	for i := range all {
-		if all[i] == class {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(e.Classes(), class)
+}
+
+func (e *Element) parseClasses() {
+	e.classes, e.classesParsed = strings.Split(e.Attribute("class"), " "), true
 }
 
 // SetAttribute sets an attribute on the HTML element. If the attribute key is
@@ -68,28 +85,42 @@ func (e *Element) HasClass(class string) bool {
 func (e *Element) SetAttribute(key, value string) {
 	if key == "class" {
 		e.SetClasses(strings.Split(value, " ")...)
-	} else {
-		found := false
-		for i := 0; i < len(e.attr) && !found; i++ {
-			if e.attr[i].Key == key {
-				found = true
-				e.attr[i].Val = value
-			}
-		}
-		if !found {
-			e.attr = append(e.attr, html.Attribute{
-				Key: key,
-				Val: value,
-			})
-			e.detailsAttributeChanged(key)
+		return
+	}
+	e.markStylesStale(key)
+	e.setAttribute(key, value)
+}
+
+// setAttribute sets an attribute other than class, leaving the document's
+// styles to the caller.
+func (e *Element) setAttribute(key, value string) {
+	for i := range e.attr {
+		if e.attr[i].Key == key {
+			e.attr[i].Val = value
+			return
 		}
 	}
+	e.attr = append(e.attr, html.Attribute{
+		Key: key,
+		Val: value,
+	})
+	e.detailsAttributeChanged(key)
 }
 
 func (e *Element) RemoveAttribute(key string) {
+	if e.HasAttribute(key) {
+		e.markStylesStale(key)
+		e.removeAttribute(key)
+	}
+}
+
+func (e *Element) removeAttribute(key string) {
 	for i := range e.attr {
 		if e.attr[i].Key == key {
 			e.attr = slices.Delete(e.attr, i, i+1)
+			if key == "class" {
+				e.parseClasses()
+			}
 			e.detailsAttributeChanged(key)
 			return
 		}
@@ -97,6 +128,11 @@ func (e *Element) RemoveAttribute(key string) {
 }
 
 func (e *Element) SetClasses(classes ...string) {
+	e.markStylesStale("class")
+	e.setClasses(classes)
+}
+
+func (e *Element) setClasses(classes []string) {
 	const classKey = "class"
 	for i := range e.attr {
 		if e.attr[i].Key == classKey {
@@ -108,6 +144,22 @@ func (e *Element) SetClasses(classes ...string) {
 		Key: classKey,
 		Val: strings.Join(classes, " "),
 	})
+	e.parseClasses()
+}
+
+// markStylesStale tells the element's document that its attribute key is
+// changing without styles being applied, if the change can affect styles, so
+// the document's next restyle covers every element (see Document.restyle).
+func (e *Element) markStylesStale(key string) {
+	// Elements duplicated into a document can lack their own document link.
+	for p := e; p != nil; p = p.Parent.Value() {
+		if d := p.doc.Value(); d != nil {
+			if key == "style" || d.style.AttributeChangeScope(key) != style.ScopeNone {
+				d.stylesStale = true
+			}
+			return
+		}
+	}
 }
 
 func (d *Element) IndexOfChild(child *Element) int {
@@ -232,6 +284,7 @@ func toElementWithWhitespace(node *html.Node, trimIndent bool) *Element {
 		attr:      node.Attr,
 		Children:  make([]*Element, 0),
 	}
+	elm.parseClasses()
 	elm.Stylizer = ElementLayoutStylizer{element: weak.Make(elm)}
 	if node.Namespace == "svg" && node.Data == "svg" {
 		// CSS and accessibility attributes belong to the authored root. The
@@ -364,6 +417,8 @@ func (e *Element) Clone(parent *Element) *Element {
 		// so the first restyle doesn't replace bound text with template data.
 		formattedText:    e.formattedText,
 		hasFormattedText: e.hasFormattedText,
+		classes:          e.classes,
+		classesParsed:    e.classesParsed,
 	}
 	elm.attr = append(elm.attr, e.attr...)
 	for i := range e.UIEventIds {

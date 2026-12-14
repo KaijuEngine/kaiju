@@ -53,6 +53,48 @@ func testLayoutUI(width, height float32) *UI {
 	return target
 }
 
+// TestPixelSizeTracksWorldScale guards that each element's cached pixel size
+// stays equal to its transform's world scale on every path that resizes it or
+// an ancestor, including a UI tree attached to a non-UI entity.
+func TestPixelSizeTracksWorldScale(t *testing.T) {
+	parent := testLayoutUI(400, 300)
+	child := testLayoutUI(120, 40)
+	grandchild := testLayoutUI(30, 10)
+	parent.ToPanel().AddChild(child)
+	child.ToPanel().AddChild(grandchild)
+	check := func(step string) {
+		t.Helper()
+		for i, u := range []*UI{parent, child, grandchild} {
+			want := u.entity.Transform.WorldScale().AsVec2()
+			if got := u.layout.PixelSize(); !matrix.Vec2ApproxTo(got, want, 0.001) {
+				t.Errorf("%s: element %d pixel size = %v, world scale %v", step, i, got, want)
+			}
+		}
+	}
+	check("parented")
+	parent.layout.Scale(800, 200)
+	check("parent resized")
+	child.layout.ScaleWidth(250)
+	child.layout.SetPadding(4, 4, 4, 4)
+	check("child resized")
+	grandchild.entity.SetParent(&parent.entity)
+	check("grandchild reparented")
+	grandchild.entity.SetParent(&child.entity)
+	parent.entity.Transform.SetScale(matrix.NewVec3(1600, 400, 1)) // zoom 2x
+	parent.SyncPixelSizes()
+	check("transform zoomed directly and synced")
+	holder := engine.NewEntity(nil)
+	holder.Transform.SetScale(matrix.NewVec3(2, 4, 1))
+	parent.entity.SetParent(holder)
+	check("attached to a scaled non-UI entity")
+	parent.layout.Scale(300, 100)
+	grandchild.layout.Scale(50, 20)
+	check("resized under a non-UI entity")
+	if got := child.layout.bounds(); !matrix.Vec2ApproxTo(got, matrix.Vec2{300, 100}, 0.001) {
+		t.Errorf("child bounds = %v, want the parent's pixel size [300 100]", got)
+	}
+}
+
 func TestLayoutIgnoresIneffectiveLocalScale(t *testing.T) {
 	parent := testLayoutUI(4000, 4000)
 	child := testLayoutUI(100, 100)
@@ -205,5 +247,32 @@ func TestCSSFacingPanelSettersOnlyDirtyOnChange(t *testing.T) {
 				t.Fatalf("unchanged value dirtied UI with type %d", got)
 			}
 		})
+	}
+}
+
+// TestGenerateScissorUnderNonUIEntity guards that a UI tree attached to a
+// non-UI entity clips to its own bounds instead of looking for a clipping UI
+// above it.
+func TestGenerateScissorUnderNonUIEntity(t *testing.T) {
+	s := newUIPerfScene(t, 0, false)
+	newPanel := func(w, h float32) *Panel {
+		p := s.man.Add().ToPanel()
+		p.Init(nil, ElementTypePanel)
+		p.DontFitContent()
+		p.layout.Scale(w, h)
+		return p
+	}
+	parent, child := newPanel(100, 50), newPanel(20, 10)
+	parent.AddChild(child.Base())
+	parent.entity.SetParent(engine.NewEntity(nil))
+	parent.Base().GenerateScissor()
+	child.Base().GenerateScissor()
+	pos := parent.entity.Transform.WorldPosition()
+	want := matrix.Vec4{pos.X() - 50, pos.Y() - 25, pos.X() + 50, pos.Y() + 25}
+	if got := parent.Base().selfScissor(); !matrix.Vec4ApproxTo(got, want, 0.001) {
+		t.Errorf("parent scissor = %v, want %v", got, want)
+	}
+	if got := child.Base().selfScissor(); got.X() < want.X() || got.Y() < want.Y() || got.Z() > want.Z() || got.W() > want.W() {
+		t.Errorf("child scissor %v extends past its parent's %v", got, want)
 	}
 }

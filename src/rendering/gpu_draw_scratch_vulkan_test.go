@@ -47,7 +47,7 @@ func TestDrawScratchCombinedTargetReuse(t *testing.T) {
 	meshCache := NewMeshCache(nil, nil)
 	d := &GPUDevice{}
 	d.Painter.caches = combinedTargetTestCaches{meshCache: &meshCache}
-	mat := &Material{Id: "combine", Instances: make(map[string]*Material), renderPass: &RenderPass{}}
+	mat := &Material{Id: "combine", Instances: make(map[MaterialInstanceKey]*Material), renderPass: &RenderPass{}}
 	specs := []combinedTargetSpec{{color: &Texture{Key: "color"}, position: &Texture{Key: "position"}, normal: &Texture{Key: "normal"}}}
 	cache := &d.Painter.combinedTargets
 	var key []byte

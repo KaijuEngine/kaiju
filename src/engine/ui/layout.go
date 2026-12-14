@@ -7,6 +7,7 @@
 package ui
 
 import (
+	"kaijuengine.com/engine"
 	"kaijuengine.com/matrix"
 )
 
@@ -39,6 +40,10 @@ type Layout struct {
 	innerOffset      matrix.Vec4
 	localInnerOffset matrix.Vec4
 	z                float32
+	// pixelSize is the element's size in pixels, which layout also writes to
+	// its transform as the world scale. Reading it here keeps layout, scissor
+	// and hit tests from decomposing world matrices (see SyncPixelSizes).
+	pixelSize        matrix.Vec2
 	ui               *UI
 	border           matrix.Vec4
 	padding          matrix.Vec4
@@ -92,9 +97,9 @@ func (l *Layout) ClearStyles() {
 	l.positioning = PositioningStatic
 }
 
-func (l *Layout) PixelSize() matrix.Vec2 {
-	return l.ui.Entity().Transform.WorldScale().AsVec2()
-}
+// PixelSize returns the element's size in pixels: the X and Y of its world
+// scale, as last set by layout.
+func (l *Layout) PixelSize() matrix.Vec2 { return l.pixelSize }
 
 func (l *Layout) Ui() *UI { return l.ui }
 
@@ -102,13 +107,16 @@ func (l *Layout) CalcOffset() matrix.Vec2 {
 	return l.rowLayoutOffset.Add(l.offset)
 }
 
+// SetOffset moves the element by (x, y) pixels from where layout places it.
+// Its descendants move with it, and nothing else is laid out again (see
+// UI.offsetChanged).
 func (l *Layout) SetOffset(x, y float32) {
 	if matrix.Vec2ApproxTo(l.offset, matrix.Vec2{x, y}, fractionOfPixel) {
 		return
 	}
 	l.offset.SetX(x)
 	l.offset.SetY(y)
-	l.ui.layoutChanged(DirtyTypeLayout)
+	l.ui.offsetChanged()
 }
 
 func (l *Layout) SetOffsetX(x float32) {
@@ -116,7 +124,7 @@ func (l *Layout) SetOffsetX(x float32) {
 		return
 	}
 	l.offset.SetX(x)
-	l.ui.layoutChanged(DirtyTypeLayout)
+	l.ui.offsetChanged()
 }
 
 func (l *Layout) SetOffsetY(y float32) {
@@ -124,7 +132,7 @@ func (l *Layout) SetOffsetY(y float32) {
 		return
 	}
 	l.offset.SetY(y)
-	l.ui.layoutChanged(DirtyTypeLayout)
+	l.ui.offsetChanged()
 }
 
 func (l *Layout) SetInnerOffset(left, top, right, bottom float32) {
@@ -240,7 +248,7 @@ func (l *Layout) setPixelSize(width, height float32) bool {
 	entity := l.ui.Entity()
 	size := matrix.NewVec3(width, height, 1)
 	if entity.Parent != nil {
-		parentScale := entity.Parent.Transform.WorldScale()
+		parentScale := parentWorldScale(entity.Parent)
 		if matrix.Approx(parentScale.X(), 0) || matrix.Approx(parentScale.Y(), 0) {
 			return false
 		}
@@ -251,8 +259,36 @@ func (l *Layout) setPixelSize(width, height float32) bool {
 	if entity.Transform.Scale().Equals(size) {
 		return false
 	}
+	// Children keep their world scale, so their pixel sizes stay valid.
 	entity.Transform.ScaleWithoutChildren(size)
+	l.pixelSize = matrix.Vec2{width, height}
 	return true
+}
+
+// parentWorldScale returns the world scale of an element's parent entity. A
+// UI parent's world scale is its pixel size (layout keeps the Z scale of UI at
+// 1). A UI tree can also hang off a non-UI entity, which is read from its
+// transform.
+func parentWorldScale(parent *engine.Entity) matrix.Vec3 {
+	if pui := FirstOnEntity(parent); pui != nil {
+		return matrix.Vec3{pui.layout.pixelSize.X(), pui.layout.pixelSize.Y(), 1}
+	}
+	return parent.Transform.WorldScale()
+}
+
+// SyncPixelSizes re-reads the pixel size of ui and of every element below it
+// from their transforms. Layout keeps pixel sizes current on its own; this is
+// only needed after code outside layout changes world scales, by scaling a UI
+// entity's transform directly or by rescaling a non-UI entity that a UI tree
+// is attached to. Either rescales everything below, so call it on the topmost
+// element affected, then dirty it so layout runs with the new sizes.
+func (ui *UI) SyncPixelSizes() {
+	ui.layout.pixelSize = ui.entity.Transform.WorldScale().AsVec2()
+	for _, child := range ui.entity.Children {
+		if cui := FirstOnEntity(child); cui != nil {
+			cui.SyncPixelSizes()
+		}
+	}
 }
 
 func (l *Layout) Positioning() Positioning { return l.positioning }
@@ -333,13 +369,14 @@ func (l *Layout) SetAlignSelf(align FlexAlign) {
 	l.ui.layoutChanged(DirtyTypeLayout)
 }
 
+// maxGridLine is the largest grid line an item can name. Grid placement keeps
+// a dense occupancy map of rows times columns, so an unbounded line number
+// (grid-row: 100000) would reserve memory for every cell before it. Browsers
+// clamp lines the same way; the CSS Grid spec leaves the limit to the agent.
+const maxGridLine = 1000
+
 func (l *Layout) SetGridRow(start, end int) {
-	if start < 0 {
-		start = 0
-	}
-	if end < 0 {
-		end = 0
-	}
+	start, end = clampGridLines(start, end)
 	if l.gridRowStart == start && l.gridRowEnd == end {
 		return
 	}
@@ -349,18 +386,19 @@ func (l *Layout) SetGridRow(start, end int) {
 }
 
 func (l *Layout) SetGridColumn(start, end int) {
-	if start < 0 {
-		start = 0
-	}
-	if end < 0 {
-		end = 0
-	}
+	start, end = clampGridLines(start, end)
 	if l.gridColumnStart == start && l.gridColumnEnd == end {
 		return
 	}
 	l.gridColumnStart = start
 	l.gridColumnEnd = end
 	l.ui.layoutChanged(DirtyTypeLayout)
+}
+
+// clampGridLines keeps a grid placement's start and end lines within
+// [0, maxGridLine], where 0 means the side is auto.
+func clampGridLines(start, end int) (int, int) {
+	return min(max(start, 0), maxGridLine), min(max(end, 0), maxGridLine)
 }
 
 func (l *Layout) SetBorder(left, top, right, bottom float32) {
@@ -436,16 +474,12 @@ func (l *Layout) SetRowLayoutOffset(offset matrix.Vec2) {
 		return
 	}
 	l.rowLayoutOffset = offset
-	// Generated, not Layout: text glyphs are baked in WORLD space
-	// (Label.renderText translates them by the entity's world position), so
-	// a child that moves to a new row offset must re-bake them or they lag
-	// at the old position while the scissor follows the new one — the
-	// caption vanishes entirely. Layout-dirty alone never sets a label's
-	// renderRequired (labelDirtyRequiresRender), which left flow-placed
-	// captions invisible after any re-place (tab switch, later row-height
-	// change, scroll). Generated still requires layout (dirtyRequiresLayout),
-	// and the epsilon above keeps sub-pixel drift from re-dirtying.
-	l.ui.SetDirty(DirtyTypeGenerated)
+	// Layout, not Generated: a move must not rebuild text. Glyph drawings
+	// follow the label's transform (their models are relative to it), and
+	// Clean runs every element's render after layout, which refreshes the
+	// glyph scissors. Text snapped to the pixel grid rebuilds itself when a
+	// move changes its sub-pixel phase (Label.pixelGridChanged).
+	l.ui.layoutChanged(DirtyTypeLayout)
 }
 
 func (l *Layout) update() {
@@ -560,14 +594,13 @@ func (l *Layout) bounds() matrix.Vec2 {
 			matrix.Float(w.Height()),
 		}
 	} else {
-		parent := l.ui.Entity().Parent
-		s := parent.Transform.WorldScale()
-		return matrix.Vec2{s.X(), s.Y()}
+		return parentWorldScale(l.ui.Entity().Parent).AsVec2()
 	}
 }
 
 func (l *Layout) initialize(ui *UI) {
 	l.ui = ui
+	l.pixelSize = ui.entity.Transform.WorldScale().AsVec2()
 	l.flexShrink = 1
 	l.flexBasisAuto = true
 	l.alignSelf = FlexAlignAuto

@@ -35,7 +35,10 @@ func (p MinWidth) Process(panel *ui.Panel, elm *document.Element, values style.V
 	}
 	enableMinWidth(panel, minW)
 
-	layout := panel.Base().Layout()
-	layout.ScaleWidth(applyWidthConstraints(panel, layout.PixelSize().Width()))
+	// A definite width declaration clamps itself later in this pass.
+	if !elm.Stylizer.AppliesDefiniteSize("width") {
+		layout := panel.Base().Layout()
+		layout.ScaleWidth(applyWidthConstraints(panel, layout.PixelSize().Width()))
+	}
 	return nil
 }

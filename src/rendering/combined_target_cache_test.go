@@ -32,7 +32,7 @@ func TestCombinedTargetDrawCacheKeepsAlternatingSignatures(t *testing.T) {
 	device.Painter.caches = combinedTargetTestCaches{meshCache: &meshCache}
 	combineMat := &Material{
 		Id:         "combine",
-		Instances:  make(map[string]*Material),
+		Instances:  make(map[MaterialInstanceKey]*Material),
 		renderPass: &RenderPass{},
 	}
 	basePosition := &Texture{Key: "position"}
@@ -133,7 +133,7 @@ func TestCombinedTargetDrawsIgnoreRenderViewCameraCulling(t *testing.T) {
 	device.Painter.caches = combinedTargetTestCaches{meshCache: &meshCache}
 	combineMat := &Material{
 		Id:         "combine",
-		Instances:  make(map[string]*Material),
+		Instances:  make(map[MaterialInstanceKey]*Material),
 		renderPass: &RenderPass{},
 	}
 	specs := []combinedTargetSpec{{

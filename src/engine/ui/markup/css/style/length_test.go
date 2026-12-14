@@ -39,3 +39,27 @@ func TestLengthContextAndArithmetic(t *testing.T) {
 		t.Fatalf("new context = %v, %v", n, err)
 	}
 }
+
+func TestIsAbsoluteLength(t *testing.T) {
+	a := LengthContext{PixelScale: 2, FontSize: 20, RootFontSize: 16, ParentFontSize: 24, PercentBasis: 200, ViewportWidth: 1000, ViewportHeight: 500}
+	b := LengthContext{PixelScale: 2, FontSize: 10, RootFontSize: 12, ParentFontSize: 14, PercentBasis: 50, ViewportWidth: 300, ViewportHeight: 900, XHeight: 3, ZeroAdvance: 4}
+	for _, source := range []string{"0", "12px", "-3px", "1in", "2.54cm", "25.4mm", "101.6Q", "72pt", "6pc"} {
+		v := ParseValues(source)[0]
+		if !v.IsAbsoluteLength() {
+			t.Errorf("%s is not an absolute length", source)
+			continue
+		}
+		// Absolute lengths resolve alike whatever the font, viewport and
+		// percentage bases.
+		x, errX := v.ResolveLength(a)
+		y, errY := v.ResolveLength(b)
+		if errX != nil || errY != nil || x != y {
+			t.Errorf("%s resolved to %g (%v) and %g (%v)", source, x, errX, y, errY)
+		}
+	}
+	for _, source := range []string{"12", "50%", "1em", "1rem", "1ex", "1ch", "1vw", "1vh", "1vmin", "1vmax", "calc(1px)", "auto", "12abc"} {
+		if ParseValues(source)[0].IsAbsoluteLength() {
+			t.Errorf("%s is an absolute length", source)
+		}
+	}
+}

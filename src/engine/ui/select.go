@@ -220,7 +220,7 @@ func (s *Select) Init(text string, options []SelectOption) {
 		lp.layout.SetZ(selectPopupZ)
 		listPanel.layout.SetPositioning(PositioningAbsolute)
 		data.list = lp
-		listPanel.AddEvent(EventTypeMiss, s.onMiss)
+		listPanel.AddStateMissEvent(s.onMiss)
 
 		// Only the rows scroll. The frame keeps its border and insets even
 		// when a partially visible option passes the edge of the viewport.
@@ -478,6 +478,8 @@ func (s *Select) onUp() {
 	s.SelectData().label.SetBGColor(panel.Color())
 }
 
+// onMiss closes the open list when a press lands off it. The list watches
+// the misses of presses while it is open (see expand).
 func (s *Select) onMiss() {
 	if s.IsDisabled() {
 		return
@@ -508,7 +510,9 @@ func (s *Select) expand() {
 	}
 	data.list.Base().Show()
 	data.chevron.entity.Transform.SetRotation(matrix.NewVec3(0, 0, 180))
+	data.chevron.paintChanged()
 	data.isOpen = true
+	data.list.Base().setMissWatch(missWatchOpen, true)
 	s.refreshOptionVisuals()
 	layout := &data.list.layout
 	// World z stays in world space (expandedListWorldZ); the sort-key lift
@@ -617,14 +621,16 @@ func (s *Select) updateExpandedTransform() {
 func (s *Select) collapse() {
 	data := s.SelectData()
 	data.isOpen = false
+	data.list.Base().setMissWatch(missWatchOpen, false)
 	s.refreshOptionVisuals()
 	s.setListSortKeys(false)
 	data.list.Base().Hide()
 	data.chevron.entity.Transform.SetRotation(matrix.Vec3Zero())
+	data.chevron.paintChanged()
 }
 
 func (s *Select) update(deltaTime float64) {
-	defer tracing.NewRegion("Select.update").End()
+	defer tracing.NewFineRegion("Select.update").End()
 	s.Base().ToPanel().update(deltaTime)
 	data := s.SelectData()
 	data.label.SetBGColor(s.Base().ToPanel().Color())

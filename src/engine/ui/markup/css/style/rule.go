@@ -71,6 +71,31 @@ func CloneRules(in []Rule) []Rule {
 	return out
 }
 
+// Identical reports whether r and o are equal in every field, values
+// included (see Values.Identical). Whatever is computed from a rule is the
+// same for an identical rule, so it can be shared.
+func (r *Rule) Identical(o *Rule) bool {
+	return r.Origin == o.Origin && r.Inline == o.Inline && r.Specificity == o.Specificity &&
+		r.SourceOrder == o.SourceOrder && r.SourceAsset == o.SourceAsset && r.Declaration == o.Declaration &&
+		r.Span == o.Span && r.Variable == o.Variable && r.Invalid == o.Invalid && r.RawValue == o.RawValue &&
+		r.Important == o.Important && r.Property == o.Property && r.Invocation == o.Invocation &&
+		r.Sort == o.Sort && r.SelfDestruct == o.SelfDestruct && r.Values.Identical(o.Values)
+}
+
+// RulesIdentical reports whether a and b hold identical rules in the same
+// order.
+func RulesIdentical(a, b []Rule) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !a[i].Identical(&b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
 func (r Rule) ValueList() []string {
 	groups := r.Values.Groups()
 	out := make([]string, len(groups))

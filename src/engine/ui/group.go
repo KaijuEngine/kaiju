@@ -15,6 +15,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/platform/windowing"
 )
 
 type requestState = int
@@ -43,6 +44,15 @@ type Group struct {
 	// touched inside lateUpdate, which never runs re-entrantly for one
 	// group (re-entrant requests are deferred while isProcessing).
 	requestScratch [EventTypeEnd][]groupRequest
+	// hoveredScratch holds the hovered elements lateUpdate sorts to find the
+	// topmost one, reused between runs like requestScratch.
+	hoveredScratch []*UI
+	// cursorResets is how many times lateUpdate resets cursorWindow's cursor
+	// along with the miss events: once for each input or selectable label
+	// that a press was a miss to without updating it, whose miss handler
+	// would have reset it (see Manager.queueCursorResets).
+	cursorResets int
+	cursorWindow *windowing.Window
 }
 
 func (group *Group) HasRequests() bool {
@@ -68,7 +78,7 @@ func (group *Group) requestEvent(ui *UI, eType EventType) {
 			group.triggerRequestStartState()
 		}
 	}
-	if ui.events[eType].IsEmpty() {
+	if !ui.hasEvent(eType) {
 		return
 	}
 	if group.isProcessing {
@@ -86,6 +96,24 @@ func (group *Group) requestEvent(ui *UI, eType EventType) {
 		if group.isThreaded {
 			group.lock.Unlock()
 		}
+	}
+}
+
+// addCursorResets has the next lateUpdate reset window's cursor n more
+// times, with the miss events (see cursorResets).
+func (group *Group) addCursorResets(window *windowing.Window, n int) {
+	if n > 0 {
+		group.cursorResets += n
+		group.cursorWindow = window
+	}
+}
+
+// resetCursor makes the cursor resets added with addCursorResets, which
+// have the effect of as many Window.CursorStandard calls.
+func (group *Group) resetCursor() {
+	if group.cursorResets > 0 {
+		group.cursorWindow.CursorStandardN(group.cursorResets)
+		group.cursorResets = 0
 	}
 }
 
@@ -203,7 +231,8 @@ func (group *Group) lateUpdate() {
 			}
 			return 1
 		})
-		requestSets := group.requestScratch
+		// Work on the group's own scratch so the slices keep what they grew.
+		requestSets := &group.requestScratch
 		for i := range requestSets {
 			requestSets[i] = requestSets[i][:0]
 		}
@@ -213,7 +242,8 @@ func (group *Group) lateUpdate() {
 		}
 		var top *UI
 		{
-			hovered := group.requests[0].target.man.Value().Hovered()
+			hovered := group.requests[0].target.man.Value().appendHovered(group.hoveredScratch[:0])
+			group.hoveredScratch = hovered
 			slices.SortStableFunc(hovered, func(a, b *UI) int {
 				if sortElements(a, b) {
 					return -1
@@ -279,8 +309,18 @@ func (group *Group) lateUpdate() {
 					}
 				}
 			}
+			if i == EventTypeMiss {
+				// The misses of the elements the press did not update come
+				// after the ones it did. Like those, they only lower the
+				// window's cursor change count, and no miss handler of the
+				// engine raises it, so their place among the misses does
+				// not change the cursor.
+				group.resetCursor()
+			}
 		}
 	}
+	// Without requests, the loop above did not reach the misses.
+	group.resetCursor()
 	switch group.hadRequests {
 	case requestStateStarted:
 		group.hadRequests = requestStateProcessed

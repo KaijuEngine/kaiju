@@ -198,7 +198,8 @@ func (d *Document) bindControl(e *Element) {
 	if e.IsButton() || e.IsSelect() || e.UI.IsType(ui.ElementTypeCheckbox) || e.HasAttribute("tabindex") || d.StandardsMode && e.isHyperlink() {
 		e.UI.AddEvent(ui.EventTypeDown, func() { d.FocusElement(e) })
 		e.UI.AddEvent(ui.EventTypeClick, func() { d.FocusElement(e) })
-		e.UI.AddEvent(ui.EventTypeMiss, func() {
+		// Only acts on the focused element, which every press updates.
+		e.UI.AddStateMissEvent(func() {
 			if d.FocusedUI() == e.UI {
 				d.FocusElement(nil)
 			}

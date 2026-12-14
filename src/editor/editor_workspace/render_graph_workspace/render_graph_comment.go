@@ -145,7 +145,10 @@ func (c *renderGraphComment) applyViewOffset() {
 		}
 	}
 	if !c.root.Base().Entity().Transform.Scale().Equals(scale) {
+		// Zooming scales the comment's contents with it, which layout's
+		// Scale would not, so the pixel sizes below are re-read.
 		c.root.Base().Entity().Transform.SetScale(scale)
+		c.root.Base().SyncPixelSizes()
 		c.root.Base().SetDirty(ui.DirtyTypeResize)
 	}
 	c.root.Base().Layout().SetOffset(position.X(), position.Y())

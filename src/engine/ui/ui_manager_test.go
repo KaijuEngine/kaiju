@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"slices"
 	"testing"
 
 	"kaijuengine.com/engine"
@@ -28,40 +27,12 @@ func idlePanelManager(t testing.TB, count int) *Manager {
 	return man
 }
 
-func TestPanelManagerBatches(t *testing.T) {
-	// Shrink to an inline update, then grow back into cached jobs with
-	// different boundaries. Every root needs a clean and an input update.
-	man := idlePanelManager(t, 2*uiBatchSize+3)
-	panels := slices.Clone(man.itrRoots)
-	for _, count := range []int{2*uiBatchSize + 3, uiBatchSize, uiBatchSize + 1} {
-		for len(panels) > count {
-			man.Remove(panels[len(panels)-1])
-			panels = panels[:len(panels)-1]
-		}
-		for len(panels) < count {
-			p := man.Add().ToPanel()
-			p.Init(nil, ElementTypePanel)
-			p.Base().cleanDirty()
-			panels = append(panels, p.Base())
-		}
-		for _, e := range panels {
-			e.layout.Stylizer = &pendingStyleTestStylizer{pending: true}
-			e.flags.resetLastActive()
-		}
-		man.update(0)
-		if len(man.itrRoots) != count {
-			t.Fatalf("got %d roots, want %d", len(man.itrRoots), count)
-		}
-		for i, e := range man.itrRoots {
-			if e.layout.Stylizer.(*pendingStyleTestStylizer).pendingCalls != 1 || !e.flags.lastActive() {
-				t.Fatalf("root %d of %d did not complete both phases", i, count)
-			}
-		}
-	}
-}
+// idlePanelCount is enough panels that an update would spread them across
+// several workers if it visited them.
+const idlePanelCount = 64
 
 func TestIdlePanelsDoNotAllocate(t *testing.T) {
-	man := idlePanelManager(t, uiBatchSize)
+	man := idlePanelManager(t, idlePanelCount)
 	for _, panel := range man.itrRoots {
 		panel.layout.Stylizer = &pendingStyleTestStylizer{}
 	}

@@ -55,6 +55,8 @@ func (label *Label) SetSelectable(selectable bool) {
 		label.ClearSelection()
 		label.removeSelectionHooks()
 	}
+	label.syncSelectionWatch()
+	label.Base().syncCursorReset()
 }
 
 func (label *Label) IsSelectable() bool { return label.LabelData().selectable }
@@ -114,10 +116,19 @@ func (label *Label) setSelection(start, end int) {
 		return
 	}
 	ld.selStart, ld.selEnd = start, end
+	label.syncSelectionWatch()
 	label.applySelectionColors()
 	// Color-only dirty: re-upload the instance colors without a glyph
 	// rebuild (the same mechanism SetColor uses).
 	label.Base().SetDirty(DirtyTypeColorChange)
+}
+
+// syncSelectionWatch has a selectable label watch the misses of presses
+// while its selection is not the cleared one, 0 to 0, which is when its miss
+// handler changes it (see onSelectMiss).
+func (label *Label) syncSelectionWatch() {
+	ld := label.LabelData()
+	label.Base().setMissWatch(missWatchSelection, ld.selectable && (ld.selStart != 0 || ld.selEnd != 0))
 }
 
 // installSelectionHooks registers the pointer event handlers and the copy
@@ -133,7 +144,7 @@ func (label *Label) installSelectionHooks() {
 	ld.selEvtIds.enter = base.AddEvent(EventTypeEnter, label.onSelectEnter)
 	ld.selEvtIds.exit = base.AddEvent(EventTypeExit, label.onSelectExit)
 	ld.selEvtIds.down = base.AddEvent(EventTypeDown, label.onSelectDown)
-	ld.selEvtIds.miss = base.AddEvent(EventTypeMiss, label.onSelectMiss)
+	ld.selEvtIds.miss = base.AddStateMissEvent(label.onSelectMiss)
 	// An empty click handler consumes Click so a selectable label inside a
 	// button (or any interactive parent) does not activate it on release
 	// while the user is selecting text.
@@ -226,6 +237,10 @@ func (label *Label) onSelectDown() {
 	}
 }
 
+// onSelectMiss clears the selection and resets the window's cursor. A press
+// updates a label it is not on only while the label has a selection (see
+// syncSelectionWatch); the manager makes the cursor resets of the other
+// selectable labels a press is a miss to (see Manager.cursorResetters).
 func (label *Label) onSelectMiss() {
 	label.ClearSelection()
 	if man := label.man.Value(); man != nil {
@@ -323,9 +338,10 @@ func labelDragSelection(text string, anchorStart, anchorEnd, idx int) (int, int)
 // pointerIndexWithin maps the window cursor to a rune index in the label's
 // rendered text. It hit-tests the baked glyph instances, so it follows word
 // wrap, justify, baseline, letter spacing, and ellipsis exactly as rendered.
-// Note the instances bake the label's world transform at render time (see
-// renderText): a consumer that moves the label's parent must dirty the label
-// (DirtyTypeGenerated) or hit-testing uses the stale transform.
+// The instances are rebuilt from the label's world matrix each time it
+// paints (see paintTextEffects), so they follow moves of the label and of
+// its ancestors. A scroll that the renderer applies does not paint the
+// label again, so the cursor is moved back by the scroll since then.
 func (label *Label) pointerIndexWithin() int {
 	ld := label.LabelData()
 	if len(ld.runeInstances) == 0 {
@@ -336,6 +352,7 @@ func (label *Label) pointerIndexWithin() int {
 		return 0
 	}
 	pos := label.Base().cursorPos(&man.Host.Window.Cursor)
+	pos = pos.Add(ld.runeOffset).Subtract(label.Base().scrollContentOffset())
 	return labelSelectionIndex(label.selectionText(), ld.runeInstances, pos)
 }
 
@@ -541,6 +558,7 @@ func (l *Label) paintTextEffects(man *Manager) {
 		used++
 	}
 	d.runeInstances = d.runeInstances[:used]
+	d.runeOffset = man.native.space.offset
 	z := l.entity.Transform.WorldPosition().Z()
 	l.applySelectionColors()
 	for _, r := range d.highlightRects {

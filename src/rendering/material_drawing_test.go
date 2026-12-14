@@ -35,7 +35,7 @@ func TestMaterialSelectRoot(t *testing.T) {
 }
 
 func TestMaterialCreateInstance(t *testing.T) {
-	root := &Material{Id: "root", Instances: make(map[string]*Material)}
+	root := &Material{Id: "root", Instances: make(map[MaterialInstanceKey]*Material)}
 	textures := []*Texture{{Key: "a"}, {Key: "b"}}
 	inst := root.CreateInstance(textures)
 	if inst == root {
@@ -63,8 +63,8 @@ func TestMaterialCreateInstance(t *testing.T) {
 }
 
 func TestMaterialCreateInstanceWithPrepass(t *testing.T) {
-	prepass := &Material{Id: "prepass", Instances: make(map[string]*Material)}
-	root := &Material{Id: "root", Instances: make(map[string]*Material), PrepassMaterial: weak.Make(prepass)}
+	prepass := &Material{Id: "prepass", Instances: make(map[MaterialInstanceKey]*Material)}
+	root := &Material{Id: "root", Instances: make(map[MaterialInstanceKey]*Material), PrepassMaterial: weak.Make(prepass)}
 	tex := []*Texture{{Key: "a"}}
 	inst := root.CreateInstance(tex)
 	if inst.PrepassMaterial.Value() == nil {
@@ -160,7 +160,7 @@ func TestDrawingsAddDrawing(t *testing.T) {
 
 func TestDrawingsPreparePendingGroups(t *testing.T) {
 	rp := &RenderPass{}
-	mat := &Material{renderPass: rp, Instances: make(map[string]*Material), Textures: []*Texture{{Key: "t"}}}
+	mat := &Material{renderPass: rp, Instances: make(map[MaterialInstanceKey]*Material), Textures: []*Texture{{Key: "t"}}}
 	mesh := NewMesh("mesh", testVerts(), []uint32{0, 1})
 	drawings := NewDrawings()
 	drawings.AddDrawing(Drawing{Material: mat, Mesh: mesh, ShaderData: newTestDrawInstance(), Sort: 5})
@@ -207,7 +207,7 @@ func TestPassPlanStableOrderAndGrowth(t *testing.T) {
 
 func TestDrawingsClear(t *testing.T) {
 	rp := &RenderPass{}
-	mat := &Material{renderPass: rp, Instances: make(map[string]*Material)}
+	mat := &Material{renderPass: rp, Instances: make(map[MaterialInstanceKey]*Material)}
 	mesh := NewMesh("mesh", testVerts(), []uint32{0, 1})
 	inst := newTestDrawInstance()
 	drawings := NewDrawings()

@@ -7,15 +7,12 @@
 package rendering
 
 import (
-	"cmp"
 	"encoding/binary"
 	"log/slog"
-	"math"
 	"slices"
 	"unsafe"
 
 	"kaijuengine.com/engine/assets"
-	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/textures"
@@ -596,12 +593,7 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 			continue
 		}
 		scratch.bindVertex(cmd, uint32(state.instanceBuffer.bindingId), vk.Buffer(state.instanceBuffer.buffers[frame].Handle), 0)
-		for k := range state.boundBuffers {
-			b := &state.boundBuffers[k]
-			if b.size > 0 {
-				scratch.bindVertex(cmd, uint32(b.bindingId), vk.Buffer(b.buffers[frame].Handle), 0)
-			}
-		}
+		scratch.bindBoundBuffers(cmd, state, frame)
 		if count > 0 || (len(state.geometry.ranges) == 0 && len(state.geometry.indirect) == 0) {
 			meshId := group.Mesh.MeshId
 			if state.geometry.original != nil {
@@ -652,6 +644,15 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, pipeline gpu_types
 		if debug {
 			vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointGraphics, vk.Pipeline(pipeline.Handle))
 			writePushConstants(s, cmd, vk.PipelineLayout(layout.Handle), pushConstantData)
+		}
+	}
+}
+
+// bindBoundBuffers binds the view state's named instance buffers for frame.
+func (s *vulkanDrawScratch) bindBoundBuffers(cmd vk.CommandBuffer, state *DrawInstanceViewState, frame int) {
+	for k := range state.boundBuffers {
+		if b := &state.boundBuffers[k]; b.size > 0 {
+			s.bindVertex(cmd, uint32(b.bindingId), vk.Buffer(b.buffers[frame].Handle), 0)
 		}
 	}
 }
@@ -800,121 +801,6 @@ func (g *GPUDevice) cleanupCombined(cmd *CommandRecorder, entry *combinedTargetD
 				g.TransitionImageLayout(&mi.Textures[j].TextureId, gpu_types.ImageLayoutColorAttachmentOptimal,
 					gpu_types.ImageAspectColorBit, gpu_types.AccessColorAttachmentReadBit|gpu_types.AccessColorAttachmentWriteBit, cmd)
 			}
-		}
-	}
-}
-
-type uiDrawRange struct {
-	draw, group int
-	first       uint32
-	placement   UIPaintPlacement
-}
-
-// Sort captured instances, then batch adjacent compatible ranges only. Reusing
-// vertex buffers and descriptors must not change A/B/A painter order.
-func (g *GPUDevice) renderOrderedUI(cmd vk.CommandBuffer, draws []ShaderDraw, materials []*Material, active []bool, view RenderViewFrame, mask RenderLayerMask, extent vk.Extent2D) {
-	scratch := &g.Painter.drawScratch
-	entries := scratch.ui[:0]
-	for i := range draws {
-		if !active[i] {
-			continue
-		}
-		for j := range draws[i].instanceGroups {
-			group := &draws[i].instanceGroups[j]
-			if !group.IsReady() || !group.MatchesLayer(mask) {
-				continue
-			}
-			state := group.viewStateForView(view.Key())
-			for k, p := range state.frameData.uiOrder {
-				entries = append(entries, uiDrawRange{i, j, uint32(k), p})
-			}
-		}
-	}
-	scratch.ui = entries
-	defer clear(entries)
-	slices.SortStableFunc(entries, func(a, b uiDrawRange) int {
-		if c := cmp.Compare(a.placement.RootZ, b.placement.RootZ); c != 0 {
-			return c
-		}
-		if c := cmp.Compare(a.placement.Manager, b.placement.Manager); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.placement.Order, b.placement.Order)
-	})
-	for i := 0; i < len(entries); {
-		e := &entries[i]
-		end := i + 1
-		for end < len(entries) {
-			n := &entries[end]
-			if n.draw != e.draw || n.group != e.group || n.first != e.first+uint32(end-i) || n.placement.Axes != e.placement.Axes || !slices.Equal(n.placement.ExtraAxes, e.placement.ExtraAxes) {
-				break
-			}
-			end++
-		}
-		shader := materials[e.draw].Shader
-		groups := draws[e.draw].instanceGroups[e.group : e.group+1]
-		draw := func() {
-			g.renderInstanceRange(cmd, shader.RenderId.graphicsPipeline, shader.RenderId.pipelineLayout, groups, shader, unsafe.Pointer(&e.placement.Axes), view, mask, e.first, uint32(end-i))
-		}
-		if len(e.placement.ExtraAxes) == 0 {
-			draw()
-		} else {
-			for rect := range uiClipScissors(extent, e.placement.ExtraAxes) {
-				scratch.scissor = rect
-				vk.CmdSetScissor(cmd, 0, 1, &scratch.scissor)
-				draw()
-			}
-			scratch.scissor = vk.Rect2D{Extent: extent}
-			vk.CmdSetScissor(cmd, 0, 1, &scratch.scissor)
-		}
-		i = end
-	}
-}
-
-// Custom shaders and deeply nested transformed boxes can exceed the available
-// fragment push constants. Intersect their remaining slabs at pixel centers,
-// combining identical adjacent scanlines into one native scissor rectangle.
-func uiClipScissors(extent vk.Extent2D, axes []matrix.Vec4) func(func(vk.Rect2D) bool) {
-	return func(yield func(vk.Rect2D) bool) {
-		var run vk.Rect2D
-		w, h := float64(extent.Width), float64(extent.Height)
-		for row := uint32(0); row < extent.Height; row++ {
-			y := h/2 - float64(row) - 0.5
-			left, right := 0.0, w-1
-			for _, a := range axes {
-				ax := float64(a[0])
-				bias := ax*(0.5-w/2) + float64(a[1])*y + float64(a[2])
-				half := float64(a[3])
-				if ax == 0 {
-					if math.Abs(bias) > half {
-						right = -1
-						break
-					}
-					continue
-				}
-				x0, x1 := (-half-bias)/ax, (half-bias)/ax
-				left = max(left, math.Ceil(min(x0, x1)))
-				right = min(right, math.Floor(max(x0, x1)))
-				if left > right {
-					break
-				}
-			}
-			visible := left <= right
-			if visible && run.Extent.Height != 0 && int32(left) == run.Offset.X && uint32(right-left+1) == run.Extent.Width {
-				run.Extent.Height++
-				continue
-			}
-			if run.Extent.Height != 0 && !yield(run) {
-				return
-			}
-			run = vk.Rect2D{}
-			if visible {
-				run.Offset = vk.Offset2D{X: int32(left), Y: int32(row)}
-				run.Extent = vk.Extent2D{Width: uint32(right - left + 1), Height: 1}
-			}
-		}
-		if run.Extent.Height != 0 {
-			yield(run)
 		}
 	}
 }
