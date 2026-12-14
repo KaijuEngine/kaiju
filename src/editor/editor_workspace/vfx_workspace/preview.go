@@ -100,7 +100,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		},
 		"grid":         func(_ *document.Element) { v := w.ed.StageView(); v.SetGridVisible(!v.IsGridVisible()) },
 		"newEffect":    func(_ *document.Element) { w.confirmReplace(func() { w.newEffect() }) },
-		"campfire":     func(_ *document.Element) { w.confirmReplace(func() { w.openSource("", vfx.CampfireSource(), true) }) },
+		"openPreset":   func(e *document.Element) { w.pickPreset(e.UI.ToSelect()) },
 		"openEffect":   func(_ *document.Element) { w.openPicker() },
 		"reloadEffect": func(_ *document.Element) { w.confirmReplace(func() { w.load(w.assetID) }) },
 		"saveEffect":   func(_ *document.Element) { w.Save(false) },
@@ -116,6 +116,12 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	w.element("scrub").UI.ToSlider().SetBGColor(matrix.NewColor(.16, .15, .15, 1))
 	w.element("scrub").UI.ToSlider().SetFGColor(matrix.NewColor(1, .55, .35, 1))
 	w.element("newMarker").UI.ToInput().SetSubmitOnBlur(false)
+	for _, preset := range vfx.Library() {
+		w.element("vfxPreset").UI.ToSelect().AddOption(preset.Name, preset.ID)
+	}
+	for _, tex := range vfx.BuiltinTextures() {
+		w.fx("Texture").UI.ToSelect().AddOption(tex.Name, tex.ID)
+	}
 	w.subscription = ed.Events().OnRequestOpenEffect.Add(func(id string) {
 		if err := ed.SelectWorkspace(ID); err != nil {
 			slog.Error("opening VFX", "error", err)

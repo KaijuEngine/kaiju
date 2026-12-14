@@ -244,6 +244,8 @@ void main() {
         float wave = d-.81-.1*crack(atan(p.y,p.x+1e-7)*9.,effect.y*2.);
         float aa = max(.004,fwidth(d));
         alpha *= stroke(wave,.009,aa)+.48*exp(-26.*abs(wave))+.14*exp(-9.*abs(wave));
+        // Fade the halo before it reaches the tangent edges of the sprite.
+        alpha *= 1.-smoothstep(.90,1.,d);
     } else if (shape == 10 || shape == 11) {
         float core = exp(-42.*p.x*p.x);
         float halo = exp(-4.5*p.x*p.x);

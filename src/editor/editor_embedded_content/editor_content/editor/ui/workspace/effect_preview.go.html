@@ -78,7 +78,6 @@
 	.fxRow button { width: 29px; }
 	.fxRow .fxIcon { font-family: 'MaterialIcons-Regular'; font-size: 16px; }
 	.fxRow .fxIndex { flex: 1; font-size: 12px; text-align: center; }
-	.fxRow #fxTexture { width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	#fxSwatch { width: 38px; height: 24px; border-radius: 3px; cursor: pointer; }
 	#fxGraph { display: flex; width: 100%; height: 70px; overflow: hidden; background-color: #171616; cursor: crosshair; }
 	#fxGraph .fxBar { flex: 1; min-width: 0; height: 100%; pointer-events: none; }
@@ -95,7 +94,6 @@
   <button id="redoEffect" class="glyph" title="Redo (Ctrl+Y)" onclick="redoEffect">&#xE15A;</button>
   <button id="compare" onclick="compare" title="Compare the loaded or saved version at the same time">Show original</button>
   <div class="grow"></div>
-  <button onclick="campfire" class="wideOnly">Campfire</button>
   <button id="wind" class="wideOnly" onclick="wind">Reverse wind</button>
   <button id="studio" onclick="studio" title="Cycle preview background">Night</button>
   <button id="floor" onclick="floor" title="Preview floor only. Auto shows a lit surface for decals, lights and distortion. Click to cycle off, on and auto.">Floor auto</button>
@@ -103,6 +101,7 @@
  </div>
  <img id="vfxView" src="square.png" />
  <div id="vfxSide" class="vfxPanel">
+  <div class="toolRow"><select class="grow" id="vfxPreset" onchange="openPreset" title="Open an editable copy. Save creates a new project asset."><option value="" selected disabled>Effect library</option></select></div>
   <div class="section">Effect</div>
   <input type="text" id="effectName" onsubmit="effectField" />
   <div id="sourceState">Built-in</div>
@@ -257,7 +256,10 @@
 			<div class="fxRow"><span class="fxLabel">Intensity</span><input id="fxIntensity" type="text" onsubmit="fxSubmit" /></div>
 			<div id="fxAspectRow" class="fxRow"><span class="fxLabel">Aspect</span><input id="fxAspect" type="text" onsubmit="fxSubmit" /></div>
 			<div id="fxSoftRow" class="fxRow"><span class="fxLabel">Soft depth</span><input id="fxSoft" type="text" title="Intersection fade distance, 0 disables fading" onsubmit="fxSubmit" /></div>
-			<div id="fxTextureRow" class="fxRow"><span class="fxLabel">Texture</span><button class="fxStretch" id="fxTexture" onclick="fxTexture">Choose</button><button class="fxIcon" title="Clear texture" onclick="fxClearTexture">&#xE5CD;</button></div>
+			<div id="fxTextureRow" class="fxRow"><span class="fxLabel">Texture</span>
+				<select id="fxTexture" onchange="fxTexture"><option value="">None</option></select>
+				<button class="fxIcon" title="Choose a project texture" onclick="fxProjectTexture">&#xE2C8;</button>
+			</div>
 			<div id="fxFlipbook" class="fxRow"><span class="fxLabel">Cols / rows</span><input id="fxColumns" type="text" title="Flipbook columns" onsubmit="fxSubmit" /><input id="fxRows" type="text" title="Flipbook rows" onsubmit="fxSubmit" /></div>
 		</div>
 	</div>

@@ -10,6 +10,20 @@ import (
 	"kaijuengine.com/vfx"
 )
 
+func TestLibrary(t *testing.T) {
+	var out, stderr bytes.Buffer
+	if run([]string{"-library", "-json"}, &out, &stderr) != 0 || bytes.Count(out.Bytes(), []byte("\n")) != len(vfx.Library()) {
+		t.Fatal(stderr.String(), out.String())
+	}
+	out.Reset()
+	if run([]string{"-library", "-expand", "double-pulse"}, &out, &stderr) != 0 || bytes.Contains(out.Bytes(), []byte("builtin/shockwave")) {
+		t.Fatal(stderr.String(), out.String())
+	}
+	if run([]string{"-library", "missing"}, &out, &stderr) != 1 || run([]string{"-library", "-expand"}, &out, &stderr) != 2 {
+		t.Fatal("expected invalid ID or ambiguous expansion to fail")
+	}
+}
+
 func TestCheck(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, data string) string {

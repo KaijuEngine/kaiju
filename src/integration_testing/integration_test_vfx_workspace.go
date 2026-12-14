@@ -34,7 +34,7 @@ func testVFXWorkspace(host *engine.Host) {
 		}
 	}
 	fs := ed.ProjectFileSystem()
-	raw, err := os.ReadFile("docs/examples/vfx/violet-ascension.vfx")
+	raw, err := vfx.PresetSource("violet-ascension")
 	must(err)
 	original, err := vfx.Parse(raw)
 	must(err)
@@ -144,6 +144,37 @@ func testVFXWorkspace(host *engine.Host) {
 		case 52:
 			if got := get("vfxTime").InnerLabel().Text(); got != "2.30 / 5.00 s" {
 				fail("expected paused preview at 2.30 s, got " + got)
+			}
+			get("vfxPreset").UI.ToSelect().PickOptionByLabel("campfire")
+		case 54:
+			state, err := w.AutomationState(true)
+			must(err)
+			if state["id"] != "" || state["path"] != "" || state["playing"] != true ||
+				!bytes.Equal(state["data"].([]byte), vfx.CampfireSource()) {
+				fail("library selection did not open a fresh copy")
+			}
+			get("fxTexture").UI.ToSelect().PickOptionByLabel("builtin/vfx/flame_turbulent")
+		case 57:
+			click("saveEffect")
+			state, err := w.AutomationState(false)
+			must(err)
+			if state["id"] == item.Id() || state["id"] == "" || state["dirty"] != false {
+				fail("saving a preset did not create a separate project asset")
+			}
+			data, err := fs.ReadFile(state["path"].(string))
+			must(err)
+			copy, err := vfx.Decode(data)
+			must(err)
+			a := copy.Layers[0].Appearance
+			if a.Texture != "builtin/vfx/flame_turbulent" || a.Flipbook != (vfx.Flipbook{Columns: 4, Rows: 4}) {
+				fail("preset copy did not preserve the built-in texture and sheet layout")
+			}
+			get("vfxPreset").UI.ToSelect().PickOptionByLabel("campfire")
+		case 59:
+			state, err := w.AutomationState(true)
+			must(err)
+			if state["id"] != "" || !bytes.Equal(state["data"].([]byte), vfx.CampfireSource()) {
+				fail("reopening the same preset should discard previous overrides")
 			}
 			w.Close()
 			w.Shutdown()

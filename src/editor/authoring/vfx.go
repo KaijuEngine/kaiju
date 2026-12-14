@@ -132,22 +132,27 @@ func vfxSource(value any) ([]byte, error) {
 
 func createVFX(a args) ([]byte, error) {
 	if src, ok := a["source"]; ok {
-		if a["recipe"] != nil || a["name"] != nil || a["layer"] != nil {
-			return nil, errors.New("provide a complete source or a recipe with names")
+		if a["recipe"] != nil || a["preset"] != nil || a["name"] != nil || a["layer"] != nil {
+			return nil, errors.New("provide a complete source, a preset or a layer recipe")
 		}
 		return vfxSource(src)
 	}
 	name, _ := a["name"].(string)
 	recipe, _ := a["recipe"].(string)
 	layer, _ := a["layer"].(string)
-	if recipe == "builtin/campfire" {
-		if layer != "" {
-			return nil, errors.New("the campfire contains multiple layers")
+	preset, _ := a["preset"].(string)
+	if recipe == "builtin/campfire" && preset == "" {
+		preset, recipe = "campfire", ""
+	}
+	if preset != "" {
+		if layer != "" || recipe != "" {
+			return nil, errors.New("a VFX preset already defines its layers and recipes")
 		}
-		if name == "" {
-			return vfx.CampfireSource(), nil
+		data, err := vfx.PresetSource(preset)
+		if err != nil || name == "" {
+			return data, err
 		}
-		obj, err := vfxObject(vfx.CampfireSource())
+		obj, err := vfxObject(data)
 		if err != nil {
 			return nil, err
 		}
@@ -224,7 +229,7 @@ func (v *VFXDraft) info(report vfx.Report) args {
 // effect, in particular when a caller meant to save to a different path.
 var vfxFields = map[string][]string{
 	"vfx.open":     {"path", "id"},
-	"vfx.create":   {"path", "name", "layer", "recipe", "source"},
+	"vfx.create":   {"path", "name", "layer", "recipe", "preset", "source"},
 	"vfx.inspect":  {"path", "id", "layer", "source"},
 	"vfx.validate": {"path", "id", "layer", "source"},
 	"vfx.source":   {"path", "id"},

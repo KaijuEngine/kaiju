@@ -64,6 +64,25 @@ func TestVFXPatchPreservesAuthoredSource(t *testing.T) {
 	}
 }
 
+func TestVFXPresetDraft(t *testing.T) {
+	var v VFXDraft
+	vfxCall(t, nil, &v, "create", args{"preset": "violet-ascension", "name": "Nightfall"})
+	if v.ID != "" || v.Path != "" || !bytes.Contains(v.Data, []byte(`"recipes"`)) {
+		t.Fatal("expected unsaved source with its local recipes")
+	}
+	before := v.Revision()
+	for _, a := range []args{
+		{"preset": "unknown"},
+		{"preset": "campfire", "source": "{}"},
+		{"preset": "campfire", "recipe": "builtin/campfire"},
+		{"preset": "campfire", "layer": "Mist"},
+	} {
+		if _, err := v.Call(t.Context(), nil, "vfx.create", a); err == nil || v.Revision() != before {
+			t.Fatalf("invalid preset request changed draft: %v", a)
+		}
+	}
+}
+
 func TestVFXFailedEditsKeepDraft(t *testing.T) {
 	var v VFXDraft
 	vfxCall(t, nil, &v, "create", args{"recipe": "builtin/campfire"})

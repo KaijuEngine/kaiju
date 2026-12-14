@@ -87,6 +87,18 @@ func TestSchema(t *testing.T) {
 	if recipes != len(Recipes()) {
 		t.Error("schema recipe count differs from compiler")
 	}
+	var textures []string
+	for _, option := range doc.Defs["appearance"].Properties["texture"].AnyOf {
+		textures = append(textures, option.Enum...)
+	}
+	for _, info := range BuiltinTextures() {
+		if !slices.Contains(textures, info.ID) {
+			t.Errorf("schema missing built-in texture %q", info.ID)
+		}
+	}
+	if len(textures) != len(BuiltinTextures()) {
+		t.Error("schema texture count differs from compiler")
+	}
 	shapes := doc.Defs["appearance"].Properties["shape"].Enum
 	if len(shapes) != lightShape+1 {
 		t.Error("schema shape count differs from renderer")

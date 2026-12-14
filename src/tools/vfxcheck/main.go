@@ -20,8 +20,9 @@ func run(args []string, out, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	expand := flags.Bool("expand", false, "print a standalone effect with recipes expanded (one file)")
 	asJSON := flags.Bool("json", false, "print one JSON report per valid file")
+	library := flags.Bool("library", false, "check all embedded effects or the specified preset IDs instead of files")
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: vfxcheck [-json] FILE.vfx ... | vfxcheck -expand FILE.vfx")
+		fmt.Fprintln(stderr, "Usage: vfxcheck [-json | -expand] FILE.vfx ... | vfxcheck -library [-json | -expand] [ID ...]")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err == flag.ErrHelp {
@@ -29,13 +30,23 @@ func run(args []string, out, stderr io.Writer) int {
 	} else if err != nil {
 		return 2
 	}
-	if flags.NArg() == 0 || (*expand && (flags.NArg() != 1 || *asJSON)) {
+	paths := flags.Args()
+	if *library && len(paths) == 0 {
+		for _, p := range vfx.Library() {
+			paths = append(paths, p.ID)
+		}
+	}
+	if len(paths) == 0 || (*expand && (len(paths) != 1 || *asJSON)) {
 		flags.Usage()
 		return 2
 	}
 	status := 0
-	for _, path := range flags.Args() {
-		data, err := os.ReadFile(path)
+	read := os.ReadFile
+	if *library {
+		read = vfx.PresetSource
+	}
+	for _, path := range paths {
+		data, err := read(path)
 		if err == nil {
 			err = check(out, path, data, *expand, *asJSON)
 		}

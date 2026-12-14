@@ -67,6 +67,7 @@ return {id=box.id, summary=stage:summary()}
 | Import | Review `assets.plan_import` with a project-relative source. Pass its revision to `assets.import`. Use the returned `action.id` in the next script. |
 | Layout | Use `ui.open` or `ui.create`, edit and `ui.validate` within one script. Use `ui.preview` and capture `ui` in the editor, or finish with `ui.save`. |
 | Motion | Create transform tracks with `animation.create` and `animation.keyframe`. Compare `animation.sample` with headless `capture` at the same `time` in seconds. |
+| VFX library | Inspect `vfx.library` for presets, textures and layer recipes. Use `kaiju.vfx.create{preset="magma-vent"}` to copy a complete effect. Capture at the suggested `previewTime`. |
 | VFX | Use `vfx.current` for unsaved work or `vfx.open` for a saved asset. Edit a draft with `vfx.patch`. Check `vfx.validate` and `vfx.profile`, then call `vfx.preview` or store a named `vfx.variation`. Capture target `vfx` with `time` or a `times` array. Attach for real Vulkan frames and `vfx.gpu_profile`. Headless frames are CPU approximations. |
 | Playtest | Use `test FILE.lua --attach --port 7777` for an existing game. `--launch` builds and runs project code in a temporary development game. |
 

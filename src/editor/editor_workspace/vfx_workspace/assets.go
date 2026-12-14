@@ -12,6 +12,7 @@ import (
 	"kaijuengine.com/editor/editor_overlay/content_selector"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"kaijuengine.com/vfx"
 )
@@ -53,6 +54,31 @@ func (w *Workspace) newEffect() {
 	w.openSource("", []byte(`{"version":1,"name":"New effect","layers":[{"name":"Sparks","recipe":"builtin/sparks"}]}`), true)
 }
 
+func (w *Workspace) pickPreset(picker *ui.Select) {
+	id := picker.Value()
+	// This is an action menu, not a binding to the current document. Restore
+	// the prompt so canceling a discard still lets us pick the same preset.
+	picker.PickOptionWithoutEvent(0)
+	for _, preset := range vfx.Library() {
+		if preset.ID != id {
+			continue
+		}
+		w.confirmReplace(func() {
+			data, err := vfx.PresetSource(id)
+			if err != nil {
+				w.fail(err)
+				return
+			}
+			// Keep a clean baseline for comparison. An empty ID and path
+			// make the first Save create a new project asset.
+			if w.openSource("", data, true) {
+				w.message(preset.Category + " • " + preset.Description)
+			}
+		})
+		return
+	}
+}
+
 func (w *Workspace) load(id string) {
 	if id == "" {
 		return
@@ -74,17 +100,18 @@ func (w *Workspace) load(id string) {
 }
 
 // A failed file parse or texture binding must not replace the playing document.
-func (w *Workspace) openSource(id string, data []byte, reset bool) {
+func (w *Workspace) openSource(id string, data []byte, reset bool) bool {
 	model, err := vfxdoc.New(data)
 	if err == nil {
 		err = w.player.replace(w.Host, model.Plan(), reset)
 	}
 	if err != nil {
 		w.fail(err)
-		return
+		return false
 	}
 	w.installSource(id, model, model.Data(), reset)
 	w.message("Ready")
+	return true
 }
 
 func (w *Workspace) installSource(id string, model *vfxdoc.Document, baseline []byte, reset bool) {

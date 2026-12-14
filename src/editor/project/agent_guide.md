@@ -62,7 +62,8 @@ reuse them. Check the stage before retrying if a post-edit capture fails.
   `kaiju render --project . --time 1 --target material --out pose.png`.
 - Search `vfx` to author effects. Start with `kaiju.vfx.current()` for an
   unsaved preview, `kaiju.vfx.open{path="Content/Fire.vfx"}` for a saved asset
-  or `kaiju.vfx.create{recipe="builtin/campfire"}` for a new draft. Patch by
+  or `kaiju.vfx.create{preset="campfire"}` for a new draft. Inspect
+  `vfx.library` for preset IDs, suggested times, textures and recipes. Patch by
   layer name, validate, then end with `kaiju.vfx.preview{time=1}`. Capture
   `{"target":"vfx","times":[0.5,1,2]}` for a contact sheet. Headless images
   approximate sprites. Attach to VFX for Vulkan and one-step undo. Use

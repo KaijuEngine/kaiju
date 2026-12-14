@@ -111,11 +111,14 @@ func automationVFX(host *engine.Host) {
 			if spell.Seed != 31 || spell.Markers["release"] != 1.1 {
 				panic("saved effect mismatch")
 			}
-			violet, err := os.ReadFile("docs/examples/vfx/violet-ascension.vfx")
+			library, err := os.ReadFile("docs/examples/automation/vfx-library.lua")
 			check(err)
+			if len(run(string(library)).PNG) == 0 {
+				panic("missing preset contact sheet")
+			}
+			run(`local f=kaiju.vfx; local d=f.current(); assert(d.name=="Blue caldera" and d.dirty); f.save{path="Content/Caldera.vfx"}`)
 			rendered, err := call("execute", session.Args{
-				"script":  `local fx=kaiju.vfx; fx.create{source=kaiju.params().source}; assert(#fx.inspect().layers==15); fx.preview{time=2.25,playing=false}`,
-				"params":  session.Args{"source": string(violet)},
+				"script":  `local fx=kaiju.vfx; fx.create{preset="violet-ascension"}; assert(#fx.inspect().layers==15); fx.preview{time=2.25,playing=false}`,
 				"capture": session.Args{"target": "vfx", "times": []float64{0.65, 1.95, 2.15, 2.7}, "columns": 2, "width": 1440, "height": 810},
 			})
 			check(err)

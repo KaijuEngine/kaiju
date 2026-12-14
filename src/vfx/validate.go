@@ -27,7 +27,7 @@ type LayerBudget struct {
 }
 
 // Validate uses the same compiler as Parse. No host, GPU or filesystem is
-// required. Texture and mesh IDs are reported for the caller to resolve.
+// required. Only project texture and mesh IDs need resolving by the caller.
 func Validate(data []byte) (Report, error) {
 	s, p, err := compileSource(data)
 	if err != nil {
@@ -50,6 +50,11 @@ func Validate(data []byte) (Report, error) {
 	delete(meshes, "")
 	report.Meshes = slices.Sorted(maps.Keys(meshes))
 	delete(textures, "")
+	for id := range textures {
+		if _, ok := BuiltinTexture(id); ok {
+			delete(textures, id)
+		}
+	}
 	report.Textures = slices.Sorted(maps.Keys(textures))
 	return report, nil
 }

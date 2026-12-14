@@ -3,6 +3,7 @@
 package integration_testing
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +11,20 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
+
+// The docs site serves these four downloads at their original URLs.
+func TestPublishedPresets(t *testing.T) {
+	for _, id := range []string{"double-pulse", "helix-conduit", "solar-wind", "violet-ascension"} {
+		published, err := os.ReadFile(filepath.Join("..", "..", "docs", "examples", "vfx", id+".vfx"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		source, err := vfx.PresetSource(id)
+		if err != nil || !bytes.Equal(published, source) {
+			t.Errorf("refresh docs/examples/vfx/%s.vfx from the library: %v", id, err)
+		}
+	}
+}
 
 // Verify the sample can also be loaded directly by a game, without the editor
 // or a graphics device, and that the demonstration plays without dropped births.

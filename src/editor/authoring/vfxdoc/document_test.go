@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json/v2"
 	"errors"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -262,8 +261,8 @@ func TestLayers(t *testing.T) {
 }
 
 func TestShippedSources(t *testing.T) {
-	for _, path := range []string{"../../../vfx/campfire.vfx", "../../../../docs/examples/vfx/violet-ascension.vfx", "../../../../docs/examples/vfx/double-pulse.vfx"} {
-		data, err := os.ReadFile(path)
+	for _, preset := range vfx.Library() {
+		data, err := vfx.PresetSource(preset.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -281,7 +280,7 @@ func TestShippedSources(t *testing.T) {
 		}
 		e, err := vfx.Decode(d.Data())
 		if err != nil || !reflect.DeepEqual(before, e.Layers) || e.Seed != ^uint64(0) || e.Wind != (matrix.Vec3{1, 2, 3}) || e.Markers["extra"] != .5 {
-			t.Fatal(path, err)
+			t.Fatal(preset.ID, err)
 		}
 	}
 }

@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "name": "Frost Crown",
+  "seed": 2082,
+  "markers": {"fracture": 0.22, "thaw": 0.89},
+  "recipes": {
+    "crystal": {
+      "capacity": 9, "lifetime": [1.1, 1.26], "radius": 1.01, "offset": [0, 0.66, 0],
+      "emission": {"shape": "ring", "at": "fracture", "bursts": [{"count": 9}]},
+      "appearance": {
+        "shape": "mesh", "aspect": 3.9, "size": [0.02, 0.49, 0.43, 0.45, 0.39, 0.32, 0],
+        "color": ["#bcffff", "#029bff", "#0138e5", "#051272"], "emission": 1.5,
+        "opacity": [0, 1, 1, 1, 0.84, 0]
+      }
+    }
+  },
+  "layers": [
+    {
+      "name": "Freeze line", "recipe": "builtin/shockwave", "lifetime": [0.9, 0.9],
+      "appearance": {
+        "color": ["#93eeff", "#16cdff", "#0452ff"], "emission": 1.3,
+        "size": [0.05, 1.8, 3.1, 3.6, 3.8], "opacity": [0.2, 1, 0.6, 0.23, 0]
+      }
+    },
+    {
+      "name": "Cracked lake", "recipe": "builtin/decal", "lifetime": [1.68, 1.68],
+      "appearance": {
+        "texture": "builtin/vfx/noise_voronoi", "color": ["#00a4ff", "#0645d6", "#151c66"],
+        "size": [0.08, 2.7, 3.25, 3.3], "opacity": [0.05, 0.46, 0.3, 0.27, 0], "emission": 0.95
+      }
+    },
+    {"name": "Outer crown", "recipe": "crystal"},
+    {
+      "name": "Heart of ice", "recipe": "crystal", "radius": 0, "capacity": 1, "offset": [0, 1.08, 0],
+      "emission": {"bursts": [{"count": 1}], "delay": 0.08},
+      "appearance": {"aspect": 3.3, "size": [0, 0.79, 0.68, 0.64, 0.59, 0], "emission": 2.1}
+    },
+    {
+      "name": "Powder plume", "capacity": 36, "lifetime": [0.67, 1.3], "radius": 0.85,
+      "offset": [0, 0.13, 0], "velocity": [0, 0.32, 0], "spread": [1.7, 0.29, 1.7],
+      "emission": {"at": "fracture", "shape": "ring", "bursts": [{"count": 36}]},
+      "motion": [{"type": "drag", "strength": 1.42}],
+      "appearance": {
+        "shape": "sprite", "texture": "builtin/vfx/smoke_dense", "aspect": 0.61,
+        "softDistance": 0.16, "size": [0.08, 0.88, 1.08, 1.28],
+        "color": ["#80cbff", "#2261d4", "#0c4697"], "opacity": [0, 0.24, 0.12, 0]
+      }
+    },
+    {
+      "name": "Ice needles", "capacity": 112, "lifetime": [0.36, 0.98], "radius": 0.63,
+      "velocity": [0, 3.2, 0], "spread": [1.95, 1.4, 1.95], "acceleration": [0, -4.2, 0],
+      "emission": {"at": "fracture", "bursts": [{"count": 84}, {"time": 0.09, "count": 28}]},
+      "appearance": {
+        "shape": "spark", "blend": "additive", "aspect": 7.2,
+        "size": [0.052, 0.031, 0.01], "color": ["#ffffff", "#78e8ff", "#3345ff"],
+        "opacity": [1, 1, 0.53, 0], "emission": 2.4
+      }
+    },
+    {
+      "name": "Blue light", "recipe": "builtin/light", "emission": {"at": "fracture"},
+      "appearance": {"color": ["#19bfff", "#0834ef"], "emission": 1.6}
+    },
+    {
+      "name": "Diamond dust", "capacity": 64, "lifetime": [0.66, 1.29],
+      "radius": 1.2, "offset": [0, 1.29, 0], "emission": {"at": "thaw", "shape": "ball", "bursts": [{"count": 64}]},
+      "velocity": [0, 0.04, 0], "spread": [0.36, 0.53, 0.36], "acceleration": [0, -1.62, 0],
+      "appearance": {
+        "shape": "sprite", "texture": "builtin/vfx/spark", "blend": "additive", "size": [0.01, 0.18, 0.037, 0.1, 0],
+        "color": ["#edffff", "#5ebdff"], "emission": 1.8, "opacity": [0, 0.85, 0.18, 0.82, 0]
+      }
+    }
+  ]
+}

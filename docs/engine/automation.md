@@ -116,9 +116,16 @@ return report
 ```
 
 - Begin with `current()` for unsaved edits, `open{path="Content/Fire.vfx"}`
-  or `open{id=...}` for a saved asset, or `create{recipe="builtin/campfire"}`
+  or `open{id=...}` for a saved asset, or `create{preset="campfire"}`
   for a new draft. A script-local draft lasts one call. A published preview
   lasts for the session. Headless previews are paused.
+- Use `kaiju.vfx.library()` or inspect `vfx.library` to list complete
+  `presets`, layer `recipes` and built-in `textures`. Each preset has an
+  `id`, `name`, `category`, `description` and suggested `previewTime` in seconds.
+  Pass the ID to `create{preset="magma-vent", name="Blue caldera"}`.
+  For a single layer use `create{recipe="builtin/smoke"}`. Choose one of
+  `preset`, `recipe` or `source`. The [library example](../examples/automation/vfx-library.lua)
+  recolors the jet and captures its flipbook at four times.
 - Read `schema()` for JSON Schema text, `source()` for the authored JSON and
   `inspect{layer="Echo"}` for an expanded layer. The summary includes capacity,
   estimated peak births, markers and a source revision. Use `validate{source=...}`

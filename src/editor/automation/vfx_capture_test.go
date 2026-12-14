@@ -31,6 +31,37 @@ func TestVFXDiagnosticExamples(t *testing.T) {
 	}
 }
 
+func TestVFXBuiltinFlipbookCapture(t *testing.T) {
+	data := []byte(`{"version":1,"name":"Flame","layers":[{
+		"name":"Flame","capacity":1,"lifetime":[1,1],"offset":[0,1,0],
+		"emission":{"bursts":[{"count":1}]},
+		"appearance":{"shape":"sprite","texture":"builtin/vfx/flame_turbulent",
+			"flipbook":{"columns":4,"rows":4},"size":[2],"color":["#ffffff"]}
+	}]}`)
+	res, err := captureVFX(t.Context(), data, Args{"width": 192, "height": 64, "columns": 3, "times": []any{.95, 0, .95}, "span": 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(res.PNG))
+	if err != nil {
+		t.Fatal(err)
+	}
+	different := 0
+	for y := range 64 {
+		for x := range 64 {
+			if img.At(x, y) != img.At(x+128, y) {
+				t.Fatal("repeated sample changed")
+			}
+			if img.At(x, y) != img.At(x+64, y) {
+				different++
+			}
+		}
+	}
+	if different < 250 {
+		t.Fatalf("only %d pixels changed between flipbook frames", different)
+	}
+}
+
 func TestHelixCaptureAndProfile(t *testing.T) {
 	data, err := os.ReadFile("../../../docs/examples/vfx/helix-conduit.vfx")
 	if err != nil {

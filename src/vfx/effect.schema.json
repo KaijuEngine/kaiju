@@ -213,8 +213,12 @@
           "type": "number", "anyOf": [{ "const": 0 }, { "minimum": 0.0001, "maximum": 1000 }]
         },
         "texture": {
-          "description": "Project texture ID. Required for sprite and flipbook. Sprite, mesh and decal use RGBA. Other textured shapes use red as a mask. Light does not accept textures.",
-          "type": "string", "not": { "anyOf": [{ "enum": [".", ".."] }, { "pattern": "[/\\\\:]" }] }
+          "description": "Project texture ID or built-in coverage mask. Use a 4 by 4 flipbook with flame_turbulent. Required for sprite and flipbook. Sprite, mesh and decal use RGBA. Other textured shapes use red as a mask. Light does not accept textures.",
+          "type": "string",
+          "anyOf": [
+            { "enum": ["builtin/vfx/soft_glow", "builtin/vfx/spark", "builtin/vfx/orb", "builtin/vfx/smoke_dense", "builtin/vfx/flame_turbulent", "builtin/vfx/noise_curl", "builtin/vfx/noise_voronoi", "builtin/vfx/energy_arc", "builtin/vfx/shockwave", "builtin/vfx/rune_circle"] },
+            { "not": { "anyOf": [{ "enum": [".", ".."] }, { "pattern": "[/\\\\:]" }] } }
+          ]
         },
         "flipbook": { "$ref": "#/$defs/flipbook" },
         "size": {

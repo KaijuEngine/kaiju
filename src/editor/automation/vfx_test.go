@@ -14,6 +14,42 @@ import (
 	"kaijuengine.com/editor/authoring"
 )
 
+func TestVFXLibrary(t *testing.T) {
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	sample, err := os.ReadFile("../../../docs/examples/automation/vfx-library.lua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(run(t, h, string(sample)).PNG) == 0 {
+		t.Fatal("missing preset contact sheet")
+	}
+	if _, err := h(t.Context(), "inspect", json.RawMessage(`{"query":"vfx.library"}`)); err != nil {
+		t.Fatal(err)
+	}
+	run(t, h, `
+ local f=kaiju.vfx
+ local lib=f.library()
+ assert(#lib.textures>0 and lib.textures[1].id and #lib.recipes>0)
+ local found=false
+ for _,p in ipairs(lib.presets) do
+   assert(p.previewTime>0 and p.category and p.description)
+   if p.id=="magma-vent" then
+     found=true
+     local d=f.create{preset=p.id}
+     assert(d.name==p.name and d.new and #d.layers>1)
+     f.patch{set={name="Ember fountain"}}
+     f.save{path="Content/Fountain.vfx"}
+   end
+ end
+ assert(found)`)
+	run(t, h, `
+ local f=kaiju.vfx
+ assert(f.open{path="Content/Fountain.vfx"}.name=="Ember fountain")
+ assert(f.source():find("builtin/vfx/flame_turbulent",1,true))
+ assert(f.create{preset="magma-vent"}.name=="Magma Vent")`)
+}
+
 func TestVFXSession(t *testing.T) {
 	root, o := contentProject(t)
 	h := Session("headless", o, Permissions{Save: true}).Handler()

@@ -20,12 +20,15 @@ import (
 
 type inspectorEditor struct {
 	editor_workspace.WorkspaceEditorInterface
-	host   *engine.Host
-	events editor_events.EditorEvents
+	host    *engine.Host
+	events  editor_events.EditorEvents
+	blurred bool
 }
 
 func (ed *inspectorEditor) Host() *engine.Host                  { return ed.host }
 func (ed *inspectorEditor) Events() *editor_events.EditorEvents { return &ed.events }
+func (ed *inspectorEditor) BlurInterface()                      { ed.blurred = true }
+func (ed *inspectorEditor) FocusInterface()                     { ed.blurred = false }
 
 // Drive the production template and native event handlers without Vulkan.
 func headlessWorkspace(t *testing.T) *Workspace {
@@ -52,6 +55,59 @@ func headlessWorkspace(t *testing.T) *Workspace {
 		t.Fatal(err)
 	}
 	return w
+}
+
+func TestLibraryProtectsUnsavedChanges(t *testing.T) {
+	w := headlessWorkspace(t)
+	// Stop at the discard prompt. The mock host has no renderer for a
+	// replacement source, so no drawing should be requested yet.
+	w.Host.AssetDatabase().(*assets.MockDatabase).AddFile("editor/ui/overlay/confirm_prompt.go.html",
+		[]byte(`<html><body><button onclick="cancel">Cancel</button></body></html>`))
+	w.edit(func(f *vfx.Effect) { f.Name = "My edit" })
+	picker := w.element("vfxPreset").UI.ToSelect()
+	picker.PickOptionByLabel("violet-ascension")
+	if !w.ed.(*inspectorEditor).blurred || !w.model.Dirty() || w.model.Effect().Name != "My edit" || picker.Value() != "" {
+		t.Fatal("choosing a preset must ask before replacing unsaved work and reset the menu")
+	}
+}
+
+func TestBuiltinTexturePicker(t *testing.T) {
+	w := headlessWorkspace(t)
+	w.refreshInspector()
+	picker := w.fx("Texture").UI.ToSelect()
+	w.fx("Shape").UI.ToSelect().PickOptionByLabel("sprite")
+	w.refreshInspector()
+	if picker.Value() != "builtin/vfx/soft_glow" || w.inspectedLayer().Appearance.Shape != "sprite" {
+		t.Fatal("sprite should work with no project textures")
+	}
+	for _, tex := range vfx.BuiltinTextures() {
+		picker.PickOptionByLabel(tex.ID)
+		w.refreshInspector()
+		a := w.inspectedLayer().Appearance
+		if a.Texture != tex.ID || a.Flipbook != tex.Flipbook || picker.Name() != tex.Name {
+			t.Fatalf("texture picker failed to apply %q", tex.ID)
+		}
+	}
+	picker.PickOptionByLabel("builtin/vfx/flame_turbulent")
+	w.refreshInspector()
+	if !w.fx("Columns").UI.IsDisabled() || w.fx("Rows").UI.ToInput().Text() != "4" {
+		t.Fatal("expected a fixed 4-row sheet")
+	}
+	w.editLayer(func(l *vfx.Layer) { setTexture(l, "project") })
+	w.refreshInspector()
+	if picker.Caption().Text() != "project" || w.fx("Columns").UI.IsDisabled() || w.inspectedLayer().Appearance.Flipbook != (vfx.Flipbook{}) {
+		t.Fatal("project asset retained the built-in layer's sheet")
+	}
+	w.Undo()
+	w.refreshInspector()
+	if picker.Value() != "builtin/vfx/flame_turbulent" || w.inspectedLayer().Appearance.Flipbook.Columns != 4 {
+		t.Fatal("undo did not restore both texture and sheet layout")
+	}
+	picker.PickOptionByLabel("")
+	w.refreshInspector()
+	if a := w.inspectedLayer().Appearance; a.Shape != "glow" || a.Texture != "" || a.Flipbook != (vfx.Flipbook{}) {
+		t.Fatal("clearing the sprite texture should restore the procedural glow")
+	}
 }
 
 func TestInspectorEdits(t *testing.T) {

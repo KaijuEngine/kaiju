@@ -102,7 +102,7 @@ func extensionClasses() map[string][]luaField {
 		"KaijuElement":        {field("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
 		"KaijuTemplateData":   {opt("data", "table")},
 		"KaijuVFXSource":      {opt("path", "string"), opt("id", "string"), opt("variation", "string")},
-		"KaijuVFXCreate":      {opt("path", "string"), opt("name", "string"), opt("recipe", "string"), opt("layer", "string"), opt("source", "string|table")},
+		"KaijuVFXCreate":      {opt("path", "string"), opt("name", "string"), opt("preset", "string"), opt("recipe", "string"), opt("layer", "string"), opt("source", "string|table")},
 		"KaijuVFXPatch":       {opt("layer", "string"), field("set", "table"), opt("revision", "string")},
 		"KaijuVFXInspect":     {opt("path", "string"), opt("id", "string"), opt("variation", "string"), opt("layer", "string"), opt("source", "string|table")},
 		"KaijuVFXProfile":     {opt("path", "string"), opt("id", "string"), opt("variation", "string"), opt("layer", "string"), opt("time", "number"), opt("solo", "string|string[]")},
@@ -170,6 +170,8 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			return []luaFunction{fn("kaiju.vfx.current", "table")}
 		case "vfx.schema":
 			return []luaFunction{fn("kaiju.vfx.schema", "string")}
+		case "vfx.library":
+			return []luaFunction{fn("kaiju.vfx.library", "table")}
 		case "vfx.variations":
 			return []luaFunction{fn("kaiju.vfx.variations", "table[]")}
 		}

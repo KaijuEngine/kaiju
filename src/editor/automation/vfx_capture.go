@@ -256,6 +256,17 @@ func captureVFX(ctx context.Context, data []byte, a Args) (mcp.Result, error) {
 		return mcp.Result{}, err
 	}
 	defer s.player.Release()
+	masks := make(map[string]*image.Gray)
+	for i, visible := range s.visible {
+		id := s.plan.Texture(i)
+		if _, ok := vfx.BuiltinTexture(id); !visible || !ok || masks[id] != nil {
+			continue
+		}
+		masks[id], err = vfx.DecodeTextureMask(id)
+		if err != nil {
+			return mcp.Result{}, err
+		}
+	}
 	img := image.NewRGBA(image.Rect(0, 0, o.Width, o.Height))
 	w, h := o.Width/o.Columns, o.Height/o.Rows()
 	pixels := make([]vfxPixel, w*h)
@@ -283,12 +294,13 @@ func captureVFX(ctx context.Context, data []byte, a Args) (mcp.Result, error) {
 					continue
 				}
 				sprites := s.player.RenderSprites(j)
-				shape := s.layers[j].Appearance.Shape
+				appearance := &s.layers[j].Appearance
+				mask := masks[appearance.Texture]
 				for k, sprite := range sprites {
 					if k%1024 == 0 && ctx.Err() != nil {
 						return mcp.Result{}, ctx.Err()
 					}
-					if err := o.drawSprite(ctx, pixels, w, h, sprite, shape, additive, &budget); err != nil {
+					if err := o.drawSprite(ctx, pixels, w, h, sprite, appearance, mask, additive, &budget); err != nil {
 						return mcp.Result{}, err
 					}
 				}
@@ -338,13 +350,14 @@ func vfxProject(v matrix.Vec3) matrix.Vec2 {
 	return matrix.Vec2{v[0], .939693*v[1] - .342020*v[2]}
 }
 
-func (o *VFXOptions) drawSprite(ctx context.Context, pixels []vfxPixel, w, h int, s vfx.Sprite, shape string, additive bool, budget *int) error {
+func (o *VFXOptions) drawSprite(ctx context.Context, pixels []vfxPixel, w, h int, s vfx.Sprite, appearance *vfx.Appearance, texture *image.Gray, additive bool, budget *int) error {
 	if s.Color.A() <= 0 || s.Width <= 0 || s.Height <= 0 {
 		return nil
 	}
 	scale := matrix.Float(h) / o.Span
 	center := vfxProject(s.Position.Subtract(o.LookAt)).Scale(scale)
 	up := matrix.Vec2{0, 1}
+	shape := appearance.Shape
 	switch shape {
 	case "flame", "spark":
 		if v := vfxProject(s.Velocity); v.Length() > .01 {
@@ -393,6 +406,18 @@ func (o *VFXOptions) drawSprite(ctx context.Context, pixels []vfxPixel, w, h int
 		return errors.New("vfx: capture exceeds 64 million sprite pixels, reduce resolution or isolate layers")
 	}
 	rgb := matrix.NewVec3(s.Color.R(), s.Color.G(), s.Color.B())
+	// vfx.vert selects a row-major frame by normalized particle age. As
+	// in vfx.frag, a textured decal replaces the default scorched ring.
+	var size, start int
+	if texture != nil {
+		cols, rows := max(1, appearance.Flipbook.Columns), max(1, appearance.Flipbook.Rows)
+		frame := min(int(s.Age*matrix.Float(cols*rows)), cols*rows-1)
+		size = texture.Rect.Dx() / cols
+		start = size * (frame%cols + texture.Stride*(frame/cols))
+		if shape == "decal" {
+			shape = "sprite"
+		}
+	}
 	for j := y0; j < y1; j++ {
 		if j%64 == 0 && ctx.Err() != nil {
 			return ctx.Err()
@@ -403,6 +428,11 @@ func (o *VFXOptions) drawSprite(ctx context.Context, pixels []vfxPixel, w, h int
 			mask := vfxMask(shape, u, t, s.Age, s.Phase)
 			if !(mask > 0) {
 				continue
+			}
+			if texture != nil {
+				x := int((u+1)*.5*matrix.Float(size-1) + .5)
+				y := int((1-t)*.5*matrix.Float(size-1) + .5)
+				mask *= matrix.Float(texture.Pix[start+y*texture.Stride+x]) / 255
 			}
 			p := &pixels[j*w+i]
 			alpha := min(1, mask*matrix.Float(s.Color.A()))

@@ -212,6 +212,12 @@ func (p *Plan) Distortion(i int) bool   { return int(p.layers[i].shape)&15 == di
 func (p *Plan) Light(i int) bool        { return int(p.layers[i].shape)&15 == lightShape }
 func (p *Plan) Additive(i int) bool     { return p.layers[i].additive }
 
+// RGBATexture identifies the shapes that sample straight color and alpha
+// in vfx.frag. Other textured shapes multiply opacity by the red channel.
+func (p *Plan) RGBATexture(i int) bool {
+	return int(p.layers[i].shape)&15 == spriteShape || p.MeshParticle(i) || p.Decal(i)
+}
+
 // FullQuad selects the four-vertex mesh for rectangular artwork and tiny
 // streaks. Other shapes can trim the transparent corners of the quad.
 func (p *Plan) FullQuad(i int) bool {
@@ -323,8 +329,12 @@ func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Floa
 	if err := p.strip.compile(a, l.Capacity); err != nil {
 		return err
 	}
-	if a.Texture != "" && (strings.ContainsAny(a.Texture, "/\\:") || a.Texture == ".." || a.Texture == ".") {
-		return fmt.Errorf("appearance.texture must be a project content ID")
+	if info, ok := BuiltinTexture(a.Texture); ok {
+		if a.Flipbook != info.Flipbook && !(info.Flipbook == (Flipbook{}) && a.Flipbook == (Flipbook{1, 1})) {
+			return fmt.Errorf("appearance.texture %q requires a %dx%d flipbook", a.Texture, max(1, info.Flipbook.Columns), max(1, info.Flipbook.Rows))
+		}
+	} else if strings.ContainsAny(a.Texture, "/\\:") || a.Texture == ".." || a.Texture == "." {
+		return fmt.Errorf("appearance.texture must be a project content ID or a known built-in texture, got %q", a.Texture)
 	}
 	if !finite(a.Aspect) || a.Aspect < 0 {
 		return fmt.Errorf("appearance.aspect must be finite and nonnegative")

@@ -40,13 +40,15 @@ func (w *Workspace) inspectorFuncs() map[string]func(*document.Element) {
 				icon.SetText("\ue5cf")
 			}
 		},
-		"fxSubmit":       w.submitInspector,
-		"fxPage":         w.inspectorPage,
-		"fxOrder":        w.orderMotion,
-		"fxMesh":         func(*document.Element) { w.pickAsset("Mesh", false) },
-		"fxClearMesh":    func(*document.Element) { w.editLayer(func(l *vfx.Layer) { l.Appearance.Mesh = "" }) },
-		"fxTexture":      func(*document.Element) { w.pickAsset("Texture", false) },
-		"fxClearTexture": func(*document.Element) { w.editLayer(clearTexture) },
+		"fxSubmit":         w.submitInspector,
+		"fxPage":           w.inspectorPage,
+		"fxOrder":          w.orderMotion,
+		"fxMesh":           func(*document.Element) { w.pickAsset("Mesh") },
+		"fxClearMesh":      func(*document.Element) { w.editLayer(func(l *vfx.Layer) { l.Appearance.Mesh = "" }) },
+		"fxProjectTexture": func(*document.Element) { w.pickAsset("Texture") },
+		"fxTexture": func(e *document.Element) {
+			w.editLayer(func(l *vfx.Layer) { setTexture(l, e.UI.ToSelect().Value()) })
+		},
 		"fxChannel": func(e *document.Element) {
 			w.inspector.channel, w.inspector.key = e.UI.ToSelect().Value(), 0
 			w.refreshInspector()
@@ -185,8 +187,18 @@ func (w *Workspace) refreshInspector() {
 	w.fx("BlendRow").UI.SetVisibility(shape != "light" && shape != "distortion")
 	w.fx("SoftRow").UI.SetVisibility(shape != "light")
 	w.fx("TextureRow").UI.SetVisibility(shape != "light")
-	w.fx("Texture").InnerLabel().SetText(cmp.Or(texture, "Choose"))
-	w.fx("Flipbook").UI.SetVisibility(texture != "")
+	picker := w.fx("Texture").UI.ToSelect()
+	info, builtin := vfx.BuiltinTexture(texture)
+	if builtin || texture == "" {
+		picker.PickOptionByLabelWithoutEvent(texture)
+	} else {
+		picker.PickOptionWithoutEvent(-1)
+		picker.Caption().SetText(texture)
+	}
+	w.fx("Texture").SetAttribute("title", cmp.Or(texture, "Choose a built-in texture"))
+	w.fx("Flipbook").UI.SetVisibility(texture != "" && (!builtin || info.Flipbook != (vfx.Flipbook{})))
+	w.fx("Columns").UI.SetDisabled(builtin)
+	w.fx("Rows").UI.SetDisabled(builtin)
 	// The marker strings are also the exact dropdown values. Select by
 	// index so even a marker named "Start" remains distinguishable.
 	markers := append([]string{""}, slices.Sorted(maps.Keys(w.model.Effect().Markers))...)
@@ -238,10 +250,6 @@ func (w *Workspace) submitInspector(e *document.Element) {
 		text = e.UI.ToSelect().Value()
 	default:
 		text = strings.TrimSpace(e.UI.ToInput().Text())
-	}
-	if id == "Shape" && text == "sprite" && current.Appearance.Texture == "" {
-		w.pickAsset("Texture", true)
-		return
 	}
 	next := current.Clone(current.Name)
 	if err := w.inspector.setField(&next, id, text); err != nil {
@@ -304,10 +312,14 @@ func setShape(l *vfx.Layer, shape string) {
 	a.Mesh, a.Segments, a.Coil, a.Turns, a.Target = "", 0, 0, 0, matrix.Vec3{}
 	a.Shape = shape
 	switch shape {
+	case "sprite":
+		if a.Texture == "" {
+			setTexture(l, "builtin/vfx/soft_glow")
+		}
 	case "beam":
 		a.Target = matrix.Vec3{2, 1, 0}
 	case "light":
-		clearTexture(l)
+		setTexture(l, "")
 		a.SoftDistance = 0
 		l.Capacity = 1
 	}
@@ -321,15 +333,21 @@ func inspectorNumber(text string) (matrix.Float, error) {
 	return matrix.Float(f), nil
 }
 
-func clearTexture(l *vfx.Layer) {
-	l.Appearance.Texture = ""
-	l.Appearance.Flipbook = vfx.Flipbook{}
-	if l.Appearance.Shape == "sprite" {
+// Change the sheet and its frame layout together, in one undo step. Keep
+// an artist's custom layout if they reselect the same project texture.
+func setTexture(l *vfx.Layer, id string) {
+	if id == l.Appearance.Texture {
+		return
+	}
+	tex, _ := vfx.BuiltinTexture(id)
+	l.Appearance.Texture = id
+	l.Appearance.Flipbook = tex.Flipbook
+	if id == "" && l.Appearance.Shape == "sprite" {
 		l.Appearance.Shape = "glow"
 	}
 }
 
-func (w *Workspace) pickAsset(kind string, sprite bool) {
+func (w *Workspace) pickAsset(kind string) {
 	w.ed.BlurInterface()
 	_, err := content_selector.Show(w.Host, kind, w.ed.Cache(), func(id string) {
 		w.ed.FocusInterface()
@@ -338,14 +356,7 @@ func (w *Workspace) pickAsset(kind string, sprite bool) {
 				l.Appearance.Mesh = id
 				return
 			}
-			if id == "" {
-				clearTexture(l)
-				return
-			}
-			l.Appearance.Texture = id
-			if sprite {
-				setShape(l, "sprite")
-			}
+			setTexture(l, id)
 		})
 	}, func() {
 		w.ed.FocusInterface()

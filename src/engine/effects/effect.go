@@ -111,11 +111,7 @@ func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int, budget B
 		} else {
 			mesh = roundMesh(host.MeshCache())
 		}
-		texID := p.Texture(i)
-		if texID == "" {
-			texID = assets.TextureSquare
-		}
-		tex, err := host.TextureCache().Texture(texID, textures.TextureFilterLinear)
+		tex, err := effectTexture(host.TextureCache(), p.Texture(i), p.RGBATexture(i))
 		if err != nil {
 			return nil, fmt.Errorf("layer %q: %w", p.LayerName(i), err)
 		}
@@ -156,6 +152,38 @@ func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int, budget B
 	}
 	pool.cancel = host.AddAnimationUpdate(pool.update)
 	return pool, nil
+}
+
+func effectTexture(cache *rendering.TextureCache, id string, rgba bool) (*rendering.Texture, error) {
+	const linear = textures.TextureFilterLinear
+	if id == "" {
+		return cache.Texture(assets.TextureSquare, linear)
+	}
+	if _, builtin := vfx.BuiltinTexture(id); !builtin {
+		return cache.Texture(id, linear)
+	}
+	// A single mask can serve both straight-alpha sprites and shapes
+	// that sample the red channel. Upload each encoding only on demand.
+	key := id
+	if !rgba {
+		key += ":mask"
+	}
+	if tex, ok := cache.Find(key, linear); ok {
+		return tex, nil
+	}
+	mask, err := vfx.DecodeTextureMask(id)
+	if err != nil {
+		return nil, err
+	}
+	data := make([]byte, len(mask.Pix)*4)
+	for i, a := range mask.Pix {
+		r := byte(255)
+		if !rgba {
+			r = a
+		}
+		data[4*i], data[4*i+1], data[4*i+2], data[4*i+3] = r, r, r, a
+	}
+	return cache.InsertRawLinearTextureWithPriority(key, data, mask.Rect.Dx(), mask.Rect.Dy(), linear, rendering.TextureUploadPriorityNormal)
 }
 
 // Associate each render stream with its fixed backing array before the

@@ -10,14 +10,48 @@ lifetime**, choose **Opacity** and drag a key down. Click **Show original**
 to compare the plume at the same tick. **Show edits** returns to your draft.
 Choose **Save** to create a project asset in the current Content folder.
 
-**New** starts with one sparks layer. **Open** loads an effect from the project.
+**Effect library** plays an editable copy of a built-in effect. **New**
+starts with one sparks layer. **Open** loads an effect from the project.
 You can also open a `.vfx` asset directly from Content. Switching tabs keeps
 the draft in memory. Save before closing the editor or disabling the workspace.
 
+## Choose a starting effect
+
+![Vulkan gallery of all thirteen built-in effects](../img/vfx-library.png)
+
+Select a name in **Effect library** above the effect name. The original stays
+available for comparison and the first **Save** creates a project asset.
+If the current effect has unsaved edits, save them first or cancel the
+discard prompt. The library needs no imports. Use the times below to find
+a useful frame to pause and edit.
+
+| Effect | Preset ID | Time | Try this edit |
+|---|---|---:|---|
+| Windblown campfire | `campfire` | 3.00 s | Reverse the wind and watch the smoke. |
+| Lantern Glen | `lantern-glen` | 3.30 s | Tint **Lanterns** and solo **High glints**. |
+| Silver Rain | `silver-rain` | 2.50 s | Change the radius of **Ripples** and **Rebound** together. |
+| Frost Crown | `frost-crown` | 0.62 s | Raise **Heart of ice** above the surrounding crystals. |
+| Magma Vent | `magma-vent` | 1.25 s | Move the **jet** marker to retime each eruption. |
+| Verdant Mend | `verdant-mend` | 1.05 s | Move **restore** to delay the rising cross. |
+| Relic Beacon | `relic-beacon` | 2.30 s | Replace **Relic** with a project mesh. |
+| Double pulse | `double-pulse` | 0.88 s | Increase the delay on **Echo**. |
+| Violet Ascension | `violet-ascension` | 1.90 s | Move **release** to change the charge time. |
+| Helix Conduit | `helix-conduit` | 1.00 s | Reverse the direction of **Ion helix**. |
+| Skyfall | `skyfall` | 1.04 s | Change the burst count on **Flying embers**. |
+| Event Horizon | `event-horizon` | 2.20 s | Change the vortex strength of **Inner orbit**. |
+| Solar Wind | `solar-wind` | 3.00 s | Solo **Polar jets** and compare the motion paths. |
+
+The gallery uses the game renderer with a separate camera for each
+composition. A dark floor receives light and decals in the ground scenes.
+For a similar view in the editor, use **Night**, switch off the grid and
+orbit the camera. Run `-integrationtest=vfx-library` to regenerate the
+gallery as `integration_test_vfx_library.png`. Set `KAIJU_VFX_LIBRARY_VIDEO`
+to a fresh MP4 path to record the whole library at 30 FPS instead. Recording
+requires FFmpeg.
+
 Try [Violet Ascension](../examples/vfx/violet-ascension.vfx) for a 15-layer
 spell with a bladed seal, a fractured core, branching lightning, shockwaves
-and tumbling obsidian shards. Copy it into your project's `Content` folder and open the imported
-effect. The five-second loop needs no external textures. Its stone platform
+and tumbling obsidian shards. The five-second loop needs no external textures. Its stone platform
 and pillars belong to the integration scene.
 
 Open [Helix Conduit](../examples/vfx/helix-conduit.vfx) to try the six
@@ -27,6 +61,15 @@ change **Turns** to −4, then clear solo to see it wrap the core. Toggle
 a temporary lit checkerboard for effects with light, decal or distortion
 layers. Click it to switch the floor off or force it on. The floor belongs
 to the preview and stays out of the stage, effect file and undo history.
+
+### Start with a preset in code
+
+In Go, `vfx.Library()` lists the complete compositions. Use
+`vfx.PresetSource("skyfall")` for editable JSON with markers and recipes
+intact, or `vfx.CompilePreset("skyfall")` to [play it directly](#go-playback).
+Use `vfx.Recipes()` for individual layers.
+In Lua, [Blue caldera](../examples/automation/vfx-library.lua) shows how
+to find a preset, change one layer and capture four frames without saving.
 
 ## Edit a layered effect
 
@@ -117,7 +160,7 @@ scene are test geometry and are separate from the effect.
 
 ## Compose a spell
 
-Copy [Double pulse](../examples/vfx/double-pulse.vfx) into `Content`.
+Choose [Double pulse](../examples/vfx/double-pulse.vfx) in **Effect library**.
 The spiral rises first. Move the
 `release` marker to shift both shockwaves together while keeping the second
 ring 0.15 seconds behind the first. Use **Restart** to replay the one-shot.
@@ -187,6 +230,9 @@ marker references and inspect the reserved capacity.
 
 ```powershell
 $env:CGO_ENABLED = '0'
+go run ./tools/vfxcheck -library
+go run ./tools/vfxcheck -library -json skyfall magma-vent
+go run ./tools/vfxcheck -library -expand double-pulse
 go run ./tools/vfxcheck ./vfx/campfire.vfx ../docs/examples/vfx/violet-ascension.vfx
 go run ./tools/vfxcheck -json ./vfx/campfire.vfx
 go run ./tools/vfxcheck -expand ./vfx/campfire.vfx
@@ -278,7 +324,7 @@ wrong-length vectors are errors.
 | `appearance.shape` | `flame`, `glow`, `smoke`, `spark`, `orb`, `sigil`, `sprite`, `arc`, `shockwave`, `shard`, `beam`, `ribbon`, `mesh`, `decal`, `distortion` or `light`. Flames and sparks follow projected velocity. |
 | `appearance.blend` | `weighted` (default) for smoke, fire and translucent surfaces, or `additive` for emitted light. |
 | `appearance.softDistance` | Fade within this view-space distance of opaque surfaces, in world units. Zero disables fading. Positive values range from 0.0001 to 1,000. |
-| `appearance.texture` | Project texture ID. Required for `sprite`. Sprites, meshes and decals use RGBA. Other procedural shapes use the red channel as a mask. Lights have no texture. |
+| `appearance.texture` | Project texture ID or [built-in mask](../engine/vfx_materials.md). Required for `sprite`. Sprites, meshes and decals use RGBA. Other procedural shapes use the red channel as a mask. Lights have no texture. |
 | `appearance.flipbook` | Optional `columns` and `rows` from 1 to 32 each. Plays the texture's cells from left to right, top to bottom, once over the particle's life. |
 | `appearance.size`, `aspect` | Width keys in world units and height divided by width. Default aspect is 1. |
 | `appearance.color`, `opacity` | RGB hex keys and optional opacity keys from 0 to 1. Default opacity is 1. |
@@ -382,13 +428,14 @@ To tune the spell, start with the following shapes.
 - `shard` spins a faceted 3D crystal about two axes. Increase aspect to
   elongate it and use a ring emitter with a vortex to orbit the seal.
 
-For an animated explosion, try this `appearance` object with the content ID
-of a 4×4 RGBA sheet. Give every cell equal dimensions and pad the artwork
-inside each cell for filtering at smaller mip levels.
+For animated fire, choose **Turbulent flame** in the inspector's **Texture**
+menu. Kaiju sets the 4×4 layout automatically. The folder button opens the
+project texture picker. For custom sheets, give every cell equal dimensions
+and pad the artwork inside each cell for filtering at smaller mip levels.
 
 ```json
 {
-  "shape": "sprite", "texture": "replace-with-texture-id",
+  "shape": "sprite", "texture": "builtin/vfx/flame_turbulent",
   "flipbook": {"columns": 4, "rows": 4},
   "blend": "additive", "softDistance": 0.18,
   "size": [0.4, 1.75, 2.1], "color": ["#ffffff", "#ffa657"],
@@ -452,7 +499,7 @@ Call pool and playback methods on the host thread.
 
 ```go
 // Import kaijuengine.com/engine/effects, kaijuengine.com/vfx and kaijuengine.com/matrix.
-plan, err := vfx.Campfire()
+plan, err := vfx.CompilePreset("campfire")
 if err != nil {
     return err
 }
@@ -621,6 +668,7 @@ Set-Location ..
 .\kaijuengine.com.exe -integrationtest=campfire
 .\kaijuengine.com.exe -integrationtest=effect-preview
 .\kaijuengine.com.exe -integrationtest=vfx-workspace
+.\kaijuengine.com.exe -integrationtest=vfx-library
 .\kaijuengine.com.exe -integrationtest=automation-vfx
 .\kaijuengine.com.exe -integrationtest=violet-ascension
 .\kaijuengine.com.exe -integrationtest=vfx-materials
