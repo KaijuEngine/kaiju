@@ -81,10 +81,15 @@ func (w *Workspace) openSource(id string, data []byte, reset bool) {
 		w.fail(err)
 		return
 	}
+	w.installSource(id, model, model.Data(), reset)
+	w.message("Ready")
+}
+
+func (w *Workspace) installSource(id string, model *vfxdoc.Document, baseline []byte, reset bool) {
 	model.SetCheck(func(plan *vfx.Plan) error { return w.player.replace(w.Host, plan, false) })
-	w.assetID = id
+	w.assetID, w.pendingPath = id, ""
 	w.model = model
-	w.baseline = model.Data()
+	w.baseline = baseline
 	if reset {
 		w.selected = 0
 		w.revealSelection = false
@@ -94,7 +99,6 @@ func (w *Workspace) openSource(id string, data []byte, reset bool) {
 	}
 	w.modified = time.Time{}
 	w.changed()
-	w.message("Ready")
 }
 
 func (w *Workspace) checkSource() {
@@ -162,11 +166,17 @@ func (w *Workspace) save(asCopy bool) error {
 			return errors.New(conflictMessage)
 		}
 	}
-	cc, err := content_database.SaveDocument(w.model.Effect().Name, id, w.model.Data(), content_database.Effect{}, fs, cache)
+	var cc content_database.CachedContent
+	var err error
+	if !asCopy && id == "" && w.pendingPath != "" {
+		cc, err = content_database.CreateDocumentAt(fs, cache, w.pendingPath, w.model.Data())
+	} else {
+		cc, err = content_database.SaveDocument(w.model.Effect().Name, id, w.model.Data(), content_database.Effect{}, fs, cache)
+	}
 	if err != nil {
 		return err
 	}
-	w.assetID = cc.Id()
+	w.assetID, w.pendingPath = cc.Id(), ""
 	w.endComparison()
 	w.model.MarkSaved()
 	w.baseline = w.model.Data()
@@ -181,16 +191,16 @@ func (w *Workspace) save(asCopy bool) error {
 }
 
 func (w *Workspace) refreshSource() {
-	path := "New asset"
-	if w.assetID != "" {
-		path = w.ed.Cache().SourcePath(w.assetID)
+	path := w.sourcePath()
+	if path == "" {
+		path = "New asset"
 	}
 	if w.model.Dirty() {
 		path = "* " + path
 	}
 	w.element("sourceState").InnerLabel().SetText(path)
 	w.element("reloadEffect").UI.SetDisabled(w.assetID == "")
-	w.element("compare").UI.SetDisabled(!w.model.Dirty())
+	w.element("compare").UI.SetDisabled(bytes.Equal(w.model.Data(), w.baseline))
 	w.element("undoEffect").UI.SetDisabled(!w.model.CanUndo())
 	w.element("redoEffect").UI.SetDisabled(!w.model.CanRedo())
 }
@@ -229,6 +239,7 @@ func (w *Workspace) finish(err error, index int) bool {
 }
 
 func (w *Workspace) changed() {
+	w.capture.Close()
 	w.endComparison()
 	w.selected = min(max(0, w.selected), w.model.Plan().Layers()-1)
 	w.player.setDuration(previewDuration(w.model.Effect()))

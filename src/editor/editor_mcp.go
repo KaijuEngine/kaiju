@@ -115,7 +115,6 @@ func (ed *Editor) automationSession() session.Session {
 	if ed.mcpServer != nil {
 		s.Tools = &ed.mcpServer.tools
 	}
-	s.Capture = live.capture
 	return s
 }
 func (ed *Editor) AutomationHelp() string {
@@ -179,6 +178,16 @@ func (l *liveAdapter) document() *authoring.Document {
 }
 func (l *liveAdapter) Snapshot(ctx context.Context) (*authoring.Document, error) {
 	v, err := l.main(ctx, func() (any, error) { return l.document(), nil })
+	if err != nil {
+		return nil, err
+	}
+	return v.(*authoring.Document), nil
+}
+
+func (l *liveAdapter) VFXProject(ctx context.Context) (*authoring.Document, error) {
+	v, err := l.main(ctx, func() (any, error) {
+		return &authoring.Document{Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem()}, nil
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -283,10 +292,15 @@ func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Docume
 }
 
 func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args) (any, error) {
+	if name == "vfx.gpu_profile" {
+		return l.profileVFXGPU(ctx, args)
+	}
 	return l.main(ctx, func() (any, error) {
 		ed := l.ed
 		m := ed.stageView.Manager()
 		switch name {
+		case "vfx.current", "vfx.preview":
+			return l.invokeVFX(name, args)
 		case "ui.preview":
 			w, ok := ed.Workspace("ui")
 			previewer, available := w.(interface{ PreviewLayout(string) error })
@@ -413,17 +427,20 @@ func (l *liveAdapter) authorize(id editor_action.ActionID) error {
 	return nil
 }
 
-func (l *liveAdapter) capture(ctx context.Context, a session.Args) (mcp.Result, error) {
+func (l *liveAdapter) Capture(ctx context.Context, a session.Args) (mcp.Result, error) {
 	ed := l.ed
 	if a["variation"] != nil {
 		return mcp.Result{}, errors.New("render a private variation in a headless session or accept it before capturing the editor")
 	}
 	target, _ := a["target"].(string)
+	if target == "vfx" {
+		return l.captureVFX(ctx, a)
+	}
 	if target == "" || target == "editor" || target == "window" {
 		return aidriver.Capture(ctx, ed.host, a)
 	}
 	if target != "viewport" && target != "ui" {
-		return mcp.Result{}, errors.New("choose editor, viewport or ui")
+		return mcp.Result{}, errors.New("choose editor, viewport, ui or vfx")
 	}
 	if target == "ui" && a["settle"] == nil {
 		a["settle"] = 3

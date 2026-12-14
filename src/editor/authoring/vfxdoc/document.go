@@ -62,6 +62,16 @@ func New(data []byte) (*Document, error) {
 	return &Document{revision: r, history: [][]byte{data}, saved: data}, nil
 }
 
+// NewDraft starts a source that has never been saved. Replacing it must
+// trigger the same unsaved-work checks as a hand-edited document.
+func NewDraft(data []byte) (*Document, error) {
+	d, err := New(data)
+	if err == nil {
+		d.saved = nil
+	}
+	return d, err
+}
+
 func decode(data []byte) (revision, error) {
 	var r revision
 	var err error
@@ -123,7 +133,24 @@ func (d *Document) commit(s source) error {
 	if err != nil {
 		return err
 	}
-	data = append(data, '\n')
+	return d.commitBytes(append(data, '\n'))
+}
+
+// WithSource prepares a single undo step without changing the live document
+// or calling its playback binder. The caller binds the returned plan before
+// publishing it. Old revisions are immutable and can be shared.
+func (d *Document) WithSource(data []byte) (*Document, error) {
+	next := *d
+	next.history = slices.Clone(d.history)
+	next.check = nil
+	if err := next.commitBytes(bytes.Clone(data)); err != nil {
+		return nil, err
+	}
+	next.check = d.check
+	return &next, nil
+}
+
+func (d *Document) commitBytes(data []byte) error {
 	if bytes.Equal(data, d.Data()) {
 		return nil
 	}

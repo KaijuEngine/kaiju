@@ -1,0 +1,129 @@
+package automation
+
+import (
+	"bytes"
+	"encoding/json"
+	"image/png"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"kaijuengine.com/automation/mcp"
+	"kaijuengine.com/editor/authoring"
+)
+
+func TestVFXSession(t *testing.T) {
+	root, o := contentProject(t)
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	server := httptest.NewServer(mcp.HTTPHandler("fx", h))
+	defer server.Close()
+	client := mcp.Client(server.URL+"/mcp", "fx")
+	sample, err := os.ReadFile("../../../docs/examples/automation/vfx.lua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sheet := run(t, client, string(sample))
+	cfg, err := png.DecodeConfig(bytes.NewReader(sheet.PNG))
+	if err != nil || cfg.Width != 960 || cfg.Height != 540 {
+		t.Fatal("bad sheet", cfg, err)
+	}
+	run(t, client, `
+ local f=kaiju.vfx
+ assert(kaiju.supports('vfx') and not kaiju.supports('vfx.live'))
+ assert(#f.schema()>100)
+ local original=f.current()
+ assert(original.name=='Twin halos' and #original.layers==3 and original.time==0.8)
+ f.patch{set={markers={release=1.1}},revision=original.revision}
+ assert(f.inspect().markers.release==1.1)
+ f.patch{layer='Echo',set={appearance={emission=4}}}
+ f.variation{name='Late'}`)
+	run(t, client, `
+ local f=kaiju.vfx
+ assert(#f.variations()==1 and f.current().markers.release==0.6)
+ assert(f.inspect{variation="Late",layer="Echo"}.layer.appearance.emission==4)
+ assert(f.profile{time=1,variation="Late"}.ticks==61)
+ assert(f.source{}~=f.source{variation="Late"})`)
+	capture := func(a Args) []byte {
+		a["target"] = "vfx"
+		a["time"] = 0.8
+		raw, _ := json.Marshal(a)
+		r, e := client(t.Context(), "capture", raw)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return r.PNG
+	}
+	original, late := capture(Args{}), capture(Args{"variation": "Late"})
+	if bytes.Equal(original, late) {
+		t.Fatal("variation didn't change the image")
+	}
+	run(t, client, `kaiju.vfx.preview{variation="Late"}`)
+	if !bytes.Equal(late, capture(Args{})) {
+		t.Fatal("preview changed seeded sample")
+	}
+	run(t, client, `kaiju.vfx.discard{name="Late"}`)
+	run(t, client, `local f=kaiju.vfx;assert(#f.variations()==0);f.current();f.save{path="Content/Twin.vfx"}`)
+	run(t, client, `local f=kaiju.vfx;assert(f.current().id~="");f.patch{set={seed=42}};f.save{}`)
+	run(t, client, `assert(kaiju.vfx.inspect{path="Content/Twin.vfx"}.seed==42)`)
+	run(t, client, `local f=kaiju.vfx; f.open{path='Content/Twin.vfx'}; f.remove{layer='Charge'};f.save{}`)
+	reopened, err := authoring.Open(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	read := Session("headless", &Offline{Current: reopened}, Permissions{}).Handler()
+	run(t, read, `local f=kaiju.vfx
+ local x=f.inspect{path="Content/Twin.vfx"}
+ assert(#x.layers==2 and x.markers.release==1.1 and x.id~="")
+ assert(f.profile{id=x.id,time=1.2}.live>0)
+ assert(f.source{id=x.id}:find("builtin/shockwave",1,true))`)
+	if _, err := os.Stat(filepath.Join(root, "Content/Twin.vfx")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestVFXIsolation(t *testing.T) {
+	root, o := contentProject(t)
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	ro := Session("headless", o, Permissions{}).Handler()
+	const start = `local f=kaiju.vfx;f.create{path="Content/Fail.vfx",recipe="builtin/campfire"};`
+	for _, tc := range []struct {
+		call         mcp.Handler
+		script, want string
+	}{
+		{ro, "f.save()", "permission"},
+		{h, "f.save();error('cancel')", "cancel"},
+		{h, "f.save();return function() end", "serialize"},
+		{h, "f.preview{};error('cancel')", "cancel"},
+		{h, "f.variation{name='Trial'};error('cancel')", "cancel"},
+		{h, "f.preview{solo='missing'}", "unknown"},
+		{h, "f.patch{layer='Smoke',set={rate=-2}}", "rate"},
+		{h, "f.patch{revision='old',set={seed=123}}", "revision"},
+		{h, "kaiju.stage.current():create('cube');f.preview{}", "separately"},
+		{h, "f.variation{name='Trial'};kaiju.stage.current():create('cube')", "queue"},
+		{h, "f.preview{};f.save()", "queue"},
+	} {
+		raw, _ := json.Marshal(Args{"script": start + tc.script})
+		if _, err := tc.call(t.Context(), "execute", raw); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v", tc.script, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "Content/Fail.vfx")); !os.IsNotExist(err) || len(o.Current.Stage.Entities) != 0 {
+		t.Fatal("failed script wrote project")
+	}
+	for _, name := range []string{"vfx.create", "vfx.patch", "vfx.preview", "vfx.variation", "vfx.discard", "vfx.save", "vfx.current"} {
+		raw, _ := json.Marshal(Args{"query": name})
+		if _, err := h(t.Context(), "inspect", raw); err == nil {
+			t.Fatal(name)
+		}
+	}
+	run(t, h, `assert(#kaiju.vfx.variations()==0)`)
+	run(t, ro, start+`f.preview{time=0.5,solo='Smoke'}`)
+	run(t, ro, `local f=kaiju.vfx;assert(f.current().time==0.5); f.remove{layer="Smoke"}`)
+	run(t, ro, `assert(kaiju.vfx.inspect{layer="Smoke"}.layer.name=="Smoke")`)
+	if _, err := h(t.Context(), "capture", json.RawMessage(`{"target":"vfx"}`)); err == nil {
+		t.Fatal("session leaked its private preview")
+	}
+}

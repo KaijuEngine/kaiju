@@ -86,6 +86,13 @@ An instrumented game with no token runs with MCP disabled. Ordinary game builds 
 
 Start with `inspect` and `{"query":"session"}` to identify the session and its capabilities. Request `help` for the relevant namespace before writing Lua.
 
+For [particle effects](automation.md#author-effects), search `vfx`. Inspect
+`vfx.current` for the editor's unsaved source summary and `vfx.profile` for a
+seeded simulation. After publishing a draft with `kaiju.vfx.preview{}`, call
+`capture` with `{"target":"vfx","times":[0.4,0.8,1.2],"columns":3}`.
+Attached capture uses the real Vulkan viewport. Headless capture is a CPU
+diagnostic. Both return one PNG and per-frame metadata.
+
 | Tool | Example arguments | Result |
 |---|---|---|
 | `help` | `{"query":"game"}` | Matching operation names and usage examples |

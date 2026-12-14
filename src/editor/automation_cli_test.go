@@ -65,6 +65,15 @@ func TestAutomationCLI(t *testing.T) {
 	if out, err := call("run", filepath.Join("..", "..", "docs", "examples", "automation", "components.lua")); err != nil || !strings.Contains(out, `"name":"FOV"`) {
 		t.Fatal(out, err)
 	}
+	if _, err := call("eval", `kaiju.vfx.create{recipe="builtin/campfire"};kaiju.vfx.save{path="Content/Fire.vfx"}`, "--allow-save"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := call("render", "--effect", "Content/Fire.vfx", "--time", "0.5", "--out", filepath.Join(root, "fire.png")); err != nil || !strings.Contains(out, `"time":0.5`) {
+		t.Fatal(out, err)
+	}
+	if out, err := call("inspect", "vfx.inspect", "--params", `{"path":"Content/Fire.vfx","layer":"Smoke"}`); err != nil || !strings.Contains(out, `"name":"Smoke"`) {
+		t.Fatal(out, err)
+	}
 	if _, err := call("eval", "kaiju.stage.current():save()"); err == nil || !strings.Contains(err.Error(), "permission") {
 		t.Fatal(err)
 	}

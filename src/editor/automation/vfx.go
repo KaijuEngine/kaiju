@@ -1,0 +1,354 @@
+package automation
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"kaijuengine.com/automation/mcp"
+	"kaijuengine.com/automation/session"
+	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/vfx"
+)
+
+var vfxMethods = []method{
+	table("vfx.schema", session.Read, "kaiju.vfx.schema() returns the .vfx JSON Schema as text.", effectCall),
+	table("vfx.create", session.Draft, "kaiju.vfx.create{name='Bonfire',recipe='builtin/campfire'} starts a script-local draft. Or use source=JSON text or table. Optional path under Content/.", effectCall),
+	table("vfx.open", session.Draft, "kaiju.vfx.open{path='Content/Fire.vfx'} loads a saved effect. Or pass id or variation instead.", effectCall),
+	table("vfx.current", session.Read, "kaiju.vfx.current() reads the unsaved editor effect or headless preview into this script, with playback and revision information.", effectCall),
+	table("vfx.inspect", session.Read, "kaiju.vfx.inspect{layer='Smoke'} returns budgets, markers, revision and optionally an expanded layer. Omit layer for a summary. Optional path, id or variation.", effectCall),
+	table("vfx.source", session.Read, "kaiju.vfx.source{} returns the original JSON including recipes. Optional path, id or variation.", effectCall),
+	table("vfx.validate", session.Read, "kaiju.vfx.validate{} compiles the draft, saved path, variation or supplied source. Check layer budgets and texture references.", effectCall),
+	table("vfx.patch", session.Draft, "kaiju.vfx.patch{layer='Sparks',set={rate=50,capacity=136}} merges fields, replacing arrays. Omit layer for effect fields such as set={markers={release=1.5}}. Optional revision.", effectCall),
+	table("vfx.replace", session.Draft, "kaiju.vfx.replace{source=json} replaces the entire draft with valid JSON text or a table.", effectCall),
+	table("vfx.add", session.Draft, "kaiju.vfx.add{name='Pulse',recipe='builtin/shockwave'} appends a layer. Other recipes include builtin/spiral, builtin/smoke and builtin/sparks.", effectCall),
+	table("vfx.remove", session.Draft, "kaiju.vfx.remove{layer='Pulse'} removes a named layer.", effectCall),
+	table("vfx.profile", session.Read, "kaiju.vfx.profile{time=2} replays the seeded CPU simulation and reports timings and per-layer live, peak and dropped counts. Optional path, id, variation or layer.", effectCall),
+	table("vfx.preview", session.Command, "kaiju.vfx.preview{time=1.2,playing=false} publishes this draft after success. Optional solo layer or variation. Use kaiju.render.capture{target='vfx',times={0.5,1,2},columns=3} for a PNG contact sheet.", effectCall),
+	table("vfx.variation", session.Command, "kaiju.vfx.variation{name='Windy'} keeps this draft private in the session. Use vfx.open{variation='Windy'} to edit it or vfx.preview{variation='Windy'} to apply.", effectCall),
+	table("vfx.variations", session.Read, "kaiju.vfx.variations() lists private VFX drafts, paths and revisions.", effectCall),
+	table("vfx.discard", session.Command, "kaiju.vfx.discard{name='Windy'} drops one private draft. Optional revision.", effectCall),
+	table("vfx.save", session.Save, "kaiju.vfx.save{path='Content/Fire.vfx'} queues one new asset. Omit path to update an opened draft. Requires save permission. Read action.id after commit.", effectCall),
+}
+
+// A snapshot borrows immutable source bytes, never a workspace model or GPU
+// resource. Keep the editor's concurrency token separate from the source hash.
+type effectSnapshot struct {
+	authoring.VFXDraft
+	editorRevision string
+}
+
+type effectSession struct {
+	live     bool
+	preview  effectSnapshot
+	options  Args
+	variants map[string]effectSnapshot
+}
+
+type effectBatch struct {
+	effectSnapshot
+	project     *Document
+	fromPreview bool
+	commit      func() (any, error)
+}
+
+func (b *batch) currentEffect() (Args, error) {
+	if !b.fx.live {
+		if b.fx.preview.Data == nil {
+			return nil, errors.New("no VFX preview, use vfx.create or vfx.open and vfx.preview first")
+		}
+		b.effect.effectSnapshot = b.fx.preview
+		b.effect.fromPreview = true
+		return maps.Clone(b.fx.options), nil
+	}
+	raw, err := b.a.Invoke(b.ctx, "vfx.current", nil)
+	if err != nil {
+		return nil, err
+	}
+	info, ok := raw.(Args)
+	if !ok {
+		return nil, errors.New("invalid VFX workspace response")
+	}
+	var snap effectSnapshot
+	snap.Data, _ = info["data"].([]byte)
+	snap.Baseline, _ = info["baseline"].([]byte)
+	snap.ID, _ = info["id"].(string)
+	snap.Path, _ = info["path"].(string)
+	snap.editorRevision, _ = info["revision"].(string)
+	if len(snap.Data) == 0 || snap.editorRevision == "" {
+		return nil, errors.New("missing VFX source or revision")
+	}
+	b.effect.effectSnapshot = snap
+	meta := maps.Clone(info)
+	delete(meta, "data")
+	delete(meta, "baseline")
+	delete(meta, "revision")
+	return meta, nil
+}
+
+func (fx *effectSession) variant(a Args) (effectSnapshot, error) {
+	name, _ := a["variation"].(string)
+	snap, ok := fx.variants[name]
+	if !ok {
+		return snap, fmt.Errorf("unknown VFX variation %q", name)
+	}
+	if a["path"] != nil || a["id"] != nil || a["source"] != nil {
+		return snap, errors.New("choose a VFX variation or a source, not both")
+	}
+	return snap, nil
+}
+
+func (b *batch) effectRead(name string, a Args) (any, error) {
+	v := b.effect.VFXDraft
+	if a["variation"] != nil {
+		snap, err := b.fx.variant(a)
+		if err != nil {
+			return nil, err
+		}
+		v = snap.VFXDraft
+		a = maps.Clone(a)
+		delete(a, "variation")
+	} else if v.Data == nil && a["path"] == nil && a["id"] == nil && a["source"] == nil {
+		if _, err := b.currentEffect(); err != nil {
+			return nil, err
+		}
+		v = b.effect.VFXDraft
+	}
+	if name == "vfx.profile" {
+		for key := range a {
+			switch key {
+			case "time", "solo", "layer", "path", "id":
+			default:
+				return nil, fmt.Errorf("unexpected VFX profiling option %q", key)
+			}
+		}
+		if a["path"] != nil || a["id"] != nil {
+			if _, err := v.Call(b.ctx, b.effect.project, "vfx.open", effectLocation(a)); err != nil {
+				return nil, err
+			}
+		}
+		return profileVFX(b.ctx, v.Data, a)
+	}
+	return v.Call(b.ctx, b.effect.project, name, a)
+}
+
+func effectLocation(a Args) Args {
+	out := Args{}
+	for _, key := range []string{"path", "id"} {
+		if v, ok := a[key]; ok {
+			out[key] = v
+		}
+	}
+	return out
+}
+
+func effectCall(b *batch, name string, a Args) (any, error) {
+	if b.preview != "" {
+		return nil, errors.New("use vfx.variation outside stage previews")
+	}
+	e := &b.effect
+	switch name {
+	case "vfx.schema":
+		return string(vfx.Schema()), nil
+	case "vfx.variations":
+		list := []Args{}
+		for _, k := range slices.Sorted(maps.Keys(b.fx.variants)) {
+			v := b.fx.variants[k]
+			list = append(list, Args{"name": k, "path": v.Path, "id": v.ID, "revision": v.Revision()})
+		}
+		return list, nil
+	case "vfx.current":
+		meta, err := b.currentEffect()
+		if err != nil {
+			return nil, err
+		}
+		info, err := e.Call(b.ctx, e.project, "vfx.inspect", nil)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(info.(Args), meta)
+		return info, nil
+	case "vfx.open", "vfx.create":
+		if name == "vfx.open" && a["variation"] != nil {
+			snap, err := b.fx.variant(a)
+			if err != nil {
+				return nil, err
+			}
+			e.effectSnapshot = snap
+			e.fromPreview = false
+			return e.Call(b.ctx, e.project, "vfx.inspect", nil)
+		}
+		info, err := e.Call(b.ctx, e.project, name, a)
+		if err == nil {
+			e.editorRevision = ""
+			e.fromPreview = false
+		}
+		return info, err
+	case "vfx.inspect", "vfx.source", "vfx.validate", "vfx.profile":
+		return b.effectRead(name, a)
+	case "vfx.gpu_profile":
+		if err := b.independent(); err != nil {
+			return nil, err
+		}
+		if e.Data != nil {
+			return nil, errors.New("profile the visible VFX preview in a separate script")
+		}
+		b.action, b.params = name, a
+		return true, nil
+	case "vfx.save", "vfx.preview", "vfx.seek", "vfx.variation", "vfx.discard":
+		if err := b.independent(); err != nil {
+			return nil, err
+		}
+	default:
+		return e.Call(b.ctx, e.project, name, a)
+	}
+	switch name {
+	case "vfx.save":
+		info, err := e.Call(b.ctx, e.project, name, a)
+		if err != nil {
+			return nil, err
+		}
+		e.commit = func() (any, error) {
+			if !b.p.Save {
+				return nil, errors.New("save permission required")
+			}
+			if live, ok := b.a.(interface {
+				SaveVFX(context.Context, *Document, *authoring.VFXDraft, string) (Args, error)
+			}); ok {
+				return live.SaveVFX(b.ctx, e.project, &e.VFXDraft, e.editorRevision)
+			}
+			saved, err := b.a.WriteContent(b.ctx, e.project, e.Save)
+			if err == nil && e.fromPreview {
+				b.fx.preview = e.effectSnapshot
+				delete(b.fx.options, "solo")
+			}
+			return saved, err
+		}
+		return info, nil
+	case "vfx.preview", "vfx.seek":
+		return b.previewEffect(name, a)
+	}
+	k, _ := a["name"].(string)
+	if strings.TrimSpace(k) == "" || len(k) > 128 {
+		return nil, errors.New("choose a VFX variation name of 1..128 bytes")
+	}
+	snap, found := b.fx.variants[k]
+	if name == "vfx.discard" {
+		if !found || a["revision"] != nil && a["revision"] != snap.Revision() {
+			return nil, errors.New("unknown or changed VFX variation")
+		}
+		e.commit = func() (any, error) { delete(b.fx.variants, k); return Args{"discarded": k}, nil }
+	} else {
+		if found || len(b.fx.variants) >= 8 {
+			return nil, errors.New("discard an existing VFX variation first (8 unique names maximum)")
+		}
+		if e.Data == nil {
+			return nil, errors.New("load a VFX draft before storing a variation")
+		}
+		e.commit = func() (any, error) {
+			if b.fx.variants == nil {
+				b.fx.variants = map[string]effectSnapshot{}
+			}
+			b.fx.variants[k] = e.effectSnapshot
+			return Args{"variation": k, "revision": e.Revision()}, nil
+		}
+	}
+	return true, nil
+}
+
+func (b *batch) previewEffect(name string, a Args) (any, error) {
+	e := &b.effect
+	opts := Args{}
+	for key, value := range a {
+		switch key {
+		case "time", "playing", "solo":
+			opts[key] = value
+		case "variation":
+			if name == "vfx.seek" {
+				return nil, errors.New("use vfx.preview to apply a variation")
+			}
+		default:
+			return nil, fmt.Errorf("unknown %s option %q", name, key)
+		}
+	}
+	if name == "vfx.seek" {
+		if a["time"] == nil || e.Data != nil {
+			return nil, errors.New("seek the current effect with vfx.seek{time=seconds} in its own script or use vfx.preview")
+		}
+		b.action, b.params = "vfx.preview", opts
+		return true, nil
+	}
+	if a["variation"] != nil {
+		snap, err := b.fx.variant(a)
+		if err != nil {
+			return nil, err
+		}
+		e.effectSnapshot = snap
+	}
+	if e.Data == nil {
+		return nil, errors.New("use vfx.create, vfx.open or vfx.current before previewing")
+	}
+	if b.fx.live {
+		opts["data"], opts["baseline"], opts["revision"] = e.Data, e.Baseline, e.editorRevision
+		opts["path"], opts["id"] = e.Path, e.ID
+		b.action, b.params = name, opts
+	} else {
+		if playing, ok := opts["playing"]; ok && playing != false {
+			return nil, errors.New("headless VFX previews are paused")
+		}
+		o, err := VFXSamples(opts, false)
+		if err != nil {
+			return nil, err
+		}
+		if len(o.Solo) > 0 {
+			plan, err := vfx.Parse(e.Data)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := o.visibleLayers(plan); err != nil {
+				return nil, err
+			}
+		}
+		opts["time"], opts["playing"] = o.Times[0], false
+		e.commit = func() (any, error) {
+			b.fx.preview, b.fx.options = e.effectSnapshot, opts
+			return Args{"target": "vfx", "time": opts["time"], "revision": e.Revision()}, nil
+		}
+	}
+	return true, nil
+}
+
+func (w *workspace) captureEffect(ctx context.Context, a Args) (mcp.Result, error) {
+	snap := w.fx.preview
+	switch {
+	case a["variation"] != nil:
+		var err error
+		snap, err = w.fx.variant(a)
+		if err != nil {
+			return mcp.Result{}, err
+		}
+	case a["path"] != nil || a["id"] != nil:
+		d, err := w.a.Snapshot(ctx)
+		if err != nil {
+			return mcp.Result{}, err
+		}
+		if _, err = snap.Call(ctx, d, "vfx.open", effectLocation(a)); err != nil {
+			return mcp.Result{}, err
+		}
+	default:
+		if snap.Data == nil {
+			return mcp.Result{}, errors.New("preview a VFX draft or specify a path, id or variation")
+		}
+		a = maps.Clone(a)
+		if a["time"] == nil && a["times"] == nil {
+			a["time"] = w.fx.options["time"]
+		}
+		if a["solo"] == nil && a["layer"] == nil && w.fx.options["solo"] != nil {
+			a["solo"] = w.fx.options["solo"]
+		}
+	}
+	return captureVFX(ctx, snap.Data, a)
+}

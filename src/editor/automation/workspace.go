@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"kaijuengine.com/automation/components"
+	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/project"
@@ -62,7 +63,7 @@ var handleOperations = []session.Operation{
 }
 
 func Session(mode string, a Adapter, p Permissions) session.Session {
-	caps := []string{"stage", "assets", "history", "animation", "ui", components.Capability}
+	caps := []string{"stage", "assets", "history", "animation", "ui", "vfx", components.Capability}
 	if p.Save {
 		caps = append(caps, "save")
 	}
@@ -84,20 +85,46 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	for _, m := range documentMethods {
 		register(m)
 	}
+	for _, m := range vfxMethods {
+		register(m)
+	}
 	for _, op := range components.Operations() {
 		register(method{op, inspectComponents})
 	}
 	if mode == "editor" {
-		caps = append(caps, "viewport", "capture", "actions", "ui.preview")
+		caps = append(caps, "viewport", "capture", "actions", "ui.preview", "vfx.live")
 		register(previewLayout)
+		register(table("vfx.seek", session.Command, "kaiju.vfx.seek{time=1.2,playing=false} moves the live playhead without editing. Optional solo layer name.", effectCall))
+		register(table("vfx.gpu_profile", session.Command, "kaiju.vfx.gpu_profile{frames=30} samples Vulkan frame and pass timings in the active VFX workspace. Read action after commit. Includes other editor rendering.", effectCall))
+		ops = append(ops, session.Operation{Name: "capture", Usage: "Capture editor, viewport, ui or vfx. For vfx use time in seconds or times and columns for a contact sheet."})
 		ops = append(ops, editorOperations...)
 	}
 	w := &workspace{a: a, p: p, variants: map[string]variation{}, methods: methods}
+	w.fx.live = mode == "editor"
 	s := session.Session{Mode: mode, Capabilities: caps, Operations: ops, Begin: func(ctx context.Context) session.Batch { return &batch{workspace: w, ctx: ctx} }}
+	if live, ok := a.(interface {
+		Capture(context.Context, Args) (mcp.Result, error)
+	}); ok && w.fx.live {
+		s.Capture = func(ctx context.Context, a Args) (mcp.Result, error) {
+			if _, supplied := a["variationData"]; supplied {
+				return mcp.Result{}, errors.New("use a named variation")
+			}
+			if a["target"] == "vfx" && a["variation"] != nil {
+				snap, err := w.fx.variant(a)
+				if err != nil {
+					return mcp.Result{}, err
+				}
+				a = maps.Clone(a)
+				delete(a, "variation")
+				a["variationData"] = snap.Data
+			}
+			return live.Capture(ctx, a)
+		}
+	}
 	if mode == "headless" {
 		s.Capture = w.capture
 		s.Capabilities = append(s.Capabilities, "capture")
-		s.Operations = append(s.Operations, session.Operation{Name: "capture", Usage: "Windowless Vulkan geometry preview. Choose target geometry, material (first texture and tint), depth, object_ids, normals, lighting or wireframe. Optional width, height, camera, eye, lookAt, variation and time in clip seconds."})
+		s.Operations = append(s.Operations, session.Operation{Name: "capture", Usage: "Windowless Vulkan geometry preview. Choose target geometry, material (first texture and tint), depth, object_ids, normals, lighting or wireframe. Optional width, height, camera, eye, lookAt, variation and time in clip seconds. Target vfx gives a CPU sprite diagnostic of the current preview, path or variation. Use time or times and columns, optional layer."})
 	}
 	return s
 }
@@ -107,12 +134,14 @@ type variation struct {
 	source, version string
 }
 type workspace struct {
+	fx       effectSession
 	a        Adapter
 	p        Permissions
 	variants map[string]variation
 	methods  map[string]method
 }
 type batch struct {
+	effect    effectBatch
 	schemas   project.ComponentBindings
 	schemaErr error
 	layout    authoring.UILayout
@@ -145,7 +174,7 @@ func (b *batch) Call(name string, a Args) (any, error) {
 		b.aborted = true
 		return true, nil
 	}
-	if b.action != "" || b.discard != "" || b.write != nil {
+	if b.action != "" || b.discard != "" || b.write != nil || b.effect.commit != nil {
 		return nil, errors.New("queue the content, UI or history action last in its own script")
 	}
 	switch name {
@@ -255,6 +284,14 @@ func (b *batch) Call(name string, a Args) (any, error) {
 func (b *batch) Commit() error {
 	if b.aborted {
 		return errors.New("transaction aborted")
+	}
+	if b.effect.commit != nil {
+		if err := b.ctx.Err(); err != nil {
+			return err
+		}
+		v, err := b.effect.commit()
+		b.result = v
+		return err
 	}
 	if b.write != nil {
 		if !b.p.Save {

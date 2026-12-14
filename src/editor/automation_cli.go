@@ -32,6 +32,7 @@ func AutomationUsage() {
   eval "return kaiju.session()" --project DIR
   run FILE.lua --project DIR [--out preview.png]
   render --project DIR --stage NAME --out image.png
+  render --project DIR --effect Content/Fire.vfx --out clip.mp4 --frames 48 --fps 24
   mcp --project DIR                 Serve a headless project over stdio
   mcp --attach                      Bridge stdio to an authenticated local editor
   test FILE.lua --project DIR       Run Lua assertions (--launch builds and runs a game)
@@ -78,15 +79,18 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	attach := fs.Bool("attach", false, "connect to a running Kaiju MCP session")
 	port := fs.Int("port", 1337, "localhost MCP port")
 	transport := fs.String("transport", "stdio", "stdio or http")
-	save := fs.Bool("allow-save", false, "permit stage saves, UI saves and asset imports")
+	save := fs.Bool("allow-save", false, "permit stage, UI and VFX saves and asset imports")
 	release := fs.Bool("release", false, "package a release build")
 	instrument := fs.Bool("ai-driver", false, "include game MCP in a development build")
-	target := fs.String("target", "", "editor, viewport, ui, game or a headless pass such as geometry or material")
+	target := fs.String("target", "", "editor, viewport, ui, vfx, game or a headless pass such as geometry or material")
+	effect := fs.String("effect", "", "headless VFX source under Content/ to capture")
+	frames := fs.Int("frames", 0, "number of VFX frames for a short MP4 (1..300)")
+	fps := fs.Int("fps", 24, "VFX clip frames per second (1..60)")
 	width := fs.Int("width", 960, "offscreen preview width")
 	height := fs.Int("height", 540, "offscreen preview height")
-	clipTime := fs.Float64("time", -1, "sample headless transform timelines at this time in seconds")
+	clipTime := fs.Float64("time", -1, "sample VFX or headless transform timelines at this time in seconds")
 	camera := fs.String("camera", "", "offscreen camera name or id")
-	path := fs.String("out", "", "output image path")
+	path := fs.String("out", "", "output PNG or new VFX MP4 path")
 	var arg string
 	if len(args) > 0 && args[0] != "-h" && !strings.HasPrefix(args[0], "--") {
 		arg = args[0]
@@ -108,14 +112,27 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	if *launch && (*attach || *release || *save || cmd == "build") {
 		return errors.New("--launch requires a standalone debug session")
 	}
-	hasTime := false
+	hasTime, video := false, false
 	fs.Visit(func(f *flag.Flag) {
 		if f.Name == "time" {
 			hasTime = true
 		}
+		if f.Name == "frames" || f.Name == "fps" {
+			video = true
+		}
 	})
-	if hasTime && (*attach || *launch || *path == "" || !(*clipTime >= 0 && *clipTime <= 86400)) {
-		return errors.New("--time requires headless output via --out and 0 to 86400 seconds")
+	if *effect != "" {
+		if *attach || *launch || cmd != "render" || (*target != "" && *target != "vfx") {
+			return errors.New("--effect requires headless render with target vfx")
+		}
+		*target = "vfx"
+	}
+	if hasTime && (*attach && *target != "vfx" || *launch || *path == "" || !(*clipTime >= 0 && *clipTime <= 86400)) {
+		return errors.New("--time requires headless or attached VFX output via --out and 0 to 86400 seconds")
+	}
+	mp4 := strings.HasSuffix(strings.ToLower(*path), ".mp4")
+	if (video || mp4) && (!mp4 || cmd != "render" || *target != "vfx" || *launch || !*attach && *effect == "") {
+		return errors.New("VFX clips require render --effect Content/Name.vfx or render --attach --target vfx, with --frames N --out file.mp4")
 	}
 	var options session.Args
 	if *paramJSON != "" {
@@ -194,8 +211,18 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 		s.Tools = projectToolbox(ctx, *root, os.Stderr)
 		h = s.Handler()
 	}
+	if mp4 {
+		clip := effectClip{width: *width, height: *height, frames: *frames, fps: *fps, start: max(0, *clipTime), path: *path, source: *effect}
+		if err := clip.export(ctx, h); err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(session.Args{"target": "vfx", "frames": *frames, "fps": *fps, "path": *path})
+	}
 	var params = session.Args{}
 	captureOptions := session.Args{}
+	if *effect != "" {
+		captureOptions["path"] = *effect
+	}
 	if hasTime {
 		captureOptions["time"] = *clipTime
 	}

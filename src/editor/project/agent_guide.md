@@ -60,6 +60,13 @@ reuse them. Check the stage before retrying if a post-edit capture fails.
   Run a UI save or import separately from stage edits.
 - Use `animation` for transform keyframes. Inspect `animation.sample` or run
   `kaiju render --project . --time 1 --target material --out pose.png`.
+- Search `vfx` to author effects. Start with `kaiju.vfx.current()` for an
+  unsaved preview, `kaiju.vfx.open{path="Content/Fire.vfx"}` for a saved asset
+  or `kaiju.vfx.create{recipe="builtin/campfire"}` for a new draft. Patch by
+  layer name, validate, then end with `kaiju.vfx.preview{time=1}`. Capture
+  `{"target":"vfx","times":[0.5,1,2]}` for a contact sheet. Headless images
+  approximate sprites. Attach to VFX for Vulkan and one-step undo. Use
+  `kaiju.vfx.profile{time=2}` for live counts, bounds, drops and CPU timings.
 - MCP `capture` returns a PNG. Use `viewport` in the editor's Stage workspace,
   `ui` after `kaiju.ui.preview{}`, or `game` for a live frame. Headless passes
   approximate materials. Use the live renderer to check custom shaders.

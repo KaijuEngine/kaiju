@@ -68,6 +68,16 @@ grid visibility and **Reverse wind** are preview controls. To save a wind
 direction, edit the three **Wind** fields. Comparison pauses the preview and
 shows the original with its authored wind and all layers visible.
 
+## Direct an AI in the live editor
+
+Enable MCP in the editor, open the effect in VFX and have the agent inspect
+`vfx.current`. The [Lua and MCP workflow](../engine/automation.md#author-effects)
+edits the unsaved document by layer name. Ask for a contact sheet at specific
+times, a variation to compare, or a profile of dropped particles by layer.
+An in-place preview becomes one undo step. Disk writes require a separate
+save grant and an explicit save. The [example](../examples/automation/vfx.lua)
+creates a three-layer spell without saving it.
+
 ## Edit the source alongside the preview
 
 Copy [campfire.vfx](../../src/vfx/campfire.vfx) into your project's
@@ -407,6 +417,8 @@ Set-Location ..
 .\kaijuengine.com.exe -integrationtest=campfire
 .\kaijuengine.com.exe -integrationtest=campfire-alloc
 .\kaijuengine.com.exe -integrationtest=effect-preview
+.\kaijuengine.com.exe -integrationtest=vfx-workspace
+.\kaijuengine.com.exe -integrationtest=automation-vfx
 .\kaijuengine.com.exe -integrationtest=violet-ascension
 .\kaijuengine.com.exe -integrationtest=vfx-materials
 .\kaijuengine.com.exe -integrationtest=vfx-million
@@ -424,6 +436,12 @@ The spell test writes `violet-ascension.png` and `violet-afterglow.png`.
 Set `KAIJU_VIOLET_VIDEO` to a fresh MP4 path for one full loop. The
 material test samples rendered pixels for occlusion, soft fades in both
 blend modes, additive overlap, flipbook order and transparency.
+
+The `automation-vfx` test uses an isolated editor and an authenticated MCP
+connection. It renders contact sheets, checks variation isolation, undo,
+redo and project saves, then samples Vulkan timings on supported devices.
+Set `KAIJU_AUTOMATION_VFX_VIDEO` to a fresh MP4 path to also exercise the
+CLI encoder with 120 live samples of Violet Ascension.
 
 ## Phase 1 baseline
 

@@ -12,17 +12,34 @@ import (
 	"kaijuengine.com/editor/editor_workspace/scripting_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/editor/editor_workspace/ui_workspace"
+	"kaijuengine.com/editor/editor_workspace/vfx_workspace"
 	"kaijuengine.com/engine"
 )
 
-// IntegrationAutomation opens the Stage and UI workspaces against a temporary
+// IntegrationAutomation opens the Stage, VFX and UI workspaces against a temporary
 // project. It never loads the user's settings, plugins, or recent projects.
 func IntegrationAutomation(host *engine.Host, root string) (mcp.Handler, func(), error) {
 	ed, cleanup, err := integrationEditor(host, root)
 	if err != nil {
 		return nil, nil, err
 	}
-	return ed.automationSession().Handler(), cleanup, nil
+	w := new(vfx_workspace.Workspace)
+	if err := w.Initialize(ed); err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	ed.activeWorkspaces[w.ID()] = w
+	return ed.automationSession().Handler(), func() {
+		cleanup()
+		w.Shutdown()
+	}, nil
+}
+
+// IntegrationVFXClip exercises the CLI encoder over an authenticated MCP
+// connection. The caller supplies the path outside the Lua environment.
+func IntegrationVFXClip(ctx context.Context, h mcp.Handler, path string) error {
+	clip := effectClip{width: 960, height: 540, frames: 120, fps: 24, path: path}
+	return clip.export(ctx, h)
 }
 
 // IntegrationToolEditor loads a single in-memory extension in a private editor.

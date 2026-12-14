@@ -6,7 +6,7 @@ Use the same Lua script in the Scripting workspace, in a terminal or from an [MC
 
 Run the editor executable with `--help` for commands, `guide` for a standalone Markdown walkthrough or `help stage` for JSON examples from this build. None needs a project. New games include the walkthrough in `AGENTS.md` and a `CLAUDE.md` pointer. Templates can supply their own instructions. Opening and upgrading a project leave these files alone.
 
-With an existing MCP connection, call `inspect` with `{"query":"session"}`. Check the mode and capabilities. Search `help` for `stage`, `assets`, `animation`, `ui` or `game` as appropriate. A command such as `inspect stage.summary --project DIR` reads a saved stage. Use `--attach` to read unsaved editor state. For the full documentation map, see [llms.txt](../llms.txt).
+With an existing MCP connection, call `inspect` with `{"query":"session"}`. Check the mode and capabilities. Search `help` for `stage`, `assets`, `animation`, `vfx`, `ui` or `game` as appropriate. A command such as `inspect stage.summary --project DIR` reads a saved stage. Use `--attach` to read unsaved editor state. For the full documentation map, see [llms.txt](../llms.txt).
 
 ## Try a stage
 
@@ -76,6 +76,128 @@ return s:find("Block_*")
 Each execute call uses a fresh restricted Lua VM. Scripts can grow a stage to 100,000 entities and nest objects up to 128 levels deep. Persist values in the stage or return them to the caller. Script errors discard pending stage changes. A successful script applies the edits as one undo step and reports added, modified and removed IDs. An explicit `kaiju.history.transaction(label,fn)` aborts the entire batch if the function fails. Invoke `kaiju.history.undo()` and `kaiju.history.redo()` in separate calls. Undo affects memory. Save again to change disk.
 
 Saving, building and launching through the editor require separate grants. Editor builds save the stage first, so they also need the save grant. Launch actions require all three. Switching workspaces can write settings and requires the save grant. The editor locks the project against simultaneous headless writes. A stale offline save reports a conflict. Reopen the stage and reapply the change after inspection.
+
+## Author effects
+
+Search `help vfx` for the available operations. Both project sessions expose
+`vfx`. The editor also advertises `vfx.live`. The [Twin halos example](../examples/automation/vfx.lua)
+builds a spiral and two shockwaves, measures the simulation, previews the
+result and captures four moments in one PNG. No save grant is needed.
+
+```powershell
+& $kaiju run docs/examples/automation/vfx.lua --project $project --out study.png
+& $kaiju run docs/examples/automation/vfx.lua --attach --out live.png
+& $kaiju inspect vfx.current --attach
+```
+
+Headless capture is a **CPU diagnostic**. It uses the same seeded simulation
+with approximate masks and blending. It omits project textures, depth and
+post-processing. For the final image, enable the VFX workspace, start in
+Stage, Scripting or VFX and attach to the editor. Finish editing text or
+dragging keys before publishing. The editor uses its Vulkan viewport and
+camera. Capturing samples temporarily displays them in that viewport, then
+restores the artist's playback and layer visibility.
+
+### Edit what the artist is watching
+
+Run this script after previewing Twin halos. The two changes become one
+VFX undo step. Omit the time and playing options to keep the current
+playhead and paused state during an in-place edit.
+
+```lua
+local fx = kaiju.vfx
+local before = fx.current()
+fx.patch{revision=before.revision, set={markers={release=1.1}}}
+fx.patch{layer="Echo", set={appearance={emission=4}}}
+local report = fx.profile{time=1.4}
+fx.preview{time=1.4, playing=false}
+kaiju.render.capture{target="vfx", time=1.4}
+return report
+```
+
+- Begin with `current()` for unsaved edits, `open{path="Content/Fire.vfx"}`
+  or `open{id=...}` for a saved asset, or `create{recipe="builtin/campfire"}`
+  for a new draft. A script-local draft lasts one call. A published preview
+  lasts for the session. Headless previews are paused.
+- Read `schema()` for JSON Schema text, `source()` for the authored JSON and
+  `inspect{layer="Echo"}` for an expanded layer. The summary includes capacity,
+  estimated peak births, markers and a source revision. Use `validate{source=...}`
+  for a standalone check. Compilation reports texture references. Binding
+  textures requires the live renderer.
+- `create{source=...}` and `replace{source=...}` take a complete JSON string
+  or Lua table. `add{name="Mist",recipe="builtin/smoke"}` appends a layer.
+  `remove{layer="Mist"}` removes it. Each change must compile. Patch objects
+  merge by field. Arrays and flipbook layouts replace the previous value.
+  Unchanged recipe references and explicit zero overrides survive edits.
+  See the [effect format](../editor/vfx.md#version-1).
+- Finish with one of `preview`, `variation`, `discard` or `save`. Keep it
+  separate from stage changes and other commands. A script error cancels the
+  operation. Image capture runs after commit and can fail independently.
+  In the active VFX workspace, `kaiju.history.undo()` and
+  `kaiju.history.redo()` use VFX history. Call each in a separate script.
+- In the live editor, `kaiju.vfx.seek{time=1.4,solo="Echo"}` pauses and
+  isolates Echo. Use `solo={}` to clear solos and `playing=true` to resume.
+  Existing mute settings still apply. Run seek separately from edits.
+
+### Compare and measure
+
+In a persistent session, end an edit with `fx.variation{name="Late"}` in
+place of `fx.preview{}`. The artist's source stays unchanged. Use MCP
+`capture` with the following arguments to sample the private version.
+Omit `variation` to compare the original at the same times.
+
+```json
+{"target":"vfx","variation":"Late","times":[0.6,0.8,1.1,1.4],"columns":2,"width":1280,"height":720}
+```
+
+Use `time` for a single frame or `times` for 1–16 frames in row-major order.
+Times round to the nearest 60 Hz tick within 0–120 seconds and must fit
+the live timeline. Width and height apply to the whole PNG, up to 2048
+each. Set `layer` for one layer. Headless capture accepts a saved `path`
+or `id`, plus `lookAt` and vertical world-space `span` for framing.
+Headless replay stops at 120 million live sprite-ticks and rendering at
+64 million clipped sprite rectangle pixels. Lower the time or resolution
+if needed.
+
+For a short MP4, use the local CLI with FFmpeg on `PATH` or set
+`KAIJU_FFMPEG`. It streams sampled frames to the local encoder. Choose
+a fresh output path, even dimensions, 1–300 frames and 1–60 fps. The clip
+starts at `--time` (default zero). Leave the editor camera and source
+unchanged while the CLI captures successive batches.
+
+```powershell
+& $kaiju render --attach --target vfx --time 0.2 --frames 48 --fps 24 --out cast.mp4
+& $kaiju render --project $project --effect Content/Fire.vfx --frames 60 --fps 30 --out fire.mp4
+```
+
+Inspect `vfx.variations` to list up to eight named snapshots. Use
+`fx.open{variation="Late"}` to continue editing or
+`fx.preview{variation="Late"}` to apply it. If the underlying editor
+document changed, read its current source and reapply the edits. Free a
+slot with `fx.discard{name="Late"}`. A one-shot CLI process forgets snapshots
+when it exits.
+
+- Inspect `vfx.profile` with `time` and optional `path`, `id`, `variation`
+  or `layer`. It reports single-threaded CPU step times in nanoseconds,
+  current and peak populations, layer bounds and dropped births. Isolating
+  a layer changes visible counts while the full simulation continues.
+- In the active VFX workspace run `kaiju.vfx.gpu_profile{frames=30}`
+  separately. The response's `action` contains Vulkan frame and pass
+  medians and p95 in nanoseconds, omitted frames and dropped query counts.
+  Use 1–240 samples on a device with timestamp support. All editor views
+  contribute. Passes may overlap, and weighted particles share the transparent
+  pass with other content. Compare the same paused pose with layers isolated.
+
+### Save an effect
+
+With save permission, use `kaiju.vfx.current(); kaiju.vfx.save{path="Content/Twin.vfx"}`
+in the editor. A new path creates a new asset and refuses to overwrite a
+file. Use `save{}` after `current()` or `open` to update an existing source.
+Stale file or editor revisions fail. The committed response includes
+`action.id` and `action.path`. Headless writes require `--allow-save` and a
+project without an active editor writer. Read back the saved version with
+`inspect vfx.inspect --params '{"path":"Content/Twin.vfx"}'` and capture
+with `render --project DIR --effect Content/Twin.vfx --time 1.4 --out saved.png`.
 
 ## Inspect component schemas
 

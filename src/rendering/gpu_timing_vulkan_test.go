@@ -7,6 +7,25 @@ import (
 	vk "kaijuengine.com/rendering/vulkan"
 )
 
+func TestGPUTimingObservers(t *testing.T) {
+	g := new(GPUDevice)
+	a, b := g.ObserveGPUTiming(), g.ObserveGPUTiming()
+	a()
+	a()
+	if !g.timing.Load().requested() {
+		t.Fatal("second observer lost its samples")
+	}
+	g.SetGPUTimingEnabled(true)
+	b()
+	if !g.timing.Load().requested() {
+		t.Fatal("observer disabled application timestamps")
+	}
+	g.SetGPUTimingEnabled(false)
+	if g.timing.Load().requested() {
+		t.Fatal("timestamps still requested")
+	}
+}
+
 func TestGPUTimingDisabled(t *testing.T) {
 	g := new(GPUDevice)
 	g.SetGPUTimingEnabled(false)

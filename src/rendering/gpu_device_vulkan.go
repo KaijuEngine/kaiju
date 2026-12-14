@@ -422,7 +422,7 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 
 	g.submission.fence = vk.Fence(ld.SwapChain.renderFences[painter.currentFrame].Handle)
 	t := g.timing.Load()
-	if t != nil && !t.enabled.Load() {
+	if t != nil && !t.requested() {
 		t = nil
 	}
 	cpu := RenderCPUTiming{Between: t.checkpoint()}

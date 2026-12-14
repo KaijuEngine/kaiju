@@ -30,6 +30,7 @@ type Workspace struct {
 	subscription    events.Id
 	player          transport
 	original        transport
+	capture         *PreviewCapture
 	model           *vfxdoc.Document
 	inspector       inspectorState
 	selected        int
@@ -41,6 +42,7 @@ type Workspace struct {
 	exposure        matrix.Float
 	lastReadout     playbackReadout
 	assetID         string
+	pendingPath     string // Requested automation destination until first save.
 	baseline        []byte
 	modified        time.Time
 	poll, readout   float64
@@ -170,6 +172,7 @@ func (w *Workspace) frameEffect() {
 func (*Workspace) UpdateViewportTool(*editor_stage_view.StageView) bool { return true }
 
 func (w *Workspace) Close() {
+	w.capture.Close()
 	w.endComparison()
 	w.shift = nil
 	w.inspector.drag = nil
@@ -188,6 +191,7 @@ func (w *Workspace) Close() {
 }
 
 func (w *Workspace) Shutdown() {
+	w.capture.Close()
 	if w.restoreCamera != nil {
 		w.Close()
 	}
@@ -234,6 +238,10 @@ func (w *Workspace) Update(dt float64) {
 		v.SetSkyEnvironment(env)
 	}
 	if w.model == nil {
+		return
+	}
+	if w.capture != nil {
+		w.capture.player.update(0, w.origin)
 		return
 	}
 	if w.original.preview != nil {
@@ -304,6 +312,7 @@ func (w *Workspace) refreshPlayback() {
 // Compare at the same fixed tick without touching the working document or its
 // history. Only allocate the second playback while looking at the original.
 func (w *Workspace) compare() {
+	w.capture.Close()
 	if w.original.preview != nil {
 		w.endComparison()
 		return

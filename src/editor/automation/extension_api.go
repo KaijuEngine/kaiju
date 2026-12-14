@@ -101,6 +101,11 @@ func extensionClasses() map[string][]luaField {
 		"KaijuChild":          {opt("parent", "string"), field("tag", "string"), opt("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
 		"KaijuElement":        {field("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
 		"KaijuTemplateData":   {opt("data", "table")},
+		"KaijuVFXSource":      {opt("path", "string"), opt("id", "string"), opt("variation", "string")},
+		"KaijuVFXCreate":      {opt("path", "string"), opt("name", "string"), opt("recipe", "string"), opt("layer", "string"), opt("source", "string|table")},
+		"KaijuVFXPatch":       {opt("layer", "string"), field("set", "table"), opt("revision", "string")},
+		"KaijuVFXInspect":     {opt("path", "string"), opt("id", "string"), opt("variation", "string"), opt("layer", "string"), opt("source", "string|table")},
+		"KaijuVFXProfile":     {opt("path", "string"), opt("id", "string"), opt("variation", "string"), opt("layer", "string"), opt("time", "number"), opt("solo", "string|string[]")},
 	}
 }
 
@@ -147,6 +152,26 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuElement", "table", false
 		case "ui.append":
 			options, result, optional = "KaijuChild", "table", false
+		case "vfx.create":
+			options, result = "KaijuVFXCreate", "table"
+		case "vfx.open":
+			options, result, optional = "KaijuVFXSource", "table", false
+		case "vfx.source":
+			options, result = "KaijuVFXSource", "string"
+		case "vfx.inspect", "vfx.validate":
+			options, result = "KaijuVFXInspect", "table"
+		case "vfx.profile":
+			options, result = "KaijuVFXProfile", "table"
+		case "vfx.patch":
+			options, result, optional = "KaijuVFXPatch", "table", false
+		case "vfx.remove", "vfx.replace", "vfx.add":
+			result, optional = "table", false
+		case "vfx.current":
+			return []luaFunction{fn("kaiju.vfx.current", "table")}
+		case "vfx.schema":
+			return []luaFunction{fn("kaiju.vfx.schema", "string")}
+		case "vfx.variations":
+			return []luaFunction{fn("kaiju.vfx.variations", "table[]")}
 		}
 		return []luaFunction{fn("kaiju."+op.Name, result, luaField{"options", options, optional})}
 	}
