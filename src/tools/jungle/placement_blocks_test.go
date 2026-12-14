@@ -59,6 +59,27 @@ func TestPlacementBlockOrderAndBounds(t *testing.T) {
 	}
 }
 
+func TestPlacementBlockIndependentShadowMasks(t *testing.T) {
+	b := PlacementBounds{start: matrix.Vec3{40}, end: matrix.Vec3{40}, minRadius: 1, maxRadius: 1}
+	var cameras uint8
+	for _, height := range []int{720, 1080, 1440, 2160} {
+		c := Camera{Width: height * 16 / 9, Height: height, Near: .1, Far: 300, VerticalFOV: 30}
+		window := c.Residency(matrix.Vec3{}, 0, 192)
+		camera, shadow := b.DetailMasks(window, 1024)
+		old, caster := b.Tiers(window)
+		if !caster || camera != old || shadow != 1<<1 {
+			t.Fatalf("%dp camera mask %b shadow mask %b", height, camera, shadow)
+		}
+		cameras |= camera
+		if _, mask := b.DetailMasks(c.Residency(matrix.Vec3{}, 0, 10), 1024); mask != 0 {
+			t.Fatal("caster beyond shadow range")
+		}
+	}
+	if cameras != 1<<1|1<<2 {
+		t.Fatalf("expected camera detail to change with resolution, got %b", cameras)
+	}
+}
+
 func TestPlacementBlockSelection(t *testing.T) {
 	c := Camera{Width: 1280, Height: 720, Near: .1, Far: 90, VerticalFOV: 52}
 	m := Mesh{Low: matrix.Vec3{-.25, -.5, -.8}, High: matrix.Vec3{1, 1, .4}, Triangles: 8000, Placements: 2049}

@@ -70,7 +70,8 @@ func (e *staticShadowEntry) placementUpdate(key staticShadowKey, frame uint64, p
 				next = (next + 1) % len(visits)
 				*visit = bandVisit{band: s.pages, padding: pad}
 			}
-			if restaged && s.pages != nil && !s.visitShadowMembership(frame, f, e.key.projection.eye, key.projection.eye, key.projection.pixelScale, &budget, func(b geometry.AABB) bool {
+			scale := s.shadowDetailScale(key.projection.pixelScale)
+			if restaged && s.pages != nil && !s.visitShadowMembership(frame, f, e.key.projection.eye, key.projection.eye, scale, &budget, func(b geometry.AABB) bool {
 				return area.includeShadowBox(key.matrix, b)
 			}) {
 				return shadowUpdate{}, false
@@ -78,7 +79,7 @@ func (e *staticShadowEntry) placementUpdate(key staticShadowKey, frame uint64, p
 			if visit != nil {
 				visit.cost = start - budget
 			}
-			if !moved || key.projection.pixelScale == 0 || (s.minPixels == 0 && s.maxPixels == 0) {
+			if !moved || scale == 0 || (s.minPixels == 0 && s.maxPixels == 0) {
 				continue
 			}
 			if s.pages == nil || !s.affine {
@@ -87,7 +88,7 @@ func (e *staticShadowEntry) placementUpdate(key staticShadowKey, frame uint64, p
 			if !s.hasShadowPages() {
 				continue
 			}
-			band := scene_visibility.DetailBand{Eye: key.projection.eye, PixelScale: key.projection.pixelScale, MinPixels: s.minPixels, MaxPixels: s.maxPixels}
+			band := scene_visibility.DetailBand{Eye: key.projection.eye, PixelScale: scale, MinPixels: s.minPixels, MaxPixels: s.maxPixels}
 			if !s.index.VisitDetailChanges(f, band, e.key.projection.eye, &budget, func(id uint32) bool {
 				return !s.shadowSelected(id) || area.includeShadowBox(key.matrix, s.shadowPlacementBounds(id))
 			}) {

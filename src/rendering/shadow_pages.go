@@ -7,6 +7,9 @@ import "kaijuengine.com/matrix"
 const (
 	shadowPageSize = 128
 	shadowPages    = (lightDepthMapWidth / shadowPageSize) * (lightDepthMapHeight / shadowPageSize)
+	// ShadowDetailScale converts radius / distance from the shadow anchor
+	// to a radial detail budget in texels for paged placement bands.
+	ShadowDetailScale = 3 * lightDepthMapWidth / 8
 )
 
 // SetIncrementalShadows enables a page-aligned directional projection and

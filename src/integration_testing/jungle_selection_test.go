@@ -16,7 +16,7 @@ import (
 // Use the production placement order and paged bands without creating GPU resources.
 func selectionWalk(t testing.TB, meshes []jungle.Mesh, models [][]matrix.Mat4) *jungleWalk {
 	t.Helper()
-	w := &jungleWalk{scene: &jungleSceneReport{StagedPlacements: 3}}
+	w := &jungleWalk{scene: &jungleSceneReport{StagedPlacements: 3}, grassShadows: true}
 	w.initScene(meshes, models)
 	threads := new(concurrent.Threads)
 	threads.Initialize()
@@ -43,6 +43,10 @@ func TestJungleParallelSelection(t *testing.T) {
 	for i := 1; i < len(meshes); i++ {
 		n := 2 + i*i
 		meshes[i] = jungle.Mesh{Low: matrix.Vec3{-1, -1, -1}, High: matrix.Vec3One(), Triangles: 2000, Placements: n}
+		if i%2 == 0 {
+			meshes[i].Name = "Grass_A_01"
+			meshes[i].Sections = []jungle.Section{{Triangles: 2000}}
+		}
 		models[i] = make([]matrix.Mat4, n)
 		for j := range models[i] {
 			m := matrix.Mat4Identity()
@@ -73,13 +77,15 @@ func TestJungleParallelSelection(t *testing.T) {
 			}
 			first := 0
 			for _, block := range blocks[i] {
-				mask, caster := block.Tiers(window)
-				if mask != 0 {
+				camera, shadow := block.DetailMasks(window, serial.prototypes[i].shadowScale())
+				if camera|shadow != 0 {
 					expected += len(block.Models)
 				}
 				for j := range fields {
-					if mask&(1<<j) != 0 {
-						fields[j].band.IncludePages(first, len(block.Models), caster)
+					if camera&(1<<j) != 0 {
+						fields[j].band.IncludePages(first, len(block.Models), shadow&(1<<j) != 0)
+					} else if shadow&(1<<j) != 0 {
+						fields[j].band.IncludeShadowPages(first, len(block.Models))
 					}
 				}
 				first += len(block.Models)

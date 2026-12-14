@@ -138,6 +138,14 @@ Both sections must share local coordinates, UV conventions and opacity material.
 
 The GPU still selects one placement band with the existing thresholds. Its depth drawing uses the chosen mesh's index count, compact stream and bounds. The replacement shares the original page list, placement buffers and spatial index.
 
+### Independent shadow detail for paged placements
+
+For prototypes with independent shadow proxies, call `SetShadowDetailScale` on each paged band before registering any drawings. Use one scale across the entire prototype. The selector compares the band thresholds with the placement's bounding radius times this scale divided by distance to the shadow anchor. This is an angular detail budget. It stays fixed across viewport changes. It differs from the orthographic texels per world unit used to refine virtual mesh clusters. Leave the scale unset for geometry whose silhouette must follow the camera mesh for self-shadowing.
+
+Stage the two sets of candidate leaves separately. After `ResetPages`, walk their union once in ascending placement order. Use `IncludePages(first, count, true)` for a shared range, `IncludePages(first, count, false)` for camera-only leaves and `IncludeShadowPages(first, count)` for shadow-only leaves. A range can move between bands independently in each pass. Finish each band with `PrepareShadowPages` after staging and before the next capture. [Jungle Ruins](../../src/integration_testing/jungle_traversal.go) uses [conservative block masks](../../src/tools/jungle/placement_blocks.go) for the residency window.
+
+The depth draws and incremental cache repairs use the same scale for each band. This includes both moved anchors and changes to the shadow leaf list. A mixed pass still tracks camera scale in its cache key for the sections that require matching silhouettes.
+
 This mapping is fixed at registration across views. Choose meshes against the finest light grid expected for each cascade and verify their silhouettes in motion. The renderer places no automatic bound on lost opacity. See the [Jungle grass comparison](jungle_ruins_benchmark.md#phase-7l-grass-shadow-detail).
 
 ### Pass scheduling

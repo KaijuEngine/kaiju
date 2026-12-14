@@ -42,9 +42,10 @@ type staticPageSelection struct {
 	membership     shadowPageMembership
 }
 type staticBand struct {
-	chunks    []staticPageSelection
-	end       int
-	visitSlot int // hint into the current shadow damage query, checked by identity
+	shadowScale matrix.Float
+	chunks      []staticPageSelection
+	end         int
+	visitSlot   int // hint into the current shadow damage query, checked by identity
 }
 
 // NewPagedBand shares a single spatially ordered placement set among detail
@@ -73,6 +74,24 @@ func (s *StaticInstances) NewPagedBand(minPixels, maxPixels matrix.Float) (*Stat
 		shadowStretch: s.shadowStretch, pages: band}, nil
 }
 
+// SetShadowDetailScale assigns a radial texel budget to all shadow
+// sections sharing this paged band. Set it consistently across all bands
+// of a prototype before registration and stage their shadow leaves at
+// the same scale. By default casters follow the visible mesh silhouette.
+func (s *StaticInstances) SetShadowDetailScale(scale matrix.Float) {
+	if s.pages == nil || !(scale > 0 && scale <= matrix.FloatMax) {
+		panic("shadow detail requires a paged band and a positive finite scale")
+	}
+	s.pages.shadowScale = scale
+}
+
+func (s *StaticInstances) shadowDetailScale(scale matrix.Float) matrix.Float {
+	if s.pages != nil && s.pages.shadowScale != 0 {
+		return s.pages.shadowScale
+	}
+	return scale
+}
+
 // ResetPages starts a replacement selection. Only mutate between frames after
 // draining the render thread. Camera and shadow compactors retain separate
 // candidate lists and test exact per-instance bounds and LOD on the GPU.
@@ -88,6 +107,16 @@ func (s *StaticInstances) ResetPages() {
 // IncludePages selects a sorted, non-overlapping range in placement units.
 // Ranges must cover complete 32-model leaves, including any short final leaf.
 func (s *StaticInstances) IncludePages(first, count int, castsShadow bool) {
+	s.includePages(first, count, true, castsShadow)
+}
+
+// IncludeShadowPages stages a range used only by the shadow detail band.
+// Submit in the same sorted sequence as IncludePages.
+func (s *StaticInstances) IncludeShadowPages(first, count int) {
+	s.includePages(first, count, false, true)
+}
+
+func (s *StaticInstances) includePages(first, count int, camera, castsShadow bool) {
 	if count <= 0 || first < s.pages.end || first%placementsPerLeaf != 0 || count > len(s.models)-first ||
 		(count%placementsPerLeaf != 0 && first+count != len(s.models)) {
 		panic("invalid static placement page range")
@@ -101,7 +130,9 @@ func (s *StaticInstances) IncludePages(first, count int, castsShadow bool) {
 		}
 		n := min(size-first, count)
 		p := &s.pages.chunks[i]
-		p.camera.include(first, n)
+		if camera {
+			p.camera.include(first, n)
+		}
 		if castsShadow {
 			p.shadow.include(first, n)
 		}

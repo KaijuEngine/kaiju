@@ -1,6 +1,6 @@
 # Jungle Ruins GPU profile
 
-**Only 720p stayed within 16.67 ms on every measured wall frame.** At 1440p, traversal throughput reached 66.8 FPS but 152 of 432 frames exceeded the budget. At 4K the opaque interval alone averaged 15.73 ms. Improving only the shadows would leave little room for the rest of a 60 Hz frame.
+**[Phase 8A](#phase-8a-shadow-detail) reduced 4K shadow time by 7.5% and GPU p99 by 10.1%.** The improvement was concentrated at higher resolutions. At 4K the opaque interval alone averaged 15.26 ms, leaving little room for the rest of a 60 Hz frame.
 
 ## Phase 7 closeout
 
@@ -80,7 +80,56 @@ Mean shader invocations in millions over the 144 diagnostic poses, including fra
 
 From 720p to 4K, nine times as many output pixels produced 8.70× camera fragment invocations. Masked materials accounted for 74% of camera fragment invocations at 4K. The opaque interval includes geometry, material and visibility work. These counters alone cannot separate texture bandwidth, arithmetic and rasterization costs.
 
-Shadow vertex invocations grew 6.20× while shadow fragment invocations grew only 6.8%. Updated pages rose from 157,377 to 163,913. At pose 3 alone, masked shadow vertex invocations rose from 54.87 million to 306.44 million. The [static instance selection](../../src/rendering/static_instances_vulkan.go) derives its detail band from the camera pixel scale even for directional casters. The [grass override](../../src/integration_testing/jungle_traversal.go) substitutes a coarser mesh for certain bands. The first diagnostic to isolate this cost would hold caster detail constant across output resolutions and repeat the moving image comparisons. This sweep leaves selection unchanged.
+Shadow vertex invocations grew 6.20× while shadow fragment invocations grew only 6.8%. Updated pages rose from 157,377 to 163,913. At pose 3 alone, masked shadow vertex invocations rose from 54.87 million to 306.44 million. In this baseline the camera pixel scale selected the static instance detail band even for directional casters. The [grass override](../../src/integration_testing/jungle_traversal.go) substituted a coarser mesh for certain bands.
+
+## Phase 8A shadow detail
+
+The [paged placement renderer](virtualized_geometry.md#independent-shadow-detail-for-paged-placements) can stage shadow leaves that belong to a different detail band from the camera. Jungle Ruins uses this for the existing single-section Grass_A and Grass_B proxies across all three cascades. It multiplies radius divided by distance from the shadow anchor by 1,536, three eighths of the 4,096-texel map width. This is an empirical angular budget for the cards. The existing [per-cascade mesh mapping](jungle_ruins_benchmark.md#phase-7l-grass-shadow-detail) follows that selection. The camera keeps its original detail. Virtual mesh clusters already use the light projection.
+
+**The separation is partial.** The rest of the repeated meshes retain their matching silhouettes. Applying a single 2,048 scale to every prototype changed 0.92% of opening pixels beyond eight levels at 720p. Applying it only to the far cascade changed 2.54% at 4K. Including moss alongside grass at 1,536 changed 4.57% at 4K. All exceeded the 0.10% limit. These variants were discarded. Replacing the remaining silhouettes requires better shadow proxies or an independent way to preserve contact shadows.
+
+### Timings against Phase 8
+
+The comparison uses the archived Phase 8 sweep above and a fresh sweep on the same system with the same settings. Each value is the median of three launch statistics, except the last column, which counts all 432 wall frames. Times are milliseconds. The timestamp runs exclude moving captures, validation and pipeline statistics. The two builds ran in separate sessions, so the timing differences include run-to-run variation.
+
+| Output | FPS before → after | Mean shadows | Mean total GPU | GPU p99 | Wall p99 | Wall frames over 16.67 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 720p | 156.39 → 154.73 | 2.385 → 2.384 | 6.39 → 6.44 | 12.42 → 12.35 | 13.09 → 14.24 | 0 → 1 |
+| 1080p | 98.01 → 97.94 | 3.482 → 3.422 | 10.12 → 10.18 | 22.55 → 21.43 | 23.54 → 22.51 | 38 → 36 |
+| 1440p | 66.85 → 68.56 | 4.848 → 4.638 | 15.00 → 14.66 | 33.46 → 31.40 | 34.80 → 32.73 | 152 → 155 |
+| 4K UHD | 37.78 → 39.45 | 7.495 → 6.935 | 26.66 → 25.55 | 59.42 → 53.45 | 60.95 → 54.04 | 315 → 311 |
+
+The clearest gain was at 4K. All three shadow means (6.935, 6.940 and 6.885 ms) were below the best baseline (7.411 ms). Median shadow time at turns 3 and 4 fell from 32.49 and 33.71 ms to 27.93 and 28.94 ms. The return cut at 136 fell from 27.62 to 24.11 ms in shadows. Mean opaque time also fell from 15.73 to 15.26 ms, so the measured 4.4% throughput gain cannot all be attributed to the shadow change.
+
+At 1440p, the three runs delivered 68.56, 62.90 and 68.95 FPS. The second run had a 9.30 ms opaque mean and 4.87 ms shadow mean. The median improved while the count over budget rose. At 1080p throughput was flat. At 720p throughput fell 1.1% with essentially unchanged shadow time. The one missed frame was pose 98 in run three, with 20.69 ms wall time, 11.40 ms in presentation and 5.36 ms on the GPU.
+
+All 20 candidate launches recorded zero Go heap allocations, allocated bytes and collections across 7,200 warmed stationary frames. This excludes moving frames. The candidate executable SHA-256 was `25322f33c2847a9e634dd37f130c8bba8afde160c9295c44fd5d15c0b54190b3`.
+
+### Image checks
+
+The Phase 8 executable and the candidate used the same export, camera, driver and settings at each size. Separate Vulkan validation runs used `KAIJU_TRAVERSAL_CAPTURE=all`. The [comparison tool](../../src/tools/jungle/cmd/junglecheck) checked the opening frame, five settled checkpoints and all 144 moving poses at each size. All 600 comparisons passed, with matching visibility counts and clean validation. The maximum count of pixels with an absolute difference above eight levels in any channel occurred at moving pose 143 in every size. This is a route-specific tolerance check. Individual pixels can still change substantially.
+
+| Output | Maximum RGB RMSE out of 255 | Maximum pixels above eight | Share |
+| --- | ---: | ---: | ---: |
+| 720p | 0.531 | 293 | 0.032% |
+| 1080p | 0.696 | 1,015 | 0.049% |
+| 1440p | 0.815 | 2,420 | 0.066% |
+| 4K UHD | 0.945 | 6,807 | 0.082% |
+
+The 16 timing and counter launches also passed all 96 opening and checkpoint comparisons against their corresponding baseline runs. The initial overlapping 4K reference and diagnostic launches lost the Vulkan device. Both were excluded. The replacement reference and the reported sweep ran sequentially.
+
+### GPU work after separating grass detail
+
+Pipeline statistics are millions of shader invocations. The first two columns average the entire route. The last two isolate the masked shadow work at the turn. Counters were collected separately from the timestamp runs.
+
+| Output | Shadow vertices before | Shadow vertices after | Reduction | Pose 3 masked before | Pose 3 masked after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 720p | 13.88 | 13.60 | 2.0% | 54.87 | 52.54 |
+| 1080p | 28.58 | 27.07 | 5.3% | 111.44 | 97.92 |
+| 1440p | 45.64 | 42.52 | 6.8% | 182.57 | 151.99 |
+| 4K UHD | 86.00 | 79.14 | 8.0% | 306.44 | 232.24 |
+
+Staged placement counts, virtual geometry and placement upload bytes, full cascade redraws and updated pages matched the baseline at all 576 counter poses. Mean camera vertex invocations changed by less than 0.001% per resolution. Shadow vertex invocations still grew 5.82× from 720p to 4K. The remaining camera-linked casters dominate that growth.
 
 ## Reproduce
 

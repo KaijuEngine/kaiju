@@ -109,18 +109,37 @@ func mortonOrder(src *residencyPrototype) []mortonEntry {
 // can cast a shadow in w. The GPU still performs the exact per-model tests.
 // The nearest and farthest distances bound every center for the whole window.
 func (b *PlacementBounds) Tiers(w ResidencyWindow) (mask uint8, caster bool) {
+	camera, shadow := b.DetailMasks(w, 0)
+	return camera, shadow != 0
+}
+
+// DetailMasks bounds camera and shadow LOD independently over the same
+// travel window. A zero shadow scale shares camera detail. Both passes
+// refine the selected leaves on the GPU.
+func (b *PlacementBounds) DetailMasks(w ResidencyWindow, shadowScale matrix.Float) (camera, shadow uint8) {
 	travel := w.travel + .1
 	a, z := b.start.Subtract(w.eye), w.eye.Subtract(b.end)
 	nx, ny, nz := max(0, a[0], z[0]), max(0, a[1], z[1]), max(0, a[2], z[2])
 	near := matrix.Sqrt(nx*nx+ny*ny+nz*nz) - travel
-	caster = near <= w.casterRange+b.maxRadius
+	caster := near <= w.casterRange+b.maxRadius
 	if !caster && near > w.far+w.padding*b.maxRadius {
-		return 0, false
+		return 0, 0
 	}
 	fx, fy, fz := min(a[0], z[0]), min(a[1], z[1]), min(a[2], z[2])
 	far := matrix.Sqrt(fx*fx+fy*fy+fz*fz) + travel
-	minSize, maxSize := b.minRadius*w.scale, b.maxRadius*w.scale
-	mask = 1
+	camera = b.tierMask(near, far, w.scale)
+	if caster {
+		shadow = camera
+		if shadowScale > 0 {
+			shadow = b.tierMask(near, far, shadowScale)
+		}
+	}
+	return camera, shadow
+}
+
+func (b *PlacementBounds) tierMask(near, far, scale matrix.Float) uint8 {
+	minSize, maxSize := b.minRadius*scale, b.maxRadius*scale
+	mask := uint8(1)
 	for i := 1; i < tierCount; i++ {
 		cut := tierMinPixels[i]
 		if maxSize < near*cut {
@@ -131,5 +150,5 @@ func (b *PlacementBounds) Tiers(w ResidencyWindow) (mask uint8, caster bool) {
 		}
 		mask |= 1 << i
 	}
-	return mask, caster
+	return mask
 }

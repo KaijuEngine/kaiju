@@ -680,6 +680,7 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		stats = nil
 		if key.detail.PixelScale != 0 {
 			key.detail.Eye = g.shadowDetailEye(p.eye)
+			key.detail.PixelScale = src.shadowDetailScale(p.pixelScale)
 		}
 		key.frustum = geometry.Frustum{}
 		if cascade, ok := shadowCascadeIndex(rp.construction.Name); ok {

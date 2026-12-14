@@ -192,10 +192,20 @@ func TestStaticShadowCacheInputsAndAllocations(t *testing.T) {
 		t.Fatal(err)
 	}
 	group.static = band
+	linked, ok := key()
+	v.geometry.projection.pixelScale += 100
+	if next, ready := key(); !ok || !ready || next == linked {
+		t.Fatal("camera-linked shadow bands retained stale detail after resize")
+	}
+	band.SetShadowDetailScale(8)
 	band.IncludePages(0, 32, true)
 	first, ok := key()
 	if !ok {
 		t.Fatal("paged caster rejected")
+	}
+	v.geometry.projection.pixelScale += 100
+	if next, ok := key(); !ok || next != first {
+		t.Fatal("camera resolution invalidated independent shadow bands")
 	}
 	band.IncludePages(32, 32, false)
 	if next, ok := key(); !ok || next != first {

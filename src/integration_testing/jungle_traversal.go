@@ -138,6 +138,15 @@ func (w *jungleWalk) addPart(id int, t jungle.InstanceTier, d rendering.Drawing,
 	panic("missing jungle detail band")
 }
 
+// The grass cards have independent shadow proxies. Other sections need
+// their visible silhouette for self-shadowing, including the moss cards.
+func (p *junglePrototype) shadowScale() matrix.Float {
+	if p.grass {
+		return rendering.ShadowDetailScale
+	}
+	return 0
+}
+
 // The GPU still picks one exclusive band per placement. On the coarser
 // light grids, draw the same material with the adjacent grass card mesh.
 func (p *junglePrototype) shadowTier(band, cascade int, masked bool) int {
@@ -165,6 +174,9 @@ func (w *jungleWalk) buildBands(id int, mesh *rendering.Mesh) error {
 		f.band, err = field.NewPagedBand(f.tier.MinPixels, f.tier.MaxPixels)
 		if err != nil {
 			return err
+		}
+		if scale := p.shadowScale(); scale != 0 {
+			f.band.SetShadowDetailScale(scale)
 		}
 	}
 	return nil
@@ -289,9 +301,11 @@ func (p *junglePrototype) selectPages(window jungle.ResidencyWindow) int {
 	for i := range p.fields {
 		p.fields[i].band.ResetPages()
 	}
+	scale := p.shadowScale()
 	staged := 0
 	for i := range p.blocks {
-		mask, caster := p.blocks[i].Tiers(window)
+		camera, shadow := p.blocks[i].DetailMasks(window, scale)
+		mask := camera | shadow
 		if mask == 0 {
 			continue
 		}
@@ -299,7 +313,12 @@ func (p *junglePrototype) selectPages(window jungle.ResidencyWindow) int {
 		count := min(junglePlacementPageSize, p.count-first)
 		staged += count
 		for ; mask != 0; mask &= mask - 1 {
-			p.fields[bits.TrailingZeros8(mask)].band.IncludePages(first, count, caster)
+			j := bits.TrailingZeros8(mask)
+			if camera&(1<<j) != 0 {
+				p.fields[j].band.IncludePages(first, count, shadow&(1<<j) != 0)
+			} else {
+				p.fields[j].band.IncludeShadowPages(first, count)
+			}
 		}
 	}
 	for i := range p.fields {

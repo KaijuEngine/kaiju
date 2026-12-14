@@ -393,10 +393,10 @@ func (g *GPUDevice) staticShadowKey(view RenderViewFrame, pass *RenderPassGroup,
 		light: light, matrix: lights.Lights[light].lightSpaceMatrix[cascade], descriptors: g.descriptorGeneration,
 		settings: p.settings, evictions: p.evictions, casters: NewDescriptorWriteSignature()}
 	if g.passes.shadowEyeOverride {
-		// Shadow visibility comes from the light matrix. Only the anchored
-		// eye and pixel scale enter the static instance detail calculation.
+		// Shadow visibility comes from the light matrix. Keep the camera
+		// scale only if a caster actually follows the visible silhouette.
 		key.paged = true
-		key.projection = geometryProjection{eye: g.passes.shadowEye, pixelScale: projection.pixelScale}
+		key.projection = geometryProjection{eye: g.passes.shadowEye}
 	}
 	changes.residency.begin(p, key, previous)
 	sig := &key.casters
@@ -432,6 +432,10 @@ func (g *GPUDevice) staticShadowKey(view RenderViewFrame, pass *RenderPassGroup,
 			sig.AddPointer(unsafe.Pointer(state))
 			key.instances.AddUint64(state.frameData.revision)
 			changes.addGroup(&state.frameData)
+			if s := group.static; key.paged && s != nil && (s.minPixels != 0 || s.maxPixels != 0) &&
+				(s.pages == nil || s.pages.shadowScale == 0) {
+				key.projection.pixelScale = projection.pixelScale
+			}
 			sig.AddPointer(unsafe.Pointer(group.static))
 			if group.static != nil && group.static.pages != nil {
 				for k := range group.static.pages.chunks {

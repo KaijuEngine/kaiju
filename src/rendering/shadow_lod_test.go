@@ -62,11 +62,45 @@ func TestShadowPlacementDetailCrossings(t *testing.T) {
 	}
 }
 
+func TestShadowIndependentDetailRepair(t *testing.T) {
+	s, pass, e := shadowLODFixture(t, 8, 0)
+	s.SetShadowDetailScale(8)
+	s.IncludeShadowPages(0, 32)
+	s.IncludePages(32, 64, false)
+	ch := &s.pages.chunks[0]
+	if ch.camera.count != 64 || ch.shadow.count != 32 || !s.shadowSelected(5) || s.shadowSelected(32) {
+		t.Fatal("shadow-only leaves leaked into the camera selection or vice versa")
+	}
+	// The radius-five caster at X=6 changes bands at the shadow scale.
+	// At double the camera resolution a camera-based repair would hit X=11.
+	e.key.projection.eye[0] = .25
+	_, want := shadowBoundsUpdate(e.key.matrix, s.shadowPlacementBounds(5))
+	for _, scale := range []matrix.Float{0, 4, 8, 16, 24} {
+		e.key.projection.pixelScale = scale
+		key := e.key
+		key.projection.eye[0] = 1.25
+		if got, ok := e.placementUpdate(key, 11, pass, &shadowChanges{}); !ok || got != want || want.w == 0 {
+			t.Fatalf("camera scale %g repaired %+v, want %+v", scale, got, want)
+		}
+	}
+}
+
 func TestShadowPlacementMembership(t *testing.T) {
+	t.Run("camera-linked", func(t *testing.T) { checkShadowPlacementMembership(t, false) })
+	t.Run("independent", func(t *testing.T) { checkShadowPlacementMembership(t, true) })
+}
+
+func checkShadowPlacementMembership(t *testing.T, independent bool) {
 	// The old eye sees only the removed leaf, the new eye only the added
 	// one. Using the new eye for both would leave stale depth behind.
 	s, pass, e := shadowLODFixture(t, 8, 0)
-	s.IncludePages(0, 32, true)
+	if independent {
+		s.SetShadowDetailScale(8)
+		e.key.projection.pixelScale = 16
+		s.IncludeShadowPages(0, 32)
+	} else {
+		s.IncludePages(0, 32, true)
+	}
 	first, _, _, _ := s.shadowMembership(0, 10)
 	e.key.membership.AddUint64(first)
 	e.key.projection.eye[0] = 8.25

@@ -34,6 +34,9 @@ func TestJungleShadowLODSelection(t *testing.T) {
 			if p.grass != (enabled && tc.eligible) || len(p.fields) != len(jungle.InstanceTiers(mesh)) {
 				t.Fatalf("%s with %d sections and LOD enabled=%v selected grass=%v, bands=%d", tc.name, tc.sections, enabled, p.grass, len(p.fields))
 			}
+			if p.grass && p.shadowScale() != rendering.ShadowDetailScale || !p.grass && p.shadowScale() != 0 {
+				t.Fatalf("unexpected shadow scale %g for %s", p.shadowScale(), tc.name)
+			}
 			for cascade, want := range [3][6]int{{0, 1, 2, 3, 4, 5}, {0, 1, 1, 2, 3, 4}, {0, 0, 1, 2, 3, 4}} {
 				for i, expected := range want {
 					if !p.grass {
