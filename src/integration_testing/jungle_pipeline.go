@@ -39,7 +39,6 @@ func (t *junglePipelineTotals) add(s rendering.GPUPipelineStatistics) {
 	t.EarlyMasked = t.EarlyMasked.Add(s.EarlyMasked)
 	t.LateSolid = t.LateSolid.Add(s.LateSolid)
 	t.LateMasked = t.LateMasked.Add(s.LateMasked)
-	t.MaskedDepth = t.MaskedDepth.Add(s.MaskedDepth)
 	t.ShadowSolid = t.ShadowSolid.Add(s.ShadowSolid)
 	t.ShadowMasked = t.ShadowMasked.Add(s.ShadowMasked)
 	for i, c := range s.Cascades {
@@ -67,7 +66,7 @@ func checkCascadeStatistics(s *rendering.GPUPipelineStatistics) error {
 
 // Validate the entire capture, including the transitions trimmed for timing.
 // A missing query must never look like a perfectly culled batch.
-func checkJunglePipeline(frames []rendering.GPUFrameTiming, idle int, prepass bool) error {
+func checkJunglePipeline(frames []rendering.GPUFrameTiming, idle int) error {
 	var shadowVertices uint64
 	for i := range frames {
 		f := &frames[i]
@@ -78,13 +77,6 @@ func checkJunglePipeline(frames []rendering.GPUFrameTiming, idle int, prepass bo
 		}
 		solid := s.EarlySolid.Add(s.LateSolid)
 		masked := s.EarlyMasked.Add(s.LateMasked)
-		if prepass {
-			if s.MaskedDepth.Vertex == 0 || s.MaskedDepth.Fragment == 0 {
-				return fmt.Errorf("missing Jungle masked depth workload at frame %d", i)
-			}
-		} else if s.MaskedDepth != (rendering.GPUInvocationCounts{}) {
-			return fmt.Errorf("unexpected Jungle masked depth workload at frame %d", i)
-		}
 		if solid.Vertex == 0 || solid.Fragment == 0 || masked.Vertex == 0 || masked.Fragment == 0 {
 			return fmt.Errorf("missing Jungle solid or masked workload at frame %d: %+v", i, s)
 		}

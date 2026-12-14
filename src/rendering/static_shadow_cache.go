@@ -84,7 +84,7 @@ func (e *staticShadowEntry) update(key staticShadowKey, frame uint64) (bool, sha
 }
 
 type staticShadowEntry struct {
-	hull     shadowReceiverHull
+	hull     shadowHull
 	depth    shadowDepthVolume
 	coverage shadowUpdate
 	fullCut  bool
@@ -215,7 +215,7 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 				// Retained texels within the new footprint are clear under
 				// both mappings. Publish only the certified volume.
 				entry.depth = shadowDepthVolume{}
-				entry.hull = shadowReceiverHull{}
+				entry.hull = shadowHull{}
 				if area.w != 0 {
 					entry.depth = slice.volume(key.matrix, false)
 					s.shadowDepth = entry.depth
@@ -336,13 +336,13 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 		s.geometry.ShadowPagesReused += shadowPages - dirty
 	} else {
 		entry.origin = shadowOrigin{}
-		entry.hull = shadowReceiverHull{}
+		entry.hull = shadowHull{}
 		entry.depth = shadowDepthVolume{}
 		entry.coverage = coverage
 		if cropped {
 			entry.depth = slice.volume(key.matrix, cut)
 			if g.static.casters.shader != nil && (cascade == 0 || g.static.casters.active != nil) {
-				entry.hull = slice.hull(key.matrix, fastTurn, g.static.pages.receiverSides)
+				entry.hull = slice.hull(key.matrix, fastTurn)
 			}
 			s.shadowDepth = entry.depth
 			s.shadowCoverage = coverage

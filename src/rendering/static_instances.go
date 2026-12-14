@@ -27,8 +27,6 @@ type StaticInstances struct {
 	shadowStretch        matrix.Float
 	affine               bool
 	earlyDepth           bool
-	maskedDepth          bool
-	depthSamples         []geometry.AABB
 }
 
 // SetShadowSection selects a different immutable mesh for one directional
@@ -50,32 +48,6 @@ func (s *StaticInstances) shadowSection(cascade uint8) *StaticInstances {
 	// Share placement IDs, pages and bands. The new mesh supplies its own
 	// draw count and damage bounds, including on shared GPU classifications.
 	return (StaticSection{mesh: s.shadowSections[cascade]}).Place(s)
-}
-
-// SetMaskedFrontToBack opts an opaque PBR cutout field into approximate
-// camera-depth ordering. Configure before registration. The draw remains
-// indivisible, so even a large GPU-compacted field needs only one sort key.
-func (s *StaticInstances) SetMaskedFrontToBack(enabled bool) {
-	if !enabled {
-		s.depthSamples = nil
-		return
-	}
-	// Sample evenly across the spatial tree's leaf order. Only the ordering
-	// hint uses these bounds. Actual culling and LOD still run on every box.
-	ids := s.index.PlacementIDs()
-	n := min(len(ids), 32)
-	s.depthSamples = make([]geometry.AABB, n)
-	for i := range n {
-		j := (2*i + 1) * len(ids) / (2 * n)
-		s.depthSamples[i] = s.bounds.Transform(s.models[ids[j]])
-	}
-}
-
-// SetMaskedDepthPrepass opts this field into an alpha-tested depth draw
-// before ordinary masked PBR shading. Configure before registration and
-// enable KAIJU_MASKED_PREPASS at startup to build the optional pipeline.
-func (s *StaticInstances) SetMaskedDepthPrepass(enabled bool) {
-	s.maskedDepth = enabled
 }
 
 // SetDepthOccluder keeps this field out of the late Hi-Z dispatches.
@@ -224,12 +196,6 @@ func (s *StaticInstances) MatchesModels(models []matrix.Mat4) bool {
 // completed slot and can lag the displayed frame. Shadows have separate cuts.
 type StaticInstanceStats struct {
 	Placements, Visible, IndirectDraws, DirectDraws, Dispatches int
-	// Additional depth-only draw calls issued this frame, counted separately
-	// so replay never inflates the visibility, geometry or shading totals.
-	MaskedDepthDraws int
-	// Color draw calls in ordered runs and using the specialized shader.
-	// A single draw can contribute to both.
-	MaskedOrderedDraws, MaskedReorderedDraws, MaskedSpecializedDraws int
 	// Selected triangle lists after instance and range culling, before
 	// backface, clipping and depth tests. MaskedTriangles counts PBR cutouts.
 	Triangles, MaskedTriangles, MaskedInstances int
@@ -249,14 +215,12 @@ type StaticInstanceStats struct {
 }
 
 type staticInstanceView struct {
-	shadowTail [2]uint32 // bitwise light index and optional opacity for multi-draw compatibility
-	paged      bool
-	split      bool
-	stride     int // original padded instance stride in words, including material
-	chunks     []staticInstanceChunk
-	cpu        *scene_visibility.View
-	other      *scene_visibility.View
-	order      *maskedFieldDepth
+	paged  bool
+	split  bool
+	stride int // original padded instance stride in words, including material
+	chunks []staticInstanceChunk
+	cpu    *scene_visibility.View
+	other  *scene_visibility.View
 }
 
 type staticInstanceKey struct {

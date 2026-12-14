@@ -7,8 +7,32 @@ import (
 	"time"
 
 	"kaijuengine.com/rendering"
-	"kaijuengine.com/tools/jungle"
 )
+
+func TestJungleWindowGeometry(t *testing.T) {
+	for _, size := range []struct {
+		name          string
+		width, height int
+	}{{"", 0, 0}, {"1280x720", 1280, 720}, {"1920x1080", 1920, 1080}, {"2560x1440", 2560, 1440}, {"3840x2160", 3840, 2160}} {
+		t.Setenv("KAIJU_JUNGLE_RESOLUTION", size.name)
+		for _, name := range []string{"jungle-traversal", "jungle-scene"} {
+			g, err := IntegrationTestGame(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if w, h, x, y := g.WindowGeometry(); w != size.width || h != size.height || x != -1 || y != -1 || g.AutomaticWindowScaling() {
+				t.Fatalf("%s %q requested %dx%d at %d,%d", name, size.name, w, h, x, y)
+			}
+		}
+	}
+	t.Setenv("KAIJU_JUNGLE_RESOLUTION", "4k")
+	if _, err := IntegrationTestGame("jungle-traversal"); err == nil {
+		t.Fatal("expected an explicit pixel size")
+	}
+	if g, err := IntegrationTestGame("display-scale"); err != nil || !g.AutomaticWindowScaling() {
+		t.Fatal("Jungle settings affected an unrelated integration test")
+	}
+}
 
 func TestJungleGPUReportUsesCompletedSamplesOnce(t *testing.T) {
 	var slots [6]rendering.GPUFrameTiming
@@ -56,7 +80,7 @@ func TestJunglePipelineCapture(t *testing.T) {
 		t.Fatal("accepted dropped query")
 	}
 	capture := []rendering.GPUFrameTiming{idle, moving}
-	if err := checkJunglePipeline(capture, 1, false); err != nil {
+	if err := checkJunglePipeline(capture, 1); err != nil {
 		t.Fatal(err)
 	}
 	report := summarizeGPU([]rendering.GPUFrameTiming{{}, idle, idle, moving})
@@ -83,55 +107,8 @@ func TestJunglePipelineCapture(t *testing.T) {
 	} {
 		bad := idle
 		mutate(&bad)
-		if err := checkJunglePipeline([]rendering.GPUFrameTiming{bad, moving}, 1, false); err == nil {
+		if err := checkJunglePipeline([]rendering.GPUFrameTiming{bad, moving}, 1); err == nil {
 			t.Fatalf("accepted invalid frame %+v", bad.Statistics)
 		}
-	}
-	if err := checkJunglePipeline(capture, 1, true); err == nil {
-		t.Fatal("accepted missing depth queries")
-	}
-	for i := range capture {
-		capture[i].Statistics.MaskedDepth = counts
-	}
-	if err := checkJunglePipeline(capture, 1, false); err == nil {
-		t.Fatal("accepted depth replay in the control")
-	}
-	if err := checkJunglePipeline(capture, 1, true); err != nil {
-		t.Fatal(err)
-	}
-	if p := summarizeGPU(capture).PipelineTotals; p.MaskedDepth != counts.Add(counts) || p.LateMasked != counts.Add(counts) {
-		t.Fatalf("masked color and depth work must be separate: %+v", p)
-	}
-}
-
-func TestJungleMaskedPrepass(t *testing.T) {
-	for _, tier := range []jungle.InstanceTier{
-		{MaxPixels: 12}, {MinPixels: 40, MaxPixels: 128}, {MinPixels: 128, MaxPixels: 420},
-		{MinPixels: 420, MaxPixels: 1000}, {MinPixels: 1000},
-	} {
-		selected := tier.MinPixels == 128 || tier.MinPixels == 420
-		if jungleMaskedPrepass("off", true, tier) || jungleMaskedPrepass("all", false, tier) ||
-			jungleMaskedPrepass("selective", false, tier) || !jungleMaskedPrepass("all", true, tier) ||
-			jungleMaskedPrepass("selective", true, tier) != selected {
-			t.Fatalf("wrong masked prepass policy for %+v", tier)
-		}
-	}
-}
-
-func TestJungleVegetationDraws(t *testing.T) {
-	// Require the requested features to have run. Falling back to the
-	// baseline would make a comparison pass without exercising the variant.
-	for mode := range 4 {
-		r := jungleSceneReport{MaskedShading: mode&1 != 0, VegetationOrdering: mode&2 != 0}
-		for draws := range 4 {
-			s := rendering.StaticInstanceStats{MaskedSpecializedDraws: draws & 1, MaskedOrderedDraws: draws & 2, MaskedReorderedDraws: (draws & 2) >> 1}
-			if err := r.checkVegetation(s); (err == nil) != (mode == draws) {
-				t.Fatalf("requested %d, recorded %d: %v", mode, draws, err)
-			}
-		}
-	}
-	r := jungleSceneReport{VegetationOrdering: true}
-	if err := r.checkVegetation(rendering.StaticInstanceStats{MaskedOrderedDraws: 12}); err == nil {
-		t.Fatal("accepted unchanged vegetation order")
 	}
 }

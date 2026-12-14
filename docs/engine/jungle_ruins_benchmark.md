@@ -2,6 +2,8 @@
 
 `jungle-scene` renders the Blender camera shot with virtualized terrain and architecture, instanced vegetation, PBR and three directional shadow cascades. Separate CPU and Vulkan visibility, pyramid, terrain and foliage tests isolate individual costs.
 
+For the current renderer, see the [Phase 7 closeout and Phase 8 resolution profile](jungle_ruins_gpu_profile.md). Earlier results below describe the builds measured at each step.
+
 ## Initial measurements
 
 The first baseline used Blender 5.3.0, Go 1.27.0, Windows amd64, a Ryzen 9 7900X and an RTX 4080 SUPER with driver 621.14. The ZIP SHA-256 was `f6b44e81af0515161eb9e2a5cf6f7c24bb82beda439fb8e82c4e5ad479881bee`. There were 8,653,286 placements in 87,909 cells. Of 342 mesh records, 137 contained triangles and 205 were empty emitters. The surface meshes contained 15,756,794 triangles before instancing.
@@ -517,7 +519,7 @@ In a separate development run with counters enabled the foliage test caught one 
 
 ## Phase 7B masked depth prepass
 
-`KAIJU_MASKED_PREPASS` defaults to `off`. Set it before device and shader creation. Both opt-in modes build the same Vulkan pipeline. The Jungle scene marks eligible static fields with `StaticInstances.SetMaskedDepthPrepass(true)` before registering the drawings.
+The prepass was removed at Phase 7 closeout. The historical implementation and runner are available at `1ca58907d`. These measurements cover camera draws only. Alpha-tested shadow depth is still active.
 
 | Mode | Selection at the existing projected-radius LOD boundaries | Staged sections | Opening depth draws |
 | --- | --- | ---: | ---: |
@@ -525,27 +527,7 @@ In a separate development run with counters enabled the foliage test caught one 
 | `selective` | Masked tiers from 128 up to 1000 pixels, excluding full-resolution trees | 68 | 54 |
 | `all` | Every eligible static masked tier | 185 | 167 |
 
-Selection uses the existing GPU detail decisions. The additional draws read the same compacted instance buffers, indirect commands, vertex shader and descriptors. Each replay stays in the corresponding early or late opaque phase. The unselected virtual section, debug views and shadow passes retain their existing paths. The prepass requires split static streams. The scene checks for actual replay draws in both timing and image runs to catch missing pipelines or unsupported configurations.
-
-The depth shader shares the PBR opacity sample, vertex alpha and 0.5 cutoff. It masks writes to every color attachment. A positive constant depth bias of two units places temporary depth behind the winning surface. The original strict `Less` color draws then restore the final depth in their original order. This preserves the tie-breaking rule for overlapping cutouts. An earlier `Equal` color experiment reduced shading more aggressively but changed up to 44 pixels per selective pose and 344 with full replay. Rebuild the depth variant from `src/editor/editor_embedded_content/editor_content/renderer` with the Vulkan SDK when updating the cutout.
-
-```powershell
-glslc -O -DMASKED -DKAIJU_MASKED_DEPTH src/pbr.frag -o spv/pbr_masked_depth.frag.spv
-spirv-val spv/pbr_masked_depth.frag.spv
-```
-
-### Reproduce the comparison
-
-From `src`, use the extracted scene in `KAIJU_JUNGLE` and a fresh output directory. The runner rotates three launches of each mode with adaptive Hi-Z fixed. It disables statistics during timing and rejects changes to opening geometry, incomplete draws or nonzero Go heap counts in either interval. For existing timing reports use `junglecompare -masked off.json selective.json all.json` with equal launch counts for each supplied mode.
-
-```powershell
-$env:CGO_ENABLED = "0"
-$env:KAIJU_VULKAN_VALIDATION = "0"
-go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
-go run ./tools/jungle/cmd/junglecompare -masked -run ../kaijuengine.com.exe -dir ../.cache/phase7b-timings
-```
-
-For a separate diagnostic launch per mode, use the Phase 7A command with `KAIJU_GPU_STATS=1`, `KAIJU_VULKAN_VALIDATION=1` and the desired `KAIJU_MASKED_PREPASS`. Save each report separately. Sum `EarlyMasked` and `LateMasked` for color, then add `MaskedDepth` to measure total camera cutout work. The prepass and PBR fragment programs have different costs. `Static.MaskedDepthDraws` counts issued depth draw calls separately from normal draws. The original geometry counts still describe the visible scene once.
+The early and late phases replayed selected cutouts using their existing indirect commands and instance streams. A positive depth bias preserved the strict depth test and original color draw order.
 
 ### Hardware workload
 
@@ -566,7 +548,7 @@ The five settled no-jitter image checks used poses 0, 30, 60, 90 and 119 and fre
 
 ### Timing and decision
 
-Keep the prepass **off by default**. The reduction in expensive PBR invocations did not translate into a repeatable GPU time saving on this scene and device. The additional vertex and opacity work is included in the opaque timestamp.
+The reduction in expensive PBR invocations did not translate into a repeatable GPU time saving on this scene and device. The additional vertex and opacity work is included in the opaque timestamp.
 
 The control executable was built from `9249bb2b`. The candidates used the same Go 1.27.0 build tags, RTX 4080 SUPER, adaptive Hi-Z, TAA and incremental shadows. Validation and pipeline statistics were disabled for timing. Each mode ran first, second and last once over three rounds. Values in milliseconds are medians of the three launch statistics. Brackets show the range of GPU medians.
 
@@ -583,32 +565,7 @@ Selective replay had slightly lower median wall time and GPU p95. The moving GPU
 
 ## Phase 7C masked shading and vegetation ordering
 
-Two independent experiments use the existing masked color pass. Both default to off. The comparison fixes adaptive current-frame Hi-Z and disables the Phase 7B prepass.
-
-* `KAIJU_MASKED_SHADING=1` builds a second static PBR pipeline for a sky-lit view with one directional light in slot zero. The renderer checks the uploaded lighting state for each view and frame slot. The specialized shader omits the light loop, cluster lookup, point and spot branches, and the legacy lighting fallback. It keeps every material texture, alpha cutoff, two-sided normal, transmission, directional shadow, indirect-lighting and HDR calculation. Other lighting configurations and unavailable pipelines use the stock shader.
-* `KAIJU_VEGETATION_ORDER=1` makes Jungle Ruins call `StaticInstances.SetMaskedFrontToBack(true)` on static cutouts before registration. Each field stores up to 32 bounds sampled evenly in spatial leaf order. Its sort key is the nearest sampled center in camera space among samples passing the frustum and projected-radius tier. Each view reuses its last key while the projection and pose stay fixed. Empty samples sort last and ties preserve submission order. The renderer sorts indices within the same shader, opaque phase and explicit sort priority. It keeps each GPU-compacted field intact, so placements within a single draw can still overlap in depth.
-
-`Static.MaskedSpecializedDraws` counts actual color draw commands using the sun variant. `MaskedOrderedDraws` counts draw commands inside ordered runs, and `MaskedReorderedDraws` counts those whose field changed position. One command can contribute to all three. The Jungle image and timing checks reject silent fallback and ordering that moved no draws. Shadows, virtual geometry, visibility, indirect streams and the depth pyramid keep their existing paths.
-
-Rebuild the specialized shader from `src/editor/editor_embedded_content/editor_content/renderer` after changes to the shared PBR shader.
-
-```powershell
-glslc -O -DMASKED -DKAIJU_MASKED_SUN src/pbr.frag -o spv/pbr_masked_sun.frag.spv
-spirv-val spv/pbr_masked_sun.frag.spv
-```
-
-### Reproduce the four-way comparison
-
-From `src`, set `KAIJU_JUNGLE` to the extracted dataset and use a new run directory. The runner launches four rounds of four modes. Each mode occupies every position once, and every ordered pair occurs once in consecutive positions within a round. Each run requires zero Go heap allocations and bytes during both idle and camera motion. The comparison also checks the scene, camera, device, opening geometry, feature counters and timing coverage.
-
-```powershell
-$env:CGO_ENABLED = "0"
-$env:KAIJU_VULKAN_VALIDATION = "0"
-go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
-go run ./tools/jungle/cmd/junglecompare -vegetation -run ../kaijuengine.com.exe -dir ../.cache/phase7c-timings
-```
-
-To compare saved reports from different builds, pass the timing JSON files to `junglecompare -vegetation` instead of using `-run`. Use equal launch counts, including an off control. Run statistics and image checks separately with the same scene, adaptive depth and `KAIJU_MASKED_PREPASS=off`. Use the Phase 7A diagnostic command for each row below. Keep the reports separately as the integration test overwrites `scene-report.json`.
+The historical build at `39d80553d` compared a single-sun PBR shader and front-to-back ordering of whole vegetation fields. Adaptive current-frame Hi-Z was fixed and depth replay was disabled. Both experiments were removed at closeout.
 
 ### Hardware counters and quality
 
@@ -644,7 +601,7 @@ All 5,760 idle and 1,920 moving frames recorded **zero Go heap objects, zero all
 
 As a separate TAA check, each timing launch's opening screenshot was compared with the off diagnostic screenshot. RGB RMSE stayed below 0.015 for both the control and shading alone, and below 0.047 for both ordered modes. At most eight pixels in a frame changed by more than eight levels in any channel. These checks cover the opening view and do not quantify temporal artifacts along the entire camera path.
 
-Prefer the specialized shader for further testing. It had the lowest opaque median in both intervals and beat the control's moving GPU median in all four rounds. Combining it with ordering produced the lowest overall moving GPU median, but beat shading alone in only two rounds. The moving GPU ranges overlap. Ordering alone had higher CPU recording time, and its hardware counters showed more fragment invocations. This group-level ordering has not demonstrated a reliable overdraw reduction. Keep both features opt-in pending measurements on other scenes and devices.
+The specialized shader reduced moving GPU median by 3.9%, but wall median improved by only 0.035 ms and CPU recording increased by 0.241 ms. Combining it with ordering beat shading alone in only two of four rounds. Ordering alone increased fragment invocations. These results did not justify retaining extra pipelines and sorting in the draw loop.
 
 ## Phase 7D traversal under memory pressure
 
@@ -1246,7 +1203,7 @@ The final validation launch passed all 150 comparisons against the previous unpa
 
 The control is `cf61e5b73`. Use the unpaced 7N traversal settings and the same Blender export and converted textures for each launch. Both 7O paths tighten the primary frustum's four sides on rapid turns while reserving three more planes for oblique cuts. Each retained plane participates in shadow cache validation. The benchmark uses the same opacity sampling, proxy geometry, light resolution and camera track.
 
-Both experiments are opt-in. Set `KAIJU_SHADOW_RECEIVER_SIDES=1` for the receiver cuts. Also set `KAIJU_SHADOW_MDI=1` to reproduce the [multi-draw configuration](virtualized_geometry.md#multi-draw-shadow-submission). Leave both unset for the original 7N selection and submission policy. The first two timing trials preceded the final switches and the change limiting the extra transfer barrier to batches that use it. The multi-draw-only trial used the final build.
+Both experiments were removed at closeout. Commit `207147fa3` retains the implementation and launch instructions for these historical results. The first two trials preceded the final switches and the barrier restriction to affected batches. The multi-draw-only trial used that commit’s final configuration.
 
 Each timing comparison alternates the launch order across three pairs, starting with the candidate. The tables give medians of per-launch statistics on the RTX 4080 SUPER at 1280 × 720. Worst frame and miss counts cover all 432 timed frames per build. Validation, counters and moving readbacks run separately.
 
@@ -1265,7 +1222,7 @@ The CPU records mesh offsets and first-instance addresses. The GPU fills the liv
 | Worst wall frame | 14.82 ms | 22.52 ms |
 | Frames over 16.67 ms | 0 | 3 |
 
-The three missed frames occurred at poses 14, 96 and 98. Presentation took 11.44, 14.47 and 11.26 ms respectively. GPU work on those frames took 5.72, 4.76 and 5.27 ms. The measurements include those stalls and do not establish their cause. Shadow time increased in all three pairs, so multi-draw remains opt-in.
+The three missed frames occurred at poses 14, 96 and 98. Presentation took 11.44, 14.47 and 11.26 ms respectively. GPU work on those frames took 5.72, 4.76 and 5.27 ms. The measurements include those stalls and do not establish their cause. Shadow time increased in all three pairs, so the team kept individual submissions.
 
 Against the archived 7N hardware counters, the combined changes reduced shadow vertex invocations from 1,999,033,694 to 1,976,528,049. At pose 3 the near, middle and far masked counts went from 7.00, 18.12 and 29.74 million to 6.75, 17.51 and 29.42 million. Page counts and full redraws stayed at 157,377 and 150. Pose 19 required six additional dispatches. Geometry streaming, staged placements and placement upload bytes matched the control at every pose.
 
@@ -1292,7 +1249,7 @@ All 18 timed comparisons and 150 validation comparisons passed. The largest vali
 
 ### Multi-draw alone
 
-With only `KAIJU_SHADOW_MDI=1`, the final binary retained 7N's receiver cuts. The same 106,381 compact draws now took 60,749 Vulkan calls. Of those draws, 57,654 were grouped into 12,022 batches, saving 45,632 calls (42.9%). Streaming, staged placements, placement upload bytes, full redraws, pages and dispatch counts matched at every pose. All 18 image checks passed. The three candidate launches had zero Go allocations, bytes and collections over 1,080 warmed idle frames.
+With multi-draw alone, the final binary retained 7N's receiver cuts. The same 106,381 compact draws now took 60,749 Vulkan calls. Of those draws, 57,654 were grouped into 12,022 batches, saving 45,632 calls (42.9%). Streaming, staged placements, placement upload bytes, full redraws, pages and dispatch counts matched at every pose. All 18 image checks passed. The three candidate launches had zero Go allocations, bytes and collections over 1,080 warmed idle frames.
 
 | Metric | 7N control | 7O with multi-draw alone |
 |---|---:|---:|
@@ -1315,7 +1272,7 @@ A repeat with both switches enabled on the final binary passed all 150 image com
 
 Separate GPU counter runs of the final binary isolated the effect of receiver cuts with multi-draw disabled. With both switches off, the renderer matched 7N's 106,381 compact draws, 23,779 dispatches, 157,377 updated pages and 150 full redraws. No shared blocks were reserved. Enabling the cuts alone reduced total shadow vertex invocations from 1,999,032,272 to 1,976,517,796 (1.13%). Far masked vertex invocations at pose 3 fell from 29,740,108 to 29,421,403. Across the traversal the far masked fragment count only fell from 1,064,024,461 to 1,061,868,490 (0.20%). Both runs passed their six image checks and 360 idle frames each with zero Go allocations.
 
-The next experiment should measure count-copy and binding costs separately. One option is for the classifier to write survivor counts directly into persistent command records, including explicit zeroes for empty groups. That would remove the per-command copy regions. The far cascade also warrants testing a tighter foliage representation against the same opacity and moving-image checks.
+The [closeout and resolution sweep](jungle_ruins_gpu_profile.md) use individual submissions and the 7N receiver policy.
 
 ## Run the isolated benchmarks
 

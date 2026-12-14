@@ -116,8 +116,6 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		split.pass = renderPass
 	}
 	shared := drawShadowBindings{shadows: shadows}
-	// prepareStatic enables ordering only for passes containing marked fields.
-	g.static.orderEnabled = false
 	for i := range drawings {
 		d := &drawings[i]
 		viewMaterials[i] = g.materialForRenderView(view, d.material)
@@ -197,23 +195,10 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 				if shadow {
 					push = unsafe.Pointer(&scratch.cascade)
 				}
-				// Replay only this phase's selected fields. Positive depth bias
-				// lets all color draws retain their original order and strict
-				// depth test, even with unselected draws between them.
-				if !shadow && viewMaterials[i].maskedDepthEnabled(view) {
-					if renderPass.queries.slot != nil {
-						renderPass.queries.selectClass(cmd, maskedDepth)
-					}
-					g.passes.geometry.Static.MaskedDepthDraws += g.renderInstanceRange(cmd, true, groups, nil, shader, push, view, layerMask, 0, 0)
-				}
 				if renderPass.queries.slot != nil {
 					renderPass.queries.selectClass(cmd, classifyDraw(shader.data.Fragment, shadow, late))
 				}
-				var order []maskedFieldKey
-				if !shadow && g.static.orderEnabled && viewMaterials[i].maskedCameraPass(view) {
-					order = g.static.maskedOrder(groups, len(d.instanceGroups), view.Key())
-				}
-				g.renderInstanceRange(cmd, false, groups, order, shader, push, view, layerMask, 0, 0)
+				g.renderInstanceRange(cmd, groups, shader, push, view, layerMask, 0, 0)
 			}
 			renderPass.queries.selectClass(cmd, noDrawClass)
 		}
@@ -607,50 +592,19 @@ func writePushConstants(s *Shader, cmd vk.CommandBuffer, layout vk.PipelineLayou
 		s.pipelineInfo.PushConstant.Size, pushConstantData)
 }
 
-func (m *Material) maskedDepthEnabled(view RenderViewFrame) bool {
-	s := &m.Shader.RenderId
-	return s.maskedDepthPipeline.IsValid() && s.staticPipeline.IsValid() && m.maskedCameraPass(view)
+func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, groups []DrawInstanceGroup, s *Shader, pushConstantData unsafe.Pointer, view RenderViewFrame, layerMask RenderLayerMask, first, count uint32) {
+	g.recordInstanceRange(&g.Painter.drawScratch, &g.static.pages.stats.ShadowStreamDraws, cmd, groups, s, pushConstantData, view, layerMask, first, count)
 }
 
-func (m *Material) maskedCameraPass(view RenderViewFrame) bool {
-	return m.Shader.data.Fragment == "pbr_masked.frag.spv" && m.depthWritingPBR() && view.maskedShadedView()
-}
-
-// Keep geometry reference and inspection views on the stock path.
-func (view RenderViewFrame) maskedShadedView() bool {
-	v := view.Key()
-	return view.ViewMode() == RenderViewModeNormal && (v == nil || (v.GeometryView() == GeometryShaded && !v.GeometryFrozen()))
-}
-
-func (g *DrawInstanceGroup) maskedDepthSelected() bool {
-	return g.static != nil && g.static.maskedDepth && !g.shadowCaster &&
-		g.EffectiveLayer() == RenderLayerWorld && g.Mesh != nil && !g.Mesh.dynamic
-}
-
-func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, depthOnly bool, groups []DrawInstanceGroup, order []maskedFieldKey, s *Shader, pushConstantData unsafe.Pointer, view RenderViewFrame, layerMask RenderLayerMask, first, count uint32) int {
-	return g.recordInstanceRange(&g.Painter.drawScratch, &g.static.pages.stats.ShadowStreamDraws, cmd, depthOnly, groups, order, s, pushConstantData, view, layerMask, first, count)
-}
-
-func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws *int, cmd vk.CommandBuffer, depthOnly bool, groups []DrawInstanceGroup, order []maskedFieldKey, s *Shader, pushConstantData unsafe.Pointer, view RenderViewFrame, layerMask RenderLayerMask, first, count uint32) int {
+func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws *int, cmd vk.CommandBuffer, groups []DrawInstanceGroup, s *Shader, pushConstantData unsafe.Pointer, view RenderViewFrame, layerMask RenderLayerMask, first, count uint32) {
 	defer tracing.NewRegion("Vulkan.renderEach").End()
 	pipeline, layout := s.RenderId.graphicsPipeline, s.RenderId.pipelineLayout
 	writePushConstants(s, cmd, vk.PipelineLayout(layout.Handle), pushConstantData)
 	frame := g.Painter.currentFrame
 	var boundPipeline vk.Pipeline
 	var shadowBindings shadowDrawBindings
-	var multi *shadowMultiDraw
-	if s.RenderId.pagedShadowPipeline.IsValid() && g.static.casters.active != nil &&
-		len(g.static.multi[scratch.cascade].commands) != 0 && s.clipsShadowDepth() {
-		multi = &g.static.multi[scratch.cascade]
-	}
-	staticDraws := 0
-	specialize := !depthOnly && g.maskedShadingEnabled(view, s)
 	for i := range groups {
-		index := i
-		if order != nil {
-			index = order[i].index
-		}
-		group := &groups[index]
+		group := &groups[i]
 		if !group.MatchesLayer(layerMask) {
 			continue
 		}
@@ -666,38 +620,22 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		}
 		split := state.static != nil && state.static.split
 		compact := split && state.static.paged && state.static.chunks[0].pages.compact
-		specialized := specialize && split && !group.shadowCaster && group.EffectiveLayer() == RenderLayerWorld
 		active := vk.Pipeline(pipeline.Handle)
-		if depthOnly {
-			if !split || !group.maskedDepthSelected() {
-				continue
-			}
-			active = vk.Pipeline(s.RenderId.maskedDepthPipeline.Handle)
-		} else if specialized {
-			active = vk.Pipeline(s.RenderId.maskedShadingPipeline.Handle)
-		} else if split {
+		if split {
 			active = vk.Pipeline(s.RenderId.staticPipeline.Handle)
 		}
 		groupLayout := layout
 		var vertexOffset vk.DeviceSize
 		if compact {
 			groupLayout = s.RenderId.pagedLayout
-			switch {
-			case depthOnly:
-				active = vk.Pipeline(s.RenderId.pagedDepthPipeline.Handle)
-			case specialized:
-				active = vk.Pipeline(s.RenderId.pagedShadingPipeline.Handle)
-			case group.Mesh.MeshId.shadow.active() && s.RenderId.pagedShadowPipeline.IsValid():
+			if group.Mesh.MeshId.shadow.offset != 0 && s.RenderId.pagedShadowPipeline.IsValid() {
 				active = vk.Pipeline(s.RenderId.pagedShadowPipeline.Handle)
 				vertexOffset = vk.DeviceSize(group.Mesh.MeshId.shadow.offset)
-			default:
+			} else {
 				active = vk.Pipeline(s.RenderId.pagedPipeline.Handle)
 			}
 		}
 		if boundPipeline != active {
-			if multi != nil && len(multi.runs) != 0 {
-				multi.flush(cmd, scratch, vk.PipelineLayout(s.RenderId.pagedLayout.Handle))
-			}
 			vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointGraphics, active)
 			boundPipeline = active
 		}
@@ -719,11 +657,6 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		}
 		if state.static != nil {
 			mesh := &group.Mesh.MeshId
-			vertices := vk.Buffer(mesh.vertexBuffer.Handle)
-			shared := vertexOffset != 0 && mesh.shadow.block != nil
-			if shared {
-				vertices = vk.Buffer(mesh.shadow.block.buffer.Handle)
-			}
 			indexBound := false
 			for j := range state.static.chunks {
 				if state.static.chunks[j].inactive {
@@ -741,31 +674,9 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 				if f.key.ranged && len(f.draws) == 0 {
 					continue
 				}
-				if shared && multi != nil && !f.cachedCaster && !f.key.direct && !f.key.ranged &&
-					!group.MaterialInstance.ReceivesShadows && len(state.imageInfos) <= 1 && len(state.boundBuffers) == 0 &&
-					multi.used+len(multi.draws) < len(multi.commands) {
-					key := shadowRunKey{
-						source:   vk.DescriptorSet(f.chunk.pages.src.sets[0].Handle),
-						geometry: mesh.shadow.block, ids: f.selectionChunk().resident,
-						tail: state.static.shadowTail, narrow: mesh.shadow.narrow,
-						masked: len(state.imageInfos) == 1,
-					}
-					if key.masked {
-						key.image = state.imageInfos[0]
-					}
-					multi.add(key, materialSet, mesh, f)
-					staticDraws++
-					*shadowDraws++
-					continue
-				}
-				if multi != nil && len(multi.runs) != 0 {
-					multi.flush(cmd, scratch, vk.PipelineLayout(s.RenderId.pagedLayout.Handle))
-					shadowBindings.source = nil
-					indexBound = false
-				}
 				if !indexBound {
 					if vertexOffset != 0 && mesh.shadow.index != 0 {
-						vk.CmdBindIndexBuffer(cmd, vertices, vk.DeviceSize(mesh.shadow.index), mesh.shadow.indexType())
+						vk.CmdBindIndexBuffer(cmd, vk.Buffer(mesh.vertexBuffer.Handle), vk.DeviceSize(mesh.shadow.index), mesh.shadow.indexType())
 					} else {
 						vk.CmdBindIndexBuffer(cmd, vk.Buffer(mesh.indexBuffer.Handle), 0, vulkan_const.IndexTypeUint32)
 					}
@@ -782,7 +693,7 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 						vk.CmdBindDescriptorSets(cmd, vulkan_const.PipelineBindPointGraphics, vk.PipelineLayout(groupLayout.Handle), firstSet, 2-firstSet, &scratch.pagedSets[firstSet], 0, nil)
 					}
 				}
-				n := scratch.staticBindings(vertices, f, split)
+				n := scratch.staticBindings(vk.Buffer(mesh.vertexBuffer.Handle), f, split)
 				scratch.offsets[0] = vertexOffset
 				vk.CmdBindVertexBuffers(cmd, 0, n, &scratch.buffers[0], &scratch.offsets[0])
 				buffer := scratch.buffers[1]
@@ -801,18 +712,8 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 				} else {
 					continue
 				}
-				staticDraws++
 				if vertexOffset != 0 {
 					*shadowDraws++
-				}
-				if order != nil && order[i].ordered {
-					g.passes.geometry.Static.MaskedOrderedDraws++
-					if index != i {
-						g.passes.geometry.Static.MaskedReorderedDraws++
-					}
-				}
-				if specialized {
-					g.passes.geometry.Static.MaskedSpecializedDraws++
 				}
 			}
 			continue
@@ -886,10 +787,6 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 			writePushConstants(s, cmd, vk.PipelineLayout(layout.Handle), pushConstantData)
 		}
 	}
-	if multi != nil && len(multi.runs) != 0 {
-		multi.flush(cmd, scratch, vk.PipelineLayout(s.RenderId.pagedLayout.Handle))
-	}
-	return staticDraws
 }
 
 // bindBoundBuffers binds the view state's named instance buffers for frame.

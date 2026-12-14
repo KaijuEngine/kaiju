@@ -33,27 +33,23 @@ func NewShaderDriverData() ShaderDriverData {
 }
 
 type ShaderId struct {
-	instanceCount         int
-	currentUBSizes        [maxFramesInFlight]uint64
-	graphicsPipeline      gpu_types.Pipeline
-	staticPipeline        gpu_types.Pipeline
-	maskedDepthPipeline   gpu_types.Pipeline
-	maskedShadingPipeline gpu_types.Pipeline
-	pagedPipeline         gpu_types.Pipeline
-	pagedShadowPipeline   gpu_types.Pipeline
-	pagedDepthPipeline    gpu_types.Pipeline
-	pagedShadingPipeline  gpu_types.Pipeline
-	pagedLayout           gpu_types.PipelineLayout
-	pagedSetLayout        gpu_types.DescriptorSetLayout
-	computePipeline       gpu_types.Pipeline
-	pipelineLayout        gpu_types.PipelineLayout
-	descriptorSetLayout   gpu_types.DescriptorSetLayout
-	vertModule            gpu_types.ShaderModule
-	fragModule            gpu_types.ShaderModule
-	geomModule            gpu_types.ShaderModule
-	tescModule            gpu_types.ShaderModule
-	teseModule            gpu_types.ShaderModule
-	compModule            gpu_types.ShaderModule
+	instanceCount       int
+	currentUBSizes      [maxFramesInFlight]uint64
+	graphicsPipeline    gpu_types.Pipeline
+	staticPipeline      gpu_types.Pipeline
+	pagedPipeline       gpu_types.Pipeline
+	pagedShadowPipeline gpu_types.Pipeline
+	pagedLayout         gpu_types.PipelineLayout
+	pagedSetLayout      gpu_types.DescriptorSetLayout
+	computePipeline     gpu_types.Pipeline
+	pipelineLayout      gpu_types.PipelineLayout
+	descriptorSetLayout gpu_types.DescriptorSetLayout
+	vertModule          gpu_types.ShaderModule
+	fragModule          gpu_types.ShaderModule
+	geomModule          gpu_types.ShaderModule
+	tescModule          gpu_types.ShaderModule
+	teseModule          gpu_types.ShaderModule
+	compModule          gpu_types.ShaderModule
 }
 
 func (s ShaderId) IsValid() bool { return s.graphicsPipeline.IsValid() }

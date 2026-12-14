@@ -19,8 +19,6 @@ func TestGPUStatisticsPublish(t *testing.T) {
 		classifyDraw("pbr_masked.frag.spv", false, true),
 		classifyDraw("depth.frag.spv", true, false),
 		classifyDraw("depth_masked.frag.spv", true, false),
-		maskedDepth,
-		maskedDepth,
 	}
 	copy(slot.statistics.classes[:], classes[:])
 	slot.statistics.cascades[5], slot.statistics.cascades[6] = 1, 3
@@ -39,7 +37,6 @@ func TestGPUStatisticsPublish(t *testing.T) {
 		LateMasked:   GPUInvocationCounts{16, 32, 16 << 32},
 		ShadowSolid:  GPUInvocationCounts{32, 64, 32 << 32},
 		ShadowMasked: GPUInvocationCounts{64, 128, 64 << 32},
-		MaskedDepth:  GPUInvocationCounts{384, 768, 384 << 32},
 	}
 	want.Cascades[0].Solid = want.ShadowSolid
 	want.Cascades[2].Masked = want.ShadowMasked

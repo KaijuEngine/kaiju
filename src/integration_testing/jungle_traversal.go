@@ -206,7 +206,7 @@ func (w *jungleWalk) buildFields(host *engine.Host) {
 						d.Static.SetShadowSection(cascade, p.fields[tier].parts[0].section)
 					}
 				}
-				configureJungleField(&d, w.scene, f.tier, part.masked)
+				configureJungleField(&d, f.tier, part.masked)
 				host.Drawings.AddDrawing(d)
 			}
 		}
@@ -319,8 +319,7 @@ type jungleWalkReport struct {
 	Width, Height, PoolMiB, UploadMiB, Warmup, GOMAXPROCS       int
 	SurfacePlacements, VirtualSections                          int
 	Validation, RenderThread, TemporalAA, ClusteredLighting     bool
-	Ranges, SplitInstances, MaskedShading, VegetationOrdering   bool
-	MaskedPrepass                                               string
+	Ranges, SplitInstances                                      bool
 	OcclusionMode, ShadowMode, PipelineStatistics               string
 	Legs                                                        []jungleTraversalSummary
 	Frames                                                      []jungleTraversalFrame
@@ -361,7 +360,7 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 		DriverVersion: r.DriverVersion, Warmup: r.Warmup, GOMAXPROCS: r.GOMAXPROCS, RenderThread: r.RenderThread,
 		SurfacePlacements: r.SurfacePlacements, VirtualSections: r.VirtualSections, ClusteredLighting: r.ClusteredLighting,
 		PageSize: junglePlacementPageSize, PlacementUploadBudgetBytes: rendering.StaticPageUploadBudget,
-		Ranges: false, SplitInstances: r.SplitInstances, MaskedPrepass: r.MaskedPrepass, MaskedShading: r.MaskedShading, VegetationOrdering: r.VegetationOrdering,
+		Ranges: false, SplitInstances: r.SplitInstances,
 		OcclusionMode: r.OcclusionMode, ShadowMode: r.ShadowMode, PipelineStatistics: r.PipelineStatistics}
 	n := len(c.Path)
 	// A readback drains GPU work and changes the timing of subsequent
@@ -399,6 +398,9 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 	var poseClock chrono.HighResolutionTimer
 	var check func()
 	host.AddAnimationUpdate(func(_ float64) {
+		if host.Window.Width() != report.Width || host.Window.Height() != report.Height {
+			panic("window resized during Jungle traversal")
+		}
 		if check != nil {
 			check()
 			return

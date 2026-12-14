@@ -124,22 +124,12 @@ type StaticPageStats struct {
 	// Extra resident mesh bytes and per-frame draws using the compact
 	// depth stream, independent of placement residency.
 	ShadowVertexBytes, ShadowStreamDraws int
-	// Capacity reserved for shared blocks, including gaps and free space.
-	// ShadowVertexBytes already includes their live payload.
-	ShadowBlockBytes int
 	// Followers using another section's live GPU command, and three-output
 	// visibility jobs using subgroup reservations, respectively.
 	ShadowSharedCommands, ShadowBallotDispatches int
-	// A multi-draw replaces ShadowMultiCommands individual submissions
-	// with ShadowMultiBatches Vulkan calls. ShadowStreamDraws counts meshes.
-	ShadowMultiCommands, ShadowMultiBatches int
 }
 
 const StaticPageUploadBudget = 16 << 20
 
 // StaticPageStats must be read on the render thread or after draining it.
-func (g *GPUDevice) StaticPageStats() StaticPageStats {
-	stats := g.static.pages.stats
-	stats.ShadowBlockBytes = len(g.shadowMeshes.blocks) * shadowBlockBytes
-	return stats
-}
+func (g *GPUDevice) StaticPageStats() StaticPageStats { return g.static.pages.stats }

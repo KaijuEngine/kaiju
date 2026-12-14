@@ -8,6 +8,7 @@ package integration_testing
 
 import (
 	"fmt"
+	"os"
 	"reflect"
 
 	"kaijuengine.com/engine"
@@ -16,19 +17,44 @@ import (
 var tests = map[string]func(host *engine.Host){}
 
 type IntegrationGame struct {
-	scaleWindow bool
-	test        func(host *engine.Host)
+	width, height int
+	scaleWindow   bool
+	test          func(host *engine.Host)
 }
 
 func IntegrationTestGame(testName string) (*IntegrationGame, error) {
 	if test, ok := tests[testName]; ok {
-		return &IntegrationGame{test: test, scaleWindow: testName == "display-scale"}, nil
+		g := &IntegrationGame{test: test, scaleWindow: testName == "display-scale"}
+		if testName == "jungle-traversal" || testName == "jungle-scene" {
+			switch size := os.Getenv("KAIJU_JUNGLE_RESOLUTION"); size {
+			case "":
+			case "1280x720":
+				g.width, g.height = 1280, 720
+			case "1920x1080":
+				g.width, g.height = 1920, 1080
+			case "2560x1440":
+				g.width, g.height = 2560, 1440
+			case "3840x2160":
+				g.width, g.height = 3840, 2160
+			default:
+				return nil, fmt.Errorf("unsupported KAIJU_JUNGLE_RESOLUTION %q", size)
+			}
+		}
+		return g, nil
 	}
 	return nil, fmt.Errorf("could not find test named %s, perhaps you forgot to build the executable", testName)
 }
+
+// Request native pixels before the swapchain and camera are created.
+func (g *IntegrationGame) WindowGeometry() (int, int, int, int) { return g.width, g.height, -1, -1 }
 
 func (g *IntegrationGame) AutomaticWindowScaling() bool { return g.scaleWindow }
 
 func (IntegrationGame) PluginRegistry() []reflect.Type { return []reflect.Type{} }
 
-func (g *IntegrationGame) Launch(host *engine.Host) { g.test(host) }
+func (g *IntegrationGame) Launch(host *engine.Host) {
+	if g.width != 0 && (host.Window.Width() != g.width || host.Window.Height() != g.height) {
+		panic(fmt.Sprintf("requested %dx%d, got %dx%d", g.width, g.height, host.Window.Width(), host.Window.Height()))
+	}
+	g.test(host)
+}

@@ -43,9 +43,6 @@ func (r *shadowRecording) enqueue(g *GPUDevice, pass *RenderPass, draws []Shader
 	groups := 0
 	for i := range draws {
 		if src.active[i] {
-			if src.materials[i].Shader.RenderId.maskedShadingPipeline.IsValid() {
-				return false
-			}
 			groups += len(draws[i].instanceGroups)
 		}
 	}
@@ -79,8 +76,8 @@ func runShadowRecorder(g *GPUDevice, work <-chan *shadowRecordJob, done chan<- s
 		cmd := job.pass.activeSecondaryCommand().buffer
 		for i, active := range s.active {
 			if active {
-				g.recordInstanceRange(s, &job.streams, cmd, false, job.draws[i].instanceGroups,
-					nil, s.materials[i].Shader, unsafe.Pointer(&s.cascade), job.view, job.mask, 0, 0)
+				g.recordInstanceRange(s, &job.streams, cmd, job.draws[i].instanceGroups,
+					s.materials[i].Shader, unsafe.Pointer(&s.cascade), job.view, job.mask, 0, 0)
 			}
 		}
 		done <- struct{}{}

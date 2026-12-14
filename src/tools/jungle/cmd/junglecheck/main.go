@@ -28,8 +28,8 @@ type setup struct {
 	Width, Height, PoolMiB, UploadMiB, Warmup, GOMAXPROCS                    int
 	SurfacePlacements, VirtualSections, PageSize, PlacementUploadBudgetBytes int
 	Validation, RenderThread, TemporalAA, ClusteredLighting                  bool
-	Ranges, SplitInstances, MaskedShading, VegetationOrdering                bool
-	MaskedPrepass, OcclusionMode, ShadowMode, PipelineStatistics             string
+	Ranges, SplitInstances                                                   bool
+	OcclusionMode, ShadowMode, PipelineStatistics                            string
 }
 
 type leg struct {
@@ -96,6 +96,9 @@ func read(path string) (capture, error) {
 	// An absent setting must not match a recorded false or zero value.
 	var fields map[string]json.RawMessage
 	if err = json.Unmarshal(raw, &fields); err != nil {
+		return c, err
+	}
+	if err = jungle.CheckLegacySettings(fields); err != nil {
 		return c, err
 	}
 	for _, f := range reflect.VisibleFields(reflect.TypeFor[setup]()) {

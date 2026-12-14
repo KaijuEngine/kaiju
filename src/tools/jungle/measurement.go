@@ -1,11 +1,26 @@
 package jungle
 
 import (
+	"encoding/json"
+	"fmt"
 	"math"
 	"runtime"
 	"slices"
 	"time"
 )
+
+// CheckLegacySettings keeps archived single-pass controls comparable to
+// new reports. The current renderer no longer emits these fields.
+func CheckLegacySettings(fields map[string]json.RawMessage) error {
+	for key, off := range map[string]string{
+		"MaskedPrepass": `"off"`, "MaskedShading": "false", "VegetationOrdering": "false",
+	} {
+		if v, ok := fields[key]; ok && string(v) != off {
+			return fmt.Errorf("unsupported historical benchmark setting %s=%s", key, v)
+		}
+	}
+	return nil
+}
 
 // Measurement records wall time in milliseconds and process-wide Go heap
 // deltas. Allocate all sample storage before taking the first snapshot.

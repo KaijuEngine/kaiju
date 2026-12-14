@@ -37,9 +37,7 @@ vec3 pbrEnvironmentFresnel(vec3 f0, float nDotV, float roughness) {
 
 vec3 pbrEnvironment(vec3 albedo, vec3 normal, vec3 viewDirection,
 	float metallic, float roughness, float occlusion, float transmission) {
-#ifndef KAIJU_MASKED_SUN
 	if (sceneSky.w <= 0.0) return vec3(PBR_DEFAULT_AMBIENT_STRENGTH) * albedo * occlusion;
-#endif
 	float nDotV = clamp(dot(normal, viewDirection), 0.0, 1.0);
 	vec3 f0 = mix(vec3(0.04), albedo, metallic);
 	vec3 specular = pbrEnvironmentFresnel(f0, nDotV, roughness);
@@ -105,11 +103,6 @@ void pbrAccumulateLight(int lightIndex, vec3 albedo, vec3 normal,
 		return;
 	}
 	LightInfo light = lightInfos[lightIndex];
-#ifdef KAIJU_MASKED_SUN
-	// GlobalShaderData.singleDirectionalSky guarantees a single directional
-	// light in slot zero. Let the compiler fold attenuation and shadow type.
-	light.type = 0;
-#endif
 	vec3 lightDirection = vec3(0.0);
 	float attenuation = 0.0;
 	float influence = 1.0;
@@ -133,12 +126,10 @@ void pbrAccumulateLight(int lightIndex, vec3 albedo, vec3 normal,
 	} else {
 		return;
 	}
-#ifndef KAIJU_MASKED_SUN
 	// Apply the same finite support to legacy fill to avoid tile seams.
 	if (sceneSky.w <= 0.0) {
 		ambientLighting += max(light.ambient, vec3(0.0)) * albedo * (occlusion * influence);
 	}
-#endif
 
 	float nDotL = dot(normal, lightDirection);
 	vec3 shadowNormal = normal;
@@ -197,10 +188,6 @@ uint pbrClusterMask() {
 void pbrAccumulateLights(ivec4 ids, vec3 albedo, vec3 normal,
 	vec3 viewDirection, float metallic, float roughness, float occlusion, float transmission,
 	inout vec3 directLighting, inout vec3 ambientLighting) {
-#ifdef KAIJU_MASKED_SUN
-	pbrAccumulateLight(0, albedo, normal, viewDirection,
-		metallic, roughness, occlusion, transmission, directLighting, ambientLighting);
-#else
 	bool clustered = clusterParams.x > 0.0;
 	// In legacy mode each bit identifies an instance slot, preserving order.
 	uint mask = clustered ? pbrClusterMask() : 15u;
@@ -211,14 +198,10 @@ void pbrAccumulateLights(ivec4 ids, vec3 albedo, vec3 normal,
 		pbrAccumulateLight(index, albedo, normal, viewDirection,
 			metallic, roughness, occlusion, transmission, directLighting, ambientLighting);
 	}
-#endif
 }
 
 vec3 pbrFinalColor(vec3 ambientLighting, vec3 directLighting, vec3 emission) {
 	vec3 radiance = ambientLighting + directLighting + emission;
-#ifdef KAIJU_MASKED_SUN
-	return clamp(radiance, 0.0, 65504.0);
-#else
 	if (sceneSky.w > 0.0) {
 #ifdef OIT
 		// Leave room for 32 full-weight contributions in the FP16 sum.
@@ -228,5 +211,4 @@ vec3 pbrFinalColor(vec3 ambientLighting, vec3 directLighting, vec3 emission) {
 #endif
 	}
 	return pbrLinearToSrgb(pbrAcesTonemap(radiance));
-#endif
 }

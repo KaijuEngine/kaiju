@@ -121,12 +121,6 @@ func (g *GPUDevice) createPagedPipeline(s *Shader, info vk.GraphicsPipelineCreat
 	}
 	id.pagedPipeline.Handle = unsafe.Pointer(pipeline)
 	g.LogicalDevice.dbg.track(id.pagedPipeline.Handle)
-	if id.maskedDepthPipeline.IsValid() {
-		g.createMaskedPipeline(&id.pagedDepthPipeline, info, variant[:], true)
-	}
-	if id.maskedShadingPipeline.IsValid() {
-		g.createMaskedPipeline(&id.pagedShadingPipeline, info, variant[:], false)
-	}
 	if s.clipsShadowDepth() && s.pipelineInfo.InputAssembly.Topology == gpu_enums.PrimitiveTopologyTriangleList &&
 		!s.pipelineInfo.InputAssembly.PrimitiveRestart && info.PColorBlendState.AttachmentCount == 0 && useShadowStream() {
 		attrs = shadowVertexInput(bindings, attrs, path == "depth_masked_paged.vert.spv")

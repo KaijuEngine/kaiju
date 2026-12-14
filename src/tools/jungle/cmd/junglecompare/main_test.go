@@ -6,7 +6,6 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -29,7 +28,7 @@ func TestPyramidMasks(t *testing.T) {
 }
 
 func TestLaunchOrder(t *testing.T) {
-	order := occlusion.launchOrder()
+	order := launchOrder()
 	if len(order) != 9 {
 		t.Fatal(order)
 	}
@@ -42,39 +41,6 @@ func TestLaunchOrder(t *testing.T) {
 		for _, mode := range []string{"off", "current", "adaptive"} {
 			if !round[mode] || !position[mode] {
 				t.Fatalf("unbalanced launch order %v", order)
-			}
-		}
-	}
-}
-
-func TestVegetationLaunchOrder(t *testing.T) {
-	order := vegetation.launchOrder()
-	want := []string{
-		"off", "shading", "both", "ordering",
-		"shading", "ordering", "off", "both",
-		"ordering", "both", "shading", "off",
-		"both", "off", "ordering", "shading",
-	}
-	if !slices.Equal(order, want) {
-		t.Fatalf("unbalanced vegetation launch order %v", order)
-	}
-	for _, e := range []experiment{occlusion, masked, vegetation} {
-		for _, m := range e.modes() {
-			env := e.policyEnv(m)
-			shading, ordering := "0", "0"
-			if m == "shading" || m == "both" {
-				shading = "1"
-			}
-			if m == "ordering" || m == "both" {
-				ordering = "1"
-			}
-			if !slices.Contains(env, "KAIJU_MASKED_SHADING="+shading) ||
-				!slices.Contains(env, "KAIJU_VEGETATION_ORDER="+ordering) {
-				t.Fatalf("%s %s: wrong vegetation switches %v", e, m, env)
-			}
-			if e == vegetation && (!slices.Contains(env, "KAIJU_HIZ_CURRENT=adaptive") ||
-				!slices.Contains(env, "KAIJU_MASKED_PREPASS=off")) {
-				t.Fatalf("vegetation %s: depth settings changed %v", m, env)
 			}
 		}
 	}
@@ -118,7 +84,7 @@ func TestComparison(t *testing.T) {
 	a := fixture("adaptive", 4)
 	a.Path.TotalMallocs, a.Path.TotalBytes = 2, 32
 	a.PathGPU.Samples = 102
-	got, err := occlusion.compare([]string{save(t, a), save(t, fixture("off", 10)), save(t, fixture("current", 8)),
+	got, err := compare([]string{save(t, a), save(t, fixture("off", 10)), save(t, fixture("current", 8)),
 		save(t, fixture("current", 4)), save(t, fixture("adaptive", 8)), save(t, fixture("off", 6))})
 	if err != nil {
 		t.Fatal(err)
@@ -137,132 +103,10 @@ func TestComparison(t *testing.T) {
 	}
 }
 
-func TestMaskedComparison(t *testing.T) {
-	control := fixture("adaptive", 4)
-	r := fixture("adaptive", 5)
-	r.MaskedPrepass, r.MaskedPrepassSections = "selective", 7
-	r.IdleGeometry.Static.MaskedDepthDraws, r.PathGeometry.Static.MaskedDepthDraws = 4, 3
-	if _, err := masked.compare([]string{save(t, control), save(t, r)}); err == nil {
-		t.Fatal("accepted missing opening masked geometry")
-	}
-	for _, run := range []*report{&control, &r} {
-		s := &run.IdleGeometry.Static
-		s.Triangles, s.MaskedTriangles, s.MaskedInstances = 90, 50, 15
-	}
-	paths := []string{save(t, control), save(t, r)}
-	got, err := masked.compare(paths)
-	if err != nil || got.Modes["selective"].Path.GPUMedian.DeltaPercent != 25 {
-		t.Fatalf("wrong masked comparison %+v, %v", got, err)
-	}
-	if _, err := occlusion.mode(r); err == nil {
-		t.Fatal("mixed masked and occlusion experiments")
-	}
-	if _, err := masked.mode(fixture("current", 4)); err == nil {
-		t.Fatal("accepted non-adaptive occlusion")
-	}
-	r.Path.TotalBytes++
-	if _, err := masked.mode(r); err == nil {
-		t.Fatal("accepted allocations on the moving path")
-	}
-	r.Path.TotalBytes = 0
-	r.IdleGeometry.Static.MaskedTriangles++
-	if _, err := masked.compare([]string{paths[0], save(t, r)}); err == nil {
-		t.Fatal("accepted a change in submitted geometry")
-	}
-	r.PathGeometry.Static.MaskedDepthDraws = 0
-	if _, err := masked.mode(r); err == nil {
-		t.Fatal("accepted missing prepass")
-	}
-}
-
-func vegetationFixture(ms float64, shading, ordering bool) report {
-	r := fixture("adaptive", ms)
-	r.MaskedPrepass = "off"
-	r.MaskedShading, r.VegetationOrdering = shading, ordering
-	s := &r.IdleGeometry.Static
-	s.Triangles, s.MaskedTriangles, s.MaskedInstances = 90, 50, 15
-	if shading {
-		s.MaskedSpecializedDraws = 9
-	}
-	if ordering {
-		s.MaskedOrderedDraws, s.MaskedReorderedDraws = 5, 3
-	}
-	r.PathGeometry = r.IdleGeometry
-	return r
-}
-
-func TestVegetationComparison(t *testing.T) {
-	base := vegetationFixture(4, false, false)
-	// The baseline executable predates both policy flags.
-	raw, err := json.Marshal(base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, field := range []string{`"MaskedShading":false,`, `"MaskedOrderedDraws":0,`, `"MaskedReorderedDraws":0,`} {
-		partial := strings.Replace(string(raw), field, "", 1)
-		if _, err := readReport(save(t, json.RawMessage(partial))); err == nil {
-			t.Fatalf("accepted capture missing %s", field)
-		}
-	}
-	legacy := strings.Replace(string(raw), `"MaskedShading":false,"VegetationOrdering":false,`, "", 1)
-	control := save(t, json.RawMessage(legacy))
-	shading := save(t, vegetationFixture(3, true, false))
-	ordering := save(t, vegetationFixture(5, false, true))
-	both := save(t, vegetationFixture(2, true, true))
-	got, err := vegetation.compare([]string{both, shading, control, ordering})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Experiment != vegetation || len(got.Modes) != 4 || got.Modes["shading"].Idle.GPUMedian.DeltaPercent != -25 ||
-		got.Modes["ordering"].Path.OpaqueMedian.DeltaPercent != 25 || got.Modes["both"].Path.GPUMedian.DeltaPercent != -50 {
-		t.Fatalf("incorrect vegetation comparison %+v", got)
-	}
-	if _, err := vegetation.compare([]string{control, shading}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := vegetation.compare([]string{control, shading, save(t, vegetationFixture(3, true, false))}); err == nil {
-		t.Fatal("accepted unbalanced vegetation reports")
-	}
-	base.PathGeometry.Static.MaskedReorderedDraws = 1
-	if _, err := vegetation.mode(base); err == nil {
-		t.Fatal("accepted reordered draws with ordering off")
-	}
-	for _, e := range []experiment{occlusion, masked} {
-		if _, err := e.mode(vegetationFixture(3, true, false)); err == nil {
-			t.Fatalf("mixed vegetation captures into %s", e)
-		}
-	}
-	for _, mutate := range []func(*report){
-		func(r *report) { r.MaskedShading = false },
-		func(r *report) { r.VegetationOrdering = false },
-		func(r *report) { r.IdleGeometry.Static.MaskedOrderedDraws = 0 },
-		func(r *report) { r.IdleGeometry.Static.MaskedReorderedDraws = 0 },
-		func(r *report) {
-			r.PathGeometry.Static.MaskedReorderedDraws = r.PathGeometry.Static.MaskedOrderedDraws + 1
-		},
-		func(r *report) { r.PathGeometry.Static.MaskedSpecializedDraws = 0 },
-		func(r *report) { r.IdleGeometry.Static.MaskedInstances++ },
-		func(r *report) { r.Path.TotalMallocs++ },
-		func(r *report) { r.Idle.TotalBytes++ },
-		func(r *report) { r.PipelineStatistics = "enabled" },
-		func(r *report) { r.OcclusionMode = "current"; r.IdleDepth = decisions{Splits: 360} },
-		func(r *report) {
-			r.MaskedPrepass, r.MaskedPrepassSections = "all", 3
-			r.IdleGeometry.Static.MaskedDepthDraws, r.PathGeometry.Static.MaskedDepthDraws = 2, 2
-		},
-	} {
-		r := vegetationFixture(3, true, true)
-		mutate(&r)
-		if _, err := vegetation.compare([]string{control, save(t, r)}); err == nil {
-			t.Fatalf("accepted invalid vegetation capture %+v", r)
-		}
-	}
-}
-
 func TestIncompatibleCaptures(t *testing.T) {
 	off, current := save(t, fixture("off", 4)), save(t, fixture("current", 3))
 	for _, paths := range [][]string{{current}, {off}, {off, current, off}, {off, current, save(t, fixture("off", 5))}} {
-		if _, err := occlusion.compare(paths); err == nil {
+		if _, err := compare(paths); err == nil {
 			t.Fatalf("accepted invalid group %v", paths)
 		}
 	}
@@ -285,7 +129,7 @@ func TestIncompatibleCaptures(t *testing.T) {
 	} {
 		r := fixture("current", 3)
 		mutate(&r)
-		if _, err := occlusion.compare([]string{off, save(t, r)}); err == nil {
+		if _, err := compare([]string{off, save(t, r)}); err == nil {
 			t.Fatalf("accepted incompatible capture %+v", r)
 		}
 	}
@@ -294,11 +138,17 @@ func TestIncompatibleCaptures(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacy := strings.Replace(string(data), `"Validation":false,`, "", 1)
-	if _, err := occlusion.compare([]string{off, save(t, json.RawMessage(legacy))}); err == nil || !strings.Contains(err.Error(), "Validation") {
+	for _, setting := range []string{`"MaskedPrepass":"selective"`, `"VegetationOrdering":true`, `"MaskedShading":true`} {
+		retired := json.RawMessage("{" + setting + "," + string(data[1:]))
+		if _, err := readReport(save(t, retired)); err == nil {
+			t.Fatalf("accepted retired mode %s", setting)
+		}
+	}
+	if _, err := compare([]string{off, save(t, json.RawMessage(legacy))}); err == nil || !strings.Contains(err.Error(), "Validation") {
 		t.Fatalf("expected missing Validation, got %v", err)
 	}
 	partial := strings.Replace(string(data), `"TotalMallocs":0,`, "", 1)
-	if _, err := occlusion.compare([]string{off, save(t, json.RawMessage(partial))}); err == nil || !strings.Contains(err.Error(), "heap counters") {
+	if _, err := compare([]string{off, save(t, json.RawMessage(partial))}); err == nil || !strings.Contains(err.Error(), "heap counters") {
 		t.Fatalf("expected missing allocation data, got %v", err)
 	}
 }

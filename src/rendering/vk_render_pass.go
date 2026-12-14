@@ -281,11 +281,6 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 		cmd := r.activePrimaryCommand()
 		cmd.Begin()
 		r.timing = g.static.casters.begin(g, r, cmd.buffer)
-		if g.static.casters.active != nil {
-			if cascade, ok := shadowCascadeIndex(r.construction.Name); ok {
-				g.static.multi[cascade].begin(g)
-			}
-		}
 		if r.construction.Name == "opaque" || r.IsShadowPass() {
 			r.queries = g.beginDrawStatistics(cmd.buffer)
 			if r.queries.slot != nil {

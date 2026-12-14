@@ -17,65 +17,6 @@ func TestClusteredLightLayout(t *testing.T) {
 	}
 }
 
-func TestMaskedShadingEligibility(t *testing.T) {
-	var data GlobalShaderData
-	data.SceneSky[3] = 1
-	data.ClusterParams = matrix.Vec4{1, 0, 0, 1}
-	data.LightInfos[0].Type = int32(LightTypeDirectional)
-	if !data.singleDirectionalSky() {
-		t.Fatal("eligible sun was rejected")
-	}
-	for _, change := range []func(*GlobalShaderData){
-		func(u *GlobalShaderData) { u.SceneSky[3] = 0 },
-		func(u *GlobalShaderData) { u.ClusterParams[0] = 0 },
-		func(u *GlobalShaderData) { u.ClusterParams[0] = 2 },
-		func(u *GlobalShaderData) { u.ClusterParams[3] = 0 },
-		func(u *GlobalShaderData) { u.ClusterParams[3] = 2 },
-		func(u *GlobalShaderData) { u.ClusterParams[3] = 3 },
-		func(u *GlobalShaderData) { u.LightInfos[0].Type = int32(LightTypePoint) },
-		func(u *GlobalShaderData) { u.LightInfos[0].Type = int32(LightTypeSpot) },
-	} {
-		other := data
-		change(&other)
-		if other.singleDirectionalSky() {
-			t.Fatal("specialized shading must not discard an alternate light or environment")
-		}
-	}
-	view := RenderViewFrame{View: &RenderView{}}
-	state := &globalUniformBufferSet{}
-	state.directionalSky[0] = data.singleDirectionalSky()
-	g := &GPUDevice{globalUniforms: map[*RenderView]*globalUniformBufferSet{view.Key(): state}}
-	shader := &Shader{}
-	if g.maskedShadingEnabled(view, shader) {
-		t.Fatal("missing pipeline enabled specialization")
-	}
-	shader.RenderId.maskedShadingPipeline.Handle = unsafe.Pointer(new(int))
-	if n := testing.AllocsPerRun(100, func() {
-		if !g.maskedShadingEnabled(view, shader) {
-			t.Fatal("valid specialized draw rejected")
-		}
-	}); n != 0 {
-		t.Fatalf("shading selection allocated %g times", n)
-	}
-	if g.maskedShadingEnabled(RenderViewFrame{}, shader) {
-		t.Fatal("specialized lighting leaked into another view")
-	}
-	view.View.SetGeometryView(GeometryOriginal)
-	if g.maskedShadingEnabled(view, shader) {
-		t.Fatal("reference rendering must retain the stock shader")
-	}
-	view.View.SetGeometryView(GeometryShaded)
-	view.View.SetGeometryFrozen(true)
-	if g.maskedShadingEnabled(view, shader) {
-		t.Fatal("frozen geometry must retain the stock shader")
-	}
-	view.View.SetGeometryFrozen(false)
-	g.Painter.currentFrame = 1
-	if g.maskedShadingEnabled(view, shader) {
-		t.Fatal("specialized lighting leaked into another frame slot")
-	}
-}
-
 // Mirror pbrClusterMask for points inside the visible frustum.
 func clusterTestMask(ubo *GlobalShaderData, point matrix.Vec3) uint32 {
 	params := ubo.ClusterParams

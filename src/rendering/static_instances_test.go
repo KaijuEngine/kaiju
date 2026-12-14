@@ -188,67 +188,6 @@ func TestStaticStreamReuseAndDrawIsolation(t *testing.T) {
 	}
 }
 
-func TestMaskedDepthSelection(t *testing.T) {
-	mesh := &Mesh{}
-	marked := &StaticInstances{mesh: mesh}
-	marked.SetMaskedDepthPrepass(true)
-	draw := DrawInstanceGroup{Mesh: mesh, static: marked}
-	groups := []DrawInstanceGroup{
-		draw, draw, {}, {Mesh: mesh, static: &StaticInstances{mesh: mesh}}, draw,
-		{Mesh: mesh, static: marked, shadowCaster: true},
-		{Mesh: mesh, static: marked, Layer: RenderLayerUI},
-		{Mesh: &Mesh{dynamic: true}, static: marked},
-		draw,
-	}
-	if allocs := testing.AllocsPerRun(100, func() {
-		for i := range groups {
-			want := i == 0 || i == 1 || i == 4 || i == 8
-			if groups[i].maskedDepthSelected() != want {
-				t.Fatalf("wrong masked depth selection at group %d", i)
-			}
-		}
-	}); allocs != 0 {
-		t.Fatalf("masked replay selection allocated %g times", allocs)
-	}
-}
-
-func TestMaskedDepthEligibility(t *testing.T) {
-	s := NewShader(ShaderDataCompiled{Vertex: "pbr.vert.spv", Fragment: "pbr_masked.frag.spv"})
-	s.pipelineInfo = &ShaderPipelineDataCompiled{
-		InputAssembly: ShaderPipelineInputAssemblyCompiled{Topology: gpu_enums.PrimitiveTopologyTriangleList},
-		DepthStencil:  ShaderPipelineDepthStencilCompiled{DepthTestEnable: true, DepthWriteEnable: true, DepthCompareOp: gpu_enums.CompareOpLess},
-	}
-	m := Material{Shader: s, renderPass: &RenderPass{construction: RenderPassDataCompiled{Name: "opaque"}}}
-	v := RenderViewFrame{View: &RenderView{}}
-	s.RenderId.staticPipeline.Handle = unsafe.Pointer(new(int))
-	if m.maskedDepthEnabled(v) {
-		t.Fatal("missing prepass pipeline enabled replay")
-	}
-	s.RenderId.maskedDepthPipeline.Handle = unsafe.Pointer(new(int))
-	if !m.maskedDepthEnabled(v) {
-		t.Fatal("valid masked PBR replay rejected")
-	}
-	v.Options.ViewMode = RenderViewModeWireframe
-	if m.maskedDepthEnabled(v) {
-		t.Fatal("wireframe must not replay")
-	}
-	v.Options.ViewMode = RenderViewModeNormal
-	v.View.SetGeometryView(GeometryOriginal)
-	if m.maskedDepthEnabled(v) {
-		t.Fatal("reference view must not replay")
-	}
-	v.View.SetGeometryView(GeometryShaded)
-	s.data.Fragment = "pbr_opaque.frag.spv"
-	if m.maskedDepthEnabled(v) {
-		t.Fatal("solid material must not replay")
-	}
-	s.data.Fragment = "pbr_masked.frag.spv"
-	m.renderPass.construction.Name = "shadow"
-	if m.maskedDepthEnabled(v) {
-		t.Fatal("shadow material must not replay")
-	}
-}
-
 func TestCurrentDepthCandidate(t *testing.T) {
 	mesh := NewMesh("rigid", testVerts(), []uint32{0, 1, 0})
 	models := make([]matrix.Mat4, minDepthPlacements)

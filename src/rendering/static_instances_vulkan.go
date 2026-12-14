@@ -54,7 +54,6 @@ type staticInstanceFrame struct {
 }
 
 type staticInstanceCompute struct {
-	multi         [MaxCascades]shadowMultiDraw
 	casters       shadowClassification
 	visibility    staticVisibilityPass
 	pages         staticPageCache
@@ -64,8 +63,6 @@ type staticInstanceCompute struct {
 	shader        *Shader
 	jobs          []*staticInstanceFrame
 	late          []*staticInstanceFrame
-	order         []maskedFieldKey
-	orderEnabled  bool
 	shadows       [maxFramesInFlight]shadowCasterFrame
 	feedbackFrame uint64
 	barrier       vk.MemoryBarrier
@@ -169,22 +166,8 @@ func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticIns
 	}
 	if transfer {
 		c.pages.transfers.record(cmd)
-		dstAccess := vk.AccessFlags(vulkan_const.AccessShaderReadBit | vulkan_const.AccessShaderWriteBit | vulkan_const.AccessIndirectCommandReadBit)
-		dstStage := vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit | vulkan_const.PipelineStageDrawIndirectBit | vulkan_const.PipelineStageVertexShaderBit)
-		if c.casters.active != nil {
-			for i := range c.multi {
-				m := &c.multi[i]
-				if m.used > 0 {
-					vk.CmdUpdateBuffer(cmd, vk.Buffer(m.dst.block.buffer.Handle), m.dst.offset, vk.DeviceSize(m.used)*20, &m.commands[0].IndexCount)
-					// Count copies read zero-survivor headers even without a
-					// shader atomic and overwrite the uploaded template.
-					dstAccess |= vk.AccessFlags(vulkan_const.AccessTransferReadBit | vulkan_const.AccessTransferWriteBit)
-					dstStage |= vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit)
-				}
-			}
-		}
-		c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessTransferWriteBit), DstAccessMask: dstAccess}
-		vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit), dstStage, 0, 1, &c.barrier, 0, nil, 0, nil)
+		c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessTransferWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessShaderReadBit | vulkan_const.AccessShaderWriteBit | vulkan_const.AccessIndirectCommandReadBit)}
+		vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit), vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit|vulkan_const.PipelineStageDrawIndirectBit|vulkan_const.PipelineStageVertexShaderBit), 0, 1, &c.barrier, 0, nil, 0, nil)
 	}
 	var bound *Shader
 	for i, f := range jobs {
@@ -234,11 +217,6 @@ func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticIns
 			vk.CmdCopyBuffer(cmd, vk.Buffer(f.chunk.resident.buffer.Handle), vk.Buffer(f.block.buffer.Handle), 1, &f.region)
 		}
 		c.pages.transfers.record(cmd)
-		if c.casters.active != nil {
-			for i := range c.multi {
-				c.multi[i].finish(cmd, &c.pages.stats)
-			}
-		}
 		c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessTransferWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessHostReadBit | vulkan_const.AccessIndirectCommandReadBit)}
 		vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit), vk.PipelineStageFlags(vulkan_const.PipelineStageHostBit|vulkan_const.PipelineStageDrawIndirectBit), 0, 1, &c.barrier, 0, nil, 0, nil)
 	}
@@ -606,7 +584,7 @@ type staticCasterCut struct {
 	area  shadowUpdate
 	pad   matrix.Float
 	depth shadowDepthVolume
-	hull  shadowReceiverHull
+	hull  shadowHull
 }
 
 type staticCasterTest struct {
@@ -623,7 +601,6 @@ func (t *staticCasterTest) resolve(index *scene_visibility.Index, cut staticCast
 	}
 	t.index, t.cut = index, cut
 	t.frusta.shadowFrusta(cut.light, cut.area)
-	cut.hull.clip(&t.frusta)
 	t.frusta.padShadowProxy(cut.light, cut.pad)
 	cut.depth.clip(&t.frusta, cut.light, cut.pad)
 	t.hull = cut.hull.world(cut.light, cut.pad)
@@ -748,13 +725,6 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 			history = g.depthHistory(view)
 		}
 	}
-	if stats != nil && len(src.depthSamples) != 0 {
-		g.static.orderEnabled = true
-		if state.static.order == nil {
-			state.static.order = new(maskedFieldDepth)
-		}
-		state.static.order.update(src, *p)
-	}
 	commands := 0
 	if stats != nil && !reference && (!g.static.hiz || g.static.current) && p.pixelScale > 0 && len(state.static.chunks) == 1 {
 		commands = src.rangeCapacity(&g.PhysicalDevice)
@@ -763,10 +733,6 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 	share := compact && !g.static.pages.disableSharing
 	key.depth = staticHistory(history)
 	tail := unsafe.Slice((*uint32)(base), group.instanceSize/4)[16:]
-	if stats == nil && compact && group.Mesh.MeshId.shadow.block != nil {
-		state.static.shadowTail = [2]uint32{}
-		copy(state.static.shadowTail[:], tail)
-	}
 	var first uint32
 	var result, other scene_visibility.Result
 	for i := range state.static.chunks {
