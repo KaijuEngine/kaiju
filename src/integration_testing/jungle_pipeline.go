@@ -31,6 +31,7 @@ type junglePipelineTotals struct {
 }
 
 func (t *junglePipelineTotals) add(s rendering.GPUPipelineStatistics) {
+	t.PreciseOcclusion = (t.Samples == 0 || t.PreciseOcclusion) && s.PreciseOcclusion
 	t.Samples++
 	t.Supported = true
 	t.Queries += s.Queries

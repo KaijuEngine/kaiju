@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 from statistics import mean, median
 import subprocess
+import warnings
 
 SIZES = ("1280x720", "1920x1080", "2560x1440", "3840x2160")
 # Reverse and interleave the timed rounds. Collect hardware counters separately.
@@ -95,6 +96,59 @@ def write_csv(path, rows):
         writer.writerows(rows)
 
 
+def configuration(r):
+    return tuple(r[k] for k in (
+        "SceneSHA256", "SourceSHA256", "GPUName", "DriverVersion", "GoVersion",
+        "GOMAXPROCS", "Warmup", "PoolMiB", "UploadMiB", "OcclusionMode", "ShadowMode",
+        "GrassShadowLOD", "ReceiverCulling", "RenderThread", "ClusteredLighting",
+        "TemporalAA", "SplitInstances", "SurfacePlacements", "VirtualSections",
+        "Ranges", "PageSize", "PlacementUploadBudgetBytes"))
+
+
+def invocations(stats):
+    counts = {}
+    for surface in ("Solid", "Masked"):
+        for stage in ("Vertex", "Clipping", "Fragment", "SamplesPassed"):
+            camera = shadow = None
+            if stage != "SamplesPassed" or stats.get("PreciseOcclusion"):
+                camera = sum(stats[group + surface][stage] for group in ("Early", "Late"))
+                shadow = stats["Shadow" + surface][stage]
+            counts["Camera" + surface + stage] = camera
+            counts["Shadow" + surface + stage] = shadow
+    return counts
+
+
+def missing_samples(report, *, required=True):
+    # The built-in path sees foliage at every pose. Zero is a legal result
+    # for arbitrary draws, but indicates an incomplete capture on this route.
+    missing = []
+    for f in report["Frames"]:
+        stats = f["GPU"]["Statistics"]
+        if not stats.get("PreciseOcclusion"):
+            if required:
+                raise ValueError("Precise occlusion queries are unavailable")
+            continue
+        counts = invocations(stats)
+        if not counts["CameraMaskedSamplesPassed"] or not counts["CameraMaskedFragment"]:
+            missing.append(f["Pose"])
+    return missing
+
+
+def counter_rows(report, size, name, *, required=True):
+    missing = missing_samples(report, required=required)
+    if missing:
+        warnings.warn(f"{size} {name}: rejecting occlusion counts for entire run. "
+                      f"Missing masked samples at poses {missing}")
+    for f in report["Frames"]:
+        values = invocations(f["GPU"]["Statistics"])
+        if missing:
+            # Never average partial data. Pipeline statistics have their own pool.
+            for key in values:
+                if key.endswith("SamplesPassed"):
+                    values[key] = None
+        yield values
+
+
 def summarize(root):
     runs, poses = [], []
     common = None
@@ -105,11 +159,7 @@ def summarize(root):
             out = root / f"{size}-{mode}"
             r = read(out, size, mode)
             launch_info = json.loads((out / "launch.json").read_bytes())
-            setup = [launch_info["exeSHA256"]] + [r[k] for k in (
-                "SceneSHA256", "SourceSHA256", "GPUName", "DriverVersion", "GoVersion",
-                "GOMAXPROCS", "Warmup", "PoolMiB", "UploadMiB", "OcclusionMode", "ShadowMode",
-                "GrassShadowLOD", "ReceiverCulling", "RenderThread", "ClusteredLighting",
-                "TemporalAA", "SplitInstances", "SurfacePlacements", "VirtualSections")]
+            setup = launch_info["exeSHA256"], configuration(r)
             # The camera fingerprint includes width and height.
             if ((common is not None and common != setup) or
                     (camera is not None and camera != r["CameraSHA256"])):
@@ -120,7 +170,7 @@ def summarize(root):
             else:
                 runs.append(dict(Size=size, Trial=mode, **measure(r)))
                 timed.append(r)
-        for i, f in enumerate(diagnostic["Frames"]):
+        for i, counts in enumerate(counter_rows(diagnostic, size, "stats", required=False)):
             g = [r["Frames"][i]["GPU"] for r in timed]
             row = dict(Size=size, Pose=i)
             for key in ("GPUMS", "WallMS", "RecordMS", "FenceMS", "OpaqueMS"):
@@ -128,12 +178,7 @@ def summarize(root):
             row["ShadowMS"] = median(sum(p["ShadowMS"]) for p in g)
             for j in range(3):
                 row[f"Cascade{j}MS"] = median(p["ShadowMS"][j] for p in g)
-            stats = f["GPU"]["Statistics"]
-            for surface in ("Solid", "Masked"):
-                for stage in ("Vertex", "Fragment"):
-                    row["Camera" + surface + stage] = sum(
-                        stats[group + surface][stage] for group in ("Early", "Late"))
-                    row["Shadow" + surface + stage] = stats["Shadow" + surface][stage]
+            row.update(counts)
             poses.append(row)
     write_csv(root / "runs.csv", runs)
     write_csv(root / "poses.csv", poses)

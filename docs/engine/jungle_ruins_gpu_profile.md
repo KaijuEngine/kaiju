@@ -1,6 +1,6 @@
 # Jungle Ruins GPU profile
 
-**[Phase 8B](#phase-8b-opaque-stems) reduced 4K shadow time by 2.9% against Phase 8A.** At 4K, 39.96 FPS is still well short of 60 FPS. The opaque interval alone averaged 15.24 ms. The new stem meshes passed the Phase 8A comparison, though the cumulative change since Phase 8 exceeded the image limits in 13 of 150 4K captures.
+**[Phase 8C](#phase-8c-masked-camera-shading) points to camera geometry as the next target.** Even stripping masked foliage down to alpha coverage and basic outputs left the 4K GPU frame at 23.24 ms. This is a diagnostic result. The production rendering path and the [Phase 8B](#phase-8b-opaque-stems) cumulative image drift in 13 of 150 4K captures are unchanged.
 
 ## Phase 7 closeout
 
@@ -182,6 +182,63 @@ The 20 launches passed 696 image checks against Phase 8A. The four validation la
 
 A separate 4K test tightened the local tolerance to 0.0005. It passed all 150 validation comparisons against each reference, with peak RMSE 0.964 against Phase 8. Only 14 meshes qualified. Shadow vertex work fell 4.7% against 8A, but mean shadow times were 7.091, 7.185 and 6.896 ms. The first two runs also had slower opaque passes. This test did not demonstrate a repeatable timing benefit. The traversal retains 0.002 based on the direct 8A comparison. It does not meet the cumulative 4K image target.
 
+## Phase 8C masked camera shading
+
+### What the shader can save
+
+The timing runs used the archived Phase 8B executable with counters off. The control and three probes each ran three complete 144-pose 4K traversals. The second round reversed the first and the third changed the order again. The table gives mean opaque GPU time per launch in milliseconds. The last column is the median of the three **within-round** reductions from control.
+
+| Masked camera shader | Round 1 | Round 2 | Round 3 | Median saving |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 16.69 | 16.93 | 15.20 | — |
+| Coarse | 15.75 | 14.94 | 14.79 | 0.94 |
+| Material | 14.19 | 15.49 | 14.05 | 1.43 |
+| Coverage | 13.53 | 14.36 | 13.19 | 2.57 |
+
+Removing the masked work after the alpha test saved 2.01–3.16 ms. Even the coverage probe averaged 23.24 ms for the whole GPU frame and 29.19 ms for the opaque interval during the return cut (medians of three launch means). Neither approaches the 16.67 ms frame budget. Keeping material evaluation cost 0.66–1.13 ms over coverage. The coarse and material probes traded places in the second round. Given the 1.73 ms spread in unchanged controls, avoid ranking small changes by these differences. Use these fresh controls for the probes. The original Phase 8B timing is a separate session.
+
+### Measurement method
+
+The [shader probes](../../src/tools/jungle/foliage_variants.py) run in isolated copies of the raw editor content. They replace only the masked camera fragment shader. Every probe keeps the base texture lookup, the 0.5 alpha cutoff, depth writes and the three color attachments. The optimized control must match the shipped SPIR-V byte for byte. Diagnostic images intentionally differ, so compare the opaque GPU timestamps. Changing the material outputs can affect downstream passes.
+
+| Probe | Work after the base texture and alpha test |
+| --- | --- |
+| Control | Shipped two-sided masked PBR |
+| Coarse | Full lighting with the coarsest available mip for non-base material lookups |
+| Material | Normal mapping, albedo, metallic, roughness, occlusion, transmission and emission consumed by diagnostic outputs, with lighting and indirect material packing removed |
+| Coverage | Base color and geometric normal written directly |
+
+The coarse probe changes filtering, cache locality and shading inputs together. It leaves the base color and alpha fetch at full quality. The installed Nsight Systems build did not support GPU metrics on this card. These timings cannot establish DRAM bandwidth, a cache hit rate or the cost of the alpha lookup. The opaque interval also includes solid draws and virtual geometry compute. GPU stages overlap, so differences between probes are workload sensitivities and cannot be added as independent costs.
+
+The existing `KAIJU_GPU_STATS=1` diagnostic now pairs each pipeline statistics range with a precise occlusion query when supported. Both pools use the same frame fence. With statistics disabled there is no occlusion pool or query recording. `SamplesPassed` counts samples surviving per-fragment tests at draw time, including later overwrites. The Jungle camera is single sampled. Summing early and late fragment invocations per output pixel indicates repetition of shader work. Dividing those invocations by passing samples includes partial quads, depth rejection and cutouts. Neither ratio isolates alpha rejection or counts unique visible pixels. Check `PreciseOcclusion` before interpreting the results.
+
+### Camera work
+
+The separate Phase 8C counter build ran the control at all four resolutions. Each count is the mean per frame in millions for masked camera draws. The last two columns divide totals across all 144 poses.
+
+| Output | Vertex invocations | Primitives after clipping | Fragment invocations | Passing samples | Invocations per output pixel | Invocations per passing sample |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 720p | 10.89 | 4.05 | 5.57 | — | 6.04 | — |
+| 1080p | 17.62 | 6.03 | 12.23 | 3.55 | 5.90 | 3.44 |
+| 1440p | 26.34 | 8.90 | 21.18 | 6.34 | 5.74 | 3.34 |
+| 4K UHD | 50.77 | 17.19 | 45.41 | — | 5.47 | — |
+
+**Missing occlusion results.** The 720p and 4K controls intermittently returned zero late masked samples despite millions of fragment invocations. The final sweep captures had 1 and 25 affected poses respectively. Vulkan validation reported no errors or warnings at either size. Reversing query nesting in a separate build did not reliably resolve the issue and was discarded. The cause is open. The runner keeps rejected captures and repeats incomplete counter runs up to twice. If any pose still lacks masked samples, it warns and leaves all passing-sample columns blank for that launch. The separate pipeline statistics pool still supplied complete invocation counts. Timing runs never use either pool.
+
+The three 4K diagnostic shaders each returned complete occlusion counts, averaging 13.89–13.91 million passing masked samples per frame. The separate reversed-query 4K control returned 13.89 million and the validation-enabled 720p control returned 1.56 million. These are cross-checks only. Neither replaces missing data in the table. Mean 4K masked fragment invocations for the diagnostics were within 0.12% of control.
+
+All 19 sweep launches passed the warmed idle check with zero Go heap allocations, zero bytes and zero GCs over 6,840 frames. Camera fingerprints, staged placements, streaming and shadow updates matched within each resolution. The seven control captures and one additional 4K run of the Phase 8C build with counters disabled passed all 48 checkpoint comparisons against 8B. No production shader or geometry changed.
+
+At 4K the return is especially expensive even though the camera runs fewer masked fragments than at pose 24. Times below are medians across the three launches at each pose.
+
+| Pose | Masked vertices (M) | Clipped output (M) | Masked fragments (M) | Control opaque ms | Coverage opaque ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 3, sharp turn | 86.56 | 32.44 | 58.23 | 23.13 | 17.01 |
+| 24, end of turn | 73.37 | 25.65 | 60.52 | 19.34 | 14.13 |
+| 136, return | 107.08 | 43.41 | 58.11 | 35.30 | 29.99 |
+
+Across poses, median control opaque time correlated more strongly with masked vertex invocations (Pearson r = 0.94) and primitives after clipping (0.90) than with masked fragment invocations (0.49). These observations cannot distinguish vertex fetch, triangle setup, rasterization and visibility compute. Next, isolate camera geometry by holding resolution, the fragment shader and shadow selection fixed. Measure which prototype and detail bands contribute the extra primitives at the return. Require a repeatable GPU reduction and image checks against both 8B and the original Phase 8 reference before changing the camera detail policy.
+
 ## Reproduce
 
 Use the [extracted dataset](jungle_ruins_benchmark.md#extract-once) and a fresh directory. Run from the repository root with Python 3.10 or later. Keep the window size fixed and avoid competing GPU workloads. The integration game requests the client area before creating the swapchain. A size mismatch or resize fails the traversal.
@@ -197,6 +254,13 @@ python src/tools/jungle/profile_resolutions.py .cache/jungle-sweep --run ./kaiju
 ```
 
 To summarize completed runs, omit `--run`. The [runner](../../src/tools/jungle/profile_resolutions.py) writes `runs.csv` with per-launch timing metrics and `poses.csv` with median per-pose timings and separate hardware counters. The camera fingerprint includes the resolution, so compare it within each size. Each directory retains the launch settings, log, raw report and six checkpoints.
+
+For Phase 8C use the same build and environment. Put `glslc`, `spirv-val` and `spirv-dis` from the Vulkan SDK on PATH. The [foliage runner](../../src/tools/jungle/profile_foliage.py) requires a rawsrc build and a GPU with pipeline statistics and precise occlusion support. It runs three 4K timing rounds, one control counter capture at each resolution and one counter capture per diagnostic at 4K. Use a fresh directory. Omit `--run` to recheck completed launches and regenerate `runs.csv`, `opaque_ms.csv` (median per pose) and `counters.csv`.
+
+```powershell
+python -B -m unittest discover -s src/tools/jungle -p "test*foliage*.py"
+python -B src/tools/jungle/profile_foliage.py .cache/foliage-sweep --run ./kaijuengine.com.exe
+```
 
 For a single `jungle-traversal` or `jungle-scene` process, set `KAIJU_JUNGLE_RESOLUTION` to `1280x720`, `1920x1080`, `2560x1440` or `3840x2160`. An unset value preserves the normal integration window size.
 

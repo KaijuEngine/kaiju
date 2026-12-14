@@ -13,10 +13,15 @@ import (
 // that discard and is not a count of unique pixels or depth-test survivors.
 type GPUInvocationCounts struct {
 	Vertex, Clipping, Fragment uint64
+	// SamplesPassed counts samples passing per-fragment tests at draw time
+	// when PreciseOcclusion is true. Later draws may overwrite those samples.
+	// Discard, depth, helper lanes and MSAA all affect comparisons to Fragment.
+	SamplesPassed uint64
 }
 
 func (a GPUInvocationCounts) Add(b GPUInvocationCounts) GPUInvocationCounts {
-	return GPUInvocationCounts{a.Vertex + b.Vertex, a.Clipping + b.Clipping, a.Fragment + b.Fragment}
+	return GPUInvocationCounts{a.Vertex + b.Vertex, a.Clipping + b.Clipping,
+		a.Fragment + b.Fragment, a.SamplesPassed + b.SamplesPassed}
 }
 
 // GPUPipelineStatistics covers opaque and directional shadow draws in all
@@ -24,11 +29,11 @@ func (a GPUInvocationCounts) Add(b GPUInvocationCounts) GPUInvocationCounts {
 // Unsplit opaque draws are early. Masked denotes the stock PBR and depth
 // cutout shaders. Discard samples with any dropped query ranges.
 type GPUPipelineStatistics struct {
-	Supported                 bool
-	Queries, Dropped          int
-	EarlySolid, EarlyMasked   GPUInvocationCounts
-	LateSolid, LateMasked     GPUInvocationCounts
-	ShadowSolid, ShadowMasked GPUInvocationCounts
+	Supported, PreciseOcclusion bool
+	Queries, Dropped            int
+	EarlySolid, EarlyMasked     GPUInvocationCounts
+	LateSolid, LateMasked       GPUInvocationCounts
+	ShadowSolid, ShadowMasked   GPUInvocationCounts
 	// Per-cascade subsets of the totals above, including repair draws.
 	Cascades [MaxCascades]struct{ Solid, Masked GPUInvocationCounts }
 }
@@ -64,8 +69,8 @@ func classifyDraw(fragment string, shadow, late bool) gpuDrawClass {
 	return earlySolid
 }
 
-// Each contiguous run of like draws costs one query regardless of instance,
-// page or indirect draw count. Slots share a pool but never a query index.
+// Each contiguous run of like draws costs one query per pool regardless of
+// instance, page or indirect draw count. Both pools use the same indices.
 const maxStatisticsQueries = 256
 
 type gpuStatisticsSlot struct {
@@ -75,8 +80,9 @@ type gpuStatisticsSlot struct {
 }
 
 type gpuStatisticsPool struct {
-	pool   vk.QueryPool
-	values [maxStatisticsQueries][3]uint64
+	pool, occlusion vk.QueryPool
+	values          [maxStatisticsQueries][3]uint64
+	passed          [maxStatisticsQueries]uint64
 }
 
 func newGPUStatisticsPool(g *GPUDevice) *gpuStatisticsPool {
@@ -93,6 +99,18 @@ func newGPUStatisticsPool(g *GPUDevice) *gpuStatisticsPool {
 		return nil
 	}
 	g.LogicalDevice.dbg.track(unsafe.Pointer(p.pool))
+	// Non-precise occlusion can legally return just a boolean.
+	if g.PhysicalDevice.Features.OcclusionQueryPrecise {
+		info.QueryType = vc.QueryTypeOcclusion
+		info.PipelineStatistics = 0
+		var pool vk.QueryPool
+		if res := vk.CreateQueryPool(vk.Device(g.LogicalDevice.Handle), &info, nil, &pool); res == vc.Success {
+			p.occlusion = pool
+			g.LogicalDevice.dbg.track(unsafe.Pointer(pool))
+		} else {
+			slog.Warn("Failed to create precise occlusion pool", "result", res)
+		}
+	}
 	return p
 }
 
@@ -107,18 +125,21 @@ func (g *GPUDevice) beginDrawStatistics(cmd vk.CommandBuffer) gpuDrawQueries {
 	base := uint32(g.Painter.currentFrame * maxStatisticsQueries)
 	if slot.sample.Queries == 0 {
 		vk.CmdResetQueryPool(cmd, t.statistics.pool, base, maxStatisticsQueries)
+		if t.statistics.occlusion != nil {
+			vk.CmdResetQueryPool(cmd, t.statistics.occlusion, base, maxStatisticsQueries)
+		}
 	}
-	return gpuDrawQueries{pool: t.statistics.pool, base: base, slot: slot}
+	return gpuDrawQueries{pool: t.statistics.pool, occlusion: t.statistics.occlusion, base: base, slot: slot}
 }
 
 // Queries are opened and closed in the same secondary or inline command
 // buffer. No query is active across vkCmdExecuteCommands or a subpass end.
 type gpuDrawQueries struct {
-	pool    vk.QueryPool
-	base    uint32
-	slot    *gpuStatisticsSlot
-	current gpuDrawClass
-	cascade uint8
+	pool, occlusion vk.QueryPool
+	base            uint32
+	slot            *gpuStatisticsSlot
+	current         gpuDrawClass
+	cascade         uint8
 }
 
 func (q *gpuDrawQueries) selectClass(cmd vk.CommandBuffer, class gpuDrawClass) {
@@ -127,6 +148,9 @@ func (q *gpuDrawQueries) selectClass(cmd vk.CommandBuffer, class gpuDrawClass) {
 	}
 	n := q.slot.sample.Queries
 	if q.current != noDrawClass {
+		if q.occlusion != nil {
+			vk.CmdEndQuery(cmd, q.occlusion, q.base+uint32(n-1))
+		}
 		vk.CmdEndQuery(cmd, q.pool, q.base+uint32(n-1))
 		q.current = noDrawClass
 	}
@@ -142,18 +166,27 @@ func (q *gpuDrawQueries) selectClass(cmd vk.CommandBuffer, class gpuDrawClass) {
 	q.slot.sample.Queries++
 	q.current = class
 	vk.CmdBeginQuery(cmd, q.pool, q.base+uint32(n), 0)
+	if q.occlusion != nil {
+		vk.CmdBeginQuery(cmd, q.occlusion, q.base+uint32(n), vk.QueryControlFlags(vc.QueryControlPreciseBit))
+	}
 }
 
 // Called after the normal frame fence. No extra wait or per-query readback.
 func (p *gpuStatisticsPool) read(device vk.Device, slot *gpuStatisticsSlot, frame int) {
 	n := slot.sample.Queries
 	slot.sample.Supported = true
+	slot.sample.PreciseOcclusion = p.occlusion != nil
 	if n == 0 {
 		return
 	}
 	const stride = 3 * 8
-	res := vk.GetQueryPoolResults(device, p.pool, uint32(frame*maxStatisticsQueries), uint32(n),
+	base := uint32(frame * maxStatisticsQueries)
+	res := vk.GetQueryPoolResults(device, p.pool, base, uint32(n),
 		uint(n)*stride, unsafe.Pointer(&p.values[0]), stride, vk.QueryResultFlags(vc.QueryResult64Bit))
+	if res == vc.Success && p.occlusion != nil {
+		res = vk.GetQueryPoolResults(device, p.occlusion, base, uint32(n),
+			uint(n)*8, unsafe.Pointer(&p.passed[0]), 8, vk.QueryResultFlags(vc.QueryResult64Bit))
+	}
 	if res != vc.Success {
 		slot.sample.Dropped += n
 		slot.sample.Queries = 0
@@ -173,7 +206,10 @@ func (p *gpuStatisticsPool) sum(slot *gpuStatisticsSlot) {
 		// Vulkan packs selected statistics in increasing bit order.
 		v := p.values[i]
 		group := groups[class]
-		count := GPUInvocationCounts{v[0], v[1], v[2]}
+		count := GPUInvocationCounts{Vertex: v[0], Clipping: v[1], Fragment: v[2]}
+		if s.PreciseOcclusion {
+			count.SamplesPassed = p.passed[i]
+		}
 		*group = group.Add(count)
 		if id := slot.cascades[i]; id != 0 {
 			c := &s.Cascades[id-1]

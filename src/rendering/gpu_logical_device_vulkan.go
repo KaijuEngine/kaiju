@@ -49,6 +49,9 @@ func (g *GPULogicalDevice) setupImpl(inst *GPUApplicationInstance, physicalDevic
 	g.pipelineStatistics = os.Getenv("KAIJU_GPU_STATS") == "1" && physicalDevice.Features.PipelineStatisticsQuery
 	if g.pipelineStatistics {
 		deviceFeatures.PipelineStatisticsQuery = vulkan_const.True
+		if physicalDevice.Features.OcclusionQueryPrecise {
+			deviceFeatures.OcclusionQueryPrecise = vulkan_const.True
+		}
 	}
 	if physicalDevice.Features.MultiDrawIndirect && physicalDevice.Features.DrawIndirectFirstInstance {
 		deviceFeatures.MultiDrawIndirect = vulkan_const.True

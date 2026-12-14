@@ -55,9 +55,9 @@ func TestJungleGPUReportUsesCompletedSamplesOnce(t *testing.T) {
 }
 
 func TestJunglePipelineCapture(t *testing.T) {
-	counts := rendering.GPUInvocationCounts{Vertex: 5, Clipping: 3, Fragment: 21}
+	counts := rendering.GPUInvocationCounts{Vertex: 5, Clipping: 3, Fragment: 21, SamplesPassed: 7}
 	idle := rendering.GPUFrameTiming{Sequence: 8, Statistics: rendering.GPUPipelineStatistics{
-		Supported: true, Queries: 2, EarlySolid: counts, LateMasked: counts,
+		Supported: true, PreciseOcclusion: true, Queries: 2, EarlySolid: counts, LateMasked: counts,
 	}}
 	moving := idle
 	moving.Sequence++
@@ -86,6 +86,7 @@ func TestJunglePipelineCapture(t *testing.T) {
 	report := summarizeGPU([]rendering.GPUFrameTiming{{}, idle, idle, moving})
 	p := report.PipelineTotals
 	if p == nil || p.Samples != 2 || p.Queries != 6 || p.Dropped != 0 ||
+		!p.PreciseOcclusion || p.LateMasked.SamplesPassed != 14 ||
 		p.EarlySolid.Fragment != 42 || p.LateMasked.Clipping != 6 || p.ShadowMasked != counts ||
 		p.ShadowSolid.Vertex != 7 || p.EarlyMasked.Fragment != 0 || p.Cascades != moving.Statistics.Cascades {
 		t.Fatalf("wrong pipeline totals %+v", p)

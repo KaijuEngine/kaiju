@@ -26,17 +26,19 @@ func TestGPUStatisticsPublish(t *testing.T) {
 	for i := range classes {
 		base := uint64(1) << i
 		p.values[i] = [3]uint64{base, base * 2, base << 32}
+		p.passed[i] = base << 31
 	}
 	// Unused rows can still contain a previous frame's data.
 	p.values[len(classes)] = [3]uint64{999, 999, 999}
+	p.passed[len(classes)] = 999
 	want := GPUPipelineStatistics{
-		Supported: true, Queries: len(classes),
-		EarlyMasked:  GPUInvocationCounts{5, 10, 5 << 32},
-		EarlySolid:   GPUInvocationCounts{2, 4, 2 << 32},
-		LateSolid:    GPUInvocationCounts{8, 16, 8 << 32},
-		LateMasked:   GPUInvocationCounts{16, 32, 16 << 32},
-		ShadowSolid:  GPUInvocationCounts{32, 64, 32 << 32},
-		ShadowMasked: GPUInvocationCounts{64, 128, 64 << 32},
+		Supported: true, PreciseOcclusion: true, Queries: len(classes),
+		EarlyMasked:  GPUInvocationCounts{5, 10, 5 << 32, 5 << 31},
+		EarlySolid:   GPUInvocationCounts{2, 4, 2 << 32, 2 << 31},
+		LateSolid:    GPUInvocationCounts{8, 16, 8 << 32, 8 << 31},
+		LateMasked:   GPUInvocationCounts{16, 32, 16 << 32, 16 << 31},
+		ShadowSolid:  GPUInvocationCounts{32, 64, 32 << 32, 32 << 31},
+		ShadowMasked: GPUInvocationCounts{64, 128, 64 << 32, 64 << 31},
 	}
 	want.Cascades[0].Solid = want.ShadowSolid
 	want.Cascades[2].Masked = want.ShadowMasked
@@ -45,7 +47,7 @@ func TestGPUStatisticsPublish(t *testing.T) {
 		g.CaptureGPUTimings(dst)
 		timer.active = slot
 		timer.submitted()
-		slot.statistics.sample = GPUPipelineStatistics{Supported: true, Queries: len(classes)}
+		slot.statistics.sample = GPUPipelineStatistics{Supported: true, PreciseOcclusion: true, Queries: len(classes)}
 		p.sum(&slot.statistics)
 		timer.publish(slot)
 		if dst[0].Statistics != want || dst[0] != g.GPUTiming() {
@@ -73,6 +75,15 @@ func TestGPUStatisticsDisabledAndOverflow(t *testing.T) {
 	p.read(nil, slot, 1)
 	if slot.sample != (GPUPipelineStatistics{Supported: true}) {
 		t.Fatal("empty frame should have supported, empty statistics")
+	}
+	// Unsupported precise queries must not leak stale sample counts.
+	p.values[0] = [3]uint64{1, 2, 3}
+	p.passed[0] = 99
+	slot.classes[0] = earlyMasked
+	slot.sample.Queries = 1
+	p.sum(slot)
+	if slot.sample.EarlyMasked != (GPUInvocationCounts{1, 2, 3, 0}) {
+		t.Fatal("pipeline statistics without precise occlusion were corrupted")
 	}
 	q.slot = slot
 	slot.sample.Queries = maxStatisticsQueries

@@ -202,6 +202,7 @@ func (t *gpuTimer) init(g *GPUDevice) {
 	t.mu.Lock()
 	t.latest.Supported = true
 	t.latest.Statistics.Supported = t.statistics != nil
+	t.latest.Statistics.PreciseOcclusion = t.statistics != nil && t.statistics.occlusion != nil
 	t.mu.Unlock()
 }
 
@@ -278,6 +279,10 @@ func (g *GPUDevice) destroyGPUTiming() {
 	t := g.timing.Swap(nil)
 	if t != nil && t.pool != nil {
 		if t.statistics != nil {
+			if pool := t.statistics.occlusion; pool != nil {
+				vk.DestroyQueryPool(vk.Device(g.LogicalDevice.Handle), pool, nil)
+				g.LogicalDevice.dbg.remove(unsafe.Pointer(pool))
+			}
 			vk.DestroyQueryPool(vk.Device(g.LogicalDevice.Handle), t.statistics.pool, nil)
 			g.LogicalDevice.dbg.remove(unsafe.Pointer(t.statistics.pool))
 		}
