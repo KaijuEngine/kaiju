@@ -47,6 +47,9 @@ type Layer struct {
 	InheritTransform bool         `json:"inheritTransform,omitempty"`
 	InheritVelocity  matrix.Float `json:"inheritVelocity,omitempty"`
 	RatePerUnit      matrix.Float `json:"ratePerUnit,omitempty"`
+	Collision        Collision    `json:"collision,omitzero"`
+	Events           []Event      `json:"events,omitempty"`
+	EventBudget      int          `json:"eventBudget,omitempty"`
 	Capacity         int          `json:"capacity"`
 	Rate             matrix.Float `json:"rate"`
 	Lifetime         matrix.Vec2  `json:"lifetime"`
@@ -195,11 +198,13 @@ type layerPlan struct {
 	motion                                 []motionPlan
 	strip                                  stripPlan
 	spatial                                *spatialPlan
+	events                                 *eventPlan
 	curve                                  [samples]sample
 }
 
 // Plan owns its baked curves and never retains the author's slices.
 type Plan struct {
+	triggers       map[string][]route
 	order          []int
 	anchors        []string
 	renderCapacity int
@@ -208,6 +213,7 @@ type Plan struct {
 	layers         []layerPlan
 	wind           matrix.Vec3
 	capacity       int
+	spatialInputs  bool
 }
 
 func (p *Plan) Name() string            { return p.name }
@@ -245,7 +251,7 @@ func finite(n matrix.Float) bool     { return !matrix.IsNaN(n) && !matrix.IsInf(
 
 // UsesSpatialInputs reports whether this plan resolves attachment frames.
 // Simple attached effects can skip world matrix evaluation.
-func (p *Plan) UsesSpatialInputs() bool { return len(p.order) != 0 }
+func (p *Plan) UsesSpatialInputs() bool { return p.spatialInputs }
 
 func Compile(e Effect) (*Plan, error) {
 	if e.Version != Version {
@@ -282,6 +288,9 @@ func Compile(e Effect) (*Plan, error) {
 			return nil, fmt.Errorf("vfx: layers[%d] %q: render capacity including strip segments exceeds %d", i, l.Name, MaxParticles)
 		}
 	}
+	if err := p.compileEvents(e.Layers); err != nil {
+		return nil, err
+	}
 	if err := p.compileAttachments(e.Layers); err != nil {
 		return nil, err
 	}
@@ -305,6 +314,9 @@ func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Floa
 	}
 	if l.Capacity < 1 || l.Capacity > MaxParticles {
 		return fmt.Errorf("capacity must be in [1,%d]", MaxParticles)
+	}
+	if err := validateEvents(l); err != nil {
+		return err
 	}
 	if !(l.Lifetime[0] > 0 && l.Lifetime[1] >= l.Lifetime[0] && l.Lifetime[1] <= 3600) {
 		return fmt.Errorf("lifetime must be an ordered pair in (0,3600]")

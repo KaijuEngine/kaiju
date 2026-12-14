@@ -29,7 +29,7 @@ a useful frame to pause and edit.
 |---|---|---:|---|
 | Windblown campfire | `campfire` | 3.00 s | Reverse the wind and watch the smoke. |
 | Lantern Glen | `lantern-glen` | 3.30 s | Tint **Lanterns** and solo **High glints**. |
-| Silver Rain | `silver-rain` | 2.50 s | Change the radius of **Ripples** and **Rebound** together. |
+| Silver Rain | `silver-rain` | 2.50 s | Raise the collision plane on **Silver threads**. Watch **Ripples** and **Rebound** move to the new impact points. |
 | Frost Crown | `frost-crown` | 0.62 s | Raise **Heart of ice** above the surrounding crystals. |
 | Magma Vent | `magma-vent` | 1.25 s | Move the **jet** marker to retime each eruption. |
 | Verdant Mend | `verdant-mend` | 1.05 s | Move **restore** to delay the rising cross. |
@@ -204,7 +204,7 @@ recipe keeps the rising light's core and halo together. Changing its
 the halo.
 
 * Overrides replace individual fields, including zero and false. Within
-  `appearance` and `emission`, unspecified fields keep their recipe values.
+  `appearance`, `collision` and `emission`, unspecified fields keep their recipe values.
   Arrays and flipbook layouts replace the entire old value. Use `"motion": []`
   to remove inherited motion.
 * Local recipe names cannot start with `builtin/`. Recipes cannot reference
@@ -316,8 +316,11 @@ wrong-length vectors are errors.
 | Field | Meaning |
 |---|---|
 | `capacity` | Maximum live sprites. Excess births are dropped without a backlog. |
-| `rate` | Births per second. Omit or use zero for burst-only or distance-only layers. Fractional births carry across ticks and loops. |
+| `rate` | Births per second. Omit or use zero for layers driven entirely by bursts, distance or events. Fractional births carry across ticks and loops. |
 | `ratePerUnit` | Additional births per world unit of emitter travel. |
+| `collision` | Sweep particle centers through a world-space plane, sphere, box or scene query. |
+| `events` | Up to 16 incoming [secondary emission rules](#collisions-and-secondary-emission), plus any scheduled births. |
+| `eventBudget` | Per-layer limit on secondary births per tick. Zero uses the smaller of 4,096 and capacity. |
 | `space`, `attach`, `aim` | [Simulation space and attachment points](#follow-a-moving-source). |
 | `inheritTransform`, `inheritVelocity` | Apply rotation and scale at birth, and add a fraction of the emitter velocity. |
 | `lifetime` | Positive minimum and maximum seconds, up to 3,600. |
@@ -337,6 +340,136 @@ wrong-length vectors are errors.
 The compiler bakes each curve from 1–256 evenly spaced linear keys across
 particle age. A plan supports up to 128 layers and 4,194,304 reserved sprites.
 The simulation advances at 60 Hz and limits catch-up to 250 ms per call.
+
+## Collisions and secondary emission
+
+Open **Silver Rain** and solo **Silver threads**, **Ripples** and **Rebound**.
+Pause and step forward one tick at a time. On **Silver threads**, open
+**Collisions** and change **Center** Y to 1. The drops now hit an invisible
+surface one unit higher. Each contact emits a ring and spray at that point.
+The source keeps simulating even when you solo only the receiving layer.
+
+To add this behavior to another effect, choose **Plane** under **Collisions**
+on the falling layer. On the splash layer, open **Receive events**, click
+**+**, choose **Collision** under **Emit on** and select the falling layer as
+**Source**. Set **Count** to the number of particles per hit. Clear any
+scheduled rate and bursts if only impacts should produce splashes.
+
+The receiving layer owns the rules. This example listens to a layer named
+`Drops` with a collider. Its offset lifts the ring slightly above the surface.
+
+```json
+{
+  "name": "Rings", "capacity": 64, "lifetime": [0.4, 0.4],
+  "offset": [0, 0.01, 0], "eventBudget": 16,
+  "events": [{"on": "collision", "source": "Drops", "count": 1}],
+  "appearance": {
+    "shape": "shockwave", "blend": "additive", "color": ["#80ceff"],
+    "size": [0.04, 0.5], "opacity": [1, 0]
+  }
+}
+```
+
+### Choose an event
+
+| `on` | When and where the receiving layer emits |
+|---|---|
+| `birth` | At each new source particle's position. |
+| `death` | At expiration or a killing collision. Listening for both collision and death can produce two emissions at one contact. |
+| `collision` | At each swept contact. The source needs a collider. Velocity inheritance uses the incoming velocity. |
+| `threshold` | Once when each source particle reaches a fraction of its lifetime. Use `"threshold": 0.5` for halfway. The fraction must be strictly between 0 and 1. |
+| `distance` | Every `threshold` world units along each particle's path. A positive spacing can produce multiple interpolated points in one tick. Use `ratePerUnit` instead for travel by the emitter. |
+| `trigger` | At the effect's source on the next tick after a matching `Trigger` call. Use `name` instead of `source`. |
+
+Every rule needs a positive integer `count`. For particle events, set
+`source` to the exact layer name and optionally add `inheritVelocity` from
+0 to 1 to the rule. The receiver adds its own velocity, spread and spawn
+offsets. A trigger has no incoming velocity. For example,
+`"events":[{"on":"trigger","name":"rain","count":6}]` listens for
+`fx.Trigger("rain")` on a Go playback. Select **rain** under **At start**
+to fire once each time the editor replays tick zero. The selection stays
+out of the saved asset. Try the [Lua example](../examples/automation/vfx-events.lua)
+to preview and profile a triggered shower.
+
+Rules fire on the same simulation tick as their source event, independently
+of the receiver's rate, delay and loop. Sources can appear later in the file.
+The compiler rejects cycles across events and attachments. Use world space
+for sources, receivers and colliders. Beams and ribbons cannot supply
+particle events or use colliders. Receivers use the source attachment,
+without emitter transform inheritance, emitter velocity mix or `ratePerUnit`.
+
+### Keep bursts within budget
+
+The pool reserves a queue per receiving layer. All rules on the layer share
+`eventBudget`, measured in **particles per tick**. Omit it or set it to
+zero to reserve the smaller of the layer capacity and 4,096. To override it,
+choose a value from 1 through the layer's capacity. For example, six hits
+requesting eight droplets each need a budget of at least 48 to fit in one
+tick. Reserve enough capacity to include older droplets still alive. Either
+limit can drop births. Check the dropped count in the editor or `vfx.profile`.
+Queued triggers reserve budget first. At spawn time scheduled births get
+capacity first, followed by triggers and then events from particles. Excess
+births are discarded immediately. They never spill into the next tick.
+The `vfxcheck` peak estimate covers scheduled births. Event demand depends
+on runtime input and the report lists the event budget separately.
+
+`Stop` cancels queued and future event births while existing particles drain.
+`Restart` clears pending triggers and re-enables emission. An idle trigger-only
+effect can report `Finished()` until you fire it. Keep the lease if more
+triggers will arrive.
+
+### Choose a collision surface
+
+Set `collision.shape` on the source. The sweep tests the particle center
+from its previous to its next position, independent of sprite size. Built-in
+surfaces use absolute world coordinates. An initial overlap can escape.
+
+* `plane` passes through `center` and faces `normal`, defaulting to +Y.
+  A drop crossing from the facing side generates a hit.
+* `sphere` uses `center` and a positive `radius`.
+* `box` uses `center` and three positive axis-aligned `halfExtents`.
+* `scene` calls a synchronous game query. Engine playback uses active stage
+  physics by default. A standalone `vfx.Player` or headless preview has no
+  scene query by default. Without a query the particle passes through.
+
+Choose `response` **kill** (default), **bounce** or **slide**. On bounce,
+`restitution` is the fraction of normal speed retained. On bounce and slide,
+`friction` removes a fraction of tangential speed. Both range from 0 to 1.
+
+For terrain, bind a height grid once per lease. The samples are row-major
+Y offsets from the grid origin and the two cell spacings run along +X and +Z.
+
+```go
+terrain := vfx.HeightField{
+    Width: 2, Height: 2, Heights: []matrix.Float{0, 0, 0, 1},
+    Origin: matrix.Vec3{-5, 0, -5}, CellSize: matrix.Vec2{10, 10},
+}
+fx.SetCollisionQuery(terrain.Sweep)
+```
+
+Alternatively, bind `effects.PhysicsQuery(physics, filter)` for a filtered
+stage query or supply a `vfx.CollisionQuery` returning the first `vfx.Hit`
+with world position, outward normal and segment fraction in [0, 1].
+`vfx.DepthBuffer.Sweep` samples a CPU-readable Vulkan depth image with its
+matching view-projection matrix. It performs no GPU readback. It only sees
+the nearest visible surface and can bridge edges at silhouettes. Keep the
+borrowed data valid during each step. Pass `nil` to disable scene collision.
+
+For procedural surfaces, supply a true signed distance in world units,
+positive outside the surface. An overestimate can skip a contact.
+
+```go
+field := vfx.SignedDistanceField{
+    Distance: func(p matrix.Vec3) matrix.Float { return p.Length() - 1 },
+}
+fx.SetCollisionQuery(field.Sweep)
+```
+
+The sweep uses at most 64 steps and six extra samples for the normal.
+`Epsilon` defaults to 0.0001 world units. Initial overlaps, invalid
+samples and exhausted traces count as misses. Bind once per lease.
+Scene queries execute synchronously on the simulation thread. A custom
+query, nested physics shapes or physics recording can allocate.
 
 ## Advanced rendering
 
@@ -628,7 +761,8 @@ small effect. Each GPU layer uses a fixed lifetime, such as `[2, 2]`.
 World-space translation from an attachment uses the existing GPU tick
 history. Local simulation, inherited rotation, scale or velocity, distance
 emission, path shapes and the single head read by a `particle:` attachment use CPU
-simulation. Other eligible layers can still run on the GPU. A local layer
+simulation. Collision, event source and event receiver layers also run on
+the CPU. Other eligible layers can still run on the GPU. A local layer
 reserves an extra world-space sprite per slot at pool creation so the renderer
 can read the transformed result without allocating or changing simulation state.
 
@@ -1027,3 +1161,32 @@ run, the 112-byte allocations occurred in Go's `runtime.acquireSudog`
 while the simulation waited for parallel jobs and workers waited for the
 queue or its mutex. This fallback still has scheduler overhead even with
 the particle data and job closures reserved.
+
+## Phase 12 impact and event checks
+
+From `src`, run the following CPU benchmarks with CGO disabled. The table
+shows medians from three runs on Windows amd64 with a Ryzen 9 7900X.
+
+```powershell
+go test ./vfx -run '^$' -bench 'Benchmark(SilverRain|Auto100K|Parallel1M)$' -count=3 -benchtime=400ms -benchmem
+```
+
+| Simulation | Median per tick | Heap allocations per tick |
+|---|---:|---:|
+| Silver Rain, two swept drop layers and four impact receivers | 29.7 µs | 0 |
+| 100,000 ballistic particles | 0.134 ms | 0 |
+| 1,000,000 ballistic particles | 1.661 ms | 0 |
+
+Only the first row exercises collision and secondary emission. Run
+`-integrationtest=vfx-events` with the debug/editor build to measure
+Silver Rain through Vulkan. After 180 warmup frames, the next 360 frames
+at 1280×720 recorded zero Go heap allocations and zero collections. All
+six layers were active at the end with 1,127 live particles and no dropped
+births. These counters exclude setup, driver memory and image capture.
+Set `KAIJU_VFX_RAIN_VIDEO` to an MP4 path to record a five-second wind
+change with FFmpeg after the measurement.
+
+Run `-integrationtest=vfx-workspace` to exercise collider and event edits
+through the inspector and verify the saved file. Run `-integrationtest=automation-vfx`
+to replay the triggered shower in the live editor and compare a capture
+of the impact rings with the trigger disabled.

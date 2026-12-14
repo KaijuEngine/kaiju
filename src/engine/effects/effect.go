@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"kaijuengine.com/box3d"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
@@ -30,6 +31,7 @@ type Pool struct {
 	standalone bool
 	spatial    bool
 	quality    qualityController
+	query      vfx.CollisionQuery
 }
 
 type binding struct {
@@ -129,6 +131,9 @@ func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int, budget B
 		gpuMinCapacity = 0
 	}
 	pool := reserveBindings(p, count, gpuMinCapacity)
+	if p.UsesSceneCollision() {
+		pool.query = PhysicsQuery(host.Physics(), box3d.DefaultQueryFilter())
+	}
 	if supported {
 		pool.configureBudget(host.Window.GpuInstance.PrimaryDevice(), p, budget)
 	}
@@ -248,6 +253,9 @@ func (p *Pool) bind(player vfx.Player, ok bool) (Playback, bool) {
 		return Playback{}, false
 	}
 	p.slots[player.Index()].player = player
+	if p.query != nil {
+		player.SetCollisionQuery(p.query)
+	}
 	b := Playback{player: player, pool: p}
 	b.SetVisible(true)
 	return b, true
@@ -298,10 +306,19 @@ func (p *Pool) Close() {
 		}
 	}
 	p.players = nil
+	p.query = nil
 	p.slots = nil
 }
 
 func (b *Playback) SetWind(w matrix.Vec3) bool { return b.player.SetWind(w) }
+
+// Trigger queues named secondary births for the next simulation tick.
+func (b *Playback) Trigger(name string) bool { return b.player.Trigger(name) }
+
+// SetCollisionQuery installs a world-space sweep for scene colliders on this lease.
+func (b *Playback) SetCollisionQuery(query vfx.CollisionQuery) bool {
+	return b.player.SetCollisionQuery(query)
+}
 
 // SetTarget aims all beams at a world point, including while paused.
 func (b *Playback) SetTarget(world matrix.Vec3) bool {

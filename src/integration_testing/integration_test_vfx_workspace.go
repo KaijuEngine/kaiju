@@ -176,6 +176,39 @@ func testVFXWorkspace(host *engine.Host) {
 			if state["id"] != "" || !bytes.Equal(state["data"].([]byte), vfx.CampfireSource()) {
 				fail("reopening the same preset should discard previous overrides")
 			}
+			get("vfxPreset").UI.ToSelect().PickOptionByLabel("silver-rain")
+		case 62:
+			checkLayers(6)
+			if get("fxCollider").UI.ToSelect().Value() != "plane" {
+				fail("rain collider missing")
+			}
+			center := get("fxCenterY").UI
+			center.ToInput().SetTextWithoutEvent("0.25")
+			center.ExecuteEvent(ui.EventTypeSubmit)
+		case 65:
+			get("trackList").Children[3].Children[0].UI.ExecuteEvent(ui.EventTypeClick)
+		case 68:
+			if get("fxEventOn").UI.ToSelect().Value() != "collision" || get("fxEventSource").UI.ToSelect().Value() != "Silver threads" {
+				fail("wrong event source on Ripples")
+			}
+			get("scrub").UI.ToSlider().SetValue(.42)
+			get("fxInspector").UIPanel.ScrollToChild(get("fxShape").UI)
+		case 74:
+			img, err := captureScreenshotImage(host)
+			must(err)
+			must(writeScreenshotImage(img, "integration_test_vfx_impact_editor.png"))
+			get("fxEventSource").UI.ToSelect().PickOptionByLabel("Drizzle")
+		case 77:
+			click("saveEffect")
+			state, err := w.AutomationState(false)
+			must(err)
+			data, err := fs.ReadFile(state["path"].(string))
+			must(err)
+			rain, err := vfx.Decode(data)
+			must(err)
+			if rain.Layers[0].Collision.Center[1] != .25 || rain.Layers[2].Events[0].Source != "Drizzle" {
+				fail("collision or event edits did not persist")
+			}
 			w.Close()
 			w.Shutdown()
 			ed.cleanup()

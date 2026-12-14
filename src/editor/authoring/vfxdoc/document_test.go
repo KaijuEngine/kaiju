@@ -137,6 +137,56 @@ func TestHistory(t *testing.T) {
 	}
 }
 
+func TestCollisionAndEventOverrides(t *testing.T) {
+	d, err := New([]byte(`{
+		"version":1,"name":"Drops",
+		"recipes":{"fall":{"rate":1,"capacity":8,"lifetime":[1,1],
+			"collision":{"shape":"sphere","center":[1,2,3],"radius":2},
+			"events":[{"on":"trigger","name":"release","count":3}],
+			"appearance":{"shape":"glow","size":[1],"color":["#ffffff"]}}},
+		"layers":[{"name":"A","recipe":"fall"},{"name":"B","recipe":"fall"}]
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Edit(func(e *vfx.Effect) {
+		e.Layers[0].Collision.Radius = 3
+		e.Layers[0].Events[0].Count = 0
+	}); err == nil || d.Dirty() || d.Effect().Layers[0].Events[0].Count != 3 {
+		t.Fatal("failed edit mutated the recipe instance")
+	}
+	if err := d.Edit(func(e *vfx.Effect) {
+		e.Layers[0].Collision.Radius = 3
+		e.Layers[0].Events[0].Count = 5
+		e.Layers[0].EventBudget = 4
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var override map[string]matrix.Float
+	if err := json.Unmarshal(d.source.Layers[0].Overrides["collision"], &override); err != nil || len(override) != 1 || override["radius"] != 3 {
+		t.Fatalf("unexpected collision override %v (%v)", override, err)
+	}
+	if err := d.Edit(func(e *vfx.Effect) {
+		l := &e.Layers[0]
+		l.Events, l.EventBudget, l.Collision = nil, 0, vfx.Collision{}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	saved := bytes.Clone(d.Data())
+	if !d.Undo() || d.Effect().Layers[0].Events[0].Count != 5 || !d.Redo() || !bytes.Equal(d.Data(), saved) {
+		t.Fatal("failed to restore event history")
+	}
+	reopened, err := New(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := reopened.Effect().Layers[0], reopened.Effect().Layers[1]
+	if reopened.Recipe(0) != "fall" || a.Collision != (vfx.Collision{}) || len(a.Events) != 0 || a.EventBudget != 0 ||
+		b.Collision.Radius != 2 || b.Events[0].Count != 3 {
+		t.Fatal(string(saved))
+	}
+}
+
 func TestCheckBeforePublish(t *testing.T) {
 	d := openExample(t)
 	plan := d.Plan()

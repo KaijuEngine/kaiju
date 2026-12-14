@@ -92,12 +92,14 @@ func vfxObject(data []byte) (args, error) {
 }
 
 func encodeVFX(obj args) ([]byte, error) {
-	// Lua sends empty tables as objects. An empty motion stack or burst
-	// array explicitly clears the corresponding inherited recipe field.
+	// Lua sends empty tables as objects. An empty array explicitly clears
+	// the corresponding inherited recipe field.
 	normalize := func(raw any) {
 		l, _ := raw.(args)
-		if m, ok := l["motion"].(args); ok && len(m) == 0 {
-			l["motion"] = []any{}
+		for _, key := range []string{"motion", "events"} {
+			if m, ok := l[key].(args); ok && len(m) == 0 {
+				l[key] = []any{}
+			}
 		}
 		emission, _ := l["emission"].(args)
 		if b, ok := emission["bursts"].(args); ok && len(b) == 0 {

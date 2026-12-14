@@ -14,6 +14,7 @@ import (
 // player, using exactly the same timeline and replay logic.
 type previewPlayback interface {
 	Restart()
+	Trigger(string) bool
 	Step(float64, matrix.Vec3)
 	SetWind(matrix.Vec3) bool
 	SetLayerVisible(int, bool)
@@ -27,6 +28,7 @@ type layerFilter struct{ mute, solo bool }
 type transport struct {
 	preview              previewPlayback
 	plan                 *vfx.Plan
+	trigger              string
 	filters              []layerFilter
 	hidden, reversed     bool
 	paused, loop, moving bool
@@ -78,6 +80,9 @@ func (t *transport) install(next previewPlayback, plan *vfx.Plan, reset bool) {
 		t.preview.Close()
 	}
 	t.preview, t.plan, t.filters = next, plan, filters
+	if t.trigger != "" && !plan.HasTrigger(t.trigger) {
+		t.trigger = ""
+	}
 	t.frame = -1
 	if t.reversed {
 		t.preview.SetWind(plan.Wind().Negative())
@@ -109,6 +114,13 @@ func (t *transport) reverseWind() {
 func (t *transport) setMoving(moving bool) {
 	if t.moving != moving {
 		t.moving = moving
+		t.rewind()
+	}
+}
+
+func (t *transport) setTrigger(name string) {
+	if t.trigger != name {
+		t.trigger = name
 		t.rewind()
 	}
 }
@@ -181,6 +193,11 @@ func (t *transport) update(dt float64, origin matrix.Vec3) {
 		return
 	}
 	start := time.Now()
+	// Replay exactly one external trigger before tick zero, including on
+	// backward seeks and after editing a paused effect.
+	if t.frame < 0 && t.trigger != "" {
+		t.preview.Trigger(t.trigger)
+	}
 	for range min(t.target-t.frame, maxReplayTicks) {
 		t.preview.Step(vfx.Tick, vfxdoc.PreviewOrigin(origin, t.frame+1, t.moving))
 		t.frame++
@@ -243,22 +260,41 @@ func previewDuration(e *vfx.Effect) float64 {
 	for _, marker := range e.Markers {
 		end = max(end, marker)
 	}
-	for i := range e.Layers {
-		l := &e.Layers[i]
+	// The compiler rejects cycles. Include the last possible descendants
+	// of one-shots regardless of the order in which layers were authored.
+	ends := make(map[string]matrix.Float, len(e.Layers))
+	var tail func(*vfx.Layer) matrix.Float
+	tail = func(l *vfx.Layer) matrix.Float {
+		if v, ok := ends[l.Name]; ok {
+			return v
+		}
+		var end matrix.Float
 		m := &l.Emission
 		start := e.Markers[m.At] + m.Delay
 		if m.Loop {
 			end = max(end, start+m.Duration)
-			continue
+		} else {
+			if (l.Rate > 0 || l.RatePerUnit > 0) && m.Duration == 0 {
+				end = max(end, start+5)
+			} else if l.Rate > 0 || l.RatePerUnit > 0 {
+				end = max(end, start+m.Duration+l.Lifetime[1])
+			}
+			for _, b := range m.Bursts {
+				end = max(end, start+e.Markers[b.At]+b.Time+l.Lifetime[1])
+			}
 		}
-		if (l.Rate > 0 || l.RatePerUnit > 0) && m.Duration == 0 {
-			end = max(end, start+5)
-		} else if l.Rate > 0 || l.RatePerUnit > 0 {
-			end = max(end, start+m.Duration+l.Lifetime[1])
+		for _, rule := range l.Events {
+			if source, ok := e.Layer(rule.Source); ok {
+				end = max(end, tail(source)+l.Lifetime[1])
+			} else if rule.On == "trigger" {
+				end = max(end, l.Lifetime[1])
+			}
 		}
-		for _, b := range m.Bursts {
-			end = max(end, start+e.Markers[b.At]+b.Time+l.Lifetime[1])
-		}
+		ends[l.Name] = end
+		return end
+	}
+	for i := range e.Layers {
+		end = max(end, tail(&e.Layers[i]))
 	}
 	return float64(max(1, matrix.Ceil(end)))
 }

@@ -109,6 +109,9 @@
   <div class="toolRow"><span class="faint">Wind</span>
    <input id="windX" type="text" class="grow" title="X" onsubmit="effectField" /><input id="windY" type="text" class="grow" title="Y" onsubmit="effectField" /><input id="windZ" type="text" class="grow" title="Z" onsubmit="effectField" />
   </div>
+  <div id="previewTriggerRow" class="toolRow"><span class="faint">At start</span>
+   <select class="grow" id="previewTrigger" onchange="previewTrigger" title="Fire a named trigger at the start of each preview. This does not change the saved effect."></select>
+  </div>
   <div class="section">Layers</div>
   <div class="toolRow"><select class="grow" id="vfxRecipe"></select><button class="accent" id="addLayer" onclick="addLayer">Add</button></div>
   <div class="toolRow">
@@ -248,6 +251,44 @@
 					<div class="fxRow"><span class="fxLabel">Seed</span><input id="fxSeed" type="text" onsubmit="fxSubmit" /></div>
 				</div>
 				<div class="fxRow"><span class="fxLabel">Order</span><button class="fxStretch" data-op="earlier" onclick="fxOrder">Earlier</button><button class="fxStretch" data-op="later" onclick="fxOrder">Later</button></div>
+			</div>
+		</div>
+	</div>
+	<div class="fxBox">
+		{{template "fxHeading" "Collisions"}}
+		<div class="fxBody">
+			<div class="fxRow"><span class="fxLabel">Collider</span><select id="fxCollider" onchange="fxSubmit" title="Sweep world-space particles against a surface each tick">
+				<option value="">None</option><option value="plane">Plane</option><option value="sphere">Sphere</option><option value="box">Box</option><option value="scene">Scene query</option>
+			</select></div>
+			<div class="fxBody" id="fxColliderFields">
+				<div class="fxRow" id="fxSceneHint"><span class="faint">Scene queries require a game binding.</span></div>
+				<div class="fxRow" id="fxCenterRow"><span class="fxLabel" title="World position of the center or point on the plane">Center</span>{{template "fxVector" "Center"}}</div>
+				<div class="fxRow" id="fxNormalRow"><span class="fxLabel" title="Plane facing direction. A zero vector defaults to up.">Normal</span>{{template "fxVector" "Normal"}}</div>
+				<div class="fxRow" id="fxSphereRow"><span class="fxLabel">Radius</span><input id="fxSphereRadius" type="text" onsubmit="fxSubmit" /></div>
+				<div class="fxRow" id="fxExtentRow"><span class="fxLabel">Half extents</span>{{template "fxVector" "Extent"}}</div>
+				<div class="fxRow"><span class="fxLabel">Response</span><select id="fxResponse" onchange="fxSubmit">
+					<option value="kill">Kill</option><option value="bounce">Bounce</option><option value="slide">Slide</option>
+				</select></div>
+				<div class="fxRow" id="fxBounceRow"><span class="fxLabel">Restitution</span><input id="fxBounce" type="text" title="Fraction of normal speed retained, from 0 to 1" onsubmit="fxSubmit" /></div>
+				<div class="fxRow" id="fxFrictionRow"><span class="fxLabel">Friction</span><input id="fxFriction" type="text" title="Fraction of tangential speed lost, from 0 to 1" onsubmit="fxSubmit" /></div>
+			</div>
+		</div>
+	</div>
+	<div class="fxBox">
+		{{template "fxHeading" "Receive events"}}
+		<div class="fxBody">
+			{{template "fxPager" "Event"}}
+			<div class="fxBody" id="fxEventFields">
+				<div class="fxRow"><span class="fxLabel">Emit on</span><select id="fxEventOn" onchange="fxSubmit">
+					<option value="trigger">Named trigger</option><option value="birth">Birth</option><option value="death">Death</option>
+					<option value="collision">Collision</option><option value="threshold">Age threshold</option><option value="distance">Distance traveled</option>
+				</select></div>
+				<div class="fxRow" id="fxSourceRow"><span class="fxLabel">Source</span><select id="fxEventSource" onchange="fxSubmit" title="The source particle supplies the new emission point"></select></div>
+				<div class="fxRow" id="fxTriggerRow"><span class="fxLabel">Trigger</span><input id="fxTriggerName" type="text" title="Choose this name under At start to preview it" onsubmit="fxSubmit" /></div>
+				<div class="fxRow" id="fxThresholdRow"><span class="fxLabel" id="fxThresholdLabel">Spacing</span><input id="fxThreshold" type="text" title="Normalized age or distance between events in world units" onsubmit="fxSubmit" /></div>
+				<div class="fxRow"><span class="fxLabel">Count</span><input id="fxEventBirths" type="text" title="Number of particles to emit for each event" onsubmit="fxSubmit" /></div>
+				<div class="fxRow" id="fxEventVelocityRow"><span class="fxLabel">Velocity mix</span><input id="fxEventVelocity" type="text" title="Fraction of source particle velocity to inherit, from 0 to 1" onsubmit="fxSubmit" /></div>
+				<div class="fxRow"><span class="fxLabel">Budget / tick</span><input id="fxEventBudget" type="text" title="Shared by all events on this layer. Zero uses capacity up to 4,096 secondary births per tick." onsubmit="fxSubmit" /></div>
 			</div>
 		</div>
 	</div>

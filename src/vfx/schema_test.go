@@ -59,6 +59,7 @@ func TestSchema(t *testing.T) {
 	for name, value := range map[string]any{
 		"emission": Emission{}, "burst": Burst{}, "motion": Motion{},
 		"appearance": Appearance{}, "flipbook": Flipbook{},
+		"collision": Collision{}, "event": Event{},
 	} {
 		check(value, slices.Sorted(maps.Keys(doc.Defs[name].Properties)))
 	}
@@ -67,6 +68,8 @@ func TestSchema(t *testing.T) {
 		doc.Properties["recipes"].MaxProperties != maxLayers || doc.Properties["markers"].MaxProperties != maxMarkers ||
 		layer["capacity"].Maximum != MaxParticles || layer["rate"].Maximum != MaxParticles ||
 		layer["ratePerUnit"].Maximum != MaxParticles || layer["inheritVelocity"].Maximum != 1 ||
+		layer["events"].MaxItems != maxEventRules || layer["eventBudget"].Maximum != MaxParticles ||
+		doc.Defs["event"].Properties["count"].Maximum != MaxParticles ||
 		doc.Defs["emission"].Properties["path"].MaxItems != MaxPathPoints ||
 		doc.Defs["burst"].Properties["count"].Maximum != MaxParticles ||
 		layer["motion"].MaxItems != maxMotionOps || doc.Defs["emission"].Properties["bursts"].MaxItems != maxBursts {

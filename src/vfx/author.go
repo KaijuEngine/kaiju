@@ -44,6 +44,7 @@ func (l Layer) Clone(name string) Layer {
 	l.Emission.Bursts = slices.Clone(l.Emission.Bursts)
 	l.Emission.Path = slices.Clone(l.Emission.Path)
 	l.Motion = slices.Clone(l.Motion)
+	l.Events = slices.Clone(l.Events)
 	l.Appearance.Size = slices.Clone(l.Appearance.Size)
 	l.Appearance.Color = slices.Clone(l.Appearance.Color)
 	l.Appearance.Opacity = slices.Clone(l.Appearance.Opacity)

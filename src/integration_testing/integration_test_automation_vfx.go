@@ -117,6 +117,20 @@ func automationVFX(host *engine.Host) {
 				panic("missing preset contact sheet")
 			}
 			run(`local f=kaiju.vfx; local d=f.current(); assert(d.name=="Blue caldera" and d.dirty); f.save{path="Content/Caldera.vfx"}`)
+			shower, err := os.ReadFile("docs/examples/automation/vfx-events.lua")
+			check(err)
+			sheet = run(string(shower))
+			check(os.WriteFile("integration_test_vfx_events.png", sheet.PNG, 0600))
+			run(`local d=kaiju.vfx.current();assert(d.trigger=="rain" and d.live==54 and d.dropped==0)`)
+			rings := func(trigger string) []byte {
+				frame, err := call("capture", session.Args{"target": "vfx", "time": 0.6, "layer": "Rings", "trigger": trigger})
+				check(err)
+				return frame.PNG
+			}
+			if bytes.Equal(rings("rain"), rings("")) {
+				panic("trigger did not produce visible collision rings")
+			}
+			run(`local f=kaiju.vfx; assert(f.current().trigger=="rain");f.save{path="Content/Shower.vfx"}`)
 			rendered, err := call("execute", session.Args{
 				"script":  `local fx=kaiju.vfx; fx.create{preset="violet-ascension"}; assert(#fx.inspect().layers==15); fx.preview{time=2.25,playing=false}`,
 				"capture": session.Args{"target": "vfx", "times": []float64{0.65, 1.95, 2.15, 2.7}, "columns": 2, "width": 1440, "height": 810},

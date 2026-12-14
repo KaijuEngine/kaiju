@@ -21,6 +21,7 @@ type PreviewOptions struct {
 	Time     *float64
 	Playing  *bool
 	Moving   *bool
+	Trigger  *string
 	Solo     []string
 }
 
@@ -79,7 +80,7 @@ func (w *Workspace) AutomationState(source bool) (map[string]any, error) {
 		"target": "vfx", "id": w.assetID, "path": w.sourcePath(),
 		"dirty": w.model.Dirty(), "time": p.seconds(), "duration": p.duration, "playing": !p.paused,
 		"seeking": p.seeking(), "moving": p.moving, "live": live, "dropped": dropped, "solo": solo, "muted": muted,
-		"execution": execution,
+		"execution": execution, "trigger": p.trigger,
 	}
 	if source {
 		state["revision"] = w.revision()
@@ -150,6 +151,9 @@ func (w *Workspace) Publish(d *authoring.VFXDraft, o PreviewOptions, save func()
 	if err := o.check(model.Effect()); err != nil {
 		return err
 	}
+	if o.Trigger != nil && *o.Trigger != "" && !model.Plan().HasTrigger(*o.Trigger) {
+		return fmt.Errorf("unknown VFX trigger %q", *o.Trigger)
+	}
 	var next *effects.Playback
 	if model != w.model {
 		next, err = effects.New(w.Host, model.Plan())
@@ -185,6 +189,10 @@ func (w *Workspace) Publish(d *authoring.VFXDraft, o PreviewOptions, save func()
 	}
 	if o.Moving != nil {
 		w.player.setMoving(*o.Moving)
+	}
+	if o.Trigger != nil {
+		w.player.setTrigger(*o.Trigger)
+		w.refreshPending = true
 	}
 	if o.Solo != nil {
 		for i := range w.player.filters {

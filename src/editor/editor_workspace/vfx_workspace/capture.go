@@ -2,6 +2,7 @@ package vfx_workspace
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 
 	"kaijuengine.com/engine/effects"
@@ -44,6 +45,9 @@ func (w *Workspace) beginCapture(next previewPlayback, plan *vfx.Plan, duration 
 	c := &PreviewCapture{w: w}
 	c.player.install(next, plan, true)
 	c.player.moving = w.player.moving
+	if plan == w.model.Plan() {
+		c.player.trigger = w.player.trigger
+	}
 	c.player.setDuration(duration)
 	c.player.seek(w.player.seconds())
 	if plan == w.model.Plan() && w.player.reversed {
@@ -67,6 +71,18 @@ func (c *PreviewCapture) SetMoving(moving bool) {
 	c.player.setMoving(moving)
 }
 
+// SetTrigger overrides the preview's tick-zero event for this capture only.
+func (c *PreviewCapture) SetTrigger(name string) error {
+	if c.w.capture != c {
+		return errors.New("VFX capture closed")
+	}
+	if name != "" && !c.player.plan.HasTrigger(name) {
+		return fmt.Errorf("unknown VFX trigger %q", name)
+	}
+	c.player.setTrigger(name)
+	return nil
+}
+
 // Sample requests a seek and reports progress without blocking the UI thread.
 // An empty result means the next workspace update must advance the simulation.
 func (c *PreviewCapture) Sample(at *float64) (map[string]any, error) {
@@ -88,7 +104,7 @@ func (c *PreviewCapture) Sample(at *float64) (map[string]any, error) {
 			visible += n
 		}
 	}
-	return map[string]any{"name": p.plan.Name(), "time": p.seconds(), "tick": p.frame, "visible": visible, "moving": p.moving}, nil
+	return map[string]any{"name": p.plan.Name(), "time": p.seconds(), "tick": p.frame, "visible": visible, "moving": p.moving, "trigger": p.trigger}, nil
 }
 
 func (c *PreviewCapture) Close() {

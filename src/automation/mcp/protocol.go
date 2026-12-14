@@ -124,6 +124,8 @@ var tools = []tool{
 		"times":     {"array", "VFX contact sheet sample times in seconds, in row-major order (up to 16)."},
 		"columns":   {"integer", "Columns for a VFX contact sheet."},
 		"layer":     {"string", "Isolate a VFX layer by its exact name."},
+		"moving":    {"boolean", "Move the VFX source along a circular path."},
+		"trigger":   {"string", "Fire a VFX trigger at tick zero. An empty string clears the preview trigger for this capture."},
 		"path":      {"string", "Headless VFX asset path under Content/."},
 		"id":        {"string", "Headless VFX asset ID."},
 		"span":      {"number", "Vertical world-space span of the headless VFX preview."},
@@ -156,7 +158,8 @@ func validate(name string, args json.RawMessage) error {
 			}
 			var n int64
 			var number float64
-			if prop.Type == "array" && value[0] != '[' || prop.Type == "number" && (string(value) == "null" || json.Unmarshal(value, &number) != nil) || prop.Type == "object" && value[0] != '{' || prop.Type == "string" && value[0] != '"' ||
+			if prop.Type == "boolean" && string(value) != "true" && string(value) != "false" ||
+				prop.Type == "array" && value[0] != '[' || prop.Type == "number" && (string(value) == "null" || json.Unmarshal(value, &number) != nil) || prop.Type == "object" && value[0] != '{' || prop.Type == "string" && value[0] != '"' ||
 				prop.Type == "integer" && (string(value) == "null" || json.Unmarshal(value, &n) != nil) {
 				return fmt.Errorf("%s must be of type %s", key, prop.Type)
 			}

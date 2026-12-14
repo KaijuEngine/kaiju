@@ -58,6 +58,17 @@ func TestStdioLegacy(t *testing.T) {
 	}
 }
 
+func TestVFXCaptureOptions(t *testing.T) {
+	if err := validate("capture", json.RawMessage(`{"target":"vfx","trigger":"rain","moving":false}`)); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range []string{`{"trigger":true}`, `{"moving":"true"}`, `{"moving":null}`} {
+		if err := validate("capture", json.RawMessage(args)); err == nil {
+			t.Errorf("accepted invalid capture %s", args)
+		}
+	}
+}
+
 func TestStdioErrorsAndModernDiscovery(t *testing.T) {
 	for _, tc := range []struct{ body, want string }{
 		{discoverMessage, `"supportedVersions":["2026-07-28","2025-11-25"]`},

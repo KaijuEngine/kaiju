@@ -27,8 +27,8 @@ var vfxMethods = []method{
 	table("vfx.replace", session.Draft, "kaiju.vfx.replace{source=json} replaces the entire draft with valid JSON text or a table.", effectCall),
 	table("vfx.add", session.Draft, "kaiju.vfx.add{name='Pulse',recipe='builtin/shockwave'} appends a layer. Other builtin/ recipes include spiral, smoke, sparks, beam, ribbon, mesh, decal, distortion and light.", effectCall),
 	table("vfx.remove", session.Draft, "kaiju.vfx.remove{layer='Pulse'} removes a named layer.", effectCall),
-	table("vfx.profile", session.Read, "kaiju.vfx.profile{time=2} replays the seeded CPU simulation and reports timings and per-layer live, peak and dropped counts. Optional path, id, variation, layer or moving=true for circular motion.", effectCall),
-	table("vfx.preview", session.Command, "kaiju.vfx.preview{time=1.2,playing=false} publishes this draft after success. Optional solo layer, variation or moving=true for circular motion. Use kaiju.render.capture{target='vfx',times={0.5,1,2},columns=3} for a PNG contact sheet.", effectCall),
+	table("vfx.profile", session.Read, "kaiju.vfx.profile{time=2} replays the seeded CPU simulation and reports timings and per-layer live, peak and dropped counts. Optional path, id, variation, layer, moving=true for circular motion or trigger='release' to fire a named event at tick zero.", effectCall),
+	table("vfx.preview", session.Command, "kaiju.vfx.preview{time=1.2,playing=false} publishes this draft after success. Optional solo layer, variation, moving=true for circular motion or trigger='release' at tick zero (empty string clears). Use kaiju.render.capture{target='vfx',times={0.5,1,2},columns=3} for a PNG contact sheet.", effectCall),
 	table("vfx.variation", session.Command, "kaiju.vfx.variation{name='Windy'} keeps this draft private in the session. Use vfx.open{variation='Windy'} to edit it or vfx.preview{variation='Windy'} to apply.", effectCall),
 	table("vfx.variations", session.Read, "kaiju.vfx.variations() lists private VFX drafts, paths and revisions.", effectCall),
 	table("vfx.discard", session.Command, "kaiju.vfx.discard{name='Windy'} drops one private draft. Optional revision.", effectCall),
@@ -121,7 +121,7 @@ func (b *batch) effectRead(name string, a Args) (any, error) {
 	if name == "vfx.profile" {
 		for key := range a {
 			switch key {
-			case "time", "solo", "layer", "path", "id", "moving":
+			case "time", "solo", "layer", "path", "id", "moving", "trigger":
 			default:
 				return nil, fmt.Errorf("unexpected VFX profiling option %q", key)
 			}
@@ -227,6 +227,11 @@ func effectCall(b *batch, name string, a Args) (any, error) {
 			if err == nil && e.fromPreview {
 				b.fx.preview = e.effectSnapshot
 				delete(b.fx.options, "solo")
+				if trigger, _ := b.fx.options["trigger"].(string); trigger != "" {
+					if plan, err := vfx.Parse(e.Data); err != nil || !plan.HasTrigger(trigger) {
+						b.fx.options["trigger"] = ""
+					}
+				}
 			}
 			return saved, err
 		}
@@ -267,7 +272,7 @@ func (b *batch) previewEffect(name string, a Args) (any, error) {
 	opts := Args{}
 	for key, value := range a {
 		switch key {
-		case "time", "playing", "solo", "moving":
+		case "time", "playing", "solo", "moving", "trigger":
 			opts[key] = value
 		case "variation":
 			if name == "vfx.seek" {
@@ -306,7 +311,13 @@ func (b *batch) previewEffect(name string, a Args) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if len(o.Solo) > 0 {
+		var trigger string
+		if o.Trigger != nil {
+			trigger = *o.Trigger
+		} else if e.fromPreview {
+			trigger, _ = b.fx.options["trigger"].(string)
+		}
+		if len(o.Solo) > 0 || trigger != "" {
 			plan, err := vfx.Parse(e.Data)
 			if err != nil {
 				return nil, err
@@ -314,16 +325,22 @@ func (b *batch) previewEffect(name string, a Args) (any, error) {
 			if _, err := o.visibleLayers(plan); err != nil {
 				return nil, err
 			}
+			if trigger != "" && !plan.HasTrigger(trigger) {
+				if o.Trigger != nil {
+					return nil, fmt.Errorf("vfx: unknown trigger %q", trigger)
+				}
+				trigger = "" // The edit removed the previously previewed trigger.
+			}
 		}
 		opts["time"], opts["playing"] = o.Times[0], false
 		moving := o.Moving != nil && *o.Moving
 		if o.Moving == nil && e.fromPreview {
 			moving, _ = b.fx.options["moving"].(bool)
 		}
-		opts["moving"] = moving
+		opts["moving"], opts["trigger"] = moving, trigger
 		e.commit = func() (any, error) {
 			b.fx.preview, b.fx.options = e.effectSnapshot, opts
-			return Args{"target": "vfx", "time": opts["time"], "moving": moving, "revision": e.Revision()}, nil
+			return Args{"target": "vfx", "time": opts["time"], "moving": moving, "trigger": trigger, "revision": e.Revision()}, nil
 		}
 	}
 	return true, nil
@@ -356,6 +373,9 @@ func (w *workspace) captureEffect(ctx context.Context, a Args) (mcp.Result, erro
 		}
 		if a["time"] == nil && a["times"] == nil {
 			a["time"] = w.fx.options["time"]
+		}
+		if _, set := a["trigger"]; !set && w.fx.options["trigger"] != nil {
+			a["trigger"] = w.fx.options["trigger"]
 		}
 		if a["solo"] == nil && a["layer"] == nil && w.fx.options["solo"] != nil {
 			a["solo"] = w.fx.options["solo"]

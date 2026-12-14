@@ -22,7 +22,7 @@ var presetFiles embed.FS
 var presets = []Preset{
 	{"campfire", "Windblown campfire", "Environment", "Change wind to bend the flames, sparks and smoke together.", 3},
 	{"lantern-glen", "Lantern Glen", "Environment", "Fireflies drift through banks of teal mist.", 3.3},
-	{"silver-rain", "Silver Rain", "Environment", "Wind drives rain across ripples and fine spray.", 2.5},
+	{"silver-rain", "Silver Rain", "Environment", "Falling drops raise rings and fine spray where they land.", 2.5},
 	{"frost-crown", "Frost Crown", "Elemental", "A crown of ice crystals bursts from freezing mist.", 0.62},
 	{"magma-vent", "Magma Vent", "Elemental", "A pulsing volcanic jet throws hot stones and ash.", 1.25},
 	{"verdant-mend", "Verdant Mend", "Gameplay", "A mint healing cross rises above a golden spiral.", 1.05},

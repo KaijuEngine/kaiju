@@ -105,8 +105,8 @@ func resolveTime(markers map[string]matrix.Float, at, field string, offset matri
 func compileEmission(l Layer, markers map[string]matrix.Float) (emissionPlan, error) {
 	e := l.Emission
 	var p emissionPlan
-	if !(l.Rate >= 0 && l.Rate <= MaxParticles) || (l.Rate == 0 && l.RatePerUnit == 0 && len(e.Bursts) == 0) {
-		return p, fmt.Errorf("rate must be in [0,%d] and zero requires emission.bursts or ratePerUnit", MaxParticles)
+	if !(l.Rate >= 0 && l.Rate <= MaxParticles) || (l.Rate == 0 && l.RatePerUnit == 0 && len(e.Bursts) == 0 && len(l.Events) == 0) {
+		return p, fmt.Errorf("rate must be in [0,%d] and zero requires emission.bursts, ratePerUnit or events", MaxParticles)
 	}
 	delay, err := resolveTime(markers, e.At, "delay", e.Delay)
 	if err != nil {

@@ -31,6 +31,7 @@ type VFXOptions struct {
 	Layer   string       `json:"layer"`
 	Solo    []string     `json:"solo"`
 	Moving  *bool        `json:"moving"`
+	Trigger *string      `json:"trigger"`
 }
 
 // VFXSamples validates capture options for headless and editor sessions.
@@ -38,7 +39,7 @@ type VFXOptions struct {
 func VFXSamples(a Args, sheet bool) (VFXOptions, error) {
 	o := VFXOptions{Time: 1, Width: 960, Height: 540, Span: 5.5, LookAt: matrix.Vec3{0, 1, 0}}
 	opts := Args{}
-	for _, k := range []string{"time", "times", "columns", "width", "height", "span", "lookAt", "layer", "solo", "moving"} {
+	for _, k := range []string{"time", "times", "columns", "width", "height", "span", "lookAt", "layer", "solo", "moving", "trigger"} {
 		if v, ok := a[k]; ok {
 			if v == nil {
 				return o, fmt.Errorf("vfx: %s cannot be null", k)
@@ -111,6 +112,7 @@ type vfxReplay struct {
 	layers   []vfx.Layer
 	player   vfx.Player
 	moving   bool
+	trigger  string
 	tick     int
 	visible  []bool
 	peak     []int
@@ -132,7 +134,16 @@ func (o *VFXOptions) replay(ctx context.Context, data []byte) (*vfxReplay, error
 	}
 	s := &vfxReplay{plan: plan, layers: effect.Layers, tick: -1, visible: visible, peak: make([]int, plan.Layers())}
 	s.moving = o.Moving != nil && *o.Moving
+	if o.Trigger != nil {
+		s.trigger = *o.Trigger
+	}
+	if s.trigger != "" && !plan.HasTrigger(s.trigger) {
+		return nil, fmt.Errorf("vfx: unknown trigger %q", s.trigger)
+	}
 	s.player, _ = plan.NewPool(1).Acquire()
+	if s.trigger != "" {
+		s.player.Trigger(s.trigger)
+	}
 	return s, nil
 }
 
@@ -243,7 +254,7 @@ func profileVFX(ctx context.Context, data []byte, a Args) (any, error) {
 		total += d
 	}
 	return Args{
-		"name": s.plan.Name(), "time": o.Times[0], "ticks": len(timings), "moving": s.moving,
+		"name": s.plan.Name(), "time": o.Times[0], "ticks": len(timings), "moving": s.moving, "trigger": s.trigger,
 		"capacity": s.plan.Capacity(), "renderCapacity": s.plan.RenderCapacity(), "live": live, "visible": visible, "peakLive": s.peakLive, "dropped": dropped, "layers": layers,
 		"measurement": "Single-thread CPU Step from tick zero, excluding setup, bounds and rendering",
 		"cpuTotalNs":  total.Nanoseconds(), "cpuMeanNs": total.Nanoseconds() / int64(len(timings)),
@@ -319,7 +330,7 @@ func captureVFX(ctx context.Context, data []byte, a Args) (mcp.Result, error) {
 			}
 			img.Pix[base+3] = 255
 		}
-		frames[i] = Args{"time": o.Times[i], "tick": s.tick, "visible": live, "spriteRectPixels": before - budget, "moving": s.moving}
+		frames[i] = Args{"time": o.Times[i], "tick": s.tick, "visible": live, "spriteRectPixels": before - budget, "moving": s.moving, "trigger": s.trigger}
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
@@ -328,7 +339,7 @@ func captureVFX(ctx context.Context, data []byte, a Args) (mcp.Result, error) {
 	result := Args{"target": "vfx", "name": s.plan.Name(), "renderer": "CPU sprite diagnostic",
 		"limitations": "Approximate geometry, decals and blending. No project textures, scene depth, lights, distortion or post-processing. Use editor capture for final appearance.",
 		"width":       o.Width, "height": o.Height, "columns": o.Columns, "rows": o.Rows(), "frames": frames,
-		"lookAt": o.LookAt, "span": o.Span, "solo": o.Solo, "moving": s.moving}
+		"lookAt": o.LookAt, "span": o.Span, "solo": o.Solo, "moving": s.moving, "trigger": s.trigger}
 	if len(frames) == 1 {
 		result["time"] = o.Times[0]
 	}

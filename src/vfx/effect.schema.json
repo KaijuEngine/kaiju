@@ -65,6 +65,22 @@
         { "name": "Glow", "recipe": "builtin/light", "attach": "end:Core", "space": "local" },
         { "name": "Wake", "recipe": "builtin/sparks", "attach": "end:Core", "rate": 0, "ratePerUnit": 8, "inheritVelocity": 0.25, "emission": { "bursts": [] } }
       ]
+    },
+    {
+      "version": 1, "name": "First rain",
+      "layers": [
+        {
+          "name": "Drops", "capacity": 32, "rate": 20, "lifetime": [1, 1],
+          "offset": [0, 2, 0], "radius": 1, "velocity": [0, -3, 0],
+          "collision": { "shape": "plane", "response": "kill" },
+          "appearance": { "shape": "spark", "color": ["#b3deff"], "size": [0.03], "aspect": 5 }
+        },
+        {
+          "name": "Rings", "capacity": 16, "lifetime": [0.4, 0.4], "offset": [0, 0.01, 0],
+          "events": [{ "on": "collision", "source": "Drops", "count": 1 }],
+          "appearance": { "shape": "shockwave", "color": ["#80ceff"], "size": [0.04, 0.5], "opacity": [1, 0] }
+        }
+      ]
     }
   ],
   "$defs": {
@@ -78,7 +94,7 @@
       "properties": {
         "name": { "$ref": "#/$defs/name" },
         "recipe": {
-          "description": "Start with a built-in or local recipe. Override individual layer, emission or appearance fields. Arrays and flipbook replace the complete value.",
+          "description": "Start with a built-in or local recipe. Override individual layer, emission, collision or appearance fields. Arrays and flipbook replace the complete value.",
           "anyOf": [
             { "enum": ["builtin/smoke", "builtin/sparks", "builtin/spiral", "builtin/shockwave", "builtin/beam", "builtin/ribbon", "builtin/mesh", "builtin/decal", "builtin/distortion", "builtin/light"] },
             { "$ref": "#/$defs/localName" }
@@ -136,6 +152,15 @@
         "acceleration": { "$ref": "#/$defs/vector", "description": "XYZ acceleration in simulation units per second squared." },
         "windResponse": { "type": "number", "description": "Multiplier for the effect's wind. Zero ignores wind." },
         "emission": { "$ref": "#/$defs/emission" },
+        "collision": { "$ref": "#/$defs/collision" },
+        "events": {
+          "description": "Spawn particles on this layer in response to source particles or named triggers. Use [] to clear inherited events.",
+          "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/event" }
+        },
+        "eventBudget": {
+          "description": "Maximum secondary births per simulation tick across this layer's rules. Zero uses the smaller of capacity and 4096. Cannot exceed capacity.",
+          "type": "integer", "minimum": 0, "maximum": 4194304, "default": 0
+        },
         "motion": {
           "description": "Applied in order before acceleration and wind.",
           "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/motion" }
@@ -145,9 +170,12 @@
       "if": { "not": { "required": ["recipe"] } },
       "then": {
         "required": ["capacity", "lifetime", "appearance"],
+        "if": { "required": ["eventBudget"], "properties": { "eventBudget": { "exclusiveMinimum": 0 } } },
+        "then": { "required": ["events"], "properties": { "events": { "minItems": 1 } } },
         "anyOf": [
           { "required": ["rate"], "properties": { "rate": { "exclusiveMinimum": 0 } } },
           { "required": ["ratePerUnit"], "properties": { "ratePerUnit": { "exclusiveMinimum": 0 } } },
+          { "required": ["events"], "properties": { "events": { "minItems": 1 } } },
           {
             "required": ["emission"],
             "properties": {
@@ -156,6 +184,20 @@
           }
         ],
         "properties": {
+          "collision": {
+            "allOf": [
+              {
+                "if": { "required": ["shape"], "properties": { "shape": { "const": "sphere" } } },
+                "then": { "required": ["radius"], "properties": { "radius": { "exclusiveMinimum": 0 } } },
+                "else": { "properties": { "radius": { "const": 0 } } }
+              },
+              {
+                "if": { "required": ["shape"], "properties": { "shape": { "const": "box" } } },
+                "then": { "required": ["halfExtents"], "properties": { "halfExtents": { "items": { "exclusiveMinimum": 0 } } } },
+                "else": { "properties": { "halfExtents": { "const": [0, 0, 0] } } }
+              }
+            ]
+          },
           "emission": {
             "if": { "required": ["loop"], "properties": { "loop": { "const": true } } },
             "then": { "required": ["duration"], "properties": { "duration": { "exclusiveMinimum": 0 } } }
@@ -204,6 +246,50 @@
         "time": { "$ref": "#/$defs/seconds", "description": "Additional time after the marker or cycle start.", "default": 0 },
         "count": { "type": "integer", "minimum": 1, "maximum": 4194304 }
       }
+    },
+    "collision": {
+      "description": "Sweep each particle through a world-space collider. The scene shape uses stage physics in engine playback or a custom collision query.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "shape": { "enum": ["plane", "sphere", "box", "scene", ""], "description": "Empty disables collision." },
+        "response": { "enum": ["kill", "bounce", "slide", ""], "default": "kill" },
+        "center": { "$ref": "#/$defs/vector", "description": "Point on the plane or center of a sphere or box." },
+        "normal": { "$ref": "#/$defs/vector", "description": "Plane normal. The default is positive Y." },
+        "halfExtents": { "$ref": "#/$defs/vector", "items": { "minimum": 0 }, "description": "Positive XYZ half sizes of an axis-aligned box." },
+        "radius": { "type": "number", "minimum": 0, "description": "Positive sphere radius." },
+        "restitution": { "type": "number", "minimum": 0, "maximum": 1, "description": "Normal speed retained on bounce." },
+        "friction": { "type": "number", "minimum": 0, "maximum": 1, "description": "Fraction of tangential speed removed on contact." }
+      }
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on", "count"],
+      "properties": {
+        "on": { "enum": ["birth", "death", "collision", "distance", "threshold", "trigger"] },
+        "source": { "type": "string", "description": "Exact source layer name for particle events." },
+        "name": { "type": "string", "description": "Name passed to Trigger for a trigger event." },
+        "count": { "type": "integer", "minimum": 1, "maximum": 4194304, "description": "Particles requested per occurrence." },
+        "threshold": { "type": "number", "minimum": 0, "description": "World units per distance event or normalized age for a threshold event." },
+        "inheritVelocity": { "type": "number", "minimum": 0, "maximum": 1, "description": "Fraction of the source particle's velocity added at birth." }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "on": { "const": "trigger" } } },
+          "then": { "required": ["name"], "properties": { "name": { "$ref": "#/$defs/name" }, "source": { "const": "" }, "inheritVelocity": { "const": 0 } } },
+          "else": { "required": ["source"], "properties": { "source": { "$ref": "#/$defs/name" }, "name": { "const": "" } } }
+        },
+        {
+          "if": { "properties": { "on": { "enum": ["distance", "threshold"] } } },
+          "then": { "required": ["threshold"], "properties": { "threshold": { "exclusiveMinimum": 0 } } },
+          "else": { "properties": { "threshold": { "const": 0 } } }
+        },
+        {
+          "if": { "properties": { "on": { "const": "threshold" } } },
+          "then": { "properties": { "threshold": { "exclusiveMaximum": 1 } } }
+        }
+      ]
     },
     "motion": {
       "type": "object",

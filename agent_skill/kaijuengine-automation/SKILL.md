@@ -70,6 +70,7 @@ return {id=box.id, summary=stage:summary()}
 | VFX library | Inspect `vfx.library` for presets, textures and layer recipes. Use `kaiju.vfx.create{preset="magma-vent"}` to copy a complete effect. Capture at the suggested `previewTime`. |
 | VFX | Use `vfx.current` for unsaved work or `vfx.open` for a saved asset. Edit a draft with `vfx.patch`. Check `vfx.validate` and `vfx.profile`, then call `vfx.preview` or store a named `vfx.variation`. Capture target `vfx` with `time` or a `times` array. Attach for real Vulkan frames and `vfx.gpu_profile`. Headless frames are CPU approximations. |
 | Moving VFX | For trails, inherited velocity or `ratePerUnit`, preview with `kaiju.vfx.preview{moving=true,time=1.5,playing=false}`. Use `moving=true` in profiles and captures to replay the same orbit. See [Comet Trail](../../docs/examples/vfx/comet-trail.vfx) for a local core and a world-space wake. |
+| Particle events | Start from `silver-rain` for impact-driven layers. Put the collider on the source and the event rule on the receiving layer. For named triggers, pass the same `trigger` in preview, profile and capture. Check dropped births before increasing `eventBudget` or capacity. See [triggered shower](../../docs/examples/automation/vfx-events.lua). |
 | Playtest | Use `test FILE.lua --attach --port 7777` for an existing game. `--launch` builds and runs project code in a temporary development game. |
 
 Save, build and launch only within the user's authorization. Headless

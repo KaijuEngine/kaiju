@@ -155,6 +155,48 @@ func TestVFXMovingSource(t *testing.T) {
 	}
 }
 
+func TestVFXCollisionEvents(t *testing.T) {
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{}).Handler()
+	sample, err := os.ReadFile("../../../docs/examples/automation/vfx-events.lua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result := run(t, h, string(sample)); len(result.PNG) == 0 {
+		t.Fatal("missing collision event diagnostic")
+	}
+	run(t, h, `
+ local f=kaiju.vfx
+ assert(f.current().trigger=="rain")
+ assert(f.inspect{layer="Drops"}.layer.collision.shape=="plane")
+ assert(f.validate{}.layers[3].eventBudget==48)
+ assert(f.profile{time=0.6}.live==0)
+ local p=f.profile{trigger="rain",time=0.6}
+ assert(p.trigger=="rain" and p.dropped==0)
+ assert(p.layers[1].live==0 and p.layers[2].live==6 and p.layers[3].live==48)
+ f.patch{layer="Spray",set={eventBudget=12}}
+ assert(f.profile{trigger="rain",time=0.6}.dropped==36)
+ f.patch{layer="Spray",set={events={},eventBudget=0,rate=10}}
+ assert(f.profile{trigger="rain",time=0.6}.dropped==0)
+ f.preview{time=0.6}`)
+	read := func(option string) []byte {
+		return run(t, h, `assert(kaiju.vfx.current().trigger=="rain")
+ kaiju.render.capture{target="vfx",width=192,height=96,times={0.6,0.2,0.6},columns=3`+option+`}`).PNG
+	}
+	a, b := read(""), read(`,trigger=""`)
+	if len(a) == 0 || bytes.Equal(a, b) || !bytes.Equal(a, read(`,trigger="rain"`)) {
+		t.Fatal("capture must inherit the preview trigger and isolate an override")
+	}
+	run(t, h, `local f=kaiju.vfx; f.current(); f.preview{trigger=""}`)
+	run(t, h, `local f=kaiju.vfx; assert(f.current().trigger==""); f.preview{trigger="rain"}`)
+	run(t, h, `
+ local f=kaiju.vfx
+ assert(f.current().trigger=="rain")
+ f.patch{layer="Drops",set={events={},rate=1}}
+ f.preview{}`)
+	run(t, h, `assert(kaiju.vfx.current().trigger=="")`)
+}
+
 func TestHelixRecipeSession(t *testing.T) {
 	_, o := contentProject(t)
 	h := Session("headless", o, Permissions{}).Handler()
@@ -182,6 +224,8 @@ func TestVFXIsolation(t *testing.T) {
 		{h, "f.preview{};error('cancel')", "cancel"},
 		{h, "f.variation{name='Trial'};error('cancel')", "cancel"},
 		{h, "f.preview{solo='missing'}", "unknown"},
+		{h, "f.preview{trigger='missing'}", "unknown"},
+		{h, "f.profile{trigger='missing'}", "unknown"},
 		{h, "f.patch{layer='Smoke',set={rate=-2}}", "rate"},
 		{h, "f.patch{revision='old',set={seed=123}}", "revision"},
 		{h, "kaiju.stage.current():create('cube');f.preview{}", "separately"},

@@ -50,7 +50,7 @@ func (l *liveAdapter) invokeVFX(name string, a session.Args) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	opts := vfx_workspace.PreviewOptions{Solo: sample.Solo, Moving: sample.Moving}
+	opts := vfx_workspace.PreviewOptions{Solo: sample.Solo, Moving: sample.Moving, Trigger: sample.Trigger}
 	opts.Revision, _ = a["revision"].(string)
 	if a["time"] != nil {
 		opts.Time = &sample.Times[0]
@@ -138,6 +138,9 @@ func (l *liveAdapter) captureVFX(ctx context.Context, a session.Args) (mcp.Resul
 		if err == nil && o.Moving != nil {
 			capture.SetMoving(*o.Moving)
 		}
+		if err == nil && o.Trigger != nil {
+			err = capture.SetTrigger(*o.Trigger)
+		}
 		return nil, err
 	})
 	if err != nil {
@@ -191,7 +194,7 @@ func (l *liveAdapter) captureVFX(ctx context.Context, a session.Args) (mcp.Resul
 	if err := png.Encode(&buf, sheet); err != nil {
 		return mcp.Result{}, err
 	}
-	meta := session.Args{"target": "vfx", "name": frames[0]["name"], "renderer": "Vulkan editor viewport", "moving": frames[0]["moving"],
+	meta := session.Args{"target": "vfx", "name": frames[0]["name"], "renderer": "Vulkan editor viewport", "moving": frames[0]["moving"], "trigger": frames[0]["trigger"],
 		"width": o.Width, "height": o.Height, "rows": o.Rows(), "columns": o.Columns, "frames": frames, "solo": o.Solo}
 	if len(frames) == 1 {
 		meta["time"] = o.Times[0]

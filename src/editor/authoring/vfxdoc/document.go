@@ -237,7 +237,7 @@ func (d *Document) Edit(change func(*vfx.Effect)) error {
 }
 
 // Patch precisely the edited fields, including explicit zero, false and []
-// overrides. Emission and appearance merge by member. Every other field,
+// overrides. Emission, appearance and collision merge by member. Every other field,
 // including a flipbook layout or an array, replaces its entire value.
 func patch(fields map[string]jsontext.Value, before, after any) error {
 	a, b := reflect.ValueOf(before), reflect.ValueOf(after)
@@ -248,7 +248,7 @@ func patch(fields map[string]jsontext.Value, before, after any) error {
 		}
 		key, _, _ := strings.Cut(b.Type().Field(i).Tag.Get("json"), ",")
 		switch value.(type) {
-		case vfx.Emission, vfx.Appearance:
+		case vfx.Emission, vfx.Appearance, vfx.Collision:
 			obj := make(map[string]jsontext.Value)
 			if raw := fields[key]; raw != nil {
 				if err := json.Unmarshal(raw, &obj); err != nil {

@@ -154,6 +154,16 @@ return report
   headless captures inherit preview motion for the current effect and its
   variations. Pass `moving` to override it for one capture, or use
   `kaiju.vfx.profile{moving=true,time=1}` to measure a moving simulation.
+- Try [Starlight shower](../examples/automation/vfx-events.lua) to drop six
+  particles and emit rings and spray at the actual [collision points](../editor/vfx.md#collisions-and-secondary-emission).
+  `kaiju.vfx.preview{trigger="rain",time=0.6,playing=false}` fires the named
+  event once at tick zero of every replay. `current().trigger` reports the
+  selection. Use `trigger=""` to clear it. Capturing the current effect
+  inherits its trigger. Pass `trigger` to override it for one capture or
+  sample a variation. Pass it explicitly to
+  `kaiju.vfx.profile{time=0.6,trigger="rain"}` to measure that replay.
+  A headless player can collide with authored shapes. Use the game to test
+  scene physics and custom collision queries.
 
 Try the [Helix study](../examples/automation/helix.lua) in a fresh workspace.
 It builds a beam, coil, trails, mesh burst, decal, refraction and a point light

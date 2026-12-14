@@ -42,6 +42,7 @@ type stream struct {
 	strip      *stripState
 	gpu        *GPUStream
 	spatial    *spatialState
+	events     *eventState
 }
 
 type slot struct {
@@ -56,6 +57,8 @@ type slot struct {
 	elapsed    float64
 	streams    []stream
 	pose       *playbackPose
+	query      CollisionQuery
+	stopEvents bool
 }
 
 // Pool reserves all simulation and sprite memory up front. Use it and its
@@ -119,6 +122,7 @@ func (p *Plan) newPool(count, gpuMinCapacity int) *Pool {
 		}
 	}
 	p.reserveSpatial(slots)
+	p.reserveEvents(slots)
 	return pool
 }
 
@@ -175,6 +179,7 @@ func (h Player) Release() {
 	}
 	s := h.slot
 	// A renderer binding can outlive the lease. Never draw stale GPU births.
+	s.query = nil
 	if s.pose != nil {
 		clear(s.pose.bindings)
 	}
@@ -195,6 +200,7 @@ func (h Player) Restart() {
 	}
 	s := h.slot
 	s.elapsed = 0
+	s.stopEvents = false
 	if s.pose != nil {
 		s.pose.source = matrix.Mat4Identity()
 	}
@@ -211,6 +217,11 @@ func (h Player) Restart() {
 		l.tickIndex, l.burstIndex = 0, 0
 		l.stopped = false
 		l.life, l.sprites = l.life[:0], l.sprites[:0]
+		if e := l.events; e != nil {
+			e.reset()
+			// Event-only layers have no scheduled work to drain.
+			l.stopped = plan.events.budget > 0 && plan.rate == 0 && len(plan.emission.bursts) == 0
+		}
 		if a := l.spatial; a != nil {
 			*a = spatialState{world: a.world[:0], frame: matrix.Mat4Identity()}
 		}
@@ -228,8 +239,12 @@ func (h Player) Restart() {
 // current particles fade out. Restart enables emission again.
 func (h Player) Stop() {
 	if h.Valid() {
+		h.slot.stopEvents = true
 		for i := range h.slot.streams {
 			h.slot.streams[i].stopped = true
+			if e := h.slot.streams[i].events; e != nil {
+				e.reset()
+			}
 		}
 	}
 }
@@ -242,7 +257,7 @@ func (h Player) Finished() bool {
 	}
 	for i := range h.slot.streams {
 		s := &h.slot.streams[i]
-		if !s.stopped || s.live() > 0 {
+		if !s.stopped || s.live() > 0 || (s.events != nil && s.events.triggered != 0) {
 			return false
 		}
 	}
@@ -298,14 +313,24 @@ func (h Player) Step(dt float64, origin matrix.Vec3) {
 	s.elapsed += min(dt, 0.25)
 	for s.elapsed >= Tick {
 		s.elapsed -= Tick
-		for i := range s.streams {
-			s.streams[i].tick(&s.pool.sim, &s.pool.plan.layers[i], origin, s.wind)
+		if order := s.pool.plan.order; order != nil {
+			for _, i := range order {
+				s.streams[i].tick(&s.pool.sim, &s.pool.plan.layers[i], origin, s.wind)
+			}
+		} else {
+			for i := range s.streams {
+				s.streams[i].tick(&s.pool.sim, &s.pool.plan.layers[i], origin, s.wind)
+			}
 		}
 		h.syncBeamFrames()
 	}
 }
 
 func (s *stream) tick(sim *simulation, l *layerPlan, origin, wind matrix.Vec3) {
+	if s.events != nil {
+		s.tickEvents(sim, l, origin, wind)
+		return
+	}
 	if s.stopped && s.live() == 0 {
 		return
 	}

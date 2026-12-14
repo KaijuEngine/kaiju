@@ -83,6 +83,9 @@ func check(out io.Writer, path string, data []byte, expand, asJSON bool) error {
 	}
 	fmt.Fprintf(out, "%s: %s, %d layers, %d particle slots, %d render slots including strips\n", path, report.Name, len(report.Layers), report.Capacity, report.RenderCapacity)
 	for _, l := range report.Layers {
+		if l.EventBudget > 0 {
+			fmt.Fprintf(out, "  %q allows up to %d event births per tick beyond scheduled emission\n", l.Name, l.EventBudget)
+		}
 		if l.RatePerUnit > 0 {
 			fmt.Fprintf(out, "  %q adds %g births per unit of travel beyond the scheduled peak of %d\n", l.Name, l.RatePerUnit, l.Peak)
 		}

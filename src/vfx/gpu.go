@@ -70,7 +70,7 @@ type GPUStream struct {
 }
 
 func (l *layerPlan) gpuEligible(minCapacity int) bool {
-	if l.capacity < minCapacity || l.lifetime[0] != l.lifetime[1] || l.strip.segments != 0 || l.emission.path != nil {
+	if l.events != nil || l.capacity < minCapacity || l.lifetime[0] != l.lifetime[1] || l.strip.segments != 0 || l.emission.path != nil {
 		return false
 	}
 	// World-space anchor translations already fit the per-tick GPU

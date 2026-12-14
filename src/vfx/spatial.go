@@ -70,12 +70,15 @@ func (p *Plan) anchor(name string) int {
 // Always resolve dependencies before use, including forward references.
 // Authoring indices remain unchanged for stats, rendering, solo and mute.
 func (p *Plan) compileAttachments(layers []Layer) error {
-	enabled := false
+	dependencies := false
 	for i, l := range layers {
+		if e := p.layers[i].events; e != nil && len(e.sources) != 0 {
+			dependencies = true
+		}
 		if (l.Attach == "" || l.Attach == "source") && l.Aim == "" && l.Space != "local" && !l.InheritTransform && l.InheritVelocity == 0 && l.RatePerUnit == 0 {
 			continue
 		}
-		enabled = true
+		p.spatialInputs = true
 		a := &spatialPlan{aim: -1, local: l.Space == "local", transform: l.InheritTransform || l.Space == "local", rate: l.RatePerUnit, velocity: l.InheritVelocity}
 		p.layers[i].spatial = a
 		if l.Aim != "" {
@@ -106,7 +109,7 @@ func (p *Plan) compileAttachments(layers []Layer) error {
 			}
 		}
 	}
-	if !enabled {
+	if !p.spatialInputs && !dependencies {
 		return nil
 	}
 	// Track the referenced emitter even before its first birth. A particle
@@ -129,9 +132,16 @@ func (p *Plan) compileAttachments(layers []Layer) error {
 			return nil
 		}
 		if mark[i] == 1 {
-			return fmt.Errorf("vfx: attachment cycle at %q", layers[i].Name)
+			return fmt.Errorf("vfx: event or attachment cycle at %q", layers[i].Name)
 		}
 		mark[i] = 1
+		if e := p.layers[i].events; e != nil {
+			for _, src := range e.sources {
+				if err := visit(src); err != nil {
+					return err
+				}
+			}
+		}
 		if a := p.layers[i].spatial; a != nil && a.kind >= layerAttachment {
 			if err := visit(a.index); err != nil {
 				return err
@@ -145,6 +155,11 @@ func (p *Plan) compileAttachments(layers []Layer) error {
 		if err := visit(i); err != nil {
 			return err
 		}
+	}
+	// Already ordered event chains can use the ordinary contiguous tick
+	// loop. Neither form of event routing needs an emitter pose by itself.
+	if !p.spatialInputs && slices.IsSorted(p.order) {
+		p.order = nil
 	}
 	return nil
 }
@@ -165,7 +180,7 @@ type spatialState struct {
 }
 
 func (p *Plan) reserveSpatial(slots []slot) {
-	if len(p.order) == 0 {
+	if !p.spatialInputs {
 		return
 	}
 	count, heads := 0, 0

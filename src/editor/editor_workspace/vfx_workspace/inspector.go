@@ -19,13 +19,14 @@ import (
 // The inspector has a fixed number of controls even for a source with
 // thousands of bursts. Only the current page is bound to the document.
 type inspectorState struct {
-	layer                     string
-	burst, motion, key, point int
-	channel                   string
-	markers                   []string
-	attachments               []string
-	drag                      *vfx.Layer
-	peak                      matrix.Float
+	layer                            string
+	burst, motion, key, point, event int
+	channel                          string
+	markers                          []string
+	attachments                      []string
+	eventSources                     []string
+	drag                             *vfx.Layer
+	peak                             matrix.Float
 }
 
 func (w *Workspace) inspectorFuncs() map[string]func(*document.Element) {
@@ -98,6 +99,18 @@ func (s *inspectorState) fields(l *vfx.Layer) map[string]any {
 	vector("Velocity", &l.Velocity)
 	vector("Spread", &l.Spread)
 	vector("Accel", &l.Acceleration)
+	c := &l.Collision
+	fields["Collider"], fields["Response"] = &c.Shape, &c.Response
+	fields["Bounce"], fields["Friction"], fields["SphereRadius"] = &c.Restitution, &c.Friction, &c.Radius
+	vector("Center", &c.Center)
+	vector("Normal", &c.Normal)
+	vector("Extent", &c.HalfExtents)
+	fields["EventBudget"] = &l.EventBudget
+	if s.event < len(l.Events) {
+		r := &l.Events[s.event]
+		fields["EventOn"], fields["EventSource"], fields["TriggerName"] = &r.On, &r.Source, &r.Name
+		fields["EventBirths"], fields["EventVelocity"], fields["Threshold"] = &r.Count, &r.InheritVelocity, &r.Threshold
+	}
 	if s.point < len(e.Path) {
 		vector("Point", &e.Path[s.point])
 	}
@@ -128,6 +141,9 @@ func (s *inspectorState) fields(l *vfx.Layer) map[string]any {
 func inspectorText(id string, field any) string {
 	switch p := field.(type) {
 	case *string:
+		if id == "Response" {
+			return cmp.Or(*p, "kill")
+		}
 		if id == "Space" {
 			return cmp.Or(*p, "world")
 		}
@@ -172,7 +188,7 @@ func (w *Workspace) refreshInspector() {
 		return
 	}
 	if s.layer != l.Name {
-		s.layer, s.motion, s.burst, s.key, s.point = l.Name, 0, 0, 0, 0
+		s.layer, s.motion, s.burst, s.key, s.point, s.event = l.Name, 0, 0, 0, 0, 0
 	}
 	s.channel = cmp.Or(s.channel, "size")
 	w.fx("Channel").UI.ToSelect().PickOptionByLabelWithoutEvent(s.channel)
@@ -181,6 +197,7 @@ func (w *Workspace) refreshInspector() {
 	w.fx("Recipe").InnerLabel().SetText(recipe)
 	s.motion = w.showPage("Motion", s.motion, len(l.Motion))
 	w.refreshAttachments(l)
+	w.refreshEvents(l)
 	s.burst = w.showPage("Burst", s.burst, len(l.Emission.Bursts))
 	w.fx("BurstFields").UI.SetVisibility(len(l.Emission.Bursts) != 0)
 	path := l.Emission.Shape == "path"
@@ -333,12 +350,23 @@ func (w *Workspace) submitInspector(e *document.Element) {
 				if name == current.Name && (kind == "layer" || kind == "particle" || kind == "end") {
 					l.Attach = kind + ":" + text
 				}
+				for j := range l.Events {
+					if l.Events[j].Source == current.Name {
+						l.Events[j].Source = text
+					}
+				}
 			}
 		})
 		return
 	}
 	next := current.Clone(current.Name)
-	if err := w.inspector.setField(&next, id, text); err != nil {
+	var err error
+	if id == "EventOn" && w.inspector.event < len(next.Events) {
+		err = w.setEventKind(&next.Events[w.inspector.event], text)
+	} else {
+		err = w.inspector.setField(&next, id, text)
+	}
+	if err != nil {
 		w.message(fmt.Sprintf("%s: %v", id, err))
 		w.refreshInspector()
 		return
@@ -347,6 +375,10 @@ func (w *Workspace) submitInspector(e *document.Element) {
 }
 
 func (s *inspectorState) setField(l *vfx.Layer, id, value string) error {
+	if id == "Collider" || id == "Response" {
+		setCollider(&l.Collision, id, value)
+		return nil
+	}
 	if id == "Spawn" && value != l.Emission.Shape {
 		s.point = 0
 		l.Emission.Shape, l.Emission.Path = value, nil
@@ -524,7 +556,10 @@ func (w *Workspace) showPage(name string, i, n int) int {
 	buttons := label.Parent.Value().Children
 	buttons[0].UI.SetDisabled(i == 0)
 	buttons[2].UI.SetDisabled(i+1 >= n)
-	if name == "Point" {
+	if name == "Event" {
+		buttons[3].UI.SetDisabled(n >= 16)
+		buttons[4].UI.SetDisabled(n == 0)
+	} else if name == "Point" {
 		buttons[3].UI.SetDisabled(n >= vfx.MaxPathPoints)
 		buttons[4].UI.SetDisabled(n <= 2)
 	} else {
@@ -545,6 +580,8 @@ func (w *Workspace) inspectorPage(e *document.Element) {
 		index = &s.burst
 	case "Motion":
 		index = &s.motion
+	case "Event":
+		index = &s.event
 	}
 	switch op {
 	case "prev", "next":
@@ -558,6 +595,16 @@ func (w *Workspace) inspectorPage(e *document.Element) {
 		w.editLayer(func(l *vfx.Layer) {
 			if list == "Key" {
 				s.resizeCurve(l, op == "add")
+			} else if list == "Event" {
+				if op == "add" {
+					s.event = len(l.Events)
+					l.Events = append(l.Events, vfx.Event{On: "trigger", Name: "release", Count: 1})
+				} else {
+					l.Events = slices.Delete(l.Events, s.event, s.event+1)
+					if len(l.Events) == 0 {
+						l.EventBudget = 0
+					}
+				}
 			} else if list == "Point" {
 				s.resizePath(l, op == "add")
 			} else if list == "Burst" {

@@ -224,6 +224,28 @@ func (w *Workspace) rows(list *document.Element, n int) []*document.Element {
 func (w *Workspace) refreshTimeline() {
 	w.refreshSource()
 	f := w.model.Effect()
+	names := make(map[string]bool)
+	for i := range f.Layers {
+		for _, event := range f.Layers[i].Events {
+			if event.On == "trigger" {
+				names[event.Name] = true
+			}
+		}
+	}
+	w.element("previewTriggerRow").UI.SetVisibility(len(names) != 0)
+	triggers := slices.Sorted(maps.Keys(names))
+	trigger := w.element("previewTrigger").UI.ToSelect()
+	if !slices.Equal(triggers, w.triggers) {
+		w.triggers = triggers
+		trigger.ClearOptions()
+		trigger.AddOption("No trigger", "")
+		for _, name := range triggers {
+			trigger.AddOption(name, name)
+		}
+	}
+	if len(triggers) > 0 {
+		trigger.PickOptionWithoutEvent(1 + slices.Index(triggers, w.player.trigger))
+	}
 	w.element("effectName").UI.ToInput().SetTextWithoutEvent(f.Name)
 	w.element("vfxSeed").UI.ToInput().SetTextWithoutEvent(strconv.FormatUint(f.Seed, 10))
 	for i, axis := range "XYZ" {
@@ -273,6 +295,9 @@ func (w *Workspace) highlight(e *document.Element, base, extra string, active bo
 // The bar spans the interval from first emission through the last possible
 // survivor. Bright ticks mark scheduled bursts in the first authored cycle.
 func clipSpan(l *vfx.Layer, markers map[string]matrix.Float, duration matrix.Float) (start, end matrix.Float) {
+	if len(l.Events) != 0 {
+		return 0, duration // Events are independent of the scheduled emission window.
+	}
 	em := &l.Emission
 	begin := markers[em.At] + em.Delay
 	start, end = begin, begin

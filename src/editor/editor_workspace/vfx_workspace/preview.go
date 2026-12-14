@@ -49,6 +49,7 @@ type Workspace struct {
 	poll, readout   float64
 	refreshPending  bool
 	recipes         []string
+	triggers        []string
 	shift           *document.Element
 	shiftX          matrix.Float
 	revealSelection bool
@@ -66,6 +67,11 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		"restart": func(_ *document.Element) { w.player.restart() },
 		"pause":   func(_ *document.Element) { w.player.paused = !w.player.paused },
 		"wind":    func(_ *document.Element) { w.endComparison(); w.player.reverseWind() },
+		"previewTrigger": func(e *document.Element) {
+			w.endComparison()
+			w.player.trigger = e.UI.ToSelect().Value()
+			w.player.restart()
+		},
 		"moveSource": func(_ *document.Element) {
 			w.player.setMoving(!w.player.moving)
 			if w.original.preview != nil {
@@ -167,7 +173,9 @@ func (w *Workspace) Open() {
 	view.Open()
 	if w.restoreCamera == nil {
 		w.grid = view.IsGridVisible()
-		w.origin = w.Host.PrimaryCamera().LookAt()
+		// World-space colliders and headless samples share a fixed origin.
+		// Retain the Stage camera separately and restore it on close.
+		w.origin = matrix.Vec3Zero()
 		if c, ok := w.Host.PrimaryCamera().(*cameras.TurntableCamera); ok {
 			yaw, pitch, zoom, target := matrix.Rad2Deg(c.Yaw()), matrix.Rad2Deg(c.Pitch()), c.Zoom(), c.LookAt()
 			w.restoreCamera = func() { c.SetYawPitchZoom(yaw, pitch, zoom); c.SetLookAt(target) }
@@ -373,6 +381,9 @@ func (w *Workspace) compare() {
 	}
 	w.original.setDuration(w.player.duration)
 	w.original.moving = w.player.moving
+	if plan.HasTrigger(w.player.trigger) {
+		w.original.trigger = w.player.trigger
+	}
 	w.player.paused = true
 	w.player.setVisible(false)
 	w.element("compare").InnerLabel().SetText("Show edits")
