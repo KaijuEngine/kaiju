@@ -432,7 +432,13 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			continue
 		}
 		depth := split.candidate(g, view, group, drawIndex, i)
-		if group.static != nil {
+		if group.gpuSprites {
+			if err := g.vfx.prepare(g, state.vfx, group.Mesh.MeshId.indexCount, state.visibleCount); err != nil {
+				slog.Error("failed to prepare GPU particles", "error", err)
+				state.visibleCount = 0
+				continue
+			}
+		} else if group.static != nil {
 			if !g.prepareStatic(group, state, view, lights, material.Shader, depth, &shadows.static) {
 				g.passes.shadowFailed = true
 				state.visibleCount = 0
@@ -669,6 +675,16 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		}
 		if !compact {
 			scratch.bindSet(cmd, vk.PipelineLayout(groupLayout.Handle), materialSet)
+		}
+		if group.gpuSprites {
+			mesh := &group.Mesh.MeshId
+			output := vk.Buffer(state.vfx.frames[frame].output.buffer.Handle)
+			scratch.buffers[0], scratch.buffers[1] = vk.Buffer(mesh.vertexBuffer.Handle), output
+			scratch.offsets[0], scratch.offsets[1] = 0, vfxSpriteOffset
+			vk.CmdBindVertexBuffers(cmd, 0, 2, &scratch.buffers[0], &scratch.offsets[0])
+			vk.CmdBindIndexBuffer(cmd, vk.Buffer(mesh.indexBuffer.Handle), 0, vulkan_const.IndexTypeUint32)
+			vk.CmdDrawIndexedIndirect(cmd, output, 0, 1, 20)
+			continue
 		}
 		if state.static != nil {
 			mesh := &group.Mesh.MeshId

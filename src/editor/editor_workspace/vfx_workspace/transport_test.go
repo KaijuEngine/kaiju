@@ -16,6 +16,7 @@ type testPreview struct {
 func (p *testPreview) SetLayerVisible(i int, visible bool) { p.visible[i] = visible }
 func (p *testPreview) LayerStats(i int) (int, uint64)      { return len(p.Sprites(i)), p.Dropped(i) }
 func (p *testPreview) Close()                              { p.Release() }
+func (p *testPreview) LayerExecution(int) string           { return "cpu" }
 
 func bindPreview(t *testing.T, tr *transport, e vfx.Effect, reset bool) *testPreview {
 	t.Helper()

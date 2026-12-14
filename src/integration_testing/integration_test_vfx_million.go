@@ -21,20 +21,37 @@ func init() { tests["vfx-million"] = vfxMillion }
 // Collect actual Vulkan pass timestamps independently of wall time.
 func vfxMillion(host *engine.Host) {
 	const warmup, frames = 120, 240
-	plan, err := vfx.Compile(vfx.Effect{Version: vfx.Version, Name: "Million sparks", Layers: []vfx.Layer{{
+	layer := vfx.Layer{
 		Name: "Field", Capacity: 1_000_000, Rate: 1_000_000, Lifetime: matrix.Vec2{1, 1},
 		Radius: 1.3, Emission: vfx.Emission{Shape: "ball"}, Spread: matrix.Vec3{.13, .13, .13},
 		Appearance: vfx.Appearance{Shape: "spark", Blend: "additive", Size: []matrix.Float{.006}, Aspect: 2,
 			Color: []string{"#602bf0", "#26a6ff"}, Opacity: []matrix.Float{.18}},
-	}}})
+	}
+	if os.Getenv("KAIJU_VFX_MOTION") == "1" {
+		layer.Motion = []vfx.Motion{{Type: "drag", Strength: .4}, {Type: "turbulence", Strength: .2, Frequency: 2, Speed: 1}}
+	}
+	plan, err := vfx.Compile(vfx.Effect{Version: vfx.Version, Name: "Million sparks", Layers: []vfx.Layer{layer}})
 	if err != nil {
 		panic(err)
 	}
-	field, err := effects.New(host, plan)
+	reserve := effects.Reserve
+	if os.Getenv("KAIJU_VFX_CPU") == "1" {
+		reserve = effects.ReserveCPU
+	}
+	pool, err := reserve(host, plan, 1)
 	if err != nil {
 		panic(err)
 	}
+	field, ok := pool.Acquire()
+	if !ok {
+		panic("failed to acquire VFX field")
+	}
+	fmt.Printf("VFX GPU execution %t, motion operations %d\n", field.GPULayer(0), len(layer.Motion))
 	host.SetFrameRateLimit(0)
+	// Additive-only particles need a scene behind them. With a transparent
+	// background the final composite would discard their zero coverage.
+	view, _ := host.RenderViews.Default()
+	view.SetSkyEnvironment(rendering.SkyEnvironment{Exposure: 1})
 	cam := host.PrimaryCamera()
 	cam.SetFOV(55)
 	cam.SetPositionAndLookAt(matrix.Vec3{0, 0, 4}, matrix.Vec3Zero())
@@ -49,6 +66,9 @@ func vfxMillion(host *engine.Host) {
 		field.Step(vfx.Tick, matrix.Vec3Zero())
 		i++
 		if i == 0 {
+			if live, dropped := field.LayerStats(0); live != layer.Capacity || dropped != 0 {
+				panic(fmt.Sprintf("unexpected population %d dropped %d", live, dropped))
+			}
 			host.RunOnRenderThread(func(g *rendering.GPUDevice) { g.CaptureGPUTimings(samples) })
 			readSettledMemStats(host, &before)
 			start = time.Now()
@@ -69,21 +89,44 @@ func vfxMillion(host *engine.Host) {
 		size := device.LogicalDevice.SwapChain.Extent
 		fmt.Printf("VFX million: %s %dx%d, %d frames, mean wall %v, %d mallocs, %d bytes, %d GCs\n", device.PhysicalDevice.Properties.DeviceName, size.X(), size.Y(), frames, wall/frames, after.Mallocs-before.Mallocs, after.TotalAlloc-before.TotalAlloc, after.NumGC-before.NumGC)
 		if device.GPUTiming().Supported {
-			var times [frames]time.Duration
+			var times, compute [frames]time.Duration
 			for j, s := range samples {
 				for _, p := range s.Passes[:s.Count] {
 					if p.Name == "vfx_additive" {
 						times[j] = p.Duration
 					}
+					if p.Name == "vfx_compute" {
+						compute[j] = p.Duration
+					}
 				}
-				if s.Sequence == 0 || times[j] == 0 {
+				if s.Sequence == 0 || times[j] == 0 || (field.GPULayer(0) && compute[j] == 0) {
 					panic("missing VFX GPU sample")
 				}
 			}
 			slices.Sort(times[:])
 			fmt.Printf("VFX additive GPU median %v p95 %v\n", times[frames/2], times[frames*95/100])
+			if field.GPULayer(0) {
+				slices.Sort(compute[:])
+				fmt.Printf("VFX compute GPU median %v p95 %v\n", compute[frames/2], compute[frames*95/100])
+			}
+		}
+		// Read back after timing so an empty image cannot look like a speedup.
+		img, err := captureScreenshotImage(host)
+		if err != nil {
+			panic(err)
+		}
+		bright := 0
+		for i := 2; i < len(img.Pix); i += 4 {
+			if img.Pix[i] > 64 {
+				bright++
+			}
+		}
+		fmt.Printf("VFX bright blue pixels %d\n", bright)
+		if bright < img.Bounds().Dx()*img.Bounds().Dy()/30 {
+			panic("missing million-spark field")
 		}
 		field.Close()
+		pool.Close()
 		os.Exit(0)
 	})
 }

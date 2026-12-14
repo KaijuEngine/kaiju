@@ -131,6 +131,10 @@ func (g *GPUApplicationInstance) Destroy() {
 		device.destroyGPUTiming()
 		device.Painter.combinedTargets.Destroy(device)
 		device.LogicalDevice.bufferTrash.Purge()
+		if shader := device.vfx.shader; shader != nil {
+			device.destroyShaderHandleImpl(shader.RenderId)
+			device.vfx = vfxCompute{}
+		}
 		for k := range device.LogicalDevice.renderPassCache {
 			device.LogicalDevice.renderPassCache[k].Destroy(device)
 		}

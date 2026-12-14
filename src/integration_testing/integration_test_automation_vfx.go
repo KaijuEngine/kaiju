@@ -142,6 +142,17 @@ func automationVFX(host *engine.Host) {
    f.patch{layer="Spiral",set={appearance={turns=-2,coil=0.38}}}
    f.preview{time=0.8,playing=false}`)
 			run(`local f=kaiju.vfx; f.current(); assert(f.inspect{layer="Spiral"}.layer.appearance.turns==-2)`)
+			solar, err := os.ReadFile("docs/examples/vfx/solar-wind.vfx")
+			check(err)
+			_, err = call("execute", session.Args{
+				"script": `local f=kaiju.vfx; f.current(); f.replace{source=kaiju.params().source}; f.preview{time=3,playing=false}`,
+				"params": session.Args{"source": string(solar)},
+			})
+			check(err)
+			run(`local e=kaiju.vfx.current().execution
+   assert(e.Photosphere=="cpu")
+   assert((e["Magnetic equator"]=="compute" and e["Polar jets"]=="analytical") or
+          (e["Magnetic equator"]=="cpu" and e["Polar jets"]=="cpu"))`)
 			cancel()
 			host.RunOnMainThread(func() { cleanup(); os.RemoveAll(root); fmt.Println("automation-vfx passed"); os.Exit(0) })
 		}()

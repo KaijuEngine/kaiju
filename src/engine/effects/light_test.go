@@ -16,7 +16,7 @@ func TestLightAndStripBindingLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pool := reserveBindings(plan, 2)
+	pool := reserveBindings(plan, 2, 0)
 	scene := lighting.NewLightingInformation(rendering.MaxLocalLights)
 	pool.reserveLights(&scene.Lights, new(rendering.GPUDevice), []int{0})
 	pos := matrix.Vec3{1, 0, 0}

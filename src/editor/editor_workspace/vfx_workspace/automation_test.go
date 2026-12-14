@@ -86,6 +86,9 @@ func TestLiveDraftSafetyAndControls(t *testing.T) {
 	if err != nil || state["baseline"] != nil {
 		t.Fatal("unexpected disk baseline", err)
 	}
+	if state["execution"].(map[string]any)["Smoke"] != "cpu" {
+		t.Fatal("missing execution path for live layer")
+	}
 	clear(state["data"].([]byte))
 	if !bytes.Equal(w.model.Data(), vfx.CampfireSource()) {
 		t.Fatal("snapshot borrowed live bytes")

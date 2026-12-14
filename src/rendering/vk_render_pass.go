@@ -281,6 +281,9 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 		}
 		cmd := r.activePrimaryCommand()
 		cmd.Begin()
+		if len(g.vfx.jobs) > 0 {
+			g.vfx.record(g, cmd.buffer)
+		}
 		r.timing = g.static.casters.begin(g, r, cmd.buffer)
 		if r.construction.Name == "opaque" || r.IsShadowPass() {
 			r.queries = g.beginDrawStatistics(cmd.buffer)

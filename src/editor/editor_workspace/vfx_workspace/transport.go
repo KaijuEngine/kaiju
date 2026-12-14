@@ -17,6 +17,7 @@ type previewPlayback interface {
 	SetWind(matrix.Vec3) bool
 	SetLayerVisible(int, bool)
 	LayerStats(int) (int, uint64)
+	LayerExecution(int) string
 	Close()
 }
 

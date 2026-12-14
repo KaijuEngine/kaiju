@@ -64,7 +64,9 @@ func (w *Workspace) AutomationState(source bool) (map[string]any, error) {
 	p := &w.player
 	live, dropped := p.stats(-1)
 	solo, muted := []string{}, []string{}
+	execution := make(map[string]any, len(p.filters))
 	for i, f := range p.filters {
+		execution[p.plan.LayerName(i)] = p.preview.LayerExecution(i)
 		if f.solo {
 			solo = append(solo, p.plan.LayerName(i))
 		}
@@ -76,6 +78,7 @@ func (w *Workspace) AutomationState(source bool) (map[string]any, error) {
 		"target": "vfx", "id": w.assetID, "path": w.sourcePath(),
 		"dirty": w.model.Dirty(), "time": p.seconds(), "duration": p.duration, "playing": !p.paused,
 		"seeking": p.seeking(), "live": live, "dropped": dropped, "solo": solo, "muted": muted,
+		"execution": execution,
 	}
 	if source {
 		state["revision"] = w.revision()

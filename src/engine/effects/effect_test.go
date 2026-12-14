@@ -35,7 +35,7 @@ func TestReuseDrawingBindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pool := reserveBindings(p, 2)
+	pool := reserveBindings(p, 2, 0)
 	first, _ := pool.Acquire()
 	other, _ := pool.Acquire()
 	if _, ok := pool.Acquire(); ok {
@@ -84,7 +84,7 @@ func TestPlaybackLayerControls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pool := reserveBindings(plan, 1)
+	pool := reserveBindings(plan, 1, 0)
 	defer pool.Close()
 	b, _ := pool.Acquire()
 	b.SetLayerVisible(0, false)
@@ -115,5 +115,52 @@ func TestPlaybackLayerControls(t *testing.T) {
 		if n, dropped := next.LayerStats(idx); n != 0 || dropped != 0 {
 			t.Fatalf("invalid layer %d has stats", idx)
 		}
+	}
+}
+
+func TestGPUPlaybackBindingReuse(t *testing.T) {
+	l := vfx.Shockwave("GPU")
+	l.Capacity = 16384
+	wind := l.Clone("Wind")
+	wind.WindResponse = 1
+	p, err := vfx.Compile(vfx.NewEffect("Mixed", l, vfx.Sparks("CPU"), wind))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := reserveBindings(p, 1, 16384)
+	defer pool.Close()
+	first, _ := pool.Acquire()
+	batch := &pool.slots[0].batches[0]
+	g := batch.GPU
+	if !first.GPULayer(0) || first.GPULayer(1) || first.GPULayer(-1) || first.GPULayer(3) || g == nil {
+		t.Fatal("unexpected execution path")
+	}
+	for i, want := range []string{"analytical", "cpu", "compute", ""} {
+		if got := first.LayerExecution(i); got != want {
+			t.Fatalf("layer %d execution %q, want %q", i, got, want)
+		}
+	}
+	first.SetLayerVisible(0, false)
+	first.Step(.1, matrix.Vec3Zero())
+	if n, dropped := first.LayerStats(0); n != 1 || dropped != 0 || g.Live != n || batch.IsInView() {
+		t.Fatal("hidden GPU layer failed to advance")
+	}
+	generation := g.Generation
+	first.Close()
+	if g.Live != 0 || first.GPULayer(0) || first.LayerExecution(0) != "" {
+		t.Fatal("GPU particles survived release")
+	}
+	if n := testing.AllocsPerRun(100, func() {
+		b, _ := pool.Acquire()
+		b.Step(.1, matrix.Vec3One())
+		first.Restart()
+		first.Close()
+		if batch.GPU != g || g.Generation == generation || g.Live != 1 || !batch.IsInView() || len(pool.slots[0].batches[1].Sprites) == 0 {
+			t.Fatal("stale lease affected new playback")
+		}
+		generation = g.Generation
+		b.Close()
+	}); n != 0 {
+		t.Fatalf("mixed playback allocated %g times", n)
 	}
 }

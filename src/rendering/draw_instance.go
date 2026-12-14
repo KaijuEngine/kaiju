@@ -353,6 +353,7 @@ func InstanceCopyDataNew(padding int) InstanceCopyData {
 
 type DrawInstanceViewState struct {
 	InstanceDriverData
+	vfx               *vfxView
 	static            *staticInstanceView
 	culler            renderViewCameraCuller
 	rawData           InstanceCopyData
@@ -420,6 +421,7 @@ type DrawInstanceGroup struct {
 	hasOrderedUI      bool
 	shadowCaster      bool
 	spriteBatch       bool
+	gpuSprites        bool
 	spriteCapacity    int
 	// journal collects changes reported by the group's instances, and round
 	// is the capture in progress; see draw_instance_retained.go.
@@ -509,6 +511,7 @@ func (d *DrawInstanceGroup) syncViewStateTemplates() {
 func (d *DrawInstanceGroup) AddInstance(instance DrawInstance) {
 	if batch, ok := instance.(*SpriteBatch); ok {
 		d.spriteBatch = true
+		d.gpuSprites = batch.GPU != nil
 		d.spriteCapacity += cap(batch.Sprites)
 	}
 	// Determine the optional paint capability at registration. The 3D
@@ -659,6 +662,12 @@ func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, ligh
 		d.captureSprites(state, camera)
 	}
 	if state.frameData.ready {
+		if d.gpuSprites {
+			// The GPU computes visibility and writes the instance data. Only
+			// the candidate count is known without a readback.
+			state.visibleCount = state.frameData.visibleCount
+			return
+		}
 		d.applyCapturedDataForView(device, frame, state)
 		return
 	}

@@ -39,6 +39,7 @@ type stream struct {
 	life       []lifetime
 	sprites    []Sprite
 	strip      *stripState
+	gpu        *GPUStream
 }
 
 type slot struct {
@@ -68,14 +69,29 @@ type Player struct {
 }
 
 func (p *Plan) NewPool(count int) *Pool {
+	return p.newPool(count, 0)
+}
+
+func (p *Plan) newPool(count, gpuMinCapacity int) *Pool {
 	if count < 1 || p.renderCapacity == 0 || count > int(^uint(0)>>1)/p.renderCapacity {
 		panic("invalid vfx pool size")
 	}
 	pool := &Pool{plan: p}
-	pool.sim.reserve(p)
+	var gpu []*GPUPlan
+	if gpuMinCapacity > 0 {
+		gpu = p.gpuPlans(count, gpuMinCapacity)
+	}
+	total, largest := 0, 0
+	for i := range p.layers {
+		if gpu == nil || gpu[i] == nil {
+			total += p.layers[i].capacity
+			largest = max(largest, p.layers[i].capacity)
+		}
+	}
+	pool.sim.reserve(largest)
 	slots := make([]slot, count)
 	streams := make([]stream, count*len(p.layers))
-	life := make([]lifetime, count*p.capacity)
+	life := make([]lifetime, count*total)
 	sprites := make([]Sprite, len(life))
 	strips := p.reserveStrips(count)
 	for i := range slots {
@@ -86,6 +102,10 @@ func (p *Plan) NewPool(count int) *Pool {
 		pool.free = s
 		s.streams, streams = streams[:len(p.layers):len(p.layers)], streams[len(p.layers):]
 		for j := range p.layers {
+			if gpu != nil && gpu[j] != nil {
+				s.streams[j].gpu = gpu[j].newStream()
+				continue
+			}
 			n := p.layers[j].capacity
 			s.streams[j].life, life = life[:0:n], life[n:]
 			s.streams[j].sprites, sprites = sprites[:0:n], sprites[n:]
@@ -126,6 +146,12 @@ func (h Player) Release() {
 		return
 	}
 	s := h.slot
+	// A renderer binding can outlive the lease. Never draw stale GPU births.
+	for i := range s.streams {
+		if g := s.streams[i].gpu; g != nil {
+			g.clear()
+		}
+	}
 	s.generation++
 	s.next = s.pool.free
 	s.pool.free = s
@@ -149,6 +175,9 @@ func (h Player) Restart() {
 		if l.strip != nil {
 			l.strip.reset()
 		}
+		if l.gpu != nil {
+			l.gpu.restart()
+		}
 	}
 }
 
@@ -170,7 +199,7 @@ func (h Player) Finished() bool {
 	}
 	for i := range h.slot.streams {
 		s := &h.slot.streams[i]
-		if !s.stopped || len(s.sprites) > 0 {
+		if !s.stopped || s.live() > 0 {
 			return false
 		}
 	}
@@ -186,7 +215,8 @@ func (h Player) SetWind(wind matrix.Vec3) bool {
 }
 
 // Sprites borrows the live prefix until the next mutation. Its capacity is
-// the reserved layer budget. Consumers must treat the slice as read-only.
+// the reserved CPU layer budget. GPU layers return nil. Consumers must
+// treat the slice as read-only.
 func (h Player) Sprites(layer int) []Sprite {
 	if !h.Valid() {
 		return nil
@@ -219,7 +249,11 @@ func (h Player) Step(dt float64, origin matrix.Vec3) {
 }
 
 func (s *stream) tick(sim *simulation, l *layerPlan, origin, wind matrix.Vec3) {
-	if s.stopped && len(s.life) == 0 {
+	if s.stopped && s.live() == 0 {
+		return
+	}
+	if s.gpu != nil {
+		s.tickGPU(l, origin, wind)
 		return
 	}
 	if l.strip.segments != 0 {

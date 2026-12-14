@@ -488,6 +488,59 @@ count. Small layers stay on the calling thread. On amd64, layers without
 motion operations can use SSE2 for wind, acceleration, retirement and curve
 sampling. Use `go test -tags=purego ./vfx` to exercise the portable fallback.
 
+## GPU execution
+
+Open [Solar Wind](../examples/vfx/solar-wind.vfx) and scrub to 3 seconds.
+Select **Magnetic equator**, **Polar jets**, then **Photosphere**. The
+status line shows the selected layer's execution path alongside the totals
+for the effect. On a supported device the disk uses GPU compute, the jets
+use GPU analytical motion and the small core uses CPU particles. The draft
+and saved asset use the same fields on all three paths. Additive layers
+need a visible background. The editor supplies a sky. In a game with no
+opaque geometry, set a sky environment with positive exposure on the view.
+
+`effects.New` and `effects.Reserve` select GPU execution for eligible layers
+with capacity at least 16,384. This threshold avoids a dispatch for every
+small effect. Each GPU layer uses a fixed lifetime, such as `[2, 2]`.
+
+| Path | Selection | Work on each rendered view |
+|---|---|---|
+| Analytical | No motion operations, zero wind response, lifetime up to 4,096 ticks | Recreate each birth from its serial and evaluate position and velocity at the current age under constant acceleration. |
+| Compute | Wind response or motion operations, lifetime up to 240 ticks | Keep position and velocity on the device and apply drag, turbulence, vortex, wind and acceleration in authored order. |
+| CPU | Other layers, including variable lifetimes, beams, ribbons, meshes, shards, lights, distortion and decals | Run the existing fixed-step simulation and capture visible instances. |
+
+For manual control, use `effects.ReserveCPU(host, plan, count)` or
+`effects.ReserveGPU(host, plan, count)` and acquire a playback from the pool.
+The latter also considers small layers. A pool can reserve up to 64 GPU
+streams across all leases, selected in layer order. The remaining layers
+run on the CPU. A missing compute shader or unsupported device also selects
+CPU playback. Check `playback.LayerExecution(i)` for the actual path.
+The same information is available in the live editor via
+`kaiju.vfx.current().execution`, keyed by layer name.
+
+The CPU retains the 60 Hz birth schedule and exact live and dropped counts.
+It copies the baked layer parameters and a ring of birth ticks into a
+snapshot for each view. A one-second layer uploads 11,072 bytes per full
+snapshot at any population. The GPU writes the visible prefix and indexed
+indirect command together. Playback needs no readback. Each active view
+uses 64 bytes per reserved sprite plus 32 bytes per layer for each frame
+slot in use. Stateful layers also use 48 bytes per slot in a persistent
+simulation buffer shared across frame slots of that view. Buffers are
+allocated on first use and retired through the renderer's fence queue.
+
+Hiding a layer or skipping a view stops dispatches. On return the stateful
+path replays missing ticks for survivors using recorded emitter positions
+and wind. A long gap can make the first visible frame more expensive.
+Restart invalidates prior state even when the new serials match.
+
+GPU randomness is repeatable from the effect seed, layer name and birth
+serial. It uses a different generator from CPU playback, so individual
+random positions, velocities, phases and spins can change when switching
+paths. Use `plan.NewPool` for CPU-readable sprite data. At the lower level,
+`plan.NewGPUPool(count, minCapacity)` exposes GPU layer snapshots through
+`player.GPUStream(i)`. Those layers return nil from `Sprites` and
+`RenderSprites`. Use `player.Live(i)` to count either kind.
+
 ## Reproduce the checks
 
 From the repository root in PowerShell with Go 1.27 and the Vulkan SDK installed, run
@@ -496,6 +549,8 @@ From the repository root in PowerShell with Go 1.27 and the Vulkan SDK installed
 $env:CGO_ENABLED = '0'
 Set-Location src
 go test ./vfx ./engine/effects ./rendering ./tools/vfxcheck
+$env:KAIJU_TEST_VULKAN = '1'
+go test ./rendering ./rendering/offscreen -run 'TestVFX|TestCompute' -count=1
 go test ./vfx -bench . -benchmem -count=5
 go test ./rendering -run '^TestSprite' -bench '^BenchmarkSpriteCapture' -benchmem -count=3
 go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
@@ -509,10 +564,24 @@ Set-Location ..
 .\kaijuengine.com.exe -integrationtest=vfx-projection
 .\kaijuengine.com.exe -integrationtest=vfx-distortion
 .\kaijuengine.com.exe -integrationtest=helix-conduit
+.\kaijuengine.com.exe -integrationtest=vfx-gpu
+.\kaijuengine.com.exe -integrationtest=solar-wind
 $env:KAIJU_VULKAN_VALIDATION = '0'
 .\kaijuengine.com.exe -integrationtest=campfire-alloc
 .\kaijuengine.com.exe -integrationtest=helix-alloc
 .\kaijuengine.com.exe -integrationtest=vfx-million
+```
+
+`vfx-gpu` requires GPU support and compares analytical and stateful layers
+against CPU reference images, including a restart and a gap in rendering.
+`solar-wind` writes `solar-wind.png`. Set `KAIJU_SOLAR_IMAGE` to choose a
+path and `KAIJU_SOLAR_VIDEO` to save a six-second camera move at 60 FPS.
+After editing the compute shader, rebuild it from the repository root with
+
+```powershell
+$renderer = 'src/editor/editor_embedded_content/editor_content/renderer'
+glslc -O "$renderer/src/vfx.comp" -o "$renderer/spv/vfx.comp.spv"
+spirv-val --target-env vulkan1.0 "$renderer/spv/vfx.comp.spv"
 ```
 
 The campfire test writes `campfire.png`. Set `KAIJU_CAMPFIRE_VIDEO` to a
@@ -628,3 +697,30 @@ In two repeat runs of `vfx-million`, the median GPU time for the additive
 pass was 4.63 ms in both runs. Mean elapsed time per frame was 13.82 ms
 and 14.62 ms. The process made 25 and 28 Go allocations respectively over
 240 measured frames per run, with no collections.
+
+## Phase 8 results
+
+The million-spark test now uses a black HDR sky and checks blue pixels
+after timing. The offscreen Vulkan test reads back the indirect command,
+checks all one million output sprites and verifies a guard after the buffer.
+For paired runs set `KAIJU_VFX_CPU=1` to force CPU execution or `0` for
+automatic selection. Set `KAIJU_VFX_MOTION=1` to add drag and turbulence,
+or `0` for the ballistic case.
+
+On Windows with Go 1.27, a Ryzen 9 7900X and RTX 4080 SUPER at 1280×720,
+each launch warmed up for 120 frames and measured 240. The table shows
+the median of three launch means for wall time and the median of three
+per-launch GPU medians. The debug editor build used no frame limit and
+Vulkan validation was disabled for timing. Both paths rendered through Vulkan.
+
+| Motion | CPU path wall | GPU path wall | GPU compute | GPU path additive pass | Wall speedup |
+|---|---:|---:|---:|---:|---:|
+| Ballistic | 13.099 ms | 1.143 ms | 0.101 ms | 0.845 ms | 11.46× |
+| Drag and turbulence | 13.668 ms | 1.287 ms | 0.231 ms | 0.844 ms | 10.62× |
+
+All six GPU runs recorded zero Go heap allocations, allocated bytes and
+collections over the measured frames. The CPU runs recorded 14–24 process-wide
+allocations per run and zero collections. GPU intervals may overlap.
+The speedups include the change from streamed host memory to device-local
+vertex data. They apply to this scene and hardware. Large sprites and
+overlapping smoke can cost much more to shade.

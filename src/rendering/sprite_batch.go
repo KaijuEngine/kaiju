@@ -14,6 +14,8 @@ import (
 type SpriteBatch struct {
 	ShaderDataBase
 	Sprites []vfx.Sprite
+	// GPU replaces Sprites for the lifetime of a compute-driven layer.
+	GPU *vfx.GPUStream
 }
 
 func (*SpriteBatch) Size() int { return int(unsafe.Sizeof(vfx.Sprite{})) }
@@ -69,6 +71,10 @@ func spriteFrustum(camera any) (geometry.Frustum, bool) {
 // Bypass general per-instance transforms, visibility journals and comparisons.
 // The render thread only consumes the snapshot, never the simulation buffer.
 func (d *DrawInstanceGroup) captureSprites(state *DrawInstanceViewState, camera any) {
+	if d.gpuSprites {
+		d.captureGPUStream(state, camera)
+		return
+	}
 	f := &state.frameData
 	size := int(unsafe.Sizeof(vfx.Sprite{}))
 	if cap(f.raw) < d.spriteCapacity*size {

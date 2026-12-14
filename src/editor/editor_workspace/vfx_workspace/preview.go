@@ -282,6 +282,7 @@ var studios = [...]rendering.SkyEnvironment{
 }
 
 type playbackReadout struct {
+	execution                       string
 	target, live, capacity          int
 	dropped                         uint64
 	duration, speed                 float64
@@ -294,7 +295,18 @@ func (w *Workspace) refreshPlayback() {
 		p = &w.original
 	}
 	live, dropped := p.stats(-1)
-	next := playbackReadout{p.target, live, p.plan.Capacity(), dropped, p.duration, w.player.speed, p.paused, w.player.loop, w.player.reversed, p.seeking()}
+	var execution string
+	if w.selected >= 0 && w.selected < p.plan.Layers() && p == &w.player {
+		switch p.preview.LayerExecution(w.selected) {
+		case "analytical":
+			execution = "GPU analytical    "
+		case "compute":
+			execution = "GPU compute    "
+		case "cpu":
+			execution = "CPU    "
+		}
+	}
+	next := playbackReadout{execution, p.target, live, p.plan.Capacity(), dropped, p.duration, w.player.speed, p.paused, w.player.loop, w.player.reversed, p.seeking()}
 	if w.lastReadout == next {
 		return
 	}
@@ -320,7 +332,7 @@ func (w *Workspace) refreshPlayback() {
 		state = "  Seeking"
 	}
 	w.element("vfxTime").InnerLabel().SetText(fmt.Sprintf("%.2f / %.2f s%s", p.seconds(), p.duration, state))
-	w.element("vfxStats").InnerLabel().SetText(fmt.Sprintf("%d / %d live    %d dropped", live, next.capacity, dropped))
+	w.element("vfxStats").InnerLabel().SetText(fmt.Sprintf("%s%d / %d live    %d dropped", execution, live, next.capacity, dropped))
 }
 
 // Compare at the same fixed tick without touching the working document or its

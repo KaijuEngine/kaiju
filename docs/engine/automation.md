@@ -189,6 +189,11 @@ when it exits.
   or `layer`. It reports single-threaded CPU step times in nanoseconds,
   current and peak populations, layer bounds and dropped births. Isolating
   a layer changes visible counts while the full simulation continues.
+- In the live editor `kaiju.vfx.current().execution` maps each layer name
+  to `cpu`, `analytical` or `compute`. Both GPU paths dispatch before the
+  associated graphics pass. The `vfx_compute` timestamp includes spawning,
+  simulation, culling and compaction. See [GPU execution](../editor/vfx.md#gpu-execution)
+  for selection rules and the difference between random streams.
 - In the active VFX workspace run `kaiju.vfx.gpu_profile{frames=30}`
   separately. The response's `action` contains Vulkan frame and pass
   medians and p95 in nanoseconds, omitted frames and dropped query counts.

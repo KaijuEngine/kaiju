@@ -18,7 +18,7 @@ var vfxMethods = []method{
 	table("vfx.schema", session.Read, "kaiju.vfx.schema() returns the .vfx JSON Schema as text.", effectCall),
 	table("vfx.create", session.Draft, "kaiju.vfx.create{name='Bonfire',recipe='builtin/campfire'} starts a script-local draft. Or use source=JSON text or table. Optional path under Content/.", effectCall),
 	table("vfx.open", session.Draft, "kaiju.vfx.open{path='Content/Fire.vfx'} loads a saved effect. Or pass id or variation instead.", effectCall),
-	table("vfx.current", session.Read, "kaiju.vfx.current() reads the unsaved editor effect or headless preview into this script, with playback and revision information.", effectCall),
+	table("vfx.current", session.Read, "kaiju.vfx.current() reads the unsaved editor effect or headless preview into this script, with playback and revision information. In the live editor, execution maps each layer name to cpu, analytical or compute.", effectCall),
 	table("vfx.inspect", session.Read, "kaiju.vfx.inspect{layer='Smoke'} returns budgets, markers, revision and optionally an expanded layer. Omit layer for a summary. Optional path, id or variation.", effectCall),
 	table("vfx.source", session.Read, "kaiju.vfx.source{} returns the original JSON including recipes. Optional path, id or variation.", effectCall),
 	table("vfx.validate", session.Read, "kaiju.vfx.validate{} compiles the draft, saved path, variation or supplied source. Check particle and render capacities, texture and mesh references.", effectCall),

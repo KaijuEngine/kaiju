@@ -29,6 +29,7 @@ type GPUDevice struct {
 	temporal                   gpuTemporal
 	shadowScroll               gpuShadowScroll
 	static                     staticInstanceCompute
+	vfx                        vfxCompute
 	PhysicalDevice             GPUPhysicalDevice
 	LogicalDevice              GPULogicalDevice
 	Painter                    GPUPainter

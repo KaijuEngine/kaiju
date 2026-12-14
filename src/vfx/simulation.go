@@ -25,11 +25,7 @@ type simulation struct {
 	seconds          matrix.Float
 }
 
-func (sim *simulation) reserve(p *Plan) {
-	largest := 0
-	for i := range p.layers {
-		largest = max(largest, p.layers[i].capacity)
-	}
+func (sim *simulation) reserve(largest int) {
 	if largest > tileSize {
 		sim.live = make([]int, (largest+tileSize-1)/tileSize)
 	}

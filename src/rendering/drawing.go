@@ -209,7 +209,9 @@ func (d *Drawings) RequireWorldPass(material *Material) {
 func (d *Drawings) matchGroup(sd *ShaderDraw, dg *Drawing) int {
 	defer tracing.NewRegion("Drawings.matchGroup").End()
 	idx := -1
-	if dg.Static != nil {
+	// Each GPU stream owns independent history, state and indirect output.
+	batch, sprites := dg.ShaderData.(*SpriteBatch)
+	if dg.Static != nil || (sprites && batch.GPU != nil) {
 		for i := range sd.instanceGroups {
 			if sd.instanceGroups[i].destroyed {
 				return i
@@ -217,10 +219,9 @@ func (d *Drawings) matchGroup(sd *ShaderDraw, dg *Drawing) int {
 		}
 		return idx
 	}
-	_, sprites := dg.ShaderData.(*SpriteBatch)
 	for i := 0; i < len(sd.instanceGroups) && idx < 0; i++ {
 		g := &sd.instanceGroups[i]
-		if g.spriteBatch == sprites && g.static == nil && g.Mesh == dg.Mesh &&
+		if !g.gpuSprites && g.spriteBatch == sprites && g.static == nil && g.Mesh == dg.Mesh &&
 			g.EffectiveLayer() == dg.EffectiveLayer() &&
 			(g.MaterialInstance == dg.Material || g.MaterialInstance.Root.Value() == dg.Material) {
 			idx = i

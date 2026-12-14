@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"kaijuengine.com/editor/authoring/vfxdoc"
@@ -207,12 +208,24 @@ func (w *Workspace) refreshSource() {
 }
 
 func (w *Workspace) CheckContentGuidChange(c project.ContentGuidChange) error {
-	if w.model != nil {
-		for _, l := range w.model.Effect().Layers {
-			if l.Appearance.Texture == c.From || kaiju_mesh.ParseMeshRef(l.Appearance.Mesh).Asset == c.From {
-				return fmt.Errorf("replace the asset in VFX layer %q and save first", l.Name)
-			}
+	if w.model == nil {
+		return nil
+	}
+	for _, l := range w.model.Effect().Layers {
+		if l.Appearance.Texture == c.From || kaiju_mesh.ParseMeshRef(l.Appearance.Mesh).Asset == c.From {
+			return fmt.Errorf("replace the asset in VFX layer %q and save first", l.Name)
 		}
+	}
+	// A draft can also reference assets through unused recipes or fields
+	// overridden in every instance. The project's disk scan misses those edits.
+	report, err := vfx.Validate(w.model.Data())
+	if err != nil {
+		return err
+	}
+	if slices.Contains(report.Textures, c.From) || slices.ContainsFunc(report.Meshes, func(ref string) bool {
+		return kaiju_mesh.ParseMeshRef(ref).Asset == c.From
+	}) {
+		return fmt.Errorf("replace %q in the VFX recipes and save first", c.From)
 	}
 	return nil
 }

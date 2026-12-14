@@ -54,7 +54,24 @@ func New(host *engine.Host, p *vfx.Plan) (*Playback, error) {
 	return &b, nil
 }
 
+// Reserve chooses GPU simulation for large eligible layers when the device
+// supports it. Small batches stay on the CPU to avoid compute dispatch overhead.
 func Reserve(host *engine.Host, p *vfx.Plan, count int) (*Pool, error) {
+	return reserve(host, p, count, 16384)
+}
+
+// ReserveCPU keeps every layer on the CPU, including its original PCG stream.
+func ReserveCPU(host *engine.Host, p *vfx.Plan, count int) (*Pool, error) {
+	return reserve(host, p, count, 0)
+}
+
+// ReserveGPU also considers small layers. Unsupported layers and devices
+// fall back to CPU playback. Use GPULayer to inspect the chosen path.
+func ReserveGPU(host *engine.Host, p *vfx.Plan, count int) (*Pool, error) {
+	return reserve(host, p, count, 1)
+}
+
+func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int) (*Pool, error) {
 	if p == nil || p.RenderCapacity() == 0 || count <= 0 || count > vfx.MaxParticles/p.RenderCapacity() {
 		return nil, fmt.Errorf("invalid effect or pool capacity exceeds %d sprites", vfx.MaxParticles)
 	}
@@ -103,7 +120,14 @@ func Reserve(host *engine.Host, p *vfx.Plan, count int) (*Pool, error) {
 		}
 		draws[i] = rendering.Drawing{Mesh: mesh, Material: mat.CreateInstance([]*rendering.Texture{tex}), SkipShadows: true}
 	}
-	pool := reserveBindings(p, count)
+	supported := false
+	if gpuMinCapacity > 0 && p.HasGPULayers(count, gpuMinCapacity) {
+		host.RunOnRenderThread(func(g *rendering.GPUDevice) { supported = g.SupportsGPUVFX() })
+	}
+	if !supported {
+		gpuMinCapacity = 0
+	}
+	pool := reserveBindings(p, count, gpuMinCapacity)
 	pool.players.SetThreads(host.Threads())
 	if len(lightLayers) > 0 {
 		pool.reserveLights(&host.Lighting().Lights, host.Window.GpuInstance.PrimaryDevice(), lightLayers)
@@ -130,8 +154,13 @@ func Reserve(host *engine.Host, p *vfx.Plan, count int) (*Pool, error) {
 
 // Associate each render stream with its fixed backing array before the
 // first capture so per-view buffers can reserve the complete budget.
-func reserveBindings(p *vfx.Plan, count int) *Pool {
-	pool := &Pool{players: p.NewPool(count), slots: make([]binding, count)}
+func reserveBindings(p *vfx.Plan, count, gpuMinCapacity int) *Pool {
+	pool := &Pool{slots: make([]binding, count)}
+	if gpuMinCapacity > 0 {
+		pool.players = p.NewGPUPool(count, gpuMinCapacity)
+	} else {
+		pool.players = p.NewPool(count)
+	}
 	batches := make([]rendering.SpriteBatch, p.Layers()*count)
 	for range count {
 		player, _ := pool.players.Acquire()
@@ -142,6 +171,7 @@ func reserveBindings(p *vfx.Plan, count int) *Pool {
 			batch := &slot.batches[i]
 			batch.Setup()
 			batch.Sprites = player.RenderSprites(i)
+			batch.GPU = player.GPUStream(i)
 		}
 	}
 	for i := range pool.slots {
@@ -270,13 +300,34 @@ func setVisible(batch *rendering.SpriteBatch, visible bool) {
 	}
 }
 
+// GPULayer reports whether this lease uses GPU execution for a given layer.
+func (b *Playback) GPULayer(layer int) bool {
+	return b.player.GPUStream(layer) != nil
+}
+
+// LayerExecution reports the active simulation backend. Invalid layers and
+// expired leases have no execution mode.
+func (b *Playback) LayerExecution(layer int) string {
+	if !b.player.Valid() || layer < 0 || layer >= len(b.pool.slots[b.player.Index()].batches) {
+		return ""
+	}
+	g := b.player.GPUStream(layer)
+	if g == nil {
+		return "cpu"
+	}
+	if g.Plan.Analytical {
+		return "analytical"
+	}
+	return "compute"
+}
+
 // LayerStats reports the simulated population and births dropped since restart,
 // including hidden sprites. Stale leases and unknown layers return zero.
 func (b *Playback) LayerStats(layer int) (live int, dropped uint64) {
 	if !b.player.Valid() || layer < 0 || layer >= len(b.pool.slots[b.player.Index()].batches) {
 		return 0, 0
 	}
-	return len(b.player.Sprites(layer)), b.player.Dropped(layer)
+	return b.player.Live(layer), b.player.Dropped(layer)
 }
 
 // Attach follows the entity on the simulation clock. Pass nil for manual stepping.
