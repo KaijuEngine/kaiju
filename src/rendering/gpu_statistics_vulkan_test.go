@@ -25,20 +25,20 @@ func TestGPUStatisticsPublish(t *testing.T) {
 	p := gpuStatisticsPool{}
 	for i := range classes {
 		base := uint64(1) << i
-		p.values[i] = [3]uint64{base, base * 2, base << 32}
+		p.values[i] = [4]uint64{base * 3, base, base * 2, base << 32}
 		p.passed[i] = base << 31
 	}
 	// Unused rows can still contain a previous frame's data.
-	p.values[len(classes)] = [3]uint64{999, 999, 999}
+	p.values[len(classes)] = [4]uint64{999, 999, 999, 999}
 	p.passed[len(classes)] = 999
 	want := GPUPipelineStatistics{
 		Supported: true, PreciseOcclusion: true, Queries: len(classes),
-		EarlyMasked:  GPUInvocationCounts{5, 10, 5 << 32, 5 << 31},
-		EarlySolid:   GPUInvocationCounts{2, 4, 2 << 32, 2 << 31},
-		LateSolid:    GPUInvocationCounts{8, 16, 8 << 32, 8 << 31},
-		LateMasked:   GPUInvocationCounts{16, 32, 16 << 32, 16 << 31},
-		ShadowSolid:  GPUInvocationCounts{32, 64, 32 << 32, 32 << 31},
-		ShadowMasked: GPUInvocationCounts{64, 128, 64 << 32, 64 << 31},
+		EarlyMasked:  GPUInvocationCounts{15, 5, 10, 5 << 32, 5 << 31},
+		EarlySolid:   GPUInvocationCounts{6, 2, 4, 2 << 32, 2 << 31},
+		LateSolid:    GPUInvocationCounts{24, 8, 16, 8 << 32, 8 << 31},
+		LateMasked:   GPUInvocationCounts{48, 16, 32, 16 << 32, 16 << 31},
+		ShadowSolid:  GPUInvocationCounts{96, 32, 64, 32 << 32, 32 << 31},
+		ShadowMasked: GPUInvocationCounts{192, 64, 128, 64 << 32, 64 << 31},
 	}
 	want.Cascades[0].Solid = want.ShadowSolid
 	want.Cascades[2].Masked = want.ShadowMasked
@@ -77,12 +77,12 @@ func TestGPUStatisticsDisabledAndOverflow(t *testing.T) {
 		t.Fatal("empty frame should have supported, empty statistics")
 	}
 	// Unsupported precise queries must not leak stale sample counts.
-	p.values[0] = [3]uint64{1, 2, 3}
+	p.values[0] = [4]uint64{3, 1, 2, 3}
 	p.passed[0] = 99
 	slot.classes[0] = earlyMasked
 	slot.sample.Queries = 1
 	p.sum(slot)
-	if slot.sample.EarlyMasked != (GPUInvocationCounts{1, 2, 3, 0}) {
+	if slot.sample.EarlyMasked != (GPUInvocationCounts{3, 1, 2, 3, 0}) {
 		t.Fatal("pipeline statistics without precise occlusion were corrupted")
 	}
 	q.slot = slot

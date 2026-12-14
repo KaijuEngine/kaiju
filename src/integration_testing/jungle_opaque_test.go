@@ -13,6 +13,19 @@ import (
 	"kaijuengine.com/rendering"
 )
 
+func TestJungleOpaqueStages(t *testing.T) {
+	timing := rendering.GPUFrameTiming{Sequence: 1}
+	for i, name := range []string{"opaque", "opaque-prepare", "opaque-virtual", "opaque-early", "opaque-depth", "opaque-cull", "opaque-late"} {
+		timing.Passes[i] = rendering.GPUPassTiming{Name: name, Duration: time.Millisecond << i}
+		timing.Count++
+	}
+	got := junglePoseTimings(make([]time.Duration, 2), []rendering.GPUFrameTiming{timing, {Sequence: 2}})
+	if got[0].OpaqueMS != 1 || got[0].OpaqueStages == nil ||
+		*got[0].OpaqueStages != (jungleOpaqueStages{2, 4, 8, 16, 32, 64}) || got[1].OpaqueStages != nil {
+		t.Fatalf("unexpected nested opaque timings %+v", got)
+	}
+}
+
 func TestJunglePoseTimings(t *testing.T) {
 	wall := []time.Duration{8 * time.Millisecond, 2 * time.Millisecond}
 	gpu := []rendering.GPUFrameTiming{{Sequence: 6, Count: 3, ShadowPagesUpdated: 32}, {Sequence: 7}}

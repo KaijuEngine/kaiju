@@ -73,6 +73,7 @@ type junglePrototype struct {
 }
 
 type jungleWalk struct {
+	profile      jungleProfile
 	grassShadows bool
 	scene        *jungleSceneReport
 	output       string
@@ -516,6 +517,7 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 			host.RunOnRenderThread(func(g *rendering.GPUDevice) {
 				g.RequestGeometryFlush()
 				g.CaptureGPUTimings(gpu)
+				w.profile.begin(g, n)
 			})
 		} else if frame <= n {
 			wall[frame-1] = poseClock.Elapsed()
@@ -555,6 +557,7 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 				}
 				report.Frames[i].GPU = t
 			}
+			w.profile.finish(w.output, c.Width, c.Height, gpu)
 			var err error
 			report.Legs, err = summarizeTraversal(report.Frames, w.legs, w.pool, w.upload, !w.custom && w.pool <= 32)
 			w.write(&report)

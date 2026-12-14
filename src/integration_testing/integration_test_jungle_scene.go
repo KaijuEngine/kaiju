@@ -56,12 +56,19 @@ type jungleSceneReport struct {
 // WallMS is the host interval for this pose. Because rendering is pipelined,
 // a long GPU pass may cause host backpressure several poses later.
 type junglePoseTiming struct {
+	OpaqueStages                                                 *jungleOpaqueStages `json:",omitempty"`
 	BetweenMS, AcquireMS, SetupMS, SubmitMS, PresentMS, PacingMS float64
 	Pose, FullCascades, Pages, ShadowDispatches                  int
 	WallMS, GPUMS, RecordMS, FenceMS, OpaqueMS                   float64
 	ShadowMS                                                     [3]float64
 	ShadowCache                                                  [rendering.MaxCascades]rendering.ShadowCacheCounters
 	Statistics                                                   *rendering.GPUPipelineStatistics `json:",omitempty"`
+}
+
+// Nested bottom-of-pipe checkpoints are recorded only with draw statistics.
+// These include dependencies and overlap. Do not add them to the outer pass.
+type jungleOpaqueStages struct {
+	PrepareMS, VirtualMS, EarlyMS, DepthMS, CullMS, LateMS float64
 }
 
 func junglePoseTimings(wall []time.Duration, gpu []rendering.GPUFrameTiming) []junglePoseTiming {
@@ -84,11 +91,25 @@ func junglePoseTimings(wall []time.Duration, gpu []rendering.GPUFrameTiming) []j
 		if s.Statistics.Supported {
 			p.Statistics = &s.Statistics
 		}
+		var stages jungleOpaqueStages
 		for _, pass := range s.Passes[:s.Count] {
 			ms := float64(pass.Duration) / 1e6
 			switch pass.Name {
 			case "opaque":
 				p.OpaqueMS += ms
+			case "opaque-prepare":
+				p.OpaqueStages = &stages
+				stages.PrepareMS += ms
+			case "opaque-virtual":
+				stages.VirtualMS += ms
+			case "opaque-early":
+				stages.EarlyMS += ms
+			case "opaque-depth":
+				stages.DepthMS += ms
+			case "opaque-cull":
+				stages.CullMS += ms
+			case "opaque-late":
+				stages.LateMS += ms
 			case "light_offscreen":
 				p.ShadowMS[0] += ms
 			case "light_offscreen_csm1":
@@ -432,6 +453,9 @@ func testJungleScene(host *engine.Host, traversal bool) {
 					var shadow *rendering.Mesh
 					if len(part.shadowIndices) != 0 {
 						shadow = host.MeshCache().Mesh(key+"-shadow", part.shadowVertices, part.shadowIndices)
+					}
+					if material.AlphaLinked {
+						walk.profile.register(d.Mesh, id, m.Name, &part)
 					}
 					walk.addPart(id, t, d, material.AlphaLinked, shadow)
 					continue

@@ -246,6 +246,7 @@ func (r *RenderPass) endSubpasses(g *GPUDevice, view RenderViewFrame) {
 	r.queries = gpuDrawQueries{}
 	g.geometry.depthPyramid.record(g, cmd.buffer, r, view)
 	r.timing.end()
+	g.copyJungleIDs(cmd.buffer)
 	cmd.End()
 }
 
@@ -294,6 +295,9 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 		}
 		if compute != nil {
 			g.static.record(cmd.buffer, r.construction.Name, g.passes.shadowCoverage.w > 0)
+			if r.construction.Name == "opaque" {
+				r.nextOpaqueTiming(g, cmd.buffer, "opaque-virtual")
+			}
 			compute.record(cmd.buffer, currentFrame)
 		}
 		if r.construction.Name == "opaque" {

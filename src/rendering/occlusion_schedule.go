@@ -28,12 +28,14 @@ func (v *RenderView) OcclusionTotals() OcclusionTotals {
 }
 
 // Only the shaded default swapchain view can split. Keep a single schedule
-// across camera motion and temporal jitter. Prior visibility only predicts
-// the cost of a split and never determines which instances are drawn.
+// across camera motion and temporal jitter. An explicit history reset marks
+// a discontinuity. Re-evaluate the new view before skipping any depth work
+// and ignore feedback still in flight from the previous shot.
 type occlusionSchedule struct {
 	view          *RenderView
 	mask          RenderLayerMask
 	width, height int
+	revision      uint64
 	poor          int
 	cooling       bool
 	skip          int
@@ -45,12 +47,12 @@ const (
 )
 
 func (s *occlusionSchedule) matches(k depthKey) bool {
-	return s.view == k.view && s.mask == k.mask && s.width == k.width && s.height == k.height
+	return s.view == k.view && s.mask == k.mask && s.width == k.width && s.height == k.height && s.revision == k.revision
 }
 
 func (s *occlusionSchedule) bypass(k depthKey) bool {
 	if !s.matches(k) {
-		*s = occlusionSchedule{view: k.view, mask: k.mask, width: k.width, height: k.height}
+		*s = occlusionSchedule{view: k.view, mask: k.mask, width: k.width, height: k.height, revision: k.revision}
 	}
 	if s.skip == 0 {
 		return false

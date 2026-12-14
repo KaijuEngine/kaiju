@@ -239,6 +239,120 @@ At 4K the return is especially expensive even though the camera runs fewer maske
 
 Across poses, median control opaque time correlated more strongly with masked vertex invocations (Pearson r = 0.94) and primitives after clipping (0.90) than with masked fragment invocations (0.49). These observations cannot distinguish vertex fetch, triangle setup, rasterization and visibility compute. Next, isolate camera geometry by holding resolution, the fragment shader and shadow selection fixed. Measure which prototype and detail bands contribute the extra primitives at the return. Require a repeatable GPU reduction and image checks against both 8B and the original Phase 8 reference before changing the camera detail policy.
 
+## Phase 8D camera geometry
+
+**The aerial view taught the renderer to skip depth culling, and that decision survived the cut back into dense foliage.** The opening and return are the same view. The opening used current depth and ran 62.48 million masked vertex invocations. The return bypassed current depth on all eight frames and ran 107.08 million per frame.
+
+After three low-rejection samples, [adaptive occlusion](virtualized_geometry.md#current-frame-instance-occlusion) skips 30 eligible passes before probing again. The control bypassed poses 101–130, probed at 131 and bypassed 132–143. Pose 136 starts a new shot. Its explicit `ResetTemporalHistory` already tells the renderer about the cut. The schedule now includes that revision so the first eligible pass tests fresh depth. The revision also disqualifies old feedback still in flight. Ordinary camera movement and jitter preserve the schedule. No new runtime setting, shadow policy, geometry asset or shading change is required.
+
+### What changed at the cut
+
+Separate 3840 × 2160 pipeline statistics captures on the RTX 4080 SUPER. Counts are millions of masked camera operations. Input primitives come from Vulkan input assembly. Clipped output counts primitives produced by clipping, which can also split a triangle.
+
+| Pose and policy | Input triangles | Vertex invocations | Clipped output | Fragment invocations |
+| --- | ---: | ---: | ---: | ---: |
+| 0, opening | 30.43 | 62.48 | 21.38 | 53.97 |
+| 24, turn | 35.29 | 73.37 | 25.65 | 60.34 |
+| 136, inherited cooldown | 52.73 | 107.08 | 43.41 | 58.07 |
+| 136, reset on cut | 30.56 | 62.74 | 21.50 | 54.21 |
+
+Only poses 136–143 changed masked input counts. The control split 102 of 144 poses and the new schedule split 110. All 144 shadow input primitive counts matched for both solid and masked draws. Averaged over the whole path, masked vertex work fell from 50.77M to 48.30M per frame. The effect is concentrated at the cut.
+
+The [attribution build](../../src/rendering/jungle_profile.go) opens a pipeline statistics range for each masked camera group and copies the selected placement IDs after the opaque pass. The readback follows the same frame fence as its counters. Each paged draw must submit exactly its triangle count times its selected placements. Unique referenced indices are recorded separately from measured vertex shader invocations. A placement with multiple sections contributes once per drawn section.
+
+The original schedule produced 12,915 nonempty paged groups. Poses 15–18 also drew the scene's single masked, non-paged virtual geometry section, `BanyanForest_01_Translucent`. At pose 15 the difference between all masked draws and the paged groups was 3,289,725 input triangles, 7.34M vertex invocations and just 9,266 fragment invocations. This work is in the camera totals and excluded from the placement samples below.
+
+Both attribution captures matched the input and clipped primitive totals of their independent counter runs at all 144 poses. The revised schedule captured 12,843 nonempty groups. The table shows measured masked vertex invocations in millions for selected prototypes. RiverForest names omit the common `_Animated_Translucent` suffix.
+
+| Prototype | Opening | Turn 24 | Return 136, control | Return 136, reset |
+| --- | ---: | ---: | ---: | ---: |
+| Moss_01 | 3.35 | 0 | 12.87 | 3.43 |
+| Moss_02 | 3.34 | 0 | 12.86 | 3.42 |
+| Moss_03 | 3.59 | 0 | 13.09 | 3.67 |
+| Grass_B_05 | 6.50 | 5.63 | 9.76 | 6.50 |
+| RiverForest_01 | 7.73 | 11.99 | 8.04 | 7.73 |
+| RiverForest_03 | 5.18 | 9.83 | 5.50 | 5.18 |
+| RiverForest_05 | 9.89 | 7.74 | 10.20 | 9.89 |
+
+Moss and grass contributed 88.5% of the original 44.60M vertex increase from pose 0 to 136. In the 12–40 pixel moss band alone, the reset reduced selected placements from 1,608,608 to 433,227. Each placement contributed 12 triangles and 24 vertex invocations, saving 28.21M invocations. Just 10.3% of the original triangles in this band missed all pixel centers in the geometric estimate below. Most of the savings came from rejecting whole placements behind occluders.
+
+### Camera cut timing
+
+Each cell compares the inherited cooldown with the reset. The 4K traversal ran three pairs of fresh processes in control-first, reset-first and control-first order. Timing runs had 180 warmup frames, 360 idle frames, 144 moving poses, adaptive current depth, incremental shadows, TAA, a 32 MiB pool and 4 MiB uploads. Validation, pipeline statistics, per-draw readbacks and moving screenshots were off. The last row is the median of the three per-launch values in each column.
+
+| Round | Mean opaque ms | Mean GPU ms | GPU p99 ms | Return opaque ms | Return GPU ms | Wall FPS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 14.940 → 13.926 | 24.673 → 23.446 | 51.993 → 49.421 | 30.618 → 16.787 | 37.285 → 23.339 | 40.43 → 42.59 |
+| 2 | 14.946 → 14.131 | 24.726 → 23.966 | 51.443 → 50.732 | 30.793 → 16.696 | 37.577 → 23.607 | 31.85 → 33.45 |
+| 3 | 14.831 → 14.124 | 24.582 → 24.008 | 51.443 → 50.637 | 30.660 → 16.715 | 37.432 → 23.626 | 28.90 → 27.09 |
+| Median | 14.940 → 14.124 | 24.673 → 23.966 | 51.443 → 50.637 | 30.660 → 16.715 | 37.432 → 23.607 | 31.85 → 33.45 |
+
+**Mean GPU time fell 36.9% over the eight return poses and 2.9% across the full traversal.** At the first return frame alone, pose 136, median opaque time fell from 31.14 to 16.81 ms. Total GPU time fell from 58.12 to 44.13 ms, with shadows still taking 23.86 ms after the change. The return average understates that first-frame spike.
+
+Wall throughput varied more than GPU time and regressed in round three. Mean presentation time went from about 0.1 ms in round one to 25.6–26.5 ms in rounds two and three while mean fence waits dropped from 19–20 ms to below 0.02 ms. All launches are retained. These results establish a repeatable GPU reduction on this path without demonstrating a consistent FPS gain.
+
+### Separating geometry and raster work
+
+The probes use the old schedule. Each column below is the mean opaque GPU time in milliseconds for a fresh process, with counters and validation disabled. Round two reversed the launch order. The return covers poses 136–143. Diagnostic images omit foliage and are excluded from visual comparisons.
+
+| Masked camera draw | Whole path, round 1 | Whole path, round 2 | Return, round 1 | Return, round 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Tiny viewport | 11.457 | 11.382 | 24.698 | 24.388 |
+| Rasterizer discard | 11.372 | 11.394 | 24.473 | 24.544 |
+| Omit draws after visibility selection | 4.790 | 4.768 | 5.206 | 5.222 |
+
+The 0.25 × 0.25 viewport preserves the original clip coordinates and covers no pixel center. It matched every control input and clipping count, with zero masked fragments. Rasterizer discard kept the same input counts and produced zero masked clipping outputs and fragments. The two probes differed from control by at most 144 masked vertex invocations at any pose. Omitting draws eliminated all four masked camera counters. All three probes retained solid camera and shadow inputs.
+
+The gap between discard and omitted draws averaged 19.30 ms at the return. It includes fetching indices, vertex and instance data, processing vertices, assembling primitives and draw overhead. A driver may eliminate unused outputs. The tiny viewport changes projected triangle sizes and setup behavior. The two probes' similar timings give little evidence that clipping alone explains the spike. They cannot price triangle setup at the original raster size or isolate vertex ALU from memory traffic. Pipeline stages overlap.
+
+The nested timestamps below are from the ordinary counter builds. The first interval starts at top of pipe and includes preparation and initial static visibility. Adjacent bottom-of-pipe checkpoints delimit the subsequent work. Split-only stages count as zero on bypass. Values include synchronization and prior dependencies. They are already inside the enclosing opaque interval.
+
+| Mean ms over 144 poses | Preparation | Virtual geometry compute | Early draws | Depth reduction | Late culling | Late draws |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control | 0.133 | 0.146 | 6.535 | 0.053 | 0.245 | 7.760 |
+| Reset on cut | 0.127 | 0.129 | 5.226 | 0.052 | 0.270 | 8.521 |
+
+At pose 136, the control recorded all draws in the early interval. The new schedule spent 0.056 ms reducing depth and 0.421 ms culling late instances. Splitting moves work between early and late intervals, so compare the enclosing opaque pass across policies. The measurements do not use precise occlusion samples.
+
+### Which geometry reaches a pixel
+
+The [coverage sampler](../../src/integration_testing/jungle_coverage.go) stratified 16,221,494 triangle samples across 3,544,907,954 submitted paged triangles in the control. It sorted compacted IDs, applied the actual model and jittered camera transforms, clipped against the six Vulkan planes and tested the projected polygon against pixel centers. Each sample represents the draw's submitted triangles divided by its sample count. The table reports per-frame means and estimated percentages of all inputs within each projected-radius band.
+
+| Radius in pixels | Vertex invocations (M) | Input triangles (M) | Clipped away or degenerate | Positive area below 1 px² | Positive area, no center | Total with no center |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Below 12 | 3.74 | 1.87 | 0.02% | 48.16% | 36.37% | 36.39% |
+| 12–40 | 7.20 | 3.60 | 1.29% | 24.41% | 17.40% | 18.69% |
+| 40–128 | 7.48 | 3.74 | 6.73% | 16.26% | 12.35% | 19.09% |
+| 128–420 | 11.28 | 5.56 | 17.90% | 8.71% | 6.86% | 24.76% |
+| 420–1000 | 4.74 | 2.37 | 26.28% | 6.45% | 5.28% | 31.56% |
+| 1000 and above | 16.14 | 7.48 | 78.62% | 7.97% | 6.43% | 85.05% |
+| All paged draws | 50.58 | 24.62 | 31.66% | 14.71% | 11.20% | 42.86% |
+
+Small triangles can hit a center, and long thin triangles can miss every center. Only the clipped or degenerate column and the positive-area misses add to the total. These estimates precede depth and alpha testing and include shared edges. Hardware subpixel rounding and edge ownership can differ. The estimates cannot establish final visibility or the speedup from removing geometry.
+
+The three `RiverForest_01/03/05_Animated_Translucent` prototypes together averaged 22.41M vertex invocations per frame. Their full-detail sections alone averaged 13.88M. Of those full-detail inputs, 78.33% clipped away or degenerated and another 6.78% missed all centers. The next useful test is conservative frustum rejection of smaller spatial groups within these meshes, preserving leaf coverage and section boundaries. Cutting detail globally would also affect the many small plants that cover samples.
+
+### Image and allocation checks
+
+The normal 4K build with the reset passed all 150 validation images against 8B, covering 144 moving frames, the opening and five settled views. Peak RGB RMSE was 0.293 on a 0–255 scale. At most 535 pixels (0.0065%) exceeded eight levels in any channel. The three timing runs and the ordinary counter run passed another 24 checkpoint comparisons against 8B.
+
+**The original Phase 8 target remains unmet.** The same 13 images that failed in 8B exceeded the cumulative limits again. These were the opening, settled return and moving poses 0, 30, 31 and 136–143. The new maximum RMSE was 1.126 and the largest count was 9,731 pixels (0.117%). No additional frame failed. Both the opening and settled return also failed against the original in each six-image check.
+
+The 19 sweep launches, all-pose validation run and separate 720p validation of the tagged readback path recorded zero Go allocations, bytes and garbage collections across 7,560 warmed idle frames. Vulkan validation reported no errors or warnings. The moving-occluder test passed in forced and adaptive modes, with zero allocations over 360 exposed frames each. The adaptive test bypassed 349 times, probed 11 times and resumed culling after the occluder returned.
+
+Two development captures were excluded. A window resize aborted the first control. The first tiny-viewport overlay allocated 24 bytes per frame by passing a local viewport to Vulkan. Its replacement uses a fixed viewport and passed the idle check. The sweep requests hidden windows on Windows and verifies the actual render dimensions.
+
+### Reproducing the geometry study
+
+Use the dataset and environment below. The [geometry runner](../../src/tools/jungle/profile_geometry.py) builds isolated executables with [Go overlays](../../src/tools/jungle/geometry_variants.py). The control ignores the schedule revision. The cut executable is the ordinary build. Only the two attribution executables use the `jungleprofile` build tag. Keep their readbacks and per-group queries out of timing runs. The control attribution run increased peak placement arena use from 336 to 432 MiB.
+
+```powershell
+python -B -m unittest discover -s src/tools/jungle -p "test*.py"
+python -B src/tools/jungle/profile_geometry.py .cache/geometry-sweep --run
+```
+
+Omit `--run` to verify the stored reports and rebuild the CSVs. `runs.csv` contains counter-free timings and `opaque_ms.csv` the median at each pose. `counters.csv` includes the nested timestamps and hardware counts. `bands.csv` aggregates paged work by prototype, section and detail band across the path. `nonpaged.csv` records the remaining masked work by pose. Each attribution directory retains `camera-geometry.json` with per-draw counts for individual poses. Use the normal cut executable for the separate all-pose quality capture below.
+
 ## Reproduce
 
 Use the [extracted dataset](jungle_ruins_benchmark.md#extract-once) and a fresh directory. Run from the repository root with Python 3.10 or later. Keep the window size fixed and avoid competing GPU workloads. The integration game requests the client area before creating the swapchain. A size mismatch or resize fails the traversal.

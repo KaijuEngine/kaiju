@@ -8,11 +8,11 @@ import (
 	vc "kaijuengine.com/rendering/vulkan_const"
 )
 
-// GPUInvocationCounts contains vertex shader invocations, primitives output
+// GPUInvocationCounts contains input primitives, vertex invocations, primitives output
 // by clipping, and fragment shader invocations. Fragment includes invocations
 // that discard and is not a count of unique pixels or depth-test survivors.
 type GPUInvocationCounts struct {
-	Vertex, Clipping, Fragment uint64
+	InputPrimitives, Vertex, Clipping, Fragment uint64
 	// SamplesPassed counts samples passing per-fragment tests at draw time
 	// when PreciseOcclusion is true. Later draws may overwrite those samples.
 	// Discard, depth, helper lanes and MSAA all affect comparisons to Fragment.
@@ -20,7 +20,7 @@ type GPUInvocationCounts struct {
 }
 
 func (a GPUInvocationCounts) Add(b GPUInvocationCounts) GPUInvocationCounts {
-	return GPUInvocationCounts{a.Vertex + b.Vertex, a.Clipping + b.Clipping,
+	return GPUInvocationCounts{a.InputPrimitives + b.InputPrimitives, a.Vertex + b.Vertex, a.Clipping + b.Clipping,
 		a.Fragment + b.Fragment, a.SamplesPassed + b.SamplesPassed}
 }
 
@@ -71,7 +71,7 @@ func classifyDraw(fragment string, shadow, late bool) gpuDrawClass {
 
 // Each contiguous run of like draws costs one query per pool regardless of
 // instance, page or indirect draw count. Both pools use the same indices.
-const maxStatisticsQueries = 256
+const maxStatisticsQueries = 256 + extraJungleQueries
 
 type gpuStatisticsSlot struct {
 	classes  [maxStatisticsQueries]gpuDrawClass
@@ -81,7 +81,7 @@ type gpuStatisticsSlot struct {
 
 type gpuStatisticsPool struct {
 	pool, occlusion vk.QueryPool
-	values          [maxStatisticsQueries][3]uint64
+	values          [maxStatisticsQueries][4]uint64
 	passed          [maxStatisticsQueries]uint64
 }
 
@@ -90,7 +90,8 @@ func newGPUStatisticsPool(g *GPUDevice) *gpuStatisticsPool {
 		SType:      vc.StructureTypeQueryPoolCreateInfo,
 		QueryType:  vc.QueryTypePipelineStatistics,
 		QueryCount: maxFramesInFlight * maxStatisticsQueries,
-		PipelineStatistics: vk.QueryPipelineStatisticFlags(vc.QueryPipelineStatisticVertexShaderInvocationsBit |
+		PipelineStatistics: vk.QueryPipelineStatisticFlags(vc.QueryPipelineStatisticInputAssemblyPrimitivesBit |
+			vc.QueryPipelineStatisticVertexShaderInvocationsBit |
 			vc.QueryPipelineStatisticClippingPrimitivesBit | vc.QueryPipelineStatisticFragmentShaderInvocationsBit),
 	}
 	p := new(gpuStatisticsPool)
@@ -179,10 +180,10 @@ func (p *gpuStatisticsPool) read(device vk.Device, slot *gpuStatisticsSlot, fram
 	if n == 0 {
 		return
 	}
-	const stride = 3 * 8
+	const stride = unsafe.Sizeof(p.values[0])
 	base := uint32(frame * maxStatisticsQueries)
 	res := vk.GetQueryPoolResults(device, p.pool, base, uint32(n),
-		uint(n)*stride, unsafe.Pointer(&p.values[0]), stride, vk.QueryResultFlags(vc.QueryResult64Bit))
+		uint(n)*uint(stride), unsafe.Pointer(&p.values[0]), vk.DeviceSize(stride), vk.QueryResultFlags(vc.QueryResult64Bit))
 	if res == vc.Success && p.occlusion != nil {
 		res = vk.GetQueryPoolResults(device, p.occlusion, base, uint32(n),
 			uint(n)*8, unsafe.Pointer(&p.passed[0]), 8, vk.QueryResultFlags(vc.QueryResult64Bit))
@@ -195,6 +196,13 @@ func (p *gpuStatisticsPool) read(device vk.Device, slot *gpuStatisticsSlot, fram
 	p.sum(slot)
 }
 
+// Vulkan packs selected statistics in increasing bit order. The optional
+// occlusion query is a separate pool, with its own validity requirements.
+func (p *gpuStatisticsPool) counts(i int) GPUInvocationCounts {
+	v := p.values[i]
+	return GPUInvocationCounts{InputPrimitives: v[0], Vertex: v[1], Clipping: v[2], Fragment: v[3]}
+}
+
 func (p *gpuStatisticsPool) sum(slot *gpuStatisticsSlot) {
 	s := &slot.sample
 	groups := [...]*GPUInvocationCounts{
@@ -203,10 +211,8 @@ func (p *gpuStatisticsPool) sum(slot *gpuStatisticsSlot) {
 		shadowSolid: &s.ShadowSolid, shadowMasked: &s.ShadowMasked,
 	}
 	for i, class := range slot.classes[:s.Queries] {
-		// Vulkan packs selected statistics in increasing bit order.
-		v := p.values[i]
 		group := groups[class]
-		count := GPUInvocationCounts{Vertex: v[0], Clipping: v[1], Fragment: v[2]}
+		count := p.counts(i)
 		if s.PreciseOcclusion {
 			count.SamplesPassed = p.passed[i]
 		}

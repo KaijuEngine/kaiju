@@ -45,6 +45,7 @@ type RenderCPUTiming struct {
 }
 
 type gpuTimer struct {
+	jungle     jungleProfile
 	clock      chrono.HighResolutionTimer
 	previous   time.Duration
 	started    bool
@@ -100,6 +101,7 @@ type gpuQuerySlot struct {
 func (g *GPUDevice) CaptureGPUTimings(dst []GPUFrameTiming) {
 	clear(dst)
 	if t := g.timing.Load(); t != nil && (!t.tried || t.pool != nil) {
+		t.jungle.endCapture()
 		t.capture = dst
 	}
 }
@@ -110,6 +112,7 @@ func (t *gpuTimer) submitted() {
 		t.capture = t.capture[1:]
 		if len(t.capture) == 0 {
 			t.capture = nil
+			t.jungle.endCapture()
 		}
 	}
 	t.active.submitted = true
@@ -234,6 +237,7 @@ func (g *GPUDevice) recycleGPUTiming(frame int) {
 			if t.statistics != nil {
 				t.statistics.read(vk.Device(g.LogicalDevice.Handle), &slot.statistics, frame)
 			}
+			t.readJungleIDs(frame)
 			t.publish(slot)
 		} else if res != vulkan_const.NotReady {
 			slog.Warn("GPU timestamp read failed", "result", res)

@@ -1,6 +1,11 @@
 package rendering
 
-import "testing"
+import (
+	"testing"
+
+	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/matrix"
+)
 
 func TestCurrentDepthModes(t *testing.T) {
 	for mode, enabled := range map[string]bool{"": false, "0": false, "1": true, "adaptive": true, "unknown": false} {
@@ -81,6 +86,33 @@ func TestOcclusionSchedule(t *testing.T) {
 	k.width++
 	if s.bypass(k) || s.cooling {
 		t.Fatal("resized view inherited the cooldown")
+	}
+}
+
+func TestOcclusionScheduleCut(t *testing.T) {
+	p := gpuDepthPyramid{adaptive: true}
+	cam := cameras.NewStandardCamera(3840, 2160, 3840, 2160, matrix.Vec3Backward())
+	view := newRenderView(RenderViewOptions{Camera: cameras.NewSnapshotCamera(cam)}, 0)
+	k, ok := rasterDepthKey(newRenderViewFrame(view), 3840, 2160)
+	if !ok {
+		t.Fatal("missing initial camera key")
+	}
+	s := &p.schedule
+	s.bypass(k)
+	s.skip, s.cooling = probeDelay, true
+	if !s.bypass(k) {
+		t.Fatal("expected cooldown before the cut")
+	}
+	previous := depthFrame{key: k, submitted: true}
+	previous.feedback.streams = []*staticInstanceFrame{depthCounters(100, 0)}
+	view.ResetTemporalHistory()
+	k, ok = rasterDepthKey(newRenderViewFrame(view), 3840, 2160)
+	if !ok || s.bypass(k) || s.cooling || s.skip != 0 {
+		t.Fatal("new shot inherited the old visibility prediction")
+	}
+	s.consume(&previous)
+	if s.poor != 0 || len(previous.feedback.streams) != 0 {
+		t.Fatal("late feedback from the previous shot leaked across the cut")
 	}
 }
 

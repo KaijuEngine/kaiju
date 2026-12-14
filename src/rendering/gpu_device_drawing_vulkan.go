@@ -196,7 +196,11 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 					push = unsafe.Pointer(&scratch.cascade)
 				}
 				if renderPass.queries.slot != nil {
-					renderPass.queries.selectClass(cmd, classifyDraw(shader.data.Fragment, shadow, late))
+					class := classifyDraw(shader.data.Fragment, shadow, late)
+					if g.profileJungleDraw(&renderPass.queries, class, cmd, groups, shader, push, view, layerMask) {
+						continue
+					}
+					renderPass.queries.selectClass(cmd, class)
 				}
 				g.renderInstanceRange(cmd, groups, shader, push, view, layerMask, 0, 0)
 			}

@@ -68,6 +68,7 @@ type depthKey struct {
 	mask               RenderLayerMask
 	width, height      int
 	camera, projection matrix.Mat4
+	revision           uint64
 }
 
 func depthViewKey(v RenderViewFrame, width, height int) (depthKey, bool) {
@@ -88,7 +89,7 @@ func rasterDepthKey(v RenderViewFrame, width, height int) (depthKey, bool) {
 	if !ok || cam == nil {
 		return depthKey{}, false
 	}
-	return depthKey{v.View, v.LayerMask(), width, height, cam.View(), cam.Projection()}, true
+	return depthKey{v.View, v.LayerMask(), width, height, cam.View(), cam.Projection(), v.Options.temporalRevision}, true
 }
 
 type depthFrame struct {

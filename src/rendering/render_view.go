@@ -187,7 +187,8 @@ func (v *RenderView) SetTemporalAA(enabled bool) {
 	}
 }
 
-// ResetTemporalHistory discards accumulated color on a camera cut or scene change.
+// ResetTemporalHistory discards accumulated color and restarts adaptive
+// occlusion sampling on a camera cut or scene change, even with TAA off.
 func (v *RenderView) ResetTemporalHistory() {
 	v.mutex.Lock()
 	defer v.mutex.Unlock()
