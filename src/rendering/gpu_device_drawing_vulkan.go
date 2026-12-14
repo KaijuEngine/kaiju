@@ -434,6 +434,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		state := group.viewStateForView(view.Key())
 		if err := g.resizeBuffers(material, group, state); err != nil {
 			slog.Error("failed to resize draw instance buffers", "error", err)
+			state.visibleCount = 0
 			g.passes.shadowFailed = true
 			continue
 		}

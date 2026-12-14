@@ -28,6 +28,9 @@ func (sd *ShaderDataCompiled) instanceStride() uint32 {
 // Its tests check these declarations against actual instances and offsets.
 func stockInstanceLayout(name string) *ShaderInstanceLayout {
 	switch name {
+	case "composite":
+		// The fullscreen pass has no per-entity draw record.
+		return &ShaderInstanceLayout{}
 	case "basic", "basic_skinned", "basic_transparent":
 		return modelRecord("vec4", "uint")
 	case "pbr", "pbr_skinned", "pbr_transparent":
@@ -111,15 +114,18 @@ func (d *ShaderData) ResolveInstanceLayout() error {
 			record.Stride = d.InstanceLayout.Stride
 			record.Attributes = slices.Clone(d.InstanceLayout.Attributes)
 		}
+		// The first optimized build may have no surviving instance inputs.
+		// Ordinary entity draws still upload the model and need a nonzero
+		// stride, even when the shader only consumes mesh attributes.
+		if len(record.Attributes) == 0 && record.Stride == 0 {
+			record = modelRecord()
+		}
 		for _, l := range vertex.Layouts {
 			if l.Source != "in" || l.Location < baseVertexAttributeCount {
 				continue
 			}
 			if err := validateAttribute(l); err != nil {
 				return err
-			}
-			if len(record.Attributes) == 0 {
-				record = modelRecord()
 			}
 			for i := range defTypes[l.Type].repeat * max(1, l.Count) {
 				loc := uint32(l.Location + i)

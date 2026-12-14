@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/spirv"
 )
 
 type shaderForm struct {
@@ -24,6 +25,27 @@ type shaderStageInfo struct {
 	Rows  []string
 }
 
+// Only set 0, binding 1 supplies material textures. Keep authored labels
+// when a variant drops a sampler, and bound the number of new UI controls
+// independently of the size of a descriptor array in an imported asset.
+func textureLabels(s *rendering.ShaderData) []string {
+	labels := slices.Clone(s.SamplerLabels)
+	for _, group := range s.LayoutGroups {
+		if group.Type == "Compute" {
+			continue
+		}
+		for _, l := range group.Layouts {
+			if l.Set != 0 || l.Binding != 1 || l.Kind != spirv.CombinedImageSampler {
+				continue
+			}
+			for len(labels) < min(l.Count, rendering.MaxMaterialTextures) {
+				labels = append(labels, fmt.Sprintf("Texture %d", len(labels)))
+			}
+		}
+	}
+	return labels
+}
+
 func (win *ShaderDesigner) shaderForm() shaderForm {
 	s := &win.shader.ShaderData
 	options := collectFileOptions(win.ed.ProjectFileSystem())
@@ -34,7 +56,7 @@ func (win *ShaderDesigner) shaderForm() shaderForm {
 	form := shaderForm{
 		DataUISection: common_workspace.ReflectUIStructure(win.ed.Cache(), s, "", options),
 		Properties:    s.Properties, Live: win.liveShader != nil,
-		SamplerLabels: s.SamplerLabels,
+		SamplerLabels: textureLabels(s),
 	}
 	form.Name = "Shader Editor"
 	// Compiled asset IDs are managed by the publisher. Sampler labels are
@@ -122,7 +144,7 @@ func (win *ShaderDesigner) readShaderProperties(next *rendering.ShaderData) erro
 			p.Default[j] = value
 		}
 	}
-	next.SamplerLabels = slices.Clone(next.SamplerLabels)
+	next.SamplerLabels = textureLabels(next)
 	for i := range next.SamplerLabels {
 		if label, ok := doc.GetElementById("sampler-label-" + strconv.Itoa(i)); ok {
 			next.SamplerLabels[i] = label.UI.ToInput().Text()

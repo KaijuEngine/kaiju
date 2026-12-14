@@ -67,6 +67,26 @@ func TestPropertyReflectionAndSerialization(t *testing.T) {
 	}
 }
 
+func TestPropertyDrawGroupsRequireMatchingRecordSize(t *testing.T) {
+	data := customProperties(t)
+	shader := NewShader(data.Compile())
+	instance := shader.NewPropertyDrawInstance()
+	mat, mesh := &Material{Shader: shader}, &Mesh{}
+	group := NewDrawInstanceGroup(mesh, instance.Size(), nil)
+	group.MaterialInstance = mat
+	group.AddInstance(instance)
+	sd := ShaderDraw{instanceGroups: []DrawInstanceGroup{group}}
+	draw := Drawing{Material: mat, Mesh: mesh, ShaderData: shader.NewPropertyDrawInstance()}
+	var draws Drawings
+	if i := draws.matchGroup(&sd, &draw); i != 0 {
+		t.Fatal("equal-sized instances should batch")
+	}
+	draw.ShaderData = &ShaderDataCombine{}
+	if i := draws.matchGroup(&sd, &draw); i != -1 {
+		t.Fatal("capture would read beyond the shorter instance record")
+	}
+}
+
 func TestPropertyDrawDataCapture(t *testing.T) {
 	data := customProperties(t)
 	data.Properties[1].Default[0] = 0.5

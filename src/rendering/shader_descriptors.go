@@ -11,6 +11,35 @@ import (
 
 type descriptorSlot struct{ set, binding uint32 }
 
+// Combined samplers consume both sampler and sampled-image limits. A shared
+// binding counts once for the whole layout and once in each visible stage.
+func (s DescriptorSetLayoutStructure) validateSamplerLimits(l *GPUPhysicalDeviceLimits) error {
+	totalLimit := min(l.MaxDescriptorSetSamplers, l.MaxDescriptorSetSampledImages)
+	stageLimit := min(l.MaxPerStageDescriptorSamplers, l.MaxPerStageDescriptorSampledImages)
+	var total uint64
+	var perStage [len(shaderStages)]uint64
+	for _, b := range s.Types {
+		if b.Type != vulkan_const.DescriptorTypeCombinedImageSampler {
+			continue
+		}
+		total += uint64(b.Count)
+		if total > uint64(totalLimit) {
+			return fmt.Errorf("binding %d requires %d combined samplers across the layout, device limit %d", b.Binding, total, totalLimit)
+		}
+		for i, stage := range shaderStages {
+			group := ShaderLayoutGroup{Type: stage.name}
+			if b.Flags&group.DescriptorFlag() == 0 {
+				continue
+			}
+			perStage[i] += uint64(b.Count)
+			if perStage[i] > uint64(stageLimit) {
+				return fmt.Errorf("binding %d requires %d combined samplers in %s, device limit %d", b.Binding, perStage[i], stage.name, stageLimit)
+			}
+		}
+	}
+	return nil
+}
+
 // Validate before unioning visibility. Set -1 is the legacy spelling for
 // an implicit set zero. Paged draws create their own second descriptor set.
 func mergeDescriptorLayouts(groups []ShaderLayoutGroup) (DescriptorSetLayoutStructure, error) {

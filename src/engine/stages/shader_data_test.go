@@ -131,4 +131,9 @@ func TestLegacyShaderData(t *testing.T) {
 	if err := ApplyShaderData(draw, fields); err == nil {
 		t.Fatal("invalid Go index accepted")
 	}
+	if err := ApplyShaderData(draw, []EntityDescriptionShaderDataField{
+		{Name: "Color", Value: matrix.ColorWhite()}, fields[0],
+	}); err == nil || draw.Color != matrix.ColorRed() {
+		t.Fatal("invalid legacy snapshot partially changed a live draw")
+	}
 }

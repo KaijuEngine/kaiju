@@ -97,7 +97,9 @@ func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, 
 		state.instanceCapacity.Reset()
 	}
 	if group.gpuSprites {
-		group.generateInstanceDriverData(g, material, state)
+		if err := group.generateInstanceDriverData(g, material, state); err != nil {
+			return err
+		}
 		if !state.descriptorSets[g.Painter.currentFrame].IsValid() {
 			g.LogicalDevice.destroyGroupDescriptorSets(state)
 			return errors.New("VFX graphics descriptor allocation failed")
@@ -147,7 +149,9 @@ func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, 
 		g.LogicalDevice.bufferTrash.Add(pd)
 	}
 	if currentCount > 0 {
-		group.generateInstanceDriverData(g, material, state)
+		if err := group.generateInstanceDriverData(g, material, state); err != nil {
+			return err
+		}
 		iSize := g.PhysicalDevice.instanceVertexStride(material.Shader)
 		if iSize == 0 || iSize < uintptr(group.instanceSize) {
 			return fmt.Errorf("shader %s has instance stride %d, need %d", material.Shader.data.Name, iSize, group.instanceSize)

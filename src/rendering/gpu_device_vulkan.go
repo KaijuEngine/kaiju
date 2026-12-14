@@ -235,37 +235,55 @@ func (g *GPUDevice) endSingleTimeCommandsImpl(cmd *CommandRecorder) {
 	g.singleTimeCommandPool.Remove(cmd.poolingId, cmd.elmId)
 }
 
-func (g *GPUDevice) createDescriptorPool(counts uint32) error {
+const descriptorPoolSetsPerImage = 1000
+
+// MaxMaterialTextures is the pool ceiling before reserving shadow samplers.
+// Device-specific limits can be lower.
+const MaxMaterialTextures = 2 * descriptorPoolSetsPerImage
+
+// A draw allocates every swapchain image's sets together. Compare the
+// merged bindings against one image's share before growing any pools.
+func descriptorPoolSizes() [4]vk.DescriptorPoolSize {
+	return [4]vk.DescriptorPoolSize{
+		{Type: vulkan_const.DescriptorTypeUniformBuffer, DescriptorCount: descriptorPoolSetsPerImage},
+		{Type: vulkan_const.DescriptorTypeStorageBuffer, DescriptorCount: descriptorPoolSetsPerImage},
+		{Type: vulkan_const.DescriptorTypeCombinedImageSampler, DescriptorCount: MaxMaterialTextures},
+		{Type: vulkan_const.DescriptorTypeInputAttachment, DescriptorCount: descriptorPoolSetsPerImage},
+	}
+}
+
+func (s DescriptorSetLayoutStructure) validatePoolCapacity() error {
+	remaining := descriptorPoolSizes()
+bindings:
+	for _, b := range s.Types {
+		for i := range remaining {
+			if remaining[i].Type != b.Type {
+				continue
+			}
+			if b.Count == 0 || b.Count > remaining[i].DescriptorCount {
+				return fmt.Errorf("set %d binding %d requests %d descriptors, pool has %d remaining for type %d", b.Set, b.Binding, b.Count, remaining[i].DescriptorCount, b.Type)
+			}
+			remaining[i].DescriptorCount -= b.Count
+			continue bindings
+		}
+		return fmt.Errorf("set %d binding %d uses unsupported descriptor pool type %d", b.Set, b.Binding, b.Type)
+	}
+	return nil
+}
+
+func (g *GPUDevice) createDescriptorPool() error {
 	slog.Info("creating vulkan descriptor pool")
 	swapImageCount := uint32(len(g.LogicalDevice.SwapChain.Images))
-	poolSizes := [...]vk.DescriptorPoolSize{
-		{
-			Type:            vulkan_const.DescriptorTypeUniformBuffer,
-			DescriptorCount: counts * swapImageCount,
-		},
-		{
-			Type:            vulkan_const.DescriptorTypeStorageBuffer,
-			DescriptorCount: counts * swapImageCount,
-		},
-		{
-			Type:            vulkan_const.DescriptorTypeCombinedImageSampler,
-			DescriptorCount: counts * swapImageCount,
-		},
-		{
-			Type:            vulkan_const.DescriptorTypeCombinedImageSampler,
-			DescriptorCount: counts * swapImageCount,
-		},
-		{
-			Type:            vulkan_const.DescriptorTypeInputAttachment,
-			DescriptorCount: counts * swapImageCount,
-		},
+	poolSizes := descriptorPoolSizes()
+	for i := range poolSizes {
+		poolSizes[i].DescriptorCount *= swapImageCount
 	}
 	poolInfo := vk.DescriptorPoolCreateInfo{}
 	poolInfo.SType = vulkan_const.StructureTypeDescriptorPoolCreateInfo
 	poolInfo.PoolSizeCount = uint32(len(poolSizes))
 	poolInfo.PPoolSizes = &poolSizes[0]
 	poolInfo.Flags = vk.DescriptorPoolCreateFlags(vulkan_const.DescriptorPoolCreateFreeDescriptorSetBit)
-	poolInfo.MaxSets = counts * swapImageCount
+	poolInfo.MaxSets = descriptorPoolSetsPerImage * swapImageCount
 	var descriptorPool vk.DescriptorPool
 	if vk.CreateDescriptorPool(vk.Device(g.LogicalDevice.Handle), &poolInfo, nil, &descriptorPool) != vulkan_const.Success {
 		slog.Error("Failed to create descriptor pool")
@@ -278,42 +296,46 @@ func (g *GPUDevice) createDescriptorPool(counts uint32) error {
 }
 
 func (g *GPUDevice) createDescriptorSet(layout gpu_types.DescriptorSetLayout, poolIdx int) ([maxFramesInFlight]gpu_types.DescriptorSet, gpu_types.DescriptorPool, error) {
+	gpuSets := [maxFramesInFlight]gpu_types.DescriptorSet{}
+	count := len(g.LogicalDevice.SwapChain.Images)
+	if !layout.IsValid() || count == 0 || count > maxFramesInFlight {
+		return gpuSets, gpu_types.DescriptorPool{}, fmt.Errorf("invalid descriptor layout or swapchain image count (%d)", count)
+	}
 	layouts := [maxFramesInFlight]vk.DescriptorSetLayout{}
-	for i := range layouts {
+	for i := range count {
 		layouts[i] = vk.DescriptorSetLayout(layout.Handle)
 	}
 	aInfo := vk.DescriptorSetAllocateInfo{
 		SType:              vulkan_const.StructureTypeDescriptorSetAllocateInfo,
-		DescriptorPool:     vk.DescriptorPool(g.Painter.descriptorPools[poolIdx].Handle),
-		DescriptorSetCount: uint32(len(g.LogicalDevice.SwapChain.Images)),
+		DescriptorSetCount: uint32(count),
 		PSetLayouts:        &layouts[0],
 	}
-	sets := [maxFramesInFlight]vk.DescriptorSet{}
-	res := vk.AllocateDescriptorSets(vk.Device(g.LogicalDevice.Handle), &aInfo, &sets[0])
-	gpuSets := [maxFramesInFlight]gpu_types.DescriptorSet{}
-	for i := range sets {
-		gpuSets[i].Handle = unsafe.Pointer(sets[i])
-	}
-	if res != vulkan_const.Success {
-		// Grow onto a fresh pool + retry for exhaustion AND fragmentation. MoltenVK
-		// reports a heavily-used pool (many NPCs/objects in view) as ErrorFragmentedPool/
-		// ErrorFragmentation, which the old code treated as fatal -> returned null-handle
-		// descriptor sets -> a null DstSet segfaulting vkUpdateDescriptorSets. A fresh pool
-		// is neither full nor fragmented, so one retry succeeds.
-		switch res {
-		case vulkan_const.ErrorOutOfPoolMemory, vulkan_const.ErrorFragmentedPool, vulkan_const.ErrorFragmentation:
-			if poolIdx < len(g.Painter.descriptorPools)-1 {
-				return g.createDescriptorSet(layout, poolIdx+1)
-			}
-			if err := g.createDescriptorPool(1000); err != nil {
+	// MoltenVK may report fragmentation instead of exhaustion. Try existing
+	// pools and at most one new pool, even if the driver keeps rejecting it.
+	fresh := len(g.Painter.descriptorPools)
+	for ; ; poolIdx++ {
+		if poolIdx == fresh {
+			if err := g.createDescriptorPool(); err != nil {
 				return gpuSets, gpu_types.DescriptorPool{}, err
 			}
-			return g.createDescriptorSet(layout, poolIdx+1)
 		}
-		slog.Error("failed to allocate descriptor sets", "result", int(res))
-		return gpuSets, gpu_types.DescriptorPool{}, errors.New("failed to allocate descriptor sets")
+		pool := g.Painter.descriptorPools[poolIdx]
+		aInfo.DescriptorPool = vk.DescriptorPool(pool.Handle)
+		var sets [maxFramesInFlight]vk.DescriptorSet
+		res := vk.AllocateDescriptorSets(vk.Device(g.LogicalDevice.Handle), &aInfo, &sets[0])
+		switch res {
+		case vulkan_const.Success:
+			for i := range count {
+				gpuSets[i].Handle = unsafe.Pointer(sets[i])
+			}
+			return gpuSets, pool, nil
+		case vulkan_const.ErrorOutOfPoolMemory, vulkan_const.ErrorFragmentedPool, vulkan_const.ErrorFragmentation:
+			if poolIdx < fresh {
+				continue
+			}
+		}
+		return gpuSets, gpu_types.DescriptorPool{}, fmt.Errorf("failed to allocate descriptor sets: Vulkan result %d", res)
 	}
-	return gpuSets, g.Painter.descriptorPools[poolIdx], nil
 }
 
 func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicationInstance, width, height int32) bool {

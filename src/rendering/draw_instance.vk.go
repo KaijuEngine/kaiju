@@ -77,11 +77,14 @@ func (b *ComputeShaderBuffer) WriteDescriptors(device *GPUDevice) {
 	vk.UpdateDescriptorSets(vk.Device(device.LogicalDevice.Handle), 1, &write, 0, nil)
 }
 
-func (d *DrawInstanceGroup) generateInstanceDriverData(device *GPUDevice, material *Material, state *DrawInstanceViewState) {
+func (d *DrawInstanceGroup) generateInstanceDriverData(device *GPUDevice, material *Material, state *DrawInstanceViewState) error {
 	if !state.generatedSets {
 		layout := material.Shader.RenderId.descriptorSetLayout
-		state.descriptorSets, state.descriptorPool, _ = device.createDescriptorSet(
-			layout, 0)
+		sets, pool, err := device.createDescriptorSet(layout, 0)
+		if err != nil {
+			return err
+		}
+		state.descriptorSets, state.descriptorPool = sets, pool
 		state.descriptorLayout = layout
 		state.imageInfos = make([]gpu_types.DescriptorImageInfo, len(d.MaterialInstance.Textures))
 		state.generatedSets = true
@@ -94,6 +97,7 @@ func (d *DrawInstanceGroup) generateInstanceDriverData(device *GPUDevice, materi
 			state.boundBuffers[b.Binding] = ShaderBuffer{bindingId: b.Binding, stride: b.Stride()}
 		}
 	}
+	return nil
 }
 
 func (d *DrawInstanceGroup) instanceDescriptorLayoutChanged(material *Material, state *DrawInstanceViewState) bool {

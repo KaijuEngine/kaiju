@@ -42,7 +42,8 @@ func (sd *ShaderDataCompiled) validateTarget(p *ShaderPipelineDataCompiled, r *R
 }
 
 func validateStages(groups []ShaderLayoutGroup) error {
-	if _, err := mergeDescriptorLayouts(groups); err != nil {
+	layout, err := mergeDescriptorLayouts(groups)
+	if err != nil {
 		return err
 	}
 	var prev *ShaderLayoutGroup
@@ -72,7 +73,7 @@ func validateStages(groups []ShaderLayoutGroup) error {
 		}
 		prev = g
 	}
-	return nil
+	return layout.validatePoolCapacity()
 }
 
 func validateDrawBinding(stage string, l ShaderLayout) error {

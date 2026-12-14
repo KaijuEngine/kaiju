@@ -72,6 +72,10 @@ func ApplyShaderData(sd rendering.DrawInstance, fields []EntityDescriptionShader
 		return nil
 	}
 	v := reflect.Indirect(reflect.ValueOf(sd))
+	// Stage only the edited fields. Copying the entire instance would also
+	// copy renderer-owned state and potentially large joint buffers.
+	type assignment struct{ dst, value reflect.Value }
+	pending := make([]assignment, 0, len(fields))
 	for _, field := range fields {
 		// Legacy archives store Go field indices. Prefer the saved name
 		// when available, as the struct may have grown a new header.
@@ -83,12 +87,18 @@ func ApplyShaderData(sd rendering.DrawInstance, fields []EntityDescriptionShader
 			}
 			i = f.Index[0]
 		}
-		if i < 0 || i >= v.NumField() || v.Type().Field(i).Tag.Get("visible") == "false" {
+		if i < 0 || i >= v.NumField() || !v.Field(i).CanSet() || v.Type().Field(i).Tag.Get("visible") == "false" {
 			return fmt.Errorf("invalid shader field %q at index %d", field.Name, i)
 		}
-		if err := engine.TrySetEntityDataValue(v.Field(i), field.Value); err != nil {
+		dst := v.Field(i)
+		value := reflect.New(dst.Type()).Elem()
+		if err := engine.TrySetEntityDataValue(value, field.Value); err != nil {
 			return fmt.Errorf("shader field %q: %w", field.Name, err)
 		}
+		pending = append(pending, assignment{dst, value})
+	}
+	for _, a := range pending {
+		a.dst.Set(a.value)
 	}
 	return nil
 }

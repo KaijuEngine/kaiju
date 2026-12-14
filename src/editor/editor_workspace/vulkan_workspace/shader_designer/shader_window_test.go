@@ -148,7 +148,9 @@ void main(){
 	write("test.frag", `#version 450
 layout(location=0) in vec4 color;
 layout(location=0) out vec4 result;
-void main(){ result=color; }`)
+layout(binding=1) uniform sampler2D textures[2];
+layout(binding=2) uniform sampler2D shadows[20];
+void main(){ result=color * texture(textures[1],vec2(0.5)); }`)
 	watch := &shaderWatch{}
 	win.liveShader = watch
 	field("shaderSave").UI.ExecuteEvent(ui.EventTypeClick)
@@ -156,6 +158,10 @@ void main(){ result=color; }`)
 		t.Fatalf("bad live refresh: %s", field("shaderStatus").InnerLabel().Text())
 	}
 	id := win.shader.id
+	field("sampler-label-1").UI.ToInput().SetTextWithoutEvent("Mask")
+	if _, ok := win.shaderDoc.GetElementById("sampler-label-2"); ok {
+		t.Fatal("engine shadow slots appeared as editable material textures")
+	}
 	field("property-loc12-label").UI.ToInput().SetTextWithoutEvent("Hue")
 	field("property-loc13-default-0").UI.ToInput().SetTextWithoutEvent("1.25")
 	win.shader.VertexFlags = "-O"
@@ -167,6 +173,9 @@ void main(){ result=color; }`)
 	var shader rendering.ShaderData
 	if err = json.Unmarshal(raw, &shader); err != nil {
 		t.Fatal(err)
+	}
+	if len(shader.SamplerLabels) != 2 || shader.SamplerLabels[1] != "Mask" {
+		t.Fatalf("texture labels did not survive save: %v", shader.SamplerLabels)
 	}
 	if len(shader.Properties) != 2 || shader.Properties[0].Label != "Hue" || shader.Properties[1].Default[0] != 1.25 || shader.VertexFlags != "-O" ||
 		win.shader.id != id || field("property-loc12-label").UI.ToInput().Text() != "Hue" {

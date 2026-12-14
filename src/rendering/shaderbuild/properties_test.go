@@ -11,6 +11,49 @@ import (
 	"kaijuengine.com/rendering"
 )
 
+func TestOptimizedCustomShaderKeepsModelRecord(t *testing.T) {
+	if _, err := exec.LookPath("glslc"); err != nil {
+		t.Skip("glslc is not available")
+	}
+	dir := t.TempDir()
+	resolve := func(name string) string { return filepath.Join(dir, name) }
+	for name, code := range map[string]string{
+		"model.vert": `#version 450
+layout(location=0) in vec3 position;
+layout(location=8) in mat4 model;
+void main(){ gl_Position = vec4(position, 1); }`,
+		"model.frag": `#version 450
+layout(location=0) out vec4 color;
+void main(){ color = vec4(1); }`,
+	} {
+		if err := os.WriteFile(resolve(name), []byte(code), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data := rendering.ShaderData{Name: "model", Vertex: "model.vert", Fragment: "model.frag", VertexFlags: "-O"}
+	optimized, _, err := Build(data, resolve)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sd := optimized.Compile()
+	if !sd.UsesProperties() || sd.Stride() != 64 || len(sd.ToAttributeDescription(8)) != 0 {
+		t.Fatalf("optimized model-only shader lost its host record: %+v", sd.InstanceLayout)
+	}
+	// Changing an unpublished compute draft to graphics must clear the
+	// obsolete stage before property validation checks the pipeline type.
+	optimized.ComputeSpv = "old-compute"
+	optimized.VertexFlags = ""
+	next, _, err := Build(optimized, resolve)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := rendering.NewShaderCache(nil, nil)
+	cache.Shader(sd)
+	if next.ComputeSpv != "" || cache.ValidateReload(next.Compile()) != nil {
+		t.Fatal("restoring the model input changed the draw contract")
+	}
+}
+
 func TestCustomPropertyBuildAndReload(t *testing.T) {
 	if _, err := exec.LookPath("glslc"); err != nil {
 		t.Skip("glslc is not available")

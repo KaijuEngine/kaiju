@@ -219,9 +219,12 @@ func (d *Drawings) matchGroup(sd *ShaderDraw, dg *Drawing) int {
 		}
 		return idx
 	}
+	// Capture copies the group's fixed byte count from every instance.
+	size := dg.ShaderData.Size()
 	for i := 0; i < len(sd.instanceGroups) && idx < 0; i++ {
 		g := &sd.instanceGroups[i]
 		if !g.gpuSprites && g.spriteBatch == sprites && g.static == nil && g.Mesh == dg.Mesh &&
+			(g.destroyed || g.instanceSize == size) &&
 			g.EffectiveLayer() == dg.EffectiveLayer() &&
 			(g.MaterialInstance == dg.Material || g.MaterialInstance.Root.Value() == dg.Material) {
 			idx = i

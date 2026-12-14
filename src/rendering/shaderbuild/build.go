@@ -37,6 +37,9 @@ func Build(data rendering.ShaderData, resolve func(string) string) (rendering.Sh
 	binaries := make(map[string][]byte)
 	for _, stage := range Stages(&data) {
 		if stage.Path == "" {
+			// Property validation uses the SPV references to identify compute
+			// shaders. Discard references to removed stages before reflecting.
+			*stage.SPV = ""
 			continue
 		}
 		if data.Compute != "" && stage.Name != "Compute" {
@@ -52,7 +55,7 @@ func Build(data rendering.ShaderData, resolve func(string) string) (rendering.Sh
 		return data, nil, fmt.Errorf("%s: no shader sources", data.Name)
 	}
 	if err := rendering.ReflectShader(&data, binaries); err != nil {
-		return data, nil, fmt.Errorf("%s: %w", data.Name, err)
+		return data, nil, err
 	}
 	return data, binaries, nil
 }

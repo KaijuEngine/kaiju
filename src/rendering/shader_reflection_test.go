@@ -88,6 +88,52 @@ func TestReflectionPublishesOnlyACompleteInterface(t *testing.T) {
 	}
 }
 
+func TestOversizedDescriptorArrayRejected(t *testing.T) {
+	tex := ShaderLayout{Kind: spirv.CombinedImageSampler, Type: "sampler2D", Binding: 1, Count: 1 << 30, Image: &spirv.Image{Dim: "2D"}}
+	if err := validateStages([]ShaderLayoutGroup{{Type: "Fragment", Layouts: []ShaderLayout{tex}}}); err == nil {
+		t.Fatal("accepted a material that cannot fit in an empty descriptor pool")
+	}
+	tex.Count = MaxMaterialTextures
+	shadow := tex
+	shadow.Count, shadow.Binding = 1, 2
+	if err := validateStages([]ShaderLayoutGroup{{Type: "Fragment", Layouts: []ShaderLayout{tex, shadow}}}); err == nil {
+		t.Fatal("material and shadows must fit in the same pool")
+	}
+}
+
+func TestSharedSamplerLimits(t *testing.T) {
+	layout := DescriptorSetLayoutStructure{Types: []DescriptorSetLayoutStructureType{
+		{Type: vc.DescriptorTypeCombinedImageSampler, Binding: 1, Count: 3, Flags: vc.ShaderStageVertexBit | vc.ShaderStageFragmentBit},
+		{Type: vc.DescriptorTypeCombinedImageSampler, Binding: 2, Count: 2, Flags: vc.ShaderStageFragmentBit},
+		{Type: vc.DescriptorTypeCombinedImageSampler, Binding: 3, Count: 2, Flags: vc.ShaderStageVertexBit},
+	}}
+	limits := GPUPhysicalDeviceLimits{
+		MaxDescriptorSetSamplers: 7, MaxDescriptorSetSampledImages: 8,
+		MaxPerStageDescriptorSamplers: 6, MaxPerStageDescriptorSampledImages: 5,
+	}
+	if err := layout.validateSamplerLimits(&limits); err != nil {
+		t.Fatal(err)
+	}
+	limits.MaxDescriptorSetSamplers--
+	if err := layout.validateSamplerLimits(&limits); err == nil {
+		t.Fatal("exceeded layout sampler limit")
+	}
+	limits.MaxDescriptorSetSamplers++
+	limits.MaxPerStageDescriptorSampledImages--
+	if err := layout.validateSamplerLimits(&limits); err == nil {
+		t.Fatal("exceeded per-stage sampled image limit")
+	}
+}
+
+func TestDescriptorAllocationFailureLeavesDrawRetryable(t *testing.T) {
+	mat := &Material{Shader: &Shader{}}
+	group := DrawInstanceGroup{MaterialInstance: mat}
+	var state DrawInstanceViewState
+	if err := group.generateInstanceDriverData(&GPUDevice{}, mat, &state); err == nil || state.generatedSets {
+		t.Fatal("missing layout marked an unallocated draw ready")
+	}
+}
+
 func TestDescriptorMergeValidatesSlots(t *testing.T) {
 	a := ShaderLayout{Kind: spirv.StorageBuffer, Source: "buffer", Type: "StorageBuffer", Binding: 2, Count: 1}
 	b := ShaderLayout{Kind: spirv.CombinedImageSampler, Type: "sampler2D", Source: "uniform", Binding: 2, Count: 20}

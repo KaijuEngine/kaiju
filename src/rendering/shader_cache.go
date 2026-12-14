@@ -72,6 +72,11 @@ func (s *ShaderCache) ValidateReload(next ShaderDataCompiled) error {
 	if s == nil {
 		return nil
 	}
+	if s.device != nil && s.device.PhysicalDevice.IsValid() {
+		if err := next.ToDescriptorSetLayoutStructure().validateSamplerLimits(&s.device.PhysicalDevice.Properties.Limits); err != nil {
+			return fmt.Errorf("%s: %w", next.Name, err)
+		}
+	}
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	old := s.shaders[next.Name]

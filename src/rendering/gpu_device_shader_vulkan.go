@@ -322,6 +322,12 @@ func (g *GPUDevice) destroyShaderHandleImpl(id ShaderId) {
 
 func (g *GPUDevice) createDescriptorSetLayout(structure DescriptorSetLayoutStructure) (gpu_types.DescriptorSetLayout, error) {
 	defer tracing.NewRegion("GPUDevice.createDescriptorSetLayout").End()
+	if err := structure.validatePoolCapacity(); err != nil {
+		return gpu_types.DescriptorSetLayout{}, err
+	}
+	if err := structure.validateSamplerLimits(&g.PhysicalDevice.Properties.Limits); err != nil {
+		return gpu_types.DescriptorSetLayout{}, err
+	}
 	structureCount := len(structure.Types)
 	bindings := make([]vk.DescriptorSetLayoutBinding, structureCount)
 	for i := 0; i < structureCount; i++ {

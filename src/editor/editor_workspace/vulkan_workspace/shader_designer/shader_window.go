@@ -146,7 +146,7 @@ func (win *ShaderDesigner) propertyChanged(_ *document.Element) {
 	draft := win.shader.ShaderData
 	if err := win.readShaderProperties(&draft); err == nil &&
 		reflect.DeepEqual(draft.Properties, win.shader.Properties) &&
-		slices.Equal(draft.SamplerLabels, win.shader.SamplerLabels) {
+		slices.Equal(draft.SamplerLabels, textureLabels(&win.shader.ShaderData)) {
 		return
 	}
 	win.markShaderDirty()
@@ -200,6 +200,7 @@ func (win *ShaderDesigner) buildShader() error {
 		return err
 	}
 	next.ShaderData = data
+	next.SamplerLabels = textureLabels(&next.ShaderData)
 	if err = shader_output.ValidateReload(win.host.ShaderCache(), data); err != nil {
 		return err
 	}
