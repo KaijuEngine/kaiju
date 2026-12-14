@@ -1,0 +1,24 @@
+config_version=5
+
+[application]
+config/name="Jungle Pyramid"
+run/main_scene="res://pyramid.tscn"
+config/features=PackedStringArray("4.2", "Forward Plus")
+run/max_fps=0
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/size/resizable=false
+window/vsync/vsync_mode=3
+
+[rendering]
+renderer/rendering_method="forward_plus"
+lights_and_shadows/directional_shadow/size=8192
+lights_and_shadows/directional_shadow/16_bits=true
+anti_aliasing/quality/use_taa=false
+anti_aliasing/quality/msaa_3d=0
+anti_aliasing/quality/screen_space_aa=0
+
+[debug]
+file_logging/enable_file_logging=false

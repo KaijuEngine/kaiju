@@ -65,11 +65,16 @@ func (p *paintOrderTest) frame() (retained bool) {
 		group := p.group(g)
 		state := group.viewStateForView(nil)
 		state.generatedSets = true
+		state.instanceBuffer.size = testGPUStride
+		state.instanceCapacity.Commit(len(p.slots[g]) / testGPUStride)
 		state.rawData.byteMapping[0] = unsafe.Pointer(&p.slots[g][0])
+		// The pass reads and clears the moved bounds each frame. A whole
+		// capture marks them all moved again.
+		state.frameData.uiMoved, state.frameData.uiMovedAll = state.frameData.uiMoved[:0], false
 		group.beginCaptureRound()
 		group.CaptureDataForView(LightsForRender{}, RenderViewFrame{})
 		group.endCaptureRound()
-		retained = retained && state.upload.synced[0]
+		retained = retained && !state.frameData.uiMovedAll
 		group.applyCapturedDataForView(&GPUDevice{}, 0, state)
 	}
 	extent := vk.Extent2D{Width: 64, Height: 32}
@@ -102,14 +107,15 @@ func (p *paintOrderTest) expect(name string) {
 	}
 	for g := range p.draws[0].instanceGroups {
 		state := p.group(g).viewStateForView(nil)
-		stride := p.group(g).instanceSize + state.rawData.padding
+		size := p.group(g).instanceSize
 		for k, instance := range state.visible {
 			inst := instance.(*testOrderedInstance)
 			if k > 0 && comparePaintKey(&state.visible[k-1].(*testOrderedInstance).placement, &inst.placement) > 0 {
 				p.t.Fatalf("%s: group %d index %d is out of paint order", name, g, k)
 			}
-			captured := state.frameData.raw[k*stride : k*stride+inst.Size()]
-			if !bytes.Equal(captured, instanceBytes(inst)) || !bytes.Equal(p.slots[g][k*stride:k*stride+inst.Size()], captured) {
+			captured := state.frameData.raw[k*size : (k+1)*size]
+			uploaded := p.slots[g][k*testGPUStride : k*testGPUStride+size]
+			if !bytes.Equal(captured, instanceBytes(inst)) || !bytes.Equal(uploaded, captured) {
 				p.t.Fatalf("%s: group %d index %d does not hold its instance's data", name, g, k)
 			}
 			if !state.frameData.uiOrder[k].equal(&inst.placement) {
@@ -252,27 +258,23 @@ func TestPaintOrderMovesNothingForDataOrClipChanges(t *testing.T) {
 	r.instances[3].placement.Axes[0] = matrix.Vec4{0, 1, 0, 4}
 	r.instances[3].placement.ExtraAxes = []matrix.Vec4{{1, 0, 0, 4}}
 	r.instances[3].MarkDataChanged()
-	expectUnmoved("clip planes", 3)
+	// Clip planes and keys are placement, not instance data: the frame slots
+	// already hold every byte, so nothing is uploaded.
+	expectUnmoved("clip planes")
 	// New keys in the same order, as a full walk gives after an element
 	// earlier in paint order was added.
 	for _, i := range []int{3, 4, 5} {
 		r.instances[i].set(r.instances[i].color, uint64(i+11))
 	}
-	expectUnmoved("keys in order", 3, 4, 5)
+	expectUnmoved("keys in order")
 }
 
 // expectSlotRange checks that frame slot holds the captured instances at
 // indexes [lo, hi) and the poison marker everywhere else.
 func (r *retainedTestGroup) expectSlotRange(t *testing.T, slot, lo, hi int) {
 	t.Helper()
-	stride := r.stride()
-	raw := r.state().frameData.raw
-	for i := 0; i*stride < len(raw); i++ {
-		got := r.slots[slot][i*stride : (i+1)*stride]
-		want := raw[i*stride : (i+1)*stride]
-		if i < lo || i >= hi {
-			want = bytes.Repeat([]byte{0xAA}, stride)
-		}
+	for i := range r.state().frameData.visibleCount {
+		got, want := r.slotInstance(slot, i), r.wantSlotInstance(i, lo <= i && i < hi)
 		if !bytes.Equal(got, want) {
 			t.Fatalf("slot %d instance index %d = %v, want %v", slot, i, got, want)
 		}
@@ -331,15 +333,14 @@ func TestPaintOrderAllocatesNothing(t *testing.T) {
 	view := newRenderView(RenderViewOptions{Name: DefaultRenderViewName, LayerMask: RenderLayerAll}, 0)
 	drawings := Drawings{renderPassGroups: []RenderPassGroup{{
 		renderPass: &RenderPass{},
-		draws:      []ShaderDraw{{instanceGroups: []DrawInstanceGroup{*r.group}}},
+		draws:      []ShaderDraw{{material: r.group.MaterialInstance, instanceGroups: []DrawInstanceGroup{*r.group}}},
 	}}}
 	r.group = &drawings.renderPassGroups[0].draws[0].instanceGroups[0]
 	views := []RenderViewFrame{newRenderViewFrame(view)}
+	drawings.renderPassGroups[0].rebuildLayers()
+	drawings.compilePasses()
 	state := r.group.viewStateForView(view)
-	state.generatedSets = true
-	for i := range r.slots {
-		state.rawData.byteMapping[i] = unsafe.Pointer(&r.slots[i][0])
-	}
+	r.mapSlots(state)
 	frame := func() {
 		drawings.CaptureFrameData(LightsForRender{}, views)
 		r.group.applyCapturedDataForView(&GPUDevice{}, 0, state)

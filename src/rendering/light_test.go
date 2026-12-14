@@ -7,8 +7,10 @@
 package rendering
 
 import (
+	"runtime"
 	"testing"
 	"unsafe"
+	"weak"
 
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/geometry"
@@ -182,5 +184,177 @@ func TestLightMinMaxFromCorners(t *testing.T) {
 	mm := light.minMaxFromCorners(view, corners)
 	if mm.Min != (matrix.Vec3{5, -4, -3}) || mm.Max != (matrix.Vec3{14, 5, 6}) {
 		t.Fatalf("min/max = %+v", mm)
+	}
+}
+
+func TestDirectionalCascadesCoverSliceAndOrderDepth(t *testing.T) {
+	c := cameras.NewStandardCamera(1920, 1080, 1920, 1080, matrix.Vec3{572, 1, -766})
+	c.SetLookAt(matrix.Vec3{571, 1, -767})
+	c.SetFarPlane(1000)
+	c.SetShadowDistance(128)
+	inv := c.View()
+	inv.Inverse()
+	splits := c.CSMCascadeDistances()
+	for _, direction := range []matrix.Vec3{matrix.Vec3Down(), {-.9866, -.1478, -.0690}} {
+		l := NewLight(&GPUDevice{}, nil, nil, LightTypeDirectional)
+		l.SetDirection(direction)
+		l.recalculate(c)
+		near := c.NearPlane()
+		for i, p := range c.LightFrustumCSMProjections() {
+			m := l.lightSpaceMatrix[i]
+			for _, depth := range []float32{near, splits[i]} {
+				for _, x := range []float32{-1, 1} {
+					for _, y := range []float32{-1, 1} {
+						pos := inv.TransformPoint(matrix.Vec3{x * depth / p[0], y * depth / p[5], -depth})
+						clip := m.TransformPoint(pos)
+						if !(matrix.Abs(clip.X()) < 1 && matrix.Abs(clip.Y()) < 1 && clip.Z() >= 0 && clip.Z() <= 1) {
+							t.Fatalf("cascade %d clipped slice corner %v at %v", i, pos, clip)
+						}
+						if m.TransformPoint(pos.Add(direction)).Z() <= clip.Z() {
+							t.Fatalf("cascade %d depth must increase along sunlight", i)
+						}
+					}
+				}
+			}
+			near = splits[i]
+		}
+	}
+}
+
+func TestShadowCascadesFollowEachCapturedView(t *testing.T) {
+	old := lightDepthMaterial
+	defer func() { lightDepthMaterial = old }()
+	var depths [MaxCascades]Material
+	defer runtime.KeepAlive(&depths)
+	for i, name := range [...]string{"light_offscreen", "light_offscreen_csm1", "light_offscreen_csm2"} {
+		depths[i].renderPass = &RenderPass{construction: RenderPassDataCompiled{Name: name}}
+		lightDepthMaterial[i] = weak.Make(&depths[i])
+	}
+	lights := LightsForRender{Lights: []Light{{device: &GPUDevice{}, lightType: LightTypeDirectional, castsShadows: true}}}
+	d := NewDrawings()
+	caster := &ShaderDataCombine{ShaderDataBase: NewShaderDataBase()}
+	mesh := NewMesh("caster", testVerts(), []uint32{0, 1})
+	d.AddDrawing(Drawing{Material: &Material{renderPass: &RenderPass{}, CastsShadows: true},
+		Mesh: mesh, Static: &StaticInstances{mesh: mesh}, ShaderData: caster})
+	d.PreparePending(1)
+	if len(caster.shadows) != 1 {
+		t.Fatal("expected a shared depth record")
+	}
+	camera := cameras.NewStandardCamera(1280, 720, 1280, 720, matrix.Vec3Zero())
+	camera.SetNumCSMCascades(1)
+	a := newRenderView(RenderViewOptions{Camera: camera}, 0)
+	b := newRenderView(RenderViewOptions{Camera: cameras.NewSnapshotCamera(
+		cameras.NewStandardCamera(1280, 720, 1280, 720, matrix.Vec3Zero())), Target: &RenderTarget{}}, 1)
+	views := []RenderViewFrame{newRenderViewFrame(a), newRenderViewFrame(b)}
+	capture := func() { d.CaptureFrameData(lights, views) }
+	check := func(view *RenderView, want int) {
+		t.Helper()
+		got := 0
+		for _, step := range d.plan {
+			if step.shadow {
+				g := &d.renderPassGroups[step.group].draws[0].instanceGroups[0]
+				if state := g.viewStates[view]; state != nil {
+					got += state.frameData.visibleCount
+				}
+			}
+		}
+		if got != want {
+			t.Fatalf("view %d: %d captured casters, want %d", view.order, got, want)
+		}
+	}
+	capture()
+	check(a, 1)
+	check(b, 3)
+	camera.SetNumCSMCascades(3)
+	d.PreparePending(3)
+	capture()
+	check(a, 3)
+	caster.Deactivate()
+	capture()
+	check(a, 0)
+	check(b, 0)
+	camera.SetNumCSMCascades(1)
+	caster.Activate()
+	capture()
+	check(a, 1)
+	check(b, 3)
+	if n := testing.AllocsPerRun(100, capture); n != 0 {
+		t.Fatalf("warmed multi-view capture allocated %g times", n)
+	}
+	d.DestroyViewState(nil, a)
+	capture()
+	check(a, 1)
+	check(b, 3)
+	views = views[:1] // only the first split observes destruction during capture
+	caster.Destroy()
+	capture()
+	check(a, 0)
+	if len(d.retiredShadows) != 2 {
+		t.Fatal("dormant split cleanup was not scheduled")
+	}
+	d.releaseRetiredShadows(lights.Lights[0].device)
+	for _, step := range d.plan {
+		if step.cascade > 0 {
+			g := &d.renderPassGroups[step.group].draws[0].instanceGroups[0]
+			if !g.IsEmpty() || g.static != nil || len(g.viewStates) != 0 {
+				t.Fatalf("dormant split %d retained destroyed caster data", step.cascade)
+			}
+		}
+	}
+}
+
+type testMaskedCaster struct{ ShaderDataCombine }
+
+func (s *testMaskedCaster) ShadowOpacity() float32 { return s.Color[3] }
+
+func TestShadowCascadeWithoutMaskedMaterialUsesOpaqueLayout(t *testing.T) {
+	old, oldMasked := lightDepthMaterial, lightMaskedDepthMaterial
+	defer func() { lightDepthMaterial, lightMaskedDepthMaterial = old, oldMasked }()
+	masked, opaque := &Material{}, &Material{}
+	lightMaskedDepthMaterial[0] = weak.Make(masked)
+	lightMaskedDepthMaterial[1] = weak.Pointer[Material]{}
+	lightDepthMaterial[1] = weak.Make(opaque)
+	d := Drawing{Material: &Material{shaderInfo: ShaderDataCompiled{Name: "pbr_masked"}, Textures: []*Texture{{}}},
+		ShaderData: &testMaskedCaster{}}
+	first := lightTransformDrawingToDepth(&d, 0, nil)
+	second := lightTransformDrawingToDepth(&d, 1, first.ShaderData)
+	if first.Material.Root.Value() != masked || second.Material != opaque {
+		t.Fatal("wrong cascade material")
+	}
+	if _, ok := second.ShaderData.(*LightShadowShaderData); !ok {
+		t.Fatal("opaque fallback retained the masked layout")
+	}
+}
+
+func TestMaskedShadowRetainsPlacementAndTexture(t *testing.T) {
+	old := lightMaskedDepthMaterial
+	defer func() { lightMaskedDepthMaterial = old }()
+	source := &testMaskedCaster{}
+	world := matrix.Mat4Identity()
+	world.Translate(matrix.Vec3{572, 1, -766})
+	source.SetModel(world)
+	drawing := Drawing{Material: &Material{shaderInfo: ShaderDataCompiled{Name: "pbr_masked"}},
+		ShaderData: source, Static: &StaticInstances{}}
+	textures := [2]*Texture{{Key: "leaf"}, {Key: "leaf"}}
+	for i := range uint8(MaxCascades) {
+		root := &Material{Instances: make(map[MaterialInstanceKey]*Material)}
+		lightMaskedDepthMaterial[i] = weak.Make(root)
+		for _, texture := range textures {
+			drawing.Material.Textures = []*Texture{texture, textures[0]}
+			depth := lightTransformDrawingToDepth(&drawing, i, nil)
+			s := depth.ShaderData.(*maskedShadowShaderData)
+			world.Translate(matrix.Vec3{1, 0, -1})
+			source.SetModel(world)
+			source.Color[3] = 0.65
+			s.SelectLights(LightsForRender{})
+			if len(depth.Material.Textures) != 1 || depth.Material.Textures[0] != texture ||
+				s.Opacity != 0.65 || s.Model() != world || depth.Static != drawing.Static ||
+				s.Size() != 72 || unsafe.Pointer(&s.Opacity) != unsafe.Add(s.DataPointer(), 68) {
+				t.Fatalf("incorrect masked depth data for cascade %d", i)
+			}
+		}
+		if len(root.Instances) != 2 {
+			t.Fatal("different leaf textures shared a depth material instance")
+		}
 	}
 }

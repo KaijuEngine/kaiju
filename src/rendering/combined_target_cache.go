@@ -38,6 +38,16 @@ func (c *combinedTargetDrawCache) beginFrame(device *GPUDevice) {
 	}
 }
 
+// A direct map lookup can borrow the scratch key. Only a newly retained
+// entry needs an immutable copy.
+func (c *combinedTargetDrawCache) prepareBytes(device *GPUDevice, signature []byte, specs []combinedTargetSpec, combineMat *Material, culler ViewCuller) (*combinedTargetDrawEntry, error) {
+	if entry := c.entries[string(signature)]; entry.HasDrawings() && combineMat != nil && len(specs) != 0 {
+		entry.lastUsed = c.frame
+		return entry, nil
+	}
+	return c.Prepare(device, string(signature), specs, combineMat, culler)
+}
+
 func (c *combinedTargetDrawCache) Prepare(device *GPUDevice, signature string, specs []combinedTargetSpec, combineMat *Material, culler ViewCuller) (*combinedTargetDrawEntry, error) {
 	defer tracing.NewRegion("combinedTargetDrawCache.Prepare").End()
 	if signature == "" || len(specs) == 0 {
@@ -113,6 +123,10 @@ func (e *combinedTargetDrawEntry) build(device *GPUDevice, specs []combinedTarge
 		sd := &ShaderDataCombine{NewShaderDataBase(), matrix.Color{1, 1, 1, 1}}
 		if specs[i].premultiplied {
 			sd.Color[3] = -1
+		} else if specs[i].scene {
+			// combine.frag uses the quad's alpha to identify the scene
+			// attachment independently of UI layers and editor overlays.
+			sd.Color[3] = 2
 		}
 		m := matrix.Mat4Identity()
 		m.Scale(matrix.Vec3{1, 1, 1})

@@ -1,0 +1,65 @@
+package go_binding
+
+import (
+	"encoding/json"
+	"fmt"
+	"reflect"
+
+	"kaijuengine.com/engine/component_schema"
+)
+
+// Metadata holds declarations that are unavailable through Go reflection.
+// Only the generated registry writes these, during package initialization.
+type Metadata struct {
+	Name string `json:"name,omitempty"`
+	// Lua declarations supply the inspector metadata. Verify that each
+	// editable key has matching storage in the generated Go wrapper.
+	LuaFields  []component_schema.Field     `json:"luaFields"`
+	Version    int                          `json:"version,omitempty"`
+	Migrations []component_schema.Migration `json:"migrations,omitempty"`
+}
+
+// ApplyMetadata returns caller-owned metadata even for maps and raw values.
+func ApplyMetadata(c *component_schema.Component, raw string) error {
+	if raw == "" {
+		return nil
+	}
+	var m Metadata
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		return err
+	}
+	if m.LuaFields != nil {
+		if len(m.LuaFields) != len(c.Fields) {
+			return fmt.Errorf("%s: Lua field count mismatch", c.ID)
+		}
+		for i, f := range m.LuaFields {
+			s := c.Fields[i]
+			if f.Name != s.Name || f.Kind != s.Kind || f.ContentType != s.ContentType {
+				return fmt.Errorf("%s: incompatible storage for Lua field %q", c.ID, f.Name)
+			}
+		}
+		c.Name, c.Language, c.Fields = m.Name, "lua", m.LuaFields
+	}
+	c.Version, c.Migrations = m.Version, m.Migrations
+	return nil
+}
+
+var registeredMetadata = map[string]string{}
+
+func RegisterMetadata(id, raw string) {
+	registeredMetadata[id] = raw
+}
+
+func RegisteredSchema(id string, t reflect.Type) (component_schema.Component, error) {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	c, err := Describe(id, t.Name(), reflect.VisibleFields(t), nil)
+	if err == nil {
+		err = ApplyMetadata(&c, registeredMetadata[id])
+	}
+	if err == nil {
+		err = c.Validate()
+	}
+	return c, err
+}

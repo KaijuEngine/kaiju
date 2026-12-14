@@ -50,8 +50,7 @@ converter for projects with the former paired content and configuration folders.
   Check the editor log for the failed path.
 - Expand a mesh to select individual submeshes. Embedded images belong to the
   model and reappear when it is processed. Generated editable materials are
-  ordinary project files. Saving edits to a raw height map creates a separate
-  editable terrain so painted layers survive a cache rebuild.
+  ordinary project files.
 
 ## Folder settings
 

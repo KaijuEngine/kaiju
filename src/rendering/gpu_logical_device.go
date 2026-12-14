@@ -89,6 +89,7 @@ func (g *GPULogicalDevice) RemakeSwapChain(window RenderingContainer, inst *GPUA
 func (g *GPULogicalDevice) DestroyGroup(group *DrawInstanceGroup) {
 	defer tracing.NewRegion("Vulkan.DestroyGroup").End()
 	g.WaitIdle()
+	group.static = nil
 	for _, state := range group.viewStates {
 		g.destroyGroupViewState(state)
 	}
@@ -109,6 +110,10 @@ func (g *GPULogicalDevice) DestroyGroup(group *DrawInstanceGroup) {
 func (g *GPULogicalDevice) destroyGroupViewState(state *DrawInstanceViewState) {
 	if state == nil {
 		return
+	}
+	if state.static != nil {
+		state.static.destroy(g)
+		state.static = nil
 	}
 	if !drawInstanceViewStateHasResources(state) {
 		return

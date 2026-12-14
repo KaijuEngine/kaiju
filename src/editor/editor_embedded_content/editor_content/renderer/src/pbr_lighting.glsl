@@ -10,20 +10,62 @@ vec3 pbrSafeNormalize(vec3 value, vec3 fallback) {
 }
 
 vec3 pbrSrgbToLinear(vec3 color) {
-	return pow(max(color, vec3(0.0)), vec3(2.2));
+	color = max(color, vec3(0.0));
+	// Base color and emission use sRGB bytes in UNORM textures.
+	return mix(pow((color + 0.055) / 1.055, vec3(2.4)), color / 12.92,
+		lessThanEqual(color, vec3(0.04045)));
 }
 
-vec3 pbrLinearToSrgb(vec3 color) {
-	return pow(max(color, vec3(0.0)), vec3(1.0 / 2.2));
+// Cosine-weighted mean radiance of the two linear sky gradients. The odd
+// component integrates to y/3. Fit the even component at the poles and
+// horizon so the weights stay positive and sum to one for every normal.
+vec3 pbrSkyIrradianceOverPi(float y) {
+	float evenWeight = mix(2.0 / (3.0 * PI), 1.0 / 3.0, y * y);
+	return sceneSky.rgb * (evenWeight + y / 3.0)
+		+ sceneGround.rgb * (evenWeight - y / 3.0)
+		+ sceneHorizon.rgb * (1.0 - 2.0 * evenWeight);
 }
 
-vec3 pbrAcesTonemap(vec3 color) {
-	const float a = 2.51;
-	const float b = 0.03;
-	const float c = 2.43;
-	const float d = 0.59;
-	const float e = 0.14;
-	return clamp((color * (a * color + b)) / (color * (c * color + d) + e), 0.0, 1.0);
+// Lazarov's split-sum approximation to the directional albedo of GGX.
+vec3 pbrEnvironmentFresnel(vec3 f0, float nDotV, float roughness) {
+	vec4 r = roughness * vec4(-1.0, -0.0275, -0.572, 0.022)
+		+ vec4(1.0, 0.0425, 1.04, -0.04);
+	float a = min(r.x * r.x, exp2(-9.28 * nDotV)) * r.x + r.y;
+	vec2 ab = vec2(-1.04, 1.04) * a + r.zw;
+	return clamp(f0 * ab.x + ab.y, 0.0, 1.0);
+}
+
+vec3 pbrEnvironment(vec3 albedo, vec3 normal, vec3 viewDirection,
+	float metallic, float roughness, float occlusion, float transmission) {
+	if (sceneSky.w <= 0.0) return vec3(PBR_DEFAULT_AMBIENT_STRENGTH) * albedo * occlusion;
+	float nDotV = clamp(dot(normal, viewDirection), 0.0, 1.0);
+	vec3 f0 = mix(vec3(0.04), albedo, metallic);
+	vec3 specular = pbrEnvironmentFresnel(f0, nDotV, roughness);
+	vec3 diffuse = (1.0 - specular) * (1.0 - metallic) * albedo;
+	vec3 frontIrradiance = pbrSkyIrradianceOverPi(normal.y);
+	vec3 irradiance = frontIrradiance;
+#ifdef MASKED
+	irradiance = mix(irradiance, pbrSkyIrradianceOverPi(-normal.y), transmission);
+#endif
+	// Broaden reflections toward the cosine-weighted lobe as roughness
+	// increases. The solar disk is already integrated by direct lighting.
+	float y = reflect(-viewDirection, normal).y;
+	vec3 reflected = mix(sceneHorizon.rgb, y > 0.0 ? sceneSky.rgb : sceneGround.rgb, abs(y));
+	reflected = mix(reflected, frontIrradiance, roughness * roughness);
+	return (diffuse * irradiance + specular * reflected) * occlusion;
+}
+
+// Trowbridge-Reitz distribution times height-correlated Smith visibility.
+// Both use alpha = perceptual roughness squared. Reordering the NDF denominator
+// preserves precision on smooth surfaces near the specular peak.
+float pbrGGX(float nDotV, float nDotL, float nDotH, float roughness) {
+	float alpha = roughness * roughness;
+	float a2 = alpha * alpha;
+	float h2 = nDotH * nDotH;
+	float d = (1.0 - h2) + h2 * a2;
+	float lambdaV = nDotL * sqrt(nDotV * nDotV * (1.0 - a2) + a2);
+	float lambdaL = nDotV * sqrt(nDotL * nDotL * (1.0 - a2) + a2);
+	return (0.5 * a2) / (PI * d * d * max(lambdaV + lambdaL, 1e-6));
 }
 
 float pbrDistanceAttenuation(LightInfo light, float distanceToLight) {
@@ -33,20 +75,20 @@ float pbrDistanceAttenuation(LightInfo light, float distanceToLight) {
 }
 
 float pbrLightVisibility(int lightType, int lightIndex, vec3 normal, vec3 lightDirection,
-	vec4 lightSpace, LightInfo light) {
+	LightInfo light) {
 #ifdef SHADOW_SAMPLERS
 	if (light.shadowIndex < 0) {
 		return 1.0;
 	}
 	if (lightType == 0) {
-		return 1.0 - directShadowCalculation(normal, lightDirection, lightIndex,
-			light.shadowIndex, light.farPlane);
+		return 1.0 - directShadowCalculation(normal, lightDirection, lightIndex, light.shadowIndex);
 	}
 	if (lightType == 1) {
 		return 1.0 - pointShadowCalculation(fragPos, light.position, light.farPlane,
 			light.shadowIndex, normal);
 	}
 	if (lightType == 2) {
+		vec4 lightSpace = vertLights[lightIndex].matrix[0] * vec4(fragPos, 1.0);
 		return 1.0 - spotShadowCalculation(lightSpace, normal, lightDirection,
 			light.nearPlane, light.farPlane, light.shadowIndex);
 	}
@@ -54,58 +96,116 @@ float pbrLightVisibility(int lightType, int lightIndex, vec3 normal, vec3 lightD
 	return 1.0;
 }
 
-void pbrAccumulateLight(int lightIndex, vec4 lightSpace, vec3 albedo, vec3 normal,
-	vec3 viewDirection, float metallic, float roughness, float occlusion,
+void pbrAccumulateLight(int lightIndex, vec3 albedo, vec3 normal,
+	vec3 viewDirection, float metallic, float roughness, float occlusion, float transmission,
 	inout vec3 directLighting, inout vec3 ambientLighting) {
 	if (lightIndex < 0 || lightIndex >= MAX_LIGHTS) {
 		return;
 	}
 	LightInfo light = lightInfos[lightIndex];
-	// Ambient is a fill term and remains visible on surfaces facing away from
-	// the light's direct contribution.
-	ambientLighting += max(light.ambient, vec3(0.0)) * albedo * occlusion;
 	vec3 lightDirection = vec3(0.0);
 	float attenuation = 0.0;
+	float influence = 1.0;
 	if (light.type == 0) {
 		lightDirection = pbrSafeNormalize(-light.direction, normal);
 		attenuation = max(light.intensity, 0.0);
-	} else if (light.type == 1) {
+	} else if (light.type == 1 || light.type == 2) {
 		vec3 toLight = light.position - fragPos;
 		float distanceToLight = length(toLight);
+		if (clusterParams.x > 0.0 && light.clusterRange > 0.0) {
+			if (distanceToLight >= light.clusterRange) return;
+			influence = 1.0 - smoothstep(0.9 * light.clusterRange, light.clusterRange, distanceToLight);
+		}
 		lightDirection = pbrSafeNormalize(toLight, normal);
-		attenuation = pbrDistanceAttenuation(light, distanceToLight);
-	} else if (light.type == 2) {
-		vec3 toLight = light.position - fragPos;
-		float distanceToLight = length(toLight);
-		lightDirection = pbrSafeNormalize(toLight, normal);
-		attenuation = pbrDistanceAttenuation(light, distanceToLight);
-		vec3 lightToFragment = pbrSafeNormalize(fragPos - light.position, -lightDirection);
-		float theta = dot(pbrSafeNormalize(light.direction, -lightDirection), lightToFragment);
-		float epsilon = max(light.cutoff - light.outerCutoff, 0.0001);
-		attenuation *= clamp((theta - light.outerCutoff) / epsilon, 0.0, 1.0);
+		attenuation = pbrDistanceAttenuation(light, distanceToLight) * influence;
+		if (light.type == 2) {
+			float theta = dot(pbrSafeNormalize(light.direction, -lightDirection), -lightDirection);
+			float epsilon = max(light.cutoff - light.outerCutoff, 0.0001);
+			attenuation *= clamp((theta - light.outerCutoff) / epsilon, 0.0, 1.0);
+		}
 	} else {
 		return;
 	}
+	// Apply the same finite support to legacy fill to avoid tile seams.
+	if (sceneSky.w <= 0.0) {
+		ambientLighting += max(light.ambient, vec3(0.0)) * albedo * (occlusion * influence);
+	}
 
-	float nDotL = max(dot(normal, lightDirection), 0.0);
+	float nDotL = dot(normal, lightDirection);
+	vec3 shadowNormal = normal;
+#ifdef MASKED
+	// Share one shadow query across front and back lighting. Bias the
+	// transmitted side toward the light as well.
+	bool backlit = nDotL < 0.0 && transmission > 0.0;
+	if (attenuation <= 0.0 || (nDotL <= 0.0 && !backlit)) return;
+	if (backlit) shadowNormal = -normal;
+#else
 	if (attenuation <= 0.0 || nDotL <= 0.0) {
 		return;
 	}
-	float nDotV = max(dot(normal, viewDirection), 0.0);
+#endif
+	float visibility = pbrLightVisibility(light.type, lightIndex, shadowNormal,
+		lightDirection, light);
+#ifdef MASKED
+	if (backlit) {
+		float transmitted = transmission * (1.0 - metallic) * 0.96 * (-nDotL) / PI;
+		directLighting += max(light.diffuse, vec3(0.0)) * albedo * (attenuation * visibility * transmitted);
+		return;
+	}
+#endif
+	float nDotV = clamp(dot(normal, viewDirection), 1e-4, 1.0);
 	vec3 halfway = pbrSafeNormalize(viewDirection + lightDirection, normal);
 	vec3 f0 = mix(vec3(0.04), albedo, metallic);
-	float distribution = distributionGGX(normal, halfway, roughness);
-	float geometry = geometrySmith(normal, viewDirection, lightDirection, roughness);
+	float nDotH = clamp(dot(normal, halfway), 0.0, 1.0);
 	vec3 fresnel = fresnelSchlick(max(dot(halfway, viewDirection), 0.0), f0);
-	vec3 diffuseFactor = (vec3(1.0) - fresnel) * (1.0 - metallic);
-	vec3 specular = (distribution * geometry * fresnel) /
-		max(4.0 * nDotV * nDotL, 0.001);
+	vec3 diffuseFactor = (vec3(1.0) - fresnel) * (1.0 - metallic) * (1.0 - transmission);
+	vec3 specular = pbrGGX(nDotV, nDotL, nDotH, roughness) * fresnel;
 	vec3 radiance = max(light.diffuse, vec3(0.0)) * attenuation;
-	float visibility = pbrLightVisibility(light.type, lightIndex, normal,
-		lightDirection, lightSpace, light);
 	directLighting += (diffuseFactor * albedo / PI + specular) * radiance * nDotL * visibility;
 }
 
+uint pbrClusterAxis(int index) {
+	return clusterMasks[index >> 2][index & 3];
+}
+
+uint pbrClusterMask() {
+	uint globalMask = uint(clusterParams.w);
+	if (clusterParams.x < 2.0) return globalMask;
+	// Match the active projection, including jitter and offscreen views.
+	vec4 eye = view * vec4(fragPos, 1.0);
+	vec4 clip = projection * eye;
+	vec2 uv = (clip.xy / clip.w) * 0.5 + 0.5;
+	ivec2 tile = clamp(ivec2(uv * vec2(16, 8)), ivec2(0), ivec2(15, 7));
+	float depth = cameraPosition.w == 0.0 ? log2(max(-eye.z, 1e-30)) : -eye.z;
+	int slice = clamp(int(depth * clusterParams.y + clusterParams.z), 0, 7);
+	return globalMask | (pbrClusterAxis(tile.x) & pbrClusterAxis(16 + tile.y)
+		& pbrClusterAxis(24 + slice));
+}
+
+void pbrAccumulateLights(ivec4 ids, vec3 albedo, vec3 normal,
+	vec3 viewDirection, float metallic, float roughness, float occlusion, float transmission,
+	inout vec3 directLighting, inout vec3 ambientLighting) {
+	bool clustered = clusterParams.x > 0.0;
+	// In legacy mode each bit identifies an instance slot, preserving order.
+	uint mask = clustered ? pbrClusterMask() : 15u;
+	while (mask != 0u) {
+		int index = findLSB(mask);
+		mask &= mask - 1u;
+		if (!clustered) index = ids[index];
+		pbrAccumulateLight(index, albedo, normal, viewDirection,
+			metallic, roughness, occlusion, transmission, directLighting, ambientLighting);
+	}
+}
+
 vec3 pbrFinalColor(vec3 ambientLighting, vec3 directLighting, vec3 emission) {
-	return pbrLinearToSrgb(pbrAcesTonemap(ambientLighting + directLighting + emission));
+	vec3 radiance = ambientLighting + directLighting + emission;
+	if (sceneSky.w > 0.0) {
+#ifdef OIT
+		// Leave room for 32 full-weight contributions in the FP16 sum.
+		return clamp(radiance, 0.0, 65504.0 / 32.0);
+#else
+		return clamp(radiance, 0.0, 65504.0);
+#endif
+	}
+	return pbrLinearToSrgb(pbrAcesTonemap(radiance));
 }

@@ -19,6 +19,25 @@ import (
 	"kaijuengine.com/rendering/textures"
 )
 
+type filterDatabase struct {
+	assets.Database
+	filter string
+}
+
+func (d *filterDatabase) ContentFilter(string) string { return d.filter }
+
+func TestTextureFilterReflectsReimport(t *testing.T) {
+	db := &filterDatabase{filter: "Nearest"}
+	cache := NewTextureCache(nil, db)
+	if cache.contentFilter("wall", textures.TextureFilterLinear) != textures.TextureFilterNearest {
+		t.Fatal("missing database filter")
+	}
+	db.filter = "Linear"
+	if cache.contentFilter("wall", textures.TextureFilterNearest) != textures.TextureFilterLinear {
+		t.Fatal("cached a stale asset setting")
+	}
+}
+
 func TestTextureCacheConcurrentRequestsShareSingleLoad(t *testing.T) {
 	db := &countingTextureDatabase{
 		files: map[string][]byte{

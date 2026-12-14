@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"weak"
 
+	"kaijuengine.com/editor/codegen"
 	"kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
@@ -62,7 +63,7 @@ func testStageVirtualizedGeometry(host *engine.Host) {
 	must(menu.bar.Initialize(host, menu))
 	menu.bar.RebuildWorkspaceTabs([]menu_bar.WorkspaceTab{
 		{ID: "stage", DisplayName: "Stage"}, {ID: "content", DisplayName: "Content"},
-		{ID: "terrain", DisplayName: "Terrain"}, {ID: "settings", DisplayName: "Settings"},
+		{ID: "vfx", DisplayName: "VFX"}, {ID: "settings", DisplayName: "Settings"},
 	}, "content")
 	menu.bar.SetActiveTab("stage")
 	status, err := markup.DocumentFromHTMLAsset(uiMan, "editor/ui/global/status_bar.go.html", nil, stageHierarchyNoopFuncs())
@@ -94,19 +95,20 @@ func testStageVirtualizedGeometry(host *engine.Host) {
 	}
 	ground.Transform.SetPosition(matrix.NewVec3(0, -.35, 0))
 	ground.Transform.SetScale(matrix.NewVec3(15, .5, 5))
-	body := entity_data_binding.ToDataBinding("Box3D body", &physics.Box3DBodyEntityData{Shape: physics.ShapeBox, Extent: matrix.NewVec3(.52, .61, .52), Radius: 1, Height: 1, Density: 1000, Friction: .6})
+	gen := codegen.GeneratedTypeFromValue(physics.BindingKey(), physics.Box3DBodyEntityData{})
 	// Supply the enum metadata that a real project's code generator adds.
-	for i, field := range body.Fields {
+	for i, field := range gen.Fields {
 		switch field.Name {
 		case "Shape":
-			body.Gen.FieldGens[i].Name = field.Name
-			body.Gen.FieldGens[i].EnumValues = map[string]any{"ShapeBox": physics.ShapeBox}
+			gen.FieldGens[i].EnumValues = map[string]any{"ShapeBox": physics.ShapeBox}
 		case "BodyType":
-			body.Gen.FieldGens[i].Name = field.Name
-			body.Gen.FieldGens[i].EnumValues = map[string]any{"BodyStatic": physics.BodyStatic}
+			gen.FieldGens[i].EnumValues = map[string]any{"BodyStatic": physics.BodyStatic}
 		}
 	}
-	body.Gen.RegisterKey = physics.BindingKey()
+	var body entity_data_binding.EntityDataEntry
+	must(body.LoadSaved(gen, 1, map[string]any{
+		"Extent": matrix.NewVec3(.52, .61, .52), "Height": 1, "Friction": .6,
+	}, false))
 	ground.AddDataBinding(&body)
 	data_binding_renderer.Attached(&body, weak.Make(host), man, ground)
 	man.ClearSelection()
@@ -167,26 +169,43 @@ func testStageVirtualizedGeometry(host *engine.Host) {
 		}
 	})
 	click(87, "stageCompare")
+	var comparison *image.RGBA
 	host.RunAfterFrames(96, func() {
 		ref, ok := host.RenderViews.View(primary().Name() + "-shaded")
 		if !ok || ref.Camera() != primary().Camera() || ref.GeometryView() != rendering.GeometryShaded {
 			fail("missing synchronized shaded reference")
 		}
-		shot("comparison")
+		comparison = shot("comparison")
 	})
 	mouse := func(fraction float32) {
 		toolbar, _ := ed.stage.Doc.GetElementById("stageToolbar")
 		bar := elementBoundsRectangle(host, image.Rect(0, 0, win.Width(), win.Height()), toolbar.UI)
 		win.Mouse.SetPosition(float32(bar.Min.X)+fraction*float32(bar.Dx()), float32(bar.Max.Y)+120, float32(win.Width()), float32(win.Height()))
 	}
-	host.RunAfterFrames(97, func() { mouse(.5); win.Mouse.SetDown(hid.MouseButtonLeft) })
-	host.RunAfterFrames(99, func() { mouse(.33) })
-	host.RunAfterFrames(101, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
-	host.RunAfterFrames(103, func() {
-		img := shot("dragged")
+	checkComparison := func(img *image.RGBA, percent int) {
 		toolbar, _ := ed.stage.Doc.GetElementById("stageToolbar")
 		bar := elementBoundsRectangle(host, img.Bounds(), toolbar.UI)
-		x := bar.Min.X + bar.Dx()*33/100
+		x := bar.Min.X + bar.Dx()*percent/100
+		center := bar.Min.X + bar.Dx()/2
+		revealed := 0
+		// The arch and grid left of both handle positions must stay registered.
+		// Allow one level of sampling noise per channel at clipped triangles.
+		for y := bar.Max.Y + 50; y < img.Bounds().Dy()*2/3; y++ {
+			for i := bar.Min.X + 5; i < min(x, center)-20; i++ {
+				a, b := comparison.RGBAAt(i, y), img.RGBAAt(i, y)
+				if !isColorNear(a, b, 1) {
+					fail(fmt.Sprintf("shaded pixel at (%d, %d) changed from %v to %v after dragging", i, y, a, b))
+				}
+			}
+			for i := min(x, center) + 20; i < max(x, center)-20; i++ {
+				if !isColorNear(comparison.RGBAAt(i, y), img.RGBAAt(i, y), 10) {
+					revealed++
+				}
+			}
+		}
+		if revealed < 500 {
+			fail("dragging the divider did not reveal the other view")
+		}
 		for y := bar.Max.Y + 15; y < bar.Max.Y+85; y++ {
 			found := false
 			for i := x - 2; i <= x+2; i++ {
@@ -200,7 +219,17 @@ func testStageVirtualizedGeometry(host *engine.Host) {
 				fail("comparison divider did not follow the drag")
 			}
 		}
+	}
+	host.RunAfterFrames(97, func() { mouse(.5); win.Mouse.SetDown(hid.MouseButtonLeft) })
+	host.RunAfterFrames(98, func() { mouse(.63) })
+	host.RunAfterFrames(100, func() {
+		img, err := captureScreenshotImage(host)
+		must(err)
+		checkComparison(img, 63)
+		mouse(.33)
 	})
+	host.RunAfterFrames(101, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
+	host.RunAfterFrames(103, func() { checkComparison(shot("dragged"), 33) })
 	click(104, "stageCompare")
 	click(114, "stageViewMode")
 	host.RunAfterFrames(123, func() {

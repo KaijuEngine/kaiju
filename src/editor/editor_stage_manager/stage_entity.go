@@ -7,11 +7,15 @@
 package editor_stage_manager
 
 import (
+	"log/slog"
+	"maps"
 	"slices"
 	"unsafe"
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
+	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
 )
@@ -34,6 +38,33 @@ func EntityToStageEntity(e *engine.Entity) *StageEntity {
 
 func (e *StageEntity) DataBindings() []*entity_data_binding.EntityDataEntry { return e.dataBindings }
 
+// Keep one entry per saved binding, including repeated and unavailable types.
+// An unresolved entry has no generated type, so it cannot invoke a renderer.
+func (e *StageEntity) loadDataBindings(p *project.Project, saved []stages.EntityDataBinding) {
+	e.dataBindings = make([]*entity_data_binding.EntityDataEntry, 0, len(saved))
+	for _, db := range saved {
+		entry := &entity_data_binding.EntityDataEntry{}
+		g, ok := p.EntityDataBinding(db.RegistraionKey)
+		if ok {
+			if err := entry.LoadSaved(g, db.Version, db.Fields, true); err != nil {
+				slog.Warn("preserving unresolved entity binding", "entity", e.Name(), "key", db.RegistraionKey, "error", err)
+				ok = false
+			}
+		} else {
+			slog.Warn("preserving missing entity binding", "entity", e.Name(), "key", db.RegistraionKey)
+		}
+		if !ok {
+			entry = &entity_data_binding.EntityDataEntry{
+				Name:             "Unresolved " + db.RegistraionKey,
+				Version:          db.Version,
+				UnresolvedKey:    db.RegistraionKey,
+				UnresolvedFields: maps.Clone(db.Fields),
+			}
+		}
+		e.AddDataBinding(entry)
+	}
+}
+
 func (e *StageEntity) IsDeleted() bool { return e.isDeleted }
 func (e *StageEntity) Lock()           { e.SetLocked(true) }
 func (e *StageEntity) Unlock()         { e.SetLocked(false) }
@@ -53,12 +84,15 @@ func (e *StageEntity) DetachDataBinding(binding *entity_data_binding.EntityDataE
 }
 
 func (e *StageEntity) AttachDataBinding(binding *entity_data_binding.EntityDataEntry) {
-	for _, b := range e.dataBindings {
-		if b == binding {
-			return
-		}
+	e.InsertDataBinding(len(e.dataBindings), binding)
+}
+
+// InsertDataBinding lets undo restore the original initialization order.
+func (e *StageEntity) InsertDataBinding(index int, binding *entity_data_binding.EntityDataEntry) {
+	if index < 0 || slices.Contains(e.dataBindings, binding) {
+		return
 	}
-	e.dataBindings = append(e.dataBindings, binding)
+	e.dataBindings = slices.Insert(e.dataBindings, min(index, len(e.dataBindings)), binding)
 }
 
 func (e *StageEntity) DataBindingsByKey(key string) []*entity_data_binding.EntityDataEntry {

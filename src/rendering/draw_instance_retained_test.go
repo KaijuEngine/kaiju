@@ -37,7 +37,13 @@ func (p *testOrderedInstance) set(color matrix.Color, order uint64) {
 	p.MarkDataChanged()
 }
 
-const testSlotBytes = 1024
+// testSlotBytes is the size of each test frame slot. testGPUStride is the
+// stride of its instances, wider than a test instance as Vulkan's alignment
+// can make it, while the captured instances are packed.
+const (
+	testSlotBytes = 2048
+	testGPUStride = 128
+)
 
 // retainedTestGroup is a UI group of ordered instances captured for the
 // default view, with frame slots mapped to plain memory.
@@ -65,12 +71,19 @@ func newRetainedTestGroup(t *testing.T, count int) *retainedTestGroup {
 		group.AddInstance(inst)
 	}
 	r.group = &group
-	state := r.state()
+	r.mapSlots(r.state())
+	return r
+}
+
+// mapSlots maps state's frame slots to the test slots, as a buffer of
+// testGPUStride instances would be.
+func (r *retainedTestGroup) mapSlots(state *DrawInstanceViewState) {
 	state.generatedSets = true
+	state.instanceBuffer.size = testGPUStride
+	state.instanceCapacity.Commit(testSlotBytes / testGPUStride)
 	for i := range r.slots {
 		state.rawData.byteMapping[i] = unsafe.Pointer(&r.slots[i][0])
 	}
-	return r
 }
 
 func (r *retainedTestGroup) state() *DrawInstanceViewState {
@@ -98,32 +111,41 @@ func (r *retainedTestGroup) poison() {
 	}
 }
 
-func (r *retainedTestGroup) stride() int {
-	return r.group.instanceSize + r.state().rawData.padding
-}
-
 // captured returns instance i's bytes in the captured data.
 func (r *retainedTestGroup) captured(i int) []byte {
-	start := r.state().retained.slots[r.instances[i].Base()] * int32(r.stride())
-	return r.state().frameData.raw[start : int(start)+r.group.instanceSize]
+	size := r.group.instanceSize
+	start := int(r.state().retained.slots[r.instances[i].Base()]) * size
+	return r.state().frameData.raw[start : start+size]
+}
+
+// slotInstance returns what frame slot holds for captured index i: the
+// instance's bytes followed by the stride's padding.
+func (r *retainedTestGroup) slotInstance(slot, i int) []byte {
+	return r.slots[slot][i*testGPUStride : (i+1)*testGPUStride]
+}
+
+// wantSlotInstance returns what slotInstance should hold for captured index
+// i: its captured bytes and the poison marker in the padding, or only the
+// marker if it was not written.
+func (r *retainedTestGroup) wantSlotInstance(i int, written bool) []byte {
+	want := bytes.Repeat([]byte{0xAA}, testGPUStride)
+	if written {
+		size := r.group.instanceSize
+		copy(want, r.state().frameData.raw[i*size:(i+1)*size])
+	}
+	return want
 }
 
 // expectSlot checks that frame slot holds the capture of the instances in
 // written and the poison marker everywhere else.
 func (r *retainedTestGroup) expectSlot(t *testing.T, slot int, written ...int) {
 	t.Helper()
-	stride := r.stride()
-	raw := r.state().frameData.raw
-	for i := 0; i*stride < len(raw); i++ {
-		got := r.slots[slot][i*stride : (i+1)*stride]
-		want := raw[i*stride : (i+1)*stride]
+	for i := range r.state().frameData.visibleCount {
 		wasWritten := false
 		for _, w := range written {
 			wasWritten = wasWritten || int(r.state().retained.slots[r.instances[w].Base()]) == i
 		}
-		if !wasWritten {
-			want = bytes.Repeat([]byte{0xAA}, stride)
-		}
+		got, want := r.slotInstance(slot, i), r.wantSlotInstance(i, wasWritten)
 		if !bytes.Equal(got, want) {
 			t.Fatalf("slot %d instance index %d = %v, want %v", slot, i, got, want)
 		}
@@ -206,8 +228,10 @@ func TestRetainedCaptureRecapturesOnMembershipChange(t *testing.T) {
 		if !r.state().retained.valid {
 			t.Fatalf("%s: the recaptured group should be retained", name)
 		}
-		if !bytes.Equal(r.slots[0][:len(r.state().frameData.raw)], r.state().frameData.raw) {
-			t.Fatalf("%s: the frame slot was not rewritten whole", name)
+		for i := range visible {
+			if !bytes.Equal(r.slotInstance(0, i), r.wantSlotInstance(i, true)) {
+				t.Fatalf("%s: the frame slot was not rewritten whole", name)
+			}
 		}
 	}
 	added := &testOrderedInstance{ShaderDataBase: NewShaderDataBase()}
@@ -352,15 +376,14 @@ func TestRetainedCaptureAllocatesNothing(t *testing.T) {
 	view := newRenderView(RenderViewOptions{Name: DefaultRenderViewName, LayerMask: RenderLayerAll}, 0)
 	drawings := Drawings{renderPassGroups: []RenderPassGroup{{
 		renderPass: &RenderPass{},
-		draws:      []ShaderDraw{{instanceGroups: []DrawInstanceGroup{*r.group}}},
+		draws:      []ShaderDraw{{material: r.group.MaterialInstance, instanceGroups: []DrawInstanceGroup{*r.group}}},
 	}}}
 	r.group = &drawings.renderPassGroups[0].draws[0].instanceGroups[0]
 	views := []RenderViewFrame{newRenderViewFrame(view)}
+	drawings.renderPassGroups[0].rebuildLayers()
+	drawings.compilePasses()
 	state := r.group.viewStateForView(view)
-	state.generatedSets = true
-	for i := range r.slots {
-		state.rawData.byteMapping[i] = unsafe.Pointer(&r.slots[i][0])
-	}
+	r.mapSlots(state)
 	frame := func() {
 		drawings.CaptureFrameData(LightsForRender{}, views)
 		r.group.applyCapturedDataForView(&GPUDevice{}, 0, state)
@@ -384,21 +407,82 @@ func TestRetainedCaptureAllocatesNothing(t *testing.T) {
 
 func TestUploadTrackerFallsBackToWholeCopy(t *testing.T) {
 	var u uploadTracker
-	src := make([]byte, 4*(maxPendingUploadRanges+2))
+	const size = 2
+	src := make([]byte, size*2*(maxPendingUploadRanges+2))
 	for i := range src {
 		src[i] = byte(i)
 	}
 	dst := make([]byte, len(src))
-	u.apply(0, unsafe.Pointer(&dst[0]), src)
+	u.apply(0, unsafe.Pointer(&dst[0]), src, size, size)
 	for i := range src {
 		src[i]++
 	}
 	// Scattered ranges past the limit make the slot copy everything.
 	for i := 0; i <= maxPendingUploadRanges; i++ {
-		u.add(i*4, i*4+2)
+		u.add(i*2, i*2+1)
 	}
-	u.apply(0, unsafe.Pointer(&dst[0]), src)
+	u.apply(0, unsafe.Pointer(&dst[0]), src, size, size)
 	if !bytes.Equal(dst, src) {
 		t.Fatalf("a slot past the range limit was not rewritten whole")
+	}
+}
+
+func TestUploadTrackerRestridesOnlyPendingInstances(t *testing.T) {
+	var u uploadTracker
+	const size, stride, count = 3, 5, 6
+	src := make([]byte, size*count)
+	for i := range src {
+		src[i] = byte(i + 1)
+	}
+	dst := bytes.Repeat([]byte{0xAA}, stride*count)
+	slot := func(i int) []byte { return dst[i*stride : (i+1)*stride] }
+	want := func(i int, written bool) []byte {
+		w := bytes.Repeat([]byte{0xAA}, stride)
+		if written {
+			copy(w, src[i*size:(i+1)*size])
+		}
+		return w
+	}
+	if !u.needs(0) {
+		t.Fatalf("a new slot should need the whole capture")
+	}
+	u.apply(0, unsafe.Pointer(&dst[0]), src, size, stride)
+	for i := range count {
+		if !bytes.Equal(slot(i), want(i, true)) {
+			t.Fatalf("whole copy: instance %d = %v, want %v", i, slot(i), want(i, true))
+		}
+	}
+	if u.needs(0) {
+		t.Fatalf("a synced slot with nothing pending should need nothing")
+	}
+	// Adjacent and overlapping ranges merge; the padding is left alone.
+	for i := range dst {
+		dst[i] = 0xAA
+	}
+	u.add(1, 2)
+	u.add(2, 3)
+	u.add(1, 3)
+	u.add(4, 5)
+	if got := len(u.pending[0]); got != 2 {
+		t.Fatalf("pending ranges = %d, want 2", got)
+	}
+	u.apply(0, unsafe.Pointer(&dst[0]), src, size, stride)
+	for i := range count {
+		written := i == 1 || i == 2 || i == 4
+		if !bytes.Equal(slot(i), want(i, written)) {
+			t.Fatalf("range copy: instance %d = %v, want %v", i, slot(i), want(i, written))
+		}
+	}
+	// A dropped slot, such as one whose buffer could not hold the capture,
+	// is rewritten whole.
+	u.drop(0)
+	for i := range dst {
+		dst[i] = 0xAA
+	}
+	u.apply(0, unsafe.Pointer(&dst[0]), src, size, stride)
+	for i := range count {
+		if !bytes.Equal(slot(i), want(i, true)) {
+			t.Fatalf("after drop: instance %d = %v, want %v", i, slot(i), want(i, true))
+		}
 	}
 }

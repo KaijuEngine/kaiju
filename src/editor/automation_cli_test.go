@@ -10,7 +10,23 @@ import (
 	"testing"
 
 	"kaijuengine.com/editor/automation"
+	"kaijuengine.com/editor/project"
 )
+
+func TestOfflineAutomationGuide(t *testing.T) {
+	t.Chdir(t.TempDir())
+	var out bytes.Buffer
+	if err := runAutomationCLI("guide", nil, nil, &out); err != nil || out.String() != project.AgentGuide() {
+		t.Fatalf("offline guide unavailable: %v", err)
+	}
+	out.Reset()
+	if err := runAutomationCLI("help", []string{"stage"}, nil, &out); err != nil || !json.Valid(out.Bytes()) {
+		t.Fatalf("offline API search failed: %s %v", out.String(), err)
+	}
+	if entries, err := os.ReadDir("."); err != nil || len(entries) != 0 {
+		t.Fatalf("unexpected files from discovery: %v %v", entries, err)
+	}
+}
 
 func TestAutomationCLI(t *testing.T) {
 	root := t.TempDir()
@@ -31,7 +47,22 @@ func TestAutomationCLI(t *testing.T) {
 		}
 		return out.String(), err
 	}
+	// Run the actual onboarding example so it cannot drift away from the API.
+	_, exampleCode, found := strings.Cut(project.AgentGuide(), "```lua")
+	script, _, closed := strings.Cut(exampleCode, "```")
+	if !found || !closed {
+		t.Fatal("missing Lua example in project guide")
+	}
+	if out, err := call("eval", script); err != nil || !strings.Contains(out, `"count":1`) {
+		t.Fatal(out, err)
+	}
 	if out, err := call("eval", "return kaiju.params().id", "--params", `{"id":"Pilot"}`); err != nil || !strings.Contains(out, `"value":"Pilot"`) {
+		t.Fatal(out, err)
+	}
+	if out, err := call("inspect", "components.list", "--params", `{"query":"Camera*"}`); err != nil || !strings.Contains(out, `"name":"CameraEntityData"`) {
+		t.Fatal(out, err)
+	}
+	if out, err := call("run", filepath.Join("..", "..", "docs", "examples", "automation", "components.lua")); err != nil || !strings.Contains(out, `"name":"FOV"`) {
 		t.Fatal(out, err)
 	}
 	if _, err := call("eval", "kaiju.stage.current():save()"); err == nil || !strings.Contains(err.Error(), "permission") {

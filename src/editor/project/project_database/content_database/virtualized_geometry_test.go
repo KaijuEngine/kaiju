@@ -179,22 +179,22 @@ func TestVirtualizedGeometryExclusions(t *testing.T) {
 	primitive := map[string]any{"indices": 0, "material": 0}
 	for _, mode := range []string{"BLEND", "MASK", "OPAQUE"} {
 		doc["materials"] = []any{map[string]any{"alphaMode": mode}}
-		if got := meshGeometryTriangles(doc, node, primitive); (got == 8192) != (mode == "OPAQUE") {
-			t.Fatalf("%s: %d", mode, got)
+		if got, masked := meshGeometryTriangles(doc, node, primitive); (got == 8192) != (mode != "BLEND") || masked != (mode == "MASK") {
+			t.Fatalf("%s: %d, masked=%t", mode, got, masked)
 		}
 	}
 	node["skin"] = 0
-	if meshGeometryTriangles(doc, node, primitive) > 0 {
+	if got, _ := meshGeometryTriangles(doc, node, primitive); got > 0 {
 		t.Fatal("eligible skin")
 	}
 	delete(node, "skin")
 	primitive["targets"] = []any{map[string]any{}}
-	if meshGeometryTriangles(doc, node, primitive) > 0 {
+	if got, _ := meshGeometryTriangles(doc, node, primitive); got > 0 {
 		t.Fatal("eligible morph")
 	}
 	delete(primitive, "targets")
 	primitive["mode"] = 1
-	if meshGeometryTriangles(doc, node, primitive) > 0 {
+	if got, _ := meshGeometryTriangles(doc, node, primitive); got > 0 {
 		t.Fatal("eligible lines")
 	}
 }

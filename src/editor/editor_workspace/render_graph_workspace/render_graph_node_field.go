@@ -32,6 +32,11 @@ var (
 	renderGraphFieldControlColor = matrix.NewColor(0.085, 0.095, 0.115, 1)
 	renderGraphFieldBorderColor  = matrix.NewColor(0.22, 0.24, 0.29, 1)
 	renderGraphFieldTextColor    = matrix.NewColor(0.88, 0.90, 0.94, 1)
+	selectBorderColor            = matrix.ColorRGBInt(0x50, 0x4D, 0x4A)
+	selectTextColor              = matrix.ColorRGBInt(0xF4, 0xF4, 0xF5)
+	selectMenuColor              = matrix.ColorRGBInt(0x2B, 0x29, 0x27)
+	selectHoverColor             = matrix.ColorRGBInt(0x42, 0x3E, 0x3A)
+	selectChosenColor            = matrix.ColorRGBInt(0x4E, 0x32, 0x2C)
 )
 
 type renderGraphNodeField struct {
@@ -189,9 +194,10 @@ func (f *renderGraphNodeField) createSelect(uiMan *ui.Manager, y float32) {
 	f.selectRoot = uiMan.Add().ToPanel()
 	f.selectRoot.Init(nil, ui.ElementTypePanel)
 	f.selectRoot.DontFitContent()
-	f.selectRoot.SetColor(renderGraphFieldControlColor)
+	f.selectRoot.SetColor(matrix.ColorRGBInt(0x1B, 0x1A, 0x1A))
+	f.selectRoot.SetBorderRadius(4, 4, 4, 4)
 	f.selectRoot.SetBorderSize(1, 1, 1, 1)
-	f.selectRoot.SetBorderColor(renderGraphFieldBorderColor, renderGraphFieldBorderColor, renderGraphFieldBorderColor, renderGraphFieldBorderColor)
+	f.selectRoot.SetBorderColor(selectBorderColor, selectBorderColor, selectBorderColor, selectBorderColor)
 	f.selectRoot.Base().Layout().SetPositioning(ui.PositioningAbsolute)
 	f.selectRoot.Base().Layout().SetZ(0.2)
 	f.selectRoot.Base().Layout().Scale(f.controlWidth(), renderGraphFieldControlH)
@@ -202,9 +208,9 @@ func (f *renderGraphNodeField) createSelect(uiMan *ui.Manager, y float32) {
 
 	f.selectLabel = uiMan.Add().ToLabel()
 	f.selectLabel.Init(f.selectLabelText())
-	f.selectLabel.SetFontSize(9)
+	f.selectLabel.SetFontSize(11)
 	f.selectLabel.SetWrap(false)
-	f.selectLabel.SetColor(renderGraphFieldTextColor)
+	f.selectLabel.SetColor(selectTextColor)
 	f.selectLabel.SetBaseline(rendering.FontBaselineCenter)
 	f.selectLabel.Base().Layout().SetPositioning(ui.PositioningAbsolute)
 	f.selectLabel.Base().Layout().SetZ(0.1)
@@ -213,36 +219,38 @@ func (f *renderGraphNodeField) createSelect(uiMan *ui.Manager, y float32) {
 	f.selectRoot.AddChild(f.selectLabel.Base())
 
 	arrow := uiMan.Add().ToLabel()
-	arrow.Init("v")
-	arrow.SetFontSize(8)
+	arrow.Init("\ue5cf")
+	arrow.SetFontFace("MaterialIcons-Regular")
+	arrow.SetFontSize(14)
 	arrow.SetWrap(false)
-	arrow.SetColor(renderGraphFieldTextColor)
-	arrow.SetJustify(rendering.FontJustifyCenter)
+	arrow.SetColor(matrix.ColorRGBInt(0xBC, 0xB6, 0xB1))
 	arrow.SetBaseline(rendering.FontBaselineCenter)
 	arrow.Base().Layout().SetPositioning(ui.PositioningAbsolute)
 	arrow.Base().Layout().SetZ(0.1)
-	arrow.Base().Layout().Scale(14, renderGraphFieldControlH)
-	arrow.Base().Layout().SetOffset(f.controlWidth()-15, 0)
+	arrow.Base().Layout().Scale(18, renderGraphFieldControlH)
+	arrow.Base().Layout().SetOffset(f.controlWidth()-18, 0)
 	f.selectRoot.AddChild(arrow.Base())
 
-	f.createSelectList(uiMan, y)
+	f.createSelectList(uiMan)
 }
 
-func (f *renderGraphNodeField) createSelectList(uiMan *ui.Manager, y float32) {
+func (f *renderGraphNodeField) createSelectList(uiMan *ui.Manager) {
 	if len(f.spec.Options) == 0 {
 		return
 	}
-	const optionHeight = float32(18)
+	const optionHeight, inset = float32(23), float32(4)
+	// Allow the menu to extend past its node. The graph viewport clips it.
+	f.node.root.SetOverflow(ui.OverflowVisible)
 	f.selectList = uiMan.Add().ToPanel()
 	f.selectList.Init(nil, ui.ElementTypePanel)
 	f.selectList.DontFitContent()
-	f.selectList.SetColor(renderGraphNodeBodyColor)
+	f.selectList.SetColor(selectMenuColor)
+	f.selectList.SetBorderRadius(6, 6, 6, 6)
 	f.selectList.SetBorderSize(1, 1, 1, 1)
-	f.selectList.SetBorderColor(renderGraphFieldBorderColor, renderGraphFieldBorderColor, renderGraphFieldBorderColor, renderGraphFieldBorderColor)
+	f.selectList.SetBorderColor(selectBorderColor, selectBorderColor, selectBorderColor, selectBorderColor)
 	f.selectList.Base().Layout().SetPositioning(ui.PositioningAbsolute)
-	f.selectList.Base().Layout().SetZ(0.7)
-	f.selectList.Base().Layout().Scale(f.controlWidth(), optionHeight*float32(len(f.spec.Options)))
-	f.selectList.Base().Layout().SetOffset(renderGraphFieldControlX, y+renderGraphFieldControlH+2)
+	f.selectList.Base().Layout().SetZ(1.2)
+	f.selectList.Base().Layout().Scale(f.controlWidth(), optionHeight*float32(len(f.spec.Options))+2*inset)
 	// The list watches the misses of presses only while it is shown (see
 	// toggleSelectList), which is when hiding it does anything.
 	f.selectList.Base().AddStateMissEvent(f.hideSelectList)
@@ -254,11 +262,14 @@ func (f *renderGraphNodeField) createSelectList(uiMan *ui.Manager, y float32) {
 		row := uiMan.Add().ToPanel()
 		row.Init(nil, ui.ElementTypePanel)
 		row.DontFitContent()
-		row.SetColor(renderGraphFieldControlColor)
+		row.SetColor(selectMenuColor)
+		row.SetBorderRadius(4, 4, 4, 4)
 		row.Base().Layout().SetPositioning(ui.PositioningAbsolute)
 		row.Base().Layout().SetZ(0.05)
-		row.Base().Layout().Scale(f.controlWidth(), optionHeight)
-		row.Base().Layout().SetOffset(0, optionHeight*float32(i))
+		row.Base().Layout().Scale(f.controlWidth()-2*inset, optionHeight)
+		row.Base().Layout().SetOffset(inset, inset+optionHeight*float32(i))
+		row.Base().AddEvent(ui.EventTypeEnter, func() { row.SetColor(selectHoverColor) })
+		row.Base().AddEvent(ui.EventTypeExit, func() { f.styleSelectOption(i) })
 		row.Base().AddEvent(ui.EventTypeClick, func() {
 			f.pickSelectOption(option)
 		})
@@ -267,15 +278,24 @@ func (f *renderGraphNodeField) createSelectList(uiMan *ui.Manager, y float32) {
 
 		label := uiMan.Add().ToLabel()
 		label.Init(option.Label)
-		label.SetFontSize(9)
+		label.SetFontSize(11)
 		label.SetWrap(false)
-		label.SetColor(renderGraphFieldTextColor)
+		label.SetColor(selectTextColor)
 		label.SetBaseline(rendering.FontBaselineCenter)
 		label.Base().Layout().SetPositioning(ui.PositioningAbsolute)
 		label.Base().Layout().SetZ(0.05)
-		label.Base().Layout().Scale(f.controlWidth()-8, optionHeight)
-		label.Base().Layout().SetOffset(4, 0)
+		label.Base().Layout().Scale(f.controlWidth()-2*inset-12, optionHeight)
+		label.Base().Layout().SetOffset(6, 0)
 		row.AddChild(label.Base())
+	}
+}
+
+func (f *renderGraphNodeField) styleSelectOption(i int) {
+	row := f.selectList.Child(i).ToPanel()
+	if f.spec.Options[i].Label == f.selectLabelText() {
+		row.SetColor(selectChosenColor)
+	} else {
+		row.SetColor(selectMenuColor)
 	}
 }
 
@@ -286,6 +306,21 @@ func (f *renderGraphNodeField) toggleSelectList() {
 	if f.selectList.Base().IsActive() {
 		f.hideSelectList()
 	} else {
+		for i := range f.spec.Options {
+			f.styleSelectOption(i)
+		}
+		// Prefer opening below the field, flipping up near the viewport edge.
+		list := f.selectList.Base().Layout()
+		control := f.selectRoot.Base().Layout()
+		anchor := control.Offset()
+		origin := f.node.root.Base().Layout().Offset()
+		limit := f.node.graph.root.Base().Layout().PixelSize().Subtract(list.PixelSize())
+		x, y := anchor.X(), anchor.Y()+renderGraphFieldControlH+3
+		if origin.Y()+y > limit.Y() {
+			y = anchor.Y() - list.PixelSize().Y() - 3
+		}
+		list.SetOffset(matrix.Clamp(origin.X()+x, 0, max(0, limit.X()))-origin.X(),
+			matrix.Clamp(origin.Y()+y, 0, max(0, limit.Y()))-origin.Y())
 		f.selectList.Base().Show()
 		f.selectList.Base().WatchMisses(true)
 	}

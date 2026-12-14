@@ -1,0 +1,199 @@
+#version 450
+
+// One leaf per invocation (ID queries) or workgroup (instance records).
+// The persistent placement IDs
+// stay in index order. Bit i in the output selects placement first+i.
+// See rendering/scene_visibility/cells.go for the uint32 buffer layout.
+layout(local_size_x=64) in;
+layout(std430,set=0,binding=0) buffer Cells { uint data[]; };
+
+#ifdef KAIJU_STATIC_HIZ
+#include "depth_occlusion.glsl"
+layout(push_constant) uniform History {
+    mat4 clipFromWorld;
+    uvec2 size;
+} history;
+shared uint rejected;
+
+void addRejections(uint pose, uint count) {
+    if (count != 0)
+        atomicAdd(data[data[3] + 5*data[4]*gl_NumWorkGroups.y + pose], count);
+}
+#endif
+
+vec3 read3(uint at) {
+    return uintBitsToFloat(uvec3(data[at], data[at+1], data[at+2]));
+}
+
+// Keep the CPU plane equation's operand order on boundaries.
+float distanceToPlane(vec3 p, vec3 n, float offset) {
+    precise float d = n.x*p.x + n.y*p.y + n.z*p.z + offset;
+    return d;
+}
+
+const uint outside = 64u; // distinct from the six partial-plane bits
+
+uint cellPlanes(vec3 lo, vec3 hi, uint camera, uint sides) {
+    uint partial = 0;
+    for (uint i = 0; i < 6; ++i) {
+        uint at = camera + i*4;
+        vec3 normal = read3(at);
+        float offset = uintBitsToFloat(data[sides != 0 && i < 4 ? sides+i : at+3]);
+        bvec3 positive = greaterThan(normal, vec3(0.0));
+        if (distanceToPlane(mix(lo, hi, positive), normal, offset) < 0.0) return outside;
+        if (distanceToPlane(mix(hi, lo, positive), normal, offset) < 0.0) partial |= 1u << i;
+    }
+    return partial;
+}
+
+bool intersects(vec3 low, vec3 high, uint camera, uint sides, uint bits) {
+    if (bits == outside) return false;
+    for (; bits != 0; bits &= bits-1) {
+        uint i = uint(findLSB(bits));
+        uint at = camera + 4*i;
+        vec3 normal = read3(at);
+        vec3 p = mix(low, high, greaterThan(normal, vec3(0.0)));
+        float offset = uintBitsToFloat(data[sides != 0 && i < 4 ? sides+i : at+3]);
+        if (distanceToPlane(p, normal, offset) < 0.0) return false;
+    }
+    return true;
+}
+
+uint classify(uint cell, uint camera, uint start, uint stepSize) {
+    vec3 lo = read3(cell+2), hi = read3(cell+5);
+    uint partial = cellPlanes(lo, hi, camera, 0);
+    uint other = outside, sides = 0;
+    // Static records reserve the leading model words of the shared template.
+    // A diagonal shadow scroll supplies four alternate side-plane offsets
+    // here. The two strips share depth, LOD and one compacted draw stream.
+    if (data[9]-data[10] >= 16 && gl_NumWorkGroups.y == 1 && data[4] == 1) {
+        uint at = data[1]-data[9];
+        if (data[at] != 0) {
+            sides = at+1;
+            other = cellPlanes(lo, hi, camera, sides);
+        }
+    }
+    if (partial == outside && other == outside) return 0;
+    if (other == 0) partial = 0;
+    uint count = data[cell+1];
+    uint mask = 0xffffffffu >> (32u-count);
+    vec3 detail = read3(camera+27);
+#ifdef KAIJU_STATIC_HIZ
+    bool useDepth = history.size.x != 0;
+    if (partial == 0 && detail.x == 0.0 && !useDepth) return mask;
+#else
+    if (partial == 0 && detail.x == 0.0) return mask;
+#endif
+
+    for (uint j = start; j < count; j += stepSize) {
+        uint box = data[cell] + 6*j;
+        vec3 low = read3(box), high = read3(box+3);
+        if (detail.x != 0.0) {
+            precise vec3 delta = (low+high)*0.5 - read3(camera+24);
+            precise vec3 extent = (high-low)*0.5;
+            precise float d2 = dot(delta, delta);
+            precise float r2 = dot(extent, extent)*detail.x*detail.x;
+            if (r2 < detail.y*detail.y*d2 || (detail.z != 0.0 && r2 >= detail.z*detail.z*d2)) {
+                mask &= ~(1u << j);
+                continue;
+            }
+        }
+        if (!intersects(low, high, camera, 0, partial) &&
+            !intersects(low, high, camera, sides, other)) {
+            mask &= ~(1u << j);
+            continue;
+        }
+#ifdef KAIJU_STATIC_HIZ
+        if (useDepth && depthBoxOccluded(low, high, history.clipFromWorld, history.size)) {
+            mask &= ~(1u << j);
+            // The cooperative path needs just one global counter update
+            // per leaf. The large-dispatch fallback owns a leaf per lane.
+            if (stepSize == 32) atomicAdd(rejected, 1u);
+            else addRejections(gl_GlobalInvocationID.y, 1u);
+        }
+#endif
+    }
+    return mask;
+}
+
+// Classify the 32 boxes together. Each half of the workgroup then copies
+// consecutive words of a record, rather than striding through 64 leaves.
+shared uint visible;
+shared uint firstInstance;
+shared uint sources[32];
+
+uint sourceStride() {
+    return (data[8]-data[7])/data[6];
+}
+
+void compactLeaf(uint index, uint pose) {
+    uint lane = gl_LocalInvocationIndex;
+    uint cell = data[1] + 10*index;
+    if (lane == 0) visible = 0;
+#ifdef KAIJU_STATIC_HIZ
+    if (lane == 0) rejected = 0;
+#endif
+    barrier();
+    if (lane < data[cell+1]) {
+        uint bit = 1u << lane;
+        if ((classify(cell, 11 + 30*pose, lane, 32) & bit) != 0)
+            atomicOr(visible, bit);
+    }
+    barrier();
+    uint mask = visible;
+    if (lane == 0) {
+#ifdef KAIJU_STATIC_HIZ
+        addRejections(pose, rejected);
+#endif
+        data[data[2] + pose*data[0] + index] = mask;
+        if (mask != 0) {
+            uint command = data[3] + 5*(pose*data[4] + data[cell+8]);
+            firstInstance = data[command+4] + atomicAdd(data[command+1], uint(bitCount(mask)));
+        }
+    }
+    uint stride = data[9], tail = data[10];
+    if (lane < 32 && (mask & (1u << lane)) != 0) {
+        uint offset = uint(bitCount(mask & ((1u << lane)-1u)));
+        sources[offset] = data[7] + (data[cell+9] + lane)*sourceStride();
+    }
+    barrier();
+    if (mask == 0) return;
+    uint dst = data[8] + (pose*data[6] + firstInstance)*stride;
+    uint words = uint(bitCount(mask))*stride;
+    for (uint i = lane; i < words; i += gl_WorkGroupSize.x) {
+        uint j = i % stride;
+        uint src = j < stride-tail ? sources[i/stride]+j : data[1]-stride+j;
+        data[dst+i] = data[src];
+    }
+}
+
+void main() {
+    uint index = gl_GlobalInvocationID.x, pose = gl_GlobalInvocationID.y;
+    uint count = data[0];
+    if (data[9] != 0 && gl_NumWorkGroups.x == count) {
+        compactLeaf(gl_WorkGroupID.x, pose);
+        return;
+    }
+    if (index >= count) return;
+    uint cell = data[1] + 10*index;
+    uint mask = classify(cell, 11 + 30*pose, 0, 1);
+    data[data[2] + pose*count + index] = mask;
+    if (mask == 0 || data[4] == 0) return;
+
+    // One reservation per nonempty leaf, with separate command counters for
+    // every prototype and view. Leaves partition each reserved region.
+    uint command = data[3] + 5*(pose*data[4] + data[cell+8]);
+    uint first = data[command+4] + atomicAdd(data[command+1], uint(bitCount(mask)));
+    uint stride = data[9], tail = data[10];
+    uint dst = data[8] + (pose*data[6] + first)*max(stride, 1u);
+    for (uint bits = mask; bits != 0; bits &= bits-1) {
+        uint placement = data[cell+9] + uint(findLSB(bits));
+        if (stride == 0) {
+            data[dst++] = data[data[5]+placement];
+        } else {
+            uint src = data[7] + placement*sourceStride();
+            for (uint j = 0; j < stride-tail; ++j) data[dst++] = data[src+j];
+            for (uint j = 0; j < tail; ++j) data[dst++] = data[data[1]-tail+j];
+        }
+    }
+}

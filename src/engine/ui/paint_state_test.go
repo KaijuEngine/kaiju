@@ -12,7 +12,8 @@ func TestNESPaintStatePreservesUIStride(t *testing.T) {
 	// keep per-frame lookups off weak pointers and the named data map, and
 	// the layout's cached pixel size, which keeps layout off world matrices.
 	// Event handlers live in a table allocated on first use (see UI.Event).
-	if unsafe.Sizeof(uintptr(0)) == 8 && unsafe.Sizeof(UI{}) > 904 {
+	// The embedded engine.Entity holds a components pointer (8 bytes).
+	if unsafe.Sizeof(uintptr(0)) == 8 && unsafe.Sizeof(UI{}) > 912 {
 		t.Fatal("paint enlarged pooled UI")
 	}
 }

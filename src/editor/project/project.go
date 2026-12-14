@@ -10,16 +10,17 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
-	"time"
 
 	"kaijuengine.com/editor/codegen"
 	"kaijuengine.com/editor/internal/gobuild"
@@ -33,7 +34,6 @@ import (
 	"kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_particles"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_physics"
-	"kaijuengine.com/engine_entity_data/engine_entity_data_terrain"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -61,18 +61,24 @@ type Project struct {
 	cacheDatabase       content_database.Cache
 	Settings            Settings
 	entityData          []codegen.GeneratedType
-	entityDataMap       map[string]*codegen.GeneratedType
-	contentSerializers  map[string]func(content_archive.FileReader, []byte) ([]byte, error)
-	readingCode         bool
-	isCompiling         atomic.Bool
+	entityDataMap       stageBindings
+	readCodeMu          sync.Mutex
+	entityDataMu        sync.RWMutex
+	buildMu             sync.Mutex
 }
 
-// EntityData returns all of the generated/reflected entity data binding types
-func (p *Project) EntityData() []codegen.GeneratedType { return p.entityData }
+// EntityData returns a read-only snapshot of the discovered bindings.
+func (p *Project) EntityData() []codegen.GeneratedType {
+	p.entityDataMu.RLock()
+	defer p.entityDataMu.RUnlock()
+	return p.entityData
+}
 
 // EntityDataBinding will search through the generated/reflected entity data
 // binding types for the one with the matching registration key
 func (p *Project) EntityDataBinding(name string) (codegen.GeneratedType, bool) {
+	p.entityDataMu.RLock()
+	defer p.entityDataMu.RUnlock()
 	if g, ok := p.entityDataMap[name]; !ok {
 		return codegen.GeneratedType{}, ok
 	} else {
@@ -98,7 +104,14 @@ func (p *Project) CacheDatabase() *content_database.Cache {
 // function can fail if the project path already exists and is not empty, or if
 // the supplied path is to that of a file and not a folder.
 func (p *Project) Initialize(path, templatePath string, editorVersion float64) error {
+	return p.InitializeWithEngine(path, templatePath, editorVersion, EngineConfig{Mode: "managed"})
+}
+
+func (p *Project) InitializeWithEngine(path, templatePath string, editorVersion float64, config EngineConfig) error {
 	defer tracing.NewRegion("Project.Initialize").End()
+	if config.Mode == "" {
+		config.Mode = "managed"
+	}
 	var err error
 	if err = ensurePathIsNewOrEmpty(path); err != nil {
 		return err
@@ -107,14 +120,35 @@ func (p *Project) Initialize(path, templatePath string, editorVersion float64) e
 		return err
 	}
 	if templatePath != "" {
-		if s, err := os.Stat(templatePath); err != nil && s.IsDir() {
+		if s, err := os.Stat(templatePath); err != nil || s.IsDir() {
 			return fmt.Errorf("the path '%s' is not a valid template", templatePath)
 		}
+	}
+	// Validate the requested SDK before writing any game files so a failed
+	// checkout or pin can be corrected and retried in the same directory.
+	config, engineRoot, err := p.fileSystem.ResolveEngine(config, true)
+	if err != nil {
+		return err
+	}
+	if templatePath != "" {
 		if err = filesystem.Unzip(templatePath, path); err != nil {
 			return err
 		}
-		p.TryUpgrade()
-	} else if err = p.fileSystem.SetupStructure(); err != nil {
+		if err = p.fileSystem.MkdirAll(project_file_system.StockFolder, 0755); err != nil {
+			return err
+		}
+		if !p.fileSystem.Exists(project_file_system.ProjectConfigFile) {
+			if err = p.fileSystem.WriteFile(project_file_system.ProjectConfigFile, []byte("{}"), 0600); err != nil {
+				return err
+			}
+		}
+		if err = p.fileSystem.RefreshStock(); err != nil {
+			return err
+		}
+	} else if err = p.fileSystem.SetupStructure(engineRoot); err != nil {
+		return err
+	}
+	if err = p.createAgentGuides(); err != nil {
 		return err
 	}
 	if err = p.cacheDatabase.Build(&p.fileSystem); err != nil {
@@ -126,6 +160,12 @@ func (p *Project) Initialize(path, templatePath string, editorVersion float64) e
 		return ConfigLoadError{Err: err}
 	}
 	p.Settings.EditorVersion = editorVersion
+	if err = p.useEngine(config, engineRoot); err != nil {
+		return err
+	}
+	if err = p.Settings.Save(&p.fileSystem); err != nil {
+		return err
+	}
 	p.commonInit()
 	return nil
 }
@@ -166,12 +206,22 @@ func (p *Project) Open(path string) error {
 	if err = p.Settings.load(&p.fileSystem); err != nil {
 		return ConfigLoadError{Err: err}
 	}
+	if p.fileSystem.Exists(project_file_system.EngineConfigFile) {
+		cfg, err := p.EngineConfig()
+		if err != nil {
+			return err
+		}
+		if cfg.Mode != "embedded" || p.fileSystem.Exists(project_file_system.KaijuSrcFolder) {
+			if err := p.configureEngine(cfg, false); err != nil {
+				return err
+			}
+		}
+	}
 	p.commonInit()
 	return nil
 }
 
 func (p *Project) commonInit() {
-	p.initializeCustomSerializers()
 	if err := p.PackageDebug(); err != nil {
 		slog.Warn("writing initial debug index", "error", err)
 	}
@@ -195,7 +245,9 @@ func (p *Project) SetName(name string) {
 		p.OnNameChange(p.Settings.Name)
 	}
 	p.Settings.Android.RootProjectName = p.Settings.Name
-	p.writeProjectTitle()
+	if err := p.writeProjectTitle(); err != nil {
+		slog.Error("could not set the title in source", "error", err)
+	}
 }
 
 // CompileDebug will build all of the Go code for the project without
@@ -234,27 +286,114 @@ func (p *Project) CompileWithTags(tags ...string) {
 	}
 }
 
-// CompileChecked returns compilation errors to non-interactive callers.
+// CompileChecked compiles without packaging or starting the game.
 func (p *Project) CompileChecked(tags ...string) error {
+	p.buildMu.Lock()
+	defer p.buildMu.Unlock()
+	if _, err := p.prepareBindings(tags, gobuild.Environment()); err != nil {
+		return err
+	}
+	_, err := p.compile(tags...)
+	return err
+}
+
+// BuildDesktop compiles and packages one build. If provided, start receives
+// the exact executable produced by this build while the output is still
+// protected from concurrent builds. It should return once the process starts.
+func (p *Project) BuildDesktop(reader content_archive.FileReader, start func(string) error, tags ...string) error {
+	p.buildMu.Lock()
+	defer p.buildMu.Unlock()
+	bindings, err := p.prepareBindings(tags, gobuild.Environment())
+	if err != nil {
+		return err
+	}
+	packaged := make(chan error, 1)
+	go func() {
+		if slices.Contains(tags, "debug") {
+			packaged <- p.PackageDebug()
+		} else {
+			packaged <- p.packageWithBindings(reader, bindings)
+		}
+	}()
+	path, compileErr := p.compile(tags...)
+	packageErr := <-packaged
+	if packageErr != nil {
+		packageErr = fmt.Errorf("package game content: %w", packageErr)
+	}
+	if err := errors.Join(compileErr, packageErr); err != nil {
+		return err
+	}
+	if start != nil {
+		// Running a game to inspect it executes package initializers. Only
+		// do this for an explicitly requested debug launch.
+		if slices.Contains(tags, "debug") {
+			if err := p.verifyCompiledBindings(path, bindings); err != nil {
+				return fmt.Errorf("verify game component registry: %w", err)
+			}
+		}
+		return start(path)
+	}
+	return nil
+}
+
+// Discover again for the exact target before both packaging and compilation.
+// A cached inspector snapshot may be stale or include debug-only components.
+func (p *Project) prepareBindings(tags, env []string) ([]codegen.GeneratedType, error) {
+	if p.fileSystem.Exists(project_file_system.EngineConfigFile) {
+		cfg, err := p.EngineConfig()
+		if err != nil {
+			return nil, err
+		}
+		// Open and SetEngine have already verified the SDK. Reuse that
+		// root so Play does not hash the entire runtime on each build.
+		root, err := p.fileSystem.EngineRoot()
+		if err != nil {
+			return nil, err
+		}
+		if err := p.useEngine(cfg, root); err != nil {
+			return nil, err
+		}
+	} else if err := p.writeProjectTitle(); err != nil {
+		return nil, err
+	}
+	data, err := p.discoverEntityData(tags, env)
+	if err != nil {
+		return nil, fmt.Errorf("discover game components: %w", err)
+	}
+	for _, g := range data {
+		if _, err := validatedComponentSchema(g); err != nil {
+			return nil, err
+		}
+	}
+	if err := p.fileSystem.WriteDataBindingRegistryInit(data); err != nil {
+		return nil, fmt.Errorf("write data binding registry: %w", err)
+	}
+	return data, nil
+}
+
+func (p *Project) compile(tags ...string) (string, error) {
 	defer tracing.NewRegion("Project.CompileWithTags").End()
-
-	for !p.isCompiling.CompareAndSwap(false, true) {
-		time.Sleep(time.Millisecond)
+	name := "game"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
 	}
-	defer p.isCompiling.Store(false)
-
-	if !p.fileSystem.Exists(project_file_system.ProjectCodeGameTitle) {
-		p.writeProjectTitle()
+	path, err := filepath.Abs(p.fileSystem.FullPath(filepath.Join(project_file_system.ProjectBuildFolder, name)))
+	if err != nil {
+		return "", fmt.Errorf("resolve game executable: %w", err)
 	}
-	if err := p.fileSystem.WriteDataBindingRegistryInit(p.entityData); err == nil {
-		slog.Info("successfully created data binding init registry")
-	} else {
-		return fmt.Errorf("write data binding registry: %w", err)
+	// A successful command can still omit its output (e.g. GOFLAGS=-n).
+	// Publish only an executable created by this invocation.
+	if err := p.fileSystem.MkdirAll(project_file_system.ProjectBuildFolder, 0755); err != nil {
+		return "", fmt.Errorf("prepare game build folder: %w", err)
 	}
-	args := []string{
-		"build",
-		"-o", project_file_system.ProjectBuildFolder + "/",
+	temp, err := os.MkdirTemp(filepath.Dir(path), ".kaiju-build-")
+	if err != nil {
+		return "", fmt.Errorf("prepare game build: %w", err)
 	}
+	defer os.Remove(temp)
+	output := filepath.Join(temp, name)
+	defer os.Remove(output)
+	args := []string{"build", "-o", output}
 	if len(tags) > 0 {
 		tagList := strings.Join(tags, ",")
 		slog.Info("compiling the project with tags", "tags", tagList)
@@ -267,14 +406,18 @@ func (p *Project) CompileChecked(tags ...string) error {
 	}
 	args = append(args, "./src")
 	cmd := gobuild.Command(args...)
+	cmd.Env = p.buildEnvironment(cmd.Env)
 	cmd.Dir = p.fileSystem.Name()
 	var stderr, stdout bytes.Buffer
 	cmd.Stderr, cmd.Stdout = &stderr, &stdout
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("compile: %w\n%s%s", err, stdout.String(), stderr.String())
+		return "", fmt.Errorf("compile: %w\n%s%s", err, stdout.String(), stderr.String())
 	}
-	slog.Info("project executable successfully compiled")
-	return nil
+	if err := os.Rename(output, path); err != nil {
+		return "", fmt.Errorf("publish game executable: %w", err)
+	}
+	slog.Info("project executable successfully compiled", "path", path)
+	return path, nil
 }
 
 func (p *Project) packagePath() string {
@@ -286,7 +429,13 @@ func (p *Project) PackageDebug() error {
 }
 
 func (p *Project) Package(reader content_archive.FileReader) error {
+	return p.packageWithBindings(reader, p.EntityData())
+}
+
+func (p *Project) packageWithBindings(reader content_archive.FileReader, bindings []codegen.GeneratedType) error {
 	defer tracing.NewRegion("Project.Package").End()
+	byID := bindingsByID(bindings)
+	toc := content_database.TableOfContents{}
 	outPath := p.packagePath()
 	allReferencedContent, err := p.packageContent()
 	if err != nil {
@@ -300,8 +449,11 @@ func (p *Project) Package(reader content_archive.FileReader) error {
 			Key:      allReferencedContent[i].Id(),
 			FullPath: filepath.Join(p.fileSystem.FullPath(relPath)),
 		}
-		if s, ok := p.contentSerializers[allReferencedContent[i].Config.Type]; ok {
-			sc.CustomSerializer = s
+		switch allReferencedContent[i].Config.Type {
+		case (content_database.Stage{}).TypeName():
+			sc.CustomSerializer = byID.stageArchiveSerializer
+		case toc.TypeName():
+			sc.CustomSerializer = toc.ArchiveSerializer
 		}
 		files = append(files, sc)
 		// Preserve the original product for source queries and legacy draws.
@@ -380,45 +532,40 @@ func (p *Project) Package(reader content_archive.FileReader) error {
 	return err
 }
 
-func (p *Project) Run(args ...string) {
-	defer tracing.NewRegion("Project.Run").End()
-	if len(args) > 0 {
-		slog.Info("compiling the project with args", "args", strings.Join(args, ","))
-	} else {
-		slog.Info("compiling the project")
+// BuildGame runs the same checked build for Play, Play Current Stage and Build.
+func (p *Project) BuildGame(mode GameBuildMode, reader content_archive.FileReader, play bool, args ...string) error {
+	var tags []string
+	switch mode {
+	case GameBuildModeDebug:
+		tags = []string{"debug"}
+	case GameBuildModeRelease:
+	default:
+		return fmt.Errorf("invalid game build mode %d", mode)
 	}
-	files, err := p.fileSystem.ReadDir(project_file_system.ProjectBuildFolder)
-	if err != nil {
-		slog.Error("failed to run, could not locate the files in the project's build folder", "error", err)
-		return
+	var start func(string) error
+	if play {
+		start = func(path string) error { return p.startGame(path, args...) }
 	}
-	target := ""
-	for i := range files {
-		if filepath.Ext(files[i].Name()) == ".dat" {
-			continue
-		}
-		target = files[i].Name()
-	}
-	if target == "" {
-		slog.Error("failed to run, could not find the executable file")
-		return
-	}
-	target = filepath.Join(project_file_system.ProjectBuildFolder, target)
-	targetPath := p.fileSystem.FullPath(target)
-	cmd := exec.Command(targetPath, args...)
+	return p.BuildDesktop(reader, start, tags...)
+}
+
+func (p *Project) startGame(path string, args ...string) error {
+	defer tracing.NewRegion("Project.startGame").End()
+	cmd := exec.Command(path, args...)
 	cmd.Dir = p.fileSystem.Name()
-	outPipe, err := cmd.StderrPipe()
+	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		slog.Warn("failed to grab the stdout pipe, no logs will be read")
-		return
+		return fmt.Errorf("open game stderr: %w", err)
 	}
-
-	scanner := bufio.NewScanner(outPipe)
 	if err := cmd.Start(); err != nil {
-		slog.Error("failed to run", "error", err)
-		return
+		return fmt.Errorf("start game: %w", err)
 	}
+	go monitorGame(cmd, stderr)
+	return nil
+}
 
+func monitorGame(cmd *exec.Cmd, stderr io.Reader) {
+	scanner := bufio.NewScanner(stderr)
 	asStr := func(k string, m map[string]any) (string, bool) {
 		if iface, ok := m[k]; ok {
 			if v, ok := iface.(string); ok {
@@ -453,6 +600,7 @@ func (p *Project) Run(args ...string) {
 	}
 	if err := scanner.Err(); err != nil {
 		slog.Warn("failed while reading process logs", "error", err)
+		io.Copy(io.Discard, stderr)
 	}
 	if err := cmd.Wait(); err != nil {
 		slog.Error("process exited with error", "error", err)
@@ -461,48 +609,36 @@ func (p *Project) Run(args ...string) {
 
 func (p *Project) ReadSourceCode() {
 	defer tracing.NewRegion("Project.ReadSourceCode").End()
-	if p.readingCode {
-		return
-	}
-	p.readingCode = true
-	defer func() {
-		p.ensureBuiltInEntityDataBindings()
-		p.entityDataMap = make(map[string]*codegen.GeneratedType)
-		for i := range p.entityData {
-			p.entityDataMap[p.entityData[i].RegisterKey] = &p.entityData[i]
-		}
-		slog.Info("completed reading through code for bindable data", "count", len(p.entityData))
-		p.OnEntityDataUpdated.Execute(p.entityData)
-		p.readingCode = false
-	}()
-
-	p.entityData = p.entityData[:0]
-	p.entityDataMap = make(map[string]*codegen.GeneratedType)
+	// A creation request during a focus scan must include the new script.
+	p.readCodeMu.Lock()
+	defer p.readCodeMu.Unlock()
 	slog.Info("reading through project code to find bindable data")
-	kaijuRoot, err := os.OpenRoot(filepath.Join(p.fileSystem.Name(), "kaiju"))
+	p.buildMu.Lock()
+	data, err := p.discoverEntityData([]string{"debug"}, gobuild.Environment())
 	if err != nil {
-		slog.Error("failed to read the kaiju source code folder for the project", "error", err)
-		return
+		slog.Error("failed to refresh entity data", "error", err)
+		if p.EntityData() != nil {
+			p.buildMu.Unlock()
+			return
+		}
 	}
-	defer kaijuRoot.Close()
+	// A focus-triggered scan can overlap a stage load or build. Never
+	// expose a half-populated registry or reuse a previous snapshot's array.
+	p.entityDataMu.Lock()
+	p.entityData = data
+	p.ensureBuiltInEntityDataBindings()
+	p.entityDataMap = bindingsByID(p.entityData)
+	data = p.entityData
+	p.entityDataMu.Unlock()
+	p.buildMu.Unlock()
+	slog.Info("completed reading through code for bindable data", "count", len(data))
+	p.OnEntityDataUpdated.Execute(data)
+}
 
-	kaijuBindings, err := os.OpenRoot(filepath.Join(p.fileSystem.Name(), "kaiju/engine_entity_data"))
-	if err != nil {
-		slog.Error("failed to read the kaiju engine entity data folder for the project", "error", err)
-		return
-	}
-	defer kaijuBindings.Close()
+var componentPackages = []string{"kaijuengine.com/engine_entity_data/...", "./src/..."}
 
-	srcRoot, err := os.OpenRoot(filepath.Join(p.fileSystem.Name(), "src"))
-	if err != nil {
-		slog.Error("failed to read the source code folder for the project", "error", err)
-		return
-	}
-	defer srcRoot.Close()
-
-	a, _ := codegen.Walk(kaijuRoot, kaijuBindings, "kaijuengine.com")
-	b, _ := codegen.Walk(srcRoot, srcRoot, p.fileSystem.ReadModName())
-	p.entityData = append(a, b...)
+func (p *Project) discoverEntityData(tags, env []string) ([]codegen.GeneratedType, error) {
+	return codegen.Discover(p.fileSystem.Name(), componentPackages, tags, p.buildEnvironment(env))
 }
 
 func (p *Project) ensureBuiltInEntityDataBindings() {
@@ -511,7 +647,6 @@ func (p *Project) ensureBuiltInEntityDataBindings() {
 		codegen.GeneratedTypeFromValue(engine_entity_data_light.BindingKey(), engine_entity_data_light.LightEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_particles.BindingKey(), engine_entity_data_particles.ParticleSystemEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_physics.BindingKey(), engine_entity_data_physics.Box3DBodyEntityData{}),
-		codegen.GeneratedTypeFromValue(engine_entity_data_terrain.BindingKey(), engine_entity_data_terrain.TerrainEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_tween_transform.TimelineBindingKey(), engine_entity_data_tween_transform.TimelineEntityData{}),
 	}
 	for _, joint := range engine_entity_data_physics.JointBindings() {
@@ -532,12 +667,19 @@ func (p *Project) ensureBuiltInEntityDataBindings() {
 }
 
 func (p *Project) TryUpgrade() error {
-
-	if err := p.fileSystem.TryUpgrade(); err != nil {
+	p.buildMu.Lock()
+	defer p.buildMu.Unlock()
+	config, err := p.EngineConfig()
+	if err != nil {
 		return err
 	}
-	p.writeProjectTitle()
-	return nil
+	if config.Mode == "managed" {
+		config.Version = ""
+	}
+	if err := p.configureEngine(config, true); err != nil {
+		return err
+	}
+	return p.fileSystem.RefreshStock()
 }
 
 func (p *Project) ExportAsTemplate(path, name string) error {
@@ -550,7 +692,8 @@ func (p *Project) ExportAsTemplate(path, name string) error {
 		return fmt.Errorf("export template path '%s' already exists: %v", fullPath, err)
 	}
 	err := filesystem.Zip(p.fileSystem.FullPath(""), fullPath,
-		[]string{"database/project.json"},
+		[]string{project_file_system.ProjectConfigFile, project_file_system.EngineConfigFile,
+			project_file_system.ProjectWorkFile, project_file_system.ProjectWorkFile + ".sum", gameConfigFile},
 		[]string{"build", "kaiju", ".kaiju"},
 		[]string{".exe"})
 	if err != nil {

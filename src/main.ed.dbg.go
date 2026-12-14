@@ -9,6 +9,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"io/fs"
 	"os"
@@ -16,9 +17,7 @@ import (
 
 	"kaijuengine.com/bootstrap"
 	"kaijuengine.com/editor"
-	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_file_system"
-	"kaijuengine.com/engine"
 )
 
 type srcRoot struct{ *os.Root }
@@ -29,6 +28,7 @@ func (r srcRoot) ReadDir(name string) ([]os.DirEntry, error) {
 }
 
 func init() {
+	flag.Usage = editor.AutomationUsage
 	// TODO:  A different working directory could be set, "src" wouldn't work
 	fs, err := os.OpenRoot("src")
 	if err != nil {
@@ -38,26 +38,11 @@ func init() {
 }
 
 func getGame() bootstrap.GameInterface {
-	if handled, err := editor.AutomationCLI(os.Args[1:]); handled {
+	if handled, err := editor.CLI(os.Args[1:]); handled {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		os.Exit(0)
-	}
-	if engine.LaunchParams.NewProject != "" {
-		editor.CreateNewProjectFromCLI(engine.LaunchParams.NewProject)
-		os.Exit(0)
-	}
-	if engine.LaunchParams.UpgradeProject != "" {
-		project := project.Project{}
-		if err := project.Open(engine.LaunchParams.UpgradeProject); err != nil {
-			panic(err)
-		}
-		if err := project.TryUpgrade(); err != nil {
-			panic(err)
-		}
-		fmt.Printf("Project (%s) successfully upgraded", engine.LaunchParams.UpgradeProject)
 		os.Exit(0)
 	}
 	return editor.EditorGame{}

@@ -2,6 +2,12 @@
 
 Use the same Lua script in the Scripting workspace, in a terminal or from an [MCP client](automation_mcp.md). The four MCP tools are `help`, `inspect`, `execute` and `capture`. Choose a session before editing. Headless commands read the saved project. Attaching to an editor sees its unsaved changes and uses its undo stack.
 
+## Start as an agent
+
+Run the editor executable with `--help` for commands, `guide` for a standalone Markdown walkthrough or `help stage` for JSON examples from this build. None needs a project. New games include the walkthrough in `AGENTS.md` and a `CLAUDE.md` pointer. Templates can supply their own instructions. Opening and upgrading a project leave these files alone.
+
+With an existing MCP connection, call `inspect` with `{"query":"session"}`. Check the mode and capabilities. Search `help` for `stage`, `assets`, `animation`, `ui` or `game` as appropriate. A command such as `inspect stage.summary --project DIR` reads a saved stage. Use `--attach` to read unsaved editor state. For the full documentation map, see [llms.txt](../llms.txt).
+
 ## Try a stage
 
 Build the editor according to [Build from source](build_from_source.md). These examples use PowerShell from the repository root. Use a new project for the example. The [courtyard script](../examples/automation/courtyard.lua) updates existing objects by name if they are present.
@@ -33,6 +39,7 @@ For a direct local run, paste Lua in **Scripting** and choose **Run**. The works
 
 | Command | Behavior |
 | --- | --- |
+| `guide` | Print the project agent guide as Markdown without connecting to a server. |
 | `help [query]` | Search the available Lua API. No project is required for offline help. |
 | `inspect [query]` | Read state. Try `session`, `stage.summary`, `stage.components`, `stage.list`, `assets.list` or `history.list`. |
 | `eval 'return ...'` | Execute inline Lua. Use `return` for the JSON value. |
@@ -62,13 +69,76 @@ return s:find("Block_*")
 - Assign complete local or world vectors, such as `e.worldPosition=vec3(0,1,0)`. Read components as `e.position.x`. Mutating a nested Lua table alone changes a copy. Use `s:get(e.id)` to fetch a fresh handle after changing another object. Rotations use degrees.
 - Set `e.parent` to another handle or `nil`. Use `e.locked` to protect an object. Create a primitive, an empty `entity`, a built-in component or a `template` with `{template=id}`.
 - Find project content with `kaiju.assets.list("Stone*")` and `kaiju.assets.get(id)`. Assign mesh, material and texture references to existing assets. The basic shader supports RGBA `Color`.
-- Query `kaiju.stage.components()` for built-in field names and defaults. Use `e.components={light={Intensity=2}}` or `s:create("camera",{fields={FOV=60}})`. Other bindings include rigid bodies, joints, terrain, particles, music, sound, skin animation and transform tweens. Custom game bindings are preserved. `kaiju.terrain.sample(id,x,z)` reads height, weights and layers.
+- Query `kaiju.stage.components()` for built-in field names and defaults. Use `e.components={light={Intensity=2}}` or `s:create("camera",{fields={FOV=60}})`. Other bindings include rigid bodies, joints, particles, music, sound, skin animation and transform tweens. Custom game bindings are preserved.
 - In the editor, use `kaiju.viewport.selection()`, `kaiju.viewport.pick(x,y)` and `kaiju.viewport.frame_all()`. Run `kaiju.viewport.mode("wireframe")` separately. Other modes are `normal`, `unlit` and `profile`.
 - `actions.definitions()`, `actions.list("spawn")`, `actions.can_run(id,params)` and `actions.run(id,params)` expose editor actions. A permitted run queues one action in its own script. Check the response's `action` field. Discovery can include actions excluded from remote use, including the unrestricted plugin script runner.
 
 Each execute call uses a fresh restricted Lua VM. Scripts can grow a stage to 100,000 entities and nest objects up to 128 levels deep. Persist values in the stage or return them to the caller. Script errors discard pending stage changes. A successful script applies the edits as one undo step and reports added, modified and removed IDs. An explicit `kaiju.history.transaction(label,fn)` aborts the entire batch if the function fails. Invoke `kaiju.history.undo()` and `kaiju.history.redo()` in separate calls. Undo affects memory. Save again to change disk.
 
 Saving, building and launching through the editor require separate grants. Editor builds save the stage first, so they also need the save grant. Launch actions require all three. Switching workspaces can write settings and requires the save grant. The editor locks the project against simultaneous headless writes. A stale offline save reports a conflict. Reopen the stage and reapply the change after inspection.
+
+## Inspect component schemas
+
+Use `kaiju.supports("components")` to check availability. The same calls work
+in a headless project, the Scripting workspace and an instrumented debug game.
+They read field definitions without attaching a component or changing the stage.
+
+```lua
+local matches = kaiju.components.list{query="Camera*", limit=10}
+for _, row in ipairs(matches) do
+    if row.name == "CameraEntityData" then
+        return kaiju.components.describe{id=row.id}
+    end
+end
+```
+
+The list contains `id`, `name`, `language` and `version` in ID order. The optional
+`query` matches a case-insensitive substring or glob on the ID or name.
+Use the exact returned ID for `describe` to get the ordered [fields and their
+metadata](../editor/programming/data_binding.md#component-schemas). For the
+writable built-in aliases and their initial values, keep using `kaiju.stage.components()`.
+Unsigned values above Lua's signed integer range arrive in Lua as decimal
+strings. Direct MCP `inspect` results keep the original JSON numbers.
+
+```powershell
+& $kaiju inspect components.list --project $project --params '{"query":"Camera*"}'
+& $kaiju run .\docs\examples\automation\components.lua --project $project
+```
+
+| Session | Where the schema comes from |
+| --- | --- |
+| Editor | The editor's current discovery snapshot, which may be the last successful scan while code is broken. |
+| Headless | The saved debug sources, scanned once per request that uses these operations. A content-only project without `src/go.mod` gets the built-in catalog. |
+| Debug game | The compiled registry of the running build. Source-only enum names are unavailable. |
+
+For headless Go projects, keep the project's `go.work`, engine sources, a
+compatible local Go toolchain and cached dependencies available. Discovery
+uses CGO-disabled desktop settings and never launches the game. If a scan
+fails, fix the reported diagnostic and retry. Other stage operations still work.
+
+## Attach Go and Lua components
+
+In the editor or a headless authoring session, use a component's exact ID as
+the key in `components`. Supply an empty table for the declared defaults, or
+provide field values using the names returned by `kaiju.components.describe`.
+For example, in a project with one Spinner component and a field named `speed`,
+the following script creates a cube and sets its rotation speed.
+
+```lua
+local matches = kaiju.components.list{query="Spinner"}
+assert(#matches == 1, "Expected one Spinner component")
+local id = matches[1].id
+local stage = kaiju.stage.current()
+local cube = stage:create("cube", {components={[id]={}}})
+cube.components = {[id]={speed=45}}
+assert(cube:describe().components[id].speed == 45)
+```
+
+Updating a binding preserves other fields and applies any pending schema
+migrations. Use `cube.components = {[id]=false}` to detach it. An edit fails
+if the entity has multiple instances of the requested component. Stage edits
+participate in the usual script transaction and require an explicit save to
+persist to disk. Gameplay callbacks run when the game loads the stage.
 
 ## Work with project content
 
@@ -136,7 +206,7 @@ return kaiju.editor.tool{
 }
 ```
 
-Run the definition alone. Then call `return kaiju.editor.run_tool("Steps",{count=8})` in the same session. In the editor, the command palette opens the invocation with editable defaults. Tool sources live in memory. Registered tools can only query state and make reversible edits. Supported parameters are `int`, `float`, `bool`, `string` and `material`.
+Run the definition alone. Then call `return kaiju.editor.run_tool("Steps",{count=8})` in the same session. In the editor, the command palette opens a parameter form with editable defaults. Session tools live in memory. Package a [Lua extension](../editor/plugins.md) to keep a tool across editor restarts. Registered tools can query state, work with temporary drafts and make reversible edits. Supported parameters are `int`, `float`, `bool`, `string` and `material`.
 
 ## Extend automation
 

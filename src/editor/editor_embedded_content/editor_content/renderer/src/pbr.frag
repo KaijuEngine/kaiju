@@ -14,72 +14,84 @@
 #define LAYOUT_FRAG_ROUGHNESS 6
 #define LAYOUT_FRAG_EMISSIVE 7
 
-#define LAYOUT_ALL_LIGHT_REQUIREMENTS 8
-
 #include "kaiju.glsl"
 #include "pbr_lighting.glsl"
+#include "scene_indirect.glsl"
 
-mat3 fallbackTBN(vec3 n) {
-	vec3 up = abs(n.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
-	vec3 t = normalize(cross(up, n));
-	vec3 b = cross(n, t);
-	return mat3(t, b, n);
-}
+layout(location = 8) in flat ivec4 fragLightIds;
 
-mat3 cotangentFrame(vec3 n, vec3 pos, vec2 uv) {
-	vec3 dp1 = dFdx(pos);
-	vec3 dp2 = dFdy(pos);
-	vec2 duv1 = dFdx(uv);
-	vec2 duv2 = dFdy(uv);
-	vec3 dp2Perp = cross(dp2, n);
-	vec3 dp1Perp = cross(n, dp1);
-	vec3 t = dp2Perp * duv1.x + dp1Perp * duv2.x;
-	vec3 b = dp2Perp * duv1.y + dp1Perp * duv2.y;
-	float maxLen = max(dot(t, t), dot(b, b));
-	if (maxLen <= 0.00000001) {
-		return fallbackTBN(n);
-	}
-	float invMax = inversesqrt(maxLen);
-	return mat3(t * invMax, b * invMax, n);
-}
-
-vec3 pbrNormal(vec3 geometricNormal) {
-	vec3 normalSample = texture(textures[1], fragTexCoords).rgb;
+vec3 pbrNormal(vec3 n, vec3 dpdx, vec3 dpdy, vec2 duvdx, vec2 duvdy) {
+	vec3 normalSample = textureGrad(textures[1], fragTexCoords, duvdx, duvdy).rgb;
 	vec3 tangentNormal = normalSample * 2.0 - 1.0;
-	bool whiteFallback = all(greaterThanEqual(normalSample, vec3(0.999)));
-	if (whiteFallback || dot(tangentNormal, tangentNormal) <= 0.0001) {
-		tangentNormal = vec3(0.0, 0.0, 1.0);
+	if (all(greaterThanEqual(normalSample, vec3(0.999))) || dot(tangentNormal, tangentNormal) <= 0.0001) {
+		return n;
 	}
-	mat3 tbn = cotangentFrame(geometricNormal, fragPos, fragTexCoords);
-	return normalize(tbn * normalize(tangentNormal));
+	// Solve dp = T du + B dv. Only the determinant sign survives normalization.
+	// Recover handedness from B to support mirrored islands and back faces.
+	float orientation = sign(duvdx.x * duvdy.y - duvdx.y * duvdy.x);
+	vec3 t = (dpdx * duvdy.y - dpdy * duvdx.y) * orientation;
+	vec3 b = (dpdy * duvdx.x - dpdx * duvdy.x) * orientation;
+	t -= n * dot(n, t);
+	float t2 = dot(t, t);
+	if (t2 < 1e-30) return n;
+	t *= inversesqrt(t2);
+	vec3 perpendicular = cross(n, t);
+	b = perpendicular * sign(dot(perpendicular, b));
+	return pbrSafeNormalize(mat3(t, b, n) * tangentNormal, n);
 }
 
 void main() {
 	vec4 baseSample = texture(textures[0], fragTexCoords);
-	vec3 albedo = pbrSrgbToLinear(baseSample.rgb) * max(fragColor.rgb, vec3(0.0));
-	float alpha = baseSample.a * fragColor.a;
+	// Derivatives are undefined after divergent alpha rejection. Keep the
+	// remaining texture fetches after the discard, with explicit gradients.
+	vec3 dpdx = dFdx(fragPos);
+	vec3 dpdy = dFdy(fragPos);
+	vec2 duvdx = dFdx(fragTexCoords);
+	vec2 duvdy = dFdy(fragTexCoords);
+	float alpha = clamp(baseSample.a * fragColor.a, 0.0, 1.0);
+#ifdef MASKED
+	if (alpha < 0.5) discard;
+	alpha = 1.0;
+#endif
 
-	vec4 mrSample = texture(textures[2], fragTexCoords);
+	vec3 albedo = clamp(pbrSrgbToLinear(baseSample.rgb) * fragColor.rgb, 0.0, 1.0);
+	vec4 mrSample = textureGrad(textures[2], fragTexCoords, duvdx, duvdy);
 	float metallic = clamp(mrSample.b * max(fragMetallic, 0.0), 0.0, 1.0);
 	float roughness = clamp(mrSample.g * max(fragRoughness, PBR_MIN_ROUGHNESS), PBR_MIN_ROUGHNESS, 1.0);
 	float occlusion = clamp(mrSample.r, 0.0, 1.0);
-	vec3 emission = pbrSrgbToLinear(texture(textures[3], fragTexCoords).rgb) * max(fragEmissive, 0.0);
+	// The emissive scale is constant across an instance. Non-emissive
+	// materials need neither the texture lookup nor the sRGB conversion.
+	vec3 emission = vec3(0.0);
+	if (fragEmissive > 0.0) {
+		emission = pbrSrgbToLinear(textureGrad(textures[3], fragTexCoords, duvdx, duvdy).rgb)
+			* fragEmissive;
+	}
 
 	vec3 geometricNormal = pbrSafeNormalize(fragNormal, vec3(0.0, 1.0, 0.0));
-	vec3 N = pbrNormal(geometricNormal);
-	vec3 V = pbrSafeNormalize(cameraPosition.xyz - fragPos, geometricNormal);
+	vec3 N = pbrNormal(geometricNormal, dpdx, dpdy, duvdx, duvdy);
+	float transmission = 0.0;
+#ifdef MASKED
+	if (!gl_FrontFacing) N = -N;
+	// ShaderDataPBRFlagTransmission opts into using the ORM alpha channel.
+	// Existing masked materials commonly have an unused alpha of one.
+	const uint transmissionFlag = 1u << 1;
+	if (sceneSky.w > 0.0 && (fragFlags & transmissionFlag) != 0u) {
+		transmission = clamp(sceneGround.w * mrSample.a, 0.0, 1.0);
+	}
+#endif
+	vec3 V = pbrSafeNormalize(cameraPosition.xyz - fragPos, N);
 
 	processGBuffer(N);
 
 	vec3 Lo = vec3(0.0);
-	vec3 ambient = vec3(PBR_DEFAULT_AMBIENT_STRENGTH) * albedo * occlusion;
+	vec3 ambient = pbrEnvironment(albedo, N, V, metallic, roughness, occlusion, transmission);
 
-	for (int i = 0; i < fragLightCount; ++i) {
-		int lightIdx = fragLightIndexes[i];
-		pbrAccumulateLight(lightIdx, fragPosLightSpace[i], albedo, N, V,
-			metallic, roughness, occlusion, Lo, ambient);
-	}
+	pbrAccumulateLights(fragLightIds, albedo, N, V,
+		metallic, roughness, occlusion, transmission, Lo, ambient);
 
 	vec3 color = pbrFinalColor(ambient, Lo, emission);
+#ifndef OIT
+	outNormal.w = indirectMaterial(ambient, color, albedo * ((1.0 - metallic) * occlusion));
+#endif
 	processFinalColor(vec4(color, alpha));
 }

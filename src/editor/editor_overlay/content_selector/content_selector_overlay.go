@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
@@ -39,6 +40,7 @@ type contentSelectorEntry struct {
 	Id      string
 	Name    string
 	Texture string
+	Icon    string
 }
 
 func Show(host *engine.Host, typeName string, cache *content_database.Cache, onSelect func(id string), onClose func()) (*ContentSelector, error) {
@@ -47,6 +49,7 @@ func Show(host *engine.Host, typeName string, cache *content_database.Cache, onS
 	o.uiMan.Init(host)
 	var err error
 	all := cache.ListByType(typeName)
+	icon := common_workspace.TypeIcon(typeName)
 	data := contentSelectorData{
 		Options: make([]contentSelectorEntry, 0, len(all)+2),
 	}
@@ -54,9 +57,9 @@ func Show(host *engine.Host, typeName string, cache *content_database.Cache, onS
 		if typeName == (content_database.Mesh{}).TypeName() && len(contentSelectorMeshSubmeshes(all[i].Config.Mesh)) > 1 {
 			for _, submesh := range contentSelectorMeshSubmeshes(all[i].Config.Mesh) {
 				data.Options = append(data.Options, contentSelectorEntry{
-					Id:      kaiju_mesh.MeshRefString(all[i].Id(), submesh.Key),
-					Name:    all[i].Config.Name + " / " + contentSelectorMeshName(submesh.Name, submesh.Key),
-					Texture: "editor/textures/icons/file.png",
+					Id:   kaiju_mesh.MeshRefString(all[i].Id(), submesh.Key),
+					Name: all[i].Config.Name + " / " + contentSelectorMeshName(submesh.Name, submesh.Key),
+					Icon: icon,
 				})
 			}
 		} else {
@@ -67,7 +70,7 @@ func Show(host *engine.Host, typeName string, cache *content_database.Cache, onS
 			if all[i].Config.Type == (content_database.Texture{}).TypeName() {
 				entry.Texture = entry.Id
 			} else {
-				entry.Texture = "editor/textures/icons/file.png"
+				entry.Icon = icon
 			}
 			data.Options = append(data.Options, entry)
 		}
@@ -94,19 +97,20 @@ func Show(host *engine.Host, typeName string, cache *content_database.Cache, onS
 		}
 		for _, p := range primitives {
 			data.Options = append(data.Options, contentSelectorEntry{
-				Id:      string(p.mesh),
-				Name:    p.name,
-				Texture: "editor/textures/icons/Mesh.png",
+				Id:   string(p.mesh),
+				Name: p.name,
+				Icon: icon,
 			})
 		}
 	}
 	data.Options = append(data.Options, contentSelectorEntry{
-		Name:    "None",
-		Texture: "editor/textures/icons/none.png",
+		Name: "None",
+		Icon: "\ue14c",
 	})
 	o.doc, err = markup.DocumentFromHTMLAsset(&o.uiMan, "editor/ui/overlay/content_selector_overlay.go.html",
 		data, map[string]func(*document.Element){
 			"search":        o.search,
+			"close":         func(*document.Element) { o.Close() },
 			"selectContent": o.selectContent,
 		})
 	if err != nil {
@@ -166,20 +170,27 @@ func (o *ContentSelector) closeInternal() {
 
 func (o *ContentSelector) search(e *document.Element) {
 	defer tracing.NewRegion("ContentSelector.search").End()
-	q := strings.ToLower(e.UI.ToInput().Text())
+	q := strings.ToLower(strings.TrimSpace(e.UI.ToInput().Text()))
+	found := false
 	for _, c := range o.list.Children {
-		lbl := strings.ToLower(c.Children[1].InnerLabel().Text())
-		if strings.Contains(lbl, q) {
-			c.UI.Show()
+		match := strings.Contains(strings.ToLower(c.Attribute("title")), q)
+		c.UI.SetVisibility(match)
+		found = found || match
+	}
+	empty, _ := o.doc.GetElementById("empty")
+	if empty.HasClass("hidden") != found {
+		if found {
+			o.doc.SetElementClasses(empty, "pickerMessage", "hidden")
 		} else {
-			c.UI.Hide()
+			o.doc.SetElementClasses(empty, "pickerMessage")
 		}
 	}
+	o.list.UI.ToPanel().SetScrollY(0)
 }
 
 func (o *ContentSelector) selectContent(e *document.Element) {
 	defer tracing.NewRegion("ContentSelector.selectContent").End()
-	id := e.Attribute("id")
+	id := e.Attribute("data-id")
 	o.closeInternal()
 	o.onSelect(id)
 }

@@ -26,6 +26,8 @@ func (f TaskFunc) Run() { f() }
 const tasksPerChunk = 64
 
 type WorkGroup struct {
+	// Owner is an optional creation context, set once before sharing the group.
+	Owner    any
 	work     map[string][]Task
 	mutex    sync.Mutex
 	job      RangeJob
@@ -53,13 +55,13 @@ func (w *WorkGroup) AddTask(name string, task Task) {
 // Execute runs every task queued under name across threads, waits for them,
 // and then clears the queue. It must not run concurrently with itself.
 func (w *WorkGroup) Execute(name string, threads *Threads) {
-	defer tracing.NewRegion(name).End()
 	w.mutex.Lock()
 	work := w.work[name]
 	w.mutex.Unlock()
 	if len(work) == 0 {
 		return
 	}
+	defer tracing.NewRegion(name).End()
 	if w.runRange == nil {
 		w.runRange = w.runTasks
 	}

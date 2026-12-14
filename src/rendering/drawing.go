@@ -21,6 +21,11 @@ import (
 // the material, mesh, shader instance data, transform, sorting order, and an
 // optional view culler used during rendering.
 type Drawing struct {
+	// Static supplies immutable world matrices in place of Transform. Each
+	// static draw has one shader template and its own visibility stream.
+	Static *StaticInstances
+	// SkipShadows omits this caster from every cascade without changing its shared material.
+	SkipShadows bool
 	// Material defines the visual appearance and render pass for the drawing.
 	Material *Material
 	// Mesh contains the geometry to be rendered.
@@ -55,39 +60,91 @@ func (d *Drawing) MatchesLayer(mask RenderLayerMask) bool {
 type RenderPassGroup struct {
 	renderPass *RenderPass
 	draws      []ShaderDraw
+	layers     RenderLayerMask
 }
 
 func (d *RenderPassGroup) MatchesLayer(mask RenderLayerMask) bool {
+	return d.layers&mask != 0
+}
+
+// A group can acquire new layer bindings without changing its pass order.
+// Rebuild the union only when recycling a slot removes a previous layer.
+func (d *RenderPassGroup) rebuildLayers() {
+	d.layers = 0
 	for i := range d.draws {
 		for j := range d.draws[i].instanceGroups {
-			if d.draws[i].instanceGroups[j].MatchesLayer(mask) {
-				return true
-			}
+			d.layers |= d.draws[i].instanceGroups[j].EffectiveLayer()
 		}
 	}
-	return false
+}
+
+func (d *RenderPassGroup) activeForView(view *RenderViewFrame) bool {
+	return d.MatchesLayer(view.LayerMask()) && (!view.Options.UIIsolation || d.renderPass.construction.Name == "ui_css")
+}
+
+func (view RenderViewFrame) shadowCascadeCount() int {
+	if camera := renderViewCameraForGlobals(view, nil); camera != nil {
+		return int(camera.NumCSMCascades())
+	}
+	return MaxCascades
 }
 
 type Drawings struct {
 	renderPassGroups []RenderPassGroup
-	backDraws        []Drawing
-	mutex            sync.RWMutex
-	// Reused every frame so capturing and rendering do not allocate. The
-	// capture and the render run on different threads, so each has its own.
-	captureViews []RenderViewFrame
-	render       drawingsRenderScratch
-	uiNodes      UINodeTable
+	plan             []passStep
+	// captureViews is reused by every capture so it does not allocate. The
+	// render thread keeps its own list (passScratch.views).
+	captureViews   []RenderViewFrame
+	backDraws      []Drawing
+	retiredShadows []*DrawInstanceViewState
+	mutex          sync.RWMutex
+	uiNodes        UINodeTable
 }
 
 // UINodes returns the scroll nodes that ordered UI instances are placed by
 // (see ui_nodes.go).
 func (d *Drawings) UINodes() *UINodeTable { return &d.uiNodes }
 
-// drawingsRenderScratch holds the lists Render rebuilds every frame.
-type drawingsRenderScratch struct {
-	views  []RenderViewFrame
-	passes []*RenderPass
-	drawn  []*RenderPass
+// Compile the stable part of the schedule on topology changes. One group
+// per pass is guaranteed by PreparePending. Keep indices instead of pointers
+// into groups so their backing array can grow.
+type passStep struct {
+	group   int
+	shadow  bool
+	cascade int
+}
+
+func (d *Drawings) compilePasses() {
+	d.plan = d.plan[:0]
+	for i := range d.renderPassGroups {
+		rp := d.renderPassGroups[i].renderPass
+		cascade, ok := shadowCascadeIndex(rp.construction.Name)
+		if !ok {
+			cascade = -1
+		}
+		d.plan = append(d.plan, passStep{i, rp.IsShadowPass(), cascade})
+	}
+	slices.SortStableFunc(d.plan, func(a, b passStep) int {
+		return cmp.Compare(d.renderPassGroups[a.group].renderPass.construction.Sort, d.renderPassGroups[b.group].renderPass.construction.Sort)
+	})
+	if err := orderPassDependencies(d.plan, d.renderPassGroups); err != nil {
+		slog.Error("invalid render pass dependencies", "error", err)
+	}
+}
+
+// Owned by the device's render thread, separate from update-side capture.
+type passScratch struct {
+	shadowUpdate      shadowUpdate
+	shadowPatches     shadowPatches
+	shadowRing        bool
+	shadowEye         matrix.Vec3
+	shadowEyeOverride bool
+	shadowCache       [MaxCascades]staticShadowEntry
+	shadowFailed      bool
+	geometry          GeometryStats
+	views             []RenderViewFrame
+	drawn             []*RenderPass
+	shadows           [MaxLocalLights]TextureId
 }
 
 func NewDrawings() Drawings {
@@ -103,9 +160,17 @@ func (d *Drawings) HasDrawings() bool { return len(d.renderPassGroups) > 0 }
 func (d *Drawings) matchGroup(sd *ShaderDraw, dg *Drawing) int {
 	defer tracing.NewRegion("Drawings.matchGroup").End()
 	idx := -1
+	if dg.Static != nil {
+		for i := range sd.instanceGroups {
+			if sd.instanceGroups[i].destroyed {
+				return i
+			}
+		}
+		return idx
+	}
 	for i := 0; i < len(sd.instanceGroups) && idx < 0; i++ {
 		g := &sd.instanceGroups[i]
-		if g.Mesh == dg.Mesh &&
+		if g.static == nil && g.Mesh == dg.Mesh &&
 			g.EffectiveLayer() == dg.EffectiveLayer() &&
 			(g.MaterialInstance == dg.Material || g.MaterialInstance.Root.Value() == dg.Material) {
 			idx = i
@@ -142,7 +207,7 @@ func (d *Drawings) findRenderPassGroup(renderPass *RenderPass) (*RenderPassGroup
 	return nil, false
 }
 
-func (d *Drawings) addToRenderPassGroup(drawing *Drawing, rpGroup *RenderPassGroup) {
+func (d *Drawings) addToRenderPassGroup(drawing *Drawing, rpGroup *RenderPassGroup) bool {
 	defer tracing.NewRegion("Drawings.addToRenderPassGroup").End()
 	draw, ok := rpGroup.findShaderDraw(drawing.Material)
 	if !ok {
@@ -150,29 +215,40 @@ func (d *Drawings) addToRenderPassGroup(drawing *Drawing, rpGroup *RenderPassGro
 		rpGroup.draws = append(rpGroup.draws, newDraw)
 		draw = &rpGroup.draws[len(rpGroup.draws)-1]
 	}
+	if drawing.Static != nil && (drawing.Static.mesh != drawing.Mesh || drawing.Transform != nil || drawing.ShaderData.InstanceBoundDataSize() != 0 || drawing.EffectiveLayer() == RenderLayerUI || drawing.Material.HasTransparentSuffix()) {
+		panic("static instances require their original mesh and an opaque or masked world drawing with no transform or per-instance bound data")
+	}
 	drawing.ShaderData.setTransform(drawing.Transform)
 	idx := d.matchGroup(draw, drawing)
 	if idx >= 0 && !draw.instanceGroups[idx].destroyed {
 		draw.instanceGroups[idx].AddInstance(drawing.ShaderData)
 	} else {
 		group := NewDrawInstanceGroup(drawing.Mesh, drawing.ShaderData.Size(), drawing.ViewCuller)
+		group.static = drawing.Static
 		group.Layer = drawing.EffectiveLayer()
 		group.MaterialInstance = drawing.Material
 		group.AddInstance(drawing.ShaderData)
 		group.MaterialInstance.Textures = drawing.Material.Textures
 		group.sort = drawing.Sort
+		rpGroup.layers |= group.Layer
 		if idx >= 0 {
+			oldLayers := draw.instanceGroups[idx].EffectiveLayer()
 			draw.instanceGroups[idx] = group
+			if oldLayers&^group.Layer != 0 {
+				rpGroup.rebuildLayers()
+			}
 		} else {
 			draw.AddInstanceGroup(group)
 		}
 	}
+	return !ok
 }
 
 func (d *Drawings) PreparePending(shadowCascades uint8) {
 	defer tracing.NewRegion("Drawings.PreparePending").End()
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
+	recompile := false
 	for i := 0; i < len(d.backDraws); i++ {
 		drawing := &d.backDraws[i]
 		rpGroup, ok := d.findRenderPassGroup(drawing.Material.renderPass)
@@ -182,14 +258,24 @@ func (d *Drawings) PreparePending(shadowCascades uint8) {
 			})
 			rpGroup = &d.renderPassGroups[len(d.renderPassGroups)-1]
 		}
-		d.addToRenderPassGroup(drawing, rpGroup)
-		if drawing.Material.CastsShadows {
-			for i := range shadowCascades {
-				d.backDraws = append(d.backDraws, lightTransformDrawingToDepth(drawing, i))
+		if d.addToRenderPassGroup(drawing, rpGroup) {
+			recompile = true
+		}
+		if shadowCascades > 0 && drawing.Material.CastsShadows && !drawing.SkipShadows {
+			// The primary camera can change or another view can request more
+			// splits. Register all passes against one caster record. The split
+			// index is a push constant and each group owns its own view streams.
+			var depth Drawing
+			for i := range uint8(MaxCascades) {
+				depth = lightTransformDrawingToDepth(drawing, i, depth.ShaderData)
+				d.backDraws = append(d.backDraws, depth)
 			}
 		}
 	}
 	d.backDraws = klib.WipeSlice(d.backDraws)
+	if recompile || len(d.plan) != len(d.renderPassGroups) {
+		d.compilePasses()
+	}
 }
 
 // CaptureFrameData copies what every view will draw, for the render thread.
@@ -199,28 +285,91 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 	defer tracing.NewRegion("Drawings.CaptureFrameData").End()
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
-	d.captureViews = appendRenderViewsForDraw(d.captureViews[:0], views)
+	d.captureViews = appendDrawViews(d.captureViews[:0], views)
 	views = d.captureViews
+	defer clear(views)
 	d.setCaptureRounds(true)
 	defer d.setCaptureRounds(false)
 	d.uiNodes.capture()
 	shadowLightIndex := lights.directionalShadowLightIndex()
+	retireShadows := false
 	for i := range views {
 		layerMask := views[i].LayerMask()
-		for j := range d.renderPassGroups {
-			if d.renderPassGroups[j].renderPass.IsShadowPass() && shadowLightIndex < 0 {
+		cascades := views[i].shadowCascadeCount()
+		for _, step := range d.plan {
+			if step.shadow && (shadowLightIndex < 0 || step.cascade >= cascades) {
 				continue
 			}
-			for k := range d.renderPassGroups[j].draws {
-				draw := &d.renderPassGroups[j].draws[k]
+			rpGroup := &d.renderPassGroups[step.group]
+			if !rpGroup.activeForView(&views[i]) {
+				continue
+			}
+			for k := range rpGroup.draws {
+				draw := &rpGroup.draws[k]
 				for g := range draw.instanceGroups {
-					if draw.instanceGroups[g].MatchesLayer(layerMask) {
-						draw.instanceGroups[g].CaptureDataForView(lights, views[i])
+					group := &draw.instanceGroups[g]
+					if group.MatchesLayer(layerMask) {
+						before := len(group.Instances)
+						group.CaptureDataForView(lights, views[i])
+						if step.cascade == 0 && len(group.Instances) < before {
+							retireShadows = true
+						}
 					}
 				}
 			}
 		}
 	}
+	if retireShadows {
+		d.retireShadowCasters()
+	}
+}
+
+// Inactive splits miss normal capture compaction. Sweep only after the
+// first split actually lost a caster. Read mutable instances on the capture
+// thread and leave disposal of their GPU streams to the render thread.
+func (d *Drawings) retireShadowCasters() {
+	for _, step := range d.plan {
+		if step.cascade <= 0 {
+			continue
+		}
+		p := &d.renderPassGroups[step.group]
+		for i := range p.draws {
+			groups := p.draws[i].instanceGroups
+			for j := range groups {
+				g := &groups[j]
+				if !g.shadowCaster || g.destroyed {
+					continue
+				}
+				for _, s := range g.viewStates {
+					clear(s.visible)
+					s.visible = s.visible[:0]
+				}
+				before := len(g.Instances)
+				g.Instances = slices.DeleteFunc(g.Instances, func(s DrawInstance) bool {
+					if !s.IsDestroyed() {
+						return false
+					}
+					g.untrackInstance(s.Base())
+					return true
+				})
+				if len(g.Instances) != before {
+					g.rawData.length = g.TotalSize()
+					g.syncViewStateTemplates()
+				}
+				g.retireEmptyStatic(func(s *DrawInstanceViewState) {
+					d.retiredShadows = append(d.retiredShadows, s)
+				})
+			}
+		}
+	}
+}
+
+func (d *Drawings) releaseRetiredShadows(device *GPUDevice) {
+	for _, s := range d.retiredShadows {
+		device.LogicalDevice.destroyGroupViewState(s)
+	}
+	clear(d.retiredShadows)
+	d.retiredShadows = d.retiredShadows[:0]
 }
 
 // setCaptureRounds begins or ends a capture round in every group.
@@ -277,24 +426,28 @@ func (d *Drawings) AddDrawings(drawings []Drawing) {
 
 func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []RenderViewFrame) {
 	defer tracing.NewRegion("Drawings.Render").End()
-	d.mutex.RLock()
-	defer d.mutex.RUnlock()
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	d.releaseRetiredShadows(device)
 	if len(d.renderPassGroups) == 0 {
 		return
 	}
 	device.uiNodes = d.uiNodes.captured
-	scratch := &d.render
-	scratch.views = appendRenderViewsForDraw(scratch.views[:0], views)
+	scratch := &device.passes
+	scratch.views = appendDrawViews(scratch.views[:0], views)
 	views = scratch.views
-	passes := scratch.passes[:0]
-	shadows := [MaxLocalLights]TextureId{}
+	defer clear(views)
+	shadows := scratch.shadows[:]
 	shadowLightIndex := lights.directionalShadowLightIndex()
-	for i := range d.renderPassGroups {
-		rp := d.renderPassGroups[i].renderPass
-		if rp.IsShadowPass() && shadowLightIndex < 0 {
+	for _, step := range d.plan {
+		rp := d.renderPassGroups[step.group].renderPass
+		if step.shadow && shadowLightIndex < 0 {
 			continue
 		}
 		if !rp.Buffer.IsValid() {
+			if step.shadow {
+				clear(scratch.shadowCache[:])
+			}
 			if err := rp.Recontstruct(device); err != nil {
 				slog.Error("failed to reconstruct render pass", "renderPass", rp.construction.Name, "error", err)
 				continue
@@ -304,20 +457,20 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 			slog.Error("skipping render pass with invalid framebuffer", "renderPass", rp.construction.Name)
 			continue
 		}
-		passes = append(passes, rp)
-		if rp.IsShadowPass() {
-			if cascade, ok := shadowCascadeIndex(rp.construction.Name); ok && cascade < len(shadows) {
-				shadows[cascade] = rp.textures[0].TextureId
-			}
-		}
 	}
-	slices.SortStableFunc(passes, compareRenderPassSort)
-	scratch.passes = passes
 	for _, view := range views {
+		// The pass plan orders shadow writers before receivers. A view
+		// that excludes a writer must not sample a previous view's depth.
+		clear(shadows)
+		scratch.geometry = GeometryStats{}
+		device.collectShadowFeedback(view.Key(), &scratch.geometry)
+		viewLights := lights
+		if state := device.globalUniformsForView(view.Key()); state != nil {
+			viewLights.Lights = state.lights.values[:state.lights.count]
+		}
 		if v := view.Key(); v != nil {
 			projection := view.geometryProjection()
 			v.mutex.Lock()
-			v.geometry.stats = GeometryStats{}
 			if !v.geometry.frozen || v.geometry.projection.pixelScale == 0 {
 				v.geometry.projection = projection
 			}
@@ -332,19 +485,37 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 		}
 		drawnPasses := scratch.drawn[:0]
 		layerMask := view.LayerMask()
-		for i := range passes {
-			rp := passes[i]
-			if view.Options.UIIsolation && rp.construction.Name != "ui_css" {
+		cascades := view.shadowCascadeCount()
+		for _, step := range d.plan {
+			rpGroup := &d.renderPassGroups[step.group]
+			rp := rpGroup.renderPass
+			if !rp.Buffer.IsValid() || (step.shadow && (shadowLightIndex < 0 || step.cascade >= cascades)) {
 				continue
 			}
-			rpGroup, ok := d.findRenderPassGroup(rp)
-			if !ok || !rpGroup.MatchesLayer(layerMask) {
+			if !rpGroup.activeForView(&view) {
 				continue
 			}
-			device.DrawView(rp, rpGroup.draws, lights, shadows[:], view, layerMask)
-			if !slices.Contains(drawnPasses, rp) {
-				drawnPasses = append(drawnPasses, rp)
+			if step.shadow && step.cascade >= 0 && step.cascade < MaxCascades {
+				// Keep the stored depth descriptor in shadows. A cache hit
+				// records no render pass, clear, or compute dispatch.
+				shadows[step.cascade] = rp.textures[0].TextureId
+				if device.drawShadow(view, rpGroup, viewLights, shadowLightIndex, step.cascade) {
+					scratch.geometry.CachedCascades++
+					continue
+				}
+			} else {
+				device.DrawView(rp, rpGroup.draws, viewLights, shadows, view, layerMask)
 			}
+			drawnPasses = append(drawnPasses, rp)
+		}
+		// Publish once per view. The update thread may read the previous
+		// frame while this thread is still recording a partial selection.
+		if v := view.Key(); v != nil {
+			v.mutex.Lock()
+			v.geometry.stats = scratch.geometry
+			v.geometry.shadows.add(&scratch.geometry)
+			v.geometry.occlusion.add(&scratch.geometry.Static)
+			v.mutex.Unlock()
 		}
 		scratch.drawn = drawnPasses
 		if len(drawnPasses) == 0 {
@@ -355,22 +526,20 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 		} else {
 			device.BlitTargets(drawnPasses)
 		}
+		clear(drawnPasses)
+		scratch.drawn = drawnPasses[:0]
 	}
-}
-
-func compareRenderPassSort(a, b *RenderPass) int {
-	return cmp.Compare(a.construction.Sort, b.construction.Sort)
 }
 
 // renderViewsForDraw returns the enabled views that render to targets, then
 // the one view that renders to the swap chain.
 func renderViewsForDraw(views []RenderViewFrame) []RenderViewFrame {
-	return appendRenderViewsForDraw(make([]RenderViewFrame, 0, len(views)), views)
+	return appendDrawViews(nil, views)
 }
 
-// appendRenderViewsForDraw is renderViewsForDraw appending to targetViews,
-// so callers can reuse a list between frames.
-func appendRenderViewsForDraw(targetViews, views []RenderViewFrame) []RenderViewFrame {
+// appendDrawViews is renderViewsForDraw appending to targetViews, so callers
+// can reuse a list between frames.
+func appendDrawViews(targetViews, views []RenderViewFrame) []RenderViewFrame {
 	var defaultView RenderViewFrame
 	var firstSwapchainView RenderViewFrame
 	hasLiveViews := false
@@ -412,6 +581,7 @@ func appendRenderViewsForDraw(targetViews, views []RenderViewFrame) []RenderView
 
 func (d *Drawings) Destroy(device *GPUDevice) {
 	defer tracing.NewRegion("Drawings.Destroy").End()
+	d.releaseRetiredShadows(device)
 	for i := range d.renderPassGroups {
 		for j := range d.renderPassGroups[i].draws {
 			d.renderPassGroups[i].draws[j].Destroy(device)
@@ -419,6 +589,8 @@ func (d *Drawings) Destroy(device *GPUDevice) {
 	}
 	d.backDraws = klib.WipeSlice(d.backDraws)
 	d.renderPassGroups = klib.WipeSlice(d.renderPassGroups)
+	d.plan = nil
+	d.captureViews = nil
 }
 
 func (d *Drawings) DestroyViewState(device *GPUDevice, view *RenderView) {
@@ -428,6 +600,9 @@ func (d *Drawings) DestroyViewState(device *GPUDevice, view *RenderView) {
 	}
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
+	if device != nil {
+		d.releaseRetiredShadows(device)
+	}
 	for i := range d.renderPassGroups {
 		for j := range d.renderPassGroups[i].draws {
 			draw := &d.renderPassGroups[i].draws[j]

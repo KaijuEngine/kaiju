@@ -174,7 +174,7 @@ func (l *liveAdapter) main(ctx context.Context, fn func() (any, error)) (any, er
 }
 func (l *liveAdapter) document() *authoring.Document {
 	m := l.ed.stageView.Manager()
-	d := &authoring.Document{Stage: m.Snapshot(), Name: m.StageName(), Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem()}
+	d := &authoring.Document{Stage: m.Snapshot(), Name: m.StageName(), Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem(), Bindings: l.ed.project.EntityData()}
 	return d.Clone()
 }
 func (l *liveAdapter) Snapshot(ctx context.Context) (*authoring.Document, error) {
@@ -400,8 +400,7 @@ func (l *liveAdapter) authorize(id editor_action.ActionID) error {
 		ActionStageSelectAll, ActionStageClearSelection, ActionStageSelectByID, ActionStageDeleteSelection, ActionStageDuplicate, ActionStageRemoveFromParent,
 		ActionStageToggleViewportLayout, ActionStageToggleContentPanel, ActionStageToggleHierarchyPanel, ActionStageToggleDetailsPanel,
 		ActionStageRenameActor, ActionStageFocusSelection, ActionStageAlignWithView, ActionStageTransformMove, ActionStageTransformRotate, ActionStageTransformScale,
-		ActionStageWireframeMove, ActionStageWireframeRotate, ActionStageWireframeScale,
-		ActionTerrainDecreaseBrushRadius, ActionTerrainIncreaseBrushRadius, ActionTerrainDecreaseBrushStrength, ActionTerrainIncreaseBrushStrength:
+		ActionStageWireframeMove, ActionStageWireframeRotate, ActionStageWireframeScale:
 	default:
 		if strings.HasPrefix(string(id), "editor.openWorkspace.") {
 			if !p.Save {

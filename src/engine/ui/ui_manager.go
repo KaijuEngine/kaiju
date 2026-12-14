@@ -796,8 +796,11 @@ func (man *Manager) Remove(ui *UI) {
 	man.membersChanged.Store(true)
 	id := ui.id
 	pid := ui.poolId
-	man.pools.Remove(pid, id)
 	ui.layout.Stylizer = nil
+	if ui.elmData != nil {
+		*ui.pendingCache() = pendingStyleCache{}
+	}
+	man.pools.Remove(pid, id)
 }
 
 func (man *Manager) Reserve(additionalElements int) {
@@ -809,6 +812,14 @@ func (man *Manager) IsUpdateDisabled() bool { return man.skipUpdate > 0 }
 
 func (man *Manager) DisableUpdate() {
 	man.Host.RunNextFrame(func() { man.skipUpdate++ })
+}
+
+// Suspend pauses a hidden interface until EnableUpdate and retires its
+// retained drawings. A blurred interface uses DisableUpdate alone so it
+// remains visible behind a dialog.
+func (man *Manager) Suspend() {
+	man.DisableUpdate()
+	man.clearPaint()
 }
 
 func (man *Manager) EnableUpdate() { man.skipUpdate = max(0, man.skipUpdate-1) }

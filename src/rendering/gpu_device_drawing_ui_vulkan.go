@@ -138,15 +138,16 @@ func (g *GPUDevice) renderOrderedUI(cmd vk.CommandBuffer, draws []ShaderDraw, ma
 			vk.CmdSetScissor(cmd, 0, 1, &run.scissors[j])
 			g.recordUIRun(cmd, &bind, shader, group, run)
 		}
-		g.drawScratch.scissor = vk.Rect2D{Extent: extent}
-		vk.CmdSetScissor(cmd, 0, 1, &g.drawScratch.scissor)
+		scratch := &g.Painter.drawScratch
+		scratch.scissor = vk.Rect2D{Extent: extent}
+		vk.CmdSetScissor(cmd, 0, 1, &scratch.scissor)
 	}
 }
 
 // uiBindState is what the ordered UI pass last bound in its command buffer.
 // Runs alternate between few groups and shaders, and each native call costs
 // time, so a run skips binds that would not change anything. The constants
-// last pushed are kept in drawScratch.uiConstants.
+// last pushed are kept in vulkanDrawScratch.uiConstants.
 type uiBindState struct {
 	pipeline vk.Pipeline
 	layout   vk.PipelineLayout
@@ -165,6 +166,7 @@ func (g *GPUDevice) recordUIRun(cmd vk.CommandBuffer, bind *uiBindState, shader 
 		return
 	}
 	frame := g.Painter.currentFrame
+	scratch := &g.Painter.drawScratch
 	pipeline := vk.Pipeline(shader.RenderId.graphicsPipeline.Handle)
 	if pipeline != bind.pipeline {
 		vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointGraphics, pipeline)
@@ -179,27 +181,27 @@ func (g *GPUDevice) recordUIRun(cmd vk.CommandBuffer, bind *uiBindState, shader 
 		// The node is read now, not when the runs were built, so a scroll
 		// moves the run without rebuilding the pass.
 		next := newUIPaintConstants(capturedUINode(g.uiNodes, run.node), &run.axes)
-		if pushed := &g.drawScratch.uiConstants; !bind.pushed || *pushed != next {
+		if pushed := &scratch.uiConstants; !bind.pushed || *pushed != next {
 			*pushed = next
 			writePushConstants(shader, cmd, layout, unsafe.Pointer(pushed))
 			bind.pushed = true
 		}
 	}
 	if set := vk.DescriptorSet(state.InstanceDriverData.descriptorSets[frame].Handle); set != bind.set {
-		g.bindDescriptorSet(cmd, layout, set)
+		scratch.bindSet(cmd, layout, set)
 		bind.set = set
 	}
 	if instance := vk.Buffer(state.instanceBuffer.buffers[frame].Handle); instance != bind.instance {
-		g.bindVertexBuffer(cmd, uint32(state.instanceBuffer.bindingId), instance, 0)
+		scratch.bindVertex(cmd, uint32(state.instanceBuffer.bindingId), instance, 0)
 		bind.instance = instance
 	}
-	g.bindBoundBuffers(cmd, state)
+	scratch.bindBoundBuffers(cmd, state, frame)
 	meshId := group.Mesh.MeshId
 	if state.geometry.original != nil {
 		meshId = state.geometry.original.MeshId
 	}
 	if vertex := vk.Buffer(meshId.vertexBuffer.Handle); vertex != bind.vertex {
-		g.bindVertexBuffer(cmd, 0, vertex, 0)
+		scratch.bindVertex(cmd, 0, vertex, 0)
 		bind.vertex = vertex
 	}
 	if index := vk.Buffer(meshId.indexBuffer.Handle); index != bind.index {

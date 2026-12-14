@@ -2,10 +2,13 @@ package scripting_workspace
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/editor/editor_plugin"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/memento"
 	"kaijuengine.com/engine"
@@ -20,6 +23,29 @@ func TestHistory(t *testing.T) {
 	w.remember("39")
 	if len(w.history) != 32 || w.cursor != 32 || w.history[0] != "8" || w.history[31] != "39" {
 		t.Fatalf("unexpected history %#v at %d", w.history, w.cursor)
+	}
+}
+
+func TestToolFieldValue(t *testing.T) {
+	for _, c := range []struct {
+		kind, input string
+		want        any
+	}{
+		{"int", " 017 ", int64(17)},
+		{"int", "1.5", nil},
+		{"int", "123456789012345678901234567890", nil},
+		{"int", "3) end", nil},
+		{"float", "-3e-2", -0.03},
+		{"float", "NaN", nil},
+		{"float", "-Inf", nil},
+		{"float", "", nil},
+		{"string", " quoted \"\n ", " quoted \"\n "},
+		{"material", "mat-123", "mat-123"},
+	} {
+		got, err := session.ToolFieldValue(c.kind, c.input)
+		if got != c.want || (err != nil) != (c.want == nil) {
+			t.Errorf("%s %q: got %v, %v, want %v", c.kind, c.input, got, err, c.want)
+		}
 	}
 }
 
@@ -52,5 +78,9 @@ func TestRecordSuccessfulSpawn(t *testing.T) {
 	got := rec.script(&manager)
 	if len(rec.spawns) != 1 || !strings.Contains(got, `stage:create("cube"`) || !strings.Contains(got, `name = "My \"cube\""`) || !strings.Contains(got, "vec3(1, 2, 3)") {
 		t.Fatalf("unexpected recording %q", got)
+	}
+	ext, err := editor_plugin.ScaffoldLuaExtension(t.Context(), filepath.Join(t.TempDir(), "spawn"), "local.spawn", "Recorded Spawn", got)
+	if err != nil || !strings.Contains(ext.Source, got) {
+		t.Fatalf("could not turn recorded Lua into an extension: %v", err)
 	}
 }

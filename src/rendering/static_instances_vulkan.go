@@ -1,0 +1,566 @@
+package rendering
+
+import (
+	"fmt"
+	"log/slog"
+	"os"
+	"slices"
+	"unsafe"
+
+	"kaijuengine.com/engine/geometry"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gpu_enums"
+	"kaijuengine.com/rendering/gpu_types"
+	"kaijuengine.com/rendering/scene_visibility"
+	vk "kaijuengine.com/rendering/vulkan"
+	"kaijuengine.com/rendering/vulkan_const"
+)
+
+type staticInstanceChunk struct {
+	resident *geometryBlock
+	latest   *staticInstanceFrame
+	template scene_visibility.CellBatch
+	pool     gpu_types.DescriptorPool
+	sets     [maxFramesInFlight]gpu_types.DescriptorSet
+	frames   [maxFramesInFlight]staticInstanceFrame
+	// Build and merge in ordinary memory. GPU-visible mappings can be
+	// write-combined, making even a read of the previous command costly.
+	scratch []vk.DrawIndexedIndirectCommand
+}
+
+type staticInstanceFrame struct {
+	chunk   *staticInstanceChunk
+	region  vk.BufferCopy
+	batch   scene_visibility.CellBatch
+	block   *geometryBlock
+	set     vk.DescriptorSet
+	key     staticInstanceKey
+	depth   depthDescriptor
+	draws   []vk.DrawIndexedIndirectCommand
+	clipped int
+}
+
+type staticInstanceCompute struct {
+	tried         bool
+	hiz           bool
+	current       bool
+	shader        *Shader
+	jobs          []*staticInstanceFrame
+	late          []*staticInstanceFrame
+	shadows       [maxFramesInFlight]shadowCasterFrame
+	feedbackFrame uint64
+	barrier       vk.MemoryBarrier
+}
+
+func (c *staticInstanceCompute) init(g *GPUDevice) {
+	if c.tried {
+		return
+	}
+	c.tried = true
+	if !g.PhysicalDevice.FindGraphicsFamiliy().IsCompute || g.Painter.caches == nil {
+		return
+	}
+	db := g.Painter.caches.AssetDatabase()
+	path := "scene_cells.comp.spv"
+	layouts := []ShaderLayout{{Binding: 0, Type: "StorageBuffer", Count: 1, Source: "buffer"}}
+	// Keep the single-buffer shader for the offscreen visibility tool and
+	// devices running without a depth pyramid.
+	const depthPath = "scene_cells_hiz.comp.spv"
+	history := os.Getenv("KAIJU_HIZ") == "1" && os.Getenv("KAIJU_HIZ_STATIC") == "1"
+	c.current = currentDepthEnabled()
+	if (c.current || history) && db.Exists(depthPath) {
+		path = depthPath
+		layouts = append(layouts, ShaderLayout{Binding: 2, Type: "StorageBuffer", Count: 1, Source: "buffer"})
+		c.hiz = true
+	}
+	if !db.Exists(path) {
+		return
+	}
+	shader := NewShader(ShaderDataCompiled{Name: "Static instance visibility", Compute: path, LayoutGroups: []ShaderLayoutGroup{
+		{Type: "Compute", Layouts: layouts},
+	}})
+	if c.hiz {
+		shader.pipelineInfo = &ShaderPipelineDataCompiled{PushConstant: ShaderPipelinePushConstantCompiled{
+			Size: uint32(unsafe.Sizeof(staticDepthPush{})), StageFlags: gpu_enums.ShaderStageComputeBit,
+		}}
+	}
+	if g.CreateShader(shader, db) == nil {
+		c.shader = shader
+	}
+}
+
+func (c *staticInstanceCompute) record(cmd vk.CommandBuffer) {
+	c.dispatch(cmd, c.jobs)
+	c.jobs = c.jobs[:0]
+}
+
+func (c *staticInstanceCompute) recordLate(cmd vk.CommandBuffer) {
+	c.dispatch(cmd, c.late)
+	c.late = c.late[:0]
+}
+
+func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticInstanceFrame) {
+	if len(jobs) == 0 {
+		return
+	}
+	// A large chunk has one GPU-local copy, shared between fence slots.
+	// Wait for earlier draws and count readbacks before changing that copy.
+	transfer := false
+	for _, f := range jobs {
+		ch := f.chunk
+		if ch.resident == nil {
+			continue
+		}
+		if !transfer {
+			vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageVertexInputBit|vulkan_const.PipelineStageDrawIndirectBit|vulkan_const.PipelineStageTransferBit|vulkan_const.PipelineStageComputeShaderBit), vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit|vulkan_const.PipelineStageComputeShaderBit), 0, 0, nil, 0, nil, 0, nil)
+			transfer = true
+		}
+		dst := vk.Buffer(ch.resident.buffer.Handle)
+		b := f.batch
+		if ch.latest == nil {
+			f.region = vk.BufferCopy{Size: vk.DeviceSize(b.InstanceOffset(0)) * 4}
+			vk.CmdCopyBuffer(cmd, vk.Buffer(f.block.buffer.Handle), dst, 1, &f.region)
+			// All subsequent slots only need a header and command. The CPU
+			// reference path reads placements from the original spatial tree.
+			ch.template.Words = slices.Clone(ch.template.Words[:b.Words[1]])
+		} else {
+			// Only the planes, LOD parameters, material and indirect command change.
+			vk.CmdUpdateBuffer(cmd, dst, 0, vk.DeviceSize(b.Words[1])*4, &b.Words[0])
+		}
+		ch.latest = f
+	}
+	if transfer {
+		c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessTransferWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessShaderReadBit | vulkan_const.AccessShaderWriteBit | vulkan_const.AccessIndirectCommandReadBit)}
+		vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit), vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit|vulkan_const.PipelineStageDrawIndirectBit), 0, 1, &c.barrier, 0, nil, 0, nil)
+	}
+	id := &c.shader.RenderId
+	vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointCompute, vk.Pipeline(id.computePipeline.Handle))
+	for _, f := range jobs {
+		vk.CmdBindDescriptorSets(cmd, vulkan_const.PipelineBindPointCompute, vk.PipelineLayout(id.pipelineLayout.Handle), 0, 1, &f.set, 0, nil)
+		if c.hiz {
+			vk.CmdPushConstants(cmd, vk.PipelineLayout(id.pipelineLayout.Handle), vk.ShaderStageFlags(vulkan_const.ShaderStageComputeBit), 0, uint32(unsafe.Sizeof(f.key.depth)), unsafe.Pointer(&f.key.depth))
+		}
+		vk.CmdDispatch(cmd, f.batch.GroupsX, 1, 1)
+	}
+	c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessIndirectCommandReadBit | vulkan_const.AccessVertexAttributeReadBit | vulkan_const.AccessHostReadBit | vulkan_const.AccessTransferReadBit)}
+	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit), vk.PipelineStageFlags(vulkan_const.PipelineStageDrawIndirectBit|vulkan_const.PipelineStageVertexInputBit|vulkan_const.PipelineStageHostBit|vulkan_const.PipelineStageTransferBit), 0, 1, &c.barrier, 0, nil, 0, nil)
+	if transfer {
+		for _, f := range jobs {
+			if f.chunk.resident == nil {
+				continue
+			}
+			at := vk.DeviceSize(f.batch.CommandOffset(0)+1) * 4
+			// Copy instanceCount through the adjacent rejection counter.
+			f.region = vk.BufferCopy{SrcOffset: at, DstOffset: at, Size: 20}
+			vk.CmdCopyBuffer(cmd, vk.Buffer(f.chunk.resident.buffer.Handle), vk.Buffer(f.block.buffer.Handle), 1, &f.region)
+		}
+		c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessTransferWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessHostReadBit)}
+		vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit), vk.PipelineStageFlags(vulkan_const.PipelineStageHostBit), 0, 1, &c.barrier, 0, nil, 0, nil)
+	}
+	clear(jobs)
+}
+
+func (v *staticInstanceView) destroy(ld *GPULogicalDevice) {
+	for i := range v.chunks {
+		ch := &v.chunks[i]
+		trash := bufferTrash{delay: maxFramesInFlight, pool: ch.pool, sets: ch.sets}
+		if ch.resident != nil {
+			trash.namedBuffers[0] = []gpu_types.Buffer{ch.resident.buffer}
+			trash.namedMemories[0] = []gpu_types.DeviceMemory{ch.resident.memory}
+		}
+		for slot := range ch.frames {
+			if b := ch.frames[slot].block; b != nil {
+				ld.bufferTrash.device.UnmapMemory(b.memory)
+				trash.buffers[slot], trash.memories[slot] = b.buffer, b.memory
+				// A pending caster readback must not follow an unmapped stream.
+				ch.frames[slot].batch.Words = nil
+			}
+		}
+		ld.bufferTrash.Add(trash)
+	}
+	v.chunks = nil
+}
+
+func (v *staticInstanceView) init(g *GPUDevice, src *StaticInstances, stride int) error {
+	g.static.init(g)
+	batches, err := src.index.DrawBatches([]geometry.Frustum{{}}, func(uint32) scene_visibility.DrawGeometry {
+		return scene_visibility.DrawGeometry{IndexCount: src.mesh.MeshId.indexCount}
+	}, uint32(stride))
+	if err != nil {
+		return err
+	}
+	for b := range batches {
+		b.PackSourceTail(uint32(stride - 16))
+		if v.split {
+			b.SplitStaticTail()
+		}
+		records := b.Records()
+		for i, id := range b.PlacementIDs() {
+			copy(records[i*16:], unsafe.Slice((*uint32)(unsafe.Pointer(&src.models[id])), 16))
+		}
+		v.chunks = append(v.chunks, staticInstanceChunk{})
+		ch := &v.chunks[len(v.chunks)-1]
+		size := len(b.Words) * 4
+		if g.static.shader != nil && uint64(size) <= uint64(g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange) {
+			ch.sets, ch.pool, err = g.createDescriptorSet(g.static.shader.RenderId.descriptorSetLayout, 0)
+			if err != nil {
+				return err
+			}
+			if size >= 32<<10 && b.Words[1] <= 16384 {
+				ch.resident = allocateGeometryBlock(g, size, staticStreamUsage|gpu_types.BufferUsageTransferDstBit|gpu_types.BufferUsageTransferSrcBit, gpu_types.MemoryPropertyDeviceLocalBit)
+			}
+		}
+		// The swapchain generally uses only a few of maxFramesInFlight.
+		// Allocate large streams on first use of each actual fence slot.
+		ch.template = scene_visibility.CellBatch{GroupsX: b.GroupsX, GroupsY: 1, Words: slices.Clone(b.Words[:b.InstanceOffset(0)])}
+	}
+	return nil
+}
+
+const staticStreamUsage = gpu_types.BufferUsageStorageBufferBit | gpu_types.BufferUsageVertexBufferBit | gpu_types.BufferUsageIndirectBufferBit
+
+func (ch *staticInstanceChunk) ensureFrame(g *GPUDevice, slot int, reference bool, commands int) error {
+	f := &ch.frames[slot]
+	b := ch.template
+	size := int(b.InstanceOffset(1)) * 4
+	// GPU-local chunks only read back the command counters.
+	mappedSize := size + commands*int(unsafe.Sizeof(vk.DrawIndexedIndirectCommand{}))
+	if ch.resident != nil && !reference && commands == 0 {
+		mappedSize = int(b.Words[1]) * 4
+		if ch.latest == nil {
+			mappedSize = int(b.InstanceOffset(0)) * 4
+		}
+	}
+	// Release the initial placement upload after this slot's first fence.
+	// A settled GPU-local chunk needs only a header per swapchain slot.
+	if f.block != nil && len(f.block.mapped) == mappedSize && cap(f.draws) == commands {
+		return nil
+	}
+	f.chunk = ch
+	next := newGeometryBlock(g, mappedSize, staticStreamUsage|gpu_types.BufferUsageTransferSrcBit|gpu_types.BufferUsageTransferDstBit)
+	if next == nil {
+		return fmt.Errorf("could not allocate %d-byte static instance buffer", mappedSize)
+	}
+	if f.block != nil {
+		// This slot's fence has completed. Only the resident buffer can
+		// still be in use by other slots.
+		f.block.destroy(g)
+		f.key = staticInstanceKey{}
+	}
+	f.block = next
+	f.draws = nil
+	if commands != 0 {
+		if cap(ch.scratch) < commands {
+			ch.scratch = make([]vk.DrawIndexedIndirectCommand, commands)
+		}
+		f.draws = unsafe.Slice((*vk.DrawIndexedIndirectCommand)(unsafe.Pointer(&next.mapped[size])), commands)[:0]
+	}
+	f.batch = scene_visibility.CellBatch{GroupsX: b.GroupsX, GroupsY: 1, Words: unsafe.Slice((*uint32)(unsafe.Pointer(&f.block.mapped[0])), min(size, mappedSize)/4)}
+	copy(f.batch.Words, b.Words)
+	clear(f.batch.Words[b.CommandOffset(0) : b.RejectionOffset(0)+1])
+	if ch.sets[slot].IsValid() {
+		f.set = vk.DescriptorSet(ch.sets[slot].Handle)
+		buf := f.block
+		if ch.resident != nil {
+			buf = ch.resident
+		}
+		info := bufferInfo(vk.Buffer(buf.buffer.Handle), vk.DeviceSize(size))
+		write := prepareSetWriteBuffer(f.set, []vk.DescriptorBufferInfo{info}, 0, vulkan_const.DescriptorTypeStorageBuffer)
+		vk.UpdateDescriptorSets(vk.Device(g.LogicalDevice.Handle), 1, &write, 0, nil)
+	}
+	return nil
+}
+
+// Each set belongs to a fenced slot. The no-history path still requires
+// a valid descriptor, but the shader never reads it with zero dimensions.
+func (f *staticInstanceFrame) bindDepth(g *GPUDevice, history *depthFrame) {
+	block := f.block
+	size := len(block.mapped)
+	if history != nil {
+		block, size = history.block, history.bytes
+	}
+	f.depth.bind(g, f.set, block.buffer, size)
+}
+
+// Slots are reused only after their fence. An unchanged view and material
+// can draw the previous compacted instance stream without another dispatch.
+func (f *staticInstanceFrame) update(key staticInstanceKey, tail []uint32) bool {
+	b := &f.batch
+	shared := b.SharedTail()
+	// The same camera can see different occluders every frame. Always
+	// reset the indirect and rejection counts for current-depth jobs.
+	reuse := !key.late && key == f.key && slices.Equal(shared[:len(tail)], tail)
+	if !key.direct && f.chunk != nil && f.chunk.resident != nil {
+		last := f.chunk.latest
+		reuse = reuse && last != nil && last.key == key && slices.Equal(last.batch.SharedTail()[:len(tail)], tail)
+	}
+	if reuse {
+		return false
+	}
+	f.key = key
+	copy(shared, tail)
+	clear(shared[len(tail):])
+	b.PrepareDetail(0, key.frustum, key.detail)
+	// The first sixteen words of the template are unused. The model comes
+	// from each source record, only the material tail comes from this header.
+	// scene_cells.comp reads a flag and four parallel side-plane offsets.
+	at := b.Words[1] - b.Words[9]
+	b.Words[at] = 0
+	if key.twoStrips {
+		b.Words[at] = 1
+		for i, dot := range key.otherSides {
+			b.Words[int(at)+1+i] = floatWord(dot)
+		}
+	}
+	b.Words[b.CommandOffset(0)] = key.indexCount
+	return true
+}
+
+// On a graphics-only queue, use the same immutable spatial index and emit
+// the same instance records directly into the fenced vertex stream.
+func (f *staticInstanceFrame) compactCPU(src *StaticInstances, visible, other scene_visibility.Result, start uint32, stride int) {
+	b := f.batch
+	f.draws, f.clipped = f.draws[:0], 0
+	dst := b.Words[b.InstanceOffset(0):]
+	n := uint32(0)
+	end := start + b.PlacementCount()
+	// Merge ordered ranges. Casters spanning the corner appear in both
+	// results and must be emitted only once into the fixed-size stream.
+	a, z := visible.Ranges, other.Ranges
+	for len(a)+len(z) != 0 {
+		if len(a) == 0 || (len(z) != 0 && z[0].First < a[0].First) {
+			a, z = z, a
+		}
+		span := a[0]
+		a = a[1:]
+		if span.First >= end {
+			break
+		}
+		for j := max(start, span.First); j < min(end, span.First+span.Count); j++ {
+			if !src.index.InBand(j, f.key.detail) {
+				continue
+			}
+			id := src.index.PlacementIDs()[j]
+			if f.key.ranged {
+				f.appendRanges(src, src.models[id], n)
+			}
+			copy(dst, unsafe.Slice((*uint32)(unsafe.Pointer(&src.models[id])), 16))
+			copy(dst[16:], b.SharedTail())
+			dst = dst[stride:]
+			n++
+		}
+		start = max(start, span.First+span.Count)
+	}
+	b.Words[b.CommandOffset(0)+1] = n
+	if len(f.draws) > 0 {
+		copy(f.draws, f.chunk.scratch[:len(f.draws)])
+	}
+}
+
+// Leave two pixels around every plane for temporal jitter. Distance to
+// the farthest possible vertex bounds the size of a perspective pixel.
+func (f *staticInstanceFrame) appendRanges(src *StaticInstances, model matrix.Mat4, instance uint32) {
+	d := f.key.detail
+	box := src.mesh.Bounds().Transform(model)
+	far := box.Center.Subtract(d.Eye).Length() + box.Extent.Length()
+	guard := 2 * max(1, far) / d.PixelScale
+	first := len(f.draws)
+	limit := first + cap(f.draws)/int(f.batch.PlacementCount())
+	commands := src.ranges.appendVisible(f.chunk.scratch[:first:limit], model, f.key.frustum, instance, guard)
+	f.draws = f.draws[:len(commands)]
+	f.clipped += int(f.key.indexCount) / 3
+	for _, cmd := range commands[first:] {
+		f.clipped -= int(cmd.IndexCount) / 3
+	}
+}
+
+// Reserve a bounded, disjoint command budget for each placement. If the
+// device cannot support it, retain the regular whole-mesh draw.
+func (s *StaticInstances) rangeCapacity(device *GPUPhysicalDevice) int {
+	if s.ranges == nil || !device.Features.MultiDrawIndirect || !device.Features.DrawIndirectFirstInstance {
+		return 0
+	}
+	n := len(s.models)
+	limit := min(device.Properties.Limits.MaxDrawIndirectCount, 8192)
+	return min(s.ranges.maxCommands(), int(limit)/n) * n
+}
+
+// Keep small groups in the first pass as occluders. The world-space boxes
+// used by scene_cells must contain the actual vertices for every LOD.
+const minDepthPlacements = 1024
+
+func (group *DrawInstanceGroup) currentDepthCandidate() bool {
+	src, m := group.static, group.MaterialInstance
+	if src == nil || len(src.models) < minDepthPlacements || !src.affine || src.ranges != nil ||
+		src.mesh == nil || src.mesh != group.Mesh || src.mesh.dynamic ||
+		!src.bounds.ContainsAABB(src.mesh.Bounds()) || group.shadowCaster ||
+		m == nil || m.renderPass == nil || m.renderPass.construction.Name != "opaque" ||
+		m.Shader == nil || m.Shader.pipelineInfo == nil {
+		return false
+	}
+	// Custom shaders may displace vertices or override fragment depth.
+	s, p := &m.Shader.data, m.Shader.pipelineInfo
+	if s.Vertex != "pbr.vert.spv" || (s.Fragment != "pbr.frag.spv" && s.Fragment != "pbr_masked.frag.spv") ||
+		s.Geometry != "" || s.TessellationControl != "" || s.TessellationEvaluation != "" ||
+		p.InputAssembly.Topology != gpu_enums.PrimitiveTopologyTriangleList ||
+		p.Rasterization.PolygonMode != gpu_enums.PolygonModeFill || p.Rasterization.DepthBiasEnable ||
+		p.Rasterization.DepthClampEnable || !p.DepthStencil.DepthTestEnable || !p.DepthStencil.DepthWriteEnable ||
+		p.DepthStencil.DepthCompareOp != gpu_enums.CompareOpLess || p.DepthStencil.StencilTestEnable ||
+		p.ColorBlend.LogicOpEnable {
+		return false
+	}
+	for _, attachment := range p.ColorBlendAttachments {
+		if attachment.BlendEnable {
+			return false
+		}
+	}
+	return true
+}
+
+// If any chunk needs CPU compaction, compact the entire group normally.
+// The draw stays in its original position relative to the split.
+func (v *staticInstanceView) canDefer(slot int) bool {
+	for i := range v.chunks {
+		if !v.chunks[i].sets[slot].IsValid() {
+			return false
+		}
+	}
+	return len(v.chunks) != 0
+}
+
+func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceViewState, view RenderViewFrame, lights LightsForRender, split bool, depth *depthFrame) bool {
+	stride := int(state.instanceBuffer.size / 4)
+	slot := g.Painter.currentFrame
+	base := state.rawData.byteMapping[slot]
+	if base == nil || stride < 16 || group.instanceSize < 64 || group.instanceSize > stride*4 || group.instanceSize%4 != 0 {
+		return false
+	}
+	src := group.static
+	// Reloads and view overrides can switch the vertex input layout.
+	if v := state.static; v != nil && (v.split != split || v.stride != stride) {
+		v.destroy(&g.LogicalDevice)
+		state.static = nil
+	}
+	if state.static == nil {
+		v := &staticInstanceView{split: split, stride: stride}
+		if err := v.init(g, src, stride); err != nil {
+			v.destroy(&g.LogicalDevice)
+			slog.Error("Failed to create static instance stream", "error", err)
+			return false
+		}
+		state.static = v
+	}
+	if split {
+		stride = 16
+	}
+	p := view.geometryProjection()
+	key := staticInstanceKey{casterFrusta: p.casterFrusta, indexCount: group.Mesh.MeshId.indexCount}
+	if src.minPixels != 0 || src.maxPixels != 0 || src.ranges != nil {
+		key.detail = scene_visibility.DetailBand{Eye: p.eye, PixelScale: p.pixelScale, MinPixels: src.minPixels, MaxPixels: src.maxPixels}
+	}
+	reference := view.Key() != nil && view.Key().GeometryView() == GeometryOriginal
+	stats := &g.passes.geometry.Static
+	var history *depthFrame
+	if rp := group.MaterialInstance.renderPass; rp.IsShadowPass() {
+		stats = nil
+		if key.detail.PixelScale != 0 {
+			key.detail.Eye = g.shadowDetailEye(p.eye)
+		}
+		key.frustum = geometry.Frustum{}
+		if cascade, ok := shadowCascadeIndex(rp.construction.Name); ok {
+			if light := lights.directionalShadowLightIndex(); light >= 0 {
+				key.shadowFrusta(lights.Lights[light].lightSpaceMatrix[cascade], g.passes.shadowUpdate)
+			}
+		}
+	} else if g.static.hiz && !reference && rp.construction.depthPyramid {
+		if g.static.current {
+			if depth != nil && depth.key.view == view.Key() && state.static.canDefer(slot) {
+				history, key.late = depth, true
+			}
+		} else {
+			history = g.depthHistory(view)
+		}
+	}
+	commands := 0
+	if stats != nil && !reference && (!g.static.hiz || g.static.current) && p.pixelScale > 0 && len(state.static.chunks) == 1 {
+		commands = src.rangeCapacity(&g.PhysicalDevice)
+	}
+	key.ranged = commands > 0
+	tail := unsafe.Slice((*uint32)(base), group.instanceSize/4)[16:]
+	var first uint32
+	var result, other scene_visibility.Result
+	for i := range state.static.chunks {
+		if err := state.static.chunks[i].ensureFrame(g, slot, reference, commands); err != nil {
+			slog.Error("Failed to allocate static instance stream", "error", err)
+			return false
+		}
+		f := &state.static.chunks[i].frames[slot]
+		b := &f.batch
+		n := b.PlacementCount()
+		key.direct = reference || f.set == nil || key.ranged
+		if !key.direct && g.static.hiz {
+			key.depth = staticHistory(history)
+		} else {
+			key.depth = staticDepthPush{}
+		}
+		if stats != nil {
+			stats.Placements += int(n)
+			visible := int(b.Words[b.CommandOffset(0)+1])
+			stats.Visible += visible
+			stats.InstanceBytes += visible * stride * 4
+			stats.Occluded += int(b.Words[b.RejectionOffset(0)])
+			if key.ranged {
+				if len(f.draws) > 0 {
+					stats.IndirectDraws++
+				}
+				stats.Subranges += len(f.draws)
+				stats.ClippedTriangles += f.clipped
+			} else if !key.direct {
+				stats.IndirectDraws++
+			} else {
+				stats.DirectDraws++
+			}
+		}
+		compactTail := tail
+		if split {
+			// The separate material binding can change without invalidating
+			// the compacted model stream or scheduling another dispatch.
+			b.WriteStaticTail(tail)
+			compactTail = nil
+		}
+		if f.update(key, compactTail) {
+			if !key.direct {
+				if g.static.hiz {
+					f.bindDepth(g, history)
+				}
+				if key.late {
+					g.static.late = append(g.static.late, f)
+				} else {
+					g.static.jobs = append(g.static.jobs, f)
+				}
+				if stats != nil {
+					stats.Dispatches++
+				} else {
+					g.passes.geometry.ShadowStaticDispatches++
+					g.static.shadows[slot].track(view.Key(), f, g.passes.shadowUpdate.w > 0)
+				}
+			} else {
+				if state.static.cpu == nil {
+					state.static.cpu = src.index.NewView()
+					if rp := group.MaterialInstance.renderPass; rp.IsShadowPass() {
+						state.static.other = src.index.NewView()
+					}
+				}
+				if result.Ranges == nil {
+					result = state.static.cpu.Cull(key.frustum)
+					if key.twoStrips {
+						other = state.static.other.Cull(key.otherFrustum())
+					}
+				}
+				f.compactCPU(src, result, other, first, stride)
+			}
+		}
+		first += n
+	}
+	return true
+}

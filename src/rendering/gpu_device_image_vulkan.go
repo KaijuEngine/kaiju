@@ -172,7 +172,7 @@ func (g *GPUDevice) transitionImageLayoutImpl(vt *TextureId, newLayout gpu_types
 		defer g.endSingleTimeCommands(commandBuffer)
 	}
 	srcAccess, sourceStage := imageBarrierSource(vt, newLayout)
-	barrier := vk.ImageMemoryBarrier{
+	commandBuffer.imageBarrier = vk.ImageMemoryBarrier{
 		SType:               vulkan_const.StructureTypeImageMemoryBarrier,
 		OldLayout:           vt.Layout.ToVulkan(),
 		NewLayout:           newLayout.ToVulkan(),
@@ -190,7 +190,7 @@ func (g *GPUDevice) transitionImageLayoutImpl(vt *TextureId, newLayout gpu_types
 		DstAccessMask: newAccess.ToVulkan(),
 	}
 	destinationStage := makeAccessMaskPipelineStageFlags(newAccess)
-	vk.CmdPipelineBarrier(commandBuffer.buffer, vk.PipelineStageFlags(sourceStage), vk.PipelineStageFlags(destinationStage), 0, 0, nil, 0, nil, 1, &barrier)
+	vk.CmdPipelineBarrier(commandBuffer.buffer, vk.PipelineStageFlags(sourceStage), vk.PipelineStageFlags(destinationStage), 0, 0, nil, 0, nil, 1, &commandBuffer.imageBarrier)
 	vt.Layout = newLayout
 	vt.Access = newAccess
 }

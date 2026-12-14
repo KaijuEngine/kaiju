@@ -1,4 +1,4 @@
-// Package offscreen runs a one-shot Vulkan compute pass for the standalone
+// Package offscreen runs Vulkan compute passes for the standalone
 // renderer. It does not create a surface, swapchain, or native window.
 package offscreen
 
@@ -18,11 +18,36 @@ import (
 // binding 0 is a coherent storage buffer initialized from words. On success
 // words contains the output of the dispatch.
 func Run(spirv []byte, words []uint32, groupsX, groupsY uint32) error {
-	if len(spirv) < 20 || len(spirv)%4 != 0 || binary.LittleEndian.Uint32(spirv) != 0x07230203 {
-		return errors.New("invalid SPIR-V module")
-	}
-	if len(words) == 0 || groupsX == 0 || groupsY == 0 {
+	return RunSequence([]Pass{{spirv, groupsX, groupsY}}, words, nil)
+}
+
+// Pass supplies one compute shader and its dispatch size. All passes share
+// the same storage buffer at set 0, binding 0.
+type Pass struct {
+	SPIRV            []byte
+	GroupsX, GroupsY uint32
+}
+
+// Replay runs synchronously on the calling goroutine. Call submit once per
+// frame, returning any error. Do not retain submit after Replay returns.
+type Replay func(submit func() error) error
+
+// RunSequence records ordered passes with compute-to-compute dependencies.
+// A nil replay submits once. Each submission waits for completion.
+// words is uploaded once before replay and read back once after the last frame.
+func RunSequence(passes []Pass, words []uint32, replay Replay) error {
+	if len(words) == 0 || len(passes) == 0 {
 		return errors.New("empty compute buffer or dispatch")
+	}
+	var groupsX, groupsY uint32
+	for _, pass := range passes {
+		if len(pass.SPIRV) < 20 || len(pass.SPIRV)%4 != 0 || binary.LittleEndian.Uint32(pass.SPIRV) != 0x07230203 {
+			return errors.New("invalid SPIR-V module")
+		}
+		if pass.GroupsX == 0 || pass.GroupsY == 0 {
+			return errors.New("empty compute dispatch")
+		}
+		groupsX, groupsY = max(groupsX, pass.GroupsX), max(groupsY, pass.GroupsY)
 	}
 	if err := vk.Init(); err != nil {
 		return err
@@ -53,6 +78,16 @@ func Run(spirv []byte, words []uint32, groupsX, groupsY uint32) error {
 		return err
 	}
 	last := errors.New("no Vulkan compute queue with sufficient storage and dispatch limits")
+	// Try other devices only for setup errors. A user callback can have
+	// side effects and must never be replayed on another device.
+	started := false
+	if replay != nil {
+		run := replay
+		replay = func(submit func() error) error {
+			started = true
+			return run(submit)
+		}
+	}
 	for _, pd := range physical[:n] {
 		var props vk.PhysicalDeviceProperties
 		vk.GetPhysicalDeviceProperties(pd, &props)
@@ -68,9 +103,9 @@ func Run(spirv []byte, words []uint32, groupsX, groupsY uint32) error {
 			if q.QueueCount == 0 || q.QueueFlags&vk.QueueFlags(c.QueueComputeBit) == 0 {
 				continue
 			}
-			last = runDevice(pd, uint32(i), spirv, words, groupsX, groupsY)
-			if last == nil {
-				return nil
+			last = runDevice(pd, uint32(i), passes, words, replay)
+			if last == nil || started {
+				return last
 			}
 			break
 		}
@@ -78,7 +113,7 @@ func Run(spirv []byte, words []uint32, groupsX, groupsY uint32) error {
 	return fmt.Errorf("offscreen compute: %w", last)
 }
 
-func runDevice(pd vk.PhysicalDevice, family uint32, spirv []byte, words []uint32, x, y uint32) error {
+func runDevice(pd vk.PhysicalDevice, family uint32, passes []Pass, words []uint32, replay Replay) error {
 	priority := float32(1)
 	info := vk.DeviceCreateInfo{
 		SType: c.StructureTypeDeviceCreateInfo, QueueCreateInfoCount: 1,
@@ -115,12 +150,21 @@ func runDevice(pd vk.PhysicalDevice, family uint32, spirv []byte, words []uint32
 	vk.GetBufferMemoryRequirements(dev, buffer, &req)
 	vk.GetPhysicalDeviceMemoryProperties(pd, &props)
 	flags := vk.MemoryPropertyFlags(c.MemoryPropertyHostVisibleBit | c.MemoryPropertyHostCoherentBit)
-	var index uint32
-	for index < props.MemoryTypeCount {
-		if req.MemoryTypeBits&(1<<index) != 0 && props.MemoryTypes[index].PropertyFlags&flags == flags {
+	index := props.MemoryTypeCount
+	for i := uint32(0); i < props.MemoryTypeCount; i++ {
+		properties := props.MemoryTypes[i].PropertyFlags
+		if req.MemoryTypeBits&(1<<i) == 0 || properties&flags != flags {
+			continue
+		}
+		if index == props.MemoryTypeCount {
+			index = i
+		}
+		// Replayed commands repeatedly read the same input. Prefer a mapped
+		// device-local heap where available to avoid crossing PCIe per fetch.
+		if replay == nil || properties&vk.MemoryPropertyFlags(c.MemoryPropertyDeviceLocalBit) != 0 {
+			index = i
 			break
 		}
-		index++
 	}
 	if index == props.MemoryTypeCount {
 		return errors.New("no host-visible coherent storage memory")
@@ -139,14 +183,14 @@ func runDevice(pd vk.PhysicalDevice, family uint32, spirv []byte, words []uint32
 	defer vk.UnmapMemory(dev, memory)
 	mapped := unsafe.Slice((*uint32)(ptr), len(words))
 	copy(mapped, words)
-	if err := runPipeline(dev, family, spirv, vk.DescriptorBufferInfo{Buffer: buffer, Range: size}, x, y); err != nil {
+	if err := runPipeline(dev, family, passes, vk.DescriptorBufferInfo{Buffer: buffer, Range: size}, replay); err != nil {
 		return err
 	}
 	copy(words, mapped)
 	return nil
 }
 
-func runPipeline(dev vk.Device, family uint32, spirv []byte, buffer vk.DescriptorBufferInfo, x, y uint32) error {
+func runPipeline(dev vk.Device, family uint32, passes []Pass, buffer vk.DescriptorBufferInfo, replay Replay) error {
 	const storage = c.DescriptorTypeStorageBuffer
 	var layout vk.DescriptorSetLayout
 	li := vk.DescriptorSetLayoutCreateInfo{
@@ -180,30 +224,6 @@ func runPipeline(dev vk.Device, family uint32, spirv []byte, buffer vk.Descripto
 		return err
 	}
 	defer vk.DestroyPipelineLayout(dev, pl, nil)
-	var shader vk.ShaderModule
-	// Embedded shader bytes can be unaligned. Vulkan requires an aligned array.
-	code := make([]uint32, len(spirv)/4)
-	for i := range code {
-		code[i] = binary.LittleEndian.Uint32(spirv[i*4:])
-	}
-	si := vk.ShaderModuleCreateInfo{SType: c.StructureTypeShaderModuleCreateInfo, CodeSize: uint(len(spirv)), PCode: &code[0]}
-	if err := vk.Error(vk.CreateShaderModule(dev, &si, nil, &shader)); err != nil {
-		return err
-	}
-	defer vk.DestroyShaderModule(dev, shader, nil)
-	var pipeline vk.Pipeline
-	main := []byte("main\x00")
-	pi := vk.ComputePipelineCreateInfo{
-		SType: c.StructureTypeComputePipelineCreateInfo, Layout: pl,
-		Stage: vk.PipelineShaderStageCreateInfo{
-			SType: c.StructureTypePipelineShaderStageCreateInfo, Stage: c.ShaderStageComputeBit,
-			Module: shader, PName: (*vk.Char)(unsafe.Pointer(&main[0])),
-		},
-	}
-	if err := vk.Error(vk.CreateComputePipelines(dev, vk.NullPipelineCache, 1, &pi, nil, &pipeline)); err != nil {
-		return err
-	}
-	defer vk.DestroyPipeline(dev, pipeline, nil)
 	var commands vk.CommandPool
 	ci := vk.CommandPoolCreateInfo{SType: c.StructureTypeCommandPoolCreateInfo, QueueFamilyIndex: family}
 	if err := vk.Error(vk.CreateCommandPool(dev, &ci, nil, &commands)); err != nil {
@@ -218,19 +238,62 @@ func runPipeline(dev vk.Device, family uint32, spirv []byte, buffer vk.Descripto
 	if err := vk.Error(vk.BeginCommandBuffer(cmd, &vk.CommandBufferBeginInfo{SType: c.StructureTypeCommandBufferBeginInfo})); err != nil {
 		return err
 	}
-	vk.CmdBindPipeline(cmd, c.PipelineBindPointCompute, pipeline)
 	vk.CmdBindDescriptorSets(cmd, c.PipelineBindPointCompute, pl, 0, 1, &set, 0, nil)
-	vk.CmdDispatch(cmd, x, y, 1)
-	barrier := vk.MemoryBarrier{SType: c.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(c.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(c.AccessHostReadBit)}
-	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(c.PipelineStageComputeShaderBit), vk.PipelineStageFlags(c.PipelineStageHostBit), 0, 1, &barrier, 0, nil, 0, nil)
+	compute := vk.PipelineStageFlags(c.PipelineStageComputeShaderBit)
+	barrier := vk.MemoryBarrier{SType: c.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(c.AccessShaderWriteBit),
+		DstAccessMask: vk.AccessFlags(c.AccessShaderReadBit | c.AccessShaderWriteBit)}
+	for i, pass := range passes {
+		var pipeline vk.Pipeline
+		if err := createPipeline(dev, pl, pass.SPIRV, &pipeline); err != nil {
+			return err
+		}
+		defer vk.DestroyPipeline(dev, pipeline, nil)
+		if i > 0 {
+			vk.CmdPipelineBarrier(cmd, compute, compute, 0, 1, &barrier, 0, nil, 0, nil)
+		}
+		vk.CmdBindPipeline(cmd, c.PipelineBindPointCompute, pipeline)
+		vk.CmdDispatch(cmd, pass.GroupsX, pass.GroupsY, 1)
+	}
+	// Make earlier writes available both for host readback and the next replay.
+	barrier.DstAccessMask |= vk.AccessFlags(c.AccessHostReadBit)
+	vk.CmdPipelineBarrier(cmd, compute, compute|vk.PipelineStageFlags(c.PipelineStageHostBit), 0, 1, &barrier, 0, nil, 0, nil)
 	if err := vk.Error(vk.EndCommandBuffer(cmd)); err != nil {
 		return err
 	}
 	var queue vk.Queue
 	vk.GetDeviceQueue(dev, family, 0, &queue)
 	submit := vk.SubmitInfo{SType: c.StructureTypeSubmitInfo, CommandBufferCount: 1, PCommandBuffers: &cmd}
-	if err := vk.Error(vk.QueueSubmit(queue, 1, &submit, vk.NullFence)); err != nil {
+	frame := func() error {
+		if err := vk.Error(vk.QueueSubmit(queue, 1, &submit, vk.NullFence)); err != nil {
+			return err
+		}
+		return vk.Error(vk.QueueWaitIdle(queue))
+	}
+	if replay != nil {
+		return replay(frame)
+	}
+	return frame()
+}
+
+func createPipeline(dev vk.Device, pl vk.PipelineLayout, spirv []byte, pipeline *vk.Pipeline) error {
+	var shader vk.ShaderModule
+	// Embedded shader bytes can be unaligned. Vulkan requires an aligned array.
+	code := make([]uint32, len(spirv)/4)
+	for i := range code {
+		code[i] = binary.LittleEndian.Uint32(spirv[i*4:])
+	}
+	si := vk.ShaderModuleCreateInfo{SType: c.StructureTypeShaderModuleCreateInfo, CodeSize: uint(len(spirv)), PCode: &code[0]}
+	if err := vk.Error(vk.CreateShaderModule(dev, &si, nil, &shader)); err != nil {
 		return err
 	}
-	return vk.Error(vk.QueueWaitIdle(queue))
+	defer vk.DestroyShaderModule(dev, shader, nil)
+	main := []byte("main\x00")
+	pi := vk.ComputePipelineCreateInfo{
+		SType: c.StructureTypeComputePipelineCreateInfo, Layout: pl,
+		Stage: vk.PipelineShaderStageCreateInfo{
+			SType: c.StructureTypePipelineShaderStageCreateInfo, Stage: c.ShaderStageComputeBit,
+			Module: shader, PName: (*vk.Char)(unsafe.Pointer(&main[0])),
+		},
+	}
+	return vk.Error(vk.CreateComputePipelines(dev, vk.NullPipelineCache, 1, &pi, nil, pipeline))
 }

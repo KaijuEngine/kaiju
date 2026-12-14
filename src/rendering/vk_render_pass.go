@@ -24,6 +24,7 @@ import (
 
 type RenderPass struct {
 	Handle       vk.RenderPass
+	continuation vk.RenderPass
 	Buffer       gpu_types.FrameBuffer
 	textures     []Texture
 	construction RenderPassDataCompiled
@@ -33,13 +34,11 @@ type RenderPass struct {
 	viewCmds     [maxFramesInFlight][]RenderPassCommandSet
 	viewCmdCount [maxFramesInFlight]int
 	activeCmds   *RenderPassCommandSet
+	beginInfo    vk.RenderPassBeginInfo
+	timing       gpuTimingScope
 	currentIdx   int
 	subpassIdx   int
 	frame        int
-	// Recording arguments live here because Vulkan takes them by pointer,
-	// which would move locals to the heap every frame.
-	beginInfo      vk.RenderPassBeginInfo
-	executeBuffers [1]vk.CommandBuffer
 }
 
 const (
@@ -108,8 +107,7 @@ func (r *RenderPass) ExecuteSecondaryCommands() {
 		rec = r.activeSubpassCommand(r.currentIdx - 1)
 	}
 	rec.End()
-	r.executeBuffers[0] = rec.buffer
-	vk.CmdExecuteCommands(r.activePrimaryCommand().buffer, uint32(len(r.executeBuffers)), &r.executeBuffers[0])
+	vk.CmdExecuteCommands(r.activePrimaryCommand().buffer, 1, &rec.buffer)
 }
 
 func (r *RenderPass) SelectOutputAttachment(device *GPUDevice) *Texture {
@@ -195,7 +193,12 @@ func (r *RenderPass) setupSubpass(c *RenderPassSubpassDataCompiled, device *GPUD
 		}
 		sp.shaderPipeline = pipe.Compile(&device.PhysicalDevice)
 		shaderCache := device.Painter.caches.ShaderCache()
-		sp.shader, _ = shaderCache.Shader(rawSD.Compile())
+		// A shader cache entry owns a graphics pipeline. The scene and UI
+		// transparency resolves use the same shader modules but incompatible
+		// destination formats. Never reuse one pass's pipeline in the other.
+		shader := rawSD.Compile()
+		shader.Name = fmt.Sprintf("%s@%s/%d", shader.Name, r.construction.Name, index)
+		sp.shader, _ = shaderCache.Shader(shader)
 		sp.shader.pipelineInfo = &sp.shaderPipeline
 		sp.shader.renderPass = weak.Make(r)
 		shaderCache.CreatePending()
@@ -224,13 +227,16 @@ func (r *RenderPass) setupSubpass(c *RenderPassSubpassDataCompiled, device *GPUD
 	return nil
 }
 
-func (r *RenderPass) endSubpasses() {
+func (r *RenderPass) endSubpasses(g *GPUDevice, view RenderViewFrame) {
 	cmd := r.activePrimaryCommand()
 	vk.CmdEndRenderPass(cmd.buffer)
+	g.geometry.depthPyramid.record(g, cmd.buffer, r, view)
+	r.timing.end()
 	cmd.End()
 }
 
-func (r *RenderPass) beginNextSubpass(currentFrame int, extent vk.Extent2D, clearColors []vk.ClearValue, compute *geometryCompute) {
+func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearColors []vk.ClearValue, compute *geometryCompute) {
+	currentFrame := g.Painter.currentFrame
 	r.frame = currentFrame
 	viewport := vk.Viewport{
 		X:        0,
@@ -260,14 +266,27 @@ func (r *RenderPass) beginNextSubpass(currentFrame int, extent vk.Extent2D, clea
 		}
 		cmd := r.activePrimaryCommand()
 		cmd.Begin()
+		r.timing = g.beginGPUTiming(cmd.buffer, r.construction.Name)
 		if compute != nil {
+			g.static.record(cmd.buffer)
 			compute.record(cmd.buffer, currentFrame)
 		}
+		if u := g.passes.shadowUpdate; u.w > 0 && r.IsShadowPass() {
+			// Keep projection and viewport at cascade resolution. The render
+			// area limits the load-op clear, the scissor limits raster writes.
+			if !g.passes.shadowRing && (u.dx != 0 || u.dy != 0) {
+				g.shadowScroll.record(cmd.buffer, vk.Image(r.textures[0].Image.Handle), u.dx, u.dy)
+			}
+			patch := g.passes.shadowPatches.patches[0]
+			viewport.X, viewport.Y = float32(patch.vx), float32(patch.vy)
+			scissor = patch.area.rect()
+			r.beginInfo.RenderArea = scissor
+		}
 		vk.CmdBeginRenderPass(cmd.buffer, &r.beginInfo, vulkan_const.SubpassContentsSecondaryCommandBuffers)
+		r.beginInfo.PClearValues = nil
 		r.activeSecondaryCommand().Begin(viewport, scissor)
 	} else {
 		spCmd := r.activeSubpassCommand(r.subpassIdx - 1)
-		spCmd.Reset()
 		vk.CmdNextSubpass(r.activePrimaryCommand().buffer, vulkan_const.SubpassContentsSecondaryCommandBuffers)
 		spCmd.Begin(viewport, scissor)
 	}
@@ -468,6 +487,14 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 			if a.Image.IsInvalid() {
 				continue
 			}
+			if p.IsShadowPass() && img.Usage&shadowTransferUsage == shadowTransferUsage {
+				// Older devices can still draw complete cascades when the depth
+				// format lacks either direction of optimal-image transfers.
+				const required = gpu_types.FormatFeatureTransferSrcBit | gpu_types.FormatFeatureTransferDstBit
+				if device.PhysicalDevice.FormatProperties(a.Format).OptimalTilingFeatures&required != required {
+					img.Usage &^= shadowTransferUsage
+				}
+			}
 			p.textures[i].Width = int(w)
 			p.textures[i].Height = int(h)
 			err := device.CreateImage(&p.textures[i].TextureId, img.MemoryProperty,
@@ -606,6 +633,20 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 	}
 	p.Handle = handle
 	device.LogicalDevice.dbg.track(unsafe.Pointer(p.Handle))
+	if r.currentDepth && r.canContinueOpaque() {
+		// Load ops do not affect render pass compatibility. Reuse the
+		// framebuffer and all pipelines, including project overrides.
+		for i := range attachments {
+			attachments[i].LoadOp = vulkan_const.AttachmentLoadOpLoad
+		}
+		var continuation vk.RenderPass
+		if vk.CreateRenderPass(vk.Device(device.LogicalDevice.Handle), &info, nil, &continuation) == vulkan_const.Success {
+			p.continuation = continuation
+			device.LogicalDevice.dbg.track(unsafe.Pointer(continuation))
+		} else {
+			slog.Warn("Could not create opaque continuation, disabling current-frame depth culling")
+		}
+	}
 	for i := range r.Subpass {
 		if err := p.setupSubpass(&r.Subpass[i], device, i+1); err != nil {
 			return err
@@ -651,6 +692,11 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 func (p *RenderPass) Destroy(device *GPUDevice) {
 	if p.Handle == vk.NullRenderPass {
 		return
+	}
+	if p.continuation != vk.NullRenderPass {
+		vk.DestroyRenderPass(vk.Device(device.LogicalDevice.Handle), p.continuation, nil)
+		device.LogicalDevice.dbg.remove(unsafe.Pointer(p.continuation))
+		p.continuation = vk.NullRenderPass
 	}
 	vk.DestroyRenderPass(vk.Device(device.LogicalDevice.Handle), p.Handle, nil)
 	device.LogicalDevice.dbg.remove(unsafe.Pointer(p.Handle))

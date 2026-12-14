@@ -7,14 +7,11 @@
 package editor_stage_manager
 
 import (
-	"reflect"
-
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/component_schema"
 	"kaijuengine.com/engine/stages"
 )
-
-var editorEntityIdType = reflect.TypeFor[engine.EntityId]()
 
 func regenerateEntityIdsAndRewriteReferences(desc *stages.EntityDescription, proj *project.Project) map[engine.EntityId]engine.EntityId {
 	idMap := stages.RegenerateEntityIds(desc)
@@ -35,16 +32,14 @@ func rewriteProjectEntityIdReferences(desc *stages.EntityDescription, proj *proj
 			if !ok {
 				continue
 			}
-			for _, field := range g.Fields {
-				if field.Type != editorEntityIdType {
-					continue
-				}
-				value, exists := binding.Fields[field.Name]
-				if !exists {
+			schema, _ := g.ComponentSchema()
+			for key, value := range binding.Fields {
+				field, ok := schema.SavedField(binding.Version, key)
+				if !ok || field.Kind != component_schema.Entity {
 					continue
 				}
 				if newId, ok := idMap[entityIdFromBindingValue(value)]; ok {
-					binding.Fields[field.Name] = newId
+					binding.Fields[key] = newId
 				}
 			}
 		}

@@ -6,12 +6,18 @@ import (
 	"os/exec"
 )
 
-// Command keeps an explicit CGO_ENABLED=1 for games or plugins that need it.
+// Environment keeps an explicit CGO_ENABLED=1 for games or plugins that need it.
 // An installed compiler or a machine-wide Go default should not opt users in.
+func Environment() []string {
+	env := os.Environ()
+	if os.Getenv("CGO_ENABLED") != "1" {
+		env = append(env, "CGO_ENABLED=0")
+	}
+	return env
+}
+
 func Command(args ...string) *exec.Cmd {
 	cmd := exec.Command("go", args...)
-	if os.Getenv("CGO_ENABLED") != "1" {
-		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
-	}
+	cmd.Env = Environment()
 	return cmd
 }

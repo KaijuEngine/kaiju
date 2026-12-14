@@ -20,6 +20,7 @@ import (
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_workspace"
+	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace/render_graph_workspace"
 	"kaijuengine.com/editor/memento"
 	"kaijuengine.com/editor/project"
@@ -27,6 +28,7 @@ import (
 	"kaijuengine.com/editor/project/project_database/content_previews"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/platform/hid"
 )
 
 const (
@@ -123,6 +125,8 @@ func IntegrationTestRenderGraphNodeFields(host *engine.Host) {
 	workspace.Open()
 	updateId := host.Updater.AddUpdate(workspace.Update)
 
+	win := host.Window
+	var modeX, modeY float32
 	host.RunAfterFrames(8, func() {
 		workspace.CreateNodeFromAction(render_graph_workspace.CreateNodeActionArgs{
 			NodeID: "value", X: 42, Y: 190, UsePosition: true,
@@ -133,10 +137,22 @@ func IntegrationTestRenderGraphNodeFields(host *engine.Host) {
 		workspace.CreateNodeFromAction(render_graph_workspace.CreateNodeActionArgs{
 			NodeID: "vector", X: 518, Y: 190, UsePosition: true,
 		})
+		// Place Mode close enough to the viewport edge to force its menu
+		// above the field. Node coordinates are unscaled canvas pixels.
+		area, _ := workspace.Doc.GetElementById("renderGraphArea")
+		offset := area.UI.Layout().Offset()
+		x := max(0, float32(win.Width())-offset.X()-264)
+		y := max(0, float32(win.Height())-offset.Y()-win.ScalePixels(21)-168)
+		modeX, modeY = offset.X()+x+110, offset.Y()+y+98
 		workspace.CreateNodeFromAction(render_graph_workspace.CreateNodeActionArgs{
-			NodeID: "mix-color", X: 756, Y: 155, UsePosition: true,
+			NodeID: "mix-color", X: x, Y: y, UsePosition: true,
 		})
 	})
+	host.RunAfterFrames(16, func() {
+		win.Mouse.SetPosition(modeX, modeY, float32(win.Width()), float32(win.Height()))
+	})
+	host.RunAfterFrames(19, func() { win.Mouse.SetDown(hid.MouseButtonLeft) })
+	host.RunAfterFrames(21, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
 	host.RunAfterFrames(32, func() {
 		img, err := captureScreenshotImage(host)
 		if err != nil {
@@ -244,7 +260,7 @@ func assertRenderGraphSplineScreenshot(host *engine.Host, workspace *render_grap
 	}
 	graphRect := renderGraphWorkspaceGraphRect(host, workspace, bounds)
 	graphTop := graphRect.Min.Y
-	stageRect := image.Rect(graphRect.Min.X, bounds.Min.Y+24, graphRect.Max.X, graphTop)
+	stageRect := image.Rect(graphRect.Min.X, bounds.Min.Y+int(host.Window.ScalePixels(common_workspace.MenuBarHeight)), graphRect.Max.X, graphTop)
 	if pixels := countSaturatedPixels(img, stageRect); pixels < 150 {
 		return fmt.Errorf("expected rendered scene content in top stage viewport, found %d saturated pixels", pixels)
 	}
@@ -293,7 +309,11 @@ func assertRenderGraphCreateMenuScreenshot(host *engine.Host, workspace *render_
 	if rect.Dx() < 250 || rect.Dy() < 250 {
 		return fmt.Errorf("create node menu has invalid screenshot bounds %v", rect)
 	}
-	redPixels := 0
+	left, top, right, bottom := elementBoundsPixels(host, img.Bounds(), menu.UI)
+	if left < 0 || top < 0 || right > float32(img.Bounds().Dx()) || bottom > float32(img.Bounds().Dy()) {
+		return fmt.Errorf("create node menu is clipped by window bounds %v", img.Bounds())
+	}
+	borderPixels := 0
 	darkPanelPixels := 0
 	lightTextPixels := 0
 	for y := rect.Min.Y; y < rect.Max.Y; y++ {
@@ -302,10 +322,10 @@ func assertRenderGraphCreateMenuScreenshot(host *engine.Host, workspace *render_
 			r := int(img.Pix[i])
 			g := int(img.Pix[i+1])
 			b := int(img.Pix[i+2])
-			if r > 80 && r < 150 && g > 20 && g < 95 && b > 20 && b < 105 && r-g > 35 {
-				redPixels++
+			if r >= 78 && r <= 82 && g >= 75 && g <= 79 && b >= 72 && b <= 76 {
+				borderPixels++
 			}
-			if r >= 15 && r <= 45 && g >= 15 && g <= 48 && b >= 18 && b <= 58 {
+			if r >= 35 && r <= 39 && g >= 34 && g <= 38 && b >= 33 && b <= 37 {
 				darkPanelPixels++
 			}
 			if r > 180 && g > 180 && b > 180 {
@@ -313,8 +333,8 @@ func assertRenderGraphCreateMenuScreenshot(host *engine.Host, workspace *render_
 			}
 		}
 	}
-	if redPixels < 4 {
-		return fmt.Errorf("expected visible create menu accent pixels, found %d", redPixels)
+	if borderPixels < 100 {
+		return fmt.Errorf("expected visible create menu border pixels, found %d", borderPixels)
 	}
 	if darkPanelPixels < 10000 {
 		return fmt.Errorf("expected visible create menu panel pixels, found %d", darkPanelPixels)
@@ -333,6 +353,7 @@ func assertRenderGraphNodeFieldsScreenshot(host *engine.Host, workspace *render_
 	graphRect := renderGraphWorkspaceGraphRect(host, workspace, bounds)
 	whiteSwatchPixels := 0
 	fieldBorderPixels := 0
+	selectedOptionPixels := 0
 	for y := graphRect.Min.Y; y < graphRect.Max.Y; y++ {
 		for x := graphRect.Min.X; x < graphRect.Max.X; x++ {
 			i := img.PixOffset(x, y)
@@ -345,6 +366,9 @@ func assertRenderGraphNodeFieldsScreenshot(host *engine.Host, workspace *render_
 			if r >= 45 && r <= 75 && g >= 48 && g <= 78 && b >= 58 && b <= 92 {
 				fieldBorderPixels++
 			}
+			if r >= 76 && r <= 80 && g >= 48 && g <= 52 && b >= 42 && b <= 46 {
+				selectedOptionPixels++
+			}
 		}
 	}
 	if whiteSwatchPixels < 80 {
@@ -352,6 +376,9 @@ func assertRenderGraphNodeFieldsScreenshot(host *engine.Host, workspace *render_
 	}
 	if fieldBorderPixels < 180 {
 		return fmt.Errorf("expected visible field control border pixels, found %d", fieldBorderPixels)
+	}
+	if selectedOptionPixels < 1000 {
+		return fmt.Errorf("expected selected Mode option in open dropdown, found %d highlighted pixels", selectedOptionPixels)
 	}
 	return nil
 }
@@ -487,7 +514,8 @@ func renderGraphWorkspaceGraphRect(host *engine.Host, workspace *render_graph_wo
 			}
 		}
 	}
-	graphTop := bounds.Min.Y + int(24+float32(bounds.Dy()-45)*0.5)
+	menuHeight := host.Window.ScalePixels(common_workspace.MenuBarHeight)
+	graphTop := bounds.Min.Y + int(menuHeight+(float32(bounds.Dy())-menuHeight-host.Window.ScalePixels(20.8))*0.5)
 	return image.Rect(bounds.Min.X, graphTop, bounds.Max.X, bounds.Max.Y)
 }
 

@@ -7,12 +7,14 @@
 package rendering
 
 import (
+	"bytes"
 	"log/slog"
 	"reflect"
 	"sync/atomic"
 	"unsafe"
 
 	"kaijuengine.com/build"
+	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
@@ -36,46 +38,41 @@ type renderViewFrustumCamera interface {
 }
 
 type renderViewCameraCuller struct {
-	camera renderViewFrustumCamera
+	frustum geometry.Frustum
+	valid   bool
+	changed bool
 }
 
-func (c renderViewCameraCuller) IsInView(box geometry.AABB) bool {
-	return box.IntersectsFrustum(c.camera.Frustum())
+func (c *renderViewCameraCuller) IsInView(box geometry.AABB) bool {
+	return box.IntersectsFrustum(c.frustum)
 }
 
-func (c renderViewCameraCuller) ViewChanged() bool {
-	return c.camera.IsDirty()
+func (c *renderViewCameraCuller) ViewChanged() bool {
+	return c.changed
 }
 
-func renderViewCuller(view *RenderView, fallback ViewCuller) ViewCuller {
-	if view == nil {
-		return fallback
-	}
-	camera := view.Camera()
-	if camera == nil {
-		return fallback
+func (c *renderViewCameraCuller) forCamera(camera any, fallback ViewCuller) ViewCuller {
+	// Keep the usual path free of interface-to-interface type assertions.
+	if snapshot, ok := camera.(*cameras.SnapshotCamera); ok {
+		return c.forFrustum(snapshot.Frustum())
 	}
 	if culler, ok := camera.(ViewCuller); ok {
+		c.valid = false
 		return culler
 	}
 	if camera, ok := camera.(renderViewFrustumCamera); ok {
-		return renderViewCameraCuller{camera: camera}
+		return c.forFrustum(camera.Frustum())
 	}
+	c.valid = false
 	return fallback
 }
 
-func renderViewFrameCuller(view RenderViewFrame, fallback ViewCuller) ViewCuller {
-	camera := view.Camera()
-	if camera == nil {
-		return fallback
-	}
-	if culler, ok := camera.(ViewCuller); ok {
-		return culler
-	}
-	if camera, ok := camera.(renderViewFrustumCamera); ok {
-		return renderViewCameraCuller{camera: camera}
-	}
-	return fallback
+func (c *renderViewCameraCuller) forFrustum(f geometry.Frustum) ViewCuller {
+	// The snapshot object can be reused or reordered between frames.
+	// Compare the planes actually consumed by this group, once per view.
+	c.changed = !c.valid || f != c.frustum
+	c.frustum, c.valid = f, true
+	return c
 }
 
 type DrawInstance interface {
@@ -291,9 +288,14 @@ func (s *ShaderDataBase) UpdateModelForView(view *RenderView, viewCuller ViewCul
 	if viewCuller != nil {
 		recalcCulling = viewCuller.ViewChanged()
 	}
-	if s.transform != nil && s.transform.IsDirty() {
+	if s.transform != nil && (s.transform.IsDirty() || s.viewCullStates == nil) {
 		s.forceUpdateTransformModel()
-		s.aabb = container.Transform(s.model)
+		bounds := container.Transform(s.model)
+		if bounds != s.aabb {
+			// A different view may have been hidden while the model moved.
+			clear(s.viewCullStates)
+			s.aabb = bounds
+		}
 		recalcCulling = true
 	} else if s.transform == nil {
 		// No Transform: the model matrix is authoritative — particles write their world
@@ -315,7 +317,9 @@ func (s *ShaderDataBase) UpdateModelForView(view *RenderView, viewCuller ViewCul
 	} else if recalcCulling || !known {
 		culled = !viewCuller.IsInView(s.aabb)
 	}
-	s.viewCullStates[view] = culled
+	if recalcCulling || !known || viewCuller == nil {
+		s.viewCullStates[view] = culled
+	}
 	if view == nil {
 		s.viewCulled = culled
 	}
@@ -348,6 +352,8 @@ func InstanceCopyDataNew(padding int) InstanceCopyData {
 
 type DrawInstanceViewState struct {
 	InstanceDriverData
+	static            *staticInstanceView
+	culler            renderViewCameraCuller
 	rawData           InstanceCopyData
 	boundInstanceData []InstanceCopyData
 	visible           []DrawInstance
@@ -369,10 +375,18 @@ type DrawInstanceFrameData struct {
 	// uiMoved lists the uiOrder indexes whose Bounds changed since the
 	// ordered UI pass last read them, and uiMovedAll is set when it would
 	// list too many, or uiOrder was captured again. The pass of the
-	// state's view empties both, under the read lock: it is the only
-	// reader, and captures take the write lock.
-	uiMoved      []uint32
-	uiMovedAll   bool
+	// state's view empties both under Drawings' lock, which captures also
+	// take: it is the only reader.
+	uiMoved    []uint32
+	uiMovedAll bool
+	// revision changes whenever raw does, and damage covers the last
+	// change for shadow caches (see shadowDamage).
+	revision uint64
+	damage   shadowDamage
+	// raw holds the captured instances packed, instanceSize bytes each,
+	// independent of Vulkan's aligned instance stride. The render thread
+	// lays them out at the GPU's stride as it uploads them (see
+	// uploadTracker).
 	raw          []byte
 	bound        [][]byte
 	models       []matrix.Mat4
@@ -390,6 +404,7 @@ func NewDrawInstanceViewState(dataSize int) DrawInstanceViewState {
 type DrawInstanceGroup struct {
 	Mesh *Mesh
 	InstanceDriverData
+	static            *StaticInstances
 	MaterialInstance  *Material
 	Layer             RenderLayerMask
 	viewCuller        ViewCuller
@@ -401,6 +416,8 @@ type DrawInstanceGroup struct {
 	visibleCount      int
 	sort              int
 	destroyed         bool
+	hasOrderedUI      bool
+	shadowCaster      bool
 	// journal collects changes reported by the group's instances, and round
 	// is the capture in progress; see draw_instance_retained.go.
 	journal *captureJournal
@@ -487,6 +504,18 @@ func (d *DrawInstanceGroup) syncViewStateTemplates() {
 }
 
 func (d *DrawInstanceGroup) AddInstance(instance DrawInstance) {
+	// Determine the optional paint capability at registration. The 3D
+	// path avoids probing every instance in every cascade and camera.
+	if !d.hasOrderedUI {
+		_, d.hasOrderedUI = instance.(orderedUIInstance)
+	}
+	// Only the built-in depth records have a known, rigid vertex transform.
+	switch instance.(type) {
+	case *LightShadowShaderData, *maskedShadowShaderData:
+		d.shadowCaster = (len(d.Instances) == 0 || d.shadowCaster) && d.instanceSize == instance.Size()
+	default:
+		d.shadowCaster = false
+	}
 	d.Instances = append(d.Instances, instance)
 	d.rawData.length = d.TotalSize()
 	d.trackInstance(instance)
@@ -573,15 +602,19 @@ func (d *DrawInstanceGroup) collectVisibleInstancesForView(state *DrawInstanceVi
 }
 
 // visibleInView reports whether instance draws in view, updating its culling
-// state for the view.
+// state for the view. A native instance the UI paint replaced draws nothing.
+// Only a group that registered an ordered UI instance probes for one, so
+// the 3D path does not pay for it in every cascade and camera.
 func (d *DrawInstanceGroup) visibleInView(instance DrawInstance, view *RenderView, isolated bool, viewCuller ViewCuller) bool {
 	base := instance.Base()
 	if base.destroyed || base.uiPaintReplaced {
 		return false
 	}
-	if paint, ok := instance.(orderedUIInstance); ok {
-		if !uiPaintDrawsInView(paint.UIPaintPlacement().View, view, isolated) {
-			return false
+	if d.hasOrderedUI {
+		if paint, ok := instance.(orderedUIInstance); ok {
+			if !uiPaintDrawsInView(paint.UIPaintPlacement().View, view, isolated) {
+				return false
+			}
 		}
 	}
 	return base.UpdateModelForView(view, viewCuller, d.Mesh.Bounds())
@@ -601,6 +634,13 @@ func (d *DrawInstanceGroup) UpdateData(device *GPUDevice, frame int, lights Ligh
 	d.UpdateDataForView(device, frame, lights, nil)
 }
 
+// GPU placement culling and light-space caster selection both require
+// candidates that may lie outside the camera's own frustum.
+func (d *DrawInstanceGroup) bypassCameraCulling() bool {
+	mat := d.MaterialInstance
+	return d.static != nil || (mat != nil && mat.renderPass != nil && mat.renderPass.IsShadowPass())
+}
+
 func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, lights LightsForRender, view *RenderView) {
 	defer tracing.NewRegion("DrawInstanceGroup.UpdateData").End()
 	state := d.viewStateForView(view)
@@ -613,9 +653,11 @@ func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, ligh
 	state.visibleCount = 0
 	state.geometry.models = state.geometry.models[:0]
 	instanceIndex := 0
-	viewCuller := renderViewCuller(view, d.viewCuller)
-	if d.EffectiveLayer() == RenderLayerUI {
-		viewCuller = d.viewCuller
+	viewCuller := d.viewCuller
+	if d.bypassCameraCulling() {
+		viewCuller = nil
+	} else if view != nil && d.EffectiveLayer() != RenderLayerUI {
+		viewCuller = state.culler.forCamera(view.Camera(), d.viewCuller)
 	}
 	// The mapped buffers no longer match a captured copy.
 	state.upload.invalidate()
@@ -678,14 +720,20 @@ func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, ligh
 // the render thread to upload. A retained group (see
 // draw_instance_retained.go) copies only what changed since its last capture.
 func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view RenderViewFrame) {
+	if d.destroyed {
+		return
+	}
 	defer tracing.NewRegion("DrawInstanceGroup.CaptureData").End()
 	state := d.viewStateForView(view.Key())
 	d.syncCapturePadding(state)
-	// UI groups cull with their own culler; skipping the camera culler keeps
-	// it from being boxed into an interface (an allocation) every frame.
+	// UI groups cull with their own culler, and shadow and static groups
+	// with none (see bypassCameraCulling). The camera's culler is kept in the
+	// view state, so selecting it does not allocate.
 	viewCuller := d.viewCuller
-	if d.EffectiveLayer() != RenderLayerUI {
-		viewCuller = renderViewFrameCuller(view, d.viewCuller)
+	if d.bypassCameraCulling() {
+		viewCuller = nil
+	} else if d.EffectiveLayer() != RenderLayerUI {
+		viewCuller = state.culler.forCamera(view.Camera(), d.viewCuller)
 	}
 	isolated := view.Key() != nil && view.Options.UIIsolation
 	if !d.captureRetainedChanges(state, view.Key(), isolated, viewCuller, lights) {
@@ -694,15 +742,15 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 	d.visibleCount = state.visibleCount
 }
 
-// captureAll copies the data of every instance that draws in view.
+// captureAll copies the data of every instance that draws in view. It
+// compares each instance's bytes with its captured copy, since gameplay can
+// write them directly even when neither the transform nor the camera
+// changed. A capture that changed nothing leaves the frame slots as they
+// are; any change has every slot rewritten whole (see uploadTracker).
 func (d *DrawInstanceGroup) captureAll(state *DrawInstanceViewState, view *RenderView,
 	isolated bool, viewCuller ViewCuller, lights LightsForRender) {
-	stride := d.instanceSize + state.rawData.padding
+	size := d.instanceSize
 	count := len(d.Instances)
-	if cap(state.frameData.raw) < count*stride {
-		state.frameData.raw = make([]byte, 0, count*stride)
-	}
-	state.frameData.raw = state.frameData.raw[:0]
 	state.frameData.uiOrder = state.frameData.uiOrder[:0]
 	state.frameData.uiMoved = state.frameData.uiMoved[:0]
 	state.frameData.uiMovedAll = true
@@ -719,31 +767,68 @@ func (d *DrawInstanceGroup) captureAll(state *DrawInstanceViewState, view *Rende
 	}
 	state.visibleCount = 0
 	retainable := d.collectVisibleInstancesForView(state, view, isolated, viewCuller, lights)
+	need := len(state.visible) * size
+	previous := state.frameData.raw
+	changed := len(previous) != need
+	damage := shadowDamage{from: state.frameData.revision}
+	track := d.shadowCaster && state.frameData.ready && d.static == nil &&
+		d.Mesh != nil && !d.Mesh.dynamic && len(state.frameData.bound) == 0
+	// Capture the removed tail before resizing. A removal may also have
+	// moved another instance into the middle of the packed records.
+	for at := need; track && at < len(previous); at += size {
+		track = damage.include(d.Mesh.bounds, previous[at:])
+	}
+	if cap(state.frameData.raw) < need {
+		// The new copy starts as the old one, so the comparisons below
+		// (and the shadow damage they skip) still see the last capture.
+		state.frameData.raw = append(make([]byte, 0, need), previous...)
+	}
+	state.frameData.raw = state.frameData.raw[:need]
 	for _, instance := range state.visible {
-		if ordered, ok := instance.(orderedUIInstance); ok {
-			state.frameData.uiOrder = append(state.frameData.uiOrder, ordered.UIPaintPlacement())
+		if d.hasOrderedUI {
+			if ordered, ok := instance.(orderedUIInstance); ok {
+				state.frameData.uiOrder = append(state.frameData.uiOrder, ordered.UIPaintPlacement())
+			}
 		}
 		if len(state.boundInstanceData) > 0 {
 			for binding := range state.boundInstanceData {
 				d.captureBoundData(state, binding, instance)
 			}
 		}
-		start := len(state.frameData.raw)
-		state.frameData.raw = append(state.frameData.raw, make([]byte, stride)...)
-		copyFromPointer(state.frameData.raw[start:start+d.instanceSize],
-			instance.Base().DataPointer(), d.instanceSize)
+		start := state.visibleCount * size
+		dst := state.frameData.raw[start : start+size]
+		base := instance.Base()
+		src := unsafe.Slice((*byte)(base.DataPointer()), size)
+		// Past the previous capture, the bytes are left from an older one.
+		if start >= len(previous) || !bytes.Equal(dst, src) {
+			if track {
+				track = damage.compare(d.Mesh.bounds, previous, start, src)
+			}
+			copy(dst, src)
+			changed = true
+		}
 		state.visibleCount++
 		if d.Mesh.virtual != nil {
-			state.frameData.models = append(state.frameData.models, instance.Base().model)
+			state.frameData.models = append(state.frameData.models, base.model)
 		}
 	}
-	d.sortPaintOrder(state)
+	// Sorting moves records the comparisons above did not see move.
+	if lo, hi := d.sortPaintOrder(state); lo < hi {
+		changed, track = true, false
+	}
+	damage.valid = damage.valid && track
+	state.frameData.damage = damage
+	if changed {
+		// A whole capture may move any instance, so every slot is rewritten
+		// whole; only a retained capture uploads single instances.
+		state.frameData.revision++
+		state.upload.invalidate()
+	}
 	state.frameData.visibleCount = state.visibleCount
 	state.frameData.ready = true
 	if d.journal != nil {
 		state.frameData.uiOrderGen = uiOrderGenerations.Add(1)
 	}
-	state.upload.invalidate()
 	d.retainCapture(state, retainable && len(state.boundInstanceData) == 0, isolated)
 }
 
@@ -799,8 +884,9 @@ func (d *DrawInstanceGroup) captureBoundStride(state *DrawInstanceViewState, bin
 
 func (d *DrawInstanceGroup) applyCapturedDataForView(device *GPUDevice, frame int, state *DrawInstanceViewState) {
 	if state.generatedSets {
-		if base := state.rawData.byteMapping[frame]; base != nil {
-			state.upload.apply(frame, base, state.frameData.raw)
+		if !d.uploadCapturedInstances(frame, state) {
+			state.visibleCount, d.visibleCount = 0, 0
+			return
 		}
 		for binding := range state.frameData.bound {
 			if binding >= len(state.boundInstanceData) {
@@ -813,12 +899,52 @@ func (d *DrawInstanceGroup) applyCapturedDataForView(device *GPUDevice, frame in
 		}
 	}
 	state.visibleCount = state.frameData.visibleCount
-	state.geometry.models = append(state.geometry.models[:0], state.frameData.models...)
+	// The capture barrier protects both slices through command recording.
+	state.geometry.models = state.frameData.models
 	d.visibleCount = state.visibleCount
 	d.bindInstanceDriverData(state)
 	if len(d.Instances) == 0 {
 		device.LogicalDevice.DestroyGroup(d)
 		d.destroyed = true
+	}
+}
+
+// uploadCapturedInstances copies into frame slot's mapped instance buffer
+// the captured instances the slot lacks (see uploadTracker), laid out at the
+// GPU's instance stride. It reports false when the slot's buffer cannot hold
+// the capture: the slot draws nothing this frame, and is rewritten whole
+// once it can.
+func (d *DrawInstanceGroup) uploadCapturedInstances(frame int, state *DrawInstanceViewState) bool {
+	if !state.upload.needs(frame) {
+		return true
+	}
+	// The first resize may run after capture. Use the actual GPU layout here,
+	// including on the first submission and after a shader layout change.
+	base := state.rawData.byteMapping[frame]
+	stride := int(state.instanceBuffer.size)
+	count := state.frameData.visibleCount
+	if count > 0 && (base == nil || stride < d.instanceSize || count > state.instanceCapacity.Capacity()) {
+		state.upload.drop(frame)
+		return false
+	}
+	state.upload.apply(frame, base, state.frameData.raw, d.instanceSize, stride)
+	return true
+}
+
+// copyInstances copies the packed instances [first, end) of src, size bytes
+// each, into dst, where they lie stride bytes apart. The padding between
+// them is left as it is.
+func copyInstances(dst unsafe.Pointer, src []byte, first, end, size, stride int) {
+	if first >= end {
+		return
+	}
+	if stride == size {
+		copyToPointer(unsafe.Add(dst, first*size), src[first*size:end*size])
+		return
+	}
+	out := unsafe.Slice((*byte)(unsafe.Add(dst, first*stride)), (end-first-1)*stride+size)
+	for i := first; i < end; i++ {
+		copy(out[(i-first)*stride:], src[i*size:(i+1)*size])
 	}
 }
 

@@ -9,15 +9,11 @@ package render_graph_workspace
 import (
 	"strings"
 
+	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
-)
-
-const (
-	renderGraphCreateMenuWidth  = matrix.Float(320)
-	renderGraphCreateMenuHeight = matrix.Float(360)
 )
 
 type renderGraphCreateNodeMenu struct {
@@ -27,6 +23,7 @@ type renderGraphCreateNodeMenu struct {
 	list           *document.Element
 	empty          *document.Element
 	items          []*document.Element
+	anchor         matrix.Vec2
 	createPosition matrix.Vec2
 	connection     renderGraphCreateNodeConnection
 	open           bool
@@ -82,9 +79,10 @@ func (m *renderGraphCreateNodeMenu) show(position, createPosition matrix.Vec2) {
 		return
 	}
 	m.open = true
+	m.anchor = position
 	m.createPosition = createPosition
 	m.root.UI.Show()
-	m.positionRoot(position)
+	m.positionRoot()
 	if m.search != nil && m.search.UI != nil {
 		input := m.search.UI.ToInput()
 		input.SetTextWithoutEvent("")
@@ -107,7 +105,9 @@ func (m *renderGraphCreateNodeMenu) Update() {
 	}
 	if m.workspace.Host.Window.Keyboard.KeyDown(hid.KeyboardKeyEscape) {
 		m.Hide()
+		return
 	}
+	m.positionRoot()
 }
 
 func (m *renderGraphCreateNodeMenu) CreatePosition() matrix.Vec2 {
@@ -183,19 +183,22 @@ func (m *renderGraphCreateNodeMenu) itemCompatible(item *document.Element) bool 
 	return false
 }
 
-func (m *renderGraphCreateNodeMenu) positionRoot(position matrix.Vec2) {
-	if m.workspace == nil || m.workspace.renderGraphArea == nil {
+func (m *renderGraphCreateNodeMenu) positionRoot() {
+	if m.workspace == nil || m.workspace.renderGraphArea == nil || m.workspace.Host == nil || m.workspace.Host.Window == nil {
 		return
 	}
-	areaLayout := m.workspace.renderGraphArea.UI.Layout()
-	areaSize := areaLayout.PixelSize()
-	areaOffset := areaLayout.Offset()
-	x := matrix.Clamp(position.X(), 8, max(8, areaSize.X()-renderGraphCreateMenuWidth-8))
-	y := matrix.Clamp(position.Y(), 8, max(8, areaSize.Y()-renderGraphCreateMenuHeight-8))
+	// The graph occupies only the bottom pane. Let a tall menu extend over
+	// the preview while keeping the actual node insertion point unchanged.
+	win := m.workspace.Host.Window
+	position := m.workspace.renderGraphArea.UI.Layout().Offset().Add(m.anchor)
 	layout := m.root.UI.Layout()
-	layout.SetPositioning(ui.PositioningAbsolute)
-	layout.SetOffset(float32(areaOffset.X()+x), float32(areaOffset.Y()+y))
-	layout.SetZ(40)
+	size := layout.PixelSize()
+	margin := win.ScalePixels(8)
+	top := win.ScalePixels(common_workspace.MenuBarHeight) + margin
+	bottom := matrix.Float(win.Height()) - win.ScalePixels(renderGraphStatusBarHeight) - margin
+	x := matrix.Clamp(position.X(), margin, max(margin, matrix.Float(win.Width())-size.X()-margin))
+	y := matrix.Clamp(position.Y(), top, max(top, bottom-size.Y()))
+	layout.SetOffset(x, y)
 }
 
 func renderGraphCreateMenuMatches(search, query string) bool {

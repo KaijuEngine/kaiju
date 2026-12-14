@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"kaijuengine.com/editor/editor_overlay/context_menu"
+	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/rendering"
 )
@@ -48,27 +49,8 @@ func templateRows(doc *document.Document, t *document.Element, count int) []*doc
 	return rows
 }
 
-// TypeIcon returns the Material Icons glyph shared by Content and the Stage shelf.
-func TypeIcon(name string) string {
-	switch name {
-	case "Mesh":
-		return "\ue9fe"
-	case "Material":
-		return "\ue3a5"
-	case "Music", "Sound":
-		return "\ue405"
-	case "Texture":
-		return "\ue3f4"
-	case "Html", "Css", "Shader", "Spv":
-		return "\ue86f"
-	case "Stage", "Terrain":
-		return "\ue564"
-	case "Font":
-		return "\ue262"
-	default:
-		return "\ue24d"
-	}
-}
+// TypeIcon returns the Material Icons glyph for an asset type.
+func TypeIcon(name string) string { return common_workspace.TypeIcon(name) }
 
 func (w *ContentWorkspace) setEntryType(e *document.Element, name string) {
 	icon := TypeIcon(name)

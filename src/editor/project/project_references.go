@@ -11,12 +11,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
-	"reflect"
 
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/component_schema"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
@@ -144,9 +145,8 @@ func (p *Project) findContentReferences(id string, onFound func(ContentReference
 
 func (p *Project) findReferencesCode(id string, onFound func(ref ContentReference)) error {
 	defer tracing.NewRegion("Project.findReferencesCode").End()
-	root := p.fileSystem.FS()
-	for _, dir := range []string{project_file_system.KaijuSrcFolder, project_file_system.ProjectCodeFolder} {
-		err := fs.WalkDir(root, dir, func(path string, entry fs.DirEntry, err error) error {
+	scan := func(root fs.FS, dir, prefix string) error {
+		return fs.WalkDir(root, dir, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				if path == dir && errors.Is(err, fs.ErrNotExist) {
 					return nil
@@ -156,20 +156,33 @@ func (p *Project) findReferencesCode(id string, onFound func(ref ContentReferenc
 			if !entry.Type().IsRegular() {
 				return nil
 			}
-			data, err := p.fileSystem.ReadFile(path)
+			data, err := fs.ReadFile(root, path)
 			if err != nil {
 				return err
 			}
 			if bytes.Contains(data, []byte(id)) {
+				path = filepath.ToSlash(filepath.Join(prefix, path))
 				onFound(ContentReference{Id: path, Name: filepath.Base(path), Source: path})
 			}
 			return nil
 		})
-		if err != nil {
-			return err
-		}
 	}
-	return nil
+	if err := scan(p.fileSystem.FS(), project_file_system.ProjectCodeFolder, ""); err != nil {
+		return err
+	}
+	if !p.fileSystem.Exists(project_file_system.EngineConfigFile) {
+		return scan(p.fileSystem.FS(), project_file_system.KaijuSrcFolder, "")
+	}
+	root, err := p.fileSystem.EngineRoot()
+	if err != nil {
+		return err
+	}
+	engine, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer engine.Close()
+	return scan(engine.FS(), ".", project_file_system.KaijuSrcFolder)
 }
 
 func (p *Project) findReferencesSettings(id string, onFound func(ref ContentReference)) error {
@@ -247,10 +260,10 @@ func (p *Project) findEntityRefs(e *stages.EntityDescription, id string) []Conte
 	}
 	for i := range e.DataBinding {
 		for k, v := range e.DataBinding[i].Fields {
-			if !p.isContentIdDataBindingField(&e.DataBinding[i], k) {
+			if s, ok := dataBindingReferenceString(v); !ok || s != id {
 				continue
 			}
-			if s, ok := dataBindingReferenceString(v); ok && s == id {
+			if content, known := p.contentReferenceField(e.DataBinding[i].RegistraionKey, e.DataBinding[i].Version, k); content || !known {
 				sub.SubReference = append(sub.SubReference, ContentReference{
 					Id:     id,
 					Name:   k,
@@ -271,22 +284,16 @@ func (p *Project) findEntityRefs(e *stages.EntityDescription, id string) []Conte
 	return refs
 }
 
-func (p *Project) isContentIdDataBindingField(binding *stages.EntityDataBinding, fieldName string) bool {
-	g, ok := p.EntityDataBinding(binding.RegistraionKey)
+// Missing bindings are possible references during search but must never be
+// rewritten. A malformed default doesn't change the field's reference kind.
+func (p *Project) contentReferenceField(key string, version int, fieldName string) (content, knownBinding bool) {
+	g, ok := p.EntityDataBinding(key)
 	if !ok {
-		return true
+		return false, false
 	}
-	entityIdType := reflect.TypeFor[engine.EntityId]()
-	for i := range g.Fields {
-		if g.Fields[i].Name != fieldName {
-			continue
-		}
-		if g.Fields[i].Type == entityIdType {
-			return false
-		}
-		return g.Fields[i].Type.PkgPath() == "kaijuengine.com/engine_entity_data/content_id"
-	}
-	return false
+	schema, _ := g.ComponentSchema()
+	field, known := schema.SavedField(version, fieldName)
+	return field.Kind == component_schema.Content, known
 }
 
 func dataBindingReferenceString(value any) (string, bool) {

@@ -18,7 +18,9 @@ import (
 //export AndroidMain
 func AndroidMain(platformState unsafe.Pointer) {
 	logging.ExtPlatformLogInfo("Launching Kaiju Engine!")
-	_main(platformState)
+	if prepareLaunch() {
+		_main(platformState)
+	}
 }
 
 func main() {}

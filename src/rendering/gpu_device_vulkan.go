@@ -74,7 +74,16 @@ func (g *GPUDevice) createBufferImpl(size uintptr, usage gpu_types.BufferUsageFl
 		SType:          vulkan_const.StructureTypeMemoryAllocateInfo,
 		AllocationSize: memRequirements.Size,
 	}
-	memType := g.PhysicalDevice.FindMemoryType(memRequirements.MemoryTypeBits, properties)
+	// Indirect streams are bidirectional. The CPU reads completed counters,
+	// page feedback and slot keys after the frame fence. Avoid uncached PCIe
+	// or write-combined reads where coherent cached memory is available.
+	memType := -1
+	if usage&gpu_types.BufferUsageIndirectBufferBit != 0 && properties&gpu_types.MemoryPropertyHostVisibleBit != 0 {
+		memType = g.PhysicalDevice.FindMemoryType(memRequirements.MemoryTypeBits, properties|gpu_types.MemoryPropertyHostCachedBit)
+	}
+	if memType < 0 {
+		memType = g.PhysicalDevice.FindMemoryType(memRequirements.MemoryTypeBits, properties)
+	}
 	if memType == -1 {
 		slog.Error("Failed to find suitable memory type")
 		return buffer, bufferMemory, fmt.Errorf("failed to find suitable memory type")
@@ -294,19 +303,21 @@ func (g *GPUDevice) createDescriptorSet(layout gpu_types.DescriptorSetLayout, po
 
 func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicationInstance, width, height int32) bool {
 	defer tracing.NewRegion("Vulkan.SwapFrame").End()
-	waitSemaphores := [...]vk.Semaphore{
-		vk.Semaphore(g.LogicalDevice.SwapChain.imageSemaphores[g.Painter.currentFrame].Handle),
-	}
+	scratch := &g.submission
+	scratch.wait[0] = vk.Semaphore(g.LogicalDevice.SwapChain.imageSemaphores[g.Painter.currentFrame].Handle)
 	// The acquired image can first be used as a blit destination.
-	waitStages := [...]vk.PipelineStageFlags{
-		vk.PipelineStageFlags(vulkan_const.PipelineStageColorAttachmentOutputBit | vulkan_const.PipelineStageTransferBit),
-	}
-	signalSemaphores := [...]vk.Semaphore{
-		vk.Semaphore(g.LogicalDevice.SwapChain.renderFinishedSemaphores[g.Painter.imageIndex[g.Painter.currentFrame]].Handle),
-	}
+	scratch.stages[0] = vk.PipelineStageFlags(vulkan_const.PipelineStageColorAttachmentOutputBit | vulkan_const.PipelineStageTransferBit)
+	scratch.signal[0] = vk.Semaphore(g.LogicalDevice.SwapChain.renderFinishedSemaphores[g.Painter.imageIndex[g.Painter.currentFrame]].Handle)
 	fence := vk.Fence(g.LogicalDevice.SwapChain.renderFences[g.Painter.currentFrame].Handle)
-	if !g.queuedCommandSubmitter().SubmitForPresent(waitSemaphores[:], waitStages[:], signalSemaphores[:], fence) {
+	if !g.queuedCommandSubmitter().SubmitForPresent(scratch.wait[:], scratch.stages[:], scratch.signal[:], fence) {
 		return false
+	}
+	g.geometry.depthPyramid.submitted(g)
+	g.temporal.submitted()
+	g.geometry.compute.frames[g.Painter.currentFrame].submitted = true
+	if t := g.timing.Load(); t != nil && t.active != nil {
+		t.active.submitted = true
+		t.active = nil
 	}
 	qPresent := tracing.NewRegion("Vulkan.QueuePresent")
 	//dependency := vk.SubpassDependency{
@@ -317,17 +328,17 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 	//	DstStageMask:  vk.PipelineStageFlags(vulkan_const.PipelineStageColorAttachmentOutputBit),
 	//	DstAccessMask: vk.AccessFlags(vulkan_const.AccessColorAttachmentWriteBit),
 	//}
-	swapChains := []vk.Swapchain{vk.Swapchain(g.LogicalDevice.SwapChain.Handle)}
-	presentInfo := vk.PresentInfo{
+	scratch.chain = vk.Swapchain(g.LogicalDevice.SwapChain.Handle)
+	scratch.present = vk.PresentInfo{
 		SType:              vulkan_const.StructureTypePresentInfo,
 		WaitSemaphoreCount: 1,
-		PWaitSemaphores:    &signalSemaphores[0],
+		PWaitSemaphores:    &scratch.signal[0],
 		SwapchainCount:     1,
-		PSwapchains:        &swapChains[0],
+		PSwapchains:        &scratch.chain,
 		PImageIndices:      &g.Painter.imageIndex[g.Painter.currentFrame],
 		PResults:           nil, // Optional
 	}
-	res := vk.QueuePresent(vk.Queue(g.LogicalDevice.presentQueue), &presentInfo)
+	res := vk.QueuePresent(vk.Queue(g.LogicalDevice.presentQueue), &scratch.present)
 	qPresent.End()
 	switch res {
 	case vulkan_const.Success:
@@ -374,8 +385,11 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 		}
 	}
 
-	fences := [...]gpu_types.Fence{ld.SwapChain.renderFences[painter.currentFrame]}
-	ld.WaitForFences(fences[:])
+	g.submission.fence = vk.Fence(ld.SwapChain.renderFences[painter.currentFrame].Handle)
+	if res := vk.WaitForFences(vk.Device(ld.Handle), 1, &g.submission.fence, vulkan_const.True, math.MaxUint64); res != vulkan_const.Success {
+		slog.Error("failed to wait for frame slot", "result", res)
+		return false
+	}
 	painter.resetTargetBlitCommands(painter.currentFrame)
 	for _, renderPass := range ld.renderPassCache {
 		renderPass.resetViewCommandSets(painter.currentFrame)
@@ -411,15 +425,17 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 		return false
 	}
 	ld.bufferTrash.Cycle()
+	g.recycleGPUTiming(frame)
+	g.temporal.active, g.temporal.recorded = false, false
+	err := g.updateGlobalUniformBuffers(views, camera, uiCamera, lights, runtime)
+	if err != nil {
+		return false
+	}
 	if painter.caches != nil {
 		g.geometry.beginFrame(g, painter.caches.MeshCache().GeometrySettings())
 	}
 	painter.combinedTargets.beginFrame(g)
 	g.recordPendingImageWrites(frame)
-	err := g.updateGlobalUniformBuffers(views, camera, uiCamera, lights, runtime)
-	if err != nil {
-		return false
-	}
 	for _, r := range painter.preRuns {
 		r()
 	}

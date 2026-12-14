@@ -87,7 +87,6 @@ kaiju={
     params=op("params"),
     help={search=help,describe=help},
     stage={current=function() return stage end,components=op("stage.components")},
-    terrain={sample=function(k,x,z) return call("terrain.sample",{id=id(k),x=x,z=z}) end},
     assets={get=function(k) return call("assets.get",{id=k,name=k}) end,
             list=function(q) return call("assets.list",{query=q}) end},
     history={transaction=function(label,fn)
@@ -133,8 +132,12 @@ kaiju={
         actions=actions,
         tool=function(t)
             assert(type(t.execute)=="function", "tool requires execute(params)")
-            local args=call("tools.define",{name=t.name,parameters=t.parameters or {}})
-            if args then return t.execute(args) end
+            local request=call("tools.define",{name=t.name,parameters=t.parameters or {},
+                ui=t.ui,hasHandler=type(t.onEvent)=="function"})
+            if request then
+                if request.event then return t.onEvent(request.event) end
+                return t.execute(request.params)
+            end
             return t.name
         end,
         run_tool=function(name,args) return call("tools.run",{name=name,args=args or {}}) end

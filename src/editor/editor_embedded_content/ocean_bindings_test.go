@@ -34,7 +34,7 @@ func TestOceanMaterialAndGeneratedShaderContract(t *testing.T) {
 	}
 	if hasDescriptorBinding(compiled, 2, "sampler2D", rendering.MaxLocalLights) ||
 		hasDescriptorBinding(compiled, 3, "samplerCube", rendering.MaxLocalLights) {
-		t.Fatal("ocean shader should not sample terrain shadows outside their battlefield projection")
+		t.Fatal("ocean shader should not sample shadow maps")
 	}
 	if hasDescriptorBinding(compiled, 1, "sampler2D", 1) {
 		t.Fatal("procedural ocean unexpectedly declares a material texture sampler")
@@ -52,13 +52,5 @@ func TestOceanMaterialAndGeneratedShaderContract(t *testing.T) {
 	}
 	if strings.Contains(source, "pbrAccumulateLight") {
 		t.Fatal("ocean should use its restrained water-lighting model, not broad GGX highlights")
-	}
-
-	terrain, err := os.ReadFile(filepath.Join(root, "src", "terrain.frag"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(terrain), "TERRAIN_MIN_ROUGHNESS 0.50") {
-		t.Fatal("terrain shader should keep natural surfaces from becoming mirror-like")
 	}
 }

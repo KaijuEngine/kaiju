@@ -13,7 +13,6 @@ import (
 	"kaijuengine.com/box3d"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/encoding/pod"
-	"kaijuengine.com/engine/terrain"
 	"kaijuengine.com/engine_entity_data/content_id"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
@@ -28,7 +27,6 @@ const (
 	ShapeCylinder
 	ShapeCone
 	ShapeMesh
-	ShapeTerrain
 )
 
 type BodyType int
@@ -72,9 +70,6 @@ func (r Box3DBodyEntityData) Init(e *engine.Entity, host *engine.Host) {
 	}
 	def := box3d.DefaultBodyDef()
 	def.Type = box3d.BodyType(r.BodyType)
-	if r.Shape == ShapeTerrain {
-		def.Type = box3d.StaticBody
-	}
 	if def.Type < 0 || def.Type >= box3d.BodyTypeCount || !nonnegative(r.Density) || !nonnegative(r.Friction) || !nonnegative(r.Restitution) {
 		slog.Error("invalid Box3D body or material", "entity", e.Name())
 		return
@@ -90,13 +85,7 @@ func (r Box3DBodyEntityData) Init(e *engine.Entity, host *engine.Host) {
 	shape.IsSensor = r.IsSensor
 	// Box3D requires both the sensor and each visitor to opt in.
 	shape.EnableSensorEvents = true
-	if r.Shape == ShapeTerrain {
-		for _, value := range e.NamedData("Terrain") {
-			if model, ok := value.(*terrain.Terrain); ok && model.BindCollision(entry, shape) {
-				return
-			}
-		}
-	} else if id := r.createShape(host, entry.Body, &shape, e.Transform.WorldScale()); id != box3d.NullShapeId {
+	if id := r.createShape(host, entry.Body, &shape, e.Transform.WorldScale()); id != box3d.NullShapeId {
 		return
 	}
 	p.RemoveEntity(e)

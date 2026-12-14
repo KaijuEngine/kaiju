@@ -7,6 +7,7 @@
 package rendering
 
 import (
+	"bytes"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -33,14 +34,14 @@ import (
 //   - The copy keeps the instances in paint order, moving them only when
 //     their paint order changes (see draw_instance_paint_order.go).
 //   - The render thread copies into each frame slot's mapped buffer only the
-//     byte ranges that slot has not received yet (uploadTracker).
+//     instances that slot has not received yet (uploadTracker), as every
+//     group's does.
 //
 // Threads: instances are written and marked before the frame is captured,
 // on the goroutine that owns them (the main thread for the UI paint); the
-// journal's mutex orders marks against the drain. The capture runs under
-// Drawings' write lock and the render thread reads the captured data and
-// upload tracking under its read lock, so those are never touched by both
-// at once.
+// journal's mutex orders marks against the drain. The capture and the
+// render thread both hold Drawings' lock while they touch the captured data
+// and upload tracking, so those are never touched by both at once.
 
 // captureJournal collects what changed in a group's ordered UI instances
 // since the group's last capture round.
@@ -136,8 +137,10 @@ func (d *DrawInstanceGroup) instanceRetainable(instance DrawInstance) bool {
 	if d.journal == nil || base.journal != d.journal {
 		return false
 	}
-	if _, ok := instance.(orderedUIInstance); ok {
-		return base.transform == nil
+	if d.hasOrderedUI {
+		if _, ok := instance.(orderedUIInstance); ok {
+			return base.transform == nil
+		}
 	}
 	return base.uiPaintReplaced
 }
@@ -165,7 +168,7 @@ func (d *DrawInstanceGroup) endCaptureRound() {
 type retainedCapture struct {
 	valid    bool
 	round    uint64 // the capture round the copy is current for
-	stride   int
+	stride   int    // bytes per captured instance, which are packed
 	isolated bool
 	slots    map[*ShaderDataBase]int32 // captured index of each instance
 }
@@ -180,7 +183,7 @@ func (d *DrawInstanceGroup) retainCapture(state *DrawInstanceViewState, retainab
 		return
 	}
 	r.round = d.round.serial
-	r.stride = d.instanceSize + state.rawData.padding
+	r.stride = d.instanceSize
 	r.isolated = isolated
 	if r.slots == nil {
 		r.slots = make(map[*ShaderDataBase]int32, len(state.visible))
@@ -193,42 +196,51 @@ func (d *DrawInstanceGroup) retainCapture(state *DrawInstanceViewState, retainab
 }
 
 // captureRetainedChanges brings a retained copy up to date by copying only
-// the instances reported changed this round, and moving them if their paint
-// order changed (restorePaintOrder). It reports false, leaving the copy to be
-// captured again, when the copy is not retained or missed a round, an
-// instance was added, destroyed, shown or hidden, the stride or view
-// changed, or a changed instance entered or left the view.
+// the instances reported changed this round whose bytes differ, and moving
+// them if their paint order changed (restorePaintOrder). It reports false,
+// leaving the copy to be captured again, when the copy is not retained or
+// missed a round, an instance was added, destroyed, shown or hidden, the
+// stride or view changed, or a changed instance entered or left the view.
 func (d *DrawInstanceGroup) captureRetainedChanges(state *DrawInstanceViewState, view *RenderView,
 	isolated bool, viewCuller ViewCuller, lights LightsForRender) bool {
 	r := &state.retained
-	stride := d.instanceSize + state.rawData.padding
+	size := d.instanceSize
 	if !r.valid || !d.round.active || d.round.membership || r.round+1 != d.round.serial ||
-		r.stride != stride || r.isolated != isolated || (viewCuller != nil && viewCuller.ViewChanged()) {
+		r.stride != size || r.isolated != isolated || (viewCuller != nil && viewCuller.ViewChanged()) {
 		return false
 	}
-	orderChanged := false
-	moved := state.paint.moved[:0]
+	// Check every change before applying any. Falling back to captureAll
+	// after copying some would hide them from its comparisons, so it would
+	// neither upload them nor change the revision.
 	for _, base := range d.round.changed {
 		if base.journal != d.journal || base.owner == nil {
 			return false
 		}
-		index, captured := r.slots[base]
+		_, captured := r.slots[base]
 		if d.visibleInView(base.owner, view, isolated, viewCuller) != captured {
 			return false
 		}
+		// Only ordered UI instances draw in a retained group.
+		if _, ok := base.owner.(orderedUIInstance); captured && !ok {
+			return false
+		}
+	}
+	changed, orderChanged := false, false
+	moved := state.paint.moved[:0]
+	for _, base := range d.round.changed {
+		index, captured := r.slots[base]
 		if !captured {
 			continue
 		}
 		base.owner.SelectLights(lights)
-		// Only ordered UI instances draw in a retained group.
-		ordered, ok := base.owner.(orderedUIInstance)
-		if !ok {
-			return false
+		start := int(index) * size
+		dst := state.frameData.raw[start : start+size]
+		if src := unsafe.Slice((*byte)(base.DataPointer()), size); !bytes.Equal(dst, src) {
+			copy(dst, src)
+			state.upload.add(int(index), int(index)+1)
+			changed = true
 		}
-		start := int(index) * stride
-		copyFromPointer(state.frameData.raw[start:start+d.instanceSize], base.DataPointer(), d.instanceSize)
-		state.upload.add(start, start+stride)
-		placement := ordered.UIPaintPlacement()
+		placement := base.owner.(orderedUIInstance).UIPaintPlacement()
 		if at := &state.frameData.uiOrder[index]; !placement.equal(at) {
 			if comparePaintKey(&placement, at) != 0 {
 				moved = append(moved, index)
@@ -242,8 +254,17 @@ func (d *DrawInstanceGroup) captureRetainedChanges(state *DrawInstanceViewState,
 	}
 	state.paint.moved = moved
 	if orderChanged {
-		d.restorePaintOrder(state, stride)
+		if lo, hi := d.restorePaintOrder(state); lo < hi {
+			state.upload.add(lo, hi)
+			changed = true
+		}
 		state.frameData.uiOrderGen = uiOrderGenerations.Add(1)
+	}
+	// A retained group holds only UI instances, which cast no shadows, so
+	// its changes are not given shadow bounds (see shadowChanges.addGroup).
+	state.frameData.damage = shadowDamage{from: state.frameData.revision}
+	if changed {
+		state.frameData.revision++
 	}
 	r.round = d.round.serial
 	return true
@@ -275,16 +296,26 @@ func (p *UIPaintPlacement) equal(o *UIPaintPlacement) bool {
 		p.Order == o.Order && p.Node == o.Node && p.Axes == o.Axes && slices.Equal(p.ExtraAxes, o.ExtraAxes)
 }
 
-// uploadTracker remembers which captured bytes each frame slot's mapped
-// instance buffer lacks. The slots are drawn in turn, so a change is copied
-// into each slot the next time that slot is drawn, and only the changed
-// bytes are copied.
+// uploadTracker remembers which captured instances each frame slot's mapped
+// instance buffer lacks. Every group's upload goes through it. A retained
+// capture records the instances whose bytes it changed or moved (add), and
+// the slots are drawn in turn, so a change is copied into each slot the next
+// time that slot is drawn, and only the changed instances are copied. A
+// whole capture that changed anything, a new or resized buffer, a buffer
+// written outside the capture, or one that could not hold the capture has
+// the slot rewritten whole (invalidate, drop). A frame that changed nothing
+// copies nothing.
+//
+// Ranges count captured instances, not bytes: the captured data is packed,
+// and the slot's buffer holds the instances at the GPU's stride, which the
+// first resize may only set after the capture (see uploadCapturedInstances).
 type uploadTracker struct {
-	synced  [maxFramesInFlight]bool // the slot holds every captured byte but its pending ranges
-	pending [maxFramesInFlight][]byteRange
+	synced  [maxFramesInFlight]bool // the slot holds every captured instance but its pending ranges
+	pending [maxFramesInFlight][]instanceRange
 }
 
-type byteRange struct{ start, end int }
+// instanceRange is the captured instances [first, end).
+type instanceRange struct{ first, end int }
 
 // maxPendingUploadRanges bounds the ranges a slot collects. A slot past it,
 // such as one the swap chain stopped using, is rewritten whole instead.
@@ -293,40 +324,57 @@ const maxPendingUploadRanges = 512
 // invalidate makes every slot copy the whole capture next time.
 func (u *uploadTracker) invalidate() {
 	for i := range u.synced {
-		u.synced[i] = false
-		u.pending[i] = u.pending[i][:0]
+		u.drop(i)
 	}
 }
 
-// add records that the captured bytes [start, end) changed.
-func (u *uploadTracker) add(start, end int) {
+// drop makes slot copy the whole capture next time.
+func (u *uploadTracker) drop(slot int) {
+	u.synced[slot] = false
+	u.pending[slot] = u.pending[slot][:0]
+}
+
+// needs reports whether slot lacks any captured instance.
+func (u *uploadTracker) needs(slot int) bool {
+	return !u.synced[slot] || len(u.pending[slot]) > 0
+}
+
+// add records that the captured instances [first, end) changed.
+func (u *uploadTracker) add(first, end int) {
 	for i := range u.pending {
 		if !u.synced[i] {
 			continue
 		}
 		p := u.pending[i]
 		switch n := len(p); {
-		case n > 0 && p[n-1].end == start:
-			p[n-1].end = end
+		case n > 0 && p[n-1].first <= first && first <= p[n-1].end:
+			p[n-1].end = max(p[n-1].end, end)
 		case n == maxPendingUploadRanges:
-			u.synced[i] = false
-			p = p[:0]
+			u.drop(i)
+			continue
 		default:
-			p = append(p, byteRange{start, end})
+			p = append(p, instanceRange{first, end})
 		}
 		u.pending[i] = p
 	}
 }
 
-// apply copies the captured bytes src that slot lacks into its mapped
-// buffer dst.
-func (u *uploadTracker) apply(slot int, dst unsafe.Pointer, src []byte) {
+// apply copies the captured instances that slot lacks from src, where they
+// are packed size bytes each, into the slot's mapped buffer dst, where they
+// lie stride bytes apart.
+func (u *uploadTracker) apply(slot int, dst unsafe.Pointer, src []byte, size, stride int) {
+	count := 0
+	if size > 0 {
+		count = len(src) / size
+	}
 	if u.synced[slot] {
 		for _, r := range u.pending[slot] {
-			copyToPointer(unsafe.Add(dst, r.start), src[r.start:r.end])
+			// A range past the capture's end was removed from it; a capture
+			// that grows again adds the instances it brings back.
+			copyInstances(dst, src, r.first, min(r.end, count), size, stride)
 		}
 	} else {
-		copyToPointer(dst, src)
+		copyInstances(dst, src, 0, count, size, stride)
 	}
 	u.synced[slot] = true
 	u.pending[slot] = u.pending[slot][:0]

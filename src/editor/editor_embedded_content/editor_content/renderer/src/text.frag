@@ -8,9 +8,15 @@ layout(location = 4) in vec2 fragTexRange;
 
 layout(binding = 1) uniform sampler2D texSampler;
 
+#ifdef WORLD_TEXT
+#define FRAGMENT_SHADER
+#include "kaiju.glsl"
+#endif
+#ifndef WORLD_TEXT
 layout(location = 0) out vec4 outColor;
 #ifdef OIT
 layout(location = 1) out float reveal;
+#endif
 #endif
 
 float median(float r, float g, float b) {
@@ -50,7 +56,11 @@ void main() {
 		if (opacity < 0.5) {
 			discard;
 		}
+#ifdef WORLD_TEXT
+		processFinalColor(vec4(fragColor.rgb, 1.0));
+#else
 		outColor = vec4(fragColor.rgb, 1.0);
+#endif
 		return;
 	}
 
@@ -58,5 +68,10 @@ void main() {
 #ifdef CSS_PAINT
     if (fragBGColor.a <= 0.0) unWeightedColor = vec4(fragColor.rgb, fragColor.a * opacity);
 #endif
+#ifdef WORLD_TEXT
+	// Match the scene accumulation scale even when mixed with PBR.
+	processFinalColor(unWeightedColor);
+#else
 #include "inc_fragment_oit_block.inl"
+#endif
 }

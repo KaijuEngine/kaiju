@@ -13,6 +13,7 @@ import (
 )
 
 type GPUPainter struct {
+	drawScratch           vulkanDrawScratch
 	caches                RenderCaches
 	imageIndex            [maxFramesInFlight]uint32
 	descriptorPools       []gpu_types.DescriptorPool

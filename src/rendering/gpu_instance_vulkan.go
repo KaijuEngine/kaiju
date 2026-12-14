@@ -40,6 +40,7 @@ func (g *GPUInstance) setupImpl(window RenderingContainer, app *GPUApplication) 
 	defer createInfo.Free()
 	createInfo.SetEnabledExtensionNames(extensions)
 	validationLayers := validationLayers()
+	validationEnabled := false
 	if len(validationLayers) > 0 {
 		if !checkValidationLayerSupport(validationLayers) {
 			slog.Warn("Expected to have validation layers for debugging, but didn't find them; " +
@@ -47,6 +48,7 @@ func (g *GPUInstance) setupImpl(window RenderingContainer, app *GPUApplication) 
 		} else {
 			slog.Info("enabling the validation layers")
 			createInfo.SetEnabledLayerNames(validationLayers)
+			validationEnabled = true
 		}
 	}
 	var instance vk.Instance
@@ -60,6 +62,7 @@ func (g *GPUInstance) setupImpl(window RenderingContainer, app *GPUApplication) 
 		return err
 	}
 	g.handle = unsafe.Pointer(instance)
+	g.validationEnabled = validationEnabled
 	return nil
 }
 

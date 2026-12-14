@@ -55,8 +55,7 @@ func (g *GPUDevice) UpdateMeshVertices(mesh *Mesh, verts []Vertex) {
 
 // CreateDynamicMesh creates a mesh with a HOST_VISIBLE vertex buffer that
 // can be updated directly via MapMemory without staging buffers or GPU
-// synchronization. Use for meshes that change frequently (e.g. terrain
-// during brush edits). The index buffer is still DEVICE_LOCAL.
+// synchronization. The index buffer is still DEVICE_LOCAL.
 func (g *GPUDevice) CreateDynamicMesh(mesh *Mesh, verts []Vertex, indices []uint32) {
 	defer tracing.NewRegion("GPUDevice.CreateDynamicMesh").End()
 	id := &mesh.MeshId

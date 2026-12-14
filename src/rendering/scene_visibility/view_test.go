@@ -1,0 +1,162 @@
+package scene_visibility
+
+import (
+	"slices"
+	"testing"
+
+	"kaijuengine.com/engine/geometry"
+	"kaijuengine.com/matrix"
+)
+
+func TestInvalidBounds(t *testing.T) {
+	for _, p := range []Placement{
+		{Center: matrix.Vec3{matrix.Inf(1), 0, 0}},
+		{Extent: matrix.Vec3{0, -1, 0}},
+		{Center: matrix.Vec3{0, 0, matrix.FloatMax}, Extent: matrix.Vec3{0, 0, matrix.FloatMax}},
+	} {
+		if _, err := Build([]Placement{p}); err == nil {
+			t.Fatalf("accepted %+v", p)
+		}
+	}
+	for _, count := range []int{-1, 1} {
+		if _, err := BuildFrom(count, nil); err == nil {
+			t.Fatalf("accepted nil source sized %d", count)
+		}
+	}
+	empty, err := Build(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := empty.NewView().Cull(geometry.Frustum{}); len(r.Batches) != 0 || len(r.Ranges) != 0 {
+		t.Fatal(r)
+	}
+}
+
+func TestAlternatingVisibility(t *testing.T) {
+	// Two interleaved, sparse prototypes. Test worst-case fragmentation and
+	// touch the frustum at exactly x=0, which must remain visible.
+	var src []Placement
+	for i := range 31 {
+		for _, p := range []uint32{41, 2} {
+			src = append(src, Placement{Prototype: p, Center: matrix.Vec3{-1 - matrix.Float(i%2), 0, 0}, Extent: matrix.Vec3One()})
+		}
+	}
+	src = append(src, Placement{Disabled: true, Prototype: 5})
+	idx, err := Build(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyIDs := slices.Clone(idx.PlacementIDs())
+	a, b := idx.NewView(), idx.NewView()
+	size := a.StorageBytes()
+	var f geometry.Frustum
+	f.Planes[0].Normal[0] = 1
+	clipped := a.Cull(f)
+	if !slices.Equal(clipped.Batches, []Batch{{2, 0, 16, 16}, {41, 16, 16, 16}}) || len(clipped.Ranges) != 32 {
+		t.Fatal(clipped)
+	}
+	if size != a.StorageBytes() {
+		t.Fatal("view grew on first cull")
+	}
+	full := b.Cull(geometry.Frustum{})
+	if !slices.Equal(full.Ranges, []Range{{0, 31}, {31, 31}}) {
+		t.Fatal(full)
+	}
+	for i, r := range clipped.Ranges {
+		id := idx.PlacementIDs()[r.First]
+		if r.Count != 1 || id != uint32((i%16)*4+1-i/16) {
+			t.Fatalf("range %d: %+v references %d", i, r, id)
+		}
+	}
+	f.Planes[0].Dot = -1
+	if r := a.Cull(f); len(r.Batches) != 0 || len(r.Ranges) != 0 {
+		t.Fatal(r)
+	}
+	if !slices.Equal(idx.PlacementIDs(), copyIDs) {
+		t.Fatal("query modified the remap")
+	}
+}
+
+func fixture(t testing.TB) ([]Placement, *Index, []geometry.Frustum) {
+	t.Helper()
+	src := make([]Placement, 5000)
+	for i := range src {
+		c := matrix.Vec3{matrix.Float(i%71) - 35, matrix.Float((i*73)%53) - 26, matrix.Float(i/71) - 35}
+		if i < 400 {
+			c = matrix.Vec3{0, 0, -5}
+		}
+		src[i] = Placement{Prototype: uint32(i % 3), Disabled: i%41 == 0, Center: c, Extent: matrix.Vec3{.1, .3, matrix.Float(i%10) * .3}}
+	}
+	idx, err := Build(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proj matrix.Mat4
+	proj.Perspective(matrix.Deg2Rad(matrix.Float(70)), 1.7, .1, 48)
+	fs := make([]geometry.Frustum, 32)
+	for i := range fs {
+		a := matrix.Float(i) * .2
+		eye := matrix.Vec3{matrix.Cos(a) * 16, 7, matrix.Sin(a) * 16}
+		v := matrix.Mat4LookAt(eye, matrix.Vec3Zero(), matrix.Vec3Up())
+		fs[i].ExtractPlanes(matrix.Mat4Multiply(v, proj))
+	}
+	return src, idx, fs
+}
+
+func TestExactRanges(t *testing.T) {
+	src, idx, fs := fixture(t)
+	view := idx.NewView()
+	ids := idx.PlacementIDs()
+	for i, f := range fs {
+		seen := make([]bool, len(src))
+		r := view.Cull(f)
+		for _, b := range r.Batches {
+			var end, count uint32
+			for j, span := range r.Ranges[b.FirstRange : b.FirstRange+b.RangeCount] {
+				if span.Count == 0 || j > 0 && span.First <= end {
+					t.Fatalf("unmerged or overlapping ranges in batch %v", b)
+				}
+				end = span.First + span.Count
+				count += span.Count
+				for _, id := range ids[span.First:end] {
+					if seen[id] || b.Prototype != src[id].Prototype {
+						t.Fatalf("invalid placement %d in batch %+v", id, b)
+					}
+					seen[id] = true
+				}
+			}
+			if count != b.Count {
+				t.Fatalf("expected batch count %d, got %d", b.Count, count)
+			}
+		}
+		for j, p := range src {
+			box := geometry.NewAABB(p.Center, p.Extent)
+			if seen[j] != (!p.Disabled && box.IntersectsFrustum(f)) {
+				t.Fatalf("pose %d placement %d got visible=%t", i, j, seen[j])
+			}
+		}
+	}
+}
+
+func TestMovingViewAllocs(t *testing.T) {
+	_, idx, fs := fixture(t)
+	v := idx.NewView()
+	i := 0
+	if n := testing.AllocsPerRun(100, func() {
+		v.Cull(fs[i%len(fs)])
+		i++
+	}); n != 0 {
+		t.Fatalf("%g allocs/cull", n)
+	}
+}
+
+func BenchmarkMovingView(b *testing.B) {
+	_, idx, fs := fixture(b)
+	v := idx.NewView()
+	b.ReportAllocs()
+	i := 0
+	for b.Loop() {
+		v.Cull(fs[i%len(fs)])
+		i++
+	}
+}

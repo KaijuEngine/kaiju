@@ -1,0 +1,81 @@
+package ui
+
+import (
+	"fmt"
+	"testing"
+
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/platform/windowing"
+)
+
+func idlePanelManager(t testing.TB, count int) *Manager {
+	host := engine.NewHost("idle panels", nil, assets.NewMockDB(nil))
+	host.Window = &windowing.Window{}
+	w := host.Window
+	w.Cursor = hid.NewCursor(&w.Mouse, &w.Touch, &w.Stylus)
+	host.UIThreads().Start()
+	t.Cleanup(host.UIThreads().Stop)
+	man := &Manager{Host: host}
+	for range count {
+		p := man.Add().ToPanel()
+		p.Init(nil, ElementTypePanel)
+		p.Base().cleanDirty()
+	}
+	man.update(0)
+	return man
+}
+
+// idlePanelCount is enough panels that an update would spread them across
+// several workers if it visited them.
+const idlePanelCount = 64
+
+func TestIdlePanelsDoNotAllocate(t *testing.T) {
+	man := idlePanelManager(t, idlePanelCount)
+	for _, panel := range man.itrRoots {
+		panel.layout.Stylizer = &pendingStyleTestStylizer{}
+	}
+	if n := testing.AllocsPerRun(500, func() { man.update(1. / 60) }); n != 0 {
+		t.Fatalf("idle UI allocated %g objects per update", n)
+	}
+}
+
+type sliceStylizer []int
+
+func (sliceStylizer) ProcessStyle(*Layout) []error { return nil }
+
+func TestPendingStylizerCacheTracksReplacement(t *testing.T) {
+	u := UI{elmData: &panelData{}}
+	a, b := &pendingStyleTestStylizer{}, &pendingStyleTestStylizer{pending: true}
+	u.layout.Stylizer = a
+	if got, ok := u.pendingStylizer(); got != a || ok {
+		t.Fatal("unexpected initial capability")
+	}
+	a.pending = true
+	if got, ok := u.pendingStylizer(); got != a || !ok {
+		t.Fatal("pending flag must be queried every time")
+	}
+	u.layout.Stylizer = b
+	if got, ok := u.pendingStylizer(); got != b || !ok {
+		t.Fatal("cache retained previous instance")
+	}
+	for _, src := range []LayoutStylizer{sliceStylizer{}, sliceStylizer{1}, nil} {
+		u.layout.Stylizer = src
+		if got, ok := u.pendingStylizer(); ok || got != nil {
+			t.Fatal("unexpected pending style after custom or nil assignment")
+		}
+	}
+}
+
+func BenchmarkIdlePanelManager(b *testing.B) {
+	for _, count := range []int{1, 8, 16, 64, 256} {
+		b.Run(fmt.Sprint(count), func(b *testing.B) {
+			man := idlePanelManager(b, count)
+			b.ReportAllocs()
+			for b.Loop() {
+				man.update(1. / 60)
+			}
+		})
+	}
+}

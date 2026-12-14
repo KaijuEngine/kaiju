@@ -16,6 +16,7 @@ import (
 // In the editor the full CPU mesh supports exact picking and snapping.
 // Packaged stages only load the metadata and roots before the first draw.
 type virtualMesh struct {
+	hierarchy       geometryHierarchyHandle
 	h               *vg.Hierarchy
 	sourceTriangles int
 	archive         *vg.ArchiveMesh
@@ -28,12 +29,12 @@ type virtualMesh struct {
 }
 
 type geometryPage struct {
-	failed                    bool
-	block                     *geometryBlock // nil for roots and nonresident pages
-	offset, size, indexOffset int
-	first                     uint32
-	last                      uint64
-	uploaded                  uint64
+	failed       bool
+	block        *geometryBlock // nil for roots and nonresident pages
+	offset, size int
+	first        uint32
+	last         uint64
+	uploaded     uint64
 }
 
 func prepareGeometryMesh(key string, vertices []Vertex, indices []uint32, h *vg.Hierarchy) *Mesh {
@@ -126,14 +127,40 @@ func (s *geometryScratch) appendGroup(a *virtualMesh, i int) {
 	}
 }
 
-// Blocks are persistently mapped. An allocation is only returned to the
-// free list after the frame fence for its last use has passed.
+// Detail blocks prefer device-local memory. Only staging, command data and
+// fallback blocks are mapped. Never reuse a range still referenced by a frame.
 type geometrySpan struct{ start, size int }
 type geometryBlock struct {
+	slot   int // index in the detail pool, stable for the lifetime of the block
 	buffer gpu_types.Buffer
 	memory gpu_types.DeviceMemory
 	mapped []byte
 	free   []geometrySpan
+}
+
+// Both bindings start at the beginning of the block. Place every page on
+// a vertex boundary and rebase indices once on upload, so adjacent pages
+// can be submitted in one multi-draw without rebinding either buffer.
+const geometryStride = int(unsafe.Sizeof(Vertex{}))
+
+func geometryPageSize(vertices, indices int) int {
+	return (vertices + (4*indices+geometryStride-1)/geometryStride) * geometryStride
+}
+
+func (b *geometryBlock) upload(offset int, vertices []Vertex, indices []uint32) uint32 {
+	return writeGeometryPage(b.mapped[offset:], offset, vertices, indices)
+}
+
+// Address indices relative to the final block, even when writing to staging.
+func writeGeometryPage(dst []byte, offset int, vertices []Vertex, indices []uint32) uint32 {
+	v := klib.StructSliceToByteArray(vertices)
+	copy(dst, v)
+	out := unsafe.Slice((*uint32)(unsafe.Pointer(&dst[len(v)])), len(indices))
+	base := uint32(offset / geometryStride)
+	for i, idx := range indices {
+		out[i] = base + idx
+	}
+	return uint32((offset + len(v)) / 4)
 }
 
 func (b *geometryBlock) allocate(size int) (int, bool) {
@@ -165,12 +192,25 @@ func (b *geometryBlock) release(start, size int) {
 }
 
 func newGeometryBlock(g *GPUDevice, size int, usage gpu_types.BufferUsageFlags) *geometryBlock {
-	b, mem, err := g.CreateBuffer(uintptr(size), usage, gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
+	return allocateGeometryBlock(g, size, usage, gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
+}
+
+func allocateGeometryBlock(g *GPUDevice, size int, usage gpu_types.BufferUsageFlags, flags gpu_types.MemoryPropertyFlags) *geometryBlock {
+	b, mem, err := g.CreateBuffer(uintptr(size), usage, flags)
 	if err != nil {
+		if b.IsValid() {
+			g.DestroyBuffer(b)
+		}
+		if mem.IsValid() {
+			g.FreeMemory(mem)
+		}
 		slog.Warn("Virtualized Geometry allocation failed", "error", err)
 		return nil
 	}
 	block := &geometryBlock{buffer: b, memory: mem, free: []geometrySpan{{0, size}}}
+	if flags&gpu_types.MemoryPropertyHostVisibleBit == 0 {
+		return block
+	}
 	var ptr unsafe.Pointer
 	if err = g.MapMemory(mem, 0, uintptr(size), 0, &ptr); err != nil {
 		block.destroy(g)
@@ -185,9 +225,7 @@ func (b *geometryBlock) destroy(g *GPUDevice) {
 		g.UnmapMemory(b.memory)
 	}
 	g.DestroyBuffer(b.buffer)
-	g.LogicalDevice.dbg.remove(b.buffer.Handle)
 	g.FreeMemory(b.memory)
-	g.LogicalDevice.dbg.remove(b.memory.Handle)
 }
 
 type pageRequest struct {
@@ -204,23 +242,27 @@ type geometryRead struct {
 }
 
 type geometryPool struct {
-	reads     map[*geometryPage]*geometryRead
-	evictions uint64
-	uploaded  int
-	compute   geometryCompute
-	frame     uint64
-	settings  vg.Settings
-	blocks    []*geometryBlock
-	allocated int
-	resident  map[*geometryPage]struct{}
-	requested map[*geometryPage]int
-	queue     []pageRequest
-	scratch   geometryScratch
+	depthPyramid     gpuDepthPyramid
+	transfers        [maxFramesInFlight]geometryTransfer
+	deviceLocalBytes int
+	stagedBytes      int
+	reads            map[*geometryPage]*geometryRead
+	evictions        uint64
+	uploaded         int
+	compute          geometryCompute
+	frame            uint64
+	settings         vg.Settings
+	blocks           []*geometryBlock
+	allocated        int
+	resident         map[*geometryPage]struct{}
+	requested        map[*geometryPage]int
+	queue            []pageRequest
+	scratch          geometryScratch
 }
 
 func (p *geometryPool) request(a *virtualMesh, i int, score float32) {
 	page := &a.pages[i]
-	if page.failed {
+	if page.failed || page.block != nil {
 		return
 	}
 	if p.requested == nil {
@@ -270,6 +312,10 @@ func (p *geometryPool) archivePage(r pageRequest) *geometryRead {
 
 func (p *geometryPool) destroy(g *GPUDevice) {
 	p.compute.destroy(g)
+	p.depthPyramid.destroy(g)
+	for i := range p.transfers {
+		p.transfers[i].destroy(g)
+	}
 	for _, b := range p.blocks {
 		b.destroy(g)
 	}
@@ -287,10 +333,17 @@ func (p *geometryPool) allocate(g *GPUDevice, size int) (*geometryBlock, int) {
 	}
 	next := min(4<<20, (p.settings.MemoryBudgetMiB<<20)-p.allocated)
 	if next >= size {
-		b := newGeometryBlock(g, next, gpu_types.BufferUsageVertexBufferBit|gpu_types.BufferUsageIndexBufferBit)
+		const usage = gpu_types.BufferUsageVertexBufferBit | gpu_types.BufferUsageIndexBufferBit
+		b := allocateGeometryBlock(g, next, usage|gpu_types.BufferUsageTransferDstBit, gpu_types.MemoryPropertyDeviceLocalBit)
+		if b != nil {
+			p.deviceLocalBytes += next
+		} else {
+			b = newGeometryBlock(g, next, usage)
+		}
 		if b == nil {
 			return nil, 0
 		}
+		b.slot = len(p.blocks)
 		p.blocks = append(p.blocks, b)
 		p.allocated += next
 		offset, _ := b.allocate(size)
@@ -320,6 +373,9 @@ func (p *geometryPool) allocate(g *GPUDevice, size int) (*geometryBlock, int) {
 // Called once after waiting for the current swapchain frame slot. Requests
 // from all views in the previous frame compete for the same upload budget.
 func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
+	if p.settings.PixelError != settings.PixelError || p.allocated > settings.MemoryBudgetMiB<<20 {
+		p.depthPyramid.invalidate()
+	}
 	if p.allocated > settings.MemoryBudgetMiB<<20 {
 		g.LogicalDevice.WaitIdle()
 		// Only the detail pool is budgeted. Keep the command buffers and
@@ -333,11 +389,22 @@ func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
 		p.blocks = nil
 		clear(p.resident)
 		p.allocated = 0
+		p.deviceLocalBytes = 0
 	}
 	p.settings = settings
-	p.compute.beginFrame(g.Painter.currentFrame)
+	slot := g.Painter.currentFrame
+	g.static.feedbackFrame = g.static.shadows[slot].begin(p.frame+1, p.compute.frames[slot].submitted)
+	p.compute.feedback(p, g.Painter.currentFrame)
+	p.depthPyramid.beginFrame(g)
+	p.compute.beginFrame(g.Painter.currentFrame, g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange)
 	p.frame++
 	p.uploaded = 0
+	p.stagedBytes = 0
+	transfer := &p.transfers[g.Painter.currentFrame]
+	transfer.recycle(g, settings.UploadBudgetMiB<<20)
+	if p.deviceLocalBytes > 0 && settings.UploadBudgetMiB > 0 {
+		transfer.warm(g, settings.UploadBudgetMiB<<20)
+	}
 	for page, read := range p.reads {
 		if _, wanted := p.requested[page]; wanted {
 			continue
@@ -356,6 +423,7 @@ func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
 	}
 	slices.SortStableFunc(p.queue, func(a, b pageRequest) int { return cmp.Compare(b.score, a.score) })
 	remaining := settings.UploadBudgetMiB << 20
+	evictions := p.evictions
 	for _, r := range p.queue {
 		page := &r.asset.pages[r.group]
 		var vertices []Vertex
@@ -374,8 +442,7 @@ func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
 			s.appendGroup(r.asset, r.group)
 			vertices, indices = s.vertices, s.indices
 		}
-		v, i := klib.StructSliceToByteArray(vertices), klib.StructSliceToByteArray(indices)
-		size := (len(v) + len(i) + 15) &^ 15
+		size := geometryPageSize(len(vertices), len(indices))
 		if size > remaining {
 			break
 		}
@@ -383,13 +450,29 @@ func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
 		if block == nil {
 			break
 		}
-		copy(block.mapped[offset:], v)
-		copy(block.mapped[offset+len(v):], i)
-		*page = geometryPage{block: block, offset: offset, size: size, indexOffset: offset + len(v), last: p.frame, uploaded: p.frame}
+		var first uint32
+		if block.mapped != nil {
+			first = block.upload(offset, vertices, indices)
+		} else {
+			if p.stagedBytes == 0 && !transfer.begin(g, remaining, len(p.queue)) {
+				// No data was made resident. The parent cut stays drawable.
+				block.release(offset, size)
+				break
+			}
+			first = transfer.stage(block, p.stagedBytes, offset, size, vertices, indices)
+			p.stagedBytes += size
+		}
+		*page = geometryPage{block: block, offset: offset, size: size, first: first, last: p.frame, uploaded: p.frame}
 		p.uploaded += size
 		p.resident[page] = struct{}{}
 		delete(p.reads, page)
 		remaining -= size
+	}
+	if p.stagedBytes != 0 && !transfer.enqueue(g) {
+		p.discardStagedPages()
+	}
+	if p.uploaded != 0 || p.evictions != evictions {
+		p.depthPyramid.invalidate()
 	}
 	clear(p.requested)
 	clear(p.queue)

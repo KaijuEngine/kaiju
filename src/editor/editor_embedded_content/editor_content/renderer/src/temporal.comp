@@ -1,0 +1,89 @@
+#version 450
+
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0) uniform sampler2D scene[2];
+layout(std430,binding=1) readonly buffer Previous { uint history[]; };
+layout(std430,binding=2) writeonly buffer Resolved { uint outputWords[]; };
+layout(push_constant) uniform Temporal {
+	mat4 previousVP;
+	vec4 cameraDepth;
+	uint valid; // 0 reset, 1 camera motion, 2 fixed camera
+};
+
+// On a stationary camera, a texel collects the eight different subpixel
+// samples of its own footprint. A depth test here would discard exactly the
+// coverage changes we need at leaf silhouettes. Limit history to local
+// colors and coverage so it cannot persist when an edge leaves the pixel.
+vec4 stationary(ivec2 p, ivec2 size, int i, vec4 current) {
+	vec4 prior = vec4(unpackHalf2x16(history[2*i]), unpackHalf2x16(history[2*i+1]));
+	vec4 lo = current, hi = current;
+	for (int y = -1; y <= 1; ++y) {
+		for (int x = -1; x <= 1; ++x) {
+			ivec2 tap = clamp(p + ivec2(x,y), ivec2(0), size - 1);
+			vec4 c = texelFetch(scene[0], tap, 0);
+			if (c.a == 0.0) c.rgb = vec3(0);
+			lo = min(lo, c);
+			hi = max(hi, c);
+		}
+	}
+	return mix(current, clamp(prior, lo, hi), 0.875);
+}
+
+// Reproject static surfaces using the previous jittered camera. Check each
+// bilinear tap separately to avoid leaking foreground across disocclusions.
+vec3 accumulate(ivec2 p, ivec2 size, vec3 current, vec4 clip) {
+	if (clip.w <= 0.0) return current;
+	vec2 q = (clip.xy / clip.w * 0.5 + 0.5) * vec2(size) - 0.5;
+	if (any(lessThan(q, vec2(-0.5))) || any(greaterThan(q, vec2(size) - 0.5))) return current;
+	ivec2 base = ivec2(floor(q));
+	vec2 f = fract(q);
+	vec3 sum = vec3(0.0);
+	float weight = 0.0;
+	for (int y = 0; y < 2; ++y) {
+		for (int x = 0; x < 2; ++x) {
+			ivec2 tap = clamp(base + ivec2(x,y), ivec2(0), size - 1);
+			int i = tap.y * size.x + tap.x;
+			float depth = uintBitsToFloat(history[2 * size.x * size.y + i]);
+			if (depth <= 0.0 || abs(depth - clip.w) > 0.02 + 0.01 * clip.w) continue;
+			float w = (x == 0 ? 1.0-f.x : f.x) * (y == 0 ? 1.0-f.y : f.y);
+			sum += w * vec3(unpackHalf2x16(history[2*i]), unpackHalf2x16(history[2*i+1]).x);
+			weight += w;
+		}
+	}
+	if (weight < 0.05) return current;
+
+	vec3 lo = current, hi = current;
+	for (int y = -1; y <= 1; ++y) {
+		for (int x = -1; x <= 1; ++x) {
+			ivec2 tap = clamp(p + ivec2(x,y), ivec2(0), size - 1);
+			vec4 color = texelFetch(scene[0], tap, 0);
+			if (color.a > 0.0) {
+				lo = min(lo, color.rgb);
+				hi = max(hi, color.rgb);
+			}
+		}
+	}
+	float speed = length(q - vec2(p));
+	float reuse = mix(0.875, 0.55, smoothstep(1.0, 16.0, speed));
+	return mix(current, clamp(sum / weight, lo, hi), weight * reuse);
+}
+
+void main() {
+	ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 size = textureSize(scene[0], 0);
+	if (any(greaterThanEqual(p, size))) return;
+	vec4 color = texelFetch(scene[0], p, 0);
+	if (color.a == 0.0) color.rgb = vec3(0);
+	vec4 position = texelFetch(scene[1], p, 0);
+	float depth = 0.0;
+	if ((floatBitsToUint(position.w) & 0x40000000u) != 0u) {
+		position.w = 1.0;
+		depth = dot(cameraDepth, position);
+		if (valid == 1u) color.rgb = accumulate(p, size, color.rgb, previousVP * position);
+	}
+	int i = p.y * size.x + p.x;
+	if (valid == 2u) color = stationary(p, size, i, color);
+	outputWords[2*i] = packHalf2x16(color.rg);
+	outputWords[2*i+1] = packHalf2x16(color.ba);
+	outputWords[2*size.x*size.y+i] = floatBitsToUint(depth);
+}

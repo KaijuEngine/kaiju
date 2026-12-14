@@ -36,6 +36,7 @@ type EntityId string
 type Entity struct {
 	id                    EntityId
 	idHost                weak.Pointer[Host]
+	components            *componentSlot
 	Transform             matrix.Transform
 	Parent                *Entity
 	Children              []*Entity
@@ -60,6 +61,9 @@ func NewEntity(workGroup *concurrent.WorkGroup) *Entity {
 }
 
 func (e *Entity) Init(workGroup *concurrent.WorkGroup) {
+	if workGroup != nil {
+		e.idHost, _ = workGroup.Owner.(weak.Pointer[Host])
+	}
 	e.isActive = true
 	e.Children = make([]*Entity, 0)
 	e.Transform.Initialize(workGroup)
@@ -120,6 +124,7 @@ func (e *Entity) Activate() {
 	for i := range e.Children {
 		e.Children[i].activateFromParent()
 	}
+	e.componentsChanged()
 	e.OnActivate.Execute()
 }
 
@@ -135,6 +140,7 @@ func (e *Entity) Deactivate() {
 	for i := range e.Children {
 		e.Children[i].deactivateFromParent()
 	}
+	e.componentsChanged()
 	e.OnDeactivate.Execute()
 }
 
@@ -240,6 +246,15 @@ func (e *Entity) FindByName(name string) *Entity {
 // there is a good reason (like this entity no longer bein gin the host).
 func (e *Entity) ForceCleanup() {
 	host := e.idHost.Value()
+	if e.components != nil && host != nil && host.inSimulation {
+		// Never recycle a slot out from under a generated batch.
+		host.DestroyEntity(e)
+		return
+	}
+	if e.components != nil {
+		e.isDestroyed = true
+		e.destroyComponents()
+	}
 	if host != nil {
 		host.unregisterEntityId(e)
 	}
@@ -407,6 +422,7 @@ func (e *Entity) destroy(host *Host) {
 func (e *Entity) innerDestroy(host *Host) {
 	if !e.isDestroyed {
 		e.isDestroyed = true
+		e.removeComponents()
 		host.unregisterEntityId(e)
 		for i := range e.Children {
 			host.destroyedEntities = append(host.destroyedEntities, e.Children[i])

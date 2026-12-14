@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"kaijuengine.com/automation/session"
+	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_overlay/create_entity_data"
 	"kaijuengine.com/editor/editor_overlay/file_browser"
 	"kaijuengine.com/editor/editor_overlay/input_prompt"
@@ -46,6 +48,33 @@ type menuBarTemplateData struct {
 	ShowGrid      bool
 	WorkspaceTabs []WorkspaceTab
 	ActiveTabID   string
+	ToolGroups    map[string][]session.ToolInfo
+}
+
+type extensionHandler interface {
+	LuaExtensionTools() []session.ToolInfo
+	Actions() *editor_action.Service
+}
+
+func (b *MenuBar) toolGroups() map[string][]session.ToolInfo {
+	handler, ok := b.handler.(extensionHandler)
+	if !ok {
+		return nil
+	}
+	groups := make(map[string][]session.ToolInfo)
+	for _, info := range handler.LuaExtensionTools() {
+		if group := info.UI.Menu; group != "" {
+			groups[group] = append(groups[group], info)
+		}
+	}
+	return groups
+}
+
+func (b *MenuBar) openExtension(el *document.Element) {
+	b.hidePopups()
+	if handler, ok := b.handler.(extensionHandler); ok {
+		handler.Actions().OpenLuaExtension(el.Attribute("data-extension"))
+	}
 }
 
 func (b *MenuBar) Initialize(host *engine.Host, handler MenuBarHandler) error {
@@ -87,9 +116,9 @@ func (b *MenuBar) SetActiveTab(id string) {
 	tabs := b.doc.GetElementsByGroup("tabs")
 	for i := range tabs {
 		if tabs[i].Attribute("data-workspace-id") == id {
-			b.doc.SetElementClassesWithoutApply(tabs[i], "workspaceTab", "edPanelBgHoverable", "tabSelected")
+			b.doc.SetElementClassesWithoutApply(tabs[i], "workspaceTab", "tabSelected")
 		} else {
-			b.doc.SetElementClassesWithoutApply(tabs[i], "workspaceTab", "edPanelBgHoverable")
+			b.doc.SetElementClassesWithoutApply(tabs[i], "workspaceTab")
 		}
 	}
 	b.doc.ApplyStyles()
@@ -106,6 +135,7 @@ func (b *MenuBar) renderDocument() error {
 		ShowGrid:      b.handler.Settings().ShowGrid,
 		WorkspaceTabs: b.tabs,
 		ActiveTabID:   b.activeTabID,
+		ToolGroups:    b.toolGroups(),
 	}
 	doc, err := markup.DocumentFromHTMLAsset(&b.uiMan, "editor/ui/global/menu_bar.go.html",
 		tplData, map[string]func(*document.Element){
@@ -114,6 +144,8 @@ func (b *MenuBar) renderDocument() error {
 			"clickEdit":                b.openMenuTarget,
 			"clickCreate":              b.openMenuTarget,
 			"clickView":                b.openMenuTarget,
+			"clickTools":               b.openMenuTarget,
+			"openExtension":            b.openExtension,
 			"clickHelp":                b.openMenuTarget,
 			"hoverMenuTarget":          b.hoverMenuTarget,
 			"clickToggleGrid":          b.clickToggleGrid,
@@ -123,6 +155,7 @@ func (b *MenuBar) renderDocument() error {
 			"clickOpenStage":           b.clickOpenStage,
 			"clickSaveStage":           b.clickSaveStage,
 			"clickOpenCodeEditor":      b.clickOpenCodeEditor,
+			"clickProjectEngine":       b.clickProjectEngine,
 			"clickBuild":               b.clickBuild,
 			"clickBuildAndRun":         b.clickBuildAndRun,
 			"clickBuildRelease":        b.clickBuildRelease,
@@ -230,6 +263,14 @@ func (b *MenuBar) showPopup(target, pop *document.Element) {
 	}
 	b.setPopupUiPos(target, pop)
 	b.doc.ApplySubtreeStyles(pop)
+	if pop.Attribute("id") == "filePopup" {
+		entry, _ := b.doc.GetElementById("projectEngine")
+		label := "Project engine..."
+		if cfg, err := b.handler.Project().EngineConfig(); err == nil {
+			label = "Project engine (" + cfg.Mode + ")..."
+		}
+		entry.InnerLabel().SetText(label)
+	}
 	if pop.Attribute("id") == "viewPopup" {
 		grid, _ := b.doc.GetElementById("toggleGrid")
 		label := "Show Grid"
@@ -305,17 +346,18 @@ func (b *MenuBar) clickCreateEntityData(*document.Element) {
 	defer tracing.NewRegion("MenuBar.clickCreateEntityData").End()
 	b.hidePopups()
 	b.handler.BlurInterface()
-	create_entity_data.Show(b.uiMan.Host, b.handler.ProjectFileSystem(), create_entity_data.Config{
-		OnCreate: func() {
-			// TODO:  Rather than doing a broad ReadSourceCode, just do a
-			// targeted import of the specific file. Would need to return it
-			// in the callback.
-			// goroutine
+	_, err := create_entity_data.Show(b.uiMan.Host, b.handler.ProjectFileSystem(), create_entity_data.Config{
+		OnCreate: func(path string) {
 			go b.handler.Project().ReadSourceCode()
 			b.handler.FocusInterface()
+			b.handler.OpenCodeEditorAt(path)
 		},
 		OnCancel: b.handler.FocusInterface,
 	})
+	if err != nil {
+		b.handler.FocusInterface()
+		slog.Error("failed to open gameplay component dialog", "error", err)
+	}
 }
 
 func (b *MenuBar) clickCreateHtmlUi(*document.Element) {

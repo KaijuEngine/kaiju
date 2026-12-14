@@ -90,10 +90,17 @@ Start with `inspect` and `{"query":"session"}` to identify the session and its c
 |---|---|---|
 | `help` | `{"query":"game"}` | Matching operation names and usage examples |
 | `inspect` | `{"query":"game.list","filter":"player","limit":10}` | Read-only state with matching registered entities |
+| `inspect` | `{"query":"components.list","filter":"Camera*","limit":10}` | Matching schema summaries in ID order |
+| `inspect` | `{"query":"components.describe","params":{"id":"engine_entity_data_camera.CameraEntityData"}}` | Field types, defaults and constraints for an exact component ID |
 | `execute` | `{"script":"return kaiju.game.find('Player')"}` | Script return value and captured print output |
 | `capture` | `{"target":"game","settle":2}` | PNG image plus framebuffer width, height and presented frame ID |
 
-The session reports `apiVersion` (currently `1`), `mode` and `capabilities`. Use `help` to look up a method's `effect` and usage. For example, ask for `animation` in the editor, then pass the following objects as tool arguments on the [Lift example](automation_animation.md).
+The session reports `apiVersion` (currently `1`), `mode` and `capabilities`.
+With the `components` capability, use the ID returned by `components.list` for
+[schema inspection](automation.md#inspect-component-schemas). MCP inspection
+defaults to 100 list results. Narrow the filter or raise the limit for larger projects.
+
+Use `help` to look up a method's `effect` and usage. For example, ask for `animation` in the editor, then pass the following objects as tool arguments on the [Lift example](automation_animation.md).
 
 | Tool | Arguments |
 | --- | --- |
@@ -104,6 +111,19 @@ The session reports `apiVersion` (currently `1`), `mode` and `capabilities`. Use
 Pass inputs as a JSON object in `params` to keep data separate from Lua source. Only operations marked `read` are available for general inspection. Session discovery is always available. See [project imports](automation_assets.md) for reviewing source files and [UI authoring](automation_ui.md) for previewing a draft and returning the `ui` image with `execute`.
 
 Each execution gets a fresh Lua VM. Stage and game state persist in the connected session. Return a tape or entity ID to the client if it will be needed in another request. Gameplay actions have immediate effects. Cancellation or a later assertion failure cannot rewind completed ticks.
+
+### Discover extension commands
+
+When the session advertises `extensions`, use the existing MCP tools to discover and invoke installed Lua commands. The editor exposes active global and project tools. Standalone project sessions load [approved project extensions](../editor/plugins.md#share-a-project-extension) at startup. Restart a standalone session to refresh the list.
+
+| MCP tool | Arguments |
+|---|---|
+| `inspect` | `{"query":"extensions.list","filter":"stairs","limit":10}` |
+| `inspect` | `{"query":"extensions.describe","params":{"id":"org.kaiju.stairs"}}` |
+| `help` | `{"query":"tools.org.kaiju.stairs"}` |
+| `execute` | `{"script":"return kaiju.editor.run_tool('org.kaiju.stairs.Create Stairs',kaiju.params())","params":{"steps":6}}` |
+
+Use the returned `id` for inspection and the qualified `name` for invocation. The description includes `inputSchema` with types, defaults and bounds, and a runnable `example`. Lua also exposes `kaiju.extensions.list{query="stairs"}` and `kaiju.extensions.describe{id="org.kaiju.stairs"}`. Inspect first to check that the named tool is installed. To review proposed stage edits, call `kaiju.history.preview("Stairs")` before the invocation in the same script.
 
 ### Simulation and input
 

@@ -8,10 +8,118 @@ package rendering
 
 import (
 	"testing"
+	"unsafe"
 
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/matrix"
 )
+
+func TestSkyUniformsFollowFrameSnapshots(t *testing.T) {
+	var data GlobalShaderData
+	if unsafe.Offsetof(data.SceneSky) != 10880 || unsafe.Offsetof(data.SceneSunRadiance) != 10944 || unsafe.Offsetof(data.SceneIndirect) != 10960 {
+		t.Fatal("environment does not match the std140 offsets in kaiju.glsl")
+	}
+	v := newRenderView(RenderViewOptions{Name: DefaultRenderViewName}, 0)
+	v.SetSkyEnvironment(SkyEnvironment{
+		Zenith: matrix.Vec3{1, 2, 3}, Horizon: matrix.Vec3{4, 5, 6}, Ground: matrix.Vec3{7, 8, 9},
+		SunDirection: matrix.Vec3Up(), SunRadiance: matrix.Vec3{10, 11, 12},
+		Exposure: 2, Transmission: .5, AerialDensity: .01,
+	})
+	v.SetIndirectLighting(IndirectLighting{Radius: 1.2, Strength: .9, Bounce: .4})
+	frame := newRenderViewFrame(v)
+	v.SetIndirectLighting(IndirectLighting{})
+	v.SetSkyEnvironment(SkyEnvironment{})
+	g := GPUDevice{globalUniforms: map[*RenderView]*globalUniformBufferSet{nil: {}}}
+	g.globalUniforms[nil].mapped[0] = unsafe.Pointer(&data)
+	update := func() {
+		if err := g.updateGlobalUniformBufferForView(frame, nil, nil, LightsForRender{}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := testing.AllocsPerRun(100, update); n != 0 {
+		t.Fatalf("sky update allocated %v times", n)
+	}
+	if data.SceneSky != (matrix.Vec4{1, 2, 3, 1}) || data.SceneHorizon != (matrix.Vec4{4, 5, 6, 2}) ||
+		data.SceneGround != (matrix.Vec4{7, 8, 9, .5}) || data.SceneSun != (matrix.Vec4{0, 1, 0, .01}) ||
+		data.SceneSunRadiance != (matrix.Vec4{10, 11, 12, 0}) || data.SceneIndirect != (matrix.Vec4{1.2, .9, .4, 0}) {
+		t.Fatal("captured environment lost or incorrectly packed")
+	}
+	frame.Options.ViewMode = RenderViewModeUnlit
+	update()
+	if data.SceneSky != (matrix.Vec4{}) || data.SceneIndirect != (matrix.Vec4{}) {
+		t.Fatal("debug override inherited scene exposure")
+	}
+	frame = newRenderViewFrame(v)
+	update()
+	if data.SceneSky != (matrix.Vec4{}) || data.SceneHorizon != (matrix.Vec4{}) {
+		t.Fatal("stale sky after disabling environment")
+	}
+}
+
+func TestViewLightsMatchTheirOwnGlobals(t *testing.T) {
+	g := &GPUDevice{}
+	left := cameras.NewStandardCamera(800, 600, 800, 600, matrix.Vec3{-10, 2, 6})
+	right := cameras.NewStandardCamera(800, 600, 800, 600, matrix.Vec3{10, 2, 6})
+	left.SetLookAt(matrix.Vec3Zero())
+	right.SetLookAt(matrix.Vec3Zero())
+	// The cameras can already be clean when a view changes or first appears.
+	left.NewFrame()
+	right.NewFrame()
+	views := []RenderViewFrame{
+		newRenderViewFrame(newRenderView(RenderViewOptions{Name: DefaultRenderViewName, Camera: cameras.NewSnapshotCamera(left)}, 0)),
+		newRenderViewFrame(newRenderView(RenderViewOptions{Name: "right", Camera: cameras.NewSnapshotCamera(right)}, 1)),
+	}
+	var uniforms [2]GlobalShaderData
+	g.globalUniforms = map[*RenderView]*globalUniformBufferSet{nil: {}, views[1].Key(): {}}
+	for i, view := range views {
+		g.globalUniformsForView(view.Key()).mapped[0] = unsafe.Pointer(&uniforms[i])
+	}
+	sun := NewLight(g, nil, nil, LightTypeDirectional)
+	sun.SetCastsShadows(true)
+	sun.ResetFrameDirty()
+	lights := LightsForRender{Lights: []Light{sun}}
+	update := func() {
+		if err := g.updateGlobalUniformBuffers(views, nil, nil, lights, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	update()
+	if n := testing.AllocsPerRun(100, update); n != 0 {
+		t.Fatalf("warmed per-view light update allocated %v times", n)
+	}
+	if lights.Lights[0] != sun {
+		t.Fatal("preparing view uniforms changed the captured frame")
+	}
+	if uniforms[0].VertLights[0].Matrix == uniforms[1].VertLights[0].Matrix {
+		t.Fatal("different views produced identical cascades")
+	}
+	for i, view := range views {
+		state := &g.globalUniformsForView(view.Key()).lights
+		if state.count != 1 || state.values[0].lightSpaceMatrix != uniforms[i].VertLights[0].Matrix {
+			t.Fatalf("view %d culling matrices disagree with the shader", i)
+		}
+	}
+	previous := uniforms
+	lights.Lights[0].SetIntensity(3)
+	left.SetShadowDistance(20)
+	views[0].Camera().(*cameras.SnapshotCamera).Capture(left)
+	update()
+	if uniforms[0].VertLights[0].Matrix == previous[0].VertLights[0].Matrix ||
+		uniforms[1].VertLights[0].Matrix != previous[1].VertLights[0].Matrix ||
+		uniforms[1].LightInfos[0].Intensity != 3 {
+		t.Fatal("per-view cascade invalidation or lighting update was lost")
+	}
+	lights.Lights[0].SetDirection(matrix.Vec3{-1, -1, 0})
+	update()
+	if uniforms[1].VertLights[0].Matrix == previous[1].VertLights[0].Matrix {
+		t.Fatal("changed sun direction retained a stale shadow projection")
+	}
+	lights.Lights = nil
+	update()
+	if g.globalUniforms[nil].lights.values[0].IsValid() || uniforms[0].LightInfos[0] != (GPULightInfo{}) {
+		t.Fatal("removed light retained in view state")
+	}
+}
 
 func TestGlobalShaderDataForCameraStoresPerViewData(t *testing.T) {
 	uiCamera := cameras.NewStandardCameraOrthographic(800, 600, 800, 600, matrix.Vec3{0, 0, 250})

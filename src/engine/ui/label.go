@@ -30,6 +30,7 @@ type colorRange struct {
 type glyphBox struct{ Model matrix.Mat4 }
 
 type labelData struct {
+	pendingStyle    pendingStyleCache
 	decoration      *textDecoration
 	sortKey         float32
 	runeInstances   []*glyphBox

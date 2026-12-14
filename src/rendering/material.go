@@ -46,8 +46,8 @@ func (m *Material) HasTransparentSuffix() bool {
 }
 
 func (m *Material) SelectRoot() *Material {
-	if m.Root.Value() != nil {
-		return m.Root.Value()
+	if root := m.Root.Value(); root != nil {
+		return root
 	}
 	return m
 }
@@ -75,9 +75,11 @@ type MaterialData struct {
 const materialKeyTextures = 8
 
 // MaterialInstanceKey identifies a material instance by the texture objects
-// it samples, in order. Text and UI ask for an instance for every glyph and
-// box they build, mostly ones that exist already, so finding an existing
-// instance must not allocate.
+// it samples, in order. Texture objects survive asset renames and can share
+// an asset key (different filters), so their identities are compared, not
+// their keys. Text and UI ask for an instance for every glyph and box they
+// build, mostly ones that exist already, so finding an existing instance
+// must not allocate.
 type MaterialInstanceKey struct {
 	textures [materialKeyTextures]*Texture
 	count    int
@@ -99,31 +101,33 @@ func newMaterialInstanceKey(textures []*Texture) MaterialInstanceKey {
 	return key
 }
 
-// CreateInstance returns the instance of m that samples textures, creating
-// it on first use. Instances are shared by every caller asking for the same
-// texture objects.
+// CreateInstance returns the instance of m's root material that samples
+// textures, creating it on first use. Instances are shared by every caller
+// asking for the same texture objects.
 func (m *Material) CreateInstance(textures []*Texture) *Material {
 	defer tracing.NewRegion("Material.CreateInstance").End()
+	m = m.SelectRoot()
 	key := newMaterialInstanceKey(textures)
-	// TODO:  Use a read lock?
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
-	if found, ok := m.Instances[key]; ok {
+	if found := m.Instances[key]; found != nil && slices.Equal(found.Textures, textures) {
 		return found
 	}
-	copy := &Material{}
-	*copy = *m
-	copy.Textures = slices.Clone(textures)
-	// TODO:  If using a read lock, then make sure to write lock the following line
-	m.Instances[key] = copy
-	copy.Root = weak.Make(m)
-	copy.Instances = nil
-	ppMat := copy.PrepassMaterial.Value()
-	if ppMat != nil {
-		ppMat = ppMat.CreateInstance(textures)
-		copy.PrepassMaterial = weak.Make(ppMat)
+	// Keep the mutex and variant caches owned by the root.
+	instance := &Material{
+		Id: m.Id, shaderInfo: m.shaderInfo, renderPass: m.renderPass, pipelineInfo: m.pipelineInfo,
+		Shader: m.Shader, Textures: slices.Clone(textures), Root: weak.Make(m),
+		ViewModeOverrides: m.ViewModeOverrides, IsLit: m.IsLit,
+		ReceivesShadows: m.ReceivesShadows, CastsShadows: m.CastsShadows,
 	}
-	return copy
+	if pre := m.PrepassMaterial.Value(); pre != nil {
+		instance.PrepassMaterial = weak.Make(pre.CreateInstance(textures))
+	}
+	if m.Instances == nil {
+		m.Instances = make(map[MaterialInstanceKey]*Material)
+	}
+	m.Instances[key] = instance
+	return instance
 }
 
 func (d *MaterialTextureData) FilterToVK() textures.Filter {

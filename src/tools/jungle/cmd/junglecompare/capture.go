@@ -1,0 +1,96 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"time"
+
+	"kaijuengine.com/tools/jungle"
+)
+
+// Rotate launch order so each policy runs first, second and last once.
+func launchOrder() []string {
+	modes := [...]string{"off", "current", "adaptive"}
+	var order []string
+	for i := range modes {
+		for j := range modes {
+			order = append(order, modes[(i+j)%len(modes)])
+		}
+	}
+	return order
+}
+
+func capture(exe, dir, scene string) ([]string, error) {
+	if scene == "" {
+		return nil, fmt.Errorf("set KAIJU_JUNGLE to the extracted scene directory")
+	}
+	for _, path := range []*string{&exe, &dir, &scene} {
+		abs, err := filepath.Abs(*path)
+		if err != nil {
+			return nil, err
+		}
+		*path = abs
+	}
+	s, err := jungle.OpenBenchmark(scene)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Verify(); err != nil {
+		return nil, err
+	}
+	if err := os.Mkdir(dir, 0755); err != nil {
+		return nil, fmt.Errorf("use a new output directory: %w", err)
+	}
+	var paths []string
+	for i, mode := range launchOrder() {
+		name := fmt.Sprintf("%02d-%s", i+1, mode)
+		log.Printf("running %s", name)
+		if err := launch(exe, dir, scene, mode, name); err != nil {
+			return nil, fmt.Errorf("%s (see %s): %w", name, filepath.Join(dir, name+".log"), err)
+		}
+		path := filepath.Join(dir, name+".json")
+		if err := os.Rename(filepath.Join(dir, "scene-report.json"), path); err != nil {
+			return nil, err
+		}
+		if err := os.Rename(filepath.Join(dir, "scene.png"), filepath.Join(dir, name+".png")); err != nil {
+			return nil, err
+		}
+		r, err := readReport(path)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		if r.OcclusionMode != mode {
+			return nil, fmt.Errorf("%s: renderer reported %q", name, r.OcclusionMode)
+		}
+		log.Printf("%s GPU median idle %.3f ms, moving %.3f ms", name, r.IdleGPU.MedianMS, r.PathGPU.MedianMS)
+		paths = append(paths, path)
+	}
+	return paths, nil
+}
+
+func launch(exe, dir, scene, mode, name string) error {
+	out, err := os.Create(filepath.Join(dir, name+".log"))
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, "-integrationtest=jungle-scene")
+	cmd.Dir = filepath.Dir(exe)
+	cmd.Stdout, cmd.Stderr = out, out
+	current := map[string]string{"off": "0", "current": "1", "adaptive": "adaptive"}
+	// Keep all other rendering options fixed, even in a shell previously
+	// used for image validation, profiling or a history experiment.
+	cmd.Env = append(cmd.Environ(), "KAIJU_JUNGLE="+scene, "KAIJU_JUNGLE_OUTPUT="+dir,
+		"KAIJU_JUNGLE_PROFILE=", "KAIJU_JUNGLE_OPAQUE_CHECK=", "KAIJU_JUNGLE_SHADOW_CHECK=0",
+		"KAIJU_VERIFY_GEOMETRY=0", "KAIJU_HIZ=0", "KAIJU_HIZ_STATIC=0", "KAIJU_HIZ_CURRENT="+current[mode],
+		"KAIJU_JUNGLE_REQUIRE_ZERO=1", "KAIJU_JUNGLE_RANGES=1", "KAIJU_STATIC_SPLIT=1",
+		"KAIJU_JUNGLE_SKY=1", "KAIJU_JUNGLE_INDIRECT=1", "KAIJU_JUNGLE_CLUSTERED=1",
+		"KAIJU_JUNGLE_TAA=1", "KAIJU_JUNGLE_SHADOWS=incremental")
+	return cmd.Run()
+}

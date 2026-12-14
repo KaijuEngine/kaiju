@@ -10,8 +10,10 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"reflect"
 	"slices"
+	"uuid"
 	"weak"
 
 	"kaijuengine.com/editor/codegen"
@@ -34,8 +36,6 @@ import (
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"kaijuengine.com/rendering/textures"
-
-	"github.com/KaijuEngine/uuid"
 )
 
 // StageManager represents the current stage in the editor. It contains all of
@@ -132,7 +132,7 @@ func (m *StageManager) Entities() []*StageEntity {
 
 func (m *StageManager) SetStageId(name string, cache *content_database.Cache) error {
 	defer tracing.NewRegion("StageManager.SetStageId").End()
-	newId := uuid.NewString()
+	newId := uuid.NewV4().String()
 	if _, err := cache.Read(newId); err == nil {
 		return StageAlreadyExistsError{newId}
 	}
@@ -171,7 +171,7 @@ func (m *StageManager) SetEntityLocked(e *StageEntity, locked bool) {
 // will internally just call [StageManager.AddEntityWithId].
 func (m *StageManager) AddEntity(name string, point matrix.Vec3) *StageEntity {
 	defer tracing.NewRegion("StageManager.AddEntity").End()
-	e := m.AddEntityWithId(uuid.NewString(), name, point)
+	e := m.AddEntityWithId(uuid.NewV4().String(), name, point)
 	return e
 }
 
@@ -469,12 +469,22 @@ func (h stageHierarchy) describe(parent *StageEntity) stages.EntityDescription {
 	desc.RawDataBinding = make([]any, 0, len(parent.dataBindings))
 	desc.Children = make([]stages.EntityDescription, 0, len(h[&parent.Entity]))
 	for _, d := range parent.dataBindings {
+		if d.BoundData == nil {
+			desc.DataBinding = append(desc.DataBinding, stages.EntityDataBinding{
+				RegistraionKey: d.UnresolvedKey,
+				Version:        d.Version,
+				Fields:         maps.Clone(d.UnresolvedFields),
+			})
+			continue
+		}
 		db := stages.EntityDataBinding{
 			RegistraionKey: d.Gen.RegisterKey,
+			Version:        d.Version,
 			Fields:         make(map[string]any),
 		}
-		for i := range d.Fields {
-			db.Fields[d.Fields[i].Name] = d.FieldValue(i)
+		maps.Copy(db.Fields, d.UnresolvedFields)
+		for _, field := range d.Fields {
+			db.Fields[field.Name] = d.FieldValue(field.Idx)
 		}
 		desc.DataBinding = append(desc.DataBinding, db)
 		desc.RawDataBinding = append(desc.RawDataBinding, d.BoundData)
@@ -661,21 +671,7 @@ func (m *StageManager) importEntityByDescription(host *engine.Host, proj *projec
 			desc.Mesh = ""
 		}
 	}
-	for i := range desc.DataBinding {
-		db := &desc.DataBinding[i]
-		g, ok := proj.EntityDataBinding(db.RegistraionKey)
-		if !ok {
-			slog.Error("failed to locate the data binding for entity",
-				"key", db.RegistraionKey)
-			continue
-		}
-		b := &entity_data_binding.EntityDataEntry{}
-		b.ReadEntityDataBindingType(g)
-		for k, v := range db.Fields {
-			b.SetFieldByName(k, v)
-		}
-		e.AddDataBinding(b)
-	}
+	e.loadDataBindings(proj, desc.DataBinding)
 	if e.StageData.ShaderData != nil {
 		db := entity_data_binding.ToDataBinding("Shader data", e.StageData.ShaderData)
 		for i := range desc.ShaderData {

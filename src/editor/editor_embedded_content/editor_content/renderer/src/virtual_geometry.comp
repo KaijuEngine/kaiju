@@ -1,62 +1,151 @@
 #version 450
-// One workgroup per placement. See geometry_compute.go for the word layout.
+#extension GL_GOOGLE_include_directive : require
+#include "depth_occlusion.glsl"
+
+// One workgroup per placement. All offsets are uint words. The hierarchy
+// survives frame recycling. See geometry_hierarchy.go and geometry_compute.go.
 layout(local_size_x=64) in;
-layout(set=0,binding=0,std430) buffer Geometry { uint words[]; };
+layout(set=0,binding=0,std430) coherent buffer Geometry { uint words[]; };
+layout(set=0,binding=1,std430) readonly buffer Hierarchy { uint nodes[]; };
 layout(push_constant) uniform Dispatch { uint job; };
+const uint missing = 0xffffffffu;
+
+vec4 vectorAt(uint at) {
+    return uintBitsToFloat(uvec4(words[at], words[at+1], words[at+2], words[at+3]));
+}
+mat4 matrixAt(uint at) {
+    return mat4(vectorAt(at), vectorAt(at+4), vectorAt(at+8), vectorAt(at+12));
+}
+
+uint selectGroup(uint header, uint table, uint node, bool resident) {
+    uint parents = nodes[node+5];
+    uint count = nodes[node+6];
+    // A shared refinement replaces *all* of its parents' corresponding
+    // clusters or none. Rejected, occluded and missing are all unexpanded.
+    for (uint i=0; i<count; ++i) {
+        if (words[table + nodes[parents+i]] != 1u) return 0u;
+    }
+    vec4 sphere = uintBitsToFloat(uvec4(nodes[node], nodes[node+1], nodes[node+2], nodes[node+3]));
+    precise vec4 point = matrixAt(header+20) * vec4(sphere.xyz, 1.0);
+    precise vec3 center = point.xyz / point.w;
+    vec4 eye = vectorAt(header+8);
+    vec4 forward = vectorAt(header+12);
+    precise float radius = sphere.w * eye.w;
+    precise float pixels = uintBitsToFloat(nodes[node+4]) * eye.w * uintBitsToFloat(words[header+17]);
+    if (words[header+7] == 0) {
+        precise vec3 d = (center-eye.xyz)*forward.xyz;
+        pixels /= max(forward.w, d.x+d.y+d.z-radius);
+    }
+    if (count != 0 && pixels <= uintBitsToFloat(words[header+16])) return 0u;
+    bool firstStrip = true;
+    bool secondStrip = words[header+7] == 2u;
+    for (uint i=0; i<6; ++i) {
+        vec4 plane = vectorAt(header+36+i*4);
+        precise vec3 p = mix(center-radius, center+radius, greaterThan(plane.xyz, vec3(0.0))) * plane.xyz;
+        precise float support = p.x+p.y+p.z;
+        if (support + plane.w < 0.0) firstStrip = false;
+        if (secondStrip) {
+            float offset = i < 4 ? uintBitsToFloat(words[header+60+i]) : plane.w;
+            if (support + offset < 0.0) secondStrip = false;
+        }
+        if (!firstStrip && !secondStrip) return 0u;
+    }
+    if (words[header+5] != 0 && depthOccluded(center, radius, matrixAt(header+60),
+            uvec2(words[header+5], words[header+6]))) return 2u;
+    return resident ? 1u : floatBitsToUint(pixels);
+}
 
 void main() {
     uint header = words[job + gl_WorkGroupID.x];
     uint groups = words[header];
     uint instance = words[header+1];
-    uint table = header+2;
+    uint hierarchy = words[header+2];
+    uint levels = hierarchy + groups*10;
+    uint table = header+81;
+    uint pages = words[header+18];
+    bool sharedPages = words[header+19] > 1;
     uint lane = gl_LocalInvocationIndex;
-
-    // Groups are in child-first order. Refining a shared group requires
-    // every parent, even when some of them are currently nonresident.
-    if (lane == 0) {
-        for (uint n=groups; n>0; n--) {
-            uint g = table + (n-1)*8;
-            bool ready = words[g+1]!=0;
-            uint parents = words[g+2];
-            for (uint i=0; ready && i<words[g+3]; i++) {
-                uint p = words[parents+i];
-                ready = p!=0xffffffffu && words[p]!=0;
+    uint pending = 0, hidden = 0;
+    uint triangleCount = 0, clusterCount = 0, groupCount = 0;
+    // Every group in a level is independent. Synchronize before any lane
+    // examines that level's decisions, including the final emission pass.
+    for (uint level=words[header+3]; level>0; --level) {
+        for (uint i=nodes[levels+level-1]+lane; i<nodes[levels+level]; i+=64) {
+            uint page = pages+i*4;
+            uint state = selectGroup(header, table, hierarchy+i*10, words[page]!=missing);
+            words[table+i] = state;
+            if (state==2u) {
+                hidden++;
+            } else if (state!=0u) {
+                // A resident page reports 1 when any placement uses it.
+                // Positive float request scores preserve order as uints.
+                if (sharedPages) atomicMax(words[page+3], state);
+                else words[page+3] = state;
+                if (state!=1u) pending++;
             }
-            words[g] = ready ? 1 : 0;
         }
+        memoryBarrierBuffer();
+        barrier();
     }
-    memoryBarrierBuffer();
-    barrier();
     for (uint n=lane; n<groups; n+=64) {
-        uint g = table + n*8;
-        uint clusters = words[g+4];
-        uint count = words[g+5];
-        uint first = words[g+6];
-        uint outAt = words[g+7];
+        uint g = pages+n*4;
+        uint first = words[g];
+        if (first==missing) continue;
+        uint node = hierarchy+n*10;
+        uint clusters = nodes[node+7];
+        uint count = nodes[node+8];
+        // A zero placement stride selects a block-wide append counter.
+        // The count word immediately precedes the indirect commands.
+        bool compact = words[g+2]==0u;
+        uint outAt = words[g+1] + instance*words[g+2];
         uint end = outAt + ((count+1)/2)*5;
-        if (words[g]!=0) {
-            uint run = 0;
+        if (words[table+n]==1u) {
+            uint run = 0, triangles = 0, selected = 0;
             for (uint j=0; j<=count; j++) {
                 uint size = 0;
                 bool take = false;
                 if (j<count) {
-                    uint finer = words[clusters+j*2];
-                    size = words[clusters+j*2+1];
-                    take = finer==0xffffffffu || words[finer]==0;
+                    uint finer = nodes[clusters+j*2];
+                    size = nodes[clusters+j*2+1];
+                    take = finer==missing || words[table+finer]!=1u;
                 }
                 if (take) {
                     run+=size;
+                    selected++;
                 } else if (run!=0) {
+                    if (compact) {
+                        uint counter = words[g+1];
+                        outAt = counter + 1u + 5u*atomicAdd(words[counter], 1u);
+                    }
                     words[outAt++] = run;
                     words[outAt++] = 1;
                     words[outAt++] = first-run;
                     words[outAt++] = 0;
                     words[outAt++] = instance;
+                    triangles += run/3;
                     run=0;
                 }
                 first+=size;
             }
+            if (count==1 && selected!=0) selected=nodes[node+9];
+            if (selected!=0) {
+                groupCount++;
+                triangleCount += triangles;
+                clusterCount += selected;
+            }
         }
-        while (outAt<end) words[outAt++]=0;
+        if (!compact) {
+            while (outAt<end) words[outAt++]=0;
+        }
     }
+    // CPU reads one summary per placement plus one score per page, never
+    // the full selection matrix. Keep totals separate to avoid 32-bit
+    // scene-wide counter overflow on highly instanced assets.
+    if (groupCount!=0) {
+        atomicAdd(words[header+76], triangleCount);
+        atomicAdd(words[header+77], clusterCount);
+        atomicAdd(words[header+78], groupCount);
+    }
+    if (pending!=0) atomicAdd(words[header+79], pending);
+    if (hidden!=0) atomicAdd(words[header+80], hidden);
 }

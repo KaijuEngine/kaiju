@@ -150,6 +150,10 @@ func (w *SettingsWorkspace) Update(float64) {
 	if w.IsBlurred || w.shortcutCapture != nil {
 		return
 	}
+	if w.reloadRequested && !w.isSettingKeybinding && (w.page == "plugin" || w.page == "keyboard" ||
+		w.element("settingsSearch").UI.ToInput().Text() != "") {
+		w.refreshPluginSettings()
+	}
 	kb := &w.Host.Window.Keyboard
 	if kb.HasCtrlOrMeta() && kb.KeyDown(hid.KeyboardKeyF) && !kb.HasAlt() && !kb.HasShift() {
 		search := w.element("settingsSearch").UI.ToInput()

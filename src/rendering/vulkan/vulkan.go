@@ -924,6 +924,17 @@ func CmdDrawIndexedIndirect(commandBuffer CommandBuffer, buffer Buffer, offset D
 	dynlib.Call5(fn, uintptr(commandBuffer), uintptr(buffer), uintptr(offset), uintptr(drawCount), uintptr(stride))
 }
 
+// HasDrawIndexedIndirectCountKHR checks only the entry point. Device creation
+// must also check and enable VK_KHR_draw_indirect_count for this physical device.
+func HasDrawIndexedIndirectCountKHR(physicalDevice PhysicalDevice) bool {
+	return dispatchFor(physicalDevice)[vkCmdDrawIndexedIndirectCountKHR] != 0
+}
+
+func CmdDrawIndexedIndirectCountKHR(commandBuffer CommandBuffer, buffer Buffer, offset DeviceSize, countBuffer Buffer, countOffset DeviceSize, maxDrawCount, stride uint32) {
+	fn := dispatchFor(commandBuffer).required(vkCmdDrawIndexedIndirectCountKHR)
+	dynlib.Call7(fn, uintptr(commandBuffer), uintptr(buffer), uintptr(offset), uintptr(countBuffer), uintptr(countOffset), uintptr(maxDrawCount), uintptr(stride))
+}
+
 // CmdDispatch function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkCmdDispatch.html
 func CmdDispatch(commandBuffer CommandBuffer, x uint32, y uint32, z uint32) {
 	fn := dispatchFor(commandBuffer).required(vkCmdDispatch)

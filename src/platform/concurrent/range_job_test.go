@@ -86,42 +86,6 @@ func TestRangeJobDoesNotAllocateWhenReused(t *testing.T) {
 	}
 }
 
-func TestWorkQueueIsFIFOAndCompacts(t *testing.T) {
-	var q workQueue
-	order := make([]int, 0, 4*compactThreshold)
-	work := make([]func(int), 1)
-	push := func(v int) {
-		work[0] = func(int) { order = append(order, v) }
-		q.push(work)
-	}
-	compacted := false
-	for i := range 4 * compactThreshold {
-		push(i)
-		if i%2 == 1 { // consume half as fast as we produce, so it never drains
-			head := q.head
-			q.pop()(0)
-			compacted = compacted || q.head < head
-			if q.head >= compactThreshold && q.head*2 >= len(q.items) {
-				t.Fatalf("head %d of %d was left uncompacted", q.head, len(q.items))
-			}
-		}
-	}
-	if !compacted {
-		t.Fatal("a queue that never drained was never compacted")
-	}
-	for q.len() > 0 {
-		q.pop()(0)
-	}
-	for i, v := range order {
-		if v != i {
-			t.Fatalf("item %d ran as %d; queue is not FIFO", i, v)
-		}
-	}
-	if len(order) != 4*compactThreshold {
-		t.Fatalf("ran %d items, want %d", len(order), 4*compactThreshold)
-	}
-}
-
 type countTask struct{ runs atomic.Int32 }
 
 func (c *countTask) Run() { c.runs.Add(1) }

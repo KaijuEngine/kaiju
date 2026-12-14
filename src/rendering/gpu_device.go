@@ -9,19 +9,25 @@ package rendering
 import (
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/pooling"
-	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
 )
 
 type GPUDevice struct {
+	passes                     passScratch
+	submission                 submissionScratch
+	timing                     atomic.Pointer[gpuTimer]
 	geometry                   geometryPool
+	temporal                   gpuTemporal
+	shadowScroll               gpuShadowScroll
+	static                     staticInstanceCompute
 	PhysicalDevice             GPUPhysicalDevice
 	LogicalDevice              GPULogicalDevice
 	Painter                    GPUPainter
@@ -33,14 +39,15 @@ type GPUDevice struct {
 	pendingImageWrites         []pendingImageWrite
 	imageWriteRing             [maxFramesInFlight]imageWriteFrameRing
 	// Render-thread drawing state; see gpu_device_drawing*.go.
-	drawScratch drawScratch
-	orderedUI   map[*RenderView]*orderedUIPass
+	orderedUI map[*RenderView]*orderedUIPass
 	// uiNodes are the UI scroll nodes captured with the frame being drawn
 	// (see ui_nodes.go). Drawings.Render sets them.
 	uiNodes []UINode
 }
 
 type globalUniformBufferSet struct {
+	lights  viewLights
+	mapped  [maxFramesInFlight]unsafe.Pointer
 	buffers [maxFramesInFlight]gpu_types.Buffer
 	memory  [maxFramesInFlight]gpu_types.DeviceMemory
 }
@@ -196,10 +203,15 @@ func (g *GPUDevice) createGlobalUniformBufferSet() (*globalUniformBufferSet, err
 		b, m, err := g.CreateBuffer(bufferSize, gpu_types.BufferUsageUniformBufferBit,
 			gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
 		if err != nil {
+			g.destroyGlobalUniformBufferSet(state)
 			return nil, err
 		}
 		state.buffers[i] = b
 		state.memory[i] = m
+		if err = g.MapMemory(m, 0, bufferSize, 0, &state.mapped[i]); err != nil {
+			g.destroyGlobalUniformBufferSet(state)
+			return nil, err
+		}
 	}
 	return state, nil
 }
@@ -209,6 +221,11 @@ func (g *GPUDevice) invalidateDescriptorCache() {
 }
 
 func (g *GPUDevice) destroyGlobalUniforms() {
+	clear(g.static.shadows[:])
+	g.static.feedbackFrame = 0
+	clear(g.passes.shadowCache[:])
+	g.shadowScroll.destroy(g)
+	g.temporal.destroy(g)
 	for _, state := range g.globalUniforms {
 		g.destroyGlobalUniformBufferSet(state)
 	}
@@ -223,6 +240,10 @@ func (g *GPUDevice) destroyGlobalUniformBufferSet(state *globalUniformBufferSet)
 		return
 	}
 	for i := range maxFramesInFlight {
+		if state.mapped[i] != nil {
+			g.UnmapMemory(state.memory[i])
+			state.mapped[i] = nil
+		}
 		if state.buffers[i].IsValid() {
 			g.DestroyBuffer(state.buffers[i])
 			state.buffers[i].Reset()
@@ -251,23 +272,32 @@ func (g *GPUDevice) deferGlobalUniformBufferSetDestroy(state *globalUniformBuffe
 	}
 	pd := bufferTrash{delay: maxFramesInFlight + 1}
 	for i := range maxFramesInFlight {
+		if state.mapped[i] != nil {
+			g.UnmapMemory(state.memory[i])
+			state.mapped[i] = nil
+		}
 		pd.buffers[i] = state.buffers[i]
 		pd.memories[i] = state.memory[i]
 	}
 	g.LogicalDevice.bufferTrash.Add(pd)
 }
 
-func (g *GPUDevice) ensureGlobalUniformsForView(view *RenderView) (*globalUniformBufferSet, error) {
-	if g.globalUniforms == nil {
-		g.globalUniforms = make(map[*RenderView]*globalUniformBufferSet)
-	}
-	if state, ok := g.globalUniforms[view]; ok {
-		return state, nil
+func (g *GPUDevice) globalUniformsForView(view *RenderView) *globalUniformBufferSet {
+	if state := g.globalUniforms[view]; state != nil {
+		return state
 	}
 	if view != nil && view.Name() == DefaultRenderViewName {
-		if state, ok := g.globalUniforms[nil]; ok {
-			return state, nil
-		}
+		return g.globalUniforms[nil]
+	}
+	return nil
+}
+
+func (g *GPUDevice) ensureGlobalUniformsForView(view *RenderView) (*globalUniformBufferSet, error) {
+	if state := g.globalUniformsForView(view); state != nil {
+		return state, nil
+	}
+	if g.globalUniforms == nil {
+		g.globalUniforms = make(map[*RenderView]*globalUniformBufferSet)
 	}
 	state, err := g.createGlobalUniformBufferSet()
 	if err != nil {
@@ -319,31 +349,30 @@ func (g *GPUDevice) ReadyFrame(inst *GPUApplicationInstance, window RenderingCon
 }
 
 func (g *GPUDevice) updateGlobalUniformBuffers(views []RenderViewFrame, camera cameras.Camera, uiCamera cameras.Camera, lights LightsForRender, runtime float32) error {
-	selected := renderViewsForGlobalUniforms(views)
-	for i := range selected {
-		if err := g.updateGlobalUniformBufferForView(selected[i], camera, uiCamera, lights, runtime); err != nil {
+	for view := range renderViewsForGlobalUniforms(views) {
+		if err := g.updateGlobalUniformBufferForView(view, camera, uiCamera, lights, runtime); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func renderViewsForGlobalUniforms(views []RenderViewFrame) []RenderViewFrame {
-	selected := make([]RenderViewFrame, 0, len(views))
-	hasLiveViews := false
-	for i := range views {
-		if views[i].IsDestroyed() {
-			continue
+func renderViewsForGlobalUniforms(views []RenderViewFrame) func(func(RenderViewFrame) bool) {
+	return func(yield func(RenderViewFrame) bool) {
+		hasLiveViews := false
+		for i := range views {
+			if views[i].IsDestroyed() {
+				continue
+			}
+			hasLiveViews = true
+			if views[i].IsEnabled() && !yield(views[i]) {
+				return
+			}
 		}
-		hasLiveViews = true
-		if views[i].IsEnabled() {
-			selected = append(selected, views[i])
+		if !hasLiveViews {
+			yield(RenderViewFrame{})
 		}
 	}
-	if len(selected) == 0 && !hasLiveViews {
-		selected = append(selected, RenderViewFrame{})
-	}
-	return selected
 }
 
 func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camera cameras.Camera, uiCamera cameras.Camera, lights LightsForRender, runtime float32) error {
@@ -359,28 +388,39 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 			screenSize = matrix.Vec2{matrix.Float(w), matrix.Float(h)}
 		}
 	}
-	viewCamera := renderViewCameraForGlobals(view, camera)
-	ubo := globalShaderDataForCamera(viewCamera, uiCamera, lights, runtime, screenSize)
-	frame := g.Painter.currentFrame
 	state, err := g.ensureGlobalUniformsForView(view.Key())
 	if err != nil {
 		return err
 	}
-	var data unsafe.Pointer
-	err = g.MapMemory(state.memory[frame],
-		0, unsafe.Sizeof(ubo), 0, &data)
-	if err != nil {
-		slog.Error("Failed to map uniform buffer memory", "error", err)
-		return err
+	viewCamera := renderViewCameraForGlobals(view, camera)
+	viewLights := state.lights.captureGrid(viewCamera, lights, view.incrementalShadowView())
+	ubo := globalShaderDataForCamera(viewCamera, uiCamera, viewLights, runtime, screenSize)
+	if view.hasSky() {
+		ubo.setSky(view.Options.Sky)
+		indirect := view.Options.IndirectLighting
+		ubo.SceneIndirect = matrix.Vec4{max(0, indirect.Radius), max(0, indirect.Strength), max(0, indirect.Bounce), 0}
+		if view.Options.TemporalAA && view.Target() == nil && view.Name() == DefaultRenderViewName &&
+			view.IsEnabled() && viewCamera != nil && !viewCamera.IsOrthographic() &&
+			view.View.GeometryView() == GeometryShaded && !view.View.GeometryFrozen() {
+			g.temporal.prepare(g, view, &ubo)
+		}
 	}
-	g.Memcopy(data, klib.StructToByteArray(ubo))
-	g.UnmapMemory(state.memory[frame])
+	if view.Options.ClusteredLighting {
+		ubo.buildLightClusters(viewCamera, viewLights)
+	}
+	frame := g.Painter.currentFrame
+	// Host-coherent memory remains mapped for the slot's lifetime. The
+	// frame fence has completed before this write.
+	*(*GlobalShaderData)(state.mapped[frame]) = ubo
 	return nil
 }
 
 func renderViewCameraForGlobals(view RenderViewFrame, fallback cameras.Camera) cameras.Camera {
 	if view.IsDestroyed() {
 		return fallback
+	}
+	if snapshot, ok := view.Camera().(*cameras.SnapshotCamera); ok {
+		return snapshot
 	}
 	if camera, ok := view.Camera().(cameras.Camera); ok && camera != nil {
 		return camera

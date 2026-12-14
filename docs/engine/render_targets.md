@@ -76,15 +76,9 @@ host.RunAfterFrames(2, func() {
 
 Material overrides must keep the same instance data and descriptor contract as
 the original material. This keeps existing draw instances, textures, and per-view
-buffers valid while allowing terrain or other special materials to swap to debug
-or unlit shader variants.
-
-```go
-terrain, _ := host.MaterialCache().Material(assets.MaterialDefinitionTerrain)
-terrainUnlit, _ := host.MaterialCache().Material(assets.MaterialDefinitionTerrainUnlit)
-terrain.SetRenderViewModeOverride(rendering.RenderViewModeUnlit, terrainUnlit)
-terrain.SetRenderViewModeOverride(rendering.RenderViewModeProfile, terrainUnlit)
-```
+buffers valid when switching to debug or unlit shader variants. Configure
+`ViewModeOverrides` in the material definition or register a compatible
+material at runtime with `material.SetRenderViewModeOverride(rendering.RenderViewModeUnlit, unlit)`.
 
 ## Cleanup
 

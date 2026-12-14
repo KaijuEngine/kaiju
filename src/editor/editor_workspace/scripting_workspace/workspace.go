@@ -32,11 +32,14 @@ type Workspace struct {
 	editor                  editor_workspace.WorkspaceEditorInterface
 	runner                  Runner
 	code, result, reference *ui.TextArea
+	form                    *toolForm
 	cancel                  func()
 	history                 []string
 	cursor                  int
 	draft                   string
+	draftRecorded           bool
 	recording               *recording
+	recorded                bool
 	referenceWidth          float32
 	variations              []variation
 	selected                int
@@ -76,12 +79,26 @@ func (w *Workspace) Open() {
 					w.cancel()
 				}
 			},
-			"copyScript":     func(*document.Element) { w.Host.Window.CopyToClipboard(w.code.Text()) },
+			"copyScript": func(*document.Element) {
+				if script, ok := w.currentScript(); ok {
+					w.Host.Window.CopyToClipboard(script)
+				}
+			},
+			"editTool": func(*document.Element) {
+				if script, ok := w.currentScript(); ok {
+					w.LoadTool(script)
+				}
+			},
+			"closeTool": func(*document.Element) {
+				w.closeToolForm()
+				w.status("Draft")
+			},
 			"copyResult":     func(*document.Element) { w.Host.Window.CopyToClipboard(w.result.Text()) },
 			"previousScript": func(*document.Element) { w.browse(-1) },
 			"nextScript":     func(*document.Element) { w.browse(1) },
 			"searchHelp":     w.search,
 			"recordScript":   w.record,
+			"saveExtension":  w.saveExtension,
 		})
 		if err != nil {
 			w.UiMan.Shutdown()
@@ -91,6 +108,8 @@ func (w *Workspace) Open() {
 		w.code = w.element("script").UI.ToTextArea()
 		w.result = w.element("result").UI.ToTextArea()
 		w.reference = w.element("reference").UI.ToTextArea()
+		w.element("toolForm").UI.Hide()
+		w.element("toolField").UI.Hide()
 		w.code.SetWrap(false)
 		w.code.SetTextWithoutEvent(starter)
 		w.result.SetReadOnly(true)
@@ -100,6 +119,7 @@ func (w *Workspace) Open() {
 		w.controls()
 	}
 	w.CommonOpen()
+	w.RefreshToolForm()
 	w.search(w.element("search"))
 }
 
@@ -139,7 +159,8 @@ func (w *Workspace) controls() {
 	disabled("run", unavailable)
 	disabled("preview", unavailable)
 	disabled("review", unavailable)
-	disabled("record", w.cancel != nil)
+	disabled("record", w.cancel != nil || w.form != nil)
+	disabled("saveExtension", unavailable || w.form != nil || !w.recorded)
 	disabled("cancel", w.cancel == nil)
 	disabled("previous", w.cursor == 0)
 	disabled("next", w.cursor == len(w.history))
@@ -155,8 +176,10 @@ func (w *Workspace) LoadTool(script string) {
 	if w.Doc == nil {
 		return
 	}
+	w.closeToolForm()
 	w.remember(w.code.Text())
 	w.code.SetTextWithoutEvent(script)
+	w.recorded = false
 	w.status("Edit parameters and choose Run")
 	w.controls()
 }
@@ -165,7 +188,10 @@ func (w *Workspace) run(preview bool) {
 	if w.cancel != nil || w.runner == nil || w.recording != nil {
 		return
 	}
-	script := w.code.Text()
+	script, ok := w.currentScript()
+	if !ok {
+		return
+	}
 	if strings.TrimSpace(script) == "" {
 		w.status("Enter a Lua script")
 		return
@@ -249,15 +275,19 @@ func (w *Workspace) remember(script string) {
 }
 
 func (w *Workspace) browse(delta int) {
+	w.closeToolForm()
 	if w.cursor == len(w.history) {
 		w.draft = w.code.Text()
+		w.draftRecorded = w.recorded
 	}
 	w.cursor = max(0, min(len(w.history), w.cursor+delta))
 	if w.cursor == len(w.history) {
 		w.code.SetTextWithoutEvent(w.draft)
+		w.recorded = w.draftRecorded
 		w.status("Draft")
 	} else {
 		w.code.SetTextWithoutEvent(w.history[w.cursor])
+		w.recorded = false
 		w.status(fmt.Sprintf("History %d / %d", w.cursor+1, len(w.history)))
 	}
 	w.controls()

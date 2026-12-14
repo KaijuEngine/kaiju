@@ -14,55 +14,32 @@ import (
 )
 
 type Threads struct {
-	queue    workQueue
-	mutex    sync.Mutex
-	cond     *sync.Cond
-	shutdown bool
-	count    int
-}
-
-// workQueue is a FIFO of pending work backed by a single reusable slice, so
-// queueing work does not allocate once the slice reaches its working size.
-// It is guarded by Threads.mutex.
-type workQueue struct {
-	items []func(threadId int)
-	head  int
-}
-
-// compactThreshold is how many consumed slots may pile up at the front of the
-// queue before live items are slid down. Producers that never let the queue
-// drain would otherwise grow the backing array forever.
-const compactThreshold = 1024
-
-func (q *workQueue) len() int { return len(q.items) - q.head }
-
-func (q *workQueue) push(work []func(threadId int)) {
-	q.items = append(q.items, work...)
-}
-
-func (q *workQueue) pop() func(threadId int) {
-	w := q.items[q.head]
-	q.items[q.head] = nil // drop the reference so finished work can be collected
-	q.head++
-	if q.head == len(q.items) {
-		q.items, q.head = q.items[:0], 0
-	} else if q.head >= compactThreshold && q.head*2 >= len(q.items) {
-		n := copy(q.items, q.items[q.head:])
-		clear(q.items[n:])
-		q.items, q.head = q.items[:n], 0
-	}
-	return w
+	queue        []func(int)
+	head, queued int
+	mutex        sync.Mutex
+	cond         *sync.Cond
+	shutdown     bool
+	count        int
 }
 
 func (t *Threads) Initialize() {
 	defer tracing.NewRegion("Threads.Initialize").End()
+	t.queue = nil
+	t.head, t.queued = 0, 0
+	t.shutdown = false
 	t.cond = sync.NewCond(&t.mutex)
 }
 
-func (t *Threads) ThreadCount() int { return t.count }
+func (t *Threads) ThreadCount() int {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+	return t.count
+}
 
 func (t *Threads) Start() {
 	defer tracing.NewRegion("Threads.Start").End()
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
 	t.count = runtime.NumCPU()
 	for i := 0; i < t.count; i++ {
 		go t.work(i)
@@ -77,6 +54,8 @@ func (t *Threads) Stop() {
 	for t.count > 0 {
 		t.cond.Wait()
 	}
+	t.queue = nil
+	t.head, t.queued = 0, 0
 	t.mutex.Unlock()
 }
 
@@ -88,9 +67,45 @@ func (t *Threads) AddWork(work []func(threadId int)) {
 		return
 	}
 	t.mutex.Lock()
-	t.queue.push(work)
+	t.push(work)
+	workers := t.count
 	t.mutex.Unlock()
-	t.cond.Broadcast()
+	if len(work) >= workers {
+		t.cond.Broadcast()
+	} else {
+		for range work {
+			t.cond.Signal()
+		}
+	}
+}
+
+// push copies the task references into a growable FIFO. Callers can reuse
+// their source slices immediately. Both push and pop require the queue lock.
+func (t *Threads) push(work []func(int)) {
+	if needed := t.queued + len(work); needed > len(t.queue) {
+		next := make([]func(int), max(needed, 2*len(t.queue)))
+		n := copy(next, t.queue[t.head:])
+		if n < t.queued {
+			copy(next[n:], t.queue[:t.queued-n])
+		}
+		t.queue = next
+		t.head = 0
+	}
+	tail := (t.head + t.queued) % len(t.queue)
+	n := copy(t.queue[tail:], work)
+	copy(t.queue, work[n:])
+	t.queued += len(work)
+}
+
+func (t *Threads) pop() func(int) {
+	action := t.queue[t.head]
+	t.queue[t.head] = nil
+	t.head = (t.head + 1) % len(t.queue)
+	t.queued--
+	if t.queued == 0 {
+		t.head = 0
+	}
+	return action
 }
 
 func (t *Threads) work(id int) {
@@ -100,14 +115,14 @@ func (t *Threads) work(id int) {
 	}
 	for {
 		t.mutex.Lock()
-		for !t.shutdown && t.queue.len() == 0 {
+		for !t.shutdown && t.queued == 0 {
 			t.cond.Wait()
 		}
 		if t.shutdown {
 			t.mutex.Unlock()
 			return
 		}
-		action := t.queue.pop()
+		action := t.pop()
 		t.mutex.Unlock()
 		if action != nil {
 			action(id)

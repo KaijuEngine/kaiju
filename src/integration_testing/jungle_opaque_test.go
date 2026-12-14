@@ -1,0 +1,106 @@
+//go:build debug && editor
+
+package integration_testing
+
+import (
+	"image"
+	"image/color"
+	"math"
+	"testing"
+)
+
+func TestJungleOcclusionMode(t *testing.T) {
+	t.Setenv("KAIJU_HIZ_CURRENT", "0")
+	t.Setenv("KAIJU_HIZ", "1")
+	t.Setenv("KAIJU_HIZ_STATIC", "0")
+	if jungleOcclusionMode() != "off" {
+		t.Fatal("pyramid construction alone should not cull instances")
+	}
+	t.Setenv("KAIJU_HIZ_STATIC", "1")
+	if jungleOcclusionMode() != "static" {
+		t.Fatal("expected matching-camera history")
+	}
+	t.Setenv("KAIJU_HIZ_CURRENT", "1")
+	if jungleOcclusionMode() != "current" {
+		t.Fatal("current-frame occlusion must take priority over static history")
+	}
+	t.Setenv("KAIJU_HIZ_CURRENT", "adaptive")
+	if jungleOcclusionMode() != "adaptive" {
+		t.Fatal("adaptive occlusion must take priority over static history")
+	}
+	t.Setenv("KAIJU_HIZ_CURRENT", "1")
+	t.Setenv("KAIJU_HIZ", "0")
+	t.Setenv("KAIJU_HIZ_STATIC", "0")
+	if jungleOcclusionMode() != "current" {
+		t.Fatal("current-frame occlusion should work independently")
+	}
+}
+
+func TestAdaptiveJungleOcclusionFeedback(t *testing.T) {
+	r := jungleSceneReport{OcclusionMode: "adaptive", OpeningSectionInstances: 10,
+		IdleDepth: jungleDepth{Bypasses: 32}, PathDepth: jungleDepth{Splits: 9, Probes: 1}}
+	r.IdleGeometry.Static.Visible = 10
+	if err := r.checkOcclusion(); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []jungleDepth{{}, {Splits: 1, Probes: 2}} {
+		r.PathDepth = d
+		if r.checkOcclusion() == nil {
+			t.Errorf("accepted bad scheduling counters %+v", d)
+		}
+	}
+}
+
+func TestJungleOcclusionFeedback(t *testing.T) {
+	for _, tt := range []struct {
+		mode                  string
+		visible, idle, moving int
+		valid                 bool
+	}{
+		{"off", 10, 0, 0, true},
+		{"off", 6, 4, 0, false},
+		{"static", 6, 4, 0, true},
+		{"static", 6, 4, 1, false},
+		{"current", 6, 4, 3, true},
+		{"current", 5, 4, 3, false},
+		{"current", 10, 0, 3, false},
+		{"current", 6, 4, 0, false},
+	} {
+		r := jungleSceneReport{OcclusionMode: tt.mode, OpeningSectionInstances: 10, TemporalAA: tt.mode != "static"}
+		r.IdleGeometry.Static.Visible = tt.visible
+		r.IdleGeometry.Static.Occluded = tt.idle
+		r.PathGeometry.Static.Occluded = tt.moving
+		if err := r.checkOcclusion(); (err == nil) != tt.valid {
+			t.Errorf("unexpected validation for %+v: %v", tt, err)
+		}
+	}
+}
+
+func TestJungleOpaqueComparison(t *testing.T) {
+	rect := image.Rect(0, 0, 2, 2)
+	a, b := image.NewRGBA(rect), image.NewRGBA(rect)
+	if d := compareJungleOpaque(30, a, b); d != (jungleOpaqueDiff{Pose: 30, Pixels: 4}) || d.failed() {
+		t.Fatalf("identical frame differed: %+v", d)
+	}
+	a.SetRGBA(0, 0, color.RGBA{R: 8, A: 255})
+	b.SetRGBA(1, 1, color.RGBA{G: 9, B: 12, A: 255})
+	want := jungleOpaqueDiff{Pose: 60, Pixels: 4, Different: 2, LargeErrors: 1, MaxError: 12, RMSE: math.Sqrt((64 + 81 + 144) / 12.0)}
+	if got := compareJungleOpaque(60, a, b); got != want || !got.failed() {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestJungleOpaqueThresholds(t *testing.T) {
+	d := jungleOpaqueDiff{Pixels: 1000, LargeErrors: 1, RMSE: 1}
+	if d.failed() {
+		t.Fatal("rejected frame at tolerance limits")
+	}
+	d.LargeErrors, d.RMSE = 2, 0.5
+	if !d.failed() {
+		t.Fatal("missed localized errors")
+	}
+	d.LargeErrors, d.RMSE = 0, 1.01
+	if !d.failed() {
+		t.Fatal("missed overall error")
+	}
+}

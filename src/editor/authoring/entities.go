@@ -7,8 +7,7 @@ import (
 	"path"
 	"slices"
 	"strings"
-
-	"github.com/KaijuEngine/uuid"
+	"uuid"
 
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/stages"
@@ -30,14 +29,18 @@ var primitives = map[string]rendering.PrimitiveMesh{
 }
 
 func newEntity(kind string) (entity, error) {
-	e := entity{Id: uuid.NewString(), Scale: matrix.Vec3One()}
+	e := entity{Id: uuid.NewV4().String(), Scale: matrix.Vec3One()}
 	if kind == "" {
 		kind = "entity"
 	}
 	if kind == "mesh" {
 		e.Material = assets.MaterialDefinitionBasic
 	} else if typ, ok := componentTypes[kind]; ok {
-		e.DataBinding = []stages.EntityDataBinding{initialBinding(typ)}
+		binding, err := initialBinding(typ)
+		if err != nil {
+			return e, err
+		}
+		e.DataBinding = []stages.EntityDataBinding{binding}
 	} else if kind != "entity" {
 		primitive, ok := primitives[kind]
 		if !ok {
@@ -181,6 +184,8 @@ func entityInfo(e *entity, parent *location) args {
 			if name == v["kind"] {
 				v["fields"] = components[name]
 			}
+		} else {
+			components[b.RegistraionKey] = cloneValue(b.Fields)
 		}
 	}
 	for _, field := range e.ShaderData {
@@ -220,10 +225,8 @@ func (d *Document) Call(name string, a map[string]any) (any, error) {
 		limit = int(n)
 	}
 	switch name {
-	case "terrain.sample":
-		return d.sampleTerrain(key, a)
 	case "stage.components":
-		return componentSpecs(), nil
+		return componentSpecs()
 	case "stage.summary":
 		count := 0
 		kinds := map[string]int{}

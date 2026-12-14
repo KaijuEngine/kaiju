@@ -24,14 +24,17 @@ import (
 //
 //   - A whole capture (captureAll) sorts the instances it captured
 //     (sortPaintOrder) and writes that order back into the group's
-//     Instances, so the next whole capture finds them nearly sorted. Sorting
-//     sets aside the few instances out of order and merges them back, so a
-//     nearly sorted group costs one pass.
+//     Instances, so the next whole capture finds them nearly sorted, and
+//     its byte comparisons find them where the last capture put them.
+//     Sorting sets aside the few instances out of order and merges them
+//     back, so a nearly sorted group costs one pass.
 //   - A retained capture (captureRetainedChanges) moves instances only when
 //     an instance's paint order changed and no longer fits between its
 //     neighbours (restorePaintOrder). It merges the instances whose paint
-//     order changed back into the others and uploads the range they moved
-//     across. A change to an instance's data or clip planes moves nothing.
+//     order changed back into the others. A change to an instance's data or
+//     clip planes moves nothing.
+//
+// Either capture uploads the range of captured indexes that moving changed.
 //
 // Paint order is a placement's RootZ, Manager and Order (comparePaintKey).
 // Instances with equal keys keep their captured order, as the pass's stable
@@ -78,14 +81,15 @@ func (o capturedOrder) compare(a, b int32) int {
 }
 
 // sortPaintOrder sorts the instances captureAll just captured into paint
-// order, when the group can be kept in it.
-func (d *DrawInstanceGroup) sortPaintOrder(state *DrawInstanceViewState) {
+// order, when the group can be kept in it. It returns the range [lo, hi) of
+// captured indexes that sorting changed.
+func (d *DrawInstanceGroup) sortPaintOrder(state *DrawInstanceViewState) (lo, hi int) {
 	p := &state.paint
 	order := state.frameData.uiOrder
 	p.sorted = len(order) == len(state.visible) && len(state.boundInstanceData) == 0 &&
 		d.Mesh.virtual == nil
 	if !p.sorted {
-		return
+		return 0, 0
 	}
 	perm := p.perm[:0]
 	for i := range order {
@@ -93,24 +97,26 @@ func (d *DrawInstanceGroup) sortPaintOrder(state *DrawInstanceViewState) {
 	}
 	p.aside = sortMostlySorted(perm, p.aside, capturedOrder(order).compare)
 	p.perm = perm
-	lo, hi := state.permuteCaptured(d.instanceSize + state.rawData.padding)
+	lo, hi = state.permuteCaptured(d.instanceSize)
 	// The visible instances take the places in Instances that the instances
 	// now captured at their indexes were collected from.
 	for i := lo; i < hi; i++ {
 		d.Instances[state.visibleAt[i]] = state.visible[i]
 	}
+	return lo, hi
 }
 
 // restorePaintOrder moves the instances whose paint key changed this round
 // (paint.moved) to their places in paint order, if any no longer fits
 // between its neighbours. The other instances kept their keys, so they are
 // still in order: the moved ones are sorted and merged back into them. It
-// uploads the captured indexes between the first and last that changed.
-func (d *DrawInstanceGroup) restorePaintOrder(state *DrawInstanceViewState, stride int) {
+// returns the range [lo, hi) of captured indexes between the first and last
+// that changed.
+func (d *DrawInstanceGroup) restorePaintOrder(state *DrawInstanceViewState) (lo, hi int) {
 	p := &state.paint
 	order := state.frameData.uiOrder
 	if !p.sorted || fitPaintOrder(order, p.moved) {
-		return
+		return 0, 0
 	}
 	// perm lists the instances that kept their keys, followed by room for
 	// the moved ones.
@@ -130,13 +136,11 @@ func (d *DrawInstanceGroup) restorePaintOrder(state *DrawInstanceViewState, stri
 	compare := capturedOrder(order).compare
 	slices.SortFunc(p.moved, compare)
 	mergeAside(perm, kept, p.moved, compare)
-	lo, hi := state.permuteCaptured(stride)
+	lo, hi = state.permuteCaptured(d.instanceSize)
 	for i := lo; i < hi; i++ {
 		state.retained.slots[state.visible[i].Base()] = int32(i)
 	}
-	if lo < hi {
-		state.upload.add(lo*stride, hi*stride)
-	}
+	return lo, hi
 }
 
 // fitPaintOrder reports whether each captured instance at indexes is in
@@ -154,11 +158,11 @@ func fitPaintOrder(order []UIPaintPlacement, indexes []int32) bool {
 	return true
 }
 
-// permuteCaptured moves the captured instances so that captured index i
-// holds the instance that was at paint.perm[i]: its bytes, placement and
-// visible entry. It returns the range [lo, hi) of indexes that changed.
-// It follows each cycle of the permutation, holding one instance aside at a
-// time, and leaves paint.perm as the identity.
+// permuteCaptured moves the captured instances, packed stride bytes each,
+// so that captured index i holds the instance that was at paint.perm[i]: its
+// bytes, placement and visible entry. It returns the range [lo, hi) of
+// indexes that changed. It follows each cycle of the permutation, holding
+// one instance aside at a time, and leaves paint.perm as the identity.
 func (s *DrawInstanceViewState) permuteCaptured(stride int) (lo, hi int) {
 	perm := s.paint.perm
 	lo, hi = 0, len(perm)

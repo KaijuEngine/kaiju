@@ -13,6 +13,11 @@ import (
 	"kaijuengine.com/rendering"
 )
 
+// ShaderDataPBRFlagTransmission enables thin-sheet transmission from the
+// metallic-roughness texture's alpha channel for masked PBR in sky-lit views.
+// Keep this bit in sync with transmissionFlag in pbr.frag.
+const ShaderDataPBRFlagTransmission = StandardShaderDataFlags(1 << 1)
+
 func init() {
 	register(func() rendering.DrawInstance {
 		return &ShaderDataPBR{
@@ -44,6 +49,8 @@ func (ShaderDataPBR) Size() int {
 func (s *ShaderDataPBR) SelectLights(lights rendering.LightsForRender) {
 	selectPBRLights(&s.ShaderDataBase, &s.LightIds, lights)
 }
+
+func (s *ShaderDataPBR) ShadowOpacity() float32 { return s.VertColors[3] }
 
 func selectPBRLights(base *rendering.ShaderDataBase, ids *[4]int32, lights rendering.LightsForRender) {
 	shouldUpdate := lights.HasChanges
