@@ -5,7 +5,6 @@ import (
 	"unsafe"
 
 	"kaijuengine.com/matrix"
-	"kaijuengine.com/rendering/gpu_enums"
 	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
 	vc "kaijuengine.com/rendering/vulkan_const"
@@ -64,14 +63,7 @@ func (g *GPUDevice) releasePost(state *globalUniformBufferSet, deferFree bool) {
 
 func (g *GPUDevice) postPipeline(p *postGPU) bool {
 	if g.postShader == nil {
-		shader := NewShader(ShaderDataCompiled{Name: "Meter and bloom", Compute: "post.comp.spv", LayoutGroups: []ShaderLayoutGroup{
-			{Type: "Compute", Layouts: []ShaderLayout{
-				{Binding: 0, Count: 1, Type: "sampler2D"},
-				{Binding: 1, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-				{Binding: 2, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-			}},
-		}})
-		shader.pipelineInfo = &ShaderPipelineDataCompiled{PushConstant: ShaderPipelinePushConstantCompiled{Size: 16, StageFlags: gpu_enums.ShaderStageComputeBit}}
+		shader := newBuiltinComputeShader("post.comp.spv")
 		if err := g.CreateShader(shader, g.Painter.caches.AssetDatabase()); err != nil {
 			slog.Error("camera compute", "error", err)
 			g.destroyShaderHandleImpl(shader.RenderId)

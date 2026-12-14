@@ -195,7 +195,6 @@ func (g *GPUDevice) recordUIRun(cmd vk.CommandBuffer, bind *uiBindState, shader 
 		scratch.bindVertex(cmd, uint32(state.instanceBuffer.bindingId), instance, 0)
 		bind.instance = instance
 	}
-	scratch.bindBoundBuffers(cmd, state, frame)
 	meshId := group.Mesh.MeshId
 	if state.geometry.original != nil {
 		meshId = state.geometry.original.MeshId

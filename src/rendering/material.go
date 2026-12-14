@@ -7,7 +7,6 @@
 package rendering
 
 import (
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -173,6 +172,9 @@ func (d *MaterialData) CompileExt(assets assets.Database, device *GPUDevice, cop
 		return c, err
 	}
 	c.shaderInfo = sd.Compile()
+	if err := c.shaderInfo.ValidatePipeline(&sp, &rp); err != nil {
+		return c, fmt.Errorf("shader %q: %w", d.Shader, err)
+	}
 	lp := device.LogicalDevice
 	if pass, ok := lp.renderPassCache[rp.Name]; !ok {
 		rpc := rp.Compile(device)
@@ -192,18 +194,10 @@ func (d *MaterialData) CompileExt(assets assets.Database, device *GPUDevice, cop
 			return c, err
 		}
 	}
-	shaderConfig, err := assets.ReadText(d.Shader)
-	if err != nil {
-		return c, err
-	}
-	var rawSD ShaderData
-	if err := json.Unmarshal([]byte(shaderConfig), &rawSD); err != nil {
-		return c, err
-	}
 	if copyShader {
-		c.Shader = NewShader(rawSD.Compile())
+		c.Shader = NewShader(c.shaderInfo)
 	} else {
-		c.Shader, _ = device.Painter.caches.ShaderCache().Shader(rawSD.Compile())
+		c.Shader, _ = device.Painter.caches.ShaderCache().Shader(c.shaderInfo)
 	}
 	c.Shader.pipelineInfo = &c.pipelineInfo
 	c.Shader.renderPass = weak.Make(c.renderPass)

@@ -55,7 +55,7 @@ func (g *GPUDevice) releaseSky(state *globalUniformBufferSet, deferFree bool) {
 func (g *GPUDevice) skyPipeline(s *skyGPU) bool {
 	if g.skyShader == nil {
 		db := g.Painter.caches.AssetDatabase()
-		shader := NewShader(ShaderDataCompiled{Name: "Sky visibility", Compute: "sky_visibility.comp.spv", LayoutGroups: []ShaderLayoutGroup{{Type: "Compute", Layouts: []ShaderLayout{{Binding: 0, Count: 1, Type: "StorageBuffer", Source: "buffer"}}}}})
+		shader := newBuiltinComputeShader("sky_visibility.comp.spv")
 		if err := g.CreateShader(shader, db); err != nil {
 			slog.Error("skylight compute", "error", err)
 			return false

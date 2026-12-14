@@ -26,7 +26,7 @@ func TestOpaquePBRMaterial(t *testing.T) {
 	readJSON(t, filepath.Join(root, "shaders", mat.Shader), &shader)
 	readJSON(t, filepath.Join(root, "pipelines", mat.ShaderPipeline), &pipeline)
 	if shader.Name != "pbr_opaque" || shader.DrawInstanceData != "pbr" ||
-		shader.FragmentFlags != "-DKAIJU_OPAQUE" || shader.FragmentSpv != "pbr_opaque.frag.spv" ||
+		shader.FragmentFlags != "-O -DKAIJU_OPAQUE" || shader.FragmentSpv != "pbr_opaque.frag.spv" ||
 		shader.VertexSpv != "pbr.vert.spv" || !mat.CastsShadows || !mat.ReceivesShadows {
 		t.Fatal("expected a distinct opaque shader with shared PBR instance data and shadows")
 	}
@@ -147,6 +147,17 @@ func TestMaterialPipelinesMatchRenderPassColorAttachments(t *testing.T) {
 		readJSON(t, filepath.Join(passesDir, material.RenderPass), &renderPass)
 		var pipeline rendering.ShaderPipelineData
 		readJSON(t, filepath.Join(pipelinesDir, material.ShaderPipeline), &pipeline)
+		var shader rendering.ShaderData
+		readJSON(t, filepath.Join(root, "shaders", material.Shader), &shader)
+		compiled := shader.Compile()
+		if err := compiled.ValidatePipeline(&pipeline, &renderPass); err != nil {
+			t.Errorf("%s: %v", entry.Name(), err)
+		}
+		// Some stock materials (fonts, UI, combine) supply textures at draw
+		// time. Check explicitly populated material slots against the shader.
+		if len(material.Textures) > 0 && !hasDescriptorBinding(compiled, 1, "sampler2D", len(material.Textures)) {
+			t.Errorf("%s provides %d textures without matching sampler slots", entry.Name(), len(material.Textures))
+		}
 		subpass := int(pipeline.GraphicsPipeline.Subpass)
 		if subpass < 0 || subpass >= len(renderPass.SubpassDescriptions) {
 			t.Fatalf("%s uses %s subpass %d, but %s has %d subpasses",
@@ -157,6 +168,35 @@ func TestMaterialPipelinesMatchRenderPassColorAttachments(t *testing.T) {
 		if got != want {
 			t.Fatalf("%s uses %s with %d color blend attachments, but %s subpass %d has %d color attachments",
 				entry.Name(), material.ShaderPipeline, got, material.RenderPass, subpass, want)
+		}
+	}
+}
+
+func TestSubpassShaderInterfaces(t *testing.T) {
+	root := filepath.FromSlash("editor_content/renderer")
+	paths, err := filepath.Glob(filepath.Join(root, "passes", "*.renderpass"))
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("listing passes: %v", err)
+	}
+	for _, path := range paths {
+		var pass rendering.RenderPassData
+		readJSON(t, path, &pass)
+		for i, desc := range pass.SubpassDescriptions {
+			sub := desc.Subpass
+			if sub.Shader == "" && sub.ShaderPipeline == "" {
+				continue
+			}
+			var pipeline rendering.ShaderPipelineData
+			var shader rendering.ShaderData
+			readJSON(t, filepath.Join(root, "pipelines", sub.ShaderPipeline), &pipeline)
+			readJSON(t, filepath.Join(root, "shaders", sub.Shader), &shader)
+			if pipeline.GraphicsPipeline.Subpass != uint32(i) {
+				t.Errorf("%s subpass %d selects %s targeting subpass %d", path, i, sub.ShaderPipeline, pipeline.GraphicsPipeline.Subpass)
+			}
+			compiled := shader.Compile()
+			if err := compiled.ValidatePipeline(&pipeline, &pass); err != nil {
+				t.Errorf("%s: %v", path, err)
+			}
 		}
 	}
 }

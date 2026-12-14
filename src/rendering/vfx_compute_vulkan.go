@@ -6,7 +6,6 @@ import (
 
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
-	"kaijuengine.com/rendering/gpu_enums"
 	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
@@ -188,7 +187,7 @@ func (g *GPUDevice) vfxPipeline(k vfxKernel) *Shader {
 		c.tried[k] = true
 		path := vfxModules[k]
 		if g.Painter.caches != nil && g.Painter.caches.AssetDatabase().Exists(path) {
-			c.shaders[k] = g.createVFXCompute(path, k)
+			c.shaders[k] = g.createVFXCompute(path)
 		}
 	}
 	return c.shaders[k]
@@ -204,19 +203,8 @@ func (g *GPUDevice) SupportsGPUVFX() bool {
 		g.vfxPipeline(vfxBase) != nil
 }
 
-func (g *GPUDevice) createVFXCompute(path string, k vfxKernel) *Shader {
-	layouts := []ShaderLayout{
-		{Binding: 0, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-		{Binding: 1, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-		{Binding: 2, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-	}
-	if k == vfxDepth {
-		layouts = append(layouts, ShaderLayout{Binding: 3, Count: 1, Type: "sampler2D"})
-	}
-	shader := NewShader(ShaderDataCompiled{Name: path, Compute: path, LayoutGroups: []ShaderLayoutGroup{{Type: "Compute", Layouts: layouts}}})
-	if k.pushed() {
-		shader.pipelineInfo = &ShaderPipelineDataCompiled{PushConstant: ShaderPipelinePushConstantCompiled{Size: 4, StageFlags: gpu_enums.ShaderStageComputeBit}}
-	}
+func (g *GPUDevice) createVFXCompute(path string) *Shader {
+	shader := newBuiltinComputeShader(path)
 	if g.CreateShader(shader, g.Painter.caches.AssetDatabase()) != nil || !shader.RenderId.computePipeline.IsValid() {
 		g.destroyShaderHandleImpl(shader.RenderId)
 		return nil

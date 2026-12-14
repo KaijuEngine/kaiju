@@ -39,7 +39,11 @@ func (p *ContentPreviewer) renderMaterial(id string) {
 	}
 	host := p.ed.Host()
 	mesh := rendering.NewMeshSphere(host.MeshCache(), sphereRadius, sphereSegments, sphereSegments)
-	sd := shader_data_registry.Create(mat.Shader.DrawInstanceDataName())
+	sd := shader_data_registry.CreateForShader(mat.Shader)
+	if sd == nil {
+		p.completeProc()
+		return
+	}
 	draw := rendering.Drawing{
 		Material:   mat,
 		Mesh:       mesh,

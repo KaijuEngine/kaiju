@@ -1,142 +1,164 @@
-/******************************************************************************/
-/* main.go                                                                    */
-/******************************************************************************/
-/* MIT License, Copyright (c) 2015-present Brent Farris, (John 4:13-14)       */
-/******************************************************************************/
-
+// Run go run ./generators/spirv from src with glslc on PATH.
+// Every .shader is a recipe. prebuilt.json adds standalone modules such as
+// compute kernels and paged vertex variants that have no .shader of their own.
 package main
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
+	"slices"
 
 	"kaijuengine.com/rendering"
-	"kaijuengine.com/rendering/glsl"
+	"kaijuengine.com/rendering/shaderbuild"
+	"kaijuengine.com/rendering/spirv"
 )
 
-type Prebuilt struct {
-	Src     string
-	Spv     string
-	Shaders []string
-}
+const renderer = "editor/editor_embedded_content/editor_content/renderer"
 
 //go:embed prebuilt.json
-var prebuiltJson []byte
+var standalone []byte
+
+type recipe struct {
+	Source, Flags, Output string
+	Debug                 bool
+}
+
+type bundle struct {
+	recipes map[string]recipe
+	files   map[string][]byte
+}
 
 func main() {
-	var pb Prebuilt
-	if err := json.Unmarshal(prebuiltJson, &pb); err != nil {
-		panic(err)
+	b, err := build(renderer)
+	if err == nil {
+		err = publish(b.files)
 	}
-	srcRoot := openRoot(pb.Src)
-	spvRoot := openRoot(pb.Spv)
-	for i := range pb.Shaders {
-		sd := parseShader(pb.Shaders[i])
-		flagSuffix := ""
-		if sd.EnableDebug {
-			flagSuffix += " -g"
-		}
-		if sd.Vertex != "" {
-			i := pathJoin(srcRoot.Name(), sd.Vertex)
-			o := pathJoin(spvRoot.Name(), sd.VertexSpv)
-			parseFile(&sd, i, sd.VertexFlags)
-			compileFile(i, sd.VertexFlags+flagSuffix, o)
-		}
-		if sd.Fragment != "" {
-			i := pathJoin(srcRoot.Name(), sd.Fragment)
-			o := pathJoin(spvRoot.Name(), sd.FragmentSpv)
-			parseFile(&sd, i, sd.FragmentFlags)
-			compileFile(i, sd.FragmentFlags+flagSuffix, o)
-		}
-		if sd.Geometry != "" {
-			i := pathJoin(srcRoot.Name(), sd.Geometry)
-			o := pathJoin(spvRoot.Name(), sd.GeometrySpv)
-			parseFile(&sd, i, sd.GeometryFlags)
-			compileFile(i, sd.GeometryFlags+flagSuffix, o)
-		}
-		if sd.TessellationControl != "" {
-			i := pathJoin(srcRoot.Name(), sd.TessellationControl)
-			o := pathJoin(spvRoot.Name(), sd.TessellationControlSpv)
-			parseFile(&sd, i, sd.TessellationControlFlags)
-			compileFile(i, sd.TessellationControlFlags+flagSuffix, o)
-		}
-		if sd.TessellationEvaluation != "" {
-			i := pathJoin(srcRoot.Name(), sd.TessellationEvaluation)
-			o := pathJoin(spvRoot.Name(), sd.TessellationEvaluationSpv)
-			parseFile(&sd, i, sd.TessellationEvaluationFlags)
-			compileFile(i, sd.TessellationEvaluationFlags+flagSuffix, o)
-		}
-		if sd.Compute != "" {
-			i := pathJoin(srcRoot.Name(), sd.Compute)
-			o := pathJoin(spvRoot.Name(), sd.ComputeSpv)
-			parseFile(&sd, i, sd.ComputeFlags)
-			compileFile(i, sd.ComputeFlags+flagSuffix, o)
-		}
-		data, err := json.Marshal(sd)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Printf("Built %d shader definitions and %d SPIR-V modules\n", len(b.files)-len(b.recipes), len(b.recipes))
+}
+
+func build(root string) (*bundle, error) {
+	paths, err := filepath.Glob(filepath.Join(root, "shaders", "*.shader"))
+	if err != nil {
+		return nil, err
+	}
+	if len(paths) == 0 {
+		return nil, fmt.Errorf("no .shader definitions in %s/shaders", root)
+	}
+	b := &bundle{make(map[string]recipe), make(map[string][]byte)}
+	resolve := func(name string) string { return filepath.ToSlash(filepath.Join(root, "src", name)) }
+	names := make(map[string]string)
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
 		if err != nil {
-			panic(err)
+			return nil, err
 		}
-		if err = os.WriteFile(pb.Shaders[i], data, os.ModePerm); err != nil {
-			panic(err)
+		var data rendering.ShaderData
+		if err = json.Unmarshal(raw, &data); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if other, used := names[data.Name]; used {
+			return nil, fmt.Errorf("%s and %s share shader cache name %q", other, path, data.Name)
+		}
+		names[data.Name] = path
+		data, stages, err := shaderbuild.Build(data, resolve)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		for _, stage := range shaderbuild.Stages(&data) {
+			if stage.Path == "" && *stage.SPV == "" {
+				continue
+			}
+			r := recipe{stage.Path, stage.Flags, *stage.SPV, data.EnableDebug}
+			if err = b.add(root, r, stages[stage.Name]); err != nil {
+				return nil, fmt.Errorf("%s: %w", path, err)
+			}
+		}
+		b.files[path], err = json.Marshal(data)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}
-}
-
-func pathJoin(a, b string) string {
-	return filepath.ToSlash(filepath.Join(a, b))
-}
-
-func openRoot(path string) *os.Root {
-	root, err := os.OpenRoot(filepath.ToSlash(path))
-	if err != nil {
-		panic(err)
+	var extra []recipe
+	if err = json.Unmarshal(standalone, &extra); err != nil {
+		return nil, err
 	}
-	return root
-}
-
-func parseFile(sd *rendering.ShaderData, fileType, flags string) {
-	src, err := glsl.Parse(fileType, flags)
-	if err != nil {
-		panic(err)
-	}
-	sd.LayoutGroups = append(sd.LayoutGroups, rendering.ShaderLayoutGroup{
-		Type:       src.Type(),
-		WorkGroups: src.WorkGroups,
-		Layouts:    src.Layouts,
-	})
-}
-
-func compileFile(file, flags, out string) {
-	args := []string{file, "-o", out}
-	flags = strings.TrimSpace(flags)
-	if flags != "" {
-		args = append(args, strings.Split(flags, " ")...)
-	}
-	cmd := exec.Command("glslc", args...)
-	if errStr, err := cmd.CombinedOutput(); err != nil {
-		if _, ok := err.(*exec.ExitError); ok {
-			panic(string(errStr))
+	for _, r := range extra {
+		binary, err := shaderbuild.Compile(resolve(r.Source), r.Flags, r.Debug)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", r.Output, err)
 		}
-		panic(err)
+		// These do not pass through the ordinary draw adapter. In particular
+		// the paged vertex stage has a separate descriptor set and host layout.
+		m, err := spirv.Parse(binary)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", r.Output, err)
+		}
+		entries := m.EntryPoints()
+		if len(entries) != 1 {
+			return nil, fmt.Errorf("%s: expected one entry point", r.Output)
+		}
+		if _, err = m.Reflect("main", entries[0].Model); err != nil {
+			return nil, fmt.Errorf("%s: %w", r.Output, err)
+		}
+		if err = b.add(root, r, binary); err != nil {
+			return nil, err
+		}
 	}
+	return b, nil
 }
 
-func parseShader(file string) rendering.ShaderData {
-	data, err := os.ReadFile(file)
-	if err != nil {
-		panic(err)
+func (b *bundle) add(root string, r recipe, binary []byte) error {
+	if len(binary) == 0 || filepath.Base(r.Output) != r.Output || filepath.Ext(r.Output) != ".spv" {
+		return fmt.Errorf("invalid source/output pair %q -> %q", r.Source, r.Output)
 	}
-	if len(data) == 0 {
-		panic("the shader file was empty")
+	path := filepath.Join(root, "spv", r.Output)
+	if old, ok := b.recipes[path]; ok && (old != r || !bytes.Equal(b.files[path], binary)) {
+		return fmt.Errorf("conflicting builds of %s: %+v and %+v", path, old, r)
 	}
-	var shader rendering.ShaderData
-	if err = json.Unmarshal(data, &shader); err != nil {
-		panic(err)
+	b.recipes[path] = r
+	b.files[path] = binary
+	return nil
+}
+
+// Compile and validate the entire stock set before writing anything. On an
+// I/O failure restore any files published earlier in the same generation.
+func publish(files map[string][]byte) error {
+	previous := make(map[string][]byte)
+	for _, path := range slices.Sorted(maps.Keys(files)) {
+		old, err := os.ReadFile(path)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			previous[path] = nil
+		case err == nil && bytes.Equal(old, files[path]):
+			continue
+		case err == nil:
+			previous[path] = old
+		}
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			err = os.WriteFile(path, files[path], 0644)
+		}
+		if err != nil {
+			for name, original := range previous {
+				if original == nil {
+					if removeErr := os.Remove(name); !errors.Is(removeErr, os.ErrNotExist) {
+						err = errors.Join(err, removeErr)
+					}
+				} else {
+					err = errors.Join(err, os.WriteFile(name, original, 0644))
+				}
+			}
+			return err
+		}
 	}
-	shader.LayoutGroups = make([]rendering.ShaderLayoutGroup, 0)
-	return shader
+	return nil
 }

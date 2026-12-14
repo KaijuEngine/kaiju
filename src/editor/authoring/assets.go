@@ -69,14 +69,24 @@ func (d *Document) assetDetails(cc db.CachedContent) (args, error) {
 		if cc.Config.Type == "Shader" {
 			target = &rendering.ShaderData{}
 		}
-		raw, err := d.Files.ReadFile(cc.ContentPath())
-		if err != nil {
+		if err := d.readAssetDocument(cc, target); err != nil {
 			return nil, err
-		}
-		if err = json.Unmarshal(raw, target); err != nil {
-			return nil, fmt.Errorf("decode %s: %w", cc.Path, err)
 		}
 		result[strings.ToLower(cc.Config.Type)] = target
 	}
 	return result, nil
+}
+
+func (d *Document) readAssetDocument(cc db.CachedContent, target any) error {
+	if d.Files == nil || cc.Virtual {
+		return fmt.Errorf("%s %q has no project document", cc.Config.Type, cc.Id())
+	}
+	raw, err := d.Files.ReadFile(cc.ContentPath())
+	if err != nil {
+		return err
+	}
+	if err = json.Unmarshal(raw, target); err != nil {
+		return fmt.Errorf("decode %s: %w", cc.Path, err)
+	}
+	return nil
 }

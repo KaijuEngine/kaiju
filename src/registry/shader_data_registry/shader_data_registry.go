@@ -18,6 +18,32 @@ const fallback = "basic"
 
 var registry = map[string]func() rendering.DrawInstance{}
 
+// CreateForShader shares live property metadata while allocating independent
+// instance data. Registered shaders retain all of their custom Go behavior.
+func CreateForShader(s *rendering.Shader) rendering.DrawInstance {
+	if s.UsesProperties() {
+		if d := s.NewPropertyDrawInstance(); d != nil {
+			return d
+		}
+		slog.Error("Invalid shader properties", "shader", s.ShaderDataName())
+		return nil
+	}
+	return Create(s.DrawInstanceDataName())
+}
+
+// CreateForData is the offline equivalent used by stage export.
+func CreateForData(data rendering.ShaderDataCompiled) rendering.DrawInstance {
+	if data.UsesProperties() {
+		d, err := rendering.NewPropertyDrawInstance(data)
+		if err != nil {
+			slog.Error("Invalid shader properties", "shader", data.Name, "error", err)
+			return nil
+		}
+		return d
+	}
+	return Create(data.DrawInstanceDataName())
+}
+
 func Create(name string) rendering.DrawInstance {
 	r, ok := registry[name]
 	if !ok {

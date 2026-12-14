@@ -4,7 +4,6 @@ import (
 	"unsafe"
 
 	"kaijuengine.com/matrix"
-	"kaijuengine.com/rendering/gpu_enums"
 	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
 	vc "kaijuengine.com/rendering/vulkan_const"
@@ -60,14 +59,7 @@ func (t *gpuTemporal) init(g *GPUDevice, w, h int) {
 		!g.PhysicalDevice.FindGraphicsFamiliy().IsCompute || g.Painter.caches == nil || !g.Painter.caches.AssetDatabase().Exists(path) {
 		return
 	}
-	shader := NewShader(ShaderDataCompiled{Name: "Temporal AA", Compute: path, LayoutGroups: []ShaderLayoutGroup{
-		{Type: "Compute", Layouts: []ShaderLayout{
-			{Binding: 0, Count: 3, Type: "sampler2D"},
-			{Binding: 1, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-			{Binding: 2, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-		}},
-	}})
-	shader.pipelineInfo = &ShaderPipelineDataCompiled{PushConstant: ShaderPipelinePushConstantCompiled{Size: temporalPushBytes, StageFlags: gpu_enums.ShaderStageComputeBit}}
+	shader := newBuiltinComputeShader(path)
 	if g.CreateShader(shader, g.Painter.caches.AssetDatabase()) != nil {
 		g.destroyShaderHandleImpl(shader.RenderId)
 		return

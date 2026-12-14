@@ -53,7 +53,7 @@ func TestRenderGraphCompilerDefaultFragmentCompiles(t *testing.T) {
 	if err = os.WriteFile(fragmentPath, []byte(out.FragmentSource), 0o600); err != nil {
 		t.Fatalf("write generated fragment: %v", err)
 	}
-	for _, name := range []string{"kaiju.glsl", "shadow_filter.glsl"} {
+	for _, name := range renderGraphShaderIncludes {
 		include, err := os.ReadFile(filepath.Join("..", "..", "editor_embedded_content",
 			"editor_content", "renderer", "src", name))
 		if err != nil {

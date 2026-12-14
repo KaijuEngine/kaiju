@@ -5,7 +5,6 @@ import (
 	"unsafe"
 
 	"kaijuengine.com/matrix"
-	"kaijuengine.com/rendering/gpu_enums"
 	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
 	vc "kaijuengine.com/rendering/vulkan_const"
@@ -50,15 +49,7 @@ func (g *GPUDevice) releaseShafts(state *globalUniformBufferSet, deferFree bool)
 func (g *GPUDevice) shaftPipeline(c *atmosphereCache) *shaftGPU {
 	if g.shaftsShader == nil {
 		db := g.Painter.caches.AssetDatabase()
-		shader := NewShader(ShaderDataCompiled{Name: "Volumetric sunlight", Compute: "atmosphere.comp.spv", LayoutGroups: []ShaderLayoutGroup{
-			{Type: "Compute", Layouts: []ShaderLayout{
-				{Binding: 0, Count: 1, Type: "UniformBufferObject", Source: "uniform"},
-				{Binding: 1, Count: 4, Type: "sampler2D"},
-				{Binding: 2, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-				{Binding: 3, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-			}},
-		}})
-		shader.pipelineInfo = &ShaderPipelineDataCompiled{PushConstant: ShaderPipelinePushConstantCompiled{Size: shaftPushBytes, StageFlags: gpu_enums.ShaderStageComputeBit}}
+		shader := newBuiltinComputeShader("atmosphere.comp.spv")
 		if err := g.CreateShader(shader, db); err != nil {
 			slog.Error("volumetric sunlight compute", "error", err)
 			g.destroyShaderHandleImpl(shader.RenderId)

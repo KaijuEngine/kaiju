@@ -81,7 +81,7 @@ func (g *GPUApplicationInstance) Initialize(window RenderingContainer, app *GPUA
 	if err := device.createGlobalUniforms(); err != nil {
 		return err
 	}
-	if err := device.createDescriptorPool(1000); err != nil {
+	if err := device.createDescriptorPool(); err != nil {
 		return err
 	}
 	if err := swapChain.SetupSyncObjects(device); err != nil {

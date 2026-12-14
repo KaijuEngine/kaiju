@@ -9,7 +9,4 @@ layout (location = 5) in ivec4 JointIds;
 layout (location = 6) in vec4 JointWeights;
 layout (location = 7) in vec3 MorphTarget;
 
-#define LOCATION_HEAD   8
-#define LOCATION_START  LOCATION_HEAD + 4
-
 layout(location = LOCATION_HEAD) in mat4 model;

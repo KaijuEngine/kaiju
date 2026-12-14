@@ -66,6 +66,14 @@ func pagedVertexInput(s *Shader) (string, []vk.VertexInputBindingDescription, []
 	return path, bindings, attrs
 }
 
+// The standalone layout is installed at set 1 by createPagedPipeline.
+func pagedModelLayout() DescriptorSetLayoutStructure {
+	return DescriptorSetLayoutStructure{Types: []DescriptorSetLayoutStructureType{
+		{Binding: 0, Count: 1, Type: vulkan_const.DescriptorTypeStorageBuffer, Flags: vulkan_const.ShaderStageVertexBit},
+		{Binding: 1, Count: 1, Type: vulkan_const.DescriptorTypeStorageBuffer, Flags: vulkan_const.ShaderStageVertexBit},
+	}}
+}
+
 func (g *GPUDevice) createPagedPipeline(s *Shader, info vk.GraphicsPipelineCreateInfo, layout vk.PipelineLayoutCreateInfo, stages []vk.PipelineShaderStageCreateInfo) {
 	path, bindings, attrs := pagedVertexInput(s)
 	if path == "" || g.Painter.caches == nil {
@@ -89,10 +97,7 @@ func (g *GPUDevice) createPagedPipeline(s *Shader, info vk.GraphicsPipelineCreat
 	// Set zero and the push constants remain compatible with ordinary
 	// draws. Set one has the same layout for all materials and cascades.
 	id := &s.RenderId
-	id.pagedSetLayout, err = g.createDescriptorSetLayout(DescriptorSetLayoutStructure{Types: []DescriptorSetLayoutStructureType{
-		{Binding: 0, Count: 1, Type: vulkan_const.DescriptorTypeStorageBuffer, Flags: vulkan_const.ShaderStageVertexBit},
-		{Binding: 1, Count: 1, Type: vulkan_const.DescriptorTypeStorageBuffer, Flags: vulkan_const.ShaderStageVertexBit},
-	}})
+	id.pagedSetLayout, err = g.createDescriptorSetLayout(pagedModelLayout())
 	if err != nil {
 		slog.Warn("Cannot create paged vertex descriptor layout", "error", err)
 		return
