@@ -12,6 +12,24 @@ import (
 	"kaijuengine.com/rendering"
 )
 
+func TestPBRTemporalFlags(t *testing.T) {
+	s := Create("pbr").(*ShaderDataPBR)
+	s.Flags = ShaderDataPBRFlagTransmission | ShaderDataStandardFlagEnable | ShaderDataStandardFlagOutline | ShaderDataStandardOutlineGroupMask
+	before := s.Flags
+	s.SetTemporalMotionSlot(62)
+	if s.TemporalMotionSlot() != 62 || s.Flags&before != before {
+		t.Fatal("motion overwrote material or selection")
+	}
+	s.SetTemporalMotionSlot(999)
+	if s.TemporalMotionSlot() != 63 {
+		t.Fatal("slot overflow did not reject history")
+	}
+	s.SetTemporalMotionSlot(0)
+	if s.Flags != before {
+		t.Fatal("flags not restored")
+	}
+}
+
 func TestPBRSelectsPreexistingLightsOnFirstUpdate(t *testing.T) {
 	data := Create("pbr").(*ShaderDataPBR)
 	light := rendering.NewLight(&rendering.GPUDevice{}, nil, nil, rendering.LightTypeDirectional)

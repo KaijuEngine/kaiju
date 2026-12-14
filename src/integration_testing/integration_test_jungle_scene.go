@@ -56,6 +56,8 @@ type jungleSceneReport struct {
 // WallMS is the host interval for this pose. Because rendering is pipelined,
 // a long GPU pass may cause host backpressure several poses later.
 type junglePoseTiming struct {
+	TemporalWidth, TemporalHeight                                int
+	TemporalMS                                                   float64
 	OpaqueStages                                                 *jungleOpaqueStages `json:",omitempty"`
 	BetweenMS, AcquireMS, SetupMS, SubmitMS, PresentMS, PacingMS float64
 	Pose, FullCascades, Pages, ShadowDispatches                  int
@@ -78,6 +80,7 @@ func junglePoseTimings(wall []time.Duration, gpu []rendering.GPUFrameTiming) []j
 	out := make([]junglePoseTiming, len(gpu))
 	for i := range gpu {
 		s, p := &gpu[i], &out[i]
+		p.TemporalWidth, p.TemporalHeight = s.TemporalWidth, s.TemporalHeight
 		if s.Sequence == 0 || s.Dropped != 0 || (i > 0 && s.Sequence != gpu[i-1].Sequence+1) {
 			panic(fmt.Sprintf("incomplete GPU capture at Jungle pose %d", i))
 		}
@@ -95,6 +98,8 @@ func junglePoseTimings(wall []time.Duration, gpu []rendering.GPUFrameTiming) []j
 		for _, pass := range s.Passes[:s.Count] {
 			ms := float64(pass.Duration) / 1e6
 			switch pass.Name {
+			case "temporal":
+				p.TemporalMS += ms
 			case "opaque":
 				p.OpaqueMS += ms
 			case "opaque-prepare":

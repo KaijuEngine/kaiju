@@ -33,6 +33,13 @@ func (c Camera) Residency(eye matrix.Vec3, travel, casterRange matrix.Float) Res
 	}
 }
 
+// WithDetailScale matches the renderer's projected band selection while
+// preserving the output camera aspect ratio and frustum.
+func (w ResidencyWindow) WithDetailScale(fraction matrix.Float) ResidencyWindow {
+	w.scale *= fraction
+	return w
+}
+
 func (w ResidencyWindow) Contains(eye matrix.Vec3) bool {
 	return eye.Subtract(w.eye).LengthSquared() <= w.travel*w.travel
 }

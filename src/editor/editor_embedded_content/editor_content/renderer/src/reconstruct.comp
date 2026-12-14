@@ -1,0 +1,118 @@
+#version 450
+
+// Resolve the active corner of the scene into display-resolution, linear
+// premultiplied HDR. History stores two half pairs and a linear depth plane.
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0) uniform sampler2D scene[2];
+layout(std430,binding=1) readonly buffer Previous { uint history[]; };
+layout(std430,binding=2) buffer Resolved { uint outputWords[]; };
+layout(push_constant) uniform Reconstruction {
+	mat4 previousVP;
+	vec4 cameraDepth;
+	uint valid;
+	float jitterX, jitterY;
+	uint inputWidth, inputHeight;
+	uint motionCount;
+};
+
+vec4 reproject(vec4 position, uint slot, int pixels) {
+	if(slot==0u) return previousVP*position;
+	if(slot>=motionCount) return vec4(0);
+	uint addr=3u*uint(pixels)+16u*slot;
+	mat4 m;
+	for(int c=0;c<4;++c) for(int r=0;r<4;++r)
+		m[c][r]=uintBitsToFloat(outputWords[addr+4u*uint(c)+uint(r)]);
+	return m*position;
+}
+
+vec4 prior(int i) {
+	return vec4(unpackHalf2x16(history[2*i]), unpackHalf2x16(history[2*i+1]));
+}
+
+// Keys cubic filter. Limit negative lobes at bright highlights and cutouts.
+vec4 cubic(float f) {
+	float a=f*(1.0-f);
+	return vec4(-.5*a*(1.0-f), 1.0-f + a*(1.0-1.5*f),
+		f + a*(1.5*f-.5), -.5*a*f);
+}
+
+void main() {
+	ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+	ivec2 size=textureSize(scene[0],0);
+	if (any(greaterThanEqual(p,size))) return;
+	ivec2 extent=ivec2(inputWidth,inputHeight);
+	vec2 scale=vec2(extent)/vec2(size);
+	vec2 coord=(vec2(p)+.5)*scale + vec2(jitterX,jitterY) - .5;
+	ivec2 center=clamp(ivec2(floor(coord+.5)),ivec2(0),extent-1);
+	ivec2 base=ivec2(floor(coord));
+	vec2 f=fract(coord);
+	vec4 wx=cubic(f.x), wy=cubic(f.y);
+	vec4 lo=vec4(1e20),hi=vec4(0),current=vec4(0);
+	for(int y=0;y<4;++y) {
+		for(int x=0;x<4;++x) {
+			ivec2 tap=clamp(base+ivec2(x,y)-1,ivec2(0),extent-1);
+			vec4 c=texelFetch(scene[0],tap,0);
+			current+=c*(wx[x]*wy[y]);
+			if (x>=1 && x<=2 && y>=1 && y<=2) {
+				lo=min(lo,c);
+				hi=max(hi,c);
+			}
+		}
+	}
+	current=clamp(current,lo,hi);
+	int i=p.y*size.x+p.x;
+	vec4 position=texelFetch(scene[1],center,0);
+	bool surface=(floatBitsToUint(position.w)&0x40000000u)!=0u;
+	uint slot=surface ? (floatBitsToUint(position.w)>>2)&63u : 0u;
+	position.w=1.0;
+	float depth=surface ? dot(cameraDepth,position) : 0.0;
+	vec4 sum=vec4(0);
+	float trust=0.0;
+	int depthBase=2*size.x*size.y;
+	if(valid==2u && slot==0u) {
+		// A departing tracked foreground leaves a negative depth marker.
+		if (uintBitsToFloat(history[depthBase+i])>=0.0) {
+			sum=prior(i);
+			trust=1.0;
+		}
+	} else if(valid!=0u && surface) {
+		vec4 clip=reproject(position,slot,size.x*size.y);
+		// Motion of the nearest surface in unjittered output pixels.
+		vec2 q=(clip.xy/max(clip.w,1e-6)*.5+.5)*vec2(size)-.5+(coord-vec2(center))/scale;
+		if(clip.w>0.0 && all(greaterThanEqual(q,vec2(-.5))) && all(lessThan(q,vec2(size)-.5))) {
+			ivec2 b=ivec2(floor(q));
+			vec2 blend=fract(q);
+			for(int y=0;y<2;++y) for(int x=0;x<2;++x) {
+				ivec2 tap=clamp(b+ivec2(x,y),ivec2(0),size-1);
+				int k=tap.y*size.x+tap.x;
+				float z=uintBitsToFloat(history[depthBase+k]);
+				if((z<0.0)!=(slot!=0u) || z==0.0 || abs(abs(z)-clip.w)>.02+.01*clip.w) continue;
+				float w=(x==0 ? 1.0-blend.x : blend.x)*(y==0 ? 1.0-blend.y : blend.y);
+				sum+=w*prior(k);
+				trust+=w;
+			}
+		}
+	}
+	if(trust>.05) {
+		vec4 old=clamp(sum/trust,lo,hi);
+		// Favor well-centered new samples. Reject divergent shading even
+		// on geometry whose reprojected depth still matches.
+		vec2 delta=coord-vec2(center);
+		vec2 distancePx=delta/scale;
+		float confidence=exp2(-4.0*dot(distancePx,distancePx));
+		// Prefer actual samples landing close to the output pixel center.
+		// At the edges of the reconstruction footprint retain the cubic
+		// estimate until a more centered sample arrives.
+		vec4 nearest=texelFetch(scene[0],center,0);
+		current=mix(current,nearest,.75*confidence);
+		float reactive=abs(old.a-current.a);
+		vec3 diff=abs(old.rgb-current.rgb)/(old.rgb+current.rgb+vec3(.1));
+		reactive=max(reactive,max(diff.x,max(diff.y,diff.z)));
+		float weight=valid==2u ? .97-.30*confidence : .92-.29*confidence;
+		if(valid!=2u || slot!=0u) weight*=1.0-.75*smoothstep(.2,.8,reactive);
+		current=mix(current,old,weight*min(trust,1.0));
+	}
+	outputWords[2*i]=packHalf2x16(current.rg);
+	outputWords[2*i+1]=packHalf2x16(current.ba);
+	outputWords[depthBase+i]=floatBitsToUint(slot==0u ? depth : -depth);
+}

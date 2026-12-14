@@ -118,6 +118,15 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	shared := drawShadowBindings{shadows: shadows}
 	for i := range drawings {
 		d := &drawings[i]
+		if t := &g.temporal; t.active && t.scaled && t.key.view == view.Key() && renderPass.construction.Name == "opaque" {
+			for j := range d.instanceGroups {
+				group := &d.instanceGroups[j]
+				if state := group.viewStates[view.Key()]; state != nil && !group.destroyed && group.MatchesLayer(layerMask) {
+					t.motion.add(state.frameData.motion)
+					g.passes.geometry.TemporalMotionInstances += len(state.frameData.motion)
+				}
+			}
+		}
 		viewMaterials[i] = g.materialForRenderView(view, d.material)
 		doDrawings[i] = g.writeDrawingDescriptors(viewMaterials[i], d.instanceGroups, lights, &shared, view, layerMask, &split, i)
 	}
@@ -140,6 +149,11 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	ext := vk.Extent2D{
 		Width:  uint32(w),
 		Height: uint32(h),
+	}
+	if t := &g.temporal; t.active && t.key.view == view.Key() &&
+		(renderPass.construction.Name == "opaque" || renderPass.construction.Name == "transparent") &&
+		t.width == int(w) && t.height == int(h) {
+		ext.Width, ext.Height = uint32(t.inputWidth), uint32(t.inputHeight)
 	}
 	clears := scratch.clears
 	for i := range renderPass.construction.ImageClears {

@@ -109,6 +109,10 @@ func compareRuns(bases, candidates []string, requireZero bool) (comparison, erro
 }
 
 func compareShadowRuns(bases, candidates []string, requireZero, pages bool) (comparison, error) {
+	return compareModes(bases, candidates, requireZero, pages, false)
+}
+
+func compareModes(bases, candidates []string, requireZero, pages, temporal bool) (comparison, error) {
 	var r comparison
 	a, b := make([]capture, len(bases)), make([]capture, len(bases))
 	for i, path := range bases {
@@ -123,13 +127,16 @@ func compareShadowRuns(bases, candidates []string, requireZero, pages bool) (com
 			return r, fmt.Errorf("baseline %s differs from %s: %w", path, bases[0], err)
 		}
 		candidate := b[i]
+		if temporal && (candidate.RasterScale != b[0].RasterScale || candidate.DetailScale != b[0].DetailScale) {
+			return r, fmt.Errorf("pair %d: inconsistent candidate scales", i+1)
+		}
 		if pages {
 			if a[i].ShadowMode != "incremental" || candidate.ShadowMode != "persistent" {
 				return r, fmt.Errorf("pair %d: expected incremental and persistent shadow modes", i+1)
 			}
 			candidate.ShadowMode = a[i].ShadowMode
 		}
-		check, err := compare(a[i], candidate, requireZero)
+		check, err := comparePair(a[i], candidate, requireZero, temporal)
 		if err != nil {
 			return r, fmt.Errorf("pair %d: %w", i+1, err)
 		}

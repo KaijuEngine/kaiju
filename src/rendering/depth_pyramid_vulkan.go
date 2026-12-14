@@ -253,6 +253,9 @@ func (p *gpuDepthPyramid) prepare(g *GPUDevice, pass *RenderPass, view RenderVie
 		}
 		globals := (*GlobalShaderData)(u.mapped[idx])
 		key.camera, key.projection = globals.View, globals.Projection
+		if t := &g.temporal; t.active && t.key.view == view.Key() {
+			key.width, key.height = t.inputWidth, t.inputHeight
+		}
 	} else if view.Options.TemporalAA {
 		return nil, nil
 	}
@@ -263,7 +266,9 @@ func (p *gpuDepthPyramid) prepare(g *GPUDevice, pass *RenderPass, view RenderVie
 		return nil, nil
 	}
 	limits := &g.PhysicalDevice.Properties.Limits
-	size := depthPyramidElements(key.width, key.height) * 8
+	// Reserve the maximum once per frame slot. The reduction and culling
+	// pushes use the active raster extent, including odd mip dimensions.
+	size := depthPyramidElements(tex.Width, tex.Height) * 8
 	if size <= 0 || uint64(size) > uint64(limits.MaxStorageBufferRange) ||
 		uint32((key.width+15)/16) > limits.MaxComputeWorkGroupCount[0] ||
 		uint32((key.height+15)/16) > limits.MaxComputeWorkGroupCount[1] {
@@ -321,7 +326,7 @@ func (f *depthFrame) reduce(cmd vk.CommandBuffer, tex *TextureId, shader *Shader
 	vk.CmdBindPipeline(cmd, vc.PipelineBindPointCompute, vk.Pipeline(shader.computePipeline.Handle))
 	vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointCompute, layout, 0, 1, &f.set, 0, nil)
 	f.barrier = vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vc.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessShaderReadBit)}
-	w, h := uint32(tex.Width), uint32(tex.Height)
+	w, h := uint32(f.key.width), uint32(f.key.height)
 	var src, dst uint32
 	for {
 		f.push = [4]uint32{w, h, src, dst}

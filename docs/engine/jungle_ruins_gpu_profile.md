@@ -1,5 +1,7 @@
 # Jungle Ruins GPU profile
 
+**[Phase 10](#phase-10-temporal-reconstruction) remains experimental.** Scaling the raster and geometry together reduced GPU time, but the reconstructed images lost fine detail. Native rendering remains the default.
+
 **[Phase 8E](#phase-8e-spatial-foliage-culling) reduced the 4K GPU frame from 23.91 to 23.10 ms.** Smaller frustum tests removed 18.2% of masked vertex invocations. All three timing pairs improved. The six largest full-detail cutouts retain every triangle and share their mesh buffers with the shadow passes.
 
 **[Phase 9](#phase-9-persistent-shadow-pages) stopped at the redraw experiment.** The incremental renderer remains the default. During the 4K turn only 4% of requested pages escaped rasterization.
@@ -466,6 +468,72 @@ Set-Location ..
 $env:KAIJU_VULKAN_VALIDATION = "1"
 .\kaijuengine.com.exe -integrationtest=shadow-motion-persistent
 ```
+
+## Phase 10 temporal reconstruction
+
+### Using the renderer
+
+On the default perspective HDR view, `SetTemporalResolution` enables scaled temporal rendering. Keep geometry at native detail by leaving `DetailScale` unset. The example uses a fixed raster at five sixths of each output dimension.
+
+```go
+view.SetTemporalResolution(rendering.TemporalResolution{Scale: 5.0 / 6})
+```
+
+For adaptive resolution, call `device.SetGPUTimingEnabled(true)` and supply a positive `GPUFrameBudget` as a Go duration. The raster starts at native resolution. After four completed GPU intervals more than 5% over budget, linear scale drops by 1/16 down to the configured floor. After sixteen intervals below 85% of budget, it rises by 1/16. Each sequence contributes at most once. This uses completed frame timestamps without waiting for the GPU. Detail stays fixed through these changes. A zero `TemporalResolution{}` restores native size and preserves the AA switch. Use `ResetTemporalHistory()` for cuts.
+
+Opaque rendering, transparency and the current-frame depth pyramid use the active render rectangle. History, UI and display output retain swapchain dimensions. The reconstruction shader evaluates subpixel color samples in linear HDR, reprojects world positions to the previous unjittered output grid, checks history taps against depth, and bounds history by local color. The compositor addresses active position and normal texels separately from resolved color. The maximum depth pyramid is reserved per frame slot. Two full-size color and depth histories use 24 bytes per output pixel in total, plus two 4,032-byte motion tables where storage limits permit.
+
+The optional `ShaderDataPBR.SetTemporalMotionSlot` uses bits 2–7 of the standard position flags. Assign a unique stable slot from 1 through 62 per moving rigid PBR instance. Zero uses camera motion only. Slot 63 rejects history at that surface, including unsupported deformation. Duplicate IDs, missing objects and singular current transforms cannot supply a valid object transform. The capture thread snapshots the current model. The render thread advances previous models on submission and uploads previous clip transforms in queue order. The native TAA path is unchanged. Skinned deformation and transparent surfaces have no per-pixel object vectors.
+
+`DetailScale` scales projected geometry and camera-dependent caster selection. Explicit shadow detail scales and light-space error metrics remain independent. Callers preselecting instance pages must stage all required detail bands. Jungle applies the same fraction in `ResidencyWindow.WithDetailScale` without changing the camera frustum. The setting is independent of the raster, including when reconstruction is unavailable. Use the default value for scenes whose staging cannot cover additional bands.
+
+### Measurement
+
+The main comparison uses two thirds on each raster axis and two thirds of the projected geometry scale. Each row covers 144 poses on the RTX 4080 SUPER at the stated output resolution. GPU timestamps exclude presentation. Checkpoints are outside timing. Both sides use temporal filtering, matched output cameras, adaptive Hi-Z, incremental shadows, the same geometry pool and upload budgets, and a 360-frame warmed idle check. The first sweep used a cubic reconstruction filter. The second candidate added greater weight for centered samples and rigid motion support. Both use the same native control per size. These are exploratory runs, with one launch per configuration.
+
+| Output | Raster | Native mean ms | First mean ms | Revised mean ms | Revised reduction | GPU p95 ms, native → revised |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1280 × 720 | 853 × 480 | 6.128 | 5.039 | 5.090 | 16.9% | 10.06 → 7.76 |
+| 1920 × 1080 | 1280 × 720 | 9.209 | 6.481 | 6.390 | 30.6% | 17.00 → 10.04 |
+| 2560 × 1440 | 1707 × 960 | 13.033 | 8.621 | 8.977 | 31.1% | 25.09 → 16.09 |
+| 3840 × 2160 | 2560 × 1440 | 23.219 | 14.664 | 14.662 | 36.9% | 40.38 → 27.88 |
+
+All twelve launches recorded zero allocations, allocated bytes and garbage collections during their warmed idle intervals. At 4K the revised resolve alone averaged 1.52 ms and shadows averaged 4.36 ms. The mean crossed the 16.67 ms budget but the 95th percentile remained well above it. All 24 revised timing checkpoints failed the image limits. The quality requirement rules out promotion at every tested size.
+
+### Quality
+
+Separate 720p Vulkan validation captures compared the revised filter against native TAA. Each comparison included the opening, five settled checkpoints and 144 moving frames. The existing limit requires RGB RMSE at most 1 on a 0–255 scale and at most 0.1% of pixels differing by more than eight levels in any channel.
+
+| Raster / detail | Failed images | Mean moving RMSE | Peak moving RMSE | Mean error in consecutive frame changes |
+| --- | ---: | ---: | ---: | ---: |
+| 67% / 67% | 150 of 150 | 21.56 | 35.78 | 25.00 |
+| 83% / 100% | 150 of 150 | 14.19 | 22.79 | 19.21 |
+
+At 720p the 83% raster with full geometry took 6.034 ms against 6.128 ms native in a separate timing run, a 1.5% reduction. All three validation launches and the additional timing run recorded zero warmed idle allocations. The synthetic foreground test exercised a tagged rigid instance, a camera history reset, adaptive reduction to the configured floor, and return to native TAA. The validation logs were clean. Full moving-image comparisons cover 720p only. The other resolutions have six settled comparisons each.
+
+Pose 32 showed substantial canopy changes. Thin leaves and the small plants covering the temple steps lost detail. The consecutive-frame measurement compares the change in each output RGB component with the same change in the reference, including moving edges and cuts. It cannot isolate ghosting. Changing both raster and detail at once cannot identify their individual contributions. With the first filter at 1080p, restoring native detail while holding the raster at 1280 × 720 changed GPU time from 6.48 to 8.62 ms against 9.21 ms native. Opening RMSE improved from 22.39 to 13.98 and remained above the limit.
+
+### Running a pair
+
+Use the build, dataset, pool, upload, and occlusion settings from the Phase 9 example. Use incremental shadows throughout. For the validation pair set `KAIJU_VULKAN_VALIDATION=1` and `KAIJU_TRAVERSAL_CAPTURE=all`. Use zero for both when timing. Run the following from the root in fresh directories.
+
+```powershell
+$env:KAIJU_JUNGLE_RESOLUTION = "1280x720"
+$env:KAIJU_JUNGLE_SHADOWS = "incremental"
+$env:KAIJU_JUNGLE_TAA = "1"
+$pair = "$PWD\.cache\temporal-pair\$env:KAIJU_JUNGLE_RESOLUTION"
+foreach ($mode in "native", "scaled") {
+    $env:KAIJU_JUNGLE_SCALE = if ($mode -eq "native") { "1" } else { "0.6666667" }
+    $env:KAIJU_JUNGLE_DETAIL = $env:KAIJU_JUNGLE_SCALE
+    $env:KAIJU_JUNGLE_OUTPUT = "$pair\$mode"
+    .\kaijuengine.com.exe -integrationtest=jungle-traversal
+}
+Set-Location src
+go run ./tools/jungle/cmd/junglecheck -temporal -require-zero -baseline "$pair\native" -candidate "$pair\scaled" -out "$pair\comparison.json"
+Set-Location ..
+```
+
+Leave both scale variables unset for historical runs with unjittered checkpoints. An explicit scale keeps AA enabled for the checkpoints. The checker verifies all recorded internal dimensions and temporal timestamps. Every checkpoint must still account for every expected section. Occlusion can change on a different depth grid, so this mode reports the number of changed partitions separately. Image failures retain a nonzero exit status. Run `-integrationtest=temporal-resolution` to test the synthetic moving foreground, a history reset, adaptive scaling and native restore.
 
 ## Reproduce
 

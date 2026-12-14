@@ -243,6 +243,43 @@ func TestRepeatedTiming(t *testing.T) {
 	}
 }
 
+func TestTemporalPair(t *testing.T) {
+	a, b := sample(), sample()
+	a.TemporalAA, b.TemporalAA = true, true
+	a.RasterScale, a.DetailScale = 1, 1
+	b.RasterScale, b.DetailScale = .75, 1
+	if compatible(a, b) == nil {
+		t.Fatal("ordinary check accepted a mixed resolution pair")
+	}
+	for _, c := range []*capture{&a, &b} {
+		c.Frames[0].Placements.VisibilityDispatches = 2
+		c.Frames[0].Placements.SharedDispatches = 1
+		c.dir = t.TempDir()
+		img := image.NewRGBA(image.Rect(0, 0, c.Width, c.Height))
+		writePNG(t, c.dir, "traversal-opening.png", img)
+		for _, p := range c.Checks {
+			writePNG(t, c.dir, p.Image, img)
+		}
+		for i := range c.Frames {
+			g := &c.Frames[i].GPU
+			g.TemporalWidth, g.TemporalHeight = int(float32(c.Width)*c.RasterScale+.5), 1
+			g.TemporalMS = .35
+		}
+	}
+	if r, err := comparePair(a, b, true, true); err != nil || len(r.Failures) != 0 {
+		t.Fatalf("bad pair %+v, %v", r.Failures, err)
+	}
+	b.Frames[18].GPU.TemporalWidth = a.Width
+	if _, err := comparePair(a, b, true, true); err == nil {
+		t.Fatal("missed native fallback")
+	}
+	lo, hi := image.NewRGBA(image.Rect(0, 0, 1, 1)), image.NewRGBA(image.Rect(0, 0, 1, 1))
+	hi.Pix[0], hi.Pix[1], hi.Pix[2] = 5, 5, 5
+	if changeRMSE(lo, hi, hi, lo) != 10 || changeRMSE(lo, hi, lo, hi) != 0 {
+		t.Fatal("frame delta")
+	}
+}
+
 func TestRepeatedChecks(t *testing.T) {
 	fixture := func(c capture) string {
 		dir := writeReport(t, c)

@@ -50,6 +50,7 @@ type RenderViewOptions struct {
 	IndirectLighting    IndirectLighting
 	ClusteredLighting   bool
 	TemporalAA          bool
+	resolution          TemporalResolution
 	temporalRevision    uint64
 	incrementalShadows  bool
 	shadowRing          bool

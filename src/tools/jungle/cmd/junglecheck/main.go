@@ -49,6 +49,8 @@ type frame struct {
 		VisibilityDispatches, SharedDispatches uint64
 	}
 	GPU struct {
+		TemporalWidth, TemporalHeight               int
+		TemporalMS, OpaqueMS                        float64
 		Pose, ShadowDispatches, FullCascades, Pages int
 		GPUMS                                       float64
 		ShadowMS                                    []float64
@@ -77,13 +79,14 @@ func (i *idle) clean() bool {
 
 type capture struct {
 	setup
-	Complete    bool
-	Idle        *idle
-	Frames      []frame
-	Legs        []leg
-	Checks      []checkpoint
-	MovingPoses []int `json:",omitempty"`
-	dir         string
+	RasterScale, DetailScale float32
+	Complete                 bool
+	Idle                     *idle
+	Frames                   []frame
+	Legs                     []leg
+	Checks                   []checkpoint
+	MovingPoses              []int `json:",omitempty"`
+	dir                      string
 }
 
 func read(path string) (capture, error) {
@@ -154,6 +157,7 @@ func read(path string) (capture, error) {
 }
 
 type timing struct {
+	TemporalMeanMS, OpaqueMeanMS                               float64
 	GPUMeanMS, ShadowMeanMS                                    float64
 	PageActivity                                               *shadowPages `json:",omitempty"`
 	WallOver16_67MS, GPUOver16_67MS                            int
@@ -190,6 +194,8 @@ func summarize(frames []frame) timing {
 		t.SharedDispatches += f.Placements.SharedDispatches
 		t.WallTotalMS += f.WallMS
 		t.GPUMeanMS += f.GPU.GPUMS
+		t.TemporalMeanMS += f.GPU.TemporalMS
+		t.OpaqueMeanMS += f.GPU.OpaqueMS
 		for _, ms := range f.GPU.ShadowMS {
 			t.ShadowMeanMS += ms
 		}
@@ -215,6 +221,8 @@ func summarize(frames []frame) timing {
 		}
 	}
 	t.GPUMeanMS /= float64(n)
+	t.TemporalMeanMS /= float64(n)
+	t.OpaqueMeanMS /= float64(n)
 	t.ShadowMeanMS /= float64(n)
 	t.WallDeltaP95MS, t.GPUDeltaP95MS = deltaP95(wall), deltaP95(gpu)
 	slices.Sort(wall)
@@ -242,9 +250,24 @@ func deltaP95(times []float64) float64 {
 }
 
 type diff struct {
+	FrameDeltaRMSE                *float64 `json:",omitempty"`
 	Image                         string
 	Pixels, LargeErrors, MaxError int
 	RMSE                          float64
+}
+
+// Compare the change at each output pixel with the corresponding change
+// in the reference. This separates unstable errors from a fixed offset.
+// It includes moving edges and is not a motion-compensated flicker score.
+func changeRMSE(prev, cur, prevCandidate, candidate *image.RGBA) float64 {
+	var sum uint64
+	for i := 0; i < len(cur.Pix); i += 4 {
+		for j := i; j < i+3; j++ {
+			d := int(candidate.Pix[j]) - int(prevCandidate.Pix[j]) - int(cur.Pix[j]) + int(prev.Pix[j])
+			sum += uint64(d * d)
+		}
+	}
+	return math.Sqrt(float64(sum) / float64(len(cur.Pix)/4*3))
 }
 
 func (c *capture) image(name string) (*image.RGBA, error) {
@@ -293,15 +316,20 @@ type pair struct {
 }
 
 type result struct {
-	MovingPoses []int `json:",omitempty"`
-	Total       pair
-	Legs        []pair
-	Images      []diff
-	Idle        *idle
-	Failures    []string
+	RasterScale, DetailScale float32
+	ChangedOcclusionChecks   int
+	MovingPoses              []int `json:",omitempty"`
+	Total                    pair
+	Legs                     []pair
+	Images                   []diff
+	Idle                     *idle
+	Failures                 []string
 }
 
 func compatible(a, b capture) error {
+	if a.RasterScale != b.RasterScale || a.DetailScale != b.DetailScale {
+		return fmt.Errorf("incompatible temporal resolution settings")
+	}
 	if a.setup != b.setup {
 		base, next := reflect.ValueOf(a.setup), reflect.ValueOf(b.setup)
 		for i := 0; i < base.NumField(); i++ {
@@ -321,7 +349,26 @@ func compatible(a, b capture) error {
 }
 
 func compare(a, b capture, requireZero bool) (result, error) {
+	return comparePair(a, b, requireZero, false)
+}
+
+func comparePair(a, b capture, requireZero, temporal bool) (result, error) {
 	var r result
+	if temporal {
+		if !a.TemporalAA || a.RasterScale != 1 || a.DetailScale != 1 || !(b.RasterScale >= .5 && b.RasterScale <= 1 && b.DetailScale >= .5 && b.DetailScale <= 1) || (b.RasterScale == 1 && b.DetailScale == 1) {
+			return r, fmt.Errorf("expected native temporal reference and scaled candidate")
+		}
+		for _, c := range []capture{a, b} {
+			w, h := int(float32(c.Width)*c.RasterScale+.5), int(float32(c.Height)*c.RasterScale+.5)
+			for _, f := range c.Frames {
+				if f.GPU.TemporalWidth != w || f.GPU.TemporalHeight != h || f.GPU.TemporalMS <= 0 {
+					return r, fmt.Errorf("pose %d missing temporal resolve at %dx%d in %s", f.Pose, w, h, c.dir)
+				}
+			}
+		}
+		r.RasterScale, r.DetailScale = b.RasterScale, b.DetailScale
+		b.RasterScale, b.DetailScale = a.RasterScale, a.DetailScale
+	}
 	if err := compatible(a, b); err != nil {
 		return r, err
 	}
@@ -346,14 +393,20 @@ func compare(a, b capture, requireZero bool) (result, error) {
 			return r, fmt.Errorf("source visibility mismatch at pose %d", c.Pose)
 		}
 		if c.Visible != b.Checks[i].Visible || c.Occluded != b.Checks[i].Occluded {
-			r.Failures = append(r.Failures, fmt.Sprintf("visible or occluded section count changed at pose %d", c.Pose))
+			r.ChangedOcclusionChecks++
+			// A different depth grid changes conservative occlusion. The
+			// independent source count and all image thresholds still apply.
+			if !temporal {
+				r.Failures = append(r.Failures, fmt.Sprintf("visible or occluded section count changed at pose %d", c.Pose))
+			}
 		}
 		names = append(names, c.Image)
 	}
 	for _, pose := range b.MovingPoses {
 		names = append(names, fmt.Sprintf("traversal-moving-%03d.png", pose))
 	}
-	for _, name := range names {
+	var previous, previousCandidate *image.RGBA
+	for index, name := range names {
 		ref, err := a.image(name)
 		if err != nil {
 			return r, err
@@ -363,6 +416,13 @@ func compare(a, b capture, requireZero bool) (result, error) {
 			return r, err
 		}
 		d := compareRGB(name, ref, got)
+		if j := index - 1 - len(a.Checks); temporal && j >= 0 {
+			if j > 0 && b.MovingPoses[j] == b.MovingPoses[j-1]+1 {
+				delta := changeRMSE(previous, ref, previousCandidate, got)
+				d.FrameDeltaRMSE = &delta
+			}
+			previous, previousCandidate = ref, got
+		}
 		r.Images = append(r.Images, d)
 		if d.RMSE > 1 || d.LargeErrors*1000 > d.Pixels {
 			r.Failures = append(r.Failures, "RGB regression in "+name)
@@ -383,13 +443,17 @@ func main() {
 	})
 	zero := flag.Bool("require-zero", false, "require a clean 360-frame idle interval in the candidate")
 	pages := flag.Bool("shadow-pages", false, "compare incremental control to persistent shadow pages")
+	temporal := flag.Bool("temporal", false, "compare native and scaled TAA with matched output and verified raster extents")
 	out := flag.String("out", "", "optional comparison JSON path")
 	flag.Parse()
 	if len(bases) == 0 || len(bases) != len(candidates) || flag.NArg() != 0 {
 		flag.Usage()
 		os.Exit(2)
 	}
-	r, err := compareShadowRuns(bases, candidates, *zero, *pages)
+	if *temporal && *pages {
+		log.Fatal("vary only one rendering mode per comparison")
+	}
+	r, err := compareModes(bases, candidates, *zero, *pages, *temporal)
 	if err != nil {
 		log.Fatal(err)
 	}

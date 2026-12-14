@@ -88,7 +88,10 @@ vec3 indirectLighting(vec3 radiance, vec4 position, ivec2 texel, ivec2 gBufferMa
 			if (bounceGain > 0.0) {
 				vec3 donorNormal = texelFetch(textures[2], coord, 0).xyz;
 				float facing = max(0.0, -dot(donorNormal, direction));
-				vec3 donor = texelFetch(textures[0], coord, 0).rgb;
+				ivec2 donorCoord = coord;
+				if (sceneIndirect.w > 0.0)
+					donorCoord = ivec2((vec2(coord)+0.5) * vec2(textureSize(textures[0],0)) / vec2(gBufferMax+1));
+				vec3 donor = texelFetch(textures[0], donorCoord, 0).rgb;
 				donor *= 4.0 / max(4.0, dot(donor, indirectLuma));
 				bounce += donor * (facing * (elevation - horizon));
 			}
@@ -153,6 +156,13 @@ vec3 displayScene(vec4 scene, vec4 position, vec2 uv) {
 void main() {
 	ivec2 gBufferMax = textureSize(textures[1], 0) - 1;
 	ivec2 texel = clamp(ivec2(gl_FragCoord.xy), ivec2(0), gBufferMax);
+	// The HDR color has already been reconstructed. Position and normal
+	// still occupy the active raster rectangle. UI uses its own full extent.
+	ivec2 outputSize = gBufferMax + 1;
+	if (fragColor.a > 1.5 && sceneIndirect.w > 0.0) {
+		gBufferMax = ivec2(screenSize) - 1;
+		texel = clamp(ivec2(gl_FragCoord.xy * screenSize / vec2(outputSize)), ivec2(0), gBufferMax);
+	}
 	vec4 centerPos = texelFetch(textures[1], texel, 0);
 	uint centerKey = selectionKey(gBufferFlags(centerPos));
 	// Squared distance to the closest selected pixel whose silhouette this
@@ -193,7 +203,7 @@ void main() {
 	if (fragColor.a > 1.5) {
 		if (sceneSky.w > 0.0) {
 			sceneColor.rgb = indirectLighting(sceneColor.rgb, centerPos, texel, gBufferMax);
-			sceneColor = vec4(displayScene(sceneColor, centerPos, gl_FragCoord.xy / vec2(gBufferMax + 1)), 1.0);
+			sceneColor = vec4(displayScene(sceneColor, centerPos, gl_FragCoord.xy / vec2(outputSize)), 1.0);
 		}
 	} else {
 		sceneColor *= fragColor;
