@@ -144,7 +144,7 @@ func registerStageViewActions(ed *Editor, mustRegister editorActionRegistrar) {
 	mustRegister(editor_action.Definition{
 		ID:          ActionStageTransformMove,
 		Label:       "Move Tool",
-		Description: "Toggles the selected stage actor move transform tool.",
+		Description: "Toggles the Move gizmo for the current and future selections.",
 		Category:    "Stage",
 		Tags:        []string{"actor", "entity", "selection", "transform", "move", "translate"},
 		DefaultBindings: []editor_action.ActionBinding{{
@@ -159,7 +159,7 @@ func registerStageViewActions(ed *Editor, mustRegister editorActionRegistrar) {
 	mustRegister(editor_action.Definition{
 		ID:          ActionStageTransformRotate,
 		Label:       "Rotate Tool",
-		Description: "Toggles the selected stage actor rotate transform tool.",
+		Description: "Toggles the Rotate gizmo for the current and future selections.",
 		Category:    "Stage",
 		Tags:        []string{"actor", "entity", "selection", "transform", "rotate"},
 		DefaultBindings: []editor_action.ActionBinding{{
@@ -174,7 +174,7 @@ func registerStageViewActions(ed *Editor, mustRegister editorActionRegistrar) {
 	mustRegister(editor_action.Definition{
 		ID:          ActionStageTransformScale,
 		Label:       "Scale Tool",
-		Description: "Toggles the selected stage actor scale transform tool.",
+		Description: "Toggles the Scale gizmo for the current and future selections.",
 		Category:    "Stage",
 		Tags:        []string{"actor", "entity", "selection", "transform", "scale"},
 		DefaultBindings: []editor_action.ActionBinding{{
@@ -200,7 +200,7 @@ func registerStageViewActions(ed *Editor, mustRegister editorActionRegistrar) {
 		UndoPolicy:        editor_action.UndoPolicyNone,
 		Visible:           true,
 		RequiredWorkspace: stage_workspace.ID,
-	}, ed.actionWireframeMove, ed.stageTransformToolCanRun)
+	}, ed.actionWireframeMove, ed.stageWireframeToolCanRun)
 	mustRegister(editor_action.Definition{
 		ID:          ActionStageWireframeRotate,
 		Label:       "Wireframe Rotate Tool",
@@ -215,7 +215,7 @@ func registerStageViewActions(ed *Editor, mustRegister editorActionRegistrar) {
 		UndoPolicy:        editor_action.UndoPolicyNone,
 		Visible:           true,
 		RequiredWorkspace: stage_workspace.ID,
-	}, ed.actionWireframeRotate, ed.stageTransformToolCanRun)
+	}, ed.actionWireframeRotate, ed.stageWireframeToolCanRun)
 	mustRegister(editor_action.Definition{
 		ID:          ActionStageWireframeScale,
 		Label:       "Wireframe Scale Tool",
@@ -230,7 +230,7 @@ func registerStageViewActions(ed *Editor, mustRegister editorActionRegistrar) {
 		UndoPolicy:        editor_action.UndoPolicyNone,
 		Visible:           true,
 		RequiredWorkspace: stage_workspace.ID,
-	}, ed.actionWireframeScale, ed.stageTransformToolCanRun)
+	}, ed.actionWireframeScale, ed.stageWireframeToolCanRun)
 	mustRegister(editor_action.Definition{
 		ID:          ActionStageCreateTemplate,
 		Label:       "Create Template",

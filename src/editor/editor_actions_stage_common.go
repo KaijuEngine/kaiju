@@ -57,13 +57,20 @@ func (ed *Editor) stageSingleSelectionWithParentCanRun(ctx editor_action.Context
 }
 
 func (ed *Editor) stageTransformToolCanRun(ctx editor_action.Context, req editor_action.Request) editor_action.Result {
-	if can := ed.stageSelectionCanRun(ctx, req); !can.OK {
+	if can := ed.stageCanRun(ctx, req); !can.OK {
 		return can
 	}
 	if req.Source == editor_action.SourceKeybind && !ed.stageView.CanUseTransformToolKeybinding() {
 		return editor_action.Failure("stage viewport is not ready for transform tool hotkeys")
 	}
 	return editor_action.Success("")
+}
+
+func (ed *Editor) stageWireframeToolCanRun(ctx editor_action.Context, req editor_action.Request) editor_action.Result {
+	if !ed.stageView.Manager().HasSelection() {
+		return editor_action.Failure("nothing is selected")
+	}
+	return ed.stageTransformToolCanRun(ctx, req)
 }
 
 func stageResult(message string, affected *editor_stage_manager.StageEntity, selected []*editor_stage_manager.StageEntity) editor_action.Result {

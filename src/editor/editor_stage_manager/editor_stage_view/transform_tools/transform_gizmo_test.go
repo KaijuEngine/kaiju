@@ -55,6 +55,19 @@ func TestTransformGizmoResizesAgainstReferenceViewport(t *testing.T) {
 	}
 }
 
+func TestTransformGizmoResizesWhenSelectionDepthChanges(t *testing.T) {
+	cam := cameras.NewStandardCamera(400, 300, 400, 300, matrix.NewVec3(0, 0, 10))
+	var gizmo TransformGizmo
+	gizmo.root.SetupRawTransform()
+	gizmo.resize(cam)
+	initial := gizmo.root.Scale().X()
+	gizmo.root.SetPosition(matrix.NewVec3(0, 0, -10))
+	gizmo.resize(cam)
+	if got := gizmo.root.Scale().X(); !matrix.Approx(got, initial*2) {
+		t.Fatalf("gizmo scale at twice the distance = %v, want %v", got, initial*2)
+	}
+}
+
 func transformGizmoWithViewportSize(viewSize, refSize matrix.Vec2, cam cameras.Camera) matrix.Vec3 {
 	gizmo := TransformGizmo{
 		stage: transformGizmoTestStage{

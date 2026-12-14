@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/render_graph_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/platform/hid"
@@ -74,6 +75,25 @@ func TestRenderGraphCreateCommentActionIsTransactional(t *testing.T) {
 	}
 	if def.UndoPolicy != editor_action.UndoPolicyTransaction {
 		t.Fatalf("create comment undo policy = %v, want transaction", def.UndoPolicy)
+	}
+}
+
+func TestStageTransformActionsWithoutSelection(t *testing.T) {
+	stage := &stage_workspace.StageWorkspace{}
+	ed := &Editor{
+		activeWorkspaces: map[string]editor_workspace.Workspace{stage_workspace.ID: stage},
+		currentWorkspace: stage,
+	}
+	ed.initializeActions()
+	for _, id := range []editor_action.ActionID{ActionStageTransformMove, ActionStageTransformRotate, ActionStageTransformScale} {
+		if result := ed.Actions().Run(editor_action.Request{ID: id}); !result.OK {
+			t.Errorf("%s rejected without a selection: %s", id, result.Error)
+		}
+	}
+	for _, id := range []editor_action.ActionID{ActionStageWireframeMove, ActionStageWireframeRotate, ActionStageWireframeScale} {
+		if ed.Actions().CanRun(editor_action.Request{ID: id}).OK {
+			t.Errorf("%s requires a selection", id)
+		}
 	}
 }
 

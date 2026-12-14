@@ -17,6 +17,7 @@ type TransformGizmo struct {
 	root         matrix.Transform
 	stage        StageInterface
 	lastCamPos   matrix.Vec3
+	lastGizmoPos matrix.Vec3
 	lastCamSize  matrix.Vec2
 	lastViewSize matrix.Vec2
 	lastRefSize  matrix.Vec2
@@ -66,11 +67,12 @@ func (t *TransformGizmo) resize(cam cameras.Camera) {
 		t.lastCamSize = camSize
 	} else {
 		camPos := cam.Position()
-		if camPos.Equals(t.lastCamPos) && viewSize.Equals(t.lastViewSize) &&
-			refSize.Equals(t.lastRefSize) {
+		if camPos.Equals(t.lastCamPos) && t.root.Position().Equals(t.lastGizmoPos) &&
+			viewSize.Equals(t.lastViewSize) && refSize.Equals(t.lastRefSize) {
 			return
 		}
 		t.lastCamPos = camPos
+		t.lastGizmoPos = t.root.Position()
 	}
 	t.lastViewSize = viewSize
 	t.lastRefSize = refSize

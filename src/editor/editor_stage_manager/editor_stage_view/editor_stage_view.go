@@ -254,9 +254,6 @@ func (v *StageView) FocusSelection() bool {
 }
 
 func (v *StageView) TransformToolState() ToolState {
-	if !v.manager.HasSelection() {
-		return ToolStateNone
-	}
 	return v.transformMan.currentTool
 }
 
@@ -397,5 +394,4 @@ func (v *StageView) DuplicateSelected(proj *project.Project) {
 	for _, e := range v.manager.HierarchyRespectiveSelection() {
 		callAttachments(e)
 	}
-	v.transformMan.EnableTranslationTool()
 }
