@@ -94,9 +94,9 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	if mode == "editor" {
 		caps = append(caps, "viewport", "capture", "actions", "ui.preview", "vfx.live")
 		register(previewLayout)
-		register(table("vfx.seek", session.Command, "kaiju.vfx.seek{time=1.2,playing=false} moves the live playhead without editing. Optional solo layer name or trigger to fire at tick zero.", effectCall))
+		register(table("vfx.seek", session.Command, "kaiju.vfx.seek{time=1.2,playing=false} moves the live playhead without editing. Optional solo layer name, parameters table or trigger to fire at tick zero.", effectCall))
 		register(table("vfx.gpu_profile", session.Command, "kaiju.vfx.gpu_profile{frames=30} samples Vulkan frame and pass timings in the active VFX workspace. Read action after commit. Includes other editor rendering. KAIJU_GPU_STATS=1 adds VFX vertex and fragment invocation counts when supported.", effectCall))
-		ops = append(ops, session.Operation{Name: "capture", Usage: "Capture editor, viewport, ui or vfx. For vfx use time in seconds or times and columns for a contact sheet. Optional trigger at tick zero."})
+		ops = append(ops, session.Operation{Name: "capture", Usage: "Capture editor, viewport, ui or vfx. For vfx use time in seconds or times and columns for a contact sheet. Optional parameters table or trigger at tick zero."})
 		ops = append(ops, editorOperations...)
 	}
 	w := &workspace{a: a, p: p, variants: map[string]variation{}, methods: methods}
@@ -124,7 +124,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	if mode == "headless" {
 		s.Capture = w.capture
 		s.Capabilities = append(s.Capabilities, "capture")
-		s.Operations = append(s.Operations, session.Operation{Name: "capture", Usage: "Windowless Vulkan geometry preview. Choose target geometry, material (first texture and tint), depth, object_ids, normals, lighting or wireframe. Optional width, height, camera, eye, lookAt, variation and time in clip seconds. Target vfx gives a CPU sprite diagnostic of the current preview, path or variation. Use time or times and columns, optional layer or trigger at tick zero."})
+		s.Operations = append(s.Operations, session.Operation{Name: "capture", Usage: "Windowless Vulkan geometry preview. Choose target geometry, material (first texture and tint), depth, object_ids, normals, lighting or wireframe. Optional width, height, camera, eye, lookAt, variation and time in clip seconds. Target vfx gives a CPU sprite diagnostic of the current preview, path or variation. Use time or times and columns, optional layer, parameters table or trigger at tick zero."})
 	}
 	return s
 }

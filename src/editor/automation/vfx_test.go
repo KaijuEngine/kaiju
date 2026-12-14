@@ -209,6 +209,102 @@ func TestHelixRecipeSession(t *testing.T) {
 	}
 }
 
+func TestVFXParameters(t *testing.T) {
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{}).Handler()
+	sample, err := os.ReadFile("../../../docs/examples/automation/vfx-parameters.lua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result := run(t, h, string(sample)); len(result.PNG) == 0 {
+		t.Fatal("missing parameter contact sheet")
+	}
+	run(t, h, `
+ local f=kaiju.vfx
+ local d=f.current()
+ assert(#d.parameters==3 and d.parameters[1].name=="charge")
+ assert(d.parameters[1].min==0 and d.parameters[1].max==1 and d.parameters[1].default==1)
+ assert(d.parameters[3].type=="vector" and d.parameters[3].vector[2]==1.8)
+ assert(d.overrides.charge==0.5 and d.overrides.tint[3]==1 and d.overrides.drift[2]==2.2)
+ assert(f.inspect{layer="Fountain"}.layer.bindings[1].target=="rate")
+ assert(f.profile{time=0.5}.live==62)
+ local replay=f.profile{time=0.5,trigger=d.trigger,parameters=d.overrides}
+ assert(replay.live==32 and replay.overrides.charge==0.5)
+ f.preview{time=0.5}`)
+	capture := func(params string) []byte {
+		frame, err := h(t.Context(), "capture", json.RawMessage(`{"target":"vfx","width":192,"height":128`+params+`}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return frame.PNG
+	}
+	preview, defaults := capture(""), capture(`,"parameters":{}`)
+	if len(preview) == 0 || bytes.Equal(preview, defaults) ||
+		!bytes.Equal(preview, capture(`,"parameters":{"charge":0.5,"tint":[0.15,0.85,1,1],"drift":[0.8,2.2,0]}`)) {
+		t.Fatal("capture did not replay the override snapshot")
+	}
+	for _, test := range []string{
+		`f.preview{parameters={charge=1.2}}`, `f.preview{parameters={charge=0,tint={1,2,3}}}`,
+		`f.profile{parameters={drift={1,2}}}`, `f.preview{parameters={missing=1}}`,
+		`kaiju.render.capture{target="vfx",parameters={tint={1,1,1,2}}}`,
+	} {
+		raw, _ := json.Marshal(Args{"script": "local f=kaiju.vfx;f.current();" + test})
+		if _, err := h(t.Context(), "execute", raw); err == nil {
+			t.Fatalf("accepted %s", test)
+		}
+	}
+	if !bytes.Equal(preview, capture("")) {
+		t.Fatal("a private capture or rejected update changed the preview")
+	}
+	run(t, h, `
+ local f=kaiju.vfx
+ local d=f.current()
+ d.parameters[1].min=0.75
+ f.patch{set={parameters=d.parameters}}
+ f.preview{time=0.5}`)
+	run(t, h, `
+ local f=kaiju.vfx
+ local d=f.current()
+ assert(d.overrides.charge==nil and d.overrides.tint[3]==1)
+ f.preview{time=0.5,parameters={}}`)
+	if !bytes.Equal(defaults, capture("")) {
+		t.Fatal("clearing overrides did not restore defaults")
+	}
+	run(t, h, `
+ local f=kaiju.vfx
+ assert(next(f.current().overrides)==nil)
+ f.patch{layer="Release",set={bindings={}}}
+ f.patch{layer="Fountain",set={bindings={}}}
+ f.patch{set={parameters={}}}
+ assert(#f.inspect().parameters==0)`)
+}
+
+func TestVFXParametersSavedSource(t *testing.T) {
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	run(t, h, `
+ local f=kaiju.vfx
+ f.create{recipe="builtin/sparks",layer="Star"}
+ f.patch{set={parameters={{name="charge",type="float",max=1,default=0}}}}
+ f.patch{layer="Star",set={bindings={{parameter="charge",target="size"}}}}
+ f.preview{parameters={charge=0.75}}`)
+	run(t, h, `
+ local f=kaiju.vfx
+ local d=f.current()
+ assert(d.parameters[1].default==0 and d.overrides.charge==0.75)
+ f.save{path="Content/Signal.vfx"}`)
+	run(t, h, `
+ local f=kaiju.vfx
+ local d=f.current()
+ local saved=f.inspect{path=d.path,layer="Star"}
+ assert(saved.parameters[1].default==0 and saved.layer.bindings[1].target=="size")
+ assert(d.overrides.charge==0.75)
+ d.parameters[1].max=0.5
+ f.patch{set={parameters=d.parameters}}
+ f.save{}`)
+	run(t, h, `local d=kaiju.vfx.current(); assert(d.overrides.charge==nil and d.parameters[1].max==0.5)`)
+}
+
 func TestVFXIsolation(t *testing.T) {
 	root, o := contentProject(t)
 	h := Session("headless", o, Permissions{Save: true}).Handler()

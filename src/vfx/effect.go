@@ -33,14 +33,16 @@ type Effect struct {
 	Seed    uint64      `json:"seed"`
 	Wind    matrix.Vec3 `json:"wind"`
 	// Markers are named times in seconds, resolved when the effect is compiled.
-	Markers map[string]matrix.Float `json:"markers,omitempty"`
-	Layers  []Layer                 `json:"layers"`
+	Markers    map[string]matrix.Float `json:"markers,omitempty"`
+	Parameters []Parameter             `json:"parameters,omitempty"`
+	Layers     []Layer                 `json:"layers"`
 }
 
 // All times are seconds. Radius is measured in the horizontal XZ plane.
 // Curves use evenly spaced keys over normalized age.
 type Layer struct {
 	Name             string       `json:"name"`
+	Bindings         []Binding    `json:"bindings,omitempty"`
 	Attach           string       `json:"attach,omitempty"`
 	Aim              string       `json:"aim,omitempty"`
 	Space            string       `json:"space,omitempty"`
@@ -199,11 +201,15 @@ type layerPlan struct {
 	strip                                  stripPlan
 	spatial                                *spatialPlan
 	events                                 *eventPlan
-	curve                                  [samples]sample
+	curve                                  *[samples]sample
+	bindings                               *bindingPlan
 }
 
 // Plan owns its baked curves and never retains the author's slices.
 type Plan struct {
+	parameters     []Parameter
+	parameterIndex map[string]int
+	velocityScale  map[string]matrix.Float // peak speed multiplier for a bound velocity
 	triggers       map[string][]route
 	order          []int
 	anchors        []string
@@ -270,6 +276,9 @@ func Compile(e Effect) (*Plan, error) {
 		return nil, fmt.Errorf("vfx: %w", err)
 	}
 	p := &Plan{name: e.Name, seed: e.Seed, wind: e.Wind, layers: make([]layerPlan, len(e.Layers))}
+	if err := p.compileParameters(e.Parameters); err != nil {
+		return nil, fmt.Errorf("vfx: %w", err)
+	}
 	names := make(map[string]bool, len(e.Layers))
 	for i, l := range e.Layers {
 		if strings.TrimSpace(l.Name) == "" || names[l.Name] {
@@ -280,6 +289,9 @@ func Compile(e Effect) (*Plan, error) {
 			return nil, fmt.Errorf("vfx: layers[%d] %q: capacity exceeds remaining budget of %d (effect limit %d)", i, l.Name, MaxParticles-p.capacity, MaxParticles)
 		}
 		if err := p.layers[i].compile(l, e.Seed, e.Markers); err != nil {
+			return nil, fmt.Errorf("vfx: layers[%d] %q: %w", i, l.Name, err)
+		}
+		if err := p.layers[i].compileBindings(l, p); err != nil {
 			return nil, fmt.Errorf("vfx: layers[%d] %q: %w", i, l.Name, err)
 		}
 		p.capacity += l.Capacity
@@ -423,6 +435,7 @@ func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Floa
 		}
 		colors[i] = matrix.ColorFromColor8(matrix.Color8{byte(rgb >> 16), byte(rgb >> 8), byte(rgb), 255})
 	}
+	p.curve = new([samples]sample)
 	for i := range p.curve {
 		t := matrix.Float(i) / (samples - 1)
 		lo, hi, f := segment(len(colors), t)

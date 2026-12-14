@@ -1,16 +1,52 @@
 package engine_entity_data_effect
 
 import (
+	"encoding/json/v2"
+	"fmt"
 	"log/slog"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/effects"
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine_entity_data/content_id"
+	"kaijuengine.com/vfx"
 )
 
 type EffectEntityData struct {
 	Id content_id.Effect `visible:"false"`
+	// Parameters stores sparse overrides as a JSON object so the component's
+	// serialized shape stays fixed even when the asset gains new controls.
+	Parameters string `visible:"false"`
+}
+
+// Overrides keeps compatible values when an edited effect has removed a
+// parameter or tightened its range. The original stage data is untouched.
+func Overrides(plan *vfx.Plan, raw string) (vfx.ParameterValues, error) {
+	values := make(vfx.ParameterValues)
+	if raw == "" {
+		return values, nil
+	}
+	if err := json.Unmarshal([]byte(raw), &values); err != nil || values == nil {
+		return vfx.ParameterValues{}, fmt.Errorf("invalid effect parameter object %q", raw)
+	}
+	if err := values.Validate(plan); err != nil {
+		return values.Compatible(plan), err
+	}
+	return values, nil
+}
+
+func ApplyOverrides(plan *vfx.Plan, b *effects.Playback, raw string) {
+	if raw == "" {
+		b.ResetParameters()
+		return
+	}
+	values, err := Overrides(plan, raw)
+	if err != nil {
+		slog.Warn("ignoring incompatible effect overrides", "effect", plan.Name(), "error", err)
+	}
+	if err := values.Apply(plan, b); err != nil {
+		slog.Error("applying effect overrides", "effect", plan.Name(), "error", err)
+	}
 }
 
 func init()              { engine.RegisterEntityData(EffectEntityData{}) }
@@ -27,6 +63,7 @@ func (d EffectEntityData) Init(e *engine.Entity, host *engine.Host) {
 		slog.Error("creating effect", "id", d.Id, "error", err)
 		return
 	}
+	ApplyOverrides(p, b, d.Parameters)
 	b.Attach(e)
 	e.OnDestroy.Add(b.Close)
 	e.AddNamedData("Effect", b)

@@ -8,6 +8,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"kaijuengine.com/matrix"
 )
 
 // Source-only fields never reach the player. Keep layer overrides as JSON
@@ -34,6 +36,7 @@ var sourceOptions = json.JoinOptions(json.RejectUnknownMembers(true),
 			}
 			return errors.ErrUnsupported
 		}),
+		json.UnmarshalFromFunc(decodeParameterFields),
 		json.UnmarshalFunc(func(data []byte, f *Flipbook) error {
 			// A sheet layout is atomic. Never inherit one dimension.
 			var layout Flipbook
@@ -47,6 +50,44 @@ var sourceOptions = json.JoinOptions(json.RejectUnknownMembers(true),
 			return nil
 		}),
 	)))
+
+// Preserve field presence during decoding. Even a zero-valued XYZ field
+// on a color input is a type mismatch, not a spelling of the default.
+func decodeParameterFields(d *jsontext.Decoder, p *Parameter) error {
+	var v struct {
+		Name    string        `json:"name"`
+		Type    string        `json:"type"`
+		Default *matrix.Float `json:"default"`
+		Min     *matrix.Float `json:"min"`
+		Max     *matrix.Float `json:"max"`
+		Color   *matrix.Color `json:"color"`
+		Vector  *matrix.Vec3  `json:"vector"`
+	}
+	if err := json.UnmarshalDecode(d, &v); err != nil {
+		return err
+	}
+	if v.Type != "float" && (v.Default != nil || v.Min != nil || v.Max != nil) ||
+		v.Type != "color" && v.Color != nil || v.Type != "vector" && v.Vector != nil {
+		return fmt.Errorf("parameter %q has fields incompatible with type %q", v.Name, v.Type)
+	}
+	*p = Parameter{Name: v.Name, Type: v.Type}
+	if v.Default != nil {
+		p.Default = *v.Default
+	}
+	if v.Min != nil {
+		p.Min = *v.Min
+	}
+	if v.Max != nil {
+		p.Max = *v.Max
+	}
+	if v.Color != nil {
+		p.Color = *v.Color
+	}
+	if v.Vector != nil {
+		p.Vector = *v.Vector
+	}
+	return nil
+}
 
 // Parse validates a .vfx source and bakes it into an immutable playback plan.
 func Parse(data []byte) (*Plan, error) {
@@ -80,7 +121,11 @@ func compileSource(data []byte) (*source, *Plan, error) {
 	if len(s.Recipes) > maxLayers || len(s.Layers) > maxLayers {
 		return nil, nil, fmt.Errorf("vfx: at most %d recipes and %d layers", maxLayers, maxLayers)
 	}
+	var params Plan
 	if len(s.Recipes) != 0 {
+		if err := params.compileParameters(s.Parameters); err != nil {
+			return nil, nil, fmt.Errorf("vfx: %w", err)
+		}
 		if err := validateMarkers(s.Markers); err != nil {
 			return nil, nil, fmt.Errorf("vfx: %w", err)
 		}
@@ -97,6 +142,9 @@ func compileSource(data []byte) (*source, *Plan, error) {
 		}
 		var check layerPlan
 		if err := check.compile(r.Layer, s.Seed, s.Markers); err != nil {
+			return nil, nil, fmt.Errorf("vfx: recipes[%q]: %w", id, err)
+		}
+		if err := check.compileBindings(r.Layer, &params); err != nil {
 			return nil, nil, fmt.Errorf("vfx: recipes[%q]: %w", id, err)
 		}
 	}

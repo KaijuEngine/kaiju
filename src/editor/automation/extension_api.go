@@ -105,7 +105,7 @@ func extensionClasses() map[string][]luaField {
 		"KaijuVFXCreate":      {opt("path", "string"), opt("name", "string"), opt("preset", "string"), opt("recipe", "string"), opt("layer", "string"), opt("source", "string|table")},
 		"KaijuVFXPatch":       {opt("layer", "string"), field("set", "table"), opt("revision", "string")},
 		"KaijuVFXInspect":     {opt("path", "string"), opt("id", "string"), opt("variation", "string"), opt("layer", "string"), opt("source", "string|table")},
-		"KaijuVFXProfile":     {opt("path", "string"), opt("id", "string"), opt("variation", "string"), opt("layer", "string"), opt("time", "number"), opt("solo", "string|string[]"), opt("moving", "boolean"), opt("trigger", "string")},
+		"KaijuVFXProfile":     {opt("path", "string"), opt("id", "string"), opt("variation", "string"), opt("layer", "string"), opt("time", "number"), opt("solo", "string|string[]"), opt("moving", "boolean"), opt("trigger", "string"), opt("parameters", "table<string, number|number[]>")},
 	}
 }
 

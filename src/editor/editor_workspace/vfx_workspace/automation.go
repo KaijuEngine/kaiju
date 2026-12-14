@@ -17,12 +17,13 @@ import (
 // PreviewOptions uses pointers to distinguish an omitted control (preserve
 // the artist's setting) from false or zero. An empty non-nil Solo clears it.
 type PreviewOptions struct {
-	Revision string
-	Time     *float64
-	Playing  *bool
-	Moving   *bool
-	Trigger  *string
-	Solo     []string
+	Revision   string
+	Time       *float64
+	Playing    *bool
+	Moving     *bool
+	Trigger    *string
+	Parameters vfx.ParameterValues
+	Solo       []string
 }
 
 func (o PreviewOptions) check(f *vfx.Effect) error {
@@ -80,7 +81,7 @@ func (w *Workspace) AutomationState(source bool) (map[string]any, error) {
 		"target": "vfx", "id": w.assetID, "path": w.sourcePath(),
 		"dirty": w.model.Dirty(), "time": p.seconds(), "duration": p.duration, "playing": !p.paused,
 		"seeking": p.seeking(), "moving": p.moving, "live": live, "dropped": dropped, "solo": solo, "muted": muted,
-		"execution": execution, "trigger": p.trigger,
+		"execution": execution, "trigger": p.trigger, "overrides": p.parameters.Clone(),
 	}
 	if source {
 		state["revision"] = w.revision()
@@ -154,6 +155,9 @@ func (w *Workspace) Publish(d *authoring.VFXDraft, o PreviewOptions, save func()
 	if o.Trigger != nil && *o.Trigger != "" && !model.Plan().HasTrigger(*o.Trigger) {
 		return fmt.Errorf("unknown VFX trigger %q", *o.Trigger)
 	}
+	if err := o.Parameters.Validate(model.Plan()); err != nil {
+		return err
+	}
 	var next *effects.Playback
 	if model != w.model {
 		next, err = effects.New(w.Host, model.Plan())
@@ -192,6 +196,12 @@ func (w *Workspace) Publish(d *authoring.VFXDraft, o PreviewOptions, save func()
 	}
 	if o.Trigger != nil {
 		w.player.setTrigger(*o.Trigger)
+		w.refreshPending = true
+	}
+	if o.Parameters != nil {
+		if err := w.player.setParameters(o.Parameters); err != nil {
+			return err
+		}
 		w.refreshPending = true
 	}
 	if o.Solo != nil {

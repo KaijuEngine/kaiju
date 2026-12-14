@@ -21,17 +21,18 @@ import (
 // VFXOptions shares time and contact sheet layout between both renderers.
 // Span and LookAt set the orthographic camera of the CPU diagnostic only.
 type VFXOptions struct {
-	Time    float64      `json:"time"`
-	Times   []float64    `json:"times"`
-	Columns int          `json:"columns"`
-	Width   int          `json:"width"`
-	Height  int          `json:"height"`
-	Span    matrix.Float `json:"span"`
-	LookAt  matrix.Vec3  `json:"lookAt"`
-	Layer   string       `json:"layer"`
-	Solo    []string     `json:"solo"`
-	Moving  *bool        `json:"moving"`
-	Trigger *string      `json:"trigger"`
+	Time       float64             `json:"time"`
+	Times      []float64           `json:"times"`
+	Columns    int                 `json:"columns"`
+	Width      int                 `json:"width"`
+	Height     int                 `json:"height"`
+	Span       matrix.Float        `json:"span"`
+	LookAt     matrix.Vec3         `json:"lookAt"`
+	Layer      string              `json:"layer"`
+	Solo       []string            `json:"solo"`
+	Moving     *bool               `json:"moving"`
+	Trigger    *string             `json:"trigger"`
+	Parameters vfx.ParameterValues `json:"parameters"`
 }
 
 // VFXSamples validates capture options for headless and editor sessions.
@@ -39,7 +40,7 @@ type VFXOptions struct {
 func VFXSamples(a Args, sheet bool) (VFXOptions, error) {
 	o := VFXOptions{Time: 1, Width: 960, Height: 540, Span: 5.5, LookAt: matrix.Vec3{0, 1, 0}}
 	opts := Args{}
-	for _, k := range []string{"time", "times", "columns", "width", "height", "span", "lookAt", "layer", "solo", "moving", "trigger"} {
+	for _, k := range []string{"time", "times", "columns", "width", "height", "span", "lookAt", "layer", "solo", "moving", "trigger", "parameters"} {
 		if v, ok := a[k]; ok {
 			if v == nil {
 				return o, fmt.Errorf("vfx: %s cannot be null", k)
@@ -140,7 +141,16 @@ func (o *VFXOptions) replay(ctx context.Context, data []byte) (*vfxReplay, error
 	if s.trigger != "" && !plan.HasTrigger(s.trigger) {
 		return nil, fmt.Errorf("vfx: unknown trigger %q", s.trigger)
 	}
+	if err := o.Parameters.Validate(plan); err != nil {
+		return nil, err
+	}
 	s.player, _ = plan.NewPool(1).Acquire()
+	if o.Parameters != nil {
+		if err := o.Parameters.Apply(plan, s.player); err != nil {
+			s.player.Release()
+			return nil, err
+		}
+	}
 	if s.trigger != "" {
 		s.player.Trigger(s.trigger)
 	}
@@ -255,7 +265,8 @@ func profileVFX(ctx context.Context, data []byte, a Args) (any, error) {
 	}
 	return Args{
 		"name": s.plan.Name(), "time": o.Times[0], "ticks": len(timings), "moving": s.moving, "trigger": s.trigger,
-		"capacity": s.plan.Capacity(), "renderCapacity": s.plan.RenderCapacity(), "live": live, "visible": visible, "peakLive": s.peakLive, "dropped": dropped, "layers": layers,
+		"overrides": o.Parameters.Clone(),
+		"capacity":  s.plan.Capacity(), "renderCapacity": s.plan.RenderCapacity(), "live": live, "visible": visible, "peakLive": s.peakLive, "dropped": dropped, "layers": layers,
 		"measurement": "Single-thread CPU Step from tick zero, excluding setup, bounds and rendering",
 		"cpuTotalNs":  total.Nanoseconds(), "cpuMeanNs": total.Nanoseconds() / int64(len(timings)),
 		"cpuP95Ns": timings[(95*len(timings)-1)/100].Nanoseconds(),
@@ -339,7 +350,7 @@ func captureVFX(ctx context.Context, data []byte, a Args) (mcp.Result, error) {
 	result := Args{"target": "vfx", "name": s.plan.Name(), "renderer": "CPU sprite diagnostic",
 		"limitations": "Approximate geometry, decals and blending. No project textures, scene depth, lights, distortion or post-processing. Use editor capture for final appearance.",
 		"width":       o.Width, "height": o.Height, "columns": o.Columns, "rows": o.Rows(), "frames": frames,
-		"lookAt": o.LookAt, "span": o.Span, "solo": o.Solo, "moving": s.moving, "trigger": s.trigger}
+		"lookAt": o.LookAt, "span": o.Span, "solo": o.Solo, "moving": s.moving, "trigger": s.trigger, "overrides": o.Parameters.Clone()}
 	if len(frames) == 1 {
 		result["time"] = o.Times[0]
 	}

@@ -150,6 +150,8 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 			// Uncovered HDR pixels must contribute no light before OIT
 			// resolves against them and the compositor supplies the sky.
 			clears[i] = vk.ClearValue{}
+		} else if bg := view.Options.WorldBackground; i == 0 && renderPass.construction.Name == "opaque" && bg[3] > 0 {
+			clears[i].SetColor(bg[:])
 		} else {
 			clears[i].SetColor([]float32{c.R, c.G, c.B, c.A})
 		}

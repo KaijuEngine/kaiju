@@ -165,6 +165,39 @@ return report
   A headless player can collide with authored shapes. Use the game to test
   scene physics and custom collision queries.
 
+### Drive exposed parameters
+
+[Aurora signal](../examples/automation/vfx-parameters.lua) binds one charge
+control to a fountain's emission rate and a shockwave's size. Run it in a
+fresh VFX workspace, then change the color and direction at the same tick.
+
+```lua
+local fx = kaiju.vfx
+local current = fx.current()
+local controls = current.overrides
+controls.tint = {1, 0.24, 0.1, 1}
+controls.drift = {-0.8, 2.2, 0}
+fx.preview{parameters=controls, time=0.5, playing=false}
+kaiju.render.capture{target="vfx", time=0.5}
+return current.parameters
+```
+
+- Read `inspect().parameters` for authored names, types, defaults and float
+  ranges. Read `inspect{layer="Fountain"}.layer.bindings` for the targets.
+  Use `patch{set={parameters=...}}` to replace declarations and
+  `patch{layer="Fountain", set={bindings=...}}` to replace a layer's bindings.
+  Clear a list with `{}`. Each edit must leave every reference valid.
+- `preview` and live `seek` accept a complete `parameters` table. Supply
+  numbers, three-component XYZ arrays or four-component RGBA arrays by exact
+  name. `parameters={}` restores all defaults. Omit the option to preserve
+  compatible overrides when editing the current effect. Invalid names, types
+  and ranges reject the whole update. Overrides never modify the saved asset.
+- Capturing the current effect replays its overrides from tick zero. Use
+  MCP `capture` with `{"target":"vfx","time":0.5,"parameters":{"charge":1}}`
+  for a one-shot comparison. Saved assets, private variations and `profile`
+  start from authored defaults. Pass `fx.profile{time=0.5,parameters=current.overrides,trigger=current.trigger}`
+  to profile the same parameter and event settings.
+
 Try the [Helix study](../examples/automation/helix.lua) in a fresh workspace.
 It builds a beam, coil, trails, mesh burst, decal, refraction and a point light
 using the same recipes as the inspector. To change winding in an open study,

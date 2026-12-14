@@ -17,7 +17,7 @@ the draft in memory. Save before closing the editor or disabling the workspace.
 
 ## Choose a starting effect
 
-![Vulkan gallery of all thirteen built-in effects](../img/vfx-library.png)
+![Vulkan gallery of all fourteen built-in effects](../img/vfx-library.png)
 
 Select a name in **Effect library** above the effect name. The original stays
 available for comparison and the first **Save** creates a project asset.
@@ -40,6 +40,7 @@ a useful frame to pause and edit.
 | Skyfall | `skyfall` | 1.04 s | Change the burst count on **Flying embers**. |
 | Event Horizon | `event-horizon` | 2.20 s | Change the vortex strength of **Inner orbit**. |
 | Solar Wind | `solar-wind` | 3.00 s | Solo **Polar jets** and compare the motion paths. |
+| Arcane Charge | `arcane-charge` | 2.25 s | Drag **charge** from 0.5 to 1.5, change **tint** and fire **release**. |
 
 The gallery uses the game renderer with a separate camera for each
 composition. A dark floor receives light and decals in the ground scenes.
@@ -91,6 +92,45 @@ to find a preset, change one layer and capture four frames without saving.
   On macOS use Command in place of Ctrl. Saving preserves recipe references,
   unused definitions, explicit overrides and the schema link. Editing an
   instance changes its overrides. Edit shared recipe definitions in the source.
+
+### Drive multiple layers with one control
+
+Open [Arcane Charge](../examples/vfx/arcane-charge.vfx). Under **Parameters**,
+choose **charge** and drag the **Preview** slider. The orb grows, the seal
+brightens, more sparks rise and the ribbons turn faster. Choose **release**
+under **At start** and replay to see the shockwave and burst. Adjust **tint**
+and **drift** to change the palette and the acceleration of the sparks.
+**Reset all** clears preview values. **Default** changes the asset.
+
+![Two simultaneous Arcane Charge instances. The orange instance on the right fires release.](../img/vfx-charge.png)
+
+1. Pick **Float**, **Color** or **Vector** and click **+**. Give the
+   parameter a unique name. Float controls need a range and a default.
+2. Select a layer. Expand **Parameter bindings**, choose a **Property**
+   and select a compatible parameter. Repeat on other properties and layers.
+   Each property accepts one binding. Disconnect bindings before deleting
+   a parameter. Renaming updates references within this effect.
+3. Save and place the effect on the Stage. Select an instance to change
+   its values in **Details**. Press Enter or leave a numeric field to commit
+   the edit. Use the reset arrow to inherit that parameter's default again.
+   Only overrides are stored on the entity. Renaming a parameter requires
+   updating any Stage overrides and gameplay code that use the old name.
+
+In source, declare up to 128 controls in the effect's `parameters` array.
+For example, `{"name":"charge","type":"float","min":0,"max":2,"default":1}`
+defines a multiplier. Put `"bindings":[{"parameter":"charge","target":"rate"}]`
+on any layer with a positive base rate. Budget capacity for the maximum
+rate. Both the validator and `vfxcheck` include the declared upper bound.
+
+| Type and default field | Layer targets | Behavior |
+|---|---|---|
+| `float`, `default` in a nonnegative range | `rate`, `size`, `opacity`, `emission`, `speed`, `motion.0.strength` | Multiply the authored value. Rate affects continuous births. Speed scales initial velocity and spread. Motion indices start at zero. |
+| `color`, `color` as linear RGBA in [0,1] | `color` | Multiply the color curve and opacity, including live particles. |
+| `vector`, `vector` as XYZ | `offset`, `velocity`, `acceleration`, `target` | Replace the property. Target is relative to a beam without an aim anchor. A world-space `SetTarget` takes priority. |
+
+Use [Lua or MCP](../engine/automation.md#drive-exposed-parameters) to inspect
+bindings, try values and capture a frame. For a Stage effect, pass an object
+such as `fields={Id=assetId, Parameters={charge=1.5, drift={-0.65,0,0}}}`.
 
 ### Time the layers
 
@@ -743,6 +783,28 @@ count. Small layers stay on the calling thread. On amd64, layers without
 motion operations can use SSE2 for wind, acceleration, retirement and curve
 sampling. Use `go test -tags=purego ./vfx` to exercise the portable fallback.
 
+### Control an instance from gameplay
+
+Both `vfx.Player` and `effects.Playback` support typed controls. For a
+playback named `spell` created from `vfx.CompilePreset("arcane-charge")`,
+update values on the host thread before stepping. Call `Trigger` once on
+release. An attached instance steps automatically.
+
+```go
+spell.SetFloat("charge", 1.5)
+spell.SetColor("tint", matrix.Color{1, .25, .04, 1})
+spell.SetVector("drift", matrix.Vec3{.8, 0, 0})
+spell.Trigger("release")
+```
+
+Use `plan.Parameters()` during setup to discover controls. The typed
+setters return false for an expired lease, unknown name, wrong type or
+invalid value. Writes take effect together at the next fixed tick.
+`Restart()` preserves overrides. `ResetParameters()` restores all defaults
+without rewinding. Each new lease starts with defaults. For tooling,
+`vfx.ParameterValues.Apply` validates and replaces a complete set of
+overrides. Use the typed setters for allocation-free frame updates.
+
 ## GPU execution
 
 Open [Solar Wind](../examples/vfx/solar-wind.vfx) and scrub to 3 seconds.
@@ -752,7 +814,9 @@ for the effect. On a supported device the disk uses GPU compute, the jets
 use GPU analytical motion and the small core uses CPU particles. The draft
 and saved asset use the same fields on all three paths. Additive layers
 need a visible background. The editor supplies a sky. In a game with no
-opaque geometry, set a sky environment with positive exposure on the view.
+opaque geometry, set a sky environment with positive exposure on the view
+or set an opaque `RenderViewOptions.WorldBackground` when creating it.
+Stage viewports use a neutral background when the scene has no sky.
 
 `effects.New` and `effects.Reserve` select GPU execution for eligible layers
 with capacity at least 16,384. This threshold avoids a dispatch for every
@@ -768,9 +832,12 @@ can read the transformed result without allocating or changing simulation state.
 
 | Path | Selection | Work on each rendered view |
 |---|---|---|
-| Analytical | No motion operations, zero wind response, lifetime up to 4,096 ticks | Recreate each birth from its serial and evaluate position and velocity at the current age under constant acceleration. |
-| Compute | Wind response or motion operations, lifetime up to 240 ticks | Keep position and velocity on the device and apply drag, turbulence, vortex, wind and acceleration in authored order. |
+| Analytical | No motion operations, zero wind response, constant acceleration, lifetime up to 4,096 ticks | Recreate each birth from its serial and evaluate position and velocity at the current age. |
+| Compute | Wind response, bound acceleration or motion operations, lifetime up to 240 ticks | Keep position and velocity on the device and apply drag, turbulence, vortex, wind and acceleration in authored order. |
 | CPU | Other layers, including variable lifetimes, beams, ribbons, meshes, shards, lights, distortion and decals | Run the existing fixed-step simulation and capture visible instances. |
+
+Rate, offset and appearance bindings preserve GPU eligibility. A binding
+to speed, velocity or a motion strength selects CPU simulation for that layer.
 
 For manual control, use `effects.ReserveCPU(host, plan, count)` or
 `effects.ReserveGPU(host, plan, count)` and acquire a playback from the pool.
@@ -884,6 +951,8 @@ Set-Location ..
 .\kaijuengine.com.exe -integrationtest=campfire
 .\kaijuengine.com.exe -integrationtest=effect-preview
 .\kaijuengine.com.exe -integrationtest=vfx-workspace
+.\kaijuengine.com.exe -integrationtest=stage-vfx-parameters
+.\kaijuengine.com.exe -integrationtest=vfx-parameters
 .\kaijuengine.com.exe -integrationtest=vfx-library
 .\kaijuengine.com.exe -integrationtest=automation-vfx
 .\kaijuengine.com.exe -integrationtest=violet-ascension
@@ -1190,3 +1259,43 @@ Run `-integrationtest=vfx-workspace` to exercise collider and event edits
 through the inspector and verify the saved file. Run `-integrationtest=automation-vfx`
 to replay the triggered shower in the live editor and compare a capture
 of the impact rings with the trigger disabled.
+
+## Phase 13 parameter checks
+
+Run `-integrationtest=vfx-parameters` to drive two leases of Arcane Charge
+with different colors, charge levels and drift. Only the right instance
+receives `release`. The test compares live counts and rendered colors,
+then writes `integration_test_vfx_charge.png`. After 180 warmup frames,
+360 rendered frames recorded zero Go allocations and zero collections.
+The two analytical layers and four CPU layers had no dropped births.
+
+Run `-integrationtest=stage-vfx-parameters` to edit a placed effect, reset
+one control, undo, redo and check a new tint after an asset save. The
+test checks the resulting pixels in a Stage with no other geometry.
+
+To measure per-frame control changes with one million live sprites,
+run the following commands from the root after building the editor.
+
+```powershell
+$env:KAIJU_VFX_PARAMETERS = '1'
+$env:KAIJU_VFX_MOTION = '0'
+.\kaijuengine.com.exe -integrationtest=vfx-million
+$env:KAIJU_VFX_MOTION = '1'
+.\kaijuengine.com.exe -integrationtest=vfx-million
+Remove-Item Env:KAIJU_VFX_PARAMETERS, Env:KAIJU_VFX_MOTION
+```
+
+The Windows amd64 debug editor ran at 1280×720 on an RTX 4080 SUPER
+with Vulkan validation disabled and full draw quality. Each run varied
+emission and tint each tick, warmed up for 120 frames, measured 240 frames
+and checked the rendered image after timing. The ranges cover two runs
+per path.
+
+| Motion and varying vector | Mean wall time per frame | GPU compute median | GPU additive median | Go heap allocations and collections |
+|---|---:|---:|---:|---:|
+| Analytical, offset | 1.162–1.163 ms | 0.104 ms | 0.846–0.847 ms | 0 |
+| Drag and turbulence, acceleration | 1.264–1.282 ms | 0.227–0.229 ms | 0.842–0.846 ms | 0 |
+
+These local measurements exclude setup, driver
+memory and screenshot readback. Authoring edits, JSON conversion and
+asset reloads take place outside the gameplay allocation measurement.

@@ -52,7 +52,12 @@
  #guides { position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; }
  #vfxTracks.expanded { height:46%; }
  #vfxView.expanded, #vfxSide.expanded { height:calc(54% - var(--ed-menu-bar-height) - 42px - var(--ed-status-bar-height)); }
- #scrub { flex:1; height:15px; background-color:#302D2B; padding:0; border:none; }
+ #scrub, #fxParamSlider { flex:1; height:15px; background-color:#302D2B; padding:0; border:none; }
+ #fxParamSlider { width:100%; }
+ #fxParamFields, #fxParamPanel, .paramValue { width:100%; }
+ #fxParamPanel .toolRow input[type="text"], #fxParamPanel .toolRow select { font-size:12px; min-width:0; }
+ #fxParamPanel .paramSwatch { height:24px; width:28px; cursor:pointer; border-radius:3px; }
+ #fxParamPanel .paramReset { font-size:12px; height:23px; }
  #ruler { height:25px; }
  #vfxStatus, #sourceState, #vfxStats { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:12px; color:#D2CBC6; }
  #vfxStatus { width:100%; height:28px; padding:5px 12px; color:#EFC6AC; background-color:#201F1E; }
@@ -111,6 +116,47 @@
   </div>
   <div id="previewTriggerRow" class="toolRow"><span class="faint">At start</span>
    <select class="grow" id="previewTrigger" onchange="previewTrigger" title="Fire a named trigger at the start of each preview. This does not change the saved effect."></select>
+  </div>
+  <div class="toolRow">
+   <span class="section grow">Parameters</span>
+   <select class="grow" id="fxParamType" title="New parameter type"><option value="float" selected>Float</option><option value="color">Color</option><option value="vector">Vector</option></select>
+   <button class="glyph accent" id="fxParamAdd" title="Add an exposed parameter" onclick="fxParamAdd">&#xE145;</button>
+  </div>
+  {{define "paramValue"}}
+   <div id="fx{{.}}FloatRow" class="toolRow">
+    <span class="faint">{{.}}</span><input id="fx{{.}}Float" class="grow" type="text" onsubmit="fxParamSubmit" />
+   </div>
+   <div id="fx{{.}}VectorRow" class="paramValue">
+    <span class="faint">{{.}} XYZ</span>
+    <div class="toolRow">
+     <input id="fx{{.}}X" type="text" class="grow" title="X" onsubmit="fxParamSubmit" />
+     <input id="fx{{.}}Y" type="text" class="grow" title="Y" onsubmit="fxParamSubmit" />
+     <input id="fx{{.}}Z" type="text" class="grow" title="Z" onsubmit="fxParamSubmit" />
+    </div>
+   </div>
+   <div id="fx{{.}}ColorRow" class="toolRow">
+    <span class="faint">{{.}}</span><input id="fx{{.}}Color" type="text" class="grow" title="#RRGGBB or #RRGGBBAA" onsubmit="fxParamSubmit" />
+    <div id="fx{{.}}Swatch" class="paramSwatch" title="Choose color" onclick="fxParamColor"></div>
+   </div>
+  {{end}}
+  <div id="fxParamPanel">
+   <div class="toolRow">
+    <select id="fxParamPick" class="grow" onchange="fxParamPick" title="Select an exposed parameter"></select>
+    <button class="glyph" id="fxParamRemove" title="Remove an unbound parameter" onclick="fxParamRemove">&#xE872;</button>
+   </div>
+   <div id="fxParamFields">
+    <div class="toolRow"><span class="faint">Name</span><input id="fxParamName" type="text" class="grow" title="Renames the parameter across all layers" onsubmit="fxParamSubmit" /></div>
+    <div id="fxParamRange" class="toolRow"><span class="faint">Range</span>
+     <input id="fxParamMin" type="text" class="grow" title="Minimum" onsubmit="fxParamSubmit" />
+     <input id="fxParamMax" type="text" class="grow" title="Maximum" onsubmit="fxParamSubmit" />
+    </div>
+    {{template "paramValue" "Default"}}
+    {{template "paramValue" "Preview"}}
+    <div class="toolRow">
+     <input id="fxParamSlider" type="range" title="Adjust the preview without editing the saved default" onchange="fxParamSlide" />
+     <button class="paramReset" id="fxParamReset" title="Clear all preview overrides" onclick="fxParamReset">Reset all</button>
+    </div>
+   </div>
   </div>
   <div class="section">Layers</div>
   <div class="toolRow"><select class="grow" id="vfxRecipe"></select><button class="accent" id="addLayer" onclick="addLayer">Add</button></div>
@@ -173,6 +219,13 @@
 	<div class="fxTitle">Layer inspector</div>
 	<div class="fxRow"><span class="fxLabel">Name</span><input id="fxName" type="text" onsubmit="fxSubmit" /></div>
 	<div id="fxRecipe">Recipe</div>
+	<div class="fxBox" id="fxBindings">
+		{{template "fxHeading" "Parameter bindings"}}
+		<div class="fxBody">
+			<div class="fxRow"><span class="fxLabel">Property</span><select id="fxBindTarget" onchange="fxBindTarget" title="Choose a layer property. Bound properties show their parameter."></select></div>
+			<div class="fxRow"><span class="fxLabel" id="fxBindLabel">Multiply by</span><select id="fxBindSource" onchange="fxBindSource" title="Use one exposed parameter to drive multiple properties or layers."></select></div>
+		</div>
+	</div>
 	<div class="fxBox">
 		{{template "fxHeading" "Emission"}}
 		<div class="fxBody">

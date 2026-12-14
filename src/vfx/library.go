@@ -33,6 +33,7 @@ var presets = []Preset{
 	{"skyfall", "Skyfall", "Cinematic", "A falling comet breaks into a shower of fiery fragments.", 1.04},
 	{"event-horizon", "Event Horizon", "Cinematic", "A dark star with opposing accretion streams collapses in a flash.", 2.2},
 	{"solar-wind", "Solar Wind", "Cinematic", "A dense rotating disk surrounds two polar jets.", 3},
+	{"arcane-charge", "Arcane Charge", "Gameplay", "Adjust charge, tint and drift, then trigger release for a ring and a starburst.", 2.25},
 }
 
 // Library returns the built-in effects in gallery order. Unlike Recipes,

@@ -96,7 +96,7 @@ func encodeVFX(obj args) ([]byte, error) {
 	// the corresponding inherited recipe field.
 	normalize := func(raw any) {
 		l, _ := raw.(args)
-		for _, key := range []string{"motion", "events"} {
+		for _, key := range []string{"motion", "events", "bindings"} {
 			if m, ok := l[key].(args); ok && len(m) == 0 {
 				l[key] = []any{}
 			}
@@ -105,6 +105,9 @@ func encodeVFX(obj args) ([]byte, error) {
 		if b, ok := emission["bursts"].(args); ok && len(b) == 0 {
 			emission["bursts"] = []any{}
 		}
+	}
+	if v, ok := obj["parameters"].(args); ok && len(v) == 0 {
+		obj["parameters"] = []any{}
 	}
 	layers, _ := obj["layers"].([]any)
 	for _, layer := range layers {
@@ -222,8 +225,23 @@ func (v *VFXDraft) edit(name string, a args) ([]byte, error) {
 func (v *VFXDraft) Revision() string { return fmt.Sprintf("%x", sha256.Sum256(v.Data)) }
 
 func (v *VFXDraft) info(report vfx.Report) args {
+	// The asset omits zero-valued fields. Always expose meaningful zeros
+	// to a script that wants to inspect or edit a declaration in place.
+	parameters := make([]args, len(report.Parameters))
+	for i, p := range report.Parameters {
+		def := args{"name": p.Name, "type": p.Type}
+		switch p.Type {
+		case "float":
+			def["min"], def["max"], def["default"] = p.Min, p.Max, p.Default
+		case "color":
+			def["color"] = p.Color
+		case "vector":
+			def["vector"] = p.Vector
+		}
+		parameters[i] = def
+	}
 	return args{"path": v.Path, "id": v.ID, "new": v.ID == "", "revision": v.Revision(),
-		"valid": true, "name": report.Name, "capacity": report.Capacity, "layers": report.Layers,
+		"valid": true, "name": report.Name, "capacity": report.Capacity, "layers": report.Layers, "parameters": parameters,
 		"textures": report.Textures, "meshes": report.Meshes, "renderCapacity": report.RenderCapacity}
 }
 

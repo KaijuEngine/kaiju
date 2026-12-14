@@ -188,3 +188,60 @@ func TestCapturePreservesLivePreview(t *testing.T) {
 		t.Fatal("capture leaked or changed the artist's transport")
 	}
 }
+
+func TestLiveParameterSnapshot(t *testing.T) {
+	w := headlessWorkspace(t)
+	if err := w.model.Edit(func(e *vfx.Effect) {
+		e.Parameters = []vfx.Parameter{{Name: "tint", Type: "color", Color: matrix.ColorWhite()}}
+		l := vfx.Shockwave("Ring")
+		l.Bindings = []vfx.Binding{{Parameter: "tint", Target: "color"}}
+		e.Layers = []vfx.Layer{l}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	active := bindPreview(t, &w.player, *w.model.Effect(), true)
+	rev := w.revision()
+	publish := func(values vfx.ParameterValues) error {
+		return w.Publish(&authoring.VFXDraft{}, PreviewOptions{Time: new(.25), Parameters: values}, nil)
+	}
+	values := vfx.ParameterValues{"tint": []any{1, 0, 0, 1}}
+	if err := publish(values); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, &w.player)
+	red := active.Sprites(0)[0]
+	if red.Color[0] <= 0 || red.Color[1] != 0 || red.Color[2] != 0 {
+		t.Fatal("override missing", red)
+	}
+	state, err := w.AutomationState(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values["tint"].([]any)[0] = 0
+	state["overrides"].(vfx.ParameterValues)["tint"].([]any)[1] = 1
+	if publish(vfx.ParameterValues{"missing": 2}) == nil || w.player.seeking() ||
+		!slices.Equal(w.player.parameters["tint"].([]any), []any{1, 0, 0, 1}) {
+		t.Fatal("rejected input or a borrowed array changed the preview")
+	}
+	plan := w.model.Plan()
+	player, _ := plan.NewPool(1).Acquire()
+	c := w.beginCapture(&testPreview{player, make([]bool, 1)}, plan, w.player.duration, nil)
+	if err := c.SetParameters(vfx.ParameterValues{"tint": matrix.ColorBlue()}); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, &c.player)
+	if player.Sprites(0)[0].Color[2] <= 0 || player.Sprites(0)[0].Color[0] != 0 {
+		t.Fatal("capture did not isolate the new tint")
+	}
+	c.Close()
+	if c.SetParameters(nil) == nil || active.Sprites(0)[0] != red || w.revision() != rev {
+		t.Fatal("capture changed the artist's revision or playback")
+	}
+	if err := publish(vfx.ParameterValues{}); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, &w.player)
+	if active.Sprites(0)[0] == red || w.revision() != rev {
+		t.Fatal("reset must restore the original appearance without editing")
+	}
+}

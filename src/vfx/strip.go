@@ -240,7 +240,7 @@ func (h Player) syncBeamFrames() {
 		if s.strip == nil || s.strip.frames == nil {
 			continue
 		}
-		end := h.beamEnd(s, &h.slot.pool.plan.layers[i])
+		end := h.beamEnd(s, s.plan)
 		heads := h.worldSprites(i)
 		for j := range heads {
 			b := &heads[j]
@@ -280,7 +280,7 @@ func (h Player) RenderSprites(layer int) []Sprite {
 	if p == nil {
 		return heads
 	}
-	l := &h.slot.pool.plan.layers[layer]
+	l := s.plan
 	p.quads = p.quads[:0]
 	if p.history != nil {
 		for i := range heads {

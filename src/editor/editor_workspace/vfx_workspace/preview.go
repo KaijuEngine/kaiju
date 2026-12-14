@@ -122,11 +122,14 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	}
 	maps.Copy(actions, w.timelineFuncs())
 	maps.Copy(actions, w.inspectorFuncs())
+	maps.Copy(actions, w.parameterFuncs())
 	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/effect_preview.go.html", nil, actions); err != nil {
 		return err
 	}
 	w.element("scrub").UI.ToSlider().SetBGColor(matrix.NewColor(.16, .15, .15, 1))
 	w.element("scrub").UI.ToSlider().SetFGColor(matrix.NewColor(1, .55, .35, 1))
+	w.fx("ParamSlider").UI.ToSlider().SetBGColor(matrix.NewColor(.16, .15, .15, 1))
+	w.fx("ParamSlider").UI.ToSlider().SetFGColor(matrix.NewColor(1, .55, .35, 1))
 	w.element("newMarker").UI.ToInput().SetSubmitOnBlur(false)
 	for _, preset := range vfx.Library() {
 		w.element("vfxPreset").UI.ToSelect().AddOption(preset.Name, preset.ID)

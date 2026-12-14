@@ -52,7 +52,26 @@ func vfxMillion(host *engine.Host) {
 	if os.Getenv("KAIJU_VFX_MOTION") == "1" {
 		layer.Motion = []vfx.Motion{{Type: "drag", Strength: .4}, {Type: "turbulence", Strength: .2, Frequency: 2, Speed: 1}}
 	}
-	plan, err := vfx.Compile(vfx.Effect{Version: vfx.Version, Name: "Million sparks", Layers: []vfx.Layer{layer}})
+	source := vfx.Effect{Version: vfx.Version, Name: "Million sparks", Layers: []vfx.Layer{layer}}
+	controlled := os.Getenv("KAIJU_VFX_PARAMETERS") == "1"
+	if controlled {
+		// Keep lifetime, population and draw count identical to the baseline.
+		target := "offset"
+		if len(layer.Motion) != 0 {
+			target = "acceleration"
+		}
+		source.Parameters = []vfx.Parameter{
+			{Name: "gain", Type: "float", Default: 1, Max: 2},
+			{Name: "tint", Type: "color", Color: matrix.ColorWhite()},
+			{Name: "drift", Type: "vector"},
+		}
+		source.Layers[0].Bindings = []vfx.Binding{
+			{Parameter: "gain", Target: "emission"},
+			{Parameter: "tint", Target: "color"},
+			{Parameter: "drift", Target: target},
+		}
+	}
+	plan, err := vfx.Compile(source)
 	if err != nil {
 		panic(err)
 	}
@@ -87,6 +106,14 @@ func vfxMillion(host *engine.Host) {
 	low, high := 100, 0
 	i := -warmup
 	host.AddAnimationUpdate(func(float64) {
+		if controlled {
+			wave := matrix.Sin(matrix.Float(i) * .05)
+			if !field.SetFloat("gain", 1+wave*.15) ||
+				!field.SetColor("tint", matrix.Color{1, .8 + wave*.2, 1, 1}) ||
+				!field.SetVector("drift", matrix.Vec3{wave * .08, 0, 0}) {
+				panic("invalid million-spark parameter update")
+			}
+		}
 		field.Step(vfx.Tick, matrix.Vec3Zero())
 		i++
 		if i == 0 {

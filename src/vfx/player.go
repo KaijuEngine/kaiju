@@ -30,6 +30,7 @@ type lifetime struct {
 }
 
 type stream struct {
+	plan       *layerPlan // Shared unless this lease drives layer properties.
 	rng        rand.PCG
 	carry      float64
 	tickIndex  uint64
@@ -46,19 +47,21 @@ type stream struct {
 }
 
 type slot struct {
-	pool       *Pool
-	index      int
-	next       *slot
-	generation uint64
-	seed       uint64
-	wind       matrix.Vec3
-	target     matrix.Vec3
-	hasTarget  bool
-	elapsed    float64
-	streams    []stream
-	pose       *playbackPose
-	query      CollisionQuery
-	stopEvents bool
+	pool        *Pool
+	index       int
+	next        *slot
+	generation  uint64
+	seed        uint64
+	wind        matrix.Vec3
+	target      matrix.Vec3
+	hasTarget   bool
+	elapsed     float64
+	streams     []stream
+	pose        *playbackPose
+	query       CollisionQuery
+	stopEvents  bool
+	inputs      []parameterInput
+	inputsDirty bool
 }
 
 // Pool reserves all simulation and sprite memory up front. Use it and its
@@ -111,6 +114,7 @@ func (p *Plan) newPool(count, gpuMinCapacity int) *Pool {
 		pool.free = s
 		s.streams, streams = streams[:len(p.layers):len(p.layers)], streams[len(p.layers):]
 		for j := range p.layers {
+			s.streams[j].plan = &p.layers[j]
 			if gpu != nil && gpu[j] != nil {
 				s.streams[j].gpu = gpu[j].newStream()
 				continue
@@ -123,6 +127,7 @@ func (p *Plan) newPool(count, gpuMinCapacity int) *Pool {
 	}
 	p.reserveSpatial(slots)
 	p.reserveEvents(slots)
+	p.reserveParameters(slots)
 	return pool
 }
 
@@ -150,6 +155,11 @@ func (p *Pool) AcquireSeeded(seed uint64) (Player, bool) {
 		clear(s.pose.anchors)
 	}
 	h := Player{s, s.generation}
+	h.ResetParameters()
+	if s.inputsDirty {
+		// GPUStream exposes the appearance table even before the first tick.
+		s.applyParameters()
+	}
 	h.Restart()
 	return h, true
 }
@@ -311,15 +321,18 @@ func (h Player) Step(dt float64, origin matrix.Vec3) {
 		return
 	}
 	s.elapsed += min(dt, 0.25)
+	if s.inputsDirty && s.elapsed >= Tick {
+		s.applyParameters()
+	}
 	for s.elapsed >= Tick {
 		s.elapsed -= Tick
 		if order := s.pool.plan.order; order != nil {
 			for _, i := range order {
-				s.streams[i].tick(&s.pool.sim, &s.pool.plan.layers[i], origin, s.wind)
+				s.streams[i].tick(&s.pool.sim, s.streams[i].plan, origin, s.wind)
 			}
 		} else {
 			for i := range s.streams {
-				s.streams[i].tick(&s.pool.sim, &s.pool.plan.layers[i], origin, s.wind)
+				s.streams[i].tick(&s.pool.sim, s.streams[i].plan, origin, s.wind)
 			}
 		}
 		h.syncBeamFrames()

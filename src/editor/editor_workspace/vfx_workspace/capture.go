@@ -38,7 +38,14 @@ func (w *Workspace) BeginCapture(times []float64, solo []string, variation []byt
 	if err != nil {
 		return nil, err
 	}
-	return w.beginCapture(next, plan, previewDuration(effect), solo), nil
+	c := w.beginCapture(next, plan, previewDuration(effect), solo)
+	if variation == nil && len(w.player.parameters) != 0 {
+		if err := c.SetParameters(w.player.parameters); err != nil {
+			c.Close()
+			return nil, err
+		}
+	}
+	return c, nil
 }
 
 func (w *Workspace) beginCapture(next previewPlayback, plan *vfx.Plan, duration float64, solo []string) *PreviewCapture {
@@ -83,6 +90,14 @@ func (c *PreviewCapture) SetTrigger(name string) error {
 	return nil
 }
 
+// SetParameters replaces all overrides on the private capture playback.
+func (c *PreviewCapture) SetParameters(values vfx.ParameterValues) error {
+	if c.w.capture != c {
+		return errors.New("VFX capture closed")
+	}
+	return c.player.setParameters(values)
+}
+
 // Sample requests a seek and reports progress without blocking the UI thread.
 // An empty result means the next workspace update must advance the simulation.
 func (c *PreviewCapture) Sample(at *float64) (map[string]any, error) {
@@ -104,7 +119,7 @@ func (c *PreviewCapture) Sample(at *float64) (map[string]any, error) {
 			visible += n
 		}
 	}
-	return map[string]any{"name": p.plan.Name(), "time": p.seconds(), "tick": p.frame, "visible": visible, "moving": p.moving, "trigger": p.trigger}, nil
+	return map[string]any{"name": p.plan.Name(), "time": p.seconds(), "tick": p.frame, "visible": visible, "moving": p.moving, "trigger": p.trigger, "overrides": p.parameters.Clone()}, nil
 }
 
 func (c *PreviewCapture) Close() {

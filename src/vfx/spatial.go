@@ -303,10 +303,13 @@ func (h Player) stepSpatial(dt float64, source matrix.Mat4) {
 		h.refreshAttachments()
 		return
 	}
+	if s.inputsDirty {
+		s.applyParameters()
+	}
 	for ; steps > 0; steps-- {
 		for _, i := range s.pool.plan.order {
-			l := &s.pool.plan.layers[i]
 			st := &s.streams[i]
+			l := st.plan
 			if st.spatial == nil {
 				st.tick(&s.pool.sim, l, source.ExtractPosition(), s.wind)
 				continue
@@ -340,7 +343,7 @@ func (h Player) refreshAttachments() {
 				continue
 			}
 			h.resolve(i, 0)
-			st.spatial.publish(&h.slot.pool.plan.layers[i], st.sprites)
+			st.spatial.publish(st.plan, st.sprites)
 		}
 	}
 	h.syncBeamFrames()
@@ -348,7 +351,7 @@ func (h Player) refreshAttachments() {
 
 func (h Player) resolve(i, steps int) {
 	s := h.slot
-	l := &s.pool.plan.layers[i]
+	l := s.streams[i].plan
 	a, p := s.streams[i].spatial, l.spatial
 	frame := s.pose.source
 	missing := false
@@ -370,7 +373,7 @@ func (h Player) resolve(i, steps int) {
 			// parent eligible for GPU execution.
 			external = true
 			frame = matrix.Mat4Identity()
-			frame.SetTranslation(s.pose.source.ExtractPosition().Add(s.pool.plan.layers[p.index].offset))
+			frame.SetTranslation(s.pose.source.ExtractPosition().Add(parent.plan.offset))
 			break
 		}
 		frame = parent.spatial.frame
@@ -382,7 +385,7 @@ func (h Player) resolve(i, steps int) {
 				missing = true
 			}
 		} else if p.kind == endAttachment {
-			beam := &s.pool.plan.layers[p.index]
+			beam := parent.plan
 			frame.SetTranslation(h.beamEnd(parent, beam))
 			// The fallback endpoint already follows the interpolated parent.
 			aim := beam.spatial.aim

@@ -27,6 +27,7 @@ type inspectorState struct {
 	eventSources                     []string
 	drag                             *vfx.Layer
 	peak                             matrix.Float
+	parameters                       parameterInspector
 }
 
 func (w *Workspace) inspectorFuncs() map[string]func(*document.Element) {
@@ -198,6 +199,7 @@ func (w *Workspace) refreshInspector() {
 	s.motion = w.showPage("Motion", s.motion, len(l.Motion))
 	w.refreshAttachments(l)
 	w.refreshEvents(l)
+	w.refreshParameters(l)
 	s.burst = w.showPage("Burst", s.burst, len(l.Emission.Bursts))
 	w.fx("BurstFields").UI.SetVisibility(len(l.Emission.Bursts) != 0)
 	path := l.Emission.Shape == "path"
@@ -446,6 +448,9 @@ func (s *inspectorState) setField(l *vfx.Layer, id, value string) error {
 
 func setShape(l *vfx.Layer, shape string) {
 	a := &l.Appearance
+	if a.Shape == "beam" && shape != "beam" {
+		l.Bindings = slices.DeleteFunc(l.Bindings, func(b vfx.Binding) bool { return b.Target == "target" })
+	}
 	l.Aim = ""
 	a.Mesh, a.Segments, a.Coil, a.Turns, a.Target = "", 0, 0, 0, matrix.Vec3{}
 	a.Shape = shape
@@ -544,6 +549,7 @@ func (w *Workspace) orderMotion(e *document.Element) {
 	if l := w.inspectedLayer(); l != nil && j >= 0 && j < len(l.Motion) {
 		w.editLayer(func(l *vfx.Layer) {
 			l.Motion[i], l.Motion[j] = l.Motion[j], l.Motion[i]
+			w.inspector.parameters.remapMotionBindings(l, i, j)
 			w.inspector.motion = j
 		})
 	}
@@ -619,6 +625,7 @@ func (w *Workspace) inspectorPage(e *document.Element) {
 				l.Motion = append(l.Motion, defaultMotion("drag"))
 			} else {
 				l.Motion = slices.Delete(l.Motion, s.motion, s.motion+1)
+				s.parameters.remapMotionBindings(l, s.motion, -1)
 			}
 		})
 	}

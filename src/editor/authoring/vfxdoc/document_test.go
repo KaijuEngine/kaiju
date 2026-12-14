@@ -48,6 +48,47 @@ func openExample(t *testing.T) *Document {
 	return d
 }
 
+func TestParameterRecipeEdits(t *testing.T) {
+	raw := strings.Replace(example, `"version": 1,`, `"version":1,
+		"parameters":[{"name":"power","type":"float","default":1,"max":2}],`, 1)
+	raw = strings.Replace(raw, `"rate": 4,`, `"rate":4, "bindings":[{"target":"size","parameter":"power"}],`, 1)
+	raw = strings.Replace(raw, `"name":"Smoke",`, `"name":"Smoke","bindings":[{"target":"opacity","parameter":"power"}],`, 1)
+	d, err := New([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Edit(func(e *vfx.Effect) {
+		e.Parameters[0].Default = 4
+		e.Layers[0].Bindings[0].Target = "bad"
+	}); err == nil || d.Effect().Parameters[0].Default != 1 || d.Effect().Layers[0].Bindings[0].Target != "size" {
+		t.Fatal("invalid edit mutated borrowed parameter storage")
+	}
+	if err := d.RenameParameter("power", "charge"); err != nil {
+		t.Fatal(err)
+	}
+	if _, flattened := d.source.Layers[0].Overrides["bindings"]; flattened {
+		t.Fatal("rename flattened an inherited recipe binding")
+	}
+	for _, l := range d.Effect().Layers {
+		if len(l.Bindings) != 1 || l.Bindings[0].Parameter != "charge" {
+			t.Fatal("reference was not renamed", l.Bindings)
+		}
+	}
+	if !d.Undo() || string(d.Data()) != raw || !d.Redo() {
+		t.Fatal("rename did not round-trip in one undo step")
+	}
+	if err := d.Edit(func(e *vfx.Effect) {
+		e.Parameters[0].Default = .5
+		e.Layers[1].Bindings = nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if d.Effect().Parameters[0].Default != .5 || len(d.Effect().Layers[1].Bindings) != 0 ||
+		string(d.source.Layers[1].Overrides["bindings"]) != "[]" || d.Recipe(1) != "wave" {
+		t.Fatalf("explicit empty override or parameter edit missing\n%s", d.Data())
+	}
+}
+
 func TestRecipeOverrides(t *testing.T) {
 	d := openExample(t)
 	if !slices.Contains(d.Recipes(), "wave") || !slices.Contains(d.Recipes(), "builtin/spiral") {

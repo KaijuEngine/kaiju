@@ -131,6 +131,29 @@ func automationVFX(host *engine.Host) {
 				panic("trigger did not produce visible collision rings")
 			}
 			run(`local f=kaiju.vfx; assert(f.current().trigger=="rain");f.save{path="Content/Shower.vfx"}`)
+			controls, err := os.ReadFile("docs/examples/automation/vfx-parameters.lua")
+			check(err)
+			sheet = run(string(controls))
+			check(os.WriteFile("integration_test_vfx_parameters.png", sheet.PNG, 0600))
+			run(`local d=kaiju.vfx.current()
+   assert(d.parameters[1].default==1 and d.overrides.charge==0.5 and d.live==32)`)
+			reject(`local f=kaiju.vfx; f.current(); f.patch{set={name="Rejected"}}; f.preview{parameters={charge=2}}`)
+			signal := func(options session.Args) []byte {
+				options["target"], options["time"] = "vfx", 0.5
+				frame, err := call("capture", options)
+				check(err)
+				return frame.PNG
+			}
+			if bytes.Equal(signal(session.Args{}), signal(session.Args{"parameters": session.Args{"charge": 0}})) {
+				panic("VFX capture ignored charge override")
+			}
+			run(`local d=kaiju.vfx.current()
+   assert(d.name=="Aurora signal" and d.overrides.charge==0.5 and d.live==32)`)
+			run(`kaiju.vfx.seek{time=0.5,parameters={}}`)
+			run(`local f=kaiju.vfx;assert(next(f.current().overrides)==nil)
+   f.preview{parameters={charge=0.25},time=0.5,playing=false}`)
+			run(`local f=kaiju.vfx;assert(f.current().overrides.charge==0.25);f.save{path="Content/Signal.vfx"}`)
+			run(`local f=kaiju.vfx; assert(f.inspect{path="Content/Signal.vfx"}.parameters[1].default==1)`)
 			rendered, err := call("execute", session.Args{
 				"script":  `local fx=kaiju.vfx; fx.create{preset="violet-ascension"}; assert(#fx.inspect().layers==15); fx.preview{time=2.25,playing=false}`,
 				"capture": session.Args{"target": "vfx", "times": []float64{0.65, 1.95, 2.15, 2.7}, "columns": 2, "width": 1440, "height": 810},

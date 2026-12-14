@@ -52,6 +52,11 @@ func testVFXWorkspace(host *engine.Host) {
 		return e
 	}
 	click := func(id string) { get(id).UI.ExecuteEvent(ui.EventTypeClick) }
+	submit := func(id, text string) {
+		field := get(id).UI
+		field.ToInput().SetTextWithoutEvent(text)
+		field.ExecuteEvent(ui.EventTypeSubmit)
+	}
 	checkLayers := func(want int) {
 		if got := len(get("trackList").Children) - 1; got != want {
 			fail(fmt.Sprintf("expected %d layers, got %d", want, got))
@@ -208,6 +213,51 @@ func testVFXWorkspace(host *engine.Host) {
 			must(err)
 			if rain.Layers[0].Collision.Center[1] != .25 || rain.Layers[2].Events[0].Source != "Drizzle" {
 				fail("collision or event edits did not persist")
+			}
+			click("fxParamAdd")
+		case 80:
+			submit("fxParamName", "rippleScale")
+		case 82:
+			submit("fxDefaultFloat", "0.85")
+		case 84:
+			get("fxBindTarget").UI.ToSelect().PickOptionByLabel("size")
+			get("fxBindSource").UI.ToSelect().PickOptionByLabel("rippleScale")
+		case 86:
+			click("undoEffect")
+		case 88:
+			if get("fxBindSource").UI.ToSelect().Value() != "" {
+				fail("undo did not release parameter binding")
+			}
+			click("redoEffect")
+		case 90:
+			if get("fxBindSource").UI.ToSelect().Value() != "rippleScale" {
+				fail("redo did not restore parameter binding")
+			}
+			get("fxInspector").UIPanel.ResetScroll()
+			get("vfxSide").UIPanel.ScrollToChild(get("fxParamSlider").UI)
+			get("fxParamSlider").UI.ToSlider().SetValue(.5)
+		case 97:
+			if get("fxPreviewFloat").UI.ToInput().Text() != "0.5" {
+				fail("parameter slider did not update the preview")
+			}
+			img, err := captureScreenshotImage(host)
+			must(err)
+			must(writeScreenshotImage(img, "integration_test_vfx_parameter_editor.png"))
+			click("saveEffect")
+			state, err := w.AutomationState(false)
+			must(err)
+			data, err := fs.ReadFile(state["path"].(string))
+			must(err)
+			rain, err := vfx.Decode(data)
+			must(err)
+			if len(rain.Parameters) == 0 || rain.Parameters[len(rain.Parameters)-1].Default != .85 ||
+				len(rain.Layers[2].Bindings) == 0 || rain.Layers[2].Bindings[0] != (vfx.Binding{Target: "size", Parameter: "rippleScale"}) {
+				fail("saving the preview lost its binding or saved the override")
+			}
+			click("fxParamReset")
+		case 99:
+			if get("fxPreviewFloat").UI.ToInput().Text() != "0.85" {
+				fail("reset did not restore authored defaults")
 			}
 			w.Close()
 			w.Shutdown()

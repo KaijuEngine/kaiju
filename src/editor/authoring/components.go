@@ -2,6 +2,7 @@ package authoring
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -25,6 +26,7 @@ import (
 	animation "kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	tween "kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/vfx"
 )
 
 // The original shorthand names remain available independently of source
@@ -211,11 +213,36 @@ func (d *Document) editComponents(e *entity, a args) error {
 			if !ok || value == nil {
 				return fmt.Errorf("invalid field %s.%s", name, key)
 			}
+			if schema.ID == effect.BindingKey() && key == "Parameters" {
+				if table, ok := value.(args); ok {
+					data, err := json.Marshal(table)
+					if err != nil {
+						return fmt.Errorf("effect.Parameters: %w", err)
+					}
+					value = string(data)
+				}
+			}
 			converted, err := d.fieldValue(f.Type, value)
 			if err != nil {
 				return fmt.Errorf("%s.%s: %w", name, key, err)
 			}
 			binding.Fields[key] = converted
+		}
+		if schema.ID == effect.BindingKey() {
+			if raw, _ := binding.Fields["Parameters"].(string); raw != "" && raw != "{}" {
+				id, _ := binding.Fields["Id"].(content_id.Effect)
+				draft, err := openVFX(d, "", string(id))
+				if err != nil {
+					return fmt.Errorf("effect.Parameters: %w", err)
+				}
+				plan, err := vfx.Parse(draft.Data)
+				if err != nil {
+					return err
+				}
+				if _, err := effect.Overrides(plan, raw); err != nil {
+					return err
+				}
+			}
 		}
 		if idx < 0 {
 			e.DataBinding = append(e.DataBinding, binding)

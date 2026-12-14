@@ -59,10 +59,10 @@ func TestStdioLegacy(t *testing.T) {
 }
 
 func TestVFXCaptureOptions(t *testing.T) {
-	if err := validate("capture", json.RawMessage(`{"target":"vfx","trigger":"rain","moving":false}`)); err != nil {
+	if err := validate("capture", json.RawMessage(`{"target":"vfx","trigger":"rain","moving":false,"parameters":{"charge":0.4,"tint":[1,0,1,1]}}`)); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range []string{`{"trigger":true}`, `{"moving":"true"}`, `{"moving":null}`} {
+	for _, args := range []string{`{"trigger":true}`, `{"moving":"true"}`, `{"moving":null}`, `{"parameters":[]}`, `{"parameters":null}`} {
 		if err := validate("capture", json.RawMessage(args)); err == nil {
 			t.Errorf("accepted invalid capture %s", args)
 		}

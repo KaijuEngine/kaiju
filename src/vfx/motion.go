@@ -61,12 +61,11 @@ func compileMotion(ops []Motion) ([]motionPlan, error) {
 				return nil, fmt.Errorf("motion[%d] drag needs nonnegative strength", i)
 			}
 			p.kind = drag
-			p.gain = matrix.Pow(matrix.Float(math.E), -op.Strength*Tick)
 		case "turbulence":
 			if op.Strength < 0 || !finite(op.Frequency) || op.Frequency <= 0 || !finite(op.Speed) {
 				return nil, fmt.Errorf("motion[%d] turbulence needs nonnegative strength, positive frequency and finite speed", i)
 			}
-			p.kind, p.gain = turbulence, op.Strength*Tick
+			p.kind = turbulence
 			p.frequency, p.speed, p.seed = op.Frequency, op.Speed, op.Seed
 		case "vortex":
 			length := op.Axis.Length()
@@ -74,15 +73,26 @@ func compileMotion(ops []Motion) ([]motionPlan, error) {
 				return nil, fmt.Errorf("motion[%d] vortex needs a nonzero axis and a nonzero angular speed of at most half a turn per tick", i)
 			}
 			p.kind, p.axis = vortex, op.Axis.Shrink(length)
-			angle := op.Strength * Tick
-			halfSin := matrix.Sin(angle * .5)
-			p.gain = matrix.Sin(angle) * tickRate
-			p.inward = 2 * halfSin * halfSin * tickRate
 		default:
 			return nil, fmt.Errorf("motion[%d] unknown type %q", i, op.Type)
 		}
+		p.setStrength(op.Strength)
 	}
 	return plan, nil
+}
+
+func (p *motionPlan) setStrength(strength matrix.Float) {
+	switch p.kind {
+	case drag:
+		p.gain = matrix.Pow(matrix.Float(math.E), -strength*Tick)
+	case turbulence:
+		p.gain = strength * Tick
+	case vortex:
+		angle := strength * Tick
+		halfSin := matrix.Sin(angle * .5)
+		p.gain = matrix.Sin(angle) * tickRate
+		p.inward = 2 * halfSin * halfSin * tickRate
+	}
 }
 
 func (l *layerPlan) applyMotion(b *Sprite, seconds matrix.Float, origin matrix.Vec3, seed uint32) {

@@ -60,11 +60,13 @@ func TestSchema(t *testing.T) {
 		"emission": Emission{}, "burst": Burst{}, "motion": Motion{},
 		"appearance": Appearance{}, "flipbook": Flipbook{},
 		"collision": Collision{}, "event": Event{},
+		"parameter": Parameter{}, "binding": Binding{},
 	} {
 		check(value, slices.Sorted(maps.Keys(doc.Defs[name].Properties)))
 	}
 	layer := doc.Defs["layer"].Properties
 	if doc.Properties["version"].Const != Version || doc.Properties["layers"].MaxItems != maxLayers ||
+		doc.Properties["parameters"].MaxItems != MaxParameters || layer["bindings"].MaxItems != MaxBindings ||
 		doc.Properties["recipes"].MaxProperties != maxLayers || doc.Properties["markers"].MaxProperties != maxMarkers ||
 		layer["capacity"].Maximum != MaxParticles || layer["rate"].Maximum != MaxParticles ||
 		layer["ratePerUnit"].Maximum != MaxParticles || layer["inheritVelocity"].Maximum != 1 ||

@@ -18,7 +18,8 @@ const (
 	maxGPUStreams = 64
 )
 
-// GPUPlan contains immutable parameters shared by every lease of one layer.
+// GPUPlan contains layer parameters. Layers with exposed style controls
+// reserve a private curve per lease, updated before sampling each tick.
 // Lifetime is in simulation ticks and may be fractional. Seed is the
 // default folded layer seed. Use GPUStream.Seed when capturing a lease.
 type GPUPlan struct {
@@ -70,6 +71,9 @@ type GPUStream struct {
 }
 
 func (l *layerPlan) gpuEligible(minCapacity int) bool {
+	if l.bindings != nil && l.bindings.cpu {
+		return false
+	}
 	if l.events != nil || l.capacity < minCapacity || l.lifetime[0] != l.lifetime[1] || l.strip.segments != 0 || l.emission.path != nil {
 		return false
 	}
@@ -89,7 +93,7 @@ func (l *layerPlan) gpuEligible(minCapacity int) bool {
 }
 
 func (l *layerPlan) analytical() bool {
-	return len(l.motion) == 0 && l.windResponse == 0
+	return len(l.motion) == 0 && l.windResponse == 0 && (l.bindings == nil || !l.bindings.acceleration)
 }
 
 // GPURequirements describes one stream before allocating its pool. Device
@@ -173,7 +177,7 @@ func (p *Plan) NewGPUPool(count, minCapacity int) *Pool {
 
 // GPUStream borrows the GPU stream, or nil for CPU layers and expired leases.
 // Its contents, including the two History slices, are read-only until the
-// next mutation. Plan remains immutable across restarts.
+// next mutation. Snapshot Plan.Curve as well for parameterized layers.
 func (h Player) GPUStream(layer int) *GPUStream {
 	if !h.Valid() || layer < 0 || layer >= len(h.slot.streams) {
 		return nil

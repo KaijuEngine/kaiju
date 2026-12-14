@@ -214,7 +214,9 @@ func (s *stream) births(l *layerPlan) int {
 		s.burstIndex++
 	}
 	distance := l.spatial != nil && l.spatial.rate > 0
-	if !p.loop && (tick+1 == p.duration || (l.rate == 0 && !distance && s.burstIndex == len(p.bursts))) {
+	// A multiplier of zero can silence an otherwise continuous source
+	// temporarily. Only an authored burst-only layer drains after its last burst.
+	if !p.loop && (tick+1 == p.duration || (l.peakRate() == 0 && !distance && s.burstIndex == len(p.bursts))) {
 		s.stopped = true
 	}
 	if s.spatial != nil {

@@ -1,6 +1,7 @@
 package authoring
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -181,6 +182,15 @@ func entityInfo(e *entity, parent *location) args {
 	for _, b := range e.DataBinding {
 		if name := componentNames[b.RegistraionKey]; name != "" {
 			components[name] = cloneValue(b.Fields)
+			if name == "effect" {
+				fields := components[name].(args)
+				if raw, ok := fields["Parameters"].(string); ok {
+					values := args{}
+					if raw == "" || json.Unmarshal([]byte(raw), &values) == nil {
+						fields["Parameters"] = values
+					}
+				}
+			}
 			if name == v["kind"] {
 				v["fields"] = components[name]
 			}

@@ -312,6 +312,19 @@ func (p *Pool) Close() {
 
 func (b *Playback) SetWind(w matrix.Vec3) bool { return b.player.SetWind(w) }
 
+// Exposed inputs take effect together on the next simulation tick.
+// Invalid values and expired leases leave the current settings unchanged.
+func (b *Playback) SetFloat(name string, value matrix.Float) bool {
+	return b.player.SetFloat(name, value)
+}
+func (b *Playback) SetColor(name string, value matrix.Color) bool {
+	return b.player.SetColor(name, value)
+}
+func (b *Playback) SetVector(name string, value matrix.Vec3) bool {
+	return b.player.SetVector(name, value)
+}
+func (b *Playback) ResetParameters() { b.player.ResetParameters() }
+
 // Trigger queues named secondary births for the next simulation tick.
 func (b *Playback) Trigger(name string) bool { return b.player.Trigger(name) }
 

@@ -82,6 +82,16 @@ func check(out io.Writer, path string, data []byte, expand, asJSON bool) error {
 		}{path, report})
 	}
 	fmt.Fprintf(out, "%s: %s, %d layers, %d particle slots, %d render slots including strips\n", path, report.Name, len(report.Layers), report.Capacity, report.RenderCapacity)
+	for _, p := range report.Parameters {
+		switch p.Type {
+		case "float":
+			fmt.Fprintf(out, "  float %q = %g [%g, %g]\n", p.Name, p.Default, p.Min, p.Max)
+		case "color":
+			fmt.Fprintf(out, "  color %q = %s\n", p.Name, p.Color.Hex())
+		case "vector":
+			fmt.Fprintf(out, "  vector %q = %v\n", p.Name, p.Vector)
+		}
+	}
 	for _, l := range report.Layers {
 		if l.EventBudget > 0 {
 			fmt.Fprintf(out, "  %q allows up to %d event births per tick beyond scheduled emission\n", l.Name, l.EventBudget)

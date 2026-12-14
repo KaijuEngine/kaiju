@@ -41,6 +41,7 @@ func (e *Effect) Layer(name string) (*Layer, bool) {
 // the layer's random stream.
 func (l Layer) Clone(name string) Layer {
 	l.Name = name
+	l.Bindings = slices.Clone(l.Bindings)
 	l.Emission.Bursts = slices.Clone(l.Emission.Bursts)
 	l.Emission.Path = slices.Clone(l.Emission.Path)
 	l.Motion = slices.Clone(l.Motion)

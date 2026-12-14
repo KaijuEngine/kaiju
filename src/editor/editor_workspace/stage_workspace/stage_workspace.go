@@ -42,24 +42,25 @@ func init() {
 
 type StageWorkspace struct {
 	common_workspace.CommonWorkspace
-	ed             editor_workspace.WorkspaceEditorInterface
-	stageView      *editor_stage_view.StageView
-	pageData       WorkspaceUIData
-	hierarchyDoc   *document.Document
-	detailsDoc     *document.Document
-	contentDoc     *document.Document
-	contentUI      WorkspaceContentUI
-	hierarchyUI    WorkspaceHierarchyUI
-	detailsUI      WorkspaceDetailsUI
-	stageViewport  stageWorkspaceStageViewport
-	viewMenu       stageViewMenu
-	cameraPreview  stageWorkspaceCameraPreview
-	isOpen         bool
-	toolbar        *document.Element
-	hideTree       bool
-	hideDetails    bool
-	maximized      bool
-	openStageSubID events.Id
+	ed               editor_workspace.WorkspaceEditorInterface
+	stageView        *editor_stage_view.StageView
+	pageData         WorkspaceUIData
+	hierarchyDoc     *document.Document
+	detailsDoc       *document.Document
+	contentDoc       *document.Document
+	contentUI        WorkspaceContentUI
+	hierarchyUI      WorkspaceHierarchyUI
+	detailsUI        WorkspaceDetailsUI
+	stageViewport    stageWorkspaceStageViewport
+	viewMenu         stageViewMenu
+	cameraPreview    stageWorkspaceCameraPreview
+	isOpen           bool
+	toolbar          *document.Element
+	hideTree         bool
+	hideDetails      bool
+	maximized        bool
+	openStageSubID   events.Id
+	effectSavedSubID events.Id
 }
 
 func (w *StageWorkspace) ID() string          { return ID }
@@ -118,6 +119,7 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 		w.OpenStage(stageID)
 		ed.SelectWorkspace(ID)
 	})
+	w.effectSavedSubID = ed.Events().OnContentChangesSaved.Add(w.refreshEffect)
 	w.loadLastOpenStage()
 	return nil
 }
@@ -203,6 +205,7 @@ func (w *StageWorkspace) Shutdown() {
 	w.contentUI.contentLoader.Stop()
 	if w.ed != nil {
 		w.ed.Events().OnRequestOpenStage.Remove(w.openStageSubID)
+		w.ed.Events().OnContentChangesSaved.Remove(w.effectSavedSubID)
 	}
 	w.destroyPanelDocuments()
 	w.CommonShutdown()

@@ -13,6 +13,7 @@ import (
 // Keep playback on the host thread. A transport can also drive an unrendered
 // player, using exactly the same timeline and replay logic.
 type previewPlayback interface {
+	vfx.ParameterSetter
 	Restart()
 	Trigger(string) bool
 	Step(float64, matrix.Vec3)
@@ -29,6 +30,8 @@ type transport struct {
 	preview              previewPlayback
 	plan                 *vfx.Plan
 	trigger              string
+	parameters           vfx.ParameterValues
+	liveEdit             bool
 	filters              []layerFilter
 	hidden, reversed     bool
 	paused, loop, moving bool
@@ -80,6 +83,14 @@ func (t *transport) install(next previewPlayback, plan *vfx.Plan, reset bool) {
 		t.preview.Close()
 	}
 	t.preview, t.plan, t.filters = next, plan, filters
+	t.liveEdit = false
+	if len(t.parameters) > 0 {
+		t.parameters = t.parameters.Compatible(plan)
+		if err := t.parameters.Apply(plan, next); err != nil {
+			next.ResetParameters()
+			t.parameters = nil
+		}
+	}
 	if t.trigger != "" && !plan.HasTrigger(t.trigger) {
 		t.trigger = ""
 	}
@@ -125,11 +136,32 @@ func (t *transport) setTrigger(name string) {
 	}
 }
 
+// Automation, paused edits and captures replay with overrides from tick zero.
+// During live playback an artist can change controls without restarting an
+// ongoing burst or rewinding to the start on every slider movement.
+func (t *transport) setParameters(values vfx.ParameterValues) error {
+	return t.applyParameters(values, true)
+}
+
+func (t *transport) applyParameters(values vfx.ParameterValues, replay bool) error {
+	if err := values.Apply(t.plan, t.preview); err != nil {
+		return err
+	}
+	t.parameters = values.Clone()
+	if replay || t.paused || t.seeking() {
+		t.rewind()
+	} else {
+		t.liveEdit = true
+	}
+	return nil
+}
+
 func (t *transport) rewind() {
 	if t.preview != nil {
 		t.preview.Restart()
 	}
 	t.frame = -1
+	t.liveEdit = false
 }
 
 func (t *transport) restart() {
@@ -150,6 +182,9 @@ func (t *transport) seeking() bool    { return t.preview != nil && t.frame != t.
 
 func (t *transport) seek(seconds float64) {
 	if !matrix.IsNaN(seconds) {
+		if t.liveEdit {
+			t.rewind()
+		}
 		t.target = int(matrix.Round(min(max(seconds, 0), t.duration) / vfx.Tick))
 		t.fraction, t.paused = 0, true
 	}

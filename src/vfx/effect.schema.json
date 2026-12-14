@@ -14,6 +14,10 @@
       "type": "integer", "minimum": 0, "maximum": 18446744073709551615, "default": 0
     },
     "wind": { "$ref": "#/$defs/vector", "description": "Acceleration scaled by each layer's windResponse." },
+    "parameters": {
+      "description": "Named controls shared by layer bindings. Names must be unique and float defaults must be within their inclusive range.",
+      "type": "array", "maxItems": 128, "items": { "$ref": "#/$defs/parameter" }
+    },
     "markers": {
       "description": "Named times shared by emission.at and burst.at.",
       "type": "object", "maxProperties": 128,
@@ -39,10 +43,19 @@
   "examples": [
     {
       "version": 1, "name": "Arcane release", "seed": 42,
+      "parameters": [
+        { "name": "charge", "type": "float", "min": 0, "max": 2, "default": 1 },
+        { "name": "tint", "type": "color", "color": [0.7, 0.9, 1, 1] },
+        { "name": "drift", "type": "vector", "vector": [0, 1.5, 0] }
+      ],
       "markers": { "release": 1.6 },
       "layers": [
-        { "name": "Charge", "recipe": "builtin/spiral" },
-        { "name": "Pulse", "recipe": "builtin/shockwave", "emission": { "at": "release" } }
+        { "name": "Charge", "recipe": "builtin/spiral", "bindings": [
+            { "parameter": "charge", "target": "emission" },
+            { "parameter": "drift", "target": "velocity" }
+        ] },
+        { "name": "Pulse", "recipe": "builtin/shockwave", "emission": { "at": "release" },
+          "bindings": [{ "parameter": "charge", "target": "size" }, { "parameter": "tint", "target": "color" }] }
       ]
     },
     {
@@ -88,11 +101,49 @@
     "localName": { "$ref": "#/$defs/name", "not": { "pattern": "^builtin/" } },
     "seconds": { "type": "number", "minimum": 0, "maximum": 3600 },
     "vector": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+    "parameter": {
+      "type": "object", "additionalProperties": false, "required": ["name", "type"],
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "type": { "enum": ["float", "color", "vector"] },
+        "min": { "type": "number", "minimum": 0, "default": 0 },
+        "max": { "type": "number", "exclusiveMinimum": 0 },
+        "default": { "type": "number", "minimum": 0, "default": 0 },
+        "color": {
+          "description": "RGBA multiplier.",
+          "type": "array", "minItems": 4, "maxItems": 4,
+          "items": { "type": "number", "minimum": 0, "maximum": 1 }
+        },
+        "vector": { "$ref": "#/$defs/vector" }
+      },
+      "oneOf": [
+        { "properties": { "type": { "const": "float" }, "color": false, "vector": false }, "required": ["max"] },
+        { "properties": { "type": { "const": "color" }, "min": false, "max": false, "default": false, "vector": false } },
+        { "properties": { "type": { "const": "vector" }, "min": false, "max": false, "default": false, "color": false } }
+      ]
+    },
+    "binding": {
+      "type": "object", "additionalProperties": false, "required": ["parameter", "target"],
+      "properties": {
+        "parameter": { "$ref": "#/$defs/name" },
+        "target": {
+          "description": "Floats and colors multiply authored values. Vectors replace XYZ. Motion indices start at zero.",
+          "anyOf": [
+            { "enum": ["rate", "size", "emission", "opacity", "speed", "color", "velocity", "acceleration", "offset", "target"] },
+            { "type": "string", "pattern": "^motion[.]([0-9]|1[0-5])[.]strength$" }
+          ]
+        }
+      }
+    },
     "layer": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "name": { "$ref": "#/$defs/name" },
+        "bindings": {
+          "description": "One control per target. Use [] to clear bindings inherited from a recipe.",
+          "type": "array", "maxItems": 26, "items": { "$ref": "#/$defs/binding" }
+        },
         "recipe": {
           "description": "Start with a built-in or local recipe. Override individual layer, emission, collision or appearance fields. Arrays and flipbook replace the complete value.",
           "anyOf": [

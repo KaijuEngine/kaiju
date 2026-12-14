@@ -10,6 +10,7 @@ import (
 // Report describes a checked source without reserving a player. Asset IDs
 // include those in unused recipes, even if all instances override them.
 type Report struct {
+	Parameters     []Parameter   `json:"parameters,omitempty"`
 	Name           string        `json:"name"`
 	Capacity       int           `json:"capacity"`
 	Layers         []LayerBudget `json:"layers"`
@@ -41,7 +42,7 @@ func Validate(data []byte) (Report, error) {
 		textures[r.Appearance.Texture] = struct{}{}
 		meshes[r.Appearance.Mesh] = struct{}{}
 	}
-	report := Report{Name: p.name, Capacity: p.capacity, Layers: make([]LayerBudget, len(p.layers))}
+	report := Report{Name: p.name, Capacity: p.capacity, Layers: make([]LayerBudget, len(p.layers)), Parameters: p.Parameters()}
 	for i := range p.layers {
 		l := &p.layers[i]
 		report.Layers[i] = LayerBudget{Name: l.name, Capacity: l.capacity, Peak: l.peak(), RatePerUnit: s.Effect.Layers[i].RatePerUnit}
@@ -72,7 +73,7 @@ func (l *layerPlan) peak() uint64 {
 	if !e.loop && e.duration > 0 {
 		window = min(window, e.duration)
 	}
-	total := uint64(matrix.Ceil(float64(window) * l.rate / tickRate))
+	total := uint64(matrix.Ceil(float64(window) * l.peakRate() / tickRate))
 	n := len(e.bursts)
 	if n == 0 {
 		return total
