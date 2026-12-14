@@ -1,36 +1,140 @@
-![kaiju-engine-logo](https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/kaiju_engine_text_wide_logo.png)
+![Kaiju Engine](https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/kaiju_engine_text_wide_logo.png)
 
 # Kaiju Engine
-Kaiju is a traditionally designed and coded, 2D/3D game engine written in Go (Golang) backed by Vulkan. The goal of the engine is to use a modern, easy, systems level programming language, with a focus on simplicity, to create a new kind of game engine.
 
-- 📄 2D / 🧊 3D Game Engine
-- 🖥️ Built-in editor 
-- 🪟 Windows, 🐧 Linux, 🍎 Mac, 🤖 Android
-- 🎊 Particle systems
-- ⏯️ 2D/3D Animation
-- 🎶 Music, SFX, and 3D sound sources
-- 🔣 UI - Custom built system with optional HTML/CSS markup
-- 🪄 Live shader updates on GLSL changes
-- 🔌 [Hot-reloadable Lua extensions and native Go plugins](docs/editor/plugins.md)
-- 🚚 Faster builds than other game engines
-- 🔥 Better performance than other game engines
-- ⚠️🚧🏗️👷‍♂️ Work in progress, under heavy development
+Kaiju was traditionally coded over the past 10 years to create 2D/3D games, I now build on my design and learnings with AI acceleration. My goal, someone who dabbles in art as a hobby, is to create an engine that gives control for artists, and AI acceleration to developers.
 
-## Sponsor the project
-If you like the project, and would like to support it, please consider [becomming a sponsor on GitHub](https://github.com/sponsors/BrentFarris).
+## Art + AI Development
 
-## Join the community
-- [GitHub repository](https://github.com/KaijuEngine/kaiju)
-- [Discord server](https://discord.gg/8rFPEu8U52)
-- [Brent Farris on X/Twitter](https://twitter.com/ShieldCrush)
-- [Mailing list](https://www.freelists.org/list/kaijuengine)
+**Why waste your tokens building engines, when you can build games?**
 
-## ⚠️ WORK IN PROGRESS ⚠️
-Though the engine is production ready, the editor **_is not_**, feel free to join and contribute to its development.
+Stop wasting your time and tokens having your AI generate complete games. Instead, build off a constantly improving game engine like Kaiju and spend more of your time and tokens making your actual games. Kaiju aims to not just be a toy game demo/showcase engine, it aims to be a complete end-to-end, high performance, modern game engine to create actual completed games. We build the power/performance, the renderer, the tools, and the infrastructure; you build your games.
 
-For the latest updates, please join the [Discord](https://discord.gg/HYj7Dh7ke3) or check my [Twitter/X](https://twitter.com/ShieldCrush).
+Kaiju is aiming to be the Blender of game engines. The entire system is scriptable and has a built-in Model Context Protocol (MCP) server. You have tools to fine tune your creations and you have the raw power to change anything about the engine with just a single prompt.
 
-Please review the Ad-Hoc [editor readme](https://github.com/KaijuEngine/kaiju/blob/master/src/editor/README.md)
+## An open source 2D and 3D game engine written in Go
+
+Kaiju pairs a **Vulkan renderer** with a **visual game editor**. Write gameplay in Go or Lua, build levels by hand, and connect an AI coding agent through the built-in **Model Context Protocol (MCP) server**. You can use the editor and ship your game without an AI connection.
+
+[Start with the editor](docs/getting_started/start_with_editor.md) · [Make a game in Go](docs/getting_started/start_without_editor.md) · [Connect an MCP client](docs/engine/automation_mcp.md#choose-a-connection) · [Build from source](#build-kaiju-from-source)
+
+**Project status** — The editor is under active development. If you're upgrading an existing project, read the [breaking changes](#breaking-changes) first.
+
+## AI-assisted game development with MCP and Lua
+
+Say you've animated a platform between two docks. The timing feels right, but the platform rises too high and blocks the player's view. To try this in Kaiju, [create the moving platform](docs/engine/automation_animation.md#create-a-moving-platform), open the Lift stage in the editor and [connect your agent](docs/engine/automation_mcp.md#local-model-clients). Then ask it to make one change.
+
+> Inspect the animation on Lift. Lower the middle keyframe by half a unit. Keep both docks, the endpoints and the two-second crossing time unchanged. Show me the new keyframe values and leave the stage unsaved.
+
+At one second, the platform should now be at `(0, 0.5, 0)`. An attached agent can see your unsaved edits. Kaiju groups the stage changes from a successful Lua script into one undo step. You can fine-tune the motion yourself or undo the change to restore the original path.
+
+### What can an AI agent do in Kaiju?
+
+| Task | How it works |
+| --- | --- |
+| [Edit a level](docs/engine/automation.md#try-a-stage) | Run a Lua script in the editor or headlessly against a saved project. The [courtyard example](docs/examples/automation/courtyard.lua) places 12 columns in a circle and updates them by name on later runs. |
+| [Import game assets](docs/engine/automation_assets.md#import-and-place-a-mesh) | Inspect a mesh before importing it, then place it in a scene. |
+| [Design a game HUD](docs/engine/automation_ui.md#create-and-preview-a-hud) | Edit HTML and CSS, render a draft in the editor, and review the image before saving the source files. |
+| [Test gameplay](docs/engine/automation_mcp.md#run-a-gameplay-test) | Pause a debug game, replay input and step the simulation. The [platform test](docs/examples/automation/check_platform.lua) checks the original one-unit rise and verifies that pausing stops the lift. |
+
+The editor executable doubles as a command-line tool. Run `.\kaijuengine.com.exe guide` in PowerShell or `./kaijuengine.com guide` on Linux and macOS for an offline walkthrough. See the [Lua API and examples](docs/engine/automation.md), [automation skill](agent_skill/kaijuengine-automation/SKILL.md) and [documentation index for agents](docs/llms.txt).
+
+## Game development in Go and Lua
+
+The Kaiju editor is itself a game running on Kaiju. I originally ported my C engine to Go (Golang) because I liked how straightforward it was to write and read. Today you can follow a call from your gameplay code into the engine in the same language.
+
+- **Write a gameplay component.** The [Spinner example](docs/engine/gameplay_components.md) exposes rotation speed in the inspector. An artist can tune each object while the programmer controls how it moves.
+- **Build a reusable editor tool.** The [Create Stairs Lua extension](docs/editor/plugins.md#try-a-lua-extension) lets a level designer set the step count, rise, depth, width and material, then preview the staircase. Lua extensions hot reload. Native Go plugins can add entire workspaces.
+- **Customize the engine.** [Choose a project engine](docs/engine/project_engines.md) to pin a shared SDK, keep an editable copy of the runtime with your game, or work directly from a local Kaiju checkout.
+
+[kaiju-editor-plugins.mp4](https://github.com/user-attachments/assets/4c7b7c65-f77b-47de-8d45-175dcb421afa)
+
+## Visual tools for artists and level designers
+
+Use the [Stage workspace](docs/editor/stage.md) to arrange a scene, edit individual objects and switch between 2D and 3D views. Kaiju watches your project's [Content folder](docs/editor/content/workspace.md) for changes as you work in other art tools.
+
+[Watch the Kaiju editor introduction on YouTube](https://www.youtube.com/watch?v=cmjX_M6lEZE)
+
+[editor.mp4](https://github.com/user-attachments/assets/d45511a2-2e22-4f47-a738-4affdd1cfc45)
+
+### 2D game development
+
+Switch to an orthographic view to position sprites and lay out a level on the X/Y plane. Animate sprites with sprite sheets and flipbooks.
+
+[2d.mp4](https://github.com/user-attachments/assets/a3b1b53f-43ce-47bc-b1a7-1aa43c25e1a0)
+
+### 3D rendering with Vulkan
+
+Import [binary FBX models from Blender](docs/engine/fbx_importer.md) and use turntable or fly camera controls to compose a scene. Preview physically based materials and real-time shadows.
+
+[3d.mp4](https://github.com/user-attachments/assets/7b5b1eb3-06ba-4827-8399-525b40d1cf09)
+
+### Particle systems and visual effects
+
+Combine emitters in the [VFX workspace](docs/editor/vfx.md) and tune effects like drifting smoke and falling rain in the live preview.
+
+[particle_systems.mp4](https://github.com/user-attachments/assets/09331b78-f426-47c1-ba62-b1b896f5259a)
+
+### Skeletal animation and keyframes
+
+Play skeletal animations from imported meshes or [keyframe an object's position, rotation and scale](docs/engine/automation_animation.md#edit-and-inspect-a-timeline) directly in a stage.
+
+[animation](https://github.com/user-attachments/assets/4e9bb101-cb09-40c3-bb03-f2a1207a04f9)
+
+### Game UI with HTML and CSS
+
+Build menus and HUDs in Go or use [HTML and CSS templates](docs/engine/ui/writing.md) for layout and styling. Kaiju renders the UI itself and binds events to Go functions.
+
+[ui.mp4](https://github.com/user-attachments/assets/468b64c9-fb30-4b8a-83cf-1c7feee1a119)
+
+### Physics and spatial audio
+
+Use [Box3D physics](docs/engine/physics_constraints.md) for rigid bodies, collision queries and joints. Play music and position sound effects in 3D with `host.Audio()`. See [audio backends and platform support](src/soloud/README.md).
+
+[physics.mp4](https://github.com/user-attachments/assets/3bd43af8-169e-405b-bd6a-44fbfc939afd)
+
+### Live GLSL shader updates
+
+Edit a GLSL shader and see the result in the running scene.
+
+[live_shader.mp4](https://github.com/user-attachments/assets/4b715014-ccc7-49f4-9740-d717a820665b)
+
+## Performance and profiling
+
+The [Jungle Ruins benchmark](docs/engine/jungle_ruins_benchmark.md) measures how Kaiju handles a Blender scene with over 8 million placements. It includes hardware details, frame timings, Go allocation counts and instructions for repeating the tests. To investigate a slowdown in your own game, [record a Go execution trace](docs/engine/performance_profiling.md).
+
+[development_velocity.mp4](https://github.com/user-attachments/assets/36bd06e8-dbe0-40ae-ab6a-8e8515949942)
+
+## Build Kaiju from source
+
+Develop on Windows, Linux or macOS and target those platforms or Android. Desktop builds need **Go 1.27+** and a Vulkan driver at runtime. With `CGO_ENABLED=0`, you can build without a C compiler. Android packaging requires the NDK. See the [platform prerequisites](docs/engine/build_from_source.md#prerequisites).
+
+Clone the repository with its font generation tools and build the desktop editor using the commands for your shell.
+
+**Linux and macOS**
+
+```sh
+git clone --recurse-submodules https://github.com/KaijuEngine/kaiju.git
+cd kaiju/src
+CGO_ENABLED=0 go build -tags="debug,editor,filedrop" -o ../ ./
+cd ..
+./kaijuengine.com guide
+```
+
+**Windows PowerShell**
+
+```powershell
+git clone --recurse-submodules https://github.com/KaijuEngine/kaiju.git
+cd kaiju/src
+$env:CGO_ENABLED = "0"
+go build -tags="debug,editor,filedrop" -o ../ ./
+cd ..
+.\kaijuengine.com.exe guide
+```
+
+Run the executable without `guide` to open the editor. If you cloned without submodules, run `git submodule update --init --recursive` from the repository root to fetch the content tools.
+
+<img width="1280" height="720" alt="Kaiju Engine running on multiple desktop platforms" src="https://github.com/user-attachments/assets/75e56325-54aa-4133-8902-f1fd987c44f3" />
 
 ### Breaking changes
 
@@ -40,133 +144,21 @@ Projects using the old Content database and separate configuration folders are i
 
 Commit the source files and each folder’s `.kaiju.json` manifest to preserve identities and inherited settings. Leave the generated `.kaiju/` cache out of version control. See the [Content workspace guide](docs/editor/content/workspace.md) for details.
 
-## Getting started building the engine/editor
-Clone recursively to include the content tools used for font generation.
+## Documentation and contributing
 
-Desktop builds require Go 1.27+ and a Vulkan runtime. Set `CGO_ENABLED=0` to build without a C compiler. Android still requires the NDK.
+Read the [Kaiju documentation](docs/index.md), [editor development notes](src/editor/README.md) or [AGENTS.md](AGENTS.md). The engine is available under the [MIT License](LICENSE).
 
-### Clone the repository with content tools
-```sh
-git clone --recurse-submodules https://github.com/KaijuEngine/kaiju.git
-```
+To preview the documentation locally, run these commands from the repository root.
 
-Build the desktop editor from the repository root.
-```sh
-mkdir bin/
-cd src
-CGO_ENABLED=0 go build -tags="debug,editor,filedrop" -o ../bin/ ./
-```
-
-*Or just open the repository in VSCode (or other IDE) and begin debugging it.*
-
-See the [build prerequisites](docs/engine/build_from_source.md#prerequisites) to set up the toolchain.
-
-### Clone the repository without submodules
-```sh
-git clone https://github.com/KaijuEngine/kaiju.git
-```
-
-You can fetch the content tools later with `git submodule update --init --recursive`.
-
-## AI agents and automation
-
-Run the editor executable with `guide` for an offline introduction to Lua and MCP. Start with [AGENTS.md](AGENTS.md) or the [automation skill](agent_skill/kaijuengine-automation/SKILL.md). See [Lua commands and examples](docs/engine/automation.md), [MCP and gameplay testing](docs/engine/automation_mcp.md) and the [documentation index](docs/llms.txt).
-
-## Documentation
-
-To run the documentation locally, you need to install `mkdocs` and `mkdocs-material`.
-
-1. Install dependencies:
 ```sh
 pip install mkdocs mkdocs-material
-```
-
-2. Serve the documentation in watch mode:
-```sh
 mkdocs serve -w ./docs
 ```
 
+## Join the community
 
-# Kaiju Engine
-An open source game engine and editor, written in Go backed by Vulkan.
-
-## An editor, built in the engine
-The editor is a testament to the engine's flexibility, because the editor itself is a game running in the engine.
-
-[editor.mp4](https://github.com/user-attachments/assets/d45511a2-2e22-4f47-a738-4affdd1cfc45)
-
-## 2D
-Making 2D games is as simple as switching the editor to "2D" mode.
-
-[2d.mp4](https://github.com/user-attachments/assets/a3b1b53f-43ce-47bc-b1a7-1aa43c25e1a0)
-
-## 3D
-A completely custom built math library backs the 3D rendering.
-
-[3d.mp4](https://github.com/user-attachments/assets/7b5b1eb3-06ba-4827-8399-525b40d1cf09)
-
-## Particle systems
-Compose multiple particle emitters into a system for stunning visual effects.
-
-[particle_systems.mp4](https://github.com/user-attachments/assets/09331b78-f426-47c1-ba62-b1b896f5259a)
-
-## Animation
-Full skeletal skinning, 2D sprite sheets, flip books, and material animations.
-
-[animation](https://github.com/user-attachments/assets/4e9bb101-cb09-40c3-bb03-f2a1207a04f9)
-
-## UI
-A very fast, completely custom-built, retained-mode UI with the option of using HTML/CSS for markup.
-
-[ui.mp4](https://github.com/user-attachments/assets/468b64c9-fb30-4b8a-83cf-1c7feee1a119)
-
-## Physics
-Kaiju uses a cgo-free Go port of Box3D for rigid bodies, collision queries, and joints. See [physics authoring and runtime APIs](docs/engine/physics_constraints.md).
-
-[physics.mp4](https://github.com/user-attachments/assets/3bd43af8-169e-405b-bd6a-44fbfc939afd)
-
-## Live shader updates
-Easily visualize your GLSL shader code in real time.
-
-[live_shader.mp4](https://github.com/user-attachments/assets/4b715014-ccc7-49f4-9740-d717a820665b)
-
-## Development velocity
-Unmatched edit-build-launch speed. Iterate quickly with incredibly fast build times.
-
-[development_velocity.mp4](https://github.com/user-attachments/assets/36bd06e8-dbe0-40ae-ab6a-8e8515949942)
-
-## Cross platform
-Create on Windows, Linux and Mac.
-
-Deploy to Windows, Linux, Mac, and Android (more platforms added soon).
-
-<img width="1280" height="720" alt="cross_platform" src="https://github.com/user-attachments/assets/75e56325-54aa-4133-8902-f1fd987c44f3" />
-
-## Audio
-Use `host.Audio()` to play music and position sounds in 3D. Kaiju builds its Go port of SoLoud from source. Check [audio backends and build tags](src/soloud/README.md) for device support on your platform.
-
-## Editor overview
-[(YouTube) Kaiju Engine Editor Introduction](https://www.youtube.com/watch?v=cmjX_M6lEZE)
-
-### Editor plugins
-[kaiju-editor-plugins.mp4](https://github.com/user-attachments/assets/4c7b7c65-f77b-47de-8d45-175dcb421afa)
-
-## Why Kaiju?
-The current version of the base engine renders extremely fast, faster than most would think a garbage collected language could go. In my testing a release mode build of a game in Unity with nothing but a black background and a cube runs at about 1,600 FPS. In Kaiju, the same thing runs at around 5,400 FPS on the same machine. In fact, a complete game, with audio, custom cursors, real time PBR rendering with real time shadows, UI, and more runs at 2,712 FPS (in "debug" mode) [screenshots or it didn't happen](https://x.com/ShieldCrush/status/1943516032674537958).
-
-## Why Go (golang)?
-I love C, and because I love C and found out that Ken Thompson played a part in designing Go, I gave Go a chance. It has been such a joy to use and work with I decided to port my C game engine to Go. Go is a modern system-level language that allows me to write code the way I want to write code and even have the opportunity to do some crazy things if I want to (no strings attached). Also the simplicity and "just works" of writing Assembly code was a great boost to my happiness.
-
-What's more, it's a language that other developers can easily learn and jump right into extending the engine/editor. No need for developers to re-figure out some bespoke macros or crazy templating nonsense. It's flat, easy, straight forward, and the foot-gun is hidden behind some walls, but there if you want it. Furthermore, developers can write their games in Go directly, no need for some alternative language that is different from the engine code (but we'll include Lua for modding).
-
-## What about the Garbage Collector?!
-I am creating this section because I get asked about it when I mention "Go", possibly not realizing that most public game engines use a garbage collector (GC).
-
-The GC is actually a feature I'm happy with (shocker coming from a C guy). Well, the reason is simple, if you're going to make a game engine that the public will use and needs to be stable, you need a garbage collector. Unity has C# (and possibly an internal GC as well), Unreal has a GC (and it could use a tune up if you ask me), Godot has a GC albeit their scripting language or when you use C#. It is actually very important for public engines to have a GC because people are only human and make a lot of mistakes, mistakes they'll blame on you (the engine developer) before they blame themselves.
-
-Coincidentally, the overall design I have for the engine plays very well with the GC and last I measured, I have a net-0 heap allocation while running (may need a new review). If you don't abuse the GC, you shouldn't generally feel it, it runs concurrently as well.
-
-I'll be the first to admit, I think the developers of Go can create a better GC than I can, and probably better than Unreal and Unity too.
+[Discord](https://discord.gg/8rFPEu8U52) · [GitHub](https://github.com/KaijuEngine/kaiju) · [Brent Farris on X](https://twitter.com/ShieldCrush) · [Mailing list](https://www.freelists.org/list/kaijuengine) · [Sponsor Kaiju on GitHub](https://github.com/sponsors/BrentFarris)
 
 ## Star history
-[![Star History Chart](https://star-history.dera.page/svg?repos=KaijuEngine/kaiju&type=Date)](https://star-history.dera.page/#KaijuEngine/kaiju&Date)   
+
+[![Star History Chart](https://star-history.dera.page/svg?repos=KaijuEngine/kaiju&type=Date)](https://star-history.dera.page/#KaijuEngine/kaiju&Date)
