@@ -235,7 +235,17 @@
 			<div class="fxRow"><span class="fxLabel">Lifetime (s)</span><input id="fxMin" type="text" title="Minimum" onsubmit="fxSubmit" /><input id="fxMax" type="text" title="Maximum" onsubmit="fxSubmit" /></div>
 			<div class="fxRow"><span class="fxLabel">Spawn</span><select id="fxSpawn" onchange="fxSubmit">
 				<option value="disk">Disk</option><option value="ring">Ring</option><option value="sphere">Sphere</option><option value="ball">Ball</option><option value="path">Path</option>
+				<option value="box">Box surface</option><option value="surface">Mesh surface</option>
 			</select></div>
+			<div class="fxRow" id="fxLaunch"><span class="fxLabel" title="Initial speed along each face normal. Negative values launch inward.">Normal speed</span><input id="fxNormalSpeed" type="text" onsubmit="fxSubmit" /></div>
+			<div id="fxSurface" class="fxBody">
+				<div class="fxRow"><button class="fxStretch" onclick="fxBakeSurface" title="Copy a static mesh into this layer. Bake again to pick up geometry changes.">Bake project mesh</button></div>
+				{{template "fxPager" "Face"}}
+				<div class="fxRow"><span class="fxLabel">Go to face</span><input id="fxFaceIndex" type="text" onsubmit="fxSubmit" /></div>
+				<div class="fxRow"><span class="fxLabel">Vertex A</span>{{template "fxVector" "FaceA"}}</div>
+				<div class="fxRow"><span class="fxLabel">Vertex B</span>{{template "fxVector" "FaceB"}}</div>
+				<div class="fxRow"><span class="fxLabel">Vertex C</span>{{template "fxVector" "FaceC"}}</div>
+			</div>
 			<div id="fxRadiusRow" class="fxRow"><span class="fxLabel">Radius</span><input id="fxRadius" type="text" onsubmit="fxSubmit" /></div>
 			<div id="fxPath" class="fxBody">
 				{{template "fxPager" "Point"}}
@@ -252,9 +262,21 @@
 					<option value="size">Size</option><option value="opacity">Opacity</option><option value="color">Color</option>
 				</select><span class="fxStretch" id="fxRange">0 to 1</span>
 			</div>
-			<div id="fxGraph" title="Click to select a key. Drag vertically to change its value." onmousedown="fxGraphDown" onmousemove="fxGraphMove" ondragend="fxGraphUp">{{range count 88}}<div class="fxBar"></div>{{end}}</div>
+			<div id="fxGraph" title="Select a key. Drag horizontally to retime interior keys or vertically to change size or opacity." onmousedown="fxGraphDown" onmousemove="fxGraphMove" ondragend="fxGraphUp">{{range count 88}}<div class="fxBar"></div>{{end}}</div>
 			{{template "fxPager" "Key"}}
 			<div class="fxRow"><span class="fxLabel">Value</span><input id="fxValue" type="text" onsubmit="fxSubmit" /><div id="fxSwatch" title="Choose color" onclick="fxColor"></div></div>
+			<div id="fxCurveTiming" class="fxBody">
+				<div class="fxRow"><span class="fxLabel">Key age</span><input id="fxCurveTime" type="text" title="Normalized age, from 0 at birth to 1 at death" onsubmit="fxSubmit" /></div>
+				<div id="fxCurveSegment" class="fxRow"><span class="fxLabel">To next key</span><select id="fxCurveEase" onchange="fxSubmit">
+					<option value="linear">Linear</option><option value="step">Hold</option><option value="smooth">Smooth</option>
+					<option value="in">Ease in</option><option value="out">Ease out</option><option value="bezier">Cubic Bézier</option>
+				</select></div>
+				<div id="fxCurveHandles" class="fxBody">
+					<div class="fxRow"><span class="fxLabel">Out XY</span><input id="fxCurveX1" type="text" title="Outgoing time, 0 to 1" onsubmit="fxSubmit" /><input id="fxCurveY1" type="text" title="Outgoing blend, 0 to 1" onsubmit="fxSubmit" /></div>
+					<div class="fxRow"><span class="fxLabel">In XY</span><input id="fxCurveX2" type="text" title="Incoming time, 0 to 1" onsubmit="fxSubmit" /><input id="fxCurveY2" type="text" title="Incoming blend, 0 to 1" onsubmit="fxSubmit" /></div>
+				</div>
+			</div>
+			<div id="fxCurveVariation" class="fxRow"><span class="fxLabel" title="Random multiplier per particle, stable for its lifetime. Set both to 1 for no variation.">Scale range</span><input id="fxCurveMin" type="text" title="Minimum multiplier, 0 to 1" onsubmit="fxSubmit" /><input id="fxCurveMax" type="text" title="Maximum multiplier, 0 to 1" onsubmit="fxSubmit" /></div>
 		</div>
 	</div>
 	<div class="fxBox">
@@ -295,13 +317,24 @@
 			<div id="fxMotionFields" class="fxBody">
 				<div class="fxRow"><span class="fxLabel">Behavior</span><select id="fxType" onchange="fxSubmit">
 					<option value="drag">Drag</option><option value="vortex">Vortex</option><option value="turbulence">Turbulence</option>
+					<option value="attract">Attract</option><option value="repel">Repel</option><option value="oscillate">Oscillate</option>
+					<option value="curl">Curl noise</option><option value="spline">Follow spline</option><option value="morph">Morph to points</option>
+					<option value="field">Vector field</option><option value="flock">Flock</option>
 				</select></div>
 				<div class="fxRow"><span class="fxLabel">Strength</span><input id="fxStrength" type="text" title="Vortex uses radians per second" onsubmit="fxSubmit" /></div>
 				<div id="fxVortex" class="fxRow"><span class="fxLabel">Axis</span>{{template "fxVector" "Axis"}}</div>
+				<div id="fxRateRow" class="fxRow"><span class="fxLabel">Frequency</span><input id="fxFrequency" type="text" title="Cycles per second for oscillation or cells per unit for noise" onsubmit="fxSubmit" /></div>
 				<div id="fxTurbulence" class="fxBody">
-					<div class="fxRow"><span class="fxLabel">Frequency</span><input id="fxFrequency" type="text" onsubmit="fxSubmit" /></div>
 					<div class="fxRow"><span class="fxLabel">Speed</span><input id="fxSpeed" type="text" onsubmit="fxSubmit" /></div>
 					<div class="fxRow"><span class="fxLabel">Seed</span><input id="fxSeed" type="text" onsubmit="fxSubmit" /></div>
+				</div>
+				<div class="fxRow" id="fxForceCenter"><span class="fxLabel">Center</span>{{template "fxVector" "MotionCenter"}}</div>
+				<div class="fxRow" id="fxForceRadius"><span class="fxLabel">Radius</span><input id="fxMotionRadius" type="text" title="Field half-width, neighbor radius or force falloff. Zero gives attract and repel unlimited range." onsubmit="fxSubmit" /></div>
+				<div class="fxRow" id="fxFieldRow"><span class="fxLabel">Grid side</span><input id="fxFieldSide" type="text" title="2 to 16 samples per axis. Resizing resamples the grid." onsubmit="fxSubmit" /></div>
+				<div id="fxNodes" class="fxBody">
+					{{template "fxPager" "Node"}}
+					<div class="fxRow"><span class="fxLabel">Go to node</span><input id="fxNodeIndex" type="text" onsubmit="fxSubmit" /></div>
+					<div class="fxRow"><span class="fxLabel" id="fxNodeLabel">Point</span>{{template "fxVector" "Node"}}</div>
 				</div>
 				<div class="fxRow"><span class="fxLabel">Order</span><button class="fxStretch" data-op="earlier" onclick="fxOrder">Earlier</button><button class="fxStretch" data-op="later" onclick="fxOrder">Later</button></div>
 			</div>

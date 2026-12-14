@@ -155,6 +155,26 @@ func TestVFXMovingSource(t *testing.T) {
 	}
 }
 
+func TestVFXBakeSurface(t *testing.T) {
+	for _, mode := range []string{"headless", "editor"} {
+		t.Run(mode, func(t *testing.T) {
+			_, project := contentProject(t)
+			h := Session(mode, project, Permissions{}).Handler()
+			run(t, h, `
+ local f=kaiju.vfx
+ local draft=f.create{recipe='builtin/sparks'}
+ local made=f.bake_surface{layer='Sparks', mesh='cube', revision=draft.revision}
+ assert(made.triangleCount==12 and made.revision~=draft.revision and made.layer==nil)
+ f.patch{layer='Sparks',set={emission={normalSpeed=2}}}
+ local e=f.inspect{layer='Sparks'}.layer.emission
+ assert(e.shape=='surface' and #e.triangles==36 and e.normalSpeed==2)
+ assert(f.profile{time=0.4}.live>0)
+ f.patch{layer='Sparks',set={emission={shape='disk',triangles={}, normalSpeed=0}}}
+ assert(f.inspect{layer='Sparks'}.layer.emission.shape=='disk')`)
+		})
+	}
+}
+
 func TestVFXCollisionEvents(t *testing.T) {
 	_, o := contentProject(t)
 	h := Session("headless", o, Permissions{}).Handler()
@@ -336,7 +356,7 @@ func TestVFXIsolation(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "Content/Fail.vfx")); !os.IsNotExist(err) || len(o.Current.Stage.Entities) != 0 {
 		t.Fatal("failed script wrote project")
 	}
-	for _, name := range []string{"vfx.create", "vfx.patch", "vfx.preview", "vfx.variation", "vfx.discard", "vfx.save", "vfx.current"} {
+	for _, name := range []string{"vfx.create", "vfx.patch", "vfx.bake_surface", "vfx.preview", "vfx.variation", "vfx.discard", "vfx.save", "vfx.current"} {
 		raw, _ := json.Marshal(Args{"query": name})
 		if _, err := h(t.Context(), "inspect", raw); err == nil {
 			t.Fatal(name)

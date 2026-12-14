@@ -27,7 +27,10 @@ func vfxGPU(host *engine.Host) {
 		Offset: matrix.Vec3{-.65, -.35, 0}, Velocity: matrix.Vec3{0, 1.65, 0},
 		Acceleration: matrix.Vec3{.35, -1.2, 0},
 		Appearance: vfx.Appearance{Shape: "glow", Blend: "additive", Color: []string{"#ff0000", "#780000"},
-			Size: []matrix.Float{.12, .21, .09}, Opacity: []matrix.Float{.09, .04}},
+			// Both GPU paths should use the same timed curves as CPU playback.
+			SizeKeys:  []vfx.CurveKey{{Ease: "bezier", Handles: matrix.Vec4{.1, .7, .3, 1}}, {Time: .32, Ease: "smooth"}, {Time: 1}},
+			ColorKeys: []vfx.CurveKey{{Ease: "in"}, {Time: .85}},
+			Size:      []matrix.Float{.12, .21, .09}, Opacity: []matrix.Float{.09, .04}},
 	}
 	right := left.Clone("Wind")
 	right.Offset[0] = .65

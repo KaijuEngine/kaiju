@@ -17,7 +17,7 @@ the draft in memory. Save before closing the editor or disabling the workspace.
 
 ## Choose a starting effect
 
-![Vulkan gallery of all fourteen built-in effects](../img/vfx-library.png)
+![Vulkan gallery of all fifteen built-in effects](../img/vfx-library.png)
 
 Select a name in **Effect library** above the effect name. The original stays
 available for comparison and the first **Save** creates a project asset.
@@ -41,6 +41,7 @@ a useful frame to pause and edit.
 | Event Horizon | `event-horizon` | 2.20 s | Change the vortex strength of **Inner orbit**. |
 | Solar Wind | `solar-wind` | 3.00 s | Solo **Polar jets** and compare the motion paths. |
 | Arcane Charge | `arcane-charge` | 2.25 s | Drag **charge** from 0.5 to 1.5, change **tint** and fire **release**. |
+| Silkwing | `silkwing` | 2.50 s | Solo **Right scales** to see the wing surface. Adjust the curl frequency on **Golden dust**. |
 
 The gallery uses the game renderer with a separate camera for each
 composition. A dark floor receives light and decals in the ground scenes.
@@ -84,9 +85,11 @@ to find a preset, change one layer and capture four frames without saving.
 * Enter a value and press **Enter** or leave the field. Expand inspector
   sections to edit emission, timing, bursts, motion, textures and appearance.
   Use the arrows and **+** or **−** buttons to edit individual bursts, motions
-  and curve keys. Size, opacity and color keys are evenly spaced over particle
-  age. Click a key to select it, then drag vertically for size or opacity,
-  type a value, or use the color swatch. Each drag is one undo step.
+  and curve keys. Drag interior keys horizontally to retime a gradient or
+  curve. Drag vertically for size or opacity, type a value, or use the color
+  swatch. **Key age** sets the exact time. Choose **To next key** to ease a
+  segment, then edit **Out XY** and **In XY** for Bézier control. Each
+  drag is one undo step.
 * **Undo** and **Redo** use a separate 64-edit history for the open effect.
   Outside a text field, use Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z and Ctrl+S to save.
   On macOS use Command in place of Ctrl. Saving preserves recipe references,
@@ -364,8 +367,8 @@ wrong-length vectors are errors.
 | `space`, `attach`, `aim` | [Simulation space and attachment points](#follow-a-moving-source). |
 | `inheritTransform`, `inheritVelocity` | Apply rotation and scale at birth, and add a fraction of the emitter velocity. |
 | `lifetime` | Positive minimum and maximum seconds, up to 3,600. |
-| `offset`, `radius` | XYZ displacement from the emitter and radius of the spawn shape. Zero radius emits from a point. |
-| `emission.shape` | Uniform XZ `disk` (default), XZ `ring`, `sphere` surface, solid `ball` or `path`. |
+| `offset`, `radius` | XYZ displacement from the emitter and radius for round shapes. A box uses the radius as its half extent. Paths and meshes carry their own coordinates. |
+| `emission.shape` | Uniform XZ `disk` (default), XZ `ring`, `sphere` surface, solid `ball`, `path`, `box` or triangle [surface](#emit-from-a-mesh). |
 | `velocity`, `spread` | Initial XYZ units per second and independent random half-ranges. |
 | `acceleration`, `windResponse` | XYZ units per second squared plus the effect wind multiplied by the layer response. |
 | `appearance.shape` | `flame`, `glow`, `smoke`, `spark`, `orb`, `sigil`, `sprite`, `arc`, `shockwave`, `shard`, `beam`, `ribbon`, `mesh`, `decal`, `distortion` or `light`. Flames and sparks follow projected velocity. |
@@ -377,9 +380,56 @@ wrong-length vectors are errors.
 | `appearance.color`, `opacity` | RGB hex keys and optional opacity keys from 0 to 1. Default opacity is 1. |
 | `appearance.emission` | RGB multiplier. Omitted or zero uses 1. |
 
-The compiler bakes each curve from 1–256 evenly spaced linear keys across
-particle age. A plan supports up to 128 layers and 4,194,304 reserved sprites.
+The compiler bakes 1–256 values per curve into 256 samples shared by CPU
+and GPU playback. A plan supports up to 128 layers and 4,194,304 reserved sprites.
 The simulation advances at 60 Hz and limits catch-up to 250 ms per call.
+
+### Time a curve or gradient
+
+Keys default to evenly spaced linear interpolation. To make sparks flare
+quickly and fade slowly, try these fields inside `appearance`.
+
+```json
+{
+  "size": [0, 0.18, 0.01],
+  "sizeKeys": [
+    {"time": 0, "ease": "bezier", "handles": [0.2, 0, 0.3, 1]},
+    {"time": 0.15, "ease": "smooth"},
+    {"time": 1}
+  ],
+  "sizeRange": [0.4, 1],
+  "color": ["#ffffff", "#ff9955", "#c63106"],
+  "colorKeys": [{"time": 0}, {"time": 0.25}, {"time": 0.9}]
+}
+```
+
+Supply one entry per value in `sizeKeys`, `colorKeys` or `opacityKeys`.
+Times strictly increase from birth (0) to death (1). End values hold
+outside the keyed interval. Each key controls the segment to its right.
+Choose `linear`, `step`, `smooth`, quadratic `in` or `out`, or `bezier` with
+two time and blend pairs `[x1,y1,x2,y2]` in the unit square. Leave easing
+off the last key. When replacing values in a recipe or Lua patch, replace
+their timing too if the count changes. Use `[]` to restore even timing.
+
+**Scale range** sets `sizeRange` or `opacityRange`. Each particle keeps a
+seeded multiplier between the two ordered values in [0, 1] for its whole
+life. Use [1, 1] for full strength. [0, 0] clears an inherited range.
+
+### Emit from a mesh
+
+Choose `surface` in the spawn selector, then **Bake project mesh**.
+Inspect individual triangles with **Go to face** and edit the three
+vertices. **Normal speed** adds launch velocity along the face normal.
+Winding determines the direction. A negative value reverses it. For a
+cube, choose `box` and set a positive layer radius.
+
+`emission.triangles` stores consecutive triples of XYZ points relative to
+the layer origin, up to 65,536 triangles. The compiler skips zero-area
+faces and requires at least one usable face. Births sample by area in
+constant time using a table prepared at compilation. The saved effect
+contains a static snapshot. Bake again after editing the source mesh.
+Go callers can assign the result of `effects.BakeSurface(host, id)` to
+`Emission.Triangles` and set `Emission.Shape = "surface"`.
 
 ## Collisions and secondary emission
 
@@ -729,6 +779,24 @@ Up to 16 motion operations run in order before acceleration and wind.
 | `vortex` | Signed `strength` in radians per second. Sets orbital velocity around `axis` through the current emitter plus offset, preserving velocity along the axis. Use a nonzero radius or displacement. |
 | `turbulence` | Smooth world-space gusts. `strength` scales acceleration, `frequency` is cells per world unit, and optional signed `speed` is drift in cells per second. An optional integer `seed` varies the field within a layer. |
 | `drag` | Exponential damping per second. A `strength` of 0.693 halves free velocity each second. |
+| `attract`, `repel` | Accelerate toward or away from `center`. Positive `radius` fades the force linearly to zero at the boundary. Zero gives constant strength at any distance. |
+| `curl` | Swirling noise with the same frequency, drift and seed controls as turbulence. Increase frequency for smaller eddies. |
+| `oscillate` | Weave along a nonzero `axis`. Strength is amplitude in world units and `frequency` is in Hz, above 0 and up to 30. Each particle has its own phase. |
+| `spline` | Follow 2–128 Catmull–Rom control `points` over the lifetime. Each segment takes equal time. Start births at the first point. |
+| `morph` | Guide each particle toward a stable seeded choice from 1–4,096 target `points` over its remaining life. |
+| `field` | Scale a cube of acceleration vectors in `points` by strength. Set `center` and a positive `radius` for the half extent. The field interpolates between nodes and vanishes outside the box. |
+| `flock` | Steer toward nearby particles, align velocities and separate at close range. Use a positive search `radius`. Each tick samples up to 32 candidates from the same layer to bound cost. |
+
+Centers and spline or morph points are relative to the emitter plus layer
+offset in simulation space. For spline and morph, strength is a velocity
+blend from 0 to 1. Put the operation last at 1 for tight tracking and
+keep wind and acceleration at zero. Try the [Silkwing halo script](../examples/automation/vfx-procedural.lua)
+to turn drifting sparks into a ring.
+
+A field stores 2–16 nodes per side, with X changing fastest, then Y, then
+Z. **Go to node** starts at 1. Grid coordinates start at zero. Changing
+the side length resamples the existing field. Go tools can use
+`vfx.ResampleField(points, side)` for the same interpolation.
 
 ## Go playback
 
@@ -824,9 +892,12 @@ small effect. Each GPU layer uses a fixed lifetime, such as `[2, 2]`.
 
 World-space translation from an attachment uses the existing GPU tick
 history. Local simulation, inherited rotation, scale or velocity, distance
-emission, path shapes and the single head read by a `particle:` attachment use CPU
-simulation. Collision, event source and event receiver layers also run on
-the CPU. Other eligible layers can still run on the GPU. A local layer
+emission, path, box and surface shapes and the single head read by a
+`particle:` attachment use CPU simulation. Collision, event source and
+event receiver layers also run on the CPU. The eight motion operations
+from `attract` through `flock` above and non-default size or opacity
+ranges use CPU simulation. Timed curves and gradients preserve GPU
+eligibility. Other eligible layers can still run on the GPU. A local layer
 reserves an extra world-space sprite per slot at pool creation so the renderer
 can read the transformed result without allocating or changing simulation state.
 
@@ -1299,3 +1370,25 @@ per path.
 These local measurements exclude setup, driver
 memory and screenshot readback. Authoring edits, JSON conversion and
 asset reloads take place outside the gameplay allocation measurement.
+
+## Phase 14 procedural checks
+
+Run `-integrationtest=vfx-procedural` to play Silkwing through Vulkan.
+After 180 warm-up frames, the Windows amd64 debug editor recorded zero Go
+allocations and zero collections over 360 rendered frames. All 18 layers
+were active with 3,775 live particles and zero drops at the final check.
+The test reads back both wings into `integration_test_vfx_silkwing.png`
+after measurement. Set `KAIJU_SILKWING_VIDEO` to an MP4 path to record
+five seconds of playback with FFmpeg. Run `-integrationtest=automation-vfx`
+to check the Lua halo edit and render its four-frame contact sheet.
+
+To isolate CPU playback, run this from `src` with the default build tags.
+
+```powershell
+go test ./vfx -run '^$' -bench '^BenchmarkSilkwing$' -benchmem -benchtime=600ms -count=3
+```
+
+Three runs on a Ryzen 9 7900X measured 77.2–78.4 µs per fixed simulation
+tick and 0 B allocated per tick. This benchmark excludes rendering,
+compilation and pool creation. The separate `vfx-million` integration
+test measures a GPU-eligible workload with different motion and density.

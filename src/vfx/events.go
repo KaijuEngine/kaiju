@@ -298,7 +298,7 @@ func (s *stream) tickEvents(sim *simulation, l *layerPlan, origin, wind matrix.V
 	}
 	var n int
 	if p.collider.Shape != "" || len(p.death)+len(p.distance)+len(p.threshold) > 0 {
-		n = s.advanceEvents(l, origin, wind)
+		n = s.advanceEvents(sim, l, origin, wind)
 	} else {
 		n = sim.update(s, l, origin, wind)
 		if len(s.life) > tileSize {
@@ -337,12 +337,11 @@ func (s *stream) tickEvents(sim *simulation, l *layerPlan, origin, wind matrix.V
 	}
 }
 
-func (s *stream) advanceEvents(l *layerPlan, origin, wind matrix.Vec3) int {
+func (s *stream) advanceEvents(sim *simulation, l *layerPlan, origin, wind matrix.Vec3) int {
 	e, p := s.events, l.events
 	dv := l.acceleration.Add(wind.Scale(l.windResponse)).Scale(Tick)
 	half := dv.Scale(.5)
-	seconds := matrix.Float(s.tickIndex%(1<<23)) * Tick
-	center := origin.Add(l.offset)
+	sim.prepareMotion(s, l, origin)
 	n := len(s.life)
 	for i := 0; i < n; {
 		b, lt := &s.sprites[i], s.life[i]
@@ -352,7 +351,7 @@ func (s *stream) advanceEvents(l *layerPlan, origin, wind matrix.Vec3) int {
 		if !dead {
 			from := b.Position
 			if len(l.motion) > 0 {
-				l.applyMotion(b, seconds, center, s.motionSeed)
+				sim.applyMotion(b, age, lt.duration)
 			}
 			b.Position.AddAssign(b.Velocity.Add(half).Scale(Tick))
 			b.Velocity.AddAssign(dv)

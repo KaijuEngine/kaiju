@@ -72,6 +72,7 @@ return {id=box.id, summary=stage:summary()}
 | Moving VFX | For trails, inherited velocity or `ratePerUnit`, preview with `kaiju.vfx.preview{moving=true,time=1.5,playing=false}`. Use `moving=true` in profiles and captures to replay the same orbit. See [Comet Trail](../../docs/examples/vfx/comet-trail.vfx) for a local core and a world-space wake. |
 | Particle events | Start from `silver-rain` for impact-driven layers. Put the collider on the source and the event rule on the receiving layer. For named triggers, pass the same `trigger` in preview, profile and capture. Check dropped births before increasing `eventBudget` or capacity. See [triggered shower](../../docs/examples/automation/vfx-events.lua). |
 | VFX controls | Read `kaiju.vfx.current().parameters` for declarations and `.overrides` for temporary values. Use `parameters={charge=0.5}` in preview, profile or capture to replace overrides, `parameters={}` to clear. See [Aurora signal](../../docs/examples/automation/vfx-parameters.lua). |
+| Procedural VFX | Start with `kaiju.vfx.create{preset="silkwing"}`. See [Silkwing halo](../../docs/examples/automation/vfx-procedural.lua) for a morph and timed curves. Match timing arrays to the value counts. Use `kaiju.vfx.bake_surface{layer="Right scales",mesh="cube"}` to copy a static mesh into a draft. Bake again after mesh edits. |
 | Playtest | Use `test FILE.lua --attach --port 7777` for an existing game. `--launch` builds and runs project code in a temporary development game. |
 
 Save, build and launch only within the user's authorization. Headless

@@ -13,8 +13,8 @@ import (
 // Emission schedules a layer's continuous rate and bursts. Times are in
 // seconds, rounded to the nearest tick. The first cycle starts at the named
 // effect marker (zero if At is empty) plus Delay. Neither repeats on loop.
-// A zero duration runs indefinitely. Path points are relative to the emitter
-// plus its offset. Other shapes use the layer radius.
+// A zero duration runs indefinitely. Path points and triangle vertices are
+// relative to the emitter plus its offset. Other shapes use the layer radius.
 type Emission struct {
 	At       string        `json:"at,omitempty"`
 	Delay    matrix.Float  `json:"delay,omitempty"`
@@ -23,6 +23,10 @@ type Emission struct {
 	Bursts   []Burst       `json:"bursts,omitempty"`
 	Shape    string        `json:"shape,omitempty"`
 	Path     []matrix.Vec3 `json:"path,omitempty"`
+	// Surface vertices in triples. Winding determines the direction of
+	// NormalSpeed, which also works on the outward faces of a box.
+	Triangles   []matrix.Vec3 `json:"triangles,omitempty"`
+	NormalSpeed matrix.Float  `json:"normalSpeed,omitempty"`
 }
 
 // Burst emits Count extra particles at the named marker plus Time, both
@@ -41,6 +45,8 @@ const (
 	spawnSphere
 	spawnBall
 	spawnPath
+	spawnSurface
+	spawnBox
 )
 
 const MaxPathPoints = 128
@@ -56,6 +62,8 @@ type emissionPlan struct {
 	shape           spawnShape
 	bursts          []burstPlan
 	path            []pathSegment
+	surface         []surfaceFace
+	normalSpeed     matrix.Float
 }
 
 type burstPlan struct {
@@ -126,6 +134,15 @@ func compileEmission(l Layer, markers map[string]matrix.Float) (emissionPlan, er
 	if len(e.Path) != 0 && e.Shape != "path" {
 		return p, fmt.Errorf("emission.path requires the path shape")
 	}
+	if len(e.Triangles) != 0 && e.Shape != "surface" {
+		return p, fmt.Errorf("emission.triangles requires the surface shape")
+	}
+	if e.NormalSpeed != 0 {
+		if !finite(e.NormalSpeed) || (e.Shape != "surface" && e.Shape != "box") {
+			return p, fmt.Errorf("emission.normalSpeed requires a finite speed and the surface or box shape")
+		}
+		p.normalSpeed = e.NormalSpeed
+	}
 	switch e.Shape {
 	case "", "disk":
 		p.shape = spawnDisk
@@ -135,6 +152,17 @@ func compileEmission(l Layer, markers map[string]matrix.Float) (emissionPlan, er
 		p.shape = spawnSphere
 	case "ball":
 		p.shape = spawnBall
+	case "box":
+		if !(l.Radius > 0) {
+			return p, fmt.Errorf("box emission requires a positive radius (half extent)")
+		}
+		p.shape = spawnBox
+	case "surface":
+		p.shape = spawnSurface
+		p.surface, err = compileSurface(e.Triangles)
+		if err != nil {
+			return p, fmt.Errorf("emission.triangles: %w", err)
+		}
 	case "path":
 		if len(e.Path) < 2 || len(e.Path) > MaxPathPoints {
 			return p, fmt.Errorf("emission.path requires 2..%d points", MaxPathPoints)
@@ -230,8 +258,16 @@ func (s *stream) births(l *layerPlan) int {
 	return due
 }
 
-func (s *stream) spawnPosition(l *layerPlan, origin matrix.Vec3) matrix.Vec3 {
+func (s *stream) spawnPositionAndNormal(l *layerPlan, origin matrix.Vec3) (matrix.Vec3, matrix.Vec3) {
 	pos := origin.Add(l.offset)
+	if l.emission.surface != nil {
+		point, normal := s.sampleSurface(l.emission.surface)
+		return pos.Add(point), normal
+	}
+	if l.emission.shape == spawnBox {
+		point, normal := s.sampleBox(l.radius)
+		return pos.Add(point), normal
+	}
 	if path := l.emission.path; path != nil {
 		// Arc-length sampling keeps the density independent of the number
 		// of waypoints. The cumulative lengths are shared by all leases.
@@ -247,11 +283,11 @@ func (s *stream) spawnPosition(l *layerPlan, origin matrix.Vec3) matrix.Vec3 {
 		}
 		seg := &path[lo]
 		t := matrix.Float((d - seg.first) / (seg.end - seg.first))
-		return pos.Add(seg.start.Add(seg.delta.Scale(t)))
+		return pos.Add(seg.start.Add(seg.delta.Scale(t))), matrix.Vec3{}
 	}
 	r := l.radius
 	if r == 0 {
-		return pos
+		return pos, matrix.Vec3{}
 	}
 	angle := s.random() * matrix.Float(6.283185307179586)
 	switch l.emission.shape {
@@ -268,5 +304,5 @@ func (s *stream) spawnPosition(l *layerPlan, origin matrix.Vec3) matrix.Vec3 {
 	}
 	pos[0] += matrix.Cos(angle) * r
 	pos[2] += matrix.Sin(angle) * r
-	return pos
+	return pos, matrix.Vec3{}
 }

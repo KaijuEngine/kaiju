@@ -275,8 +275,13 @@
         "duration": { "$ref": "#/$defs/seconds", "description": "Cycle length. Zero runs indefinitely." },
         "loop": { "type": "boolean", "description": "Repeat the schedule. Requires a positive duration." },
         "shape": {
-          "enum": ["disk", "ring", "sphere", "ball", "path", ""],
-          "description": "Spawn on an XZ disk (default), XZ ring, sphere surface, inside a ball or along a polyline."
+          "enum": ["disk", "ring", "sphere", "ball", "path", "surface", "box", ""],
+          "description": "Disk (default), ring, sphere, solid ball, polyline, triangle surface or cube surface. Box requires a positive layer radius as its half extent."
+        },
+        "normalSpeed": { "type": "number", "description": "Signed launch speed along the box or triangle face normal." },
+        "triangles": {
+          "type": "array", "maxItems": 196608, "items": { "$ref": "#/$defs/vector" },
+          "description": "For surface, triples of XYZ vertices in emitter space. Area determines birth probability and winding determines the normal. Use [] to clear an inherited mesh."
         },
         "path": {
           "type": "array", "maxItems": 128, "items": { "$ref": "#/$defs/vector" },
@@ -347,15 +352,21 @@
       "additionalProperties": false,
       "required": ["type"],
       "properties": {
-        "type": { "enum": ["drag", "turbulence", "vortex"] },
+        "type": { "enum": ["drag", "turbulence", "vortex", "attract", "repel", "oscillate", "curl", "spline", "morph", "field", "flock"] },
         "strength": {
           "type": "number",
-          "description": "Drag decay rate per second, turbulence acceleration, or signed vortex speed in radians per second (at most half a turn per tick)."
+          "description": "Drag decay rate, vortex radians per second, oscillation amplitude, spline or morph influence, or force strength."
         },
-        "frequency": { "type": "number", "description": "Turbulence cells per world unit." },
-        "speed": { "type": "number", "description": "Turbulence drift in cells per second." },
-        "seed": { "type": "integer", "minimum": 0, "maximum": 4294967295, "description": "Turbulence field variation." },
-        "axis": { "$ref": "#/$defs/vector", "description": "Vortex axis through the emitter plus offset." }
+        "frequency": { "type": "number", "description": "Noise cells per unit or oscillation frequency in Hz." },
+        "speed": { "type": "number", "description": "Noise drift in cells per second." },
+        "seed": { "type": "integer", "minimum": 0, "maximum": 4294967295, "description": "Noise field variation." },
+        "axis": { "$ref": "#/$defs/vector", "description": "Vortex axis or oscillation direction." },
+        "center": { "$ref": "#/$defs/vector", "description": "Attractor, repulsor or field center relative to the emitter plus offset." },
+        "radius": { "type": "number", "minimum": 0, "description": "Force radius (0 for unlimited), field half-width or flock neighborhood." },
+        "points": {
+          "type": "array", "maxItems": 4096, "items": { "$ref": "#/$defs/vector" },
+          "description": "Spline controls, morph destinations, or a vector field in X-fastest order, 2 to 16 samples per axis."
+        }
       },
       "allOf": [
         {
@@ -367,14 +378,70 @@
               "strength": { "not": { "const": 0 }, "minimum": -188.49556, "maximum": 188.49556 }
             }
           },
-          "else": { "properties": { "axis": { "const": [0, 0, 0] }, "strength": { "minimum": 0 } } }
+          "else": { "properties": { "strength": { "minimum": 0 } } }
         },
         {
-          "if": { "properties": { "type": { "const": "turbulence" } } },
+          "if": { "properties": { "type": { "const": "oscillate" } } },
+          "then": { "required": ["axis", "frequency"], "properties": { "axis": { "not": { "const": [0,0,0] } }, "frequency": { "exclusiveMinimum": 0, "maximum": 30 } } }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["turbulence","curl"] } } },
           "then": { "required": ["frequency"], "properties": { "frequency": { "exclusiveMinimum": 0 } } },
-          "else": { "properties": { "frequency": { "const": 0 }, "speed": { "const": 0 }, "seed": { "const": 0 } } }
+          "else": { "properties": { "speed": { "const": 0 }, "seed": { "const": 0 } } }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["field", "flock"] } } },
+          "then": { "required": ["radius"], "properties": { "radius": { "exclusiveMinimum": 0 } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "field" } } },
+          "then": { "required": ["points"], "properties": { "points": { "minItems": 8 } } }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["spline", "morph"] } } },
+          "then": { "required": ["points"], "properties": { "strength": { "maximum": 1 }, "points": { "minItems": 1 } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "spline" } } },
+          "then": { "properties": { "points": { "minItems": 2, "maxItems": 128 } } }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["vortex", "oscillate"] } } },
+          "else": { "properties": { "axis": { "const": [0,0,0] } } }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["turbulence", "curl", "oscillate"] } } },
+          "else": { "properties": { "frequency": { "const": 0 } } }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["attract", "repel", "field"] } } },
+          "else": { "properties": { "center": { "const": [0,0,0] } } }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["attract", "repel", "field", "flock"] } } },
+          "else": { "properties": { "radius": { "const": 0 } } }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["spline", "morph", "field"] } } },
+          "else": { "properties": { "points": { "maxItems": 0 } } }
         }
       ]
+    },
+    "curveKey": {
+      "type": "object", "additionalProperties": false, "required": ["time"],
+      "properties": {
+        "time": { "type": "number", "minimum": 0, "maximum": 1, "description": "Normalized age. Each key must follow its predecessor." },
+        "ease": { "enum": ["", "linear", "step", "smooth", "in", "out", "bezier"], "description": "Interpolation to the next key. Omit on the final key." },
+        "handles": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number", "minimum": 0, "maximum": 1 }, "description": "Cubic Bezier controls [x1,y1,x2,y2] in the segment's unit square." }
+      }
+    },
+    "curveKeys": {
+      "type": "array", "maxItems": 256, "items": { "$ref": "#/$defs/curveKey" },
+      "description": "One key per corresponding value. Empty restores even spacing and linear interpolation."
+    },
+    "variation": {
+      "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0, "maximum": 1 },
+      "description": "Stable per-particle multiplier [min,max]. [0,0] resets to no variation."
     },
     "appearance": {
       "type": "object",
@@ -400,17 +467,22 @@
           ]
         },
         "flipbook": { "$ref": "#/$defs/flipbook" },
+        "sizeKeys": { "$ref": "#/$defs/curveKeys" },
+        "colorKeys": { "$ref": "#/$defs/curveKeys" },
+        "opacityKeys": { "$ref": "#/$defs/curveKeys" },
+        "sizeRange": { "$ref": "#/$defs/variation" },
+        "opacityRange": { "$ref": "#/$defs/variation" },
         "size": {
-          "description": "Width in world units, or radius for a light. Keys are evenly spaced over particle life.",
+          "description": "Width in world units, or radius for a light. Optional sizeKeys specify timing.",
           "type": "array", "minItems": 1, "maxItems": 256, "items": { "type": "number", "minimum": 0 }
         },
         "aspect": { "type": "number", "minimum": 0, "description": "Height divided by width. Zero or omitted uses 1." },
         "color": {
-          "description": "RGB keys evenly spaced over particle life.",
+          "description": "RGB values. Optional colorKeys specify timing.",
           "type": "array", "minItems": 1, "maxItems": 256, "items": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" }
         },
         "opacity": {
-          "description": "Alpha keys evenly spaced over particle life. Empty or omitted uses 1.",
+          "description": "Alpha values. Optional opacityKeys specify timing. Empty or omitted uses 1.",
           "type": "array", "maxItems": 256, "items": { "type": "number", "minimum": 0, "maximum": 1 }
         },
         "emission": { "type": "number", "minimum": 0, "description": "HDR color multiplier. For white distortion this sets peak displacement in pixels per axis, capped at 64. Zero or omitted uses 1." }

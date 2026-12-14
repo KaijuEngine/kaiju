@@ -396,8 +396,8 @@ func (s *stream) spawnHeads(l *layerPlan, origin matrix.Vec3, now uint32, n, emi
 	center := origin.Add(l.offset)
 	randomVelocity := l.spread != (matrix.Vec3{})
 	variableLife := l.lifetime[0] != l.lifetime[1]
-	distributed := l.radius != 0 || l.emission.path != nil
-	if !randomVelocity && !variableLife && !distributed {
+	distributed := l.radius != 0 || l.emission.path != nil || l.emission.surface != nil
+	if !randomVelocity && !variableLife && !distributed && l.variation == nil {
 		b := Sprite{Position: center, Velocity: l.velocity, Shape: l.shape}
 		l.style(&b, 0)
 		lt := lifetime{born: now, duration: l.lifetime[0] * tickRate}
@@ -409,10 +409,14 @@ func (s *stream) spawnHeads(l *layerPlan, origin matrix.Vec3, now uint32, n, emi
 	}
 	for i := n; i < n+emit; i++ {
 		pos := center
+		var normal matrix.Vec3
 		if distributed {
-			pos = s.spawnPosition(l, origin)
+			pos, normal = s.spawnPositionAndNormal(l, origin)
 		}
 		v := l.velocity
+		if l.emission.normalSpeed != 0 {
+			v.AddAssign(normal.Scale(l.emission.normalSpeed))
+		}
 		if randomVelocity {
 			for j := range 3 {
 				v[j] += l.spread[j] * (2*s.random() - 1)
@@ -434,6 +438,9 @@ func (l *layerPlan) style(b *Sprite, t matrix.Float) {
 	b.Age = t
 	b.Width, b.Height = k.width, k.height
 	b.Color = k.color
+	if l.variation != nil {
+		l.varyStyle(b)
+	}
 }
 
 func (s *stream) random() matrix.Float {

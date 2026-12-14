@@ -21,6 +21,7 @@ import (
 type inspectorState struct {
 	layer                            string
 	burst, motion, key, point, event int
+	node, face                       int
 	channel                          string
 	markers                          []string
 	attachments                      []string
@@ -47,6 +48,7 @@ func (w *Workspace) inspectorFuncs() map[string]func(*document.Element) {
 		"fxPage":           w.inspectorPage,
 		"fxOrder":          w.orderMotion,
 		"fxMesh":           func(*document.Element) { w.pickAsset("Mesh") },
+		"fxBakeSurface":    func(*document.Element) { w.pickAsset("Surface") },
 		"fxClearMesh":      func(*document.Element) { w.editLayer(func(l *vfx.Layer) { l.Appearance.Mesh = "" }) },
 		"fxProjectTexture": func(*document.Element) { w.pickAsset("Texture") },
 		"fxTexture": func(e *document.Element) {
@@ -115,6 +117,12 @@ func (s *inspectorState) fields(l *vfx.Layer) map[string]any {
 	if s.point < len(e.Path) {
 		vector("Point", &e.Path[s.point])
 	}
+	fields["NormalSpeed"] = &e.NormalSpeed
+	if s.face < len(e.Triangles)/3 {
+		vector("FaceA", &e.Triangles[3*s.face])
+		vector("FaceB", &e.Triangles[3*s.face+1])
+		vector("FaceC", &e.Triangles[3*s.face+2])
+	}
 	if a.Shape == "beam" || a.Shape == "ribbon" {
 		fields["Segments"] = &a.Segments
 	}
@@ -130,10 +138,19 @@ func (s *inspectorState) fields(l *vfx.Layer) map[string]any {
 	if s.motion < len(l.Motion) {
 		m := &l.Motion[s.motion]
 		fields["Type"], fields["Strength"] = &m.Type, &m.Strength
-		if m.Type == "vortex" {
+		if m.Type == "vortex" || m.Type == "oscillate" {
 			vector("Axis", &m.Axis)
-		} else if m.Type == "turbulence" {
-			fields["Frequency"], fields["Speed"], fields["Seed"] = &m.Frequency, &m.Speed, &m.Seed
+		}
+		if m.Type == "turbulence" || m.Type == "curl" || m.Type == "oscillate" {
+			fields["Frequency"] = &m.Frequency
+			if m.Type != "oscillate" {
+				fields["Speed"], fields["Seed"] = &m.Speed, &m.Seed
+			}
+		}
+		fields["MotionRadius"] = &m.Radius
+		vector("MotionCenter", &m.Center)
+		if s.node < len(m.Points) {
+			vector("Node", &m.Points[s.node])
 		}
 	}
 	return fields
@@ -190,6 +207,7 @@ func (w *Workspace) refreshInspector() {
 	}
 	if s.layer != l.Name {
 		s.layer, s.motion, s.burst, s.key, s.point, s.event = l.Name, 0, 0, 0, 0, 0
+		s.node, s.face = 0, 0
 	}
 	s.channel = cmp.Or(s.channel, "size")
 	w.fx("Channel").UI.ToSelect().PickOptionByLabelWithoutEvent(s.channel)
@@ -203,16 +221,12 @@ func (w *Workspace) refreshInspector() {
 	s.burst = w.showPage("Burst", s.burst, len(l.Emission.Bursts))
 	w.fx("BurstFields").UI.SetVisibility(len(l.Emission.Bursts) != 0)
 	path := l.Emission.Shape == "path"
-	w.fx("RadiusRow").UI.SetVisibility(!path)
+	w.fx("RadiusRow").UI.SetVisibility(!path && l.Emission.Shape != "surface")
 	w.fx("Path").UI.SetVisibility(path)
 	if path {
 		s.point = w.showPage("Point", s.point, len(l.Emission.Path))
 	}
-	w.fx("MotionFields").UI.SetVisibility(len(l.Motion) != 0)
-	if len(l.Motion) != 0 {
-		w.fx("Vortex").UI.SetVisibility(l.Motion[s.motion].Type == "vortex")
-		w.fx("Turbulence").UI.SetVisibility(l.Motion[s.motion].Type == "turbulence")
-	}
+	w.refreshProcedural(l)
 	texture := l.Appearance.Texture
 	shape := l.Appearance.Shape
 	w.fx("MeshRow").UI.SetVisibility(shape == "mesh")
@@ -341,6 +355,20 @@ func (w *Workspace) submitInspector(e *document.Element) {
 		w.fx("AnchorRow").UI.Show()
 		return
 	}
+	if id == "NodeIndex" || id == "FaceIndex" {
+		s := &w.inspector
+		index, n := &s.face, len(current.Emission.Triangles)/3
+		if id == "NodeIndex" && s.motion < len(current.Motion) {
+			index, n = &s.node, len(current.Motion[s.motion].Points)
+		}
+		if i, err := strconv.Atoi(text); err == nil && i >= 1 && i <= n {
+			*index = i - 1
+		} else {
+			w.message(fmt.Sprintf("Enter an index from 1 to %d", n))
+		}
+		w.refreshInspector()
+		return
+	}
 	if id == "Name" && text != current.Name {
 		// Commit all references in the same revision so dependent layers
 		// never see a missing source, including on undo and redo.
@@ -377,16 +405,15 @@ func (w *Workspace) submitInspector(e *document.Element) {
 }
 
 func (s *inspectorState) setField(l *vfx.Layer, id, value string) error {
+	if strings.HasPrefix(id, "Curve") {
+		return s.setCurveField(l, id, value)
+	}
 	if id == "Collider" || id == "Response" {
 		setCollider(&l.Collision, id, value)
 		return nil
 	}
 	if id == "Spawn" && value != l.Emission.Shape {
-		s.point = 0
-		l.Emission.Shape, l.Emission.Path = value, nil
-		if value == "path" {
-			l.Emission.Path = []matrix.Vec3{{-.5, 0, 0}, {.5, 0, 0}}
-		}
+		s.setSpawn(l, value)
 		return nil
 	}
 	if id == "Attach" {
@@ -405,8 +432,12 @@ func (s *inspectorState) setField(l *vfx.Layer, id, value string) error {
 		return nil
 	}
 	if id == "Type" && s.motion < len(l.Motion) {
+		s.node = 0
 		l.Motion[s.motion] = defaultMotion(value)
 		return nil
+	}
+	if id == "FieldSide" && s.motion < len(l.Motion) {
+		return s.resizeField(&l.Motion[s.motion], value)
 	}
 	if id == "Value" {
 		return s.setKey(l, value)
@@ -492,8 +523,16 @@ func setTexture(l *vfx.Layer, id string) {
 
 func (w *Workspace) pickAsset(kind string) {
 	w.ed.BlurInterface()
-	_, err := content_selector.Show(w.Host, kind, w.ed.Cache(), func(id string) {
+	category := kind
+	if kind == "Surface" {
+		category = "Mesh"
+	}
+	_, err := content_selector.Show(w.Host, category, w.ed.Cache(), func(id string) {
 		w.ed.FocusInterface()
+		if kind == "Surface" {
+			w.bakeSurface(id)
+			return
+		}
 		w.editLayer(func(l *vfx.Layer) {
 			if kind == "Mesh" {
 				l.Appearance.Mesh = id
@@ -534,8 +573,21 @@ func defaultMotion(kind string) vfx.Motion {
 	switch kind {
 	case "vortex":
 		m.Axis = matrix.Vec3Up()
-	case "turbulence":
+	case "turbulence", "curl":
 		m.Frequency, m.Speed = 1, 1
+	case "oscillate":
+		m.Axis, m.Frequency, m.Strength = matrix.Vec3Up(), 1, .2
+	case "field":
+		m.Radius = 1
+		m.Points = []matrix.Vec3{{1, 1, -1}, {1, 1, 1}, {1, 1, -1}, {1, 1, 1}, {-1, 1, -1}, {-1, 1, 1}, {-1, 1, -1}, {-1, 1, 1}}
+	case "flock":
+		m.Radius = 1
+	case "attract", "repel":
+		m.Center = matrix.Vec3Up()
+	case "spline":
+		m.Points = []matrix.Vec3{{}, {.75, .5, 0}, {-.75, 1.5, 0}, {0, 2, 0}}
+	case "morph":
+		m.Points = []matrix.Vec3{{-1, 0, 0}, {0, 1, 0}, {1, 0, 0}, {0, -1, 0}}
 	}
 	return m
 }
@@ -580,6 +632,10 @@ func (w *Workspace) inspectorPage(e *document.Element) {
 	op := e.Attribute("data-op")
 	index := &s.key
 	switch list {
+	case "Face":
+		index = &s.face
+	case "Node":
+		index = &s.node
 	case "Point":
 		index = &s.point
 	case "Burst":
@@ -591,6 +647,9 @@ func (w *Workspace) inspectorPage(e *document.Element) {
 	}
 	switch op {
 	case "prev", "next":
+		if list == "Motion" {
+			s.node = 0
+		}
 		if op == "prev" {
 			*index--
 		} else {
@@ -599,7 +658,13 @@ func (w *Workspace) inspectorPage(e *document.Element) {
 		w.refreshInspector()
 	case "add", "remove":
 		w.editLayer(func(l *vfx.Layer) {
-			if list == "Key" {
+			if list == "Node" {
+				m := &l.Motion[s.motion]
+				lo, hi := nodeLimits(m.Type)
+				resizePoints(&m.Points, &s.node, lo, hi, op == "add")
+			} else if list == "Face" {
+				s.resizeFaces(&l.Emission, op == "add")
+			} else if list == "Key" {
 				s.resizeCurve(l, op == "add")
 			} else if list == "Event" {
 				if op == "add" {
@@ -612,7 +677,7 @@ func (w *Workspace) inspectorPage(e *document.Element) {
 					}
 				}
 			} else if list == "Point" {
-				s.resizePath(l, op == "add")
+				resizePoints(&l.Emission.Path, &s.point, 2, vfx.MaxPathPoints, op == "add")
 			} else if list == "Burst" {
 				if op == "add" {
 					s.burst = len(l.Emission.Bursts)
@@ -629,30 +694,4 @@ func (w *Workspace) inspectorPage(e *document.Element) {
 			}
 		})
 	}
-}
-
-// Split the segment without changing its shape. At the end, extend it by
-// one segment so the new point can be edited without overlapping its neighbor.
-func (s *inspectorState) resizePath(l *vfx.Layer, add bool) {
-	points, i := l.Emission.Path, s.point
-	if len(points) < 2 || i >= len(points) {
-		return
-	}
-	if !add {
-		if len(points) > 2 {
-			l.Emission.Path = slices.Delete(points, i, i+1)
-		}
-		return
-	}
-	if len(points) >= vfx.MaxPathPoints {
-		return
-	}
-	var next matrix.Vec3
-	if i+1 < len(points) {
-		next = matrix.Vec3Lerp(points[i], points[i+1], .5)
-	} else {
-		next = points[i].Add(points[i].Subtract(points[i-1]))
-	}
-	s.point++
-	l.Emission.Path = slices.Insert(points, s.point, next)
 }

@@ -138,6 +138,16 @@ return report
   merge by field. Arrays and flipbook layouts replace the previous value.
   Unchanged recipe references and explicit zero overrides survive edits.
   See the [effect format](../editor/vfx.md#version-1).
+- Try the [Silkwing halo](../examples/automation/vfx-procedural.lua) to
+  build a morph target cloud, retime a gradient or curve, and capture the
+  result. When patching the number of values, update the corresponding
+  `sizeKeys`, `opacityKeys` or `colorKeys` array too.
+- Use `kaiju.vfx.bake_surface{layer="Sparks",mesh="cube"}` on a draft to
+  [emit from a mesh](../editor/vfx.md#emit-from-a-mesh). Supply a project
+  mesh ID or path to use your own geometry. Select a part with `#mesh=`.
+  Inspect the returned `triangleCount`, then preview or save the draft.
+  The snapshot counts toward the 1 MiB automation source limit. Bake again
+  after editing a mesh. Both headless and attached sessions support baking.
 - Finish with one of `preview`, `variation`, `discard` or `save`. Keep it
   separate from stage changes and other commands. A script error cancels the
   operation. Image capture runs after commit and can fail independently.

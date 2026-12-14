@@ -226,7 +226,8 @@ func (l *layerPlan) compileBindings(src Layer, p *Plan) error {
 				p.velocityScale[velocityName] = max(maxSpeed, p.velocityScale[velocityName])
 			}
 		}
-		if !validVector(l.spread.Scale(maxSpeed)) || !validVector(velocity.Scale(maxSpeed)) {
+		if !validVector(l.spread.Scale(maxSpeed)) || !validVector(velocity.Scale(maxSpeed)) ||
+			!finite(l.emission.normalSpeed*maxSpeed) {
 			return fmt.Errorf("bindings: speed overflows at max")
 		}
 	}
@@ -396,6 +397,7 @@ func (s *slot) applyParameters() {
 		if speedChanged {
 			l.velocity = velocity.Scale(speed)
 			l.spread = base.spread.Scale(speed)
+			l.emission.normalSpeed = base.emission.normalSpeed * speed
 		}
 		if styleChanged {
 			mul := tint.ScaleWithoutAlpha(float32(emission))

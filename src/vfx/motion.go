@@ -3,6 +3,7 @@ package vfx
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"kaijuengine.com/matrix"
 )
@@ -11,16 +12,26 @@ import (
 // Drag uses an exponential decay rate in inverse seconds. Turbulence uses
 // acceleration per axis, cells per world unit and a drift in cells per second.
 // Vortex orbits the emitter axis at a signed angular speed in radians per second.
+// Attract, repel and field use centers relative to the layer origin. Flock
+// steers toward a bounded sample of neighbors. Oscillate uses amplitude
+// and Hz. Curl uses the same units as turbulence. Spline and morph blend
+// velocity toward layer-relative targets with strengths from zero to one.
 type Motion struct {
-	Type      string       `json:"type"`
-	Strength  matrix.Float `json:"strength"`
-	Frequency matrix.Float `json:"frequency,omitempty"`
-	Speed     matrix.Float `json:"speed,omitempty"`
-	Seed      uint32       `json:"seed,omitempty"`
-	Axis      matrix.Vec3  `json:"axis,omitzero"`
+	Type      string        `json:"type"`
+	Strength  matrix.Float  `json:"strength"`
+	Frequency matrix.Float  `json:"frequency,omitempty"`
+	Speed     matrix.Float  `json:"speed,omitempty"`
+	Seed      uint32        `json:"seed,omitempty"`
+	Axis      matrix.Vec3   `json:"axis,omitzero"`
+	Center    matrix.Vec3   `json:"center,omitzero"` // Relative to the layer in simulation coordinates.
+	Radius    matrix.Float  `json:"radius,omitempty"`
+	Points    []matrix.Vec3 `json:"points,omitempty"` // Spline controls, morph targets or vector grid.
 }
 
 const maxMotionOps = 16
+
+// MaxMotionPoints bounds both the largest morph cloud and a 16³ grid.
+const MaxMotionPoints = 4096
 
 type motionKind uint8
 
@@ -28,6 +39,14 @@ const (
 	drag motionKind = iota
 	turbulence
 	vortex
+	attract
+	repel
+	oscillate
+	curl
+	spline
+	morph
+	field
+	flock
 )
 
 type motionPlan struct {
@@ -37,6 +56,10 @@ type motionPlan struct {
 	seed             uint32
 	axis             matrix.Vec3
 	inward           matrix.Float
+	center           matrix.Vec3
+	radius           matrix.Float
+	points           []matrix.Vec3
+	side             int
 }
 
 func compileMotion(ops []Motion) ([]motionPlan, error) {
@@ -49,24 +72,88 @@ func compileMotion(ops []Motion) ([]motionPlan, error) {
 		if !finite(op.Strength) {
 			return nil, fmt.Errorf("motion[%d] needs finite strength", i)
 		}
-		if op.Type != "turbulence" && (op.Frequency != 0 || op.Speed != 0 || op.Seed != 0) {
-			return nil, fmt.Errorf("motion[%d] frequency, speed and seed require turbulence", i)
+		if op.Type != "vortex" && op.Strength < 0 {
+			return nil, fmt.Errorf("motion[%d] %s needs nonnegative strength", i, op.Type)
 		}
-		if op.Type != "vortex" && op.Axis != (matrix.Vec3{}) {
-			return nil, fmt.Errorf("motion[%d] axis requires vortex", i)
+		noise := op.Type == "turbulence" || op.Type == "curl"
+		if !noise && (op.Speed != 0 || op.Seed != 0) {
+			return nil, fmt.Errorf("motion[%d] speed and seed require turbulence or curl", i)
 		}
+		if !noise && op.Type != "oscillate" && op.Frequency != 0 {
+			return nil, fmt.Errorf("motion[%d] frequency requires turbulence, curl or oscillate", i)
+		}
+		if op.Type != "vortex" && op.Type != "oscillate" && op.Axis != (matrix.Vec3{}) {
+			return nil, fmt.Errorf("motion[%d] axis requires vortex or oscillate", i)
+		}
+		centered := op.Type == "attract" || op.Type == "repel" || op.Type == "field"
+		if !centered && op.Center != (matrix.Vec3{}) {
+			return nil, fmt.Errorf("motion[%d] center requires attract, repel or field", i)
+		}
+		if !centered && op.Type != "flock" && op.Radius != 0 {
+			return nil, fmt.Errorf("motion[%d] radius requires attract, repel, field or flock", i)
+		}
+		if !validVector(op.Center) || !finite(op.Radius) || op.Radius < 0 {
+			return nil, fmt.Errorf("motion[%d] center and radius must be finite with nonnegative radius", i)
+		}
+		if op.Type != "field" && op.Type != "morph" && op.Type != "spline" && len(op.Points) > 0 {
+			return nil, fmt.Errorf("motion[%d] points require field, morph or spline", i)
+		}
+		if len(op.Points) > MaxMotionPoints {
+			return nil, fmt.Errorf("motion[%d] points exceeds %d entries", i, MaxMotionPoints)
+		}
+		for j, point := range op.Points {
+			if !validVector(point) {
+				return nil, fmt.Errorf("motion[%d] points[%d] must be finite", i, j)
+			}
+		}
+		p.center, p.radius = op.Center, op.Radius
 		switch op.Type {
 		case "drag":
-			if op.Strength < 0 {
-				return nil, fmt.Errorf("motion[%d] drag needs nonnegative strength", i)
-			}
 			p.kind = drag
-		case "turbulence":
-			if op.Strength < 0 || !finite(op.Frequency) || op.Frequency <= 0 || !finite(op.Speed) {
-				return nil, fmt.Errorf("motion[%d] turbulence needs nonnegative strength, positive frequency and finite speed", i)
+		case "turbulence", "curl":
+			if !finite(op.Frequency) || op.Frequency <= 0 || !finite(op.Speed) {
+				return nil, fmt.Errorf("motion[%d] %s needs positive frequency and finite speed", i, op.Type)
 			}
 			p.kind = turbulence
+			if op.Type == "curl" {
+				p.kind = curl
+			}
 			p.frequency, p.speed, p.seed = op.Frequency, op.Speed, op.Seed
+		case "attract", "repel":
+			p.kind = attract
+			if op.Type == "repel" {
+				p.kind = repel
+			}
+		case "oscillate":
+			length := op.Axis.Length()
+			if !finite(length) || length <= 0 || !(op.Frequency > 0 && op.Frequency <= tickRate/2) {
+				return nil, fmt.Errorf("motion[%d] oscillate needs a nonzero axis and frequency in (0,30] Hz", i)
+			}
+			p.kind, p.axis = oscillate, op.Axis.Shrink(length)
+			p.frequency = op.Frequency * (2 * math.Pi * Tick)
+		case "spline":
+			if len(op.Points) < 2 || len(op.Points) > MaxPathPoints || op.Strength > 1 {
+				return nil, fmt.Errorf("motion[%d] spline needs 2..%d points and strength in [0,1]", i, MaxPathPoints)
+			}
+			p.kind = spline
+		case "morph":
+			if len(op.Points) == 0 || op.Strength > 1 {
+				return nil, fmt.Errorf("motion[%d] morph needs at least one point and strength in [0,1]", i)
+			}
+			p.kind = morph
+		case "field":
+			p.kind, p.side = field, 2
+			for p.side*p.side*p.side < len(op.Points) {
+				p.side++
+			}
+			if p.side*p.side*p.side != len(op.Points) || op.Radius <= 0 {
+				return nil, fmt.Errorf("motion[%d] field needs a cubic grid of 2..16 points per side and positive radius", i)
+			}
+		case "flock":
+			if op.Radius <= 0 {
+				return nil, fmt.Errorf("motion[%d] flock needs positive radius", i)
+			}
+			p.kind = flock
 		case "vortex":
 			length := op.Axis.Length()
 			if !finite(length) || length <= 0 || op.Strength == 0 || matrix.Abs(op.Strength)*Tick > math.Pi {
@@ -76,6 +163,7 @@ func compileMotion(ops []Motion) ([]motionPlan, error) {
 		default:
 			return nil, fmt.Errorf("motion[%d] unknown type %q", i, op.Type)
 		}
+		p.points = slices.Clone(op.Points)
 		p.setStrength(op.Strength)
 	}
 	return plan, nil
@@ -85,8 +173,15 @@ func (p *motionPlan) setStrength(strength matrix.Float) {
 	switch p.kind {
 	case drag:
 		p.gain = matrix.Pow(matrix.Float(math.E), -strength*Tick)
-	case turbulence:
+	case turbulence, curl, attract, field, flock:
 		p.gain = strength * Tick
+	case repel:
+		p.gain = -strength * Tick
+	case oscillate:
+		// Difference of two sine offsets separated by one tick.
+		p.gain = 2 * matrix.Sin(p.frequency*.5) * strength
+	case spline, morph:
+		p.gain = min(strength, 1)
 	case vortex:
 		angle := strength * Tick
 		halfSin := matrix.Sin(angle * .5)
@@ -95,18 +190,51 @@ func (p *motionPlan) setStrength(strength matrix.Float) {
 	}
 }
 
-func (l *layerPlan) applyMotion(b *Sprite, seconds matrix.Float, origin matrix.Vec3, seed uint32) {
+func (sim *simulation) applyMotion(b *Sprite, age, duration matrix.Float) {
+	l := sim.layer
 	for i := range l.motion {
 		p := &l.motion[i]
 		switch p.kind {
 		case drag:
 			b.Velocity.ScaleAssign(p.gain)
 		case turbulence:
-			p.advect(b, seconds, seed)
+			p.advect(b, sim.seconds, sim.stream.motionSeed)
+		case curl:
+			p.curlNoise(b, sim.seconds, sim.stream.motionSeed)
+		case attract, repel:
+			d := sim.center.Add(p.center).Subtract(b.Position)
+			r := d.Length()
+			if r > 0 && (p.radius == 0 || r < p.radius) {
+				g := p.gain
+				if p.radius > 0 {
+					g *= 1 - r/p.radius
+				}
+				b.Velocity.AddAssign(d.Shrink(r).Scale(g))
+			}
+		case oscillate:
+			// Add only this tick's displacement, leaving the velocity that
+			// drives the particle's underlying trajectory unmodified.
+			angle := (age-.5)*p.frequency + b.Phase*(2*math.Pi)
+			b.Position.AddAssign(p.axis.Scale(p.gain * matrix.Cos(angle)))
+		case spline:
+			t := age / (matrix.Ceil(duration) - 1)
+			next := sim.center.Add(p.splinePoint(t))
+			b.Velocity = matrix.Vec3Lerp(b.Velocity, next.Subtract(b.Position).Scale(tickRate), p.gain)
+		case morph:
+			// Each particle keeps its own phase through swaps and compaction.
+			// Re-aim at the target over the remaining live ticks.
+			pt := p.points[int(b.Phase*matrix.Float(len(p.points)))]
+			d := sim.center.Add(pt).Subtract(b.Position)
+			b.Velocity = matrix.Vec3Lerp(b.Velocity, d.Scale(tickRate/(matrix.Ceil(duration)-age)), p.gain)
+		case field:
+			pos := b.Position.Subtract(sim.center).Subtract(p.center)
+			b.Velocity.AddAssign(p.sampleField(pos).Scale(p.gain))
+		case flock:
+			sim.steer(b, p)
 		case vortex:
 			// Move along the chord of one tick's arc. Pure tangent velocity
 			// would slowly expand the orbit with every integration step.
-			d := b.Position.Subtract(origin)
+			d := b.Position.Subtract(sim.center)
 			tangent := p.axis.Cross(d)
 			axial := p.axis.Dot(b.Velocity) + p.inward*p.axis.Dot(d)
 			b.Velocity[0] = axial*p.axis[0] + p.gain*tangent[0] - p.inward*d[0]

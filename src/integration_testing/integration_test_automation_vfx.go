@@ -117,6 +117,15 @@ func automationVFX(host *engine.Host) {
 				panic("missing preset contact sheet")
 			}
 			run(`local f=kaiju.vfx; local d=f.current(); assert(d.name=="Blue caldera" and d.dirty); f.save{path="Content/Caldera.vfx"}`)
+			procedural, err := os.ReadFile("docs/examples/automation/vfx-procedural.lua")
+			check(err)
+			sheet = run(string(procedural))
+			check(os.WriteFile("integration_test_vfx_halo.png", sheet.PNG, 0600))
+			run(`local f=kaiju.vfx
+   local d=f.current()
+   assert(d.live>0 and d.dropped==0)
+   assert(f.inspect{layer="Golden dust"}.layer.motion[1].type=="morph")
+   f.save{path="Content/Halo.vfx"}`)
 			shower, err := os.ReadFile("docs/examples/automation/vfx-events.lua")
 			check(err)
 			sheet = run(string(shower))

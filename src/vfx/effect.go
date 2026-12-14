@@ -38,8 +38,8 @@ type Effect struct {
 	Layers     []Layer                 `json:"layers"`
 }
 
-// All times are seconds. Radius is measured in the horizontal XZ plane.
-// Curves use evenly spaced keys over normalized age.
+// Layer timing uses seconds. Radius controls round shapes and box half extent.
+// Curves use normalized age and default to evenly spaced linear keys.
 type Layer struct {
 	Name             string       `json:"name"`
 	Bindings         []Binding    `json:"bindings,omitempty"`
@@ -77,6 +77,11 @@ type Appearance struct {
 	Aspect       matrix.Float   `json:"aspect,omitempty"`
 	Color        []string       `json:"color"`
 	Opacity      []matrix.Float `json:"opacity,omitempty"`
+	SizeKeys     []CurveKey     `json:"sizeKeys,omitempty"`
+	ColorKeys    []CurveKey     `json:"colorKeys,omitempty"`
+	OpacityKeys  []CurveKey     `json:"opacityKeys,omitempty"`
+	SizeRange    matrix.Vec2    `json:"sizeRange,omitzero"`
+	OpacityRange matrix.Vec2    `json:"opacityRange,omitzero"`
 	Emission     matrix.Float   `json:"emission,omitempty"`
 	Target       matrix.Vec3    `json:"target,omitzero"`    // beam endpoint relative to the emitter plus layer offset
 	Turns        matrix.Float   `json:"turns,omitempty"`    // signed revolutions along a coiled beam
@@ -202,6 +207,7 @@ type layerPlan struct {
 	spatial                                *spatialPlan
 	events                                 *eventPlan
 	curve                                  *[samples]sample
+	variation                              *styleVariation
 	bindings                               *bindingPlan
 }
 
@@ -411,6 +417,9 @@ func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Floa
 	if len(a.Opacity) > samples {
 		return fmt.Errorf("appearance.opacity exceeds %d keys", samples)
 	}
+	if err := p.compileCurves(&a); err != nil {
+		return err
+	}
 	for i, s := range a.Size {
 		if !finite(s) || s < 0 {
 			return fmt.Errorf("appearance.size[%d] must be finite and nonnegative", i)
@@ -438,24 +447,19 @@ func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Floa
 	p.curve = new([samples]sample)
 	for i := range p.curve {
 		t := matrix.Float(i) / (samples - 1)
-		lo, hi, f := segment(len(colors), t)
+		lo, hi, f := CurveSegment(a.ColorKeys, len(colors), t)
 		c := matrix.Color{}
 		for k := range 3 {
 			c[k] = float32(matrix.Lerp(matrix.Float(colors[lo][k]), matrix.Float(colors[hi][k]), f) * a.Emission)
 		}
-		c[3] = float32(scalar(a.Opacity, t))
-		width := scalar(a.Size, t)
+		c[3] = float32(scalar(a.Opacity, a.OpacityKeys, t))
+		width := scalar(a.Size, a.SizeKeys, t)
 		p.curve[i] = sample{color: c, width: width, height: width * p.aspect}
 	}
 	return nil
 }
 
-func segment(n int, t matrix.Float) (int, int, matrix.Float) {
-	x := t * matrix.Float(n-1)
-	i := int(x)
-	return i, min(i+1, n-1), x - matrix.Float(i)
-}
-func scalar(keys []matrix.Float, t matrix.Float) matrix.Float {
-	i, j, f := segment(len(keys), t)
+func scalar(keys []matrix.Float, timing []CurveKey, t matrix.Float) matrix.Float {
+	i, j, f := CurveSegment(timing, len(keys), t)
 	return matrix.Lerp(keys[i], keys[j], f)
 }

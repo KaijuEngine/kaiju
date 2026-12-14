@@ -77,7 +77,8 @@ func TestTurbulenceCoherenceAndOrder(t *testing.T) {
 	p := mustCompile(t, e)
 	sample := func(p *Plan, x, seconds matrix.Float) matrix.Vec3 {
 		b := Sprite{Position: matrix.Vec3{x, 0, -3}}
-		p.layers[0].applyMotion(&b, seconds, matrix.Vec3{}, foldSeed(p.layers[0].seed))
+		sim := simulation{layer: &p.layers[0], seconds: seconds, stream: &stream{motionSeed: foldSeed(p.layers[0].seed)}}
+		sim.applyMotion(&b, 1, tickRate)
 		return b.Velocity
 	}
 	base := sample(p, -1, 0)

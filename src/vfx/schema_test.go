@@ -16,6 +16,7 @@ func TestSchema(t *testing.T) {
 	data[0] = '!'
 	var doc struct {
 		Defs map[string]struct {
+			MaxItems   int
 			Properties map[string]struct {
 				MaxItems int
 				Maximum  uint64
@@ -59,6 +60,7 @@ func TestSchema(t *testing.T) {
 	for name, value := range map[string]any{
 		"emission": Emission{}, "burst": Burst{}, "motion": Motion{},
 		"appearance": Appearance{}, "flipbook": Flipbook{},
+		"curveKey":  CurveKey{},
 		"collision": Collision{}, "event": Event{},
 		"parameter": Parameter{}, "binding": Binding{},
 	} {
@@ -73,6 +75,9 @@ func TestSchema(t *testing.T) {
 		layer["events"].MaxItems != maxEventRules || layer["eventBudget"].Maximum != MaxParticles ||
 		doc.Defs["event"].Properties["count"].Maximum != MaxParticles ||
 		doc.Defs["emission"].Properties["path"].MaxItems != MaxPathPoints ||
+		doc.Defs["emission"].Properties["triangles"].MaxItems != 3*MaxSurfaceTriangles ||
+		doc.Defs["motion"].Properties["points"].MaxItems != MaxMotionPoints ||
+		doc.Defs["curveKeys"].MaxItems != samples ||
 		doc.Defs["burst"].Properties["count"].Maximum != MaxParticles ||
 		layer["motion"].MaxItems != maxMotionOps || doc.Defs["emission"].Properties["bursts"].MaxItems != maxBursts {
 		t.Error("schema limits differ from compiler")

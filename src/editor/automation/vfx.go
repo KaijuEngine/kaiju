@@ -24,6 +24,7 @@ var vfxMethods = []method{
 	table("vfx.source", session.Read, "kaiju.vfx.source{} returns the original JSON including recipes. Optional path, id or variation.", effectCall),
 	table("vfx.validate", session.Read, "kaiju.vfx.validate{} compiles the draft, saved path, variation or supplied source. Check particle and render capacities, texture and mesh references.", effectCall),
 	table("vfx.patch", session.Draft, "kaiju.vfx.patch{layer='Sparks',set={rate=50,capacity=136}} merges fields, replacing arrays. Omit layer to edit parameters or markers. Bind an existing parameter with set={bindings={{parameter='charge',target='size'}}} on a layer. Optional revision.", effectCall),
+	table("vfx.bake_surface", session.Draft, "kaiju.vfx.bake_surface{layer='Sparks',mesh='cube'} snapshots a primitive or project mesh ID, path or #mesh= part into a draft layer. Returns triangleCount and draft summary. Re-bake to refresh. Optional revision. Use vfx.patch to set emission.normalSpeed.", effectCall),
 	table("vfx.replace", session.Draft, "kaiju.vfx.replace{source=json} replaces the entire draft with valid JSON text or a table.", effectCall),
 	table("vfx.add", session.Draft, "kaiju.vfx.add{name='Pulse',recipe='builtin/shockwave'} appends a layer. Other builtin/ recipes include spiral, smoke, sparks, beam, ribbon, mesh, decal, distortion and light.", effectCall),
 	table("vfx.remove", session.Draft, "kaiju.vfx.remove{layer='Pulse'} removes a named layer.", effectCall),

@@ -74,8 +74,15 @@ func (l *layerPlan) gpuEligible(minCapacity int) bool {
 	if l.bindings != nil && l.bindings.cpu {
 		return false
 	}
-	if l.events != nil || l.capacity < minCapacity || l.lifetime[0] != l.lifetime[1] || l.strip.segments != 0 || l.emission.path != nil {
+	if l.events != nil || l.capacity < minCapacity || l.lifetime[0] != l.lifetime[1] || l.strip.segments != 0 || l.emission.shape >= spawnPath || l.variation != nil {
 		return false
+	}
+	// vfx.comp implements only drag, turbulence and vortex. Keep the entire
+	// stack on one backend in the authored order.
+	for i := range l.motion {
+		if l.motion[i].kind > vortex {
+			return false
+		}
 	}
 	// World-space anchor translations already fit the per-tick GPU
 	// history. Only fall back for data not represented by that contract.

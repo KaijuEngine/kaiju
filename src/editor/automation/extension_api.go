@@ -104,6 +104,7 @@ func extensionClasses() map[string][]luaField {
 		"KaijuVFXSource":      {opt("path", "string"), opt("id", "string"), opt("variation", "string")},
 		"KaijuVFXCreate":      {opt("path", "string"), opt("name", "string"), opt("preset", "string"), opt("recipe", "string"), opt("layer", "string"), opt("source", "string|table")},
 		"KaijuVFXPatch":       {opt("layer", "string"), field("set", "table"), opt("revision", "string")},
+		"KaijuVFXBakeSurface": {field("layer", "string"), field("mesh", "string"), opt("revision", "string")},
 		"KaijuVFXInspect":     {opt("path", "string"), opt("id", "string"), opt("variation", "string"), opt("layer", "string"), opt("source", "string|table")},
 		"KaijuVFXProfile":     {opt("path", "string"), opt("id", "string"), opt("variation", "string"), opt("layer", "string"), opt("time", "number"), opt("solo", "string|string[]"), opt("moving", "boolean"), opt("trigger", "string"), opt("parameters", "table<string, number|number[]>")},
 	}
@@ -164,6 +165,8 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result = "KaijuVFXProfile", "table"
 		case "vfx.patch":
 			options, result, optional = "KaijuVFXPatch", "table", false
+		case "vfx.bake_surface":
+			options, result, optional = "KaijuVFXBakeSurface", "table", false
 		case "vfx.remove", "vfx.replace", "vfx.add":
 			result, optional = "table", false
 		case "vfx.current":
