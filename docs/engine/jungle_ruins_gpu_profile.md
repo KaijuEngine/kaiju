@@ -199,7 +199,7 @@ Removing the masked work after the alpha test saved 2.01–3.16 ms. Even the cov
 
 ### Measurement method
 
-The [shader probes](../../src/tools/jungle/foliage_variants.py) run in isolated copies of the raw editor content. They replace only the masked camera fragment shader. Every probe keeps the base texture lookup, the 0.5 alpha cutoff, depth writes and the three color attachments. The optimized control must match the shipped SPIR-V byte for byte. Diagnostic images intentionally differ, so compare the opaque GPU timestamps. Changing the material outputs can affect downstream passes.
+The [shader probes](../../src/tools/jungle/cmd/jungleprofile/variants.go) run in isolated copies of the raw editor content. They replace only the masked camera fragment shader. Every probe keeps the base texture lookup, the 0.5 alpha cutoff, depth writes and the three color attachments. The optimized control must match the shipped SPIR-V byte for byte. Diagnostic images intentionally differ, so compare the opaque GPU timestamps. Changing the material outputs can affect downstream passes.
 
 | Probe | Work after the base texture and alpha test |
 | --- | --- |
@@ -344,18 +344,21 @@ Two development captures were excluded. A window resize aborted the first contro
 
 ### Reproducing the geometry study
 
-Use the dataset and environment below. The [geometry runner](../../src/tools/jungle/profile_geometry.py) builds isolated executables with [Go overlays](../../src/tools/jungle/geometry_variants.py). The control ignores the schedule revision. The cut executable is the ordinary build. Only the two attribution executables use the `jungleprofile` build tag. Keep their readbacks and per-group queries out of timing runs. The control attribution run increased peak placement arena use from 336 to 432 MiB.
+Use the dataset and environment below. The [geometry runner](../../src/tools/jungle/cmd/jungleprofile/main.go) builds isolated executables with [Go overlays](../../src/tools/jungle/cmd/jungleprofile/variants.go). The control ignores the schedule revision. The cut executable is the ordinary build. Only the two attribution executables use the `jungleprofile` build tag. Keep their readbacks and per-group queries out of timing runs. The control attribution run increased peak placement arena use from 336 to 432 MiB.
 
 ```powershell
-python -B -m unittest discover -s src/tools/jungle -p "test*.py"
-python -B src/tools/jungle/profile_geometry.py .cache/geometry-sweep --run
+Set-Location src
+go run ./tools/jungle/cmd/jungleprofile geometry -run ../.cache/geometry-sweep
+Set-Location ..
 ```
 
-Omit `--run` to verify the stored reports and rebuild the CSVs. `runs.csv` contains counter-free timings and `opaque_ms.csv` the median at each pose. `counters.csv` includes the nested timestamps and hardware counts. `bands.csv` aggregates paged work by prototype, section and detail band across the path. `nonpaged.csv` records the remaining masked work by pose. Each attribution directory retains `camera-geometry.json` with per-draw counts for individual poses. Use the normal cut executable for the separate all-pose quality capture below.
+Omit `-run` to verify the stored reports and rebuild the CSVs. `runs.csv` contains counter-free timings and `opaque_ms.csv` the median at each pose. `counters.csv` includes the nested timestamps and hardware counts. `bands.csv` aggregates paged work by prototype, section and detail band across the path. `nonpaged.csv` records the remaining masked work by pose. Each attribution directory retains `camera-geometry.json` with per-draw counts for individual poses. Use the normal cut executable for the separate all-pose quality capture below.
 
 ## Reproduce
 
-Use the [extracted dataset](jungle_ruins_benchmark.md#extract-once) and a fresh directory. Run from the repository root with Python 3.10 or later. Keep the window size fixed and avoid competing GPU workloads. The integration game requests the client area before creating the swapchain. A size mismatch or resize fails the traversal.
+Run each example from the repository root. To test the profiling tools without a dataset or GPU, run `go test ./tools/jungle/cmd/jungleprofile` from `src`. The optimized shader test uses `glslc`, `spirv-val` and `spirv-dis` when available. Only the Blender [extraction step](jungle_ruins_benchmark.md#extract-once) uses Python.
+
+For a live sweep, use the extracted dataset and a fresh directory outside `src`. Keep the window size fixed and avoid competing GPU workloads. The integration game requests the client area before creating the swapchain. A size mismatch or resize fails the traversal.
 
 ```powershell
 $env:KAIJU_JUNGLE = "$HOME\Documents\KaijuBenchmarks\JungleRuins_1_0_1b"
@@ -363,18 +366,21 @@ $env:CGO_ENABLED = "0"
 $env:GOMAXPROCS = "24"
 Set-Location src
 go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
+go run ./tools/jungle/cmd/jungleprofile resolutions -run ../.cache/jungle-sweep
 Set-Location ..
-python src/tools/jungle/profile_resolutions.py .cache/jungle-sweep --run ./kaijuengine.com.exe
 ```
 
-To summarize completed runs, omit `--run`. The [runner](../../src/tools/jungle/profile_resolutions.py) writes `runs.csv` with per-launch timing metrics and `poses.csv` with median per-pose timings and separate hardware counters. The camera fingerprint includes the resolution, so compare it within each size. Each directory retains the launch settings, log, raw report and six checkpoints.
+To summarize completed runs, omit `-run`. The [runner](../../src/tools/jungle/cmd/jungleprofile/summary.go) writes `runs.csv` with per-launch timing metrics and `poses.csv` with median per-pose timings and separate hardware counters. The camera fingerprint includes the resolution, so compare it within each size. Each directory retains the launch settings, log, raw report and six checkpoints.
 
-For Phase 8C use the same build and environment. Put `glslc`, `spirv-val` and `spirv-dis` from the Vulkan SDK on PATH. The [foliage runner](../../src/tools/jungle/profile_foliage.py) requires a rawsrc build and a GPU with pipeline statistics and precise occlusion support. It runs three 4K timing rounds, one control counter capture at each resolution and one counter capture per diagnostic at 4K. Use a fresh directory. Omit `--run` to recheck completed launches and regenerate `runs.csv`, `opaque_ms.csv` (median per pose) and `counters.csv`.
+For Phase 8C use the same build and environment. Put `glslc` and `spirv-val` from the Vulkan SDK on PATH. The foliage sweep requires a rawsrc build and a GPU with pipeline statistics and precise occlusion support. It runs three 4K timing rounds, one control counter capture at each resolution and one counter capture per diagnostic at 4K. Use a fresh directory. Omit `-run` to recheck completed launches and regenerate `runs.csv`, `opaque_ms.csv` (median per pose) and `counters.csv`.
 
 ```powershell
-python -B -m unittest discover -s src/tools/jungle -p "test*foliage*.py"
-python -B src/tools/jungle/profile_foliage.py .cache/foliage-sweep --run ./kaijuengine.com.exe
+Set-Location src
+go run ./tools/jungle/cmd/jungleprofile foliage -run ../.cache/foliage-sweep
+Set-Location ..
 ```
+
+All three modes accept `-out DIR` before the sweep directory to write CSVs separately. The resolutions and foliage modes accept `-exe PATH` to override the default `../kaijuengine.com.exe`. From `src`, use `go run ./tools/jungle/cmd/jungleprofile shaders DIR` or `go run ./tools/jungle/cmd/jungleprofile build DIR` to compile only the shader or geometry variants in a new directory.
 
 For a single `jungle-traversal` or `jungle-scene` process, set `KAIJU_JUNGLE_RESOLUTION` to `1280x720`, `1920x1080`, `2560x1440` or `3840x2160`. An unset value preserves the normal integration window size.
 
