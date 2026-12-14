@@ -33,7 +33,7 @@ import (
 func init() { tests["stage-virtualized-geometry"] = testStageVirtualizedGeometry }
 
 type geometryTestEditor struct {
-	*renderGraphWorkspaceTestEditor
+	*workspaceTestEditor
 	stage stage_workspace.StageWorkspace
 }
 
@@ -47,7 +47,7 @@ func testStageVirtualizedGeometry(host *engine.Host) {
 	if err != nil {
 		panic(err)
 	}
-	ed := &geometryTestEditor{renderGraphWorkspaceTestEditor: base}
+	ed := &geometryTestEditor{workspaceTestEditor: base}
 	fail := func(message string) {
 		ed.cleanup()
 		panic("stage-virtualized-geometry: " + message)

@@ -403,12 +403,11 @@ func (l *liveAdapter) authorize(id editor_action.ActionID) error {
 			return errors.New("build permission required")
 		}
 		fallthrough
-	case ActionEditorSaveStage, ActionVFXSave, ActionStageCreateTemplate, ActionStageSetGridVisible, "renderGraph.save", ActionEditorOpenWorkspace:
+	case ActionEditorSaveStage, ActionVFXSave, ActionStageCreateTemplate, ActionStageSetGridVisible, ActionEditorOpenWorkspace:
 		if !p.Save {
 			return errors.New("save permission required")
 		}
 	case ActionEditorUndo, ActionEditorRedo, ActionEditorOpenPalette,
-		"renderGraph.showCreateNodeMenu", "renderGraph.centerView", "renderGraph.focusSelection", "renderGraph.createNode", "renderGraph.createComment", "renderGraph.deleteSelection",
 		ActionStageSpawnEntity, ActionStageSpawnLight, ActionStageSpawnCamera, ActionStageSpawnPrimitive,
 		ActionStageSpawnCube, ActionStageSpawnSphere, ActionStageSpawnPlane, ActionStageSpawnCapsule, ActionStageSpawnCylinder, ActionStageSpawnCone, ActionStageSpawnArrow,
 		ActionStageSelectAll, ActionStageClearSelection, ActionStageSelectByID, ActionStageDeleteSelection, ActionStageDuplicate, ActionStageRemoveFromParent,

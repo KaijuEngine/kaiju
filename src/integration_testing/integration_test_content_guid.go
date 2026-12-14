@@ -26,7 +26,7 @@ import (
 func init() { tests["content-change-guid"] = testContentGuid }
 
 type guidTestEditor struct {
-	*renderGraphWorkspaceTestEditor
+	*workspaceTestEditor
 	content content_workspace.ContentWorkspace
 }
 
@@ -38,11 +38,11 @@ func (e *guidTestEditor) Workspaces() []editor_workspace.Workspace {
 }
 
 func testContentGuid(host *engine.Host) {
-	base, err := newRenderGraphWorkspaceTestEditor(host)
+	base, err := newWorkspaceTestEditorWithStageView(host)
 	if err != nil {
 		panic(err)
 	}
-	ed := &guidTestEditor{renderGraphWorkspaceTestEditor: base}
+	ed := &guidTestEditor{workspaceTestEditor: base}
 	cleanup := func() {
 		if ed.project.IsValid() {
 			ed.project.FileSystem().Close()

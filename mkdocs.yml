@@ -36,6 +36,7 @@ nav:
     - MCP and gameplay testing: engine/automation_mcp.md
     - Build tags: engine/build_tags.md
     - Render targets and views: engine/render_targets.md
+    - Material language and compiler: engine/material_language.md
     - FBX importer: engine/fbx_importer.md
     - Physics constraints: engine/physics_constraints.md
     - Performance profiling: engine/performance_profiling.md

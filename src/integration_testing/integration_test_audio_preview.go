@@ -20,7 +20,7 @@ func init() { tests["audio-preview"] = integrationTestAudioPreview }
 // Exercise the content workspace's actual click and slider handlers with an
 // imported WAV in a temporary editor project.
 func integrationTestAudioPreview(host *engine.Host) {
-	ed, err := newRenderGraphWorkspaceTestEditor(host)
+	ed, err := newWorkspaceTestEditorWithStageView(host)
 	if err != nil {
 		panic(err)
 	}

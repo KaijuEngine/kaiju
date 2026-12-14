@@ -27,7 +27,7 @@ func init() {
 // Drive both inspectors against a temporary project and read the actual
 // converted mesh after each change. Nothing should modify the authoring mesh.
 func testVirtualizedGeometrySettings(host *engine.Host) {
-	ed, err := newRenderGraphWorkspaceTestEditor(host)
+	ed, err := newWorkspaceTestEditorWithStageView(host)
 	if err != nil {
 		panic(err)
 	}
@@ -90,7 +90,7 @@ func testVirtualizedGeometrySettings(host *engine.Host) {
 		control(settings.Doc, "VirtualizedGeometry.Enabled").ToCheckbox().SetChecked(false)
 		control(settings.Doc, "VirtualizedGeometry.PixelError").ToInput().SetText("2")
 	})
-	folderEditor := &folderTestEditor{renderGraphWorkspaceTestEditor: ed}
+	folderEditor := &folderTestEditor{workspaceTestEditor: ed}
 	content := &folderEditor.content
 	host.RunAfterFrames(12, func() {
 		settings.Close()

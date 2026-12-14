@@ -11,7 +11,6 @@ import (
 
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_workspace"
-	"kaijuengine.com/editor/editor_workspace/render_graph_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/platform/hid"
 )
@@ -33,8 +32,6 @@ func TestBindableVariantActionsAreRegistered(t *testing.T) {
 		{string(ActionEditorBuildRelease), true, true},
 		{string(ActionEditorBuildAndRun), false, false},
 		{string(ActionEditorRunCurrentStage), true, true},
-		{string(render_graph_workspace.ActionRenderGraphCreateNode), true, false},
-		{string(render_graph_workspace.ActionRenderGraphCreateComment), true, false},
 	}
 	for _, check := range checks {
 		def, ok := ed.Actions().Registry().Definition(editor_action.ActionID(check.id))
@@ -47,34 +44,6 @@ func TestBindableVariantActionsAreRegistered(t *testing.T) {
 		if (def.Visible && !def.Unbindable) != check.bindable {
 			t.Fatalf("action %s bindable = %v, want %v", check.id, def.Visible && !def.Unbindable, check.bindable)
 		}
-	}
-}
-
-func TestRenderGraphCreateNodeActionIsTransactional(t *testing.T) {
-	ed := &Editor{}
-	ed.history.Initialize(8)
-	ed.initializeActions()
-
-	def, ok := ed.Actions().Registry().Definition(render_graph_workspace.ActionRenderGraphCreateNode)
-	if !ok {
-		t.Fatal("render graph create node action was not registered")
-	}
-	if def.UndoPolicy != editor_action.UndoPolicyTransaction {
-		t.Fatalf("create node undo policy = %v, want transaction", def.UndoPolicy)
-	}
-}
-
-func TestRenderGraphCreateCommentActionIsTransactional(t *testing.T) {
-	ed := &Editor{}
-	ed.history.Initialize(8)
-	ed.initializeActions()
-
-	def, ok := ed.Actions().Registry().Definition(render_graph_workspace.ActionRenderGraphCreateComment)
-	if !ok {
-		t.Fatal("render graph create comment action was not registered")
-	}
-	if def.UndoPolicy != editor_action.UndoPolicyTransaction {
-		t.Fatalf("create comment undo policy = %v, want transaction", def.UndoPolicy)
 	}
 }
 
@@ -151,10 +120,6 @@ func TestSaveActionsDefaultBindingsAreWorkspaceScoped(t *testing.T) {
 		{ActionVFXSave, stage_workspace.ID, 0},
 		{ActionEditorSaveStage, "vfx", 0},
 		{ActionEditorSaveStage, stage_workspace.ID, 1},
-		{ActionEditorSaveStage, render_graph_workspace.ID, 0},
-		{render_graph_workspace.ActionRenderGraphSave, "", 0},
-		{render_graph_workspace.ActionRenderGraphSave, stage_workspace.ID, 0},
-		{render_graph_workspace.ActionRenderGraphSave, render_graph_workspace.ID, 1},
 	}
 	for _, check := range checks {
 		bindings := editor_action.BindingsForAction(defaults, nil, check.action, check.workspace)
@@ -165,33 +130,6 @@ func TestSaveActionsDefaultBindingsAreWorkspaceScoped(t *testing.T) {
 		if check.want == 1 && !editor_action.ChordsEqual(bindings[0].Chord, saveChord) {
 			t.Fatalf("%s workspace %q chord = %s, want %s", check.action, check.workspace,
 				editor_action.FormatKeyChord(bindings[0].Chord), editor_action.FormatKeyChord(saveChord))
-		}
-	}
-}
-
-func TestRenderGraphActionsDefaultBindings(t *testing.T) {
-	ed := &Editor{}
-	ed.history.Initialize(8)
-	ed.initializeActions()
-	checks := []struct {
-		action editor_action.ActionID
-		chord  editor_action.KeyChord
-	}{
-		{render_graph_workspace.ActionRenderGraphShowCreateNodeMenu, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyN)}}},
-		{render_graph_workspace.ActionRenderGraphCenterView, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKey0)}}},
-		{render_graph_workspace.ActionRenderGraphFocusSelection, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyF)}}},
-		{render_graph_workspace.ActionRenderGraphSave, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyS)}, CtrlOrMeta: true}},
-		{render_graph_workspace.ActionRenderGraphDeleteSelection, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyDelete)}}},
-	}
-	for _, check := range checks {
-		bindings := editor_action.BindingsForAction(
-			ed.Actions().DefaultBindings(), nil, check.action, render_graph_workspace.ID)
-		if len(bindings) != 1 {
-			t.Fatalf("%s bindings = %d, want 1", check.action, len(bindings))
-		}
-		if !editor_action.ChordsEqual(bindings[0].Chord, check.chord) {
-			t.Fatalf("%s chord = %s, want %s", check.action,
-				editor_action.FormatKeyChord(bindings[0].Chord), editor_action.FormatKeyChord(check.chord))
 		}
 	}
 }

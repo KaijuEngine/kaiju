@@ -502,14 +502,6 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 			return shadowBilinearPCF(textureGather(depthMap, uv + origin), coords.z - bias, weight);
 		}
 
-		float directShadowCalculation(vec3 normal, vec3 lightDir, int lightIdx, int shadowIndex);
-
-		// Existing render graphs supplied the light far plane. Cascade
-		// distances now come from the view and use orthographic depth.
-		float directShadowCalculation(vec3 normal, vec3 lightDir, int lightIdx, int shadowIndex, float farPlane) {
-			return directShadowCalculation(normal, lightDir, lightIdx, shadowIndex);
-		}
-
 		float directShadowCalculation(vec3 normal, vec3 lightDir, int lightIdx, int shadowIndex) {
 			float depth = -(view * vec4(fragPos, 1.0)).z;
 			int count = min(cascadeCount, 3);

@@ -1,0 +1,168 @@
+# Material language and compiler
+
+The `kaijuengine.com/materials` package compiles a versioned
+material document into typed instructions. GLSL and WGSL are separate outputs of the same
+program. The compiler has no editor, device, filesystem or native shader tool dependency.
+Renderer integration and the Material Studio workspace are separate work.
+
+## Compile a material
+
+The [Toon Glass document](../examples/materials/toon_glass.json) is a complete example.
+It combines a thresholded light reflection with a Fresnel rim, increases opacity at
+highlights and exposes four adjustable properties. It produces straight RGB and alpha.
+The render pipeline chooses how to blend that output.
+
+```go
+import "kaijuengine.com/materials"
+
+func shaders(data []byte, target materials.Backend) ([]materials.Source, error) {
+    doc, err := materials.Decode(data)
+    if err != nil {
+        return nil, err
+    }
+    program, err := materials.Compile(doc)
+    if err != nil {
+        return nil, err
+    }
+    return program.Emit(target)
+}
+```
+
+Pass `materials.GLSL{}` or `materials.WGSL{}`. Each returned source is an independent
+module with entry point `main`. Reuse the compiled program to emit another language.
+
+Constructing a graph in Go is also supported.
+
+```go
+doc := materials.New("Warm edge", materials.DomainUnlit)
+doc.Nodes = []materials.Node{
+    materials.Constant("amber", materials.Color, 1, 0.46, 0.08),
+    materials.Apply("n", "normal"),
+    materials.Apply("eye", "view"),
+    materials.Constant("power", materials.Float, 3),
+    materials.Apply("mask", "fresnel", "n", "eye", "power"),
+    materials.Apply("edge", "mul", "amber", "mask"),
+}
+doc.Outputs["color"] = "edge"
+data, err := materials.Encode(doc)
+```
+
+## Authoring contract
+
+Version 1 uses JSON. Decode rejects unknown fields, unsupported versions and trailing
+data. Encode accepts unfinished documents so tools can persist drafts. Compile checks
+the entire graph, including disconnected definitions, before lowering reachable outputs.
+
+IDs are stable local references. Use letters, digits and underscores, with dots and
+dashes also permitted after the first character. Labels, roles, editor positions and
+declaration order do not affect generated code. Argument order is significant.
+`Operations()` lists the primitive operations in stable order. `Lookup` returns one
+operation with its categories, search terms, named pins, suggested defaults, permitted
+stages, capability requirements and exact signatures. `Infer` checks a proposed set of
+connections. Connect every pin, including any with suggested defaults.
+
+The document also has five structural operations.
+
+| Operation | Meaning |
+| --- | --- |
+| `const` | Store a typed literal in `type` and `value`. |
+| `param` | Read the material parameter identified by `ref`. |
+| `input` | Read a function's named input identified by `ref`. |
+| `call` | Evaluate the function identified by `ref` with positional `args`. |
+| `interpolate` | Evaluate a scalar or vector argument in the vertex stage and consume it in the fragment stage. |
+
+Define functions with typed input ports, local nodes and one typed result. Functions
+may call other functions and capture document parameters. A call evaluates its inputs
+only in stages that consume them. Recursive definitions and node cycles are errors.
+Use `materials.Link(doc, library)` to snapshot missing functions and their transitive
+dependencies from a map keyed by function ID. Local definitions win. Compile the returned
+document. Retain the source document separately to resolve future library revisions.
+
+Colors are linear RGB. Bind an sRGB view to `texture2d.srgb` and a linear data view
+to `texture2d`. Sampling returns a Color or raw Vec4, respectively. Coordinate spaces
+are part of the type. For example, convert a decoded tangent normal to world space with
+`transform_normal` and the tangent-to-world basis before using it for reflection.
+The caller supplies unit normals and valid mathematical inputs.
+
+## Outputs and stages
+
+| Domain | Required outputs | Optional outputs |
+| --- | --- | --- |
+| `surface`, `unlit`, `lighting`, `particle`, `decal` | `color` (linear RGB) or `surface` (shaded RGBA) | `opacity` with color, `position` in object space |
+| `ui`, `post` | `color` or `surface` | `opacity` with color |
+| `compute` | `value` (Vec4) | None |
+
+Graphics domains share a mesh interface. A domain identifies the intended use for the
+renderer. Lighting operations read a single supplied light. The compiler does not
+schedule render passes, accumulate scene lights or implement a particular BRDF.
+Compute dispatch is one-dimensional with 64 invocations per workgroup. The output
+array length guards the last workgroup. `index` returns global X as f32.
+
+Compile produces ordered, single-assignment instructions per stage. Arguments refer
+to earlier instruction indices. The optimizer merges equivalent expressions, folds
+finite constant arithmetic, removes unused branches and unreachable work, shares
+varyings and moves a uniform rotation of the sole mesh UV consumer into the vertex
+stage. Vertex output `uv` replaces the default UV channel in that case.
+A constant `select` removes the unused side. A dynamic `select` evaluates both sides.
+Expansion is limited to 100,000 node evaluations per document.
+
+Use `errors.As` with `*materials.Diagnostic` for structured errors. Paths identify
+the affected ID and include call sites for inlined functions. Each source maps
+one-based line numbers to authoring paths. Shared expressions can have several
+origins. For example, the nested threshold in Toon Glass maps to
+`nodes/spec/glint/stroke/ink/band`.
+
+## Resource layout
+
+Both built-in backends use the following contract. Vulkan sets correspond to WGSL
+groups. `Program.Reflection` contains only live material bindings, offsets, sizes,
+defaults, additional varyings and required capabilities. `Module.RendererInputs()`
+identifies the renderer resources each stage uses.
+
+| Group | Binding | Purpose |
+| --- | --- | --- |
+| 0 | 0 for graphics, 1 for compute | Material uniforms when present |
+| 0 | 0 for compute only | Runtime storage array of Vec4 results |
+| 0 | From 1 for graphics, 2 for compute | Separate textures and samplers sorted by ID |
+| 1 | 0 | Frame uniforms |
+| 1 | 1, 2 | Scene color and depth textures as needed |
+| 1 | 3 | Shared scene sampler |
+
+Each numeric parameter begins at a 16-byte boundary. Matrices use padded 16-byte
+columns. Booleans use u32 values of zero or one. `Reflection.Pack(nil)` returns
+little-endian defaults, zero-filling absent values and padding. Supply overrides as
+`map[string][]matrix.Float` keyed by parameter ID. Bounds in parameter metadata
+describe authoring controls. They do not clamp gameplay values. The document uses
+Kaiju's configured scalar precision for literal components, including integer inputs.
+In the default build, use integers exactly representable in float32.
+
+Frame offsets in bytes are model Mat4 (0), view-projection Mat4 (64), inverse-transpose
+normal Mat3 (128), world eye XYZ and elapsed seconds (176), direction towards the light
+(192) and linear RGB intensity (208). The last three fields are Vec4. Mesh locations
+0, 1 and 2 carry object position, object normal and UV. The corresponding interstage
+locations carry displaced object position, world normal and UV. Custom varying
+locations begin at 3. Integers and booleans use flat interpolation.
+
+## Extend and test
+
+Implement `Backend.Name`, `Supports` and `Emit`. Call `Program.Emit` so capability
+checks run before emission. The backend receives a read-only program. Map its typed
+operations and stage interfaces to the target and retain source origins. To add a
+portable primitive, register its signatures in `ops.go` and implement it for both
+built-in targets. The operation test emits every overload for every supported stage.
+
+Run these commands from `src` with CGO disabled.
+
+```powershell
+go test -count=1 -cover ./materials
+go test -tags F64 ./materials
+go test ./materials -run '^$' -fuzz FuzzDocument -fuzztime=20s
+$env:KAIJU_TEST_VULKAN = '1'
+go test -count=1 -v ./rendering/offscreen -run TestMaterialComputeReadback
+```
+
+External validation requires `glslc`, `spirv-val`, `spirv-dis` and a Naga CLI with
+SPIR-V output. Set `NAGA_WASI` to an absolute path to the Naga WASI Node script
+as an alternative to `naga` on PATH. Missing tools skip their respective subtests.
+The optional GPU test uses Vulkan for both SPIR-V outputs, including the path
+translated from WGSL. It does not exercise a native WebGPU runtime.

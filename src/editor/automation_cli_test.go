@@ -119,7 +119,7 @@ func TestAutomationGrants(t *testing.T) {
 	if err := l.authorize(ActionStageSpawnCube); err != nil {
 		t.Fatal(err)
 	}
-	if l.authorize("renderGraph.save") == nil || l.authorize(ActionEditorSaveStage) == nil || l.authorize(ActionVFXSave) == nil {
+	if l.authorize(ActionEditorSaveStage) == nil || l.authorize(ActionVFXSave) == nil {
 		t.Fatal("save without permission")
 	}
 	ed.settings.MCP.AllowSave = true
@@ -137,7 +137,7 @@ func TestAutomationGrants(t *testing.T) {
 	if err := l.authorize(ActionEditorBuildAndRun); err != nil {
 		t.Fatal(err)
 	}
-	if l.authorize("renderGraph.unregistered") == nil {
+	if l.authorize("stage.unregistered") == nil {
 		t.Fatal("unlisted action")
 	}
 }

@@ -213,9 +213,7 @@ func unsupportedGuidReference(kind string, data []byte, id string) (bool, error)
 		return slices.Contains(report.Textures, id) || slices.ContainsFunc(report.Meshes, func(ref string) bool {
 			return kaiju_mesh.ParseMeshRef(ref).Asset == id
 		}), nil
-	case "RenderGraph", "RenderPass":
-		// The editor graph package imports project. Inspect its serialized fields
-		// here without depending on that workspace or instantiating any UI.
+	case "RenderPass":
 		var doc any
 		if err := json.Unmarshal(data, &doc); err != nil {
 			return false, err

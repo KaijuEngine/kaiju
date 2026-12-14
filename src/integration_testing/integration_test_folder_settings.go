@@ -18,7 +18,7 @@ import (
 func init() { tests["folder-settings"] = testFolderSettings }
 
 type folderTestEditor struct {
-	*renderGraphWorkspaceTestEditor
+	*workspaceTestEditor
 	content content_workspace.ContentWorkspace
 }
 
@@ -30,7 +30,7 @@ func testFolderSettings(host *engine.Host) {
 	if err != nil {
 		panic(err)
 	}
-	ed := &folderTestEditor{renderGraphWorkspaceTestEditor: base}
+	ed := &folderTestEditor{workspaceTestEditor: base}
 	fail := func(msg string) { ed.cleanup(); panic("folder-settings: " + msg) }
 	must := func(err error) {
 		if err != nil {

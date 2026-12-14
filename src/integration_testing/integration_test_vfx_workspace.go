@@ -20,7 +20,7 @@ func init() { tests["vfx-workspace"] = testVFXWorkspace }
 // Drive native controls and the real StageView against a private project.
 // Leave a complete UI capture of the charge and check the release as well.
 func testVFXWorkspace(host *engine.Host) {
-	ed, err := newRenderGraphWorkspaceTestEditor(host)
+	ed, err := newWorkspaceTestEditorWithStageView(host)
 	if err != nil {
 		panic(err)
 	}

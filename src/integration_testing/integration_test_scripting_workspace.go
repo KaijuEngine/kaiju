@@ -22,7 +22,7 @@ func init() { tests["scripting-workspace"] = testScriptingWorkspace }
 // The temporary editor has no automation server. Drive the real script session
 // directly with a private document and marshal results back to the main thread.
 type scriptTestEditor struct {
-	*renderGraphWorkspaceTestEditor
+	*workspaceTestEditor
 	handle mcp.Handler
 	help   string
 	tools  session.Toolbox
@@ -52,7 +52,7 @@ func testScriptingWorkspace(host *engine.Host) {
 	fail := func(msg string) { ed.cleanup(); panic("scripting-workspace: " + msg) }
 	offline := &automation.Offline{Current: &automation.Document{Name: "Test", Cache: ed.Cache()}}
 	s := automation.Session("headless", offline, automation.Permissions{})
-	test := &scriptTestEditor{renderGraphWorkspaceTestEditor: ed}
+	test := &scriptTestEditor{workspaceTestEditor: ed}
 	s.Tools = &test.tools
 	test.handle = s.Handler()
 	for _, op := range s.Operations {

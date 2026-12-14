@@ -27,7 +27,7 @@ import (
 func init() { tests["settings-inputs"] = testSettingsInputs }
 
 type settingsExtensionEditor struct {
-	*renderGraphWorkspaceTestEditor
+	*workspaceTestEditor
 	reloads int
 }
 
@@ -65,7 +65,7 @@ func testSettingsInputs(host *engine.Host) {
 		ed.settings.Workspaces = append(ed.settings.Workspaces, editor_settings.WorkspaceConfig{ID: id, Enabled: true})
 	}
 	w := new(settings_workspace.SettingsWorkspace)
-	extensions := &settingsExtensionEditor{renderGraphWorkspaceTestEditor: ed}
+	extensions := &settingsExtensionEditor{workspaceTestEditor: ed}
 	if err := w.Initialize(extensions); err != nil {
 		panic(err)
 	}
