@@ -57,11 +57,17 @@ func (d Decoder) decodeValue(val reflect.Value, typeLookup, fieldLookup []string
 	}
 	// Decode based on the type id
 	if val.Kind() == reflect.Interface {
+		if int(typeId) >= len(typeLookup) {
+			return fmt.Errorf("invalid POD type id %d", typeId)
+		}
 		key := typeLookup[typeId]
 		if r, ok := registry.Load(key); !ok {
 			return fmt.Errorf("missing registration in POD for '%s'", key)
 		} else {
 			ival := reflect.New(r.(reflect.Type)).Elem()
+			if !ival.Type().AssignableTo(val.Type()) {
+				return fmt.Errorf("cannot assign %s to %s", ival.Type(), val.Type())
+			}
 			err := d.decodeFieldsForType(ival, typeLookup, fieldLookup)
 			if err != nil {
 				return err
@@ -113,6 +119,8 @@ func (d Decoder) decodeSliceOrArray(val reflect.Value, typeLookup, fieldLookup [
 		val.Set(reflect.MakeSlice(val.Type(), int(count), int(count)))
 	} else if val.Kind() != reflect.Array {
 		return fmt.Errorf("expected slice or array, got %v", val.Kind())
+	} else if int(count) != val.Len() {
+		return fmt.Errorf("invalid array length %d for %s", count, val.Type())
 	}
 	// Decode each element
 	for i := 0; i < int(count); i++ {
@@ -126,6 +134,8 @@ func (d Decoder) decodeSliceOrArray(val reflect.Value, typeLookup, fieldLookup [
 
 func (d Decoder) decodeFieldsForType(val reflect.Value, typeLookup, fieldLookup []string) error {
 	switch val.Kind() {
+	case reflect.Array:
+		return d.decodeSliceOrArray(val, typeLookup, fieldLookup)
 	case reflect.Struct:
 		return d.decodeStruct(val, typeLookup, fieldLookup)
 	case reflect.Bool, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,

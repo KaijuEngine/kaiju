@@ -120,16 +120,21 @@ func (e *StageEntity) Depth() int {
 }
 
 func (e *StageEntity) SetMaterial(mat *rendering.Material, manager *StageManager) {
+	next := NewMaterialDraw(mat.Shader)
+	if next == nil {
+		return
+	}
 	manager.history.Add(&attachMaterialHistory{
-		m:         manager,
-		e:         e,
-		fromMatId: e.StageData.Description.Material,
-		toMatId:   mat.Id,
+		m:          manager,
+		e:          e,
+		fromMatId:  e.StageData.Description.Material,
+		fromShader: stages.DescribeShaderData(e.StageData.ShaderData),
+		toMatId:    mat.Id,
 	})
 	e.StageData.ShaderData.Destroy()
 	e.StageData.Description.Material = mat.Id
 	e.StageData.Description.Textures = stageEntityMaterialTextureOverrides(mat)
-	e.StageData.ShaderData = shader_data_registry.Create(mat.Shader.DrawInstanceDataName())
+	e.StageData.ShaderData = next
 	draw := rendering.Drawing{
 		Material:   mat,
 		Mesh:       e.StageData.Mesh,
@@ -137,13 +142,23 @@ func (e *StageEntity) SetMaterial(mat *rendering.Material, manager *StageManager
 		Transform:  &e.Transform,
 		ViewCuller: &manager.host.Cameras.Primary,
 	}
-	db := entity_data_binding.ToDataBinding("", e.StageData.ShaderData)
+	manager.host.Drawings.AddDrawing(draw)
+}
+
+// NewMaterialDraw applies Go field tags only to registered draw records.
+// Custom draws receive their defaults directly from the shader schema.
+func NewMaterialDraw(shader *rendering.Shader) rendering.DrawInstance {
+	instance := shader_data_registry.CreateForShader(shader)
+	if _, ok := instance.(*rendering.PropertyDrawInstance); ok || instance == nil {
+		return instance
+	}
+	db := entity_data_binding.ToDataBinding("", instance)
 	for i := range db.Fields {
 		if db.RunTagParserOnField(i) {
 			db.SetField(i, db.Fields[i].Value)
 		}
 	}
-	manager.host.Drawings.AddDrawing(draw)
+	return instance
 }
 
 func stageEntityMaterialTextureOverrides(mat *rendering.Material) []string {

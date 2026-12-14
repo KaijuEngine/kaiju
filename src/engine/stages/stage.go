@@ -52,7 +52,7 @@ type StageJson struct {
 type EntityDescriptionShaderDataField struct {
 	Name  string
 	Index int32
-	Value any
+	Value any `pod:"dynamic"`
 }
 
 type EntityDescription struct {
@@ -367,8 +367,9 @@ func (s *Stage) Load(host *engine.Host) LoadResult {
 			}
 		}
 		if se.Mesh != "" {
-			// TODO:  Handle error?
-			SetupEntityFromDescription(e, host, se)
+			if _, err := SetupEntityFromDescription(e, host, se); err != nil {
+				slog.Error("failed to load entity drawing", "entity", se.Id, "error", err)
+			}
 		}
 		for i := range se.Children {
 			proc(&se.Children[i], e)
@@ -453,7 +454,13 @@ func SetupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityD
 		texs = append(texs, tex)
 	}
 	mat = mat.CreateInstance(texs)
-	sd := shader_data_registry.Create(mat.Shader.DrawInstanceDataName())
+	sd := shader_data_registry.CreateForShader(mat.Shader)
+	if err := ApplyShaderData(sd, se.ShaderData); err != nil {
+		if sd != nil {
+			sd.Destroy()
+		}
+		return nil, err
+	}
 	host.RunOnRenderThread(func(device *rendering.GPUDevice) {
 		for i := range texs {
 			texs[i].DelayedCreate(device)
@@ -467,26 +474,6 @@ func SetupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityD
 		ViewCuller: &host.Cameras.Primary,
 	}
 	e.StoreShaderData(sd)
-	// TODO:  Keeping this simple reflection for now so that this is flexible
-	// for the future. I want to think this through and not be locked into any
-	// one way of doing things.
-	if len(se.ShaderData) > 0 {
-		v := reflect.ValueOf(sd)
-		for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
-			v = v.Elem()
-		}
-		if build.Debug {
-			for i := range se.ShaderData {
-				f := v.Field(int(se.ShaderData[i].Index))
-				engine.ReflectValueFromJson(se.ShaderData[i].Value, f)
-			}
-		} else {
-			for i := range se.ShaderData {
-				f := v.Field(int(se.ShaderData[i].Index))
-				f.Set(reflect.ValueOf(se.ShaderData[i].Value))
-			}
-		}
-	}
 	host.Drawings.AddDrawing(draw)
 	e.OnDestroy.Add(func() { sd.Destroy() })
 	return e, nil

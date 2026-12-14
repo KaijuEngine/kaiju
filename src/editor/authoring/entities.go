@@ -189,6 +189,11 @@ func entityInfo(e *entity, parent *location) args {
 		}
 	}
 	for _, field := range e.ShaderData {
+		// Dynamic snapshots also contain hidden and inactive values. Only
+		// describeAppearance can select the controls for this shader build.
+		if field.Index < 0 {
+			continue
+		}
 		shader[field.Name] = cloneValue(field.Value)
 	}
 	v["components"], v["shader"] = components, shader
@@ -237,7 +242,9 @@ func (d *Document) Call(name string, a map[string]any) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return entityInfo(l.get(), l.parent), nil
+		info := entityInfo(l.get(), l.parent)
+		d.describeAppearance(l.get(), info)
+		return info, nil
 	case "stage.list":
 		var center matrix.Vec3
 		var radius matrix.Float

@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/registry/shader_data_registry"
+	"kaijuengine.com/rendering"
 )
 
 func (d *Document) editAppearance(e *entity, a args) error {
@@ -43,7 +44,7 @@ func (d *Document) editAppearance(e *entity, a args) error {
 	}
 	if val, ok := a["shader"]; ok {
 		if e.Material != assets.MaterialDefinitionBasic {
-			return errors.New("shader edits require the basic material")
+			return d.editProperties(e, val)
 		}
 		obj, ok := val.(args)
 		if !ok || len(obj) != 1 {
@@ -65,4 +66,83 @@ func (d *Document) editAppearance(e *entity, a args) error {
 		e.ShaderData = []stages.EntityDescriptionShaderDataField{{Name: "Color", Index: int32(field.Index[0]), Value: c}}
 	}
 	return nil
+}
+
+// Resolve the material's saved schema, without compiling sources or creating
+// GPU resources. This path is shared by offline and live stage transactions.
+func (d *Document) propertyInstance(e *entity) (*rendering.PropertyDrawInstance, error) {
+	lookup := func(id, kind string, target any) error {
+		cc, err := d.asset(id, kind)
+		if err != nil {
+			return err
+		}
+		return d.readAssetDocument(cc, target)
+	}
+	var m rendering.MaterialData
+	if err := lookup(e.Material, "Material", &m); err != nil {
+		return nil, err
+	}
+	var sh rendering.ShaderData
+	if err := lookup(m.Shader, "Shader", &sh); err != nil {
+		return nil, err
+	}
+	if len(sh.Properties) == 0 {
+		return nil, fmt.Errorf("shader %q has no reflected properties", sh.Name)
+	}
+	draw, err := rendering.NewPropertyDrawInstance(sh.Compile())
+	if err != nil {
+		return nil, err
+	}
+	if err := stages.ApplyShaderData(draw, e.ShaderData); err != nil {
+		return nil, err
+	}
+	return draw, nil
+}
+
+func (d *Document) editProperties(e *entity, raw any) error {
+	values, ok := raw.(args)
+	if !ok || len(values) == 0 {
+		return errors.New("shader requires a table of property IDs and values")
+	}
+	draw, err := d.propertyInstance(e)
+	if err != nil {
+		return err
+	}
+	remaining := len(values)
+	for _, p := range draw.Properties() {
+		value, present := values[p.ID]
+		if !present || !p.Active || !p.Visible {
+			continue
+		}
+		if err := draw.SetProperty(p.ID, value); err != nil {
+			return fmt.Errorf("shader property %s: %w", p.ID, err)
+		}
+		remaining--
+	}
+	if remaining != 0 {
+		return errors.New("unknown, hidden or inactive shader property, use the IDs in shaderProperties")
+	}
+	e.ShaderData = stages.DescribeShaderData(draw)
+	return nil
+}
+
+// Only an explicit lookup reads project files. Stage listing and transform
+// edits must remain cheap even for large scenes or missing materials.
+func (d *Document) describeAppearance(e *entity, info args) {
+	if e.Material == "" || e.Material == assets.MaterialDefinitionBasic {
+		return
+	}
+	draw, err := d.propertyInstance(e)
+	if err != nil {
+		return
+	}
+	values := args{}
+	var fields []rendering.ShaderProperty
+	for _, p := range draw.Properties() {
+		if p.Active && p.Visible {
+			fields = append(fields, p)
+			values[p.ID], _ = draw.Property(p.ID)
+		}
+	}
+	info["shaderProperties"], info["shader"] = fields, values
 }

@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"log/slog"
 	"reflect"
+	"slices"
 	"sync/atomic"
 	"unsafe"
 
@@ -105,6 +106,10 @@ func ReflectDuplicateDrawInstance(target DrawInstance) DrawInstance {
 	newVal := reflect.New(val.Elem().Type()).Elem()
 	newVal.Set(val.Elem())
 	dupe := newVal.Addr().Interface().(DrawInstance)
+	if dynamic, ok := dupe.(*PropertyDrawInstance); ok {
+		dynamic.record = slices.Clone(dynamic.record)
+		dynamic.shadows = nil
+	}
 	base := dupe.Base()
 	base.viewCullStates = nil
 	// The copy reports to the group it is added to, not the original's.
@@ -715,7 +720,7 @@ func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, ligh
 			}
 		}
 		to := unsafe.Pointer(uintptr(base) + offset)
-		klib.Memcpy(to, instanceBase.DataPointer(), uint64(d.instanceSize))
+		klib.Memcpy(to, instance.DataPointer(), uint64(d.instanceSize))
 		offset += uintptr(d.instanceSize + state.rawData.padding)
 		state.visibleCount++
 		instanceIndex++
@@ -817,7 +822,7 @@ func (d *DrawInstanceGroup) captureAll(state *DrawInstanceViewState, view *Rende
 		start := state.visibleCount * size
 		dst := state.frameData.raw[start : start+size]
 		base := instance.Base()
-		src := unsafe.Slice((*byte)(base.DataPointer()), size)
+		src := unsafe.Slice((*byte)(instance.DataPointer()), size)
 		// Past the previous capture, the bytes are left from an older one.
 		if start >= len(previous) || !bytes.Equal(dst, src) {
 			if track {

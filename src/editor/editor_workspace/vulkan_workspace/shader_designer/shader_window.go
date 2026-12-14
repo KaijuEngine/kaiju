@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sort"
 	"time"
 
@@ -74,28 +76,43 @@ func collectFileOptions(pfs *project_file_system.FileSystem) map[string][]ui.Sel
 }
 
 func (win *ShaderDesigner) reloadShaderDoc() {
-	defer tracing.NewRegion("ShaderDesigner.reloadShaderDoc").End()
 	win.liveShader = nil
+	win.refreshShaderDoc()
+}
+
+// Refreshing the compiled interface must not cancel a live editing session.
+func (win *ShaderDesigner) refreshShaderDoc() {
+	defer tracing.NewRegion("ShaderDesigner.refreshShaderDoc").End()
 	sy := float32(0)
 	if win.shaderDoc != nil {
 		content := win.shaderDoc.GetElementsByClass("topFields")[0]
 		sy = content.UIPanel.ScrollY()
 		win.shaderDoc.Destroy()
 	}
-	data := common_workspace.ReflectUIStructure(win.ed.Cache(),
-		&win.shader.ShaderData, "", collectFileOptions(win.ed.ProjectFileSystem()))
-	data.Name = "Shader Editor"
-	win.shaderDoc, _ = markup.DocumentFromHTMLAsset(win.uiMan, dataInputHTML,
-		data, map[string]func(*document.Element){
-			"showTooltip":     showShaderTooltip,
-			"valueChanged":    win.shaderValueChanged,
-			"saveData":        win.shaderSave,
-			"clickLiveShader": win.clickLiveShader,
+	// Input events can still be queued when a save rebuilds or closes the
+	// document. Never apply those edits to the next shader.
+	var doc *document.Document
+	current := func(handle func(*document.Element)) func(*document.Element) {
+		return func(e *document.Element) {
+			if doc != nil && win.shaderDoc == doc && win.state == StateShader {
+				handle(e)
+			}
+		}
+	}
+	doc, _ = markup.DocumentFromHTMLAsset(win.uiMan, dataInputHTML,
+		win.shaderForm(), map[string]func(*document.Element){
+			"showTooltip":     current(showShaderTooltip),
+			"valueChanged":    current(win.shaderValueChanged),
+			"propertyChanged": current(win.propertyChanged),
+			"saveData":        current(win.shaderSave),
+			"clickLiveShader": current(win.clickLiveShader),
 		})
+	win.shaderDoc = doc
 	if sy != 0 {
-		content := win.shaderDoc.GetElementsByClass("topFields")[0]
 		win.uiMan.Host.RunAfterFrames(2, func() {
-			content.UIPanel.SetScrollY(sy)
+			if win.shaderDoc == doc {
+				doc.GetElementsByClass("topFields")[0].UIPanel.SetScrollY(sy)
+			}
 		})
 	}
 }
@@ -121,28 +138,57 @@ func showShaderTooltip(e *document.Element) {
 func (win *ShaderDesigner) shaderValueChanged(e *document.Element) {
 	defer tracing.NewRegion("ShaderDesigner.shaderValueChanged").End()
 	common_workspace.SetObjectValueFromUI(&win.shader, e)
+	win.markShaderDirty()
+}
+
+func (win *ShaderDesigner) propertyChanged(_ *document.Element) {
+	// Changes can arrive after Save has already read these exact controls.
+	draft := win.shader.ShaderData
+	if err := win.readShaderProperties(&draft); err == nil &&
+		reflect.DeepEqual(draft.Properties, win.shader.Properties) &&
+		slices.Equal(draft.SamplerLabels, win.shader.SamplerLabels) {
+		return
+	}
+	win.markShaderDirty()
+}
+
+func (win *ShaderDesigner) markShaderDirty() {
+	win.shaderStatus("Unsaved changes")
 	if win.liveShader != nil {
 		win.liveShader.dirty = true
 	}
 }
 
-func (win *ShaderDesigner) shaderSave(e *document.Element) {
+func (win *ShaderDesigner) shaderStatus(message string) {
+	if status, ok := win.shaderDoc.GetElementById("shaderStatus"); ok {
+		status.InnerLabel().SetText(message)
+	}
+}
+
+func (win *ShaderDesigner) shaderSave(_ *document.Element) {
 	defer tracing.NewRegion("ShaderDesigner.shaderSave").End()
+	before := win.shader.LayoutGroups
+	propertyCount := len(win.shader.Properties)
 	if err := win.buildShader(); err != nil {
 		slog.Error("failed to save shader", "error", err)
+		win.shaderStatus("Save failed. " + err.Error())
 		return
 	}
 	slog.Info("shader successfully saved")
-	if e != nil && len(e.Children) > 0 {
-		u := e.Children[0].UI
-		if u.IsType(ui.ElementTypeLabel) {
-			u.ToLabel().SetText("File saved!")
-		}
+	// Keep focus and the cursor while live-saving property edits.
+	if propertyCount != len(win.shader.Properties) || !reflect.DeepEqual(before, win.shader.LayoutGroups) {
+		win.refreshShaderDoc()
 	}
+	win.shaderStatus("Shader saved")
 }
 
 func (win *ShaderDesigner) buildShader() error {
 	next := win.shader
+	if win.shaderDoc != nil {
+		if err := win.readShaderProperties(&next.ShaderData); err != nil {
+			return err
+		}
+	}
 	next.Vertex = filepath.ToSlash(next.Vertex)
 	next.Fragment = filepath.ToSlash(next.Fragment)
 	next.Geometry = filepath.ToSlash(next.Geometry)

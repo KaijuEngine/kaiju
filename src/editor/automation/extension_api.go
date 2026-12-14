@@ -84,7 +84,7 @@ func extensionClasses() map[string][]luaField {
 		"KaijuParameter":      {field("type", "'int'|'float'|'bool'|'string'|'material'"), opt("default", "number|string|boolean"), opt("min", "number"), opt("max", "number")},
 		"KaijuVec3":           {field("x", "number"), field("y", "number"), field("z", "number")},
 		"KaijuStage":          {},
-		"KaijuEntity":         append(slices.Clone(options), field("id", "string"), field("kind", "string"), field("children", "integer"), field("template", "string")),
+		"KaijuEntity":         append(slices.Clone(options), field("id", "string"), field("kind", "string"), field("children", "integer"), field("template", "string"), opt("shaderProperties", "table[]")),
 		"KaijuEntityOptions":  options,
 		"KaijuCreateOptions":  append(slices.Clone(options), opt("template", "string")),
 		"KaijuQuery":          {opt("query", "string"), opt("kind", "string"), opt("center", "KaijuVec3"), opt("radius", "number"), opt("limit", "integer")},

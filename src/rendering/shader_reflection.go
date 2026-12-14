@@ -63,6 +63,9 @@ func ReflectShader(d *ShaderData, binaries map[string][]byte) error {
 	if err := next.ResolveInstanceLayout(); err != nil {
 		return fmt.Errorf("%s: %w", d.Name, err)
 	}
+	if err := next.resolveProperties(); err != nil {
+		return fmt.Errorf("%s: %w", d.Name, err)
+	}
 	*d = next
 	return nil
 }

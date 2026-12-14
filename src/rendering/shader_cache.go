@@ -79,6 +79,7 @@ func (s *ShaderCache) ValidateReload(next ShaderDataCompiled) error {
 		return nil
 	}
 	if old.data.IsCompute() != next.IsCompute() || old.data.DrawInstanceDataName() != next.DrawInstanceDataName() ||
+		old.data.PropertyVersion != next.PropertyVersion ||
 		old.data.Stride() != next.Stride() || old.data.InstanceLayout != nil && !reflect.DeepEqual(old.data.InstanceLayout, next.InstanceLayout) ||
 		!sameBufferRecords(old.data.DrawBuffers(), next.DrawBuffers()) {
 		return fmt.Errorf("%s: live shader has an incompatible draw record", next.Name)
@@ -147,7 +148,7 @@ func (s *ShaderCache) CreatePending() {
 		// Build on the rendering thread. Keep the last working pipeline
 		// until the driver accepts the replacement.
 		prev := *shader
-		shader.Reload(data)
+		shader.reload(data)
 		if err := s.device.CreateShader(shader, s.assetDatabase); err != nil {
 			if shader.RenderId.compModule.IsValid() {
 				s.device.destroyShaderHandleImpl(shader.RenderId)
@@ -156,6 +157,7 @@ func (s *ShaderCache) CreatePending() {
 			slog.Error("Shader reload failed", "shader", data.Name, "error", err)
 			continue
 		}
+		shader.publishProperties()
 		for key, sub := range shader.subShaders {
 			s.destroyShaderTree(sub)
 			delete(shader.subShaders, key)

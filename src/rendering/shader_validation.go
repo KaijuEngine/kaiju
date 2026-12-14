@@ -106,6 +106,9 @@ func (sd *ShaderDataCompiled) validateInterface() error {
 	if sd.layoutError != nil {
 		return sd.layoutError
 	}
+	if err := sd.validateProperties(); err != nil {
+		return fmt.Errorf("%s: %w", sd.Name, err)
+	}
 	if sd.LayoutVersion == 0 {
 		return nil
 	}

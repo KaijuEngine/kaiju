@@ -27,6 +27,7 @@ type Shader struct {
 	cleanup      runtime.Cleanup
 	RenderId     ShaderId
 	data         ShaderDataCompiled
+	properties   *propertySource
 	Material     MaterialData
 	DriverData   ShaderDriverData
 	subShaders   map[string]*Shader
@@ -53,6 +54,8 @@ type ShaderData struct {
 	ComputeFlags                string                `tip:"CompileFlags"`
 	LayoutVersion               int                   `visible:"false" json:",omitempty"`
 	InstanceLayout              *ShaderInstanceLayout `visible:"false" json:",omitempty"`
+	PropertyVersion             int                   `visible:"false" json:",omitempty"`
+	Properties                  []ShaderProperty      `visible:"false" json:",omitempty"`
 	LayoutGroups                []ShaderLayoutGroup   `visible:"false"`
 	SamplerLabels               []string
 	VertexSpv                   string
@@ -74,6 +77,8 @@ type ShaderDataCompiled struct {
 	Compute                string
 	LayoutVersion          int
 	InstanceLayout         *ShaderInstanceLayout
+	PropertyVersion        int
+	Properties             []ShaderProperty
 	LayoutGroups           []ShaderLayoutGroup
 	drawBuffers            []ShaderLayout
 	descriptors            DescriptorSetLayoutStructure
@@ -170,6 +175,8 @@ func (d *ShaderData) Compile() ShaderDataCompiled {
 		TessellationEvaluation: d.TessellationEvaluationSpv,
 		LayoutVersion:          d.LayoutVersion,
 		InstanceLayout:         d.InstanceLayout,
+		PropertyVersion:        d.PropertyVersion,
+		Properties:             cloneProperties(d.Properties),
 		LayoutGroups:           d.LayoutGroups,
 		SamplerLabels:          d.SamplerLabels,
 	}
@@ -214,10 +221,16 @@ func NewShader(shaderData ShaderDataCompiled) *Shader {
 	if shaderData.Compute != "" {
 		s.Type = ShaderTypeCompute
 	}
+	s.publishProperties()
 	return s
 }
 
 func (s *Shader) Reload(shaderData ShaderDataCompiled) {
+	s.reload(shaderData)
+	s.publishProperties()
+}
+
+func (s *Shader) reload(shaderData ShaderDataCompiled) {
 	s.RenderId = ShaderId{}
 	s.data = shaderData
 	s.Type = ShaderTypeGraphics

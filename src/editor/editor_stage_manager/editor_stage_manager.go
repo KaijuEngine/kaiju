@@ -11,7 +11,6 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
-	"reflect"
 	"slices"
 	"uuid"
 	"weak"
@@ -465,7 +464,7 @@ func (h stageHierarchy) describe(parent *StageEntity) stages.EntityDescription {
 	desc.Rotation = parent.Transform.Rotation()
 	desc.Scale = parent.Transform.Scale()
 	desc.DataBinding = make([]stages.EntityDataBinding, 0, len(parent.dataBindings))
-	desc.ShaderData = make([]stages.EntityDescriptionShaderDataField, 0)
+	desc.ShaderData = stages.DescribeShaderData(parent.StageData.ShaderData)
 	desc.RawDataBinding = make([]any, 0, len(parent.dataBindings))
 	desc.Children = make([]stages.EntityDescription, 0, len(h[&parent.Entity]))
 	for _, d := range parent.dataBindings {
@@ -488,24 +487,6 @@ func (h stageHierarchy) describe(parent *StageEntity) stages.EntityDescription {
 		}
 		desc.DataBinding = append(desc.DataBinding, db)
 		desc.RawDataBinding = append(desc.RawDataBinding, d.BoundData)
-	}
-	if parent.StageData.ShaderData != nil {
-		v := reflect.ValueOf(parent.StageData.ShaderData)
-		for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
-			v = v.Elem()
-		}
-		t := v.Type()
-		for i := range t.NumField() {
-			f := t.Field(i)
-			if f.Tag.Get("visible") == "false" {
-				continue
-			}
-			desc.ShaderData = append(desc.ShaderData, stages.EntityDescriptionShaderDataField{
-				Name:  f.Name,
-				Index: int32(i),
-				Value: v.Field(i).Interface(),
-			})
-		}
 	}
 	for _, e := range h[&parent.Entity] {
 		desc.Children = append(desc.Children, h.describe(e))
@@ -673,9 +654,8 @@ func (m *StageManager) importEntityByDescription(host *engine.Host, proj *projec
 	}
 	e.loadDataBindings(proj, desc.DataBinding)
 	if e.StageData.ShaderData != nil {
-		db := entity_data_binding.ToDataBinding("Shader data", e.StageData.ShaderData)
-		for i := range desc.ShaderData {
-			db.SetFieldByName(desc.ShaderData[i].Name, desc.ShaderData[i].Value)
+		if err := stages.ApplyShaderData(e.StageData.ShaderData, desc.ShaderData); err != nil {
+			return e, err
 		}
 	}
 	for i := range desc.Children {
@@ -738,7 +718,10 @@ func (m *StageManager) spawnLoadedEntity(e *StageEntity, host *engine.Host, fs *
 		texs = append(texs, tex)
 	}
 	mat = mat.CreateInstance(texs)
-	e.StageData.ShaderData = shader_data_registry.Create(mat.Shader.DrawInstanceDataName())
+	e.StageData.ShaderData = shader_data_registry.CreateForShader(mat.Shader)
+	if e.StageData.ShaderData == nil {
+		return errors.New("invalid material shader properties")
+	}
 	e.StageData.Mesh = mesh
 	e.StageData.Bvh = km.GenerateBVH(host.Threads(), &e.Transform, e)
 	m.AddBVH(e)

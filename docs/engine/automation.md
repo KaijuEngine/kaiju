@@ -77,6 +77,27 @@ Each execute call uses a fresh restricted Lua VM. Scripts can grow a stage to 10
 
 Saving, building and launching through the editor require separate grants. Editor builds save the stage first, so they also need the save grant. Launch actions require all three. Switching workspaces can write settings and requires the save grant. The editor locks the project against simultaneous headless writes. A stale offline save reports a conflict. Reopen the stage and reapply the change after inspection.
 
+### Custom shader properties
+
+For a mesh using a [custom shader](../editor/shading.md), `e:describe()`
+returns visible, active inputs in `shaderProperties` and their current
+values in `shader`. Use each field's `ID` as the key. Its `Label` can
+change. This example expects a `vec4` at location 12 and a `float` at 13.
+
+```lua
+local e = kaiju.stage.current():get("Example")
+local d = e:describe()
+assert(d.shaderProperties and d.shader.loc13 ~= nil)
+e:set{shader={loc12={1,0.2,0.1,1}, loc13=0.5}}
+return e:describe().shader
+```
+
+Supply a number for a scalar or a numeric array of the exact vector length.
+Omitted properties keep their values. Unknown IDs, hidden or inactive
+properties and invalid values reject the edit. Both headless and attached
+sessions use the saved shader metadata. Use a live capture to see custom
+shading.
+
 ## Author effects
 
 Search `help vfx` for the available operations. Both project sessions expose

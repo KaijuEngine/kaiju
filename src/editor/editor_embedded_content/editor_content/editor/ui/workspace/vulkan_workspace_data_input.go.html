@@ -81,6 +81,57 @@
 	{{end}}
 {{end}}
 
+{{define "shaderProperties"}}
+	{{if .Properties}}
+	<h2>Instance properties</h2>
+	<div class="shaderHint">Choose the fields shown in Stage Details. Defaults apply to new instances.</div>
+	{{range $p := .Properties}}
+		<div class="shaderProperty lightDarkBG">
+			<div class="propertyHeading">Location {{$p.Location}} / {{$p.Type}} / {{$p.ID}}{{if not $p.Active}} / Inactive{{end}}</div>
+			{{if not $p.Active}}<div class="shaderHint">This input is absent from the current build. Its values are retained.</div>{{end}}
+			<div class="inputItem">
+				<div class="inputLabel">Label</div>
+				<input id="property-{{$p.ID}}-label" class="input" type="text" value="{{$p.Label}}" onchange="propertyChanged" />
+			</div>
+			<div class="inputItem">
+				<div class="inputLabel">Default</div>
+				<div class="input propertyDefaults">
+					{{range $i, $v := $p.Default}}
+					<input id="property-{{$p.ID}}-default-{{$i}}" class="propertyValue" type="text" value="{{$v}}" onchange="propertyChanged" />
+					{{end}}
+				</div>
+			</div>
+			<div class="inputItem">
+				<div class="inputLabel">Visible</div>
+				<input id="property-{{$p.ID}}-visible" class="inputCheck" type="checkbox" {{if $p.Visible}}checked="checked"{{end}} onchange="propertyChanged" />
+				{{if eq $p.Type "vec4"}}
+				<div class="colorChoice">Color picker</div>
+				<input id="property-{{$p.ID}}-color" class="inputCheck" type="checkbox" {{if $p.Color}}checked="checked"{{end}} onchange="propertyChanged" />
+				{{end}}
+			</div>
+		</div>
+	{{end}}
+	{{else if not .Stages}}
+	<div class="shaderHint">Save to discover instance properties. For custom shaders, leave Draw Instance Data blank and use scalar or float vector inputs starting at location 12.</div>
+	{{end}}
+	{{if .SamplerLabels}}
+	<h2>Texture labels</h2>
+	{{range $i, $label := .SamplerLabels}}
+	<div class="inputItem">
+		<div class="inputLabel">Slot {{$i}}</div>
+		<input id="sampler-label-{{$i}}" class="input" type="text" value="{{$label}}" onchange="propertyChanged" />
+	</div>
+	{{end}}
+	{{end}}
+	{{if .Stages}}
+	<h2>Compiled interface</h2>
+	{{range .Stages}}
+	<h3>{{.Stage}}</h3>
+	{{range .Rows}}<div class="interfaceRow">{{.}}</div>{{end}}
+	{{end}}
+	{{end}}
+{{end}}
+
 <!DOCTYPE html>
 <html data-kaiju-trim-indent>
 	<head>
@@ -194,6 +245,39 @@
 			.lightDarkBG {
 				background-color: #313232;
 			}
+			.shaderProperty {
+				margin-top: 8px;
+				padding: 8px;
+				width: 100%;
+				box-sizing: border-box;
+				border-radius: 4px;
+			}
+			.propertyHeading {
+				font-weight: bold;
+			}
+			.propertyDefaults, .shaderActions {
+				display: flex;
+				gap: 4px;
+			}
+			.propertyValue, .shaderActions button {
+				flex: 1;
+				min-width: 0;
+				height: 1.8em;
+			}
+			.colorChoice {
+				margin-left: 1em;
+				margin-right: 5px;
+			}
+			.shaderHint, .interfaceRow {
+				width: 100%;
+				margin-top: 4px;
+				color: #CBCDD2;
+			}
+			.shaderActions {
+				width: 100%;
+				margin-top: 8px;
+				flex-shrink: 0;
+			}
 		</style>
 	</head>
 	<body>
@@ -207,12 +291,20 @@
 				</div>
 				{{end}}
 				{{template "section" .}}
-				<button class="inputButtonWide" onclick="saveData">Save</button>
 				{{if eq .Name "Shader Editor"}}
-				<button class="inputButtonWide" onclick="clickLiveShader">Start live</button>
+				{{template "shaderProperties" .}}
+				{{else}}
+				<button class="inputButtonWide" onclick="saveData">Save</button>
 				{{end}}
 			</div>
-			<div id="toolTip" class="bottomTooltip">tooltip</div>
+			{{if eq .Name "Shader Editor"}}
+			<div class="shaderActions">
+				<button id="shaderSave" onclick="saveData">Save</button>
+				<button id="shaderLive" onclick="clickLiveShader">{{if .Live}}Stop live{{else}}Start live{{end}}</button>
+			</div>
+			<div id="shaderStatus" class="bottomTooltip">Ready</div>
+			{{end}}
+			<div id="toolTip" class="bottomTooltip">{{if eq .Name "Shader Editor"}}Hover over a shader field for help.{{else}}tooltip{{end}}</div>
 		</div>
 	</body>
 </html>
