@@ -101,6 +101,9 @@ func (g *GPUDevice) geometryDebugShader(base *Shader) *Shader {
 	data := base.data
 	data.Name += ".geometry"
 	data.Fragment = key
+	// This engine-owned debug module uses a subset of the base pipeline's
+	// bindings. It is built independently of the material's fragment stage.
+	data.standaloneFragment = true
 	pipeline := *base.pipelineInfo
 	pipeline.PushConstant = ShaderPipelinePushConstantCompiled{Size: 16, StageFlags: gpu_enums.ShaderStageFragmentBit}
 	shader := NewShader(data)

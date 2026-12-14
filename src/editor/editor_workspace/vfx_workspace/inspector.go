@@ -19,12 +19,16 @@ import (
 // The inspector has a fixed number of controls even for a source with
 // thousands of bursts. Only the current page is bound to the document.
 type inspectorState struct {
-	layer              string
-	burst, motion, key int
-	channel            string
-	markers            []string
-	drag               *vfx.Layer
-	peak               matrix.Float
+	layer                            string
+	burst, motion, key, point, event int
+	node, face                       int
+	channel                          string
+	markers                          []string
+	attachments                      []string
+	eventSources                     []string
+	drag                             *vfx.Layer
+	peak                             matrix.Float
+	parameters                       parameterInspector
 }
 
 func (w *Workspace) inspectorFuncs() map[string]func(*document.Element) {
@@ -44,8 +48,10 @@ func (w *Workspace) inspectorFuncs() map[string]func(*document.Element) {
 		"fxPage":           w.inspectorPage,
 		"fxOrder":          w.orderMotion,
 		"fxMesh":           func(*document.Element) { w.pickAsset("Mesh") },
+		"fxBakeSurface":    func(*document.Element) { w.pickAsset("Surface") },
 		"fxClearMesh":      func(*document.Element) { w.editLayer(func(l *vfx.Layer) { l.Appearance.Mesh = "" }) },
 		"fxProjectTexture": func(*document.Element) { w.pickAsset("Texture") },
+		"fxMap":            w.pickCinematicMap,
 		"fxTexture": func(e *document.Element) {
 			w.editLayer(func(l *vfx.Layer) { setTexture(l, e.UI.ToSelect().Value()) })
 		},
@@ -81,6 +87,9 @@ func (s *inspectorState) fields(l *vfx.Layer) map[string]any {
 	a, e := &l.Appearance, &l.Emission
 	fields := map[string]any{
 		"Name": &l.Name, "Rate": &l.Rate, "Capacity": &l.Capacity,
+		"QualityPriority": &l.QualityPriority,
+		"RatePerUnit":     &l.RatePerUnit, "Space": &l.Space,
+		"InheritTransform": &l.InheritTransform, "InheritVelocity": &l.InheritVelocity,
 		"Min": &l.Lifetime[0], "Max": &l.Lifetime[1], "Radius": &l.Radius,
 		"Wind": &l.WindResponse, "Spawn": &e.Shape, "At": &e.At,
 		"Delay": &e.Delay, "Duration": &e.Duration, "Loop": &e.Loop,
@@ -88,6 +97,12 @@ func (s *inspectorState) fields(l *vfx.Layer) map[string]any {
 		"Aspect": &a.Aspect, "Soft": &a.SoftDistance,
 		"Columns": &a.Flipbook.Columns, "Rows": &a.Flipbook.Rows,
 	}
+	cm := &a.Cinematic
+	fields["Lighting"], fields["Volume"], fields["Density"] = &cm.Lighting, &cm.Volume, &cm.Density
+	fields["Voxels"], fields["Pattern"], fields["PatternFrequency"] = &cm.Voxels, &cm.Pattern, &cm.Frequency
+	fields["Scattering"], fields["Shadow"] = &cm.Scattering, &cm.Shadow
+	fields["Erosion"], fields["Edge"], fields["Fresnel"] = &cm.Erosion, &cm.Edge, &cm.Fresnel
+	fields["FlowU"], fields["FlowV"] = &cm.Flow[0], &cm.Flow[1]
 	vector := func(name string, v *matrix.Vec3) {
 		fields[name+"X"], fields[name+"Y"], fields[name+"Z"] = &v[0], &v[1], &v[2]
 	}
@@ -95,11 +110,33 @@ func (s *inspectorState) fields(l *vfx.Layer) map[string]any {
 	vector("Velocity", &l.Velocity)
 	vector("Spread", &l.Spread)
 	vector("Accel", &l.Acceleration)
+	c := &l.Collision
+	fields["Collider"], fields["Response"] = &c.Shape, &c.Response
+	fields["Bounce"], fields["Friction"], fields["SphereRadius"] = &c.Restitution, &c.Friction, &c.Radius
+	vector("Center", &c.Center)
+	vector("Normal", &c.Normal)
+	vector("Extent", &c.HalfExtents)
+	fields["EventBudget"] = &l.EventBudget
+	if s.event < len(l.Events) {
+		r := &l.Events[s.event]
+		fields["EventOn"], fields["EventSource"], fields["TriggerName"] = &r.On, &r.Source, &r.Name
+		fields["EventBirths"], fields["EventVelocity"], fields["Threshold"] = &r.Count, &r.InheritVelocity, &r.Threshold
+	}
+	if s.point < len(e.Path) {
+		vector("Point", &e.Path[s.point])
+	}
+	fields["NormalSpeed"] = &e.NormalSpeed
+	if s.face < len(e.Triangles)/3 {
+		vector("FaceA", &e.Triangles[3*s.face])
+		vector("FaceB", &e.Triangles[3*s.face+1])
+		vector("FaceC", &e.Triangles[3*s.face+2])
+	}
 	if a.Shape == "beam" || a.Shape == "ribbon" {
 		fields["Segments"] = &a.Segments
 	}
 	if a.Shape == "beam" {
 		vector("Target", &a.Target)
+		fields["Aim"] = &l.Aim
 		fields["Coil"], fields["Turns"] = &a.Coil, &a.Turns
 	}
 	if s.burst < len(e.Bursts) {
@@ -109,10 +146,19 @@ func (s *inspectorState) fields(l *vfx.Layer) map[string]any {
 	if s.motion < len(l.Motion) {
 		m := &l.Motion[s.motion]
 		fields["Type"], fields["Strength"] = &m.Type, &m.Strength
-		if m.Type == "vortex" {
+		if m.Type == "vortex" || m.Type == "oscillate" {
 			vector("Axis", &m.Axis)
-		} else if m.Type == "turbulence" {
-			fields["Frequency"], fields["Speed"], fields["Seed"] = &m.Frequency, &m.Speed, &m.Seed
+		}
+		if m.Type == "turbulence" || m.Type == "curl" || m.Type == "oscillate" {
+			fields["Frequency"] = &m.Frequency
+			if m.Type != "oscillate" {
+				fields["Speed"], fields["Seed"] = &m.Speed, &m.Seed
+			}
+		}
+		fields["MotionRadius"] = &m.Radius
+		vector("MotionCenter", &m.Center)
+		if s.node < len(m.Points) {
+			vector("Node", &m.Points[s.node])
 		}
 	}
 	return fields
@@ -121,19 +167,34 @@ func (s *inspectorState) fields(l *vfx.Layer) map[string]any {
 func inspectorText(id string, field any) string {
 	switch p := field.(type) {
 	case *string:
+		if id == "QualityPriority" {
+			return cmp.Or(*p, "normal")
+		}
+		if id == "Response" {
+			return cmp.Or(*p, "kill")
+		}
+		if id == "Space" {
+			return cmp.Or(*p, "world")
+		}
 		if id == "Spawn" {
 			return cmp.Or(*p, "disk")
 		}
 		if id == "Blend" {
 			return cmp.Or(*p, "weighted")
 		}
+		if id == "Lighting" {
+			return cmp.Or(*p, "unlit")
+		}
 		return *p
 	case *matrix.Float:
-		if *p == 0 && (id == "Aspect" || id == "Intensity") {
+		if *p == 0 && id == "PatternFrequency" {
+			return "4"
+		}
+		if *p == 0 && (id == "Aspect" || id == "Intensity" || id == "Density") {
 			return "1"
 		}
 		// Show high rates in the same decimal notation as capacity and bursts.
-		if id == "Rate" && *p >= 1_000_000 {
+		if (id == "Rate" || id == "RatePerUnit") && *p >= 1_000_000 {
 			return strconv.FormatFloat(float64(*p), 'f', -1, 32)
 		}
 		return strconv.FormatFloat(float64(*p), 'g', -1, 32)
@@ -162,7 +223,8 @@ func (w *Workspace) refreshInspector() {
 		return
 	}
 	if s.layer != l.Name {
-		s.layer, s.motion, s.burst, s.key = l.Name, 0, 0, 0
+		s.layer, s.motion, s.burst, s.key, s.point, s.event = l.Name, 0, 0, 0, 0, 0
+		s.node, s.face = 0, 0
 	}
 	s.channel = cmp.Or(s.channel, "size")
 	w.fx("Channel").UI.ToSelect().PickOptionByLabelWithoutEvent(s.channel)
@@ -170,13 +232,19 @@ func (w *Workspace) refreshInspector() {
 	w.fx("Recipe").UI.SetVisibility(recipe != "")
 	w.fx("Recipe").InnerLabel().SetText(recipe)
 	s.motion = w.showPage("Motion", s.motion, len(l.Motion))
+	w.refreshAttachments(l)
+	w.refreshEvents(l)
+	w.refreshParameters(l)
 	s.burst = w.showPage("Burst", s.burst, len(l.Emission.Bursts))
 	w.fx("BurstFields").UI.SetVisibility(len(l.Emission.Bursts) != 0)
-	w.fx("MotionFields").UI.SetVisibility(len(l.Motion) != 0)
-	if len(l.Motion) != 0 {
-		w.fx("Vortex").UI.SetVisibility(l.Motion[s.motion].Type == "vortex")
-		w.fx("Turbulence").UI.SetVisibility(l.Motion[s.motion].Type == "turbulence")
+	path := l.Emission.Shape == "path"
+	w.fx("RadiusRow").UI.SetVisibility(!path && l.Emission.Shape != "surface")
+	w.fx("Path").UI.SetVisibility(path)
+	if path {
+		s.point = w.showPage("Point", s.point, len(l.Emission.Path))
 	}
+	w.refreshProcedural(l)
+	w.refreshCinematic(l.Appearance)
 	texture := l.Appearance.Texture
 	shape := l.Appearance.Shape
 	w.fx("MeshRow").UI.SetVisibility(shape == "mesh")
@@ -234,6 +302,55 @@ func (w *Workspace) refreshInspector() {
 	w.drawCurve(l)
 }
 
+// Only rebuild native option widgets when the set of valid targets changes.
+// Name references survive layer reordering and do not depend on display text.
+func (w *Workspace) refreshAttachments(l *vfx.Layer) {
+	options := []string{"source", "target", "anchor:"}
+	for i := range w.model.Effect().Layers {
+		other := &w.model.Effect().Layers[i]
+		if i == w.selected || strings.TrimSpace(other.Name) != other.Name {
+			continue
+		}
+		options = append(options, "layer:"+other.Name)
+		if other.Capacity == 1 {
+			options = append(options, "particle:"+other.Name)
+		}
+		if other.Appearance.Shape == "beam" {
+			options = append(options, "end:"+other.Name)
+		}
+	}
+	picker := w.fx("Attach").UI.ToSelect()
+	if !slices.Equal(w.inspector.attachments, options) {
+		picker.ClearOptions()
+		picker.AddOption("Source", "source")
+		picker.AddOption("Target", "target")
+		picker.AddOption("Named anchor", "anchor:")
+		for _, option := range options[3:] {
+			kind, name, _ := strings.Cut(option, ":")
+			switch kind {
+			case "layer":
+				picker.AddOption("Layer · "+name, option)
+			case "particle":
+				picker.AddOption("Particle · "+name, option)
+			case "end":
+				picker.AddOption("Beam end · "+name, option)
+			}
+		}
+		w.inspector.attachments = options
+	}
+	selected := cmp.Or(l.Attach, "source")
+	anchor, named := strings.CutPrefix(selected, "anchor:")
+	if named {
+		selected = "anchor:"
+	} else {
+		anchor = ""
+	}
+	picker.PickOptionWithoutEvent(slices.Index(options, selected))
+	w.fx("AnchorRow").UI.SetVisibility(named)
+	w.fx("Anchor").UI.ToInput().SetTextWithoutEvent(anchor)
+	w.fx("InheritTransformRow").UI.SetVisibility(l.Space != "local")
+}
+
 // Only the submitted field is applied. Reading back the whole form would
 // convert displayed defaults and inherited values into source overrides.
 func (w *Workspace) submitInspector(e *document.Element) {
@@ -251,8 +368,57 @@ func (w *Workspace) submitInspector(e *document.Element) {
 	default:
 		text = strings.TrimSpace(e.UI.ToInput().Text())
 	}
+	if id == "Attach" && text == "anchor:" {
+		// Keep the old attachment until the artist supplies a name.
+		w.fx("AnchorRow").UI.Show()
+		return
+	}
+	if id == "Lighting" && text == "sixWay" && current.Appearance.Cinematic.Lighting != "sixWay" {
+		w.pickSixWay()
+		return
+	}
+	if id == "NodeIndex" || id == "FaceIndex" {
+		s := &w.inspector
+		index, n := &s.face, len(current.Emission.Triangles)/3
+		if id == "NodeIndex" && s.motion < len(current.Motion) {
+			index, n = &s.node, len(current.Motion[s.motion].Points)
+		}
+		if i, err := strconv.Atoi(text); err == nil && i >= 1 && i <= n {
+			*index = i - 1
+		} else {
+			w.message(fmt.Sprintf("Enter an index from 1 to %d", n))
+		}
+		w.refreshInspector()
+		return
+	}
+	if id == "Name" && text != current.Name {
+		// Commit all references in the same revision so dependent layers
+		// never see a missing source, including on undo and redo.
+		w.edit(func(f *vfx.Effect) {
+			f.Layers[w.selected].Name = text
+			for i := range f.Layers {
+				l := &f.Layers[i]
+				kind, name, _ := strings.Cut(l.Attach, ":")
+				if name == current.Name && (kind == "layer" || kind == "particle" || kind == "end") {
+					l.Attach = kind + ":" + text
+				}
+				for j := range l.Events {
+					if l.Events[j].Source == current.Name {
+						l.Events[j].Source = text
+					}
+				}
+			}
+		})
+		return
+	}
 	next := current.Clone(current.Name)
-	if err := w.inspector.setField(&next, id, text); err != nil {
+	var err error
+	if id == "EventOn" && w.inspector.event < len(next.Events) {
+		err = w.setEventKind(&next.Events[w.inspector.event], text)
+	} else {
+		err = w.inspector.setField(&next, id, text)
+	}
+	if err != nil {
 		w.message(fmt.Sprintf("%s: %v", id, err))
 		w.refreshInspector()
 		return
@@ -261,13 +427,39 @@ func (w *Workspace) submitInspector(e *document.Element) {
 }
 
 func (s *inspectorState) setField(l *vfx.Layer, id, value string) error {
+	if strings.HasPrefix(id, "Curve") {
+		return s.setCurveField(l, id, value)
+	}
+	if id == "Collider" || id == "Response" {
+		setCollider(&l.Collision, id, value)
+		return nil
+	}
+	if id == "Spawn" && value != l.Emission.Shape {
+		s.setSpawn(l, value)
+		return nil
+	}
+	if id == "Attach" {
+		l.Attach = value
+		if value == "source" {
+			l.Attach = ""
+		}
+		return nil
+	}
+	if id == "Anchor" {
+		l.Attach = "anchor:" + value
+		return nil
+	}
 	if id == "Shape" && l.Appearance.Shape != value {
 		setShape(l, value)
 		return nil
 	}
 	if id == "Type" && s.motion < len(l.Motion) {
+		s.node = 0
 		l.Motion[s.motion] = defaultMotion(value)
 		return nil
+	}
+	if id == "FieldSide" && s.motion < len(l.Motion) {
+		return s.resizeField(&l.Motion[s.motion], value)
 	}
 	if id == "Value" {
 		return s.setKey(l, value)
@@ -304,13 +496,21 @@ func (s *inspectorState) setField(l *vfx.Layer, id, value string) error {
 			}
 		}
 	}
+	if err == nil {
+		syncCinematic(&l.Appearance)
+	}
 	return err
 }
 
 func setShape(l *vfx.Layer, shape string) {
 	a := &l.Appearance
+	if a.Shape == "beam" && shape != "beam" {
+		l.Bindings = slices.DeleteFunc(l.Bindings, func(b vfx.Binding) bool { return b.Target == "target" })
+	}
+	l.Aim = ""
 	a.Mesh, a.Segments, a.Coil, a.Turns, a.Target = "", 0, 0, 0, matrix.Vec3{}
 	a.Shape = shape
+	syncCinematic(a)
 	switch shape {
 	case "sprite":
 		if a.Texture == "" {
@@ -342,6 +542,9 @@ func setTexture(l *vfx.Layer, id string) {
 	tex, _ := vfx.BuiltinTexture(id)
 	l.Appearance.Texture = id
 	l.Appearance.Flipbook = tex.Flipbook
+	if id == "" || tex.ID != "" {
+		l.Appearance.Cinematic.Voxels = 0
+	}
 	if id == "" && l.Appearance.Shape == "sprite" {
 		l.Appearance.Shape = "glow"
 	}
@@ -349,8 +552,16 @@ func setTexture(l *vfx.Layer, id string) {
 
 func (w *Workspace) pickAsset(kind string) {
 	w.ed.BlurInterface()
-	_, err := content_selector.Show(w.Host, kind, w.ed.Cache(), func(id string) {
+	category := kind
+	if kind == "Surface" {
+		category = "Mesh"
+	}
+	_, err := content_selector.Show(w.Host, category, w.ed.Cache(), func(id string) {
 		w.ed.FocusInterface()
+		if kind == "Surface" {
+			w.bakeSurface(id)
+			return
+		}
 		w.editLayer(func(l *vfx.Layer) {
 			if kind == "Mesh" {
 				l.Appearance.Mesh = id
@@ -391,8 +602,21 @@ func defaultMotion(kind string) vfx.Motion {
 	switch kind {
 	case "vortex":
 		m.Axis = matrix.Vec3Up()
-	case "turbulence":
+	case "turbulence", "curl":
 		m.Frequency, m.Speed = 1, 1
+	case "oscillate":
+		m.Axis, m.Frequency, m.Strength = matrix.Vec3Up(), 1, .2
+	case "field":
+		m.Radius = 1
+		m.Points = []matrix.Vec3{{1, 1, -1}, {1, 1, 1}, {1, 1, -1}, {1, 1, 1}, {-1, 1, -1}, {-1, 1, 1}, {-1, 1, -1}, {-1, 1, 1}}
+	case "flock":
+		m.Radius = 1
+	case "attract", "repel":
+		m.Center = matrix.Vec3Up()
+	case "spline":
+		m.Points = []matrix.Vec3{{}, {.75, .5, 0}, {-.75, 1.5, 0}, {0, 2, 0}}
+	case "morph":
+		m.Points = []matrix.Vec3{{-1, 0, 0}, {0, 1, 0}, {1, 0, 0}, {0, -1, 0}}
 	}
 	return m
 }
@@ -406,6 +630,7 @@ func (w *Workspace) orderMotion(e *document.Element) {
 	if l := w.inspectedLayer(); l != nil && j >= 0 && j < len(l.Motion) {
 		w.editLayer(func(l *vfx.Layer) {
 			l.Motion[i], l.Motion[j] = l.Motion[j], l.Motion[i]
+			w.inspector.parameters.remapMotionBindings(l, i, j)
 			w.inspector.motion = j
 		})
 	}
@@ -418,7 +643,15 @@ func (w *Workspace) showPage(name string, i, n int) int {
 	buttons := label.Parent.Value().Children
 	buttons[0].UI.SetDisabled(i == 0)
 	buttons[2].UI.SetDisabled(i+1 >= n)
-	buttons[4].UI.SetDisabled(n == 0 || name == "Key" && n == 1)
+	if name == "Event" {
+		buttons[3].UI.SetDisabled(n >= 16)
+		buttons[4].UI.SetDisabled(n == 0)
+	} else if name == "Point" {
+		buttons[3].UI.SetDisabled(n >= vfx.MaxPathPoints)
+		buttons[4].UI.SetDisabled(n <= 2)
+	} else {
+		buttons[4].UI.SetDisabled(n == 0 || name == "Key" && n == 1)
+	}
 	return i
 }
 
@@ -428,13 +661,24 @@ func (w *Workspace) inspectorPage(e *document.Element) {
 	op := e.Attribute("data-op")
 	index := &s.key
 	switch list {
+	case "Face":
+		index = &s.face
+	case "Node":
+		index = &s.node
+	case "Point":
+		index = &s.point
 	case "Burst":
 		index = &s.burst
 	case "Motion":
 		index = &s.motion
+	case "Event":
+		index = &s.event
 	}
 	switch op {
 	case "prev", "next":
+		if list == "Motion" {
+			s.node = 0
+		}
 		if op == "prev" {
 			*index--
 		} else {
@@ -443,8 +687,26 @@ func (w *Workspace) inspectorPage(e *document.Element) {
 		w.refreshInspector()
 	case "add", "remove":
 		w.editLayer(func(l *vfx.Layer) {
-			if list == "Key" {
+			if list == "Node" {
+				m := &l.Motion[s.motion]
+				lo, hi := nodeLimits(m.Type)
+				resizePoints(&m.Points, &s.node, lo, hi, op == "add")
+			} else if list == "Face" {
+				s.resizeFaces(&l.Emission, op == "add")
+			} else if list == "Key" {
 				s.resizeCurve(l, op == "add")
+			} else if list == "Event" {
+				if op == "add" {
+					s.event = len(l.Events)
+					l.Events = append(l.Events, vfx.Event{On: "trigger", Name: "release", Count: 1})
+				} else {
+					l.Events = slices.Delete(l.Events, s.event, s.event+1)
+					if len(l.Events) == 0 {
+						l.EventBudget = 0
+					}
+				}
+			} else if list == "Point" {
+				resizePoints(&l.Emission.Path, &s.point, 2, vfx.MaxPathPoints, op == "add")
 			} else if list == "Burst" {
 				if op == "add" {
 					s.burst = len(l.Emission.Bursts)
@@ -457,6 +719,7 @@ func (w *Workspace) inspectorPage(e *document.Element) {
 				l.Motion = append(l.Motion, defaultMotion("drag"))
 			} else {
 				l.Motion = slices.Delete(l.Motion, s.motion, s.motion+1)
+				s.parameters.remapMotionBindings(l, s.motion, -1)
 			}
 		})
 	}

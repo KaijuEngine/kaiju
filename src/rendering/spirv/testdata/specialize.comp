@@ -1,0 +1,11 @@
+#version 460
+
+layout(local_size_x = 8, local_size_x_id = 7, local_size_y = 4) in;
+layout(constant_id = 0) const uint count = 4;
+layout(set = 0, binding = 1, std430) buffer Work {
+    float weights[count + 1];
+} jobs[count];
+
+void main() {
+    jobs[0].weights[0] = float(gl_WorkGroupSize.x);
+}

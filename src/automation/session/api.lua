@@ -25,13 +25,14 @@ local function vectors(t)
     end
     return t
 end
-local function wrap(t)
+local function wrap(t,described)
     if not t then return nil end
     vectors(t)
     local function set(self,opts)
         local p=params(opts)
         p.id=t.id
         local updated=vectors(call("stage.set",p))
+        described=false
         for k in pairs(t) do if updated[k]==nil then t[k]=nil end end
         for k,v in pairs(updated) do t[k]=v end
         return self
@@ -40,6 +41,13 @@ local function wrap(t)
         __data=t,
         __index=function(_,k)
             if k=="set" then return set end
+            -- Query and edit results skip material I/O. Resolve defaults and
+            -- visibility on first use, including after a material change.
+            if not described and (k=="shaderProperties" or k=="shader") and t.material and t.material~="" then
+                local details=call("stage.get",{id=t.id})
+                t.shader,t.shaderProperties=details.shader,details.shaderProperties
+                described=true
+            end
             return methods[k] or t[k]
         end,
         __newindex=function(_,k,v)
@@ -60,7 +68,7 @@ function stage:create(kind,opts)
     return wrap(call("stage.create",p))
 end
 function stage:get(key)
-    return wrap(call("stage.get",type(key)=="table" and key or {id=key}))
+    return wrap(call("stage.get",type(key)=="table" and key or {id=key}),true)
 end
 function stage:query(t)
     local result=call("stage.list",t or {})

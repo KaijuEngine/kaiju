@@ -13,6 +13,28 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+func TestDynamicFieldPreservesConcreteType(t *testing.T) {
+	type PropertyField struct {
+		Value   any `pod:"dynamic"`
+		Runtime any
+	}
+	Register(PropertyField{})
+	defer Unregister(PropertyField{})
+	for _, v := range []any{nil, float32(0), int32(-9), uint32(4), matrix.Color{1, 2, 3, 4}, matrix.Vec4{1, 2, 3, 4}} {
+		var buf bytes.Buffer
+		if err := NewEncoder(&buf).Encode(PropertyField{Value: v, Runtime: "omit"}); err != nil {
+			t.Fatal(err)
+		}
+		var decoded PropertyField
+		if err := NewDecoder(&buf).Decode(&decoded); err != nil {
+			t.Fatal(err)
+		}
+		if decoded.Value != v || decoded.Runtime != nil {
+			t.Fatalf("round trip of %T: got %#v", v, decoded)
+		}
+	}
+}
+
 // SimpleTypes tests encoding and decoding of basic primitive types
 func TestSimpleTypes(t *testing.T) {
 	type SimpleStruct struct {

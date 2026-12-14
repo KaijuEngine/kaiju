@@ -45,6 +45,11 @@ type GlobalShaderData struct {
 	SceneSunRadiance matrix.Vec4
 	SceneIndirect    matrix.Vec4
 	ClusteredLights
+	SkyGrids           [2]matrix.Vec4
+	SkyParams, SkyTint matrix.Vec4
+	reflectionUniforms
+	Atmosphere atmosphereUniforms
+	Post       postUniforms
 }
 
 func (ubo *GlobalShaderData) setSky(env SkyEnvironment) {
@@ -59,6 +64,7 @@ func (ubo *GlobalShaderData) setSky(env SkyEnvironment) {
 // different cameras. Cache the actual inputs to Light.recalculate per view.
 type cascadeCameraKey struct {
 	paged       bool
+	anchored    bool
 	gridLight   int32
 	view        matrix.Mat4
 	near, far   float32
@@ -72,6 +78,9 @@ type cascadeCameraKey struct {
 // all view UBOs before recording draws must not overwrite another view's
 // light matrices or mutate the caller's retained frame snapshot.
 type viewLights struct {
+	atmosphere         atmosphereCache
+	profileCamera      shadowCamera
+	sunOverride        matrix.Vec3
 	camera             cascadeCameraKey
 	receiverProjection matrix.Mat4
 	receiverViewport   matrix.Vec4
@@ -103,7 +112,15 @@ func (v *viewLights) captureGrid(camera cameras.Camera, src LightsForRender, pag
 			*out = *in
 			continue
 		}
+		adjusted := *in
+		if v.sunOverride != (matrix.Vec3{}) && int32(i) == src.directionalShadowLightIndex() {
+			adjusted.direction = v.sunOverride
+			in = &adjusted
+		}
 		if !haveCamera {
+			if c, ok := camera.(*shadowCamera); ok {
+				key.anchored = c.anchored
+			}
 			key.view, key.near, key.far = camera.View(), camera.NearPlane(), camera.FarPlane()
 			key.ortho = camera.IsOrthographic()
 			key.splits = camera.CSMCascadeDistances()

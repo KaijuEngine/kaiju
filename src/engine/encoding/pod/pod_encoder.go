@@ -95,6 +95,24 @@ func (e Encoder) encodeTypeId(val reflect.Value, typeLookup []string) error {
 	return klib.BinaryWrite(e.w, kindType)
 }
 
+// Interfaces normally carry runtime state and are omitted. A dynamic field
+// opts into a registered concrete wire type, including named fixed arrays
+// (e.g. Color and Vec4 must remain distinguishable after decoding).
+func encodeField(sf reflect.StructField, f reflect.Value) bool {
+	if !sf.IsExported() {
+		return false
+	}
+	switch f.Kind() {
+	case reflect.Interface:
+		return sf.Tag.Get("pod") == "dynamic" && !f.IsNil()
+	case reflect.Pointer, reflect.Chan, reflect.Func, reflect.UnsafePointer:
+		return false
+	case reflect.Array, reflect.Slice, reflect.Map:
+		return f.Len() != 0
+	}
+	return true
+}
+
 func (e Encoder) encodeFields(val reflect.Value, typeLookup, fieldLookup []string) error {
 	fieldCount := uint8(0)
 	// Detect a generated structure
@@ -139,24 +157,9 @@ func (e Encoder) encodeFields(val reflect.Value, typeLookup, fieldLookup []strin
 		if count > maxFields {
 			return fmt.Errorf("pod encoding only supports up to %d fields per-struct, '%s' has %d", maxFields, qualifiedName(t), count)
 		}
-		fieldCount = uint8(count)
-		for i := range int(fieldCount) {
-			sf := t.Field(i)
-			// Skip unexported fields
-			if sf.PkgPath != "" {
-				fieldCount--
-				continue
-			}
-			f := val.Field(i)
-			switch f.Kind() {
-			case reflect.Pointer, reflect.Interface, reflect.Chan,
-				reflect.Func, reflect.UnsafePointer:
-				fieldCount--
-			case reflect.Array, reflect.Slice, reflect.Map:
-				// We don't encode empty arrays, slices, or maps
-				if f.Len() == 0 {
-					fieldCount--
-				}
+		for i := range count {
+			if encodeField(t.Field(i), val.Field(i)) {
+				fieldCount++
 			}
 		}
 		if err := klib.BinaryWrite(e.w, fieldCount); err != nil {
@@ -164,20 +167,9 @@ func (e Encoder) encodeFields(val reflect.Value, typeLookup, fieldLookup []strin
 		}
 		for i := range count {
 			sf := t.Field(i)
-			// Skip unexported fields
-			if sf.PkgPath != "" {
-				continue
-			}
 			f := val.Field(i)
-			switch f.Kind() {
-			case reflect.Pointer, reflect.Interface, reflect.Chan,
-				reflect.Func, reflect.UnsafePointer:
+			if !encodeField(sf, f) {
 				continue
-			case reflect.Array, reflect.Slice, reflect.Map:
-				// We don't encode empty arrays, slices, or maps
-				if f.Len() == 0 {
-					continue
-				}
 			}
 			// First, encode the field lookup id
 			fidx := slices.Index(fieldLookup, sf.Name)
@@ -188,6 +180,20 @@ func (e Encoder) encodeFields(val reflect.Value, typeLookup, fieldLookup []strin
 				return err
 			}
 			// Then encode the field value
+			if f.Kind() == reflect.Interface {
+				v := f.Elem()
+				idx := slices.Index(typeLookup, qualifiedName(v.Type()))
+				if idx < 0 {
+					return fmt.Errorf("unregistered POD field %s (%s)", sf.Name, v.Type())
+				}
+				if err := klib.BinaryWrite(e.w, uint8(idx)); err != nil {
+					return err
+				}
+				if err := e.encodeFields(v, typeLookup, fieldLookup); err != nil {
+					return err
+				}
+				continue
+			}
 			if err := e.encodeValue(f, typeLookup, fieldLookup); err != nil {
 				return err
 			}
@@ -264,7 +270,11 @@ func collectQualifiedNames(src reflect.Value, set map[string]struct{}) {
 			if f.PkgPath != "" {
 				continue
 			}
-			collectQualifiedNames(src.Field(i), set)
+			v := src.Field(i)
+			if v.Kind() == reflect.Interface && encodeField(f, v) {
+				set[qualifiedName(v.Elem().Type())] = struct{}{}
+			}
+			collectQualifiedNames(v, set)
 		}
 	default:
 		qn := qualifiedName(src.Type())

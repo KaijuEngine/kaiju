@@ -1,6 +1,7 @@
 package authoring
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -168,6 +169,21 @@ func transform(e *entity, parent *location) *matrix.Transform {
 	return t
 }
 
+// Expose the same structured parameter table in stage.components and
+// stage.get while keeping the serialized binding's JSON string intact.
+func componentFields(name string, source args) args {
+	fields := cloneValue(source).(args)
+	if name == "effect" {
+		if raw, ok := fields["Parameters"].(string); ok {
+			values := args{}
+			if raw == "" || json.Unmarshal([]byte(raw), &values) == nil {
+				fields["Parameters"] = values
+			}
+		}
+	}
+	return fields
+}
+
 func entityInfo(e *entity, parent *location) args {
 	v := args{"id": e.Id, "parent": parent.id(), "kind": entityKind(e), "name": e.Name, "mesh": e.Mesh,
 		"material": e.Material, "locked": e.Locked, "position": e.Position, "rotation": e.Rotation, "scale": e.Scale,
@@ -180,7 +196,7 @@ func entityInfo(e *entity, parent *location) args {
 	components, shader := args{}, args{}
 	for _, b := range e.DataBinding {
 		if name := componentNames[b.RegistraionKey]; name != "" {
-			components[name] = cloneValue(b.Fields)
+			components[name] = componentFields(name, b.Fields)
 			if name == v["kind"] {
 				v["fields"] = components[name]
 			}
@@ -189,6 +205,11 @@ func entityInfo(e *entity, parent *location) args {
 		}
 	}
 	for _, field := range e.ShaderData {
+		// Dynamic snapshots also contain hidden and inactive values. Only
+		// describeAppearance can select the controls for this shader build.
+		if field.Index < 0 {
+			continue
+		}
 		shader[field.Name] = cloneValue(field.Value)
 	}
 	v["components"], v["shader"] = components, shader
@@ -237,7 +258,9 @@ func (d *Document) Call(name string, a map[string]any) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return entityInfo(l.get(), l.parent), nil
+		info := entityInfo(l.get(), l.parent)
+		d.describeAppearance(l.get(), info)
+		return info, nil
 	case "stage.list":
 		var center matrix.Vec3
 		var radius matrix.Float

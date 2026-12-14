@@ -15,7 +15,10 @@ import (
 	"kaijuengine.com/vfx"
 )
 
-func init() { tests["vfx-million"] = vfxMillion }
+func init() {
+	tests["vfx-million"] = func(host *engine.Host) { vfxField(host, 1, 1_000_000) }
+	tests["vfx-pool"] = func(host *engine.Host) { vfxField(host, 1000, 256) }
+}
 
 func vfxBenchmarkNumber(name string, fallback int) int {
 	raw := os.Getenv(name)
@@ -32,9 +35,10 @@ func vfxBenchmarkNumber(name string, fallback int) int {
 // A steady million tiny additive sparks with one second of continuous
 // turnover. Keep the entire ball inside the frustum at the test aspect.
 // Collect actual Vulkan pass timestamps independently of wall time.
-func vfxMillion(host *engine.Host) {
+func vfxField(host *engine.Host, leases, defaultCount int) {
 	const warmup, frames = 120, 240
-	count := vfxBenchmarkNumber("KAIJU_VFX_COUNT", 1_000_000)
+	count := vfxBenchmarkNumber("KAIJU_VFX_COUNT", defaultCount)
+	variable := os.Getenv("KAIJU_VFX_VARIABLE") == "1"
 	budget := effects.Budget{MaxDrawPerLayer: vfxBenchmarkNumber("KAIJU_VFX_DRAW_LIMIT", 0),
 		TargetGPUFrame: time.Microsecond * time.Duration(vfxBenchmarkNumber("KAIJU_VFX_TARGET_US", 0))}
 	pass := "vfx_additive"
@@ -46,28 +50,105 @@ func vfxMillion(host *engine.Host) {
 	}
 	if os.Getenv("KAIJU_VFX_SMOKE") == "1" {
 		pass = "transparent"
+		switch os.Getenv("KAIJU_VFX_RESOLUTION") {
+		case "half":
+			budget.Resolution = effects.VFXHalf
+		case "quarter":
+			budget.Resolution = effects.VFXQuarter
+		case "adaptive":
+			budget.Resolution = effects.VFXAdaptive
+		case "", "full":
+		default:
+			panic("KAIJU_VFX_RESOLUTION must be full, half, quarter or adaptive")
+		}
 		layer.Appearance = vfx.Appearance{Shape: "smoke", Size: []matrix.Float{.15},
 			Color: []string{"#5686ff"}, Opacity: []matrix.Float{.05}}
 	}
-	if os.Getenv("KAIJU_VFX_MOTION") == "1" {
+	procedural := os.Getenv("KAIJU_VFX_PROCEDURAL") == "1"
+	if procedural {
+		// Same population, turnover and material as the baseline. Use light
+		// guidance so the entire cloud keeps moving through the vector field
+		// instead of collapsing onto the spline or morph targets.
+		layer.Motion = []vfx.Motion{
+			{Type: "spline", Strength: .00015, Points: []matrix.Vec3{
+				{-.55, -.3, 0}, {-.25, .35, .3}, {.25, -.35, -.3}, {.55, .3, 0},
+			}},
+			{Type: "morph", Strength: .015, Points: []matrix.Vec3{
+				{0, 1, 0}, {1, 0, 0}, {0, -1, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1},
+			}},
+			{Type: "attract", Strength: .35, Center: matrix.Vec3{.45, .15, 0}, Radius: 2},
+			{Type: "repel", Strength: .45, Center: matrix.Vec3{-.45, -.15, 0}, Radius: 1.3},
+			{Type: "field", Strength: .65, Radius: 1.65, Points: []matrix.Vec3{
+				{1, -1, 0}, {1, 1, 0}, {-1, -1, 0}, {-1, 1, 0},
+				{1, -1, 0}, {1, 1, 0}, {-1, -1, 0}, {-1, 1, 0},
+			}},
+			{Type: "curl", Strength: .18, Frequency: 2, Speed: 1},
+			{Type: "oscillate", Strength: .035, Frequency: 1.25, Axis: matrix.Vec3Up()},
+			{Type: "flock", Strength: .35, Radius: 1.1},
+		}
+	} else if os.Getenv("KAIJU_VFX_MOTION") == "1" {
 		layer.Motion = []vfx.Motion{{Type: "drag", Strength: .4}, {Type: "turbulence", Strength: .2, Frequency: 2, Speed: 1}}
 	}
-	plan, err := vfx.Compile(vfx.Effect{Version: vfx.Version, Name: "Million sparks", Layers: []vfx.Layer{layer}})
+	if variable {
+		layer.Lifetime[0] = .5
+	}
+	if leases > 1 {
+		layer.Radius = .095
+		layer.Appearance.Size = []matrix.Float{.009}
+	}
+	source := vfx.Effect{Version: vfx.Version, Name: "Spark field", Layers: []vfx.Layer{layer}}
+	controlled := os.Getenv("KAIJU_VFX_PARAMETERS") == "1"
+	if controlled {
+		// Keep lifetime, population and draw count identical to the baseline.
+		target := "offset"
+		if len(layer.Motion) != 0 {
+			target = "acceleration"
+		}
+		source.Parameters = []vfx.Parameter{
+			{Name: "gain", Type: "float", Default: 1, Max: 2},
+			{Name: "tint", Type: "color", Color: matrix.ColorWhite()},
+			{Name: "drift", Type: "vector"},
+		}
+		source.Layers[0].Bindings = []vfx.Binding{
+			{Parameter: "gain", Target: "emission"},
+			{Parameter: "tint", Target: "color"},
+			{Parameter: "drift", Target: target},
+		}
+	}
+	plan, err := vfx.Compile(source)
 	if err != nil {
 		panic(err)
 	}
 	var pool *effects.Pool
-	if os.Getenv("KAIJU_VFX_CPU") == "1" {
-		pool, err = effects.ReserveCPU(host, plan, 1)
+	cpu := os.Getenv("KAIJU_VFX_CPU") == "1"
+	if cpu {
+		pool, err = effects.ReserveCPU(host, plan, leases)
 	} else {
-		pool, err = effects.ReserveBudgeted(host, plan, 1, budget)
+		pool, err = effects.ReserveBudgeted(host, plan, leases, budget)
+		if budget.Resolution != effects.VFXFull {
+			pass = "vfx_reduced"
+		}
 	}
 	if err != nil {
 		panic(err)
 	}
-	field, ok := pool.Acquire()
-	if !ok {
-		panic("failed to acquire VFX field")
+	fields := make([]effects.Playback, leases)
+	origins := make([]matrix.Vec3, leases)
+	for j := range fields {
+		var ok bool
+		if leases > 1 {
+			fields[j], ok = pool.AcquireSeeded(uint64(j + 1))
+			origins[j] = matrix.Vec3{(matrix.Float(j%40) - 19.5) * .14, (matrix.Float(j/40) - 12) * .14, 0}
+		} else {
+			fields[j], ok = pool.Acquire()
+		}
+		if !ok || ((leases > 1 || variable) && !cpu && !fields[j].GPULayer(0)) {
+			panic("failed to acquire field on requested backend")
+		}
+	}
+	field := fields[0]
+	if procedural && !cpu && field.LayerExecution(0) != "compute" {
+		panic("procedural benchmark requires GPU compute")
 	}
 	fmt.Printf("VFX GPU execution %t, motion operations %d\n", field.GPULayer(0), len(layer.Motion))
 	host.SetFrameRateLimit(0)
@@ -85,13 +166,28 @@ func vfxMillion(host *engine.Host) {
 	var start time.Time
 	var wall time.Duration
 	low, high := 100, 0
+	population := 0
 	i := -warmup
 	host.AddAnimationUpdate(func(float64) {
-		field.Step(vfx.Tick, matrix.Vec3Zero())
+		if controlled {
+			wave := matrix.Sin(matrix.Float(i) * .05)
+			if !field.SetFloat("gain", 1+wave*.15) ||
+				!field.SetColor("tint", matrix.Color{1, .8 + wave*.2, 1, 1}) ||
+				!field.SetVector("drift", matrix.Vec3{wave * .08, 0, 0}) {
+				panic("invalid million-spark parameter update")
+			}
+		}
+		for j := range fields {
+			fields[j].Step(vfx.Tick, origins[j])
+		}
 		i++
 		if i == 0 {
-			if live, dropped := field.LayerStats(0); live != layer.Capacity || dropped != 0 {
-				panic(fmt.Sprintf("unexpected population %d dropped %d", live, dropped))
+			for j := range fields {
+				live, dropped := fields[j].LayerStats(0)
+				if (!variable && live != layer.Capacity) || live < layer.Capacity/2 || dropped != 0 {
+					panic(fmt.Sprintf("unexpected population %d dropped %d", live, dropped))
+				}
+				population += live
 			}
 			host.RunOnRenderThread(func(g *rendering.GPUDevice) { g.CaptureGPUTimings(samples) })
 			readSettledMemStats(host, &before)
@@ -114,7 +210,7 @@ func vfxMillion(host *engine.Host) {
 			return
 		}
 		size := device.LogicalDevice.SwapChain.Extent
-		fmt.Printf("VFX %d live, quality %d-%d%%, %s %dx%d, %d frames, mean wall %v, %d mallocs, %d bytes, %d GCs\n", count, low, high, device.PhysicalDevice.Properties.DeviceName, size.X(), size.Y(), frames, wall/frames, after.Mallocs-before.Mallocs, after.TotalAlloc-before.TotalAlloc, after.NumGC-before.NumGC)
+		fmt.Printf("VFX %d live after warmup, %d leases, quality %d-%d%%, %s %dx%d, %d frames, mean wall %v, %d mallocs, %d bytes, %d GCs\n", population, leases, low, high, device.PhysicalDevice.Properties.DeviceName, size.X(), size.Y(), frames, wall/frames, after.Mallocs-before.Mallocs, after.TotalAlloc-before.TotalAlloc, after.NumGC-before.NumGC)
 		if device.GPUTiming().Supported {
 			var times, compute [frames]time.Duration
 			var work rendering.GPUInvocationCounts
@@ -163,7 +259,17 @@ func vfxMillion(host *engine.Host) {
 		if bright < img.Bounds().Dx()*img.Bounds().Dy()/30 {
 			panic("missing million-spark field")
 		}
-		field.Close()
+		// The CPU comparison streams host buffers through the renderer.
+		// Its process-wide counts are diagnostic. CPU simulation allocations
+		// are checked independently by the vfx package tests.
+		if field.GPULayer(0) {
+			requireZeroAllocations(&before, &after)
+		} else {
+			fmt.Println("CPU VFX path: reporting process heap activity without the GPU allocation check")
+		}
+		for j := range fields {
+			fields[j].Close()
+		}
 		pool.Close()
 		os.Exit(0)
 	})

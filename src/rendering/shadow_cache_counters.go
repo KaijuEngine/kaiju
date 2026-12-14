@@ -7,6 +7,7 @@ package rendering
 // Upload and Evictions count potential changes to the cascade's visible cut.
 // Residency counts changes to the generation used in the cache key.
 type ShadowCacheCounters struct {
+	Deferred    uint16 `json:",omitempty"`
 	Persistent  uint16 `json:",omitempty"`
 	DepthExtent uint16 `json:",omitempty"`
 	Coverage    uint16 `json:",omitempty"`

@@ -3224,38 +3224,55 @@ func b3RayCastClosestFcn(shapeId ShapeId, point Pos, normal Vec3, fraction float
 
 // WorldCastRayClosest casts a ray into the world and returns the closest hit.
 func WorldCastRayClosest(worldId WorldId, origin Pos, translation Vec3, filter QueryFilter) RayResult {
-	var result RayResult
+	var scratch RayCastScratch
+	return scratch.CastRayClosest(worldId, origin, translation, filter)
+}
+
+// RayCastScratch holds reusable storage for synchronous closest-hit queries.
+// The zero value is ready to use. Use separate scratch for concurrent callers.
+type RayCastScratch struct {
+	context  b3WorldRayCastContext
+	result   RayResult
+	subInput RayCastInput
+}
+
+// CastRayClosest is equivalent to WorldCastRayClosest and reuses the callback
+// state across calls. Nested shape queries and recording may still allocate.
+func (s *RayCastScratch) CastRayClosest(worldId WorldId, origin Pos, translation Vec3, filter QueryFilter) RayResult {
+	result := &s.result
+	*result = RayResult{}
 
 	if !IsValidPosition(origin) {
 		b3Log("invalid input: IsValidPosition(origin) in WorldCastRayClosest\n")
 		b3Assert(false, "IsValidPosition(origin)")
-		return result
+		return *result
 	}
 	if !IsValidVec3(translation) {
 		b3Log("invalid input: IsValidVec3(translation) in WorldCastRayClosest\n")
 		b3Assert(false, "IsValidVec3(translation)")
-		return result
+		return *result
 	}
 
 	world := b3GetUnlockedWorldFromId(worldId)
 	if world == nil {
-		return result
+		return *result
 	}
 
 	// The tree traverses in float relative to the world origin. Each shape is then re-differenced at
 	// full precision against its body, so a hit stays accurate far from the origin.
 	input := RayCastInput{Origin: ToVec3(origin), Translation: translation, MaxFraction: 1.0}
-	worldContext := b3WorldRayCastContext{
+	worldContext := &s.context
+	*worldContext = b3WorldRayCastContext{
 		world:       world,
 		fcn:         b3RayCastClosestFcn,
 		filter:      filter,
 		fraction:    1.0,
 		origin:      origin,
-		userContext: &result,
+		userContext: result,
 	}
 
 	for i := 0; i < int(BodyTypeCount); i++ {
-		treeResult := DynamicTreeRayCast(&world.broadPhase.trees[i], &input, filter.MaskBits, false, b3RayCastCallback, &worldContext)
+		treeResult := b3RayCastDynamicTree(&world.broadPhase.trees[i], &input, filter.MaskBits, false, b3RayCastCallback, worldContext, false, &s.subInput)
 		result.NodeVisits += treeResult.NodeVisits
 		result.LeafVisits += treeResult.LeafVisits
 
@@ -3265,6 +3282,7 @@ func WorldCastRayClosest(worldId WorldId, origin Pos, translation Vec3, filter Q
 
 		input.MaxFraction = worldContext.fraction
 	}
+	*worldContext = b3WorldRayCastContext{}
 
 	// Closed query, no user callback: record the inputs and the single result for the replay compare.
 	if world.recording != nil {
@@ -3274,11 +3292,11 @@ func WorldCastRayClosest(worldId WorldId, origin Pos, translation Vec3, filter Q
 		b3RecW_POSITION(&recWriter.buf, origin)
 		b3RecW_VEC3(&recWriter.buf, translation)
 		b3RecW_QUERYFILTER(&recWriter.buf, filter)
-		b3RecW_RAYRESULT(&recWriter.buf, result)
+		b3RecW_RAYRESULT(&recWriter.buf, *result)
 		b3RecQueryCommit(world.recording, b3RecOpQueryCastRayClosest, &recWriter)
 	}
 
-	return result
+	return *result
 }
 
 type b3WorldShapeCastContext struct {

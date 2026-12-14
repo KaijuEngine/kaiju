@@ -49,7 +49,16 @@ func (m *Material) RenderViewModeOverrideCompatible(override *Material) bool {
 	if m == nil || override == nil {
 		return false
 	}
-	return m.shaderInfo.RenderViewModeCompatible(override.shaderInfo)
+	return m.currentShaderInfo().RenderViewModeCompatible(override.currentShaderInfo())
+}
+
+// Instances share the cache's live shader, which can have been reloaded
+// since the original material was compiled.
+func (m *Material) currentShaderInfo() ShaderDataCompiled {
+	if m.Shader != nil && m.Shader.data.LayoutGroups != nil {
+		return m.Shader.data
+	}
+	return m.shaderInfo
 }
 
 func (m *Material) materialWithViewModeShader(mode RenderViewMode, shader *Shader) *Material {
@@ -62,12 +71,12 @@ func (m *Material) materialWithViewModeShader(mode RenderViewMode, shader *Shade
 	if root.viewModePipelineMaterials == nil {
 		root.viewModePipelineMaterials = make(map[RenderViewMode]*Material)
 	}
-	if material, ok := root.viewModePipelineMaterials[mode]; ok {
+	if material, ok := root.viewModePipelineMaterials[mode]; ok && material.Shader == shader {
 		return material
 	}
 	material := &Material{
 		Id:                root.Id + "#" + mode.String(),
-		shaderInfo:        root.shaderInfo,
+		shaderInfo:        root.currentShaderInfo(),
 		renderPass:        root.renderPass,
 		pipelineInfo:      root.pipelineInfo,
 		Shader:            shader,
@@ -84,6 +93,7 @@ func (m *Material) materialWithViewModeShader(mode RenderViewMode, shader *Shade
 }
 
 func (s ShaderDataCompiled) RenderViewModeCompatible(other ShaderDataCompiled) bool {
-	return s.Stride() == other.Stride() &&
+	return s.layoutError == nil && other.layoutError == nil &&
+		s.Stride() == other.Stride() && reflect.DeepEqual(s.InstanceLayout, other.InstanceLayout) &&
 		reflect.DeepEqual(s.ToDescriptorSetLayoutStructure(), other.ToDescriptorSetLayoutStructure())
 }

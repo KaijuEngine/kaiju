@@ -29,6 +29,7 @@ import (
 	"kaijuengine.com/editor/memento"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/engine_entity_data/content_id"
@@ -111,6 +112,10 @@ type WorkspaceDetailsUI struct {
 	entityDataListTemplate     *document.Element
 	boundEntityDataTemplate    *document.Element
 	shaderInstanceDataTemplate *document.Element
+	propertyDraw               *rendering.PropertyDrawInstance
+	propertyRevision           uint64
+	propertyEdit               *detailsDataChangeHistory
+	propertyInput              *document.Element
 	TargetedElementValueReload map[reflect.Value]func()
 	copiedEntityData           weak.Pointer[entity_data_binding.EntityDataEntry]
 	copiedAttribute            any
@@ -161,6 +166,7 @@ func (dui *WorkspaceDetailsUI) setupFuncs() map[string]func(*document.Element) {
 		"searchEntityData":        dui.searchEntityData,
 		"addEntityData":           dui.addEntityData,
 		"changeData":              dui.changeData,
+		"resetEffectParameter":    dui.resetEffectParameter,
 		"pasteEntityDataAsNew":    dui.pasteEntityDataAsNew,
 		"pasteEntityData":         dui.pasteEntityData,
 		"copyEntityData":          dui.copyEntityData,
@@ -227,6 +233,15 @@ func (dui *WorkspaceDetailsUI) setup(w *StageWorkspace) {
 	man := w.stageView.Manager()
 	man.OnEntitySelected.Add(dui.entitySelected)
 	man.OnEntityDeselected.Add(dui.entityDeselected)
+	// Applying a stage transaction also publishes this event for in-place
+	// edits. The draw itself need not have changed for its values to change.
+	man.OnEntityChangedParent.Add(func(e *editor_stage_manager.StageEntity) {
+		if dui.propertyDraw != nil && e.StageData.ShaderData == dui.propertyDraw {
+			if reload := dui.TargetedElementValueReload[reflect.ValueOf(dui.propertyDraw)]; reload != nil {
+				reload()
+			}
+		}
+	})
 	man.OnEntitySpawn.Add(func(*editor_stage_manager.StageEntity) { dui.reloadTargetedValues() })
 	man.OnEntityDestroy.Add(func(e *editor_stage_manager.StageEntity) {
 		if e == dui.pinned {
@@ -516,6 +531,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		dui.doc.ApplySubtreeStyles(cpy)
 		return
 	}
+	dui.effectParameterRows(g, fieldDiv, bindIdx)
 	for i := range g.Fields {
 		for _, c := range fields[i].Children {
 			c.UI.Hide()
@@ -1078,10 +1094,12 @@ func (dui *WorkspaceDetailsUI) changeMesh(meshId string) {
 		toMeshId:   meshId,
 		fromMatId:  entity.StageData.Description.Material,
 		fromTexIds: cloneTextureIDs(entity.StageData.Description.Textures),
+		fromShader: stages.DescribeShaderData(entity.StageData.ShaderData),
 	}
 	if h.apply(meshId) {
 		h.toMatId = entity.StageData.Description.Material
 		h.toTexIds = cloneTextureIDs(entity.StageData.Description.Textures)
+		h.toShader = stages.DescribeShaderData(entity.StageData.ShaderData)
 		h.toStateSet = true
 		w.ed.History().Add(h)
 	}
@@ -1105,6 +1123,7 @@ func (dui *WorkspaceDetailsUI) changeMaterial(materialId string) {
 		fromMaterialId: entity.StageData.Description.Material,
 		toMaterialId:   materialId,
 		fromTextureIds: cloneTextureIDs(entity.StageData.Description.Textures),
+		fromShader:     stages.DescribeShaderData(entity.StageData.ShaderData),
 	}
 	if h.apply(materialId, nil) {
 		h.toTextureIds = cloneTextureIDs(entity.StageData.Description.Textures)
@@ -1120,9 +1139,8 @@ func (dui *WorkspaceDetailsUI) reloadTargetedValues() {
 
 func (dui *WorkspaceDetailsUI) commonChangeData(e *document.Element, isShaderData bool) bool {
 	root := e.Parent.Value().Parent.Value()
-	idx, err := strconv.Atoi(root.Attribute("data-fieldidx"))
-	if err != nil {
-		return false
+	if !isShaderData && root.Attribute("data-parameter") != "" {
+		return dui.changeEffectParameter(root, e)
 	}
 	w := dui.workspace.Value()
 	sel := dui.selection()
@@ -1130,6 +1148,15 @@ func (dui *WorkspaceDetailsUI) commonChangeData(e *document.Element, isShaderDat
 		return false
 	}
 	entity := sel[0]
+	if isShaderData {
+		if _, dynamic := entity.StageData.ShaderData.(*rendering.PropertyDrawInstance); dynamic {
+			return dui.changeProperty(entity, e)
+		}
+	}
+	idx, err := strconv.Atoi(root.Attribute("data-fieldidx"))
+	if err != nil {
+		return false
+	}
 	h := &detailsDataChangeHistory{}
 	success := false
 	if isShaderData {
@@ -1246,6 +1273,7 @@ func (dui *WorkspaceDetailsUI) reload() {
 	dui.updateExtensionVisibility()
 	dui.pinButton.UI.SetVisibility(len(sel) == 1)
 	dui.renderingGroup.UI.SetVisibility(len(sel) == 1)
+	dui.propertyDraw, dui.propertyEdit, dui.propertyInput = nil, nil, nil
 	if len(sel) == 0 {
 		dui.entityDataSelectorOverlay.UI.Hide()
 		return
@@ -1262,6 +1290,10 @@ func (dui *WorkspaceDetailsUI) reload() {
 		dui.detailsEntityDataTable.UI.Show()
 	}
 	e := sel[len(sel)-1]
+	dui.propertyDraw, _ = e.StageData.ShaderData.(*rendering.PropertyDrawInstance)
+	if dui.propertyDraw != nil {
+		dui.propertyRevision = dui.propertyDraw.PropertyRevision()
+	}
 	dui.detailsName.UI.ToInput().SetTextWithoutEvent(e.Name())
 	dui.setMeshInputValue(e.StageData.Description.Mesh)
 	dui.setMaterialInputValue(e.StageData.Description.Material)
@@ -1278,7 +1310,9 @@ func (dui *WorkspaceDetailsUI) reload() {
 		dui.doc.RemoveElementWithoutApplyStyles(dui.shaderInstanceDataList.Children[i])
 	}
 	clear(dui.TargetedElementValueReload)
-	if e.StageData.ShaderData != nil {
+	if dui.propertyDraw != nil {
+		dui.createPropertyEntry(dui.propertyDraw)
+	} else if e.StageData.ShaderData != nil {
 		g := entity_data_binding.ToDataBinding("Shader data", e.StageData.ShaderData)
 		dui.createDataBindingEntry(&g, dui.shaderInstanceDataTemplate)
 	}
@@ -1477,6 +1511,13 @@ func (dui *WorkspaceDetailsUI) update() {
 		return
 	}
 	e := sel[len(sel)-1]
+	if len(sel) == 1 {
+		draw, _ := e.StageData.ShaderData.(*rendering.PropertyDrawInstance)
+		if draw != dui.propertyDraw || draw != nil && draw.PropertyRevision() != dui.propertyRevision {
+			dui.reload()
+			return
+		}
+	}
 	p := e.Transform.Position()
 	r := e.Transform.Rotation()
 	s := e.Transform.Scale()

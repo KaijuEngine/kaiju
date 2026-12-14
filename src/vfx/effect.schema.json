@@ -14,6 +14,10 @@
       "type": "integer", "minimum": 0, "maximum": 18446744073709551615, "default": 0
     },
     "wind": { "$ref": "#/$defs/vector", "description": "Acceleration scaled by each layer's windResponse." },
+    "parameters": {
+      "description": "Named controls shared by layer bindings. Names must be unique and float defaults must be within their inclusive range.",
+      "type": "array", "maxItems": 128, "items": { "$ref": "#/$defs/parameter" }
+    },
     "markers": {
       "description": "Named times shared by emission.at and burst.at.",
       "type": "object", "maxProperties": 128,
@@ -39,10 +43,19 @@
   "examples": [
     {
       "version": 1, "name": "Arcane release", "seed": 42,
+      "parameters": [
+        { "name": "charge", "type": "float", "min": 0, "max": 2, "default": 1 },
+        { "name": "tint", "type": "color", "color": [0.7, 0.9, 1, 1] },
+        { "name": "drift", "type": "vector", "vector": [0, 1.5, 0] }
+      ],
       "markers": { "release": 1.6 },
       "layers": [
-        { "name": "Charge", "recipe": "builtin/spiral" },
-        { "name": "Pulse", "recipe": "builtin/shockwave", "emission": { "at": "release" } }
+        { "name": "Charge", "recipe": "builtin/spiral", "bindings": [
+            { "parameter": "charge", "target": "emission" },
+            { "parameter": "drift", "target": "velocity" }
+        ] },
+        { "name": "Pulse", "recipe": "builtin/shockwave", "emission": { "at": "release" },
+          "bindings": [{ "parameter": "charge", "target": "size" }, { "parameter": "tint", "target": "color" }] }
       ]
     },
     {
@@ -57,6 +70,30 @@
         { "name": "Left", "recipe": "ember", "offset": [-0.3, 0, 0] },
         { "name": "Right", "recipe": "ember", "offset": [0.3, 0, 0], "appearance": { "color": ["#99bbff"] } }
       ]
+    },
+    {
+      "version": 1, "name": "Moving conduit",
+      "layers": [
+        { "name": "Core", "recipe": "builtin/beam", "attach": "anchor:palm", "aim": "destination" },
+        { "name": "Glow", "recipe": "builtin/light", "attach": "end:Core", "space": "local" },
+        { "name": "Wake", "recipe": "builtin/sparks", "attach": "end:Core", "rate": 0, "ratePerUnit": 8, "inheritVelocity": 0.25, "emission": { "bursts": [] } }
+      ]
+    },
+    {
+      "version": 1, "name": "First rain",
+      "layers": [
+        {
+          "name": "Drops", "capacity": 32, "rate": 20, "lifetime": [1, 1],
+          "offset": [0, 2, 0], "radius": 1, "velocity": [0, -3, 0],
+          "collision": { "shape": "plane", "response": "kill" },
+          "appearance": { "shape": "spark", "color": ["#b3deff"], "size": [0.03], "aspect": 5 }
+        },
+        {
+          "name": "Rings", "capacity": 16, "lifetime": [0.4, 0.4], "offset": [0, 0.01, 0],
+          "events": [{ "on": "collision", "source": "Drops", "count": 1 }],
+          "appearance": { "shape": "shockwave", "color": ["#80ceff"], "size": [0.04, 0.5], "opacity": [1, 0] }
+        }
+      ]
     }
   ],
   "$defs": {
@@ -64,13 +101,51 @@
     "localName": { "$ref": "#/$defs/name", "not": { "pattern": "^builtin/" } },
     "seconds": { "type": "number", "minimum": 0, "maximum": 3600 },
     "vector": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+    "parameter": {
+      "type": "object", "additionalProperties": false, "required": ["name", "type"],
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "type": { "enum": ["float", "color", "vector"] },
+        "min": { "type": "number", "minimum": 0, "default": 0 },
+        "max": { "type": "number", "exclusiveMinimum": 0 },
+        "default": { "type": "number", "minimum": 0, "default": 0 },
+        "color": {
+          "description": "RGBA multiplier.",
+          "type": "array", "minItems": 4, "maxItems": 4,
+          "items": { "type": "number", "minimum": 0, "maximum": 1 }
+        },
+        "vector": { "$ref": "#/$defs/vector" }
+      },
+      "oneOf": [
+        { "properties": { "type": { "const": "float" }, "color": false, "vector": false }, "required": ["max"] },
+        { "properties": { "type": { "const": "color" }, "min": false, "max": false, "default": false, "vector": false } },
+        { "properties": { "type": { "const": "vector" }, "min": false, "max": false, "default": false, "color": false } }
+      ]
+    },
+    "binding": {
+      "type": "object", "additionalProperties": false, "required": ["parameter", "target"],
+      "properties": {
+        "parameter": { "$ref": "#/$defs/name" },
+        "target": {
+          "description": "Floats and colors multiply authored values. Vectors replace XYZ. Motion indices start at zero.",
+          "anyOf": [
+            { "enum": ["rate", "size", "emission", "opacity", "speed", "color", "velocity", "acceleration", "offset", "target"] },
+            { "type": "string", "pattern": "^motion[.]([0-9]|1[0-5])[.]strength$" }
+          ]
+        }
+      }
+    },
     "layer": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "name": { "$ref": "#/$defs/name" },
+        "bindings": {
+          "description": "One control per target. Use [] to clear bindings inherited from a recipe.",
+          "type": "array", "maxItems": 26, "items": { "$ref": "#/$defs/binding" }
+        },
         "recipe": {
-          "description": "Start with a built-in or local recipe. Override individual layer, emission or appearance fields. Arrays and flipbook replace the complete value.",
+          "description": "Start with a built-in or local recipe. Override individual layer, emission, collision or appearance fields. Arrays and flipbook replace the complete value.",
           "anyOf": [
             { "enum": ["builtin/smoke", "builtin/sparks", "builtin/spiral", "builtin/shockwave", "builtin/beam", "builtin/ribbon", "builtin/mesh", "builtin/decal", "builtin/distortion", "builtin/light"] },
             { "$ref": "#/$defs/localName" }
@@ -80,9 +155,44 @@
           "description": "Maximum live particles. Excess births are dropped.",
           "type": "integer", "minimum": 1, "maximum": 4194304
         },
+        "group": {"type": "string", "description": "Editor folder path, separated by /."},
+        "locked": {"type": "boolean", "description": "Prevent edits until explicitly unlocked."},
+        "qualityPriority": {
+          "description": "GPU density response to quality budgets. Background thins first, normal follows the pool, high thins last, critical keeps the full capped count.",
+          "enum": ["background", "normal", "high", "critical", ""], "default": "normal"
+        },
         "rate": {
-          "description": "Births per second in addition to bursts. Use zero for burst-only emission.",
+          "description": "Births per second in addition to distance emission and bursts.",
           "type": "number", "minimum": 0, "maximum": 4194304
+        },
+        "ratePerUnit": {
+          "description": "Additional births per world unit traveled by the emitter.",
+          "type": "number", "minimum": 0, "maximum": 4194304, "default": 0
+        },
+        "space": {
+          "description": "World particles stay behind after birth. Local particles continue to follow the attachment transform.",
+          "enum": ["world", "local", ""], "default": "world"
+        },
+        "attach": {
+          "description": "Emitter attachment. Use source, target, a named external anchor, another layer's origin, a particle or a beam endpoint.",
+          "type": "string", "default": "source",
+          "anyOf": [
+            { "enum": ["source", "target", ""] },
+            { "pattern": "^(anchor|layer|particle|end):\\S(?:[\\s\\S]*\\S)?$" }
+          ],
+          "examples": ["anchor:palm", "layer:Core", "particle:Orb", "end:Beam"]
+        },
+        "aim": {
+          "description": "External anchor name for the beam destination. The authored target offset is the fallback.",
+          "type": "string", "pattern": "^(?:\\S(?:[\\s\\S]*\\S)?)?$", "examples": ["destination"]
+        },
+        "inheritTransform": {
+          "description": "Rotate and scale world-space births with the attachment. Local space always follows the transform.",
+          "type": "boolean", "default": false
+        },
+        "inheritVelocity": {
+          "description": "Fraction of emitter velocity inherited at birth.",
+          "type": "number", "minimum": 0, "maximum": 1, "default": 0
         },
         "lifetime": {
           "description": "Minimum and maximum lifetime in seconds, in that order.",
@@ -91,14 +201,23 @@
         },
         "offset": { "$ref": "#/$defs/vector", "description": "XYZ displacement from the emitter." },
         "radius": { "type": "number", "minimum": 0, "description": "Spawn radius. Zero emits from a point." },
-        "velocity": { "$ref": "#/$defs/vector", "description": "Initial XYZ velocity in world units per second." },
+        "velocity": { "$ref": "#/$defs/vector", "description": "Initial XYZ velocity in units per second." },
         "spread": {
           "$ref": "#/$defs/vector", "items": { "minimum": 0 },
           "description": "Random velocity half-range on each axis."
         },
-        "acceleration": { "$ref": "#/$defs/vector", "description": "XYZ acceleration in world units per second squared." },
+        "acceleration": { "$ref": "#/$defs/vector", "description": "XYZ acceleration in simulation units per second squared." },
         "windResponse": { "type": "number", "description": "Multiplier for the effect's wind. Zero ignores wind." },
         "emission": { "$ref": "#/$defs/emission" },
+        "collision": { "$ref": "#/$defs/collision" },
+        "events": {
+          "description": "Spawn particles on this layer in response to source particles or named triggers. Use [] to clear inherited events.",
+          "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/event" }
+        },
+        "eventBudget": {
+          "description": "Maximum secondary births per simulation tick across this layer's rules. Zero uses the smaller of capacity and 4096. Cannot exceed capacity.",
+          "type": "integer", "minimum": 0, "maximum": 4194304, "default": 0
+        },
         "motion": {
           "description": "Applied in order before acceleration and wind.",
           "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/motion" }
@@ -108,8 +227,12 @@
       "if": { "not": { "required": ["recipe"] } },
       "then": {
         "required": ["capacity", "lifetime", "appearance"],
+        "if": { "required": ["eventBudget"], "properties": { "eventBudget": { "exclusiveMinimum": 0 } } },
+        "then": { "required": ["events"], "properties": { "events": { "minItems": 1 } } },
         "anyOf": [
           { "required": ["rate"], "properties": { "rate": { "exclusiveMinimum": 0 } } },
+          { "required": ["ratePerUnit"], "properties": { "ratePerUnit": { "exclusiveMinimum": 0 } } },
+          { "required": ["events"], "properties": { "events": { "minItems": 1 } } },
           {
             "required": ["emission"],
             "properties": {
@@ -118,6 +241,20 @@
           }
         ],
         "properties": {
+          "collision": {
+            "allOf": [
+              {
+                "if": { "required": ["shape"], "properties": { "shape": { "const": "sphere" } } },
+                "then": { "required": ["radius"], "properties": { "radius": { "exclusiveMinimum": 0 } } },
+                "else": { "properties": { "radius": { "const": 0 } } }
+              },
+              {
+                "if": { "required": ["shape"], "properties": { "shape": { "const": "box" } } },
+                "then": { "required": ["halfExtents"], "properties": { "halfExtents": { "items": { "exclusiveMinimum": 0 } } } },
+                "else": { "properties": { "halfExtents": { "const": [0, 0, 0] } } }
+              }
+            ]
+          },
           "emission": {
             "if": { "required": ["loop"], "properties": { "loop": { "const": true } } },
             "then": { "required": ["duration"], "properties": { "duration": { "exclusiveMinimum": 0 } } }
@@ -144,8 +281,17 @@
         "duration": { "$ref": "#/$defs/seconds", "description": "Cycle length. Zero runs indefinitely." },
         "loop": { "type": "boolean", "description": "Repeat the schedule. Requires a positive duration." },
         "shape": {
-          "enum": ["disk", "ring", "sphere", "ball", ""],
-          "description": "Spawn on an XZ disk (default), XZ ring, sphere surface or inside a ball."
+          "enum": ["disk", "ring", "sphere", "ball", "path", "surface", "box", ""],
+          "description": "Disk (default), ring, sphere, solid ball, polyline, triangle surface or cube surface. Box requires a positive layer radius as its half extent."
+        },
+        "normalSpeed": { "type": "number", "description": "Signed launch speed along the box or triangle face normal." },
+        "triangles": {
+          "type": "array", "maxItems": 196608, "items": { "$ref": "#/$defs/vector" },
+          "description": "For surface, triples of XYZ vertices in emitter space. Area determines birth probability and winding determines the normal. Use [] to clear an inherited mesh."
+        },
+        "path": {
+          "type": "array", "maxItems": 128, "items": { "$ref": "#/$defs/vector" },
+          "description": "For shape path, 2 to 128 XYZ points relative to the layer origin. Consecutive points must differ. Use [] to clear an inherited path."
         },
         "bursts": {
           "description": "Extra births relative to each cycle. Bursts must fall before its end after tick rounding.",
@@ -163,20 +309,70 @@
         "count": { "type": "integer", "minimum": 1, "maximum": 4194304 }
       }
     },
+    "collision": {
+      "description": "Sweep each particle through a world-space collider. Scene uses stage physics or a custom query. Depth bounces and slides sample visible opaque geometry on the GPU and use the scene query on CPU fallback.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "shape": { "enum": ["plane", "sphere", "box", "scene", "depth", ""], "description": "Empty disables collision." },
+        "response": { "enum": ["kill", "bounce", "slide", ""], "default": "kill" },
+        "center": { "$ref": "#/$defs/vector", "description": "Point on the plane or center of a sphere or box." },
+        "normal": { "$ref": "#/$defs/vector", "description": "Plane normal. The default is positive Y." },
+        "halfExtents": { "$ref": "#/$defs/vector", "items": { "minimum": 0 }, "description": "Positive XYZ half sizes of an axis-aligned box." },
+        "radius": { "type": "number", "minimum": 0, "description": "Positive sphere radius." },
+        "restitution": { "type": "number", "minimum": 0, "maximum": 1, "description": "Normal speed retained on bounce." },
+        "friction": { "type": "number", "minimum": 0, "maximum": 1, "description": "Fraction of tangential speed removed on contact." }
+      }
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on", "count"],
+      "properties": {
+        "on": { "enum": ["birth", "death", "collision", "distance", "threshold", "trigger"] },
+        "source": { "type": "string", "description": "Exact source layer name for particle events." },
+        "name": { "type": "string", "description": "Name passed to Trigger for a trigger event." },
+        "count": { "type": "integer", "minimum": 1, "maximum": 4194304, "description": "Particles requested per occurrence." },
+        "threshold": { "type": "number", "minimum": 0, "description": "World units per distance event or normalized age for a threshold event." },
+        "inheritVelocity": { "type": "number", "minimum": 0, "maximum": 1, "description": "Fraction of the source particle's velocity added at birth." }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "on": { "const": "trigger" } } },
+          "then": { "required": ["name"], "properties": { "name": { "$ref": "#/$defs/name" }, "source": { "const": "" }, "inheritVelocity": { "const": 0 } } },
+          "else": { "required": ["source"], "properties": { "source": { "$ref": "#/$defs/name" }, "name": { "const": "" } } }
+        },
+        {
+          "if": { "properties": { "on": { "enum": ["distance", "threshold"] } } },
+          "then": { "required": ["threshold"], "properties": { "threshold": { "exclusiveMinimum": 0 } } },
+          "else": { "properties": { "threshold": { "const": 0 } } }
+        },
+        {
+          "if": { "properties": { "on": { "const": "threshold" } } },
+          "then": { "properties": { "threshold": { "exclusiveMaximum": 1 } } }
+        }
+      ]
+    },
     "motion": {
       "type": "object",
       "additionalProperties": false,
       "required": ["type"],
       "properties": {
-        "type": { "enum": ["drag", "turbulence", "vortex"] },
+        "type": { "enum": ["drag", "turbulence", "vortex", "attract", "repel", "oscillate", "curl", "spline", "morph", "field", "flock"] },
         "strength": {
           "type": "number",
-          "description": "Drag decay rate per second, turbulence acceleration, or signed vortex speed in radians per second (at most half a turn per tick)."
+          "description": "Drag decay rate, vortex radians per second, oscillation amplitude, spline or morph influence, or force strength."
         },
-        "frequency": { "type": "number", "description": "Turbulence cells per world unit." },
-        "speed": { "type": "number", "description": "Turbulence drift in cells per second." },
-        "seed": { "type": "integer", "minimum": 0, "maximum": 4294967295, "description": "Turbulence field variation." },
-        "axis": { "$ref": "#/$defs/vector", "description": "Vortex axis through the emitter plus offset." }
+        "frequency": { "type": "number", "description": "Noise cells per unit or oscillation frequency in Hz." },
+        "speed": { "type": "number", "description": "Noise drift in cells per second." },
+        "seed": { "type": "integer", "minimum": 0, "maximum": 4294967295, "description": "Noise field variation." },
+        "axis": { "$ref": "#/$defs/vector", "description": "Vortex axis or oscillation direction." },
+        "center": { "$ref": "#/$defs/vector", "description": "Attractor, repulsor or field center relative to the emitter plus offset." },
+        "radius": { "type": "number", "minimum": 0, "description": "Force radius (0 for unlimited), field half-width or flock neighborhood." },
+        "points": {
+          "type": "array", "maxItems": 4096, "items": { "$ref": "#/$defs/vector" },
+          "description": "Spline controls, morph destinations, or a vector field in X-fastest order, 2 to 16 samples per axis."
+        }
       },
       "allOf": [
         {
@@ -188,14 +384,97 @@
               "strength": { "not": { "const": 0 }, "minimum": -188.49556, "maximum": 188.49556 }
             }
           },
-          "else": { "properties": { "axis": { "const": [0, 0, 0] }, "strength": { "minimum": 0 } } }
+          "else": { "properties": { "strength": { "minimum": 0 } } }
         },
         {
-          "if": { "properties": { "type": { "const": "turbulence" } } },
+          "if": { "properties": { "type": { "const": "oscillate" } } },
+          "then": { "required": ["axis", "frequency"], "properties": { "axis": { "not": { "const": [0,0,0] } }, "frequency": { "exclusiveMinimum": 0, "maximum": 30 } } }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["turbulence","curl"] } } },
           "then": { "required": ["frequency"], "properties": { "frequency": { "exclusiveMinimum": 0 } } },
-          "else": { "properties": { "frequency": { "const": 0 }, "speed": { "const": 0 }, "seed": { "const": 0 } } }
+          "else": { "properties": { "speed": { "const": 0 }, "seed": { "const": 0 } } }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["field", "flock"] } } },
+          "then": { "required": ["radius"], "properties": { "radius": { "exclusiveMinimum": 0 } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "field" } } },
+          "then": { "required": ["points"], "properties": { "points": { "minItems": 8 } } }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["spline", "morph"] } } },
+          "then": { "required": ["points"], "properties": { "strength": { "maximum": 1 }, "points": { "minItems": 1 } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "spline" } } },
+          "then": { "properties": { "points": { "minItems": 2, "maxItems": 128 } } }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["vortex", "oscillate"] } } },
+          "else": { "properties": { "axis": { "const": [0,0,0] } } }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["turbulence", "curl", "oscillate"] } } },
+          "else": { "properties": { "frequency": { "const": 0 } } }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["attract", "repel", "field"] } } },
+          "else": { "properties": { "center": { "const": [0,0,0] } } }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["attract", "repel", "field", "flock"] } } },
+          "else": { "properties": { "radius": { "const": 0 } } }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["spline", "morph", "field"] } } },
+          "else": { "properties": { "points": { "maxItems": 0 } } }
         }
       ]
+    },
+    "curveKey": {
+      "type": "object", "additionalProperties": false, "required": ["time"],
+      "properties": {
+        "time": { "type": "number", "minimum": 0, "maximum": 1, "description": "Normalized age. Each key must follow its predecessor." },
+        "ease": { "enum": ["", "linear", "step", "smooth", "in", "out", "bezier"], "description": "Interpolation to the next key. Omit on the final key." },
+        "handles": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number", "minimum": 0, "maximum": 1 }, "description": "Cubic Bezier controls [x1,y1,x2,y2] in the segment's unit square." }
+      }
+    },
+    "curveKeys": {
+      "type": "array", "maxItems": 256, "items": { "$ref": "#/$defs/curveKey" },
+      "description": "One key per corresponding value. Empty restores even spacing and linear interpolation."
+    },
+    "variation": {
+      "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0, "maximum": 1 },
+      "description": "Stable per-particle multiplier [min,max]. [0,0] resets to no variation."
+    },
+    "materialMap": {
+      "type": "string",
+      "not": { "anyOf": [{ "enum": [".", ".."] }, { "pattern": "[/\\\\:\\u0000]|^\\s|\\s$" }] },
+      "description": "Project texture ID. Empty clears an inherited map."
+    },
+    "cinematic": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional material for glow, flame, smoke, spark, sprite, mesh and distortion. Distortion supports only normal, flow and erosion. Overrides merge by field.",
+      "properties": {
+        "lighting": { "enum": ["", "unlit", "lit", "sixWay"], "description": "Six-way billboard lighting requires both RGB maps instead of a normal map. Default unlit." },
+        "volume": { "type": "boolean", "description": "Render smoke as an ellipsoid with diameter size and vertical scale aspect. Cannot use normal or six-way maps." },
+        "density": { "type": "number", "minimum": 0, "maximum": 64, "description": "Volume density. Zero or omitted uses 1." },
+        "voxels": { "type": "integer", "minimum": 0, "maximum": 16, "not": { "const": 1 }, "description": "For volumes with a project texture, use an N by N atlas of row-major density slices in red (2 to 16). Zero disables slices." },
+        "pattern": { "enum": ["", "rings", "veins", "cells", "rays"], "description": "Animated opacity mask for billboards and meshes. Excludes volumes and distortion." },
+        "frequency": { "type": "number", "minimum": 0, "maximum": 128, "description": "Pattern frequency. Zero or omitted uses 4." },
+        "scattering": { "type": "number", "minimum": -0.95, "maximum": 0.95, "description": "Phase asymmetry for lit and six-way materials. Positive scatters forward." },
+        "shadow": { "type": "number", "minimum": 0, "maximum": 1, "description": "Approximate self-shadowing for lit and six-way materials." },
+        "erosion": { "type": "number", "minimum": 0, "maximum": 1, "description": "Dissolve threshold reached at the end of particle life." },
+        "edge": { "type": "number", "minimum": 0, "maximum": 16, "description": "Emission at the dissolve boundary. Requires erosion." },
+        "fresnel": { "type": "number", "minimum": 0, "maximum": 16, "description": "Emission at grazing angles." },
+        "flow": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": -128, "maximum": 128 }, "description": "UV cycles over one particle lifetime." },
+        "normal": { "$ref": "#/$defs/materialMap", "description": "Normal map for lit, Fresnel or distortion shading." },
+        "positive": { "$ref": "#/$defs/materialMap", "description": "Six-way map for positive X, Y and Z in RGB." },
+        "negative": { "$ref": "#/$defs/materialMap", "description": "Six-way map for negative X, Y and Z in RGB." }
+      }
     },
     "appearance": {
       "type": "object",
@@ -221,17 +500,23 @@
           ]
         },
         "flipbook": { "$ref": "#/$defs/flipbook" },
+        "cinematic": { "$ref": "#/$defs/cinematic" },
+        "sizeKeys": { "$ref": "#/$defs/curveKeys" },
+        "colorKeys": { "$ref": "#/$defs/curveKeys" },
+        "opacityKeys": { "$ref": "#/$defs/curveKeys" },
+        "sizeRange": { "$ref": "#/$defs/variation" },
+        "opacityRange": { "$ref": "#/$defs/variation" },
         "size": {
-          "description": "Width in world units, or radius for a light. Keys are evenly spaced over particle life.",
+          "description": "Width in world units, or radius for a light. Optional sizeKeys specify timing.",
           "type": "array", "minItems": 1, "maxItems": 256, "items": { "type": "number", "minimum": 0 }
         },
         "aspect": { "type": "number", "minimum": 0, "description": "Height divided by width. Zero or omitted uses 1." },
         "color": {
-          "description": "RGB keys evenly spaced over particle life.",
+          "description": "RGB values. Optional colorKeys specify timing.",
           "type": "array", "minItems": 1, "maxItems": 256, "items": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" }
         },
         "opacity": {
-          "description": "Alpha keys evenly spaced over particle life. Empty or omitted uses 1.",
+          "description": "Alpha values. Optional opacityKeys specify timing. Empty or omitted uses 1.",
           "type": "array", "maxItems": 256, "items": { "type": "number", "minimum": 0, "maximum": 1 }
         },
         "emission": { "type": "number", "minimum": 0, "description": "HDR color multiplier. For white distortion this sets peak displacement in pixels per axis, capped at 64. Zero or omitted uses 1." }

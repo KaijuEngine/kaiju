@@ -81,7 +81,7 @@ func (g *GPUApplicationInstance) Initialize(window RenderingContainer, app *GPUA
 	if err := device.createGlobalUniforms(); err != nil {
 		return err
 	}
-	if err := device.createDescriptorPool(1000); err != nil {
+	if err := device.createDescriptorPool(); err != nil {
 		return err
 	}
 	if err := swapChain.SetupSyncObjects(device); err != nil {
@@ -131,10 +131,13 @@ func (g *GPUApplicationInstance) Destroy() {
 		device.destroyGPUTiming()
 		device.Painter.combinedTargets.Destroy(device)
 		device.LogicalDevice.bufferTrash.Purge()
-		if shader := device.vfx.shader; shader != nil {
-			device.destroyShaderHandleImpl(shader.RenderId)
-			device.vfx = vfxCompute{}
+		device.LogicalDevice.vfxArena.blocks.destroy(device)
+		for _, shader := range device.vfx.shaders {
+			if shader != nil {
+				device.destroyShaderHandleImpl(shader.RenderId)
+			}
 		}
+		device.vfx = vfxCompute{}
 		for k := range device.LogicalDevice.renderPassCache {
 			device.LogicalDevice.renderPassCache[k].Destroy(device)
 		}

@@ -17,9 +17,12 @@ import (
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/stages"
+	"kaijuengine.com/rendering/lighting"
 )
 
 type Document struct {
+	// Live settings share immutable override maps with the editor.
+	Lighting, SavedLighting lighting.Config
 	// The live editor supplies its current snapshot. Offline scripts discover
 	// components lazily, without persisting metadata in undo or stage data.
 	Bindings project.ComponentBindings

@@ -1,0 +1,1 @@
+{"Name":"vfx_cinematic_distortion","Shader":"vfx_cinematic_distortion.shader","RenderPass":"vfx_distortion.renderpass","ShaderPipeline":"vfx_cinematic_additive.shaderpipeline","Textures":[{"Texture":"square.png"},{"Texture":"square.png"},{"Texture":"square.png"},{"Texture":"square.png"}]}

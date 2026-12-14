@@ -6,7 +6,12 @@
 
 package stage_workspace
 
-import "kaijuengine.com/editor/editor_stage_manager"
+import (
+	"log/slog"
+
+	"kaijuengine.com/editor/editor_stage_manager"
+	"kaijuengine.com/engine/stages"
+)
 
 type detailsMaterialChangeHistory struct {
 	workspace      *StageWorkspace
@@ -15,6 +20,7 @@ type detailsMaterialChangeHistory struct {
 	fromMaterialId string
 	toMaterialId   string
 	fromTextureIds []string
+	fromShader     []stages.EntityDescriptionShaderDataField
 	toTextureIds   []string
 }
 
@@ -25,11 +31,23 @@ func (h *detailsMaterialChangeHistory) apply(materialId string, textureIds []str
 	if !h.workspace.setEntityMaterial(h.entity, materialId, textureIds) {
 		return false
 	}
+	if materialId == h.fromMaterialId {
+		restoreShaderValues(h.entity, h.fromShader)
+	}
 	if h.detailsUI != nil {
 		h.detailsUI.setMaterialInputValue(materialId)
 		h.detailsUI.reload()
 	}
 	return true
+}
+
+func restoreShaderValues(entity *editor_stage_manager.StageEntity, fields []stages.EntityDescriptionShaderDataField) {
+	if len(fields) == 0 || entity.StageData.ShaderData == nil {
+		return
+	}
+	if err := stages.ApplyShaderData(entity.StageData.ShaderData, fields); err != nil {
+		slog.Warn("failed to restore shader values", "error", err)
+	}
 }
 
 func (h *detailsMaterialChangeHistory) Redo() {

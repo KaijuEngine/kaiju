@@ -54,7 +54,7 @@ float cameraDepth(vec4 pos) {
 vec3 indirectLighting(vec3 radiance, vec4 position, ivec2 texel, ivec2 gBufferMax) {
 	if (!indirectEnabled() || !isOccupied(gBufferFlags(position))) return radiance;
 	vec4 normal = texelFetch(textures[2], texel, 0);
-	vec2 response = indirectResponse(normal.w);
+	vec3 response = indirectResponse(normal.w);
 	float bounceGain = response.y * max(sceneIndirect.z, 0.0);
 	if (response.x * sceneIndirect.y <= 0.0 && bounceGain <= 0.0) return radiance;
 
@@ -103,7 +103,10 @@ vec3 indirectLighting(vec3 radiance, vec4 position, ivec2 texel, ivec2 gBufferMa
 	// Misses see open sky, including samples off screen. Renormalizing by
 	// the hit count would create dark fringes along silhouettes.
 	float weight = smoothstep(1.0, 3.0, pixels) / 6.0;
-	float attenuation = response.x * clamp(sceneIndirect.y * weight * blocked, 0.0, 1.0);
+	// Apply only occlusion beyond the amount already in the PBR output.
+	float local = clamp(sceneIndirect.y * weight * blocked, 0.0, 1.0);
+	float extra = max(0.0, local - (1.0 - response.z));
+	float attenuation = response.x * extra / max(response.z, 1.0 / 15.0);
 	return radiance * (1.0 - attenuation) + bounce * (bounceGain * weight);
 }
 
@@ -127,6 +130,10 @@ bool isVisibleOver(vec4 frontPos, ivec2 frontTexel, vec4 backPos, ivec2 backTexe
 	return isCoplanar(frontPos, frontTexel, backPos, backTexel);
 }
 
+layout(std430,binding=9) readonly buffer PostBuffer { uint postData[]; };
+#include "post.glsl"
+#include "atmosphere.glsl"
+
 // The forward pass writes linear light into the floating-point scene target.
 // Apply aerial perspective and the display transform once, after OIT resolve
 // and before the selection outline or any display-referred UI layers.
@@ -134,6 +141,7 @@ vec3 displayScene(vec4 scene, vec4 position, vec2 uv) {
 	vec2 ndc = uv * 2.0 - 1.0;
 	vec2 slope = (ndc + projection[2].xy) / vec2(projection[0][0], projection[1][1]);
 	vec3 ray = normalize(transpose(mat3(view)) * vec3(slope * (1.0 - cameraPosition.w), -1.0));
+	if (atmoFog.w > 0.0) return cameraDisplay(atmosphereScene(scene,position,ray,uv),uv);
 	vec3 sky = mix(sceneHorizon.rgb, ray.y > 0.0 ? sceneSky.rgb : sceneGround.rgb, abs(ray.y));
 	// Forward-scattered sunlight, with a separate half-degree solar disc.
 	float mu = clamp(dot(ray, sceneSun.xyz), -1.0, 1.0);
@@ -151,7 +159,40 @@ vec3 displayScene(vec4 scene, vec4 position, vec2 uv) {
 		// The OIT resolve can cover sky without writing opaque depth.
 		linear = scene.rgb + sky * (1.0 - scene.a);
 	}
-	return pbrLinearToSrgb(pbrAcesTonemap(linear * sceneHorizon.w));
+	return cameraDisplay(linear,uv);
+}
+
+// March from the visible surface toward the shadow-casting sun. Require
+// agreement in world space to avoid dark halos from unrelated silhouettes.
+float contactShadow(vec3 p, vec3 n, float reach, ivec2 size) {
+	vec3 sun = -lightInfos[int(sceneSunRadiance.w)-1].direction;
+	if (reach <= 0.0 || dot(n, sun) <= 0.0) return 0.0;
+	vec4 start = projection * (view * vec4(p, 1.0));
+	vec4 stepClip = projection * (view * vec4(sun * reach, 0.0));
+	float footprint = 2.0 * start.w / (abs(projection[1][1]) * float(size.y));
+	if (footprint > reach * 0.25) return 0.0;
+	for (int i = 1; i <= 8; i++) {
+		float t = float(i) / 8.0;
+		vec4 clip = start + t * stepClip;
+		vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+		if (clip.w <= 0.0 || any(lessThan(uv,vec2(0))) || any(greaterThanEqual(uv,vec2(1)))) break;
+		vec4 hit = texelFetch(textures[1], ivec2(uv * vec2(size)), 0);
+		if (!isOccupied(gBufferFlags(hit))) continue;
+		vec3 delta = hit.xyz - p;
+		vec3 error = delta - sun * (reach * t);
+		float thickness = max(footprint, reach * 0.08);
+		if (dot(delta,n) > max(0.002, footprint*0.45) && dot(error,error) < thickness*thickness)
+			return (1.0 - t*t) * (1.0 - smoothstep(0.1,0.25,footprint/reach));
+	}
+	return 0.0;
+}
+
+vec3 cascadeTint(vec4 p) {
+	float depth = cameraDepth(p);
+	if (cascadeCount > 0 && depth <= cascadePlaneDistances.x) return vec3(0.13,0.77,0.51);
+	if (cascadeCount > 1 && depth <= cascadePlaneDistances.y) return vec3(0.22,0.53,1.0);
+	if (cascadeCount > 2 && depth <= cascadePlaneDistances.z) return vec3(0.95,0.60,0.15);
+	return vec3(0.85,0.14,0.31);
 }
 
 void main() {
@@ -211,8 +252,24 @@ void main() {
 		return;
 	}
 	if (fragColor.a > 1.5) {
+		if (skyTint.w > 0.0) { outColor=vec4(sceneColor.rgb,1); return; }
+		float control = sceneIndirect.w;
+		if (control != 0.0 && sceneSunRadiance.w > 0.0 && isOccupied(gBufferFlags(centerPos))) {
+			if (control == -1.0) {
+				outColor = vec4(mix(cascadeTint(centerPos),clamp(sceneColor.rgb,0.0,1.0),0.32),1.0);
+				return;
+			}
+			vec4 n = texelFetch(textures[2], texel, 0);
+			float shade = contactShadow(centerPos.xyz,n.xyz,control < 0.0 ? -control-2.0 : control,gBufferMax+1);
+			if (control < 0.0) {
+				outColor = vec4(vec3(1.0-shade),1.0);
+				return;
+			}
+			float directShare = indirectEnabled() ? 1.0-indirectResponse(n.w).x : 1.0;
+			sceneColor.rgb *= 1.0 - 0.65 * shade * directShare;
+		}
+		sceneColor.rgb = indirectLighting(sceneColor.rgb, centerPos, texel, gBufferMax);
 		if (sceneSky.w > 0.0) {
-			sceneColor.rgb = indirectLighting(sceneColor.rgb, centerPos, texel, gBufferMax);
 #ifdef VFX_DISTORTION
 			sceneColor = vec4(displayScene(sceneColor, centerPos, uv), 1.0);
 #else

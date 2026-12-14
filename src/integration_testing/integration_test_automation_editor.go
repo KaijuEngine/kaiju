@@ -18,6 +18,7 @@ import (
 	"kaijuengine.com/editor"
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/rendering/lighting"
 )
 
 func init() { tests["automation-editor"] = integrationAutomationEditor }
@@ -79,6 +80,10 @@ func integrationAutomationEditor(host *engine.Host) {
 				_, e := h(ctx, "execute", raw)
 				return e
 			}
+			_, err := h(ctx, "inspect", json.RawMessage(`{"query":"session"}`))
+			check(err)
+			_, err = h(ctx, "help", json.RawMessage(`{"query":"render"}`))
+			check(err)
 			check(run(`local matches=kaiju.components.list{query="Spinner"}
    assert(#matches==1)
    local spinner=kaiju.components.describe{id=matches[1].id}
@@ -101,6 +106,14 @@ func integrationAutomationEditor(host *engine.Host) {
 			check(run(`assert(kaiju.stage.current():get('Block').position.x==0)`))
 			check(run(`kaiju.history.redo()`))
 			check(run(`assert(kaiju.stage.current():get('Moved').position.x==-1)`))
+			check(run(`kaiju.render.configure{stage=true,preset="balanced",shadows={distance=333},skylight={resolution=16,interval=3}}`))
+			check(run(`assert(kaiju.render.settings().effective.distance==333)
+ local r=kaiju.render.profile{frames=3}
+ assert(r.frame.samples==3 and r.skyBufferBytes>0)`))
+			check(run(`kaiju.render.bake{center={0,1,2}}`))
+			check(run(`assert(kaiju.render.settings().bake.matches)`))
+			check(run(`kaiju.render.bake{remove=true}`))
+			check(run(`kaiju.render.save{}`))
 			shot, err := h(ctx, "capture", json.RawMessage(`{"target":"viewport","settle":4}`))
 			check(err)
 			if len(shot.PNG) == 0 {
@@ -109,6 +122,11 @@ func integrationAutomationEditor(host *engine.Host) {
 			check(os.WriteFile("integration_test_automation_editor.png", shot.PNG, 0600))
 			doc, err := authoring.Open(root, "Main")
 			check(err)
+			cfg, err := lighting.ReadProject(doc.Files)
+			check(err)
+			if cfg.Resolve(doc.Stage.Id, "").Distance != 333 {
+				panic("live lighting did not round trip")
+			}
 			_, err = doc.Call("stage.get", session.Args{"name": "Moved"})
 			check(err)
 			doc.Close()

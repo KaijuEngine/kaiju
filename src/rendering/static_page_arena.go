@@ -22,13 +22,21 @@ type staticArena struct {
 }
 
 func (a *staticArena) reserve(g *GPUDevice, bytes int, mapped bool) staticSlice {
+	capacity := 64 << 20
+	if mapped {
+		capacity = 8 << 20
+	}
+	return a.reserveBlock(g, bytes, mapped, capacity, &g.static.pages.stats.ArenaBytes)
+}
+
+// Static geometry and VFX use the same buffer flags and fence discipline,
+// with separate slab sizes, ownership and accounting.
+func (a *staticArena) reserveBlock(g *GPUDevice, bytes int, mapped bool, capacity int, allocated *int) staticSlice {
 	align := max(64, int(g.PhysicalDevice.Properties.Limits.MinStorageBufferOffsetAlignment))
 	size := (bytes + align - 1) & -align
 	pool := &a.local
-	capacity := 64 << 20
 	if mapped {
 		pool = &a.mapped
-		capacity = 8 << 20
 	}
 	for _, block := range *pool {
 		if offset, ok := block.allocate(size); ok {
@@ -56,7 +64,7 @@ func (a *staticArena) reserve(g *GPUDevice, bytes int, mapped bool) staticSlice 
 	}
 	*pool = append(*pool, block)
 	block.allocate(size)
-	g.static.pages.stats.ArenaBytes += capacity
+	*allocated += capacity
 	return staticSlice{block, 0, size}
 }
 
@@ -69,6 +77,10 @@ func (a *staticArena) retire(s staticSlice) {
 // Called after a slot fence. Keep the same minimum age as bufferTrash,
 // including when an output grows while older slots still bind its old range.
 func (a *staticArena) advance(g *GPUDevice) {
+	a.reclaim(g, &g.static.pages.stats.ArenaBytes)
+}
+
+func (a *staticArena) reclaim(g *GPUDevice, allocated *int) {
 	a.cycle = (a.cycle + 1) % maxFramesInFlight
 	spans := a.retiring[a.cycle]
 	// A mass unload can leave thousands of ranges. Any excess stays
@@ -88,7 +100,7 @@ func (a *staticArena) advance(g *GPUDevice) {
 		if len(*pool) > 1 {
 			idx := slices.Index(*pool, b)
 			*pool = slices.Delete(*pool, idx, idx+1)
-			g.static.pages.stats.ArenaBytes -= b.capacity
+			*allocated -= b.capacity
 			g.LogicalDevice.retireGeometryBlock(b)
 		}
 	}

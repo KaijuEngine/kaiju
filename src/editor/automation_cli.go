@@ -53,6 +53,8 @@ func AutomationCLI(args []string) (bool, error) {
 		return false, nil
 	}
 	switch args[0] {
+	case "production-worker":
+		return true, automation.RunProductionWorker()
 	case "extension":
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer cancel()
@@ -82,7 +84,7 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	save := fs.Bool("allow-save", false, "permit stage, UI and VFX saves and asset imports")
 	release := fs.Bool("release", false, "package a release build")
 	instrument := fs.Bool("ai-driver", false, "include game MCP in a development build")
-	target := fs.String("target", "", "editor, viewport, ui, vfx, game or a headless pass such as geometry or material")
+	target := fs.String("target", "", "editor, viewport, ui, vfx, game or a headless pass such as production, geometry or material")
 	effect := fs.String("effect", "", "headless VFX source under Content/ to capture")
 	frames := fs.Int("frames", 0, "number of VFX frames for a short MP4 (1..300)")
 	fps := fs.Int("fps", 24, "VFX clip frames per second (1..60)")

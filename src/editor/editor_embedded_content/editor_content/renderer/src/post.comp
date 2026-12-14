@@ -1,0 +1,60 @@
+#version 460
+// The first 64 lanes meter a 16 x 16 stratified grid once for the whole
+// view. Each remaining group filters one 8 x 8 tile at quarter resolution.
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0) uniform sampler2D hdr;
+layout(std430,binding=1) readonly buffer History { uint previous[]; };
+layout(std430,binding=2) writeonly buffer OutputData { uint result[]; };
+layout(push_constant) uniform Settings {
+ uint start;
+ uint meter;
+ float blend;
+ float threshold;
+} pc;
+shared vec2 sums[64];
+const vec3 luma=vec3(.2126,.7152,.0722);
+
+void main(){
+ uint lane=gl_LocalInvocationIndex;
+ ivec2 size=textureSize(hdr,0);
+ if(gl_WorkGroupID.x==0u){
+  if(gl_WorkGroupID.y!=0u || pc.meter==0u) return;
+  vec2 accum=vec2(0);
+  for(uint k=lane;k<256u;k+=64u){
+   vec2 uv=(vec2(k%16u,k/16u)+.5)/16.;
+   vec4 s=texelFetch(hdr,ivec2(uv*size),0);
+   if(s.a>.1) accum+=vec2(log2(clamp(dot(s.rgb,luma),.001,64.)),1.);
+  }
+  sums[lane]=accum;
+  barrier();
+  for(uint n=32u;n>0u;n>>=1u){
+   if(lane<n) sums[lane]+=sums[lane+n];
+   barrier();
+  }
+  if(lane==0u){
+   float e=sums[0].y==0.?1.:clamp(.18*exp2(-sums[0].x/sums[0].y),.125,8.);
+   if(pc.blend<1.) e=mix(uintBitsToFloat(previous[pc.start]),e,pc.blend);
+   result[pc.start]=floatBitsToUint(e);
+  }
+  return;
+ }
+ ivec2 tile=ivec2(gl_GlobalInvocationID.xy)-ivec2(8,0);
+ ivec2 dims=(size+3)/4;
+ if(any(greaterThanEqual(tile,dims)))return;
+ // Broad tent footprint with a soft knee. Clamp the footprint so the
+ // engine's tileable texture samplers never bloom across the viewport.
+ vec3 sum=vec3(0);
+ for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++){
+  vec2 p=clamp(vec2(4*tile+2)+vec2(x,y)*3.5,vec2(.5),vec2(size)-.5);
+  vec3 c=max(textureLod(hdr,p/size,0.).rgb,vec3(0));
+  float a=max(dot(c,luma),.0001);
+  float knee=max(.001,pc.threshold*.5);
+  float t=clamp(a-pc.threshold+knee,0.,2.*knee);
+  float gain=max(a-pc.threshold,t*t/(4.*knee))/a;
+  sum+=min(c*gain,vec3(64.))*float((3-abs(x))*(3-abs(y)));
+ }
+ sum/=81.;
+ int i=int(pc.start)+1+2*(tile.y*dims.x+tile.x);
+ result[i]=packHalf2x16(sum.rg);
+ result[i+1]=packHalf2x16(vec2(sum.b,0.));
+}

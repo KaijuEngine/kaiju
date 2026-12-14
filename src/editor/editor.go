@@ -36,6 +36,7 @@ import (
 	platformPower "kaijuengine.com/platform/power"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
+	profiles "kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/textures"
 
 	// Built-in workspace packages register themselves with
@@ -43,6 +44,7 @@ import (
 	// the side effect; files in this package that need the concrete types
 	// (e.g. editor_menu_bar_handler.go) re-import them by name.
 	_ "kaijuengine.com/editor/editor_workspace/content_workspace"
+	_ "kaijuengine.com/editor/editor_workspace/lighting_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/settings_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/stage_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/ui_workspace"
@@ -256,6 +258,9 @@ func (ed *Editor) postProjectLoad(onComplete func()) {
 				editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List())
 				editor_workspace.ApplyContentGuidChange(ed, change)
 			})
+			if err := ed.loadLighting(); err != nil {
+				slog.Error("Loading lighting", "error", err)
+			}
 			ed.host.MeshCache().SetGeometrySettings(ed.project.Settings.VirtualizedGeometry)
 			ed.host.TextureCache().SetUploadBudget(rendering.TextureUploadBudget{
 				MaxCreatesPerFrame: launchMaxTextureCreatesPerFrame,
@@ -579,4 +584,14 @@ func processWorkspaceHotkeys(ed *Editor, kb *hid.Keyboard) {
 			hk.Call()
 		}
 	}
+}
+
+func (ed *Editor) loadLighting() error {
+	cfg, err := profiles.ReadProject(ed.ProjectFileSystem())
+	if err != nil {
+		return err
+	}
+	ed.host.LightingProfiles = cfg
+	ed.stageView.SavedLighting = cfg
+	return nil
 }

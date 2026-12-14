@@ -7,14 +7,31 @@
 
 flat layout(location = 2) out vec4 effect;
 flat layout(location = 3) out vec4 sheet;
+#ifdef VFX_CINEMATIC
+#include "vfx_cinematic.glsl"
+#ifndef VFX_MOTION
+#include "vfx_light_selection.glsl"
+#endif
+#endif
 
-// Bound the cylindrical projector in view space. Project both Z extrema
+// Bound the decal or fog volume in view space. Project both Z extrema
 // of a conservative box so even a camera inside the volume sees one quad.
 // Keep projection jitter, clip at the near plane, and pass NDC to the receiver.
 void projectDecal(vec3 center, vec2 dimensions) {
     float radius = .5 * length(dimensions);
     vec2 corner = center.xy + Position.xy * (2. * radius);
     vec2 depths = center.z + vec2(radius, -radius);
+#if defined(VFX_CINEMATIC) && !defined(VFX_MOTION)
+    if (isVolume()) {
+        // An ellipsoid's extent along u is length(radii * u). Project its
+        // tight view-aligned box to limit shading on narrow light shafts.
+        mat3 axes = transpose(mat3(view));
+        vec3 radii = .5 * dimensions.xyx;
+        vec3 extent = vec3(length(axes[0]*radii), length(axes[1]*radii), length(axes[2]*radii));
+        corner = center.xy + Position.xy * (2. * extent.xy);
+        depths = center.z + vec2(extent.z, -extent.z);
+    }
+#endif
     if (projection[2].w != 0.) depths = min(depths, vec2(-.00001));
     vec4 front = projection * vec4(corner, depths.x, 1.);
     vec4 back = projection * vec4(corner, depths.y, 1.);
@@ -52,6 +69,27 @@ void main() {
         }
     }
 
+#ifdef VFX_CINEMATIC
+    vfxCenter = vec4(model[0].xyz, model[2].x);
+    vfxAxes = vec4(1., 0., model[2].y, age);
+    vfxNormal = transpose(mat3(view))[2];
+    fragPos = model[0].xyz;
+#ifdef VFX_MOTION
+    // Previous minus current UV. Project both centers with the respective
+    // jittered camera. Reject invalid projections across the eye plane.
+    vec4 prior = pc.previousVP * vec4(model[0].xyz - model[3].xyz * pc.motionInfo.x, 1.);
+    vec4 current = projection * center;
+    vfxMotion = vec2(0.);
+    if (min(prior.w,current.w) > .00001)
+        vfxMotion = clamp(.5*(prior.xy/prior.w-current.xy/current.w),vec2(-2.),vec2(2.));
+#else
+    vfxLighting = selectParticleLights(vfxCenter.xyz, model[2].xy, projection[2].w == 0. ? 1. : center.z);
+    if (isVolume()) {
+        projectDecal(center.xyz, model[2].xy);
+        return;
+    }
+#endif
+#endif
     vec2 offset = Position.xy * model[2].xy;
     if (shape == 13u) {
         sheet.xyz = center.xyz;
@@ -109,10 +147,17 @@ void main() {
         vec3 sun = shape == 12u && sceneSky.w > 0. ? sceneSun.xyz : normalize(vec3(-.55,.8,.28));
         float light = max(dot(n,sun),0.);
         float rim = pow(max(0.,1.-abs((mat3(view)*n).z)),3.);
-        if (shape == 12u) {
-            fragColor.rgb *= .23 + .77*light + .5*rim;
-        } else {
-            fragColor.rgb *= .025 + .68*light*light + .45*rim;
+#ifdef VFX_CINEMATIC
+        vfxNormal = n;
+        // Keep the original key only for unlit meshes.
+        if (pc.optics.x == 0.)
+#endif
+        {
+            if (shape == 12u) {
+                fragColor.rgb *= .23 + .77*light + .5*rim;
+            } else {
+                fragColor.rgb *= .025 + .68*light*light + .45*rim;
+            }
         }
     } else {
         // Untextured OIT masks only. Crop the interpolated UVs together
@@ -130,7 +175,13 @@ void main() {
             float theta = model[3].w * (age + 1.0);
             up = vec2(sin(theta), cos(theta));
         }
+#ifdef VFX_CINEMATIC
+        vfxAxes.xy = vec2(up.y, -up.x);
+#endif
         center.xy += mat2(up.y,-up.x,up.x,up.y) * offset;
     }
+#ifdef VFX_CINEMATIC
+    fragPos += transpose(mat3(view)) * (center.xyz - (view * vec4(model[0].xyz,1.)).xyz);
+#endif
     gl_Position = projection * center;
 }

@@ -63,8 +63,67 @@ func TestAdaptiveGPUFeedback(t *testing.T) {
 	}
 }
 
+func TestCinematicLightingBudget(t *testing.T) {
+	base := vfx.Smoke("Fog")
+	base.Appearance.Cinematic = vfx.Cinematic{Lighting: "lit", Volume: true}
+	e := vfx.NewEffect("Lit smoke", base)
+	for _, priority := range []string{"background", "high", "critical"} {
+		l := base.Clone(priority)
+		l.QualityPriority = priority
+		e.Add(l)
+	}
+	e.Add(vfx.Sparks("Unlit"))
+	plan, err := vfx.Compile(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := reserveBindings(plan, 2, 0)
+	defer p.Close()
+	for i := range p.slots {
+		for j := range plan.Layers() {
+			p.slots[i].batches[j].Surface = effectSurface(plan.Cinematic(j), false)
+		}
+	}
+	device := new(rendering.GPUDevice)
+	p.configureBudget(device, plan, Budget{TargetGPUFrame: time.Millisecond})
+	if p.quality.device != device {
+		t.Fatal("CPU-simulated fog did not subscribe to the GPU budget")
+	}
+	a, _ := p.Acquire()
+	b, _ := p.Acquire()
+	if n := testing.AllocsPerRun(100, func() {
+		p.quality.percent = 50
+		p.applyQuality()
+		a.Step(vfx.Tick, matrix.Vec3{})
+		b.Step(vfx.Tick, matrix.Vec3{})
+	}); n != 0 {
+		t.Fatalf("adaptive lighting allocated %v times", n)
+	}
+	for _, h := range []Playback{a, b} {
+		for i, want := range []int{50, 25, 75, 100, 0} {
+			if h.LayerLightingPercent(i) != want || h.LayerQualityPercent(i) != 100 {
+				t.Fatalf("wrong lighting tier or changed CPU density: %s %d", plan.LayerName(i), h.LayerLightingPercent(i))
+			}
+		}
+	}
+	p.quality.percent = 100
+	p.applyQuality()
+	if b.LayerLightingPercent(0) != 100 {
+		t.Fatal("lighting quality did not recover")
+	}
+	a.Close()
+	if a.LayerLightingPercent(0) != 0 || b.LayerLightingPercent(-1) != 0 {
+		t.Fatal("stale or invalid layer reported lighting")
+	}
+}
+
 func TestBudgetedPool(t *testing.T) {
-	for _, b := range []Budget{{MaxDrawPerLayer: -1}, {MaxDrawPerLayer: vfx.MaxParticles + 1}, {MinPercent: 101}, {MinPercent: -1}, {TargetGPUFrame: -1}} {
+	for _, b := range []Budget{
+		{MaxDrawPerLayer: -1}, {MaxDrawPerLayer: vfx.MaxParticles + 1}, {MinPercent: 101},
+		{MinPercent: -1}, {TargetGPUFrame: -1}, {FixedPercent: -1}, {FixedPercent: 101},
+		{FixedPercent: 35, MinPercent: 50}, {FixedPercent: 50, TargetGPUFrame: time.Millisecond},
+		{TargetCoverage: -1}, {TargetCoverage: matrix.NaN()}, {TargetCoverage: matrix.Inf(1)},
+	} {
 		if _, err := ReserveBudgeted(nil, nil, 1, b); err == nil {
 			t.Fatalf("accepted invalid budget %+v", b)
 		}
@@ -104,5 +163,69 @@ func TestBudgetedPool(t *testing.T) {
 	p.Close()
 	if p.quality.device != nil || p.quality.stop != nil {
 		t.Fatal("observer leaked")
+	}
+}
+
+func TestLayerQualityPriorities(t *testing.T) {
+	base := vfx.Sparks("Default")
+	base.Capacity, base.Rate, base.Lifetime, base.Emission = 32768, 32768, matrix.Vec2{1, 1}, vfx.Emission{}
+	e := vfx.NewEffect("Priority", base)
+	for _, priority := range []string{"background", "high", "critical", "normal"} {
+		l := base.Clone(priority)
+		l.QualityPriority = priority
+		e.Add(l)
+	}
+	small := base.Clone("CPU")
+	small.Capacity, small.Rate = 100, 100
+	e.Add(small)
+	plan, err := vfx.Compile(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := reserveBindings(plan, 2, 16384)
+	defer p.Close()
+	p.configureBudget(nil, plan, Budget{MaxDrawPerLayer: 4096, FixedPercent: 75})
+	a, _ := p.Acquire()
+	b, _ := p.Acquire()
+	check := func(want [6]int) {
+		t.Helper()
+		for _, h := range []Playback{a, b} {
+			for i, w := range want {
+				if got := h.LayerQualityPercent(i); got != w {
+					t.Fatalf("%s got %d%%, want %d%%", plan.LayerName(i), got, w)
+				}
+				batch := &p.slots[h.player.Index()].batches[i]
+				if i < 5 && (batch.DrawCapacity() != 4096 || !h.GPULayer(i)) {
+					t.Fatal("layer priority changed a hard limit")
+				}
+			}
+		}
+	}
+	if p.QualityPercent() != 75 || p.quality.device != nil || p.quality.stop != nil {
+		t.Fatal("fixed density must not start a GPU observer")
+	}
+	check([6]int{75, 50, 100, 100, 75, 100})
+	p.quality.percent = 50
+	p.applyQuality()
+	check([6]int{50, 25, 75, 100, 50, 100})
+	p.configureBudget(nil, plan, Budget{MaxDrawPerLayer: 4096, TargetCoverage: .5, FixedPercent: 35, MinPercent: 35})
+	for i, priority := range []string{"normal", "background", "high", "critical", "normal"} {
+		d := p.slots[0].batches[i].Density
+		if d == nil || d.Priority != priority || d.TargetCoverage != .5 || d.MinPercent != 35 || d != p.slots[1].batches[i].Density {
+			t.Fatalf("coverage settings lost for %s", priority)
+		}
+	}
+	check([6]int{35, 35, 35, 100, 35, 100})
+	p.quality.percent = 100
+	p.applyQuality()
+	check([6]int{100, 100, 100, 100, 100, 100})
+	if a.LayerQualityPercent(-1) != 0 || a.LayerQualityPercent(plan.Layers()) != 0 {
+		t.Fatal("invalid layer reported quality")
+	}
+	stale := a
+	a.Close()
+	a, _ = p.Acquire()
+	if stale.LayerQualityPercent(0) != 0 || a.LayerQualityPercent(0) != 100 {
+		t.Fatal("expired lease reported quality")
 	}
 }

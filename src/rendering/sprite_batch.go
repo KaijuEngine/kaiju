@@ -9,17 +9,42 @@ import (
 	"kaijuengine.com/vfx"
 )
 
+func isVFXVertex(vertex string) bool {
+	return vertex == "vfx.vert.spv" || vertex == "vfx_cinematic.vert.spv" || vertex == "vfx_motion.vert.spv"
+}
+
+// VFXSurface is immutable once registered. Each draw shares three vec4 push
+// constants across all its sprites, including device-generated instances.
+type VFXSurface struct {
+	Optics, Surface, Controls matrix.Vec4
+}
+
+func (s *VFXSurface) matches(other *VFXSurface) bool {
+	return s == other || (s != nil && other != nil && *s == *other)
+}
+
 // SpriteBatch is one lifetime and one stream per layer. Only the live prefix
 // is copied into each view's capture. Keep the backing array for its lifetime.
 type SpriteBatch struct {
 	ShaderDataBase
 	Sprites []vfx.Sprite
+	Surface *VFXSurface
+	// Lighting is shared by all leases of a budgeted lit layer. The host
+	// selects an immutable push record per view during capture.
+	Lighting   *VFXLighting
+	Motion     *Material
+	Resolution VFXResolution
 	// GPU replaces Sprites for the lifetime of a compute-driven layer.
 	GPU *vfx.GPUStream
+	// Pooled is set only on the registered batch of a homogeneous GPU pool.
+	// Includes the registered batch itself. Membership and order are immutable.
+	Pooled []*SpriteBatch
 	// MaxDraw is immutable after registration. Zero reserves full output.
 	// DrawPercent is a live density target (zero means full quality).
 	MaxDraw, DrawPercent int
-	Additive             bool
+	// Density is immutable and shared by the leases of a GPU layer.
+	Density  *VFXDensity
+	Additive bool
 }
 
 func (*SpriteBatch) Size() int { return int(unsafe.Sizeof(vfx.Sprite{})) }
@@ -77,6 +102,7 @@ func spriteFrustum(camera any) (geometry.Frustum, bool) {
 func (d *DrawInstanceGroup) captureSprites(state *DrawInstanceViewState, camera any) {
 	if d.gpuSprites {
 		d.captureGPUStream(state, camera)
+		d.captureLighting(state, camera)
 		return
 	}
 	f := &state.frameData
@@ -121,6 +147,7 @@ func (d *DrawInstanceGroup) captureSprites(state *DrawInstanceViewState, camera 
 	f.revision++
 	f.ready = true
 	state.upload.invalidate()
+	d.captureLighting(state, camera)
 }
 
 // The first three lanes of each bound hold position XYZ or alpha, width

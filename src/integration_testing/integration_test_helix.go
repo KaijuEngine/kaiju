@@ -66,6 +66,7 @@ func helixConduit(host *engine.Host, profile bool) {
 			if frame == 3*cycle {
 				readSettledMemStats(host, &after)
 				fmt.Printf("Helix %d rendered frames: %d mallocs, %d bytes, %d GCs\n", 2*cycle, after.Mallocs-before.Mallocs, after.TotalAlloc-before.TotalAlloc, after.NumGC-before.NumGC)
+				requireZeroAllocations(&before, &after)
 				fx.Close()
 				material.Destroy()
 				os.Exit(0)
@@ -108,6 +109,26 @@ func helixConduit(host *engine.Host, profile bool) {
 			frame++
 		})
 	}
+	moved := matrix.Vec3{.1, 2.4, 0}
+	checkImpact := func() {
+		// The beam itself would change thousands of pixels even if the
+		// glow were stranded at the authored endpoint. Isolate it and
+		// retarget without stepping the paused simulation.
+		for i := range plan.Layers() {
+			fx.SetLayerVisible(i, plan.LayerName(i) == "Impact")
+		}
+		host.RunAfterFrames(7, func() {
+			aimed := capture()
+			fx.ClearTarget()
+			host.RunAfterFrames(7, func() {
+				authored := capture()
+				checkHelixGlow(host, aimed, authored, moved)
+				checkHelixGlow(host, authored, aimed, matrix.Vec3{1.65, 1.52, 0})
+				fx.SetVisible(true)
+				video()
+			})
+		})
+	}
 	host.RunAfterFrames(15, func() {
 		base := capture()
 		path := os.Getenv("KAIJU_HELIX_IMAGE")
@@ -119,7 +140,7 @@ func helixConduit(host *engine.Host, profile bool) {
 		var check func(int)
 		check = func(index int) {
 			if index == len(names) {
-				fx.SetTarget(matrix.Vec3{.1, 2.4, 0})
+				fx.SetTarget(moved)
 			} else {
 				for i := range plan.Layers() {
 					fx.SetLayerVisible(i, plan.LayerName(i) != names[index])
@@ -146,8 +167,7 @@ func helixConduit(host *engine.Host, profile bool) {
 					panic("no contribution from " + label)
 				}
 				if index == len(names) {
-					fx.ClearTarget()
-					video()
+					checkImpact()
 					return
 				}
 				fx.SetVisible(true)
@@ -156,4 +176,31 @@ func helixConduit(host *engine.Host, profile bool) {
 		}
 		check(0)
 	})
+}
+
+// Compare a small patch around each projected endpoint against the same
+// background with the impact elsewhere. Both locations must gain light.
+func checkHelixGlow(host *engine.Host, on, off *image.RGBA, endpoint matrix.Vec3) {
+	p, ok := projectWorldToImage(host, on, endpoint)
+	if !ok || on.Bounds() != off.Bounds() {
+		panic("cannot project helix endpoint into capture")
+	}
+	x, y := int(p.X()), int(p.Y())
+	r := max(2, on.Bounds().Dy()/100)
+	patch := image.Rect(x-r, y-r, x+r+1, y+r+1)
+	if !patch.In(on.Bounds()) {
+		panic("helix endpoint outside capture")
+	}
+	lit := 0
+	for y := patch.Min.Y; y < patch.Max.Y; y++ {
+		for x := patch.Min.X; x < patch.Max.X; x++ {
+			if int(on.RGBAAt(x, y).R)-int(off.RGBAAt(x, y).R) > 24 {
+				lit++
+			}
+		}
+	}
+	fmt.Printf("Helix impact at (%d, %d): %d brightened pixels\n", x, y, lit)
+	if lit*2 < patch.Dx()*patch.Dy() {
+		panic("helix impact did not follow the beam endpoint")
+	}
 }

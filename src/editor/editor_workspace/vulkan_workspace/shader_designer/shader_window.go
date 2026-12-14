@@ -7,25 +7,23 @@
 package shader_designer
 
 import (
-	"encoding/json"
-	"errors"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sort"
-	"strings"
 	"time"
 
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
-	"kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/editor/editor_workspace/shader_output"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
-	"kaijuengine.com/rendering/glsl"
+	"kaijuengine.com/rendering/shaderbuild"
 )
 
 func collectFileOptions(pfs *project_file_system.FileSystem) map[string][]ui.SelectOption {
@@ -78,28 +76,43 @@ func collectFileOptions(pfs *project_file_system.FileSystem) map[string][]ui.Sel
 }
 
 func (win *ShaderDesigner) reloadShaderDoc() {
-	defer tracing.NewRegion("ShaderDesigner.reloadShaderDoc").End()
-	win.liveShader = false
+	win.liveShader = nil
+	win.refreshShaderDoc()
+}
+
+// Refreshing the compiled interface must not cancel a live editing session.
+func (win *ShaderDesigner) refreshShaderDoc() {
+	defer tracing.NewRegion("ShaderDesigner.refreshShaderDoc").End()
 	sy := float32(0)
 	if win.shaderDoc != nil {
 		content := win.shaderDoc.GetElementsByClass("topFields")[0]
 		sy = content.UIPanel.ScrollY()
 		win.shaderDoc.Destroy()
 	}
-	data := common_workspace.ReflectUIStructure(win.ed.Cache(),
-		&win.shader.ShaderData, "", collectFileOptions(win.ed.ProjectFileSystem()))
-	data.Name = "Shader Editor"
-	win.shaderDoc, _ = markup.DocumentFromHTMLAsset(win.uiMan, dataInputHTML,
-		data, map[string]func(*document.Element){
-			"showTooltip":     showShaderTooltip,
-			"valueChanged":    win.shaderValueChanged,
-			"saveData":        win.shaderSave,
-			"clickLiveShader": win.clickLiveShader,
+	// Input events can still be queued when a save rebuilds or closes the
+	// document. Never apply those edits to the next shader.
+	var doc *document.Document
+	current := func(handle func(*document.Element)) func(*document.Element) {
+		return func(e *document.Element) {
+			if doc != nil && win.shaderDoc == doc && win.state == StateShader {
+				handle(e)
+			}
+		}
+	}
+	doc, _ = markup.DocumentFromHTMLAsset(win.uiMan, dataInputHTML,
+		win.shaderForm(), map[string]func(*document.Element){
+			"showTooltip":     current(showShaderTooltip),
+			"valueChanged":    current(win.shaderValueChanged),
+			"propertyChanged": current(win.propertyChanged),
+			"saveData":        current(win.shaderSave),
+			"clickLiveShader": current(win.clickLiveShader),
 		})
+	win.shaderDoc = doc
 	if sy != 0 {
-		content := win.shaderDoc.GetElementsByClass("topFields")[0]
 		win.uiMan.Host.RunAfterFrames(2, func() {
-			content.UIPanel.SetScrollY(sy)
+			if win.shaderDoc == doc {
+				doc.GetElementsByClass("topFields")[0].UIPanel.SetScrollY(sy)
+			}
 		})
 	}
 }
@@ -125,200 +138,158 @@ func showShaderTooltip(e *document.Element) {
 func (win *ShaderDesigner) shaderValueChanged(e *document.Element) {
 	defer tracing.NewRegion("ShaderDesigner.shaderValueChanged").End()
 	common_workspace.SetObjectValueFromUI(&win.shader, e)
+	win.markShaderDirty()
 }
 
-func compileShaderFile(id string, pfs *project_file_system.FileSystem, cache *content_database.Cache, src, flags string) (string, error) {
-	defer tracing.NewRegion("ShaderDesigner.compileShaderFile").End()
-	if src == "" {
-		return "", errors.New("blank src")
+func (win *ShaderDesigner) propertyChanged(_ *document.Element) {
+	// Changes can arrive after Save has already read these exact controls.
+	draft := win.shader.ShaderData
+	if err := win.readShaderProperties(&draft); err == nil &&
+		reflect.DeepEqual(draft.Properties, win.shader.Properties) &&
+		slices.Equal(draft.SamplerLabels, textureLabels(&win.shader.ShaderData)) {
+		return
 	}
-	path := pfs.FullPath(src)
-	flags = strings.TrimSpace(flags)
-	out := filepath.Join(os.TempDir(), filepath.Base(path)+".spv")
-	if id != "" {
-		out = pfs.FullPath(cache.SourcePath(id))
-	} else {
-		defer os.Remove(out)
-	}
-	args := []string{path, "-o", out}
-	if flags != "" {
-		args = append(args, flags)
-	}
-	cmd := exec.Command("glslc", args...)
-	if errStr, err := cmd.CombinedOutput(); err != nil {
-		if _, ok := err.(*exec.ExitError); ok {
-			return "", errors.New(string(errStr))
-		}
-		return "", err
-	}
-	if id == "" {
-		res, err := content_database.Import(out, pfs, cache, "")
-		if err != nil {
-			return "", err
-		}
-		return res[0].Id, nil
-	}
-	return id, nil
+	win.markShaderDirty()
 }
 
-func (win *ShaderDesigner) shaderSave(e *document.Element) {
+func (win *ShaderDesigner) markShaderDirty() {
+	win.shaderStatus("Unsaved changes")
+	if win.liveShader != nil {
+		win.liveShader.dirty = true
+	}
+}
+
+func (win *ShaderDesigner) shaderStatus(message string) {
+	if status, ok := win.shaderDoc.GetElementById("shaderStatus"); ok {
+		status.InnerLabel().SetText(message)
+	}
+}
+
+func (win *ShaderDesigner) shaderSave(_ *document.Element) {
 	defer tracing.NewRegion("ShaderDesigner.shaderSave").End()
-	s := &win.shader
-	addFlags := ""
-	if s.EnableDebug {
-		addFlags = " -g"
-	}
-	list := []struct {
-		name  string
-		stage string
-		spv   *string
-		flags string
-	}{
-		{"vertex", s.Vertex, &s.VertexSpv, s.VertexFlags},
-		{"fragment", s.Fragment, &s.FragmentSpv, s.FragmentFlags},
-		{"geometry", s.Geometry, &s.GeometrySpv, s.GeometryFlags},
-		{"tessellation control", s.TessellationControl, &s.TessellationControlSpv, s.TessellationControlFlags},
-		{"tessellation evaluation", s.TessellationEvaluation, &s.TessellationEvaluationSpv, s.TessellationEvaluationFlags},
-		{"compute", s.Compute, &s.ComputeSpv, s.ComputeFlags},
-	}
-	if win.shader.Compute != "" {
-		for i := range list {
-			if list[i].name == "compute" {
-				continue
-			}
-			if list[i].stage != "" {
-				slog.Error("compute shaders can not have a " + list[i].name + " shader file associated with it")
-				return
-			}
-		}
-	}
-	var err error
-	pfs := win.ed.ProjectFileSystem()
-	cache := win.ed.Cache()
-	if win.shader.ShaderData, err = importShaderLayout(pfs, win.shader.ShaderData); err != nil {
-		slog.Error("failed to read the shader layout", "error", err)
+	before := win.shader.LayoutGroups
+	propertyCount := len(win.shader.Properties)
+	if err := win.buildShader(); err != nil {
+		slog.Error("failed to save shader", "error", err)
+		win.shaderStatus("Save failed. " + err.Error())
 		return
 	}
-	for i := range list {
-		if list[i].stage != "" {
-			if id, err := compileShaderFile(*list[i].spv, pfs, cache, list[i].stage, list[i].flags+addFlags); err != nil {
-				slog.Error("failed to compile the "+list[i].name+" shader", "error", err)
-				return
-			} else {
-				*list[i].spv = id
-			}
-		} else if *list[i].spv != "" {
-			content_database.Delete(*list[i].spv, pfs, cache)
-			*list[i].spv = ""
-		}
-	}
-	win.shader.Vertex = filepath.ToSlash(win.shader.Vertex)
-	win.shader.Fragment = filepath.ToSlash(win.shader.Fragment)
-	win.shader.Geometry = filepath.ToSlash(win.shader.Geometry)
-	win.shader.TessellationControl = filepath.ToSlash(win.shader.TessellationControl)
-	win.shader.TessellationEvaluation = filepath.ToSlash(win.shader.TessellationEvaluation)
-	win.shader.Compute = filepath.ToSlash(win.shader.Compute)
-	res, err := json.Marshal(win.shader)
-	if err != nil {
-		slog.Error("failed to marshal the shader data", "error", err)
-		return
-	}
-	if win.shader.id != "" {
-		err = cache.WriteDocument(pfs, win.shader.id, res)
-	} else {
-		ids := content_database.ImportRaw(win.shader.Name, res, content_database.Shader{}, pfs, cache)
-		if len(ids) > 0 {
-			win.shader.id = ids[0]
-			win.ed.Events().OnContentAdded.Execute(ids)
-		} else {
-			err = errors.New("failed to import the raw shader file data to the database")
-		}
-	}
-	if err != nil {
-		slog.Error("failed to write the shader data to file", "error", err)
-		return
-	}
-	win.host.ShaderCache().ReloadShader(win.shader.Compile())
 	slog.Info("shader successfully saved")
-	if e != nil && len(e.Children) > 0 {
-		u := e.Children[0].UI
-		if u.IsType(ui.ElementTypeLabel) {
-			u.ToLabel().SetText("File saved!")
+	// Keep focus and the cursor while live-saving property edits.
+	if propertyCount != len(win.shader.Properties) || !reflect.DeepEqual(before, win.shader.LayoutGroups) {
+		win.refreshShaderDoc()
+	}
+	win.shaderStatus("Shader saved")
+}
+
+func (win *ShaderDesigner) buildShader() error {
+	next := win.shader
+	if win.shaderDoc != nil {
+		if err := win.readShaderProperties(&next.ShaderData); err != nil {
+			return err
 		}
 	}
+	next.Vertex = filepath.ToSlash(next.Vertex)
+	next.Fragment = filepath.ToSlash(next.Fragment)
+	next.Geometry = filepath.ToSlash(next.Geometry)
+	next.TessellationControl = filepath.ToSlash(next.TessellationControl)
+	next.TessellationEvaluation = filepath.ToSlash(next.TessellationEvaluation)
+	next.Compute = filepath.ToSlash(next.Compute)
+	data, binaries, err := shaderbuild.Build(next.ShaderData, win.ed.ProjectFileSystem().FullPath)
+	if err != nil {
+		return err
+	}
+	next.ShaderData = data
+	next.SamplerLabels = textureLabels(&next.ShaderData)
+	if err = shader_output.ValidateReload(win.host.ShaderCache(), data); err != nil {
+		return err
+	}
+	err = shader_output.Publish(win.ed, func(b *shader_output.Bundle) error {
+		var err error
+		next.id, err = b.Shader(next.id, "", &next.ShaderData, binaries)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	win.shader = next
+	win.host.ShaderCache().ReloadShader(next.Compile())
+	return nil
+}
+
+type shaderWatch struct {
+	files map[string]time.Time
+	dirty bool
 }
 
 func (win *ShaderDesigner) clickLiveShader(elm *document.Element) {
 	defer tracing.NewRegion("ShaderDesigner.clickLiveShader").End()
-	if win.liveShader {
+	if win.liveShader != nil {
 		elm.InnerLabel().SetText("Start live")
-		win.liveShader = false
+		win.liveShader = nil
 		return
 	}
 	elm.InnerLabel().SetText("Stop live")
-	win.liveShader = true
-	// goroutine
-	go func() {
-		paths := map[string]time.Time{}
-		keys := [...]string{
-			win.shader.Vertex,
-			win.shader.Fragment,
-			win.shader.Geometry,
-			win.shader.TessellationControl,
-			win.shader.TessellationEvaluation,
+	watch := &shaderWatch{}
+	win.liveShader = watch
+	watch.refresh(win.shader.ShaderData, win.ed.ProjectFileSystem().FullPath)
+	// Poll and publish on the host thread. A pending callback cannot revive
+	// an earlier session after a stop, restart or change of document.
+	var poll func()
+	poll = func() {
+		if win.liveShader != watch {
+			return
 		}
-		for i := range keys {
-			if keys[i] != "" {
-				s, err := win.ed.ProjectFileSystem().Stat(keys[i])
-				if err == nil && !s.IsDir() {
-					paths[keys[i]] = s.ModTime()
-				}
-			}
+		if watch.changed() {
+			win.shaderSave(nil)
+			watch.refresh(win.shader.ShaderData, win.ed.ProjectFileSystem().FullPath)
 		}
-		for win.liveShader {
-			time.Sleep(time.Second * 1)
-			for k, v := range paths {
-				s, err := win.ed.ProjectFileSystem().Stat(k)
-				if err != nil || s.IsDir() {
-					delete(paths, k)
-					continue
-				}
-				if s.ModTime().After(v) {
-					paths[k] = s.ModTime()
-					win.shaderSave(nil)
-					break
-				}
-			}
-		}
-	}()
+		win.host.RunAfterTime(time.Second, poll)
+	}
+	win.host.RunAfterTime(time.Second, poll)
 }
 
-func importShaderLayout(pfs *project_file_system.FileSystem, shader rendering.ShaderData) (rendering.ShaderData, error) {
-	shader.LayoutGroups = make([]rendering.ShaderLayoutGroup, 0)
-	list := []struct {
-		path  string
-		flags string
-	}{
-		{shader.Vertex, shader.VertexFlags},
-		{shader.Fragment, shader.FragmentFlags},
-		{shader.Geometry, shader.GeometryFlags},
-		{shader.TessellationControl, shader.TessellationControlFlags},
-		{shader.TessellationEvaluation, shader.TessellationEvaluationFlags},
-		{shader.Compute, shader.ComputeFlags},
+func shaderFileTime(path string) time.Time {
+	if info, err := os.Stat(path); err == nil {
+		return info.ModTime()
 	}
-	for i := range list {
-		if list[i].path != "" {
-			s := filepath.Join(pfs.Name(), strings.TrimPrefix(filepath.ToSlash(list[i].path), shaderSrcFolder))
-			c, err := glsl.Parse(s, list[i].flags)
-			if err != nil {
-				return shader, err
-			}
-			shader.LayoutGroups = append(shader.LayoutGroups, rendering.ShaderLayoutGroup{
-				Type:       c.Type(),
-				WorkGroups: c.WorkGroups,
-				Layouts:    c.Layouts,
-			})
+	return time.Time{}
+}
+
+func (watch *shaderWatch) changed() bool {
+	if watch.dirty {
+		return true
+	}
+	for path, mod := range watch.files {
+		if !shaderFileTime(path).Equal(mod) {
+			return true
 		}
 	}
-	return shader, nil
+	return false
+}
+
+func (watch *shaderWatch) refresh(data rendering.ShaderData, resolve func(string) string) {
+	files := make(map[string]time.Time)
+	for _, stage := range shaderbuild.Stages(&data) {
+		if stage.Path == "" {
+			continue
+		}
+		path := resolve(stage.Path)
+		files[path] = shaderFileTime(path)
+		deps, err := shaderbuild.Dependencies(path, stage.Flags, data.EnableDebug)
+		if err != nil {
+			// A broken include can prevent dependency discovery. Keep
+			// watching the old files and notice newly created includes.
+			dir := filepath.Dir(path)
+			files[dir] = shaderFileTime(dir)
+			for old := range watch.files {
+				files[old] = shaderFileTime(old)
+			}
+		}
+		for _, dep := range deps {
+			files[dep] = shaderFileTime(dep)
+		}
+	}
+	watch.files = files
+	watch.dirty = false
 }

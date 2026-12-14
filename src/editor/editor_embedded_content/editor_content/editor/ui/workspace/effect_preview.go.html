@@ -24,6 +24,10 @@
  #vfxTools #floor { width: 84px; }
  #vfxSide, #vfxView { top:calc(var(--ed-menu-bar-height) + 42px); height:calc(100% - var(--ed-menu-bar-height) - 42px - var(--ed-status-bar-height) - var(--vfx-track)); }
  #vfxSide { left:0; width:var(--vfx-left); padding:6px 10px; overflow-y:auto; border-right:1px solid #484340; }
+ #previewResolution { width:116px; }
+ #previewOverdrawLabel { width:58px; }
+ #previewOverdraw { width:16px; height:16px; }
+ @media (max-width: 1050px) { #previewResolution { width:92px; } }
  #vfxView { position:absolute; left:var(--vfx-left); width:calc(100% - var(--vfx-right) - var(--vfx-left)); pointer-events:none; }
  #vfxRight { right:0; top:var(--ed-menu-bar-height); height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height)); width:var(--vfx-right); border-left:1px solid #484340; background-color:#201F1E; }
  #vfxTracks { left:0; bottom:var(--ed-status-bar-height); height:var(--vfx-track); width:calc(100% - var(--vfx-right)); border-top:1px solid #514B47; }
@@ -52,7 +56,12 @@
  #guides { position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; }
  #vfxTracks.expanded { height:46%; }
  #vfxView.expanded, #vfxSide.expanded { height:calc(54% - var(--ed-menu-bar-height) - 42px - var(--ed-status-bar-height)); }
- #scrub { flex:1; height:15px; background-color:#302D2B; padding:0; border:none; }
+ #scrub, #fxParamSlider { flex:1; height:15px; background-color:#302D2B; padding:0; border:none; }
+ #fxParamSlider { width:100%; }
+ #fxParamFields, #fxParamPanel, .paramValue { width:100%; }
+ #fxParamPanel .toolRow input[type="text"], #fxParamPanel .toolRow select { font-size:12px; min-width:0; }
+ #fxParamPanel .paramSwatch { height:24px; width:28px; cursor:pointer; border-radius:3px; }
+ #fxParamPanel .paramReset { font-size:12px; height:23px; }
  #ruler { height:25px; }
  #vfxStatus, #sourceState, #vfxStats { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:12px; color:#D2CBC6; }
  #vfxStatus { width:100%; height:28px; padding:5px 12px; color:#EFC6AC; background-color:#201F1E; }
@@ -83,6 +92,25 @@
 	#fxGraph .fxBar { flex: 1; min-width: 0; height: 100%; pointer-events: none; }
 	#fxRecipe, #fxRange { color: #BCB6B1; font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 	#fxRecipe { width: 100%; padding: 0 8px; }
+ #galleryTools { top:var(--ed-menu-bar-height); left:0; width:calc(100% - var(--vfx-right)); height:42px; padding:0 10px; }
+ #galleryReview { top:calc(var(--ed-menu-bar-height) + 42px); left:0; width:var(--vfx-left); height:calc(100% - var(--ed-menu-bar-height) - 42px - var(--ed-status-bar-height) - var(--vfx-track)); padding:7px 10px; overflow-y:auto; }
+ #galleryShelf { right:0; top:var(--ed-menu-bar-height); width:var(--vfx-right); height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height)); background-color:#201F1E; padding:7px 10px; border-left:1px solid #484340; }
+ #galleryStrip { left:0; bottom:var(--ed-status-bar-height); width:calc(100% - var(--vfx-right)); height:var(--vfx-track); padding:6px 10px; }
+ #galleryCards { width:100%; height:calc(100% - 139px); overflow-y:auto; }
+ #galleryCard { display:none; }
+ .galleryCard { width:100%; height:76px; display:flex; align-items:center; background-color:#292726; margin-bottom:4px; gap:8px; padding:5px; border-radius:5px; cursor:pointer; }
+ .galleryCard:hover { background-color:#443B37; }
+ .galleryCard.selected { background-color:#633E36; }
+ .galleryCard div, .galleryCard span { pointer-events:none; }
+ .galleryThumb { width:112px; height:63px; }
+ .galleryName, .galleryCaption, #galleryMessage { width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+ .galleryName { color:#FFF4EE; font-size:13px; height:22px; }
+ .galleryCaption, #galleryMessage { color:#D9BCAB; font-size:12px; height:22px; }
+ #galleryReview .line { width:100%; height:25px; font-size:13px; }
+ #galleryReview .note { width:100%; color:#C8BFB9; font-size:12px; margin-bottom:8px; }
+ #galleryImages { width:100%; height:calc(100% - 102px); cursor:pointer; }
+ #galleryScrub { flex:1; height:15px; background-color:#302D2B; padding:0; border:none; }
+ #galleryTime { width:105px; }
 </style>
 </head>
 <body>
@@ -101,13 +129,69 @@
  </div>
  <img id="vfxView" src="square.png" />
  <div id="vfxSide" class="vfxPanel">
-  <div class="toolRow"><select class="grow" id="vfxPreset" onchange="openPreset" title="Open an editable copy. Save creates a new project asset."><option value="" selected disabled>Effect library</option></select></div>
+  <div class="toolRow"><select class="grow" id="vfxPreset" onchange="openPreset" title="Open an editable copy. Save creates a new project asset."><option value="" selected disabled>Effect library</option></select><button id="openGallery" onclick="openGallery" title="Browse presets and compare variations">Gallery</button></div>
+  <div class="toolRow">
+   <select id="previewResolution" onchange="previewRender" title="Preview resolution for eligible weighted particles. Adaptive uses projected particle coverage.">
+    <option value="full" selected>Full</option><option value="half">Half</option><option value="quarter">Quarter</option><option value="adaptive">Adaptive</option>
+   </select>
+   <span class="faint" id="previewOverdrawLabel">Overdraw</span><input type="checkbox" id="previewOverdraw" onchange="previewRender" title="Visualize particle overlap in the preview and captures" />
+  </div>
+  <div class="toolRow">
+   <span class="faint">GPU quality</span>
+   <select class="grow" id="previewQuality" onchange="previewRender" title="Preview GPU density and cinematic lighting at a fixed budget. Layer priorities can change each layer's share.">
+    <option value="100" selected>100%</option><option value="75">75%</option><option value="50">50%</option><option value="25">25%</option>
+   </select>
+  </div>
   <div class="section">Effect</div>
   <input type="text" id="effectName" onsubmit="effectField" />
   <div id="sourceState">Built-in</div>
   <div class="toolRow"><span class="faint">Seed</span><input type="text" id="vfxSeed" class="grow" onsubmit="effectField" /></div>
   <div class="toolRow"><span class="faint">Wind</span>
    <input id="windX" type="text" class="grow" title="X" onsubmit="effectField" /><input id="windY" type="text" class="grow" title="Y" onsubmit="effectField" /><input id="windZ" type="text" class="grow" title="Z" onsubmit="effectField" />
+  </div>
+  <div id="previewTriggerRow" class="toolRow"><span class="faint">At start</span>
+   <select class="grow" id="previewTrigger" onchange="previewTrigger" title="Fire a named trigger at the start of each preview. This does not change the saved effect."></select>
+  </div>
+  <div class="toolRow">
+   <span class="section grow">Parameters</span>
+   <select class="grow" id="fxParamType" title="New parameter type"><option value="float" selected>Float</option><option value="color">Color</option><option value="vector">Vector</option></select>
+   <button class="glyph accent" id="fxParamAdd" title="Add an exposed parameter" onclick="fxParamAdd">&#xE145;</button>
+  </div>
+  {{define "paramValue"}}
+   <div id="fx{{.}}FloatRow" class="toolRow">
+    <span class="faint">{{.}}</span><input id="fx{{.}}Float" class="grow" type="text" onsubmit="fxParamSubmit" />
+   </div>
+   <div id="fx{{.}}VectorRow" class="paramValue">
+    <span class="faint">{{.}} XYZ</span>
+    <div class="toolRow">
+     <input id="fx{{.}}X" type="text" class="grow" title="X" onsubmit="fxParamSubmit" />
+     <input id="fx{{.}}Y" type="text" class="grow" title="Y" onsubmit="fxParamSubmit" />
+     <input id="fx{{.}}Z" type="text" class="grow" title="Z" onsubmit="fxParamSubmit" />
+    </div>
+   </div>
+   <div id="fx{{.}}ColorRow" class="toolRow">
+    <span class="faint">{{.}}</span><input id="fx{{.}}Color" type="text" class="grow" title="#RRGGBB or #RRGGBBAA" onsubmit="fxParamSubmit" />
+    <div id="fx{{.}}Swatch" class="paramSwatch" title="Choose color" onclick="fxParamColor"></div>
+   </div>
+  {{end}}
+  <div id="fxParamPanel">
+   <div class="toolRow">
+    <select id="fxParamPick" class="grow" onchange="fxParamPick" title="Select an exposed parameter"></select>
+    <button class="glyph" id="fxParamRemove" title="Remove an unbound parameter" onclick="fxParamRemove">&#xE872;</button>
+   </div>
+   <div id="fxParamFields">
+    <div class="toolRow"><span class="faint">Name</span><input id="fxParamName" type="text" class="grow" title="Renames the parameter across all layers" onsubmit="fxParamSubmit" /></div>
+    <div id="fxParamRange" class="toolRow"><span class="faint">Range</span>
+     <input id="fxParamMin" type="text" class="grow" title="Minimum" onsubmit="fxParamSubmit" />
+     <input id="fxParamMax" type="text" class="grow" title="Maximum" onsubmit="fxParamSubmit" />
+    </div>
+    {{template "paramValue" "Default"}}
+    {{template "paramValue" "Preview"}}
+    <div class="toolRow">
+     <input id="fxParamSlider" type="range" title="Adjust the preview without editing the saved default" onchange="fxParamSlide" />
+     <button class="paramReset" id="fxParamReset" title="Clear all preview overrides" onclick="fxParamReset">Reset all</button>
+    </div>
+   </div>
   </div>
   <div class="section">Layers</div>
   <div class="toolRow"><select class="grow" id="vfxRecipe"></select><button class="accent" id="addLayer" onclick="addLayer">Add</button></div>
@@ -116,6 +200,20 @@
    <button class="grow" id="duplicateLayer" onclick="duplicateLayer">Duplicate</button>
    <button class="glyph" id="deleteLayer" title="Delete layer" onclick="deleteLayer">&#xE872;</button>
   </div>
+  <div class="toolRow">
+   <button id="layerLock" class="grow" onclick="layerLock" title="Protect the selected layer against changes">Lock</button>
+   <button class="grow" id="copyTrack" onclick="copyTrack">Copy</button><button class="grow" id="pasteTrack" onclick="pasteTrack">Paste</button>
+  </div>
+  <div class="section">Folders</div>
+  <div class="toolRow"><input id="trackGroup" type="text" class="grow" placeholder="Folder/Subfolder" title="Use / between folder names. Clear to ungroup." onsubmit="assignFolder" /><button onclick="assignFolder">Move</button></div>
+  <div class="toolRow"><select id="folderFilter" class="grow" onchange="filterFolder" title="Filter timeline by folder"></select><button onclick="muteFolder" title="Mute or unmute visible tracks">M</button><button onclick="soloFolder" title="Solo or clear solo on visible tracks">S</button></div>
+  <div class="toolRow"><input type="text" id="importFolder" class="grow" placeholder="New folder" /><button onclick="nestEffect" title="Import an editable copy of a project effect into this folder">Nest effect</button></div>
+  <div class="section">Local recipes</div>
+  <div class="toolRow"><input id="localRecipe" type="text" class="grow" placeholder="Recipe name" /><button onclick="makeRecipe">Create</button></div>
+  <div class="toolRow"><button class="grow" onclick="publishRecipe" title="Publish this layer as defaults for its local recipe. Other instances retain overrides.">Update all</button><button class="grow" onclick="detachRecipe">Detach</button></div>
+  <div class="section">Stage preview</div>
+  <div class="toolRow"><input id="previewJoint" type="text" class="grow" placeholder="Joint ID (optional)" /><button id="followStage" onclick="followStage" title="Follow the last entity selected in Stage, optionally at an animated joint">Follow selection</button></div>
+  <div class="toolRow"><button id="showVolume" onclick="showVolume" title="Drag to move. Shift + drag to resize. Escape cancels.">Show volume</button><button id="detachStage" onclick="detachStage">Reset source</button></div>
   <div class="section">Markers</div>
   <div class="toolRow"><input type="text" id="newMarker" class="grow" placeholder="Marker name" onsubmit="markerEnter" /><button onclick="addMarker" title="Place at the playhead">Add</button></div>
   <div id="markers">
@@ -132,6 +230,7 @@
    <button class="glyph" title="Next frame" onclick="stepForward">&#xE044;</button>
    <button id="loop" title="Toggle looping" onclick="loop">Loop</button>
    <button id="speed" title="Change playback speed" onclick="speed">1x</button>
+   <button id="moveSource" title="Preview trails and distance emission on a circular path" onclick="moveSource">Move source</button>
    <button id="resizeTracks" class="glyph" title="Expand or collapse timeline" onclick="resizeTracks">&#xE5D7;</button>
    <div class="grow"></div><span id="vfxStats">0 live</span>
   </div>
@@ -169,16 +268,41 @@
 	<div class="fxTitle">Layer inspector</div>
 	<div class="fxRow"><span class="fxLabel">Name</span><input id="fxName" type="text" onsubmit="fxSubmit" /></div>
 	<div id="fxRecipe">Recipe</div>
+	<div class="fxBox" id="fxBindings">
+		{{template "fxHeading" "Parameter bindings"}}
+		<div class="fxBody">
+			<div class="fxRow"><span class="fxLabel">Property</span><select id="fxBindTarget" onchange="fxBindTarget" title="Choose a layer property. Bound properties show their parameter."></select></div>
+			<div class="fxRow"><span class="fxLabel" id="fxBindLabel">Multiply by</span><select id="fxBindSource" onchange="fxBindSource" title="Use one exposed parameter to drive multiple properties or layers."></select></div>
+		</div>
+	</div>
 	<div class="fxBox">
 		{{template "fxHeading" "Emission"}}
 		<div class="fxBody">
 			<div class="fxRow"><span class="fxLabel">Rate / s</span><input id="fxRate" type="text" onsubmit="fxSubmit" /></div>
+			<div class="fxRow"><span class="fxLabel">Rate / unit</span><input id="fxRatePerUnit" type="text" title="Extra births per world unit traveled. Move the emitter to see them." onsubmit="fxSubmit" /></div>
 			<div class="fxRow"><span class="fxLabel">Capacity</span><input id="fxCapacity" type="text" onsubmit="fxSubmit" /></div>
+			<div class="fxRow"><span class="fxLabel">GPU priority</span><select id="fxQualityPriority" onchange="fxSubmit" title="Under load, background layers reduce density and lighting first. Critical layers keep full lighting and capped density. CPU layers always keep full density.">
+				<option value="background">Background</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="critical">Critical</option>
+			</select></div>
 			<div class="fxRow"><span class="fxLabel">Lifetime (s)</span><input id="fxMin" type="text" title="Minimum" onsubmit="fxSubmit" /><input id="fxMax" type="text" title="Maximum" onsubmit="fxSubmit" /></div>
 			<div class="fxRow"><span class="fxLabel">Spawn</span><select id="fxSpawn" onchange="fxSubmit">
-				<option value="disk">Disk</option><option value="ring">Ring</option><option value="sphere">Sphere</option><option value="ball">Ball</option>
+				<option value="disk">Disk</option><option value="ring">Ring</option><option value="sphere">Sphere</option><option value="ball">Ball</option><option value="path">Path</option>
+				<option value="box">Box surface</option><option value="surface">Mesh surface</option>
 			</select></div>
-			<div class="fxRow"><span class="fxLabel">Radius</span><input id="fxRadius" type="text" onsubmit="fxSubmit" /></div>
+			<div class="fxRow" id="fxLaunch"><span class="fxLabel" title="Initial speed along each face normal. Negative values launch inward.">Normal speed</span><input id="fxNormalSpeed" type="text" onsubmit="fxSubmit" /></div>
+			<div id="fxSurface" class="fxBody">
+				<div class="fxRow"><button class="fxStretch" onclick="fxBakeSurface" title="Copy a static mesh into this layer. Bake again to pick up geometry changes.">Bake project mesh</button></div>
+				{{template "fxPager" "Face"}}
+				<div class="fxRow"><span class="fxLabel">Go to face</span><input id="fxFaceIndex" type="text" onsubmit="fxSubmit" /></div>
+				<div class="fxRow"><span class="fxLabel">Vertex A</span>{{template "fxVector" "FaceA"}}</div>
+				<div class="fxRow"><span class="fxLabel">Vertex B</span>{{template "fxVector" "FaceB"}}</div>
+				<div class="fxRow"><span class="fxLabel">Vertex C</span>{{template "fxVector" "FaceC"}}</div>
+			</div>
+			<div id="fxRadiusRow" class="fxRow"><span class="fxLabel">Radius</span><input id="fxRadius" type="text" onsubmit="fxSubmit" /></div>
+			<div id="fxPath" class="fxBody">
+				{{template "fxPager" "Point"}}
+				<div class="fxRow"><span class="fxLabel" title="Particles spawn uniformly along the lines between these points, relative to the emitter.">Path XYZ</span>{{template "fxVector" "Point"}}</div>
+			</div>
 			<div class="fxRow"><span class="fxLabel">Offset</span>{{template "fxVector" "Offset"}}</div>
 		</div>
 	</div>
@@ -190,9 +314,21 @@
 					<option value="size">Size</option><option value="opacity">Opacity</option><option value="color">Color</option>
 				</select><span class="fxStretch" id="fxRange">0 to 1</span>
 			</div>
-			<div id="fxGraph" title="Click to select a key. Drag vertically to change its value." onmousedown="fxGraphDown" onmousemove="fxGraphMove" ondragend="fxGraphUp">{{range count 88}}<div class="fxBar"></div>{{end}}</div>
+			<div id="fxGraph" title="Select a key. Drag horizontally to retime interior keys or vertically to change size or opacity." onmousedown="fxGraphDown" onmousemove="fxGraphMove" ondragend="fxGraphUp">{{range count 88}}<div class="fxBar"></div>{{end}}</div>
 			{{template "fxPager" "Key"}}
 			<div class="fxRow"><span class="fxLabel">Value</span><input id="fxValue" type="text" onsubmit="fxSubmit" /><div id="fxSwatch" title="Choose color" onclick="fxColor"></div></div>
+			<div id="fxCurveTiming" class="fxBody">
+				<div class="fxRow"><span class="fxLabel">Key age</span><input id="fxCurveTime" type="text" title="Normalized age, from 0 at birth to 1 at death" onsubmit="fxSubmit" /></div>
+				<div id="fxCurveSegment" class="fxRow"><span class="fxLabel">To next key</span><select id="fxCurveEase" onchange="fxSubmit">
+					<option value="linear">Linear</option><option value="step">Hold</option><option value="smooth">Smooth</option>
+					<option value="in">Ease in</option><option value="out">Ease out</option><option value="bezier">Cubic Bézier</option>
+				</select></div>
+				<div id="fxCurveHandles" class="fxBody">
+					<div class="fxRow"><span class="fxLabel">Out XY</span><input id="fxCurveX1" type="text" title="Outgoing time, 0 to 1" onsubmit="fxSubmit" /><input id="fxCurveY1" type="text" title="Outgoing blend, 0 to 1" onsubmit="fxSubmit" /></div>
+					<div class="fxRow"><span class="fxLabel">In XY</span><input id="fxCurveX2" type="text" title="Incoming time, 0 to 1" onsubmit="fxSubmit" /><input id="fxCurveY2" type="text" title="Incoming blend, 0 to 1" onsubmit="fxSubmit" /></div>
+				</div>
+			</div>
+			<div id="fxCurveVariation" class="fxRow"><span class="fxLabel" title="Random multiplier per particle, stable for its lifetime. Set both to 1 for no variation.">Scale range</span><input id="fxCurveMin" type="text" title="Minimum multiplier, 0 to 1" onsubmit="fxSubmit" /><input id="fxCurveMax" type="text" title="Maximum multiplier, 0 to 1" onsubmit="fxSubmit" /></div>
 		</div>
 	</div>
 	<div class="fxBox">
@@ -211,6 +347,18 @@
 		</div>
 	</div>
 	<div class="fxBox">
+		{{template "fxHeading" "Space and attachment"}}
+		<div class="fxBody">
+			<div class="fxRow"><span class="fxLabel">Space</span><select id="fxSpace" onchange="fxSubmit" title="Local particles stay attached. World particles can drift away.">
+				<option value="world">World</option><option value="local">Local</option>
+			</select></div>
+			<div class="fxRow"><span class="fxLabel">Attach to</span><select id="fxAttach" onchange="fxSubmit"></select></div>
+			<div class="fxRow" id="fxAnchorRow"><span class="fxLabel">Anchor</span><input id="fxAnchor" type="text" placeholder="Anchor name" title="Name supplied by the game for an entity, socket or transform" onsubmit="fxSubmit" /></div>
+			<div class="fxRow" id="fxInheritTransformRow"><span class="fxLabel">Transform</span><input id="fxInheritTransform" type="checkbox" onchange="fxSubmit" title="Inherit the attachment's rotation and scale at birth" /></div>
+			<div class="fxRow"><span class="fxLabel">Velocity mix</span><input id="fxInheritVelocity" type="text" title="Fraction of emitter velocity added at birth, from 0 to 1" onsubmit="fxSubmit" /></div>
+		</div>
+	</div>
+	<div class="fxBox">
 		{{template "fxHeading" "Motion"}}
 		<div class="fxBody">
 			<div class="fxRow"><span class="fxLabel">Velocity</span>{{template "fxVector" "Velocity"}}</div>
@@ -221,15 +369,65 @@
 			<div id="fxMotionFields" class="fxBody">
 				<div class="fxRow"><span class="fxLabel">Behavior</span><select id="fxType" onchange="fxSubmit">
 					<option value="drag">Drag</option><option value="vortex">Vortex</option><option value="turbulence">Turbulence</option>
+					<option value="attract">Attract</option><option value="repel">Repel</option><option value="oscillate">Oscillate</option>
+					<option value="curl">Curl noise</option><option value="spline">Follow spline</option><option value="morph">Morph to points</option>
+					<option value="field">Vector field</option><option value="flock">Flock</option>
 				</select></div>
 				<div class="fxRow"><span class="fxLabel">Strength</span><input id="fxStrength" type="text" title="Vortex uses radians per second" onsubmit="fxSubmit" /></div>
 				<div id="fxVortex" class="fxRow"><span class="fxLabel">Axis</span>{{template "fxVector" "Axis"}}</div>
+				<div id="fxRateRow" class="fxRow"><span class="fxLabel">Frequency</span><input id="fxFrequency" type="text" title="Cycles per second for oscillation or cells per unit for noise" onsubmit="fxSubmit" /></div>
 				<div id="fxTurbulence" class="fxBody">
-					<div class="fxRow"><span class="fxLabel">Frequency</span><input id="fxFrequency" type="text" onsubmit="fxSubmit" /></div>
 					<div class="fxRow"><span class="fxLabel">Speed</span><input id="fxSpeed" type="text" onsubmit="fxSubmit" /></div>
 					<div class="fxRow"><span class="fxLabel">Seed</span><input id="fxSeed" type="text" onsubmit="fxSubmit" /></div>
 				</div>
+				<div class="fxRow" id="fxForceCenter"><span class="fxLabel">Center</span>{{template "fxVector" "MotionCenter"}}</div>
+				<div class="fxRow" id="fxForceRadius"><span class="fxLabel">Radius</span><input id="fxMotionRadius" type="text" title="Field half-width, neighbor radius or force falloff. Zero gives attract and repel unlimited range." onsubmit="fxSubmit" /></div>
+				<div class="fxRow" id="fxFieldRow"><span class="fxLabel">Grid side</span><input id="fxFieldSide" type="text" title="2 to 16 samples per axis. Resizing resamples the grid." onsubmit="fxSubmit" /></div>
+				<div id="fxNodes" class="fxBody">
+					{{template "fxPager" "Node"}}
+					<div class="fxRow"><span class="fxLabel">Go to node</span><input id="fxNodeIndex" type="text" onsubmit="fxSubmit" /></div>
+					<div class="fxRow"><span class="fxLabel" id="fxNodeLabel">Point</span>{{template "fxVector" "Node"}}</div>
+				</div>
 				<div class="fxRow"><span class="fxLabel">Order</span><button class="fxStretch" data-op="earlier" onclick="fxOrder">Earlier</button><button class="fxStretch" data-op="later" onclick="fxOrder">Later</button></div>
+			</div>
+		</div>
+	</div>
+	<div class="fxBox">
+		{{template "fxHeading" "Collisions"}}
+		<div class="fxBody">
+			<div class="fxRow"><span class="fxLabel">Collider</span><select id="fxCollider" onchange="fxSubmit" title="Sweep world-space particles against a surface each tick">
+				<option value="">None</option><option value="plane">Plane</option><option value="sphere">Sphere</option><option value="box">Box</option><option value="scene">Scene query</option><option value="depth">Opaque depth</option>
+			</select></div>
+			<div class="fxBody" id="fxColliderFields">
+				<div class="fxRow" id="fxSceneHint"><span class="faint">Scene queries require a game binding.</span></div>
+				<div class="fxRow" id="fxDepthHint"><span class="faint" title="Bounce or slide on visible surfaces. Kills and events require CPU scene queries.">GPU depth or CPU scene query</span></div>
+				<div class="fxRow" id="fxCenterRow"><span class="fxLabel" title="World position of the center or point on the plane">Center</span>{{template "fxVector" "Center"}}</div>
+				<div class="fxRow" id="fxNormalRow"><span class="fxLabel" title="Plane facing direction. A zero vector defaults to up.">Normal</span>{{template "fxVector" "Normal"}}</div>
+				<div class="fxRow" id="fxSphereRow"><span class="fxLabel">Radius</span><input id="fxSphereRadius" type="text" onsubmit="fxSubmit" /></div>
+				<div class="fxRow" id="fxExtentRow"><span class="fxLabel">Half extents</span>{{template "fxVector" "Extent"}}</div>
+				<div class="fxRow"><span class="fxLabel">Response</span><select id="fxResponse" onchange="fxSubmit">
+					<option value="kill">Kill</option><option value="bounce">Bounce</option><option value="slide">Slide</option>
+				</select></div>
+				<div class="fxRow" id="fxBounceRow"><span class="fxLabel">Restitution</span><input id="fxBounce" type="text" title="Fraction of normal speed retained, from 0 to 1" onsubmit="fxSubmit" /></div>
+				<div class="fxRow" id="fxFrictionRow"><span class="fxLabel">Friction</span><input id="fxFriction" type="text" title="Fraction of tangential speed lost, from 0 to 1" onsubmit="fxSubmit" /></div>
+			</div>
+		</div>
+	</div>
+	<div class="fxBox">
+		{{template "fxHeading" "Receive events"}}
+		<div class="fxBody">
+			{{template "fxPager" "Event"}}
+			<div class="fxBody" id="fxEventFields">
+				<div class="fxRow"><span class="fxLabel">Emit on</span><select id="fxEventOn" onchange="fxSubmit">
+					<option value="trigger">Named trigger</option><option value="birth">Birth</option><option value="death">Death</option>
+					<option value="collision">Collision</option><option value="threshold">Age threshold</option><option value="distance">Distance traveled</option>
+				</select></div>
+				<div class="fxRow" id="fxSourceRow"><span class="fxLabel">Source</span><select id="fxEventSource" onchange="fxSubmit" title="The source particle supplies the new emission point"></select></div>
+				<div class="fxRow" id="fxTriggerRow"><span class="fxLabel">Trigger</span><input id="fxTriggerName" type="text" title="Choose this name under At start to preview it" onsubmit="fxSubmit" /></div>
+				<div class="fxRow" id="fxThresholdRow"><span class="fxLabel" id="fxThresholdLabel">Spacing</span><input id="fxThreshold" type="text" title="Normalized age or distance between events in world units" onsubmit="fxSubmit" /></div>
+				<div class="fxRow"><span class="fxLabel">Count</span><input id="fxEventBirths" type="text" title="Number of particles to emit for each event" onsubmit="fxSubmit" /></div>
+				<div class="fxRow" id="fxEventVelocityRow"><span class="fxLabel">Velocity mix</span><input id="fxEventVelocity" type="text" title="Fraction of source particle velocity to inherit, from 0 to 1" onsubmit="fxSubmit" /></div>
+				<div class="fxRow"><span class="fxLabel">Budget / tick</span><input id="fxEventBudget" type="text" title="Shared by all events on this layer. Zero uses capacity up to 4,096 secondary births per tick." onsubmit="fxSubmit" /></div>
 			</div>
 		</div>
 	</div>
@@ -244,6 +442,7 @@
 				<option value="decal">Decal</option><option value="distortion">Distortion</option><option value="light">Light</option>
 			</select></div>
 			<div id="fxBeam" class="fxBody">
+				<div class="fxRow"><span class="fxLabel">Aim anchor</span><input id="fxAim" type="text" placeholder="Optional name" title="External destination anchor. Target sets the fallback offset." onsubmit="fxSubmit" /></div>
 				<div class="fxRow"><span class="fxLabel">Target</span>{{template "fxVector" "Target"}}</div>
 				<div class="fxRow"><span class="fxLabel">Coil radius</span><input id="fxCoil" type="text" onsubmit="fxSubmit" /></div>
 				<div class="fxRow"><span class="fxLabel">Turns</span><input id="fxTurns" type="text" title="Negative reverses winding. Zero disables the helix." onsubmit="fxSubmit" /></div>
@@ -263,7 +462,91 @@
 			<div id="fxFlipbook" class="fxRow"><span class="fxLabel">Cols / rows</span><input id="fxColumns" type="text" title="Flipbook columns" onsubmit="fxSubmit" /><input id="fxRows" type="text" title="Flipbook rows" onsubmit="fxSubmit" /></div>
 		</div>
 	</div>
+	<div id="fxCinematic" class="fxBox">
+		{{template "fxHeading" "Cinematic material"}}
+		<div class="fxBody">
+			<div id="fxLightingRow" class="fxRow"><span class="fxLabel">Lighting</span><select id="fxLighting" onchange="fxSubmit" title="Six-way lighting uses a pair of RGB maps on a billboard">
+				<option value="unlit">Unlit</option><option value="lit">Lit</option><option value="sixWay">Six-way maps</option>
+			</select></div>
+			<div id="fxSixWayFields" class="fxBody">
+				<div class="fxRow"><span class="fxLabel">Positive XYZ</span><button class="fxStretch" id="fxPositive" onclick="fxMap">Choose texture</button></div>
+				<div class="fxRow"><span class="fxLabel">Negative XYZ</span><button class="fxStretch" id="fxNegative" onclick="fxMap">Choose texture</button></div>
+			</div>
+			<div id="fxVolumeRow" class="fxRow"><span class="fxLabel">Volume</span><input id="fxVolume" type="checkbox" onchange="fxSubmit" title="Ray march smoke in an ellipsoid. Size sets width and aspect scales height." /></div>
+			<div id="fxDensityRow" class="fxRow"><span class="fxLabel">Density</span><input id="fxDensity" type="text" title="Volume density per meter, up to 64. Zero uses 1." onsubmit="fxSubmit" /></div>
+			<div id="fxVoxelsRow" class="fxRow"><span class="fxLabel">Atlas side</span><input id="fxVoxels" type="text" title="Use an N by N atlas of volume slices in red. Choose 2 to 16, or 0 for a flat mask." onsubmit="fxSubmit" /></div>
+			<div id="fxPatternRow" class="fxRow"><span class="fxLabel">Pattern</span><select id="fxPattern" onchange="fxSubmit" title="Animate a procedural opacity mask">
+				<option value="">None</option><option value="rings">Rings</option><option value="veins">Veins</option><option value="cells">Cells</option><option value="rays">Rays</option>
+			</select></div>
+			<div id="fxPatternFrequencyRow" class="fxRow"><span class="fxLabel">Frequency</span><input id="fxPatternFrequency" type="text" title="Pattern frequency up to 128. Zero uses 4." onsubmit="fxSubmit" /></div>
+			<div id="fxScatteringFields" class="fxBody">
+				<div class="fxRow"><span class="fxLabel">Scattering</span><input id="fxScattering" type="text" title="From -0.95 backward to 0.95 forward. Zero scatters evenly." onsubmit="fxSubmit" /></div>
+				<div class="fxRow"><span class="fxLabel">Self-shadow</span><input id="fxShadow" type="text" title="Approximate self-shadow strength from 0 to 1" onsubmit="fxSubmit" /></div>
+			</div>
+			<div id="fxFresnelRow" class="fxRow"><span class="fxLabel">Fresnel</span><input id="fxFresnel" type="text" title="Rim emission from 0 to 16" onsubmit="fxSubmit" /></div>
+			<div id="fxNormalMapRow" class="fxRow"><span class="fxLabel">Normal map</span><button class="fxStretch" id="fxNormalMap" onclick="fxMap">Choose texture</button></div>
+			<div class="fxRow"><span class="fxLabel">Flow U / V</span><input id="fxFlowU" type="text" title="Horizontal UV cycles over particle lifetime" onsubmit="fxSubmit" /><input id="fxFlowV" type="text" title="Vertical UV cycles over particle lifetime" onsubmit="fxSubmit" /></div>
+			<div class="fxRow"><span class="fxLabel">Erosion</span><input id="fxErosion" type="text" title="Dissolve threshold at death from 0 to 1" onsubmit="fxSubmit" /></div>
+			<div id="fxEdgeRow" class="fxRow"><span class="fxLabel">Edge glow</span><input id="fxEdge" type="text" title="Emission along the dissolve edge from 0 to 16" onsubmit="fxSubmit" /></div>
+		</div>
+	</div>
 </div>
+ </div>
+ <div class="vfxPanel toolRow" id="galleryTools">
+  <button id="galleryClose" onclick="galleryClose">Back to editor</button>
+  <span class="grow galleryName" id="galleryTitle">Effect gallery</span>
+  <button id="galleryFit" title="Frame the sampled effects together" onclick="galleryFit">Fit view</button>
+  <button id="galleryOverdraw" title="Inspect layered transparency in the viewport" onclick="galleryOverdraw">Overdraw</button>
+  <button id="galleryCompare" onclick="galleryCompare">Show draft</button>
+  <button class="accent" id="galleryUse" onclick="galleryUse">Open preset</button>
+ </div>
+ <div class="vfxPanel" id="galleryShelf">
+  <div class="toolRow">
+   <button id="galleryPresets" class="grow" onclick="galleryPresets">Presets</button>
+   <button id="galleryVariants" class="grow" onclick="galleryVariants">Variations</button>
+  </div>
+  <div class="toolRow">
+   <span class="faint">Draft profile</span>
+   <select id="galleryProfile" class="grow" title="Pin your working draft as authored or bake a platform variation"><option selected value="">As authored</option><option value="desktop">Desktop</option><option value="handheld">Handheld</option><option value="mobile">Mobile</option></select>
+  </div>
+  <div class="toolRow">
+   <input type="text" id="galleryName" class="grow" placeholder="Variation name" />
+   <button id="galleryStore" onclick="galleryStore" title="Keep an in-memory copy of the working draft">Pin draft</button>
+  </div>
+  <div class="toolRow"><span class="faint grow" id="galleryCount">Gallery</span><button id="galleryDiscard" onclick="galleryDiscard">Discard</button></div>
+  <div id="galleryCards">
+   <div class="galleryCard" id="galleryCard" onclick="galleryPick">
+    <div class="galleryThumb"></div>
+    <div class="grow"><div class="galleryName">Effect</div><div class="galleryCaption">Category</div></div>
+   </div>
+  </div>
+ </div>
+ <div class="vfxPanel" id="galleryReview">
+  <div class="section">Review</div>
+  <div class="note" id="gallerySummary">Select an effect</div>
+  <div class="line" id="galleryCapacity">Capacity</div>
+  <div class="line" id="galleryLive">Playback</div>
+  <div class="section">Camera</div>
+  <div class="toolRow"><button class="grow" id="galleryFront" onclick="galleryAngle">Front</button><button class="grow" id="gallerySide" onclick="galleryAngle">Side</button><button class="grow" id="galleryBack" onclick="galleryAngle">Back</button></div>
+  <div class="toolRow"><span class="faint">Lighting</span>
+   <select class="grow" id="galleryStudio" onchange="galleryLighting"><option value="night" selected>Night</option><option value="studio">Studio</option><option value="day">Day</option></select>
+  </div>
+  <div class="section">Motion review</div>
+  <div class="line" id="galleryChange">Mean change</div>
+  <div class="line" id="galleryFlicker">Peak flicker</div>
+  <div class="line" id="galleryDelta">Draft difference</div>
+  <div class="line" id="galleryMotion">Motion difference</div>
+  <div class="toolRow"><button id="galleryWorst" class="grow" onclick="galleryWorst">Jump to largest change</button></div>
+ </div>
+ <div class="vfxPanel" id="galleryStrip">
+  <div class="toolRow">
+   <button id="galleryPlay" onclick="galleryPlay">Play</button>
+   <input type="range" id="galleryScrub" onchange="galleryScrub" />
+   <span id="galleryTime">0.00 s</span>
+  </div>
+  <div class="toolRow"><span class="grow" id="galleryRange">Candidate samples</span><span class="faint">CPU estimates · Verify in the Vulkan viewport</span></div>
+  <div id="galleryImages" onclick="gallerySample" title="Click a frame to seek the Vulkan preview"></div>
+  <div id="galleryMessage">Ready</div>
  </div>
 </body>
 </html>

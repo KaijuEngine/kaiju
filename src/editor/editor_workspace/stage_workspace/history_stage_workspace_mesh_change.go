@@ -6,7 +6,10 @@
 
 package stage_workspace
 
-import "kaijuengine.com/editor/editor_stage_manager"
+import (
+	"kaijuengine.com/editor/editor_stage_manager"
+	"kaijuengine.com/engine/stages"
+)
 
 type detailsMeshChangeHistory struct {
 	workspace  *StageWorkspace
@@ -18,6 +21,8 @@ type detailsMeshChangeHistory struct {
 	toMatId    string
 	fromTexIds []string
 	toTexIds   []string
+	fromShader []stages.EntityDescriptionShaderDataField
+	toShader   []stages.EntityDescriptionShaderDataField
 	toStateSet bool
 }
 
@@ -39,6 +44,7 @@ func (h *detailsMeshChangeHistory) apply(meshId string) bool {
 		if !h.workspace.setEntityMaterial(h.entity, h.fromMatId, h.fromTexIds) {
 			return false
 		}
+		restoreShaderValues(h.entity, h.fromShader)
 	case h.toMeshId:
 		if !h.toStateSet {
 			break
@@ -46,6 +52,7 @@ func (h *detailsMeshChangeHistory) apply(meshId string) bool {
 		if !h.workspace.setEntityMaterial(h.entity, h.toMatId, h.toTexIds) {
 			return false
 		}
+		restoreShaderValues(h.entity, h.toShader)
 	}
 	if h.detailsUI != nil {
 		h.detailsUI.setMeshInputValue(meshId)

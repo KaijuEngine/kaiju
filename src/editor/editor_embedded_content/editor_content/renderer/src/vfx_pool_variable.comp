@@ -1,0 +1,5 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#define VFX_POOL
+#define VFX_VARIABLE
+#include "vfx_simulation.glsl"

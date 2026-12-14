@@ -1,0 +1,290 @@
+package automation
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/png"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"kaijuengine.com/automation/mcp"
+	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/editor_embedded_content"
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/engine/stages"
+	lights "kaijuengine.com/engine_entity_data/engine_entity_data_light"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/lighting"
+)
+
+type productionRequest struct {
+	Root                          string
+	Stage                         stages.Stage
+	Profile                       lighting.Profile
+	Bake                          *lighting.Bake
+	Eye, At, Up                   matrix.Vec3
+	FOV                           matrix.Float
+	Width, Height, Frames, Settle int
+}
+type productionReply struct {
+	Data Args
+	PNG  []byte
+}
+
+// The production renderer owns thread-affine native state. Keep it out of
+// the long-running MCP server, and send the private stage over stdin.
+func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Config) (mcp.Result, error) {
+	var empty mcp.Result
+	o := struct {
+		previewOptions
+		Frames, Settle int
+	}{previewOptions: previewOptions{Width: 960, Height: 540}, Frames: 1, Settle: 12}
+	data, err := json.Marshal(a)
+	if err != nil {
+		return empty, err
+	}
+	if err = json.Unmarshal(data, &o); err != nil {
+		return empty, err
+	}
+	if o.Width < 64 || o.Height < 64 || o.Width > 4096 || o.Height > 4096 || o.Frames < 1 || o.Frames > 240 || o.Settle < 0 || o.Settle > 240 {
+		return empty, errors.New("expected 64..4096 pixels, 1..240 frames and 0..240 settle frames")
+	}
+	if o.Time != nil {
+		d, err = d.AtTime(ctx, *o.Time)
+		if err != nil {
+			return empty, err
+		}
+	}
+	scene := previewScene{meshes: map[string]meshData{}, up: matrix.Vec3Up(), fov: 55}
+	if o.Camera != "" {
+		scene.meshes = nil
+	}
+	if o.Camera != "" || o.Eye == nil || o.LookAt == nil {
+		if err = scene.collect(ctx, d, d.Stage.Entities, matrix.Mat4Identity(), o.Camera); err != nil {
+			return empty, err
+		}
+	}
+	if err = scene.frameCamera(o.previewOptions); err != nil {
+		return empty, err
+	}
+	req := productionRequest{d.Files.Root.Name(), d.Stage, cfg.Resolve(d.Stage.Id, runtime.GOOS), cfg.BakeFor(d.Stage.Id, runtime.GOOS), scene.eye, scene.at, scene.up, scene.fov, o.Width, o.Height, o.Frames, o.Settle}
+	data, err = json.Marshal(req)
+	if err != nil {
+		return empty, err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return empty, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, "production-worker")
+	cmd.Stdin = bytes.NewReader(data)
+	var logs bytes.Buffer
+	cmd.Stderr = &logs
+	out, err := cmd.Output()
+	if err != nil {
+		msg := logs.String()
+		return empty, fmt.Errorf("production preview: %w: %s", err, msg[max(0, len(msg)-1600):])
+	}
+	if idx := strings.Index(logs.String(), "Validation Error"); idx >= 0 {
+		return empty, fmt.Errorf("production validation: %s", logs.String()[idx:min(logs.Len(), idx+1600)])
+	}
+	var result productionReply
+	if err = json.Unmarshal(out, &result); err != nil {
+		return empty, fmt.Errorf("production result: %w", err)
+	}
+	return mcp.Result{Data: result.Data, PNG: result.PNG}, nil
+}
+
+// Production capture runs built-in meshes, materials and lights only. Never
+// build or execute project code or resolve absolute workstation paths.
+type previewAssets struct {
+	editor_embedded_content.EditorContent
+	config lighting.Config
+}
+
+func (a *previewAssets) Read(k string) ([]byte, error) {
+	if k == lighting.AssetKey {
+		return json.Marshal(a.config)
+	}
+	if !filepath.IsLocal(k) {
+		return nil, fmt.Errorf("invalid asset key %q", k)
+	}
+	return a.EditorContent.Read(k)
+}
+func (a *previewAssets) ReadText(k string) (string, error) { b, e := a.Read(k); return string(b), e }
+func (a *previewAssets) Exists(k string) bool {
+	return k == lighting.AssetKey || filepath.IsLocal(k) && a.EditorContent.Exists(k)
+}
+
+func RunProductionWorker() error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	writer := os.Stdout
+	os.Stdout = os.Stderr
+	var r productionRequest
+	if err := json.NewDecoder(io.LimitReader(os.Stdin, 128<<20)).Decode(&r); err != nil {
+		return err
+	}
+	d, err := authoring.Open(r.Root, "")
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	if err = r.Profile.Validate(); err != nil {
+		return err
+	}
+	cfg := lighting.Config{Default: r.Profile}
+	if r.Profile.Skylight.Mode == "baked" {
+		if r.Stage.Id == "" || !r.Bake.Matches(r.Profile.Skylight) {
+			return errors.New("missing or outdated visibility bake, run render.bake")
+		}
+		cfg.Default.Skylight.Mode = "off"
+		cfg = cfg.With(r.Stage.Id, "", r.Profile, false).WithBake(r.Stage.Id, "", r.Bake)
+	}
+	assets := &previewAssets{config: cfg}
+	assets.Pfs = d.Files
+	assets.SetProjectContentIndex(d.Cache.List())
+	host := engine.NewHost("Kaiju lighting capture", nil, assets)
+	host.HiddenWindow = true
+	if err = host.Initialize(r.Width, r.Height, 0, 0, nil); err != nil {
+		return err
+	}
+	if err = host.InitializeRenderer(); err != nil {
+		return err
+	}
+	defer host.Teardown()
+	v, _ := host.RenderViews.Default()
+	host.ApplyStageLighting(r.Stage.Id)
+	if v.Lighting() != r.Profile {
+		return errors.New("renderer did not load the requested lighting profile")
+	}
+	cam := host.PrimaryCamera().(*cameras.StandardCamera)
+	cam.SetProperties(r.FOV, .05, max(1000, r.Profile.Distance*2), float32(r.Width), float32(r.Height))
+	cam.SetPositionAndLookAtWithUp(r.Eye, r.At, r.Up)
+	var add func([]stages.EntityDescription, *engine.Entity) error
+	count := 0
+	add = func(list []stages.EntityDescription, parent *engine.Entity) error {
+		for i := range list {
+			s := &list[i]
+			e := host.NewEntity()
+			if parent != nil {
+				e.SetParent(parent)
+			}
+			e.Transform.SetPosition(s.Position)
+			e.Transform.SetRotation(s.Rotation)
+			e.Transform.SetScale(s.Scale)
+			if s.Mesh != "" {
+				if _, err := stages.SetupEntityFromDescription(e, host, s); err != nil {
+					return fmt.Errorf("%s: %w", s.Name, err)
+				}
+			}
+			for _, b := range s.DataBinding {
+				if b.RegistraionKey != lights.BindingKey() {
+					continue
+				}
+				l := lights.LightEntityData{Intensity: 5, Diffuse: matrix.Vec3One(), Specular: matrix.Vec3One(), Ambient: matrix.Vec3{.1, .1, .1}, Constant: 1, Linear: .0014, Quadratic: .000007, Cutoff: .8433914, OuterCutoff: .6360782}
+				raw, err := json.Marshal(b.Fields)
+				if err != nil {
+					return err
+				}
+				if err = json.Unmarshal(raw, &l); err != nil {
+					return err
+				}
+				l.Init(e, host)
+				count++
+			}
+			if err := add(s.Children, e); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err = add(r.Stage.Entities, nil); err != nil {
+		return err
+	}
+	device := host.Window.GpuInstance.PrimaryDevice()
+	device.SetGPUTimingEnabled(true)
+	var samples []rendering.GPUFrameTiming
+	for i := 0; i < r.Settle+4+r.Frames; i++ {
+		host.Update(1.0 / 60)
+		host.Render()
+		if i >= r.Settle+4 {
+			samples = append(samples, device.GPUTiming())
+		}
+	}
+	pixels, err := device.ScreenshotRGBA()
+	if err != nil {
+		return err
+	}
+	size := device.LogicalDevice.SwapChain.Extent
+	w, h := int(size.X()), int(size.Y())
+	if w != r.Width || h != r.Height || len(pixels) != 4*w*h {
+		return fmt.Errorf("unexpected Vulkan output %dx%d (%d bytes)", w, h, len(pixels))
+	}
+	var buf bytes.Buffer
+	if err = png.Encode(&buf, &image.RGBA{Pix: pixels, Stride: w * 4, Rect: image.Rect(0, 0, w, h)}); err != nil {
+		return err
+	}
+	data := LightingTimings(samples)
+	data["target"], data["renderer"], data["width"], data["height"], data["lights"], data["profile"] = "production", "Vulkan", w, h, count, lightingReport(r.Profile)
+	return json.NewEncoder(writer).Encode(productionReply{data, buf.Bytes()})
+}
+
+func LightingTimings(samples []rendering.GPUFrameTiming) Args {
+	var total, shadow, sky time.Duration
+	passes := make(map[string]float64)
+	var updated, upload, bytes int
+	var pages, full, n, cached, deferred int
+	var last uint64
+	for _, s := range samples {
+		if !s.Supported || s.Sequence == last {
+			continue
+		}
+		last = s.Sequence
+		n++
+		total += s.Duration
+		updated += s.Skylight.Updated
+		upload += s.Skylight.UploadedBytes
+		bytes = max(bytes, s.Skylight.BufferBytes)
+		pages += s.ShadowPagesUpdated
+		full += s.FullCascades
+		for _, c := range s.ShadowCache {
+			cached += int(c.Cached)
+			deferred += int(c.Deferred)
+		}
+		for _, p := range s.Passes[:s.Count] {
+			passes[p.Name] += float64(p.Duration) / float64(time.Millisecond)
+			if p.Name == "sky_visibility" {
+				sky += p.Duration
+			}
+			if len(p.Name) >= 15 && p.Name[:15] == "light_offscreen" {
+				shadow += p.Duration
+			}
+		}
+	}
+	result := Args{"frames": n, "timestamps": n > 0, "pages": pages, "fullCascades": full, "cachedCascades": cached, "deferredCascades": deferred}
+	if n > 0 {
+		for name := range passes {
+			passes[name] /= float64(n)
+		}
+		result["passMeanMS"] = passes
+		result["skyMeanMS"] = float64(sky) / 1e6 / float64(n)
+		result["skyUpdated"], result["skyUploadBytes"], result["skyBufferBytes"] = updated, upload, bytes
+		result["gpuMeanMS"] = float64(total) / float64(time.Millisecond) / float64(n)
+		result["shadowMeanMS"] = float64(shadow) / float64(time.Millisecond) / float64(n)
+	}
+	return result
+}

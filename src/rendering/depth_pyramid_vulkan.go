@@ -6,7 +6,6 @@ import (
 
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/matrix"
-	"kaijuengine.com/rendering/gpu_enums"
 	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
 	vc "kaijuengine.com/rendering/vulkan_const"
@@ -18,14 +17,20 @@ func currentDepthEnabled() bool {
 	return mode == "1" || mode == "adaptive"
 }
 
-// The depth attachment belongs to the render pass. Add sampled usage only
-// on supported devices and keep the original layout for all later passes.
-func configureDepthPyramid(g *GPUDevice, a *RenderPassAttachmentDescriptionCompiled) bool {
-	if (!currentDepthEnabled() && os.Getenv("KAIJU_HIZ") != "1") || g == nil || !a.IsDepthFormat() ||
-		a.Samples != gpu_types.SampleCount1Bit || a.StoreOp != gpu_types.AttachmentStoreOpStore ||
-		a.FinalLayout != gpu_types.ImageLayoutDepthStencilAttachmentOptimal ||
-		a.Image.LayerCount != 1 || a.Image.MipLevels != 1 || a.Image.Tiling != gpu_types.ImageTilingOptimal ||
-		a.Image.Aspect != gpu_types.ImageAspectDepthBit || !g.PhysicalDevice.FindGraphicsFamiliy().IsCompute {
+// The compute read barrier expects a stored, single-layer depth image in
+// attachment layout. Also check this for custom passes that explicitly set
+// the sampled usage bit and bypass the automatic upgrade below.
+func (a *RenderPassAttachmentDescriptionCompiled) storedOpaqueDepth() bool {
+	return a.IsDepthFormat() && a.Samples == gpu_types.SampleCount1Bit &&
+		a.StoreOp == gpu_types.AttachmentStoreOpStore && a.FinalLayout == gpu_types.ImageLayoutDepthStencilAttachmentOptimal &&
+		a.Image.LayerCount == 1 && a.Image.MipLevels == 1 && a.Image.Tiling == gpu_types.ImageTilingOptimal &&
+		a.Image.Aspect == gpu_types.ImageAspectDepthBit
+}
+
+// Reduced VFX, depth collisions and the optional depth pyramid all need
+// nearest sampling. Determine support before registering these consumers.
+func configureOpaqueDepth(g *GPUDevice, a *RenderPassAttachmentDescriptionCompiled) (enablePyramid bool) {
+	if g == nil || !g.PhysicalDevice.IsValid() || !a.storedOpaqueDepth() {
 		return false
 	}
 	if g.PhysicalDevice.FormatProperties(a.Format).OptimalTilingFeatures&gpu_types.FormatFeatureSampledImageBit == 0 {
@@ -33,7 +38,7 @@ func configureDepthPyramid(g *GPUDevice, a *RenderPassAttachmentDescriptionCompi
 	}
 	a.Image.Usage |= gpu_types.ImageUsageSampledBit
 	a.Image.Filter = gpu_types.FilterNearest
-	return true
+	return (currentDepthEnabled() || os.Getenv("KAIJU_HIZ") == "1") && g.PhysicalDevice.FindGraphicsFamiliy().IsCompute
 }
 
 type gpuDepthPyramid struct {
@@ -182,13 +187,7 @@ func (p *gpuDepthPyramid) init(g *GPUDevice) {
 	if g.Painter.caches == nil || !g.Painter.caches.AssetDatabase().Exists(path) {
 		return
 	}
-	shader := NewShader(ShaderDataCompiled{Name: "Depth pyramid", Compute: path, LayoutGroups: []ShaderLayoutGroup{
-		{Type: "Compute", Layouts: []ShaderLayout{
-			{Binding: 0, Count: 1, Type: "sampler2D"},
-			{Binding: 1, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-		}},
-	}})
-	shader.pipelineInfo = &ShaderPipelineDataCompiled{PushConstant: ShaderPipelinePushConstantCompiled{Size: 16, StageFlags: gpu_enums.ShaderStageComputeBit}}
+	shader := newBuiltinComputeShader(path)
 	if g.CreateShader(shader, g.Painter.caches.AssetDatabase()) != nil {
 		g.destroyShaderHandleImpl(shader.RenderId)
 		return

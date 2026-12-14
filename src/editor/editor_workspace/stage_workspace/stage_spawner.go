@@ -105,7 +105,7 @@ func (w *StageWorkspace) CreatePrimitive(primitive rendering.PrimitiveMesh) (*ed
 	e.StageData.SnapVertices = editor_stage_manager.SnapVerticesFromMesh(verts)
 	e.StageData.Description.Mesh = mesh.Key()
 	e.StageData.Description.Material = mat.Id
-	e.StageData.ShaderData = shader_data_registry.Create(mat.Shader.DrawInstanceDataName())
+	e.StageData.ShaderData = shader_data_registry.CreateForShader(mat.Shader)
 	km := kaiju_mesh.KaijuMesh{Verts: verts, Indexes: indexes}
 	e.StageData.Bvh = km.GenerateBVH(w.Host.Threads(), &e.Transform, e)
 	e.Transform.SetPosition(w.stageView.LookAtPoint())
@@ -472,6 +472,10 @@ func (w *StageWorkspace) spawnMeshEntity(name, meshRef, materialId string, km ka
 	} else {
 		mat = mat.CreateInstance(mat.Textures)
 	}
+	instance := shader_data_registry.CreateForShader(mat.Shader)
+	if instance == nil {
+		return nil
+	}
 	man := w.stageView.Manager()
 	e := man.AddEntity(name, matrix.Vec3Zero())
 	if parent != nil {
@@ -499,7 +503,7 @@ func (w *StageWorkspace) spawnMeshEntity(name, meshRef, materialId string, km ka
 	e.StageData.Bvh = km.GenerateBVH(w.Host.Threads(), &e.Transform, e)
 	man.AddBVH(e)
 	man.RefitBVH(e)
-	e.StageData.ShaderData = shader_data_registry.Create(mat.Shader.DrawInstanceDataName())
+	e.StageData.ShaderData = instance
 	draw := rendering.Drawing{
 		Material:   mat,
 		Mesh:       e.StageData.Mesh,
@@ -582,7 +586,9 @@ func (w *StageWorkspace) setEntityMesh(e *editor_stage_manager.StageEntity, mesh
 	if !ok {
 		return false
 	}
-	if shouldAutoApplyMeshMaterial(e.StageData.Description.Material) {
+	oldMaterial := e.StageData.Description.Material
+	oldTextures := e.StageData.Description.Textures
+	if shouldAutoApplyMeshMaterial(oldMaterial) {
 		if matId, ok := w.meshDefaultMaterial(meshId); ok && matId != "" {
 			e.StageData.Description.Material = matId
 			if matId != assets.MaterialDefinitionBasic {
@@ -592,15 +598,23 @@ func (w *StageWorkspace) setEntityMesh(e *editor_stage_manager.StageEntity, mesh
 	}
 	mat, ok := w.materialForEntity(e)
 	if !ok {
+		e.StageData.Description.Material, e.StageData.Description.Textures = oldMaterial, oldTextures
 		return false
 	}
 	if e.StageData.Description.Material == "" {
 		e.StageData.Description.Material = mat.Id
 	}
 	oldShaderData := e.StageData.ShaderData
-	newShaderData := rendering.ReflectDuplicateDrawInstance(oldShaderData)
+	var newShaderData rendering.DrawInstance
+	if oldMaterial == e.StageData.Description.Material {
+		newShaderData = rendering.ReflectDuplicateDrawInstance(oldShaderData)
+	}
 	if newShaderData == nil {
-		newShaderData = shader_data_registry.Create(mat.Shader.DrawInstanceDataName())
+		newShaderData = shader_data_registry.CreateForShader(mat.Shader)
+		if newShaderData == nil {
+			e.StageData.Description.Material, e.StageData.Description.Textures = oldMaterial, oldTextures
+			return false
+		}
 	} else {
 		newShaderData.Base().CancelDestroy()
 	}
@@ -743,6 +757,13 @@ func (w *StageWorkspace) setEntityMaterial(e *editor_stage_manager.StageEntity, 
 		texs = append(texs, tex)
 	}
 	mat = mat.CreateInstance(texs)
+	var next rendering.DrawInstance
+	if e.StageData.Mesh != nil {
+		next = editor_stage_manager.NewMaterialDraw(mat.Shader)
+		if next == nil {
+			return false
+		}
+	}
 	if e.StageData.ShaderData != nil {
 		e.StageData.ShaderData.Destroy()
 	}
@@ -752,15 +773,9 @@ func (w *StageWorkspace) setEntityMaterial(e *editor_stage_manager.StageEntity, 
 		e.StageData.ShaderData = nil
 		return true
 	}
-	e.StageData.ShaderData = shader_data_registry.Create(mat.Shader.DrawInstanceDataName())
+	e.StageData.ShaderData = next
 	if !e.IsActive() {
 		e.StageData.ShaderData.Deactivate()
-	}
-	db := entity_data_binding.ToDataBinding("", e.StageData.ShaderData)
-	for i := range db.Fields {
-		if db.RunTagParserOnField(i) {
-			db.SetField(i, db.Fields[i].Value)
-		}
 	}
 	w.Host.Drawings.AddDrawing(rendering.Drawing{
 		Material:   mat,
@@ -789,16 +804,27 @@ func (w *StageWorkspace) spawnEffect(cc *content_database.CachedContent, point m
 		de.SetFieldByName("Id", cc.Id())
 		data_binding_renderer.Updated(de, weak.Make(w.Host), e)
 	}
-	changeEvtId := w.ed.Events().OnContentChangesSaved.Add(func(id string) {
-		for _, de := range e.DataBindingsByKey(bindKey) {
-			if de.FieldValueByName("Id") == content_id.Effect(id) {
-				data_binding_renderer.Updated(de, weak.Make(w.Host), e)
-			}
+	// The entity was selected before its effect ID was assigned.
+	if selected := w.detailsUI.selection(); len(selected) == 1 && selected[0] == e {
+		w.detailsUI.reload()
+	}
+}
+
+func (w *StageWorkspace) refreshEffect(id string) {
+	data_binding_renderer.ReloadEffects(w.Host, w.stageView.Manager(), content_id.Effect(id))
+	if !w.isOpen {
+		return
+	}
+	selected := w.detailsUI.selection()
+	if len(selected) != 1 {
+		return
+	}
+	for _, de := range selected[0].DataBindingsByKey(engine_entity_data_effect.BindingKey()) {
+		if de.FieldValueByName("Id") == content_id.Effect(id) {
+			w.detailsUI.reload()
+			return
 		}
-	})
-	e.OnDestroy.Add(func() {
-		w.ed.Events().OnContentChangesSaved.Remove(changeEvtId)
-	})
+	}
 }
 
 func (w *StageWorkspace) attachMaterial(cc *content_database.CachedContent, e *editor_stage_manager.StageEntity) {
@@ -811,25 +837,32 @@ func (w *StageWorkspace) attachMaterial(cc *content_database.CachedContent, e *e
 		return
 	}
 	e.StageData.PendingMaterialChange = true
+	previous := e.StageData.ShaderData
 	// goroutine
 	go func() {
 		mat, ok := w.Host.MaterialCache().FindMaterial(cc.Id())
+		var err error
 		if !ok {
-			var err error
 			mat, err = w.Host.MaterialCache().Material(cc.Id())
+		}
+		// Snapshot the old parameters and swap the draw on the same thread
+		// that owns the inspector and undo history.
+		w.Host.RunOnMainThread(func() {
+			e.StageData.PendingMaterialChange = false
 			if err != nil {
 				slog.Error("failed to compile the material", "id", cc.Id(), "name", cc.Config.Name, "error", err)
 				return
 			}
-		}
-		e.SetMaterial(mat.CreateInstance(mat.Textures), w.stageView.Manager())
-		if w.stageView.Manager().IsSelected(e) {
-			w.Host.RunOnMainThread(w.detailsUI.reload)
-		}
-		e.StageData.PendingMaterialChange = false
-		// Don't want dirties to run during the transform clean map read
-		w.Host.RunOnMainThread(e.Transform.SetDirty)
-		w.setInitialSkinnedPose(e)
+			if e.IsDeleted() || e.StageData.ShaderData != previous || previous.IsDestroyed() {
+				return
+			}
+			e.SetMaterial(mat.CreateInstance(mat.Textures), w.stageView.Manager())
+			e.Transform.SetDirty()
+			w.setInitialSkinnedPose(e)
+			if w.stageView.Manager().IsSelected(e) {
+				w.detailsUI.reload()
+			}
+		})
 	}()
 }
 

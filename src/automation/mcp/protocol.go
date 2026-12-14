@@ -119,19 +119,41 @@ var tools = []tool{
 		"query": {"string", "Namespace or search term."},
 	}, nil}},
 	{"capture", "Capture a rendered frame as a PNG image.", schema{"object", map[string]property{
-		"target":    {"string", "Editor, viewport, ui, vfx, game window or offline geometry pass."},
-		"time":      {"number", "Sample VFX or offscreen transform clips at this time in seconds."},
-		"times":     {"array", "VFX contact sheet sample times in seconds, in row-major order (up to 16)."},
-		"columns":   {"integer", "Columns for a VFX contact sheet."},
-		"layer":     {"string", "Isolate a VFX layer by its exact name."},
-		"path":      {"string", "Headless VFX asset path under Content/."},
-		"id":        {"string", "Headless VFX asset ID."},
-		"span":      {"number", "Vertical world-space span of the headless VFX preview."},
-		"width":     {"integer", "Offscreen width in pixels."},
-		"height":    {"integer", "Offscreen height in pixels."},
-		"camera":    {"string", "Offscreen camera ID or name."},
-		"variation": {"string", "Name of a private offscreen preview."},
-		"settle":    {"integer", "Frames to wait before capture."},
+		"target":         {"string", "Editor, viewport, ui, vfx, game window, headless production (Vulkan with shadows) or offline geometry pass."},
+		"time":           {"number", "Sample VFX or offscreen transform clips at this time in seconds."},
+		"times":          {"array", "VFX contact sheet sample times in seconds, in row-major order (up to 16)."},
+		"shots":          {"array", "VFX comparison cells (1..16), with label, time, yaw, pitch, studio, exposure, variation, parameters, layer, solo, moving, trigger, overdraw, qualityPercent or resolution."},
+		"autoFrame":      {"boolean", "Fit sampled VFX geometry with shared framing."},
+		"yaw":            {"number", "VFX orbit yaw in degrees."},
+		"pitch":          {"number", "VFX pitch in degrees, negative looks down."},
+		"studio":         {"string", "VFX background: night, studio, day or black."},
+		"exposure":       {"number", "VFX exposure from 0.01 to 16."},
+		"overdraw":       {"boolean", "Visualize VFX overlap."},
+		"resolution":     {"string", "Live VFX rendering: full, half, quarter or adaptive."},
+		"qualityPercent": {"integer", "Live VFX quality: 25, 50, 75 or 100."},
+		"profileFrames":  {"integer", "Measure 1..120 completed Vulkan frames per live VFX sample."},
+		"gpuBudgetMs":    {"number", "Select the fastest matching VFX shot within this median whole-editor GPU frame time."},
+		"maxError":       {"number", "Maximum normalized image RMS error against the first shot, with gpuBudgetMs."},
+		"transparent":    {"boolean", "Use a transparent background for CPU VFX diagnostics."},
+		"flipbook":       {"object", "VFX atlas: start, duration, frames and optional blend in frames. Use columns dividing frames."},
+		"temporal":       {"object", "VFX motion and brightness analysis using increasing times or a flipbook. Optional loop (boolean) scores the seam. With times, compare names a second variation."},
+		"columns":        {"integer", "Columns for a VFX contact sheet."},
+		"layer":          {"string", "Isolate a VFX layer by its exact name."},
+		"solo":           {"array", "Only show these VFX layers. An empty list clears isolation."},
+		"moving":         {"boolean", "Move the VFX source along a circular path."},
+		"trigger":        {"string", "Fire a VFX trigger at tick zero. An empty string clears the preview trigger for this capture."},
+		"parameters":     {"object", "VFX overrides for this capture by exact parameter name. Use numbers, XYZ or RGBA arrays. An empty object uses the authored defaults."},
+		"path":           {"string", "Headless VFX asset path under Content/."},
+		"id":             {"string", "Headless VFX asset ID."},
+		"span":           {"number", "Vertical span of a headless VFX preview or framing diameter in the editor."},
+		"eye":            {"array", "Headless camera position [x,y,z]."},
+		"frames":         {"integer", "Production Vulkan timing samples after warmup (1 to 240)."},
+		"lookAt":         {"array", "World-space XYZ target."},
+		"width":          {"integer", "Offscreen width in pixels."},
+		"height":         {"integer", "Offscreen height in pixels."},
+		"camera":         {"string", "Offscreen camera ID or name."},
+		"variation":      {"string", "Name of a private offscreen preview."},
+		"settle":         {"integer", "Frames to wait before capture."},
 	}, nil}},
 }
 
@@ -156,7 +178,8 @@ func validate(name string, args json.RawMessage) error {
 			}
 			var n int64
 			var number float64
-			if prop.Type == "array" && value[0] != '[' || prop.Type == "number" && (string(value) == "null" || json.Unmarshal(value, &number) != nil) || prop.Type == "object" && value[0] != '{' || prop.Type == "string" && value[0] != '"' ||
+			if prop.Type == "boolean" && string(value) != "true" && string(value) != "false" ||
+				prop.Type == "array" && value[0] != '[' || prop.Type == "number" && (string(value) == "null" || json.Unmarshal(value, &number) != nil) || prop.Type == "object" && value[0] != '{' || prop.Type == "string" && value[0] != '"' ||
 				prop.Type == "integer" && (string(value) == "null" || json.Unmarshal(value, &n) != nil) {
 				return fmt.Errorf("%s must be of type %s", key, prop.Type)
 			}

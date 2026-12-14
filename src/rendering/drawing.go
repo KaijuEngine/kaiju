@@ -82,9 +82,9 @@ func (d *RenderPassGroup) activeForView(view *RenderViewFrame) bool {
 	return d.MatchesLayer(view.LayerMask()) && (!view.Options.UIIsolation || d.renderPass.construction.Name == "ui_css")
 }
 
-// Avoid clearing and sampling a full-screen offset buffer when no distortion
-// survived capture. Retire destroyed batches even when the draw is skipped.
-func (d *RenderPassGroup) hasDistortion(view RenderViewFrame, device *GPUDevice) bool {
+// Avoid clearing and sampling an optional VFX pass when no sprites survived
+// capture. Retire destroyed batches even when the draw is skipped.
+func (d *RenderPassGroup) hasVisibleSprites(view RenderViewFrame, device *GPUDevice) bool {
 	for i := range d.draws {
 		groups := d.draws[i].instanceGroups
 		for j := range groups {
@@ -106,6 +106,9 @@ func (d *RenderPassGroup) hasDistortion(view RenderViewFrame, device *GPUDevice)
 }
 
 func (view RenderViewFrame) shadowCascadeCount() int {
+	if p := view.Options.Lighting; p.MemoryMiB != 0 {
+		return p.Cascades()
+	}
 	if camera := renderViewCameraForGlobals(view, nil); camera != nil {
 		return int(camera.NumCSMCascades())
 	}
@@ -219,9 +222,14 @@ func (d *Drawings) matchGroup(sd *ShaderDraw, dg *Drawing) int {
 		}
 		return idx
 	}
+	// Capture copies the group's fixed byte count from every instance.
+	size := dg.ShaderData.Size()
 	for i := 0; i < len(sd.instanceGroups) && idx < 0; i++ {
 		g := &sd.instanceGroups[i]
 		if !g.gpuSprites && g.spriteBatch == sprites && g.static == nil && g.Mesh == dg.Mesh &&
+			(g.destroyed || g.instanceSize == size) &&
+			(!sprites || g.spriteResolution == batch.Resolution && g.spriteMotion == batch.Motion &&
+				g.spriteLighting == batch.Lighting && g.spriteSurface.matches(batch.Surface)) &&
 			g.EffectiveLayer() == dg.EffectiveLayer() &&
 			(g.MaterialInstance == dg.Material || g.MaterialInstance.Root.Value() == dg.Material) {
 			idx = i
@@ -322,6 +330,9 @@ func (d *Drawings) PreparePending(shadowCascades uint8) {
 			// index is a push constant and each group owns its own view streams.
 			var depth Drawing
 			for i := range uint8(MaxCascades) {
+				if lightDepthMaterial[i].Value() == nil {
+					break
+				}
 				depth = lightTransformDrawingToDepth(drawing, i, depth.ShaderData)
 				pending = append(pending, depth)
 			}
@@ -351,6 +362,13 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 	for i := range views {
 		layerMask := views[i].LayerMask()
 		cascades := views[i].shadowCascadeCount()
+		var scene *skyScene
+		if s := views[i].Options.Lighting.Skylight; s.Active() && s.Mode != "baked" && views[i].Key() != nil {
+			scene = &views[i].Key().skyScene
+			scene.begin()
+		} else if v := views[i].Key(); v != nil && (len(v.skyScene.objects) != 0 || len(v.skyScene.fields) != 0) {
+			v.skyScene = skyScene{}
+		}
 		for _, step := range d.plan {
 			if step.shadow && (shadowLightIndex < 0 || step.cascade >= cascades) {
 				continue
@@ -366,6 +384,9 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 					if group.MatchesLayer(layerMask) {
 						before := len(group.Instances)
 						group.CaptureDataForView(lights, views[i])
+						if scene != nil && !step.shadow {
+							scene.add(group)
+						}
 						if step.cascade == 0 && len(group.Instances) < before {
 							retireShadows = true
 						}
@@ -522,6 +543,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 		viewLights := lights
 		if state := device.globalUniformsForView(view.Key()); state != nil {
 			viewLights.Lights = state.lights.values[:state.lights.count]
+			device.prepareSkylight(state, view)
 		}
 		if v := view.Key(); v != nil {
 			projection := view.geometryProjection()
@@ -550,7 +572,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 			if !rpGroup.activeForView(&view) {
 				continue
 			}
-			if rp.construction.Name == distortionPass && !rpGroup.hasDistortion(view, device) {
+			if (rp.construction.Name == distortionPass || rp.construction.Name == reducedPass) && !rpGroup.hasVisibleSprites(view, device) {
 				continue
 			}
 			if step.shadow && step.cascade >= 0 && step.cascade < MaxCascades {
@@ -585,6 +607,13 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 		scratch.drawn = drawnPasses
 		if len(drawnPasses) == 0 {
 			continue
+		}
+		// Capture exactly the attachments offered to this view's receivers.
+		// Shadow caches and layer masks can omit passes from drawnPasses.
+		if view.Options.Lighting.Atmosphere.ShaftsActive() {
+			if state := device.globalUniformsForView(view.Key()); state != nil {
+				copy(state.lights.atmosphere.shadows[:], shadows)
+			}
 		}
 		if target != nil {
 			device.BlitTargetsToRenderTarget(drawnPasses, target, view)

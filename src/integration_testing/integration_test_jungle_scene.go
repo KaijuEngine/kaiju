@@ -56,6 +56,8 @@ type jungleSceneReport struct {
 // WallMS is the host interval for this pose. Because rendering is pipelined,
 // a long GPU pass may cause host backpressure several poses later.
 type junglePoseTiming struct {
+	Skylight                                                     rendering.SkylightStats
+	SkyMS, CombineMS                                             float64
 	TemporalMS                                                   float64
 	OpaqueStages                                                 *jungleOpaqueStages `json:",omitempty"`
 	BetweenMS, AcquireMS, SetupMS, SubmitMS, PresentMS, PacingMS float64
@@ -84,6 +86,7 @@ func junglePoseTimings(wall []time.Duration, gpu []rendering.GPUFrameTiming) []j
 		}
 		p.Pose, p.FullCascades, p.Pages, p.ShadowDispatches = i, s.FullCascades, s.ShadowPagesUpdated, s.ShadowDispatches
 		p.ShadowCache = s.ShadowCache
+		p.Skylight = s.Skylight
 		p.WallMS, p.GPUMS = float64(wall[i])/1e6, float64(s.Duration)/1e6
 		p.RecordMS, p.FenceMS = float64(s.CPU.Record)/1e6, float64(s.CPU.Fence)/1e6
 		p.BetweenMS, p.AcquireMS = float64(s.CPU.Between)/1e6, float64(s.CPU.Acquire)/1e6
@@ -96,6 +99,10 @@ func junglePoseTimings(wall []time.Duration, gpu []rendering.GPUFrameTiming) []j
 		for _, pass := range s.Passes[:s.Count] {
 			ms := float64(pass.Duration) / 1e6
 			switch pass.Name {
+			case "sky_visibility":
+				p.SkyMS += ms
+			case "combine", "combine_distortion":
+				p.CombineMS += ms
 			case "temporal":
 				p.TemporalMS += ms
 			case "opaque":

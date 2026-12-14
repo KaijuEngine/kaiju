@@ -1,0 +1,129 @@
+#version 450
+// One workgroup per receiver. The same descriptor set is consumed next by
+// vfx.comp or vfx_event.comp. The immutable instructions at the end of the
+// table have device-only result slots, initialized once per allocation.
+layout(local_size_x=128) in;
+layout(set=0,binding=0,std430) coherent buffer Layer {
+    uint candidates, capacity, historyLength, motionCount;
+    uvec2 firstSerial;
+    uint firstSlot, now;
+    uint analytical, spawn, seed, planeCount;
+    uvec4 params[9];       // generation/lifetime, velocity, spread and planes
+    uvec4 styles[512];     // 256 * 32 bytes
+    uvec4 motion[48];      // 16 * 48 bytes
+    uvec4 data[];          // two lanes per Tick, then points and program
+};
+layout(set=0,binding=1,std430) buffer Output {
+    uint indexed[5];
+    uint dispatchX, dispatchY, dispatchZ;
+};
+
+// Vulkan 1.0, no shaderInt64 requirement. Keep the high serial word for
+// stable randomness across wrap, even after skipping an entire live window.
+uvec2 advanceSerial(uvec2 first, uvec2 ticks, uint rate) {
+    uint high, low;
+    umulExtended(ticks.x, rate, high, low);
+    low += first.x;
+    return uvec2(low, first.y + high + ticks.y*rate + uint(low < first.x));
+}
+
+uvec2 subtractTicks(uvec2 tick, uint lag) {
+    return uvec2(tick.x-lag, tick.y-uint(tick.x < lag));
+}
+
+// Execute the DAG in dependency order. Each instruction specifies direct
+// demand and its parent phase results. Clip each contribution before adding
+// it so large fan-outs cannot overflow or consume a later tick's budget.
+void initializeProgram(uint table) {
+    for (uint i=data[table].x; i>0u; --i) {
+        uvec4 node = data[table+i];
+        uvec2 first = uvec2(0);
+        uint last = 0u, rate = 0u;
+        for (uint j=0u; j<node.z; ++j) {
+            uint at = table+node.y+2u*j;
+            uvec4 op = data[at];
+            first = advanceSerial(first, uvec2(op.x-last, 0), rate);
+            last = op.x;
+            uint left = node.w;
+            for (uint k=0u; k<op.w && left>0u; ++k) {
+                uvec4 edge = data[table+op.z+k];
+                uint parent = data[table+edge.x].z;
+                left -= parent > left/edge.y ? left : parent*edge.y;
+            }
+            rate = op.y + node.w-left;
+            data[at+1u] = uvec4(first, rate, 0);
+        }
+    }
+    data[table].y = 1u;
+}
+
+// Resolve any point in time independently. No catch-up dispatches after
+// a seek, camera change or render gap. The returned lanes are the first
+// accepted serial, total births and direct prefix for this tick.
+uvec4 cohort(uint table, uvec4 node, uvec2 tick) {
+    uint lo = 0u, hi = node.z;
+    if (tick.y != 0u) lo = hi-1u;
+    while (lo+1u < hi) {
+        uint mid = (lo+hi)/2u;
+        if (data[table+node.y+2u*mid].x <= tick.x) lo = mid;
+        else hi = mid;
+    }
+    uint at = table+node.y+2u*lo;
+    uvec4 op = data[at], result = data[at+1u];
+    return uvec4(advanceSerial(result.xy, subtractTicks(tick,op.x), result.z),result.z,op.y);
+}
+
+// Store the launch tick for each link in a lineage, including hidden
+// ancestors. The stateful leaf also has a separate acceleration history.
+void fillWindow(uint table, uvec4 node, uvec2 current, uint drain,
+                uint start, uint length, bool metadata) {
+    for (uint i=gl_LocalInvocationIndex; i<length; i+=gl_WorkGroupSize.x) {
+        uint lag = length-1u-i;
+        // Stop freezes the prefix at the first suppressed tick, one
+        // tick after the final accepted cohort.
+        uvec4 birth = cohort(table,node,subtractTicks(current,lag < drain ? drain-1u : lag));
+        if (lag < drain) birth.zw = uvec2(0);
+        uint at = 2u*(start+i);
+        data[at].w = birth.x;
+        if (metadata) {
+            vec3 values = vec3(birth.w, birth.y & 65535u, birth.y >> 16u);
+            data[at+1u].xyz = floatBitsToUint(values);
+        }
+        data[at+1u].w = birth.z;
+    }
+}
+
+void main() {
+    uint table = firstSlot, drain = firstSerial.x;
+    uvec2 current = uvec2(now, firstSerial.y);
+    if (gl_LocalInvocationIndex == 0u && data[table].y == 0u) initializeProgram(table);
+    memoryBarrierBuffer();
+    barrier();
+    uint nodes = data[table].x;
+    uvec4 self = data[table+1u];
+    fillWindow(table,self,current,drain,0u,historyLength,nodes>1u && analytical!=0u);
+    if (nodes > 1u) {
+        for (uint n=analytical; n<nodes; ++n) {
+            uvec4 node = data[table+n+1u];
+            uint pair = 2u*(historyLength+node.x+1u);
+            fillWindow(table,node,current,drain,historyLength+data[pair].w,data[pair+1u].w,true);
+        }
+    }
+    if (gl_LocalInvocationIndex == 0u) {
+        uvec2 begin = cohort(table,self,subtractTicks(current,max(drain,historyLength)-1u)).xy;
+        uvec4 end = cohort(table,self,subtractTicks(current,max(1u,drain)-1u));
+        uint live = end.x-begin.x+(drain == 0u ? end.z : 0u);
+        firstSerial = begin;
+        uint slot = begin.x % capacity;
+        if (begin.y != 0u) {
+            // capacity <= 2^22, so doubling a remainder always fits.
+            slot = begin.y % capacity;
+            for (int bit=31; bit>=0; --bit)
+                slot = (2u*slot+((begin.x >> bit)&1u)) % capacity;
+        }
+        firstSlot = slot;
+        candidates = min(candidates,live);
+        dispatchX = (candidates+127u)/128u;
+        dispatchY = dispatchZ = 1u;
+    }
+}

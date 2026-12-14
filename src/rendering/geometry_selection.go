@@ -351,6 +351,9 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 				p.shadowFrusta(m, area)
 				p.ortho = true
 				p.pixelScale = shadowPixelScale(m)
+				if detail := view.Options.Lighting.Detail; detail > 0 {
+					p.pixelScale *= detail
+				}
 			}
 		}
 	}

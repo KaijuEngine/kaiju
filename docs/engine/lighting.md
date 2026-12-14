@@ -1,0 +1,255 @@
+# Lighting, atmosphere and camera
+
+Open **Lighting** in the editor with a stage loaded. The workspace shares the stage camera. Select **Shadows** to adjust the sun. Use a PBR surface and a directional light with **Casts Shadows** enabled. The first eligible light owns the maps. Changing the sun angles requires **Override stage sun**. It changes the light direction for the view without rewriting the stage entity.
+
+Choose the game default, one platform, the current saved stage, or a stage on one platform. The viewport previews that scope immediately. **Save** writes `database/lighting.json`. **Undo** and **Redo** step through the current workspace session. Save again to persist an undo. **Profile → Reset** removes the selected override or restores the Balanced game default. **Reload** discards previews and reads the file. Switching back to Stage shows the effective profile for the current machine.
+
+| Preset | Near coverage | Total range | Active D16 depth | Contact reach | Shadow detail | Far cutoff |
+|---|---:|---:|---:|---:|---:|---:|
+| Fast (`performance`) | 32 m | 128 m | 64 MiB | 0 | 0.50 | 10 texels |
+| Balanced (`balanced`, default) | 44 m | 320 m | 64 MiB | 0 | 0.65 | 18 texels |
+| Ultra (`ultra`) | 128 m | 1,024 m | 96 MiB | 0.35 m | 1.00 | 0 |
+| Disabled (`off` or clear Enabled) | — | — | 0 | — | — | — |
+
+Presets replace the complete selected profile, including debug mode and the sun override. Each override is a snapshot. Precedence runs from stage and platform together, to stage, to platform, to game default. Keys use `stageID@platform`, `stageID@` and `@platform`. Supported platforms are `windows`, `linux`, `darwin` and `android`. The debug build and release archive both package the resolved configuration as the asset `lighting.json`. The last stage loaded on the host determines default-view lighting.
+
+## Air & fog
+
+Start with **Profile → Balanced**, then open **Air & fog**. Increase **Aerosol haze** for a hazier sky. **Air density** and **Sky strength** control atmospheric scattering and sun brightness. Enable **Animate sun** to use the profile's noon angles from **Shadows**. Set **Day length** to zero to freeze the selected hour for repeatable shots, or enter the number of real seconds per day. An animated sun changes the direction of shadows and can increase redraws.
+
+With atmosphere enabled, the sky determines the color and intensity of the sun. Its direction follows the first shadow-casting directional light, falling back to the first directional light, unless the clock or sun override supplies the direction. A horizontal beam gives sunset lighting. Disable atmosphere to use the light's own color and intensity.
+
+To make a low mist, place the fog base near ground level, start with density 0.002 per metre and falloff 0.03 per metre, then adjust the color in linear RGB. Increase falloff to thin the mist more quickly with altitude. **Start** gives a clear band in front of the camera. Use a shadow-casting directional light for shafts. Try strength 0.5 and eight steps. Set strength or steps to zero to skip shaft tracing. Valid nonzero step counts span 4 to 64.
+
+Choose one of four local fog slots. **Place at camera** sets its world center and gives a new fog sphere an 8 m radius. Change its center, density and color independently. Set radius to zero to disable a slot. The same placement controls work for local reflection probes and camera grades.
+
+## Materials
+
+Enable reflections and start with the procedural sky. Use **Normal filter** to reduce sparkling from fine normal maps and **Leaf scattering** for foliage. Both controls range from 0 to 1. To light materials with a panorama, put a linear Radiance RGBE latitude-longitude image under the project’s `Content/` folder, enter its path such as `Content/Sky.hdr` in **World HDR** and choose **Import**. Use **Clear** to restore the sky. Adjust intensity and rotation in degrees. The panorama supplies image-based lighting. The visible sky remains procedural.
+
+For an indoor area, select one of the two local probes, place it, then import a separate panorama into **Probe HDR**. Use the radius to set the influence on shaded surfaces. The probe fades into its surroundings across the outer half of the sphere. Probe intensity is relative to the world intensity. These probes use prefiltered imports, so rebake by reimporting a changed source image. They do not capture moving objects.
+
+## Camera
+
+Tune **Exposure** manually or enable **Auto exposure** and use the exposure multiplier to bias it. Available tone maps are ACES, Neutral and Reinhard. Raise **Bloom** above zero for glow and set the threshold to isolate bright areas. Use **Vignette** to darken the corners. **Tint RGB** multiplies linear light. Contrast and saturation apply after display conversion.
+
+For a custom look, import a red-fastest 3D `.cube` file from `Content/`. Use **LUT strength** from 0 to 1 to mix the result. The importer resamples tables with 2 to 128 entries per axis onto a 6 × 6 × 6 display-space lattice. Use smooth grades and verify the result in the viewport. Two local camera grades blend exposure, saturation and tint as the camera enters a sphere. Overlapping grades apply in slot order.
+
+Both HDR and LUT imports live in the preview until **Save**. The game reads the baked data directly from the lighting profile. The source files stay untouched. Applying a preset replaces the entire selected profile, including imports and local settings.
+
+### Preview and automate
+
+The editor, headless CLI and MCP use the same profiles. Use [the sample script](../examples/automation/environment.lua) with a saved stage and a directional light. It previews the current stage without saving. For example, in PowerShell run
+
+```powershell
+.\kaijuengine.com.exe run docs/examples/automation/environment.lua --project $project --stage Courtyard --target production --out afternoon.png
+```
+
+Use `render.settings` to inspect the effective profile. Configure just the fields you want to change. Arrays patch consecutive slots starting at one. Pass an empty table to skip a slot. Later, omitted slots retain their previous values.
+
+```lua
+kaiju.render.configure{stage=true,
+    atmosphere={volumes={{}, {center={0,1,0}, radius=8, density=.03}}},
+    reflections={enabled=true, probes={{center={0,1,0}, radius=6}}},
+    post={enabled=true, lutStrength=.75}}
+kaiju.render.environment{stage=true, path="Content/Sky.hdr"}
+kaiju.render.environment{stage=true, probe=1, path="Content/Interior.hdr"}
+kaiju.render.lut{stage=true, path="Content/Warm.cube"}
+local p = kaiju.render.settings().effective
+assert(p.reflections.map and p.reflections.probes[1].map and p.post.lut)
+```
+
+Each import accepts `remove=true` in place of `path` to clear that slot. Inspection returns presence flags in place of baked pixel data. Keep `stage` and `platform` consistent across edits. Call `kaiju.render.save{}` with save permission to persist a preview. Capture `production` headlessly or `viewport` in Lighting. Use `kaiju.render.profile{frames=60}` after the preview commits. When GPU timestamps are available, `passMeanMS` sums passes with the same name and divides by the number of sampled frames, including frames where the pass was skipped.
+
+## Sky & AO
+
+Choose **Lighting → Sky & AO** to preview blocked sky, independently of direct sun shadows. **Sky visibility** shows open sky in white and covered areas in black. **Bent normals** maps the direction of unblocked sky to RGB. **Occlusion** shows the stronger of material AO and directional sky occlusion in white before the screen pass. Return **Show** to **Shaded** before saving a playable profile.
+
+| Profile | Two grids | Vertical reach | Update interval | Screen radius / strength |
+|---|---:|---:|---:|---:|
+| Fast | 16³ each | 16 m | 4 frames | 1.2 m / 0 |
+| Balanced | 32³ each | 24 m | 1 frame | 1.2 m / 0.9 |
+| Ultra | 48³ each | 32 m | 1 frame | 1.2 m / 0.9 |
+
+Each view has two world-aligned volumes snapped in four-cell increments. Balanced covers 24 m and 96 m across, with 0.75 m and 3 m cells. The outer grid fades to open sky at its edges. The CPU records surface opacity independently of visibility in the current image. Ordinary meshes use clustered triangles, streamed geometry uses the resident root, and large static instance fields use inset placement bounds. Very small features can fall between cells. Masked and transparent PBR materials share the transmission control. A continuous region of foliage absorbs light once on entry. This approximates coverage without sampling individual leaf textures. Skinned geometry uses the undeformed mesh.
+
+The GPU traces nine upward directions per probe. The renderer interpolates the visibility fraction and first moment, uses the direction to weight ambient light, and preserves emission and direct light. PBR takes the stronger of overlapping material and world occlusion. The screen pass adds only blocking beyond that amount. These probes describe sky access, without simulating a light bounce.
+
+| Parameter | Values and effect |
+|---|---|
+| `mode` | `dynamic` tracks changes, `static` refreshes on recenter or invalidation, `baked` samples a saved field, `off` releases the field and uses the view's previous screen lighting. |
+| `color`, `intensity` | Linear RGB channels from 0 to 4 and gain from 0 to 16. |
+| `strength`, `transmission` | Both run from 0 to 1. Increase strength for deeper shade. Increase transmission for lighter foliage. |
+| `indoor`, `outdoor` | Ambient multipliers from 0 to 2 for fully covered and open positions at full strength. |
+| `resolution`, `distance` | 16 through 48 in steps of 8 and 2 through 128 metres. Doubling resolution at the same distance costs eight times as many probes. |
+| `interval` | 1 through 120 frames between dynamic checks. Camera recentering takes priority. |
+| `screenRadius`, `screenStrength` | 0 through 10 metres and 0 through 2. Zero radius skips the short-range pass including its optional bounce. |
+| `debug` | `off`, `sky_visibility`, `bent_normals` or `occlusion`. |
+
+The renderer caches static placement density. Moving objects restore their old and new footprints and recompute affected probes below the changes. Large recenter operations run on a single background worker. Until the result arrives, the previous field stays at the original world coordinates. A camera cut outside both grids can briefly show open sky. At runtime call `view.InvalidateSkylight()` to force a refresh of a static field. Use `view.SetLighting(profile)` and `view.SetSkyBake(bake)` to change a view. Read `view.SkylightStats()` for the last frame.
+
+### Bake a fixed area
+
+Save the stage first. Choose the desired platform and frame the playable area. **Bake here** traces the stage's source mesh triangles on the CPU around the camera and selects a baked override for the current stage. **Save** includes the packed probes in the game's lighting file. **Clear bake** removes that scope's data. The stage and platform pair takes precedence over a stage-wide bake.
+
+The bake is a single fixed pair of grids. Use it for bounded rooms and small levels. Outside the outer grid, sky visibility fades to one. Moving objects do not update a bake. Rebuild after changing geometry, transmission, resolution or distance. Saving rejects missing and mismatched grids. Changes to color and intensity need no rebake. At 32³ the payload is 256 KiB before JSON encoding. Baked mode uses half the GPU buffer space and no compute dispatch.
+
+### Headless and MCP
+
+Use `inspect` with `query="session"` first in MCP. Use `help` with `query="render"`, then `execute` with a Lua script. Inspect another platform using `kaiju.render.settings{platform="android"}`. The following preview targets the current stage.
+
+```lua
+kaiju.render.configure{stage=true, skylight={
+    mode="dynamic", resolution=32, distance=24, strength=.85,
+    transmission=.72, intensity=1, color={1,1,1},
+    indoor=.18, outdoor=1, interval=1, screenRadius=1.2,
+    screenStrength=.9, debug="sky_visibility"
+}}
+return kaiju.render.settings()
+```
+
+Capture `production` headlessly or `viewport` in the editor. Profile the shaded result with `kaiju.render.profile{frames=60}`. A settled view normally has zero `skyUpdated` probes and zero `skyUploadBytes`. These totals cover the sample window. `skyBufferBytes` counts the view's allocated GPU buffers across frame slots. Headless `skyMeanMS` measures only the compute pass. PBR sampling and screen detail cost time in the opaque and combine passes.
+
+```lua
+kaiju.render.configure{stage=true, platform="android", preset="performance"}
+kaiju.render.bake{platform="android", center={0,2,0}}
+assert(kaiju.render.settings{platform="android"}.bake.matches)
+kaiju.render.save{}
+```
+
+Use `kaiju.render.bake{platform="android", remove=true}` to clear a draft bake. Only `render.save` requires save permission. A headless production capture resolves the local platform, so use a stage-wide preview when evaluating another platform's settings on desktop.
+
+## Shadow tuning
+
+- **Depth budget** selects one, two or three 4,096 × 4,096 D16 maps at 32 MiB each. A game reserves the largest set reachable on its platform at startup. The editor keeps all three available for previews. The footer shows the configured game reservation, excluding other renderer resources, and GPU frame time across the editor. The physical maps are dense. Caching pages saves work within these allocations.
+- **Near range** sets the end of high-detail coverage. Two maps use a single near split. Three split the near interval again at one third. One uses the full range. The camera far plane clips total range. Shorten near range for sharper close shadows. **Transition** blends the last fraction of each interval into the next and fades the last into unshadowed lighting. Zero disables blending.
+- **Cache static depth** enables page-aligned movement, ring reuse and receiver culling where supported. Each map contains 32 × 32 pages of 128 × 128 texels. Movement and bounded caster changes repair affected regions. Cuts, major changes and uncertain damage can force a full redraw. After in-place texture or procedural geometry changes that preserve the resource identity, call `view.InvalidateStaticShadows()`.
+- **Stable far map** anchors the distant map around the camera on a fixed light-space grid. This helps turns in place and can cost more on long translations. It requires caching, perspective projection and at least two maps. **Pages per frame** is a soft credit rate for optional mesh residency refinements on that map. A full refresh costs 1,024 credits. Zero disables throttling. Camera cuts, missing data, changed casters and light movement take priority. Individual frames can exceed this rate.
+- **Shadow detail** scales virtual geometry selection independently of the camera. Games streaming paged instance bands can use `p.DetailScale()` to select and register the same shadow tiers with `StaticInstances.SetShadowDetailScale`. Stage enough off-camera casters for the sun angle. `p.CasterDistance()` provides a starting radius of 1.5 times the range. **Far cutoff** skips a paged affine instance field on the last of multiple maps when even its largest radius is below the threshold. Zero keeps tiny casters.
+- **Contact reach** enables an eight-step screen-space trace for opaque PBR surfaces. Zero skips the trace. Only visible geometry can occlude it. This is an approximate darkening of the composed lighting and can also darken secondary illumination.
+- **Show** selects shaded output (`off`), cascade coverage (`cascades`, green/blue/orange with red beyond the last map), or contact visibility (`contact`, dark where occluded). Set a positive reach for contact inspection. Return to Shaded before saving for a game. Diagnostic modes are part of a profile.
+
+## Automation and runtime
+
+Use [Kaiju automation](automation.md) with a saved project or attach to the editor. Inspect `session`, check for `lighting`, then search `help` for `render`. Read `render.settings` for the full config, effective profile, stage, platform and game depth reservation. A headless draft lives in the current session. Attached scripts read the editor's unsaved settings. Save is explicit and requires save permission. Run lighting edits separately from other writes.
+
+```lua
+kaiju.render.configure{preset="balanced"}
+kaiju.render.configure{platform="android", preset="performance"}
+kaiju.render.configure{stage=true, shadows={
+    near=44, distance=320, memoryMiB=64, enabled=true, cache=true,
+    stable=false, pages=0, detail=0.65, minRadius=18, blend=0.1,
+    contact=0.25, overrideSun=true, azimuth=45, elevation=40, debug="off"
+}}
+return kaiju.render.settings()
+```
+
+Use `kaiju.render.configure{stage=true,remove=true}` to clear the stage override. Call `kaiju.render.save{}` last to persist. A stale save fails if the file changed externally.
+
+```powershell
+$game = 'C:\Games\Demo'
+.\kaijuengine.com.exe inspect render.settings --project $game
+.\kaijuengine.com.exe eval 'kaiju.render.configure{preset="balanced"}' --project $game --target production --out preview.png
+.\kaijuengine.com.exe eval 'return kaiju.render.profile{width=1920,height=1080,settle=24,frames=60}' --project $game
+.\kaijuengine.com.exe eval 'kaiju.render.configure{platform="android",preset="performance"} kaiju.render.save{}' --project $game --allow-save
+```
+
+MCP `capture` accepts `{"target":"production","width":1280,"height":720,"frames":12}` in a headless session. A separate process uses the game's Vulkan renderer in a hidden window. This requires a working desktop Vulkan surface. It loads stage meshes, materials and built-in lights without launching game code, running game scripts or simulating physics. Supply a camera name or ID, or both `eye` and `lookAt` vectors, to skip automatic mesh framing for large stages. Supported sizes are 64–4,096 per axis. The defaults are 960 × 540, 12 settling frames plus four pipeline frames and one sample.
+
+Headless `render.profile` measures the same worker. Mean GPU and shadow times are milliseconds. Page and cascade counts are totals. Check `timestamps` and the sample count. In the editor, commit a preview in one script, then use `render.profile{frames=30}` in a second. This reports completed editor GPU frame and pass percentiles in nanoseconds, including other visible views. Use `capture` with `target="viewport"` for the live image.
+
+```go
+view, _ := host.RenderViews.Default()
+p := view.Lighting()
+p.Contact = 0.2
+if err := view.SetLighting(p); err != nil {
+    return err
+}
+```
+
+Runtime overrides last until another profile is applied. A packaged game rejects a request above its startup reservation. For a custom host without a packaged profile, start from `lighting.Default().Default` in `kaijuengine.com/rendering/lighting`. A view without a configured profile uses the camera's own cascade settings.
+
+## Milestone 3 measurements
+
+Balanced includes atmospheric scattering, height fog, filtered sky reflections and ACES. Ultra adds volumetric shafts, automatic exposure and bloom. The atmosphere caches 32 elevation samples for each of the Rayleigh and Mie terms. Shafts and bloom run at a quarter of the width and height. Balanced skips both compute effects. The compact prefiltered reflection maps favor rough surfaces over sharp mirror detail.
+
+The table compares a pair of 144-pose traversals on Windows with an RTX 4080 SUPER at native 1920 × 1080, 24 Go workers, adaptive Hi-Z, temporal AA, the render thread and 180 warmup frames. Both runs used the same binary, shadows and skylight. Times are milliseconds.
+
+| Profile | Mean GPU | Median GPU | p95 GPU | Mean wall |
+|---|---:|---:|---:|---:|
+| Balanced with atmosphere, reflections and post disabled | 9.193 | 7.795 | 16.573 | 9.296 |
+| Balanced | 9.507 | 8.179 | 17.527 | 9.602 |
+
+The added effects cost 0.315 ms of mean GPU time (3.4%) in this pair. The 95th percentile exceeded the 16.67 ms budget for 60 fps. Both 360-frame warmed idle samples had zero Go allocations and zero garbage collections. Repeat paired runs on the target device before choosing a preset.
+
+Use the traversal commands below with `KAIJU_LIGHTING=balanced`. For the control, use a scratch project, run `kaiju.render.configure{preset="balanced", atmosphere={enabled=false}, reflections={enabled=false}, post={enabled=false}}` and `kaiju.render.save{}` with save permission, then set `KAIJU_LIGHTING` to that project's `database/lighting.json`. Run `-integrationtest=lighting-cinematic` separately to isolate the visual changes and verify that restoring the profile restores the image.
+
+## Milestone 2 measurements
+
+The 1080p traversal used the same RTX 4080 SUPER, 24 Go workers, 144 poses and source, scene and camera hashes as the fresh Milestone 1 control (`3488b218c`). Times are milliseconds. CPU recording excludes background raster work. Wall time includes waits. Each row covers one run.
+
+| Run | GPU mean / p95 / p99 | CPU recording mean / p95 / p99 | Wall mean / p95 / p99 |
+|---|---|---|---|
+| Milestone 1 Balanced | 8.94 / 16.31 / 19.05 | 3.08 / 5.43 / 5.78 | 9.05 / 17.22 / 19.42 |
+| World sky off | 9.23 / 17.67 / 20.56 | 2.85 / 4.88 / 5.30 | 9.37 / 17.41 / 21.48 |
+| Balanced | 9.03 / 16.82 / 19.12 | 2.86 / 5.25 / 5.93 | 9.12 / 16.60 / 19.76 |
+| Balanced without the screen pass | 9.09 / 17.42 / 20.23 | 3.47 / 5.80 / 7.69 | 9.22 / 18.24 / 21.19 |
+| Enhanced preview | 9.23 / 17.06 / 20.18 | 2.99 / 4.99 / 5.80 | 9.35 / 17.10 / 21.16 |
+
+The Balanced solve averaged 0.013 ms including cache hits, with a 0.037 ms maximum. Opaque shading averaged 5.26 ms and combine averaged 0.38 ms. The view reserved 1.50 MiB of mapped GPU storage and uploaded 73.8 KiB per moving frame on average, about 7.9 MiB/s at the measured frame rate. These figures exclude CPU mesh proxies, physical memory residency and hardware-wide bandwidth. Idle median wall time was 7.67 ms and all 360 idle frames together allocated zero Go objects. The turn and canopy legs averaged 14.25 and 8.93 ms GPU. Repeated trials varied by more than the difference between sky off and Balanced.
+
+At pose 016, mean displayed luma fell from 46.63 to 43.59 on a 0–255 scale. At the aerial pose it remained 71.77. Opening versus return RGB RMSE was 0.029 for Balanced. The separate `skylight-motion` test measured visibility of 255 in open sky, 0 beneath a 4 m roof and 76 beneath a 15 m roof, matching the baked centre sample. This test establishes offscreen reach beyond 10 times the 1.2 m screen radius.
+
+A separate 1080p courtyard with a roof, columns and open foreground averaged 0.216 ms GPU with sky off and 0.389 ms with Balanced across 32 settled production frames each. At the same camera centre the live and baked visibility images matched pixel for pixel. This comparison used ordinary static meshes.
+
+To reproduce, use the traversal commands below. For the world-off control add `KAIJU_SKYLIGHT=off`. Remove that variable for the other runs. Use a complete JSON profile with `screenRadius=0` and `screenStrength=0` for world-only lighting. The Enhanced preview uses the Balanced sun profile with the following separate sky settings.
+
+```lua
+kaiju.render.configure{preset="balanced", skylight={
+    resolution=48, distance=32, intensity=1.18, color={.84,.96,1.23},
+    strength=1, indoor=.10, outdoor=1.18, transmission=.52
+}}
+```
+
+## Milestone 1 measurements
+
+Windows, RTX 4080 SUPER, 1,920 × 1,080, 24 Go workers, adaptive Hi-Z, temporal AA, render thread enabled, 180 warmup frames and 144 moving poses per run. The same source, scene and camera hashes were used. GPU times exclude presentation. Each row is a single traversal. The original build was `8c7df598f`. The control uses the updated binary with no lighting profile. Performance was measured during preset tuning with the same settings as the shipped preset. Validation and additional moving readbacks were disabled for timings.
+
+| Run | Range | Mean GPU ms | Median GPU ms | p95 GPU ms | p99 GPU ms | Mean shadow ms | Mean wall ms | Mean pages updated |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Original | 128 m | 9.627 | 8.901 | 17.627 | 20.008 | 3.382 | 9.771 | 1,086 |
+| Control | 128 m | 9.502 | 8.571 | 17.760 | 20.006 | 3.294 | 9.612 | 1,086 |
+| Balanced A | 320 m | 9.130 | 7.682 | 16.622 | 19.600 | 2.864 | 9.236 | 680 |
+| Balanced B | 320 m | 9.065 | 7.689 | 17.264 | 20.414 | 2.869 | 9.200 | 680 |
+| Fast | 128 m | 8.145 | 7.562 | 12.919 | 15.540 | 1.951 | 8.245 | 707 |
+
+Balanced averaged 5.5% less GPU time, 15.2% less shadow time and 37.4% fewer updated pages than the original with 2.5× the range. The p99 varied across runs. Both Balanced runs reported zero allocations and collections over 360 idle frames each. A separate validation run captured 12 moving poses and the six standard stills. The `lighting-motion` test repaired 56 of 2,048 pages and matched a forced redraw byte for byte. An isolated static box and plane through stdio MCP went from 24 full redraws over 12 measured frames with caching off to zero updated pages with caching on. These localized savings do not establish a 10× frame-time improvement.
+
+For visual comparison, use the same six settled images and a three-map reference at 320 m with near 64 m, detail 1 and no caster cutoff. The reference is one higher-detail renderer configuration. RGB root mean square error on an 8-bit scale is lower for closer images.
+
+| Pose | Original vs reference | Balanced A vs reference |
+|---|---:|---:|
+| Opening | 12.78 | 14.70 |
+| 016 | 0.71 | 0.86 |
+| 052, canopy | 33.71 | 10.99 |
+| 084 | 5.08 | 3.77 |
+| 116, aerial | 56.60 | 7.61 |
+| 143, return | 12.78 | 14.70 |
+
+The aerial and canopy regain large-scale shadows. Near the steps, the two-map split softens fine detail. Balanced A's return to the opening had RGB error below 0.04. Choose three maps for close-up scenes that warrant the extra cost.
+
+To reproduce, follow [the GPU benchmark setup](jungle_ruins_gpu_profile.md) and use a separate output directory per run. Leave `KAIJU_LIGHTING` unset for the control. Set it to a preset or a path to a complete lighting JSON file for its default profile.
+
+```powershell
+$env:KAIJU_JUNGLE_RESOLUTION = '1920x1080'
+$env:KAIJU_HIZ_CURRENT = 'adaptive'
+$env:KAIJU_GPU_STATS = '0'
+$env:KAIJU_VULKAN_VALIDATION = '0'
+$env:GOMAXPROCS = '24'
+$env:KAIJU_JUNGLE_REQUIRE_ZERO = '1'
+$env:KAIJU_LIGHTING = 'balanced'
+.\kaijuengine.com.exe -integrationtest=jungle-traversal
+.\kaijuengine.com.exe -integrationtest=skylight-motion
+.\kaijuengine.com.exe -integrationtest=lighting-motion
+.\kaijuengine.com.exe -integrationtest=lighting-workspace
+```

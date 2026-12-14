@@ -31,7 +31,7 @@ func (f *previewFloor) visible(plan *vfx.Plan) bool {
 		return true
 	}
 	for i := range plan.Layers() {
-		if plan.Decal(i) || plan.Light(i) || plan.Distortion(i) {
+		if plan.Decal(i) || plan.Light(i) || plan.Distortion(i) || plan.UsesDepthCollision(i) {
 			return true
 		}
 	}
@@ -52,7 +52,7 @@ func (w *Workspace) syncFloor() {
 		plan = w.original.plan
 	}
 	f := &w.floor
-	if !f.visible(plan) {
+	if w.scene.entity != "" || !f.visible(plan) {
 		f.hide()
 		return
 	}

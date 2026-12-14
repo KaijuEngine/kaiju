@@ -8,6 +8,7 @@ package rendering
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"unsafe"
 
@@ -79,7 +80,7 @@ func (g *GPUDevice) FlushForReadback() bool {
 // A packed stride lets copyInstances upload the visible prefix in one copy.
 func (g *GPUPhysicalDevice) instanceVertexStride(shader *Shader) uintptr {
 	stride := uintptr(shader.DriverData.Stride)
-	if shader.data.Vertex == "vfx.vert.spv" {
+	if isVFXVertex(shader.data.Vertex) {
 		return stride
 	}
 	return g.PadBufferSize(stride)
@@ -96,7 +97,9 @@ func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, 
 		state.instanceCapacity.Reset()
 	}
 	if group.gpuSprites {
-		group.generateInstanceDriverData(g, material, state)
+		if err := group.generateInstanceDriverData(g, material, state); err != nil {
+			return err
+		}
 		if !state.descriptorSets[g.Painter.currentFrame].IsValid() {
 			g.LogicalDevice.destroyGroupDescriptorSets(state)
 			return errors.New("VFX graphics descriptor allocation failed")
@@ -146,8 +149,20 @@ func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, 
 		g.LogicalDevice.bufferTrash.Add(pd)
 	}
 	if currentCount > 0 {
-		group.generateInstanceDriverData(g, material, state)
+		if err := group.generateInstanceDriverData(g, material, state); err != nil {
+			return err
+		}
 		iSize := g.PhysicalDevice.instanceVertexStride(material.Shader)
+		if iSize == 0 || iSize < uintptr(group.instanceSize) {
+			return fmt.Errorf("shader %s has instance stride %d, need %d", material.Shader.data.Name, iSize, group.instanceSize)
+		}
+		for _, b := range material.drawBuffers() {
+			stride := b.Stride()
+			if b.Binding >= len(state.boundInstanceData) || stride <= 0 || state.boundInstanceData[b.Binding].length != stride ||
+				uint64(capacity) > uint64(g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange)/uint64(stride) {
+				return fmt.Errorf("invalid storage binding %d for %d records of %d bytes", b.Binding, capacity, stride)
+			}
+		}
 		state.instanceBuffer.size = iSize
 		if group.static != nil {
 			// Only the compacted stream is bound to the GPU. Keep one small
@@ -172,37 +187,28 @@ func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, 
 				return err
 			}
 		}
-		for i := range material.shaderInfo.LayoutGroups {
-			lg := &material.shaderInfo.LayoutGroups[i]
-			for j := range lg.Layouts {
-				if lg.Layouts[j].IsBuffer() {
-					b := &lg.Layouts[j]
-					buff := state.boundBuffers[b.Binding]
-					count := min(capacity, b.Capacity())
-					nid := state.boundInstanceData[b.Binding]
-					buff.size = g.PhysicalDevice.PadBufferSize(uintptr(nid.length * count))
-					buff.bindingId = b.Binding
-					for j := 0; j < maxFramesInFlight; j++ {
-						buff.buffers[j], buff.memories[j], err = g.CreateBuffer(buff.size,
-							gpu_types.BufferUsageVertexBufferBit|gpu_types.BufferUsageTransferDstBit|gpu_types.BufferUsageStorageBufferBit,
-							gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
-						if err != nil {
-							return err
-						}
-						var data unsafe.Pointer
-						if err = g.MapMemory(buff.memories[j], 0, buff.size, 0, &data); err != nil {
-							slog.Error("Failed to map named instance memory", "binding", b.Binding, "error", err)
-							return err
-						} else if data == nil {
-							slog.Error("MapMemory for named instance memory was a success, but data is nil")
-							return errors.New("MapMemory for named instance memory was a success, but data is nil")
-						} else {
-							nid.byteMapping[j] = data
-						}
-					}
-					state.boundInstanceData[b.Binding] = nid
-					state.boundBuffers[b.Binding] = buff
+		for binding := range state.boundBuffers {
+			buff := &state.boundBuffers[binding]
+			if buff.stride == 0 {
+				continue
+			}
+			nid := &state.boundInstanceData[binding]
+			buff.capacity = capacity
+			buff.size = uintptr(buff.stride * capacity)
+			for j := range maxFramesInFlight {
+				buff.buffers[j], buff.memories[j], err = g.CreateBuffer(buff.size,
+					gpu_types.BufferUsageStorageBufferBit,
+					gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
+				if err != nil {
+					return err
 				}
+				var data unsafe.Pointer
+				if err = g.MapMemory(buff.memories[j], 0, buff.size, 0, &data); err != nil {
+					return fmt.Errorf("map storage binding %d: %w", binding, err)
+				} else if data == nil {
+					return errors.New("storage buffer mapping returned nil")
+				}
+				nid.byteMapping[j] = data
 			}
 		}
 		group.AlterPadding(int(iSize))

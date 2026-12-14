@@ -19,14 +19,46 @@ func TestSpriteStride(t *testing.T) {
 	device.Properties.Limits.MinUniformBufferOffsetAlignment = 256
 	var shader Shader
 	shader.DriverData.Stride = 64
-	shader.data.Vertex = "vfx.vert.spv"
-	if got := device.instanceVertexStride(&shader); got != 64 {
-		t.Fatalf("sprite vertex stride %d", got)
+	for _, name := range []string{"vfx.vert.spv", "vfx_cinematic.vert.spv", "vfx_motion.vert.spv"} {
+		shader.data.Vertex = name
+		if got := device.instanceVertexStride(&shader); got != 64 {
+			t.Fatalf("%s sprite vertex stride %d", name, got)
+		}
 	}
 	shader.data.Vertex = "basic.vert.spv"
 	if got := device.instanceVertexStride(&shader); got != 256 {
 		t.Fatalf("changed unrelated shader stride %d", got)
 	}
+}
+
+func TestCinematicBatchIdentity(t *testing.T) {
+	var d Drawings
+	var m Material
+	var motion vfxMotionFrame
+	if unsafe.Sizeof(VFXSurface{}) != 48 || unsafe.Sizeof(motion.push) != 128 {
+		t.Fatal("cinematic push constant ABI changed")
+	}
+	a, b := &SpriteBatch{Surface: &VFXSurface{}}, &SpriteBatch{Surface: &VFXSurface{}}
+	g := NewDrawInstanceGroup(nil, a.Size(), nil)
+	g.MaterialInstance = &m
+	g.AddInstance(a)
+	sd := ShaderDraw{instanceGroups: []DrawInstanceGroup{g}}
+	draw := Drawing{Material: &m, ShaderData: b}
+	check := func(want int) {
+		t.Helper()
+		if got := d.matchGroup(&sd, &draw); got != want {
+			t.Fatalf("matchGroup = %d, want %d", got, want)
+		}
+	}
+	check(0)
+	b.Surface.Controls[2] = 1
+	check(-1)
+	b.Surface.Controls[2] = 0
+	b.Motion = &m
+	check(-1)
+	b.Motion = nil
+	b.Surface = nil
+	check(-1)
 }
 
 func TestSpriteCapture(t *testing.T) {

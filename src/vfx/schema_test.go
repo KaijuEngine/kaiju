@@ -16,9 +16,10 @@ func TestSchema(t *testing.T) {
 	data[0] = '!'
 	var doc struct {
 		Defs map[string]struct {
+			MaxItems   int
 			Properties map[string]struct {
 				MaxItems int
-				Maximum  uint64
+				Maximum  float64
 				Enum     []string
 				AnyOf    []struct{ Enum []string }
 			}
@@ -58,14 +59,47 @@ func TestSchema(t *testing.T) {
 	check(Layer{}, slices.Sorted(maps.Keys(doc.Defs["layer"].Properties)), "recipe")
 	for name, value := range map[string]any{
 		"emission": Emission{}, "burst": Burst{}, "motion": Motion{},
-		"appearance": Appearance{}, "flipbook": Flipbook{},
+		"appearance": Appearance{}, "flipbook": Flipbook{}, "cinematic": Cinematic{},
+		"curveKey":  CurveKey{},
+		"collision": Collision{}, "event": Event{},
+		"parameter": Parameter{}, "binding": Binding{},
 	} {
 		check(value, slices.Sorted(maps.Keys(doc.Defs[name].Properties)))
 	}
 	layer := doc.Defs["layer"].Properties
+	priorities := layer["qualityPriority"].Enum
+	if !slices.Equal(priorities, []string{"background", "normal", "high", "critical", ""}) {
+		t.Fatalf("unexpected quality priorities %q", priorities)
+	}
+	for _, priority := range priorities {
+		data := []byte(`{"version":1,"name":"Wind","layers":[{"name":"Dust","recipe":"builtin/smoke","qualityPriority":"` + priority + `"}]}`)
+		report, err := Validate(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if priority == "" {
+			priority = "normal"
+		}
+		if got := report.Layers[0].QualityPriority; got != priority {
+			t.Errorf("recipe priority %q, want %q", got, priority)
+		}
+	}
+	bad := fixture()
+	bad.Layers[0].QualityPriority = "unknown"
+	if _, err := Compile(bad); err == nil || !strings.Contains(err.Error(), "qualityPriority") {
+		t.Fatalf("unknown priority should yield a field error, got %v", err)
+	}
 	if doc.Properties["version"].Const != Version || doc.Properties["layers"].MaxItems != maxLayers ||
+		doc.Properties["parameters"].MaxItems != MaxParameters || layer["bindings"].MaxItems != MaxBindings ||
 		doc.Properties["recipes"].MaxProperties != maxLayers || doc.Properties["markers"].MaxProperties != maxMarkers ||
 		layer["capacity"].Maximum != MaxParticles || layer["rate"].Maximum != MaxParticles ||
+		layer["ratePerUnit"].Maximum != MaxParticles || layer["inheritVelocity"].Maximum != 1 ||
+		layer["events"].MaxItems != maxEventRules || layer["eventBudget"].Maximum != MaxParticles ||
+		doc.Defs["event"].Properties["count"].Maximum != MaxParticles ||
+		doc.Defs["emission"].Properties["path"].MaxItems != MaxPathPoints ||
+		doc.Defs["emission"].Properties["triangles"].MaxItems != 3*MaxSurfaceTriangles ||
+		doc.Defs["motion"].Properties["points"].MaxItems != MaxMotionPoints ||
+		doc.Defs["curveKeys"].MaxItems != samples ||
 		doc.Defs["burst"].Properties["count"].Maximum != MaxParticles ||
 		layer["motion"].MaxItems != maxMotionOps || doc.Defs["emission"].Properties["bursts"].MaxItems != maxBursts {
 		t.Error("schema limits differ from compiler")

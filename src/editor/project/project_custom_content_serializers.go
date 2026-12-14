@@ -10,7 +10,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"reflect"
 
 	"kaijuengine.com/editor/codegen"
 	"kaijuengine.com/editor/codegen/entity_data_binding"
@@ -56,48 +55,11 @@ func (bindings stageBindings) stageArchiveSerializer(reader content_archive.File
 			desc.RawDataBinding = append(desc.RawDataBinding, de.BoundData)
 		}
 		desc.DataBinding = make([]stages.EntityDataBinding, 0)
-		// Simpler than most ideas I had, essentially pull the shader data
-		// the same way you would in a running game. Then cast all of the JSON
-		// fields to the instance through the entity_data_binding.ToDataBinding
-		// helpers. Then pull the actual value out for serialization.
-		//
-		// This is needed because the JSON serialization doesn't use the correct
-		// types internally, int would be int64 and float32 would be float64. So
-		// this will basically fix the values before serializing with POD.
-		extractShaderData := func() {
-			if desc.Material == "" {
-				return
-			}
-			m, err := reader.Read(desc.Material)
-			if err != nil {
-				return
-			}
-			var mat rendering.MaterialData
-			err = json.Unmarshal(m, &mat)
-			if err != nil {
-				return
-			}
-			s, err := reader.Read(mat.Shader)
-			if err != nil {
-				return
-			}
-			var sh rendering.ShaderData
-			err = json.Unmarshal(s, &sh)
-			if err != nil {
-				return
-			}
-			sd := shader_data_registry.Create(sh.DrawInstanceDataName())
-			v := reflect.ValueOf(sd)
-			for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
-				v = v.Elem()
-			}
-			db := entity_data_binding.ToDataBinding("", sd)
-			for i := range desc.ShaderData {
-				db.SetFieldByName(desc.ShaderData[i].Name, desc.ShaderData[i].Value)
-				desc.ShaderData[i].Value = db.FieldValueByName(desc.ShaderData[i].Name)
+		if len(desc.ShaderData) > 0 && desc.Material != "" {
+			if err := packShaderFields(reader, desc); err != nil {
+				return fmt.Errorf("stage %q entity %q (%s) shader data: %w", s.Id, desc.Name, desc.Id, err)
 			}
 		}
-		extractShaderData()
 		for i := range desc.Children {
 			if err := removeUnpackedDataBindings(&desc.Children[i]); err != nil {
 				return err
@@ -114,4 +76,33 @@ func (bindings stageBindings) stageArchiveSerializer(reader content_archive.File
 	stream.Reset()
 	err := pod.NewEncoder(stream).Encode(s)
 	return stream.Bytes(), err
+}
+
+// JSON numbers and arrays need their concrete types before POD serialization.
+// Use the same schema, defaults and conversions as the game and stage editor.
+func packShaderFields(reader content_archive.FileReader, desc *stages.EntityDescription) error {
+	if reader == nil {
+		return fmt.Errorf("missing asset reader for material %q", desc.Material)
+	}
+	read := func(key string, dst any) error {
+		raw, err := reader.Read(key)
+		if err != nil {
+			return fmt.Errorf("read %q: %w", key, err)
+		}
+		return json.Unmarshal(raw, dst)
+	}
+	var mat rendering.MaterialData
+	if err := read(desc.Material, &mat); err != nil {
+		return err
+	}
+	var shader rendering.ShaderData
+	if err := read(mat.Shader, &shader); err != nil {
+		return err
+	}
+	draw := shader_data_registry.CreateForData(shader.Compile())
+	if err := stages.ApplyShaderData(draw, desc.ShaderData); err != nil {
+		return err
+	}
+	desc.ShaderData = stages.DescribeShaderData(draw)
+	return nil
 }

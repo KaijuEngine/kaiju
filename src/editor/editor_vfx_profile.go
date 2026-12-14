@@ -12,7 +12,7 @@ import (
 
 // Sample completed timestamp queries. The editor can be running a profiler
 // already, so leave its render-thread capture buffer and enabled flag alone.
-func (l *liveAdapter) profileVFXGPU(ctx context.Context, a session.Args) (session.Args, error) {
+func (l *liveAdapter) profileGPU(ctx context.Context, a session.Args, vfx bool) (session.Args, error) {
 	n := int64(30)
 	if len(a) != 0 {
 		var ok bool
@@ -22,7 +22,7 @@ func (l *liveAdapter) profileVFXGPU(ctx context.Context, a session.Args) (sessio
 		}
 	}
 	device, err := l.main(ctx, func() (any, error) {
-		if _, ok := l.ed.currentWorkspace.(*vfx_workspace.Workspace); !ok {
+		if _, ok := l.ed.currentWorkspace.(*vfx_workspace.Workspace); vfx && !ok {
 			return nil, errors.New("open the VFX workspace first")
 		}
 		return l.ed.host.Window.GpuInstance.PrimaryDevice(), nil
@@ -35,6 +35,8 @@ func (l *liveAdapter) profileVFXGPU(ctx context.Context, a session.Args) (sessio
 	defer stop()
 	seq := gpu.GPUTiming().Sequence
 	var skipped uint64
+	var probes, upload, skyBytes int
+	pages, full, cached, deferred := 0, 0, 0, 0
 	frames := make([]int64, 0, n)
 	passes := map[string][]int64{}
 	var vfxWork rendering.GPUInvocationCounts
@@ -47,7 +49,7 @@ func (l *liveAdapter) profileVFXGPU(ctx context.Context, a session.Args) (sessio
 			return nil, errors.New("no fresh Vulkan timestamps, check graphics queue support")
 		}
 		if _, err = l.main(ctx, func() (any, error) {
-			if _, ok := l.ed.currentWorkspace.(*vfx_workspace.Workspace); !ok {
+			if _, ok := l.ed.currentWorkspace.(*vfx_workspace.Workspace); vfx && !ok {
 				return nil, errors.New("VFX workspace closed during profiling")
 			}
 			return nil, nil
@@ -65,6 +67,15 @@ func (l *liveAdapter) profileVFXGPU(ctx context.Context, a session.Args) (sessio
 			continue
 		}
 		frames = append(frames, s.Duration.Nanoseconds())
+		probes += s.Skylight.Updated
+		upload += s.Skylight.UploadedBytes
+		skyBytes = max(skyBytes, s.Skylight.BufferBytes)
+		pages += s.ShadowPagesUpdated
+		full += s.FullCascades
+		for _, c := range s.ShadowCache {
+			cached += int(c.Cached)
+			deferred += int(c.Deferred)
+		}
 		skipped += gap
 		dropped += s.Dropped
 		if s.Statistics.Supported && s.Statistics.Dropped == 0 {
@@ -85,7 +96,11 @@ func (l *liveAdapter) profileVFXGPU(ctx context.Context, a session.Args) (sessio
 	}
 	result := session.Args{"frame": summarize(frames), "passes": report, "skippedFrames": skipped, "droppedPasses": dropped,
 		"measurement": "Completed Vulkan timestamps across editor views. Passes may overlap. Shared transparency includes non-VFX draws."}
-	if statsFrames != 0 {
+	if !vfx {
+		result["measurement"] = "Completed Vulkan timestamps across editor views. Shadow counters are totals for sampled frames."
+		result["skyUpdated"], result["skyUploadBytes"], result["skyBufferBytes"] = probes, upload, skyBytes
+		result["pages"], result["fullCascades"], result["cachedCascades"], result["deferredCascades"] = pages, full, cached, deferred
+	} else if statsFrames != 0 {
 		result["vfxInvocations"] = session.Args{
 			"frames": statsFrames, "verticesPerFrame": vfxWork.Vertex / uint64(statsFrames),
 			"fragmentsPerFrame": vfxWork.Fragment / uint64(statsFrames),

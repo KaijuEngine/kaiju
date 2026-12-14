@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"reflect"
 
-	"kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine/stages"
 )
@@ -128,9 +127,8 @@ func (c *descriptionChange) set(d stages.EntityDescription, parent *StageEntity)
 		}
 	}
 	if e.StageData.ShaderData != nil {
-		data := entity_data_binding.ToDataBinding("Shader data", e.StageData.ShaderData)
-		for _, f := range d.ShaderData {
-			data.SetFieldByName(f.Name, f.Value)
+		if err := stages.ApplyShaderData(e.StageData.ShaderData, d.ShaderData); err != nil {
+			return fmt.Errorf("entity %q shader data: %w", d.Name, err)
 		}
 	}
 	if e.StageData.Bvh != nil {
