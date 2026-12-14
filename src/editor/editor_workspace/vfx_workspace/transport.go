@@ -3,6 +3,7 @@ package vfx_workspace
 import (
 	"time"
 
+	"kaijuengine.com/editor/authoring/vfxdoc"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/effects"
 	"kaijuengine.com/matrix"
@@ -24,12 +25,12 @@ type previewPlayback interface {
 type layerFilter struct{ mute, solo bool }
 
 type transport struct {
-	preview          previewPlayback
-	plan             *vfx.Plan
-	filters          []layerFilter
-	hidden, reversed bool
-	paused, loop     bool
-	speed, duration  float64
+	preview              previewPlayback
+	plan                 *vfx.Plan
+	filters              []layerFilter
+	hidden, reversed     bool
+	paused, loop, moving bool
+	speed, duration      float64
 
 	// Tick zero includes births at time zero. -1 is the pre-roll position.
 	// Keep the desired frame separate so a drag can supersede a long seek.
@@ -105,6 +106,13 @@ func (t *transport) reverseWind() {
 	t.rewind()
 }
 
+func (t *transport) setMoving(moving bool) {
+	if t.moving != moving {
+		t.moving = moving
+		t.rewind()
+	}
+}
+
 func (t *transport) rewind() {
 	if t.preview != nil {
 		t.preview.Restart()
@@ -174,7 +182,7 @@ func (t *transport) update(dt float64, origin matrix.Vec3) {
 	}
 	start := time.Now()
 	for range min(t.target-t.frame, maxReplayTicks) {
-		t.preview.Step(vfx.Tick, origin)
+		t.preview.Step(vfx.Tick, vfxdoc.PreviewOrigin(origin, t.frame+1, t.moving))
 		t.frame++
 		if time.Since(start) >= 4*time.Millisecond {
 			break
@@ -243,9 +251,9 @@ func previewDuration(e *vfx.Effect) float64 {
 			end = max(end, start+m.Duration)
 			continue
 		}
-		if l.Rate > 0 && m.Duration == 0 {
+		if (l.Rate > 0 || l.RatePerUnit > 0) && m.Duration == 0 {
 			end = max(end, start+5)
-		} else if l.Rate > 0 {
+		} else if l.Rate > 0 || l.RatePerUnit > 0 {
 			end = max(end, start+m.Duration+l.Lifetime[1])
 		}
 		for _, b := range m.Bursts {

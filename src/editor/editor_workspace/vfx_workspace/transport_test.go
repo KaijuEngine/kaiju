@@ -82,6 +82,53 @@ func TestTransportDeterministicScrub(t *testing.T) {
 	}
 }
 
+func TestTransportMovingSource(t *testing.T) {
+	trail := vfx.Shockwave("Trail")
+	trail.Emission = vfx.Emission{}
+	trail.RatePerUnit, trail.Capacity = 10, 64
+	trail.Lifetime = matrix.Vec2{2, 2}
+	e := vfx.NewEffect("Distance", trail)
+	var tr transport
+	b := bindPreview(t, &tr, e, true)
+	tr.seek(1)
+	settle(t, &tr)
+	if len(b.Sprites(0)) != 0 {
+		t.Fatal("stationary preview emitted distance particles")
+	}
+	tr.setMoving(true)
+	settle(t, &tr)
+	want := slices.Clone(b.Sprites(0))
+	// One second travels a quarter circle, just over 1.57 units.
+	if len(want) != 15 || !tr.paused || tr.frame != 60 {
+		t.Fatalf("moving preview at tick %d emitted %d particles", tr.frame, len(want))
+	}
+	tr.seek(.25)
+	settle(t, &tr)
+	tr.seek(1)
+	settle(t, &tr)
+	if !slices.Equal(want, b.Sprites(0)) {
+		t.Fatal("scrub changed the source trajectory")
+	}
+	b = bindPreview(t, &tr, e, false)
+	settle(t, &tr)
+	if !slices.Equal(want, b.Sprites(0)) {
+		t.Fatal("reload changed the source trajectory")
+	}
+	if allocs := testing.AllocsPerRun(100, func() {
+		tr.rewind()
+		for tr.seeking() {
+			tr.update(0, matrix.Vec3{})
+		}
+	}); allocs != 0 {
+		t.Fatalf("moving replay allocated %v times", allocs)
+	}
+	tr.setMoving(false)
+	settle(t, &tr)
+	if len(b.Sprites(0)) != 0 || tr.frame != 60 {
+		t.Fatal("disabling motion left old distance particles at the playhead")
+	}
+}
+
 func TestTransportClock(t *testing.T) {
 	var tr transport
 	bindPreview(t, &tr, vfx.NewEffect("Pulse", vfx.Shockwave("Ring")), true)

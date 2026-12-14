@@ -42,6 +42,7 @@ func campfire(host *engine.Host, profile bool) {
 		host.RunAfterFrames(480, func() {
 			readSettledMemStats(host, &after)
 			fmt.Printf("Campfire 360 rendered frames: %d mallocs, %d bytes, %d GCs\n", after.Mallocs-before.Mallocs, after.TotalAlloc-before.TotalAlloc, after.NumGC-before.NumGC)
+			requireZeroAllocations(&before, &after)
 			fire.Close()
 			os.Exit(0)
 		})

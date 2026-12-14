@@ -28,6 +28,7 @@ type Pool struct {
 	slots      []binding
 	cancel     func()
 	standalone bool
+	spatial    bool
 	quality    qualityController
 }
 
@@ -36,6 +37,7 @@ type binding struct {
 	batches []rendering.SpriteBatch
 	lights  []pointLight
 	entity  *engine.Entity
+	socket  *matrix.Transform
 }
 
 // Playback is a lease on one renderer binding. Close returns it to its pool.
@@ -150,7 +152,7 @@ func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int, budget B
 		host.Drawings.RequireWorldPass(base)
 		host.Drawings.AddDrawings(draws)
 	}
-	pool.cancel = host.AddAnimationUpdate(pool.update)
+	pool.cancel = host.AddPoseFollower(pool.update)
 	return pool, nil
 }
 
@@ -189,7 +191,7 @@ func effectTexture(cache *rendering.TextureCache, id string, rgba bool) (*render
 // Associate each render stream with its fixed backing array before the
 // first capture so per-view buffers can reserve the complete budget.
 func reserveBindings(p *vfx.Plan, count, gpuMinCapacity int) *Pool {
-	pool := &Pool{slots: make([]binding, count)}
+	pool := &Pool{slots: make([]binding, count), spatial: p.UsesSpatialInputs()}
 	if gpuMinCapacity > 0 {
 		pool.players = p.NewGPUPool(count, gpuMinCapacity)
 	} else {
@@ -214,11 +216,34 @@ func reserveBindings(p *vfx.Plan, count, gpuMinCapacity int) *Pool {
 	return pool
 }
 
+// Acquire uses the fixed seed in the effect asset.
 func (p *Pool) Acquire() (Playback, bool) {
 	if p.players == nil {
 		return Playback{}, false
 	}
-	player, ok := p.players.Acquire()
+	return p.bind(p.players.Acquire())
+}
+
+// AcquireInstance chooses a fresh random seed for the new playback.
+func (p *Pool) AcquireInstance() (Playback, bool) {
+	if p.players == nil {
+		return Playback{}, false
+	}
+	return p.bind(p.players.AcquireInstance())
+}
+
+// AcquireSeeded overrides the effect seed for this playback, including restarts.
+func (p *Pool) AcquireSeeded(seed uint64) (Playback, bool) {
+	if p.players == nil {
+		return Playback{}, false
+	}
+	return p.bind(p.players.AcquireSeeded(seed))
+}
+
+// Seed returns the effective effect seed, or zero for an expired lease.
+func (b *Playback) Seed() uint64 { return b.player.Seed() }
+
+func (p *Pool) bind(player vfx.Player, ok bool) (Playback, bool) {
 	if !ok {
 		return Playback{}, false
 	}
@@ -241,7 +266,15 @@ func (p *Pool) update(dt float64) {
 			active := e.IsActive() && !e.IsDestroyed()
 			b.SetVisible(active)
 			if active {
-				b.Step(dt, e.Transform.WorldPosition())
+				source := slot.socket
+				if source == nil {
+					source = &e.Transform
+				}
+				if p.spatial {
+					b.StepTransform(dt, source.WorldMatrix())
+				} else {
+					b.Step(dt, source.WorldPosition())
+				}
 			}
 		}
 	}
@@ -298,6 +331,38 @@ func (b *Playback) Restart() {
 func (b *Playback) Step(dt float64, origin matrix.Vec3) {
 	b.player.Step(dt, origin)
 	b.sync()
+}
+
+// StepTransform manually drives an effect from a source pose, including
+// rotation and scale on local and transform-inheriting layers.
+func (b *Playback) StepTransform(dt float64, source matrix.Mat4) {
+	b.player.StepTransform(dt, source)
+	b.sync()
+}
+
+func (b *Playback) SetAnchor(name string, pose matrix.Mat4) bool {
+	if !b.player.SetAnchor(name, pose) {
+		return false
+	}
+	b.sync()
+	return true
+}
+
+// BindAnchor follows an entity, bone or other transform on each Step.
+func (b *Playback) BindAnchor(name string, transform *matrix.Transform) bool {
+	if !b.player.BindAnchor(name, transform) {
+		return false
+	}
+	b.sync()
+	return true
+}
+
+func (b *Playback) ClearAnchor(name string) bool {
+	if !b.player.ClearAnchor(name) {
+		return false
+	}
+	b.sync()
+	return true
 }
 
 func (b *Playback) sync() {
@@ -378,8 +443,34 @@ func (b *Playback) Attach(e *engine.Entity) {
 	if !b.player.Valid() {
 		return
 	}
-	b.pool.slots[b.player.Index()].entity = e
+	slot := &b.pool.slots[b.player.Index()]
+	slot.entity, slot.socket = e, nil
 	b.SetVisible(e == nil || e.IsActive())
+}
+
+// AttachSocket uses the owner's activation state and the socket's world pose.
+// Attach(nil) returns to manual stepping and drops the borrowed socket.
+func (b *Playback) AttachSocket(owner *engine.Entity, socket *matrix.Transform) bool {
+	if !b.player.Valid() || owner == nil || socket == nil {
+		return false
+	}
+	b.Attach(owner)
+	b.pool.slots[b.player.Index()].socket = socket
+	return true
+}
+
+// AttachBone resolves a joint once after the skin has been initialized.
+// Bone transforms already include the entity and parent joint chain.
+func (b *Playback) AttachBone(owner *engine.Entity, jointID int32) bool {
+	if !b.player.Valid() || owner == nil {
+		return false
+	}
+	data := owner.ShaderData()
+	if data == nil || data.SkinningHeader() == nil {
+		return false
+	}
+	bone := data.SkinningHeader().FindBone(jointID)
+	return bone != nil && b.AttachSocket(owner, &bone.Transform)
 }
 
 // Close also releases the registrations for a standalone playback.
@@ -392,7 +483,7 @@ func (b *Playback) Close() {
 		return
 	}
 	slot := &b.pool.slots[b.player.Index()]
-	slot.entity = nil
+	slot.entity, slot.socket = nil, nil
 	slot.removeLights()
 	for i := range slot.batches {
 		batch := &slot.batches[i]

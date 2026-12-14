@@ -35,11 +35,13 @@ type stream struct {
 	tickIndex  uint64
 	burstIndex int
 	stopped    bool
+	motionSeed uint32
 	dropped    uint64
 	life       []lifetime
 	sprites    []Sprite
 	strip      *stripState
 	gpu        *GPUStream
+	spatial    *spatialState
 }
 
 type slot struct {
@@ -47,19 +49,22 @@ type slot struct {
 	index      int
 	next       *slot
 	generation uint64
+	seed       uint64
 	wind       matrix.Vec3
 	target     matrix.Vec3
 	hasTarget  bool
 	elapsed    float64
 	streams    []stream
+	pose       *playbackPose
 }
 
 // Pool reserves all simulation and sprite memory up front. Use it and its
 // handles on one thread, or synchronize ownership externally.
 type Pool struct {
-	plan *Plan
-	free *slot
-	sim  simulation
+	plan     *Plan
+	free     *slot
+	sim      simulation
+	hasCoils bool
 }
 
 // Player is a generation-checked lease. A stale copy cannot stop a new user.
@@ -94,6 +99,7 @@ func (p *Plan) newPool(count, gpuMinCapacity int) *Pool {
 	life := make([]lifetime, count*total)
 	sprites := make([]Sprite, len(life))
 	strips := p.reserveStrips(count)
+	pool.hasCoils = len(strips.frames) != 0
 	for i := range slots {
 		s := &slots[i]
 		s.pool = pool
@@ -112,10 +118,20 @@ func (p *Plan) newPool(count, gpuMinCapacity int) *Pool {
 			s.streams[j].strip = strips.bind(&p.layers[j])
 		}
 	}
+	p.reserveSpatial(slots)
 	return pool
 }
 
-func (p *Pool) Acquire() (Player, bool) {
+// Acquire uses the fixed seed in the effect asset.
+func (p *Pool) Acquire() (Player, bool) { return p.AcquireSeeded(p.plan.seed) }
+
+// AcquireInstance chooses a fresh random seed for this lease. Capture
+// Player.Seed to reproduce the instance later with AcquireSeeded.
+func (p *Pool) AcquireInstance() (Player, bool) { return p.AcquireSeeded(rand.Uint64()) }
+
+// AcquireSeeded plays as if the effect had been compiled with seed, including
+// zero. Restart reuses this seed. Other leases and the shared plan are unchanged.
+func (p *Pool) AcquireSeeded(seed uint64) (Player, bool) {
 	s := p.free
 	if s == nil {
 		return Player{}, false
@@ -123,14 +139,26 @@ func (p *Pool) Acquire() (Player, bool) {
 	p.free = s.next
 	s.next = nil
 	s.generation++
+	s.seed = seed
 	s.wind = p.plan.wind
 	s.hasTarget = false
+	if s.pose != nil {
+		clear(s.pose.anchors)
+	}
 	h := Player{s, s.generation}
 	h.Restart()
 	return h, true
 }
 
 func (h Player) Valid() bool { return h.slot != nil && h.slot.generation == h.generation }
+
+// Seed returns the effective effect seed, or zero for an expired lease.
+func (h Player) Seed() uint64 {
+	if !h.Valid() {
+		return 0
+	}
+	return h.slot.seed
+}
 
 // Index identifies the reserved slot for parallel resources such as GPU streams.
 // It is stable for the duration of this lease.
@@ -147,6 +175,9 @@ func (h Player) Release() {
 	}
 	s := h.slot
 	// A renderer binding can outlive the lease. Never draw stale GPU births.
+	if s.pose != nil {
+		clear(s.pose.bindings)
+	}
 	for i := range s.streams {
 		if g := s.streams[i].gpu; g != nil {
 			g.clear()
@@ -164,18 +195,30 @@ func (h Player) Restart() {
 	}
 	s := h.slot
 	s.elapsed = 0
+	if s.pose != nil {
+		s.pose.source = matrix.Mat4Identity()
+	}
 	for i := range s.streams {
 		l := &s.streams[i]
-		seed := s.pool.plan.layers[i].seed
+		plan := &s.pool.plan.layers[i]
+		seed := plan.seed
+		if s.seed != s.pool.plan.seed {
+			seed = layerSeed(s.seed, plan.name)
+		}
+		l.motionSeed = foldSeed(seed)
 		l.rng.Seed(seed, seed^0x9e3779b97f4a7c15)
 		l.carry, l.dropped = 0, 0
 		l.tickIndex, l.burstIndex = 0, 0
 		l.stopped = false
 		l.life, l.sprites = l.life[:0], l.sprites[:0]
+		if a := l.spatial; a != nil {
+			*a = spatialState{world: a.world[:0], frame: matrix.Mat4Identity()}
+		}
 		if l.strip != nil {
 			l.strip.reset()
 		}
 		if l.gpu != nil {
+			l.gpu.Seed = l.motionSeed
 			l.gpu.restart()
 		}
 	}
@@ -221,7 +264,15 @@ func (h Player) Sprites(layer int) []Sprite {
 	if !h.Valid() {
 		return nil
 	}
-	return h.slot.streams[layer].sprites
+	return h.worldSprites(layer)
+}
+
+func (h Player) worldSprites(i int) []Sprite {
+	s := &h.slot.streams[i]
+	if a := s.spatial; a != nil && a.world != nil {
+		return a.world
+	}
+	return s.sprites
 }
 
 func (h Player) Dropped(layer int) uint64 {
@@ -231,20 +282,26 @@ func (h Player) Dropped(layer int) uint64 {
 	return h.slot.streams[layer].dropped
 }
 
-// Step emits in world space. Beam and ribbon heads follow the origin,
-// leaving ribbon samples behind. Other particles remain in world space.
+// Step uses a translated source. StepTransform also supplies rotation and scale.
 // Excess births are dropped without creating a backlog.
 func (h Player) Step(dt float64, origin matrix.Vec3) {
 	if !h.Valid() || !(dt > 0) || matrix.IsInf(dt, 0) || !validVector(origin) {
 		return
 	}
 	s := h.slot
+	if s.pose != nil {
+		m := matrix.Mat4Identity()
+		m.SetTranslation(origin)
+		h.stepSpatial(dt, m)
+		return
+	}
 	s.elapsed += min(dt, 0.25)
 	for s.elapsed >= Tick {
 		s.elapsed -= Tick
 		for i := range s.streams {
 			s.streams[i].tick(&s.pool.sim, &s.pool.plan.layers[i], origin, s.wind)
 		}
+		h.syncBeamFrames()
 	}
 }
 
@@ -289,8 +346,11 @@ func (s *stream) tick(sim *simulation, l *layerPlan, origin, wind matrix.Vec3) {
 
 func (s *stream) spawn(l *layerPlan, origin matrix.Vec3, now uint32, n, emit int) {
 	s.spawnHeads(l, origin, now, n, emit)
-	if s.strip != nil && s.strip.history != nil {
-		s.strip.assignHistory(s.sprites[n : n+emit])
+	if s.spatial != nil {
+		s.spatial.place(l, s.sprites[n:n+emit])
+	}
+	if s.strip != nil && s.strip.free != nil {
+		s.strip.assignHistory(s.sprites[n:n+emit], l.strip.initial)
 	}
 }
 
@@ -298,7 +358,8 @@ func (s *stream) spawnHeads(l *layerPlan, origin matrix.Vec3, now uint32, n, emi
 	center := origin.Add(l.offset)
 	randomVelocity := l.spread != (matrix.Vec3{})
 	variableLife := l.lifetime[0] != l.lifetime[1]
-	if !randomVelocity && !variableLife && l.radius == 0 {
+	distributed := l.radius != 0 || l.emission.path != nil
+	if !randomVelocity && !variableLife && !distributed {
 		b := Sprite{Position: center, Velocity: l.velocity, Shape: l.shape}
 		l.style(&b, 0)
 		lt := lifetime{born: now, duration: l.lifetime[0] * tickRate}
@@ -310,7 +371,7 @@ func (s *stream) spawnHeads(l *layerPlan, origin matrix.Vec3, now uint32, n, emi
 	}
 	for i := n; i < n+emit; i++ {
 		pos := center
-		if l.radius != 0 {
+		if distributed {
 			pos = s.spawnPosition(l, origin)
 		}
 		v := l.velocity

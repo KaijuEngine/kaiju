@@ -57,6 +57,14 @@
         { "name": "Left", "recipe": "ember", "offset": [-0.3, 0, 0] },
         { "name": "Right", "recipe": "ember", "offset": [0.3, 0, 0], "appearance": { "color": ["#99bbff"] } }
       ]
+    },
+    {
+      "version": 1, "name": "Moving conduit",
+      "layers": [
+        { "name": "Core", "recipe": "builtin/beam", "attach": "anchor:palm", "aim": "destination" },
+        { "name": "Glow", "recipe": "builtin/light", "attach": "end:Core", "space": "local" },
+        { "name": "Wake", "recipe": "builtin/sparks", "attach": "end:Core", "rate": 0, "ratePerUnit": 8, "inheritVelocity": 0.25, "emission": { "bursts": [] } }
+      ]
     }
   ],
   "$defs": {
@@ -81,8 +89,37 @@
           "type": "integer", "minimum": 1, "maximum": 4194304
         },
         "rate": {
-          "description": "Births per second in addition to bursts. Use zero for burst-only emission.",
+          "description": "Births per second in addition to distance emission and bursts.",
           "type": "number", "minimum": 0, "maximum": 4194304
+        },
+        "ratePerUnit": {
+          "description": "Additional births per world unit traveled by the emitter.",
+          "type": "number", "minimum": 0, "maximum": 4194304, "default": 0
+        },
+        "space": {
+          "description": "World particles stay behind after birth. Local particles continue to follow the attachment transform.",
+          "enum": ["world", "local", ""], "default": "world"
+        },
+        "attach": {
+          "description": "Emitter attachment. Use source, target, a named external anchor, another layer's origin, a particle or a beam endpoint.",
+          "type": "string", "default": "source",
+          "anyOf": [
+            { "enum": ["source", "target", ""] },
+            { "pattern": "^(anchor|layer|particle|end):\\S(?:[\\s\\S]*\\S)?$" }
+          ],
+          "examples": ["anchor:palm", "layer:Core", "particle:Orb", "end:Beam"]
+        },
+        "aim": {
+          "description": "External anchor name for the beam destination. The authored target offset is the fallback.",
+          "type": "string", "pattern": "^(?:\\S(?:[\\s\\S]*\\S)?)?$", "examples": ["destination"]
+        },
+        "inheritTransform": {
+          "description": "Rotate and scale world-space births with the attachment. Local space always follows the transform.",
+          "type": "boolean", "default": false
+        },
+        "inheritVelocity": {
+          "description": "Fraction of emitter velocity inherited at birth.",
+          "type": "number", "minimum": 0, "maximum": 1, "default": 0
         },
         "lifetime": {
           "description": "Minimum and maximum lifetime in seconds, in that order.",
@@ -91,12 +128,12 @@
         },
         "offset": { "$ref": "#/$defs/vector", "description": "XYZ displacement from the emitter." },
         "radius": { "type": "number", "minimum": 0, "description": "Spawn radius. Zero emits from a point." },
-        "velocity": { "$ref": "#/$defs/vector", "description": "Initial XYZ velocity in world units per second." },
+        "velocity": { "$ref": "#/$defs/vector", "description": "Initial XYZ velocity in units per second." },
         "spread": {
           "$ref": "#/$defs/vector", "items": { "minimum": 0 },
           "description": "Random velocity half-range on each axis."
         },
-        "acceleration": { "$ref": "#/$defs/vector", "description": "XYZ acceleration in world units per second squared." },
+        "acceleration": { "$ref": "#/$defs/vector", "description": "XYZ acceleration in simulation units per second squared." },
         "windResponse": { "type": "number", "description": "Multiplier for the effect's wind. Zero ignores wind." },
         "emission": { "$ref": "#/$defs/emission" },
         "motion": {
@@ -110,6 +147,7 @@
         "required": ["capacity", "lifetime", "appearance"],
         "anyOf": [
           { "required": ["rate"], "properties": { "rate": { "exclusiveMinimum": 0 } } },
+          { "required": ["ratePerUnit"], "properties": { "ratePerUnit": { "exclusiveMinimum": 0 } } },
           {
             "required": ["emission"],
             "properties": {
@@ -144,8 +182,12 @@
         "duration": { "$ref": "#/$defs/seconds", "description": "Cycle length. Zero runs indefinitely." },
         "loop": { "type": "boolean", "description": "Repeat the schedule. Requires a positive duration." },
         "shape": {
-          "enum": ["disk", "ring", "sphere", "ball", ""],
-          "description": "Spawn on an XZ disk (default), XZ ring, sphere surface or inside a ball."
+          "enum": ["disk", "ring", "sphere", "ball", "path", ""],
+          "description": "Spawn on an XZ disk (default), XZ ring, sphere surface, inside a ball or along a polyline."
+        },
+        "path": {
+          "type": "array", "maxItems": 128, "items": { "$ref": "#/$defs/vector" },
+          "description": "For shape path, 2 to 128 XYZ points relative to the layer origin. Consecutive points must differ. Use [] to clear an inherited path."
         },
         "bursts": {
           "description": "Extra births relative to each cycle. Bursts must fall before its end after tick rounding.",

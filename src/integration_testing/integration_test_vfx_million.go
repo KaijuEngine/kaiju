@@ -163,6 +163,14 @@ func vfxMillion(host *engine.Host) {
 		if bright < img.Bounds().Dx()*img.Bounds().Dy()/30 {
 			panic("missing million-spark field")
 		}
+		// The CPU comparison streams host buffers through the renderer.
+		// Its process-wide counts are diagnostic. CPU simulation allocations
+		// are checked independently by the vfx package tests.
+		if field.GPULayer(0) {
+			requireZeroAllocations(&before, &after)
+		} else {
+			fmt.Println("CPU VFX path: reporting process heap activity without the GPU allocation check")
+		}
 		field.Close()
 		pool.Close()
 		os.Exit(0)

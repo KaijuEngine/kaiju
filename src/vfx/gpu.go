@@ -19,8 +19,8 @@ const (
 )
 
 // GPUPlan contains immutable parameters shared by every lease of one layer.
-// Lifetime is in simulation ticks and may be fractional. Seed folds both
-// halves of the layer seed for the GPU's counter-based random stream.
+// Lifetime is in simulation ticks and may be fractional. Seed is the
+// default folded layer seed. Use GPUStream.Seed when capturing a lease.
 type GPUPlan struct {
 	Capacity                int
 	Analytical              bool
@@ -64,12 +64,18 @@ type GPUStream struct {
 	Plan                         *GPUPlan
 	Tick, Generation, NextSerial uint64
 	Live                         int
+	Seed                         uint32 // Per-lease spawn and turbulence seed.
 	history                      []GPUTick
 	next, used                   int
 }
 
 func (l *layerPlan) gpuEligible(minCapacity int) bool {
-	if l.capacity < minCapacity || l.lifetime[0] != l.lifetime[1] || l.strip.segments != 0 {
+	if l.capacity < minCapacity || l.lifetime[0] != l.lifetime[1] || l.strip.segments != 0 || l.emission.path != nil {
+		return false
+	}
+	// World-space anchor translations already fit the per-tick GPU
+	// history. Only fall back for data not represented by that contract.
+	if a := l.spatial; a != nil && (a.transform || a.needsHead || a.velocity != 0 || a.rate != 0) {
 		return false
 	}
 	switch int(l.shape) & 15 {
@@ -137,7 +143,7 @@ func (p *Plan) gpuPlans(count, minCapacity int) []*GPUPlan {
 			// denormal values when the device flushes them to zero.
 			Capacity: req.Capacity, Analytical: req.Analytical, Lifetime: max(1, l.lifetime[0]*tickRate),
 			Radius: l.radius, Shape: l.shape, Velocity: l.velocity, Spread: l.spread,
-			Seed: uint32(l.seed ^ (l.seed >> 32)), Spawn: uint32(l.emission.shape),
+			Seed: foldSeed(l.seed), Spawn: uint32(l.emission.shape),
 			Motion: make([]GPUMotion, len(l.motion)),
 		}
 		for k, s := range l.curve {

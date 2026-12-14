@@ -179,7 +179,7 @@ func TestVFXSampleLimits(t *testing.T) {
 		{"width": 2049}, {"height": 0}, {"span": 0}, {"columns": 0}, {"columns": 3, "times": []any{1, 2}},
 		{"time": 121}, {"times": []any{-1}}, {"time": 0, "times": []any{0}}, {"times": []any{}},
 		{"times": []any{nil}}, {"times": make([]float64, 17)}, {"lookAt": []any{0, 0}},
-		{"solo": "missing"}, {"layer": "Core", "solo": "Flash"},
+		{"solo": "missing"}, {"layer": "Core", "solo": "Flash"}, {"moving": "yes"}, {"moving": nil},
 	} {
 		if _, err := captureVFX(t.Context(), []byte(samplePulse), opts); err == nil {
 			t.Fatalf("accepted %v", opts)

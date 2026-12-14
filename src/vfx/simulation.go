@@ -113,7 +113,7 @@ func (sim *simulation) updateScalar(life []lifetime, sprites []Sprite) int {
 		}
 		b := &sprites[i]
 		if len(l.motion) != 0 {
-			l.applyMotion(b, sim.seconds, sim.center)
+			l.applyMotion(b, sim.seconds, sim.center, sim.stream.motionSeed)
 		}
 		b.Position[0] += (b.Velocity[0] + half[0]) * Tick
 		b.Position[1] += (b.Velocity[1] + half[1]) * Tick

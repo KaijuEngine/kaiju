@@ -57,7 +57,7 @@ func packVFX(dst []uint32, s *vfx.GPUStream, planes []geometry.Plane) []uint32 {
 	if p.Analytical {
 		h.analytical = 1
 	}
-	h.spawn, h.seed, h.planeCount = p.Spawn, p.Seed, uint32(len(planes))
+	h.spawn, h.seed, h.planeCount = p.Spawn, s.Seed, uint32(len(planes))
 	h.generation = [2]uint32{uint32(s.Generation), uint32(s.Generation >> 32)}
 	h.lifetime, h.shape = p.Lifetime, p.Shape
 	h.velocity, h.radius = p.Velocity, p.Radius

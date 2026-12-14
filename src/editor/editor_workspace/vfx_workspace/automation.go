@@ -20,6 +20,7 @@ type PreviewOptions struct {
 	Revision string
 	Time     *float64
 	Playing  *bool
+	Moving   *bool
 	Solo     []string
 }
 
@@ -77,7 +78,7 @@ func (w *Workspace) AutomationState(source bool) (map[string]any, error) {
 	state := map[string]any{
 		"target": "vfx", "id": w.assetID, "path": w.sourcePath(),
 		"dirty": w.model.Dirty(), "time": p.seconds(), "duration": p.duration, "playing": !p.paused,
-		"seeking": p.seeking(), "live": live, "dropped": dropped, "solo": solo, "muted": muted,
+		"seeking": p.seeking(), "moving": p.moving, "live": live, "dropped": dropped, "solo": solo, "muted": muted,
 		"execution": execution,
 	}
 	if source {
@@ -181,6 +182,9 @@ func (w *Workspace) Publish(d *authoring.VFXDraft, o PreviewOptions, save func()
 	}
 	if o.Playing != nil {
 		w.player.paused = !*o.Playing
+	}
+	if o.Moving != nil {
+		w.player.setMoving(*o.Moving)
 	}
 	if o.Solo != nil {
 		for i := range w.player.filters {

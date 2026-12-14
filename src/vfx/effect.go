@@ -40,19 +40,25 @@ type Effect struct {
 // All times are seconds. Radius is measured in the horizontal XZ plane.
 // Curves use evenly spaced keys over normalized age.
 type Layer struct {
-	Name         string       `json:"name"`
-	Capacity     int          `json:"capacity"`
-	Rate         matrix.Float `json:"rate"`
-	Lifetime     matrix.Vec2  `json:"lifetime"`
-	Offset       matrix.Vec3  `json:"offset"`
-	Radius       matrix.Float `json:"radius"`
-	Velocity     matrix.Vec3  `json:"velocity"`
-	Spread       matrix.Vec3  `json:"spread"`
-	Acceleration matrix.Vec3  `json:"acceleration"`
-	WindResponse matrix.Float `json:"windResponse"`
-	Emission     Emission     `json:"emission,omitzero"`
-	Motion       []Motion     `json:"motion,omitempty"`
-	Appearance   Appearance   `json:"appearance"`
+	Name             string       `json:"name"`
+	Attach           string       `json:"attach,omitempty"`
+	Aim              string       `json:"aim,omitempty"`
+	Space            string       `json:"space,omitempty"`
+	InheritTransform bool         `json:"inheritTransform,omitempty"`
+	InheritVelocity  matrix.Float `json:"inheritVelocity,omitempty"`
+	RatePerUnit      matrix.Float `json:"ratePerUnit,omitempty"`
+	Capacity         int          `json:"capacity"`
+	Rate             matrix.Float `json:"rate"`
+	Lifetime         matrix.Vec2  `json:"lifetime"`
+	Offset           matrix.Vec3  `json:"offset"`
+	Radius           matrix.Float `json:"radius"`
+	Velocity         matrix.Vec3  `json:"velocity"`
+	Spread           matrix.Vec3  `json:"spread"`
+	Acceleration     matrix.Vec3  `json:"acceleration"`
+	WindResponse     matrix.Float `json:"windResponse"`
+	Emission         Emission     `json:"emission,omitzero"`
+	Motion           []Motion     `json:"motion,omitempty"`
+	Appearance       Appearance   `json:"appearance"`
 }
 
 type Appearance struct {
@@ -188,13 +194,17 @@ type layerPlan struct {
 	emission                               emissionPlan
 	motion                                 []motionPlan
 	strip                                  stripPlan
+	spatial                                *spatialPlan
 	curve                                  [samples]sample
 }
 
 // Plan owns its baked curves and never retains the author's slices.
 type Plan struct {
+	order          []int
+	anchors        []string
 	renderCapacity int
 	name           string
+	seed           uint64
 	layers         []layerPlan
 	wind           matrix.Vec3
 	capacity       int
@@ -233,6 +243,10 @@ func (p *Plan) Wind() matrix.Vec3 { return p.wind }
 func validVector(v matrix.Vec3) bool { return !v.IsNaN() && !v.IsInf(0) }
 func finite(n matrix.Float) bool     { return !matrix.IsNaN(n) && !matrix.IsInf(n, 0) }
 
+// UsesSpatialInputs reports whether this plan resolves attachment frames.
+// Simple attached effects can skip world matrix evaluation.
+func (p *Plan) UsesSpatialInputs() bool { return len(p.order) != 0 }
+
 func Compile(e Effect) (*Plan, error) {
 	if e.Version != Version {
 		return nil, fmt.Errorf("vfx: unsupported version %d (expected %d)", e.Version, Version)
@@ -249,7 +263,7 @@ func Compile(e Effect) (*Plan, error) {
 	if err := validateMarkers(e.Markers); err != nil {
 		return nil, fmt.Errorf("vfx: %w", err)
 	}
-	p := &Plan{name: e.Name, wind: e.Wind, layers: make([]layerPlan, len(e.Layers))}
+	p := &Plan{name: e.Name, seed: e.Seed, wind: e.Wind, layers: make([]layerPlan, len(e.Layers))}
 	names := make(map[string]bool, len(e.Layers))
 	for i, l := range e.Layers {
 		if strings.TrimSpace(l.Name) == "" || names[l.Name] {
@@ -268,10 +282,27 @@ func Compile(e Effect) (*Plan, error) {
 			return nil, fmt.Errorf("vfx: layers[%d] %q: render capacity including strip segments exceeds %d", i, l.Name, MaxParticles)
 		}
 	}
+	if err := p.compileAttachments(e.Layers); err != nil {
+		return nil, err
+	}
 	return p, nil
 }
 
+// The same layer name yields the same stream regardless of layer order or
+// whether the effect seed came from the asset or the current lease.
+func layerSeed(seed uint64, name string) uint64 {
+	for i := 0; i < len(name); i++ {
+		seed = (seed ^ uint64(name[i])) * 1099511628211
+	}
+	return seed
+}
+
+func foldSeed(seed uint64) uint32 { return uint32(seed ^ (seed >> 32)) }
+
 func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Float) error {
+	if err := validateSpatial(l); err != nil {
+		return err
+	}
 	if l.Capacity < 1 || l.Capacity > MaxParticles {
 		return fmt.Errorf("capacity must be in [1,%d]", MaxParticles)
 	}
@@ -300,10 +331,6 @@ func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Floa
 	case !finite(l.Radius) || l.Radius < 0:
 		return fmt.Errorf("radius must be finite and nonnegative")
 	}
-	// Stable independent random streams when unrelated layers move in the file.
-	for i := 0; i < len(l.Name); i++ {
-		seed = (seed ^ uint64(l.Name[i])) * 1099511628211
-	}
 	a := l.Appearance
 	if a.Mesh != "" {
 		id, key, submesh := strings.Cut(a.Mesh, "#mesh=")
@@ -319,7 +346,7 @@ func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Floa
 		name: l.Name, capacity: l.Capacity, rate: float64(l.Rate), lifetime: l.Lifetime,
 		offset: l.Offset, radius: l.Radius, velocity: l.Velocity, spread: l.Spread,
 		acceleration: l.Acceleration, windResponse: l.WindResponse,
-		texture: a.Texture, mesh: a.Mesh, aspect: a.Aspect, seed: seed,
+		texture: a.Texture, mesh: a.Mesh, aspect: a.Aspect, seed: layerSeed(seed, l.Name),
 		emission: emission, motion: motion,
 	}
 	p.additive = a.Blend == "additive"

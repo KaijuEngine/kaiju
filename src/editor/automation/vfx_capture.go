@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"kaijuengine.com/automation/mcp"
+	"kaijuengine.com/editor/authoring/vfxdoc"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
@@ -29,6 +30,7 @@ type VFXOptions struct {
 	LookAt  matrix.Vec3  `json:"lookAt"`
 	Layer   string       `json:"layer"`
 	Solo    []string     `json:"solo"`
+	Moving  *bool        `json:"moving"`
 }
 
 // VFXSamples validates capture options for headless and editor sessions.
@@ -36,7 +38,7 @@ type VFXOptions struct {
 func VFXSamples(a Args, sheet bool) (VFXOptions, error) {
 	o := VFXOptions{Time: 1, Width: 960, Height: 540, Span: 5.5, LookAt: matrix.Vec3{0, 1, 0}}
 	opts := Args{}
-	for _, k := range []string{"time", "times", "columns", "width", "height", "span", "lookAt", "layer", "solo"} {
+	for _, k := range []string{"time", "times", "columns", "width", "height", "span", "lookAt", "layer", "solo", "moving"} {
 		if v, ok := a[k]; ok {
 			if v == nil {
 				return o, fmt.Errorf("vfx: %s cannot be null", k)
@@ -108,6 +110,7 @@ type vfxReplay struct {
 	plan     *vfx.Plan
 	layers   []vfx.Layer
 	player   vfx.Player
+	moving   bool
 	tick     int
 	visible  []bool
 	peak     []int
@@ -128,6 +131,7 @@ func (o *VFXOptions) replay(ctx context.Context, data []byte) (*vfxReplay, error
 		return nil, err
 	}
 	s := &vfxReplay{plan: plan, layers: effect.Layers, tick: -1, visible: visible, peak: make([]int, plan.Layers())}
+	s.moving = o.Moving != nil && *o.Moving
 	s.player, _ = plan.NewPool(1).Acquire()
 	return s, nil
 }
@@ -160,12 +164,13 @@ func (s *vfxReplay) advance(ctx context.Context, seconds float64, timings *[]tim
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		origin := vfxdoc.PreviewOrigin(matrix.Vec3{}, s.tick+1, s.moving)
 		if timings != nil {
 			start := time.Now()
-			s.player.Step(vfx.Tick, matrix.Vec3{})
+			s.player.Step(vfx.Tick, origin)
 			*timings = append(*timings, time.Since(start))
 		} else {
-			s.player.Step(vfx.Tick, matrix.Vec3{})
+			s.player.Step(vfx.Tick, origin)
 		}
 		s.tick++
 		live := 0
@@ -238,7 +243,7 @@ func profileVFX(ctx context.Context, data []byte, a Args) (any, error) {
 		total += d
 	}
 	return Args{
-		"name": s.plan.Name(), "time": o.Times[0], "ticks": len(timings),
+		"name": s.plan.Name(), "time": o.Times[0], "ticks": len(timings), "moving": s.moving,
 		"capacity": s.plan.Capacity(), "renderCapacity": s.plan.RenderCapacity(), "live": live, "visible": visible, "peakLive": s.peakLive, "dropped": dropped, "layers": layers,
 		"measurement": "Single-thread CPU Step from tick zero, excluding setup, bounds and rendering",
 		"cpuTotalNs":  total.Nanoseconds(), "cpuMeanNs": total.Nanoseconds() / int64(len(timings)),
@@ -314,7 +319,7 @@ func captureVFX(ctx context.Context, data []byte, a Args) (mcp.Result, error) {
 			}
 			img.Pix[base+3] = 255
 		}
-		frames[i] = Args{"time": o.Times[i], "tick": s.tick, "visible": live, "spriteRectPixels": before - budget}
+		frames[i] = Args{"time": o.Times[i], "tick": s.tick, "visible": live, "spriteRectPixels": before - budget, "moving": s.moving}
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
@@ -323,7 +328,7 @@ func captureVFX(ctx context.Context, data []byte, a Args) (mcp.Result, error) {
 	result := Args{"target": "vfx", "name": s.plan.Name(), "renderer": "CPU sprite diagnostic",
 		"limitations": "Approximate geometry, decals and blending. No project textures, scene depth, lights, distortion or post-processing. Use editor capture for final appearance.",
 		"width":       o.Width, "height": o.Height, "columns": o.Columns, "rows": o.Rows(), "frames": frames,
-		"lookAt": o.LookAt, "span": o.Span, "solo": o.Solo}
+		"lookAt": o.LookAt, "span": o.Span, "solo": o.Solo, "moving": s.moving}
 	if len(frames) == 1 {
 		result["time"] = o.Times[0]
 	}

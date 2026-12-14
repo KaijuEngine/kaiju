@@ -120,6 +120,41 @@ func TestVFXSession(t *testing.T) {
 	}
 }
 
+func TestVFXMovingSource(t *testing.T) {
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{}).Handler()
+	run(t, h, `
+ local f=kaiju.vfx
+ f.create{source={version=1,name="Trail",layers={{
+   name="Distance",capacity=64,ratePerUnit=10,lifetime={2,2},
+   appearance={shape="glow",color={"#ffffff"},size={0.16}}
+ }}}}
+ assert(f.profile{time=1}.live==0)
+ assert(f.profile{time=1,moving=true}.live==15)
+ f.preview{time=1,moving=true}`)
+	moving := run(t, h, `
+ local f=kaiju.vfx
+ assert(f.current().moving)
+ f.preview{time=1}
+ kaiju.render.capture{target="vfx",width=128,height=128}`).PNG
+	still := run(t, h, `
+ assert(kaiju.vfx.current().moving)
+ kaiju.render.capture{target="vfx",width=128,height=128,moving=false}`).PNG
+	if len(moving) == 0 || len(still) == 0 || bytes.Equal(moving, still) {
+		t.Fatal("capture override failed to isolate the stationary preview")
+	}
+	run(t, h, `
+ local f=kaiju.vfx
+ assert(f.current().moving)
+ f.preview{time=1,moving=false}`)
+	reset := run(t, h, `
+ assert(kaiju.vfx.current().moving==false)
+ kaiju.render.capture{target="vfx",width=128,height=128}`).PNG
+	if !bytes.Equal(still, reset) {
+		t.Fatal("reset retained source motion")
+	}
+}
+
 func TestHelixRecipeSession(t *testing.T) {
 	_, o := contentProject(t)
 	h := Session("headless", o, Permissions{}).Handler()

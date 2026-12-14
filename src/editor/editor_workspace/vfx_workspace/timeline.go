@@ -276,7 +276,7 @@ func clipSpan(l *vfx.Layer, markers map[string]matrix.Float, duration matrix.Flo
 	em := &l.Emission
 	begin := markers[em.At] + em.Delay
 	start, end = begin, begin
-	if l.Rate > 0 {
+	if l.Rate > 0 || l.RatePerUnit > 0 {
 		if em.Duration == 0 || em.Loop {
 			end = duration
 		} else {

@@ -132,6 +132,7 @@
    <button class="glyph" title="Next frame" onclick="stepForward">&#xE044;</button>
    <button id="loop" title="Toggle looping" onclick="loop">Loop</button>
    <button id="speed" title="Change playback speed" onclick="speed">1x</button>
+   <button id="moveSource" title="Preview trails and distance emission on a circular path" onclick="moveSource">Move source</button>
    <button id="resizeTracks" class="glyph" title="Expand or collapse timeline" onclick="resizeTracks">&#xE5D7;</button>
    <div class="grow"></div><span id="vfxStats">0 live</span>
   </div>
@@ -173,12 +174,17 @@
 		{{template "fxHeading" "Emission"}}
 		<div class="fxBody">
 			<div class="fxRow"><span class="fxLabel">Rate / s</span><input id="fxRate" type="text" onsubmit="fxSubmit" /></div>
+			<div class="fxRow"><span class="fxLabel">Rate / unit</span><input id="fxRatePerUnit" type="text" title="Extra births per world unit traveled. Move the emitter to see them." onsubmit="fxSubmit" /></div>
 			<div class="fxRow"><span class="fxLabel">Capacity</span><input id="fxCapacity" type="text" onsubmit="fxSubmit" /></div>
 			<div class="fxRow"><span class="fxLabel">Lifetime (s)</span><input id="fxMin" type="text" title="Minimum" onsubmit="fxSubmit" /><input id="fxMax" type="text" title="Maximum" onsubmit="fxSubmit" /></div>
 			<div class="fxRow"><span class="fxLabel">Spawn</span><select id="fxSpawn" onchange="fxSubmit">
-				<option value="disk">Disk</option><option value="ring">Ring</option><option value="sphere">Sphere</option><option value="ball">Ball</option>
+				<option value="disk">Disk</option><option value="ring">Ring</option><option value="sphere">Sphere</option><option value="ball">Ball</option><option value="path">Path</option>
 			</select></div>
-			<div class="fxRow"><span class="fxLabel">Radius</span><input id="fxRadius" type="text" onsubmit="fxSubmit" /></div>
+			<div id="fxRadiusRow" class="fxRow"><span class="fxLabel">Radius</span><input id="fxRadius" type="text" onsubmit="fxSubmit" /></div>
+			<div id="fxPath" class="fxBody">
+				{{template "fxPager" "Point"}}
+				<div class="fxRow"><span class="fxLabel" title="Particles spawn uniformly along the lines between these points, relative to the emitter.">Path XYZ</span>{{template "fxVector" "Point"}}</div>
+			</div>
 			<div class="fxRow"><span class="fxLabel">Offset</span>{{template "fxVector" "Offset"}}</div>
 		</div>
 	</div>
@@ -208,6 +214,18 @@
 				<div class="fxRow"><span class="fxLabel">Time (s)</span><input id="fxBurstTime" type="text" onsubmit="fxSubmit" /></div>
 				<div class="fxRow"><span class="fxLabel">Count</span><input id="fxBurstSize" type="text" onsubmit="fxSubmit" /></div>
 			</div>
+		</div>
+	</div>
+	<div class="fxBox">
+		{{template "fxHeading" "Space and attachment"}}
+		<div class="fxBody">
+			<div class="fxRow"><span class="fxLabel">Space</span><select id="fxSpace" onchange="fxSubmit" title="Local particles stay attached. World particles can drift away.">
+				<option value="world">World</option><option value="local">Local</option>
+			</select></div>
+			<div class="fxRow"><span class="fxLabel">Attach to</span><select id="fxAttach" onchange="fxSubmit"></select></div>
+			<div class="fxRow" id="fxAnchorRow"><span class="fxLabel">Anchor</span><input id="fxAnchor" type="text" placeholder="Anchor name" title="Name supplied by the game for an entity, socket or transform" onsubmit="fxSubmit" /></div>
+			<div class="fxRow" id="fxInheritTransformRow"><span class="fxLabel">Transform</span><input id="fxInheritTransform" type="checkbox" onchange="fxSubmit" title="Inherit the attachment's rotation and scale at birth" /></div>
+			<div class="fxRow"><span class="fxLabel">Velocity mix</span><input id="fxInheritVelocity" type="text" title="Fraction of emitter velocity added at birth, from 0 to 1" onsubmit="fxSubmit" /></div>
 		</div>
 	</div>
 	<div class="fxBox">
@@ -244,6 +262,7 @@
 				<option value="decal">Decal</option><option value="distortion">Distortion</option><option value="light">Light</option>
 			</select></div>
 			<div id="fxBeam" class="fxBody">
+				<div class="fxRow"><span class="fxLabel">Aim anchor</span><input id="fxAim" type="text" placeholder="Optional name" title="External destination anchor. Target sets the fallback offset." onsubmit="fxSubmit" /></div>
 				<div class="fxRow"><span class="fxLabel">Target</span>{{template "fxVector" "Target"}}</div>
 				<div class="fxRow"><span class="fxLabel">Coil radius</span><input id="fxCoil" type="text" onsubmit="fxSubmit" /></div>
 				<div class="fxRow"><span class="fxLabel">Turns</span><input id="fxTurns" type="text" title="Negative reverses winding. Zero disables the helix." onsubmit="fxSubmit" /></div>

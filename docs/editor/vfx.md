@@ -152,9 +152,10 @@ longest-lived sparks have room. Each layer has its own stream of random numbers
 derived from the effect seed and layer name, so edits to smoke leave the
 other layers reproducible.
 
-Drag an effect asset onto a stage to place it. The effect follows the entity's
-world position. Beam and ribbon heads follow the source. Trail samples and
-other emitted particles stay in world space. The campfire's
+Drag an effect asset onto a stage to place it. By default the emitter follows
+the entity's world position. Beam and ribbon heads follow the source. Trail
+samples and other particles stay in world space. Choose **Local** for layers
+that should move with the entity throughout their lives. The campfire's
 firelight is a glow sprite. The logs, stones and forest in the integration
 scene are test geometry and are separate from the effect.
 
@@ -315,10 +316,13 @@ wrong-length vectors are errors.
 | Field | Meaning |
 |---|---|
 | `capacity` | Maximum live sprites. Excess births are dropped without a backlog. |
-| `rate` | Births per second. Omit or use zero for burst-only layers. Fractional births carry across ticks and loops. |
+| `rate` | Births per second. Omit or use zero for burst-only or distance-only layers. Fractional births carry across ticks and loops. |
+| `ratePerUnit` | Additional births per world unit of emitter travel. |
+| `space`, `attach`, `aim` | [Simulation space and attachment points](#follow-a-moving-source). |
+| `inheritTransform`, `inheritVelocity` | Apply rotation and scale at birth, and add a fraction of the emitter velocity. |
 | `lifetime` | Positive minimum and maximum seconds, up to 3,600. |
 | `offset`, `radius` | XYZ displacement from the emitter and radius of the spawn shape. Zero radius emits from a point. |
-| `emission.shape` | Uniform XZ `disk` (default), XZ `ring`, `sphere` surface or solid `ball`. |
+| `emission.shape` | Uniform XZ `disk` (default), XZ `ring`, `sphere` surface, solid `ball` or `path`. |
 | `velocity`, `spread` | Initial XYZ units per second and independent random half-ranges. |
 | `acceleration`, `windResponse` | XYZ units per second squared plus the effect wind multiplied by the layer response. |
 | `appearance.shape` | `flame`, `glow`, `smoke`, `spark`, `orb`, `sigil`, `sprite`, `arc`, `shockwave`, `shard`, `beam`, `ribbon`, `mesh`, `decal`, `distortion` or `light`. Flames and sparks follow projected velocity. |
@@ -335,6 +339,69 @@ particle age. A plan supports up to 128 layers and 4,194,304 reserved sprites.
 The simulation advances at 60 Hz and limits catch-up to 250 ms per call.
 
 ## Advanced rendering
+
+### Follow a moving source
+
+Open [Comet Trail](../examples/vfx/comet-trail.vfx) and turn on **Move source**.
+The star circles once every four seconds at a radius of one world unit.
+Solo **Wake** and scrub the timeline to see distance emission. In **Emission**,
+halve **Rate / unit** to double the spacing. In **Space and attachment**,
+increase **Velocity mix** on **Stardust** to throw sparks farther along the
+tangent. The movement is a preview setting. An agent can reproduce it with
+`kaiju.vfx.preview{moving=true,time=1.5,playing=false}`.
+
+Choose **Attach to** on each layer. References use exact names and can point
+to later layers. Compilation rejects missing layers and dependency cycles.
+
+| `attach` | Emitter origin before this layer's offset |
+|---|---|
+| `source` (default) | The entity, socket or manually stepped source. |
+| `target` | The point supplied by `SetTarget`, falling back to the source. |
+| `anchor:palm` | The named world pose supplied by the game, falling back to the source. |
+| `layer:Star` | Star's emitter including its offset, even before Star emits. |
+| `particle:Star` | Star's live particle. Star must have capacity one. While absent, dependent births are skipped. |
+| `end:Conduit` | The beam's endpoint, including any override. See [Helix Conduit](../examples/vfx/helix-conduit.vfx). |
+
+In `"space":"world"`, **Transform** (`inheritTransform`) rotates and scales
+the spawn offset, spawn shape and initial velocity at birth. In
+`"space":"local"`, the full transform applies throughout the particle's
+life, including trail history. Motion and wind run in local coordinates.
+Sprite dimensions use the lengths of the local X and Y axes. Billboards
+still face the camera. Use local space for a glow that follows a beam tip
+and world space for cinders left at earlier points of contact.
+
+`inheritVelocity` adds 0 to 100 percent of the emitter's measured velocity
+at birth, expressed as a number from 0 to 1. Distance emission distributes
+births along successive sampled positions and keeps fractional distance
+across ticks. The first tick establishes a starting point. A teleport counts
+as travel. Use `Restart` for a fresh start. Budget extra slots for
+`ratePerUnit × maximum speed × maximum lifetime` above the scheduled peak
+reported by `vfxcheck`. Excess births are counted and dropped.
+
+To emit along a stationary outline, choose **Path** in the spawn selector.
+For example, `"emission":{"shape":"path","path":[[-1,0,0],[0,1,0],[1,0,0]]}`
+distributes particles along two sides of a triangle. Repeat the first
+point at the end to close it. The path accepts 2 to 128 XYZ points relative
+to the layer origin and ignores the radius. Births are sampled uniformly
+by segment length. Set a rate or burst for a stationary source.
+
+For a hand effect, set the beam's **Aim anchor** to `focus` and bind the
+hand and destination once after initializing the skin.
+
+```go
+if !fx.AttachBone(hero, handJointID) || !fx.BindAnchor("focus", &goal.Transform) {
+    fx.Close()
+    return fmt.Errorf("missing hand joint or focus anchor")
+}
+hero.OnDestroy.Add(fx.Close)
+```
+
+`AttachSocket(owner, transform)` accepts any socket transform. The host
+samples attached poses after animation, gameplay and physics. Keep borrowed
+transforms alive until detached, cleared or released. For manual playback
+use `StepTransform(dt, worldMatrix)`. Use `SetAnchor(name, worldMatrix)` for
+an explicit pose and `ClearAnchor(name)` to restore its fallback. Restart
+keeps bindings. A new pool lease starts without them.
 
 ### Aim and animate a beam
 
@@ -361,7 +428,7 @@ fx.Step(dt, source)
 
 `SetTarget` immediately aims every beam on this playback at the same world
 point, even when paused. `Restart` keeps that override. `ClearTarget` restores
-the individual authored offsets. New pool leases start without an override.
+the individual aim anchors or authored offsets. New pool leases start without an override.
 When using `Attach`, let the host step the effect.
 
 ### Budget trail history and geometry
@@ -526,6 +593,14 @@ next mutation. Call `Stop()` to cancel future births and continue stepping
 until `Finished()` returns true. One-shots also finish naturally. Return the
 lease explicitly or call `Restart()` to play it again.
 
+Both kinds of pool offer three seed choices. `Acquire()` keeps the authored
+seed for synchronized playback. `AcquireInstance()` chooses a fresh random seed
+for each lease, useful for a row of campfires. Record `fire.Seed()` before
+closing a lease and pass it to `AcquireSeeded(seed)` to replay that variation.
+An explicit seed, including zero, works like the same seed in the source file.
+Restart keeps the lease's seed. For reproducible results, use the same CPU or
+GPU execution path and the same sequence of inputs.
+
 `effects.Reserve` uses the host's worker pool. A standalone CPU pool runs
 serially unless you call `pool.SetThreads(threads)` with a started
 `*concurrent.Threads`. Call from outside worker jobs and finish stepping
@@ -549,6 +624,13 @@ opaque geometry, set a sky environment with positive exposure on the view.
 `effects.New` and `effects.Reserve` select GPU execution for eligible layers
 with capacity at least 16,384. This threshold avoids a dispatch for every
 small effect. Each GPU layer uses a fixed lifetime, such as `[2, 2]`.
+
+World-space translation from an attachment uses the existing GPU tick
+history. Local simulation, inherited rotation, scale or velocity, distance
+emission, path shapes and the single head read by a `particle:` attachment use CPU
+simulation. Other eligible layers can still run on the GPU. A local layer
+reserves an extra world-space sprite per slot at pool creation so the renderer
+can read the transformed result without allocating or changing simulation state.
 
 | Path | Selection | Work on each rendered view |
 |---|---|---|
@@ -680,6 +762,8 @@ Set-Location ..
 $env:KAIJU_VULKAN_VALIDATION = '0'
 .\kaijuengine.com.exe -integrationtest=campfire-alloc
 .\kaijuengine.com.exe -integrationtest=helix-alloc
+.\kaijuengine.com.exe -integrationtest=vfx-pool-alloc
+.\kaijuengine.com.exe -integrationtest=vfx-spatial-alloc
 .\kaijuengine.com.exe -integrationtest=vfx-million
 ```
 
@@ -714,6 +798,19 @@ choose a screenshot path and `KAIJU_HELIX_VIDEO` to record a 60 FPS clip.
 The `helix-alloc` test warms up for 240 frames, then measures two more
 240-frame playbacks. Each cycle includes light removal and the switch
 back to the normal compositor when distortion ends.
+
+`vfx-pool-alloc` renders 1,000 simultaneous campfires from one pool.
+It warms up for 180 frames, measures 240, checks every playback for live
+particles and dropped births, and verifies the rendered grid after timing.
+`vfx-spatial-alloc` repeats that test with 1,000 independently seeded
+Comet Trails, moving and rotating each source every tick. It checks that
+all four layers of every comet are live and no births were dropped.
+The four `-alloc` tests and GPU runs of `vfx-million` fail on any Go heap
+allocation or garbage collection during the measured interval. These
+counters include the entire process, so disable Vulkan validation when
+measuring. CPU comparisons and fallback runs of `vfx-million` report heap
+activity separately because they stream host buffers through the renderer.
+CI also checks 1,000 simultaneous leases, updates and releases without a GPU.
 
 The `automation-vfx` test uses an isolated editor and an authenticated MCP
 connection. It renders contact sheets, checks variation isolation, undo,
@@ -897,3 +994,36 @@ $env:KAIJU_VFX_SMOKE = '1'
 $env:KAIJU_GPU_STATS = '1'
 .\kaijuengine.com.exe -integrationtest=vfx-million
 ```
+
+## Phase 11 results
+
+On Windows with a Ryzen 9 7900X and RTX 4080 SUPER at 1280×720, the debug
+editor measured 240 frames per run after warmup with validation disabled
+and no frame limit. Each run below recorded zero Go heap allocations,
+zero allocated bytes and zero collections across the process. Both pooled
+scenes used one distinct, reproducible seed per lease and dropped no births.
+
+| Workload | Live particles | Mean wall time per frame |
+|---|---:|---:|
+| 1,000 campfires | 200,634 | 7.22 ms |
+| 1,000 moving, rotating Comet Trails | 269,772 | 5.33 ms |
+| GPU analytical sparks at full quality | 1,000,000 | 1.16 ms |
+| GPU drag and turbulence at full quality | 4,194,304 | 4.78 ms |
+
+Pooled times are the median of three run means. The ranges were
+7.07–8.85 ms for campfires and 5.01–5.55 ms for comets. The GPU rows
+each use one run. Their median compute times were 0.105 and 0.979 ms.
+The measured windows exclude pool reservation, asset loading and capture.
+
+CPU simulation alone measured 0.132 ms per tick at 100,000 particles and
+1.607 ms at one million fixed-lifetime particles, with zero allocations.
+These are medians of three runs of `BenchmarkAuto100K` and
+`BenchmarkParallel1M` with `-benchtime=400ms -benchmem`.
+
+Forcing CPU simulation with `KAIJU_VFX_CPU=1` in the million-spark
+renderer averaged 13.52 ms per frame. The process recorded 19 allocations
+(2,128 bytes) and no collections over 240 frames. In a separate profiled
+run, the 112-byte allocations occurred in Go's `runtime.acquireSudog`
+while the simulation waited for parallel jobs and workers waited for the
+queue or its mutex. This fallback still has scheduler overhead even with
+the particle data and job closures reserved.

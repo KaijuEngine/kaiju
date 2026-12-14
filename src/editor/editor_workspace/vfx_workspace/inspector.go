@@ -19,12 +19,13 @@ import (
 // The inspector has a fixed number of controls even for a source with
 // thousands of bursts. Only the current page is bound to the document.
 type inspectorState struct {
-	layer              string
-	burst, motion, key int
-	channel            string
-	markers            []string
-	drag               *vfx.Layer
-	peak               matrix.Float
+	layer                     string
+	burst, motion, key, point int
+	channel                   string
+	markers                   []string
+	attachments               []string
+	drag                      *vfx.Layer
+	peak                      matrix.Float
 }
 
 func (w *Workspace) inspectorFuncs() map[string]func(*document.Element) {
@@ -81,6 +82,8 @@ func (s *inspectorState) fields(l *vfx.Layer) map[string]any {
 	a, e := &l.Appearance, &l.Emission
 	fields := map[string]any{
 		"Name": &l.Name, "Rate": &l.Rate, "Capacity": &l.Capacity,
+		"RatePerUnit": &l.RatePerUnit, "Space": &l.Space,
+		"InheritTransform": &l.InheritTransform, "InheritVelocity": &l.InheritVelocity,
 		"Min": &l.Lifetime[0], "Max": &l.Lifetime[1], "Radius": &l.Radius,
 		"Wind": &l.WindResponse, "Spawn": &e.Shape, "At": &e.At,
 		"Delay": &e.Delay, "Duration": &e.Duration, "Loop": &e.Loop,
@@ -95,11 +98,15 @@ func (s *inspectorState) fields(l *vfx.Layer) map[string]any {
 	vector("Velocity", &l.Velocity)
 	vector("Spread", &l.Spread)
 	vector("Accel", &l.Acceleration)
+	if s.point < len(e.Path) {
+		vector("Point", &e.Path[s.point])
+	}
 	if a.Shape == "beam" || a.Shape == "ribbon" {
 		fields["Segments"] = &a.Segments
 	}
 	if a.Shape == "beam" {
 		vector("Target", &a.Target)
+		fields["Aim"] = &l.Aim
 		fields["Coil"], fields["Turns"] = &a.Coil, &a.Turns
 	}
 	if s.burst < len(e.Bursts) {
@@ -121,6 +128,9 @@ func (s *inspectorState) fields(l *vfx.Layer) map[string]any {
 func inspectorText(id string, field any) string {
 	switch p := field.(type) {
 	case *string:
+		if id == "Space" {
+			return cmp.Or(*p, "world")
+		}
 		if id == "Spawn" {
 			return cmp.Or(*p, "disk")
 		}
@@ -133,7 +143,7 @@ func inspectorText(id string, field any) string {
 			return "1"
 		}
 		// Show high rates in the same decimal notation as capacity and bursts.
-		if id == "Rate" && *p >= 1_000_000 {
+		if (id == "Rate" || id == "RatePerUnit") && *p >= 1_000_000 {
 			return strconv.FormatFloat(float64(*p), 'f', -1, 32)
 		}
 		return strconv.FormatFloat(float64(*p), 'g', -1, 32)
@@ -162,7 +172,7 @@ func (w *Workspace) refreshInspector() {
 		return
 	}
 	if s.layer != l.Name {
-		s.layer, s.motion, s.burst, s.key = l.Name, 0, 0, 0
+		s.layer, s.motion, s.burst, s.key, s.point = l.Name, 0, 0, 0, 0
 	}
 	s.channel = cmp.Or(s.channel, "size")
 	w.fx("Channel").UI.ToSelect().PickOptionByLabelWithoutEvent(s.channel)
@@ -170,8 +180,15 @@ func (w *Workspace) refreshInspector() {
 	w.fx("Recipe").UI.SetVisibility(recipe != "")
 	w.fx("Recipe").InnerLabel().SetText(recipe)
 	s.motion = w.showPage("Motion", s.motion, len(l.Motion))
+	w.refreshAttachments(l)
 	s.burst = w.showPage("Burst", s.burst, len(l.Emission.Bursts))
 	w.fx("BurstFields").UI.SetVisibility(len(l.Emission.Bursts) != 0)
+	path := l.Emission.Shape == "path"
+	w.fx("RadiusRow").UI.SetVisibility(!path)
+	w.fx("Path").UI.SetVisibility(path)
+	if path {
+		s.point = w.showPage("Point", s.point, len(l.Emission.Path))
+	}
 	w.fx("MotionFields").UI.SetVisibility(len(l.Motion) != 0)
 	if len(l.Motion) != 0 {
 		w.fx("Vortex").UI.SetVisibility(l.Motion[s.motion].Type == "vortex")
@@ -234,6 +251,55 @@ func (w *Workspace) refreshInspector() {
 	w.drawCurve(l)
 }
 
+// Only rebuild native option widgets when the set of valid targets changes.
+// Name references survive layer reordering and do not depend on display text.
+func (w *Workspace) refreshAttachments(l *vfx.Layer) {
+	options := []string{"source", "target", "anchor:"}
+	for i := range w.model.Effect().Layers {
+		other := &w.model.Effect().Layers[i]
+		if i == w.selected || strings.TrimSpace(other.Name) != other.Name {
+			continue
+		}
+		options = append(options, "layer:"+other.Name)
+		if other.Capacity == 1 {
+			options = append(options, "particle:"+other.Name)
+		}
+		if other.Appearance.Shape == "beam" {
+			options = append(options, "end:"+other.Name)
+		}
+	}
+	picker := w.fx("Attach").UI.ToSelect()
+	if !slices.Equal(w.inspector.attachments, options) {
+		picker.ClearOptions()
+		picker.AddOption("Source", "source")
+		picker.AddOption("Target", "target")
+		picker.AddOption("Named anchor", "anchor:")
+		for _, option := range options[3:] {
+			kind, name, _ := strings.Cut(option, ":")
+			switch kind {
+			case "layer":
+				picker.AddOption("Layer · "+name, option)
+			case "particle":
+				picker.AddOption("Particle · "+name, option)
+			case "end":
+				picker.AddOption("Beam end · "+name, option)
+			}
+		}
+		w.inspector.attachments = options
+	}
+	selected := cmp.Or(l.Attach, "source")
+	anchor, named := strings.CutPrefix(selected, "anchor:")
+	if named {
+		selected = "anchor:"
+	} else {
+		anchor = ""
+	}
+	picker.PickOptionWithoutEvent(slices.Index(options, selected))
+	w.fx("AnchorRow").UI.SetVisibility(named)
+	w.fx("Anchor").UI.ToInput().SetTextWithoutEvent(anchor)
+	w.fx("InheritTransformRow").UI.SetVisibility(l.Space != "local")
+}
+
 // Only the submitted field is applied. Reading back the whole form would
 // convert displayed defaults and inherited values into source overrides.
 func (w *Workspace) submitInspector(e *document.Element) {
@@ -251,6 +317,26 @@ func (w *Workspace) submitInspector(e *document.Element) {
 	default:
 		text = strings.TrimSpace(e.UI.ToInput().Text())
 	}
+	if id == "Attach" && text == "anchor:" {
+		// Keep the old attachment until the artist supplies a name.
+		w.fx("AnchorRow").UI.Show()
+		return
+	}
+	if id == "Name" && text != current.Name {
+		// Commit all references in the same revision so dependent layers
+		// never see a missing source, including on undo and redo.
+		w.edit(func(f *vfx.Effect) {
+			f.Layers[w.selected].Name = text
+			for i := range f.Layers {
+				l := &f.Layers[i]
+				kind, name, _ := strings.Cut(l.Attach, ":")
+				if name == current.Name && (kind == "layer" || kind == "particle" || kind == "end") {
+					l.Attach = kind + ":" + text
+				}
+			}
+		})
+		return
+	}
 	next := current.Clone(current.Name)
 	if err := w.inspector.setField(&next, id, text); err != nil {
 		w.message(fmt.Sprintf("%s: %v", id, err))
@@ -261,6 +347,25 @@ func (w *Workspace) submitInspector(e *document.Element) {
 }
 
 func (s *inspectorState) setField(l *vfx.Layer, id, value string) error {
+	if id == "Spawn" && value != l.Emission.Shape {
+		s.point = 0
+		l.Emission.Shape, l.Emission.Path = value, nil
+		if value == "path" {
+			l.Emission.Path = []matrix.Vec3{{-.5, 0, 0}, {.5, 0, 0}}
+		}
+		return nil
+	}
+	if id == "Attach" {
+		l.Attach = value
+		if value == "source" {
+			l.Attach = ""
+		}
+		return nil
+	}
+	if id == "Anchor" {
+		l.Attach = "anchor:" + value
+		return nil
+	}
 	if id == "Shape" && l.Appearance.Shape != value {
 		setShape(l, value)
 		return nil
@@ -309,6 +414,7 @@ func (s *inspectorState) setField(l *vfx.Layer, id, value string) error {
 
 func setShape(l *vfx.Layer, shape string) {
 	a := &l.Appearance
+	l.Aim = ""
 	a.Mesh, a.Segments, a.Coil, a.Turns, a.Target = "", 0, 0, 0, matrix.Vec3{}
 	a.Shape = shape
 	switch shape {
@@ -418,7 +524,12 @@ func (w *Workspace) showPage(name string, i, n int) int {
 	buttons := label.Parent.Value().Children
 	buttons[0].UI.SetDisabled(i == 0)
 	buttons[2].UI.SetDisabled(i+1 >= n)
-	buttons[4].UI.SetDisabled(n == 0 || name == "Key" && n == 1)
+	if name == "Point" {
+		buttons[3].UI.SetDisabled(n >= vfx.MaxPathPoints)
+		buttons[4].UI.SetDisabled(n <= 2)
+	} else {
+		buttons[4].UI.SetDisabled(n == 0 || name == "Key" && n == 1)
+	}
 	return i
 }
 
@@ -428,6 +539,8 @@ func (w *Workspace) inspectorPage(e *document.Element) {
 	op := e.Attribute("data-op")
 	index := &s.key
 	switch list {
+	case "Point":
+		index = &s.point
 	case "Burst":
 		index = &s.burst
 	case "Motion":
@@ -445,6 +558,8 @@ func (w *Workspace) inspectorPage(e *document.Element) {
 		w.editLayer(func(l *vfx.Layer) {
 			if list == "Key" {
 				s.resizeCurve(l, op == "add")
+			} else if list == "Point" {
+				s.resizePath(l, op == "add")
 			} else if list == "Burst" {
 				if op == "add" {
 					s.burst = len(l.Emission.Bursts)
@@ -460,4 +575,30 @@ func (w *Workspace) inspectorPage(e *document.Element) {
 			}
 		})
 	}
+}
+
+// Split the segment without changing its shape. At the end, extend it by
+// one segment so the new point can be edited without overlapping its neighbor.
+func (s *inspectorState) resizePath(l *vfx.Layer, add bool) {
+	points, i := l.Emission.Path, s.point
+	if len(points) < 2 || i >= len(points) {
+		return
+	}
+	if !add {
+		if len(points) > 2 {
+			l.Emission.Path = slices.Delete(points, i, i+1)
+		}
+		return
+	}
+	if len(points) >= vfx.MaxPathPoints {
+		return
+	}
+	var next matrix.Vec3
+	if i+1 < len(points) {
+		next = matrix.Vec3Lerp(points[i], points[i+1], .5)
+	} else {
+		next = points[i].Add(points[i].Subtract(points[i-1]))
+	}
+	s.point++
+	l.Emission.Path = slices.Insert(points, s.point, next)
 }

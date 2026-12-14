@@ -27,8 +27,8 @@ var vfxMethods = []method{
 	table("vfx.replace", session.Draft, "kaiju.vfx.replace{source=json} replaces the entire draft with valid JSON text or a table.", effectCall),
 	table("vfx.add", session.Draft, "kaiju.vfx.add{name='Pulse',recipe='builtin/shockwave'} appends a layer. Other builtin/ recipes include spiral, smoke, sparks, beam, ribbon, mesh, decal, distortion and light.", effectCall),
 	table("vfx.remove", session.Draft, "kaiju.vfx.remove{layer='Pulse'} removes a named layer.", effectCall),
-	table("vfx.profile", session.Read, "kaiju.vfx.profile{time=2} replays the seeded CPU simulation and reports timings and per-layer live, peak and dropped counts. Optional path, id, variation or layer.", effectCall),
-	table("vfx.preview", session.Command, "kaiju.vfx.preview{time=1.2,playing=false} publishes this draft after success. Optional solo layer or variation. Use kaiju.render.capture{target='vfx',times={0.5,1,2},columns=3} for a PNG contact sheet.", effectCall),
+	table("vfx.profile", session.Read, "kaiju.vfx.profile{time=2} replays the seeded CPU simulation and reports timings and per-layer live, peak and dropped counts. Optional path, id, variation, layer or moving=true for circular motion.", effectCall),
+	table("vfx.preview", session.Command, "kaiju.vfx.preview{time=1.2,playing=false} publishes this draft after success. Optional solo layer, variation or moving=true for circular motion. Use kaiju.render.capture{target='vfx',times={0.5,1,2},columns=3} for a PNG contact sheet.", effectCall),
 	table("vfx.variation", session.Command, "kaiju.vfx.variation{name='Windy'} keeps this draft private in the session. Use vfx.open{variation='Windy'} to edit it or vfx.preview{variation='Windy'} to apply.", effectCall),
 	table("vfx.variations", session.Read, "kaiju.vfx.variations() lists private VFX drafts, paths and revisions.", effectCall),
 	table("vfx.discard", session.Command, "kaiju.vfx.discard{name='Windy'} drops one private draft. Optional revision.", effectCall),
@@ -121,7 +121,7 @@ func (b *batch) effectRead(name string, a Args) (any, error) {
 	if name == "vfx.profile" {
 		for key := range a {
 			switch key {
-			case "time", "solo", "layer", "path", "id":
+			case "time", "solo", "layer", "path", "id", "moving":
 			default:
 				return nil, fmt.Errorf("unexpected VFX profiling option %q", key)
 			}
@@ -267,7 +267,7 @@ func (b *batch) previewEffect(name string, a Args) (any, error) {
 	opts := Args{}
 	for key, value := range a {
 		switch key {
-		case "time", "playing", "solo":
+		case "time", "playing", "solo", "moving":
 			opts[key] = value
 		case "variation":
 			if name == "vfx.seek" {
@@ -316,9 +316,14 @@ func (b *batch) previewEffect(name string, a Args) (any, error) {
 			}
 		}
 		opts["time"], opts["playing"] = o.Times[0], false
+		moving := o.Moving != nil && *o.Moving
+		if o.Moving == nil && e.fromPreview {
+			moving, _ = b.fx.options["moving"].(bool)
+		}
+		opts["moving"] = moving
 		e.commit = func() (any, error) {
 			b.fx.preview, b.fx.options = e.effectSnapshot, opts
-			return Args{"target": "vfx", "time": opts["time"], "revision": e.Revision()}, nil
+			return Args{"target": "vfx", "time": opts["time"], "moving": moving, "revision": e.Revision()}, nil
 		}
 	}
 	return true, nil
@@ -326,6 +331,10 @@ func (b *batch) previewEffect(name string, a Args) (any, error) {
 
 func (w *workspace) captureEffect(ctx context.Context, a Args) (mcp.Result, error) {
 	snap := w.fx.preview
+	a = maps.Clone(a)
+	if _, set := a["moving"]; !set && a["path"] == nil && a["id"] == nil && w.fx.options["moving"] != nil {
+		a["moving"] = w.fx.options["moving"]
+	}
 	switch {
 	case a["variation"] != nil:
 		var err error
@@ -345,7 +354,6 @@ func (w *workspace) captureEffect(ctx context.Context, a Args) (mcp.Result, erro
 		if snap.Data == nil {
 			return mcp.Result{}, errors.New("preview a VFX draft or specify a path, id or variation")
 		}
-		a = maps.Clone(a)
 		if a["time"] == nil && a["times"] == nil {
 			a["time"] = w.fx.options["time"]
 		}

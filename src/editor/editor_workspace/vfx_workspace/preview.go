@@ -63,9 +63,15 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	w.ed = ed
 	w.exposure = 1
 	actions := map[string]func(*document.Element){
-		"restart":     func(_ *document.Element) { w.player.restart() },
-		"pause":       func(_ *document.Element) { w.player.paused = !w.player.paused },
-		"wind":        func(_ *document.Element) { w.endComparison(); w.player.reverseWind() },
+		"restart": func(_ *document.Element) { w.player.restart() },
+		"pause":   func(_ *document.Element) { w.player.paused = !w.player.paused },
+		"wind":    func(_ *document.Element) { w.endComparison(); w.player.reverseWind() },
+		"moveSource": func(_ *document.Element) {
+			w.player.setMoving(!w.player.moving)
+			if w.original.preview != nil {
+				w.original.setMoving(w.player.moving)
+			}
+		},
 		"compare":     func(_ *document.Element) { w.compare() },
 		"loop":        func(_ *document.Element) { w.player.loop = !w.player.loop },
 		"stepBack":    func(_ *document.Element) { w.player.step(-1) },
@@ -288,11 +294,11 @@ var studios = [...]rendering.SkyEnvironment{
 }
 
 type playbackReadout struct {
-	execution                       string
-	target, live, capacity          int
-	dropped                         uint64
-	duration, speed                 float64
-	paused, loop, reversed, seeking bool
+	execution                               string
+	target, live, capacity                  int
+	dropped                                 uint64
+	duration, speed                         float64
+	paused, loop, reversed, moving, seeking bool
 }
 
 func (w *Workspace) refreshPlayback() {
@@ -312,7 +318,7 @@ func (w *Workspace) refreshPlayback() {
 			execution = "CPU    "
 		}
 	}
-	next := playbackReadout{execution, p.target, live, p.plan.Capacity(), dropped, p.duration, w.player.speed, p.paused, w.player.loop, w.player.reversed, p.seeking()}
+	next := playbackReadout{execution, p.target, live, p.plan.Capacity(), dropped, p.duration, w.player.speed, p.paused, w.player.loop, w.player.reversed, p.moving, p.seeking()}
 	if w.lastReadout == next {
 		return
 	}
@@ -333,6 +339,11 @@ func (w *Workspace) refreshPlayback() {
 		wind = "Reset wind"
 	}
 	w.element("wind").InnerLabel().SetText(wind)
+	source := "Move source"
+	if next.moving {
+		source = "Reset source"
+	}
+	w.element("moveSource").InnerLabel().SetText(source)
 	state := ""
 	if p.seeking() {
 		state = "  Seeking"
@@ -361,6 +372,7 @@ func (w *Workspace) compare() {
 		return
 	}
 	w.original.setDuration(w.player.duration)
+	w.original.moving = w.player.moving
 	w.player.paused = true
 	w.player.setVisible(false)
 	w.element("compare").InnerLabel().SetText("Show edits")

@@ -145,6 +145,15 @@ return report
   `kaiju.history.redo()` use VFX history. Call each in a separate script.
 - In the live editor, `kaiju.vfx.seek{time=1.4,solo="Echo"}` pauses and
   isolates Echo. Use `solo={}` to clear solos and `playing=true` to resume.
+  Existing mute settings still apply. Run seek separately from edits.
+- Choose **Move source** or call `kaiju.vfx.preview{moving=true,time=1}`
+  to test trails and distance emission. The source follows a horizontal
+  circle of radius one every four seconds, sampled at each simulation tick.
+  Motion starts disabled and never changes the asset. Read
+  `kaiju.vfx.current().moving` and use `moving=false` to reset. Editor and
+  headless captures inherit preview motion for the current effect and its
+  variations. Pass `moving` to override it for one capture, or use
+  `kaiju.vfx.profile{moving=true,time=1}` to measure a moving simulation.
 
 Try the [Helix study](../examples/automation/helix.lua) in a fresh workspace.
 It builds a beam, coil, trails, mesh burst, decal, refraction and a point light
@@ -152,7 +161,6 @@ using the same recipes as the inspector. To change winding in an open study,
 run `local fx=kaiju.vfx; fx.current(); fx.patch{layer="Spiral",set={appearance={turns=-2,coil=0.35}}}; fx.preview{}`.
 Headless captures show approximate mesh and decal silhouettes and expanded
 strips. Use live capture for opaque depth, project assets, distortion and lights.
-  Existing mute settings still apply. Run seek separately from edits.
 
 ### Compare and measure
 

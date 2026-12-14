@@ -115,6 +115,7 @@ type Host struct {
 	simulationFrame             FrameId
 	simulationTime              float64
 	animations                  []*animationUpdate
+	poseFollowers               []*animationUpdate
 	Closing                     bool
 	UIUpdater                   Updater
 	UILateUpdater               Updater
@@ -510,6 +511,28 @@ func (host *Host) AddAnimationUpdate(tick func(float64)) func() {
 	return func() { entry.tick = nil }
 }
 
+// AddPoseFollower samples final transforms on the host thread after animation,
+// gameplay and physics have finished for the simulation step. Cancel on that
+// same thread. Pausing and single-stepping follow the simulation clock.
+func (host *Host) AddPoseFollower(tick func(float64)) func() {
+	entry := &animationUpdate{tick: tick}
+	host.poseFollowers = append(host.poseFollowers, entry)
+	return func() { entry.tick = nil }
+}
+
+func runAnimationUpdates(entries *[]*animationUpdate, dt float64) {
+	if len(*entries) == 0 {
+		return
+	}
+	// Release cancelled entries while preserving registration order.
+	*entries = slices.DeleteFunc(*entries, func(entry *animationUpdate) bool { return entry.tick == nil })
+	for _, entry := range *entries {
+		if entry.tick != nil {
+			entry.tick(dt)
+		}
+	}
+}
+
 func (host *Host) updateSimulation(deltaTime float64) {
 	singleStep := host.stepRequested
 	if host.simulationPaused && !singleStep {
@@ -521,15 +544,7 @@ func (host *Host) updateSimulation(deltaTime float64) {
 	}
 	host.beginComponents()
 	tweening.Update(deltaTime)
-	if len(host.animations) > 0 {
-		// Release cancelled entries and preserve the relative order of survivors.
-		host.animations = slices.DeleteFunc(host.animations, func(entry *animationUpdate) bool { return entry.tick == nil })
-		for _, entry := range host.animations {
-			if entry.tick != nil {
-				entry.tick(deltaTime)
-			}
-		}
-	}
+	runAnimationUpdates(&host.animations, deltaTime)
 	// Manual updaters finish their worker jobs before returning. Never
 	// overlap a generated batch with callbacks that may use the same state.
 	dt := matrix.Float(deltaTime)
@@ -540,6 +555,7 @@ func (host *Host) updateSimulation(deltaTime float64) {
 	host.LateUpdater.Update(deltaTime)
 	host.collisionManager.Update(deltaTime)
 	host.endComponents()
+	runAnimationUpdates(&host.poseFollowers, deltaTime)
 	host.simulationFrame++
 	host.simulationTime += deltaTime
 }

@@ -18,12 +18,13 @@ type Report struct {
 	RenderCapacity int           `json:"renderCapacity"`
 }
 
-// LayerBudget compares reserved sprites with estimated peak demand assuming
-// maximum lifetime. A smaller capacity is legal and may drop births.
+// Peak covers scheduled births at maximum lifetime. Distance births depend
+// on path length and are reported separately.
 type LayerBudget struct {
-	Name     string `json:"name"`
-	Capacity int    `json:"capacity"`
-	Peak     uint64 `json:"peak"`
+	Name        string       `json:"name"`
+	Capacity    int          `json:"capacity"`
+	Peak        uint64       `json:"peak"`
+	RatePerUnit matrix.Float `json:"ratePerUnit,omitempty"`
 }
 
 // Validate uses the same compiler as Parse. No host, GPU or filesystem is
@@ -42,7 +43,7 @@ func Validate(data []byte) (Report, error) {
 	report := Report{Name: p.name, Capacity: p.capacity, Layers: make([]LayerBudget, len(p.layers))}
 	for i := range p.layers {
 		l := &p.layers[i]
-		report.Layers[i] = LayerBudget{l.name, l.capacity, l.peak()}
+		report.Layers[i] = LayerBudget{Name: l.name, Capacity: l.capacity, Peak: l.peak(), RatePerUnit: s.Effect.Layers[i].RatePerUnit}
 		textures[l.texture] = struct{}{}
 		meshes[l.mesh] = struct{}{}
 	}

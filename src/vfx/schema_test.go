@@ -66,6 +66,8 @@ func TestSchema(t *testing.T) {
 	if doc.Properties["version"].Const != Version || doc.Properties["layers"].MaxItems != maxLayers ||
 		doc.Properties["recipes"].MaxProperties != maxLayers || doc.Properties["markers"].MaxProperties != maxMarkers ||
 		layer["capacity"].Maximum != MaxParticles || layer["rate"].Maximum != MaxParticles ||
+		layer["ratePerUnit"].Maximum != MaxParticles || layer["inheritVelocity"].Maximum != 1 ||
+		doc.Defs["emission"].Properties["path"].MaxItems != MaxPathPoints ||
 		doc.Defs["burst"].Properties["count"].Maximum != MaxParticles ||
 		layer["motion"].MaxItems != maxMotionOps || doc.Defs["emission"].Properties["bursts"].MaxItems != maxBursts {
 		t.Error("schema limits differ from compiler")

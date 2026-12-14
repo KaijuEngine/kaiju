@@ -43,6 +43,7 @@ func (w *Workspace) BeginCapture(times []float64, solo []string, variation []byt
 func (w *Workspace) beginCapture(next previewPlayback, plan *vfx.Plan, duration float64, solo []string) *PreviewCapture {
 	c := &PreviewCapture{w: w}
 	c.player.install(next, plan, true)
+	c.player.moving = w.player.moving
 	c.player.setDuration(duration)
 	c.player.seek(w.player.seconds())
 	if plan == w.model.Plan() && w.player.reversed {
@@ -59,6 +60,11 @@ func (w *Workspace) beginCapture(next previewPlayback, plan *vfx.Plan, duration 
 	w.player.setVisible(false)
 	w.capture = c
 	return c
+}
+
+// SetMoving overrides the source path for this capture only.
+func (c *PreviewCapture) SetMoving(moving bool) {
+	c.player.setMoving(moving)
 }
 
 // Sample requests a seek and reports progress without blocking the UI thread.
@@ -82,7 +88,7 @@ func (c *PreviewCapture) Sample(at *float64) (map[string]any, error) {
 			visible += n
 		}
 	}
-	return map[string]any{"name": p.plan.Name(), "time": p.seconds(), "tick": p.frame, "visible": visible}, nil
+	return map[string]any{"name": p.plan.Name(), "time": p.seconds(), "tick": p.frame, "visible": visible, "moving": p.moving}, nil
 }
 
 func (c *PreviewCapture) Close() {

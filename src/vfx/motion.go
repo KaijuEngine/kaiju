@@ -85,14 +85,14 @@ func compileMotion(ops []Motion) ([]motionPlan, error) {
 	return plan, nil
 }
 
-func (l *layerPlan) applyMotion(b *Sprite, seconds matrix.Float, origin matrix.Vec3) {
+func (l *layerPlan) applyMotion(b *Sprite, seconds matrix.Float, origin matrix.Vec3, seed uint32) {
 	for i := range l.motion {
 		p := &l.motion[i]
 		switch p.kind {
 		case drag:
 			b.Velocity.ScaleAssign(p.gain)
 		case turbulence:
-			p.advect(b, seconds, uint32(l.seed^(l.seed>>32)))
+			p.advect(b, seconds, seed)
 		case vortex:
 			// Move along the chord of one tick's arc. Pure tangent velocity
 			// would slowly expand the orbit with every integration step.

@@ -77,6 +77,45 @@ func TestReuseDrawingBindings(t *testing.T) {
 	}
 }
 
+// Exercise all 5,000 drawing bindings without a GPU. Group the whole cycle
+// into one measured operation so even allocations at pool boundaries count.
+func TestThousandPooledCampfires(t *testing.T) {
+	plan, err := vfx.Campfire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fires := make([]Playback, 1000)
+	pool := reserveBindings(plan, len(fires), 0)
+	defer pool.Close()
+	if n := testing.AllocsPerRun(1, func() {
+		for i := range fires {
+			var ok bool
+			fires[i], ok = pool.AcquireInstance()
+			if !ok {
+				t.Fatalf("pool exhausted at fire %d", i)
+			}
+		}
+		for range 12 {
+			for i := range fires {
+				fires[i].Step(vfx.Tick, matrix.Vec3{matrix.Float(i), 0, 0})
+			}
+		}
+		for i := range fires {
+			batches := pool.slots[fires[i].player.Index()].batches
+			live := 0
+			for j := range batches {
+				live += len(batches[j].Sprites)
+			}
+			if live == 0 {
+				t.Fatalf("inactive campfire %d", i)
+			}
+			fires[i].Close()
+		}
+	}); n != 0 {
+		t.Fatalf("1,000 pooled campfires allocated %g times", n)
+	}
+}
+
 func TestPlaybackLayerControls(t *testing.T) {
 	burst := vfx.Spiral("Burst")
 	burst.Capacity = 3
@@ -115,6 +154,40 @@ func TestPlaybackLayerControls(t *testing.T) {
 		if n, dropped := next.LayerStats(idx); n != 0 || dropped != 0 {
 			t.Fatalf("invalid layer %d has stats", idx)
 		}
+	}
+}
+
+func TestSeededBindingsZeroAllocs(t *testing.T) {
+	plan, err := vfx.Compile(vfx.NewEffect("Mixed", vfx.Sparks("CPU"), vfx.Shockwave("GPU")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := reserveBindings(plan, 2, 1)
+	defer pool.Close()
+	if n := testing.AllocsPerRun(100, func() {
+		a, ok := pool.AcquireInstance()
+		if !ok {
+			t.Fatal("instance unavailable")
+		}
+		b, ok := pool.AcquireSeeded(a.Seed())
+		if !ok {
+			t.Fatal("seeded lease unavailable")
+		}
+		a.Step(.1, matrix.Vec3{})
+		b.Step(.1, matrix.Vec3{})
+		g := a.player.GPUStream(1)
+		if a.Seed() != b.Seed() || a.player.Sprites(0)[0] != b.player.Sprites(0)[0] ||
+			g == nil || g.Seed != b.player.GPUStream(1).Seed {
+			t.Fatal("failed to replay mixed effect")
+		}
+		a.Restart()
+		if a.Seed() != b.Seed() || g.Seed != b.player.GPUStream(1).Seed {
+			t.Fatal("restart changed the seed")
+		}
+		a.Close()
+		b.Close()
+	}); n != 0 {
+		t.Fatalf("seeded playback allocated %g times", n)
 	}
 }
 

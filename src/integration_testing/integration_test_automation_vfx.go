@@ -162,6 +162,26 @@ func automationVFX(host *engine.Host) {
    assert(e.Photosphere=="cpu")
    assert((e["Magnetic equator"]=="compute" and e["Polar jets"]=="analytical") or
           (e["Magnetic equator"]=="cpu" and e["Polar jets"]=="cpu"))`)
+			comet, err := os.ReadFile("docs/examples/vfx/comet-trail.vfx")
+			check(err)
+			_, err = call("execute", session.Args{
+				"script": `local f=kaiju.vfx; f.current(); f.replace{source=kaiju.params().source}; f.preview{time=1.5,moving=true,playing=false}`,
+				"params": session.Args{"source": string(comet)},
+			})
+			check(err)
+			run(`assert(kaiju.vfx.current().moving)`)
+			trail := func(moving bool) []byte {
+				frame, err := call("capture", session.Args{"target": "vfx", "time": 1.5, "layer": "Wake", "moving": moving})
+				check(err)
+				return frame.PNG
+			}
+			if bytes.Equal(trail(true), trail(false)) {
+				panic("the moving source did not emit a visible trail")
+			}
+			sheet, err = call("capture", session.Args{"target": "vfx", "times": []float64{0.2, 1.0, 1.8, 2.6}, "columns": 2, "width": 1440, "height": 810})
+			check(err)
+			check(os.WriteFile("integration_test_vfx_comet.png", sheet.PNG, 0600))
+			run(`local d=kaiju.vfx.current(); assert(d.moving and d.time==1.5 and not d.playing)`)
 			cancel()
 			host.RunOnMainThread(func() { cleanup(); os.RemoveAll(root); fmt.Println("automation-vfx passed"); os.Exit(0) })
 		}()

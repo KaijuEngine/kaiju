@@ -13,14 +13,16 @@ import (
 // Emission schedules a layer's continuous rate and bursts. Times are in
 // seconds, rounded to the nearest tick. The first cycle starts at the named
 // effect marker (zero if At is empty) plus Delay. Neither repeats on loop.
-// A zero duration runs indefinitely. Shape uses the layer radius.
+// A zero duration runs indefinitely. Path points are relative to the emitter
+// plus its offset. Other shapes use the layer radius.
 type Emission struct {
-	At       string       `json:"at,omitempty"`
-	Delay    matrix.Float `json:"delay,omitempty"`
-	Duration matrix.Float `json:"duration,omitempty"`
-	Loop     bool         `json:"loop,omitempty"`
-	Bursts   []Burst      `json:"bursts,omitempty"`
-	Shape    string       `json:"shape,omitempty"`
+	At       string        `json:"at,omitempty"`
+	Delay    matrix.Float  `json:"delay,omitempty"`
+	Duration matrix.Float  `json:"duration,omitempty"`
+	Loop     bool          `json:"loop,omitempty"`
+	Bursts   []Burst       `json:"bursts,omitempty"`
+	Shape    string        `json:"shape,omitempty"`
+	Path     []matrix.Vec3 `json:"path,omitempty"`
 }
 
 // Burst emits Count extra particles at the named marker plus Time, both
@@ -38,13 +40,22 @@ const (
 	spawnRing
 	spawnSphere
 	spawnBall
+	spawnPath
 )
+
+const MaxPathPoints = 128
+
+type pathSegment struct {
+	start, delta matrix.Vec3
+	first, end   float64
+}
 
 type emissionPlan struct {
 	delay, duration uint64
 	loop            bool
 	shape           spawnShape
 	bursts          []burstPlan
+	path            []pathSegment
 }
 
 type burstPlan struct {
@@ -94,8 +105,8 @@ func resolveTime(markers map[string]matrix.Float, at, field string, offset matri
 func compileEmission(l Layer, markers map[string]matrix.Float) (emissionPlan, error) {
 	e := l.Emission
 	var p emissionPlan
-	if !(l.Rate >= 0 && l.Rate <= MaxParticles) || (l.Rate == 0 && len(e.Bursts) == 0) {
-		return p, fmt.Errorf("rate must be in [0,%d] and zero requires emission.bursts", MaxParticles)
+	if !(l.Rate >= 0 && l.Rate <= MaxParticles) || (l.Rate == 0 && l.RatePerUnit == 0 && len(e.Bursts) == 0) {
+		return p, fmt.Errorf("rate must be in [0,%d] and zero requires emission.bursts or ratePerUnit", MaxParticles)
 	}
 	delay, err := resolveTime(markers, e.At, "delay", e.Delay)
 	if err != nil {
@@ -112,6 +123,9 @@ func compileEmission(l Layer, markers map[string]matrix.Float) (emissionPlan, er
 		p.duration = max(1, uint64(matrix.Round(e.Duration*tickRate)))
 	}
 	p.loop = e.Loop
+	if len(e.Path) != 0 && e.Shape != "path" {
+		return p, fmt.Errorf("emission.path requires the path shape")
+	}
 	switch e.Shape {
 	case "", "disk":
 		p.shape = spawnDisk
@@ -121,6 +135,22 @@ func compileEmission(l Layer, markers map[string]matrix.Float) (emissionPlan, er
 		p.shape = spawnSphere
 	case "ball":
 		p.shape = spawnBall
+	case "path":
+		if len(e.Path) < 2 || len(e.Path) > MaxPathPoints {
+			return p, fmt.Errorf("emission.path requires 2..%d points", MaxPathPoints)
+		}
+		p.shape = spawnPath
+		p.path = make([]pathSegment, len(e.Path)-1)
+		var length float64
+		for i := range p.path {
+			d := e.Path[i+1].Subtract(e.Path[i])
+			span := d.Length()
+			if !finite(span) || span <= 0 || length+float64(span) == length {
+				return p, fmt.Errorf("emission.path segment %d needs a finite positive length", i)
+			}
+			p.path[i] = pathSegment{e.Path[i], d, length, length + float64(span)}
+			length += float64(span)
+		}
 	default:
 		return p, fmt.Errorf("unknown emission.shape %q", e.Shape)
 	}
@@ -183,14 +213,40 @@ func (s *stream) births(l *layerPlan) int {
 		due += p.bursts[i].count
 		s.burstIndex++
 	}
-	if !p.loop && (tick+1 == p.duration || (l.rate == 0 && s.burstIndex == len(p.bursts))) {
+	distance := l.spatial != nil && l.spatial.rate > 0
+	if !p.loop && (tick+1 == p.duration || (l.rate == 0 && !distance && s.burstIndex == len(p.bursts))) {
 		s.stopped = true
+	}
+	if s.spatial != nil {
+		if s.spatial.missing {
+			return 0
+		}
+		if distance {
+			due += s.distanceBirths(l.spatial.rate)
+		}
 	}
 	return due
 }
 
 func (s *stream) spawnPosition(l *layerPlan, origin matrix.Vec3) matrix.Vec3 {
 	pos := origin.Add(l.offset)
+	if path := l.emission.path; path != nil {
+		// Arc-length sampling keeps the density independent of the number
+		// of waypoints. The cumulative lengths are shared by all leases.
+		d := float64(s.random()) * path[len(path)-1].end
+		lo, hi := 0, len(path)-1
+		for lo < hi {
+			mid := (lo + hi) / 2
+			if path[mid].end < d {
+				lo = mid + 1
+			} else {
+				hi = mid
+			}
+		}
+		seg := &path[lo]
+		t := matrix.Float((d - seg.first) / (seg.end - seg.first))
+		return pos.Add(seg.start.Add(seg.delta.Scale(t)))
+	}
 	r := l.radius
 	if r == 0 {
 		return pos

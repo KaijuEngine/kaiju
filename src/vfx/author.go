@@ -42,6 +42,7 @@ func (e *Effect) Layer(name string) (*Layer, bool) {
 func (l Layer) Clone(name string) Layer {
 	l.Name = name
 	l.Emission.Bursts = slices.Clone(l.Emission.Bursts)
+	l.Emission.Path = slices.Clone(l.Emission.Path)
 	l.Motion = slices.Clone(l.Motion)
 	l.Appearance.Size = slices.Clone(l.Appearance.Size)
 	l.Appearance.Color = slices.Clone(l.Appearance.Color)

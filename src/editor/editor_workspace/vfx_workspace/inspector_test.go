@@ -170,6 +170,72 @@ func TestInspectorEdits(t *testing.T) {
 	}
 }
 
+func TestInspectorPathSpawn(t *testing.T) {
+	w := headlessWorkspace(t)
+	w.refreshInspector()
+	pick := func(shape string) {
+		w.fx("Spawn").UI.ToSelect().PickOptionByLabel(shape)
+		w.refreshInspector()
+	}
+	buttons := w.fx("PointCount").Parent.Value().Children
+	click := func(i int) {
+		buttons[i].UI.ExecuteEvent(ui.EventTypeClick)
+		w.refreshInspector()
+	}
+	submit := func(axis, value string) {
+		u := w.fx("Point" + axis).UI
+		u.ToInput().SetTextWithoutEvent(value)
+		u.ExecuteEvent(ui.EventTypeSubmit)
+		w.refreshInspector()
+	}
+	points := func() []matrix.Vec3 { return w.inspectedLayer().Emission.Path }
+	pick("path")
+	if !w.fx("Path").UI.IsActive() || w.fx("RadiusRow").UI.IsActive() || !buttons[4].UI.IsDisabled() ||
+		!slices.Equal(points(), []matrix.Vec3{{-.5, 0, 0}, {.5, 0, 0}}) {
+		t.Fatalf("incorrect initial path %v", points())
+	}
+	submit("X", ".5")
+	if points()[0][0] != -.5 || w.fx("PointX").UI.ToInput().Text() != "-0.5" {
+		t.Fatal("a zero-length segment replaced a valid path")
+	}
+	click(3) // Split the current segment.
+	if len(points()) != 3 || w.inspector.point != 1 || points()[1] != (matrix.Vec3{}) {
+		t.Fatal(points())
+	}
+	submit("Y", "1.25")
+	submit("Z", "-.25")
+	click(2)
+	click(3) // Extend the last segment.
+	if !slices.Equal(points(), []matrix.Vec3{{-.5, 0, 0}, {0, 1.25, -.25}, {.5, 0, 0}, {1, -1.25, .25}}) {
+		t.Fatalf("incorrect path extension %v", points())
+	}
+	click(0)
+	click(4)
+	want := []matrix.Vec3{{-.5, 0, 0}, {0, 1.25, -.25}, {1, -1.25, .25}}
+	if !slices.Equal(points(), want) {
+		t.Fatal(points())
+	}
+	pick("ring")
+	if len(points()) != 0 || w.fx("Path").UI.IsActive() || !w.fx("RadiusRow").UI.IsActive() {
+		t.Fatal("switching spawn did not clear path data and controls")
+	}
+	w.Undo()
+	w.refreshInspector()
+	if !slices.Equal(points(), want) || w.fx("Spawn").UI.ToSelect().Value() != "path" {
+		t.Fatal("undo failed to restore the edited path")
+	}
+	w.editLayer(func(l *vfx.Layer) {
+		l.Emission.Path = make([]matrix.Vec3, vfx.MaxPathPoints)
+		for i := range l.Emission.Path {
+			l.Emission.Path[i][0] = matrix.Float(i)
+		}
+	})
+	w.refreshInspector()
+	if !buttons[3].UI.IsDisabled() || buttons[4].UI.IsDisabled() {
+		t.Fatal("incorrect point controls at maximum path length")
+	}
+}
+
 func TestInspectorLargePopulation(t *testing.T) {
 	w := headlessWorkspace(t)
 	w.selected = len(w.model.Effect().Layers) - 1

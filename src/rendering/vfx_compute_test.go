@@ -54,8 +54,9 @@ func checkVFXDispatch(t *testing.T, spv []byte, layer vfx.Layer) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cpu, _ := p.NewPool(1).Acquire()
-	gpu, _ := p.NewGPUPool(1, 1).Acquire()
+	cpuPool, gpuPool := p.NewPool(1), p.NewGPUPool(1, 1)
+	cpu, _ := cpuPool.Acquire()
+	gpu, _ := gpuPool.Acquire()
 	stream := gpu.GPUStream(0)
 	if stream == nil || stream.Plan.Analytical != (len(layer.Motion) == 0) {
 		t.Fatal("unexpected execution mode")
@@ -114,6 +115,14 @@ func checkVFXDispatch(t *testing.T, spv []byte, layer vfx.Layer) {
 	cpu.Restart()
 	advance(3)
 	check(nil) // stale state must not survive a generation change
+	// Reuse the same persistent buffers and verify that a new lease's seed
+	// reaches the GPU turbulence field, including its high 32 bits.
+	cpu.Release()
+	gpu.Release()
+	cpu, _ = cpuPool.AcquireSeeded(1 << 48)
+	gpu, _ = gpuPool.AcquireSeeded(1 << 48)
+	advance(3)
+	check(nil)
 }
 
 // Match the vfx-million benchmark after warmup. Prove that the measured
