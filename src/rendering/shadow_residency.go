@@ -42,6 +42,7 @@ func shadowPixelScale(m matrix.Mat4) matrix.Float {
 }
 
 type shadowResidency struct {
+	damage            *shadowPageDamage
 	events            []shadowPageChange
 	frustum           geometry.Frustum
 	scale, limit      matrix.Float
@@ -82,11 +83,11 @@ func (r *shadowResidency) begin(p *geometryPool, key, previous staticShadowKey) 
 }
 
 func (r *shadowResidency) include(a *virtualMesh, state *DrawInstanceViewState) {
-	if a == nil || len(r.events) == 0 || state.frameData.visibleCount == 0 || (r.evicted && r.uploaded) {
+	if a == nil || len(r.events) == 0 || state.frameData.visibleCount == 0 || (r.damage == nil && r.evicted && r.uploaded) {
 		return
 	}
 	for _, change := range r.events {
-		if (change.upload && r.uploaded) || (!change.upload && r.evicted) {
+		if r.damage == nil && ((change.upload && r.uploaded) || (!change.upload && r.evicted)) {
 			continue
 		}
 		i := change.group
@@ -97,6 +98,23 @@ func (r *shadowResidency) include(a *virtualMesh, state *DrawInstanceViewState) 
 		if a.h != nil && int(i) < len(a.h.Groups) && len(f.models) == f.visibleCount &&
 			!r.maySelect(a.h.Groups[i], f.models) {
 			continue
+		}
+		if r.damage != nil {
+			if a.h == nil || int(i) >= len(a.h.Groups) || len(f.models) != f.visibleCount {
+				r.damage.full = true
+			} else {
+				group := &a.h.Groups[i]
+				// The cooker's sphere includes every descendant and the
+				// coarser replacement, even for shared refinements.
+				local := geometry.AABBFromWidth(group.Center, group.Radius)
+				for _, model := range f.models {
+					if model[3] != 0 || model[7] != 0 || model[11] != 0 || model[15] != 1 {
+						r.damage.full = true
+						break
+					}
+					r.damage.add(local.Transform(model))
+				}
+			}
 		}
 		if change.upload {
 			r.uploaded = true

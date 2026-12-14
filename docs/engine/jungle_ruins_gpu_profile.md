@@ -2,6 +2,8 @@
 
 **[Phase 8E](#phase-8e-spatial-foliage-culling) reduced the 4K GPU frame from 23.91 to 23.10 ms.** Smaller frustum tests removed 18.2% of masked vertex invocations. All three timing pairs improved. The six largest full-detail cutouts retain every triangle and share their mesh buffers with the shadow passes.
 
+**[Phase 9](#phase-9-persistent-shadow-pages) stopped at the redraw experiment.** The incremental renderer remains the default. During the 4K turn only 4% of requested pages escaped rasterization.
+
 ## Phase 7 closeout
 
 The benchmark retains incremental placement residency, compact shared visibility streams, cached and partially repaired depth, shared cascade classification, compact shadow vertices, per-cascade grass meshes, fence-based retirement, parallel recording and command reuse. Adaptive current-frame Hi-Z remains explicit in the profile. The optional pacing budget stays at zero during measurement.
@@ -413,6 +415,57 @@ Set-Location ..
 ```
 
 Omit `-run`, `-baseline` and `-exe` to regenerate the CSVs from existing captures. The runner checks the scene and camera fingerprints, streaming workload, settled placement counts, shadow and solid input primitives and masked clipping output. It separates the counter captures from three timing pairs in baseline-first, candidate-first and baseline-first order. `runs.csv` gives the per-launch means, `summary.csv` the medians of those means and `counters.csv` the per-pose masked camera counters. Use the all-pose validation procedure below separately.
+
+## Phase 9 persistent shadow pages
+
+The first experiment tested whether tracking page validity individually saves enough raster work to justify sparse storage. `RenderView.SetPersistentShadowPages(true)` opts a standard perspective view into the experiment. Each cascade tracks a 32 × 32 grid of 128 × 128 texel pages in the existing D16 attachment. The three depth maps use 96 MiB and the shared copy buffer uses 32 MiB. This experiment adds fixed CPU tables and no GPU storage.
+
+An exact light-space page translation moves the validity tags with the depth. Each tag identifies a bounded record of the caster volume used to draw it. Reuse requires that the recorded volume cover the current receivers and their upstream casters. Receiver bounds include the filtering and jitter margins. Streamed geometry changes mark disjoint page ranges across placements. Missing event history, incompatible light or depth coordinates, and unknown damage force a redraw. Custom mutable caster resources still require explicit invalidation through `InvalidateStaticShadows`. The ordinary cascade path handles incompatible views.
+
+### Decision
+
+One paired 144-pose traversal per resolution on the RTX 4080 SUPER was sufficient to reject promotion. The targets were 50% lower mean turn shadow time and 30% lower mean route shadow time, plus repeatable whole-frame gains. The table shows arithmetic means in GPU milliseconds, incremental → persistent. The turn covers poses 0–31. The timing runs disabled validation and moving captures. Single pairs cannot establish repeatability.
+
+| Resolution | Turn shadows | Route shadows | Route GPU |
+| --- | ---: | ---: | ---: |
+| 1280 × 720 | 4.456 → 4.414 | 2.443 → 2.252 | 6.341 → 6.048 |
+| 1920 × 1080 | 6.754 → 6.791 | 3.193 → 3.106 | 9.092 → 9.097 |
+| 2560 × 1440 | 9.988 → 9.873 | 4.332 → 4.094 | 13.083 → 12.853 |
+| 3840 × 2160 | 15.043 → 14.938 | 6.368 → 6.039 | 23.144 → 22.830 |
+
+At 4K the turn had 38 depth changes and 43 potential geometry uploads across 96 cascade decisions. These conditions can overlap. Full draws fell from 92 to 88. Of 31,885 requested pages, 2,912 passed the reuse checks. Combining misses into a single rectangle per cascade left 30,619 pages to rasterize, saving only 1,266. Even perfect packing of these same misses could save at most 9.1% of requested pages. GPU cost per page varies with caster density. A separate fixed-depth experiment failed four of the six 4K checkpoint comparisons and increased turn shadow time to 15.84 ms. It was removed.
+
+The next stage would need a demonstrated way to preserve depth and caster validity across turns. The configurable sparse pool, independent clipmap depth mappings, GPU receiver feedback and separate dynamic depth layer remain deferred at this gate.
+
+### Validation and reproduction
+
+All 24 timing checkpoints passed. Each candidate recorded zero allocations, zero bytes and zero collections across 360 warmed idle frames. The separate 4K validation run passed all 150 images against 8E with maximum RGB RMSE 0.2963 and at most 549 large errors. The original Phase 8 reference still failed on the same 13 images as 8E. Neither the 4K validation run nor the synthetic motion test logged Vulkan validation errors.
+
+The synthetic test checks convergence and moves a caster in front of 256 stationary columns. Repairing 25 pages across three cascades matched a forced redraw pixel for pixel. Rotation, a change of sun direction, teleportation and return also matched. Unit tests exercise bounded writer reuse, missing placement data and stream event overflow.
+
+Use the build and dataset setup below. Run each pair sequentially in fresh output directories. Set both validation and capture to `1` and `all` respectively for the separate moving-image comparison. The checker allows the incremental-to-persistent mode change only with `-shadow-pages` and requires recorded page requests. `PageActivity` counts requested pages, hits before merging, raster coverage, invalidations and evictions. The existing `ShadowPagesUpdated` counter charges an entire attachment for a full clear.
+
+```powershell
+$env:KAIJU_JUNGLE_RESOLUTION = "3840x2160"
+$env:KAIJU_HIZ_CURRENT = "adaptive"
+$env:KAIJU_GPU_STATS = "0"
+$env:KAIJU_JUNGLE_REQUIRE_ZERO = "1"
+$env:KAIJU_TRAVERSAL_POOL_MIB = "32"
+$env:KAIJU_TRAVERSAL_UPLOAD_MIB = "4"
+$env:KAIJU_VULKAN_VALIDATION = "0"
+$env:KAIJU_TRAVERSAL_CAPTURE = "0"
+$pair = "$PWD\.cache\jungle-pages\$env:KAIJU_JUNGLE_RESOLUTION"
+foreach ($mode in "incremental", "persistent") {
+    $env:KAIJU_JUNGLE_SHADOWS = $mode
+    $env:KAIJU_JUNGLE_OUTPUT = "$pair\$mode"
+    .\kaijuengine.com.exe -integrationtest=jungle-traversal
+}
+Set-Location src
+go run ./tools/jungle/cmd/junglecheck -shadow-pages -require-zero -baseline "$pair\incremental" -candidate "$pair\persistent"
+Set-Location ..
+$env:KAIJU_VULKAN_VALIDATION = "1"
+.\kaijuengine.com.exe -integrationtest=shadow-motion-persistent
+```
 
 ## Reproduce
 

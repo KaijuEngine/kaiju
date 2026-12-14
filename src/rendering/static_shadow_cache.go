@@ -84,6 +84,7 @@ func (e *staticShadowEntry) update(key staticShadowKey, frame uint64) (bool, sha
 }
 
 type staticShadowEntry struct {
+	pages    *shadowPageTable
 	hull     shadowHull
 	depth    shadowDepthVolume
 	coverage shadowUpdate
@@ -197,6 +198,18 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 	scroll = scroll && (s.shadowRing || g.ensureShadowScroll(pass.renderPass))
 	key.ring = s.shadowRing
 	counters := g.observeShadowCache(cascade, entry, &key, &changes.residency, ok)
+	if ok && scroll && view.Options.persistentPages && view.Options.shadowReceivers &&
+		view.Target() == nil && state.lights.receiverLensMatches(cascade) {
+		ubo := (*GlobalShaderData)(state.mapped[g.Painter.currentFrame])
+		if slice, valid := receiverSlice(&state.lights.camera, cascade, key.matrix, ubo.ScreenSize); valid {
+			return g.drawPersistentPages(view, pass, lights, cascade, key, &changes, &slice, counters, ubo)
+		}
+	}
+	// The ordinary cache describes a single valid volume. It cannot inherit
+	// an attachment containing pages from different receiver footprints.
+	if entry.pages != nil {
+		*entry = staticShadowEntry{}
+	}
 	coverage := shadowUpdate{w: lightDepthMapWidth, h: lightDepthMapHeight}
 	var slice shadowReceiverSlice
 	var cropped bool
@@ -399,6 +412,10 @@ func (g *GPUDevice) staticShadowKey(view RenderViewFrame, pass *RenderPassGroup,
 		key.projection = geometryProjection{eye: g.passes.shadowEye}
 	}
 	changes.residency.begin(p, key, previous)
+	if view.Options.persistentPages && len(changes.residency.events) != 0 {
+		changes.residency.damage = &g.passes.shadowPageTables[cascade].damage
+		*changes.residency.damage = shadowPageDamage{matrix: key.matrix}
+	}
 	sig := &key.casters
 	sig.AddHandle(g.passes.shadows[cascade].View.GpuHandle)
 	sig.AddInt(int(view.Options.ViewMode))

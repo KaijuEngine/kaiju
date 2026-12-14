@@ -37,6 +37,10 @@ type leg struct {
 	Start, End int
 }
 
+type shadowPages struct {
+	RequestedPages, HitPages, RasterPages, InvalidatedPages, EvictedPages int
+}
+
 type frame struct {
 	Pose       int
 	WallMS     float64
@@ -47,6 +51,8 @@ type frame struct {
 	GPU struct {
 		Pose, ShadowDispatches, FullCascades, Pages int
 		GPUMS                                       float64
+		ShadowMS                                    []float64
+		ShadowCache                                 []shadowPages
 		SetupMS, RecordMS, FenceMS, PacingMS        float64
 	}
 }
@@ -148,6 +154,8 @@ func read(path string) (capture, error) {
 }
 
 type timing struct {
+	GPUMeanMS, ShadowMeanMS                                    float64
+	PageActivity                                               *shadowPages `json:",omitempty"`
 	WallOver16_67MS, GPUOver16_67MS                            int
 	RecordP99MS, SetupMaxMS, FenceTotalMS, PacingTotalMS       float64
 	WallTotalMS, WallMedianMS, WallP95MS, WallP99MS, WallMaxMS float64
@@ -181,6 +189,24 @@ func summarize(frames []frame) timing {
 		t.VisibilityDispatches += f.Placements.VisibilityDispatches
 		t.SharedDispatches += f.Placements.SharedDispatches
 		t.WallTotalMS += f.WallMS
+		t.GPUMeanMS += f.GPU.GPUMS
+		for _, ms := range f.GPU.ShadowMS {
+			t.ShadowMeanMS += ms
+		}
+		for _, c := range f.GPU.ShadowCache {
+			if c.RequestedPages == 0 {
+				continue
+			}
+			if t.PageActivity == nil {
+				t.PageActivity = new(shadowPages)
+			}
+			p := t.PageActivity
+			p.RequestedPages += c.RequestedPages
+			p.HitPages += c.HitPages
+			p.RasterPages += c.RasterPages
+			p.InvalidatedPages += c.InvalidatedPages
+			p.EvictedPages += c.EvictedPages
+		}
 		t.ShadowDispatches += f.GPU.ShadowDispatches
 		t.FullCascades += f.GPU.FullCascades
 		t.ShadowPagesUpdated += f.GPU.Pages
@@ -188,6 +214,8 @@ func summarize(frames []frame) timing {
 			t.Over100MS++
 		}
 	}
+	t.GPUMeanMS /= float64(n)
+	t.ShadowMeanMS /= float64(n)
 	t.WallDeltaP95MS, t.GPUDeltaP95MS = deltaP95(wall), deltaP95(gpu)
 	slices.Sort(wall)
 	slices.Sort(gpu)
@@ -354,13 +382,14 @@ func main() {
 		return nil
 	})
 	zero := flag.Bool("require-zero", false, "require a clean 360-frame idle interval in the candidate")
+	pages := flag.Bool("shadow-pages", false, "compare incremental control to persistent shadow pages")
 	out := flag.String("out", "", "optional comparison JSON path")
 	flag.Parse()
 	if len(bases) == 0 || len(bases) != len(candidates) || flag.NArg() != 0 {
 		flag.Usage()
 		os.Exit(2)
 	}
-	r, err := compareRuns(bases, candidates, *zero)
+	r, err := compareShadowRuns(bases, candidates, *zero, *pages)
 	if err != nil {
 		log.Fatal(err)
 	}

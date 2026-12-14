@@ -12,11 +12,14 @@ import (
 	"kaijuengine.com/rendering"
 )
 
-func init() { tests["shadow-motion"] = testShadowMotion }
+func init() {
+	tests["shadow-motion"] = func(host *engine.Host) { testShadowMotion(host, false) }
+	tests["shadow-motion-persistent"] = func(host *engine.Host) { testShadowMotion(host, true) }
+}
 
 // The sun projects the sphere at (-2, y, 2) onto (0, y, 0). The center
 // column of the image sees only the stationary receiver at both poses.
-func testShadowMotion(host *engine.Host) {
+func testShadowMotion(host *engine.Host, persistent bool) {
 	cam := host.PrimaryCamera().(*cameras.StandardCamera)
 	cam.SetPositionAndLookAt(matrix.Vec3{0, 0, 6}, matrix.Vec3Zero())
 	cam.SetFOV(60)
@@ -24,6 +27,7 @@ func testShadowMotion(host *engine.Host) {
 	view, _ := host.RenderViews.Default()
 	view.SetStaticShadowCache(true)
 	view.SetIncrementalShadows(true)
+	view.SetPersistentShadowPages(persistent)
 
 	sun := engine.NewEntity(host.WorkGroup())
 	light := rendering.NewLight(host.Window.GpuInstance.PrimaryDevice(), host.AssetDatabase(),
@@ -32,7 +36,7 @@ func testShadowMotion(host *engine.Host) {
 	light.SetAmbient(matrix.Vec3Zero())
 	light.SetIntensity(3)
 	light.SetCastsShadows(true)
-	host.Lighting().Lights.Add(&sun.Transform, light)
+	entry := host.Lighting().Lights.Add(&sun.Transform, light)
 
 	wall, material := newPBRTestSphereDrawing(host)
 	wall.Mesh = rendering.NewMeshQuad(host.MeshCache())
@@ -45,6 +49,18 @@ func testShadowMotion(host *engine.Host) {
 	caster.Transform.SetScale(matrix.Vec3{.4, .4, .4})
 	caster.Transform.SetPosition(matrix.Vec3{-2, -.8, 2})
 	host.Drawings.AddDrawing(caster)
+	if persistent {
+		// A grid of stationary columns beyond the moving shadow. Some are
+		// outside the camera but project onto the far side of the wall.
+		box := rendering.NewMeshCube(host.MeshCache())
+		for i := range 256 {
+			column, _ := newPBRTestSphereDrawing(host)
+			column.Mesh = box
+			column.Transform.SetScale(matrix.Vec3{.12, .28, .4})
+			column.Transform.SetPosition(matrix.Vec3{-7 + .2*matrix.Float(i%16), -3 + .4*matrix.Float(i/16), 1})
+			host.Drawings.AddDrawing(column)
+		}
+	}
 
 	capture := func() *image.RGBA {
 		img, err := captureScreenshotImage(host)
@@ -88,8 +104,49 @@ func testShadowMotion(host *engine.Host) {
 				}
 				fmt.Printf("Moving shadow matched full redraw, %d local cascades, %d pages, %d cleared and %d darkened receiver pixels\n",
 					stats.LocalCascades, stats.ShadowPagesUpdated, cleared, darkened)
+				if persistent {
+					checkShadowDiscontinuities(host, cam, &entry.Light, capture)
+					return
+				}
 				os.Exit(0)
 			})
 		})
 	})
+}
+
+func checkShadowDiscontinuities(host *engine.Host, cam *cameras.StandardCamera, sun *rendering.Light, capture func() *image.RGBA) {
+	view, _ := host.RenderViews.Default()
+	steps := []struct {
+		name   string
+		change func()
+	}{
+		{"rotation", func() { cam.SetPositionAndLookAt(matrix.Vec3{0, 0, 6}, matrix.Vec3{-.5, 0, 0}) }},
+		{"sun", func() { sun.SetDirection(matrix.Vec3{.4, -.4, -1}.Normal()) }},
+		{"teleport", func() { cam.SetPositionAndLookAt(matrix.Vec3{100, 0, 6}, matrix.Vec3{100, 0, 0}) }},
+		{"return", func() { cam.SetPositionAndLookAt(matrix.Vec3{0, 0, 6}, matrix.Vec3Zero()) }},
+	}
+	var next func()
+	next = func() {
+		if len(steps) == 0 {
+			os.Exit(0)
+		}
+		step := steps[0]
+		steps = steps[1:]
+		step.change()
+		host.RunNextFrame(func() {
+			got := capture()
+			if step.name != "rotation" && view.GeometryStats().FullCascades != 3 {
+				panic("expected full shadow invalidation on " + step.name)
+			}
+			view.InvalidateStaticShadows()
+			host.RunNextFrame(func() {
+				if !slices.Equal(got.Pix, capture().Pix) {
+					panic("persistent shadows differ from forced redraw on " + step.name)
+				}
+				fmt.Println("Matched forced shadow redraw on", step.name)
+				next()
+			})
+		})
+	}
+	next()
 }

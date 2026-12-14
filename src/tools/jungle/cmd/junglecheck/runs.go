@@ -105,6 +105,10 @@ func repeated(runs []capture, l leg) repeatedTiming {
 }
 
 func compareRuns(bases, candidates []string, requireZero bool) (comparison, error) {
+	return compareShadowRuns(bases, candidates, requireZero, false)
+}
+
+func compareShadowRuns(bases, candidates []string, requireZero, pages bool) (comparison, error) {
 	var r comparison
 	a, b := make([]capture, len(bases)), make([]capture, len(bases))
 	for i, path := range bases {
@@ -118,9 +122,19 @@ func compareRuns(bases, candidates []string, requireZero bool) (comparison, erro
 		if err := compatible(a[0], a[i]); err != nil {
 			return r, fmt.Errorf("baseline %s differs from %s: %w", path, bases[0], err)
 		}
-		check, err := compare(a[i], b[i], requireZero)
+		candidate := b[i]
+		if pages {
+			if a[i].ShadowMode != "incremental" || candidate.ShadowMode != "persistent" {
+				return r, fmt.Errorf("pair %d: expected incremental and persistent shadow modes", i+1)
+			}
+			candidate.ShadowMode = a[i].ShadowMode
+		}
+		check, err := compare(a[i], candidate, requireZero)
 		if err != nil {
 			return r, fmt.Errorf("pair %d: %w", i+1, err)
+		}
+		if pages && check.Total.Candidate.PageActivity == nil {
+			return r, fmt.Errorf("pair %d: persistent mode recorded no page requests", i+1)
 		}
 		r.Runs = append(r.Runs, checkedRun{path, candidates[i], check})
 		for _, failure := range check.Failures {

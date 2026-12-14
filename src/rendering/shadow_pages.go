@@ -92,6 +92,8 @@ func (g *GPUDevice) shadowDetailEye(eye matrix.Vec3) matrix.Vec3 {
 type shadowUpdate struct {
 	dx, dy     int
 	x, y, w, h int
+	// A page repair has one explicit rectangle even on a diagonal scroll.
+	repair bool
 }
 
 func shadowStrip(old, next staticShadowKey) shadowUpdate {
@@ -120,7 +122,7 @@ func shadowStrip(old, next staticShadowKey) shadowUpdate {
 }
 
 func (u shadowUpdate) second() shadowUpdate {
-	if u.dx == 0 || u.dy == 0 {
+	if u.repair || u.dx == 0 || u.dy == 0 {
 		return shadowUpdate{}
 	}
 	y := 0

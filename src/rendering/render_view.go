@@ -54,6 +54,7 @@ type RenderViewOptions struct {
 	incrementalShadows  bool
 	shadowRing          bool
 	shadowReceivers     bool
+	persistentPages     bool
 	disableShadowScroll bool
 }
 

@@ -149,6 +149,7 @@ type passScratch struct {
 	shadowEye           matrix.Vec3
 	shadowEyeOverride   bool
 	shadowCache         [MaxCascades]staticShadowEntry
+	shadowPageTables    [MaxCascades]shadowPageTable
 	shadowFailed        bool
 	geometry            GeometryStats
 	views               []RenderViewFrame

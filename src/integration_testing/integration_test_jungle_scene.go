@@ -510,7 +510,7 @@ func runJungleScene(host *engine.Host, c jungle.Camera, sun matrix.Vec3, output 
 		return
 	}
 	if jungleShadowCheckEnabled() {
-		if r.ShadowMode != "incremental" && r.ShadowMode != "ring" {
+		if r.ShadowMode != "incremental" && r.ShadowMode != "ring" && r.ShadowMode != "persistent" {
 			panic("shadow verification requires incremental shadows")
 		}
 		checkJungleShadows(host, view, c.Path, sun, output, r.Warmup)

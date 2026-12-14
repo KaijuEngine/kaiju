@@ -258,6 +258,34 @@ func TestRepeatedChecks(t *testing.T) {
 	c.Frames[0].Placements.SharedDispatches = 2
 	bases := []string{fixture(c), fixture(c)}
 	candidates := []string{fixture(c)}
+	if _, err := compareShadowRuns(bases[:1], candidates, true, true); err == nil {
+		t.Fatal("page comparison accepted unrelated modes")
+	}
+	control, pages := c, c
+	control.ShadowMode, pages.ShadowMode = "incremental", "persistent"
+	a, b := []string{fixture(control)}, []string{fixture(pages)}
+	if _, err := compareShadowRuns(a, b, true, true); err == nil {
+		t.Fatal("page comparison accepted silent fallback")
+	}
+	pages.Frames = append([]frame(nil), c.Frames...)
+	pages.Frames[0].GPU.ShadowCache = []shadowPages{{RequestedPages: 9, HitPages: 8, RasterPages: 4}, {RequestedPages: 5, HitPages: 5}}
+	pages.Frames[0].GPU.ShadowMS = []float64{2, 10, 4}
+	b[0] = fixture(pages)
+	if _, err := compareRuns(a, b, true); err == nil {
+		t.Fatal("ordinary comparison accepted mixed shadow modes")
+	}
+	checked, err := compareShadowRuns(a, b, true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := checked.Runs[0].Legs[0].Candidate
+	if turn.GPUMeanMS != 16.5 || turn.ShadowMeanMS != .5 || turn.PageActivity == nil || turn.PageActivity.RequestedPages != 14 || turn.PageActivity.RasterPages != 4 {
+		t.Fatalf("wrong turn costs %+v", turn)
+	}
+	pages.DriverVersion++
+	if _, err := compareShadowRuns(a, []string{fixture(pages)}, true, true); err == nil {
+		t.Fatal("page comparison ignored driver mismatch")
+	}
 	*c.Idle.TotalMallocs = 1
 	candidates = append(candidates, fixture(c))
 	r, err := compareRuns(bases, candidates, true)
