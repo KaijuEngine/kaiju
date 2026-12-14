@@ -180,4 +180,7 @@ func benchmarkLive(b *testing.B, count int) {
 	for b.Loop() {
 		h.Step(Tick, matrix.Vec3Zero())
 	}
+	if len(h.Sprites(0)) != count || h.Dropped(0) != 0 {
+		b.Fatal("birth/death imbalance")
+	}
 }

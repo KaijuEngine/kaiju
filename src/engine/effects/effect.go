@@ -79,6 +79,7 @@ func Reserve(host *engine.Host, p *vfx.Plan, count int) (*Pool, error) {
 		draws[i] = rendering.Drawing{Mesh: mesh, Material: mat.CreateInstance([]*rendering.Texture{tex}), SkipShadows: true}
 	}
 	pool := reserveBindings(p, count)
+	pool.players.SetThreads(host.Threads())
 	for j := range pool.slots {
 		for i := range p.Layers() {
 			k := j*p.Layers() + i
@@ -159,6 +160,11 @@ func (p *Pool) Close() {
 }
 
 func (b *Playback) SetWind(w matrix.Vec3) bool { return b.player.SetWind(w) }
+
+// Stop leaves the existing sprites to fade out. Close releases the lease.
+func (b *Playback) Stop() { b.player.Stop() }
+
+func (b *Playback) Finished() bool { return b.player.Finished() }
 
 func (b *Playback) Restart() {
 	b.player.Restart()

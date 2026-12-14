@@ -22,14 +22,22 @@ type Sprite struct {
 	Spin                      matrix.Float
 }
 
-type lifetime struct{ age, duration matrix.Float }
+// Only births and swaps write this side array. Unsigned tick subtraction
+// remains exact across rollover since the maximum life is 216,000 ticks.
+type lifetime struct {
+	born     uint32
+	duration matrix.Float
+}
 
 type stream struct {
-	rng     rand.PCG
-	carry   float64
-	dropped uint64
-	life    []lifetime
-	sprites []Sprite
+	rng        rand.PCG
+	carry      float64
+	tickIndex  uint64
+	burstIndex int
+	stopped    bool
+	dropped    uint64
+	life       []lifetime
+	sprites    []Sprite
 }
 
 type slot struct {
@@ -47,6 +55,7 @@ type slot struct {
 type Pool struct {
 	plan *Plan
 	free *slot
+	sim  simulation
 }
 
 // Player is a generation-checked lease. A stale copy cannot stop a new user.
@@ -60,6 +69,7 @@ func (p *Plan) NewPool(count int) *Pool {
 		panic("invalid vfx pool size")
 	}
 	pool := &Pool{plan: p}
+	pool.sim.reserve(p)
 	slots := make([]slot, count)
 	streams := make([]stream, count*len(p.layers))
 	life := make([]lifetime, count*p.capacity)
@@ -127,8 +137,35 @@ func (h Player) Restart() {
 		seed := s.pool.plan.layers[i].seed
 		l.rng.Seed(seed, seed^0x9e3779b97f4a7c15)
 		l.carry, l.dropped = 0, 0
+		l.tickIndex, l.burstIndex = 0, 0
+		l.stopped = false
 		l.life, l.sprites = l.life[:0], l.sprites[:0]
 	}
+}
+
+// Stop prevents future births. Continue stepping until Finished to let the
+// current particles fade out. Restart enables emission again.
+func (h Player) Stop() {
+	if h.Valid() {
+		for i := range h.slot.streams {
+			h.slot.streams[i].stopped = true
+		}
+	}
+}
+
+// Finished reports whether a one-shot or stopped player has drained.
+// An expired lease is always finished. This does not return it to the pool.
+func (h Player) Finished() bool {
+	if !h.Valid() {
+		return true
+	}
+	for i := range h.slot.streams {
+		s := &h.slot.streams[i]
+		if !s.stopped || len(s.sprites) > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func (h Player) SetWind(wind matrix.Vec3) bool {
@@ -166,51 +203,73 @@ func (h Player) Step(dt float64, origin matrix.Vec3) {
 	for s.elapsed >= Tick {
 		s.elapsed -= Tick
 		for i := range s.streams {
-			s.streams[i].tick(&s.pool.plan.layers[i], origin, s.wind)
+			s.streams[i].tick(&s.pool.sim, &s.pool.plan.layers[i], origin, s.wind)
 		}
 	}
 }
 
-func (s *stream) tick(l *layerPlan, origin, wind matrix.Vec3) {
-	dv := l.acceleration.Add(wind.Scale(l.windResponse)).Scale(Tick)
-	half := dv.Scale(0.5)
-	life, sprites := s.life, s.sprites
-	n := len(life)
-	for i := 0; i < n; {
-		lt := &life[i]
-		lt.age++ // Count ticks exactly, including integer-second lifetimes.
-		if lt.age >= lt.duration {
-			n--
-			life[i], sprites[i] = life[n], sprites[n]
-			continue
-		}
-		b := &sprites[i]
-		b.Position[0] += (b.Velocity[0] + half[0]) * Tick
-		b.Position[1] += (b.Velocity[1] + half[1]) * Tick
-		b.Position[2] += (b.Velocity[2] + half[2]) * Tick
-		b.Velocity.AddAssign(dv)
-		l.style(b, lt.age/lt.duration)
-		i++
+func (s *stream) tick(sim *simulation, l *layerPlan, origin, wind matrix.Vec3) {
+	if s.stopped && len(s.life) == 0 {
+		return
 	}
-	s.carry += l.rate
-	due := int(s.carry / tickRate)
-	s.carry -= float64(due * tickRate)
+	n := sim.update(s, l, origin, wind)
+	now := uint32(s.tickIndex)
+	due := s.births(l)
+	if len(s.life) > tileSize {
+		// Refill retired ranges directly. At steady state this avoids moving
+		// survivors twice and keeps particles of the same age together.
+		live := sim.live[:(len(s.life)+tileSize-1)/tileSize]
+		for j := 0; j < len(live)-1 && due > 0; j++ {
+			if live[j] == tileSize {
+				continue
+			}
+			count := min(tileSize-live[j], due)
+			s.spawn(l, origin, now, j*tileSize+live[j], count)
+			live[j] += count
+			due -= count
+		}
+		if due == 0 {
+			n = s.pack(live)
+		}
+	}
 	emit := min(due, l.capacity-n)
 	s.dropped += uint64(due - emit)
-	s.life, s.sprites = life[:n+emit], sprites[:n+emit]
+	s.life, s.sprites = s.life[:n+emit], s.sprites[:n+emit]
+	if emit > 0 {
+		s.spawn(l, origin, now, n, emit)
+	}
+}
+
+func (s *stream) spawn(l *layerPlan, origin matrix.Vec3, now uint32, n, emit int) {
+	center := origin.Add(l.offset)
+	randomVelocity := l.spread != (matrix.Vec3{})
+	variableLife := l.lifetime[0] != l.lifetime[1]
+	if !randomVelocity && !variableLife && l.radius == 0 {
+		b := Sprite{Position: center, Velocity: l.velocity, Shape: l.shape}
+		l.style(&b, 0)
+		lt := lifetime{born: now, duration: l.lifetime[0] * tickRate}
+		for i := n; i < n+emit; i++ {
+			b.Phase, b.Spin = s.random(), s.random()*2-1
+			s.life[i], s.sprites[i] = lt, b
+		}
+		return
+	}
 	for i := n; i < n+emit; i++ {
-		pos := origin.Add(l.offset)
-		if l.radius > 0 {
-			angle := s.random() * matrix.Float(6.283185307179586)
-			radius := matrix.Sqrt(s.random()) * l.radius
-			pos[0] += matrix.Cos(angle) * radius
-			pos[2] += matrix.Sin(angle) * radius
+		pos := center
+		if l.radius != 0 {
+			pos = s.spawnPosition(l, origin)
 		}
 		v := l.velocity
-		for j := range 3 {
-			v[j] += l.spread[j] * (2*s.random() - 1)
+		if randomVelocity {
+			for j := range 3 {
+				v[j] += l.spread[j] * (2*s.random() - 1)
+			}
 		}
-		s.life[i] = lifetime{duration: matrix.Lerp(l.lifetime[0], l.lifetime[1], s.random()) * tickRate}
+		duration := l.lifetime[0]
+		if variableLife {
+			duration = matrix.Lerp(duration, l.lifetime[1], s.random())
+		}
+		s.life[i] = lifetime{born: now, duration: duration * tickRate}
 		b := &s.sprites[i]
 		*b = Sprite{Position: pos, Velocity: v, Phase: s.random(), Shape: l.shape, Spin: s.random()*2 - 1}
 		l.style(b, 0)
@@ -220,7 +279,7 @@ func (s *stream) tick(l *layerPlan, origin, wind matrix.Vec3) {
 func (l *layerPlan) style(b *Sprite, t matrix.Float) {
 	k := &l.curve[int(t*(samples-1))]
 	b.Age = t
-	b.Width, b.Height = k.size, k.size*l.aspect
+	b.Width, b.Height = k.width, k.height
 	b.Color = k.color
 }
 

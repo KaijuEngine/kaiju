@@ -8,6 +8,10 @@
       "name": "Smoke", "capacity": 96, "rate": 22, "lifetime": [2.1, 3.8],
       "offset": [0, 0.52, 0], "radius": 0.16,
       "velocity": [0, 0.94, 0], "spread": [0.22, 0.23, 0.13], "windResponse": 0.56,
+      "motion": [
+        {"type": "turbulence", "strength": 0.78, "frequency": 1.55, "speed": 0.72},
+        {"type": "drag", "strength": 0.14}
+      ],
       "appearance": {
         "shape": "smoke", "size": [0.38, 0.79, 1.4, 2.3],
         "color": ["#d07b47", "#796864", "#605e68", "#494958"],
@@ -27,6 +31,7 @@
       "radius": 0.34, "offset": [0, 0.11, 0],
       "velocity": [0, 1.06, 0], "spread": [0.22, 0.44, 0.16],
       "acceleration": [0, 0.42, 0], "windResponse": 0.96,
+      "motion": [{"type": "turbulence", "strength": 2.2, "frequency": 3.8, "speed": 2.4}],
       "appearance": {
         "shape": "flame", "size": [0.24, 0.4, 0.3, 0.16, 0], "aspect": 2.4,
         "color": ["#ffce44", "#ff850d", "#ed3303", "#a60d01"],
@@ -44,10 +49,18 @@
       }
     },
     {
-      "name": "Sparks", "capacity": 80, "rate": 32, "lifetime": [0.58, 2.4],
+      "name": "Sparks", "capacity": 80, "rate": 24, "lifetime": [0.58, 2.4],
+      "emission": {
+        "duration": 2.75, "loop": true,
+        "bursts": [{"time": 0.32, "count": 7}, {"time": 0.4, "count": 3}, {"time": 1.94, "count": 5}]
+      },
       "radius": 0.28, "offset": [0, 0.1, 0],
       "velocity": [0, 2.2, 0], "spread": [0.75, 0.91, 0.44],
       "acceleration": [0, -1.2, 0], "windResponse": 0.75,
+      "motion": [
+        {"type": "turbulence", "strength": 1.8, "frequency": 2.8, "speed": 1.3},
+        {"type": "drag", "strength": 0.16}
+      ],
       "appearance": {
         "shape": "spark", "size": [0.036, 0.022, 0.012, 0.004], "aspect": 3.2,
         "color": ["#ffda68", "#ff760b", "#ef2302"],

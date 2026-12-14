@@ -47,6 +47,8 @@ type Layer struct {
 	Spread       matrix.Vec3  `json:"spread"`
 	Acceleration matrix.Vec3  `json:"acceleration"`
 	WindResponse matrix.Float `json:"windResponse"`
+	Emission     Emission     `json:"emission,omitzero"`
+	Motion       []Motion     `json:"motion,omitempty"`
 	Appearance   Appearance   `json:"appearance"`
 }
 
@@ -61,8 +63,8 @@ type Appearance struct {
 }
 
 type sample struct {
-	color matrix.Color
-	size  matrix.Float
+	color         matrix.Color
+	width, height matrix.Float
 }
 
 type layerPlan struct {
@@ -73,6 +75,8 @@ type layerPlan struct {
 	offset, velocity, spread, acceleration matrix.Vec3
 	radius, windResponse, aspect, shape    matrix.Float
 	seed                                   uint64
+	emission                               emissionPlan
+	motion                                 []motionPlan
 	curve                                  [samples]sample
 }
 
@@ -133,8 +137,16 @@ func Compile(e Effect) (*Plan, error) {
 }
 
 func (p *layerPlan) compile(l Layer, seed uint64) error {
-	if !(l.Rate > 0 && l.Rate <= MaxParticles) || !(l.Lifetime[0] > 0 && l.Lifetime[1] >= l.Lifetime[0] && l.Lifetime[1] <= 3600) {
-		return fmt.Errorf("rate must be in (0,%d] and lifetime an ordered pair in (0,3600]", MaxParticles)
+	if !(l.Lifetime[0] > 0 && l.Lifetime[1] >= l.Lifetime[0] && l.Lifetime[1] <= 3600) {
+		return fmt.Errorf("lifetime must be an ordered pair in (0,3600]")
+	}
+	emission, err := compileEmission(l)
+	if err != nil {
+		return err
+	}
+	motion, err := compileMotion(l.Motion)
+	if err != nil {
+		return err
 	}
 	if !validVector(l.Velocity) || !validVector(l.Spread) || !validVector(l.Offset) || !validVector(l.Acceleration) || !finite(l.WindResponse) || !finite(l.Radius) || l.Radius < 0 || min(l.Spread[0], l.Spread[1], l.Spread[2]) < 0 {
 		return fmt.Errorf("invalid motion, radius or spread")
@@ -149,6 +161,7 @@ func (p *layerPlan) compile(l Layer, seed uint64) error {
 		offset: l.Offset, radius: l.Radius, velocity: l.Velocity, spread: l.Spread,
 		acceleration: l.Acceleration, windResponse: l.WindResponse,
 		texture: a.Texture, aspect: a.Aspect, seed: seed,
+		emission: emission, motion: motion,
 	}
 	switch a.Shape {
 	case "glow":
@@ -206,10 +219,11 @@ func (p *layerPlan) compile(l Layer, seed uint64) error {
 		lo, hi, f := segment(len(colors), t)
 		c := matrix.Color{}
 		for k := range 3 {
-			c[k] = matrix.Lerp(colors[lo][k], colors[hi][k], f) * a.Emission
+			c[k] = float32(matrix.Lerp(matrix.Float(colors[lo][k]), matrix.Float(colors[hi][k]), f) * a.Emission)
 		}
-		c[3] = scalar(a.Opacity, t)
-		p.curve[i] = sample{color: c, size: scalar(a.Size, t)}
+		c[3] = float32(scalar(a.Opacity, t))
+		width := scalar(a.Size, t)
+		p.curve[i] = sample{color: c, width: width, height: width * p.aspect}
 	}
 	return nil
 }
