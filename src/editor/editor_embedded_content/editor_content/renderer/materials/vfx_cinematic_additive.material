@@ -1,0 +1,1 @@
+{"Name":"vfx_cinematic_additive","Shader":"vfx_cinematic_additive.shader","RenderPass":"vfx_additive.renderpass","ShaderPipeline":"vfx_cinematic_additive.shaderpipeline","Textures":[{"Texture":"square.png"},{"Texture":"square.png"},{"Texture":"square.png"},{"Texture":"square.png"}]}

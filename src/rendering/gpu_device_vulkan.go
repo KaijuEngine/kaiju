@@ -490,6 +490,7 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 		return false
 	}
 	ld.bufferTrash.Cycle()
+	ld.vfxArena.advance(g)
 	g.recycleGPUTiming(frame)
 	g.temporal.active, g.temporal.recorded = false, false
 	err := g.updateGlobalUniformBuffers(views, camera, uiCamera, lights, runtime)

@@ -7,7 +7,70 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
+	"kaijuengine.com/vfx"
 )
+
+// BakeSurface copies an indexed static mesh into Emission.Triangles in the
+// source's local coordinates, preserving winding, pivot and scale. Like a
+// mesh particle, id can select a named submesh, a primitive, or the built-in
+// gem (""). Only a project mesh needs a host. Bake again after editing the
+// mesh to update the self-contained snapshot. This is an authoring operation.
+func BakeSurface(host *engine.Host, id string) ([]matrix.Vec3, error) {
+	verts, indices, err := sourceMesh(host, id)
+	if err != nil {
+		return nil, err
+	}
+	return BakeSurfaceData(verts, indices)
+}
+
+// BakeSurfaceData accepts CPU-side mesh data, including geometry resolved by
+// the headless authoring session. It never mutates or retains either slice.
+func BakeSurfaceData(verts []rendering.Vertex, indices []uint32) ([]matrix.Vec3, error) {
+	if len(indices) == 0 || len(indices)%3 != 0 || len(indices) > 3*vfx.MaxSurfaceTriangles {
+		return nil, fmt.Errorf("vfx surface: expected 1..%d indexed triangles", vfx.MaxSurfaceTriangles)
+	}
+	points := make([]matrix.Vec3, len(indices))
+	hasFace := false
+	for i, index := range indices {
+		if uint64(index) >= uint64(len(verts)) {
+			return nil, fmt.Errorf("vfx surface: vertex index %d out of bounds", index)
+		}
+		points[i] = verts[index].Position
+		if points[i].IsNaN() || points[i].IsInf(0) {
+			return nil, fmt.Errorf("vfx surface: vertex %d is not finite", index)
+		}
+		if i%3 == 2 {
+			a := points[i-2]
+			n := points[i-1].Subtract(a).Cross(points[i].Subtract(a))
+			if n.IsNaN() || n.IsInf(0) {
+				return nil, fmt.Errorf("vfx surface: triangle %d area overflow", i/3)
+			}
+			hasFace = hasFace || n != (matrix.Vec3{})
+		}
+	}
+	if !hasFace {
+		return nil, fmt.Errorf("vfx surface: mesh has no nondegenerate triangles")
+	}
+	return points, nil
+}
+
+func sourceMesh(host *engine.Host, id string) ([]rendering.Vertex, []uint32, error) {
+	if id == "" {
+		verts, indices := shardMeshData()
+		return verts, indices, nil
+	}
+	if verts, indices, ok := rendering.BuiltInMeshData(id); ok {
+		return verts, indices, nil
+	}
+	if host == nil {
+		return nil, nil, fmt.Errorf("vfx mesh %q requires a project host", id)
+	}
+	source, err := kaiju_mesh.ReadMesh(id, host)
+	if err != nil {
+		return nil, nil, err
+	}
+	return source.Verts, source.Indexes, nil
+}
 
 // Particle meshes share an immutable, centered copy across every layer and
 // playback. Never rescale the scene mesh or reuse its virtual geometry cut.
@@ -20,13 +83,9 @@ func particleMesh(host *engine.Host, id string) (*rendering.Mesh, error) {
 	if mesh, ok := cache.FindMesh(key); ok {
 		return mesh, nil
 	}
-	verts, indices, builtin := rendering.BuiltInMeshData(id)
-	if !builtin {
-		source, err := kaiju_mesh.ReadMesh(id, host)
-		if err != nil {
-			return nil, err
-		}
-		verts, indices = source.Verts, source.Indexes
+	verts, indices, err := sourceMesh(host, id)
+	if err != nil {
+		return nil, err
 	}
 	if err := prepareParticleMesh(verts, indices); err != nil {
 		return nil, fmt.Errorf("vfx mesh %q: %w", id, err)

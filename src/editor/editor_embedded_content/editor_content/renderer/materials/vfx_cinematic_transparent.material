@@ -1,0 +1,1 @@
+{"Name":"vfx_cinematic_transparent","Shader":"vfx_cinematic_transparent.shader","RenderPass":"transparent.renderpass","ShaderPipeline":"vfx_cinematic_transparent.shaderpipeline","Textures":[{"Texture":"square.png"},{"Texture":"square.png"},{"Texture":"square.png"},{"Texture":"square.png"}]}

@@ -104,8 +104,15 @@ func extensionClasses() map[string][]luaField {
 		"KaijuVFXSource":      {opt("path", "string"), opt("id", "string"), opt("variation", "string")},
 		"KaijuVFXCreate":      {opt("path", "string"), opt("name", "string"), opt("preset", "string"), opt("recipe", "string"), opt("layer", "string"), opt("source", "string|table")},
 		"KaijuVFXPatch":       {opt("layer", "string"), field("set", "table"), opt("revision", "string")},
+		"KaijuVFXBakeSurface": {field("layer", "string"), field("mesh", "string"), opt("revision", "string")},
 		"KaijuVFXInspect":     {opt("path", "string"), opt("id", "string"), opt("variation", "string"), opt("layer", "string"), opt("source", "string|table")},
-		"KaijuVFXProfile":     {opt("path", "string"), opt("id", "string"), opt("variation", "string"), opt("layer", "string"), opt("time", "number"), opt("solo", "string|string[]")},
+		"KaijuVFXProfile":     {opt("path", "string"), opt("id", "string"), opt("variation", "string"), opt("layer", "string"), opt("time", "number"), opt("solo", "string|string[]"), opt("moving", "boolean"), opt("trigger", "string"), opt("parameters", "table<string, number|number[]>")},
+		"KaijuVFXBounds":      {opt("path", "string"), opt("id", "string"), opt("variation", "string"), opt("layer", "string"), opt("time", "number"), opt("times", "number[]"), opt("solo", "string|string[]"), opt("moving", "boolean"), opt("trigger", "string"), opt("parameters", "table<string, number|number[]>")},
+		"KaijuVFXOptimize":    {field("layer", "string"), opt("time", "number"), opt("times", "number[]"), opt("moving", "boolean"), opt("trigger", "string"), opt("parameters", "table<string, number|number[]>"), opt("yaw", "number"), opt("pitch", "number"), opt("maxInstances", "integer"), opt("maxError", "number"), opt("maxMotionError", "number"), opt("revision", "string")},
+		"KaijuVFXPlatform":    {field("platform", "'desktop'|'handheld'|'mobile'"), opt("revision", "string")},
+		"KaijuVFXCompose":     {field("group", "string"), opt("path", "string"), opt("source", "string|table"), opt("preset", "string"), opt("layer", "string"), opt("revision", "string")},
+		"KaijuVFXRecipe":      {field("layer", "string"), field("action", "'create'|'update'|'detach'"), opt("name", "string"), opt("revision", "string")},
+		"KaijuVFXContext":     {opt("entity", "string"), opt("joint", "string"), opt("volume", "boolean")},
 	}
 }
 
@@ -162,8 +169,22 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result = "KaijuVFXInspect", "table"
 		case "vfx.profile":
 			options, result = "KaijuVFXProfile", "table"
+		case "vfx.bounds":
+			options, result = "KaijuVFXBounds", "table"
+		case "vfx.optimize":
+			options, result, optional = "KaijuVFXOptimize", "table", false
+		case "vfx.bake_platform":
+			options, result, optional = "KaijuVFXPlatform", "table", false
 		case "vfx.patch":
 			options, result, optional = "KaijuVFXPatch", "table", false
+		case "vfx.bake_surface":
+			options, result, optional = "KaijuVFXBakeSurface", "table", false
+		case "vfx.compose":
+			options, result, optional = "KaijuVFXCompose", "table", false
+		case "vfx.recipe":
+			options, result, optional = "KaijuVFXRecipe", "table", false
+		case "vfx.context":
+			options, result, optional = "KaijuVFXContext", "boolean", false
 		case "vfx.remove", "vfx.replace", "vfx.add":
 			result, optional = "table", false
 		case "vfx.current":

@@ -33,30 +33,45 @@ type Effect struct {
 	Seed    uint64      `json:"seed"`
 	Wind    matrix.Vec3 `json:"wind"`
 	// Markers are named times in seconds, resolved when the effect is compiled.
-	Markers map[string]matrix.Float `json:"markers,omitempty"`
-	Layers  []Layer                 `json:"layers"`
+	Markers    map[string]matrix.Float `json:"markers,omitempty"`
+	Parameters []Parameter             `json:"parameters,omitempty"`
+	Layers     []Layer                 `json:"layers"`
 }
 
-// All times are seconds. Radius is measured in the horizontal XZ plane.
-// Curves use evenly spaced keys over normalized age.
+// Layer timing uses seconds. Radius controls round shapes and box half extent.
+// Curves use normalized age and default to evenly spaced linear keys.
 type Layer struct {
-	Name         string       `json:"name"`
-	Capacity     int          `json:"capacity"`
-	Rate         matrix.Float `json:"rate"`
-	Lifetime     matrix.Vec2  `json:"lifetime"`
-	Offset       matrix.Vec3  `json:"offset"`
-	Radius       matrix.Float `json:"radius"`
-	Velocity     matrix.Vec3  `json:"velocity"`
-	Spread       matrix.Vec3  `json:"spread"`
-	Acceleration matrix.Vec3  `json:"acceleration"`
-	WindResponse matrix.Float `json:"windResponse"`
-	Emission     Emission     `json:"emission,omitzero"`
-	Motion       []Motion     `json:"motion,omitempty"`
-	Appearance   Appearance   `json:"appearance"`
+	Name             string       `json:"name"`
+	Group            string       `json:"group,omitempty"`
+	Locked           bool         `json:"locked,omitempty"`
+	Bindings         []Binding    `json:"bindings,omitempty"`
+	Attach           string       `json:"attach,omitempty"`
+	Aim              string       `json:"aim,omitempty"`
+	Space            string       `json:"space,omitempty"`
+	InheritTransform bool         `json:"inheritTransform,omitempty"`
+	InheritVelocity  matrix.Float `json:"inheritVelocity,omitempty"`
+	RatePerUnit      matrix.Float `json:"ratePerUnit,omitempty"`
+	Collision        Collision    `json:"collision,omitzero"`
+	Events           []Event      `json:"events,omitempty"`
+	EventBudget      int          `json:"eventBudget,omitempty"`
+	Capacity         int          `json:"capacity"`
+	QualityPriority  string       `json:"qualityPriority,omitempty"`
+	Rate             matrix.Float `json:"rate"`
+	Lifetime         matrix.Vec2  `json:"lifetime"`
+	Offset           matrix.Vec3  `json:"offset"`
+	Radius           matrix.Float `json:"radius"`
+	Velocity         matrix.Vec3  `json:"velocity"`
+	Spread           matrix.Vec3  `json:"spread"`
+	Acceleration     matrix.Vec3  `json:"acceleration"`
+	WindResponse     matrix.Float `json:"windResponse"`
+	Emission         Emission     `json:"emission,omitzero"`
+	Motion           []Motion     `json:"motion,omitempty"`
+	Appearance       Appearance   `json:"appearance"`
 }
 
 type Appearance struct {
 	Shape        string         `json:"shape"`
+	Cinematic    Cinematic      `json:"cinematic,omitzero"`
 	Blend        string         `json:"blend,omitempty"`
 	SoftDistance matrix.Float   `json:"softDistance,omitempty"`
 	Texture      string         `json:"texture,omitempty"`
@@ -66,6 +81,11 @@ type Appearance struct {
 	Aspect       matrix.Float   `json:"aspect,omitempty"`
 	Color        []string       `json:"color"`
 	Opacity      []matrix.Float `json:"opacity,omitempty"`
+	SizeKeys     []CurveKey     `json:"sizeKeys,omitempty"`
+	ColorKeys    []CurveKey     `json:"colorKeys,omitempty"`
+	OpacityKeys  []CurveKey     `json:"opacityKeys,omitempty"`
+	SizeRange    matrix.Vec2    `json:"sizeRange,omitzero"`
+	OpacityRange matrix.Vec2    `json:"opacityRange,omitzero"`
 	Emission     matrix.Float   `json:"emission,omitempty"`
 	Target       matrix.Vec3    `json:"target,omitzero"`    // beam endpoint relative to the emitter plus layer offset
 	Turns        matrix.Float   `json:"turns,omitempty"`    // signed revolutions along a coiled beam
@@ -178,6 +198,7 @@ type sample struct {
 
 type layerPlan struct {
 	name, texture, mesh                    string
+	qualityPriority                        string
 	additive                               bool
 	capacity                               int
 	rate                                   float64
@@ -188,16 +209,29 @@ type layerPlan struct {
 	emission                               emissionPlan
 	motion                                 []motionPlan
 	strip                                  stripPlan
-	curve                                  [samples]sample
+	spatial                                *spatialPlan
+	events                                 *eventPlan
+	curve                                  *[samples]sample
+	variation                              *styleVariation
+	bindings                               *bindingPlan
+	cinematic                              *Cinematic
 }
 
 // Plan owns its baked curves and never retains the author's slices.
 type Plan struct {
+	parameters     []Parameter
+	parameterIndex map[string]int
+	velocityScale  map[string]matrix.Float // peak speed multiplier for a bound velocity
+	triggers       map[string][]route
+	order          []int
+	anchors        []string
 	renderCapacity int
 	name           string
+	seed           uint64
 	layers         []layerPlan
 	wind           matrix.Vec3
 	capacity       int
+	spatialInputs  bool
 }
 
 func (p *Plan) Name() string            { return p.name }
@@ -212,6 +246,19 @@ func (p *Plan) Distortion(i int) bool   { return int(p.layers[i].shape)&15 == di
 func (p *Plan) Light(i int) bool        { return int(p.layers[i].shape)&15 == lightShape }
 func (p *Plan) Additive(i int) bool     { return p.layers[i].additive }
 
+// LayerQualityPriority controls how density reductions affect GPU layers.
+// The pool's draw cap applies to every priority, including critical.
+func (p *Plan) LayerQualityPriority(i int) string { return p.layers[i].qualityPriority }
+
+// AtlasGrid returns flipbook columns and rows before any voxel subdivision.
+func (p *Plan) AtlasGrid(i int) (int, int) {
+	if p.layers[i].texture == "" {
+		return 1, 1 // bit 14 is also used for untextured billboard coverage
+	}
+	mode := int(p.layers[i].shape)
+	return 1 + (mode>>14)&31, 1 + (mode>>19)&31
+}
+
 // RGBATexture identifies the shapes that sample straight color and alpha
 // in vfx.frag. Other textured shapes multiply opacity by the red channel.
 func (p *Plan) RGBATexture(i int) bool {
@@ -222,7 +269,8 @@ func (p *Plan) RGBATexture(i int) bool {
 // streaks. Other shapes can trim the transparent corners of the quad.
 func (p *Plan) FullQuad(i int) bool {
 	shape := int(p.layers[i].shape) & 15
-	return shape == spriteShape || shape == sparkShape || shape == arcShape ||
+	return p.layers[i].cinematic != nil && p.layers[i].cinematic.Volume ||
+		shape == spriteShape || shape == sparkShape || shape == arcShape ||
 		shape == beamShape || shape == ribbonShape || shape == decalShape
 }
 
@@ -232,6 +280,10 @@ func (p *Plan) Wind() matrix.Vec3 { return p.wind }
 
 func validVector(v matrix.Vec3) bool { return !v.IsNaN() && !v.IsInf(0) }
 func finite(n matrix.Float) bool     { return !matrix.IsNaN(n) && !matrix.IsInf(n, 0) }
+
+// UsesSpatialInputs reports whether this plan resolves attachment frames.
+// Simple attached effects can skip world matrix evaluation.
+func (p *Plan) UsesSpatialInputs() bool { return p.spatialInputs }
 
 func Compile(e Effect) (*Plan, error) {
 	if e.Version != Version {
@@ -249,7 +301,10 @@ func Compile(e Effect) (*Plan, error) {
 	if err := validateMarkers(e.Markers); err != nil {
 		return nil, fmt.Errorf("vfx: %w", err)
 	}
-	p := &Plan{name: e.Name, wind: e.Wind, layers: make([]layerPlan, len(e.Layers))}
+	p := &Plan{name: e.Name, seed: e.Seed, wind: e.Wind, layers: make([]layerPlan, len(e.Layers))}
+	if err := p.compileParameters(e.Parameters); err != nil {
+		return nil, fmt.Errorf("vfx: %w", err)
+	}
 	names := make(map[string]bool, len(e.Layers))
 	for i, l := range e.Layers {
 		if strings.TrimSpace(l.Name) == "" || names[l.Name] {
@@ -262,18 +317,59 @@ func Compile(e Effect) (*Plan, error) {
 		if err := p.layers[i].compile(l, e.Seed, e.Markers); err != nil {
 			return nil, fmt.Errorf("vfx: layers[%d] %q: %w", i, l.Name, err)
 		}
+		if err := p.layers[i].compileBindings(l, p); err != nil {
+			return nil, fmt.Errorf("vfx: layers[%d] %q: %w", i, l.Name, err)
+		}
 		p.capacity += l.Capacity
 		p.renderCapacity += l.Capacity * max(1, p.layers[i].strip.segments)
 		if p.renderCapacity > MaxParticles {
 			return nil, fmt.Errorf("vfx: layers[%d] %q: render capacity including strip segments exceeds %d", i, l.Name, MaxParticles)
 		}
 	}
+	if err := p.compileEvents(e.Layers); err != nil {
+		return nil, err
+	}
+	if err := p.compileAttachments(e.Layers); err != nil {
+		return nil, err
+	}
+	p.compileGPUEvents()
 	return p, nil
 }
 
+// The same layer name yields the same stream regardless of layer order or
+// whether the effect seed came from the asset or the current lease.
+func layerSeed(seed uint64, name string) uint64 {
+	for i := 0; i < len(name); i++ {
+		seed = (seed ^ uint64(name[i])) * 1099511628211
+	}
+	return seed
+}
+
+func foldSeed(seed uint64) uint32 { return uint32(seed ^ (seed >> 32)) }
+
 func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Float) error {
+	if l.Group != "" {
+		for _, part := range strings.Split(l.Group, "/") {
+			if strings.TrimSpace(part) == "" || part != strings.TrimSpace(part) || part == "." || part == ".." {
+				return fmt.Errorf("group needs nonempty folder names separated by /")
+			}
+		}
+	}
+	if err := validateSpatial(l); err != nil {
+		return err
+	}
 	if l.Capacity < 1 || l.Capacity > MaxParticles {
 		return fmt.Errorf("capacity must be in [1,%d]", MaxParticles)
+	}
+	switch l.QualityPriority {
+	case "":
+		l.QualityPriority = "normal"
+	case "background", "normal", "high", "critical":
+	default:
+		return fmt.Errorf("qualityPriority must be background, normal, high or critical")
+	}
+	if err := validateEvents(l); err != nil {
+		return err
 	}
 	if !(l.Lifetime[0] > 0 && l.Lifetime[1] >= l.Lifetime[0] && l.Lifetime[1] <= 3600) {
 		return fmt.Errorf("lifetime must be an ordered pair in (0,3600]")
@@ -300,10 +396,6 @@ func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Floa
 	case !finite(l.Radius) || l.Radius < 0:
 		return fmt.Errorf("radius must be finite and nonnegative")
 	}
-	// Stable independent random streams when unrelated layers move in the file.
-	for i := 0; i < len(l.Name); i++ {
-		seed = (seed ^ uint64(l.Name[i])) * 1099511628211
-	}
 	a := l.Appearance
 	if a.Mesh != "" {
 		id, key, submesh := strings.Cut(a.Mesh, "#mesh=")
@@ -317,14 +409,18 @@ func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Floa
 	}
 	*p = layerPlan{
 		name: l.Name, capacity: l.Capacity, rate: float64(l.Rate), lifetime: l.Lifetime,
-		offset: l.Offset, radius: l.Radius, velocity: l.Velocity, spread: l.Spread,
+		qualityPriority: l.QualityPriority,
+		offset:          l.Offset, radius: l.Radius, velocity: l.Velocity, spread: l.Spread,
 		acceleration: l.Acceleration, windResponse: l.WindResponse,
-		texture: a.Texture, mesh: a.Mesh, aspect: a.Aspect, seed: seed,
+		texture: a.Texture, mesh: a.Mesh, aspect: a.Aspect, seed: layerSeed(seed, l.Name),
 		emission: emission, motion: motion,
 	}
 	p.additive = a.Blend == "additive"
 	if p.shape, err = a.renderMode(); err != nil {
 		return err
+	}
+	if err := p.compileCinematic(a); err != nil {
+		return fmt.Errorf("appearance.cinematic.%w", err)
 	}
 	if err := p.strip.compile(a, l.Capacity); err != nil {
 		return err
@@ -360,6 +456,9 @@ func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Floa
 	if len(a.Opacity) > samples {
 		return fmt.Errorf("appearance.opacity exceeds %d keys", samples)
 	}
+	if err := p.compileCurves(&a); err != nil {
+		return err
+	}
 	for i, s := range a.Size {
 		if !finite(s) || s < 0 {
 			return fmt.Errorf("appearance.size[%d] must be finite and nonnegative", i)
@@ -384,26 +483,22 @@ func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Floa
 		}
 		colors[i] = matrix.ColorFromColor8(matrix.Color8{byte(rgb >> 16), byte(rgb >> 8), byte(rgb), 255})
 	}
+	p.curve = new([samples]sample)
 	for i := range p.curve {
 		t := matrix.Float(i) / (samples - 1)
-		lo, hi, f := segment(len(colors), t)
+		lo, hi, f := CurveSegment(a.ColorKeys, len(colors), t)
 		c := matrix.Color{}
 		for k := range 3 {
 			c[k] = float32(matrix.Lerp(matrix.Float(colors[lo][k]), matrix.Float(colors[hi][k]), f) * a.Emission)
 		}
-		c[3] = float32(scalar(a.Opacity, t))
-		width := scalar(a.Size, t)
+		c[3] = float32(scalar(a.Opacity, a.OpacityKeys, t))
+		width := scalar(a.Size, a.SizeKeys, t)
 		p.curve[i] = sample{color: c, width: width, height: width * p.aspect}
 	}
 	return nil
 }
 
-func segment(n int, t matrix.Float) (int, int, matrix.Float) {
-	x := t * matrix.Float(n-1)
-	i := int(x)
-	return i, min(i+1, n-1), x - matrix.Float(i)
-}
-func scalar(keys []matrix.Float, t matrix.Float) matrix.Float {
-	i, j, f := segment(len(keys), t)
+func scalar(keys []matrix.Float, timing []CurveKey, t matrix.Float) matrix.Float {
+	i, j, f := CurveSegment(timing, len(keys), t)
 	return matrix.Lerp(keys[i], keys[j], f)
 }

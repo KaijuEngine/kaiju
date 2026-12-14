@@ -28,6 +28,7 @@ type RenderPass struct {
 	Buffer       gpu_types.FrameBuffer
 	textures     []Texture
 	drawInputs   []vk.DescriptorImageInfo
+	reduction    vfxReduction
 	construction RenderPassDataCompiled
 	subpasses    []RenderPassSubpass
 	cmd          [maxFramesInFlight]CommandRecorder
@@ -290,7 +291,7 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 		}
 		r.timing = g.static.casters.begin(g, r, cmd.buffer)
 		if name := r.construction.Name; name == "opaque" || r.IsShadowPass() ||
-			name == "transparent" || name == "vfx_additive" || name == distortionPass {
+			name == "transparent" || name == "vfx_additive" || name == distortionPass || name == reducedPass {
 			r.queries = g.beginDrawStatistics(cmd.buffer)
 			if r.queries.slot != nil {
 				if index, ok := shadowCascadeIndex(r.construction.Name); ok {
@@ -325,6 +326,13 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 			// Clear the whole attachment, but rasterize only where this view
 			// can receive shadows. Virtual selectors still see the full map.
 			scissor = cover.rect()
+		}
+		// Keep the full render area for the bilateral resolve. Only the
+		// first subpass rasterizes the low-resolution weighted particles.
+		if r.construction.Name == reducedPass {
+			scissor.Extent = r.reduction.extent(extent)
+			viewport.Width = float32(scissor.Extent.Width)
+			viewport.Height = float32(scissor.Extent.Height)
 		}
 		vk.CmdBeginRenderPass(cmd.buffer, &r.beginInfo, vulkan_const.SubpassContentsSecondaryCommandBuffers)
 		r.beginInfo.PClearValues = nil
@@ -727,6 +735,17 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 			return err
 		}
 		p.setDrawInputs(imageViews)
+		if r.Name == reducedPass {
+			opaque := device.LogicalDevice.renderPassCache["opaque"]
+			if !opaque.SupportsVFXReduction() || len(p.drawInputs) != 1 {
+				return errors.New("reduced VFX requires sampleable opaque depth")
+			}
+			depth, ok := opaque.findTextureByName("opaque.depth")
+			if !ok || !depth.Sampler.IsValid() {
+				return errors.New("missing sampler for reduced VFX depth")
+			}
+			p.drawInputs[0].Sampler = vk.Sampler(depth.Sampler.Handle)
+		}
 	} else if r.Name != swapChainRenderPassName {
 		if missingExistingImage {
 			return nil

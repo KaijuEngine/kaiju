@@ -129,7 +129,7 @@ func TestSkinnedStorageUpload(t *testing.T) {
 	}
 	member := &buf[0].Block.Type.Members[0]
 	member.RowMajor = true
-	if err := validateDrawBinding("Vertex", buf[0]); err == nil {
+	if err := validateDrawBinding("Vertex", sd.DrawInstanceDataName(), buf[0]); err == nil {
 		t.Fatal("accepted row-major joints with the same record size")
 	}
 	member.RowMajor = false

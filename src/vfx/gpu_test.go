@@ -3,9 +3,145 @@ package vfx
 import (
 	"slices"
 	"testing"
+	"unsafe"
 
 	"kaijuengine.com/matrix"
 )
+
+func TestGPUProceduralLayout(t *testing.T) {
+	if unsafe.Sizeof(matrix.Float(0)) != 4 {
+		t.Skip("Vulkan VFX requires 32-bit sprites")
+	}
+	var m GPUMotion
+	if unsafe.Sizeof(m) != 48 || unsafe.Offsetof(m.Axis) != 16 || unsafe.Offsetof(m.Inward) != 28 ||
+		unsafe.Offsetof(m.Seed) != 32 || unsafe.Offsetof(m.PointOffset) != 36 ||
+		unsafe.Offsetof(m.PointCount) != 40 || unsafe.Offsetof(m.Side) != 44 || unsafe.Sizeof(matrix.Vec4{}) != 16 {
+		t.Fatal("motion and point layout differs from vfx.comp")
+	}
+}
+
+func TestGPUProceduralStack(t *testing.T) {
+	e := parameterFixture()
+	l := &e.Layers[0]
+	l.Lifetime = matrix.Vec2{4, 4}
+	l.Motion = []Motion{
+		{Type: "attract", Strength: 60, Center: matrix.Vec3{1, 2, 3}, Radius: 4},
+		{Type: "repel", Strength: 30, Center: matrix.Vec3{-1, 0, 2}},
+		{Type: "oscillate", Strength: .3, Frequency: 2, Axis: matrix.Vec3{0, 0, 2}},
+		{Type: "curl", Strength: 15, Frequency: 1.5, Speed: -.5, Seed: 91},
+		{Type: "spline", Strength: 1, Points: []matrix.Vec3{{}, {1, 2, 3}}},
+		{Type: "morph", Strength: .5, Points: []matrix.Vec3{{-1, 2, -3}, {4, 5, 6}, {7, 8, 9}}},
+		{Type: "field", Strength: 30, Radius: 3, Center: matrix.Vec3{0, 2, 0}, Points: make([]matrix.Vec3, 8)},
+		{Type: "flock", Strength: 6, Radius: 2},
+		{Type: "drag", Strength: .5},
+	}
+	for i := range l.Motion[6].Points {
+		l.Motion[6].Points[i] = matrix.Vec3{matrix.Float(i), 3, -4}
+	}
+	// Binding individual strengths still requires per-tick parameter history.
+	bound := l.Clone("Bound")
+	bound.Bindings = []Binding{{"charge", "motion.3.strength"}}
+	long := l.Clone("Long")
+	long.Lifetime = matrix.Vec2{4 + Tick, 4 + Tick}
+	variable := l.Clone("Variable")
+	variable.Lifetime[0] = 2
+	e.Add(bound, long, variable)
+	plan := mustCompile(t, e)
+	count := 0
+	for i, req := range plan.GPULayers(2, 1) {
+		count++
+		if i != 0 || req.PointCount != 13 || !req.Flock || !req.Procedural || req.Analytical || req.HistoryCapacity != 240 {
+			t.Fatalf("unexpected layer %d requirements %+v", i, req)
+		}
+	}
+	if count != 1 {
+		t.Fatalf("expected one GPU layer, got %d", count)
+	}
+	pool := plan.NewGPUPool(2, 1)
+	a, _ := pool.Acquire()
+	b, _ := pool.Acquire()
+	for i := range plan.Layers() {
+		if (a.GPUStream(i) != nil) != (i == 0) || (b.GPUStream(i) != nil) != (i == 0) {
+			t.Fatalf("GPU selection differs from requirements for %s", plan.LayerName(i))
+		}
+	}
+	g, other := a.GPUStream(0).Plan, b.GPUStream(0).Plan
+	if g == other || !g.Flock || !g.Procedural || g.Analytical || len(g.Points) != 13 || len(other.Points) != 13 ||
+		&g.Points[0] != &other.Points[0] || len(g.Motion) != len(l.Motion) {
+		t.Fatal("expected private curves and shared motion points")
+	}
+	for i, kind := range [...]uint32{3, 4, 5, 6, 7, 8, 9, 10, 0} {
+		if g.Motion[i].Kind != kind {
+			t.Fatalf("op %d got kind %d, want %d", i, g.Motion[i].Kind, kind)
+		}
+	}
+	m := g.Motion
+	if m[0].Gain != 1 || m[0].Axis != l.Motion[0].Center || m[0].Inward != 4 ||
+		m[1].Gain != -.5 || m[1].Axis != l.Motion[1].Center || m[1].Inward != 0 ||
+		m[2].Axis != (matrix.Vec3{0, 0, 1}) || m[2].Frequency != plan.layers[0].motion[2].frequency ||
+		m[3].Gain != .25 || m[3].Frequency != 1.5 || m[3].Speed != -.5 || m[3].Seed != 91 ||
+		m[6].Axis != l.Motion[6].Center || m[6].Inward != 3 || m[6].Side != 2 || m[7].Inward != 2 {
+		t.Fatal("incorrect GPU motion constants", m)
+	}
+	offset := 0
+	for _, i := range []int{4, 5, 6} {
+		if int(m[i].PointOffset) != offset || int(m[i].PointCount) != len(l.Motion[i].Points) {
+			t.Fatalf("incorrect point range for op %d: %+v", i, m[i])
+		}
+		for _, p := range l.Motion[i].Points {
+			if g.Points[offset] != (matrix.Vec4{p[0], p[1], p[2], 0}) {
+				t.Fatalf("incorrect point at %d: %v", offset, g.Points[offset])
+			}
+			offset++
+		}
+	}
+	if n := testing.AllocsPerRun(250, func() {
+		a.SetFloat("charge", .5)
+		a.Step(Tick, matrix.Vec3{})
+		b.Step(Tick, matrix.Vec3{})
+	}); n != 0 {
+		t.Fatalf("%g allocations per tick", n)
+	}
+	if g.Curve[0].Width != .5 || other.Curve[0].Width != 1 || a.Live(0) != 60 || b.Live(0) != 60 {
+		t.Fatal("unexpected per-lease controls or live counts")
+	}
+}
+
+func TestGPUFlockSurvivors(t *testing.T) {
+	e := fixture()
+	l := &e.Layers[0]
+	l.Capacity, l.Rate = 4, 0
+	l.Lifetime = matrix.Vec2{2.5 * Tick, 2.5 * Tick}
+	l.Emission = Emission{Loop: true, Duration: 5 * Tick,
+		Bursts: []Burst{{Count: 2}, {Time: Tick, Count: 1}, {Time: 2 * Tick, Count: 2}, {Time: 3 * Tick, Count: 3}}}
+	other := l.Clone("Non-flock")
+	l.Motion = []Motion{{Type: "flock", Strength: 1, Radius: 1}}
+	e.Add(other)
+	h, _ := mustCompile(t, e).NewGPUPool(1, 1).Acquire()
+	g, regular := h.GPUStream(0), h.GPUStream(1)
+	if g.HistoryCapacity() != 3 || regular.survivors != nil {
+		t.Fatal("unexpected flock history allocation")
+	}
+	// Accepted births are 2, 1, 1, 2, 0 in each cycle. Age two includes
+	// neighbors which have expired by the time we read the ring.
+	want := []int{0, 2, 3, 2, 3, 2, 2, 3, 2, 3, 2}
+	for tick := range want {
+		h.Step(Tick, matrix.Vec3{})
+		for age := -1; age <= 3; age++ {
+			n := 0
+			if age >= 0 && age <= tick && age < 3 {
+				n = want[tick-age]
+			}
+			if got := g.FlockSurvivors(age); got != n || regular.FlockSurvivors(age) != 0 {
+				t.Fatalf("tick %d age %d got %d survivors, want %d", tick, age, got, n)
+			}
+		}
+	}
+	h.Restart()
+	if g.FlockSurvivors(0) != 0 || g.FlockSurvivors(1) != 0 {
+		t.Fatal("restart exposed stale neighbors")
+	}
+}
 
 func TestGPUHistoryMatchesCPU(t *testing.T) {
 	// A moving emitter with quiet ticks, fractional lifetime/rate, looping
@@ -96,8 +232,16 @@ func TestGPUPlanAndFallback(t *testing.T) {
 	}
 	h, _ := p.NewGPUPool(1, 16384).Acquire()
 	forced, _ := p.NewGPUPool(1, 1).Acquire()
+	for i, req := range p.GPULayers(1, 1) {
+		g := forced.GPUStream(i).Plan
+		variable := i == 5 || i == 8 // Smoke and mesh
+		if req.Variable != variable || g.Variable != variable || req.Procedural != variable ||
+			req.Flock || req.PointCount != 0 || g.Procedural != variable || g.Flock || len(g.Points) != 0 {
+			t.Fatalf("unexpected procedural pipeline for %s", p.LayerName(i))
+		}
+	}
 	for i := range p.Layers() {
-		if (h.GPUStream(i) != nil) != (i < 2) || (forced.GPUStream(i) != nil) != (i < 2 || i == 4) {
+		if (h.GPUStream(i) != nil) != (i < 2) || (forced.GPUStream(i) != nil) != (i < 2 || i == 4 || i == 5 || i == 8) {
 			t.Fatalf("wrong execution path for %s", p.LayerName(i))
 		}
 	}

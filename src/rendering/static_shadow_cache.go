@@ -84,15 +84,17 @@ func (e *staticShadowEntry) update(key staticShadowKey, frame uint64) (bool, sha
 }
 
 type staticShadowEntry struct {
-	hull     shadowHull
-	depth    shadowDepthVolume
-	coverage shadowUpdate
-	fullCut  bool
-	key      staticShadowKey
-	origin   shadowOrigin
-	frame    uint64
-	stable   int
-	patch    shadowPatchFeedback
+	debt          int
+	pendingDetail bool
+	hull          shadowHull
+	depth         shadowDepthVolume
+	coverage      shadowUpdate
+	fullCut       bool
+	key           staticShadowKey
+	origin        shadowOrigin
+	frame         uint64
+	stable        int
+	patch         shadowPatchFeedback
 }
 
 // A pending refinement is a request, not a change to the resident cut.
@@ -172,6 +174,28 @@ func (e *staticShadowEntry) reuse(key staticShadowKey, frame uint64) bool {
 	return true
 }
 
+// Charge a full far redraw in pages. An existing complete depth image
+// survives changes to mesh residency, even after its source mesh is evicted.
+// Only defer optional refinement. A new basis, visibility set, caster edit,
+// cut, invalidation or lost frame always wins over the budget.
+func (e *staticShadowEntry) deferRefinement(key staticShadowKey, frame uint64, pages int, upload bool) bool {
+	e.debt = max(0, e.debt-pages)
+	if e.debt == 0 || !e.fullCut || e.frame+1 != frame || e.key.view == nil {
+		return false
+	}
+	old := e.key
+	if !e.pendingDetail && old.evictions == key.evictions && old.refining == key.refining && !upload {
+		return false
+	}
+	old.evictions, old.refining = key.evictions, key.refining
+	if old != key {
+		return false
+	}
+	e.frame = frame
+	e.pendingDetail = true
+	return true
+}
+
 func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, lights LightsForRender, light int32, cascade int) bool {
 	s := &g.passes
 	entry := &s.shadowCache[cascade]
@@ -203,7 +227,25 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 	cut := entry.key.view != key.view || matrix.Abs(key.matrix[12]-entry.key.matrix[12]) >= 2 || matrix.Abs(key.matrix[13]-entry.key.matrix[13]) >= 2
 	fastTurn := entry.fastTurn(key)
 	var repair shadowUpdate
-	if ok && scroll && view.Options.shadowReceivers && view.Target() == nil && state.lights.receiverLensMatches(cascade) {
+	anchor := ok && scroll && state.lights.profileCamera.anchored && cascade == state.lights.camera.count-1
+	if anchor && view.Options.Lighting.Pages > 0 && entry.deferRefinement(key, g.geometry.frame, view.Options.Lighting.Pages, changes.residency.uploaded) {
+		if counters != nil {
+			counters.Cached++
+			counters.Deferred++
+		}
+		if s.shadowRing {
+			ubo := (*GlobalShaderData)(state.mapped[g.Painter.currentFrame])
+			ubo.ShadowOrigins |= entry.origin.pack(cascade)
+		}
+		s.geometry.ShadowPagesReused += shadowPages
+		return true
+	}
+	if entry.pendingDetail {
+		// A resident update may no longer appear in this frame's change log.
+		// Replay the entire cut once credit returns or an urgent change arrives.
+		*entry = staticShadowEntry{}
+	}
+	if !anchor && ok && scroll && view.Options.shadowReceivers && view.Target() == nil && state.lights.receiverLensMatches(cascade) {
 		ubo := (*GlobalShaderData)(state.mapped[g.Painter.currentFrame])
 		if projected, valid := receiverSlice(&state.lights.camera, cascade, key.matrix, ubo.ScreenSize); valid {
 			slice = projected
@@ -350,6 +392,9 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 		if counters != nil {
 			counters.Full++
 		}
+		if anchor {
+			entry.debt = shadowPages
+		}
 		s.geometry.FullCascades++
 		s.geometry.ShadowPagesUpdated += shadowPages
 	}
@@ -397,6 +442,9 @@ func (g *GPUDevice) staticShadowKey(view RenderViewFrame, pass *RenderPassGroup,
 		// scale only if a caster actually follows the visible silhouette.
 		key.paged = true
 		key.projection = geometryProjection{eye: g.passes.shadowEye}
+	}
+	if d := view.Options.Lighting.Detail; d > 0 {
+		key.settings.PixelError /= d
 	}
 	changes.residency.begin(p, key, previous)
 	sig := &key.casters

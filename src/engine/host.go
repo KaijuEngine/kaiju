@@ -34,6 +34,7 @@ import (
 	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/plugins"
 	"kaijuengine.com/rendering"
+	profiles "kaijuengine.com/rendering/lighting"
 )
 
 // FrameId is a unique identifier for a frame
@@ -75,6 +76,8 @@ func (c *hostCameras) NewFrame() {
 // global state. You can have multiple hosts in a program to isolate things like
 // windows and game state.
 type Host struct {
+	LightingProfiles profiles.Config
+	HiddenWindow     bool
 	// AutomaticWindowScaling must be set before Initialize.
 	AutomaticWindowScaling      bool
 	name                        string
@@ -115,6 +118,7 @@ type Host struct {
 	simulationFrame             FrameId
 	simulationTime              float64
 	animations                  []*animationUpdate
+	poseFollowers               []*animationUpdate
 	Closing                     bool
 	UIUpdater                   Updater
 	UILateUpdater               Updater
@@ -205,7 +209,7 @@ func (host *Host) Initialize(width, height, x, y int, platformState any) error {
 		height = DefaultWindowHeight
 	}
 	win, err := windowing.NewWithOptions(host.name, width, height,
-		x, y, host.assetDatabase, platformState, windowing.Options{AutomaticScaling: host.AutomaticWindowScaling})
+		x, y, host.assetDatabase, platformState, windowing.Options{Hidden: host.HiddenWindow, AutomaticScaling: host.AutomaticWindowScaling})
 	if err != nil {
 		return err
 	}
@@ -259,7 +263,22 @@ func (host *Host) InitializeRenderer() error {
 		slog.Error("failed to initialize the font cache", "error", err)
 		return err
 	}
-	if err := rendering.SetupLightMaterials(host.MaterialCache()); err != nil {
+	capacity := rendering.MaxCascades
+	if host.assetDatabase.Exists(profiles.AssetKey) {
+		data, err := host.assetDatabase.Read(profiles.AssetKey)
+		if err != nil {
+			return err
+		}
+		cfg, err := profiles.Decode(data)
+		if err != nil {
+			return err
+		}
+		host.LightingProfiles = cfg
+		capacity = cfg.CapacityFor(runtime.GOOS)
+		host.RenderViews.SetShadowCapacity(capacity)
+		host.ApplyStageLighting("")
+	}
+	if err := rendering.SetupShadowCapacity(host.MaterialCache(), capacity); err != nil {
 		slog.Error("failed to setup the light materials", "error", err)
 		return err
 	}
@@ -306,6 +325,17 @@ func (host *Host) UIThreads() *concurrent.Threads {
 
 // Name returns the name of the host
 func (host *Host) Name() string { return host.name }
+
+func (host *Host) ApplyStageLighting(id string) {
+	if host.LightingProfiles.Default.MemoryMiB == 0 {
+		return
+	}
+	if v, ok := host.RenderViews.Default(); ok {
+		v.SetLighting(host.LightingProfiles.Resolve(id, runtime.GOOS))
+		v.SetSkyBake(host.LightingProfiles.BakeFor(id, runtime.GOOS))
+		v.InvalidateSkylight()
+	}
+}
 
 func (host *Host) PrimaryCamera() cameras.Camera {
 	return host.Cameras.Primary.Camera
@@ -510,6 +540,28 @@ func (host *Host) AddAnimationUpdate(tick func(float64)) func() {
 	return func() { entry.tick = nil }
 }
 
+// AddPoseFollower samples final transforms on the host thread after animation,
+// gameplay and physics have finished for the simulation step. Cancel on that
+// same thread. Pausing and single-stepping follow the simulation clock.
+func (host *Host) AddPoseFollower(tick func(float64)) func() {
+	entry := &animationUpdate{tick: tick}
+	host.poseFollowers = append(host.poseFollowers, entry)
+	return func() { entry.tick = nil }
+}
+
+func runAnimationUpdates(entries *[]*animationUpdate, dt float64) {
+	if len(*entries) == 0 {
+		return
+	}
+	// Release cancelled entries while preserving registration order.
+	*entries = slices.DeleteFunc(*entries, func(entry *animationUpdate) bool { return entry.tick == nil })
+	for _, entry := range *entries {
+		if entry.tick != nil {
+			entry.tick(dt)
+		}
+	}
+}
+
 func (host *Host) updateSimulation(deltaTime float64) {
 	singleStep := host.stepRequested
 	if host.simulationPaused && !singleStep {
@@ -521,15 +573,7 @@ func (host *Host) updateSimulation(deltaTime float64) {
 	}
 	host.beginComponents()
 	tweening.Update(deltaTime)
-	if len(host.animations) > 0 {
-		// Release cancelled entries and preserve the relative order of survivors.
-		host.animations = slices.DeleteFunc(host.animations, func(entry *animationUpdate) bool { return entry.tick == nil })
-		for _, entry := range host.animations {
-			if entry.tick != nil {
-				entry.tick(deltaTime)
-			}
-		}
-	}
+	runAnimationUpdates(&host.animations, deltaTime)
 	// Manual updaters finish their worker jobs before returning. Never
 	// overlap a generated batch with callbacks that may use the same state.
 	dt := matrix.Float(deltaTime)
@@ -540,6 +584,7 @@ func (host *Host) updateSimulation(deltaTime float64) {
 	host.LateUpdater.Update(deltaTime)
 	host.collisionManager.Update(deltaTime)
 	host.endComponents()
+	runAnimationUpdates(&host.poseFollowers, deltaTime)
 	host.simulationFrame++
 	host.simulationTime += deltaTime
 }

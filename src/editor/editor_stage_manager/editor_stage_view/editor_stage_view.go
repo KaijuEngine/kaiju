@@ -7,6 +7,7 @@
 package editor_stage_view
 
 import (
+	"kaijuengine.com/rendering/lighting"
 	"log/slog"
 	"weak"
 
@@ -26,26 +27,29 @@ import (
 )
 
 type StageView struct {
-	host            *engine.Host
-	camera          editor_controls.EditorCamera
-	gridTransform   matrix.Transform
-	gridShader      *shader_data_registry.ShaderDataGrid
-	gridVisible     bool
-	manager         editor_stage_manager.StageManager
-	transformTool   transform_tools.TransformTool
-	vertexSnap      VertexSnapTool
-	selectTool      select_tool.SelectTool
-	stagePicking    StagePicking
-	transformMan    TransformationManager
-	toolOwner       ViewportToolOwner
-	stageViewports  []stageRenderViewport
-	cameraPreview   stageCameraPreview
-	activeViewport  int
-	hoveredViewport int
-	focusedViewport int
-	viewport        stageViewportBounds
-	open            bool
-	defaultView     struct {
+	lightingStage    string
+	SavedLighting    lighting.Config
+	OnLightingChange func(lighting.Config, bool)
+	host             *engine.Host
+	camera           editor_controls.EditorCamera
+	gridTransform    matrix.Transform
+	gridShader       *shader_data_registry.ShaderDataGrid
+	gridVisible      bool
+	manager          editor_stage_manager.StageManager
+	transformTool    transform_tools.TransformTool
+	vertexSnap       VertexSnapTool
+	selectTool       select_tool.SelectTool
+	stagePicking     StagePicking
+	transformMan     TransformationManager
+	toolOwner        ViewportToolOwner
+	stageViewports   []stageRenderViewport
+	cameraPreview    stageCameraPreview
+	activeViewport   int
+	hoveredViewport  int
+	focusedViewport  int
+	viewport         stageViewportBounds
+	open             bool
+	defaultView      struct {
 		options rendering.RenderViewOptions
 		active  bool
 	}
@@ -211,6 +215,9 @@ func (v *StageView) applyGridVisibility() {
 func (v *StageView) Update(deltaTime float64, proj *project.Project) bool {
 	defer tracing.NewRegion("StageView.Update").End()
 	v.syncStageViewport()
+	if v.manager.StageId() != v.lightingStage && v.host.LightingProfiles.Default.MemoryMiB != 0 {
+		v.SetLightingProfiles(v.host.LightingProfiles, false)
+	}
 	v.syncCameraPreview()
 	v.stagePicking.Update()
 	v.gridTransform.ResetDirty()

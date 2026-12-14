@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"kaijuengine.com/rendering/lighting"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -498,6 +499,15 @@ func (p *Project) packageWithBindings(reader content_archive.FileReader, binding
 		return err
 	}
 	files = append(files, content_archive.SourceContent{Key: ".content-paths", RawData: aliasData})
+	lights, err := lighting.ReadProject(&p.fileSystem)
+	if err != nil {
+		return err
+	}
+	lightData, err := json.Marshal(lights)
+	if err != nil {
+		return err
+	}
+	files = append(files, content_archive.SourceContent{Key: lighting.AssetKey, RawData: lightData})
 	geometrySettings, err := json.Marshal(p.Settings.VirtualizedGeometry.Normalized())
 	if err != nil {
 		return err

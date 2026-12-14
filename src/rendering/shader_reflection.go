@@ -57,7 +57,7 @@ func ReflectShader(d *ShaderData, binaries map[string][]byte) error {
 			return fmt.Errorf("%s: tessellation requires both control and evaluation stages", d.Name)
 		}
 	}
-	if err := validateStages(next.LayoutGroups); err != nil {
+	if err := validateStages(next.LayoutGroups, next.DrawInstanceDataName()); err != nil {
 		return fmt.Errorf("%s: %w", d.Name, err)
 	}
 	if err := next.ResolveInstanceLayout(); err != nil {

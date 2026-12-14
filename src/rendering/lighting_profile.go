@@ -1,0 +1,122 @@
+package rendering
+
+import (
+	"fmt"
+
+	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/lighting"
+)
+
+// SetShadowCapacity is called during host initialization, before any drawing is
+// registered. A runtime profile cannot use maps absent from the draw list.
+func (m *RenderViewManager) SetShadowCapacity(n int) {
+	m.mutex.Lock()
+	defer m.mutex.Unlock()
+	m.shadowLimit = &n
+	for _, v := range m.views {
+		v.mutex.Lock()
+		v.shadowLimit = m.shadowLimit
+		v.mutex.Unlock()
+	}
+}
+
+func checkShadowLimit(p lighting.Profile, limit *int) error {
+	if limit != nil && p.Cascades() > *limit {
+		return fmt.Errorf("requested %d shadow maps, game reserved %d at startup", p.Cascades(), *limit)
+	}
+	return nil
+}
+
+// SetLighting applies a complete profile atomically. All cameras, including
+// snapshots already captured by the update thread, remain unmodified.
+func (v *RenderView) SetLighting(p lighting.Profile) error {
+	if err := p.Validate(); err != nil {
+		return err
+	}
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	if err := checkShadowLimit(p, v.shadowLimit); err != nil {
+		return err
+	}
+	v.applyLightingLocked(p)
+	return nil
+}
+func (v *RenderView) applyLightingLocked(p lighting.Profile) {
+	if v.options.Lighting == p {
+		return
+	}
+	v.options.Lighting = p
+	v.options.incrementalShadows = p.Cache
+	v.options.shadowRing = p.Cache
+	v.options.shadowReceivers = p.Cache
+	v.options.disableShadowScroll = false
+	v.geometry.staticShadows = p.Cache
+	v.geometry.shadowRevision++
+	v.options.temporalRevision++
+}
+func (v *RenderView) Lighting() lighting.Profile {
+	v.mutex.RLock()
+	defer v.mutex.RUnlock()
+	return v.options.Lighting
+}
+
+// Only the lens axes of the per-split projections are used for directional
+// fitting. Retain the unjittered camera projection and override the intervals.
+type shadowCamera struct {
+	cameras.Camera
+	splits      [4]float32
+	projections [MaxCascades]matrix.Mat4
+	count       int
+	anchored    bool
+}
+
+func (c *shadowCamera) CSMCascadeDistances() [4]float32           { return c.splits }
+func (c *shadowCamera) LightFrustumCSMProjections() []matrix.Mat4 { return c.projections[:c.count] }
+func (c *shadowCamera) NumCSMCascades() uint8                     { return uint8(c.count) }
+func (c *shadowCamera) configure(cam cameras.Camera, p lighting.Profile, capacity int) cameras.Camera {
+	if cam == nil || p.MemoryMiB == 0 && (capacity == MaxCascades || capacity == 0) {
+		return cam
+	}
+	c.Camera = cam
+	n := min(capacity, p.Cascades())
+	if p.MemoryMiB == 0 {
+		n = min(capacity, int(cam.NumCSMCascades()))
+		c.splits = cam.CSMCascadeDistances()
+	} else {
+		near, far := cam.NearPlane(), min(cam.FarPlane(), float32(p.Distance))
+		if far <= near {
+			n = 0
+		}
+		mid := min(float32(p.Near), near+.8*(far-near))
+		if mid <= near {
+			mid = (near + far) * .5
+		}
+		c.splits = [4]float32{far, far, far, -float32(p.Blend)}
+		if n == 2 {
+			c.splits[0] = mid
+		}
+		if n == 3 {
+			c.splits[0], c.splits[1] = near+(mid-near)/3, mid
+		}
+	}
+	c.count = n
+	c.anchored = p.Cache && p.Stable && n >= 2 && !cam.IsOrthographic()
+	for i := range n {
+		c.projections[i] = cam.Projection()
+	}
+	return c
+}
+
+// A negative fourth split encodes the overlap fraction. Stock cameras repeat
+// their last (positive) split in this unused component.
+func receiverNear(s [4]float32, first float32, i int) float32 {
+	if i == 0 {
+		return first
+	}
+	start := float32(0)
+	if i > 1 {
+		start = s[i-2]
+	}
+	return max(first, s[i-1]+min(0, s[3])*(s[i-1]-start))
+}

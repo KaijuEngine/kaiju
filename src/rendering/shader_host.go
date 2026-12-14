@@ -28,7 +28,7 @@ func (sd *ShaderDataCompiled) instanceStride() uint32 {
 // Its tests check these declarations against actual instances and offsets.
 func stockInstanceLayout(name string) *ShaderInstanceLayout {
 	switch name {
-	case "composite":
+	case "composite", "vfx_upsample":
 		// The fullscreen pass has no per-entity draw record.
 		return &ShaderInstanceLayout{}
 	case "basic", "basic_skinned", "basic_transparent":
@@ -59,7 +59,9 @@ func stockInstanceLayout(name string) *ShaderInstanceLayout {
 		return modelRecord("vec4", "vec4", "vec4", "vec4", "vec2")
 	case "ui", "ui_transparent", "css_ui", "color_picker_value", "color_picker_color":
 		return modelRecord("vec4", "vec4", "vec4", "vec4", "vec4", "vec4", "vec4", "mat4", "vec2", "vec4", "vec2")
-	case "vfx_transparent", "vfx_additive", "vfx_distortion":
+	case "vfx_transparent", "vfx_additive", "vfx_distortion",
+		"vfx_cinematic_transparent", "vfx_cinematic_additive", "vfx_cinematic_distortion",
+		"vfx_motion", "vfx_reduced_transparent":
 		return modelRecord()
 	}
 	return nil

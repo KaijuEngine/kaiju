@@ -137,6 +137,13 @@ func (s *maskedShadowShaderData) SelectLights(lights LightsForRender) {
 }
 
 func SetupLightMaterials(materialCache *MaterialCache) error {
+	return SetupShadowCapacity(materialCache, MaxCascades)
+}
+func SetupShadowCapacity(materialCache *MaterialCache, capacity int) error {
+	capacity = min(MaxCascades, max(0, capacity))
+	materialCache.device.shadowCapacity = capacity
+	clear(lightDepthMaterial[:])
+	clear(lightMaskedDepthMaterial[:])
 	setupMat := func(matKey string, materialCache *MaterialCache) (*Material, error) {
 		mat, err := materialCache.Material(matKey)
 		if err != nil {
@@ -157,7 +164,7 @@ func SetupLightMaterials(materialCache *MaterialCache) error {
 	}
 	// Older asset packs have no masked materials or depth variants.
 	hasMasked := materialCache.assetDatabase.Exists(masked[0])
-	for i := range mats {
+	for i := range capacity {
 		if mat, err := setupMat(mats[i], materialCache); err != nil {
 			return err
 		} else {
@@ -318,11 +325,11 @@ func (l *Light) recalculateGrid(camera cameras.Camera, grid *shadowGrid) {
 		cameraToLight.Inverse()
 		cameraToLight = matrix.Mat4Multiply(cameraToLight, rotation)
 		splits := camera.CSMCascadeDistances()
-		near := camera.NearPlane()
 		csmProjections := camera.LightFrustumCSMProjections()
 		for i := range min(len(csmProjections), MaxCascades) {
 			// Fit a rotation-invariant sphere around each camera slice. Computing
 			// its extent in view space avoids cancellation at large world offsets.
+			near := receiverNear(splits, camera.NearPlane(), i)
 			far := splits[i]
 			scale := far
 			if camera.IsOrthographic() {
@@ -332,8 +339,13 @@ func (l *Light) recalculateGrid(camera cameras.Camera, grid *shadowGrid) {
 			extent := matrix.Vec3{scale / proj[0], scale / proj[5], (far - near) * 0.5}
 			center := matrix.Mat4MultiplyVec4(cameraToLight, matrix.Vec4{0, 0, -(near + far) * 0.5, 1})
 			if grid != nil {
+				// The distant map can cover a full turn. Keep its light-space
+				// lattice fixed while the near maps follow the view direction.
+				if c, ok := camera.(*shadowCamera); ok && c.anchored && i == c.count-1 {
+					center = matrix.Mat4MultiplyVec4(rotation, camera.Position().AsVec4WithW(1))
+					extent[2] = far
+				}
 				l.lightSpaceMatrix[i] = grid.cascade(i, rotation, center, extent.Length())
-				near = far
 				continue
 			}
 			// Leave a texel border for filtering and snap in the fixed light
@@ -349,7 +361,6 @@ func (l *Light) recalculateGrid(camera cameras.Camera, grid *shadowGrid) {
 			projection.Orthographic(-radius, radius, -radius, radius,
 				-radius-lightDirectionalScaleOut, radius)
 			l.lightSpaceMatrix[i] = matrix.Mat4Multiply(view, projection)
-			near = far
 		}
 	case LightTypePoint:
 	case LightTypeSpot:

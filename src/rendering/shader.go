@@ -86,6 +86,7 @@ type ShaderDataCompiled struct {
 	standaloneFragment     bool
 	SamplerLabels          []string
 	drawInputs             []shaderDrawInput
+	skyField               bool
 }
 
 // Fragment input indices select the subpass's input references, independently
@@ -185,8 +186,15 @@ func (d *ShaderData) Compile() ShaderDataCompiled {
 	if fragment := compiled.SelectLayout("Fragment"); fragment != nil {
 		for i := range fragment.Layouts {
 			l := &fragment.Layouts[i]
+			if l.isSkyField() {
+				compiled.skyField = true
+			}
 			if l.Type == "subpassInput" && l.Binding >= 0 && l.Set <= 0 {
 				compiled.drawInputs = append(compiled.drawInputs, shaderDrawInput{l.InputAttachment, uint32(l.Binding)})
+			} else if compiled.Fragment == reducedFragment && l.Set <= 0 && l.Binding == 2 && l.Type == "sampler2D" {
+				// The first input reference is sampled in full-resolution
+				// coordinates. GLSL samplers have no input_attachment_index.
+				compiled.drawInputs = append(compiled.drawInputs, shaderDrawInput{0, uint32(l.Binding)})
 			}
 		}
 	}

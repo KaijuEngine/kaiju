@@ -1,0 +1,1 @@
+{"Name":"vfx_motion","Shader":"vfx_motion.shader","RenderPass":"vfx_motion.renderpass","ShaderPipeline":"vfx_motion.shaderpipeline","Textures":[{"Texture":"square.png"},{"Texture":"square.png"},{"Texture":"square.png"},{"Texture":"square.png"}]}

@@ -38,6 +38,15 @@ func readSettledMemStats(host *engine.Host, dst *runtime.MemStats) {
 	runtime.ReadMemStats(dst)
 }
 
+// Compare totals, not averages. Even a single allocation during a restart or
+// resource handoff must fail a warmed zero-allocation scenario.
+func requireZeroAllocations(before, after *runtime.MemStats) {
+	if after.Mallocs != before.Mallocs || after.TotalAlloc != before.TotalAlloc || after.NumGC != before.NumGC {
+		panic(fmt.Sprintf("expected no Go heap activity during measured frames, got %d mallocs, %d bytes, %d GCs",
+			after.Mallocs-before.Mallocs, after.TotalAlloc-before.TotalAlloc, after.NumGC-before.NumGC))
+	}
+}
+
 func takeScreenshot(host *engine.Host) {
 	takeScreenshotToFile(host, standardScreenshotOutput)
 }

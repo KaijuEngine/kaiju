@@ -41,10 +41,10 @@ type geometryPage struct {
 }
 
 func prepareGeometryMesh(key string, vertices []Vertex, indices []uint32, h *vg.Hierarchy) *Mesh {
-	m := NewMesh(key, vertices, indices)
 	if h == nil || len(h.Groups) == 0 {
-		return m
+		return NewMesh(key, vertices, indices)
 	}
+	m := newMesh(key, vertices, indices)
 	a := &virtualMesh{h: h, sourceTriangles: len(indices) / 3, vertices: vertices, indices: indices, pages: make([]geometryPage, len(h.Groups))}
 	a.shadowBounds = buildVirtualShadowBounds(vertices, h)
 	var roots geometryScratch
@@ -59,6 +59,7 @@ func prepareGeometryMesh(key string, vertices []Vertex, indices []uint32, h *vg.
 	}
 	m.pendingVerts = roots.vertices
 	m.pendingIndexes = roots.indices
+	m.setVisibilityGeometry(roots.vertices, roots.indices)
 	m.virtual = a
 	return m
 }
@@ -89,6 +90,7 @@ func (m *MeshCache) ArchivedGeometry(key string, source func() ([]Vertex, []uint
 			mesh.pendingIndexes = append(mesh.pendingIndexes, offset+index)
 		}
 	}
+	mesh.setVisibilityGeometry(mesh.pendingVerts, mesh.pendingIndexes)
 	return m.AddMesh(mesh), nil
 }
 

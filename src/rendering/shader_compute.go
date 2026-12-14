@@ -1,6 +1,7 @@
 package rendering
 
 import (
+	"slices"
 	"unsafe"
 
 	"kaijuengine.com/rendering/gpu_enums"
@@ -15,7 +16,7 @@ func newBuiltinComputeShader(path string) *Shader {
 	var name string
 	var local [3]uint32
 	var push uint32
-	var images int // combined samplers at binding zero
+	var images, imageBinding int
 	var buffers []int
 	switch path {
 	case "depth_pyramid.comp.spv":
@@ -23,13 +24,13 @@ func newBuiltinComputeShader(path string) *Shader {
 		images, buffers = 1, []int{1}
 	case "temporal.comp.spv":
 		name, local, push = "Temporal AA", [3]uint32{8, 8, 1}, temporalPushBytes
-		images, buffers = 2, []int{1, 2}
+		images, buffers = 3, []int{1, 2}
 	case "virtual_geometry.comp.spv":
 		name, local, push = "Virtualized Geometry", [3]uint32{64, 1, 1}, 4
 		buffers = []int{0, 1, 2}
-	case "vfx.comp.spv":
-		name, local = "VFX simulation", [3]uint32{vfxWorkgroupSize, 1, 1}
-		buffers = []int{0, 1, 2}
+	case "sky_visibility.comp.spv":
+		name, local = "Sky visibility", [3]uint32{64, 1, 1}
+		buffers = []int{0}
 	case "scene_casters.comp.spv", "scene_casters_ballot.comp.spv":
 		name, local = "Cascade visibility", [3]uint32{32, 1, 1}
 		buffers = []int{0, 1, 2, 3}
@@ -50,12 +51,26 @@ func newBuiltinComputeShader(path string) *Shader {
 			push, buffers = depthPush, []int{0, 1, 2, 3}
 		}
 	default:
-		panic("unknown built-in compute shader: " + path)
+		index := slices.Index(vfxModules[:], path)
+		if index < 0 {
+			panic("unknown built-in compute shader: " + path)
+		}
+		k := vfxKernel(index)
+		name, local = path, [3]uint32{vfxWorkgroupSize, 1, 1}
+		// All simulation jobs use the same descriptor writer, including
+		// the scheduler which reuses the receiving job's descriptor set.
+		buffers = []int{0, 1, 2}
+		if k.pushed() {
+			push = 4
+		}
+		if k == vfxDepth {
+			images, imageBinding = 1, 3
+		}
 	}
 	group := ShaderLayoutGroup{Type: "Compute", WorkGroups: local}
 	if images != 0 {
 		group.Layouts = append(group.Layouts, ShaderLayout{
-			Binding: 0, Count: images, Type: "sampler2D", Kind: spirv.CombinedImageSampler, Source: "uniform", Location: -1, InputAttachment: -1,
+			Binding: imageBinding, Count: images, Type: "sampler2D", Kind: spirv.CombinedImageSampler, Source: "uniform", Location: -1, InputAttachment: -1,
 		})
 	}
 	for _, binding := range buffers {

@@ -41,7 +41,7 @@ func (sd *ShaderDataCompiled) validateTarget(p *ShaderPipelineDataCompiled, r *R
 	return sd.validateAttachments(formats, len(sub.InputAttachmentReferences))
 }
 
-func validateStages(groups []ShaderLayoutGroup) error {
+func validateStages(groups []ShaderLayoutGroup, drawType string) error {
 	layout, err := mergeDescriptorLayouts(groups)
 	if err != nil {
 		return err
@@ -55,7 +55,7 @@ func validateStages(groups []ShaderLayoutGroup) error {
 					return fmt.Errorf("%s: unsupported set %d binding %d (paged draws manage set 1 separately)", g.Type, l.Set, l.Binding)
 				}
 				if g.Type != "Compute" {
-					if err := validateDrawBinding(g.Type, l); err != nil {
+					if err := validateDrawBinding(g.Type, drawType, l); err != nil {
 						return fmt.Errorf("%s set %d binding %d: %w", g.Type, l.Set, l.Binding, err)
 					}
 				}
@@ -76,9 +76,21 @@ func validateStages(groups []ShaderLayoutGroup) error {
 	return layout.validatePoolCapacity()
 }
 
-func validateDrawBinding(stage string, l ShaderLayout) error {
+func validateDrawBinding(stage, drawType string, l ShaderLayout) error {
+	// The reduced-resolution VFX resolve samples accumulation, revealage
+	// and depth directly. It has no per-draw global or shadow bindings.
+	if drawType == "vfx_upsample" {
+		if stage == "Fragment" && l.Binding >= 0 && l.Binding <= 2 && l.Kind == spirv.CombinedImageSampler &&
+			l.Count == 1 && l.Image != nil && l.Image.Dim == "2D" && !l.Image.Arrayed && !l.Image.Multisampled {
+			return nil
+		}
+		return fmt.Errorf("expected a single VFX resolve sampler")
+	}
 	switch l.Kind {
 	case spirv.StorageBuffer:
+		if stage == "Fragment" && l.isSkyField() {
+			return nil
+		}
 		if l.Count == 1 && l.IsBuffer() && l.NonWritable {
 			return nil
 		}
@@ -123,7 +135,7 @@ func (sd *ShaderDataCompiled) validateInterface() error {
 	} else if sd.SelectLayout("Vertex") == nil || sd.SelectLayout("Fragment") == nil || sd.SelectLayout("Compute") != nil {
 		return fmt.Errorf("%s: expected vertex and fragment layouts", sd.Name)
 	}
-	if err := validateStages(sd.LayoutGroups); err != nil {
+	if err := validateStages(sd.LayoutGroups, sd.DrawInstanceDataName()); err != nil {
 		return fmt.Errorf("%s: %w", sd.Name, err)
 	}
 	return sd.ValidateInstanceLayout()

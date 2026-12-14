@@ -33,17 +33,24 @@ func TestVFXPassAttachments(t *testing.T) {
 		return &RenderPass{construction: data.Compile(&GPUDevice{})}
 	}
 	opaque, transparent, additive := load("opaque"), load("transparent"), load("vfx_additive")
-	distortion := load(distortionPass)
+	distortion, reduced := load(distortionPass), load(reducedPass)
 	var depthUsage gpu_types.ImageUsageFlags
 	for _, a := range opaque.construction.AttachmentDescriptions {
 		if a.Image.Name == "opaque.depth" {
 			depthUsage = a.Image.Usage
+			if !a.storedOpaqueDepth() {
+				t.Fatal("opaque.depth must support VFX compute transitions")
+			}
+			a.FinalLayout = gpu_types.ImageLayoutDepthStencilReadOnlyOptimal
+			if a.storedOpaqueDepth() {
+				t.Fatal("custom depth layout would violate the compute image barrier")
+			}
 		}
 	}
 	if depthUsage&gpu_types.ImageUsageInputAttachmentBit == 0 {
 		t.Fatal("opaque.depth must support fragment inputs without the optional depth pyramid")
 	}
-	for _, pass := range []*RenderPass{transparent, additive, distortion} {
+	for _, pass := range []*RenderPass{transparent, additive, distortion, reduced, load("vfx_motion")} {
 		p := &pass.construction
 		s := &p.SubpassDescriptions[0]
 		material := Material{renderPass: pass}
@@ -91,7 +98,7 @@ func TestVFXPassAttachments(t *testing.T) {
 	}
 	// The transparent resolve is optional, even when an additive layer was
 	// the first material introduced into a scene.
-	for _, passes := range [][]*RenderPass{{additive, opaque}, {additive, transparent, opaque}, {distortion, opaque}, {distortion, additive, transparent, opaque}} {
+	for _, passes := range [][]*RenderPass{{additive, opaque}, {additive, transparent, opaque}, {distortion, opaque}, {distortion, additive, transparent, reduced, opaque}} {
 		d := NewDrawings()
 		for _, p := range passes {
 			d.renderPassGroups = append(d.renderPassGroups, RenderPassGroup{renderPass: p})
@@ -106,7 +113,8 @@ func TestVFXPassAttachments(t *testing.T) {
 }
 
 func TestVFXDrawInputBinding(t *testing.T) {
-	for _, name := range []string{"vfx_transparent", "vfx_additive", "vfx_distortion", "basic_transparent"} {
+	for _, name := range []string{"vfx_transparent", "vfx_additive", "vfx_distortion", "vfx_reduced_transparent", "basic_transparent",
+		"vfx_cinematic_transparent", "vfx_cinematic_additive", "vfx_cinematic_distortion", "vfx_motion"} {
 		src, err := os.ReadFile("../editor/editor_embedded_content/editor_content/renderer/shaders/" + name + ".shader")
 		if err != nil {
 			t.Fatal(err)
@@ -125,14 +133,25 @@ func TestVFXDrawInputBinding(t *testing.T) {
 		if len(data.drawInputs) != 1 || data.drawInputs[0] != (shaderDrawInput{index: 0, binding: 2}) {
 			t.Fatalf("%s unexpected draw bindings %+v", name, data.drawInputs)
 		}
+		kind := vc.DescriptorTypeInputAttachment
+		if name == "vfx_reduced_transparent" {
+			kind = vc.DescriptorTypeCombinedImageSampler
+		}
 		found := false
+		samplers := 1
+		if data.Vertex != "vfx.vert.spv" {
+			samplers = 4
+		}
 		for _, binding := range data.ToDescriptorSetLayoutStructure().Types {
-			if binding.Type == vc.DescriptorTypeInputAttachment && binding.Binding == 2 && binding.Count == 1 {
+			if binding.Binding == 1 && binding.Type == vc.DescriptorTypeCombinedImageSampler {
+				samplers -= int(binding.Count)
+			}
+			if binding.Type == kind && binding.Binding == 2 && binding.Count == 1 {
 				found = true
 			}
 		}
-		if !found {
-			t.Fatalf("%s missing depth descriptor", name)
+		if !found || samplers != 0 {
+			t.Fatalf("%s invalid depth or texture descriptors", name)
 		}
 	}
 }
@@ -150,15 +169,15 @@ func TestDistortionVisibility(t *testing.T) {
 	g.CaptureDataForView(LightsForRender{}, view)
 	batch.Deactivate()
 	g.CaptureDataForView(LightsForRender{}, other)
-	if !pass.hasDistortion(view, &device) || pass.hasDistortion(other, &device) {
+	if !pass.hasVisibleSprites(view, &device) || pass.hasVisibleSprites(other, &device) {
 		t.Fatal("a hidden distortion field leaked between views")
 	}
-	if n := testing.AllocsPerRun(100, func() { pass.hasDistortion(view, &device) }); n != 0 {
+	if n := testing.AllocsPerRun(100, func() { pass.hasVisibleSprites(view, &device) }); n != 0 {
 		t.Fatalf("distortion visibility allocated %v times", n)
 	}
 	batch.Destroy()
 	g.CaptureDataForView(LightsForRender{}, view)
-	if pass.hasDistortion(view, &device) || len(g.viewStates) != 0 {
+	if pass.hasVisibleSprites(view, &device) || len(g.viewStates) != 0 {
 		t.Fatal("empty distortion pass retained a destroyed batch")
 	}
 }

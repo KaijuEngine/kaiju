@@ -150,9 +150,14 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 			// Uncovered HDR pixels must contribute no light before OIT
 			// resolves against them and the compositor supplies the sky.
 			clears[i] = vk.ClearValue{}
+		} else if bg := view.Options.WorldBackground; i == 0 && renderPass.construction.Name == "opaque" && bg[3] > 0 {
+			clears[i].SetColor(bg[:])
 		} else {
 			clears[i].SetColor([]float32{c.R, c.G, c.B, c.A})
 		}
+	}
+	if renderPass.construction.Name == reducedPass {
+		renderPass.reduction.prepare(drawings, view, ext)
 	}
 	renderPass.beginNextSubpass(g, ext, clears, &g.geometry.compute)
 	if g.passes.shadowEyeOverride && g.static.casters.recording.enqueue(g, renderPass, drawings, view, layerMask) {
@@ -237,8 +242,16 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		set := vk.DescriptorSet(renderPass.activeSubpassDescriptorSet(i, g.Painter.currentFrame).Handle)
 		for j, idx := range s.sampledImages {
 			t := &renderPass.textures[idx].TextureId
-			infos := scratch.descriptors.addImages(set, uint32(j), vulkan_const.DescriptorTypeInputAttachment, 1)
+			kind := vulkan_const.DescriptorTypeInputAttachment
+			if renderPass.construction.Name == reducedPass {
+				kind = vulkan_const.DescriptorTypeCombinedImageSampler
+			}
+			infos := scratch.descriptors.addImages(set, uint32(j), kind, 1)
 			infos[0] = imageInfoVk(vk.ImageView(t.View.Handle), vk.Sampler(t.Sampler.Handle))
+		}
+		if renderPass.construction.Name == reducedPass {
+			scratch.descriptors.addImages(set, 2, vulkan_const.DescriptorTypeCombinedImageSampler, 1)[0] = renderPass.drawInputs[0]
+			writePushConstants(s.shader, cmd.buffer, vk.PipelineLayout(s.shader.RenderId.pipelineLayout.Handle), unsafe.Pointer(&renderPass.reduction.push))
 		}
 		scratch.descriptors.submit(vk.Device(g.LogicalDevice.Handle))
 		scratch.bindSet(cmd.buffer, vk.PipelineLayout(s.shader.RenderId.pipelineLayout.Handle), set)
@@ -409,6 +422,10 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 	hasGlobal := sd.DescriptorCount(0, vulkan_const.DescriptorTypeUniformBuffer) > 0
 	texCount := sd.DescriptorCount(1, vulkan_const.DescriptorTypeCombinedImageSampler)
 	shadowCounts := [2]int{sd.DescriptorCount(2, vulkan_const.DescriptorTypeCombinedImageSampler), sd.DescriptorCount(3, vulkan_const.DescriptorTypeCombinedImageSampler)}
+	if sd.Fragment == reducedFragment {
+		// Binding 2 is the full-resolution depth input for this pass.
+		shadowCounts[0] = 0
+	}
 	if shadowCounts[0] > MaxLocalLights || shadowCounts[1] > MaxLocalLights {
 		slog.Error("unsupported shadow descriptor count", "material", material.Id, "counts", shadowCounts)
 		return false
@@ -447,7 +464,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		}
 		depth := split.candidate(g, view, group, drawIndex, i)
 		if group.gpuSprites {
-			if err := g.vfx.prepare(g, state.vfx, group.Mesh.MeshId.indexCount, state.visibleCount); err != nil {
+			if err := g.vfx.prepare(g, state.vfx, group.Mesh.MeshId.indexCount, state.visibleCount, view); err != nil {
 				slog.Error("failed to prepare GPU particles", "error", err)
 				state.visibleCount = 0
 				continue
@@ -466,7 +483,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		}
 		set := state.InstanceDriverData.descriptorSets[g.Painter.currentFrame]
 		var globalBuffer gpu_types.Buffer
-		if hasGlobal {
+		if hasGlobal || sd.skyField {
 			var err error
 			globalBuffer, err = g.globalUniformBuffer(view.Key(), frame)
 			if err != nil {
@@ -519,7 +536,19 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		for _, b := range bindings {
 			seed.AddUint64(uint64(b.binding))
 			seed.AddPointer(unsafe.Pointer(inputs[b.index].ImageView))
+			if inputs[b.index].Sampler != nil {
+				seed.AddPointer(unsafe.Pointer(inputs[b.index].Sampler))
+			}
 			seed.AddInt(int(inputs[b.index].ImageLayout))
+		}
+		skyBuffer, skySize := globalBuffer, 16
+		if sd.skyField {
+			if uniforms := g.globalUniformsForView(view.Key()); uniforms != nil && uniforms.sky != nil {
+				if b := uniforms.sky.slots[frame].block; b != nil {
+					skyBuffer, skySize = b.buffer, b.capacity
+				}
+			}
+			seed.AddHandle(skyBuffer.GpuHandle)
 		}
 		signature := descriptorSignatureForDrawGroup(material, group, state, frame,
 			g.descriptorGeneration, set, globalBuffer, state.boundBuffers, seed)
@@ -528,12 +557,19 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			continue
 		}
 		ds := vk.DescriptorSet(set.Handle)
+		if sd.skyField {
+			batch.addBuffer(ds, skyProbeBinding, vulkan_const.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(skyBuffer.Handle), vk.DeviceSize(skySize)))
+		}
 		if hasGlobal {
 			batch.addBuffer(ds, 0, vulkan_const.DescriptorTypeUniformBuffer, bufferInfo(
 				vk.Buffer(globalBuffer.Handle), vk.DeviceSize(unsafe.Sizeof(GlobalShaderData{}))))
 		}
 		for _, b := range bindings {
-			batch.addImages(ds, b.binding, vulkan_const.DescriptorTypeInputAttachment, 1)[0] = inputs[b.index]
+			kind := vulkan_const.DescriptorTypeInputAttachment
+			if inputs[b.index].Sampler != nil {
+				kind = vulkan_const.DescriptorTypeCombinedImageSampler
+			}
+			batch.addImages(ds, b.binding, kind, 1)[0] = inputs[b.index]
 		}
 		batch.addDrawResources(ds, state, frame, shadows, shadowCounts, group.MaterialInstance.ReceivesShadows)
 	}
@@ -720,14 +756,36 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		if !compact {
 			scratch.bindSet(cmd, vk.PipelineLayout(groupLayout.Handle), materialSet)
 		}
+		if group.spriteSurface != nil {
+			surface := group.spriteSurface
+			if state.litSurface != nil {
+				surface = state.litSurface
+			}
+			if s.data.Fragment == reducedFragment {
+				r := &group.MaterialInstance.renderPass.reduction
+				r.surface = *surface
+				r.surface.Controls[3] = r.push[0]
+				surface = &r.surface
+			}
+			data := unsafe.Pointer(surface)
+			t := &g.temporal
+			if s.data.Vertex == "vfx_motion.vert.spv" {
+				t.motion.push.VFXSurface = *surface
+				data = unsafe.Pointer(&t.motion.push)
+			} else if group.spriteMotion != nil && view.Target() == nil && t.active && !t.recorded && t.push.valid != 0 {
+				t.motion.groups = append(t.motion.groups, groups[i:i+1])
+			}
+			writePushConstants(s, cmd, vk.PipelineLayout(groupLayout.Handle), data)
+		}
 		if group.gpuSprites {
 			mesh := &group.Mesh.MeshId
-			output := vk.Buffer(state.vfx.output.buffer.Handle)
+			output := vk.Buffer(state.vfx.output.block.buffer.Handle)
+			offset := state.vfx.output.offset
 			scratch.buffers[0], scratch.buffers[1] = vk.Buffer(mesh.vertexBuffer.Handle), output
-			scratch.offsets[0], scratch.offsets[1] = 0, vfxSpriteOffset
+			scratch.offsets[0], scratch.offsets[1] = 0, offset+vfxSpriteOffset
 			vk.CmdBindVertexBuffers(cmd, 0, 2, &scratch.buffers[0], &scratch.offsets[0])
 			vk.CmdBindIndexBuffer(cmd, vk.Buffer(mesh.indexBuffer.Handle), 0, vulkan_const.IndexTypeUint32)
-			vk.CmdDrawIndexedIndirect(cmd, output, 0, 1, 20)
+			vk.CmdDrawIndexedIndirect(cmd, output, offset, 1, 20)
 			continue
 		}
 		if state.static != nil {
@@ -998,6 +1056,9 @@ func (g *GPUDevice) combineTargets(entry *combinedTargetDrawEntry, view RenderVi
 	draws, combinePass, ok := entry.DrawsAndPass()
 	if !ok {
 		return nil
+	}
+	if view.Target() == nil && g.temporal.active && !g.temporal.recorded {
+		g.temporal.drawParticleMotion(g, view)
 	}
 	cmd := &g.Painter.combineCmds[g.Painter.currentFrame]
 	if view.Target() != nil {

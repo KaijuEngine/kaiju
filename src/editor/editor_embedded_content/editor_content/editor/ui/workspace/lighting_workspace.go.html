@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+<head>
+ <link rel="stylesheet" href="kaiju:theme" />
+ <style>
+ body { color:#ECEEF0; font-size:13px; }
+ #inspector { position:absolute; top:var(--ed-menu-bar-height); left:0; width:316px; height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height)); background-color:#211F1E; padding:14px; overflow-y:auto; }
+ #view { position:absolute; left:316px; top:var(--ed-menu-bar-height); width:calc(100% - 316px); height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - 32px); }
+ #timing { position:absolute; left:316px; bottom:var(--ed-status-bar-height); width:calc(100% - 316px); height:32px; background-color:#191819; padding:7px; color:#BAC6CC; }
+ h2 { height:26px; font-size:17px; }
+ .section { width:100%; height:24px; margin-top:10px; color:#EDB887; font-size:13px; }
+ .row { width:100%; height:32px; display:flex; align-items:center; }
+ label { width:148px; height:20px; }
+ input,select { width:128px; height:25px; }
+ input[type="number"] { background-color:#343235; color:#F5F5F5; border:1px solid #565355; padding:4px; }
+ input[type="checkbox"] { width:19px; height:19px; }
+ button { height:26px; width:88px; margin-right:5px; background-color:#3A3839; }
+ button:hover {background-color:#555052;}
+ #save {background-color:#882F34;}
+ #save:hover {background-color:#A63F43;}
+ #status { height:36px; width:100%; color:#D3CBBD; }
+ .help {height:42px; width:100%; color:#ADADB2; font-size:12px;}
+ .tab {width:136px;}
+ .tab.active {background-color:#882F34;}
+ .group {width:100%;height:auto;}
+ .hidden {display:none;}
+ #skyCost {height:20px;width:100%;color:#ADADB2;font-size:12px;}
+ </style>
+</head>
+<body>
+ <img id="view" src="square.png" />
+ <div id="timing">Waiting for GPU timings</div>
+ <div id="inspector">
+ <h2>Lighting</h2>
+ <div class="row"><button id="save" onclick="save">Save</button><button onclick="undo" id="undo">Undo</button><button onclick="redo" id="redo">Redo</button></div>
+ <div id="status">Live preview</div>
+ <div class="section">Game profile</div>
+ <div class="row"><label>Platform</label><select id="platform" onchange="scope"></select></div>
+ <div class="row"><label>Current stage only</label><input type="checkbox" id="stage" onchange="scope" /></div>
+ <div class="row"><button onclick="preset" data-preset="performance" id="performance">Fast</button><button onclick="preset" data-preset="balanced">Balanced</button><button onclick="preset" data-preset="ultra" id="ultra">Ultra</button></div>
+ <div class="row"><button onclick="reload">Reload</button><button onclick="reset" id="reset">Reset</button></div>
+ <div class="row"><button id="skyTab" class="tab active" onclick="skyTab">Sky &amp; AO</button><button id="shadowTab" class="tab" onclick="shadowTab">Shadows</button></div>
+ <div id="skyPanel" class="group">
+ <div class="section">World skylight</div>
+ <div class="row"><label>Visibility</label><select id="skyMode" onchange="skyEdit"></select></div>
+ <div class="row"><label>Show</label><select id="skyDebug" onchange="skyEdit"></select></div>
+ <div class="row"><label>Resolution</label><select id="skyResolution" onchange="skyEdit"></select></div>
+ <div id="skyCost">Visibility budget</div>
+ {{range .Sky}}
+ {{if eq .ID "skyR"}}<div class="section">Sky color · linear RGB</div>{{end}}
+ {{if eq .ID "skyInterval"}}<div class="section">Updates and screen detail</div>{{end}}
+ <div class="row"><label for="{{.ID}}">{{.Label}}</label><input id="{{.ID}}" type="number" onchange="skyEdit" /></div>
+ {{end}}
+ <div class="section">Static visibility</div>
+ <div class="help">Bake the current stage around the camera. Rebuild after geometry changes.</div>
+ <div class="row"><button class="tab" id="bake" onclick="bake">Bake here</button><button class="tab" id="unbake" onclick="unbake">Clear bake</button></div>
+ </div>
+ <div id="shadowPanel" class="group hidden">
+ <div class="section">Directional shadows</div>
+ <div class="row"><label>Enabled</label><input id="enabled" type="checkbox" onchange="edit" /></div>
+ <div class="row"><label>Cache static depth</label><input id="cache" type="checkbox" onchange="edit" /></div>
+ <div class="row"><label>Stable far map</label><input id="stable" type="checkbox" onchange="edit" /></div>
+ <div class="row"><label>Depth budget</label><select id="memory" onchange="edit"></select></div>
+ <div class="row"><label>Show</label><select id="debug" onchange="edit"></select></div>
+ {{range .Shadows}}
+ {{if eq .ID "azimuth"}}
+ <div class="help">Pages limit detail refreshes on a stable far map. Zero allows immediate updates.</div>
+ <div class="section">Sun direction</div>
+ <div class="row"><label>Override stage sun</label><input id="sun" type="checkbox" onchange="edit" /></div>
+ {{end}}
+ <div class="row"><label for="{{.ID}}">{{.Label}}</label><input id="{{.ID}}" type="number" onchange="edit" /></div>
+ {{end}}
+ <div class="help">Uses the first directional light with shadows enabled. Reset removes the selected override.</div>
+ </div>
+ </div>
+</body>
+</html>

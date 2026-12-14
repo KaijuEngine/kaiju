@@ -83,6 +83,9 @@ func integrationEditor(host *engine.Host, root string) (*Editor, func(), error) 
 		db.Pfs = ed.ProjectFileSystem()
 		ed.events.OnContentAdded.Add(func([]string) { db.SetProjectContentIndex(ed.Cache().List()) })
 	}
+	if err := ed.loadLighting(); err != nil {
+		return nil, nil, err
+	}
 	ed.initializeActions()
 	w := &stage_workspace.StageWorkspace{}
 	uw := &ui_workspace.UIWorkspace{}

@@ -142,11 +142,36 @@ func isJointBlock(b *spirv.Block) bool {
 		mat.Element.Element != nil && mat.Element.Element.Kind == spirv.Float && mat.Element.Element.Width == 32
 }
 
+const skyProbeBinding = 8
+
+// Sky visibility belongs to the view. Optimized modules can strip both
+// block and variable names, so recognize the readonly uint[] layout.
+func (l *ShaderLayout) isSkyField() bool {
+	if l.Binding != skyProbeBinding || l.Set > 0 || l.Source != "buffer" {
+		return false
+	}
+	if l.Kind == "" {
+		return l.Name == "skyProbes"
+	}
+	b := l.Block
+	if l.Kind != spirv.StorageBuffer || !l.NonWritable || l.Count != 1 || b == nil ||
+		b.RuntimeOffset != 0 || b.RuntimeStride != 4 || b.Type == nil || len(b.Type.Members) != 1 {
+		return false
+	}
+	m := b.Type.Members[0]
+	a := m.Type
+	return m.Offset != nil && *m.Offset == 0 && a != nil && a.Kind == spirv.Array && a.Length.Runtime &&
+		a.ArrayStride == 4 && a.Element != nil && a.Element.Kind == spirv.Uint && a.Element.Width == 32
+}
+
 func (l *ShaderLayout) IsBuffer() bool {
 	if l.Kind != "" {
 		return l.Kind == spirv.StorageBuffer && l.Set == 0 && l.Binding == jointBinding && isJointBlock(l.Block)
 	}
 	// Preserve legacy serialized field lists.
+	if l.isSkyField() {
+		return false
+	}
 	if l.Type == "StorageBuffer" || l.Source == "buffer" {
 		return true
 	}

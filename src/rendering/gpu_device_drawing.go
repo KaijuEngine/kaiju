@@ -80,7 +80,7 @@ func (g *GPUDevice) FlushForReadback() bool {
 // A packed stride lets copyInstances upload the visible prefix in one copy.
 func (g *GPUPhysicalDevice) instanceVertexStride(shader *Shader) uintptr {
 	stride := uintptr(shader.DriverData.Stride)
-	if shader.data.Vertex == "vfx.vert.spv" {
+	if isVFXVertex(shader.data.Vertex) {
 		return stride
 	}
 	return g.PadBufferSize(stride)

@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "name": "Festival Sky",
+  "seed": 881,
+  "markers": {"finale": 0.18},
+  "recipes": {
+    "comet": {
+      "capacity": 1, "lifetime": [0.85,0.85], "acceleration": [0,-0.51,0],
+      "emission": {"at": "finale", "loop": true, "duration": 3, "bursts": [{"count": 1}]},
+      "appearance": {"shape": "spark", "blend": "additive", "size": [0.04,0.027,0.013], "color": ["#ef230a", "#ffa805", "#fff4b7"], "opacity": [0,0.86,1,0.98], "emission": 2.3, "aspect": 13}
+    },
+    "flower": {
+      "capacity": 108, "lifetime": [0.89,1.17], "spread": [2.36,2.29,2.1], "acceleration": [0,-2.13,0],
+      "motion": [{"type": "drag", "strength": 1.4}],
+      "appearance": {"shape": "spark", "blend": "additive", "size": [0.036,0.025,0.012,0.007], "color": ["#ff9510", "#ff2201"], "opacity": [1,0.94,0.83,0], "emission": 2.12, "aspect": 9},
+      "events": [{"on": "trigger", "name": "bloom", "count": 108}]
+    }
+  },
+  "layers": [
+    {
+      "name": "Peony ascent", "group": "Peony", "recipe": "comet", "offset": [-0.66,-0.4,0.27], "velocity": [-0.56,2.27,0],
+      "emission": {"delay": 0}
+    },
+    {
+      "name": "Peony trails", "group": "Peony", "recipe": "flower",
+      "events": [{"on": "death", "source": "Peony ascent", "count": 108}],
+      "appearance": {"color": ["#fffeda", "#ff7885", "#fc1a46", "#f82f69"]}
+    },
+    {
+      "name": "Peony flash", "group": "Peony", "capacity": 1, "lifetime": [0.76,0.76],
+      "events": [{"on": "death", "source": "Peony ascent", "count": 1}],
+      "appearance": {"shape": "glow", "blend": "additive", "size": [0.28,1.62,2.3,1.8], "color": ["#fffeda", "#ff7885", "#fc1a46", "#f82f69"], "opacity": [0.96,0.45,0.35,0.06,0], "emission": 1.31}
+    },
+    {
+      "name": "Willow ascent", "group": "Willow", "recipe": "comet", "offset": [0.16,-0.46,-0.42], "velocity": [0.23,2.82,0],
+      "emission": {"delay": 0.13}
+    },
+    {
+      "name": "Willow trails", "group": "Willow", "recipe": "flower",
+      "events": [{"on": "death", "source": "Willow ascent", "count": 108}],
+      "appearance": {"color": ["#fffead", "#ffac21", "#fd4a07", "#ff1104"]}
+    },
+    {
+      "name": "Willow flash", "group": "Willow", "capacity": 1, "lifetime": [0.76,0.76],
+      "events": [{"on": "death", "source": "Willow ascent", "count": 1}],
+      "appearance": {"shape": "glow", "blend": "additive", "size": [0.28,1.62,2.3,1.8], "color": ["#fffead", "#ffac21", "#fd4a07", "#ff1104"], "opacity": [0.96,0.45,0.35,0.06,0], "emission": 1.31}
+    },
+    {
+      "name": "Aster ascent", "group": "Aster", "recipe": "comet", "offset": [1.12,-0.4,0.11], "velocity": [0.36,2.11,0],
+      "emission": {"delay": 0.24}
+    },
+    {
+      "name": "Aster trails", "group": "Aster", "recipe": "flower",
+      "events": [{"on": "death", "source": "Aster ascent", "count": 108}],
+      "appearance": {"color": ["#8ffff6", "#0edbff", "#1d55ff", "#643eff"]}
+    },
+    {
+      "name": "Aster flash", "group": "Aster", "capacity": 1, "lifetime": [0.76,0.76],
+      "events": [{"on": "death", "source": "Aster ascent", "count": 1}],
+      "appearance": {"shape": "glow", "blend": "additive", "size": [0.28,1.62,2.3,1.8], "color": ["#8ffff6", "#0edbff", "#1d55ff", "#643eff"], "opacity": [0.96,0.45,0.35,0.06,0], "emission": 1.31}
+    },
+    {
+      "name": "Glitter", "group": "Echoes", "capacity": 2268, "lifetime": [0.38,0.72], "spread": [0.36,0.43,0.36],
+      "acceleration": [0,-1.14,0],
+      "events": [{"on": "threshold", "source": "Peony trails", "threshold": 0.35, "count": 7, "inheritVelocity": 0.84},{"on": "threshold", "source": "Willow trails", "threshold": 0.35, "count": 7, "inheritVelocity": 0.84},{"on": "threshold", "source": "Aster trails", "threshold": 0.35, "count": 7, "inheritVelocity": 0.84}],
+      "appearance": {"shape": "glow", "blend": "additive", "size": [0.076,0.046,0.053,0.011], "color": ["#fffecd", "#fecc3e", "#ff6207"], "opacity": [1,0.58,0.97,0.93,0], "emission": 3.51, "sizeRange": [0.34,1]}
+    },
+    {
+      "name": "Shooting stars", "group": "Echoes", "capacity": 225, "lifetime": [0.6,0.86], "spread": [0.13,0.14,0.14],
+      "acceleration": [0,-0.44,0],
+      "events": [{"on": "distance", "source": "Peony ascent", "threshold": 0.046, "count": 1},{"on": "distance", "source": "Willow ascent", "threshold": 0.046, "count": 1},{"on": "distance", "source": "Aster ascent", "threshold": 0.046, "count": 1}],
+      "appearance": {"shape": "glow", "blend": "additive", "size": [0.047,0.027,0.007], "color": ["#fff3a1", "#ff8701", "#ff3f0d"], "opacity": [1,0.71,0], "emission": 2.52}
+    },
+    {
+      "name": "Clouds", "group": "Echoes", "capacity": 21, "lifetime": [1.73,2.38], "spread": [0.53,0.37,0.47],
+      "events": [{"on": "death", "source": "Peony ascent", "count": 7},{"on": "death", "source": "Willow ascent", "count": 7},{"on": "death", "source": "Aster ascent", "count": 7}],
+      "appearance": {"shape": "sprite", "blend": "additive", "size": [0.3,1.32,1.8], "color": ["#ff2278", "#561a84", "#051334"], "opacity": [0,0.072,0.045,0.005,0], "emission": 1, "cinematic": {"erosion": 0.71, "flow": [0.46,0.07]}, "texture": "builtin/vfx/smoke_dense"}
+    },
+    {
+      "name": "Night lights", "group": "City", "capacity": 1018, "rate": 318, "lifetime": [1.2,3.2], "offset": [0,0.18,0],
+      "radius": 3.84, "velocity": [0,0.19,0], "spread": [0.06,0.14,0.04], "qualityPriority": "background",
+      "appearance": {"shape": "glow", "blend": "additive", "size": [0.011,0.047,0.017], "color": ["#ff4104", "#ff9903", "#fc1851"], "opacity": [0,0.82,0.71,0], "emission": 1.76, "sizeRange": [0.23,1]}
+    },
+    {
+      "name": "Streamers", "group": "Echoes", "capacity": 4608, "lifetime": [0.13,0.24],
+      "events": [{"on": "distance", "source": "Peony trails", "threshold": 0.084, "count": 1},{"on": "distance", "source": "Willow trails", "threshold": 0.084, "count": 1},{"on": "distance", "source": "Aster trails", "threshold": 0.084, "count": 1}],
+      "appearance": {"shape": "glow", "blend": "additive", "size": [0.043,0.038,0.012], "color": ["#ffaa23", "#ff2203", "#fa1764"], "opacity": [0.94,0.73,0], "emission": 1.53}
+    }
+  ]
+}

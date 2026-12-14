@@ -23,6 +23,8 @@ type simulation struct {
 	layer            *layerPlan
 	center, dv, half matrix.Vec3
 	seconds          matrix.Float
+	neighbors        [32]flockSample
+	neighborCount    int
 }
 
 func (sim *simulation) reserve(largest int) {
@@ -55,13 +57,9 @@ func (sim *simulation) update(s *stream, l *layerPlan, origin, wind matrix.Vec3)
 	if n == 0 {
 		return 0
 	}
-	sim.stream, sim.layer = s, l
+	sim.prepareMotion(s, l, origin)
 	sim.dv = l.acceleration.Add(wind.Scale(l.windResponse)).Scale(Tick)
 	sim.half = sim.dv.Scale(0.5)
-	if len(l.motion) != 0 {
-		sim.center = origin.Add(l.offset)
-		sim.seconds = matrix.Float(s.tickIndex%(1<<23)) * Tick
-	}
 	if n <= tileSize {
 		return sim.updateTile(s.life, s.sprites)
 	}
@@ -93,7 +91,7 @@ func (sim *simulation) updateTiles(start, end, _ int) {
 }
 
 func (sim *simulation) updateTile(life []lifetime, sprites []Sprite) int {
-	if len(sim.layer.motion) == 0 && len(life) >= 32 {
+	if len(sim.layer.motion) == 0 && sim.layer.variation == nil && len(life) >= 32 {
 		return sim.ballistic(life, sprites)
 	}
 	return sim.updateScalar(life, sprites)
@@ -113,7 +111,7 @@ func (sim *simulation) updateScalar(life []lifetime, sprites []Sprite) int {
 		}
 		b := &sprites[i]
 		if len(l.motion) != 0 {
-			l.applyMotion(b, sim.seconds, sim.center)
+			sim.applyMotion(b, age, lt.duration)
 		}
 		b.Position[0] += (b.Velocity[0] + half[0]) * Tick
 		b.Position[1] += (b.Velocity[1] + half[1]) * Tick

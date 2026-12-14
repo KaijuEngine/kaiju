@@ -22,6 +22,7 @@ import (
 	"kaijuengine.com/engine/aidriver"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/lighting"
 )
 
 type editorMCP struct {
@@ -173,7 +174,7 @@ func (l *liveAdapter) main(ctx context.Context, fn func() (any, error)) (any, er
 }
 func (l *liveAdapter) document() *authoring.Document {
 	m := l.ed.stageView.Manager()
-	d := &authoring.Document{Stage: m.Snapshot(), Name: m.StageName(), Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem(), Bindings: l.ed.project.EntityData()}
+	d := &authoring.Document{Lighting: l.ed.host.LightingProfiles, SavedLighting: l.ed.stageView.SavedLighting, Stage: m.Snapshot(), Name: m.StageName(), Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem(), Bindings: l.ed.project.EntityData()}
 	return d.Clone()
 }
 func (l *liveAdapter) Snapshot(ctx context.Context) (*authoring.Document, error) {
@@ -271,9 +272,15 @@ func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Docume
 		if ed.history.IsInTransaction() {
 			return nil, errors.New("finish the current editor operation first")
 		}
+		if before.Lighting.Default.MemoryMiB != 0 && !reflect.DeepEqual(before.Lighting, ed.host.LightingProfiles) {
+			return nil, errors.New("lighting changed while script ran, inspect and retry")
+		}
 		result, err := write(ctx, before)
 		if err != nil {
 			return nil, err
+		}
+		if cfg, ok := result["lighting"].(lighting.Config); ok {
+			ed.stageView.SetLightingProfiles(cfg, true)
 		}
 		ids, _ := result["ids"].([]string)
 		if len(ids) > 0 {
@@ -292,14 +299,24 @@ func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Docume
 }
 
 func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args) (any, error) {
-	if name == "vfx.gpu_profile" {
-		return l.profileVFXGPU(ctx, args)
+	if name == "vfx.gpu_profile" || name == "render.profile" {
+		return l.profileGPU(ctx, args, name == "vfx.gpu_profile")
 	}
 	return l.main(ctx, func() (any, error) {
 		ed := l.ed
 		m := ed.stageView.Manager()
 		switch name {
-		case "vfx.current", "vfx.preview":
+		case "render.configure":
+			if !reflect.DeepEqual(args["before"], ed.host.LightingProfiles) {
+				return nil, errors.New("lighting changed while script ran, inspect and retry")
+			}
+			cfg, ok := args["lighting"].(lighting.Config)
+			if !ok {
+				return nil, errors.New("invalid lighting preview")
+			}
+			ed.stageView.SetLightingProfiles(cfg, false)
+			return true, nil
+		case "vfx.current", "vfx.preview", "vfx.share", "vfx.context":
 			return l.invokeVFX(name, args)
 		case "ui.preview":
 			w, ok := ed.Workspace("ui")
@@ -465,8 +482,8 @@ func (l *liveAdapter) Capture(ctx context.Context, a session.Args) (mcp.Result, 
 			}
 			x, y, w, h = view.PreviewRect()
 		} else {
-			if ed.currentWorkspace == nil || ed.currentWorkspace.ID() != "stage" {
-				return nil, errors.New("open the stage workspace first")
+			if ed.currentWorkspace == nil || (ed.currentWorkspace.ID() != "stage" && ed.currentWorkspace.ID() != "lighting") {
+				return nil, errors.New("open the Stage or Lighting workspace first")
 			}
 			x, y, w, h = ed.stageView.ViewportRect()
 		}

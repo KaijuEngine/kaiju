@@ -23,6 +23,7 @@ layout(early_fragment_tests) in;
 #include "kaiju.glsl"
 #include "pbr_lighting.glsl"
 #include "scene_indirect.glsl"
+#include "sky_visibility.glsl"
 
 layout(location = 8) in flat ivec4 fragLightIds;
 
@@ -95,9 +96,25 @@ void main() {
 	pbrAccumulateLights(fragLightIds, albedo, N, V,
 		metallic, roughness, occlusion, transmission, Lo, ambient);
 
-	vec3 color = pbrFinalColor(ambient, Lo, emission);
+	float localResponse = 1.0;
+	vec3 diagnostic = vec3(0);
+	if (skyParams.x > 0.0) {
+		vec4 field = skyVisibility(fragPos, N);
+		vec3 bent = normalize(field.xyz * 2.0 - 1.0);
+		float directional = clamp(field.w + dot(N.xz, bent.xz) * min(field.w, 1.0 - field.w), 0.0, 1.0);
+		float visibility = mix(1.0, directional, skyParams.y);
+		float light = mix(skyParams.z, skyParams.w, visibility);
+		// Material AO already attenuated ambient. For overlapping blockers
+		// use the stronger attenuation and leave direct lights and emission alone.
+		float gain = light >= skyParams.w ? light : min(skyParams.w, light / max(occlusion, 1e-5));
+		ambient *= skyTint.rgb * gain;
+		localResponse = min(visibility, occlusion);
+		diagnostic = skyTint.w == 1.0 ? vec3(field.w) :
+			skyTint.w == 2.0 ? bent * 0.5 + 0.5 : vec3(1.0 - localResponse);
+	}
+	vec3 color = skyTint.w > 0.0 ? diagnostic : pbrFinalColor(ambient, Lo, emission);
 #ifndef OIT
-	outNormal.w = indirectMaterial(ambient, color, albedo * ((1.0 - metallic) * occlusion));
+	outNormal.w = indirectMaterial(ambient, color, albedo * ((1.0 - metallic) * occlusion), localResponse);
 #endif
 #ifdef KAIJU_OPAQUE
 	outColor = vec4(color, 1.0);

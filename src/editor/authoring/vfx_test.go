@@ -83,6 +83,51 @@ func TestVFXPresetDraft(t *testing.T) {
 	}
 }
 
+func TestVFXBakeMeshPart(t *testing.T) {
+	root := fixture(t)
+	write(t, root, "Content/.kaiju.json", `{"id":"root","files":{"Triangle.obj":{"id":"triangle"}}}`)
+	write(t, root, "Content/Triangle.obj", `o Tri
+usemtl Mat
+v 0 0 0
+v 1 0 0
+v 0 1 0
+vt 0 0
+vt 1 0
+vt 0 1
+vn 0 0 1
+vn 0 0 1
+vn 0 0 1
+f 1/1/1 2/2/2 3/3/3`)
+	d := open(t, root, "")
+	var v VFXDraft
+	vfxCall(t, d, &v, "create", args{"source": `{"version":1,"name":"Baked","layers":[
+		{"name":"Dust","recipe":"builtin/sparks","emission":{"delay":0.2,"shape":"path","path":[[0,0,0],[1,0,0]]}}]}`})
+	for _, mesh := range []string{"triangle", "Content/Triangle.obj", "triangle#mesh=tri"} {
+		result := vfxCall(t, d, &v, "bake_surface", args{"layer": "Dust", "mesh": mesh}).(args)
+		if result["triangleCount"] != 1 || bytes.Contains(v.Data, []byte("Triangle.obj")) {
+			t.Fatal("missing face or retained dependency", result)
+		}
+		e, err := vfx.Decode(v.Data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := e.Layers[0].Emission
+		if m.Shape != "surface" || m.Delay != .2 || len(m.Triangles) != 3 || len(m.Path) != 0 {
+			t.Fatalf("bad surface override %+v", m)
+		}
+	}
+	original := v.Revision()
+	for _, opts := range []args{
+		{"mesh": "cube"}, {"layer": "Dust"}, {"layer": "unknown", "mesh": "cube"},
+		{"layer": "Dust", "mesh": "triangle#mesh=missing"},
+		{"layer": "Dust", "mesh": "plane", "revision": "old"},
+	} {
+		if _, err := v.Call(t.Context(), d, "vfx.bake_surface", opts); err == nil || v.Revision() != original {
+			t.Fatalf("invalid bake changed draft %v", opts)
+		}
+	}
+}
+
 func TestVFXFailedEditsKeepDraft(t *testing.T) {
 	var v VFXDraft
 	vfxCall(t, nil, &v, "create", args{"recipe": "builtin/campfire"})

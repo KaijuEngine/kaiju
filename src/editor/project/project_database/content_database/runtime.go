@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/rendering/lighting"
 	vg "kaijuengine.com/rendering/virtual_geometry"
 )
 
@@ -33,6 +34,14 @@ func (c *Cache) WriteDebugIndex(root *pfs.FileSystem, entryKey, stage string) er
 	}
 	paths[entryKey] = pfs.DebugFolder + "/" + entryKey
 	if err := atomicWrite(root, paths[entryKey], []byte(stage)); err != nil {
+		return err
+	}
+	lights, err := lighting.ReadProject(root)
+	if err != nil {
+		return err
+	}
+	paths[lighting.AssetKey] = pfs.DebugFolder + "/" + lighting.AssetKey
+	if err := writeJSON(root, paths[lighting.AssetKey], lights); err != nil {
 		return err
 	}
 	paths[vg.SettingsKey] = pfs.DebugFolder + "/" + vg.SettingsKey

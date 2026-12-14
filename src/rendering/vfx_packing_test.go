@@ -79,3 +79,23 @@ func TestVFXPackSnapshot(t *testing.T) {
 		t.Fatalf("packing allocated %g times", n)
 	}
 }
+
+func TestVFXPackLeaseSeed(t *testing.T) {
+	p, err := vfx.Compile(vfx.NewEffect("Ring", vfx.Shockwave("Pulse")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := p.NewGPUPool(2, 1)
+	fixed, _ := pool.Acquire()
+	custom, _ := pool.AcquireSeeded(1 << 48)
+	a, b := fixed.GPUStream(0), custom.GPUStream(0)
+	if a.Plan != b.Plan || a.Seed != a.Plan.Seed || a.Seed == b.Seed {
+		t.Fatal("shared plan or lease seeds are wrong")
+	}
+	words := make([]uint32, vfxInputWords(a))
+	for _, stream := range []*vfx.GPUStream{b, a} {
+		if packVFX(words, stream, nil)[10] != stream.Seed {
+			t.Fatal("GPU snapshot did not capture the current lease seed")
+		}
+	}
+}

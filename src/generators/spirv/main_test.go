@@ -144,6 +144,7 @@ func checkGlobalLayout(t *testing.T, name string, block *spirv.Block) {
 		unsafe.Offsetof(g.SceneGround), unsafe.Offsetof(g.SceneSun),
 		unsafe.Offsetof(g.SceneSunRadiance), unsafe.Offsetof(g.SceneIndirect),
 		unsafe.Offsetof(g.ClusterParams), unsafe.Offsetof(g.ClusterMasks),
+		unsafe.Offsetof(g.SkyGrids), unsafe.Offsetof(g.SkyParams), unsafe.Offsetof(g.SkyTint),
 	}
 	if block.End != uint64(unsafe.Sizeof(g)) || len(block.Type.Members) != len(offsets) {
 		t.Fatalf("%s: global layout spans %d bytes and %d members, expected %d and %d",

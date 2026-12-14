@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "name": "Echo Crown",
+  "seed": 17041,
+  "layers": [
+    {
+      "name": "Crown",
+      "capacity": 120000, "rate": 240000, "lifetime": [0.5, 0.5],
+      "emission": {"shape": "ring"}, "radius": 0.86, "offset": [0, -0.85, 0],
+      "velocity": [0, 1.95, 0], "spread": [0.09, 0.38, 0.09],
+      "appearance": {
+        "shape": "spark", "blend": "additive", "size": [0.004, 0.007, 0.002],
+        "aspect": 2.4, "opacity": [0.11, 0.17, 0.08], "color": ["#2266ff", "#82d9ff"]
+      }
+    },
+    {
+      "name": "West",
+      "capacity": 60000, "eventBudget": 4000, "lifetime": [0.25, 0.25],
+      "events": [{"source": "Crown", "on": "threshold", "threshold": 0.5, "count": 1, "inheritVelocity": 0.5}],
+      "velocity": [-2, 1, 0], "spread": [0.15, 0.15, 0.15],
+      "appearance": {
+        "shape": "spark", "blend": "additive", "size": [0.005, 0.009, 0.003],
+        "aspect": 1.8, "opacity": [0.15, 0.3, 0.13], "color": ["#48f1ff", "#ba7cff"]
+      }
+    },
+    {
+      "name": "East",
+      "capacity": 120000, "eventBudget": 8000, "lifetime": [0.25, 0.25],
+      "events": [{"source": "Crown", "on": "death", "count": 2, "inheritVelocity": 0.4}],
+      "velocity": [2.2, 1.2, 0], "spread": [0.24, 0.21, 0.24],
+      "appearance": {
+        "shape": "spark", "blend": "additive", "size": [0.004, 0.006, 0.005],
+        "aspect": 1.9, "opacity": [0.16, 0.23, 0.14], "color": ["#cea3ff", "#ff9558"]
+      }
+    },
+    {
+      "name": "Afterglow",
+      "capacity": 720000, "eventBudget": 12000, "lifetime": [1, 1],
+      "events": [
+        {"source": "West", "on": "death", "count": 1, "inheritVelocity": 0.45},
+        {"source": "East", "on": "threshold", "threshold": 0.84, "count": 1, "inheritVelocity": 0.36}
+      ],
+      "spread": [0.54, 0.56, 0.46], "acceleration": [0, -3.3, 0],
+      "appearance": {
+        "shape": "spark", "blend": "additive", "size": [0.005, 0.003, 0.002],
+        "aspect": 1.25, "opacity": [0.35, 0.23, 0.03], "color": ["#ffdd86", "#ff7398", "#361eff"]
+      }
+    }
+  ]
+}

@@ -12,6 +12,9 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/vfx"
 )
 
@@ -52,6 +55,11 @@ func testVFXWorkspace(host *engine.Host) {
 		return e
 	}
 	click := func(id string) { get(id).UI.ExecuteEvent(ui.EventTypeClick) }
+	submit := func(id, text string) {
+		field := get(id).UI
+		field.ToInput().SetTextWithoutEvent(text)
+		field.ExecuteEvent(ui.EventTypeSubmit)
+	}
 	checkLayers := func(want int) {
 		if got := len(get("trackList").Children) - 1; got != want {
 			fail(fmt.Sprintf("expected %d layers, got %d", want, got))
@@ -61,9 +69,25 @@ func testVFXWorkspace(host *engine.Host) {
 	// between edits for deferred inspector rebuilds and renderer capture.
 	layers := original.Layers()
 	frame := 0
+	var joint *matrix.Transform
 	var advance func()
 	advance = func() {
 		frame++
+		win := host.Window
+		switch frame {
+		case 130, 136:
+			win.Mouse.SetPosition(620, 340, float32(win.Width()), float32(win.Height()))
+			if frame == 136 {
+				win.Keyboard.SetKeyDown(hid.KeyboardKeyLeftShift)
+			}
+			win.Mouse.SetDown(hid.MouseButtonLeft)
+		case 131, 137:
+			win.Mouse.SetPosition(675, 340, float32(win.Width()), float32(win.Height()))
+		case 132, 138:
+			win.Mouse.SetUp(hid.MouseButtonLeft)
+		case 139:
+			win.Keyboard.SetKeyUp(hid.KeyboardKeyLeftShift)
+		}
 		w.Update(vfx.Tick)
 		switch frame {
 		case 8:
@@ -175,6 +199,162 @@ func testVFXWorkspace(host *engine.Host) {
 			must(err)
 			if state["id"] != "" || !bytes.Equal(state["data"].([]byte), vfx.CampfireSource()) {
 				fail("reopening the same preset should discard previous overrides")
+			}
+			get("vfxPreset").UI.ToSelect().PickOptionByLabel("silver-rain")
+		case 62:
+			checkLayers(6)
+			if get("fxCollider").UI.ToSelect().Value() != "plane" {
+				fail("rain collider missing")
+			}
+			center := get("fxCenterY").UI
+			center.ToInput().SetTextWithoutEvent("0.25")
+			center.ExecuteEvent(ui.EventTypeSubmit)
+		case 65:
+			get("trackList").Children[3].Children[0].UI.ExecuteEvent(ui.EventTypeClick)
+		case 68:
+			if get("fxEventOn").UI.ToSelect().Value() != "collision" || get("fxEventSource").UI.ToSelect().Value() != "Silver threads" {
+				fail("wrong event source on Ripples")
+			}
+			get("scrub").UI.ToSlider().SetValue(.42)
+			get("fxInspector").UIPanel.ScrollToChild(get("fxShape").UI)
+		case 74:
+			img, err := captureScreenshotImage(host)
+			must(err)
+			must(writeScreenshotImage(img, "integration_test_vfx_impact_editor.png"))
+			get("fxEventSource").UI.ToSelect().PickOptionByLabel("Drizzle")
+		case 77:
+			click("saveEffect")
+			state, err := w.AutomationState(false)
+			must(err)
+			data, err := fs.ReadFile(state["path"].(string))
+			must(err)
+			rain, err := vfx.Decode(data)
+			must(err)
+			if rain.Layers[0].Collision.Center[1] != .25 || rain.Layers[2].Events[0].Source != "Drizzle" {
+				fail("collision or event edits did not persist")
+			}
+			click("fxParamAdd")
+		case 80:
+			submit("fxParamName", "rippleScale")
+		case 82:
+			submit("fxDefaultFloat", "0.85")
+		case 84:
+			get("fxBindTarget").UI.ToSelect().PickOptionByLabel("size")
+			get("fxBindSource").UI.ToSelect().PickOptionByLabel("rippleScale")
+		case 86:
+			click("undoEffect")
+		case 88:
+			if get("fxBindSource").UI.ToSelect().Value() != "" {
+				fail("undo did not release parameter binding")
+			}
+			click("redoEffect")
+		case 90:
+			if get("fxBindSource").UI.ToSelect().Value() != "rippleScale" {
+				fail("redo did not restore parameter binding")
+			}
+			get("fxInspector").UIPanel.ResetScroll()
+			get("vfxSide").UIPanel.ScrollToChild(get("fxParamSlider").UI)
+			get("fxParamSlider").UI.ToSlider().SetValue(.5)
+		case 97:
+			if get("fxPreviewFloat").UI.ToInput().Text() != "0.5" {
+				fail("parameter slider did not update the preview")
+			}
+			img, err := captureScreenshotImage(host)
+			must(err)
+			must(writeScreenshotImage(img, "integration_test_vfx_parameter_editor.png"))
+			click("saveEffect")
+			state, err := w.AutomationState(false)
+			must(err)
+			data, err := fs.ReadFile(state["path"].(string))
+			must(err)
+			rain, err := vfx.Decode(data)
+			must(err)
+			if len(rain.Parameters) == 0 || rain.Parameters[len(rain.Parameters)-1].Default != .85 ||
+				len(rain.Layers[2].Bindings) == 0 || rain.Layers[2].Bindings[0] != (vfx.Binding{Target: "size", Parameter: "rippleScale"}) {
+				fail("saving the preview lost its binding or saved the override")
+			}
+			click("fxParamReset")
+		case 99:
+			if get("fxPreviewFloat").UI.ToInput().Text() != "0.85" {
+				fail("reset did not restore authored defaults")
+			}
+			click("copyTrack")
+			get("vfxPreset").UI.ToSelect().PickOptionByLabel("violet-ascension")
+		case 102:
+			get("importFolder").UI.ToInput().SetTextWithoutEvent("Weather/Rain")
+			click("pasteTrack")
+		case 105:
+			checkLayers(layers + 2)
+			state, err := w.AutomationState(true)
+			must(err)
+			f, err := vfx.Decode(state["data"].([]byte))
+			must(err)
+			l, ok := f.Layer("Weather/Rain/Ripples")
+			if !ok || l.Events[0].Source != "Weather/Rain/Drizzle" || l.Bindings[0].Parameter != "Weather/Rain/rippleScale" {
+				fail("paste lost dependencies")
+			}
+			click("layerLock")
+		case 107:
+			if get("layerLock").InnerLabel().Text() != "Unlock" {
+				fail("lock did not apply")
+			}
+			click("undoEffect")
+		case 109:
+			click("undoEffect")
+		case 112:
+			checkLayers(layers)
+			get("trackList").Children[4].Children[0].UI.ExecuteEvent(ui.EventTypeClick)
+		case 115:
+			submit("trackGroup", "Magic/Charge")
+		case 118:
+			if get("folderFilter").UI.ToSelect().Value() != "Magic/Charge" {
+				fail("folder selection missing")
+			}
+			m := ed.StageView().Manager()
+			actor := m.AddEntity("Animated source", matrix.Vec3{2, 0, 0})
+			actor.StageData.ShaderData = shader_data_registry.Create("pbr_skinned")
+			skin := actor.StageData.ShaderData.SkinningHeader()
+			skin.CreateBones([]int32{7})
+			joint = &skin.FindBone(7).Transform
+			joint.Initialize(host.WorkGroup())
+			joint.SetParent(&actor.Transform)
+			joint.SetLocalPosition(matrix.Vec3{})
+			m.SelectEntity(actor)
+			get("previewJoint").UI.ToInput().SetTextWithoutEvent("7")
+			click("followStage")
+			click("showVolume")
+			get("scrub").UI.ToSlider().SetValue(.34)
+			get("vfxSide").UIPanel.ScrollToChild(get("showVolume").UI)
+		case 120:
+			joint.SetLocalPosition(matrix.Vec3{.25, .2, 0})
+			click("playback")
+		case 128:
+			state, err := w.AutomationState(false)
+			must(err)
+			if state["stageJoint"] != int32(7) || state["sourcePosition"] != (matrix.Vec3{2.25, .2, 0}) || state["volume"] != true {
+				fail(fmt.Sprintf("follow joint failed: %v", state))
+			}
+			img, err := captureScreenshotImage(host)
+			must(err)
+			must(writeScreenshotImage(img, "integration_test_vfx_production.png"))
+		case 134, 140:
+			state, err := w.AutomationState(true)
+			must(err)
+			f, err := vfx.Decode(state["data"].([]byte))
+			must(err)
+			layer := f.Layers[3]
+			if frame == 134 && layer.Offset.Length() < .1 || frame == 140 && matrix.Abs(layer.Radius-1.46) < .1 {
+				fail(fmt.Sprintf("volume drag did not apply at %d: %v, %v", frame, layer.Offset, layer.Radius))
+			}
+			click("undoEffect")
+		case 142:
+			click("detachStage")
+			click("showVolume")
+		case 145:
+			state, err := w.AutomationState(false)
+			must(err)
+			if state["stageEntity"] != "" || state["volume"] != false {
+				fail("stage source still bound")
 			}
 			w.Close()
 			w.Shutdown()

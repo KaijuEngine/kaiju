@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "name": "Rose Gale",
+  "seed": 18321,
+  "wind": [0.61,0,0.12],
+  "recipes": {
+    "branch": {
+      "capacity": 16, "rate": 10, "lifetime": [1.6,1.6], "offset": [0,0,0], "qualityPriority": "critical",
+      "appearance": {"shape": "ribbon", "blend": "additive", "size": [0.106,0.077,0.029], "color": ["#42091f", "#771532", "#bf2134"], "opacity": [0.65,0.9,0.68,0.41], "emission": 1.53, "segments": 39}
+    },
+    "blossom": {
+      "capacity": 333, "rate": 232, "lifetime": [0.85,1.42], "spread": [0.23,0.26,0.19],
+      "appearance": {"shape": "glow", "blend": "additive", "size": [0.022,0.153,0.108,0.025], "color": ["#752061", "#e0326f", "#ff967e", "#e03863"], "opacity": [0.12,0.54,0.4,0], "emission": 1.07, "sizeRange": [0.28,1]}
+    }
+  },
+  "layers": [
+    {
+      "name": "Bent trunk", "group": "Wood", "recipe": "branch", "offset": [-1.46,0,0],
+      "motion": [{"type": "spline", "strength": 1, "points": [[0,0,0],[-0.15,0.34,0.1],[0.05,0.76,0],[0.36,0.96,-0.12],[0.19,1.33,-0.16],[0.58,1.55,0.08],[1.14,1.54,0.22],[1.52,1.96,0.09],[2.09,2.04,0.1],[2.54,2.28,0.15],[2.96,2.36,0.02]]}],
+      "appearance": {"size": [0.43,0.28,0.18,0.074,0.022]}
+    },
+    {
+      "name": "West fork", "group": "Wood", "recipe": "branch", "offset": [-1.27,1.33,-0.16],
+      "motion": [{"type": "spline", "strength": 1, "points": [[0,0,0],[-0.43,0.4,0.31],[-0.38,0.69,0.29],[-0.15,0.89,0.26],[-0.28,1.21,0.3]]}]
+    },
+    {
+      "name": "Heartwood", "group": "Wood", "recipe": "branch", "offset": [-0.88,1.55,0.08],
+      "motion": [{"type": "spline", "strength": 1, "points": [[0,0,0],[-0.01,0.42,0.08],[0.2,0.73,0.04],[0.16,0.96,0.06],[0.46,1.19,0.06]]}]
+    },
+    {
+      "name": "Bough", "group": "Wood", "recipe": "branch", "offset": [-0.32,1.54,0.22],
+      "motion": [{"type": "spline", "strength": 1, "points": [[0,0,0],[0.41,-0.18,-0.01],[1.17,-0.12,0.08],[1.65,-0.37,0.26],[2.06,-0.35,0.15]]}]
+    },
+    {
+      "name": "Spur", "group": "Wood", "recipe": "branch", "offset": [0.06,1.96,0.09],
+      "motion": [{"type": "spline", "strength": 1, "points": [[0,0,0],[0.27,0.48,-0.37],[0.79,0.7,0.01]]}]
+    },
+    {
+      "name": "Twig", "group": "Wood", "recipe": "branch", "offset": [-1.1,0.96,-0.12],
+      "motion": [{"type": "spline", "strength": 1, "points": [[0,0,0],[0.49,-0.04,0.18],[0.78,0.1,0.43],[1.18,-0.08,0.49]]}]
+    },
+    {
+      "name": "West arm", "group": "Wood", "recipe": "branch", "offset": [-1.1,0.96,-0.12],
+      "motion": [{"type": "spline", "strength": 1, "points": [[0,0,0],[-0.68,0.27,0.17],[-1.15,0.31,0.33],[-1.49,0.67,0.35]]}]
+    },
+    {
+      "name": "Runner", "group": "Wood", "recipe": "branch", "offset": [0.63,2.04,0.1],
+      "motion": [{"type": "spline", "strength": 1, "points": [[0,0,0],[0.62,-0.21,-0.05],[1.2,-0.13,0.01],[1.48,-0.31,0.15]]}]
+    },
+    {
+      "name": "East canopy", "group": "Canopy", "recipe": "blossom",
+      "emission": {"shape": "path", "path": [[0.63,2.04,0.1],[1.08,2.28,0.15],[1.5,2.36,0.02]]}
+    },
+    {
+      "name": "West canopy", "group": "Canopy", "recipe": "blossom",
+      "emission": {"shape": "path", "path": [[-1.65,2.02,0.13],[-1.42,2.22,0.1],[-1.55,2.54,0.14]]},
+      "appearance": {"color": ["#b00e46", "#ef1556", "#fd652e", "#f72e39"]}
+    },
+    {
+      "name": "Pink buds", "group": "Canopy", "recipe": "blossom",
+      "emission": {"shape": "path", "path": [[-0.68,2.28,0.12],[-0.72,2.51,0.14],[-0.42,2.74,0.14]]}
+    },
+    {
+      "name": "Lower petals", "group": "Canopy", "recipe": "blossom",
+      "emission": {"shape": "path", "path": [[0.85,1.42,0.3],[1.33,1.17,0.48],[1.74,1.19,0.37]]},
+      "appearance": {"color": ["#b00e46", "#ef1556", "#fd652e", "#f72e39"]}
+    },
+    {
+      "name": "Crest", "group": "Canopy", "recipe": "blossom",
+      "emission": {"shape": "path", "path": [[0.06,1.96,0.09],[0.33,2.44,-0.28],[0.85,2.66,0.1]]}
+    },
+    {
+      "name": "Low buds", "group": "Canopy", "recipe": "blossom",
+      "emission": {"shape": "path", "path": [[-0.61,0.92,0.06],[-0.32,1.06,0.31],[0.08,0.88,0.37]]},
+      "appearance": {"color": ["#b00e46", "#ef1556", "#fd652e", "#f72e39"]}
+    },
+    {
+      "name": "West buds", "group": "Canopy", "recipe": "blossom",
+      "emission": {"shape": "path", "path": [[-1.78,1.23,0.05],[-2.25,1.27,0.21],[-2.59,1.63,0.23]]}
+    },
+    {
+      "name": "Trailing blooms", "group": "Canopy", "recipe": "blossom",
+      "emission": {"shape": "path", "path": [[1.25,1.83,0.05],[1.83,1.91,0.11],[2.11,1.73,0.25]]},
+      "appearance": {"color": ["#b00e46", "#ef1556", "#fd652e", "#f72e39"]}
+    },
+    {
+      "name": "Petals", "group": "Wind", "capacity": 431, "rate": 151, "lifetime": [1.57,2.85], "velocity": [0.56,-0.63,0],
+      "spread": [0.28,0.35,0.32], "windResponse": 1,
+      "emission": {"shape": "path", "path": [[-2.42,1.72,0.26],[-1.53,2.33,0.1],[-0.22,2.49,0.24],[1.72,2.13,0.22]]},
+      "motion": [{"type": "curl", "frequency": 0.85, "speed": 0.68, "strength": 0.39},{"type": "oscillate", "axis": [0,1,0], "strength": 0.082, "frequency": 1.12}],
+      "appearance": {"shape": "spark", "blend": "additive", "size": [0.014,0.035,0.021], "color": ["#ffc19a", "#ff2969", "#fe6fa2"], "opacity": [0,0.92,0.71,0], "emission": 2.14, "aspect": 1.86, "sizeRange": [0.37,1]}
+    },
+    {
+      "name": "Paper moon", "group": "Dusk", "capacity": 1, "lifetime": [6,6], "offset": [1.2,1.88,-1.52],
+      "emission": {"duration": 6, "loop": true, "bursts": [{"count": 1}]},
+      "appearance": {"shape": "glow", "blend": "additive", "size": [1.92,2.11,1.92], "color": ["#eb421e", "#fb5830", "#eb421e"], "opacity": [0.65,0.96,0.65], "emission": 1.2}
+    },
+    {
+      "name": "Sun disc", "group": "Dusk", "capacity": 1, "lifetime": [6,6], "offset": [1.2,1.88,-1.53],
+      "emission": {"duration": 6, "loop": true, "bursts": [{"count": 1}]},
+      "appearance": {"shape": "sprite", "blend": "additive", "size": [1.79,1.81,1.79], "color": ["#fdaf5d", "#ff813e", "#fdaf5d"], "opacity": [0.68,0.86,0.68], "emission": 1.75, "texture": "builtin/vfx/orb"}
+    },
+    {
+      "name": "Evensong", "group": "Dusk", "capacity": 1, "lifetime": [6,6], "offset": [0,1.3,-1.8],
+      "emission": {"duration": 6, "loop": true, "bursts": [{"count": 1}]},
+      "appearance": {"shape": "glow", "blend": "additive", "size": [7,7.6,7], "color": ["#63164f", "#811247", "#63164f"], "opacity": [0.87,0.99,0.87], "emission": 0.47, "aspect": 0.7}
+    },
+    {
+      "name": "River mist", "group": "Dusk", "capacity": 30, "rate": 8, "lifetime": [2.3,3.7], "offset": [-0.58,0.16,0],
+      "radius": 2.11, "velocity": [0.22,0.07,0],
+      "appearance": {"shape": "sprite", "blend": "additive", "size": [1.61,2.44,2.91], "color": ["#390c3a", "#8f214f", "#5e112e"], "opacity": [0,0.29,0.25,0], "emission": 1, "aspect": 0.2, "softDistance": 0.2, "texture": "builtin/vfx/smoke_dense"}
+    },
+    {
+      "name": "Reeds", "group": "Dusk", "capacity": 627, "rate": 228, "lifetime": [1.2,2.75], "offset": [-0.7,0.02,0],
+      "radius": 2.08, "velocity": [0.19,0.055,0], "spread": [0.15,0.14,0.11],
+      "appearance": {"shape": "glow", "blend": "additive", "size": [0.004,0.036,0.012], "color": ["#ff2d66", "#ffb43e", "#d62a12"], "opacity": [0,0.88,0], "emission": 1.33, "sizeRange": [0.3,1]}
+    },
+    {
+      "name": "Cherry lights", "group": "Canopy", "capacity": 172, "rate": 91, "lifetime": [0.8,1.88],
+      "emission": {"shape": "path", "path": [[-2.42,1.72,0.26],[-1.53,2.33,0.1],[-0.22,2.49,0.24],[1.72,2.13,0.22]]},
+      "spread": [0.42,0.2,0.23], "windResponse": 0.35,
+      "appearance": {"shape": "sprite", "blend": "additive", "size": [0.03,0.18,0.05], "color": ["#ff8423", "#ffba62", "#ff4812"], "opacity": [0,0.94,0.69,0], "emission": 1.81, "sizeRange": [0.58,1], "texture": "builtin/vfx/spark"}
+    }
+  ]
+}

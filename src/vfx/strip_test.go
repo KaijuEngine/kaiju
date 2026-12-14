@@ -104,6 +104,126 @@ func TestHelixBeam(t *testing.T) {
 	}
 }
 
+func TestHelixTracksVerticalTarget(t *testing.T) {
+	e := stripFixture("beam")
+	l := &e.Layers[0]
+	l.Appearance.Coil, l.Appearance.Turns = .24, 3
+	h, _ := mustCompile(t, e).NewPool(1).Acquire()
+	h.Step(Tick, matrix.Vec3{})
+	start := l.Offset
+	// Cross the old reference switch on both sides of each vertical pole.
+	// Change only the target so age-driven rotation is frozen.
+	for _, y := range []matrix.Float{1, -1} {
+		var last matrix.Vec3
+		for i := -500; i <= 500; i++ {
+			target := start.Add(matrix.Vec3{matrix.Float(i) * .0001, y, 0})
+			h.SetTarget(target)
+			s := h.RenderSprites(0)
+			checkStrip(t, s, start, target, 48)
+			mid := s[24].Position.Subtract(s[24].Velocity.Scale(.5))
+			if d := mid.Subtract(start.Add(target).Scale(.5)).Length(); !finite(d) || matrix.Abs(d-.24) > 1e-5 {
+				t.Fatalf("invalid coil radius %v at %v", d, target)
+			}
+			if i > -500 && mid.Subtract(last).Length() > .0001 {
+				t.Fatalf("helix jumped from %v to %v at target %v", last, mid, target)
+			}
+			last = mid
+		}
+		h.SetTarget(start)
+		if len(h.RenderSprites(0)) != 0 {
+			t.Fatal("coincident ends must collapse the helix")
+		}
+	}
+}
+
+func TestHelixReplayWithoutRendering(t *testing.T) {
+	e := stripFixture("beam")
+	l := &e.Layers[0]
+	l.Appearance.Coil, l.Appearance.Turns = .2, 1
+	l.Rate, l.Capacity = 360, 128
+	l.Spread, l.Lifetime = matrix.Vec3{2, 2, 2}, matrix.Vec2{.1, .3}
+	pool := mustCompile(t, e).NewPool(2)
+	a, _ := pool.Acquire()
+	b, _ := pool.Acquire()
+	play := func(h Player, capture bool) []Sprite {
+		for i := range 90 {
+			angle := matrix.Float(i) * .15
+			h.SetTarget(matrix.Vec3{matrix.Sin(angle), 1, matrix.Cos(angle)})
+			h.Step(Tick, matrix.Vec3{})
+			if capture {
+				h.RenderSprites(0)
+			}
+		}
+		return h.RenderSprites(0)
+	}
+	want := slices.Clone(play(a, true))
+	if len(want) == 0 || !slices.Equal(want, play(b, false)) {
+		t.Fatal("helix frame depends on render frequency")
+	}
+	a.Restart()
+	if !slices.Equal(want, play(a, false)) {
+		t.Fatal("restart retained a previous beam frame")
+	}
+}
+
+func TestHelixRecompileAtVertical(t *testing.T) {
+	midpoint := func(x matrix.Float) matrix.Vec3 {
+		e := stripFixture("beam")
+		a := &e.Layers[0].Appearance
+		a.Coil, a.Turns = .24, 3
+		a.Target = matrix.Vec3{x, 1, 0}
+		h, _ := mustCompile(t, e).NewPool(1).Acquire()
+		h.Step(Tick, matrix.Vec3{})
+		return h.RenderSprites(0)[23].Position
+	}
+	if d := midpoint(.0447).Subtract(midpoint(.0448)).Length(); !finite(d) || d > .0001 {
+		t.Fatalf("editing the authored endpoint moved the midpoint by %v", d)
+	}
+}
+
+func TestHelixAnchorsWhilePaused(t *testing.T) {
+	e := stripFixture("beam")
+	l := &e.Layers[0]
+	l.Space, l.Attach, l.Aim = "local", "anchor:palm", "destination"
+	l.Appearance.Coil, l.Appearance.Turns = .24, 3
+	h, _ := mustCompile(t, e).NewPool(1).Acquire()
+	palm := matrix.Mat4Identity()
+	palm.Scale(matrix.Vec3{2, 3, 1})
+	palm.Rotate(matrix.Vec3{0, 0, 90})
+	palm.SetTranslation(matrix.Vec3{1, 2, 0})
+	start := palm.TransformPoint(l.Offset)
+	h.SetAnchor("palm", palm)
+	h.Step(Tick, matrix.Vec3{})
+	checkStrip(t, h.RenderSprites(0), start, palm.TransformPoint(l.Offset.Add(l.Appearance.Target)), 48)
+
+	aim := matrix.Mat4Identity()
+	var prev matrix.Vec3
+	for _, x := range []matrix.Float{.0447, .0448} {
+		end := start.Add(matrix.Vec3{x, 1, 0})
+		aim.SetTranslation(end)
+		h.SetAnchor("destination", aim)
+		s := h.RenderSprites(0)
+		checkStrip(t, s, start, end, 48)
+		if prev != (matrix.Vec3{}) && s[23].Position.Subtract(prev).Length() > .0001 {
+			t.Fatal("paused helix jumped across the vertical threshold")
+		}
+		prev = s[23].Position
+	}
+	override := start.Add(matrix.Vec3Up())
+	h.SetTarget(override)
+	checkStrip(t, h.RenderSprites(0), start, override, 48)
+	h.ClearTarget()
+	checkStrip(t, h.RenderSprites(0), start, aim.ExtractPosition(), 48)
+	if n := testing.AllocsPerRun(100, func() {
+		h.SetTarget(override)
+		h.RenderSprites(0)
+		h.ClearTarget()
+		h.RenderSprites(0)
+	}); n != 0 {
+		t.Fatalf("retargeting a local helix allocated %v times", n)
+	}
+}
+
 func TestRibbonHistoryFollowsMotion(t *testing.T) {
 	e := stripFixture("ribbon")
 	e.Layers[0].Appearance.Segments = 3

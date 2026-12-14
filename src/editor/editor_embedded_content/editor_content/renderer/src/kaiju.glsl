@@ -121,6 +121,9 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 	vec4 sceneIndirect;
 	vec4 clusterParams;
 	uvec4 clusterMasks[8];
+ vec4 skyGrids[2];
+ vec4 skyParams;
+ vec4 skyTint;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -508,12 +511,7 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 			return directShadowCalculation(normal, lightDir, lightIdx, shadowIndex);
 		}
 
-		float directShadowCalculation(vec3 normal, vec3 lightDir, int lightIdx, int shadowIndex) {
-			float depth = -(view * vec4(fragPos, 1.0)).z;
-			int count = min(cascadeCount, 3);
-			int layer = 0;
-			while (layer < count && depth > cascadePlaneDistances[layer]) ++layer;
-			if (layer >= count || depth < 0.0) return 0.0;
+		float sampleCascade(vec3 normal, vec3 lightDir, int lightIdx, int shadowIndex, int layer) {
 			mat4 lightMatrix = vertLights[lightIdx].matrix[layer];
 			vec3 coords = (lightMatrix * vec4(fragPos, 1.0)).xyz;
 			coords.xy = coords.xy * 0.5 + 0.5;
@@ -535,6 +533,23 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 				case 2: return cascadePCF(shadowMap[2], coords, slope, origin);
 				default: return 0.0;
 			}
+		}
+
+		float directShadowCalculation(vec3 normal, vec3 lightDir, int lightIdx, int shadowIndex) {
+			float depth = -(view * vec4(fragPos, 1.0)).z;
+			int count = min(cascadeCount, 3);
+			int layer = 0;
+			while (layer < count && depth > cascadePlaneDistances[layer]) ++layer;
+			if (layer >= count || depth < 0.0) return 0.0;
+			float shadow = sampleCascade(normal, lightDir, lightIdx, shadowIndex, layer);
+			float fraction = -cascadePlaneDistances.w;
+			if (fraction <= 0.0) return shadow;
+			float end = cascadePlaneDistances[layer];
+			float start = layer == 0 ? 0.0 : cascadePlaneDistances[layer-1];
+			float fade = end - (end - start) * fraction;
+			if (depth <= fade) return shadow;
+			float next = layer+1 < count ? sampleCascade(normal, lightDir, lightIdx, shadowIndex, layer+1) : 0.0;
+			return mix(shadow, next, smoothstep(fade, end, depth));
 		}
 
 		float spotShadowCalculation(vec4 fragPosLightSpace, vec3 normal, vec3 lightDir, float near, float far, int lightIdx) {

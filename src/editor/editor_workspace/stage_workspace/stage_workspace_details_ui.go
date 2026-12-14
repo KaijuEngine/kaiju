@@ -166,6 +166,7 @@ func (dui *WorkspaceDetailsUI) setupFuncs() map[string]func(*document.Element) {
 		"searchEntityData":        dui.searchEntityData,
 		"addEntityData":           dui.addEntityData,
 		"changeData":              dui.changeData,
+		"resetEffectParameter":    dui.resetEffectParameter,
 		"pasteEntityDataAsNew":    dui.pasteEntityDataAsNew,
 		"pasteEntityData":         dui.pasteEntityData,
 		"copyEntityData":          dui.copyEntityData,
@@ -530,6 +531,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		dui.doc.ApplySubtreeStyles(cpy)
 		return
 	}
+	dui.effectParameterRows(g, fieldDiv, bindIdx)
 	for i := range g.Fields {
 		for _, c := range fields[i].Children {
 			c.UI.Hide()
@@ -1137,6 +1139,9 @@ func (dui *WorkspaceDetailsUI) reloadTargetedValues() {
 
 func (dui *WorkspaceDetailsUI) commonChangeData(e *document.Element, isShaderData bool) bool {
 	root := e.Parent.Value().Parent.Value()
+	if !isShaderData && root.Attribute("data-parameter") != "" {
+		return dui.changeEffectParameter(root, e)
+	}
 	w := dui.workspace.Value()
 	sel := dui.selection()
 	if len(sel) == 0 {

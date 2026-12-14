@@ -7,13 +7,14 @@ import (
 	"testing"
 
 	"kaijuengine.com/rendering/gpu_enums"
+	vc "kaijuengine.com/rendering/vulkan_const"
 )
 
 func TestBuiltinComputeLayouts(t *testing.T) {
 	const dir = "../editor/editor_embedded_content/editor_content/renderer/spv"
 	paths, err := filepath.Glob(filepath.Join(dir, "*.comp.spv"))
-	if err != nil || len(paths) != 12 {
-		t.Fatalf("expected 12 embedded compute variants, found %d: %v", len(paths), err)
+	if err != nil || len(paths) != 22 {
+		t.Fatalf("expected 22 embedded compute variants, found %d: %v", len(paths), err)
 	}
 	for _, path := range paths {
 		file := filepath.Base(path)
@@ -32,6 +33,14 @@ func TestBuiltinComputeLayouts(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := reflected.ToDescriptorSetLayoutStructure().Types
+			// The scheduler shares the following simulation dispatch's set.
+			// The ribbon pass also uses the common three-buffer writer. Neither
+			// reads simulation state, so the compiler omits binding 2.
+			if file == vfxModules[vfxSchedule] || file == vfxModules[vfxRibbon] {
+				want = append(slices.Clone(want), DescriptorSetLayoutStructureType{
+					Binding: 2, Count: 1, Type: vc.DescriptorTypeStorageBuffer, Flags: vc.ShaderStageComputeBit,
+				})
+			}
 			host.DriverData.setup(&host.data)
 			if got := host.DriverData.DescriptorSetLayoutStructure.Types; !slices.Equal(got, want) {
 				t.Errorf("driver bindings %+v, reflected %+v", got, want)

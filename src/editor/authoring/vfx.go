@@ -14,8 +14,10 @@ import (
 	"slices"
 	"strings"
 
+	"kaijuengine.com/editor/authoring/vfxdoc"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/effects"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
@@ -92,18 +94,24 @@ func vfxObject(data []byte) (args, error) {
 }
 
 func encodeVFX(obj args) ([]byte, error) {
-	// Lua sends empty tables as objects. An empty motion stack or burst
-	// array explicitly clears the corresponding inherited recipe field.
-	normalize := func(raw any) {
-		l, _ := raw.(args)
-		if m, ok := l["motion"].(args); ok && len(m) == 0 {
-			l["motion"] = []any{}
-		}
-		emission, _ := l["emission"].(args)
-		if b, ok := emission["bursts"].(args); ok && len(b) == 0 {
-			emission["bursts"] = []any{}
+	// Lua sends empty tables as objects. An empty array explicitly clears
+	// the corresponding inherited recipe field.
+	clearArrays := func(obj args, keys ...string) {
+		for _, key := range keys {
+			if m, ok := obj[key].(args); ok && len(m) == 0 {
+				obj[key] = []any{}
+			}
 		}
 	}
+	normalize := func(raw any) {
+		l, _ := raw.(args)
+		clearArrays(l, "motion", "events", "bindings")
+		emission, _ := l["emission"].(args)
+		clearArrays(emission, "bursts", "triangles", "path")
+		appearance, _ := l["appearance"].(args)
+		clearArrays(appearance, "sizeKeys", "colorKeys", "opacityKeys")
+	}
+	clearArrays(obj, "parameters")
 	layers, _ := obj["layers"].([]any)
 	for _, layer := range layers {
 		normalize(layer)
@@ -115,6 +123,11 @@ func encodeVFX(obj args) ([]byte, error) {
 	data, err := json.MarshalIndent(obj, "", "  ")
 	if err != nil {
 		return nil, err
+	}
+	// A densely sampled surface can fit the source budget when whitespace
+	// around the vectors is omitted. The caller still checks the final size.
+	if len(data) >= maxVFXSource {
+		return json.Marshal(obj)
 	}
 	return append(data, '\n'), nil
 }
@@ -216,27 +229,71 @@ func (v *VFXDraft) edit(name string, a args) ([]byte, error) {
 	return encodeVFX(obj)
 }
 
+// Snapshot the CPU geometry directly in the draft. The potentially large
+// triangle list never needs to round-trip through the Lua VM.
+func (v *VFXDraft) bakeSurface(d *Document, a args) ([]byte, int, error) {
+	layer, _ := a["layer"].(string)
+	mesh, _ := a["mesh"].(string)
+	if layer == "" || mesh == "" {
+		return nil, 0, errors.New("vfx.bake_surface requires layer and mesh")
+	}
+	if d == nil {
+		d = &Document{} // Built-in primitives require no project assets.
+	}
+	verts, indices, err := d.Geometry(mesh)
+	if err != nil {
+		return nil, 0, err
+	}
+	points, err := effects.BakeSurfaceData(verts, indices)
+	if err != nil {
+		return nil, 0, err
+	}
+	// Clear even an inherited path. Leave timing and launch controls intact.
+	emission := args{"shape": "surface", "triangles": points, "path": []any{}}
+	data, err := v.edit("vfx.patch", args{"layer": layer, "set": args{"emission": emission}})
+	return data, len(points) / 3, err
+}
+
 // Revision identifies the exact authored bytes, including recipe metadata.
 func (v *VFXDraft) Revision() string { return fmt.Sprintf("%x", sha256.Sum256(v.Data)) }
 
 func (v *VFXDraft) info(report vfx.Report) args {
+	// The asset omits zero-valued fields. Always expose meaningful zeros
+	// to a script that wants to inspect or edit a declaration in place.
+	parameters := make([]args, len(report.Parameters))
+	for i, p := range report.Parameters {
+		def := args{"name": p.Name, "type": p.Type}
+		switch p.Type {
+		case "float":
+			def["min"], def["max"], def["default"] = p.Min, p.Max, p.Default
+		case "color":
+			def["color"] = p.Color
+		case "vector":
+			def["vector"] = p.Vector
+		}
+		parameters[i] = def
+	}
 	return args{"path": v.Path, "id": v.ID, "new": v.ID == "", "revision": v.Revision(),
-		"valid": true, "name": report.Name, "capacity": report.Capacity, "layers": report.Layers,
+		"valid": true, "name": report.Name, "capacity": report.Capacity, "layers": report.Layers, "parameters": parameters,
 		"textures": report.Textures, "meshes": report.Meshes, "renderCapacity": report.RenderCapacity}
 }
 
 // Reject misspelled selectors rather than accidentally acting on the active
 // effect, in particular when a caller meant to save to a different path.
 var vfxFields = map[string][]string{
-	"vfx.open":     {"path", "id"},
-	"vfx.create":   {"path", "name", "layer", "recipe", "preset", "source"},
-	"vfx.inspect":  {"path", "id", "layer", "source"},
-	"vfx.validate": {"path", "id", "layer", "source"},
-	"vfx.source":   {"path", "id"},
-	"vfx.patch":    {"layer", "set", "revision"},
-	"vfx.remove":   {"layer", "revision"},
-	"vfx.replace":  {"source", "revision"},
-	"vfx.save":     {"path", "revision"},
+	"vfx.compose":       {"source", "preset", "path", "group", "layer", "revision"},
+	"vfx.recipe":        {"layer", "name", "action", "revision"},
+	"vfx.open":          {"path", "id"},
+	"vfx.create":        {"path", "name", "layer", "recipe", "preset", "source"},
+	"vfx.inspect":       {"path", "id", "layer", "source"},
+	"vfx.validate":      {"path", "id", "layer", "source"},
+	"vfx.source":        {"path", "id"},
+	"vfx.patch":         {"layer", "set", "revision"},
+	"vfx.bake_surface":  {"layer", "mesh", "revision"},
+	"vfx.bake_platform": {"platform", "revision"},
+	"vfx.remove":        {"layer", "revision"},
+	"vfx.replace":       {"source", "revision"},
+	"vfx.save":          {"path", "revision"},
 }
 
 func checkVFXArgs(name string, a args) error {
@@ -276,6 +333,7 @@ func (v *VFXDraft) Call(ctx context.Context, d *Document, name string, a args) (
 	id, _ := a["id"].(string)
 	next := *v
 	var err error
+	var triangleCount int
 	switch name {
 	case "vfx.open":
 		next, err = openVFX(d, file, id)
@@ -316,6 +374,13 @@ func (v *VFXDraft) Call(ctx context.Context, d *Document, name string, a args) (
 		switch name {
 		case "vfx.add", "vfx.remove", "vfx.patch":
 			next.Data, err = v.edit(name, a)
+		case "vfx.compose", "vfx.recipe":
+			next.Data, err = v.production(d, name, a)
+		case "vfx.bake_surface":
+			next.Data, triangleCount, err = v.bakeSurface(d, a)
+		case "vfx.bake_platform":
+			platform, _ := a["platform"].(string)
+			next.Data, err = vfx.BakePlatform(v.Data, platform)
 		case "vfx.replace":
 			next.Data, err = vfxSource(a["source"])
 		case "vfx.save":
@@ -340,11 +405,20 @@ func (v *VFXDraft) Call(ctx context.Context, d *Document, name string, a args) (
 	if len(next.Data) > maxVFXSource {
 		return nil, errors.New("VFX source exceeds 1 MiB")
 	}
+	switch name {
+	case "vfx.remove", "vfx.patch", "vfx.replace", "vfx.bake_surface", "vfx.bake_platform":
+		if err := vfxdoc.CheckLocks(v.Data, next.Data); err != nil {
+			return nil, err
+		}
+	}
 	report, err := vfx.Validate(next.Data)
 	if err != nil {
 		return nil, err
 	}
 	info := next.info(report)
+	if triangleCount != 0 {
+		info["triangleCount"] = triangleCount
+	}
 	switch name {
 	case "vfx.source":
 		return string(next.Data), nil

@@ -1,22 +1,31 @@
-// The single-sample normal target has one free FP16 component. Integers
-// through 2047 are exact, so store a 6-bit ambient share of outgoing light
-// and a 5-bit diffuse reflectance. Zero leaves unlit surfaces untouched.
+// Reuse the normal target's FP16 alpha. Pack 14 bits into positive normal
+// half floats, leaving zero for unlit surfaces and avoiding subnormals.
 const vec3 indirectLuma = vec3(0.2126, 0.7152, 0.0722);
 
 bool indirectEnabled() {
-	return sceneSky.w > 0.0 && sceneIndirect.x > 0.0
+	return (sceneSky.w > 0.0 || skyParams.x > 0.0) && sceneIndirect.x > 0.0
 		&& (sceneIndirect.y > 0.0 || sceneIndirect.z > 0.0);
 }
 
-float indirectMaterial(vec3 ambient, vec3 radiance, vec3 diffuse) {
+float indirectMaterial(vec3 ambient, vec3 radiance, vec3 diffuse, float visibility) {
 	if (!indirectEnabled()) return 0.0;
 	float share = dot(ambient, indirectLuma) / max(dot(radiance, indirectLuma), 1e-6);
 	float reflectance = dot(diffuse, indirectLuma);
-	return round(clamp(share, 0.0, 1.0) * 63.0) * 32.0
-		+ round(sqrt(clamp(reflectance, 0.0, 1.0)) * 31.0);
+	uint albedo = uint(round(sqrt(clamp(reflectance, 0.0, 1.0)) * 31.0));
+	if (skyParams.x == 0.0)
+		return round(clamp(share, 0.0, 1.0) * 63.0) * 32.0 + float(albedo);
+	uint fraction = uint(round(clamp(share, 0.0, 1.0) * 31.0));
+	uint visible = uint(round(clamp(visibility, 0.0, 1.0) * 15.0));
+	return unpackHalf2x16(1024u + (visible << 10) + (fraction << 5) + albedo).x;
 }
 
-vec2 indirectResponse(float material) {
-	float reflectance = mod(material, 32.0) / 31.0;
-	return vec2(floor(material / 32.0) / 63.0, reflectance * reflectance);
+vec3 indirectResponse(float material) {
+	if (skyParams.x == 0.0) {
+		float albedo = mod(material, 32.0) / 31.0;
+		return vec3(floor(material / 32.0) / 63.0, albedo * albedo, 1.0);
+	}
+	if (material <= 0.0) return vec3(0.0, 0.0, 1.0);
+	uint data = packHalf2x16(vec2(material, 0.0)) - 1024u;
+	float albedo = float(data & 31u) / 31.0;
+	return vec3(float((data >> 5) & 31u) / 31.0, albedo * albedo, float(data >> 10) / 15.0);
 }

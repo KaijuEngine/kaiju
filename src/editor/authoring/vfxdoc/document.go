@@ -18,14 +18,15 @@ import (
 // Keep the authored overrides alongside the expanded effect. Re-encoding the
 // effect itself would flatten every recipe and lose source-only metadata.
 type source struct {
-	Schema  jsontext.Value            `json:"$schema,omitzero"`
-	Version int                       `json:"version"`
-	Name    string                    `json:"name"`
-	Seed    *uint64                   `json:"seed,omitzero"`
-	Wind    *matrix.Vec3              `json:"wind,omitzero"`
-	Markers map[string]matrix.Float   `json:"markers,omitzero"`
-	Recipes map[string]jsontext.Value `json:"recipes,omitzero"`
-	Layers  []layer                   `json:"layers"`
+	Schema     jsontext.Value            `json:"$schema,omitzero"`
+	Version    int                       `json:"version"`
+	Name       string                    `json:"name"`
+	Seed       *uint64                   `json:"seed,omitzero"`
+	Wind       *matrix.Vec3              `json:"wind,omitzero"`
+	Markers    map[string]matrix.Float   `json:"markers,omitzero"`
+	Parameters []vfx.Parameter           `json:"parameters,omitempty"`
+	Recipes    map[string]jsontext.Value `json:"recipes,omitzero"`
+	Layers     []layer                   `json:"layers"`
 }
 
 type layer struct {
@@ -154,7 +155,13 @@ func (d *Document) commitBytes(data []byte) error {
 	if bytes.Equal(data, d.Data()) {
 		return nil
 	}
-	r, err := d.prepare(data)
+	r, err := decode(data)
+	if err == nil {
+		err = checkLocked(&d.effect, &r.effect)
+	}
+	if err == nil && d.check != nil {
+		err = d.check(r.plan)
+	}
 	if err != nil {
 		return err
 	}
@@ -173,6 +180,7 @@ func (d *Document) commitBytes(data []byte) error {
 func (d *Document) Edit(change func(*vfx.Effect)) error {
 	e := d.effect
 	e.Markers = maps.Clone(e.Markers)
+	e.Parameters = slices.Clone(e.Parameters)
 	e.Layers = nil
 	e.Add(d.effect.Layers...)
 	change(&e)
@@ -181,6 +189,7 @@ func (d *Document) Edit(change func(*vfx.Effect)) error {
 	}
 	s := d.source
 	s.Version, s.Name = e.Version, e.Name
+	s.Parameters = e.Parameters
 	if e.Seed != d.effect.Seed {
 		s.Seed = &e.Seed
 	}
@@ -236,8 +245,72 @@ func (d *Document) Edit(change func(*vfx.Effect)) error {
 	return d.commit(s)
 }
 
+// RenameParameter changes explicit and inherited references in one undo
+// step. Editing expanded layers alone would leave even unused recipes broken.
+func (d *Document) RenameParameter(old, name string) error {
+	if old == name {
+		return nil
+	}
+	s := d.source
+	i := slices.IndexFunc(s.Parameters, func(p vfx.Parameter) bool { return p.Name == old })
+	if i < 0 {
+		return fmt.Errorf("unknown parameter %q", old)
+	}
+	s.Parameters = slices.Clone(s.Parameters)
+	s.Parameters[i].Name = name
+	rename := func(fields map[string]jsontext.Value) (bool, error) {
+		raw, ok := fields["bindings"]
+		if !ok {
+			return false, nil
+		}
+		var bindings []vfx.Binding
+		if err := json.Unmarshal(raw, &bindings); err != nil {
+			return false, err
+		}
+		changed := false
+		for i := range bindings {
+			if bindings[i].Parameter == old {
+				bindings[i].Parameter = name
+				changed = true
+			}
+		}
+		if changed {
+			data, err := json.Marshal(bindings)
+			if err != nil {
+				return false, err
+			}
+			fields["bindings"] = data
+		}
+		return changed, nil
+	}
+	s.Layers = slices.Clone(s.Layers)
+	for i := range s.Layers {
+		fields := maps.Clone(s.Layers[i].Overrides)
+		if _, err := rename(fields); err != nil {
+			return err
+		}
+		s.Layers[i].Overrides = fields
+	}
+	s.Recipes = maps.Clone(s.Recipes)
+	for id, raw := range s.Recipes {
+		var fields map[string]jsontext.Value
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			return err
+		}
+		if changed, err := rename(fields); err != nil {
+			return err
+		} else if changed {
+			s.Recipes[id], err = json.Marshal(fields, json.Deterministic(true))
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return d.commit(s)
+}
+
 // Patch precisely the edited fields, including explicit zero, false and []
-// overrides. Emission and appearance merge by member. Every other field,
+// overrides. Emission, appearance, cinematic and collision merge by member. Every other field,
 // including a flipbook layout or an array, replaces its entire value.
 func patch(fields map[string]jsontext.Value, before, after any) error {
 	a, b := reflect.ValueOf(before), reflect.ValueOf(after)
@@ -248,7 +321,7 @@ func patch(fields map[string]jsontext.Value, before, after any) error {
 		}
 		key, _, _ := strings.Cut(b.Type().Field(i).Tag.Get("json"), ",")
 		switch value.(type) {
-		case vfx.Emission, vfx.Appearance:
+		case vfx.Emission, vfx.Appearance, vfx.Cinematic, vfx.Collision:
 			obj := make(map[string]jsontext.Value)
 			if raw := fields[key]; raw != nil {
 				if err := json.Unmarshal(raw, &obj); err != nil {

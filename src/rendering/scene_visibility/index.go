@@ -114,6 +114,14 @@ func (idx *Index) buildOrdered(id, first, end, leaves int) bounds {
 	return n.box
 }
 
+// MaxRadiusSquared bounds every placement in a spatially ordered field.
+func (idx *Index) MaxRadiusSquared() matrix.Float {
+	if len(idx.radii) == 0 {
+		return matrix.FloatMax
+	}
+	return idx.nodeRadius(0).high
+}
+
 // Internal nodes precede their children, so exactly first/leafSize leaves
 // precede this node. Separating the two ranges gives the page-delta path
 // direct access by placement offset without another lookup table.

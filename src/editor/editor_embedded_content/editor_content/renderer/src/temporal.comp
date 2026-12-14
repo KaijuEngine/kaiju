@@ -1,21 +1,24 @@
 #version 450
 
 layout(local_size_x=8,local_size_y=8) in;
-layout(binding=0) uniform sampler2D scene[2];
+layout(binding=0) uniform sampler2D scene[3];
 layout(std430,binding=1) readonly buffer Previous { uint history[]; };
 layout(std430,binding=2) writeonly buffer Resolved { uint outputWords[]; };
 layout(push_constant) uniform Temporal {
 	mat4 previousVP;
 	vec4 cameraDepth;
-	uint valid; // 0 reset, 1 camera motion, 2 fixed camera
+	uint valid; // 0 reset, 1 camera motion, 2 fixed camera, bit 2 particle velocities
 };
 
 // On a stationary camera, a texel collects the eight different subpixel
 // samples of its own footprint. A depth test here would discard exactly the
 // coverage changes we need at leaf silhouettes. Limit history to local
 // colors and coverage so it cannot persist when an edge leaves the pixel.
-vec4 stationary(ivec2 p, ivec2 size, int i, vec4 current) {
-	vec4 prior = vec4(unpackHalf2x16(history[2*i]), unpackHalf2x16(history[2*i+1]));
+vec4 historyColor(int i) {
+	return vec4(unpackHalf2x16(history[2*i]), unpackHalf2x16(history[2*i+1]));
+}
+
+vec4 clipHistory(ivec2 p, ivec2 size, vec4 current, vec4 prior, float reuse) {
 	vec4 lo = current, hi = current;
 	for (int y = -1; y <= 1; ++y) {
 		for (int x = -1; x <= 1; ++x) {
@@ -26,7 +29,20 @@ vec4 stationary(ivec2 p, ivec2 size, int i, vec4 current) {
 			hi = max(hi, c);
 		}
 	}
-	return mix(current, clamp(prior, lo, hi), 0.875);
+	return mix(current, clamp(prior, lo, hi), reuse);
+}
+
+// Transparent layers have no single depth. Reproject with their coverage-
+// weighted velocity and cap reuse to account for changing opacity and overlap.
+vec4 particleHistory(ivec2 p, ivec2 size, vec4 current, vec4 motion) {
+	vec2 q = vec2(p) + vec2(size) * motion.xy / motion.a;
+	if (any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(size-1)))) return current;
+	ivec2 a = ivec2(floor(q)), b = min(a+1, size-1);
+	vec2 f = fract(q);
+	vec4 prior = mix(
+		mix(historyColor(a.y * size.x + a.x), historyColor(a.y * size.x + b.x), f.x),
+		mix(historyColor(b.y * size.x + a.x), historyColor(b.y * size.x + b.x), f.x), f.y);
+	return clipHistory(p, size, current, prior, mix(0.45, 0.75, min(motion.a, 1.0)));
 }
 
 // Reproject static surfaces using the previous jittered camera. Check each
@@ -76,13 +92,16 @@ void main() {
 	if (color.a == 0.0) color.rgb = vec3(0);
 	vec4 position = texelFetch(scene[1], p, 0);
 	float depth = 0.0;
+	vec4 motion = vec4(0);
+	if ((valid & 4u) != 0u) motion = texelFetch(scene[2], p, 0);
 	if ((floatBitsToUint(position.w) & 0x40000000u) != 0u) {
 		position.w = 1.0;
 		depth = dot(cameraDepth, position);
-		if (valid == 1u) color.rgb = accumulate(p, size, color.rgb, previousVP * position);
+		if ((valid & 3u) == 1u && motion.a < 0.01) color.rgb = accumulate(p, size, color.rgb, previousVP * position);
 	}
 	int i = p.y * size.x + p.x;
-	if (valid == 2u) color = stationary(p, size, i, color);
+	if (motion.a >= 0.01) color = particleHistory(p, size, color, motion);
+	else if ((valid & 3u) == 2u) color = clipHistory(p, size, color, historyColor(i), 0.875);
 	outputWords[2*i] = packHalf2x16(color.rg);
 	outputWords[2*i+1] = packHalf2x16(color.ba);
 	outputWords[2*size.x*size.y+i] = floatBitsToUint(depth);

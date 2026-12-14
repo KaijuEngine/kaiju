@@ -18,6 +18,7 @@ import (
 	cam "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/offscreen"
 )
 
@@ -85,7 +86,7 @@ func (s *previewScene) collect(ctx context.Context, d *Document, entities []stag
 				}
 			}
 		}
-		if e.Mesh != "" {
+		if e.Mesh != "" && s.meshes != nil {
 			data, ok := s.meshes[e.Mesh]
 			if !ok {
 				verts, ids, err := d.Geometry(e.Mesh)
@@ -142,11 +143,10 @@ func bits(f matrix.Float) uint32 { return math.Float32bits(float32(f)) }
 
 // Project geometry once and bin it into 16px tiles. The GPU evaluates
 // barycentric coverage and resolves visibility independently per pixel.
-func (s *previewScene) render(ctx context.Context, o previewOptions, mode uint32) (mcp.Result, error) {
+func (s *previewScene) frameCamera(o previewOptions) error {
 	width, height := o.Width, o.Height
-	nx, ny := (width+15)/16, (height+15)/16
 	if o.Camera != "" && !s.cameraFound {
-		return mcp.Result{}, errors.New("camera not found")
+		return errors.New("camera not found")
 	}
 	if !s.cameraFound {
 		s.at = s.lo.Add(s.hi).Scale(.5)
@@ -159,7 +159,15 @@ func (s *previewScene) render(ctx context.Context, o previewOptions, mode uint32
 		s.at = *o.LookAt
 	}
 	if s.fov < 1 || s.fov >= 179 || s.eye.Subtract(s.at).Cross(s.up).Length() < .00001 {
-		return mcp.Result{}, errors.New("invalid camera orientation or field of view")
+		return errors.New("invalid camera orientation or field of view")
+	}
+	return nil
+}
+func (s *previewScene) render(ctx context.Context, o previewOptions, mode uint32) (mcp.Result, error) {
+	width, height := o.Width, o.Height
+	nx, ny := (width+15)/16, (height+15)/16
+	if err := s.frameCamera(o); err != nil {
+		return mcp.Result{}, err
 	}
 	view := matrix.Mat4LookAt(s.eye, s.at, s.up)
 	focal := matrix.Float(height) * .5 / matrix.Tan(matrix.Deg2Rad(s.fov)*.5)
@@ -268,6 +276,29 @@ func (s *previewScene) render(ctx context.Context, o previewOptions, mode uint32
 }
 
 func (w *workspace) capture(ctx context.Context, args Args) (mcp.Result, error) {
+	if args["target"] == "production" {
+		d, err := w.a.Snapshot(ctx)
+		if err != nil {
+			return mcp.Result{}, err
+		}
+		if variation, ok := args["variation"].(string); ok && variation != "" {
+			v, found := w.variants[variation]
+			if !found {
+				return mcp.Result{}, errors.New("unknown variation")
+			}
+			d = v.doc
+		}
+		cfg, err := lighting.ReadProject(d.Files)
+		if err != nil {
+			return mcp.Result{}, err
+		}
+		if d.Lighting.Default.MemoryMiB > 0 {
+			cfg = d.Lighting
+		} else if w.previewLights != nil {
+			cfg = w.previewLights.config
+		}
+		return productionPreview(ctx, d, args, cfg)
+	}
 	if args["target"] == "vfx" {
 		return w.captureEffect(ctx, args)
 	}

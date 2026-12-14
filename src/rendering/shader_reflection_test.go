@@ -88,15 +88,39 @@ func TestReflectionPublishesOnlyACompleteInterface(t *testing.T) {
 	}
 }
 
+func TestSkinnedPBRSeparatesSkyFromJointStorage(t *testing.T) {
+	d := ShaderData{Name: "pbr_skinned"}
+	if err := ReflectShader(&d, map[string][]byte{
+		"Vertex": stockStage(t, "pbr_skinned.vert"), "Fragment": stockStage(t, "pbr.frag"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sd := d.Compile()
+	if !sd.skyField || sd.DescriptorCount(skyProbeBinding, vc.DescriptorTypeStorageBuffer) != 1 {
+		t.Fatal("missing view-owned sky probe binding")
+	}
+	if buffers := sd.DrawBuffers(); len(buffers) != 1 || buffers[0].Binding != jointBinding {
+		t.Fatal("only the joint block belongs to each instance")
+	}
+	for _, l := range sd.SelectLayout("Fragment").Layouts {
+		if l.Binding == skyProbeBinding {
+			l.Block.RuntimeStride = 8
+			if sd.validateInterface() == nil {
+				t.Fatal("accepted an incompatible sky probe stride")
+			}
+		}
+	}
+}
+
 func TestOversizedDescriptorArrayRejected(t *testing.T) {
 	tex := ShaderLayout{Kind: spirv.CombinedImageSampler, Type: "sampler2D", Binding: 1, Count: 1 << 30, Image: &spirv.Image{Dim: "2D"}}
-	if err := validateStages([]ShaderLayoutGroup{{Type: "Fragment", Layouts: []ShaderLayout{tex}}}); err == nil {
+	if err := validateStages([]ShaderLayoutGroup{{Type: "Fragment", Layouts: []ShaderLayout{tex}}}, "custom"); err == nil {
 		t.Fatal("accepted a material that cannot fit in an empty descriptor pool")
 	}
 	tex.Count = MaxMaterialTextures
 	shadow := tex
 	shadow.Count, shadow.Binding = 1, 2
-	if err := validateStages([]ShaderLayoutGroup{{Type: "Fragment", Layouts: []ShaderLayout{tex, shadow}}}); err == nil {
+	if err := validateStages([]ShaderLayoutGroup{{Type: "Fragment", Layouts: []ShaderLayout{tex, shadow}}}, "custom"); err == nil {
 		t.Fatal("material and shadows must fit in the same pool")
 	}
 }
@@ -227,7 +251,7 @@ func TestReflectionChecksPassAndPushRange(t *testing.T) {
 	if c.validatePush(84, compute) != nil || c.validatePush(80, compute) == nil || c.validatePush(84, uint32(vc.ShaderStageVertexBit)) == nil {
 		t.Fatal("incorrect push coverage")
 	}
-	if len(c.DrawBuffers()) != 0 || c.DescriptorCount(0, vc.DescriptorTypeCombinedImageSampler) != 2 || c.WorkGroups() != [3]uint32{8, 8, 1} {
+	if len(c.DrawBuffers()) != 0 || c.DescriptorCount(0, vc.DescriptorTypeCombinedImageSampler) != 3 || c.WorkGroups() != [3]uint32{8, 8, 1} {
 		t.Fatal("compute layout misclassified")
 	}
 }

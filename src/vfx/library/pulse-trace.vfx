@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "name": "Pulse Trace",
+  "seed": 131,
+  "parameters": [{"name": "health", "type": "color", "color": [0.04,0.92,0.55,1]}],
+  "recipes": {
+    "pulse": {
+      "capacity": 9, "rate": 6, "lifetime": [1.35,1.35], "offset": [-2.15,1.33,0.17],
+      "motion": [{"type": "spline", "strength": 1, "points": [[0,0,0],[0.47,0,0],[0.81,0,0],[1.2,0,0],[1.52,0,0],[1.64,0.15,0],[1.79,-0.16,0],[1.95,0.51,0],[2.16,-0.41,0],[2.36,0.24,0],[2.49,0,0],[2.7,0,0],[3.01,0,0],[3.36,0,0],[3.74,0,0],[4.3,0,0]]}],
+      "bindings": [{"parameter": "health", "target": "color"}],
+      "appearance": {"shape": "ribbon", "blend": "additive", "size": [0.01,0.044,0.036,0.008], "color": ["#bcffff", "#ffffff", "#cdffff"], "opacity": [0,0.88,1,0.87,0], "emission": 2.2, "segments": 26}
+    }
+  },
+  "layers": [
+    {
+      "name": "Vital sign", "group": "Heartbeat", "recipe": "pulse", "qualityPriority": "critical"
+    },
+    {
+      "name": "Afterimage", "group": "Heartbeat", "recipe": "pulse",
+      "appearance": {"size": [0.01,0.13,0.11,0.01], "opacity": [0,0.27,0.29,0], "emission": 1}
+    },
+    {
+      "name": "Pulse head", "group": "Heartbeat", "recipe": "pulse", "rate": 1, "capacity": 2,
+      "appearance": {"shape": "glow", "segments": 0, "size": [0.03,0.23,0.21,0.01], "emission": 3.7}
+    },
+    {
+      "name": "Heartbeat", "group": "Heart", "capacity": 17, "rate": 11, "lifetime": [1.5,1.5], "offset": [0,1.88,0],
+      "motion": [{"type": "spline", "strength": 1, "points": [[0,0,0],[0.33,0.26,0],[0.69,0.3,0],[1.03,0.01,0],[1.12,-0.31,0],[0.91,-0.76,0],[0.44,-1.18,0],[0,-1.55,0],[-0.44,-1.18,0],[-0.91,-0.76,0],[-1.12,-0.31,0],[-1.03,0.01,0],[-0.69,0.3,0],[-0.33,0.26,0],[0,0,0]]}],
+      "appearance": {"shape": "ribbon", "blend": "additive", "size": [0.052,0.091,0.049], "color": ["#fc1209", "#ff064a", "#fc113a"], "opacity": [0.43,0.84,0.89,0.75,0.38], "emission": 2.32, "segments": 34}
+    },
+    {
+      "name": "Bleed", "group": "Heart", "capacity": 678, "rate": 490, "lifetime": [0.67,1.38], "offset": [0,1.33,0],
+      "emission": {"shape": "path", "path": [[0,0.55,0],[0.33,0.81,0],[0.69,0.85,0],[1.03,0.56,0],[1.12,0.24,0],[0.91,-0.21,0],[0.44,-0.63,0],[0,-1,0],[-0.44,-0.63,0],[-0.91,-0.21,0],[-1.12,0.24,0],[-1.03,0.56,0],[-0.69,0.85,0],[-0.33,0.81,0],[0,0.55,0]]},
+      "velocity": [0,0.22,0], "spread": [0.17,0.26,0.29],
+      "appearance": {"shape": "glow", "blend": "additive", "size": [0.03,0.048,0.009], "color": ["#ff9162", "#ff2c45", "#ff1d8a"], "opacity": [0.85,0.74,0.48,0], "emission": 1.94, "sizeRange": [0.18,1]}
+    },
+    {
+      "name": "Pulsar", "group": "Heart", "capacity": 1, "lifetime": [1.35,1.35], "offset": [0,1.33,0],
+      "emission": {"duration": 1.35, "loop": true, "bursts": [{"count": 1}]},
+      "appearance": {"shape": "glow", "blend": "additive", "size": [1.65,1.69,2.68,2.01,1.88,1.65], "color": ["#e4032c", "#fa1613", "#e4032c"], "opacity": [0.37,0.41,0.92,0.41,0.51,0.37], "emission": 1.07}
+    },
+    {
+      "name": "Stitches", "group": "Recovery", "capacity": 156, "rate": 70, "lifetime": [1.46,2.21], "offset": [0,0.01,0],
+      "velocity": [0,1.22,0], "spread": [0.16,0.12,0.17], "radius": 1.61,
+      "bindings": [{"parameter": "health", "target": "color"}],
+      "appearance": {"shape": "sprite", "blend": "additive", "size": [0.03,0.23,0.09], "color": ["#18ffb4", "#ffffff", "#e2fffa"], "opacity": [0,0.71,0.55,0], "emission": 2.13, "sizeRange": [0.33,1], "texture": "builtin/vfx/spark"}
+    },
+    {
+      "name": "Return", "group": "Recovery", "capacity": 4, "rate": 3, "lifetime": [1.3,1.3], "offset": [0,0.03,0],
+      "bindings": [{"parameter": "health", "target": "color"}],
+      "appearance": {"shape": "shockwave", "blend": "additive", "size": [0.71,2.37,3.23], "color": ["#ffffff", "#7bffff", "#1faba6"], "opacity": [0,0.81,0.47,0], "emission": 1.67}
+    }
+  ]
+}

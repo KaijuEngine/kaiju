@@ -21,6 +21,8 @@ import (
 )
 
 type GPUDevice struct {
+	skyShader                  *Shader
+	shadowCapacity             int
 	passes                     passScratch
 	submission                 submissionScratch
 	pacing                     framePacing
@@ -48,6 +50,7 @@ type GPUDevice struct {
 }
 
 type globalUniformBufferSet struct {
+	sky     *skyGPU
 	lights  viewLights
 	mapped  [maxFramesInFlight]unsafe.Pointer
 	buffers [maxFramesInFlight]gpu_types.Buffer
@@ -200,7 +203,7 @@ func (g *GPUDevice) createGlobalUniformBufferSet() (*globalUniformBufferSet, err
 	bufferSize := unsafe.Sizeof(*(*GlobalShaderData)(nil))
 	state := &globalUniformBufferSet{}
 	for i := range g.LogicalDevice.SwapChain.Images {
-		b, m, err := g.CreateBuffer(bufferSize, gpu_types.BufferUsageUniformBufferBit,
+		b, m, err := g.CreateBuffer(bufferSize, gpu_types.BufferUsageUniformBufferBit|gpu_types.BufferUsageStorageBufferBit,
 			gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
 		if err != nil {
 			g.destroyGlobalUniformBufferSet(state)
@@ -229,6 +232,10 @@ func (g *GPUDevice) destroyGlobalUniforms() {
 	for _, state := range g.globalUniforms {
 		g.destroyGlobalUniformBufferSet(state)
 	}
+	if g.skyShader != nil {
+		g.destroyShaderHandleImpl(g.skyShader.RenderId)
+		g.skyShader = nil
+	}
 	g.globalUniforms = nil
 	g.globalUniformBuffers = [maxFramesInFlight]gpu_types.Buffer{}
 	g.globalUniformBuffersMemory = [maxFramesInFlight]gpu_types.DeviceMemory{}
@@ -239,6 +246,7 @@ func (g *GPUDevice) destroyGlobalUniformBufferSet(state *globalUniformBufferSet)
 	if state == nil {
 		return
 	}
+	g.releaseSky(state, false)
 	for i := range maxFramesInFlight {
 		if state.mapped[i] != nil {
 			g.UnmapMemory(state.memory[i])
@@ -270,6 +278,7 @@ func (g *GPUDevice) deferGlobalUniformBufferSetDestroy(state *globalUniformBuffe
 	if state == nil {
 		return
 	}
+	g.releaseSky(state, true)
 	pd := bufferTrash{delay: maxFramesInFlight + 1}
 	for i := range maxFramesInFlight {
 		if state.mapped[i] != nil {
@@ -393,6 +402,12 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		return err
 	}
 	viewCamera := renderViewCameraForGlobals(view, camera)
+	profile := view.Options.Lighting
+	viewCamera = state.lights.profileCamera.configure(viewCamera, profile, g.shadowCapacity)
+	state.lights.sunOverride = matrix.Vec3{}
+	if profile.OverrideSun {
+		state.lights.sunOverride = profile.Sun()
+	}
 	viewLights := state.lights.captureGrid(viewCamera, lights, view.incrementalShadowView())
 	ubo := globalShaderDataForCamera(viewCamera, uiCamera, viewLights, runtime, screenSize)
 	if view.hasSky() {
@@ -403,6 +418,19 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 			view.IsEnabled() && viewCamera != nil && !viewCamera.IsOrthographic() &&
 			view.View.GeometryView() == GeometryShaded && !view.View.GeometryFrozen() {
 			g.temporal.prepare(g, view, &ubo)
+		}
+	}
+	// Two unused std140 components keep existing material layouts stable.
+	if profile.Enabled && ubo.CascadeCount > 0 {
+		if idx := viewLights.directionalShadowLightIndex(); idx >= 0 {
+			ubo.SceneIndirect[3] = profile.Contact
+			ubo.SceneSunRadiance[3] = matrix.Float(idx + 1)
+			if profile.Debug == "cascades" {
+				ubo.SceneIndirect[3] = -1
+			}
+			if profile.Debug == "contact" {
+				ubo.SceneIndirect[3] = -2 - profile.Contact
+			}
 		}
 	}
 	if view.Options.ClusteredLighting {
