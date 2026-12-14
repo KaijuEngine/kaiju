@@ -348,7 +348,7 @@ func captureVFX(ctx context.Context, data []byte, a Args) (mcp.Result, error) {
 		return mcp.Result{}, err
 	}
 	result := Args{"target": "vfx", "name": s.plan.Name(), "renderer": "CPU sprite diagnostic",
-		"limitations": "Approximate geometry, decals and blending. No project textures, scene depth, lights, distortion or post-processing. Use editor capture for final appearance.",
+		"limitations": "Approximate geometry, decals and blending. No project textures, cinematic shading, volumes, scene depth, lights, distortion or post-processing. Use editor capture for final appearance.",
 		"width":       o.Width, "height": o.Height, "columns": o.Columns, "rows": o.Rows(), "frames": frames,
 		"lookAt": o.LookAt, "span": o.Span, "solo": o.Solo, "moving": s.moving, "trigger": s.trigger, "overrides": o.Parameters.Clone()}
 	if len(frames) == 1 {

@@ -46,6 +46,17 @@ func vfxMillion(host *engine.Host) {
 	}
 	if os.Getenv("KAIJU_VFX_SMOKE") == "1" {
 		pass = "transparent"
+		switch os.Getenv("KAIJU_VFX_RESOLUTION") {
+		case "half":
+			budget.Resolution = effects.VFXHalf
+		case "quarter":
+			budget.Resolution = effects.VFXQuarter
+		case "adaptive":
+			budget.Resolution = effects.VFXAdaptive
+		case "", "full":
+		default:
+			panic("KAIJU_VFX_RESOLUTION must be full, half, quarter or adaptive")
+		}
 		layer.Appearance = vfx.Appearance{Shape: "smoke", Size: []matrix.Float{.15},
 			Color: []string{"#5686ff"}, Opacity: []matrix.Float{.05}}
 	}
@@ -103,6 +114,9 @@ func vfxMillion(host *engine.Host) {
 		pool, err = effects.ReserveCPU(host, plan, 1)
 	} else {
 		pool, err = effects.ReserveBudgeted(host, plan, 1, budget)
+		if budget.Resolution != effects.VFXFull {
+			pass = "vfx_reduced"
+		}
 	}
 	if err != nil {
 		panic(err)

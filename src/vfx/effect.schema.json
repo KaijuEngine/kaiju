@@ -443,6 +443,33 @@
       "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0, "maximum": 1 },
       "description": "Stable per-particle multiplier [min,max]. [0,0] resets to no variation."
     },
+    "materialMap": {
+      "type": "string",
+      "not": { "anyOf": [{ "enum": [".", ".."] }, { "pattern": "[/\\\\:\\u0000]|^\\s|\\s$" }] },
+      "description": "Project texture ID. Empty clears an inherited map."
+    },
+    "cinematic": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional material for glow, flame, smoke, spark, sprite, mesh and distortion. Distortion supports only normal, flow and erosion. Overrides merge by field.",
+      "properties": {
+        "lighting": { "enum": ["", "unlit", "lit", "sixWay"], "description": "Six-way billboard lighting requires both RGB maps instead of a normal map. Default unlit." },
+        "volume": { "type": "boolean", "description": "Render smoke as an ellipsoid with diameter size and vertical scale aspect. Cannot use normal or six-way maps." },
+        "density": { "type": "number", "minimum": 0, "maximum": 64, "description": "Volume density. Zero or omitted uses 1." },
+        "voxels": { "type": "integer", "minimum": 0, "maximum": 16, "not": { "const": 1 }, "description": "For volumes with a project texture, use an N by N atlas of row-major density slices in red (2 to 16). Zero disables slices." },
+        "pattern": { "enum": ["", "rings", "veins", "cells", "rays"], "description": "Animated opacity mask for billboards and meshes. Excludes volumes and distortion." },
+        "frequency": { "type": "number", "minimum": 0, "maximum": 128, "description": "Pattern frequency. Zero or omitted uses 4." },
+        "scattering": { "type": "number", "minimum": -0.95, "maximum": 0.95, "description": "Phase asymmetry for lit and six-way materials. Positive scatters forward." },
+        "shadow": { "type": "number", "minimum": 0, "maximum": 1, "description": "Approximate self-shadowing for lit and six-way materials." },
+        "erosion": { "type": "number", "minimum": 0, "maximum": 1, "description": "Dissolve threshold reached at the end of particle life." },
+        "edge": { "type": "number", "minimum": 0, "maximum": 16, "description": "Emission at the dissolve boundary. Requires erosion." },
+        "fresnel": { "type": "number", "minimum": 0, "maximum": 16, "description": "Emission at grazing angles." },
+        "flow": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": -128, "maximum": 128 }, "description": "UV cycles over one particle lifetime." },
+        "normal": { "$ref": "#/$defs/materialMap", "description": "Normal map for lit, Fresnel or distortion shading." },
+        "positive": { "$ref": "#/$defs/materialMap", "description": "Six-way map for positive X, Y and Z in RGB." },
+        "negative": { "$ref": "#/$defs/materialMap", "description": "Six-way map for negative X, Y and Z in RGB." }
+      }
+    },
     "appearance": {
       "type": "object",
       "additionalProperties": false,
@@ -467,6 +494,7 @@
           ]
         },
         "flipbook": { "$ref": "#/$defs/flipbook" },
+        "cinematic": { "$ref": "#/$defs/cinematic" },
         "sizeKeys": { "$ref": "#/$defs/curveKeys" },
         "colorKeys": { "$ref": "#/$defs/curveKeys" },
         "opacityKeys": { "$ref": "#/$defs/curveKeys" },

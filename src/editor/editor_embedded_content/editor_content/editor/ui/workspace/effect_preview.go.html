@@ -24,6 +24,10 @@
  #vfxTools #floor { width: 84px; }
  #vfxSide, #vfxView { top:calc(var(--ed-menu-bar-height) + 42px); height:calc(100% - var(--ed-menu-bar-height) - 42px - var(--ed-status-bar-height) - var(--vfx-track)); }
  #vfxSide { left:0; width:var(--vfx-left); padding:6px 10px; overflow-y:auto; border-right:1px solid #484340; }
+ #previewResolution { width:116px; }
+ #previewOverdrawLabel { width:58px; }
+ #previewOverdraw { width:16px; height:16px; }
+ @media (max-width: 1050px) { #previewResolution { width:92px; } }
  #vfxView { position:absolute; left:var(--vfx-left); width:calc(100% - var(--vfx-right) - var(--vfx-left)); pointer-events:none; }
  #vfxRight { right:0; top:var(--ed-menu-bar-height); height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height)); width:var(--vfx-right); border-left:1px solid #484340; background-color:#201F1E; }
  #vfxTracks { left:0; bottom:var(--ed-status-bar-height); height:var(--vfx-track); width:calc(100% - var(--vfx-right)); border-top:1px solid #514B47; }
@@ -107,6 +111,12 @@
  <img id="vfxView" src="square.png" />
  <div id="vfxSide" class="vfxPanel">
   <div class="toolRow"><select class="grow" id="vfxPreset" onchange="openPreset" title="Open an editable copy. Save creates a new project asset."><option value="" selected disabled>Effect library</option></select></div>
+  <div class="toolRow">
+   <select id="previewResolution" onchange="previewRender" title="Preview resolution for eligible weighted particles. Adaptive uses projected particle coverage.">
+    <option value="full" selected>Full</option><option value="half">Half</option><option value="quarter">Quarter</option><option value="adaptive">Adaptive</option>
+   </select>
+   <span class="faint" id="previewOverdrawLabel">Overdraw</span><input type="checkbox" id="previewOverdraw" onchange="previewRender" title="Visualize particle overlap in the preview and captures" />
+  </div>
   <div class="section">Effect</div>
   <input type="text" id="effectName" onsubmit="effectField" />
   <div id="sourceState">Built-in</div>
@@ -407,6 +417,34 @@
 				<button class="fxIcon" title="Choose a project texture" onclick="fxProjectTexture">&#xE2C8;</button>
 			</div>
 			<div id="fxFlipbook" class="fxRow"><span class="fxLabel">Cols / rows</span><input id="fxColumns" type="text" title="Flipbook columns" onsubmit="fxSubmit" /><input id="fxRows" type="text" title="Flipbook rows" onsubmit="fxSubmit" /></div>
+		</div>
+	</div>
+	<div id="fxCinematic" class="fxBox">
+		{{template "fxHeading" "Cinematic material"}}
+		<div class="fxBody">
+			<div id="fxLightingRow" class="fxRow"><span class="fxLabel">Lighting</span><select id="fxLighting" onchange="fxSubmit" title="Six-way lighting uses a pair of RGB maps on a billboard">
+				<option value="unlit">Unlit</option><option value="lit">Lit</option><option value="sixWay">Six-way maps</option>
+			</select></div>
+			<div id="fxSixWayFields" class="fxBody">
+				<div class="fxRow"><span class="fxLabel">Positive XYZ</span><button class="fxStretch" id="fxPositive" onclick="fxMap">Choose texture</button></div>
+				<div class="fxRow"><span class="fxLabel">Negative XYZ</span><button class="fxStretch" id="fxNegative" onclick="fxMap">Choose texture</button></div>
+			</div>
+			<div id="fxVolumeRow" class="fxRow"><span class="fxLabel">Volume</span><input id="fxVolume" type="checkbox" onchange="fxSubmit" title="Ray march smoke in an ellipsoid. Size sets width and aspect scales height." /></div>
+			<div id="fxDensityRow" class="fxRow"><span class="fxLabel">Density</span><input id="fxDensity" type="text" title="Volume density per meter, up to 64. Zero uses 1." onsubmit="fxSubmit" /></div>
+			<div id="fxVoxelsRow" class="fxRow"><span class="fxLabel">Atlas side</span><input id="fxVoxels" type="text" title="Use an N by N atlas of volume slices in red. Choose 2 to 16, or 0 for a flat mask." onsubmit="fxSubmit" /></div>
+			<div id="fxPatternRow" class="fxRow"><span class="fxLabel">Pattern</span><select id="fxPattern" onchange="fxSubmit" title="Animate a procedural opacity mask">
+				<option value="">None</option><option value="rings">Rings</option><option value="veins">Veins</option><option value="cells">Cells</option><option value="rays">Rays</option>
+			</select></div>
+			<div id="fxPatternFrequencyRow" class="fxRow"><span class="fxLabel">Frequency</span><input id="fxPatternFrequency" type="text" title="Pattern frequency up to 128. Zero uses 4." onsubmit="fxSubmit" /></div>
+			<div id="fxScatteringFields" class="fxBody">
+				<div class="fxRow"><span class="fxLabel">Scattering</span><input id="fxScattering" type="text" title="From -0.95 backward to 0.95 forward. Zero scatters evenly." onsubmit="fxSubmit" /></div>
+				<div class="fxRow"><span class="fxLabel">Self-shadow</span><input id="fxShadow" type="text" title="Approximate self-shadow strength from 0 to 1" onsubmit="fxSubmit" /></div>
+			</div>
+			<div id="fxFresnelRow" class="fxRow"><span class="fxLabel">Fresnel</span><input id="fxFresnel" type="text" title="Rim emission from 0 to 16" onsubmit="fxSubmit" /></div>
+			<div id="fxNormalMapRow" class="fxRow"><span class="fxLabel">Normal map</span><button class="fxStretch" id="fxNormalMap" onclick="fxMap">Choose texture</button></div>
+			<div class="fxRow"><span class="fxLabel">Flow U / V</span><input id="fxFlowU" type="text" title="Horizontal UV cycles over particle lifetime" onsubmit="fxSubmit" /><input id="fxFlowV" type="text" title="Vertical UV cycles over particle lifetime" onsubmit="fxSubmit" /></div>
+			<div class="fxRow"><span class="fxLabel">Erosion</span><input id="fxErosion" type="text" title="Dissolve threshold at death from 0 to 1" onsubmit="fxSubmit" /></div>
+			<div id="fxEdgeRow" class="fxRow"><span class="fxLabel">Edge glow</span><input id="fxEdge" type="text" title="Emission along the dissolve edge from 0 to 16" onsubmit="fxSubmit" /></div>
 		</div>
 	</div>
 </div>

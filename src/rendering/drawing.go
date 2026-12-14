@@ -82,9 +82,9 @@ func (d *RenderPassGroup) activeForView(view *RenderViewFrame) bool {
 	return d.MatchesLayer(view.LayerMask()) && (!view.Options.UIIsolation || d.renderPass.construction.Name == "ui_css")
 }
 
-// Avoid clearing and sampling a full-screen offset buffer when no distortion
-// survived capture. Retire destroyed batches even when the draw is skipped.
-func (d *RenderPassGroup) hasDistortion(view RenderViewFrame, device *GPUDevice) bool {
+// Avoid clearing and sampling an optional VFX pass when no sprites survived
+// capture. Retire destroyed batches even when the draw is skipped.
+func (d *RenderPassGroup) hasVisibleSprites(view RenderViewFrame, device *GPUDevice) bool {
 	for i := range d.draws {
 		groups := d.draws[i].instanceGroups
 		for j := range groups {
@@ -222,6 +222,7 @@ func (d *Drawings) matchGroup(sd *ShaderDraw, dg *Drawing) int {
 	for i := 0; i < len(sd.instanceGroups) && idx < 0; i++ {
 		g := &sd.instanceGroups[i]
 		if !g.gpuSprites && g.spriteBatch == sprites && g.static == nil && g.Mesh == dg.Mesh &&
+			(!sprites || g.spriteResolution == batch.Resolution && g.spriteMotion == batch.Motion && g.spriteSurface.matches(batch.Surface)) &&
 			g.EffectiveLayer() == dg.EffectiveLayer() &&
 			(g.MaterialInstance == dg.Material || g.MaterialInstance.Root.Value() == dg.Material) {
 			idx = i
@@ -550,7 +551,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 			if !rpGroup.activeForView(&view) {
 				continue
 			}
-			if rp.construction.Name == distortionPass && !rpGroup.hasDistortion(view, device) {
+			if (rp.construction.Name == distortionPass || rp.construction.Name == reducedPass) && !rpGroup.hasVisibleSprites(view, device) {
 				continue
 			}
 			if step.shadow && step.cascade >= 0 && step.cascade < MaxCascades {

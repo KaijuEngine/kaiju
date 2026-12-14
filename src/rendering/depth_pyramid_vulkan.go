@@ -18,14 +18,15 @@ func currentDepthEnabled() bool {
 	return mode == "1" || mode == "adaptive"
 }
 
-// The depth attachment belongs to the render pass. Add sampled usage only
-// on supported devices and keep the original layout for all later passes.
-func configureDepthPyramid(g *GPUDevice, a *RenderPassAttachmentDescriptionCompiled) bool {
-	if (!currentDepthEnabled() && os.Getenv("KAIJU_HIZ") != "1") || g == nil || !a.IsDepthFormat() ||
+// Reduced VFX and the optional depth pyramid both need nearest sampling
+// away from the current fragment. Determine support when creating the
+// opaque attachment, before either consumer may be registered.
+func configureOpaqueDepth(g *GPUDevice, a *RenderPassAttachmentDescriptionCompiled) (enablePyramid bool) {
+	if g == nil || !g.PhysicalDevice.IsValid() || !a.IsDepthFormat() ||
 		a.Samples != gpu_types.SampleCount1Bit || a.StoreOp != gpu_types.AttachmentStoreOpStore ||
 		a.FinalLayout != gpu_types.ImageLayoutDepthStencilAttachmentOptimal ||
 		a.Image.LayerCount != 1 || a.Image.MipLevels != 1 || a.Image.Tiling != gpu_types.ImageTilingOptimal ||
-		a.Image.Aspect != gpu_types.ImageAspectDepthBit || !g.PhysicalDevice.FindGraphicsFamiliy().IsCompute {
+		a.Image.Aspect != gpu_types.ImageAspectDepthBit {
 		return false
 	}
 	if g.PhysicalDevice.FormatProperties(a.Format).OptimalTilingFeatures&gpu_types.FormatFeatureSampledImageBit == 0 {
@@ -33,7 +34,7 @@ func configureDepthPyramid(g *GPUDevice, a *RenderPassAttachmentDescriptionCompi
 	}
 	a.Image.Usage |= gpu_types.ImageUsageSampledBit
 	a.Image.Filter = gpu_types.FilterNearest
-	return true
+	return (currentDepthEnabled() || os.Getenv("KAIJU_HIZ") == "1") && g.PhysicalDevice.FindGraphicsFamiliy().IsCompute
 }
 
 type gpuDepthPyramid struct {

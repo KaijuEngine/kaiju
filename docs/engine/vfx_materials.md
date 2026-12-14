@@ -24,6 +24,68 @@ impact mark. The editor's preview floor helps when positioning decals.
 Sprites, decals and meshes sample straight RGBA. Other textured shapes
 multiply their procedural opacity by the red channel. Lights have no texture.
 
+## Cinematic materials
+
+Open **Ashen Dawn** at 2.35 seconds. Its low fog uses a few broad volumes
+lit by a warm local light. The sparks use the ordinary additive shader.
+Only layers with cinematic settings need the additional material bindings
+at full resolution. Both paths keep the same 64-byte particle record.
+
+For a low smoke bank, try this `appearance` object on a smoke emitter
+whose center is 0.2 m above the floor.
+
+```json
+{
+  "shape": "smoke",
+  "size": [1.8, 3.5], "aspect": 0.22,
+  "color": ["#a8cee2", "#708aab"], "opacity": [0, 0.8, 0],
+  "cinematic": {
+    "volume": true, "lighting": "lit", "density": 2.4,
+    "scattering": 0.25, "shadow": 0.45, "flow": [-0.7, 0.1]
+  }
+}
+```
+
+| `appearance.cinematic` field | How to use it |
+|---|---|
+| `lighting` | `unlit` by default. Choose `lit` for sky, sun or directional lights and local point and spot lights. Use `sixWay` for baked billboard response. |
+| `positive`, `negative` | Pair of project texture IDs for `sixWay`. Linear RGB channels encode light from the local X, Y and Z axes, positive in one texture and negative in the other. +Y is up and +Z faces the camera. |
+| `normal` | Tangent-space RGB normal map for lit surfaces, Fresnel rims or distortion. Use the same flipbook grid as the artwork. Mutually exclusive with volumes and six-way maps. |
+| `scattering`, `shadow` | Lit particles only. Scattering ranges from −0.95 to 0.95. Positive values brighten backlighting. Shadow from 0 to 1 approximates attenuation within one particle. |
+| `volume`, `density` | Smoke only. Ray march a world-aligned ellipsoid up to opaque depth. Size sets X and Z diameters and aspect scales Y. Density per meter defaults to 1 and goes up to 64. |
+| `voxels` | Set 2–16 for a project density atlas. Without an atlas, volumes use procedural noise and an optional red-channel mask. |
+| `flow` | Two UV offsets over one lifetime, each from −128 to 128. Use on distortion with a normal map for animated refraction. |
+| `erosion`, `edge` | Dissolve over time with a final threshold from 0 to 1. Add edge emission from 0 to 16 when erosion is enabled. |
+| `fresnel` | Rim emission from 0 to 16. |
+| `pattern`, `frequency` | Animated opacity masks for surfaces. Choose `rings`, `veins`, `cells` or `rays`. Frequency defaults to 4 and goes up to 128. |
+
+These controls apply to glow, flame, smoke, spark, sprite and mesh.
+Distortion supports flow, erosion and normal maps. In a volume atlas,
+each flipbook frame contains an N × N grid of XY slices. For example,
+`"voxels": 4` gives 16 slices from −Z to +Z in row-major order with +Y
+at the top. Store linear density in red. Each frame must divide evenly
+into tiles. The shader interpolates between adjacent slices.
+
+### Motion and resolution
+
+For moving, full-resolution cinematic surfaces in a game with temporal
+antialiasing, enable motion vectors when reserving the effect.
+
+```go
+view, _ := host.RenderViews.Default()
+view.SetTemporalAA(true)
+pool, err := effects.ReserveBudgeted(host, plan, 8, effects.Budget{MotionVectors: true})
+```
+
+An extra pass reuses the visible instance buffers and accumulates
+coverage-weighted velocities in the primary view. The estimate uses
+particle velocity and previous camera projection. Rapid rotation, changing
+scale, discontinuous movement and overlapping layers can reduce accuracy.
+Volumes, distortion, reduced-resolution draws and diagnostics skip this pass.
+See [resolution options](vfx_resolution.md) for a different budget on dense
+smoke. Use [the attached editor example](../examples/automation/vfx-cinematic.lua)
+to review the actual Vulkan image. Headless CPU captures approximate the shapes.
+
 ## Pick artwork
 
 The following IDs work in the editor, headless diagnostic captures and

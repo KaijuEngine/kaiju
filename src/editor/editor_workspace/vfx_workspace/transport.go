@@ -28,6 +28,7 @@ type layerFilter struct{ mute, solo bool }
 
 type transport struct {
 	preview              previewPlayback
+	budget               effects.Budget
 	plan                 *vfx.Plan
 	trigger              string
 	parameters           vfx.ParameterValues
@@ -45,7 +46,7 @@ type transport struct {
 
 func (t *transport) replace(host *engine.Host, plan *vfx.Plan, reset bool) error {
 	// Keep the last good preview until all textures and draws have bound.
-	next, err := effects.New(host, plan)
+	next, err := effects.NewBudgeted(host, plan, t.budget)
 	if err != nil {
 		return err
 	}
@@ -57,7 +58,7 @@ func (t *transport) install(next previewPlayback, plan *vfx.Plan, reset bool) {
 	filters := make([]layerFilter, plan.Layers())
 	if reset || t.plan == nil {
 		t.close()
-		*t = transport{speed: 1, duration: 5, loop: true, hidden: t.hidden}
+		*t = transport{speed: 1, duration: 5, loop: true, hidden: t.hidden, budget: t.budget}
 	} else {
 		// Match by authored identity, not row index. A single in-place rename
 		// is unambiguous even though the new name has no match.

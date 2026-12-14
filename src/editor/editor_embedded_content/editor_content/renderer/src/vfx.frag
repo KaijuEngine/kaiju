@@ -1,14 +1,27 @@
 #version 460
 #define FRAGMENT_SHADER
+#ifdef VFX_CINEMATIC
+#define SAMPLER_COUNT 4
+#else
 #define SAMPLER_COUNT 1
+#endif
 #define LAYOUT_FRAG_COLOR 0
 #define LAYOUT_FRAG_TEX_COORDS 1
 #include "kaiju.glsl"
 
 layout(early_fragment_tests) in;
+#ifndef VFX_REDUCED
 layout(input_attachment_index = 0, binding = 2) uniform subpassInput opaqueDepth;
+#define vfxReadDepth() subpassLoad(opaqueDepth).r
+#endif
 flat layout(location = 2) in vec4 effect;
 flat layout(location = 3) in vec4 sheet;
+#ifdef VFX_CINEMATIC
+#include "vfx_cinematic.glsl"
+#endif
+#ifdef VFX_REDUCED
+#include "vfx_reduced.glsl"
+#endif
 
 // Invert the actual Vulkan clip transform. Works for both orthographic
 // and perspective views without carrying camera near/far per particle.
@@ -16,6 +29,10 @@ float eyeDepth(float z) {
     return (projection[3][2] - z * projection[3][3]) /
            (projection[2][2] - z * projection[2][3]);
 }
+#if defined(VFX_CINEMATIC) && !defined(VFX_MOTION)
+#include "vfx_lighting.glsl"
+#include "vfx_volume.glsl"
+#endif
 
 float hash(vec2 p) {
     vec3 v = fract(p.xyx * vec3(.1031,.1030,.0973));
@@ -29,6 +46,58 @@ float noise(vec2 p) {
     return mix(mix(hash(i), hash(i+vec2(1,0)),t.x),
                mix(hash(i+vec2(0,1)),hash(i+1.),t.x),t.y);
 }
+
+#ifdef VFX_CINEMATIC
+// Curated, seeded expressions share the same normalized-age clock, so
+// coverage in the color and motion passes agrees even on a paused frame.
+float patternMask(vec2 coords) {
+    int pattern = int(pc.optics.y);
+    float frequency = pc.optics.z;
+    float t = effect.y, seed = effect.z;
+    vec2 p = 2. * (coords + pc.controls.xy*t) - 1.;
+    float r = length(p);
+    float phase;
+    if (pattern == 2) { // rings
+        phase = r*frequency - t + seed;
+    } else if (pattern == 3) { // veins
+        vec2 q = .5 * frequency*p + seed*17.;
+        float warp = noise(q*1.7 + t) + .5*noise(q*3.1 - t);
+        phase = q.x + 1.4*warp + .34*sin(q.y*5. + t*6.28);
+    } else if (pattern == 4) { // moving Voronoi borders
+        vec2 q = .5 * frequency*p + seed*12.;
+        vec2 base = floor(q);
+        float first = 9., second = 9.;
+        for (int j=-1; j<=1; j++) {
+            for (int i=-1; i<=1; i++) {
+                vec2 cell = base + vec2(i,j);
+                vec2 offset = vec2(hash(cell), hash(cell+.719));
+                vec2 delta = cell + .5 + .35*sin((offset+t)*2.*PI) - q;
+                float d = dot(delta,delta);
+                second = min(second,max(first,d));
+                first = min(first,d);
+            }
+        }
+        phase = .5*min(1.,sqrt(second)-sqrt(first));
+    } else { // rays, integer count keeps the polar seam closed
+        float angle = atan(p.y,p.x+1e-7)/(2.*PI);
+        float count = max(1.,round(frequency));
+        float turn = angle + (seed+t)/count;
+        float variation = .5 + .27*sin(2.*PI*turn*7. + r) + .23*sin(2.*PI*turn*11. - t*2.*PI);
+        phase = turn*count + .52*variation + .12*sin(5.*r-t*2.*PI);
+        float d = abs(fract(phase+.5)-.5);
+        float aa = .5*fwidth(d);
+        float width = mix(.07,.3,variation);
+        float shaft = 1.-smoothstep(0.,width+aa,d);
+        float brightness = mix(.11,1.,variation*variation);
+        return .035 + brightness*mix(shaft,width,smoothstep(.04,.28,aa));
+    }
+    float d = abs(fract(phase+.5)-.5);
+    // At high minification converge to the average stripe coverage.
+    float aa = max(.015,.5*fwidth(d));
+    float coverage = 1.-smoothstep(.08-aa,.08+aa,d);
+    return .08 + .92*mix(coverage,.16,smoothstep(.08,.35,aa));
+}
+#endif
 
 float stroke(float d, float w, float aa) {
     return 1.0 - smoothstep(w-aa, w+aa, abs(d));
@@ -135,7 +204,7 @@ vec4 eclipse(vec2 p, vec3 tint) {
 // large world coordinates. Empty depth and surfaces outside the cylinder
 // never receive the decal, even if the proxy quad overlaps them.
 vec2 decalUV(inout float alpha) {
-    float z = subpassLoad(opaqueDepth).r;
+    float z = vfxReadDepth();
     if (z >= 1.) discard;
     float eyeZ = -eyeDepth(z);
     vec4 axis = projection * vec4(0.,0.,eyeZ,1.);
@@ -156,29 +225,42 @@ vec4 unpackAtlas(float value) {
     return vec4(1.,1.,frame % grid.x,frame / grid.x) / vec4(grid.xyxy);
 }
 
+#ifdef VFX_CINEMATIC
+void shadeParticle(inout vec3 rgb, inout float alpha) {
+    int shape = int(effect.x);
+#else
 void main() {
     int shape = int(effect.x);
     vec3 rgb = fragColor.rgb;
     float alpha = fragColor.a;
+#endif
     vec4 atlas = sheet;
     vec2 coords = fragTexCoords;
     // The outer envelope of these masks is zero outside the disk. Skip
     // depth, procedural noise and blending there. Keep texture derivatives
     // and derivative-based shapes out of divergent discard paths.
-    if (shape <= 3 && sheet.x == 0.) {
+    if (shape <= 3 && sheet.x == 0.
+#ifdef VFX_CINEMATIC
+        && pc.controls.z == 0. && pc.optics.x != 2. && pc.optics.y == 0.
+#endif
+    ) {
         vec2 q = coords * 2. - 1.;
         if (dot(q,q) >= 1.) discard;
     }
+#ifndef VFX_CINEMATIC
     if (shape == 13) {
         coords = decalUV(alpha);
         atlas = unpackAtlas(sheet.w);
-    } else if (effect.w > 0.0) {
-        float z = subpassLoad(opaqueDepth).r;
+    } else
+#endif
+    if (effect.w > 0.0) {
+        float z = vfxReadDepth();
         if (z < 1.0) {
             float separation = eyeDepth(z) - eyeDepth(gl_FragCoord.z);
             alpha *= smoothstep(0.0,1.0,separation * effect.w);
         }
     }
+#ifndef VFX_CINEMATIC
     if (shape == 10 || shape == 11) {
         // Feather overlapping ends to keep the core from doubling in
         // brightness at each joint. Sample both sides at the same strip UV.
@@ -186,13 +268,22 @@ void main() {
         coords.y = clamp(mix(sheet.x,sheet.y,coords.y+.5),0.,1.);
         atlas = unpackAtlas(sheet.w);
     }
+#endif
     vec2 p = coords * 2.0 - 1.0;
     float r = dot(p,p);
     if (atlas.x > 0.0) {
+#ifdef VFX_CINEMATIC
+        vec4 texel = materialSample(textures[0], coords);
+#ifndef VFX_MOTION
+        if (pc.optics.x > 0. && (shape == 6 || shape == 12))
+            texel.rgb = pbrSrgbToLinear(texel.rgb);
+#endif
+#else
         // Keep linear filtering inside this frame's texel centers.
         vec2 inset = 0.5 / vec2(textureSize(textures[0],0));
         vec2 uv = atlas.zw + mix(inset, atlas.xy-inset, coords);
         vec4 texel = texture(textures[0],uv);
+#endif
         if (shape == 6 || shape == 12 || shape == 13) {
             rgb *= texel.rgb;
             alpha *= texel.a;
@@ -200,10 +291,24 @@ void main() {
             alpha *= texel.r;
         }
     }
+#ifdef VFX_CINEMATIC
+    if (pc.optics.y >= 2.) alpha *= patternMask(coords);
+#endif
+#ifdef VFX_MOTION
+    if (pc.surface.y > 0.) {
+        float unused;
+        alpha *= erodeSurface(coords,unused);
+    }
+#elif defined(VFX_CINEMATIC)
+    shadeSurface(rgb,alpha,coords);
+#endif
     if (shape == 0) {
         alpha *= exp(-4.8*r)*(1.-smoothstep(.45,1.,r));
     } else if (shape == 1) {
         vec2 uv = p*2.1 + vec2(effect.z*125.,effect.y*3.);
+#ifdef VFX_CINEMATIC
+        uv += 4.2*pc.controls.xy*vfxAxes.w;
+#endif
         float h = .5-p.y*.5;
         float n = noise(uv) + .38*noise(uv*2.7);
         p.x += (n-.69)*(.4+h);
@@ -217,10 +322,14 @@ void main() {
         if (alpha * envelope < .00095) discard;
 #endif
         vec2 uv = p*2.1 + vec2(effect.z*125.,effect.y*3.);
+#ifdef VFX_CINEMATIC
+        uv += 4.2*pc.controls.xy*vfxAxes.w;
+#endif
         float n = noise(uv)+.5*noise(uv*2.)+.25*noise(uv*4.);
         alpha *= envelope*smoothstep(.19,1.3,n);
     } else if (shape == 3) {
         alpha *= exp(-3.8*r)*(1.-smoothstep(.5,1.,r));
+#ifndef VFX_CINEMATIC
     } else if (shape == 4) {
         float radius = sqrt(r);
         rgb = mix(rgb, rgb*vec3(.31,1.,.92)+vec3(0.,.21*rgb.b,0.),
@@ -258,9 +367,40 @@ void main() {
         float d = sqrt(r)+.09*(n-.7);
         float ring = stroke(d-.72,.025,max(.004,fwidth(d)));
         alpha *= (.29+.71*ring)*smoothstep(.1,.85,n)*(1.-smoothstep(.78,.96,d));
+#endif
     }
+#ifdef VFX_CINEMATIC
+}
+
+void main() {
+#ifdef VFX_REDUCED
+    if (gl_FragCoord.z > vfxReadDepth()) discard;
+#endif
+    vec3 rgb = fragColor.rgb;
+    float alpha = fragColor.a;
+#ifndef VFX_MOTION
+#ifndef VFX_REDUCED
+    if (pc.controls.w == 1.) {
+        // Visualize rasterized proxies, including normally discarded texels.
+        // Overlap increases coverage in weighted mode and energy in additive.
+        rgb = vec3(1.,.21,.025);
+        alpha = .14;
+    } else
+#endif
+    if (isVolume()) shadeVolume(rgb,alpha);
+    else
+#endif
+    shadeParticle(rgb,alpha);
+#endif
     alpha = clamp(alpha,0.,1.);
-#ifdef OIT
+#ifdef VFX_CINEMATIC
+    rgb = clamp(rgb,vec3(0.),vec3(65504./32.));
+#endif
+#ifdef VFX_MOTION
+    // Accumulate coverage and weighted UV offsets together. Reprojection
+    // divides the resolved sum by total coverage at this pixel.
+    outColor = vec4(vfxMotion*alpha, 0., alpha);
+#elif defined(OIT)
     processFinalColor(vec4(rgb,alpha));
     if (sceneSky.w <= 0.0) outColor *= 1.0/32.0;
 #else

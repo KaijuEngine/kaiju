@@ -51,6 +51,7 @@ func (w *Workspace) inspectorFuncs() map[string]func(*document.Element) {
 		"fxBakeSurface":    func(*document.Element) { w.pickAsset("Surface") },
 		"fxClearMesh":      func(*document.Element) { w.editLayer(func(l *vfx.Layer) { l.Appearance.Mesh = "" }) },
 		"fxProjectTexture": func(*document.Element) { w.pickAsset("Texture") },
+		"fxMap":            w.pickCinematicMap,
 		"fxTexture": func(e *document.Element) {
 			w.editLayer(func(l *vfx.Layer) { setTexture(l, e.UI.ToSelect().Value()) })
 		},
@@ -95,6 +96,12 @@ func (s *inspectorState) fields(l *vfx.Layer) map[string]any {
 		"Aspect": &a.Aspect, "Soft": &a.SoftDistance,
 		"Columns": &a.Flipbook.Columns, "Rows": &a.Flipbook.Rows,
 	}
+	cm := &a.Cinematic
+	fields["Lighting"], fields["Volume"], fields["Density"] = &cm.Lighting, &cm.Volume, &cm.Density
+	fields["Voxels"], fields["Pattern"], fields["PatternFrequency"] = &cm.Voxels, &cm.Pattern, &cm.Frequency
+	fields["Scattering"], fields["Shadow"] = &cm.Scattering, &cm.Shadow
+	fields["Erosion"], fields["Edge"], fields["Fresnel"] = &cm.Erosion, &cm.Edge, &cm.Fresnel
+	fields["FlowU"], fields["FlowV"] = &cm.Flow[0], &cm.Flow[1]
 	vector := func(name string, v *matrix.Vec3) {
 		fields[name+"X"], fields[name+"Y"], fields[name+"Z"] = &v[0], &v[1], &v[2]
 	}
@@ -171,9 +178,15 @@ func inspectorText(id string, field any) string {
 		if id == "Blend" {
 			return cmp.Or(*p, "weighted")
 		}
+		if id == "Lighting" {
+			return cmp.Or(*p, "unlit")
+		}
 		return *p
 	case *matrix.Float:
-		if *p == 0 && (id == "Aspect" || id == "Intensity") {
+		if *p == 0 && id == "PatternFrequency" {
+			return "4"
+		}
+		if *p == 0 && (id == "Aspect" || id == "Intensity" || id == "Density") {
 			return "1"
 		}
 		// Show high rates in the same decimal notation as capacity and bursts.
@@ -227,6 +240,7 @@ func (w *Workspace) refreshInspector() {
 		s.point = w.showPage("Point", s.point, len(l.Emission.Path))
 	}
 	w.refreshProcedural(l)
+	w.refreshCinematic(l.Appearance)
 	texture := l.Appearance.Texture
 	shape := l.Appearance.Shape
 	w.fx("MeshRow").UI.SetVisibility(shape == "mesh")
@@ -355,6 +369,10 @@ func (w *Workspace) submitInspector(e *document.Element) {
 		w.fx("AnchorRow").UI.Show()
 		return
 	}
+	if id == "Lighting" && text == "sixWay" && current.Appearance.Cinematic.Lighting != "sixWay" {
+		w.pickSixWay()
+		return
+	}
 	if id == "NodeIndex" || id == "FaceIndex" {
 		s := &w.inspector
 		index, n := &s.face, len(current.Emission.Triangles)/3
@@ -474,6 +492,9 @@ func (s *inspectorState) setField(l *vfx.Layer, id, value string) error {
 			}
 		}
 	}
+	if err == nil {
+		syncCinematic(&l.Appearance)
+	}
 	return err
 }
 
@@ -485,6 +506,7 @@ func setShape(l *vfx.Layer, shape string) {
 	l.Aim = ""
 	a.Mesh, a.Segments, a.Coil, a.Turns, a.Target = "", 0, 0, 0, matrix.Vec3{}
 	a.Shape = shape
+	syncCinematic(a)
 	switch shape {
 	case "sprite":
 		if a.Texture == "" {
@@ -516,6 +538,9 @@ func setTexture(l *vfx.Layer, id string) {
 	tex, _ := vfx.BuiltinTexture(id)
 	l.Appearance.Texture = id
 	l.Appearance.Flipbook = tex.Flipbook
+	if id == "" || tex.ID != "" {
+		l.Appearance.Cinematic.Voxels = 0
+	}
 	if id == "" && l.Appearance.Shape == "sprite" {
 		l.Appearance.Shape = "glow"
 	}

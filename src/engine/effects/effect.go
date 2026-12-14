@@ -50,7 +50,12 @@ type Playback struct {
 
 // New is a convenience for one long-lived effect. For repeated plays use Reserve.
 func New(host *engine.Host, p *vfx.Plan) (*Playback, error) {
-	pool, err := Reserve(host, p, 1)
+	return NewBudgeted(host, p, Budget{})
+}
+
+// NewBudgeted reserves a single long-lived effect with the requested render settings.
+func NewBudgeted(host *engine.Host, p *vfx.Plan, budget Budget) (*Playback, error) {
+	pool, err := ReserveBudgeted(host, p, 1, budget)
 	if err != nil {
 		return nil, err
 	}
@@ -86,17 +91,18 @@ func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int, budget B
 		return nil, err
 	}
 	draws := make([]rendering.Drawing, count*p.Layers())
+	var surfaces []*rendering.VFXSurface
+	var motion *rendering.Material
 	var lightLayers []int
 	for i := range p.Layers() {
 		if p.Light(i) {
 			lightLayers = append(lightLayers, i)
 			continue
 		}
-		id := assets.MaterialDefinitionVFX
-		if p.Distortion(i) {
-			id = assets.MaterialDefinitionVFXDistortion
-		} else if p.Additive(i) {
-			id = assets.MaterialDefinitionVFXAdditive
+		c := p.Cinematic(i)
+		id := effectMaterial(c, p.Additive(i), p.Distortion(i), budget.Overdraw)
+		if !p.Additive(i) && !p.Distortion(i) && !budget.Overdraw {
+			id = weightedVFXMaterial(base, p, i, budget, id)
 		}
 		mat, err := host.MaterialCache().Material(id)
 		if err != nil {
@@ -119,7 +125,37 @@ func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int, budget B
 		if err != nil {
 			return nil, fmt.Errorf("layer %q: %w", p.LayerName(i), err)
 		}
-		draws[i] = rendering.Drawing{Mesh: mesh, Material: mat.CreateInstance([]*rendering.Texture{tex}), SkipShadows: true}
+		maps := []*rendering.Texture{tex}
+		if c != (vfx.Cinematic{}) || budget.Overdraw || id == assets.MaterialDefinitionVFXReduced {
+			if surfaces == nil {
+				surfaces = make([]*rendering.VFXSurface, p.Layers())
+			}
+			if n := c.Voxels; n > 0 {
+				cols, rows := p.AtlasGrid(i)
+				if tex.Width%(cols*n) != 0 || tex.Height%(rows*n) != 0 {
+					return nil, fmt.Errorf("layer %q: density atlas dimensions must be divisible by %d x %d", p.LayerName(i), cols*n, rows*n)
+				}
+			}
+			if motion == nil && budget.MotionVectors && !budget.Overdraw && !c.Volume && !p.Distortion(i) && id != assets.MaterialDefinitionVFXReduced {
+				motion, err = host.MaterialCache().Material(assets.MaterialDefinitionVFXMotion)
+				if err != nil {
+					return nil, err
+				}
+			}
+			surfaces[i] = effectSurface(c, budget.Overdraw)
+			// Always populate every descriptor. Unused auxiliary bindings
+			// alias the base texture and require no additional uploads.
+			maps = []*rendering.Texture{tex, tex, tex, tex}
+			for j, key := range [...]string{c.Normal, c.Positive, c.Negative} {
+				if key != "" {
+					maps[j+1], err = host.TextureCache().Texture(key, textures.TextureFilterLinear)
+					if err != nil {
+						return nil, fmt.Errorf("layer %q texture %q: %w", p.LayerName(i), key, err)
+					}
+				}
+			}
+		}
+		draws[i] = rendering.Drawing{Mesh: mesh, Material: mat.CreateInstance(maps), SkipShadows: true}
 	}
 	supported := false
 	if gpuMinCapacity > 0 && p.HasGPULayers(count, gpuMinCapacity) {
@@ -147,7 +183,16 @@ func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int, budget B
 			if k != i {
 				draws[k] = draws[i]
 			}
-			draws[k].ShaderData = &pool.slots[j].batches[i]
+			batch := &pool.slots[j].batches[i]
+			if surfaces != nil {
+				batch.Surface = surfaces[i]
+			}
+			if draws[k].Material != nil && draws[k].Material.Id == assets.MaterialDefinitionVFXReduced {
+				batch.Resolution = budget.Resolution
+			} else if motion != nil && batch.Surface != nil && !p.Distortion(i) && !p.Cinematic(i).Volume {
+				batch.Motion = motion
+			}
+			draws[k].ShaderData = batch
 		}
 	}
 	if len(lightLayers) != 0 {

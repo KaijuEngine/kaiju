@@ -156,6 +156,14 @@ return report
 - In the live editor, `kaiju.vfx.seek{time=1.4,solo="Echo"}` pauses and
   isolates Echo. Use `solo={}` to clear solos and `playing=true` to resume.
   Existing mute settings still apply. Run seek separately from edits.
+- For a live GPU preview, use `kaiju.vfx.preview{resolution="adaptive",overdraw=false}`.
+  Choose `full`, `half`, `quarter` or `adaptive` for eligible weighted particles.
+  In the VFX workspace these controls sit below the effect library.
+  Use `kaiju.vfx.seek{time=1.4,overdraw=true}` to inspect overlap at a fixed tick.
+  Read the requested settings from `kaiju.vfx.current().resolution` and
+  `.overdraw`. The workspace keeps them across edits, comparisons and live
+  captures. Omitted values stay unchanged. These controls require the live
+  editor and never change the saved effect.
 - Choose **Move source** or call `kaiju.vfx.preview{moving=true,time=1}`
   to test trails and distance emission. The source follows a horizontal
   circle of radius one every four seconds, sampled at each simulation tick.

@@ -19,7 +19,7 @@ func TestSchema(t *testing.T) {
 			MaxItems   int
 			Properties map[string]struct {
 				MaxItems int
-				Maximum  uint64
+				Maximum  float64
 				Enum     []string
 				AnyOf    []struct{ Enum []string }
 			}
@@ -59,7 +59,7 @@ func TestSchema(t *testing.T) {
 	check(Layer{}, slices.Sorted(maps.Keys(doc.Defs["layer"].Properties)), "recipe")
 	for name, value := range map[string]any{
 		"emission": Emission{}, "burst": Burst{}, "motion": Motion{},
-		"appearance": Appearance{}, "flipbook": Flipbook{},
+		"appearance": Appearance{}, "flipbook": Flipbook{}, "cinematic": Cinematic{},
 		"curveKey":  CurveKey{},
 		"collision": Collision{}, "event": Event{},
 		"parameter": Parameter{}, "binding": Binding{},

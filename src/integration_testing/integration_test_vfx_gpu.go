@@ -12,12 +12,15 @@ import (
 	"kaijuengine.com/vfx"
 )
 
-func init() { tests["vfx-gpu"] = vfxGPU }
+func init() {
+	tests["vfx-gpu"] = func(host *engine.Host) { vfxGPU(host, false) }
+	tests["vfx-gpu-cinematic"] = func(host *engine.Host) { vfxGPU(host, true) }
+}
 
 // Use deterministic spawn points and glow masks, which ignore random spin
 // and phase. Each layer has its own color channel and material pass so that
 // a missing indirect draw cannot be hidden by another working layer.
-func vfxGPU(host *engine.Host) {
+func vfxGPU(host *engine.Host, cinematic bool) {
 	view, _ := host.RenderViews.Default()
 	view.SetSkyEnvironment(rendering.SkyEnvironment{Exposure: 1})
 	host.PrimaryCamera().SetFOV(50)
@@ -41,6 +44,14 @@ func vfxGPU(host *engine.Host) {
 	}
 	right.Appearance.Blend = "weighted"
 	right.Appearance.Color = []string{"#0000ff", "#000096"}
+	if cinematic {
+		// A camera-facing sun makes the lighting independent of random
+		// billboard spin. Compare both indirect pipelines against CPU draws.
+		view.SetSkyEnvironment(rendering.SkyEnvironment{Exposure: 1,
+			SunDirection: matrix.Vec3{0, 0, 1}, SunRadiance: matrix.Vec3{3, 3, 3}})
+		left.Appearance.Cinematic = vfx.Cinematic{Lighting: "lit", Shadow: .6, Fresnel: .35}
+		right.Appearance.Cinematic = vfx.Cinematic{Lighting: "lit", Scattering: -.2}
+	}
 	must := func(err error) {
 		if err != nil {
 			panic(err)

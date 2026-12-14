@@ -38,9 +38,15 @@ func Validate(data []byte) (Report, error) {
 	}
 	textures := make(map[string]struct{})
 	meshes := make(map[string]struct{})
+	collect := func(a Appearance) {
+		textures[a.Texture] = struct{}{}
+		textures[a.Cinematic.Normal] = struct{}{}
+		textures[a.Cinematic.Positive] = struct{}{}
+		textures[a.Cinematic.Negative] = struct{}{}
+		meshes[a.Mesh] = struct{}{}
+	}
 	for _, r := range s.Recipes {
-		textures[r.Appearance.Texture] = struct{}{}
-		meshes[r.Appearance.Mesh] = struct{}{}
+		collect(r.Appearance)
 	}
 	report := Report{Name: p.name, Capacity: p.capacity, Layers: make([]LayerBudget, len(p.layers)), Parameters: p.Parameters()}
 	for i := range p.layers {
@@ -49,8 +55,7 @@ func Validate(data []byte) (Report, error) {
 		if l.events != nil {
 			report.Layers[i].EventBudget = l.events.budget
 		}
-		textures[l.texture] = struct{}{}
-		meshes[l.mesh] = struct{}{}
+		collect(s.Effect.Layers[i].Appearance)
 	}
 	report.RenderCapacity = p.RenderCapacity()
 	delete(meshes, "")

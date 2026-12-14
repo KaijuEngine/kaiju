@@ -45,9 +45,9 @@ func vfxLibrary(host *engine.Host) {
 	material.MeRoEmAo = matrix.Vec4{0, .92, 0, 1}
 	host.Drawings.AddDrawing(floor)
 	lib := vfx.Library()
-	const cols, width, height, caption = 6, 448, 252, 36
+	const cols, width, height, caption = 7, 448, 252, 36
 	const stride = height + caption
-	rows := (len(lib) + 9 + cols - 1) / cols
+	rows := (len(lib) + 12 + cols - 1) / cols
 	sheet := image.NewRGBA(image.Rect(0, 0, cols*width, rows*stride))
 	draw.Draw(sheet, sheet.Bounds(), image.NewUniform(color.RGBA{11, 13, 21, 255}), image.Point{}, draw.Src)
 	f, err := opentype.Parse(goregular.TTF)
@@ -55,15 +55,23 @@ func vfxLibrary(host *engine.Host) {
 	face, err := opentype.NewFace(f, &opentype.FaceOptions{Size: 16, DPI: 72})
 	must(err)
 	label := font.Drawer{Dst: sheet, Face: face, Src: image.NewUniform(color.RGBA{222, 225, 238, 255})}
-	// The three featured frames each span two rows and columns.
-	cell := 2 * cols
+	// Four featured frames occupy the upper left 4x4 cells.
+	cell := 0
 	add := func(p vfx.Preset, img *image.RGBA) {
 		x, y, span := 0, 0, 2
-		if p.ID == "arcane-charge" {
+		switch p.ID {
+		case "violet-ascension":
+		case "arcane-charge":
 			x = width * 2
-		} else if p.ID == "silkwing" {
-			x = width * 4
-		} else if p.ID != "violet-ascension" {
+		case "silkwing":
+			y = stride * 2
+		case "ashen-dawn":
+			x, y = width*2, stride*2
+			must(writeScreenshotImage(img, "integration_test_ashen_dawn.png"))
+		default:
+			if cell < 4*cols && cell%cols == 0 {
+				cell += 4
+			}
 			x, y, span = cell%cols*width, cell/cols*stride, 1
 			cell++
 		}
@@ -115,6 +123,8 @@ func vfxLibrary(host *engine.Host) {
 		eye, aim := matrix.Vec3{.6, 2.45, 4.95}, matrix.Vec3{0, 1, 0}
 		material.Activate()
 		switch p.ID {
+		case "ashen-dawn":
+			eye, aim = matrix.Vec3{0, 1.72, 4.8}, matrix.Vec3{0, 1.30, 0}
 		case "silkwing":
 			material.Deactivate()
 			eye, aim = matrix.Vec3{0, 1.28, 4}, matrix.Vec3{0, 1.28, 0}
@@ -139,7 +149,7 @@ func vfxLibrary(host *engine.Host) {
 			// burst, then cut directly to the next composition.
 			lead, frames := 0, 90
 			switch p.ID {
-			case "campfire", "lantern-glen", "solar-wind", "silver-rain", "silkwing":
+			case "campfire", "lantern-glen", "solar-wind", "silver-rain", "silkwing", "ashen-dawn":
 				lead = 110
 			case "frost-crown", "double-pulse", "verdant-mend":
 				frames = 60

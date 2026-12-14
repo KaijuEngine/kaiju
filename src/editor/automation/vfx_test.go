@@ -2,6 +2,7 @@ package automation
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"image/png"
 	"net/http/httptest"
@@ -48,6 +49,47 @@ func TestVFXLibrary(t *testing.T) {
  assert(f.open{path="Content/Fountain.vfx"}.name=="Ember fountain")
  assert(f.source():find("builtin/vfx/flame_turbulent",1,true))
  assert(f.create{preset="magma-vent"}.name=="Magma Vent")`)
+}
+
+func TestVFXCinematic(t *testing.T) {
+	for _, mode := range []string{"headless", "editor"} {
+		t.Run(mode, func(t *testing.T) {
+			_, project := contentProject(t)
+			h := Session(mode, project, Permissions{}).Handler()
+			run(t, h, `
+ local f=kaiju.vfx
+ f.create{recipe="builtin/campfire"}
+ f.patch{layer="Smoke",set={appearance={cinematic={lighting="lit",volume=true,density=2}}}}
+ f.patch{layer="Smoke",set={appearance={cinematic={flow={0,-1},shadow=0.5}}}}
+ local c=f.inspect{layer="Smoke"}.layer.appearance.cinematic
+ assert(c.lighting=="lit" and c.volume and c.density==2 and c.flow[2]==-1 and c.shadow==0.5)`)
+		})
+	}
+}
+
+type liveEffectPreview struct {
+	Adapter
+	name string
+	opts Args
+}
+
+func (p *liveEffectPreview) Invoke(_ context.Context, name string, opts Args) (any, error) {
+	p.name, p.opts = name, opts
+	return true, nil
+}
+
+func TestVFXLiveRenderSettings(t *testing.T) {
+	_, project := contentProject(t)
+	p := &liveEffectPreview{Adapter: project}
+	h := Session("editor", p, Permissions{}).Handler()
+	run(t, h, `local f=kaiju.vfx; f.create{recipe="builtin/campfire"}; f.preview{resolution="adaptive",overdraw=true}`)
+	if p.name != "vfx.preview" || p.opts["resolution"] != "adaptive" || p.opts["overdraw"] != true || p.opts["data"] == nil {
+		t.Fatal("missing live preview settings")
+	}
+	run(t, h, `kaiju.vfx.seek{time=1,overdraw=false}`)
+	if p.name != "vfx.preview" || p.opts["resolution"] != nil || p.opts["overdraw"] != false || p.opts["data"] != nil {
+		t.Fatal("seek must forward false and preserve omitted settings")
+	}
 }
 
 func TestVFXSession(t *testing.T) {
@@ -341,6 +383,8 @@ func TestVFXIsolation(t *testing.T) {
 		{h, "f.variation{name='Trial'};error('cancel')", "cancel"},
 		{h, "f.preview{solo='missing'}", "unknown"},
 		{h, "f.preview{trigger='missing'}", "unknown"},
+		{h, "f.preview{resolution='quarter'}", "live editor"},
+		{h, "f.preview{overdraw=true}", "live editor"},
 		{h, "f.profile{trigger='missing'}", "unknown"},
 		{h, "f.patch{layer='Smoke',set={rate=-2}}", "rate"},
 		{h, "f.patch{revision='old',set={seed=123}}", "revision"},

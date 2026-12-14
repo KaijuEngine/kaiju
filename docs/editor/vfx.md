@@ -17,7 +17,7 @@ the draft in memory. Save before closing the editor or disabling the workspace.
 
 ## Choose a starting effect
 
-![Vulkan gallery of all fifteen built-in effects](../img/vfx-library.png)
+![Vulkan gallery of the built-in effects](../img/vfx-library.png)
 
 Select a name in **Effect library** above the effect name. The original stays
 available for comparison and the first **Save** creates a project asset.
@@ -40,6 +40,7 @@ a useful frame to pause and edit.
 | Skyfall | `skyfall` | 1.04 s | Change the burst count on **Flying embers**. |
 | Event Horizon | `event-horizon` | 2.20 s | Change the vortex strength of **Inner orbit**. |
 | Solar Wind | `solar-wind` | 3.00 s | Solo **Polar jets** and compare the motion paths. |
+| Ashen Dawn | `ashen-dawn` | 2.35 s | Change the **Valley fog** density, then adjust the pattern frequency on **Sunbeams**. |
 | Arcane Charge | `arcane-charge` | 2.25 s | Drag **charge** from 0.5 to 1.5, change **tint** and fire **release**. |
 | Silkwing | `silkwing` | 2.50 s | Solo **Right scales** to see the wing surface. Adjust the curl frequency on **Golden dust**. |
 
@@ -1009,7 +1010,28 @@ host.OnClose.Add(pool.Close)
   four to approximate the original brightness. Sparse effects can visibly
   change. CPU layers and CPU fallback keep full density and storage.
 
+### Light smoke and preview at game resolution
+
+Open **Ashen Dawn** and pause at 2.35 s. Select **Valley fog** and expand
+**Cinematic material** in the layer inspector. Set **Lighting** to **Lit**.
+Try **Studio** and **Day** in the preview toolbar to change illumination.
+Lower **Density** to let the ground show through. Raise **Self-shadow**
+to darken the far side. For the light shafts, select **Sunbeams** and
+change **Pattern** from **Rays** to **Rings**.
+
+Use the resolution selector under **Effect library** to compare **Full**,
+**Half**, **Quarter** and **Adaptive** while paused. This affects shading
+of eligible weighted layers in the preview. The saved population and timing
+stay unchanged. See [material settings](../engine/vfx_materials.md#cinematic-materials),
+[resolution trade-offs](../engine/vfx_resolution.md) and the attached
+[Lua example](../examples/automation/vfx-cinematic.lua).
+
 ### Inspect overdraw
+
+Enable **Overdraw** next to the resolution selector. Bright areas show
+overlapping rasterized particle geometry, including transparent areas of
+the artwork. Solo individual layers to find large contributors. This is
+a visual guide. Use the GPU counters below for measurements.
 
 Untextured weighted glow, flame, smoke and spark billboards crop their
 footprint to a conservative opacity bound below the existing 0.001 discard
@@ -1047,6 +1069,9 @@ Set-Location ..
 .\kaijuengine.com.exe -integrationtest=automation-vfx
 .\kaijuengine.com.exe -integrationtest=violet-ascension
 .\kaijuengine.com.exe -integrationtest=vfx-materials
+.\kaijuengine.com.exe -integrationtest=vfx-cinematic
+.\kaijuengine.com.exe -integrationtest=vfx-gpu-cinematic
+.\kaijuengine.com.exe -integrationtest=vfx-reduced
 .\kaijuengine.com.exe -integrationtest=vfx-projection
 .\kaijuengine.com.exe -integrationtest=vfx-distortion
 .\kaijuengine.com.exe -integrationtest=helix-conduit
@@ -1054,13 +1079,20 @@ Set-Location ..
 .\kaijuengine.com.exe -integrationtest=solar-wind
 $env:KAIJU_VULKAN_VALIDATION = '0'
 .\kaijuengine.com.exe -integrationtest=campfire-alloc
+.\kaijuengine.com.exe -integrationtest=vfx-cinematic-alloc
 .\kaijuengine.com.exe -integrationtest=helix-alloc
 .\kaijuengine.com.exe -integrationtest=vfx-pool-alloc
 .\kaijuengine.com.exe -integrationtest=vfx-spatial-alloc
 .\kaijuengine.com.exe -integrationtest=vfx-million
 ```
 
-`vfx-gpu` requires GPU support and compares analytical and stateful layers
+`vfx-cinematic` checks six-way illumination, opaque clipping, atlas density,
+overdraw and temporal reprojection. `vfx-cinematic-alloc` warms up Ashen Dawn
+for 300 frames and checks another 300 frames for Go allocations and garbage
+collections. Set `KAIJU_ASHEN_DAWN_VIDEO` to a fresh MP4 path to record the
+next five seconds after measurement. `vfx-reduced` checks foreground silhouettes.
+
+`vfx-gpu` and `vfx-gpu-cinematic` require GPU support and compare analytical and stateful layers
 against CPU reference images, including a restart and a gap in rendering.
 `solar-wind` writes `solar-wind.png`. Set `KAIJU_SOLAR_IMAGE` to choose a
 path and `KAIJU_SOLAR_VIDEO` to save a six-second camera move at 60 FPS.

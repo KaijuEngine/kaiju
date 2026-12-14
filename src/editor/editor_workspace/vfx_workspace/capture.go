@@ -34,7 +34,7 @@ func (w *Workspace) BeginCapture(times []float64, solo []string, variation []byt
 			return nil, err
 		}
 	}
-	next, err := effects.New(w.Host, plan)
+	next, err := effects.NewBudgeted(w.Host, plan, w.player.budget)
 	if err != nil {
 		return nil, err
 	}
@@ -50,6 +50,7 @@ func (w *Workspace) BeginCapture(times []float64, solo []string, variation []byt
 
 func (w *Workspace) beginCapture(next previewPlayback, plan *vfx.Plan, duration float64, solo []string) *PreviewCapture {
 	c := &PreviewCapture{w: w}
+	c.player.budget = w.player.budget
 	c.player.install(next, plan, true)
 	c.player.moving = w.player.moving
 	if plan == w.model.Plan() {
@@ -119,7 +120,11 @@ func (c *PreviewCapture) Sample(at *float64) (map[string]any, error) {
 			visible += n
 		}
 	}
-	return map[string]any{"name": p.plan.Name(), "time": p.seconds(), "tick": p.frame, "visible": visible, "moving": p.moving, "trigger": p.trigger, "overrides": p.parameters.Clone()}, nil
+	return map[string]any{
+		"name": p.plan.Name(), "time": p.seconds(), "tick": p.frame, "visible": visible,
+		"moving": p.moving, "trigger": p.trigger, "overrides": p.parameters.Clone(),
+		"resolution": previewResolutions[p.budget.Resolution], "overdraw": p.budget.Overdraw,
+	}, nil
 }
 
 func (c *PreviewCapture) Close() {

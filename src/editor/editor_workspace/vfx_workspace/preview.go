@@ -64,9 +64,10 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	w.ed = ed
 	w.exposure = 1
 	actions := map[string]func(*document.Element){
-		"restart": func(_ *document.Element) { w.player.restart() },
-		"pause":   func(_ *document.Element) { w.player.paused = !w.player.paused },
-		"wind":    func(_ *document.Element) { w.endComparison(); w.player.reverseWind() },
+		"restart":       func(_ *document.Element) { w.player.restart() },
+		"pause":         func(_ *document.Element) { w.player.paused = !w.player.paused },
+		"wind":          func(_ *document.Element) { w.endComparison(); w.player.reverseWind() },
+		"previewRender": w.changeRenderSettings,
 		"previewTrigger": func(e *document.Element) {
 			w.endComparison()
 			w.player.trigger = e.UI.ToSelect().Value()
@@ -300,8 +301,10 @@ func (w *Workspace) Update(dt float64) {
 
 var studios = [...]rendering.SkyEnvironment{
 	{Zenith: matrix.Vec3{.002, .003, .01}, Horizon: matrix.Vec3{.017, .019, .032}, Ground: matrix.Vec3{.004, .004, .01}},
-	{Zenith: matrix.Vec3{.04, .04, .04}, Horizon: matrix.Vec3{.15, .15, .15}, Ground: matrix.Vec3{.03, .03, .03}},
-	{Zenith: matrix.Vec3{.08, .25, .63}, Horizon: matrix.Vec3{.67, .82, 1}, Ground: matrix.Vec3{.1, .09, .07}},
+	{Zenith: matrix.Vec3{.04, .04, .04}, Horizon: matrix.Vec3{.15, .15, .15}, Ground: matrix.Vec3{.03, .03, .03},
+		SunDirection: matrix.Vec3{-.6, .48, .64}, SunRadiance: matrix.Vec3{3, 2.9, 2.75}},
+	{Zenith: matrix.Vec3{.08, .25, .63}, Horizon: matrix.Vec3{.67, .82, 1}, Ground: matrix.Vec3{.1, .09, .07},
+		SunDirection: matrix.Vec3{.6, .8, 0}, SunRadiance: matrix.Vec3{4, 3.8, 3.4}},
 }
 
 type playbackReadout struct {
@@ -376,6 +379,7 @@ func (w *Workspace) compare() {
 	}
 	plan, err := vfx.Parse(w.baseline)
 	if err == nil {
+		w.original.budget = w.player.budget
 		err = w.original.replace(w.Host, plan, true)
 	}
 	if err != nil {

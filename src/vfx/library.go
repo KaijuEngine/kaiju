@@ -33,6 +33,7 @@ var presets = []Preset{
 	{"skyfall", "Skyfall", "Cinematic", "A falling comet breaks into a shower of fiery fragments.", 1.04},
 	{"event-horizon", "Event Horizon", "Cinematic", "A dark star with opposing accretion streams collapses in a flash.", 2.2},
 	{"solar-wind", "Solar Wind", "Cinematic", "A dense rotating disk surrounds two polar jets.", 3},
+	{"ashen-dawn", "Ashen Dawn", "Cinematic", "A miniature sun lights drifting ash and low fog as flecks of fire rise through its corona.", 2.35},
 	{"arcane-charge", "Arcane Charge", "Gameplay", "Adjust charge, tint and drift, then trigger release for a ring and a starburst.", 2.25},
 	{"silkwing", "Silkwing", "Magic", "Trace luminous wings with splines, mesh surface dust and timed gradients.", 2.5},
 }

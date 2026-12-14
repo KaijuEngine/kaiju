@@ -421,6 +421,9 @@ type DrawInstanceGroup struct {
 	hasOrderedUI      bool
 	shadowCaster      bool
 	spriteBatch       bool
+	spriteSurface     *VFXSurface
+	spriteMotion      *Material
+	spriteResolution  VFXResolution
 	gpuSprites        bool
 	spriteCapacity    int
 	// journal collects changes reported by the group's instances, and round
@@ -511,6 +514,9 @@ func (d *DrawInstanceGroup) syncViewStateTemplates() {
 func (d *DrawInstanceGroup) AddInstance(instance DrawInstance) {
 	if batch, ok := instance.(*SpriteBatch); ok {
 		d.spriteBatch = true
+		d.spriteSurface = batch.Surface
+		d.spriteMotion = batch.Motion
+		d.spriteResolution = batch.Resolution
 		d.gpuSprites = batch.GPU != nil
 		d.spriteCapacity += cap(batch.Sprites)
 	}

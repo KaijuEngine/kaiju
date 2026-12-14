@@ -29,7 +29,7 @@ var vfxMethods = []method{
 	table("vfx.add", session.Draft, "kaiju.vfx.add{name='Pulse',recipe='builtin/shockwave'} appends a layer. Other builtin/ recipes include spiral, smoke, sparks, beam, ribbon, mesh, decal, distortion and light.", effectCall),
 	table("vfx.remove", session.Draft, "kaiju.vfx.remove{layer='Pulse'} removes a named layer.", effectCall),
 	table("vfx.profile", session.Read, "kaiju.vfx.profile{time=2} replays the seeded CPU simulation and reports timings and per-layer live, peak and dropped counts. Optional path, id, variation, layer, parameters={charge=0.5}, moving=true for circular motion or trigger='release' at tick zero. Omitted parameters use authored defaults.", effectCall),
-	table("vfx.preview", session.Command, "kaiju.vfx.preview{time=1.2,playing=false} publishes this draft after success. Optional solo layer, variation, moving=true for circular motion or trigger='release' at tick zero (empty string clears). Pass parameters={charge=0.5,tint={1,0,0,1}} to replace preview overrides, {} to clear. Use kaiju.render.capture{target='vfx',times={0.5,1,2},columns=3} for a PNG contact sheet.", effectCall),
+	table("vfx.preview", session.Command, "kaiju.vfx.preview{time=1.2,playing=false} publishes this draft after success. Optional solo layer, variation, moving=true for circular motion or trigger='release' at tick zero (empty string clears). Pass parameters={charge=0.5,tint={1,0,0,1}} to replace preview overrides, {} to clear. The live editor accepts resolution='full'|'half'|'quarter'|'adaptive' and overdraw=true|false. Use kaiju.render.capture{target='vfx',times={0.5,1,2},columns=3} for a PNG contact sheet.", effectCall),
 	table("vfx.variation", session.Command, "kaiju.vfx.variation{name='Windy'} keeps this draft private in the session. Use vfx.open{variation='Windy'} to edit it or vfx.preview{variation='Windy'} to apply.", effectCall),
 	table("vfx.variations", session.Read, "kaiju.vfx.variations() lists private VFX drafts, paths and revisions.", effectCall),
 	table("vfx.discard", session.Command, "kaiju.vfx.discard{name='Windy'} drops one private draft. Optional revision.", effectCall),
@@ -280,6 +280,11 @@ func (b *batch) previewEffect(name string, a Args) (any, error) {
 	for key, value := range a {
 		switch key {
 		case "time", "playing", "solo", "moving", "trigger", "parameters":
+			opts[key] = value
+		case "resolution", "overdraw":
+			if !b.fx.live {
+				return nil, fmt.Errorf("VFX %s requires a live editor preview", key)
+			}
 			opts[key] = value
 		case "variation":
 			if name == "vfx.seek" {

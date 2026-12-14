@@ -68,6 +68,7 @@ type Layer struct {
 
 type Appearance struct {
 	Shape        string         `json:"shape"`
+	Cinematic    Cinematic      `json:"cinematic,omitzero"`
 	Blend        string         `json:"blend,omitempty"`
 	SoftDistance matrix.Float   `json:"softDistance,omitempty"`
 	Texture      string         `json:"texture,omitempty"`
@@ -209,6 +210,7 @@ type layerPlan struct {
 	curve                                  *[samples]sample
 	variation                              *styleVariation
 	bindings                               *bindingPlan
+	cinematic                              *Cinematic
 }
 
 // Plan owns its baked curves and never retains the author's slices.
@@ -240,6 +242,15 @@ func (p *Plan) Distortion(i int) bool   { return int(p.layers[i].shape)&15 == di
 func (p *Plan) Light(i int) bool        { return int(p.layers[i].shape)&15 == lightShape }
 func (p *Plan) Additive(i int) bool     { return p.layers[i].additive }
 
+// AtlasGrid returns flipbook columns and rows before any voxel subdivision.
+func (p *Plan) AtlasGrid(i int) (int, int) {
+	if p.layers[i].texture == "" {
+		return 1, 1 // bit 14 is also used for untextured billboard coverage
+	}
+	mode := int(p.layers[i].shape)
+	return 1 + (mode>>14)&31, 1 + (mode>>19)&31
+}
+
 // RGBATexture identifies the shapes that sample straight color and alpha
 // in vfx.frag. Other textured shapes multiply opacity by the red channel.
 func (p *Plan) RGBATexture(i int) bool {
@@ -250,7 +261,8 @@ func (p *Plan) RGBATexture(i int) bool {
 // streaks. Other shapes can trim the transparent corners of the quad.
 func (p *Plan) FullQuad(i int) bool {
 	shape := int(p.layers[i].shape) & 15
-	return shape == spriteShape || shape == sparkShape || shape == arcShape ||
+	return p.layers[i].cinematic != nil && p.layers[i].cinematic.Volume ||
+		shape == spriteShape || shape == sparkShape || shape == arcShape ||
 		shape == beamShape || shape == ribbonShape || shape == decalShape
 }
 
@@ -382,6 +394,9 @@ func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Floa
 	p.additive = a.Blend == "additive"
 	if p.shape, err = a.renderMode(); err != nil {
 		return err
+	}
+	if err := p.compileCinematic(a); err != nil {
+		return fmt.Errorf("appearance.cinematic.%w", err)
 	}
 	if err := p.strip.compile(a, l.Capacity); err != nil {
 		return err

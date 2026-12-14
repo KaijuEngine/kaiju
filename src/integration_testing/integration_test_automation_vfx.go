@@ -117,6 +117,23 @@ func automationVFX(host *engine.Host) {
 				panic("missing preset contact sheet")
 			}
 			run(`local f=kaiju.vfx; local d=f.current(); assert(d.name=="Blue caldera" and d.dirty); f.save{path="Content/Caldera.vfx"}`)
+			cinematic, err := os.ReadFile("docs/examples/automation/vfx-cinematic.lua")
+			check(err)
+			sheet = run(string(cinematic))
+			check(os.WriteFile("integration_test_vfx_cinematic.png", sheet.PNG, 0600))
+			run(`local f=kaiju.vfx
+   local d=f.current()
+   assert(d.resolution=="half" and not d.overdraw and d.time==2.35)
+   assert(f.inspect{layer="Valley fog"}.layer.appearance.cinematic.density>3)`)
+			run(`kaiju.vfx.seek{time=2.35,overdraw=true}`)
+			heat := run(`assert(kaiju.vfx.current().overdraw)
+   kaiju.render.capture{target="vfx",time=2.35,width=1280,height=720}`)
+			if len(heat.PNG) == 0 || bytes.Equal(sheet.PNG, heat.PNG) {
+				panic("overdraw did not change live capture")
+			}
+			check(os.WriteFile("integration_test_vfx_overdraw.png", heat.PNG, 0600))
+			run(`kaiju.vfx.seek{time=2.35,resolution="full",overdraw=false}`)
+			run(`local f=kaiju.vfx; f.current(); f.save{path="Content/Inversion.vfx"}`)
 			procedural, err := os.ReadFile("docs/examples/automation/vfx-procedural.lua")
 			check(err)
 			sheet = run(string(procedural))

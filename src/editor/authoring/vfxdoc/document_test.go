@@ -34,6 +34,24 @@ const example = `{
   ]
 }`
 
+func TestCinematicRecipeOverrides(t *testing.T) {
+	src := strings.Replace(example, `"shape":"glow"`, `"shape":"glow","cinematic":{"lighting":"lit","shadow":0.4}`, 1)
+	d, err := New([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Edit(func(e *vfx.Effect) { e.Layers[0].Appearance.Cinematic.Shadow = 0 }); err != nil {
+		t.Fatal(err)
+	}
+	if d.Plan().Cinematic(0).Shadow != 0 || d.Plan().Cinematic(1).Shadow != .4 ||
+		bytes.Count(d.Data(), []byte(`"lighting"`)) != 1 || d.Recipe(0) != "wave" {
+		t.Fatalf("explicit zero must clear just the overridden field: %s", d.Data())
+	}
+	if !d.Undo() || d.Plan().Cinematic(0).Shadow != .4 || !d.Redo() || d.Plan().Cinematic(0).Shadow != 0 {
+		t.Fatal("cinematic override was not restored")
+	}
+}
+
 func openExample(t *testing.T) *Document {
 	t.Helper()
 	data := []byte(example)

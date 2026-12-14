@@ -9,12 +9,19 @@ import (
 	"kaijuengine.com/vfx"
 )
 
-// Budget applies to GPU layers. Zero values preserve full authored density.
+// Budget controls rendering and GPU simulation. Zero values preserve full authored density.
 // MaxDrawPerLayer bounds the output allocation per layer, lease and view.
 // TargetGPUFrame is a whole-device frame goal, including other scene work.
 // MinPercent is the lowest requested percentage of the capped population
-// under load (default 25). CPU layers always retain their authored behavior.
+// under load (default 25). CPU layers always retain their authored density.
 type Budget struct {
+	// Resolution is independent of simulation backend and particle count.
+	Resolution rendering.VFXResolution
+	// MotionVectors enables velocity reprojection of full-resolution cinematic
+	// surfaces in the primary temporal view. Volumes and distortion are excluded.
+	MotionVectors bool
+	// Overdraw replaces sprite shading with additive coverage for diagnostics.
+	Overdraw        bool
 	MaxDrawPerLayer int
 	TargetGPUFrame  time.Duration
 	MinPercent      int
@@ -23,7 +30,7 @@ type Budget struct {
 // ReserveBudgeted uses the same eligibility rules as Reserve. A positive
 // target enables automatic adjustment using completed GPU timestamp samples.
 func ReserveBudgeted(host *engine.Host, plan *vfx.Plan, count int, budget Budget) (*Pool, error) {
-	if budget.MaxDrawPerLayer < 0 || budget.MaxDrawPerLayer > vfx.MaxParticles ||
+	if budget.Resolution > VFXAdaptive || budget.MaxDrawPerLayer < 0 || budget.MaxDrawPerLayer > vfx.MaxParticles ||
 		budget.TargetGPUFrame < 0 || budget.MinPercent < 0 || budget.MinPercent > 100 {
 		return nil, fmt.Errorf("invalid VFX budget %+v", budget)
 	}

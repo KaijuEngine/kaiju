@@ -52,6 +52,20 @@ func (l *liveAdapter) invokeVFX(name string, a session.Args) (any, error) {
 	}
 	opts := vfx_workspace.PreviewOptions{Solo: sample.Solo, Moving: sample.Moving, Trigger: sample.Trigger, Parameters: sample.Parameters}
 	opts.Revision, _ = a["revision"].(string)
+	if v, present := a["resolution"]; present {
+		resolution, ok := v.(string)
+		if !ok {
+			return nil, errors.New("resolution must be a string")
+		}
+		opts.Resolution = &resolution
+	}
+	if v, present := a["overdraw"]; present {
+		overdraw, ok := v.(bool)
+		if !ok {
+			return nil, errors.New("overdraw must be a boolean")
+		}
+		opts.Overdraw = &overdraw
+	}
 	if a["time"] != nil {
 		opts.Time = &sample.Times[0]
 	}

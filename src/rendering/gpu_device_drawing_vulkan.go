@@ -156,6 +156,9 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 			clears[i].SetColor([]float32{c.R, c.G, c.B, c.A})
 		}
 	}
+	if renderPass.construction.Name == reducedPass {
+		renderPass.reduction.prepare(drawings, view, ext)
+	}
 	renderPass.beginNextSubpass(g, ext, clears, &g.geometry.compute)
 	if g.passes.shadowEyeOverride && g.static.casters.recording.enqueue(g, renderPass, drawings, view, layerMask) {
 		// Reserve the primary's place in submission order now. The render
@@ -235,8 +238,16 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		set := vk.DescriptorSet(renderPass.activeSubpassDescriptorSet(i, g.Painter.currentFrame).Handle)
 		for j, idx := range s.sampledImages {
 			t := &renderPass.textures[idx].TextureId
-			infos := scratch.descriptors.addImages(set, uint32(j), vulkan_const.DescriptorTypeInputAttachment, 1)
+			kind := vulkan_const.DescriptorTypeInputAttachment
+			if renderPass.construction.Name == reducedPass {
+				kind = vulkan_const.DescriptorTypeCombinedImageSampler
+			}
+			infos := scratch.descriptors.addImages(set, uint32(j), kind, 1)
 			infos[0] = imageInfoVk(vk.ImageView(t.View.Handle), vk.Sampler(t.Sampler.Handle))
+		}
+		if renderPass.construction.Name == reducedPass {
+			scratch.descriptors.addImages(set, 2, vulkan_const.DescriptorTypeCombinedImageSampler, 1)[0] = renderPass.drawInputs[0]
+			writePushConstants(s.shader, cmd.buffer, vk.PipelineLayout(s.shader.RenderId.pipelineLayout.Handle), unsafe.Pointer(&renderPass.reduction.push))
 		}
 		scratch.descriptors.submit(vk.Device(g.LogicalDevice.Handle))
 		scratch.bindSet(cmd.buffer, vk.PipelineLayout(s.shader.RenderId.pipelineLayout.Handle), set)
@@ -493,6 +504,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		for _, b := range bindings {
 			seed.AddUint64(uint64(b.binding))
 			seed.AddPointer(unsafe.Pointer(inputs[b.index].ImageView))
+			if inputs[b.index].Sampler != nil {
+				seed.AddPointer(unsafe.Pointer(inputs[b.index].Sampler))
+			}
 			seed.AddInt(int(inputs[b.index].ImageLayout))
 		}
 		signature := descriptorSignatureForDrawGroup(material, group, state, frame,
@@ -505,7 +519,11 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		batch.addBuffer(ds, 0, vulkan_const.DescriptorTypeUniformBuffer, bufferInfo(
 			vk.Buffer(globalBuffer.Handle), vk.DeviceSize(unsafe.Sizeof(GlobalShaderData{}))))
 		for _, b := range bindings {
-			batch.addImages(ds, b.binding, vulkan_const.DescriptorTypeInputAttachment, 1)[0] = inputs[b.index]
+			kind := vulkan_const.DescriptorTypeInputAttachment
+			if inputs[b.index].Sampler != nil {
+				kind = vulkan_const.DescriptorTypeCombinedImageSampler
+			}
+			batch.addImages(ds, b.binding, kind, 1)[0] = inputs[b.index]
 		}
 		if texCount > 0 {
 			infos := batch.addImages(ds, 1, vulkan_const.DescriptorTypeCombinedImageSampler, texCount)
@@ -677,6 +695,24 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		}
 		if !compact {
 			scratch.bindSet(cmd, vk.PipelineLayout(groupLayout.Handle), materialSet)
+		}
+		if group.spriteSurface != nil {
+			surface := group.spriteSurface
+			if s.data.Fragment == reducedFragment {
+				r := &group.MaterialInstance.renderPass.reduction
+				r.surface = *surface
+				r.surface.Controls[3] = r.push[0]
+				surface = &r.surface
+			}
+			data := unsafe.Pointer(surface)
+			t := &g.temporal
+			if s.data.Vertex == "vfx_motion.vert.spv" {
+				t.motion.push.VFXSurface = *surface
+				data = unsafe.Pointer(&t.motion.push)
+			} else if group.spriteMotion != nil && view.Target() == nil && t.active && !t.recorded && t.push.valid != 0 {
+				t.motion.groups = append(t.motion.groups, groups[i:i+1])
+			}
+			writePushConstants(s, cmd, vk.PipelineLayout(groupLayout.Handle), data)
 		}
 		if group.gpuSprites {
 			mesh := &group.Mesh.MeshId
@@ -963,6 +999,9 @@ func (g *GPUDevice) combineTargets(entry *combinedTargetDrawEntry, view RenderVi
 	draws, combinePass, ok := entry.DrawsAndPass()
 	if !ok {
 		return nil
+	}
+	if view.Target() == nil && g.temporal.active && !g.temporal.recorded {
+		g.temporal.drawParticleMotion(g, view)
 	}
 	cmd := &g.Painter.combineCmds[g.Painter.currentFrame]
 	if view.Target() != nil {

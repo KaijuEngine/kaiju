@@ -9,11 +9,28 @@ import (
 	"kaijuengine.com/vfx"
 )
 
+func isVFXVertex(vertex string) bool {
+	return vertex == "vfx.vert.spv" || vertex == "vfx_cinematic.vert.spv" || vertex == "vfx_motion.vert.spv"
+}
+
+// VFXSurface is immutable once registered. Each draw shares three vec4 push
+// constants across all its sprites, including device-generated instances.
+type VFXSurface struct {
+	Optics, Surface, Controls matrix.Vec4
+}
+
+func (s *VFXSurface) matches(other *VFXSurface) bool {
+	return s == other || (s != nil && other != nil && *s == *other)
+}
+
 // SpriteBatch is one lifetime and one stream per layer. Only the live prefix
 // is copied into each view's capture. Keep the backing array for its lifetime.
 type SpriteBatch struct {
 	ShaderDataBase
-	Sprites []vfx.Sprite
+	Sprites    []vfx.Sprite
+	Surface    *VFXSurface
+	Motion     *Material
+	Resolution VFXResolution
 	// GPU replaces Sprites for the lifetime of a compute-driven layer.
 	GPU *vfx.GPUStream
 	// MaxDraw is immutable after registration. Zero reserves full output.

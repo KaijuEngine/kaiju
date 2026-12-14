@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/effects"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
@@ -143,8 +144,41 @@ func TestLiveDraftSafetyAndControls(t *testing.T) {
 	}
 }
 
+func TestLivePreviewRendering(t *testing.T) {
+	w := headlessWorkspace(t)
+	rev := w.revision()
+	for _, name := range []string{"full", "half", "quarter", "adaptive"} {
+		opts := PreviewOptions{Resolution: &name, Overdraw: new(true)}
+		budget, err := opts.renderBudget(effects.Budget{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.player.budget = budget
+		bindPreview(t, &w.player, *w.model.Effect(), true)
+		w.syncRenderSettings()
+		if err := w.Publish(&authoring.VFXDraft{}, opts, nil); err != nil {
+			t.Fatal(err)
+		}
+		state, err := w.AutomationState(false)
+		if err != nil || state["resolution"] != name || state["overdraw"] != true ||
+			w.element("previewResolution").UI.ToSelect().Value() != name ||
+			!w.element("previewOverdraw").UI.ToCheckbox().IsChecked() || w.revision() != rev {
+			t.Fatalf("settings lost after resetting preview: %+v %v", state, err)
+		}
+	}
+	if err := w.Publish(&authoring.VFXDraft{}, PreviewOptions{Resolution: new("invalid")}, nil); err == nil {
+		t.Fatal("accepted invalid resolution")
+	}
+	b, err := (PreviewOptions{Overdraw: new(false)}).renderBudget(w.player.budget)
+	if err != nil || b.Overdraw || b.Resolution != effects.VFXAdaptive {
+		t.Fatal("turning off overdraw reset the requested resolution")
+	}
+}
+
 func TestCapturePreservesLivePreview(t *testing.T) {
 	w := headlessWorkspace(t)
+	budget := effects.Budget{Resolution: effects.VFXHalf, Overdraw: true}
+	w.player.budget = budget
 	p := bindPreview(t, &w.player, *w.model.Effect(), true)
 	w.player.seek(2.2)
 	w.player.setMoving(true)
@@ -162,6 +196,11 @@ func TestCapturePreservesLivePreview(t *testing.T) {
 	player, _ := pool.Acquire()
 	copy := &testPreview{player, make([]bool, plan.Layers())}
 	c := w.beginCapture(copy, plan, 3, []string{"A"})
+	w.element("previewResolution").UI.ToSelect().PickOptionByLabel("quarter")
+	if c.player.budget != budget || w.player.budget != budget ||
+		w.element("previewResolution").UI.ToSelect().Value() != "half" {
+		t.Fatal("capture must preserve and lock preview render settings")
+	}
 	if slices.Contains(p.visible, true) || !slices.Equal(copy.visible, []bool{true, false}) {
 		t.Fatal("mixed artist and temporary drawings")
 	}
@@ -169,7 +208,8 @@ func TestCapturePreservesLivePreview(t *testing.T) {
 		t.Fatal("captured before seek settled", err)
 	}
 	settle(t, &c.player)
-	if sample, err := c.Sample(nil); err != nil || sample["tick"] != 60 || sample["name"] != "Private" || sample["moving"] != true {
+	if sample, err := c.Sample(nil); err != nil || sample["tick"] != 60 || sample["name"] != "Private" || sample["moving"] != true ||
+		sample["resolution"] != "half" || sample["overdraw"] != true {
 		t.Fatal(sample, err)
 	}
 	c.SetMoving(false)
