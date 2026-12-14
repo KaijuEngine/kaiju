@@ -256,6 +256,10 @@ func (t *LightShadowShaderData) SelectLights(lights LightsForRender) {
 
 func lightTransformDrawingToDepth(drawing *Drawing, cascade uint8, shared DrawInstance) Drawing {
 	copy := *drawing
+	if copy.Static != nil {
+		copy.Static = copy.Static.shadowSection(cascade)
+		copy.Mesh = copy.Static.mesh
+	}
 	copy.Material = lightDepthMaterial[cascade].Value()
 	masked := lightMaskedDepthMaterial[cascade].Value()
 	cutout := masked != nil && drawing.Material.shaderInfo.Name == "pbr_masked" && len(drawing.Material.Textures) > 0

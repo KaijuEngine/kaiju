@@ -15,6 +15,7 @@ import (
 // Refinable meshes use ordinary drawings for per-placement detail selection.
 type StaticInstances struct {
 	mesh                 *Mesh
+	shadowSections       [MaxCascades]*Mesh
 	models               []matrix.Mat4
 	index                *scene_visibility.Index
 	packed               []scene_visibility.CellBatch
@@ -28,6 +29,27 @@ type StaticInstances struct {
 	earlyDepth           bool
 	maskedDepth          bool
 	depthSamples         []geometry.AABB
+}
+
+// SetShadowSection selects a different immutable mesh for one directional
+// cascade. Configure the placed section before registering the drawing.
+// Use the same local coordinates and opacity material. The shared prototype
+// bounds must enclose every replacement for correct cascade edge culling.
+func (s *StaticInstances) SetShadowSection(cascade int, section StaticSection) {
+	m := section.mesh
+	if s.pages == nil || !s.affine || m == nil || m.dynamic || m.virtual != nil {
+		panic("shadow section requires an affine paged field and fixed mesh")
+	}
+	s.shadowSections[cascade] = m
+}
+
+func (s *StaticInstances) shadowSection(cascade uint8) *StaticInstances {
+	if s == nil || s.shadowSections[cascade] == nil {
+		return s
+	}
+	// Share placement IDs, pages and bands. The new mesh supplies its own
+	// draw count and damage bounds, including on shared GPU classifications.
+	return (StaticSection{mesh: s.shadowSections[cascade]}).Place(s)
 }
 
 // SetMaskedFrontToBack opts an opaque PBR cutout field into approximate

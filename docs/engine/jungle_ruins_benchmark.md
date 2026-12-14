@@ -1089,6 +1089,56 @@ All six launches had zero idle Go allocations, allocated bytes and garbage colle
 
 The 5 ms adjacent GPU delta target remains open. All seven over-budget frames redrew three cascades at poses 2–4. At pose 3, the far pass still ran 69.18 million masked vertex invocations. Next, measure the contribution of each foliage detail band before changing shadow detail selection. Keep the current exact-geometry path as the quality reference.
 
+## Phase 7L grass shadow detail
+
+### Choosing the geometry
+
+An offline CPU replay of full cascade classification at poses 2–4 estimated the footprint of each masked detail band. It reconstructed the anchored eye, resident placement blocks, cropped light frusta and receiver planes. For each selected triangle it projected the triangle area vector onto the light grid before opacity, depth testing and clipping. Vertex estimates count compact stream vertices multiplied by placements. At pose 3 the estimated far count was 68.38 million against 69.18 million hardware vertex invocations. These estimates are less reliable for partial updates and unjoined dispatches.
+
+At pose 3 the 128-pixel grass band contributed 22.29 million estimated vertices in each of the middle and far cascades. Its average projected triangle occupied 0.376 and 0.050 square shadow texels respectively. Applying coarser geometry to all large masked foliage failed 95 of 150 image checks. Trees can project onto distant receivers even when close to the camera.
+
+The traversal now opts single-section masked Grass_A and Grass_B prototypes into [per-cascade shadow sections](virtualized_geometry.md#per-cascade-shadow-sections). The GPU still chooses the original placement band. The following table shows the lower pixel threshold of the mesh used by each pass.
+
+| Camera band | Near | Middle | Far |
+| ---: | ---: | ---: | ---: |
+| 0 | 0 | 0 | 0 |
+| 12 | 12 | 12 | 0 |
+| 40 | 40 | 12 | 12 |
+| 128 | 128 | 40 | 40 |
+| 420 | 420 | 128 | 128 |
+| 1,000 | 1,000 | 420 | 420 |
+
+This is an authored approximation validated on this route. It provides no per-instance shadow error guarantee. Camera draws, near shadows and other vegetation retain their existing meshes. Both the exact and coarser meshes were already resident.
+
+### Reproduction and results
+
+Use the Phase 7K configuration with compact streams and shared classification enabled. Set `KAIJU_JUNGLE_SHADOW_LOD=0` for the exact control or `1` for the default candidate. Check `GrassShadowLOD` in new reports. Use the Phase 7G repeated-pair checker with `-require-zero`. Use separate processes for pipeline counters and for validation with all moving images.
+
+The first control used commit `d032d908f`. The remaining controls disabled the override. Three pairs alternated launch order on the RTX 4080 SUPER at 1280 × 720. Each process covered 180 warmup, 360 idle and 144 traversal frames. Values are medians of launch statistics except for the absolute worst and total count above budget.
+
+| Metric | 7K rerun | 7L |
+| --- | ---: | ---: |
+| GPU median | 6.35 ms | 6.16 ms |
+| GPU p95 | 11.22 ms | 10.67 ms |
+| GPU p99 | 17.45 ms | 13.06 ms |
+| Worst GPU frame | 18.54 ms | 13.73 ms |
+| Adjacent GPU delta p95 | 5.14 ms | 4.64 ms |
+| GPU frames above 16.67 ms out of 432 | 7 | 0 |
+| Middle cascade at pose 3 | 4.78 ms | 2.69 ms |
+| Far cascade at pose 3 | 6.97 ms | 4.28 ms |
+| Far cascade sum | 163.87 ms | 140.49 ms |
+| Wall total | 1,074.53 ms | 1,008.12 ms |
+| Wall p99 | 18.21 ms | 17.47 ms |
+| Worst wall frame | 29.88 ms | 28.24 ms |
+
+GPU p99 fell 25.1% against the paired controls. All three candidates met the three GPU targets, with adjacent delta p95 ranging from 4.62 to 4.96 ms. Wall time exceeded 16.67 ms on the cold flush at pose 0 in all runs and on two candidate restages at pose 45. Pose 45 had no full cascade redraw. Profile recording, restaging and fence waits separately there.
+
+All six runs measured zero idle Go allocations, allocated bytes and collections. All 18 timing images passed. Per-pose streaming and placement counters, shadow dispatches, shadow page counts and full redraws matched. The compact stream footprint stayed at 96.2 MiB.
+
+The separate counter run recorded 1,467,998,101 masked shadow vertex invocations against 1,892,692,139 in the 7K capture. At pose 3 the middle count fell from 51,771,065 to 19,472,891 and the far count from 69,180,983 to 29,881,596. Neither capture dropped queries. Solid clipping counts and near masked clipping counts matched at every pose.
+
+The final validation build passed all 150 comparisons against the archived 7K compact-stream capture, including all 144 moving poses. Maximum RGB RMSE was 0.497/255 rounded up. At most 321 of 921,600 pixels per image differed by more than eight levels in any channel. The established limits are 1/255 RMSE and 0.1% of pixels. Validation reported no Vulkan warnings or errors.
+
 ## Run the isolated benchmarks
 
 Set `KAIJU_JUNGLE` in each new shell. Skip extraction for an existing dataset. Run each timing workload separately, keep the window size fixed and record the GPU, driver, build tags and power settings alongside results. The commands below refresh the local reports.

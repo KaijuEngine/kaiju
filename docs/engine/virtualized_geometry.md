@@ -118,6 +118,22 @@ One staging copy uploads the original vertices and the optional tail into the sa
 
 Set `KAIJU_SHADOW_STREAM=0` before launch for the interleaved control. `StaticPageStats.ShadowVertexBytes` reports extra resident mesh payload including any remapped indices, separate from the placement arena. `ShadowStreamDraws` counts draws submitted with the compact stream this frame. With GPU statistics enabled, `GPUFrameTiming.Statistics.Cascades[i]` splits the directional totals into solid and masked work for each cascade using the same queries. See the [Jungle Ruins measurements](jungle_ruins_benchmark.md#phase-7k-far-cascade-costs-and-compact-shadow-vertices).
 
+### Per-cascade shadow sections
+
+For affine paged placements, prepare a second immutable mesh with `PrepareStaticSection`. Call `SetShadowSection` on the **placed** field before registering its drawing. The cascade index starts at zero. Unconfigured cascades use the original mesh.
+
+```go
+draw.Static = cameraSection.Place(band)
+draw.Static.SetShadowSection(2, coarseSection)
+host.Drawings.AddDrawing(draw)
+```
+
+Both sections must share local coordinates, UV conventions and opacity material. Keep both meshes alive and immutable for the drawing's lifetime. Supply prototype bounds enclosing every mesh, including shadow proxies. The renderer pads internal crops and damage estimates for overhang, but the outer cascade clips against the shared placement bounds. Oversized cards can leave stale depth at a scrolling edge.
+
+The GPU still selects one placement band with the existing thresholds. Its depth drawing uses the chosen mesh's index count, compact stream and bounds. The replacement shares the original page list, placement buffers and spatial index.
+
+This mapping is fixed at registration across views. Choose meshes against the finest light grid expected for each cascade and verify their silhouettes in motion. The renderer places no automatic bound on lost opacity. See the [Jungle grass comparison](jungle_ruins_benchmark.md#phase-7l-grass-shadow-detail).
+
 ### Pass scheduling
 
 The renderer compiles pass order when a pass or shader group is added. Named attachment imports, material prepasses and shadow receivers create ordering dependencies. The sort value breaks ties between ready passes. Uploads precede graphics work, and each view submits its passes in compiled order. Vulkan attachment layouts and barriers remain explicit. The scheduler does not alias transient attachments.

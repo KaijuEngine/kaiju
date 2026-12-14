@@ -6,9 +6,47 @@ import (
 	"slices"
 	"testing"
 
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/tools/jungle"
 )
+
+func TestJungleShadowLODSelection(t *testing.T) {
+	// The alternate cards are authored only for the two grass families.
+	// A second section would need its own matching material slot.
+	for _, tc := range []struct {
+		name     string
+		sections int
+		eligible bool
+	}{
+		{"Grass_A_01", 1, true},
+		{"Grass_B_05", 1, true},
+		{"Grass_A_01", 2, false},
+		{"RiverForest_01_Animated_Translucent", 1, false},
+		{"Moss_01", 1, false},
+		{"Grass_C_01", 1, false},
+	} {
+		mesh := jungle.Mesh{Name: tc.name, Triangles: 1024, Placements: 2, Sections: make([]jungle.Section, tc.sections)}
+		for _, enabled := range []bool{true, false} {
+			w := jungleWalk{grassShadows: enabled}
+			w.initScene([]jungle.Mesh{mesh}, [][]matrix.Mat4{{matrix.Mat4Identity(), matrix.Mat4Identity()}})
+			p := &w.prototypes[0]
+			if p.grass != (enabled && tc.eligible) || len(p.fields) != len(jungle.InstanceTiers(mesh)) {
+				t.Fatalf("%s with %d sections and LOD enabled=%v selected grass=%v, bands=%d", tc.name, tc.sections, enabled, p.grass, len(p.fields))
+			}
+			for cascade, want := range [3][6]int{{0, 1, 2, 3, 4, 5}, {0, 1, 1, 2, 3, 4}, {0, 0, 1, 2, 3, 4}} {
+				for i, expected := range want {
+					if !p.grass {
+						expected = i
+					}
+					if p.shadowTier(i, cascade, true) != expected || p.shadowTier(i, cascade, false) != i {
+						t.Fatalf("%s cascade %d band %d must select masked tier %d and preserve solids", tc.name, cascade, i, expected)
+					}
+				}
+			}
+		}
+	}
+}
 
 func traversalSamples() ([]jungleTraversalFrame, []jungle.TraversalLeg) {
 	frames := make([]jungleTraversalFrame, 21)

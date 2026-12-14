@@ -13,6 +13,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -41,6 +42,7 @@ type jungleField struct {
 }
 
 type junglePrototype struct {
+	grass  bool
 	bounds geometry.AABB
 	fields []jungleField
 	blocks []jungle.PlacementBlock
@@ -48,6 +50,7 @@ type junglePrototype struct {
 }
 
 type jungleWalk struct {
+	grassShadows bool
 	scene        *jungleSceneReport
 	output       string
 	legs         []jungle.TraversalLeg
@@ -76,6 +79,13 @@ func newJungleWalk(c *jungle.Camera, r *jungleSceneReport, output string) *jungl
 	w := &jungleWalk{scene: r, output: output}
 	// A failed startup or missing GPU timing must not leave an older pass.
 	w.write(&jungleWalkReport{SourceSHA256: r.SourceSHA256, SceneSHA256: r.SceneSHA256})
+	switch os.Getenv("KAIJU_JUNGLE_SHADOW_LOD") {
+	case "", "1":
+		w.grassShadows = true
+	case "0":
+	default:
+		panic("KAIJU_JUNGLE_SHADOW_LOD must be 0 or 1")
+	}
 	w.pool = traversalBudget("KAIJU_TRAVERSAL_POOL_MIB", 32, 1024)
 	w.upload = traversalBudget("KAIJU_TRAVERSAL_UPLOAD_MIB", min(4, w.pool), w.pool)
 	if path := os.Getenv("KAIJU_TRAVERSAL_PATH"); path != "" {
@@ -103,6 +113,8 @@ func (w *jungleWalk) initScene(meshes []jungle.Mesh, models [][]matrix.Mat4) {
 			continue
 		}
 		p := &w.prototypes[id]
+		p.grass = w.grassShadows && len(m.Sections) == 1 &&
+			(strings.HasPrefix(m.Name, "Grass_A_") || strings.HasPrefix(m.Name, "Grass_B_"))
 		p.bounds = geometry.AABBFromMinMax(m.Low, m.High)
 		for _, t := range jungle.InstanceTiers(m) {
 			t.CastsShadow = true // each band tracks eligible caster pages separately
@@ -121,6 +133,16 @@ func (w *jungleWalk) addPart(id int, t jungle.InstanceTier, d rendering.Drawing,
 		}
 	}
 	panic("missing jungle detail band")
+}
+
+// The GPU still picks one exclusive band per placement. On the coarser
+// light grids, draw the same material with the adjacent grass card mesh.
+func (p *junglePrototype) shadowTier(band, cascade int, masked bool) int {
+	if p.grass && masked && band > 0 &&
+		(cascade == 2 || cascade == 1 && p.fields[band].tier.MinPixels >= 40) {
+		return band - 1
+	}
+	return band
 }
 
 // Build one spatial index per prototype on workers, then publish all sections
@@ -168,10 +190,17 @@ func (w *jungleWalk) buildFields(host *engine.Host) {
 			for _, part := range f.parts {
 				d := part.drawing
 				d.Static = part.section.Place(f.band)
+				for cascade := range rendering.MaxCascades {
+					if tier := p.shadowTier(i, cascade, part.masked); tier != i {
+						d.Static.SetShadowSection(cascade, p.fields[tier].parts[0].section)
+					}
+				}
 				configureJungleField(&d, w.scene, f.tier, part.masked)
 				host.Drawings.AddDrawing(d)
 			}
-			f.parts = nil
+		}
+		for i := range p.fields {
+			p.fields[i].parts = nil
 		}
 	}
 }
@@ -202,6 +231,7 @@ func (w *jungleWalk) restage(c jungle.Camera, eye matrix.Vec3) {
 }
 
 type jungleWalkReport struct {
+	GrassShadowLOD                                              bool
 	ReceiverCulling                                             bool
 	Idle                                                        *jungle.Measurement `json:",omitempty"`
 	PageSize, PlacementUploadBudgetBytes                        int
@@ -237,7 +267,8 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 	receivers := os.Getenv("KAIJU_SHADOW_RECEIVERS") != "0"
 	view.SetShadowReceiverCulling(receivers)
 	report := jungleWalkReport{ReceiverCulling: receivers, SourceSHA256: r.SourceSHA256, SceneSHA256: r.SceneSHA256, CameraSHA256: r.CameraSHA256, GPUName: r.GPUName, GoVersion: r.GoVersion,
-		Width: c.Width, Height: c.Height, PoolMiB: w.pool, UploadMiB: w.upload, Validation: r.Validation, TemporalAA: r.TemporalAA,
+		GrassShadowLOD: w.grassShadows,
+		Width:          c.Width, Height: c.Height, PoolMiB: w.pool, UploadMiB: w.upload, Validation: r.Validation, TemporalAA: r.TemporalAA,
 		DriverVersion: r.DriverVersion, Warmup: r.Warmup, GOMAXPROCS: r.GOMAXPROCS, RenderThread: r.RenderThread,
 		SurfacePlacements: r.SurfacePlacements, VirtualSections: r.VirtualSections, ClusteredLighting: r.ClusteredLighting,
 		PageSize: junglePlacementPageSize, PlacementUploadBudgetBytes: rendering.StaticPageUploadBudget,
