@@ -15,13 +15,16 @@ import (
 )
 
 var vfxMethods = []method{
+	table("vfx.compose", session.Draft, "kaiju.vfx.compose{preset='campfire',group='Torches/East'} imports an editable folder of layers. Choose one preset, path or source. Optional layer copies only that layer and its dependencies. Markers, layer references and parameters are namespaced. Use vfx.patch to set group or locked on a layer. Unlock in a separate edit.", effectCall),
+	table("vfx.recipe", session.Draft, "kaiju.vfx.recipe{layer='Smoke',action='create',name='plume'} creates a local recipe linked to this layer. Use action='update' to publish its values to sibling instances or 'detach' to make it independent.", effectCall),
 	table("vfx.bounds", session.Read, "kaiju.vfx.bounds{times={0.4,1,2}} samples visible geometry on CPU. Returns min, max, lookAt and span for shared framing. Accepts profile options.", effectCall),
-	table("vfx.optimize", session.Draft, "kaiju.vfx.optimize{layer='Smoke',times={1,2},maxError=0.15,maxInstances=150} searches emission rates against CPU diagnostic images. Only updates the local draft on success. Inspect trials and verify in Vulkan before publishing.", effectCall),
+	table("vfx.optimize", session.Draft, "kaiju.vfx.optimize{layer='Smoke',times={1,2},maxError=0.15,maxMotionError=0.03,maxInstances=150} searches emission rates against CPU diagnostic images and optional signed frame deltas. Only updates the local draft on success. Inspect trials and verify in Vulkan before publishing.", effectCall),
+	table("vfx.bake_platform", session.Draft, "kaiju.vfx.bake_platform{platform='mobile'} derives a validated quality variant in the script-local draft. Choose desktop, handheld or mobile. Optional revision. Start each bake from the original and use vfx.variation to compare before saving.", effectCall),
 	table("vfx.schema", session.Read, "kaiju.vfx.schema() returns the .vfx JSON Schema as text.", effectCall),
 	table("vfx.library", session.Read, "kaiju.vfx.library() lists presets with id, name, category, description and previewTime in seconds, layer recipes and built-in textures.", effectCall),
 	table("vfx.create", session.Draft, "kaiju.vfx.create{preset='campfire',name='Bonfire'} copies a complete effect into a script-local draft. See vfx.library. Or use recipe='builtin/sparks' for a single layer or source=JSON text or table. Optional path under Content/.", effectCall),
 	table("vfx.open", session.Draft, "kaiju.vfx.open{path='Content/Fire.vfx'} loads a saved effect. Or pass id or variation instead.", effectCall),
-	table("vfx.current", session.Read, "kaiju.vfx.current() reads the unsaved editor effect or headless preview into this script, including parameter definitions in parameters and preview values in overrides. In the live editor, execution maps layer names to cpu, analytical or compute. Check qualityPercent for the preview, layerQualityPercent and layerLightingPercent by layer name.", effectCall),
+	table("vfx.current", session.Read, "kaiju.vfx.current() reads the unsaved editor effect or headless preview into this script, including parameter definitions in parameters and preview values in overrides. In the live editor, execution maps layer names to cpu, analytical or compute. gpuScheduledLayers lists device-scheduled event layers. Check qualityPercent for the preview, layerQualityPercent and layerLightingPercent by layer name.", effectCall),
 	table("vfx.inspect", session.Read, "kaiju.vfx.inspect{layer='Smoke'} returns budgets, parameters, markers, revision and optionally an expanded layer including bindings. Omit layer for a summary. Optional path, id or variation.", effectCall),
 	table("vfx.source", session.Read, "kaiju.vfx.source{} returns the original JSON including recipes. Optional path, id or variation.", effectCall),
 	table("vfx.validate", session.Read, "kaiju.vfx.validate{} compiles the draft, saved path, variation or supplied source. Check particle and render capacities, texture and mesh references.", effectCall),
@@ -220,7 +223,20 @@ func effectCall(b *batch, name string, a Args) (any, error) {
 		}
 		b.action, b.params = name, a
 		return true, nil
-	case "vfx.save", "vfx.preview", "vfx.seek", "vfx.variation", "vfx.discard":
+	case "vfx.context":
+		if err := b.independent(); err != nil {
+			return nil, err
+		}
+		for key, value := range a {
+			_, text := value.(string)
+			_, flag := value.(bool)
+			if !(key == "volume" && flag || (key == "entity" || key == "joint") && text) {
+				return nil, fmt.Errorf("invalid VFX context option %q", key)
+			}
+		}
+		b.action, b.params = name, a
+		return true, nil
+	case "vfx.save", "vfx.preview", "vfx.seek", "vfx.variation", "vfx.discard", "vfx.share":
 		if err := b.independent(); err != nil {
 			return nil, err
 		}
@@ -265,6 +281,18 @@ func effectCall(b *batch, name string, a Args) (any, error) {
 		return nil, errors.New("choose a VFX variation name of 1..128 bytes")
 	}
 	snap, found := b.fx.variants[k]
+	if name == "vfx.share" {
+		for key := range a {
+			if key != "name" && key != "revision" {
+				return nil, fmt.Errorf("unexpected VFX gallery option %q", key)
+			}
+		}
+		if !found || a["revision"] != nil && a["revision"] != snap.Revision() {
+			return nil, errors.New("unknown or changed VFX variation")
+		}
+		b.action, b.params = name, Args{"name": k, "data": snap.Data}
+		return true, nil
+	}
 	if name == "vfx.discard" {
 		if !found || a["revision"] != nil && a["revision"] != snap.Revision() {
 			return nil, errors.New("unknown or changed VFX variation")

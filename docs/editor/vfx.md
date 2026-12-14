@@ -15,6 +15,12 @@ starts with one sparks layer. **Open** loads an effect from the project.
 You can also open a `.vfx` asset directly from Content. Switching tabs keeps
 the draft in memory. Save before closing the editor or disabling the workspace.
 
+Use [folders, recipes and stage previews](../engine/vfx_production.md) to
+combine effects, move an emission volume or follow an animated joint.
+Open the [gallery](../engine/vfx_gallery.md) to compare an agent's variation
+with your draft. Check [motion and platform profiles](../engine/vfx_direction.md)
+before publishing a lower-cost version.
+
 ## Direct an effect with an agent
 
 Open **VFX** and ask your agent to attach to the editor, read the current
@@ -61,6 +67,11 @@ a useful frame to pause and edit.
 | Ashen Dawn | `ashen-dawn` | 2.35 s | Change the **Valley fog** density, then adjust the pattern frequency on **Sunbeams**. |
 | Arcane Charge | `arcane-charge` | 2.25 s | Drag **charge** from 0.5 to 1.5, change **tint** and fire **release**. |
 | Silkwing | `silkwing` | 2.50 s | Solo **Right scales** to see the wing surface. Adjust the curl frequency on **Golden dust**. |
+| Moon Jelly | `moon-jelly` | 3.40 s | Change **current** from 0 to 2 to sweep the tentacles through the water. |
+| Rose Gale | `rose-gale` | 3.10 s | Reverse the wind on the falling petals. Edit the **blossom** recipe to change the canopy. |
+| Iris Gate | `iris-gate` | 2.35 s | Change **spin** to turn the two gold wheels at different speeds. |
+| Festival Sky | `festival-sky` | 1.63 s | Move **finale** to retime all three launches. Delay the **Glitter** bursts by raising the threshold on each event. |
+| Pulse Trace | `pulse-trace` | 2.75 s | Change **health** to recolor the moving trace, glints and ground rings together. |
 
 The gallery uses the game renderer with a separate camera for each
 composition. A dark floor receives light and decals in the ground scenes.
@@ -956,6 +967,7 @@ The same information is available in the live editor via
 When upgrading a project, refresh the stock compute modules together.
 The engine selects `vfx.comp.spv`, `vfx_advanced.comp.spv` (procedural
 motion and flocking), `vfx_variable.comp.spv`, `vfx_event.comp.spv`,
+`vfx_schedule.comp.spv` (event admission and indirect dispatch),
 `vfx_collision.comp.spv`, `vfx_depth.comp.spv`,
 `vfx_ribbon.comp.spv`, `vfx_pool.comp.spv` or `vfx_pool_variable.comp.spv`
 for each group.
@@ -1064,8 +1076,11 @@ Any layer can also emit from a rate, bursts or named triggers. Use fixed
 lifetimes throughout the graph and keep sources analytical. The last
 generation can use wind and any per-particle motion except flocking.
 
-Each tick the scheduler applies the receiving layer's event budget and
-remaining capacity. The GPU finds each child's parent and walks back
+The compiler can put admission and indirect dispatch on the GPU for fixed
+graphs whose maximum demand fits the layer capacities. Select a layer and
+look for **GPU events** in the transport, or check
+`kaiju.vfx.current().gpuScheduledLayers` in the live editor. Other supported
+graphs use host counts and budgets. The GPU finds each child's parent and walks back
 through earlier generations to recover position and inherited velocity.
 This works even when a source is hidden or has already drained. See
 [GPU event graphs](../engine/vfx_gpu_events.md) for limits and the

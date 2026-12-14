@@ -84,10 +84,30 @@ func automationVFX(host *engine.Host) {
  assert(f.inspect{variation="Fewer fireflies",layer="Fireflies"}.layer.rate<120)
  f.discard{name="Fewer fireflies"}`)
 			}
+			sequence, err := os.ReadFile("docs/examples/automation/vfx-temporal.lua")
+			check(err)
+			pair := run(string(sequence))
+			pairMeta := pair.Data.(session.Args)["capture"].(session.Args)
+			difference := pairMeta["comparison"].(session.Args)["difference"].(session.Args)
+			motion, err := difference["maxMotionError"].(json.Number).Float64()
+			check(err)
+			if motion <= 0 || pairMeta["renderer"] != "Vulkan editor viewport" || len(pairMeta["frames"].([]any)) != 12 {
+				panic(fmt.Sprint("invalid Vulkan temporal comparison ", pairMeta))
+			}
+			fmt.Println("VFX temporal comparison", difference)
+			check(os.WriteFile("integration_test_vfx_temporal.png", pair.PNG, 0600))
+			run(`local f=kaiju.vfx; f.current()
+ assert(f.inspect{variation="Mobile",layer="Fireflies"}.layer.rate<120)
+ assert(f.inspect{layer="Fireflies"}.layer.rate==120)
+ f.discard{name="Mobile"}`)
 			run(`local f=kaiju.vfx;local d=f.current();assert(d.time==2.2 and next(d.overrides)==nil and not d.overdraw);f.save{path="Content/Direction.vfx"}`)
 			atlas, err := os.ReadFile("docs/examples/automation/vfx-flipbook.lua")
 			check(err)
 			baked := run(string(atlas))
+			atlasReport := baked.Data.(session.Args)["capture"].(session.Args)["temporal"].(session.Args)
+			if atlasReport["loop"] != true || len(atlasReport["samples"].([]any)) != 16 || atlasReport["seamChange"] == nil {
+				panic("missing loop measurements")
+			}
 			check(os.WriteFile("integration_test_vfx_flipbook.png", baked.PNG, 0600))
 			run(`local f=kaiju.vfx;local d=f.current();assert(d.time==2.25 and not d.playing);f.save{path="Content/Atlas.vfx"}`)
 			sample, err := os.ReadFile("docs/examples/automation/vfx.lua")
@@ -106,6 +126,15 @@ func automationVFX(host *engine.Host) {
    f.patch{set={markers={release=1.1}}}
    f.patch{layer="Echo",set={appearance={emission=4}}}
    f.variation{name="Late"}`)
+			reject(`kaiju.vfx.share{name="Late",revision="stale"}`)
+			reject(`kaiju.vfx.context{entity="missing-actor",volume=true}`)
+			run(`kaiju.vfx.context{volume=true}`)
+			run(`assert(kaiju.vfx.current().volume)`)
+			run(`kaiju.vfx.context{}`)
+			reject(`kaiju.vfx.share{name="Late"}; error("abort")`)
+			run(`local f=kaiju.vfx; assert(f.current().galleryCount==0); f.share{name="Late"}`)
+			reject(`kaiju.vfx.share{name="Late"}`)
+			run(`local d=kaiju.vfx.current(); assert(d.galleryCount==1 and not d.galleryOpen and d.markers.release==0.6)`)
 			capture := func(variation string) []byte {
 				args := session.Args{"target": "vfx", "time": 0.8, "layer": "Echo"}
 				if variation != "" {
@@ -313,6 +342,15 @@ func automationVFX(host *engine.Host) {
 			check(err)
 			check(os.WriteFile("integration_test_vfx_comet.png", sheet.PNG, 0600))
 			run(`local d=kaiju.vfx.current(); assert(d.moving and d.time==1.5 and not d.playing)`)
+			crown, err := os.ReadFile("docs/examples/vfx/echo-crown.vfx")
+			check(err)
+			_, err = call("execute", session.Args{
+				"script": `local f=kaiju.vfx; f.current(); f.replace{source=kaiju.params().source}; f.preview{time=0,moving=false,playing=false}`,
+				"params": session.Args{"source": string(crown)},
+			})
+			check(err)
+			run(`local d=kaiju.vfx.current()
+   assert(d.execution.Crown=="cpu" or #d.gpuScheduledLayers==4)`)
 			cancel()
 			host.RunOnMainThread(func() { cleanup(); os.RemoveAll(root); fmt.Println("automation-vfx passed"); os.Exit(0) })
 		}()

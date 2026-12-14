@@ -94,6 +94,8 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	if mode == "editor" {
 		caps = append(caps, "viewport", "capture", "actions", "ui.preview", "vfx.live")
 		register(previewLayout)
+		register(table("vfx.context", session.Command, "kaiju.vfx.context{entity='stage-entity-id',joint='12',volume=true} follows an entity or animated joint in the active VFX workspace. Omit entity to use world origin. Joint ID is an optional string. Volume defaults to false. Preview only.", effectCall))
+		register(table("vfx.share", session.Command, "kaiju.vfx.share{name='Windy'} copies a private named variation into the artist's live VFX gallery for review. Optional revision. No preview change or save. Use a separate script after vfx.variation.", effectCall))
 		register(table("vfx.seek", session.Command, "kaiju.vfx.seek{time=1.2,playing=false} moves the live playhead without editing. Optional solo layer name, parameters table, trigger to fire at tick zero, resolution='full'|'half'|'quarter'|'adaptive', qualityPercent=25|50|75|100 or overdraw=true|false.", effectCall))
 		register(table("vfx.gpu_profile", session.Command, "kaiju.vfx.gpu_profile{frames=30} samples Vulkan frame and pass timings in the active VFX workspace. Read action after commit. Includes other editor rendering. KAIJU_GPU_STATS=1 adds VFX vertex and fragment invocation counts when supported.", effectCall))
 		ops = append(ops, session.Operation{Name: "capture", Usage: "Capture editor, viewport, ui or vfx. For vfx use time in seconds or times and columns for a contact sheet. Optional parameters table or trigger at tick zero."})
@@ -127,10 +129,11 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 		s.Operations = append(s.Operations, session.Operation{Name: "capture", Usage: "Windowless Vulkan geometry preview. Choose target geometry, material (first texture and tint), depth, object_ids, normals, lighting or wireframe. Optional width, height, camera, eye, lookAt, variation and time in clip seconds. Target vfx gives a CPU sprite diagnostic of the current preview, path or variation. Use time or times and columns, optional layer, parameters table or trigger at tick zero."})
 	}
 	if capture := s.Capture; capture != nil {
-		s.Capabilities = append(s.Capabilities, "vfx.direction")
+		s.Capabilities = append(s.Capabilities, "vfx.direction", "vfx.temporal")
 		for i := range s.Operations {
 			if s.Operations[i].Name == "capture" {
 				s.Operations[i].Usage += " With vfx.direction, kaiju.render.capture{target='vfx',time=1,autoFrame=true,shots={{yaw=0},{yaw=90,studio='day'}}} compares 1..16 views, parameter overrides or variations. Use flipbook={start=1,duration=2,frames=16,blend=3} instead to bake a loop. Live shots support profileFrames and gpuBudgetMs."
+				s.Operations[i].Usage += " Use temporal={loop=true,compare='Mobile'} with increasing times to check motion, flicker, brightness, loop transitions and optional variation differences. Use temporal={loop=true} on a flipbook to measure the baked atlas."
 			}
 		}
 		s.Capture = func(ctx context.Context, a Args) (mcp.Result, error) {

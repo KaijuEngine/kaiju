@@ -349,6 +349,21 @@ func (h Player) refreshAttachments() {
 	h.syncBeamFrames()
 }
 
+// EmitterFrame returns the resolved emission volume pose for the last step.
+// Flat streams do not store poses, so supply the source position of that step.
+func (h Player) EmitterFrame(i int, origin matrix.Vec3) (matrix.Mat4, bool) {
+	if !h.Valid() || i < 0 || i >= len(h.slot.streams) {
+		return matrix.Mat4{}, false
+	}
+	s := &h.slot.streams[i]
+	if a := s.spatial; a != nil {
+		return a.frame, a.initialized && !a.missing
+	}
+	frame := matrix.Mat4Identity()
+	frame.SetTranslation(origin.Add(s.plan.offset))
+	return frame, true
+}
+
 func (h Player) resolve(i, steps int) {
 	s := h.slot
 	l := s.streams[i].plan

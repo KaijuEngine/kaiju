@@ -17,6 +17,7 @@ func (p *testPreview) SetLayerVisible(i int, visible bool) { p.visible[i] = visi
 func (p *testPreview) LayerStats(i int) (int, uint64)      { return len(p.Sprites(i)), p.Dropped(i) }
 func (p *testPreview) Close()                              { p.Release() }
 func (p *testPreview) LayerExecution(int) string           { return "cpu" }
+func (p *testPreview) GPUEventSchedule(int) bool           { return false }
 func (p *testPreview) LayerQualityPercent(int) int         { return 100 }
 func (p *testPreview) LayerLightingPercent(int) int        { return 0 }
 

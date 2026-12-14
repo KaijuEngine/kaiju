@@ -136,6 +136,7 @@ var tools = []tool{
 		"maxError":       {"number", "Maximum normalized image RMS error against the first shot, with gpuBudgetMs."},
 		"transparent":    {"boolean", "Use a transparent background for CPU VFX diagnostics."},
 		"flipbook":       {"object", "VFX atlas: start, duration, frames and optional blend in frames. Use columns dividing frames."},
+		"temporal":       {"object", "VFX motion and brightness analysis using increasing times or a flipbook. Optional loop (boolean) scores the seam. With times, compare names a second variation."},
 		"columns":        {"integer", "Columns for a VFX contact sheet."},
 		"layer":          {"string", "Isolate a VFX layer by its exact name."},
 		"solo":           {"array", "Only show these VFX layers. An empty list clears isolation."},

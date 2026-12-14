@@ -78,6 +78,13 @@ func packVFX(dst []uint32, s *vfx.GPUStream, planes []geometry.Plane) []uint32 {
 		h.planes[j] = matrix.Vec4{plane.Normal[0], plane.Normal[1], plane.Normal[2], plane.Dot}
 	}
 	h.curve = p.Curve
+	if len(p.Schedule) != 0 {
+		// Scratch inputs to vfx_schedule.comp. That pass writes the real
+		// first serial, state slot and candidate count before simulation.
+		h.firstSerial = [2]uint32{s.DrainTicks, uint32(s.Tick >> 32)}
+		h.firstSlot = uint32((vfxInputWords(s) - vfxLayerWords) / 4)
+		h.candidates = h.capacity
+	}
 	if p.Collision.Shape != "" {
 		h.packCollision(p.Collision)
 	}

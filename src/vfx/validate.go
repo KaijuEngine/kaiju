@@ -22,6 +22,8 @@ type Report struct {
 // Peak covers scheduled births at maximum lifetime. Distance and event
 // births depend on gameplay and are reported separately.
 type LayerBudget struct {
+	Group           string       `json:"group,omitempty"`
+	Locked          bool         `json:"locked,omitempty"`
 	Name            string       `json:"name"`
 	QualityPriority string       `json:"qualityPriority"`
 	Capacity        int          `json:"capacity"`
@@ -53,6 +55,7 @@ func Validate(data []byte) (Report, error) {
 	for i := range p.layers {
 		l := &p.layers[i]
 		report.Layers[i] = LayerBudget{Name: l.name, Capacity: l.capacity, Peak: l.peak(),
+			Group: s.Effect.Layers[i].Group, Locked: s.Effect.Layers[i].Locked,
 			QualityPriority: l.qualityPriority, RatePerUnit: s.Effect.Layers[i].RatePerUnit}
 		if l.events != nil {
 			report.Layers[i].EventBudget = l.events.budget

@@ -155,6 +155,8 @@
           "description": "Maximum live particles. Excess births are dropped.",
           "type": "integer", "minimum": 1, "maximum": 4194304
         },
+        "group": {"type": "string", "description": "Editor folder path, separated by /."},
+        "locked": {"type": "boolean", "description": "Prevent edits until explicitly unlocked."},
         "qualityPriority": {
           "description": "GPU density response to quality budgets. Background thins first, normal follows the pool, high thins last, critical keeps the full capped count.",
           "enum": ["background", "normal", "high", "critical", ""], "default": "normal"

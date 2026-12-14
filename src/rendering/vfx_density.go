@@ -28,6 +28,12 @@ func (b *SpriteBatch) DrawCapacity() int {
 func (b *SpriteBatch) gpuDrawCount(words []uint32, view *vfxProjection) int {
 	h := (*vfxLayerHeader)(unsafe.Pointer(unsafe.SliceData(words)))
 	h.candidates, h.sampling = b.gpuSampling(view)
+	if len(b.GPU.Plan.Schedule) != 0 && h.sampling == 0 {
+		// Only submit the output limit. The schedule kernel derives the
+		// live population before writing its own indirect dispatch.
+		h.candidates = uint32(b.DrawCapacity())
+		return b.GPU.Live
+	}
 	if n := b.GPU.Plan.RibbonSegments; n > 0 {
 		// Sample whole trails. A cap smaller than one trail truncates
 		// the tail and always preserves the newest segment.

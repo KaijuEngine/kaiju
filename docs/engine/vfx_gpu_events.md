@@ -68,13 +68,47 @@ graph runs entirely on one backend. Other layers select independently.
   toward this limit. Long chains of late events can exhaust history
   before they exhaust streams.
 
-## Execution
+## Device-resident scheduling
 
-The host resolves layer names and compiles routes once. Each fixed tick
-it sums counts per rule from bounded birth histories, applies budgets
-and updates live and dropped counts. Host scheduling cost depends on
-layers and rules. There is no host queue entry per secondary particle
-and no device readback during playback.
+Check `Playback.GPUEventSchedule(i)` to see whether a GPU layer also
+runs its scheduler on the device. Echo Crown uses this path throughout.
+For a graph that already meets the GPU requirements above, use these
+settings to keep event scheduling on the GPU.
+
+- Author constant rates in multiples of 60 particles per second.
+  Delays, finite durations and one-shot bursts are supported. Continuous
+  rates can loop. Keep named triggers, rate bindings, attachments and
+  repeating bursts out of the connected component.
+- Give each layer enough capacity for its busiest lifetime window after
+  event budgeting. Event requests can exceed the budget. The device
+  clips each contribution in dependency order. A later generation only
+  receives events from the accepted particles.
+- The compiler allows up to 256 changes in demand across the component,
+  including tick zero for each layer and changes propagated through
+  delayed branches. Long constant sections take a single entry.
+
+The compiler resolves the topology, calculates when demand can change
+and checks peak capacity. Each layer uploads one program containing
+direct demands, parent references and budgets. On first use, a compute
+workgroup evaluates the graph in dependency order and caches the accepted
+birth rates and 64-bit serial prefixes in device memory. Each rendered
+frame the workgroup reconstructs the current birth windows in parallel
+and writes an indirect dispatch command for simulation. Skipping frames,
+changing cameras and hiding intermediate layers require no GPU catch-up
+loop. Stop suppresses future births while existing particles drain.
+
+The host still supplies the clock, emitter transforms, external forces
+and optional view density limits. It answers `Live`, `Dropped` and
+`Finished` from separate compile-time prefixes without traversing
+routes at runtime. No accepted counts or serials are uploaded and no
+device readback is needed during playback.
+
+If these scheduling conditions fail, the entire GPU component keeps
+host scheduling. Each fixed tick the host sums counts per rule from
+bounded birth histories and applies budgets. This handles dynamic
+emission and cases where running out of slots changes future demand.
+
+## Particle simulation
 
 On the GPU each child selects the contributing rule and parent serial
 from its rank within the accepted births. A compute invocation walks
@@ -92,8 +126,8 @@ an already captured frame.
 
 ### Custom renderers
 
-`GPUStream.Parent` now identifies an opaque graph. The old exported
-single-parent fields on `GPUEvent` have been removed. Reserve
+`Plan.NewGPUPool` keeps host scheduling for custom renderers.
+`GPUStream.Parent` identifies an opaque graph. Reserve
 `GPUStream.EventTicks()` additional `GPUTick` records, call
 `GPUStream.PackEvents` immediately after copying the ordinary history,
 and upload the number of extra records it returns. The matching event
@@ -102,12 +136,23 @@ motion points start after the full reserved history and event table.
 Kaiju's Vulkan renderer handles this automatically. Existing effect
 JSON and the playback API are unchanged.
 
+To opt into device scheduling use `Plan.NewResidentGPUPool`. A nonempty
+`GPUStream.Plan.Schedule` requires `GPURequirements.ScheduleWords`
+additional 32-bit words in binding 0, after the padded motion points.
+Upload the program once per device allocation and preserve its results
+between frames. Its history records contain transforms and forces only.
+Follow `packVFX` for the temporary header fields. Dispatch one workgroup
+of `vfx_schedule.comp` before simulation, make its writes visible to
+compute shader reads and indirect command reads, then dispatch the
+ordinary simulation kernel indirectly from byte 20 of binding 1.
+
 ## Verification
 
 From `src` on Windows with a Vulkan driver, run the graph tests and
 build the editor, then launch the rendered test from the repository root.
 
 ```powershell
+$env:CGO_ENABLED = '0'
 go test -count=1 ./vfx -run TestGPUEvent
 $env:KAIJU_TEST_VULKAN = '1'
 go test -count=1 ./rendering -run TestVFXEvent
@@ -119,14 +164,20 @@ $env:KAIJU_VULKAN_VALIDATION = '0'
 
 The readback tests check seeded launches across serial rollover, a
 five-layer graph with two branches and a join, history wrap, restart,
-and analytical and stateful descendants. The rendered test warms up for
+and analytical and stateful descendants. The scheduler test compares
+the device-built directories with the host reference after budget
+clipping, skipped frames, stop, restart and checkpoint restoration.
+It also covers tick rollover and fan-out exceeding 32-bit arithmetic.
+The rendered test asserts
+that all four layers use the device scheduler. It warms up for
 180 frames and measures 240 frames at 1,020,000 live particles. It checks
 for drops, Go allocations and collections, writes
 `integration_test_vfx_event_graph.png` and hides the ancestors for
 120 frames to check that the final layer still draws.
 
-On an RTX 4080 SUPER at 1280 × 720 the three run means were 1.025,
-1.196 and 1.496 ms per rendered frame, with zero Go allocations and
-zero garbage collections in each measured interval. These are wall
+On an RTX 4080 SUPER at 1280 × 720 the three run means with device
+scheduling were 0.984, 0.995 and 0.981 ms per rendered frame, with
+zero Go allocations and zero garbage collections in each measured
+interval. These are wall
 times for this effect on a shared workstation. They include rendering
 and can vary with other work on the machine.

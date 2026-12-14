@@ -222,6 +222,9 @@ func (w *workspace) directVFX(ctx context.Context, a Args, capture captureFunc) 
 		return mcp.Result{}, errors.New("vfx: autoFrame must be boolean")
 	}
 	delete(a, "autoFrame")
+	if _, has := a["temporal"]; has {
+		return w.temporalCapture(ctx, a, auto, capture)
+	}
 	if _, has := a["shots"]; has {
 		return w.shotSheet(ctx, a, auto, capture)
 	}

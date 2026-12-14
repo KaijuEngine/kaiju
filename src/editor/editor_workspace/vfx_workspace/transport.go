@@ -21,6 +21,7 @@ type previewPlayback interface {
 	SetLayerVisible(int, bool)
 	LayerStats(int) (int, uint64)
 	LayerExecution(int) string
+	GPUEventSchedule(int) bool
 	LayerQualityPercent(int) int
 	LayerLightingPercent(int) int
 	Close()
@@ -29,6 +30,9 @@ type previewPlayback interface {
 type layerFilter struct{ mute, solo bool }
 
 type transport struct {
+	cache                seekCache
+	cacheEnabled         bool
+	sourcePose           *matrix.Mat4
 	preview              previewPlayback
 	budget               effects.Budget
 	plan                 *vfx.Plan
@@ -67,7 +71,7 @@ func (t *transport) install(next previewPlayback, plan *vfx.Plan, reset bool) {
 	filters := make([]layerFilter, plan.Layers())
 	if reset || t.plan == nil {
 		t.close()
-		*t = transport{speed: 1, duration: 5, loop: true, hidden: t.hidden, budget: t.budget}
+		*t = transport{speed: 1, duration: 5, loop: true, hidden: t.hidden, budget: t.budget, cacheEnabled: t.cacheEnabled, sourcePose: t.sourcePose}
 	} else {
 		// Match by authored identity, not row index. A single in-place rename
 		// is unambiguous even though the new name has no match.
@@ -93,6 +97,7 @@ func (t *transport) install(next previewPlayback, plan *vfx.Plan, reset bool) {
 		t.preview.Close()
 	}
 	t.preview, t.plan, t.filters = next, plan, filters
+	t.cache = seekCache{}
 	t.liveEdit = false
 	if len(t.parameters) > 0 {
 		t.parameters = t.parameters.Compatible(plan)
@@ -112,6 +117,7 @@ func (t *transport) install(next previewPlayback, plan *vfx.Plan, reset bool) {
 }
 
 func (t *transport) close() {
+	t.cache = seekCache{}
 	if t.preview != nil {
 		t.preview.Close()
 	}
@@ -161,12 +167,21 @@ func (t *transport) applyParameters(values vfx.ParameterValues, replay bool) err
 	if replay || t.paused || t.seeking() {
 		t.rewind()
 	} else {
+		t.cache = seekCache{}
 		t.liveEdit = true
 	}
 	return nil
 }
 
 func (t *transport) rewind() {
+	t.cache = seekCache{}
+	t.resetFrame()
+}
+
+func (t *transport) resetFrame() {
+	if t.liveEdit {
+		t.cache = seekCache{}
+	}
 	if t.preview != nil {
 		t.preview.Restart()
 	}
@@ -175,7 +190,7 @@ func (t *transport) rewind() {
 }
 
 func (t *transport) restart() {
-	t.rewind()
+	t.resetFrame()
 	t.target, t.fraction, t.paused = 0, 0, false
 }
 
@@ -201,6 +216,9 @@ func (t *transport) seek(seconds float64) {
 }
 
 func (t *transport) step(deltaFrames int) {
+	if t.liveEdit && deltaFrames < 0 {
+		t.rewind()
+	}
 	t.target = min(max(0, t.target+deltaFrames), t.lastFrame())
 	t.fraction, t.paused = 0, true
 }
@@ -225,15 +243,13 @@ func (t *transport) update(dt float64, origin matrix.Vec3) {
 		if t.target >= end {
 			if t.loop {
 				t.target %= end
-				t.rewind()
+				t.resetFrame()
 			} else {
 				t.target, t.fraction, t.paused = end, 0, true
 			}
 		}
 	}
-	if t.target < t.frame {
-		t.rewind()
-	}
+	t.resume(origin)
 	if t.frame == t.target {
 		return
 	}
@@ -244,8 +260,13 @@ func (t *transport) update(dt float64, origin matrix.Vec3) {
 		t.preview.Trigger(t.trigger)
 	}
 	for range min(t.target-t.frame, maxReplayTicks) {
-		t.preview.Step(vfx.Tick, vfxdoc.PreviewOrigin(origin, t.frame+1, t.moving))
+		if p, ok := t.preview.(interface{ StepTransform(float64, matrix.Mat4) }); ok && t.sourcePose != nil {
+			p.StepTransform(vfx.Tick, *t.sourcePose)
+		} else {
+			t.preview.Step(vfx.Tick, vfxdoc.PreviewOrigin(origin, t.frame+1, t.moving))
+		}
 		t.frame++
+		t.remember(origin)
 		if time.Since(start) >= 4*time.Millisecond {
 			break
 		}

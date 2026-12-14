@@ -155,7 +155,13 @@ func (d *Document) commitBytes(data []byte) error {
 	if bytes.Equal(data, d.Data()) {
 		return nil
 	}
-	r, err := d.prepare(data)
+	r, err := decode(data)
+	if err == nil {
+		err = checkLocked(&d.effect, &r.effect)
+	}
+	if err == nil && d.check != nil {
+		err = d.check(r.plan)
+	}
 	if err != nil {
 		return err
 	}

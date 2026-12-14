@@ -50,7 +50,9 @@ func (b *vfxCullBounds) outside(s *vfx.GPUStream, planes []geometry.Plane) bool 
 			tick := &ticks[i]
 			t := matrix.Float(age) * vfx.Tick
 			age++
-			if tick.Count == 0 {
+			// A device-scheduled source only uploads transforms and forces.
+			// Conservatively include every tick in that case.
+			if tick.Count == 0 && len(p.Schedule) == 0 {
 				continue
 			}
 			// Leave room for fused GPU arithmetic, including cancellation

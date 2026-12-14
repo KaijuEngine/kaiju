@@ -6,5 +6,6 @@ fx.preview{time=2.25, playing=false}
 kaiju.render.capture{
     target="vfx", width=1024, height=1024, columns=4,
     studio="black", autoFrame=true, pitch=-24, yaw=12,
-    flipbook={start=2, duration=1, frames=16, blend=4}
+    flipbook={start=2, duration=1, frames=16, blend=4},
+    temporal={loop=true}
 }

@@ -29,6 +29,26 @@ func (l *liveAdapter) invokeVFX(name string, a session.Args) (any, error) {
 	if name == "vfx.current" {
 		return w.AutomationState(true)
 	}
+	if name == "vfx.context" {
+		if ed.currentWorkspace != w || ed.history.IsInTransaction() {
+			return nil, errors.New("return to the working VFX preview first")
+		}
+		id, _ := a["entity"].(string)
+		joint, _ := a["joint"].(string)
+		volume, _ := a["volume"].(bool)
+		if err := w.PreviewContext(id, joint, volume); err != nil {
+			return nil, err
+		}
+		return w.AutomationState(false)
+	}
+	if name == "vfx.share" {
+		label, _ := a["name"].(string)
+		data, _ := a["data"].([]byte)
+		if err := w.ShareVariation(label, data); err != nil {
+			return nil, err
+		}
+		return session.Args{"shared": label}, nil
+	}
 	if ed.history.IsInTransaction() {
 		return nil, errors.New("finish the current editor operation first")
 	}

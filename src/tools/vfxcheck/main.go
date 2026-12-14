@@ -19,10 +19,11 @@ func run(args []string, out, stderr io.Writer) int {
 	flags := flag.NewFlagSet("vfxcheck", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	expand := flags.Bool("expand", false, "print a standalone effect with recipes expanded (one file)")
+	platform := flags.String("platform", "", "print one editable .vfx variant for desktop, handheld or mobile")
 	asJSON := flags.Bool("json", false, "print one JSON report per valid file")
 	library := flags.Bool("library", false, "check all embedded effects or the specified preset IDs instead of files")
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: vfxcheck [-json | -expand] FILE.vfx ... | vfxcheck -library [-json | -expand] [ID ...]")
+		fmt.Fprintln(stderr, "Usage: vfxcheck [-json | -expand | -platform NAME] FILE.vfx ... | vfxcheck -library [-json | -expand | -platform NAME] [ID ...]")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err == flag.ErrHelp {
@@ -36,7 +37,7 @@ func run(args []string, out, stderr io.Writer) int {
 			paths = append(paths, p.ID)
 		}
 	}
-	if len(paths) == 0 || (*expand && (len(paths) != 1 || *asJSON)) {
+	if len(paths) == 0 || (*expand && (len(paths) != 1 || *asJSON)) || (*platform != "" && (len(paths) != 1 || *asJSON || *expand)) {
 		flags.Usage()
 		return 2
 	}
@@ -47,7 +48,12 @@ func run(args []string, out, stderr io.Writer) int {
 	}
 	for _, path := range paths {
 		data, err := read(path)
-		if err == nil {
+		if err == nil && *platform != "" {
+			data, err = vfx.BakePlatform(data, *platform)
+			if err == nil {
+				_, err = out.Write(data)
+			}
+		} else if err == nil {
 			err = check(out, path, data, *expand, *asJSON)
 		}
 		if err != nil {

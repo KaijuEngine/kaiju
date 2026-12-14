@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"kaijuengine.com/editor/authoring/vfxdoc"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/effects"
@@ -280,16 +281,19 @@ func (v *VFXDraft) info(report vfx.Report) args {
 // Reject misspelled selectors rather than accidentally acting on the active
 // effect, in particular when a caller meant to save to a different path.
 var vfxFields = map[string][]string{
-	"vfx.open":         {"path", "id"},
-	"vfx.create":       {"path", "name", "layer", "recipe", "preset", "source"},
-	"vfx.inspect":      {"path", "id", "layer", "source"},
-	"vfx.validate":     {"path", "id", "layer", "source"},
-	"vfx.source":       {"path", "id"},
-	"vfx.patch":        {"layer", "set", "revision"},
-	"vfx.bake_surface": {"layer", "mesh", "revision"},
-	"vfx.remove":       {"layer", "revision"},
-	"vfx.replace":      {"source", "revision"},
-	"vfx.save":         {"path", "revision"},
+	"vfx.compose":       {"source", "preset", "path", "group", "layer", "revision"},
+	"vfx.recipe":        {"layer", "name", "action", "revision"},
+	"vfx.open":          {"path", "id"},
+	"vfx.create":        {"path", "name", "layer", "recipe", "preset", "source"},
+	"vfx.inspect":       {"path", "id", "layer", "source"},
+	"vfx.validate":      {"path", "id", "layer", "source"},
+	"vfx.source":        {"path", "id"},
+	"vfx.patch":         {"layer", "set", "revision"},
+	"vfx.bake_surface":  {"layer", "mesh", "revision"},
+	"vfx.bake_platform": {"platform", "revision"},
+	"vfx.remove":        {"layer", "revision"},
+	"vfx.replace":       {"source", "revision"},
+	"vfx.save":          {"path", "revision"},
 }
 
 func checkVFXArgs(name string, a args) error {
@@ -370,8 +374,13 @@ func (v *VFXDraft) Call(ctx context.Context, d *Document, name string, a args) (
 		switch name {
 		case "vfx.add", "vfx.remove", "vfx.patch":
 			next.Data, err = v.edit(name, a)
+		case "vfx.compose", "vfx.recipe":
+			next.Data, err = v.production(d, name, a)
 		case "vfx.bake_surface":
 			next.Data, triangleCount, err = v.bakeSurface(d, a)
+		case "vfx.bake_platform":
+			platform, _ := a["platform"].(string)
+			next.Data, err = vfx.BakePlatform(v.Data, platform)
 		case "vfx.replace":
 			next.Data, err = vfxSource(a["source"])
 		case "vfx.save":
@@ -395,6 +404,12 @@ func (v *VFXDraft) Call(ctx context.Context, d *Document, name string, a args) (
 	}
 	if len(next.Data) > maxVFXSource {
 		return nil, errors.New("VFX source exceeds 1 MiB")
+	}
+	switch name {
+	case "vfx.remove", "vfx.patch", "vfx.replace", "vfx.bake_surface", "vfx.bake_platform":
+		if err := vfxdoc.CheckLocks(v.Data, next.Data); err != nil {
+			return nil, err
+		}
 	}
 	report, err := vfx.Validate(next.Data)
 	if err != nil {

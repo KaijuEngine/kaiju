@@ -86,6 +86,9 @@ func (c *PreviewCapture) SetView(yaw, pitch, span *matrix.Float, center *matrix.
 	}
 	if center != nil {
 		target = *center
+		if !w.gallery.open && w.scene.entity != "" {
+			target = target.Add(w.origin)
+		}
 	}
 	if span != nil {
 		m := cam.Projection()
@@ -116,6 +119,9 @@ func (w *Workspace) beginCapture(next previewPlayback, plan *vfx.Plan, duration 
 	c := &PreviewCapture{w: w}
 	c.player.budget = w.player.budget
 	c.player.install(next, plan, true)
+	if !w.gallery.open {
+		c.player.sourcePose = w.player.sourcePose
+	}
 	c.player.moving = w.player.moving
 	if plan == w.model.Plan() {
 		c.player.trigger = w.player.trigger
@@ -140,6 +146,9 @@ func (w *Workspace) beginCapture(next previewPlayback, plan *vfx.Plan, duration 
 
 // SetMoving overrides the source path for this capture only.
 func (c *PreviewCapture) SetMoving(moving bool) {
+	if moving {
+		c.player.sourcePose = nil
+	}
 	c.player.setMoving(moving)
 }
 

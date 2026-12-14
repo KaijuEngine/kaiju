@@ -223,6 +223,7 @@ func (w *Workspace) rows(list *document.Element, n int) []*document.Element {
 
 func (w *Workspace) refreshTimeline() {
 	w.refreshSource()
+	w.refreshProduction()
 	f := w.model.Effect()
 	names := make(map[string]bool)
 	for i := range f.Layers {
@@ -275,7 +276,16 @@ func (w *Workspace) refreshTimeline() {
 	for i, row := range w.rows(w.element("trackList"), len(f.Layers)) {
 		l := &f.Layers[i]
 		w.highlight(row, "vfxTrack", "selected", i == w.selected)
-		row.Children[0].InnerLabel().SetText(l.Name)
+		row.UI.SetVisibility(inFolder(l.Group, w.production.filter))
+		label := l.Name
+		if l.Group != "" {
+			label = strings.TrimPrefix(l.Name, l.Group+"/") + "  · " + l.Group
+		}
+		if l.Locked {
+			label = "[L] " + label
+		}
+		row.Children[0].InnerLabel().SetText(label)
+		row.Children[0].SetAttribute("title", label)
 		w.highlight(row.Children[1], "toggle", "active", w.player.muted(i))
 		w.highlight(row.Children[2], "toggle", "active", w.player.soloed(i))
 		w.placeClip(row.Children[3], l, f.Markers)

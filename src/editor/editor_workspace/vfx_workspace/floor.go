@@ -52,7 +52,7 @@ func (w *Workspace) syncFloor() {
 		plan = w.original.plan
 	}
 	f := &w.floor
-	if !f.visible(plan) {
+	if w.scene.entity != "" || !f.visible(plan) {
 		f.hide()
 		return
 	}

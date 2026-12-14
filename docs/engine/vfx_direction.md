@@ -80,6 +80,12 @@ across the 160×160 CPU images, normalized by the reference image's
 signal. Compare the returned `trials`. If no candidate improves the
 peak within both limits, the draft is unchanged.
 
+Supply increasing `times` and an optional `maxMotionError` from 0 to 1 to
+limit changes in motion as well. The optimizer reports each trial's
+`motionError` when there are at least two increasing times. This uses the
+same signed frame differences as the sequence comparison below. A locked
+layer must be unlocked before optimizing.
+
 Changing a rate can move many individual sparks. Inspect the result in
 motion, especially if you allow a larger error. The CPU diagnostic omits
 scene depth, project textures, cinematic shading, volumes and post effects.
@@ -130,3 +136,92 @@ Use 2–16 frames, at least one tick per frame, a grid with no empty cells
 and dimensions divisible by the grid. Allow enough pre-roll for the
 blend, up to half the frames. The result includes grid dimensions,
 cell size, fps and duration in `capture.flipbook`.
+
+## Review a sequence
+
+Check `kaiju.supports("vfx.temporal")`. In either session the measurement
+uses the actual PNG cells returned by the capture, including compositing,
+resampling and, for a flipbook, the final crossfade. An attached editor
+measures its Vulkan viewport. A headless session measures its CPU diagnostic.
+
+```lua
+kaiju.render.capture{
+    target="vfx", autoFrame=true, columns=4, width=960, height=480,
+    times={1.00,1.05,1.10,1.15,1.20,1.25,1.30,1.35},
+    temporal={loop=true}
+}
+```
+
+Use 2–16 increasing times on distinct 60 Hz ticks. Prefer even spacing.
+For a loop, stop one sample before the end to avoid a duplicate first
+frame. Set `loop=true` to include the last-to-first transition. This is
+the default when combining `temporal={}` with `flipbook`.
+
+Read `capture.temporal` to find the samples worth inspecting.
+
+* `samples` gives each time, mean displayed `brightness`, signed
+  `brightnessDelta`, incoming `change` and `flicker`. Brightness uses
+  Rec. 709 weights on the displayed RGB values, with no HDR reconstruction.
+* `maxChange` and `worstTime` locate the largest adjacent RGBA RMS difference.
+  For loops compare `seamChange` with `meanChange`, which excludes the seam.
+  All change values include the background and range from 0 to 1.
+* `maxFlicker` and `flickerTime` locate a single-sample peak or dip.
+  Each channel contributes its distance outside the range of its two
+  neighbors, combined as RMS over the frame. Monotonic fades contribute
+  zero. This needs at least three samples. Fast sparks and intentional
+  flashes can also score highly. Inspect adjacent frames before editing.
+
+To compare a named variation, add `compare="Mobile"` inside `temporal`
+with `times`. The PNG stacks the original sequence above the candidate
+using the same framing. Let the tool choose the columns or choose a divisor
+of the sample count. The height must divide evenly into the combined rows.
+Provide explicit
+`parameters`, `trigger` and `solo` to keep overrides consistent. The
+variation has its own `capture.comparison.temporal` report.
+
+In `capture.comparison.difference`, `maxError` measures the largest aligned
+frame RMSE. `maxMotionError` compares signed changes between the same
+adjacent frames, dividing by 510 to give 1 for fully opposite transitions.
+`worstFrame` and `worstTransition` are one-based indices within a single
+sequence, with a transition indexed by its destination. These metrics
+measure sampled changes in pixels. They cannot detect an event between
+samples. Use a tighter sequence around any suspect time.
+
+## Bake for a platform
+
+Use the [temporal comparison example](../examples/automation/vfx-temporal.lua)
+after opening Arcane Charge. It takes the current draft, bakes a mobile
+copy, stores it in the private variation named Mobile and captures the
+original and copy at six matching times. The artist's preview stays open.
+Run `kaiju.vfx.discard{name="Mobile"}` before reusing the same name.
+
+To save a reviewed variation separately, run this in the same session with
+save permission and a fresh destination.
+
+```lua
+local f = kaiju.vfx
+f.open{variation="Mobile"}
+f.save{path="Content/ArcaneMobile.vfx"}
+```
+
+From Go use `vfx.BakePlatform(master, "mobile")`. From `src` run
+`go run ./tools/vfxcheck -library -platform handheld arcane-charge` to print
+a validated editable source. Substitute a file path and remove `-library`
+to derive a variant of a project asset. Start each profile from the master
+because baking again multiplies reductions.
+
+| Profile | Background | Normal | High | Critical |
+|---|---:|---:|---:|---:|
+| desktop | 100% | 100% | 100% | 100% |
+| handheld | 50% | 75% | 87.5% | 100% |
+| mobile | 25% | 50% | 75% | 100% |
+
+These are starting densities for continuous rates and bursts of at least
+four particles. Counts round up. Very small emitters, sparse one-shots,
+lights, locked layers, critical layers and their upstream event producers
+retain detail. Layer overrides preserve recipe links, marker references,
+groups, seeds, parameter bindings and project assets. Event and distance
+budgets stay intact. Other reservations can shrink toward the calculated
+scheduled peak. Baked sources do not switch automatically at runtime.
+Choose the reviewed asset in the target build. Check quality, dropped
+births and timing on the device before shipping.

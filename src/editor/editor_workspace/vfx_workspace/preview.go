@@ -53,6 +53,9 @@ type Workspace struct {
 	shift           *document.Element
 	shiftX          matrix.Float
 	revealSelection bool
+	gallery         galleryState
+	production      productionState
+	scene           scenePreview
 }
 
 func (*Workspace) ID() string                         { return ID }
@@ -62,6 +65,7 @@ func (*Workspace) Hotkeys() []common_workspace.HotKey { return nil }
 
 func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error {
 	w.ed = ed
+	w.player.cacheEnabled = true
 	w.exposure = 1
 	actions := map[string]func(*document.Element){
 		"restart":       func(_ *document.Element) { w.player.restart() },
@@ -70,7 +74,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		"previewRender": w.changeRenderSettings,
 		"previewTrigger": func(e *document.Element) {
 			w.endComparison()
-			w.player.trigger = e.UI.ToSelect().Value()
+			w.player.setTrigger(e.UI.ToSelect().Value())
 			w.player.restart()
 		},
 		"moveSource": func(_ *document.Element) {
@@ -124,9 +128,13 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	maps.Copy(actions, w.timelineFuncs())
 	maps.Copy(actions, w.inspectorFuncs())
 	maps.Copy(actions, w.parameterFuncs())
+	maps.Copy(actions, w.galleryFuncs())
+	maps.Copy(actions, w.productionFuncs())
+	maps.Copy(actions, w.sceneFuncs())
 	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/effect_preview.go.html", nil, actions); err != nil {
 		return err
 	}
+	w.initGallery()
 	w.element("scrub").UI.ToSlider().SetBGColor(matrix.NewColor(.16, .15, .15, 1))
 	w.element("scrub").UI.ToSlider().SetFGColor(matrix.NewColor(1, .55, .35, 1))
 	w.fx("ParamSlider").UI.ToSlider().SetBGColor(matrix.NewColor(.16, .15, .15, 1))
@@ -143,6 +151,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 			slog.Error("opening VFX", "error", err)
 			return
 		}
+		w.closeGallery()
 		w.confirmReplace(func() { w.load(id) })
 	})
 	return nil
@@ -200,10 +209,12 @@ func (w *Workspace) frameEffect() {
 	}
 }
 
-// Retain Stage camera navigation but keep selection and transforms out of VFX.
-func (*Workspace) UpdateViewportTool(*editor_stage_view.StageView) bool { return true }
-
 func (w *Workspace) Close() {
+	w.clearVolume()
+	if w.scene.entity != "" {
+		w.detachStage()
+	}
+	w.closeGallery()
 	w.capture.Close()
 	w.endComparison()
 	w.floor.hide()
@@ -243,8 +254,14 @@ func (w *Workspace) Update(dt float64) {
 	if w.UiMan.IsUpdateDisabled() || w.IsBlurred {
 		return
 	}
+	if w.gallery.open || w.capture != nil {
+		w.clearVolume()
+	}
+	if w.updateGallery(dt) {
+		return
+	}
 	w.poll -= dt
-	if w.poll <= 0 && !w.IsFocusedOnInput() && w.shift == nil && w.inspector.drag == nil {
+	if w.poll <= 0 && !w.editing() {
 		w.poll = .25
 		w.checkSource()
 	}
@@ -281,6 +298,7 @@ func (w *Workspace) Update(dt float64) {
 		w.capture.player.update(0, w.origin)
 		return
 	}
+	w.followStage()
 	if w.original.preview != nil {
 		if !w.player.paused {
 			w.endComparison()
@@ -291,6 +309,7 @@ func (w *Workspace) Update(dt float64) {
 	}
 	w.syncFloor()
 	w.player.update(dt, w.origin)
+	w.updateVolume()
 	w.updatePlayhead()
 	w.readout -= dt
 	if w.readout <= 0 || w.player.paused {
@@ -336,6 +355,9 @@ func (w *Workspace) refreshPlayback() {
 			execution = "GPU compute    "
 		case "cpu":
 			execution = "CPU    "
+		}
+		if p.preview.GPUEventSchedule(w.selected) {
+			execution = "GPU events    "
 		}
 	}
 	next := playbackReadout{execution, quality, lighting, p.target, live, p.plan.Capacity(), dropped, p.duration, w.player.speed, p.paused, w.player.loop, w.player.reversed, p.moving, p.seeking()}
@@ -399,6 +421,7 @@ func (w *Workspace) compare() {
 		return
 	}
 	w.original.setDuration(w.player.duration)
+	w.original.sourcePose = w.player.sourcePose
 	w.original.moving = w.player.moving
 	if plan.HasTrigger(w.player.trigger) {
 		w.original.trigger = w.player.trigger

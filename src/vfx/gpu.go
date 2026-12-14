@@ -24,6 +24,7 @@ const (
 // Lifetime is the maximum lifetime in ticks and may be fractional. Seed is the
 // default folded layer seed. Use GPUStream.Seed when capturing a lease.
 type GPUPlan struct {
+	Schedule                      []uint32 // Immutable device event program. See NewResidentGPUPool.
 	Collision                     Collision
 	Event                         bool
 	RibbonSegments                int
@@ -75,6 +76,7 @@ type GPUTick struct {
 // fixed lifetimes have contiguous live serials [NextSerial - Live, NextSerial).
 // Capture the fields and history before crossing to the render thread.
 type GPUStream struct {
+	DrainTicks                   uint32 // Number of ticks since Stop, for resident schedules.
 	Parent                       *GPUEvent
 	Plan                         *GPUPlan
 	Tick, Generation, NextSerial uint64
@@ -121,6 +123,7 @@ func (l *layerPlan) analytical() bool {
 // GPURequirements describes one stream before allocating its pool. Device
 // limits apply to individual buffers, even when multiple layers share a pool.
 type GPURequirements struct {
+	ScheduleWords                         int // Extra device-local storage when using NewResidentGPUPool.
 	EventTicks                            int // Maximum extra graph records after the tick directory.
 	Collision                             Collision
 	Event                                 bool
@@ -169,6 +172,9 @@ func (p *Plan) GPULayers(count, minCapacity int) iter.Seq2[int, GPURequirements]
 				}
 				req := GPURequirements{Analytical: l.analytical(), Event: len(graph.edges) > 0, EventTicks: graph.records,
 					Capacity: l.capacity, HistoryCapacity: graph.life}
+				if graph.schedule != nil {
+					req.ScheduleWords = len(graph.schedule.words)
+				}
 				req.includeMotion(l.motion)
 				if !yield(i, req) {
 					return
@@ -236,7 +242,7 @@ func (p *Plan) HasGPULayers(count, minCapacity int) bool {
 	return false
 }
 
-func (p *Plan) gpuPlans(count, minCapacity int) []*GPUPlan {
+func (p *Plan) gpuPlans(count, minCapacity int, resident bool) []*GPUPlan {
 	var plans []*GPUPlan
 	for i, req := range p.GPULayers(count, minCapacity) {
 		if plans == nil {
@@ -257,6 +263,9 @@ func (p *Plan) gpuPlans(count, minCapacity int) []*GPUPlan {
 			Procedural: req.Procedural, Flock: req.Flock,
 			Motion: make([]GPUMotion, len(l.motion)),
 			Points: make([]matrix.Vec4, 0, req.PointCount),
+		}
+		if resident && req.ScheduleWords != 0 {
+			g.Schedule = l.events.graph.schedule.words
 		}
 		for k, s := range l.curve {
 			g.Curve[k] = GPUStyle{Color: s.color, Width: s.width, Height: s.height}
@@ -297,7 +306,15 @@ func (p *GPUPlan) newStream() *GPUStream {
 // Other layers still provide CPU sprites. Use NewPool instead when all
 // particles must be readable by the host.
 func (p *Plan) NewGPUPool(count, minCapacity int) *Pool {
-	return p.newPool(count, max(1, minCapacity))
+	return p.newPool(count, max(1, minCapacity), false)
+}
+
+// NewResidentGPUPool uses device event scheduling for eligible graphs.
+// Their tick directories contain transforms and forces only. The renderer
+// must dispatch the schedule kernel before consuming these streams.
+// Custom renderers without a schedule pass should use NewGPUPool.
+func (p *Plan) NewResidentGPUPool(count, minCapacity int) *Pool {
+	return p.newPool(count, max(1, minCapacity), true)
 }
 
 // GPUStream borrows the GPU stream, or nil for CPU layers and expired leases.
@@ -351,6 +368,7 @@ func (g *GPUStream) History() (older, newer []GPUTick) {
 }
 
 func (g *GPUStream) clear() {
+	g.DrainTicks = 0
 	g.next, g.used, g.Live, g.Tick, g.NextSerial = 0, 0, 0, 0, 0
 }
 

@@ -7,7 +7,7 @@ import (
 )
 
 // A graph dispatch follows a child's ancestry back to the original emitter.
-// The host tracks counts per tick and rule, never individual event particles.
+// The scheduler tracks counts per tick and rule, never individual event particles.
 // The device selects the contributing source and serial, reproduces its
 // launch and computes the positions and inherited velocities along the path.
 type GPUEvent struct {
@@ -20,6 +20,7 @@ type gpuEventGroup struct {
 }
 
 type gpuEventPlan struct {
+	schedule    *gpuSchedule // Optional immutable device-side birth program.
 	group       *gpuEventGroup
 	life, trace int            // Own live window and longest downstream dependency.
 	edges       []gpuEventEdge // Incoming rules in emission order.
@@ -147,6 +148,7 @@ func (p *Plan) compileGPUComponent(members []int) {
 		}
 		group.records += g.life + g.records
 	}
+	p.compileGPUSchedules(members)
 }
 
 // Walk the DAG once backwards. A descendant at age A following a rule with
@@ -205,6 +207,10 @@ func (p *Plan) buildGPUAncestry(i int, members []int) {
 func (s *stream) tickGPUEvents(l *layerPlan, origin, wind matrix.Vec3) {
 	g, e := s.gpu, s.events
 	graph := l.events.graph
+	if len(g.Plan.Schedule) != 0 {
+		s.tickScheduled(l, origin, wind)
+		return
+	}
 	g.Tick = s.tickIndex
 	ptr := &g.history[g.next]
 	if g.used == len(g.history) {

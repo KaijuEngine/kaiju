@@ -36,6 +36,11 @@ var presets = []Preset{
 	{"ashen-dawn", "Ashen Dawn", "Cinematic", "A miniature sun lights drifting ash and low fog as flecks of fire rise through its corona.", 2.35},
 	{"arcane-charge", "Arcane Charge", "Gameplay", "Adjust charge, tint and drift, then trigger release for a ring and a starburst.", 2.25},
 	{"silkwing", "Silkwing", "Magic", "Trace luminous wings with splines, mesh surface dust and timed gradients.", 2.5},
+	{"moon-jelly", "Moon Jelly", "Environment", "Translucent streamers drift beneath a glowing bell in deep water.", 3.4},
+	{"rose-gale", "Rose Gale", "Environment", "A gust carries petals from a flowering tree across a setting sun.", 3.1},
+	{"iris-gate", "Iris Gate", "Magic", "Counter-rotating gold wheels surround a rippling portal.", 2.35},
+	{"festival-sky", "Festival Sky", "Cinematic", "Three rising lights bloom into trails and secondary bursts of gold.", 1.63},
+	{"pulse-trace", "Pulse Trace", "Gameplay", "A heartbeat traces a luminous heart above expanding rings.", 2.75},
 }
 
 // Library returns the built-in effects in gallery order. Unlike Recipes,

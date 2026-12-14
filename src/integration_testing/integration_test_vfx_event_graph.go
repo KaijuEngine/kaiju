@@ -31,8 +31,8 @@ func vfxEventGraph(host *engine.Host) {
 		panic(err)
 	}
 	for i := range plan.Layers() {
-		if !fx.GPULayer(i) {
-			panic("expected GPU event graph on " + plan.LayerName(i))
+		if !fx.GPUEventSchedule(i) {
+			panic("expected device-resident event scheduler on " + plan.LayerName(i))
 		}
 	}
 	host.SetFrameRateLimit(0)

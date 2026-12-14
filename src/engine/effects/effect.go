@@ -261,7 +261,7 @@ func effectTexture(cache *rendering.TextureCache, id string, rgba bool) (*render
 func reserveBindings(p *vfx.Plan, count, gpuMinCapacity int) *Pool {
 	pool := &Pool{slots: make([]binding, count), spatial: p.UsesSpatialInputs()}
 	if gpuMinCapacity > 0 {
-		pool.players = p.NewGPUPool(count, gpuMinCapacity)
+		pool.players = p.NewResidentGPUPool(count, gpuMinCapacity)
 	} else {
 		pool.players = p.NewPool(count)
 	}
@@ -433,6 +433,10 @@ func (b *Playback) StepTransform(dt float64, source matrix.Mat4) {
 	b.sync()
 }
 
+func (b *Playback) EmitterFrame(i int, origin matrix.Vec3) (matrix.Mat4, bool) {
+	return b.player.EmitterFrame(i, origin)
+}
+
 func (b *Playback) SetAnchor(name string, pose matrix.Mat4) bool {
 	if !b.player.SetAnchor(name, pose) {
 		return false
@@ -504,6 +508,13 @@ func setVisible(batch *rendering.SpriteBatch, visible bool) {
 // GPULayer reports whether this lease uses GPU execution for a given layer.
 func (b *Playback) GPULayer(layer int) bool {
 	return b.player.GPUStream(layer) != nil
+}
+
+// GPUEventSchedule reports whether this layer's event admission and indirect
+// dispatch are produced on the device. False also covers non-event layers.
+func (b *Playback) GPUEventSchedule(layer int) bool {
+	g := b.player.GPUStream(layer)
+	return g != nil && len(g.Plan.Schedule) != 0
 }
 
 // LayerExecution reports the active simulation backend. Invalid layers and

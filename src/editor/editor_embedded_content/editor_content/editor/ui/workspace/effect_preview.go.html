@@ -92,6 +92,25 @@
 	#fxGraph .fxBar { flex: 1; min-width: 0; height: 100%; pointer-events: none; }
 	#fxRecipe, #fxRange { color: #BCB6B1; font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 	#fxRecipe { width: 100%; padding: 0 8px; }
+ #galleryTools { top:var(--ed-menu-bar-height); left:0; width:calc(100% - var(--vfx-right)); height:42px; padding:0 10px; }
+ #galleryReview { top:calc(var(--ed-menu-bar-height) + 42px); left:0; width:var(--vfx-left); height:calc(100% - var(--ed-menu-bar-height) - 42px - var(--ed-status-bar-height) - var(--vfx-track)); padding:7px 10px; overflow-y:auto; }
+ #galleryShelf { right:0; top:var(--ed-menu-bar-height); width:var(--vfx-right); height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height)); background-color:#201F1E; padding:7px 10px; border-left:1px solid #484340; }
+ #galleryStrip { left:0; bottom:var(--ed-status-bar-height); width:calc(100% - var(--vfx-right)); height:var(--vfx-track); padding:6px 10px; }
+ #galleryCards { width:100%; height:calc(100% - 139px); overflow-y:auto; }
+ #galleryCard { display:none; }
+ .galleryCard { width:100%; height:76px; display:flex; align-items:center; background-color:#292726; margin-bottom:4px; gap:8px; padding:5px; border-radius:5px; cursor:pointer; }
+ .galleryCard:hover { background-color:#443B37; }
+ .galleryCard.selected { background-color:#633E36; }
+ .galleryCard div, .galleryCard span { pointer-events:none; }
+ .galleryThumb { width:112px; height:63px; }
+ .galleryName, .galleryCaption, #galleryMessage { width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+ .galleryName { color:#FFF4EE; font-size:13px; height:22px; }
+ .galleryCaption, #galleryMessage { color:#D9BCAB; font-size:12px; height:22px; }
+ #galleryReview .line { width:100%; height:25px; font-size:13px; }
+ #galleryReview .note { width:100%; color:#C8BFB9; font-size:12px; margin-bottom:8px; }
+ #galleryImages { width:100%; height:calc(100% - 102px); cursor:pointer; }
+ #galleryScrub { flex:1; height:15px; background-color:#302D2B; padding:0; border:none; }
+ #galleryTime { width:105px; }
 </style>
 </head>
 <body>
@@ -110,7 +129,7 @@
  </div>
  <img id="vfxView" src="square.png" />
  <div id="vfxSide" class="vfxPanel">
-  <div class="toolRow"><select class="grow" id="vfxPreset" onchange="openPreset" title="Open an editable copy. Save creates a new project asset."><option value="" selected disabled>Effect library</option></select></div>
+  <div class="toolRow"><select class="grow" id="vfxPreset" onchange="openPreset" title="Open an editable copy. Save creates a new project asset."><option value="" selected disabled>Effect library</option></select><button id="openGallery" onclick="openGallery" title="Browse presets and compare variations">Gallery</button></div>
   <div class="toolRow">
    <select id="previewResolution" onchange="previewRender" title="Preview resolution for eligible weighted particles. Adaptive uses projected particle coverage.">
     <option value="full" selected>Full</option><option value="half">Half</option><option value="quarter">Quarter</option><option value="adaptive">Adaptive</option>
@@ -181,6 +200,20 @@
    <button class="grow" id="duplicateLayer" onclick="duplicateLayer">Duplicate</button>
    <button class="glyph" id="deleteLayer" title="Delete layer" onclick="deleteLayer">&#xE872;</button>
   </div>
+  <div class="toolRow">
+   <button id="layerLock" class="grow" onclick="layerLock" title="Protect the selected layer against changes">Lock</button>
+   <button class="grow" id="copyTrack" onclick="copyTrack">Copy</button><button class="grow" id="pasteTrack" onclick="pasteTrack">Paste</button>
+  </div>
+  <div class="section">Folders</div>
+  <div class="toolRow"><input id="trackGroup" type="text" class="grow" placeholder="Folder/Subfolder" title="Use / between folder names. Clear to ungroup." onsubmit="assignFolder" /><button onclick="assignFolder">Move</button></div>
+  <div class="toolRow"><select id="folderFilter" class="grow" onchange="filterFolder" title="Filter timeline by folder"></select><button onclick="muteFolder" title="Mute or unmute visible tracks">M</button><button onclick="soloFolder" title="Solo or clear solo on visible tracks">S</button></div>
+  <div class="toolRow"><input type="text" id="importFolder" class="grow" placeholder="New folder" /><button onclick="nestEffect" title="Import an editable copy of a project effect into this folder">Nest effect</button></div>
+  <div class="section">Local recipes</div>
+  <div class="toolRow"><input id="localRecipe" type="text" class="grow" placeholder="Recipe name" /><button onclick="makeRecipe">Create</button></div>
+  <div class="toolRow"><button class="grow" onclick="publishRecipe" title="Publish this layer as defaults for its local recipe. Other instances retain overrides.">Update all</button><button class="grow" onclick="detachRecipe">Detach</button></div>
+  <div class="section">Stage preview</div>
+  <div class="toolRow"><input id="previewJoint" type="text" class="grow" placeholder="Joint ID (optional)" /><button id="followStage" onclick="followStage" title="Follow the last entity selected in Stage, optionally at an animated joint">Follow selection</button></div>
+  <div class="toolRow"><button id="showVolume" onclick="showVolume" title="Drag to move. Shift + drag to resize. Escape cancels.">Show volume</button><button id="detachStage" onclick="detachStage">Reset source</button></div>
   <div class="section">Markers</div>
   <div class="toolRow"><input type="text" id="newMarker" class="grow" placeholder="Marker name" onsubmit="markerEnter" /><button onclick="addMarker" title="Place at the playhead">Add</button></div>
   <div id="markers">
@@ -458,6 +491,62 @@
 		</div>
 	</div>
 </div>
+ </div>
+ <div class="vfxPanel toolRow" id="galleryTools">
+  <button id="galleryClose" onclick="galleryClose">Back to editor</button>
+  <span class="grow galleryName" id="galleryTitle">Effect gallery</span>
+  <button id="galleryFit" title="Frame the sampled effects together" onclick="galleryFit">Fit view</button>
+  <button id="galleryOverdraw" title="Inspect layered transparency in the viewport" onclick="galleryOverdraw">Overdraw</button>
+  <button id="galleryCompare" onclick="galleryCompare">Show draft</button>
+  <button class="accent" id="galleryUse" onclick="galleryUse">Open preset</button>
+ </div>
+ <div class="vfxPanel" id="galleryShelf">
+  <div class="toolRow">
+   <button id="galleryPresets" class="grow" onclick="galleryPresets">Presets</button>
+   <button id="galleryVariants" class="grow" onclick="galleryVariants">Variations</button>
+  </div>
+  <div class="toolRow">
+   <span class="faint">Draft profile</span>
+   <select id="galleryProfile" class="grow" title="Pin your working draft as authored or bake a platform variation"><option selected value="">As authored</option><option value="desktop">Desktop</option><option value="handheld">Handheld</option><option value="mobile">Mobile</option></select>
+  </div>
+  <div class="toolRow">
+   <input type="text" id="galleryName" class="grow" placeholder="Variation name" />
+   <button id="galleryStore" onclick="galleryStore" title="Keep an in-memory copy of the working draft">Pin draft</button>
+  </div>
+  <div class="toolRow"><span class="faint grow" id="galleryCount">Gallery</span><button id="galleryDiscard" onclick="galleryDiscard">Discard</button></div>
+  <div id="galleryCards">
+   <div class="galleryCard" id="galleryCard" onclick="galleryPick">
+    <div class="galleryThumb"></div>
+    <div class="grow"><div class="galleryName">Effect</div><div class="galleryCaption">Category</div></div>
+   </div>
+  </div>
+ </div>
+ <div class="vfxPanel" id="galleryReview">
+  <div class="section">Review</div>
+  <div class="note" id="gallerySummary">Select an effect</div>
+  <div class="line" id="galleryCapacity">Capacity</div>
+  <div class="line" id="galleryLive">Playback</div>
+  <div class="section">Camera</div>
+  <div class="toolRow"><button class="grow" id="galleryFront" onclick="galleryAngle">Front</button><button class="grow" id="gallerySide" onclick="galleryAngle">Side</button><button class="grow" id="galleryBack" onclick="galleryAngle">Back</button></div>
+  <div class="toolRow"><span class="faint">Lighting</span>
+   <select class="grow" id="galleryStudio" onchange="galleryLighting"><option value="night" selected>Night</option><option value="studio">Studio</option><option value="day">Day</option></select>
+  </div>
+  <div class="section">Motion review</div>
+  <div class="line" id="galleryChange">Mean change</div>
+  <div class="line" id="galleryFlicker">Peak flicker</div>
+  <div class="line" id="galleryDelta">Draft difference</div>
+  <div class="line" id="galleryMotion">Motion difference</div>
+  <div class="toolRow"><button id="galleryWorst" class="grow" onclick="galleryWorst">Jump to largest change</button></div>
+ </div>
+ <div class="vfxPanel" id="galleryStrip">
+  <div class="toolRow">
+   <button id="galleryPlay" onclick="galleryPlay">Play</button>
+   <input type="range" id="galleryScrub" onchange="galleryScrub" />
+   <span id="galleryTime">0.00 s</span>
+  </div>
+  <div class="toolRow"><span class="grow" id="galleryRange">Candidate samples</span><span class="faint">CPU estimates · Verify in the Vulkan viewport</span></div>
+  <div id="galleryImages" onclick="gallerySample" title="Click a frame to seek the Vulkan preview"></div>
+  <div id="galleryMessage">Ready</div>
  </div>
 </body>
 </html>

@@ -19,8 +19,8 @@ type vfxStorage struct {
 	flockTick, flockGeneration uint64
 }
 
-// Binding 0 has a mutable header and tick prefix, then the immutable motion
-// points at the end of the reserved history. Keep both in one device-local
+// Binding 0 has a mutable header and tick prefix, then immutable motion
+// points and the optional event program. Keep them in one device-local
 // buffer and serialize prefix updates on the graphics queue. A single layer
 // can contain several 4096-point fields, so split the initial upload at
 // Vulkan's 64 KiB vkCmdUpdateBuffer limit.
@@ -30,6 +30,9 @@ func (v *vfxView) tableUpdates(write func(offset int, data []uint32)) {
 		points := unsafe.Slice((*uint32)(unsafe.Pointer(unsafe.SliceData(v.points))), len(v.points)*4)
 		for i := 0; i < len(points); i += limit {
 			write(cap(v.words)+i, points[i:min(i+limit, len(points))])
+		}
+		for i := 0; i < len(v.schedule); i += limit {
+			write(cap(v.words)+vfxPointWords(len(v.points))+i, v.schedule[i:min(i+limit, len(v.schedule))])
 		}
 	}
 	// Point-bearing layers have at most 240 stateful ticks. This also

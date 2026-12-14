@@ -8,6 +8,7 @@ import (
 	"maps"
 
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/authoring/vfxreview"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
@@ -22,7 +23,7 @@ func optimizeVFX(ctx context.Context, d *authoring.VFXDraft, a Args) (Args, erro
 	}
 	for key, v := range a {
 		switch key {
-		case "layer", "time", "times", "moving", "trigger", "parameters", "maxError", "maxInstances", "yaw", "pitch", "revision":
+		case "layer", "time", "times", "moving", "trigger", "parameters", "maxError", "maxMotionError", "maxInstances", "yaw", "pitch", "revision":
 		default:
 			return nil, fmt.Errorf("vfx: unexpected optimization option %q", key)
 		}
@@ -38,6 +39,9 @@ func optimizeVFX(ctx context.Context, d *authoring.VFXDraft, a Args) (Args, erro
 	layer, ok := e.Layer(name)
 	if !ok || layer.Rate <= 0 || layer.Appearance.Shape == "light" || layer.Appearance.Shape == "distortion" {
 		return nil, errors.New("vfx: choose a visible layer with continuous emission")
+	}
+	if layer.Locked {
+		return nil, fmt.Errorf("vfx: unlock layer %q before optimizing", name)
 	}
 	if a["revision"] != nil && a["revision"] != d.Revision() {
 		return nil, errors.New("VFX revision changed, refresh the draft")
@@ -60,6 +64,12 @@ func optimizeVFX(ctx context.Context, d *authoring.VFXDraft, a Args) (Args, erro
 	if err != nil {
 		return nil, err
 	}
+	motionLimit := 1.0
+	if v, ok := a["maxMotionError"]; ok {
+		if !increasingTimes(layout.Times) || readNumber(v, &motionLimit) != nil || motionLimit < 0 || motionLimit > 1 {
+			return nil, errors.New("vfx: maxMotionError requires a limit in [0,1] and two or more increasing times")
+		}
+	}
 	const size = 160
 	opts["width"], opts["height"] = layout.Columns*size, layout.Rows()*size
 	bounds, err := sampleBounds(ctx, d.Data, opts, nil)
@@ -70,7 +80,7 @@ func optimizeVFX(ctx context.Context, d *authoring.VFXDraft, a Args) (Args, erro
 		return nil, errors.New("vfx: no visible particles at the requested times")
 	}
 	opts["lookAt"], opts["span"] = bounds.framing()
-	var reference *image.RGBA
+	var reference []*image.RGBA
 	var trials []Args
 	var selected authoring.VFXDraft
 	best, base := 0, 0
@@ -95,17 +105,27 @@ func optimizeVFX(ctx context.Context, d *authoring.VFXDraft, a Args) (Args, erro
 		for _, frame := range r.Data.(Args)["frames"].([]Args) {
 			peak = max(peak, frame["renderInstances"].(int))
 		}
+		cells := sequenceCells(img, layout.Columns, layout.Rows(), len(layout.Times))
 		if reference == nil {
-			reference = img
+			reference = cells
 			base = peak
 		}
 		worst := float64(0)
 		for i := range layout.Times {
-			rect := image.Rect(0, 0, size, size).Add(image.Pt(i%layout.Columns*size, i/layout.Columns*size))
-			worst = max(worst, relativeError(reference.SubImage(rect).(*image.RGBA), img.SubImage(rect).(*image.RGBA)))
+			worst = max(worst, relativeError(reference[i], cells[i]))
 		}
+		trialInfo := Args{"rate": rate, "instances": peak, "error": worst}
 		accepted := peak > 0 && peak < base && worst <= maxError && (limit == 0 || peak <= limit)
-		trials = append(trials, Args{"rate": rate, "instances": peak, "error": worst, "accepted": accepted})
+		if increasingTimes(layout.Times) {
+			difference, err := vfxreview.Compare(ctx, reference, cells, false)
+			if err != nil {
+				return nil, err
+			}
+			trialInfo["motionError"] = difference.MaxMotionError
+			accepted = accepted && difference.MaxMotionError <= motionLimit
+		}
+		trialInfo["accepted"] = accepted
+		trials = append(trials, trialInfo)
 		if accepted && (selected.Data == nil || peak < best) {
 			best, chosen, selected = peak, rate, trial
 		}

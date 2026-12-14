@@ -80,17 +80,17 @@ type Player struct {
 }
 
 func (p *Plan) NewPool(count int) *Pool {
-	return p.newPool(count, 0)
+	return p.newPool(count, 0, false)
 }
 
-func (p *Plan) newPool(count, gpuMinCapacity int) *Pool {
+func (p *Plan) newPool(count, gpuMinCapacity int, resident bool) *Pool {
 	if count < 1 || p.renderCapacity == 0 || count > int(^uint(0)>>1)/p.renderCapacity {
 		panic("invalid vfx pool size")
 	}
 	pool := &Pool{plan: p}
 	var gpu []*GPUPlan
 	if gpuMinCapacity > 0 {
-		gpu = p.gpuPlans(count, gpuMinCapacity)
+		gpu = p.gpuPlans(count, gpuMinCapacity, resident)
 	}
 	total, largest := 0, 0
 	for i := range p.layers {

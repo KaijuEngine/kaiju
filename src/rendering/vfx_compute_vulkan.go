@@ -25,6 +25,7 @@ type vfxView struct {
 	kernel     vfxKernel
 	batch      *vfxBatch
 	points     []matrix.Vec4 // immutable across frames and leases
+	schedule   []uint32      // immutable event topology, uploaded once
 	flock      *vfxFlock
 	frames     [maxFramesInFlight]vfxFrame
 	sets       [maxFramesInFlight]gpu_types.DescriptorSet
@@ -84,7 +85,7 @@ func vfxFitsDevice(limits GPUPhysicalDeviceLimits, p *vfx.Plan, count, minCapaci
 		if maxDrawPerLayer > 0 {
 			draw = min(draw, maxDrawPerLayer)
 		}
-		inputWords := vfxLayerWords + (req.HistoryCapacity+req.EventTicks)*vfxTickWords + vfxPointWords(req.PointCount)
+		inputWords := vfxLayerWords + (req.HistoryCapacity+req.EventTicks)*vfxTickWords + vfxPointWords(req.PointCount) + req.ScheduleWords
 		slots := vfxStateSlots(req.Capacity, req.Analytical)
 		if req.Batched {
 			inputWords = vfxBatchWords(count, req.HistoryCapacity)
@@ -112,6 +113,9 @@ func (g *GPUDevice) SupportsGPUVFXPlan(p *vfx.Plan, count, minCapacity, maxDrawP
 		return false
 	}
 	for _, req := range p.GPULayers(count, minCapacity) {
+		if req.ScheduleWords > 0 && g.vfxPipeline(vfxSchedule) == nil {
+			return false
+		}
 		if req.Collision.Shape == "depth" && g.vfxDepthTexture() == nil {
 			return false
 		}
@@ -134,6 +138,7 @@ const (
 	vfxEvent
 	vfxCollision
 	vfxDepth
+	vfxSchedule
 	vfxKernelCount
 )
 
@@ -147,6 +152,7 @@ var vfxModules = [vfxKernelCount]string{
 	vfxEvent:          "vfx_event.comp.spv",
 	vfxCollision:      "vfx_collision.comp.spv",
 	vfxDepth:          "vfx_depth.comp.spv",
+	vfxSchedule:       "vfx_schedule.comp.spv",
 }
 
 func vfxKernelFor(r vfx.GPURequirements) vfxKernel {
@@ -252,6 +258,7 @@ func (d *DrawInstanceGroup) captureGPUStream(state *DrawInstanceViewState, camer
 					stateSlots: vfxStateSlots(s.Plan.Capacity, s.Plan.Analytical),
 					analytical: s.Plan.Analytical,
 					points:     s.Plan.Points,
+					schedule:   s.Plan.Schedule,
 					kernel: vfxKernelFor(vfx.GPURequirements{
 						Collision: s.Plan.Collision,
 						Event:     s.Plan.Event, Variable: s.Plan.Variable,
@@ -329,7 +336,7 @@ func (c *vfxCompute) allocate(g *GPUDevice, v *vfxView, frame int) error {
 	const storage = gpu_types.BufferUsageStorageBufferBit
 	const writable = storage | gpu_types.BufferUsageTransferDstBit
 	// SpriteBatch may also be registered directly, bypassing the pool check.
-	inputWords := cap(v.words) + vfxPointWords(len(v.points))
+	inputWords := cap(v.words) + vfxPointWords(len(v.points)) + len(v.schedule)
 	limits := &g.PhysicalDevice.Properties.Limits
 	if !limits.supportsVFXBuffers(v.capacity, v.stateSlots, inputWords, v.flock != nil) {
 		return errors.New("VFX layer exceeds device storage or dispatch limits")
@@ -357,7 +364,10 @@ func (c *vfxCompute) allocate(g *GPUDevice, v *vfxView, frame int) error {
 	}
 	f := &v.frames[frame]
 	input := f.input
-	if len(v.points) != 0 {
+	if len(v.schedule) != 0 && g.vfxPipeline(vfxSchedule) == nil {
+		return errors.New("VFX event scheduler unavailable")
+	}
+	if len(v.points) != 0 || len(v.schedule) != 0 {
 		if v.table == nil {
 			v.table = allocateGeometryBlock(g, inputWords*4, writable, gpu_types.MemoryPropertyDeviceLocalBit)
 		}
@@ -419,6 +429,29 @@ func (c *vfxCompute) record(g *GPUDevice, cmd vk.CommandBuffer) {
 	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit|vulkan_const.PipelineStageComputeShaderBit),
 		vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit), 0, 1, &c.barrier, 0, nil, 0, nil)
 	var bound *Shader
+	// All resident graphs share one dependency. The schedule pass fills
+	// binding 0's birth directories and the dispatch command in binding
+	// 1's padding, so no work count has to round-trip to the host.
+	var scheduler *Shader
+	for _, v := range c.jobs {
+		if len(v.schedule) == 0 {
+			continue
+		}
+		if scheduler == nil {
+			scheduler = g.vfxPipeline(vfxSchedule)
+			vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointCompute, vk.Pipeline(scheduler.RenderId.computePipeline.Handle))
+		}
+		layout := vk.PipelineLayout(scheduler.RenderId.pipelineLayout.Handle)
+		vk.CmdBindDescriptorSets(cmd, vulkan_const.PipelineBindPointCompute, layout, 0, 1, &v.frames[frame].set, 0, nil)
+		vk.CmdDispatch(cmd, 1, 1, 1)
+	}
+	if scheduler != nil {
+		c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier,
+			SrcAccessMask: vk.AccessFlags(vulkan_const.AccessShaderWriteBit),
+			DstAccessMask: vk.AccessFlags(vulkan_const.AccessShaderReadBit | vulkan_const.AccessIndirectCommandReadBit)}
+		vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit),
+			vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit|vulkan_const.PipelineStageDrawIndirectBit), 0, 1, &c.barrier, 0, nil, 0, nil)
+	}
 	if c.depth.Image != nil {
 		c.transitionDepth(cmd, true)
 	}
@@ -432,6 +465,8 @@ func (c *vfxCompute) record(g *GPUDevice, cmd vk.CommandBuffer) {
 		vk.CmdBindDescriptorSets(cmd, vulkan_const.PipelineBindPointCompute, layout, 0, 1, &v.frames[frame].set, 0, nil)
 		if v.batch != nil {
 			vk.CmdDispatch(cmd, v.batch.x, v.batch.y, 1)
+		} else if len(v.schedule) != 0 {
+			vk.CmdDispatchIndirect(cmd, vk.Buffer(v.output.block.buffer.Handle), v.output.offset+20)
 		} else if v.kernel.pushed() {
 			// Earlier cameras may have advanced the entire flock since
 			// capture. Replay only the ticks this group has yet to submit.

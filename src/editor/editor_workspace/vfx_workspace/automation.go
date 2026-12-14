@@ -90,7 +90,7 @@ func (o PreviewOptions) check(f *vfx.Effect) error {
 }
 
 func (w *Workspace) editing() bool {
-	return w.IsBlurred || w.IsFocusedOnInput() || w.shift != nil || w.inspector.drag != nil
+	return w.gallery.open || w.IsBlurred || w.IsFocusedOnInput() || w.shift != nil || w.inspector.drag != nil || w.scene.wire.drag != nil
 }
 
 func (w *Workspace) sourcePath() string {
@@ -119,10 +119,14 @@ func (w *Workspace) AutomationState(source bool) (map[string]any, error) {
 	live, dropped := p.stats(-1)
 	solo, muted := []string{}, []string{}
 	execution := make(map[string]any, len(p.filters))
+	scheduled := []string{}
 	layerQuality := make(map[string]any, len(p.filters))
 	layerLighting := make(map[string]any)
 	for i, f := range p.filters {
 		execution[p.plan.LayerName(i)] = p.preview.LayerExecution(i)
+		if p.preview.GPUEventSchedule(i) {
+			scheduled = append(scheduled, p.plan.LayerName(i))
+		}
 		layerQuality[p.plan.LayerName(i)] = p.preview.LayerQualityPercent(i)
 		if percent := p.preview.LayerLightingPercent(i); percent > 0 {
 			layerLighting[p.plan.LayerName(i)] = percent
@@ -135,7 +139,10 @@ func (w *Workspace) AutomationState(source bool) (map[string]any, error) {
 		}
 	}
 	state := map[string]any{
+		"gpuScheduledLayers": scheduled,
+		"stageEntity":        w.scene.entity, "volume": w.scene.volume, "sourcePosition": w.origin,
 		"target": "vfx", "id": w.assetID, "path": w.sourcePath(),
+		"galleryOpen": w.gallery.open, "galleryCount": len(w.gallery.variants),
 		"dirty": w.model.Dirty(), "time": p.seconds(), "duration": p.duration, "playing": !p.paused,
 		"seeking": p.seeking(), "moving": p.moving, "live": live, "dropped": dropped, "solo": solo, "muted": muted,
 		"execution": execution, "trigger": p.trigger, "overrides": p.parameters.Clone(),
@@ -143,6 +150,9 @@ func (w *Workspace) AutomationState(source bool) (map[string]any, error) {
 		"qualityPercent": p.qualityPercent(), "layerQualityPercent": layerQuality,
 		"layerLightingPercent": layerLighting,
 		"reversed":             p.reversed,
+	}
+	if w.scene.entity != "" && w.scene.joint >= 0 {
+		state["stageJoint"] = w.scene.joint
 	}
 	if source {
 		state["revision"] = w.revision()

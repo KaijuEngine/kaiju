@@ -42,6 +42,8 @@ type Effect struct {
 // Curves use normalized age and default to evenly spaced linear keys.
 type Layer struct {
 	Name             string       `json:"name"`
+	Group            string       `json:"group,omitempty"`
+	Locked           bool         `json:"locked,omitempty"`
 	Bindings         []Binding    `json:"bindings,omitempty"`
 	Attach           string       `json:"attach,omitempty"`
 	Aim              string       `json:"aim,omitempty"`
@@ -346,6 +348,13 @@ func layerSeed(seed uint64, name string) uint64 {
 func foldSeed(seed uint64) uint32 { return uint32(seed ^ (seed >> 32)) }
 
 func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Float) error {
+	if l.Group != "" {
+		for _, part := range strings.Split(l.Group, "/") {
+			if strings.TrimSpace(part) == "" || part != strings.TrimSpace(part) || part == "." || part == ".." {
+				return fmt.Errorf("group needs nonempty folder names separated by /")
+			}
+		}
+	}
 	if err := validateSpatial(l); err != nil {
 		return err
 	}
