@@ -1,4 +1,8 @@
 #version 450
+#ifdef KAIJU_SHADOW_BALLOT
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#endif
 
 // One resident leaf, one LOD decision per lane, three independent compact
 // streams. See scene_visibility/cells.go for the single-pose header.
@@ -8,8 +12,10 @@ layout(std430,binding=1) buffer Near { uint a[]; };
 layout(std430,binding=2) buffer Middle { uint b[]; };
 layout(std430,binding=3) buffer Far { uint c[]; };
 
+#ifndef KAIJU_SHADOW_BALLOT
 shared uint masks[3];
 shared uint starts[3];
+#endif
 
 vec3 boundsAt(uint i) {
     return uintBitsToFloat(uvec3(src[i], src[i+1], src[i+2]));
@@ -47,28 +53,60 @@ bool inside(vec3 lo, vec3 hi, uint cascade) {
     return true;
 }
 
+#ifdef KAIJU_SHADOW_BALLOT
+// Each subgroup reserves its own contiguous range. Keep inactive placements
+// participating in the ballot, including lanes beyond a short final leaf.
+uint reserve(bool visible, uint cascade) {
+    uvec4 votes = subgroupBallot(visible);
+    uint count = subgroupBallotBitCount(votes);
+    uint start = 0;
+    if (count != 0 && subgroupElect()) {
+        if (cascade == 0) start = atomicAdd(a[a[3]+1],count);
+        else if (cascade == 1) start = atomicAdd(b[b[3]+1],count);
+        else start = atomicAdd(c[c[3]+1],count);
+    }
+    return subgroupBroadcastFirst(start) + subgroupBallotExclusiveBitCount(votes);
+}
+#endif
+
 void main() {
-    uint lane = gl_LocalInvocationIndex, bit = 1u << lane;
+    uint lane = gl_LocalInvocationIndex;
     uint leaf = a[a[2]+gl_WorkGroupID.x];
     uint cell = a[5]+10u*leaf;
+    uint id = a[7] + (src[cell+9]+lane)*16u;
+#ifdef KAIJU_SHADOW_BALLOT
+    bvec3 visible = bvec3(false);
+#else
+    uint bit = 1u << lane;
     if (lane < 3) masks[lane] = 0;
     barrier();
+#endif
     if (lane < src[cell+1]) {
         uint box = src[cell]+6*lane;
         vec3 lo = boundsAt(box), hi = boundsAt(box+3);
         if (inBand(lo,hi)) {
+#ifdef KAIJU_SHADOW_BALLOT
+            visible = bvec3(inside(lo,hi,0),inside(lo,hi,1),inside(lo,hi,2));
+#else
             if (inside(lo,hi,0)) atomicOr(masks[0],bit);
             if (inside(lo,hi,1)) atomicOr(masks[1],bit);
             if (inside(lo,hi,2)) atomicOr(masks[2],bit);
+#endif
         }
     }
+#ifdef KAIJU_SHADOW_BALLOT
+    uvec3 dst = uvec3(reserve(visible.x,0),reserve(visible.y,1),reserve(visible.z,2));
+    if (visible.x) a[a[8]+dst.x] = id;
+    if (visible.y) b[b[8]+dst.y] = id;
+    if (visible.z) c[c[8]+dst.z] = id;
+#else
     barrier();
     if (lane == 0 && masks[0] != 0) starts[0] = atomicAdd(a[a[3]+1],uint(bitCount(masks[0])));
     if (lane == 1 && masks[1] != 0) starts[1] = atomicAdd(b[b[3]+1],uint(bitCount(masks[1])));
     if (lane == 2 && masks[2] != 0) starts[2] = atomicAdd(c[c[3]+1],uint(bitCount(masks[2])));
     barrier();
-    uint id = a[7] + (src[cell+9]+lane)*16u;
     if ((masks[0]&bit) != 0) a[a[8]+starts[0]+bitCount(masks[0]&(bit-1))] = id;
     if ((masks[1]&bit) != 0) b[b[8]+starts[1]+bitCount(masks[1]&(bit-1))] = id;
     if ((masks[2]&bit) != 0) c[c[8]+starts[2]+bitCount(masks[2]&(bit-1))] = id;
+#endif
 }

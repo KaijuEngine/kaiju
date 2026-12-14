@@ -123,6 +123,13 @@ func TestDriver(t *testing.T) {
 	var properties PhysicalDeviceProperties
 	GetPhysicalDeviceProperties(pd, &properties)
 	t.Log(ToString(properties.DeviceName[:]))
+	if properties.ApiVersion >= vk.ApiVersion11 {
+		group := PhysicalDeviceSubgroupProperties{SType: vk.StructureTypePhysicalDeviceSubgroupProperties}
+		p := PhysicalDeviceProperties2{SType: vk.StructureTypePhysicalDeviceProperties2, PNext: unsafe.Pointer(&group)}
+		if !GetPhysicalDeviceProperties2(pd, &p) || p.Properties.DeviceID != properties.DeviceID || group.SubgroupSize == 0 {
+			t.Fatal("Vulkan 1.1 physical device subgroup query failed")
+		}
+	}
 	GetPhysicalDeviceQueueFamilyProperties(pd, &n, nil)
 	families := make([]QueueFamilyProperties, n)
 	GetPhysicalDeviceQueueFamilyProperties(pd, &n, unsafe.SliceData(families))

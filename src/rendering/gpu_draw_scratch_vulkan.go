@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
 )
@@ -27,6 +28,38 @@ type vulkanDrawScratch struct {
 	scissor     vk.Rect2D
 	cascade     int
 	uiConstants uiPaintConstants // what the ordered UI pass last pushed
+}
+
+// A compact depth shader uses a view-global uniform and optionally one
+// opacity texture in set zero. The per-section opacity and light index
+// arrive through the vertex bindings. Keep the last equivalent set zero
+// bound across contiguous sections of the same shader and view.
+type shadowDrawBindings struct {
+	source vk.DescriptorSet
+	image  gpu_types.DescriptorImageInfo
+	masked bool
+}
+
+// Return the first descriptor set that needs binding. Set one points at
+// the placement source and is independent of the mesh or material tail.
+func (b *shadowDrawBindings) first(source vk.DescriptorSet, state *DrawInstanceViewState, receives bool) uint32 {
+	if receives || len(state.boundBuffers) != 0 || len(state.imageInfos) > 1 {
+		b.source = nil
+		return 0
+	}
+	next := shadowDrawBindings{source: source, masked: len(state.imageInfos) == 1}
+	if next.masked {
+		next.image = state.imageInfos[0]
+	}
+	prev := *b
+	*b = next
+	if prev.source == nil || prev.masked != next.masked || prev.image != next.image {
+		return 0
+	}
+	if prev.source != source {
+		return 1
+	}
+	return 2
 }
 
 func (s *vulkanDrawScratch) begin(draws, clears int) {

@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/vulkan_const"
 )
 
 func TestShadowTriangleInputs(t *testing.T) {
@@ -58,13 +59,53 @@ func TestShadowTriangleInputs(t *testing.T) {
 	ptr := unsafe.Pointer(&buf[0])
 	s.write(ptr, l)
 	if !slices.Equal(unsafe.Slice((*shadowVertex)(unsafe.Add(ptr, l.offset)), len(s.vertices)), s.vertices) ||
-		!slices.Equal(unsafe.Slice((*uint32)(unsafe.Add(ptr, l.index)), len(idx)), s.indices) {
+		l.indexType() != vulkan_const.IndexTypeUint16 ||
+		!slices.EqualFunc(unsafe.Slice((*uint16)(unsafe.Add(ptr, l.index)), len(idx)), s.indices, func(a uint16, b uint32) bool { return uint32(a) == b }) {
 		t.Fatal("staged stream mismatch")
 	}
 	for _, b := range buf[:l.offset] {
 		if b != 0 {
 			t.Fatal("overwrote camera vertices")
 		}
+	}
+}
+
+func TestShadowIndexWidth(t *testing.T) {
+	for _, count := range []int{65536, 65537} {
+		s := shadowStream{make([]shadowVertex, count), []uint32{0, 1, uint32(count - 1)}}
+		l := s.layout(count)
+		end := l.offset + l.bytes
+		buf := make([]byte, end+1)
+		buf[end-1], buf[end] = 123, 123
+		ptr := unsafe.Pointer(&buf[0])
+		s.write(ptr, l)
+		if end%4 != 0 || buf[end] != 123 {
+			t.Fatal("unaligned or overflowing staging copy")
+		}
+		at := unsafe.Add(ptr, l.index)
+		if count == 65536 {
+			if l.indexType() != vulkan_const.IndexTypeUint16 || end-l.index != 8 ||
+				!slices.Equal(unsafe.Slice((*uint16)(at), 4), []uint16{0, 1, 65535, 0}) {
+				t.Fatal("16-bit index or alignment padding corrupted")
+			}
+		} else if l.indexType() != vulkan_const.IndexTypeUint32 || end-l.index != 12 ||
+			!slices.Equal(unsafe.Slice((*uint32)(at), 3), s.indices) {
+			t.Fatal("32-bit shadow index truncated")
+		}
+	}
+}
+
+func TestSmallShadowWeld(t *testing.T) {
+	// A single shared corner saves 24 bytes. Six wide indices cost
+	// exactly that much, while six narrow ones leave a net saving.
+	v := make([]Vertex, 6)
+	for i := range v {
+		v[i].Position[0] = matrix.Float(i % 5)
+		v[i].Normal[1] = matrix.Float(i)
+	}
+	s := buildShadowStream(v, []uint32{0, 1, 2, 3, 4, 5})
+	if len(s.vertices) != 5 || len(s.indices) != 6 || s.layout(len(v)).bytes != 5*24+12 {
+		t.Fatal("missed a compact shadow cut")
 	}
 }
 

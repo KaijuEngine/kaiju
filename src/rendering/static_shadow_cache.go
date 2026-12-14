@@ -201,6 +201,7 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 	var slice shadowReceiverSlice
 	var cropped bool
 	cut := entry.key.view != key.view || matrix.Abs(key.matrix[12]-entry.key.matrix[12]) >= 2 || matrix.Abs(key.matrix[13]-entry.key.matrix[13]) >= 2
+	fastTurn := entry.fastTurn(key)
 	var repair shadowUpdate
 	if ok && scroll && view.Options.shadowReceivers && view.Target() == nil && state.lights.receiverLensMatches(cascade) {
 		ubo := (*GlobalShaderData)(state.mapped[g.Painter.currentFrame])
@@ -341,7 +342,7 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 		if cropped {
 			entry.depth = slice.volume(key.matrix, cut)
 			if g.static.casters.shader != nil && (cascade == 0 || g.static.casters.active != nil) {
-				entry.hull = slice.hull(key.matrix)
+				entry.hull = slice.hull(key.matrix, fastTurn)
 			}
 			s.shadowDepth = entry.depth
 			s.shadowCoverage = coverage

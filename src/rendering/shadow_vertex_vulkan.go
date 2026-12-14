@@ -7,6 +7,7 @@ import (
 
 	"kaijuengine.com/matrix"
 	vk "kaijuengine.com/rendering/vulkan"
+	"kaijuengine.com/rendering/vulkan_const"
 )
 
 // The stock paged depth shaders only need position, opacity and UV.
@@ -31,7 +32,8 @@ func useShadowStream() bool {
 
 // Normals and tangents do not split depth vertices. Match exact bits,
 // including signed zeros. Keep an extra index list only if the saved
-// vertex storage pays for it. Small sections reuse their camera indices.
+// vertex storage pays for it. Even small sections can be instanced millions
+// of times. Decide from the welded count and the actual width of its indices.
 func buildShadowStream(verts []Vertex, indices []uint32) shadowStream {
 	const stride = unsafe.Sizeof(shadowVertex{})
 	vertex := func(i uint32) shadowVertex {
@@ -40,8 +42,7 @@ func buildShadowStream(verts []Vertex, indices []uint32) shadowStream {
 	}
 	out := make([]shadowVertex, 0, len(verts))
 	budget := uintptr(len(verts)) * stride
-	indexBytes := uintptr(len(indices)) * 4
-	if len(verts) >= 256 && len(indices) > 0 && len(indices)%3 == 0 && indexBytes < budget {
+	if len(indices) > 0 && len(indices)%3 == 0 && uintptr(len(indices))*2 < budget {
 		type bits [stride / 4]uint32
 		unique := make(map[bits]uint32, len(verts)/2)
 		remap := make([]uint32, len(indices))
@@ -59,7 +60,7 @@ func buildShadowStream(verts []Vertex, indices []uint32) shadowStream {
 			}
 			remap[j] = at
 		}
-		if uintptr(len(out))*stride+indexBytes < budget {
+		if (shadowStream{out, remap}).layout(len(verts)).bytes < budget {
 			return orderShadowTriangles(out, remap)
 		}
 	}
@@ -122,6 +123,14 @@ func orderShadowTriangles(verts []shadowVertex, indices []uint32) shadowStream {
 
 type shadowLayout struct {
 	offset, index, bytes uintptr
+	narrow               bool
+}
+
+func (l shadowLayout) indexType() vulkan_const.IndexType {
+	if l.narrow {
+		return vulkan_const.IndexTypeUint16
+	}
+	return vulkan_const.IndexTypeUint32
 }
 
 func (s shadowStream) layout(count int) shadowLayout {
@@ -134,7 +143,14 @@ func (s shadowStream) layout(count int) shadowLayout {
 	}
 	if len(s.indices) > 0 {
 		l.index = l.offset + l.bytes
-		l.bytes += uintptr(len(s.indices)) * 4
+		// Triangle lists have restart disabled, so 0xffff is a valid
+		// vertex. Keep the complete staging copy aligned to four bytes.
+		l.narrow = len(s.vertices) <= 1<<16
+		if l.narrow {
+			l.bytes += ((uintptr(len(s.indices)) + 1) &^ 1) * 2
+		} else {
+			l.bytes += uintptr(len(s.indices)) * 4
+		}
 	}
 	return l
 }
@@ -143,7 +159,15 @@ func (s shadowStream) write(data unsafe.Pointer, l shadowLayout) {
 	if l.offset != 0 {
 		copy(unsafe.Slice((*shadowVertex)(unsafe.Add(data, l.offset)), len(s.vertices)), s.vertices)
 	}
-	if l.index != 0 {
+	if l.narrow {
+		dst := unsafe.Slice((*uint16)(unsafe.Add(data, l.index)), (len(s.indices)+1)&^1)
+		for i, id := range s.indices {
+			dst[i] = uint16(id)
+		}
+		if len(dst) > len(s.indices) {
+			dst[len(s.indices)] = 0
+		}
+	} else if l.index != 0 {
 		copy(unsafe.Slice((*uint32)(unsafe.Add(data, l.index)), len(s.indices)), s.indices)
 	}
 }

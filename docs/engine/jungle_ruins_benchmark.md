@@ -1211,6 +1211,37 @@ Three additional launches of the same 7N executable with `KAIJU_SHADOW_PARALLEL=
 
 Separate unpaced launches with Vulkan validation and `KAIJU_TRAVERSAL_CAPTURE=all` passed all 150 comparisons, including all 144 moving poses. Maximum RGB RMSE was below 0.294/255. At most 57 of 921,600 pixels per image differed by more than eight levels in any channel. Neither validation log contained warnings or errors.
 
+### Phase 7N shadow rasterization and GPU command sharing
+
+The next iteration uses 25e49d399 as the control. Both builds use the same Blender 5.3 export, geometry tiers, shadow resolution, opacity test and unpaced settings above.
+
+* During rapid turns, a full shadow redraw can discard the extra page normally reserved for future reuse. Axis-aligned cuts inside outer pages compete with oblique planes for the three available receiver planes. All cuts retain jitter, filtering, precision and mesh overhang allowances. Subsequent frames validate the retained volume before reuse.
+* The shadow mesh builder considers small sections for exact vertex sharing and packs eligible indices into 16 bits. The shadow stream shrank from 100,897,968 to 93,713,984 bytes. Camera vertices and indices are unchanged.
+* Sections with an identical visibility selection and index count can read the same GPU-generated draw command while binding independent mesh buffers. A cached draw reads the completed visibility count. A section returning to private commands must refresh its own count, even if another frame slot has since restored the same selection. The renderer also avoids repeated camera queries and equivalent descriptor binds within a pass.
+* On supported devices the [fused shader](virtualized_geometry.md#shared-cascade-classification) uses subgroup ballots and prefix counts to compact visible placements. The diagnostic switch `KAIJU_SHADOW_BALLOT=0` keeps shared-memory compaction. Separate pipeline counter launches of the two shader paths agreed on solid and masked clipping counts in all 432 pose/cascade combinations. In three exploratory launches per variant, GPU p99 was 12.68 ms with shared memory and 12.58 ms with ballots. Variation across launches exceeded this difference. These runs preceded the final cross-slot and command sharing changes.
+
+The final comparison used three alternating pairs on the same RTX 4080 SUPER and 1280 × 720 traversal. The candidate ran first in pairs one and three. Both sides used `KAIJU_JUNGLE_PACING=0` and `KAIJU_JUNGLE_REQUIRE_ZERO=1`. The figures are medians of per-launch values except for the overall worst frame and counts. Shadow time sums the three GPU shadow intervals across all 144 poses.
+
+| Metric | 25e49d399 | New submission and culling |
+|---|---:|---:|
+| CPU recording p99 | 7.14 ms | 6.53 ms |
+| GPU p99 | 14.92 ms | 14.00 ms |
+| GPU shadow time per traversal | 405.42 ms | 385.87 ms |
+| Wall median | 6.94 ms | 6.90 ms |
+| Wall p95 | 12.96 ms | 12.49 ms |
+| Wall p99 | 16.53 ms | 15.67 ms |
+| Overall worst wall frame | 26.16 ms | 16.64 ms |
+| Wall frames above 16.67 ms out of 432 | 3 | 0 |
+| Wall total per traversal | 1,101.04 ms | 1,076.50 ms |
+
+Shadow time fell in all three pairs, by 23.06, 19.55 and 19.06 ms. The median wall total fell 2.2%. The slowest control frame included 16.82 ms in presentation. The worst candidate frame at pose 45 included 8.96 ms of fence wait and 6.04 ms recording. The margin under 60 Hz was only 0.024 ms. Launch variation matters here. The candidate's recording p99 ranged from 6.14 to 6.92 ms and GPU p99 from 13.51 to 14.68 ms. Both remain above their 6 and 12 ms targets.
+
+Each candidate traversal reused 28,122 fresh commands and ran 6,315 fused ballot dispatches. The 106,381 compact shadow draws still bind individual meshes. All 18 timed image checks passed. The six timed launches matched on virtual geometry streaming and measured zero allocations, allocated bytes and collections across 360 idle frames per launch.
+
+Separate hardware counter runs showed 2,155,215,149 shadow vertex invocations in the control and 1,999,033,694 in the candidate, a 7.2% reduction. At pose 3, masked invocations fell from 13.51 to 7.00 million in the near cascade but only from 29.88 to 29.74 million in the far cascade. Tighter receiver cuts increased full redraws from 145 to 150 and updated pages from 152,573 to 157,377. The extra redraws occurred at poses 16, 19 and 20. Shadow dispatches fell from 24,515 to 23,779.
+
+The final validation launch passed all 150 comparisons against the previous unpaced 7N capture, including every moving pose. Maximum RGB RMSE was below 0.279/255. At most 59 pixels per image exceeded eight levels of difference in any channel. The Vulkan validation log contained no warnings or errors.
+
 ## Run the isolated benchmarks
 
 Set `KAIJU_JUNGLE` in each new shell. Skip extraction for an existing dataset. Run each timing workload separately, keep the window size fixed and record the GPU, driver, build tags and power settings alongside results. The commands below refresh the local reports.

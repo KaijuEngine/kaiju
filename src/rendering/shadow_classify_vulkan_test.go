@@ -6,7 +6,25 @@ import (
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/scene_visibility"
+	vk "kaijuengine.com/rendering/vulkan"
+	"kaijuengine.com/rendering/vulkan_const"
 )
+
+func TestCasterBallotCapabilities(t *testing.T) {
+	const basic = vk.SubgroupFeatureFlags(vulkan_const.SubgroupFeatureBasicBit)
+	const ballot = vk.SubgroupFeatureFlags(vulkan_const.SubgroupFeatureBallotBit)
+	const compute = vk.ShaderStageFlags(vulkan_const.ShaderStageComputeBit)
+	for _, flags := range []vk.SubgroupFeatureFlags{0, basic, ballot, basic | ballot} {
+		p := vk.PhysicalDeviceSubgroupProperties{SupportedOperations: flags, SupportedStages: compute}
+		if supportsCasterBallot(p) != (flags == basic|ballot) {
+			t.Fatalf("unexpected support for operations %x", flags)
+		}
+		p.SupportedStages = vk.ShaderStageFlags(vulkan_const.ShaderStageFragmentBit)
+		if supportsCasterBallot(p) {
+			t.Fatal("fragment ballot support cannot enable compute ballots")
+		}
+	}
+}
 
 func TestCascadeMatching(t *testing.T) {
 	var list staticLeafList

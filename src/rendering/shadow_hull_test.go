@@ -26,25 +26,27 @@ func TestShadowHull(t *testing.T) {
 		for i, proj := range cam.LightFrustumCSMProjections() {
 			m := maps[i]
 			s, ok := receiverSlice(&capture.camera, i, m, matrix.Vec2{32, 32})
-			h := s.hull(m)
-			if !ok || !h.covers(&s, m) {
-				t.Fatal("rejected receiver slice")
-			}
-			world := h.world(m, 0)
-			padded := h.world(m, 2)
-			for j, p := range world {
-				n := p.AsVec3().Abs()
-				if matrix.Abs(padded[j][3]-p[3]-2*(n[0]+n[1]+n[2])) > .0001 {
-					t.Fatal("card overhang was not included")
+			for _, tight := range [...]bool{false, true} {
+				h := s.hull(m, tight)
+				if !ok || !h.covers(&s, m) {
+					t.Fatal("rejected receiver slice")
 				}
-			}
-			for _, d := range []matrix.Float{s.near, s.far} {
-				for _, sx := range []matrix.Float{-1, 1} {
-					for _, sy := range []matrix.Float{-1, 1} {
-						point := inv.TransformPoint(matrix.Vec3{sx * s.guardX * d / proj[0], sy * s.guardY * d / proj[5], -d})
-						for j, p := range world {
-							if h[j][2] > 0 || p.AsVec3().Dot(point)+p[3] < 0 {
-								t.Fatalf("step %d cascade %d: corner %v clipped by %v, original %v", step, i, point, p, h[j])
+				world := h.world(m, 0)
+				padded := h.world(m, 2)
+				for j, p := range world {
+					n := p.AsVec3().Abs()
+					if matrix.Abs(padded[j][3]-p[3]-2*(n[0]+n[1]+n[2])) > .0001 {
+						t.Fatal("card overhang was not included")
+					}
+				}
+				for _, d := range []matrix.Float{s.near, s.far} {
+					for _, sx := range []matrix.Float{-1, 1} {
+						for _, sy := range []matrix.Float{-1, 1} {
+							point := inv.TransformPoint(matrix.Vec3{sx * s.guardX * d / proj[0], sy * s.guardY * d / proj[5], -d})
+							for j, p := range world {
+								if h[j][2] > 0 || p.AsVec3().Dot(point)+p[3] < 0 {
+									t.Fatalf("step %d cascade %d: corner %v clipped by %v, original %v", step, i, point, p, h[j])
+								}
 							}
 						}
 					}
@@ -54,10 +56,59 @@ func TestShadowHull(t *testing.T) {
 	}
 }
 
+func TestShadowHullFastTurn(t *testing.T) {
+	view := &RenderView{}
+	key := staticShadowKey{view: view, matrix: matrix.Mat4Identity()}
+	e := staticShadowEntry{key: key}
+	step := matrix.Float(2*shadowPageSize) / lightDepthMapWidth
+	key.matrix[12] = step
+	if e.fastTurn(key) {
+		t.Fatal("a single-page scroll lost its cache margin")
+	}
+	key.matrix[13] = -2 * step
+	if !e.fastTurn(key) {
+		t.Fatal("a large turn missed tighter receiver culling")
+	}
+	key.projection.eye[0]++
+	if e.fastTurn(key) {
+		t.Fatal("a translation lost its cache margin")
+	}
+	key.projection.eye[0]--
+	key.view = &RenderView{}
+	if e.fastTurn(key) {
+		t.Fatal("a different view was treated as a turn")
+	}
+}
+
+func TestShadowHullRoundedPages(t *testing.T) {
+	m := matrix.Mat4Identity()
+	s := shadowReceiverSlice{near: 1, far: 2, px: 4.8, py: 8.7, guardX: 1, guardY: 1, toLight: m}
+	s.toLight[10] = -.15
+	h := s.hull(m, true)
+	if !h.covers(&s, m) {
+		t.Fatal("the exact hull must include the current slice")
+	}
+	for _, p := range h {
+		if p[2] != 0 || p.AsVec3().LengthSquared() != 1 {
+			continue
+		}
+		// Move a receiver beyond the retained axis plane while it is
+		// still in the same page. Coverage alone would reuse stale depth.
+		moved := s
+		moved.toLight[12] -= .005 * p[0]
+		moved.toLight[13] -= .005 * p[1]
+		if moved.coverage() != s.coverage() || h.covers(&moved, m) {
+			t.Fatal("invalid retention inside a boundary page")
+		}
+		return
+	}
+	t.Fatal("no outer page trimmed")
+}
+
 func TestShadowHullScroll(t *testing.T) {
 	m := matrix.Mat4Identity()
 	s := shadowReceiverSlice{near: 1, far: 10, px: 3, py: 4, guardX: 1, guardY: 1, toLight: m}
-	h := s.hull(m)
+	h := s.hull(m, false)
 	if h == (shadowHull{}) || !h.covers(&s, m) {
 		t.Fatal("expected oblique cuts on the projected frustum")
 	}
@@ -71,7 +122,7 @@ func TestShadowHullScroll(t *testing.T) {
 	if h.covers(&s, m) {
 		t.Fatal("accepted receivers outside the retained hull")
 	}
-	if n := testing.AllocsPerRun(100, func() { s.hull(m).world(m, 1); h.covers(&s, m) }); n != 0 {
+	if n := testing.AllocsPerRun(100, func() { s.hull(m, false).world(m, 1); s.hull(m, true).world(m, 1); h.covers(&s, m) }); n != 0 {
 		t.Fatalf("hull construction allocated %v", n)
 	}
 }

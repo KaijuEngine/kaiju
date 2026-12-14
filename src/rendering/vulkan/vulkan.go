@@ -86,6 +86,16 @@ func GetPhysicalDeviceProperties(physicalDevice PhysicalDevice, pProperties *Phy
 	dynlib.Call2(fn, uintptr(physicalDevice), uintptr(unsafe.Pointer(pProperties)))
 }
 
+// GetPhysicalDeviceProperties2 returns false on Vulkan 1.0 loaders.
+func GetPhysicalDeviceProperties2(physicalDevice PhysicalDevice, properties *PhysicalDeviceProperties2) bool {
+	fn := dispatchFor(physicalDevice)[vkGetPhysicalDeviceProperties2]
+	if fn == 0 {
+		return false
+	}
+	dynlib.Call2(fn, uintptr(physicalDevice), uintptr(unsafe.Pointer(properties)))
+	return true
+}
+
 // GetPhysicalDeviceQueueFamilyProperties function as declared in https://www.khronos.org/registry/vulkan/specs/1.0/man/html/vkGetPhysicalDeviceQueueFamilyProperties.html
 func GetPhysicalDeviceQueueFamilyProperties(physicalDevice PhysicalDevice, pQueueFamilyPropertyCount *uint32, pQueueFamilyProperties *QueueFamilyProperties) {
 	fn := dispatchFor(physicalDevice).required(vkGetPhysicalDeviceQueueFamilyProperties)

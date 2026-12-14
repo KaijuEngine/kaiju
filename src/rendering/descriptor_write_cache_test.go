@@ -13,6 +13,26 @@ import (
 	"kaijuengine.com/rendering/gpu_types"
 )
 
+func TestDescriptorSignatureMaterialIDs(t *testing.T) {
+	signature := func(id string) DescriptorWriteSignature {
+		s := NewDescriptorWriteSignature()
+		s.AddString(id)
+		return s
+	}
+	// These codepoints share a UTF-8 leading byte.
+	a, b := signature("feuille-é"), signature("feuille-è")
+	if a.Equal(b) || !a.Equal(signature("feuille-é")) {
+		t.Fatal("material identity must include every byte")
+	}
+	if n := testing.AllocsPerRun(100, func() {
+		if !a.Equal(signature("feuille-é")) {
+			t.Fatal("unstable signature")
+		}
+	}); n != 0 {
+		t.Fatalf("signature allocated %g times", n)
+	}
+}
+
 func TestDescriptorWriteCacheSkipsUnchangedSignature(t *testing.T) {
 	var cache DescriptorWriteCache
 	signature := NewDescriptorWriteSignature()

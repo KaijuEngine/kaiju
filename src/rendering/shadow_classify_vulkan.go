@@ -2,6 +2,7 @@ package rendering
 
 import (
 	"os"
+	"unsafe"
 
 	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
@@ -18,6 +19,7 @@ type shadowClassification struct {
 	commands  [maxFramesInFlight]CommandRecorder
 	active    *CommandRecorder
 	used      bool
+	ballot    bool
 	jobs      []*staticInstanceFrame
 	matches   map[*staticLeafList][3]*staticInstanceFrame
 }
@@ -28,8 +30,24 @@ type shadowBindings struct {
 	outputs [maxFramesInFlight][3]staticSlice
 }
 
+func supportsCasterBallot(p vk.PhysicalDeviceSubgroupProperties) bool {
+	const required = vulkan_const.SubgroupFeatureBasicBit | vulkan_const.SubgroupFeatureBallotBit
+	return p.SupportedStages&vk.ShaderStageFlags(vulkan_const.ShaderStageComputeBit) != 0 &&
+		p.SupportedOperations&vk.SubgroupFeatureFlags(required) == vk.SubgroupFeatureFlags(required)
+}
+
+func (device *GPUPhysicalDevice) casterBallot() bool {
+	if device.Properties.ApiVersion < vulkan_const.ApiVersion11 || os.Getenv("KAIJU_SHADOW_BALLOT") == "0" {
+		return false
+	}
+	group := vk.PhysicalDeviceSubgroupProperties{SType: vulkan_const.StructureTypePhysicalDeviceSubgroupProperties}
+	p := vk.PhysicalDeviceProperties2{SType: vulkan_const.StructureTypePhysicalDeviceProperties2, PNext: unsafe.Pointer(&group)}
+	return vk.GetPhysicalDeviceProperties2(vk.PhysicalDevice(device.handle), &p) && supportsCasterBallot(group)
+}
+
 func (c *shadowClassification) init(g *GPUDevice) {
 	const path = "scene_casters.comp.spv"
+	const ballot = "scene_casters_ballot.comp.spv"
 	db := g.Painter.caches.AssetDatabase()
 	if os.Getenv("KAIJU_SHADOW_CLASSIFY") == "0" || !db.Exists(path) {
 		return
@@ -38,10 +56,17 @@ func (c *shadowClassification) init(g *GPUDevice) {
 	for i := range 4 {
 		layouts = append(layouts, ShaderLayout{Binding: i, Type: "StorageBuffer", Count: 1, Source: "buffer"})
 	}
-	shader := NewShader(ShaderDataCompiled{Name: "Cascade visibility", Compute: path, LayoutGroups: []ShaderLayoutGroup{{Type: "Compute", Layouts: layouts}}})
-	if g.CreateShader(shader, db) == nil {
-		c.shader = shader
-		c.matches = make(map[*staticLeafList][3]*staticInstanceFrame)
+	for _, variant := range [...]string{ballot, path} {
+		if variant == ballot && (!db.Exists(ballot) || !g.PhysicalDevice.casterBallot()) {
+			continue
+		}
+		shader := NewShader(ShaderDataCompiled{Name: "Cascade visibility", Compute: variant, LayoutGroups: []ShaderLayoutGroup{{Type: "Compute", Layouts: layouts}}})
+		if g.CreateShader(shader, db) == nil {
+			c.shader = shader
+			c.ballot = variant == ballot
+			c.matches = make(map[*staticLeafList][3]*staticInstanceFrame)
+			return
+		}
 	}
 }
 
@@ -173,6 +198,9 @@ func (g *GPUDevice) finishShadowClassification() {
 		if compatibleCasters(group) && c.bind(g, group) {
 			g.passes.geometry.ShadowStaticDispatches -= 2
 			g.static.pages.stats.VisibilityDispatches -= 2
+			if c.ballot {
+				g.static.pages.stats.ShadowBallotDispatches++
+			}
 		}
 	}
 	g.static.dispatch(c.active.buffer, c.jobs)

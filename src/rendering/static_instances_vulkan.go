@@ -37,6 +37,7 @@ type staticInstanceFrame struct {
 	cascadeSet       vk.DescriptorSet
 	joined           bool
 	leader, follower *staticInstanceFrame
+	sharedCommand    *staticInstanceFrame
 	pageVersion      uint64
 	cachedCaster     bool
 	bound, header    staticSlice
@@ -609,7 +610,16 @@ func (t *staticCasterTest) resolve(index *scene_visibility.Index, cut staticCast
 		(!t.frusta.twoStrips || !index.IntersectsCells(t.frusta.otherFrustum()))
 }
 
-func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceViewState, view RenderViewFrame, lights LightsForRender, shader *Shader, depth *depthFrame) bool {
+// All static sections in this pass see the same camera and light snapshot.
+// Resolve the view mode under its lock just once, even on a full redraw.
+type staticPassInputs struct {
+	projection geometryProjection
+	light      int32
+	reference  bool
+	ready      bool
+}
+
+func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceViewState, view RenderViewFrame, lights LightsForRender, shader *Shader, depth *depthFrame, pass *staticPassInputs) bool {
 	stride := int(state.instanceBuffer.size / 4)
 	slot := g.Painter.currentFrame
 	base := state.rawData.byteMapping[slot]
@@ -618,7 +628,13 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 	}
 	src := group.static
 	// Reloads and view overrides can switch the vertex input layout.
-	reference := view.Key() != nil && view.Key().GeometryView() == GeometryOriginal
+	if !pass.ready {
+		pass.projection = view.geometryProjection()
+		pass.light = lights.directionalShadowLightIndex()
+		pass.reference = view.Key() != nil && view.Key().GeometryView() == GeometryOriginal
+		pass.ready = true
+	}
+	reference := pass.reference
 	paged := src.pages != nil && !reference && stride <= streamedRecordWords
 	var layout gpu_types.DescriptorSetLayout
 	if paged {
@@ -654,7 +670,7 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 	if split {
 		stride = 16
 	}
-	p := view.geometryProjection()
+	p := &pass.projection
 	key := staticInstanceKey{casterFrusta: p.casterFrusta, indexCount: group.Mesh.MeshId.indexCount}
 	if src.minPixels != 0 || src.maxPixels != 0 || src.ranges != nil {
 		key.detail = scene_visibility.DetailBand{Eye: p.eye, PixelScale: p.pixelScale, MinPixels: src.minPixels, MaxPixels: src.maxPixels}
@@ -669,7 +685,7 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		}
 		key.frustum = geometry.Frustum{}
 		if cascade, ok := shadowCascadeIndex(rp.construction.Name); ok {
-			if light := lights.directionalShadowLightIndex(); light >= 0 {
+			if light := pass.light; light >= 0 {
 				m := lights.Lights[light].lightSpaceMatrix[cascade]
 				area := g.passes.shadowUpdate
 				cover := g.passes.shadowCoverage
@@ -716,7 +732,7 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		if state.static.order == nil {
 			state.static.order = new(maskedFieldDepth)
 		}
-		state.static.order.update(src, p)
+		state.static.order.update(src, *p)
 	}
 	commands := 0
 	if stats != nil && !reference && (!g.static.hiz || g.static.current) && p.pixelScale > 0 && len(state.static.chunks) == 1 {
@@ -737,7 +753,7 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 			}
 		}
 		f := &ch.frames[slot]
-		f.leader = nil
+		f.beginSelection()
 		var shared staticVisibility
 		var err error
 		if share {
@@ -751,6 +767,18 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		if err != nil {
 			slog.Error("Failed to allocate static instance stream", "error", err)
 			return false
+		}
+		if shared.frame != nil && stats == nil {
+			// Shadow feedback is tracked on the leader alone. The private
+			// material still belongs to this section's fenced frame slot.
+			f.followCaster(shared, key, tail)
+			if shared.dispatched {
+				g.static.pages.stats.SharedDispatches++
+				if f.commandFrame() != f {
+					g.static.pages.stats.ShadowSharedCommands++
+				}
+			}
+			continue
 		}
 		b := &f.batch
 		if shared.frame != nil {
@@ -801,7 +829,7 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		}
 		if shared.frame != nil {
 			f.follow(shared, key)
-			f.cachedCaster = stats == nil && !shared.dispatched
+			f.cachedCaster = false
 			if shared.dispatched {
 				g.static.pages.stats.SharedDispatches++
 			}

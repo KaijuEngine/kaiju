@@ -21,43 +21,69 @@ func (s *shadowReceiverSlice) support(n matrix.Vec3, m matrix.Mat4) matrix.Float
 	return guard - offset - min(s.near*d, s.far*d)
 }
 
-func (s *shadowReceiverSlice) hull(m matrix.Mat4) shadowHull {
+// A turn moving the projection beyond one page has already exhausted the
+// extra page we normally keep for the next view. Retain that margin during
+// translations and small turns where a scroll can reuse most of the map.
+func (e *staticShadowEntry) fastTurn(next staticShadowKey) bool {
+	old := &e.key
+	return old.view == next.view && old.projection.eye == next.projection.eye &&
+		(matrix.Abs(old.matrix[12]-next.matrix[12]) > 2.0*shadowPageSize/lightDepthMapWidth ||
+			matrix.Abs(old.matrix[13]-next.matrix[13]) > 2.0*shadowPageSize/lightDepthMapHeight)
+}
+
+func (s *shadowReceiverSlice) hull(m matrix.Mat4, tight bool) shadowHull {
 	var out shadowHull
 	var scores [3]matrix.Float
 	var lo, hi matrix.Vec3
-	for i := range 3 {
-		lo[i], hi[i] = s.span(i)
-	}
-	inv := s.toLight
-	inv.Inverse()
-	inv.TransposeAssign()
-	x, y := s.guardX/matrix.Abs(s.px), s.guardY/matrix.Abs(s.py)
-	// Use the faces cutting the largest distance off the loose box.
-	// Clamping Z makes movement upstream non-decreasing in signed
-	// distance. Recompute support for the resulting direction.
-	for _, face := range [...]matrix.Vec4{{1, 0, -x, 0}, {-1, 0, -x, 0}, {0, 1, -y, 0}, {0, -1, -y, 0}, {0, 0, -1, 0}, {0, 0, 1, 0}} {
-		n := matrix.Mat4MultiplyVec4(inv, face).AsVec3()
-		n[2] = min(n[2], 0)
-		if !(n.LengthSquared() > 1e-8 && n.LengthSquared() < matrix.FloatMax) {
-			continue
+	margin := matrix.Float(2.0 * shadowPageSize / lightDepthMapWidth)
+	if tight {
+		// Rank candidates against the actual page-rounded caster volume.
+		// Keep all safety padding in support, dropping only speculative reuse.
+		margin = 0
+		c := s.coverage()
+		lo[0], hi[0] = matrix.Float(c.x)*2/lightDepthMapWidth-1, matrix.Float(c.x+c.w)*2/lightDepthMapWidth-1
+		lo[1], hi[1] = matrix.Float(c.y)*2/lightDepthMapHeight-1, matrix.Float(c.y+c.h)*2/lightDepthMapHeight-1
+		hi[2] = s.volume(m, false).end
+	} else {
+		for i := range 3 {
+			lo[i], hi[i] = s.span(i)
 		}
-		n = n.Normal()
+	}
+	add := func(n matrix.Vec3) {
 		w := s.support(n, m)
 		score := -w
 		for i := range 3 {
 			score -= min(n[i]*(lo[i]-m[12+i]), n[i]*(hi[i]-m[12+i]))
 		}
-		// Leave one page of guard for small changes of view direction.
-		const guard = 2.0 * shadowPageSize / lightDepthMapWidth
-		if !(score > guard && score < matrix.FloatMax) {
-			continue
+		if !(score > margin && score < matrix.FloatMax) {
+			return
 		}
-		plane := n.AsVec4WithW(w + guard)
+		plane := n.AsVec4WithW(w + margin)
 		for i := range out {
 			if score > scores[i] {
 				scores[i], score = score, scores[i]
 				out[i], plane = plane, out[i]
 			}
+		}
+	}
+	inv := s.toLight
+	inv.Inverse()
+	inv.TransposeAssign()
+	x, y := s.guardX/matrix.Abs(s.px), s.guardY/matrix.Abs(s.py)
+	// Clamping Z makes movement upstream non-decreasing in signed
+	// distance. Recompute support for the resulting direction.
+	for _, face := range [...]matrix.Vec4{{1, 0, -x, 0}, {-1, 0, -x, 0}, {0, 1, -y, 0}, {0, -1, -y, 0}, {0, 0, -1, 0}, {0, 0, 1, 0}} {
+		n := matrix.Mat4MultiplyVec4(inv, face).AsVec3()
+		n[2] = min(n[2], 0)
+		if n.LengthSquared() > 1e-8 && n.LengthSquared() < matrix.FloatMax {
+			add(n.Normal())
+		}
+	}
+	if tight {
+		// Looking along the sun yields an almost rectangular projection.
+		// Trim casters in the unsampled part of each outermost page.
+		for _, n := range [...]matrix.Vec3{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}} {
+			add(n)
 		}
 	}
 	return out

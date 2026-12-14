@@ -390,6 +390,7 @@ type drawShadowBindings struct {
 	images    [2][MaxLocalLights]vk.DescriptorImageInfo
 	signature DescriptorWriteSignature
 	ready     bool
+	static    staticPassInputs
 }
 
 func (b *drawShadowBindings) prepare(fallback, cube *TextureId) {
@@ -440,9 +441,12 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		}
 		depth := split.candidate(g, view, group, drawIndex, i)
 		if group.static != nil {
-			if !g.prepareStatic(group, state, view, lights, material.Shader, depth) {
+			if !g.prepareStatic(group, state, view, lights, material.Shader, depth, &shadows.static) {
 				g.passes.shadowFailed = true
 				state.visibleCount = 0
+				continue
+			}
+			if state.geometry.culled {
 				continue
 			}
 		} else {
@@ -633,6 +637,7 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 	writePushConstants(s, cmd, vk.PipelineLayout(layout.Handle), pushConstantData)
 	frame := g.Painter.currentFrame
 	var boundPipeline vk.Pipeline
+	var shadowBindings shadowDrawBindings
 	staticDraws := 0
 	specialize := !depthOnly && g.maskedShadingEnabled(view, s)
 	for i := range groups {
@@ -698,49 +703,64 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 			}
 		}
 		materialSet := vk.DescriptorSet(state.InstanceDriverData.descriptorSets[frame].Handle)
+		if vertexOffset == 0 {
+			shadowBindings.source = nil
+		}
 		if !compact {
 			scratch.bindSet(cmd, vk.PipelineLayout(groupLayout.Handle), materialSet)
 		}
 		if state.static != nil {
 			mesh := &group.Mesh.MeshId
-			if vertexOffset != 0 && mesh.shadow.index != 0 {
-				vk.CmdBindIndexBuffer(cmd, vk.Buffer(mesh.vertexBuffer.Handle), vk.DeviceSize(mesh.shadow.index), vulkan_const.IndexTypeUint32)
-			} else {
-				vk.CmdBindIndexBuffer(cmd, vk.Buffer(mesh.indexBuffer.Handle), 0, vulkan_const.IndexTypeUint32)
-			}
+			indexBound := false
 			for j := range state.static.chunks {
 				if state.static.chunks[j].inactive {
 					continue
 				}
 				f := &state.static.chunks[j].frames[frame]
-				at := f.chunk.template.CommandOffset(0)
+				command := f.commandFrame()
+				at := command.chunk.template.CommandOffset(0)
 				// A shadow repair can reuse the exact same visibility cut.
 				// Its count is already known from this slot's completed fence.
 				// Avoid another indirect fetch, especially for empty chunks.
-				if f.cachedCaster && f.batch.Words[at+1] == 0 {
+				if f.cachedCaster && command.batch.Words[at+1] == 0 {
 					continue
-				}
-				if compact {
-					scratch.pagedSets = [2]vk.DescriptorSet{materialSet, vk.DescriptorSet(f.chunk.pages.src.sets[0].Handle)}
-					vk.CmdBindDescriptorSets(cmd, vulkan_const.PipelineBindPointGraphics, vk.PipelineLayout(groupLayout.Handle), 0, 2, &scratch.pagedSets[0], 0, nil)
 				}
 				if f.key.ranged && len(f.draws) == 0 {
 					continue
+				}
+				if !indexBound {
+					if vertexOffset != 0 && mesh.shadow.index != 0 {
+						vk.CmdBindIndexBuffer(cmd, vk.Buffer(mesh.vertexBuffer.Handle), vk.DeviceSize(mesh.shadow.index), mesh.shadow.indexType())
+					} else {
+						vk.CmdBindIndexBuffer(cmd, vk.Buffer(mesh.indexBuffer.Handle), 0, vulkan_const.IndexTypeUint32)
+					}
+					indexBound = true
+				}
+				if compact {
+					source := vk.DescriptorSet(f.chunk.pages.src.sets[0].Handle)
+					var firstSet uint32
+					if vertexOffset != 0 {
+						firstSet = shadowBindings.first(source, state, group.MaterialInstance.ReceivesShadows)
+					}
+					if firstSet < 2 {
+						scratch.pagedSets = [2]vk.DescriptorSet{materialSet, source}
+						vk.CmdBindDescriptorSets(cmd, vulkan_const.PipelineBindPointGraphics, vk.PipelineLayout(groupLayout.Handle), firstSet, 2-firstSet, &scratch.pagedSets[firstSet], 0, nil)
+					}
 				}
 				n := scratch.staticBindings(vk.Buffer(mesh.vertexBuffer.Handle), f, split)
 				scratch.offsets[0] = vertexOffset
 				vk.CmdBindVertexBuffers(cmd, 0, n, &scratch.buffers[0], &scratch.offsets[0])
 				buffer := scratch.buffers[1]
 				if f.cachedCaster {
-					vk.CmdDrawIndexed(cmd, mesh.indexCount, f.batch.Words[at+1], 0, 0, 0)
-				} else if f.leader != nil {
-					// The material owns its mesh command and fenced tail, but
-					// consumes the leader's visibility stream.
-					vk.CmdDrawIndexedIndirect(cmd, vk.Buffer(f.block.buffer.Handle), f.header.offset+vk.DeviceSize(at)*4, 1, 20)
+					vk.CmdDrawIndexed(cmd, mesh.indexCount, command.batch.Words[at+1], 0, 0, 0)
+				} else if command.leader != nil {
+					// A command with a different mesh size from the leader
+					// lives in one follower's fenced header.
+					vk.CmdDrawIndexedIndirect(cmd, vk.Buffer(command.block.buffer.Handle), command.header.offset+vk.DeviceSize(at)*4, 1, 20)
 				} else if f.key.ranged {
 					vk.CmdDrawIndexedIndirect(cmd, buffer, vk.DeviceSize(f.chunk.template.InstanceOffset(1))*4, uint32(len(f.draws)), 20)
 				} else if !f.key.direct {
-					vk.CmdDrawIndexedIndirect(cmd, buffer, f.chunk.output.offset+vk.DeviceSize(at)*4, 1, 20)
+					vk.CmdDrawIndexedIndirect(cmd, buffer, command.chunk.output.offset+vk.DeviceSize(at)*4, 1, 20)
 				} else if n := f.batch.Words[at+1]; n > 0 {
 					vk.CmdDrawIndexed(cmd, mesh.indexCount, n, 0, 0, 0)
 				} else {

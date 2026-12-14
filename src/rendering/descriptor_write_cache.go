@@ -7,6 +7,7 @@
 package rendering
 
 import (
+	"hash/maphash"
 	"unsafe"
 
 	"kaijuengine.com/rendering/gpu_types"
@@ -36,11 +37,12 @@ func (s *DescriptorWriteSignature) AddUintptr(value uintptr) {
 	s.AddUint64(uint64(value))
 }
 
+// Descriptor signatures live only in this process. Hash whole material IDs
+// with the runtime's string hash, including UTF-8 continuation bytes.
+var descriptorStringSeed = maphash.MakeSeed()
+
 func (s *DescriptorWriteSignature) AddString(value string) {
-	for i := range value {
-		s.AddUint64(uint64(value[i]))
-	}
-	s.AddUint64(0xff)
+	s.AddUint64(maphash.String(descriptorStringSeed, value))
 }
 
 func (s *DescriptorWriteSignature) AddPointer(value unsafe.Pointer) {

@@ -124,6 +124,9 @@ type StaticPageStats struct {
 	// Extra resident mesh bytes and per-frame draws using the compact
 	// depth stream, independent of placement residency.
 	ShadowVertexBytes, ShadowStreamDraws int
+	// Followers using another section's live GPU command, and three-output
+	// visibility jobs using subgroup reservations, respectively.
+	ShadowSharedCommands, ShadowBallotDispatches int
 }
 
 const StaticPageUploadBudget = 16 << 20

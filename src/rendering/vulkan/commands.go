@@ -8,6 +8,7 @@ const (
 	vkGetPhysicalDeviceFormatProperties
 	vkGetPhysicalDeviceImageFormatProperties
 	vkGetPhysicalDeviceProperties
+	vkGetPhysicalDeviceProperties2
 	vkGetPhysicalDeviceQueueFamilyProperties
 	vkGetPhysicalDeviceMemoryProperties
 	vkCreateDevice
@@ -187,6 +188,7 @@ var commands = [commandCount]struct {
 	vkGetPhysicalDeviceFormatProperties:              {"vkGetPhysicalDeviceFormatProperties", core},
 	vkGetPhysicalDeviceImageFormatProperties:         {"vkGetPhysicalDeviceImageFormatProperties", core},
 	vkGetPhysicalDeviceProperties:                    {"vkGetPhysicalDeviceProperties", core},
+	vkGetPhysicalDeviceProperties2:                   {"vkGetPhysicalDeviceProperties2", optional},
 	vkGetPhysicalDeviceQueueFamilyProperties:         {"vkGetPhysicalDeviceQueueFamilyProperties", core},
 	vkGetPhysicalDeviceMemoryProperties:              {"vkGetPhysicalDeviceMemoryProperties", core},
 	vkCreateDevice:                                   {"vkCreateDevice", core},
