@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"runtime/metrics"
 	"runtime/pprof"
+	"runtime/trace"
 	"slices"
 	"strings"
 	"sync"
@@ -51,7 +52,10 @@ import (
 // "allocs:1000/idle" writes an allocation profile to
 // ui_frame_cost.allocs.pprof, to read with
 // -diff_base ui_frame_cost.allocs_base.pprof. Recording every allocation
-// slows the frames, so the two are taken in separate runs.
+// slows the frames, so the two are taken in separate runs. "trace:1000/idle"
+// writes an execution trace to ui_frame_cost.trace, to read with go tool
+// trace; it shows the time frames spend waiting, which a CPU profile does
+// not.
 
 func init() {
 	tests["ui-frame-cost"] = IntegrationTestUIFrameCost
@@ -135,6 +139,7 @@ type uiFrameCost struct {
 	report          strings.Builder
 	profile         string   // the case to profile, as "kind:rows/case"
 	cpuProfile      *os.File // open while a CPU profile is taken
+	traceFile       *os.File // open while an execution trace is taken
 	allocsProfiling bool     // set while an allocation profile is taken
 
 	tickFn, paintStartFn, paintEndFn, renderStartFn func()
@@ -252,6 +257,16 @@ func (t *uiFrameCost) startProfile() {
 			os.Exit(1)
 		}
 		t.cpuProfile = f
+	case "trace:" + current:
+		f, err := os.Create("ui_frame_cost.trace")
+		if err == nil {
+			err = trace.Start(f)
+		}
+		if err != nil {
+			slog.Error("failed to start the execution trace", "error", err)
+			os.Exit(1)
+		}
+		t.traceFile = f
 	case "allocs:" + current:
 		runtime.MemProfileRate = 1
 		t.writeProfile("allocs", "ui_frame_cost.allocs_base.pprof")
@@ -264,6 +279,11 @@ func (t *uiFrameCost) stopProfile() {
 		pprof.StopCPUProfile()
 		t.cpuProfile.Close()
 		t.cpuProfile = nil
+	}
+	if t.traceFile != nil {
+		trace.Stop()
+		t.traceFile.Close()
+		t.traceFile = nil
 	}
 	if t.allocsProfiling {
 		t.writeProfile("allocs", "ui_frame_cost.allocs.pprof")

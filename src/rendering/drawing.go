@@ -94,8 +94,14 @@ type Drawings struct {
 	plan             []passStep
 	// captureViews is reused by every capture so it does not allocate. The
 	// render thread keeps its own list (passScratch.views).
-	captureViews   []RenderViewFrame
+	captureViews []RenderViewFrame
+	// backDraws holds the drawings added since the last PreparePending,
+	// guarded by pendingMu alone, so adding a drawing never waits for a
+	// render, which holds mutex throughout. spareDraws is the list
+	// PreparePending last took, kept for reuse.
 	backDraws      []Drawing
+	spareDraws     []Drawing
+	pendingMu      sync.Mutex
 	retiredShadows []*DrawInstanceViewState
 	mutex          sync.RWMutex
 	uiNodes        UINodeTable
@@ -248,9 +254,13 @@ func (d *Drawings) PreparePending(shadowCascades uint8) {
 	defer tracing.NewRegion("Drawings.PreparePending").End()
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
+	d.pendingMu.Lock()
+	pending := d.backDraws
+	d.backDraws = d.spareDraws
+	d.pendingMu.Unlock()
 	recompile := false
-	for i := 0; i < len(d.backDraws); i++ {
-		drawing := &d.backDraws[i]
+	for i := 0; i < len(pending); i++ {
+		drawing := &pending[i]
 		rpGroup, ok := d.findRenderPassGroup(drawing.Material.renderPass)
 		if !ok {
 			d.renderPassGroups = append(d.renderPassGroups, RenderPassGroup{
@@ -268,11 +278,11 @@ func (d *Drawings) PreparePending(shadowCascades uint8) {
 			var depth Drawing
 			for i := range uint8(MaxCascades) {
 				depth = lightTransformDrawingToDepth(drawing, i, depth.ShaderData)
-				d.backDraws = append(d.backDraws, depth)
+				pending = append(pending, depth)
 			}
 		}
 	}
-	d.backDraws = klib.WipeSlice(d.backDraws)
+	d.spareDraws = klib.WipeSlice(pending)
 	if recompile || len(d.plan) != len(d.renderPassGroups) {
 		d.compilePasses()
 	}
@@ -389,8 +399,8 @@ func (d *Drawings) setCaptureRounds(begin bool) {
 }
 
 func (d *Drawings) AddDrawing(drawing Drawing) {
-	d.mutex.Lock()
-	defer d.mutex.Unlock()
+	d.pendingMu.Lock()
+	defer d.pendingMu.Unlock()
 	drawing.Layer = drawing.EffectiveLayer()
 	if p := drawing.Material.PrepassMaterial.Value(); p != nil {
 		cpy := drawing
@@ -404,8 +414,8 @@ func (d *Drawings) AddDrawing(drawing Drawing) {
 }
 
 func (d *Drawings) AddDrawings(drawings []Drawing) {
-	d.mutex.Lock()
-	defer d.mutex.Unlock()
+	d.pendingMu.Lock()
+	defer d.pendingMu.Unlock()
 	normalized := make([]Drawing, len(drawings))
 	for i := range drawings {
 		normalized[i] = drawings[i]
@@ -587,7 +597,9 @@ func (d *Drawings) Destroy(device *GPUDevice) {
 			d.renderPassGroups[i].draws[j].Destroy(device)
 		}
 	}
+	d.pendingMu.Lock()
 	d.backDraws = klib.WipeSlice(d.backDraws)
+	d.pendingMu.Unlock()
 	d.renderPassGroups = klib.WipeSlice(d.renderPassGroups)
 	d.plan = nil
 	d.captureViews = nil
