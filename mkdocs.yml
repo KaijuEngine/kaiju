@@ -82,6 +82,7 @@ theme:
         icon: material/toggle-switch-off
         name: Switch to system preference
 markdown_extensions:
+  - attr_list
   - pymdownx.highlight:
       anchor_linenums: true
       line_spans: __span
