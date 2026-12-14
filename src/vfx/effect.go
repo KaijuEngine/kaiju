@@ -3,11 +3,8 @@
 package vfx
 
 import (
-	"bytes"
 	_ "embed"
-	"encoding/json"
 	"fmt"
-	"io"
 	"strconv"
 	"strings"
 
@@ -31,7 +28,9 @@ type Effect struct {
 	Name    string      `json:"name"`
 	Seed    uint64      `json:"seed"`
 	Wind    matrix.Vec3 `json:"wind"`
-	Layers  []Layer     `json:"layers"`
+	// Markers are named times in seconds, resolved when the effect is compiled.
+	Markers map[string]matrix.Float `json:"markers,omitempty"`
+	Layers  []Layer                 `json:"layers"`
 }
 
 // All times are seconds. Radius is measured in the horizontal XZ plane.
@@ -164,11 +163,12 @@ type Plan struct {
 	capacity int
 }
 
-func (p *Plan) Name() string           { return p.name }
-func (p *Plan) Layers() int            { return len(p.layers) }
-func (p *Plan) LayerName(i int) string { return p.layers[i].name }
-func (p *Plan) Texture(i int) string   { return p.layers[i].texture }
-func (p *Plan) Additive(i int) bool    { return p.layers[i].additive }
+func (p *Plan) Name() string            { return p.name }
+func (p *Plan) Layers() int             { return len(p.layers) }
+func (p *Plan) LayerName(i int) string  { return p.layers[i].name }
+func (p *Plan) LayerCapacity(i int) int { return p.layers[i].capacity }
+func (p *Plan) Texture(i int) string    { return p.layers[i].texture }
+func (p *Plan) Additive(i int) bool     { return p.layers[i].additive }
 
 // FullQuad selects the four-vertex mesh for rectangular artwork and tiny
 // streaks. Other shapes can trim the transparent corners of the quad.
@@ -181,19 +181,6 @@ func (p *Plan) Shard(i int) bool  { return int(p.layers[i].shape)&15 == shardSha
 func (p *Plan) Capacity() int     { return p.capacity }
 func (p *Plan) Wind() matrix.Vec3 { return p.wind }
 
-func Parse(data []byte) (*Plan, error) {
-	var e Effect
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&e); err != nil {
-		return nil, fmt.Errorf("vfx: %w", err)
-	}
-	if d.Decode(new(any)) != io.EOF {
-		return nil, fmt.Errorf("vfx: trailing data")
-	}
-	return Compile(e)
-}
-
 func validVector(v matrix.Vec3) bool { return !v.IsNaN() && !v.IsInf(0) }
 func finite(n matrix.Float) bool     { return !matrix.IsNaN(n) && !matrix.IsInf(n, 0) }
 
@@ -201,32 +188,44 @@ func Compile(e Effect) (*Plan, error) {
 	if e.Version != Version {
 		return nil, fmt.Errorf("vfx: unsupported version %d (expected %d)", e.Version, Version)
 	}
-	if strings.TrimSpace(e.Name) == "" || len(e.Layers) == 0 || len(e.Layers) > maxLayers || !validVector(e.Wind) {
-		return nil, fmt.Errorf("vfx: expected a name, finite wind and 1..%d layers", maxLayers)
+	if strings.TrimSpace(e.Name) == "" {
+		return nil, fmt.Errorf("vfx: name must not be blank")
+	}
+	if !validVector(e.Wind) {
+		return nil, fmt.Errorf("vfx: wind must be finite")
+	}
+	if len(e.Layers) == 0 || len(e.Layers) > maxLayers {
+		return nil, fmt.Errorf("vfx: expected 1..%d layers", maxLayers)
+	}
+	if err := validateMarkers(e.Markers); err != nil {
+		return nil, fmt.Errorf("vfx: %w", err)
 	}
 	p := &Plan{name: e.Name, wind: e.Wind, layers: make([]layerPlan, len(e.Layers))}
 	names := make(map[string]bool, len(e.Layers))
 	for i, l := range e.Layers {
 		if strings.TrimSpace(l.Name) == "" || names[l.Name] {
-			return nil, fmt.Errorf("vfx: layers[%d] needs a unique name", i)
+			return nil, fmt.Errorf("vfx: layers[%d].name %q must be nonblank and unique", i, l.Name)
 		}
 		names[l.Name] = true
-		if l.Capacity < 1 || l.Capacity > MaxParticles-p.capacity {
-			return nil, fmt.Errorf("vfx: layer %q invalid capacity (effect limit %d)", l.Name, MaxParticles)
+		if l.Capacity > MaxParticles-p.capacity {
+			return nil, fmt.Errorf("vfx: layers[%d] %q: capacity exceeds remaining budget of %d (effect limit %d)", i, l.Name, MaxParticles-p.capacity, MaxParticles)
 		}
-		if err := p.layers[i].compile(l, e.Seed); err != nil {
-			return nil, fmt.Errorf("vfx: layer %q: %w", l.Name, err)
+		if err := p.layers[i].compile(l, e.Seed, e.Markers); err != nil {
+			return nil, fmt.Errorf("vfx: layers[%d] %q: %w", i, l.Name, err)
 		}
 		p.capacity += l.Capacity
 	}
 	return p, nil
 }
 
-func (p *layerPlan) compile(l Layer, seed uint64) error {
+func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Float) error {
+	if l.Capacity < 1 || l.Capacity > MaxParticles {
+		return fmt.Errorf("capacity must be in [1,%d]", MaxParticles)
+	}
 	if !(l.Lifetime[0] > 0 && l.Lifetime[1] >= l.Lifetime[0] && l.Lifetime[1] <= 3600) {
 		return fmt.Errorf("lifetime must be an ordered pair in (0,3600]")
 	}
-	emission, err := compileEmission(l)
+	emission, err := compileEmission(l, markers)
 	if err != nil {
 		return err
 	}
@@ -234,8 +233,19 @@ func (p *layerPlan) compile(l Layer, seed uint64) error {
 	if err != nil {
 		return err
 	}
-	if !validVector(l.Velocity) || !validVector(l.Spread) || !validVector(l.Offset) || !validVector(l.Acceleration) || !finite(l.WindResponse) || !finite(l.Radius) || l.Radius < 0 || min(l.Spread[0], l.Spread[1], l.Spread[2]) < 0 {
-		return fmt.Errorf("invalid motion, radius or spread")
+	switch {
+	case !validVector(l.Velocity):
+		return fmt.Errorf("velocity must be finite")
+	case !validVector(l.Spread) || min(l.Spread[0], l.Spread[1], l.Spread[2]) < 0:
+		return fmt.Errorf("spread must be finite and nonnegative")
+	case !validVector(l.Offset):
+		return fmt.Errorf("offset must be finite")
+	case !validVector(l.Acceleration):
+		return fmt.Errorf("acceleration must be finite")
+	case !finite(l.WindResponse):
+		return fmt.Errorf("windResponse must be finite")
+	case !finite(l.Radius) || l.Radius < 0:
+		return fmt.Errorf("radius must be finite and nonnegative")
 	}
 	// Stable independent random streams when unrelated layers move in the file.
 	for i := 0; i < len(l.Name); i++ {
@@ -254,10 +264,13 @@ func (p *layerPlan) compile(l Layer, seed uint64) error {
 		return err
 	}
 	if a.Texture != "" && (strings.ContainsAny(a.Texture, "/\\:") || a.Texture == ".." || a.Texture == ".") {
-		return fmt.Errorf("texture must be a project content ID")
+		return fmt.Errorf("appearance.texture must be a project content ID")
 	}
-	if !finite(a.Aspect) || a.Aspect < 0 || !finite(a.Emission) || a.Emission < 0 {
-		return fmt.Errorf("invalid aspect or emission")
+	if !finite(a.Aspect) || a.Aspect < 0 {
+		return fmt.Errorf("appearance.aspect must be finite and nonnegative")
+	}
+	if !finite(a.Emission) || a.Emission < 0 {
+		return fmt.Errorf("appearance.emission must be finite and nonnegative")
 	}
 	if p.aspect == 0 {
 		p.aspect = 1
@@ -268,27 +281,36 @@ func (p *layerPlan) compile(l Layer, seed uint64) error {
 	if len(a.Opacity) == 0 {
 		a.Opacity = []matrix.Float{1}
 	}
-	if len(a.Size) == 0 || len(a.Color) == 0 || max(len(a.Color), len(a.Size), len(a.Opacity)) > samples {
-		return fmt.Errorf("size, color and opacity need 1..%d keys", samples)
+	if len(a.Size) == 0 || len(a.Size) > samples {
+		return fmt.Errorf("appearance.size needs 1..%d keys", samples)
 	}
-	for _, s := range a.Size {
+	if len(a.Color) == 0 || len(a.Color) > samples {
+		return fmt.Errorf("appearance.color needs 1..%d keys", samples)
+	}
+	if len(a.Opacity) > samples {
+		return fmt.Errorf("appearance.opacity exceeds %d keys", samples)
+	}
+	for i, s := range a.Size {
 		if !finite(s) || s < 0 {
-			return fmt.Errorf("invalid size key")
+			return fmt.Errorf("appearance.size[%d] must be finite and nonnegative", i)
+		}
+		if !finite(s * p.aspect) {
+			return fmt.Errorf("appearance.size[%d] times appearance.aspect must be finite", i)
 		}
 	}
-	for _, s := range a.Opacity {
+	for i, s := range a.Opacity {
 		if !(s >= 0 && s <= 1) {
-			return fmt.Errorf("invalid opacity key")
+			return fmt.Errorf("appearance.opacity[%d] must be in [0,1]", i)
 		}
 	}
 	colors := make([]matrix.Color, len(a.Color))
 	for i, key := range a.Color {
 		if len(key) != 7 || key[0] != '#' {
-			return fmt.Errorf("expected #RRGGBB at color[%d]", i)
+			return fmt.Errorf("expected #RRGGBB at appearance.color[%d]", i)
 		}
 		rgb, err := strconv.ParseUint(key[1:], 16, 24)
 		if err != nil {
-			return fmt.Errorf("invalid color[%d]: %w", i, err)
+			return fmt.Errorf("invalid appearance.color[%d]: %w", i, err)
 		}
 		colors[i] = matrix.ColorFromColor8(matrix.Color8{byte(rgb >> 16), byte(rgb >> 8), byte(rgb), 255})
 	}

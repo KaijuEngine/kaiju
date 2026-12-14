@@ -3,15 +3,19 @@ package vfx
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 
 	"kaijuengine.com/matrix"
 )
 
 // Emission schedules a layer's continuous rate and bursts. Times are in
-// seconds, rounded to the nearest tick. Delay runs once before the first
-// cycle. A zero duration runs indefinitely. Shape uses the layer radius.
+// seconds, rounded to the nearest tick. The first cycle starts at the named
+// effect marker (zero if At is empty) plus Delay. Neither repeats on loop.
+// A zero duration runs indefinitely. Shape uses the layer radius.
 type Emission struct {
+	At       string       `json:"at,omitempty"`
 	Delay    matrix.Float `json:"delay,omitempty"`
 	Duration matrix.Float `json:"duration,omitempty"`
 	Loop     bool         `json:"loop,omitempty"`
@@ -19,8 +23,10 @@ type Emission struct {
 	Shape    string       `json:"shape,omitempty"`
 }
 
-// Burst emits Count extra particles at Time relative to the cycle start.
+// Burst emits Count extra particles at the named marker plus Time, both
+// relative to each cycle start. An empty At uses the start of the cycle.
 type Burst struct {
+	At    string       `json:"at,omitempty"`
 	Time  matrix.Float `json:"time"`
 	Count int          `json:"count"`
 }
@@ -46,19 +52,62 @@ type burstPlan struct {
 	count int
 }
 
-func compileEmission(l Layer) (emissionPlan, error) {
+const (
+	maxMarkers = 128
+	maxBursts  = 4096
+)
+
+func validateMarkers(markers map[string]matrix.Float) error {
+	if len(markers) > maxMarkers {
+		return fmt.Errorf("markers exceeds %d entries", maxMarkers)
+	}
+	for _, name := range slices.Sorted(maps.Keys(markers)) {
+		if strings.TrimSpace(name) == "" {
+			return fmt.Errorf("markers[%q] needs a nonblank name", name)
+		}
+		if at := markers[name]; !(at >= 0 && at <= 3600) {
+			return fmt.Errorf("markers[%q] must be in [0,3600]", name)
+		}
+	}
+	return nil
+}
+
+// Add in seconds before quantizing, so a marker and an offset smaller
+// than half a tick can together advance the schedule by a full tick.
+func resolveTime(markers map[string]matrix.Float, at, field string, offset matrix.Float) (matrix.Float, error) {
+	if !(offset >= 0 && offset <= 3600) {
+		return 0, fmt.Errorf("%s must be in [0,3600]", field)
+	}
+	if at == "" {
+		return offset, nil
+	}
+	base, ok := markers[at]
+	if !ok {
+		return 0, fmt.Errorf("at references unknown marker %q", at)
+	}
+	if base+offset > 3600 {
+		return 0, fmt.Errorf("%s plus marker %q exceeds 3600 seconds", field, at)
+	}
+	return base + offset, nil
+}
+
+func compileEmission(l Layer, markers map[string]matrix.Float) (emissionPlan, error) {
 	e := l.Emission
 	var p emissionPlan
 	if !(l.Rate >= 0 && l.Rate <= MaxParticles) || (l.Rate == 0 && len(e.Bursts) == 0) {
 		return p, fmt.Errorf("rate must be in [0,%d] and zero requires emission.bursts", MaxParticles)
 	}
-	if !(e.Delay >= 0 && e.Delay <= 3600 && e.Duration >= 0 && e.Duration <= 3600) {
-		return p, fmt.Errorf("emission.delay and emission.duration must be in [0,3600]")
+	delay, err := resolveTime(markers, e.At, "delay", e.Delay)
+	if err != nil {
+		return p, fmt.Errorf("emission.%w", err)
+	}
+	if !(e.Duration >= 0 && e.Duration <= 3600) {
+		return p, fmt.Errorf("emission.duration must be in [0,3600]")
 	}
 	if e.Loop && e.Duration == 0 {
 		return p, fmt.Errorf("emission.loop requires a positive duration")
 	}
-	p.delay = uint64(matrix.Round(e.Delay * tickRate))
+	p.delay = uint64(matrix.Round(delay * tickRate))
 	if e.Duration > 0 {
 		p.duration = max(1, uint64(matrix.Round(e.Duration*tickRate)))
 	}
@@ -77,14 +126,21 @@ func compileEmission(l Layer) (emissionPlan, error) {
 	}
 
 	// Keep the plan sparse, even for multi-minute pauses between bursts.
+	if len(e.Bursts) > maxBursts {
+		return p, fmt.Errorf("emission.bursts exceeds %d entries", maxBursts)
+	}
 	p.bursts = make([]burstPlan, len(e.Bursts))
 	for i, b := range e.Bursts {
-		if !(b.Time >= 0 && b.Time <= 3600) || b.Count < 1 || b.Count > MaxParticles {
-			return p, fmt.Errorf("emission.bursts[%d] needs time in [0,3600] and count in [1,%d]", i, MaxParticles)
+		time, err := resolveTime(markers, b.At, "time", b.Time)
+		if err != nil {
+			return p, fmt.Errorf("emission.bursts[%d].%w", i, err)
 		}
-		tick := uint64(matrix.Round(b.Time * tickRate))
-		if p.duration != 0 && (b.Time >= e.Duration || tick >= p.duration) {
-			return p, fmt.Errorf("emission.bursts[%d] must fall before duration at %d Hz", i, tickRate)
+		if b.Count < 1 || b.Count > MaxParticles {
+			return p, fmt.Errorf("emission.bursts[%d].count must be in [1,%d]", i, MaxParticles)
+		}
+		tick := uint64(matrix.Round(time * tickRate))
+		if p.duration != 0 && (time >= e.Duration || tick >= p.duration) {
+			return p, fmt.Errorf("emission.bursts[%d] must fall before emission.duration at %d Hz", i, tickRate)
 		}
 		p.bursts[i] = burstPlan{tick, b.Count}
 	}

@@ -154,6 +154,20 @@ func TestRejectInvalidEmission(t *testing.T) {
 	}
 }
 
+func TestBurstLimit(t *testing.T) {
+	e := fixture()
+	bursts := make([]Burst, maxBursts+1)
+	for i := range bursts {
+		bursts[i].Count = 1
+	}
+	e.Layers[0].Emission.Bursts = bursts[:maxBursts]
+	mustCompile(t, e)
+	e.Layers[0].Emission.Bursts = bursts
+	if _, err := Compile(e); err == nil {
+		t.Fatal("accepted excess burst entries before merging")
+	}
+}
+
 func TestSpawnDistributions(t *testing.T) {
 	const n = 4096
 	for _, tc := range []struct {

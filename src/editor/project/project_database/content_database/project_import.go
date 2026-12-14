@@ -197,15 +197,11 @@ func validateImport(name string, data []byte) error {
 		}
 		return validateReferences(refs)
 	case ".vfx":
-		plan, err := vfx.Parse(data)
+		report, err := vfx.Validate(data)
 		if err != nil {
 			return err
 		}
-		for i := range plan.Layers() {
-			if err := validateReferences([]string{plan.Texture(i)}); err != nil {
-				return err
-			}
-		}
+		return validateReferences(report.Textures)
 	case ".wav":
 		if len(data) < 12 || string(data[:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
 			return errors.New("invalid WAV header")

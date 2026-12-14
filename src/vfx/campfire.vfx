@@ -5,18 +5,7 @@
   "wind": [1.2, 0, -0.14],
   "layers": [
     {
-      "name": "Smoke", "capacity": 96, "rate": 22, "lifetime": [2.1, 3.8],
-      "offset": [0, 0.52, 0], "radius": 0.16,
-      "velocity": [0, 0.94, 0], "spread": [0.22, 0.23, 0.13], "windResponse": 0.56,
-      "motion": [
-        {"type": "turbulence", "strength": 0.78, "frequency": 1.55, "speed": 0.72},
-        {"type": "drag", "strength": 0.14}
-      ],
-      "appearance": {
-        "shape": "smoke", "softDistance": 0.32, "size": [0.38, 0.79, 1.4, 2.3],
-        "color": ["#d07b47", "#796864", "#605e68", "#494958"],
-        "opacity": [0, 0.24, 0.18, 0.09, 0]
-      }
+      "name": "Smoke", "recipe": "builtin/smoke", "offset": [0, 0.52, 0]
     },
     {
       "name": "Firelight", "capacity": 12, "rate": 12, "lifetime": [0.46, 0.7],
@@ -50,24 +39,7 @@
       }
     },
     {
-      "name": "Sparks", "capacity": 80, "rate": 24, "lifetime": [0.58, 2.4],
-      "emission": {
-        "duration": 2.75, "loop": true,
-        "bursts": [{"time": 0.32, "count": 7}, {"time": 0.4, "count": 3}, {"time": 1.94, "count": 5}]
-      },
-      "radius": 0.28, "offset": [0, 0.1, 0],
-      "velocity": [0, 2.2, 0], "spread": [0.75, 0.91, 0.44],
-      "acceleration": [0, -1.2, 0], "windResponse": 0.75,
-      "motion": [
-        {"type": "turbulence", "strength": 1.8, "frequency": 2.8, "speed": 1.3},
-        {"type": "drag", "strength": 0.16}
-      ],
-      "appearance": {
-        "shape": "spark", "blend": "additive", "softDistance": 0.035,
-        "size": [0.036, 0.022, 0.012, 0.004], "aspect": 3.2,
-        "color": ["#ffda68", "#ff760b", "#ef2302"],
-        "opacity": [1, 1, 0.88, 0], "emission": 2.6
-      }
+      "name": "Sparks", "recipe": "builtin/sparks", "radius": 0.28, "offset": [0, 0.1, 0]
     }
   ]
 }

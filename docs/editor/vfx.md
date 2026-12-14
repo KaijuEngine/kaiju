@@ -1,8 +1,8 @@
 ---
-title: VFX preview | Kaiju Engine Editor
+title: Author and preview effects | Kaiju Engine Editor
 ---
 
-# Preview particle effects
+# Author and preview particle effects
 
 Open **VFX** to start the built-in campfire. Pause the effect to inspect a frame,
 reverse the wind to see the plume change direction, or restart to replay the
@@ -24,8 +24,9 @@ the source every 250 ms. A valid change starts a new simulation. If compilation
 fails, the previous effect keeps playing and the editor logs the error.
 The built-in demo is embedded at build time and has no watched source.
 
-Try changing `wind` to `[-1, 0, 0]`, reducing the smoke opacity keys by half,
-and increasing the spark rate to 50. Raise the spark capacity to 136 so the
+Try changing `wind` to `[-1, 0, 0]`. On the Smoke layer, add
+`"appearance": {"opacity": [0, 0.12, 0.09, 0.045, 0]}` to halve the plume's
+opacity. On Sparks, set `"rate": 50` and `"capacity": 136` so the
 longest-lived sparks have room. Each layer has its own stream of random numbers
 derived from the effect seed and layer name, so edits to smoke leave the
 other layers reproducible.
@@ -35,11 +36,121 @@ world position. Previously emitted sprites stay in world space. The campfire's
 firelight is a glow sprite. The logs, stones and forest in the integration
 scene are test geometry and are separate from the effect.
 
+## Compose a spell
+
+Copy [Double pulse](../examples/vfx/double-pulse.vfx) into `Content`.
+The spiral rises first. Move the
+`release` marker to shift both shockwaves together while keeping the second
+ring 0.15 seconds behind the first. Use **Restart** to replay the one-shot.
+
+```json
+{
+  "version": 1,
+  "name": "Double pulse",
+  "markers": {"release": 0.6},
+  "layers": [
+    {"name": "Charge", "recipe": "builtin/spiral"},
+    {"name": "Front", "recipe": "builtin/shockwave", "emission": {"at": "release"}},
+    {
+      "name": "Echo", "recipe": "builtin/shockwave",
+      "emission": {"at": "release", "delay": 0.15},
+      "appearance": {"color": ["#bcffff", "#187dec"], "emission": 1.2}
+    }
+  ]
+}
+```
+
+| Recipe | Go constructor | Playback |
+|---|---|---|
+| `builtin/spiral` | `vfx.Spiral(name)` | Three bursts of orbiting sparks |
+| `builtin/shockwave` | `vfx.Shockwave(name)` | One expanding ring on the XZ plane |
+| `builtin/smoke` | `vfx.Smoke(name)` | Continuous wind-sensitive plume |
+| `builtin/sparks` | `vfx.Sparks(name)` | Falling embers with repeating bursts |
+
+For a custom recipe, put a complete layer without its `name` in the top-level
+`recipes` object. Give each instance its own unique name. In
+[Violet Ascension](../examples/vfx/violet-ascension.vfx) the `rising-core`
+recipe keeps the rising light's core and halo together. Changing its
+`velocity` moves both. Changing the halo's `appearance.size` affects only
+the halo.
+
+* Overrides replace individual fields, including zero and false. Within
+  `appearance` and `emission`, unspecified fields keep their recipe values.
+  Arrays and flipbook layouts replace the entire old value. Use `"motion": []`
+  to remove inherited motion.
+* Local recipe names cannot start with `builtin/`. Recipes cannot reference
+  other recipes. The compiler checks unused recipes too. Only instantiated
+  layers consume playback capacity.
+* `emission.at` selects a marker measured from effect start. Add `delay` to
+  postpone the first cycle. In a burst, `at` uses the same marker value
+  measured from **each cycle's start**. Add `time` for a later burst. Using
+  the same marker in both places adds its value twice.
+* Marker times and offsets are nonnegative seconds. Each sum must be at
+  most 3,600 seconds and is rounded once to a 60 Hz tick. Each source can
+  define 128 markers and 128 recipes. Each layer can schedule 4,096 bursts.
+
+## Check an effect without a GPU
+
+The [JSON Schema](../../src/vfx/effect.schema.json) provides completions
+and field descriptions. This checkout associates it with `*.vfx` in VS Code.
+In another project, associate `*.vfx` with JSON and point your editor at a
+local copy of the schema. You can also set `"$schema"` on the effect.
+Kaiju never fetches this location. Go tools can call `vfx.Schema()`.
+
+From `src`, run the same compiler as the editor to resolve recipes, check
+marker references and inspect the reserved capacity.
+
+```powershell
+$env:CGO_ENABLED = '0'
+go run ./tools/vfxcheck ./vfx/campfire.vfx ../docs/examples/vfx/violet-ascension.vfx
+go run ./tools/vfxcheck -json ./vfx/campfire.vfx
+go run ./tools/vfxcheck -expand ./vfx/campfire.vfx
+```
+
+Invalid files produce diagnostics on stderr and a nonzero exit status.
+`-json` prints a report per valid input with the file, layer budgets and
+referenced texture IDs. `vfx.Validate(data)` gives Go callers the same
+information. Texture existence is checked when binding to a project.
+
+The peak estimate counts continuous births and the densest overlapping
+bursts, including across loop boundaries, assuming maximum lifetime. A
+lower capacity produces a warning because intentionally dropping births
+is allowed. Adjust the affected layer or keep that limit.
+
+`-expand` prints a standalone source to stdout. This is useful for inspecting
+inherited values or freezing built-in defaults. Keep the original if you want
+to continue editing shared recipes. Expanded output preserves marker references
+and drops the recipe definitions and `$schema`.
+
+## Compose in Go
+
+```go
+// Import kaijuengine.com/vfx and kaijuengine.com/matrix.
+front := vfx.Shockwave("Front")
+front.Emission.At = "release"
+echo := front.Clone("Echo")
+echo.Emission.Delay = 0.15
+echo.Appearance.Color = []string{"#bcffff", "#187dec"}
+echo.Appearance.Emission = 1.2
+spell := vfx.NewEffect("Double pulse", vfx.Spiral("Charge"), front, echo)
+spell.Markers = map[string]matrix.Float{"release": 0.6}
+plan, err := vfx.Compile(spell)
+```
+
+`vfx.Decode(data)` reads a validated source into an editable `Effect`.
+`NewEffect`, `Add` and `Clone` copy the layer's curves, motion and bursts.
+Use `layer, ok := spell.Layer("Echo")` to edit by exact name. Look it up
+again after changing the layer list. Call `spell.Encode()` for deterministic,
+validated JSON. Compile after edits to create a new plan. Existing players
+keep their baked data. [Runnable Go example](../../src/vfx/author_test.go).
+
 ## Version 1
 
 An effect is a JSON object with a name, version, optional seed and wind, and
 one or more uniquely named layers. The old emitter array format and stage
 binding were removed. Reauthor existing effects and replace their bindings.
+Field names are case-sensitive. Duplicate keys, unknown fields, nulls and
+wrong-length vectors are errors.
 
 ```json
 {
@@ -228,7 +339,7 @@ From the repository root in PowerShell with Go 1.27 and the Vulkan SDK installed
 ```powershell
 $env:CGO_ENABLED = '0'
 Set-Location src
-go test ./vfx ./engine/effects ./rendering
+go test ./vfx ./engine/effects ./rendering ./tools/vfxcheck
 go test ./vfx -bench . -benchmem -count=5
 go test ./rendering -run '^TestSprite' -bench '^BenchmarkSpriteCapture' -benchmem -count=3
 go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./

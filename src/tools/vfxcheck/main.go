@@ -1,0 +1,80 @@
+// Command vfxcheck compiles .vfx sources without a project or graphics device.
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+
+	"kaijuengine.com/vfx"
+)
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(args []string, out, stderr io.Writer) int {
+	flags := flag.NewFlagSet("vfxcheck", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	expand := flags.Bool("expand", false, "print a standalone effect with recipes expanded (one file)")
+	asJSON := flags.Bool("json", false, "print one JSON report per valid file")
+	flags.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: vfxcheck [-json] FILE.vfx ... | vfxcheck -expand FILE.vfx")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err == flag.ErrHelp {
+		return 0
+	} else if err != nil {
+		return 2
+	}
+	if flags.NArg() == 0 || (*expand && (flags.NArg() != 1 || *asJSON)) {
+		flags.Usage()
+		return 2
+	}
+	status := 0
+	for _, path := range flags.Args() {
+		data, err := os.ReadFile(path)
+		if err == nil {
+			err = check(out, path, data, *expand, *asJSON)
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "%s: %v\n", path, err)
+			status = 1
+		}
+	}
+	return status
+}
+
+func check(out io.Writer, path string, data []byte, expand, asJSON bool) error {
+	if expand {
+		e, err := vfx.Decode(data)
+		if err != nil {
+			return err
+		}
+		expanded, err := e.Encode()
+		if err != nil {
+			return err
+		}
+		_, err = out.Write(append(expanded, '\n'))
+		return err
+	}
+	report, err := vfx.Validate(data)
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return json.NewEncoder(out).Encode(struct {
+			File string `json:"file"`
+			vfx.Report
+		}{path, report})
+	}
+	fmt.Fprintf(out, "%s: %s, %d layers, %d reserved sprites\n", path, report.Name, len(report.Layers), report.Capacity)
+	for _, l := range report.Layers {
+		if l.Peak > uint64(l.Capacity) {
+			fmt.Fprintf(out, "  %q may drop births: capacity %d, estimated peak %d\n", l.Name, l.Capacity, l.Peak)
+		}
+	}
+	return nil
+}

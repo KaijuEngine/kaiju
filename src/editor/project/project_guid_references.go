@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -205,15 +206,11 @@ func unsupportedGuidReference(kind string, data []byte, id string) (bool, error)
 			}
 		}
 	case "Effect":
-		p, err := vfx.Parse(data)
+		report, err := vfx.Validate(data)
 		if err != nil {
 			return false, err
 		}
-		for i := range p.Layers() {
-			if p.Texture(i) == id {
-				return true, nil
-			}
-		}
+		return slices.Contains(report.Textures, id), nil
 	case "RenderGraph", "RenderPass":
 		// The editor graph package imports project. Inspect its serialized fields
 		// here without depending on that workspace or instantiating any UI.
