@@ -190,11 +190,13 @@ func (r *jungleSceneReport) checkOcclusion() error {
 }
 
 type junglePart struct {
-	vertices  []vg.Vertex
-	indices   []uint32
-	hierarchy *vg.Hierarchy
-	section   int
-	tier      jungle.InstanceTier
+	vertices       []vg.Vertex
+	indices        []uint32
+	shadowVertices []vg.Vertex
+	shadowIndices  []uint32
+	hierarchy      *vg.Hierarchy
+	section        int
+	tier           jungle.InstanceTier
 }
 
 func cookJunglePrototype(s *jungle.Scene, id int, tiers []jungle.InstanceTier) []junglePart {
@@ -367,8 +369,7 @@ func testJungleScene(host *engine.Host, traversal bool) {
 				} else if walk != nil {
 					// Prepare topology once. Placement residency is driven by
 					// the live eye, never by the envelope of the recorded path.
-					tiers := jungle.InstanceTiers(m)
-					cooked[i] = cookJunglePrototype(s, i, tiers[:])
+					cooked[i] = cookJungleBands(s, i)
 				} else {
 					tiers, n := window.Tiers(m, models[i])
 					staged[i] = n
@@ -428,7 +429,11 @@ func testJungleScene(host *engine.Host, traversal bool) {
 				t := part.tier
 				d.Mesh = host.MeshCache().Mesh(key, part.vertices, part.indices)
 				if walk != nil {
-					walk.addPart(id, t, d, material.AlphaLinked)
+					var shadow *rendering.Mesh
+					if len(part.shadowIndices) != 0 {
+						shadow = host.MeshCache().Mesh(key+"-shadow", part.shadowVertices, part.shadowIndices)
+					}
+					walk.addPart(id, t, d, material.AlphaLinked, shadow)
 					continue
 				}
 				d.Static, err = rendering.NewStaticInstanceLOD(d.Mesh, t.Models, geometry.AABBFromMinMax(m.Low, m.High), t.MinPixels, t.MaxPixels)

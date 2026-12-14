@@ -148,6 +148,14 @@ The depth draws and incremental cache repairs use the same scale for each band. 
 
 This mapping is fixed at registration across views. Choose meshes against the finest light grid expected for each cascade and verify their silhouettes in motion. The renderer places no automatic bound on lost opacity. See the [Jungle grass comparison](jungle_ruins_benchmark.md#phase-7l-grass-shadow-detail).
 
+### Opaque stem shadows
+
+The [Jungle traversal](../../src/integration_testing/jungle_traversal.go) keeps each tree in its camera-selected band. At load time it cooks a second mesh for qualifying opaque sections in that band. The middle and far cascades share this mesh through `SetShadowSection`. The nearest cascade still receives the camera geometry. Placement IDs, residency, material bindings and incremental page repairs use the existing paged path. No stem processing runs during a frame.
+
+[ShadowStems](../../src/tools/jungle/shadow_stem.go) expects regular tubes with U around the circumference and V along the stem. It welds coincident positions across UV seams for depth, separates connected components and checks the rows, cap connections and triangle diagonals. It keeps the end rings and splits a span wherever a corner would deviate too far from its corresponding longitudinal edge. Measure deviation against the original rings to avoid accumulating error as segments merge.
+
+The traversal uses a tolerance of 0.002 in prototype space. Placement scale multiplies that distance. It bounds the distance of removed corners to their chords, with no guarantee on projected depth or pixel differences. Verify the intended light, placement scales and cascade range in motion. A band needs at least 96 triangles and a reduction of at least 10% to justify a separate mesh. Alpha-tested materials always keep their original UV seams and silhouettes on this path. See the [Phase 8B measurements](jungle_ruins_gpu_profile.md#phase-8b-opaque-stems).
+
 ### Pass scheduling
 
 The renderer compiles pass order when a pass or shader group is added. Named attachment imports, material prepasses and shadow receivers create ordering dependencies. The sort value breaks ties between ready passes. Uploads precede graphics work, and each view submits its passes in compiled order. Vulkan attachment layouts and barriers remain explicit. The scheduler does not alias transient attachments.

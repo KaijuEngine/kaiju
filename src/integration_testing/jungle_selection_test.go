@@ -112,6 +112,48 @@ func TestJungleParallelSelection(t *testing.T) {
 	}
 }
 
+func TestJungleStemShadowBands(t *testing.T) {
+	root := os.Getenv("KAIJU_JUNGLE")
+	if root == "" {
+		t.Skip("set KAIJU_JUNGLE to the Blender export")
+	}
+	s, err := jungle.OpenBenchmark(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proxies, vertices, before, after int
+	for id, m := range s.Meshes {
+		if m.Placements <= 1 || m.Triangles == 0 {
+			continue
+		}
+		for _, part := range cookJungleBands(s, id) {
+			if len(part.shadowIndices) == 0 {
+				continue
+			}
+			mat := s.Materials[m.Sections[part.section].Material]
+			if mat.AlphaLinked || len(part.indices) < 3*96 || len(part.shadowIndices)*10 > len(part.indices)*9 {
+				t.Fatalf("unexpected shadow replacement for %s %s at %g px", m.Name, mat.Name, part.tier.MinPixels)
+			}
+			// The original placement bounds must still enclose the proxy.
+			for _, v := range part.shadowVertices {
+				for axis, x := range v.Position {
+					if x < m.Low[axis] || x > m.High[axis] {
+						t.Fatalf("%s proxy escaped placement bounds", m.Name)
+					}
+				}
+			}
+			proxies++
+			vertices += len(part.shadowVertices)
+			before += len(part.indices) / 3
+			after += len(part.shadowIndices) / 3
+		}
+	}
+	if proxies == 0 {
+		t.Fatal("no stem detail bands simplified")
+	}
+	t.Logf("%d shadow meshes, %d vertices, %d -> %d triangles", proxies, vertices, before, after)
+}
+
 func BenchmarkJungleRestage(b *testing.B) {
 	root := os.Getenv("KAIJU_JUNGLE")
 	if root == "" {

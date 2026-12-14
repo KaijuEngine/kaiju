@@ -1,6 +1,6 @@
 # Jungle Ruins GPU profile
 
-**[Phase 8A](#phase-8a-shadow-detail) reduced 4K shadow time by 7.5% and GPU p99 by 10.1%.** The improvement was concentrated at higher resolutions. At 4K the opaque interval alone averaged 15.26 ms, leaving little room for the rest of a 60 Hz frame.
+**[Phase 8B](#phase-8b-opaque-stems) reduced 4K shadow time by 2.9% against Phase 8A.** At 4K, 39.96 FPS is still well short of 60 FPS. The opaque interval alone averaged 15.24 ms. The new stem meshes passed the Phase 8A comparison, though the cumulative change since Phase 8 exceeded the image limits in 13 of 150 4K captures.
 
 ## Phase 7 closeout
 
@@ -131,6 +131,57 @@ Pipeline statistics are millions of shader invocations. The first two columns av
 
 Staged placement counts, virtual geometry and placement upload bytes, full cascade redraws and updated pages matched the baseline at all 576 counter poses. Mean camera vertex invocations changed by less than 0.001% per resolution. Shadow vertex invocations still grew 5.82× from 720p to 4K. The remaining camera-linked casters dominate that growth.
 
+## Phase 8B opaque stems
+
+The [traversal cooker](virtualized_geometry.md#opaque-stem-shadows) now simplifies the opaque stems in each camera band for the middle and far directional cascades. It retains the original end rings, caps and bends above a 0.002 prototype-space tolerance. The near cascade and camera use the same geometry as Phase 8A. The grass policy stays in place. There is no new switch. This change applies to the paged Jungle traversal. It does not change the general mesh importer, the fixed-window scene test or the virtual cluster selector.
+
+The Blender 5.3 export yields 54 additional meshes with 318,758 vertices. Together these replace 840,752 triangles with 600,720 before instancing. For example, the full RiverForest_01 branch section falls from 138,066 to 90,566 triangles. RiverSeedling_01 goes from 2,920 to 2,050. The additional geometry costs about 47 MiB of GPU buffer payload at the tested precision, including the regular vertex and index buffers and packed shadow vertices. This estimate excludes driver allocation overhead and temporary cooking and upload storage.
+
+### Rejected leaf variants
+
+Preserving the outline of a leaf's UV chart was insufficient. Replacing interior triangles can change which light samples pass the opacity test. A version with 0.005 local leaf tolerance in both outer cascades plus the stem change reduced 4K shadow vertex invocations by 11.7%. It changed 15,985 pixels above eight levels in the worst of six checks (0.193%). Restricting leaf reduction to the far cascade still changed 8,783 pixels (0.106%) and exceeded the RMSE limit. Both failed at the opening, return and pose 52. The leaf reducer was removed. All masked tree sections retain their Phase 8A geometry.
+
+### Hardware counters against Phase 8A
+
+Millions of vertex shader invocations per frame, with separate pipeline-statistics launches. Pose 3 is the sharp turn. Counters include all three cascades.
+
+| Output | Solid before → after | Masked after | Total before → after | Reduction | Pose 3 total before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 720p | 5.03 → 4.68 | 8.57 | 13.60 → 13.25 | 2.6% | 75.83 → 71.36 |
+| 1080p | 10.41 → 9.08 | 16.66 | 27.07 → 25.74 | 4.9% | 146.41 → 134.35 |
+| 1440p | 16.16 → 13.48 | 26.36 | 42.52 → 39.84 | 6.3% | 225.51 → 205.70 |
+| 4K UHD | 31.11 → 24.31 | 48.03 | 79.14 → 72.34 | 8.6% | 358.01 → 321.09 |
+
+The shadow vertex ratio between 4K and 720p fell from 5.82× to 5.46×. At 4K, 66% of remaining shadow vertex work is masked. Mean camera and masked shadow invocations stayed within 0.001% of Phase 8A at each size. Staged placements, placement and geometry upload bytes, shadow dispatches, full cascades and updated pages matched at all 576 counter poses.
+
+### Phase 8B timing and quality
+
+These are medians of three 144-pose launches per size on the RTX 4080 SUPER with the same scene, camera, settings and driver as the archived Phase 8A runs. Times are milliseconds. Statistics and validation ran separately.
+
+| Output | FPS, 8A → 8B | Mean shadows | Mean GPU | GPU p99 | Wall p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 720p | 154.73 → 149.19 | 2.384 → 2.468 | 6.44 → 6.62 | 12.35 → 13.50 | 14.24 → 14.68 |
+| 1080p | 97.94 → 94.99 | 3.422 → 3.464 | 10.18 → 10.38 | 21.43 → 21.20 | 22.51 → 23.32 |
+| 1440p | 68.56 → 68.19 | 4.638 → 4.515 | 14.66 → 14.68 | 31.40 → 31.72 | 32.73 → 32.64 |
+| 4K UHD | 39.45 → 39.96 | 6.935 → 6.732 | 25.54 → 25.27 | 53.45 → 51.89 | 54.04 → 52.74 |
+
+At 4K, all three shadow means (6.743, 6.682 and 6.732 ms) were below the best archived 8A run (6.885 ms). Shadow time at poses 3 and 4 fell from 27.93 and 28.94 ms to 26.45 and 27.28 ms. At 1440p the shadow savings did little for total frame time. Median time to the scene-cooked log across the 12 timing launches rose from 12.50 to 13.17 seconds.
+
+Lower resolutions lost throughput against the archive. The third 720p launch recorded a 16.36 ms CPU recording spike and delivered 125.91 FPS. It remains in the sample. A fresh single run of the unchanged Phase 8A binary produced 144.72 FPS at 720p, 93.61 at 1080p and 39.04 at 4K. The low-resolution losses against the archive are within the observed variation between sessions. A single fresh control cannot establish a speedup.
+
+The 20 launches passed 696 image checks against Phase 8A. The four validation launches covered every moving pose plus the opening and five checkpoints. The other 16 launches each contributed six images. Vulkan validation reported no warnings or errors. The 7,200 warmed idle frames recorded zero Go heap allocations, allocated bytes or garbage collections.
+
+| Output | Maximum RGB RMSE on a 0–255 scale | Maximum pixels above eight levels | Share |
+| --- | ---: | ---: | ---: |
+| 720p | 0.313 | 73 | 0.0079% |
+| 1080p | 0.337 | 256 | 0.0123% |
+| 1440p | 0.455 | 693 | 0.0188% |
+| 4K UHD | 0.634 | 3,108 | 0.0375% |
+
+**Cumulative image drift matters.** Against the original Phase 8 control, the first timed run passed all six checks at 720p, 1080p and 1440p. At 4K, 13 of the 150 validation captures exceeded RMSE 1.0 or the 0.1% limit on pixels differing by more than eight levels. These were the opening, settled return and moving poses 0, 30, 31 and 136–143. Peak RMSE was 1.125 and the largest pixel count was 9,747 (0.118%). Keep the original reference alongside the previous phase when evaluating further shadow changes.
+
+A separate 4K test tightened the local tolerance to 0.0005. It passed all 150 validation comparisons against each reference, with peak RMSE 0.964 against Phase 8. Only 14 meshes qualified. Shadow vertex work fell 4.7% against 8A, but mean shadow times were 7.091, 7.185 and 6.896 ms. The first two runs also had slower opaque passes. This test did not demonstrate a repeatable timing benefit. The traversal retains 0.002 based on the direct 8A comparison. It does not meet the cumulative 4K image target.
+
 ## Reproduce
 
 Use the [extracted dataset](jungle_ruins_benchmark.md#extract-once) and a fresh directory. Run from the repository root with Python 3.10 or later. Keep the window size fixed and avoid competing GPU workloads. The integration game requests the client area before creating the swapchain. A size mismatch or resize fails the traversal.
@@ -148,3 +199,20 @@ python src/tools/jungle/profile_resolutions.py .cache/jungle-sweep --run ./kaiju
 To summarize completed runs, omit `--run`. The [runner](../../src/tools/jungle/profile_resolutions.py) writes `runs.csv` with per-launch timing metrics and `poses.csv` with median per-pose timings and separate hardware counters. The camera fingerprint includes the resolution, so compare it within each size. Each directory retains the launch settings, log, raw report and six checkpoints.
 
 For a single `jungle-traversal` or `jungle-scene` process, set `KAIJU_JUNGLE_RESOLUTION` to `1280x720`, `1920x1080`, `2560x1440` or `3840x2160`. An unset value preserves the normal integration window size.
+
+For the moving-image check, run each size separately. The example assumes a matching reference capture in `.cache/jungle-phase8a/3840x2160-quality`. Repeat the comparison with the original Phase 8 control to check cumulative changes. The integration and export tests also use `KAIJU_JUNGLE` from the setup above.
+
+```powershell
+$env:KAIJU_JUNGLE_RESOLUTION = "3840x2160"
+$env:KAIJU_JUNGLE_OUTPUT = "$PWD\.cache\jungle-check\3840x2160-quality"
+$env:KAIJU_HIZ_CURRENT = "adaptive"
+$env:KAIJU_GPU_STATS = "0"
+$env:KAIJU_JUNGLE_REQUIRE_ZERO = "1"
+$env:KAIJU_VULKAN_VALIDATION = "1"
+$env:KAIJU_TRAVERSAL_CAPTURE = "all"
+.\kaijuengine.com.exe -integrationtest=jungle-traversal
+Set-Location src
+go run ./tools/jungle/cmd/junglecheck -baseline ../.cache/jungle-phase8a/3840x2160-quality -candidate $env:KAIJU_JUNGLE_OUTPUT -require-zero -out ../.cache/jungle-check/4k.json
+go test -tags="debug,editor,filedrop,rawsrc" -count=1 ./integration_testing ./tools/jungle -run 'TestJungleStemShadowBands|TestShadowStems'
+Set-Location ..
+```

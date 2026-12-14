@@ -31,10 +31,31 @@ import (
 // which pages the camera and shadow passes can draw from each detail band.
 const junglePlacementPageSize = 128
 
+// Reduce only the opaque part of the selected camera band. Keep each
+// section's original triangles if a second mesh would save less than 10%.
+func cookJungleBands(s *jungle.Scene, id int) []junglePart {
+	const tolerance = .002 // local units before placement scale
+	m := s.Meshes[id]
+	tiers := jungle.InstanceTiers(m)
+	parts := cookJunglePrototype(s, id, tiers[:])
+	for i := range parts {
+		p := &parts[i]
+		if len(p.indices) < 3*96 || s.Materials[m.Sections[p.section].Material].AlphaLinked {
+			continue
+		}
+		v, idx := jungle.ShadowStems(p.vertices, p.indices, tolerance)
+		if len(idx) != 0 && len(idx)*10 <= len(p.indices)*9 {
+			p.shadowVertices, p.shadowIndices = v, idx
+		}
+	}
+	return parts
+}
+
 type jungleFieldPart struct {
 	drawing rendering.Drawing
 	section rendering.StaticSection
 	masked  bool
+	shadow  *rendering.Mesh
 }
 
 type jungleField struct {
@@ -126,9 +147,9 @@ func (w *jungleWalk) initScene(meshes []jungle.Mesh, models [][]matrix.Mat4) {
 	}
 }
 
-func (w *jungleWalk) addPart(id int, t jungle.InstanceTier, d rendering.Drawing, masked bool) {
+func (w *jungleWalk) addPart(id int, t jungle.InstanceTier, d rendering.Drawing, masked bool, shadow *rendering.Mesh) {
 	p := &w.prototypes[id]
-	part := jungleFieldPart{d, rendering.PrepareStaticSection(d.Mesh, false), masked}
+	part := jungleFieldPart{d, rendering.PrepareStaticSection(d.Mesh, false), masked, shadow}
 	for i := range p.fields {
 		if p.fields[i].tier.MinPixels == t.MinPixels {
 			p.fields[i].parts = append(p.fields[i].parts, part)
@@ -138,8 +159,8 @@ func (w *jungleWalk) addPart(id int, t jungle.InstanceTier, d rendering.Drawing,
 	panic("missing jungle detail band")
 }
 
-// The grass cards have independent shadow proxies. Other sections need
-// their visible silhouette for self-shadowing, including the moss cards.
+// Only grass can select a different placement band. A tree's shadow
+// simplification stays tied to the same material and camera band.
 func (p *junglePrototype) shadowScale() matrix.Float {
 	if p.grass {
 		return rendering.ShadowDetailScale
@@ -213,9 +234,12 @@ func (w *jungleWalk) buildFields(host *engine.Host) {
 			for _, part := range f.parts {
 				d := part.drawing
 				d.Static = part.section.Place(f.band)
+				shadow := rendering.PrepareStaticSection(part.shadow, false)
 				for cascade := range rendering.MaxCascades {
 					if tier := p.shadowTier(i, cascade, part.masked); tier != i {
 						d.Static.SetShadowSection(cascade, p.fields[tier].parts[0].section)
+					} else if part.shadow != nil && cascade > 0 {
+						d.Static.SetShadowSection(cascade, shadow)
 					}
 				}
 				configureJungleField(&d, f.tier, part.masked)
