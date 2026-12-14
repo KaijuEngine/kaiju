@@ -354,9 +354,19 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 	res := vk.QueuePresent(vk.Queue(g.LogicalDevice.presentQueue), &scratch.present)
 	if t != nil && t.active != nil {
 		t.active.cpu.Present = t.checkpoint()
-		t.submitted()
 	}
 	qPresent.End()
+	if res == vulkan_const.Success && g.pacing.interval.Load() > 0 {
+		g.paceAfterPresent()
+		if t != nil && t.active != nil {
+			t.active.cpu.Pacing = t.checkpoint()
+		}
+	} else {
+		g.pacing.started = false
+	}
+	if t != nil && t.active != nil {
+		t.submitted()
+	}
 	switch res {
 	case vulkan_const.Success:
 		// Do nothing

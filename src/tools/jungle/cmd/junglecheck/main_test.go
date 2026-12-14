@@ -154,6 +154,23 @@ func TestFramePacing(t *testing.T) {
 	}
 }
 
+func TestRepeatedCPUIntervals(t *testing.T) {
+	c := sample()
+	for i := range c.Frames {
+		f := &c.Frames[i]
+		f.WallMS, f.GPU.GPUMS = 16.67, 16.67
+		f.GPU.RecordMS, f.GPU.FenceMS, f.GPU.PacingMS = float64(i), .25, .5
+	}
+	c.Frames[0].GPU.SetupMS = 12
+	c.Frames[1].WallMS = 20
+	c.Frames[2].GPU.GPUMS = 18
+	got := repeated([]capture{c, c, c}, leg{End: 144})
+	if got.WallOver16_67MS != 3 || got.GPUOver16_67MS != 3 || got.RecordP99MS != 142 ||
+		got.SetupMaxMS != 12 || got.FenceTotalMS != 36 || got.PacingTotalMS != 72 {
+		t.Fatalf("incorrect CPU totals or threshold counts: %+v", got)
+	}
+}
+
 func TestTraversalComparison(t *testing.T) {
 	load := func() capture {
 		c, err := read(writeReport(t, sample()))

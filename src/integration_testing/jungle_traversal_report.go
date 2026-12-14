@@ -63,6 +63,12 @@ func summarizeTraversal(frames []jungleTraversalFrame, legs []jungle.TraversalLe
 		if s.PoolBytes > poolMiB<<20 || s.UploadedBytes > uploadMiB<<20 || s.UploadedBytes > s.PoolBytes {
 			return nil, fmt.Errorf("geometry streaming exceeded budget at pose %d: %+v", i, s)
 		}
+		// Count detached storage separately. It can only decrease, and
+		// the active pool cannot grow before retirement completes.
+		if s.RetiringBytes < 0 || (s.RetiringBytes != 0 && i > 0 &&
+			(s.RetiringBytes > frames[i-1].Streaming.RetiringBytes || s.PoolBytes > frames[i-1].Streaming.PoolBytes)) {
+			return nil, fmt.Errorf("invalid pool retirement at pose %d: %+v", i, s)
+		}
 		// The cold flush discards pre-run detail. Only in-run pressure
 		// evictions count toward the stress test.
 		if min(s.UploadedBytes, s.UploadedPages, s.EvictedPages, s.FlushedPages, s.ResidentPages) < 0 ||

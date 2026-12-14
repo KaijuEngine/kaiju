@@ -38,9 +38,10 @@ type GPUFrameTiming struct {
 
 // RenderCPUTiming measures CPU wall time for the same submitted frame as
 // the GPU queries. Between includes the handoff and capture since the last
-// present. Record covers all drawing work between ReadyFrame and SwapFrame.
+// present and optional pacing wait. Record covers drawing between ReadyFrame
+// and SwapFrame. Pacing and Fence are both included in host wall time.
 type RenderCPUTiming struct {
-	Between, Fence, Acquire, Setup, Record, Submit, Present time.Duration
+	Between, Fence, Acquire, Setup, Record, Submit, Present, Pacing time.Duration
 }
 
 type gpuTimer struct {

@@ -47,6 +47,7 @@ type frame struct {
 	GPU struct {
 		Pose, ShadowDispatches, FullCascades, Pages int
 		GPUMS                                       float64
+		SetupMS, RecordMS, FenceMS, PacingMS        float64
 	}
 }
 
@@ -144,6 +145,8 @@ func read(path string) (capture, error) {
 }
 
 type timing struct {
+	WallOver16_67MS, GPUOver16_67MS                            int
+	RecordP99MS, SetupMaxMS, FenceTotalMS, PacingTotalMS       float64
 	WallTotalMS, WallMedianMS, WallP95MS, WallP99MS, WallMaxMS float64
 	GPUMedianMS, GPUP95MS, GPUP99MS, GPUMaxMS                  float64
 	Over100MS, ShadowDispatches                                int
@@ -158,8 +161,18 @@ type timing struct {
 func summarize(frames []frame) timing {
 	var t timing
 	n := len(frames)
-	wall, gpu := make([]float64, n), make([]float64, n)
+	wall, gpu, record := make([]float64, n), make([]float64, n), make([]float64, n)
 	for i, f := range frames {
+		if f.WallMS > 16.67 {
+			t.WallOver16_67MS++
+		}
+		if f.GPU.GPUMS > 16.67 {
+			t.GPUOver16_67MS++
+		}
+		record[i] = f.GPU.RecordMS
+		t.SetupMaxMS = max(t.SetupMaxMS, f.GPU.SetupMS)
+		t.FenceTotalMS += f.GPU.FenceMS
+		t.PacingTotalMS += f.GPU.PacingMS
 		wall[i], gpu[i] = f.WallMS, f.GPU.GPUMS
 		t.PeakArenaBytes = max(t.PeakArenaBytes, f.Placements.ArenaBytes)
 		t.VisibilityDispatches += f.Placements.VisibilityDispatches
@@ -175,6 +188,8 @@ func summarize(frames []frame) timing {
 	t.WallDeltaP95MS, t.GPUDeltaP95MS = deltaP95(wall), deltaP95(gpu)
 	slices.Sort(wall)
 	slices.Sort(gpu)
+	slices.Sort(record)
+	t.RecordP99MS = record[(99*n-1)/100]
 	t.WallMedianMS, t.WallP95MS, t.WallMaxMS = wall[(n-1)/2], wall[(95*n-1)/100], wall[n-1]
 	t.GPUMedianMS, t.GPUP95MS, t.GPUMaxMS = gpu[(n-1)/2], gpu[(95*n-1)/100], gpu[n-1]
 	t.WallP99MS, t.GPUP99MS = wall[(99*n-1)/100], gpu[(99*n-1)/100]

@@ -22,14 +22,17 @@ func TestShadowMembershipRestage(t *testing.T) {
 	band.IncludePages(0, 32, false)
 	band.IncludePages(32, 32, true)
 	band.IncludePages(64, 32, true)
+	band.PrepareShadowPages()
 	if now, old, _, changed := section.shadowMembership(0, 2); now != first || old != first || changed {
 		t.Fatal("identical caster list after a camera-only change or different segmentation")
 	}
 	// Two restages in one interval must compare against the last observed list.
 	band.ResetPages()
 	band.IncludePages(0, 131, true)
+	band.PrepareShadowPages()
 	band.ResetPages()
 	band.IncludePages(64, 32, true)
+	band.PrepareShadowPages()
 	band.IncludePages(128, 3, true)
 	for _, consumer := range []*StaticInstances{band, section, band} {
 		now, old, b, changed := consumer.shadowMembership(0, 3)

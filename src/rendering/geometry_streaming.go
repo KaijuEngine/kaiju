@@ -248,6 +248,10 @@ type geometryRead struct {
 type geometryPool struct {
 	shadowPages      shadowPageChanges
 	flushRequested   bool
+	flushPending     uint32 // submitted slots with stale feedback
+	detailReaders    uint32 // subset that may still read pre-flush blocks
+	retiring         []*geometryBlock
+	retiringBytes    int
 	streaming        GeometryStreamingStats
 	depthPyramid     gpuDepthPyramid
 	transfers        [maxFramesInFlight]geometryTransfer
@@ -270,11 +274,14 @@ type geometryPool struct {
 // GeometryStreamingStats describes one frame of the shared detail pool.
 // It excludes pinned roots, hierarchy tables and transfer arenas. EvictedPages
 // counts pressure replacements separately from explicit or budget resets.
+// RetiringBytes is detached storage awaiting fences or driver release. Add it to
+// PoolBytes to get the total physical detail storage during a budget shrink.
 type GeometryStreamingStats struct {
 	Frame                        uint64
 	UploadedBytes, UploadedPages int
 	EvictedPages, FlushedPages   int
 	ResidentPages, PoolBytes     int
+	RetiringBytes                int
 	Flushed                      bool
 }
 
@@ -287,8 +294,8 @@ func (g *GPUDevice) GeometryStreamingStats() GeometryStreamingStats {
 }
 
 // RequestGeometryFlush schedules a cold detail cache at the next frame
-// boundary. Call on the render thread. This diagnostic drains GPU work once
-// and discards pending detail requests. The pinned roots remain drawable.
+// boundary. Call on the render thread. Discard all detail and requests,
+// retaining the pool's storage until its readers finish. Roots stay drawable.
 func (g *GPUDevice) RequestGeometryFlush() {
 	g.geometry.flushRequested = true
 }
@@ -349,6 +356,7 @@ func (p *geometryPool) destroy(g *GPUDevice) {
 	for i := range p.transfers {
 		p.transfers[i].destroy(g)
 	}
+	p.releaseRetiring(g, len(p.retiring))
 	for _, b := range p.blocks {
 		b.destroy(g)
 	}
@@ -359,6 +367,9 @@ func (p *geometryPool) destroy(g *GPUDevice) {
 }
 
 func (p *geometryPool) allocate(g *GPUDevice, size int) (*geometryBlock, int) {
+	if p.detailReaders != 0 {
+		return nil, 0
+	}
 	for _, b := range p.blocks {
 		if offset, ok := b.allocate(size); ok {
 			return b, offset
@@ -366,6 +377,10 @@ func (p *geometryPool) allocate(g *GPUDevice, size int) (*geometryBlock, int) {
 	}
 	next := min(4<<20, (p.settings.MemoryBudgetMiB<<20)-p.allocated)
 	if next >= size {
+		// The retired tail still owns the unused slots in p.blocks.
+		if len(p.retiring) != 0 {
+			return nil, 0
+		}
 		const usage = gpu_types.BufferUsageVertexBufferBit | gpu_types.BufferUsageIndexBufferBit
 		b := allocateGeometryBlock(g, next, usage|gpu_types.BufferUsageTransferDstBit, gpu_types.MemoryPropertyDeviceLocalBit)
 		if b != nil {
@@ -411,14 +426,8 @@ func (p *geometryPool) allocate(g *GPUDevice, size int) (*geometryBlock, int) {
 	}
 }
 
-// All frame slots must have finished using the detail blocks. Drain feedback
-// before resetting pages so old views cannot repopulate a cold cache. Leave
-// the slot submission flags intact for verification and shadow accounting.
-func (p *geometryPool) resetDetail(g *GPUDevice) {
+func (p *geometryPool) discardDetail(g *GPUDevice) {
 	p.flushRequested = false
-	for i := range p.compute.frames {
-		p.compute.feedback(p, i)
-	}
 	clear(p.requested)
 	clear(p.queue)
 	p.queue = p.queue[:0]
@@ -427,16 +436,101 @@ func (p *geometryPool) resetDetail(g *GPUDevice) {
 	p.streaming.Flushed = true
 	p.streaming.FlushedPages = len(p.resident)
 	clear(g.passes.shadowCache[:])
-	for _, b := range p.blocks {
-		b.destroy(g)
-	}
 	for page := range p.resident {
 		*page = geometryPage{}
 	}
-	p.blocks = nil
 	clear(p.resident)
+}
+
+// The verification path drains the device to check every outstanding result.
+func (p *geometryPool) resetDetail(g *GPUDevice) {
+	p.flushPending = 0
+	p.detailReaders = 0
+	for i := range p.compute.frames {
+		p.compute.feedback(p, i)
+	}
+	p.discardDetail(g)
+	p.releaseRetiring(g, len(p.retiring))
+	for _, b := range p.blocks {
+		b.destroy(g)
+	}
+	p.blocks = nil
 	p.allocated = 0
 	p.deviceLocalBytes = 0
+}
+
+// Invalidate residency immediately. Even slots without compute feedback can
+// reference detail via CPU draws. Until their fences signal, neither mapped
+// writes nor transfers are safe. Repeated flushes discard newer feedback but
+// root-only draws cannot extend the lifetime of the old detail blocks.
+func (p *geometryPool) flushDetail(g *GPUDevice, budget int) {
+	p.discardDetail(g)
+	for i := range p.compute.frames {
+		if p.compute.frames[i].submitted {
+			p.flushPending |= 1 << i
+		}
+	}
+	if p.detailReaders == 0 {
+		p.detailReaders = p.flushPending
+	}
+	// Keep the largest prefix that fits, preserving block slots. The detached
+	// tail shares the original slice until retirement completes. No new
+	// blocks can be appended while these slots are still occupied.
+	end := len(p.blocks) + len(p.retiring)
+	for len(p.blocks) > 0 && p.allocated > budget {
+		i := len(p.blocks) - 1
+		b := p.blocks[i]
+		p.allocated -= b.capacity
+		p.retiringBytes += b.capacity
+		if b.mapped == nil {
+			p.deviceLocalBytes -= b.capacity
+		}
+		p.blocks = p.blocks[:i]
+	}
+	p.retiring = p.blocks[len(p.blocks):end]
+	for _, b := range p.blocks {
+		b.free = append(b.free[:0], geometrySpan{0, b.capacity})
+	}
+}
+
+// The owning fences have signaled. Free from the end so the remaining
+// tail stays adjacent to the active blocks even across another reduction.
+func (p *geometryPool) releaseRetiring(g *GPUDevice, limit int) {
+	if len(p.retiring) == 0 {
+		return
+	}
+	r := g.LogicalDevice.bufferTrash.activeReleaser()
+	keep := max(0, len(p.retiring)-limit)
+	for _, b := range p.retiring[keep:] {
+		if b.mapped != nil {
+			r.UnmapMemory(b.memory)
+		}
+		r.DestroyBuffer(b.buffer)
+		r.FreeMemory(b.memory)
+		p.retiringBytes -= b.capacity
+	}
+	clear(p.retiring[keep:])
+	p.retiring = p.retiring[:keep]
+	if keep == 0 {
+		p.retiring = nil
+	}
+}
+
+// A feedback entry pins its hierarchy span until the slot fence. Drop stale
+// requests without reading GPU memory and preserve submission accounting.
+// Swapchain recreation drains the device, including any removed slots.
+func (p *geometryPool) retireFlush(slot, slots int) {
+	for i := range p.compute.frames {
+		removed := slots > 0 && i >= slots
+		if (i != slot && !removed) || p.flushPending&(1<<i) == 0 {
+			continue
+		}
+		f := &p.compute.frames[i]
+		clear(f.feedback)
+		f.feedback = f.feedback[:0]
+		p.flushPending &^= 1 << i
+	}
+	p.detailReaders &= p.flushPending
 }
 
 // Called once after waiting for the current swapchain frame slot. Requests
@@ -448,18 +542,29 @@ func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
 	pages.arena.advance(g)
 	pages.stats = StaticPageStats{ResidentBytes: pages.stats.ResidentBytes, ArenaBytes: pages.stats.ArenaBytes, ShadowVertexBytes: pages.stats.ShadowVertexBytes}
 	p.streaming = GeometryStreamingStats{Frame: p.frame + 1}
-	flush := p.flushRequested || p.allocated > settings.MemoryBudgetMiB<<20
+	budget := settings.MemoryBudgetMiB << 20
+	flush := p.flushRequested || p.allocated > budget
 	if p.settings.PixelError != settings.PixelError || flush {
 		p.depthPyramid.invalidate()
 	}
-	if flush {
+	if flush && p.compute.verify {
 		g.LogicalDevice.WaitIdle()
 		p.resetDetail(g)
+	} else if flush {
+		p.flushDetail(g, budget)
 	}
 	p.settings = settings
 	slot := g.Painter.currentFrame
+	if p.flushPending != 0 {
+		p.retireFlush(slot, len(g.LogicalDevice.SwapChain.Images))
+	}
+	if p.detailReaders == 0 {
+		// Bound driver deallocation work on a large budget reduction.
+		// Existing blocks can still take fresh uploads after the fence.
+		p.releaseRetiring(g, 4)
+	}
 	g.static.feedbackFrame = g.static.shadows[slot].begin(p.frame+1, p.compute.frames[slot].submitted)
-	p.compute.feedback(p, g.Painter.currentFrame)
+	p.compute.feedback(p, slot)
 	p.depthPyramid.beginFrame(g)
 	p.compute.beginFrame(g.Painter.currentFrame, g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange)
 	p.frame++
@@ -482,7 +587,8 @@ func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
 	}
 	p.streaming.ResidentPages = len(p.resident)
 	p.streaming.PoolBytes = p.allocated
-	if len(p.queue) == 0 {
+	p.streaming.RetiringBytes = p.retiringBytes
+	if len(p.queue) == 0 || p.detailReaders != 0 {
 		return
 	}
 	if p.resident == nil {

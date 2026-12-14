@@ -42,8 +42,9 @@ type staticPageSelection struct {
 	membership     shadowPageMembership
 }
 type staticBand struct {
-	chunks []staticPageSelection
-	end    int
+	chunks    []staticPageSelection
+	end       int
+	visitSlot int // hint into the current shadow damage query, checked by identity
 }
 
 // NewPagedBand shares a single spatially ordered placement set among detail
@@ -61,7 +62,10 @@ func (s *StaticInstances) NewPagedBand(minPixels, maxPixels matrix.Float) (*Stat
 	band := &staticBand{chunks: make([]staticPageSelection, len(s.packed))}
 	for i, b := range s.packed {
 		// At worst every other leaf is selected in the coalesced list.
-		band.chunks[i].membership.spans = make([]scene_visibility.Range, 0, (b.Words[0]+1)/2)
+		spans := (b.Words[0] + 1) / 2
+		band.chunks[i].camera.spans = make([]scene_visibility.Range, 0, spans)
+		band.chunks[i].shadow.spans = make([]scene_visibility.Range, 0, spans)
+		band.chunks[i].membership.spans = make([]scene_visibility.Range, 0, spans)
 		band.chunks[i].membership.delta = make([]uint32, 0, b.Words[0])
 	}
 	return &StaticInstances{mesh: s.mesh, models: s.models, index: s.index, packed: s.packed, ordered: true,

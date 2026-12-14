@@ -21,6 +21,8 @@ import (
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/chrono"
+	"kaijuengine.com/platform/concurrent"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/tools/jungle"
 )
@@ -45,7 +47,7 @@ type junglePrototype struct {
 	grass  bool
 	bounds geometry.AABB
 	fields []jungleField
-	blocks []jungle.PlacementBlock
+	blocks []jungle.PlacementBounds
 	count  int
 }
 
@@ -58,6 +60,7 @@ type jungleWalk struct {
 	pool, upload int
 	index        *jungle.ResidencyIndex
 	prototypes   []junglePrototype
+	selection    jungleSelection
 	window       jungle.ResidencyWindow
 	staged       int
 	opening      *image.RGBA
@@ -145,6 +148,28 @@ func (p *junglePrototype) shadowTier(band, cascade int, masked bool) int {
 	return band
 }
 
+func (w *jungleWalk) buildBands(id int, mesh *rendering.Mesh) error {
+	p := &w.prototypes[id]
+	ordered, blocks := w.index.PlacementBlocks(id, junglePlacementPageSize)
+	field, err := rendering.NewSpatiallyOrderedLOD(mesh, ordered, p.bounds, 0, 0)
+	if err != nil {
+		return err
+	}
+	// The field owns a copy. Retain only the block bounds for selection.
+	p.blocks, p.count = make([]jungle.PlacementBounds, len(blocks)), len(ordered)
+	for i := range blocks {
+		p.blocks[i] = blocks[i].PlacementBounds
+	}
+	for i := range p.fields {
+		f := &p.fields[i]
+		f.band, err = field.NewPagedBand(f.tier.MinPixels, f.tier.MaxPixels)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Build one spatial index per prototype on workers, then publish all sections
 // in a deterministic order on the host before the first capture.
 func (w *jungleWalk) buildFields(host *engine.Host) {
@@ -153,24 +178,9 @@ func (w *jungleWalk) buildFields(host *engine.Host) {
 	for range min(runtime.GOMAXPROCS(0), 8) {
 		wg.Go(func() {
 			for id := range jobs {
-				p := &w.prototypes[id]
-				ordered, blocks := w.index.PlacementBlocks(id, junglePlacementPageSize)
-				p.blocks, p.count = blocks, len(ordered)
-				mesh := p.fields[0].parts[0].drawing.Mesh
-				field, err := rendering.NewSpatiallyOrderedLOD(mesh, ordered, p.bounds, 0, 0)
-				if err != nil {
+				mesh := w.prototypes[id].fields[0].parts[0].drawing.Mesh
+				if err := w.buildBands(id, mesh); err != nil {
 					panic(err)
-				}
-				// The field owns a copy. Retain only the block bounds for selection.
-				for i := range blocks {
-					blocks[i].Models = nil
-				}
-				for i := range p.fields {
-					f := &p.fields[i]
-					f.band, err = field.NewPagedBand(f.tier.MinPixels, f.tier.MaxPixels)
-					if err != nil {
-						panic(err)
-					}
 				}
 			}
 		})
@@ -183,6 +193,7 @@ func (w *jungleWalk) buildFields(host *engine.Host) {
 	close(jobs)
 	wg.Wait()
 	w.index.RetainVisibilityOnly()
+	w.selection.init(host.Threads(), w.prototypes)
 	for id := range w.prototypes {
 		p := &w.prototypes[id]
 		for i := range p.fields {
@@ -209,28 +220,96 @@ func (w *jungleWalk) buildFields(host *engine.Host) {
 // share the band selection, so no material section sees a partial change.
 func (w *jungleWalk) restage(c jungle.Camera, eye matrix.Vec3) {
 	w.window = c.Residency(eye, 8, 192)
-	w.staged = w.scene.StagedPlacements
-	for id := range w.prototypes {
-		p := &w.prototypes[id]
-		for i := range p.fields {
-			p.fields[i].band.ResetPages()
+	w.staged = w.scene.StagedPlacements + w.selection.run(w.window)
+}
+
+// Each prototype owns its page lists. Keep the original block order within
+// them, including the per-band version increments, and join before capture.
+type jungleSelection struct {
+	threads *concurrent.Threads
+	job     concurrent.RangeJob
+	visit   func(start, end, chunk int)
+	window  jungle.ResidencyWindow
+	batches []jungleSelectionBatch
+}
+
+type jungleSelectionBatch struct {
+	prototypes []*junglePrototype
+	staged     int
+}
+
+func (s *jungleSelection) init(threads *concurrent.Threads, prototypes []junglePrototype) {
+	s.threads, s.visit = threads, s.selectBatches
+	var work []*junglePrototype
+	for i := range prototypes {
+		if len(prototypes[i].blocks) > 0 {
+			work = append(work, &prototypes[i])
 		}
-		for i := range p.blocks {
-			mask, caster := p.blocks[i].Tiers(w.window)
-			if mask == 0 {
-				continue
-			}
-			first := i * junglePlacementPageSize
-			count := min(junglePlacementPageSize, p.count-first)
-			w.staged += count
-			for ; mask != 0; mask &= mask - 1 {
-				p.fields[bits.TrailingZeros8(mask)].band.IncludePages(first, count, caster)
+	}
+	// The largest trees have thousands of blocks each. Distribute them
+	// first, then fill the lightest batch with each smaller prototype.
+	slices.SortFunc(work, func(a, b *junglePrototype) int { return len(b.blocks) - len(a.blocks) })
+	s.batches = make([]jungleSelectionBatch, min(len(work), max(1, threads.ThreadCount())))
+	load := make([]int, len(s.batches))
+	for _, p := range work {
+		lightest := 0
+		for i, n := range load {
+			if n < load[lightest] {
+				lightest = i
 			}
 		}
+		b := &s.batches[lightest]
+		b.prototypes = append(b.prototypes, p)
+		load[lightest] += len(p.blocks)
 	}
 }
 
+func (s *jungleSelection) run(window jungle.ResidencyWindow) int {
+	s.window = window
+	s.job.Run(s.threads, len(s.batches), 1, s.visit)
+	total := 0
+	for i := range s.batches {
+		total += s.batches[i].staged
+	}
+	return total
+}
+
+func (s *jungleSelection) selectBatches(start, end, _ int) {
+	for i := start; i < end; i++ {
+		b := &s.batches[i]
+		total := 0
+		for _, p := range b.prototypes {
+			total += p.selectPages(s.window)
+		}
+		b.staged = total
+	}
+}
+
+func (p *junglePrototype) selectPages(window jungle.ResidencyWindow) int {
+	for i := range p.fields {
+		p.fields[i].band.ResetPages()
+	}
+	staged := 0
+	for i := range p.blocks {
+		mask, caster := p.blocks[i].Tiers(window)
+		if mask == 0 {
+			continue
+		}
+		first := i * junglePlacementPageSize
+		count := min(junglePlacementPageSize, p.count-first)
+		staged += count
+		for ; mask != 0; mask &= mask - 1 {
+			p.fields[bits.TrailingZeros8(mask)].band.IncludePages(first, count, caster)
+		}
+	}
+	for i := range p.fields {
+		p.fields[i].band.PrepareShadowPages()
+	}
+	return staged
+}
+
 type jungleWalkReport struct {
+	PacingBudgetMS                                              float64
 	GrassShadowLOD                                              bool
 	ReceiverCulling                                             bool
 	Idle                                                        *jungle.Measurement `json:",omitempty"`
@@ -260,6 +339,15 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 	cam := host.PrimaryCamera().(*cameras.StandardCamera)
 	device := host.Window.GpuInstance.PrimaryDevice()
 	device.SetGPUTimingEnabled(true)
+	var pacing time.Duration
+	if raw := os.Getenv("KAIJU_JUNGLE_PACING"); raw != "" {
+		var err error
+		pacing, err = time.ParseDuration(raw)
+		if err != nil || pacing < 0 {
+			panic("KAIJU_JUNGLE_PACING must be a nonnegative duration")
+		}
+	}
+	device.SetFramePacingBudget(pacing)
 	view, _ := host.RenderViews.Default()
 	view.SetStaticShadowCache(true)
 	r := w.scene
@@ -268,6 +356,7 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 	view.SetShadowReceiverCulling(receivers)
 	report := jungleWalkReport{ReceiverCulling: receivers, SourceSHA256: r.SourceSHA256, SceneSHA256: r.SceneSHA256, CameraSHA256: r.CameraSHA256, GPUName: r.GPUName, GoVersion: r.GoVersion,
 		GrassShadowLOD: w.grassShadows,
+		PacingBudgetMS: float64(pacing) / 1e6,
 		Width:          c.Width, Height: c.Height, PoolMiB: w.pool, UploadMiB: w.upload, Validation: r.Validation, TemporalAA: r.TemporalAA,
 		DriverVersion: r.DriverVersion, Warmup: r.Warmup, GOMAXPROCS: r.GOMAXPROCS, RenderThread: r.RenderThread,
 		SurfacePlacements: r.SurfacePlacements, VirtualSections: r.VirtualSections, ClusteredLighting: r.ClusteredLighting,
@@ -307,6 +396,7 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 	var before, after runtime.MemStats
 	idleFrame := 0
 	var start time.Time
+	var poseClock chrono.HighResolutionTimer
 	var check func()
 	host.AddAnimationUpdate(func(_ float64) {
 		if check != nil {
@@ -383,7 +473,7 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 				g.CaptureGPUTimings(gpu)
 			})
 		} else if frame <= n {
-			wall[frame-1] = time.Since(start)
+			wall[frame-1] = poseClock.Elapsed()
 			f := &report.Frames[frame-1]
 			f.WallMS = float64(wall[frame-1]) / 1e6
 			f.Streaming = device.GeometryStreamingStats()
@@ -433,7 +523,7 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 			fmt.Println("Traversal", w.legs[leg].Name, frame)
 			view.ResetTemporalHistory()
 		}
-		start = time.Now()
+		poseClock.Start()
 		setPose(frame)
 		f := &report.Frames[frame]
 		f.Pose = frame
@@ -441,7 +531,7 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 		if !w.window.Contains(eye) {
 			w.restage(c, eye)
 			f.Restaged = true
-			f.RestageMS = float64(time.Since(start)) / 1e6
+			f.RestageMS = float64(poseClock.Elapsed()) / 1e6
 		}
 		f.Staged = w.staged
 		frame++

@@ -2,6 +2,7 @@ package rendering
 
 import (
 	"kaijuengine.com/engine/geometry"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/scene_visibility"
 )
 
@@ -33,6 +34,16 @@ func (e *staticShadowEntry) placementUpdate(key staticShadowKey, frame uint64, p
 	// Limit CPU traversal on a large camera cut or a dense transition.
 	// Giving up always means a complete redraw at the requested detail.
 	budget := 12000
+	// Sections placed on one band have identical selection, index and LOD.
+	// Reuse a completed walk only for the same damage padding. Charge its
+	// original cost so the conservative full-redraw threshold is unchanged.
+	type bandVisit struct {
+		band    *staticBand
+		padding matrix.Float
+		cost    int
+	}
+	var visits [512]bandVisit
+	next := 0
 	f := shadowCasterFrustum(key.matrix, shadowUpdate{})
 	for i := range pass.draws {
 		groups := pass.draws[i].instanceGroups
@@ -42,10 +53,30 @@ func (e *staticShadowEntry) placementUpdate(key staticShadowKey, frame uint64, p
 			if s == nil || g.destroyed || !g.MatchesLayer(key.layer) {
 				continue
 			}
+			var visit *bandVisit
+			start := budget
+			if s.pages != nil && s.affine {
+				pad := s.shadowPadding()
+				prev := &visits[s.pages.visitSlot]
+				if prev.band == s.pages && prev.padding == pad {
+					budget -= prev.cost
+					if budget < 0 {
+						return shadowUpdate{}, false
+					}
+					continue
+				}
+				s.pages.visitSlot = next
+				visit = &visits[next]
+				next = (next + 1) % len(visits)
+				*visit = bandVisit{band: s.pages, padding: pad}
+			}
 			if restaged && s.pages != nil && !s.visitShadowMembership(frame, f, e.key.projection.eye, key.projection.eye, key.projection.pixelScale, &budget, func(b geometry.AABB) bool {
 				return area.includeShadowBox(key.matrix, b)
 			}) {
 				return shadowUpdate{}, false
+			}
+			if visit != nil {
+				visit.cost = start - budget
 			}
 			if !moved || key.projection.pixelScale == 0 || (s.minPixels == 0 && s.maxPixels == 0) {
 				continue
@@ -62,6 +93,7 @@ func (e *staticShadowEntry) placementUpdate(key staticShadowKey, frame uint64, p
 			}) {
 				return shadowUpdate{}, false
 			}
+			visit.cost = start - budget
 		}
 	}
 	return area, true

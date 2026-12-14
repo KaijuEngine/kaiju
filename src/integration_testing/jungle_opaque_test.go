@@ -20,11 +20,16 @@ func TestJunglePoseTimings(t *testing.T) {
 	gpu[0].ShadowCache[2] = rendering.ShadowCacheCounters{Partial: 1, XY: 1}
 	gpu[0].Passes[1] = rendering.GPUPassTiming{Name: "opaque", Duration: time.Millisecond}
 	gpu[0].Passes[2] = gpu[0].Passes[1]
-	gpu[1].CPU.Fence = 500 * time.Microsecond
+	gpu[1].CPU = rendering.RenderCPUTiming{
+		Between: time.Millisecond, Fence: 500 * time.Microsecond, Acquire: 2 * time.Millisecond,
+		Setup: 3 * time.Millisecond, Record: 4 * time.Millisecond, Submit: 5 * time.Millisecond, Present: 6 * time.Millisecond, Pacing: 7 * time.Millisecond,
+	}
 	got := junglePoseTimings(wall, gpu)
 	if got[0].ShadowCache != gpu[0].ShadowCache || got[1].ShadowCache != gpu[1].ShadowCache ||
 		got[0].WallMS != 8 || got[0].Pages != 32 || got[0].OpaqueMS != 2 ||
-		got[0].ShadowMS != [3]float64{0, 0, 1} || got[1].Pose != 1 || got[1].FenceMS != .5 {
+		got[0].ShadowMS != [3]float64{0, 0, 1} || got[1].Pose != 1 || got[1].FenceMS != .5 ||
+		got[1].BetweenMS != 1 || got[1].AcquireMS != 2 || got[1].SetupMS != 3 ||
+		got[1].RecordMS != 4 || got[1].SubmitMS != 5 || got[1].PresentMS != 6 || got[1].PacingMS != 7 {
 		t.Fatalf("wrong pose attribution %+v", got)
 	}
 	for _, bad := range []rendering.GPUFrameTiming{{}, {Sequence: 6}, {Sequence: 8}, {Sequence: 7, Dropped: 1}} {

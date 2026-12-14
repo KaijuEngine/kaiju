@@ -104,6 +104,45 @@ func TestShadowPlacementMembership(t *testing.T) {
 	}
 }
 
+func TestShadowPlacementSharedBands(t *testing.T) {
+	s, pass, e := shadowLODFixture(t, 8, 0)
+	s.IncludePages(0, 96, true)
+	e.key.projection.eye[0] = .25
+	key := e.key
+	key.projection.eye[0] = 1.25
+	// Three sections share one placement query. Only the last section
+	// protrudes beyond the prototype, so it needs a larger repair.
+	large := &Mesh{bounds: s.bounds}
+	large.bounds.Extent[0] += 8
+	proxy := PrepareStaticSection(large, false).Place(s)
+	section := func(field *StaticInstances) DrawInstanceGroup {
+		return DrawInstanceGroup{static: field, Layer: RenderLayerWorld}
+	}
+	_, small := shadowBoundsUpdate(key.matrix, s.shadowPlacementBounds(5))
+	_, want := shadowBoundsUpdate(key.matrix, proxy.shadowPlacementBounds(5))
+	if small == want {
+		t.Fatal("proxy must cover a different footprint")
+	}
+	pass.draws[0].instanceGroups = []DrawInstanceGroup{section(s), section(s), section(proxy)}
+	check := func() {
+		if got, ok := e.placementUpdate(key, 11, pass, &shadowChanges{}); !ok || got != want {
+			t.Fatalf("shared repair %+v safe=%v, want %+v", got, ok, want)
+		}
+	}
+	if n := testing.AllocsPerRun(100, check); n != 0 {
+		t.Fatalf("shared damage query allocated %g", n)
+	}
+	// Preserve the old per-section budget even on cache hits.
+	groups := make([]DrawInstanceGroup, 12001)
+	for i := range groups {
+		groups[i] = section(s)
+	}
+	pass.draws[0].instanceGroups = groups
+	if _, ok := e.placementUpdate(key, 11, pass, &shadowChanges{}); ok {
+		t.Fatal("shared visits bypassed the full-redraw threshold")
+	}
+}
+
 func TestShadowPlacementScrollAndFallbacks(t *testing.T) {
 	s, pass, e := shadowLODFixture(t, 8, 0)
 	s.IncludePages(0, 96, true)

@@ -26,6 +26,10 @@ type repeatedPair struct {
 // All times through MaxMS are medians of per-run statistics. WorstMS
 // captures the slowest frame across all runs, including isolated stalls.
 type repeatedTiming struct {
+	// Exceedances are counts across all launches. CPU times are medians
+	// of each launch's statistic, including the two separate wait totals.
+	WallOver16_67MS, GPUOver16_67MS                            int
+	RecordP99MS, SetupMaxMS, FenceTotalMS, PacingTotalMS       float64
 	WallTotalMS, WallMedianMS, WallP95MS, WallP99MS, WallMaxMS float64
 	GPUMedianMS, GPUP95MS, GPUP99MS, GPUMaxMS                  float64
 	WallWorstMS, GPUWorstMS                                    float64
@@ -68,6 +72,8 @@ func repeated(runs []capture, l leg) repeatedTiming {
 		s := summarize(run.Frames[l.Start:l.End])
 		t.WallWorstMS = max(t.WallWorstMS, s.WallMaxMS)
 		t.GPUWorstMS = max(t.GPUWorstMS, s.GPUMaxMS)
+		t.WallOver16_67MS += s.WallOver16_67MS
+		t.GPUOver16_67MS += s.GPUOver16_67MS
 		stats[i] = s
 	}
 	values := make([]float64, len(runs))
@@ -79,6 +85,10 @@ func repeated(runs []capture, l leg) repeatedTiming {
 		return values[(len(values)-1)/2]
 	}
 	t.WallTotalMS = median(func(s timing) float64 { return s.WallTotalMS })
+	t.RecordP99MS = median(func(s timing) float64 { return s.RecordP99MS })
+	t.SetupMaxMS = median(func(s timing) float64 { return s.SetupMaxMS })
+	t.FenceTotalMS = median(func(s timing) float64 { return s.FenceTotalMS })
+	t.PacingTotalMS = median(func(s timing) float64 { return s.PacingTotalMS })
 	t.WallMedianMS = median(func(s timing) float64 { return s.WallMedianMS })
 	t.WallP95MS = median(func(s timing) float64 { return s.WallP95MS })
 	t.WallP99MS = median(func(s timing) float64 { return s.WallP99MS })

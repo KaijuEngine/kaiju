@@ -105,6 +105,7 @@ func TestTraversalInvalidSamples(t *testing.T) {
 		"missing GPU":           func(f *jungleTraversalFrame) { f.GPU.GPUMS = 0 },
 		"extra flush":           func(f *jungleTraversalFrame) { f.Streaming.Flushed = true },
 		"over pool":             func(f *jungleTraversalFrame) { f.Streaming.PoolBytes++ },
+		"retirement grew":       func(f *jungleTraversalFrame) { f.Streaming.RetiringBytes = 4096 },
 		"over upload":           func(f *jungleTraversalFrame) { f.Streaming.UploadedBytes++ },
 		"over placement budget": func(f *jungleTraversalFrame) { f.Placements.UploadedBytes = rendering.StaticPageUploadBudget + 1 },
 		"missing page":          func(f *jungleTraversalFrame) { f.Streaming.UploadedPages-- },

@@ -15,10 +15,33 @@ type shadowPageMembership struct {
 	spans                           []scene_visibility.Range
 	delta                           []uint32
 	version, revision, changedFrame uint64
+	prepared                        uint64
 	damage                          geometry.AABB
 }
 
 const removedShadowLeaf = uint32(1 << 31)
+
+// PrepareShadowPages optionally computes the difference on the worker that
+// selected the pages. Only the render thread commits the new membership.
+// As with IncludePages, finish all writes before the next frame capture.
+func (s *StaticInstances) PrepareShadowPages() {
+	for k := range s.pages.chunks {
+		s.pages.chunks[k].prepareShadowDelta(s.packed[k])
+	}
+}
+
+func (p *staticPageSelection) prepareShadowDelta(b scene_visibility.CellBatch) {
+	m := &p.membership
+	if m.prepared == p.shadow.version {
+		return
+	}
+	m.prepared = p.shadow.version
+	if slices.Equal(m.spans, p.shadow.spans) {
+		m.delta = m.delta[:0]
+		return
+	}
+	m.damage = m.shadowLeafDelta(b, m.spans, p.shadow.spans)
+}
 
 // shadowMembership returns identical revisions and damage to every section
 // and cascade in this frame. A skipped frame must fail the cache's normal
@@ -27,11 +50,11 @@ func (s *StaticInstances) shadowMembership(k int, frame uint64) (current, prior 
 	p := &s.pages.chunks[k]
 	m := &p.membership
 	if m.version != p.shadow.version {
+		p.prepareShadowDelta(s.packed[k])
 		m.version = p.shadow.version
-		if !slices.Equal(m.spans, p.shadow.spans) {
+		if len(m.delta) != 0 {
 			m.revision++
 			m.changedFrame = frame
-			m.damage = m.shadowLeafDelta(s.packed[k], m.spans, p.shadow.spans)
 			m.spans = append(m.spans[:0], p.shadow.spans...)
 		}
 	}
@@ -109,13 +132,14 @@ func (s *StaticInstances) visitShadowMembership(frame uint64, f geometry.Frustum
 				return false
 			}
 			*budget -= len(m.delta)
+			query := s.index.DetailLeaves(f, band)
 			for _, item := range m.delta {
-				band.Eye = eye
+				at := eye
 				if item&removedShadowLeaf != 0 {
-					band.Eye = oldEye
+					at = oldEye
 				}
 				leaf := item &^ removedShadowLeaf
-				if !s.index.VisitDetailLeaf(batch, offset, leaf, f, band, func(id uint32) bool {
+				if !query.Visit(batch, offset, leaf, at, func(id uint32) bool {
 					return visit(s.shadowPlacementBounds(id))
 				}) {
 					return false
@@ -135,11 +159,15 @@ func (s *StaticInstances) expandShadowBounds(b geometry.AABB) geometry.AABB {
 		// Unbounded damage triggers a full rebuild in shadowChanges.include.
 		return geometry.AABB{Extent: matrix.Vec3{-1, -1, -1}}
 	}
-	mesh := s.mesh.bounds
-	d := mesh.Center.Subtract(s.bounds.Center).Abs().Add(mesh.Extent).Subtract(s.bounds.Extent)
-	pad := max(0, d[0], d[1], d[2]) * s.shadowStretch
+	pad := s.shadowPadding()
 	b.Extent.AddAssign(matrix.Vec3{pad, pad, pad})
 	return b
+}
+
+func (s *StaticInstances) shadowPadding() matrix.Float {
+	mesh := s.mesh.bounds
+	d := mesh.Center.Subtract(s.bounds.Center).Abs().Add(mesh.Extent).Subtract(s.bounds.Extent)
+	return max(0, d[0], d[1], d[2]) * s.shadowStretch
 }
 
 func (s *StaticInstances) shadowPlacementBounds(id uint32) geometry.AABB {

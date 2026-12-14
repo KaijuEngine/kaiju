@@ -23,6 +23,7 @@ import (
 type GPUDevice struct {
 	passes                     passScratch
 	submission                 submissionScratch
+	pacing                     framePacing
 	timing                     atomic.Pointer[gpuTimer]
 	geometry                   geometryPool
 	temporal                   gpuTemporal

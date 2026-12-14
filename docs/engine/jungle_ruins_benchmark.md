@@ -689,7 +689,7 @@ The camera cuts between legs and clears temporal history. For a custom replay, s
 
 The loader selects potential detail bands and shadow casters around the live eye, allowing all rotations within an 8 m travel radius. Phase 7D rebuilt changed placement fields in exporter order. Phase 7E keeps the same track and switches the active spatial blocks in persistent fields.
 
-After 180 warmup frames, pose zero drains GPU work once and flushes virtual geometry detail, including old requests and feedback. Pinned roots remain drawable. `KAIJU_TRAVERSAL_POOL_MIB` controls detail memory (1–1,024 MiB, default 32). `KAIJU_TRAVERSAL_UPLOAD_MIB` controls uploads per frame (1 through the pool size, default 4 or the smaller pool size). These limits exclude static vegetation, pinned roots, textures, staging and hierarchy data. For a control, set the pool to 512 and uploads to 16. The built-in track at 32 MiB or less requires real evictions after the cold flush. Larger pools and custom paths still check the budget and page accounting.
+After 180 warmup frames, pose zero flushes virtual geometry detail, including old requests and feedback. Pinned roots remain drawable. Phase 7M defers reuse and destruction until the old readers finish. The indirect verification path still drains the device. `KAIJU_TRAVERSAL_POOL_MIB` controls active detail memory (1–1,024 MiB, default 32). Add `RetiringBytes` to `PoolBytes` for physical detail storage during a reduction. `KAIJU_TRAVERSAL_UPLOAD_MIB` controls uploads per frame (1 through the pool size, default 4 or the smaller pool size). These limits exclude static vegetation, pinned roots, textures, staging and hierarchy data. For a control, set the pool to 512 and uploads to 16. The built-in track at 32 MiB or less requires real evictions after the cold flush. Larger pools and custom paths still check the budget and page accounting.
 
 The report keeps every frame, including cold start and cuts. `WallMS` includes a render-thread barrier to associate streaming counters with each pose. `RestageMS` is the host portion spent selecting and publishing placements, already included in wall time. GPU timestamps arrive asynchronously. Per-leg medians, p95 and maxima describe this synchronized test. Use the dolly for steady-state throughput and zero-allocation checks.
 
@@ -1138,6 +1138,43 @@ All six runs measured zero idle Go allocations, allocated bytes and collections.
 The separate counter run recorded 1,467,998,101 masked shadow vertex invocations against 1,892,692,139 in the 7K capture. At pose 3 the middle count fell from 51,771,065 to 19,472,891 and the far count from 69,180,983 to 29,881,596. Neither capture dropped queries. Solid clipping counts and near masked clipping counts matched at every pose.
 
 The final validation build passed all 150 comparisons against the archived 7K compact-stream capture, including all 144 moving poses. Maximum RGB RMSE was 0.497/255 rounded up. At most 321 of 921,600 pixels per image differed by more than eight levels in any channel. The established limits are 1/255 RMSE and 0.1% of pixels. Validation reported no Vulkan warnings or errors.
+
+## Phase 7M CPU frame spikes
+
+The slowest 7L wall frames had two causes. Pose 0 drained the GPU and freed a 204 MiB pool. Pose 45 combined a placement change, three partial shadow repairs and a wait for a previous submission. The traversal now uses the engine's high-resolution clock for the entire moving interval and the restage within it. Each pose reports setup, acquire, command recording, submission, presentation and both fence waits. `BetweenMS` also includes host work since the previous handoff, so adding it to `WallMS` would double count time.
+
+* A cold reset immediately drops detail residency. Submitted slots pin old storage and feedback until their fences signal. The active pool retains 32 MiB. Detached storage starts at 172 MiB and reaches zero at pose 12 on this route. Releasing all 43 excess buffers at once moved the stall to pose 2 in a development run. The render thread now releases up to four per frame. Retained storage accepts fresh uploads after the last reader finishes, and pool growth waits for the detached tail to clear.
+* Placement selection runs on the existing host workers. Each prototype scans compact block bounds in the original order, builds its own preallocated page spans and prepares shadow membership differences. Only a render-thread observation commits the revision. Sections sharing a band and identical shadow padding reuse a completed damage query within one cascade and still consume the same conservative traversal budget.
+* `GPUDevice.SetFramePacingBudget` is optional. With `KAIJU_JUNGLE_PACING=10ms`, a short frame can spend the remaining part of that interval after present waiting for the next slot's fence. A signaled fence returns immediately. The normal fence check still runs before reuse. A zero budget disables this behavior and is the engine default. Both waits are in wall time. The median per-run sum of start-of-frame waits fell from 100.04 to 0.43 ms, with another 112.94 ms spent after present in the candidate. The change redistributes backpressure.
+
+### Traversal measurements
+
+Use the Phase 7L settings with `KAIJU_JUNGLE_REQUIRE_ZERO=1`, `KAIJU_JUNGLE_SHADOW_LOD=1`, `KAIJU_HIZ_CURRENT=adaptive` and incremental shadows. Set `KAIJU_JUNGLE_PACING=10ms` for the candidate. Three launches of each build ran on an RTX 4080 SUPER at 1280 × 720 with Go 1.27.0, 24 logical processors, TAA and the render thread. The controls use 43bf9fb94 with the same host clock and CPU interval reporting. Controls ran during development before the three final candidate launches. GPU timing varied across launches. Use these results for the CPU changes on this machine.
+
+| Metric | 7L control | 7M with pacing |
+|---|---:|---:|
+| Wall median | 7.03 ms | 6.64 ms |
+| Wall p95 | 13.57 ms | 12.19 ms |
+| Wall p99 | 18.58 ms | 13.06 ms |
+| Worst wall frame across all launches | 30.85 ms | 16.21 ms |
+| Wall frames above 16.67 ms out of 432 | 6 | 0 |
+| Adjacent wall delta p95 | 8.58 ms | 5.67 ms |
+| Wall total for 144 poses | 1,122.88 ms | 1,003.58 ms |
+| CPU recording p99 | 12.19 ms | 10.34 ms |
+| Pose 0 wall | 27.18 ms | 8.12 ms |
+| Pose 45 wall | 18.58 ms | 12.49 ms |
+| Median of seven restages | 1.75 ms | 0.43 ms |
+| GPU p99 | 13.30 ms | 13.39 ms |
+| Adjacent GPU delta p95 | 5.50 ms | 4.70 ms |
+| GPU frames above 16.67 ms out of 432 | 0 | 0 |
+
+Except for counts and the overall worst frame, entries are medians of per-launch values. Every moving frame counts, including the cold reset and cuts. The slowest candidate frame included 5.67 ms in presentation at pose 20. Individual restages reached 0.96 ms. Wall p99 fell 29.7%. GPU p99 was essentially unchanged.
+
+All six launches recorded zero Go allocations, bytes and collections over 360 idle frames each. This check covers stationary rendering. The active route includes streaming, so the idle result does not establish allocation-free traversal. All 18 timing comparisons passed. Every pose matched in uploaded, evicted, flushed and resident pages, placement counters, shadow dispatches, shadow page counts and full redraws. Pool capacity differs for the first ten poses because 7M retains reusable blocks.
+
+One additional launch of the final build with `KAIJU_JUNGLE_PACING=0` measured 11.27 ms at the cold reset and 15.48 ms wall p99. Pose 45 exceeded budget at 17.56 ms, including a 3.79 ms fence wait. Its six comparisons and strict idle check passed. One launch alone cannot isolate a throughput gain from pacing.
+
+With `KAIJU_TRAVERSAL_CAPTURE=all`, Vulkan validation enabled and the 10 ms pacing budget, all 150 images passed against the 7L capture. Maximum RGB RMSE was 0.311/255 rounded up. At most 61 of 921,600 pixels differed by more than eight levels in any channel. Validation reported no warnings or errors. Keep these synchronous readbacks out of the timing trials.
 
 ## Run the isolated benchmarks
 

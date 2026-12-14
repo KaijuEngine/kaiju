@@ -1,13 +1,31 @@
 package scene_visibility
 
-import "kaijuengine.com/engine/geometry"
+import (
+	"kaijuengine.com/engine/geometry"
+	"kaijuengine.com/matrix"
+)
+
+// DetailLeafQuery shares the light planes and thresholds across the leaves
+// of one placement band. Additions and removals can use different eyes.
+type DetailLeafQuery struct{ q detailQuery }
+
+func (idx *Index) DetailLeaves(f geometry.Frustum, band DetailBand) DetailLeafQuery {
+	q := detailQuery{view: View{index: idx}, min2: band.MinPixels * band.MinPixels, max2: band.MaxPixels * band.MaxPixels, scale: band.PixelScale}
+	q.view.setPlanes(f)
+	return DetailLeafQuery{q}
+}
 
 // VisitDetailLeaf visits only potential casters for a single changed leaf in
 // an ordered batch. Offset is its batch's base placement in the source index.
 // Use the same conservative rounding interval as VisitDetailChanges.
 func (idx *Index) VisitDetailLeaf(batch CellBatch, offset, leaf uint32, f geometry.Frustum, band DetailBand, visit func(uint32) bool) bool {
-	q := detailQuery{min2: band.MinPixels * band.MinPixels, max2: band.MaxPixels * band.MaxPixels, scale: band.PixelScale}
-	q.view.setPlanes(f)
+	query := idx.DetailLeaves(f, band)
+	return query.Visit(batch, offset, leaf, band.Eye, visit)
+}
+
+func (query *DetailLeafQuery) Visit(batch CellBatch, offset, leaf uint32, eye matrix.Vec3, visit func(uint32) bool) bool {
+	q := &query.q
+	idx := q.view.index
 	lo, hi := batch.CellBounds(leaf)
 	mask, inside := q.view.clipNode(&node{box: bounds{lo, hi}}, 0x3f)
 	if !inside {
@@ -20,7 +38,7 @@ func (idx *Index) VisitDetailLeaf(batch CellBatch, offset, leaf uint32, f geomet
 		if q.scale != 0 && (q.min2 != 0 || q.max2 != 0) {
 			r := radiusSquared(box)
 			a, b := q.projected(radiusRange{r, r})
-			d := box[0].Add(box[1]).Scale(.5).Subtract(band.Eye).LengthSquared()
+			d := box[0].Add(box[1]).Scale(.5).Subtract(eye).LengthSquared()
 			if q.classify(a, b, d, d) < 0 {
 				continue
 			}

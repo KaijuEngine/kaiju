@@ -5,8 +5,14 @@ import "kaijuengine.com/matrix"
 // PlacementBlock references one contiguous part of a prototype's immutable
 // matrix stream. Low and High include the transformed extents of all models.
 type PlacementBlock struct {
-	Models               []matrix.Mat4
-	Low, High            matrix.Vec3
+	Models    []matrix.Mat4
+	Low, High matrix.Vec3
+	PlacementBounds
+}
+
+// PlacementBounds is all that tier selection needs after the immutable
+// stream has been registered. Retaining it alone keeps the scan pointer-free.
+type PlacementBounds struct {
 	start, end           matrix.Vec3 // bounds of centers, excluding model extents
 	minRadius, maxRadius matrix.Float
 }
@@ -102,7 +108,7 @@ func mortonOrder(src *residencyPrototype) []mortonEntry {
 // Tiers returns a conservative mask of InstanceTiers and whether any model
 // can cast a shadow in w. The GPU still performs the exact per-model tests.
 // The nearest and farthest distances bound every center for the whole window.
-func (b *PlacementBlock) Tiers(w ResidencyWindow) (mask uint8, caster bool) {
+func (b *PlacementBounds) Tiers(w ResidencyWindow) (mask uint8, caster bool) {
 	travel := w.travel + .1
 	a, z := b.start.Subtract(w.eye), w.eye.Subtract(b.end)
 	nx, ny, nz := max(0, a[0], z[0]), max(0, a[1], z[1]), max(0, a[2], z[2])

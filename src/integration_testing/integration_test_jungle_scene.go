@@ -59,11 +59,12 @@ type jungleSceneReport struct {
 // WallMS is the host interval for this pose. Because rendering is pipelined,
 // a long GPU pass may cause host backpressure several poses later.
 type junglePoseTiming struct {
-	Pose, FullCascades, Pages, ShadowDispatches int
-	WallMS, GPUMS, RecordMS, FenceMS, OpaqueMS  float64
-	ShadowMS                                    [3]float64
-	ShadowCache                                 [rendering.MaxCascades]rendering.ShadowCacheCounters
-	Statistics                                  *rendering.GPUPipelineStatistics `json:",omitempty"`
+	BetweenMS, AcquireMS, SetupMS, SubmitMS, PresentMS, PacingMS float64
+	Pose, FullCascades, Pages, ShadowDispatches                  int
+	WallMS, GPUMS, RecordMS, FenceMS, OpaqueMS                   float64
+	ShadowMS                                                     [3]float64
+	ShadowCache                                                  [rendering.MaxCascades]rendering.ShadowCacheCounters
+	Statistics                                                   *rendering.GPUPipelineStatistics `json:",omitempty"`
 }
 
 func junglePoseTimings(wall []time.Duration, gpu []rendering.GPUFrameTiming) []junglePoseTiming {
@@ -80,6 +81,9 @@ func junglePoseTimings(wall []time.Duration, gpu []rendering.GPUFrameTiming) []j
 		p.ShadowCache = s.ShadowCache
 		p.WallMS, p.GPUMS = float64(wall[i])/1e6, float64(s.Duration)/1e6
 		p.RecordMS, p.FenceMS = float64(s.CPU.Record)/1e6, float64(s.CPU.Fence)/1e6
+		p.BetweenMS, p.AcquireMS = float64(s.CPU.Between)/1e6, float64(s.CPU.Acquire)/1e6
+		p.SetupMS, p.SubmitMS, p.PresentMS = float64(s.CPU.Setup)/1e6, float64(s.CPU.Submit)/1e6, float64(s.CPU.Present)/1e6
+		p.PacingMS = float64(s.CPU.Pacing) / 1e6
 		if s.Statistics.Supported {
 			p.Statistics = &s.Statistics
 		}
@@ -122,6 +126,7 @@ func summarizeJungleCPU(frames []rendering.GPUFrameTiming, main []engine.FramePr
 		stages["record"] = append(stages["record"], c.Record)
 		stages["submit"] = append(stages["submit"], c.Submit)
 		stages["present"] = append(stages["present"], c.Present)
+		stages["pacing"] = append(stages["pacing"], c.Pacing)
 	}
 	for _, m := range main {
 		stages["hostWait"] = append(stages["hostWait"], m.Wait)
