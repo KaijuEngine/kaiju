@@ -38,68 +38,102 @@ func (f FontFace) IsItalic() bool {
 
 func (f FontFace) AsBold() FontFace {
 	if f.IsItalic() {
-		return FontFace(string(f.Base()) + "-BoldItalic")
+		return f.withStyle("-BoldItalic")
 	}
-	return FontFace(string(f.Base()) + "-Bold")
+	return f.withStyle("-Bold")
 }
 
 func (f FontFace) AsExtraBold() FontFace {
 	if f.IsItalic() {
-		return FontFace(string(f.Base()) + "-ExtraBoldItalic")
+		return f.withStyle("-ExtraBoldItalic")
 	}
-	return FontFace(string(f.Base()) + "-ExtraBold")
+	return f.withStyle("-ExtraBold")
 }
 
 func (f FontFace) AsLight() FontFace {
 	if f.IsItalic() {
-		return FontFace(string(f.Base()) + "-LightItalic")
+		return f.withStyle("-LightItalic")
 	}
-	return FontFace(string(f.Base()) + "-Light")
+	return f.withStyle("-Light")
 }
 
 func (f FontFace) AsMedium() FontFace {
 	if f.IsItalic() {
-		return FontFace(string(f.Base()) + "-MediumItalic")
+		return f.withStyle("-MediumItalic")
 	}
-	return FontFace(string(f.Base()) + "-Medium")
+	return f.withStyle("-Medium")
 }
 
 func (f FontFace) AsSemiBold() FontFace {
 	if f.IsItalic() {
-		return FontFace(string(f.Base()) + "-SemiBoldItalic")
+		return f.withStyle("-SemiBoldItalic")
 	}
-	return FontFace(string(f.Base()) + "-SemiBold")
+	return f.withStyle("-SemiBold")
 }
 
 func (f FontFace) AsItalic() FontFace {
 	if f.IsBold() {
-		return FontFace(string(f.Base()) + "-BoldItalic")
+		return f.withStyle("-BoldItalic")
 	} else if f.IsExtraBold() {
-		return FontFace(string(f.Base()) + "-ExtraBoldItalic")
+		return f.withStyle("-ExtraBoldItalic")
 	}
-	return FontFace(string(f.Base()) + "-Italic")
+	return f.withStyle("-Italic")
 }
 
 func (f FontFace) RemoveBold() FontFace {
 	if f.IsItalic() {
-		return FontFace(string(f.Base()) + "-Italic")
+		return f.withStyle("-Italic")
 	}
 	return f.AsRegular()
 }
 
 func (f FontFace) RemoveItalic() FontFace {
 	if f.IsBold() {
-		return FontFace(string(f.Base()) + "-Bold")
+		return f.withStyle("-Bold")
 	} else if f.IsExtraBold() {
-		return FontFace(string(f.Base()) + "-ExtraBold")
+		return f.withStyle("-ExtraBold")
 	}
 	return f.AsRegular()
 }
 
 func (f FontFace) AsRegular() FontFace {
-	return FontFace(string(f.Base()) + "-Regular")
+	return f.withStyle("-Regular")
 }
 
-func (f FontFace) Base() FontFace { return FontFace(strings.Split(string(f), "-")[0]) }
+func (f FontFace) Base() FontFace {
+	base, _, _ := strings.Cut(string(f), "-")
+	return FontFace(base)
+}
 
 func (f FontFace) string() string { return string(f) }
+
+// builtInFaces are the faces withStyle can return without building a name.
+var builtInFaces = [...]FontFace{
+	FontBold, FontBoldItalic, FontExtraBold, FontExtraBoldItalic, FontItalic,
+	FontLight, FontLightItalic, FontRegular, FontSemiBold, FontSemiBoldItalic,
+	FontMono,
+}
+
+// withStyle returns the face of f's family named with style, such as
+// "-Bold". CSS sets the weight and style of text on every restyle, mostly to
+// what they already are, so f itself or a built-in face is returned when it
+// is the one named, and only other faces build a new name.
+func (f FontFace) withStyle(style string) FontFace {
+	base := string(f.Base())
+	if isStyledFace(f, base, style) {
+		return f
+	}
+	for _, face := range builtInFaces {
+		if isStyledFace(face, base, style) {
+			return face
+		}
+	}
+	return FontFace(base + style)
+}
+
+// isStyledFace reports whether face is named base followed by style.
+func isStyledFace(face FontFace, base, style string) bool {
+	name := string(face)
+	return len(name) == len(base)+len(style) &&
+		strings.HasPrefix(name, base) && strings.HasSuffix(name, style)
+}

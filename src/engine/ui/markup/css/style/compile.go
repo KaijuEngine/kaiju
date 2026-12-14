@@ -36,6 +36,8 @@ type StyleSheet struct {
 	Skipped        []SkippedDeclaration
 	Diagnostics    []syntax.Diagnostic
 	sourceOrder    uint64
+	// index describes Groups and StartingGroups; each Append rebuilds it.
+	index *selectorIndex
 }
 
 func Compile(tree syntax.Stylesheet) StyleSheet {
@@ -62,6 +64,7 @@ func (s *StyleSheet) Append(tree syntax.Stylesheet, origin Origin, asset string)
 			k.Tracks = k.CompileTracks()
 		}
 	}
+	s.index = newSelectorIndex(s.Groups, s.StartingGroups)
 }
 
 type sheetCompiler struct {

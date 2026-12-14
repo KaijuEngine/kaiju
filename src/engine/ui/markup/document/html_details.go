@@ -68,7 +68,8 @@ func (d *Document) bindDisclosure(e *Element) {
 			}
 		})
 		e.UI.AddEvent(ui.EventTypeClick, func() { d.activateSummary(e) })
-		e.UI.AddEvent(ui.EventTypeMiss, func() {
+		// Only acts on the focused element, which every press updates.
+		e.UI.AddStateMissEvent(func() {
 			if d.FocusedUI() == e.UI {
 				d.FocusElement(nil)
 			}

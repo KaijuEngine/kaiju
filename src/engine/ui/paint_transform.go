@@ -142,25 +142,73 @@ func (p *Panel) SetPaintTranslation(offset matrix.Vec2) {
 }
 func (u *UI) applyPaintTransform(model matrix.Mat4) matrix.Mat4 {
 	for target := u; target != nil; {
-		if !target.IsType(ElementTypeLabel) {
-			if s := target.ToPanel().paintState(false); s != nil {
-				position := target.entity.Transform.WorldPosition()
-				size := target.layout.PixelSize()
-				ox := position.X() + (s.origin.X()-.5)*size.X() + s.originOffset.X()
-				oy := position.Y() + (.5-s.origin.Y())*size.Y() - s.originOffset.Y()
-				a, b, c, d := s.scale.X(), -s.shear.X(), -s.shear.Y(), s.scale.Y()
-				for _, i := range [...]int{0, 4, 8} {
-					x, y := model[i], model[i+1]
-					model[i], model[i+1] = a*x+c*y, b*x+d*y
-				}
-				x, y := model[12]-ox, model[13]-oy
-				model[12], model[13] = a*x+c*y+ox+s.translation.X(), b*x+d*y+oy-s.translation.Y()
-			}
+		if step, ok := target.paintTransformStep(); ok {
+			model = step.apply(model)
 		}
 		if target.entity.Parent == nil {
 			break
 		}
 		target = FirstOnEntity(target.entity.Parent)
+	}
+	return model
+}
+
+// paintTransformStep is the CSS transform of one element with a paint
+// state, about its transform origin, as applyPaintTransform applies it.
+type paintTransformStep struct {
+	ox, oy, a, b, c, d, tx, ty float32
+}
+
+func (u *UI) paintTransformStep() (paintTransformStep, bool) {
+	if u.IsType(ElementTypeLabel) {
+		return paintTransformStep{}, false
+	}
+	s := u.ToPanel().paintState(false)
+	// An identity transform changes nothing; skipping it also avoids the
+	// rounding of moving to the origin and back.
+	if s == nil || (s.scale == matrix.Vec2{1, 1} && s.shear == matrix.Vec2{} && s.translation == matrix.Vec2{}) {
+		return paintTransformStep{}, false
+	}
+	position := u.entity.Transform.WorldPosition()
+	size := u.layout.PixelSize()
+	return paintTransformStep{
+		ox: position.X() + (s.origin.X()-.5)*size.X() + s.originOffset.X(),
+		oy: position.Y() + (.5-s.origin.Y())*size.Y() - s.originOffset.Y(),
+		a:  s.scale.X(), b: -s.shear.X(), c: -s.shear.Y(), d: s.scale.Y(),
+		tx: s.translation.X(), ty: -s.translation.Y(),
+	}, true
+}
+
+func (s paintTransformStep) apply(model matrix.Mat4) matrix.Mat4 {
+	for _, i := range [...]int{0, 4, 8} {
+		x, y := model[i], model[i+1]
+		model[i], model[i+1] = s.a*x+s.c*y, s.b*x+s.d*y
+	}
+	x, y := model[12]-s.ox, model[13]-s.oy
+	model[12], model[13] = s.a*x+s.c*y+s.ox+s.tx, s.b*x+s.d*y+s.oy+s.ty
+	return model
+}
+
+// paintTransformSteps appends the steps applyPaintTransform applies to u's
+// paint, nearest first, so many models can share one walk of the ancestors.
+func (u *UI) paintTransformSteps(steps []paintTransformStep) []paintTransformStep {
+	for target := u; target != nil; {
+		if step, ok := target.paintTransformStep(); ok {
+			steps = append(steps, step)
+		}
+		if target.entity.Parent == nil {
+			break
+		}
+		target = FirstOnEntity(target.entity.Parent)
+	}
+	return steps
+}
+
+// applyPaintTransformSteps is applyPaintTransform with steps from
+// paintTransformSteps.
+func applyPaintTransformSteps(model matrix.Mat4, steps []paintTransformStep) matrix.Mat4 {
+	for _, step := range steps {
+		model = step.apply(model)
 	}
 	return model
 }
@@ -209,7 +257,7 @@ func (u *UI) PaintContainsPoint(point matrix.Vec2) bool {
 		}
 	}
 	if u.cssPaintOwner() == nil {
-		return u.entity.Transform.ContainsPoint2D(point)
+		return u.containsPoint(point)
 	}
 	pointerSet := false
 	for target := u; target != nil; {

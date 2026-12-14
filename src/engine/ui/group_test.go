@@ -16,7 +16,7 @@ func TestGroupRejectsInvalidEventType(t *testing.T) {
 
 	group := Group{}
 	target := &UI{}
-	target.events[EventTypeInvalid].Add(func() {})
+	target.AddEvent(EventTypeInvalid, func() {})
 
 	group.requestEvent(target, EventTypeInvalid)
 
@@ -56,8 +56,8 @@ func TestGroupLateUpdateDispatchesFocusAndBlur(t *testing.T) {
 	target := &UI{man: weak.Make(man)}
 	focused := false
 	blurred := false
-	target.events[EventTypeFocus].Add(func() { focused = true })
-	target.events[EventTypeBlur].Add(func() { blurred = true })
+	target.AddEvent(EventTypeFocus, func() { focused = true })
+	target.AddEvent(EventTypeBlur, func() { blurred = true })
 	group := Group{
 		requests: []groupRequest{
 			{target: target, eventType: EventTypeFocus},
@@ -83,7 +83,7 @@ func TestGroupClearFocusDispatchesMiss(t *testing.T) {
 
 	target := &UI{}
 	missed := false
-	target.events[EventTypeMiss].Add(func() { missed = true })
+	target.AddEvent(EventTypeMiss, func() { missed = true })
 	group := Group{focus: target}
 
 	group.ClearFocus()

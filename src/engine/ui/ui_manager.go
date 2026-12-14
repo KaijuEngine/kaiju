@@ -7,9 +7,12 @@
 package ui
 
 import (
+	"cmp"
+	"math"
 	"runtime"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"weak"
 
 	"kaijuengine.com/engine"
@@ -17,6 +20,8 @@ import (
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/concurrent"
+	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/rendering"
@@ -32,22 +37,99 @@ type Manager struct {
 	Host                       *engine.Host
 	Group                      Group
 	pools                      pooling.PoolGroup[UI]
-	hovered                    [][]*UI
 	itrRoots                   []*UI
 	itrAll                     []*UI
-	updateJobs                 []func(int)
-	cleanJobs                  []func(int)
-	cleanCount                 int
-	jobWait                    sync.WaitGroup
-	jobDelta                   float64
-	paintJob                   func()
 	updateId                   engine.UpdateId
 	skipUpdate                 int
 	resizeEvtId, scaleEvtId    events.Id
 	rootBGColor                matrix.Color
 	windowResized              bool
 	windowMinimized            bool
+	// membersChanged is set when an element is added or removed, or becomes
+	// or stops being a root, so the next update collects itrRoots and itrAll
+	// again.
+	membersChanged atomic.Bool
+	// layoutChanged is set by UI.Clean (possibly on a worker) whenever layout
+	// or scrolling may have moved elements. update turns it into rehover.
+	layoutChanged atomic.Bool
+	// rehover makes this frame's element updates re-run hover checks even
+	// though the cursor did not move.
+	rehover bool
+	// updatingTargets is set while this frame's update covers only some
+	// elements (see updateTargets), whose hover checks are then limited to
+	// the elements engaged or under the cursor (see UI.hoverMayChange).
+	updatingTargets bool
+	// seenChanges is the uiChanges count this manager last handled.
+	seenChanges uint64
+	// changes are the elements changed since the last update (see
+	// UI.noteChange); changeWork holds the ones being handled.
+	changeMu            sync.Mutex
+	changes, changeWork []*UI
+	// layoutStarts are the subtrees this update lays out, grouped by tree:
+	// the starts of run i are layoutStarts[layoutRuns[i]:layoutRuns[i+1]].
+	layoutStarts []layoutStart
+	layoutRuns   []int
+	// updates are the elements laid out or changed since the last update,
+	// which the next update must update (see queueUpdates). hits finds the
+	// elements under the cursor; updateMu also guards it.
+	updateMu            sync.Mutex
+	updates, updateWork []*UI
+	hits                hitIndex
+	// targets are the elements this frame updates when it does not update
+	// every element (see updateTargets).
+	targets []*UI
+	// itrOrder holds, by pool slot (see UI.poolSlot), each element's index in
+	// itrAll, the order targets are updated in.
+	itrOrder []int32
+	// engaged lists, per update chunk, the elements that were hovered, held
+	// down or dragged after their last update (see uiBitsEngaged).
+	engaged [][]*UI
+	// missWatchers are the elements that a press updates wherever it is,
+	// because their miss handlers may act on it (see miss_watch.go). The
+	// list may still hold elements that lost their reason since the last
+	// press, which drops them (see appendMissWatchers).
+	missMu       sync.Mutex
+	missWatchers []*UI
+	// cursorResetters counts the live, active and enabled inputs and
+	// selectable labels, whose miss handlers reset the window's cursor on
+	// every press away from them (see UI.syncCursorReset). A press makes the
+	// resets of the ones it does not update in one go (see
+	// queueCursorResets).
+	cursorResetters atomic.Int32
+	// holders follow the pointer while the left button is held, in a way
+	// their engaged flags do not record (see holdPointer).
+	holdMu  sync.Mutex
+	holders []*UI
+	// fullUpdates makes every frame update every element, as frames with
+	// pointer input did before targeted updates. Tests set it to check that
+	// targeted updates behave exactly like full ones.
+	fullUpdates bool
+	// yielded are native parents that gave their hover to a child and got
+	// it back, to check again on the next hover update (see
+	// UI.recheckHover).
+	yieldMu sync.Mutex
+	yielded []*UI
+	// tickers are elements that need an update every frame even when nothing
+	// changed and there is no input, such as animated images. The focused
+	// element is updated on those frames too (see updateIdle).
+	tickMu  sync.Mutex
+	tickers []*UI
+	// Per-frame scheduling state. The function values are bound once (see
+	// bindFrameFuncs) so handing them to the thread pool does not allocate.
+	cleanJob, updateJob concurrent.RangeJob
+	frameDelta          float64
+	runLayoutsFn        func(start, end, chunk int)
+	updateAllFn         func(start, end, chunk int)
+	updateTargetsFn     func(start, end, chunk int)
+	indexHitsFn         func(start, end, chunk int)
+	compareItrOrderFn   func(a, b *UI) int
+	collectElementFn    func(elm *UI)
+	updatePaintFn       func()
 }
+
+// elementsPerChunk is how many elements a worker updates per scheduled chunk.
+// Per-element work is small, so larger chunks keep scheduling cost low.
+const elementsPerChunk = 128
 
 // RootBackgroundColor is the opaque backdrop that the top of the UI tree
 // composites against when computing calculated ("used") colors for halo-free
@@ -76,113 +158,476 @@ func (man *Manager) SetRootBackgroundColor(c matrix.Color) {
 	})
 }
 
-// Amortize the worker queue and wakeup over several elements. Small
-// overlays need only one batch and can stay on the calling thread.
-const uiBatchSize = 16
-
 func (man *Manager) update(deltaTime float64) {
 	defer tracing.NewRegion("ui.Manager.update").End()
 	if man.windowMinimized || (man.skipUpdate > 0 && !man.windowResized) {
 		return
 	}
+	man.bindFrameFuncs()
 	man.tickStyleTimelines(deltaTime)
-	man.itrRoots = klib.WipeSlice(man.itrRoots)
-	man.itrAll = klib.WipeSlice(man.itrAll)
-	man.pools.Each(func(elm *UI) {
-		if elm.entity.IsDestroyed() {
-			return
-		}
-		if elm.entity.IsRoot() {
-			man.itrRoots = append(man.itrRoots, elm)
-		} else {
-			man.itrAll = append(man.itrAll, elm)
-		}
-	})
-	man.itrAll = append(man.itrAll, man.itrRoots...)
-	batches := (len(man.itrAll) + uiBatchSize - 1) / uiBatchSize
-	// Stabilize the tree first. Cleaning a root visits its descendants,
-	// so use total element count to size this phase but never split a tree.
-	man.cleanCount = min(batches, len(man.itrRoots))
-	for len(man.cleanJobs) < man.cleanCount {
-		i := len(man.cleanJobs)
-		man.cleanJobs = append(man.cleanJobs, func(int) {
-			n := len(man.itrRoots)
-			for _, root := range man.itrRoots[i*n/man.cleanCount : (i+1)*n/man.cleanCount] {
-				root.cleanIfNeeded()
-			}
-			man.jobWait.Done()
-		})
+	threads := man.Host.UIThreads()
+	// Layout can only go stale after a change, so frames without one skip
+	// it. Layout runs first, so the element updates see settled positions.
+	changed := man.claimChanges()
+	if changed {
+		man.layoutChanges(threads)
 	}
-	man.runJobs(man.cleanJobs[:man.cleanCount])
-	tCount := max(1, man.Host.UIThreads().ThreadCount())
-	if len(man.hovered) != tCount {
-		man.hovered = make([][]*UI, tCount)
-	} else {
-		for i := range len(man.hovered) {
-			man.hovered[i] = klib.WipeSlice(man.hovered[i])
-		}
+	if man.membersChanged.Load() && man.membersChanged.Swap(false) {
+		man.collectElements()
+		man.native.marks.structure.Store(true)
 	}
-	man.jobDelta = deltaTime
-	// Layout can reactivate elements. Once it settles, a hidden overlay
-	// has no input or hover work, so avoid dispatching empty worker batches.
-	if !slices.ContainsFunc(man.itrAll, (*UI).IsActive) {
-		batches = 0
+	if man.windowResized || man.modalLayerChanged {
+		man.native.marks.structure.Store(true)
 	}
-	// Cached workers capture offsets only. The batch finishes before the
-	// next update changes the iteration slices or delta.
-	for len(man.updateJobs) < batches {
-		start := len(man.updateJobs) * uiBatchSize
-		man.updateJobs = append(man.updateJobs, func(threadId int) {
-			end := min(start+uiBatchSize, len(man.itrAll))
-			for _, e := range man.itrAll[start:end] {
-				e.updateFromManager(man.jobDelta)
-				if e.IsActive() && e.flags.hovering() && !e.IsType(ElementTypeLabel) && e.ToPanel().Background() != nil {
-					man.hovered[threadId] = append(man.hovered[threadId], e)
-				}
-			}
-			man.jobWait.Done()
-		})
+	man.rehover = man.layoutChanged.Swap(false) || man.windowResized || man.modalLayerChanged
+	man.frameDelta = deltaTime
+	input := man.readPointerInput()
+	man.updatingTargets = false
+	switch {
+	case man.updatesEveryElement(input):
+		man.updateAll(threads)
+	case changed || man.rehover || input.moved || input.buttons():
+		man.updatingTargets = true
+		man.updateTargets(threads, input)
+	default:
+		man.updateIdle()
 	}
-	man.runJobs(man.updateJobs[:batches])
+	if input.released {
+		man.releaseHolders()
+	}
 	// Rooted previews can attach elements from another manager. Finish layout
 	// and input for every manager before capturing the shared paint tree.
 	if man.Host.HasRenderer() {
-		if man.paintJob == nil {
-			man.paintJob = man.updatePaint
-		}
-		man.Host.RunAfterUI(man.paintJob)
+		man.Host.RunAfterUI(man.updatePaintFn)
+	} else if !man.native.headless {
+		// Nothing paints, so drop the paint marks instead of keeping them.
+		man.native.marks.discard()
 	}
 	man.modalLayerChanged = false
 	man.windowResized = false
 }
 
-func (man *Manager) runJobs(jobs []func(int)) {
-	if len(jobs) == 0 {
-		return
+// claimChanges reports whether any UI changed since this manager last
+// handled changes (see uiChanges). Changes made after the check are handled
+// next frame.
+func (man *Manager) claimChanges() bool {
+	now := uiChanges.Load()
+	if now == man.seenChanges {
+		return false
 	}
-	man.jobWait.Add(len(jobs))
-	if len(jobs) == 1 {
-		// No other worker is accessing this manager's hover lists.
-		jobs[0](0)
-		return
-	}
-	man.Host.UIThreads().AddWork(jobs)
-	man.jobWait.Wait()
+	man.seenChanges = now
+	return true
 }
 
+// pointerInput is what the pointer did this frame, as the element updates
+// read it (see UI.eventUpdates). The left button is the cursor's, which
+// touch and stylus input press too.
+type pointerInput struct {
+	moved                       bool // the cursor moved
+	pressed, held, released     bool // the left button went down, stayed down or came up
+	rightPressed, rightReleased bool
+	scrolled                    bool // the wheel turned
+}
+
+// readPointerInput returns this frame's pointer input.
+func (man *Manager) readPointerInput() pointerInput {
+	w := man.Host.Window
+	if w == nil {
+		return pointerInput{}
+	}
+	cursor, mouse := &w.Cursor, &w.Mouse
+	return pointerInput{
+		moved:         cursor.Moved(),
+		pressed:       cursor.Pressed(),
+		held:          cursor.Held(),
+		released:      cursor.Released(),
+		rightPressed:  mouse.Pressed(hid.MouseButtonRight),
+		rightReleased: mouse.Released(hid.MouseButtonRight),
+		scrolled:      mouse.Scrolled(),
+	}
+}
+
+// buttons reports whether a button went down, stayed down or came up, or the
+// wheel turned.
+func (in pointerInput) buttons() bool {
+	return in.pressed || in.held || in.released || in.rightPressed || in.rightReleased || in.scrolled
+}
+
+// probes reports whether elements check this frame whether the cursor is over
+// them: the cursor moved, or a button went down, which makes every element
+// check even when the cursor is still (see UI.eventUpdates).
+func (in pointerInput) probes() bool { return in.moved || in.pressed || in.rightPressed }
+
+// cursorPos returns the cursor in UI space (see UI.cursorPos) and whether it
+// is inside the window.
+func (man *Manager) cursorPos() (matrix.Vec2, bool) {
+	w := man.Host.Window
+	pos := w.Cursor.Position()
+	width, height := matrix.Float(w.Width()), matrix.Float(w.Height())
+	inside := pos.X() >= 0 && pos.Y() >= 0 && pos.X() <= width && pos.Y() <= height
+	return matrix.Vec2{pos.X() - width*0.5, pos.Y() - height*0.5}, inside
+}
+
+// updatesEveryElement reports whether this frame must update every element:
+// when a new window size or modal layer can change what every element
+// contains; when elements check whether the cursor is over them while it is
+// outside the window, which the hit index does not cover; and always while
+// tests ask for it (see fullUpdates).
+func (man *Manager) updatesEveryElement(in pointerInput) bool {
+	if man.windowResized || man.modalLayerChanged || man.fullUpdates {
+		return true
+	}
+	if man.Host.Window == nil || !in.probes() {
+		return false
+	}
+	_, inside := man.cursorPos()
+	return !inside
+}
+
+// updateAll updates every element, which covers the queued updates and the
+// hover rechecks too.
+func (man *Manager) updateAll(threads *concurrent.Threads) {
+	man.takeUpdates()
+	man.yieldMu.Lock()
+	man.yielded = klib.WipeSlice(man.yielded)
+	man.yieldMu.Unlock()
+	man.resetEngaged(threads.ThreadCount())
+	// Only a full update needs to check the whole manager. Layout may
+	// have reactivated an element since the last frame.
+	if !slices.ContainsFunc(man.itrAll, (*UI).IsActive) {
+		return
+	}
+	man.updateJob.Run(threads, len(man.itrAll), elementsPerChunk, man.updateAllFn)
+}
+
+// updateTargets updates only the elements that can have something to do this
+// frame:
+//
+//   - the elements laid out or changed since the last update;
+//   - the focused element and the tickers, which have timers;
+//   - the engaged elements (see uiBitsEngaged), which may lose their hover
+//     and are the only ones that releases, the wheel and drags reach;
+//   - the parents whose hover a child gave back;
+//   - the elements under the cursor (see hitIndex) when elements check
+//     whether it is over them: it moved, a button went down, or layout
+//     moved elements;
+//   - on a left press, which is a miss to every element it is not on, the
+//     elements whose miss handlers may act on it (see miss_watch.go);
+//   - on frames with button input, the elements that follow the pointer
+//     while the left button is held (see holdPointer).
+//
+// Any other element is where it was at its last update and so is the
+// cursor over it, and no input this frame reaches it, so its update would
+// change nothing, but for the cursor resets that a press queues for them
+// (see queueCursorResets). The targets are updated in the order of itrAll,
+// like a full update, so the events they request reach the group in the
+// same order: among elements at the same depth, the first to request a click
+// is the one that gets it.
+func (man *Manager) updateTargets(threads *concurrent.Threads, in pointerInput) {
+	targets := man.targets
+	if in.pressed {
+		// First, while no element is targeted (see appendMissWatchers).
+		targets = man.appendMissWatchers(targets)
+	}
+	for _, elm := range man.takeUpdates() {
+		targets = addTarget(targets, elm)
+	}
+	if focus := man.Group.focus; focus != nil {
+		targets = addTarget(targets, focus)
+	}
+	man.tickMu.Lock()
+	for _, t := range man.liveTickers() {
+		targets = addTarget(targets, t)
+	}
+	man.tickMu.Unlock()
+	for _, engaged := range man.engaged {
+		for _, elm := range engaged {
+			targets = addTarget(targets, elm)
+		}
+	}
+	man.yieldMu.Lock()
+	for _, elm := range man.yielded {
+		targets = addTarget(targets, elm)
+	}
+	man.yielded = klib.WipeSlice(man.yielded)
+	man.yieldMu.Unlock()
+	if in.buttons() {
+		man.holdMu.Lock()
+		for _, elm := range man.holders {
+			targets = addTarget(targets, elm)
+		}
+		man.holdMu.Unlock()
+	}
+	if in.probes() || man.rehover {
+		targets = man.appendUnderCursor(threads, targets)
+	}
+	if in.pressed {
+		man.queueCursorResets(targets)
+	}
+	slices.SortFunc(targets, man.compareItrOrderFn)
+	man.targets = targets
+	man.resetEngaged(threads.ThreadCount())
+	man.updateJob.Run(threads, len(targets), elementsPerChunk, man.updateTargetsFn)
+	for _, elm := range targets {
+		elm.flags &^= uiBitsTargeted | uiBitsUnderCursor
+	}
+	man.targets = klib.WipeSlice(targets)
+}
+
+// Skip inactive elements before sorting and dispatch. updateFromManager
+// would return immediately, and activation queues a fresh update.
+func addTarget(targets []*UI, elm *UI) []*UI {
+	if elm.flags&uiBitsTargeted != 0 || !elm.IsValid() || elm.entity.IsDestroyed() || !elm.IsActive() {
+		return targets
+	}
+	elm.flags |= uiBitsTargeted
+	return append(targets, elm)
+}
+
+// appendUnderCursor appends to targets the elements that may contain the
+// cursor, marked with uiBitsUnderCursor, building the hit index first if it
+// is missing or was built for another window size.
+func (man *Manager) appendUnderCursor(threads *concurrent.Threads, targets []*UI) []*UI {
+	pos, _ := man.cursorPos()
+	w := man.Host.Window
+	width, height := matrix.Float(w.Width()), matrix.Float(w.Height())
+	man.updateMu.Lock()
+	defer man.updateMu.Unlock()
+	if !man.hits.current(width, height) {
+		man.hits.build(man, threads, width, height)
+	}
+	return man.hits.appendAt(pos, targets)
+}
+
+// holdPointer makes elm update on every frame with button input until the
+// left button comes up, the frame it comes up included. Elements call it
+// from a down handler for state that follows the pointer while the button is
+// held and that their engaged flags (see uiBitsEngaged) do not keep, such as
+// a scroll bar drag, which the scroll bar's panel ends on release.
+func (man *Manager) holdPointer(elm *UI) {
+	man.holdMu.Lock()
+	defer man.holdMu.Unlock()
+	if !slices.Contains(man.holders, elm) {
+		man.holders = append(man.holders, elm)
+	}
+}
+
+// releaseHolders forgets the elements given to holdPointer, once they were
+// updated on the frame the left button came up.
+func (man *Manager) releaseHolders() {
+	man.holdMu.Lock()
+	defer man.holdMu.Unlock()
+	man.holders = klib.WipeSlice(man.holders)
+}
+
+// itrIndex returns elm's index in itrAll. An element collected after
+// itrAll, which update never targets, sorts last.
+func (man *Manager) itrIndex(elm *UI) int32 {
+	if slot := elm.poolSlot(); slot < len(man.itrOrder) {
+		return man.itrOrder[slot]
+	}
+	return math.MaxInt32
+}
+
+// poolSlot returns the index of elm's place across its manager's pools.
+func (elm *UI) poolSlot() int {
+	return elm.poolId*pooling.ElementsInPool + int(elm.id)
+}
+
+// queueUpdates queues elems, which man owns, for an update on the next frame
+// and notes in the hit index that they may have moved.
+func (man *Manager) queueUpdates(elems []*UI) {
+	man.updateMu.Lock()
+	defer man.updateMu.Unlock()
+	for _, elm := range elems {
+		if elm.flags&uiBitsUpdateQueued == 0 {
+			elm.flags |= uiBitsUpdateQueued
+			man.updates = append(man.updates, elm)
+		}
+		man.hits.noteMoved(elm)
+	}
+}
+
+// takeUpdates returns the elements queued for an update and empties the
+// queue. The slice is reused by the next call.
+func (man *Manager) takeUpdates() []*UI {
+	man.updateMu.Lock()
+	defer man.updateMu.Unlock()
+	taken := man.updates
+	man.updates = klib.WipeSlice(man.updateWork)
+	man.updateWork = taken
+	for _, elm := range taken {
+		elm.flags &^= uiBitsUpdateQueued
+	}
+	return taken
+}
+
+// updateIdle runs on frames with no change and no pointer input. Every other
+// element's update would do nothing, so only the elements with timers run:
+// the focused element (a text caret blinks) and the registered tickers. The
+// engaged lists are kept from the last update, since hover cannot change
+// without input or a layout change.
+func (man *Manager) updateIdle() {
+	if focus := man.Group.focus; focus != nil {
+		focus.updateFromManager(man.frameDelta)
+	}
+	man.tickMu.Lock()
+	defer man.tickMu.Unlock()
+	for _, t := range man.liveTickers() {
+		if t != man.Group.focus {
+			t.updateFromManager(man.frameDelta)
+		}
+	}
+}
+
+// liveTickers drops the tickers that were destroyed, or whose pooled UI was
+// reused, and returns the others. Call it with tickMu held.
+func (man *Manager) liveTickers() []*UI {
+	live := man.tickers[:0]
+	for _, t := range man.tickers {
+		if t.flags&uiBitsTicking != 0 && t.IsValid() && !t.entity.IsDestroyed() {
+			live = append(live, t)
+		}
+	}
+	clear(man.tickers[len(live):])
+	man.tickers = live
+	return live
+}
+
+// addTicker makes elm update every frame, even when the UI is idle. Elements
+// stay registered until they are destroyed.
+func (man *Manager) addTicker(elm *UI) {
+	man.tickMu.Lock()
+	defer man.tickMu.Unlock()
+	elm.flags |= uiBitsTicking
+	if !slices.Contains(man.tickers, elm) {
+		man.tickers = append(man.tickers, elm)
+	}
+}
+
+// bindFrameFuncs creates, once, the function values that update hands to the
+// thread pool and the host every frame, so scheduling them does not allocate.
+func (man *Manager) bindFrameFuncs() {
+	if man.updatePaintFn != nil {
+		return
+	}
+	man.runLayoutsFn = man.runLayouts
+	man.updateAllFn = func(start, end, chunk int) {
+		man.updateElements(man.itrAll[start:end], chunk)
+	}
+	man.updateTargetsFn = func(start, end, chunk int) {
+		man.updateElements(man.targets[start:end], chunk)
+	}
+	man.indexHitsFn = func(start, end, chunk int) {
+		man.hits.collect(man.itrAll[start:end], chunk)
+	}
+	man.compareItrOrderFn = func(a, b *UI) int {
+		return cmp.Compare(man.itrIndex(a), man.itrIndex(b))
+	}
+	man.collectElementFn = man.collectElement
+	man.updatePaintFn = man.updatePaint
+}
+
+// collectElements fills itrRoots with the live root elements and itrAll with
+// every live element, children first and roots last, and records each
+// element's index in itrAll (see itrIndex).
+func (man *Manager) collectElements() {
+	man.itrRoots = klib.WipeSlice(man.itrRoots)
+	man.itrAll = klib.WipeSlice(man.itrAll)
+	man.pools.Each(man.collectElementFn)
+	man.itrAll = append(man.itrAll, man.itrRoots...)
+	slots := man.pools.Count() * pooling.ElementsInPool
+	man.itrOrder = slices.Grow(man.itrOrder[:0], slots)[:slots]
+	for i, elm := range man.itrAll {
+		man.itrOrder[elm.poolSlot()] = int32(i)
+	}
+}
+
+func (man *Manager) collectElement(elm *UI) {
+	if elm.entity.IsDestroyed() {
+		return
+	}
+	if elm.entity.IsRoot() {
+		elm.flags |= uiBitsCollectedRoot
+		man.itrRoots = append(man.itrRoots, elm)
+	} else {
+		elm.flags &^= uiBitsCollectedRoot
+		man.itrAll = append(man.itrAll, elm)
+	}
+}
+
+// updateElements updates elems as update chunk chunk and lists the ones
+// left engaged.
+func (man *Manager) updateElements(elems []*UI, chunk int) {
+	engaged := man.engaged[chunk]
+	for _, elm := range elems {
+		elm.updateFromManager(man.frameDelta)
+		if elm.flags&uiBitsEngaged != 0 {
+			engaged = append(engaged, elm)
+		}
+	}
+	man.engaged[chunk] = engaged
+}
+
+// resetEngaged empties the per-chunk engaged lists, keeping their storage.
+// RangeJob chunk indexes stay below max(1, threadCount).
+func (man *Manager) resetEngaged(threadCount int) {
+	count := max(1, threadCount)
+	if len(man.engaged) != count {
+		man.engaged = make([][]*UI, count)
+		return
+	}
+	for i := range man.engaged {
+		man.engaged[i] = klib.WipeSlice(man.engaged[i])
+	}
+}
+
+// Hovered returns the elements with a background that the cursor is over.
+// Every hovered element is engaged, so this filters the engaged lists. They
+// change only when elements update, so elements deactivated or destroyed
+// since then are left out here.
+// The list is newly allocated; AnyHovered answers whether it is empty
+// without building it.
 func (man *Manager) Hovered() []*UI {
 	defer tracing.NewRegion("ui.Manager.Hovered").End()
 	count := 0
-	for i := range man.hovered {
-		count += len(man.hovered[i])
+	for i := range man.engaged {
+		count += len(man.engaged[i])
 	}
-	out := make([]*UI, 0, count)
-	for i := range man.hovered {
-		for j := range man.hovered[i] {
-			out = append(out, man.hovered[i][j])
+	return man.appendHovered(make([]*UI, 0, count))
+}
+
+// AnyHovered reports whether the cursor is over an element with a
+// background, that is whether Hovered would return any element.
+func (man *Manager) AnyHovered() bool {
+	for i := range man.engaged {
+		for _, e := range man.engaged[i] {
+			if e.hoveredWithBackground() {
+				return true
+			}
 		}
 	}
-	return out
+	return false
+}
+
+// appendHovered appends the elements Hovered returns to dst, so callers that
+// run every frame can reuse their slice.
+func (man *Manager) appendHovered(dst []*UI) []*UI {
+	for i := range man.engaged {
+		for _, e := range man.engaged[i] {
+			if e.hoveredWithBackground() {
+				dst = append(dst, e)
+			}
+		}
+	}
+	return dst
+}
+
+// hoveredWithBackground reports whether e is a live, shown element with a
+// background that the cursor is over.
+func (e *UI) hoveredWithBackground() bool {
+	return e.IsValid() && !e.entity.IsDestroyed() && e.IsActive() && e.flags.hovering() &&
+		!e.IsType(ElementTypeLabel) && e.ToPanel().Background() != nil
 }
 
 func (man *Manager) Init(host *engine.Host) {
@@ -199,8 +644,7 @@ func (man *Manager) Init(host *engine.Host) {
 	man.Group.SetThreaded()
 	man.resizeEvtId = host.Window.OnResize.Add(func() {
 		if m := wMan.Value(); m != nil {
-			m.windowResized = true
-			m.windowMinimized = m.Host.Window.IsMinimized()
+			m.onWindowResize()
 		}
 	})
 	man.scaleEvtId = host.Window.OnDisplayScaleChanged.Add(func() {
@@ -231,6 +675,32 @@ func (man *Manager) Init(host *engine.Host) {
 		w.OnResize.Remove(c.resizeId)
 		w.OnDisplayScaleChanged.Remove(c.scaleId)
 	}, clean)
+}
+
+// onWindowResize marks every element for re-layout and makes text inputs
+// re-render. One manager-level handler replaces a window callback per element.
+func (man *Manager) onWindowResize() {
+	man.windowResized = true
+	man.windowMinimized = man.Host.Window.IsMinimized()
+	var areas []*TextArea
+	man.pools.Each(func(elm *UI) {
+		if !elm.IsValid() || elm.entity.IsDestroyed() {
+			return
+		}
+		elm.SetDirty(DirtyTypeResize)
+		switch elm.Type() {
+		case ElementTypeInput:
+			// The labels inside an input don't always re-render on minor
+			// events; a full window resize needs them to.
+			elm.ToInput().forceLabelAndPlaceholderRerender()
+		case ElementTypeTextArea:
+			areas = append(areas, elm.ToTextArea())
+		}
+	})
+	// Refreshing virtual rows can allocate UI elements, so do it outside Each.
+	for _, ta := range areas {
+		ta.forceLabelAndPlaceholderRerender()
+	}
 }
 
 func (man *Manager) refreshScale() {
@@ -309,8 +779,12 @@ func (man *Manager) Add() *UI {
 		poolId: poolId,
 		id:     elmId,
 		man:    weak.Make(man),
+		host:   man.Host,
 	}
 	ui.entity.Init(man.Host.WorkGroup())
+	// A new element must be collected into the element lists and updated.
+	man.membersChanged.Store(true)
+	ui.noteChange()
 	return ui
 }
 
@@ -319,6 +793,15 @@ func (man *Manager) Remove(ui *UI) {
 	if man.Group.focus == ui {
 		man.Group.focus = nil
 	}
+	if ui.missWatch&missWatchCursor != 0 {
+		// Presses no longer reach ui, so its miss handler resets no cursor.
+		ui.missWatch &^= missWatchCursor
+		man.cursorResetters.Add(-1)
+	}
+	man.membersChanged.Store(true)
+	man.updateMu.Lock()
+	man.hits.forget(ui)
+	man.updateMu.Unlock()
 	id := ui.id
 	pid := ui.poolId
 	ui.layout.Stylizer = nil
@@ -353,5 +836,6 @@ func (man *Manager) SetModalLayer(modal, backdrop *UI) {
 	if man.modal != modal || man.backdrop != backdrop {
 		man.modal, man.backdrop = modal, backdrop
 		man.modalLayerChanged = true
+		man.native.marks.structure.Store(true)
 	}
 }

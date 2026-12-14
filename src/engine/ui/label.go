@@ -34,6 +34,7 @@ type labelData struct {
 	decoration      *textDecoration
 	sortKey         float32
 	runeInstances   []*glyphBox
+	runeOffset      matrix.Vec2 // content offset when runeInstances were baked
 	highlightRects  []matrix.Vec4
 	selectable      bool
 	selStart        int
@@ -74,6 +75,48 @@ type labelData struct {
 	renderRequired       bool
 	transparentBG        bool
 	textOverflowEllipsis bool
+	// The last measurement and what it was measured from. Layout measures a
+	// label several times per pass; an unchanged key skips the font work.
+	measureKey   labelMeasureKey
+	measured     matrix.Vec2
+	measureValid bool
+	// The origin renderText snapped the glyphs to the pixel grid from, and
+	// whether it snapped them at all (see pixelGridOrigin).
+	gridOrigin  matrix.Vec2
+	gridSnapped bool
+	// The last text displayText shaped, and what it was shaped from.
+	shaped   string
+	shapeKey labelShapeKey
+	// The last text renderText fit with an ellipsis, and what it was fit
+	// from (see ellipsized).
+	ellipsisText string
+	ellipsisKey  labelEllipsisKey
+}
+
+// labelShapeKey holds what shaping a label's text depends on: the font
+// cache applies the same ligatures to a face for its lifetime.
+type labelShapeKey struct {
+	text string
+	face rendering.FontFace
+}
+
+// labelEllipsisKey holds what fitting a label's text with an ellipsis
+// depends on.
+type labelEllipsisKey struct {
+	text                                          string
+	face                                          rendering.FontFace
+	fontSize, lineHeight, letterSpacing, maxWidth float32
+}
+
+// labelMeasureKey holds every input that a label's measured size depends on.
+// A font cache resolves faces and ligatures the same way for its lifetime,
+// so equal keys always measure to equal sizes.
+type labelMeasureKey struct {
+	text                                          string
+	face                                          rendering.FontFace
+	baseline                                      rendering.FontBaseline
+	fontSize, maxWidth, lineHeight, letterSpacing float32
+	selectable, colored, renderer, breakWords     bool
 }
 
 func (l *labelData) innerPanelData() *panelData { panic("label isn't a panel") }
@@ -157,6 +200,7 @@ func (label *Label) deactivateDrawings() {
 func (label *Label) FontFace() rendering.FontFace { return label.LabelData().fontFace }
 
 func (label *Label) colorRange(section colorRange) {
+	label.Base().paintChanged()
 	ld := label.LabelData()
 	end := len(ld.runeShaderData)
 	fg, bg := label.resolveFontColors(section.hue, section.bgHue)
@@ -166,17 +210,24 @@ func (label *Label) colorRange(section colorRange) {
 	}
 }
 
-func (label *Label) clearDrawings() {
+func (label *Label) clearDrawings() { label.dropGlyphsFrom(0) }
+
+// dropGlyphsFrom destroys the label's glyph drawings from index i on.
+func (label *Label) dropGlyphsFrom(i int) {
 	ld := label.LabelData()
-	for i := range ld.runeShaderData {
-		ld.runeShaderData[i].Destroy()
+	for _, sd := range ld.runeShaderData[i:] {
+		sd.Destroy()
 	}
-	ld.runeShaderData = ld.runeShaderData[:0]
-	ld.runeDrawings = ld.runeDrawings[:0]
+	// Keep the storage for the next renderText, but drop the references to
+	// the destroyed glyphs.
+	clear(ld.runeShaderData[i:])
+	clear(ld.runeDrawings[i:])
+	ld.runeShaderData = ld.runeShaderData[:i]
+	ld.runeDrawings = ld.runeDrawings[:i]
 }
 
 func (label *Label) labelPostLayoutUpdate() {
-	defer tracing.NewRegion("Label.labelPostLayoutUpdate").End()
+	defer tracing.NewFineRegion("Label.labelPostLayoutUpdate").End()
 	if label.layout.stylizerControlsHeight() || label.htmlInlineParent() != nil {
 		return
 	}
@@ -224,20 +275,48 @@ func (label *Label) displayText() string {
 	if d.baseline != rendering.FontBaselineLineBox || d.letterSpacing != 0 || d.selectable || len(d.colorRanges) > 0 || !host.HasRenderer() {
 		return d.text
 	}
-	return host.FontCache().ShapeStaticText(label.layoutFontFace(), d.text)
+	if key := (labelShapeKey{d.text, label.layoutFontFace()}); key != d.shapeKey {
+		d.shapeKey, d.shaped = key, host.FontCache().ShapeStaticText(key.face, key.text)
+	}
+	return d.shaped
+}
+
+// currentMeasureKey describes what measuring the label at maxWidth depends on.
+func (label *Label) currentMeasureKey(maxWidth float32) labelMeasureKey {
+	ld := label.LabelData()
+	return labelMeasureKey{
+		text:          ld.text,
+		face:          ld.fontFace,
+		baseline:      ld.baseline,
+		fontSize:      ld.fontSize,
+		maxWidth:      maxWidth,
+		lineHeight:    ld.lineHeight,
+		letterSpacing: ld.letterSpacing,
+		selectable:    ld.selectable,
+		colored:       len(ld.colorRanges) > 0,
+		renderer:      label.Base().Host().HasRenderer(),
+		breakWords:    ld.wordWrap && ld.breakWords,
+	}
 }
 
 func (label *Label) measure(maxWidth float32) matrix.Vec2 {
 	ld := label.LabelData()
-	return label.man.Value().Host.FontCache().MeasureWrappedString(label.layoutFontFace(),
-		label.displayText(), ld.fontSize, maxWidth, ld.lineHeight, ld.letterSpacing, ld.wordWrap && ld.breakWords)
+	key := label.currentMeasureKey(maxWidth)
+	if ld.measureValid && ld.measureKey == key {
+		return ld.measured
+	}
+	size := label.Base().Host().FontCache().MeasureWrappedString(label.layoutFontFace(),
+		label.displayText(), ld.fontSize, maxWidth, ld.lineHeight, ld.letterSpacing, key.breakWords)
+	ld.measureKey, ld.measured, ld.measureValid = key, size, true
+	return size
 }
 
 func (label *Label) renderText() {
 	defer tracing.NewRegion("Label.renderText").End()
 	ld := label.LabelData()
-	label.clearDrawings()
-	if ld.textLength > 0 {
+	if ld.textLength == 0 {
+		label.clearDrawings()
+	} else {
 		maxWidth := label.MaxWidth()
 		inlineParent := label.htmlInlineParent()
 		if inlineParent != nil {
@@ -255,11 +334,19 @@ func (label *Label) renderText() {
 				maxWidth = lineWidth
 			}
 		} else if label.entity.Parent != nil && !matrix.Approx(label.entity.Transform.Scale().X(), 0) {
-			pl := &FirstPanelOnEntity(label.entity.Parent).layout
-			contentWidth := label.entity.Parent.Transform.WorldScale().X() -
+			parent := FirstPanelOnEntity(label.entity.Parent)
+			pl := &parent.layout
+			contentWidth := pl.PixelSize().X() -
 				pl.padding.Horizontal() - pl.border.Horizontal()
+			itemOfParent := parent.IsFlex() || parent.IsGrid()
+			if itemOfParent {
+				// A flex or grid parent sizes the label as one of its items.
+				// Filling the parent's width here would undo that, and the
+				// next layout would set it back, every other frame.
+				contentWidth = label.layout.PixelSize().X() + fractionOfPixel
+			}
 			if contentWidth > 0 {
-				if ld.overrideMaxWidth <= 0 {
+				if ld.overrideMaxWidth <= 0 && !itemOfParent {
 					// Re-anchor after growing: a transform's position is its
 					// CENTER (layoutFloating -> al() = -parentW/2 + selfW/2),
 					// so changing the width without re-running layoutFloating
@@ -284,67 +371,154 @@ func (label *Label) renderText() {
 		if inlineParent == nil && !label.layout.stylizerControlsHeight() {
 			label.layout.ScaleHeight(label.measure(renderMaxWidth).Height())
 		}
-		host := label.man.Value().Host
 
 		renderText := label.displayText()
 		if ld.textOverflowEllipsis && !ld.wordWrap && maxWidth > 0 {
-			m := host.FontCache().MeasureStringWithinWithLetterSpacing(label.layoutFontFace(), renderText, ld.fontSize, matrix.FloatMax, ld.lineHeight, ld.letterSpacing)
-			if m.Width() > maxWidth {
-				runes := []rune(renderText)
-				for len(runes) > 0 {
-					testText := string(runes) + "..."
-					m = host.FontCache().MeasureStringWithinWithLetterSpacing(label.layoutFontFace(), testText, ld.fontSize, matrix.FloatMax, ld.lineHeight, ld.letterSpacing)
-					if m.Width() <= maxWidth {
-						renderText = testText
-						break
-					}
-					runes = runes[:len(runes)-1]
-				}
-				if len(runes) == 0 {
-					renderText = "..."
-				}
-			}
+			renderText = label.ellipsized(renderText, maxWidth)
 		}
 
 		// Resolve against the calculated surface so the font cache picks the
 		// crisp non-OIT material (both colors opaque) instead of fringing the
 		// edges over solid backgrounds.
 		fg, bg := label.resolveFontColors(ld.fgColor, ld.bgColor)
+		ld.gridOrigin, ld.gridSnapped = label.pixelGridOrigin()
 		var grid *matrix.Vec2
-		if label.Base().cssPaintOwner() != nil && ld.baseline == rendering.FontBaselineLineBox {
-			pos := label.entity.Transform.WorldPosition()
-			center := matrix.Vec2{float32(host.Window.Width())/2 + pos.X(), float32(host.Window.Height())/2 - pos.Y()}
-			grid = &center
+		if ld.gridSnapped {
+			grid = &ld.gridOrigin
 		}
-		ld.runeDrawings = host.FontCache().RenderWrappedMeshesOnPixelGrid(
-			host, renderText, 0, 0, 0, ld.fontSize,
-			renderMaxWidth, fg, bg, ld.justify,
-			ld.baseline, label.entity.Transform.WorldScale(),
-			true, false, label.layoutFontFace(), ld.lineHeight, ld.letterSpacing, &host.Cameras.UI, grid, ld.wordWrap && ld.breakWords)
+		label.buildGlyphs(renderText, renderMaxWidth, fg, bg, grid)
 		ld.renderedText = renderText
-		ld.runeShaderData = make([]*rendering.TextShaderData, len(ld.runeDrawings))
-		for i := range ld.runeDrawings {
-			rd := &ld.runeDrawings[i]
-			rd.Transform = &label.entity.Transform
-			rd.Layer = rendering.RenderLayerUI
-			if label.usesCutout(ld.bgColor) {
-				// Use the opaque shader as a glyph cutout: it discards the
-				// transparent background and writes opaque foreground pixels.
-				rd.Material = host.FontCache().OpaqueMaterial(rd.Material)
-			}
-			ld.runeShaderData[i] = rd.ShaderData.(*rendering.TextShaderData)
-		}
 		for i := 0; i < len(ld.colorRanges); i++ {
 			label.colorRange(ld.colorRanges[i])
 		}
-		host.Drawings.AddDrawings(ld.runeDrawings)
 	}
 }
 
+// ellipsized returns text fit in maxWidth with an ellipsis (see
+// fitWithEllipsis). Fitting measures the text once per rune it removes, so
+// the result is kept for as long as the text and width stay the same.
+func (label *Label) ellipsized(text string, maxWidth float32) string {
+	ld := label.LabelData()
+	key := labelEllipsisKey{text, label.layoutFontFace(), ld.fontSize, ld.lineHeight, ld.letterSpacing, maxWidth}
+	if key != ld.ellipsisKey {
+		ld.ellipsisKey, ld.ellipsisText = key, label.fitWithEllipsis(key)
+	}
+	return ld.ellipsisText
+}
+
+// fitWithEllipsis returns the key's text if it fits on one line of the key's
+// width. Otherwise it returns the longest start of the text that fits when
+// followed by "...", with the "...", or "..." alone.
+func (label *Label) fitWithEllipsis(key labelEllipsisKey) string {
+	fonts := label.Base().Host().FontCache()
+	fits := func(text string) bool {
+		m := fonts.MeasureStringWithinWithLetterSpacing(key.face, text, key.fontSize, matrix.FloatMax, key.lineHeight, key.letterSpacing)
+		return m.Width() <= key.maxWidth
+	}
+	if fits(key.text) {
+		return key.text
+	}
+	for end := len(key.text); end > 0; {
+		if fitted := key.text[:end] + "..."; fits(fitted) {
+			return fitted
+		}
+		_, size := utf8.DecodeLastRuneInString(key.text[:end])
+		end -= size
+	}
+	return "..."
+}
+
+// buildGlyphs lays text out as the label's glyph drawings (see glyphRebuild).
+func (label *Label) buildGlyphs(text string, maxWidth float32, fg, bg matrix.Color, grid *matrix.Vec2) {
+	ld := label.LabelData()
+	host := label.Base().Host()
+	fonts := host.FontCache()
+	cutout := label.usesCutout(ld.bgColor)
+	var cutoutOf, cutoutMaterial *rendering.Material
+	size := label.layout.PixelSize()
+	rebuild := glyphRebuild{label: label}
+	fonts.EachWrappedGlyph(host, text, 0, 0, 0, ld.fontSize, maxWidth, fg, bg,
+		ld.justify, ld.baseline, matrix.Vec3{size.X(), size.Y(), 1}, true, false,
+		label.layoutFontFace(), ld.lineHeight, ld.letterSpacing, grid,
+		ld.wordWrap && ld.breakWords, func(g rendering.TextGlyph) {
+			if cutout {
+				// Use the opaque shader as a glyph cutout: it discards the
+				// transparent background and writes opaque foreground pixels.
+				if g.Material != cutoutOf {
+					cutoutOf, cutoutMaterial = g.Material, fonts.OpaqueMaterial(g.Material)
+				}
+				g.Material = cutoutMaterial
+			}
+			rebuild.add(g)
+		})
+	if added := rebuild.finish(); len(added) > 0 {
+		host.Drawings.AddDrawings(added)
+	}
+}
+
+// glyphRebuild replaces a label's glyph drawings with the glyphs it's given,
+// in order. A glyph drawing stays in host.Drawings until it is destroyed, so
+// a glyph keeps the drawing already at its index when that draws with the
+// same material and mesh, and rewrites its shader data in place: a rebuild
+// that adds no glyphs allocates nothing. From the first glyph that can't
+// keep its drawing on, the old drawings are destroyed and new ones made.
+type glyphRebuild struct {
+	label *Label
+	count int // glyphs added so far
+	kept  int // glyphs that kept the drawing at their index
+}
+
+func (r *glyphRebuild) add(g rendering.TextGlyph) {
+	ld := r.label.LabelData()
+	i := r.count
+	r.count++
+	if r.kept == i {
+		if r.label.canKeepGlyph(i, g.Material, g.Mesh) {
+			g.WriteShaderData(ld.runeShaderData[i])
+			r.kept++
+			return
+		}
+		r.label.dropGlyphsFrom(i)
+	}
+	sd := g.NewShaderData()
+	ld.runeShaderData = append(ld.runeShaderData, sd)
+	ld.runeDrawings = append(ld.runeDrawings, rendering.Drawing{
+		Material:   g.Material,
+		Mesh:       g.Mesh,
+		ShaderData: sd,
+		Transform:  &r.label.entity.Transform,
+		Layer:      rendering.RenderLayerUI,
+		ViewCuller: &r.label.Base().Host().Cameras.UI,
+	})
+}
+
+// finish destroys the old drawings that no glyph kept, and returns the new
+// drawings, which the caller adds to host.Drawings.
+func (r *glyphRebuild) finish() []rendering.Drawing {
+	if r.kept == r.count {
+		r.label.dropGlyphsFrom(r.count)
+	}
+	if r.kept > 0 {
+		// A drawing recomputes its model from the glyph's placement only
+		// when the transform it follows changes.
+		r.label.entity.Transform.SetDirty()
+	}
+	return r.label.LabelData().runeDrawings[r.kept:]
+}
+
+// canKeepGlyph reports whether the glyph drawing at index i can draw a new
+// glyph with material and mesh. The renderer groups drawings by both when
+// they are added, so a drawing can't change either.
+func (label *Label) canKeepGlyph(i int, material *rendering.Material, mesh *rendering.Mesh) bool {
+	ld := label.LabelData()
+	return i < len(ld.runeDrawings) && !ld.runeShaderData[i].IsDestroyed() &&
+		ld.runeDrawings[i].Material == material && ld.runeDrawings[i].Mesh == mesh
+}
+
 func (label *Label) labelRender() {
-	defer tracing.NewRegion("Label.labelRender").End()
+	defer tracing.NewFineRegion("Label.labelRender").End()
 	//label.Base().render() ---v
-	label.events[EventTypeRender].Execute()
+	label.Base().ExecuteEvent(EventTypeRender)
 	maxWidth := label.nonOverrideMaxWidth()
 	ld := label.LabelData()
 	if !matrix.Approx(ld.lastRenderWidth, maxWidth) {
@@ -353,7 +527,7 @@ func (label *Label) labelRender() {
 			ld.renderRequired = true
 		}
 	}
-	if ld.renderRequired {
+	if ld.renderRequired || label.pixelGridChanged() {
 		label.renderText()
 	}
 	label.setLabelScissors()
@@ -365,6 +539,79 @@ func (label *Label) labelRender() {
 		label.colorRange(ld.colorRanges[i])
 	}
 	ld.renderRequired = false
+}
+
+// pixelGridOrigin returns the window position (y down) of the label's center.
+// CSS-painted line-box text snaps its glyphs to the pixel grid relative to it
+// (see rendering.FontCache.AppendWrappedMeshesOnPixelGrid). For other text,
+// snapped is false.
+func (label *Label) pixelGridOrigin() (origin matrix.Vec2, snapped bool) {
+	if label.LabelData().baseline != rendering.FontBaselineLineBox || label.Base().cssPaintOwner() == nil {
+		return matrix.Vec2{}, false
+	}
+	win := label.Base().Host().Window
+	pos := label.entity.Transform.WorldPosition()
+	return matrix.Vec2{float32(win.Width())/2 + pos.X(), float32(win.Height())/2 - pos.Y()}, true
+}
+
+// pixelGridChanged reports whether the label's glyphs would now snap to the
+// pixel grid differently than when renderText built them. Glyph drawings
+// follow the label's transform, and Clean runs the label's render after every
+// layout, which refreshes their scissors, so a move needs no new glyphs unless
+// the text is snapped and the move is not by whole pixels.
+func (label *Label) pixelGridChanged() bool {
+	ld := label.LabelData()
+	if len(ld.runeDrawings) == 0 {
+		return false
+	}
+	origin, snapped := label.pixelGridOrigin()
+	if snapped != ld.gridSnapped {
+		return true
+	}
+	return snapped && !wholePixelMove(ld.gridOrigin, origin, label.positionError())
+}
+
+// positionError bounds, in pixels, the float error in the label's window
+// position. Each transform above the label adds its local position with the
+// rounding of the largest value involved, so a label in a container
+// thousands of pixels tall, such as a long scrolled list, has a position
+// that is only known to a fraction of a pixel, wherever it is in the window.
+func (label *Label) positionError() matrix.Float {
+	magnitude := matrix.Float(0)
+	for e := &label.entity; e != nil; e = e.Parent {
+		p := e.Transform.Position()
+		magnitude += max(matrix.Abs(p.X()), matrix.Abs(p.Y()))
+	}
+	return gridPositionSteps * magnitude * matrix.FloatEpsilon
+}
+
+// gridPhaseTolerance is how far, in pixels, a move may be from whole pixels
+// and still keep the glyphs' pixel-grid snapping. It absorbs float error in
+// world positions and is far below a visible offset: glyphs snap to quarter
+// pixels horizontally and to whole pixels vertically.
+const gridPhaseTolerance = 1.0 / 256
+
+// gridPositionSteps is how many of the smallest steps between Floats of a
+// given magnitude a label's window position can be off by, per unit of that
+// magnitude (see Label.positionError).
+const gridPositionSteps = 4
+
+// wholePixelMove reports whether moving between two window positions is a
+// whole number of pixels on both axes, within gridPhaseTolerance or the
+// positions' float error, whichever is larger. A whole-pixel scroll of a
+// long list moves its labels by a fraction off whole pixels, from float
+// error alone, and would otherwise rebuild every visible label's glyphs. A
+// move within that error is not one that snapping again could show.
+func wholePixelMove(from, to matrix.Vec2, positionError matrix.Float) bool {
+	d := to.Subtract(from)
+	for axis := range d {
+		magnitude := max(matrix.Abs(from[axis]), matrix.Abs(to[axis]))
+		tolerance := max(gridPhaseTolerance, positionError, gridPositionSteps*magnitude*matrix.FloatEpsilon)
+		if !matrix.ApproxTo(d[axis], matrix.Round(d[axis]), tolerance) {
+			return false
+		}
+	}
+	return true
 }
 
 // usesCutout reports whether the label should render as an opaque glyph cutout
@@ -436,6 +683,7 @@ func (label *Label) resolveFontColors(fg, bg matrix.Color) (matrix.Color, matrix
 }
 
 func (label *Label) updateColors() {
+	label.Base().paintChanged()
 	ld := label.LabelData()
 	fg, bg := label.resolveFontColors(ld.fgColor, ld.bgColor)
 	for i := range ld.runeShaderData {
@@ -492,6 +740,7 @@ func (label *Label) SetText(text string) {
 	}
 	ld.text = text
 	ld.selStart, ld.selEnd = 0, 0
+	label.syncSelectionWatch()
 	ld.renderRequired = true
 	// TODO:  Put a cap on the length of the string
 	ld.textLength = utf8.RuneCountInString(ld.text)
@@ -623,7 +872,7 @@ func (label *Label) nonOverrideMaxWidth() float32 {
 	} else if label.LabelData().wordWrap {
 		return label.CalculateMaxWidth()
 	} else {
-		return label.entity.Transform.WorldScale().X()
+		return label.layout.PixelSize().X()
 	}
 }
 
@@ -638,7 +887,7 @@ func (label *Label) MaxWidth() float32 {
 func (label *Label) SetWidthAutoHeight(width float32) {
 	defer tracing.NewRegion("Label.SetWidthAutoHeight").End()
 	ld := label.LabelData()
-	textSize := label.Base().man.Value().Host.FontCache().MeasureWrappedString(
+	textSize := label.Base().Host().FontCache().MeasureWrappedString(
 		ld.fontFace, ld.text, ld.fontSize, width, ld.lineHeight, ld.letterSpacing, ld.wordWrap && ld.breakWords)
 	label.layout.Scale(width, textSize.Y())
 }
@@ -771,11 +1020,11 @@ func (label *Label) CalculateMaxWidth() float32 {
 	//if parent == nil || (p.Base().layout.Positioning() == PositioningAbsolute && p.FittingContent()) {
 	if parent == nil {
 		// TODO:  This will need to be bounded by left offset
-		maxWidth = matrix.Float(label.man.Value().Host.Window.Width())
+		maxWidth = matrix.Float(label.Base().Host().Window.Width())
 	} else {
 		panel := FirstPanelOnEntity(parent)
 		o := panel.layout.Padding()
-		w := parent.Transform.WorldScale().X()
+		w := panel.layout.PixelSize().X()
 		if panel.FittingContentWidth() {
 			w = label.measure(matrix.FloatMax).X() + o.X() + o.Z() + 1
 		} else {

@@ -293,6 +293,9 @@ func (w *Window) SwapBuffersWithContainer(container rendering.RenderingContainer
 // dominated CPU. The value only changes on resize / display change, so it is
 // cached here and invalidated by the resize/move handlers. Cache is lock-free
 func (w *Window) DotsPerMillimeter() float64 {
+	if !w.hasNative() {
+		return headlessDotsPerMillimeter
+	}
 	if bits := w.dpmmCache.Load(); bits != 0 {
 		return math.Float64frombits(bits)
 	}
@@ -304,6 +307,9 @@ func (w *Window) DotsPerMillimeter() float64 {
 }
 
 func (w *Window) MonitorCount() int {
+	if !w.hasNative() {
+		return 1
+	}
 	count := w.monitorCount()
 	if count < 1 {
 		return 1
@@ -317,14 +323,23 @@ func (w *Window) MonitorResolutions() []MonitorResolution {
 	if w == nil {
 		return nil
 	}
+	if !w.hasNative() {
+		return []MonitorResolution{{w.width, w.height}}
+	}
 	return w.monitorResolutions()
 }
 
 func (w *Window) SizeMM() (int, int, error) {
+	if !w.hasNative() {
+		return w.headlessSizeMM()
+	}
 	return w.sizeMM()
 }
 
 func (w *Window) ScreenSizeMM() (int, int, error) {
+	if !w.hasNative() {
+		return w.headlessSizeMM()
+	}
 	var err error
 	if w.cachedScreenSizeWidthMM == 0 {
 		w.cachedScreenSizeWidthMM, w.cacheScreenSizeHeightMM, err = w.screenSizeMM()
@@ -356,12 +371,24 @@ func DPI2PXF(pixels, mm, targetMM float64) float64 {
 	return targetMM * (pixels / mm)
 }
 
-func (w *Window) CursorStandard() {
-	w.cursorChangeCount = max(0, w.cursorChangeCount-1)
-	if w.cursorChangeCount == 0 {
+func (w *Window) CursorStandard() { w.CursorStandardN(1) }
+
+// CursorStandardN has the effect of n calls to CursorStandard: it undoes n
+// cursor changes, and shows the standard cursor once none is left.
+func (w *Window) CursorStandardN(n int) {
+	if n <= 0 {
+		return
+	}
+	w.cursorChangeCount = max(0, w.cursorChangeCount-n)
+	if w.cursorChangeCount == 0 && w.hasNative() {
 		w.cursorStandard()
 	}
 }
+
+// CursorChanges returns how many cursor changes, such as CursorIbeam, are
+// in effect: how many CursorStandard calls it takes to show the standard
+// cursor again.
+func (w *Window) CursorChanges() int { return w.cursorChangeCount }
 
 func (w *Window) CursorHand() {
 	if w.canChangeCursor() {
@@ -676,7 +703,15 @@ func (w *Window) requestSync() {
 	w.syncRequest = true
 }
 
-func (w *Window) canChangeCursor() bool { return w.cursorChangeCount == 0 }
+// canChangeCursor reports whether a cursor change should reach the platform:
+// w has a native window and no earlier change is in effect.
+func (w *Window) canChangeCursor() bool {
+	return w.cursorChangeCount == 0 && w.hasNative()
+}
+
+// hasNative reports whether a platform window is behind w. A window from
+// NewHeadless, or a bare &Window{}, has none (see NewHeadless).
+func (w *Window) hasNative() bool { return w.handle != nil }
 
 func (w *Window) processWindowResizeEvent(evt *WindowResizeEvent) {
 	width, height := int(evt.width), int(evt.height)

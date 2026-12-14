@@ -118,6 +118,20 @@ func (v Value) IsLength() bool {
 	}
 	return false
 }
+
+// IsAbsoluteLength reports whether v is zero or a length in absolute units,
+// which resolves without a font, viewport or percentage basis.
+func (v Value) IsAbsoluteLength() bool {
+	switch v.Kind {
+	case syntax.Number:
+		return v.Num == 0
+	case syntax.Dimension:
+		u, ok := units[v.Unit]
+		return ok && u.basis == pixels
+	}
+	return false
+}
+
 func (v Value) Length() (Length, error) {
 	if v.Kind == syntax.LeftParen {
 		return Length{}, fmt.Errorf("parenthesized expression outside calc()")

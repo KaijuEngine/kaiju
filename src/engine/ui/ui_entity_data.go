@@ -16,6 +16,10 @@ func FirstOnEntity(entity *engine.Entity) *UI {
 	if entity == nil {
 		return nil
 	}
+	// Every UI element owns its entity, so this is the common, fast path.
+	if ui, ok := entity.Owner().(*UI); ok {
+		return ui
+	}
 	found := entity.NamedData(EntityDataName)
 	if len(found) == 0 {
 		return nil

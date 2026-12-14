@@ -498,6 +498,10 @@ Transforms use a dirty flag system for efficient updates:
 2. Dirty transforms are added to a WorkGroup for parallel processing
 3. Matrices are updated once before rendering
 4. Children are automatically marked dirty when parent changes
+5. A transform can defer its children's changes (`DeferChildMoves`, which UI
+   scroll nodes use so a scroll costs the same however much it scrolls). The
+   descendants of its children are then not marked: they recompute their
+   world matrices when read, and `IsDirty` does not report those changes
 
 ## Rendering System (`src/rendering/`)
 
@@ -985,6 +989,7 @@ go build -tags="debug,editor,filedrop" -o ../ ./
 ### Build Tags
 
 - `debug`: Include debug information
+- `tracefine`: With `debug`, also record per-element trace regions (`tracing.NewFineRegion`), such as each UI element's update. Leave it off for normal profiling so traces stay readable with many elements.
 - `editor`: Build with editor support
 - Platform-specific: `.windows.go`, `.darwin.go`, `.linux.go`, `.android.go`
 

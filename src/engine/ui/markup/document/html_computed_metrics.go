@@ -3,6 +3,8 @@ package document
 import (
 	"slices"
 	"strings"
+	"sync/atomic"
+	"unicode/utf8"
 	"weak"
 
 	"kaijuengine.com/engine/ui/markup/css/style"
@@ -12,7 +14,8 @@ import (
 // SetAncestorRules computes inherited state on boxless ancestors such as html.
 func (d *Document) SetAncestorRules(e *Element, next []style.Rule) {
 	e.doc = weak.Make(d)
-	e.Stylizer.styleRules = style.CloneRules(next)
+	e.Stylizer.useRuleSet(internRuleSet(d, style.CloneRules(next)))
+	invalidateFontMetrics()
 	// The html element owns viewport scrollbar styling. Its rendered
 	// scrollport is the body panel, even though the html node has no UI box.
 	if d.StandardsMode && e.Data == "html" {
@@ -95,13 +98,75 @@ type ruleFontMetrics struct {
 	valid              bool
 }
 
+// fontEpoch counts changes to what font sizes are computed from: an
+// element's rules, pseudo-class state or animated font-size, and the element
+// tree. Font metrics resolved by layout are remembered for the epoch they
+// were resolved in (see fontMemo), so later layout passes reuse them instead
+// of re-resolving every ancestor's font size.
+var fontEpoch atomic.Uint64
+
+// invalidateFontMetrics forgets every remembered font metric. Call it after
+// a change that fontEpoch counts, once the change is complete.
+func invalidateFontMetrics() { fontEpoch.Add(1) }
+
+// fontMemo is an element's font metrics as last resolved by layout, and the
+// inputs they were resolved with that fontEpoch does not count.
+type fontMemo struct {
+	metrics ruleFontMetrics
+	key     fontMemoKey
+}
+
+type fontMemoKey struct {
+	epoch                                uint64
+	scale, viewportWidth, viewportHeight float32
+}
+
+// fontMemoKey returns the inputs the element's font metrics resolve with.
+// The epoch is read first, so a change made while metrics are resolved
+// leaves them stale under an older epoch, not under a current one.
+func (e *Element) fontMemoKey() fontMemoKey {
+	key := fontMemoKey{epoch: fontEpoch.Load(), scale: rendering.UIScale}
+	if d := e.doc.Value(); d != nil && d.uiMan != nil && d.uiMan.Host != nil {
+		host := d.uiMan.Host
+		key.scale = host.UIScale()
+		if host.Window != nil {
+			key.viewportWidth = float32(host.Window.Width())
+			key.viewportHeight = float32(host.Window.Height())
+		}
+	}
+	return key
+}
+
+// rememberedFontMetrics returns the font metrics last resolved by layout if
+// nothing they depend on has changed since. Animated elements resolve their
+// font size afresh each time.
+func (e *Element) rememberedFontMetrics() (ruleFontMetrics, bool) {
+	memo := &e.Stylizer.font
+	if !memo.metrics.valid || e.Stylizer.motion != nil || memo.key != e.fontMemoKey() {
+		return ruleFontMetrics{}, false
+	}
+	return memo.metrics, true
+}
+
+// ruleFontMetrics resolves the element's font metrics for layout and
+// remembers them for later passes and for the element's descendants.
 func (e *Element) ruleFontMetrics() ruleFontMetrics {
+	key := e.fontMemoKey()
+	memo := &e.Stylizer.font
+	animated := e.Stylizer.motion != nil
+	if !animated && memo.metrics.valid && memo.key == key {
+		return memo.metrics
+	}
 	parent, root := e.CSSParentFontSize(), e.CSSRootFontSize()
 	size := root
 	if e.Data != "html" {
 		size = e.InheritedFontSize(parent, root)
 	}
-	return ruleFontMetrics{size: size, parent: parent, root: root, valid: true}
+	metrics := ruleFontMetrics{size: size, parent: parent, root: root, valid: true}
+	if !animated {
+		*memo = fontMemo{metrics: metrics, key: key}
+	}
+	return metrics
 }
 
 func (e *Element) CSSParentFontSize() float32 {
@@ -117,8 +182,13 @@ func (e *Element) CSSParentFontSize() float32 {
 }
 
 func (e *Element) CSSRootFontSize() float32 {
-	if e != nil && e.Stylizer.fontMetrics.valid {
-		return e.Stylizer.fontMetrics.root
+	if e != nil {
+		if e.Stylizer.fontMetrics.valid {
+			return e.Stylizer.fontMetrics.root
+		}
+		if metrics, ok := e.rememberedFontMetrics(); ok {
+			return metrics.root
+		}
 	}
 	scale := e.UIScale()
 	for ; e != nil; e = e.Parent.Value() {
@@ -151,12 +221,18 @@ func (e *Element) CSSFontSize() float32 {
 	if e.Stylizer.fontMetrics.valid {
 		return e.Stylizer.fontMetrics.size
 	}
+	if metrics, ok := e.rememberedFontMetrics(); ok {
+		return metrics.size
+	}
 	return e.ResolveFontSize(e.cssMetricDeclaration("font-size"))
 }
 
 // InheritedFontSize resolves this element's own declaration during a
 // parent-to-child font update, including relative sizes and animated values.
 func (e *Element) InheritedFontSize(parent, root float32) float32 {
+	if metrics, ok := e.rememberedFontMetrics(); ok && metrics.parent == parent && metrics.root == root {
+		return metrics.size
+	}
 	return e.cssMetricDeclaration("font-size").FontSize(e.fontContext(parent, root))
 }
 
@@ -202,7 +278,11 @@ func (e *Element) CSSLineHeight() float32 {
 // CollapseHTMLWhitespace keeps boundary separators and authored text separate.
 // The formatter, not the parser, removes spaces at line boundaries.
 func CollapseHTMLWhitespace(data string) string {
+	if isCollapsedHTMLWhitespace(data) {
+		return data
+	}
 	var b strings.Builder
+	b.Grow(len(data))
 	space := false
 	for _, r := range data {
 		ws := r == ' ' || r == '\t' || r == '\r' || r == '\n' || r == '\f'
@@ -217,6 +297,38 @@ func CollapseHTMLWhitespace(data string) string {
 		}
 	}
 	return b.String()
+}
+
+// isCollapsedHTMLWhitespace reports whether CollapseHTMLWhitespace would
+// return data unchanged: its only whitespace is single spaces, and it is
+// valid UTF-8, which collapsing would otherwise repair. Whitespace is ASCII,
+// which no multi-byte rune contains, so the bytes can be checked one by one.
+func isCollapsedHTMLWhitespace(data string) bool {
+	space := false
+	for i := 0; i < len(data); i++ {
+		switch data[i] {
+		case ' ':
+			if space {
+				return false
+			}
+			space = true
+		case '\t', '\r', '\n', '\f':
+			return false
+		default:
+			space = false
+		}
+	}
+	return utf8.ValidString(data)
+}
+
+// collapsedData returns CollapseHTMLWhitespace(e.Data). Every restyle formats
+// the text nodes it reaches again, mostly with unchanged data, so the result
+// is kept until Data changes.
+func (e *Element) collapsedData() string {
+	if e.Data != e.collapsedFrom {
+		e.collapsed, e.collapsedFrom = CollapseHTMLWhitespace(e.Data), e.Data
+	}
+	return e.collapsed
 }
 
 func (e *Element) CSSWhiteSpace() string {
@@ -294,7 +406,7 @@ func (e *Element) LayoutText() string {
 		}
 		return strings.Join(lines, "\n")
 	}
-	text := CollapseHTMLWhitespace(e.Data)
+	text := e.collapsedData()
 	if d := e.doc.Value(); d != nil && d.StandardsMode {
 		if strings.HasPrefix(text, " ") {
 			if previous := e.inlineNeighbor(-1); previous == nil || endsWithCollapsibleSpace(previous) {

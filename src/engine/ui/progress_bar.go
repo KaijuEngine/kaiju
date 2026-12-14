@@ -48,7 +48,7 @@ func (p *ProgressBar) Init(fgTexture, bgTexture *rendering.Texture) {
 }
 
 func (b *ProgressBar) update(deltaTime float64) {
-	defer tracing.NewRegion("ProgressBar.update").End()
+	defer tracing.NewFineRegion("ProgressBar.update").End()
 	b.Base().ToPanel().update(deltaTime)
 	b.onLayoutUpdating()
 }

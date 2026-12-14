@@ -7,13 +7,12 @@
 package rendering
 
 import (
-	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
 	"sync"
-	"unsafe"
 	"weak"
 
 	"kaijuengine.com/engine/assets"
@@ -29,8 +28,7 @@ type Material struct {
 	pipelineInfo              ShaderPipelineDataCompiled
 	Shader                    *Shader
 	Textures                  []*Texture
-	Instances                 map[string]*Material
-	instanceKey               []byte
+	Instances                 map[MaterialInstanceKey]*Material
 	ViewModeOverrides         map[RenderViewMode]*Material
 	Root                      weak.Pointer[Material]
 	PrepassMaterial           weak.Pointer[Material]
@@ -72,22 +70,50 @@ type MaterialData struct {
 	CastsShadows      bool
 }
 
+// materialKeyTextures is how many textures a MaterialInstanceKey holds by
+// pointer. It covers every stock material, so their lookups allocate nothing.
+const materialKeyTextures = 8
+
+// MaterialInstanceKey identifies a material instance by the texture objects
+// it samples, in order. Texture objects survive asset renames and can share
+// an asset key (different filters), so their identities are compared, not
+// their keys. Text and UI ask for an instance for every glyph and box they
+// build, mostly ones that exist already, so finding an existing instance
+// must not allocate.
+type MaterialInstanceKey struct {
+	textures [materialKeyTextures]*Texture
+	count    int
+	// overflow holds the addresses of the textures past the first
+	// materialKeyTextures, for materials that sample more than that.
+	overflow string
+}
+
+func newMaterialInstanceKey(textures []*Texture) MaterialInstanceKey {
+	key := MaterialInstanceKey{count: len(textures)}
+	held := copy(key.textures[:], textures)
+	if rest := textures[held:]; len(rest) > 0 {
+		var overflow strings.Builder
+		for _, t := range rest {
+			fmt.Fprintf(&overflow, "%p;", t)
+		}
+		key.overflow = overflow.String()
+	}
+	return key
+}
+
+// CreateInstance returns the instance of m's root material that samples
+// textures, creating it on first use. Instances are shared by every caller
+// asking for the same texture objects.
 func (m *Material) CreateInstance(textures []*Texture) *Material {
 	defer tracing.NewRegion("Material.CreateInstance").End()
 	m = m.SelectRoot()
+	key := newMaterialInstanceKey(textures)
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
-	// Texture objects survive asset renames and can share a key (different
-	// filters). Encode their ordered identities into reusable root scratch.
-	// The map lookup borrows the bytes. Only an insertion copies the key.
-	m.instanceKey = m.instanceKey[:0]
-	for _, texture := range textures {
-		m.instanceKey = binary.LittleEndian.AppendUint64(m.instanceKey, uint64(uintptr(unsafe.Pointer(texture))))
-	}
-	if found := m.Instances[string(m.instanceKey)]; found != nil && slices.Equal(found.Textures, textures) {
+	if found := m.Instances[key]; found != nil && slices.Equal(found.Textures, textures) {
 		return found
 	}
-	// Keep the mutex, scratch and variant caches owned by the root.
+	// Keep the mutex and variant caches owned by the root.
 	instance := &Material{
 		Id: m.Id, shaderInfo: m.shaderInfo, renderPass: m.renderPass, pipelineInfo: m.pipelineInfo,
 		Shader: m.Shader, Textures: slices.Clone(textures), Root: weak.Make(m),
@@ -98,9 +124,9 @@ func (m *Material) CreateInstance(textures []*Texture) *Material {
 		instance.PrepassMaterial = weak.Make(pre.CreateInstance(textures))
 	}
 	if m.Instances == nil {
-		m.Instances = make(map[string]*Material)
+		m.Instances = make(map[MaterialInstanceKey]*Material)
 	}
-	m.Instances[string(m.instanceKey)] = instance
+	m.Instances[key] = instance
 	return instance
 }
 
@@ -127,7 +153,7 @@ func (d *MaterialData) CompileExt(assets assets.Database, device *GPUDevice, cop
 	defer tracing.NewRegion("MaterialData.CompileExt").End()
 	c := &Material{
 		Textures:          make([]*Texture, len(d.Textures)),
-		Instances:         make(map[string]*Material),
+		Instances:         make(map[MaterialInstanceKey]*Material),
 		ViewModeOverrides: make(map[RenderViewMode]*Material),
 		IsLit:             d.IsLit,
 		ReceivesShadows:   d.ReceivesShadows,
@@ -193,7 +219,6 @@ func (m *Material) Destroy(device *GPUDevice) {
 	m.Shader = nil
 	m.Textures = make([]*Texture, 0)
 	clear(m.Instances)
-	m.instanceKey = nil
 	clear(m.ViewModeOverrides)
 	clear(m.viewModePipelineMaterials)
 }
@@ -207,7 +232,7 @@ func (m *Material) OrderedUIVariant(template *Material, shaders *ShaderCache) *M
 	if root.orderedUI == nil {
 		info := root.shaderInfo
 		info.Name = "css-material:" + root.Id
-		v := &Material{Id: info.Name, shaderInfo: info, renderPass: template.renderPass, pipelineInfo: template.pipelineInfo, Instances: make(map[string]*Material)}
+		v := &Material{Id: info.Name, shaderInfo: info, renderPass: template.renderPass, pipelineInfo: template.pipelineInfo, Instances: make(map[MaterialInstanceKey]*Material)}
 		v.Shader = NewShader(info)
 		v.Shader.pipelineInfo = &v.pipelineInfo
 		v.Shader.renderPass = weak.Make(v.renderPass)

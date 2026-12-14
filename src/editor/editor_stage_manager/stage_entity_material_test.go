@@ -15,7 +15,7 @@ import (
 func TestStageEntityMaterialTextureOverridesIgnoresMaterialDefaults(t *testing.T) {
 	root := &rendering.Material{
 		Textures:  []*rendering.Texture{{Key: "old.png"}},
-		Instances: make(map[string]*rendering.Material),
+		Instances: make(map[rendering.MaterialInstanceKey]*rendering.Material),
 	}
 	instance := root.CreateInstance(root.Textures)
 
@@ -27,7 +27,7 @@ func TestStageEntityMaterialTextureOverridesIgnoresMaterialDefaults(t *testing.T
 func TestStageEntityMaterialTextureOverridesKeepsCustomInstanceTextures(t *testing.T) {
 	root := &rendering.Material{
 		Textures:  []*rendering.Texture{{Key: "default.png"}},
-		Instances: make(map[string]*rendering.Material),
+		Instances: make(map[rendering.MaterialInstanceKey]*rendering.Material),
 	}
 	instance := root.CreateInstance([]*rendering.Texture{{Key: "custom.png"}})
 

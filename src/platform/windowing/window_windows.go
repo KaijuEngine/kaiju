@@ -114,10 +114,14 @@ func (w *Window) monitorResolutions() []MonitorResolution {
 	return resolutions
 }
 
+// errInvalidDPMM is returned when a window, such as a headless one, has no
+// size in millimeters. It is made once, so asking does not allocate.
+var errInvalidDPMM = errors.New("invalid dpmm")
+
 func (w *Window) sizeMM() (int, int, error) {
 	dpmm := w.dotsPerMillimeter()
 	if dpmm <= 0 {
-		return 0, 0, errors.New("invalid dpmm")
+		return 0, 0, errInvalidDPMM
 	}
 	return int(float64(w.width) / dpmm), int(float64(w.height) / dpmm), nil
 }

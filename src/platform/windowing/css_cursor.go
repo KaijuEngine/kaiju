@@ -46,6 +46,9 @@ var releaseCSSCursors func(*Window)
 var applyPlatformCSSCursor func(*Window, *CSSCursor) bool
 
 func (w *Window) ApplyCSSCursor(c *CSSCursor) {
+	if !w.hasNative() {
+		return
+	}
 	if c == nil {
 		w.cursorStandard()
 		return

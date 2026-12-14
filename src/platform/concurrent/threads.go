@@ -59,6 +59,8 @@ func (t *Threads) Stop() {
 	t.mutex.Unlock()
 }
 
+// AddWork queues each function to run once on a worker. The slice is copied,
+// so callers may reuse it (and the function values in it) on the next call.
 func (t *Threads) AddWork(work []func(threadId int)) {
 	defer tracing.NewRegion("Threads.AddWork").End()
 	if len(work) == 0 {
@@ -107,12 +109,10 @@ func (t *Threads) pop() func(int) {
 }
 
 func (t *Threads) work(id int) {
-	defer func() {
-		t.mutex.Lock()
-		t.count--
-		t.cond.Broadcast()
-		t.mutex.Unlock()
-	}()
+	defer t.workerExited()
+	if t.cond == nil {
+		return // Start was called without Initialize
+	}
 	for {
 		t.mutex.Lock()
 		for !t.shutdown && t.queued == 0 {
@@ -128,4 +128,13 @@ func (t *Threads) work(id int) {
 			action(id)
 		}
 	}
+}
+
+func (t *Threads) workerExited() {
+	t.mutex.Lock()
+	t.count--
+	if t.cond != nil {
+		t.cond.Broadcast()
+	}
+	t.mutex.Unlock()
 }

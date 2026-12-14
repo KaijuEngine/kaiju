@@ -372,6 +372,7 @@ func (m *elementMotion) present() {
 		switch p.name {
 		case "font-size":
 			m.elm.UI.SetDirty(ui.DirtyTypeLayout)
+			invalidateFontMetrics()
 		case "display":
 			m.displaySampled()
 		}
@@ -734,6 +735,8 @@ func (d *Document) reconcileMotion(e *Element, before, next []style.Rule, first 
 		m = &elementMotion{doc: d, elm: e}
 		e.Stylizer.motion = m
 	}
+	// Motion writes declared properties between layout passes.
+	e.Stylizer.settled = settledStyle{}
 	m.depth = 0
 	for parent := e.motionParent(); parent != nil; parent = parent.motionParent() {
 		m.depth++
@@ -817,6 +820,7 @@ func (d *Document) reconcileMotion(e *Element, before, next []style.Rule, first 
 // ReleaseUI runs at pool reclamation. A queued cancellation can still
 // identify its DOM target after the underlying slot has been reused.
 func (s *ElementLayoutStylizer) ReleaseUI(u *ui.UI) {
+	s.settled = settledStyle{}
 	s.ReleaseStyle()
 	if e := s.element.Value(); e != nil && e.UI == u {
 		e.UI = nil

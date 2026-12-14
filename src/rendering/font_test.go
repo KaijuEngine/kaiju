@@ -24,7 +24,7 @@ func TestOverflowWrap(t *testing.T) {
 		{"a b/c", 4, 0, true, 2},
 		{"a\nb/c", 4, 0, true, 2},
 	} {
-		if got := cache.charCountInWidth(font, []rune(tc.text), tc.width, 1, tc.spacing, tc.breakWords); got != tc.want {
+		if got := cache.lineLength(font, tc.text, tc.width, 1, tc.spacing, tc.breakWords); got != tc.want {
 			t.Errorf("line length %+v = %d", tc, got)
 		}
 	}

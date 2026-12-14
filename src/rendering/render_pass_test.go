@@ -336,7 +336,7 @@ func TestUIClipScissorsAtPixelCenters(t *testing.T) {
 		{{0, 1, 30, 1}},
 	} {
 		pixels := make(map[[2]int]bool)
-		for r := range uiClipScissors(extent, axes) {
+		for _, r := range appendUIClipScissors(nil, extent, axes) {
 			for y := int(r.Offset.Y); y < int(r.Offset.Y)+int(r.Extent.Height); y++ {
 				for x := int(r.Offset.X); x < int(r.Offset.X)+int(r.Extent.Width); x++ {
 					point := [2]int{x, y}

@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"slices"
 	"testing"
 
 	"kaijuengine.com/engine"
@@ -28,40 +27,12 @@ func idlePanelManager(t testing.TB, count int) *Manager {
 	return man
 }
 
-func TestPanelManagerBatches(t *testing.T) {
-	// Shrink to an inline update, then grow back into cached jobs with
-	// different boundaries. Every root needs a clean and an input update.
-	man := idlePanelManager(t, 2*uiBatchSize+3)
-	panels := slices.Clone(man.itrRoots)
-	for _, count := range []int{2*uiBatchSize + 3, uiBatchSize, uiBatchSize + 1} {
-		for len(panels) > count {
-			man.Remove(panels[len(panels)-1])
-			panels = panels[:len(panels)-1]
-		}
-		for len(panels) < count {
-			p := man.Add().ToPanel()
-			p.Init(nil, ElementTypePanel)
-			p.Base().cleanDirty()
-			panels = append(panels, p.Base())
-		}
-		for _, e := range panels {
-			e.layout.Stylizer = &pendingStyleTestStylizer{pending: true}
-			e.flags.resetLastActive()
-		}
-		man.update(0)
-		if len(man.itrRoots) != count {
-			t.Fatalf("got %d roots, want %d", len(man.itrRoots), count)
-		}
-		for i, e := range man.itrRoots {
-			if e.layout.Stylizer.(*pendingStyleTestStylizer).pendingCalls != 1 || !e.flags.lastActive() {
-				t.Fatalf("root %d of %d did not complete both phases", i, count)
-			}
-		}
-	}
-}
+// idlePanelCount is enough panels that an update would spread them across
+// several workers if it visited them.
+const idlePanelCount = 64
 
 func TestIdlePanelsDoNotAllocate(t *testing.T) {
-	man := idlePanelManager(t, uiBatchSize)
+	man := idlePanelManager(t, idlePanelCount)
 	for _, panel := range man.itrRoots {
 		panel.layout.Stylizer = &pendingStyleTestStylizer{}
 	}
@@ -71,18 +42,31 @@ func TestIdlePanelsDoNotAllocate(t *testing.T) {
 }
 
 func TestHiddenManagerSkipsInputWorkers(t *testing.T) {
-	man := idlePanelManager(t, uiBatchSize+1)
+	man := idlePanelManager(t, elementsPerChunk+1)
+	last := man.itrAll[len(man.itrAll)-1]
+	setTestBackground(last.ToPanel())
+	last.flags.setHovering()
+	man.engaged[0] = append(man.engaged[0], last)
+	if !man.AnyHovered() {
+		t.Fatal("expected a hovered panel before hiding the overlay")
+	}
 	for _, panel := range man.itrAll {
 		panel.Entity().Deactivate()
-		panel.flags.resetLastActive()
 	}
-	last := man.itrAll[len(man.itrAll)-1]
-	man.hovered[0] = append(man.hovered[0], last)
-	man.updateJobs = nil
+	// Exercise targeted input on deactivation, idle and a forced full update.
+	all, targets := man.updateAllFn, man.updateTargetsFn
+	man.updateAllFn = func(int, int, int) { t.Error("dispatched full input workers") }
+	man.updateTargetsFn = func(int, int, int) { t.Error("dispatched targeted input workers") }
 	man.update(0)
-	if len(man.updateJobs) != 0 || len(man.Hovered()) != 0 {
-		t.Fatal("hidden overlay dispatched input workers or retained stale hover state")
+	man.update(0)
+	man.fullUpdates = true
+	man.update(0)
+	man.fullUpdates = false
+	man.updateAllFn, man.updateTargetsFn = all, targets
+	if man.AnyHovered() {
+		t.Fatal("hidden overlay retained stale hover state")
 	}
+	last.flags.resetLastActive()
 	last.Entity().Activate()
 	man.update(0)
 	if !last.flags.lastActive() {

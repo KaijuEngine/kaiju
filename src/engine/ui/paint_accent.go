@@ -8,14 +8,16 @@ import (
 
 // An explicit auto stops inheritance. Removing a declaration restores it.
 func (p *Panel) SetAccentColor(color matrix.Color, auto bool) {
-	if s := p.paintState(true); s != nil {
+	if s := p.paintState(true); s != nil && (s.accent != color || !s.hasAccent || s.autoAccent != auto) {
 		s.accent, s.hasAccent, s.autoAccent = color, true, auto
+		p.Base().paintSubtreeChanged() // Descendant controls inherit it.
 	}
 }
 
 func (p *Panel) ResetAccentColor() {
-	if s := p.paintState(false); s != nil {
+	if s := p.paintState(false); s != nil && s.hasAccent {
 		s.hasAccent = false
+		p.Base().paintSubtreeChanged()
 	}
 }
 

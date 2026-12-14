@@ -223,7 +223,7 @@ func newConstraintRendererTestStage() (*engine.Host, *editor_stage_manager.Stage
 	setHostField(host, "meshCache", rendering.NewMeshCache(nil, host.AssetDatabase()))
 	host.MaterialCache().AddMaterial(&rendering.Material{
 		Id:        assets.MaterialDefinitionEdTransformWire,
-		Instances: make(map[string]*rendering.Material),
+		Instances: make(map[rendering.MaterialInstanceKey]*rendering.Material),
 	})
 	history := &memento.History{}
 	history.Initialize(64)

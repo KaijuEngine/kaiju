@@ -46,7 +46,13 @@ func (o Origin) rank() int {
 // Cascade returns matching declarations in increasing priority. Conditional
 // winners remain available until the element's current state is known.
 func Cascade(in []Rule) []Rule {
-	out := slices.DeleteFunc(slices.Clone(in), func(r Rule) bool { return r.Invalid })
+	return CascadeInPlace(slices.Clone(in))
+}
+
+// CascadeInPlace is Cascade for a caller done with rules: it reorders and
+// overwrites them instead of copying them.
+func CascadeInPlace(rules []Rule) []Rule {
+	out := slices.DeleteFunc(rules, func(r Rule) bool { return r.Invalid })
 	slices.SortStableFunc(out, CompareCascade)
 	// Keep a winner per state so the stylizer still tracks events such as
 	// mouse exit while a stronger class rule overrides every hover style.
@@ -56,25 +62,28 @@ func Cascade(in []Rule) []Rule {
 		state    RuleInvoke
 		origin   Origin
 	}
-	claimed := make(map[key]bool, len(out))
+	// An element matches a few dozen declarations, so a list searched in
+	// order is cheaper than a map.
+	var claimedSpace [64]key
+	claimed := claimedSpace[:0]
 	first := len(out)
 	for i := len(out) - 1; i >= 0; i-- {
-		r := out[i]
+		r := &out[i]
 		k := key{property: r.Property, state: r.Invocation}
 		// Keep the winner from each origin until a custom property's state and
 		// any origin rollback have been resolved on its element.
 		if strings.HasPrefix(r.Property, "--") {
 			k.origin = r.Origin
 		}
-		if claimed[k] {
+		if slices.Contains(claimed, k) {
 			continue
 		}
 		first--
-		out[first] = r
-		claimed[k] = true
+		out[first] = *r
+		claimed = append(claimed, k)
 		for _, property := range shorthandLonghands[r.Property] {
 			k.property = property
-			claimed[k] = true
+			claimed = append(claimed, k)
 		}
 	}
 	clear(out[:first])

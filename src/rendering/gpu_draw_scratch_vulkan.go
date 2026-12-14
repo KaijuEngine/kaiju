@@ -17,7 +17,6 @@ type vulkanDrawScratch struct {
 	materials   []*Material
 	clears      []vk.ClearValue
 	descriptors descriptorBatch
-	ui          []uiDrawRange
 	specs       []combinedTargetSpec
 	signature   []byte
 	set         vk.DescriptorSet
@@ -27,6 +26,7 @@ type vulkanDrawScratch struct {
 	blit        vk.ImageBlit
 	scissor     vk.Rect2D
 	cascade     int
+	uiConstants uiPaintConstants // what the ordered UI pass last pushed
 }
 
 func (s *vulkanDrawScratch) begin(draws, clears int) {
