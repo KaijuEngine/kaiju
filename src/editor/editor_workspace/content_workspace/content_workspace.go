@@ -1025,8 +1025,8 @@ func (w *ContentWorkspace) openInEditor(cc content_database.CachedContent) {
 		ed = w.editor.Settings().AudioEditor
 	case content_database.Texture{}.TypeName():
 		ed = w.editor.Settings().ImageEditor
-	case content_database.ParticleSystem{}.TypeName():
-		w.editor.Events().OnRequestOpenParticleSystem.Execute(cc.Id())
+	case content_database.Effect{}.TypeName():
+		w.editor.Events().OnRequestOpenEffect.Execute(cc.Id())
 		return
 	case content_database.Material{}.TypeName():
 		fallthrough

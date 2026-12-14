@@ -10,7 +10,7 @@ import (
 
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
-	"kaijuengine.com/rendering/vfx"
+	"kaijuengine.com/vfx"
 )
 
 // Prepare one edit per owning file. Reference viewer children describe locations
@@ -204,13 +204,13 @@ func unsupportedGuidReference(kind string, data []byte, id string) (bool, error)
 				}
 			}
 		}
-	case "ParticleSystem":
-		var spec vfx.ParticleSystemSpec
-		if err := json.Unmarshal(data, &spec); err != nil {
+	case "Effect":
+		p, err := vfx.Parse(data)
+		if err != nil {
 			return false, err
 		}
-		for _, e := range spec {
-			if string(e.Texture) == id {
+		for i := range p.Layers() {
+			if p.Texture(i) == id {
 				return true, nil
 			}
 		}

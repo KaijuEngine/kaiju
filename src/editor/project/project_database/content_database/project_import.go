@@ -20,7 +20,7 @@ import (
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/fbx"
-	"kaijuengine.com/rendering/vfx"
+	"kaijuengine.com/vfx"
 )
 
 // ProjectImport is a read-only snapshot of one source and any companions.
@@ -196,13 +196,13 @@ func validateImport(name string, data []byte) error {
 			refs = append(refs, v)
 		}
 		return validateReferences(refs)
-	case ".particles":
-		var emitters vfx.ParticleSystemSpec
-		if err := json.Unmarshal(data, &emitters); err != nil || emitters == nil {
-			return errors.New("expected an array of particle emitters")
+	case ".vfx":
+		plan, err := vfx.Parse(data)
+		if err != nil {
+			return err
 		}
-		for _, e := range emitters {
-			if err := validateReferences([]string{string(e.Texture)}); err != nil {
+		for i := range plan.Layers() {
+			if err := validateReferences([]string{plan.Texture(i)}); err != nil {
 				return err
 			}
 		}

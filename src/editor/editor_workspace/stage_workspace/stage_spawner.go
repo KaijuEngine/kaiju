@@ -18,9 +18,10 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine_entity_data/content_id"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_light"
-	"kaijuengine.com/engine_entity_data/engine_entity_data_particles"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
@@ -192,8 +193,8 @@ func (w *StageWorkspace) spawnContentAtMouse(cc *content_database.CachedContent,
 		if eHitOk {
 			w.attachMaterial(cc, e)
 		}
-	case content_database.ParticleSystem:
-		w.spawnParticleSystem(cc, hit)
+	case content_database.Effect:
+		w.spawnEffect(cc, hit)
 	default:
 		slog.Error("dropping this type of content into the stage is not supported",
 			"id", cc.Id(), "type", cc.Config.Type)
@@ -254,8 +255,8 @@ func (w *StageWorkspace) spawnContentAtPosition(cc *content_database.CachedConte
 		w.spawnMesh(cc, point)
 	case content_database.Stage:
 		w.OpenStage(cc.Id())
-	case content_database.ParticleSystem:
-		w.spawnParticleSystem(cc, point)
+	case content_database.Effect:
+		w.spawnEffect(cc, point)
 	default:
 		slog.Error("double clicking this type of content is not supported",
 			"id", cc.Id(), "type", cc.Config.Type)
@@ -774,11 +775,11 @@ func (w *StageWorkspace) setEntityMaterial(e *editor_stage_manager.StageEntity, 
 	return true
 }
 
-func (w *StageWorkspace) spawnParticleSystem(cc *content_database.CachedContent, point matrix.Vec3) {
-	defer tracing.NewRegion("StageWorkspace.spawnParticleSystem").End()
+func (w *StageWorkspace) spawnEffect(cc *content_database.CachedContent, point matrix.Vec3) {
+	defer tracing.NewRegion("StageWorkspace.spawnEffect").End()
 	w.ed.History().BeginTransaction()
 	defer w.ed.History().CommitTransaction()
-	bindKey := engine_entity_data_particles.BindingKey()
+	bindKey := engine_entity_data_effect.BindingKey()
 	e, ok := w.createDataBoundEntity(cc.Config.Name, bindKey)
 	if !ok {
 		return
@@ -790,7 +791,7 @@ func (w *StageWorkspace) spawnParticleSystem(cc *content_database.CachedContent,
 	}
 	changeEvtId := w.ed.Events().OnContentChangesSaved.Add(func(id string) {
 		for _, de := range e.DataBindingsByKey(bindKey) {
-			if de.FieldValueByName("Id").(string) == id {
+			if de.FieldValueByName("Id") == content_id.Effect(id) {
 				data_binding_renderer.Updated(de, weak.Make(w.Host), e)
 			}
 		}

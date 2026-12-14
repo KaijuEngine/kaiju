@@ -1,92 +1,164 @@
 ---
-title: VFX Workspace | Kaiju Engine Editor
+title: VFX preview | Kaiju Engine Editor
 ---
 
-# VFX Workspace
-The VFX (Visual Effects) Workspace in the Kaiju Engine Editor is a specialized environment for creating and editing particle systems. Particle systems are used to generate visual effects such as smoke, fire, explosions, rain, and other dynamic graphical elements composed of many small particles.
+# Preview a windblown campfire
 
-## Overview
-A particle system consists of one or more emitters, each responsible for spawning and controlling particles. The VFX Workspace provides a real-time preview of your particle effects in the stage view, allowing you to see changes immediately as you adjust parameters.
+Open **VFX** to start the built-in campfire. Pause the effect to inspect a frame,
+reverse the wind to see the plume change direction, or restart to replay the
+same sequence. Restart keeps your current wind. **Load campfire** restores
+the authored values.
 
-## Accessing the VFX Workspace
-To open the VFX Workspace, click on the "VFX" workspace tab in the main menu bar. The workspace consists of three main areas:
-- **Stage View**: The central 3D view where particle effects are previewed
-- **Left Panel**: Particle system and emitter management
-- **Right Panel**: Emitter configuration settings
+## Make your own variation
 
-## Creating a New Particle System
-1. Switch to the VFX Workspace.
-2. Click on the "New" button on the left to create a new system
-3. The new particle system will open automatically, or you can open an existing one by selecting it from the Content Workspace.
+Copy [campfire.vfx](../../src/vfx/campfire.vfx) into your project's
+`Content` folder and open the imported effect in the Content workspace.
+Keep VFX open while you or an AI edits the project copy. The preview watches
+the source every 250 ms. A valid change starts a new simulation. If compilation
+fails, the previous effect keeps playing and the editor logs the error.
+The built-in demo is embedded at build time and has no watched source.
 
-## Managing Emitters
+Try changing `wind` to `[-1, 0, 0]`, reducing the smoke opacity keys by half,
+and increasing the spark rate to 50. Raise the spark capacity to 120 so the
+longest-lived sparks have room. Each layer has its own stream of random numbers
+derived from the effect seed and layer name, so edits to smoke leave the
+other layers reproducible.
 
-### Adding an Emitter
-1. In the left panel, click the "Add Emitter" button.
-2. A new emitter will be added to the particle system with default settings.
-3. Select the emitter to configure its properties in the right panel.
+Drag an effect asset onto a stage to place it. The effect follows the entity's
+world position. Previously emitted sprites stay in world space. The campfire's
+firelight is a glow sprite. The logs, stones and forest in the integration
+scene are test geometry and are separate from the effect.
 
-### Selecting an Emitter
-- Click on an emitter name in the left panel to select it.
-- The right panel will display all configurable properties for that emitter.
+## Version 1
 
-### Deleting an Emitter
-- Click the "X" button next to an emitter name in the left panel.
-- Confirm the deletion when prompted.
+An effect is a JSON object with a name, version, optional seed and wind, and
+one or more uniquely named layers. The old emitter array format and stage
+binding were removed. Reauthor existing effects and replace their bindings.
 
-## Emitter Configuration
-The right panel displays all configurable properties for the selected emitter, organized in collapsible sections.
+```json
+{
+  "version": 1,
+  "name": "Drifting sparks",
+  "seed": 715,
+  "wind": [1.2, 0, 0],
+  "layers": [{
+    "name": "Embers",
+    "capacity": 80,
+    "rate": 32,
+    "lifetime": [0.58, 2.4],
+    "radius": 0.28,
+    "velocity": [0, 2.2, 0],
+    "spread": [0.75, 0.91, 0.44],
+    "acceleration": [0, -1.2, 0],
+    "windResponse": 0.75,
+    "appearance": {
+      "shape": "spark",
+      "size": [0.036, 0.022, 0.004],
+      "aspect": 3.2,
+      "color": ["#ffda68", "#ff760b", "#ef2302"],
+      "opacity": [1, 0.88, 0],
+      "emission": 2.6
+    }
+  }]
+}
+```
 
-### Basic Properties
-- **Texture**: The texture applied to particles (select from content)
-- **Spawn Rate**: How often particles are spawned (particles per second)
-- **Particle Life Span**: How long each particle lives (in seconds)
-- **Life Span**: How long the emitter runs (0 for infinite)
-- **Offset**: Position offset from the emitter's origin
+| Field | Meaning |
+|---|---|
+| `capacity` | Maximum live sprites. Excess births are dropped without a backlog. |
+| `rate` | Positive births per second. Fractional births carry across ticks. |
+| `lifetime` | Positive minimum and maximum seconds, up to 3,600. |
+| `offset`, `radius` | XYZ displacement from the emitter and radius of a uniform horizontal disc. Zero radius emits from a point. |
+| `velocity`, `spread` | Initial XYZ units per second and independent random half-ranges. |
+| `acceleration`, `windResponse` | XYZ units per second squared plus the effect wind multiplied by the layer response. |
+| `appearance.shape` | Procedural mask, one of `flame`, `glow`, `smoke`, or `spark`. Flames and sparks follow projected velocity. |
+| `appearance.texture` | Optional project texture ID. Its red channel multiplies the procedural mask. |
+| `appearance.size`, `aspect` | Width keys in world units and height divided by width. Default aspect is 1. |
+| `appearance.color`, `opacity` | RGB hex keys and optional opacity keys from 0 to 1. Default opacity is 1. |
+| `appearance.emission` | RGB multiplier. Omitted or zero uses 1. |
 
-### Movement and Direction
-- **Direction Min/Max**: Minimum and maximum initial direction vectors
-- **Velocity Min/Max**: Minimum and maximum initial speed ranges
+The compiler bakes each curve from 1–256 evenly spaced linear keys across
+particle age. A plan supports up to 128 layers and 1,048,576 reserved sprites.
+The simulation advances at 60 Hz and limits catch-up to 250 ms per call.
 
-### Appearance
-- **Opacity Min/Max**: Initial opacity range for particles
-- **Color**: Base color of particles
-- **Fade Out Over Life**: Whether particles fade to transparent over their lifetime
+## Go playback
 
-### Path Functions
-- **Path Function Name**: Select a predefined path (e.g., "Circle", "None")
-- **Path Function Offset**: Starting point on the path
-- **Path Function Scale**: Size multiplier for the path
-- **Path Function Speed**: Speed of movement along the path
+Compile once with `vfx.Parse` for JSON, `vfx.Compile` for Go definitions, or
+`effects.Load(host, id)` for imported content. Reserve the number of concurrent
+plays you need. The rendering pool has a total budget of 1,048,576 sprites.
+Call pool and playback methods on the host thread.
 
-### Emission Control
-- **Burst**: Whether to emit all particles at once
-- **Repeat**: Whether the emitter repeats after its life span
+```go
+// Import kaijuengine.com/engine/effects, kaijuengine.com/vfx and kaijuengine.com/matrix.
+plan, err := vfx.Campfire()
+if err != nil {
+    return err
+}
+pool, err := effects.Reserve(host, plan, 8)
+if err != nil {
+    return err
+}
+host.OnClose.Add(pool.Close)
 
-## Previewing Effects
-Particle systems are automatically previewed in the stage view. The emitter is positioned at the camera's look-at point, allowing you to see effects in real-time as you adjust parameters.
+fire, ok := pool.Acquire()
+if ok {
+    fire.Attach(entity)
+    fire.SetWind(matrix.Vec3{1.2, 0, 0})
+    entity.OnDestroy.Add(fire.Close)
+}
+```
 
-- Move the camera to change the viewing angle
-- Effects update immediately when you change settings
-- Use the stage controls to navigate around the effect
+A lease ends at `fire.Close()`. Stale leases cannot change a later playback.
+A standalone effect can use `effects.New(host, plan)`. For manual playback,
+call `Step(dt, origin)` instead of attaching an entity. For GPU-free simulations
+use `plan.NewPool(count)`, acquire a player, inspect `Sprites(i)` and
+`Dropped(i)`, then call `Release()`. Borrow the sprite slice only until the
+next mutation.
 
-## Saving Particle Systems
-1. Make sure you have a name entered in the "Particle system" field at the top of the left panel.
-2. Click the "Save" button to save your changes.
-3. The particle system will be saved as content and can be used in your game.
+## Reproduce the checks
 
-## Advanced Features
+From the repository root in PowerShell with Go 1.27 and the Vulkan SDK installed, run
 
-### Custom Path Functions
-You can register custom path functions using `vfx.RegisterPathFunc()`. These functions define how particles move over time, allowing for complex behaviors like spirals, waves, or custom patterns.
+```powershell
+$env:CGO_ENABLED = '0'
+Set-Location src
+go test ./vfx ./engine/effects ./rendering
+go test ./vfx -bench . -benchmem -count=5
+go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
+Set-Location ..
+.\kaijuengine.com.exe -integrationtest=campfire
+.\kaijuengine.com.exe -integrationtest=campfire-alloc
+.\kaijuengine.com.exe -integrationtest=effect-preview
+```
 
-### Performance Considerations
-- Higher spawn rates and longer life spans increase performance requirements
-- Use texture atlasing for multiple particle types
+The campfire test writes `campfire.png`. Set `KAIJU_CAMPFIRE_VIDEO` to a
+fresh MP4 path to record the wind reversal with FFmpeg. The allocation test
+warms 120 frames and measures 360 complete rendered frames, including a wind
+change. The editor test changes an imported source in an isolated project
+and writes `effect-preview.png`. CPU benchmarks measure one tick with births,
+deaths, motion, curve sampling and sprite preparation. They exclude graphics
+submission and GPU time.
 
-## Technical Details
-Particle systems are stored as JSON specifications containing an array of emitter configurations. Each emitter manages its own particle pool and rendering data. The system supports instanced rendering for efficient GPU utilization.
+## Phase 1 baseline
 
-Emitters can be configured with various properties to control particle behavior, appearance, and movement patterns. Path functions allow for procedural animation of particle positions over time.
+Measured on Windows amd64 with Go 1.27.0, CGO disabled and a Ryzen 9 7900X.
+The CPU results are medians of five runs of the commands above, using a
+single simulation thread. The two population tests continuously replace
+one second of uniformly aged sprites at the specified rate.
 
-The VFX (Visual Effects) Workspace in the Kaiju Engine Editor is a specialized environment for creating and editing particle systems. Particle systems are used to generate visual effects such as smoke, fire, explosions, rain, and other dynamic graphical elements composed of many small particles.
+| Workload | CPU time per tick | Observed range | Heap allocations per tick |
+|---|---:|---:|---:|
+| Five-layer campfire | 1.072 µs | 0.993–1.219 µs | 0 |
+| 100,000 live sprites | 0.386 ms | 0.365–0.437 ms | 0 |
+| 1,000,000 live sprites | 5.674 ms | 4.402–6.108 ms | 0 |
+
+The 100,000-sprite workload met the initial 0.5 ms target. The million-sprite
+workload exceeded the 3 ms target. At this scale the simulation touches
+72 MB of sprite and lifetime records per tick before frame capture.
+Measure memory traffic and worker scaling before adding architecture-specific
+kernels.
+
+In a separate debug/editor Vulkan run at 1280×720, the campfire scene recorded
+zero Go heap allocations, bytes allocated and collections over 360 warmed
+frames. This measures the running scene. Compilation, registration, source
+reload, video recording and driver memory allocation are outside that check.

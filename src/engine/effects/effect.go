@@ -1,0 +1,222 @@
+// Package effects bridges compiled VFX to Kaiju's asset and drawing systems.
+package effects
+
+import (
+	"fmt"
+
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/textures"
+	"kaijuengine.com/vfx"
+)
+
+func Load(host *engine.Host, id string) (*vfx.Plan, error) {
+	data, err := host.AssetDatabase().Read(id)
+	if err != nil {
+		return nil, err
+	}
+	return vfx.Parse(data)
+}
+
+// Pool retains drawing registrations and simulation storage between plays.
+// It and its leases belong to the host thread. Close the pool on scene teardown.
+type Pool struct {
+	players    *vfx.Pool
+	slots      []binding
+	cancel     func()
+	standalone bool
+}
+
+type binding struct {
+	player  vfx.Player
+	batches []rendering.SpriteBatch
+	entity  *engine.Entity
+}
+
+// Playback is a lease on one renderer binding. Close returns it to its pool.
+type Playback struct {
+	player vfx.Player
+	pool   *Pool
+}
+
+// New is a convenience for one long-lived effect. For repeated plays use Reserve.
+func New(host *engine.Host, p *vfx.Plan) (*Playback, error) {
+	pool, err := Reserve(host, p, 1)
+	if err != nil {
+		return nil, err
+	}
+	pool.standalone = true
+	b, _ := pool.Acquire()
+	return &b, nil
+}
+
+func Reserve(host *engine.Host, p *vfx.Plan, count int) (*Pool, error) {
+	if p == nil || p.Capacity() == 0 || count <= 0 || count > vfx.MaxParticles/p.Capacity() {
+		return nil, fmt.Errorf("invalid effect or pool capacity exceeds %d sprites", vfx.MaxParticles)
+	}
+	// Weighted transparency loads the world color and depth attachments.
+	base, err := host.MaterialCache().Material(assets.MaterialDefinitionBasic)
+	if err != nil {
+		return nil, err
+	}
+	mat, err := host.MaterialCache().Material(assets.MaterialDefinitionVFX)
+	if err != nil {
+		return nil, err
+	}
+	mesh := rendering.NewMeshQuad(host.MeshCache())
+	draws := make([]rendering.Drawing, count*p.Layers())
+	for i := range p.Layers() {
+		texID := p.Texture(i)
+		if texID == "" {
+			texID = assets.TextureSquare
+		}
+		tex, err := host.TextureCache().Texture(texID, textures.TextureFilterLinear)
+		if err != nil {
+			return nil, fmt.Errorf("layer %q: %w", p.LayerName(i), err)
+		}
+		draws[i] = rendering.Drawing{Mesh: mesh, Material: mat.CreateInstance([]*rendering.Texture{tex}), SkipShadows: true}
+	}
+	pool := reserveBindings(p, count)
+	for j := range pool.slots {
+		for i := range p.Layers() {
+			k := j*p.Layers() + i
+			draws[k] = draws[i]
+			draws[k].ShaderData = &pool.slots[j].batches[i]
+		}
+	}
+	host.Drawings.RequireWorldPass(base)
+	host.Drawings.AddDrawings(draws)
+	pool.cancel = host.AddAnimationUpdate(pool.update)
+	return pool, nil
+}
+
+// Associate each render stream with its fixed backing array before the
+// first capture so per-view buffers can reserve the complete budget.
+func reserveBindings(p *vfx.Plan, count int) *Pool {
+	pool := &Pool{players: p.NewPool(count), slots: make([]binding, count)}
+	batches := make([]rendering.SpriteBatch, p.Layers()*count)
+	for range count {
+		player, _ := pool.players.Acquire()
+		slot := &pool.slots[player.Index()]
+		slot.player = player
+		slot.batches, batches = batches[:p.Layers():p.Layers()], batches[p.Layers():]
+		for i := range slot.batches {
+			batch := &slot.batches[i]
+			batch.Setup()
+			batch.Sprites = player.Sprites(i)
+		}
+	}
+	for i := range pool.slots {
+		pool.slots[i].player.Release()
+	}
+	return pool
+}
+
+func (p *Pool) Acquire() (Playback, bool) {
+	if p.players == nil {
+		return Playback{}, false
+	}
+	player, ok := p.players.Acquire()
+	if !ok {
+		return Playback{}, false
+	}
+	p.slots[player.Index()].player = player
+	b := Playback{player: player, pool: p}
+	b.SetVisible(true)
+	return b, true
+}
+
+func (p *Pool) update(dt float64) {
+	for i := range p.slots {
+		slot := &p.slots[i]
+		if e := slot.entity; e != nil {
+			b := Playback{player: slot.player, pool: p}
+			active := e.IsActive() && !e.IsDestroyed()
+			b.SetVisible(active)
+			if active {
+				b.Step(dt, e.Transform.WorldPosition())
+			}
+		}
+	}
+}
+
+func (p *Pool) Close() {
+	if p.cancel != nil {
+		p.cancel()
+		p.cancel = nil
+	}
+	for i := range p.slots {
+		slot := &p.slots[i]
+		slot.player.Release()
+		for j := range slot.batches {
+			slot.batches[j].Destroy()
+		}
+	}
+	p.players = nil
+	p.slots = nil
+}
+
+func (b *Playback) SetWind(w matrix.Vec3) bool { return b.player.SetWind(w) }
+
+func (b *Playback) Restart() {
+	b.player.Restart()
+	b.sync()
+}
+
+func (b *Playback) Step(dt float64, origin matrix.Vec3) {
+	b.player.Step(dt, origin)
+	b.sync()
+}
+
+func (b *Playback) sync() {
+	if !b.player.Valid() {
+		return
+	}
+	batches := b.pool.slots[b.player.Index()].batches
+	for i := range batches {
+		batches[i].Sprites = b.player.Sprites(i)
+	}
+}
+
+func (b *Playback) SetVisible(visible bool) {
+	if !b.player.Valid() {
+		return
+	}
+	batches := b.pool.slots[b.player.Index()].batches
+	for i := range batches {
+		if visible {
+			batches[i].Activate()
+		} else {
+			batches[i].Deactivate()
+		}
+	}
+}
+
+// Attach follows the entity on the simulation clock. Pass nil for manual stepping.
+func (b *Playback) Attach(e *engine.Entity) {
+	if !b.player.Valid() {
+		return
+	}
+	b.pool.slots[b.player.Index()].entity = e
+	b.SetVisible(e == nil || e.IsActive())
+}
+
+// Close also releases the registrations for a standalone playback.
+func (b *Playback) Close() {
+	if !b.player.Valid() {
+		return
+	}
+	if b.pool.standalone {
+		b.pool.Close()
+		return
+	}
+	slot := &b.pool.slots[b.player.Index()]
+	slot.entity = nil
+	for i := range slot.batches {
+		batch := &slot.batches[i]
+		batch.Sprites = batch.Sprites[:0]
+	}
+	b.player.Release()
+}

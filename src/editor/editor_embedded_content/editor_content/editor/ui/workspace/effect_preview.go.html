@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+ <head>
+  <link rel="stylesheet" href="kaiju:theme" />
+  <style>
+   #previewPanel {
+    position: absolute;
+    top: var(--ed-menu-bar-height);
+    left: 0;
+    width: 17em;
+    padding: 0.7em;
+    color: white;
+   }
+   #effectName { width: 100%; margin-bottom: 0.7em; }
+   button { width: 100%; margin-bottom: 0.3em; }
+  </style>
+ </head>
+ <body>
+  <div id="previewPanel" class="edPanelBg">
+   <div id="effectName">Effect preview</div>
+   <button id="playback" onclick="pause">Pause</button>
+   <button onclick="restart">Restart</button>
+   <button onclick="wind">Reverse wind</button>
+   <button onclick="campfire">Load campfire</button>
+  </div>
+ </body>
+</html>

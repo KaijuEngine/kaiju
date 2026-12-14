@@ -202,7 +202,7 @@ func TestGuidBlockers(t *testing.T) {
 	guidWrite(t, p, "src/game.go", "orig.png")
 	guidWrite(t, p, "kaiju/main.go", "orig.png")
 	guidAsset(t, p, "RenderGraph", "foo.graph", `{"nodes":[{"values":{"tex":{"text":"orig.png"}}}]}`, "")
-	guidAsset(t, p, "ParticleSystem", "foo.vfx", `[{"Texture":"orig.png"}]`, "")
+	guidAsset(t, p, "Effect", "foo.vfx", `{"version":1,"name":"Test","layers":[{"name":"Sparks","capacity":1,"rate":1,"lifetime":[1,1],"appearance":{"shape":"spark","texture":"orig.png","color":["#ffffff"],"size":[1]}}]}`, "")
 	err := p.ChangeContentGuid("orig.png", "next")
 	for _, s := range []string{"src/game.go", "kaiju/main.go", "foo.graph", "foo.vfx"} {
 		if err == nil || !strings.Contains(err.Error(), s) {

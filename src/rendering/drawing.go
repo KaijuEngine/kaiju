@@ -166,6 +166,23 @@ func NewDrawings() Drawings {
 
 func (d *Drawings) HasDrawings() bool { return len(d.renderPassGroups) > 0 }
 
+// RequireWorldPass schedules the attachment producer even in a scene with
+// only transparent effects. An empty shader draw runs the pass clears without
+// submitting any geometry. Later opaque drawings join the same pass.
+func (d *Drawings) RequireWorldPass(material *Material) {
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	if g, ok := d.findRenderPassGroup(material.renderPass); ok {
+		g.layers |= RenderLayerWorld
+		return
+	}
+	d.renderPassGroups = append(d.renderPassGroups, RenderPassGroup{
+		renderPass: material.renderPass, layers: RenderLayerWorld,
+		draws: []ShaderDraw{NewShaderDraw(material)},
+	})
+	d.compilePasses()
+}
+
 func (d *Drawings) matchGroup(sd *ShaderDraw, dg *Drawing) int {
 	defer tracing.NewRegion("Drawings.matchGroup").End()
 	idx := -1
@@ -177,9 +194,10 @@ func (d *Drawings) matchGroup(sd *ShaderDraw, dg *Drawing) int {
 		}
 		return idx
 	}
+	_, sprites := dg.ShaderData.(*SpriteBatch)
 	for i := 0; i < len(sd.instanceGroups) && idx < 0; i++ {
 		g := &sd.instanceGroups[i]
-		if g.static == nil && g.Mesh == dg.Mesh &&
+		if g.spriteBatch == sprites && g.static == nil && g.Mesh == dg.Mesh &&
 			g.EffectiveLayer() == dg.EffectiveLayer() &&
 			(g.MaterialInstance == dg.Material || g.MaterialInstance.Root.Value() == dg.Material) {
 			idx = i

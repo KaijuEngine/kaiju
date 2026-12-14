@@ -358,7 +358,7 @@ func (g *GPUDevice) blitTargetsToRenderTargetImpl(passes []*RenderPass, target *
 }
 
 func (group *DrawInstanceGroup) retireEmptyStatic(retire func(*DrawInstanceViewState)) {
-	if group.static != nil && group.IsEmpty() {
+	if (group.static != nil || group.spriteBatch) && group.IsEmpty() {
 		for _, state := range group.viewStates {
 			retire(state)
 		}
