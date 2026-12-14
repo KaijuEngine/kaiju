@@ -113,6 +113,7 @@ Use `help` to look up a method's `effect` and usage. For example, ask for `anima
 | --- | --- |
 | `inspect` | `{"query":"animation.sample","params":{"id":"Lift","time":0.5}}` |
 | `execute` | `{"script":"return kaiju.animation.sample(kaiju.params())","params":{"id":"Lift","time":0.5}}` |
+| [Lighting](lighting.md) in a headless session | Use `inspect` with `{"query":"render.settings"}` and `capture` with `{"target":"production"}` for a lit Vulkan preview. |
 | `capture` in a headless session | `{"target":"material","time":0.5,"width":800,"height":500}` |
 
 Pass inputs as a JSON object in `params` to keep data separate from Lua source. Only operations marked `read` are available for general inspection. Session discovery is always available. See [project imports](automation_assets.md) for reviewing source files and [UI authoring](automation_ui.md) for previewing a draft and returning the `ui` image with `execute`.

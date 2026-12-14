@@ -119,7 +119,7 @@ var tools = []tool{
 		"query": {"string", "Namespace or search term."},
 	}, nil}},
 	{"capture", "Capture a rendered frame as a PNG image.", schema{"object", map[string]property{
-		"target":    {"string", "Editor, viewport, ui, vfx, game window or offline geometry pass."},
+		"target":    {"string", "Editor, viewport, ui, vfx, game window, headless production (Vulkan with shadows) or offline geometry pass."},
 		"time":      {"number", "Sample VFX or offscreen transform clips at this time in seconds."},
 		"times":     {"array", "VFX contact sheet sample times in seconds, in row-major order (up to 16)."},
 		"columns":   {"integer", "Columns for a VFX contact sheet."},
@@ -130,6 +130,9 @@ var tools = []tool{
 		"width":     {"integer", "Offscreen width in pixels."},
 		"height":    {"integer", "Offscreen height in pixels."},
 		"camera":    {"string", "Offscreen camera ID or name."},
+		"eye":       {"array", "Headless camera position [x,y,z]."},
+		"lookAt":    {"array", "Headless camera target [x,y,z]."},
+		"frames":    {"integer", "Production Vulkan timing samples after warmup (1 to 240)."},
 		"variation": {"string", "Name of a private offscreen preview."},
 		"settle":    {"integer", "Frames to wait before capture."},
 	}, nil}},

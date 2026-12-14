@@ -2,6 +2,8 @@
 
 Use the same Lua script in the Scripting workspace, in a terminal or from an [MCP client](automation_mcp.md). The four MCP tools are `help`, `inspect`, `execute` and `capture`. Choose a session before editing. Headless commands read the saved project. Attaching to an editor sees its unsaved changes and uses its undo stack.
 
+Use [Lighting](lighting.md) for per-game directional shadows, the Lighting workspace, `render.configure`, `render.save`, `render.profile` and production captures.
+
 ## Start as an agent
 
 Run the editor executable with `--help` for commands, `guide` for a standalone Markdown walkthrough or `help stage` for JSON examples from this build. None needs a project. New games include the walkthrough in `AGENTS.md` and a `CLAUDE.md` pointer. Templates can supply their own instructions. Opening and upgrading a project leave these files alone.
@@ -330,6 +332,7 @@ Use MCP `capture` or include `capture` options alongside `script` in `execute`. 
 | --- | --- |
 | Editor | `editor` for the window or `viewport` for the stage area. Open Stage for a viewport capture. Use `ui` after `kaiju.ui.preview{}` for the cropped UI preview. |
 | Instrumented game | `game` for a presented frame. |
+| Headless Vulkan scene | `production` runs the scene renderer with PBR materials and directional shadows on a hidden desktop surface. See [Lighting](lighting.md) for limits and timing options. |
 | Headless | `geometry`, `material`, `object_ids`, `normals`, `wireframe`, `depth` or `lighting`. Choose `width` and `height` from 1 to 2048, `camera` by ID or name, or `eye` and `lookAt` vectors. A named `variation` can be rendered before acceptance. |
 
 Windowless previews use Vulkan compute to rasterize project mesh triangles and basic colors. The response lists visible IDs, pixel bounds and object indices. The `object_ids` image encodes indices in RGB, least significant byte first. `lighting` shows a neutral directional light. Use `material` to sample the first texture with a color tint and basic lighting. Supply `time` in seconds to sample transform timelines on a temporary stage copy for any headless pass. These previews omit skeletal deformation, shadows and custom shader evaluation. Triangles crossing the camera plane can disappear. Use a live capture for final appearance.

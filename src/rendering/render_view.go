@@ -16,6 +16,7 @@ import (
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/rendering/lighting"
 )
 
 const DefaultRenderViewName = "default"
@@ -38,6 +39,7 @@ type IndirectLighting struct {
 }
 
 type RenderViewOptions struct {
+	Lighting            lighting.Profile
 	UIIsolation         bool // Render only CSS instances owned by this offscreen view.
 	Name                string
 	Target              *RenderTarget
@@ -58,12 +60,13 @@ type RenderViewOptions struct {
 }
 
 type RenderView struct {
-	geometry  geometryViewState
-	options   RenderViewOptions
-	order     uint64
-	enabled   bool
-	destroyed bool
-	mutex     sync.RWMutex
+	shadowLimit *int // Immutable depth allocation for packaged games.
+	geometry    geometryViewState
+	options     RenderViewOptions
+	order       uint64
+	enabled     bool
+	destroyed   bool
+	mutex       sync.RWMutex
 }
 
 type RenderViewFrame struct {
@@ -77,11 +80,16 @@ type RenderViewFrame struct {
 
 func newRenderView(options RenderViewOptions, order uint64) *RenderView {
 	options.LayerMask = normalizeRenderLayerMask(options.LayerMask)
-	return &RenderView{
+	v := &RenderView{
 		options: options,
 		order:   order,
 		enabled: true,
 	}
+	if options.Lighting.MemoryMiB != 0 {
+		v.options.Lighting = lighting.Profile{}
+		v.SetLighting(options.Lighting)
+	}
+	return v
 }
 
 func newRenderViewFrame(view *RenderView) RenderViewFrame {
@@ -267,7 +275,14 @@ func (v *RenderView) setOptions(options RenderViewOptions) {
 	v.mutex.Lock()
 	defer v.mutex.Unlock()
 	options.LayerMask = normalizeRenderLayerMask(options.LayerMask)
+	if options.Lighting.MemoryMiB == 0 {
+		options.Lighting = v.options.Lighting
+	}
 	v.options = options
+	if options.Lighting.MemoryMiB != 0 {
+		v.options.Lighting = lighting.Profile{}
+		v.applyLightingLocked(options.Lighting)
+	}
 	v.enabled = true
 	v.destroyed = false
 }
@@ -279,6 +294,7 @@ func (v *RenderView) markDestroyed() {
 }
 
 type RenderViewManager struct {
+	shadowLimit    *int
 	views          map[string]*RenderView
 	pendingDestroy map[*RenderView]struct{}
 	nextOrder      uint64
@@ -318,7 +334,11 @@ func (m *RenderViewManager) Create(options RenderViewOptions) (*RenderView, erro
 	if _, ok := m.views[options.Name]; ok {
 		return nil, fmt.Errorf("render view %q already exists", options.Name)
 	}
+	if err := checkShadowLimit(options.Lighting, m.shadowLimit); err != nil {
+		return nil, err
+	}
 	view := newRenderView(options, m.nextOrder)
+	view.shadowLimit = m.shadowLimit
 	m.nextOrder++
 	m.views[options.Name] = view
 	return view, nil
@@ -355,9 +375,13 @@ func (m *RenderViewManager) ReplaceDefault(options RenderViewOptions) (*RenderVi
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
 	m.ensureLocked()
+	if err := checkShadowLimit(options.Lighting, m.shadowLimit); err != nil {
+		return nil, err
+	}
 	view, ok := m.views[DefaultRenderViewName]
 	if !ok {
 		view = newRenderView(options, m.nextOrder)
+		view.shadowLimit = m.shadowLimit
 		m.nextOrder++
 		m.views[DefaultRenderViewName] = view
 	} else {
@@ -483,6 +507,11 @@ func (m *RenderViewManager) ensureLocked() {
 }
 
 func validateRenderViewOptions(options RenderViewOptions) error {
+	if options.Lighting.MemoryMiB != 0 {
+		if err := options.Lighting.Validate(); err != nil {
+			return err
+		}
+	}
 	if options.Name == "" {
 		return errors.New("render view name is required")
 	}

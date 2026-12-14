@@ -120,6 +120,7 @@ func New(windowName string, width, height, x, y int, adb assets.Database, platfo
 }
 
 type Options struct {
+	Hidden           bool
 	AutomaticScaling bool
 }
 
@@ -164,7 +165,9 @@ func NewWithOptions(windowName string, width, height, x, y int, adb assets.Datab
 	if w.fatalFromNativeAPI {
 		return nil, errors.New("failed to create the window context for " + windowName)
 	}
-	w.showWindow()
+	if !options.Hidden {
+		w.showWindow()
+	}
 	if w.fatalFromNativeAPI {
 		return nil, errors.New("failed to present the window " + windowName)
 	}

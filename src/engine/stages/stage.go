@@ -277,6 +277,7 @@ func EntityDescriptionArchiveDeserializer(rawData []byte) (EntityDescription, er
 }
 
 func (s *Stage) Load(host *engine.Host) LoadResult {
+	host.ApplyStageLighting(s.Id)
 	res := LoadResult{
 		EntitiesById: make(map[engine.EntityId]*engine.Entity),
 	}

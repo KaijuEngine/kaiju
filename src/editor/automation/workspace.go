@@ -63,7 +63,7 @@ var handleOperations = []session.Operation{
 }
 
 func Session(mode string, a Adapter, p Permissions) session.Session {
-	caps := []string{"stage", "assets", "history", "animation", "ui", "vfx", components.Capability}
+	caps := []string{"lighting", "stage", "assets", "history", "animation", "ui", "vfx", components.Capability}
 	if p.Save {
 		caps = append(caps, "save")
 	}
@@ -81,6 +81,9 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	}
 	for _, op := range handleOperations {
 		register(method{Operation: op})
+	}
+	for _, m := range lightMethods {
+		register(m)
 	}
 	for _, m := range documentMethods {
 		register(m)
@@ -124,7 +127,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	if mode == "headless" {
 		s.Capture = w.capture
 		s.Capabilities = append(s.Capabilities, "capture")
-		s.Operations = append(s.Operations, session.Operation{Name: "capture", Usage: "Windowless Vulkan geometry preview. Choose target geometry, material (first texture and tint), depth, object_ids, normals, lighting or wireframe. Optional width, height, camera, eye, lookAt, variation and time in clip seconds. Target vfx gives a CPU sprite diagnostic of the current preview, path or variation. Use time or times and columns, optional layer."})
+		s.Operations = append(s.Operations, session.Operation{Name: "capture", Usage: "Use target production for the Vulkan scene renderer with lights and shadows, or a windowless Vulkan geometry preview. Choose target geometry, material (first texture and tint), depth, object_ids, normals, lighting or wireframe. Optional width, height, camera, eye, lookAt, variation and time in clip seconds. Target vfx gives a CPU sprite diagnostic of the current preview, path or variation. Use time or times and columns, optional layer."})
 	}
 	return s
 }
@@ -134,18 +137,21 @@ type variation struct {
 	source, version string
 }
 type workspace struct {
-	fx       effectSession
-	a        Adapter
-	p        Permissions
-	variants map[string]variation
-	methods  map[string]method
+	previewLights *lightDraft
+	fx            effectSession
+	a             Adapter
+	p             Permissions
+	variants      map[string]variation
+	methods       map[string]method
 }
 type batch struct {
-	effect    effectBatch
-	schemas   project.ComponentBindings
-	schemaErr error
-	layout    authoring.UILayout
-	write     ContentWrite
+	light          *lightDraft
+	savingLighting bool
+	effect         effectBatch
+	schemas        project.ComponentBindings
+	schemaErr      error
+	layout         authoring.UILayout
+	write          ContentWrite
 	*workspace
 	ctx                                      context.Context
 	base, doc                                *Document
@@ -284,6 +290,25 @@ func (b *batch) Call(name string, a Args) (any, error) {
 func (b *batch) Commit() error {
 	if b.aborted {
 		return errors.New("transaction aborted")
+	}
+	if b.light != nil && b.light.changed && !b.savingLighting {
+		if b.write != nil {
+			return errors.New("preview lighting separately from content writes")
+		}
+		if err := b.independent(); err != nil {
+			return err
+		}
+		if b.action != "" || b.effect.commit != nil {
+			return errors.New("preview lighting separately")
+		}
+		if b.fx.live {
+			if _, err := b.a.Invoke(b.ctx, "render.configure", Args{"lighting": b.light.config, "before": b.base.Lighting}); err != nil {
+				return err
+			}
+		}
+		if !b.fx.live {
+			b.previewLights = b.light
+		}
 	}
 	if b.effect.commit != nil {
 		if err := b.ctx.Err(); err != nil {

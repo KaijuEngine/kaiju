@@ -1,5 +1,7 @@
 # Jungle Ruins GPU profile
 
+See [Lighting measurements](lighting.md#milestone-1-measurements) for game profile settings, matched visual comparisons and the 1080p traversal results.
+
 **The renderer is back at [Phase 8E](#phase-8e-spatial-foliage-culling).** It uses incremental shadows and native resolution. The benchmark retains native temporal pass timings and can still compare archived reports from both experiments.
 
 **[Phase 8E](#phase-8e-spatial-foliage-culling) reduced the 4K GPU frame from 23.91 to 23.10 ms.** Smaller frustum tests removed 18.2% of masked vertex invocations. All three timing pairs improved. The six largest full-detail cutouts retain every triangle and share their mesh buffers with the shadow passes.

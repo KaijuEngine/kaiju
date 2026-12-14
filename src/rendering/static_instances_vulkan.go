@@ -711,6 +711,15 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		if cascade, ok := shadowCascadeIndex(rp.construction.Name); ok {
 			if light := pass.light; light >= 0 {
 				m := lights.Lights[light].lightSpaceMatrix[cascade]
+				// Skip a whole ordered field before dispatch when even its
+				// largest placement falls below the far map's texel budget.
+				if limit := view.Options.Lighting.MinRadius; limit > 0 && paged && src.affine && cascade > 0 && cascade == view.shadowCascadeCount()-1 {
+					scale := shadowPixelScale(m)
+					if src.index.MaxRadiusSquared()*scale*scale < limit*limit {
+						state.geometry.culled = true
+						return true
+					}
+				}
 				area := g.passes.shadowUpdate
 				cover := g.passes.shadowCoverage
 				cropped := cover.w > 0 && src.pages != nil && src.affine

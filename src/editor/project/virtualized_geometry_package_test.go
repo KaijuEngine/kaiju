@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	vg "kaijuengine.com/rendering/virtual_geometry"
 	"kaijuengine.com/rendering/virtual_geometry/fixture"
@@ -18,6 +19,16 @@ func TestVirtualizedGeometryGamePackaging(t *testing.T) {
 		if err := root.MkdirAll(dir, 0755); err != nil {
 			t.Fatal(err)
 		}
+	}
+	lights := lighting.Default()
+	mobile, _ := lighting.Preset("performance")
+	lights = lights.With("test", "android", mobile, false)
+	rawLights, err := json.Marshal(lights)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = root.WriteFile(lighting.ProjectPath, rawLights, 0644); err != nil {
+		t.Fatal(err)
 	}
 	settings := vg.DefaultSettings()
 	settings.MinimumTriangles, settings.PixelError = 128, 1.75
@@ -63,6 +74,14 @@ func TestVirtualizedGeometryGamePackaging(t *testing.T) {
 	}
 	defer packed.Close()
 	for _, db := range []assets.Database{debug, packed} {
+		rawLights, err := db.Read(lighting.AssetKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotLights, err := lighting.Decode(rawLights)
+		if err != nil || gotLights.Default != lights.Default || gotLights.Resolve("test", "android") != mobile {
+			t.Fatalf("%T: lighting %#v, %v", db, gotLights, err)
+		}
 		data, err := db.Read(mesh.Id())
 		if err != nil {
 			t.Fatal(err)

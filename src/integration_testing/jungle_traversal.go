@@ -25,6 +25,7 @@ import (
 	"kaijuengine.com/platform/concurrent"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/tools/jungle"
 )
 
@@ -82,6 +83,7 @@ type jungleField struct {
 }
 
 type junglePrototype struct {
+	detail matrix.Float
 	grass  bool
 	bounds geometry.AABB
 	fields []jungleField
@@ -90,19 +92,21 @@ type junglePrototype struct {
 }
 
 type jungleWalk struct {
-	profile      jungleProfile
-	grassShadows bool
-	scene        *jungleSceneReport
-	output       string
-	legs         []jungle.TraversalLeg
-	custom       bool
-	pool, upload int
-	index        *jungle.ResidencyIndex
-	prototypes   []junglePrototype
-	selection    jungleSelection
-	window       jungle.ResidencyWindow
-	staged       int
-	opening      *image.RGBA
+	lighting       lighting.Profile
+	casterDistance matrix.Float
+	profile        jungleProfile
+	grassShadows   bool
+	scene          *jungleSceneReport
+	output         string
+	legs           []jungle.TraversalLeg
+	custom         bool
+	pool, upload   int
+	index          *jungle.ResidencyIndex
+	prototypes     []junglePrototype
+	selection      jungleSelection
+	window         jungle.ResidencyWindow
+	staged         int
+	opening        *image.RGBA
 }
 
 func traversalBudget(key string, fallback, limit int) int {
@@ -118,7 +122,23 @@ func traversalBudget(key string, fallback, limit int) int {
 }
 
 func newJungleWalk(c *jungle.Camera, r *jungleSceneReport, output string) *jungleWalk {
-	w := &jungleWalk{scene: r, output: output}
+	w := &jungleWalk{scene: r, output: output, casterDistance: 192}
+	if name := os.Getenv("KAIJU_LIGHTING"); name != "" {
+		p, err := lighting.Preset(name)
+		if err != nil {
+			data, e := os.ReadFile(name)
+			if e != nil {
+				panic(e)
+			}
+			cfg, e := lighting.Decode(data)
+			if e != nil {
+				panic(e)
+			}
+			p = cfg.Default
+		}
+		w.lighting = p
+		w.casterDistance = p.CasterDistance()
+	}
 	// A failed startup or missing GPU timing must not leave an older pass.
 	w.write(&jungleWalkReport{SourceSHA256: r.SourceSHA256, SceneSHA256: r.SceneSHA256})
 	switch os.Getenv("KAIJU_JUNGLE_SHADOW_LOD") {
@@ -155,6 +175,7 @@ func (w *jungleWalk) initScene(meshes []jungle.Mesh, models [][]matrix.Mat4) {
 			continue
 		}
 		p := &w.prototypes[id]
+		p.detail = w.lighting.DetailScale()
 		p.grass = w.grassShadows && len(m.Sections) == 1 &&
 			(strings.HasPrefix(m.Name, "Grass_A_") || strings.HasPrefix(m.Name, "Grass_B_"))
 		p.bounds = geometry.AABBFromMinMax(m.Low, m.High)
@@ -181,6 +202,9 @@ func (w *jungleWalk) addPart(id int, t jungle.InstanceTier, d rendering.Drawing,
 // simplification stays tied to the same material and camera band.
 func (p *junglePrototype) shadowScale() matrix.Float {
 	if p.grass {
+		if p.detail > 0 {
+			return p.detail
+		}
 		return rendering.ShadowDetailScale
 	}
 	return 0
@@ -301,7 +325,11 @@ func (part *jungleFieldPart) cameraChild(f *jungleField, index int) rendering.Dr
 // Called before the first capture or after draining the render thread. Views
 // share the band selection, so no material section sees a partial change.
 func (w *jungleWalk) restage(c jungle.Camera, eye matrix.Vec3) {
-	w.window = c.Residency(eye, 8, 192)
+	distance := w.casterDistance
+	if distance == 0 {
+		distance = 192
+	}
+	w.window = c.Residency(eye, 8, distance)
 	w.staged = w.scene.StagedPlacements + w.selection.run(w.window)
 }
 
@@ -398,6 +426,7 @@ func (p *junglePrototype) selectPages(window jungle.ResidencyWindow) int {
 }
 
 type jungleWalkReport struct {
+	Lighting                                                    lighting.Profile
 	PacingBudgetMS                                              float64
 	GrassShadowLOD                                              bool
 	ReceiverCulling                                             bool
@@ -442,8 +471,13 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 	r.ShadowMode = configureJungleShadows(view, os.Getenv("KAIJU_JUNGLE_SHADOWS"))
 	receivers := os.Getenv("KAIJU_SHADOW_RECEIVERS") != "0"
 	view.SetShadowReceiverCulling(receivers)
+	if w.lighting.MemoryMiB != 0 {
+		if err := view.SetLighting(w.lighting); err != nil {
+			panic(err)
+		}
+	}
 	report := jungleWalkReport{ReceiverCulling: receivers, SourceSHA256: r.SourceSHA256, SceneSHA256: r.SceneSHA256, CameraSHA256: r.CameraSHA256, GPUName: r.GPUName, GoVersion: r.GoVersion,
-		GrassShadowLOD: w.grassShadows,
+		Lighting: w.lighting, GrassShadowLOD: w.grassShadows,
 		PacingBudgetMS: float64(pacing) / 1e6,
 		Width:          c.Width, Height: c.Height, PoolMiB: w.pool, UploadMiB: w.upload, Validation: r.Validation, TemporalAA: r.TemporalAA,
 		DriverVersion: r.DriverVersion, Warmup: r.Warmup, GOMAXPROCS: r.GOMAXPROCS, RenderThread: r.RenderThread,
@@ -684,7 +718,14 @@ func (w *jungleWalk) checkpoints(host *engine.Host, v *rendering.RenderView, c j
 			return
 		}
 		stats := v.GeometryStats()
-		if stats.PendingPages != 0 || stats.UploadedBytes != 0 || stats.CachedCascades != 3 {
+		expectedCache := rendering.MaxCascades
+		if w.lighting.MemoryMiB != 0 {
+			expectedCache = w.lighting.Cascades()
+			if !w.lighting.Cache {
+				expectedCache = 0
+			}
+		}
+		if stats.PendingPages != 0 || stats.UploadedBytes != 0 || stats.CachedCascades != expectedCache {
 			if hold > 360 {
 				panic(fmt.Sprintf("pose %d failed to settle: %+v", id, stats))
 			}

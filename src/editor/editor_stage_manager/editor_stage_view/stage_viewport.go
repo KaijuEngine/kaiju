@@ -7,8 +7,10 @@
 package editor_stage_view
 
 import (
+	"kaijuengine.com/rendering/lighting"
 	"log/slog"
 	"math"
+	"runtime"
 
 	"kaijuengine.com/editor/editor_controls"
 	"kaijuengine.com/editor/editor_settings"
@@ -467,10 +469,33 @@ func (v *StageView) ensureStageRenderTarget(viewport *stageRenderViewport) {
 			if err != nil {
 				slog.Error("failed to create stage render view", "error", err)
 			} else {
+				if v.host.LightingProfiles.Default.MemoryMiB > 0 {
+					view.SetLighting(v.host.LightingProfiles.Resolve(v.manager.StageId(), runtime.GOOS))
+				}
 				view.SetGeometryView(viewport.geometryMode)
 				view.SetGeometryFrozen(viewport.geometryFrozen)
 				viewport.renderView = view
 			}
+		}
+	}
+}
+
+// SetLightingProfiles updates all visible panes, including a Lighting workspace preview.
+func (v *StageView) SetLightingProfiles(cfg lighting.Config, saved bool) {
+	v.lightingStage = v.manager.StageId()
+	v.host.LightingProfiles = cfg
+	if saved {
+		v.SavedLighting = cfg
+	}
+	if v.OnLightingChange != nil {
+		v.OnLightingChange(cfg, saved)
+	}
+	v.PreviewLighting(cfg.Resolve(v.manager.StageId(), runtime.GOOS))
+}
+func (v *StageView) PreviewLighting(p lighting.Profile) {
+	for i := range v.stageViewports {
+		if view := v.stageViewports[i].renderView; view != nil {
+			view.SetLighting(p)
 		}
 	}
 }

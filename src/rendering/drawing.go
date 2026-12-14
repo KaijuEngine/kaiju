@@ -106,6 +106,9 @@ func (d *RenderPassGroup) hasDistortion(view RenderViewFrame, device *GPUDevice)
 }
 
 func (view RenderViewFrame) shadowCascadeCount() int {
+	if p := view.Options.Lighting; p.MemoryMiB != 0 {
+		return p.Cascades()
+	}
 	if camera := renderViewCameraForGlobals(view, nil); camera != nil {
 		return int(camera.NumCSMCascades())
 	}
@@ -322,6 +325,9 @@ func (d *Drawings) PreparePending(shadowCascades uint8) {
 			// index is a push constant and each group owns its own view streams.
 			var depth Drawing
 			for i := range uint8(MaxCascades) {
+				if lightDepthMaterial[i].Value() == nil {
+					break
+				}
 				depth = lightTransformDrawingToDepth(drawing, i, depth.ShaderData)
 				pending = append(pending, depth)
 			}

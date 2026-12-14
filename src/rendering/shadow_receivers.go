@@ -14,10 +14,7 @@ func receiverSlice(c *cascadeCameraKey, cascade int, m matrix.Mat4, size matrix.
 		c.view[3] != 0 || c.view[7] != 0 || c.view[11] != 0 || c.view[15] != 1 {
 		return shadowReceiverSlice{}, false
 	}
-	near := c.near
-	if cascade > 0 {
-		near = c.splits[cascade-1]
-	}
+	near := receiverNear(c.splits, c.near, cascade)
 	far := c.splits[cascade]
 	p := c.projections[cascade]
 	if !(c.near > 0 && near >= c.near && far > near && far <= c.far && c.far <= matrix.FloatMax) ||

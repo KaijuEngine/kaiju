@@ -34,6 +34,7 @@ import (
 	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/plugins"
 	"kaijuengine.com/rendering"
+	profiles "kaijuengine.com/rendering/lighting"
 )
 
 // FrameId is a unique identifier for a frame
@@ -75,6 +76,8 @@ func (c *hostCameras) NewFrame() {
 // global state. You can have multiple hosts in a program to isolate things like
 // windows and game state.
 type Host struct {
+	LightingProfiles profiles.Config
+	HiddenWindow     bool
 	// AutomaticWindowScaling must be set before Initialize.
 	AutomaticWindowScaling      bool
 	name                        string
@@ -205,7 +208,7 @@ func (host *Host) Initialize(width, height, x, y int, platformState any) error {
 		height = DefaultWindowHeight
 	}
 	win, err := windowing.NewWithOptions(host.name, width, height,
-		x, y, host.assetDatabase, platformState, windowing.Options{AutomaticScaling: host.AutomaticWindowScaling})
+		x, y, host.assetDatabase, platformState, windowing.Options{Hidden: host.HiddenWindow, AutomaticScaling: host.AutomaticWindowScaling})
 	if err != nil {
 		return err
 	}
@@ -259,7 +262,22 @@ func (host *Host) InitializeRenderer() error {
 		slog.Error("failed to initialize the font cache", "error", err)
 		return err
 	}
-	if err := rendering.SetupLightMaterials(host.MaterialCache()); err != nil {
+	capacity := rendering.MaxCascades
+	if host.assetDatabase.Exists(profiles.AssetKey) {
+		data, err := host.assetDatabase.Read(profiles.AssetKey)
+		if err != nil {
+			return err
+		}
+		cfg, err := profiles.Decode(data)
+		if err != nil {
+			return err
+		}
+		host.LightingProfiles = cfg
+		capacity = cfg.CapacityFor(runtime.GOOS)
+		host.RenderViews.SetShadowCapacity(capacity)
+		host.ApplyStageLighting("")
+	}
+	if err := rendering.SetupShadowCapacity(host.MaterialCache(), capacity); err != nil {
 		slog.Error("failed to setup the light materials", "error", err)
 		return err
 	}
@@ -306,6 +324,15 @@ func (host *Host) UIThreads() *concurrent.Threads {
 
 // Name returns the name of the host
 func (host *Host) Name() string { return host.name }
+
+func (host *Host) ApplyStageLighting(id string) {
+	if host.LightingProfiles.Default.MemoryMiB == 0 {
+		return
+	}
+	if v, ok := host.RenderViews.Default(); ok {
+		v.SetLighting(host.LightingProfiles.Resolve(id, runtime.GOOS))
+	}
+}
 
 func (host *Host) PrimaryCamera() cameras.Camera {
 	return host.Cameras.Primary.Camera

@@ -21,6 +21,7 @@ import (
 )
 
 type GPUDevice struct {
+	shadowCapacity             int
 	passes                     passScratch
 	submission                 submissionScratch
 	pacing                     framePacing
@@ -393,6 +394,12 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		return err
 	}
 	viewCamera := renderViewCameraForGlobals(view, camera)
+	profile := view.Options.Lighting
+	viewCamera = state.lights.profileCamera.configure(viewCamera, profile, g.shadowCapacity)
+	state.lights.sunOverride = matrix.Vec3{}
+	if profile.OverrideSun {
+		state.lights.sunOverride = profile.Sun()
+	}
 	viewLights := state.lights.captureGrid(viewCamera, lights, view.incrementalShadowView())
 	ubo := globalShaderDataForCamera(viewCamera, uiCamera, viewLights, runtime, screenSize)
 	if view.hasSky() {
@@ -403,6 +410,19 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 			view.IsEnabled() && viewCamera != nil && !viewCamera.IsOrthographic() &&
 			view.View.GeometryView() == GeometryShaded && !view.View.GeometryFrozen() {
 			g.temporal.prepare(g, view, &ubo)
+		}
+	}
+	// Two unused std140 components keep existing material layouts stable.
+	if profile.Enabled && ubo.CascadeCount > 0 {
+		if idx := viewLights.directionalShadowLightIndex(); idx >= 0 {
+			ubo.SceneIndirect[3] = profile.Contact
+			ubo.SceneSunRadiance[3] = matrix.Float(idx + 1)
+			if profile.Debug == "cascades" {
+				ubo.SceneIndirect[3] = -1
+			}
+			if profile.Debug == "contact" {
+				ubo.SceneIndirect[3] = -2 - profile.Contact
+			}
 		}
 	}
 	if view.Options.ClusteredLighting {

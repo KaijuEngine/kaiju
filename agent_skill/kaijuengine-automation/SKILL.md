@@ -65,6 +65,7 @@ return {id=box.id, summary=stage:summary()}
 | --- | --- |
 | Stage | Search `stage.components`, `stage.create` and `stage.set`. Read back IDs with `stage.get`. |
 | Import | Review `assets.plan_import` with a project-relative source. Pass its revision to `assets.import`. Use the returned `action.id` in the next script. |
+| Lighting | Inspect `render.settings`. Preview with `render.configure`, then capture `production` headlessly or `viewport` in Stage or Lighting. Measure with `render.profile` and persist with `render.save` when authorized. |
 | Layout | Use `ui.open` or `ui.create`, edit and `ui.validate` within one script. Use `ui.preview` and capture `ui` in the editor, or finish with `ui.save`. |
 | Motion | Create transform tracks with `animation.create` and `animation.keyframe`. Compare `animation.sample` with headless `capture` at the same `time` in seconds. |
 | VFX library | Inspect `vfx.library` for presets, textures and layer recipes. Use `kaiju.vfx.create{preset="magma-vent"}` to copy a complete effect. Capture at the suggested `previewTime`. |

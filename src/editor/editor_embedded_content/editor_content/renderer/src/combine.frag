@@ -154,6 +154,39 @@ vec3 displayScene(vec4 scene, vec4 position, vec2 uv) {
 	return pbrLinearToSrgb(pbrAcesTonemap(linear * sceneHorizon.w));
 }
 
+// March from the visible surface toward the shadow-casting sun. Require
+// agreement in world space to avoid dark halos from unrelated silhouettes.
+float contactShadow(vec3 p, vec3 n, float reach, ivec2 size) {
+	vec3 sun = -lightInfos[int(sceneSunRadiance.w)-1].direction;
+	if (reach <= 0.0 || dot(n, sun) <= 0.0) return 0.0;
+	vec4 start = projection * (view * vec4(p, 1.0));
+	vec4 stepClip = projection * (view * vec4(sun * reach, 0.0));
+	float footprint = 2.0 * start.w / (abs(projection[1][1]) * float(size.y));
+	if (footprint > reach * 0.25) return 0.0;
+	for (int i = 1; i <= 8; i++) {
+		float t = float(i) / 8.0;
+		vec4 clip = start + t * stepClip;
+		vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+		if (clip.w <= 0.0 || any(lessThan(uv,vec2(0))) || any(greaterThanEqual(uv,vec2(1)))) break;
+		vec4 hit = texelFetch(textures[1], ivec2(uv * vec2(size)), 0);
+		if (!isOccupied(gBufferFlags(hit))) continue;
+		vec3 delta = hit.xyz - p;
+		vec3 error = delta - sun * (reach * t);
+		float thickness = max(footprint, reach * 0.08);
+		if (dot(delta,n) > max(0.002, footprint*0.45) && dot(error,error) < thickness*thickness)
+			return (1.0 - t*t) * (1.0 - smoothstep(0.1,0.25,footprint/reach));
+	}
+	return 0.0;
+}
+
+vec3 cascadeTint(vec4 p) {
+	float depth = cameraDepth(p);
+	if (cascadeCount > 0 && depth <= cascadePlaneDistances.x) return vec3(0.13,0.77,0.51);
+	if (cascadeCount > 1 && depth <= cascadePlaneDistances.y) return vec3(0.22,0.53,1.0);
+	if (cascadeCount > 2 && depth <= cascadePlaneDistances.z) return vec3(0.95,0.60,0.15);
+	return vec3(0.85,0.14,0.31);
+}
+
 void main() {
 	ivec2 gBufferMax = textureSize(textures[1], 0) - 1;
 	ivec2 texel = clamp(ivec2(gl_FragCoord.xy), ivec2(0), gBufferMax);
@@ -211,6 +244,21 @@ void main() {
 		return;
 	}
 	if (fragColor.a > 1.5) {
+		float control = sceneIndirect.w;
+		if (control != 0.0 && sceneSunRadiance.w > 0.0 && isOccupied(gBufferFlags(centerPos))) {
+			if (control == -1.0) {
+				outColor = vec4(mix(cascadeTint(centerPos),clamp(sceneColor.rgb,0.0,1.0),0.32),1.0);
+				return;
+			}
+			vec4 n = texelFetch(textures[2], texel, 0);
+			float shade = contactShadow(centerPos.xyz,n.xyz,control < 0.0 ? -control-2.0 : control,gBufferMax+1);
+			if (control < 0.0) {
+				outColor = vec4(vec3(1.0-shade),1.0);
+				return;
+			}
+			float directShare = indirectEnabled() ? 1.0-indirectResponse(n.w).x : 1.0;
+			sceneColor.rgb *= 1.0 - 0.65 * shade * directShare;
+		}
 		if (sceneSky.w > 0.0) {
 			sceneColor.rgb = indirectLighting(sceneColor.rgb, centerPos, texel, gBufferMax);
 #ifdef VFX_DISTORTION
