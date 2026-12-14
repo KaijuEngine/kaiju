@@ -27,6 +27,9 @@ type StaticInstances struct {
 	shadowStretch        matrix.Float
 	affine               bool
 	earlyDepth           bool
+
+	firstIndex, indexCount uint32 // zero count uses the complete mesh
+	spatial                *geometry.AABB
 }
 
 // SetShadowSection selects a different immutable mesh for one directional
@@ -62,8 +65,9 @@ func (s *StaticInstances) SetDepthOccluder(early bool) {
 // matrix without displacement. Small meshes and dense fields stay on the
 // regular GPU instance path. Call before submitting the drawing.
 func (s *StaticInstances) EnableRangeCulling() bool {
-	if s.pages != nil {
-		// Paged views own only a mapped header and a GPU-compacted stream.
+	if s.pages != nil || s.indexCount != 0 {
+		// The CPU range tree requires both the complete mesh and a
+		// writable instance stream. Paged views only map a header.
 		return false
 	}
 	if s.ranges != nil {
@@ -186,6 +190,34 @@ func (s StaticSection) Place(field *StaticInstances) *StaticInstances {
 	return v
 }
 
+// PlaceSpatial draws a triangle-aligned interval of a rigid mesh. Local must
+// enclose every referenced vertex in mesh space. The intervals of one mesh
+// share the prototype's detail band. Only the interval starting at zero
+// reports placement statistics. Give it the complete caster via SetShadowSection
+// and skip shadows on the other intervals.
+func (m *Mesh) PlaceSpatial(field *StaticInstances, firstIndex, indexCount uint32, local geometry.AABB) *StaticInstances {
+	v := (StaticSection{mesh: m}).Place(field)
+	total := uint64(m.MeshId.indexCount)
+	if len(m.pendingIndexes) != 0 {
+		total = uint64(len(m.pendingIndexes))
+	}
+	if indexCount == 0 || firstIndex%3 != 0 || indexCount%3 != 0 || uint64(firstIndex)+uint64(indexCount) > total {
+		panic("spatial section requires a nonempty triangle range within the mesh")
+	}
+	v.firstIndex, v.indexCount = firstIndex, indexCount
+	if v.pages != nil && v.affine && v.bounds.ContainsAABB(local) {
+		v.spatial = &local
+	}
+	return v
+}
+
+func (s *StaticInstances) drawIndexCount(mesh *Mesh) uint32 {
+	if s.indexCount != 0 {
+		return s.indexCount
+	}
+	return mesh.MeshId.indexCount
+}
+
 // MatchesModels lets a streaming caller retain an unchanged section, including
 // its GPU allocations, without exposing the mutable backing slice.
 func (s *StaticInstances) MatchesModels(models []matrix.Mat4) bool {
@@ -225,6 +257,7 @@ type staticInstanceView struct {
 
 type staticInstanceKey struct {
 	casterFrusta
+	section    *StaticInstances // immutable child bounds and first-child identity
 	hull       shadowHull
 	detail     scene_visibility.DetailBand
 	depth      staticDepthPush

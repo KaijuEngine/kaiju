@@ -1,6 +1,6 @@
 # Jungle Ruins GPU profile
 
-**[Phase 8C](#phase-8c-masked-camera-shading) points to camera geometry as the next target.** Even stripping masked foliage down to alpha coverage and basic outputs left the 4K GPU frame at 23.24 ms. This is a diagnostic result. The production rendering path and the [Phase 8B](#phase-8b-opaque-stems) cumulative image drift in 13 of 150 4K captures are unchanged.
+**[Phase 8E](#phase-8e-spatial-foliage-culling) reduced the 4K GPU frame from 23.91 to 23.10 ms.** Smaller frustum tests removed 18.2% of masked vertex invocations. All three timing pairs improved. The six largest full-detail cutouts retain every triangle and share their mesh buffers with the shadow passes.
 
 ## Phase 7 closeout
 
@@ -354,6 +354,66 @@ Set-Location ..
 
 Omit `-run` to verify the stored reports and rebuild the CSVs. `runs.csv` contains counter-free timings and `opaque_ms.csv` the median at each pose. `counters.csv` includes the nested timestamps and hardware counts. `bands.csv` aggregates paged work by prototype, section and detail band across the path. `nonpaged.csv` records the remaining masked work by pose. Each attribution directory retains `camera-geometry.json` with per-draw counts for individual poses. Use the normal cut executable for the separate all-pose quality capture below.
 
+## Phase 8E spatial foliage culling
+
+The [scene cooker](../../src/integration_testing/jungle_traversal.go) partitions the largest full-detail masked materials into [spatial ranges](../../src/tools/jungle/spatial_sections.go). Each split follows the longest axis of the triangle box centers. Every triangle keeps its three original corners and winding. After partitioning, one vertex remap puts nearby ranges close together in memory. Camera and shadow passes share the resulting mesh.
+
+The cooker splits full-detail cutouts with at least 131,072 triangles into ranges of at most 16,384 triangles. This selects six materials on RiverForest and QueenForest trees. The six meshes contain 2,467,439 referenced vertices and 1,198,117 triangles across 115 ranges. The three RiverForest leaf meshes split into 17, 17 and 18 ranges. Their triangle-weighted mean range diagonals are 25.6–26.2% of the corresponding prototype diagonal. Smaller bands keep sharing a single visibility result across compatible materials.
+
+The [compact placement shader](../../src/editor/editor_embedded_content/editor_content/renderer/src/scene_cells.comp) still selects detail using the complete prototype. For a partially visible leaf it transforms the range box by the placement's affine matrix, expands it for rounding and two pixels of temporal jitter, then tests the remaining frustum planes. Fully accepted leaves skip the extra model fetch. This refinement is restricted to rigid, depth-writing PBR camera ranges marked as occluders with no depth history. Other paths draw the complete set of ranges for each surviving placement.
+
+Only the first range registers the complete, unsplit caster on every cascade. It also reports the original section visibility, including placements that missed that first range. This keeps the independent full-scene visibility check intact. Triangle counts and GPU queries measure the work actually submitted by each range. The tagged attribution build identifies a range by mesh and first index, so a placement can contribute to several ranges of a material.
+
+### Camera work at 4K
+
+Separate counter captures on the RTX 4080 SUPER measured the following masked camera work. Each entry gives 8D → 8E in millions. The last column shows the output of clipping, which matched at every pose.
+
+| View | Input triangles | Vertex invocations | Clipped output, both |
+| --- | ---: | ---: | ---: |
+| Opening, pose 0 | 30.43 → 26.37 | 62.48 → 53.81 | 21.38 |
+| Turn, pose 24 | 35.29 → 31.04 | 73.37 → 64.22 | 25.65 |
+| Return, pose 136 | 30.56 → 26.49 | 62.74 → 54.07 | 21.50 |
+| Mean of 144 poses | 23.47 → 19.40 | 48.30 → 39.52 | 15.97 |
+
+Masked fragment invocations stayed close at 45.18M → 45.22M. Reordering cutouts can change which fragments reach the shader. Shadow inputs matched at all 144 poses. The cost of the finer camera test was 343 → 446 compact visibility dispatches per frame on average and 336 → 344 MiB of peak placement arena reservations. The arena excludes mesh buffers. A preliminary version uploaded separate camera meshes, duplicating over 250 MiB of vertex and index data. The shared ranges remove that duplication.
+
+The separate per-draw capture matched the ordinary counter run's masked input and clipping totals for every pose. Across all detail bands the three RiverForest prototypes went from 22.36M to 14.65M vertex invocations per frame, accounting for 87.7% of the reduction. Their full-detail band went from 13.88M to 6.17M (−55.5%). QueenForest went from 3.67M to 2.59M across all bands. The baseline here uses 8D's attribution capture with the camera cut fix enabled.
+
+### Timing against 8D
+
+The numbers below are the median of three per-launch means at 3840 × 2160, in milliseconds. Each pair compares an 8D build from `be00d5abf` with shared index ranges. Both ran the same 144-pose route after 180 warmup and 360 idle frames, with adaptive current depth, incremental shadows, TAA, a 32 MiB geometry pool and a 4 MiB upload budget. Timing excludes validation, hardware counters, per-draw readbacks and moving captures.
+
+| Camera leg | Poses | Opaque ms, 8D → 8E | GPU ms, 8D → 8E | Masked vertex invocations, millions |
+| --- | ---: | ---: | ---: | ---: |
+| Turn | 32 | 17.80 → 16.03 | 36.44 → 34.61 | 76.58 → 57.43 |
+| Canopy | 40 | 16.70 → 15.66 | 25.20 → 24.14 | 51.47 → 40.52 |
+| Foliage | 24 | 13.32 → 12.70 | 23.91 → 23.36 | 47.63 → 41.59 |
+| Aerial | 40 | 8.57 → 8.60 | 12.67 → 12.69 | 20.04 → 20.04 |
+| Return | 8 | 16.70 → 15.90 | 23.50 → 22.67 | 62.74 → 54.07 |
+| Full route | 144 | **14.12 → 13.30** | **23.91 → 23.10** | **48.30 → 39.52** |
+
+GPU time improved by 1.00, 0.92 and 0.66 ms in the three pairs. The difference between the medians was 0.81 ms (3.4%). Opaque time fell 5.8%. Total shadow time stayed near 6.31 ms. Mean wall time improved in all three pairs, with a median of 29.86 → 29.03 ms. The aerial leg submitted the same masked primitives and gained no time. These results cover one scene, GPU and resolution.
+
+### Validation
+
+All 150 images passed against 8D. Maximum RGB RMSE was 0.267 and the largest count of pixels with errors above eight was 464 of 8,294,400. The three timing pairs also passed all 18 checkpoint comparisons. The cumulative comparison against the original Phase 8 reference still failed on the same 13 images as 8D, with maximum RMSE 1.126 and 9,727 large errors. No additional image failed.
+
+The six 8E launches (three timings, counters, attribution and validation) and four baseline launches had zero Go heap allocations, bytes and GCs across 3,600 warmed idle frames, including 2,160 on 8E. Vulkan validation reported no errors or warnings. The forced and adaptive moving-occluder checks both passed with zero allocations over 360 exposed frames each. The offscreen Vulkan test checked device and host placement sources, mirrored and sheared transforms, jitter, LOD and frustum rejection.
+
+### Reproducing the 4K comparison
+
+Use a baseline directory containing the 8D executable named `kaijuengine.com.exe` and the matching `src/editor/editor_embedded_content/editor_content` tree. The Go migration at `be00d5abf` includes 8D. Build both executables with the same tags and Go version. The [spatial runner](../../src/tools/jungle/cmd/jungleprofile/spatial.go) snapshots both editor content trees so the baseline loads its own compute shaders. From the candidate checkout with the environment below, run
+
+```powershell
+Set-Location src
+go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
+go run ./tools/jungle/cmd/jungleprofile spatial -run -baseline C:\Benchmarks\kaiju-8d -exe ../kaijuengine.com.exe ../.cache/spatial-sweep
+go test -tags="debug,editor,filedrop,rawsrc" -count=1 ./integration_testing ./tools/jungle -run 'TestJungleSpatialDraws|TestJungleStemShadowBands|TestSpatialSections'
+Set-Location ..
+```
+
+Omit `-run`, `-baseline` and `-exe` to regenerate the CSVs from existing captures. The runner checks the scene and camera fingerprints, streaming workload, settled placement counts, shadow and solid input primitives and masked clipping output. It separates the counter captures from three timing pairs in baseline-first, candidate-first and baseline-first order. `runs.csv` gives the per-launch means, `summary.csv` the medians of those means and `counters.csv` the per-pose masked camera counters. Use the all-pose validation procedure below separately.
+
 ## Reproduce
 
 Run each example from the repository root. To test the profiling tools without a dataset or GPU, run `go test ./tools/jungle/cmd/jungleprofile` from `src`. The optimized shader test uses `glslc`, `spirv-val` and `spirv-dis` when available. Only the Blender [extraction step](jungle_ruins_benchmark.md#extract-once) uses Python.
@@ -380,7 +440,7 @@ go run ./tools/jungle/cmd/jungleprofile foliage -run ../.cache/foliage-sweep
 Set-Location ..
 ```
 
-All three modes accept `-out DIR` before the sweep directory to write CSVs separately. The resolutions and foliage modes accept `-exe PATH` to override the default `../kaijuengine.com.exe`. From `src`, use `go run ./tools/jungle/cmd/jungleprofile shaders DIR` or `go run ./tools/jungle/cmd/jungleprofile build DIR` to compile only the shader or geometry variants in a new directory.
+All four modes accept `-out DIR` before the sweep directory to write CSVs separately. The resolutions, foliage and spatial modes accept `-exe PATH` to override the default `../kaijuengine.com.exe`. From `src`, use `go run ./tools/jungle/cmd/jungleprofile shaders DIR` or `go run ./tools/jungle/cmd/jungleprofile build DIR` to compile only the shader or geometry variants in a new directory.
 
 For a single `jungle-traversal` or `jungle-scene` process, set `KAIJU_JUNGLE_RESOLUTION` to `1280x720`, `1920x1080`, `2560x1440` or `3840x2160`. An unset value preserves the normal integration window size.
 

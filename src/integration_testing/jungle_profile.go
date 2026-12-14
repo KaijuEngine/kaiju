@@ -14,8 +14,13 @@ import (
 )
 
 type jungleProfile struct {
-	meshes map[*rendering.Mesh]jungleProfileMesh
+	meshes map[jungleProfileKey]jungleProfileMesh
 	frames [][]rendering.JungleGeometry
+}
+
+type jungleProfileKey struct {
+	mesh  *rendering.Mesh
+	first uint32
 }
 
 type jungleProfileMesh struct {
@@ -36,13 +41,23 @@ type jungleGeometryRow struct {
 
 func (p *jungleProfile) register(mesh *rendering.Mesh, id int, name string, part *junglePart) {
 	if p.meshes == nil {
-		p.meshes = make(map[*rendering.Mesh]jungleProfileMesh)
+		p.meshes = make(map[jungleProfileKey]jungleProfileMesh)
 	}
+	if len(part.spatial) == 0 {
+		p.registerRange(jungleProfileKey{mesh, 0}, id, name, part, part.indices)
+		return
+	}
+	for _, cell := range part.spatial {
+		p.registerRange(jungleProfileKey{mesh, cell.First}, id, name, part, part.indices[cell.First:cell.First+cell.Count])
+	}
+}
+
+func (p *jungleProfile) registerRange(key jungleProfileKey, id int, name string, part *junglePart, indices []uint32) {
 	// Compact indices need not reference every supplied vertex. Count
 	// distinct references separately from actual GPU invocations.
 	used := make([]bool, len(part.vertices))
-	row := jungleGeometryRow{Prototype: id, Name: name, Section: part.section, Triangles: len(part.indices) / 3, MinPixels: part.tier.MinPixels, MaxPixels: part.tier.MaxPixels}
-	for _, index := range part.indices {
+	row := jungleGeometryRow{Prototype: id, Name: name, Section: part.section, Triangles: len(indices) / 3, MinPixels: part.tier.MinPixels, MaxPixels: part.tier.MaxPixels}
+	for _, index := range indices {
 		if !used[index] {
 			used[index] = true
 			row.Vertices++
@@ -51,7 +66,7 @@ func (p *jungleProfile) register(mesh *rendering.Mesh, id int, name string, part
 	for i, t := range jungle.InstanceTiers(jungle.Mesh{}) {
 		if t.MinPixels == part.tier.MinPixels && t.MaxPixels == part.tier.MaxPixels {
 			row.Band = i
-			p.meshes[mesh] = jungleProfileMesh{row, part.vertices, part.indices}
+			p.meshes[key] = jungleProfileMesh{row, part.vertices, indices}
 			return
 		}
 	}
@@ -72,7 +87,7 @@ func (p *jungleProfile) finish(output string, width, height int, gpu []rendering
 		}
 		var total rendering.GPUInvocationCounts
 		for _, d := range draws {
-			m, ok := p.meshes[d.Mesh]
+			m, ok := p.meshes[jungleProfileKey{d.Mesh, d.FirstIndex}]
 			if !ok {
 				panic("unregistered masked camera mesh " + d.Mesh.Key())
 			}

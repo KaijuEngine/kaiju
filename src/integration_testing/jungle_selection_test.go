@@ -9,6 +9,7 @@ import (
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/concurrent"
+	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/tools/jungle"
 )
@@ -112,6 +113,36 @@ func TestJungleParallelSelection(t *testing.T) {
 	}
 }
 
+func TestJungleSpatialDraws(t *testing.T) {
+	mesh := rendering.NewMesh("leaves", make([]rendering.Vertex, 4), []uint32{0, 1, 2, 2, 3, 0})
+	base, err := rendering.NewSpatiallyOrderedLOD(mesh, []matrix.Mat4{matrix.Mat4Identity()}, mesh.Bounds(), 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	band, err := base.NewPagedBand(1000, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := jungleField{tier: jungle.InstanceTier{MinPixels: 1000, CastsShadow: true}, band: band}
+	sd := shader_data_registry.Create("pbr").(*shader_data_registry.ShaderDataPBR)
+	sd.Flags |= shader_data_registry.ShaderDataPBRFlagTransmission
+	sd.MeRoEmAo[1] = .45
+	part := jungleFieldPart{
+		drawing: rendering.Drawing{Mesh: mesh, ShaderData: sd},
+		section: rendering.PrepareStaticSection(mesh, false), masked: true,
+		children: []jungle.SpatialSection{{Count: 3}, {First: 3, Count: 3}},
+	}
+	a, b := part.cameraChild(&f, 0), part.cameraChild(&f, 1)
+	if a.Mesh != mesh || b.Mesh != mesh || a.SkipShadows || !b.SkipShadows || a.Static == b.Static ||
+		a.Sort != -1 || b.Sort != -1 || a.ShaderData == b.ShaderData {
+		t.Fatal("expected two camera draws sharing one mesh and one caster")
+	}
+	other := b.ShaderData.(*shader_data_registry.ShaderDataPBR)
+	if other.MeRoEmAo != sd.MeRoEmAo || other.Flags != sd.Flags || other.VertColors != sd.VertColors || other.LightIds != sd.LightIds {
+		t.Fatal("split changed the PBR material")
+	}
+}
+
 func TestJungleStemShadowBands(t *testing.T) {
 	root := os.Getenv("KAIJU_JUNGLE")
 	if root == "" {
@@ -122,11 +153,40 @@ func TestJungleStemShadowBands(t *testing.T) {
 		t.Fatal(err)
 	}
 	var proxies, vertices, before, after int
+	var partitioned, cells, triangles, sharedVertices int
 	for id, m := range s.Meshes {
 		if m.Placements <= 1 || m.Triangles == 0 {
 			continue
 		}
 		for _, part := range cookJungleBands(s, id) {
+			if len(part.spatial) != 0 {
+				section := m.Sections[part.section]
+				if !s.Materials[section.Material].AlphaLinked || part.tier.MaxPixels != 0 ||
+					len(part.indices) != 3*section.Triangles || len(part.shadowIndices) != 0 {
+					t.Fatalf("unexpected camera split for %s at %g px", m.Name, part.tier.MinPixels)
+				}
+				partitioned++
+				cells += len(part.spatial)
+				triangles += len(part.indices) / 3
+				sharedVertices += len(part.vertices)
+				var end uint32
+				for _, c := range part.spatial {
+					if c.First != end || c.Count == 0 || c.Count > 3*jungleCellTriangles {
+						t.Fatalf("invalid spatial range for %s: %+v", m.Name, c)
+					}
+					end += c.Count
+					for _, v := range part.indices[c.First:end] {
+						for axis, x := range part.vertices[v].Position {
+							if x < c.Low[axis] || x > c.High[axis] {
+								t.Fatalf("reordered %s vertex escaped local bounds", m.Name)
+							}
+						}
+					}
+				}
+				if int(end) != len(part.indices) {
+					t.Fatalf("split lost triangles for %s", m.Name)
+				}
+			}
 			if len(part.shadowIndices) == 0 {
 				continue
 			}
@@ -151,6 +211,10 @@ func TestJungleStemShadowBands(t *testing.T) {
 	if proxies == 0 {
 		t.Fatal("no stem detail bands simplified")
 	}
+	if partitioned == 0 {
+		t.Fatal("no spatial ranges in full-detail foliage")
+	}
+	t.Logf("%d split materials, %d camera ranges, %d shared vertices, %d triangles", partitioned, cells, sharedVertices, triangles)
 	t.Logf("%d shadow meshes, %d vertices, %d -> %d triangles", proxies, vertices, before, after)
 }
 

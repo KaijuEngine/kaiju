@@ -103,12 +103,33 @@ bool intersects(vec3 low, vec3 high, uint camera, uint sides, uint bits) {
     return true;
 }
 
+#ifdef KAIJU_STATIC_IDS
+// Only affine, rigid camera sections use this path. The absolute linear
+// transform encloses reflected, nonuniformly scaled and sheared boxes.
+bool sectionIntersects(uint section, uint model, uint camera, uint bits, float pixelScale) {
+    vec3 x = readBounds(model), y = readBounds(model+4), z = readBounds(model+8);
+    vec3 origin = readBounds(model+12);
+    vec3 center = read3(section), extent = read3(section+3);
+    mat3 scale = mat3(abs(x), abs(y), abs(z));
+    vec3 world = mat3(x, y, z)*center + origin;
+    // Allow for rounding of both the box and the transformed vertices,
+    // including cancellation between a large local offset and translation.
+    vec3 pad = 2e-6 * (vec3(1.0) + abs(origin) + scale*(abs(center)+extent));
+    vec3 radius = scale*extent + pad;
+    // Match appendRanges: leave two pixels at the furthest possible
+    // vertex so a projection jitter cannot reveal a rejected section.
+    float farthest = distance(world, read3(camera+24)) + length(radius);
+    radius += vec3(2.0*max(1.0, farthest)/pixelScale);
+    return intersects(world-radius, world+radius, camera, 0, bits);
+}
+#endif
+
 uint classify(uint cell, uint camera, uint start, uint stepSize) {
     vec3 lo = readBounds(cell+2), hi = readBounds(cell+5);
     uint partial = cellPlanes(lo, hi, camera, 0);
     uint other = outside, sides = 0;
 #ifdef KAIJU_STATIC_IDS
-    uint hull = 0;
+    uint hull = 0, section = 0;
 #endif
     // Static records reserve the leading model words of the shared template.
     // A diagonal shadow scroll supplies four alternate side-plane offsets
@@ -119,7 +140,9 @@ uint classify(uint cell, uint camera, uint start, uint stepSize) {
         // A compact shadow stream can run alone when the remaining
         // cascades are cached. Use the same three extra receiver planes
         // as scene_casters.comp, independent of the input memory tier.
-        if (data[at] == 2u) {
+        if (data[at] == 3u) {
+            section = at+1;
+        } else if (data[at] == 2u) {
             if (partial == outside) return 0;
             hull = at+1;
         } else
@@ -172,6 +195,18 @@ uint classify(uint cell, uint camera, uint start, uint stepSize) {
         if (hull != 0 && !intersects(low, high, hull, 0, 7u)) {
             mask &= ~(1u << j);
             continue;
+        }
+        // A fully accepted leaf needs no model fetch. Never refine the
+        // bounds used for placement LOD, shadows or depth classification.
+        if (section != 0 && partial != 0 && detail.x > 0.0) {
+            uint model = data[7] + (sourceWord(cell+9) + j)*16u;
+            if (!sectionIntersects(section, model, camera, partial, detail.x)) {
+                mask &= ~(1u << j);
+                // Early camera mode has no depth history. The first child
+                // records parent survivors lost to this finer frustum test.
+                if (data[section+6] != 0) atomicAdd(data[data[3]+5], 1u);
+                continue;
+            }
         }
 #endif
 #ifdef KAIJU_STATIC_HIZ

@@ -184,8 +184,11 @@ func counterRows(r *report, j job) ([][]any, error) {
 }
 
 func checkCounters(name string, r, control *report) error {
-	if !slices.Contains(geometryBuilds, name) || len(r.Frames) == 0 || control != nil && len(control.Frames) != len(r.Frames) {
-		return fmt.Errorf("unknown probe or inconsistent capture length for %s", name)
+	if name != "base" && name != "spatial" && !slices.Contains(geometryBuilds, name) {
+		return fmt.Errorf("unknown probe %s", name)
+	}
+	if len(r.Frames) == 0 || control != nil && len(control.Frames) != len(r.Frames) {
+		return fmt.Errorf("inconsistent capture length for %s", name)
 	}
 	var shadow uint64
 	for i, f := range r.Frames {
@@ -214,8 +217,8 @@ func checkCounters(name string, r, control *report) error {
 			return fmt.Errorf("control pose mismatch at %d", i)
 		}
 		b := ref.GPU.Statistics
-		// A camera cut deliberately changes both camera classes. The skip
-		// experiment omits only masked camera draws. Shadows must always match.
+		// A camera cut can change both camera classes. Skipping or splitting
+		// foliage affects only masked draws. Shadows must always match.
 		if s.ShadowMasked.InputPrimitives != b.ShadowMasked.InputPrimitives || s.ShadowSolid.InputPrimitives != b.ShadowSolid.InputPrimitives {
 			return fmt.Errorf("%s: shadow inputs changed at pose %d", name, f.Pose)
 		}
@@ -224,6 +227,15 @@ func checkCounters(name string, r, control *report) error {
 		}
 		if s.EarlySolid.InputPrimitives != b.EarlySolid.InputPrimitives || s.LateSolid.InputPrimitives != b.LateSolid.InputPrimitives {
 			return fmt.Errorf("%s: solid inputs changed at pose %d", name, f.Pose)
+		}
+		if name == "spatial" {
+			// Frustum refinement may omit inputs only when the GPU would
+			// clip them away. Check each pose before averaging the route.
+			ref := maskedCamera(b)
+			if c.InputPrimitives > ref.InputPrimitives || c.Clipping != ref.Clipping {
+				return fmt.Errorf("spatial: extra masked inputs or changed clipping output at pose %d", f.Pose)
+			}
+			continue
 		}
 		if name != "skip" && (s.EarlyMasked.InputPrimitives != b.EarlyMasked.InputPrimitives || s.LateMasked.InputPrimitives != b.LateMasked.InputPrimitives) {
 			return fmt.Errorf("%s: masked inputs changed at pose %d", name, f.Pose)

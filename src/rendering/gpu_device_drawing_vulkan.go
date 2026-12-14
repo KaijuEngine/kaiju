@@ -632,7 +632,9 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		var vertexOffset vk.DeviceSize
 		if compact {
 			groupLayout = s.RenderId.pagedLayout
-			if group.Mesh.MeshId.shadow.offset != 0 && s.RenderId.pagedShadowPipeline.IsValid() {
+			// The welded shadow stream can reorder triangles. Only a whole
+			// mesh (including the explicit unsplit caster) can use it.
+			if group.static.indexCount == 0 && group.Mesh.MeshId.shadow.offset != 0 && s.RenderId.pagedShadowPipeline.IsValid() {
 				active = vk.Pipeline(s.RenderId.pagedShadowPipeline.Handle)
 				vertexOffset = vk.DeviceSize(group.Mesh.MeshId.shadow.offset)
 			} else {
@@ -682,7 +684,10 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 					if vertexOffset != 0 && mesh.shadow.index != 0 {
 						vk.CmdBindIndexBuffer(cmd, vk.Buffer(mesh.vertexBuffer.Handle), vk.DeviceSize(mesh.shadow.index), mesh.shadow.indexType())
 					} else {
-						vk.CmdBindIndexBuffer(cmd, vk.Buffer(mesh.indexBuffer.Handle), 0, vulkan_const.IndexTypeUint32)
+						// Visibility followers can share a complete indirect command.
+						// Select each interval at bind time, keeping firstIndex zero.
+						offset := vk.DeviceSize(group.static.firstIndex) * 4
+						vk.CmdBindIndexBuffer(cmd, vk.Buffer(mesh.indexBuffer.Handle), offset, vulkan_const.IndexTypeUint32)
 					}
 					indexBound = true
 				}
@@ -702,7 +707,7 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 				vk.CmdBindVertexBuffers(cmd, 0, n, &scratch.buffers[0], &scratch.offsets[0])
 				buffer := scratch.buffers[1]
 				if f.cachedCaster {
-					vk.CmdDrawIndexed(cmd, mesh.indexCount, command.batch.Words[at+1], 0, 0, 0)
+					vk.CmdDrawIndexed(cmd, f.key.indexCount, command.batch.Words[at+1], 0, 0, 0)
 				} else if command.leader != nil {
 					// A command with a different mesh size from the leader
 					// lives in one follower's fenced header.
@@ -712,7 +717,7 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 				} else if !f.key.direct {
 					vk.CmdDrawIndexedIndirect(cmd, buffer, command.chunk.output.offset+vk.DeviceSize(at)*4, 1, 20)
 				} else if n := f.batch.Words[at+1]; n > 0 {
-					vk.CmdDrawIndexed(cmd, mesh.indexCount, n, 0, 0, 0)
+					vk.CmdDrawIndexed(cmd, f.key.indexCount, n, 0, 0, 0)
 				} else {
 					continue
 				}

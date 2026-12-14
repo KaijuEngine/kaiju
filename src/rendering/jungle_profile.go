@@ -17,12 +17,13 @@ const extraJungleQueries = 2048
 // JungleGeometry pairs one camera group with its selected model IDs. Models
 // refers to the immutable spatially ordered source shared by all its bands.
 type JungleGeometry struct {
-	Mesh   *Mesh
-	Models []matrix.Mat4
-	IDs    []uint32
-	VP     matrix.Mat4
-	Late   bool
-	Counts GPUInvocationCounts
+	Mesh       *Mesh
+	FirstIndex uint32
+	Models     []matrix.Mat4
+	IDs        []uint32
+	VP         matrix.Mat4
+	Late       bool
+	Counts     GPUInvocationCounts
 }
 
 type jungleProfile struct {
@@ -92,7 +93,7 @@ func (g *GPUDevice) profileJungleDraw(q *gpuDrawQueries, class gpuDrawClass, cmd
 			panic("jungleprofile requires paged static camera draws")
 		}
 		draw := jungleDraw{
-			geometry: JungleGeometry{Mesh: group.Mesh, Models: group.static.models, VP: vp, Late: class == lateMasked},
+			geometry: JungleGeometry{Mesh: group.Mesh, FirstIndex: group.static.firstIndex, Models: group.static.models, VP: vp, Late: class == lateMasked},
 			query:    q.slot.sample.Queries - 1,
 			dst:      &p.frames[len(p.frames)-len(t.capture)],
 		}

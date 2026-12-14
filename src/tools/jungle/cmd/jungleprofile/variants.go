@@ -62,19 +62,21 @@ func shaderVariants(source string) (map[string]string, error) {
 
 // Resolve the existing prefix too, so a junction cannot redirect generated
 // content into the tree being probed. Never reuse an output directory.
-func freshDir(out, protected string) error {
+func freshDir(out string, protected ...string) error {
 	parent := filepath.Dir(out)
 	var suffix string
 	for {
 		resolved, err := filepath.EvalSymlinks(parent)
 		if err == nil {
-			base, err := filepath.EvalSymlinks(protected)
-			if err != nil {
-				return err
-			}
-			rel, err := filepath.Rel(base, filepath.Join(resolved, suffix, filepath.Base(out)))
-			if err == nil && filepath.IsLocal(rel) {
-				return fmt.Errorf("choose a scratch directory outside %s", protected)
+			for _, dir := range protected {
+				base, err := filepath.EvalSymlinks(dir)
+				if err != nil {
+					return err
+				}
+				rel, err := filepath.Rel(base, filepath.Join(resolved, suffix, filepath.Base(out)))
+				if err == nil && filepath.IsLocal(rel) {
+					return fmt.Errorf("choose a scratch directory outside %s", dir)
+				}
 			}
 			break
 		}

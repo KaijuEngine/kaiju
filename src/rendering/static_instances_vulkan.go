@@ -307,7 +307,7 @@ func (v *staticInstanceView) init(g *GPUDevice, src *StaticInstances, stride int
 		return nil
 	}
 	batches, err := src.index.DrawBatches([]geometry.Frustum{{}}, func(uint32) scene_visibility.DrawGeometry {
-		return scene_visibility.DrawGeometry{IndexCount: src.mesh.MeshId.indexCount}
+		return scene_visibility.DrawGeometry{IndexCount: src.drawIndexCount(src.mesh)}
 	}, uint32(stride))
 	if err != nil {
 		return err
@@ -445,13 +445,25 @@ func (f *staticInstanceFrame) update(key staticInstanceKey, tail []uint32) bool 
 	b.PrepareDetail(0, key.frustum, key.detail)
 	// The first sixteen words of the template are unused. The model comes
 	// from each source record, only the material tail comes from this header.
-	// scene_cells.comp reads a flag and four parallel side-plane offsets.
+	// scene_cells.comp reads alternate shadow planes or local camera bounds.
 	at := b.Words[1] - b.Words[9]
 	b.Words[at] = 0
 	if key.twoStrips {
 		b.Words[at] = 1
 		for i, dot := range key.otherSides {
 			b.Words[int(at)+1+i] = floatWord(dot)
+		}
+	} else if s := key.section; s != nil {
+		// Mode 2 belongs to writeCasterHull. Mode 3 can only run without
+		// depth history, so the first child can reuse the rejection counter.
+		b.Words[at] = 3
+		for i := range 3 {
+			b.Words[int(at)+1+i] = floatWord(s.spatial.Center[i])
+			b.Words[int(at)+4+i] = floatWord(s.spatial.Extent[i])
+		}
+		b.Words[at+7] = 0
+		if s.firstIndex == 0 {
+			b.Words[at+7] = 1
 		}
 	}
 	b.Words[b.CommandOffset(0)] = key.indexCount
@@ -617,6 +629,19 @@ type staticPassInputs struct {
 	ready      bool
 }
 
+// A subdivision counts as one logical placement. Triangle and byte counters
+// still use each child's actual indirect count. The fenced result may belong
+// to a different visibility mode from the new selection.
+func (stats *StaticInstanceStats) addPlacements(n, visible, rejected int, spatial bool) {
+	stats.Placements += n
+	stats.Visible += visible
+	if spatial {
+		stats.Visible += rejected
+	} else {
+		stats.Occluded += rejected
+	}
+}
+
 func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceViewState, view RenderViewFrame, lights LightsForRender, shader *Shader, depth *depthFrame, pass *staticPassInputs) bool {
 	stride := int(state.instanceBuffer.size / 4)
 	slot := g.Painter.currentFrame
@@ -669,7 +694,7 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		stride = 16
 	}
 	p := &pass.projection
-	key := staticInstanceKey{casterFrusta: p.casterFrusta, indexCount: group.Mesh.MeshId.indexCount}
+	key := staticInstanceKey{casterFrusta: p.casterFrusta, indexCount: src.drawIndexCount(group.Mesh)}
 	if src.minPixels != 0 || src.maxPixels != 0 || src.ranges != nil {
 		key.detail = scene_visibility.DetailBand{Eye: p.eye, PixelScale: p.pixelScale, MinPixels: src.minPixels, MaxPixels: src.maxPixels}
 	}
@@ -731,7 +756,11 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		commands = src.rangeCapacity(&g.PhysicalDevice)
 	}
 	key.ranged = commands > 0
-	share := compact && !g.static.pages.disableSharing
+	if src.spatial != nil && src.earlyDepth && stats != nil && compact && history == nil && key.detail.PixelScale > 0 &&
+		group.MaterialInstance.depthWritingPBR() {
+		key.section = src
+	}
+	share := compact && key.section == nil && !g.static.pages.disableSharing
 	key.depth = staticHistory(history)
 	tail := unsafe.Slice((*uint32)(base), group.instanceSize/4)[16:]
 	var first uint32
@@ -745,6 +774,8 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 			}
 		}
 		f := &ch.frames[slot]
+		// A changed leaf list can clear the key before we read the old counts.
+		wasSpatial := f.key.section != nil
 		f.beginSelection()
 		var shared staticVisibility
 		var err error
@@ -779,9 +810,10 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		n := b.PlacementCount()
 		key.direct = reference || f.set == nil || key.ranged
 		if stats != nil {
-			stats.Placements += int(n)
 			visible := int(b.Words[b.CommandOffset(0)+1])
-			stats.Visible += visible
+			if src.firstIndex == 0 {
+				stats.addPlacements(int(n), visible, int(b.Words[b.RejectionOffset(0)]), wasSpatial)
+			}
 			if shader := group.MaterialInstance.Shader; shader != nil && shader.pipelineInfo != nil &&
 				shader.pipelineInfo.InputAssembly.Topology == gpu_enums.PrimitiveTopologyTriangleList {
 				triangles := visible * int(key.indexCount/3)
@@ -799,7 +831,6 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 			} else if shared.frame == nil {
 				stats.InstanceBytes += visible * 4
 			}
-			stats.Occluded += int(b.Words[b.RejectionOffset(0)])
 			if key.ranged {
 				if len(f.draws) > 0 {
 					stats.IndirectDraws++

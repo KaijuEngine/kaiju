@@ -29,6 +29,9 @@ type job struct{ size, probe, trial string }
 
 func (j job) stats() bool { return j.trial == "stats" }
 func (j job) name() string {
+	if j.probe == "base" || j.probe == "spatial" {
+		return j.probe + "-" + j.trial
+	}
 	if j.probe == "" {
 		return j.size + "-" + j.trial
 	}
@@ -69,6 +72,11 @@ func jobs(mode string) []job {
 		add(uhd, "r1", geometryProbes...)
 		add(uhd, "r2", reverse(geometryProbes)...)
 		add(uhd, "r3", "control", "cut")
+	case "spatial":
+		add(uhd, "stats", "base", "spatial")
+		add(uhd, "r1", "base", "spatial")
+		add(uhd, "r2", "spatial", "base")
+		add(uhd, "r3", "base", "spatial")
 	}
 	return result
 }
@@ -114,11 +122,12 @@ func digest(path string) (string, error) {
 func main() {
 	log.SetFlags(0)
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "From src: jungleprofile <resolutions|foliage|geometry> [-run] [-exe path] [-out csv-dir] directory\n          jungleprofile <shaders|build> directory")
+		fmt.Fprintln(os.Stderr, "From src: jungleprofile <resolutions|foliage|geometry> [-run] [-exe path] [-out csv-dir] directory\n          jungleprofile spatial [-run -baseline dir -exe path] [-out csv-dir] directory\n          jungleprofile <shaders|build> directory")
 		flag.PrintDefaults()
 	}
 	run := flag.Bool("run", false, "launch a fresh sweep before summarizing")
-	exe := flag.String("exe", "../kaijuengine.com.exe", "engine executable for resolutions and foliage")
+	exe := flag.String("exe", "../kaijuengine.com.exe", "engine executable for resolutions, foliage or spatial candidate")
+	baseline := flag.String("baseline", "", "spatial baseline directory with kaijuengine.com.exe and matching src/editor content")
 	out := flag.String("out", "", "directory for summary CSVs (defaults to sweep directory)")
 	if len(os.Args) < 2 {
 		flag.Usage()
@@ -149,9 +158,12 @@ func main() {
 		err = compileShaders(src, root)
 	case "build":
 		err = buildGeometry(src, root, (*exec.Cmd).Run)
-	case "resolutions", "foliage", "geometry":
+	case "resolutions", "foliage", "geometry", "spatial":
+		if mode == "spatial" && *run && *baseline == "" {
+			log.Fatal("spatial -run requires -baseline DIR")
+		}
 		if *run {
-			err = launch(mode, src, root, *exe)
+			err = launch(mode, src, root, *exe, *baseline)
 		}
 		if *out == "" {
 			*out = root
@@ -169,7 +181,7 @@ func main() {
 }
 
 // Embedded editor builds would silently ignore every shader substitution.
-func prepareFoliage(src, root, exe string) error {
+func requireRawSource(exe string) error {
 	info, err := buildinfo.ReadFile(exe)
 	if err != nil {
 		return err
@@ -178,6 +190,13 @@ func prepareFoliage(src, root, exe string) error {
 		return s.Key == "-tags" && slices.Contains(strings.Split(s.Value, ","), "rawsrc")
 	}) {
 		return fmt.Errorf("%s: build with -tags=debug,editor,filedrop,rawsrc", exe)
+	}
+	return nil
+}
+
+func prepareFoliage(src, root, exe string) error {
+	if err := requireRawSource(exe); err != nil {
+		return err
 	}
 	probes := filepath.Join(root, "probe-check")
 	if err := compileShaders(src, probes); err != nil {
@@ -199,7 +218,7 @@ func prepareFoliage(src, root, exe string) error {
 	return nil
 }
 
-func launch(mode, src, root, exe string) error {
+func launch(mode, src, root, candidate, baseline string) error {
 	data := os.Getenv("KAIJU_JUNGLE")
 	if data == "" {
 		return fmt.Errorf("set KAIJU_JUNGLE to the extracted scene")
@@ -211,28 +230,40 @@ func launch(mode, src, root, exe string) error {
 	if _, err = os.Stat(filepath.Join(data, "scene.json")); err != nil {
 		return err
 	}
-	exe, err = filepath.Abs(exe)
+	candidate, err = filepath.Abs(candidate)
 	if err != nil {
 		return err
 	}
 	if mode != "geometry" {
-		if _, err = os.Stat(exe); err != nil {
+		if _, err = os.Stat(candidate); err != nil {
 			return err
 		}
 	}
-	if err = freshDir(root, src); err != nil {
+	protected := []string{src}
+	if mode == "spatial" {
+		baseline, err = filepath.Abs(baseline)
+		if err != nil {
+			return err
+		}
+		protected = append(protected, filepath.Join(baseline, "src"))
+	}
+	if err = freshDir(root, protected...); err != nil {
 		return err
 	}
 	if mode == "geometry" {
 		err = buildGeometry(src, filepath.Join(root, "build"), (*exec.Cmd).Run)
 	}
 	if mode == "foliage" {
-		err = prepareFoliage(src, root, exe)
+		err = prepareFoliage(src, root, candidate)
+	}
+	if mode == "spatial" {
+		err = prepareSpatial(src, root, candidate, baseline)
 	}
 	if err != nil {
 		return err
 	}
 	for _, j := range jobs(mode) {
+		exe := candidate
 		cwd := filepath.Dir(src)
 		info := launchInfo{Settings: map[string]string{
 			"KAIJU_JUNGLE": data, "KAIJU_JUNGLE_OUTPUT": root, "KAIJU_JUNGLE_RESOLUTION": j.size,
@@ -244,6 +275,12 @@ func launch(mode, src, root, exe string) error {
 		}
 		if mode == "geometry" {
 			exe = filepath.Join(root, "build", j.probe+".exe")
+		}
+		if mode == "spatial" {
+			cwd = filepath.Join(root, j.probe)
+			if j.probe == "base" {
+				exe = filepath.Join(baseline, "kaijuengine.com.exe")
+			}
 		}
 		if mode == "foliage" {
 			cwd = filepath.Join(root, j.probe)

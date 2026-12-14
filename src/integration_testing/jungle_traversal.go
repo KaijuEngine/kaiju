@@ -23,6 +23,7 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/chrono"
 	"kaijuengine.com/platform/concurrent"
+	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/tools/jungle"
 )
@@ -31,8 +32,11 @@ import (
 // which pages the camera and shadow passes can draw from each detail band.
 const junglePlacementPageSize = 128
 
-// Reduce only the opaque part of the selected camera band. Keep each
-// section's original triangles if a second mesh would save less than 10%.
+// Split large full-detail cutouts for the camera only. Each child costs a
+// dispatch and a draw, so leave the smaller sections on the shared stream.
+const jungleCellTriangles = 16 * 1024
+
+// Opaque shadow proxies must save at least 10% of the original triangles.
 func cookJungleBands(s *jungle.Scene, id int) []junglePart {
 	const tolerance = .002 // local units before placement scale
 	m := s.Meshes[id]
@@ -40,7 +44,19 @@ func cookJungleBands(s *jungle.Scene, id int) []junglePart {
 	parts := cookJunglePrototype(s, id, tiers[:])
 	for i := range parts {
 		p := &parts[i]
-		if len(p.indices) < 3*96 || s.Materials[m.Sections[p.section].Material].AlphaLinked {
+		if s.Materials[m.Sections[p.section].Material].AlphaLinked {
+			if p.tier.MaxPixels == 0 && p.tier.MinPixels >= 128 && len(p.indices) >= 3*8*jungleCellTriangles {
+				indices, cells := jungle.SpatialSections(p.vertices, p.indices, jungleCellTriangles)
+				if len(cells) > 1 {
+					// Keep vertex fetches local to the reordered triangles. Adjacent
+					// cells share seams and the complete mesh remains the caster.
+					p.vertices, p.indices = jungle.CompactSection(p.vertices, indices)
+					p.spatial = cells
+				}
+			}
+			continue
+		}
+		if len(p.indices) < 3*96 {
 			continue
 		}
 		v, idx := jungle.ShadowStems(p.vertices, p.indices, tolerance)
@@ -52,10 +68,11 @@ func cookJungleBands(s *jungle.Scene, id int) []junglePart {
 }
 
 type jungleFieldPart struct {
-	drawing rendering.Drawing
-	section rendering.StaticSection
-	masked  bool
-	shadow  *rendering.Mesh
+	drawing  rendering.Drawing
+	section  rendering.StaticSection
+	masked   bool
+	shadow   *rendering.Mesh
+	children []jungle.SpatialSection
 }
 
 type jungleField struct {
@@ -148,9 +165,9 @@ func (w *jungleWalk) initScene(meshes []jungle.Mesh, models [][]matrix.Mat4) {
 	}
 }
 
-func (w *jungleWalk) addPart(id int, t jungle.InstanceTier, d rendering.Drawing, masked bool, shadow *rendering.Mesh) {
+func (w *jungleWalk) addPart(id int, t jungle.InstanceTier, d rendering.Drawing, masked bool, shadow *rendering.Mesh, children []jungle.SpatialSection) {
 	p := &w.prototypes[id]
-	part := jungleFieldPart{d, rendering.PrepareStaticSection(d.Mesh, false), masked, shadow}
+	part := jungleFieldPart{d, rendering.PrepareStaticSection(d.Mesh, false), masked, shadow, children}
 	for i := range p.fields {
 		if p.fields[i].tier.MinPixels == t.MinPixels {
 			p.fields[i].parts = append(p.fields[i].parts, part)
@@ -233,6 +250,12 @@ func (w *jungleWalk) buildFields(host *engine.Host) {
 		for i := range p.fields {
 			f := &p.fields[i]
 			for _, part := range f.parts {
+				if len(part.children) != 0 {
+					for k := range part.children {
+						host.Drawings.AddDrawing(part.cameraChild(f, k))
+					}
+					continue
+				}
 				d := part.drawing
 				d.Static = part.section.Place(f.band)
 				shadow := rendering.PrepareStaticSection(part.shadow, false)
@@ -251,6 +274,28 @@ func (w *jungleWalk) buildFields(host *engine.Host) {
 			p.fields[i].parts = nil
 		}
 	}
+}
+
+// Only the first child registers the original unsplit caster. A camera
+// frustum miss must never drop an offscreen leaf from a shadow cascade.
+func (part *jungleFieldPart) cameraChild(f *jungleField, index int) rendering.Drawing {
+	d := part.drawing
+	cell := part.children[index]
+	d.Static = d.Mesh.PlaceSpatial(f.band, cell.First, cell.Count, geometry.AABBFromMinMax(cell.Low, cell.High))
+	configureJungleField(&d, f.tier, part.masked)
+	if index == 0 {
+		for cascade := range rendering.MaxCascades {
+			d.Static.SetShadowSection(cascade, part.section)
+		}
+	} else {
+		// Each draw group owns its shader-data capture journal.
+		src := d.ShaderData.(*shader_data_registry.ShaderDataPBR)
+		dst := shader_data_registry.Create("pbr").(*shader_data_registry.ShaderDataPBR)
+		dst.VertColors, dst.MeRoEmAo, dst.Flags, dst.LightIds = src.VertColors, src.MeRoEmAo, src.Flags, src.LightIds
+		d.ShaderData = dst
+		d.SkipShadows = true
+	}
+	return d
 }
 
 // Called before the first capture or after draining the render thread. Views

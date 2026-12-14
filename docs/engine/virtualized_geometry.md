@@ -70,6 +70,14 @@ Each paged dispatch sequence batches header uploads by source and destination bu
 
 A cached shadow redraw reads the leader's completed count and uses the section's own index count. A zero count skips its mesh bindings and draw. When a section stops borrowing a command, it invalidates its private selection key. A different frame slot might already have restored the same visibility cut while the old private count still refers to an earlier stream.
 
+#### Spatial ranges in one paged mesh
+
+For a large rigid triangle list, group nearby triangles into disjoint contiguous index ranges. Call `mesh.PlaceSpatial(band, firstIndex, indexCount, localBounds)` for each range. The offset and count are in indices, both multiples of three. The ranges must cover the mesh once starting at zero. Compute each local box from all referenced corners. Give each drawing its own shader instance and the same mesh, material and placement band. [Jungle Ruins](jungle_ruins_gpu_profile.md#phase-8e-spatial-foliage-culling) shows the full setup.
+
+Call `SetDepthOccluder(true)` before registration for ranges intended to contribute early depth. Compact paged PBR draws without depth history can refine the frustum test for these ranges. The original prototype still determines placement visibility and detail. The range test needs an affine model and a positive pixel scale. Other paths draw the same index ranges with whole-placement visibility. Each independently culled range requires its own compact stream, so choose large ranges where enough triangles can be rejected to cover the extra dispatches.
+
+To preserve a whole-mesh shadow caster, use `PrepareStaticSection(mesh, false)` before upload and assign it to every cascade on the first drawing with `SetShadowSection`. Set `SkipShadows` on all remaining drawings. The first range reports the logical placement counts for the group. Triangle counts include each submitted range.
+
 `StaticPageStats.VisibilityDispatches` counts submitted compact jobs. `SharedDispatches` counts sections that consume a newly dispatched result. Reusing a settled result increments neither. `ArenaBytes` measures reserved output and mapped header slabs, separate from source buffers and virtual geometry. See the [Jungle traversal checks](jungle_ruins_benchmark.md#phase-7f-compact-placement-visibility).
 
 Set `KAIJU_STATIC_SHARE=0` before launch to isolate compact IDs without section sharing. `KAIJU_STATIC_IDS=0` selects legacy matrix compaction. Unsupported shader layouts and missing optional variants retain matrix streams. The compact path requires split instance support and follows the existing platform exclusions.

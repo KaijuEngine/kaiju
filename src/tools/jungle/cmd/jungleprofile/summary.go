@@ -329,12 +329,13 @@ func probeTables(mode, root string, data sweep) (map[string]*table, error) {
 }
 
 func summarize(mode, src, root, out string) error {
-	data, err := loadSweep(mode, src, root)
-	if err != nil {
-		return err
-	}
 	var tables map[string]*table
-	if mode == "resolutions" {
+	var err error
+	if mode == "spatial" {
+		tables, err = spatialTables(root)
+	} else if data, loadErr := loadSweep(mode, src, root); loadErr != nil {
+		return loadErr
+	} else if mode == "resolutions" {
 		tables, err = resolutionTables(data)
 	} else {
 		tables, err = probeTables(mode, root, data)

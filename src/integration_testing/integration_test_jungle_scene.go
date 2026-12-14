@@ -213,6 +213,7 @@ func (r *jungleSceneReport) checkOcclusion() error {
 type junglePart struct {
 	vertices       []vg.Vertex
 	indices        []uint32
+	spatial        []jungle.SpatialSection
 	shadowVertices []vg.Vertex
 	shadowIndices  []uint32
 	hierarchy      *vg.Hierarchy
@@ -457,7 +458,7 @@ func testJungleScene(host *engine.Host, traversal bool) {
 					if material.AlphaLinked {
 						walk.profile.register(d.Mesh, id, m.Name, &part)
 					}
-					walk.addPart(id, t, d, material.AlphaLinked, shadow)
+					walk.addPart(id, t, d, material.AlphaLinked, shadow, part.spatial)
 					continue
 				}
 				d.Static, err = rendering.NewStaticInstanceLOD(d.Mesh, t.Models, geometry.AABBFromMinMax(m.Low, m.High), t.MinPixels, t.MaxPixels)
