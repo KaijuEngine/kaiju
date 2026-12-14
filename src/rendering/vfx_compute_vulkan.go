@@ -103,13 +103,7 @@ func (g *GPUDevice) SupportsGPUVFX() bool {
 		g.Painter.caches == nil || !g.Painter.caches.AssetDatabase().Exists(path) {
 		return false
 	}
-	shader := NewShader(ShaderDataCompiled{Name: "VFX simulation", Compute: path, LayoutGroups: []ShaderLayoutGroup{
-		{Type: "Compute", Layouts: []ShaderLayout{
-			{Binding: 0, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-			{Binding: 1, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-			{Binding: 2, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-		}},
-	}})
+	shader := newBuiltinComputeShader(path)
 	if g.CreateShader(shader, g.Painter.caches.AssetDatabase()) != nil || !shader.RenderId.computePipeline.IsValid() {
 		g.destroyShaderHandleImpl(shader.RenderId)
 		return false

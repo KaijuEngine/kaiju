@@ -1,0 +1,73 @@
+package rendering
+
+import (
+	"unsafe"
+
+	"kaijuengine.com/rendering/gpu_enums"
+	"kaijuengine.com/rendering/spirv"
+)
+
+// These kernels bypass .shader assets. Keep the host-side dispatch and binding
+// contracts together so tests can check the exact layouts used by the driver
+// against the embedded binaries without reflecting them at startup.
+func newBuiltinComputeShader(path string) *Shader {
+	const depthPush = uint32(unsafe.Sizeof(staticDepthPush{}))
+	var name string
+	var local [3]uint32
+	var push uint32
+	var images int // combined samplers at binding zero
+	var buffers []int
+	switch path {
+	case "depth_pyramid.comp.spv":
+		name, local, push = "Depth pyramid", [3]uint32{8, 8, 1}, 16
+		images, buffers = 1, []int{1}
+	case "temporal.comp.spv":
+		name, local, push = "Temporal AA", [3]uint32{8, 8, 1}, temporalPushBytes
+		images, buffers = 2, []int{1, 2}
+	case "virtual_geometry.comp.spv":
+		name, local, push = "Virtualized Geometry", [3]uint32{64, 1, 1}, 4
+		buffers = []int{0, 1, 2}
+	case "vfx.comp.spv":
+		name, local = "VFX simulation", [3]uint32{vfxWorkgroupSize, 1, 1}
+		buffers = []int{0, 1, 2}
+	case "scene_casters.comp.spv", "scene_casters_ballot.comp.spv":
+		name, local = "Cascade visibility", [3]uint32{32, 1, 1}
+		buffers = []int{0, 1, 2, 3}
+	case "scene_cells.comp.spv", "scene_cells_hiz.comp.spv":
+		name, local = "Static instance visibility", [3]uint32{64, 1, 1}
+		buffers = []int{0}
+		if path == "scene_cells_hiz.comp.spv" {
+			push, buffers = depthPush, []int{0, 2}
+		}
+	case "scene_cells_paged.comp.spv", "scene_cells_ids.comp.spv",
+		"scene_cells_paged_hiz.comp.spv", "scene_cells_ids_hiz.comp.spv":
+		name, local = "Paged static visibility", [3]uint32{64, 1, 1}
+		if path == "scene_cells_ids.comp.spv" || path == "scene_cells_ids_hiz.comp.spv" {
+			local[0] = 32
+		}
+		buffers = []int{0, 1, 3}
+		if path == "scene_cells_paged_hiz.comp.spv" || path == "scene_cells_ids_hiz.comp.spv" {
+			push, buffers = depthPush, []int{0, 1, 2, 3}
+		}
+	default:
+		panic("unknown built-in compute shader: " + path)
+	}
+	group := ShaderLayoutGroup{Type: "Compute", WorkGroups: local}
+	if images != 0 {
+		group.Layouts = append(group.Layouts, ShaderLayout{
+			Binding: 0, Count: images, Type: "sampler2D", Kind: spirv.CombinedImageSampler, Source: "uniform", Location: -1, InputAttachment: -1,
+		})
+	}
+	for _, binding := range buffers {
+		group.Layouts = append(group.Layouts, ShaderLayout{
+			Binding: binding, Count: 1, Type: "StorageBuffer", Kind: spirv.StorageBuffer, Source: "buffer", Location: -1, InputAttachment: -1,
+		})
+	}
+	shader := NewShader(ShaderDataCompiled{Name: name, Compute: path, LayoutGroups: []ShaderLayoutGroup{group}})
+	if push != 0 {
+		shader.pipelineInfo = &ShaderPipelineDataCompiled{PushConstant: ShaderPipelinePushConstantCompiled{
+			Size: push, StageFlags: gpu_enums.ShaderStageComputeBit,
+		}}
+	}
+	return shader
+}

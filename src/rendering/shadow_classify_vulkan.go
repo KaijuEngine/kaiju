@@ -52,15 +52,11 @@ func (c *shadowClassification) init(g *GPUDevice) {
 	if os.Getenv("KAIJU_SHADOW_CLASSIFY") == "0" || !db.Exists(path) {
 		return
 	}
-	var layouts []ShaderLayout
-	for i := range 4 {
-		layouts = append(layouts, ShaderLayout{Binding: i, Type: "StorageBuffer", Count: 1, Source: "buffer"})
-	}
 	for _, variant := range [...]string{ballot, path} {
 		if variant == ballot && (!db.Exists(ballot) || !g.PhysicalDevice.casterBallot()) {
 			continue
 		}
-		shader := NewShader(ShaderDataCompiled{Name: "Cascade visibility", Compute: variant, LayoutGroups: []ShaderLayoutGroup{{Type: "Compute", Layouts: layouts}}})
+		shader := newBuiltinComputeShader(variant)
 		if g.CreateShader(shader, db) == nil {
 			c.shader = shader
 			c.ballot = variant == ballot

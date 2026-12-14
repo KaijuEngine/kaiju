@@ -49,7 +49,7 @@
 	#define FRAG_INOUT out
 #elif defined(TESS_CONTROL_SHADER) || defined(TESS_EVALUATION_SHADER)
 	#define FRAG_INOUT out
-#else
+#elif !defined(KAIJU_GLOBALS_ONLY)
 	#error "FRAG_INOUT can only be used in vertex, fragment, or tessellation shaders"
 #endif
 
@@ -104,11 +104,9 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 	float time;
 	vec2 screenSize;
 	int cascadeCount;
-	#ifdef SHADOW_SAMPLERS
-	// Use the std140 padding before the next vec4. Non-shadow stages
-	// keep the same layout and offsets as previously compiled projects.
+	// This fills the std140 gap before the next vec4. Older shaders
+	// without this field read the same offsets for all other members.
 	uint shadowOrigins;
-	#endif
 	vec4 cascadePlaneDistances;
 	Light vertLights[MAX_LIGHTS];
 	LightInfo lightInfos[MAX_LIGHTS];
@@ -131,7 +129,7 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 
 #ifdef VERTEX_SHADER
 	#ifdef SKINNING
-		layout(set = 0, binding = 2) readonly buffer SkinnedSSBO {
+		layout(set = 0, binding = 4) readonly buffer SkinnedSSBO {
 			mat4 jointTransforms[][MAX_JOINTS];
 		};
 	#endif

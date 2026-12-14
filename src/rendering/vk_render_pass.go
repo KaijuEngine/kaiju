@@ -205,6 +205,9 @@ func (r *RenderPass) setupSubpass(c *RenderPassSubpassDataCompiled, device *GPUD
 		sp.shader.pipelineInfo = &sp.shaderPipeline
 		sp.shader.renderPass = weak.Make(r)
 		shaderCache.CreatePending()
+		if !sp.shader.RenderId.IsValid() {
+			return fmt.Errorf("failed to create shader %s for subpass %d", shader.Name, index)
+		}
 	}
 	sp.descriptorSets, sp.descriptorPool = klib.MustReturn2(
 		device.createDescriptorSet(sp.shader.RenderId.descriptorSetLayout, 0))

@@ -7,8 +7,12 @@
 package render_graph_workspace
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -27,123 +31,98 @@ import (
 	"kaijuengine.com/rendering"
 )
 
-func TestRenderGraphGeneratedContentUpsertPreservesID(t *testing.T) {
+func TestRenderGraphBuildPublishesReflectedPair(t *testing.T) {
+	if _, err := exec.LookPath("glslc"); err != nil {
+		t.Skip("glslc is not available")
+	}
 	pfs, err := project_file_system.New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pfs.Close()
+	dir := project_file_system.SrcShaderFolder
+	if err := pfs.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"kaiju.glsl", "shadow_filter.glsl"} {
+		data, err := os.ReadFile("../../editor_embedded_content/editor_content/renderer/src/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := pfs.WriteFile(dir+"/"+name, data, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	cache := content_database.New()
-	events := &editor_events.EditorEvents{}
-	ed := &renderGraphOutputTestEditor{
-		pfs:    &pfs,
-		cache:  &cache,
-		events: events,
-	}
-	workspace := &RenderGraphWorkspace{ed: ed}
-
-	id, err := workspace.upsertRawContent("", "Generated Shader", []byte(`{"Name":"one"}`), content_database.Shader{})
-	if err != nil {
-		t.Fatalf("first upsert error = %v", err)
-	}
-	if id == "" {
-		t.Fatal("first upsert returned empty id")
-	}
-	sameID, err := workspace.upsertRawContent(id, "Generated Shader Renamed", []byte(`{"Name":"two"}`), content_database.Shader{})
-	if err != nil {
-		t.Fatalf("second upsert error = %v", err)
-	}
-	if sameID != id {
-		t.Fatalf("second upsert id = %q, want %q", sameID, id)
-	}
-	cc, err := cache.Read(id)
-	if err != nil {
-		t.Fatalf("cache read error = %v", err)
-	}
-	if cc.Config.Name != "Generated Shader Renamed" {
-		t.Fatalf("config name = %q, want Generated Shader Renamed", cc.Config.Name)
-	}
-	data, err := pfs.ReadFile(cc.ContentPath())
-	if err != nil {
-		t.Fatalf("read content error = %v", err)
-	}
-	if !strings.Contains(string(data), `"two"`) {
-		t.Fatalf("content = %q, want updated payload", string(data))
-	}
-}
-
-func TestRenderGraphGeneratedShaderUsesPBRDrawInstanceData(t *testing.T) {
-	pfs, err := project_file_system.New(t.TempDir())
+	ed := &renderGraphOutputTestEditor{pfs: &pfs, cache: &cache, events: &editor_events.EditorEvents{}}
+	graph, err := content_database.SaveDocument("Test", "", []byte("{}"), content_database.RenderGraph{}, &pfs, &cache)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pfs.Close()
-	stockShader, err := json.Marshal(rendering.ShaderData{
-		Name:         "pbr",
-		LayoutGroups: []rendering.ShaderLayoutGroup{{Type: "Vertex"}},
-	})
+	w := &RenderGraphWorkspace{ed: ed, currentGraphID: graph.Id(), currentName: "Test"}
+	w.Host = &engine.Host{}
+	doc := defaultRenderGraphCompilerDocument()
+	out, err := compileRenderGraphDocumentOutput(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = pfs.MkdirAll(project_file_system.StockFolder, os.ModePerm); err != nil {
+	if err = w.buildRenderGraphOutputs(doc, out); err != nil {
 		t.Fatal(err)
 	}
-	if err = pfs.WriteFile(project_file_system.StockFolder+"/pbr.shader", stockShader, os.ModePerm); err != nil {
+	first := w.generated
+	w.currentName = "Renamed"
+	if err = w.buildRenderGraphOutputs(doc, out); err != nil {
 		t.Fatal(err)
 	}
-	shader, err := buildRenderGraphShaderData(&pfs, "render_graph_abc",
-		"database/src/render/shader/render_graph_abc.vert", "vertex.spv", rendering.ShaderLayoutGroup{Type: "Vertex"},
-		"database/src/render/shader/render_graph_abc.frag", "fragment.spv", rendering.ShaderLayoutGroup{Type: "Fragment"}, nil)
-	if err != nil {
-		t.Fatalf("buildRenderGraphShaderData error = %v", err)
+	if first != w.generated || first.ShaderID == "" || first.MaterialID == "" {
+		t.Fatalf("unstable graph outputs %+v, %+v", first, w.generated)
 	}
-	if shader.Name != "render_graph_abc" {
-		t.Fatalf("shader name = %q, want render_graph_abc", shader.Name)
+	read := func(id string) []byte {
+		t.Helper()
+		data, err := pfs.ReadFile(cache.SourcePath(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
 	}
-	if got := shader.DrawInstanceDataName(); got != "pbr" {
-		t.Fatalf("shader draw instance data = %q, want pbr", got)
+	saved := read(first.ShaderID)
+	var shader rendering.ShaderData
+	if err = json.Unmarshal(saved, &shader); err != nil {
+		t.Fatal(err)
 	}
 	compiled := shader.Compile()
-	if compiled.Name != shader.Name {
-		t.Fatalf("compiled shader name = %q, want %q", compiled.Name, shader.Name)
+	if compiled.Name != renderGraphGeneratedShaderName(graph.Id()) || compiled.DrawInstanceDataName() != "pbr" || compiled.LayoutVersion != rendering.ShaderLayoutVersion || compiled.InstanceLayout == nil {
+		t.Fatalf("expected a reflected PBR shader, got %q %q v%d", compiled.Name, compiled.DrawInstanceDataName(), compiled.LayoutVersion)
 	}
-	if got := compiled.DrawInstanceDataName(); got != "pbr" {
-		t.Fatalf("compiled shader draw instance data = %q, want pbr", got)
+	for stage, id := range map[string]string{"Vertex": first.VertexSpvID, "Fragment": first.FragmentSpvID} {
+		layout := compiled.SelectLayout(stage)
+		if layout == nil || layout.SHA256 != fmt.Sprintf("%x", sha256.Sum256(read(id))) {
+			t.Fatalf("%s does not describe the saved binary", stage)
+		}
+	}
+	before := read(first.VertexSpvID)
+	out.VertexSource += "\n// New version\n"
+	out.FragmentSource += "\n#error broken second stage\n"
+	if err = w.buildRenderGraphOutputs(doc, out); err == nil {
+		t.Fatal("accepted invalid fragment")
+	}
+	if !bytes.Equal(before, read(first.VertexSpvID)) || !bytes.Equal(saved, read(first.ShaderID)) || w.generated != first {
+		t.Fatal("failed build modified last good assets")
+	}
+	src, err := pfs.ReadFile(first.VertexSourcePath)
+	if err != nil || strings.Contains(string(src), "New version") {
+		t.Fatalf("vertex source changed on failed build: %v", err)
 	}
 }
 
 func TestRenderGraphGeneratedShaderAndMaterialUseCompiledTextureSlots(t *testing.T) {
-	pfs, err := project_file_system.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pfs.Close()
-	stockShader, err := json.Marshal(rendering.ShaderData{
-		Name:         "pbr",
-		LayoutGroups: []rendering.ShaderLayoutGroup{{Type: "Vertex"}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = pfs.MkdirAll(project_file_system.StockFolder, os.ModePerm); err != nil {
-		t.Fatal(err)
-	}
-	if err = pfs.WriteFile(project_file_system.StockFolder+"/pbr.shader", stockShader, os.ModePerm); err != nil {
-		t.Fatal(err)
-	}
-
 	textures := append(renderGraphDefaultTextureSlots(), rendering.MaterialTextureData{
 		Label:   "Mask",
 		Texture: "mask.png",
 		Filter:  "Nearest",
 	})
 	labels := renderGraphSamplerLabels(textures)
-	shader, err := buildRenderGraphShaderData(&pfs, "render_graph_abc",
-		"database/src/render/shader/render_graph_abc.vert", "vertex.spv", rendering.ShaderLayoutGroup{Type: "Vertex"},
-		"database/src/render/shader/render_graph_abc.frag", "fragment.spv", rendering.ShaderLayoutGroup{Type: "Fragment"}, labels)
-	if err != nil {
-		t.Fatalf("buildRenderGraphShaderData error = %v", err)
-	}
+	shader := renderGraphShaderData("abc", RenderGraphGenerated{}, labels)
 	if !slices.Equal(shader.SamplerLabels, labels) {
 		t.Fatalf("shader sampler labels = %#v, want %#v", shader.SamplerLabels, labels)
 	}

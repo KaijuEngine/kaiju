@@ -27,10 +27,10 @@ type EntryPoint struct {
 // provisional value. Unresolved expressions and runtime arrays have no value.
 type Dimension struct {
 	Value      uint32
-	ID         uint32 // original constant ID, zero for a literal
-	SpecID     *uint32
-	Runtime    bool
-	Unresolved bool
+	ID         uint32  // original constant ID, zero for a literal
+	SpecID     *uint32 `json:",omitempty"`
+	Runtime    bool    `json:",omitempty"`
+	Unresolved bool    `json:",omitempty"`
 }
 
 // SpecializationConstant represents one configurable scalar declaration.
@@ -64,27 +64,27 @@ const (
 // Each array dimension has a separate Type, outermost first.
 type Type struct {
 	ID          uint32
-	Name        string
+	Name        string `json:",omitempty"`
 	Kind        TypeKind
-	Width       uint32 // scalar bit width
-	Element     *Type
-	Length      Dimension // vector components, matrix columns or array elements
-	ArrayStride uint32    // bytes, when decorated
-	Members     []Member
+	Width       uint32    `json:",omitempty"` // scalar bit width
+	Element     *Type     `json:",omitempty"`
+	Length      Dimension `json:",omitzero"`  // vector components, matrix columns or array elements
+	ArrayStride uint32    `json:",omitempty"` // bytes, when decorated
+	Members     []Member  `json:",omitempty"`
 }
 
 // Member describes a struct field. In a buffer, Extent is measured from
 // Offset through the last byte occupied, excluding padding after the field.
 // It is zero for a runtime array and a lower bound if Unresolved is true.
 type Member struct {
-	Name                     string
+	Name                     string `json:",omitempty"`
 	Type                     *Type
 	Offset                   *uint32 // byte offset when present
 	Extent                   uint64
-	Unresolved               bool
-	MatrixStride             uint32
-	RowMajor                 bool
-	NonReadable, NonWritable bool
+	Unresolved               bool   `json:",omitempty"`
+	MatrixStride             uint32 `json:",omitempty"`
+	RowMajor                 bool   `json:",omitempty"`
+	NonReadable, NonWritable bool   `json:",omitempty"`
 }
 
 // Block describes the occupied byte range of a declared block. End excludes
@@ -93,8 +93,8 @@ type Member struct {
 type Block struct {
 	Type                         *Type
 	Start, End                   uint64 // [Start, End)
-	RuntimeOffset, RuntimeStride uint64
-	Unresolved                   bool
+	RuntimeOffset, RuntimeStride uint64 `json:",omitempty"`
+	Unresolved                   bool   `json:",omitempty"`
 }
 
 // DescriptorKind identifies a resource independently of any graphics API binding.

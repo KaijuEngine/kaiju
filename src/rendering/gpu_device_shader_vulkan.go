@@ -7,7 +7,9 @@
 package rendering
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"log/slog"
 	"runtime"
 	"unsafe"
@@ -27,11 +29,41 @@ type ShaderCleanup struct {
 
 type FuncPipeline func(device *GPUDevice, shader *Shader, shaderStages []vk.PipelineShaderStageCreateInfo) bool
 
+// Check the content we are about to pass to Vulkan, including after live
+// edits. Older assets and the hand-built compute pipelines have no hashes.
+func (sd *ShaderDataCompiled) readStage(db assets.Database, stage, path string) ([]byte, error) {
+	data, err := db.Read(path)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) < 20 || len(data)%4 != 0 {
+		return nil, fmt.Errorf("%s: invalid SPIR-V size for %s", sd.Name, stage)
+	}
+	if sd.LayoutVersion != 0 && !(stage == "Fragment" && sd.standaloneFragment) {
+		group := sd.SelectLayout(stage)
+		if group == nil || group.SHA256 != fmt.Sprintf("%x", sha256.Sum256(data)) {
+			return nil, fmt.Errorf("%s %s: SPIR-V differs from reflected layout, rebuild shader", sd.Name, stage)
+		}
+	}
+	return data, nil
+}
+
 func (g *GPUDevice) CreateShader(shader *Shader, assetDB assets.Database) error {
 	defer tracing.NewRegion("GPUDevice.CreateShader").End()
+	if err := shader.data.validateInterface(); err != nil {
+		return err
+	}
+	if err := shader.data.validateTarget(shader.pipelineInfo, shader.renderPass.Value()); err != nil {
+		return err
+	}
 	switch shader.Type {
 	case ShaderTypeGraphics:
-		return g.createGraphicsShader(shader, assetDB)
+		err := g.createGraphicsShader(shader, assetDB)
+		if err != nil && shader.RenderId.vertModule.IsValid() {
+			g.destroyShaderHandleImpl(shader.RenderId)
+			shader.RenderId = ShaderId{}
+		}
+		return err
 	case ShaderTypeCompute:
 		return g.createComputeShader(shader, assetDB)
 	}
@@ -43,15 +75,14 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 	var vert, frag, geom, tesc, tese vk.ShaderModule
 	var vMem, fMem, gMem, cMem, eMem []byte
 	vertStage := vk.PipelineShaderStageCreateInfo{}
-	vMem, err := assetDB.Read(shader.data.Vertex)
+	vMem, err := shader.data.readStage(assetDB, "Vertex", shader.data.Vertex)
 	if err != nil {
 		slog.Error("Failed to load vertex shader", "module", shader.data.Vertex, "error", err)
 		return err
 	}
 	vert, ok := g.createSpvModule(vMem)
 	if !ok {
-		slog.Error("Failed to load vertex module", "module", shader.data.Vertex)
-		return err
+		return fmt.Errorf("failed to load vertex module %s", shader.data.Vertex)
 	}
 	vertStage.SType = vulkan_const.StructureTypePipelineShaderStageCreateInfo
 	vertStage.Stage = vulkan_const.ShaderStageVertexBit
@@ -60,15 +91,14 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 	shader.RenderId.vertModule.Handle = unsafe.Pointer(vert)
 
 	fragStage := vk.PipelineShaderStageCreateInfo{}
-	fMem, err = assetDB.Read(shader.data.Fragment)
+	fMem, err = shader.data.readStage(assetDB, "Fragment", shader.data.Fragment)
 	if err != nil {
 		slog.Error("Failed to load fragment shader", "module", shader.data.Fragment, "error", err)
 		return err
 	}
 	frag, ok = g.createSpvModule(fMem)
 	if !ok {
-		slog.Error("Failed to load fragment module", "module", shader.data.Fragment)
-		return err
+		return fmt.Errorf("failed to load fragment module %s", shader.data.Fragment)
 	}
 	fragStage.SType = vulkan_const.StructureTypePipelineShaderStageCreateInfo
 	fragStage.Stage = vulkan_const.ShaderStageFragmentBit
@@ -78,33 +108,32 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 
 	geomStage := vk.PipelineShaderStageCreateInfo{}
 	if len(shader.data.Geometry) > 0 {
-		gMem, err = assetDB.Read(shader.data.Geometry)
+		gMem, err = shader.data.readStage(assetDB, "Geometry", shader.data.Geometry)
 		if err != nil {
 			slog.Error("Failed to load geometry shader", "module", shader.data.Geometry, "error", err)
 			return err
 		}
 		geom, ok = g.createSpvModule(gMem)
 		if !ok {
-			slog.Error("Failed to load geometry module", "module", shader.data.Geometry)
-			return err
+			return fmt.Errorf("failed to load geometry module %s", shader.data.Geometry)
 		}
 		geomStage.SType = vulkan_const.StructureTypePipelineShaderStageCreateInfo
 		geomStage.Stage = vulkan_const.ShaderStageGeometryBit
 		geomStage.Module = geom
+		shader.RenderId.geomModule.Handle = unsafe.Pointer(geom)
 		geomStage.PName = (*vk.Char)(unsafe.Pointer(&([]byte("main\x00"))[0]))
 	}
 
 	tescStage := vk.PipelineShaderStageCreateInfo{}
 	if len(shader.data.TessellationControl) > 0 {
-		cMem, err = assetDB.Read(shader.data.TessellationControl)
+		cMem, err = shader.data.readStage(assetDB, "TessellationControl", shader.data.TessellationControl)
 		if err != nil {
 			slog.Error("Failed to load tessellation control shader", "module", shader.data.TessellationControl, "error", err)
 			return err
 		}
 		tesc, ok = g.createSpvModule(cMem)
 		if !ok {
-			slog.Error("Failed to load tessellation control module", "module", shader.data.TessellationControl)
-			return err
+			return fmt.Errorf("failed to load tessellation control module %s", shader.data.TessellationControl)
 		}
 		tescStage.SType = vulkan_const.StructureTypePipelineShaderStageCreateInfo
 		tescStage.Stage = vulkan_const.ShaderStageTessellationControlBit
@@ -115,15 +144,14 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 
 	teseStage := vk.PipelineShaderStageCreateInfo{}
 	if len(shader.data.TessellationEvaluation) > 0 {
-		eMem, err = assetDB.Read(shader.data.TessellationEvaluation)
+		eMem, err = shader.data.readStage(assetDB, "TessellationEvaluation", shader.data.TessellationEvaluation)
 		if err != nil {
 			slog.Error("Failed to load tessellation evaluation shader", "module", shader.data.TessellationEvaluation, "error", err)
 			return err
 		}
 		tese, ok = g.createSpvModule(eMem)
 		if !ok {
-			slog.Error("Failed to load tessellation evaluation module", "module", shader.data.TessellationEvaluation)
-			return err
+			return fmt.Errorf("failed to load tessellation evaluation module %s", shader.data.TessellationEvaluation)
 		}
 		teseStage.SType = vulkan_const.StructureTypePipelineShaderStageCreateInfo
 		teseStage.Stage = vulkan_const.ShaderStageTessellationEvaluationBit
@@ -136,8 +164,7 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 	shader.DriverData.setup(&shader.data)
 	id.descriptorSetLayout, err = g.createDescriptorSetLayout(shader.DriverData.DescriptorSetLayoutStructure)
 	if err != nil {
-		// TODO:  Handle this error p
-		slog.Error(err.Error())
+		return err
 	}
 	stages := make([]vk.PipelineShaderStageCreateInfo, 0)
 	if vertStage.SType != 0 {
@@ -155,8 +182,10 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 	if teseStage.SType != 0 {
 		stages = append(stages, teseStage)
 	}
-	shader.pipelineInfo.ConstructPipeline(g, shader, shader.renderPass.Value(), stages)
-	runtime.AddCleanup(shader, func(state ShaderCleanup) {
+	if !shader.pipelineInfo.ConstructPipeline(g, shader, shader.renderPass.Value(), stages) {
+		return fmt.Errorf("failed to construct pipeline %s", shader.data.Name)
+	}
+	shader.cleanup = runtime.AddCleanup(shader, func(state ShaderCleanup) {
 		d := state.device.Value()
 		if d == nil || !d.LogicalDevice.IsValid() {
 			return
@@ -171,14 +200,13 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 func (g *GPUDevice) createComputeShader(shader *Shader, assetDB assets.Database) error {
 	defer tracing.NewRegion("GPUDevice.createComputeShader").End()
 	compStage := vk.PipelineShaderStageCreateInfo{}
-	cMem, err := assetDB.Read(shader.data.Compute)
+	cMem, err := shader.data.readStage(assetDB, "Compute", shader.data.Compute)
 	if err != nil {
 		return err
 	}
 	comp, ok := g.createSpvModule(cMem)
 	if !ok {
-		slog.Error("Failed to load compute module", "module", shader.data.Compute)
-		return err
+		return fmt.Errorf("failed to load compute module %s", shader.data.Compute)
 	}
 	compStage.SType = vulkan_const.StructureTypePipelineShaderStageCreateInfo
 	compStage.Stage = vulkan_const.ShaderStageComputeBit
@@ -297,6 +325,9 @@ func (g *GPUDevice) createDescriptorSetLayout(structure DescriptorSetLayoutStruc
 	structureCount := len(structure.Types)
 	bindings := make([]vk.DescriptorSetLayoutBinding, structureCount)
 	for i := 0; i < structureCount; i++ {
+		if structure.Types[i].Set != 0 {
+			return gpu_types.DescriptorSetLayout{}, fmt.Errorf("unsupported descriptor set %d", structure.Types[i].Set)
+		}
 		bindings[i].Binding = structure.Types[i].Binding
 		bindings[i].DescriptorType = structure.Types[i].Type
 		bindings[i].DescriptorCount = structure.Types[i].Count

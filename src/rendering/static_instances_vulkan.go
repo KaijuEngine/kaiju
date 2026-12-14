@@ -78,7 +78,6 @@ func (c *staticInstanceCompute) init(g *GPUDevice) {
 	}
 	db := g.Painter.caches.AssetDatabase()
 	path := "scene_cells.comp.spv"
-	layouts := []ShaderLayout{{Binding: 0, Type: "StorageBuffer", Count: 1, Source: "buffer"}}
 	// Keep the single-buffer shader for the offscreen visibility tool and
 	// devices running without a depth pyramid.
 	const depthPath = "scene_cells_hiz.comp.spv"
@@ -86,20 +85,12 @@ func (c *staticInstanceCompute) init(g *GPUDevice) {
 	c.current = currentDepthEnabled()
 	if (c.current || history) && db.Exists(depthPath) {
 		path = depthPath
-		layouts = append(layouts, ShaderLayout{Binding: 2, Type: "StorageBuffer", Count: 1, Source: "buffer"})
 		c.hiz = true
 	}
 	if !db.Exists(path) {
 		return
 	}
-	shader := NewShader(ShaderDataCompiled{Name: "Static instance visibility", Compute: path, LayoutGroups: []ShaderLayoutGroup{
-		{Type: "Compute", Layouts: layouts},
-	}})
-	if c.hiz {
-		shader.pipelineInfo = &ShaderPipelineDataCompiled{PushConstant: ShaderPipelinePushConstantCompiled{
-			Size: uint32(unsafe.Sizeof(staticDepthPush{})), StageFlags: gpu_enums.ShaderStageComputeBit,
-		}}
-	}
+	shader := newBuiltinComputeShader(path)
 	if g.CreateShader(shader, db) == nil {
 		c.shader = shader
 	}

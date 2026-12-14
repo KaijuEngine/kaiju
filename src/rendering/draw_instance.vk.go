@@ -86,21 +86,12 @@ func (d *DrawInstanceGroup) generateInstanceDriverData(device *GPUDevice, materi
 		state.imageInfos = make([]gpu_types.DescriptorImageInfo, len(d.MaterialInstance.Textures))
 		state.generatedSets = true
 		state.instanceBuffer.bindingId = 1
-		state.boundBuffers = make([]ShaderBuffer, 0)
-		for i := range material.shaderInfo.LayoutGroups {
-			g := &material.shaderInfo.LayoutGroups[i]
-			for j := range g.Layouts {
-				if g.Layouts[j].IsBuffer() {
-					if len(state.boundBuffers) <= g.Layouts[j].Binding {
-						state.boundBuffers = klib.SliceSetLen(state.boundBuffers, g.Layouts[j].Binding+1)
-					}
-					state.boundBuffers[g.Layouts[j].Binding] = ShaderBuffer{
-						bindingId: g.Layouts[j].Binding,
-						stride:    g.Layouts[j].Stride(),
-						capacity:  g.Layouts[j].Capacity(),
-					}
-				}
+		state.boundBuffers = nil
+		for _, b := range material.drawBuffers() {
+			if len(state.boundBuffers) <= b.Binding {
+				state.boundBuffers = klib.SliceSetLen(state.boundBuffers, b.Binding+1)
 			}
+			state.boundBuffers[b.Binding] = ShaderBuffer{bindingId: b.Binding, stride: b.Stride()}
 		}
 	}
 }

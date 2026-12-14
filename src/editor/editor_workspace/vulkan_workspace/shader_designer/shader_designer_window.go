@@ -66,7 +66,7 @@ type ShaderDesigner struct {
 	uiMan             *ui.Manager
 	ed                ShaderDesignerEditorInterface
 	state             ShaderDesignerState
-	liveShader        bool
+	liveShader        *shaderWatch
 }
 
 type flagState struct {
@@ -94,6 +94,7 @@ func (s *ShaderDesigner) Document() *document.Document {
 }
 
 func (s *ShaderDesigner) Destroy() {
+	s.liveShader = nil
 	if s.shaderDesignerDoc != nil {
 		s.shaderDesignerDoc.Destroy()
 		s.shaderDesignerDoc = nil
@@ -145,6 +146,7 @@ func (s *ShaderDesigner) Initialize(host *engine.Host, uiMan *ui.Manager, ed Sha
 }
 
 func (win *ShaderDesigner) ChangeWindowState(state ShaderDesignerState) {
+	win.liveShader = nil
 	win.state = state
 	if win.shaderDoc != nil {
 		win.shaderDoc.Deactivate()
@@ -212,7 +214,6 @@ func (win *ShaderDesigner) ShowMaterialWindow(id string, data rendering.Material
 
 func (win *ShaderDesigner) Close() {
 	win.ChangeWindowState(StateNone)
-	win.liveShader = false
 }
 
 func (win *ShaderDesigner) resetDataValues() {
