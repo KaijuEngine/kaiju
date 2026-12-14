@@ -258,7 +258,7 @@ func (w *Workspace) Update(dt float64) {
 		w.refreshTimeline()
 		w.refreshInspector()
 	}
-	if !w.UiMan.Group.HasRequests() && !w.IsFocusedOnInput() {
+	if w.capture == nil && !w.UiMan.Group.HasRequests() && !w.IsFocusedOnInput() {
 		if w.Host.Window.Keyboard.KeyDown(hid.KeyboardKeySpace) {
 			w.player.paused = !w.player.paused
 		}
@@ -305,11 +305,12 @@ var studios = [...]rendering.SkyEnvironment{
 		SunDirection: matrix.Vec3{-.6, .48, .64}, SunRadiance: matrix.Vec3{3, 2.9, 2.75}},
 	{Zenith: matrix.Vec3{.08, .25, .63}, Horizon: matrix.Vec3{.67, .82, 1}, Ground: matrix.Vec3{.1, .09, .07},
 		SunDirection: matrix.Vec3{.6, .8, 0}, SunRadiance: matrix.Vec3{4, 3.8, 3.4}},
+	{}, // Black backdrop for additive atlas captures.
 }
 
 type playbackReadout struct {
 	execution                               string
-	quality                                 int
+	quality, lighting                       int
 	target, live, capacity                  int
 	dropped                                 uint64
 	duration, speed                         float64
@@ -324,8 +325,10 @@ func (w *Workspace) refreshPlayback() {
 	live, dropped := p.stats(-1)
 	var execution string
 	quality := 100
+	lighting := 0
 	if w.selected >= 0 && w.selected < p.plan.Layers() && p == &w.player {
 		quality = p.preview.LayerQualityPercent(w.selected)
+		lighting = p.preview.LayerLightingPercent(w.selected)
 		switch p.preview.LayerExecution(w.selected) {
 		case "analytical":
 			execution = "GPU analytical    "
@@ -335,7 +338,7 @@ func (w *Workspace) refreshPlayback() {
 			execution = "CPU    "
 		}
 	}
-	next := playbackReadout{execution, quality, p.target, live, p.plan.Capacity(), dropped, p.duration, w.player.speed, p.paused, w.player.loop, w.player.reversed, p.moving, p.seeking()}
+	next := playbackReadout{execution, quality, lighting, p.target, live, p.plan.Capacity(), dropped, p.duration, w.player.speed, p.paused, w.player.loop, w.player.reversed, p.moving, p.seeking()}
 	if w.lastReadout == next {
 		return
 	}
@@ -368,6 +371,9 @@ func (w *Workspace) refreshPlayback() {
 	w.element("vfxTime").InnerLabel().SetText(fmt.Sprintf("%.2f / %.2f s%s", p.seconds(), p.duration, state))
 	if quality < 100 {
 		execution += fmt.Sprintf("%d%%    ", quality)
+	}
+	if lighting > 0 && lighting < 100 {
+		execution += fmt.Sprintf("Lit %d%%    ", lighting)
 	}
 	w.element("vfxStats").InnerLabel().SetText(fmt.Sprintf("%s%d / %d live    %d dropped", execution, live, next.capacity, dropped))
 }

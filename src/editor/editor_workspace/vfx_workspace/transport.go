@@ -22,6 +22,7 @@ type previewPlayback interface {
 	LayerStats(int) (int, uint64)
 	LayerExecution(int) string
 	LayerQualityPercent(int) int
+	LayerLightingPercent(int) int
 	Close()
 }
 

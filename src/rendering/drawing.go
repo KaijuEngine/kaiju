@@ -222,7 +222,8 @@ func (d *Drawings) matchGroup(sd *ShaderDraw, dg *Drawing) int {
 	for i := 0; i < len(sd.instanceGroups) && idx < 0; i++ {
 		g := &sd.instanceGroups[i]
 		if !g.gpuSprites && g.spriteBatch == sprites && g.static == nil && g.Mesh == dg.Mesh &&
-			(!sprites || g.spriteResolution == batch.Resolution && g.spriteMotion == batch.Motion && g.spriteSurface.matches(batch.Surface)) &&
+			(!sprites || g.spriteResolution == batch.Resolution && g.spriteMotion == batch.Motion &&
+				g.spriteLighting == batch.Lighting && g.spriteSurface.matches(batch.Surface)) &&
 			g.EffectiveLayer() == dg.EffectiveLayer() &&
 			(g.MaterialInstance == dg.Material || g.MaterialInstance.Root.Value() == dg.Material) {
 			idx = i

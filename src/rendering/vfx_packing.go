@@ -35,7 +35,7 @@ type vfxLayerHeader struct {
 }
 
 func vfxInputWords(s *vfx.GPUStream) int {
-	return vfxLayerWords + s.HistoryCapacity()*vfxTickWords + vfxPointWords(len(s.Plan.Points))
+	return vfxLayerWords + (s.HistoryCapacity()+s.EventTicks())*vfxTickWords + vfxPointWords(len(s.Plan.Points))
 }
 
 // Two padded XYZ points fit in a Tick. Reserve a complete final record
@@ -78,21 +78,23 @@ func packVFX(dst []uint32, s *vfx.GPUStream, planes []geometry.Plane) []uint32 {
 		h.planes[j] = matrix.Vec4{plane.Normal[0], plane.Normal[1], plane.Normal[2], plane.Dot}
 	}
 	h.curve = p.Curve
-	copy(h.motion[:], p.Motion)
-	if e := s.Parent; e != nil {
-		// Analytical event receivers have no motion operators. Reuse
-		// their fixed lanes for the source constants in vfx_event.glsl.
-		h.motion[0] = vfx.GPUMotion{Kind: e.Spawn, Gain: e.Radius, Frequency: e.Inherit,
-			Speed: e.Age, Axis: e.Velocity, Seed: e.Seed, PointOffset: e.Count}
-		h.motion[1].Axis = e.Spread
-		h.motion[2].Axis = e.Acceleration
-		h.motion[3].Axis = e.ChildAcceleration
+	if p.Collision.Shape != "" {
+		h.packCollision(p.Collision)
 	}
+	copy(h.motion[:], p.Motion)
 	if n != 0 {
 		ticks := unsafe.Slice((*vfx.GPUTick)(unsafe.Pointer(&dst[vfxLayerWords])), n)
 		packVFXTicks(ticks, older, newer, p.Variable)
 		if p.Variable {
 			h.curve[0].Reserved[0] = p.MinLifetime
+		}
+		if extra := s.EventTicks(); extra > 0 {
+			// Immutable procedural points follow the full reserved table.
+			h.curve[0].Reserved[0] = matrix.Float(extra)
+			at := len(dst)
+			dst = dst[:at+extra*vfxTickWords]
+			graph := unsafe.Slice((*vfx.GPUTick)(unsafe.Pointer(&dst[at])), extra)
+			dst = dst[:at+s.PackEvents(graph)*vfxTickWords]
 		}
 	}
 	return dst

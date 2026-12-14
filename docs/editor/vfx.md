@@ -15,6 +15,24 @@ starts with one sparks layer. **Open** loads an effect from the project.
 You can also open a `.vfx` asset directly from Content. Switching tabs keeps
 the draft in memory. Save before closing the editor or disabling the workspace.
 
+## Direct an effect with an agent
+
+Open **VFX** and ask your agent to attach to the editor, read the current
+draft and compare three versions at the same moment. Try “Keep the sigil
+as it is. Show me the spell in blue, gold and violet, plus a side view and
+an overdraw view. Keep the same framing and leave my edits alone.”
+
+The [visual direction guide](../engine/vfx_direction.md) includes
+runnable examples for camera and parameter sweeps, measuring a layer's
+cost, choosing a private variation within a frame budget and baking a PNG
+flipbook. Headless sessions use an approximate CPU preview. Attach to the
+editor to judge the actual materials and collect Vulkan timings.
+
+For effects at scale, see [adaptive lighting](../engine/vfx_adaptive_lighting.md),
+[GPU collision and scene depth](../engine/vfx_gpu_collision.md) and
+[GPU event graphs](../engine/vfx_gpu_events.md). Each guide describes
+the supported layer types and how to verify the selected path.
+
 ## Choose a starting effect
 
 ![Vulkan gallery of the built-in effects](../img/vfx-library.png)
@@ -362,7 +380,7 @@ wrong-length vectors are errors.
 | `capacity` | Maximum live sprites. Excess births are dropped without a backlog. |
 | `rate` | Births per second. Omit or use zero for layers driven entirely by bursts, distance or events. Fractional births carry across ticks and loops. |
 | `ratePerUnit` | Additional births per world unit of emitter travel. |
-| `collision` | Sweep particle centers through a world-space plane, sphere, box or scene query. |
+| `collision` | Sweep particle centers against a plane, sphere, box, scene query or the visible depth buffer. |
 | `events` | Up to 16 incoming [secondary emission rules](#collisions-and-secondary-emission), plus any scheduled births. |
 | `eventBudget` | Per-layer limit on secondary births per tick. Zero uses the smaller of 4,096 and capacity. |
 | `space`, `attach`, `aim` | [Simulation space and attachment points](#follow-a-moving-source). |
@@ -519,6 +537,9 @@ surfaces use absolute world coordinates. An initial overlap can escape.
   A drop crossing from the facing side generates a hit.
 * `sphere` uses `center` and a positive `radius`.
 * `box` uses `center` and three positive axis-aligned `halfExtents`.
+* `depth` uses the active view's opaque depth buffer for GPU bounce or slide.
+  The preview floor appears automatically. CPU playback uses the scene query.
+  Try [Ember Rain](../examples/vfx/ember-rain.vfx) and toggle the floor.
 * `scene` calls a synchronous game query. Engine playback uses active stage
   physics by default. A standalone `vfx.Player` or headless preview has no
   scene query by default. Without a query the particle passes through.
@@ -897,17 +918,20 @@ spending more on history uploads than on CPU sprite uploads.
 World-space translation from an attachment uses the existing GPU tick
 history. Local simulation, inherited rotation, scale or velocity, distance
 emission, path, box and surface shapes and the single head read by a
-`particle:` attachment use CPU simulation. Collision, complex event graphs
-and non-default size or opacity ranges also use CPU simulation. All
-eleven motion operations, timed curves and gradients
+`particle:` attachment use CPU simulation, as do non-default size or
+opacity ranges. Standalone plane, sphere, box or depth bounce and slide
+layers can use GPU simulation. See [GPU collisions](../engine/vfx_gpu_collision.md)
+for the exact fallback conditions. [GPU event graphs](../engine/vfx_gpu_events.md)
+support chains, branches and joins with fixed lifetimes. On ordinary
+layers all eleven motion operations, timed curves and gradients
 preserve GPU eligibility. Other eligible layers can still run on the GPU. A local layer
 reserves an extra world-space sprite per slot at pool creation so the renderer
 can read the transformed result without allocating or changing simulation state.
 
 | Path | Selection | Work on each rendered view |
 |---|---|---|
-| Analytical | No motion operations, zero wind response, constant acceleration, lifetime up to 4,096 ticks | Recreate each birth from its serial and evaluate position and velocity at the current age. |
-| Compute | Wind response, bound acceleration or motion operations, lifetime up to 240 ticks | Keep position and velocity on the device. Apply the motion stack in authored order, then wind and acceleration. |
+| Analytical | No motion operations or collisions, zero wind response, constant acceleration, lifetime up to 4,096 ticks | Recreate each birth from its serial and evaluate position and velocity at the current age. |
+| Compute | Wind response, bound acceleration, motion operations or supported contacts, lifetime up to 240 ticks | Keep position and velocity on the device. Apply the motion stack in authored order, then wind, acceleration and collision response. |
 | CPU | Other layers, including beams, non-ballistic ribbons, lights, distortion and decals | Run the fixed-step simulation and capture visible instances. |
 
 Meshes and shards use the same 64-byte GPU instance format as sprites.
@@ -932,12 +956,13 @@ The same information is available in the live editor via
 When upgrading a project, refresh the stock compute modules together.
 The engine selects `vfx.comp.spv`, `vfx_advanced.comp.spv` (procedural
 motion and flocking), `vfx_variable.comp.spv`, `vfx_event.comp.spv`,
+`vfx_collision.comp.spv`, `vfx_depth.comp.spv`,
 `vfx_ribbon.comp.spv`, `vfx_pool.comp.spv` or `vfx_pool_variable.comp.spv`
 for each group.
 
 For many copies of an effect, reserve one pool and call `AcquireInstance`
 for each independent seed. Fixed or variable lifetimes with shared style curves,
-no strips or event rules, at most 1,048,576 combined slots and only
+no strips, collisions or event rules, at most 1,048,576 combined slots and only
 ballistic motion, wind, drag, turbulence or vortex use one group across
 leases. The renderer packs a 48-byte directory entry per active lease and
 draws all of them in one indirect draw per pass. Muting or recycling a lease
@@ -1018,7 +1043,7 @@ survivor counts back to the original birth serials. Under heavy turnover,
 an older particle may outlive its state slot. The GPU then reconstructs
 its motion from birth. Leave capacity for your longest-lived particles
 to reduce this extra work. Analytical and stateful layers can both use
-ranges. Flocking, ribbons and GPU event pairs need a fixed lifetime.
+ranges. Flocking, ribbons and GPU event graphs need a fixed lifetime.
 
 For example, add this layer to scatter two sparks when each particle
 in a fixed-lifetime layer named `Comets` expires. Set `on` to `birth` to
@@ -1034,19 +1059,17 @@ scatter them at launch instead.
 }
 ```
 
-Both layers must qualify individually for analytical GPU playback and
-have fixed lifetimes, no bindings and no strips. Use one source and one
-receiver connected by a single `birth` or `death` rule. The source can
-have a rate and bursts. Leave both off the receiver. Adding a collision,
-trigger, second rule or another link in the chain keeps the connected
-layers on the CPU.
+Add `birth`, `threshold` or `death` rules to branch and rejoin layers.
+Any layer can also emit from a rate, bursts or named triggers. Use fixed
+lifetimes throughout the graph and keep sources analytical. The last
+generation can use wind and any per-particle motion except flocking.
 
 Each tick the scheduler applies the receiving layer's event budget and
-remaining capacity. The receiver records the source origin and birth
-serials. The GPU reconstructs the parent's position and velocity at birth
-or on its last live tick, then applies the child's offset, spread and
-velocity inheritance. This works even when the source is hidden or has
-already drained. No parent readback or per-child CPU queue is needed.
+remaining capacity. The GPU finds each child's parent and walks back
+through earlier generations to recover position and inherited velocity.
+This works even when a source is hidden or has already drained. See
+[GPU event graphs](../engine/vfx_gpu_events.md) for limits and the
+[Echo Crown](../examples/vfx/echo-crown.vfx) example.
 
 ### Limit GPU work and adapt to load
 
@@ -1599,6 +1622,37 @@ and checked the image afterward. Median GPU compute time ranged from
 and mean wall time from 1.295 to 1.314 ms per frame. Each measured
 interval recorded zero Go heap allocations and zero collections. These
 figures describe this workload and exclude setup and image readback.
+
+### Phase 17 verification
+
+Build the debug editor from `src` and run the following from the repository
+root. The automation test uses a temporary project and writes PNGs in the
+working directory. It covers the parameter sweep, private optimization,
+budget selection, atlas and restoration of preview settings.
+
+```powershell
+.\kaijuengine.com.exe -integrationtest=automation-vfx
+.\kaijuengine.com.exe -integrationtest=vfx-depth
+.\kaijuengine.com.exe -integrationtest=vfx-lighting
+$env:KAIJU_VULKAN_VALIDATION = '0'
+.\kaijuengine.com.exe -integrationtest=vfx-lighting-alloc
+.\kaijuengine.com.exe -integrationtest=vfx-event-graph
+.\kaijuengine.com.exe -integrationtest=vfx-pool-alloc
+```
+
+The [lighting test](../engine/vfx_adaptive_lighting.md) measures the
+transparent pass and image error. The [depth test](../engine/vfx_gpu_collision.md)
+removes an opaque receiver between runs. The [event test](../engine/vfx_gpu_events.md)
+checks 1,020,000 live particles and draws the final generation in isolation.
+
+For the campfire comparison, six launches per build were interleaved on
+the same RTX 4080 SUPER at 1280 × 720. Each launch used 180 warmup frames
+and measured the next 240. The existing Phase 16 executable measured
+6.70 ms per frame (median of launch means, range 5.84–9.28 ms). Phase 17
+measured 6.94 ms (5.85–9.81 ms). Both sustained 200,574 live particles
+across 1,000 campfires and recorded zero Go allocations and collections
+in all measured intervals. The earlier 5.02 ms result did not reproduce
+on either build in this comparison.
 
 ### Phase 16 GPU scaling checks
 

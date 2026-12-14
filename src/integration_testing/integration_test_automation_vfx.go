@@ -63,6 +63,33 @@ func automationVFX(host *engine.Host) {
 			}
 			_, err := call("inspect", session.Args{"query": "session"})
 			check(err)
+			direction, err := os.ReadFile("docs/examples/automation/vfx-direction.lua")
+			check(err)
+			views := run(string(direction))
+			check(os.WriteFile("integration_test_vfx_direction.png", views.PNG, 0600))
+			metadata := views.Data.(session.Args)["capture"].(session.Args)
+			shots := metadata["frames"].([]any)
+			if len(shots) != 6 || shots[1].(session.Args)["rmse"] == json.Number("0") || metadata["bounds"] == nil {
+				panic("empty VFX sweep")
+			}
+			if host.Window.GpuInstance.PrimaryDevice().PhysicalDevice.FindGraphicsFamiliy().TimestampValidBits != 0 {
+				opt, err := os.ReadFile("docs/examples/automation/vfx-optimize.lua")
+				check(err)
+				result := run(string(opt))
+				check(os.WriteFile("integration_test_vfx_optimized.png", result.PNG, 0600))
+				fmt.Println("VFX optimization", result.Data.(session.Args)["value"])
+				run(`local f=kaiju.vfx
+ f.current()
+ assert(f.inspect{layer="Fireflies"}.layer.rate==120)
+ assert(f.inspect{variation="Fewer fireflies",layer="Fireflies"}.layer.rate<120)
+ f.discard{name="Fewer fireflies"}`)
+			}
+			run(`local f=kaiju.vfx;local d=f.current();assert(d.time==2.2 and next(d.overrides)==nil and not d.overdraw);f.save{path="Content/Direction.vfx"}`)
+			atlas, err := os.ReadFile("docs/examples/automation/vfx-flipbook.lua")
+			check(err)
+			baked := run(string(atlas))
+			check(os.WriteFile("integration_test_vfx_flipbook.png", baked.PNG, 0600))
+			run(`local f=kaiju.vfx;local d=f.current();assert(d.time==2.25 and not d.playing);f.save{path="Content/Atlas.vfx"}`)
 			sample, err := os.ReadFile("docs/examples/automation/vfx.lua")
 			check(err)
 			sheet := run(string(sample))
@@ -248,6 +275,17 @@ func automationVFX(host *engine.Host) {
 				return frame.PNG
 			}
 			thin, full := dust(""), dust("Full dust")
+			if host.Window.GpuInstance.PrimaryDevice().PhysicalDevice.FindGraphicsFamiliy().TimestampValidBits != 0 {
+				comparison := run(`kaiju.render.capture{target="vfx",time=3,width=1200,height=360,columns=2,
+					layer="Outer dust",studio="night",pitch=-30,profileFrames=8,gpuBudgetMs=500,maxError=1,
+					shots={{label="Preview"},{variation="Full dust"}}}`)
+				result := comparison.Data.(session.Args)["capture"].(session.Args)
+				if result["matched"] != true || result["recommendedShot"] == nil {
+					panic(fmt.Sprint(result))
+				}
+				fmt.Println("VFX recommended shot", result["recommendedShot"], "frame ms", result["gpuFrameMs"])
+				check(os.WriteFile("integration_test_vfx_comparison.png", comparison.PNG, 0600))
+			}
 			if bytes.Equal(thin, full) {
 				run(`assert(kaiju.vfx.current().execution["Outer dust"]=="cpu")`)
 			}

@@ -15,6 +15,7 @@ import (
 	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/editor/editor_workspace/vfx_workspace"
 	"kaijuengine.com/engine/aidriver"
+	"kaijuengine.com/matrix"
 )
 
 // invokeVFX runs on the editor thread. Reading a background draft never
@@ -117,8 +118,8 @@ func (l *liveAdapter) SaveVFX(ctx context.Context, before *authoring.Document, d
 }
 
 func (l *liveAdapter) captureVFX(ctx context.Context, a session.Args) (mcp.Result, error) {
-	if a["path"] != nil || a["id"] != nil || a["span"] != nil || a["lookAt"] != nil {
-		return mcp.Result{}, errors.New("editor capture uses the current VFX workspace and camera")
+	if a["path"] != nil || a["id"] != nil || a["transparent"] == true {
+		return mcp.Result{}, errors.New("editor capture uses the open VFX workspace and opaque viewport. For additive output use studio='black'")
 	}
 	o, err := automation.VFXSamples(a, true)
 	if err != nil {
@@ -155,7 +156,24 @@ func (l *liveAdapter) captureVFX(ctx context.Context, a session.Args) (mcp.Resul
 		}
 		var err error
 		variation, _ := a["variationData"].([]byte)
-		capture, err = w.BeginCapture(o.Times, o.Solo, variation)
+		settings := vfx_workspace.PreviewOptions{QualityPercent: o.Quality, Resolution: o.Resolution, Overdraw: o.Overdraw}
+		capture, err = w.BeginCapture(o.Times, o.Solo, variation, settings)
+		if err == nil {
+			var center *matrix.Vec3
+			if a["lookAt"] != nil {
+				center = &o.LookAt
+			}
+			option := func(key string, value matrix.Float) *matrix.Float {
+				if a[key] != nil {
+					return &value
+				}
+				return nil
+			}
+			if a["yaw"] != nil || a["pitch"] != nil || a["span"] != nil || center != nil || o.Studio != "" || a["exposure"] != nil {
+				aspect := matrix.Float(o.Width/o.Columns) / matrix.Float(o.Height/o.Rows())
+				err = capture.SetView(option("yaw", o.Yaw), option("pitch", o.Pitch), option("span", o.Span), center, o.Studio, option("exposure", o.Exposure), aspect)
+			}
+		}
 		if err == nil && o.Moving != nil {
 			capture.SetMoving(*o.Moving)
 		}
@@ -183,6 +201,18 @@ func (l *liveAdapter) captureVFX(ctx context.Context, a session.Args) (mcp.Resul
 			}
 			frame = raw.(session.Args)
 		}
+		if o.ProfileFrames != 0 {
+			gpu, err := l.profileVFXGPU(ctx, session.Args{"frames": int64(o.ProfileFrames)})
+			if err != nil {
+				return mcp.Result{}, err
+			}
+			frame["gpu"] = gpu
+		}
+		for _, k := range []string{"yaw", "pitch", "studio", "exposure", "span", "lookAt"} {
+			if v, ok := a[k]; ok {
+				frame[k] = v
+			}
+		}
 		shot, err := aidriver.Capture(ctx, ed.host, session.Args{"target": "window", "settle": cmp.Or[any](a["settle"], 3)})
 		if err != nil {
 			return mcp.Result{}, err
@@ -209,6 +239,16 @@ func (l *liveAdapter) captureVFX(ctx context.Context, a session.Args) (mcp.Resul
 		}
 		// Keep the viewport aspect ratio even for tall or narrow sheet cells.
 		w, h := o.Width/o.Columns, o.Height/o.Rows()
+		if a["span"] != nil {
+			// SetView framed the subject for this crop. Leave the artist's
+			// full viewport intact for captures without a requested span.
+			cw, ch := max(1, min(src.Dx(), src.Dy()*w/h)), max(1, min(src.Dy(), src.Dx()*h/w))
+			start := src.Min.Add(image.Pt((src.Dx()-cw)/2, (src.Dy()-ch)/2))
+			src = image.Rectangle{Min: start, Max: start.Add(image.Pt(cw, ch))}
+			draw.ApproxBiLinear.Scale(sheet, image.Rect(0, 0, w, h).Add(image.Pt(i%o.Columns*w, i/o.Columns*h)), img, src, draw.Src, nil)
+			frames[i] = frame
+			continue
+		}
 		dw, dh := max(1, min(w, h*src.Dx()/src.Dy())), max(1, min(h, w*src.Dy()/src.Dx()))
 		x, y := i%o.Columns*w+(w-dw)/2, i/o.Columns*h+(h-dh)/2
 		draw.ApproxBiLinear.Scale(sheet, image.Rect(x, y, x+dw, y+dh), img, src, draw.Src, nil)

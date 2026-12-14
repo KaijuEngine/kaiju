@@ -48,7 +48,7 @@ float incomingLight(ScatteringSample s, vec3 toLight) {
     } else {
         float nDotL = dot(s.normal, toLight);
         path = s.opacity * (1.-nDotL) * 2.;
-        if (pc.optics.x == 2.) {
+        if (sixWay()) {
             vec3 local = toLight * billboardAxes();
             response = dot(local*local, mix(s.negative, s.positive, greaterThan(local,vec3(0.))));
         } else {
@@ -70,8 +70,15 @@ vec3 illumination(ScatteringSample s) {
     }
     // Volumes can span many depth clusters. Test all local lights for
     // their sparse lighting samples, using each light's actual support.
-    uint mask = (1u << MAX_LIGHTS) - 1u;
-    if (clusterParams.x > 0. && !isVolume()) mask = pbrClusterMask();
+    uint mask = uint(vfxLighting.w);
+    if (clusterParams.x > 0. && !isVolume()) mask &= pbrClusterMask();
+    if (lightingTier() != 0) {
+        // Approximate the diffuse response to unselected local lights using
+        // the angular mean. Six-way sprites retain their baked occlusion.
+        float mean = isVolume() ? 1. : .5;
+        if (sixWay()) mean = dot(s.positive+s.negative,vec3(1./6.));
+        radiance += vfxLighting.rgb * (mean * exp(-pc.surface.x*s.opacity));
+    }
     bool directional = false;
     while (mask != 0u) {
         int i = findLSB(mask);
@@ -125,7 +132,7 @@ void shadeSurface(inout vec3 rgb, inout float alpha, vec2 uv) {
     if (pc.controls.z > 0.) n = materialSample(textures[1], uv).rgb*2.-1.;
     s.normal = pbrSafeNormalize(basis*n, basis[2]);
     s.positive = s.negative = vec3(1.);
-    if (pc.optics.x == 2.) {
+    if (sixWay()) {
         s.positive = materialSample(textures[2], uv).rgb;
         s.negative = materialSample(textures[3], uv).rgb;
     }

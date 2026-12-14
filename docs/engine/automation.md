@@ -225,6 +225,12 @@ strips. Use live capture for opaque depth, project assets, distortion and lights
 
 ### Compare and measure
 
+With `vfx.direction`, use `autoFrame=true` with `shots` for angle, lighting,
+parameter and variation sweeps. `vfx.bounds` samples a draft before capture.
+`vfx.optimize` tests emission rates on a private draft. Attach to compare
+the results against a GPU budget with `profileFrames` and `gpuBudgetMs`.
+For examples and loop baking see [Direct and compare particle effects](vfx_direction.md).
+
 In a persistent session, end an edit with `fx.variation{name="Late"}` in
 place of `fx.preview{}`. The artist's source stays unchanged. Use MCP
 `capture` with the following arguments to sample the private version.
@@ -266,7 +272,9 @@ when it exits.
   current and peak populations, layer bounds and dropped births. Isolating
   a layer changes visible counts while the full simulation continues.
 - In the live editor `kaiju.vfx.current().execution` maps each layer name
-  to `cpu`, `analytical` or `compute`. Both GPU paths dispatch before the
+  to `cpu`, `analytical` or `compute`. The `layerLightingPercent` map reports
+  [lighting tiers](vfx_adaptive_lighting.md) before view-specific adjustments.
+  Both GPU paths dispatch before the
   associated graphics pass. The `vfx_compute` timestamp includes spawning,
   simulation, culling and compaction. See [GPU execution](../editor/vfx.md#gpu-execution)
   for selection rules and the difference between random streams.

@@ -23,6 +23,11 @@ func TestInspectorEvents(t *testing.T) {
 		c.ExecuteEvent(ui.EventTypeSubmit)
 		w.refreshInspector()
 	}
+	pick("Collider", "depth")
+	if c := w.inspectedLayer().Collision; c.Shape != "depth" || c.Response != "bounce" || c.Restitution != .5 ||
+		!w.fx("DepthHint").UI.IsActive() || w.fx("CenterRow").UI.IsActive() {
+		t.Fatal(c)
+	}
 	pick("Collider", "sphere")
 	submit("SphereRadius", "3")
 	submit("CenterY", "2")

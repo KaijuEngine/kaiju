@@ -68,9 +68,14 @@ void shadeVolume(inout vec3 rgb, inout float alpha) {
     // density. Keep the midpoint so an embedded local light is visible.
     vec3 start = o + first*d;
     vec3 span = (last-first)*d;
-    vec3 front = volumeLight(start + span*.1,-ray);
     vec3 mid = volumeLight(start + span*.5,-ray);
-    vec3 back = volumeLight(start + span*.9,-ray);
+    vec3 front = mid, back = mid;
+    // Keep the same density, extinction and depth samples at every tier.
+    // Only reduce the incident light sampling along the clipped chord.
+    if (lightingTier() < 2) {
+        front = volumeLight(start + span*.1,-ray);
+        back = volumeLight(start + span*.9,-ray);
+    }
     // Short chords near the silhouette need fewer samples. There is no
     // frame-varying jitter, so no temporal resolve is required.
     int steps = clamp(int(ceil(length(span)*10.)),4,20);

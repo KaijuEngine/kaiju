@@ -31,7 +31,7 @@ func (f *previewFloor) visible(plan *vfx.Plan) bool {
 		return true
 	}
 	for i := range plan.Layers() {
-		if plan.Decal(i) || plan.Light(i) || plan.Distortion(i) {
+		if plan.Decal(i) || plan.Light(i) || plan.Distortion(i) || plan.UsesDepthCollision(i) {
 			return true
 		}
 	}

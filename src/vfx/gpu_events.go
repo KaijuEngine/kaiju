@@ -1,128 +1,285 @@
 package vfx
 
-import "kaijuengine.com/matrix"
+import (
+	"slices"
 
-// GPUEvent describes the source of an analytical secondary emitter. The
-// device reconstructs the event frame from the original spawn seed, serial
-// and origin. It needs neither a parent dispatch nor a parent draw this frame.
+	"kaijuengine.com/matrix"
+)
+
+// A graph dispatch follows a child's ancestry back to the original emitter.
+// The host tracks counts per tick and rule, never individual event particles.
+// The device selects the contributing source and serial, reproduces its
+// launch and computes the positions and inherited velocities along the path.
 type GPUEvent struct {
-	Velocity, Spread, Acceleration, ChildAcceleration matrix.Vec3
-	Radius, Inherit, Age                              matrix.Float
-	Spawn, Seed, Count                                uint32
-	pending                                           GPUTick
-	serial                                            uint64
+	owner *slot
+	graph *gpuEventPlan
 }
 
-func (e *eventPlan) gpuRoute() (route, bool) {
-	if len(e.birth) == 1 {
-		return e.birth[0], false
-	}
-	return e.death[0], true
+type gpuEventGroup struct {
+	first, layers, minCapacity, records int
 }
 
-// A single birth or death rule has one contiguous parent serial range
-// per tick. General graphs, callbacks and mixed emitters stay together on
-// the CPU. Only a pure receiver can reuse its history for the parent IDs.
-func (p *Plan) gpuEventPair(i, minCapacity int) (req GPURequirements, other int, pair GPURequirements, ok bool) {
-	src := i
-	if e := p.layers[i].events; e.budget != 0 {
-		if len(e.sources) != 1 {
-			return
+type gpuEventPlan struct {
+	group       *gpuEventGroup
+	life, trace int            // Own live window and longest downstream dependency.
+	edges       []gpuEventEdge // Incoming rules in emission order.
+	nodes       []gpuEventNode // Only this receiver's ancestors, each stored once.
+	header      []GPUTick      // Compiled node and route table, see vfx_event.glsl.
+	records     int            // Maximum packed size, including birth histories.
+}
+
+type gpuEventEdge struct {
+	source, delay, count int
+	inherit              matrix.Float
+}
+
+type gpuEventNode struct {
+	index, at, ticks int
+}
+
+// Eligibility is per connected component. No readback or cross-backend
+// queue is needed even when one source feeds both eligible and CPU layers.
+func (p *Plan) compileGPUEvents() {
+	var visited [maxLayers]bool
+	for first := range p.layers {
+		if visited[first] || p.layers[first].events == nil || p.layers[first].events.gpuCollider() {
+			continue
 		}
-		src = e.sources[0]
+		var members []int
+		var visit func(int)
+		visit = func(i int) {
+			if visited[i] {
+				return
+			}
+			visited[i] = true
+			members = append(members, i)
+			e := p.layers[i].events
+			for _, src := range e.sources {
+				visit(src)
+			}
+			for _, routes := range [][]route{e.birth, e.death, e.threshold, e.collision, e.distance} {
+				for _, r := range routes {
+					visit(r.dest)
+				}
+			}
+		}
+		visit(first)
+		p.compileGPUComponent(members)
 	}
-	producer := &p.layers[src]
-	e := producer.events
-	if e.budget != 0 || len(e.birth)+len(e.death) != 1 {
+}
+
+func (p *Plan) compileGPUComponent(members []int) {
+	if len(members) > maxGPUStreams {
 		return
 	}
-	r, _ := e.gpuRoute()
-	receiver := &p.layers[r.dest]
-	d := receiver.events
-	if (i != src && i != r.dest) || len(d.sources) != 1 || len(d.birth)+len(d.death) != 0 ||
-		receiver.rate != 0 || len(receiver.emission.bursts) != 0 {
-		return
-	}
-	for _, l := range [...]*layerPlan{producer, receiver} {
-		ev := l.events
-		if ev.trigger || ev.collider.Shape != "" || len(ev.distance)+len(ev.collision)+len(ev.threshold) > 0 ||
-			!l.gpuEligible(minCapacity) || !l.analytical() || l.lifetime[0] != l.lifetime[1] ||
-			l.strip.segments != 0 || l.bindings != nil {
+	group := &gpuEventGroup{first: members[0], layers: len(members), minCapacity: MaxParticles}
+	for _, i := range members {
+		l := &p.layers[i]
+		e := l.events
+		if !l.gpuEligible(1) || l.lifetime[0] != l.lifetime[1] || l.strip.segments != 0 ||
+			e.collider.Shape != "" || len(e.distance)+len(e.collision) != 0 {
 			return
 		}
+		// The last generation can use the state cache and per-particle motion
+		// stack. Ancestors must be evaluable directly at the event age.
+		if !l.analytical() {
+			if len(e.birth)+len(e.death)+len(e.threshold) != 0 {
+				return
+			}
+			for _, op := range l.motion {
+				if op.kind == flock {
+					return
+				}
+			}
+		}
+		// Historical offsets must remain stable for secondary launches.
+		if l.bindings != nil {
+			for _, b := range l.bindings.inputs {
+				if b.target == bindOffset && len(l.events.sources) != 0 {
+					return
+				}
+			}
+		}
+		group.minCapacity = min(group.minCapacity, l.capacity)
 	}
-	requirements := func(index int) GPURequirements {
-		l := &p.layers[index]
-		return GPURequirements{Event: index == r.dest, Analytical: true, Capacity: l.capacity,
-			HistoryCapacity: max(1, int(matrix.Ceil(l.lifetime[1]*tickRate)))}
+	var rank [maxLayers]int
+	for i := range p.layers {
+		j := i
+		if p.order != nil {
+			j = p.order[i]
+		}
+		rank[j] = i
 	}
-	other = src
-	if i == src {
-		other = r.dest
+	slices.SortFunc(members, func(a, b int) int { return rank[a] - rank[b] })
+	for _, i := range members {
+		l := &p.layers[i]
+		l.events.graph = &gpuEventPlan{group: group, life: max(1, int(matrix.Ceil(l.lifetime[0]*tickRate)))}
 	}
-	return requirements(i), other, requirements(other), true
+	for _, i := range members {
+		l := &p.layers[i]
+		e := l.events
+		add := func(r route, delay int) {
+			dst := p.layers[r.dest].events.graph
+			dst.edges = append(dst.edges, gpuEventEdge{i, delay, r.count, r.inherit})
+		}
+		for _, r := range e.threshold {
+			add(r, int(matrix.Ceil(r.threshold*(l.lifetime[0]*tickRate))))
+		}
+		for _, r := range e.death {
+			add(r, e.graph.life)
+		}
+		for _, r := range e.birth {
+			add(r, 0)
+		}
+	}
+	for _, i := range members {
+		g := p.layers[i].events.graph
+		// Group rules that see the same cohort. Preserve rule order per
+		// particle, including a threshold reached on the tick of death.
+		slices.SortStableFunc(g.edges, func(a, b gpuEventEdge) int {
+			if a.source != b.source {
+				return rank[a.source] - rank[b.source]
+			}
+			return b.delay - a.delay
+		})
+		if len(g.edges) != 0 {
+			p.buildGPUAncestry(i, members)
+		}
+		group.records += g.life + g.records
+	}
 }
 
-func (s *slot) newGPUEvent(l *layerPlan) *GPUEvent {
-	src := &s.streams[l.events.sources[0]]
-	p := src.gpu.Plan
-	r, death := src.plan.events.gpuRoute()
-	e := &GPUEvent{Velocity: p.Velocity, Spread: p.Spread, Acceleration: src.plan.acceleration,
-		ChildAcceleration: l.acceleration, Radius: p.Radius, Spawn: p.Spawn,
-		Count: uint32(r.count), Inherit: r.inherit}
-	if death {
-		// Death fires before integration, at the last visible position.
-		e.Age = matrix.Float(src.gpu.HistoryCapacity() - 1)
+// Walk the DAG once backwards. A descendant at age A following a rule with
+// delay D needs the parent's birth A+D ticks ago. A diamond only retains
+// the longest path to its shared ancestor, never the sum of both branches.
+func (p *Plan) buildGPUAncestry(i int, members []int) {
+	g := p.layers[i].events.graph
+	var need, offset [maxLayers]int
+	need[i] = g.life
+	for j := len(members) - 1; j >= 0; j-- {
+		k := members[j]
+		if need[k] == 0 {
+			continue
+		}
+		node := p.layers[k].events.graph
+		offset[k] = len(g.header)
+		g.nodes = append(g.nodes, gpuEventNode{k, offset[k], need[k]})
+		g.header = append(g.header, make([]GPUTick, 3+len(node.edges))...)
+		// Stateful leaves retain their own launch metadata separately.
+		// Their simulation tick directory carries wind and acceleration.
+		if k != i || !p.layers[k].analytical() {
+			node.trace = max(node.trace, need[k])
+			g.records += need[k]
+		}
+		for _, edge := range node.edges {
+			need[edge.source] = max(need[edge.source], need[k]+edge.delay)
+		}
 	}
-	return e
+	g.records += len(g.header)
+	for _, node := range g.nodes {
+		l := &p.layers[node.index]
+		edges := l.events.graph.edges
+		h := g.header[node.at:]
+		h[0] = GPUTick{Origin: l.offset, Acceleration: l.velocity, Count: uint32(len(edges))}
+		h[1] = GPUTick{Origin: l.spread, Acceleration: l.acceleration}
+		h[2] = GPUTick{Origin: matrix.Vec3{l.radius, matrix.Float(l.emission.shape)}}
+		for j := 0; j < len(edges); {
+			k, total := j, 0
+			for k < len(edges) && edges[k].source == edges[j].source && edges[k].delay == edges[j].delay {
+				total += edges[k].count
+				k++
+			}
+			base := 0
+			for _, e := range edges[j:k] {
+				age := min(e.delay, p.layers[e.source].events.graph.life-1)
+				h[3+j] = GPUTick{Origin: matrix.Vec3{matrix.Float(e.delay), matrix.Float(age), e.inherit},
+					First: uint32(offset[e.source]), Count: uint32(total),
+					Acceleration: matrix.Vec3{matrix.Float(base), matrix.Float(e.count)}}
+				base += e.count
+				j++
+			}
+		}
+	}
 }
 
 func (s *stream) tickGPUEvents(l *layerPlan, origin, wind matrix.Vec3) {
-	g := s.gpu
-	if !g.Plan.Event {
-		r, death := l.events.gpuRoute()
-		dst := s.events.owner.streams[r.dest].gpu.Parent
-		dst.Seed = g.Seed
-		idx := g.next
-		if death {
-			dst.pending = GPUTick{}
-			if g.used == len(g.history) {
-				dst.pending = g.history[idx]
-				dst.serial = g.NextSerial - uint64(g.Live)
-			}
-		}
-		s.tickGPU(l, origin, wind)
-		if !death {
-			dst.pending = g.history[idx]
-			dst.serial = g.NextSerial - uint64(dst.pending.Count)
-		}
-		return
-	}
-
-	// The source always ticks first, including when a receiver appears
-	// earlier in the asset. Bound the product before narrowing it to int.
-	e := g.Parent
+	g, e := s.gpu, s.events
+	graph := l.events.graph
 	g.Tick = s.tickIndex
-	s.tickIndex++
 	ptr := &g.history[g.next]
 	if g.used == len(g.history) {
 		g.Live -= int(ptr.Count)
 	} else {
 		g.used++
 	}
-	due := uint64(e.pending.Count) * uint64(e.Count)
-	if s.events.owner.stopEvents {
-		due = 0
+	// Direct and triggered births have priority. A triggered birth consumes
+	// the same event allowance as an incoming route, even at capacity.
+	due := s.births(l) + e.triggered
+	direct := min(due, l.capacity-g.Live)
+	s.dropped += uint64(due - direct)
+	var incoming uint64
+	if !e.owner.stopEvents {
+		for _, edge := range graph.edges {
+			if uint64(edge.delay) <= g.Tick {
+				trace := e.owner.streams[edge.source].events.trace
+				birth := trace[(g.Tick-uint64(edge.delay))%uint64(len(trace))]
+				incoming += uint64(birth.Count) * uint64(edge.count)
+			}
+		}
 	}
-	emit := min(due, uint64(l.events.budget), uint64(l.capacity-g.Live))
-	s.dropped += due - emit
-	// Constant acceleration lives in GPUEvent. Three exact 22-bit integer
-	// lanes fit the full source serial without denormal or NaN bit patterns.
-	const mask = 1<<22 - 1
-	serial := matrix.Vec3{matrix.Float(e.serial & mask), matrix.Float((e.serial >> 22) & mask), matrix.Float(e.serial >> 44)}
-	*ptr = GPUTick{Origin: e.pending.Origin.Add(l.offset), First: uint32(g.NextSerial),
-		Acceleration: serial, Count: uint32(emit)}
-	g.Live += int(emit)
-	g.NextSerial += emit
+	events := min(incoming, uint64(l.events.budget-e.triggered), uint64(l.capacity-g.Live-direct))
+	s.dropped += incoming - events
+	e.triggered = 0
+	emit := direct + int(events)
+	*ptr = GPUTick{Origin: origin.Add(l.offset), First: uint32(g.NextSerial), Count: uint32(emit),
+		Acceleration: l.acceleration.Add(wind.Scale(l.windResponse))}
+	// Three exact integer lanes preserve the direct prefix and high word
+	// of the serial. The low word is already in First.
+	meta := matrix.Vec3{matrix.Float(direct), matrix.Float(uint16(g.NextSerial >> 32)), matrix.Float(g.NextSerial >> 48)}
+	if g.Plan.Event && g.Plan.Analytical {
+		ptr.Acceleration = meta
+	}
+	if len(e.trace) != 0 {
+		t := &e.trace[g.Tick%uint64(len(e.trace))]
+		*t = *ptr
+		t.Acceleration = meta
+	}
+	g.Live += emit
+	g.NextSerial += uint64(emit)
 	g.next = (g.next + 1) % len(g.history)
+}
+
+// EventTicks returns the maximum extra input records required by PackEvents.
+func (s *GPUStream) EventTicks() int {
+	if s.Parent == nil {
+		return 0
+	}
+	return s.Parent.graph.records
+}
+
+// PackEvents snapshots the route table and the required windows from the
+// lease's birth rings. Offsets are relative to the start of this table.
+func (s *GPUStream) PackEvents(dst []GPUTick) int {
+	if s.Parent == nil {
+		return 0
+	}
+	graph := s.Parent.graph
+	at := copy(dst, graph.header)
+	nodes := graph.nodes
+	if s.Plan.Analytical {
+		nodes = nodes[1:]
+	}
+	for _, node := range nodes {
+		src := &s.Parent.owner.streams[node.index]
+		trace := src.events.trace
+		h := dst[node.at:]
+		h[0].First = src.gpu.Seed
+		n := min(uint64(node.ticks), s.Tick+1)
+		h[1].First, h[1].Count = uint32(at), uint32(n)
+		start := (s.Tick + 1 - n) % uint64(len(trace))
+		end := at + int(n)
+		at += copy(dst[at:end], trace[start:])
+		at += copy(dst[at:end], trace)
+	}
+	return at
 }

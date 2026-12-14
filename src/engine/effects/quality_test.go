@@ -63,6 +63,60 @@ func TestAdaptiveGPUFeedback(t *testing.T) {
 	}
 }
 
+func TestCinematicLightingBudget(t *testing.T) {
+	base := vfx.Smoke("Fog")
+	base.Appearance.Cinematic = vfx.Cinematic{Lighting: "lit", Volume: true}
+	e := vfx.NewEffect("Lit smoke", base)
+	for _, priority := range []string{"background", "high", "critical"} {
+		l := base.Clone(priority)
+		l.QualityPriority = priority
+		e.Add(l)
+	}
+	e.Add(vfx.Sparks("Unlit"))
+	plan, err := vfx.Compile(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := reserveBindings(plan, 2, 0)
+	defer p.Close()
+	for i := range p.slots {
+		for j := range plan.Layers() {
+			p.slots[i].batches[j].Surface = effectSurface(plan.Cinematic(j), false)
+		}
+	}
+	device := new(rendering.GPUDevice)
+	p.configureBudget(device, plan, Budget{TargetGPUFrame: time.Millisecond})
+	if p.quality.device != device {
+		t.Fatal("CPU-simulated fog did not subscribe to the GPU budget")
+	}
+	a, _ := p.Acquire()
+	b, _ := p.Acquire()
+	if n := testing.AllocsPerRun(100, func() {
+		p.quality.percent = 50
+		p.applyQuality()
+		a.Step(vfx.Tick, matrix.Vec3{})
+		b.Step(vfx.Tick, matrix.Vec3{})
+	}); n != 0 {
+		t.Fatalf("adaptive lighting allocated %v times", n)
+	}
+	for _, h := range []Playback{a, b} {
+		for i, want := range []int{50, 25, 75, 100, 0} {
+			if h.LayerLightingPercent(i) != want || h.LayerQualityPercent(i) != 100 {
+				t.Fatalf("wrong lighting tier or changed CPU density: %s %d", plan.LayerName(i), h.LayerLightingPercent(i))
+			}
+		}
+	}
+	p.quality.percent = 100
+	p.applyQuality()
+	if b.LayerLightingPercent(0) != 100 {
+		t.Fatal("lighting quality did not recover")
+	}
+	a.Close()
+	if a.LayerLightingPercent(0) != 0 || b.LayerLightingPercent(-1) != 0 {
+		t.Fatal("stale or invalid layer reported lighting")
+	}
+}
+
 func TestBudgetedPool(t *testing.T) {
 	for _, b := range []Budget{
 		{MaxDrawPerLayer: -1}, {MaxDrawPerLayer: vfx.MaxParticles + 1}, {MinPercent: 101},

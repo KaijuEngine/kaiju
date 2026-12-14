@@ -170,12 +170,6 @@ func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int, budget B
 	if p.UsesSceneCollision() {
 		pool.query = PhysicsQuery(host.Physics(), box3d.DefaultQueryFilter())
 	}
-	if supported {
-		pool.configureBudget(host.Window.GpuInstance.PrimaryDevice(), p, budget)
-	} else {
-		// Keep the pool request observable even when every layer runs at 100% on CPU.
-		pool.quality.percent = budget.FixedPercent
-	}
 	pool.players.SetThreads(host.Threads())
 	if len(lightLayers) > 0 {
 		pool.reserveLights(&host.Lighting().Lights, host.Window.GpuInstance.PrimaryDevice(), lightLayers)
@@ -198,6 +192,9 @@ func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int, budget B
 			draws[k].ShaderData = batch
 		}
 	}
+	// Cinematic lighting also applies to CPU-simulated particles. Select
+	// its budget after binding the surfaces and before grouping the draws.
+	pool.configureBudget(host.Window.GpuInstance.PrimaryDevice(), p, budget)
 	draws = pool.combineDrawings(draws, p.Layers())
 	if len(draws) != 0 {
 		host.Drawings.RequireWorldPass(base)

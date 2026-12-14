@@ -51,7 +51,10 @@ func (p *vfxProjection) area(pos matrix.Vec3, width, height matrix.Float) matrix
 // A pool shares this projection, but leases can be at different depths.
 // Camera-less captures and critical layers keep the pool request.
 func (b *SpriteBatch) coverageProjection(camera any) vfxProjection {
-	d := b.Density
+	return b.Density.projection(camera)
+}
+
+func (d *VFXDensity) projection(camera any) vfxProjection {
 	if d == nil || d.TargetCoverage <= 0 || d.Priority == "critical" {
 		return vfxProjection{}
 	}

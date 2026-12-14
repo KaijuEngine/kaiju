@@ -330,6 +330,7 @@ func Compile(e Effect) (*Plan, error) {
 	if err := p.compileAttachments(e.Layers); err != nil {
 		return nil, err
 	}
+	p.compileGPUEvents()
 	return p, nil
 }
 

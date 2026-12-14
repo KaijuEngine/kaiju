@@ -169,6 +169,21 @@ func transform(e *entity, parent *location) *matrix.Transform {
 	return t
 }
 
+// Expose the same structured parameter table in stage.components and
+// stage.get while keeping the serialized binding's JSON string intact.
+func componentFields(name string, source args) args {
+	fields := cloneValue(source).(args)
+	if name == "effect" {
+		if raw, ok := fields["Parameters"].(string); ok {
+			values := args{}
+			if raw == "" || json.Unmarshal([]byte(raw), &values) == nil {
+				fields["Parameters"] = values
+			}
+		}
+	}
+	return fields
+}
+
 func entityInfo(e *entity, parent *location) args {
 	v := args{"id": e.Id, "parent": parent.id(), "kind": entityKind(e), "name": e.Name, "mesh": e.Mesh,
 		"material": e.Material, "locked": e.Locked, "position": e.Position, "rotation": e.Rotation, "scale": e.Scale,
@@ -181,16 +196,7 @@ func entityInfo(e *entity, parent *location) args {
 	components, shader := args{}, args{}
 	for _, b := range e.DataBinding {
 		if name := componentNames[b.RegistraionKey]; name != "" {
-			components[name] = cloneValue(b.Fields)
-			if name == "effect" {
-				fields := components[name].(args)
-				if raw, ok := fields["Parameters"].(string); ok {
-					values := args{}
-					if raw == "" || json.Unmarshal([]byte(raw), &values) == nil {
-						fields["Parameters"] = values
-					}
-				}
-			}
+			components[name] = componentFields(name, b.Fields)
 			if name == v["kind"] {
 				v["fields"] = components[name]
 			}

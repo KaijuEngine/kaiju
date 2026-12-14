@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"os"
 	"runtime"
+	"time"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
@@ -18,12 +19,13 @@ import (
 
 func init() {
 	tests["vfx-cinematic"] = vfxCinematic
-	tests["vfx-cinematic-alloc"] = vfxCinematicAlloc
+	tests["vfx-cinematic-alloc"] = func(host *engine.Host) { vfxCinematicAlloc(host, false) }
+	tests["vfx-lighting-alloc"] = func(host *engine.Host) { vfxCinematicAlloc(host, true) }
 }
 
 // Cover the complete cinematic path including weighted volumes, distortion,
 // local lighting and motion reprojection. Record only after measurement.
-func vfxCinematicAlloc(host *engine.Host) {
+func vfxCinematicAlloc(host *engine.Host, adaptive bool) {
 	must := func(err error) {
 		if err != nil {
 			panic(err)
@@ -31,7 +33,13 @@ func vfxCinematicAlloc(host *engine.Host) {
 	}
 	plan, err := vfx.CompilePreset("ashen-dawn")
 	must(err)
-	fx, err := effects.NewBudgeted(host, plan, effects.Budget{MotionVectors: true})
+	budget := effects.Budget{MotionVectors: true}
+	if adaptive {
+		// Force overload even on fast GPUs. Also exercise per-view sampling.
+		budget.TargetGPUFrame = time.Nanosecond
+		budget.TargetCoverage = .3
+	}
+	fx, err := effects.NewBudgeted(host, plan, budget)
 	must(err)
 	view, _ := host.RenderViews.Default()
 	view.SetTemporalAA(true)
@@ -58,11 +66,14 @@ func vfxCinematicAlloc(host *engine.Host) {
 	host.AddAnimationUpdate(func(float64) {
 		switch frame {
 		case cycle:
+			if adaptive && host.Window.GpuInstance.PrimaryDevice().GPUTiming().Supported && fx.LayerLightingPercent(1) != 25 {
+				panic("GPU feedback did not reduce Valley fog lighting")
+			}
 			readSettledMemStats(host, &before)
 		case 2 * cycle:
 			readSettledMemStats(host, &after)
 			requireZeroAllocations(&before, &after)
-			fmt.Printf("Ashen Dawn + TAA, %d frames, zero Go allocations and GCs\n", cycle)
+			fmt.Printf("Ashen Dawn + TAA, lighting %d%%, %d frames, zero Go allocations and GCs\n", fx.LayerLightingPercent(1), cycle)
 			if path := os.Getenv("KAIJU_ASHEN_DAWN_VIDEO"); path != "" {
 				recorder, err = startVideoRecording(host, videoRecordingOptions{OutputPath: path, FPS: 60})
 				must(err)

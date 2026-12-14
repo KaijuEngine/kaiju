@@ -18,15 +18,20 @@ func currentDepthEnabled() bool {
 	return mode == "1" || mode == "adaptive"
 }
 
-// Reduced VFX and the optional depth pyramid both need nearest sampling
-// away from the current fragment. Determine support when creating the
-// opaque attachment, before either consumer may be registered.
+// The compute read barrier expects a stored, single-layer depth image in
+// attachment layout. Also check this for custom passes that explicitly set
+// the sampled usage bit and bypass the automatic upgrade below.
+func (a *RenderPassAttachmentDescriptionCompiled) storedOpaqueDepth() bool {
+	return a.IsDepthFormat() && a.Samples == gpu_types.SampleCount1Bit &&
+		a.StoreOp == gpu_types.AttachmentStoreOpStore && a.FinalLayout == gpu_types.ImageLayoutDepthStencilAttachmentOptimal &&
+		a.Image.LayerCount == 1 && a.Image.MipLevels == 1 && a.Image.Tiling == gpu_types.ImageTilingOptimal &&
+		a.Image.Aspect == gpu_types.ImageAspectDepthBit
+}
+
+// Reduced VFX, depth collisions and the optional depth pyramid all need
+// nearest sampling. Determine support before registering these consumers.
 func configureOpaqueDepth(g *GPUDevice, a *RenderPassAttachmentDescriptionCompiled) (enablePyramid bool) {
-	if g == nil || !g.PhysicalDevice.IsValid() || !a.IsDepthFormat() ||
-		a.Samples != gpu_types.SampleCount1Bit || a.StoreOp != gpu_types.AttachmentStoreOpStore ||
-		a.FinalLayout != gpu_types.ImageLayoutDepthStencilAttachmentOptimal ||
-		a.Image.LayerCount != 1 || a.Image.MipLevels != 1 || a.Image.Tiling != gpu_types.ImageTilingOptimal ||
-		a.Image.Aspect != gpu_types.ImageAspectDepthBit {
+	if g == nil || !g.PhysicalDevice.IsValid() || !a.storedOpaqueDepth() {
 		return false
 	}
 	if g.PhysicalDevice.FormatProperties(a.Format).OptimalTilingFeatures&gpu_types.FormatFeatureSampledImageBit == 0 {

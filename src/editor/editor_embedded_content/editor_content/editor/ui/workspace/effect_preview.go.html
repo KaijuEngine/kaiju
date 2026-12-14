@@ -119,7 +119,7 @@
   </div>
   <div class="toolRow">
    <span class="faint">GPU quality</span>
-   <select class="grow" id="previewQuality" onchange="previewRender" title="Preview GPU density at a fixed budget. Layer priorities can change each layer's share.">
+   <select class="grow" id="previewQuality" onchange="previewRender" title="Preview GPU density and cinematic lighting at a fixed budget. Layer priorities can change each layer's share.">
     <option value="100" selected>100%</option><option value="75">75%</option><option value="50">50%</option><option value="25">25%</option>
    </select>
   </div>
@@ -248,7 +248,7 @@
 			<div class="fxRow"><span class="fxLabel">Rate / s</span><input id="fxRate" type="text" onsubmit="fxSubmit" /></div>
 			<div class="fxRow"><span class="fxLabel">Rate / unit</span><input id="fxRatePerUnit" type="text" title="Extra births per world unit traveled. Move the emitter to see them." onsubmit="fxSubmit" /></div>
 			<div class="fxRow"><span class="fxLabel">Capacity</span><input id="fxCapacity" type="text" onsubmit="fxSubmit" /></div>
-			<div class="fxRow"><span class="fxLabel">GPU priority</span><select id="fxQualityPriority" onchange="fxSubmit" title="Under load, background layers thin first. Critical layers keep their full capped count. CPU layers always keep full density.">
+			<div class="fxRow"><span class="fxLabel">GPU priority</span><select id="fxQualityPriority" onchange="fxSubmit" title="Under load, background layers reduce density and lighting first. Critical layers keep full lighting and capped density. CPU layers always keep full density.">
 				<option value="background">Background</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="critical">Critical</option>
 			</select></div>
 			<div class="fxRow"><span class="fxLabel">Lifetime (s)</span><input id="fxMin" type="text" title="Minimum" onsubmit="fxSubmit" /><input id="fxMax" type="text" title="Maximum" onsubmit="fxSubmit" /></div>
@@ -363,10 +363,11 @@
 		{{template "fxHeading" "Collisions"}}
 		<div class="fxBody">
 			<div class="fxRow"><span class="fxLabel">Collider</span><select id="fxCollider" onchange="fxSubmit" title="Sweep world-space particles against a surface each tick">
-				<option value="">None</option><option value="plane">Plane</option><option value="sphere">Sphere</option><option value="box">Box</option><option value="scene">Scene query</option>
+				<option value="">None</option><option value="plane">Plane</option><option value="sphere">Sphere</option><option value="box">Box</option><option value="scene">Scene query</option><option value="depth">Opaque depth</option>
 			</select></div>
 			<div class="fxBody" id="fxColliderFields">
 				<div class="fxRow" id="fxSceneHint"><span class="faint">Scene queries require a game binding.</span></div>
+				<div class="fxRow" id="fxDepthHint"><span class="faint" title="Bounce or slide on visible surfaces. Kills and events require CPU scene queries.">GPU depth or CPU scene query</span></div>
 				<div class="fxRow" id="fxCenterRow"><span class="fxLabel" title="World position of the center or point on the plane">Center</span>{{template "fxVector" "Center"}}</div>
 				<div class="fxRow" id="fxNormalRow"><span class="fxLabel" title="Plane facing direction. A zero vector defaults to up.">Normal</span>{{template "fxVector" "Normal"}}</div>
 				<div class="fxRow" id="fxSphereRow"><span class="fxLabel">Radius</span><input id="fxSphereRadius" type="text" onsubmit="fxSubmit" /></div>

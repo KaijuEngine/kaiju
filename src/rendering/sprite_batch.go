@@ -27,8 +27,11 @@ func (s *VFXSurface) matches(other *VFXSurface) bool {
 // is copied into each view's capture. Keep the backing array for its lifetime.
 type SpriteBatch struct {
 	ShaderDataBase
-	Sprites    []vfx.Sprite
-	Surface    *VFXSurface
+	Sprites []vfx.Sprite
+	Surface *VFXSurface
+	// Lighting is shared by all leases of a budgeted lit layer. The host
+	// selects an immutable push record per view during capture.
+	Lighting   *VFXLighting
 	Motion     *Material
 	Resolution VFXResolution
 	// GPU replaces Sprites for the lifetime of a compute-driven layer.
@@ -99,6 +102,7 @@ func spriteFrustum(camera any) (geometry.Frustum, bool) {
 func (d *DrawInstanceGroup) captureSprites(state *DrawInstanceViewState, camera any) {
 	if d.gpuSprites {
 		d.captureGPUStream(state, camera)
+		d.captureLighting(state, camera)
 		return
 	}
 	f := &state.frameData
@@ -143,6 +147,7 @@ func (d *DrawInstanceGroup) captureSprites(state *DrawInstanceViewState, camera 
 	f.revision++
 	f.ready = true
 	state.upload.invalidate()
+	d.captureLighting(state, camera)
 }
 
 // The first three lanes of each bound hold position XYZ or alpha, width

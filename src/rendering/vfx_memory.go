@@ -45,7 +45,8 @@ func (v *vfxView) tableUpdates(write func(offset int, data []uint32)) {
 func (d *DrawInstanceGroup) shareVFXStorage(v *vfxView) {
 	if v.vfxStorage == nil {
 		for _, state := range d.viewStates {
-			if other := state.vfx; other != nil && other.vfxStorage != nil {
+			// Depth contacts depend on the visible surface of this camera.
+			if other := state.vfx; v.kernel != vfxDepth && other != nil && other.vfxStorage != nil {
 				v.vfxStorage = other.vfxStorage
 				break
 			}

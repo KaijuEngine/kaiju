@@ -241,7 +241,7 @@ void main() {
     // and derivative-based shapes out of divergent discard paths.
     if (shape <= 3 && sheet.x == 0.
 #ifdef VFX_CINEMATIC
-        && pc.controls.z == 0. && pc.optics.x != 2. && pc.optics.y == 0.
+        && pc.controls.z == 0. && !sixWay() && pc.optics.y == 0.
 #endif
     ) {
         vec2 q = coords * 2. - 1.;

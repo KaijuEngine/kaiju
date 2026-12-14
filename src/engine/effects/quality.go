@@ -10,7 +10,7 @@ import (
 	"kaijuengine.com/vfx"
 )
 
-// Budget controls rendering and GPU simulation. Zero values preserve full authored density.
+// Budget controls rendering and GPU simulation. Zero values preserve full authored density and lighting.
 // MaxDrawPerLayer bounds the output allocation per layer, lease and view.
 // TargetGPUFrame is a whole-device frame goal, including other scene work.
 // MinPercent is the lowest requested percentage of the capped population
@@ -26,11 +26,12 @@ type Budget struct {
 	MaxDrawPerLayer int
 	TargetGPUFrame  time.Duration
 	MinPercent      int
-	// FixedPercent simulates a chosen density request without GPU feedback.
+	// FixedPercent sets density and cinematic lighting without GPU feedback.
 	// Use zero for full quality or when TargetGPUFrame is enabled.
 	FixedPercent int
 	// TargetCoverage limits the estimated projected area in multiples of
-	// the viewport per GPU layer, lease and view. Zero disables the estimate.
+	// the viewport per GPU layer, lease and view. Lit materials also adapt
+	// per draw group, including CPU-simulated layers. Zero disables the estimate.
 	TargetCoverage matrix.Float
 }
 
@@ -63,29 +64,40 @@ type qualityController struct {
 }
 
 func (p *Pool) configureBudget(device *rendering.GPUDevice, plan *vfx.Plan, budget Budget) {
+	active := false
 	var density []rendering.VFXDensity
 	if budget.TargetCoverage > 0 || budget.FixedPercent != 0 || budget.TargetGPUFrame > 0 {
 		density = make([]rendering.VFXDensity, plan.Layers())
 	}
 	for j := range plan.Layers() {
-		if p.slots[0].batches[j].GPU == nil {
+		first := &p.slots[0].batches[j]
+		if first.GPU == nil && (density == nil || first.Surface == nil) {
 			continue
 		}
 		var settings *rendering.VFXDensity
+		var lighting *rendering.VFXLighting
 		if density != nil {
 			settings = &density[j]
 			*settings = rendering.VFXDensity{Priority: plan.LayerQualityPriority(j),
 				MinPercent: budget.floor(), TargetCoverage: budget.TargetCoverage}
+			lighting = rendering.NewVFXLighting(first.Surface, *settings)
 		}
+		if first.GPU == nil && lighting == nil {
+			continue
+		}
+		active = true
 		for i := range p.slots {
 			b := &p.slots[i].batches[j]
-			b.MaxDraw, b.Additive, b.Density = budget.MaxDrawPerLayer, plan.Additive(j), settings
+			b.Lighting = lighting
+			if b.GPU != nil {
+				b.MaxDraw, b.Additive, b.Density = budget.MaxDrawPerLayer, plan.Additive(j), settings
+			}
 		}
 	}
 	if budget.FixedPercent != 0 {
 		p.quality = qualityController{percent: budget.FixedPercent, floor: budget.floor()}
 		p.applyQuality()
-	} else if budget.TargetGPUFrame > 0 {
+	} else if active && budget.TargetGPUFrame > 0 {
 		p.quality = qualityController{device: device, stop: device.ObserveGPUTiming(),
 			target: budget.TargetGPUFrame, last: device.GPUTiming().Sequence, percent: 100, floor: budget.floor()}
 	}
@@ -113,8 +125,20 @@ func (b *Playback) LayerQualityPercent(layer int) int {
 	return 100
 }
 
+// LayerLightingPercent returns the cinematic lighting tier after layer
+// priority and before view coverage. Zero indicates no lighting pass.
+func (b *Playback) LayerLightingPercent(layer int) int {
+	if !b.player.Valid() || layer < 0 || layer >= len(b.pool.slots[b.player.Index()].batches) {
+		return 0
+	}
+	return b.pool.slots[b.player.Index()].batches[layer].LightingPercent()
+}
+
 func (p *Pool) applyQuality() {
 	for j := range p.slots[0].batches {
+		if lighting := p.slots[0].batches[j].Lighting; lighting != nil {
+			lighting.SetPercent(p.quality.percent)
+		}
 		density := p.slots[0].batches[j].Density
 		if density == nil {
 			continue

@@ -78,11 +78,21 @@ type route struct {
 }
 
 type eventPlan struct {
+	graph                                        *gpuEventPlan
 	trigger                                      bool
 	collider                                     Collision
 	sources                                      []int
 	budget                                       int
 	birth, death, collision, distance, threshold []route
+}
+
+// Bounces and slides preserve the host's exact birth and lifetime counts.
+// Keep kills, callbacks and connected graphs on the CPU so gameplay never
+// depends on visibility or on a delayed readback from a render view.
+func (e *eventPlan) gpuCollider() bool {
+	c := &e.collider
+	return c.Shape != "" && c.Shape != "scene" && (c.Response == "bounce" || c.Response == "slide") &&
+		!e.trigger && e.budget == 0 && len(e.birth)+len(e.death)+len(e.distance)+len(e.collision)+len(e.threshold) == 0
 }
 
 func (l *layerPlan) eventPlan() *eventPlan {
@@ -151,6 +161,7 @@ func (p *Plan) compileEvents(layers []Layer) error {
 type eventBirth struct{ position, velocity matrix.Vec3 }
 type eventState struct {
 	owner     *slot
+	trace     []GPUTick // Per-birth-tick ancestry for analytical descendants.
 	pending   []eventBirth
 	triggered int
 	travel    []float64
@@ -188,8 +199,11 @@ func (p *Plan) reserveEvents(slots []slot) {
 			s.streams[j].events = e
 			e.owner = s
 			if g := s.streams[j].gpu; g != nil {
+				if graph := l.events.graph; graph != nil {
+					e.trace = make([]GPUTick, graph.trace)
+				}
 				if g.Plan.Event {
-					g.Parent = s.newGPUEvent(l)
+					g.Parent = &GPUEvent{owner: s, graph: l.events.graph}
 				}
 				continue
 			}
@@ -209,10 +223,19 @@ func (e *eventState) reset() {
 
 func (p *Plan) HasTrigger(name string) bool { return len(p.triggers[name]) != 0 }
 
-// UsesSceneCollision reports whether playback needs an external scene query.
+// UsesDepthCollision reports whether a layer targets rendered surfaces.
+func (p *Plan) UsesDepthCollision(layer int) bool {
+	if layer < 0 || layer >= len(p.layers) {
+		return false
+	}
+	e := p.layers[layer].events
+	return e != nil && e.collider.Shape == "depth"
+}
+
+// UsesSceneCollision reports whether CPU playback needs an external scene query.
 func (p *Plan) UsesSceneCollision() bool {
 	for i := range p.layers {
-		if e := p.layers[i].events; e != nil && e.collider.Shape == "scene" {
+		if e := p.layers[i].events; e != nil && (e.collider.Shape == "scene" || e.collider.Shape == "depth") {
 			return true
 		}
 	}
@@ -229,7 +252,7 @@ func (h Player) Trigger(name string) bool {
 	for _, r := range routes {
 		dst := &h.slot.streams[r.dest]
 		e := dst.events
-		n := min(r.count, cap(e.pending)-e.triggered)
+		n := min(r.count, dst.plan.events.budget-e.triggered)
 		e.triggered += n
 		dst.dropped += uint64(r.count - n)
 	}
@@ -298,6 +321,10 @@ func (e *eventState) emitDistance(routes []route, i int, from, to, velocity matr
 // compaction. Streams unrelated to events never enter this path.
 func (s *stream) tickEvents(sim *simulation, l *layerPlan, origin, wind matrix.Vec3) {
 	if s.gpu != nil {
+		if s.gpu.Plan.Collision.Shape != "" {
+			s.tickGPU(l, origin, wind)
+			return
+		}
 		s.tickGPUEvents(l, origin, wind)
 		return
 	}

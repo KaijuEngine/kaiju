@@ -308,11 +308,11 @@
       }
     },
     "collision": {
-      "description": "Sweep each particle through a world-space collider. The scene shape uses stage physics in engine playback or a custom collision query.",
+      "description": "Sweep each particle through a world-space collider. Scene uses stage physics or a custom query. Depth bounces and slides sample visible opaque geometry on the GPU and use the scene query on CPU fallback.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "shape": { "enum": ["plane", "sphere", "box", "scene", ""], "description": "Empty disables collision." },
+        "shape": { "enum": ["plane", "sphere", "box", "scene", "depth", ""], "description": "Empty disables collision." },
         "response": { "enum": ["kill", "bounce", "slide", ""], "default": "kill" },
         "center": { "$ref": "#/$defs/vector", "description": "Point on the plane or center of a sphere or box." },
         "normal": { "$ref": "#/$defs/vector", "description": "Plane normal. The default is positive Y." },

@@ -24,6 +24,7 @@ const (
 // Lifetime is the maximum lifetime in ticks and may be fractional. Seed is the
 // default folded layer seed. Use GPUStream.Seed when capturing a lease.
 type GPUPlan struct {
+	Collision                     Collision
 	Event                         bool
 	RibbonSegments                int
 	Batched                       bool
@@ -61,7 +62,7 @@ type GPUMotion struct {
 // First is the low word of the first accepted serial for this tick.
 // Count is the number still alive, always a prefix of this tick's births.
 // Origin includes the layer offset and Acceleration includes wind. Analytical
-// event receivers reuse Acceleration for the originating parent serial.
+// event receivers reuse Acceleration for birth metadata (see gpu_events.go).
 type GPUTick struct {
 	Origin       matrix.Vec3
 	First        uint32
@@ -113,18 +114,29 @@ func (l *layerPlan) gpuEligible(minCapacity int) bool {
 }
 
 func (l *layerPlan) analytical() bool {
-	return len(l.motion) == 0 && l.windResponse == 0 && (l.bindings == nil || !l.bindings.acceleration)
+	return len(l.motion) == 0 && l.windResponse == 0 && (l.bindings == nil || !l.bindings.acceleration) &&
+		(l.events == nil || l.events.collider.Shape == "")
 }
 
 // GPURequirements describes one stream before allocating its pool. Device
 // limits apply to individual buffers, even when multiple layers share a pool.
 type GPURequirements struct {
+	EventTicks                            int // Maximum extra graph records after the tick directory.
+	Collision                             Collision
 	Event                                 bool
 	RibbonSegments                        int
 	Batched                               bool
 	Capacity, HistoryCapacity, PointCount int
 	Analytical, Procedural, Flock         bool
 	Variable                              bool
+}
+
+func (r *GPURequirements) includeMotion(ops []motionPlan) {
+	for i := range ops {
+		r.PointCount += len(ops[i].points)
+		r.Procedural = r.Procedural || ops[i].kind > vortex
+		r.Flock = r.Flock || ops[i].kind == flock
+	}
 }
 
 // GPULayers yields the exact layer selection that NewGPUPool will use.
@@ -137,24 +149,27 @@ func (p *Plan) GPULayers(count, minCapacity int) iter.Seq2[int, GPURequirements]
 		var reserved [maxLayers]bool
 		for i := range p.layers {
 			l := &p.layers[i]
-			if l.events != nil {
-				req, other, pair, ok := p.gpuEventPair(i, minCapacity)
-				if !ok {
+			if l.events != nil && !l.events.gpuCollider() {
+				graph := l.events.graph
+				if graph == nil {
 					continue
 				}
-				// A producer and its receiver always use the same backend.
-				// Reserve both here even if another layer separates them.
-				if i < other {
-					ticks := req.HistoryCapacity + pair.HistoryCapacity
-					if count*2 > remaining || ticks > history/count {
+				// Admission is atomic for the entire connected component,
+				// including parents that are hidden or authored out of order.
+				group := graph.group
+				if i == group.first {
+					if group.minCapacity < minCapacity || count*group.layers > remaining || group.records > history/count {
 						continue
 					}
-					remaining -= count * 2
-					history -= ticks * count
-					reserved[other] = true
-				} else if !reserved[i] {
+					remaining -= count * group.layers
+					history -= group.records * count
+					reserved[i] = true
+				} else if !reserved[group.first] {
 					continue
 				}
+				req := GPURequirements{Analytical: l.analytical(), Event: len(graph.edges) > 0, EventTicks: graph.records,
+					Capacity: l.capacity, HistoryCapacity: graph.life}
+				req.includeMotion(l.motion)
 				if !yield(i, req) {
 					return
 				}
@@ -168,10 +183,13 @@ func (p *Plan) GPULayers(count, minCapacity int) iter.Seq2[int, GPURequirements]
 				Capacity:       l.capacity, HistoryCapacity: max(1, int(matrix.Ceil(l.lifetime[1]*tickRate))),
 				Analytical: l.analytical(), Variable: l.lifetime[0] != l.lifetime[1],
 			}
-			for j := range l.motion {
-				req.PointCount += len(l.motion[j].points)
-				req.Procedural = req.Procedural || l.motion[j].kind > vortex
-				req.Flock = req.Flock || l.motion[j].kind == flock
+			req.includeMotion(l.motion)
+			if l.events != nil {
+				req.Collision = l.events.collider
+				// One collision kernel per surface family. Use the survivor
+				// directory even when the lifetime interval degenerates to a
+				// single value. Its retirement loop is empty in that case.
+				req.Procedural, req.Variable = true, true
 			}
 			basicMotion := !req.Procedural
 			// Flock replay reads a contiguous survivor interval at prior ticks.
@@ -194,7 +212,7 @@ func (p *Plan) GPULayers(count, minCapacity int) iter.Seq2[int, GPURequirements]
 			// Avoid uploading a long, sparsely populated tick history that
 			// would cost more bandwidth than the sprites it replaces.
 			densePool := req.Batched && l.capacity >= max(32, req.HistoryCapacity) && l.capacity*count >= minCapacity
-			if !densePool && l.capacity*max(1, l.strip.segments) < minCapacity {
+			if !densePool && req.Collision.Shape != "depth" && l.capacity*max(1, l.strip.segments) < minCapacity {
 				continue
 			}
 			if cost > remaining || req.HistoryCapacity > history/count {
@@ -226,6 +244,7 @@ func (p *Plan) gpuPlans(count, minCapacity int) []*GPUPlan {
 		}
 		l := &p.layers[i]
 		g := &GPUPlan{
+			Collision:      req.Collision,
 			Event:          req.Event,
 			RibbonSegments: req.RibbonSegments,
 			Batched:        req.Batched,

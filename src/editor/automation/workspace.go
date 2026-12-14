@@ -126,6 +126,20 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 		s.Capabilities = append(s.Capabilities, "capture")
 		s.Operations = append(s.Operations, session.Operation{Name: "capture", Usage: "Windowless Vulkan geometry preview. Choose target geometry, material (first texture and tint), depth, object_ids, normals, lighting or wireframe. Optional width, height, camera, eye, lookAt, variation and time in clip seconds. Target vfx gives a CPU sprite diagnostic of the current preview, path or variation. Use time or times and columns, optional layer, parameters table or trigger at tick zero."})
 	}
+	if capture := s.Capture; capture != nil {
+		s.Capabilities = append(s.Capabilities, "vfx.direction")
+		for i := range s.Operations {
+			if s.Operations[i].Name == "capture" {
+				s.Operations[i].Usage += " With vfx.direction, kaiju.render.capture{target='vfx',time=1,autoFrame=true,shots={{yaw=0},{yaw=90,studio='day'}}} compares 1..16 views, parameter overrides or variations. Use flipbook={start=1,duration=2,frames=16,blend=3} instead to bake a loop. Live shots support profileFrames and gpuBudgetMs."
+			}
+		}
+		s.Capture = func(ctx context.Context, a Args) (mcp.Result, error) {
+			if a["target"] == "vfx" {
+				return w.directVFX(ctx, a, capture)
+			}
+			return capture(ctx, a)
+		}
+	}
 	return s
 }
 

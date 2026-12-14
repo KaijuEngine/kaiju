@@ -9,6 +9,9 @@ flat layout(location = 2) out vec4 effect;
 flat layout(location = 3) out vec4 sheet;
 #ifdef VFX_CINEMATIC
 #include "vfx_cinematic.glsl"
+#ifndef VFX_MOTION
+#include "vfx_light_selection.glsl"
+#endif
 #endif
 
 // Bound the decal or fog volume in view space. Project both Z extrema
@@ -80,6 +83,7 @@ void main() {
     if (min(prior.w,current.w) > .00001)
         vfxMotion = clamp(.5*(prior.xy/prior.w-current.xy/current.w),vec2(-2.),vec2(2.));
 #else
+    vfxLighting = selectParticleLights(vfxCenter.xyz, model[2].xy, projection[2].w == 0. ? 1. : center.z);
     if (isVolume()) {
         projectDecal(center.xyz, model[2].xy);
         return;

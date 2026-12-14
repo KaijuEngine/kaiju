@@ -120,9 +120,13 @@ func (w *Workspace) AutomationState(source bool) (map[string]any, error) {
 	solo, muted := []string{}, []string{}
 	execution := make(map[string]any, len(p.filters))
 	layerQuality := make(map[string]any, len(p.filters))
+	layerLighting := make(map[string]any)
 	for i, f := range p.filters {
 		execution[p.plan.LayerName(i)] = p.preview.LayerExecution(i)
 		layerQuality[p.plan.LayerName(i)] = p.preview.LayerQualityPercent(i)
+		if percent := p.preview.LayerLightingPercent(i); percent > 0 {
+			layerLighting[p.plan.LayerName(i)] = percent
+		}
 		if f.solo {
 			solo = append(solo, p.plan.LayerName(i))
 		}
@@ -137,6 +141,8 @@ func (w *Workspace) AutomationState(source bool) (map[string]any, error) {
 		"execution": execution, "trigger": p.trigger, "overrides": p.parameters.Clone(),
 		"resolution": previewResolutions[p.budget.Resolution], "overdraw": p.budget.Overdraw,
 		"qualityPercent": p.qualityPercent(), "layerQualityPercent": layerQuality,
+		"layerLightingPercent": layerLighting,
+		"reversed":             p.reversed,
 	}
 	if source {
 		state["revision"] = w.revision()

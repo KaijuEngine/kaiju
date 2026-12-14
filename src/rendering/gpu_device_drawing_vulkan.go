@@ -446,7 +446,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		}
 		depth := split.candidate(g, view, group, drawIndex, i)
 		if group.gpuSprites {
-			if err := g.vfx.prepare(g, state.vfx, group.Mesh.MeshId.indexCount, state.visibleCount); err != nil {
+			if err := g.vfx.prepare(g, state.vfx, group.Mesh.MeshId.indexCount, state.visibleCount, view); err != nil {
 				slog.Error("failed to prepare GPU particles", "error", err)
 				state.visibleCount = 0
 				continue
@@ -698,6 +698,9 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		}
 		if group.spriteSurface != nil {
 			surface := group.spriteSurface
+			if state.litSurface != nil {
+				surface = state.litSurface
+			}
 			if s.data.Fragment == reducedFragment {
 				r := &group.MaterialInstance.renderPass.reduction
 				r.surface = *surface

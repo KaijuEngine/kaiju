@@ -27,8 +27,9 @@ type Hit struct {
 	Fraction         matrix.Float
 }
 
-// CollisionQuery supplies a segment cast for the "scene" shape, for example
-// against the game's physics world. A nil query leaves the layer unobstructed.
+// CollisionQuery supplies a segment cast for "scene" and CPU fallback for
+// "depth", for example against the game's physics world. A nil query leaves
+// the layer unobstructed. GPU depth contacts always use rendered geometry.
 type CollisionQuery func(from, to matrix.Vec3) (Hit, bool)
 
 func (c Collision) validate() error {
@@ -68,7 +69,7 @@ func (c Collision) validate() error {
 		if min(c.HalfExtents[0], c.HalfExtents[1], c.HalfExtents[2]) <= 0 {
 			return fmt.Errorf("collision.halfExtents must be positive on every axis")
 		}
-	case "scene":
+	case "scene", "depth":
 		if c.Center != (matrix.Vec3{}) {
 			return fmt.Errorf("collision.center requires a plane, sphere or box")
 		}
@@ -167,7 +168,7 @@ func (c Collision) sweep(from, to matrix.Vec3, query CollisionQuery) (Hit, bool)
 			}
 			return Hit{p, n, entry}, true
 		}
-	case "scene":
+	case "scene", "depth":
 		if query != nil {
 			h, ok := query(from, to)
 			if ok && h.Fraction >= 0 && h.Fraction <= 1 && validVector(h.Position) {

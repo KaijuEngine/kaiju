@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"slices"
 
+	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/effects"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
 
@@ -13,11 +15,12 @@ import (
 // Replaying a separate transport keeps even a partially completed scrub intact
 // on cancellation. The editor thread owns this and all playback operations.
 type PreviewCapture struct {
-	w      *Workspace
-	player transport
+	w       *Workspace
+	player  transport
+	restore func()
 }
 
-func (w *Workspace) BeginCapture(times []float64, solo []string, variation []byte) (*PreviewCapture, error) {
+func (w *Workspace) BeginCapture(times []float64, solo []string, variation []byte, options PreviewOptions) (*PreviewCapture, error) {
 	if w.model == nil || w.editing() || w.capture != nil || w.original.preview != nil {
 		return nil, errors.New("finish editing or comparing and return to the VFX preview before capturing")
 	}
@@ -34,11 +37,16 @@ func (w *Workspace) BeginCapture(times []float64, solo []string, variation []byt
 			return nil, err
 		}
 	}
-	next, err := effects.NewBudgeted(w.Host, plan, w.player.budget)
+	budget, err := options.renderBudget(w.player.budget)
+	if err != nil {
+		return nil, err
+	}
+	next, err := effects.NewBudgeted(w.Host, plan, budget)
 	if err != nil {
 		return nil, err
 	}
 	c := w.beginCapture(next, plan, previewDuration(effect), solo)
+	c.player.budget = budget
 	if variation == nil && len(w.player.parameters) != 0 {
 		if err := c.SetParameters(w.player.parameters); err != nil {
 			c.Close()
@@ -46,6 +54,62 @@ func (w *Workspace) BeginCapture(times []float64, solo []string, variation []byt
 		}
 	}
 	return c, nil
+}
+
+// SetView borrows the editor camera only for the current capture. Span is
+// the diameter of a bounding sphere. The tighter half FOV sets the distance.
+func (c *PreviewCapture) SetView(yaw, pitch, span *matrix.Float, center *matrix.Vec3, studio string, exposure *matrix.Float, aspect matrix.Float) error {
+	if c.w.capture != c || c.restore != nil {
+		return errors.New("VFX capture closed or already framed")
+	}
+	w := c.w
+	cam, ok := w.Host.PrimaryCamera().(*cameras.TurntableCamera)
+	if !ok {
+		return errors.New("VFX capture requires a turntable camera")
+	}
+	oldYaw, oldPitch, oldZoom, oldTarget := matrix.Rad2Deg(cam.Yaw()), matrix.Rad2Deg(cam.Pitch()), cam.Zoom(), cam.LookAt()
+	oldStudio, oldExposure, oldFloor := w.studio, w.exposure, w.floor.mode
+	view := w.ed.StageView()
+	grid := view.IsGridVisible()
+	c.restore = func() {
+		cam.SetYawPitchZoom(oldYaw, oldPitch, oldZoom)
+		cam.SetLookAt(oldTarget)
+		w.studio, w.exposure, w.floor.mode = oldStudio, oldExposure, oldFloor
+		view.SetGridVisible(grid)
+	}
+	y, p, z, target := oldYaw, oldPitch, oldZoom, oldTarget
+	if yaw != nil {
+		y = *yaw
+	}
+	if pitch != nil {
+		p = *pitch
+	}
+	if center != nil {
+		target = *center
+	}
+	if span != nil {
+		m := cam.Projection()
+		// Center-cropping to the cell preserves the shorter viewport axis.
+		focal := max(matrix.Abs(m[0])*max(1, aspect), matrix.Abs(m[5])*max(1, 1/aspect))
+		z = max(*span*.5*matrix.Sqrt(1+focal*focal), *span*.5+cam.NearPlane())
+	}
+	cam.SetYawPitchZoom(y, p, z)
+	cam.SetLookAt(target)
+	if studio != "" {
+		w.studio = slices.Index([]string{"night", "studio", "day", "black"}, studio)
+		if w.studio < 0 {
+			w.studio = oldStudio
+			return fmt.Errorf("unknown VFX studio %q", studio)
+		}
+		if studio == "black" {
+			w.floor.mode = floorOff
+		}
+		view.SetGridVisible(false)
+	}
+	if exposure != nil {
+		w.exposure = *exposure
+	}
+	return nil
 }
 
 func (w *Workspace) beginCapture(next previewPlayback, plan *vfx.Plan, duration float64, solo []string) *PreviewCapture {
@@ -133,6 +197,9 @@ func (c *PreviewCapture) Close() {
 		return
 	}
 	c.w.capture = nil
+	if c.restore != nil {
+		c.restore()
+	}
 	c.player.close()
 	c.w.player.setVisible(true)
 }

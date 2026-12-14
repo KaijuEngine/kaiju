@@ -1,7 +1,7 @@
 // Shared by the optional cinematic pipelines. These are per-layer, never
 // per-sprite. Keep this order in sync with the graphics push constants.
 layout(push_constant) uniform VFXMaterial {
-    vec4 optics;   // lighting model, pattern, density or frequency, anisotropy
+    vec4 optics;   // lighting model + 4*tier, pattern, density or frequency, anisotropy
     vec4 surface;  // self-shadow, erosion, edge emission, Fresnel emission
     vec4 controls; // UV cycles per life, normal map or -atlas side, debug or reduction
 #ifdef VFX_MOTION
@@ -11,6 +11,8 @@ layout(push_constant) uniform VFXMaterial {
 } pc;
 
 bool isVolume() { return pc.optics.y == 1.; }
+int lightingTier() { return int(pc.optics.x) >> 2; }
+bool sixWay() { return (int(pc.optics.x) & 3) == 2; }
 
 flat layout(location = 4) FRAG_INOUT vec4 vfxCenter; // world origin, width
 flat layout(location = 5) FRAG_INOUT vec4 vfxAxes;   // right in view, height, age
@@ -18,6 +20,9 @@ layout(location = 6) FRAG_INOUT vec3 fragPos;
 layout(location = 7) FRAG_INOUT vec3 vfxNormal;
 #ifdef VFX_MOTION
 flat layout(location = 8) FRAG_INOUT vec2 vfxMotion;
+#else
+// RGB is low-frequency fill from secondary lights, W an exact 20-bit mask.
+flat layout(location = 8) FRAG_INOUT vec4 vfxLighting;
 #endif
 
 #ifdef FRAGMENT_SHADER

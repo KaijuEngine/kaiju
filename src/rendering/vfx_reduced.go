@@ -90,6 +90,10 @@ func adaptiveVFXDivisor(area matrix.Float, extent vk.Extent2D) int {
 func estimatedVFXArea(camera geometryProjection, state *DrawInstanceViewState) matrix.Float {
 	proj := vfxProjection{eye: camera.eye, forward: camera.forward, near: camera.near,
 		ortho: camera.ortho, scaleSquared: camera.pixelScale * camera.pixelScale}
+	return proj.estimatedArea(state)
+}
+
+func (proj *vfxProjection) estimatedArea(state *DrawInstanceViewState) matrix.Float {
 	var total matrix.Float
 	n := state.visibleCount
 	count := min(64, n)
@@ -137,7 +141,7 @@ func (r *RenderPass) SupportsVFXReduction() bool {
 	if r != nil {
 		for _, a := range r.construction.AttachmentDescriptions {
 			if a.Image.Name == "opaque.depth" {
-				return a.Samples == gpu_types.SampleCount1Bit && a.Image.Aspect == gpu_types.ImageAspectDepthBit &&
+				return a.storedOpaqueDepth() &&
 					a.Image.Usage&gpu_types.ImageUsageSampledBit != 0 && a.Image.Filter == gpu_types.FilterNearest
 			}
 		}

@@ -126,7 +126,7 @@ func componentSpecs() ([]args, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, args{"name": name, "fields": binding.Fields})
+		out = append(out, args{"name": name, "fields": componentFields(name, binding.Fields)})
 	}
 	return out, nil
 }

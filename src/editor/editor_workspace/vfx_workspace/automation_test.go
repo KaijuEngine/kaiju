@@ -145,6 +145,32 @@ func TestLiveDraftSafetyAndControls(t *testing.T) {
 	}
 }
 
+type litPreview struct {
+	previewPlayback
+	layer int
+}
+
+func (p litPreview) LayerLightingPercent(i int) int {
+	if p.layer == i {
+		return 50
+	}
+	return 0
+}
+
+func TestLivePreviewLighting(t *testing.T) {
+	w := headlessWorkspace(t)
+	p := bindPreview(t, &w.player, *w.model.Effect(), true)
+	w.player.preview = litPreview{p, 0}
+	state, err := w.AutomationState(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tiers := state["layerLightingPercent"].(map[string]any)
+	if len(tiers) != 1 || tiers[w.player.plan.LayerName(0)] != 50 {
+		t.Fatalf("expected only lit layers with their actual tier, got %v", tiers)
+	}
+}
+
 func TestLivePreviewRendering(t *testing.T) {
 	w := headlessWorkspace(t)
 	rev := w.revision()
@@ -164,6 +190,7 @@ func TestLivePreviewRendering(t *testing.T) {
 		state, err := w.AutomationState(false)
 		if err != nil || state["resolution"] != name || state["overdraw"] != true ||
 			state["qualityPercent"] != percent || state["layerQualityPercent"].(map[string]any)["Smoke"] != 100 ||
+			len(state["layerLightingPercent"].(map[string]any)) != 0 ||
 			w.element("previewQuality").UI.ToSelect().Value() != strconv.Itoa(percent) ||
 			w.element("previewResolution").UI.ToSelect().Value() != name ||
 			!w.element("previewOverdraw").UI.ToCheckbox().IsChecked() || w.revision() != rev {

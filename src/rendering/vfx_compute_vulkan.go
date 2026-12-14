@@ -39,6 +39,7 @@ type vfxFrame struct {
 }
 
 type vfxCompute struct {
+	depth   vk.ImageMemoryBarrier
 	tried   [vfxKernelCount]bool
 	shaders [vfxKernelCount]*Shader
 	jobs    []*vfxView
@@ -83,7 +84,7 @@ func vfxFitsDevice(limits GPUPhysicalDeviceLimits, p *vfx.Plan, count, minCapaci
 		if maxDrawPerLayer > 0 {
 			draw = min(draw, maxDrawPerLayer)
 		}
-		inputWords := vfxLayerWords + req.HistoryCapacity*vfxTickWords + vfxPointWords(req.PointCount)
+		inputWords := vfxLayerWords + (req.HistoryCapacity+req.EventTicks)*vfxTickWords + vfxPointWords(req.PointCount)
 		slots := vfxStateSlots(req.Capacity, req.Analytical)
 		if req.Batched {
 			inputWords = vfxBatchWords(count, req.HistoryCapacity)
@@ -111,6 +112,9 @@ func (g *GPUDevice) SupportsGPUVFXPlan(p *vfx.Plan, count, minCapacity, maxDrawP
 		return false
 	}
 	for _, req := range p.GPULayers(count, minCapacity) {
+		if req.Collision.Shape == "depth" && g.vfxDepthTexture() == nil {
+			return false
+		}
 		if g.vfxPipeline(vfxKernelFor(req)) == nil {
 			return false
 		}
@@ -128,6 +132,8 @@ const (
 	vfxPooledVariable
 	vfxRibbon
 	vfxEvent
+	vfxCollision
+	vfxDepth
 	vfxKernelCount
 )
 
@@ -139,10 +145,16 @@ var vfxModules = [vfxKernelCount]string{
 	vfxPooledVariable: "vfx_pool_variable.comp.spv",
 	vfxRibbon:         "vfx_ribbon.comp.spv",
 	vfxEvent:          "vfx_event.comp.spv",
+	vfxCollision:      "vfx_collision.comp.spv",
+	vfxDepth:          "vfx_depth.comp.spv",
 }
 
 func vfxKernelFor(r vfx.GPURequirements) vfxKernel {
 	switch {
+	case r.Collision.Shape == "depth":
+		return vfxDepth
+	case r.Collision.Shape != "":
+		return vfxCollision
 	case r.Event:
 		return vfxEvent
 	case r.Batched && r.Variable:
@@ -160,7 +172,9 @@ func vfxKernelFor(r vfx.GPURequirements) vfxKernel {
 	}
 }
 
-func (k vfxKernel) pushed() bool { return k == vfxAdvanced || k == vfxVariable }
+func (k vfxKernel) pushed() bool {
+	return k == vfxAdvanced || k == vfxVariable || k == vfxCollision || k == vfxDepth
+}
 
 func (g *GPUDevice) vfxPipeline(k vfxKernel) *Shader {
 	c := &g.vfx
@@ -168,7 +182,7 @@ func (g *GPUDevice) vfxPipeline(k vfxKernel) *Shader {
 		c.tried[k] = true
 		path := vfxModules[k]
 		if g.Painter.caches != nil && g.Painter.caches.AssetDatabase().Exists(path) {
-			c.shaders[k] = g.createVFXCompute(path, k.pushed())
+			c.shaders[k] = g.createVFXCompute(path, k)
 		}
 	}
 	return c.shaders[k]
@@ -184,15 +198,17 @@ func (g *GPUDevice) SupportsGPUVFX() bool {
 		g.vfxPipeline(vfxBase) != nil
 }
 
-func (g *GPUDevice) createVFXCompute(path string, advanced bool) *Shader {
-	shader := NewShader(ShaderDataCompiled{Name: path, Compute: path, LayoutGroups: []ShaderLayoutGroup{
-		{Type: "Compute", Layouts: []ShaderLayout{
-			{Binding: 0, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-			{Binding: 1, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-			{Binding: 2, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-		}},
-	}})
-	if advanced {
+func (g *GPUDevice) createVFXCompute(path string, k vfxKernel) *Shader {
+	layouts := []ShaderLayout{
+		{Binding: 0, Count: 1, Type: "StorageBuffer", Source: "buffer"},
+		{Binding: 1, Count: 1, Type: "StorageBuffer", Source: "buffer"},
+		{Binding: 2, Count: 1, Type: "StorageBuffer", Source: "buffer"},
+	}
+	if k == vfxDepth {
+		layouts = append(layouts, ShaderLayout{Binding: 3, Count: 1, Type: "sampler2D"})
+	}
+	shader := NewShader(ShaderDataCompiled{Name: path, Compute: path, LayoutGroups: []ShaderLayoutGroup{{Type: "Compute", Layouts: layouts}}})
+	if k.pushed() {
 		shader.pipelineInfo = &ShaderPipelineDataCompiled{PushConstant: ShaderPipelinePushConstantCompiled{Size: 4, StageFlags: gpu_enums.ShaderStageComputeBit}}
 	}
 	if g.CreateShader(shader, g.Painter.caches.AssetDatabase()) != nil || !shader.RenderId.computePipeline.IsValid() {
@@ -231,13 +247,14 @@ func (d *DrawInstanceGroup) captureGPUStream(state *DrawInstanceViewState, camer
 			}
 			if state.vfx == nil {
 				state.vfx = &vfxView{
-					words:      make([]uint32, 0, vfxLayerWords+s.HistoryCapacity()*vfxTickWords),
+					words:      make([]uint32, 0, vfxLayerWords+(s.HistoryCapacity()+s.EventTicks())*vfxTickWords),
 					capacity:   b.DrawCapacity(),
 					stateSlots: vfxStateSlots(s.Plan.Capacity, s.Plan.Analytical),
 					analytical: s.Plan.Analytical,
 					points:     s.Plan.Points,
 					kernel: vfxKernelFor(vfx.GPURequirements{
-						Event: s.Plan.Event, Variable: s.Plan.Variable,
+						Collision: s.Plan.Collision,
+						Event:     s.Plan.Event, Variable: s.Plan.Variable,
 						Procedural: s.Plan.Procedural, RibbonSegments: s.Plan.RibbonSegments,
 					}),
 				}
@@ -280,7 +297,7 @@ func (v *vfxView) destroy(ld *GPULogicalDevice) {
 	v.vfxStorage = nil
 }
 
-func (c *vfxCompute) prepare(g *GPUDevice, v *vfxView, indices uint32, live int) error {
+func (c *vfxCompute) prepare(g *GPUDevice, v *vfxView, indices uint32, live int, view RenderViewFrame) error {
 	if live <= 0 || live > v.capacity {
 		return errors.New("VFX dispatch outside reserved output capacity")
 	}
@@ -291,6 +308,11 @@ func (c *vfxCompute) prepare(g *GPUDevice, v *vfxView, indices uint32, live int)
 	f := &v.frames[frame]
 	if f.set == nil {
 		if err := c.allocate(g, v, frame); err != nil {
+			return err
+		}
+	}
+	if v.kernel == vfxDepth {
+		if err := c.bindVFXDepth(g, view, f.set, v.words); err != nil {
 			return err
 		}
 	}
@@ -397,6 +419,9 @@ func (c *vfxCompute) record(g *GPUDevice, cmd vk.CommandBuffer) {
 	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit|vulkan_const.PipelineStageComputeShaderBit),
 		vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit), 0, 1, &c.barrier, 0, nil, 0, nil)
 	var bound *Shader
+	if c.depth.Image != nil {
+		c.transitionDepth(cmd, true)
+	}
 	for _, v := range c.jobs {
 		shader := g.vfxPipeline(v.kernel)
 		if shader != bound {
@@ -421,6 +446,10 @@ func (c *vfxCompute) record(g *GPUDevice, cmd vk.CommandBuffer) {
 			vk.CmdDispatch(cmd, v.groups, 1, 1)
 		}
 		v.last = v
+	}
+	if c.depth.Image != nil {
+		c.transitionDepth(cmd, false)
+		c.depth.Image = nil
 	}
 	clear(c.jobs)
 	c.jobs = c.jobs[:0]

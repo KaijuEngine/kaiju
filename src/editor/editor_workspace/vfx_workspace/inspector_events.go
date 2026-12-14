@@ -35,6 +35,11 @@ func setCollider(c *vfx.Collision, id, value string) {
 		c.HalfExtents = matrix.Vec3One()
 	case "scene":
 		c.Center = matrix.Vec3{}
+	case "depth":
+		c.Center = matrix.Vec3{}
+		if c.Response == "" || c.Response == "kill" {
+			c.Response, c.Restitution = "bounce", .5
+		}
 	}
 }
 
@@ -107,8 +112,9 @@ func (w *Workspace) setEventKind(r *vfx.Event, kind string) error {
 func (w *Workspace) refreshEvents(l *vfx.Layer) {
 	c := &l.Collision
 	w.fx("ColliderFields").UI.SetVisibility(c.Shape != "")
-	w.fx("CenterRow").UI.SetVisibility(c.Shape != "scene")
+	w.fx("CenterRow").UI.SetVisibility(c.Shape != "scene" && c.Shape != "depth")
 	w.fx("SceneHint").UI.SetVisibility(c.Shape == "scene")
+	w.fx("DepthHint").UI.SetVisibility(c.Shape == "depth")
 	w.fx("NormalRow").UI.SetVisibility(c.Shape == "plane")
 	w.fx("SphereRow").UI.SetVisibility(c.Shape == "sphere")
 	w.fx("ExtentRow").UI.SetVisibility(c.Shape == "box")

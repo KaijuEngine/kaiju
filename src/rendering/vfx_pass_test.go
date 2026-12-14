@@ -38,6 +38,13 @@ func TestVFXPassAttachments(t *testing.T) {
 	for _, a := range opaque.construction.AttachmentDescriptions {
 		if a.Image.Name == "opaque.depth" {
 			depthUsage = a.Image.Usage
+			if !a.storedOpaqueDepth() {
+				t.Fatal("opaque.depth must support VFX compute transitions")
+			}
+			a.FinalLayout = gpu_types.ImageLayoutDepthStencilReadOnlyOptimal
+			if a.storedOpaqueDepth() {
+				t.Fatal("custom depth layout would violate the compute image barrier")
+			}
 		}
 	}
 	if depthUsage&gpu_types.ImageUsageInputAttachmentBit == 0 {

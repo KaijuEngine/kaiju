@@ -145,18 +145,30 @@ vec3 turbulence(vec3 position, Motion op, uint tick) {
                 noisePlane(cell.xy, f.xy, seed+0x3c6ef372u));
 }
 
-#ifdef VFX_PROCEDURAL
+#if defined(VFX_PROCEDURAL) || defined(VFX_EVENT)
 // The fixed-capacity tick region is followed by immutable vec4 points.
 // Read the two XYZ lanes of each 32-byte record, ignoring the padding.
 vec3 motionPoint(uint i) {
     uint at = uint(ceil(layer.lifetime)) + i/2u;
+#ifdef VFX_EVENT
+    at += uint(layer.curve[0].size.z); // Extra graph records reserved after ticks.
+#endif
     return (i & 1u) == 0u ? tickAt(at).origin : tickAt(at).acceleration;
 }
 #include "vfx_procedural.glsl"
+#endif
+#ifdef VFX_PROCEDURAL
 #include "vfx_flock.glsl"
 #endif
 
+#ifdef VFX_COLLISION
+#include "vfx_collision.glsl"
+#endif
+
 void integrate(inout Particle p, Tick stepData, uint tick, float phase, float lifetime) {
+#ifdef VFX_COLLISION
+    vec3 from = p.position;
+#endif
     for (uint j=0u; j<layer.motionCount; ++j) {
         Motion op = layer.motion[j];
         if (op.kind == 0u) {
@@ -170,6 +182,8 @@ void integrate(inout Particle p, Tick stepData, uint tick, float phase, float li
 #ifdef VFX_PROCEDURAL
         } else if (op.kind == 10u) {
             steer(p, op);
+#endif
+#if defined(VFX_PROCEDURAL) || defined(VFX_EVENT)
         } else {
             proceduralMotion(p, op, stepData, tick, phase, lifetime);
 #endif
@@ -178,6 +192,9 @@ void integrate(inout Particle p, Tick stepData, uint tick, float phase, float li
     vec3 dv = stepData.acceleration*dt;
     p.position += (p.velocity + .5*dv)*dt;
     p.velocity += dv;
+#ifdef VFX_COLLISION
+    collide(p, from);
+#endif
 }
 
 #ifdef VFX_EVENT
@@ -188,7 +205,11 @@ Particle spawnParticle(uvec4 tag, uint key, uint tick, Tick stepData) {
     Particle p;
     p.tag = tag;
     p.born = p.updated = tick;
+#ifdef VFX_EVENT
+    p.position = spawnOffset(key, layer.radius, layer.spawn);
+#else
     p.position = stepData.origin + spawnOffset(key, layer.radius, layer.spawn);
+#endif
     vec3 v = vec3(random01(key,5u),random01(key,6u),random01(key,7u));
     p.velocity = layer.velocity + layer.spread.xyz*(2.*v - 1.);
 #ifdef VFX_EVENT
@@ -268,7 +289,7 @@ bool simulate(uint id, out Sprite result) {
         // Constant acceleration. No persistent particle state or tick loop.
         float t = ticks*dt;
 #ifdef VFX_EVENT
-        vec3 dv = layer.motion[3].axis*t;
+        vec3 dv = tickAt(lease.historyLength+1u).acceleration*t;
 #else
         vec3 dv = tickAt(lease.historyLength-1u).acceleration*t;
 #endif

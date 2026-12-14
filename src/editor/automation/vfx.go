@@ -15,11 +15,13 @@ import (
 )
 
 var vfxMethods = []method{
+	table("vfx.bounds", session.Read, "kaiju.vfx.bounds{times={0.4,1,2}} samples visible geometry on CPU. Returns min, max, lookAt and span for shared framing. Accepts profile options.", effectCall),
+	table("vfx.optimize", session.Draft, "kaiju.vfx.optimize{layer='Smoke',times={1,2},maxError=0.15,maxInstances=150} searches emission rates against CPU diagnostic images. Only updates the local draft on success. Inspect trials and verify in Vulkan before publishing.", effectCall),
 	table("vfx.schema", session.Read, "kaiju.vfx.schema() returns the .vfx JSON Schema as text.", effectCall),
 	table("vfx.library", session.Read, "kaiju.vfx.library() lists presets with id, name, category, description and previewTime in seconds, layer recipes and built-in textures.", effectCall),
 	table("vfx.create", session.Draft, "kaiju.vfx.create{preset='campfire',name='Bonfire'} copies a complete effect into a script-local draft. See vfx.library. Or use recipe='builtin/sparks' for a single layer or source=JSON text or table. Optional path under Content/.", effectCall),
 	table("vfx.open", session.Draft, "kaiju.vfx.open{path='Content/Fire.vfx'} loads a saved effect. Or pass id or variation instead.", effectCall),
-	table("vfx.current", session.Read, "kaiju.vfx.current() reads the unsaved editor effect or headless preview into this script, including parameter definitions in parameters and preview values in overrides. In the live editor, execution maps layer names to cpu, analytical or compute. Check qualityPercent for the preview and layerQualityPercent by layer name.", effectCall),
+	table("vfx.current", session.Read, "kaiju.vfx.current() reads the unsaved editor effect or headless preview into this script, including parameter definitions in parameters and preview values in overrides. In the live editor, execution maps layer names to cpu, analytical or compute. Check qualityPercent for the preview, layerQualityPercent and layerLightingPercent by layer name.", effectCall),
 	table("vfx.inspect", session.Read, "kaiju.vfx.inspect{layer='Smoke'} returns budgets, parameters, markers, revision and optionally an expanded layer including bindings. Omit layer for a summary. Optional path, id or variation.", effectCall),
 	table("vfx.source", session.Read, "kaiju.vfx.source{} returns the original JSON including recipes. Optional path, id or variation.", effectCall),
 	table("vfx.validate", session.Read, "kaiju.vfx.validate{} compiles the draft, saved path, variation or supplied source. Check particle and render capacities, texture and mesh references.", effectCall),
@@ -123,8 +125,11 @@ func (b *batch) effectRead(name string, a Args) (any, error) {
 		}
 		v = b.effect.VFXDraft
 	}
-	if name == "vfx.profile" {
+	if name == "vfx.profile" || name == "vfx.bounds" {
 		for key := range a {
+			if key == "times" && name == "vfx.bounds" {
+				continue
+			}
 			switch key {
 			case "time", "solo", "layer", "path", "id", "moving", "trigger", "parameters":
 			default:
@@ -135,6 +140,13 @@ func (b *batch) effectRead(name string, a Args) (any, error) {
 			if _, err := v.Call(b.ctx, b.effect.project, "vfx.open", effectLocation(a)); err != nil {
 				return nil, err
 			}
+		}
+		if name == "vfx.bounds" {
+			bounds, err := sampleBounds(b.ctx, v.Data, a, nil)
+			if err != nil {
+				return nil, err
+			}
+			return bounds.report(), nil
 		}
 		return profileVFX(b.ctx, v.Data, a)
 	}
@@ -195,7 +207,9 @@ func effectCall(b *batch, name string, a Args) (any, error) {
 			e.fromPreview = false
 		}
 		return info, err
-	case "vfx.inspect", "vfx.source", "vfx.validate", "vfx.profile":
+	case "vfx.optimize":
+		return optimizeVFX(b.ctx, &e.VFXDraft, a)
+	case "vfx.inspect", "vfx.source", "vfx.validate", "vfx.profile", "vfx.bounds":
 		return b.effectRead(name, a)
 	case "vfx.gpu_profile":
 		if err := b.independent(); err != nil {
@@ -371,8 +385,16 @@ func (b *batch) previewEffect(name string, a Args) (any, error) {
 }
 
 func (w *workspace) captureEffect(ctx context.Context, a Args) (mcp.Result, error) {
-	snap := w.fx.preview
 	a = maps.Clone(a)
+	data, err := w.effectSource(ctx, a)
+	if err != nil {
+		return mcp.Result{}, err
+	}
+	return captureVFX(ctx, data, a)
+}
+
+func (w *workspace) effectSource(ctx context.Context, a Args) ([]byte, error) {
+	snap := w.fx.preview
 	if _, set := a["moving"]; !set && a["path"] == nil && a["id"] == nil && w.fx.options["moving"] != nil {
 		a["moving"] = w.fx.options["moving"]
 	}
@@ -381,19 +403,19 @@ func (w *workspace) captureEffect(ctx context.Context, a Args) (mcp.Result, erro
 		var err error
 		snap, err = w.fx.variant(a)
 		if err != nil {
-			return mcp.Result{}, err
+			return nil, err
 		}
 	case a["path"] != nil || a["id"] != nil:
 		d, err := w.a.Snapshot(ctx)
 		if err != nil {
-			return mcp.Result{}, err
+			return nil, err
 		}
 		if _, err = snap.Call(ctx, d, "vfx.open", effectLocation(a)); err != nil {
-			return mcp.Result{}, err
+			return nil, err
 		}
 	default:
 		if snap.Data == nil {
-			return mcp.Result{}, errors.New("preview a VFX draft or specify a path, id or variation")
+			return nil, errors.New("preview a VFX draft or specify a path, id or variation")
 		}
 		if a["time"] == nil && a["times"] == nil {
 			a["time"] = w.fx.options["time"]
@@ -408,5 +430,5 @@ func (w *workspace) captureEffect(ctx context.Context, a Args) (mcp.Result, erro
 			a["solo"] = w.fx.options["solo"]
 		}
 	}
-	return captureVFX(ctx, snap.Data, a)
+	return snap.Data, nil
 }

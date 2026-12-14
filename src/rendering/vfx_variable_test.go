@@ -11,9 +11,9 @@ import (
 )
 
 func TestVFXVariableReadback(t *testing.T) {
-	spv := vfxModule(t, "vfx_variable")
-	for _, mode := range []string{"analytical", "stateful", "spline"} {
+	for _, mode := range []string{"analytical", "stateful", "spline", "collision"} {
 		t.Run(mode, func(t *testing.T) {
+			module := "vfx_variable"
 			l := vfx.Layer{
 				Name: "Variable", Capacity: 521, Rate: 6000,
 				Lifetime:   matrix.Vec2{1.25 * vfx.Tick, 11.25 * vfx.Tick},
@@ -24,7 +24,12 @@ func TestVFXVariableReadback(t *testing.T) {
 				l.WindResponse = 1
 			} else if mode == "spline" {
 				l.Motion = []vfx.Motion{{Type: "spline", Strength: 1, Points: []matrix.Vec3{{}, {0, 1, 0}}}}
+			} else if mode == "collision" {
+				module = "vfx_collision"
+				l.Collision = vfx.Collision{Shape: "plane", Center: matrix.Vec3{0, 2.5},
+					Normal: matrix.Vec3Down(), Response: "bounce", Restitution: .5}
 			}
+			spv := vfxModule(t, module)
 			p, err := vfx.Compile(vfx.NewEffect(mode, l))
 			if err != nil {
 				t.Fatal(err)
@@ -87,6 +92,10 @@ func TestVFXVariableReadback(t *testing.T) {
 			history := slices.Concat(a, b)
 			for i, tick := range history {
 				age := matrix.Float(len(history) - 1 - i)
+				height := age
+				if mode == "collision" && age >= 3 {
+					height = 2.5 - .5*(age-3)
+				}
 				end := uint32(g.NextSerial)
 				if i+1 < len(history) {
 					end = history[i+1].First
@@ -100,7 +109,7 @@ func TestVFXVariableReadback(t *testing.T) {
 					span := g.Plan.Lifetime - g.Plan.MinLifetime
 					maxLife := g.Plan.Lifetime - span*matrix.Float(j)/n
 					minLife := g.Plan.Lifetime - span*matrix.Float(j+1)/n
-					if !(b.Position[0] == tick.Origin[0] && matrix.Abs(b.Position[1]-age) < .0001 &&
+					if !(b.Position[0] == tick.Origin[0] && matrix.Abs(b.Position[1]-height) < .0001 &&
 						b.Age >= age/maxLife-.0001 && b.Age <= age/minLife+.0001 && b.Age < 1) {
 						t.Fatalf("tick %d rank %d: unexpected sprite %+v", i, j, b)
 					}
