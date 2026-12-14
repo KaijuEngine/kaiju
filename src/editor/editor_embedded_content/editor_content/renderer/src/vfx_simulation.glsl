@@ -221,31 +221,46 @@ Particle spawnParticle(uvec4 tag, uint key, uint tick, Tick stepData) {
 #ifdef VFX_PROCEDURAL
 // Replay one whole flock tick before the next snapshot. Each survivor
 // owns its slot. Births replace expired slots after sampling the flock.
-void advanceFlock(uint id) {
+void advanceFlock(uint id, out Particle p, out uint key) {
     Tick stepData = tickAt(lease.historyLength-1u-behind());
     uint n = survivors();
     if (id >= n + stepData.count) return;
     uint slot = flockSlot(stepData, id);
     uint tick = lease.now-behind();
     if (id < n) {
-        Particle p = particles[slot];
-        uint key = hash(p.tag.x ^ lease.seed) + p.tag.y;
+        p = particles[slot];
+        key = hash(p.tag.x ^ lease.seed) + p.tag.y;
         integrate(p, stepData, tick, random01(key,0u), layer.lifetime);
         p.updated = tick;
-        particles[slot] = p;
     } else {
         // All replayed births belong to the current active interval.
         uint low = stepData.first + (id-n);
         uvec2 serial = uvec2(low, lease.firstSerial.y + uint(low < lease.firstSerial.x));
-        uint key = hash(low ^ lease.seed) + serial.y;
-        particles[slot] = spawnParticle(uvec4(serial,lease.generation), key, tick, stepData);
+        key = hash(low ^ lease.seed) + serial.y;
+        p = spawnParticle(uvec4(serial,lease.generation), key, tick, stepData);
     }
+    particles[slot] = p;
 }
 #endif
 
 #ifdef VFX_VARIABLE
 #include "vfx_variable.glsl"
 #endif
+
+bool makeSprite(Particle p, uint key, float age, out Sprite result) {
+    Style style = layer.curve[uint(age*255.)];
+    vec2 size = style.size.xy;
+    if (style.color.a <= 0. || min(size.x,size.y) <= 0.) return false;
+    float r = .5*length(size);
+    for (uint i=0u; i<layer.planeCount; ++i) {
+        if (dot(layer.planes[i],vec4(p.position,1.)) < -r) return false;
+    }
+    result.positionPhase = vec4(p.position,random01(key,0u));
+    result.color = style.color;
+    result.sizeAgeShape = vec4(size,age,layer.shape);
+    result.velocitySpin = vec4(p.velocity,2.*random01(key,1u)-1.);
+    return true;
+}
 
 bool simulate(uint id, out Sprite result) {
 #ifdef VFX_VARIABLE
@@ -307,19 +322,7 @@ bool simulate(uint id, out Sprite result) {
         }
     }
 
-    float age = ticks/lifetime;
-    Style style = layer.curve[uint(age*255.)];
-    vec2 size = style.size.xy;
-    if (style.color.a <= 0. || min(size.x,size.y) <= 0.) return false;
-    float r = .5*length(size);
-    for (uint i=0u; i<layer.planeCount; ++i) {
-        if (dot(layer.planes[i],vec4(p.position,1.)) < -r) return false;
-    }
-    result.positionPhase = vec4(p.position,random01(key,0u));
-    result.color = style.color;
-    result.sizeAgeShape = vec4(size,age,layer.shape);
-    result.velocitySpin = vec4(p.velocity,2.*random01(key,1u)-1.);
-    return true;
+    return makeSprite(p, key, ticks/lifetime, result);
 }
 
 #ifdef VFX_RIBBON
@@ -340,9 +343,13 @@ void main() {
         snapshotFlock(gl_LocalInvocationIndex);
         return;
     }
-    if (dispatch.control != 0u && (behind() != 0u || lease.sampling != 0u)) {
-        advanceFlock(gl_GlobalInvocationID.x);
-        return;
+    // Use the same integration instructions for every flock tick. A separate
+    // final-tick simulation can round differently from the replay path.
+    Particle flockParticle;
+    uint flockKey;
+    if (dispatch.control != 0u) {
+        advanceFlock(gl_GlobalInvocationID.x, flockParticle, flockKey);
+        if (behind() != 0u || lease.sampling != 0u) return;
     }
 #endif
     if (gl_LocalInvocationIndex == 0u) count = 0u;
@@ -389,6 +396,18 @@ void main() {
     Sprite sprite;
 #ifdef VFX_RIBBON
     bool visible = activeLane && id < live && ribbonSegment(id,segment,stride,sprite);
+#elif defined(VFX_PROCEDURAL)
+    // Full-density draws already have the new state in registers. Sampled
+    // draws read the completed state in a later dispatch with control zero.
+    bool visible = false;
+    if (activeLane && id < live) {
+        if (dispatch.control != 0u) {
+            float age = float(lease.now-flockParticle.born)/layer.lifetime;
+            visible = makeSprite(flockParticle, flockKey, age, sprite);
+        } else {
+            visible = simulate(id, sprite);
+        }
+    }
 #else
     bool visible = activeLane && id < live && simulate(id,sprite);
 #endif

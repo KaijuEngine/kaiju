@@ -125,6 +125,28 @@ func TestVFXFlockReadback(t *testing.T) {
 		if out[1] != uint32(n) {
 			t.Fatalf("tick %d: drew %d, want %d", s.Tick, out[1], n)
 		}
+		// The fused draw uses register values, while the capped draw reads
+		// storage. Match by position and velocity since workgroups can emit
+		// in any order and the draw budget changes opacity.
+		type motion [6]uint32
+		live := make(map[motion]int, s.Live)
+		for i := range s.Live {
+			serial := s.NextSerial - uint64(s.Live-i)
+			slot := int(serial % uint64(l.Capacity))
+			p := particles[slot*(vfxStateStride/4):]
+			if p[0] != uint32(serial) || p[11] != uint32(s.Tick) {
+				t.Fatalf("tick %d slot %d: serial %d updated %d, want serial %d", s.Tick, slot, p[0], p[11], serial)
+			}
+			live[motion{p[4], p[5], p[6], p[8], p[9], p[10]}]++
+		}
+		for i := range n {
+			sprite := out[vfxSpriteOffset/4+i*16:]
+			m := motion{sprite[0], sprite[1], sprite[2], sprite[12], sprite[13], sprite[14]}
+			if live[m] == 0 {
+				t.Fatalf("tick %d draw limit %d: sprite %d does not match a live particle", s.Tick, limit, i)
+			}
+			live[m]--
+		}
 	}
 	for tick := range 9 {
 		h.Step(vfx.Tick, matrix.Vec3{matrix.Float(tick) * .03, 0, 0})
@@ -134,8 +156,12 @@ func TestVFXFlockReadback(t *testing.T) {
 		draw(a, state, 0)
 		if tick == 4 || tick == 8 {
 			draw(b, replay, 17)
-			if !slices.Equal(state, replay) {
-				t.Fatalf("flock diverged at tick %d", tick)
+			for i, word := range state {
+				if word != replay[i] {
+					const stride = vfxStateStride / 4
+					t.Fatalf("flock diverged at tick %d slot %d word %d: full %#08x, capped replay %#08x",
+						tick, i/stride, i%stride, word, replay[i])
+				}
 			}
 		}
 	}
