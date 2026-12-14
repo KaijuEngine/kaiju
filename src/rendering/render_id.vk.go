@@ -13,9 +13,9 @@ import (
 )
 
 type DescriptorSetLayoutStructureType struct {
-	Type           vulkan_const.DescriptorType
-	Flags          vulkan_const.ShaderStageFlagBits
-	Count, Binding uint32
+	Type                vulkan_const.DescriptorType
+	Flags               vulkan_const.ShaderStageFlagBits
+	Count, Binding, Set uint32
 }
 
 type DescriptorSetLayoutStructure struct {

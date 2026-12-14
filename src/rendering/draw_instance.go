@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"log/slog"
 	"reflect"
+	"slices"
 	"sync/atomic"
 	"unsafe"
 
@@ -105,6 +106,10 @@ func ReflectDuplicateDrawInstance(target DrawInstance) DrawInstance {
 	newVal := reflect.New(val.Elem().Type()).Elem()
 	newVal.Set(val.Elem())
 	dupe := newVal.Addr().Interface().(DrawInstance)
+	if dynamic, ok := dupe.(*PropertyDrawInstance); ok {
+		dynamic.record = slices.Clone(dynamic.record)
+		dynamic.shadows = nil
+	}
 	base := dupe.Base()
 	base.viewCullStates = nil
 	// The copy reports to the group it is added to, not the original's.
@@ -538,20 +543,11 @@ func (d *DrawInstanceGroup) AddInstance(instance DrawInstance) {
 	d.Instances = append(d.Instances, instance)
 	d.rawData.length = d.TotalSize()
 	d.trackInstance(instance)
-	for i := range d.MaterialInstance.shaderInfo.LayoutGroups {
-		g := &d.MaterialInstance.shaderInfo.LayoutGroups[i]
-		for j := range g.Layouts {
-			if g.Layouts[j].IsBuffer() {
-				b := &g.Layouts[j]
-				if len(d.boundInstanceData) <= b.Binding {
-					d.boundInstanceData = klib.SliceSetLen(d.boundInstanceData, b.Binding+1)
-				}
-				s := &d.boundInstanceData[b.Binding]
-				if s.length < b.Capacity() {
-					s.length = instance.InstanceBoundDataSize() + s.padding
-				}
-			}
+	for _, b := range d.MaterialInstance.drawBuffers() {
+		if len(d.boundInstanceData) <= b.Binding {
+			d.boundInstanceData = klib.SliceSetLen(d.boundInstanceData, b.Binding+1)
 		}
+		d.boundInstanceData[b.Binding].length = b.Stride()
 	}
 	d.syncViewStateTemplates()
 }
@@ -569,17 +565,18 @@ func (d *DrawInstanceGroup) VisibleSize() int {
 	return d.visibleCount * (d.instanceSize + d.rawData.padding)
 }
 
-func (d *DrawInstanceGroup) updateBoundData(state *DrawInstanceViewState, index, bindingId int, instance DrawInstance, frame int) {
-	if !instance.UpdateBoundData() {
+// Bound buffers are sparse by descriptor binding. Only the declared binding
+// has a stride. Never read beyond the CPU payload or write a vacant slot.
+func (d *DrawInstanceGroup) updateBoundData(state *DrawInstanceViewState, index, binding int, instance DrawInstance, frame int) {
+	nb := &state.boundBuffers[binding]
+	if nb.stride == 0 || index >= nb.capacity || instance.InstanceBoundDataSize() != nb.stride {
 		return
 	}
-	if ptr := instance.BoundDataPointer(); ptr != nil {
-		nb := state.boundBuffers[bindingId]
-		data := state.boundInstanceData[bindingId]
-		offset := uintptr((nb.stride) * index)
-		base := data.byteMapping[frame]
-		to := unsafe.Pointer(uintptr(base) + offset)
-		klib.Memcpy(to, ptr, uint64(nb.stride))
+	base := state.boundInstanceData[binding].byteMapping[frame]
+	if base != nil && instance.UpdateBoundData() {
+		if ptr := instance.BoundDataPointer(); ptr != nil {
+			klib.Memcpy(unsafe.Add(base, nb.stride*index), ptr, uint64(nb.stride))
+		}
 	}
 }
 
@@ -697,8 +694,8 @@ func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, ligh
 	d.collectVisibleInstancesForView(state, view, isolated, viewCuller, lights)
 	for _, instance := range state.visible {
 		instanceBase := instance.Base()
-		if state.generatedSets && len(state.boundInstanceData) > 0 {
-			for binding := range state.boundInstanceData {
+		if state.generatedSets {
+			for binding := range state.boundBuffers {
 				d.updateBoundData(state, instanceIndex, binding, instance, frame)
 			}
 		}
@@ -732,7 +729,7 @@ func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, ligh
 			}
 		}
 		to := unsafe.Pointer(uintptr(base) + offset)
-		klib.Memcpy(to, instanceBase.DataPointer(), uint64(d.instanceSize))
+		klib.Memcpy(to, instance.DataPointer(), uint64(d.instanceSize))
 		offset += uintptr(d.instanceSize + state.rawData.padding)
 		state.visibleCount++
 		instanceIndex++
@@ -795,7 +792,7 @@ func (d *DrawInstanceGroup) captureAll(state *DrawInstanceViewState, view *Rende
 		state.frameData.bound = make([][]byte, len(state.boundInstanceData))
 	}
 	for i := range state.boundInstanceData {
-		need := count * d.captureBoundStride(state, i)
+		need := count * state.boundInstanceData[i].length
 		if cap(state.frameData.bound[i]) < need {
 			state.frameData.bound[i] = make([]byte, 0, need)
 		}
@@ -834,7 +831,7 @@ func (d *DrawInstanceGroup) captureAll(state *DrawInstanceViewState, view *Rende
 		start := state.visibleCount * size
 		dst := state.frameData.raw[start : start+size]
 		base := instance.Base()
-		src := unsafe.Slice((*byte)(base.DataPointer()), size)
+		src := unsafe.Slice((*byte)(instance.DataPointer()), size)
 		// Past the previous capture, the bytes are left from an older one.
 		if start >= len(previous) || !bytes.Equal(dst, src) {
 			if track {
@@ -881,41 +878,18 @@ func (d *DrawInstanceGroup) syncCapturePadding(state *DrawInstanceViewState) {
 }
 
 func (d *DrawInstanceGroup) captureBoundData(state *DrawInstanceViewState, binding int, instance DrawInstance) {
-	if !instance.UpdateBoundData() || binding >= len(state.boundInstanceData) {
+	size := state.boundInstanceData[binding].length
+	if size == 0 {
 		return
 	}
-	ptr := instance.BoundDataPointer()
-	if ptr == nil {
-		return
-	}
-	size := d.captureBoundStride(state, binding)
-	if size <= 0 {
-		return
-	}
+	// Preserve instance order even if a draw cannot supply its record.
 	start := len(state.frameData.bound[binding])
 	state.frameData.bound[binding] = append(state.frameData.bound[binding], make([]byte, size)...)
-	copyFromPointer(state.frameData.bound[binding][start:start+size], ptr, size)
-}
-
-func (d *DrawInstanceGroup) captureBoundStride(state *DrawInstanceViewState, binding int) int {
-	if binding < len(state.boundBuffers) && state.boundBuffers[binding].stride > 0 {
-		return state.boundBuffers[binding].stride
-	}
-	if d.MaterialInstance != nil {
-		for i := range d.MaterialInstance.shaderInfo.LayoutGroups {
-			group := &d.MaterialInstance.shaderInfo.LayoutGroups[i]
-			for j := range group.Layouts {
-				layout := &group.Layouts[j]
-				if layout.IsBuffer() && layout.Binding == binding {
-					return layout.Stride()
-				}
-			}
+	if size == instance.InstanceBoundDataSize() && instance.UpdateBoundData() {
+		if ptr := instance.BoundDataPointer(); ptr != nil {
+			copyFromPointer(state.frameData.bound[binding][start:], ptr, size)
 		}
 	}
-	if binding < len(state.boundInstanceData) {
-		return state.boundInstanceData[binding].length
-	}
-	return 0
 }
 
 func (d *DrawInstanceGroup) applyCapturedDataForView(device *GPUDevice, frame int, state *DrawInstanceViewState) {
@@ -924,9 +898,15 @@ func (d *DrawInstanceGroup) applyCapturedDataForView(device *GPUDevice, frame in
 			state.visibleCount, d.visibleCount = 0, 0
 			return
 		}
-		for binding := range state.frameData.bound {
-			if binding >= len(state.boundInstanceData) {
+		for binding := range state.boundBuffers {
+			b := &state.boundBuffers[binding]
+			if b.stride == 0 {
 				continue
+			}
+			if binding >= len(state.frameData.bound) || state.frameData.visibleCount > b.capacity ||
+				len(state.frameData.bound[binding]) != b.stride*state.frameData.visibleCount {
+				state.visibleCount, d.visibleCount = 0, 0
+				return
 			}
 			base := state.boundInstanceData[binding].byteMapping[frame]
 			if base != nil && len(state.frameData.bound[binding]) > 0 {

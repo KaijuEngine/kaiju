@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 
+	"kaijuengine.com/rendering/spirv"
+	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
 )
 
@@ -57,9 +59,7 @@ func TestPagedVertexInput(t *testing.T) {
 			if want == "" {
 				return
 			}
-			if _, err := os.Stat(renderer + "spv/" + path); err != nil {
-				t.Fatal(err)
-			}
+			checkPagedModule(t, renderer+"spv/"+path, &s.data, attrs)
 			if len(bindings) != 3 || bindings[1].Stride != 4 || bindings[1].InputRate != vulkan_const.VertexInputRateInstance ||
 				bindings[2].Binding != 2 || bindings[2].Stride != 0 || bindings[2].InputRate != vulkan_const.VertexInputRateInstance {
 				t.Fatalf("invalid compact bindings %+v", bindings)
@@ -98,5 +98,48 @@ func TestPagedVertexInput(t *testing.T) {
 				t.Fatal("accepted mismatched model layout")
 			}
 		})
+	}
+}
+
+// Paged vertex variants have no .shader document. Check their actual bytes
+// against the ordinary pipeline's set 0, the set 1 assigned by the paged
+// pipeline and the compact stream supplied by pagedVertexInput.
+func checkPagedModule(t *testing.T, path string, sd *ShaderDataCompiled, attrs []vk.VertexInputAttributeDescription) {
+	t.Helper()
+	code, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := reflectStage("Vertex", spirv.Vertex, code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range g.Layouts {
+		if l.Set == 1 && (l.Block == nil || l.Block.RuntimeOffset != 0 || l.Block.RuntimeStride != 64 || !l.NonWritable) {
+			t.Fatalf("binding %d is not a readonly mat4 stream", l.Binding)
+		}
+		if l.Source != "in" {
+			continue
+		}
+		for i := range int(l.Locations) {
+			loc := uint32(l.Location + i)
+			if !slices.ContainsFunc(attrs, func(a vk.VertexInputAttributeDescription) bool {
+				return a.Location == loc && a.Format == defTypes[l.Type].format
+			}) {
+				t.Fatalf("no compatible host attribute at %d (%s)", loc, l.Type)
+			}
+		}
+	}
+	got, err := mergeDescriptorLayouts([]ShaderLayoutGroup{g, *sd.SelectLayout("Fragment")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := slices.Clone(sd.ToDescriptorSetLayoutStructure().Types)
+	for _, d := range pagedModelLayout().Types {
+		d.Set = 1
+		want = append(want, d)
+	}
+	if !slices.Equal(got.Types, want) {
+		t.Fatalf("paged descriptors %+v, want %+v", got.Types, want)
 	}
 }

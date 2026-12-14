@@ -7,6 +7,8 @@
 package rendering
 
 import (
+	"log/slog"
+	"runtime"
 	"strings"
 	"weak"
 
@@ -22,8 +24,10 @@ const (
 )
 
 type Shader struct {
+	cleanup      runtime.Cleanup
 	RenderId     ShaderId
 	data         ShaderDataCompiled
+	properties   *propertySource
 	Material     MaterialData
 	DriverData   ShaderDriverData
 	subShaders   map[string]*Shader
@@ -36,19 +40,23 @@ type ShaderData struct {
 	Name                        string
 	DrawInstanceData            string `label:"Draw Instance Data"`
 	EnableDebug                 bool
-	Vertex                      string              `options:""`
-	VertexFlags                 string              `tip:"CompileFlags"`
-	Fragment                    string              `options:""`
-	FragmentFlags               string              `tip:"CompileFlags"`
-	Geometry                    string              `options:""`
-	GeometryFlags               string              `tip:"CompileFlags"`
-	TessellationControl         string              `options:""`
-	TessellationControlFlags    string              `tip:"CompileFlags"`
-	TessellationEvaluation      string              `options:""`
-	TessellationEvaluationFlags string              `tip:"CompileFlags"`
-	Compute                     string              `options:""`
-	ComputeFlags                string              `tip:"CompileFlags"`
-	LayoutGroups                []ShaderLayoutGroup `visible:"false"`
+	Vertex                      string                `options:""`
+	VertexFlags                 string                `tip:"CompileFlags"`
+	Fragment                    string                `options:""`
+	FragmentFlags               string                `tip:"CompileFlags"`
+	Geometry                    string                `options:""`
+	GeometryFlags               string                `tip:"CompileFlags"`
+	TessellationControl         string                `options:""`
+	TessellationControlFlags    string                `tip:"CompileFlags"`
+	TessellationEvaluation      string                `options:""`
+	TessellationEvaluationFlags string                `tip:"CompileFlags"`
+	Compute                     string                `options:""`
+	ComputeFlags                string                `tip:"CompileFlags"`
+	LayoutVersion               int                   `visible:"false" json:",omitempty"`
+	InstanceLayout              *ShaderInstanceLayout `visible:"false" json:",omitempty"`
+	PropertyVersion             int                   `visible:"false" json:",omitempty"`
+	Properties                  []ShaderProperty      `visible:"false" json:",omitempty"`
+	LayoutGroups                []ShaderLayoutGroup   `visible:"false"`
 	SamplerLabels               []string
 	VertexSpv                   string
 	FragmentSpv                 string
@@ -67,7 +75,15 @@ type ShaderDataCompiled struct {
 	TessellationControl    string
 	TessellationEvaluation string
 	Compute                string
+	LayoutVersion          int
+	InstanceLayout         *ShaderInstanceLayout
+	PropertyVersion        int
+	Properties             []ShaderProperty
 	LayoutGroups           []ShaderLayoutGroup
+	drawBuffers            []ShaderLayout
+	descriptors            DescriptorSetLayoutStructure
+	layoutError            error
+	standaloneFragment     bool
 	SamplerLabels          []string
 	drawInputs             []shaderDrawInput
 	skyField               bool
@@ -112,10 +128,16 @@ func (sd *ShaderDataCompiled) WorkGroups() [3]uint32 {
 		return [3]uint32{0, 0, 0}
 	}
 	g := sd.SelectLayout("Compute")
+	if g == nil {
+		return [3]uint32{}
+	}
 	return g.WorkGroups
 }
 
 func (sd *ShaderDataCompiled) Stride() uint32 {
+	if sd.InstanceLayout != nil {
+		return sd.instanceStride()
+	}
 	stride := uint32(0)
 	if !sd.IsCompute() {
 		g := sd.SelectLayout("Vertex")
@@ -134,34 +156,10 @@ func (sd *ShaderDataCompiled) Stride() uint32 {
 
 func (sd *ShaderDataCompiled) ToDescriptorSetLayoutStructure() DescriptorSetLayoutStructure {
 	defer tracing.NewRegion("Shader.ToDescriptorSetLayoutStructure").End()
-	structure := DescriptorSetLayoutStructure{}
-	for _, g := range sd.LayoutGroups {
-		for _, layout := range g.Layouts {
-			if layout.Binding < 0 {
-				continue
-			}
-			skip := false
-			for i := range structure.Types {
-				// TODO:  This can happen across 2+ different files (vert/frag)
-				// but an error should be shown if things don't match up or
-				// if it is the same file
-				if structure.Types[i].Binding == uint32(layout.Binding) {
-					structure.Types[i].Flags |= g.DescriptorFlag()
-					skip = true
-					break
-				}
-			}
-			if skip {
-				continue
-			}
-			structure.Types = append(structure.Types, DescriptorSetLayoutStructureType{
-				Type:    layout.DescriptorType(),
-				Flags:   g.DescriptorFlag(),
-				Count:   max(1, uint32(layout.Count)),
-				Binding: uint32(layout.Binding),
-			})
-		}
+	if sd.descriptors.Types != nil || sd.layoutError != nil {
+		return sd.descriptors
 	}
+	structure, _ := mergeDescriptorLayouts(sd.LayoutGroups)
 	return structure
 }
 
@@ -176,18 +174,24 @@ func (d *ShaderData) Compile() ShaderDataCompiled {
 		Compute:                d.ComputeSpv,
 		TessellationControl:    d.TessellationControlSpv,
 		TessellationEvaluation: d.TessellationEvaluationSpv,
+		LayoutVersion:          d.LayoutVersion,
+		InstanceLayout:         d.InstanceLayout,
+		PropertyVersion:        d.PropertyVersion,
+		Properties:             cloneProperties(d.Properties),
 		LayoutGroups:           d.LayoutGroups,
 		SamplerLabels:          d.SamplerLabels,
 	}
+	compiled.descriptors, compiled.layoutError = mergeDescriptorLayouts(d.LayoutGroups)
+	compiled.drawBuffers = compiled.DrawBuffers()
 	if fragment := compiled.SelectLayout("Fragment"); fragment != nil {
 		for i := range fragment.Layouts {
 			l := &fragment.Layouts[i]
-			if l.Binding == 8 && l.Source == "buffer" && l.Name == "skyProbes" {
+			if l.isSkyField() {
 				compiled.skyField = true
 			}
-			if l.Type == "subpassInput" && l.Binding >= 0 {
+			if l.Type == "subpassInput" && l.Binding >= 0 && l.Set <= 0 {
 				compiled.drawInputs = append(compiled.drawInputs, shaderDrawInput{l.InputAttachment, uint32(l.Binding)})
-			} else if compiled.Fragment == reducedFragment && l.Binding >= 0 && l.Name == "opaqueDepth" {
+			} else if compiled.Fragment == reducedFragment && l.Set <= 0 && l.Binding == 2 && l.Type == "sampler2D" {
 				// The first input reference is sampled in full-resolution
 				// coordinates. GLSL samplers have no input_attachment_index.
 				compiled.drawInputs = append(compiled.drawInputs, shaderDrawInput{0, uint32(l.Binding)})
@@ -225,17 +229,30 @@ func NewShader(shaderData ShaderDataCompiled) *Shader {
 	if shaderData.Compute != "" {
 		s.Type = ShaderTypeCompute
 	}
+	s.publishProperties()
 	return s
 }
 
 func (s *Shader) Reload(shaderData ShaderDataCompiled) {
+	s.reload(shaderData)
+	s.publishProperties()
+}
+
+func (s *Shader) reload(shaderData ShaderDataCompiled) {
 	s.RenderId = ShaderId{}
 	s.data = shaderData
+	s.Type = ShaderTypeGraphics
+	if shaderData.IsCompute() {
+		s.Type = ShaderTypeCompute
+	}
 	s.DriverData = NewShaderDriverData()
 }
 
 func (s *Shader) DelayedCreate(device *GPUDevice, assetDatabase assets.Database) {
-	device.CreateShader(s, assetDatabase)
+	if err := device.CreateShader(s, assetDatabase); err != nil {
+		slog.Error("Shader creation failed", "shader", s.data.Name, "error", err)
+		return
+	}
 	for _, ss := range s.subShaders {
 		device.CreateShader(ss, assetDatabase)
 	}

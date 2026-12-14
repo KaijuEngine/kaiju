@@ -15,6 +15,7 @@ import (
 
 	"kaijuengine.com/matrix"
 
+	"kaijuengine.com/rendering/spirv"
 	"kaijuengine.com/rendering/vulkan_const"
 )
 
@@ -47,14 +48,27 @@ type ShaderLayout struct {
 	InputAttachment int    // -1 if not set
 	Type            string // float, vec3, mat4, etc.
 	Name            string
-	Source          string // in, out, uniform, buffer
-	Fields          []ShaderLayoutStructField
+	Source          string                    // in, out, uniform, buffer
+	Fields          []ShaderLayoutStructField `json:",omitempty"` // legacy assets only
+	Kind            spirv.DescriptorKind      `json:",omitempty"`
+	Block           *spirv.Block              `json:",omitempty"`
+	Image           *spirv.Image              `json:",omitempty"`
+	Dimensions      []uint32                  `json:",omitempty"`
+	Locations       uint32                    `json:",omitempty"`
+	Component       uint32                    `json:",omitempty"`
+	Index           uint32                    `json:",omitempty"`
+	Patch           bool                      `json:",omitempty"`
+	Flat            bool                      `json:",omitempty"`
+	NonWritable     bool                      `json:",omitempty"`
+	NonReadable     bool                      `json:",omitempty"`
 }
 
 type ShaderLayoutGroup struct {
-	Type       string
-	WorkGroups [3]uint32
-	Layouts    []ShaderLayout
+	Type         string
+	WorkGroups   [3]uint32
+	Layouts      []ShaderLayout
+	SHA256       string       `json:",omitempty"`
+	PushConstant *spirv.Block `json:",omitempty"`
 }
 
 type shaderFieldType struct {
@@ -104,12 +118,60 @@ func (l *ShaderLayout) FullName() string {
 	return l.Type
 }
 
-func (l *ShaderLayout) IsBuffer() bool {
-	// The view supplies the shared sky field, independent of instance data.
-	if l.Binding == 8 && l.Name == "skyProbes" {
+// Each uploaded record is a fixed array of column-major float32 matrices.
+// An unrelated storage buffer can have the same record stride.
+func isJointBlock(b *spirv.Block) bool {
+	if b == nil || b.RuntimeOffset != 0 || b.RuntimeStride != uint64(MaxJoints*mat4Size) ||
+		b.Type == nil || b.Type.Kind != spirv.Struct || len(b.Type.Members) != 1 {
 		return false
 	}
-	// Ignore the global uniform buffer for now
+	m := b.Type.Members[0]
+	outer := m.Type
+	if m.Offset == nil || *m.Offset != 0 || m.RowMajor || m.MatrixStride != 16 ||
+		outer == nil || outer.Kind != spirv.Array || !outer.Length.Runtime || uint64(outer.ArrayStride) != b.RuntimeStride {
+		return false
+	}
+	joints := outer.Element
+	if joints == nil || joints.Kind != spirv.Array || joints.Length.Value != MaxJoints || joints.Length.Runtime ||
+		joints.ArrayStride != uint32(mat4Size) {
+		return false
+	}
+	mat := joints.Element
+	return mat != nil && mat.Kind == spirv.Matrix && mat.Length.Value == 4 &&
+		mat.Element != nil && mat.Element.Kind == spirv.Vector && mat.Element.Length.Value == 4 &&
+		mat.Element.Element != nil && mat.Element.Element.Kind == spirv.Float && mat.Element.Element.Width == 32
+}
+
+const skyProbeBinding = 8
+
+// Sky visibility belongs to the view. Optimized modules can strip both
+// block and variable names, so recognize the readonly uint[] layout.
+func (l *ShaderLayout) isSkyField() bool {
+	if l.Binding != skyProbeBinding || l.Set > 0 || l.Source != "buffer" {
+		return false
+	}
+	if l.Kind == "" {
+		return l.Name == "skyProbes"
+	}
+	b := l.Block
+	if l.Kind != spirv.StorageBuffer || !l.NonWritable || l.Count != 1 || b == nil ||
+		b.RuntimeOffset != 0 || b.RuntimeStride != 4 || b.Type == nil || len(b.Type.Members) != 1 {
+		return false
+	}
+	m := b.Type.Members[0]
+	a := m.Type
+	return m.Offset != nil && *m.Offset == 0 && a != nil && a.Kind == spirv.Array && a.Length.Runtime &&
+		a.ArrayStride == 4 && a.Element != nil && a.Element.Kind == spirv.Uint && a.Element.Width == 32
+}
+
+func (l *ShaderLayout) IsBuffer() bool {
+	if l.Kind != "" {
+		return l.Kind == spirv.StorageBuffer && l.Set == 0 && l.Binding == jointBinding && isJointBlock(l.Block)
+	}
+	// Preserve legacy serialized field lists.
+	if l.isSkyField() {
+		return false
+	}
 	if l.Type == "StorageBuffer" || l.Source == "buffer" {
 		return true
 	}
@@ -120,6 +182,12 @@ func (l *ShaderLayout) IsBuffer() bool {
 }
 
 func (l *ShaderLayout) Stride() int {
+	if l.Block != nil {
+		if l.Block.RuntimeStride != 0 {
+			return int(l.Block.RuntimeStride)
+		}
+		return int(l.Block.End)
+	}
 	stride := 0
 	for i := range l.Fields {
 		stride += fieldSize(l.Fields[i].Type, l.Fields[i].Name)
@@ -128,21 +196,39 @@ func (l *ShaderLayout) Stride() int {
 }
 
 func (l *ShaderLayout) Capacity() int {
-	// TODO:  We'd need to support arrays of uniform data
+	if l.Block != nil {
+		// A runtime array has no declared element limit. The draw owns its capacity.
+		if l.Block.RuntimeStride != 0 {
+			return 0
+		}
+		return 1
+	}
 	return l.Stride()
 }
 
 func (l *ShaderLayout) DescriptorType() vulkan_const.DescriptorType {
-	if l.Type == "StorageBuffer" {
+	switch l.Kind {
+	case spirv.UniformBuffer:
+		return vulkan_const.DescriptorTypeUniformBuffer
+	case spirv.StorageBuffer:
 		return vulkan_const.DescriptorTypeStorageBuffer
+	case spirv.CombinedImageSampler:
+		return vulkan_const.DescriptorTypeCombinedImageSampler
+	case spirv.InputAttachment:
+		return vulkan_const.DescriptorTypeInputAttachment
+	case spirv.Sampler:
+		return vulkan_const.DescriptorTypeSampler
+	case spirv.SampledTexture:
+		return vulkan_const.DescriptorTypeSampledImage
+	case spirv.StorageImage:
+		return vulkan_const.DescriptorTypeStorageImage
+	case spirv.UniformTexelBuffer:
+		return vulkan_const.DescriptorTypeUniformTexelBuffer
+	case spirv.StorageTexelBuffer:
+		return vulkan_const.DescriptorTypeStorageTexelBuffer
 	}
-	if l.Binding >= 0 && l.Set >= 0 {
-		switch l.Source {
-		case "uniform":
-			return vulkan_const.DescriptorTypeUniformBuffer
-		case "buffer":
-			return vulkan_const.DescriptorTypeStorageBuffer
-		}
+	if l.Type == "StorageBuffer" || l.Source == "buffer" {
+		return vulkan_const.DescriptorTypeStorageBuffer
 	}
 	switch l.Type {
 	case "subpassInput":
@@ -150,6 +236,9 @@ func (l *ShaderLayout) DescriptorType() vulkan_const.DescriptorType {
 	case "sampler2D", "samplerCube":
 		return vulkan_const.DescriptorTypeCombinedImageSampler
 	default:
+		if l.Source == "uniform" {
+			return vulkan_const.DescriptorTypeUniformBuffer
+		}
 		slog.Error("unknown descriptor type", slog.String("DescriptorType", l.Type))
 		return vulkan_const.DescriptorTypeUniformBuffer
 	}

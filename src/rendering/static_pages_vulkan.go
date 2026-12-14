@@ -6,7 +6,6 @@ import (
 	"slices"
 	"unsafe"
 
-	"kaijuengine.com/rendering/gpu_enums"
 	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/scene_visibility"
 	vk "kaijuengine.com/rendering/vulkan"
@@ -142,19 +141,7 @@ func loadPageShader(g *GPUDevice, path string) *Shader {
 	if !db.Exists(path) {
 		return nil
 	}
-	var layouts []ShaderLayout
-	for _, i := range []int{0, 1, 2, 3} {
-		if i == 2 && !g.static.hiz {
-			continue
-		}
-		layouts = append(layouts, ShaderLayout{Binding: i, Type: "StorageBuffer", Count: 1, Source: "buffer"})
-	}
-	shader := NewShader(ShaderDataCompiled{Name: "Paged static visibility", Compute: path, LayoutGroups: []ShaderLayoutGroup{{Type: "Compute", Layouts: layouts}}})
-	if g.static.hiz {
-		shader.pipelineInfo = &ShaderPipelineDataCompiled{PushConstant: ShaderPipelinePushConstantCompiled{
-			Size: uint32(unsafe.Sizeof(staticDepthPush{})), StageFlags: gpu_enums.ShaderStageComputeBit,
-		}}
-	}
+	shader := newBuiltinComputeShader(path)
 	if g.CreateShader(shader, db) == nil {
 		return shader
 	}

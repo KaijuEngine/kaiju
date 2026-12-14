@@ -8,7 +8,6 @@ import (
 	"unsafe"
 
 	"kaijuengine.com/matrix"
-	"kaijuengine.com/rendering/gpu_enums"
 	"kaijuengine.com/rendering/gpu_types"
 	vg "kaijuengine.com/rendering/virtual_geometry"
 	vk "kaijuengine.com/rendering/vulkan"
@@ -84,12 +83,7 @@ func (c *geometryCompute) init(g *GPUDevice) {
 	if !db.Exists(path) {
 		return
 	}
-	shader := NewShader(ShaderDataCompiled{Name: "Virtualized Geometry", Compute: path, LayoutGroups: []ShaderLayoutGroup{
-		{Type: "Compute", Layouts: []ShaderLayout{{Binding: 0, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-			{Binding: 1, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-			{Binding: 2, Count: 1, Type: "StorageBuffer", Source: "buffer"}}},
-	}})
-	shader.pipelineInfo = &ShaderPipelineDataCompiled{PushConstant: ShaderPipelinePushConstantCompiled{Size: 4, StageFlags: gpu_enums.ShaderStageComputeBit}}
+	shader := newBuiltinComputeShader(path)
 	if g.CreateShader(shader, db) != nil {
 		return
 	}

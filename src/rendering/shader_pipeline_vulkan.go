@@ -20,6 +20,24 @@ import (
 
 func (s *ShaderPipelineDataCompiled) ConstructPipeline(device *GPUDevice, shader *Shader, renderPass *RenderPass, stages []vk.PipelineShaderStageCreateInfo) bool {
 	defer tracing.NewRegion("ShaderPipelineDataCompiled.ConstructPipeline").End()
+	limits := device.PhysicalDevice.Properties.Limits
+	bDesc := vertexGetBindingDescription(shader)
+	bDescCount := uint32(len(bDesc))
+	if bDescCount > 1 {
+		stride := device.PhysicalDevice.instanceVertexStride(shader)
+		if stride > uintptr(limits.MaxVertexInputBindingStride) {
+			slog.Error("instance stride exceeds device limit", "shader", shader.data.Name, "stride", stride, "limit", limits.MaxVertexInputBindingStride)
+			return false
+		}
+		bDesc[1].Stride = uint32(stride)
+	}
+	aDesc := vertexGetAttributeDescription(shader)
+	for _, a := range aDesc {
+		if a.Location >= limits.MaxVertexInputAttributes || a.Offset > limits.MaxVertexInputAttributeOffset {
+			slog.Error("vertex input exceeds device limits", "shader", shader.data.Name, "location", a.Location, "offset", a.Offset)
+			return false
+		}
+	}
 	pSetLayout := vk.DescriptorSetLayout(shader.RenderId.descriptorSetLayout.Handle)
 	pipelineLayoutInfo := vk.PipelineLayoutCreateInfo{
 		SType:          vulkan_const.StructureTypePipelineLayoutCreateInfo,
@@ -44,12 +62,6 @@ func (s *ShaderPipelineDataCompiled) ConstructPipeline(device *GPUDevice, shader
 		device.LogicalDevice.dbg.track(unsafe.Pointer(pLayout))
 	}
 	shader.RenderId.pipelineLayout.Handle = unsafe.Pointer(pLayout)
-	bDesc := vertexGetBindingDescription(shader)
-	bDescCount := uint32(len(bDesc))
-	if bDescCount > 1 {
-		bDesc[1].Stride = uint32(device.PhysicalDevice.instanceVertexStride(shader))
-	}
-	aDesc := vertexGetAttributeDescription(shader)
 	vertexInputInfo := vk.PipelineVertexInputStateCreateInfo{
 		SType:                           vulkan_const.StructureTypePipelineVertexInputStateCreateInfo,
 		VertexBindingDescriptionCount:   bDescCount,

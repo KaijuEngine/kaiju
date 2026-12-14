@@ -7,6 +7,9 @@
 package rendering
 
 import (
+	"fmt"
+	"log/slog"
+	"reflect"
 	"sync"
 
 	"kaijuengine.com/engine/assets"
@@ -20,6 +23,7 @@ type ShaderCache struct {
 	shaders        map[string]*Shader
 	pendingShaders []*Shader
 	pendingDestroy []ShaderId
+	reloads        map[*Shader]ShaderDataCompiled
 	mutex          sync.Mutex
 }
 
@@ -59,11 +63,59 @@ func (s *ShaderCache) AddShader(shader *Shader) {
 	s.shaders[shader.data.Name] = shader
 }
 
+// ValidateReload runs before publishing new assets. Existing draws own
+// the host record and cannot be resized by swapping a pipeline.
+func (s *ShaderCache) ValidateReload(next ShaderDataCompiled) error {
+	if err := next.validateInterface(); err != nil {
+		return err
+	}
+	if s == nil {
+		return nil
+	}
+	if s.device != nil && s.device.PhysicalDevice.IsValid() {
+		if err := next.ToDescriptorSetLayoutStructure().validateSamplerLimits(&s.device.PhysicalDevice.Properties.Limits); err != nil {
+			return fmt.Errorf("%s: %w", next.Name, err)
+		}
+	}
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	old := s.shaders[next.Name]
+	if old == nil {
+		return nil
+	}
+	if old.data.IsCompute() != next.IsCompute() || old.data.DrawInstanceDataName() != next.DrawInstanceDataName() ||
+		old.data.PropertyVersion != next.PropertyVersion ||
+		old.data.Stride() != next.Stride() || old.data.InstanceLayout != nil && !reflect.DeepEqual(old.data.InstanceLayout, next.InstanceLayout) ||
+		!sameBufferRecords(old.data.DrawBuffers(), next.DrawBuffers()) {
+		return fmt.Errorf("%s: live shader has an incompatible draw record", next.Name)
+	}
+	return next.validateTarget(old.pipelineInfo, old.renderPass.Value())
+}
+
+func sameBufferRecords(a, b []ShaderLayout) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Binding != b[i].Binding || a[i].Stride() != b[i].Stride() {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *ShaderCache) ReloadShader(shaderData ShaderDataCompiled) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	shader, ok := s.shaders[shaderData.Name]
 	if !ok {
+		return
+	}
+	if shaderData.LayoutVersion != 0 && (shader.RenderId.IsValid() || shader.RenderId.computePipeline.IsValid()) {
+		if s.reloads == nil {
+			s.reloads = make(map[*Shader]ShaderDataCompiled)
+		}
+		s.reloads[shader] = shaderData
 		return
 	}
 	var queueDestroy func(target *Shader)
@@ -72,6 +124,7 @@ func (s *ShaderCache) ReloadShader(shaderData ShaderDataCompiled) {
 			queueDestroy(v)
 		}
 		if target.RenderId.IsValid() {
+			target.cleanup.Stop()
 			s.pendingDestroy = append(s.pendingDestroy, target.RenderId)
 		}
 	}
@@ -96,6 +149,28 @@ func (s *ShaderCache) CreatePending() {
 	defer tracing.NewRegion("ShaderCache.CreatePending").End()
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
+	for shader, data := range s.reloads {
+		// Build on the rendering thread. Keep the last working pipeline
+		// until the driver accepts the replacement.
+		prev := *shader
+		shader.reload(data)
+		if err := s.device.CreateShader(shader, s.assetDatabase); err != nil {
+			if shader.RenderId.compModule.IsValid() {
+				s.device.destroyShaderHandleImpl(shader.RenderId)
+			}
+			*shader = prev
+			slog.Error("Shader reload failed", "shader", data.Name, "error", err)
+			continue
+		}
+		shader.publishProperties()
+		for key, sub := range shader.subShaders {
+			s.destroyShaderTree(sub)
+			delete(shader.subShaders, key)
+		}
+		prev.cleanup.Stop()
+		s.device.destroyShaderHandleImpl(prev.RenderId)
+	}
+	clear(s.reloads)
 	for i := range s.pendingDestroy {
 		s.device.DestroyShaderHandle(s.pendingDestroy[i])
 	}
@@ -108,6 +183,7 @@ func (s *ShaderCache) CreatePending() {
 
 func (s *ShaderCache) Destroy() {
 	defer tracing.NewRegion("ShaderCache.Destroy").End()
+	clear(s.reloads)
 	s.pendingDestroy = klib.WipeSlice(s.pendingDestroy)
 	s.pendingShaders = klib.WipeSlice(s.pendingShaders)
 	for _, shader := range s.shaders {
@@ -121,7 +197,11 @@ func (s *ShaderCache) destroyShaderTree(shader *Shader) {
 		s.destroyShaderTree(sub)
 	}
 	if shader.RenderId.IsValid() {
+		shader.cleanup.Stop()
 		s.device.DestroyShaderHandle(shader.RenderId)
+		shader.RenderId = ShaderId{}
+	} else if shader.RenderId.computePipeline.IsValid() {
+		s.device.destroyShaderHandleImpl(shader.RenderId)
 		shader.RenderId = ShaderId{}
 	}
 }

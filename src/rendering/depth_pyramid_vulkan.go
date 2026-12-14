@@ -6,7 +6,6 @@ import (
 
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/matrix"
-	"kaijuengine.com/rendering/gpu_enums"
 	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
 	vc "kaijuengine.com/rendering/vulkan_const"
@@ -188,13 +187,7 @@ func (p *gpuDepthPyramid) init(g *GPUDevice) {
 	if g.Painter.caches == nil || !g.Painter.caches.AssetDatabase().Exists(path) {
 		return
 	}
-	shader := NewShader(ShaderDataCompiled{Name: "Depth pyramid", Compute: path, LayoutGroups: []ShaderLayoutGroup{
-		{Type: "Compute", Layouts: []ShaderLayout{
-			{Binding: 0, Count: 1, Type: "sampler2D"},
-			{Binding: 1, Count: 1, Type: "StorageBuffer", Source: "buffer"},
-		}},
-	}})
-	shader.pipelineInfo = &ShaderPipelineDataCompiled{PushConstant: ShaderPipelinePushConstantCompiled{Size: 16, StageFlags: gpu_enums.ShaderStageComputeBit}}
+	shader := newBuiltinComputeShader(path)
 	if g.CreateShader(shader, g.Painter.caches.AssetDatabase()) != nil {
 		g.destroyShaderHandleImpl(shader.RenderId)
 		return

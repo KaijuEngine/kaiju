@@ -7,20 +7,21 @@
 package render_graph_workspace
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
+	"kaijuengine.com/editor/editor_workspace/shader_output"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
-	"kaijuengine.com/rendering/glsl"
+	"kaijuengine.com/rendering/shaderbuild"
 )
 
 const (
@@ -28,22 +29,6 @@ const (
 	renderGraphGeneratedVertexSourceSuffix   = ".vert"
 	renderGraphGeneratedFragmentSourceSuffix = ".frag"
 )
-
-var runRenderGraphGLSLC = func(input, output, flags string) error {
-	args := []string{input, "-o", output}
-	flags = strings.TrimSpace(flags)
-	if flags != "" {
-		args = append(args, strings.Fields(flags)...)
-	}
-	cmd := exec.Command("glslc", args...)
-	if errStr, err := cmd.CombinedOutput(); err != nil {
-		if _, ok := err.(*exec.ExitError); ok {
-			return errors.New(string(errStr))
-		}
-		return err
-	}
-	return nil
-}
 
 func (w *RenderGraphWorkspace) generateRenderGraphOutputs() error {
 	defer tracing.NewRegion("RenderGraphWorkspace.generateRenderGraphOutputs").End()
@@ -55,8 +40,7 @@ func (w *RenderGraphWorkspace) generateRenderGraphOutputs() error {
 		return fmt.Errorf("render graph must be saved before generating outputs")
 	}
 	pfs := w.ed.ProjectFileSystem()
-	cache := w.ed.Cache()
-	if pfs == nil || cache == nil {
+	if pfs == nil || w.ed.Cache() == nil {
 		return fmt.Errorf("project file system or content cache is unavailable")
 	}
 	document := w.GraphDocument()
@@ -64,156 +48,88 @@ func (w *RenderGraphWorkspace) generateRenderGraphOutputs() error {
 	if err != nil {
 		return err
 	}
-	if err = ensureRenderGraphShaderInclude(pfs); err != nil {
-		return err
-	}
-	vertexSourcePath := w.generated.VertexSourcePath
-	if strings.TrimSpace(vertexSourcePath) == "" {
-		vertexSourcePath = renderGraphGeneratedVertexSourcePath(w.currentGraphID)
-	}
-	stagedVertex, err := stageRenderGraphSource(pfs, vertexSourcePath, compiled.VertexSource)
-	if err != nil {
-		return err
-	}
-	defer stagedVertex.cleanup(pfs)
+	return w.buildRenderGraphOutputs(document, compiled)
+}
 
-	vertexLayout, err := parseRenderGraphShaderLayout(pfs, stagedVertex.sourcePath)
-	if err != nil {
+func (w *RenderGraphWorkspace) buildRenderGraphOutputs(document RenderGraphDocument, compiled renderGraphCompiledOutput) error {
+	pfs := w.ed.ProjectFileSystem()
+	if err := ensureRenderGraphShaderInclude(pfs); err != nil {
 		return err
 	}
-	vertexSpvBytes, err := compileRenderGraphShaderToSPV(pfs, stagedVertex.sourcePath)
-	if err != nil {
-		return err
-	}
-
-	fragmentSourcePath := w.generated.FragmentSourcePath
-	if strings.TrimSpace(fragmentSourcePath) == "" {
-		fragmentSourcePath = renderGraphGeneratedFragmentSourcePath(w.currentGraphID)
-	}
-	stagedFragment, err := stageRenderGraphSource(pfs, fragmentSourcePath, compiled.FragmentSource)
-	if err != nil {
-		return err
-	}
-	defer stagedFragment.cleanup(pfs)
-
-	fragmentLayout, err := parseRenderGraphShaderLayout(pfs, stagedFragment.sourcePath)
-	if err != nil {
-		return err
-	}
-	fragmentSpvBytes, err := compileRenderGraphShaderToSPV(pfs, stagedFragment.sourcePath)
-	if err != nil {
-		return err
-	}
-	shaderData, err := buildRenderGraphShaderData(pfs, renderGraphGeneratedShaderName(w.currentGraphID),
-		vertexSourcePath, w.generated.VertexSpvID, vertexLayout,
-		fragmentSourcePath, w.generated.FragmentSpvID, fragmentLayout, compiled.SamplerLabels)
-	if err != nil {
-		return err
-	}
-	materialData := renderGraphGeneratedMaterialData(w.generated.ShaderID, compiled.Textures)
-
 	generated := w.generated
-	generated.VertexSourcePath = vertexSourcePath
-	if err = pfs.WriteFile(vertexSourcePath, []byte(compiled.VertexSource), os.ModePerm); err != nil {
-		return err
+	if strings.TrimSpace(generated.VertexSourcePath) == "" {
+		generated.VertexSourcePath = renderGraphGeneratedVertexSourcePath(w.currentGraphID)
 	}
-	generated.VertexSpvID, err = w.upsertRawContent(generated.VertexSpvID,
-		w.currentName+" Vertex SPV", vertexSpvBytes, content_database.Spv{})
+	if strings.TrimSpace(generated.FragmentSourcePath) == "" {
+		generated.FragmentSourcePath = renderGraphGeneratedFragmentSourcePath(w.currentGraphID)
+	}
+	if filepath.Ext(generated.VertexSourcePath) != ".vert" || filepath.Ext(generated.FragmentSourcePath) != ".frag" {
+		return fmt.Errorf("invalid render graph shader output paths")
+	}
+	vertex, err := stageRenderGraphSource(pfs, generated.VertexSourcePath, compiled.VertexSource)
 	if err != nil {
 		return err
 	}
-	shaderData.VertexSpv = generated.VertexSpvID
-	generated.FragmentSourcePath = fragmentSourcePath
-	if err = pfs.WriteFile(fragmentSourcePath, []byte(compiled.FragmentSource), os.ModePerm); err != nil {
-		return err
-	}
-	generated.FragmentSpvID, err = w.upsertRawContent(generated.FragmentSpvID,
-		w.currentName+" Fragment SPV", fragmentSpvBytes, content_database.Spv{})
+	defer vertex.cleanup(pfs)
+	fragment, err := stageRenderGraphSource(pfs, generated.FragmentSourcePath, compiled.FragmentSource)
 	if err != nil {
 		return err
 	}
-	shaderData.FragmentSpv = generated.FragmentSpvID
-	shaderBytes, err := json.Marshal(shaderData)
-	if err != nil {
-		return err
-	}
-	generated.ShaderID, err = w.upsertRawContent(generated.ShaderID,
-		w.currentName+" Shader", shaderBytes, content_database.Shader{})
-	if err != nil {
-		return err
-	}
-	materialData.Shader = generated.ShaderID
-	materialBytes, err := json.Marshal(materialData)
-	if err != nil {
-		return err
-	}
-	generated.MaterialID, err = w.upsertRawContent(generated.MaterialID,
-		w.currentName+" Material", materialBytes, content_database.Material{})
-	if err != nil {
-		return err
-	}
+	defer fragment.cleanup(pfs)
 
-	w.generated = generated
-	if err = w.persistRenderGraphDocument(); err != nil {
+	data := renderGraphShaderData(w.currentGraphID, generated, compiled.SamplerLabels)
+	staged := map[string]string{data.Vertex: vertex.sourcePath, data.Fragment: fragment.sourcePath}
+	data, binaries, err := shaderbuild.Build(data, func(path string) string {
+		return pfs.FullPath(staged[path])
+	})
+	if err != nil {
 		return err
 	}
-	w.Host.ShaderCache().ReloadShader(shaderData.Compile())
-	if _, found := w.Host.MaterialCache().FindMaterial(generated.MaterialID); found {
-		if err = w.Host.MaterialCache().ReplaceMaterial(generated.MaterialID); err != nil {
+	if err = shader_output.ValidateReload(w.Host.ShaderCache(), data); err != nil {
+		return err
+	}
+	err = shader_output.Publish(w.ed, func(b *shader_output.Bundle) error {
+		if err := b.Source(data.Vertex, []byte(compiled.VertexSource)); err != nil {
 			return err
 		}
-	}
-	return nil
-}
-
-func (w *RenderGraphWorkspace) upsertRawContent(id, name string, data []byte, cat content_database.ContentCategory) (string, error) {
-	pfs := w.ed.ProjectFileSystem()
-	cache := w.ed.Cache()
-	if strings.TrimSpace(id) != "" {
-		cc, err := cache.Read(id)
-		if err == nil && cc.Config.Type == cat.TypeName() {
-			if cc.Config.Name != name {
-				if cc, err = cache.Rename(id, name, pfs); err != nil {
-					return "", err
-				}
-				w.ed.Events().OnContentRenamed.Execute(id)
-			}
-			if err = cache.WriteDocument(pfs, cc.Id(), data); err != nil {
-				return "", err
-			}
-			w.ed.Events().OnContentChangesSaved.Execute(id)
-			return id, nil
+		if err := b.Source(data.Fragment, []byte(compiled.FragmentSource)); err != nil {
+			return err
 		}
-	}
-	ids := content_database.ImportRaw(name, data, cat, pfs, cache)
-	if len(ids) == 0 {
-		return "", fmt.Errorf("failed to import generated %s content", cat.TypeName())
-	}
-	w.ed.Events().OnContentAdded.Execute(ids)
-	for i := range ids {
-		w.ed.Events().OnContentChangesSaved.Execute(ids[i])
-	}
-	return ids[0], nil
-}
-
-func (w *RenderGraphWorkspace) persistRenderGraphDocument() error {
-	if strings.TrimSpace(w.currentGraphID) == "" {
-		return fmt.Errorf("render graph id is empty")
-	}
-	data, err := w.SerializeGraph()
+		id, err := b.Shader(generated.ShaderID, w.currentName, &data, binaries)
+		if err != nil {
+			return err
+		}
+		generated.ShaderID = id
+		generated.VertexSpvID = data.VertexSpv
+		generated.FragmentSpvID = data.FragmentSpv
+		material := renderGraphGeneratedMaterialData(id, compiled.Textures)
+		raw, err := json.Marshal(material)
+		if err != nil {
+			return err
+		}
+		generated.MaterialID, err = b.Asset(generated.MaterialID, w.currentName+" Material", raw, content_database.Material{})
+		if err != nil {
+			return err
+		}
+		document.Generated = &generated
+		raw, err = SerializeRenderGraphDocument(document)
+		if err != nil {
+			return err
+		}
+		if _, err = b.Asset(w.currentGraphID, "", raw, content_database.RenderGraph{}); err != nil {
+			return err
+		}
+		materials := w.Host.MaterialCache()
+		if _, found := materials.FindMaterial(generated.MaterialID); found {
+			return materials.ReplaceMaterial(generated.MaterialID)
+		}
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	pfs := w.ed.ProjectFileSystem()
-	cache := w.ed.Cache()
-	cc, err := cache.Read(w.currentGraphID)
-	if err != nil {
-		return err
-	}
-	if err = cache.WriteDocument(pfs, cc.Id(), data); err != nil {
-		return err
-	}
-	w.ed.Events().OnContentChangesSaved.Execute(w.currentGraphID)
+	w.generated = generated
+	w.Host.ShaderCache().ReloadShader(data.Compile())
 	return nil
 }
 
@@ -222,8 +138,11 @@ type stagedRenderGraphFragment struct {
 }
 
 func stageRenderGraphSource(pfs *project_file_system.FileSystem, finalPath, source string) (stagedRenderGraphFragment, error) {
+	if err := content_database.ValidateSourcePath(pfs, filepath.ToSlash(finalPath)); err != nil {
+		return stagedRenderGraphFragment{}, err
+	}
 	dir := filepath.ToSlash(filepath.Dir(finalPath))
-	tempPath := filepath.ToSlash(filepath.Join(dir, "."+filepath.Base(finalPath)+".tmp"+filepath.Ext(finalPath)))
+	tempPath := filepath.ToSlash(filepath.Join(dir, "."+rand.Text()+filepath.Ext(finalPath)))
 	if err := pfs.MkdirAll(dir, os.ModePerm); err != nil {
 		return stagedRenderGraphFragment{}, err
 	}
@@ -263,78 +182,19 @@ func ensureRenderGraphShaderInclude(pfs *project_file_system.FileSystem) error {
 	return nil
 }
 
-func parseRenderGraphShaderLayout(pfs *project_file_system.FileSystem, sourcePath string) (rendering.ShaderLayoutGroup, error) {
-	source, err := glsl.Parse(pfs.FullPath(sourcePath), "")
-	if err != nil {
-		return rendering.ShaderLayoutGroup{}, err
-	}
-	return rendering.ShaderLayoutGroup{
-		Type:       source.Type(),
-		WorkGroups: source.WorkGroups,
-		Layouts:    source.Layouts,
-	}, nil
-}
-
-func compileRenderGraphShaderToSPV(pfs *project_file_system.FileSystem, sourcePath string) ([]byte, error) {
-	temp, err := os.CreateTemp(os.TempDir(), "kaiju-render-graph-*"+filepath.Ext(sourcePath)+".spv")
-	if err != nil {
-		return nil, err
-	}
-	tempPath := temp.Name()
-	if err = temp.Close(); err != nil {
-		return nil, err
-	}
-	defer os.Remove(tempPath)
-	if err = runRenderGraphGLSLC(pfs.FullPath(sourcePath), tempPath, ""); err != nil {
-		return nil, err
-	}
-	return os.ReadFile(tempPath)
-}
-
-func buildRenderGraphShaderData(pfs *project_file_system.FileSystem, shaderName, vertexSource, vertexSpv string,
-	vertexLayout rendering.ShaderLayoutGroup, fragmentSource, fragmentSpv string,
-	fragmentLayout rendering.ShaderLayoutGroup, samplerLabels []string) (rendering.ShaderData, error) {
-	stock, err := stockPBRShaderData(pfs)
-	if err != nil {
-		return rendering.ShaderData{}, err
-	}
+func renderGraphShaderData(graphID string, generated RenderGraphGenerated, samplerLabels []string) rendering.ShaderData {
 	if len(samplerLabels) == 0 {
 		samplerLabels = renderGraphSamplerLabels(renderGraphDefaultTextureSlots())
 	}
-	hasStockVertex := false
-	for i := range stock.LayoutGroups {
-		if stock.LayoutGroups[i].Type == "Vertex" {
-			hasStockVertex = true
-			break
-		}
-	}
-	if !hasStockVertex {
-		return rendering.ShaderData{}, fmt.Errorf("stock pbr shader is missing vertex layout")
-	}
-	layouts := []rendering.ShaderLayoutGroup{vertexLayout}
-	layouts = append(layouts, fragmentLayout)
 	return rendering.ShaderData{
-		Name:             shaderName,
+		Name:             renderGraphGeneratedShaderName(graphID),
 		DrawInstanceData: "pbr",
-		Vertex:           filepath.ToSlash(vertexSource),
-		Fragment:         filepath.ToSlash(fragmentSource),
-		LayoutGroups:     layouts,
+		Vertex:           filepath.ToSlash(generated.VertexSourcePath),
+		Fragment:         filepath.ToSlash(generated.FragmentSourcePath),
 		SamplerLabels:    append([]string(nil), samplerLabels...),
-		VertexSpv:        vertexSpv,
-		FragmentSpv:      fragmentSpv,
-	}, nil
-}
-
-func stockPBRShaderData(pfs *project_file_system.FileSystem) (rendering.ShaderData, error) {
-	data, err := pfs.ReadFile(filepath.ToSlash(filepath.Join(project_file_system.StockFolder, "pbr.shader")))
-	if err != nil {
-		return rendering.ShaderData{}, err
+		VertexSpv:        generated.VertexSpvID,
+		FragmentSpv:      generated.FragmentSpvID,
 	}
-	shader := rendering.ShaderData{}
-	if err = json.Unmarshal(data, &shader); err != nil {
-		return rendering.ShaderData{}, err
-	}
-	return shader, nil
 }
 
 func renderGraphGeneratedMaterialData(shaderID string, textures []rendering.MaterialTextureData) rendering.MaterialData {
