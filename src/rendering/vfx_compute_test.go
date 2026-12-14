@@ -38,11 +38,15 @@ func TestVFXComputeReadback(t *testing.T) {
 }
 
 func vfxComputeModule(t *testing.T) []byte {
+	return vfxModule(t, "vfx")
+}
+
+func vfxModule(t *testing.T, name string) []byte {
 	t.Helper()
 	if os.Getenv("KAIJU_TEST_VULKAN") == "" {
 		t.Skip("set KAIJU_TEST_VULKAN=1 for VFX compute parity")
 	}
-	spv, err := os.ReadFile("../editor/editor_embedded_content/editor_content/renderer/spv/vfx.comp.spv")
+	spv, err := os.ReadFile("../editor/editor_embedded_content/editor_content/renderer/spv/" + name + ".comp.spv")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,18 +66,31 @@ func checkVFXDispatch(t *testing.T, spv []byte, layer vfx.Layer) {
 		t.Fatal("unexpected execution mode")
 	}
 	state := make([]uint32, layer.Capacity*vfxStateStride/4)
+	var flock *vfxFlock
+	if stream.Plan.Flock {
+		flock = newVFXFlock(stream.HistoryCapacity())
+		state = make([]uint32, (layer.Capacity+vfxFlockSamples)*vfxStateStride/4)
+	}
 	if stream.Plan.Analytical {
 		state = state[:vfxStateStride/4]
 	}
 	input := make([]uint32, vfxInputWords(stream))
+	packVFXPoints(input, stream.Plan.Points)
 	output := make([]uint32, vfxSpriteOffset/4+layer.Capacity*16)
 	check := func(planes []geometry.Plane) {
 		t.Helper()
 		clear(output)
 		output[0] = 6
-		bindings := [][]uint32{packVFX(input, stream, planes), output, state}
-		groups := (stream.Live + vfxWorkgroupSize - 1) / vfxWorkgroupSize
-		if err := offscreen.RunBindings(spv, bindings, uint32(groups), 1); err != nil {
+		packVFX(input, stream, planes)
+		bindings := [][]uint32{input, output, state}
+		groups := vfxDispatchGroups(stream.Live)
+		if stream.Plan.Procedural {
+			view := vfxView{flock: flock, words: input, groups: groups}
+			if flock != nil {
+				flock.capture(stream)
+			}
+			runProcedural(t, spv, &view, bindings)
+		} else if err := offscreen.RunBindings(spv, bindings, groups, 1); err != nil {
 			t.Fatal(err)
 		}
 		want := make([]vfx.Sprite, layer.Capacity)

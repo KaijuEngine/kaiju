@@ -223,11 +223,13 @@ func TestProceduralPool(t *testing.T) {
 	for _, op := range l.Motion {
 		single := fixture()
 		single.Layers[0].Motion = []Motion{op}
-		if mustCompile(t, single).HasGPULayers(1, 1) {
-			t.Fatalf("selected unsupported GPU kernel for %s", op.Type)
+		single.Layers[0].WindResponse = 0
+		player, _ := mustCompile(t, single).NewGPUPool(1, 1).Acquire()
+		if g := player.GPUStream(0); g == nil || g.Plan.Analytical || !g.Plan.Procedural || g.Plan.Flock != (op.Type == "flock") {
+			t.Fatalf("wrong GPU path for %s", op.Type)
 		}
 	}
-	p := mustCompile(t, e).NewGPUPool(2, 1)
+	p := mustCompile(t, e).NewPool(2)
 	a, _ := p.Acquire()
 	b, _ := p.Acquire()
 	play := func() {
@@ -242,7 +244,7 @@ func TestProceduralPool(t *testing.T) {
 	if n := testing.AllocsPerRun(119, play); n != 0 {
 		t.Fatalf("%v allocations per tick", n)
 	}
-	if !slices.Equal(want, a.Sprites(0)) {
+	if len(want) == 0 || !slices.Equal(want, a.Sprites(0)) {
 		t.Fatal("procedural replay mismatch")
 	}
 }

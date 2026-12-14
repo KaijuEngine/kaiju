@@ -894,17 +894,16 @@ World-space translation from an attachment uses the existing GPU tick
 history. Local simulation, inherited rotation, scale or velocity, distance
 emission, path, box and surface shapes and the single head read by a
 `particle:` attachment use CPU simulation. Collision, event source and
-event receiver layers also run on the CPU. The eight motion operations
-from `attract` through `flock` above and non-default size or opacity
-ranges use CPU simulation. Timed curves and gradients preserve GPU
-eligibility. Other eligible layers can still run on the GPU. A local layer
+event receiver layers and non-default size or opacity ranges also use
+CPU simulation. All eleven motion operations, timed curves and gradients
+preserve GPU eligibility. Other eligible layers can still run on the GPU. A local layer
 reserves an extra world-space sprite per slot at pool creation so the renderer
 can read the transformed result without allocating or changing simulation state.
 
 | Path | Selection | Work on each rendered view |
 |---|---|---|
 | Analytical | No motion operations, zero wind response, constant acceleration, lifetime up to 4,096 ticks | Recreate each birth from its serial and evaluate position and velocity at the current age. |
-| Compute | Wind response, bound acceleration or motion operations, lifetime up to 240 ticks | Keep position and velocity on the device and apply drag, turbulence, vortex, wind and acceleration in authored order. |
+| Compute | Wind response, bound acceleration or motion operations, lifetime up to 240 ticks | Keep position and velocity on the device. Apply the motion stack in authored order, then wind and acceleration. |
 | CPU | Other layers, including variable lifetimes, beams, ribbons, meshes, shards, lights, distortion and decals | Run the existing fixed-step simulation and capture visible instances. |
 
 Rate, offset and appearance bindings preserve GPU eligibility. A binding
@@ -918,6 +917,11 @@ run on the CPU. A missing compute shader or unsupported device also selects
 CPU playback. Check `playback.LayerExecution(i)` for the actual path.
 The same information is available in the live editor via
 `kaiju.vfx.current().execution`, keyed by layer name.
+
+Layers with attraction, repulsion, oscillation, curl, splines, morphing,
+vector fields or flocking use `vfx_advanced.comp.spv`. Include this module
+alongside `vfx.comp.spv` when updating an older project. Selection is
+automatic. A mixed stack runs entirely in one pipeline.
 
 The CPU retains the 60 Hz birth schedule and exact live and dropped counts.
 It copies the baked layer parameters and a ring of birth ticks into a
@@ -933,6 +937,14 @@ Analytical layers use a single 48-byte placeholder. Each additional camera
 needs independent storage. Buffers are allocated on first use and retired
 through the renderer's fence queue.
 
+Spline controls, morph targets and field vectors use a table at the end
+of each input buffer. The renderer uploads it once per frame slot. Each
+point costs 16 bytes, with the table rounded up to a multiple of 32 bytes.
+Flocking adds 1,536 bytes of device storage per view for up to 32 sampled
+neighbors. One workgroup snapshots the sample before the update so every
+workgroup reads the same positions and velocities. Sample indices rotate
+in birth order on the GPU. CPU compaction can give a different ordering.
+
 Device storage and dispatch limits apply to each selected layer. If a layer
 exceeds them, the pool falls back to CPU playback. Check `LayerExecution`
 before sizing a large scene. On devices with a 128 MiB storage buffer limit,
@@ -944,6 +956,11 @@ Hiding a layer or skipping a view stops dispatches. On return the stateful
 path replays missing ticks for survivors using recorded emitter positions
 and wind. A long gap can make the first visible frame more expensive.
 Restart invalidates prior state even when the new serials match.
+
+Flocking replays a whole population one tick at a time. Gaps within the
+retained lifetime include neighbors that died during the gap. A new view
+or longer gap starts from the oldest retained births. Earlier neighbors
+are unavailable, so a long-hidden flock can diverge from continuous playback.
 
 GPU randomness is repeatable from the effect seed, layer name and birth
 serial. It uses a different generator from CPU playback, so individual
@@ -968,10 +985,12 @@ if err != nil { return err }
 host.OnClose.Add(pool.Close)
 ```
 
-* `MaxDrawPerLayer` caps compute candidates and output storage separately
+* `MaxDrawPerLayer` caps draw candidates and output storage separately
   for each GPU layer, lease and camera. Zero reserves full capacity. A layer
   with 4,194,304 live particles and the limit above reserves 64 MiB of
-  sprite output instead of 256 MiB, plus the same header.
+  sprite output instead of 256 MiB, plus the same header. Independent
+  motion skips unselected particles. A flock still simulates every
+  neighbor and selects the visible subset in a separate draw preparation pass.
 * `TargetGPUFrame` enables feedback from completed GPU timestamps covering
   the whole rendered scene. Set it to zero to keep a fixed budget. The
   controller reduces density after three over-budget samples, waits ten
@@ -1051,6 +1070,8 @@ After editing the compute shader, rebuild it from the repository root with
 $renderer = 'src/editor/editor_embedded_content/editor_content/renderer'
 glslc -O "$renderer/src/vfx.comp" -o "$renderer/spv/vfx.comp.spv"
 spirv-val --target-env vulkan1.0 "$renderer/spv/vfx.comp.spv"
+glslc -O "$renderer/src/vfx_advanced.comp" -o "$renderer/spv/vfx_advanced.comp.spv"
+spirv-val --target-env vulkan1.0 "$renderer/spv/vfx_advanced.comp.spv"
 ```
 
 The campfire test writes `campfire.png`. Set `KAIJU_CAMPFIRE_VIDEO` to a
@@ -1392,3 +1413,30 @@ Three runs on a Ryzen 9 7900X measured 77.2–78.4 µs per fixed simulation
 tick and 0 B allocated per tick. This benchmark excludes rendering,
 compilation and pool creation. The separate `vfx-million` integration
 test measures a GPU-eligible workload with different motion and density.
+
+### Procedural GPU checks
+
+Run `-integrationtest=vfx-gpu-procedural` to compare each operation with
+a CPU reference, check restart and replay at capped and full draw density,
+and measure 192 frames including restarts. Set `KAIJU_TEST_VULKAN=1` for
+the offscreen Go tests. They read back the GPU state to verify motion,
+phase-dependent targets, point indexing and skipped ticks across slot reuse.
+
+To measure all eight procedural operations together, run from the repository
+root after building the editor. Start with the other benchmark overrides unset.
+
+```powershell
+$env:KAIJU_VULKAN_VALIDATION = '0'
+$env:KAIJU_VFX_PROCEDURAL = '1'
+.\kaijuengine.com.exe -integrationtest=vfx-million
+Remove-Item Env:KAIJU_VFX_PROCEDURAL, Env:KAIJU_VULKAN_VALIDATION
+```
+
+Three Windows amd64 debug editor runs on an RTX 4080 SUPER at 1280×720
+used one million live additive sprites, full draw quality and one fixed
+tick per frame. Each run warmed up for 120 frames, measured 240 frames
+and checked the image afterward. Median GPU compute time ranged from
+0.256 to 0.259 ms, median additive rendering from 0.846 to 0.849 ms,
+and mean wall time from 1.295 to 1.314 ms per frame. Each measured
+interval recorded zero Go heap allocations and zero collections. These
+figures describe this workload and exclude setup and image readback.

@@ -49,7 +49,29 @@ func vfxMillion(host *engine.Host) {
 		layer.Appearance = vfx.Appearance{Shape: "smoke", Size: []matrix.Float{.15},
 			Color: []string{"#5686ff"}, Opacity: []matrix.Float{.05}}
 	}
-	if os.Getenv("KAIJU_VFX_MOTION") == "1" {
+	procedural := os.Getenv("KAIJU_VFX_PROCEDURAL") == "1"
+	if procedural {
+		// Same population, turnover and material as the baseline. Use light
+		// guidance so the entire cloud keeps moving through the vector field
+		// instead of collapsing onto the spline or morph targets.
+		layer.Motion = []vfx.Motion{
+			{Type: "spline", Strength: .00015, Points: []matrix.Vec3{
+				{-.55, -.3, 0}, {-.25, .35, .3}, {.25, -.35, -.3}, {.55, .3, 0},
+			}},
+			{Type: "morph", Strength: .015, Points: []matrix.Vec3{
+				{0, 1, 0}, {1, 0, 0}, {0, -1, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1},
+			}},
+			{Type: "attract", Strength: .35, Center: matrix.Vec3{.45, .15, 0}, Radius: 2},
+			{Type: "repel", Strength: .45, Center: matrix.Vec3{-.45, -.15, 0}, Radius: 1.3},
+			{Type: "field", Strength: .65, Radius: 1.65, Points: []matrix.Vec3{
+				{1, -1, 0}, {1, 1, 0}, {-1, -1, 0}, {-1, 1, 0},
+				{1, -1, 0}, {1, 1, 0}, {-1, -1, 0}, {-1, 1, 0},
+			}},
+			{Type: "curl", Strength: .18, Frequency: 2, Speed: 1},
+			{Type: "oscillate", Strength: .035, Frequency: 1.25, Axis: matrix.Vec3Up()},
+			{Type: "flock", Strength: .35, Radius: 1.1},
+		}
+	} else if os.Getenv("KAIJU_VFX_MOTION") == "1" {
 		layer.Motion = []vfx.Motion{{Type: "drag", Strength: .4}, {Type: "turbulence", Strength: .2, Frequency: 2, Speed: 1}}
 	}
 	source := vfx.Effect{Version: vfx.Version, Name: "Million sparks", Layers: []vfx.Layer{layer}}
@@ -76,7 +98,8 @@ func vfxMillion(host *engine.Host) {
 		panic(err)
 	}
 	var pool *effects.Pool
-	if os.Getenv("KAIJU_VFX_CPU") == "1" {
+	cpu := os.Getenv("KAIJU_VFX_CPU") == "1"
+	if cpu {
 		pool, err = effects.ReserveCPU(host, plan, 1)
 	} else {
 		pool, err = effects.ReserveBudgeted(host, plan, 1, budget)
@@ -87,6 +110,9 @@ func vfxMillion(host *engine.Host) {
 	field, ok := pool.Acquire()
 	if !ok {
 		panic("failed to acquire VFX field")
+	}
+	if procedural && !cpu && field.LayerExecution(0) != "compute" {
+		panic("procedural benchmark requires GPU compute")
 	}
 	fmt.Printf("VFX GPU execution %t, motion operations %d\n", field.GPULayer(0), len(layer.Motion))
 	host.SetFrameRateLimit(0)

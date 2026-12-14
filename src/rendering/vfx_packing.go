@@ -35,7 +35,19 @@ type vfxLayerHeader struct {
 }
 
 func vfxInputWords(s *vfx.GPUStream) int {
-	return vfxLayerWords + s.HistoryCapacity()*vfxTickWords
+	return vfxLayerWords + s.HistoryCapacity()*vfxTickWords + vfxPointWords(len(s.Plan.Points))
+}
+
+// Two padded XYZ points fit in a Tick. Reserve a complete final record
+// even when the last spline or morph has an odd number of points.
+func vfxPointWords(n int) int { return (n + 1) / 2 * vfxTickWords }
+
+func packVFXPoints(dst []uint32, points []matrix.Vec4) {
+	if len(points) == 0 {
+		return
+	}
+	start := len(dst) - vfxPointWords(len(points))
+	copy(unsafe.Slice((*matrix.Vec4)(unsafe.Pointer(&dst[start])), len(points)), points)
 }
 
 // Snapshot only the layer constants and chronological tick directory. No

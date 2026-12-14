@@ -23,13 +23,14 @@ const (
 // Lifetime is in simulation ticks and may be fractional. Seed is the
 // default folded layer seed. Use GPUStream.Seed when capturing a lease.
 type GPUPlan struct {
-	Capacity                int
-	Analytical              bool
-	Lifetime, Radius, Shape matrix.Float
-	Velocity, Spread        matrix.Vec3
-	Seed, Spawn             uint32
-	Curve                   [samples]GPUStyle
-	Motion                  []GPUMotion
+	Capacity                      int
+	Analytical, Procedural, Flock bool
+	Lifetime, Radius, Shape       matrix.Float
+	Velocity, Spread              matrix.Vec3
+	Seed, Spawn                   uint32
+	Curve                         [samples]GPUStyle
+	Motion                        []GPUMotion
+	Points                        []matrix.Vec4 // Immutable, shared across leases, XYZ with zero padding.
 }
 
 // GPUStyle, GPUMotion and GPUTick are laid out in 16-byte lanes for Vulkan.
@@ -39,13 +40,16 @@ type GPUStyle struct {
 	_             [2]matrix.Float
 }
 
+// GPUMotion occupies three std430 lanes. Attract, repel and field reuse
+// Axis for their center. These and flock use Inward for the radius.
+// PointOffset and PointCount address entries in GPUPlan.Points, not bytes.
 type GPUMotion struct {
-	Kind                   uint32
-	Gain, Frequency, Speed matrix.Float
-	Axis                   matrix.Vec3
-	Inward                 matrix.Float
-	Seed                   uint32
-	_                      [3]uint32
+	Kind                          uint32
+	Gain, Frequency, Speed        matrix.Float
+	Axis                          matrix.Vec3
+	Inward                        matrix.Float
+	Seed                          uint32
+	PointOffset, PointCount, Side uint32
 }
 
 // First is the low word of the first accepted serial for this tick.
@@ -67,6 +71,7 @@ type GPUStream struct {
 	Live                         int
 	Seed                         uint32 // Per-lease spawn and turbulence seed.
 	history                      []GPUTick
+	survivors                    []uint32 // Parallel to history for flock layers only.
 	next, used                   int
 }
 
@@ -76,13 +81,6 @@ func (l *layerPlan) gpuEligible(minCapacity int) bool {
 	}
 	if l.events != nil || l.capacity < minCapacity || l.lifetime[0] != l.lifetime[1] || l.strip.segments != 0 || l.emission.shape >= spawnPath || l.variation != nil {
 		return false
-	}
-	// vfx.comp implements only drag, turbulence and vortex. Keep the entire
-	// stack on one backend in the authored order.
-	for i := range l.motion {
-		if l.motion[i].kind > vortex {
-			return false
-		}
 	}
 	// World-space anchor translations already fit the per-tick GPU
 	// history. Only fall back for data not represented by that contract.
@@ -106,8 +104,8 @@ func (l *layerPlan) analytical() bool {
 // GPURequirements describes one stream before allocating its pool. Device
 // limits apply to individual buffers, even when multiple layers share a pool.
 type GPURequirements struct {
-	Capacity, HistoryCapacity int
-	Analytical                bool
+	Capacity, HistoryCapacity, PointCount int
+	Analytical, Procedural, Flock         bool
 }
 
 // GPULayers yields the exact layer selection that NewGPUPool will use.
@@ -122,11 +120,17 @@ func (p *Plan) GPULayers(count, minCapacity int) iter.Seq2[int, GPURequirements]
 			if !l.gpuEligible(max(1, minCapacity)) {
 				continue
 			}
-			remaining--
-			if !yield(i, GPURequirements{
+			req := GPURequirements{
 				Capacity: l.capacity, HistoryCapacity: max(1, int(matrix.Ceil(l.lifetime[0]*tickRate))),
 				Analytical: l.analytical(),
-			}) || remaining == 0 {
+			}
+			for j := range l.motion {
+				req.PointCount += len(l.motion[j].points)
+				req.Procedural = req.Procedural || l.motion[j].kind > vortex
+				req.Flock = req.Flock || l.motion[j].kind == flock
+			}
+			remaining--
+			if !yield(i, req) || remaining == 0 {
 				return
 			}
 		}
@@ -155,14 +159,29 @@ func (p *Plan) gpuPlans(count, minCapacity int) []*GPUPlan {
 			Capacity: req.Capacity, Analytical: req.Analytical, Lifetime: max(1, l.lifetime[0]*tickRate),
 			Radius: l.radius, Shape: l.shape, Velocity: l.velocity, Spread: l.spread,
 			Seed: foldSeed(l.seed), Spawn: uint32(l.emission.shape),
+			Procedural: req.Procedural, Flock: req.Flock,
 			Motion: make([]GPUMotion, len(l.motion)),
+			Points: make([]matrix.Vec4, 0, req.PointCount),
 		}
 		for k, s := range l.curve {
 			g.Curve[k] = GPUStyle{Color: s.color, Width: s.width, Height: s.height}
 		}
 		for k, op := range l.motion {
-			g.Motion[k] = GPUMotion{Kind: uint32(op.kind), Gain: op.gain, Frequency: op.frequency,
+			m := GPUMotion{Kind: uint32(op.kind), Gain: op.gain, Frequency: op.frequency,
 				Speed: op.speed, Axis: op.axis, Inward: op.inward, Seed: op.seed}
+			switch op.kind {
+			case attract, repel, field:
+				m.Axis, m.Inward = op.center, op.radius
+			case flock:
+				m.Inward = op.radius
+			}
+			if len(op.points) != 0 {
+				m.PointOffset, m.PointCount, m.Side = uint32(len(g.Points)), uint32(len(op.points)), uint32(op.side)
+				for _, point := range op.points {
+					g.Points = append(g.Points, point.AsVec4WithW(0))
+				}
+			}
+			g.Motion[k] = m
 		}
 		plans[i] = g
 	}
@@ -170,7 +189,11 @@ func (p *Plan) gpuPlans(count, minCapacity int) []*GPUPlan {
 }
 
 func (p *GPUPlan) newStream() *GPUStream {
-	return &GPUStream{Plan: p, history: make([]GPUTick, int(matrix.Ceil(p.Lifetime)))}
+	g := &GPUStream{Plan: p, history: make([]GPUTick, int(matrix.Ceil(p.Lifetime)))}
+	if p.Flock {
+		g.survivors = make([]uint32, len(g.history))
+	}
+	return g
 }
 
 // NewGPUPool reserves GPU streams for eligible layers with at least
@@ -209,6 +232,21 @@ func (s *stream) live() int {
 
 func (g *GPUStream) HistoryCapacity() int { return len(g.history) }
 
+// FlockSurvivors returns the population after deaths and before births
+// on a retained tick (age zero is the latest). It includes neighbors
+// that may since have expired, allowing replay across a render gap.
+// Non-flock streams and ages outside the retained history return zero.
+func (g *GPUStream) FlockSurvivors(age int) int {
+	if g.survivors == nil || age < 0 || age >= g.used {
+		return 0
+	}
+	i := g.next - 1 - age
+	if i < 0 {
+		i += len(g.survivors)
+	}
+	return int(g.survivors[i])
+}
+
 // History returns the time-ordered ring split at the wrap, oldest tick first.
 func (g *GPUStream) History() (older, newer []GPUTick) {
 	if g.used < len(g.history) {
@@ -235,6 +273,9 @@ func (s *stream) tickGPU(l *layerPlan, origin, wind matrix.Vec3) {
 		g.Live -= int(ptr.Count)
 	} else {
 		g.used++
+	}
+	if g.survivors != nil {
+		g.survivors[g.next] = uint32(g.Live)
 	}
 	due := s.births(l)
 	emit := min(due, l.capacity-g.Live)

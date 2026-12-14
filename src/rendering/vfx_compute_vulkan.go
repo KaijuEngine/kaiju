@@ -5,6 +5,8 @@ import (
 	"unsafe"
 
 	"kaijuengine.com/engine/geometry"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gpu_enums"
 	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
@@ -20,6 +22,9 @@ type vfxView struct {
 	capacity      int
 	stateSlots    int
 	analytical    bool
+	procedural    bool
+	points        []matrix.Vec4 // immutable across frames and leases
+	flock         *vfxFlock
 	state, output *geometryBlock
 	initialized   bool
 	frames        [maxFramesInFlight]vfxFrame
@@ -35,10 +40,13 @@ type vfxFrame struct {
 }
 
 type vfxCompute struct {
-	tried   bool
-	shader  *Shader
-	jobs    []*vfxView
-	barrier vk.MemoryBarrier
+	tried         bool
+	shader        *Shader
+	advancedTried bool
+	advanced      *Shader
+	jobs          []*vfxView
+	control       uint32
+	barrier       vk.MemoryBarrier
 }
 
 func vfxOutputBytes(capacity int) int {
@@ -59,10 +67,16 @@ func vfxStateSlots(capacity int, analytical bool) int {
 	return capacity
 }
 
-func (limits *GPUPhysicalDeviceLimits) supportsVFXBuffers(draw, stateSlots, inputWords int) bool {
+func (limits *GPUPhysicalDeviceLimits) supportsVFXBuffers(draw, stateSlots, inputWords int, flock bool) bool {
 	largest := max(inputWords*4, stateSlots*vfxStateStride, vfxOutputBytes(draw))
+	// A draw cap only shrinks the output for a flock. Every neighbor
+	// must advance even if the budget omits it from the draw.
+	candidates := draw
+	if flock {
+		candidates = stateSlots - vfxFlockSamples
+	}
 	return uint64(largest) <= uint64(limits.MaxStorageBufferRange) &&
-		vfxDispatchGroups(draw) <= limits.MaxComputeWorkGroupCount[0]
+		vfxDispatchGroups(candidates) <= limits.MaxComputeWorkGroupCount[0]
 }
 
 func vfxFitsDevice(limits GPUPhysicalDeviceLimits, p *vfx.Plan, count, minCapacity, maxDrawPerLayer int) bool {
@@ -72,8 +86,12 @@ func vfxFitsDevice(limits GPUPhysicalDeviceLimits, p *vfx.Plan, count, minCapaci
 		if maxDrawPerLayer > 0 {
 			draw = min(draw, maxDrawPerLayer)
 		}
-		inputWords := vfxLayerWords + req.HistoryCapacity*vfxTickWords
-		if !limits.supportsVFXBuffers(draw, vfxStateSlots(req.Capacity, req.Analytical), inputWords) {
+		inputWords := vfxLayerWords + req.HistoryCapacity*vfxTickWords + vfxPointWords(req.PointCount)
+		slots := vfxStateSlots(req.Capacity, req.Analytical)
+		if req.Flock {
+			slots += vfxFlockSamples
+		}
+		if !limits.supportsVFXBuffers(draw, slots, inputWords, req.Flock) {
 			return false
 		}
 		found = true
@@ -84,7 +102,15 @@ func vfxFitsDevice(limits GPUPhysicalDeviceLimits, p *vfx.Plan, count, minCapaci
 // SupportsGPUVFXPlan checks the buffers and dispatches of the selected layers
 // before reserving a GPU pool. A zero draw limit means full capacity.
 func (g *GPUDevice) SupportsGPUVFXPlan(p *vfx.Plan, count, minCapacity, maxDrawPerLayer int) bool {
-	return vfxFitsDevice(g.PhysicalDevice.Properties.Limits, p, count, minCapacity, maxDrawPerLayer) && g.SupportsGPUVFX()
+	if !vfxFitsDevice(g.PhysicalDevice.Properties.Limits, p, count, minCapacity, maxDrawPerLayer) || !g.SupportsGPUVFX() {
+		return false
+	}
+	for _, req := range p.GPULayers(count, minCapacity) {
+		if req.Procedural {
+			return g.supportsAdvancedVFX()
+		}
+	}
+	return true
 }
 
 // SupportsGPUVFX lazily prepares the pipeline on the render thread before
@@ -103,19 +129,39 @@ func (g *GPUDevice) SupportsGPUVFX() bool {
 		g.Painter.caches == nil || !g.Painter.caches.AssetDatabase().Exists(path) {
 		return false
 	}
-	shader := NewShader(ShaderDataCompiled{Name: "VFX simulation", Compute: path, LayoutGroups: []ShaderLayoutGroup{
+	c.shader = g.createVFXCompute(path, false)
+	return c.shader != nil
+}
+
+// Keep the original pipeline small and usable with older asset bundles.
+func (g *GPUDevice) supportsAdvancedVFX() bool {
+	c := &g.vfx
+	if !c.advancedTried {
+		c.advancedTried = true
+		const path = "vfx_advanced.comp.spv"
+		if g.Painter.caches != nil && g.Painter.caches.AssetDatabase().Exists(path) {
+			c.advanced = g.createVFXCompute(path, true)
+		}
+	}
+	return c.advanced != nil
+}
+
+func (g *GPUDevice) createVFXCompute(path string, advanced bool) *Shader {
+	shader := NewShader(ShaderDataCompiled{Name: path, Compute: path, LayoutGroups: []ShaderLayoutGroup{
 		{Type: "Compute", Layouts: []ShaderLayout{
 			{Binding: 0, Count: 1, Type: "StorageBuffer", Source: "buffer"},
 			{Binding: 1, Count: 1, Type: "StorageBuffer", Source: "buffer"},
 			{Binding: 2, Count: 1, Type: "StorageBuffer", Source: "buffer"},
 		}},
 	}})
+	if advanced {
+		shader.pipelineInfo = &ShaderPipelineDataCompiled{PushConstant: ShaderPipelinePushConstantCompiled{Size: 4, StageFlags: gpu_enums.ShaderStageComputeBit}}
+	}
 	if g.CreateShader(shader, g.Painter.caches.AssetDatabase()) != nil || !shader.RenderId.computePipeline.IsValid() {
 		g.destroyShaderHandleImpl(shader.RenderId)
-		return false
+		return nil
 	}
-	c.shader = shader
-	return true
+	return shader
 }
 
 // The application may step, restart or return this lease as soon as capture
@@ -133,8 +179,13 @@ func (d *DrawInstanceGroup) captureGPUStream(state *DrawInstanceViewState, camer
 			s := b.GPU
 			if state.vfx == nil {
 				state.vfx = &vfxView{
-					words: make([]uint32, 0, vfxInputWords(s)), capacity: b.DrawCapacity(),
+					words: make([]uint32, 0, vfxLayerWords+s.HistoryCapacity()*vfxTickWords), capacity: b.DrawCapacity(),
 					stateSlots: vfxStateSlots(s.Plan.Capacity, s.Plan.Analytical), analytical: s.Plan.Analytical,
+					procedural: s.Plan.Procedural, points: s.Plan.Points,
+				}
+				if s.Plan.Flock {
+					state.vfx.flock = newVFXFlock(s.HistoryCapacity())
+					state.vfx.stateSlots += vfxFlockSamples
 				}
 			}
 			var planes []geometry.Plane
@@ -143,6 +194,9 @@ func (d *DrawInstanceGroup) captureGPUStream(state *DrawInstanceViewState, camer
 			}
 			v := state.vfx
 			v.words = packVFX(v.words, s, planes)
+			if v.flock != nil {
+				v.flock.capture(s)
+			}
 			f.visibleCount = b.gpuDrawCount(v.words)
 		}
 	}
@@ -182,11 +236,20 @@ func (c *vfxCompute) allocate(g *GPUDevice, v *vfxView, frame int) error {
 	const storage = gpu_types.BufferUsageStorageBufferBit
 	const writable = storage | gpu_types.BufferUsageTransferDstBit
 	// SpriteBatch may also be registered directly, bypassing the pool check.
-	if !g.PhysicalDevice.Properties.Limits.supportsVFXBuffers(v.capacity, v.stateSlots, cap(v.words)) {
+	inputWords := cap(v.words) + vfxPointWords(len(v.points))
+	limits := &g.PhysicalDevice.Properties.Limits
+	if !limits.supportsVFXBuffers(v.capacity, v.stateSlots, inputWords, v.flock != nil) {
 		return errors.New("VFX layer exceeds device storage or dispatch limits")
 	}
 	if !v.pool.IsValid() {
-		sets, pool, err := g.createDescriptorSet(c.shader.RenderId.descriptorSetLayout, 0)
+		shader := c.shader
+		if v.procedural {
+			if !g.supportsAdvancedVFX() {
+				return errors.New("VFX procedural compute shader unavailable")
+			}
+			shader = c.advanced
+		}
+		sets, pool, err := g.createDescriptorSet(shader.RenderId.descriptorSetLayout, 0)
 		if err != nil {
 			return err
 		}
@@ -203,10 +266,12 @@ func (c *vfxCompute) allocate(g *GPUDevice, v *vfxView, frame int) error {
 	}
 	f := &v.frames[frame]
 	if f.input == nil {
-		f.input = newGeometryBlock(g, cap(v.words)*4, storage)
+		f.input = newGeometryBlock(g, inputWords*4, storage)
 		if f.input == nil {
 			return errors.New("VFX tick upload unavailable")
 		}
+		// Only the header and tick prefix change after this frame slot's first use.
+		packVFXPoints(unsafe.Slice((*uint32)(unsafe.Pointer(unsafe.SliceData(f.input.mapped))), inputWords), v.points)
 	}
 	if v.output == nil {
 		v.output = allocateGeometryBlock(g, vfxOutputBytes(v.capacity), writable|gpu_types.BufferUsageVertexBufferBit|gpu_types.BufferUsageIndirectBufferBit, gpu_types.MemoryPropertyDeviceLocalBit)
@@ -248,11 +313,23 @@ func (c *vfxCompute) record(g *GPUDevice, cmd vk.CommandBuffer) {
 		DstAccessMask: vk.AccessFlags(vulkan_const.AccessShaderReadBit | vulkan_const.AccessShaderWriteBit)}
 	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit|vulkan_const.PipelineStageComputeShaderBit),
 		vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit), 0, 1, &c.barrier, 0, nil, 0, nil)
-	id := &c.shader.RenderId
-	vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointCompute, vk.Pipeline(id.computePipeline.Handle))
+	var bound *Shader
 	for _, v := range c.jobs {
-		vk.CmdBindDescriptorSets(cmd, vulkan_const.PipelineBindPointCompute, vk.PipelineLayout(id.pipelineLayout.Handle), 0, 1, &v.frames[frame].set, 0, nil)
-		vk.CmdDispatch(cmd, v.groups, 1, 1)
+		shader := c.shader
+		if v.procedural {
+			shader = c.advanced
+		}
+		if shader != bound {
+			vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointCompute, vk.Pipeline(shader.RenderId.computePipeline.Handle))
+			bound = shader
+		}
+		layout := vk.PipelineLayout(shader.RenderId.pipelineLayout.Handle)
+		vk.CmdBindDescriptorSets(cmd, vulkan_const.PipelineBindPointCompute, layout, 0, 1, &v.frames[frame].set, 0, nil)
+		if v.procedural {
+			c.recordProcedural(cmd, layout, v)
+		} else {
+			vk.CmdDispatch(cmd, v.groups, 1, 1)
+		}
 	}
 	clear(c.jobs)
 	c.jobs = c.jobs[:0]
