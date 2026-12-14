@@ -114,6 +114,24 @@ func TestInspectorEdits(t *testing.T) {
 	}
 }
 
+func TestInspectorLargePopulation(t *testing.T) {
+	w := headlessWorkspace(t)
+	w.selected = len(w.model.Effect().Layers) - 1
+	w.refreshInspector()
+	for _, edit := range [][2]string{{"Capacity", "4000000"}, {"Rate", "3999999.5"}, {"BurstSize", "4194304"}} {
+		field := w.fx(edit[0]).UI
+		field.ToInput().SetTextWithoutEvent(edit[1])
+		field.ExecuteEvent(ui.EventTypeSubmit)
+		w.refreshInspector()
+		if got := field.ToInput().Text(); got != edit[1] {
+			t.Errorf("%s showed %q instead of %q", edit[0], got, edit[1])
+		}
+	}
+	if l := w.inspectedLayer(); l.Capacity != 4_000_000 || l.Rate != 3_999_999.5 || l.Emission.Bursts[0].Count != 4_194_304 {
+		t.Fatal("multi-million edits changed during compilation")
+	}
+}
+
 func TestAdvancedInspector(t *testing.T) {
 	w := headlessWorkspace(t)
 	w.selected = 0

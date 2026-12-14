@@ -196,7 +196,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 					push = unsafe.Pointer(&scratch.cascade)
 				}
 				if renderPass.queries.slot != nil {
-					renderPass.queries.selectClass(cmd, classifyDraw(shader.data.Fragment, shadow, late))
+					renderPass.queries.selectClass(cmd, renderPass.statisticsClass(shader, shadow, late))
 				}
 				g.renderInstanceRange(cmd, groups, shader, push, view, layerMask, 0, 0)
 			}
@@ -678,7 +678,7 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		}
 		if group.gpuSprites {
 			mesh := &group.Mesh.MeshId
-			output := vk.Buffer(state.vfx.frames[frame].output.buffer.Handle)
+			output := vk.Buffer(state.vfx.output.buffer.Handle)
 			scratch.buffers[0], scratch.buffers[1] = vk.Buffer(mesh.vertexBuffer.Handle), output
 			scratch.offsets[0], scratch.offsets[1] = 0, vfxSpriteOffset
 			vk.CmdBindVertexBuffers(cmd, 0, 2, &scratch.buffers[0], &scratch.offsets[0])

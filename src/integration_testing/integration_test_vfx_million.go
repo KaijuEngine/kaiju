@@ -5,6 +5,7 @@ import (
 	"os"
 	"runtime"
 	"slices"
+	"strconv"
 	"time"
 
 	"kaijuengine.com/engine"
@@ -16,16 +17,37 @@ import (
 
 func init() { tests["vfx-million"] = vfxMillion }
 
+func vfxBenchmarkNumber(name string, fallback int) int {
+	raw := os.Getenv(name)
+	if raw == "" {
+		return fallback
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value < 0 || value > vfx.MaxParticles {
+		panic("invalid " + name)
+	}
+	return value
+}
+
 // A steady million tiny additive sparks with one second of continuous
 // turnover. Keep the entire ball inside the frustum at the test aspect.
 // Collect actual Vulkan pass timestamps independently of wall time.
 func vfxMillion(host *engine.Host) {
 	const warmup, frames = 120, 240
+	count := vfxBenchmarkNumber("KAIJU_VFX_COUNT", 1_000_000)
+	budget := effects.Budget{MaxDrawPerLayer: vfxBenchmarkNumber("KAIJU_VFX_DRAW_LIMIT", 0),
+		TargetGPUFrame: time.Microsecond * time.Duration(vfxBenchmarkNumber("KAIJU_VFX_TARGET_US", 0))}
+	pass := "vfx_additive"
 	layer := vfx.Layer{
-		Name: "Field", Capacity: 1_000_000, Rate: 1_000_000, Lifetime: matrix.Vec2{1, 1},
+		Name: "Field", Capacity: count, Rate: matrix.Float(count), Lifetime: matrix.Vec2{1, 1},
 		Radius: 1.3, Emission: vfx.Emission{Shape: "ball"}, Spread: matrix.Vec3{.13, .13, .13},
 		Appearance: vfx.Appearance{Shape: "spark", Blend: "additive", Size: []matrix.Float{.006}, Aspect: 2,
 			Color: []string{"#602bf0", "#26a6ff"}, Opacity: []matrix.Float{.18}},
+	}
+	if os.Getenv("KAIJU_VFX_SMOKE") == "1" {
+		pass = "transparent"
+		layer.Appearance = vfx.Appearance{Shape: "smoke", Size: []matrix.Float{.15},
+			Color: []string{"#5686ff"}, Opacity: []matrix.Float{.05}}
 	}
 	if os.Getenv("KAIJU_VFX_MOTION") == "1" {
 		layer.Motion = []vfx.Motion{{Type: "drag", Strength: .4}, {Type: "turbulence", Strength: .2, Frequency: 2, Speed: 1}}
@@ -34,11 +56,12 @@ func vfxMillion(host *engine.Host) {
 	if err != nil {
 		panic(err)
 	}
-	reserve := effects.Reserve
+	var pool *effects.Pool
 	if os.Getenv("KAIJU_VFX_CPU") == "1" {
-		reserve = effects.ReserveCPU
+		pool, err = effects.ReserveCPU(host, plan, 1)
+	} else {
+		pool, err = effects.ReserveBudgeted(host, plan, 1, budget)
 	}
-	pool, err := reserve(host, plan, 1)
 	if err != nil {
 		panic(err)
 	}
@@ -61,6 +84,7 @@ func vfxMillion(host *engine.Host) {
 	var before, after runtime.MemStats
 	var start time.Time
 	var wall time.Duration
+	low, high := 100, 0
 	i := -warmup
 	host.AddAnimationUpdate(func(float64) {
 		field.Step(vfx.Tick, matrix.Vec3Zero())
@@ -77,6 +101,9 @@ func vfxMillion(host *engine.Host) {
 			wall = time.Since(start)
 			readSettledMemStats(host, &after)
 		}
+		if i > 0 && i <= frames {
+			low, high = min(low, pool.QualityPercent()), max(high, pool.QualityPercent())
+		}
 		if i <= frames {
 			return
 		}
@@ -87,12 +114,19 @@ func vfxMillion(host *engine.Host) {
 			return
 		}
 		size := device.LogicalDevice.SwapChain.Extent
-		fmt.Printf("VFX million: %s %dx%d, %d frames, mean wall %v, %d mallocs, %d bytes, %d GCs\n", device.PhysicalDevice.Properties.DeviceName, size.X(), size.Y(), frames, wall/frames, after.Mallocs-before.Mallocs, after.TotalAlloc-before.TotalAlloc, after.NumGC-before.NumGC)
+		fmt.Printf("VFX %d live, quality %d-%d%%, %s %dx%d, %d frames, mean wall %v, %d mallocs, %d bytes, %d GCs\n", count, low, high, device.PhysicalDevice.Properties.DeviceName, size.X(), size.Y(), frames, wall/frames, after.Mallocs-before.Mallocs, after.TotalAlloc-before.TotalAlloc, after.NumGC-before.NumGC)
 		if device.GPUTiming().Supported {
 			var times, compute [frames]time.Duration
+			var work rendering.GPUInvocationCounts
 			for j, s := range samples {
+				if s.Statistics.Supported {
+					if s.Statistics.Dropped != 0 || s.Statistics.VFX.Vertex == 0 {
+						panic("incomplete VFX pipeline statistics")
+					}
+					work = work.Add(s.Statistics.VFX)
+				}
 				for _, p := range s.Passes[:s.Count] {
-					if p.Name == "vfx_additive" {
+					if p.Name == pass {
 						times[j] = p.Duration
 					}
 					if p.Name == "vfx_compute" {
@@ -104,7 +138,11 @@ func vfxMillion(host *engine.Host) {
 				}
 			}
 			slices.Sort(times[:])
-			fmt.Printf("VFX additive GPU median %v p95 %v\n", times[frames/2], times[frames*95/100])
+			fmt.Printf("VFX %s GPU median %v p95 %v\n", pass, times[frames/2], times[frames*95/100])
+			if work.Vertex > 0 {
+				fmt.Printf("VFX invocations/frame: %d vertices, %d fragments (%.2f per output pixel)\n",
+					work.Vertex/frames, work.Fragment/frames, float64(work.Fragment)/frames/float64(size.X()*size.Y()))
+			}
 			if field.GPULayer(0) {
 				slices.Sort(compute[:])
 				fmt.Printf("VFX compute GPU median %v p95 %v\n", compute[frames/2], compute[frames*95/100])

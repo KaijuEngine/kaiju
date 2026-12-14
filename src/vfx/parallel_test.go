@@ -146,7 +146,9 @@ func benchmarkParallel(b *testing.B, count int, variable bool) {
 	l.Capacity, l.Rate = count, matrix.Float(count)
 	warmup := 60
 	if variable {
-		l.Capacity, l.Lifetime = MaxParticles, matrix.Vec2{0.5, 1.5}
+		// Keep the original 1M benchmark's headroom independent of the
+		// engine limit. Larger reserves change both memory and worker setup.
+		l.Capacity, l.Lifetime = 1<<20, matrix.Vec2{0.5, 1.5}
 		warmup = 90
 	}
 	pool := mustCompile(b, e).NewPool(1)

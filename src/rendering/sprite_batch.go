@@ -16,6 +16,10 @@ type SpriteBatch struct {
 	Sprites []vfx.Sprite
 	// GPU replaces Sprites for the lifetime of a compute-driven layer.
 	GPU *vfx.GPUStream
+	// MaxDraw is immutable after registration. Zero reserves full output.
+	// DrawPercent is a live density target (zero means full quality).
+	MaxDraw, DrawPercent int
+	Additive             bool
 }
 
 func (*SpriteBatch) Size() int { return int(unsafe.Sizeof(vfx.Sprite{})) }

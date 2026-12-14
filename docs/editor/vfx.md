@@ -285,7 +285,7 @@ wrong-length vectors are errors.
 | `appearance.emission` | RGB multiplier. Omitted or zero uses 1. |
 
 The compiler bakes each curve from 1–256 evenly spaced linear keys across
-particle age. A plan supports up to 128 layers and 1,048,576 reserved sprites.
+particle age. A plan supports up to 128 layers and 4,194,304 reserved sprites.
 The simulation advances at 60 Hz and limits catch-up to 250 ms per call.
 
 ## Advanced rendering
@@ -329,7 +329,7 @@ The texture's V coordinate runs along the whole strip.
 
 One moving head consumes one logical particle slot. The renderer reserves
 `capacity × segments` slots for a strip and one per particle for other
-layers, including light controls. The expanded total must fit 1,048,576 slots,
+layers, including light controls. The expanded total must fit 4,194,304 slots,
 including all leases in an engine pool. Check `plan.RenderCapacity()` when
 selecting pool sizes. `Player.Sprites` exposes the logical particles and
 `Player.RenderSprites` expands strips into reserved memory on demand.
@@ -447,7 +447,7 @@ Up to 16 motion operations run in order before acceleration and wind.
 
 Compile once with `vfx.Parse` for JSON, `vfx.Compile` for Go definitions, or
 `effects.Load(host, id)` for imported content. Reserve the number of concurrent
-plays you need. The rendering pool has a total budget of 1,048,576 sprites.
+plays you need. The rendering pool has a total budget of 4,194,304 sprites.
 Call pool and playback methods on the host thread.
 
 ```go
@@ -523,10 +523,21 @@ It copies the baked layer parameters and a ring of birth ticks into a
 snapshot for each view. A one-second layer uploads 11,072 bytes per full
 snapshot at any population. The GPU writes the visible prefix and indexed
 indirect command together. Playback needs no readback. Each active view
-uses 64 bytes per reserved sprite plus 32 bytes per layer for each frame
-slot in use. Stateful layers also use 48 bytes per slot in a persistent
-simulation buffer shared across frame slots of that view. Buffers are
-allocated on first use and retired through the renderer's fence queue.
+uses one device-local output per GPU stream, shared across frame slots.
+The graphics queue orders indirect and vertex reads before the next write.
+The output uses 32 bytes for the command header plus 64 bytes per drawable
+sprite. Each frame slot still has its own small mapped input buffer.
+Stateful layers also reserve 48 bytes per logical slot for simulation.
+Analytical layers use a single 48-byte placeholder. Each additional camera
+needs independent storage. Buffers are allocated on first use and retired
+through the renderer's fence queue.
+
+Device storage and dispatch limits apply to each selected layer. If a layer
+exceeds them, the pool falls back to CPU playback. Check `LayerExecution`
+before sizing a large scene. On devices with a 128 MiB storage buffer limit,
+a single output for 2,097,152 sprites exceeds the limit by the 32-byte
+header. Split the layer or set a smaller draw limit. A full 4,194,304-slot
+stateful layer needs 192 MiB of simulation storage even with a draw limit.
 
 Hiding a layer or skipping a view stops dispatches. On return the stateful
 path replays missing ticks for survivors using recorded emitter positions
@@ -541,6 +552,58 @@ paths. Use `plan.NewPool` for CPU-readable sprite data. At the lower level,
 `player.GPUStream(i)`. Those layers return nil from `Sprites` and
 `RenderSprites`. Use `player.Live(i)` to count either kind.
 
+### Limit GPU work and adapt to load
+
+Keep critical effects at full density with `effects.Reserve`. For dense
+background particles, use a separate pool and give it a budget.
+
+```go
+pool, err := effects.ReserveBudgeted(host, plan, 1, effects.Budget{
+    MaxDrawPerLayer: 1 << 20,
+    TargetGPUFrame:  14 * time.Millisecond,
+    MinPercent:      35,
+})
+if err != nil { return err }
+host.OnClose.Add(pool.Close)
+```
+
+* `MaxDrawPerLayer` caps compute candidates and output storage separately
+  for each GPU layer, lease and camera. Zero reserves full capacity. A layer
+  with 4,194,304 live particles and the limit above reserves 64 MiB of
+  sprite output instead of 256 MiB, plus the same header.
+* `TargetGPUFrame` enables feedback from completed GPU timestamps covering
+  the whole rendered scene. Set it to zero to keep a fixed budget. The
+  controller reduces density after three over-budget samples, waits ten
+  samples after a change and restores density in five-point steps after
+  24 samples with at least 20% headroom. Missing or incomplete timestamps
+  leave quality unchanged. Other GPU work can keep the frame over budget.
+* `pool.QualityPercent()` reports the requested share of the capped live
+  population. `MinPercent` sets the lower bound on this request and defaults
+  to 25. Sampling rounds down in blocks before frustum and opacity culling.
+  At fewer than 256 requested candidates, sampling takes evenly spaced
+  positions in the live interval. Larger samples use stable birth serials.
+* Skipped particles still count in `LayerStats`. Restoring density can cost
+  extra compute on a stateful layer while it replays missed ticks. Births,
+  deaths and the seeded motion of surviving particles stay unchanged.
+  The shader boosts additive energy or weighted opacity up to a factor of
+  four to approximate the original brightness. Sparse effects can visibly
+  change. CPU layers and CPU fallback keep full density and storage.
+
+### Inspect overdraw
+
+Untextured weighted glow, flame, smoke and spark billboards crop their
+footprint to a conservative opacity bound below the existing 0.001 discard
+threshold. The UVs crop with the geometry. Additive particles retain their
+full footprint. Both shaders can skip invisible mask corners before shading.
+
+Launch the editor with `KAIJU_GPU_STATS=1` on a device supporting pipeline
+statistics. In the active VFX workspace, run `kaiju.vfx.gpu_profile{frames=30}`.
+The action result includes `vfxInvocations.frames`, `verticesPerFrame` and
+`fragmentsPerFrame` for complete samples across all views. The VFX counts
+exclude ordinary transparent meshes. Dividing fragment invocations by
+output pixels estimates shading work, including discarded fragments.
+Use a separate run without counters for timings.
+
 ## Reproduce the checks
 
 From the repository root in PowerShell with Go 1.27 and the Vulkan SDK installed, run
@@ -550,7 +613,7 @@ $env:CGO_ENABLED = '0'
 Set-Location src
 go test ./vfx ./engine/effects ./rendering ./tools/vfxcheck
 $env:KAIJU_TEST_VULKAN = '1'
-go test ./rendering ./rendering/offscreen -run 'TestVFX|TestCompute' -count=1
+go test ./rendering ./rendering/offscreen ./editor/editor_embedded_content -run 'TestVFX|TestCompute' -count=1
 go test ./vfx -bench . -benchmem -count=5
 go test ./rendering -run '^TestSprite' -bench '^BenchmarkSpriteCapture' -benchmem -count=3
 go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
@@ -724,3 +787,65 @@ allocations per run and zero collections. GPU intervals may overlap.
 The speedups include the change from streamed host memory to device-local
 vertex data. They apply to this scene and hardware. Large sprites and
 overlapping smoke can cost much more to shade.
+
+## Phase 9 results
+
+On Windows with Go 1.27, a Ryzen 9 7900X and RTX 4080 SUPER at 1280×720,
+the debug editor ran the spark field without pacing or validation. Each
+launch warmed up for 120 frames and measured 240. Each entry below is the
+median of three launch statistics in milliseconds. Wall time includes
+presentation. GPU intervals can overlap. All 15 measured intervals recorded
+zero Go heap allocations, bytes allocated and garbage collections.
+
+| Live sparks | Motion and budget | Mean wall | GPU compute p50 | GPU additive p50 | GPU additive p95 |
+|---:|---|---:|---:|---:|---:|
+| 1,000,000 | Analytical, full | 1.132 | 0.102 | 0.842 | 0.844 |
+| 4,194,304 | Analytical, full | 4.185 | 0.385 | 3.532 | 4.052 |
+| 4,194,304 | Drag and turbulence, full | 4.985 | 0.979 | 3.529 | 4.418 |
+| 4,194,304 | Analytical, 1,048,576 draw limit | 1.230 | 0.109 | 0.883 | 0.888 |
+| 4,194,304 | Analytical, 2 ms GPU frame target | 1.916 | 0.169 | 1.486 | 1.700 |
+
+The adaptive runs settled at a 43% request, which selects 27 of every 64
+births. Separate pipeline statistics runs confirmed 16,777,216 vertex
+invocations at full density and 4,194,304 with the fixed limit. Fragment
+invocations fell from 9.65 million to 2.41 million per frame. All runs
+checked the rendered field after timing. The two reduced-density cases
+trade detail for speed. The dynamic target alone retains full output capacity.
+
+For an overdraw comparison, 131,072 weighted smoke sprites of width 0.15
+and opacity 0.05 overlapped the same area. Switching only the graphics
+shaders, two paired runs measured 78.09 million fragment invocations per
+frame before cropping and 72.00 million after it, a 7.8% reduction at
+full density. Separate transparency pass medians were 1.77–1.81 ms before
+and 1.74 ms after. A 1 ms adaptive frame target reduced fragment invocations
+to 31.26 million in a separate run, with a 0.753 ms pass median in a
+timing-only run. These results depend on resolution, blending and particle
+size. Sparse or textured layers may benefit less.
+
+Run the built editor from the repository root. Each setting persists in
+the current PowerShell session. Set a limit or target to zero to disable it.
+
+```powershell
+$env:KAIJU_VULKAN_VALIDATION = '0'
+$env:KAIJU_VFX_CPU = '0'
+$env:KAIJU_GPU_STATS = '0'
+$env:KAIJU_VFX_COUNT = '4194304'
+$env:KAIJU_VFX_SMOKE = '0'
+$env:KAIJU_VFX_MOTION = '0'
+$env:KAIJU_VFX_DRAW_LIMIT = '0'
+$env:KAIJU_VFX_TARGET_US = '0'
+.\kaijuengine.com.exe -integrationtest=vfx-million
+$env:KAIJU_VFX_MOTION = '1'
+.\kaijuengine.com.exe -integrationtest=vfx-million
+$env:KAIJU_VFX_MOTION = '0'
+$env:KAIJU_VFX_DRAW_LIMIT = '1048576'
+.\kaijuengine.com.exe -integrationtest=vfx-million
+$env:KAIJU_VFX_DRAW_LIMIT = '0'
+$env:KAIJU_VFX_TARGET_US = '2000'
+.\kaijuengine.com.exe -integrationtest=vfx-million
+$env:KAIJU_VFX_TARGET_US = '0'
+$env:KAIJU_VFX_COUNT = '131072'
+$env:KAIJU_VFX_SMOKE = '1'
+$env:KAIJU_GPU_STATS = '1'
+.\kaijuengine.com.exe -integrationtest=vfx-million
+```

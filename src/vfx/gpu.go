@@ -1,6 +1,10 @@
 package vfx
 
-import "kaijuengine.com/matrix"
+import (
+	"iter"
+
+	"kaijuengine.com/matrix"
+)
 
 // A fixed lifetime makes the active particle IDs one contiguous interval.
 // The host only needs a record per birth tick, including empty ticks so
@@ -82,35 +86,56 @@ func (l *layerPlan) analytical() bool {
 	return len(l.motion) == 0 && l.windResponse == 0
 }
 
+// GPURequirements describes one stream before allocating its pool. Device
+// limits apply to individual buffers, even when multiple layers share a pool.
+type GPURequirements struct {
+	Capacity, HistoryCapacity int
+	Analytical                bool
+}
+
+// GPULayers yields the exact layer selection that NewGPUPool will use.
+func (p *Plan) GPULayers(count, minCapacity int) iter.Seq2[int, GPURequirements] {
+	return func(yield func(int, GPURequirements) bool) {
+		if count < 1 || count > maxGPUStreams {
+			return
+		}
+		remaining := maxGPUStreams / count
+		for i := range p.layers {
+			l := &p.layers[i]
+			if !l.gpuEligible(max(1, minCapacity)) {
+				continue
+			}
+			remaining--
+			if !yield(i, GPURequirements{
+				Capacity: l.capacity, HistoryCapacity: max(1, int(matrix.Ceil(l.lifetime[0]*tickRate))),
+				Analytical: l.analytical(),
+			}) || remaining == 0 {
+				return
+			}
+		}
+	}
+}
+
 // HasGPULayers lets the host avoid initializing a compute pipeline for
 // plans that would only use CPU simulation.
 func (p *Plan) HasGPULayers(count, minCapacity int) bool {
-	if count < 1 || count > maxGPUStreams {
-		return false
-	}
-	for i := range p.layers {
-		if p.layers[i].gpuEligible(minCapacity) {
-			return true
-		}
+	for range p.GPULayers(count, minCapacity) {
+		return true
 	}
 	return false
 }
 
 func (p *Plan) gpuPlans(count, minCapacity int) []*GPUPlan {
-	remaining := maxGPUStreams / count
-	if remaining == 0 {
-		return nil
-	}
-	plans := make([]*GPUPlan, len(p.layers))
-	for i := range p.layers {
-		l := &p.layers[i]
-		if !l.gpuEligible(minCapacity) {
-			continue
+	var plans []*GPUPlan
+	for i, req := range p.GPULayers(count, minCapacity) {
+		if plans == nil {
+			plans = make([]*GPUPlan, len(p.layers))
 		}
+		l := &p.layers[i]
 		g := &GPUPlan{
 			// Even sub-tick lives draw once. Clamp to avoid division by
 			// denormal values when the device flushes them to zero.
-			Capacity: l.capacity, Analytical: l.analytical(), Lifetime: max(1, l.lifetime[0]*tickRate),
+			Capacity: req.Capacity, Analytical: req.Analytical, Lifetime: max(1, l.lifetime[0]*tickRate),
 			Radius: l.radius, Shape: l.shape, Velocity: l.velocity, Spread: l.spread,
 			Seed: uint32(l.seed ^ (l.seed >> 32)), Spawn: uint32(l.emission.shape),
 			Motion: make([]GPUMotion, len(l.motion)),
@@ -123,10 +148,6 @@ func (p *Plan) gpuPlans(count, minCapacity int) []*GPUPlan {
 				Speed: op.speed, Axis: op.axis, Inward: op.inward, Seed: op.seed}
 		}
 		plans[i] = g
-		remaining--
-		if remaining == 0 {
-			break
-		}
 	}
 	return plans
 }

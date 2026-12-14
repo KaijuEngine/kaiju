@@ -130,6 +130,10 @@ func inspectorText(id string, field any) string {
 		if *p == 0 && (id == "Aspect" || id == "Intensity") {
 			return "1"
 		}
+		// Show high rates in the same decimal notation as capacity and bursts.
+		if id == "Rate" && *p >= 1_000_000 {
+			return strconv.FormatFloat(float64(*p), 'f', -1, 32)
+		}
 		return strconv.FormatFloat(float64(*p), 'g', -1, 32)
 	case *uint32:
 		return strconv.FormatUint(uint64(*p), 10)

@@ -191,11 +191,74 @@ func TestGPURestartReleaseAndSerialWrap(t *testing.T) {
 	}
 }
 
-// Host scheduling only. The Vulkan integration measures dispatch and draw.
-func BenchmarkGPUScheduleMillion(b *testing.B) {
+func TestGPUMultiMillionSchedule(t *testing.T) {
+	// At 4 Mi births/s the tick directory's low serial word wraps after
+	// only 1024 seconds. Use quarter births/s so expected totals can be
+	// computed in integers even for the largest fractional float32 rate.
+	for _, quarters := range []uint64{4 * 4_194_304, 4*4_194_304 - 1, 4 * 2_000_003} {
+		e := fixture()
+		l := &e.Layers[0]
+		l.Capacity, l.Rate = int((quarters+3)/4), matrix.Float(quarters)/4
+		l.WindResponse = 0
+		p := mustCompile(t, e)
+		pool := p.NewGPUPool(1, 16384)
+		h, _ := pool.Acquire()
+		g := h.GPUStream(0)
+		if g == nil || g.HistoryCapacity() != tickRate || cap(pool.sim.live) != 0 || h.Sprites(0) != nil {
+			t.Fatal("expected only one second of GPU birth records")
+		}
+		total := func(ticks uint64) uint64 { return ticks * quarters / (4 * tickRate) }
+		for tick := uint64(1); tick <= (1<<32)*4*tickRate/quarters+tickRate; tick++ {
+			h.Step(Tick, matrix.Vec3Zero())
+			next := total(tick)
+			live := next - total(max(tick, tickRate)-tickRate)
+			if g.NextSerial != next || uint64(g.Live) != live || h.Dropped(0) != 0 {
+				t.Fatalf("rate %v tick %d: serial %d/%d, live %d/%d, dropped %d",
+					l.Rate, tick, g.NextSerial, next, g.Live, live, h.Dropped(0))
+			}
+			if next >= 1<<32 {
+				old, _ := g.History()
+				if old[0].First != uint32(next-live) {
+					t.Fatalf("rate %v tick %d: incorrect oldest birth after rollover", l.Rate, tick)
+				}
+			}
+		}
+		generation := g.Generation
+		h.Restart()
+		h.Step(Tick, matrix.Vec3Zero())
+		if g.Generation == generation || g.NextSerial != total(1) || uint64(g.Live) != total(1) {
+			t.Fatal("restart retained births or fractional carry")
+		}
+	}
+}
+
+func TestGPUMultiMillionBurst(t *testing.T) {
 	e := fixture()
 	l := &e.Layers[0]
-	l.Rate, l.Capacity = 1_000_000, 1_000_000
+	l.Capacity, l.Rate = MaxParticles, MaxParticles
+	l.Emission.Bursts = []Burst{{Count: MaxParticles}}
+	p := mustCompile(t, e)
+	h, _ := p.NewGPUPool(1, 1).Acquire()
+	for range tickRate {
+		h.Step(Tick, matrix.Vec3Zero())
+	}
+	if h.Live(0) != MaxParticles || h.Dropped(0) != MaxParticles || p.layers[0].peak() != 2*MaxParticles {
+		t.Fatalf("live %d dropped %d peak %d", h.Live(0), h.Dropped(0), p.layers[0].peak())
+	}
+	h.Step(Tick, matrix.Vec3Zero())
+	if h.Live(0) != MaxParticles/tickRate || h.Dropped(0) != MaxParticles {
+		t.Fatal("burst did not retire or left a backlog")
+	}
+}
+
+// Host scheduling only. The Vulkan integration measures dispatch and draw.
+func BenchmarkGPUScheduleMillion(b *testing.B) { benchmarkGPUSchedule(b, 1_000_000) }
+func BenchmarkGPUSchedule4M(b *testing.B)      { benchmarkGPUSchedule(b, 4_194_304) }
+
+func benchmarkGPUSchedule(b *testing.B, count int) {
+	e := fixture()
+	l := &e.Layers[0]
+	l.Rate, l.Capacity = matrix.Float(count), count
 	pool := mustCompile(b, e).NewGPUPool(1, 1)
 	h, _ := pool.Acquire()
 	for range 60 {

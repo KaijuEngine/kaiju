@@ -162,6 +162,13 @@ void main() {
     float alpha = fragColor.a;
     vec4 atlas = sheet;
     vec2 coords = fragTexCoords;
+    // The outer envelope of these masks is zero outside the disk. Skip
+    // depth, procedural noise and blending there. Keep texture derivatives
+    // and derivative-based shapes out of divergent discard paths.
+    if (shape <= 3 && sheet.x == 0.) {
+        vec2 q = coords * 2. - 1.;
+        if (dot(q,q) >= 1.) discard;
+    }
     if (shape == 13) {
         coords = decalUV(alpha);
         atlas = unpackAtlas(sheet.w);
@@ -203,9 +210,15 @@ void main() {
         p.x *= .85 + 1.55*h*h;
         alpha *= (1.-smoothstep(.05,1.,dot(p,p)+.35*(n-.69))) * (1.-smoothstep(.74,1.,r));
     } else if (shape == 2) {
+        // Texture and soft depth can only reduce the remaining noise
+        // contribution. Reject before the three octaves of hash noise.
+        float envelope = 1.-smoothstep(.02,1.,r);
+#ifdef OIT
+        if (alpha * envelope < .00095) discard;
+#endif
         vec2 uv = p*2.1 + vec2(effect.z*125.,effect.y*3.);
         float n = noise(uv)+.5*noise(uv*2.)+.25*noise(uv*4.);
-        alpha *= (1.-smoothstep(.02,1.,r))*smoothstep(.19,1.3,n);
+        alpha *= envelope*smoothstep(.19,1.3,n);
     } else if (shape == 3) {
         alpha *= exp(-3.8*r)*(1.-smoothstep(.5,1.,r));
     } else if (shape == 4) {

@@ -37,6 +37,8 @@ func (l *liveAdapter) profileVFXGPU(ctx context.Context, a session.Args) (sessio
 	var skipped uint64
 	frames := make([]int64, 0, n)
 	passes := map[string][]int64{}
+	var vfxWork rendering.GPUInvocationCounts
+	statsFrames := 0
 	dropped := 0
 	// Ignore frames already in flight when the requested preview was opened.
 	warmup := 4
@@ -65,6 +67,10 @@ func (l *liveAdapter) profileVFXGPU(ctx context.Context, a session.Args) (sessio
 		frames = append(frames, s.Duration.Nanoseconds())
 		skipped += gap
 		dropped += s.Dropped
+		if s.Statistics.Supported && s.Statistics.Dropped == 0 {
+			vfxWork = vfxWork.Add(s.Statistics.VFX)
+			statsFrames++
+		}
 		for _, p := range s.Passes[:s.Count] {
 			passes[p.Name] = append(passes[p.Name], p.Duration.Nanoseconds())
 		}
@@ -77,6 +83,13 @@ func (l *liveAdapter) profileVFXGPU(ctx context.Context, a session.Args) (sessio
 	for key, samples := range passes {
 		report[key] = summarize(samples)
 	}
-	return session.Args{"frame": summarize(frames), "passes": report, "skippedFrames": skipped, "droppedPasses": dropped,
-		"measurement": "Completed Vulkan timestamps across editor views. Passes may overlap. Shared transparency includes non-VFX draws."}, nil
+	result := session.Args{"frame": summarize(frames), "passes": report, "skippedFrames": skipped, "droppedPasses": dropped,
+		"measurement": "Completed Vulkan timestamps across editor views. Passes may overlap. Shared transparency includes non-VFX draws."}
+	if statsFrames != 0 {
+		result["vfxInvocations"] = session.Args{
+			"frames": statsFrames, "verticesPerFrame": vfxWork.Vertex / uint64(statsFrames),
+			"fragmentsPerFrame": vfxWork.Fragment / uint64(statsFrames),
+		}
+	}
+	return result, nil
 }

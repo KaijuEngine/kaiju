@@ -22,7 +22,7 @@ func CampfireSource() []byte { return bytes.Clone(campfire) }
 
 const (
 	Version      = 1
-	MaxParticles = 1 << 20
+	MaxParticles = 4 << 20
 	maxLayers    = 128
 	samples      = 256
 )
@@ -149,6 +149,11 @@ func (a Appearance) renderMode() (matrix.Float, error) {
 	}
 	if a.Texture != "" {
 		mode |= 1 << 4
+	} else if a.Blend != "additive" && mode <= sparkShape {
+		// Untextured billboards have no flipbook. Reuse its low bit to
+		// select an opacity-bounded footprint in the shared vertex shader.
+		// Additive materials have no alpha cutoff, even with a dim mask.
+		mode |= 1 << 14
 	}
 	if d := a.SoftDistance; d != 0 {
 		if !(d >= 0.0001 && d <= 1000) {

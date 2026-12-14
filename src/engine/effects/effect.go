@@ -28,6 +28,7 @@ type Pool struct {
 	slots      []binding
 	cancel     func()
 	standalone bool
+	quality    qualityController
 }
 
 type binding struct {
@@ -57,21 +58,21 @@ func New(host *engine.Host, p *vfx.Plan) (*Playback, error) {
 // Reserve chooses GPU simulation for large eligible layers when the device
 // supports it. Small batches stay on the CPU to avoid compute dispatch overhead.
 func Reserve(host *engine.Host, p *vfx.Plan, count int) (*Pool, error) {
-	return reserve(host, p, count, 16384)
+	return ReserveBudgeted(host, p, count, Budget{})
 }
 
 // ReserveCPU keeps every layer on the CPU, including its original PCG stream.
 func ReserveCPU(host *engine.Host, p *vfx.Plan, count int) (*Pool, error) {
-	return reserve(host, p, count, 0)
+	return reserve(host, p, count, 0, Budget{})
 }
 
 // ReserveGPU also considers small layers. Unsupported layers and devices
 // fall back to CPU playback. Use GPULayer to inspect the chosen path.
 func ReserveGPU(host *engine.Host, p *vfx.Plan, count int) (*Pool, error) {
-	return reserve(host, p, count, 1)
+	return reserve(host, p, count, 1, Budget{})
 }
 
-func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int) (*Pool, error) {
+func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int, budget Budget) (*Pool, error) {
 	if p == nil || p.RenderCapacity() == 0 || count <= 0 || count > vfx.MaxParticles/p.RenderCapacity() {
 		return nil, fmt.Errorf("invalid effect or pool capacity exceeds %d sprites", vfx.MaxParticles)
 	}
@@ -122,12 +123,17 @@ func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int) (*Pool, 
 	}
 	supported := false
 	if gpuMinCapacity > 0 && p.HasGPULayers(count, gpuMinCapacity) {
-		host.RunOnRenderThread(func(g *rendering.GPUDevice) { supported = g.SupportsGPUVFX() })
+		host.RunOnRenderThread(func(g *rendering.GPUDevice) {
+			supported = g.SupportsGPUVFXPlan(p, count, gpuMinCapacity, budget.MaxDrawPerLayer)
+		})
 	}
 	if !supported {
 		gpuMinCapacity = 0
 	}
 	pool := reserveBindings(p, count, gpuMinCapacity)
+	if supported {
+		pool.configureBudget(host.Window.GpuInstance.PrimaryDevice(), p, budget)
+	}
 	pool.players.SetThreads(host.Threads())
 	if len(lightLayers) > 0 {
 		pool.reserveLights(&host.Lighting().Lights, host.Window.GpuInstance.PrimaryDevice(), lightLayers)
@@ -195,6 +201,11 @@ func (p *Pool) Acquire() (Playback, bool) {
 }
 
 func (p *Pool) update(dt float64) {
+	if q := &p.quality; q.device != nil {
+		if q.observe(q.device.GPUTiming()) {
+			p.applyQuality()
+		}
+	}
 	for i := range p.slots {
 		slot := &p.slots[i]
 		if e := slot.entity; e != nil {
@@ -209,6 +220,10 @@ func (p *Pool) update(dt float64) {
 }
 
 func (p *Pool) Close() {
+	if q := &p.quality; q.stop != nil {
+		q.stop()
+		*q = qualityController{}
+	}
 	if p.cancel != nil {
 		p.cancel()
 		p.cancel = nil

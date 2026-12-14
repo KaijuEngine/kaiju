@@ -126,6 +126,12 @@ func automationVFX(host *engine.Host) {
 				if action["frame"].(session.Args)["samples"] != json.Number("12") || action["passes"].(session.Args)["vfx_additive"] == nil {
 					panic(fmt.Sprint(action))
 				}
+				if host.Window.GpuInstance.PrimaryDevice().GPUTiming().Statistics.Supported {
+					work, ok := action["vfxInvocations"].(session.Args)
+					if !ok || work["frames"] != json.Number("12") || work["fragmentsPerFrame"] == json.Number("0") || work["verticesPerFrame"] == json.Number("0") {
+						panic(fmt.Sprint("missing VFX invocation counts ", action))
+					}
+				}
 				fmt.Println("VFX timing", action)
 			}
 			if path := os.Getenv("KAIJU_AUTOMATION_VFX_VIDEO"); path != "" {

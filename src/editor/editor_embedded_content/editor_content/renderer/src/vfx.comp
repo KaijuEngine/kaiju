@@ -22,7 +22,7 @@ struct Tick {
     uint count;
 };
 layout(set=0,binding=0,std430) readonly buffer Layer {
-    uint live, capacity, historyLength, motionCount;
+    uint candidates, capacity, historyLength, motionCount;
     uvec2 firstSerial;
     uint firstSlot, now;
     uint analytical, spawn, seed, planeCount;
@@ -30,7 +30,8 @@ layout(set=0,binding=0,std430) readonly buffer Layer {
     float lifetime, shape;
     vec3 velocity;
     float radius;
-    vec4 spread;
+    vec3 spread;
+    uint sampling;
     vec4 planes[6];
     Style curve[256];
     Motion motion[16];
@@ -201,10 +202,40 @@ void main() {
     if (gl_LocalInvocationIndex == 0u) count = 0u;
     barrier();
     uint id = gl_GlobalInvocationID.x;
+    bool activeLane = id < layer.candidates;
+    uint live = layer.candidates;
+    float gain = 1.;
+    if (layer.sampling != 0u) {
+        // The newest tick ends at the next birth serial, even on empty
+        // ticks. The subtraction stays exact across low-word rollover.
+        Tick newest = layer.history[layer.historyLength-1u];
+        live = newest.first + newest.count - layer.firstSerial.x;
+        // Phase is anchored to birth serials, not the moving active interval.
+        // Preserve the original id for state slots, replay and random numbers.
+        uint keep = layer.sampling & 255u;
+        uint shift = (layer.sampling >> 8u) & 255u;
+        if (shift == 0u) {
+            gain = float(live)/float(keep);
+            id = (id*live + live/2u)/keep;
+        } else {
+            uint period = 1u << shift;
+            uint offset = bitfieldReverse(id%keep) >> (32u-shift);
+            id = (id/keep)*period + ((offset-layer.firstSerial.x) & (period-1u));
+            gain = float(period)/float(keep);
+        }
+    }
     Sprite sprite;
-    bool visible = id < layer.live && simulate(id,sprite);
+    bool visible = activeLane && id < live && simulate(id,sprite);
     uint local = 0u;
-    if (visible) local = atomicAdd(count,1u);
+    if (visible) {
+        // Bound compensation to avoid a handful of very bright outliers.
+        if (gain > 1.) {
+            gain = min(gain,4.);
+            if ((layer.sampling & 65536u) != 0u) sprite.color.rgb *= gain;
+            else sprite.color.a = 1.-pow(1.-clamp(sprite.color.a,0.,1.),gain);
+        }
+        local = atomicAdd(count,1u);
+    }
     barrier();
     // One global reservation per visible group, including the partial tail.
     if (gl_LocalInvocationIndex == 0u && count > 0u) base = atomicAdd(draw.instanceCount,count);

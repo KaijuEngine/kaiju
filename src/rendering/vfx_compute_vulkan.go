@@ -13,23 +13,25 @@ import (
 
 // Each view owns a simulation cache. Missing a view for any number of ticks
 // is safe: the dispatch can reconstruct every survivor from the captured ring.
-// Only the input and visible output need independent fenced frame slots.
+// Only the mapped tick inputs need independent fenced frame slots. Output
+// stays on the graphics queue, ordered by barriers between successive uses.
 type vfxView struct {
-	words       []uint32
-	capacity    int
-	analytical  bool
-	state       *geometryBlock
-	initialized bool
-	frames      [maxFramesInFlight]vfxFrame
-	sets        [maxFramesInFlight]gpu_types.DescriptorSet
-	pool        gpu_types.DescriptorPool
-	command     [5]uint32
-	groups      uint32
+	words         []uint32
+	capacity      int
+	stateSlots    int
+	analytical    bool
+	state, output *geometryBlock
+	initialized   bool
+	frames        [maxFramesInFlight]vfxFrame
+	sets          [maxFramesInFlight]gpu_types.DescriptorSet
+	pool          gpu_types.DescriptorPool
+	command       [5]uint32
+	groups        uint32
 }
 
 type vfxFrame struct {
-	input, output *geometryBlock
-	set           vk.DescriptorSet
+	input *geometryBlock
+	set   vk.DescriptorSet
 }
 
 type vfxCompute struct {
@@ -37,6 +39,52 @@ type vfxCompute struct {
 	shader  *Shader
 	jobs    []*vfxView
 	barrier vk.MemoryBarrier
+}
+
+func vfxOutputBytes(capacity int) int {
+	return vfxSpriteOffset + capacity*int(unsafe.Sizeof(vfx.Sprite{}))
+}
+
+func vfxDispatchGroups(n int) uint32 {
+	return uint32((n + vfxWorkgroupSize - 1) / vfxWorkgroupSize)
+}
+
+// The analytical branch declares binding 2 but never accesses it. Stateful
+// particles still use logical serials modulo the full simulation capacity,
+// even when a lower draw limit selects a subset of those serials.
+func vfxStateSlots(capacity int, analytical bool) int {
+	if analytical {
+		return 1
+	}
+	return capacity
+}
+
+func (limits *GPUPhysicalDeviceLimits) supportsVFXBuffers(draw, stateSlots, inputWords int) bool {
+	largest := max(inputWords*4, stateSlots*vfxStateStride, vfxOutputBytes(draw))
+	return uint64(largest) <= uint64(limits.MaxStorageBufferRange) &&
+		vfxDispatchGroups(draw) <= limits.MaxComputeWorkGroupCount[0]
+}
+
+func vfxFitsDevice(limits GPUPhysicalDeviceLimits, p *vfx.Plan, count, minCapacity, maxDrawPerLayer int) bool {
+	found := false
+	for _, req := range p.GPULayers(count, minCapacity) {
+		draw := req.Capacity
+		if maxDrawPerLayer > 0 {
+			draw = min(draw, maxDrawPerLayer)
+		}
+		inputWords := vfxLayerWords + req.HistoryCapacity*vfxTickWords
+		if !limits.supportsVFXBuffers(draw, vfxStateSlots(req.Capacity, req.Analytical), inputWords) {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
+// SupportsGPUVFXPlan checks the buffers and dispatches of the selected layers
+// before reserving a GPU pool. A zero draw limit means full capacity.
+func (g *GPUDevice) SupportsGPUVFXPlan(p *vfx.Plan, count, minCapacity, maxDrawPerLayer int) bool {
+	return vfxFitsDevice(g.PhysicalDevice.Properties.Limits, p, count, minCapacity, maxDrawPerLayer) && g.SupportsGPUVFX()
 }
 
 // SupportsGPUVFX lazily prepares the pipeline on the render thread before
@@ -48,8 +96,10 @@ func (g *GPUDevice) SupportsGPUVFX() bool {
 	}
 	c.tried = true
 	const path = "vfx.comp.spv"
+	limits := g.PhysicalDevice.Properties.Limits
 	if unsafe.Sizeof(vfx.Sprite{}) != 64 || !g.PhysicalDevice.FindGraphicsFamiliy().IsCompute ||
-		g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange < vfxSpriteOffset+vfx.MaxParticles*64 ||
+		limits.MaxComputeWorkGroupSize[0] < vfxWorkgroupSize || limits.MaxComputeWorkGroupInvocations < vfxWorkgroupSize ||
+		limits.MaxPerStageDescriptorStorageBuffers < 3 || limits.MaxDescriptorSetStorageBuffers < 3 ||
 		g.Painter.caches == nil || !g.Painter.caches.AssetDatabase().Exists(path) {
 		return false
 	}
@@ -82,7 +132,10 @@ func (d *DrawInstanceGroup) captureGPUStream(state *DrawInstanceViewState, camer
 		} else if b.IsInView() && b.GPU.Live > 0 {
 			s := b.GPU
 			if state.vfx == nil {
-				state.vfx = &vfxView{words: make([]uint32, 0, vfxInputWords(s)), capacity: s.Plan.Capacity, analytical: s.Plan.Analytical}
+				state.vfx = &vfxView{
+					words: make([]uint32, 0, vfxInputWords(s)), capacity: b.DrawCapacity(),
+					stateSlots: vfxStateSlots(s.Plan.Capacity, s.Plan.Analytical), analytical: s.Plan.Analytical,
+				}
 			}
 			var planes []geometry.Plane
 			if frustum, ok := spriteFrustum(camera); ok {
@@ -90,7 +143,7 @@ func (d *DrawInstanceGroup) captureGPUStream(state *DrawInstanceViewState, camer
 			}
 			v := state.vfx
 			v.words = packVFX(v.words, s, planes)
-			f.visibleCount = s.Live
+			f.visibleCount = b.gpuDrawCount(v.words)
 		}
 	}
 	f.revision++
@@ -102,12 +155,15 @@ func (v *vfxView) destroy(ld *GPULogicalDevice) {
 	ld.bufferTrash.Add(bufferTrash{delay: maxFramesInFlight, pool: v.pool, sets: v.sets})
 	for i := range v.frames {
 		ld.retireGeometryBlock(v.frames[i].input)
-		ld.retireGeometryBlock(v.frames[i].output)
 	}
+	ld.retireGeometryBlock(v.output)
 	ld.retireGeometryBlock(v.state)
 }
 
 func (c *vfxCompute) prepare(g *GPUDevice, v *vfxView, indices uint32, live int) error {
+	if live <= 0 || live > v.capacity {
+		return errors.New("VFX dispatch outside reserved output capacity")
+	}
 	frame := g.Painter.currentFrame
 	f := &v.frames[frame]
 	if f.set == nil {
@@ -117,7 +173,7 @@ func (c *vfxCompute) prepare(g *GPUDevice, v *vfxView, indices uint32, live int)
 	}
 	copy(unsafe.Slice((*uint32)(unsafe.Pointer(unsafe.SliceData(f.input.mapped))), len(v.words)), v.words)
 	v.command[0] = indices
-	v.groups = uint32((live + vfxWorkgroupSize - 1) / vfxWorkgroupSize)
+	v.groups = vfxDispatchGroups(live)
 	c.jobs = append(c.jobs, v)
 	return nil
 }
@@ -125,6 +181,10 @@ func (c *vfxCompute) prepare(g *GPUDevice, v *vfxView, indices uint32, live int)
 func (c *vfxCompute) allocate(g *GPUDevice, v *vfxView, frame int) error {
 	const storage = gpu_types.BufferUsageStorageBufferBit
 	const writable = storage | gpu_types.BufferUsageTransferDstBit
+	// SpriteBatch may also be registered directly, bypassing the pool check.
+	if !g.PhysicalDevice.Properties.Limits.supportsVFXBuffers(v.capacity, v.stateSlots, cap(v.words)) {
+		return errors.New("VFX layer exceeds device storage or dispatch limits")
+	}
 	if !v.pool.IsValid() {
 		sets, pool, err := g.createDescriptorSet(c.shader.RenderId.descriptorSetLayout, 0)
 		if err != nil {
@@ -136,12 +196,7 @@ func (c *vfxCompute) allocate(g *GPUDevice, v *vfxView, frame int) error {
 		return errors.New("missing compute descriptor set")
 	}
 	if v.state == nil {
-		slots := v.capacity
-		// Binding 2 is declared but never accessed by the analytical branch.
-		if v.analytical {
-			slots = 1
-		}
-		v.state = allocateGeometryBlock(g, slots*vfxStateStride, writable, gpu_types.MemoryPropertyDeviceLocalBit)
+		v.state = allocateGeometryBlock(g, v.stateSlots*vfxStateStride, writable, gpu_types.MemoryPropertyDeviceLocalBit)
 		if v.state == nil {
 			return errors.New("VFX simulation storage unavailable")
 		}
@@ -153,14 +208,15 @@ func (c *vfxCompute) allocate(g *GPUDevice, v *vfxView, frame int) error {
 			return errors.New("VFX tick upload unavailable")
 		}
 	}
-	n := vfxSpriteOffset + v.capacity*int(unsafe.Sizeof(vfx.Sprite{}))
-	f.output = allocateGeometryBlock(g, n, writable|gpu_types.BufferUsageVertexBufferBit|gpu_types.BufferUsageIndirectBufferBit, gpu_types.MemoryPropertyDeviceLocalBit)
-	if f.output == nil {
-		return errors.New("VFX indirect output unavailable")
+	if v.output == nil {
+		v.output = allocateGeometryBlock(g, vfxOutputBytes(v.capacity), writable|gpu_types.BufferUsageVertexBufferBit|gpu_types.BufferUsageIndirectBufferBit, gpu_types.MemoryPropertyDeviceLocalBit)
+		if v.output == nil {
+			return errors.New("VFX indirect output unavailable")
+		}
 	}
 	f.set = vk.DescriptorSet(v.sets[frame].Handle)
 	batch := &g.Painter.drawScratch.descriptors
-	for i, b := range [...]*geometryBlock{f.input, f.output, v.state} {
+	for i, b := range [...]*geometryBlock{f.input, v.output, v.state} {
 		batch.addBuffer(f.set, uint32(i), vulkan_const.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(b.buffer.Handle), vk.DeviceSize(b.capacity)))
 	}
 	return nil
@@ -172,9 +228,16 @@ func (c *vfxCompute) allocate(g *GPUDevice, v *vfxView, frame int) error {
 func (c *vfxCompute) record(g *GPUDevice, cmd vk.CommandBuffer) {
 	defer g.beginGPUTiming(cmd, "vfx_compute").end()
 	frame := g.Painter.currentFrame
+	// The previous submission can still be fetching the indirect command
+	// and vertex attributes. Protect both before rewriting the shared buffer,
+	// including when no draw consumed the prior dispatch's writes.
+	c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier,
+		SrcAccessMask: vk.AccessFlags(vulkan_const.AccessIndirectCommandReadBit | vulkan_const.AccessVertexAttributeReadBit | vulkan_const.AccessTransferWriteBit | vulkan_const.AccessShaderWriteBit),
+		DstAccessMask: vk.AccessFlags(vulkan_const.AccessTransferWriteBit | vulkan_const.AccessShaderWriteBit)}
+	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageDrawIndirectBit|vulkan_const.PipelineStageVertexInputBit|vulkan_const.PipelineStageTransferBit|vulkan_const.PipelineStageComputeShaderBit),
+		vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit|vulkan_const.PipelineStageComputeShaderBit), 0, 1, &c.barrier, 0, nil, 0, nil)
 	for _, v := range c.jobs {
-		f := &v.frames[frame]
-		vk.CmdUpdateBuffer(cmd, vk.Buffer(f.output.buffer.Handle), 0, 20, &v.command[0])
+		vk.CmdUpdateBuffer(cmd, vk.Buffer(v.output.buffer.Handle), 0, 20, &v.command[0])
 		if !v.initialized && !v.analytical {
 			vk.CmdFillBuffer(cmd, vk.Buffer(v.state.buffer.Handle), 0, vk.DeviceSize(v.state.capacity), 0)
 			v.initialized = true

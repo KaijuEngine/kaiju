@@ -19,7 +19,7 @@ func (a GPUInvocationCounts) Add(b GPUInvocationCounts) GPUInvocationCounts {
 	return GPUInvocationCounts{a.Vertex + b.Vertex, a.Clipping + b.Clipping, a.Fragment + b.Fragment}
 }
 
-// GPUPipelineStatistics covers opaque and directional shadow draws in all
+// GPUPipelineStatistics covers opaque, VFX and directional shadow draws in all
 // views. Set KAIJU_GPU_STATS=1 before device creation and enable GPU timing.
 // Unsplit opaque draws are early. Masked denotes the stock PBR and depth
 // cutout shaders. Discard samples with any dropped query ranges.
@@ -29,6 +29,7 @@ type GPUPipelineStatistics struct {
 	EarlySolid, EarlyMasked   GPUInvocationCounts
 	LateSolid, LateMasked     GPUInvocationCounts
 	ShadowSolid, ShadowMasked GPUInvocationCounts
+	VFX                       GPUInvocationCounts
 	// Per-cascade subsets of the totals above, including repair draws.
 	Cascades [MaxCascades]struct{ Solid, Masked GPUInvocationCounts }
 }
@@ -43,7 +44,20 @@ const (
 	lateMasked
 	shadowSolid
 	shadowMasked
+	vfxDraw
 )
+
+// A transparent pass can contain ordinary meshes too. Stop any active
+// range at a non-VFX shader so those fragments never inflate VFX counts.
+func (r *RenderPass) statisticsClass(shader *Shader, shadow, late bool) gpuDrawClass {
+	if shadow || r.construction.Name == "opaque" {
+		return classifyDraw(shader.data.Fragment, shadow, late)
+	}
+	if shader.data.Vertex == "vfx.vert.spv" {
+		return vfxDraw
+	}
+	return noDrawClass
+}
 
 func classifyDraw(fragment string, shadow, late bool) gpuDrawClass {
 	if shadow {
@@ -168,6 +182,7 @@ func (p *gpuStatisticsPool) sum(slot *gpuStatisticsSlot) {
 		earlySolid: &s.EarlySolid, earlyMasked: &s.EarlyMasked,
 		lateSolid: &s.LateSolid, lateMasked: &s.LateMasked,
 		shadowSolid: &s.ShadowSolid, shadowMasked: &s.ShadowMasked,
+		vfxDraw: &s.VFX,
 	}
 	for i, class := range slot.classes[:s.Queries] {
 		// Vulkan packs selected statistics in increasing bit order.

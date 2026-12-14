@@ -95,7 +95,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 		caps = append(caps, "viewport", "capture", "actions", "ui.preview", "vfx.live")
 		register(previewLayout)
 		register(table("vfx.seek", session.Command, "kaiju.vfx.seek{time=1.2,playing=false} moves the live playhead without editing. Optional solo layer name.", effectCall))
-		register(table("vfx.gpu_profile", session.Command, "kaiju.vfx.gpu_profile{frames=30} samples Vulkan frame and pass timings in the active VFX workspace. Read action after commit. Includes other editor rendering.", effectCall))
+		register(table("vfx.gpu_profile", session.Command, "kaiju.vfx.gpu_profile{frames=30} samples Vulkan frame and pass timings in the active VFX workspace. Read action after commit. Includes other editor rendering. KAIJU_GPU_STATS=1 adds VFX vertex and fragment invocation counts when supported.", effectCall))
 		ops = append(ops, session.Operation{Name: "capture", Usage: "Capture editor, viewport, ui or vfx. For vfx use time in seconds or times and columns for a contact sheet."})
 		ops = append(ops, editorOperations...)
 	}

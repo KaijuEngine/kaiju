@@ -285,7 +285,8 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 			g.vfx.record(g, cmd.buffer)
 		}
 		r.timing = g.static.casters.begin(g, r, cmd.buffer)
-		if r.construction.Name == "opaque" || r.IsShadowPass() {
+		if name := r.construction.Name; name == "opaque" || r.IsShadowPass() ||
+			name == "transparent" || name == "vfx_additive" || name == distortionPass {
 			r.queries = g.beginDrawStatistics(cmd.buffer)
 			if r.queries.slot != nil {
 				if index, ok := shadowCascadeIndex(r.construction.Name); ok {

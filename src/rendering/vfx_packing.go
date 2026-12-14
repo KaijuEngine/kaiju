@@ -19,18 +19,19 @@ const (
 )
 
 type vfxLayerHeader struct {
-	live, capacity, historyLength, motionCount uint32
-	firstSerial                                [2]uint32
-	firstSlot, now                             uint32
-	analytical, spawn, seed, planeCount        uint32
-	generation                                 [2]uint32
-	lifetime, shape                            matrix.Float
-	velocity                                   matrix.Vec3
-	radius                                     matrix.Float
-	spread                                     matrix.Vec4
-	planes                                     [6]matrix.Vec4
-	curve                                      [256]vfx.GPUStyle
-	motion                                     [16]vfx.GPUMotion
+	candidates, capacity, historyLength, motionCount uint32
+	firstSerial                                      [2]uint32
+	firstSlot, now                                   uint32
+	analytical, spawn, seed, planeCount              uint32
+	generation                                       [2]uint32
+	lifetime, shape                                  matrix.Float
+	velocity                                         matrix.Vec3
+	radius                                           matrix.Float
+	spread                                           matrix.Vec3
+	sampling                                         uint32
+	planes                                           [6]matrix.Vec4
+	curve                                            [256]vfx.GPUStyle
+	motion                                           [16]vfx.GPUMotion
 }
 
 func vfxInputWords(s *vfx.GPUStream) int {
@@ -48,7 +49,7 @@ func packVFX(dst []uint32, s *vfx.GPUStream, planes []geometry.Plane) []uint32 {
 	dst = dst[:vfxLayerWords+n*vfxTickWords]
 	h := (*vfxLayerHeader)(unsafe.Pointer(unsafe.SliceData(dst)))
 	first := s.NextSerial - uint64(s.Live)
-	h.live, h.capacity = uint32(s.Live), uint32(p.Capacity)
+	h.candidates, h.capacity = uint32(s.Live), uint32(p.Capacity)
 	h.historyLength, h.motionCount = uint32(n), uint32(len(p.Motion))
 	h.firstSerial = [2]uint32{uint32(first), uint32(first >> 32)}
 	h.firstSlot, h.now = uint32(first%uint64(p.Capacity)), uint32(s.Tick)
@@ -60,7 +61,7 @@ func packVFX(dst []uint32, s *vfx.GPUStream, planes []geometry.Plane) []uint32 {
 	h.generation = [2]uint32{uint32(s.Generation), uint32(s.Generation >> 32)}
 	h.lifetime, h.shape = p.Lifetime, p.Shape
 	h.velocity, h.radius = p.Velocity, p.Radius
-	h.spread = matrix.Vec4{p.Spread[0], p.Spread[1], p.Spread[2]}
+	h.spread, h.sampling = p.Spread, 0
 	for j, plane := range planes {
 		h.planes[j] = matrix.Vec4{plane.Normal[0], plane.Normal[1], plane.Normal[2], plane.Dot}
 	}

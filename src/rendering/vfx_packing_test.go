@@ -13,7 +13,7 @@ import (
 func TestVFXComputeLayout(t *testing.T) {
 	// Offsets and strides consumed by the three std430 blocks in vfx.comp.
 	var h vfxLayerHeader
-	if unsafe.Offsetof(h.planes) != 96 || unsafe.Offsetof(h.curve) != 192 ||
+	if unsafe.Offsetof(h.sampling) != 92 || unsafe.Offsetof(h.planes) != 96 || unsafe.Offsetof(h.curve) != 192 ||
 		unsafe.Offsetof(h.motion) != 8384 || unsafe.Sizeof(h) != 9152 ||
 		unsafe.Sizeof(vfx.GPUStyle{}) != 32 || unsafe.Sizeof(vfx.GPUMotion{}) != 48 ||
 		unsafe.Sizeof(vfx.GPUTick{}) != 32 || unsafe.Sizeof(vfx.Sprite{}) != 64 ||
@@ -58,7 +58,8 @@ func TestVFXPackSnapshot(t *testing.T) {
 	}
 	f := floatWord
 	check(0, 3, 3, 3, 1, 2, 0, 2, 4, 0, 3, s.Plan.Seed, 6)
-	check(12, uint32(s.Generation), 0, f(3), f(3), f(4), f(5), f(6), f(3), f(7), f(8), f(9))
+	// Weighted untextured sparks use the opacity-bounded footprint bit.
+	check(12, uint32(s.Generation), 0, f(3), f(3|1<<14), f(4), f(5), f(6), f(3), f(7), f(8), f(9))
 	check(44, 0, 0, f(-1), f(9))
 	check(48+255*8, f(1), 0, 0, f(1), f(2), f(6))
 	check(8384/4, 1, f(1), f(3), f(5), 0, 0, 0, 0, 20)

@@ -33,6 +33,27 @@ func TestAppearanceEncoding(t *testing.T) {
 	}
 }
 
+func TestWeightedMaskFootprint(t *testing.T) {
+	for _, shape := range []string{"glow", "flame", "smoke", "spark", "orb", "shockwave", "distortion"} {
+		for _, blend := range []string{"", "weighted", "additive"} {
+			a := Appearance{Shape: shape, Blend: blend, SoftDistance: 1}
+			value, err := a.renderMode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			mode := int(value)
+			want := (shape == "glow" || shape == "flame" || shape == "smoke" || shape == "spark") && blend != "additive"
+			if (mode&(1<<14) != 0) != want || mode&16 != 0 || mode>>5&511 != 280 {
+				t.Fatalf("shape %s blend %q: unexpected mask flags or soft depth in %x", shape, blend, mode)
+			}
+			a.Texture = "sheet"
+			if v, err := a.renderMode(); err != nil || int(v) != (mode&16383)|16 {
+				t.Fatalf("shape %s blend %q: changed unanimated texture layout", shape, blend)
+			}
+		}
+	}
+}
+
 func TestInvalidAppearance(t *testing.T) {
 	for _, bad := range []func(*Appearance){
 		func(a *Appearance) { a.Blend = "add" },

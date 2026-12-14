@@ -3,6 +3,7 @@
 #define LAYOUT_FRAG_COLOR 0
 #define LAYOUT_FRAG_TEX_COORDS 1
 #include "kaiju.glsl"
+#include "vfx_coverage.glsl"
 
 flat layout(location = 2) out vec4 effect;
 flat layout(location = 3) out vec4 sheet;
@@ -114,6 +115,13 @@ void main() {
             fragColor.rgb *= .025 + .68*light*light + .45*rim;
         }
     } else {
+        // Untextured OIT masks only. Crop the interpolated UVs together
+        // with the proxy so the original size, noise and soft depth remain.
+        if ((mode & 16u) == 0u && (mode & (1u << 14u)) != 0u && shape <= 3u) {
+            float radius = vfxMaskRadius(shape, fragColor.a);
+            offset *= radius;
+            fragTexCoords = .5 + radius * (UV0 - .5);
+        }
         vec2 up = vec2(0.0, 1.0);
         if (shape == 1u || shape == 3u) {
             vec2 v = (mat3(view) * model[3].xyz).xy;
