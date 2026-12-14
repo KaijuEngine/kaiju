@@ -69,6 +69,14 @@ type ShaderDataCompiled struct {
 	Compute                string
 	LayoutGroups           []ShaderLayoutGroup
 	SamplerLabels          []string
+	drawInputs             []shaderDrawInput
+}
+
+// Fragment input indices select the subpass's input references, independently
+// of descriptor bindings and framebuffer attachment numbers.
+type shaderDrawInput struct {
+	index   int
+	binding uint32
 }
 
 func (s *ShaderDataCompiled) IsCompute() bool { return s.Compute != "" }
@@ -158,7 +166,7 @@ func (sd *ShaderDataCompiled) ToDescriptorSetLayoutStructure() DescriptorSetLayo
 
 func (d *ShaderData) Compile() ShaderDataCompiled {
 	defer tracing.NewRegion("Shader.Compile").End()
-	return ShaderDataCompiled{
+	compiled := ShaderDataCompiled{
 		Name:                   d.Name,
 		DrawInstanceData:       d.DrawInstanceDataName(),
 		Vertex:                 d.VertexSpv,
@@ -170,6 +178,15 @@ func (d *ShaderData) Compile() ShaderDataCompiled {
 		LayoutGroups:           d.LayoutGroups,
 		SamplerLabels:          d.SamplerLabels,
 	}
+	if fragment := compiled.SelectLayout("Fragment"); fragment != nil {
+		for i := range fragment.Layouts {
+			l := &fragment.Layouts[i]
+			if l.Type == "subpassInput" && l.Binding >= 0 {
+				compiled.drawInputs = append(compiled.drawInputs, shaderDrawInput{l.InputAttachment, uint32(l.Binding)})
+			}
+		}
+	}
+	return compiled
 }
 
 func (s *Shader) ShaderDataName() string { return s.data.Name }

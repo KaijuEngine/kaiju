@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/render_graph_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/platform/hid"
@@ -77,6 +78,25 @@ func TestRenderGraphCreateCommentActionIsTransactional(t *testing.T) {
 	}
 }
 
+func TestStageTransformActionsWithoutSelection(t *testing.T) {
+	stage := &stage_workspace.StageWorkspace{}
+	ed := &Editor{
+		activeWorkspaces: map[string]editor_workspace.Workspace{stage_workspace.ID: stage},
+		currentWorkspace: stage,
+	}
+	ed.initializeActions()
+	for _, id := range []editor_action.ActionID{ActionStageTransformMove, ActionStageTransformRotate, ActionStageTransformScale} {
+		if result := ed.Actions().Run(editor_action.Request{ID: id}); !result.OK {
+			t.Errorf("%s rejected without a selection: %s", id, result.Error)
+		}
+	}
+	for _, id := range []editor_action.ActionID{ActionStageWireframeMove, ActionStageWireframeRotate, ActionStageWireframeScale} {
+		if ed.Actions().CanRun(editor_action.Request{ID: id}).OK {
+			t.Errorf("%s requires a selection", id)
+		}
+	}
+}
+
 func TestStageViewActionsDefaultBindings(t *testing.T) {
 	ed := &Editor{}
 	ed.history.Initialize(8)
@@ -126,6 +146,10 @@ func TestSaveActionsDefaultBindingsAreWorkspaceScoped(t *testing.T) {
 		want      int
 	}{
 		{ActionEditorSaveStage, "", 0},
+		{ActionVFXSave, "", 0},
+		{ActionVFXSave, "vfx", 1},
+		{ActionVFXSave, stage_workspace.ID, 0},
+		{ActionEditorSaveStage, "vfx", 0},
 		{ActionEditorSaveStage, stage_workspace.ID, 1},
 		{ActionEditorSaveStage, render_graph_workspace.ID, 0},
 		{render_graph_workspace.ActionRenderGraphSave, "", 0},

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"kaijuengine.com/automation/components"
 	"kaijuengine.com/automation/session"
@@ -140,6 +141,23 @@ func (b *batch) documentCall(name string, a Args) (any, error) {
 	}
 	if m.Effect == session.Save && !b.p.Save {
 		return nil, errors.New("save permission required")
+	}
+	// Effect edits need the project index, never a clone of the stage.
+	if strings.HasPrefix(name, "vfx.") {
+		if b.effect.project == nil {
+			var err error
+			if live, ok := b.a.(interface {
+				VFXProject(context.Context) (*Document, error)
+			}); ok {
+				b.effect.project, err = live.VFXProject(b.ctx)
+			} else {
+				b.effect.project, err = b.a.Snapshot(b.ctx)
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+		return m.run(b, name, a)
 	}
 	if err := b.load(); err != nil {
 		return nil, err

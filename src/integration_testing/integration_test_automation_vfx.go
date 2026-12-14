@@ -1,0 +1,169 @@
+//go:build editor && debug
+
+package integration_testing
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"image/png"
+	"os"
+	"path/filepath"
+	"time"
+
+	"kaijuengine.com/automation/mcp"
+	"kaijuengine.com/automation/session"
+	"kaijuengine.com/editor"
+	"kaijuengine.com/engine"
+	"kaijuengine.com/vfx"
+)
+
+func init() { tests["automation-vfx"] = automationVFX }
+
+// Exercise the same authenticated handler as an attached agent, in a fresh
+// project. Run scripts on a separate goroutine so capture can wait for frames.
+func automationVFX(host *engine.Host) {
+	root := automationEditorFixture()
+	handler, cleanup, err := editor.IntegrationAutomation(host, root)
+	if err != nil {
+		panic(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	token := rand.Text()
+	srv, err := session.Listen(ctx, 0, token, handler)
+	if err != nil {
+		panic(err)
+	}
+	h := mcp.Client("http://"+srv.Addr+"/mcp", token)
+	host.RunAfterFrames(6, func() {
+		go func() {
+			check := func(err error) {
+				if err != nil {
+					panic(err)
+				}
+			}
+			call := func(tool string, args session.Args) (mcp.Result, error) {
+				raw, err := json.Marshal(args)
+				check(err)
+				return h(ctx, tool, raw)
+			}
+			run := func(script string) mcp.Result {
+				r, e := call("execute", session.Args{"script": script})
+				if e != nil {
+					panic(fmt.Errorf("VFX script %s: %w", script, e))
+				}
+				return r
+			}
+			reject := func(script string) {
+				if _, e := call("execute", session.Args{"script": script}); e == nil {
+					panic("expected rejection: " + script)
+				}
+			}
+			_, err := call("inspect", session.Args{"query": "session"})
+			check(err)
+			sample, err := os.ReadFile("docs/examples/automation/vfx.lua")
+			check(err)
+			sheet := run(string(sample))
+			img, err := png.Decode(bytes.NewReader(sheet.PNG))
+			check(err)
+			if img.Bounds().Dx() != 960 || img.Bounds().Dy() != 540 {
+				panic("wrong contact sheet dimensions")
+			}
+			check(os.WriteFile("integration_test_vfx_sheet.png", sheet.PNG, 0600))
+			run(`local f=kaiju.vfx
+   local draft=f.current()
+   assert(kaiju.supports("vfx.live") and draft.dirty and not draft.playing and draft.time==0.8)
+   assert(draft.markers.release==0.6)
+   f.patch{set={markers={release=1.1}}}
+   f.patch{layer="Echo",set={appearance={emission=4}}}
+   f.variation{name="Late"}`)
+			capture := func(variation string) []byte {
+				args := session.Args{"target": "vfx", "time": 0.8, "layer": "Echo"}
+				if variation != "" {
+					args["variation"] = variation
+				}
+				r, err := call("capture", args)
+				check(err)
+				return r.PNG
+			}
+			original, late := capture(""), capture("Late")
+			if bytes.Equal(original, late) {
+				panic("private variation did not change the rendered frame")
+			}
+			check(os.WriteFile("integration_test_vfx_echo.png", original, 0600))
+			reject(`local f=kaiju.vfx; f.create{}; f.preview{}`)
+			reject(`local f=kaiju.vfx; f.current(); f.patch{set={seed=100}}; f.preview{};error("abort")`)
+			run(`local f=kaiju.vfx;assert(f.current().markers.release==0.6);f.preview{variation="Late"}`)
+			run(`local f=kaiju.vfx;assert(f.current().markers.release==1.1 and f.inspect{layer="Echo"}.layer.appearance.emission==4)`)
+			run(`kaiju.history.undo()`)
+			run(`local f=kaiju.vfx;assert(f.current().markers.release==0.6 and f.inspect{layer="Echo"}.layer.appearance.emission<2)`)
+			run(`kaiju.history.redo()`)
+			run(`kaiju.vfx.seek{time=1.2,solo="Echo",playing=false}`)
+			run(`local f=kaiju.vfx; local d=f.current();assert(d.time==1.2 and d.solo[1]=="Echo");f.save{path="Content/Twin.vfx"}`)
+			run(`local f=kaiju.vfx;local d=f.current();assert(not d.dirty and d.id~="" and d.path=="Content/Twin.vfx");f.patch{set={seed=31}};f.save{}`)
+			reject(`kaiju.vfx.preview{variation="Late"}`)
+			raw, err := os.ReadFile(filepath.Join(root, "Content", "Twin.vfx"))
+			check(err)
+			spell, err := vfx.Decode(raw)
+			check(err)
+			if spell.Seed != 31 || spell.Markers["release"] != 1.1 {
+				panic("saved effect mismatch")
+			}
+			library, err := os.ReadFile("docs/examples/automation/vfx-library.lua")
+			check(err)
+			if len(run(string(library)).PNG) == 0 {
+				panic("missing preset contact sheet")
+			}
+			run(`local f=kaiju.vfx; local d=f.current(); assert(d.name=="Blue caldera" and d.dirty); f.save{path="Content/Caldera.vfx"}`)
+			rendered, err := call("execute", session.Args{
+				"script":  `local fx=kaiju.vfx; fx.create{preset="violet-ascension"}; assert(#fx.inspect().layers==15); fx.preview{time=2.25,playing=false}`,
+				"capture": session.Args{"target": "vfx", "times": []float64{0.65, 1.95, 2.15, 2.7}, "columns": 2, "width": 1440, "height": 810},
+			})
+			check(err)
+			check(os.WriteFile("integration_test_vfx_violet.png", rendered.PNG, 0600))
+			if host.Window.GpuInstance.PrimaryDevice().PhysicalDevice.FindGraphicsFamiliy().TimestampValidBits != 0 {
+				result := run(`kaiju.vfx.gpu_profile{frames=12}`)
+				action := result.Data.(session.Args)["action"].(session.Args)
+				if action["frame"].(session.Args)["samples"] != json.Number("12") || action["passes"].(session.Args)["vfx_additive"] == nil {
+					panic(fmt.Sprint(action))
+				}
+				if host.Window.GpuInstance.PrimaryDevice().GPUTiming().Statistics.Supported {
+					work, ok := action["vfxInvocations"].(session.Args)
+					if !ok || work["frames"] != json.Number("12") || work["fragmentsPerFrame"] == json.Number("0") || work["verticesPerFrame"] == json.Number("0") {
+						panic(fmt.Sprint("missing VFX invocation counts ", action))
+					}
+				}
+				fmt.Println("VFX timing", action)
+			}
+			if path := os.Getenv("KAIJU_AUTOMATION_VFX_VIDEO"); path != "" {
+				check(editor.IntegrationVFXClip(ctx, h, path))
+				run(`local d=kaiju.vfx.current();assert(d.time==2.25 and not d.playing and #d.layers==15)`)
+			}
+			run(`local f=kaiju.vfx; f.current(); f.save{path="Content/Violet.vfx"}`)
+			helix, err := os.ReadFile("docs/examples/automation/helix.lua")
+			check(err)
+			sheet = run(string(helix))
+			check(os.WriteFile("integration_test_vfx_helix.png", sheet.PNG, 0600))
+			run(`local f=kaiju.vfx
+   assert(#f.current().layers==7)
+   f.patch{layer="Spiral",set={appearance={turns=-2,coil=0.38}}}
+   f.preview{time=0.8,playing=false}`)
+			run(`local f=kaiju.vfx; f.current(); assert(f.inspect{layer="Spiral"}.layer.appearance.turns==-2)`)
+			solar, err := os.ReadFile("docs/examples/vfx/solar-wind.vfx")
+			check(err)
+			_, err = call("execute", session.Args{
+				"script": `local f=kaiju.vfx; f.current(); f.replace{source=kaiju.params().source}; f.preview{time=3,playing=false}`,
+				"params": session.Args{"source": string(solar)},
+			})
+			check(err)
+			run(`local e=kaiju.vfx.current().execution
+   assert(e.Photosphere=="cpu")
+   assert((e["Magnetic equator"]=="compute" and e["Polar jets"]=="analytical") or
+          (e["Magnetic equator"]=="cpu" and e["Polar jets"]=="cpu"))`)
+			cancel()
+			host.RunOnMainThread(func() { cleanup(); os.RemoveAll(root); fmt.Println("automation-vfx passed"); os.Exit(0) })
+		}()
+	})
+}

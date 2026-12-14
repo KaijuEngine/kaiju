@@ -1,0 +1,214 @@
+package vfx
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"kaijuengine.com/matrix"
+)
+
+// Emission schedules a layer's continuous rate and bursts. Times are in
+// seconds, rounded to the nearest tick. The first cycle starts at the named
+// effect marker (zero if At is empty) plus Delay. Neither repeats on loop.
+// A zero duration runs indefinitely. Shape uses the layer radius.
+type Emission struct {
+	At       string       `json:"at,omitempty"`
+	Delay    matrix.Float `json:"delay,omitempty"`
+	Duration matrix.Float `json:"duration,omitempty"`
+	Loop     bool         `json:"loop,omitempty"`
+	Bursts   []Burst      `json:"bursts,omitempty"`
+	Shape    string       `json:"shape,omitempty"`
+}
+
+// Burst emits Count extra particles at the named marker plus Time, both
+// relative to each cycle start. An empty At uses the start of the cycle.
+type Burst struct {
+	At    string       `json:"at,omitempty"`
+	Time  matrix.Float `json:"time"`
+	Count int          `json:"count"`
+}
+
+type spawnShape uint8
+
+const (
+	spawnDisk spawnShape = iota
+	spawnRing
+	spawnSphere
+	spawnBall
+)
+
+type emissionPlan struct {
+	delay, duration uint64
+	loop            bool
+	shape           spawnShape
+	bursts          []burstPlan
+}
+
+type burstPlan struct {
+	tick  uint64
+	count int
+}
+
+const (
+	maxMarkers = 128
+	maxBursts  = 4096
+)
+
+func validateMarkers(markers map[string]matrix.Float) error {
+	if len(markers) > maxMarkers {
+		return fmt.Errorf("markers exceeds %d entries", maxMarkers)
+	}
+	for _, name := range slices.Sorted(maps.Keys(markers)) {
+		if strings.TrimSpace(name) == "" {
+			return fmt.Errorf("markers[%q] needs a nonblank name", name)
+		}
+		if at := markers[name]; !(at >= 0 && at <= 3600) {
+			return fmt.Errorf("markers[%q] must be in [0,3600]", name)
+		}
+	}
+	return nil
+}
+
+// Add in seconds before quantizing, so a marker and an offset smaller
+// than half a tick can together advance the schedule by a full tick.
+func resolveTime(markers map[string]matrix.Float, at, field string, offset matrix.Float) (matrix.Float, error) {
+	if !(offset >= 0 && offset <= 3600) {
+		return 0, fmt.Errorf("%s must be in [0,3600]", field)
+	}
+	if at == "" {
+		return offset, nil
+	}
+	base, ok := markers[at]
+	if !ok {
+		return 0, fmt.Errorf("at references unknown marker %q", at)
+	}
+	if base+offset > 3600 {
+		return 0, fmt.Errorf("%s plus marker %q exceeds 3600 seconds", field, at)
+	}
+	return base + offset, nil
+}
+
+func compileEmission(l Layer, markers map[string]matrix.Float) (emissionPlan, error) {
+	e := l.Emission
+	var p emissionPlan
+	if !(l.Rate >= 0 && l.Rate <= MaxParticles) || (l.Rate == 0 && len(e.Bursts) == 0) {
+		return p, fmt.Errorf("rate must be in [0,%d] and zero requires emission.bursts", MaxParticles)
+	}
+	delay, err := resolveTime(markers, e.At, "delay", e.Delay)
+	if err != nil {
+		return p, fmt.Errorf("emission.%w", err)
+	}
+	if !(e.Duration >= 0 && e.Duration <= 3600) {
+		return p, fmt.Errorf("emission.duration must be in [0,3600]")
+	}
+	if e.Loop && e.Duration == 0 {
+		return p, fmt.Errorf("emission.loop requires a positive duration")
+	}
+	p.delay = uint64(matrix.Round(delay * tickRate))
+	if e.Duration > 0 {
+		p.duration = max(1, uint64(matrix.Round(e.Duration*tickRate)))
+	}
+	p.loop = e.Loop
+	switch e.Shape {
+	case "", "disk":
+		p.shape = spawnDisk
+	case "ring":
+		p.shape = spawnRing
+	case "sphere":
+		p.shape = spawnSphere
+	case "ball":
+		p.shape = spawnBall
+	default:
+		return p, fmt.Errorf("unknown emission.shape %q", e.Shape)
+	}
+
+	// Keep the plan sparse, even for multi-minute pauses between bursts.
+	if len(e.Bursts) > maxBursts {
+		return p, fmt.Errorf("emission.bursts exceeds %d entries", maxBursts)
+	}
+	p.bursts = make([]burstPlan, len(e.Bursts))
+	for i, b := range e.Bursts {
+		time, err := resolveTime(markers, b.At, "time", b.Time)
+		if err != nil {
+			return p, fmt.Errorf("emission.bursts[%d].%w", i, err)
+		}
+		if b.Count < 1 || b.Count > MaxParticles {
+			return p, fmt.Errorf("emission.bursts[%d].count must be in [1,%d]", i, MaxParticles)
+		}
+		tick := uint64(matrix.Round(time * tickRate))
+		if p.duration != 0 && (time >= e.Duration || tick >= p.duration) {
+			return p, fmt.Errorf("emission.bursts[%d] must fall before emission.duration at %d Hz", i, tickRate)
+		}
+		p.bursts[i] = burstPlan{tick, b.Count}
+	}
+	slices.SortFunc(p.bursts, func(a, b burstPlan) int { return cmp.Compare(a.tick, b.tick) })
+	// Fold simultaneous bursts so each tick examines at most one entry.
+	merged := p.bursts[:0]
+	for _, b := range p.bursts {
+		if n := len(merged); n > 0 && merged[n-1].tick == b.tick {
+			merged[n-1].count += b.count
+			if merged[n-1].count > MaxParticles {
+				return p, fmt.Errorf("emission.bursts exceed %d particles on tick %d", MaxParticles, b.tick)
+			}
+		} else {
+			merged = append(merged, b)
+		}
+	}
+	p.bursts = merged
+	return p, nil
+}
+
+func (s *stream) births(l *layerPlan) int {
+	p := &l.emission
+	tick := s.tickIndex
+	s.tickIndex++
+	if s.stopped || tick < p.delay {
+		return 0
+	}
+	tick -= p.delay
+	if p.loop && tick >= p.duration {
+		// Preserve fractional births across cycles, even at very low rates.
+		tick %= p.duration
+		if tick == 0 {
+			s.burstIndex = 0
+		}
+	}
+	s.carry += l.rate
+	due := int(s.carry / tickRate)
+	s.carry -= float64(due * tickRate)
+	if i := s.burstIndex; i < len(p.bursts) && p.bursts[i].tick == tick {
+		due += p.bursts[i].count
+		s.burstIndex++
+	}
+	if !p.loop && (tick+1 == p.duration || (l.rate == 0 && s.burstIndex == len(p.bursts))) {
+		s.stopped = true
+	}
+	return due
+}
+
+func (s *stream) spawnPosition(l *layerPlan, origin matrix.Vec3) matrix.Vec3 {
+	pos := origin.Add(l.offset)
+	r := l.radius
+	if r == 0 {
+		return pos
+	}
+	angle := s.random() * matrix.Float(6.283185307179586)
+	switch l.emission.shape {
+	case spawnDisk:
+		r *= matrix.Sqrt(s.random())
+	case spawnSphere, spawnBall:
+		if l.emission.shape == spawnBall {
+			r *= matrix.Pow(s.random(), 1.0/3.0)
+		}
+		// Uniform height on the unit sphere avoids bunching at the poles.
+		y := 2*s.random() - 1
+		pos[1] += r * y
+		r *= matrix.Sqrt(1 - y*y)
+	}
+	pos[0] += matrix.Cos(angle) * r
+	pos[2] += matrix.Sin(angle) * r
+	return pos
+}

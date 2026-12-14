@@ -1,0 +1,197 @@
+package editor
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"errors"
+	"image"
+	"image/png"
+
+	"golang.org/x/image/draw"
+	"kaijuengine.com/automation/mcp"
+	"kaijuengine.com/automation/session"
+	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/automation"
+	"kaijuengine.com/editor/editor_workspace/vfx_workspace"
+	"kaijuengine.com/engine/aidriver"
+)
+
+// invokeVFX runs on the editor thread. Reading a background draft never
+// switches workspaces. Only an explicit preview brings it to the foreground.
+func (l *liveAdapter) invokeVFX(name string, a session.Args) (any, error) {
+	ed := l.ed
+	w, ok := workspaceAs[*vfx_workspace.Workspace](ed, vfx_workspace.ID)
+	if !ok {
+		return nil, errors.New("enable the VFX workspace first")
+	}
+	if name == "vfx.current" {
+		return w.AutomationState(true)
+	}
+	if ed.history.IsInTransaction() {
+		return nil, errors.New("finish the current editor operation first")
+	}
+	if ed.currentWorkspace != w {
+		// Some workspaces persist settings on close.
+		switch ed.workspaceState {
+		case "stage", "scripting":
+		default:
+			if !l.permissions.Save || !ed.settings.MCP.AllowSave {
+				return nil, errors.New("switch to Stage, Scripting or VFX before previewing")
+			}
+		}
+	}
+	var d authoring.VFXDraft
+	d.Data, _ = a["data"].([]byte)
+	d.Baseline, _ = a["baseline"].([]byte)
+	d.ID, _ = a["id"].(string)
+	d.Path, _ = a["path"].(string)
+	sample, err := automation.VFXSamples(a, false)
+	if err != nil {
+		return nil, err
+	}
+	opts := vfx_workspace.PreviewOptions{Solo: sample.Solo}
+	opts.Revision, _ = a["revision"].(string)
+	if a["time"] != nil {
+		opts.Time = &sample.Times[0]
+	}
+	if v, present := a["playing"]; present {
+		playing, ok := v.(bool)
+		if !ok {
+			return nil, errors.New("playing must be a boolean")
+		}
+		opts.Playing = &playing
+	}
+	if err := w.Publish(&d, opts, nil); err != nil {
+		return nil, err
+	}
+	if ed.currentWorkspace != w {
+		if err := ed.SelectWorkspace(w.ID()); err != nil {
+			return nil, err
+		}
+	}
+	return w.AutomationState(false)
+}
+
+// SaveVFX uses the same project lock, permission checks and asset events as
+// all other native documents. Publish also validates any unsaved artist edits
+// and prepares the new playback before the file is touched.
+func (l *liveAdapter) SaveVFX(ctx context.Context, before *authoring.Document, draft *authoring.VFXDraft, revision string) (session.Args, error) {
+	return l.WriteContent(ctx, before, func(ctx context.Context, d *authoring.Document) (session.Args, error) {
+		w, ok := workspaceAs[*vfx_workspace.Workspace](l.ed, vfx_workspace.ID)
+		if !ok {
+			if revision != "" {
+				return nil, errors.New("VFX workspace closed during script")
+			}
+			return draft.Save(ctx, d)
+		}
+		var result session.Args
+		err := w.Publish(draft, vfx_workspace.PreviewOptions{Revision: revision}, func() error {
+			var err error
+			result, err = draft.Save(ctx, d)
+			return err
+		})
+		return result, err
+	})
+}
+
+func (l *liveAdapter) captureVFX(ctx context.Context, a session.Args) (mcp.Result, error) {
+	if a["path"] != nil || a["id"] != nil || a["span"] != nil || a["lookAt"] != nil {
+		return mcp.Result{}, errors.New("editor capture uses the current VFX workspace and camera")
+	}
+	o, err := automation.VFXSamples(a, true)
+	if err != nil {
+		return mcp.Result{}, err
+	}
+	current := a["time"] == nil && a["times"] == nil
+	ed := l.ed
+	var capture *vfx_workspace.PreviewCapture
+	// All accesses to capture's state, including cancellation cleanup, happen
+	// on the host thread. Never wait for another frame on a cancelled request.
+	defer func() {
+		closed := make(chan struct{})
+		ed.host.RunOnMainThread(func() {
+			capture.Close()
+			close(closed)
+		})
+		// The next sheet may be requested as soon as this one returns.
+		select {
+		case <-closed:
+		case <-ctx.Done():
+		}
+	}()
+	_, err = l.main(ctx, func() (any, error) {
+		w, ok := ed.currentWorkspace.(*vfx_workspace.Workspace)
+		if !ok {
+			return nil, errors.New("preview an effect in the VFX workspace before capture")
+		}
+		if current {
+			state, err := w.AutomationState(false)
+			if err != nil {
+				return nil, err
+			}
+			o.Times[0] = state["time"].(float64)
+		}
+		var err error
+		variation, _ := a["variationData"].([]byte)
+		capture, err = w.BeginCapture(o.Times, o.Solo, variation)
+		return nil, err
+	})
+	if err != nil {
+		return mcp.Result{}, err
+	}
+	order := o.Order()
+	sheet := image.NewRGBA(image.Rect(0, 0, o.Width, o.Height))
+	draw.Draw(sheet, sheet.Bounds(), image.Black, image.Point{}, draw.Src)
+	frames := make([]session.Args, len(order))
+	for _, i := range order {
+		var frame session.Args
+		for frame == nil {
+			raw, err := l.main(ctx, func() (any, error) { return capture.Sample(&o.Times[i]) })
+			if err != nil {
+				return mcp.Result{}, err
+			}
+			frame = raw.(session.Args)
+		}
+		shot, err := aidriver.Capture(ctx, ed.host, session.Args{"target": "window", "settle": cmp.Or[any](a["settle"], 3)})
+		if err != nil {
+			return mcp.Result{}, err
+		}
+		img, err := png.Decode(bytes.NewReader(shot.PNG))
+		if err != nil {
+			return mcp.Result{}, err
+		}
+		raw, err := l.main(ctx, func() (any, error) {
+			if _, err := capture.Sample(nil); err != nil {
+				return nil, err
+			}
+			x, y, w, h := ed.stageView.ViewportRect()
+			sx := float32(img.Bounds().Dx()) / float32(ed.host.Window.Width())
+			sy := float32(img.Bounds().Dy()) / float32(ed.host.Window.Height())
+			return image.Rect(int(x*sx), int(y*sy), int((x+w)*sx), int((y+h)*sy)).Intersect(img.Bounds()), nil
+		})
+		if err != nil {
+			return mcp.Result{}, err
+		}
+		src := raw.(image.Rectangle)
+		if src.Empty() {
+			return mcp.Result{}, errors.New("empty VFX viewport")
+		}
+		// Keep the viewport aspect ratio even for tall or narrow sheet cells.
+		w, h := o.Width/o.Columns, o.Height/o.Rows()
+		dw, dh := max(1, min(w, h*src.Dx()/src.Dy())), max(1, min(h, w*src.Dy()/src.Dx()))
+		x, y := i%o.Columns*w+(w-dw)/2, i/o.Columns*h+(h-dh)/2
+		draw.ApproxBiLinear.Scale(sheet, image.Rect(x, y, x+dw, y+dh), img, src, draw.Src, nil)
+		frames[i] = frame
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, sheet); err != nil {
+		return mcp.Result{}, err
+	}
+	meta := session.Args{"target": "vfx", "name": frames[0]["name"], "renderer": "Vulkan editor viewport",
+		"width": o.Width, "height": o.Height, "rows": o.Rows(), "columns": o.Columns, "frames": frames, "solo": o.Solo}
+	if len(frames) == 1 {
+		meta["time"] = o.Times[0]
+	}
+	return mcp.Result{Data: meta, PNG: buf.Bytes()}, ctx.Err()
+}

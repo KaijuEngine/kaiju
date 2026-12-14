@@ -119,8 +119,14 @@ var tools = []tool{
 		"query": {"string", "Namespace or search term."},
 	}, nil}},
 	{"capture", "Capture a rendered frame as a PNG image.", schema{"object", map[string]property{
-		"target":    {"string", "Editor, viewport, ui, game window or offline geometry pass."},
-		"time":      {"number", "Sample the offscreen scene's transform clips at this time in seconds."},
+		"target":    {"string", "Editor, viewport, ui, vfx, game window or offline geometry pass."},
+		"time":      {"number", "Sample VFX or offscreen transform clips at this time in seconds."},
+		"times":     {"array", "VFX contact sheet sample times in seconds, in row-major order (up to 16)."},
+		"columns":   {"integer", "Columns for a VFX contact sheet."},
+		"layer":     {"string", "Isolate a VFX layer by its exact name."},
+		"path":      {"string", "Headless VFX asset path under Content/."},
+		"id":        {"string", "Headless VFX asset ID."},
+		"span":      {"number", "Vertical world-space span of the headless VFX preview."},
 		"width":     {"integer", "Offscreen width in pixels."},
 		"height":    {"integer", "Offscreen height in pixels."},
 		"camera":    {"string", "Offscreen camera ID or name."},
@@ -150,7 +156,7 @@ func validate(name string, args json.RawMessage) error {
 			}
 			var n int64
 			var number float64
-			if prop.Type == "number" && (string(value) == "null" || json.Unmarshal(value, &number) != nil) || prop.Type == "object" && value[0] != '{' || prop.Type == "string" && value[0] != '"' ||
+			if prop.Type == "array" && value[0] != '[' || prop.Type == "number" && (string(value) == "null" || json.Unmarshal(value, &number) != nil) || prop.Type == "object" && value[0] != '{' || prop.Type == "string" && value[0] != '"' ||
 				prop.Type == "integer" && (string(value) == "null" || json.Unmarshal(value, &n) != nil) {
 				return fmt.Errorf("%s must be of type %s", key, prop.Type)
 			}

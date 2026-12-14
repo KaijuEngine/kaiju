@@ -21,7 +21,14 @@
 	"go.testEnvVars": {
 		"CGO_LDFLAGS": "-lgdi32 -lXInput"
 	},
+	"json.schemas": [
+		{
+			"fileMatch": ["*.vfx"],
+			"url": "./src/vfx/effect.schema.json"
+		}
+	],
 	"files.associations": {
+		"*.vfx": "json",
 		"*.h": "c",
 		"stdint.h": "c",
 		"wchar.h": "c",

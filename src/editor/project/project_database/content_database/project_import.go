@@ -20,7 +20,7 @@ import (
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/fbx"
-	"kaijuengine.com/rendering/vfx"
+	"kaijuengine.com/vfx"
 )
 
 // ProjectImport is a read-only snapshot of one source and any companions.
@@ -196,16 +196,12 @@ func validateImport(name string, data []byte) error {
 			refs = append(refs, v)
 		}
 		return validateReferences(refs)
-	case ".particles":
-		var emitters vfx.ParticleSystemSpec
-		if err := json.Unmarshal(data, &emitters); err != nil || emitters == nil {
-			return errors.New("expected an array of particle emitters")
+	case ".vfx":
+		report, err := vfx.Validate(data)
+		if err != nil {
+			return err
 		}
-		for _, e := range emitters {
-			if err := validateReferences([]string{string(e.Texture)}); err != nil {
-				return err
-			}
-		}
+		return validateReferences(append(report.Textures, report.Meshes...))
 	case ".wav":
 		if len(data) < 12 || string(data[:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
 			return errors.New("invalid WAV header")

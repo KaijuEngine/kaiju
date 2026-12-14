@@ -16,7 +16,7 @@ type Html string
 type Material string
 type Mesh string
 type Music string
-type ParticleSystem string
+type Effect string
 type RenderPass string
 type ShaderPipeline string
 type Shader string
@@ -33,7 +33,7 @@ func init() {
 	pod.Register(Material(""))
 	pod.Register(Mesh(""))
 	pod.Register(Music(""))
-	pod.Register(ParticleSystem(""))
+	pod.Register(Effect(""))
 	pod.Register(RenderPass(""))
 	pod.Register(ShaderPipeline(""))
 	pod.Register(Shader(""))

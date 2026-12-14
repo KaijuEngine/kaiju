@@ -9,11 +9,13 @@ package editor
 import (
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
+	"kaijuengine.com/editor/editor_workspace/vfx_workspace"
 	"kaijuengine.com/platform/hid"
 )
 
 const (
 	ActionEditorSaveStage   editor_action.ActionID = "editor.saveStage"
+	ActionVFXSave           editor_action.ActionID = "vfx.save"
 	ActionEditorUndo        editor_action.ActionID = "editor.undo"
 	ActionEditorRedo        editor_action.ActionID = "editor.redo"
 	ActionEditorOpenPalette editor_action.ActionID = "editor.openActionPalette"
@@ -39,6 +41,16 @@ func registerEditorActions(ed *Editor, mustRegister editorActionRegistrar) {
 		Visible:           true,
 		RequiredWorkspace: stage_workspace.ID,
 	}, ed.actionSaveStage, ed.stageCanRun)
+	mustRegister(editor_action.Definition{
+		ID: ActionVFXSave, Label: "Save Effect", Category: "VFX",
+		Description:       "Save the current effect in Content.",
+		RequiredWorkspace: vfx_workspace.ID, Visible: true,
+		UndoPolicy: editor_action.UndoPolicyNone,
+		DefaultBindings: []editor_action.ActionBinding{{
+			Action: ActionVFXSave, Enabled: true,
+			Chord: editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyS)}, CtrlOrMeta: true},
+		}},
+	}, ed.actionSaveEffect, nil)
 	mustRegister(editor_action.Definition{
 		ID:          ActionEditorUndo,
 		Label:       "Undo",
@@ -90,12 +102,31 @@ func (ed *Editor) actionSaveStage(editor_action.Context, editor_action.Request) 
 	return editor_action.Success("stage save requested")
 }
 
+func (ed *Editor) actionSaveEffect(editor_action.Context, editor_action.Request) editor_action.Result {
+	w, ok := ed.currentWorkspace.(*vfx_workspace.Workspace)
+	if !ok {
+		return editor_action.Failure("Open the VFX workspace to save an effect")
+	}
+	if err := w.Save(false); err != nil {
+		return editor_action.Failure(err.Error())
+	}
+	return editor_action.Success("effect saved")
+}
+
 func (ed *Editor) actionUndo(editor_action.Context, editor_action.Request) editor_action.Result {
+	if w, ok := ed.currentWorkspace.(*vfx_workspace.Workspace); ok {
+		w.Undo()
+		return editor_action.Success("undo effect edit")
+	}
 	ed.history.Undo()
 	return editor_action.Success("undo")
 }
 
 func (ed *Editor) actionRedo(editor_action.Context, editor_action.Request) editor_action.Result {
+	if w, ok := ed.currentWorkspace.(*vfx_workspace.Workspace); ok {
+		w.Redo()
+		return editor_action.Success("redo effect edit")
+	}
 	ed.history.Redo()
 	return editor_action.Success("redo")
 }

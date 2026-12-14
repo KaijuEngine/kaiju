@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "name": "Lantern Glen",
+  "seed": 3469,
+  "wind": [0.11, 0, -0.035],
+  "recipes": {
+    "firefly": {
+      "capacity": 68, "rate": 14, "lifetime": [2.7, 4.8], "offset": [0, 0.44, 0],
+      "radius": 2.05, "velocity": [0, 0.28, 0], "spread": [0.14, 0.22, 0.12], "windResponse": 0.5,
+      "motion": [
+        {"type": "turbulence", "strength": 0.89, "frequency": 1.4, "speed": 1.15},
+        {"type": "drag", "strength": 0.42}
+      ],
+      "appearance": {
+        "shape": "sprite", "texture": "builtin/vfx/soft_glow", "blend": "additive",
+        "size": [0.02, 0.23, 0.09, 0.15, 0.07, 0.27, 0.13, 0.03],
+        "color": ["#ffd722", "#b6ff13", "#ffda12", "#ff7901"],
+        "opacity": [0, 1, 0.21, 0.93, 0.18, 1, 0.4, 0], "emission": 1.7
+      }
+    }
+  },
+  "layers": [
+    {
+      "name": "Pool mist", "capacity": 40, "rate": 7, "lifetime": [3.4, 5.4],
+      "offset": [-0.58, 0.24, 0], "radius": 2.1, "velocity": [0.08, 0.035, 0],
+      "spread": [0.08, 0.02, 0.06], "windResponse": 0.68,
+      "appearance": {
+        "shape": "sprite", "texture": "builtin/vfx/smoke_dense", "softDistance": 0.44, "aspect": 0.42,
+        "size": [1.2, 2.3, 3.1, 3.6], "opacity": [0, 0.21, 0.13, 0],
+        "color": ["#2c8d91", "#125c78", "#0d3152"]
+      }
+    },
+    {"name": "Lanterns", "recipe": "firefly"},
+    {
+      "name": "High glints", "recipe": "firefly", "offset": [0, 1.4, 0],
+      "capacity": 16, "rate": 3, "radius": 1.7,
+      "appearance": {
+        "texture": "builtin/vfx/spark", "size": [0.02, 0.16, 0.07, 0.21, 0.02],
+        "color": ["#b1ffee", "#33ffc3", "#15b5c6"], "emission": 1.21
+      }
+    },
+    {
+      "name": "Pollen", "capacity": 208, "rate": 52, "lifetime": [1.7, 3.9],
+      "offset": [0, 0.15, 0], "radius": 2.7, "velocity": [0, 0.38, 0], "spread": [0.15, 0.25, 0.12],
+      "windResponse": 0.7, "motion": [{"type": "turbulence", "strength": 0.24, "frequency": 2.2, "speed": 0.4}],
+      "appearance": {
+        "shape": "glow", "blend": "additive", "size": [0.012, 0.037, 0.018],
+        "color": ["#75fff2", "#3ccbba", "#358b93"], "opacity": [0, 0.76, 0.4, 0]
+      }
+    }
+  ]
+}

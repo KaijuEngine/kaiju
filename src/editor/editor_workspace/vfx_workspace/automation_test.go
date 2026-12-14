@@ -1,0 +1,185 @@
+package vfx_workspace
+
+import (
+	"bytes"
+	"errors"
+	"slices"
+	"testing"
+
+	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/authoring/vfxdoc"
+	"kaijuengine.com/editor/editor_workspace"
+	db "kaijuengine.com/editor/project/project_database/content_database"
+	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/vfx"
+)
+
+type draftEditor struct {
+	editor_workspace.WorkspaceEditorInterface
+	cache *db.Cache
+	fs    *pfs.FileSystem
+}
+
+func (e draftEditor) Cache() *db.Cache                   { return e.cache }
+func (e draftEditor) ProjectFileSystem() *pfs.FileSystem { return e.fs }
+
+func TestArtistSavesDraftAtRequestedPath(t *testing.T) {
+	w := headlessWorkspace(t)
+	fs, err := pfs.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fs.Close()
+	cache := db.New()
+	w.ed = draftEditor{w.ed, &cache, &fs}
+	const path = "Content/Spells/Twin.vfx"
+	w.pendingPath = path
+	if err = w.Save(false); err != nil || w.sourcePath() != path || w.assetID == "" || w.pendingPath != "" {
+		t.Fatal("first save lost the intended path or ID", err)
+	}
+	disk, err := fs.ReadFile(path)
+	if err != nil || !bytes.Equal(w.model.Data(), disk) {
+		t.Fatal("saved a different draft", err)
+	}
+	w.assetID, w.pendingPath = "", path
+	if err = w.Save(false); err == nil || w.pendingPath != path {
+		t.Fatal("overwrote concurrent file")
+	}
+}
+
+func TestPrivateSourceIsOneUndoStep(t *testing.T) {
+	doc, err := vfxdoc.NewDraft(vfx.CampfireSource())
+	if err != nil || !doc.Dirty() {
+		t.Fatal("new preview should be unsaved", err)
+	}
+	doc.MarkSaved()
+	if err := doc.AddRecipe("builtin/spiral", "Previous"); err != nil || !doc.Undo() {
+		t.Fatal("failed to create redo branch", err)
+	}
+	before := bytes.Clone(doc.Data())
+	next := []byte(`{"version":1,"name":"New","layers":[{"name":"A","recipe":"builtin/spiral"},{"name":"B","recipe":"builtin/shockwave"}]}`)
+	binds := 0
+	doc.SetCheck(func(*vfx.Plan) error { binds++; return nil })
+	if _, err := doc.WithSource([]byte("invalid")); err == nil {
+		t.Fatal("accepted invalid replacement")
+	}
+	draft, err := doc.WithSource(next)
+	if err != nil || !draft.Dirty() || binds != 0 {
+		t.Fatal("candidate bound before publication", err, binds)
+	}
+	clear(next)
+	if !doc.Redo() || doc.Recipe(doc.Plan().Layers()-1) != "builtin/spiral" || !doc.Undo() {
+		t.Fatal("preparing a private edit mutated live redo history")
+	}
+	if !draft.Undo() || draft.CanUndo() || !bytes.Equal(before, draft.Data()) || !draft.Redo() ||
+		draft.Recipe(1) != "builtin/shockwave" || binds != 4 {
+		t.Fatal("authored source, history, or binder lost")
+	}
+}
+
+func TestLiveDraftSafetyAndControls(t *testing.T) {
+	w := headlessWorkspace(t)
+	p := bindPreview(t, &w.player, *w.model.Effect(), true)
+	w.baseline = w.model.Data()
+	state, err := w.AutomationState(true)
+	if err != nil || state["baseline"] != nil {
+		t.Fatal("unexpected disk baseline", err)
+	}
+	if state["execution"].(map[string]any)["Smoke"] != "cpu" {
+		t.Fatal("missing execution path for live layer")
+	}
+	clear(state["data"].([]byte))
+	if !bytes.Equal(w.model.Data(), vfx.CampfireSource()) {
+		t.Fatal("snapshot borrowed live bytes")
+	}
+	if err := w.model.Edit(func(e *vfx.Effect) { e.Name = "Artist" }); err != nil {
+		t.Fatal(err)
+	}
+	d := authoring.VFXDraft{Data: bytes.Clone(w.model.Data())}
+	publish := func(o PreviewOptions) error { return w.Publish(&d, o, nil) }
+	if publish(PreviewOptions{}) == nil || publish(PreviewOptions{Revision: state["revision"].(string)}) == nil {
+		t.Fatal("overwrote unacknowledged or stale edits")
+	}
+	rev := w.revision()
+	o := PreviewOptions{Revision: rev, Time: new(2.0), Solo: []string{"Smoke", "Sparks"}}
+	w.shift = w.element("scrub")
+	if publish(o) == nil {
+		t.Fatal("published over an active drag")
+	}
+	w.shift = nil
+	if err := publish(o); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, &w.player)
+	if !w.player.paused || w.player.frame != 120 {
+		t.Fatal("wrong playhead")
+	}
+	for i, visible := range p.visible {
+		if visible != slices.Contains(o.Solo, w.model.Plan().LayerName(i)) {
+			t.Fatal("solo visibility not applied", i)
+		}
+	}
+	if publish(PreviewOptions{Revision: rev, Time: new(-1.0)}) == nil ||
+		publish(PreviewOptions{Revision: rev, Solo: []string{"No such layer"}}) == nil ||
+		w.player.frame != 120 || !w.player.paused {
+		t.Fatal("invalid playback request changed preview")
+	}
+	if err := w.Publish(&authoring.VFXDraft{}, PreviewOptions{Playing: new(true), Solo: []string{}}, nil); err != nil ||
+		w.player.paused || slices.Contains(p.visible, false) || w.revision() != rev {
+		t.Fatal("playback controls modified the document", err)
+	}
+	conflict := errors.New("conflict")
+	if err := w.Publish(&d, o, func() error { return conflict }); !errors.Is(err, conflict) ||
+		!w.model.Dirty() || w.revision() != rev || w.player.paused {
+		t.Fatal("failed write was published", err)
+	}
+	if err := w.Publish(&d, o, func() error { d.ID = "asset"; return nil }); err != nil ||
+		w.model.Dirty() || w.assetID != "asset" || !bytes.Equal(w.baseline, d.Data) {
+		t.Fatal("save did not become new baseline", err)
+	}
+}
+
+func TestCapturePreservesLivePreview(t *testing.T) {
+	w := headlessWorkspace(t)
+	p := bindPreview(t, &w.player, *w.model.Effect(), true)
+	w.player.seek(2.2)
+	w.player.reverseWind()
+	w.player.toggleMute(1)
+	settle(t, &w.player)
+	w.player.fraction = .58
+	live := slices.Clone(p.Sprites(0))
+	visible := slices.Clone(p.visible)
+	plan, err := vfx.Compile(vfx.NewEffect("Private", vfx.Shockwave("A"), vfx.Spiral("B")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := plan.NewPool(1)
+	player, _ := pool.Acquire()
+	copy := &testPreview{player, make([]bool, plan.Layers())}
+	c := w.beginCapture(copy, plan, 3, []string{"A"})
+	if slices.Contains(p.visible, true) || !slices.Equal(copy.visible, []bool{true, false}) {
+		t.Fatal("mixed artist and temporary drawings")
+	}
+	if sample, err := c.Sample(new(1.0)); sample != nil || err != nil {
+		t.Fatal("captured before seek settled", err)
+	}
+	settle(t, &c.player)
+	if sample, err := c.Sample(nil); err != nil || sample["tick"] != 60 || sample["name"] != "Private" {
+		t.Fatal(sample, err)
+	}
+	if _, err := c.Sample(new(0.0)); err != nil {
+		t.Fatal(err)
+	}
+	c.player.update(0, matrix.Vec3{})
+	if sample, err := c.Sample(nil); err != nil || sample["tick"] != 0 || sample["visible"] != 1 {
+		t.Fatal(sample, err)
+	}
+	c.Close()
+	c.Close()
+	if _, err := c.Sample(nil); err == nil || copy.Valid() || !p.Valid() ||
+		w.player.fraction != .58 || w.player.target != 132 || !w.player.paused ||
+		!slices.Equal(live, p.Sprites(0)) || !slices.Equal(visible, p.visible) {
+		t.Fatal("capture leaked or changed the artist's transport")
+	}
+}

@@ -55,19 +55,8 @@ func (t *TransformationManager) Initialize(stageView *StageView, history *mement
 	t.translateTool.Initialize(stageView.host, stageView)
 	t.rotationTool.Initialize(stageView.host, stageView)
 	t.scalingTool.Initialize(stageView.host, stageView)
-	t.manager = &stageView.manager
+	t.trackSelection(&stageView.manager)
 	t.history = history
-	t.manager.OnEntitySelected.Add(func(e *editor_stage_manager.StageEntity) {
-		t.currentTool = ToolStateNone
-		t.setToolState(t.currentTool, e.Transform.Position())
-	})
-	t.manager.OnEntityDeselected.Add(func(e *editor_stage_manager.StageEntity) {
-		if !t.manager.HasSelection() {
-			t.translateTool.Hide()
-			t.rotationTool.Hide()
-			t.scalingTool.Hide()
-		}
-	})
 	t.translateTool.OnDragStart.Add(t.translateStart)
 	t.translateTool.OnDragMove.Add(t.translateMove)
 	t.translateTool.OnDragEnd.Add(t.translateEnd)
@@ -80,6 +69,13 @@ func (t *TransformationManager) Initialize(stageView *StageView, history *mement
 	stageView.camera.OnModeChange.Add(t.cameraModeChanged)
 }
 
+func (t *TransformationManager) trackSelection(manager *editor_stage_manager.StageManager) {
+	t.manager = manager
+	refresh := func(*editor_stage_manager.StageEntity) { t.RefreshToolVisibility() }
+	manager.OnEntitySelected.Add(refresh)
+	manager.OnEntityDeselected.Add(refresh)
+}
+
 func (t *TransformationManager) cameraModeChanged(mode editor_controls.EditorCameraMode) {
 	t.translateTool.SetDimensions(mode)
 	t.rotationTool.SetDimensions(mode)
@@ -87,19 +83,24 @@ func (t *TransformationManager) cameraModeChanged(mode editor_controls.EditorCam
 }
 
 func (t *TransformationManager) RefreshToolVisibility() {
-	pos := matrix.Vec3NaN()
-	hasSelection := t.manager != nil && t.manager.HasSelection()
-	if hasSelection {
-		pos = t.manager.LastSelected().Transform.Position()
+	t.translateTool.Hide()
+	t.rotationTool.Hide()
+	t.scalingTool.Hide()
+	if t.manager == nil || !t.manager.HasSelection() || t.currentTool == ToolStateNone {
+		return
 	}
-	t.refreshToolVisibilityAt(hasSelection, pos)
-}
-
-func (t *TransformationManager) refreshToolVisibilityAt(hasSelection bool, pos matrix.Vec3) {
-	if !hasSelection {
-		pos = matrix.Vec3NaN()
+	pos := t.manager.LastSelected().Transform.WorldPosition()
+	if pos.IsNaN() {
+		return
 	}
-	t.showToolState(t.currentTool, pos)
+	switch t.currentTool {
+	case ToolStateMove:
+		t.translateTool.Show(pos)
+	case ToolStateRotate:
+		t.rotationTool.Show(pos)
+	case ToolStateScale:
+		t.scalingTool.Show(pos)
+	}
 }
 
 func (t *TransformationManager) Update(host *engine.Host, proj *project.Project) {
@@ -112,44 +113,18 @@ func (t *TransformationManager) Update(host *engine.Host, proj *project.Project)
 		t.scalingTool.Update(host, snap, ss.ScaleIncrement)
 }
 
-func (t *TransformationManager) EnableTranslationTool() {
-	if !t.manager.HasSelection() {
-		return
-	}
-	t.showToolState(ToolStateMove, t.manager.LastSelected().Transform.Position())
-}
-
 func (t *TransformationManager) EnableToolState(state ToolState) bool {
-	if !t.manager.HasSelection() {
+	if state > ToolStateScale {
 		return false
 	}
-	t.setToolState(state, t.manager.LastSelected().Transform.Position())
-	return true
-}
-
-func (t *TransformationManager) setToolState(state ToolState, pos matrix.Vec3) {
 	if t.currentTool == state {
 		state = ToolStateNone
 	}
-	t.showToolState(state, pos)
-}
-
-func (t *TransformationManager) showToolState(state ToolState, pos matrix.Vec3) {
-	t.translateTool.Hide()
-	t.rotationTool.Hide()
-	t.scalingTool.Hide()
 	t.currentTool = state
-	if !pos.IsNaN() {
-		switch t.currentTool {
-		case ToolStateNone:
-		case ToolStateMove:
-			t.translateTool.Show(pos)
-		case ToolStateRotate:
-			t.rotationTool.Show(pos)
-		case ToolStateScale:
-			t.scalingTool.Show(pos)
-		}
+	if t.manager != nil && t.manager.HasSelection() {
+		t.RefreshToolVisibility()
 	}
+	return true
 }
 
 func (t *TransformationManager) translateStart(pos matrix.Vec3) {
@@ -206,7 +181,7 @@ func (t *TransformationManager) rotateSpin(rot matrix.Vec4) {
 		return
 	}
 	angle := matrix.Deg2Rad(rot.W())
-	pivot := t.memento.toolTarget.Transform.Position()
+	pivot := t.memento.toolTarget.Transform.WorldPosition()
 	rotMat := matrix.Mat4Identity()
 	rotMat.Rotate(rot.AsVec3().Scale(rot.W()))
 	sel := t.manager.HierarchyRespectiveSelection()

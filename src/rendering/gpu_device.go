@@ -29,6 +29,7 @@ type GPUDevice struct {
 	temporal                   gpuTemporal
 	shadowScroll               gpuShadowScroll
 	static                     staticInstanceCompute
+	vfx                        vfxCompute
 	PhysicalDevice             GPUPhysicalDevice
 	LogicalDevice              GPULogicalDevice
 	Painter                    GPUPainter
@@ -125,21 +126,19 @@ func (g *GPUDevice) Screenshot() ([]byte, error) {
 	if !s.IsValid() || len(s.Images) == 0 {
 		return nil, fmt.Errorf("cannot capture screenshot without a valid swap chain")
 	}
-	if g.PhysicalDevice.SurfaceCapabilities.SupportedUsageFlags&gpu_types.ImageUsageTransferSrcBit == 0 {
-		return nil, fmt.Errorf("swap chain images do not support transfer source usage")
+	// Present releases the acquired image to the window system. Read the
+	// renderer-owned source of the final blit instead. Target views run
+	// first, so the swapchain view leaves its composite in this attachment.
+	pass := g.LogicalDevice.renderPassCache[combineRenderPassName]
+	if pass == nil || len(pass.textures) == 0 {
+		return nil, fmt.Errorf("no composited frame available for screenshot")
 	}
-	frame := g.Painter.currentFrame - 1
-	if frame < 0 {
-		frame = len(s.Images) - 1
+	color := &pass.textures[0]
+	id := &color.TextureId
+	if !id.IsValid() || id.Width != int(s.Extent.X()) || id.Height != int(s.Extent.Y()) || id.Format != s.Images[0].Format {
+		return nil, fmt.Errorf("screenshot composite does not match the current swap chain")
 	}
-	idxSF := g.Painter.imageIndex[frame]
-	if int(idxSF) >= len(s.Images) {
-		return nil, fmt.Errorf("last frame references swap chain image %d, but only %d images exist", idxSF, len(s.Images))
-	}
-	if !g.FlushForReadback() {
-		return nil, fmt.Errorf("failed to flush pending GPU commands before screenshot readback")
-	}
-	return g.textureReadImpl(&s.Images[idxSF])
+	return g.TextureRead(color)
 }
 
 // ScreenshotRGBA captures the last presented frame and returns its pixels in

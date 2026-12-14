@@ -40,7 +40,7 @@ func testContentLibrary(host *engine.Host) {
 	}
 	must(ed.Cache().SetFolder("Content/Environment"))
 	const icons = "src/editor/editor_embedded_content/editor_content/editor/textures/icons"
-	files := []string{"Texture", "Material", "Mesh", "Shader", "Stage", "Music", "Sound", "Html", "Template", "Font", "Css", "ShaderPipeline", "RenderPass", "Spv", "ParticleSystem"}
+	files := []string{"Texture", "Material", "Mesh", "Shader", "Stage", "Music", "Sound", "Html", "Template", "Font", "Css", "ShaderPipeline", "RenderPass", "Spv", "Effect"}
 	var first string
 	for i, name := range files {
 		path, err := filepath.Abs(filepath.Join(icons, name+".png"))

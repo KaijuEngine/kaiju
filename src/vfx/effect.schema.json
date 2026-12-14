@@ -1,0 +1,251 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Kaiju effect (.vfx)",
+  "description": "A version 1 effect. Time is in seconds at 60 ticks per second. Run vfx.Parse to resolve names and check the merged layers, timing and total capacity.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "name", "layers"],
+  "properties": {
+    "$schema": { "type": "string", "description": "Optional schema location for your editor." },
+    "version": { "const": 1 },
+    "name": { "$ref": "#/$defs/name" },
+    "seed": {
+      "description": "Each layer gets an independent random stream from this seed and its name.",
+      "type": "integer", "minimum": 0, "maximum": 18446744073709551615, "default": 0
+    },
+    "wind": { "$ref": "#/$defs/vector", "description": "Acceleration scaled by each layer's windResponse." },
+    "markers": {
+      "description": "Named times shared by emission.at and burst.at.",
+      "type": "object", "maxProperties": 128,
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": { "$ref": "#/$defs/seconds" },
+      "examples": [{ "release": 1.6, "afterglow": 2.2 }]
+    },
+    "recipes": {
+      "description": "Local templates. Each value is a complete layer without a name or recipe. The builtin/ prefix is reserved.",
+      "type": "object", "maxProperties": 128,
+      "propertyNames": { "$ref": "#/$defs/localName" },
+      "additionalProperties": {
+        "$ref": "#/$defs/layer",
+        "properties": { "name": false, "recipe": false }
+      }
+    },
+    "layers": {
+      "description": "Each name must be unique. Total capacity, including expanded beam and ribbon segments, may not exceed 4,194,304.",
+      "type": "array", "minItems": 1, "maxItems": 128,
+      "items": { "$ref": "#/$defs/layer", "required": ["name"] }
+    }
+  },
+  "examples": [
+    {
+      "version": 1, "name": "Arcane release", "seed": 42,
+      "markers": { "release": 1.6 },
+      "layers": [
+        { "name": "Charge", "recipe": "builtin/spiral" },
+        { "name": "Pulse", "recipe": "builtin/shockwave", "emission": { "at": "release" } }
+      ]
+    },
+    {
+      "version": 1, "name": "Twin embers",
+      "recipes": {
+        "ember": {
+          "capacity": 24, "rate": 12, "lifetime": [0.7, 1.6], "velocity": [0, 1, 0],
+          "appearance": { "shape": "glow", "size": [0.1, 0.02], "color": ["#ff8a12"] }
+        }
+      },
+      "layers": [
+        { "name": "Left", "recipe": "ember", "offset": [-0.3, 0, 0] },
+        { "name": "Right", "recipe": "ember", "offset": [0.3, 0, 0], "appearance": { "color": ["#99bbff"] } }
+      ]
+    }
+  ],
+  "$defs": {
+    "name": { "type": "string", "pattern": "\\S" },
+    "localName": { "$ref": "#/$defs/name", "not": { "pattern": "^builtin/" } },
+    "seconds": { "type": "number", "minimum": 0, "maximum": 3600 },
+    "vector": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+    "layer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "recipe": {
+          "description": "Start with a built-in or local recipe. Override individual layer, emission or appearance fields. Arrays and flipbook replace the complete value.",
+          "anyOf": [
+            { "enum": ["builtin/smoke", "builtin/sparks", "builtin/spiral", "builtin/shockwave", "builtin/beam", "builtin/ribbon", "builtin/mesh", "builtin/decal", "builtin/distortion", "builtin/light"] },
+            { "$ref": "#/$defs/localName" }
+          ]
+        },
+        "capacity": {
+          "description": "Maximum live particles. Excess births are dropped.",
+          "type": "integer", "minimum": 1, "maximum": 4194304
+        },
+        "rate": {
+          "description": "Births per second in addition to bursts. Use zero for burst-only emission.",
+          "type": "number", "minimum": 0, "maximum": 4194304
+        },
+        "lifetime": {
+          "description": "Minimum and maximum lifetime in seconds, in that order.",
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 3600 }
+        },
+        "offset": { "$ref": "#/$defs/vector", "description": "XYZ displacement from the emitter." },
+        "radius": { "type": "number", "minimum": 0, "description": "Spawn radius. Zero emits from a point." },
+        "velocity": { "$ref": "#/$defs/vector", "description": "Initial XYZ velocity in world units per second." },
+        "spread": {
+          "$ref": "#/$defs/vector", "items": { "minimum": 0 },
+          "description": "Random velocity half-range on each axis."
+        },
+        "acceleration": { "$ref": "#/$defs/vector", "description": "XYZ acceleration in world units per second squared." },
+        "windResponse": { "type": "number", "description": "Multiplier for the effect's wind. Zero ignores wind." },
+        "emission": { "$ref": "#/$defs/emission" },
+        "motion": {
+          "description": "Applied in order before acceleration and wind.",
+          "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/motion" }
+        },
+        "appearance": { "$ref": "#/$defs/appearance" }
+      },
+      "if": { "not": { "required": ["recipe"] } },
+      "then": {
+        "required": ["capacity", "lifetime", "appearance"],
+        "anyOf": [
+          { "required": ["rate"], "properties": { "rate": { "exclusiveMinimum": 0 } } },
+          {
+            "required": ["emission"],
+            "properties": {
+              "emission": { "required": ["bursts"], "properties": { "bursts": { "minItems": 1 } } }
+            }
+          }
+        ],
+        "properties": {
+          "emission": {
+            "if": { "required": ["loop"], "properties": { "loop": { "const": true } } },
+            "then": { "required": ["duration"], "properties": { "duration": { "exclusiveMinimum": 0 } } }
+          },
+          "appearance": {
+            "required": ["shape", "color", "size"],
+            "if": {
+              "anyOf": [
+                { "required": ["flipbook"] },
+                { "properties": { "shape": { "const": "sprite" } } }
+              ]
+            },
+            "then": { "required": ["texture"], "properties": { "texture": { "minLength": 1 } } }
+          }
+        }
+      }
+    },
+    "emission": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "at": { "type": "string", "description": "Marker for the first cycle. Empty starts at time zero." },
+        "delay": { "$ref": "#/$defs/seconds", "description": "Additional wait before the first cycle only." },
+        "duration": { "$ref": "#/$defs/seconds", "description": "Cycle length. Zero runs indefinitely." },
+        "loop": { "type": "boolean", "description": "Repeat the schedule. Requires a positive duration." },
+        "shape": {
+          "enum": ["disk", "ring", "sphere", "ball", ""],
+          "description": "Spawn on an XZ disk (default), XZ ring, sphere surface or inside a ball."
+        },
+        "bursts": {
+          "description": "Extra births relative to each cycle. Bursts must fall before its end after tick rounding.",
+          "type": "array", "maxItems": 4096, "items": { "$ref": "#/$defs/burst" }
+        }
+      }
+    },
+    "burst": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["count"],
+      "properties": {
+        "at": { "type": "string", "description": "Marker relative to the cycle start. Empty uses the cycle start." },
+        "time": { "$ref": "#/$defs/seconds", "description": "Additional time after the marker or cycle start.", "default": 0 },
+        "count": { "type": "integer", "minimum": 1, "maximum": 4194304 }
+      }
+    },
+    "motion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["drag", "turbulence", "vortex"] },
+        "strength": {
+          "type": "number",
+          "description": "Drag decay rate per second, turbulence acceleration, or signed vortex speed in radians per second (at most half a turn per tick)."
+        },
+        "frequency": { "type": "number", "description": "Turbulence cells per world unit." },
+        "speed": { "type": "number", "description": "Turbulence drift in cells per second." },
+        "seed": { "type": "integer", "minimum": 0, "maximum": 4294967295, "description": "Turbulence field variation." },
+        "axis": { "$ref": "#/$defs/vector", "description": "Vortex axis through the emitter plus offset." }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "vortex" } } },
+          "then": {
+            "required": ["strength", "axis"],
+            "properties": {
+              "axis": { "not": { "const": [0, 0, 0] } },
+              "strength": { "not": { "const": 0 }, "minimum": -188.49556, "maximum": 188.49556 }
+            }
+          },
+          "else": { "properties": { "axis": { "const": [0, 0, 0] }, "strength": { "minimum": 0 } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "turbulence" } } },
+          "then": { "required": ["frequency"], "properties": { "frequency": { "exclusiveMinimum": 0 } } },
+          "else": { "properties": { "frequency": { "const": 0 }, "speed": { "const": 0 }, "seed": { "const": 0 } } }
+        }
+      ]
+    },
+    "appearance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "shape": { "enum": ["glow", "flame", "smoke", "spark", "sigil", "orb", "sprite", "arc", "shard", "shockwave", "beam", "ribbon", "mesh", "decal", "distortion", "light"] },
+        "target": { "$ref": "#/$defs/vector", "description": "Nonzero beam endpoint relative to the emitter plus layer offset." },
+        "turns": { "type": "number", "minimum": -128, "maximum": 128, "description": "Signed helix turns along the beam. Pair with coil." },
+        "coil": { "type": "number", "minimum": 0, "description": "Beam helix radius in world units." },
+        "segments": { "type": "integer", "minimum": 0, "maximum": 256, "description": "Beam subdivisions or ribbon history in ticks. Zero selects automatic sizing." },
+        "mesh": { "type": "string", "not": { "anyOf": [{ "enum": [".", ".."] }, { "pattern": "[/\\\\:]" }] }, "description": "Mesh particle content ID, or empty for the built-in gem." },
+        "blend": { "enum": ["weighted", "additive", ""], "description": "Weighted transparency by default. Additive layers brighten the resolved scene." },
+        "softDistance": {
+          "description": "Fade near opaque geometry over this many world units. Zero disables soft particles.",
+          "type": "number", "anyOf": [{ "const": 0 }, { "minimum": 0.0001, "maximum": 1000 }]
+        },
+        "texture": {
+          "description": "Project texture ID or built-in coverage mask. Use a 4 by 4 flipbook with flame_turbulent. Required for sprite and flipbook. Sprite, mesh and decal use RGBA. Other textured shapes use red as a mask. Light does not accept textures.",
+          "type": "string",
+          "anyOf": [
+            { "enum": ["builtin/vfx/soft_glow", "builtin/vfx/spark", "builtin/vfx/orb", "builtin/vfx/smoke_dense", "builtin/vfx/flame_turbulent", "builtin/vfx/noise_curl", "builtin/vfx/noise_voronoi", "builtin/vfx/energy_arc", "builtin/vfx/shockwave", "builtin/vfx/rune_circle"] },
+            { "not": { "anyOf": [{ "enum": [".", ".."] }, { "pattern": "[/\\\\:]" }] } }
+          ]
+        },
+        "flipbook": { "$ref": "#/$defs/flipbook" },
+        "size": {
+          "description": "Width in world units, or radius for a light. Keys are evenly spaced over particle life.",
+          "type": "array", "minItems": 1, "maxItems": 256, "items": { "type": "number", "minimum": 0 }
+        },
+        "aspect": { "type": "number", "minimum": 0, "description": "Height divided by width. Zero or omitted uses 1." },
+        "color": {
+          "description": "RGB keys evenly spaced over particle life.",
+          "type": "array", "minItems": 1, "maxItems": 256, "items": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" }
+        },
+        "opacity": {
+          "description": "Alpha keys evenly spaced over particle life. Empty or omitted uses 1.",
+          "type": "array", "maxItems": 256, "items": { "type": "number", "minimum": 0, "maximum": 1 }
+        },
+        "emission": { "type": "number", "minimum": 0, "description": "HDR color multiplier. For white distortion this sets peak displacement in pixels per axis, capped at 64. Zero or omitted uses 1." }
+      }
+    },
+    "flipbook": {
+      "description": "One row-major pass over the texture across the particle's lifetime.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["columns", "rows"],
+      "properties": {
+        "columns": { "type": "integer", "minimum": 1, "maximum": 32 },
+        "rows": { "type": "integer", "minimum": 1, "maximum": 32 }
+      }
+    }
+  }
+}

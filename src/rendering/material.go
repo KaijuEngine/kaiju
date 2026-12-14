@@ -17,6 +17,7 @@ import (
 
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/textures"
 )
 
@@ -186,6 +187,11 @@ func (d *MaterialData) CompileExt(assets assets.Database, device *GPUDevice, cop
 		c.renderPass = pass
 	}
 	c.pipelineInfo = sp.Compile(&device.PhysicalDevice)
+	if c.shaderInfo.Vertex == "vfx.vert.spv" {
+		if err := c.validateVFXDepth(); err != nil {
+			return c, err
+		}
+	}
 	shaderConfig, err := assets.ReadText(d.Shader)
 	if err != nil {
 		return c, err
@@ -210,6 +216,23 @@ func (d *MaterialData) CompileExt(assets assets.Database, device *GPUDevice, cop
 		c.Textures[i] = tex
 	}
 	return c, nil
+}
+
+// A custom pass may reuse a built-in name. Validate its VFX depth
+// contract before creating a graphics pipeline against the wrong target.
+func (m *Material) validateVFXDepth() error {
+	r := &m.renderPass.construction
+	if len(r.SubpassDescriptions) > 0 && !m.pipelineInfo.DepthStencil.DepthWriteEnable {
+		s := &r.SubpassDescriptions[0]
+		if len(s.InputAttachmentReferences) > 0 && len(s.DepthStencilAttachment) == 1 {
+			ref := s.InputAttachmentReferences[0]
+			if ref == s.DepthStencilAttachment[0] && ref.Layout == gpu_types.ImageLayoutDepthStencilReadOnlyOptimal &&
+				ref.Attachment < uint32(len(r.AttachmentDescriptions)) && r.AttachmentDescriptions[ref.Attachment].Image.ExistingImage == "opaque.depth" {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("VFX pass %q requires opaque.depth as read-only depth and input attachment 0 with depth writes disabled", r.Name)
 }
 
 func (m *Material) Destroy(device *GPUDevice) {

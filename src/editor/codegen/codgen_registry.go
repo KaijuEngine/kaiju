@@ -40,7 +40,7 @@ func init() {
 	RegisterType[content_id.Material]()
 	RegisterType[content_id.Mesh]()
 	RegisterType[content_id.Music]()
-	RegisterType[content_id.ParticleSystem]()
+	RegisterType[content_id.Effect]()
 	RegisterType[content_id.RenderPass]()
 	RegisterType[content_id.ShaderPipeline]()
 	RegisterType[content_id.Shader]()

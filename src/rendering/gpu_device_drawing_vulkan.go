@@ -119,7 +119,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	for i := range drawings {
 		d := &drawings[i]
 		viewMaterials[i] = g.materialForRenderView(view, d.material)
-		doDrawings[i] = g.writeDrawingDescriptors(viewMaterials[i], d.instanceGroups, lights, &shared, view, layerMask, &split, i)
+		doDrawings[i] = g.writeDrawingDescriptors(viewMaterials[i], d.instanceGroups, renderPass.drawInputs, lights, &shared, view, layerMask, &split, i)
 	}
 	if len(g.static.late) == 0 {
 		split.draw = len(drawings)
@@ -196,7 +196,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 					push = unsafe.Pointer(&scratch.cascade)
 				}
 				if renderPass.queries.slot != nil {
-					class := classifyDraw(shader.data.Fragment, shadow, late)
+					class := renderPass.statisticsClass(shader, shadow, late)
 					if g.profileJungleDraw(&renderPass.queries, class, cmd, groups, shader, push, view, layerMask) {
 						continue
 					}
@@ -362,7 +362,7 @@ func (g *GPUDevice) blitTargetsToRenderTargetImpl(passes []*RenderPass, target *
 }
 
 func (group *DrawInstanceGroup) retireEmptyStatic(retire func(*DrawInstanceViewState)) {
-	if group.static != nil && group.IsEmpty() {
+	if (group.static != nil || group.spriteBatch) && group.IsEmpty() {
 		for _, state := range group.viewStates {
 			retire(state)
 		}
@@ -399,10 +399,17 @@ func (b *drawShadowBindings) prepare(fallback, cube *TextureId) {
 	b.ready = true
 }
 
-func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawInstanceGroup, lights LightsForRender, shadows *drawShadowBindings, view RenderViewFrame, layerMask RenderLayerMask, split *opaqueSplit, drawIndex int) bool {
+func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawInstanceGroup, inputs []vk.DescriptorImageInfo, lights LightsForRender, shadows *drawShadowBindings, view RenderViewFrame, layerMask RenderLayerMask, split *opaqueSplit, drawIndex int) bool {
 	defer tracing.NewRegion("Vulkan.writeDrawingDescriptors").End()
 	batch := &g.Painter.drawScratch.descriptors
 	frame := g.Painter.currentFrame
+	bindings := material.Shader.data.drawInputs
+	for _, b := range bindings {
+		if b.index < 0 || b.index >= len(inputs) || inputs[b.index].ImageView == nil {
+			slog.Error("skipping draw with missing input attachment", "material", material.Id, "input", b.index)
+			return false
+		}
+	}
 	shouldDraw := false
 	for i := range groups {
 		group := &groups[i]
@@ -429,7 +436,13 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			continue
 		}
 		depth := split.candidate(g, view, group, drawIndex, i)
-		if group.static != nil {
+		if group.gpuSprites {
+			if err := g.vfx.prepare(g, state.vfx, group.Mesh.MeshId.indexCount, state.visibleCount); err != nil {
+				slog.Error("failed to prepare GPU particles", "error", err)
+				state.visibleCount = 0
+				continue
+			}
+		} else if group.static != nil {
 			if !g.prepareStatic(group, state, view, lights, material.Shader, depth, &shadows.static) {
 				g.passes.shadowFailed = true
 				state.visibleCount = 0
@@ -479,6 +492,11 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 				seed = shadows.signature
 			}
 		}
+		for _, b := range bindings {
+			seed.AddUint64(uint64(b.binding))
+			seed.AddPointer(unsafe.Pointer(inputs[b.index].ImageView))
+			seed.AddInt(int(inputs[b.index].ImageLayout))
+		}
 		signature := descriptorSignatureForDrawGroup(material, group, state, frame,
 			g.descriptorGeneration, set, globalBuffer, state.boundBuffers, seed)
 		shouldDraw = true
@@ -488,6 +506,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		ds := vk.DescriptorSet(set.Handle)
 		batch.addBuffer(ds, 0, vulkan_const.DescriptorTypeUniformBuffer, bufferInfo(
 			vk.Buffer(globalBuffer.Handle), vk.DeviceSize(unsafe.Sizeof(GlobalShaderData{}))))
+		for _, b := range bindings {
+			batch.addImages(ds, b.binding, vulkan_const.DescriptorTypeInputAttachment, 1)[0] = inputs[b.index]
+		}
 		if texCount > 0 {
 			infos := batch.addImages(ds, 1, vulkan_const.DescriptorTypeCombinedImageSampler, texCount)
 			for j, t := range state.imageInfos {
@@ -661,6 +682,16 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		if !compact {
 			scratch.bindSet(cmd, vk.PipelineLayout(groupLayout.Handle), materialSet)
 		}
+		if group.gpuSprites {
+			mesh := &group.Mesh.MeshId
+			output := vk.Buffer(state.vfx.output.buffer.Handle)
+			scratch.buffers[0], scratch.buffers[1] = vk.Buffer(mesh.vertexBuffer.Handle), output
+			scratch.offsets[0], scratch.offsets[1] = 0, vfxSpriteOffset
+			vk.CmdBindVertexBuffers(cmd, 0, 2, &scratch.buffers[0], &scratch.offsets[0])
+			vk.CmdBindIndexBuffer(cmd, vk.Buffer(mesh.indexBuffer.Handle), 0, vulkan_const.IndexTypeUint32)
+			vk.CmdDrawIndexedIndirect(cmd, output, 0, 1, 20)
+			continue
+		}
 		if state.static != nil {
 			mesh := &group.Mesh.MeshId
 			indexBound := false
@@ -814,6 +845,22 @@ type combinedTargetSpec struct {
 	color         *Texture
 	position      *Texture
 	normal        *Texture
+	distortion    *Texture
+}
+
+const distortionPass = "vfx_distortion"
+const distortionSignatureBytes = 2 * 8 // texture pointer and image view as uint64
+
+// Look only at this view's submitted passes. A cached image may belong to
+// another viewport, or to a previous frame in which the effect was visible.
+func distortionOffsets(passes []*RenderPass) *Texture {
+	for _, p := range passes {
+		if p.construction.Name == distortionPass {
+			image, _ := p.SelectOutputAttachmentWithSuffix(".offset")
+			return image
+		}
+	}
+	return nil
 }
 
 func (g *GPUDevice) combinedTargetSpecs(passes []*RenderPass) []combinedTargetSpec {
@@ -824,9 +871,13 @@ func (g *GPUDevice) combinedTargetSpecs(passes []*RenderPass) []combinedTargetSp
 		return nil
 	}
 	specs := g.Painter.drawScratch.specs[:0]
+	offsets := distortionOffsets(passes)
 	for i, p := range passes {
+		if p.construction.SkipCombine {
+			continue
+		}
 		tex := p.SelectOutputAttachment(g)
-		if tex == nil || p.construction.SkipCombine {
+		if tex == nil {
 			continue
 		}
 		pTex, ok := p.SelectOutputAttachmentWithSuffix(".position")
@@ -844,6 +895,7 @@ func (g *GPUDevice) combinedTargetSpecs(passes []*RenderPass) []combinedTargetSp
 			color:         tex,
 			position:      pTex,
 			normal:        nTex,
+			distortion:    offsets,
 		})
 	}
 	return specs
@@ -874,6 +926,13 @@ func appendCombinedTargetSignature(dst []byte, specs []combinedTargetSpec) []byt
 			}
 		}
 	}
+	// A single offset field is shared by the whole view. Leave the original
+	// scene key as a prefix so the cache can pair the two pipeline variants.
+	if len(specs) != 0 && specs[0].distortion != nil {
+		t := specs[0].distortion
+		dst = binary.LittleEndian.AppendUint64(dst, uint64(uintptr(unsafe.Pointer(t))))
+		dst = binary.LittleEndian.AppendUint64(dst, uint64(uintptr(t.TextureId.View.Handle)))
+	}
 	return dst
 }
 
@@ -887,7 +946,11 @@ func (g *GPUDevice) prepCombinedTargets(passes []*RenderPass) *combinedTargetDra
 	scratch.specs = specs
 	defer clear(specs)
 	scratch.signature = appendCombinedTargetSignature(scratch.signature[:0], specs)
-	combineMat, err := g.Painter.caches.MaterialCache().Material(assets.MaterialDefinitionCombine)
+	id := assets.MaterialDefinitionCombine
+	if specs[0].distortion != nil {
+		id = assets.MaterialDefinitionCombineDistortion
+	}
+	combineMat, err := g.Painter.caches.MaterialCache().Material(id)
 	if err != nil {
 		slog.Error("failed to load the combine material", "error", err)
 		return nil

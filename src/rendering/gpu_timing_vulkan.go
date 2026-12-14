@@ -50,6 +50,7 @@ type gpuTimer struct {
 	previous   time.Duration
 	started    bool
 	enabled    atomic.Bool
+	observers  atomic.Int32
 	mu         sync.Mutex
 	latest     GPUFrameTiming
 	pool       vk.QueryPool
@@ -122,15 +123,31 @@ func (t *gpuTimer) submitted() {
 // SetGPUTimingEnabled requests timestamp collection from the next frame.
 // This can be called from the update thread. Vulkan objects stay render-owned.
 func (g *GPUDevice) SetGPUTimingEnabled(enabled bool) {
-	t := g.timing.Load()
-	for t == nil {
-		if !enabled {
-			return
+	if !enabled && g.timing.Load() == nil {
+		return
+	}
+	g.gpuTimer().enabled.Store(enabled)
+}
+
+func (g *GPUDevice) gpuTimer() *gpuTimer {
+	for {
+		if t := g.timing.Load(); t != nil {
+			return t
 		}
 		g.timing.CompareAndSwap(nil, new(gpuTimer))
-		t = g.timing.Load()
 	}
-	t.enabled.Store(enabled)
+}
+
+// ObserveGPUTiming requests samples until the returned function is called.
+// Temporary profilers must not turn off a developer's existing timestamp stream.
+func (g *GPUDevice) ObserveGPUTiming() func() {
+	t := g.gpuTimer()
+	t.observers.Add(1)
+	return sync.OnceFunc(func() { t.observers.Add(-1) })
+}
+
+func (t *gpuTimer) requested() bool {
+	return t.enabled.Load() || t.observers.Load() > 0
 }
 
 // GPUTiming returns a copy without waiting for the GPU. Sequence remains
@@ -218,7 +235,7 @@ func (g *GPUDevice) recycleGPUTiming(frame int) {
 		return
 	}
 	t.active = nil
-	if !t.enabled.Load() {
+	if !t.requested() {
 		t.slots[frame] = gpuQuerySlot{}
 		return
 	}

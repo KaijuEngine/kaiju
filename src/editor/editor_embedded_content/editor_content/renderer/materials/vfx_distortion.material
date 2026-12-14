@@ -1,0 +1,1 @@
+{"Name":"vfx_distortion","Shader":"vfx_distortion.shader","RenderPass":"vfx_distortion.renderpass","ShaderPipeline":"vfx_additive.shaderpipeline","Textures":[{"Texture":"square.png"}]}

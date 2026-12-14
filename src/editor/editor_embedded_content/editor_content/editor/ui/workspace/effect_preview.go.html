@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+<head>
+<link rel="stylesheet" href="kaiju:theme" />
+<style>
+ :root { --vfx-left: 230px; --vfx-right: 310px; --vfx-track: 218px; }
+ @media (max-height: 800px) { :root { --vfx-track: 202px; } }
+ @media (max-width: 1050px) { :root { --vfx-left: 202px; } }
+ @media (max-width: 1180px) { .wideOnly { display:none; } }
+ .vfxPanel { position:absolute; background-color:#252423; color:#F4F4F5; font-size:13px; z-index:3; }
+ button { height:27px; padding:0 8px; border-radius:4px; font-size:13px; color:#F4F4F5; background-color:#34312F; border:1px solid #504D4A; cursor:pointer; white-space:nowrap; }
+ button:hover { background-color:#494440; }
+ button:disabled { color:#837C78; }
+ button.accent { background-color:#983F30; border-color:#B65441; }
+ button.accent:hover { background-color:#B65441; }
+ input[type="text"], select { height:27px; background-color:#1B1A1A; border:1px solid #494644; border-radius:4px; padding:0 6px; color:#F4F4F5; font-size:13px; }
+ input[type="text"]:focus, select:focus { border-color:#D58066; }
+ .toolRow { display:flex; width:100%; align-items:center; gap:5px; height:34px; }
+ .grow { flex:1; min-width:0; }
+ .toolRow .glyph { font-family:'MaterialIcons-Regular'; font-size:17px; width:27px; padding:0; }
+ .section { height:30px; display:flex; align-items:center; font-size:14px; font-weight:600; color:#F2D0C5; width:100%; }
+ .faint { color:#BFB7B0; font-size:12px; }
+ #vfxTools { left:0; top:var(--ed-menu-bar-height); width:calc(100% - var(--vfx-right)); height:42px; padding:0 9px; border-bottom:1px solid #484340; }
+ #vfxTools #floor { width: 84px; }
+ #vfxSide, #vfxView { top:calc(var(--ed-menu-bar-height) + 42px); height:calc(100% - var(--ed-menu-bar-height) - 42px - var(--ed-status-bar-height) - var(--vfx-track)); }
+ #vfxSide { left:0; width:var(--vfx-left); padding:6px 10px; overflow-y:auto; border-right:1px solid #484340; }
+ #vfxView { position:absolute; left:var(--vfx-left); width:calc(100% - var(--vfx-right) - var(--vfx-left)); pointer-events:none; }
+ #vfxRight { right:0; top:var(--ed-menu-bar-height); height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height)); width:var(--vfx-right); border-left:1px solid #484340; background-color:#201F1E; }
+ #vfxTracks { left:0; bottom:var(--ed-status-bar-height); height:var(--vfx-track); width:calc(100% - var(--vfx-right)); border-top:1px solid #514B47; }
+ #vfxTracks .toolRow { padding:0 10px; }
+ .vfxTrack, .vfxMarker { display:flex; width:100%; align-items:center; height:29px; gap:4px; }
+ .vfxTrack { padding:0 10px; height:26px; border-bottom:1px solid #302D2B; }
+ .vfxTrack:hover { background-color:#332F2D; }
+ .vfxTrack.selected { background-color:#513531; }
+ .vfxTrack button, .vfxMarker button { height:22px; padding:0 3px; font-size:12px; border:none; }
+ .vfxTrack .toggle { width:22px; color:#C6BEB8; }
+ .vfxTrack .active { color:#FFE6C8; background-color:#995040; }
+ .vfxTrack .trackName, .vfxMarker .cueName { text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; background-color:transparent; }
+ .vfxTrack .trackName { width:142px; }
+ .vfxMarker input { width:57px; height:24px; }
+ .rail { position:relative; flex:1; height:17px; background-color:#1C1A19; border-radius:3px; cursor:pointer; }
+ .clip, .sparkTick { position:absolute; top:2px; height:13px; pointer-events:none; }
+ .clip { background-color:#956051; border-radius:3px; }
+ .sparkTick { background-color:#FFE0BA; width:2px; }
+ #trackList { width:100%; height:calc(100% - 96px); overflow-y:auto; }
+ #vfxTime { width:193px; font-size:12px; color:#EAC1AE; }
+ #guideBox { position:absolute; left:208px; top:62px; width:calc(100% - 218px); height:calc(100% - 92px); pointer-events:none; z-index:4; }
+ #playhead, .markerLine { position:absolute; top:0; width:1px; height:100%; background-color:#ED9273; pointer-events:none; }
+ #playhead { width:2px; left:0; background-color:#FFF2DD; }
+ .markerLine { background-color:#90BBC9; }
+ #guideTemplate { display:none; }
+ #guides { position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; }
+ #vfxTracks.expanded { height:46%; }
+ #vfxView.expanded, #vfxSide.expanded { height:calc(54% - var(--ed-menu-bar-height) - 42px - var(--ed-status-bar-height)); }
+ #scrub { flex:1; height:15px; background-color:#302D2B; padding:0; border:none; }
+ #ruler { height:25px; }
+ #vfxStatus, #sourceState, #vfxStats { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:12px; color:#D2CBC6; }
+ #vfxStatus { width:100%; height:28px; padding:5px 12px; color:#EFC6AC; background-color:#201F1E; }
+ #sourceState { width:100%; height:24px; }
+ #effectName { width:100%; }
+ #vfxTracks #controls { height:41px; }
+ #vfxTracks #playback { width:60px; }
+ #vfxTracks #speed { width:54px; }
+ #markerTemplate, #trackTemplate { display:none; }
+ #fxInspector { width: 100%; height: 100%; overflow-y: auto; padding: 8px 12px 16px; color: #DAD5D1; font-size: 13px; }
+	.fxBox, .fxBody { width: 100%; }
+	.fxBox { background-color: #252423; border: 1px solid #413E3C; border-radius: 5px; margin-top: 8px; }
+	.fxTitle, .fxHeading, .fxRow { display: flex; align-items: center; width: 100%; gap: 5px; }
+	.fxTitle, .fxHeading { height: 31px; font-weight: 600; }
+	.fxHeading { padding: 0 8px; color: #F2D0C5; background-color: #302D2B; cursor: pointer; }
+	.fxHeading:hover { color: white; }
+	.fxHeading .fxArrow { width: 16px; font-family: 'MaterialIcons-Regular'; font-size: 16px; }
+	.fxRow { height: 34px; padding: 0 8px; }
+	.fxRow .fxLabel { width: 82px; white-space: nowrap; }
+	.fxRow .fxStretch, .fxRow input[type="text"], .fxRow select { flex: 1; min-width: 0; }
+	.fxRow input[type="text"], .fxRow select, .fxRow button { height: 26px; font-size: 12px; padding: 0 5px; }
+	.fxRow input[type="checkbox"] { width: 16px; height: 16px; }
+	.fxRow button { width: 29px; }
+	.fxRow .fxIcon { font-family: 'MaterialIcons-Regular'; font-size: 16px; }
+	.fxRow .fxIndex { flex: 1; font-size: 12px; text-align: center; }
+	#fxSwatch { width: 38px; height: 24px; border-radius: 3px; cursor: pointer; }
+	#fxGraph { display: flex; width: 100%; height: 70px; overflow: hidden; background-color: #171616; cursor: crosshair; }
+	#fxGraph .fxBar { flex: 1; min-width: 0; height: 100%; pointer-events: none; }
+	#fxRecipe, #fxRange { color: #BCB6B1; font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+	#fxRecipe { width: 100%; padding: 0 8px; }
+</style>
+</head>
+<body>
+ <div id="vfxTools" class="vfxPanel toolRow">
+  <button onclick="newEffect">New</button><button onclick="openEffect">Open</button>
+  <button id="saveEffect" class="accent" title="Save effect (Ctrl+S)" onclick="saveEffect">Save</button>
+  <button onclick="copyEffect" title="Create a new effect asset in the current Content folder">Save copy</button>
+  <button id="undoEffect" class="glyph" title="Undo (Ctrl+Z)" onclick="undoEffect">&#xE166;</button>
+  <button id="redoEffect" class="glyph" title="Redo (Ctrl+Y)" onclick="redoEffect">&#xE15A;</button>
+  <button id="compare" onclick="compare" title="Compare the loaded or saved version at the same time">Show original</button>
+  <div class="grow"></div>
+  <button id="wind" class="wideOnly" onclick="wind">Reverse wind</button>
+  <button id="studio" onclick="studio" title="Cycle preview background">Night</button>
+  <button id="floor" onclick="floor" title="Preview floor only. Auto shows a lit surface for decals, lights and distortion. Click to cycle off, on and auto.">Floor auto</button>
+  <button onclick="grid">Grid</button><button onclick="frameEffect" title="Recenter camera">Frame</button>
+ </div>
+ <img id="vfxView" src="square.png" />
+ <div id="vfxSide" class="vfxPanel">
+  <div class="toolRow"><select class="grow" id="vfxPreset" onchange="openPreset" title="Open an editable copy. Save creates a new project asset."><option value="" selected disabled>Effect library</option></select></div>
+  <div class="section">Effect</div>
+  <input type="text" id="effectName" onsubmit="effectField" />
+  <div id="sourceState">Built-in</div>
+  <div class="toolRow"><span class="faint">Seed</span><input type="text" id="vfxSeed" class="grow" onsubmit="effectField" /></div>
+  <div class="toolRow"><span class="faint">Wind</span>
+   <input id="windX" type="text" class="grow" title="X" onsubmit="effectField" /><input id="windY" type="text" class="grow" title="Y" onsubmit="effectField" /><input id="windZ" type="text" class="grow" title="Z" onsubmit="effectField" />
+  </div>
+  <div class="section">Layers</div>
+  <div class="toolRow"><select class="grow" id="vfxRecipe"></select><button class="accent" id="addLayer" onclick="addLayer">Add</button></div>
+  <div class="toolRow">
+   <button class="glyph" title="Move layer up" onclick="moveUp">&#xE5D8;</button><button class="glyph" title="Move layer down" onclick="moveDown">&#xE5DB;</button>
+   <button class="grow" id="duplicateLayer" onclick="duplicateLayer">Duplicate</button>
+   <button class="glyph" id="deleteLayer" title="Delete layer" onclick="deleteLayer">&#xE872;</button>
+  </div>
+  <div class="section">Markers</div>
+  <div class="toolRow"><input type="text" id="newMarker" class="grow" placeholder="Marker name" onsubmit="markerEnter" /><button onclick="addMarker" title="Place at the playhead">Add</button></div>
+  <div id="markers">
+   <div class="vfxMarker" id="markerTemplate"><button class="cueName grow" onclick="jumpMarker">Marker</button><input type="text" title="Seconds" onsubmit="moveMarker" /><button onclick="placeMarker" title="Move to playhead">Set</button><button title="Remove marker" onclick="deleteMarker">X</button></div>
+  </div>
+  <div class="toolRow"><button id="reloadEffect" onclick="reloadEffect">Reload file</button></div>
+  <div class="toolRow"><span class="faint">Exposure</span><input class="grow" type="text" value="1" onsubmit="exposure" /></div>
+ </div>
+ <div id="vfxTracks" class="vfxPanel">
+  <div class="toolRow" id="controls">
+   <button class="glyph" title="Restart" onclick="restart">&#xE042;</button>
+   <button class="glyph" title="Previous frame" onclick="stepBack">&#xE045;</button>
+   <button id="playback" class="accent" onclick="pause">Pause</button>
+   <button class="glyph" title="Next frame" onclick="stepForward">&#xE044;</button>
+   <button id="loop" title="Toggle looping" onclick="loop">Loop</button>
+   <button id="speed" title="Change playback speed" onclick="speed">1x</button>
+   <button id="resizeTracks" class="glyph" title="Expand or collapse timeline" onclick="resizeTracks">&#xE5D7;</button>
+   <div class="grow"></div><span id="vfxStats">0 live</span>
+  </div>
+  <div class="toolRow" id="ruler"><span id="vfxTime">0 s</span><input type="range" id="scrub" onchange="scrub" /></div>
+  <div id="trackList">
+   <div class="vfxTrack" id="trackTemplate">
+    <button class="trackName" onclick="pickLayer">Layer</button>
+    <button class="toggle" title="Mute layer" onclick="muteLayer">M</button>
+    <button class="toggle" title="Solo layer" onclick="soloLayer">S</button>
+    <div class="rail" title="Click to seek or drag to shift layer delay" onmousedown="startShift" ondragend="endShift" onclick="seekLayer"><div class="clip"></div><div class="sparkTick"></div></div>
+   </div>
+  </div>
+  <div id="guideBox"><div id="playhead"></div><div id="guides"><div id="guideTemplate" class="markerLine"></div></div></div>
+  <div id="vfxStatus">Ready</div>
+ </div>
+ <div id="vfxRight" class="vfxPanel">
+ {{define "fxVector"}}
+	<input id="fx{{.}}X" type="text" placeholder="X" title="X" onsubmit="fxSubmit" />
+	<input id="fx{{.}}Y" type="text" placeholder="Y" title="Y" onsubmit="fxSubmit" />
+	<input id="fx{{.}}Z" type="text" placeholder="Z" title="Z" onsubmit="fxSubmit" />
+{{end}}
+{{define "fxPager"}}
+	<div class="fxRow" data-list="{{.}}">
+		<button class="fxIcon" title="Previous" data-op="prev" onclick="fxPage">&#xE5CB;</button>
+		<span id="fx{{.}}Count" class="fxIndex">1 / 1</span>
+		<button class="fxIcon" title="Next" data-op="next" onclick="fxPage">&#xE5CC;</button>
+		<button class="fxIcon" title="Add" data-op="add" onclick="fxPage">&#xE145;</button>
+		<button class="fxIcon" title="Remove" data-op="remove" onclick="fxPage">&#xE15B;</button>
+	</div>
+{{end}}
+{{define "fxHeading"}}
+	<div class="fxHeading" onclick="fxFold"><span class="fxArrow">&#xE5CF;</span><span>{{.}}</span></div>
+{{end}}
+<div id="fxInspector">
+	<div class="fxTitle">Layer inspector</div>
+	<div class="fxRow"><span class="fxLabel">Name</span><input id="fxName" type="text" onsubmit="fxSubmit" /></div>
+	<div id="fxRecipe">Recipe</div>
+	<div class="fxBox">
+		{{template "fxHeading" "Emission"}}
+		<div class="fxBody">
+			<div class="fxRow"><span class="fxLabel">Rate / s</span><input id="fxRate" type="text" onsubmit="fxSubmit" /></div>
+			<div class="fxRow"><span class="fxLabel">Capacity</span><input id="fxCapacity" type="text" onsubmit="fxSubmit" /></div>
+			<div class="fxRow"><span class="fxLabel">Lifetime (s)</span><input id="fxMin" type="text" title="Minimum" onsubmit="fxSubmit" /><input id="fxMax" type="text" title="Maximum" onsubmit="fxSubmit" /></div>
+			<div class="fxRow"><span class="fxLabel">Spawn</span><select id="fxSpawn" onchange="fxSubmit">
+				<option value="disk">Disk</option><option value="ring">Ring</option><option value="sphere">Sphere</option><option value="ball">Ball</option>
+			</select></div>
+			<div class="fxRow"><span class="fxLabel">Radius</span><input id="fxRadius" type="text" onsubmit="fxSubmit" /></div>
+			<div class="fxRow"><span class="fxLabel">Offset</span>{{template "fxVector" "Offset"}}</div>
+		</div>
+	</div>
+	<div class="fxBox">
+		{{template "fxHeading" "Over lifetime"}}
+		<div class="fxBody">
+			<div class="fxRow">
+				<select id="fxChannel" onchange="fxChannel">
+					<option value="size">Size</option><option value="opacity">Opacity</option><option value="color">Color</option>
+				</select><span class="fxStretch" id="fxRange">0 to 1</span>
+			</div>
+			<div id="fxGraph" title="Click to select a key. Drag vertically to change its value." onmousedown="fxGraphDown" onmousemove="fxGraphMove" ondragend="fxGraphUp">{{range count 88}}<div class="fxBar"></div>{{end}}</div>
+			{{template "fxPager" "Key"}}
+			<div class="fxRow"><span class="fxLabel">Value</span><input id="fxValue" type="text" onsubmit="fxSubmit" /><div id="fxSwatch" title="Choose color" onclick="fxColor"></div></div>
+		</div>
+	</div>
+	<div class="fxBox">
+		{{template "fxHeading" "Timing and bursts"}}
+		<div class="fxBody">
+			<div class="fxRow"><span class="fxLabel">Start at</span><select id="fxAt" onchange="fxSubmit"></select></div>
+			<div class="fxRow"><span class="fxLabel">Delay (s)</span><input id="fxDelay" type="text" onsubmit="fxSubmit" /></div>
+			<div class="fxRow"><span class="fxLabel">Duration (s)</span><input id="fxDuration" type="text" title="0 for an unlimited duration" onsubmit="fxSubmit" /></div>
+			<div class="fxRow"><span class="fxLabel">Loop</span><input id="fxLoop" type="checkbox" onchange="fxSubmit" /></div>
+			{{template "fxPager" "Burst"}}
+			<div id="fxBurstFields" class="fxBody">
+				<div class="fxRow"><span class="fxLabel">Burst at</span><select id="fxBurstAt" onchange="fxSubmit"></select></div>
+				<div class="fxRow"><span class="fxLabel">Time (s)</span><input id="fxBurstTime" type="text" onsubmit="fxSubmit" /></div>
+				<div class="fxRow"><span class="fxLabel">Count</span><input id="fxBurstSize" type="text" onsubmit="fxSubmit" /></div>
+			</div>
+		</div>
+	</div>
+	<div class="fxBox">
+		{{template "fxHeading" "Motion"}}
+		<div class="fxBody">
+			<div class="fxRow"><span class="fxLabel">Velocity</span>{{template "fxVector" "Velocity"}}</div>
+			<div class="fxRow"><span class="fxLabel">Spread</span>{{template "fxVector" "Spread"}}</div>
+			<div class="fxRow"><span class="fxLabel">Accel.</span>{{template "fxVector" "Accel"}}</div>
+			<div class="fxRow"><span class="fxLabel">Wind gain</span><input id="fxWind" type="text" onsubmit="fxSubmit" /></div>
+			{{template "fxPager" "Motion"}}
+			<div id="fxMotionFields" class="fxBody">
+				<div class="fxRow"><span class="fxLabel">Behavior</span><select id="fxType" onchange="fxSubmit">
+					<option value="drag">Drag</option><option value="vortex">Vortex</option><option value="turbulence">Turbulence</option>
+				</select></div>
+				<div class="fxRow"><span class="fxLabel">Strength</span><input id="fxStrength" type="text" title="Vortex uses radians per second" onsubmit="fxSubmit" /></div>
+				<div id="fxVortex" class="fxRow"><span class="fxLabel">Axis</span>{{template "fxVector" "Axis"}}</div>
+				<div id="fxTurbulence" class="fxBody">
+					<div class="fxRow"><span class="fxLabel">Frequency</span><input id="fxFrequency" type="text" onsubmit="fxSubmit" /></div>
+					<div class="fxRow"><span class="fxLabel">Speed</span><input id="fxSpeed" type="text" onsubmit="fxSubmit" /></div>
+					<div class="fxRow"><span class="fxLabel">Seed</span><input id="fxSeed" type="text" onsubmit="fxSubmit" /></div>
+				</div>
+				<div class="fxRow"><span class="fxLabel">Order</span><button class="fxStretch" data-op="earlier" onclick="fxOrder">Earlier</button><button class="fxStretch" data-op="later" onclick="fxOrder">Later</button></div>
+			</div>
+		</div>
+	</div>
+	<div class="fxBox">
+		{{template "fxHeading" "Appearance"}}
+		<div class="fxBody">
+			<div class="fxRow"><span class="fxLabel">Shape</span><select id="fxShape" onchange="fxSubmit">
+				<option value="glow">Glow</option><option value="flame">Flame</option><option value="smoke">Smoke</option>
+				<option value="spark">Spark</option><option value="sigil">Sigil</option><option value="orb">Orb</option>
+				<option value="arc">Arc</option><option value="shard">Shard</option><option value="shockwave">Shockwave</option><option value="sprite">Sprite</option>
+				<option value="beam">Beam</option><option value="ribbon">Ribbon</option><option value="mesh">Mesh</option>
+				<option value="decal">Decal</option><option value="distortion">Distortion</option><option value="light">Light</option>
+			</select></div>
+			<div id="fxBeam" class="fxBody">
+				<div class="fxRow"><span class="fxLabel">Target</span>{{template "fxVector" "Target"}}</div>
+				<div class="fxRow"><span class="fxLabel">Coil radius</span><input id="fxCoil" type="text" onsubmit="fxSubmit" /></div>
+				<div class="fxRow"><span class="fxLabel">Turns</span><input id="fxTurns" type="text" title="Negative reverses winding. Zero disables the helix." onsubmit="fxSubmit" /></div>
+			</div>
+			<div id="fxStrip" class="fxRow"><span class="fxLabel">Segments</span><input id="fxSegments" type="text" title="Beam subdivisions or ribbon ticks, 0 for automatic" onsubmit="fxSubmit" /></div>
+			<div id="fxMeshRow" class="fxRow"><span class="fxLabel">Mesh</span><button class="fxStretch" id="fxMesh" onclick="fxMesh">Built-in gem</button><button class="fxIcon" title="Reset to gem" onclick="fxClearMesh">&#xE5CD;</button></div>
+			<div id="fxBlendRow" class="fxRow"><span class="fxLabel">Blend</span><select id="fxBlend" onchange="fxSubmit">
+				<option value="weighted">Weighted</option><option value="additive">Additive</option>
+			</select></div>
+			<div class="fxRow"><span class="fxLabel">Intensity</span><input id="fxIntensity" type="text" onsubmit="fxSubmit" /></div>
+			<div id="fxAspectRow" class="fxRow"><span class="fxLabel">Aspect</span><input id="fxAspect" type="text" onsubmit="fxSubmit" /></div>
+			<div id="fxSoftRow" class="fxRow"><span class="fxLabel">Soft depth</span><input id="fxSoft" type="text" title="Intersection fade distance, 0 disables fading" onsubmit="fxSubmit" /></div>
+			<div id="fxTextureRow" class="fxRow"><span class="fxLabel">Texture</span>
+				<select id="fxTexture" onchange="fxTexture"><option value="">None</option></select>
+				<button class="fxIcon" title="Choose a project texture" onclick="fxProjectTexture">&#xE2C8;</button>
+			</div>
+			<div id="fxFlipbook" class="fxRow"><span class="fxLabel">Cols / rows</span><input id="fxColumns" type="text" title="Flipbook columns" onsubmit="fxSubmit" /><input id="fxRows" type="text" title="Flipbook rows" onsubmit="fxSubmit" /></div>
+		</div>
+	</div>
+</div>
+ </div>
+</body>
+</html>

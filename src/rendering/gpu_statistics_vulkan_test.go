@@ -2,6 +2,22 @@ package rendering
 
 import "testing"
 
+func TestVFXStatisticsExcludeOrdinaryTransparency(t *testing.T) {
+	var pass RenderPass
+	var shader Shader
+	for _, name := range []string{"transparent", "vfx_additive", distortionPass} {
+		pass.construction.Name = name
+		shader.data.Vertex = "basic.vert.spv"
+		if pass.statisticsClass(&shader, false, false) != noDrawClass {
+			t.Fatalf("ordinary draw included in %s VFX count", name)
+		}
+		shader.data.Vertex = "vfx.vert.spv"
+		if pass.statisticsClass(&shader, false, false) != vfxDraw {
+			t.Fatalf("missing VFX count in %s", name)
+		}
+	}
+}
+
 func TestGPUStatisticsPublish(t *testing.T) {
 	g := new(GPUDevice)
 	g.SetGPUTimingEnabled(true)
@@ -19,6 +35,7 @@ func TestGPUStatisticsPublish(t *testing.T) {
 		classifyDraw("pbr_masked.frag.spv", false, true),
 		classifyDraw("depth.frag.spv", true, false),
 		classifyDraw("depth_masked.frag.spv", true, false),
+		vfxDraw,
 	}
 	copy(slot.statistics.classes[:], classes[:])
 	slot.statistics.cascades[5], slot.statistics.cascades[6] = 1, 3
@@ -39,6 +56,7 @@ func TestGPUStatisticsPublish(t *testing.T) {
 		LateMasked:   GPUInvocationCounts{48, 16, 32, 16 << 32, 16 << 31},
 		ShadowSolid:  GPUInvocationCounts{96, 32, 64, 32 << 32, 32 << 31},
 		ShadowMasked: GPUInvocationCounts{192, 64, 128, 64 << 32, 64 << 31},
+		VFX:          GPUInvocationCounts{384, 128, 256, 128 << 32, 128 << 31},
 	}
 	want.Cascades[0].Solid = want.ShadowSolid
 	want.Cascades[2].Masked = want.ShadowMasked
