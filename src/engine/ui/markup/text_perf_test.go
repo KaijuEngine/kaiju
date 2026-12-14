@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/rendering"
@@ -41,15 +42,7 @@ func textPerfHTML(rows int) string {
 func newTextPerfScene(t *testing.T, rows int) *stylePerfScene {
 	t.Helper()
 	host := newStylePerfHost(t)
-	files := map[string][]byte{}
-	for _, face := range []rendering.FontFace{rendering.FontRegular, rendering.FontSemiBold, rendering.FontRegular + ".css"} {
-		data, err := os.ReadFile("../../../editor/editor_embedded_content/editor_content/fonts/" + string(face) + ".bin")
-		if err != nil {
-			t.Fatal(err)
-		}
-		files[string(face)+".bin"] = data
-	}
-	*host.FontCache() = rendering.NewFontCache(nil, assets.NewMockDB(files))
+	useEditorFonts(t, host)
 	man := &ui.Manager{}
 	man.Init(host)
 	doc := DocumentFromHTMLString(man, textPerfHTML(rows), stylePerfCSS, nil, nil, nil)
@@ -60,6 +53,22 @@ func newTextPerfScene(t *testing.T, rows int) *stylePerfScene {
 		s.frame()
 	}
 	return s
+}
+
+// useEditorFonts gives host the editor's font metrics, so labels measure
+// their text as they do in the editor. The host has no renderer, so they
+// draw no glyphs.
+func useEditorFonts(t *testing.T, host *engine.Host) {
+	t.Helper()
+	files := map[string][]byte{}
+	for _, face := range []rendering.FontFace{rendering.FontRegular, rendering.FontSemiBold, rendering.FontRegular + ".css"} {
+		data, err := os.ReadFile("../../../editor/editor_embedded_content/editor_content/fonts/" + string(face) + ".bin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[string(face)+".bin"] = data
+	}
+	*host.FontCache() = rendering.NewFontCache(nil, assets.NewMockDB(files))
 }
 
 // textPerfLabels returns the labels that show the document's text.

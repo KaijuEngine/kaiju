@@ -183,6 +183,42 @@ func TestLayoutClimbsWhenABoundarysBaselineMoves(t *testing.T) {
 // TestBoundedChangeFramesAllocationFree guards that frames laying out a
 // change inside a layout boundary do not allocate, even when a garbage
 // collection runs between them.
+// TestShownFlexItemFitsTextMeasuredAfterIt shows a flex item whose text
+// spans were hidden, as the editor menu bar shows its run button on the
+// stage workspace. The row lays the item out before the spans measure their
+// text, from the item's last preferred size; the item must still end up
+// fitting them.
+func TestShownFlexItemFitsTextMeasuredAfterIt(t *testing.T) {
+	host := newStylePerfHost(t)
+	useEditorFonts(t, host)
+	man := &ui.Manager{}
+	man.Init(host)
+	s := &stylePerfScene{host: host, man: man, doc: DocumentFromHTMLString(man,
+		`<body id="menu"><div class="bar"><span>File</span><div id="run"><span>Run</span><span id="text">Run stage</span></div></div></body>`,
+		`.bar { display: flex; width: 100%; height: 38px; align-items: center; font-size: 13px; }
+		.bar span { display: flex; align-items: center; height: 27px; white-space: nowrap; }
+		#run { display: none; }
+		.stage #run { display: flex; align-items: center; gap: 5px; margin-left: auto; padding: 0 10px; }`,
+		nil, nil, nil)}
+	for range stylePerfWarmupFrames {
+		s.frame()
+	}
+	menu, _ := s.doc.GetElementById("menu")
+	run, _ := s.doc.GetElementById("run")
+	text, _ := s.doc.GetElementById("text")
+	s.doc.SetElementClassesWithoutApply(menu, "stage")
+	s.doc.ApplyStyles()
+	s.frame()
+	label := text.Children[0].UI.Layout().PixelSize().X()
+	if label < 20 {
+		t.Fatalf("the shown label measured %g wide, want its text's width", label)
+	}
+	// Two spans, the gap between them and the padding.
+	if got := run.UI.Layout().PixelSize().X(); got < label+5+20 {
+		t.Errorf("#run is %g wide, want at least %g to fit its spans", got, label+5+20)
+	}
+}
+
 func TestBoundedChangeFramesAllocationFree(t *testing.T) {
 	s := newStylePerfScene(t, 100)
 	allocs := testing.AllocsPerRun(20, func() {

@@ -229,6 +229,29 @@ func (h *hitIndex) addSpace(node *Panel) *hitSpace {
 	return s
 }
 
+// forget drops what the index holds of elm, which its manager is removing:
+// the content space elm has as a scroll node, and the extra items of elm
+// and of that space. A lookup reads the offset of every space through its
+// node, and a removed element's pooled UI may soon be another element, even
+// a label. The space's grid items are elm's descendants, which are removed
+// too; it is dropped from the grids at the next pack.
+func (h *hitIndex) forget(elm *UI) {
+	node := elm.ToPanel()
+	if i, ok := h.spaceOf[node]; ok {
+		delete(h.spaceOf, node)
+		s := &h.spaces[i]
+		s.node, s.items, s.cols = nil, klib.WipeSlice(s.items), 0
+	}
+	extra := h.extra[:0]
+	for _, item := range h.extra {
+		if item.elm != elm && item.node != node {
+			extra = append(extra, item)
+		}
+	}
+	clear(h.extra[len(extra):])
+	h.extra = extra
+}
+
 // clearSpaces drops every item and every space but the window's, keeping
 // their storage.
 func (h *hitIndex) clearSpaces() {

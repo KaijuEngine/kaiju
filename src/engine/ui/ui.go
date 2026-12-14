@@ -804,10 +804,18 @@ func (top *UI) layoutElements(scratch *cleanScratch, force bool) {
 				continue
 			}
 			before := tree[i].Layout().PixelSize()
+			preferred := tree[i].cssPreferredSize()
 			tree[i].cleanDirty()
 			tree[i].Layout().update()
 			tree[i].postLayoutUpdate()
 			after := tree[i].Layout().PixelSize()
+			if tree[i].cssPreferredSize() != preferred {
+				// A parent reads its children's preferred sizes without a
+				// change flag (see isLayoutBoundary), and it was laid out
+				// earlier in this pass, so it needs another pass to use the
+				// new one.
+				stabilized = false
+			}
 			if d := after.X() - before.X(); d > maxDelta {
 				maxDelta = d
 			} else if -d > maxDelta {
@@ -856,6 +864,15 @@ func (top *UI) layoutElements(scratch *cleanScratch, force bool) {
 		t.render()
 		t.paintChanged()
 	}
+}
+
+// cssPreferredSize returns ui's CSS size before its parent distributes space
+// (see Panel.collectFlexItems), or zero for a label, which has none.
+func (ui *UI) cssPreferredSize() matrix.Vec2 {
+	if ui.IsType(ElementTypeLabel) {
+		return matrix.Vec2{}
+	}
+	return ui.ToPanel().PanelData().cssPreferredSize
 }
 
 // collectMoves lists the moved elements and the scrollers of scratch.tree,

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
@@ -809,6 +810,48 @@ func TestScrollInPlaceLeavesContentAlone(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestRemovedScrollNodeLeavesNoHitSpace removes a scroll node that the hit
+// index has a content space for, and reuses its pooled UI and its rows' as
+// labels. Pointer moves then look the cursor up in every space, which must
+// not read a reused UI as the node it was.
+func TestRemovedScrollNodeLeavesNoHitSpace(t *testing.T) {
+	s := newPaintScene(t)
+	s.pointAt(s.rows[0].Base(), 0, 0)
+	s.frame()
+	s.settleCursor()
+	if _, ok := s.man.hits.spaceOf[s.list]; !ok {
+		t.Fatal("the list has no hit space to remove")
+	}
+	// The host cleans destroyed entities up at the start of the next frame,
+	// which removes their UI from the manager.
+	var doomed []*engine.Entity
+	var collect func(e *engine.Entity)
+	collect = func(e *engine.Entity) {
+		doomed = append(doomed, e)
+		for _, c := range e.Children {
+			collect(c)
+		}
+	}
+	collect(s.list.Base().Entity())
+	s.content.RemoveChild(s.list.Base())
+	s.host.DestroyEntity(s.list.Base().Entity())
+	for _, e := range doomed {
+		e.ForceCleanup()
+	}
+	s.frame()
+	for range 2*len(s.rows) + 2 {
+		l := s.man.Add().ToLabel()
+		l.Init("reused")
+		s.content.AddChild(l.Base())
+	}
+	s.pointAt(s.content.Base(), 3, 3)
+	s.frame()
+	s.settleCursor()
+	if _, ok := s.man.hits.spaceOf[s.list]; ok {
+		t.Error("the removed list still has a hit space")
 	}
 }
 

@@ -794,6 +794,9 @@ func (man *Manager) Remove(ui *UI) {
 		man.cursorResetters.Add(-1)
 	}
 	man.membersChanged.Store(true)
+	man.updateMu.Lock()
+	man.hits.forget(ui)
+	man.updateMu.Unlock()
 	id := ui.id
 	pid := ui.poolId
 	ui.layout.Stylizer = nil
