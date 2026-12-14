@@ -43,7 +43,8 @@ type shadowGrid struct {
 func (s *shadowGrid) move(eye matrix.Vec3, firstSplit matrix.Float, reset bool) {
 	// Static instance tiers depend on distance to the eye. Use one real
 	// camera pose across small changes so overlapping pages agree exactly.
-	// A new anchor invalidates every cascade, including stationary grids.
+	// Recompute the depth origins on each anchor crossing. Even a constant
+	// shift can change the D16 comparisons and which upstream casters fit.
 	bound := firstSplit / 8
 	if reset || eye.Subtract(s.eye).LengthSquared() > bound*bound {
 		*s = shadowGrid{eye: eye}

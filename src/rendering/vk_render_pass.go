@@ -304,6 +304,10 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 			viewport.X, viewport.Y = float32(patch.vx), float32(patch.vy)
 			scissor = patch.area.rect()
 			r.beginInfo.RenderArea = scissor
+		} else if cover := g.passes.shadowCoverage; cover.w > 0 && r.IsShadowPass() {
+			// Clear the whole attachment, but rasterize only where this view
+			// can receive shadows. Virtual selectors still see the full map.
+			scissor = cover.rect()
 		}
 		vk.CmdBeginRenderPass(cmd.buffer, &r.beginInfo, vulkan_const.SubpassContentsSecondaryCommandBuffers)
 		r.beginInfo.PClearValues = nil

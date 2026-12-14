@@ -350,7 +350,7 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 				}
 				p.shadowFrusta(m, area)
 				p.ortho = true
-				p.pixelScale = .5 * lightDepthMapWidth * max(matrix.Vec3{m[0], m[4], m[8]}.Length(), matrix.Vec3{m[1], m[5], m[9]}.Length())
+				p.pixelScale = shadowPixelScale(m)
 			}
 		}
 	}

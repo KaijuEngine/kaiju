@@ -72,10 +72,12 @@ type cascadeCameraKey struct {
 // all view UBOs before recording draws must not overwrite another view's
 // light matrices or mutate the caller's retained frame snapshot.
 type viewLights struct {
-	camera     cascadeCameraKey
-	shadowGrid shadowGrid
-	values     [MaxLocalLights]Light
-	count      int
+	camera             cascadeCameraKey
+	receiverProjection matrix.Mat4
+	receiverViewport   matrix.Vec4
+	shadowGrid         shadowGrid
+	values             [MaxLocalLights]Light
+	count              int
 }
 
 func (v *viewLights) capture(camera cameras.Camera, src LightsForRender) LightsForRender {
@@ -111,6 +113,10 @@ func (v *viewLights) captureGrid(camera cameras.Camera, src LightsForRender, pag
 				key.paged = key.gridLight >= 0
 			}
 			if key.paged {
+				// Retain the unjittered lens from the typed snapshot. An
+				// interface assertion per cascade can allocate when the Go
+				// runtime populates its type assertion cache during idle.
+				v.receiverProjection, v.receiverViewport = camera.Projection(), camera.Viewport()
 				v.shadowGrid.move(camera.Position(), key.splits[0], !v.camera.paged)
 			}
 			haveCamera = true

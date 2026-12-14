@@ -76,9 +76,19 @@ With static caching and incremental directional shadows enabled, the renderer tr
 
 * On an exact match during refinement, the renderer reruns the virtual geometry selectors using the captured caster models. This retains page priorities and last-use tracking. GPU jobs use the ordinary fenced feedback buffers and timestamp interval. The cascade keeps its depth and origin, skipping static compaction, the clear and rasterization. This does not advance graphics warmup.
 * For a compatible integer page shift during warmup or refinement, the renderer retains the overlap and rasterizes the exposed strips. Static caster queries use the strip frusta. Virtual geometry still selects against the entire new cascade so pending requests outside the strips continue to arrive.
-* The previous selection must belong to the preceding frame. Uploads, evictions, caster changes, a changed shadow LOD anchor or a partial selection disqualify these shortcuts. Each paged shadow list contributes its version to the caster signature. Camera-only additions do not invalidate depth.
+* The previous selection must belong to the preceding frame. A partial virtual selection or a relevant residency change prevents these shortcuts. The settled cache, bounded damage and delayed strip repair rules still apply independently. See [Phase 7G measurements](jungle_ruins_benchmark.md#phase-7g-shadow-depth-during-refinement).
 
-The settled cache, bounded damage and delayed strip repair rules still apply independently. See [Phase 7G measurements](jungle_ruins_benchmark.md#phase-7g-shadow-depth-during-refinement).
+#### Caster changes and receiver coverage
+
+Each paged band retains the coalesced leaf ranges last seen by the renderer. A restage with the same members leaves the shadow revision unchanged. For changed ranges, the renderer checks removed placements at the previous detail eye and added placements at the current eye. All sections and cascades see the same changes for the frame. Generated cards can extend beyond their common prototype, so each section expands its repair bounds by the transformed overhang.
+
+When the detail eye changes under a compatible light projection, the ordered placement tree uses per-node squared radius and distance ranges to skip subtrees whose LOD decisions cannot change. Potentially changed casters expand a page-aligned repair rectangle. A single-axis scroll can share that repair. A changed depth mapping, incomplete predecessor data or exhaustion of the 12,000-unit search budget takes the conservative fallback. The shader continues to use one shared detail eye.
+
+The geometry pool records up to 128 uploads and evictions each frame. Each cascade checks mesh ownership, projected error and caster visibility, including the old footprint during scrolling. Overflow invalidates reuse. A camera-only residency change outside the shadow selection no longer forces a redraw.
+
+Enable `RenderView.SetShadowReceiverCulling(true)` for the standard perspective directional receiver with conservative caster bounds and incremental scrolling. This option defaults to off. Full draws clear the complete attachment, scissor rasterization to the projected camera slice and restrict paged static visibility to that area. The query covers temporal jitter, filter taps and the full upstream depth range. Virtual selection continues across the entire cascade. The cache records the valid rectangle in logical pixels, translates it with the grid and repairs a newly exposed edge when possible. Larger changes rebuild the map. Unsupported lenses and render targets use the full footprint.
+
+`GPUFrameTiming.ShadowCache` reports the draw outcome and simultaneous input changes for each cascade. `Feedback` is a subset of `Cached`. A change such as `Membership` can accompany a cache hit. `Coverage` means the requested receiver region extended beyond valid depth. Full draws still count all cleared pages even when the scissor reduces shading work. See [Phase 7H measurements](jungle_ruins_benchmark.md#phase-7h-caster-changes-and-receiver-coverage).
 
 ### Pass scheduling
 

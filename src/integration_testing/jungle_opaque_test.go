@@ -17,11 +17,13 @@ func TestJunglePoseTimings(t *testing.T) {
 	wall := []time.Duration{8 * time.Millisecond, 2 * time.Millisecond}
 	gpu := []rendering.GPUFrameTiming{{Sequence: 6, Count: 3, ShadowPagesUpdated: 32}, {Sequence: 7}}
 	gpu[0].Passes[0] = rendering.GPUPassTiming{Name: "light_offscreen_csm2", Duration: time.Millisecond}
+	gpu[0].ShadowCache[2] = rendering.ShadowCacheCounters{Partial: 1, XY: 1}
 	gpu[0].Passes[1] = rendering.GPUPassTiming{Name: "opaque", Duration: time.Millisecond}
 	gpu[0].Passes[2] = gpu[0].Passes[1]
 	gpu[1].CPU.Fence = 500 * time.Microsecond
 	got := junglePoseTimings(wall, gpu)
-	if got[0].WallMS != 8 || got[0].Pages != 32 || got[0].OpaqueMS != 2 ||
+	if got[0].ShadowCache != gpu[0].ShadowCache || got[1].ShadowCache != gpu[1].ShadowCache ||
+		got[0].WallMS != 8 || got[0].Pages != 32 || got[0].OpaqueMS != 2 ||
 		got[0].ShadowMS != [3]float64{0, 0, 1} || got[1].Pose != 1 || got[1].FenceMS != .5 {
 		t.Fatalf("wrong pose attribution %+v", got)
 	}

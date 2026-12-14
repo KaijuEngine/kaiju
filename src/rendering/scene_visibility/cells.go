@@ -188,6 +188,16 @@ func (b CellBatch) PlacementIDs() []uint32 { return b.Words[b.Words[5]:b.Words[7
 
 func (b CellBatch) PlacementCount() uint32 { return b.Words[6] }
 
+// CellBounds returns the world-space min and max for one packed leaf.
+func (b CellBatch) CellBounds(leaf uint32) (lo, hi matrix.Vec3) {
+	w := b.Words[b.Words[1]+leaf*cellWords+2:]
+	for i := range 3 {
+		lo[i] = matrix.Float(math.Float32frombits(w[i]))
+		hi[i] = matrix.Float(math.Float32frombits(w[i+3]))
+	}
+	return
+}
+
 // PackSourceTail omits shared words from the immutable input. Call this
 // before populating Records. The output keeps the full vertex binding stride.
 func (b *CellBatch) PackSourceTail(n uint32) {
@@ -284,6 +294,12 @@ func (d DetailBand) accepts(b bounds) bool {
 
 // InBand is the graphics-only fallback for the compute shader's LOD test.
 func (idx *Index) InBand(j uint32, d DetailBand) bool { return d.accepts(idx.boxes[j]) }
+
+// PlacementBounds takes the same spatially ordered index as InBand.
+func (idx *Index) PlacementBounds(j uint32) geometry.AABB {
+	b := idx.boxes[j]
+	return geometry.AABBFromMinMax(b[0], b[1])
+}
 
 // Prepare updates a camera and clears its draw counters without reallocating.
 // Call for each pose before reusing a completed dispatch slot.

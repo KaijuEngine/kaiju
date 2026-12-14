@@ -159,7 +159,15 @@ func TestGeometryStreamingPressureCounters(t *testing.T) {
 	if old.block != nil || recent.block == nil || tied.block == nil || a.pages[0].offset != 0 {
 		t.Fatal("failed to reuse the oldest safe low-address range")
 	}
+	c := &p.shadowPages
+	if c.count != 2 || c.events[0].page != old || c.events[0].upload ||
+		c.events[1].page != &a.pages[0] || !c.events[1].upload {
+		t.Fatal("expected the evicted and newly uploaded virtual pages in the shadow change set")
+	}
 	p.beginFrame(g, settings)
+	if c.count != 0 || c.events[0].page != nil {
+		t.Fatal("retained shadow changes into the next frame")
+	}
 	if got := g.GeometryStreamingStats(); got != (GeometryStreamingStats{Frame: s.Frame + 1, ResidentPages: 3, PoolBytes: p.allocated}) {
 		t.Fatalf("idle frame retained stale pressure counters: %+v", got)
 	}

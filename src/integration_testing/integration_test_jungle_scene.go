@@ -62,6 +62,7 @@ type junglePoseTiming struct {
 	Pose, FullCascades, Pages, ShadowDispatches int
 	WallMS, GPUMS, RecordMS, FenceMS, OpaqueMS  float64
 	ShadowMS                                    [3]float64
+	ShadowCache                                 [rendering.MaxCascades]rendering.ShadowCacheCounters
 	Statistics                                  *rendering.GPUPipelineStatistics `json:",omitempty"`
 }
 
@@ -76,6 +77,7 @@ func junglePoseTimings(wall []time.Duration, gpu []rendering.GPUFrameTiming) []j
 			panic(fmt.Sprintf("incomplete GPU capture at Jungle pose %d", i))
 		}
 		p.Pose, p.FullCascades, p.Pages, p.ShadowDispatches = i, s.FullCascades, s.ShadowPagesUpdated, s.ShadowDispatches
+		p.ShadowCache = s.ShadowCache
 		p.WallMS, p.GPUMS = float64(wall[i])/1e6, float64(s.Duration)/1e6
 		p.RecordMS, p.FenceMS = float64(s.CPU.Record)/1e6, float64(s.CPU.Fence)/1e6
 		if s.Statistics.Supported {

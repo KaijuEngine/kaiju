@@ -30,6 +30,7 @@ type virtualMesh struct {
 
 type geometryPage struct {
 	failed       bool
+	group        uint32         // hierarchy index for changes reported after eviction
 	block        *geometryBlock // nil for roots and nonresident pages
 	offset, size int
 	first        uint32
@@ -243,6 +244,7 @@ type geometryRead struct {
 }
 
 type geometryPool struct {
+	shadowPages      shadowPageChanges
 	flushRequested   bool
 	streaming        GeometryStreamingStats
 	depthPyramid     gpuDepthPyramid
@@ -398,6 +400,7 @@ func (p *geometryPool) allocate(g *GPUDevice, size int) (*geometryBlock, int) {
 		b := oldest.block
 		b.release(oldest.offset, oldest.size)
 		delete(p.resident, oldest)
+		p.shadowPages.record(oldest, false)
 		p.evictions++
 		*oldest = geometryPage{}
 		if offset, ok := b.allocate(size); ok {
@@ -437,6 +440,7 @@ func (p *geometryPool) resetDetail(g *GPUDevice) {
 // Called once after waiting for the current swapchain frame slot. Requests
 // from all views in the previous frame compete for the same upload budget.
 func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
+	p.shadowPages.reset()
 	pages := &g.static.pages
 	pages.arena.advance(g)
 	pages.stats = StaticPageStats{ResidentBytes: pages.stats.ResidentBytes, ArenaBytes: pages.stats.ArenaBytes}
@@ -522,7 +526,8 @@ func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
 			first = transfer.stage(block, p.stagedBytes, offset, size, vertices, indices)
 			p.stagedBytes += size
 		}
-		*page = geometryPage{block: block, offset: offset, size: size, first: first, last: p.frame, uploaded: p.frame}
+		*page = geometryPage{group: uint32(r.group), block: block, offset: offset, size: size, first: first, last: p.frame, uploaded: p.frame}
+		p.shadowPages.record(page, true)
 		p.uploaded += size
 		p.resident[page] = struct{}{}
 		delete(p.reads, page)

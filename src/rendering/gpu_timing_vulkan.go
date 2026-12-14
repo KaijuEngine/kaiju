@@ -30,6 +30,7 @@ type GPUFrameTiming struct {
 	CPU                                                RenderCPUTiming
 	Statistics                                         GPUPipelineStatistics
 	FullCascades, ShadowPagesUpdated, ShadowDispatches int
+	ShadowCache                                        [MaxCascades]ShadowCacheCounters
 	Supported                                          bool
 	Count, Dropped                                     int
 	Passes                                             [maxTimedPasses]GPUPassTiming
@@ -80,6 +81,7 @@ func (t *gpuTimer) checkpoint() time.Duration {
 type gpuQuerySlot struct {
 	output                  *GPUFrameTiming
 	full, pages, dispatches int
+	shadowCache             [MaxCascades]ShadowCacheCounters
 	cpu                     RenderCPUTiming
 	statistics              gpuStatisticsSlot
 	names                   [maxTimedPasses]string
@@ -243,6 +245,7 @@ func (t *gpuTimer) publish(slot *gpuQuerySlot) {
 	sample := GPUFrameTiming{Supported: true, Count: slot.count, Dropped: slot.dropped, CPU: slot.cpu}
 	sample.Statistics = slot.statistics.sample
 	sample.FullCascades, sample.ShadowPagesUpdated, sample.ShadowDispatches = slot.full, slot.pages, slot.dispatches
+	sample.ShadowCache = slot.shadowCache
 	// Sign-extend differences from the first timestamp before converting
 	// ticks to nanoseconds. Submission order can differ from recording order.
 	// A frame must span less than half the timestamp counter's wrap period.

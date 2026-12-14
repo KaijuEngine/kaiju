@@ -23,6 +23,7 @@ type StaticInstances struct {
 	ranges               *staticRanges
 	minPixels, maxPixels matrix.Float
 	bounds               geometry.AABB
+	shadowStretch        matrix.Float
 	affine               bool
 	earlyDepth           bool
 	maskedDepth          bool
@@ -118,12 +119,20 @@ func newStaticInstanceLOD(mesh *Mesh, models []matrix.Mat4, bounds geometry.AABB
 		}
 	}
 	affine := true
+	var stretch matrix.Float
 	build := scene_visibility.BuildFrom
 	if ordered {
 		build = scene_visibility.BuildSpatiallyOrdered
 	}
 	index, err := build(len(models), func(i int) scene_visibility.Placement {
 		m := models[i]
+		if ordered {
+			// Maximum absolute row sum bounds world-space displacement
+			// from any proxy extending beyond the shared prototype.
+			for j := range 3 {
+				stretch = max(stretch, matrix.Abs(m[j])+matrix.Abs(m[j+4])+matrix.Abs(m[j+8]))
+			}
+		}
 		// The GPU projects an enclosing world-space box. A projective model
 		// could cross w=0 between corners, invalidating that enclosure.
 		if m[3] != 0 || m[7] != 0 || m[11] != 0 || m[15] != 1 {
@@ -137,6 +146,7 @@ func newStaticInstanceLOD(mesh *Mesh, models []matrix.Mat4, bounds geometry.AABB
 	}
 	s := &StaticInstances{mesh: mesh, models: slices.Clone(models), index: index, minPixels: minPixels, maxPixels: maxPixels, bounds: bounds, affine: affine}
 	s.ordered = ordered
+	s.shadowStretch = stretch
 	if ordered && len(models) >= 4096 {
 		if err := s.packStaticSource(); err != nil {
 			return nil, err
@@ -171,6 +181,7 @@ func (s StaticSection) Place(field *StaticInstances) *StaticInstances {
 	v := &StaticInstances{mesh: s.mesh, models: field.models, index: field.index, packed: field.packed,
 		bounds: field.bounds, affine: field.affine, minPixels: field.minPixels, maxPixels: field.maxPixels}
 	v.pages, v.ordered = field.pages, field.ordered
+	v.shadowStretch = field.shadowStretch
 	if v.pages == nil && len(v.models) <= 512 {
 		v.ranges = s.ranges
 	}

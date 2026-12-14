@@ -127,6 +127,7 @@ func (d *Drawings) compilePasses() {
 
 // Owned by the device's render thread, separate from update-side capture.
 type passScratch struct {
+	shadowCoverage      shadowUpdate
 	shadowUpdate        shadowUpdate
 	shadowFullSelection bool
 	shadowPatches       shadowPatches

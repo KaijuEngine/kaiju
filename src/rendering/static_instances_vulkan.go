@@ -614,7 +614,15 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		key.frustum = geometry.Frustum{}
 		if cascade, ok := shadowCascadeIndex(rp.construction.Name); ok {
 			if light := lights.directionalShadowLightIndex(); light >= 0 {
-				key.shadowFrusta(lights.Lights[light].lightSpaceMatrix[cascade], g.passes.shadowUpdate)
+				m := lights.Lights[light].lightSpaceMatrix[cascade]
+				area := g.passes.shadowUpdate
+				if cover := g.passes.shadowCoverage; cover.w > 0 && src.pages != nil && src.affine {
+					area = cover
+				}
+				key.shadowFrusta(m, area)
+				if area.w != 0 && src.pages != nil && src.affine {
+					key.padShadowProxy(m, src.expandShadowBounds(geometry.AABB{}).Extent[0])
+				}
 				// Partial repairs often miss an entire prototype. Skip both
 				// dispatch and draw without disturbing the last fenced stream.
 				// Full cascades still warm every slot and feedback buffer.

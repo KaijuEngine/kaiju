@@ -881,6 +881,52 @@ All 18 opening and settled image comparisons passed. A separate diagnostic pair 
 
 The separate fixed-selection dolly recorded zero allocations, bytes and collections for 360 idle and 120 moving frames. The ring shadow test passed ten comparisons against forced full redraws with Vulkan validation and CPU geometry verification enabled.
 
+## Phase 7H caster changes and receiver coverage
+
+The traversal now enables [receiver culling and local caster repair](virtualized_geometry.md#caster-changes-and-receiver-coverage). Set `KAIJU_SHADOW_RECEIVERS=0` to isolate the receiver optimization. That switch leaves the membership, detail and residency changes active. Other engine views opt in with `SetShadowReceiverCulling(true)`.
+
+Use the Phase 7G commands and repeat the pairs in launch order. Inspect `Frames[pose].GPU.ShadowCache[cascade]` for the decision and input changes on the same GPU submission. The flags overlap. For example, a single redraw can include a changed detail eye, light depth translation and page membership.
+
+### Three paired traversals
+
+Each pair launched the saved Phase 7G build followed by a fresh process running Phase 7H. The control was built from the pending work subsequently committed as `57f5fa90f`. All six launches used the same Blender 5.3 export, camera, RTX 4080 SUPER, Go 1.27.0, 1280 × 720 resolution, 32 MiB geometry pool, 4 MiB upload budget, adaptive Hi-Z, compact shared placement streams, TAA and incremental shadows. Each process warmed up for 180 frames, measured 360 idle frames and traversed 144 poses. Validation, pipeline statistics and moving captures were off. The table gives medians of the three run statistics.
+
+| Metric | Phase 7G | Phase 7H |
+| --- | ---: | ---: |
+| GPU median | 6.45 ms | 6.66 ms |
+| GPU p95 | 26.76 ms | 17.01 ms |
+| GPU p99 | 33.19 ms | 26.58 ms |
+| GPU frames over 16.67 ms | 41 | 8 |
+| Adjacent GPU delta p95 | 14.05 ms | 8.56 ms |
+| First return frame GPU, pose 136 | 31.91 ms | 21.17 ms |
+| Sum of GPU intervals | 1,533.94 ms | 1,229.10 ms |
+| Total wall time | 1,565.90 ms | 1,271.21 ms |
+| Wall median | 7.27 ms | 7.39 ms |
+| Wall p95 | 27.67 ms | 19.81 ms |
+| Adjacent wall delta p95 | 17.64 ms | 10.01 ms |
+| Full cascade draws | 152 | 141 |
+| Shadow pages updated | 159,213 | 147,824 |
+| Shadow dispatches | 36,165 | 37,966 |
+| Peak placement arena | 280 MiB | 280 MiB |
+
+Total wall time fell 18.8%. Median GPU time rose 3.4%. The turn improved most, from 18.97 to 13.44 ms median GPU time, while foliage rose from 6.43 to 6.81 ms. Across launches the p95 range at the same pose rose from 1.20 to 1.29 ms on the GPU and from 3.08 to 4.95 ms on the wall clock. GPU p95, adjacent GPU delta p95 and the first return frame remain above the respective 16.67, 5 and 20 ms targets.
+
+Each 7H run recorded 192 cached cascades with feedback, 99 partial draws and 141 full draws. Of 21 membership changes, two reused depth and five needed partial repairs. Coverage expanded on 161 occasions, with 57 partial repairs. The tighter footprint reduces work per full draw but increases dispatches when new edges need depth. All 42 detail-eye changes also changed depth translation. These are included in the 89 depth changes, each of which required a full draw. The return cut still drew all three cascades, spending about 15.2 ms on shadows alone.
+
+Per-pose upload counts, uploaded bytes, evictions, resident page counts and pool sizes matched across all pairs. Each traversal uploaded 209 pages and evicted 37. All checkpoint visibility counts matched. The three candidate launches recorded zero Go allocations, bytes and collections over 1,080 idle frames.
+
+### Correctness and allocation checks
+
+Holding the depth origin across LOD anchor changes failed the moving-image limits at poses 52 and 62. RGB RMS errors were 3.33 and 1.89, with 7,138 and 8,703 pixels over the channel threshold. The retained implementation uses the original depth mapping and common detail eye. It can repair individual casters only where the depth mapping stays compatible.
+
+The three pairs passed all 18 opening and settled image comparisons. A separate pair passed six opening and settled images and all 12 moving images. Across these 36 comparisons the maximum RGB RMS error was 0.318 on a 0–255 scale. At most 35 of 921,600 pixels differed by more than eight in any channel. The maximum moving-image RMS error was 0.079.
+
+The fixed-selection dolly recorded zero allocations, bytes and collections over 360 idle and 120 moving frames. The moving-caster test repaired 25 pages across three cascades and matched a forced full redraw exactly. A separate traversal completed all 144 poses with Vulkan validation and CPU geometry verification enabled.
+
+The strict check found an intermittent 48-byte allocation in the first receiver implementation. A profile started at the idle boundary traced it to the camera interface assertion in `receiverLensMatches`. Capturing the projection and viewport with the typed camera removes the assertion from the cascade loop. A separate 3,600-frame idle profile of the final build recorded zero allocations, bytes and collections.
+
+To investigate idle allocations separately, set `KAIJU_JUNGLE_PROFILE=1` for `jungle-traversal`. This diagnostic launch samples 3,600 idle frames, writes `traversal-before.pprof` and `traversal-idle.pprof` and exits before traversal timing. It retains the zero-allocation check. Profile serialization forces collections outside the sample and can change the timing of intermittent allocations. Unset the variable for timing runs.
+
 ## Run the isolated benchmarks
 
 Set `KAIJU_JUNGLE` in each new shell. Skip extraction for an existing dataset. Run each timing workload separately, keep the window size fixed and record the GPU, driver, build tags and power settings alongside results. The commands below refresh the local reports.

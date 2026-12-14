@@ -24,6 +24,7 @@ type Index struct {
 	ids        []uint32
 	boxes      []bounds
 	nodes      []node
+	radii      []radiusRange // parallel to nodes for ordered detail queries
 	prototypes []prototype
 	maxRanges  int
 }
@@ -63,6 +64,7 @@ func BuildSpatiallyOrdered(count int, at func(int) Placement) (*Index, error) {
 	idx := &Index{
 		ids: make([]uint32, count), boxes: make([]bounds, count),
 		nodes: make([]node, 2*leaves-1), prototypes: make([]prototype, 1),
+		radii:     make([]radiusRange, 2*leaves-1),
 		maxRanges: count/2 + count%2,
 	}
 	for i := range count {
@@ -90,16 +92,23 @@ func (idx *Index) buildOrdered(id, first, end, leaves int) bounds {
 	n.first, n.end = uint32(first), uint32(end)
 	if leaves == 1 {
 		n.box = idx.boxes[first]
+		r2 := radiusSquared(n.box)
+		r := radiusRange{r2, r2}
 		for _, b := range idx.boxes[first+1 : end] {
 			n.box[0] = matrix.Vec3Min(n.box[0], b[0])
 			n.box[1] = matrix.Vec3Max(n.box[1], b[1])
+			r2 = radiusSquared(b)
+			r.low, r.high = min(r.low, r2), max(r.high, r2)
 		}
+		idx.radii[id] = r
 	} else {
 		left := leaves / 2
 		mid := first + left*leafSize
 		n.right = uint32(id + 2*left)
 		a := idx.buildOrdered(id+1, first, mid, left)
 		b := idx.buildOrdered(int(n.right), mid, end, leaves-left)
+		x, y := idx.radii[id+1], idx.radii[n.right]
+		idx.radii[id] = radiusRange{min(x.low, y.low), max(x.high, y.high)}
 		n.box = bounds{matrix.Vec3Min(a[0], b[0]), matrix.Vec3Max(a[1], b[1])}
 	}
 	return n.box
@@ -167,7 +176,8 @@ func (idx *Index) PlacementIDs() []uint32 { return idx.ids }
 // StorageBytes counts the retained backing arrays, excluding allocator overhead.
 func (idx *Index) StorageBytes() uint64 {
 	return uint64(cap(idx.ids))*4 + uint64(cap(idx.boxes))*uint64(unsafe.Sizeof(bounds{})) +
-		uint64(cap(idx.nodes))*uint64(unsafe.Sizeof(node{})) + uint64(cap(idx.prototypes))*uint64(unsafe.Sizeof(prototype{}))
+		uint64(cap(idx.nodes))*uint64(unsafe.Sizeof(node{})) + uint64(cap(idx.radii))*uint64(unsafe.Sizeof(radiusRange{})) +
+		uint64(cap(idx.prototypes))*uint64(unsafe.Sizeof(prototype{}))
 }
 
 func (idx *Index) build(first, end int) uint32 {

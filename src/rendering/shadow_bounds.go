@@ -41,6 +41,8 @@ func (h *shadowBoundsHistory) collect(start, end uint64, changes *shadowChanges)
 // Rebuild the predecessor signature from every group. Missing bounds for
 // any changed group leave its new revision in the signature, forcing a miss.
 type shadowChanges struct {
+	fromMembership  DescriptorWriteSignature
+	residency       shadowResidency
 	from            DescriptorWriteSignature
 	bounds          geometry.AABB
 	valid, overflow bool
@@ -73,9 +75,10 @@ func (c *shadowChanges) include(b geometry.AABB) {
 // changing a resource or skipping a capture takes the normal miss path.
 func (e *staticShadowEntry) updateWithDamage(key staticShadowKey, frame uint64, c shadowChanges) (bool, shadowUpdate) {
 	if key.paged && !key.refining && !e.key.refining && e.frame+1 == frame &&
-		c.valid && !c.overflow && (e.key.instances != key.instances || e.key.boundsRevision != key.boundsRevision) {
+		c.valid && !c.overflow && (e.key.instances != key.instances || e.key.boundsRevision != key.boundsRevision || e.key.membership != key.membership) {
 		prev := key
 		prev.instances = c.from
+		prev.membership = c.fromMembership
 		prev.boundsRevision = e.key.boundsRevision
 		if prev == e.key {
 			e.key, e.frame = key, frame
@@ -117,4 +120,24 @@ func shadowBoundsUpdate(m matrix.Mat4, bounds geometry.AABB) (bool, shadowUpdate
 		return false, shadowUpdate{}
 	}
 	return false, u
+}
+
+// Project before merging so disjoint casters along the light direction
+// don't damage the entire cascade. Keep any scroll displacement intact.
+func (u *shadowUpdate) includeShadowBox(m matrix.Mat4, b geometry.AABB) bool {
+	hit, box := shadowBoundsUpdate(m, b)
+	if hit {
+		return true
+	}
+	if box.w == 0 {
+		return false
+	}
+	if u.w == 0 {
+		*u = box
+		return true
+	}
+	right, bottom := max(u.x+u.w, box.x+box.w), max(u.y+u.h, box.y+box.h)
+	u.x, u.y = min(u.x, box.x), min(u.y, box.y)
+	u.w, u.h = right-u.x, bottom-u.y
+	return u.pages() < shadowPages
 }

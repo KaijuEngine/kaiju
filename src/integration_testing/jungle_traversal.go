@@ -202,6 +202,7 @@ func (w *jungleWalk) restage(c jungle.Camera, eye matrix.Vec3) {
 }
 
 type jungleWalkReport struct {
+	ReceiverCulling                                             bool
 	Idle                                                        *jungle.Measurement `json:",omitempty"`
 	PageSize, PlacementUploadBudgetBytes                        int
 	SourceSHA256, SceneSHA256, CameraSHA256, GPUName, GoVersion string
@@ -233,7 +234,9 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 	view.SetStaticShadowCache(true)
 	r := w.scene
 	r.ShadowMode = configureJungleShadows(view, os.Getenv("KAIJU_JUNGLE_SHADOWS"))
-	report := jungleWalkReport{SourceSHA256: r.SourceSHA256, SceneSHA256: r.SceneSHA256, CameraSHA256: r.CameraSHA256, GPUName: r.GPUName, GoVersion: r.GoVersion,
+	receivers := os.Getenv("KAIJU_SHADOW_RECEIVERS") != "0"
+	view.SetShadowReceiverCulling(receivers)
+	report := jungleWalkReport{ReceiverCulling: receivers, SourceSHA256: r.SourceSHA256, SceneSHA256: r.SceneSHA256, CameraSHA256: r.CameraSHA256, GPUName: r.GPUName, GoVersion: r.GoVersion,
 		Width: c.Width, Height: c.Height, PoolMiB: w.pool, UploadMiB: w.upload, Validation: r.Validation, TemporalAA: r.TemporalAA,
 		DriverVersion: r.DriverVersion, Warmup: r.Warmup, GOMAXPROCS: r.GOMAXPROCS, RenderThread: r.RenderThread,
 		SurfacePlacements: r.SurfacePlacements, VirtualSections: r.VirtualSections, ClusteredLighting: r.ClusteredLighting,
@@ -262,7 +265,12 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 	pressure.MemoryBudgetMiB, pressure.UploadBudgetMiB = w.pool, w.upload
 	frame, leg := -r.Warmup, 0
 	var idle []time.Duration
-	if os.Getenv("KAIJU_JUNGLE_REQUIRE_ZERO") == "1" {
+	profileIdle := os.Getenv("KAIJU_JUNGLE_PROFILE") == "1"
+	if profileIdle {
+		// Longer diagnostic sample for intermittent allocations. Keep GC
+		// and profile serialization outside the measured interval.
+		idle = make([]time.Duration, 3600)
+	} else if os.Getenv("KAIJU_JUNGLE_REQUIRE_ZERO") == "1" {
 		idle = make([]time.Duration, 360)
 	}
 	var before, after runtime.MemStats
@@ -277,6 +285,9 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 		if frame < 0 {
 			if frame == 20-r.Warmup {
 				debug.FreeOSMemory()
+				if profileIdle {
+					runtime.MemProfileRate = 1
+				}
 			}
 			if !w.custom {
 				switch frame {
@@ -301,6 +312,9 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 		// pose barriers. Drain both ends just as the controlled dolly does.
 		if idle != nil {
 			if idleFrame == 0 {
+				if profileIdle {
+					writeJungleHeap(w.output, "traversal-before")
+				}
 				readSettledMemStats(host, &before)
 			} else {
 				idle[idleFrame-1] = time.Since(start)
@@ -311,6 +325,9 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 				return
 			}
 			readSettledMemStats(host, &after)
+			if profileIdle {
+				writeJungleHeap(w.output, "traversal-idle")
+			}
 			summary := jungle.Summarize(idle, before, after)
 			report.Idle = &summary
 			idle = nil
@@ -318,6 +335,9 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 			if summary.TotalMallocs != 0 || summary.TotalBytes != 0 {
 				w.write(&report)
 				panic("traversal idle allocated")
+			}
+			if profileIdle {
+				os.Exit(0)
 			}
 		}
 		// A FIFO barrier associates pool counters with exactly one pose.

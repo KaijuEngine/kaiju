@@ -39,6 +39,7 @@ func (l *staticLeafList) include(first, count int) {
 
 type staticPageSelection struct {
 	camera, shadow staticLeafList
+	membership     shadowPageMembership
 }
 type staticBand struct {
 	chunks []staticPageSelection
@@ -57,9 +58,15 @@ func (s *StaticInstances) NewPagedBand(minPixels, maxPixels matrix.Float) (*Stat
 			return nil, err
 		}
 	}
+	band := &staticBand{chunks: make([]staticPageSelection, len(s.packed))}
+	for i, b := range s.packed {
+		// At worst every other leaf is selected in the coalesced list.
+		band.chunks[i].membership.spans = make([]scene_visibility.Range, 0, (b.Words[0]+1)/2)
+		band.chunks[i].membership.delta = make([]uint32, 0, b.Words[0])
+	}
 	return &StaticInstances{mesh: s.mesh, models: s.models, index: s.index, packed: s.packed, ordered: true,
 		bounds: s.bounds, affine: s.affine, minPixels: minPixels, maxPixels: maxPixels,
-		pages: &staticBand{chunks: make([]staticPageSelection, len(s.packed))}}, nil
+		shadowStretch: s.shadowStretch, pages: band}, nil
 }
 
 // ResetPages starts a replacement selection. Only mutate between frames after

@@ -43,6 +43,7 @@ type staticShadowKey struct {
 	projection                       geometryProjection
 	settings                         vg.Settings
 	casters                          DescriptorWriteSignature
+	membership                       DescriptorWriteSignature
 	instances                        DescriptorWriteSignature
 	boundsRevision                   uint64
 }
@@ -83,12 +84,13 @@ func (e *staticShadowEntry) update(key staticShadowKey, frame uint64) (bool, sha
 }
 
 type staticShadowEntry struct {
-	fullCut bool
-	key     staticShadowKey
-	origin  shadowOrigin
-	frame   uint64
-	stable  int
-	patch   shadowPatchFeedback
+	coverage shadowUpdate
+	fullCut  bool
+	key      staticShadowKey
+	origin   shadowOrigin
+	frame    uint64
+	stable   int
+	patch    shadowPatchFeedback
 }
 
 // A pending refinement is a request, not a change to the resident cut.
@@ -176,6 +178,7 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 		s.shadowEye, s.shadowEyeOverride = state.lights.shadowGrid.eye, true
 	}
 	defer func() {
+		s.shadowCoverage = shadowUpdate{}
 		s.shadowEyeOverride = false
 		s.shadowUpdate = shadowUpdate{}
 		s.shadowFullSelection = false
@@ -190,6 +193,24 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 	s.shadowRing = scroll && view.Options.shadowRing && pass.renderPass.canRetainShadow()
 	scroll = scroll && (s.shadowRing || g.ensureShadowScroll(pass.renderPass))
 	key.ring = s.shadowRing
+	counters := g.observeShadowCache(cascade, entry, &key, &changes.residency, ok)
+	coverage := shadowUpdate{w: lightDepthMapWidth, h: lightDepthMapHeight}
+	var repair shadowUpdate
+	if ok && scroll && view.Options.shadowReceivers && view.Target() == nil && state.lights.receiverLensMatches(cascade) {
+		ubo := (*GlobalShaderData)(state.mapped[g.Painter.currentFrame])
+		coverage = shadowReceivers(&state.lights.camera, cascade, key.matrix, ubo.ScreenSize)
+		if entry.coverage.w != 0 && !entry.coversReceivers(coverage, key) {
+			repair = entry.receiverRepair(coverage, key, g.geometry.frame, changes.residency.uploaded)
+			if repair.w == 0 {
+				*entry = staticShadowEntry{}
+			}
+			if counters != nil {
+				counters.Coverage++
+			}
+		}
+	} else if entry.coverage.w != 0 && entry.coverage != coverage {
+		*entry = staticShadowEntry{}
+	}
 	// Origin belongs to the last writer of the attachment. Publish it on
 	// cache hits too, since each fenced frame slot has its own fresh UBO.
 	publishOrigin := func() {
@@ -198,32 +219,66 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 			ubo.ShadowOrigins |= entry.origin.pack(cascade)
 		}
 	}
-	if ok {
-		if entry.canRefresh(key, g.geometry.frame, g.geometry.uploaded != 0) && g.refreshShadowFeedback(view, pass, lights) {
+	if repair.w != 0 {
+		entry.key, entry.frame = key, g.geometry.frame
+		entry.patch = shadowPatchFeedback{}
+		s.shadowUpdate, s.shadowFullSelection = repair, true
+	} else if ok {
+		uploaded := changes.residency.uploaded
+		var placement shadowUpdate
+		if scroll {
+			if area, safe := entry.placementUpdate(key, g.geometry.frame, pass, &changes); safe {
+				if area.w == 0 {
+					// No caster crossed a detail boundary in this cascade.
+					entry.key = key
+				} else {
+					placement = area
+				}
+			}
+		}
+		if entry.canRefresh(key, g.geometry.frame, uploaded) && g.refreshShadowFeedback(view, pass, lights) {
 			// Do not count a selector-only pass toward draw-stream warmup.
 			entry.frame = g.geometry.frame
+			if counters != nil {
+				counters.Cached++
+				counters.Feedback++
+			}
 			publishOrigin()
 			s.geometry.ShadowPagesReused += shadowPages
 			return true
 		}
 		var pending shadowUpdate
 		if scroll {
-			pending = entry.pendingStrip(key, g.geometry.frame, g.geometry.uploaded != 0)
+			pending = entry.pendingStrip(key, g.geometry.frame, uploaded)
 		}
-		entry.fullCut = false
-		reuse, update := entry.selectUpdate(key, g.geometry.frame, g.static.feedbackFrame, changes, scroll, g.geometry.uploaded != 0)
+		reuse, update := entry.selectUpdate(key, g.geometry.frame, g.static.feedbackFrame, changes, scroll, uploaded)
 		if reuse {
+			if counters != nil {
+				counters.Cached++
+			}
 			publishOrigin()
 			s.geometry.ShadowPagesReused += shadowPages
 			return true
 		}
 		s.shadowUpdate = update
-		if pending.w != 0 && update.w == 0 {
+		if placement.w != 0 {
+			s.shadowUpdate = placement
+			s.shadowFullSelection = true
+			entry.patch = shadowPatchFeedback{}
+		} else if pending.w != 0 && update.w == 0 {
 			s.shadowUpdate = pending
 			s.shadowFullSelection = true
 		}
 	}
 	if u := s.shadowUpdate; u.w != 0 {
+		if repair.w != 0 {
+			entry.coverage = coverage
+		} else {
+			entry.coverage = entry.coverage.scrollCoverage(u.dx, u.dy)
+		}
+		if counters != nil {
+			counters.Partial++
+		}
 		if s.shadowRing {
 			entry.origin = entry.origin.shift(u)
 			s.geometry.RingCascades++
@@ -243,6 +298,13 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 		s.geometry.ShadowPagesReused += shadowPages - dirty
 	} else {
 		entry.origin = shadowOrigin{}
+		entry.coverage = coverage
+		if coverage.w < lightDepthMapWidth || coverage.h < lightDepthMapHeight {
+			s.shadowCoverage = coverage
+		}
+		if counters != nil {
+			counters.Full++
+		}
 		s.geometry.FullCascades++
 		s.geometry.ShadowPagesUpdated += shadowPages
 	}
@@ -251,6 +313,9 @@ func (g *GPUDevice) drawShadow(view RenderViewFrame, pass *RenderPassGroup, ligh
 	s.shadowFailed = false
 	g.DrawView(pass.renderPass, pass.draws, lights, s.shadows[:], view, view.LayerMask())
 	if !ok || s.shadowFailed || len(g.Painter.writtenCommands) == before {
+		if counters != nil {
+			counters.Fallback++
+		}
 		*entry = staticShadowEntry{}
 	} else {
 		entry.fullCut = s.shadowUpdate.w == 0 || s.shadowFullSelection
@@ -267,7 +332,7 @@ func (g *GPUDevice) staticShadowKey(view RenderViewFrame, pass *RenderPassGroup,
 	enabled := v.geometry.staticShadows && !v.geometry.frozen && v.geometry.mode == GeometryShaded
 	revision, projection := v.geometry.shadowRevision, v.geometry.projection
 	previous := g.passes.shadowCache[cascade].key
-	*changes = shadowChanges{from: NewDescriptorWriteSignature()}
+	*changes = shadowChanges{from: NewDescriptorWriteSignature(), fromMembership: NewDescriptorWriteSignature()}
 	if previous.view == v {
 		v.geometry.shadowBounds.collect(previous.boundsRevision, view.shadowBoundsRevision, changes)
 	}
@@ -278,7 +343,8 @@ func (g *GPUDevice) staticShadowKey(view RenderViewFrame, pass *RenderPassGroup,
 		return staticShadowKey{}, false
 	}
 	key := staticShadowKey{view: v, revision: revision, projection: projection, layer: view.LayerMask(),
-		instances: NewDescriptorWriteSignature(), boundsRevision: view.shadowBoundsRevision,
+		membership: NewDescriptorWriteSignature(),
+		instances:  NewDescriptorWriteSignature(), boundsRevision: view.shadowBoundsRevision,
 		light: light, matrix: lights.Lights[light].lightSpaceMatrix[cascade], descriptors: g.descriptorGeneration,
 		settings: p.settings, evictions: p.evictions, casters: NewDescriptorWriteSignature()}
 	if g.passes.shadowEyeOverride {
@@ -287,6 +353,7 @@ func (g *GPUDevice) staticShadowKey(view RenderViewFrame, pass *RenderPassGroup,
 		key.paged = true
 		key.projection = geometryProjection{eye: g.passes.shadowEye, pixelScale: projection.pixelScale}
 	}
+	changes.residency.begin(p, key, previous)
 	sig := &key.casters
 	sig.AddHandle(g.passes.shadows[cascade].View.GpuHandle)
 	sig.AddInt(int(view.Options.ViewMode))
@@ -305,6 +372,7 @@ func (g *GPUDevice) staticShadowKey(view RenderViewFrame, pass *RenderPassGroup,
 			// Camera-only uploads do not change the orthographic shadow cut.
 			// Keep selecting until the CPU or fenced GPU reports no requests.
 			geo := &state.geometry
+			changes.residency.include(group.Mesh.virtual, state)
 			// The CPU fallback can pack indirect draws too. Only GPU
 			// hierarchy dispatches produce page feedback for this cut.
 			if state.frameData.visibleCount > 0 && (geo.shadowPending || (geo.indirectPages > 0 && geo.gpuStats.PendingPages != 0)) {
@@ -322,7 +390,12 @@ func (g *GPUDevice) staticShadowKey(view RenderViewFrame, pass *RenderPassGroup,
 			sig.AddPointer(unsafe.Pointer(group.static))
 			if group.static != nil && group.static.pages != nil {
 				for k := range group.static.pages.chunks {
-					sig.AddUint64(group.static.pages.chunks[k].shadow.version)
+					current, prior, bounds, changed := group.static.shadowMembership(k, p.frame)
+					key.membership.AddUint64(current)
+					changes.fromMembership.AddUint64(prior)
+					if changed {
+						changes.include(bounds)
+					}
 				}
 			}
 			sig.AddHandle(group.Mesh.MeshId.vertexBuffer.GpuHandle)
@@ -341,5 +414,6 @@ func (g *GPUDevice) staticShadowKey(view RenderViewFrame, pass *RenderPassGroup,
 			}
 		}
 	}
+	changes.residency.finish(&key, previous)
 	return key, true
 }
