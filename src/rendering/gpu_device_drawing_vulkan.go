@@ -157,6 +157,12 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		}
 	}
 	renderPass.beginNextSubpass(g, ext, clears, &g.geometry.compute)
+	if g.passes.shadowEyeOverride && g.static.casters.recording.enqueue(g, renderPass, drawings, view, layerMask) {
+		// Reserve the primary's place in submission order now. The render
+		// thread closes it after joining the independent depth recorders.
+		g.Painter.forceQueueCommand(*renderPass.activePrimaryCommand(), false)
+		return
+	}
 	if renderPass.construction.Name == "ui_css" {
 		g.renderOrderedUI(renderPass.activeSecondaryCommand().buffer, drawings, viewMaterials, doDrawings, view, layerMask, ext)
 		renderPass.ExecuteSecondaryCommands()
@@ -618,10 +624,13 @@ func (g *DrawInstanceGroup) maskedDepthSelected() bool {
 }
 
 func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, depthOnly bool, groups []DrawInstanceGroup, order []maskedFieldKey, s *Shader, pushConstantData unsafe.Pointer, view RenderViewFrame, layerMask RenderLayerMask, first, count uint32) int {
+	return g.recordInstanceRange(&g.Painter.drawScratch, &g.static.pages.stats.ShadowStreamDraws, cmd, depthOnly, groups, order, s, pushConstantData, view, layerMask, first, count)
+}
+
+func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws *int, cmd vk.CommandBuffer, depthOnly bool, groups []DrawInstanceGroup, order []maskedFieldKey, s *Shader, pushConstantData unsafe.Pointer, view RenderViewFrame, layerMask RenderLayerMask, first, count uint32) int {
 	defer tracing.NewRegion("Vulkan.renderEach").End()
 	pipeline, layout := s.RenderId.graphicsPipeline, s.RenderId.pipelineLayout
 	writePushConstants(s, cmd, vk.PipelineLayout(layout.Handle), pushConstantData)
-	scratch := &g.Painter.drawScratch
 	frame := g.Painter.currentFrame
 	var boundPipeline vk.Pipeline
 	staticDraws := 0
@@ -739,7 +748,7 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, depthOnly bool, gr
 				}
 				staticDraws++
 				if vertexOffset != 0 {
-					g.static.pages.stats.ShadowStreamDraws++
+					*shadowDraws++
 				}
 				if order != nil && order[i].ordered {
 					g.passes.geometry.Static.MaskedOrderedDraws++

@@ -141,15 +141,18 @@ func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticIns
 			transfer = true
 			c.pages.record(cmd)
 		}
-		dst := vk.Buffer(ch.resident.buffer.Handle)
+		// Full receiver crops can dispatch individually when another
+		// cascade is cached or an input leaf still lives on the host.
+		if f.cascadeSet == nil && !f.joined && f.key.hull != (shadowHull{}) {
+			f.writeCasterHull()
+		}
 		b := f.batch
-		if ch.latest == nil || f.relist {
+		if ch.pages != nil {
+			c.pages.transfers.header(f)
+		} else if ch.latest == nil || f.relist {
 			end := b.InstanceOffset(0)
-			if ch.pages != nil {
-				end = b.Words[2] + b.Words[0]
-			}
 			f.region = vk.BufferCopy{SrcOffset: f.header.offset, DstOffset: ch.output.offset, Size: vk.DeviceSize(end) * 4}
-			vk.CmdCopyBuffer(cmd, vk.Buffer(f.block.buffer.Handle), dst, 1, &f.region)
+			vk.CmdCopyBuffer(cmd, vk.Buffer(f.block.buffer.Handle), vk.Buffer(ch.resident.buffer.Handle), 1, &f.region)
 			// All subsequent slots only need a header and command. The CPU
 			// reference path reads placements from the original spatial tree.
 			ch.source = nil
@@ -158,11 +161,12 @@ func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticIns
 			}
 		} else {
 			// Only the planes, LOD parameters, material and indirect command change.
-			vk.CmdUpdateBuffer(cmd, dst, ch.output.offset, vk.DeviceSize(b.Words[1])*4, &b.Words[0])
+			vk.CmdUpdateBuffer(cmd, vk.Buffer(ch.resident.buffer.Handle), ch.output.offset, vk.DeviceSize(b.Words[1])*4, &b.Words[0])
 		}
 		ch.latest = f
 	}
 	if transfer {
+		c.pages.transfers.record(cmd)
 		c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessTransferWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessShaderReadBit | vulkan_const.AccessShaderWriteBit | vulkan_const.AccessIndirectCommandReadBit)}
 		vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit), vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit|vulkan_const.PipelineStageDrawIndirectBit|vulkan_const.PipelineStageVertexShaderBit), 0, 1, &c.barrier, 0, nil, 0, nil)
 	}
@@ -171,12 +175,6 @@ func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticIns
 		if f.joined {
 			f.joined = false
 			continue
-		}
-		// Only the three-output shader consumes the oblique planes. A
-		// fallback dispatch can emit more instances. Never reuse its
-		// count for an output generated with a tighter volume, or vice versa.
-		if f.cascadeSet == nil {
-			f.key.hull = shadowHull{}
 		}
 		set := &f.set
 		shader := c.shader
@@ -211,16 +209,15 @@ func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticIns
 			if f.chunk.resident == nil {
 				continue
 			}
-			at := vk.DeviceSize(f.batch.CommandOffset(0)+1) * 4
-			// Copy instanceCount through the adjacent rejection counter.
-			// Followers draw indirectly from their own fenced headers. Each
-			// retains its mesh's indexCount and its own material tail.
-			for dst := f; dst != nil; {
-				dst.region = vk.BufferCopy{SrcOffset: f.chunk.output.offset + at, DstOffset: dst.header.offset + at, Size: 20}
-				vk.CmdCopyBuffer(cmd, vk.Buffer(f.chunk.resident.buffer.Handle), vk.Buffer(dst.block.buffer.Handle), 1, &dst.region)
-				dst, dst.follower = dst.follower, nil
+			if f.chunk.pages != nil {
+				c.pages.transfers.counts(f)
+				continue
 			}
+			at := vk.DeviceSize(f.batch.CommandOffset(0)+1) * 4
+			f.region = vk.BufferCopy{SrcOffset: at, DstOffset: at, Size: 20}
+			vk.CmdCopyBuffer(cmd, vk.Buffer(f.chunk.resident.buffer.Handle), vk.Buffer(f.block.buffer.Handle), 1, &f.region)
 		}
+		c.pages.transfers.record(cmd)
 		c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessTransferWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessHostReadBit | vulkan_const.AccessIndirectCommandReadBit)}
 		vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit), vk.PipelineStageFlags(vulkan_const.PipelineStageHostBit|vulkan_const.PipelineStageDrawIndirectBit), 0, 1, &c.barrier, 0, nil, 0, nil)
 	}
@@ -580,6 +577,38 @@ func (v *staticInstanceView) canDefer(slot int) bool {
 	return len(v.chunks) != 0
 }
 
+// Sections and detail bands share the same immutable spatial index. Cache
+// its broad-phase test, including negative results, before per-band LOD and
+// membership. Different proxy overhangs or clipping rules require a new test.
+type staticCasterCut struct {
+	light matrix.Mat4
+	area  shadowUpdate
+	pad   matrix.Float
+	depth shadowDepthVolume
+	hull  shadowHull
+}
+
+type staticCasterTest struct {
+	index  *scene_visibility.Index
+	cut    staticCasterCut
+	frusta casterFrusta
+	hull   shadowHull
+	culled bool
+}
+
+func (t *staticCasterTest) resolve(index *scene_visibility.Index, cut staticCasterCut) {
+	if t.index == index && t.cut == cut {
+		return
+	}
+	t.index, t.cut = index, cut
+	t.frusta.shadowFrusta(cut.light, cut.area)
+	t.frusta.padShadowProxy(cut.light, cut.pad)
+	cut.depth.clip(&t.frusta, cut.light, cut.pad)
+	t.hull = cut.hull.world(cut.light, cut.pad)
+	t.culled = cut.area.w > 0 && !index.IntersectsCells(t.frusta.frustum) &&
+		(!t.frusta.twoStrips || !index.IntersectsCells(t.frusta.otherFrustum()))
+}
+
 func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceViewState, view RenderViewFrame, lights LightsForRender, shader *Shader, depth *depthFrame) bool {
 	stride := int(state.instanceBuffer.size / 4)
 	slot := g.Painter.currentFrame
@@ -648,21 +677,26 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 				if cropped {
 					area = cover
 				}
-				key.shadowFrusta(m, area)
+				var local staticCasterTest
+				test := &local
+				if paged {
+					test = &state.static.chunks[0].pages.src.caster
+				}
+				cut := staticCasterCut{light: m, area: area}
 				if area.w != 0 && src.pages != nil && src.affine {
-					pad := src.expandShadowBounds(geometry.AABB{}).Extent[0]
-					key.padShadowProxy(m, pad)
+					cut.pad = src.shadowPadding()
 					if g.passes.shadowDepth.end > 0 && shader.clipsShadowDepth() {
-						g.passes.shadowDepth.clip(&key.casterFrusta, m, pad)
+						cut.depth = g.passes.shadowDepth
 						if cropped && compact {
-							key.hull = g.passes.shadowCache[cascade].hull.world(m, pad)
+							cut.hull = g.passes.shadowCache[cascade].hull
 						}
 					}
 				}
+				test.resolve(src.index, cut)
+				key.casterFrusta, key.hull = test.frusta, test.hull
 				// Repairs and receiver crops can miss an entire prototype.
 				// Keep its last fenced stream and skip dispatch and draw.
-				if area.w > 0 && !src.index.IntersectsCells(key.frustum) &&
-					(!key.twoStrips || !src.index.IntersectsCells(key.otherFrustum())) {
+				if test.culled {
 					state.geometry.culled = true
 					return true
 				}

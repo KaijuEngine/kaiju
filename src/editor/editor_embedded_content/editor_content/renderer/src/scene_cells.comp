@@ -107,11 +107,23 @@ uint classify(uint cell, uint camera, uint start, uint stepSize) {
     vec3 lo = readBounds(cell+2), hi = readBounds(cell+5);
     uint partial = cellPlanes(lo, hi, camera, 0);
     uint other = outside, sides = 0;
+#ifdef KAIJU_STATIC_IDS
+    uint hull = 0;
+#endif
     // Static records reserve the leading model words of the shared template.
     // A diagonal shadow scroll supplies four alternate side-plane offsets
     // here. The two strips share depth, LOD and one compacted draw stream.
     if (data[9]-data[10] >= 16 && gl_NumWorkGroups.y == 1 && data[4] == 1) {
         uint at = data[1]-data[9];
+#ifdef KAIJU_STATIC_IDS
+        // A compact shadow stream can run alone when the remaining
+        // cascades are cached. Use the same three extra receiver planes
+        // as scene_casters.comp, independent of the input memory tier.
+        if (data[at] == 2u) {
+            if (partial == outside) return 0;
+            hull = at+1;
+        } else
+#endif
         if (data[at] != 0) {
             sides = at+1;
             other = cellPlanes(lo, hi, camera, sides);
@@ -124,6 +136,15 @@ uint classify(uint cell, uint camera, uint start, uint stepSize) {
     vec3 detail = read3(camera+27);
 #ifdef KAIJU_STATIC_HIZ
     bool useDepth = history.size.x != 0;
+#endif
+#ifdef KAIJU_STATIC_IDS
+    bool accepted = partial == 0 && detail.x == 0.0;
+#ifdef KAIJU_STATIC_HIZ
+    accepted = accepted && !useDepth;
+#endif
+    accepted = accepted && hull == 0;
+    if (accepted) return mask;
+#elif defined(KAIJU_STATIC_HIZ)
     if (partial == 0 && detail.x == 0.0 && !useDepth) return mask;
 #else
     if (partial == 0 && detail.x == 0.0) return mask;
@@ -147,6 +168,12 @@ uint classify(uint cell, uint camera, uint start, uint stepSize) {
             mask &= ~(1u << j);
             continue;
         }
+#ifdef KAIJU_STATIC_IDS
+        if (hull != 0 && !intersects(low, high, hull, 0, 7u)) {
+            mask &= ~(1u << j);
+            continue;
+        }
+#endif
 #ifdef KAIJU_STATIC_HIZ
         if (useDepth && depthBoxOccluded(low, high, history.clipFromWorld, history.size)) {
             mask &= ~(1u << j);

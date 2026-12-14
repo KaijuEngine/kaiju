@@ -1176,6 +1176,41 @@ One additional launch of the final build with `KAIJU_JUNGLE_PACING=0` measured 1
 
 With `KAIJU_TRAVERSAL_CAPTURE=all`, Vulkan validation enabled and the 10 ms pacing budget, all 150 images passed against the 7L capture. Maximum RGB RMSE was 0.311/255 rounded up. At most 61 of 921,600 pixels differed by more than eight levels in any channel. Validation reported no warnings or errors. Keep these synchronous readbacks out of the timing trials.
 
+## Phase 7N command generation and parallel shadow recording
+
+This iteration reduces the CPU work around GPU-generated indirect commands. The GPU selects placements and emits counts. The render thread still binds individual material sections and records draw calls. A conversion to a single GPU-generated draw list would also need shared mesh storage and a way to index materials across those draws.
+
+* The virtual geometry packer reuses page addresses and per-block command capacities across views until the heap or residency changes. Every job retains private output offsets, counts and feedback. In-memory detail uploads reuse a bounded vertex remap table. Archive reads and unbounded root assembly keep their existing paths.
+* Paged visibility batches header uploads and indirect count copies by buffer pair, with a barrier on each side of compute. A single cropped cascade now uses the same three receiver planes as a fused dispatch. Material sections with identical clipping inputs can reuse the prototype intersection test. Changed leaves reuse the ordered hierarchy's radius bounds and test individual placements at uncertain thresholds.
+* One persistent worker records the secondary commands for large paged shadow passes while the render thread prepares later cascades. Each job has separate scratch space and its own command pool. The render thread preserves submission order and joins the worker before shared classification. Offscreen views, multiple patches, pipeline statistics and small passes use synchronous recording. Set `KAIJU_SHADOW_PARALLEL=0` before launch to isolate the serial path.
+
+### Unpaced traversal
+
+Use the 7M traversal settings with `KAIJU_JUNGLE_PACING=0` on **both** builds. The control is 0549f43da. With the `rawsrc` build tag each executable must run with its own matching shader files under the working directory's `src` tree. The same Blender export and converted texture cache serve both builds. Run in pairs, alternating which build goes first. Keep compilation, validation and full image readback outside the timed launches.
+
+Three launches per build on the RTX 4080 SUPER at 1280 × 720 used Go 1.27.0, 24 logical processors, TAA, the render thread, a 32 MiB detail pool and a 4 MiB upload budget. Each launch covered all 144 poses, including the cold flush and cuts. Numbers are medians of per-launch metrics except for the overall worst frame and counts.
+
+| Metric | 7M unpaced | 7N unpaced |
+|---|---:|---:|
+| CPU recording p99 | 10.78 ms | 6.58 ms |
+| GPU p99 | 14.42 ms | 14.70 ms |
+| Wall median | 6.72 ms | 6.67 ms |
+| Wall p95 | 12.92 ms | 12.96 ms |
+| Wall p99 | 15.58 ms | 15.57 ms |
+| Worst wall frame | 18.60 ms | 16.98 ms |
+| Wall frames above 16.67 ms out of 432 | 3 | 1 |
+| Adjacent wall delta p95 | 8.47 ms | 7.43 ms |
+| Wall total for 144 poses | 1,073.12 ms | 1,065.68 ms |
+| Fence wait total for 144 poses | 145.17 ms | 370.88 ms |
+
+Recording p99 fell 38.9%. Individual 7N launches recorded 6.58, 6.09 and 6.81 ms at p99. More CPU time went into waiting for a reusable slot. Wall p99 barely changed and GPU p99 increased by 0.29 ms. The one missed frame at pose 45 included 8.59 ms waiting on the fence and 6.58 ms recording. The slowest GPU poses included 3 and 4 in every launch. Both redraw all 3,072 shadow pages. The three shadow intervals together cost 9.33–10.43 ms on those poses. The targets of recording below 6 ms p99, GPU below 12 ms p99 and zero unpaced misses remain open.
+
+All 18 timed image checks passed. Streaming, placement counters, shadow dispatches, page counts and full cascade redraws matched per pose across the three pairs. Both builds recorded zero Go allocations, allocated bytes and collections over 1,080 idle frames each. This measures warmed stationary rendering. Streaming can still grow buffers and build new command plans.
+
+Three additional launches of the same 7N executable with `KAIJU_SHADOW_PARALLEL=0` measured 7.24 ms recording p99, with individual results from 6.92 to 7.47 ms. The default worker reduced the median by about 0.65 ms in this comparison. These serial runs followed the main trials, so clock and load variation can affect that estimate. Most of the CPU improvement was already present on the serial path.
+
+Separate unpaced launches with Vulkan validation and `KAIJU_TRAVERSAL_CAPTURE=all` passed all 150 comparisons, including all 144 moving poses. Maximum RGB RMSE was below 0.294/255. At most 57 of 921,600 pixels per image differed by more than eight levels in any channel. Neither validation log contained warnings or errors.
+
 ## Run the isolated benchmarks
 
 Set `KAIJU_JUNGLE` in each new shell. Skip extraction for an existing dataset. Run each timing workload separately, keep the window size fixed and record the GPU, driver, build tags and power settings alongside results. The commands below refresh the local reports.

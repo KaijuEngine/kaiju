@@ -13,12 +13,13 @@ import (
 // receiver crops and stream addresses are known. Only the swapchain view
 // can use this recorder, at most once per fenced slot per frame.
 type shadowClassification struct {
-	shader   *Shader
-	commands [maxFramesInFlight]CommandRecorder
-	active   *CommandRecorder
-	used     bool
-	jobs     []*staticInstanceFrame
-	matches  map[*staticLeafList][3]*staticInstanceFrame
+	recording shadowRecording
+	shader    *Shader
+	commands  [maxFramesInFlight]CommandRecorder
+	active    *CommandRecorder
+	used      bool
+	jobs      []*staticInstanceFrame
+	matches   map[*staticLeafList][3]*staticInstanceFrame
 }
 
 type shadowBindings struct {
@@ -45,6 +46,7 @@ func (c *shadowClassification) init(g *GPUDevice) {
 }
 
 func (c *shadowClassification) destroy(g *GPUDevice) {
+	c.recording.stop()
 	if c.shader != nil {
 		g.destroyShaderHandleImpl(c.shader.RenderId)
 	}
@@ -113,6 +115,19 @@ func compatibleCasters(group [3]*staticInstanceFrame) bool {
 	return true
 }
 
+// SplitStaticTail reserves sixteen words for either a diagonal strip
+// (mode 1) or the receiver hull (mode 2). update resets the mode before
+// each dispatch. The fused shader reads all planes even for an empty hull.
+func (f *staticInstanceFrame) writeCasterHull() {
+	at := int(f.chunk.template.Words[1]) - 16
+	f.batch.Words[at] = 2
+	for j, p := range f.key.hull {
+		for k, v := range p {
+			f.batch.Words[at+1+4*j+k] = floatWord(v)
+		}
+	}
+}
+
 func (c *shadowClassification) bind(g *GPUDevice, group [3]*staticInstanceFrame) bool {
 	ch := group[0].chunk
 	if ch.cascades == nil {
@@ -136,14 +151,7 @@ func (c *shadowClassification) bind(g *GPUDevice, group [3]*staticInstanceFrame)
 		update(0, staticSlice{block: src.local, size: len(src.batch.Words) * 4})
 	}
 	for i, f := range group {
-		// SplitStaticTail reserves the last sixteen words of the template.
-		// Keep the strip flag clear and repack even zero planes on reuse.
-		at := int(f.chunk.template.Words[1]) - 15
-		for j, p := range f.key.hull {
-			for k, v := range p {
-				f.batch.Words[at+4*j+k] = floatWord(v)
-			}
-		}
+		f.writeCasterHull()
 		out := f.chunk.output
 		if b.outputs[slot][i] != out {
 			update(uint32(i+1), out)
@@ -157,6 +165,7 @@ func (c *shadowClassification) bind(g *GPUDevice, group [3]*staticInstanceFrame)
 
 func (g *GPUDevice) finishShadowClassification() {
 	c := &g.static.casters
+	c.recording.finish(g)
 	if c.active == nil {
 		return
 	}

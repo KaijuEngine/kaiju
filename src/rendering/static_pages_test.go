@@ -26,6 +26,91 @@ func pageFixture(t *testing.T, count int) *StaticInstances {
 	return base
 }
 
+func TestStaticCasterTestInvalidation(t *testing.T) {
+	base := pageFixture(t, 65)
+	cut := staticCasterCut{light: matrix.Mat4Identity(), area: shadowUpdate{w: lightDepthMapWidth, h: lightDepthMapHeight}}
+	var test staticCasterTest
+	test.resolve(base.index, cut)
+	if test.culled {
+		t.Fatal("full shadow map rejected intersecting placements")
+	}
+	cut.light[12] = 100
+	test.resolve(base.index, cut)
+	test.resolve(base.index, cut)
+	if !test.culled {
+		t.Fatal("translated map reused the previous result")
+	}
+	other, err := scene_visibility.Build([]scene_visibility.Placement{{Center: matrix.Vec3{-100, 0, 0}, Extent: matrix.Vec3One()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	test.resolve(other, cut)
+	if test.culled {
+		t.Fatal("a different index reused the previous rejection")
+	}
+}
+
+func TestStaticPageTransfers(t *testing.T) {
+	var local, headers [2]geometryBlock
+	var transfers staticPageTransfers
+	var leaders [3]staticInstanceFrame
+	for i := range leaders {
+		f := &leaders[i]
+		f.block = &headers[0]
+		f.header.offset = vk.DeviceSize(512 * i)
+		f.chunk = &staticInstanceChunk{resident: &local[i%2]}
+		f.chunk.output.offset = vk.DeviceSize(4096 * i)
+		f.chunk.template.Words = []uint32{8, 80, 80, 41, 1}
+		if i > 0 {
+			f.chunk.latest = f
+		}
+		f.relist = i == 2
+	}
+	queueHeaders := func() {
+		transfers = transfers[:0]
+		for i := range leaders {
+			transfers.header(&leaders[i])
+		}
+	}
+	queueHeaders()
+	if len(transfers) != 2 || transfers[0].src != &headers[0] || transfers[0].dst != &local[0] ||
+		!slices.Equal(transfers[0].regions, []vk.BufferCopy{
+			{Size: 352}, {SrcOffset: 1024, DstOffset: 8192, Size: 352},
+		}) || !slices.Equal(transfers[1].regions, []vk.BufferCopy{
+		{SrcOffset: 512, DstOffset: 4096, Size: 320},
+	}) {
+		t.Fatalf("incorrect initial, persistent or changed header upload: %+v", transfers)
+	}
+	follower := staticInstanceFrame{block: &headers[1], header: staticSlice{offset: 256}}
+	other := staticInstanceFrame{block: &headers[0], header: staticSlice{offset: 1536}}
+	queueCounts := func() {
+		transfers = transfers[:0]
+		leaders[2].follower, follower.follower = &follower, &other
+		for i := range leaders {
+			transfers.counts(&leaders[i])
+		}
+	}
+	queueCounts()
+	const at = 42 * 4
+	if len(transfers) != 3 || transfers[0].src != &local[0] || transfers[0].dst != &headers[0] ||
+		!slices.Equal(transfers[0].regions, []vk.BufferCopy{
+			{SrcOffset: at, DstOffset: at, Size: 20},
+			{SrcOffset: 8192 + at, DstOffset: 1024 + at, Size: 20},
+			{SrcOffset: 8192 + at, DstOffset: 1536 + at, Size: 20},
+		}) || transfers[2].dst != &headers[1] ||
+		!slices.Equal(transfers[2].regions, []vk.BufferCopy{
+			{SrcOffset: 8192 + at, DstOffset: 256 + at, Size: 20},
+		}) || leaders[2].follower != nil || follower.follower != nil {
+		t.Fatalf("wrong readback order, fan-out or offsets: %+v", transfers)
+	}
+	if n := testing.AllocsPerRun(100, func() {
+		queueHeaders()
+		queueCounts()
+	}); n != 0 {
+		t.Fatalf("warm transfers allocated %g times", n)
+	}
+}
+
 func TestStaticArenaReuseAfterFence(t *testing.T) {
 	g := &GPUDevice{}
 	g.PhysicalDevice.Properties.Limits.MinStorageBufferOffsetAlignment = 256

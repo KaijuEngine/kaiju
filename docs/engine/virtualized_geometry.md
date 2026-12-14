@@ -66,6 +66,8 @@ On supported Vulkan pipelines, `NewPagedBand` uses a four-byte model reference p
 
 Sections placed on the same band share visibility within a pass when their source, leaf list, detail band, frustum, shadow repair strips, depth input and dispatch phase agree. The mesh index count and material stay private. Fresh counts are copied on the GPU into each section's fenced indirect command. A shadow redraw can use a completed slot's count directly if its selection and visibility inputs are unchanged. Different cascades, cameras and early/late depth work retain independent cuts.
 
+Each paged dispatch sequence batches header uploads by source and destination buffer pair. The leaf list travels with the header only when first used or rebuilt. After compute, a second batch copies each leader's counts to its own header and the disjoint headers of its followers. Both batches reuse the same region storage.
+
 `StaticPageStats.VisibilityDispatches` counts submitted compact jobs. `SharedDispatches` counts sections that consume a newly dispatched result. Reusing a settled result increments neither. `ArenaBytes` measures reserved output and mapped header slabs, separate from source buffers and virtual geometry. See the [Jungle traversal checks](jungle_ruins_benchmark.md#phase-7f-compact-placement-visibility).
 
 Set `KAIJU_STATIC_SHARE=0` before launch to isolate compact IDs without section sharing. `KAIJU_STATIC_IDS=0` selects legacy matrix compaction. Unsupported shader layouts and missing optional variants retain matrix streams. The compact path requires split instance support and follows the existing platform exclusions.
@@ -106,7 +108,7 @@ On a receiver-culled swapchain view, the renderer queues a compute command buffe
 
 When three full draws select the same resident leaf list, source, version and detail band, `scene_casters.comp` tests the detail band once per placement. It tests each cascade separately and compacts model IDs into three independent indirect draws. Material followers keep their own command counts and tails. Partial updates, host-backed leaves, incompatible streams and missing shader support retain the single-output path. Set `KAIJU_SHADOW_CLASSIFY=0` before launch for the control.
 
-For compatible depth pipelines, three additional planes bound the perspective receivers extruded toward the sun. The support calculation includes camera jitter, filter taps and depth precision. A page of extra margin allows small movements. Proxy overhang expands the planes per section. The cache checks the retained planes against incoming receiver corners even when the rectangular coverage still fits. A failed check contributes to `DepthExtent`. A fallback dispatch records a wider selection in the instance cache so its count cannot address a narrower stream.
+For compatible depth pipelines, three additional planes bound the perspective receivers extruded toward the sun. The support calculation includes camera jitter, filter taps and depth precision. A page of extra margin allows small movements. Proxy overhang expands the planes per section. The cache checks the retained planes against incoming receiver corners even when the rectangular coverage still fits. A failed check contributes to `DepthExtent`. Both fused and single-output compact dispatches apply the retained planes to full crops. The split header reserves separate modes for oblique planes and diagonal strip repairs.
 
 ### Compact shadow vertices
 

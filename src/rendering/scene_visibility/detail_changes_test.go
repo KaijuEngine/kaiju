@@ -1,11 +1,50 @@
 package scene_visibility
 
 import (
+	"slices"
 	"testing"
 
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 )
+
+func TestOrderedDetailLeafMatchesPlacementTests(t *testing.T) {
+	// The final leaf is partial and the subtrees have unequal sizes.
+	idx, err := BuildSpatiallyOrdered(1025, func(i int) Placement {
+		return Placement{Center: matrix.Vec3{matrix.Float(i), 0, 0}, Extent: matrix.Vec3{matrix.Float(1 + i%3), 1, 0}}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f geometry.Frustum
+	batches, err := idx.DrawBatches([]geometry.Frustum{f}, testDraw, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := *idx
+	ref.radii = nil
+	var offset uint32
+	for batch := range batches {
+		for leaf := range batch.Cells {
+			for _, band := range []DetailBand{
+				{Eye: matrix.Vec3{100, 0, 0}, PixelScale: 640, MinPixels: 4},
+				{Eye: matrix.Vec3{400, 0, 0}, PixelScale: 640, MaxPixels: 10},
+				{Eye: matrix.Vec3{960, 0, 0}, PixelScale: 640, MinPixels: 1, MaxPixels: 6},
+			} {
+				var got, want []uint32
+				idx.VisitDetailLeaf(batch, offset, uint32(leaf), f, band, func(id uint32) bool { got = append(got, id); return true })
+				ref.VisitDetailLeaf(batch, offset, uint32(leaf), f, band, func(id uint32) bool { want = append(want, id); return true })
+				if !slices.Equal(got, want) {
+					t.Fatalf("leaf %d band %+v got %v, want %v", leaf, band, got, want)
+				}
+			}
+		}
+		offset += batch.PlacementCount()
+	}
+	if offset != 1025 {
+		t.Fatalf("covered %d placements", offset)
+	}
+}
 
 func TestDetailChangesAgainstBruteForce(t *testing.T) {
 	src, unordered, fs := fixture(t)

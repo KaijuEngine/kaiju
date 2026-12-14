@@ -24,7 +24,7 @@ type Index struct {
 	ids        []uint32
 	boxes      []bounds
 	nodes      []node
-	radii      []radiusRange // parallel to nodes for ordered detail queries
+	radii      []radiusRange // internal nodes in preorder, then leaves in placement order
 	prototypes []prototype
 	maxRanges  int
 }
@@ -100,18 +100,33 @@ func (idx *Index) buildOrdered(id, first, end, leaves int) bounds {
 			r2 = radiusSquared(b)
 			r.low, r.high = min(r.low, r2), max(r.high, r2)
 		}
-		idx.radii[id] = r
+		idx.radii[idx.leafRadius(n.first)] = r
 	} else {
 		left := leaves / 2
 		mid := first + left*leafSize
 		n.right = uint32(id + 2*left)
 		a := idx.buildOrdered(id+1, first, mid, left)
 		b := idx.buildOrdered(int(n.right), mid, end, leaves-left)
-		x, y := idx.radii[id+1], idx.radii[n.right]
-		idx.radii[id] = radiusRange{min(x.low, y.low), max(x.high, y.high)}
+		x, y := idx.nodeRadius(uint32(id+1)), idx.nodeRadius(n.right)
+		idx.radii[id-first/leafSize] = radiusRange{min(x.low, y.low), max(x.high, y.high)}
 		n.box = bounds{matrix.Vec3Min(a[0], b[0]), matrix.Vec3Max(a[1], b[1])}
 	}
 	return n.box
+}
+
+// Internal nodes precede their children, so exactly first/leafSize leaves
+// precede this node. Separating the two ranges gives the page-delta path
+// direct access by placement offset without another lookup table.
+func (idx *Index) nodeRadius(id uint32) radiusRange {
+	n := &idx.nodes[id]
+	if n.right == 0 {
+		return idx.radii[idx.leafRadius(n.first)]
+	}
+	return idx.radii[id-n.first/leafSize]
+}
+
+func (idx *Index) leafRadius(first uint32) int {
+	return len(idx.radii)/2 + int(first/leafSize)
 }
 
 // BuildFrom avoids a temporary placement array for existing scene stores.

@@ -18,6 +18,7 @@ import (
 type virtualMesh struct {
 	shadowBounds    *virtualShadowBounds
 	hierarchy       geometryHierarchyHandle
+	commands        geometryCommandPlan
 	h               *vg.Hierarchy
 	sourceTriangles int
 	archive         *vg.ArchiveMesh
@@ -128,6 +129,45 @@ func (s *geometryScratch) appendGroup(a *virtualMesh, i int) {
 			s.indices = append(s.indices, local)
 		}
 	}
+}
+
+// Root groups share one unbounded vertex map. Each streamed page is
+// independent and can reference at most one vertex per validated index.
+// A small reusable table avoids allocating or hashing through a Go map for
+// every index on the render thread. Zero is empty, local indices are 1-based.
+const (
+	maxGeometryPageIndices = vg.ClustersPerGroup * vg.MaxClusterTriangles * 3
+	geometrySlotBits       = 13 // 8192 slots for at most 6144 distinct indices
+)
+
+type geometryPageScratch struct {
+	vertices [maxGeometryPageIndices]Vertex
+	indices  [maxGeometryPageIndices]uint32
+	slots    [1 << geometrySlotBits]uint16
+	source   [maxGeometryPageIndices]uint32
+}
+
+func (s *geometryPageScratch) gather(a *virtualMesh, i int) ([]Vertex, []uint32) {
+	clear(s.slots[:])
+	vertices, indices := s.vertices[:0], s.indices[:0]
+	for _, c := range a.h.Groups[i].Clusters {
+		for _, v := range a.h.Indices[c.First : c.First+c.Count] {
+			slot := (v * 2654435761) >> (32 - geometrySlotBits)
+			local := s.slots[slot]
+			for local != 0 && s.source[local-1] != v {
+				slot = (slot + 1) & (uint32(len(s.slots)) - 1)
+				local = s.slots[slot]
+			}
+			if local == 0 {
+				s.source[len(vertices)] = v
+				vertices = append(vertices, a.vertices[v])
+				local = uint16(len(vertices))
+				s.slots[slot] = local
+			}
+			indices = append(indices, uint32(local-1))
+		}
+	}
+	return vertices, indices
 }
 
 // Detail blocks prefer device-local memory. Only staging, command data and
@@ -268,7 +308,7 @@ type geometryPool struct {
 	resident         map[*geometryPage]struct{}
 	requested        map[*geometryPage]int
 	queue            []pageRequest
-	scratch          geometryScratch
+	scratch          *geometryPageScratch
 }
 
 // GeometryStreamingStats describes one frame of the shared detail pool.
@@ -427,6 +467,7 @@ func (p *geometryPool) allocate(g *GPUDevice, size int) (*geometryBlock, int) {
 }
 
 func (p *geometryPool) discardDetail(g *GPUDevice) {
+	p.compute.pageRevision++
 	p.flushRequested = false
 	clear(p.requested)
 	clear(p.queue)
@@ -608,12 +649,10 @@ func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
 			}
 			vertices, indices = read.vertices, read.indices
 		} else {
-			s := &p.scratch
-			s.vertices = s.vertices[:0]
-			s.indices = s.indices[:0]
-			clear(s.local)
-			s.appendGroup(r.asset, r.group)
-			vertices, indices = s.vertices, s.indices
+			if p.scratch == nil {
+				p.scratch = new(geometryPageScratch)
+			}
+			vertices, indices = p.scratch.gather(r.asset, r.group)
 		}
 		size := geometryPageSize(len(vertices), len(indices))
 		if size > remaining {
@@ -651,6 +690,7 @@ func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
 	p.streaming.ResidentPages = len(p.resident)
 	p.streaming.PoolBytes = p.allocated
 	if p.uploaded != 0 || p.evictions != evictions {
+		p.compute.pageRevision++
 		p.depthPyramid.invalidate()
 	}
 	clear(p.requested)

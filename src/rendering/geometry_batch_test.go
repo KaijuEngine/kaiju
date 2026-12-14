@@ -118,6 +118,7 @@ func TestGeometryNewShadowBlockKeepsWarmTables(t *testing.T) {
 	pack()
 	spans, counts := cap(s.indirect), cap(f.counts)
 	a.pages[16].block = &geometryBlock{slot: 16}
+	c.pageRevision++
 	pack()
 	if len(f.counts) != 17 || len(s.indirect) != 17 || cap(s.indirect) != spans || cap(f.counts) != counts {
 		t.Fatal("new block reallocated a warmed shadow command table")

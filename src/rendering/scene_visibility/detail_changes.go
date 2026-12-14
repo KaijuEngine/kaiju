@@ -82,7 +82,7 @@ func (q *detailQuery) walk(id uint32, mask uint8) bool {
 		return true
 	}
 	if idx.radii != nil {
-		lo, hi := q.projected(idx.radii[id])
+		lo, hi := q.projected(idx.nodeRadius(id))
 		near, far := detailDistances(n.box, q.oldEye)
 		if old := q.classify(lo, hi, near, far); old != 0 {
 			near, far = detailDistances(n.box, q.eye)

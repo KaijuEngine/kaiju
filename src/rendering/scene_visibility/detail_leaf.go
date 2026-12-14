@@ -33,9 +33,19 @@ func (query *DetailLeafQuery) Visit(batch CellBatch, offset, leaf uint32, eye ma
 	}
 	first := leaf * leafSize
 	end := offset + min(first+leafSize, batch.PlacementCount())
+	testBand := q.scale != 0 && (q.min2 != 0 || q.max2 != 0)
+	if testBand && idx.radii != nil && offset%leafSize == 0 {
+		a, b := q.projected(idx.radii[idx.leafRadius(offset+first)])
+		near, far := detailDistances(bounds{lo, hi}, eye)
+		class := q.classify(a, b, near, far)
+		if class < 0 {
+			return true
+		}
+		testBand = class == 0
+	}
 	for id := offset + first; id < end; id++ {
 		box := idx.boxes[id]
-		if q.scale != 0 && (q.min2 != 0 || q.max2 != 0) {
+		if testBand {
 			r := radiusSquared(box)
 			a, b := q.projected(radiusRange{r, r})
 			d := box[0].Add(box[1]).Scale(.5).Subtract(eye).LengthSquared()

@@ -66,6 +66,7 @@ type geometryCompute struct {
 	spans         []hierarchySpan
 	pool          gpu_types.DescriptorPool
 	outputs       []geometryOutput
+	pageRevision  uint64
 	verified      uint64
 }
 
@@ -379,19 +380,61 @@ func (c *geometryCompute) packShadow(f *geometryCommands, s *geometryDrawState, 
 	clear(c.outputs)
 }
 
+// Page addresses and worst-case command counts are identical across camera
+// and cascade jobs until the pool changes. Cache only these inputs. Output
+// offsets, feedback, counters and selection storage belong to each job.
+type geometryCommandPlan struct {
+	owner                        *geometryBlock
+	revision                     uint64
+	outputWords, resident, bytes int
+	pages                        []geometryPageBinding
+	blocks                       []geometryOutput
+}
+
+type geometryPageBinding struct {
+	first, slot, runs uint32
+}
+
+func (c *geometryCompute) commandPlan(a *virtualMesh) *geometryCommandPlan {
+	plan := &a.commands
+	if plan.pages != nil && plan.owner == c.heap && plan.revision == c.pageRevision {
+		return plan
+	}
+	plan.owner, plan.revision = c.heap, c.pageRevision
+	plan.outputWords, plan.resident, plan.bytes = 0, 0, 0
+	if plan.pages == nil {
+		plan.pages = make([]geometryPageBinding, len(a.pages))
+		plan.blocks = make([]geometryOutput, 0, min(64, len(a.pages)))
+	}
+	plan.blocks = plan.blocks[:0]
+	for i, group := range a.h.Groups {
+		page := &a.pages[i]
+		if page.block == nil && !a.h.Root(i) {
+			plan.pages[i] = geometryPageBinding{first: absentGeometryGroup}
+			continue
+		}
+		runs := (geometryRecordCount(group) + 1) / 2
+		plan.pages[i] = geometryPageBinding{page.first, uint32(page.slot()), uint32(runs)}
+		plan.outputWords += 5 * runs
+		plan.resident++
+		plan.bytes += page.size
+		c.reserve(page, uint32(runs))
+	}
+	for _, o := range c.outputs {
+		if o.runs != 0 {
+			plan.blocks = append(plan.blocks, o)
+		}
+	}
+	clear(c.outputs)
+	return plan
+}
+
 func (c *geometryCompute) pack(f *geometryCommands, s *geometryDrawState, a *virtualMesh, p geometryProjection, pixelError matrix.Float, limit uint32, history *depthFrame) bool {
 	h := a.h
 	stride := geometryHeaderWords + len(h.Groups) // One selection word per group.
 	instances := len(s.models)
-	outputs, resident, bytes := 0, 0, 0
-	for i, group := range h.Groups {
-		if !h.Root(i) && a.pages[i].block == nil {
-			continue
-		}
-		outputs += 5 * ((geometryRecordCount(group) + 1) / 2)
-		resident++
-		bytes += a.pages[i].size
-	}
+	plan := c.commandPlan(a)
+	outputs := plan.outputWords
 	// Share page addresses and feedback across placements. Keep the job
 	// directory at the end of the dispatch, including earlier packed meshes.
 	required := uint64(geometryGroupWords*len(h.Groups)) + uint64(instances)*uint64(stride+outputs+1)
@@ -404,10 +447,8 @@ func (c *geometryCompute) pack(f *geometryCommands, s *geometryDrawState, a *vir
 	output := table + geometryGroupWords*len(h.Groups)
 	// All placements can use one multi-draw per block. The shader advances
 	// within each block by its own per-placement command stride.
-	for i, group := range h.Groups {
-		if h.Root(i) || a.pages[i].block != nil {
-			c.reserve(&a.pages[i], uint32(instances*((geometryRecordCount(group)+1)/2)))
-		}
+	for _, block := range plan.blocks {
+		c.reserve(block.page, uint32(instances)*block.runs)
 	}
 	counters := 0
 	if c.compact {
@@ -444,27 +485,25 @@ func (c *geometryCompute) pack(f *geometryCommands, s *geometryDrawState, a *vir
 		}
 	}
 	f.feedback = append(f.feedback, geometryFeedback{mesh: a, state: s, base: uint32(start), instances: instances, firstCount: firstCount, endCount: len(f.counts)})
-	for i, group := range h.Groups {
-		page := &a.pages[i]
+	for i, page := range plan.pages {
 		at := table + i*geometryGroupWords
+		f.words[at] = page.first
 		f.words[at+3] = 0
-		if !h.Root(i) && page.block == nil {
-			f.words[at] = absentGeometryGroup
+		if page.first == absentGeometryGroup {
 			continue
 		}
-		runs := uint32((geometryRecordCount(group) + 1) / 2)
-		o := &c.outputs[page.slot()]
-		f.words[at] = page.first
+		o := &c.outputs[page.slot]
 		if o.countAt != 0 {
 			f.words[at+1], f.words[at+2] = o.countAt, 0
 		} else {
-			f.words[at+1], f.words[at+2] = c.take(page, runs), o.runs/uint32(instances)*5
+			f.words[at+1], f.words[at+2] = o.next, o.runs/uint32(instances)*5
+			o.next += 5 * page.runs
 		}
 	}
 	clear(c.outputs)
-	s.indirectPages = resident * len(s.models)
-	s.gpuStats.ResidentPages = resident
-	s.gpuStats.ResidentBytes = bytes
+	s.indirectPages = plan.resident * len(s.models)
+	s.gpuStats.ResidentPages = plan.resident
+	s.gpuStats.ResidentBytes = plan.bytes
 	s.gpuStats.SourceTriangles = a.sourceTriangles * len(s.models)
 	s.gpuStats.TotalPages = len(h.Groups)
 	next := 0

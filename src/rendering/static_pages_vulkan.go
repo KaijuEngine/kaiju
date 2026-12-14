@@ -17,6 +17,7 @@ import (
 // material, detail band, camera, cascade and swapchain slot. The host mapping
 // is also a valid read-only SSBO for first use during a cold cut.
 type staticPageSource struct {
+	caster      staticCasterTest
 	batch       scene_visibility.CellBatch
 	host, local *geometryBlock
 	refs        int
@@ -30,6 +31,7 @@ type staticPageSource struct {
 
 type staticPageCache struct {
 	arena          staticArena
+	transfers      staticPageTransfers
 	tried          bool
 	shader         *Shader
 	compactShader  *Shader
@@ -37,6 +39,71 @@ type staticPageCache struct {
 	sources        map[*uint32]*staticPageSource
 	stats          StaticPageStats
 	pending        []*staticPageSource
+}
+
+// Transfers are independent within each phase. Each view owns disjoint
+// header and output slices, even when a follower reads its leader's count.
+// Group by arena pair so a frame records one command per pair, rather than
+// one command per section. Keep scratch capacity across passes and frames.
+type staticPageTransfers []staticPageTransfer
+
+type staticPageTransfer struct {
+	src, dst *geometryBlock
+	regions  []vk.BufferCopy
+}
+
+func (t *staticPageTransfers) add(src, dst *geometryBlock, region vk.BufferCopy) {
+	for i := range *t {
+		b := &(*t)[i]
+		if b.src == src && b.dst == dst {
+			b.regions = append(b.regions, region)
+			return
+		}
+	}
+	i := len(*t)
+	if i == cap(*t) {
+		*t = append(*t, staticPageTransfer{})
+	} else {
+		*t = (*t)[:i+1]
+	}
+	b := &(*t)[i]
+	b.src, b.dst = src, dst
+	b.regions = append(b.regions[:0], region)
+}
+
+func (t *staticPageTransfers) record(cmd vk.CommandBuffer) {
+	for i := range *t {
+		b := &(*t)[i]
+		vk.CmdCopyBuffer(cmd, vk.Buffer(b.src.buffer.Handle), vk.Buffer(b.dst.buffer.Handle), uint32(len(b.regions)), &b.regions[0])
+		b.src, b.dst = nil, nil
+	}
+	*t = (*t)[:0]
+}
+
+func (t *staticPageTransfers) header(f *staticInstanceFrame) {
+	// The leaf list stays resident between selection changes. Use the
+	// ordinary-memory template to avoid reading write-combined headers.
+	ch := f.chunk
+	w := ch.template.Words
+	end := w[1]
+	if ch.latest == nil || f.relist {
+		end = w[2] + w[0]
+	}
+	t.add(f.block, ch.resident, vk.BufferCopy{
+		SrcOffset: f.header.offset, DstOffset: ch.output.offset, Size: vk.DeviceSize(end) * 4,
+	})
+}
+
+func (t *staticPageTransfers) counts(f *staticInstanceFrame) {
+	// Copy instanceCount through the adjacent rejection counter. The
+	// index count and material tail remain private to each section.
+	at := vk.DeviceSize(f.chunk.template.CommandOffset(0)+1) * 4
+	for dst := f; dst != nil; {
+		t.add(f.chunk.resident, dst.block, vk.BufferCopy{
+			SrcOffset: f.chunk.output.offset + at, DstOffset: dst.header.offset + at, Size: 20,
+		})
+		dst, dst.follower = dst.follower, nil
+	}
 }
 
 type staticPageView struct {

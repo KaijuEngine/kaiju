@@ -86,3 +86,52 @@ func TestCascadeStreamCounts(t *testing.T) {
 		t.Fatal("reused a count after a wider cut")
 	}
 }
+
+func TestCasterHullHeaderReuse(t *testing.T) {
+	base := pageFixture(t, 64)
+	if err := base.packStaticSource(); err != nil {
+		t.Fatal(err)
+	}
+	ch := staticInstanceChunk{template: base.packed[0]}
+	f := &ch.frames[0]
+	f.chunk = &ch
+	f.batch = ch.template
+	f.batch.Words = slices.Clone(ch.template.Words)
+	at := int(f.batch.Words[1]) - 16
+	if f.batch.Words[9] != 16 || at <= int(f.batch.StaticTailOffset()) {
+		t.Fatal("expected a split material and sixteen reserved words")
+	}
+	material := []uint32{1234}
+	f.batch.WriteStaticTail(material)
+	k := staticInstanceKey{indexCount: 3, hull: shadowHull{{1, 2, 3, 4}, {}, {-1, 0, 1, 2}}}
+	f.update(k, nil)
+	f.writeCasterHull()
+	if f.batch.Words[at] != 2 || f.batch.Words[f.batch.StaticTailOffset()] != material[0] {
+		t.Fatal("missing receiver mode or overwritten material")
+	}
+	for i, plane := range k.hull {
+		for j, v := range plane {
+			if f.batch.Words[at+1+4*i+j] != floatWord(v) {
+				t.Fatal("wrong receiver plane")
+			}
+		}
+	}
+	k.hull = shadowHull{}
+	k.twoStrips = true
+	k.otherSides[0] = -3
+	f.update(k, nil)
+	if f.batch.Words[at] != 1 || f.batch.Words[at+1] != floatWord(-3) {
+		t.Fatal("missed diagonal repair after receiver crop")
+	}
+	k.twoStrips = false
+	f.update(k, nil)
+	if f.batch.Words[at] != 0 {
+		t.Fatal("stale receiver mode")
+	}
+	f.writeCasterHull()
+	for _, word := range f.batch.Words[at+1 : at+13] {
+		if word != 0 {
+			t.Fatal("stale plane on a fused dispatch")
+		}
+	}
+}
