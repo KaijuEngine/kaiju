@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 
 	"kaijuengine.com/editor/authoring/vfxreview"
@@ -22,11 +23,23 @@ type GallerySheet struct {
 	Span       matrix.Float
 }
 
+// GalleryPlayback is copied into background jobs. Bounds and pixels for
+// both sides of a comparison must replay the same tick-zero event and orbit.
+type GalleryPlayback struct {
+	Trigger string
+	Moving  bool
+}
+
 func RenderGallerySheet(ctx context.Context, data, base []byte, times []float64, yaw matrix.Float, studio string) (GallerySheet, error) {
+	return GalleryPlayback{}.RenderSheet(ctx, data, base, times, yaw, studio)
+}
+
+func (p GalleryPlayback) RenderSheet(ctx context.Context, data, base []byte, times []float64, yaw matrix.Float, studio string) (GallerySheet, error) {
 	var result GallerySheet
 	n := len(times)
 	const width, height = 192, 108
-	opts := Args{"times": times, "width": width * n, "height": height, "columns": n, "yaw": yaw, "pitch": -18, "studio": studio}
+	opts := Args{"times": times, "width": width * n, "height": height, "columns": n, "yaw": yaw, "pitch": -18, "studio": studio,
+		"trigger": p.Trigger, "moving": p.Moving}
 	if _, err := VFXSamples(opts, true); err != nil {
 		return result, err
 	}
@@ -41,6 +54,9 @@ func RenderGallerySheet(ctx context.Context, data, base []byte, times []float64,
 		plan, err := vfx.Parse(source)
 		if err != nil {
 			return result, err
+		}
+		if p.Trigger != "" && !plan.HasTrigger(p.Trigger) {
+			return result, fmt.Errorf("%s has no %q trigger. Clear the preview trigger to compare", plan.Name(), p.Trigger)
 		}
 		if plan.RenderCapacity() > 262144 {
 			return result, errors.New("use the viewport for effects above 262144 render slots")

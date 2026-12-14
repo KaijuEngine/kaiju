@@ -5,6 +5,7 @@ import (
 
 	"kaijuengine.com/editor/authoring/vfxdoc"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
+	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
@@ -15,7 +16,6 @@ import (
 
 type volumeWire struct {
 	data  *shader_data_registry.ShaderDataEdTransformWire
-	key   string
 	plan  *vfx.Plan
 	index int
 	frame matrix.Mat4
@@ -85,11 +85,21 @@ func volumeLines(e vfx.Emission) []matrix.Vec3 {
 	return pts
 }
 
+func volumeMeshKey(data *shader_data_registry.ShaderDataEdTransformWire) string {
+	return fmt.Sprintf("vfx-volume-%p", data)
+}
+
 func (w *Workspace) clearVolume() {
 	g := &w.scene.wire
 	if g.data != nil {
-		g.data.Destroy()
-		w.Host.MeshCache().RemoveMesh(g.key)
+		cache, data := w.Host.MeshCache(), g.data
+		data.Destroy()
+		// The render thread may still have a snapshot of this wire. Its
+		// pending mesh frees run before it records that snapshot's draws.
+		// Keep the wire (and its unique cache key) alive through the swap.
+		w.Host.RunAfterRender(func(*rendering.GPUDevice, engine.RenderFrame) {
+			cache.RemoveMesh(volumeMeshKey(data))
+		})
 	}
 	*g = volumeWire{}
 }
@@ -128,8 +138,7 @@ func (w *Workspace) updateVolume() {
 		if l.Locked {
 			g.data.Color = matrix.Color{1, .64, .16, 1}
 		}
-		g.key = fmt.Sprintf("vfx-volume-%p", g.data)
-		mesh := rendering.NewMeshGrid(w.Host.MeshCache(), g.key, volumeLines(l.Emission), matrix.ColorWhite())
+		mesh := rendering.NewMeshGrid(w.Host.MeshCache(), volumeMeshKey(g.data), volumeLines(l.Emission), matrix.ColorWhite())
 		w.Host.Drawings.AddDrawing(rendering.Drawing{Material: mat, Mesh: mesh, ShaderData: g.data, Layer: rendering.RenderLayerEditor, SkipShadows: true})
 	}
 	g.frame = frame

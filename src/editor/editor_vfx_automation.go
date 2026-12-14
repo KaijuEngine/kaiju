@@ -2,7 +2,6 @@ package editor
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"image"
@@ -14,7 +13,6 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/editor/editor_workspace/vfx_workspace"
-	"kaijuengine.com/engine/aidriver"
 	"kaijuengine.com/matrix"
 )
 
@@ -176,7 +174,7 @@ func (l *liveAdapter) captureVFX(ctx context.Context, a session.Args) (mcp.Resul
 		}
 		var err error
 		variation, _ := a["variationData"].([]byte)
-		settings := vfx_workspace.PreviewOptions{QualityPercent: o.Quality, Resolution: o.Resolution, Overdraw: o.Overdraw}
+		settings := vfx_workspace.PreviewOptions{QualityPercent: o.Quality, Resolution: o.Resolution, Overdraw: o.Overdraw, Trigger: o.Trigger, Moving: o.Moving}
 		capture, err = w.BeginCapture(o.Times, o.Solo, variation, settings)
 		if err == nil {
 			var center *matrix.Vec3
@@ -193,12 +191,6 @@ func (l *liveAdapter) captureVFX(ctx context.Context, a session.Args) (mcp.Resul
 				aspect := matrix.Float(o.Width/o.Columns) / matrix.Float(o.Height/o.Rows())
 				err = capture.SetView(option("yaw", o.Yaw), option("pitch", o.Pitch), option("span", o.Span), center, o.Studio, option("exposure", o.Exposure), aspect)
 			}
-		}
-		if err == nil && o.Moving != nil {
-			capture.SetMoving(*o.Moving)
-		}
-		if err == nil && o.Trigger != nil {
-			err = capture.SetTrigger(*o.Trigger)
 		}
 		if err == nil && o.Parameters != nil {
 			err = capture.SetParameters(o.Parameters)
@@ -233,30 +225,15 @@ func (l *liveAdapter) captureVFX(ctx context.Context, a session.Args) (mcp.Resul
 				frame[k] = v
 			}
 		}
-		shot, err := aidriver.Capture(ctx, ed.host, session.Args{"target": "window", "settle": cmp.Or[any](a["settle"], 3)})
+		img, err := l.captureVFXViewport(ctx, o.Settle)
 		if err != nil {
 			return mcp.Result{}, err
 		}
-		img, err := png.Decode(bytes.NewReader(shot.PNG))
+		_, err = l.main(ctx, func() (any, error) { return capture.Sample(nil) })
 		if err != nil {
 			return mcp.Result{}, err
 		}
-		raw, err := l.main(ctx, func() (any, error) {
-			if _, err := capture.Sample(nil); err != nil {
-				return nil, err
-			}
-			x, y, w, h := ed.stageView.ViewportRect()
-			sx := float32(img.Bounds().Dx()) / float32(ed.host.Window.Width())
-			sy := float32(img.Bounds().Dy()) / float32(ed.host.Window.Height())
-			return image.Rect(int(x*sx), int(y*sy), int((x+w)*sx), int((y+h)*sy)).Intersect(img.Bounds()), nil
-		})
-		if err != nil {
-			return mcp.Result{}, err
-		}
-		src := raw.(image.Rectangle)
-		if src.Empty() {
-			return mcp.Result{}, errors.New("empty VFX viewport")
-		}
+		src := img.Bounds()
 		// Keep the viewport aspect ratio even for tall or narrow sheet cells.
 		w, h := o.Width/o.Columns, o.Height/o.Rows()
 		if a["span"] != nil {

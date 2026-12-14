@@ -6,7 +6,10 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"strings"
+	"time"
 
+	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_workspace/vfx_workspace"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
@@ -58,14 +61,19 @@ func testVFXGallery(host *engine.Host) {
 	frame, step := 0, 0
 	var draft map[string]any
 	var candidate []byte
+	var expectedLive string
+	// Thumbnail and temporal sampling run on CPU workers independently of
+	// the GPU frame rate. Give each step its own wall-clock deadline.
+	deadline := time.Now().Add(30 * time.Second)
 	var advance func()
 	advance = func() {
 		frame++
 		w.Update(vfx.Tick)
-		if frame > 2400 {
+		if time.Now().After(deadline) {
 			must(fmt.Errorf("gallery step %d timed out: %s", step, get("galleryMessage").InnerLabel().Text()))
 		}
 		if frame%12 == 0 {
+			before := step
 			switch step {
 			case 0:
 				click("playback")
@@ -151,11 +159,61 @@ func testVFXGallery(host *engine.Host) {
 				click("galleryClose")
 				step++
 			case 9:
+				click("undoEffect")
+				check(draft["revision"] == state()["revision"], "undo layer lock")
+				// Only the triggered layer changes color. Motion alone cannot
+				// produce an image difference, or more than 32 live particles.
+				data := []byte(`{"version":1,"name":"Release","layers":[
+					{"name":"Lights","capacity":35,"lifetime":[1,1],"offset":[0,1,0],"radius":1.4,
+					 "events":[{"on":"trigger","name":"release","count":35}],
+					 "appearance":{"shape":"glow","blend":"additive","size":[0.5],"color":["#45aaff"],"emission":4}},
+					{"name":"Trail","capacity":32,"lifetime":[1,1],"offset":[0,1,0],"ratePerUnit":24,
+					 "appearance":{"shape":"glow","blend":"additive","size":[0.15],"color":["#ffffff"]}}
+				]}`)
+				must(w.Publish(&authoring.VFXDraft{Data: data}, vfx_workspace.PreviewOptions{
+					Revision: state()["revision"].(string), Time: new(0.5), Playing: new(false),
+					Moving: new(true), Trigger: new("release"),
+				}, nil))
+				must(w.ShareVariation("Warm", bytes.ReplaceAll(data, []byte("45aaff"), []byte("ff9922"))))
+				step++
+			case 10:
+				draft = state()
+				if draft["seeking"] == true {
+					break
+				}
+				check(draft["live"].(int) > 35 && draft["dropped"] == uint64(0), "missing burst or trail")
+				expectedLive = fmt.Sprintf("%d live · 0 dropped", draft["live"])
+				click("openGallery")
+				step++
+			case 11:
+				delta := get("galleryDelta").InnerLabel().Text()
+				if delta == "" {
+					break
+				}
+				check(!strings.HasSuffix(delta, " 0.00%"), "diagnostics missed triggered color change")
+				check(get("galleryLive").InnerLabel().Text() == expectedLive, "variation lost burst or trail")
+				sample("integration_test_vfx_gallery_warm.png")
+				click("galleryCompare")
+				step++
+			case 12:
+				check(get("galleryLive").InnerLabel().Text() == expectedLive, "draft lost burst or trail")
+				sample("integration_test_vfx_gallery_cool.png")
+				click("galleryClose")
+				restored := state()
+				for _, key := range []string{"revision", "time", "trigger", "moving", "live", "playing"} {
+					check(restored[key] == draft[key], "changed working "+key)
+				}
+				fmt.Println("VFX gallery draft and variation:", expectedLive)
+				step++
+			case 13:
 				w.Close()
 				w.Shutdown()
 				ed.cleanup()
 				fmt.Println("VFX gallery passed")
 				os.Exit(0)
+			}
+			if before != step {
+				deadline = time.Now().Add(30 * time.Second)
 			}
 		}
 		host.RunAfterFrames(1, advance)

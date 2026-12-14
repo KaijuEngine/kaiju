@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"kaijuengine.com/vfx"
@@ -56,5 +57,67 @@ func TestVFXGallerySheet(t *testing.T) {
 	cancel()
 	if _, err := RenderGallerySheet(ctx, a, nil, times, 0, "night"); !errors.Is(err, context.Canceled) {
 		t.Fatal("closing the gallery must stop outstanding work", err)
+	}
+}
+
+func TestVFXGallerySheetPlayback(t *testing.T) {
+	for _, tc := range []struct {
+		name, emission string
+		playback       GalleryPlayback
+	}{
+		{"burst", `"events":[{"on":"trigger","name":"release","count":3}]`, GalleryPlayback{Trigger: "release"}},
+		{"trail", `"ratePerUnit":10`, GalleryPlayback{Moving: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			blue := `{"version":1,"name":"Test","layers":[{"name":"Glow","capacity":64,"lifetime":[2,2],` + tc.emission + `,
+				"appearance":{"shape":"glow","color":["#00ffff"],"size":[0.25]}}]}`
+			red := strings.Replace(blue, "#00ffff", "#ff3300", 1)
+			frame, err := tc.playback.RenderSheet(t.Context(), []byte(blue), nil, []float64{.5}, 0, "night")
+			if err != nil || frame.Span <= 0 {
+				t.Fatal("thumbnail missing bounds", frame.Span, err)
+			}
+			times := []float64{.25, .5, .75}
+			paired, err := tc.playback.RenderSheet(t.Context(), []byte(blue), []byte(red), times, 0, "night")
+			if err != nil || paired.Span <= 0 || paired.Comparison.MaxError <= 0 {
+				t.Fatal("missing visual difference", paired.Comparison, err)
+			}
+			// Exercise both replay paths even with identical artwork.
+			same, err := tc.playback.RenderSheet(t.Context(), []byte(blue), []byte(blue+" "), times, 0, "night")
+			if err != nil || same.Comparison.MaxError != 0 || same.Comparison.MaxMotionError != 0 {
+				t.Fatal("replay inputs differ", same.Comparison, err)
+			}
+		})
+	}
+	p := GalleryPlayback{Trigger: "release"}
+	if _, err := p.RenderSheet(t.Context(), vfx.CampfireSource(), nil, []float64{1}, 0, "night"); err == nil || !strings.Contains(err.Error(), "release") {
+		t.Fatal("incompatible trigger should explain missing comparison", err)
+	}
+}
+
+func TestVFXVariationCapturePlayback(t *testing.T) {
+	_, project := contentProject(t)
+	h := Session("headless", project, Permissions{}).Handler()
+	run(t, h, `local f=kaiju.vfx
+ f.create{source={version=1,name="Signal",layers={{name="Pulse",capacity=32,lifetime={2,2},
+   events={{on="trigger",name="release",count=3}},
+   appearance={shape="glow",color={"#ffffff"},size={0.2}}
+ }}}}
+ f.preview{time=.5,moving=true,trigger="release"}`)
+	run(t, h, `local f=kaiju.vfx; f.current(); f.variation{name="Copy"}`)
+	r := run(t, h, `kaiju.render.capture{target="vfx",autoFrame=true,width=256,height=128,
+ times={.25,.5},columns=2,temporal={compare="Copy"}}`)
+	frames := r.Data.(Args)["capture"].(Args)["frames"].([]Args)
+	if len(frames) != 4 {
+		t.Fatal("expected two pairs", frames)
+	}
+	for _, frame := range frames {
+		if frame["trigger"] != "release" || frame["moving"] != true || frame["visible"] != 3 {
+			t.Fatal("variation replay differs", frame)
+		}
+	}
+	r = run(t, h, `kaiju.render.capture{target="vfx",variation="Copy",time=.5,moving=false,trigger=""}`)
+	frame := r.Data.(Args)["capture"].(Args)["frames"].([]Args)[0]
+	if frame["trigger"] != "" || frame["moving"] != false || frame["visible"] != 0 {
+		t.Fatal("explicit clears ignored", frame)
 	}
 }

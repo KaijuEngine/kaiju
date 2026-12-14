@@ -55,7 +55,7 @@ type galleryResult struct {
 	err   error
 }
 
-// All communication is one-way. Workers get immutable source bytes only.
+// Workers get immutable source bytes and a snapshot of the replay inputs.
 // Replacing a job drops its channel, so stale pixels cannot reach new cards.
 func (j *galleryJob) stop() {
 	if j.cancel != nil {
@@ -64,7 +64,7 @@ func (j *galleryJob) stop() {
 	}
 }
 
-func (j *galleryJob) start(entries []galleryEntry, base []byte, times []float64, yaw matrix.Float, studio string) {
+func (j *galleryJob) start(entries []galleryEntry, base []byte, times []float64, yaw matrix.Float, studio string, playback automation.GalleryPlayback) {
 	j.stop()
 	ctx, cancel := context.WithCancel(context.Background())
 	out := make(chan galleryResult, 1)
@@ -80,7 +80,7 @@ func (j *galleryJob) start(entries []galleryEntry, base []byte, times []float64,
 			if samples == nil {
 				samples = []float64{e.at}
 			}
-			sheet, err := automation.RenderGallerySheet(ctx, e.data, base, samples, yaw, studio)
+			sheet, err := playback.RenderSheet(ctx, e.data, base, samples, yaw, studio)
 			select {
 			case out <- galleryResult{i, sheet, err}:
 			case <-ctx.Done():
@@ -336,7 +336,7 @@ func (w *Workspace) galleryList(variations bool, index int) {
 		w.galleryNoPreview()
 		return
 	}
-	g.thumbs.start(g.list, nil, nil, 0, "night")
+	g.thumbs.start(g.list, nil, nil, 0, "night", w.capturePlayback())
 	w.galleryPick(index)
 }
 
@@ -367,7 +367,7 @@ func (w *Workspace) galleryPick(i int) {
 	w.Doc.ApplySubtreeStyles(cards)
 	cards.UIPanel.ScrollToChild(cards.Children[i+1].UI)
 	at := entry.at
-	if g.variations && w.player.seconds() > 0 {
+	if g.variations {
 		at = w.player.seconds()
 	}
 	w.galleryPreview(false, at)
@@ -406,7 +406,6 @@ func (w *Workspace) galleryPreview(draft bool, seconds float64) {
 	}
 	c := w.beginCapture(next, p, g.duration, nil)
 	c.player.budget = budget
-	c.player.moving = false
 	c.player.seek(seconds)
 	w.galleryView()
 	w.element("galleryTitle").InnerLabel().SetText(title)
@@ -518,7 +517,7 @@ func (w *Workspace) galleryAnalyze() {
 		g.times[i] = matrix.Round(end*float64(i)/frames/vfx.Tick) * vfx.Tick
 	}
 	w.galleryStatus("Sampling candidate motion…")
-	g.analysis.start([]galleryEntry{item}, base, g.times, g.yaw, w.element("galleryStudio").UI.ToSelect().Value())
+	g.analysis.start([]galleryEntry{item}, base, g.times, g.yaw, w.element("galleryStudio").UI.ToSelect().Value(), w.capturePlayback())
 }
 
 // Reuse one texture per card position, plus the strip. Keeping the bindings

@@ -421,10 +421,19 @@ func (w *workspace) captureEffect(ctx context.Context, a Args) (mcp.Result, erro
 	return captureVFX(ctx, data, a)
 }
 
+// Match headless capture and live auto-framing, including explicit clears.
+func inheritVFXPlayback(opts, state Args) {
+	for _, key := range []string{"moving", "trigger"} {
+		if _, set := opts[key]; !set && state[key] != nil {
+			opts[key] = state[key]
+		}
+	}
+}
+
 func (w *workspace) effectSource(ctx context.Context, a Args) ([]byte, error) {
 	snap := w.fx.preview
-	if _, set := a["moving"]; !set && a["path"] == nil && a["id"] == nil && w.fx.options["moving"] != nil {
-		a["moving"] = w.fx.options["moving"]
+	if a["path"] == nil && a["id"] == nil {
+		inheritVFXPlayback(a, w.fx.options)
 	}
 	switch {
 	case a["variation"] != nil:
@@ -447,9 +456,6 @@ func (w *workspace) effectSource(ctx context.Context, a Args) ([]byte, error) {
 		}
 		if a["time"] == nil && a["times"] == nil {
 			a["time"] = w.fx.options["time"]
-		}
-		if _, set := a["trigger"]; !set && w.fx.options["trigger"] != nil {
-			a["trigger"] = w.fx.options["trigger"]
 		}
 		if _, set := a["parameters"]; !set && w.fx.options["overrides"] != nil {
 			a["parameters"] = w.fx.options["overrides"]

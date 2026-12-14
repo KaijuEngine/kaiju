@@ -9,6 +9,8 @@ Open **Gallery** next to **Effect library**. The preset browser shows the instal
 3. Click a frame in the bottom strip or use **Jump to largest change** to inspect a transition. A variation and the working draft use the same sample times and framing. **Show draft** and **Show variation** switch the viewport at the same time. The strip always describes the candidate.
 4. **Back to editor** restores your draft, playhead and camera. **Open preset** uses the editor's unsaved-change prompt before opening an editable copy. **Apply variation** replaces the current document's source in one undoable edit. It respects layer locks and keeps the current asset's identity. Review the result before saving.
 
+For triggered effects or trails, select the trigger or enable source motion in the workspace before opening **Variations**. The viewport, thumbnails, sampled bounds and motion diagnostics use the same tick-zero trigger and orbit for both versions. The preset browser keeps its own playback settings. If a variation lacks the selected trigger, the gallery explains the mismatch and withholds the comparison scores. Clear the trigger in the workspace or choose a compatible variation to compare.
+
 ## Keep named alternatives
 
 Enter a variation name and choose **Pin draft** to copy the *working document*, even while previewing a different card. Return to the editor, make another change, and pin again. Select **Discard** to remove a pinned copy. Applying a variation leaves its card available for another comparison.
@@ -45,4 +47,4 @@ Background workers render thumbnails and six candidate samples using the [CPU di
 
 **Mean change** and **Peak flicker** measure changes between samples. **Image difference** and **Motion difference** show the largest discrepancies against the working draft in the shared framing. A brief flash can land between samples. Check questionable moments in the Vulkan viewport and run denser temporal captures before deciding to change an effect.
 
-The editor integration test `-integrationtest=vfx-gallery` exercises the native controls in a temporary project. It writes `integration_test_vfx_gallery.png` and `integration_test_vfx_gallery_review.png`.
+The editor integration test `-integrationtest=vfx-gallery` exercises the native controls in a temporary project. It writes `integration_test_vfx_gallery.png` and `integration_test_vfx_gallery_review.png`. The `_warm.png` and `_cool.png` captures show the same triggered burst and moving trail with different burst colors.

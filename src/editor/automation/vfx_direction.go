@@ -145,9 +145,7 @@ func (w *workspace) frameShots(ctx context.Context, shots []Args) (Args, error) 
 		}
 		opts := maps.Clone(a)
 		if w.fx.live {
-			if opts["moving"] == nil {
-				opts["moving"] = state["moving"]
-			}
+			inheritVFXPlayback(opts, state)
 			if a["variation"] != nil {
 				snap, err := w.fx.variant(a)
 				if err != nil {
@@ -157,9 +155,6 @@ func (w *workspace) frameShots(ctx context.Context, shots []Args) (Args, error) 
 			} else {
 				preview = Args{"reversed": state["reversed"]}
 				data, _ = state["data"].([]byte)
-				if opts["trigger"] == nil && state["trigger"] != nil {
-					opts["trigger"] = state["trigger"]
-				}
 				if opts["parameters"] == nil && state["overrides"] != nil {
 					opts["parameters"] = state["overrides"]
 				}

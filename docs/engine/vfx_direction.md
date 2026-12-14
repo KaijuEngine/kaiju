@@ -46,6 +46,16 @@ the root mean square of the differences in premultiplied RGBA channels,
 divided by 255. Background pixels count. Keep framing, backdrop and
 exposure consistent for cost comparisons. Check small features by eye.
 
+Variations inherit the preview's trigger and source motion. Pass `trigger=""` or
+`moving=false` to clear either input for a capture. If a variation lacks the
+selected trigger, choose one supported by both effects or clear it explicitly.
+
+The live editor reads the completed Vulkan perspective view for each requested
+tick. A missing or fully transparent viewport is retried for up to two more
+frames. If it remains unavailable, capture returns an error so the comparison
+cannot score a blank frame. An opaque black studio before the first particle
+appears is a valid frame.
+
 * Supply 1–16 `shots` in place of `times`. Options at the top apply to
   every cell. Override `time`, `variation`, `parameters`, `moving`, `trigger`,
   `layer` or `solo`, `yaw`, `pitch`, `studio`, `exposure` or `overdraw` per

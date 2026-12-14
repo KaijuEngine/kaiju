@@ -42,15 +42,16 @@ type VFXOptions struct {
 	Quality       *int                `json:"qualityPercent"`
 	Resolution    *string             `json:"resolution"`
 	ProfileFrames int                 `json:"profileFrames"`
+	Settle        int                 `json:"settle"`
 	right, up     matrix.Vec3
 }
 
 // VFXSamples validates capture options for headless and editor sessions.
 // Times are rounded to fixed 60 Hz ticks and keep the caller's order.
 func VFXSamples(a Args, sheet bool) (VFXOptions, error) {
-	o := VFXOptions{Time: 1, Width: 960, Height: 540, Span: 5.5, LookAt: matrix.Vec3{0, 1, 0}, Pitch: -20, Exposure: 1}
+	o := VFXOptions{Time: 1, Width: 960, Height: 540, Span: 5.5, LookAt: matrix.Vec3{0, 1, 0}, Pitch: -20, Exposure: 1, Settle: 3}
 	opts := Args{}
-	for _, k := range []string{"time", "times", "columns", "width", "height", "span", "lookAt", "layer", "solo", "moving", "trigger", "parameters", "yaw", "pitch", "studio", "exposure", "transparent", "overdraw", "qualityPercent", "resolution", "profileFrames"} {
+	for _, k := range []string{"time", "times", "columns", "width", "height", "span", "lookAt", "layer", "solo", "moving", "trigger", "parameters", "yaw", "pitch", "studio", "exposure", "transparent", "overdraw", "qualityPercent", "resolution", "profileFrames", "settle"} {
 		if v, ok := a[k]; ok {
 			if v == nil {
 				return o, fmt.Errorf("vfx: %s cannot be null", k)
@@ -88,6 +89,9 @@ func VFXSamples(a Args, sheet bool) (VFXOptions, error) {
 	}
 	if opts["profileFrames"] != nil && (o.ProfileFrames < 1 || o.ProfileFrames > 120) {
 		return o, errors.New("vfx: use 1..120 profileFrames")
+	}
+	if o.Settle < 0 || o.Settle > 300 {
+		return o, errors.New("settle must be between 0 and 300 frames")
 	}
 	y, p := matrix.Deg2Rad(o.Yaw), matrix.Deg2Rad(o.Pitch)
 	o.right = matrix.Vec3{matrix.Cos(y), 0, -matrix.Sin(y)}

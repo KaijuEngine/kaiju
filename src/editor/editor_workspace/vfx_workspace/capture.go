@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/effects"
 	"kaijuengine.com/matrix"
@@ -32,6 +33,13 @@ func (w *Workspace) BeginCapture(times []float64, solo []string, variation []byt
 		}
 		effect, plan = &e, p
 	}
+	trigger := w.player.trigger
+	if options.Trigger != nil {
+		trigger = *options.Trigger
+	}
+	if trigger != "" && !plan.HasTrigger(trigger) {
+		return nil, fmt.Errorf("unknown VFX trigger %q for %s", trigger, plan.Name())
+	}
 	for _, t := range times {
 		if err := (PreviewOptions{Time: &t, Solo: solo}).check(effect); err != nil {
 			return nil, err
@@ -47,6 +55,10 @@ func (w *Workspace) BeginCapture(times []float64, solo []string, variation []byt
 	}
 	c := w.beginCapture(next, plan, previewDuration(effect), solo)
 	c.player.budget = budget
+	c.player.trigger = trigger
+	if options.Moving != nil {
+		c.SetMoving(*options.Moving)
+	}
 	if variation == nil && len(w.player.parameters) != 0 {
 		if err := c.SetParameters(w.player.parameters); err != nil {
 			c.Close()
@@ -115,6 +127,15 @@ func (c *PreviewCapture) SetView(yaw, pitch, span *matrix.Float, center *matrix.
 	return nil
 }
 
+// The preset browser is independent of the current effect. A variation,
+// including a recompiled copy of the draft, uses the working replay inputs.
+func (w *Workspace) capturePlayback() automation.GalleryPlayback {
+	if w.gallery.open && !w.gallery.variations {
+		return automation.GalleryPlayback{}
+	}
+	return automation.GalleryPlayback{Trigger: w.player.trigger, Moving: w.player.moving}
+}
+
 func (w *Workspace) beginCapture(next previewPlayback, plan *vfx.Plan, duration float64, solo []string) *PreviewCapture {
 	c := &PreviewCapture{w: w}
 	c.player.budget = w.player.budget
@@ -122,9 +143,10 @@ func (w *Workspace) beginCapture(next previewPlayback, plan *vfx.Plan, duration 
 	if !w.gallery.open {
 		c.player.sourcePose = w.player.sourcePose
 	}
-	c.player.moving = w.player.moving
-	if plan == w.model.Plan() {
-		c.player.trigger = w.player.trigger
+	playback := w.capturePlayback()
+	c.player.moving = playback.Moving
+	if plan.HasTrigger(playback.Trigger) {
+		c.player.trigger = playback.Trigger
 	}
 	c.player.setDuration(duration)
 	c.player.seek(w.player.seconds())

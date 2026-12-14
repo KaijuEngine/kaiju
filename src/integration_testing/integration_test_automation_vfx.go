@@ -135,20 +135,54 @@ func automationVFX(host *engine.Host) {
 			run(`local f=kaiju.vfx; assert(f.current().galleryCount==0); f.share{name="Late"}`)
 			reject(`kaiju.vfx.share{name="Late"}`)
 			run(`local d=kaiju.vfx.current(); assert(d.galleryCount==1 and not d.galleryOpen and d.markers.release==0.6)`)
-			capture := func(variation string) []byte {
+			capture := func(variation string, settle int) []byte {
 				args := session.Args{"target": "vfx", "time": 0.8, "layer": "Echo"}
+				if settle >= 0 {
+					args["settle"] = settle
+				}
 				if variation != "" {
 					args["variation"] = variation
 				}
 				r, err := call("capture", args)
 				check(err)
+				frame := r.Data.(session.Args)["frames"].([]any)[0].(session.Args)
+				wantVisible := json.Number("1")
+				if variation == "Late" {
+					wantVisible = "0"
+				}
+				if frame["tick"] != json.Number("48") || frame["visible"] != wantVisible {
+					panic(fmt.Sprint("unexpected Echo sample ", frame))
+				}
+				// The emitted ring is bright against a dark sky. Both states
+				// must include that sky, including the one with zero births.
+				img, err := png.Decode(bytes.NewReader(r.PNG))
+				check(err)
+				w, h := img.Bounds().Dx(), img.Bounds().Dy()
+				var peak uint32
+				for y := h / 4; y < h*3/4; y++ {
+					for x := w / 4; x < w*3/4; x++ {
+						_, g, _, a := img.At(x, y).RGBA()
+						if a == 0 {
+							panic("transparent Echo viewport")
+						}
+						peak = max(peak, g)
+					}
+				}
+				if (peak > 0x8000) != (variation == "") {
+					panic(fmt.Sprintf("Echo variation %q has wrong frame (settle=%d, peak=%d)", variation, settle, peak))
+				}
 				return r.PNG
 			}
-			original, late := capture(""), capture("Late")
-			if bytes.Equal(original, late) {
-				panic("private variation did not change the rendered frame")
+			check(os.WriteFile("integration_test_vfx_echo.png", capture("", -1), 0600))
+			capture("Late", -1)
+			for range 3 {
+				// Rapidly retire the gizmo while a captured render frame may
+				// still reference its mesh. Check the very next Echo frame.
+				run(`kaiju.vfx.context{volume=true}`)
+				run(`kaiju.vfx.context{}`)
+				capture("", 0)
+				capture("Late", 0)
 			}
-			check(os.WriteFile("integration_test_vfx_echo.png", original, 0600))
 			reject(`local f=kaiju.vfx; f.create{}; f.preview{}`)
 			reject(`local f=kaiju.vfx; f.current(); f.patch{set={seed=100}}; f.preview{};error("abort")`)
 			run(`local f=kaiju.vfx;assert(f.current().markers.release==0.6);f.preview{variation="Late"}`)
