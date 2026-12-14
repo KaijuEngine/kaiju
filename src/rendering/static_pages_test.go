@@ -88,6 +88,21 @@ func TestStaticArenaReclaimsInBatches(t *testing.T) {
 	}
 }
 
+func TestPagedOutputSize(t *testing.T) {
+	for _, stride := range []uint32{16, 18, 32} {
+		const capacity, header = 4096, 256
+		words := []uint32{0, 0, 0, 0, 0, 0, 0, 0, header, stride}
+		v := staticPageView{}
+		if v.outputBytes(words, capacity) != 4*(header+capacity*int(stride)) {
+			t.Fatal("legacy stream must reserve its full record stride")
+		}
+		v.compact = true
+		if v.outputBytes(words, capacity) != 4*(header+capacity) || words[9] != stride {
+			t.Fatal("compact output must reserve one word per candidate without changing the header stride")
+		}
+	}
+}
+
 func TestStaticPageBandSelection(t *testing.T) {
 	base := pageFixture(t, 131)
 	far, err := base.NewPagedBand(0, 5)

@@ -219,6 +219,9 @@ func (s *ShaderPipelineDataCompiled) ConstructPipeline(device *GPUDevice, shader
 				slog.Warn("Failed to create static PBR pipeline, using interleaved instances")
 			}
 		}
+		if len(stages) == 2 && os.Getenv("KAIJU_STATIC_IDS") != "0" {
+			device.createPagedPipeline(shader, pipelineInfo, pipelineLayoutInfo, stages)
+		}
 	}
 	return success
 }

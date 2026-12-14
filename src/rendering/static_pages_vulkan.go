@@ -2,6 +2,7 @@ package rendering
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"unsafe"
 
@@ -22,15 +23,20 @@ type staticPageSource struct {
 	loaded      []bool
 	bytes       int
 	copies      []vk.BufferCopy
+	// Immutable vertex descriptors are shared by every view of this source.
+	sets [maxFramesInFlight]gpu_types.DescriptorSet
+	pool gpu_types.DescriptorPool
 }
 
 type staticPageCache struct {
-	arena   staticArena
-	tried   bool
-	shader  *Shader
-	sources map[*uint32]*staticPageSource
-	stats   StaticPageStats
-	pending []*staticPageSource
+	arena          staticArena
+	tried          bool
+	shader         *Shader
+	compactShader  *Shader
+	disableSharing bool
+	sources        map[*uint32]*staticPageSource
+	stats          StaticPageStats
+	pending        []*staticPageSource
 }
 
 type staticPageView struct {
@@ -39,6 +45,7 @@ type staticPageView struct {
 	version  uint64
 	capacity int
 	retry    bool
+	compact  bool
 }
 
 func (c *staticPageCache) init(g *GPUDevice) {
@@ -46,13 +53,24 @@ func (c *staticPageCache) init(g *GPUDevice) {
 		return
 	}
 	c.tried = true
-	db := g.Painter.caches.AssetDatabase()
-	path := "scene_cells_paged.comp.spv"
-	if g.static.hiz {
-		path = "scene_cells_paged_hiz.comp.spv"
+	c.disableSharing = os.Getenv("KAIJU_STATIC_SHARE") == "0"
+	c.shader = loadPageShader(g, "scene_cells_paged")
+	if c.shader != nil {
+		c.sources = make(map[*uint32]*staticPageSource)
+		if os.Getenv("KAIJU_STATIC_IDS") != "0" {
+			c.compactShader = loadPageShader(g, "scene_cells_ids")
+		}
 	}
+}
+
+func loadPageShader(g *GPUDevice, path string) *Shader {
+	db := g.Painter.caches.AssetDatabase()
+	if g.static.hiz {
+		path += "_hiz"
+	}
+	path += ".comp.spv"
 	if !db.Exists(path) {
-		return
+		return nil
 	}
 	var layouts []ShaderLayout
 	for _, i := range []int{0, 1, 2, 3} {
@@ -68,9 +86,38 @@ func (c *staticPageCache) init(g *GPUDevice) {
 		}}
 	}
 	if g.CreateShader(shader, db) == nil {
-		c.shader = shader
-		c.sources = make(map[*uint32]*staticPageSource)
+		return shader
 	}
+	return nil
+}
+
+func (g *GPUDevice) pagedLayout(shader *Shader) gpu_types.DescriptorSetLayout {
+	id := &shader.RenderId
+	if g.static.pages.compactShader == nil || !id.pagedPipeline.IsValid() ||
+		(id.maskedDepthPipeline.IsValid() && !id.pagedDepthPipeline.IsValid()) ||
+		(id.maskedShadingPipeline.IsValid() && !id.pagedShadingPipeline.IsValid()) {
+		return gpu_types.DescriptorSetLayout{}
+	}
+	return id.pagedSetLayout
+}
+
+func (p *staticPageSource) bindModels(g *GPUDevice, layout gpu_types.DescriptorSetLayout) error {
+	if p.sets[0].IsValid() {
+		return nil
+	}
+	sets, pool, err := g.createDescriptorSet(layout, 0)
+	if err != nil {
+		return err
+	}
+	p.sets, p.pool = sets, pool
+	// Both sources stay immutable after a leaf's upload. One set can be
+	// bound by all in-flight frames, even while other leaves are promoted.
+	for i, block := range [2]*geometryBlock{p.local, p.host} {
+		info := bufferInfo(vk.Buffer(block.buffer.Handle), vk.DeviceSize(len(p.batch.Words))*4)
+		write := prepareSetWriteBuffer(vk.DescriptorSet(sets[0].Handle), []vk.DescriptorBufferInfo{info}, uint32(i), vulkan_const.DescriptorTypeStorageBuffer)
+		vk.UpdateDescriptorSets(vk.Device(g.LogicalDevice.Handle), 1, &write, 0, nil)
+	}
+	return nil
 }
 
 func (c *staticPageCache) acquire(g *GPUDevice, b scene_visibility.CellBatch) (*staticPageSource, error) {
@@ -103,6 +150,9 @@ func (p *staticPageSource) release(ld *GPULogicalDevice) {
 	c := &ld.bufferTrash.device.static.pages
 	delete(c.sources, &p.batch.Words[0])
 	c.stats.ResidentBytes -= p.bytes
+	if p.sets[0].IsValid() {
+		ld.bufferTrash.Add(bufferTrash{delay: maxFramesInFlight, pool: p.pool, sets: p.sets})
+	}
 	ld.retireGeometryBlock(p.host)
 	ld.retireGeometryBlock(p.local)
 }
@@ -182,8 +232,12 @@ func (c *staticPageCache) record(cmd vk.CommandBuffer) {
 	c.pending = c.pending[:0]
 }
 
-func (v *staticInstanceView) initPages(g *GPUDevice, s *StaticInstances, stride int, shadow bool) error {
+func (v *staticInstanceView) initPages(g *GPUDevice, s *StaticInstances, stride int, shadow bool, layout gpu_types.DescriptorSetLayout) error {
 	c := &g.static.pages
+	shader := c.shader
+	if layout.IsValid() {
+		shader = c.compactShader
+	}
 	for i, b := range s.packed {
 		p, err := c.acquire(g, b)
 		if err != nil {
@@ -201,9 +255,14 @@ func (v *staticInstanceView) initPages(g *GPUDevice, s *StaticInstances, stride 
 			w[9], w[10] = uint32(stride), uint32(stride-16)
 		}
 		b.Words = w
-		v.chunks = append(v.chunks, staticInstanceChunk{template: b, pages: &staticPageView{src: p, list: list}})
+		v.chunks = append(v.chunks, staticInstanceChunk{template: b, pages: &staticPageView{src: p, list: list, compact: layout.IsValid()}})
 		ch := &v.chunks[len(v.chunks)-1]
-		ch.sets, ch.pool, err = g.createDescriptorSet(c.shader.RenderId.descriptorSetLayout, 0)
+		if layout.IsValid() {
+			if err = p.bindModels(g, layout); err != nil {
+				return err
+			}
+		}
+		ch.sets, ch.pool, err = g.createDescriptorSet(shader.RenderId.descriptorSetLayout, 0)
 		if err != nil {
 			return err
 		}
@@ -211,25 +270,19 @@ func (v *staticInstanceView) initPages(g *GPUDevice, s *StaticInstances, stride 
 	return nil
 }
 
-func (ch *staticInstanceChunk) ensurePages(g *GPUDevice, slot int) error {
-	v := ch.pages
+// The header retains the original matrix stride for the shared material
+// and alternate shadow planes. Only the output stream changes to IDs.
+func (v *staticPageView) outputBytes(w []uint32, capacity int) int {
+	stride := int(w[9])
+	if v.compact {
+		stride = 1
+	}
+	return (int(w[8]) + capacity*stride) * 4
+}
+
+func (ch *staticInstanceChunk) ensurePageHeader(g *GPUDevice, slot int) error {
 	f := &ch.frames[slot]
 	w := ch.template.Words
-	list := v.list
-	if v.capacity < list.count {
-		capacity := min(int(v.src.batch.PlacementCount()), max(256, list.count+list.count/8))
-		size := (int(w[8]) + capacity*int(w[9])) * 4
-		next := g.static.pages.arena.reserve(g, size, false)
-		if next.block == nil {
-			return fmt.Errorf("cannot grow paged instance stream to %d bytes", size)
-		}
-		g.static.pages.arena.retire(ch.output)
-		ch.output = next
-		ch.resident = next.block
-		ch.latest = nil
-		v.capacity = capacity
-		g.static.pages.stats.OutputGrowths++
-	}
 	if f.block == nil {
 		f.header = g.static.pages.arena.reserve(g, int(w[8])*4, true)
 		f.block = f.header.block
@@ -242,6 +295,31 @@ func (ch *staticInstanceChunk) ensurePages(g *GPUDevice, slot int) error {
 		copy(f.batch.Words, w)
 		clear(f.batch.Words[f.batch.CommandOffset(0) : f.batch.RejectionOffset(0)+1])
 	}
+	return nil
+}
+
+func (ch *staticInstanceChunk) ensurePages(g *GPUDevice, slot int) error {
+	v := ch.pages
+	f := &ch.frames[slot]
+	w := ch.template.Words
+	list := v.list
+	if v.capacity < list.count {
+		capacity := min(int(v.src.batch.PlacementCount()), max(256, list.count+list.count/8))
+		size := v.outputBytes(w, capacity)
+		next := g.static.pages.arena.reserve(g, size, false)
+		if next.block == nil {
+			return fmt.Errorf("cannot grow paged instance stream to %d bytes", size)
+		}
+		g.static.pages.arena.retire(ch.output)
+		ch.output = next
+		ch.resident = next.block
+		ch.latest = nil
+		v.capacity = capacity
+		g.static.pages.stats.OutputGrowths++
+	}
+	if err := ch.ensurePageHeader(g, slot); err != nil {
+		return err
+	}
 	if f.bound != ch.output {
 		bind := func(binding uint32, block *geometryBlock, size int) {
 			info := bufferInfo(vk.Buffer(block.buffer.Handle), vk.DeviceSize(size))
@@ -251,7 +329,7 @@ func (ch *staticInstanceChunk) ensurePages(g *GPUDevice, slot int) error {
 			write := prepareSetWriteBuffer(f.set, []vk.DescriptorBufferInfo{info}, binding, vulkan_const.DescriptorTypeStorageBuffer)
 			vk.UpdateDescriptorSets(vk.Device(g.LogicalDevice.Handle), 1, &write, 0, nil)
 		}
-		bind(0, ch.resident, (int(w[8])+v.capacity*int(w[9]))*4)
+		bind(0, ch.resident, v.outputBytes(w, v.capacity))
 		if f.bound.block == nil {
 			bind(1, v.src.local, len(v.src.batch.Words)*4)
 			bind(3, v.src.host, len(v.src.batch.Words)*4)

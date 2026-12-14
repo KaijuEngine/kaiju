@@ -60,6 +60,16 @@ Each view owns fenced streams. The GPU classifies spatial leaves, tests individu
 
 Large device-local instance chunks release their initial upload storage after its fence. Each slot then maps only the camera, material, command and counters. For a 24-word vertex instance record the header takes 284 bytes regardless of placement count. The full stream remains on the GPU. Direct CPU comparison draws can temporarily require a full mapped stream.
 
+#### Compact paged placements
+
+On supported Vulkan pipelines, `NewPagedBand` uses a four-byte model reference per surviving placement for PBR, masked PBR and directional shadows. The compute shader writes an absolute word offset. Bit 31 selects the mapped fallback until promotion. The vertex shader reads the aligned matrix from set 1, binding 0 (device) or 1 (host). Both buffers live as long as the prototype. The pass does not upload matrices again when the camera moves.
+
+Sections placed on the same band share visibility within a pass when their source, leaf list, detail band, frustum, shadow repair strips, depth input and dispatch phase agree. The mesh index count and material stay private. Fresh counts are copied on the GPU into each section's fenced indirect command. A shadow redraw can use a completed slot's count directly if its selection and visibility inputs are unchanged. Different cascades, cameras and early/late depth work retain independent cuts.
+
+`StaticPageStats.VisibilityDispatches` counts submitted compact jobs. `SharedDispatches` counts sections that consume a newly dispatched result. Reusing a settled result increments neither. `ArenaBytes` measures reserved output and mapped header slabs, separate from source buffers and virtual geometry. See the [Jungle traversal checks](jungle_ruins_benchmark.md#phase-7f-compact-placement-visibility).
+
+Set `KAIJU_STATIC_SHARE=0` before launch to isolate compact IDs without section sharing. `KAIJU_STATIC_IDS=0` selects legacy matrix compaction. Unsupported shader layouts and missing optional variants retain matrix streams. The compact path requires split instance support and follows the existing platform exclusions.
+
 ### Pass scheduling
 
 The renderer compiles pass order when a pass or shader group is added. Named attachment imports, material prepasses and shadow receivers create ordering dependencies. The sort value breaks ties between ready passes. Uploads precede graphics work, and each view submits its passes in compiled order. Vulkan attachment layouts and barriers remain explicit. The scheduler does not alias transient attachments.
@@ -101,6 +111,11 @@ glslc -O src/scene_cells.comp -o spv/scene_cells.comp.spv
 glslc -O -DKAIJU_STATIC_HIZ src/scene_cells.comp -o spv/scene_cells_hiz.comp.spv
 glslc -O -DKAIJU_STATIC_PAGED src/scene_cells.comp -o spv/scene_cells_paged.comp.spv
 glslc -O -DKAIJU_STATIC_PAGED -DKAIJU_STATIC_HIZ src/scene_cells.comp -o spv/scene_cells_paged_hiz.comp.spv
+glslc -O -DKAIJU_STATIC_PAGED -DKAIJU_STATIC_IDS src/scene_cells.comp -o spv/scene_cells_ids.comp.spv
+glslc -O -DKAIJU_STATIC_PAGED -DKAIJU_STATIC_IDS -DKAIJU_STATIC_HIZ src/scene_cells.comp -o spv/scene_cells_ids_hiz.comp.spv
+glslc -O -DKAIJU_PAGED_VERTEX src/pbr.vert -o spv/pbr_paged.vert.spv
+glslc -O -DKAIJU_PAGED_VERTEX src/depth.vert -o spv/depth_paged.vert.spv
+glslc -O -DKAIJU_PAGED_VERTEX -DMASKED src/depth.vert -o spv/depth_masked_paged.vert.spv
 # Rebuild this consumer too when changing depth_occlusion.glsl.
 glslc -O src/virtual_geometry.comp -o spv/virtual_geometry.comp.spv
 ```

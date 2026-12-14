@@ -7,7 +7,12 @@
 // The persistent placement IDs
 // stay in index order. Bit i in the output selects placement first+i.
 // See rendering/scene_visibility/cells.go for the uint32 buffer layout.
+#ifdef KAIJU_STATIC_IDS
+// One lane per placement. No cooperative 64-byte record copy is needed.
+layout(local_size_x=32) in;
+#else
 layout(local_size_x=64) in;
+#endif
 layout(std430,set=0,binding=0) buffer Cells { uint data[]; };
 
 #ifdef KAIJU_STATIC_PAGED
@@ -196,6 +201,14 @@ void compactLeaf(uint index, uint pose) {
             firstInstance = data[command+4] + atomicAdd(data[command+1], uint(bitCount(mask)));
         }
     }
+#ifdef KAIJU_STATIC_IDS
+    barrier();
+    if ((mask & (1u << lane)) != 0) {
+        uint offset = uint(bitCount(mask & ((1u << lane)-1u)));
+        uint model = data[7] + (sourceWord(cell+9) + lane)*16u;
+        data[data[8] + firstInstance + offset] = model | (fromHost ? 0x80000000u : 0u);
+    }
+#else
     uint stride = data[9], tail = data[10];
     if (lane < 32 && (mask & (1u << lane)) != 0) {
         uint offset = uint(bitCount(mask & ((1u << lane)-1u)));
@@ -214,9 +227,14 @@ void compactLeaf(uint index, uint pose) {
         data[dst+i] = data[src];
 #endif
     }
+#endif
 }
 
 void main() {
+#ifdef KAIJU_STATIC_IDS
+    // Paged draws always use one workgroup per active leaf and one view.
+    compactLeaf(gl_WorkGroupID.x, 0u);
+#else
     uint index = gl_GlobalInvocationID.x, pose = gl_GlobalInvocationID.y;
     uint count = data[0];
     if (data[9] != 0 && gl_NumWorkGroups.x == count) {
@@ -250,4 +268,5 @@ void main() {
             for (uint j = 0; j < tail; ++j) data[dst++] = data[data[1]-tail+j];
         }
     }
+#endif
 }

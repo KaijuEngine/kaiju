@@ -250,11 +250,20 @@ func (g *GPUDevice) destroyShaderHandleImpl(id ShaderId) {
 	g.LogicalDevice.WaitIdle()
 	vk.DestroyPipeline(vkDevice, vk.Pipeline(id.graphicsPipeline.Handle), nil)
 	g.LogicalDevice.dbg.remove(id.graphicsPipeline.Handle)
-	for _, p := range [...]gpu_types.Pipeline{id.staticPipeline, id.maskedDepthPipeline, id.maskedShadingPipeline} {
+	for _, p := range [...]gpu_types.Pipeline{id.staticPipeline, id.maskedDepthPipeline, id.maskedShadingPipeline,
+		id.pagedPipeline, id.pagedDepthPipeline, id.pagedShadingPipeline} {
 		if p.IsValid() {
 			vk.DestroyPipeline(vkDevice, vk.Pipeline(p.Handle), nil)
 			g.LogicalDevice.dbg.remove(p.Handle)
 		}
+	}
+	if id.pagedLayout.IsValid() {
+		vk.DestroyPipelineLayout(vkDevice, vk.PipelineLayout(id.pagedLayout.Handle), nil)
+		g.LogicalDevice.dbg.remove(id.pagedLayout.Handle)
+	}
+	if id.pagedSetLayout.IsValid() {
+		vk.DestroyDescriptorSetLayout(vkDevice, vk.DescriptorSetLayout(id.pagedSetLayout.Handle), nil)
+		g.LogicalDevice.dbg.remove(id.pagedSetLayout.Handle)
 	}
 	vk.DestroyPipeline(vkDevice, vk.Pipeline(id.computePipeline.Handle), nil)
 	g.LogicalDevice.dbg.remove(id.computePipeline.Handle)

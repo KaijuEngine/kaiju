@@ -38,6 +38,19 @@ func TestStaticVertexBindings(t *testing.T) {
 	check(false, vk.Buffer(resident.buffer.Handle))
 	chunk.output.offset, f.header.offset = 4096, 1024
 	check(true, vk.Buffer(resident.buffer.Handle))
+	// A material sharing visibility binds another chunk's stream, but the
+	// material payload must still point into its own fenced header.
+	leader := staticInstanceChunk{resident: &resident}
+	leader.template.Words = []uint32{0, 0, 0, 12, 1, 0, 20, 0, 128, 16}
+	leader.output.offset = 8192
+	f.leader = &staticInstanceFrame{chunk: &leader}
+	chunk.resident = nil
+	if scratch.staticBindings(vertices, &f, true) != 3 ||
+		scratch.buffers[1] != vk.Buffer(resident.buffer.Handle) || scratch.offsets[1] != 8192+128*4 ||
+		scratch.buffers[2] != vk.Buffer(slot.buffer.Handle) || scratch.offsets[2] != 1024+18*4 {
+		t.Fatal("shared visibility mixed up model IDs and material offsets")
+	}
+	f.leader, chunk.resident = nil, &resident
 	chunk.output.offset, f.header.offset = 0, 0
 	f.key.direct = true
 	check(true, vk.Buffer(slot.buffer.Handle))

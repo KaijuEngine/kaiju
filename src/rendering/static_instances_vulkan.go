@@ -33,20 +33,24 @@ type staticInstanceChunk struct {
 }
 
 type staticInstanceFrame struct {
-	bound, header staticSlice
-	relist        bool
-	chunk         *staticInstanceChunk
-	region        vk.BufferCopy
-	batch         scene_visibility.CellBatch
-	block         *geometryBlock
-	set           vk.DescriptorSet
-	key           staticInstanceKey
-	depth         depthDescriptor
-	draws         []vk.DrawIndexedIndirectCommand
-	clipped       int
+	leader, follower *staticInstanceFrame
+	pageVersion      uint64
+	cachedCaster     bool
+	bound, header    staticSlice
+	relist           bool
+	chunk            *staticInstanceChunk
+	region           vk.BufferCopy
+	batch            scene_visibility.CellBatch
+	block            *geometryBlock
+	set              vk.DescriptorSet
+	key              staticInstanceKey
+	depth            depthDescriptor
+	draws            []vk.DrawIndexedIndirectCommand
+	clipped          int
 }
 
 type staticInstanceCompute struct {
+	visibility    staticVisibilityPass
 	pages         staticPageCache
 	tried         bool
 	hiz           bool
@@ -99,6 +103,9 @@ func (c *staticInstanceCompute) init(g *GPUDevice) {
 }
 
 func (c *staticInstanceCompute) record(cmd vk.CommandBuffer) {
+	// All groups in this pass have now been prepared. No later view,
+	// cascade or repair can borrow an output from this pass.
+	clear(c.visibility)
 	c.dispatch(cmd, c.jobs)
 	c.jobs = c.jobs[:0]
 }
@@ -148,13 +155,16 @@ func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticIns
 	}
 	if transfer {
 		c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessTransferWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessShaderReadBit | vulkan_const.AccessShaderWriteBit | vulkan_const.AccessIndirectCommandReadBit)}
-		vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit), vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit|vulkan_const.PipelineStageDrawIndirectBit), 0, 1, &c.barrier, 0, nil, 0, nil)
+		vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit), vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit|vulkan_const.PipelineStageDrawIndirectBit|vulkan_const.PipelineStageVertexShaderBit), 0, 1, &c.barrier, 0, nil, 0, nil)
 	}
 	var bound *Shader
 	for i, f := range jobs {
 		shader := c.shader
 		if f.chunk.pages != nil {
 			shader = c.pages.shader
+			if f.chunk.pages.compact {
+				shader = c.pages.compactShader
+			}
 		}
 		id := &shader.RenderId
 		changed := bound != shader
@@ -179,11 +189,16 @@ func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticIns
 			}
 			at := vk.DeviceSize(f.batch.CommandOffset(0)+1) * 4
 			// Copy instanceCount through the adjacent rejection counter.
-			f.region = vk.BufferCopy{SrcOffset: f.chunk.output.offset + at, DstOffset: f.header.offset + at, Size: 20}
-			vk.CmdCopyBuffer(cmd, vk.Buffer(f.chunk.resident.buffer.Handle), vk.Buffer(f.block.buffer.Handle), 1, &f.region)
+			// Followers draw indirectly from their own fenced headers. Each
+			// retains its mesh's indexCount and its own material tail.
+			for dst := f; dst != nil; {
+				dst.region = vk.BufferCopy{SrcOffset: f.chunk.output.offset + at, DstOffset: dst.header.offset + at, Size: 20}
+				vk.CmdCopyBuffer(cmd, vk.Buffer(f.chunk.resident.buffer.Handle), vk.Buffer(dst.block.buffer.Handle), 1, &dst.region)
+				dst, dst.follower = dst.follower, nil
+			}
 		}
-		c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessTransferWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessHostReadBit)}
-		vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit), vk.PipelineStageFlags(vulkan_const.PipelineStageHostBit), 0, 1, &c.barrier, 0, nil, 0, nil)
+		c.barrier = vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vulkan_const.AccessTransferWriteBit), DstAccessMask: vk.AccessFlags(vulkan_const.AccessHostReadBit | vulkan_const.AccessIndirectCommandReadBit)}
+		vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit), vk.PipelineStageFlags(vulkan_const.PipelineStageHostBit|vulkan_const.PipelineStageDrawIndirectBit), 0, 1, &c.barrier, 0, nil, 0, nil)
 	}
 	clear(jobs)
 }
@@ -390,6 +405,13 @@ func (f *staticInstanceFrame) update(key staticInstanceKey, tail []uint32) bool 
 	if !key.direct && f.chunk != nil && f.chunk.resident != nil {
 		last := f.chunk.latest
 		reuse = reuse && last != nil && last.key == key && slices.Equal(last.batch.SharedTail()[:len(tail)], tail)
+		if pages := f.chunk.pages; pages != nil {
+			// Another slot may have rebuilt the resident output for a new
+			// selection at the very same camera. The CPU count in this slot
+			// must match before we can pass it on to a follower draw.
+			reuse = reuse && f.pageVersion == pages.version
+			f.pageVersion = pages.version
+		}
 	}
 	if reuse {
 		return false
@@ -531,7 +553,7 @@ func (v *staticInstanceView) canDefer(slot int) bool {
 	return len(v.chunks) != 0
 }
 
-func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceViewState, view RenderViewFrame, lights LightsForRender, split bool, depth *depthFrame) bool {
+func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceViewState, view RenderViewFrame, lights LightsForRender, shader *Shader, depth *depthFrame) bool {
 	stride := int(state.instanceBuffer.size / 4)
 	slot := g.Painter.currentFrame
 	base := state.rawData.byteMapping[slot]
@@ -542,7 +564,15 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 	// Reloads and view overrides can switch the vertex input layout.
 	reference := view.Key() != nil && view.Key().GeometryView() == GeometryOriginal
 	paged := src.pages != nil && !reference && stride <= streamedRecordWords
-	if v := state.static; v != nil && (v.split != split || v.stride != stride || v.paged != paged) {
+	var layout gpu_types.DescriptorSetLayout
+	if paged {
+		g.static.init(g)
+		g.static.pages.init(g)
+		layout = g.pagedLayout(shader)
+	}
+	compact := layout.IsValid()
+	split := shader.RenderId.staticPipeline.IsValid() || compact
+	if v := state.static; v != nil && (v.split != split || v.stride != stride || v.paged != paged || (paged && v.chunks[0].pages.compact != compact)) {
 		v.destroy(&g.LogicalDevice)
 		state.static = nil
 	}
@@ -550,12 +580,10 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		v := &staticInstanceView{split: split, stride: stride, paged: paged}
 		var err error
 		if paged {
-			g.static.init(g)
-			g.static.pages.init(g)
 			if g.static.pages.shader == nil {
 				err = fmt.Errorf("paged placement compute shader unavailable")
 			} else {
-				err = v.initPages(g, src, stride, group.MaterialInstance.renderPass.IsShadowPass())
+				err = v.initPages(g, src, stride, group.MaterialInstance.renderPass.IsShadowPass(), layout)
 			}
 		} else {
 			err = v.init(g, src, stride)
@@ -618,6 +646,8 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 		commands = src.rangeCapacity(&g.PhysicalDevice)
 	}
 	key.ranged = commands > 0
+	share := compact && !g.static.pages.disableSharing
+	key.depth = staticHistory(history)
 	tail := unsafe.Slice((*uint32)(base), group.instanceSize/4)[16:]
 	var first uint32
 	var result, other scene_visibility.Result
@@ -629,19 +659,28 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 				continue
 			}
 		}
-		if err := state.static.chunks[i].ensureFrame(g, slot, reference, commands); err != nil {
+		f := &ch.frames[slot]
+		f.leader = nil
+		var shared staticVisibility
+		var err error
+		if share {
+			shared = g.static.visibility.lookup(ch, history, key)
+		}
+		if shared.frame != nil {
+			err = ch.ensurePageHeader(g, slot)
+		} else {
+			err = ch.ensureFrame(g, slot, reference, commands)
+		}
+		if err != nil {
 			slog.Error("Failed to allocate static instance stream", "error", err)
 			return false
 		}
-		f := &state.static.chunks[i].frames[slot]
 		b := &f.batch
+		if shared.frame != nil {
+			b.Words[6] = shared.frame.batch.PlacementCount()
+		}
 		n := b.PlacementCount()
 		key.direct = reference || f.set == nil || key.ranged
-		if !key.direct && g.static.hiz {
-			key.depth = staticHistory(history)
-		} else {
-			key.depth = staticDepthPush{}
-		}
 		if stats != nil {
 			stats.Placements += int(n)
 			visible := int(b.Words[b.CommandOffset(0)+1])
@@ -658,7 +697,11 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 					stats.MaskedInstances += visible
 				}
 			}
-			stats.InstanceBytes += visible * stride * 4
+			if !compact {
+				stats.InstanceBytes += visible * stride * 4
+			} else if shared.frame == nil {
+				stats.InstanceBytes += visible * 4
+			}
 			stats.Occluded += int(b.Words[b.RejectionOffset(0)])
 			if key.ranged {
 				if len(f.draws) > 0 {
@@ -679,8 +722,24 @@ func (g *GPUDevice) prepareStatic(group *DrawInstanceGroup, state *DrawInstanceV
 			b.WriteStaticTail(tail)
 			compactTail = nil
 		}
-		if f.update(key, compactTail) {
+		if shared.frame != nil {
+			f.follow(shared, key)
+			f.cachedCaster = stats == nil && !shared.dispatched
+			if shared.dispatched {
+				g.static.pages.stats.SharedDispatches++
+			}
+			continue
+		}
+		update := f.update(key, compactTail)
+		f.cachedCaster = compact && stats == nil && !update
+		if share && !key.direct {
+			g.static.visibility.remember(f, history, update)
+		}
+		if update {
 			if !key.direct {
+				if compact {
+					g.static.pages.stats.VisibilityDispatches++
+				}
 				if g.static.hiz {
 					f.bindDepth(g, history)
 				}

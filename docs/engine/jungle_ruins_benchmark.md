@@ -763,6 +763,62 @@ The largest RGB RMS difference across the opening and five settled screenshots a
 
 The improvement came primarily from removing stalls. Median GPU time in milliseconds changed from 20.28 to 22.10 in the turn, 20.56 to 22.26 in the canopy, 19.46 to 18.10 near foliage, 5.13 to 5.36 in the aerial view and 28.65 to 29.69 on return. The broader candidate lists, additional buffer reads and per-view output capacity remain costs to investigate.
 
+## Phase 7F compact placement visibility
+
+The traversal uses [compact paged placements](virtualized_geometry.md#compact-paged-placements). Its GPU jobs classify each compatible set of sections once per pass and emit one four-byte model reference per visible placement. Each section keeps its own material and indexed command. Different cascade frusta and repair strips still need their own visibility tests. The ordinary `jungle-scene` dolly uses the original fixed selection and serves as a separate regression check.
+
+### Reproduce the comparison
+
+Follow the Phase 7D build and dataset setup. Run each capture in a fresh process with validation and hardware statistics disabled, adaptive current-frame Hi-Z, TAA, incremental shadows and the default 32/4 MiB detail budgets. Keep the same hardware, driver and window size for both runs. To measure the matrix control and default candidate with one build, run from the repository root in a clean shell.
+
+```powershell
+$env:CGO_ENABLED = "0"
+$env:KAIJU_JUNGLE = "$HOME\Documents\KaijuBenchmarks\JungleRuins_1_0_1b"
+$env:KAIJU_JUNGLE_REQUIRE_ZERO = "1"
+$env:KAIJU_VULKAN_VALIDATION = "0"
+$env:KAIJU_GPU_STATS = "0"
+$env:KAIJU_HIZ_CURRENT = "adaptive"
+$env:KAIJU_STATIC_IDS = "0"
+$env:KAIJU_JUNGLE_OUTPUT = "$PWD\.cache\matrix-control"
+.\kaijuengine.com.exe -integrationtest=jungle-traversal
+if ($LASTEXITCODE) { throw "control failed" }
+$env:KAIJU_STATIC_IDS = "1"
+$env:KAIJU_STATIC_SHARE = "1"
+$env:KAIJU_JUNGLE_OUTPUT = "$PWD\.cache\compact-placements"
+.\kaijuengine.com.exe -integrationtest=jungle-traversal
+if ($LASTEXITCODE) { throw "candidate failed" }
+Set-Location src
+go run ./tools/jungle/cmd/junglecheck -baseline ../.cache/matrix-control -candidate ../.cache/compact-placements -require-zero -out ../.cache/compact-placements/check.json
+```
+
+The checker also accepts an archived Phase 7E traversal with matching settings and the six PNGs next to the report. It checks all 144 frames for a placement arena peak below 1 GiB, requires evidence of shared work, compares visible and rejected counts at all five checkpoints and applies the existing RGB limits to each capture including the opening. The strict idle option requires 360 frames with zero Go allocations, bytes and collections. Compare timing distributions across multiple launches. No individual timing is a pass/fail threshold. Use `KAIJU_STATIC_SHARE=0` with IDs enabled for a separate dispatch control. The checker deliberately rejects that control as a candidate.
+
+### Phase 7F results
+
+The Phase 7E baseline (`f1db0d7fb`) and Phase 7F each ran in three fresh processes at 1280 × 720 on a Ryzen 9 7900X and RTX 4080 SUPER with driver 621.47. Both builds used Go 1.27.0, CGO disabled and the `debug,editor,filedrop,rawsrc` tags. Each launch included 180 warmup frames, 360 strict idle frames and 144 timed poses. Times below are medians of the three per-run statistics.
+
+| Jungle Ruins traversal | Phase 7E | Phase 7F |
+| --- | ---: | ---: |
+| Peak placement arena | 4,760 MiB | 280 MiB |
+| Idle Go allocations, bytes and collections | 0 | 0 |
+| Total wall time | 2,489.93 ms | 2,330.34 ms |
+| Wall time p95 | 30.80 ms | 31.02 ms |
+| GPU median | 19.36 ms | 18.03 ms |
+| GPU p95 | 31.95 ms | 31.44 ms |
+| GPU median, turn | 21.41 ms | 20.39 ms |
+| GPU median, canopy | 21.68 ms | 19.01 ms |
+| GPU median, foliage | 17.72 ms | 16.41 ms |
+| GPU median, aerial | 5.26 ms | 4.39 ms |
+| GPU median, return | 29.27 ms | 30.86 ms |
+
+The arena includes reserved device output and mapped header capacity, including unused slab space. It excludes source placements, geometry residency and other GPU resources. All three runs used 280 MiB, a 94.1% reduction. The 1 GiB target is a regression check for this route. Larger scenes can grow the arena further.
+
+With compact IDs enabled and sharing disabled (`KAIJU_STATIC_IDS=1`, `KAIJU_STATIC_SHARE=0`), the same Phase 7F binary used 408 MiB and issued 215,581 paged visibility dispatches. Sharing reduced this to 80,647 in each run, avoiding 62.6% of dispatches. Each traversal still uploaded 209 geometry pages and evicted 37.
+
+Total wall time fell 6.4% and median GPU time fell 6.9%. The eight-frame return leg took 5.4% longer on the GPU, and wall p95 increased by 0.22 ms. The worst wall frame across launches rose from 36.96 to 68.34 ms. That spike occurred at pose 54 with 19.47 ms GPU time. The other two Phase 7F launches peaked at 36.51 and 35.14 ms.
+
+All three candidates matched the third baseline's visible and occluded counts at each settled checkpoint. Across 18 image comparisons the largest RGB RMS error was 0.262 on a 0–255 scale. At most 26 of 921,600 pixels per capture differed by more than eight in any channel. These checks cover the opening and settled poses. Separate validation runs completed without Vulkan warnings or errors for the default, masked depth prepass and masked shading paths. The cold-entry test completed all three checks within the 16 MiB per-frame upload budget. The fixed-selection dolly recorded zero Go allocations, bytes and collections over 360 idle and 120 moving frames.
+
 ## Run the isolated benchmarks
 
 Set `KAIJU_JUNGLE` in each new shell. Skip extraction for an existing dataset. Run each timing workload separately, keep the window size fixed and record the GPU, driver, build tags and power settings alongside results. The commands below refresh the local reports.

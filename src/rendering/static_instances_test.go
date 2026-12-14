@@ -424,7 +424,7 @@ func TestStaticShadowSkipsEmptyRepair(t *testing.T) {
 		for _, update := range []shadowUpdate{partial, diagonal, partial, {}} {
 			g.passes.shadowUpdate = update
 			before := g.passes.geometry.ShadowStaticDispatches
-			if !g.prepareStatic(&group, &state, RenderViewFrame{}, lights, false, nil) {
+			if !g.prepareStatic(&group, &state, RenderViewFrame{}, lights, &Shader{}, nil) {
 				t.Fatal("failed to prepare caster")
 			}
 			want := before + 1

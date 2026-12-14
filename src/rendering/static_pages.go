@@ -106,6 +106,9 @@ func (s *StaticInstances) IncludePages(first, count int, castsShadow bool) {
 type StaticPageStats struct {
 	UploadedBytes, ListBytes, FallbackLeaves, OutputGrowths int
 	ResidentBytes, ArenaBytes                               int
+	// Count actual compact visibility jobs and compatible section reuses
+	// separately. These include camera and shadow passes.
+	VisibilityDispatches, SharedDispatches int
 }
 
 const StaticPageUploadBudget = 16 << 20

@@ -392,7 +392,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		}
 		depth := split.candidate(g, view, group, drawIndex, i)
 		if group.static != nil {
-			if !g.prepareStatic(group, state, view, lights, material.Shader.RenderId.staticPipeline.IsValid(), depth) {
+			if !g.prepareStatic(group, state, view, lights, material.Shader, depth) {
 				g.passes.shadowFailed = true
 				state.visibleCount = 0
 				continue
@@ -604,6 +604,7 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, depthOnly bool, gr
 			continue
 		}
 		split := state.static != nil && state.static.split
+		compact := split && state.static.paged && state.static.chunks[0].pages.compact
 		specialized := specialize && split && !group.shadowCaster && group.EffectiveLayer() == RenderLayerWorld
 		active := vk.Pipeline(pipeline.Handle)
 		if depthOnly {
@@ -616,11 +617,22 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, depthOnly bool, gr
 		} else if split {
 			active = vk.Pipeline(s.RenderId.staticPipeline.Handle)
 		}
+		groupLayout := layout
+		if compact {
+			groupLayout = s.RenderId.pagedLayout
+			switch {
+			case depthOnly:
+				active = vk.Pipeline(s.RenderId.pagedDepthPipeline.Handle)
+			case specialized:
+				active = vk.Pipeline(s.RenderId.pagedShadingPipeline.Handle)
+			default:
+				active = vk.Pipeline(s.RenderId.pagedPipeline.Handle)
+			}
+		}
 		if boundPipeline != active {
 			vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointGraphics, active)
 			boundPipeline = active
 		}
-		groupLayout := layout
 		debug := state.geometry.debug && count == 0 && !split
 		if debug {
 			if special := g.geometryDebugShader(s); special != nil {
@@ -630,7 +642,10 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, depthOnly bool, gr
 				debug = false
 			}
 		}
-		scratch.bindSet(cmd, vk.PipelineLayout(groupLayout.Handle), vk.DescriptorSet(state.InstanceDriverData.descriptorSets[frame].Handle))
+		materialSet := vk.DescriptorSet(state.InstanceDriverData.descriptorSets[frame].Handle)
+		if !compact {
+			scratch.bindSet(cmd, vk.PipelineLayout(groupLayout.Handle), materialSet)
+		}
 		if state.static != nil {
 			mesh := &group.Mesh.MeshId
 			vk.CmdBindIndexBuffer(cmd, vk.Buffer(mesh.indexBuffer.Handle), 0, vulkan_const.IndexTypeUint32)
@@ -639,14 +654,30 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, depthOnly bool, gr
 					continue
 				}
 				f := &state.static.chunks[j].frames[frame]
+				at := f.chunk.template.CommandOffset(0)
+				// A shadow repair can reuse the exact same visibility cut.
+				// Its count is already known from this slot's completed fence.
+				// Avoid another indirect fetch, especially for empty chunks.
+				if f.cachedCaster && f.batch.Words[at+1] == 0 {
+					continue
+				}
+				if compact {
+					scratch.pagedSets = [2]vk.DescriptorSet{materialSet, vk.DescriptorSet(f.chunk.pages.src.sets[0].Handle)}
+					vk.CmdBindDescriptorSets(cmd, vulkan_const.PipelineBindPointGraphics, vk.PipelineLayout(groupLayout.Handle), 0, 2, &scratch.pagedSets[0], 0, nil)
+				}
 				if f.key.ranged && len(f.draws) == 0 {
 					continue
 				}
 				n := scratch.staticBindings(vk.Buffer(mesh.vertexBuffer.Handle), f, split)
 				vk.CmdBindVertexBuffers(cmd, 0, n, &scratch.buffers[0], &scratch.offsets[0])
 				buffer := scratch.buffers[1]
-				at := f.chunk.template.CommandOffset(0)
-				if f.key.ranged {
+				if f.cachedCaster {
+					vk.CmdDrawIndexed(cmd, mesh.indexCount, f.batch.Words[at+1], 0, 0, 0)
+				} else if f.leader != nil {
+					// The material owns its mesh command and fenced tail, but
+					// consumes the leader's visibility stream.
+					vk.CmdDrawIndexedIndirect(cmd, vk.Buffer(f.block.buffer.Handle), f.header.offset+vk.DeviceSize(at)*4, 1, 20)
+				} else if f.key.ranged {
 					vk.CmdDrawIndexedIndirect(cmd, buffer, vk.DeviceSize(f.chunk.template.InstanceOffset(1))*4, uint32(len(f.draws)), 20)
 				} else if !f.key.direct {
 					vk.CmdDrawIndexedIndirect(cmd, buffer, f.chunk.output.offset+vk.DeviceSize(at)*4, 1, 20)

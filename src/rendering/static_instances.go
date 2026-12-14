@@ -162,8 +162,8 @@ func PrepareStaticSection(mesh *Mesh, ranges bool) StaticSection {
 }
 
 // Place shares the immutable spatial index and matrices between sections
-// with the same prototype bounds and detail band. Each drawing still owns
-// its own GPU visibility stream and material options.
+// with the same prototype bounds and detail band. Compatible paged sections
+// can share a visibility stream while retaining independent draw commands.
 func (s StaticSection) Place(field *StaticInstances) *StaticInstances {
 	if s.mesh == nil || s.mesh.virtual != nil || s.mesh.dynamic {
 		panic("static section requires a fixed, non-virtual mesh")
@@ -197,7 +197,8 @@ type StaticInstanceStats struct {
 	// backface, clipping and depth tests. MaskedTriangles counts PBR cutouts.
 	Triangles, MaskedTriangles, MaskedInstances int
 	// InstanceBytes is the visible compacted stream size, excluding any
-	// material bound once per draw. It follows the same slot as Visible.
+	// material bound once per draw. A shared stream of model references
+	// contributes once. It follows the same slot as Visible.
 	InstanceBytes int
 	// Occluded counts sections passing frustum and LOD tests but hidden
 	// by the depth pyramid, from the same slot as Visible.

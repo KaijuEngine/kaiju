@@ -1,0 +1,316 @@
+// Command junglecheck compares two completed built-in jungle-traversal runs.
+// Keep the JSON report and all six PNGs together for each run. Timing is
+// reported for review, since one replay cannot establish a speedup.
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"image"
+	"image/draw"
+	"image/png"
+	"log"
+	"math"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+)
+
+type setup struct {
+	SourceSHA256, SceneSHA256, CameraSHA256, GPUName, GoVersion              string
+	DriverVersion                                                            uint32
+	Width, Height, PoolMiB, UploadMiB, Warmup, GOMAXPROCS                    int
+	SurfacePlacements, VirtualSections, PageSize, PlacementUploadBudgetBytes int
+	Validation, RenderThread, TemporalAA, ClusteredLighting                  bool
+	Ranges, SplitInstances, MaskedShading, VegetationOrdering                bool
+	MaskedPrepass, OcclusionMode, ShadowMode, PipelineStatistics             string
+}
+
+type leg struct {
+	Name       string
+	Start, End int
+}
+
+type frame struct {
+	Pose       int
+	WallMS     float64
+	Placements struct {
+		ArenaBytes                             uint64
+		VisibilityDispatches, SharedDispatches uint64
+	}
+	GPU struct {
+		Pose, ShadowDispatches int
+		GPUMS                  float64
+	}
+}
+
+type checkpoint struct {
+	Pose, Expected, Visible, Occluded, HoldFrames int
+	Image                                         string
+}
+
+type idle struct {
+	Frames                   int
+	TotalMallocs, TotalBytes *uint64
+	GCs                      *uint32
+}
+
+func (i *idle) clean() bool {
+	return i != nil && i.Frames == 360 &&
+		i.TotalMallocs != nil && *i.TotalMallocs == 0 &&
+		i.TotalBytes != nil && *i.TotalBytes == 0 &&
+		i.GCs != nil && *i.GCs == 0
+}
+
+type capture struct {
+	setup
+	Complete bool
+	Idle     *idle
+	Frames   []frame
+	Legs     []leg
+	Checks   []checkpoint
+	dir      string
+}
+
+func read(path string) (capture, error) {
+	var c capture
+	if info, err := os.Stat(path); err == nil && info.IsDir() {
+		path = filepath.Join(path, "traversal-report.json")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return c, err
+	}
+	c.dir = filepath.Dir(path)
+	if err = json.Unmarshal(raw, &c); err != nil {
+		return c, err
+	}
+	// An absent setting must not match a recorded false or zero value.
+	var fields map[string]json.RawMessage
+	if err = json.Unmarshal(raw, &fields); err != nil {
+		return c, err
+	}
+	for _, f := range reflect.VisibleFields(reflect.TypeFor[setup]()) {
+		if v := fields[f.Name]; v == nil || string(v) == "null" {
+			return c, fmt.Errorf("%s missing %s", path, f.Name)
+		}
+	}
+	if !c.Complete || len(c.Frames) != 144 || len(c.Legs) != 5 || len(c.Checks) != 5 || c.CameraSHA256 == "" || c.SceneSHA256 == "" || c.SourceSHA256 == "" {
+		return c, fmt.Errorf("%s requires a complete built-in traversal", path)
+	}
+	for i, f := range c.Frames {
+		if f.Pose != i || f.GPU.Pose != i || f.WallMS <= 0 || f.GPU.GPUMS <= 0 || f.Placements.ArenaBytes == 0 {
+			return c, fmt.Errorf("%s invalid sample at pose %d", path, i)
+		}
+	}
+	next := 0
+	for _, l := range c.Legs {
+		if l.Start != next || l.End <= l.Start || l.End > len(c.Frames) || l.Name == "" {
+			return c, fmt.Errorf("%s invalid leg %+v", path, l)
+		}
+		next = l.End
+	}
+	if next != len(c.Frames) {
+		return c, fmt.Errorf("%s incomplete timing coverage", path)
+	}
+	// The engine settles the return first, then the midpoint of each
+	// earlier leg. Never follow arbitrary paths from a benchmark report.
+	for i, check := range c.Checks {
+		pose := len(c.Frames) - 1
+		if i > 0 {
+			l := c.Legs[i-1]
+			pose = (l.Start + l.End) / 2
+		}
+		if check.Pose != pose || check.Image != fmt.Sprintf("traversal-%03d.png", pose) || check.HoldFrames < 23 ||
+			check.Expected <= 0 || check.Visible < 0 || check.Occluded < 0 || check.Visible+check.Occluded != check.Expected {
+			return c, fmt.Errorf("%s invalid visibility check for pose %d", path, pose)
+		}
+	}
+	return c, nil
+}
+
+type timing struct {
+	WallTotalMS, WallMedianMS, WallP95MS, WallMaxMS float64
+	GPUMedianMS, GPUP95MS, GPUMaxMS                 float64
+	Over100MS, ShadowDispatches                     int
+	PeakArenaBytes                                  uint64
+	// Phase 7E did not record paged dispatch counts.
+	VisibilityDispatches uint64 `json:",omitempty"`
+	SharedDispatches     uint64 `json:",omitempty"`
+}
+
+func summarize(frames []frame) timing {
+	var t timing
+	n := len(frames)
+	wall, gpu := make([]float64, n), make([]float64, n)
+	for i, f := range frames {
+		wall[i], gpu[i] = f.WallMS, f.GPU.GPUMS
+		t.PeakArenaBytes = max(t.PeakArenaBytes, f.Placements.ArenaBytes)
+		t.VisibilityDispatches += f.Placements.VisibilityDispatches
+		t.SharedDispatches += f.Placements.SharedDispatches
+		t.WallTotalMS += f.WallMS
+		t.ShadowDispatches += f.GPU.ShadowDispatches
+		if f.WallMS > 100 {
+			t.Over100MS++
+		}
+	}
+	slices.Sort(wall)
+	slices.Sort(gpu)
+	t.WallMedianMS, t.WallP95MS, t.WallMaxMS = wall[(n-1)/2], wall[(95*n-1)/100], wall[n-1]
+	t.GPUMedianMS, t.GPUP95MS, t.GPUMaxMS = gpu[(n-1)/2], gpu[(95*n-1)/100], gpu[n-1]
+	return t
+}
+
+type diff struct {
+	Image                         string
+	Pixels, LargeErrors, MaxError int
+	RMSE                          float64
+}
+
+func (c *capture) image(name string) (*image.RGBA, error) {
+	path := filepath.Join(c.dir, name)
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	src, err := png.Decode(f)
+	if err != nil {
+		return nil, err
+	}
+	if src.Bounds().Empty() || src.Bounds() != image.Rect(0, 0, c.Width, c.Height) {
+		return nil, fmt.Errorf("unexpected image dimensions in %s", path)
+	}
+	img := image.NewRGBA(src.Bounds())
+	draw.Draw(img, img.Rect, src, image.Point{}, draw.Src)
+	return img, nil
+}
+
+// Match compareJungleOpaque, ignoring alpha and counting a large error
+// only once per pixel even when all three channels exceed eight levels.
+func compareRGB(name string, a, b *image.RGBA) diff {
+	d := diff{Image: name, Pixels: len(a.Pix) / 4}
+	var sum uint64
+	for i := 0; i < len(a.Pix); i += 4 {
+		peak := 0
+		for k := range 3 {
+			v := int(a.Pix[i+k]) - int(b.Pix[i+k])
+			sum += uint64(v * v)
+			peak = max(peak, v, -v)
+		}
+		d.MaxError = max(d.MaxError, peak)
+		if peak > 8 {
+			d.LargeErrors++
+		}
+	}
+	d.RMSE = math.Sqrt(float64(sum) / float64(d.Pixels*3))
+	return d
+}
+
+type pair struct {
+	Name                string
+	Baseline, Candidate timing
+}
+
+type result struct {
+	Total    pair
+	Legs     []pair
+	Images   []diff
+	Idle     *idle
+	Failures []string
+}
+
+func compare(a, b capture, requireZero bool) (result, error) {
+	var r result
+	if a.setup != b.setup {
+		base, next := reflect.ValueOf(a.setup), reflect.ValueOf(b.setup)
+		for i := 0; i < base.NumField(); i++ {
+			if !base.Field(i).Equal(next.Field(i)) {
+				return r, fmt.Errorf("incompatible %s: baseline %v, candidate %v",
+					base.Type().Field(i).Name, base.Field(i), next.Field(i))
+			}
+		}
+	}
+	if !slices.Equal(a.Legs, b.Legs) {
+		return r, fmt.Errorf("incompatible camera legs")
+	}
+	r.Total = pair{"all", summarize(a.Frames), summarize(b.Frames)}
+	for _, l := range a.Legs {
+		r.Legs = append(r.Legs, pair{l.Name, summarize(a.Frames[l.Start:l.End]), summarize(b.Frames[l.Start:l.End])})
+	}
+	if r.Total.Candidate.PeakArenaBytes >= 1<<30 {
+		r.Failures = append(r.Failures, "placement arena reached or exceeded 1 GiB")
+	}
+	if r.Total.Candidate.VisibilityDispatches == 0 || r.Total.Candidate.SharedDispatches == 0 {
+		r.Failures = append(r.Failures, "no evidence of shared placement visibility")
+	}
+	r.Idle = b.Idle
+	if requireZero && !b.Idle.clean() {
+		r.Failures = append(r.Failures, "require 360 idle frames with zero allocations, bytes and GCs")
+	}
+	names := []string{"traversal-opening.png"}
+	for i, c := range a.Checks {
+		if c.Expected != b.Checks[i].Expected {
+			return r, fmt.Errorf("source visibility mismatch at pose %d", c.Pose)
+		}
+		if c.Visible != b.Checks[i].Visible || c.Occluded != b.Checks[i].Occluded {
+			r.Failures = append(r.Failures, fmt.Sprintf("visible or occluded section count changed at pose %d", c.Pose))
+		}
+		names = append(names, c.Image)
+	}
+	for _, name := range names {
+		ref, err := a.image(name)
+		if err != nil {
+			return r, err
+		}
+		got, err := b.image(name)
+		if err != nil {
+			return r, err
+		}
+		d := compareRGB(name, ref, got)
+		r.Images = append(r.Images, d)
+		if d.RMSE > 1 || d.LargeErrors*1000 > d.Pixels {
+			r.Failures = append(r.Failures, "RGB regression in "+name)
+		}
+	}
+	return r, nil
+}
+
+func main() {
+	base := flag.String("baseline", "", "baseline traversal report or directory")
+	candidate := flag.String("candidate", "", "candidate traversal report or directory")
+	zero := flag.Bool("require-zero", false, "require a clean 360-frame idle interval in the candidate")
+	out := flag.String("out", "", "optional comparison JSON path")
+	flag.Parse()
+	if *base == "" || *candidate == "" || flag.NArg() != 0 {
+		flag.Usage()
+		os.Exit(2)
+	}
+	a, err := read(*base)
+	if err != nil {
+		log.Fatal(err)
+	}
+	b, err := read(*candidate)
+	if err != nil {
+		log.Fatal(err)
+	}
+	r, err := compare(a, b, *zero)
+	if err != nil {
+		log.Fatal(err)
+	}
+	data, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(string(data))
+	if *out != "" {
+		if err := os.WriteFile(*out, data, 0644); err != nil {
+			log.Fatal(err)
+		}
+	}
+	if len(r.Failures) > 0 {
+		os.Exit(1)
+	}
+}

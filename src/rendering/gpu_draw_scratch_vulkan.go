@@ -21,6 +21,7 @@ type vulkanDrawScratch struct {
 	specs       []combinedTargetSpec
 	signature   []byte
 	set         vk.DescriptorSet
+	pagedSets   [2]vk.DescriptorSet
 	buffers     [3]vk.Buffer
 	offsets     [3]vk.DeviceSize
 	blit        vk.ImageBlit
@@ -50,14 +51,18 @@ func (s *vulkanDrawScratch) bindVertex(cmd vk.CommandBuffer, binding uint32, buf
 // one call, even when the model stream lives in device-local memory.
 func (s *vulkanDrawScratch) staticBindings(vertices vk.Buffer, f *staticInstanceFrame, split bool) uint32 {
 	header := vk.Buffer(f.block.buffer.Handle)
+	stream := f.chunk
+	if f.leader != nil {
+		stream = f.leader.chunk
+	}
 	models := header
-	if !f.key.direct && f.chunk.resident != nil {
-		models = vk.Buffer(f.chunk.resident.buffer.Handle)
+	if !f.key.direct && stream.resident != nil {
+		models = vk.Buffer(stream.resident.buffer.Handle)
 	}
 	// Read immutable offsets from the CPU template, not the GPU mapping.
 	b := &f.chunk.template
 	s.buffers[0], s.offsets[0] = vertices, 0
-	s.buffers[1], s.offsets[1] = models, f.chunk.output.offset+vk.DeviceSize(b.InstanceOffset(0))*4
+	s.buffers[1], s.offsets[1] = models, stream.output.offset+vk.DeviceSize(stream.template.InstanceOffset(0))*4
 	if split {
 		s.buffers[2], s.offsets[2] = header, f.header.offset+vk.DeviceSize(b.StaticTailOffset())*4
 		return 3

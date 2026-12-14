@@ -3,6 +3,10 @@
 #define PI             3.14159265359
 #define CUBEMAP_SIDES  6
 
+#ifdef KAIJU_PAGED_VERTEX
+	#extension GL_EXT_control_flow_attributes : require
+#endif
+
 #ifndef MAX_JOINTS
 	#define MAX_JOINTS 50
 #endif
@@ -141,7 +145,21 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 	layout (location = 6) in vec4 JointWeights;
 	layout (location = 7) in vec3 MorphTarget;
 
-	layout(location = LOCATION_HEAD) in mat4 model;
+	#ifdef KAIJU_PAGED_VERTEX
+		// SplitStaticTail aligns the absolute source word offset to a mat4.
+		// Keep host loads behind a branch for cold pages only.
+		layout(location = LOCATION_HEAD) in uint modelWord;
+		layout(std430, set = 1, binding = 0) readonly buffer LocalModels { mat4 localModels[]; };
+		layout(std430, set = 1, binding = 1) readonly buffer HostModels { mat4 hostModels[]; };
+		mat4 pagedModel() {
+			uint index = (modelWord & 0x7fffffffu) >> 4;
+			[[branch]] if ((modelWord & 0x80000000u) != 0u) return hostModels[index];
+			return localModels[index];
+		}
+		#define model pagedModel()
+	#else
+		layout(location = LOCATION_HEAD) in mat4 model;
+	#endif
 #endif
 
 #ifdef LAYOUT_VERT_COLOR

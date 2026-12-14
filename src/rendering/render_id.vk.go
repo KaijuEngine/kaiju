@@ -39,6 +39,11 @@ type ShaderId struct {
 	staticPipeline        gpu_types.Pipeline
 	maskedDepthPipeline   gpu_types.Pipeline
 	maskedShadingPipeline gpu_types.Pipeline
+	pagedPipeline         gpu_types.Pipeline
+	pagedDepthPipeline    gpu_types.Pipeline
+	pagedShadingPipeline  gpu_types.Pipeline
+	pagedLayout           gpu_types.PipelineLayout
+	pagedSetLayout        gpu_types.DescriptorSetLayout
 	computePipeline       gpu_types.Pipeline
 	pipelineLayout        gpu_types.PipelineLayout
 	descriptorSetLayout   gpu_types.DescriptorSetLayout
