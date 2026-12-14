@@ -268,6 +268,9 @@ func (s *previewScene) render(ctx context.Context, o previewOptions, mode uint32
 }
 
 func (w *workspace) capture(ctx context.Context, args Args) (mcp.Result, error) {
+	if args["target"] == "vfx" {
+		return w.captureEffect(ctx, args)
+	}
 	o := previewOptions{Width: 960, Height: 540, Target: "geometry"}
 	data, err := json.Marshal(args)
 	if err != nil {

@@ -63,9 +63,9 @@ type EditorEvents struct {
 	// content id and switch itself active.
 	OnRequestViewHtmlUi events.EventWithArg[string]
 
-	// OnRequestOpenParticleSystem asks the VFX workspace to open the given
-	// particle system content id and switch itself active.
-	OnRequestOpenParticleSystem events.EventWithArg[string]
+	// OnRequestOpenEffect asks the VFX workspace to open the given
+	// effect content id and switch itself active.
+	OnRequestOpenEffect events.EventWithArg[string]
 
 	// OnRequestOpenVulkanSpec asks the Vulkan workspace to open the given
 	// shader / material / render pass content id and switch itself active.

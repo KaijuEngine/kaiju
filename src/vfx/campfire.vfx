@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "name": "Windblown campfire",
+  "seed": 715,
+  "wind": [1.2, 0, -0.14],
+  "layers": [
+    {
+      "name": "Smoke", "recipe": "builtin/smoke", "offset": [0, 0.52, 0]
+    },
+    {
+      "name": "Firelight", "capacity": 12, "rate": 12, "lifetime": [0.46, 0.7],
+      "radius": 0.17, "offset": [0, 0.22, 0], "velocity": [0, 0.24, 0],
+      "appearance": {
+        "shape": "glow", "blend": "additive", "softDistance": 0.28,
+        "size": [1.9, 2.8, 2.1], "color": ["#ff5406", "#eb2d03"],
+        "opacity": [0, 0.09, 0], "emission": 1.35
+      }
+    },
+    {
+      "name": "Flame tongues", "capacity": 88, "rate": 84, "lifetime": [0.38, 0.95],
+      "radius": 0.34, "offset": [0, 0.11, 0],
+      "velocity": [0, 1.06, 0], "spread": [0.22, 0.44, 0.16],
+      "acceleration": [0, 0.42, 0], "windResponse": 0.96,
+      "motion": [{"type": "turbulence", "strength": 2.2, "frequency": 3.8, "speed": 2.4}],
+      "appearance": {
+        "shape": "flame", "softDistance": 0.065, "size": [0.24, 0.4, 0.3, 0.16, 0], "aspect": 2.4,
+        "color": ["#ffce44", "#ff850d", "#ed3303", "#a60d01"],
+        "opacity": [0.5, 0.94, 0.67, 0.28, 0], "emission": 1.35
+      }
+    },
+    {
+      "name": "Hot core", "capacity": 48, "rate": 76, "lifetime": [0.18, 0.5],
+      "radius": 0.26, "offset": [0, 0.06, 0],
+      "velocity": [0, 0.91, 0], "spread": [0.14, 0.4, 0.12], "windResponse": 0.54,
+      "appearance": {
+        "shape": "flame", "softDistance": 0.05, "size": [0.27, 0.23, 0.09, 0], "aspect": 2.1,
+        "color": ["#fff6ac", "#ffcf38", "#ff5803"],
+        "opacity": [0.9, 1, 0.72, 0], "emission": 1.7
+      }
+    },
+    {
+      "name": "Sparks", "recipe": "builtin/sparks", "radius": 0.28, "offset": [0, 0.1, 0]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "Double pulse",
+  "markers": {"release": 0.6},
+  "layers": [
+    {"name": "Charge", "recipe": "builtin/spiral"},
+    {"name": "Front", "recipe": "builtin/shockwave", "emission": {"at": "release"}},
+    {
+      "name": "Echo", "recipe": "builtin/shockwave",
+      "emission": {"at": "release", "delay": 0.15},
+      "appearance": {"color": ["#bcffff", "#187dec"], "emission": 1.2}
+    }
+  ]
+}

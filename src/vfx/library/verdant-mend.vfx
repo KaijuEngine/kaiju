@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "name": "Verdant Mend",
+  "seed": 5164,
+  "markers": {"restore": 0.49},
+  "recipes": {
+    "healing-stroke": {
+      "capacity": 1, "offset": [0, 0.93, 0], "velocity": [0, 0.71, 0], "lifetime": [1.25, 1.25],
+      "emission": {"at": "restore", "bursts": [{"count": 1}]},
+      "appearance": {
+        "shape": "glow", "blend": "additive", "size": [0, 0.63, 0.58, 0.62, 0.49, 0], "aspect": 4,
+        "color": ["#edffd3", "#4cffb3", "#19ff84", "#08bc89"], "opacity": [0, 1, 1, 1, 0.68, 0],
+        "emission": 3.1
+      }
+    }
+  },
+  "layers": [
+    {
+      "name": "Sprouting circle", "recipe": "builtin/decal", "lifetime": [1.85, 1.85],
+      "appearance": {
+        "texture": "builtin/vfx/rune_circle", "size": [0.45, 2.38, 2.56, 2.54, 2.79],
+        "color": ["#fff493", "#b1ff57", "#36f28f", "#0cbba9"], "emission": 1.45
+      }
+    },
+    {
+      "name": "Golden spiral", "recipe": "builtin/ribbon", "radius": 0.83,
+      "rate": 0, "lifetime": [1.21, 1.53], "velocity": [0, 0.87, 0], "offset": [0, 0.03, 0],
+      "motion": [{"type": "vortex", "axis": [0, 1, 0], "strength": 6.8}],
+      "emission": {"bursts": [{"count": 4}, {"time": 0.24, "count": 3}]},
+      "appearance": {
+        "size": [0.028, 0.11, 0.06, 0.016], "segments": 36, "emission": 1.27,
+        "opacity": [0.25, 0.96, 0.62, 0], "color": ["#eccc41", "#ffcf38", "#afd938"]
+      }
+    },
+    {
+      "name": "Herbal light", "recipe": "healing-stroke",
+      "appearance": {"size": [0.2, 2.1, 2.35, 2.08, 2.6], "aspect": 1, "emission": 0.49, "color": ["#14ffa5", "#009553"]}
+    },
+    {"name": "Cross upright", "recipe": "healing-stroke"},
+    {
+      "name": "Cross arms", "recipe": "healing-stroke",
+      "appearance": {"size": [0, 2.52, 2.32, 2.48, 1.96, 0], "aspect": 0.25}
+    },
+    {
+      "name": "Dewdrops", "capacity": 30, "rate": 20, "lifetime": [0.7, 1.34],
+      "offset": [0, 0.04, 0], "radius": 1.14, "velocity": [0, 1.56, 0], "spread": [0.16, 0.47, 0.16],
+      "emission": {"at": "restore", "shape": "ring", "duration": 0.74, "bursts": [{"count": 12}]},
+      "appearance": {
+        "shape": "sprite", "texture": "builtin/vfx/orb", "blend": "additive",
+        "size": [0.03, 0.135, 0.096, 0], "color": ["#fff893", "#78ffb5", "#0acdaa"],
+        "opacity": [0, 0.91, 0.77, 0], "emission": 1.57
+      }
+    },
+    {
+      "name": "Restoring sparks", "capacity": 56, "radius": 0.96, "lifetime": [0.53, 1.3],
+      "offset": [0, 1.04, 0], "velocity": [0, 0.76, 0], "spread": [0.32, 0.49, 0.32],
+      "emission": {"at": "restore", "shape": "ball", "bursts": [{"count": 29}, {"time": 0.4, "count": 27}]},
+      "appearance": {
+        "shape": "sprite", "texture": "builtin/vfx/spark", "blend": "additive", "size": [0.03, 0.19, 0.07, 0.15, 0],
+        "color": ["#fff083", "#f7ffe7", "#48ffc1"], "opacity": [0, 1, 0.19, 0.79, 0], "emission": 2.3
+      }
+    }
+  ]
+}

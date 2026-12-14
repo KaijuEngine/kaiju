@@ -21,6 +21,13 @@ func Run(spirv []byte, words []uint32, groupsX, groupsY uint32) error {
 	return RunSequence([]Pass{{spirv, groupsX, groupsY}}, words, nil)
 }
 
+// RunBindings dispatches a trusted compute shader with one storage buffer
+// per slice at consecutive bindings of set 0. All bindings are copied back
+// on success, so callers can inspect results and replay persistent state.
+func RunBindings(spirv []byte, bindings [][]uint32, groupsX, groupsY uint32) error {
+	return runSequence([]Pass{{spirv, groupsX, groupsY}}, bindings, nil)
+}
+
 // Pass supplies one compute shader and its dispatch size. All passes share
 // the same storage buffer at set 0, binding 0.
 type Pass struct {
@@ -36,8 +43,19 @@ type Replay func(submit func() error) error
 // A nil replay submits once. Each submission waits for completion.
 // words is uploaded once before replay and read back once after the last frame.
 func RunSequence(passes []Pass, words []uint32, replay Replay) error {
-	if len(words) == 0 || len(passes) == 0 {
+	return runSequence(passes, [][]uint32{words}, replay)
+}
+
+func runSequence(passes []Pass, bindings [][]uint32, replay Replay) error {
+	if len(bindings) == 0 || len(passes) == 0 {
 		return errors.New("empty compute buffer or dispatch")
+	}
+	var largest uint64
+	for _, words := range bindings {
+		if len(words) == 0 {
+			return errors.New("empty compute buffer or dispatch")
+		}
+		largest = max(largest, uint64(len(words))*4)
 	}
 	var groupsX, groupsY uint32
 	for _, pass := range passes {
@@ -92,7 +110,8 @@ func RunSequence(passes []Pass, words []uint32, replay Replay) error {
 		var props vk.PhysicalDeviceProperties
 		vk.GetPhysicalDeviceProperties(pd, &props)
 		limits := props.Limits
-		if uint64(len(words))*4 > uint64(limits.MaxStorageBufferRange) || groupsX > limits.MaxComputeWorkGroupCount[0] || groupsY > limits.MaxComputeWorkGroupCount[1] {
+		if largest > uint64(limits.MaxStorageBufferRange) || groupsX > limits.MaxComputeWorkGroupCount[0] || groupsY > limits.MaxComputeWorkGroupCount[1] ||
+			len(bindings) > int(min(limits.MaxPerStageDescriptorStorageBuffers, limits.MaxDescriptorSetStorageBuffers)) {
 			continue
 		}
 		var count uint32
@@ -103,7 +122,7 @@ func RunSequence(passes []Pass, words []uint32, replay Replay) error {
 			if q.QueueCount == 0 || q.QueueFlags&vk.QueueFlags(c.QueueComputeBit) == 0 {
 				continue
 			}
-			last = runDevice(pd, uint32(i), passes, words, replay)
+			last = runDevice(pd, uint32(i), passes, bindings, limits.MinStorageBufferOffsetAlignment, replay)
 			if last == nil || started {
 				return last
 			}
@@ -113,7 +132,7 @@ func RunSequence(passes []Pass, words []uint32, replay Replay) error {
 	return fmt.Errorf("offscreen compute: %w", last)
 }
 
-func runDevice(pd vk.PhysicalDevice, family uint32, passes []Pass, words []uint32, replay Replay) error {
+func runDevice(pd vk.PhysicalDevice, family uint32, passes []Pass, bindings [][]uint32, alignment vk.DeviceSize, replay Replay) error {
 	priority := float32(1)
 	info := vk.DeviceCreateInfo{
 		SType: c.StructureTypeDeviceCreateInfo, QueueCreateInfoCount: 1,
@@ -132,7 +151,14 @@ func runDevice(pd vk.PhysicalDevice, family uint32, passes []Pass, words []uint3
 	}
 	defer vk.DestroyDevice(dev, nil)
 
-	size := vk.DeviceSize(len(words)) * 4
+	// Keep a single coherent allocation and align each binding's range.
+	infos := make([]vk.DescriptorBufferInfo, len(bindings))
+	var size vk.DeviceSize
+	for i, words := range bindings {
+		size = (size + alignment - 1) &^ (alignment - 1)
+		infos[i] = vk.DescriptorBufferInfo{Offset: size, Range: vk.DeviceSize(len(words)) * 4}
+		size += infos[i].Range
+	}
 	var buffer vk.Buffer
 	bi := vk.BufferCreateInfo{SType: c.StructureTypeBufferCreateInfo, Size: size, Usage: vk.BufferUsageFlags(c.BufferUsageStorageBufferBit)}
 	if err := vk.Error(vk.CreateBuffer(dev, &bi, nil, &buffer)); err != nil {
@@ -181,21 +207,30 @@ func runDevice(pd vk.PhysicalDevice, family uint32, passes []Pass, words []uint3
 		return err
 	}
 	defer vk.UnmapMemory(dev, memory)
-	mapped := unsafe.Slice((*uint32)(ptr), len(words))
-	copy(mapped, words)
-	if err := runPipeline(dev, family, passes, vk.DescriptorBufferInfo{Buffer: buffer, Range: size}, replay); err != nil {
+	mapped := unsafe.Slice((*uint32)(ptr), size/4)
+	for i, words := range bindings {
+		infos[i].Buffer = buffer
+		copy(mapped[infos[i].Offset/4:], words)
+	}
+	if err := runPipeline(dev, family, passes, infos, replay); err != nil {
 		return err
 	}
-	copy(words, mapped)
+	for i, words := range bindings {
+		copy(words, mapped[infos[i].Offset/4:])
+	}
 	return nil
 }
 
-func runPipeline(dev vk.Device, family uint32, passes []Pass, buffer vk.DescriptorBufferInfo, replay Replay) error {
+func runPipeline(dev vk.Device, family uint32, passes []Pass, infos []vk.DescriptorBufferInfo, replay Replay) error {
 	const storage = c.DescriptorTypeStorageBuffer
+	n := uint32(len(infos))
+	bindings := make([]vk.DescriptorSetLayoutBinding, n)
+	for i := range bindings {
+		bindings[i] = vk.DescriptorSetLayoutBinding{Binding: uint32(i), DescriptorType: storage, DescriptorCount: 1, StageFlags: vk.ShaderStageFlags(c.ShaderStageComputeBit)}
+	}
 	var layout vk.DescriptorSetLayout
 	li := vk.DescriptorSetLayoutCreateInfo{
-		SType: c.StructureTypeDescriptorSetLayoutCreateInfo, BindingCount: 1,
-		PBindings: &vk.DescriptorSetLayoutBinding{DescriptorType: storage, DescriptorCount: 1, StageFlags: vk.ShaderStageFlags(c.ShaderStageComputeBit)},
+		SType: c.StructureTypeDescriptorSetLayoutCreateInfo, BindingCount: n, PBindings: &bindings[0],
 	}
 	if err := vk.Error(vk.CreateDescriptorSetLayout(dev, &li, nil, &layout)); err != nil {
 		return err
@@ -204,7 +239,7 @@ func runPipeline(dev vk.Device, family uint32, passes []Pass, buffer vk.Descript
 	var pool vk.DescriptorPool
 	di := vk.DescriptorPoolCreateInfo{
 		SType: c.StructureTypeDescriptorPoolCreateInfo, MaxSets: 1, PoolSizeCount: 1,
-		PPoolSizes: &vk.DescriptorPoolSize{Type: storage, DescriptorCount: 1},
+		PPoolSizes: &vk.DescriptorPoolSize{Type: storage, DescriptorCount: n},
 	}
 	if err := vk.Error(vk.CreateDescriptorPool(dev, &di, nil, &pool)); err != nil {
 		return err
@@ -215,8 +250,11 @@ func runPipeline(dev vk.Device, family uint32, passes []Pass, buffer vk.Descript
 	if err := vk.Error(vk.AllocateDescriptorSets(dev, &ai, &set)); err != nil {
 		return err
 	}
-	write := vk.WriteDescriptorSet{SType: c.StructureTypeWriteDescriptorSet, DstSet: set, DescriptorCount: 1, DescriptorType: storage, PBufferInfo: &buffer}
-	vk.UpdateDescriptorSets(dev, 1, &write, 0, nil)
+	writes := make([]vk.WriteDescriptorSet, n)
+	for i := range writes {
+		writes[i] = vk.WriteDescriptorSet{SType: c.StructureTypeWriteDescriptorSet, DstSet: set, DstBinding: uint32(i), DescriptorCount: 1, DescriptorType: storage, PBufferInfo: &infos[i]}
+	}
+	vk.UpdateDescriptorSets(dev, n, &writes[0], 0, nil)
 
 	var pl vk.PipelineLayout
 	pli := vk.PipelineLayoutCreateInfo{SType: c.StructureTypePipelineLayoutCreateInfo, SetLayoutCount: 1, PSetLayouts: &layout}

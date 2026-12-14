@@ -1,92 +1,899 @@
 ---
-title: VFX Workspace | Kaiju Engine Editor
+title: Author and preview effects | Kaiju Engine Editor
 ---
 
-# VFX Workspace
-The VFX (Visual Effects) Workspace in the Kaiju Engine Editor is a specialized environment for creating and editing particle systems. Particle systems are used to generate visual effects such as smoke, fire, explosions, rain, and other dynamic graphical elements composed of many small particles.
+# Author and preview particle effects
 
-## Overview
-A particle system consists of one or more emitters, each responsible for spawning and controlling particles. The VFX Workspace provides a real-time preview of your particle effects in the stage view, allowing you to see changes immediately as you adjust parameters.
+Open **VFX** to edit a copy of the built-in campfire. Select **Smoke** in
+the timeline, pause with **Space**, and scrub to three seconds. In **Over
+lifetime**, choose **Opacity** and drag a key down. Click **Show original**
+to compare the plume at the same tick. **Show edits** returns to your draft.
+Choose **Save** to create a project asset in the current Content folder.
 
-## Accessing the VFX Workspace
-To open the VFX Workspace, click on the "VFX" workspace tab in the main menu bar. The workspace consists of three main areas:
-- **Stage View**: The central 3D view where particle effects are previewed
-- **Left Panel**: Particle system and emitter management
-- **Right Panel**: Emitter configuration settings
+**Effect library** plays an editable copy of a built-in effect. **New**
+starts with one sparks layer. **Open** loads an effect from the project.
+You can also open a `.vfx` asset directly from Content. Switching tabs keeps
+the draft in memory. Save before closing the editor or disabling the workspace.
 
-## Creating a New Particle System
-1. Switch to the VFX Workspace.
-2. Click on the "New" button on the left to create a new system
-3. The new particle system will open automatically, or you can open an existing one by selecting it from the Content Workspace.
+## Choose a starting effect
 
-## Managing Emitters
+![Vulkan gallery of all thirteen built-in effects](../img/vfx-library.png)
 
-### Adding an Emitter
-1. In the left panel, click the "Add Emitter" button.
-2. A new emitter will be added to the particle system with default settings.
-3. Select the emitter to configure its properties in the right panel.
+Select a name in **Effect library** above the effect name. The original stays
+available for comparison and the first **Save** creates a project asset.
+If the current effect has unsaved edits, save them first or cancel the
+discard prompt. The library needs no imports. Use the times below to find
+a useful frame to pause and edit.
 
-### Selecting an Emitter
-- Click on an emitter name in the left panel to select it.
-- The right panel will display all configurable properties for that emitter.
+| Effect | Preset ID | Time | Try this edit |
+|---|---|---:|---|
+| Windblown campfire | `campfire` | 3.00 s | Reverse the wind and watch the smoke. |
+| Lantern Glen | `lantern-glen` | 3.30 s | Tint **Lanterns** and solo **High glints**. |
+| Silver Rain | `silver-rain` | 2.50 s | Change the radius of **Ripples** and **Rebound** together. |
+| Frost Crown | `frost-crown` | 0.62 s | Raise **Heart of ice** above the surrounding crystals. |
+| Magma Vent | `magma-vent` | 1.25 s | Move the **jet** marker to retime each eruption. |
+| Verdant Mend | `verdant-mend` | 1.05 s | Move **restore** to delay the rising cross. |
+| Relic Beacon | `relic-beacon` | 2.30 s | Replace **Relic** with a project mesh. |
+| Double pulse | `double-pulse` | 0.88 s | Increase the delay on **Echo**. |
+| Violet Ascension | `violet-ascension` | 1.90 s | Move **release** to change the charge time. |
+| Helix Conduit | `helix-conduit` | 1.00 s | Reverse the direction of **Ion helix**. |
+| Skyfall | `skyfall` | 1.04 s | Change the burst count on **Flying embers**. |
+| Event Horizon | `event-horizon` | 2.20 s | Change the vortex strength of **Inner orbit**. |
+| Solar Wind | `solar-wind` | 3.00 s | Solo **Polar jets** and compare the motion paths. |
 
-### Deleting an Emitter
-- Click the "X" button next to an emitter name in the left panel.
-- Confirm the deletion when prompted.
+The gallery uses the game renderer with a separate camera for each
+composition. A dark floor receives light and decals in the ground scenes.
+For a similar view in the editor, use **Night**, switch off the grid and
+orbit the camera. Run `-integrationtest=vfx-library` to regenerate the
+gallery as `integration_test_vfx_library.png`. Set `KAIJU_VFX_LIBRARY_VIDEO`
+to a fresh MP4 path to record the whole library at 30 FPS instead. Recording
+requires FFmpeg.
 
-## Emitter Configuration
-The right panel displays all configurable properties for the selected emitter, organized in collapsible sections.
+Try [Violet Ascension](../examples/vfx/violet-ascension.vfx) for a 15-layer
+spell with a bladed seal, a fractured core, branching lightning, shockwaves
+and tumbling obsidian shards. The five-second loop needs no external textures. Its stone platform
+and pillars belong to the integration scene.
 
-### Basic Properties
-- **Texture**: The texture applied to particles (select from content)
-- **Spawn Rate**: How often particles are spawned (particles per second)
-- **Particle Life Span**: How long each particle lives (in seconds)
-- **Life Span**: How long the emitter runs (0 for infinite)
-- **Offset**: Position offset from the emitter's origin
+Open [Helix Conduit](../examples/vfx/helix-conduit.vfx) to try the six
+advanced renderers together. Pause at one second. Solo **Ion helix** and
+change **Turns** to −4, then clear solo to see it wrap the core. Toggle
+**Lens** to compare the refracted image. The **Floor auto** control adds
+a temporary lit checkerboard for effects with light, decal or distortion
+layers. Click it to switch the floor off or force it on. The floor belongs
+to the preview and stays out of the stage, effect file and undo history.
 
-### Movement and Direction
-- **Direction Min/Max**: Minimum and maximum initial direction vectors
-- **Velocity Min/Max**: Minimum and maximum initial speed ranges
+### Start with a preset in code
 
-### Appearance
-- **Opacity Min/Max**: Initial opacity range for particles
-- **Color**: Base color of particles
-- **Fade Out Over Life**: Whether particles fade to transparent over their lifetime
+In Go, `vfx.Library()` lists the complete compositions. Use
+`vfx.PresetSource("skyfall")` for editable JSON with markers and recipes
+intact, or `vfx.CompilePreset("skyfall")` to [play it directly](#go-playback).
+Use `vfx.Recipes()` for individual layers.
+In Lua, [Blue caldera](../examples/automation/vfx-library.lua) shows how
+to find a preset, change one layer and capture four frames without saving.
 
-### Path Functions
-- **Path Function Name**: Select a predefined path (e.g., "Circle", "None")
-- **Path Function Offset**: Starting point on the path
-- **Path Function Scale**: Size multiplier for the path
-- **Path Function Speed**: Speed of movement along the path
+## Edit a layered effect
 
-### Emission Control
-- **Burst**: Whether to emit all particles at once
-- **Repeat**: Whether the emitter repeats after its life span
+* Select a built-in or local recipe under **Layers** and click **Add**. Click
+  a track name to inspect it. Use the arrows to reorder, **Duplicate** to make
+  a variation and the trash button to remove a layer. Keep at least one layer.
+* **M** mutes one layer. **S** isolates one or more layers. Mute takes
+  priority. Hidden layers keep simulating so their timing stays intact.
+  Live and dropped counts include hidden layers. Drops count births that
+  exceeded a layer's reserved capacity since the last restart.
+* Enter a value and press **Enter** or leave the field. Expand inspector
+  sections to edit emission, timing, bursts, motion, textures and appearance.
+  Use the arrows and **+** or **−** buttons to edit individual bursts, motions
+  and curve keys. Size, opacity and color keys are evenly spaced over particle
+  age. Click a key to select it, then drag vertically for size or opacity,
+  type a value, or use the color swatch. Each drag is one undo step.
+* **Undo** and **Redo** use a separate 64-edit history for the open effect.
+  Outside a text field, use Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z and Ctrl+S to save.
+  On macOS use Command in place of Ctrl. Saving preserves recipe references,
+  unused definitions, explicit overrides and the schema link. Editing an
+  instance changes its overrides. Edit shared recipe definitions in the source.
 
-## Previewing Effects
-Particle systems are automatically previewed in the stage view. The emitter is positioned at the camera's look-at point, allowing you to see effects in real-time as you adjust parameters.
+### Time the layers
 
-- Move the camera to change the viewing angle
-- Effects update immediately when you change settings
-- Use the stage controls to navigate around the effect
+The timeline shows additive layers in purple and weighted layers in brown.
+Bright ticks show the first 32 authored bursts of the first cycle. Click a
+track to seek or drag it horizontally to change its delay. The layer keeps
+its marker reference and cannot start before that marker. Expand the timeline
+with the double chevron beside the speed control. Scroll to see more tracks.
 
-## Saving Particle Systems
-1. Make sure you have a name entered in the "Particle system" field at the top of the left panel.
-2. Click the "Save" button to save your changes.
-3. The particle system will be saved as content and can be used in your game.
+Scrub to a time, type a name under **Markers** and click **Add**. Choose that
+name in a layer's **Start at** or **Burst at** field. Click a marker name to
+jump to it. Type a new time in seconds or press **Set** to move the marker
+to the playhead. Linked layers follow it. A referenced marker cannot be
+removed until its references are cleared, including references in recipes.
 
-## Advanced Features
+**Loop** switches between repeating the preview range and stopping at its
+end. The range includes one cycle of looping layers, the tail of finite
+layers and five seconds for continuous emission after its start. The speed
+button cycles through 0.25×, 0.5×, 1× and 2×. Step buttons advance or
+rewind by one 60 Hz tick. Backward seeks and committed edits replay the
+seeded simulation from the start, spreading long seeks across frames.
 
-### Custom Path Functions
-You can register custom path functions using `vfx.RegisterPathFunc()`. These functions define how particles move over time, allowing for complex behaviors like spirals, waves, or custom patterns.
+The viewport uses the Stage camera controls. **Frame** recenters the view.
+Click **Night** to cycle through studio and daylight backgrounds. Exposure,
+grid visibility and **Reverse wind** are preview controls. To save a wind
+direction, edit the three **Wind** fields. Comparison pauses the preview and
+shows the original with its authored wind and all layers visible.
 
-### Performance Considerations
-- Higher spawn rates and longer life spans increase performance requirements
-- Use texture atlasing for multiple particle types
+## Direct an AI in the live editor
 
-## Technical Details
-Particle systems are stored as JSON specifications containing an array of emitter configurations. Each emitter manages its own particle pool and rendering data. The system supports instanced rendering for efficient GPU utilization.
+Enable MCP in the editor, open the effect in VFX and have the agent inspect
+`vfx.current`. The [Lua and MCP workflow](../engine/automation.md#author-effects)
+edits the unsaved document by layer name. Ask for a contact sheet at specific
+times, a variation to compare, or a profile of dropped particles by layer.
+An in-place preview becomes one undo step. Disk writes require a separate
+save grant and an explicit save. The [example](../examples/automation/vfx.lua)
+creates a three-layer spell without saving it.
 
-Emitters can be configured with various properties to control particle behavior, appearance, and movement patterns. Path functions allow for procedural animation of particle positions over time.
+## Edit the source alongside the preview
 
-The VFX (Visual Effects) Workspace in the Kaiju Engine Editor is a specialized environment for creating and editing particle systems. Particle systems are used to generate visual effects such as smoke, fire, explosions, rain, and other dynamic graphical elements composed of many small particles.
+Copy [campfire.vfx](../../src/vfx/campfire.vfx) into your project's
+`Content` folder and open the imported effect in the Content workspace.
+Keep VFX open while you or an AI edits the project copy. The preview watches
+the source every 250 ms when no field or drag is active. A valid external
+revision replaces a clean document and its history, preserving the preview
+time and pause state. If compilation or texture binding fails, the previous
+preview stays available. The status line and editor log report the error.
+
+An asterisk marks unsaved changes. If the disk version also changes,
+**Save** refuses to overwrite it. Choose **Save copy** to keep your draft
+as a separate asset or **Reload file** to discard your edits. The built-in
+demo has no watched source until saved. Changing the effect name leaves
+the current file path and Content ID intact.
+
+Try changing `wind` to `[-1, 0, 0]`. On the Smoke layer, add
+`"appearance": {"opacity": [0, 0.12, 0.09, 0.045, 0]}` to halve the plume's
+opacity. On Sparks, set `"rate": 50` and `"capacity": 136` so the
+longest-lived sparks have room. Each layer has its own stream of random numbers
+derived from the effect seed and layer name, so edits to smoke leave the
+other layers reproducible.
+
+Drag an effect asset onto a stage to place it. The effect follows the entity's
+world position. Beam and ribbon heads follow the source. Trail samples and
+other emitted particles stay in world space. The campfire's
+firelight is a glow sprite. The logs, stones and forest in the integration
+scene are test geometry and are separate from the effect.
+
+## Compose a spell
+
+Choose [Double pulse](../examples/vfx/double-pulse.vfx) in **Effect library**.
+The spiral rises first. Move the
+`release` marker to shift both shockwaves together while keeping the second
+ring 0.15 seconds behind the first. Use **Restart** to replay the one-shot.
+
+```json
+{
+  "version": 1,
+  "name": "Double pulse",
+  "markers": {"release": 0.6},
+  "layers": [
+    {"name": "Charge", "recipe": "builtin/spiral"},
+    {"name": "Front", "recipe": "builtin/shockwave", "emission": {"at": "release"}},
+    {
+      "name": "Echo", "recipe": "builtin/shockwave",
+      "emission": {"at": "release", "delay": 0.15},
+      "appearance": {"color": ["#bcffff", "#187dec"], "emission": 1.2}
+    }
+  ]
+}
+```
+
+| Recipe | Go constructor | Playback |
+|---|---|---|
+| `builtin/spiral` | `vfx.Spiral(name)` | Three bursts of orbiting sparks |
+| `builtin/shockwave` | `vfx.Shockwave(name)` | One expanding ring on the XZ plane |
+| `builtin/smoke` | `vfx.Smoke(name)` | Continuous wind-sensitive plume |
+| `builtin/sparks` | `vfx.Sparks(name)` | Falling embers with repeating bursts |
+| `builtin/beam` | `vfx.Beam(name)` | A two-second beam with a movable endpoint |
+| `builtin/ribbon` | `vfx.Ribbon(name)` | Orbiting trails with 24 ticks of history |
+| `builtin/mesh` | `vfx.Mesh(name)` | Tumbling gems or a chosen mesh |
+| `builtin/decal` | `vfx.Decal(name)` | A projected impact ring |
+| `builtin/distortion` | `vfx.Distortion(name)` | Rising heat shimmer |
+| `builtin/light` | `vfx.Light(name)` | A warm point light pulse |
+
+For a custom recipe, put a complete layer without its `name` in the top-level
+`recipes` object. Give each instance its own unique name. In
+[Violet Ascension](../examples/vfx/violet-ascension.vfx) the `rising-core`
+recipe keeps the rising light's core and halo together. Changing its
+`velocity` moves both. Changing the halo's `appearance.size` affects only
+the halo.
+
+* Overrides replace individual fields, including zero and false. Within
+  `appearance` and `emission`, unspecified fields keep their recipe values.
+  Arrays and flipbook layouts replace the entire old value. Use `"motion": []`
+  to remove inherited motion.
+* Local recipe names cannot start with `builtin/`. Recipes cannot reference
+  other recipes. The compiler checks unused recipes too. Only instantiated
+  layers consume playback capacity.
+* `emission.at` selects a marker measured from effect start. Add `delay` to
+  postpone the first cycle. In a burst, `at` uses the same marker value
+  measured from **each cycle's start**. Add `time` for a later burst. Using
+  the same marker in both places adds its value twice.
+* Marker times and offsets are nonnegative seconds. Each sum must be at
+  most 3,600 seconds and is rounded once to a 60 Hz tick. Each source can
+  define 128 markers and 128 recipes. Each layer can schedule 4,096 bursts.
+
+## Check an effect without a GPU
+
+The [JSON Schema](../../src/vfx/effect.schema.json) provides completions
+and field descriptions. This checkout associates it with `*.vfx` in VS Code.
+In another project, associate `*.vfx` with JSON and point your editor at a
+local copy of the schema. You can also set `"$schema"` on the effect.
+Kaiju never fetches this location. Go tools can call `vfx.Schema()`.
+
+From `src`, run the same compiler as the editor to resolve recipes, check
+marker references and inspect the reserved capacity.
+
+```powershell
+$env:CGO_ENABLED = '0'
+go run ./tools/vfxcheck -library
+go run ./tools/vfxcheck -library -json skyfall magma-vent
+go run ./tools/vfxcheck -library -expand double-pulse
+go run ./tools/vfxcheck ./vfx/campfire.vfx ../docs/examples/vfx/violet-ascension.vfx
+go run ./tools/vfxcheck -json ./vfx/campfire.vfx
+go run ./tools/vfxcheck -expand ./vfx/campfire.vfx
+```
+
+Invalid files produce diagnostics on stderr and a nonzero exit status.
+`-json` prints a report per valid input with the file, layer budgets and
+texture and mesh references, logical particle capacity and expanded
+`renderCapacity`. `vfx.Validate(data)` gives Go callers the same information.
+Asset existence is checked when binding to a project.
+
+The peak estimate counts continuous births and the densest overlapping
+bursts, including across loop boundaries, assuming maximum lifetime. A
+lower capacity produces a warning because intentionally dropping births
+is allowed. Adjust the affected layer or keep that limit.
+
+`-expand` prints a standalone source to stdout. This is useful for inspecting
+inherited values or freezing built-in defaults. Keep the original if you want
+to continue editing shared recipes. Expanded output preserves marker references
+and drops the recipe definitions and `$schema`.
+
+## Compose in Go
+
+```go
+// Import kaijuengine.com/vfx and kaijuengine.com/matrix.
+front := vfx.Shockwave("Front")
+front.Emission.At = "release"
+echo := front.Clone("Echo")
+echo.Emission.Delay = 0.15
+echo.Appearance.Color = []string{"#bcffff", "#187dec"}
+echo.Appearance.Emission = 1.2
+spell := vfx.NewEffect("Double pulse", vfx.Spiral("Charge"), front, echo)
+spell.Markers = map[string]matrix.Float{"release": 0.6}
+plan, err := vfx.Compile(spell)
+```
+
+`vfx.Decode(data)` reads a validated source into an editable `Effect`.
+`NewEffect`, `Add` and `Clone` copy the layer's curves, motion and bursts.
+Use `layer, ok := spell.Layer("Echo")` to edit by exact name. Look it up
+again after changing the layer list. Call `spell.Encode()` for deterministic,
+validated JSON. Compile after edits to create a new plan. Existing players
+keep their baked data. [Runnable Go example](../../src/vfx/author_test.go).
+
+## Version 1
+
+An effect is a JSON object with a name, version, optional seed and wind, and
+one or more uniquely named layers. The old emitter array format and stage
+binding were removed. Reauthor existing effects and replace their bindings.
+Field names are case-sensitive. Duplicate keys, unknown fields, nulls and
+wrong-length vectors are errors.
+
+```json
+{
+  "version": 1,
+  "name": "Drifting sparks",
+  "seed": 715,
+  "wind": [1.2, 0, 0],
+  "layers": [{
+    "name": "Embers",
+    "capacity": 80,
+    "rate": 32,
+    "lifetime": [0.58, 2.4],
+    "radius": 0.28,
+    "velocity": [0, 2.2, 0],
+    "spread": [0.75, 0.91, 0.44],
+    "acceleration": [0, -1.2, 0],
+    "windResponse": 0.75,
+    "appearance": {
+      "shape": "spark",
+      "size": [0.036, 0.022, 0.004],
+      "aspect": 3.2,
+      "color": ["#ffda68", "#ff760b", "#ef2302"],
+      "opacity": [1, 0.88, 0],
+      "emission": 2.6
+    }
+  }]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `capacity` | Maximum live sprites. Excess births are dropped without a backlog. |
+| `rate` | Births per second. Omit or use zero for burst-only layers. Fractional births carry across ticks and loops. |
+| `lifetime` | Positive minimum and maximum seconds, up to 3,600. |
+| `offset`, `radius` | XYZ displacement from the emitter and radius of the spawn shape. Zero radius emits from a point. |
+| `emission.shape` | Uniform XZ `disk` (default), XZ `ring`, `sphere` surface or solid `ball`. |
+| `velocity`, `spread` | Initial XYZ units per second and independent random half-ranges. |
+| `acceleration`, `windResponse` | XYZ units per second squared plus the effect wind multiplied by the layer response. |
+| `appearance.shape` | `flame`, `glow`, `smoke`, `spark`, `orb`, `sigil`, `sprite`, `arc`, `shockwave`, `shard`, `beam`, `ribbon`, `mesh`, `decal`, `distortion` or `light`. Flames and sparks follow projected velocity. |
+| `appearance.blend` | `weighted` (default) for smoke, fire and translucent surfaces, or `additive` for emitted light. |
+| `appearance.softDistance` | Fade within this view-space distance of opaque surfaces, in world units. Zero disables fading. Positive values range from 0.0001 to 1,000. |
+| `appearance.texture` | Project texture ID or [built-in mask](../engine/vfx_materials.md). Required for `sprite`. Sprites, meshes and decals use RGBA. Other procedural shapes use the red channel as a mask. Lights have no texture. |
+| `appearance.flipbook` | Optional `columns` and `rows` from 1 to 32 each. Plays the texture's cells from left to right, top to bottom, once over the particle's life. |
+| `appearance.size`, `aspect` | Width keys in world units and height divided by width. Default aspect is 1. |
+| `appearance.color`, `opacity` | RGB hex keys and optional opacity keys from 0 to 1. Default opacity is 1. |
+| `appearance.emission` | RGB multiplier. Omitted or zero uses 1. |
+
+The compiler bakes each curve from 1–256 evenly spaced linear keys across
+particle age. A plan supports up to 128 layers and 4,194,304 reserved sprites.
+The simulation advances at 60 Hz and limits catch-up to 250 ms per call.
+
+## Advanced rendering
+
+### Aim and animate a beam
+
+`appearance.target` is a nonzero XYZ offset from the emitter plus the layer
+offset. The source follows the emitter and can move under authored motion.
+For a helix set both `coil` (radius) and `turns` (signed turns, up to 128
+in either direction). Zero both to straighten the beam. Helices rotate once
+per lifetime, starting at a seeded phase. Their ends taper to the beam axis.
+
+```go
+core := vfx.Beam("Core")
+wrap := core.Clone("Helix")
+wrap.Appearance.Coil, wrap.Appearance.Turns = .23, -3
+wrap.Appearance.Size = []matrix.Float{.05}
+plan, err := vfx.Compile(vfx.NewEffect("Link", core, wrap))
+if err != nil { return err }
+fx, err := effects.New(host, plan)
+if err != nil { return err }
+// In an update, with world-space endpoints.
+fx.SetTarget(destination)
+fx.Step(dt, source)
+// Call fx.Close() on teardown.
+```
+
+`SetTarget` immediately aims every beam on this playback at the same world
+point, even when paused. `Restart` keeps that override. `ClearTarget` restores
+the individual authored offsets. New pool leases start without an override.
+When using `Attach`, let the host step the effect.
+
+### Budget trail history and geometry
+
+`segments` accepts 1–256 or zero for automatic sizing. A straight beam
+defaults to one quad. A helix defaults to 16 segments per turn rounded up,
+clamped to 4–256. A coiled beam needs at least two. A ribbon records one
+position per 60 Hz tick, keeping 16 by default. Its tail tapers and disappears
+with its head. Give a ribbon velocity, a moving source or another motion.
+The texture's V coordinate runs along the whole strip.
+
+One moving head consumes one logical particle slot. The renderer reserves
+`capacity × segments` slots for a strip and one per particle for other
+layers, including light controls. The expanded total must fit 4,194,304 slots,
+including all leases in an engine pool. Check `plan.RenderCapacity()` when
+selecting pool sizes. `Player.Sprites` exposes the logical particles and
+`Player.RenderSprites` expands strips into reserved memory on demand.
+
+### Meshes, projection, refraction and lights
+
+* **Mesh** uses a built-in crystal when `mesh` is empty. Choose a primitive
+  or project mesh in the inspector, including a named submesh. A centered
+  copy fits a unit-diameter sphere before size, aspect and spin. Mesh particles
+  use static geometry, directional shading and the layer's texture and curves.
+  Reimporting the same asset updates cached particle geometry.
+* **Decal** projects onto opaque depth inside a vertical cylinder. Size is
+  its XZ diameter and size times aspect is its vertical depth. Position the
+  center near the receiving surface. Soft distance fades the vertical edge.
+  An optional texture replaces the procedural scorched ring.
+* **Distortion** accumulates signed offsets in a separate RG16F attachment
+  (four bytes per pixel once allocated). White with emission 8 gives up to
+  eight pixels of displacement per axis before opacity, masking and falloff.
+  Overlapping offsets add, with a final limit of 64 pixels per axis. The
+  compositor refracts the scene after temporal resolve and leaves UI alone.
+  Views without visible distortion skip this pass.
+* **Light** reserves one unshadowed scene point light per layer. Set capacity
+  to 1. Size drives the clustered radius and falloff, emission multiplies
+  color, and opacity modulates intensity. The light shares the view's local
+  light budget. It contributes only while visible and active. Add a separate
+  glow layer for a visible source. Changing a shape to Light in the inspector
+  sets capacity to 1 and clears texture and soft depth.
+
+## Materials and depth
+
+Use weighted transparency for layers that obscure the world. Additive layers
+draw after the weighted resolve and brighten everything behind them, including
+smoke. Both modes depth-test against opaque geometry. Use a small
+`softDistance` on sparks and a larger one on broad smoke plumes. Leave it
+at zero for a seal that sits just above a floor. The renderer quantizes
+positive distances to 20 steps per octave, within 1.8% of the authored value.
+
+To tune the spell, start with the following shapes.
+
+- `sigil` and `shockwave` lie on the XZ plane. The seal turns once per
+  lifetime as the outer blades counter-rotate. Animate the wave's size
+  from small to large for an expanding impact.
+- `arc` draws a branching lightning ribbon. Its endpoints span the height
+  of the sprite, centered vertically on the particle. With aspect at most
+  one it travels from a random point on a ring to the center above it.
+  With aspect above one it fans out from the base instead. The ring radius
+  is 33% of the width. Overlap short bursts for an electrical discharge.
+- `orb` draws an eclipsed core whose fissure opens near the end of its
+  life. Use weighted blending to keep the center dark.
+- `shard` spins a faceted 3D crystal about two axes. Increase aspect to
+  elongate it and use a ring emitter with a vortex to orbit the seal.
+
+For animated fire, choose **Turbulent flame** in the inspector's **Texture**
+menu. Kaiju sets the 4×4 layout automatically. The folder button opens the
+project texture picker. For custom sheets, give every cell equal dimensions
+and pad the artwork inside each cell for filtering at smaller mip levels.
+
+```json
+{
+  "shape": "sprite", "texture": "builtin/vfx/flame_turbulent",
+  "flipbook": {"columns": 4, "rows": 4},
+  "blend": "additive", "softDistance": 0.18,
+  "size": [0.4, 1.75, 2.1], "color": ["#ffffff", "#ffa657"],
+  "opacity": [0.8, 1, 0], "emission": 1.6
+}
+```
+
+Custom render passes for the stock VFX shaders must expose `opaque.depth` as
+both the read-only depth attachment and input attachment 0. Disable depth
+writes. The engine's stock passes already provide these settings.
+
+## Timing and motion
+
+For a pulse of orbiting embers, add this layer to the `layers` array.
+The first 32 embers rise from a ring and a second wave follows 0.2 seconds
+later. The upward velocity carries them along the vortex axis.
+
+```json
+{
+  "name": "Orbiting embers", "capacity": 48, "lifetime": [0.8, 1.45],
+  "radius": 0.62, "velocity": [0, 1.1, 0], "spread": [0, 0.25, 0],
+  "emission": {
+    "shape": "ring", "delay": 0.15, "duration": 2, "loop": true,
+    "bursts": [{"time": 0, "count": 32}, {"time": 0.2, "count": 16}]
+  },
+  "motion": [
+    {"type": "vortex", "axis": [0, 1, 0], "strength": 3.4},
+    {"type": "turbulence", "frequency": 2.8, "speed": 1.1, "strength": 0.8},
+    {"type": "drag", "strength": 0.18}
+  ],
+  "appearance": {
+    "shape": "glow", "size": [0.04, 0.12, 0.01],
+    "color": ["#fff3ff", "#c566ff", "#572bfb"], "opacity": [1, 0.9, 0],
+    "emission": 2.4
+  }
+}
+```
+
+`emission.delay` runs once. Each cycle begins at time zero and ends before
+`duration`. Omit duration for continuous emission. Set a positive duration and
+`loop: true` to repeat. A burst adds its count to any continuous births on
+that tick. Times are seconds rounded to the nearest tick, with a minimum of
+one tick for a positive duration. Bursts must precede the end of the cycle
+after rounding. A layer with just bursts and no loop plays once. Already
+emitted particles live out their lifetimes when the schedule ends.
+
+Up to 16 motion operations run in order before acceleration and wind.
+
+| Operation | Controls |
+|---|---|
+| `vortex` | Signed `strength` in radians per second. Sets orbital velocity around `axis` through the current emitter plus offset, preserving velocity along the axis. Use a nonzero radius or displacement. |
+| `turbulence` | Smooth world-space gusts. `strength` scales acceleration, `frequency` is cells per world unit, and optional signed `speed` is drift in cells per second. An optional integer `seed` varies the field within a layer. |
+| `drag` | Exponential damping per second. A `strength` of 0.693 halves free velocity each second. |
+
+## Go playback
+
+Compile once with `vfx.Parse` for JSON, `vfx.Compile` for Go definitions, or
+`effects.Load(host, id)` for imported content. Reserve the number of concurrent
+plays you need. The rendering pool has a total budget of 4,194,304 sprites.
+Call pool and playback methods on the host thread.
+
+```go
+// Import kaijuengine.com/engine/effects, kaijuengine.com/vfx and kaijuengine.com/matrix.
+plan, err := vfx.CompilePreset("campfire")
+if err != nil {
+    return err
+}
+pool, err := effects.Reserve(host, plan, 8)
+if err != nil {
+    return err
+}
+host.OnClose.Add(pool.Close)
+
+fire, ok := pool.Acquire()
+if ok {
+    fire.Attach(entity)
+    fire.SetWind(matrix.Vec3{1.2, 0, 0})
+    entity.OnDestroy.Add(fire.Close)
+}
+```
+
+A lease ends at `fire.Close()`. Stale leases cannot change a later playback.
+A standalone effect can use `effects.New(host, plan)`. For manual playback,
+call `Step(dt, origin)` instead of attaching an entity. For GPU-free simulations
+use `plan.NewPool(count)`, acquire a player, inspect `Sprites(i)` and
+`Dropped(i)`, then call `Release()`. Borrow the sprite slice only until the
+next mutation. Call `Stop()` to cancel future births and continue stepping
+until `Finished()` returns true. One-shots also finish naturally. Return the
+lease explicitly or call `Restart()` to play it again.
+
+`effects.Reserve` uses the host's worker pool. A standalone CPU pool runs
+serially unless you call `pool.SetThreads(threads)` with a started
+`*concurrent.Threads`. Call from outside worker jobs and finish stepping
+before shutting down the workers. Pass nil to switch back to serial execution.
+The fixed tiles keep random draws and compaction order independent of worker
+count. Small layers stay on the calling thread. On amd64, layers without
+motion operations can use SSE2 for wind, acceleration, retirement and curve
+sampling. Use `go test -tags=purego ./vfx` to exercise the portable fallback.
+
+## GPU execution
+
+Open [Solar Wind](../examples/vfx/solar-wind.vfx) and scrub to 3 seconds.
+Select **Magnetic equator**, **Polar jets**, then **Photosphere**. The
+status line shows the selected layer's execution path alongside the totals
+for the effect. On a supported device the disk uses GPU compute, the jets
+use GPU analytical motion and the small core uses CPU particles. The draft
+and saved asset use the same fields on all three paths. Additive layers
+need a visible background. The editor supplies a sky. In a game with no
+opaque geometry, set a sky environment with positive exposure on the view.
+
+`effects.New` and `effects.Reserve` select GPU execution for eligible layers
+with capacity at least 16,384. This threshold avoids a dispatch for every
+small effect. Each GPU layer uses a fixed lifetime, such as `[2, 2]`.
+
+| Path | Selection | Work on each rendered view |
+|---|---|---|
+| Analytical | No motion operations, zero wind response, lifetime up to 4,096 ticks | Recreate each birth from its serial and evaluate position and velocity at the current age under constant acceleration. |
+| Compute | Wind response or motion operations, lifetime up to 240 ticks | Keep position and velocity on the device and apply drag, turbulence, vortex, wind and acceleration in authored order. |
+| CPU | Other layers, including variable lifetimes, beams, ribbons, meshes, shards, lights, distortion and decals | Run the existing fixed-step simulation and capture visible instances. |
+
+For manual control, use `effects.ReserveCPU(host, plan, count)` or
+`effects.ReserveGPU(host, plan, count)` and acquire a playback from the pool.
+The latter also considers small layers. A pool can reserve up to 64 GPU
+streams across all leases, selected in layer order. The remaining layers
+run on the CPU. A missing compute shader or unsupported device also selects
+CPU playback. Check `playback.LayerExecution(i)` for the actual path.
+The same information is available in the live editor via
+`kaiju.vfx.current().execution`, keyed by layer name.
+
+The CPU retains the 60 Hz birth schedule and exact live and dropped counts.
+It copies the baked layer parameters and a ring of birth ticks into a
+snapshot for each view. A one-second layer uploads 11,072 bytes per full
+snapshot at any population. The GPU writes the visible prefix and indexed
+indirect command together. Playback needs no readback. Each active view
+uses one device-local output per GPU stream, shared across frame slots.
+The graphics queue orders indirect and vertex reads before the next write.
+The output uses 32 bytes for the command header plus 64 bytes per drawable
+sprite. Each frame slot still has its own small mapped input buffer.
+Stateful layers also reserve 48 bytes per logical slot for simulation.
+Analytical layers use a single 48-byte placeholder. Each additional camera
+needs independent storage. Buffers are allocated on first use and retired
+through the renderer's fence queue.
+
+Device storage and dispatch limits apply to each selected layer. If a layer
+exceeds them, the pool falls back to CPU playback. Check `LayerExecution`
+before sizing a large scene. On devices with a 128 MiB storage buffer limit,
+a single output for 2,097,152 sprites exceeds the limit by the 32-byte
+header. Split the layer or set a smaller draw limit. A full 4,194,304-slot
+stateful layer needs 192 MiB of simulation storage even with a draw limit.
+
+Hiding a layer or skipping a view stops dispatches. On return the stateful
+path replays missing ticks for survivors using recorded emitter positions
+and wind. A long gap can make the first visible frame more expensive.
+Restart invalidates prior state even when the new serials match.
+
+GPU randomness is repeatable from the effect seed, layer name and birth
+serial. It uses a different generator from CPU playback, so individual
+random positions, velocities, phases and spins can change when switching
+paths. Use `plan.NewPool` for CPU-readable sprite data. At the lower level,
+`plan.NewGPUPool(count, minCapacity)` exposes GPU layer snapshots through
+`player.GPUStream(i)`. Those layers return nil from `Sprites` and
+`RenderSprites`. Use `player.Live(i)` to count either kind.
+
+### Limit GPU work and adapt to load
+
+Keep critical effects at full density with `effects.Reserve`. For dense
+background particles, use a separate pool and give it a budget.
+
+```go
+pool, err := effects.ReserveBudgeted(host, plan, 1, effects.Budget{
+    MaxDrawPerLayer: 1 << 20,
+    TargetGPUFrame:  14 * time.Millisecond,
+    MinPercent:      35,
+})
+if err != nil { return err }
+host.OnClose.Add(pool.Close)
+```
+
+* `MaxDrawPerLayer` caps compute candidates and output storage separately
+  for each GPU layer, lease and camera. Zero reserves full capacity. A layer
+  with 4,194,304 live particles and the limit above reserves 64 MiB of
+  sprite output instead of 256 MiB, plus the same header.
+* `TargetGPUFrame` enables feedback from completed GPU timestamps covering
+  the whole rendered scene. Set it to zero to keep a fixed budget. The
+  controller reduces density after three over-budget samples, waits ten
+  samples after a change and restores density in five-point steps after
+  24 samples with at least 20% headroom. Missing or incomplete timestamps
+  leave quality unchanged. Other GPU work can keep the frame over budget.
+* `pool.QualityPercent()` reports the requested share of the capped live
+  population. `MinPercent` sets the lower bound on this request and defaults
+  to 25. Sampling rounds down in blocks before frustum and opacity culling.
+  At fewer than 256 requested candidates, sampling takes evenly spaced
+  positions in the live interval. Larger samples use stable birth serials.
+* Skipped particles still count in `LayerStats`. Restoring density can cost
+  extra compute on a stateful layer while it replays missed ticks. Births,
+  deaths and the seeded motion of surviving particles stay unchanged.
+  The shader boosts additive energy or weighted opacity up to a factor of
+  four to approximate the original brightness. Sparse effects can visibly
+  change. CPU layers and CPU fallback keep full density and storage.
+
+### Inspect overdraw
+
+Untextured weighted glow, flame, smoke and spark billboards crop their
+footprint to a conservative opacity bound below the existing 0.001 discard
+threshold. The UVs crop with the geometry. Additive particles retain their
+full footprint. Both shaders can skip invisible mask corners before shading.
+
+Launch the editor with `KAIJU_GPU_STATS=1` on a device supporting pipeline
+statistics. In the active VFX workspace, run `kaiju.vfx.gpu_profile{frames=30}`.
+The action result includes `vfxInvocations.frames`, `verticesPerFrame` and
+`fragmentsPerFrame` for complete samples across all views. The VFX counts
+exclude ordinary transparent meshes. Dividing fragment invocations by
+output pixels estimates shading work, including discarded fragments.
+Use a separate run without counters for timings.
+
+## Reproduce the checks
+
+From the repository root in PowerShell with Go 1.27 and the Vulkan SDK installed, run
+
+```powershell
+$env:CGO_ENABLED = '0'
+Set-Location src
+go test ./vfx ./engine/effects ./rendering ./tools/vfxcheck
+$env:KAIJU_TEST_VULKAN = '1'
+go test ./rendering ./rendering/offscreen ./editor/editor_embedded_content -run 'TestVFX|TestCompute' -count=1
+go test ./vfx -bench . -benchmem -count=5
+go test ./rendering -run '^TestSprite' -bench '^BenchmarkSpriteCapture' -benchmem -count=3
+go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
+Set-Location ..
+.\kaijuengine.com.exe -integrationtest=campfire
+.\kaijuengine.com.exe -integrationtest=effect-preview
+.\kaijuengine.com.exe -integrationtest=vfx-workspace
+.\kaijuengine.com.exe -integrationtest=vfx-library
+.\kaijuengine.com.exe -integrationtest=automation-vfx
+.\kaijuengine.com.exe -integrationtest=violet-ascension
+.\kaijuengine.com.exe -integrationtest=vfx-materials
+.\kaijuengine.com.exe -integrationtest=vfx-projection
+.\kaijuengine.com.exe -integrationtest=vfx-distortion
+.\kaijuengine.com.exe -integrationtest=helix-conduit
+.\kaijuengine.com.exe -integrationtest=vfx-gpu
+.\kaijuengine.com.exe -integrationtest=solar-wind
+$env:KAIJU_VULKAN_VALIDATION = '0'
+.\kaijuengine.com.exe -integrationtest=campfire-alloc
+.\kaijuengine.com.exe -integrationtest=helix-alloc
+.\kaijuengine.com.exe -integrationtest=vfx-million
+```
+
+`vfx-gpu` requires GPU support and compares analytical and stateful layers
+against CPU reference images, including a restart and a gap in rendering.
+`solar-wind` writes `solar-wind.png`. Set `KAIJU_SOLAR_IMAGE` to choose a
+path and `KAIJU_SOLAR_VIDEO` to save a six-second camera move at 60 FPS.
+After editing the compute shader, rebuild it from the repository root with
+
+```powershell
+$renderer = 'src/editor/editor_embedded_content/editor_content/renderer'
+glslc -O "$renderer/src/vfx.comp" -o "$renderer/spv/vfx.comp.spv"
+spirv-val --target-env vulkan1.0 "$renderer/spv/vfx.comp.spv"
+```
+
+The campfire test writes `campfire.png`. Set `KAIJU_CAMPFIRE_VIDEO` to a
+fresh MP4 path to record the wind reversal with FFmpeg. The allocation test
+warms 120 frames and measures 360 complete rendered frames, including a wind
+change. The editor test changes an imported source in an isolated project
+and writes `effect-preview.png`. CPU benchmarks measure one tick with births,
+deaths, motion, curve sampling and sprite preparation. They exclude graphics
+submission and GPU time.
+
+The spell test writes `violet-ascension.png` and `violet-afterglow.png`.
+Set `KAIJU_VIOLET_VIDEO` to a fresh MP4 path for one full loop. The
+material test samples rendered pixels for occlusion, soft fades in both
+blend modes, additive overlap, flipbook order and transparency.
+
+The `helix-conduit` test compares the same frame with individual layers
+muted and aims the beams at a new endpoint. Set `KAIJU_HELIX_IMAGE` to
+choose a screenshot path and `KAIJU_HELIX_VIDEO` to record a 60 FPS clip.
+The `helix-alloc` test warms up for 240 frames, then measures two more
+240-frame playbacks. Each cycle includes light removal and the switch
+back to the normal compositor when distortion ends.
+
+The `automation-vfx` test uses an isolated editor and an authenticated MCP
+connection. It renders contact sheets, checks variation isolation, undo,
+redo and project saves, then samples Vulkan timings on supported devices.
+Set `KAIJU_AUTOMATION_VFX_VIDEO` to a fresh MP4 path to also exercise the
+CLI encoder with 120 live samples of Violet Ascension.
+
+## Phase 1 baseline
+
+Measured on Windows amd64 with Go 1.27.0, CGO disabled and a Ryzen 9 7900X.
+The CPU results are medians of five runs of the commands above, using a
+single simulation thread. The two population tests continuously replace
+one second of uniformly aged sprites at the specified rate.
+
+| Workload | CPU time per tick | Observed range | Heap allocations per tick |
+|---|---:|---:|---:|
+| Five-layer campfire | 1.072 µs | 0.993–1.219 µs | 0 |
+| 100,000 live sprites | 0.386 ms | 0.365–0.437 ms | 0 |
+| 1,000,000 live sprites | 5.674 ms | 4.402–6.108 ms | 0 |
+
+## Phase 2 results
+
+The same machine and five-run method yielded the following CPU times with
+SSE2 enabled. Each population test creates one layer with continuous births
+and retirements. The automatic path uses the host's worker configuration.
+It runs the 100,000-sprite ballistic layer inline and schedules eight chunks
+at one million sprites on this machine.
+
+| Workload | Median per tick | Observed range | Heap allocations per tick |
+|---|---:|---:|---:|
+| Campfire with turbulence, drag and bursts | 5.368 µs | 5.320–5.486 µs | 0 |
+| 100,000 fixed lifetime, automatic | 0.156 ms | 0.140–0.179 ms | 0 |
+| 1,000,000 fixed lifetime, serial | 3.620 ms | 3.546–3.776 ms | 0 |
+| 1,000,000 fixed lifetime, automatic | 1.793 ms | 1.510–2.133 ms | 0 |
+| About 1,008,000 variable lifetime, automatic | 1.728 ms | 1.525–1.862 ms | 0 |
+
+The fixed-lifetime million-sprite median improved by 3.16× over Phase 1.
+The variable test emits one million sprites per second, with lifetimes from
+0.5 to 1.5 seconds rounded up to whole simulation ticks. These are ballistic
+tests. The campfire now evaluates spatial turbulence on three layers, which
+increases its cost relative to the original campfire. Measure effects using
+the motion stack separately from the ballistic path.
+
+In a separate debug/editor Vulkan run at 1280×720, the campfire scene recorded
+zero Go heap allocations, bytes allocated and collections over 360 warmed
+frames. This measures the running scene. Compilation, registration, source
+reload, video recording and driver memory allocation are outside that check.
+
+## Phase 3 rendering
+
+The renderer takes one immutable snapshot per view. It tests groups of
+256 sprites against the camera, copies fully visible groups together and
+individually tests sprites along frustum boundaries. Invisible sprites
+still simulate. A visible instance uses 64 bytes, independent of the
+device's uniform-buffer alignment. A view with 100,000 visible sprites
+therefore uploads 6.4 MB of instance data. With half of those visible the
+upload is 3.2 MB. Fully culled batches upload no sprite data. Each view
+reserves storage for the full capacity.
+
+Most round shapes use an eight-vertex footprint tangent to the circular
+mask. It removes 17.16% of the quad area at the cost of four extra vertices.
+Sparks, arcs and full-color sprites use quads. Shards use a twelve-triangle
+mesh. Material, texture and mesh changes can split batches.
+
+In the debug editor Vulkan build on a Ryzen 9 7900X and RTX 4080 SUPER at
+1280×720, `vfx-million` measured 240 frames after warming 120. The test
+advances one 60 Hz tick per rendered frame with one million small additive
+sparks, continuously replacing them across a spherical volume.
+
+| Measurement | Result |
+|---|---:|
+| Median GPU duration of the additive pass | 4.599 ms |
+| 95th percentile GPU duration of the additive pass | 5.290 ms |
+| Mean elapsed time per frame | 12.788 ms |
+| Process-wide Go allocations during measurement | 9 allocations, 1,008 bytes |
+| Go garbage collections | 0 |
+
+The GPU timestamps exclude CPU simulation and presentation. Frame time
+includes overlapping CPU and GPU work. Larger sprites, smoke, high
+resolutions and overlapping layers can increase fill cost considerably.
+The separate campfire test again recorded zero Go allocations and
+collections over 360 warmed frames.
+
+## Phase 7 rendering
+
+With Vulkan validation disabled on the RTX 4080 SUPER at 1280×720, Helix
+Conduit recorded zero Go heap allocations and zero collections over the
+480 measured frames. The campfire also recorded zero over 360 frames.
+These measurements exclude loading, video recording and driver allocations.
+
+In two repeat runs of `vfx-million`, the median GPU time for the additive
+pass was 4.63 ms in both runs. Mean elapsed time per frame was 13.82 ms
+and 14.62 ms. The process made 25 and 28 Go allocations respectively over
+240 measured frames per run, with no collections.
+
+## Phase 8 results
+
+The million-spark test now uses a black HDR sky and checks blue pixels
+after timing. The offscreen Vulkan test reads back the indirect command,
+checks all one million output sprites and verifies a guard after the buffer.
+For paired runs set `KAIJU_VFX_CPU=1` to force CPU execution or `0` for
+automatic selection. Set `KAIJU_VFX_MOTION=1` to add drag and turbulence,
+or `0` for the ballistic case.
+
+On Windows with Go 1.27, a Ryzen 9 7900X and RTX 4080 SUPER at 1280×720,
+each launch warmed up for 120 frames and measured 240. The table shows
+the median of three launch means for wall time and the median of three
+per-launch GPU medians. The debug editor build used no frame limit and
+Vulkan validation was disabled for timing. Both paths rendered through Vulkan.
+
+| Motion | CPU path wall | GPU path wall | GPU compute | GPU path additive pass | Wall speedup |
+|---|---:|---:|---:|---:|---:|
+| Ballistic | 13.099 ms | 1.143 ms | 0.101 ms | 0.845 ms | 11.46× |
+| Drag and turbulence | 13.668 ms | 1.287 ms | 0.231 ms | 0.844 ms | 10.62× |
+
+All six GPU runs recorded zero Go heap allocations, allocated bytes and
+collections over the measured frames. The CPU runs recorded 14–24 process-wide
+allocations per run and zero collections. GPU intervals may overlap.
+The speedups include the change from streamed host memory to device-local
+vertex data. They apply to this scene and hardware. Large sprites and
+overlapping smoke can cost much more to shade.
+
+## Phase 9 results
+
+On Windows with Go 1.27, a Ryzen 9 7900X and RTX 4080 SUPER at 1280×720,
+the debug editor ran the spark field without pacing or validation. Each
+launch warmed up for 120 frames and measured 240. Each entry below is the
+median of three launch statistics in milliseconds. Wall time includes
+presentation. GPU intervals can overlap. All 15 measured intervals recorded
+zero Go heap allocations, bytes allocated and garbage collections.
+
+| Live sparks | Motion and budget | Mean wall | GPU compute p50 | GPU additive p50 | GPU additive p95 |
+|---:|---|---:|---:|---:|---:|
+| 1,000,000 | Analytical, full | 1.132 | 0.102 | 0.842 | 0.844 |
+| 4,194,304 | Analytical, full | 4.185 | 0.385 | 3.532 | 4.052 |
+| 4,194,304 | Drag and turbulence, full | 4.985 | 0.979 | 3.529 | 4.418 |
+| 4,194,304 | Analytical, 1,048,576 draw limit | 1.230 | 0.109 | 0.883 | 0.888 |
+| 4,194,304 | Analytical, 2 ms GPU frame target | 1.916 | 0.169 | 1.486 | 1.700 |
+
+The adaptive runs settled at a 43% request, which selects 27 of every 64
+births. Separate pipeline statistics runs confirmed 16,777,216 vertex
+invocations at full density and 4,194,304 with the fixed limit. Fragment
+invocations fell from 9.65 million to 2.41 million per frame. All runs
+checked the rendered field after timing. The two reduced-density cases
+trade detail for speed. The dynamic target alone retains full output capacity.
+
+For an overdraw comparison, 131,072 weighted smoke sprites of width 0.15
+and opacity 0.05 overlapped the same area. Switching only the graphics
+shaders, two paired runs measured 78.09 million fragment invocations per
+frame before cropping and 72.00 million after it, a 7.8% reduction at
+full density. Separate transparency pass medians were 1.77–1.81 ms before
+and 1.74 ms after. A 1 ms adaptive frame target reduced fragment invocations
+to 31.26 million in a separate run, with a 0.753 ms pass median in a
+timing-only run. These results depend on resolution, blending and particle
+size. Sparse or textured layers may benefit less.
+
+Run the built editor from the repository root. Each setting persists in
+the current PowerShell session. Set a limit or target to zero to disable it.
+
+```powershell
+$env:KAIJU_VULKAN_VALIDATION = '0'
+$env:KAIJU_VFX_CPU = '0'
+$env:KAIJU_GPU_STATS = '0'
+$env:KAIJU_VFX_COUNT = '4194304'
+$env:KAIJU_VFX_SMOKE = '0'
+$env:KAIJU_VFX_MOTION = '0'
+$env:KAIJU_VFX_DRAW_LIMIT = '0'
+$env:KAIJU_VFX_TARGET_US = '0'
+.\kaijuengine.com.exe -integrationtest=vfx-million
+$env:KAIJU_VFX_MOTION = '1'
+.\kaijuengine.com.exe -integrationtest=vfx-million
+$env:KAIJU_VFX_MOTION = '0'
+$env:KAIJU_VFX_DRAW_LIMIT = '1048576'
+.\kaijuengine.com.exe -integrationtest=vfx-million
+$env:KAIJU_VFX_DRAW_LIMIT = '0'
+$env:KAIJU_VFX_TARGET_US = '2000'
+.\kaijuengine.com.exe -integrationtest=vfx-million
+$env:KAIJU_VFX_TARGET_US = '0'
+$env:KAIJU_VFX_COUNT = '131072'
+$env:KAIJU_VFX_SMOKE = '1'
+$env:KAIJU_GPU_STATS = '1'
+.\kaijuengine.com.exe -integrationtest=vfx-million
+```

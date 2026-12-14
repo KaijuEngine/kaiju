@@ -19,8 +19,8 @@ import (
 	"kaijuengine.com/engine_entity_data/content_id"
 	audio "kaijuengine.com/engine_entity_data/engine_entity_data_audio"
 	camera "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
+	effect "kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	light "kaijuengine.com/engine_entity_data/engine_entity_data_light"
-	particles "kaijuengine.com/engine_entity_data/engine_entity_data_particles"
 	physics "kaijuengine.com/engine_entity_data/engine_entity_data_physics"
 	animation "kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	tween "kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
@@ -32,7 +32,7 @@ import (
 var componentTypes = map[string]engine.EntityData{
 	"camera":    camera.CameraEntityData{},
 	"light":     light.LightEntityData{},
-	"particles": particles.ParticleSystemEntityData{},
+	"effect":    effect.EffectEntityData{},
 	"rigidbody": physics.Box3DBodyEntityData{},
 	"sound":     audio.PlaySoundEntityData{},
 	"music":     audio.PlayMusicEntityData{},

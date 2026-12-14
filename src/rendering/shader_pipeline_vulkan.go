@@ -46,8 +46,8 @@ func (s *ShaderPipelineDataCompiled) ConstructPipeline(device *GPUDevice, shader
 	shader.RenderId.pipelineLayout.Handle = unsafe.Pointer(pLayout)
 	bDesc := vertexGetBindingDescription(shader)
 	bDescCount := uint32(len(bDesc))
-	for i := uint32(1); i < bDescCount; i++ {
-		bDesc[i].Stride = uint32(device.PhysicalDevice.PadBufferSize(uintptr(bDesc[i].Stride)))
+	if bDescCount > 1 {
+		bDesc[1].Stride = uint32(device.PhysicalDevice.instanceVertexStride(shader))
 	}
 	aDesc := vertexGetAttributeDescription(shader)
 	vertexInputInfo := vk.PipelineVertexInputStateCreateInfo{

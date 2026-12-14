@@ -1,0 +1,235 @@
+package vfx
+
+import (
+	"iter"
+
+	"kaijuengine.com/matrix"
+)
+
+// A fixed lifetime makes the active particle IDs one contiguous interval.
+// The host only needs a record per birth tick, including empty ticks so
+// stateful motion can recover the wind and moving origin during a render gap.
+// Limit replay work for stateful layers and upload size for analytical ones.
+const (
+	maxGPUStatefulTicks   = 240
+	maxGPUAnalyticalTicks = 4096
+	// Per-view buffers, descriptors and dispatches are charged per stream.
+	// Also bounds forced small layers to at most 8 MiB of tick history.
+	maxGPUStreams = 64
+)
+
+// GPUPlan contains immutable parameters shared by every lease of one layer.
+// Lifetime is in simulation ticks and may be fractional. Seed folds both
+// halves of the layer seed for the GPU's counter-based random stream.
+type GPUPlan struct {
+	Capacity                int
+	Analytical              bool
+	Lifetime, Radius, Shape matrix.Float
+	Velocity, Spread        matrix.Vec3
+	Seed, Spawn             uint32
+	Curve                   [samples]GPUStyle
+	Motion                  []GPUMotion
+}
+
+// GPUStyle, GPUMotion and GPUTick are laid out in 16-byte lanes for Vulkan.
+type GPUStyle struct {
+	Color         matrix.Color
+	Width, Height matrix.Float
+	_             [2]matrix.Float
+}
+
+type GPUMotion struct {
+	Kind                   uint32
+	Gain, Frequency, Speed matrix.Float
+	Axis                   matrix.Vec3
+	Inward                 matrix.Float
+	Seed                   uint32
+	_                      [3]uint32
+}
+
+// First is the low word of the first accepted serial for this tick.
+// Origin includes the layer offset and Acceleration includes wind.
+type GPUTick struct {
+	Origin       matrix.Vec3
+	First        uint32
+	Acceleration matrix.Vec3
+	Count        uint32
+}
+
+// GPUStream belongs to a single pool slot. Tick is the newest recorded
+// simulation tick (zero-based). Each restart changes Generation. Accepted
+// serials run from NextSerial - Live up to, but excluding, NextSerial.
+// Capture the fields and history before crossing to the render thread.
+type GPUStream struct {
+	Plan                         *GPUPlan
+	Tick, Generation, NextSerial uint64
+	Live                         int
+	history                      []GPUTick
+	next, used                   int
+}
+
+func (l *layerPlan) gpuEligible(minCapacity int) bool {
+	if l.capacity < minCapacity || l.lifetime[0] != l.lifetime[1] || l.strip.segments != 0 {
+		return false
+	}
+	switch int(l.shape) & 15 {
+	case shardShape, meshShape, decalShape, distortionShape, lightShape:
+		return false
+	}
+	if l.analytical() {
+		return l.lifetime[0]*tickRate <= maxGPUAnalyticalTicks
+	}
+	return l.lifetime[0]*tickRate <= maxGPUStatefulTicks
+}
+
+func (l *layerPlan) analytical() bool {
+	return len(l.motion) == 0 && l.windResponse == 0
+}
+
+// GPURequirements describes one stream before allocating its pool. Device
+// limits apply to individual buffers, even when multiple layers share a pool.
+type GPURequirements struct {
+	Capacity, HistoryCapacity int
+	Analytical                bool
+}
+
+// GPULayers yields the exact layer selection that NewGPUPool will use.
+func (p *Plan) GPULayers(count, minCapacity int) iter.Seq2[int, GPURequirements] {
+	return func(yield func(int, GPURequirements) bool) {
+		if count < 1 || count > maxGPUStreams {
+			return
+		}
+		remaining := maxGPUStreams / count
+		for i := range p.layers {
+			l := &p.layers[i]
+			if !l.gpuEligible(max(1, minCapacity)) {
+				continue
+			}
+			remaining--
+			if !yield(i, GPURequirements{
+				Capacity: l.capacity, HistoryCapacity: max(1, int(matrix.Ceil(l.lifetime[0]*tickRate))),
+				Analytical: l.analytical(),
+			}) || remaining == 0 {
+				return
+			}
+		}
+	}
+}
+
+// HasGPULayers lets the host avoid initializing a compute pipeline for
+// plans that would only use CPU simulation.
+func (p *Plan) HasGPULayers(count, minCapacity int) bool {
+	for range p.GPULayers(count, minCapacity) {
+		return true
+	}
+	return false
+}
+
+func (p *Plan) gpuPlans(count, minCapacity int) []*GPUPlan {
+	var plans []*GPUPlan
+	for i, req := range p.GPULayers(count, minCapacity) {
+		if plans == nil {
+			plans = make([]*GPUPlan, len(p.layers))
+		}
+		l := &p.layers[i]
+		g := &GPUPlan{
+			// Even sub-tick lives draw once. Clamp to avoid division by
+			// denormal values when the device flushes them to zero.
+			Capacity: req.Capacity, Analytical: req.Analytical, Lifetime: max(1, l.lifetime[0]*tickRate),
+			Radius: l.radius, Shape: l.shape, Velocity: l.velocity, Spread: l.spread,
+			Seed: uint32(l.seed ^ (l.seed >> 32)), Spawn: uint32(l.emission.shape),
+			Motion: make([]GPUMotion, len(l.motion)),
+		}
+		for k, s := range l.curve {
+			g.Curve[k] = GPUStyle{Color: s.color, Width: s.width, Height: s.height}
+		}
+		for k, op := range l.motion {
+			g.Motion[k] = GPUMotion{Kind: uint32(op.kind), Gain: op.gain, Frequency: op.frequency,
+				Speed: op.speed, Axis: op.axis, Inward: op.inward, Seed: op.seed}
+		}
+		plans[i] = g
+	}
+	return plans
+}
+
+func (p *GPUPlan) newStream() *GPUStream {
+	return &GPUStream{Plan: p, history: make([]GPUTick, int(matrix.Ceil(p.Lifetime)))}
+}
+
+// NewGPUPool reserves GPU streams for eligible layers with at least
+// minCapacity slots. Up to 64 streams across the whole pool are selected
+// in authored order. Each layer uses the same backend in every slot.
+// Other layers still provide CPU sprites. Use NewPool instead when all
+// particles must be readable by the host.
+func (p *Plan) NewGPUPool(count, minCapacity int) *Pool {
+	return p.newPool(count, max(1, minCapacity))
+}
+
+// GPUStream borrows the GPU stream, or nil for CPU layers and expired leases.
+// Its contents, including the two History slices, are read-only until the
+// next mutation. Plan remains immutable across restarts.
+func (h Player) GPUStream(layer int) *GPUStream {
+	if !h.Valid() || layer < 0 || layer >= len(h.slot.streams) {
+		return nil
+	}
+	return h.slot.streams[layer].gpu
+}
+
+// Live returns the logical population without requiring a GPU readback.
+func (h Player) Live(layer int) int {
+	if !h.Valid() || layer < 0 || layer >= len(h.slot.streams) {
+		return 0
+	}
+	return h.slot.streams[layer].live()
+}
+
+func (s *stream) live() int {
+	if s.gpu != nil {
+		return s.gpu.Live
+	}
+	return len(s.sprites)
+}
+
+func (g *GPUStream) HistoryCapacity() int { return len(g.history) }
+
+// History returns the time-ordered ring split at the wrap, oldest tick first.
+func (g *GPUStream) History() (older, newer []GPUTick) {
+	if g.used < len(g.history) {
+		return g.history[:g.used:g.used], nil
+	}
+	return g.history[g.next:], g.history[:g.next:g.next]
+}
+
+func (g *GPUStream) clear() {
+	g.next, g.used, g.Live, g.Tick, g.NextSerial = 0, 0, 0, 0, 0
+}
+
+func (g *GPUStream) restart() {
+	g.clear()
+	g.Generation++
+}
+
+func (s *stream) tickGPU(l *layerPlan, origin, wind matrix.Vec3) {
+	g := s.gpu
+	g.Tick = s.tickIndex
+	ptr := &g.history[g.next]
+	if g.used == len(g.history) {
+		// CPU particles retire before births when age >= lifetime.
+		g.Live -= int(ptr.Count)
+	} else {
+		g.used++
+	}
+	due := s.births(l)
+	emit := min(due, l.capacity-g.Live)
+	s.dropped += uint64(due - emit)
+	*ptr = GPUTick{
+		Origin: origin.Add(l.offset), First: uint32(g.NextSerial),
+		Acceleration: l.acceleration.Add(wind.Scale(l.windResponse)), Count: uint32(emit),
+	}
+	g.Live += emit
+	g.NextSerial += uint64(emit)
+	g.next++
+	if g.next == len(g.history) {
+		g.next = 0
+	}
+}

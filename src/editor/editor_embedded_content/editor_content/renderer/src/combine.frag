@@ -7,8 +7,12 @@
 layout(location = 0) in vec4 fragColor;
 layout(location = 1) in vec2 fragTexCoords;
 
-// Color, position, normal
+// Color, position, normal, optional signed pixel offsets
+#ifdef VFX_DISTORTION
+layout(binding = 1) uniform sampler2D textures[4];
+#else
 layout(binding = 1) uniform sampler2D textures[3];
+#endif
 
 const uint outlineFlag = 0x00000001u;
 // Matches shader_data_registry.ShaderDataStandardOutlineGroupMask
@@ -153,6 +157,18 @@ vec3 displayScene(vec4 scene, vec4 position, vec2 uv) {
 void main() {
 	ivec2 gBufferMax = textureSize(textures[1], 0) - 1;
 	ivec2 texel = clamp(ivec2(gl_FragCoord.xy), ivec2(0), gBufferMax);
+#ifdef VFX_DISTORTION
+	// Sample the scene after temporal resolve. Keep the G-buffer, indirect
+	// lighting and sky ray aligned. Never displace UI or editor overlays.
+	vec2 uv = fragTexCoords;
+	if (fragColor.a > 1.5) {
+		vec2 offset = texelFetch(textures[3], texel, 0).rg;
+		vec2 pixel = clamp(gl_FragCoord.xy + clamp(offset, -64., 64.),
+		                   vec2(.5), vec2(gBufferMax) + .5);
+		texel = ivec2(pixel);
+		uv = pixel / vec2(gBufferMax + 1);
+	}
+#endif
 	vec4 centerPos = texelFetch(textures[1], texel, 0);
 	uint centerKey = selectionKey(gBufferFlags(centerPos));
 	// Squared distance to the closest selected pixel whose silhouette this
@@ -185,7 +201,11 @@ void main() {
 	}
 	float outlineAlpha = max(
 		clamp(outlineWidth + 1.0 - sqrt(nearest), 0.0, 1.0), innerCoverage);
+#ifdef VFX_DISTORTION
+	vec4 sceneColor = texture(textures[0], uv);
+#else
 	vec4 sceneColor = texture(textures[0], fragTexCoords);
+#endif
 	if (fragColor.a < 0.0) {
 		outColor = sceneColor.a > 0.0 ? vec4(sceneColor.rgb/sceneColor.a,sceneColor.a) : vec4(0.0);
 		return;
@@ -193,7 +213,11 @@ void main() {
 	if (fragColor.a > 1.5) {
 		if (sceneSky.w > 0.0) {
 			sceneColor.rgb = indirectLighting(sceneColor.rgb, centerPos, texel, gBufferMax);
+#ifdef VFX_DISTORTION
+			sceneColor = vec4(displayScene(sceneColor, centerPos, uv), 1.0);
+#else
 			sceneColor = vec4(displayScene(sceneColor, centerPos, gl_FragCoord.xy / vec2(gBufferMax + 1)), 1.0);
+#endif
 		}
 	} else {
 		sceneColor *= fragColor;

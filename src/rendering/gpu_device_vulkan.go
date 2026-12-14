@@ -216,13 +216,21 @@ func (g *GPUDevice) endSingleTimeCommandsImpl(cmd *CommandRecorder) {
 		CommandBufferCount: 1,
 		PCommandBuffers:    &buff,
 	}
-	vk.QueueSubmit(vk.Queue(g.LogicalDevice.graphicsQueue), 1, &submitInfo, cmd.fence)
+	if res := vk.QueueSubmit(vk.Queue(g.LogicalDevice.graphicsQueue), 1, &submitInfo, cmd.fence); res != vulkan_const.Success {
+		slog.Error("failed to submit single-use command buffer", "result", res)
+		return
+	}
 	vkDevice := vk.Device(g.LogicalDevice.Handle)
-	result := vk.WaitForFences(vkDevice, 1, &cmd.fence, vulkan_const.True, 1e9)
-	if result == vulkan_const.Success {
-		vk.ResetFences(vkDevice, 1, &cmd.fence)
-	} else {
-		slog.Error("failed to wait for fence", "result", result)
+	// A busy queue can exceed a second during scene setup. The caller
+	// reclaims staging memory on return, and the next pool user resets
+	// this command buffer. Both require a completed submission.
+	if res := vk.WaitForFences(vkDevice, 1, &cmd.fence, vulkan_const.True, math.MaxUint64); res != vulkan_const.Success {
+		slog.Error("failed to wait for single-use command buffer", "result", res)
+		return
+	}
+	if res := vk.ResetFences(vkDevice, 1, &cmd.fence); res != vulkan_const.Success {
+		slog.Error("failed to reset single-use command fence", "result", res)
+		return
 	}
 	g.singleTimeCommandPool.Remove(cmd.poolingId, cmd.elmId)
 }
@@ -414,7 +422,7 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 
 	g.submission.fence = vk.Fence(ld.SwapChain.renderFences[painter.currentFrame].Handle)
 	t := g.timing.Load()
-	if t != nil && !t.enabled.Load() {
+	if t != nil && !t.requested() {
 		t = nil
 	}
 	cpu := RenderCPUTiming{Between: t.checkpoint()}

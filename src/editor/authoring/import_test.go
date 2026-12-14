@@ -89,19 +89,47 @@ f 1/1/1 2/2/2 3/3/3`)
 	}
 }
 
+func TestEffectImportAndStageRoundTrip(t *testing.T) {
+	root := fixture(t)
+	d := open(t, root, "")
+	data, err := os.ReadFile("../../vfx/campfire.vfx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "fire.vfx", string(data))
+	a := args{"source": "fire.vfx"}
+	plan, err := d.PlanImport(a)
+	if err != nil || plan["kind"] != "Effect" {
+		t.Fatal(plan, err)
+	}
+	a["revision"] = plan["revision"]
+	result, err := d.ImportAsset(t.Context(), a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj := call(t, d, "stage.create", args{"kind": "effect", "fields": args{"Id": result["id"]}}).(args)
+	if err = d.Save(); err != nil {
+		t.Fatal(err)
+	}
+	loaded := call(t, open(t, root, d.Name), "stage.get", args{"id": obj["id"]}).(args)
+	if loaded["fields"].(args)["Id"] != result["id"] {
+		t.Fatal(loaded)
+	}
+}
+
 func TestImportRejectsActiveOrExternalContent(t *testing.T) {
 	root := fixture(t)
 	d := open(t, root, "")
 	for file, data := range map[string]string{
-		"tool.lua":      "return 1",
-		"font.ttf":      "ttf",
-		"code.shader":   "{}",
-		"bad.html":      `<script>print(1)</script>`,
-		"bad.css":       `@import url("file:///untrusted");`,
-		"bad.material":  `{"Textures":[{"Texture":"../texture.png"}]}`,
-		"bad.particles": `[{"Texture":"C:/outside/image.png"}]`,
-		"bad.svg":       `<svg><image href="https://example.com/image.png"/></svg>`,
-		"bad.png":       "not a texture",
+		"tool.lua":     "return 1",
+		"font.ttf":     "ttf",
+		"code.shader":  "{}",
+		"bad.html":     `<script>print(1)</script>`,
+		"bad.css":      `@import url("file:///untrusted");`,
+		"bad.material": `{"Textures":[{"Texture":"../texture.png"}]}`,
+		"bad.vfx":      `{"version":1,"name":"Test","layers":[{"name":"Sparks","capacity":1,"rate":1,"lifetime":[1,1],"appearance":{"shape":"spark","texture":"C:/outside/image.png","color":["#ffffff"],"size":[1]}}]}`,
+		"bad.svg":      `<svg><image href="https://example.com/image.png"/></svg>`,
+		"bad.png":      "not a texture",
 	} {
 		write(t, root, file, data)
 		if _, err := d.ImportAsset(t.Context(), args{"source": file}); err == nil {

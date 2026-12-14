@@ -7,7 +7,7 @@ import (
 
 	"kaijuengine.com/editor/codegen"
 	"kaijuengine.com/engine/component_schema"
-	"kaijuengine.com/engine_entity_data/engine_entity_data_particles"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 )
 
 func TestComponentSchemasSnapshot(t *testing.T) {
@@ -34,12 +34,12 @@ func TestComponentSchemasSnapshot(t *testing.T) {
 			t.Fatalf("inconsistent lookup for %s: %v", schema.ID, err)
 		}
 	}
-	particles, err := p.ComponentSchema(engine_entity_data_particles.BindingKey())
+	effect, err := p.ComponentSchema(engine_entity_data_effect.BindingKey())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id, ok := particles.Field("Id"); !ok || id.Kind != component_schema.Content || !id.Hidden || id.ContentType != "ParticleSystem" {
-		t.Fatalf("hidden particle system reference = %+v", id)
+	if id, ok := effect.Field("Id"); !ok || id.Kind != component_schema.Content || !id.Hidden || id.ContentType != "Effect" {
+		t.Fatalf("hidden effect reference = %+v", id)
 	}
 	one, err := p.ComponentSchema(game.RegisterKey)
 	if err != nil {

@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
-	"kaijuengine.com/rendering/vfx"
+	"kaijuengine.com/vfx"
 )
 
 // Prepare one edit per owning file. Reference viewer children describe locations
@@ -204,16 +205,14 @@ func unsupportedGuidReference(kind string, data []byte, id string) (bool, error)
 				}
 			}
 		}
-	case "ParticleSystem":
-		var spec vfx.ParticleSystemSpec
-		if err := json.Unmarshal(data, &spec); err != nil {
+	case "Effect":
+		report, err := vfx.Validate(data)
+		if err != nil {
 			return false, err
 		}
-		for _, e := range spec {
-			if string(e.Texture) == id {
-				return true, nil
-			}
-		}
+		return slices.Contains(report.Textures, id) || slices.ContainsFunc(report.Meshes, func(ref string) bool {
+			return kaiju_mesh.ParseMeshRef(ref).Asset == id
+		}), nil
 	case "RenderGraph", "RenderPass":
 		// The editor graph package imports project. Inspect its serialized fields
 		// here without depending on that workspace or instantiating any UI.

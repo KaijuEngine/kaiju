@@ -431,7 +431,7 @@ func (g *GPUDevice) textureReadRegionImplWithBytesPerPixel(id *TextureId, rect m
 	origAccess := id.Access
 	const transferSrcLayout = gpu_types.ImageLayoutTransferSrcOptimal
 	if origLayout != transferSrcLayout {
-		g.TransitionImageLayout(id, transferSrcLayout, gpu_types.ImageAspectColorBit, id.Access, nil)
+		g.TransitionImageLayout(id, transferSrcLayout, gpu_types.ImageAspectColorBit, gpu_types.AccessTransferReadBit, nil)
 	}
 	width, height := int(rect.Width()), int(rect.Height())
 	bufferSize := uintptr(width * height * bytesPerPixel)

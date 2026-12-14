@@ -112,6 +112,10 @@ func (g *GPULogicalDevice) destroyGroupViewState(state *DrawInstanceViewState) {
 	if state == nil {
 		return
 	}
+	if state.vfx != nil {
+		state.vfx.destroy(g)
+		state.vfx = nil
+	}
 	if state.static != nil {
 		state.static.destroy(g)
 		state.static = nil

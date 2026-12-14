@@ -82,6 +82,29 @@ func (d *RenderPassGroup) activeForView(view *RenderViewFrame) bool {
 	return d.MatchesLayer(view.LayerMask()) && (!view.Options.UIIsolation || d.renderPass.construction.Name == "ui_css")
 }
 
+// Avoid clearing and sampling a full-screen offset buffer when no distortion
+// survived capture. Retire destroyed batches even when the draw is skipped.
+func (d *RenderPassGroup) hasDistortion(view RenderViewFrame, device *GPUDevice) bool {
+	for i := range d.draws {
+		groups := d.draws[i].instanceGroups
+		for j := range groups {
+			g := &groups[j]
+			if !g.MatchesLayer(view.LayerMask()) {
+				continue
+			}
+			if g.IsEmpty() {
+				g.retireEmptyStatic(device.LogicalDevice.destroyGroupViewState)
+				continue
+			}
+			// Direct draws may defer capture until UpdateDataForView.
+			if state := g.viewStates[view.Key()]; state == nil || !state.frameData.ready || state.frameData.visibleCount > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (view RenderViewFrame) shadowCascadeCount() int {
 	if camera := renderViewCameraForGlobals(view, nil); camera != nil {
 		return int(camera.NumCSMCascades())
@@ -166,10 +189,29 @@ func NewDrawings() Drawings {
 
 func (d *Drawings) HasDrawings() bool { return len(d.renderPassGroups) > 0 }
 
+// RequireWorldPass schedules the attachment producer even in a scene with
+// only transparent effects. An empty shader draw runs the pass clears without
+// submitting any geometry. Later opaque drawings join the same pass.
+func (d *Drawings) RequireWorldPass(material *Material) {
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	if g, ok := d.findRenderPassGroup(material.renderPass); ok {
+		g.layers |= RenderLayerWorld
+		return
+	}
+	d.renderPassGroups = append(d.renderPassGroups, RenderPassGroup{
+		renderPass: material.renderPass, layers: RenderLayerWorld,
+		draws: []ShaderDraw{NewShaderDraw(material)},
+	})
+	d.compilePasses()
+}
+
 func (d *Drawings) matchGroup(sd *ShaderDraw, dg *Drawing) int {
 	defer tracing.NewRegion("Drawings.matchGroup").End()
 	idx := -1
-	if dg.Static != nil {
+	// Each GPU stream owns independent history, state and indirect output.
+	batch, sprites := dg.ShaderData.(*SpriteBatch)
+	if dg.Static != nil || (sprites && batch.GPU != nil) {
 		for i := range sd.instanceGroups {
 			if sd.instanceGroups[i].destroyed {
 				return i
@@ -179,7 +221,7 @@ func (d *Drawings) matchGroup(sd *ShaderDraw, dg *Drawing) int {
 	}
 	for i := 0; i < len(sd.instanceGroups) && idx < 0; i++ {
 		g := &sd.instanceGroups[i]
-		if g.static == nil && g.Mesh == dg.Mesh &&
+		if !g.gpuSprites && g.spriteBatch == sprites && g.static == nil && g.Mesh == dg.Mesh &&
 			g.EffectiveLayer() == dg.EffectiveLayer() &&
 			(g.MaterialInstance == dg.Material || g.MaterialInstance.Root.Value() == dg.Material) {
 			idx = i
@@ -506,6 +548,9 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 				continue
 			}
 			if !rpGroup.activeForView(&view) {
+				continue
+			}
+			if rp.construction.Name == distortionPass && !rpGroup.hasDistortion(view, device) {
 				continue
 			}
 			if step.shadow && step.cascade >= 0 && step.cascade < MaxCascades {

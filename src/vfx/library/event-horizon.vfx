@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "name": "Event Horizon",
+  "seed": 9013431,
+  "markers": {"ignition": 0.28, "collapse": 2.85},
+  "recipes": {
+    "stream": {
+      "capacity": 14, "rate": 7, "radius": 1.44, "offset": [0, 1.26, 0], "lifetime": [0.85, 1.37],
+      "spread": [0, 0.091, 0], "emission": {"shape": "ring", "duration": 2.12, "bursts": [{"count": 4}]},
+      "motion": [{"type": "vortex", "axis": [0.31, 1, -0.063], "strength": 4.4}],
+      "appearance": {
+        "shape": "ribbon", "blend": "additive", "segments": 37,
+        "size": [0.01, 0.054, 0.033, 0.005], "color": ["#4a0d8b", "#a43cff", "#f146de", "#ff6e26"],
+        "opacity": [0.14, 0.94, 0.72, 0], "emission": 1.6
+      }
+    },
+    "singularity": {
+      "capacity": 1, "offset": [0, 1.26, 0], "lifetime": [2.6, 2.6],
+      "emission": {"at": "ignition", "bursts": [{"count": 1}]},
+      "appearance": {
+        "shape": "orb", "size": [0, 1.09, 1.37, 1.27, 1.46, 1.55, 1.61, 1.73, 0],
+        "color": ["#5b0dae", "#37078e", "#d22863", "#ff4e12"], "emission": 1.8
+      }
+    }
+  },
+  "layers": [
+    {"name": "Dark star", "recipe": "singularity"},
+    {
+      "name": "Polar discharge", "capacity": 1, "lifetime": [0.22, 0.22], "offset": [0, 1.26, 0],
+      "emission": {"bursts": [{"at": "ignition", "count": 1}, {"at": "collapse", "count": 1}]},
+      "appearance": {
+        "shape": "sprite", "texture": "builtin/vfx/energy_arc", "blend": "additive",
+        "size": [0.79, 1.23, 0.81], "aspect": 3, "color": ["#ffddff", "#a750ff", "#4328ef"],
+        "opacity": [0.85, 1, 0.28, 0.83, 0], "emission": 2.89
+      }
+    },
+    {
+      "name": "Refraction", "recipe": "singularity",
+      "appearance": {"shape": "distortion", "size": [0, 2.6, 3.2, 3.4, 3.6, 0], "emission": 5.4}
+    },
+    {"name": "Outer orbit", "recipe": "stream"},
+    {
+      "name": "Inner orbit", "recipe": "stream", "radius": 0.99,
+      "motion": [{"type": "vortex", "axis": [-0.29, 1, 0.14], "strength": -5.7}],
+      "appearance": {"size": [0.01, 0.072, 0.043, 0], "color": ["#b31d68", "#ff7d25", "#ffab40", "#f6320a"]}
+    },
+    {
+      "name": "Accretion", "recipe": "stream", "capacity": 704, "rate": 452, "radius": 1.96,
+      "spread": [0, 0.21, 0], "emission": {"shape": "disk", "bursts": [{"count": 74}]},
+      "appearance": {
+        "shape": "spark", "segments": 0, "aspect": 3.1, "size": [0.009, 0.024, 0.014, 0],
+        "color": ["#5716c3", "#9554ff", "#e6539a"], "emission": 2.1
+      }
+    },
+    {
+      "name": "Solar flares", "capacity": 4, "rate": 2.4, "lifetime": [0.17, 0.34],
+      "offset": [0, 1.26, 0], "emission": {"duration": 2.6, "bursts": [{"time": 2.11, "count": 2}]},
+      "appearance": {
+        "shape": "arc", "blend": "additive", "aspect": 0.51, "size": [1.35, 2.42, 2.84],
+        "color": ["#ff9739", "#d33296", "#570bc9"], "opacity": [0, 0.94, 0.69, 0], "emission": 1.3
+      }
+    },
+    {
+      "name": "Lens flare", "capacity": 1, "lifetime": [0.54, 0.54], "offset": [0, 1.26, 0],
+      "emission": {"at": "collapse", "bursts": [{"count": 1}]},
+      "appearance": {
+        "shape": "glow", "blend": "additive", "size": [0.4, 6.4, 4, 2], "aspect": 0.105,
+        "color": ["#efffff", "#ffbf71", "#fc284d"], "emission": 4.7, "opacity": [1, 1, 0.47, 0]
+      }
+    },
+    {
+      "name": "Echo", "capacity": 1, "lifetime": [0.89, 0.89], "offset": [0, 1.26, 0],
+      "emission": {"at": "collapse", "bursts": [{"count": 1}]},
+      "appearance": {
+        "shape": "sprite", "texture": "builtin/vfx/shockwave", "blend": "additive", "size": [0.28, 2.48, 3.9, 4.6],
+        "color": ["#ffe189", "#f95142", "#9c18ed", "#4030eb"], "opacity": [1, 0.86, 0.39, 0], "emission": 1.7
+      }
+    },
+    {
+      "name": "Star dust", "capacity": 178, "lifetime": [0.67, 1.45], "offset": [0, 1.26, 0],
+      "spread": [2.5, 2.5, 2.5], "radius": 0.06, "emission": {"at": "collapse", "bursts": [{"count": 178}]},
+      "motion": [{"type": "drag", "strength": 1.4}],
+      "appearance": {
+        "shape": "spark", "blend": "additive", "aspect": 3.2, "size": [0.07, 0.028, 0.019, 0.002],
+        "color": ["#ffecd3", "#f55c96", "#7f4ffb"], "opacity": [1, 0.87, 0.62, 0], "emission": 2.7
+      }
+    }
+  ]
+}

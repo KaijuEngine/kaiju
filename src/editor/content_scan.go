@@ -5,6 +5,7 @@ import (
 	"reflect"
 
 	"kaijuengine.com/editor/editor_embedded_content"
+	"kaijuengine.com/editor/editor_workspace"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/rendering/textures"
 )
@@ -89,7 +90,9 @@ func (ed *Editor) pollContent(dt float64) {
 			if cc.Missing {
 				continue
 			}
-			if cc.Config.Type == "Texture" {
+			if cc.Config.Type == (db.Mesh{}).TypeName() {
+				editor_workspace.RefreshParticleMeshes(ed.host, cc)
+			} else if cc.Config.Type == "Texture" {
 				for _, filter := range []textures.Filter{textures.TextureFilterLinear, textures.TextureFilterNearest} {
 					if err := ed.host.TextureCache().ReloadTexture(id, filter); err != nil {
 						slog.Warn("reloading texture", "path", cc.Path, "error", err)

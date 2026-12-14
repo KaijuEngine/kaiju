@@ -27,6 +27,7 @@ type RenderPass struct {
 	continuation vk.RenderPass
 	Buffer       gpu_types.FrameBuffer
 	textures     []Texture
+	drawInputs   []vk.DescriptorImageInfo
 	construction RenderPassDataCompiled
 	subpasses    []RenderPassSubpass
 	cmd          [maxFramesInFlight]CommandRecorder
@@ -280,8 +281,12 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 		}
 		cmd := r.activePrimaryCommand()
 		cmd.Begin()
+		if len(g.vfx.jobs) > 0 {
+			g.vfx.record(g, cmd.buffer)
+		}
 		r.timing = g.static.casters.begin(g, r, cmd.buffer)
-		if r.construction.Name == "opaque" || r.IsShadowPass() {
+		if name := r.construction.Name; name == "opaque" || r.IsShadowPass() ||
+			name == "transparent" || name == "vfx_additive" || name == distortionPass {
 			r.queries = g.beginDrawStatistics(cmd.buffer)
 			if r.queries.slot != nil {
 				if index, ok := shadowCascadeIndex(r.construction.Name); ok {
@@ -503,16 +508,18 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 			return err
 		}
 	}
+	// A pass may borrow every attachment, including its first color target.
+	// Use the same extent as the render area even when it owns no textures.
+	sc := &device.LogicalDevice.SwapChain
+	w := sc.Extent.Width()
+	h := sc.Extent.Height()
+	if r.Width > 0 {
+		w = int32(r.Width)
+	}
+	if r.Height > 0 {
+		h = int32(r.Height)
+	}
 	{
-		sc := &device.LogicalDevice.SwapChain
-		w := sc.Extent.Width()
-		h := sc.Extent.Height()
-		if r.Width > 0 {
-			w = int32(r.Width)
-		}
-		if r.Height > 0 {
-			h = int32(r.Height)
-		}
 		for i := range len(r.AttachmentDescriptions) {
 			a := &r.AttachmentDescriptions[i]
 			img := &a.Image
@@ -684,7 +691,7 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 			return err
 		}
 	}
-	imageViews := make([]gpu_types.ImageView, 0, len(p.textures))
+	imageViews := make([]gpu_types.ImageView, 0, len(attachments))
 	missingExistingImage := false
 	for i := range len(r.AttachmentDescriptions) {
 		a := &r.AttachmentDescriptions[i]
@@ -707,11 +714,12 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 		}
 	}
 	if len(imageViews) == len(attachments) {
-		p.Buffer, err = device.CreateFrameBuffer(p, imageViews, int32(p.textures[0].Width), int32(p.textures[0].Height))
+		p.Buffer, err = device.CreateFrameBuffer(p, imageViews, w, h)
 		if err != nil {
 			slog.Error("failed to create the frame buffer for the render pass", "error", err)
 			return err
 		}
+		p.setDrawInputs(imageViews)
 	} else if r.Name != swapChainRenderPassName {
 		if missingExistingImage {
 			return nil
@@ -719,6 +727,21 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 		return fmt.Errorf("render pass %q framebuffer has %d image views for %d attachments", r.Name, len(imageViews), len(attachments))
 	}
 	return nil
+}
+
+// Keep the exact views attached to this framebuffer. Imported views such
+// as opaque.depth are borrowed. Unused references retain their input index.
+func (p *RenderPass) setDrawInputs(views []gpu_types.ImageView) {
+	refs := p.construction.SubpassDescriptions[0].InputAttachmentReferences
+	p.drawInputs = make([]vk.DescriptorImageInfo, len(refs))
+	for i, ref := range refs {
+		if ref.Attachment < uint32(len(views)) {
+			p.drawInputs[i] = vk.DescriptorImageInfo{
+				ImageView:   vk.ImageView(views[ref.Attachment].Handle),
+				ImageLayout: ref.Layout.ToVulkan(),
+			}
+		}
+	}
 }
 
 func (p *RenderPass) Destroy(device *GPUDevice) {
@@ -736,6 +759,7 @@ func (p *RenderPass) Destroy(device *GPUDevice) {
 	device.DestroyFrameBuffer(p.Buffer)
 	device.LogicalDevice.dbg.remove(p.Buffer.Handle)
 	p.Buffer.Reset()
+	p.drawInputs = nil
 	for i := range p.textures {
 		device.LogicalDevice.FreeTexture(&p.textures[i].TextureId)
 		p.textures[i].TextureId = TextureId{}

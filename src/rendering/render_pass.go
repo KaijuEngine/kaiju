@@ -236,6 +236,9 @@ func (d *RenderPassData) Compile(device *GPUDevice) RenderPassDataCompiled {
 			a.Image.Aspect = b.Image.AspectToGpu()
 			a.Image.Access = b.Image.AccessToGpu()
 			if d.Name == "opaque" && a.Image.Name == "opaque.depth" {
+				// Project copies of the opaque producer can predate depth
+				// inputs in the built-in transparency passes.
+				a.Image.Usage |= gpu_types.ImageUsageInputAttachmentBit
 				c.depthPyramid = configureDepthPyramid(device, a)
 				c.currentDepth = c.depthPyramid && currentDepthEnabled()
 			}

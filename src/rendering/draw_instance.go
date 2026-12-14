@@ -298,13 +298,8 @@ func (s *ShaderDataBase) UpdateModelForView(view *RenderView, viewCuller ViewCul
 		}
 		recalcCulling = true
 	} else if s.transform == nil {
-		// No Transform: the model matrix is authoritative — particles write their world
-		// position straight into it via ModelPtr/putWorldMatrix, bypassing transform. Cull
-		// by the model-transformed bounds, NOT the raw origin-centered container; otherwise
-		// the draw is culled by whether the WORLD ORIGIN is in the frustum, which flips the
-		// whole system on/off with a tiny camera turn when far from origin (e.g. rain on a
-		// Kelethin platform). model is identity by default, so static transform-less draws
-		// are unchanged. Recalc every frame — a directly-written model has no dirty flag.
+		// A directly written model has no transform dirty flag. Recompute
+		// its world bounds every frame so culling follows the model.
 		// Static placement groups use an identity template for the main
 		// pass and each shadow cascade. Their bounds are already in place.
 		s.aabb = container
@@ -358,6 +353,7 @@ func InstanceCopyDataNew(padding int) InstanceCopyData {
 
 type DrawInstanceViewState struct {
 	InstanceDriverData
+	vfx               *vfxView
 	static            *staticInstanceView
 	culler            renderViewCameraCuller
 	rawData           InstanceCopyData
@@ -424,6 +420,9 @@ type DrawInstanceGroup struct {
 	destroyed         bool
 	hasOrderedUI      bool
 	shadowCaster      bool
+	spriteBatch       bool
+	gpuSprites        bool
+	spriteCapacity    int
 	// journal collects changes reported by the group's instances, and round
 	// is the capture in progress; see draw_instance_retained.go.
 	journal *captureJournal
@@ -510,6 +509,11 @@ func (d *DrawInstanceGroup) syncViewStateTemplates() {
 }
 
 func (d *DrawInstanceGroup) AddInstance(instance DrawInstance) {
+	if batch, ok := instance.(*SpriteBatch); ok {
+		d.spriteBatch = true
+		d.gpuSprites = batch.GPU != nil
+		d.spriteCapacity += cap(batch.Sprites)
+	}
 	// Determine the optional paint capability at registration. The 3D
 	// path avoids probing every instance in every cascade and camera.
 	if !d.hasOrderedUI {
@@ -650,7 +654,20 @@ func (d *DrawInstanceGroup) bypassCameraCulling() bool {
 func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, lights LightsForRender, view *RenderView) {
 	defer tracing.NewRegion("DrawInstanceGroup.UpdateData").End()
 	state := d.viewStateForView(view)
+	if d.spriteBatch && !state.frameData.ready {
+		var camera any
+		if view != nil {
+			camera = view.Camera()
+		}
+		d.captureSprites(state, camera)
+	}
 	if state.frameData.ready {
+		if d.gpuSprites {
+			// The GPU computes visibility and writes the instance data. Only
+			// the candidate count is known without a readback.
+			state.visibleCount = state.frameData.visibleCount
+			return
+		}
 		d.applyCapturedDataForView(device, frame, state)
 		return
 	}
@@ -732,6 +749,10 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 	defer tracing.NewRegion("DrawInstanceGroup.CaptureData").End()
 	state := d.viewStateForView(view.Key())
 	d.syncCapturePadding(state)
+	if d.spriteBatch {
+		d.captureSprites(state, view.Camera())
+		return
+	}
 	// UI groups cull with their own culler, and shadow and static groups
 	// with none (see bypassCameraCulling). The camera's culler is kept in the
 	// view state, so selecting it does not allocate.

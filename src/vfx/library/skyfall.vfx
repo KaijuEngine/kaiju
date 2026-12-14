@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "name": "Skyfall",
+  "seed": 7835,
+  "markers": {"impact": 0.75},
+  "recipes": {
+    "comet": {
+      "capacity": 1, "lifetime": [0.78, 0.78], "offset": [-2.25, 3.6, 0],
+      "velocity": [3, -3.1, 0], "acceleration": [0, -4.4, 0],
+      "emission": {"bursts": [{"count": 1}]},
+      "appearance": {
+        "shape": "glow", "blend": "additive", "size": [0.37, 0.51, 0.87],
+        "color": ["#ffffdf", "#fff4a3", "#fff4bd"], "emission": 5.4
+      }
+    },
+    "impact-glow": {
+      "capacity": 1, "lifetime": [0.72, 0.72], "offset": [0, 0.34, 0],
+      "emission": {"at": "impact", "bursts": [{"count": 1}]},
+      "appearance": {
+        "shape": "glow", "blend": "additive", "size": [0.2, 2.81, 2.2, 1.81, 0.4],
+        "color": ["#ffffbf", "#ff4104", "#eb0901", "#760501"], "opacity": [1, 0.85, 0.59, 0.17, 0], "emission": 1.6
+      }
+    }
+  },
+  "layers": [
+    {"name": "Comet", "recipe": "comet"},
+    {
+      "name": "Wake", "recipe": "comet",
+      "appearance": {
+        "shape": "ribbon", "size": [0.48, 0.65, 0.94], "segments": 26,
+        "color": ["#ff8322", "#ff5104", "#ff3501"], "emission": 2.8
+      }
+    },
+    {
+      "name": "Debris trails", "recipe": "comet", "capacity": 9, "radius": 0.14,
+      "spread": [0.16, 0.19, 0.15], "emission": {"bursts": [{"count": 9}]},
+      "appearance": {"shape": "ribbon", "size": [0.015, 0.047, 0.024], "segments": 34, "color": ["#f9220f", "#ff9628"], "emission": 1.8}
+    },
+    {"name": "Impact", "recipe": "impact-glow"},
+    {
+      "name": "Horizontal flare", "recipe": "impact-glow", "lifetime": [0.41, 0.41],
+      "appearance": {"size": [2.3, 6.4, 5.1, 1.93], "aspect": 0.064, "emission": 1.65}
+    },
+    {
+      "name": "Shock front", "recipe": "builtin/shockwave", "emission": {"at": "impact"},
+      "appearance": {"color": ["#fff8de", "#ff4e04", "#f72602"], "emission": 1.1}
+    },
+    {
+      "name": "Flying embers", "capacity": 264, "radius": 0.18, "lifetime": [0.46, 1.23],
+      "velocity": [0, 4.65, 0], "spread": [7.5, 3.9, 7.5], "acceleration": [0, -6.8, 0],
+      "emission": {"at": "impact", "bursts": [{"count": 192}, {"time": 0.13, "count": 72}]},
+      "motion": [{"type": "drag", "strength": 0.83}],
+      "appearance": {
+        "shape": "spark", "blend": "additive", "aspect": 5.5, "softDistance": 0.045,
+        "size": [0.076, 0.036, 0.024, 0.002], "opacity": [1, 1, 0.9, 0],
+        "color": ["#fffbc4", "#ff6d07", "#ff1b01"], "emission": 2
+      }
+    },
+    {
+      "name": "Ballistic trails", "capacity": 17, "lifetime": [0.68, 1.24], "radius": 0.1,
+      "velocity": [0, 5.5, 0], "spread": [5.6, 2.55, 5.6], "acceleration": [0, -8.1, 0],
+      "emission": {"at": "impact", "bursts": [{"count": 17}]},
+      "appearance": {
+        "shape": "ribbon", "segments": 13, "blend": "additive", "size": [0.082, 0.051, 0.014],
+        "color": ["#fe5e09", "#f31901", "#a6120a"], "emission": 1.24, "opacity": [1, 0.84, 0]
+      }
+    },
+    {
+      "name": "Impact dust", "capacity": 44, "radius": 0.28, "lifetime": [1.36, 2.3],
+      "offset": [0, 0.14, 0], "velocity": [0, 0.93, 0], "spread": [2.93, 0.79, 2.93],
+      "emission": {"at": "impact", "delay": 0.053, "bursts": [{"count": 44}]},
+      "motion": [{"type": "drag", "strength": 1.42}],
+      "appearance": {
+        "shape": "sprite", "texture": "builtin/vfx/smoke_dense", "softDistance": 0.21,
+        "size": [0.35, 1.72, 1.85, 2.4], "color": ["#d82e04", "#632123", "#3f3632", "#272633"],
+        "opacity": [0, 0.47, 0.31, 0.12, 0]
+      }
+    },
+    {
+      "name": "Crater", "recipe": "builtin/decal", "lifetime": [2.63, 2.63], "emission": {"at": "impact"},
+      "appearance": {"color": ["#ff8708", "#e14204", "#852109", "#230302"], "size": [0.6, 2.6, 2.58, 2.6], "emission": 1.1}
+    },
+    {
+      "name": "Flash", "recipe": "builtin/light", "emission": {"at": "impact"},
+      "appearance": {"opacity": [1, 0.69, 0.27, 0], "size": [4, 3.2, 2.6, 1.4], "emission": 5.1}
+    },
+    {
+      "name": "Pressure wave", "recipe": "builtin/distortion", "rate": 0, "velocity": [0, 1.4, 0], "capacity": 1,
+      "lifetime": [0.44, 0.44], "emission": {"at": "impact", "bursts": [{"count": 1}]},
+      "appearance": {"size": [0.34, 2.5, 4.2], "emission": 4.6}
+    }
+  ]
+}
