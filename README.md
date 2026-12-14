@@ -49,56 +49,6 @@ The Kaiju editor is itself a game running on Kaiju. I originally ported my C eng
 
 [kaiju-editor-plugins.mp4](https://github.com/user-attachments/assets/4c7b7c65-f77b-47de-8d45-175dcb421afa)
 
-## Visual tools for artists and level designers
-
-Use the [Stage workspace](docs/editor/stage.md) to arrange a scene, edit individual objects and switch between 2D and 3D views. Kaiju watches your project's [Content folder](docs/editor/content/workspace.md) for changes as you work in other art tools.
-
-[Watch the Kaiju editor introduction on YouTube](https://www.youtube.com/watch?v=cmjX_M6lEZE)
-
-[editor.mp4](https://github.com/user-attachments/assets/d45511a2-2e22-4f47-a738-4affdd1cfc45)
-
-### 2D game development
-
-Switch to an orthographic view to position sprites and lay out a level on the X/Y plane. Animate sprites with sprite sheets and flipbooks.
-
-[2d.mp4](https://github.com/user-attachments/assets/a3b1b53f-43ce-47bc-b1a7-1aa43c25e1a0)
-
-### 3D rendering with Vulkan
-
-Import [binary FBX models from Blender](docs/engine/fbx_importer.md) and use turntable or fly camera controls to compose a scene. Preview physically based materials and real-time shadows.
-
-[3d.mp4](https://github.com/user-attachments/assets/7b5b1eb3-06ba-4827-8399-525b40d1cf09)
-
-### Particle systems and visual effects
-
-Combine emitters in the [VFX workspace](docs/editor/vfx.md) and tune effects like drifting smoke and falling rain in the live preview.
-
-[particle_systems.mp4](https://github.com/user-attachments/assets/09331b78-f426-47c1-ba62-b1b896f5259a)
-
-### Skeletal animation and keyframes
-
-Play skeletal animations from imported meshes or [keyframe an object's position, rotation and scale](docs/engine/automation_animation.md#edit-and-inspect-a-timeline) directly in a stage.
-
-[animation](https://github.com/user-attachments/assets/4e9bb101-cb09-40c3-bb03-f2a1207a04f9)
-
-### Game UI with HTML and CSS
-
-Build menus and HUDs in Go or use [HTML and CSS templates](docs/engine/ui/writing.md) for layout and styling. Kaiju renders the UI itself and binds events to Go functions.
-
-[ui.mp4](https://github.com/user-attachments/assets/468b64c9-fb30-4b8a-83cf-1c7feee1a119)
-
-### Physics and spatial audio
-
-Use [Box3D physics](docs/engine/physics_constraints.md) for rigid bodies, collision queries and joints. Play music and position sound effects in 3D with `host.Audio()`. See [audio backends and platform support](src/soloud/README.md).
-
-[physics.mp4](https://github.com/user-attachments/assets/3bd43af8-169e-405b-bd6a-44fbfc939afd)
-
-### Live GLSL shader updates
-
-Edit a GLSL shader and see the result in the running scene.
-
-[live_shader.mp4](https://github.com/user-attachments/assets/4b715014-ccc7-49f4-9740-d717a820665b)
-
 ## Performance and profiling
 
 The [Jungle Ruins benchmark](docs/engine/jungle_ruins_benchmark.md) measures how Kaiju handles a Blender scene with over 8 million placements. It includes hardware details, frame timings, Go allocation counts and instructions for repeating the tests. To investigate a slowdown in your own game, [record a Go execution trace](docs/engine/performance_profiling.md).
@@ -134,8 +84,6 @@ cd ..
 
 Run the executable without `guide` to open the editor. If you cloned without submodules, run `git submodule update --init --recursive` from the repository root to fetch the content tools.
 
-<img width="1280" height="720" alt="Kaiju Engine running on multiple desktop platforms" src="https://github.com/user-attachments/assets/75e56325-54aa-4133-8902-f1fd987c44f3" />
-
 ### Breaking changes
 
 **2026-12-11 — Project Content layout** ([`27dc09542`](https://github.com/KaijuEngine/kaiju/commit/27dc095427130dcc6103d9d3f0198f173646b269))
@@ -157,8 +105,4 @@ mkdocs serve -w ./docs
 
 ## Join the community
 
-[Discord](https://discord.gg/8rFPEu8U52) · [GitHub](https://github.com/KaijuEngine/kaiju) · [Brent Farris on X](https://twitter.com/ShieldCrush) · [Mailing list](https://www.freelists.org/list/kaijuengine) · [Sponsor Kaiju on GitHub](https://github.com/sponsors/BrentFarris)
-
-## Star history
-
-[![Star History Chart](https://star-history.dera.page/svg?repos=KaijuEngine/kaiju&type=Date)](https://star-history.dera.page/#KaijuEngine/kaiju&Date)
+[Brent Farris on X](https://twitter.com/ShieldCrush) · [Discord](https://discord.gg/8rFPEu8U52) · [Sponsor Kaiju on GitHub](https://github.com/sponsors/BrentFarris)
