@@ -3,6 +3,7 @@ package vfx
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"maps"
 	"slices"
 
 	"kaijuengine.com/matrix"
@@ -59,19 +60,20 @@ func (e Effect) Encode() ([]byte, error) {
 
 // JSON and Go authors start with the same defaults. Each constructor owns
 // its slices, so a layer override cannot affect another use of the recipe.
+var recipes = map[string]func(string) Layer{
+	"builtin/sparks": Sparks, "builtin/smoke": Smoke, "builtin/spiral": Spiral,
+	"builtin/shockwave": Shockwave, "builtin/beam": Beam, "builtin/ribbon": Ribbon,
+	"builtin/mesh": Mesh, "builtin/decal": Decal, "builtin/distortion": Distortion, "builtin/light": Light,
+}
+
+// Recipes lists all built-in templates available to tools and the inspector.
+func Recipes() []string { return slices.Sorted(maps.Keys(recipes)) }
+
 func builtinRecipe(id string) (Layer, bool) {
-	switch id {
-	case "builtin/sparks":
-		return Sparks(""), true
-	case "builtin/smoke":
-		return Smoke(""), true
-	case "builtin/spiral":
-		return Spiral(""), true
-	case "builtin/shockwave":
-		return Shockwave(""), true
-	default:
-		return Layer{}, false
+	if makeLayer, ok := recipes[id]; ok {
+		return makeLayer(""), true
 	}
+	return Layer{}, false
 }
 
 // Sparks emits hot upward streaks with occasional bursts. Wind bends

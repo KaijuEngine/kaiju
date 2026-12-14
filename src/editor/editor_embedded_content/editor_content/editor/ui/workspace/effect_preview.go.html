@@ -5,7 +5,8 @@
 <style>
  :root { --vfx-left: 230px; --vfx-right: 310px; --vfx-track: 218px; }
  @media (max-height: 800px) { :root { --vfx-track: 202px; } }
- @media (max-width: 1050px) { :root { --vfx-left: 202px; } .wideOnly { display:none; } }
+ @media (max-width: 1050px) { :root { --vfx-left: 202px; } }
+ @media (max-width: 1180px) { .wideOnly { display:none; } }
  .vfxPanel { position:absolute; background-color:#252423; color:#F4F4F5; font-size:13px; z-index:3; }
  button { height:27px; padding:0 8px; border-radius:4px; font-size:13px; color:#F4F4F5; background-color:#34312F; border:1px solid #504D4A; cursor:pointer; white-space:nowrap; }
  button:hover { background-color:#494440; }
@@ -20,6 +21,7 @@
  .section { height:30px; display:flex; align-items:center; font-size:14px; font-weight:600; color:#F2D0C5; width:100%; }
  .faint { color:#BFB7B0; font-size:12px; }
  #vfxTools { left:0; top:var(--ed-menu-bar-height); width:calc(100% - var(--vfx-right)); height:42px; padding:0 9px; border-bottom:1px solid #484340; }
+ #vfxTools #floor { width: 84px; }
  #vfxSide, #vfxView { top:calc(var(--ed-menu-bar-height) + 42px); height:calc(100% - var(--ed-menu-bar-height) - 42px - var(--ed-status-bar-height) - var(--vfx-track)); }
  #vfxSide { left:0; width:var(--vfx-left); padding:6px 10px; overflow-y:auto; border-right:1px solid #484340; }
  #vfxView { position:absolute; left:var(--vfx-left); width:calc(100% - var(--vfx-right) - var(--vfx-left)); pointer-events:none; }
@@ -96,6 +98,7 @@
   <button onclick="campfire" class="wideOnly">Campfire</button>
   <button id="wind" class="wideOnly" onclick="wind">Reverse wind</button>
   <button id="studio" onclick="studio" title="Cycle preview background">Night</button>
+  <button id="floor" onclick="floor" title="Preview floor only. Auto shows a lit surface for decals, lights and distortion. Click to cycle off, on and auto.">Floor auto</button>
   <button onclick="grid">Grid</button><button onclick="frameEffect" title="Recenter camera">Frame</button>
  </div>
  <img id="vfxView" src="square.png" />
@@ -238,14 +241,23 @@
 				<option value="glow">Glow</option><option value="flame">Flame</option><option value="smoke">Smoke</option>
 				<option value="spark">Spark</option><option value="sigil">Sigil</option><option value="orb">Orb</option>
 				<option value="arc">Arc</option><option value="shard">Shard</option><option value="shockwave">Shockwave</option><option value="sprite">Sprite</option>
+				<option value="beam">Beam</option><option value="ribbon">Ribbon</option><option value="mesh">Mesh</option>
+				<option value="decal">Decal</option><option value="distortion">Distortion</option><option value="light">Light</option>
 			</select></div>
-			<div class="fxRow"><span class="fxLabel">Blend</span><select id="fxBlend" onchange="fxSubmit">
+			<div id="fxBeam" class="fxBody">
+				<div class="fxRow"><span class="fxLabel">Target</span>{{template "fxVector" "Target"}}</div>
+				<div class="fxRow"><span class="fxLabel">Coil radius</span><input id="fxCoil" type="text" onsubmit="fxSubmit" /></div>
+				<div class="fxRow"><span class="fxLabel">Turns</span><input id="fxTurns" type="text" title="Negative reverses winding. Zero disables the helix." onsubmit="fxSubmit" /></div>
+			</div>
+			<div id="fxStrip" class="fxRow"><span class="fxLabel">Segments</span><input id="fxSegments" type="text" title="Beam subdivisions or ribbon ticks, 0 for automatic" onsubmit="fxSubmit" /></div>
+			<div id="fxMeshRow" class="fxRow"><span class="fxLabel">Mesh</span><button class="fxStretch" id="fxMesh" onclick="fxMesh">Built-in gem</button><button class="fxIcon" title="Reset to gem" onclick="fxClearMesh">&#xE5CD;</button></div>
+			<div id="fxBlendRow" class="fxRow"><span class="fxLabel">Blend</span><select id="fxBlend" onchange="fxSubmit">
 				<option value="weighted">Weighted</option><option value="additive">Additive</option>
 			</select></div>
 			<div class="fxRow"><span class="fxLabel">Intensity</span><input id="fxIntensity" type="text" onsubmit="fxSubmit" /></div>
-			<div class="fxRow"><span class="fxLabel">Aspect</span><input id="fxAspect" type="text" onsubmit="fxSubmit" /></div>
-			<div class="fxRow"><span class="fxLabel">Soft depth</span><input id="fxSoft" type="text" title="Intersection fade distance, 0 disables fading" onsubmit="fxSubmit" /></div>
-			<div class="fxRow"><span class="fxLabel">Texture</span><button class="fxStretch" id="fxTexture" onclick="fxTexture">Choose</button><button class="fxIcon" title="Clear texture" onclick="fxClearTexture">&#xE5CD;</button></div>
+			<div id="fxAspectRow" class="fxRow"><span class="fxLabel">Aspect</span><input id="fxAspect" type="text" onsubmit="fxSubmit" /></div>
+			<div id="fxSoftRow" class="fxRow"><span class="fxLabel">Soft depth</span><input id="fxSoft" type="text" title="Intersection fade distance, 0 disables fading" onsubmit="fxSubmit" /></div>
+			<div id="fxTextureRow" class="fxRow"><span class="fxLabel">Texture</span><button class="fxStretch" id="fxTexture" onclick="fxTexture">Choose</button><button class="fxIcon" title="Clear texture" onclick="fxClearTexture">&#xE5CD;</button></div>
 			<div id="fxFlipbook" class="fxRow"><span class="fxLabel">Cols / rows</span><input id="fxColumns" type="text" title="Flipbook columns" onsubmit="fxSubmit" /><input id="fxRows" type="text" title="Flipbook rows" onsubmit="fxSubmit" /></div>
 		</div>
 	</div>

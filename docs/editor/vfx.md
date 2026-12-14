@@ -20,6 +20,14 @@ and tumbling obsidian shards. Copy it into your project's `Content` folder and o
 effect. The five-second loop needs no external textures. Its stone platform
 and pillars belong to the integration scene.
 
+Open [Helix Conduit](../examples/vfx/helix-conduit.vfx) to try the six
+advanced renderers together. Pause at one second. Solo **Ion helix** and
+change **Turns** to −4, then clear solo to see it wrap the core. Toggle
+**Lens** to compare the refracted image. The **Floor auto** control adds
+a temporary lit checkerboard for effects with light, decal or distortion
+layers. Click it to switch the floor off or force it on. The floor belongs
+to the preview and stays out of the stage, effect file and undo history.
+
 ## Edit a layered effect
 
 * Select a built-in or local recipe under **Layers** and click **Add**. Click
@@ -102,7 +110,8 @@ derived from the effect seed and layer name, so edits to smoke leave the
 other layers reproducible.
 
 Drag an effect asset onto a stage to place it. The effect follows the entity's
-world position. Previously emitted sprites stay in world space. The campfire's
+world position. Beam and ribbon heads follow the source. Trail samples and
+other emitted particles stay in world space. The campfire's
 firelight is a glow sprite. The logs, stones and forest in the integration
 scene are test geometry and are separate from the effect.
 
@@ -136,6 +145,12 @@ ring 0.15 seconds behind the first. Use **Restart** to replay the one-shot.
 | `builtin/shockwave` | `vfx.Shockwave(name)` | One expanding ring on the XZ plane |
 | `builtin/smoke` | `vfx.Smoke(name)` | Continuous wind-sensitive plume |
 | `builtin/sparks` | `vfx.Sparks(name)` | Falling embers with repeating bursts |
+| `builtin/beam` | `vfx.Beam(name)` | A two-second beam with a movable endpoint |
+| `builtin/ribbon` | `vfx.Ribbon(name)` | Orbiting trails with 24 ticks of history |
+| `builtin/mesh` | `vfx.Mesh(name)` | Tumbling gems or a chosen mesh |
+| `builtin/decal` | `vfx.Decal(name)` | A projected impact ring |
+| `builtin/distortion` | `vfx.Distortion(name)` | Rising heat shimmer |
+| `builtin/light` | `vfx.Light(name)` | A warm point light pulse |
 
 For a custom recipe, put a complete layer without its `name` in the top-level
 `recipes` object. Give each instance its own unique name. In
@@ -179,8 +194,9 @@ go run ./tools/vfxcheck -expand ./vfx/campfire.vfx
 
 Invalid files produce diagnostics on stderr and a nonzero exit status.
 `-json` prints a report per valid input with the file, layer budgets and
-referenced texture IDs. `vfx.Validate(data)` gives Go callers the same
-information. Texture existence is checked when binding to a project.
+texture and mesh references, logical particle capacity and expanded
+`renderCapacity`. `vfx.Validate(data)` gives Go callers the same information.
+Asset existence is checked when binding to a project.
 
 The peak estimate counts continuous births and the densest overlapping
 bursts, including across loop boundaries, assuming maximum lifetime. A
@@ -259,10 +275,10 @@ wrong-length vectors are errors.
 | `emission.shape` | Uniform XZ `disk` (default), XZ `ring`, `sphere` surface or solid `ball`. |
 | `velocity`, `spread` | Initial XYZ units per second and independent random half-ranges. |
 | `acceleration`, `windResponse` | XYZ units per second squared plus the effect wind multiplied by the layer response. |
-| `appearance.shape` | `flame`, `glow`, `smoke`, `spark`, `orb`, `sigil`, `sprite`, `arc`, `shockwave` or `shard`. Flames and sparks follow projected velocity. |
+| `appearance.shape` | `flame`, `glow`, `smoke`, `spark`, `orb`, `sigil`, `sprite`, `arc`, `shockwave`, `shard`, `beam`, `ribbon`, `mesh`, `decal`, `distortion` or `light`. Flames and sparks follow projected velocity. |
 | `appearance.blend` | `weighted` (default) for smoke, fire and translucent surfaces, or `additive` for emitted light. |
 | `appearance.softDistance` | Fade within this view-space distance of opaque surfaces, in world units. Zero disables fading. Positive values range from 0.0001 to 1,000. |
-| `appearance.texture` | Project texture ID. Required for `sprite`, which multiplies authored color and opacity by the image's RGBA. On procedural shapes an optional texture multiplies the mask by its red channel. |
+| `appearance.texture` | Project texture ID. Required for `sprite`. Sprites, meshes and decals use RGBA. Other procedural shapes use the red channel as a mask. Lights have no texture. |
 | `appearance.flipbook` | Optional `columns` and `rows` from 1 to 32 each. Plays the texture's cells from left to right, top to bottom, once over the particle's life. |
 | `appearance.size`, `aspect` | Width keys in world units and height divided by width. Default aspect is 1. |
 | `appearance.color`, `opacity` | RGB hex keys and optional opacity keys from 0 to 1. Default opacity is 1. |
@@ -271,6 +287,76 @@ wrong-length vectors are errors.
 The compiler bakes each curve from 1–256 evenly spaced linear keys across
 particle age. A plan supports up to 128 layers and 1,048,576 reserved sprites.
 The simulation advances at 60 Hz and limits catch-up to 250 ms per call.
+
+## Advanced rendering
+
+### Aim and animate a beam
+
+`appearance.target` is a nonzero XYZ offset from the emitter plus the layer
+offset. The source follows the emitter and can move under authored motion.
+For a helix set both `coil` (radius) and `turns` (signed turns, up to 128
+in either direction). Zero both to straighten the beam. Helices rotate once
+per lifetime, starting at a seeded phase. Their ends taper to the beam axis.
+
+```go
+core := vfx.Beam("Core")
+wrap := core.Clone("Helix")
+wrap.Appearance.Coil, wrap.Appearance.Turns = .23, -3
+wrap.Appearance.Size = []matrix.Float{.05}
+plan, err := vfx.Compile(vfx.NewEffect("Link", core, wrap))
+if err != nil { return err }
+fx, err := effects.New(host, plan)
+if err != nil { return err }
+// In an update, with world-space endpoints.
+fx.SetTarget(destination)
+fx.Step(dt, source)
+// Call fx.Close() on teardown.
+```
+
+`SetTarget` immediately aims every beam on this playback at the same world
+point, even when paused. `Restart` keeps that override. `ClearTarget` restores
+the individual authored offsets. New pool leases start without an override.
+When using `Attach`, let the host step the effect.
+
+### Budget trail history and geometry
+
+`segments` accepts 1–256 or zero for automatic sizing. A straight beam
+defaults to one quad. A helix defaults to 16 segments per turn rounded up,
+clamped to 4–256. A coiled beam needs at least two. A ribbon records one
+position per 60 Hz tick, keeping 16 by default. Its tail tapers and disappears
+with its head. Give a ribbon velocity, a moving source or another motion.
+The texture's V coordinate runs along the whole strip.
+
+One moving head consumes one logical particle slot. The renderer reserves
+`capacity × segments` slots for a strip and one per particle for other
+layers, including light controls. The expanded total must fit 1,048,576 slots,
+including all leases in an engine pool. Check `plan.RenderCapacity()` when
+selecting pool sizes. `Player.Sprites` exposes the logical particles and
+`Player.RenderSprites` expands strips into reserved memory on demand.
+
+### Meshes, projection, refraction and lights
+
+* **Mesh** uses a built-in crystal when `mesh` is empty. Choose a primitive
+  or project mesh in the inspector, including a named submesh. A centered
+  copy fits a unit-diameter sphere before size, aspect and spin. Mesh particles
+  use static geometry, directional shading and the layer's texture and curves.
+  Reimporting the same asset updates cached particle geometry.
+* **Decal** projects onto opaque depth inside a vertical cylinder. Size is
+  its XZ diameter and size times aspect is its vertical depth. Position the
+  center near the receiving surface. Soft distance fades the vertical edge.
+  An optional texture replaces the procedural scorched ring.
+* **Distortion** accumulates signed offsets in a separate RG16F attachment
+  (four bytes per pixel once allocated). White with emission 8 gives up to
+  eight pixels of displacement per axis before opacity, masking and falloff.
+  Overlapping offsets add, with a final limit of 64 pixels per axis. The
+  compositor refracts the scene after temporal resolve and leaves UI alone.
+  Views without visible distortion skip this pass.
+* **Light** reserves one unshadowed scene point light per layer. Set capacity
+  to 1. Size drives the clustered radius and falloff, emission multiplies
+  color, and opacity modulates intensity. The light shares the view's local
+  light budget. It contributes only while visible and active. Add a separate
+  glow layer for a visible source. Changing a shape to Light in the inspector
+  sets capacity to 1 and clears texture and soft depth.
 
 ## Materials and depth
 
@@ -415,12 +501,17 @@ go test ./rendering -run '^TestSprite' -bench '^BenchmarkSpriteCapture' -benchme
 go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
 Set-Location ..
 .\kaijuengine.com.exe -integrationtest=campfire
-.\kaijuengine.com.exe -integrationtest=campfire-alloc
 .\kaijuengine.com.exe -integrationtest=effect-preview
 .\kaijuengine.com.exe -integrationtest=vfx-workspace
 .\kaijuengine.com.exe -integrationtest=automation-vfx
 .\kaijuengine.com.exe -integrationtest=violet-ascension
 .\kaijuengine.com.exe -integrationtest=vfx-materials
+.\kaijuengine.com.exe -integrationtest=vfx-projection
+.\kaijuengine.com.exe -integrationtest=vfx-distortion
+.\kaijuengine.com.exe -integrationtest=helix-conduit
+$env:KAIJU_VULKAN_VALIDATION = '0'
+.\kaijuengine.com.exe -integrationtest=campfire-alloc
+.\kaijuengine.com.exe -integrationtest=helix-alloc
 .\kaijuengine.com.exe -integrationtest=vfx-million
 ```
 
@@ -436,6 +527,13 @@ The spell test writes `violet-ascension.png` and `violet-afterglow.png`.
 Set `KAIJU_VIOLET_VIDEO` to a fresh MP4 path for one full loop. The
 material test samples rendered pixels for occlusion, soft fades in both
 blend modes, additive overlap, flipbook order and transparency.
+
+The `helix-conduit` test compares the same frame with individual layers
+muted and aims the beams at a new endpoint. Set `KAIJU_HELIX_IMAGE` to
+choose a screenshot path and `KAIJU_HELIX_VIDEO` to record a 60 FPS clip.
+The `helix-alloc` test warms up for 240 frames, then measures two more
+240-frame playbacks. Each cycle includes light removal and the switch
+back to the normal compositor when distortion ends.
 
 The `automation-vfx` test uses an isolated editor and an authenticated MCP
 connection. It renders contact sheets, checks variation isolation, undo,
@@ -518,3 +616,15 @@ includes overlapping CPU and GPU work. Larger sprites, smoke, high
 resolutions and overlapping layers can increase fill cost considerably.
 The separate campfire test again recorded zero Go allocations and
 collections over 360 warmed frames.
+
+## Phase 7 rendering
+
+With Vulkan validation disabled on the RTX 4080 SUPER at 1280×720, Helix
+Conduit recorded zero Go heap allocations and zero collections over the
+480 measured frames. The campfire also recorded zero over 360 frames.
+These measurements exclude loading, video recording and driver allocations.
+
+In two repeat runs of `vfx-million`, the median GPU time for the additive
+pass was 4.63 ms in both runs. Mean elapsed time per frame was 13.82 ms
+and 14.62 ms. The process made 25 and 28 Go allocations respectively over
+240 measured frames per run, with no collections.

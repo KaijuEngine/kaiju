@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/editor/editor_overlay/content_selector"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"kaijuengine.com/vfx"
 )
 
@@ -208,8 +209,8 @@ func (w *Workspace) refreshSource() {
 func (w *Workspace) CheckContentGuidChange(c project.ContentGuidChange) error {
 	if w.model != nil {
 		for _, l := range w.model.Effect().Layers {
-			if l.Appearance.Texture == c.From {
-				return fmt.Errorf("replace the texture in VFX layer %q and save first", l.Name)
+			if l.Appearance.Texture == c.From || kaiju_mesh.ParseMeshRef(l.Appearance.Mesh).Asset == c.From {
+				return fmt.Errorf("replace the asset in VFX layer %q and save first", l.Name)
 			}
 		}
 	}

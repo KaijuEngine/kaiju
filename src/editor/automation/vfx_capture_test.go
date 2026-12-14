@@ -31,6 +31,33 @@ func TestVFXDiagnosticExamples(t *testing.T) {
 	}
 }
 
+func TestHelixCaptureAndProfile(t *testing.T) {
+	data, err := os.ReadFile("../../../docs/examples/vfx/helix-conduit.vfx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := profileVFX(t.Context(), data, Args{"time": 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := v.(Args)
+	helix := profile["layers"].([]Args)[2]
+	if helix["live"] != 1 || helix["renderInstances"] != 96 || profile["dropped"] != uint64(0) {
+		t.Fatal(profile)
+	}
+	bounds := helix["bounds"].(Args)
+	if bounds["min"].(matrix.Vec3)[0] > -1.65 || bounds["max"].(matrix.Vec3)[0] < 1.65 {
+		t.Fatal(bounds)
+	}
+	sheet, err := captureVFX(t.Context(), data, Args{"time": 1, "layer": "Ion helix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sheet.Data.(Args)["frames"].([]Args)[0]["spriteRectPixels"].(int) == 0 {
+		t.Fatal("empty helix")
+	}
+}
+
 const samplePulse = `{
   "name":"Pulse","version":1,
   "layers":[

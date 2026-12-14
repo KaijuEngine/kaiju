@@ -38,6 +38,7 @@ type stream struct {
 	dropped    uint64
 	life       []lifetime
 	sprites    []Sprite
+	strip      *stripState
 }
 
 type slot struct {
@@ -46,6 +47,8 @@ type slot struct {
 	next       *slot
 	generation uint64
 	wind       matrix.Vec3
+	target     matrix.Vec3
+	hasTarget  bool
 	elapsed    float64
 	streams    []stream
 }
@@ -65,7 +68,7 @@ type Player struct {
 }
 
 func (p *Plan) NewPool(count int) *Pool {
-	if count < 1 || p.capacity == 0 || count > int(^uint(0)>>1)/p.capacity {
+	if count < 1 || p.renderCapacity == 0 || count > int(^uint(0)>>1)/p.renderCapacity {
 		panic("invalid vfx pool size")
 	}
 	pool := &Pool{plan: p}
@@ -74,6 +77,7 @@ func (p *Plan) NewPool(count int) *Pool {
 	streams := make([]stream, count*len(p.layers))
 	life := make([]lifetime, count*p.capacity)
 	sprites := make([]Sprite, len(life))
+	strips := p.reserveStrips(count)
 	for i := range slots {
 		s := &slots[i]
 		s.pool = pool
@@ -85,6 +89,7 @@ func (p *Plan) NewPool(count int) *Pool {
 			n := p.layers[j].capacity
 			s.streams[j].life, life = life[:0:n], life[n:]
 			s.streams[j].sprites, sprites = sprites[:0:n], sprites[n:]
+			s.streams[j].strip = strips.bind(&p.layers[j])
 		}
 	}
 	return pool
@@ -99,6 +104,7 @@ func (p *Pool) Acquire() (Player, bool) {
 	s.next = nil
 	s.generation++
 	s.wind = p.plan.wind
+	s.hasTarget = false
 	h := Player{s, s.generation}
 	h.Restart()
 	return h, true
@@ -140,6 +146,9 @@ func (h Player) Restart() {
 		l.tickIndex, l.burstIndex = 0, 0
 		l.stopped = false
 		l.life, l.sprites = l.life[:0], l.sprites[:0]
+		if l.strip != nil {
+			l.strip.reset()
+		}
 	}
 }
 
@@ -192,8 +201,9 @@ func (h Player) Dropped(layer int) uint64 {
 	return h.slot.streams[layer].dropped
 }
 
-// Step emits in world space. Existing particles remain behind when the
-// origin moves. Excess births are dropped without creating a backlog.
+// Step emits in world space. Beam and ribbon heads follow the origin,
+// leaving ribbon samples behind. Other particles remain in world space.
+// Excess births are dropped without creating a backlog.
 func (h Player) Step(dt float64, origin matrix.Vec3) {
 	if !h.Valid() || !(dt > 0) || matrix.IsInf(dt, 0) || !validVector(origin) {
 		return
@@ -211,6 +221,9 @@ func (h Player) Step(dt float64, origin matrix.Vec3) {
 func (s *stream) tick(sim *simulation, l *layerPlan, origin, wind matrix.Vec3) {
 	if s.stopped && len(s.life) == 0 {
 		return
+	}
+	if l.strip.segments != 0 {
+		s.advanceStrip(l.strip.segments, origin)
 	}
 	n := sim.update(s, l, origin, wind)
 	now := uint32(s.tickIndex)
@@ -241,6 +254,13 @@ func (s *stream) tick(sim *simulation, l *layerPlan, origin, wind matrix.Vec3) {
 }
 
 func (s *stream) spawn(l *layerPlan, origin matrix.Vec3, now uint32, n, emit int) {
+	s.spawnHeads(l, origin, now, n, emit)
+	if s.strip != nil && s.strip.history != nil {
+		s.strip.assignHistory(s.sprites[n : n+emit])
+	}
+}
+
+func (s *stream) spawnHeads(l *layerPlan, origin matrix.Vec3, now uint32, n, emit int) {
 	center := origin.Add(l.offset)
 	randomVelocity := l.spread != (matrix.Vec3{})
 	variableLife := l.lifetime[0] != l.lifetime[1]

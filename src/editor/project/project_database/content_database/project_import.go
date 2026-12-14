@@ -201,7 +201,7 @@ func validateImport(name string, data []byte) error {
 		if err != nil {
 			return err
 		}
-		return validateReferences(report.Textures)
+		return validateReferences(append(report.Textures, report.Meshes...))
 	case ".wav":
 		if len(data) < 12 || string(data[:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
 			return errors.New("invalid WAV header")

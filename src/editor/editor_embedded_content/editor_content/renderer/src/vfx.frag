@@ -130,25 +130,63 @@ vec4 eclipse(vec2 p, vec3 tint) {
     return vec4(c,max(inside, min(1.,corona))*(1.-smoothstep(.86,1.,r)));
 }
 
+// Unproject the opaque receiver in the current (possibly jittered) view.
+// Rotate the camera-relative delta to world axes rather than subtracting
+// large world coordinates. Empty depth and surfaces outside the cylinder
+// never receive the decal, even if the proxy quad overlaps them.
+vec2 decalUV(inout float alpha) {
+    float z = subpassLoad(opaqueDepth).r;
+    if (z >= 1.) discard;
+    float eyeZ = -eyeDepth(z);
+    vec4 axis = projection * vec4(0.,0.,eyeZ,1.);
+    vec2 xy = (fragTexCoords * axis.w - axis.xy) / vec2(projection[0][0],projection[1][1]);
+    vec3 local = transpose(mat3(view)) * (vec3(xy,eyeZ)-sheet.xyz);
+    float margin = .5 * effect.z - abs(local.y);
+    vec2 p = local.xz * (2. / effect.y);
+    if (margin < 0. || dot(p,p) > 1.) discard;
+    if (effect.w > 0.) alpha *= smoothstep(0.,1.,margin*effect.w);
+    return p*.5+.5;
+}
+
+vec4 unpackAtlas(float value) {
+    if (value == 0.) return vec4(0.);
+    uint packed = uint(value) - 1u;
+    uint frame = packed >> 10u;
+    uvec2 grid = uvec2(packed & 31u,(packed >> 5u) & 31u) + 1u;
+    return vec4(1.,1.,frame % grid.x,frame / grid.x) / vec4(grid.xyxy);
+}
+
 void main() {
     int shape = int(effect.x);
-    vec2 p = fragTexCoords * 2.0 - 1.0;
-    float r = dot(p,p);
     vec3 rgb = fragColor.rgb;
     float alpha = fragColor.a;
-    if (effect.w > 0.0) {
+    vec4 atlas = sheet;
+    vec2 coords = fragTexCoords;
+    if (shape == 13) {
+        coords = decalUV(alpha);
+        atlas = unpackAtlas(sheet.w);
+    } else if (effect.w > 0.0) {
         float z = subpassLoad(opaqueDepth).r;
         if (z < 1.0) {
             float separation = eyeDepth(z) - eyeDepth(gl_FragCoord.z);
             alpha *= smoothstep(0.0,1.0,separation * effect.w);
         }
     }
-    if (sheet.x > 0.0) {
+    if (shape == 10 || shape == 11) {
+        // Feather overlapping ends to keep the core from doubling in
+        // brightness at each joint. Sample both sides at the same strip UV.
+        alpha *= clamp(.5 + (.5-abs(coords.y))/sheet.z,0.,1.);
+        coords.y = clamp(mix(sheet.x,sheet.y,coords.y+.5),0.,1.);
+        atlas = unpackAtlas(sheet.w);
+    }
+    vec2 p = coords * 2.0 - 1.0;
+    float r = dot(p,p);
+    if (atlas.x > 0.0) {
         // Keep linear filtering inside this frame's texel centers.
         vec2 inset = 0.5 / vec2(textureSize(textures[0],0));
-        vec2 uv = sheet.zw + mix(inset, sheet.xy-inset, fragTexCoords);
+        vec2 uv = atlas.zw + mix(inset, atlas.xy-inset, coords);
         vec4 texel = texture(textures[0],uv);
-        if (shape == 6) {
+        if (shape == 6 || shape == 12 || shape == 13) {
             rgb *= texel.rgb;
             alpha *= texel.a;
         } else {
@@ -193,6 +231,18 @@ void main() {
         float wave = d-.81-.1*crack(atan(p.y,p.x+1e-7)*9.,effect.y*2.);
         float aa = max(.004,fwidth(d));
         alpha *= stroke(wave,.009,aa)+.48*exp(-26.*abs(wave))+.14*exp(-9.*abs(wave));
+    } else if (shape == 10 || shape == 11) {
+        float core = exp(-42.*p.x*p.x);
+        float halo = exp(-4.5*p.x*p.x);
+        rgb += vec3(.72*core*max(max(rgb.r,rgb.g),rgb.b));
+        alpha *= (.62*core+.38*halo)*(1.-smoothstep(.8,1.,abs(p.x)));
+        if (shape == 11) alpha *= 1.-coords.y;
+    } else if (shape == 13 && atlas.x == 0.) {
+        // A scorched, broken ring while no custom artwork is bound.
+        float n = noise(p*5.) + .45*noise(p*15.);
+        float d = sqrt(r)+.09*(n-.7);
+        float ring = stroke(d-.72,.025,max(.004,fwidth(d)));
+        alpha *= (.29+.71*ring)*smoothstep(.1,.85,n)*(1.-smoothstep(.78,.96,d));
     }
     alpha = clamp(alpha,0.,1.);
 #ifdef OIT

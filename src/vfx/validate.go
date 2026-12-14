@@ -7,13 +7,15 @@ import (
 	"kaijuengine.com/matrix"
 )
 
-// Report describes a checked source without reserving a player. Texture IDs
+// Report describes a checked source without reserving a player. Asset IDs
 // include those in unused recipes, even if all instances override them.
 type Report struct {
-	Name     string        `json:"name"`
-	Capacity int           `json:"capacity"`
-	Layers   []LayerBudget `json:"layers"`
-	Textures []string      `json:"textures,omitempty"`
+	Name           string        `json:"name"`
+	Capacity       int           `json:"capacity"`
+	Layers         []LayerBudget `json:"layers"`
+	Textures       []string      `json:"textures,omitempty"`
+	Meshes         []string      `json:"meshes,omitempty"`
+	RenderCapacity int           `json:"renderCapacity"`
 }
 
 // LayerBudget compares reserved sprites with estimated peak demand assuming
@@ -25,22 +27,28 @@ type LayerBudget struct {
 }
 
 // Validate uses the same compiler as Parse. No host, GPU or filesystem is
-// required. Texture IDs are reported for the caller to resolve.
+// required. Texture and mesh IDs are reported for the caller to resolve.
 func Validate(data []byte) (Report, error) {
 	s, p, err := compileSource(data)
 	if err != nil {
 		return Report{}, err
 	}
 	textures := make(map[string]struct{})
+	meshes := make(map[string]struct{})
 	for _, r := range s.Recipes {
 		textures[r.Appearance.Texture] = struct{}{}
+		meshes[r.Appearance.Mesh] = struct{}{}
 	}
 	report := Report{Name: p.name, Capacity: p.capacity, Layers: make([]LayerBudget, len(p.layers))}
 	for i := range p.layers {
 		l := &p.layers[i]
 		report.Layers[i] = LayerBudget{l.name, l.capacity, l.peak()}
 		textures[l.texture] = struct{}{}
+		meshes[l.mesh] = struct{}{}
 	}
+	report.RenderCapacity = p.RenderCapacity()
+	delete(meshes, "")
+	report.Meshes = slices.Sorted(maps.Keys(meshes))
 	delete(textures, "")
 	report.Textures = slices.Sorted(maps.Keys(textures))
 	return report, nil

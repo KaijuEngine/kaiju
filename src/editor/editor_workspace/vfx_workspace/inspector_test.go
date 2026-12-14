@@ -114,6 +114,43 @@ func TestInspectorEdits(t *testing.T) {
 	}
 }
 
+func TestAdvancedInspector(t *testing.T) {
+	w := headlessWorkspace(t)
+	w.selected = 0
+	w.refreshInspector()
+	selectShape := func(value string) {
+		t.Helper()
+		w.fx("Shape").UI.ToSelect().PickOptionByLabel(value)
+		w.refreshInspector()
+		if w.inspectedLayer().Appearance.Shape != value {
+			t.Fatalf("could not switch to %q", value)
+		}
+	}
+	selectShape("beam")
+	for _, input := range [][2]string{{"TargetY", "3"}, {"Coil", "0.25"}, {"Turns", "-2"}, {"Segments", "36"}} {
+		field := w.fx(input[0]).UI
+		field.ToInput().SetTextWithoutEvent(input[1])
+		field.ExecuteEvent(ui.EventTypeSubmit)
+		w.refreshInspector()
+	}
+	if a := w.inspectedLayer().Appearance; a.Target[1] != 3 || a.Coil != .25 || a.Turns != -2 || a.Segments != 36 {
+		t.Fatal(a)
+	}
+	selectShape("ribbon")
+	selectShape("mesh")
+	w.editLayer(func(l *vfx.Layer) { l.Appearance.Mesh = "sphere" })
+	w.refreshInspector()
+	if w.fx("Mesh").InnerLabel().Text() != "sphere" {
+		t.Fatal("mesh field missing")
+	}
+	selectShape("decal")
+	selectShape("distortion")
+	selectShape("light")
+	if l := w.inspectedLayer(); l.Capacity != 1 || l.Appearance.Mesh != "" || l.Appearance.SoftDistance != 0 {
+		t.Fatal(l)
+	}
+}
+
 func TestInspectorCurveKeys(t *testing.T) {
 	l := vfx.Shockwave("Pulse")
 	l.Appearance.Opacity = nil

@@ -3,6 +3,7 @@ package effects
 
 import (
 	"fmt"
+	"slices"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
@@ -32,6 +33,7 @@ type Pool struct {
 type binding struct {
 	player  vfx.Player
 	batches []rendering.SpriteBatch
+	lights  []pointLight
 	entity  *engine.Entity
 }
 
@@ -53,18 +55,25 @@ func New(host *engine.Host, p *vfx.Plan) (*Playback, error) {
 }
 
 func Reserve(host *engine.Host, p *vfx.Plan, count int) (*Pool, error) {
-	if p == nil || p.Capacity() == 0 || count <= 0 || count > vfx.MaxParticles/p.Capacity() {
+	if p == nil || p.RenderCapacity() == 0 || count <= 0 || count > vfx.MaxParticles/p.RenderCapacity() {
 		return nil, fmt.Errorf("invalid effect or pool capacity exceeds %d sprites", vfx.MaxParticles)
 	}
-	// Both particle passes load the opaque color and depth attachments.
+	// VFX passes rely on the opaque scene attachments.
 	base, err := host.MaterialCache().Material(assets.MaterialDefinitionBasic)
 	if err != nil {
 		return nil, err
 	}
 	draws := make([]rendering.Drawing, count*p.Layers())
+	var lightLayers []int
 	for i := range p.Layers() {
+		if p.Light(i) {
+			lightLayers = append(lightLayers, i)
+			continue
+		}
 		id := assets.MaterialDefinitionVFX
-		if p.Additive(i) {
+		if p.Distortion(i) {
+			id = assets.MaterialDefinitionVFXDistortion
+		} else if p.Additive(i) {
 			id = assets.MaterialDefinitionVFXAdditive
 		}
 		mat, err := host.MaterialCache().Material(id)
@@ -72,7 +81,12 @@ func Reserve(host *engine.Host, p *vfx.Plan, count int) (*Pool, error) {
 			return nil, err
 		}
 		var mesh *rendering.Mesh
-		if p.Shard(i) {
+		if p.MeshParticle(i) {
+			mesh, err = particleMesh(host, p.Mesh(i))
+			if err != nil {
+				return nil, fmt.Errorf("layer %q: %w", p.LayerName(i), err)
+			}
+		} else if p.Shard(i) {
 			mesh = shardMesh(host.MeshCache())
 		} else if p.FullQuad(i) {
 			mesh = rendering.NewMeshQuad(host.MeshCache())
@@ -91,15 +105,25 @@ func Reserve(host *engine.Host, p *vfx.Plan, count int) (*Pool, error) {
 	}
 	pool := reserveBindings(p, count)
 	pool.players.SetThreads(host.Threads())
+	if len(lightLayers) > 0 {
+		pool.reserveLights(&host.Lighting().Lights, host.Window.GpuInstance.PrimaryDevice(), lightLayers)
+	}
 	for j := range pool.slots {
 		for i := range p.Layers() {
 			k := j*p.Layers() + i
-			draws[k] = draws[i]
+			if k != i {
+				draws[k] = draws[i]
+			}
 			draws[k].ShaderData = &pool.slots[j].batches[i]
 		}
 	}
-	host.Drawings.RequireWorldPass(base)
-	host.Drawings.AddDrawings(draws)
+	if len(lightLayers) != 0 {
+		draws = slices.DeleteFunc(draws, func(d rendering.Drawing) bool { return d.Mesh == nil })
+	}
+	if len(draws) != 0 {
+		host.Drawings.RequireWorldPass(base)
+		host.Drawings.AddDrawings(draws)
+	}
 	pool.cancel = host.AddAnimationUpdate(pool.update)
 	return pool, nil
 }
@@ -117,7 +141,7 @@ func reserveBindings(p *vfx.Plan, count int) *Pool {
 		for i := range slot.batches {
 			batch := &slot.batches[i]
 			batch.Setup()
-			batch.Sprites = player.Sprites(i)
+			batch.Sprites = player.RenderSprites(i)
 		}
 	}
 	for i := range pool.slots {
@@ -161,6 +185,7 @@ func (p *Pool) Close() {
 	}
 	for i := range p.slots {
 		slot := &p.slots[i]
+		slot.removeLights()
 		slot.player.Release()
 		for j := range slot.batches {
 			slot.batches[j].Destroy()
@@ -171,6 +196,21 @@ func (p *Pool) Close() {
 }
 
 func (b *Playback) SetWind(w matrix.Vec3) bool { return b.player.SetWind(w) }
+
+// SetTarget aims all beams at a world point, including while paused.
+func (b *Playback) SetTarget(world matrix.Vec3) bool {
+	if !b.player.SetTarget(world) {
+		return false
+	}
+	b.sync()
+	return true
+}
+
+// ClearTarget restores the authored endpoints relative to the source.
+func (b *Playback) ClearTarget() {
+	b.player.ClearTarget()
+	b.sync()
+}
 
 // Stop leaves the existing sprites to fade out. Close releases the lease.
 func (b *Playback) Stop() { b.player.Stop() }
@@ -191,20 +231,22 @@ func (b *Playback) sync() {
 	if !b.player.Valid() {
 		return
 	}
-	batches := b.pool.slots[b.player.Index()].batches
-	for i := range batches {
-		batches[i].Sprites = b.player.Sprites(i)
+	slot := &b.pool.slots[b.player.Index()]
+	for i := range slot.batches {
+		slot.batches[i].Sprites = b.player.RenderSprites(i)
 	}
+	slot.syncLights()
 }
 
 func (b *Playback) SetVisible(visible bool) {
 	if !b.player.Valid() {
 		return
 	}
-	batches := b.pool.slots[b.player.Index()].batches
-	for i := range batches {
-		setVisible(&batches[i], visible)
+	slot := &b.pool.slots[b.player.Index()]
+	for i := range slot.batches {
+		setVisible(&slot.batches[i], visible)
 	}
+	slot.syncLights()
 }
 
 // SetLayerVisible changes rendering without interrupting the layer's simulation.
@@ -216,6 +258,7 @@ func (b *Playback) SetLayerVisible(layer int, visible bool) {
 	batches := b.pool.slots[b.player.Index()].batches
 	if layer >= 0 && layer < len(batches) {
 		setVisible(&batches[layer], visible)
+		b.pool.slots[b.player.Index()].syncLights()
 	}
 }
 
@@ -256,6 +299,7 @@ func (b *Playback) Close() {
 	}
 	slot := &b.pool.slots[b.player.Index()]
 	slot.entity = nil
+	slot.removeLights()
 	for i := range slot.batches {
 		batch := &slot.batches[i]
 		batch.Sprites = batch.Sprites[:0]

@@ -660,6 +660,8 @@ func (w *ContentWorkspace) clickReimport(*document.Element) {
 		}
 		if cc.Config.Type == (content_database.Texture{}).TypeName() {
 			w.Host.TextureCache().ReloadTexture(cc.Id(), textures.TextureFilterLinear)
+		} else if cc.Config.Type == (content_database.Mesh{}).TypeName() {
+			editor_workspace.RefreshParticleMeshes(w.Host, cc)
 		}
 		w.loadEntryImage(w.selectedContent[i], &cc)
 	}

@@ -30,6 +30,7 @@ const (
 	MaterialDefinitionText              = "text.material"
 	MaterialDefinitionTextTransparent   = "text_transparent.material"
 	MaterialDefinitionCombine           = "combine.material"
+	MaterialDefinitionCombineDistortion = "combine_distortion.material"
 	MaterialDefinitionComposite         = "composite.material"
 	MaterialDefinitionCSSPanel          = "css_ui.material"
 	MaterialDefinitionCSSText           = "css_text.material"
@@ -46,6 +47,7 @@ const (
 	MaterialDefinitionLightCubeDepth    = "light_cube_depth.material"
 	MaterialDefinitionVFX               = "vfx_transparent.material"
 	MaterialDefinitionVFXAdditive       = "vfx_additive.material"
+	MaterialDefinitionVFXDistortion     = "vfx_distortion.material"
 
 	MaterialDefinitionEdTransformWire = "ed_transform_wire.material"
 	MaterialDefinitionEdFrustumWire   = "ed_frustum_wire.material"

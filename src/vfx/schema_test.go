@@ -83,17 +83,24 @@ func TestSchema(t *testing.T) {
 			}
 		}
 	}
-	if recipes == 0 {
-		t.Error("schema does not list built-in recipes")
+	if recipes != len(Recipes()) {
+		t.Error("schema recipe count differs from compiler")
 	}
 	shapes := doc.Defs["appearance"].Properties["shape"].Enum
-	if len(shapes) != shockwaveShape+1 {
+	if len(shapes) != lightShape+1 {
 		t.Error("schema shape count differs from renderer")
 	}
 	for _, shape := range shapes {
 		e := fixture()
 		e.Layers[0].Appearance.Shape = shape
 		e.Layers[0].Appearance.Texture = "atlas"
+		if shape == "beam" {
+			e.Layers[0].Appearance.Target[0] = 3
+		}
+		if shape == "light" {
+			e.Layers[0].Appearance.Texture = ""
+			e.Layers[0].Capacity = 1
+		}
 		mustCompile(t, e)
 	}
 }

@@ -110,6 +110,63 @@ func TestCombinedTargetSignatureTracksRecreatedView(t *testing.T) {
 	}
 }
 
+func TestCombinedTargetSignatureTracksDistortion(t *testing.T) {
+	specs := []combinedTargetSpec{{scene: true, color: &Texture{Key: "opaque.color"}}}
+	plain := combinedTargetSignature(specs)
+	offset := &Texture{Key: "vfx_distortion.offset"}
+	specs[0].distortion = offset
+	warped := combinedTargetSignature(specs)
+	offset.TextureId.View.Handle = unsafe.Pointer(new(byte))
+	if plain == warped || warped == combinedTargetSignature(specs) {
+		t.Fatal("changing the distortion field must invalidate the cached compositor bindings")
+	}
+}
+
+func TestDistortionBurstReusesWarmedCompositor(t *testing.T) {
+	for _, first := range []int{0, 1} {
+		meshCache := NewMeshCache(nil, nil)
+		device := &GPUDevice{}
+		device.Painter.caches = combinedTargetTestCaches{meshCache: &meshCache}
+		cache := &device.Painter.combinedTargets
+		mat := &Material{Id: "combine", Instances: make(map[MaterialInstanceKey]*Material), renderPass: &RenderPass{}}
+		specs := []combinedTargetSpec{{scene: true, color: &Texture{Key: "color"}, position: &Texture{Key: "position"}, normal: &Texture{Key: "normal"}}}
+		offsets := [2]*Texture{nil, {Key: "vfx_distortion.offset"}}
+		var key []byte
+		prepare := func(i int) *combinedTargetDrawEntry {
+			cache.beginFrame(device)
+			specs[0].distortion = offsets[i]
+			key = appendCombinedTargetSignature(key[:0], specs)
+			entry, err := cache.prepareBytes(device, key, specs, mat, &device.Painter.combinedDrawingCuller)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return entry
+		}
+		a, b := prepare(first), prepare(1-first)
+		if a == b || len(a.InstanceGroups()[0].MaterialInstance.Textures) != 3+first {
+			t.Fatal("compositor pipeline variants need distinct sampler sets")
+		}
+		if n := testing.AllocsPerRun(32, func() {
+			for range maxFramesInFlight + 1 {
+				if prepare(1-first) != b {
+					t.Fatal("replaced an active compositor")
+				}
+			}
+			if prepare(first) != a {
+				t.Fatal("burst recreated the cached compositor")
+			}
+		}); n != 0 {
+			t.Fatalf("burst allocated %v times", n)
+		}
+		for range maxFramesInFlight + 1 {
+			cache.beginFrame(device)
+		}
+		if cache.EntryCount() != 0 {
+			t.Fatal("unused pair leaked after scene teardown")
+		}
+	}
+}
+
 func TestCombinedTargetCacheRetiresOnlyInactiveEntries(t *testing.T) {
 	cache := combinedTargetDrawCache{entries: map[string]*combinedTargetDrawEntry{
 		"old": {}, "active": {},

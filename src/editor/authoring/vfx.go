@@ -217,7 +217,7 @@ func (v *VFXDraft) Revision() string { return fmt.Sprintf("%x", sha256.Sum256(v.
 func (v *VFXDraft) info(report vfx.Report) args {
 	return args{"path": v.Path, "id": v.ID, "new": v.ID == "", "revision": v.Revision(),
 		"valid": true, "name": report.Name, "capacity": report.Capacity, "layers": report.Layers,
-		"textures": report.Textures}
+		"textures": report.Textures, "meshes": report.Meshes, "renderCapacity": report.RenderCapacity}
 }
 
 // Reject misspelled selectors rather than accidentally acting on the active

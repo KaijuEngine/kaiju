@@ -7,6 +7,24 @@
 flat layout(location = 2) out vec4 effect;
 flat layout(location = 3) out vec4 sheet;
 
+// Bound the cylindrical projector in view space. Project both Z extrema
+// of a conservative box so even a camera inside the volume sees one quad.
+// Keep projection jitter, clip at the near plane, and pass NDC to the receiver.
+void projectDecal(vec3 center, vec2 dimensions) {
+    float radius = .5 * length(dimensions);
+    vec2 corner = center.xy + Position.xy * (2. * radius);
+    vec2 depths = center.z + vec2(radius, -radius);
+    if (projection[2].w != 0.) depths = min(depths, vec2(-.00001));
+    vec4 front = projection * vec4(corner, depths.x, 1.);
+    vec4 back = projection * vec4(corner, depths.y, 1.);
+    vec2 a = front.xy / front.w;
+    vec2 b = back.xy / back.w;
+    vec2 side = Position.xy * vec2(projection[0][0], projection[1][1]);
+    vec2 ndc = mix(min(a,b), max(a,b), greaterThan(side,vec2(0.)));
+    fragTexCoords = clamp(ndc, vec2(-1.), vec2(1.));
+    gl_Position = vec4(fragTexCoords, max(0.,front.z/front.w), 1.);
+}
+
 void main() {
     // Four vec4 lanes of vfx.Sprite. The mode is an exactly representable
     // integer, packed once per layer by Appearance.renderMode.
@@ -17,18 +35,43 @@ void main() {
     float invFade = fade == 0u ? 0.0 : exp2((280.0 - float(fade)) / 20.0);
     effect = vec4(float(shape), age, model[0].w, invFade);
     sheet = vec4(0.0);
+    vec4 center = view * vec4(model[0].xyz, 1.0);
+    fragColor = model[1];
+    fragTexCoords = UV0;
     if ((mode & 16u) != 0u) {
         uvec2 grid = uvec2((mode >> 14u) & 31u, mode >> 19u) + 1u;
         uint count = grid.x * grid.y;
         uint frame = min(uint(age * float(count)), count - 1u);
-        sheet.xy = 1.0 / vec2(grid);
-        sheet.zw = vec2(frame % grid.x, frame / grid.x) * sheet.xy;
+        // Strips and decals reuse lanes for their segment/projector data.
+        if (shape == 10u || shape == 11u || shape == 13u) {
+            sheet.w = float(1u + (mode >> 14u) + (frame << 10u));
+        } else {
+            sheet.xy = 1.0 / vec2(grid);
+            sheet.zw = vec2(frame % grid.x, frame / grid.x) * sheet.xy;
+        }
     }
 
     vec2 offset = Position.xy * model[2].xy;
-    vec4 center = view * vec4(model[0].xyz, 1.0);
-    fragColor = model[1];
-    if (shape == 4u || shape == 9u) {
+    if (shape == 13u) {
+        sheet.xyz = center.xyz;
+        effect.yz = model[2].xy;
+        projectDecal(center.xyz, model[2].xy);
+        return;
+    } else if (shape == 10u || shape == 11u) {
+        // Expand perpendicular to both the segment and the line of sight,
+        // including perspective views where the projected line is off-axis.
+        vec3 axis = mat3(view) * model[3].xyz;
+        vec3 eye = mix(-center.xyz, vec3(0.,0.,1.), cameraPosition.w);
+        vec3 across = cross(axis,eye);
+        float stretch = model[2].y / length(axis);
+        float local = Position.y * stretch;
+        float along = clamp(mix(model[0].w, model[3].w, local + .5), 0., 1.);
+        float taper = shape == 11u ? 1.-along : 1.;
+        center.xyz += axis * local;
+        center.xyz += across * inversesqrt(max(dot(across,across),1e-20)) * offset.x * taper;
+        fragTexCoords.y = local;
+        sheet.xyz = vec3(model[0].w, model[3].w, max(stretch - 1., .00001));
+    } else if (shape == 4u || shape == 9u) {
         // Spin a floor seal around the world Y axis once per lifetime.
         float theta = age * 2.0 * PI;
         vec2 axis = vec2(cos(theta), sin(theta));
@@ -50,7 +93,7 @@ void main() {
         center.xyz += mat3(view) * mix(base,tip,Position.y+.5);
         // A sphere of radius half the quad diagonal bounds all facings.
         center.xy += across * offset.x * .33;
-    } else if (shape == 8u) {
+    } else if (shape == 8u || shape == 12u) {
         float yaw = (model[0].w + age * model[3].w) * 2.*PI;
         float tilt = model[3].w * (.48 + age*.75);
         mat2 turn = mat2(cos(yaw),-sin(yaw),sin(yaw),cos(yaw));
@@ -62,8 +105,14 @@ void main() {
         q.xy = spin * q.xy;
         n.xy = spin * n.xy;
         center.xyz += mat3(view)*q;
-        float light = max(dot(n,normalize(vec3(-.55,.8,.28))),0.);
-        fragColor.rgb *= .025 + .68*light*light + .45*pow(1.-abs((mat3(view)*n).z),3.);
+        vec3 sun = shape == 12u && sceneSky.w > 0. ? sceneSun.xyz : normalize(vec3(-.55,.8,.28));
+        float light = max(dot(n,sun),0.);
+        float rim = pow(max(0.,1.-abs((mat3(view)*n).z)),3.);
+        if (shape == 12u) {
+            fragColor.rgb *= .23 + .77*light + .5*rim;
+        } else {
+            fragColor.rgb *= .025 + .68*light*light + .45*rim;
+        }
     } else {
         vec2 up = vec2(0.0, 1.0);
         if (shape == 1u || shape == 3u) {
@@ -76,5 +125,4 @@ void main() {
         center.xy += mat2(up.y,-up.x,up.x,up.y) * offset;
     }
     gl_Position = projection * center;
-    fragTexCoords = UV0;
 }

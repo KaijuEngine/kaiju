@@ -43,7 +43,9 @@ func (w *Workspace) inspectorFuncs() map[string]func(*document.Element) {
 		"fxSubmit":       w.submitInspector,
 		"fxPage":         w.inspectorPage,
 		"fxOrder":        w.orderMotion,
-		"fxTexture":      func(*document.Element) { w.pickTexture(false) },
+		"fxMesh":         func(*document.Element) { w.pickAsset("Mesh", false) },
+		"fxClearMesh":    func(*document.Element) { w.editLayer(func(l *vfx.Layer) { l.Appearance.Mesh = "" }) },
+		"fxTexture":      func(*document.Element) { w.pickAsset("Texture", false) },
 		"fxClearTexture": func(*document.Element) { w.editLayer(clearTexture) },
 		"fxChannel": func(e *document.Element) {
 			w.inspector.channel, w.inspector.key = e.UI.ToSelect().Value(), 0
@@ -91,6 +93,13 @@ func (s *inspectorState) fields(l *vfx.Layer) map[string]any {
 	vector("Velocity", &l.Velocity)
 	vector("Spread", &l.Spread)
 	vector("Accel", &l.Acceleration)
+	if a.Shape == "beam" || a.Shape == "ribbon" {
+		fields["Segments"] = &a.Segments
+	}
+	if a.Shape == "beam" {
+		vector("Target", &a.Target)
+		fields["Coil"], fields["Turns"] = &a.Coil, &a.Turns
+	}
 	if s.burst < len(e.Bursts) {
 		b := &e.Bursts[s.burst]
 		fields["BurstAt"], fields["BurstTime"], fields["BurstSize"] = &b.At, &b.Time, &b.Count
@@ -163,6 +172,15 @@ func (w *Workspace) refreshInspector() {
 		w.fx("Turbulence").UI.SetVisibility(l.Motion[s.motion].Type == "turbulence")
 	}
 	texture := l.Appearance.Texture
+	shape := l.Appearance.Shape
+	w.fx("MeshRow").UI.SetVisibility(shape == "mesh")
+	w.fx("Mesh").InnerLabel().SetText(cmp.Or(l.Appearance.Mesh, "Built-in gem"))
+	w.fx("Beam").UI.SetVisibility(shape == "beam")
+	w.fx("Strip").UI.SetVisibility(shape == "beam" || shape == "ribbon")
+	w.fx("AspectRow").UI.SetVisibility(shape != "beam" && shape != "ribbon" && shape != "light")
+	w.fx("BlendRow").UI.SetVisibility(shape != "light" && shape != "distortion")
+	w.fx("SoftRow").UI.SetVisibility(shape != "light")
+	w.fx("TextureRow").UI.SetVisibility(shape != "light")
 	w.fx("Texture").InnerLabel().SetText(cmp.Or(texture, "Choose"))
 	w.fx("Flipbook").UI.SetVisibility(texture != "")
 	// The marker strings are also the exact dropdown values. Select by
@@ -218,7 +236,7 @@ func (w *Workspace) submitInspector(e *document.Element) {
 		text = strings.TrimSpace(e.UI.ToInput().Text())
 	}
 	if id == "Shape" && text == "sprite" && current.Appearance.Texture == "" {
-		w.pickTexture(true)
+		w.pickAsset("Texture", true)
 		return
 	}
 	next := current.Clone(current.Name)
@@ -231,6 +249,10 @@ func (w *Workspace) submitInspector(e *document.Element) {
 }
 
 func (s *inspectorState) setField(l *vfx.Layer, id, value string) error {
+	if id == "Shape" && l.Appearance.Shape != value {
+		setShape(l, value)
+		return nil
+	}
 	if id == "Type" && s.motion < len(l.Motion) {
 		l.Motion[s.motion] = defaultMotion(value)
 		return nil
@@ -258,7 +280,33 @@ func (s *inspectorState) setField(l *vfx.Layer, id, value string) error {
 	default:
 		return fmt.Errorf("unknown inspector field")
 	}
+	// A helix needs a nonzero radius and turn count in the same edit.
+	if err == nil && (id == "Coil" || id == "Turns") {
+		a := &l.Appearance
+		if id == "Coil" && a.Coil == 0 || id == "Turns" && a.Turns == 0 {
+			a.Coil, a.Turns = 0, 0
+		} else {
+			a.Coil, a.Turns = cmp.Or(a.Coil, .15), cmp.Or(a.Turns, 3)
+			if a.Segments == 1 {
+				a.Segments = 0
+			}
+		}
+	}
 	return err
+}
+
+func setShape(l *vfx.Layer, shape string) {
+	a := &l.Appearance
+	a.Mesh, a.Segments, a.Coil, a.Turns, a.Target = "", 0, 0, 0, matrix.Vec3{}
+	a.Shape = shape
+	switch shape {
+	case "beam":
+		a.Target = matrix.Vec3{2, 1, 0}
+	case "light":
+		clearTexture(l)
+		a.SoftDistance = 0
+		l.Capacity = 1
+	}
 }
 
 func inspectorNumber(text string) (matrix.Float, error) {
@@ -277,18 +325,22 @@ func clearTexture(l *vfx.Layer) {
 	}
 }
 
-func (w *Workspace) pickTexture(sprite bool) {
+func (w *Workspace) pickAsset(kind string, sprite bool) {
 	w.ed.BlurInterface()
-	_, err := content_selector.Show(w.Host, "Texture", w.ed.Cache(), func(id string) {
+	_, err := content_selector.Show(w.Host, kind, w.ed.Cache(), func(id string) {
 		w.ed.FocusInterface()
 		w.editLayer(func(l *vfx.Layer) {
+			if kind == "Mesh" {
+				l.Appearance.Mesh = id
+				return
+			}
 			if id == "" {
 				clearTexture(l)
 				return
 			}
 			l.Appearance.Texture = id
 			if sprite {
-				l.Appearance.Shape = "sprite"
+				setShape(l, "sprite")
 			}
 		})
 	}, func() {

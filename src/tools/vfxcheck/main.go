@@ -70,7 +70,7 @@ func check(out io.Writer, path string, data []byte, expand, asJSON bool) error {
 			vfx.Report
 		}{path, report})
 	}
-	fmt.Fprintf(out, "%s: %s, %d layers, %d reserved sprites\n", path, report.Name, len(report.Layers), report.Capacity)
+	fmt.Fprintf(out, "%s: %s, %d layers, %d particle slots, %d render slots including strips\n", path, report.Name, len(report.Layers), report.Capacity, report.RenderCapacity)
 	for _, l := range report.Layers {
 		if l.Peak > uint64(l.Capacity) {
 			fmt.Fprintf(out, "  %q may drop births: capacity %d, estimated peak %d\n", l.Name, l.Capacity, l.Peak)

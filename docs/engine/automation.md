@@ -122,8 +122,9 @@ return report
 - Read `schema()` for JSON Schema text, `source()` for the authored JSON and
   `inspect{layer="Echo"}` for an expanded layer. The summary includes capacity,
   estimated peak births, markers and a source revision. Use `validate{source=...}`
-  for a standalone check. Compilation reports texture references. Binding
-  textures requires the live renderer.
+  for a standalone check. Compilation reports texture and mesh references
+  and the expanded `renderCapacity` including strip segments. Binding
+  project assets requires the live renderer.
 - `create{source=...}` and `replace{source=...}` take a complete JSON string
   or Lua table. `add{name="Mist",recipe="builtin/smoke"}` appends a layer.
   `remove{layer="Mist"}` removes it. Each change must compile. Patch objects
@@ -137,6 +138,13 @@ return report
   `kaiju.history.redo()` use VFX history. Call each in a separate script.
 - In the live editor, `kaiju.vfx.seek{time=1.4,solo="Echo"}` pauses and
   isolates Echo. Use `solo={}` to clear solos and `playing=true` to resume.
+
+Try the [Helix study](../examples/automation/helix.lua) in a fresh workspace.
+It builds a beam, coil, trails, mesh burst, decal, refraction and a point light
+using the same recipes as the inspector. To change winding in an open study,
+run `local fx=kaiju.vfx; fx.current(); fx.patch{layer="Spiral",set={appearance={turns=-2,coil=0.35}}}; fx.preview{}`.
+Headless captures show approximate mesh and decal silhouettes and expanded
+strips. Use live capture for opaque depth, project assets, distortion and lights.
   Existing mute settings still apply. Run seek separately from edits.
 
 ### Compare and measure

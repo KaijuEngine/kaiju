@@ -35,6 +35,7 @@ type Workspace struct {
 	inspector       inspectorState
 	selected        int
 	origin          matrix.Vec3
+	floor           previewFloor
 	restoreCamera   func()
 	grid            bool
 	previousView    editor_stage_view.StageViewportKind
@@ -89,6 +90,13 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 				w.message("Exposure must be between 0.01 and 16")
 			}
 			e.UI.ToInput().SetTextWithoutEvent(fmt.Sprint(w.exposure))
+		},
+		"floor": func(e *document.Element) {
+			labels := [...]string{floorAuto: "Floor auto", floorOff: "Floor off", floorOn: "Floor on"}
+			w.floor.mode = (w.floor.mode + 1) % len(labels)
+			e.InnerLabel().SetText(labels[w.floor.mode])
+			w.floor.failed = false
+			w.syncFloor()
 		},
 		"grid":         func(_ *document.Element) { v := w.ed.StageView(); v.SetGridVisible(!v.IsGridVisible()) },
 		"newEffect":    func(_ *document.Element) { w.confirmReplace(func() { w.newEffect() }) },
@@ -174,6 +182,7 @@ func (*Workspace) UpdateViewportTool(*editor_stage_view.StageView) bool { return
 func (w *Workspace) Close() {
 	w.capture.Close()
 	w.endComparison()
+	w.floor.hide()
 	w.shift = nil
 	w.inspector.drag = nil
 	if w.restoreCamera != nil {
@@ -199,6 +208,9 @@ func (w *Workspace) Shutdown() {
 		w.ed.Events().OnRequestOpenEffect.Remove(w.subscription)
 	}
 	w.player.close()
+	if w.floor.data != nil {
+		w.floor.data.Destroy()
+	}
 	w.CommonShutdown()
 	*w = Workspace{}
 }
@@ -241,6 +253,7 @@ func (w *Workspace) Update(dt float64) {
 		return
 	}
 	if w.capture != nil {
+		w.syncFloor()
 		w.capture.player.update(0, w.origin)
 		return
 	}
@@ -252,6 +265,7 @@ func (w *Workspace) Update(dt float64) {
 			w.original.update(0, w.origin)
 		}
 	}
+	w.syncFloor()
 	w.player.update(dt, w.origin)
 	w.updatePlayhead()
 	w.readout -= dt

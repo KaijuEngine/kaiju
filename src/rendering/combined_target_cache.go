@@ -24,6 +24,7 @@ type combinedTargetDrawEntry struct {
 	signature string
 	drawings  Drawings
 	lastUsed  uint64
+	alternate *combinedTargetDrawEntry
 }
 
 // Retire inactive signatures at a frame boundary. Evicting during Prepare
@@ -31,7 +32,8 @@ type combinedTargetDrawEntry struct {
 func (c *combinedTargetDrawCache) beginFrame(device *GPUDevice) {
 	c.frame++
 	for key, entry := range c.entries {
-		if c.frame-entry.lastUsed > maxFramesInFlight {
+		if c.frame-entry.lastUsed > maxFramesInFlight &&
+			(entry.alternate == nil || c.frame-entry.alternate.lastUsed > maxFramesInFlight) {
 			entry.Destroy(device)
 			delete(c.entries, key)
 		}
@@ -69,6 +71,25 @@ func (c *combinedTargetDrawCache) Prepare(device *GPUDevice, signature string, s
 		lastUsed:  c.frame,
 	}
 	entry.build(device, specs, combineMat, culler)
+	// A burst can sleep for much longer than the in-flight window. Keep its
+	// warmed drawing while the same scene is still being presented, without
+	// running its GPU pass on empty frames. Pair only on a cache miss.
+	if specs[0].distortion != nil && len(signature) > distortionSignatureBytes {
+		entry.alternate = c.entries[signature[:len(signature)-distortionSignatureBytes]]
+	} else if specs[0].distortion == nil {
+		for key, other := range c.entries {
+			if len(key) == len(signature)+distortionSignatureBytes && key[:len(signature)] == signature &&
+				(entry.alternate == nil || other.lastUsed > entry.alternate.lastUsed) {
+				entry.alternate = other
+			}
+		}
+	}
+	if other := entry.alternate; other != nil {
+		if old := other.alternate; old != nil {
+			old.alternate = nil
+		}
+		other.alternate = entry
+	}
 	c.entries[signature] = entry
 	return entry, nil
 }
@@ -131,11 +152,13 @@ func (e *combinedTargetDrawEntry) build(device *GPUDevice, specs []combinedTarge
 		m := matrix.Mat4Identity()
 		m.Scale(matrix.Vec3{1, 1, 1})
 		sd.SetModel(m)
-		mat := combineMat.CreateInstance([]*Texture{
-			specs[i].color,
-			specs[i].position,
-			specs[i].normal,
-		})
+		// All quads in this view share a pipeline layout. Only the scene
+		// quad reads the optional fourth sampler.
+		textures := []*Texture{specs[i].color, specs[i].position, specs[i].normal}
+		if offsets := specs[i].distortion; offsets != nil {
+			textures = append(textures, offsets)
+		}
+		mat := combineMat.CreateInstance(textures)
 		e.drawings.AddDrawing(Drawing{
 			Material:   mat,
 			Mesh:       mesh,

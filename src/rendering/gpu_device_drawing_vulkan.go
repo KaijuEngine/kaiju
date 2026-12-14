@@ -820,6 +820,22 @@ type combinedTargetSpec struct {
 	color         *Texture
 	position      *Texture
 	normal        *Texture
+	distortion    *Texture
+}
+
+const distortionPass = "vfx_distortion"
+const distortionSignatureBytes = 2 * 8 // texture pointer and image view as uint64
+
+// Look only at this view's submitted passes. A cached image may belong to
+// another viewport, or to a previous frame in which the effect was visible.
+func distortionOffsets(passes []*RenderPass) *Texture {
+	for _, p := range passes {
+		if p.construction.Name == distortionPass {
+			image, _ := p.SelectOutputAttachmentWithSuffix(".offset")
+			return image
+		}
+	}
+	return nil
 }
 
 func (g *GPUDevice) combinedTargetSpecs(passes []*RenderPass) []combinedTargetSpec {
@@ -830,6 +846,7 @@ func (g *GPUDevice) combinedTargetSpecs(passes []*RenderPass) []combinedTargetSp
 		return nil
 	}
 	specs := g.Painter.drawScratch.specs[:0]
+	offsets := distortionOffsets(passes)
 	for i, p := range passes {
 		if p.construction.SkipCombine {
 			continue
@@ -853,6 +870,7 @@ func (g *GPUDevice) combinedTargetSpecs(passes []*RenderPass) []combinedTargetSp
 			color:         tex,
 			position:      pTex,
 			normal:        nTex,
+			distortion:    offsets,
 		})
 	}
 	return specs
@@ -883,6 +901,13 @@ func appendCombinedTargetSignature(dst []byte, specs []combinedTargetSpec) []byt
 			}
 		}
 	}
+	// A single offset field is shared by the whole view. Leave the original
+	// scene key as a prefix so the cache can pair the two pipeline variants.
+	if len(specs) != 0 && specs[0].distortion != nil {
+		t := specs[0].distortion
+		dst = binary.LittleEndian.AppendUint64(dst, uint64(uintptr(unsafe.Pointer(t))))
+		dst = binary.LittleEndian.AppendUint64(dst, uint64(uintptr(t.TextureId.View.Handle)))
+	}
 	return dst
 }
 
@@ -896,7 +921,11 @@ func (g *GPUDevice) prepCombinedTargets(passes []*RenderPass) *combinedTargetDra
 	scratch.specs = specs
 	defer clear(specs)
 	scratch.signature = appendCombinedTargetSignature(scratch.signature[:0], specs)
-	combineMat, err := g.Painter.caches.MaterialCache().Material(assets.MaterialDefinitionCombine)
+	id := assets.MaterialDefinitionCombine
+	if specs[0].distortion != nil {
+		id = assets.MaterialDefinitionCombineDistortion
+	}
+	combineMat, err := g.Painter.caches.MaterialCache().Material(id)
 	if err != nil {
 		slog.Error("failed to load the combine material", "error", err)
 		return nil

@@ -60,12 +60,17 @@ type Appearance struct {
 	Blend        string         `json:"blend,omitempty"`
 	SoftDistance matrix.Float   `json:"softDistance,omitempty"`
 	Texture      string         `json:"texture,omitempty"`
+	Mesh         string         `json:"mesh,omitempty"` // project mesh ID, or the built-in gem when empty
 	Flipbook     Flipbook       `json:"flipbook,omitzero"`
 	Size         []matrix.Float `json:"size"`
 	Aspect       matrix.Float   `json:"aspect,omitempty"`
 	Color        []string       `json:"color"`
 	Opacity      []matrix.Float `json:"opacity,omitempty"`
 	Emission     matrix.Float   `json:"emission,omitempty"`
+	Target       matrix.Vec3    `json:"target,omitzero"`    // beam endpoint relative to the emitter plus layer offset
+	Turns        matrix.Float   `json:"turns,omitempty"`    // signed revolutions along a coiled beam
+	Coil         matrix.Float   `json:"coil,omitempty"`     // beam helix radius
+	Segments     int            `json:"segments,omitempty"` // beam subdivisions or ribbon history in ticks
 }
 
 // Flipbook plays a row-major sprite sheet once over each particle's lifetime.
@@ -87,6 +92,12 @@ const (
 	arcShape
 	shardShape
 	shockwaveShape
+	beamShape
+	ribbonShape
+	meshShape
+	decalShape
+	distortionShape
+	lightShape
 )
 
 func (a Appearance) renderMode() (matrix.Float, error) {
@@ -113,6 +124,21 @@ func (a Appearance) renderMode() (matrix.Float, error) {
 		mode = shardShape
 	case "shockwave":
 		mode = shockwaveShape
+	case "beam":
+		mode = beamShape
+	case "ribbon":
+		mode = ribbonShape
+	case "mesh":
+		mode = meshShape
+	case "decal":
+		mode = decalShape
+	case "distortion":
+		mode = distortionShape
+	case "light":
+		if a.Texture != "" || a.SoftDistance != 0 {
+			return 0, fmt.Errorf("light layers cannot sample textures or depth")
+		}
+		mode = lightShape
 	case "sprite":
 		if a.Texture == "" {
 			return 0, fmt.Errorf("appearance.shape sprite requires a texture")
@@ -146,7 +172,7 @@ type sample struct {
 }
 
 type layerPlan struct {
-	name, texture                          string
+	name, texture, mesh                    string
 	additive                               bool
 	capacity                               int
 	rate                                   float64
@@ -156,15 +182,17 @@ type layerPlan struct {
 	seed                                   uint64
 	emission                               emissionPlan
 	motion                                 []motionPlan
+	strip                                  stripPlan
 	curve                                  [samples]sample
 }
 
 // Plan owns its baked curves and never retains the author's slices.
 type Plan struct {
-	name     string
-	layers   []layerPlan
-	wind     matrix.Vec3
-	capacity int
+	renderCapacity int
+	name           string
+	layers         []layerPlan
+	wind           matrix.Vec3
+	capacity       int
 }
 
 func (p *Plan) Name() string            { return p.name }
@@ -172,13 +200,19 @@ func (p *Plan) Layers() int             { return len(p.layers) }
 func (p *Plan) LayerName(i int) string  { return p.layers[i].name }
 func (p *Plan) LayerCapacity(i int) int { return p.layers[i].capacity }
 func (p *Plan) Texture(i int) string    { return p.layers[i].texture }
+func (p *Plan) Mesh(i int) string       { return p.layers[i].mesh }
+func (p *Plan) MeshParticle(i int) bool { return int(p.layers[i].shape)&15 == meshShape }
+func (p *Plan) Decal(i int) bool        { return int(p.layers[i].shape)&15 == decalShape }
+func (p *Plan) Distortion(i int) bool   { return int(p.layers[i].shape)&15 == distortionShape }
+func (p *Plan) Light(i int) bool        { return int(p.layers[i].shape)&15 == lightShape }
 func (p *Plan) Additive(i int) bool     { return p.layers[i].additive }
 
 // FullQuad selects the four-vertex mesh for rectangular artwork and tiny
 // streaks. Other shapes can trim the transparent corners of the quad.
 func (p *Plan) FullQuad(i int) bool {
 	shape := int(p.layers[i].shape) & 15
-	return shape == spriteShape || shape == sparkShape || shape == arcShape
+	return shape == spriteShape || shape == sparkShape || shape == arcShape ||
+		shape == beamShape || shape == ribbonShape || shape == decalShape
 }
 
 func (p *Plan) Shard(i int) bool  { return int(p.layers[i].shape)&15 == shardShape }
@@ -218,6 +252,10 @@ func Compile(e Effect) (*Plan, error) {
 			return nil, fmt.Errorf("vfx: layers[%d] %q: %w", i, l.Name, err)
 		}
 		p.capacity += l.Capacity
+		p.renderCapacity += l.Capacity * max(1, p.layers[i].strip.segments)
+		if p.renderCapacity > MaxParticles {
+			return nil, fmt.Errorf("vfx: layers[%d] %q: render capacity including strip segments exceeds %d", i, l.Name, MaxParticles)
+		}
 	}
 	return p, nil
 }
@@ -256,15 +294,28 @@ func (p *layerPlan) compile(l Layer, seed uint64, markers map[string]matrix.Floa
 		seed = (seed ^ uint64(l.Name[i])) * 1099511628211
 	}
 	a := l.Appearance
+	if a.Mesh != "" {
+		id, key, submesh := strings.Cut(a.Mesh, "#mesh=")
+		if a.Shape != "mesh" || strings.ContainsAny(a.Mesh, "/\\:") || id == "." || id == ".." ||
+			id == "" || strings.TrimSpace(id) != id || submesh && (strings.TrimSpace(key) == "" || strings.Contains(key, "#mesh=")) {
+			return fmt.Errorf("appearance.mesh must be a project mesh ID or primitive on a mesh layer")
+		}
+	}
+	if a.Shape == "light" && l.Capacity != 1 {
+		return fmt.Errorf("a light layer reserves one point light, set capacity to 1")
+	}
 	*p = layerPlan{
 		name: l.Name, capacity: l.Capacity, rate: float64(l.Rate), lifetime: l.Lifetime,
 		offset: l.Offset, radius: l.Radius, velocity: l.Velocity, spread: l.Spread,
 		acceleration: l.Acceleration, windResponse: l.WindResponse,
-		texture: a.Texture, aspect: a.Aspect, seed: seed,
+		texture: a.Texture, mesh: a.Mesh, aspect: a.Aspect, seed: seed,
 		emission: emission, motion: motion,
 	}
 	p.additive = a.Blend == "additive"
 	if p.shape, err = a.renderMode(); err != nil {
+		return err
+	}
+	if err := p.strip.compile(a, l.Capacity); err != nil {
 		return err
 	}
 	if a.Texture != "" && (strings.ContainsAny(a.Texture, "/\\:") || a.Texture == ".." || a.Texture == ".") {

@@ -208,7 +208,9 @@ func profileVFX(ctx context.Context, data []byte, a Args) (any, error) {
 			visible += n
 		}
 		layers[i] = Args{"name": s.plan.LayerName(i), "capacity": s.plan.LayerCapacity(i), "visible": s.visible[i], "live": n, "peakLive": s.peak[i], "dropped": missed}
-		if n != 0 {
+		sprites = s.player.RenderSprites(i)
+		layers[i]["renderInstances"] = len(sprites)
+		if len(sprites) != 0 {
 			// Match the renderer's facing-independent half-diagonal bounds.
 			lo, hi := matrix.Vec3Inf(1), matrix.Vec3Inf(-1)
 			for j := range sprites {
@@ -217,6 +219,9 @@ func profileVFX(ctx context.Context, data []byte, a Args) (any, error) {
 				}
 				sprite := &sprites[j]
 				r := matrix.Sqrt(sprite.Width*sprite.Width+sprite.Height*sprite.Height) * .5
+				if s.plan.Light(i) {
+					r = sprite.Width
+				}
 				ext := matrix.Vec3{r, r, r}
 				lo = matrix.Vec3Min(lo, sprite.Position.Subtract(ext))
 				hi = matrix.Vec3Max(hi, sprite.Position.Add(ext))
@@ -234,7 +239,7 @@ func profileVFX(ctx context.Context, data []byte, a Args) (any, error) {
 	}
 	return Args{
 		"name": s.plan.Name(), "time": o.Times[0], "ticks": len(timings),
-		"capacity": s.plan.Capacity(), "live": live, "visible": visible, "peakLive": s.peakLive, "dropped": dropped, "layers": layers,
+		"capacity": s.plan.Capacity(), "renderCapacity": s.plan.RenderCapacity(), "live": live, "visible": visible, "peakLive": s.peakLive, "dropped": dropped, "layers": layers,
 		"measurement": "Single-thread CPU Step from tick zero, excluding setup, bounds and rendering",
 		"cpuTotalNs":  total.Nanoseconds(), "cpuMeanNs": total.Nanoseconds() / int64(len(timings)),
 		"cpuP95Ns": timings[(95*len(timings)-1)/100].Nanoseconds(),
@@ -273,8 +278,11 @@ func captureVFX(ctx context.Context, data []byte, a Args) (mcp.Result, error) {
 				if !selected || s.plan.Additive(j) != additive {
 					continue
 				}
-				sprites := s.player.Sprites(j)
-				live += len(sprites)
+				live += len(s.player.Sprites(j))
+				if s.plan.Light(j) || s.plan.Distortion(j) {
+					continue
+				}
+				sprites := s.player.RenderSprites(j)
 				shape := s.layers[j].Appearance.Shape
 				for k, sprite := range sprites {
 					if k%1024 == 0 && ctx.Err() != nil {
@@ -301,7 +309,7 @@ func captureVFX(ctx context.Context, data []byte, a Args) (mcp.Result, error) {
 		return mcp.Result{}, err
 	}
 	result := Args{"target": "vfx", "name": s.plan.Name(), "renderer": "CPU sprite diagnostic",
-		"limitations": "Approximate masks and blending. No project textures, scene depth or post-processing. Use editor capture for final appearance.",
+		"limitations": "Approximate geometry, decals and blending. No project textures, scene depth, lights, distortion or post-processing. Use editor capture for final appearance.",
 		"width":       o.Width, "height": o.Height, "columns": o.Columns, "rows": o.Rows(), "frames": frames,
 		"lookAt": o.LookAt, "span": o.Span, "solo": o.Solo}
 	if len(frames) == 1 {
@@ -342,6 +350,14 @@ func (o *VFXOptions) drawSprite(ctx context.Context, pixels []vfxPixel, w, h int
 		if v := vfxProject(s.Velocity); v.Length() > .01 {
 			up = v.Normal()
 		}
+	case "beam", "ribbon":
+		axis := vfxProject(s.Velocity)
+		s.Height = axis.Length()
+		if s.Height > 0 {
+			up = axis.Normal()
+		}
+	case "decal":
+		s.Height = s.Width * .342020
 	case "sigil", "shockwave":
 		s.Height *= .342020
 	case "arc":
@@ -357,7 +373,7 @@ func (o *VFXOptions) drawSprite(ctx context.Context, pixels []vfxPixel, w, h int
 		if s.Height > 0 {
 			up = axis.Normal()
 		}
-	case "shard":
+	case "shard", "mesh":
 		angle := s.Spin * (.48 + .75*s.Age)
 		up = matrix.Vec2{matrix.Sin(angle), matrix.Cos(angle)}
 	}
@@ -421,9 +437,11 @@ func vfxMask(shape string, x, y, age, phase matrix.Float) matrix.Float {
 	case "arc":
 		d := x - (.19*matrix.Sin(19*y+70*phase)+.06*matrix.Sin(62*y+age))*(1-y*y)
 		return 1 - 15*matrix.Abs(d)
-	case "shard":
+	case "beam", "ribbon":
+		return 1 - x*x
+	case "shard", "mesh":
 		return 1 - matrix.Abs(x) - matrix.Abs(y)
-	case "shockwave":
+	case "shockwave", "decal":
 		return 1 - 9*matrix.Abs(r-.66)
 	default: // glow and spark
 		return (1 - r) * (1 - r) * (1 - r)

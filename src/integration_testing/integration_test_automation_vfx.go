@@ -132,6 +132,16 @@ func automationVFX(host *engine.Host) {
 				check(editor.IntegrationVFXClip(ctx, h, path))
 				run(`local d=kaiju.vfx.current();assert(d.time==2.25 and not d.playing and #d.layers==15)`)
 			}
+			run(`local f=kaiju.vfx; f.current(); f.save{path="Content/Violet.vfx"}`)
+			helix, err := os.ReadFile("docs/examples/automation/helix.lua")
+			check(err)
+			sheet = run(string(helix))
+			check(os.WriteFile("integration_test_vfx_helix.png", sheet.PNG, 0600))
+			run(`local f=kaiju.vfx
+   assert(#f.current().layers==7)
+   f.patch{layer="Spiral",set={appearance={turns=-2,coil=0.38}}}
+   f.preview{time=0.8,playing=false}`)
+			run(`local f=kaiju.vfx; f.current(); assert(f.inspect{layer="Spiral"}.layer.appearance.turns==-2)`)
 			cancel()
 			host.RunOnMainThread(func() { cleanup(); os.RemoveAll(root); fmt.Println("automation-vfx passed"); os.Exit(0) })
 		}()

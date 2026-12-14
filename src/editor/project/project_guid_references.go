@@ -210,7 +210,9 @@ func unsupportedGuidReference(kind string, data []byte, id string) (bool, error)
 		if err != nil {
 			return false, err
 		}
-		return slices.Contains(report.Textures, id), nil
+		return slices.Contains(report.Textures, id) || slices.ContainsFunc(report.Meshes, func(ref string) bool {
+			return kaiju_mesh.ParseMeshRef(ref).Asset == id
+		}), nil
 	case "RenderGraph", "RenderPass":
 		// The editor graph package imports project. Inspect its serialized fields
 		// here without depending on that workspace or instantiating any UI.

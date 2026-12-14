@@ -72,7 +72,7 @@
         "recipe": {
           "description": "Start with a built-in or local recipe. Override individual layer, emission or appearance fields. Arrays and flipbook replace the complete value.",
           "anyOf": [
-            { "enum": ["builtin/smoke", "builtin/sparks", "builtin/spiral", "builtin/shockwave"] },
+            { "enum": ["builtin/smoke", "builtin/sparks", "builtin/spiral", "builtin/shockwave", "builtin/beam", "builtin/ribbon", "builtin/mesh", "builtin/decal", "builtin/distortion", "builtin/light"] },
             { "$ref": "#/$defs/localName" }
           ]
         },
@@ -201,19 +201,24 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "shape": { "enum": ["glow", "flame", "smoke", "spark", "sigil", "orb", "sprite", "arc", "shard", "shockwave"] },
+        "shape": { "enum": ["glow", "flame", "smoke", "spark", "sigil", "orb", "sprite", "arc", "shard", "shockwave", "beam", "ribbon", "mesh", "decal", "distortion", "light"] },
+        "target": { "$ref": "#/$defs/vector", "description": "Nonzero beam endpoint relative to the emitter plus layer offset." },
+        "turns": { "type": "number", "minimum": -128, "maximum": 128, "description": "Signed helix turns along the beam. Pair with coil." },
+        "coil": { "type": "number", "minimum": 0, "description": "Beam helix radius in world units." },
+        "segments": { "type": "integer", "minimum": 0, "maximum": 256, "description": "Beam subdivisions or ribbon history in ticks. Zero selects automatic sizing." },
+        "mesh": { "type": "string", "not": { "anyOf": [{ "enum": [".", ".."] }, { "pattern": "[/\\\\:]" }] }, "description": "Mesh particle content ID, or empty for the built-in gem." },
         "blend": { "enum": ["weighted", "additive", ""], "description": "Weighted transparency by default. Additive layers brighten the resolved scene." },
         "softDistance": {
           "description": "Fade near opaque geometry over this many world units. Zero disables soft particles.",
           "type": "number", "anyOf": [{ "const": 0 }, { "minimum": 0.0001, "maximum": 1000 }]
         },
         "texture": {
-          "description": "Project texture ID. Required for sprite and flipbook. Procedural shapes use the red channel as a mask.",
+          "description": "Project texture ID. Required for sprite and flipbook. Sprite, mesh and decal use RGBA. Other textured shapes use red as a mask. Light does not accept textures.",
           "type": "string", "not": { "anyOf": [{ "enum": [".", ".."] }, { "pattern": "[/\\\\:]" }] }
         },
         "flipbook": { "$ref": "#/$defs/flipbook" },
         "size": {
-          "description": "Width in world units. Keys are evenly spaced over particle life.",
+          "description": "Width in world units, or radius for a light. Keys are evenly spaced over particle life.",
           "type": "array", "minItems": 1, "maxItems": 256, "items": { "type": "number", "minimum": 0 }
         },
         "aspect": { "type": "number", "minimum": 0, "description": "Height divided by width. Zero or omitted uses 1." },
@@ -225,7 +230,7 @@
           "description": "Alpha keys evenly spaced over particle life. Empty or omitted uses 1.",
           "type": "array", "maxItems": 256, "items": { "type": "number", "minimum": 0, "maximum": 1 }
         },
-        "emission": { "type": "number", "minimum": 0, "description": "HDR color multiplier. Zero or omitted uses 1." }
+        "emission": { "type": "number", "minimum": 0, "description": "HDR color multiplier. For white distortion this sets peak displacement in pixels per axis, capped at 64. Zero or omitted uses 1." }
       }
     },
     "flipbook": {

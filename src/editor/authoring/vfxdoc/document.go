@@ -282,7 +282,7 @@ func (d *Document) Recipe(index int) string {
 }
 
 func (d *Document) Recipes() []string {
-	names := []string{"builtin/shockwave", "builtin/smoke", "builtin/sparks", "builtin/spiral"}
+	names := vfx.Recipes()
 	return append(names, slices.Sorted(maps.Keys(d.source.Recipes))...)
 }
 

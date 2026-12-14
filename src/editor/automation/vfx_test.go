@@ -84,6 +84,18 @@ func TestVFXSession(t *testing.T) {
 	}
 }
 
+func TestHelixRecipeSession(t *testing.T) {
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{}).Handler()
+	sample, err := os.ReadFile("../../../docs/examples/automation/helix.lua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result := run(t, h, string(sample)); len(result.PNG) == 0 {
+		t.Fatal("missing helix diagnostic")
+	}
+}
+
 func TestVFXIsolation(t *testing.T) {
 	root, o := contentProject(t)
 	h := Session("headless", o, Permissions{Save: true}).Handler()
