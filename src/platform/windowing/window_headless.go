@@ -15,9 +15,14 @@ import "kaijuengine.com/platform/hid"
 // &Window{} has a 0 x 0 client area, which the engine treats as a minimized
 // window, and its client size is otherwise only set by the platform.
 //
-// Only the CPU-side state is real: the size never changes, no events arrive,
-// and methods that reach the platform (Poll, SetSize, SetPosition, Destroy,
-// cursor, clipboard and DPI queries, dialogs) must not be called.
+// Only the CPU-side state is real: the size never changes and no events
+// arrive. Cursor changes, CSS cursors included, reach no platform, and display
+// queries (DotsPerMillimeter, SizeMM, ScreenSizeMM, the monitor queries)
+// report one standard 96 DPI display the size of the window, so UI code that
+// changes the cursor or measures the display runs headless on every platform.
+// A bare &Window{} behaves the same way, at 0 x 0. Other methods that reach
+// the platform (Poll, SetSize, SetPosition, Destroy, clipboard, dialogs) must
+// not be called.
 func NewHeadless(width, height int) *Window {
 	w := &Window{
 		Keyboard: hid.NewKeyboard(),
@@ -32,4 +37,15 @@ func NewHeadless(width, height int) *Window {
 	}
 	w.Cursor = hid.NewCursor(&w.Mouse, &w.Touch, &w.Stylus)
 	return w
+}
+
+// headlessDotsPerMillimeter is the density a window without a native window
+// reports: a standard 96 DPI display.
+const headlessDotsPerMillimeter = 96 / 25.4
+
+// headlessSizeMM returns the size of w in millimeters at
+// headlessDotsPerMillimeter, for a window without a native window.
+func (w *Window) headlessSizeMM() (int, int, error) {
+	return int(float64(w.width) / headlessDotsPerMillimeter),
+		int(float64(w.height) / headlessDotsPerMillimeter), nil
 }
