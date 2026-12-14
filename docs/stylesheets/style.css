@@ -71,58 +71,43 @@
 }
 
 /* Homepage content uses the regular MkDocs document shell. */
-.index-logo {
-    width: 100%;
-    background-image: url("https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/kaiju_engine_text_wide_logo.png");
-    background-position: center;
-    background-repeat: no-repeat;
-    background-size: cover;
-    aspect-ratio: 2.9 / 1;
-}
-
-.indexHighlight {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    align-items: center;
-    gap: 2rem;
-    margin-top: 1rem;
-}
-
-.indexHighlight video,
-.indexHighlight img {
+.index-showreel {
     display: block;
     width: 100%;
-    max-width: 100%;
+    aspect-ratio: 16 / 9;
+    margin: 0 auto 1.25rem;
+    background: #000;
 }
 
-.indexHighlight > div:first-child {
-    order: 2;
+.md-typeset h1.index-title {
+    margin-bottom: 0.5em;
+    color: var(--md-default-fg-color);
+    font-weight: 500;
+    text-wrap: balance;
 }
 
-.indexHighlight > div:last-child {
-    order: 1;
+.index-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+
+.index-actions .md-button {
+    text-align: center;
 }
 
 @media (max-width: 768px) {
     .feature-grid {
         grid-template-columns: repeat(2, 1fr);
     }
-
-    .indexHighlight {
-        grid-template-columns: 1fr;
-    }
-
-    .indexHighlight > div:first-child {
-        order: 1;
-    }
-
-    .indexHighlight > div:last-child {
-        order: 2;
-    }
 }
 
 @media (max-width: 480px) {
     .feature-grid {
         grid-template-columns: 1fr;
+    }
+
+    .index-actions .md-button {
+        width: 100%;
     }
 }

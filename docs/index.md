@@ -1,206 +1,70 @@
 ---
-title: Kaiju Engine
-description: Kaiju Engine is an extremely fast, open source game engine and editor written in Go, powered by Vulkan, supporting 2D/3D, physics, UI, and live shader updates.
-keywords: game engine, Go, Vulkan, 2D, 3D, physics, UI, shader, cross-platform
+title: A game engine for artists and AI agents
+description: Build 2D and 3D games in Kaiju's visual editor. Shape a scene by hand, ask an AI agent to make precise edits through MCP, and review the result before saving.
+keywords: Kaiju Engine, game engine, Go, Lua, Vulkan, 2D, 3D, game editor, MCP, AI-assisted game development
 ---
 
-<div class="index-logo" role="img" aria-label="Kaiju Engine"></div>
+<!-- Replace the src with the next showreel's permanent URL. -->
+<video class="index-showreel" controls playsinline preload="metadata" aria-label="Kaiju Engine showreel"
+    src="https://github.com/user-attachments/assets/6e30fd8a-aad2-4a20-9493-c4695eea6119">
+    <a href="https://github.com/KaijuEngine/kaiju#readme">Watch the Kaiju Engine showreel on GitHub</a>
+</video>
 
-# Kaiju Engine
+# A game engine for artists and AI agents {#kaiju-engine .index-title}
 
-An extremely fast, open source game engine and editor, written in [Go](https://go.dev/) and backed by [Vulkan](https://www.vulkan.org/).
+Shape a level in Kaiju's **visual editor**. Ask an **AI agent** to arrange a dozen columns or adjust a single keyframe. Review the change in the same scene, refine it by hand and decide what to save.
 
-Kaiju is a game development platform where game scripting and logic is written in **[Go](https://go.dev/)**, combining the performance of a compiled language with the simplicity of modern syntax. You can work with the **Kaiju Editor**, a visual interface with integrated Go code editing, or use the **Kaiju Engine** directly from Go.
+[Start with the editor](getting_started/start_with_editor.md){.md-button .md-button--primary}
+[Connect an AI agent](engine/automation_mcp.md#choose-a-connection){.md-button}
+{: .index-actions }
 
-The engine supports both **2D and 3D game development**, including physics simulation, particle systems, skeletal animation, a custom UI framework with HTML/CSS support, spatial audio, and live shader updates. Kaiju is designed around fast build times and rapid iteration so you can spend more time creating and less time waiting.
+[Make a game in Go](getting_started/start_without_editor.md) · [Build from source](engine/build_from_source.md) · [Download a release](https://github.com/KaijuEngine/kaiju/releases)
 
-## Getting started
+## Art + AI development
 
-There are two ways to start making games in Kaiju. Both paths use the same runtime, so choose the workflow that suits your project.
+Kaiju is an open source **2D and 3D game engine** written in Go and powered by Vulkan. Use the [Stage workspace](editor/stage.md) to place models, [edit materials](editor/shading.md) and [preview particle effects](editor/vfx.md). You can build and ship a game without an AI connection.
 
-- [Start with the editor](getting_started/start_with_editor.md) for a visual workflow with scene, content, shading, VFX, and UI tools.
-- [Start without the editor](getting_started/start_without_editor.md) to use Kaiju directly from a Go project.
-- [Build Kaiju from source](engine/build_from_source.md) if you want to work on the engine or create your own editor build.
-- [Automate Kaiju with Lua](engine/automation.md) to edit and render a saved project headlessly, or [connect an MCP client](engine/automation_mcp.md) to control the live editor or game. Agents can start with the [documentation index](llms.txt).
-- [Download the latest release](https://github.com/KaijuEngine/kaiju/releases) to get a prebuilt version.
+When you connect an agent through Kaiju's built-in **Model Context Protocol (MCP) server**, it can see your unsaved work and run Lua scripts in the open editor.
 
-A typical first project follows four steps:
+### Fine-tune a moving platform
 
-1. Download Kaiju or build it from source.
-2. Create a project and organize its assets and scenes.
-3. Build your first scene with objects, materials, cameras, UI, physics, and effects.
-4. Write gameplay, systems, behavior, and tools in Go.
+Say you've animated a platform between two docks. The timing feels right, but halfway across, the platform blocks the player's view. To try this yourself, [create the moving platform](engine/automation_animation.md#create-a-moving-platform), open the **Lift** stage and [connect your agent](engine/automation_mcp.md#local-model-clients). Then ask for one change.
 
-## News
+> Inspect the animation on Lift. Lower the middle keyframe by half a unit. Keep both docks, the endpoints and the two-second crossing time unchanged. Show me the new keyframe values and leave the stage unsaved.
 
-Read the [Kaiju Engine blog](blog/index.md) for project updates and engineering deep dives.
+At one second, the platform should now be at `(0, 0.5, 0)`. Review the motion in the editor, fine-tune it by hand or undo the entire Lua edit in one step.
 
-## Editor
+### What else can an agent do?
 
-<div class="indexHighlight">
-	<div>
-		The editor is a testament to the engine's flexibility, because the editor itself is a game running in the engine. Use it to build scenes, inspect content, preview shaders and effects, and play test your project.
-	</div>
-	<div>
-		<video autoplay muted loop playsinline poster="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/editor.apng">
-			<source src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/editor.mp4" type="video/mp4">
-			<img src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/editor.apng" alt="The Kaiju editor">
-		</video>
-	</div>
-</div>
+| Task | Example |
+| --- | --- |
+| [Build a level](engine/automation.md#try-a-stage) | Arrange 12 columns in a courtyard and adjust the same columns by name on later runs. |
+| [Import a mesh](engine/automation_assets.md#import-and-place-a-mesh) | Inspect a model before importing it, then place it in the scene. |
+| [Design a HUD](engine/automation_ui.md#create-and-preview-a-hud) | Preview changes to the HTML and CSS before saving. |
+| [Test gameplay](engine/automation_mcp.md#run-a-gameplay-test) | Replay input and step through a debug game one tick at a time. |
 
-## 2D
+You can also run [Lua scripts](engine/automation.md) from the command line against a saved project. Run `.\kaijuengine.com.exe guide` in PowerShell or `./kaijuengine.com guide` on Linux and macOS for an offline walkthrough. Agents can start with the [documentation index](llms.txt).
 
-<div class="indexHighlight">
-	<div>
-		Making 2D games is as simple as switching the editor to 2D mode. Build with sprites, UI, animation, effects, and Go gameplay code.
-	</div>
-	<div>
-		<video autoplay muted loop playsinline poster="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/2d.apng">
-			<source src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/2d.mp4" type="video/mp4">
-			<img src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/2d.apng" alt="A 2D game in Kaiju">
-		</video>
-	</div>
-</div>
+## Game development in Go and Lua
 
-## 3D
+The Kaiju editor is itself a game running on Kaiju. Write gameplay in **Go or Lua** and give artists controls they can adjust as they build a level.
 
-<div class="indexHighlight">
-	<div>
-		A completely custom-built math library backs Kaiju's native 3D rendering, scenes, lighting, and materials.
-	</div>
-	<div>
-		<video autoplay muted loop playsinline poster="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/3d.apng">
-			<source src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/3d.mp4" type="video/mp4">
-			<img src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/3d.apng" alt="A 3D scene in Kaiju">
-		</video>
-	</div>
-</div>
+- [Write a gameplay component](engine/gameplay_components.md). The Spinner example exposes rotation speed in the inspector so an artist can tune each object independently.
+- [Extend the editor with Lua](editor/plugins.md#try-a-lua-extension). The Create Stairs tool lets a designer adjust the step count, rise and depth, then preview the staircase. Lua extensions reload when you save them.
+- [Choose a project engine](engine/project_engines.md). Pin a shared SDK, keep an editable copy with your game or work from a local checkout.
 
-## Particle systems
+## Performance and profiling
 
-<div class="indexHighlight">
-	<div>
-		Compose multiple particle emitters into reusable systems for visual effects and gameplay feedback.
-	</div>
-	<div>
-		<video autoplay muted loop playsinline poster="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/particle_systems.apng">
-			<source src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/particle_systems.mp4" type="video/mp4">
-			<img src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/particle_systems.apng" alt="Particle effects in Kaiju">
-		</video>
-	</div>
-</div>
+The [Jungle Ruins benchmark](engine/jungle_ruins_benchmark.md) measures how Kaiju renders a Blender scene with over 8 million placements. Explore frame timings and Go allocation counts, repeat the tests on your hardware or [record a Go execution trace](engine/performance_profiling.md) to investigate a slowdown in your own game.
 
-## Animation
+## Build Kaiju from source
 
-<div class="indexHighlight">
-	<div>
-		Use full skeletal skinning, 2D sprite sheets, flip books, and material animations.
-	</div>
-	<div>
-		<video autoplay muted loop playsinline poster="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/animation.apng">
-			<source src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/animation.mp4" type="video/mp4">
-			<img src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/animation.apng" alt="Animation in Kaiju">
-		</video>
-	</div>
-</div>
+Develop on Windows, Linux or macOS and ship to those platforms or Android. Desktop builds need **Go 1.27+** and a Vulkan driver at runtime. With `CGO_ENABLED=0`, you can build without a C compiler. Android packaging requires the NDK.
 
-## UI
+[Check platform prerequisites](engine/build_from_source.md#prerequisites) · [Clone and build Kaiju](https://github.com/KaijuEngine/kaiju#build-kaiju-from-source)
 
-<div class="indexHighlight">
-	<div>
-		Kaiju includes a fast, custom-built, retained-mode UI with the option of using HTML/CSS-like markup. You can create game interfaces and engine tools with the same system.
-	</div>
-	<div>
-		<video autoplay muted loop playsinline poster="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/ui.apng">
-			<source src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/ui.mp4" type="video/mp4">
-			<img src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/ui.apng" alt="Kaiju's custom UI system">
-		</video>
-	</div>
-</div>
-
-## Physics
-
-<div class="indexHighlight">
-	<div>
-		Simulate 3D worlds with physics systems that integrate with Kaiju entities and transforms.
-	</div>
-	<div>
-		<video autoplay muted loop playsinline poster="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/physics.apng">
-			<source src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/physics.mp4" type="video/mp4">
-			<img src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/physics.apng" alt="Physics simulation in Kaiju">
-		</video>
-	</div>
-</div>
-
-## Live shader updates
-
-<div class="indexHighlight">
-	<div>
-		Edit GLSL shader code and visualize changes in real time while you iterate.
-	</div>
-	<div>
-		<video autoplay muted loop playsinline poster="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/live_shader.apng">
-			<source src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/live_shader.mp4" type="video/mp4">
-			<img src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/live_shader.apng" alt="Live shader editing in Kaiju">
-		</video>
-	</div>
-</div>
-
-## Audio
-
-<div class="indexHighlight">
-	<div>
-		Play music and position sounds in 3D with Kaiju’s Go port of SoLoud.
-		<a href="engine/build_from_source/#audio">Check audio output support for your platform.</a>
-	</div>
-	<div>
-		<video autoplay muted loop playsinline poster="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/audio.apng">
-			<source src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/audio.mp4" type="video/mp4">
-			<img src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/audio.apng" alt="Spatial audio in Kaiju">
-		</video>
-	</div>
-</div>
-
-## Cross platform
-
-<div class="indexHighlight">
-	<div>
-		Create on Windows, Linux, and macOS.<br>
-		Deploy to Windows, Linux, macOS, and Android, with more platforms planned.
-	</div>
-	<div>
-		<img src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/cross_platform.png" alt="Platforms supported by Kaiju">
-	</div>
-</div>
-
-## Development velocity
-
-<div class="indexHighlight">
-	<div>
-		Kaiju is designed for a short edit-build-launch loop. Change gameplay, build quickly, launch, test, and keep creating.
-
-		<pre><code>cd src
-go build -tags="debug,editor,filedrop" -o ../ ./
-
-../kaijuengine.com.exe</code></pre>
-	</div>
-	<div>
-		<video autoplay muted loop playsinline poster="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/development_velocity.apng">
-			<source src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/development_velocity.mp4" type="video/mp4">
-			<img src="https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/development_velocity.apng" alt="Kaiju's fast edit, build, and launch workflow">
-		</video>
-	</div>
-</div>
-
-## Sponsor the project
-
-If you like what you see and want to support the project's continued development, please consider [becoming a sponsor](https://github.com/sponsors/BrentFarris).
-
-<iframe src="https://github.com/sponsors/BrentFarris/button" title="Sponsor BrentFarris" height="32" width="114" style="border: 0; border-radius: 6px;"></iframe>
+**Upgrading a project?** The editor is under active development. Check the [breaking changes](https://github.com/KaijuEngine/kaiju#breaking-changes) before opening an older project.
 
 ## Join the community
 
-- [GitHub repository](https://github.com/KaijuEngine/kaiju)
-- [Kaiju creator on X/Twitter](https://twitter.com/ShieldCrush)
-- [Discord server](https://discord.gg/8rFPEu8U52)
+[Kaiju blog](blog/index.md) · [GitHub](https://github.com/KaijuEngine/kaiju) · [Discord](https://discord.gg/8rFPEu8U52) · [Brent Farris on X](https://twitter.com/ShieldCrush) · [Sponsor Kaiju](https://github.com/sponsors/BrentFarris)
