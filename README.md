@@ -1,4 +1,6 @@
-![Kaiju Engine](https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/kaiju_engine_text_wide_logo.png)
+https://github.com/user-attachments/assets/6e30fd8a-aad2-4a20-9493-c4695eea6119
+
+<!-- ![Kaiju Engine](https://github.com/KaijuEngine/kaiju_media_files/raw/refs/heads/master/docs/index.md/kaiju_engine_text_wide_logo.png) -->
 
 # Kaiju Engine
 
