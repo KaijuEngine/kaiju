@@ -101,7 +101,6 @@ type stageRenderViewport struct {
 	geometryMode   rendering.GeometryViewMode
 	viewMode       rendering.RenderViewMode
 	geometryFrozen bool
-	texture        *rendering.Texture
 	bounds         stageViewportBounds
 }
 
@@ -537,11 +536,12 @@ func (v *StageView) bindStageTargetTexture(viewport *stageRenderViewport) {
 		v.setViewportPlaceholderTexture(viewport)
 		return
 	}
-	if tex == viewport.texture {
+	// The same render target may be shown by a new workspace image, or
+	// markup restyling may have restored the image's original texture.
+	if tex == viewport.ui.ToPanel().Background() {
 		return
 	}
 	viewport.ui.ToImage().SetTexture(tex)
-	viewport.texture = tex
 }
 
 func (v *StageView) setViewportPlaceholderTexture(viewport *stageRenderViewport) {
@@ -549,16 +549,14 @@ func (v *StageView) setViewportPlaceholderTexture(viewport *stageRenderViewport)
 		return
 	}
 	if viewport.ui == nil || !viewport.ui.IsType(ui.ElementTypeImage) || v.host == nil {
-		viewport.texture = nil
 		return
 	}
 	tex, err := v.host.TextureCache().Texture(assets.TextureSquare, textures.TextureFilterLinear)
 	if err == nil && tex != nil {
-		if tex == viewport.texture {
+		if tex == viewport.ui.ToPanel().Background() {
 			return
 		}
 		viewport.ui.ToImage().SetTexture(tex)
-		viewport.texture = tex
 	}
 }
 

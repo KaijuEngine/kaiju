@@ -1,0 +1,259 @@
+package vfx_workspace
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"time"
+
+	"kaijuengine.com/editor/authoring/vfxdoc"
+	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
+	"kaijuengine.com/editor/editor_overlay/content_selector"
+	"kaijuengine.com/editor/project"
+	"kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/vfx"
+)
+
+func (w *Workspace) confirmReplace(apply func()) {
+	if w.model == nil || !w.model.Dirty() {
+		apply()
+		return
+	}
+	w.ed.BlurInterface()
+	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{
+		Title:       "Discard unsaved effect?",
+		Description: "Opening another source will discard your unsaved VFX edits.",
+		ConfirmText: "Discard", CancelText: "Cancel",
+		OnConfirm: func() { w.ed.FocusInterface(); apply() },
+		OnCancel:  w.ed.FocusInterface,
+	})
+	if err != nil {
+		w.ed.FocusInterface()
+		w.fail(err)
+	}
+}
+
+func (w *Workspace) openPicker() {
+	w.ed.BlurInterface()
+	_, err := content_selector.Show(w.Host, "Effect", w.ed.Cache(), func(id string) {
+		w.ed.FocusInterface()
+		if id != "" {
+			w.confirmReplace(func() { w.load(id) })
+		}
+	}, w.ed.FocusInterface)
+	if err != nil {
+		w.ed.FocusInterface()
+		w.fail(err)
+	}
+}
+
+func (w *Workspace) newEffect() {
+	w.openSource("", []byte(`{"version":1,"name":"New effect","layers":[{"name":"Sparks","recipe":"builtin/sparks"}]}`), true)
+}
+
+func (w *Workspace) load(id string) {
+	if id == "" {
+		return
+	}
+	path := w.ed.Cache().SourcePath(id)
+	var data []byte
+	var err error
+	if path == "" {
+		data, err = w.Host.AssetDatabase().Read(id)
+		id = "" // packaged or virtual content must be saved as a new asset
+	} else {
+		data, err = w.ed.ProjectFileSystem().ReadFile(path)
+	}
+	if err != nil {
+		w.fail(err)
+		return
+	}
+	w.openSource(id, data, true)
+}
+
+// A failed file parse or texture binding must not replace the playing document.
+func (w *Workspace) openSource(id string, data []byte, reset bool) {
+	model, err := vfxdoc.New(data)
+	if err == nil {
+		err = w.player.replace(w.Host, model.Plan(), reset)
+	}
+	if err != nil {
+		w.fail(err)
+		return
+	}
+	model.SetCheck(func(plan *vfx.Plan) error { return w.player.replace(w.Host, plan, false) })
+	w.assetID = id
+	w.model = model
+	w.baseline = model.Data()
+	if reset {
+		w.selected = 0
+		w.revealSelection = false
+		w.inspector = inspectorState{}
+		w.element("trackList").UIPanel.ResetScroll()
+		w.element("newMarker").UI.ToInput().SetTextWithoutEvent("")
+	}
+	w.modified = time.Time{}
+	w.changed()
+	w.message("Ready")
+}
+
+func (w *Workspace) checkSource() {
+	if w.assetID == "" {
+		return
+	}
+	path := w.ed.Cache().SourcePath(w.assetID)
+	fs := w.ed.ProjectFileSystem()
+	if path == "" {
+		return
+	}
+	info, err := fs.Stat(path)
+	if err != nil || info.ModTime().Equal(w.modified) {
+		return
+	}
+	data, err := fs.ReadFile(path)
+	if err != nil {
+		return
+	}
+	w.modified = info.ModTime()
+	if bytes.Equal(data, w.baseline) {
+		return
+	}
+	if w.model.Dirty() {
+		w.message(conflictMessage)
+		return
+	}
+	w.openSource(w.assetID, data, false)
+}
+
+const conflictMessage = "File changed externally. Reload or save a copy."
+
+// Save rechecks the bytes even if the polling interval hasn't elapsed. Files
+// follow their content IDs through a rename, but never overwrite a changed file.
+func (w *Workspace) Save(asCopy bool) error {
+	err := w.save(asCopy)
+	if err != nil {
+		w.fail(err)
+	}
+	return err
+}
+
+func (w *Workspace) save(asCopy bool) error {
+	if w.model == nil {
+		return errors.New("no effect loaded")
+	}
+	fs, cache := w.ed.ProjectFileSystem(), w.ed.Cache()
+	id := w.assetID
+	if asCopy {
+		id = ""
+	}
+	if id != "" {
+		path := cache.SourcePath(id)
+		if path == "" {
+			return errors.New("source missing. Save a copy")
+		}
+		if err := content_database.ValidateSourcePath(fs, path); err != nil {
+			return err
+		}
+		data, err := fs.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(data, w.baseline) {
+			return errors.New(conflictMessage)
+		}
+	}
+	cc, err := content_database.SaveDocument(w.model.Effect().Name, id, w.model.Data(), content_database.Effect{}, fs, cache)
+	if err != nil {
+		return err
+	}
+	w.assetID = cc.Id()
+	w.endComparison()
+	w.model.MarkSaved()
+	w.baseline = w.model.Data()
+	w.modified = time.Time{}
+	if id == "" {
+		w.ed.Events().OnContentAdded.Execute([]string{w.assetID})
+	}
+	w.ed.Events().OnContentChangesSaved.Execute(w.assetID)
+	w.refreshSource()
+	w.message("Saved " + cc.Path)
+	return nil
+}
+
+func (w *Workspace) refreshSource() {
+	path := "New asset"
+	if w.assetID != "" {
+		path = w.ed.Cache().SourcePath(w.assetID)
+	}
+	if w.model.Dirty() {
+		path = "* " + path
+	}
+	w.element("sourceState").InnerLabel().SetText(path)
+	w.element("reloadEffect").UI.SetDisabled(w.assetID == "")
+	w.element("compare").UI.SetDisabled(!w.model.Dirty())
+	w.element("undoEffect").UI.SetDisabled(!w.model.CanUndo())
+	w.element("redoEffect").UI.SetDisabled(!w.model.CanRedo())
+}
+
+func (w *Workspace) CheckContentGuidChange(c project.ContentGuidChange) error {
+	if w.model != nil {
+		for _, l := range w.model.Effect().Layers {
+			if l.Appearance.Texture == c.From {
+				return fmt.Errorf("replace the texture in VFX layer %q and save first", l.Name)
+			}
+		}
+	}
+	return nil
+}
+
+func (w *Workspace) ContentGuidChanged(c project.ContentGuidChange) {
+	if w.assetID == c.From {
+		w.assetID = c.To
+	}
+}
+
+func (w *Workspace) edit(apply func(*vfx.Effect)) bool {
+	return w.finish(w.model.Edit(apply), w.selected)
+}
+
+func (w *Workspace) finish(err error, index int) bool {
+	if err != nil {
+		w.fail(err)
+		w.refreshPending = true
+		return false
+	}
+	w.selected = index
+	w.changed()
+	w.message("Preview updated")
+	return true
+}
+
+func (w *Workspace) changed() {
+	w.endComparison()
+	w.selected = min(max(0, w.selected), w.model.Plan().Layers()-1)
+	w.player.setDuration(previewDuration(w.model.Effect()))
+	w.refreshPending = true
+	w.readout = 0
+}
+
+func (w *Workspace) Undo() {
+	if w.model != nil && w.model.CanUndo() {
+		if w.model.Undo() {
+			w.changed()
+			w.message("Undone")
+		} else if err := w.model.Err(); err != nil {
+			w.fail(err)
+		}
+	}
+}
+
+func (w *Workspace) Redo() {
+	if w.model != nil && w.model.CanRedo() {
+		if w.model.Redo() {
+			w.changed()
+			w.message("Redone")
+		} else if err := w.model.Err(); err != nil {
+			w.fail(err)
+		}
+	}
+}

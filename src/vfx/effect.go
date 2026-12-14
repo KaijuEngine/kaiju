@@ -3,6 +3,7 @@
 package vfx
 
 import (
+	"bytes"
 	_ "embed"
 	"fmt"
 	"strconv"
@@ -15,6 +16,9 @@ import (
 var campfire []byte
 
 func Campfire() (*Plan, error) { return Parse(campfire) }
+
+// CampfireSource returns an editable copy with the original recipe references.
+func CampfireSource() []byte { return bytes.Clone(campfire) }
 
 const (
 	Version      = 1

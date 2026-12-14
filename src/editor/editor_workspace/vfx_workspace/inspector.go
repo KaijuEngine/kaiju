@@ -1,0 +1,396 @@
+package vfx_workspace
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+
+	"kaijuengine.com/editor/editor_overlay/color_picker"
+	"kaijuengine.com/editor/editor_overlay/content_selector"
+	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/vfx"
+)
+
+// The inspector has a fixed number of controls even for a source with
+// thousands of bursts. Only the current page is bound to the document.
+type inspectorState struct {
+	layer              string
+	burst, motion, key int
+	channel            string
+	markers            []string
+	drag               *vfx.Layer
+	peak               matrix.Float
+}
+
+func (w *Workspace) inspectorFuncs() map[string]func(*document.Element) {
+	return map[string]func(*document.Element){
+		"fxFold": func(e *document.Element) {
+			body := e.Parent.Value().Children[1].UI
+			icon := e.Children[0].InnerLabel()
+			if body.IsActive() {
+				body.Hide()
+				icon.SetText("\ue5cc")
+			} else {
+				body.Show()
+				icon.SetText("\ue5cf")
+			}
+		},
+		"fxSubmit":       w.submitInspector,
+		"fxPage":         w.inspectorPage,
+		"fxOrder":        w.orderMotion,
+		"fxTexture":      func(*document.Element) { w.pickTexture(false) },
+		"fxClearTexture": func(*document.Element) { w.editLayer(clearTexture) },
+		"fxChannel": func(e *document.Element) {
+			w.inspector.channel, w.inspector.key = e.UI.ToSelect().Value(), 0
+			w.refreshInspector()
+		},
+		"fxColor":     w.pickColor,
+		"fxGraphDown": w.graphDown,
+		"fxGraphMove": w.graphMove,
+		"fxGraphUp":   w.graphUp,
+	}
+}
+
+func (w *Workspace) fx(id string) *document.Element {
+	return w.element("fx" + id)
+}
+
+func (w *Workspace) inspectedLayer() *vfx.Layer {
+	if w.model == nil || w.selected < 0 || w.selected >= len(w.model.Effect().Layers) {
+		return nil
+	}
+	return &w.model.Effect().Layers[w.selected]
+}
+
+func (w *Workspace) editLayer(change func(*vfx.Layer)) {
+	if l := w.inspectedLayer(); l != nil && l.Name == w.inspector.layer {
+		w.edit(func(e *vfx.Effect) { change(&e.Layers[w.selected]) })
+	}
+}
+
+func (s *inspectorState) fields(l *vfx.Layer) map[string]any {
+	a, e := &l.Appearance, &l.Emission
+	fields := map[string]any{
+		"Name": &l.Name, "Rate": &l.Rate, "Capacity": &l.Capacity,
+		"Min": &l.Lifetime[0], "Max": &l.Lifetime[1], "Radius": &l.Radius,
+		"Wind": &l.WindResponse, "Spawn": &e.Shape, "At": &e.At,
+		"Delay": &e.Delay, "Duration": &e.Duration, "Loop": &e.Loop,
+		"Shape": &a.Shape, "Blend": &a.Blend, "Intensity": &a.Emission,
+		"Aspect": &a.Aspect, "Soft": &a.SoftDistance,
+		"Columns": &a.Flipbook.Columns, "Rows": &a.Flipbook.Rows,
+	}
+	vector := func(name string, v *matrix.Vec3) {
+		fields[name+"X"], fields[name+"Y"], fields[name+"Z"] = &v[0], &v[1], &v[2]
+	}
+	vector("Offset", &l.Offset)
+	vector("Velocity", &l.Velocity)
+	vector("Spread", &l.Spread)
+	vector("Accel", &l.Acceleration)
+	if s.burst < len(e.Bursts) {
+		b := &e.Bursts[s.burst]
+		fields["BurstAt"], fields["BurstTime"], fields["BurstSize"] = &b.At, &b.Time, &b.Count
+	}
+	if s.motion < len(l.Motion) {
+		m := &l.Motion[s.motion]
+		fields["Type"], fields["Strength"] = &m.Type, &m.Strength
+		if m.Type == "vortex" {
+			vector("Axis", &m.Axis)
+		} else if m.Type == "turbulence" {
+			fields["Frequency"], fields["Speed"], fields["Seed"] = &m.Frequency, &m.Speed, &m.Seed
+		}
+	}
+	return fields
+}
+
+func inspectorText(id string, field any) string {
+	switch p := field.(type) {
+	case *string:
+		if id == "Spawn" {
+			return cmp.Or(*p, "disk")
+		}
+		if id == "Blend" {
+			return cmp.Or(*p, "weighted")
+		}
+		return *p
+	case *matrix.Float:
+		if *p == 0 && (id == "Aspect" || id == "Intensity") {
+			return "1"
+		}
+		return strconv.FormatFloat(float64(*p), 'g', -1, 32)
+	case *uint32:
+		return strconv.FormatUint(uint64(*p), 10)
+	case *int:
+		if *p == 0 && (id == "Columns" || id == "Rows") {
+			return "1"
+		}
+		return strconv.Itoa(*p)
+	case *bool:
+		return strconv.FormatBool(*p)
+	}
+	return ""
+}
+
+func (w *Workspace) refreshInspector() {
+	if w.Doc == nil {
+		return
+	}
+	s := &w.inspector
+	s.drag = nil
+	l := w.inspectedLayer()
+	w.fx("Inspector").UI.SetVisibility(l != nil)
+	if l == nil {
+		return
+	}
+	if s.layer != l.Name {
+		s.layer, s.motion, s.burst, s.key = l.Name, 0, 0, 0
+	}
+	s.channel = cmp.Or(s.channel, "size")
+	w.fx("Channel").UI.ToSelect().PickOptionByLabelWithoutEvent(s.channel)
+	recipe := w.model.Recipe(w.selected)
+	w.fx("Recipe").UI.SetVisibility(recipe != "")
+	w.fx("Recipe").InnerLabel().SetText(recipe)
+	s.motion = w.showPage("Motion", s.motion, len(l.Motion))
+	s.burst = w.showPage("Burst", s.burst, len(l.Emission.Bursts))
+	w.fx("BurstFields").UI.SetVisibility(len(l.Emission.Bursts) != 0)
+	w.fx("MotionFields").UI.SetVisibility(len(l.Motion) != 0)
+	if len(l.Motion) != 0 {
+		w.fx("Vortex").UI.SetVisibility(l.Motion[s.motion].Type == "vortex")
+		w.fx("Turbulence").UI.SetVisibility(l.Motion[s.motion].Type == "turbulence")
+	}
+	texture := l.Appearance.Texture
+	w.fx("Texture").InnerLabel().SetText(cmp.Or(texture, "Choose"))
+	w.fx("Flipbook").UI.SetVisibility(texture != "")
+	// The marker strings are also the exact dropdown values. Select by
+	// index so even a marker named "Start" remains distinguishable.
+	markers := append([]string{""}, slices.Sorted(maps.Keys(w.model.Effect().Markers))...)
+	if !slices.Equal(s.markers, markers) {
+		for _, id := range []string{"At", "BurstAt"} {
+			picker := w.fx(id).UI.ToSelect()
+			picker.ClearOptions()
+			picker.AddOption("Start", "")
+			for _, name := range markers[1:] {
+				picker.AddOption("@"+name, name)
+			}
+		}
+		s.markers = markers
+	}
+	for id, field := range s.fields(l) {
+		e := w.fx(id)
+		value := inspectorText(id, field)
+		switch e.UI.Type() {
+		case ui.ElementTypeCheckbox:
+			e.UI.ToCheckbox().SetCheckedWithoutEvent(*field.(*bool))
+		case ui.ElementTypeSelect:
+			if id == "At" || id == "BurstAt" {
+				e.UI.ToSelect().PickOptionWithoutEvent(slices.Index(markers, value))
+			} else {
+				e.UI.ToSelect().PickOptionByLabelWithoutEvent(value)
+			}
+		default:
+			e.UI.ToInput().SetTextWithoutEvent(value)
+		}
+	}
+	s.key = w.showPage("Key", s.key, s.keyCount(l))
+	s.peak = s.curveMax(l)
+	w.drawCurve(l)
+}
+
+// Only the submitted field is applied. Reading back the whole form would
+// convert displayed defaults and inherited values into source overrides.
+func (w *Workspace) submitInspector(e *document.Element) {
+	current := w.inspectedLayer()
+	if current == nil || current.Name != w.inspector.layer {
+		return
+	}
+	id := strings.TrimPrefix(e.Attribute("id"), "fx")
+	var text string
+	switch e.UI.Type() {
+	case ui.ElementTypeCheckbox:
+		text = strconv.FormatBool(e.UI.ToCheckbox().IsChecked())
+	case ui.ElementTypeSelect:
+		text = e.UI.ToSelect().Value()
+	default:
+		text = strings.TrimSpace(e.UI.ToInput().Text())
+	}
+	if id == "Shape" && text == "sprite" && current.Appearance.Texture == "" {
+		w.pickTexture(true)
+		return
+	}
+	next := current.Clone(current.Name)
+	if err := w.inspector.setField(&next, id, text); err != nil {
+		w.message(fmt.Sprintf("%s: %v", id, err))
+		w.refreshInspector()
+		return
+	}
+	w.editLayer(func(l *vfx.Layer) { *l = next })
+}
+
+func (s *inspectorState) setField(l *vfx.Layer, id, value string) error {
+	if id == "Type" && s.motion < len(l.Motion) {
+		l.Motion[s.motion] = defaultMotion(value)
+		return nil
+	}
+	if id == "Value" {
+		return s.setKey(l, value)
+	}
+	if (id == "Columns" || id == "Rows") && l.Appearance.Flipbook == (vfx.Flipbook{}) {
+		l.Appearance.Flipbook = vfx.Flipbook{Columns: 1, Rows: 1}
+	}
+	var err error
+	switch p := s.fields(l)[id].(type) {
+	case *string:
+		*p = value
+	case *matrix.Float:
+		*p, err = inspectorNumber(value)
+	case *int:
+		*p, err = strconv.Atoi(value)
+	case *uint32:
+		var n uint64
+		n, err = strconv.ParseUint(value, 10, 32)
+		*p = uint32(n)
+	case *bool:
+		*p, err = strconv.ParseBool(value)
+	default:
+		return fmt.Errorf("unknown inspector field")
+	}
+	return err
+}
+
+func inspectorNumber(text string) (matrix.Float, error) {
+	f, err := strconv.ParseFloat(text, 32)
+	if err != nil || matrix.IsNaN(f) || matrix.IsInf(f, 0) {
+		return 0, fmt.Errorf("enter a finite number")
+	}
+	return matrix.Float(f), nil
+}
+
+func clearTexture(l *vfx.Layer) {
+	l.Appearance.Texture = ""
+	l.Appearance.Flipbook = vfx.Flipbook{}
+	if l.Appearance.Shape == "sprite" {
+		l.Appearance.Shape = "glow"
+	}
+}
+
+func (w *Workspace) pickTexture(sprite bool) {
+	w.ed.BlurInterface()
+	_, err := content_selector.Show(w.Host, "Texture", w.ed.Cache(), func(id string) {
+		w.ed.FocusInterface()
+		w.editLayer(func(l *vfx.Layer) {
+			if id == "" {
+				clearTexture(l)
+				return
+			}
+			l.Appearance.Texture = id
+			if sprite {
+				l.Appearance.Shape = "sprite"
+			}
+		})
+	}, func() {
+		w.ed.FocusInterface()
+		w.refreshInspector()
+	})
+	if err != nil {
+		w.ed.FocusInterface()
+		w.refreshInspector()
+		w.fail(err)
+	}
+}
+
+func (w *Workspace) pickColor(e *document.Element) {
+	w.ed.BlurInterface()
+	key := w.inspector.key
+	_, err := color_picker.Show(w.Host, color_picker.Config{
+		Color: e.UIPanel.Color(),
+		OnAccept: func(c matrix.Color) {
+			w.ed.FocusInterface()
+			w.editLayer(func(l *vfx.Layer) { l.Appearance.Color[key] = c.Hex()[:7] })
+		},
+		OnCancel: w.ed.FocusInterface,
+	})
+	if err != nil {
+		w.ed.FocusInterface()
+		w.fail(err)
+	}
+}
+
+func defaultMotion(kind string) vfx.Motion {
+	m := vfx.Motion{Type: kind, Strength: 1}
+	switch kind {
+	case "vortex":
+		m.Axis = matrix.Vec3Up()
+	case "turbulence":
+		m.Frequency, m.Speed = 1, 1
+	}
+	return m
+}
+
+func (w *Workspace) orderMotion(e *document.Element) {
+	i := w.inspector.motion
+	j := i - 1
+	if e.Attribute("data-op") == "later" {
+		j = i + 1
+	}
+	if l := w.inspectedLayer(); l != nil && j >= 0 && j < len(l.Motion) {
+		w.editLayer(func(l *vfx.Layer) {
+			l.Motion[i], l.Motion[j] = l.Motion[j], l.Motion[i]
+			w.inspector.motion = j
+		})
+	}
+}
+
+func (w *Workspace) showPage(name string, i, n int) int {
+	i = max(0, min(i, n-1))
+	label := w.fx(name + "Count")
+	label.InnerLabel().SetText(fmt.Sprintf("%s %d / %d", name, min(n, i+1), n))
+	buttons := label.Parent.Value().Children
+	buttons[0].UI.SetDisabled(i == 0)
+	buttons[2].UI.SetDisabled(i+1 >= n)
+	buttons[4].UI.SetDisabled(n == 0 || name == "Key" && n == 1)
+	return i
+}
+
+func (w *Workspace) inspectorPage(e *document.Element) {
+	s := &w.inspector
+	list := e.Parent.Value().Attribute("data-list")
+	op := e.Attribute("data-op")
+	index := &s.key
+	switch list {
+	case "Burst":
+		index = &s.burst
+	case "Motion":
+		index = &s.motion
+	}
+	switch op {
+	case "prev", "next":
+		if op == "prev" {
+			*index--
+		} else {
+			*index++
+		}
+		w.refreshInspector()
+	case "add", "remove":
+		w.editLayer(func(l *vfx.Layer) {
+			if list == "Key" {
+				s.resizeCurve(l, op == "add")
+			} else if list == "Burst" {
+				if op == "add" {
+					s.burst = len(l.Emission.Bursts)
+					l.Emission.Bursts = append(l.Emission.Bursts, vfx.Burst{Count: 1})
+				} else {
+					l.Emission.Bursts = slices.Delete(l.Emission.Bursts, s.burst, s.burst+1)
+				}
+			} else if op == "add" {
+				s.motion = len(l.Motion)
+				l.Motion = append(l.Motion, defaultMotion("drag"))
+			} else {
+				l.Motion = slices.Delete(l.Motion, s.motion, s.motion+1)
+			}
+		})
+	}
+}

@@ -58,11 +58,18 @@ func Parse(data []byte) (*Plan, error) {
 // independent layers. Marker references remain editable. Encode writes the
 // expanded form, omitting source-only metadata and unused recipes.
 func Decode(data []byte) (Effect, error) {
-	src, _, err := compileSource(data)
+	e, _, err := DecodePlan(data)
+	return e, err
+}
+
+// DecodePlan returns both the editable effect and its immutable playback
+// plan in one pass. Editing the returned effect does not change the plan.
+func DecodePlan(data []byte) (Effect, *Plan, error) {
+	src, plan, err := compileSource(data)
 	if err != nil {
-		return Effect{}, err
+		return Effect{}, nil, err
 	}
-	return src.Effect, nil
+	return src.Effect, plan, nil
 }
 
 func compileSource(data []byte) (*source, *Plan, error) {

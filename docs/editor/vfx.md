@@ -4,10 +4,15 @@ title: Author and preview effects | Kaiju Engine Editor
 
 # Author and preview particle effects
 
-Open **VFX** to start the built-in campfire. Pause the effect to inspect a frame,
-reverse the wind to see the plume change direction, or restart to replay the
-same sequence. Restart keeps your current wind. **Load campfire** restores
-the authored values.
+Open **VFX** to edit a copy of the built-in campfire. Select **Smoke** in
+the timeline, pause with **Space**, and scrub to three seconds. In **Over
+lifetime**, choose **Opacity** and drag a key down. Click **Show original**
+to compare the plume at the same tick. **Show edits** returns to your draft.
+Choose **Save** to create a project asset in the current Content folder.
+
+**New** starts with one sparks layer. **Open** loads an effect from the project.
+You can also open a `.vfx` asset directly from Content. Switching tabs keeps
+the draft in memory. Save before closing the editor or disabling the workspace.
 
 Try [Violet Ascension](../examples/vfx/violet-ascension.vfx) for a 15-layer
 spell with a bladed seal, a fractured core, branching lightning, shockwaves
@@ -15,14 +20,69 @@ and tumbling obsidian shards. Copy it into your project's `Content` folder and o
 effect. The five-second loop needs no external textures. Its stone platform
 and pillars belong to the integration scene.
 
-## Make your own variation
+## Edit a layered effect
+
+* Select a built-in or local recipe under **Layers** and click **Add**. Click
+  a track name to inspect it. Use the arrows to reorder, **Duplicate** to make
+  a variation and the trash button to remove a layer. Keep at least one layer.
+* **M** mutes one layer. **S** isolates one or more layers. Mute takes
+  priority. Hidden layers keep simulating so their timing stays intact.
+  Live and dropped counts include hidden layers. Drops count births that
+  exceeded a layer's reserved capacity since the last restart.
+* Enter a value and press **Enter** or leave the field. Expand inspector
+  sections to edit emission, timing, bursts, motion, textures and appearance.
+  Use the arrows and **+** or **−** buttons to edit individual bursts, motions
+  and curve keys. Size, opacity and color keys are evenly spaced over particle
+  age. Click a key to select it, then drag vertically for size or opacity,
+  type a value, or use the color swatch. Each drag is one undo step.
+* **Undo** and **Redo** use a separate 64-edit history for the open effect.
+  Outside a text field, use Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z and Ctrl+S to save.
+  On macOS use Command in place of Ctrl. Saving preserves recipe references,
+  unused definitions, explicit overrides and the schema link. Editing an
+  instance changes its overrides. Edit shared recipe definitions in the source.
+
+### Time the layers
+
+The timeline shows additive layers in purple and weighted layers in brown.
+Bright ticks show the first 32 authored bursts of the first cycle. Click a
+track to seek or drag it horizontally to change its delay. The layer keeps
+its marker reference and cannot start before that marker. Expand the timeline
+with the double chevron beside the speed control. Scroll to see more tracks.
+
+Scrub to a time, type a name under **Markers** and click **Add**. Choose that
+name in a layer's **Start at** or **Burst at** field. Click a marker name to
+jump to it. Type a new time in seconds or press **Set** to move the marker
+to the playhead. Linked layers follow it. A referenced marker cannot be
+removed until its references are cleared, including references in recipes.
+
+**Loop** switches between repeating the preview range and stopping at its
+end. The range includes one cycle of looping layers, the tail of finite
+layers and five seconds for continuous emission after its start. The speed
+button cycles through 0.25×, 0.5×, 1× and 2×. Step buttons advance or
+rewind by one 60 Hz tick. Backward seeks and committed edits replay the
+seeded simulation from the start, spreading long seeks across frames.
+
+The viewport uses the Stage camera controls. **Frame** recenters the view.
+Click **Night** to cycle through studio and daylight backgrounds. Exposure,
+grid visibility and **Reverse wind** are preview controls. To save a wind
+direction, edit the three **Wind** fields. Comparison pauses the preview and
+shows the original with its authored wind and all layers visible.
+
+## Edit the source alongside the preview
 
 Copy [campfire.vfx](../../src/vfx/campfire.vfx) into your project's
 `Content` folder and open the imported effect in the Content workspace.
 Keep VFX open while you or an AI edits the project copy. The preview watches
-the source every 250 ms. A valid change starts a new simulation. If compilation
-fails, the previous effect keeps playing and the editor logs the error.
-The built-in demo is embedded at build time and has no watched source.
+the source every 250 ms when no field or drag is active. A valid external
+revision replaces a clean document and its history, preserving the preview
+time and pause state. If compilation or texture binding fails, the previous
+preview stays available. The status line and editor log report the error.
+
+An asterisk marks unsaved changes. If the disk version also changes,
+**Save** refuses to overwrite it. Choose **Save copy** to keep your draft
+as a separate asset or **Reload file** to discard your edits. The built-in
+demo has no watched source until saved. Changing the effect name leaves
+the current file path and Content ID intact.
 
 Try changing `wind` to `[-1, 0, 0]`. On the Smoke layer, add
 `"appearance": {"opacity": [0, 0.12, 0.09, 0.045, 0]}` to halve the plume's

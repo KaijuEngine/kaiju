@@ -203,12 +203,37 @@ func (b *Playback) SetVisible(visible bool) {
 	}
 	batches := b.pool.slots[b.player.Index()].batches
 	for i := range batches {
-		if visible {
-			batches[i].Activate()
-		} else {
-			batches[i].Deactivate()
-		}
+		setVisible(&batches[i], visible)
 	}
+}
+
+// SetLayerVisible changes rendering without interrupting the layer's simulation.
+// SetVisible and entity attachment updates override individual layer settings.
+func (b *Playback) SetLayerVisible(layer int, visible bool) {
+	if !b.player.Valid() {
+		return
+	}
+	batches := b.pool.slots[b.player.Index()].batches
+	if layer >= 0 && layer < len(batches) {
+		setVisible(&batches[layer], visible)
+	}
+}
+
+func setVisible(batch *rendering.SpriteBatch, visible bool) {
+	if visible {
+		batch.Activate()
+	} else {
+		batch.Deactivate()
+	}
+}
+
+// LayerStats reports the simulated population and births dropped since restart,
+// including hidden sprites. Stale leases and unknown layers return zero.
+func (b *Playback) LayerStats(layer int) (live int, dropped uint64) {
+	if !b.player.Valid() || layer < 0 || layer >= len(b.pool.slots[b.player.Index()].batches) {
+		return 0, 0
+	}
+	return len(b.player.Sprites(layer)), b.player.Dropped(layer)
 }
 
 // Attach follows the entity on the simulation clock. Pass nil for manual stepping.

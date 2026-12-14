@@ -389,7 +389,7 @@ func (l *liveAdapter) authorize(id editor_action.ActionID) error {
 			return errors.New("build permission required")
 		}
 		fallthrough
-	case ActionEditorSaveStage, ActionStageCreateTemplate, ActionStageSetGridVisible, "renderGraph.save", ActionEditorOpenWorkspace:
+	case ActionEditorSaveStage, ActionVFXSave, ActionStageCreateTemplate, ActionStageSetGridVisible, "renderGraph.save", ActionEditorOpenWorkspace:
 		if !p.Save {
 			return errors.New("save permission required")
 		}

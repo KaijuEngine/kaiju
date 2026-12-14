@@ -110,10 +110,13 @@ func TestAutomationGrants(t *testing.T) {
 	if err := l.authorize(ActionStageSpawnCube); err != nil {
 		t.Fatal(err)
 	}
-	if l.authorize("renderGraph.save") == nil || l.authorize(ActionEditorSaveStage) == nil {
+	if l.authorize("renderGraph.save") == nil || l.authorize(ActionEditorSaveStage) == nil || l.authorize(ActionVFXSave) == nil {
 		t.Fatal("save without permission")
 	}
 	ed.settings.MCP.AllowSave = true
+	if err := l.authorize(ActionVFXSave); err != nil {
+		t.Fatal(err)
+	}
 	if l.authorize(ActionEditorBuild) == nil {
 		t.Fatal("build without permission")
 	}

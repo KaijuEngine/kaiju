@@ -126,6 +126,10 @@ func TestSaveActionsDefaultBindingsAreWorkspaceScoped(t *testing.T) {
 		want      int
 	}{
 		{ActionEditorSaveStage, "", 0},
+		{ActionVFXSave, "", 0},
+		{ActionVFXSave, "vfx", 1},
+		{ActionVFXSave, stage_workspace.ID, 0},
+		{ActionEditorSaveStage, "vfx", 0},
 		{ActionEditorSaveStage, stage_workspace.ID, 1},
 		{ActionEditorSaveStage, render_graph_workspace.ID, 0},
 		{render_graph_workspace.ActionRenderGraphSave, "", 0},

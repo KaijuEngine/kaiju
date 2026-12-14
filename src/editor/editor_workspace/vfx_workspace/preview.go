@@ -3,173 +3,200 @@ package vfx_workspace
 import (
 	"fmt"
 	"log/slog"
+	"maps"
 	"time"
 
+	"kaijuengine.com/editor/authoring/vfxdoc"
+	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/engine/cameras"
-	"kaijuengine.com/engine/effects"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/rendering"
 	"kaijuengine.com/vfx"
 )
+
+const ID = "vfx"
 
 func init() { editor_workspace_registry.Register(&Workspace{}) }
 
 type Workspace struct {
 	common_workspace.CommonWorkspace
-	ed            editor_workspace.WorkspaceEditorInterface
-	subscription  events.Id
-	preview       *effects.Playback
-	label         *document.Element
-	paused        bool
-	wind, origin  matrix.Vec3
-	source        string
-	modified      time.Time
-	poll          float64
-	restoreCamera func()
+	ed              editor_workspace.WorkspaceEditorInterface
+	subscription    events.Id
+	player          transport
+	original        transport
+	model           *vfxdoc.Document
+	inspector       inspectorState
+	selected        int
+	origin          matrix.Vec3
+	restoreCamera   func()
+	grid            bool
+	previousView    editor_stage_view.StageViewportKind
+	studio          int
+	exposure        matrix.Float
+	lastReadout     playbackReadout
+	assetID         string
+	baseline        []byte
+	modified        time.Time
+	poll, readout   float64
+	refreshPending  bool
+	recipes         []string
+	shift           *document.Element
+	shiftX          matrix.Float
+	revealSelection bool
 }
 
-func (*Workspace) ID() string                         { return "vfx" }
+func (*Workspace) ID() string                         { return ID }
 func (*Workspace) DisplayName() string                { return "VFX" }
 func (*Workspace) IsRequired() bool                   { return false }
 func (*Workspace) Hotkeys() []common_workspace.HotKey { return nil }
 
 func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error {
 	w.ed = ed
-	err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/effect_preview.go.html", nil, map[string]func(*document.Element){
-		"restart": func(_ *document.Element) {
-			if w.preview != nil {
-				w.preview.Restart()
-				w.setPaused(false)
+	w.exposure = 1
+	actions := map[string]func(*document.Element){
+		"restart":     func(_ *document.Element) { w.player.restart() },
+		"pause":       func(_ *document.Element) { w.player.paused = !w.player.paused },
+		"wind":        func(_ *document.Element) { w.endComparison(); w.player.reverseWind() },
+		"compare":     func(_ *document.Element) { w.compare() },
+		"loop":        func(_ *document.Element) { w.player.loop = !w.player.loop },
+		"stepBack":    func(_ *document.Element) { w.player.step(-1) },
+		"stepForward": func(_ *document.Element) { w.player.step(1) },
+		"scrub":       func(e *document.Element) { w.player.seek(float64(e.UI.ToSlider().Value()) * w.player.duration) },
+		"speed": func(_ *document.Element) {
+			w.player.speed *= 2
+			if w.player.speed > 2 {
+				w.player.speed = .25
 			}
 		},
-		"pause": func(e *document.Element) { w.setPaused(!w.paused) },
-		"wind": func(_ *document.Element) {
-			if w.preview != nil {
-				w.wind = w.wind.Negative()
-				w.preview.SetWind(w.wind)
-			}
+		"frameEffect": func(_ *document.Element) { w.frameEffect() },
+		"studio": func(_ *document.Element) {
+			w.studio = (w.studio + 1) % 3
+			w.element("studio").InnerLabel().SetText([]string{"Night", "Studio", "Day"}[w.studio])
 		},
-		"campfire": func(_ *document.Element) { w.load("") },
-	})
-	if err != nil {
+		"exposure": func(e *document.Element) {
+			n, err := inspectorNumber(e.UI.ToInput().Text())
+			if err == nil && n >= .01 && n <= 16 {
+				w.exposure = n
+			} else {
+				w.message("Exposure must be between 0.01 and 16")
+			}
+			e.UI.ToInput().SetTextWithoutEvent(fmt.Sprint(w.exposure))
+		},
+		"grid":         func(_ *document.Element) { v := w.ed.StageView(); v.SetGridVisible(!v.IsGridVisible()) },
+		"newEffect":    func(_ *document.Element) { w.confirmReplace(func() { w.newEffect() }) },
+		"campfire":     func(_ *document.Element) { w.confirmReplace(func() { w.openSource("", vfx.CampfireSource(), true) }) },
+		"openEffect":   func(_ *document.Element) { w.openPicker() },
+		"reloadEffect": func(_ *document.Element) { w.confirmReplace(func() { w.load(w.assetID) }) },
+		"saveEffect":   func(_ *document.Element) { w.Save(false) },
+		"copyEffect":   func(_ *document.Element) { w.Save(true) },
+		"undoEffect":   func(_ *document.Element) { w.Undo() },
+		"redoEffect":   func(_ *document.Element) { w.Redo() },
+	}
+	maps.Copy(actions, w.timelineFuncs())
+	maps.Copy(actions, w.inspectorFuncs())
+	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/effect_preview.go.html", nil, actions); err != nil {
 		return err
 	}
-	w.label, _ = w.Doc.GetElementById("effectName")
+	w.element("scrub").UI.ToSlider().SetBGColor(matrix.NewColor(.16, .15, .15, 1))
+	w.element("scrub").UI.ToSlider().SetFGColor(matrix.NewColor(1, .55, .35, 1))
+	w.element("newMarker").UI.ToInput().SetSubmitOnBlur(false)
 	w.subscription = ed.Events().OnRequestOpenEffect.Add(func(id string) {
-		if err := ed.SelectWorkspace(w.ID()); err != nil {
+		if err := ed.SelectWorkspace(ID); err != nil {
 			slog.Error("opening VFX", "error", err)
 			return
 		}
-		w.load(id)
+		w.confirmReplace(func() { w.load(id) })
 	})
 	return nil
 }
 
-func (w *Workspace) setPaused(paused bool) {
-	w.paused = paused
-	b, _ := w.Doc.GetElementById("playback")
-	if paused {
-		b.InnerLabel().SetText("Resume")
-	} else {
-		b.InnerLabel().SetText("Pause")
+func (w *Workspace) element(id string) *document.Element {
+	e, ok := w.Doc.GetElementById(id)
+	if !ok {
+		panic("VFX template missing " + id)
 	}
+	return e
 }
 
-func (w *Workspace) load(id string) {
-	w.source = ""
-	w.modified = time.Time{}
-	if id == "" {
-		w.replace(vfx.Campfire())
-		return
-	}
-	w.source = w.ed.Cache().SourcePath(id)
-	if w.source == "" {
-		w.replace(effects.Load(w.Host, id))
-		return
-	}
-	w.reload()
+func (w *Workspace) message(s string) {
+	e := w.element("vfxStatus")
+	e.InnerLabel().SetText(s)
+	e.SetAttribute("title", s)
 }
 
-// A partially written source must never tear down a working preview.
-func (w *Workspace) reload() {
-	fs := w.ed.ProjectFileSystem()
-	info, err := fs.Stat(w.source)
-	if err != nil || info.ModTime().Equal(w.modified) {
-		return
-	}
-	data, err := fs.ReadFile(w.source)
-	if err != nil {
-		return
-	}
-	w.modified = info.ModTime()
-	w.replace(vfx.Parse(data))
-}
-
-func (w *Workspace) replace(plan *vfx.Plan, err error) {
-	var next *effects.Playback
-	if err == nil {
-		next, err = effects.New(w.Host, plan)
-	}
-	if err != nil {
-		w.label.InnerLabel().SetText("Preview error - see log")
-		slog.Error("compiling VFX preview", "source", w.source, "error", err)
-		return
-	}
-	if w.preview != nil {
-		w.preview.Close()
-	}
-	w.preview = next
-	w.wind = plan.Wind()
-	w.setPaused(false)
-	w.label.InnerLabel().SetText(fmt.Sprintf("%s  /  %d layers", plan.Name(), plan.Layers()))
+func (w *Workspace) fail(err error) {
+	slog.Warn("VFX editor", "error", err)
+	w.message(err.Error())
 }
 
 func (w *Workspace) Open() {
 	w.CommonOpen()
-	w.ed.StageView().Open()
-	w.origin = w.Host.PrimaryCamera().LookAt()
-	if c, ok := w.Host.PrimaryCamera().(*cameras.TurntableCamera); ok && w.restoreCamera == nil {
-		yaw, pitch, zoom, target := matrix.Rad2Deg(c.Yaw()), matrix.Rad2Deg(c.Pitch()), c.Zoom(), c.LookAt()
-		w.restoreCamera = func() { c.SetYawPitchZoom(yaw, pitch, zoom); c.SetLookAt(target) }
-		c.SetYawPitchZoom(0, -9, 4.4)
-		c.SetLookAt(w.origin.Add(matrix.Vec3{0, 1, 0}))
+	view := w.ed.StageView()
+	w.previousView, _ = view.ActiveViewportKind()
+	view.SetViewportUI(w.element("vfxView").UI)
+	view.FocusViewportKind(editor_stage_view.StageViewportPerspective)
+	view.SetViewportToolOwner(w)
+	view.Open()
+	if w.restoreCamera == nil {
+		w.grid = view.IsGridVisible()
+		w.origin = w.Host.PrimaryCamera().LookAt()
+		if c, ok := w.Host.PrimaryCamera().(*cameras.TurntableCamera); ok {
+			yaw, pitch, zoom, target := matrix.Rad2Deg(c.Yaw()), matrix.Rad2Deg(c.Pitch()), c.Zoom(), c.LookAt()
+			w.restoreCamera = func() { c.SetYawPitchZoom(yaw, pitch, zoom); c.SetLookAt(target) }
+			w.frameEffect()
+		}
 	}
-	if w.preview == nil {
-		w.load("")
-	} else {
-		w.preview.SetVisible(true)
+	w.player.setVisible(true)
+	if w.model == nil {
+		w.openSource("", vfx.CampfireSource(), true)
+	}
+	w.poll = 0
+}
+
+func (w *Workspace) frameEffect() {
+	if c, ok := w.Host.PrimaryCamera().(*cameras.TurntableCamera); ok {
+		c.SetYawPitchZoom(0, -14, 5.4)
+		c.SetLookAt(w.origin.Add(matrix.Vec3{0, 1, 0}))
 	}
 }
 
+// Retain Stage camera navigation but keep selection and transforms out of VFX.
+func (*Workspace) UpdateViewportTool(*editor_stage_view.StageView) bool { return true }
+
 func (w *Workspace) Close() {
+	w.endComparison()
+	w.shift = nil
+	w.inspector.drag = nil
 	if w.restoreCamera != nil {
 		w.restoreCamera()
 		w.restoreCamera = nil
 	}
+	view := w.ed.StageView()
+	view.ClearViewportToolOwner(w)
+	view.SetGridVisible(w.grid)
 	w.CommonClose()
-	w.ed.StageView().Close()
-	if w.preview != nil {
-		w.preview.SetVisible(false)
-	}
+	view.Close()
+	view.SetViewportUI(nil)
+	view.FocusViewportKind(w.previousView)
+	w.player.setVisible(false)
 }
 
 func (w *Workspace) Shutdown() {
 	if w.restoreCamera != nil {
-		w.restoreCamera()
-		w.restoreCamera = nil
+		w.Close()
 	}
 	if w.ed != nil {
 		w.ed.Events().OnRequestOpenEffect.Remove(w.subscription)
 	}
-	if w.preview != nil {
-		w.preview.Close()
-		w.preview = nil
-	}
+	w.player.close()
 	w.CommonShutdown()
+	*w = Workspace{}
 }
 
 func (w *Workspace) Update(dt float64) {
@@ -177,14 +204,134 @@ func (w *Workspace) Update(dt float64) {
 		return
 	}
 	w.poll -= dt
-	if w.source != "" && w.poll <= 0 {
+	if w.poll <= 0 && !w.IsFocusedOnInput() && w.shift == nil && w.inspector.drag == nil {
 		w.poll = .25
-		w.reload()
+		w.checkSource()
 	}
-	if !w.paused && w.preview != nil {
-		w.preview.Step(dt, w.origin)
+	if w.revealSelection && !w.refreshPending {
+		list := w.element("trackList")
+		list.UIPanel.ScrollToChild(list.Children[w.selected+1].UI)
+		w.revealSelection = false
 	}
-	if !w.UiMan.Group.HasRequests() {
+	if w.refreshPending && w.model != nil {
+		w.refreshPending = false
+		w.refreshTimeline()
+		w.refreshInspector()
+	}
+	if !w.UiMan.Group.HasRequests() && !w.IsFocusedOnInput() {
+		if w.Host.Window.Keyboard.KeyDown(hid.KeyboardKeySpace) {
+			w.player.paused = !w.player.paused
+		}
 		w.ed.StageView().Update(dt, w.ed.Project())
+	} else {
+		w.ed.StageView().SyncStageViewport()
 	}
+	// The HDR compositor adds emission even over empty sky. With a
+	// transparent background, those pixels have zero coverage in the UI.
+	if v := w.ed.StageView().ViewportRenderView(editor_stage_view.StageViewportPerspective); v != nil {
+		env := studios[w.studio]
+		env.Exposure = w.exposure
+		v.SetSkyEnvironment(env)
+	}
+	if w.model == nil {
+		return
+	}
+	if w.original.preview != nil {
+		if !w.player.paused {
+			w.endComparison()
+		} else {
+			w.original.seek(w.player.seconds())
+			w.original.update(0, w.origin)
+		}
+	}
+	w.player.update(dt, w.origin)
+	w.updatePlayhead()
+	w.readout -= dt
+	if w.readout <= 0 || w.player.paused {
+		w.refreshPlayback()
+		w.readout = .075
+	}
+}
+
+var studios = [...]rendering.SkyEnvironment{
+	{Zenith: matrix.Vec3{.002, .003, .01}, Horizon: matrix.Vec3{.017, .019, .032}, Ground: matrix.Vec3{.004, .004, .01}},
+	{Zenith: matrix.Vec3{.04, .04, .04}, Horizon: matrix.Vec3{.15, .15, .15}, Ground: matrix.Vec3{.03, .03, .03}},
+	{Zenith: matrix.Vec3{.08, .25, .63}, Horizon: matrix.Vec3{.67, .82, 1}, Ground: matrix.Vec3{.1, .09, .07}},
+}
+
+type playbackReadout struct {
+	target, live, capacity          int
+	dropped                         uint64
+	duration, speed                 float64
+	paused, loop, reversed, seeking bool
+}
+
+func (w *Workspace) refreshPlayback() {
+	p := &w.player
+	if w.original.preview != nil {
+		p = &w.original
+	}
+	live, dropped := p.stats(-1)
+	next := playbackReadout{p.target, live, p.plan.Capacity(), dropped, p.duration, w.player.speed, p.paused, w.player.loop, w.player.reversed, p.seeking()}
+	if w.lastReadout == next {
+		return
+	}
+	w.lastReadout = next
+	name := "Pause"
+	if p.paused {
+		name = "Play"
+	}
+	w.element("playback").InnerLabel().SetText(name)
+	loop := "Once"
+	if next.loop {
+		loop = "Loop"
+	}
+	w.element("loop").InnerLabel().SetText(loop)
+	w.element("speed").InnerLabel().SetText(fmt.Sprintf("%gx", next.speed))
+	wind := "Reverse wind"
+	if next.reversed {
+		wind = "Reset wind"
+	}
+	w.element("wind").InnerLabel().SetText(wind)
+	state := ""
+	if p.seeking() {
+		state = "  Seeking"
+	}
+	w.element("vfxTime").InnerLabel().SetText(fmt.Sprintf("%.2f / %.2f s%s", p.seconds(), p.duration, state))
+	w.element("vfxStats").InnerLabel().SetText(fmt.Sprintf("%d / %d live    %d dropped", live, next.capacity, dropped))
+}
+
+// Compare at the same fixed tick without touching the working document or its
+// history. Only allocate the second playback while looking at the original.
+func (w *Workspace) compare() {
+	if w.original.preview != nil {
+		w.endComparison()
+		return
+	}
+	if w.model == nil || !w.model.Dirty() {
+		return
+	}
+	plan, err := vfx.Parse(w.baseline)
+	if err == nil {
+		err = w.original.replace(w.Host, plan, true)
+	}
+	if err != nil {
+		w.fail(err)
+		return
+	}
+	w.original.setDuration(w.player.duration)
+	w.player.paused = true
+	w.player.setVisible(false)
+	w.element("compare").InnerLabel().SetText("Show edits")
+	w.message("Original at playhead. Play or edit to return to your changes.")
+}
+
+func (w *Workspace) endComparison() {
+	if w.original.preview == nil {
+		return
+	}
+	w.original.close()
+	w.player.setVisible(true)
+	w.element("compare").InnerLabel().SetText("Show original")
+	w.message("Showing edits")
 }

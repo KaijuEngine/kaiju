@@ -76,3 +76,44 @@ func TestReuseDrawingBindings(t *testing.T) {
 		t.Fatal("closed pool returned a lease")
 	}
 }
+
+func TestPlaybackLayerControls(t *testing.T) {
+	burst := vfx.Spiral("Burst")
+	burst.Capacity = 3
+	plan, err := vfx.Compile(vfx.NewEffect("Pulse", burst, vfx.Shockwave("Ring")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := reserveBindings(plan, 1)
+	defer pool.Close()
+	b, _ := pool.Acquire()
+	b.SetLayerVisible(0, false)
+	b.Step(vfx.Tick, matrix.Vec3{})
+	batches := pool.slots[0].batches
+	if batches[0].IsInView() || !batches[1].IsInView() {
+		t.Fatal("hidden layer affected a different draw")
+	}
+	if n, dropped := b.LayerStats(0); n != 3 || dropped != 61 {
+		t.Fatalf("hidden layer got %d live and %d dropped", n, dropped)
+	}
+	b.Restart()
+	if n, dropped := b.LayerStats(0); n != 0 || dropped != 0 || batches[0].IsInView() {
+		t.Fatal("restart must clear counters and preserve visibility")
+	}
+	b.Close()
+	next, _ := pool.Acquire()
+	next.Step(vfx.Tick, matrix.Vec3{})
+	b.SetLayerVisible(1, false)
+	if !batches[0].IsInView() || !batches[1].IsInView() {
+		t.Fatal("prior lease affected visibility")
+	}
+	if n, dropped := b.LayerStats(0); n != 0 || dropped != 0 {
+		t.Fatal("prior lease can see current stats")
+	}
+	for _, idx := range []int{-1, 2} {
+		next.SetLayerVisible(idx, false)
+		if n, dropped := next.LayerStats(idx); n != 0 || dropped != 0 {
+			t.Fatalf("invalid layer %d has stats", idx)
+		}
+	}
+}
