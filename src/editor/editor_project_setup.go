@@ -71,7 +71,7 @@ func (ed *Editor) createProject(name, path, templatePath string, closeFunc func(
 				return
 			}
 			ed.setProjectName(name)
-			ed.postProjectLoad(func() {
+			ed.postProjectLoad(templatePath == "", func() {
 				if closeFunc != nil {
 					closeFunc()
 				}
@@ -119,7 +119,7 @@ func (ed *Editor) openProject(path string, closeFunc func()) {
 			projectVersion := ed.project.Settings.EditorVersion
 			finishLoad := func() {
 				ed.setProjectName(ed.project.Name())
-				ed.postProjectLoad(func() {
+				ed.postProjectLoad(false, func() {
 					if closeFunc != nil {
 						closeFunc()
 					}

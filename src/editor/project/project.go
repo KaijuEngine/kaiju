@@ -31,10 +31,12 @@ import (
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/engine/systems/events"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_audio"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_physics"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -632,17 +634,32 @@ func (p *Project) ReadSourceCode() {
 			return
 		}
 	}
-	// A focus-triggered scan can overlap a stage load or build. Never
-	// expose a half-populated registry or reuse a previous snapshot's array.
-	p.entityDataMu.Lock()
-	p.entityData = data
-	p.ensureBuiltInEntityDataBindings()
-	p.entityDataMap = bindingsByID(p.entityData)
-	data = p.entityData
-	p.entityDataMu.Unlock()
+	data = p.replaceBindings(data)
 	p.buildMu.Unlock()
 	slog.Info("completed reading through code for bindable data", "count", len(data))
 	p.OnEntityDataUpdated.Execute(data)
+}
+
+// LoadBuiltInBindings gives a newly created blank project its initial
+// inspector types without waiting for Go to load the SDK dependency graph.
+func (p *Project) LoadBuiltInBindings() {
+	p.replaceBindings([]codegen.GeneratedType{
+		codegen.GeneratedTypeFromValue(engine_entity_data_audio.MusicBindingKey(), engine_entity_data_audio.PlayMusicEntityData{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_audio.SoundBindingKey(), engine_entity_data_audio.PlaySoundEntityData{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_skin_animation.BindingKey(), engine_entity_data_skin_animation.SkinAnimationEntityData{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_tween_transform.BindingKey(), engine_entity_data_tween_transform.TweenTransformEntityData{}),
+	})
+}
+
+// A focus-triggered scan can overlap a stage load or build. Never expose
+// a half-populated registry or reuse a previous snapshot's array.
+func (p *Project) replaceBindings(data []codegen.GeneratedType) []codegen.GeneratedType {
+	p.entityDataMu.Lock()
+	defer p.entityDataMu.Unlock()
+	p.entityData = data
+	p.ensureBuiltInEntityDataBindings()
+	p.entityDataMap = bindingsByID(p.entityData)
+	return p.entityData
 }
 
 var componentPackages = []string{"kaijuengine.com/engine_entity_data/...", "./src/..."}
