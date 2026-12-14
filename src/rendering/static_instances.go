@@ -156,7 +156,8 @@ func newStaticInstanceLOD(mesh *Mesh, models []matrix.Mat4, bounds geometry.AABB
 }
 
 // StaticSection retains the optional range tree independently of a placement
-// set. Prepare once before uploading an immutable mesh. New placement sets
+// set. Prepare once before uploading an immutable mesh to also build a
+// compact vertex stream for paged directional shadows. New placement sets
 // can then share the tree even after the mesh's CPU vertices are released.
 type StaticSection struct {
 	mesh   *Mesh
@@ -164,6 +165,9 @@ type StaticSection struct {
 }
 
 func PrepareStaticSection(mesh *Mesh, ranges bool) StaticSection {
+	if mesh != nil && !mesh.dynamic && mesh.virtual == nil && len(mesh.pendingVerts) != 0 {
+		mesh.packShadow = true
+	}
 	template := StaticInstances{mesh: mesh}
 	if ranges {
 		template.EnableRangeCulling()

@@ -42,6 +42,27 @@ func (t *junglePipelineTotals) add(s rendering.GPUPipelineStatistics) {
 	t.MaskedDepth = t.MaskedDepth.Add(s.MaskedDepth)
 	t.ShadowSolid = t.ShadowSolid.Add(s.ShadowSolid)
 	t.ShadowMasked = t.ShadowMasked.Add(s.ShadowMasked)
+	for i, c := range s.Cascades {
+		t.Cascades[i].Solid = t.Cascades[i].Solid.Add(c.Solid)
+		t.Cascades[i].Masked = t.Cascades[i].Masked.Add(c.Masked)
+	}
+}
+
+// A traversal uses only the three directional passes. A missing or
+// incorrectly attributed range must not look like a cheaper cascade.
+func checkCascadeStatistics(s *rendering.GPUPipelineStatistics) error {
+	if s == nil || !s.Supported || s.Queries == 0 || s.Dropped != 0 {
+		return fmt.Errorf("incomplete cascade statistics")
+	}
+	var solid, masked rendering.GPUInvocationCounts
+	for _, c := range s.Cascades {
+		solid = solid.Add(c.Solid)
+		masked = masked.Add(c.Masked)
+	}
+	if solid != s.ShadowSolid || masked != s.ShadowMasked {
+		return fmt.Errorf("cascade invocations do not match shadow totals")
+	}
+	return nil
 }
 
 // Validate the entire capture, including the transitions trimmed for timing.

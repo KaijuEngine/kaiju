@@ -86,19 +86,26 @@ func (g *GPUDevice) createBufferImpl(size uintptr, usage gpu_types.BufferUsageFl
 	}
 	if memType == -1 {
 		slog.Error("Failed to find suitable memory type")
-		return buffer, bufferMemory, fmt.Errorf("failed to find suitable memory type")
+		g.DestroyBuffer(buffer)
+		return gpu_types.Buffer{}, bufferMemory, fmt.Errorf("failed to find suitable memory type")
 	}
 	aInfo.MemoryTypeIndex = uint32(memType)
 	var localBufferMemory vk.DeviceMemory
 	res = vk.AllocateMemory(vk.Device(g.LogicalDevice.Handle), &aInfo, nil, &localBufferMemory)
 	if res != vulkan_const.Success {
 		slog.Error("Failed to allocate vertex buffer memory")
-		return buffer, bufferMemory, fmt.Errorf("failed to allocate vertex buffer memory: %d", res)
+		g.DestroyBuffer(buffer)
+		return gpu_types.Buffer{}, bufferMemory, fmt.Errorf("failed to allocate vertex buffer memory: %d", res)
 	}
 	bufferMemory.Handle = unsafe.Pointer(localBufferMemory)
 	g.LogicalDevice.dbg.track(bufferMemory.Handle)
-	vk.BindBufferMemory(vk.Device(g.LogicalDevice.Handle),
+	res = vk.BindBufferMemory(vk.Device(g.LogicalDevice.Handle),
 		vk.Buffer(buffer.Handle), vk.DeviceMemory(bufferMemory.Handle), 0)
+	if res != vulkan_const.Success {
+		g.DestroyBuffer(buffer)
+		g.FreeMemory(bufferMemory)
+		return gpu_types.Buffer{}, gpu_types.DeviceMemory{}, fmt.Errorf("failed to bind buffer memory: %d", res)
+	}
 	return buffer, bufferMemory, nil
 }
 

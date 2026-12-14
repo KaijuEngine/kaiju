@@ -1021,6 +1021,74 @@ The 18 timing comparisons and the 150 separate validation comparisons passed. Va
 
 Every candidate launch exceeded 16.67 ms at poses 1–5 and 136. All 18 frames drew three full cascades. The summed shadow intervals were 302.87 ms against 384.30 ms of frame time. Pass timestamps can overlap. The first cascade now includes the shared dispatches. At pose 3 the far cascade alone still took 10.52–10.86 ms. The next investigation should separate far-cascade vertex work, masked fragment work and depth bandwidth before changing the foliage representation.
 
+## Phase 7K far cascade costs and compact shadow vertices
+
+### Isolating the stalls
+
+With `KAIJU_GPU_STATS=1`, each traversal pose now reports `GPU.Statistics.Cascades[0..2]`. Read the solid and masked counts separately. The traversal rejects missing statistics, dropped ranges and totals that fail to reconcile with the three directional passes. Pose 3 of the 7J control ran 17.66 million solid and 76.03 million masked vertices in the far cascade. The masked draws produced 26.02 million fragment invocations.
+
+A separate diagnostic executable changed only the far pass. The other cascades kept the original pipelines. These one-launch experiments used the regular traversal with counters and validation off. They deliberately change shadow output and are excluded from quality and speedup comparisons. The diagnostic variants are absent from the shipping renderer.
+
+| Far pass experiment | Pose 3 | Mean of poses 1–5 |
+| --- | ---: | ---: |
+| Normal | 11.51 ms | 9.55 ms |
+| Clear and pass setup, no draws | 0.18 ms | 0.24 ms |
+| Skip masked draws | 1.34 ms | 1.24 ms |
+| Scissor to one texel | 11.14 ms | 8.58 ms |
+| Rasterizer discard | 10.74 ms | 8.77 ms |
+| Omit fragment stage, keep depth | 11.91 ms | 9.20 ms |
+| Disable depth writes | 12.64 ms | 9.78 ms |
+
+For the draw controls, skip submissions or set the scissor in the secondary command buffer for cascade index 2. For pipeline controls, create separate ordinary and paged pipeline variants, changing just rasterizer discard, fragment stage presence or depth writes. Bind those variants only when drawing cascade 2. The stock depth pipelines are shared between passes. Changing the pipeline based on the render pass used at creation can affect all cascades.
+
+The masked geometry was expensive even when no fragments reached the attachment. Draw setup, vertex fetch, shader invocations and primitive processing still contribute. The depth-write experiment also changes early rejection, so it cannot establish an isolated bandwidth cost. The experiments overlap and their timings should not be subtracted to construct a breakdown.
+
+### Geometry change
+
+The [compact shadow stream](virtualized_geometry.md#compact-shadow-vertices) keeps the same topology, texture inputs and detail selection. The 24-byte stream alone took 8.20 ms at pose 3 in one exploratory run. Sharing identical inputs reduced total shadow vertex invocations from 3.482 billion to 2.647 billion. Grouping connected triangles and laying out vertices in first-use order brought that to 2.645 billion. Most of the invocation reduction comes from sharing. The repeated timing comparison below measures the combined change.
+
+| Vertex shader invocations over 144 poses | 7J | 7K |
+| --- | ---: | ---: |
+| Near | 1,229,126,088 | 798,266,885 |
+| Middle | 1,008,466,856 | 772,449,507 |
+| Far | 1,244,888,248 | 1,074,479,323 |
+| All | 3,482,481,192 | 2,645,195,715 |
+
+Separate diagnostic runs reported zero dropped queries. Clipping output counts matched for both material classes at every pose and cascade. The compact mesh data consumed 100,897,968 additional bytes (96.2 MiB). The placement arena stayed at 280 MiB. The vertex and index preparation work happens during mesh upload, outside the measured traversal.
+
+### Verification
+
+Use the 7J instructions with shared classification on for both builds. Set `KAIJU_SHADOW_STREAM=0` for the interleaved control and `1` for the compact stream. Confirm nonzero `Placements.ShadowStreamDraws` on a full shadow redraw. Keep counters, Vulkan validation and moving readbacks off for timing. Use separate launches for hardware counters and for `KAIJU_TRAVERSAL_CAPTURE=all` with validation enabled.
+
+All 150 image comparisons passed, including 144 moving poses. Maximum RGB RMSE was 0.2944/255 rounded up. At most 53 pixels out of 921,600 differed by more than eight levels in any channel. A separate comparison of two 7J-path captures reached 0.301/255 and 56 pixels. Neither image run reported a Vulkan validation warning or error.
+
+### Timing results
+
+The timing comparison used the previous 7J executable and the new renderer on a Ryzen 9 7900X and RTX 4080 SUPER at 1280 × 720, with Go 1.27.0, CGO disabled and the same debug, editor, filedrop and rawsrc tags. The three pairs alternated launch order. Each process warmed up for 180 frames, measured 360 idle frames and traversed 144 moving poses. The table uses medians of per-launch statistics except for the worst frame and total frames above budget.
+
+| Metric | 7J | 7K |
+| --- | ---: | ---: |
+| GPU median | 7.17 ms | 6.58 ms |
+| GPU p95 | 15.81 ms | 12.26 ms |
+| GPU p99 | 27.41 ms | 19.28 ms |
+| Worst GPU frame | 28.68 ms | 20.09 ms |
+| Adjacent GPU delta p95 | 8.23 ms | 5.52 ms |
+| Far cascade at pose 3 | 12.13 ms | 7.93 ms |
+| Far cascade sum per traversal | 239.10 ms | 178.41 ms |
+| Return GPU time at pose 136 | 18.70 ms | 15.53 ms |
+| Total CPU recording time | 696.71 ms | 672.39 ms |
+| Total wall time | 1,275.95 ms | 1,106.57 ms |
+| Wall p95 | 17.55 ms | 14.69 ms |
+| Wall p99 | 28.98 ms | 21.47 ms |
+| Worst wall frame | 30.46 ms | 29.91 ms |
+| GPU frames over 16.67 ms out of 432 | 18 | 7 |
+
+GPU p95 improved in all three pairs. The measured far interval at pose 3 ranged from 11.77–12.23 ms in the control and 7.01–8.60 ms in the candidate. The separate diagnostics above were single launches and the absolute timings varied between sessions. Use the paired controls for comparisons.
+
+All six launches had zero idle Go allocations, allocated bytes and garbage collections. All 18 timing-image comparisons passed. Every pose matched its control on geometry streaming, placement traffic, full redraws, shadow pages and dispatch counts. Each candidate traversal submitted 106,435 compact shadow draws, including indirect draws that can produce zero instances.
+
+The 5 ms adjacent GPU delta target remains open. All seven over-budget frames redrew three cascades at poses 2–4. At pose 3, the far pass still ran 69.18 million masked vertex invocations. Next, measure the contribution of each foliage detail band before changing shadow detail selection. Keep the current exact-geometry path as the quality reference.
+
 ## Run the isolated benchmarks
 
 Set `KAIJU_JUNGLE` in each new shell. Skip extraction for an existing dataset. Run each timing workload separately, keep the window size fixed and record the GPU, driver, build tags and power settings alongside results. The commands below refresh the local reports.

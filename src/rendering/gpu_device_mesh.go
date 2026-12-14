@@ -22,7 +22,7 @@ type MeshCleanup struct {
 
 func (g *GPUDevice) CreateVertexBuffer(verts []Vertex) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
 	defer tracing.NewRegion("GPUDevice.CreateVertexBuffer").End()
-	return g.createVertexBufferImpl(verts)
+	return g.createVertexBufferImpl(verts, shadowStream{})
 }
 
 func (g *GPUDevice) CreateIndexBuffer(indices []uint32) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
@@ -50,6 +50,9 @@ func (g *GPUDevice) UpdateMeshVertices(mesh *Mesh, verts []Vertex) {
 	if uint32(len(verts)) != mesh.MeshId.vertexCount {
 		return
 	}
+	// A formerly shared shadow vertex may split. Keep the allocation
+	// until retirement, but use the updated interleaved mesh for depth.
+	mesh.MeshId.shadow.offset = 0
 	g.updateVertexBufferImpl(mesh.MeshId.vertexBuffer, verts)
 }
 
@@ -91,8 +94,22 @@ func (g *GPUDevice) CreateMesh(mesh *Mesh, verts []Vertex, indices []uint32) {
 	iNum := uint32(len(indices))
 	id.indexCount = iNum
 	id.vertexCount = vNum
-	id.vertexBuffer, id.vertexBufferMemory, _ = g.CreateVertexBuffer(verts) // TODO:  Don't discard
-	id.indexBuffer, id.indexBufferMemory, _ = g.CreateIndexBuffer(indices)  // TODO:  Don't discard
+	id.shadow = shadowLayout{}
+	if mesh.packShadow && useShadowStream() {
+		stream := buildShadowStream(verts, indices)
+		if len(stream.vertices) > 0 {
+			var err error
+			id.vertexBuffer, id.vertexBufferMemory, err = g.createVertexBufferImpl(verts, stream)
+			if err == nil {
+				id.shadow = stream.layout(len(verts))
+				g.static.pages.stats.ShadowVertexBytes += int(id.shadow.bytes)
+			}
+		}
+	}
+	if id.shadow.offset == 0 {
+		id.vertexBuffer, id.vertexBufferMemory, _ = g.CreateVertexBuffer(verts)
+	}
+	id.indexBuffer, id.indexBufferMemory, _ = g.CreateIndexBuffer(indices) // TODO:  Don't discard
 	mesh.cleanup = runtime.AddCleanup(mesh, func(state MeshCleanup) {
 		d := state.device.Value()
 		if d == nil || !d.LogicalDevice.IsValid() {
@@ -106,6 +123,7 @@ func (g *GPUDevice) CreateMesh(mesh *Mesh, verts []Vertex, indices []uint32) {
 
 func (g *GPUDevice) destroyMeshHandle(handle MeshId) MeshId {
 	defer tracing.NewRegion("GPUDevice.DestroyMesh").End()
+	g.static.pages.stats.ShadowVertexBytes -= int(handle.shadow.bytes)
 	g.LogicalDevice.WaitIdle()
 	g.DestroyBuffer(handle.indexBuffer)
 	g.LogicalDevice.dbg.remove(handle.indexBuffer.Handle)

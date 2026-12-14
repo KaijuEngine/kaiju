@@ -23,6 +23,7 @@ func TestGPUStatisticsPublish(t *testing.T) {
 		maskedDepth,
 	}
 	copy(slot.statistics.classes[:], classes[:])
+	slot.statistics.cascades[5], slot.statistics.cascades[6] = 1, 3
 	p := gpuStatisticsPool{}
 	for i := range classes {
 		base := uint64(1) << i
@@ -40,6 +41,8 @@ func TestGPUStatisticsPublish(t *testing.T) {
 		ShadowMasked: GPUInvocationCounts{64, 128, 64 << 32},
 		MaskedDepth:  GPUInvocationCounts{384, 768, 384 << 32},
 	}
+	want.Cascades[0].Solid = want.ShadowSolid
+	want.Cascades[2].Masked = want.ShadowMasked
 	dst := make([]GPUFrameTiming, 1)
 	run := func() {
 		g.CaptureGPUTimings(dst)

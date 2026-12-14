@@ -446,7 +446,7 @@ func (p *geometryPool) beginFrame(g *GPUDevice, settings vg.Settings) {
 	g.static.casters.used = false
 	pages := &g.static.pages
 	pages.arena.advance(g)
-	pages.stats = StaticPageStats{ResidentBytes: pages.stats.ResidentBytes, ArenaBytes: pages.stats.ArenaBytes}
+	pages.stats = StaticPageStats{ResidentBytes: pages.stats.ResidentBytes, ArenaBytes: pages.stats.ArenaBytes, ShadowVertexBytes: pages.stats.ShadowVertexBytes}
 	p.streaming = GeometryStreamingStats{Frame: p.frame + 1}
 	flush := p.flushRequested || p.allocated > settings.MemoryBudgetMiB<<20
 	if p.settings.PixelError != settings.PixelError || flush {

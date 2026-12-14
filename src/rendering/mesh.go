@@ -65,6 +65,7 @@ type Mesh struct {
 	bounds         geometry.AABB
 	virtual        *virtualMesh
 	dynamic        bool
+	packShadow     bool
 	cleanup        runtime.Cleanup
 }
 

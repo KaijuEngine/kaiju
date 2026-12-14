@@ -17,14 +17,15 @@ import (
 	"kaijuengine.com/rendering/gpu_types"
 )
 
-func (g *GPUDevice) createVertexBufferImpl(verts []Vertex) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
+func (g *GPUDevice) createVertexBufferImpl(verts []Vertex, shadow shadowStream) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
 	var vertexBuffer gpu_types.Buffer
 	var vertexBufferMemory gpu_types.DeviceMemory
-	vertBuff := klib.StructSliceToByteArray(verts)
-	if len(vertBuff) <= 0 {
+	if len(verts) == 0 {
 		return vertexBuffer, vertexBufferMemory, errors.New("buffer size is 0")
 	}
-	bufferSize := uintptr(len(vertBuff))
+	vertBuff := klib.StructSliceToByteArray(verts)
+	layout := shadow.layout(len(verts))
+	bufferSize := uintptr(len(vertBuff)) + layout.bytes
 	stagingBuffer, stagingBufferMemory, err := g.CreateBuffer(
 		bufferSize, gpu_types.BufferUsageTransferSrcBit,
 		gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
@@ -32,11 +33,18 @@ func (g *GPUDevice) createVertexBufferImpl(verts []Vertex) (gpu_types.Buffer, gp
 		slog.Error("Failed to create the staging buffer for the verts")
 		return vertexBuffer, vertexBufferMemory, err
 	}
+	defer g.freeVertexStaging(stagingBuffer, stagingBufferMemory)
 	var data unsafe.Pointer
-	g.MapMemory(stagingBufferMemory, 0, uintptr(bufferSize), 0, &data)
+	if err = g.MapMemory(stagingBufferMemory, 0, bufferSize, 0, &data); err != nil {
+		return vertexBuffer, vertexBufferMemory, err
+	}
 	g.Memcopy(data, vertBuff)
+	shadow.write(data, layout)
 	g.UnmapMemory(stagingBufferMemory)
 	useFlags := gpu_types.BufferUsageTransferSrcBit | gpu_types.BufferUsageTransferDstBit | gpu_types.BufferUsageVertexBufferBit
+	if layout.index != 0 {
+		useFlags |= gpu_types.BufferUsageIndexBufferBit
+	}
 	vertexBuffer, vertexBufferMemory, err = g.CreateBuffer(
 		bufferSize, useFlags, gpu_types.MemoryPropertyDeviceLocalBit)
 	if err != nil {
@@ -44,11 +52,12 @@ func (g *GPUDevice) createVertexBufferImpl(verts []Vertex) (gpu_types.Buffer, gp
 		return vertexBuffer, vertexBufferMemory, err
 	}
 	g.CopyBuffer(stagingBuffer, vertexBuffer, bufferSize)
-	g.DestroyBuffer(stagingBuffer)
-	g.LogicalDevice.dbg.remove(stagingBuffer.Handle)
-	g.FreeMemory(stagingBufferMemory)
-	g.LogicalDevice.dbg.remove(stagingBufferMemory.Handle)
 	return vertexBuffer, vertexBufferMemory, nil
+}
+
+func (g *GPUDevice) freeVertexStaging(stagingBuffer gpu_types.Buffer, stagingBufferMemory gpu_types.DeviceMemory) {
+	g.DestroyBuffer(stagingBuffer)
+	g.FreeMemory(stagingBufferMemory)
 }
 
 func (g *GPUDevice) updateVertexBufferImpl(dst gpu_types.Buffer, verts []Vertex) error {

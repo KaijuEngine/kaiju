@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"unsafe"
 
+	"kaijuengine.com/rendering/gpu_enums"
 	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
 )
@@ -125,5 +126,17 @@ func (g *GPUDevice) createPagedPipeline(s *Shader, info vk.GraphicsPipelineCreat
 	}
 	if id.maskedShadingPipeline.IsValid() {
 		g.createMaskedPipeline(&id.pagedShadingPipeline, info, variant[:], false)
+	}
+	if s.clipsShadowDepth() && s.pipelineInfo.InputAssembly.Topology == gpu_enums.PrimitiveTopologyTriangleList &&
+		!s.pipelineInfo.InputAssembly.PrimitiveRestart && info.PColorBlendState.AttachmentCount == 0 && useShadowStream() {
+		attrs = shadowVertexInput(bindings, attrs, path == "depth_masked_paged.vert.spv")
+		input.VertexAttributeDescriptionCount = uint32(len(attrs))
+		var shadow vk.Pipeline
+		if vk.CreateGraphicsPipelines(device, vk.PipelineCache(vk.NullHandle), 1, &info, nil, &shadow) == vulkan_const.Success {
+			id.pagedShadowPipeline.Handle = unsafe.Pointer(shadow)
+			g.LogicalDevice.dbg.track(id.pagedShadowPipeline.Handle)
+		} else {
+			slog.Warn("Compact shadow vertex pipeline unavailable", "shader", path)
+		}
 	}
 }

@@ -283,6 +283,11 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 		r.timing = g.static.casters.begin(g, r, cmd.buffer)
 		if r.construction.Name == "opaque" || r.IsShadowPass() {
 			r.queries = g.beginDrawStatistics(cmd.buffer)
+			if r.queries.slot != nil {
+				if index, ok := shadowCascadeIndex(r.construction.Name); ok {
+					r.queries.cascade = uint8(index + 1)
+				}
+			}
 		}
 		if r.queries.slot != nil && r.construction.Name == "opaque" {
 			r.opaqueTiming = g.beginGPUTiming(cmd.buffer, "opaque-prepare")

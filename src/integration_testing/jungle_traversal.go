@@ -382,6 +382,11 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 				return
 			}
 			for i, t := range junglePoseTimings(wall, gpu) {
+				if report.PipelineStatistics == "enabled" {
+					if err := checkCascadeStatistics(t.Statistics); err != nil {
+						panic(fmt.Errorf("traversal pose %d: %w", i, err))
+					}
+				}
 				report.Frames[i].GPU = t
 			}
 			var err error

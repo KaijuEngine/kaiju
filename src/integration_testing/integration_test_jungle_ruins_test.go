@@ -40,6 +40,21 @@ func TestJunglePipelineCapture(t *testing.T) {
 	moving.Statistics.Queries += 2
 	moving.Statistics.ShadowMasked = counts
 	moving.Statistics.ShadowSolid.Vertex = 7
+	moving.Statistics.Cascades[2].Masked = counts
+	moving.Statistics.Cascades[0].Solid.Vertex = 7
+	if err := checkCascadeStatistics(&moving.Statistics); err != nil {
+		t.Fatal(err)
+	}
+	bad := moving.Statistics
+	bad.Cascades[1].Solid.Vertex++
+	if checkCascadeStatistics(&bad) == nil || checkCascadeStatistics(nil) == nil {
+		t.Fatal("accepted missing or misattributed shadow counters")
+	}
+	bad = moving.Statistics
+	bad.Dropped++
+	if checkCascadeStatistics(&bad) == nil {
+		t.Fatal("accepted dropped query")
+	}
 	capture := []rendering.GPUFrameTiming{idle, moving}
 	if err := checkJunglePipeline(capture, 1, false); err != nil {
 		t.Fatal(err)
@@ -48,7 +63,7 @@ func TestJunglePipelineCapture(t *testing.T) {
 	p := report.PipelineTotals
 	if p == nil || p.Samples != 2 || p.Queries != 6 || p.Dropped != 0 ||
 		p.EarlySolid.Fragment != 42 || p.LateMasked.Clipping != 6 || p.ShadowMasked != counts ||
-		p.ShadowSolid.Vertex != 7 || p.EarlyMasked.Fragment != 0 {
+		p.ShadowSolid.Vertex != 7 || p.EarlyMasked.Fragment != 0 || p.Cascades != moving.Statistics.Cascades {
 		t.Fatalf("wrong pipeline totals %+v", p)
 	}
 	poses := junglePoseTimings([]time.Duration{0, 0}, capture)

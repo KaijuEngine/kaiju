@@ -117,6 +117,9 @@ type StaticPageStats struct {
 	// Count actual compact visibility jobs and compatible section reuses
 	// separately. These include camera and shadow passes.
 	VisibilityDispatches, SharedDispatches int
+	// Extra resident mesh bytes and per-frame draws using the compact
+	// depth stream, independent of placement residency.
+	ShadowVertexBytes, ShadowStreamDraws int
 }
 
 const StaticPageUploadBudget = 16 << 20

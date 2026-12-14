@@ -40,6 +40,7 @@ type ShaderId struct {
 	maskedDepthPipeline   gpu_types.Pipeline
 	maskedShadingPipeline gpu_types.Pipeline
 	pagedPipeline         gpu_types.Pipeline
+	pagedShadowPipeline   gpu_types.Pipeline
 	pagedDepthPipeline    gpu_types.Pipeline
 	pagedShadingPipeline  gpu_types.Pipeline
 	pagedLayout           gpu_types.PipelineLayout
@@ -75,6 +76,7 @@ type TextureId struct {
 func (t TextureId) IsValid() bool { return t.Image.IsValid() }
 
 type MeshId struct {
+	shadow             shadowLayout
 	vertexCount        uint32
 	indexCount         uint32
 	vertexBuffer       gpu_types.Buffer

@@ -31,6 +31,8 @@ type GPUPipelineStatistics struct {
 	LateSolid, LateMasked     GPUInvocationCounts
 	MaskedDepth               GPUInvocationCounts
 	ShadowSolid, ShadowMasked GPUInvocationCounts
+	// Per-cascade subsets of the totals above, including repair draws.
+	Cascades [MaxCascades]struct{ Solid, Masked GPUInvocationCounts }
 }
 
 type gpuDrawClass uint8
@@ -70,8 +72,9 @@ func classifyDraw(fragment string, shadow, late bool) gpuDrawClass {
 const maxStatisticsQueries = 256
 
 type gpuStatisticsSlot struct {
-	classes [maxStatisticsQueries]gpuDrawClass
-	sample  GPUPipelineStatistics
+	classes  [maxStatisticsQueries]gpuDrawClass
+	cascades [maxStatisticsQueries]uint8 // one-based, zero for unassigned passes
+	sample   GPUPipelineStatistics
 }
 
 type gpuStatisticsPool struct {
@@ -118,6 +121,7 @@ type gpuDrawQueries struct {
 	base    uint32
 	slot    *gpuStatisticsSlot
 	current gpuDrawClass
+	cascade uint8
 }
 
 func (q *gpuDrawQueries) selectClass(cmd vk.CommandBuffer, class gpuDrawClass) {
@@ -137,6 +141,7 @@ func (q *gpuDrawQueries) selectClass(cmd vk.CommandBuffer, class gpuDrawClass) {
 		return
 	}
 	q.slot.classes[n] = class
+	q.slot.cascades[n] = q.cascade
 	q.slot.sample.Queries++
 	q.current = class
 	vk.CmdBeginQuery(cmd, q.pool, q.base+uint32(n), 0)
@@ -172,6 +177,16 @@ func (p *gpuStatisticsPool) sum(slot *gpuStatisticsSlot) {
 		// Vulkan packs selected statistics in increasing bit order.
 		v := p.values[i]
 		group := groups[class]
-		*group = group.Add(GPUInvocationCounts{v[0], v[1], v[2]})
+		count := GPUInvocationCounts{v[0], v[1], v[2]}
+		*group = group.Add(count)
+		if id := slot.cascades[i]; id != 0 {
+			c := &s.Cascades[id-1]
+			switch class {
+			case shadowSolid:
+				c.Solid = c.Solid.Add(count)
+			case shadowMasked:
+				c.Masked = c.Masked.Add(count)
+			}
+		}
 	}
 }

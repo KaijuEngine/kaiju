@@ -660,6 +660,7 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, depthOnly bool, gr
 			active = vk.Pipeline(s.RenderId.staticPipeline.Handle)
 		}
 		groupLayout := layout
+		var vertexOffset vk.DeviceSize
 		if compact {
 			groupLayout = s.RenderId.pagedLayout
 			switch {
@@ -667,6 +668,9 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, depthOnly bool, gr
 				active = vk.Pipeline(s.RenderId.pagedDepthPipeline.Handle)
 			case specialized:
 				active = vk.Pipeline(s.RenderId.pagedShadingPipeline.Handle)
+			case group.Mesh.MeshId.shadow.offset != 0 && s.RenderId.pagedShadowPipeline.IsValid():
+				active = vk.Pipeline(s.RenderId.pagedShadowPipeline.Handle)
+				vertexOffset = vk.DeviceSize(group.Mesh.MeshId.shadow.offset)
 			default:
 				active = vk.Pipeline(s.RenderId.pagedPipeline.Handle)
 			}
@@ -690,7 +694,11 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, depthOnly bool, gr
 		}
 		if state.static != nil {
 			mesh := &group.Mesh.MeshId
-			vk.CmdBindIndexBuffer(cmd, vk.Buffer(mesh.indexBuffer.Handle), 0, vulkan_const.IndexTypeUint32)
+			if vertexOffset != 0 && mesh.shadow.index != 0 {
+				vk.CmdBindIndexBuffer(cmd, vk.Buffer(mesh.vertexBuffer.Handle), vk.DeviceSize(mesh.shadow.index), vulkan_const.IndexTypeUint32)
+			} else {
+				vk.CmdBindIndexBuffer(cmd, vk.Buffer(mesh.indexBuffer.Handle), 0, vulkan_const.IndexTypeUint32)
+			}
 			for j := range state.static.chunks {
 				if state.static.chunks[j].inactive {
 					continue
@@ -711,6 +719,7 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, depthOnly bool, gr
 					continue
 				}
 				n := scratch.staticBindings(vk.Buffer(mesh.vertexBuffer.Handle), f, split)
+				scratch.offsets[0] = vertexOffset
 				vk.CmdBindVertexBuffers(cmd, 0, n, &scratch.buffers[0], &scratch.offsets[0])
 				buffer := scratch.buffers[1]
 				if f.cachedCaster {
@@ -729,6 +738,9 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, depthOnly bool, gr
 					continue
 				}
 				staticDraws++
+				if vertexOffset != 0 {
+					g.static.pages.stats.ShadowStreamDraws++
+				}
 				if order != nil && order[i].ordered {
 					g.passes.geometry.Static.MaskedOrderedDraws++
 					if index != i {

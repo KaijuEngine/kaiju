@@ -77,6 +77,22 @@ func TestPagedVertexInput(t *testing.T) {
 					t.Fatalf("tail input %+v, want %+v", a, expected)
 				}
 			}
+			if name == "light_depth" || name == "light_depth_masked" {
+				masked := name == "light_depth_masked"
+				tail := slices.Clone(attrs[baseVertexAttributeCount:])
+				packed := shadowVertexInput(bindings, attrs, masked)
+				n := len(packed) - len(tail)
+				if bindings[0].Stride != 24 || packed[0] != original[0] || !slices.Equal(packed[n:], tail) {
+					t.Fatalf("invalid depth stream: %+v, %+v", bindings, packed)
+				}
+				if masked {
+					if n != 3 || packed[1].Location != 3 || packed[1].Offset != 16 || packed[2].Location != 4 || packed[2].Offset != 0 {
+						t.Fatalf("masked UV or alpha moved: %+v", packed)
+					}
+				} else if n != 1 {
+					t.Fatal("solid depth uses extra attributes")
+				}
+			}
 			s.DriverData.AttributeDescriptions[0].Offset++
 			if path, _, _ := pagedVertexInput(s); path != "" {
 				t.Fatal("accepted mismatched model layout")
