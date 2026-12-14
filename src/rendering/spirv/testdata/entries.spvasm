@@ -1,0 +1,25 @@
+OpCapability Shader
+OpMemoryModel Logical GLSL450
+OpEntryPoint Vertex %first "main" %left
+OpEntryPoint Fragment %second "main" %right
+OpExecutionMode %second OriginUpperLeft
+OpDecorate %left DescriptorSet 0
+OpDecorate %left Binding 4
+OpDecorate %right DescriptorSet 1
+OpDecorate %right Binding 4
+%void = OpTypeVoid
+%fn = OpTypeFunction %void
+%sampler = OpTypeSampler
+%pointer = OpTypePointer UniformConstant %sampler
+%left = OpVariable %pointer UniformConstant
+%right = OpVariable %pointer UniformConstant
+%first = OpFunction %void None %fn
+%a = OpLabel
+%la = OpLoad %sampler %left
+OpReturn
+OpFunctionEnd
+%second = OpFunction %void None %fn
+%b = OpLabel
+%lb = OpLoad %sampler %right
+OpReturn
+OpFunctionEnd
