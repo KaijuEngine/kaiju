@@ -7,6 +7,7 @@
 package common_workspace
 
 import (
+	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
@@ -14,8 +15,11 @@ import (
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
-// MenuBarHeight matches --ed-menu-bar-height for workspaces laid out in Go.
-const MenuBarHeight = 38
+// Match the shell dimensions in editor/ui/base.css for native layouts.
+const (
+	MenuBarHeight   = 32
+	StatusBarHeight = 20
+)
 
 type CommonWorkspace struct {
 	Host      *engine.Host
@@ -39,6 +43,7 @@ func (w *CommonWorkspace) ReloadUI(htmlPath string, withData any, funcMap map[st
 	var err error
 	w.Doc, err = markup.DocumentFromHTMLAsset(&w.UiMan, htmlPath, withData, funcMap)
 	if err == nil {
+		editor_theme.StyleNativeControls(w.Doc)
 		// Global menus and their popups live in separate documents. Order
 		// the workspace below them regardless of when its manager was created.
 		w.Doc.GetElementsByTagName("body")[0].UIPanel.SetSortKey(-1)

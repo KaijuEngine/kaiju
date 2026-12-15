@@ -176,7 +176,7 @@ func testVFXWorkspace(host *engine.Host) {
 		switch frame {
 		case 3:
 			checkPreview(rendering.RenderLayerVFXPreview)
-			if environment().Name() != "Empty" || get("grid").HasClass("accent") {
+			if environment().Name() != "Empty" || get("grid").HasClass("active") {
 				fail("VFX did not start with an empty preview")
 			}
 			checkOffsetFraming()
@@ -471,14 +471,14 @@ func testVFXWorkspace(host *engine.Host) {
 			click("grid")
 		case 147:
 			checkPreview(rendering.RenderLayerVFXPreview | rendering.RenderLayerWorld)
-			if !get("grid").HasClass("accent") {
+			if !get("grid").HasClass("active") {
 				fail("preview grid did not turn on")
 			}
 			closePreview()
 			w.Open()
 		case 151:
 			checkPreview(rendering.RenderLayerVFXPreview)
-			if environment().Name() != "Empty" || get("grid").HasClass("accent") {
+			if environment().Name() != "Empty" || get("grid").HasClass("active") {
 				fail("reopening VFX kept the previous preview environment")
 			}
 			closePreview()

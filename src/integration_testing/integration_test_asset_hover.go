@@ -7,6 +7,7 @@ import (
 	"image"
 	"os"
 
+	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/editor/editor_workspace/content_workspace"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
@@ -84,9 +85,9 @@ func testAssetHover(host *engine.Host, workspace string) {
 				panic(fmt.Sprintf("%s hover step %d: %s", workspace, i, msg))
 			}
 			for j, entry := range entries {
-				want, hover := matrix.ColorRGBInt(43, 41, 39), matrix.ColorRGBInt(57, 53, 50)
+				want := editor_theme.Panel
 				if target != nil && entry == target.Parent.Value() {
-					want = hover
+					want = editor_theme.Hover
 				}
 				if got := entry.UIPanel.Color(); !got.Equals(want) {
 					fail(fmt.Sprintf("tile %d has color %v, want %v", j, got, want))
@@ -118,10 +119,10 @@ func testAssetHover(host *engine.Host, workspace string) {
 
 func isTooltipEdge(img *image.RGBA, x, y int) bool {
 	p := img.RGBAAt(x, y)
-	return p.R >= 80 && p.R <= 92 && p.G >= 75 && p.G <= 87 && p.B >= 71 && p.B <= 83
+	return (matrix.Color8{p.R, p.G, p.B, 255}).Similar(editor_theme.Edge.AsColor8(), 6)
 }
 
-// Look for the tooltip's warm gray horizontal border and dark padding. Near the
+// Look for the tooltip's horizontal border and dark padding. Near the
 // bottom edge of the window the tooltip ends above the pointer instead.
 func assetTooltipBorder(img *image.RGBA, cursor matrix.Vec2, gap int) (image.Point, int) {
 	x := int(cursor.X()) + gap

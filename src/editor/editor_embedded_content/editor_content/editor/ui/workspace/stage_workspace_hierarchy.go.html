@@ -2,17 +2,18 @@
 <html data-kaiju-trim-indent>
 <head>
 	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/base.css" />
 	<link rel="stylesheet" href="editor/ui/workspace/stage_workspace_panels.css" />
 	<link rel="stylesheet" href="editor/ui/workspace/stage_workspace_hierarchy.css" />
 </head>
 <body>
 	<div id="hierarchyArea" class="sideBarStandard" ondrop="hierarchyDrop">
-		<div class="panelTitle">
+		<div class="edPanelTitle">
 			<span class="icon">&#xE97A;</span><span class="heading">Hierarchy</span>
 			<button class="icon" onclick="foldHierarchy" title="Collapse or expand all">&#xE5D6;</button>
 			<button class="icon" onclick="addEntity" title="New entity">&#xE145;</button>
 		</div>
-		<div class="search">
+		<div class="edSearch inset">
 			<input type="text" placeholder="Search entities" onsubmit="hierarchySearch" onchange="hierarchySearch" />
 			<span class="icon">&#xE8B6;</span>
 		</div>

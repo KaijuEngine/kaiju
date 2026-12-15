@@ -2,18 +2,19 @@
 <html data-kaiju-trim-indent>
 <head>
 	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/base.css" />
 	<link rel="stylesheet" href="editor/ui/workspace/stage_workspace_panels.css" />
 	<link rel="stylesheet" href="editor/ui/workspace/stage_workspace_content.css" />
 </head>
 <body>
 	<img id="dragPreview" src="editor/textures/icons/file.png" />
 	<div id="contentArea">
-		<div class="shelfBar">
+		<div class="shelfBar edPanelTitle">
 			<div class="shelfTitle" onclick="toggleShelf" title="Toggle content shelf">
 				<span class="icon accent">&#xE2C8;</span><span>Content</span><span id="shelfArrow" class="icon">&#xE5CF;</span>
 			</div>
 			<span class="assetCount" id="assetCount">0 assets</span>
-			<div class="search"><input type="text" placeholder="Search content" onchange="inputFilter" /><span class="icon">&#xE8B6;</span></div>
+			<div class="edSearch"><input type="text" placeholder="Search content" onchange="inputFilter" /><span class="icon">&#xE8B6;</span></div>
 			<button class="icon" id="filterToggle" title="Filter by type or tag" onclick="toggleFilters">&#xE152;</button>
 			<div class="views">
 				<button class="icon active" id="gridView" title="Grid view" onclick="setShelfView">&#xE5C3;</button>

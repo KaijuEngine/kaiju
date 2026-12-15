@@ -2,92 +2,91 @@
 <html data-kaiju-trim-indent>
 <head>
  <link rel="stylesheet" href="kaiju:theme" />
+ <link rel="stylesheet" href="editor/ui/base.css" />
  <style>
- body { color:#ECEEF0; font-size:13px; }
- #inspector, #controls { position:absolute; left:0; width:316px; background-color:#211F1E; padding:14px; }
- #inspector { top:var(--ed-menu-bar-height); height:246px; }
- #controls { top:calc(var(--ed-menu-bar-height) + 246px); height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - 246px); overflow-y:auto; padding-top:0; }
- #view { position:absolute; left:316px; top:var(--ed-menu-bar-height); width:calc(100% - 316px); height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - 32px); }
- #timing { position:absolute; left:316px; bottom:var(--ed-status-bar-height); width:calc(100% - 316px); height:32px; background-color:#191819; padding:7px; color:#BAC6CC; }
- h2 { width:140px;height:26px; font-size:17px; margin:0; }
- #lightingTitle {height:26px;width:100%;display:flex;align-items:center;}
- .section { width:100%; height:24px; margin-top:10px; color:#EDB887; font-size:13px; }
- .row { width:100%; height:32px; display:flex; align-items:center; }
- label { width:148px; height:20px; }
- input,select { width:128px; height:25px; }
- input[type="number"],input[type="text"] { background-color:#343235; color:#F5F5F5; border:1px solid #565355; padding:4px; }
- input.asset {width:274px;}
- .vector label {width:85px;}
- .vector input {width:60px; margin-right:4px;}
- input[type="checkbox"] { width:19px; height:19px; }
- button { height:26px; width:88px; margin-right:5px; background-color:#3A3839; font-size:13px; }
- button:hover {background-color:#555052;}
- #save {background-color:#882F34;}
- #save:hover {background-color:#A63F43;}
- #status { height:36px; width:100%; color:#D3CBBD; font-size:12px; }
- .help {height:42px; width:100%; color:#ADADB2; font-size:12px;}
- .wide {width:136px;}
- .tab {width:88px;}
- #environmentTabs .tab {width:65px;font-size:12px;}
- .tab.active {background-color:#882F34;}
- .group {width:100%;height:auto;}
- .hidden {display:none;}
- #skyCost {height:20px;width:100%;color:#ADADB2;font-size:12px;}
+ :root { --lighting-width: 304px; --lighting-tools: 206px; }
+ #inspector, #controls {
+    position:absolute; left:0; width:var(--lighting-width); padding:6px 8px;
+    background-color:var(--panel); border-right:1px solid var(--line);
+ }
+ #inspector { top:var(--ed-menu-bar-height); height:var(--lighting-tools); }
+ #controls {
+    top:calc(var(--ed-menu-bar-height) + var(--lighting-tools));
+    height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - var(--lighting-tools));
+    overflow-y:auto; padding-top:0;
+ }
+ #view, #timing { position:absolute; left:var(--lighting-width); width:calc(100% - var(--lighting-width)); }
+ #view { top:var(--ed-menu-bar-height); height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - var(--field)); }
+ #timing {
+    bottom:var(--ed-status-bar-height); height:var(--field); background-color:var(--base);
+    padding:3px 7px; color:var(--subtle); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+ }
+ h2 { flex:1; height:22px; font-size:13px; margin:0; }
+ #inspector .propertyRow { height:27px; border:none; }
+ .propertyRow button { flex:1; min-width:0; }
+ #environmentTabs .tab { padding:0 2px; }
+ label { width:144px; }
+ .propertyRow .vectorLabel { width:85px; }
+ #status { height:32px; width:100%; color:var(--text); overflow-y:auto; }
+ .help { width:100%; color:var(--subtle); padding:4px 0; }
+ .group { width:100%; height:auto; }
+ .hidden { display:none; }
+ #skyCost { height:20px; width:100%; color:var(--subtle); }
  </style>
 </head>
 <body>
  <img id="view" src="square.png" />
  <div id="timing">Waiting for GPU timings</div>
  <div id="inspector">
- <div id="lightingTitle"><h2>Lighting</h2><button class="wide" id="lightingDisplay" onclick="toggleDisplay" title="Viewport Display">Grid &amp; helpers</button></div>
- <div class="row"><button id="save" onclick="save">Save</button><button onclick="undo" id="undo">Undo</button><button onclick="redo" id="redo">Redo</button></div>
+ <div id="lightingTitle" class="edPanelTitle"><h2>Lighting</h2><button id="lightingDisplay" onclick="toggleDisplay" title="Viewport Display">Grid &amp; helpers</button></div>
+ <div class="propertyRow"><button class="primary" id="save" onclick="save">Save</button><button onclick="undo" id="undo">Undo</button><button onclick="redo" id="redo">Redo</button></div>
  <div id="status">Live preview</div>
- <div class="row"><label>Platform</label><select id="platform" onchange="scope"></select></div>
- <div class="row"><label>Current stage only</label><input type="checkbox" id="stage" onchange="scope" /></div>
- <div class="row">
+ <div class="propertyRow"><label>Platform</label><select id="platform" onchange="scope"></select></div>
+ <div class="propertyRow"><label>Current stage only</label><input type="checkbox" id="stage" onchange="scope" /></div>
+ <div class="propertyRow">
  <button id="profileTab" class="tab" onclick="panel" data-panel="profile">Profile</button>
  <button id="skyTab" class="tab active" onclick="panel" data-panel="sky">Sky &amp; AO</button>
  <button id="shadowTab" class="tab" onclick="panel" data-panel="shadow">Shadows</button>
  </div>
- <div class="row" id="environmentTabs">{{range .Forms}}<button id="{{.ID}}Tab" class="tab" onclick="panel" data-panel="{{.ID}}">{{.Name}}</button>{{end}}</div>
+ <div class="propertyRow" id="environmentTabs">{{range .Forms}}<button id="{{.ID}}Tab" class="tab" onclick="panel" data-panel="{{.ID}}">{{.Name}}</button>{{end}}</div>
  </div>
  <div id="controls">
  <div id="profilePanel" class="group hidden">
- <div class="section">Replace profile</div>
+ <div class="propertyHeading">Replace profile</div>
  <div class="help">Presets replace this scope, including any imported maps, grading and local volumes.</div>
- <div class="row"><button onclick="preset" data-preset="performance" id="performance">Fast</button><button onclick="preset" data-preset="balanced">Balanced</button><button onclick="preset" data-preset="ultra" id="ultra">Ultra</button></div>
- <div class="row"><button onclick="reload">Reload</button><button onclick="reset" id="reset">Reset</button></div>
+ <div class="propertyRow"><button onclick="preset" data-preset="performance" id="performance">Fast</button><button onclick="preset" data-preset="balanced">Balanced</button><button onclick="preset" data-preset="ultra" id="ultra">Ultra</button></div>
+ <div class="propertyRow"><button onclick="reload">Reload</button><button onclick="reset" id="reset">Reset</button></div>
  <div class="help">Reload discards previews. Reset removes this override or restores the game default.</div>
  </div>
  <div id="skyPanel" class="group">
- <div class="section">World skylight</div>
- <div class="row"><label>Visibility</label><select id="skyMode" onchange="skyEdit"></select></div>
- <div class="row"><label>Show</label><select id="skyDebug" onchange="skyEdit"></select></div>
- <div class="row"><label>Resolution</label><select id="skyResolution" onchange="skyEdit"></select></div>
+ <div class="propertyHeading">World skylight</div>
+ <div class="propertyRow"><label>Visibility</label><select id="skyMode" onchange="skyEdit"></select></div>
+ <div class="propertyRow"><label>Show</label><select id="skyDebug" onchange="skyEdit"></select></div>
+ <div class="propertyRow"><label>Resolution</label><select id="skyResolution" onchange="skyEdit"></select></div>
  <div id="skyCost">Visibility budget</div>
  {{range .Sky}}
- {{if eq .ID "skyR"}}<div class="section">Sky color · linear RGB</div>{{end}}
- {{if eq .ID "skyInterval"}}<div class="section">Updates and screen detail</div>{{end}}
- <div class="row"><label for="{{.ID}}">{{.Label}}</label><input id="{{.ID}}" type="number" onchange="skyEdit" /></div>
+ {{if eq .ID "skyR"}}<div class="propertyHeading">Sky color · linear RGB</div>{{end}}
+ {{if eq .ID "skyInterval"}}<div class="propertyHeading">Updates and screen detail</div>{{end}}
+ <div class="propertyRow"><label for="{{.ID}}">{{.Label}}</label><input id="{{.ID}}" type="number" onchange="skyEdit" /></div>
  {{end}}
- <div class="section">Static visibility</div>
+ <div class="propertyHeading">Static visibility</div>
  <div class="help">Bake the current stage around the camera. Rebuild after geometry changes.</div>
- <div class="row"><button class="wide" id="bake" onclick="bake">Bake here</button><button class="wide" id="unbake" onclick="unbake">Clear bake</button></div>
+ <div class="propertyRow"><button id="bake" onclick="bake">Bake here</button><button id="unbake" onclick="unbake">Clear bake</button></div>
  </div>
  <div id="shadowPanel" class="group hidden">
- <div class="section">Directional shadows</div>
- <div class="row"><label>Enabled</label><input id="enabled" type="checkbox" onchange="edit" /></div>
- <div class="row"><label>Cache static depth</label><input id="cache" type="checkbox" onchange="edit" /></div>
- <div class="row"><label>Stable far map</label><input id="stable" type="checkbox" onchange="edit" /></div>
- <div class="row"><label>Depth budget</label><select id="memory" onchange="edit"></select></div>
- <div class="row"><label>Show</label><select id="debug" onchange="edit"></select></div>
+ <div class="propertyHeading">Directional shadows</div>
+ <div class="propertyRow"><label>Enabled</label><input id="enabled" type="checkbox" onchange="edit" /></div>
+ <div class="propertyRow"><label>Cache static depth</label><input id="cache" type="checkbox" onchange="edit" /></div>
+ <div class="propertyRow"><label>Stable far map</label><input id="stable" type="checkbox" onchange="edit" /></div>
+ <div class="propertyRow"><label>Depth budget</label><select id="memory" onchange="edit"></select></div>
+ <div class="propertyRow"><label>Show</label><select id="debug" onchange="edit"></select></div>
  {{range .Shadows}}
  {{if eq .ID "azimuth"}}
  <div class="help">Pages limit detail refreshes on a stable far map. Zero allows immediate updates.</div>
- <div class="section">Sun direction</div>
- <div class="row"><label>Override stage sun</label><input id="sun" type="checkbox" onchange="edit" /></div>
+ <div class="propertyHeading">Sun direction</div>
+ <div class="propertyRow"><label>Override stage sun</label><input id="sun" type="checkbox" onchange="edit" /></div>
  {{end}}
- <div class="row"><label for="{{.ID}}">{{.Label}}</label><input id="{{.ID}}" type="number" onchange="edit" /></div>
+ <div class="propertyRow"><label for="{{.ID}}">{{.Label}}</label><input id="{{.ID}}" type="number" onchange="edit" /></div>
  {{end}}
  <div class="help">Uses the first directional light with shadows enabled. Reset removes the selected override.</div>
  </div>
@@ -96,25 +95,26 @@
  <div id="{{.ID}}Panel" class="group hidden">
  {{range .Fields}}
  {{if eq .Kind "heading"}}
- <div class="section">{{.Label}}</div>
+ <div class="propertyHeading">{{.Label}}</div>
  {{else if eq .Kind "help"}}
  <div class="help">{{.Label}}</div>
  {{else if eq .Kind "slot"}}
- <div class="section">{{.Label}}</div>
- <div class="row"><button class="wide" id="{{$panel}}Center" data-panel="{{$panel}}" onclick="center">Place at camera</button><select id="{{$panel}}Slot" data-panel="{{$panel}}" onchange="slot"></select></div>
+ <div class="propertyHeading">{{.Label}}</div>
+ <div class="propertyRow"><button id="{{$panel}}Center" data-panel="{{$panel}}" onclick="center">Place at camera</button><select id="{{$panel}}Slot" data-panel="{{$panel}}" onchange="slot"></select></div>
  <div class="help">Center uses world coordinates. Set radius to zero to disable this slot.</div>
  {{else if eq .Kind "asset"}}
- <div class="section" id="{{.ID}}State">{{.Label}}</div>
- <div class="row"><input class="asset" type="text" id="{{.ID}}Path" placeholder="{{.Hint}}" /></div>
- <div class="row"><button id="{{.ID}}Import" class="wide" data-asset="{{.ID}}" onclick="asset">Import</button><button id="{{.ID}}Clear" class="wide" data-asset="{{.ID}}" data-clear="true" onclick="asset">Clear</button></div>
+ <div class="propertyHeading" id="{{.ID}}State">{{.Label}}</div>
+ <div class="propertyRow"><input type="text" id="{{.ID}}Path" placeholder="{{.Hint}}" /></div>
+ <div class="propertyRow"><button id="{{.ID}}Import" data-asset="{{.ID}}" onclick="asset">Import</button><button id="{{.ID}}Clear" data-asset="{{.ID}}" data-clear="true" onclick="asset">Clear</button></div>
  {{else if eq .Kind "vector"}}
- <div class="row vector"><label>{{.Label}}</label>
+ <div class="propertyRow"><label class="vectorLabel">{{.Label}}</label>
+ <div class="edVector axes">
  <input id="{{.ID}}0" type="number" data-panel="{{$panel}}" onchange="environment" />
  <input id="{{.ID}}1" type="number" data-panel="{{$panel}}" onchange="environment" />
  <input id="{{.ID}}2" type="number" data-panel="{{$panel}}" onchange="environment" />
- </div>
+ </div></div>
  {{else}}
- <div class="row"><label for="{{.ID}}">{{.Label}}</label>
+ <div class="propertyRow"><label for="{{.ID}}">{{.Label}}</label>
  {{if eq .Kind "choice"}}<select id="{{.ID}}" data-panel="{{$panel}}" onchange="environment"></select>
  {{else if eq .Kind "check"}}<input id="{{.ID}}" type="checkbox" data-panel="{{$panel}}" onchange="environment" />
  {{else}}<input id="{{.ID}}" type="number" data-panel="{{$panel}}" onchange="environment" />{{end}}

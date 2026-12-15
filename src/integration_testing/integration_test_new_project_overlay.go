@@ -1,4 +1,4 @@
-//go:build editor
+//go:build editor && debug
 
 /******************************************************************************/
 /* integration_test_new_project_overlay.go                                    */
@@ -15,7 +15,10 @@ import (
 	"os"
 
 	"kaijuengine.com/editor/editor_overlay/new_project"
+	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/ui/markup"
+	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/platform/hid"
 )
 
@@ -33,6 +36,9 @@ func IntegrationTestNewProjectOverlay(host *engine.Host) {
 	}
 	var opened string
 	tips := true
+	var doc *document.Document
+	previous := markup.InspectDocument
+	markup.InspectDocument = func(_ string, d *document.Document) { doc = d }
 	_, err := new_project.Show(host, new_project.Config{
 		RecentProjects:               projects,
 		ShowFirstTimePopups:          tips,
@@ -46,16 +52,14 @@ func IntegrationTestNewProjectOverlay(host *engine.Host) {
 		panic(err)
 	}
 	win := host.Window
-	w, h, scale := float32(win.Width()), float32(win.Height()), host.UIScale()
-	// Probe the controls relative to the center of each dialog.
-	click := func(frame int, dx, dy float32) {
+	click := func(frame int, class string) {
 		host.RunAfterFrames(frame, func() {
-			win.Mouse.SetPosition(w/2+dx*scale, h/2+dy*scale, w, h)
+			moveToPaintedCenter(host, doc.GetElementsByClass(class)[0].UI)
 		})
 		host.RunAfterFrames(frame+2, func() { win.Mouse.SetDown(hid.MouseButtonLeft) })
 		host.RunAfterFrames(frame+4, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
 	}
-	capture := func(frame int, file string, dx, dy float32) {
+	capture := func(frame int, file, primary string) {
 		host.RunAfterFrames(frame, func() {
 			img, err := captureScreenshotImage(host)
 			if err != nil {
@@ -64,18 +68,33 @@ func IntegrationTestNewProjectOverlay(host *engine.Host) {
 			if err := writeScreenshotImage(img, file); err != nil {
 				panic(err)
 			}
-			center := image.Pt(int(w/2+dx*scale), int(h/2+dy*scale))
-			if err := assertNewProjectOverlayScreenshot(img, center); err != nil {
+			if primary != "createBtn" {
+				art := doc.GetElementsByClass("terrain")
+				if len(art) != 1 || !art[0].UI.IsActive() || art[0].UIPanel.Background() == nil {
+					panic("project picker is missing its release artwork")
+				}
+				bounds := elementBoundsRectangle(host, img.Bounds(), art[0].UI)
+				location := elementBoundsRectangle(host, img.Bounds(), doc.GetElementsByClass("location")[0].UI)
+				if bounds.Empty() || bounds.Overlaps(location) {
+					panic(fmt.Errorf("project artwork %v should sit beside project path %v", bounds, location))
+				}
+			}
+			control := doc.GetElementsByClass(primary)[0].UI
+			model := control.PaintModel()
+			center := img.Bounds().Max.Div(2).Add(image.Pt(int(model[12]), -int(model[13])))
+			size := control.Layout().PixelSize()
+			half := image.Pt(int(size.X()/2)+1, int(size.Y()/2)+1)
+			if err := assertNewProjectOverlayScreenshot(img, image.Rectangle{Min: center.Sub(half), Max: center.Add(half)}); err != nil {
 				panic(fmt.Errorf("%s: %w", file, err))
 			}
 		})
 	}
-	capture(12, "integration_test_new_project_overlay.png", -206, -100)
-	click(14, -52, 218) // New project
-	capture(26, "integration_test_new_project_form.png", 156, 170)
-	click(28, -213, -170) // Back
-	click(40, 180, 218)   // Show first-time tips label
-	click(52, -206, -100) // Continue
+	capture(12, "integration_test_new_project_overlay.png", "resume")
+	click(14, "newProject")
+	capture(26, "integration_test_new_project_form.png", "createBtn")
+	click(28, "back")
+	click(40, "actionCheckLabel")
+	click(52, "resume")
 	host.RunAfterFrames(63, func() {
 		if tips {
 			panic("clicking the tips label did not toggle the setting")
@@ -86,15 +105,18 @@ func IntegrationTestNewProjectOverlay(host *engine.Host) {
 		if _, err := new_project.Show(host, new_project.Config{}); err != nil {
 			panic(err)
 		}
+		markup.InspectDocument = previous
 	})
-	capture(75, "integration_test_new_project_empty.png", -52, 71)
+	capture(75, "integration_test_new_project_empty.png", "newProject")
 	host.RunAfterFrames(76, func() { os.Exit(0) })
 }
 
-func assertNewProjectOverlayScreenshot(img image.Image, center image.Point) error {
+func assertNewProjectOverlayScreenshot(img image.Image, action image.Rectangle) error {
 	bounds := img.Bounds()
+	center := action.Min.Add(action.Max).Div(2)
 	redAccentPixels := 0
 	brightTextPixels := 0
+	accent := editor_theme.Red.AsColor8()
 	var button image.Rectangle
 	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
 		for x := bounds.Min.X; x < bounds.Max.X; x++ {
@@ -102,8 +124,9 @@ func assertNewProjectOverlayScreenshot(img image.Image, center image.Point) erro
 			r := int(r16 >> 8)
 			g := int(g16 >> 8)
 			b := int(b16 >> 8)
-			// Allow both the primary action's normal fill and its hover color.
-			if (r == 0xB4 && g == 0x47 && b == 0x33) || (r == 0xCA && g == 0x52 && b == 0x3D) {
+			// The tips checkbox also uses the accent. Only count the primary
+			// action's normal or hover fill inside its own painted bounds.
+			if image.Pt(x, y).In(action) && ((r == int(accent[0]) && g == int(accent[1]) && b == int(accent[2])) || (r == 0xE4 && g == 0x23 && b == 0x40)) {
 				redAccentPixels++
 				button = button.Union(image.Rect(x, y, x+1, y+1))
 			}

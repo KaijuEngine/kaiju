@@ -2,255 +2,88 @@
 <html data-kaiju-trim-indent>
 	<head>
 		<link rel="stylesheet" href="kaiju:theme" />
+		<link rel="stylesheet" href="editor/ui/base.css" />
+		<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
 		<style>
-			body { z-index: 99; font-size: 14px; color: #F4F4F5; }
-			.overlay {
-				position: absolute;
-				left: 50%;
-				top: 50%;
-				transform: translate(-50% -50%);
-				width: 844px;
-				height: 580px;
-				max-width: 96%;
-				max-height: 94%;
-				background-color: #252423;
-				border: 1px solid #484441;
-				border-radius: 10px;
-			}
-			.hero, .toolbar, .content, .footer {
-				position: relative;
-				width: 100%;
-			}
-			.hero {
-				height: 74px;
-				background-color: #2D2725;
-				border-radius: 10px 10px 0 0;
-				overflow: hidden;
-				border-bottom: 1px solid #413E3C;
-			}
-			.terrain {
-				position: absolute;
-				width: 340px;
-				height: 177px;
-				right: 0;
-				top: -33px;
-				opacity: 0.72;
-				pointer-events: none;
-			}
-			.title, .name, .date, .summary, .placeName, .crumbName {
-				white-space: nowrap;
-				overflow: hidden;
-				text-overflow: ellipsis;
-			}
-			.title {
-				position: absolute;
-				left: 26px;
-				top: 21px;
-				width: calc(100% - 52px);
-				height: 32px;
-				font-size: 21px;
-				font-weight: 600;
-			}
-			button, .action {
-				position: absolute;
-				height: 36px;
-				border: 1px solid #504D4A;
-				border-radius: 6px;
-				background-color: #32302E;
-				font-size: 13px;
-				font-weight: 600;
-				color: #F4F4F5;
-				cursor: pointer;
-			}
-			button:hover, .action:hover { background-color: #423E3A; }
-			.icon {
-				position: absolute;
-				font-family: 'MaterialIcons-Regular';
-				font-size: 18px;
-				font-weight: normal;
-				color: #BCB6B1;
-			}
-			.toolbar { height: 65px; border-bottom: 1px solid #413E3C; }
-			.nav {
-				top: 14px;
-				width: 32px;
-				padding: 0;
-				border: none;
-				background-color: transparent;
-				color: #D3CFCB;
-			}
-			.nav:hover, .place:hover, .place.active, .entry:hover, .crumb:hover, .sort:hover {
-				background-color: #393532;
-			}
-			.back { left: 20px; }
-			.forward { left: 53px; }
-			.up { left: 86px; }
-			.refresh { right: 156px; }
-			.nav.unavailable, .nav.unavailable:hover { color: #726F6C; background-color: transparent; cursor: default; }
-			.newFolder { top: 14px; right: 20px; width: 126px; }
-			.withSystem { width: calc(100% - 245px); }
-			.systemBrowser { top: 19px; right: 20px; width: 190px; }
-			.systemBrowser .icon { top: 0; left: 12px; color: #F4F4F5; }
+			body { z-index: 99; }
+			.modal { width: 844px; height: 520px; max-width: 96vw; }
+			.modalHeader { position: relative; }
+			.systemBrowser { width: 162px; font-weight: normal; }
 			.systemHint {
-				display: none;
-				position: absolute;
-				top: 22px;
-				right: 72px;
-				width: 156px;
-				height: 30px;
-				padding: 6px 8px;
-				font-size: 13px;
-				background-color: #1B1A1A;
-				border-radius: 5px;
-				pointer-events: none;
+				display: none; position: absolute; top: 4px; right: 40px;
+				padding: 3px 6px; font-size: 12px; background-color: var(--input);
+				border-radius: var(--radius); color: var(--text); pointer-events: none;
 			}
-			.newFolder .icon { top: 0; left: 13px; color: #F4F4F5; }
-			.caption { position: absolute; left: 40px; top: 8px; }
-			.address, #filePath {
-				position: absolute;
-				top: 14px;
-				left: 128px;
-				width: calc(100% - 284px);
-				height: 36px;
-				background-color: #1B1A1A;
-				border: 1px solid #494644;
-				border-radius: 6px;
+			.toolbar, .content, .place, .entry, #crumbs, .sortBar, .sort {
+				display: flex; align-items: center; width: 100%;
 			}
-			.address { cursor: text; }
-			#filePath { padding: 0 12px; color: #F4F4F5; font-size: 13px; }
-			#filePath:focus { border-color: #ABA7A5; }
-			#crumbs {
-				position: absolute;
-				left: 6px;
-				top: 3px;
-				width: calc(100% - 44px);
-				height: 28px;
-				display: flex;
-				overflow: hidden;
-			}
+			.toolbar { height: 36px; border-bottom: 1px solid var(--line); padding: 0 6px; gap: 2px; }
+			.nav.unavailable, .nav.unavailable:hover { color: var(--subtle); opacity: 0.7; background-color: transparent; cursor: default; }
+			.newFolder { width: 108px; margin-left: 4px; }
+			.address, #filePath { flex: 1; min-width: 0; }
+			.address { height: var(--field); padding: 0; cursor: text; }
+			#crumbs { height: 100%; padding: 0 4px; overflow: hidden; }
 			.crumb {
-				position: relative;
-				min-width: 0;
-				height: 28px;
-				padding: 0 20px 0 7px;
-				border-radius: 5px;
-				cursor: pointer;
+				position: relative; min-width: 0; height: 100%; padding: 0 16px 0 4px;
+				border-radius: var(--radius); cursor: pointer;
 			}
-			.crumbName { font-size: 13px; color: #CBC5C1; line-height: 28px; }
-			.crumb .icon { right: 0; top: 0; color: #918A86; font-size: 15px; }
-			.crumb.current .crumbName { color: #F4F4F5; font-weight: 600; }
-			.crumb.current .icon, .check { display: none; }
-			.content { height: calc(100% - 211px); }
+			.crumbName, .name, .summaryValue, .placeName, .date {
+				white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+			}
+			.crumbName { color: var(--subtle); line-height: var(--row); }
+			.crumb .icon {
+				position: absolute; right: 0; top: 0; height: 100%; display: flex; align-items: center;
+				color: var(--subtle); font-size: 14px;
+			}
+			.crumb.current .crumbName { color: var(--text); font-weight: 600; }
+			.crumb.current .icon { display: none; }
+			.content { flex: 1; min-height: 0; }
 			.side {
-				width: 190px;
-				height: 100%;
-				background-color: #222120;
-				border-right: 1px solid #413E3C;
-				padding: 12px;
-				overflow-y: auto;
+				width: 166px; height: 100%; background-color: var(--base);
+				border-right: 1px solid var(--line); padding: 4px; overflow-y: auto;
 			}
-			.group, .sort, .summaryLabel, .date {
-				font-size: 13px;
-				color: #B9B3AF;
+			.group, .sort, .summaryLabel, .date, .place .icon, .entry .icon { color: var(--subtle); }
+			.group { height: var(--field); padding: 4px 6px; font-weight: 600; }
+			.drives { margin-top: 4px; border-top: 1px solid var(--line); }
+			.place, .entry, .sort { height: var(--row); gap: 6px; cursor: pointer; padding: 0 6px; }
+			.place:hover, .entry:hover, .crumb:hover, .sort:hover { background-color: var(--hover); }
+			.place.active, .entry.selected, .entry.selected:hover {
+				background-color: var(--selected); box-shadow: inset 2px 0 0 var(--hot);
 			}
-			.group { height: 24px; padding-left: 12px; font-weight: 600; }
-			.drives { margin-top: 8px; border-top: 1px solid #413E3C; padding-top: 10px; height: 34px; }
-			.place, .entry {
-				position: relative;
-				width: 100%;
-				height: 30px;
-				border-radius: 6px;
-				cursor: pointer;
-			}
-			.place .icon, .entry .icon { top: 0; left: 12px; }
-			.placeName, .name {
-				position: absolute;
-				top: 9px;
-				left: 40px;
-				width: calc(100% - 48px);
-				font-size: 13px;
-				color: #E1DDDA;
-			}
-			.placeName { top: 6px; }
-			.files { position: absolute; left: 190px; top: 0; width: calc(100% - 190px); height: 100%; }
-			.sort {
-				position: absolute;
-				top: 8px;
-				height: 28px;
-				line-height: 28px;
-				border-radius: 5px;
-				font-weight: 600;
-				cursor: pointer;
-				padding-left: 6px;
-			}
-			.byName { left: 20px; width: 72px; }
-			.byDate { right: 32px; width: 90px; }
-			.sort .icon { top: 0; right: 5px; font-size: 15px; }
-			#entryList {
-				position: absolute;
-				left: 14px;
-				top: 44px;
-				width: calc(100% - 18px);
-				padding-right: 10px;
-				height: calc(100% - 54px);
-				overflow-y: auto;
-			}
-			.entry { height: 39px; }
-			.entry .icon { top: 3px; }
-			.name { width: calc(100% - 222px); font-size: 14px; color: #F1EEEC; }
-			.date { position: absolute; top: 10px; right: 40px; width: 138px; text-align: right; }
-			.entry.selected, .entry.selected:hover { background-color: #4E322C; }
-			.selected .name { font-weight: 600; color: #FFF6F2; }
-			.selected .icon, .selected .date, .place.active .icon { color: #EFB09D; }
-			.selected .check { display: block; left: calc(100% - 30px); }
-			#empty { position: absolute; top: 45%; width: 100%; text-align: center; color: #B9B3AF; }
-			.footer { height: 72px; border-top: 1px solid #413E3C; }
-			.summary {
-				position: absolute;
-				left: 24px;
-				top: 25px;
-				height: 22px;
-				width: calc(100% - 290px);
-				font-size: 13px;
-			}
-			.summaryValue { margin-left: 10px; font-weight: 600; }
-			.cancel { top: 17px; right: 149px; width: 86px; }
-			.overlay .primary {
-				top: 17px;
-				right: 24px;
-				width: 116px;
-				background-color: #B44733;
-				border: 1px solid #C75D48;
-			}
-			.overlay .primary:hover { background-color: #CA523D; }
-			.overlay .primary:disabled { opacity: 0.5; cursor: default; }
+			.selected .icon, .place.active .icon { color: var(--hot); }
+			.selected .name, .place.active .placeName { color: white; }
+			.placeName, .name, .summaryValue { flex: 1; min-width: 0; }
+			.files { position: relative; flex: 1; min-width: 0; height: 100%; }
+			.sortBar { height: var(--field); border-bottom: 1px solid var(--line); padding: 0 6px; }
+			.sort { width: auto; font-weight: 600; }
+			.byDate { margin-left: auto; margin-right: 22px; }
+			.sort .icon { font-size: 14px; }
+			#entryList { width: 100%; height: calc(100% - var(--field)); padding: 3px 6px; overflow-y: auto; }
+			.date { width: 138px; text-align: right; }
+			.entry .check { color: transparent; }
+			.selected .check { color: var(--hot); }
+			#empty { position: absolute; top: 45%; width: 100%; text-align: center; color: var(--subtle); }
+			.summary { display: flex; gap: 6px; flex: 1; min-width: 0; }
+			.primary:disabled { opacity: 0.5; cursor: default; }
 			@media (max-width: 720px) {
-				.withSystem { width: calc(100% - 104px); }
-				.systemBrowser { width: 44px; }
-				.systemBrowser .caption { display: none; }
+				.systemBrowser { width: 26px; padding: 0; }
+				.systemBrowser .caption, .date, .byDate, .summaryLabel { display: none; }
 				.systemHint.visible { display: block; }
-				.side { width: 150px; }
-				.files { left: 150px; width: calc(100% - 150px); }
-				.date, .byDate { display: none; }
-				.name { width: calc(100% - 78px); }
-				.summaryLabel { display: none; }
+				.side { width: 138px; }
 			}
 			@media (max-width: 530px) {
-				.side, .caption { display: none; }
-				.files { left: 0; width: 100%; }
-				.newFolder { width: 44px; right: 10px; }
-				.refresh { right: 64px; }
-				.address, #filePath { width: calc(100% - 192px); }
+				.side, .newFolder .caption { display: none; }
+				.newFolder { width: 26px; padding: 0; }
 			}
 		</style>
 	</head>
 	<body>
-		<div class="overlay">
-			<div class="hero">
-				<img class="terrain" src="editor/textures/project_terrain.png" />
-				<div class="title{{if .SystemBrowser}} withSystem{{end}}">{{.Title}}</div>
+		<div class="backdrop"></div>
+		<div class="modal">
+			<div class="edPanelTitle modalHeader">
+				<div class="modalTitle">{{.Title}}</div>
 				{{if .SystemBrowser}}
-				<div id="systemBrowser" class="action systemBrowser" tabindex="0" onclick="systemBrowser" onmouseenter="showSystemHint" onmouseleave="hideSystemHint" title="Use System Browser…">
+				<div id="systemBrowser" class="button action systemBrowser" tabindex="0" onclick="systemBrowser" onmouseenter="showSystemHint" onmouseleave="hideSystemHint" title="Use System Browser…">
 					<span class="icon">&#xE89E;</span>
 					<span class="caption">Use System Browser...</span>
 				</div>
@@ -261,7 +94,7 @@
 				<button id="back" class="nav icon back" onclick="back" title="Back">&#xE5C4;</button>
 				<button id="forward" class="nav icon forward" onclick="forward" title="Forward">&#xE5C8;</button>
 				<button id="up" class="nav icon up" onclick="upFolder" title="Up one folder">&#xE5D8;</button>
-				<div id="address" class="address" onclick="editPath" title="Edit path (Ctrl+L)">
+				<div id="address" class="edInput address" onclick="editPath" title="Edit path (Ctrl+L)">
 					<div id="crumbs">
 						<div class="crumb" onclick="selectQuickAccess">
 							<div class="crumbName">Folder</div>
@@ -271,7 +104,7 @@
 				</div>
 				<input id="filePath" type="text" placeholder="Folder path" onsubmit="setPath" onblur="finishEditing" />
 				<button id="refresh" class="nav icon refresh" onclick="reload" title="Refresh">&#xE5D5;</button>
-				<div class="action newFolder" tabindex="0" onclick="newFolder" title="New folder">
+				<div class="button action newFolder" tabindex="0" onclick="newFolder" title="New folder">
 					<span class="icon">&#xE2CC;</span>
 					<span class="caption">New folder</span>
 				</div>
@@ -294,8 +127,10 @@
 					{{end}}
 				</div>
 				<div class="files">
-					<div class="sort byName" onclick="sortName">Name<span class="icon" id="nameOrder">&#xE5D8;</span></div>
-					<div class="sort byDate" onclick="sortDate">Modified<span class="icon" id="dateOrder">&#xE5DB;</span></div>
+					<div class="sortBar">
+						<div class="sort byName" onclick="sortName">Name<span class="icon" id="nameOrder">&#xE5D8;</span></div>
+						<div class="sort byDate" onclick="sortDate">Modified<span class="icon" id="dateOrder">&#xE5DB;</span></div>
+					</div>
 					<div id="empty">This folder is empty</div>
 					<div id="entryList">
 						<div class="entry" onclick="selectEntry" ondblclick="openEntry">
@@ -307,13 +142,13 @@
 					</div>
 				</div>
 			</div>
-			<div class="footer">
+			<div class="modalFooter">
 				<div class="summary">
 					<span class="summaryLabel" id="summaryLabel">Selection</span>
 					<span class="summaryValue" id="summaryValue">None</span>
 				</div>
-				<button class="cancel" onclick="cancel">Cancel</button>
-				<button id="confirm" class="primary" onclick="confirmSelection">Select</button>
+				<button class="modalButton cancel" onclick="cancel">Cancel</button>
+				<button id="confirm" class="modalButton primary" onclick="confirmSelection">Select</button>
 			</div>
 		</div>
 	</body>

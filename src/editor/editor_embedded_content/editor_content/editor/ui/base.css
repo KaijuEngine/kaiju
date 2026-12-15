@@ -1,0 +1,124 @@
+/* Workbench. Load after kaiju:theme and before the document's layout rules.
+   The body stays transparent so independent documents can share the viewport. */
+:root {
+	--ed-menu-bar-height: 32px;
+	--ed-status-bar-height: 20px;
+	--bar: 32px;
+	--row: 22px;
+	--field: 24px;
+	--control: 22px;
+	--property-control: 20px;
+	--radius: 2px;
+
+	--base: #0C0E12;
+	--panel: #111419;
+	--header: #191D24;
+	--line: #2A3039;
+	--input: #090B0F;
+	--edge: #343B46;
+	--text: #DCE1E9;
+	--subtle: #A4ACBA;
+	--hot: #FF4858;
+	--error: #FF9BA5;
+	--red: #C51F37;
+	--red-hover: #E42340;
+	--selected: #411923;
+	--hover: #242A33;
+	--ed-row-selected: var(--selected);
+}
+
+body { color: var(--text); font-size: 12px; }
+.icon, button.icon {
+	font-family: 'MaterialIcons-Regular'; font-size: 16px; font-weight: normal; line-height: 1;
+}
+button, .button {
+	height: 24px; padding: 0 8px; font-size: 12px; cursor: pointer;
+	color: var(--text); background-color: var(--header);
+	border: 1px solid var(--edge); border-radius: var(--radius);
+}
+button.icon { width: 24px; padding: 0; background-color: transparent; border: none; color: var(--subtle); }
+button:hover, .button:hover, button.icon:hover { background-color: var(--hover); color: white; }
+button:active, .button:active { padding: 0 8px; background-color: var(--selected); }
+button.icon:active { padding: 0; }
+button.active, .button.active, button.icon.active { background-color: var(--selected); color: var(--hot); }
+button.primary, .button.primary { background-color: var(--red); border-color: var(--red); color: white; }
+button.primary:hover, .button.primary:hover { background-color: var(--red-hover); border-color: var(--red-hover); }
+input[type="text"], input[type="password"], input[type="number"], select, textarea, .edInput {
+	background-color: var(--input); color: var(--text);
+	border: 1px solid var(--edge); border-radius: var(--radius); font-size: 12px;
+}
+input[type="text"], input[type="password"], input[type="number"], select, .edInput { height: var(--control); padding: 0 6px; }
+.edInput { display: flex; align-items: center; min-width: 0; }
+.edFields input[type="text"], .edFields input[type="password"], .edFields input[type="number"], .edFields select,
+.propertyRow > input[type="text"], .propertyRow > input[type="password"] { width: 100%; }
+textarea { padding: 4px 6px; }
+select { accent-color: var(--hot); }
+select:hover { border-color: var(--subtle); }
+button.disabled, button:disabled, input:disabled, select:disabled {
+	color: var(--subtle); background-color: var(--panel); border-color: var(--line);
+}
+input[type="text"]:focus, input[type="password"]:focus, input[type="number"]:focus, select:focus, textarea:focus {
+	border: 1px solid var(--hot);
+}
+input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--red); }
+input[type="range"], input[type="slider"] {
+	height: 15px; padding: 0; background-color: var(--edge); border: none; accent-color: var(--red);
+}
+hr { border: none; height: 1px; background-color: var(--line); }
+
+.edPanelTitle, .propertyHeading, .propertyRow { display: flex; width: 100%; align-items: center; }
+.edPanelTitle {
+	height: var(--bar); padding: 0 8px; gap: 6px; font-size: 13px; font-weight: 600;
+	background-color: var(--header); border-bottom: 1px solid var(--line);
+}
+.edPanelTitle > span.icon { color: var(--hot); }
+.propertyHeading {
+	height: var(--field); padding: 0 5px; margin-top: 4px; background-color: var(--header); color: var(--text); font-weight: 600;
+}
+.propertyRow { height: var(--field); gap: 4px; border-top: 1px solid var(--line); }
+.propertyRow:hover { background-color: var(--hover); }
+.propertyRow > label { color: var(--subtle); }
+.propertyRow > input[type="text"], .propertyRow > input[type="password"], .propertyRow > input[type="number"],
+.propertyRow > input[type="range"], .propertyRow > select { flex: 1; min-width: 0; }
+.propertyRow > input.sliderValue { flex: none; width: 62px; }
+.propertyRow button { height: var(--control); padding: 0 4px; }
+.propertyRow button.icon { padding: 0; }
+.propertyRow input[type="text"], .propertyRow input[type="password"], .propertyRow input[type="number"], .propertyRow select, .propertyRow .edInput,
+.edVector > input[type="text"], .edVector > input[type="number"] {
+	height: var(--property-control); background-color: var(--base); border: none; border-radius: 0;
+}
+.propertyRow input[type="text"], .propertyRow input[type="password"], .propertyRow input[type="number"], .edVector > input { font-family: 'JetBrainsMono-Regular'; }
+.propertyRow input[type="text"]:focus, .propertyRow input[type="password"]:focus, .propertyRow input[type="number"]:focus, .propertyRow select:focus,
+.edVector > input[type="text"]:focus, .edVector > input[type="number"]:focus {
+	border-bottom: 1px solid var(--hot);
+}
+.propertyRow .edInput.dragHover { background-color: var(--selected); }
+
+/* Equal-width numeric components. Axis labels are generated outside the DOM
+   so property bindings can keep indexing the inputs directly. */
+.edVector {
+	display: flex; flex: 1; min-width: 0; height: var(--property-control); gap: 1px; align-items: center;
+}
+.edVector > input[type="number"], .edVector > input[type="text"] { flex: 1; min-width: 0; padding: 0 4px; }
+.edVector.axes > input { position: relative; padding: 0 2px 0 16px; }
+.edVector.axes > input::after {
+	position: absolute; left: 4px; top: 0; height: 100%; display: flex; align-items: center;
+	pointer-events: none; font-size: 11px; font-weight: 600;
+}
+.edVector.axes > input:nth-child(1)::after { content: "X"; color: #FF6575; }
+.edVector.axes > input:nth-child(2)::after { content: "Y"; color: #78DC98; }
+.edVector.axes > input:nth-child(3)::after { content: "Z"; color: #70A8FF; }
+.edVector.axes > input:nth-child(4)::after { content: "W"; color: var(--subtle); }
+.edSwatch, .propertyRow button.edSwatch {
+	width: 26px; height: var(--property-control); padding: 0; cursor: pointer;
+	border: 1px solid var(--edge); border-radius: var(--radius);
+}
+.edInput .edSwatch { width: 22px; height: 14px; }
+.edSwatch:hover, .propertyRow button.edSwatch:hover { border-color: var(--hot); }
+.edSearch { position: relative; display: flex; align-items: center; height: var(--control); }
+.edSearch.inset { width: calc(100% - 12px); margin: 6px; }
+.edSearch input[type="text"] { width: 100%; padding-left: 25px; }
+.edSearch .icon {
+	position: absolute; left: 6px; top: 0; height: 100%; display: flex; align-items: center;
+	color: var(--subtle); font-size: 15px; pointer-events: none;
+}

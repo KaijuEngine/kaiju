@@ -3,6 +3,7 @@
 package integration_testing
 
 import (
+	"encoding/json"
 	"fmt"
 	"image"
 	"os"
@@ -12,6 +13,7 @@ import (
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/editor/editor_embedded_content"
+	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/editor/global_interface/menu_bar"
 	"kaijuengine.com/editor/project/project_database/content_database"
@@ -30,6 +32,10 @@ func init() { tests["stage-layout"] = testStageLayout }
 // Exercise the same independently loaded documents, selection events and
 // native render targets as the editor, using only a temporary project.
 func testStageLayout(host *engine.Host) {
+	runStageLayout(host, "")
+}
+
+func runStageLayout(host *engine.Host, design string) {
 	ed, err := newWorkspaceTestEditor(host)
 	if err != nil {
 		panic(err)
@@ -96,6 +102,9 @@ func testStageLayout(host *engine.Host) {
 	shot := func(name string) *image.RGBA {
 		img, err := captureScreenshotImage(host)
 		must(err)
+		if design != "" {
+			name = design + "_" + name
+		}
 		must(writeScreenshotImage(img, "integration_test_stage_"+name+".png"))
 		return img
 	}
@@ -140,10 +149,37 @@ func testStageLayout(host *engine.Host) {
 			Friction float32
 			IsSensor bool
 			Extent   matrix.Vec3
-		}{0.6, false, matrix.Vec3One()})
+			UVScale  matrix.Vec2
+			Weights  matrix.Vec4
+			Mode     int
+		}{0.6, true, matrix.Vec3One(), matrix.Vec2{1, 1}, matrix.Vec4{1, 0, 0, 0}, 1})
+		properties.Fields[5].Schema.Enum = map[string]json.RawMessage{
+			"ModeStatic": json.RawMessage("0"), "ModeDynamic": json.RawMessage("1"), "ModeKinematic": json.RawMessage("2"),
+		}
 		cube.AddDataBinding(&properties)
 		m.ClearSelection()
 		m.SelectEntity(cube)
+	})
+	host.RunAfterFrames(20, func() {
+		rows := el("boundEntityDataList").Children[1].Children[1]
+		var mode *ui.Select
+		for _, field := range rows.Children {
+			if field.HasClass("entityDataField") && field.Children[0].InnerLabel().Text() == "Mode" {
+				mode = field.Children[7].Children[0].UI.ToSelect()
+			}
+		}
+		if mode == nil || mode.Value() != "1" {
+			fail("missing enum or incorrect initial value")
+		}
+		mode.Base().ExecuteEvent(ui.EventTypeClick)
+		host.RunAfterFrames(5, func() {
+			shot("properties")
+			accent, ok := mode.Base().ToPanel().AccentColor()
+			if !mode.IsOpen() || !ok || accent != editor_theme.Hot || mode.OptionsPanel().Color() != editor_theme.Panel {
+				fail("unexpected enum popup: open=%v accent=%v panel=%v", mode.IsOpen(), accent, mode.OptionsPanel().Color())
+			}
+			mode.Base().ExecuteEvent(ui.EventTypeClick)
+		})
 	})
 	host.RunAfterFrames(30, func() {
 		shot("layout")
@@ -168,8 +204,32 @@ func testStageLayout(host *engine.Host) {
 		binding := el("boundEntityDataList").Children[1]
 		rows := binding.Children[1]
 		for _, field := range rows.Children {
-			if field.HasClass("entityDataField") && field.Children[0].InnerLabel().Text() == "Friction" {
+			if !field.HasClass("entityDataField") {
+				continue
+			}
+			switch field.Children[0].InnerLabel().Text() {
+			case "Friction":
 				field.Children[1].Children[0].UI.ToInput().SetText("0.75")
+			case "Extent":
+				// Cloned component rows and the static transform row must
+				// present the same input grid without extra binding children.
+				for _, vector := range field.Children {
+					if !vector.HasClass("edVector") || !vector.UI.IsActive() {
+						continue
+					}
+					if len(vector.Children) != 3 {
+						fail("Extent has %d components", len(vector.Children))
+					}
+					var previous image.Rectangle
+					for i, axis := range vector.Children {
+						r := elementBoundsRectangle(host, image.Rect(0, 0, host.Window.Width(), host.Window.Height()), axis.UI)
+						if r.Empty() || !near(r.Dy(), rect("detailsPosX").Dy()) || i > 0 && (!near(r.Min.X, previous.Max.X) || !near(r.Dx(), previous.Dx())) {
+							fail("misaligned Extent component %d: %v after %v", i, r, previous)
+						}
+						previous = r
+					}
+					vector.Children[1].UI.ToInput().SetText("2.5")
+				}
 			}
 		}
 		binding.Children[0].Children[0].UI.ExecuteEvent(ui.EventTypeClick)
@@ -186,6 +246,9 @@ func testStageLayout(host *engine.Host) {
 		cube, _ := m.EntityById(cubeID)
 		if cube.DataBindings()[0].FieldNumber(0) != 0.75 {
 			fail("pinned data binding was not edited")
+		}
+		if extent := cube.DataBindings()[0].FieldValueByName("Extent"); extent != matrix.NewVec3(1, 2.5, 1) {
+			fail("pinned vector edit changed the wrong component: %v", extent)
 		}
 		if cube.Transform.Position().X() != 1.25 || m.LastSelected().Transform.Position().X() != 0 {
 			fail("pinned edit went to the wrong entity")
@@ -240,6 +303,9 @@ func testStageLayout(host *engine.Host) {
 		cube, _ := m.EntityById(cubeID)
 		m.ClearSelection()
 		m.SelectEntity(cube)
+		if design != "" {
+			composeStagePreview(ed.StageView(), w, cube, el("detailsName"))
+		}
 		host.Window.SetSize(1060, 710)
 	})
 	var finish func()
@@ -254,6 +320,9 @@ func testStageLayout(host *engine.Host) {
 			return
 		}
 		check(false)
+		if design != "" {
+			fmt.Printf("%s %s viewport %v\n", design, name, ed.StageView().ViewportSize())
+		}
 		if name == "resized" {
 			size, name = image.Pt(1440, 900), "wide"
 			host.Window.SetSize(size.X, size.Y)

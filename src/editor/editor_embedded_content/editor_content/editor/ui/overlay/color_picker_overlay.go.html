@@ -2,23 +2,22 @@
 <html data-kaiju-trim-indent>
 	<head>
 		<link rel="stylesheet" href="kaiju:theme" />
+		<link rel="stylesheet" href="editor/ui/base.css" />
 		<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
 		<style>
 			body { z-index: 97; }
-			.modal { width: 610px; height: 394px; }
+			.modal { width: 530px; height: 312px; }
 			.pickerBody {
-				display: flex; flex: 1; min-height: 0; width: 100%; padding: 20px;
-				gap: 20px; overflow-y: auto;
+				display: flex; flex: 1; min-height: 0; width: 100%; padding: 10px;
+				gap: 10px; overflow-y: auto;
 			}
-			.spectrum, .channels { display: flex; flex-direction: column; gap: 12px; min-height: 232px; }
+			.spectrum, .channels { display: flex; flex-direction: column; gap: 4px; min-height: 154px; }
 			.spectrum { flex: 1; min-width: 0; }
-			.channels { width: 172px; }
-			.field { display: flex; align-items: center; width: 100%; height: 34px; color: #DAD5D1; }
-			.field span { width: 54px; }
-			.field input { flex: 1; min-width: 0; }
-			#preview { flex: 1; width: 100%; border-radius: 6px; border: 1px solid #504D4A; }
+			.channels { width: 138px; }
+			.channels label { width: 36px; }
+			#preview { flex: 1; width: 100%; border-radius: var(--radius); border: 1px solid var(--edge); }
 			#colorPicker, #colorPickerValue { position: relative; width: 100%; cursor: crosshair; }
-			#colorPicker { height: 26px; kaiju-material: url("color_picker_color.material"); }
+			#colorPicker { height: var(--control); kaiju-material: url("color_picker_color.material"); }
 			#colorPickerValue { flex: 1; kaiju-material: url("color_picker_value.material"); }
 			#cursorHue, #colorPickerValueCursor {
 				position: absolute; left: 0; top: 0; width: 10px; height: 10px;
@@ -26,17 +25,17 @@
 			}
 			#cursorHue { height: 100%; }
 			@media (max-width: 520px) {
-				.pickerBody { padding: 14px; gap: 12px; }
-				.channels { width: 138px; }
+				.pickerBody { padding: 6px; gap: 6px; }
+				.channels { width: 120px; }
 			}
 		</style>
 	</head>
 	<body>
 		<div class="backdrop"></div>
 		<div class="modal">
-			<div class="modalHeader">
+			<div class="edPanelTitle modalHeader">
 				<div class="modalTitle">Choose color</div>
-				<button class="modalClose" title="Close" onclick="clickCancel">&#xE5CD;</button>
+				<button class="icon modalClose" title="Close" onclick="clickCancel">&#xE5CD;</button>
 			</div>
 			<div class="pickerBody">
 				<div class="spectrum">
@@ -48,21 +47,21 @@
 					</div>
 				</div>
 				<div class="channels">
-					<div class="field">
-						<span>Red</span>
-						<input id="r" class="modalInput" type="text" placeholder="0–255" onchange="inputChangeUpdatePreview" />
+					<div class="propertyRow">
+						<label for="r">Red</label>
+						<input id="r" type="text" placeholder="0–255" onchange="inputChangeUpdatePreview" />
 					</div>
-					<div class="field">
-						<span>Green</span>
-						<input id="g" class="modalInput" type="text" placeholder="0–255" onchange="inputChangeUpdatePreview" />
+					<div class="propertyRow">
+						<label for="g">Green</label>
+						<input id="g" type="text" placeholder="0–255" onchange="inputChangeUpdatePreview" />
 					</div>
-					<div class="field">
-						<span>Blue</span>
-						<input id="b" class="modalInput" type="text" placeholder="0–255" onchange="inputChangeUpdatePreview" />
+					<div class="propertyRow">
+						<label for="b">Blue</label>
+						<input id="b" type="text" placeholder="0–255" onchange="inputChangeUpdatePreview" />
 					</div>
-					<div class="field">
-						<span>Hex</span>
-						<input id="hex" class="modalInput" type="text" placeholder="RRGGBB" onchange="inputChangeUpdatePreview" />
+					<div class="propertyRow">
+						<label for="hex">Hex</label>
+						<input id="hex" type="text" placeholder="RRGGBB" onchange="inputChangeUpdatePreview" />
 					</div>
 					<div id="preview"></div>
 				</div>

@@ -15,6 +15,14 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+func TestWrapHelpArgs(t *testing.T) {
+	const usage = `stage:create('A,B',{name="a\",b",position=vec3(0,1, 2)})`
+	const want = `stage:create('A,B', {name="a\",b", position=vec3(0, 1, 2)})`
+	if got := wrapHelpArgs(usage); got != want {
+		t.Fatalf("help = %q, want %q", got, want)
+	}
+}
+
 func TestHistory(t *testing.T) {
 	var w Workspace
 	for i := 0; i < 40; i++ {

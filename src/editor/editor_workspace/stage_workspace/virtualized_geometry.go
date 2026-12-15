@@ -6,6 +6,7 @@ import (
 	"weak"
 
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
+	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
@@ -28,7 +29,7 @@ type geometryOverlay struct {
 
 func newGeometryOverlay(w *StageWorkspace, kind editor_stage_view.StageViewportKind) *geometryOverlay {
 	o := &geometryOverlay{fraction: .5}
-	bg := matrix.NewColor(.145, .14, .135, 1)
+	bg := editor_theme.Header
 	panel := func(color matrix.Color) *ui.Panel {
 		p := w.UiMan.Add().ToPanel()
 		p.Init(nil, ui.ElementTypePanel)
@@ -39,7 +40,7 @@ func newGeometryOverlay(w *StageWorkspace, kind editor_stage_view.StageViewportK
 	label := func() *ui.Label {
 		l := w.UiMan.Add().ToLabel()
 		l.Init("")
-		l.SetColor(matrix.NewColor(.92, .9, .88, 1))
+		l.SetColor(editor_theme.Text)
 		l.SetBGColor(bg)
 		l.SetWrap(false)
 		l.SetTextOverflowEllipsis(true)
@@ -50,8 +51,8 @@ func newGeometryOverlay(w *StageWorkspace, kind editor_stage_view.StageViewportK
 		b := w.UiMan.Add().ToButton()
 		b.Init(nil, text)
 		b.Base().ToPanel().DontFitContent()
-		b.Base().ToPanel().SetBorderRadius(4, 4, 4, 4)
-		b.SetColor(matrix.NewColor(.22, .21, .20, 1))
+		b.Base().ToPanel().SetBorderRadius(2, 2, 2, 2)
+		b.SetColor(editor_theme.Edge)
 		b.Label().SetColor(matrix.ColorWhite())
 		b.Label().SetWrap(false)
 		return b
@@ -77,7 +78,7 @@ func newGeometryOverlay(w *StageWorkspace, kind editor_stage_view.StageViewportK
 		clip := &img.ShaderData().Scissor
 		clip.SetZ(clip.X() + img.Layout().PixelSize().X()*o.fraction)
 	})
-	o.divider = panel(matrix.NewColor(.95, .93, .91, 1))
+	o.divider = panel(editor_theme.Text)
 	o.handle = button("< >")
 	o.hide()
 	return o
@@ -191,7 +192,7 @@ func (o *geometryOverlay) updateLegend(view *rendering.RenderView) {
 	pos := 0
 	for _, k := range items {
 		end := pos + len([]rune(k.name))
-		o.legend.ColorRange(pos, end, k.color, matrix.NewColor(.16, .16, .16, 1))
+		o.legend.ColorRange(pos, end, k.color, editor_theme.Header)
 		pos = end + 5
 	}
 	o.legend.Base().SetVisibility(text != "")
@@ -251,7 +252,7 @@ func (w *StageWorkspace) updateDiagnostics(dt float64) bool {
 		tag := v.captions[kind]
 		label := tag.label
 		if v.layoutMode == stageViewportLayoutQuad && kind == v.focusedView {
-			label.SetColor(matrix.NewColor(1, .69, .55, 1))
+			label.SetColor(editor_theme.Hot)
 		} else {
 			label.SetColor(matrix.ColorWhite())
 		}

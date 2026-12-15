@@ -80,7 +80,7 @@ func TestHierarchyPointerDrag(t *testing.T) {
 		return entryHeader(first).UI.Entity().Transform.WorldPosition().Y() >
 			entryHeader(second).UI.Entity().Transform.WorldPosition().Y()
 	}
-	drag := func(from, to *document.Element, dy matrix.Float) {
+	drag := func(from, to *document.Element, rowOffset matrix.Float) {
 		t.Helper()
 		start := entryName(from).UI.Entity().Transform.WorldPosition()
 		target := hui.entityList
@@ -98,6 +98,8 @@ func TestHierarchyPointerDrag(t *testing.T) {
 		if !ok || !slices.Contains(data.ids, from.Attribute("id")) {
 			t.Fatalf("drag from %s did not start at %v", entryNameLabel(from).Text(), start)
 		}
+		// Target the center of the top or bottom 20% regardless of row density.
+		dy := target.UI.Layout().PixelSize().Y() * rowOffset
 		mouse.SetPosition(640+end.X(), 360-end.Y()+dy, 1280, 720)
 		data.DragUpdate()
 		frame()
@@ -112,15 +114,15 @@ func TestHierarchyPointerDrag(t *testing.T) {
 	if c.Parent != &a.Entity || rc.Parent.Value() != ra {
 		t.Fatal("center drop did not parent C to A")
 	}
-	drag(rb, ra, -12)
+	drag(rb, ra, -0.4)
 	if b.Parent != nil || hui.entityList.Children[1] != rb || !above(rb, ra) || man.Snapshot().Entities[0].Name != "B" {
 		t.Fatal("top edge drop did not move B before A")
 	}
-	drag(rb, rc, 12)
+	drag(rb, rc, 0.4)
 	if b.Parent != &a.Entity || ra.Children[2] != rb || a.Children[1] != &b.Entity {
 		t.Fatal("bottom edge drop did not move B after C under A")
 	}
-	drag(rb, rc, -12)
+	drag(rb, rc, -0.4)
 	if ra.Children[1] != rb || a.Children[0] != &b.Entity || !above(rb, rc) || man.Snapshot().Entities[0].Children[0].Name != "B" {
 		t.Fatal("nested sibling order differs between the hierarchy and stage")
 	}
@@ -145,7 +147,7 @@ func TestHierarchyPointerDrag(t *testing.T) {
 	man.SelectEntity(b)
 	man.SelectEntity(c)
 	frame()
-	drag(rb, ra, -12)
+	drag(rb, ra, -0.4)
 	if !slices.Equal(hui.hierarchyRows(), []*document.Element{rc, rb, ra}) || b.Parent != nil || c.Parent != nil {
 		t.Fatal("multi-selection did not move in tree order")
 	}

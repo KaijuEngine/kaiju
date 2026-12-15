@@ -2,43 +2,40 @@
 <html data-kaiju-trim-indent>
 <head>
 	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/base.css" />
 	<link rel="stylesheet" href="editor/ui/workspace/stage_workspace_panels.css" />
 	<link rel="stylesheet" href="editor/ui/workspace/stage_view_mode.css" />
 	<style>
 		#stageToolbar {
-			display: flex; align-items: center; gap: 4px; padding: 0 10px; height: 43px;
+			display: flex; align-items: center; gap: 2px; padding: 0 6px; height: var(--bar);
 			left: var(--stage-tree); width: calc(100% - var(--stage-tree) - var(--stage-details));
-			background-color: #252423; border-bottom: 1px solid #413E3C;
+			background-color: var(--header); border-bottom: 1px solid var(--line);
 		}
 		#stageToolbar.noTree { left: 0; width: calc(100% - var(--stage-details)); }
 		#stageToolbar.noDetails { width: calc(100% - var(--stage-tree)); }
 		#stageToolbar.noTree.noDetails { width: 100%; }
+		#stageToolbar button[group="tools"].active { background-color: var(--red); color: white; }
 		.stageTitle {
-			display: flex; align-items: center; height: 26px; gap: 8px;
-			padding: 0 13px 0 5px; margin-right: 7px; border-right: 1px solid #494644;
+			display: flex; align-items: center; height: 20px; gap: 5px;
+			padding: 0 10px 0 2px; margin-right: 4px; border-right: 1px solid var(--edge);
 		}
-		#stageName { font-size: 14px; font-weight: 600; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+		#stageName { font-size: 13px; font-weight: 600; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 		.spacer { flex: 1; min-width: 0; }
-		#dimensionToggle { height: 27px; font-size: 12px; padding: 0 8px; }
+		#dimensionToggle { background-color: var(--panel); }
+		#dimensionToggle:hover, #viewportToolStop:hover { background-color: var(--hover); }
 		#viewportToolStop {
-			display: none; height: 28px; max-width: 200px; padding: 0 10px; border-radius: 5px;
-			color: #FFFFFF; background-color: #682A2D; border: 1px solid #B15451; font-size: 13px;
+			display: none; max-width: 180px; color: white; background-color: var(--selected); border-color: var(--red);
 			white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 		}
 		#viewportToolStop.active { display: flex; }
 		#stageToolbar .toolHidden { display: none; }
-		#viewportToolStop:hover { background-color: #881E1E; }
 		#ftdePrompt {
-			position: absolute; width: 340px; top: 85px; left: 50%; transform: translateX(-50%);
-			padding: 16px; background-color: #302D2B; color: #F4F4F5; border: 1px solid #504D4A;
-			border-radius: 8px; font-size: 14px; z-index: 20;
+			position: absolute; width: 320px; top: calc(var(--ed-menu-bar-height) + var(--bar) + 6px);
+			left: 50%; transform: translateX(-50%); padding: 12px; background-color: var(--header);
+			border: 1px solid var(--edge); border-radius: var(--radius); z-index: 20;
 		}
-		#ftdePrompt div { width: 100%; margin-bottom: 8px; }
-		#ftdePrompt .welcome { font-size: 18px; font-weight: 600; }
-		#ftdePrompt button { background-color: #B44733; border-color: #C75A43; }
-		@media (max-width: 1150px) { #stageName { max-width: 100px; } }
-		@media (max-width: 950px) { .stageTitle { display: none; } }
-		@media (max-width: 800px) { #stageToolbar { gap: 1px; padding: 0 2px; } }
+		#ftdePrompt div { width: 100%; margin-bottom: 6px; }
+		#ftdePrompt .welcome { font-size: 14px; font-weight: 600; }
 	</style>
 </head>
 <body>
@@ -67,7 +64,7 @@
 		{{range .Rows}}
 		{{if .Heading}}<div class="viewHeading">{{.Heading}}{{if eq .Heading "View mode"}}<span id="modeCamera">Perspective</span>{{end}}</div>{{end}}
 		<div group="{{$page}}" id="{{$page}}-{{.Action}}" class="viewRow" data-action="{{.Action}}" onclick="viewAction" onmouseenter="previewView" onmouseleave="leaveView">
-			<span class="icon" style="color:{{.Color}}">{{.Icon}}</span>
+			<span class="icon" {{if .Color}}style="color:{{.Color}}"{{end}}>{{.Icon}}</span>
 			<span class="viewText">{{.Title}}</span>
 			{{if .Toggle}}
 			<div class="viewSwitch"><div class="viewKnob"></div></div>
@@ -81,7 +78,7 @@
 	<div id="ftdePrompt">
 		<div class="welcome">Welcome to Kaiju</div>
 		<div>Open Content to add files to your project. Drag an asset from the shelf to place it in the stage.</div>
-		<button onclick="openContent">Open Content</button>
+		<button class="primary" onclick="openContent">Open Content</button>
 	</div>
 </body>
 </html>

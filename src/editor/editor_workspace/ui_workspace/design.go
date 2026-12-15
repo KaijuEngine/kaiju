@@ -152,8 +152,14 @@ func (w *UIWorkspace) initDesign() {
 	} {
 		w.designClick(button, func() { w.setDesign(props...) })
 	}
-	for button, field := range map[string]string{"PickStart": "dsStart", "PickEnd": "dsEnd", "Color-color": "ds-color", "Color-background-color": "ds-background-color"} {
-		w.designClick(button, func() { w.designPicker(field) })
+	for button, field := range map[string]string{
+		"PickStart": "dsStart", "PickEnd": "dsEnd", "TokenColor": "dsTokenValue",
+		"Color-color": "ds-color", "Color-background-color": "ds-background-color",
+	} {
+		w.designClick(button, func() { w.designPicker("ds"+button, field) })
+		w.element(field).UI.AddEvent(ui.EventTypeChange, func() {
+			w.designSwatch("ds"+button, "+", w.input(field), "")
+		})
 	}
 	w.designClick("Gradient", func() {
 		angle, err := strconv.Atoi(w.input("dsDegrees"))
@@ -219,12 +225,13 @@ func (w *UIWorkspace) gradient(angle int) string {
 	return fmt.Sprintf("linear-gradient(%ddeg, %s, %s)", angle, w.input("dsStart"), w.input("dsEnd"))
 }
 
-func (w *UIWorkspace) designPicker(id string) {
+func (w *UIWorkspace) designPicker(button, id string) {
 	color := designColor(w.input(id), w.design.palette.tokens, matrix.ColorWhite())
 	w.ed.BlurInterface()
 	_, err := color_picker.Show(w.Host, color_picker.Config{Color: color, OnCancel: w.ed.FocusInterface, OnAccept: func(c matrix.Color) {
 		w.ed.FocusInterface()
 		w.setInput(id, c.Hex())
+		w.designSwatch(button, "+", c.Hex(), "")
 		if prop, ok := strings.CutPrefix(id, "ds-"); ok {
 			w.setDesign(prop, c.Hex())
 		}

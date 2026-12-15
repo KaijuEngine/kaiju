@@ -10,12 +10,14 @@ import (
 
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
+	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/editor/global_interface/menu_bar"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 )
 
@@ -109,12 +111,17 @@ func testMenuBar(host *engine.Host) {
 	}
 	fileBrightness := func(img *image.RGBA) uint8 {
 		var peak uint8
-		for y := scale(4); y < scale(30); y++ {
-			for x := scale(45); x < scale(70); x++ {
+		rect := elementBoundsRectangle(host, img.Bounds(), menu.GetElementsByClass("menuEntry")[0].UI).Inset(2)
+		for y := rect.Min.Y; y < rect.Max.Y; y++ {
+			for x := rect.Min.X; x < rect.Max.X; x++ {
 				peak = max(peak, img.RGBAAt(x, y).R)
 			}
 		}
 		return peak
+	}
+	fillColor := func(c matrix.Color) color.RGBA {
+		p := c.AsColor8()
+		return color.RGBA{p[0], p[1], p[2], p[3]}
 	}
 	var idle, hovered, exited uint8
 	var coversHierarchy, coversTray bool
@@ -124,9 +131,9 @@ func testMenuBar(host *engine.Host) {
 			rect := elementBoundsRectangle(host, img.Bounds(), tab.UI)
 			// Sample the padding to avoid the rounded corners and text.
 			fill := img.RGBAAt(rect.Min.X+scale(4), rect.Min.Y+rect.Dy()/2)
-			want := color.RGBA{28, 27, 26, 255}
+			want := fillColor(editor_theme.Base)
 			if id == active {
-				want = color.RGBA{78, 50, 44, 255}
+				want = fillColor(editor_theme.Header)
 			}
 			if fill != want || tab.HasClass("tabSelected") != (id == active) {
 				panic(fmt.Sprintf("active %s, tab %s at %v has fill %v and classes %v", active, id, rect, fill, tab.ClassList()))
@@ -142,11 +149,11 @@ func testMenuBar(host *engine.Host) {
 		img := shot()
 		checkTabs(img, "content")
 		idle = fileBrightness(img)
-		move(58, 19) // File
+		moveToPaintedCenter(host, menu.GetElementsByClass("menuEntry")[0].UI) // File
 	})
 	host.RunAfterFrames(14, func() {
 		hovered = fileBrightness(shot())
-		move(152, 19) // Create
+		moveToPaintedCenter(host, menu.GetElementsByClass("menuEntry")[2].UI) // Create
 	})
 	host.RunAfterFrames(20, func() {
 		exited = fileBrightness(shot())
@@ -164,7 +171,7 @@ func testMenuBar(host *engine.Host) {
 			count := 0
 			for y := area.Min.Y; y < area.Max.Y; y++ {
 				for x := area.Min.X; x < area.Max.X; x++ {
-					if img.RGBAAt(x, y) == (color.RGBA{43, 41, 39, 255}) {
+					if img.RGBAAt(x, y) == fillColor(editor_theme.Header) {
 						count++
 					}
 				}
@@ -175,7 +182,7 @@ func testMenuBar(host *engine.Host) {
 		content, _ := tray.GetElementById("contentArea")
 		trayY := elementBoundsRectangle(host, img.Bounds(), content.UI).Min.Y + scale(12)
 		coversTray = trayY >= scale(465) || rowVisible(image.Rect(scale(200), trayY, scale(218), trayY+scale(8)))
-		move(58, 19) // Switch to File while Create is open.
+		moveToPaintedCenter(host, menu.GetElementsByClass("menuEntry")[0].UI) // Switch to File.
 	})
 	// Let the File menu process hover before pressing New stage.
 	host.RunAfterFrames(32, func() { move(100, 56) })

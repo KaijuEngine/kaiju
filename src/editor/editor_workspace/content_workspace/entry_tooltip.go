@@ -6,11 +6,11 @@ import (
 	"strings"
 
 	"kaijuengine.com/editor/editor_overlay/context_menu"
+	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/matrix"
 )
 
 // EntryTooltip displays asset metadata in the Stage and Content workspaces.
@@ -27,13 +27,13 @@ func (t *EntryTooltip) Init(man *ui.Manager, cache *content_database.Cache) {
 	t.panel.Init(nil, ui.ElementTypePanel)
 	t.panel.EnableMarkupOrder()
 	t.panel.SetPointerEvents(-1)
-	t.panel.SetColor(matrix.ColorRGBInt(0x2B, 0x29, 0x27))
+	t.panel.SetColor(editor_theme.Header)
 	border := man.Host.Window.ScalePixels(1)
-	radius := man.Host.Window.ScalePixels(6)
+	radius := man.Host.Window.ScalePixels(2)
 	t.panel.SetBorderSize(border, border, border, border)
 	t.panel.SetBorderRadius(radius, radius, radius, radius)
 	t.panel.SetBorderStyle(ui.BorderStyleSolid, ui.BorderStyleSolid, ui.BorderStyleSolid, ui.BorderStyleSolid)
-	edge := matrix.ColorRGBInt(0x56, 0x51, 0x4D)
+	edge := editor_theme.Edge
 	t.panel.SetBorderColor(edge, edge, edge, edge)
 	layout := t.panel.Base().Layout()
 	layout.SetPositioning(ui.PositioningAbsolute)
@@ -41,7 +41,7 @@ func (t *EntryTooltip) Init(man *ui.Manager, cache *content_database.Cache) {
 	t.label = man.Add().ToLabel()
 	t.label.Init("")
 	t.label.SetFontSize(man.Host.Window.ScalePixels(12))
-	t.label.SetColor(matrix.ColorRGBInt(0xF4, 0xF4, 0xF5))
+	t.label.SetColor(editor_theme.Text)
 	t.panel.AddChild(t.label.Base())
 	t.Hide()
 }
@@ -72,7 +72,7 @@ func (t *EntryTooltip) Enter(e *document.Element) {
 	t.owner = e
 	layout := t.panel.Base().Layout()
 	win := e.UI.Host().Window
-	px, py := win.ScalePixels(10), win.ScalePixels(7)
+	px, py := win.ScalePixels(8), win.ScalePixels(4)
 	layout.SetPadding(px, py, px, py)
 	t.label.SetMaxWidth(max(1, float32(win.Width())-layout.Padding().Horizontal()-layout.Border().Horizontal()))
 	t.label.SetText(text)

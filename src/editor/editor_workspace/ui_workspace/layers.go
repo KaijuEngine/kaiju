@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/kui"
 	"kaijuengine.com/engine/ui/markup/document"
@@ -161,6 +162,7 @@ func (r layerPanel) field(label, value string, apply func(string)) *ui.Input {
 }
 func (r layerPanel) choose(label string, opts []string, value string) *ui.Select {
 	s := r.labeledRow("Select", label).Children[1].UI.ToSelect()
+	editor_theme.StyleSelect(s)
 	setLayerOptions(s, opts, value)
 	return s
 }

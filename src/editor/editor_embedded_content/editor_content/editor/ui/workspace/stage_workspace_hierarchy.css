@@ -1,23 +1,22 @@
 #hierarchyArea {
-	width: var(--stage-tree); background-color: #1C1B1A;
-	border-right: 1px solid #413E3C; display: flex; flex-direction: column;
+	width: var(--stage-tree);
+	border-right: 1px solid var(--line); display: flex; flex-direction: column;
 }
-#hierarchyArea .search { width: calc(100% - 26px); margin: 0 13px 10px; }
-#entityList { width: 100%; flex: 1; min-height: 0; padding: 0 10px 8px; overflow-y: auto; }
+#entityList { width: 100%; flex: 1; min-height: 0; padding: 0 0 4px; overflow-y: auto; }
 .hierarchyEntry, .entryHeader { width: 100%; }
 .entryHeader {
 	display: flex; align-items: center; position: relative;
-	height: 28px; color: #DAD5D1; border-radius: 6px; overflow: hidden;
+	height: var(--row); overflow: hidden;
 }
-.entryHeader:hover { background-color: #393532; color: white; }
-.hierarchyEntrySelected > .entryHeader, .hierarchyEntryDragHover > .entryHeader { background-color: #4E322C; color: white; }
-.hierarchyEntryDragBefore > .entryHeader { box-shadow: inset 0 2px 0 #EFB09D; }
-.hierarchyEntryDragAfter > .entryHeader { box-shadow: inset 0 -2px 0 #EFB09D; }
-.entryHeader .icon { display: flex; align-items: center; justify-content: center; height: 100%; font-size: 16px; color: #BCB6B1; }
+.entryHeader:hover { background-color: var(--hover); color: white; }
+.hierarchyEntrySelected > .entryHeader, .hierarchyEntryDragHover > .entryHeader { background-color: var(--selected); box-shadow: inset 2px 0 0 var(--hot); color: white; }
+.hierarchyEntryDragBefore > .entryHeader { box-shadow: inset 0 2px 0 var(--hot); }
+.hierarchyEntryDragAfter > .entryHeader { box-shadow: inset 0 -2px 0 var(--hot); }
+.entryHeader .icon { display: flex; align-items: center; justify-content: center; height: 100%; font-size: 15px; color: var(--subtle); }
 .entryActionIcon { position: absolute; top: 0; width: 21px; cursor: pointer; }
 .entryHeader .entryActionIcon { color: transparent; }
-.entryHeader:hover .entryActionIcon, .entryHeader .entryActionIcon.set { color: #BCB6B1; }
-.hierarchyEntrySelected > .entryHeader .icon { color: #EFB09D; }
+.entryHeader:hover .entryActionIcon, .entryHeader .entryActionIcon.set { color: var(--subtle); }
+.hierarchyEntrySelected > .entryHeader .icon { color: var(--hot); }
 .entryHeader .entryActionIcon:hover, .entryHeader .hierarchyToggle:hover { color: white; }
 .lock { right: 4px; }
 .eye { right: 25px; }

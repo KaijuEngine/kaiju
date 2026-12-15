@@ -2,90 +2,48 @@
 <html data-kaiju-trim-indent>
 	<head>
 		<link rel="stylesheet" href="kaiju:theme" />
+		<link rel="stylesheet" href="editor/ui/base.css" />
 		<style>
 			body { z-index: 90; }
 			.bar {
-				display: flex;
-				position: relative;
-				width: 100%;
-				height: var(--ed-menu-bar-height);
-				padding: 0 12px;
-				align-items: center;
-				background-color: #1C1B1A;
-				border-bottom: 1px solid #413E3C;
-				color: #DAD5D1;
-				font-size: 13px;
+				display: flex; align-items: center; position: relative;
+				width: 100%; height: var(--ed-menu-bar-height); padding: 0 12px;
+				background-color: var(--base); border-bottom: 1px solid var(--line);
 			}
-			.logo {
-				width: 21px;
-				height: 21px;
-				margin-right: 10px;
-				background-color: #F4F4F5;
-			}
+			.logo { width: 18px; height: 18px; margin-right: 10px; background-color: var(--text); }
 			.logo:hover { background-color: white; }
-			.menuEntry {
-				color: inherit;
-				margin-right: 10px;
-				padding: 0 5px;
-			}
+			.menuEntry { margin-right: 6px; padding: 0 4px; color: var(--text); }
 			.bar span {
-				position: relative;
-				display: flex;
-				align-items: center;
-				justify-content: center;
-				height: 27px;
-				white-space: nowrap;
-				text-align: center;
+				position: relative; display: flex; align-items: center; justify-content: center;
+				height: 100%; white-space: nowrap; text-align: center;
 			}
-			.bar span:hover {
-				color: white;
-			}
-			.workspaceTab {
-				background-color: transparent;
-				color: #BCB6B1;
-				border-radius: 5px;
-				padding: 0 10px;
-				margin: 0 2px;
-			}
-			.workspaceTab:hover {
-				background-color: #393532;
-				color: white;
-			}
-			.tabSelected {
-				background-color: #4E322C;
-				color: #FFCCB9;
-				font-weight: 600;
-			}
+			.bar span:hover { color: white; }
+			.workspaceTab { color: var(--subtle); padding: 0 12px; }
+			.workspaceTab:hover { background-color: var(--hover); color: white; }
+			.tabSelected { color: white; background-color: var(--header); border-bottom: 2px solid var(--hot); font-weight: 600; }
 			#runStage { display: none; }
 			.stageMenu #runStage {
-				display: flex; align-items: center; gap: 5px; height: 28px; margin-left: auto; padding: 0 10px;
-				background-color: #B44733; border: 1px solid #C75A43; border-radius: 5px; color: white; cursor: pointer;
+				display: flex; align-items: center; gap: 5px; height: 23px; margin-left: auto;
+				background-color: var(--red); border: none; border-radius: var(--radius); color: white; cursor: pointer;
+				padding: 0 8px;
 			}
-			#runStage .play { font-family: 'MaterialIcons-Regular'; font-size: 17px; }
-			.stageMenu #runStage:hover { background-color: #CA523D; }
+			.stageMenu #runStage:hover { background-color: var(--red-hover); }
 			@media (max-width: 1100px) {
 				.workspaceTab { padding: 0 6px; }
 				.stageMenu #runStage { display: none; }
 			}
 			.popup {
-				position: absolute; top: calc(var(--ed-menu-bar-height) + 1px);
-				width: 294px; max-width: 100vw; max-height: calc(100vh - 44px); overflow-y: auto;
-				color: #F4F4F5; background-color: #2B2927; border: 1px solid #56514D;
-				border-radius: 8px; padding: 5px;
+				position: absolute; top: var(--ed-menu-bar-height);
+				width: 270px; max-width: 100vw; max-height: calc(100vh - var(--ed-menu-bar-height)); overflow-y: auto;
+				background-color: var(--header); border: 1px solid var(--edge);
+				border-radius: var(--radius); padding: 3px;
 			}
-			.popupEntry {
-				position: relative; width: 100%; padding: 6px 10px;
-				font-size: 13px; line-height: 18px; color: inherit;
-				border-radius: 5px; cursor: pointer;
-			}
-			.popupEntry:hover { background-color: #423E3A; color: white; }
-			.toolGroup { padding: 6px 10px 2px; color: #F2D0C5; font-size: 12px; font-weight: 600; }
+			.popupEntry { position: relative; width: 100%; padding: 4px 8px; line-height: 16px; cursor: pointer; }
+			.popupEntry:hover { background-color: var(--hover); color: white; }
+			.toolGroup { padding: 4px 8px 2px; color: var(--subtle); font-weight: 600; }
 			#toolsPopup .popupEntry, .toolGroup { overflow-wrap: anywhere; }
-			.shortcut {
-				position: absolute; top: 6px; right: 10px;
-				font-size: 12px; color: #BCB6B1; pointer-events: none;
-			}
-			hr { background-color: #484441; height: 1px; border: none; margin: 4px 6px; }
+			.shortcut { position: absolute; top: 4px; right: 8px; color: var(--subtle); pointer-events: none; }
+			hr { margin: 3px 5px; }
 		</style>
 	</head>
 	<body id="menu" class="{{if eq .ActiveTabID "stage"}}stageMenu{{end}}">
@@ -98,7 +56,7 @@
 			{{if .ToolGroups}}<span class="menuEntry" data-target="toolsPopup" onclick="clickTools" onmouseenter="hoverMenuTarget">Tools</span>{{end}}
 			<span class="menuEntry" data-target="helpPopup" onclick="clickHelp" onmouseenter="hoverMenuTarget">Help</span>
 			{{range .WorkspaceTabs}}<span id="tab_{{.ID}}" data-workspace-id="{{.ID}}" group="tabs" class="workspaceTab{{if eq .ID $.ActiveTabID}} tabSelected{{end}}" onclick="clickWorkspace">{{.DisplayName}}</span>{{end}}
-			<div id="runStage" onclick="clickRunCurrentStage"><span class="play">&#xE037;</span><span>Run stage</span></div>
+			<div id="runStage" onclick="clickRunCurrentStage"><span class="icon">&#xE037;</span><span>Run stage</span></div>
 		</div>
 		<div id="logoPopup" class="popup" onmiss="popupMiss">
 			<div class="popupEntry" onclick="clickAbout">About Kaiju Engine</div>

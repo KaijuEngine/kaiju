@@ -131,10 +131,6 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		return err
 	}
 	w.initGallery()
-	w.element("scrub").UI.ToSlider().SetBGColor(matrix.NewColor(.16, .15, .15, 1))
-	w.element("scrub").UI.ToSlider().SetFGColor(matrix.NewColor(1, .55, .35, 1))
-	w.fx("ParamSlider").UI.ToSlider().SetBGColor(matrix.NewColor(.16, .15, .15, 1))
-	w.fx("ParamSlider").UI.ToSlider().SetFGColor(matrix.NewColor(1, .55, .35, 1))
 	w.element("newMarker").UI.ToInput().SetSubmitOnBlur(false)
 	for _, preset := range vfx.Library() {
 		w.element("vfxPreset").UI.ToSelect().AddOption(preset.Name, preset.ID)
@@ -191,7 +187,7 @@ func (w *Workspace) Open() {
 func (w *Workspace) setGrid(visible bool) {
 	w.viewport.grid = visible
 	if visible {
-		w.Doc.SetElementClasses(w.element("grid"), "accent")
+		w.Doc.SetElementClasses(w.element("grid"), "active")
 	} else {
 		w.Doc.SetElementClasses(w.element("grid"))
 	}

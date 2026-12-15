@@ -8,6 +8,8 @@ package stage_workspace
 
 import (
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
+	"kaijuengine.com/editor/editor_theme"
+	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -21,7 +23,7 @@ type viewportCaption struct {
 func newViewportCaption(m *ui.Manager, text string) viewportCaption {
 	// Glyph edges blend against the same opaque surface across bright skies,
 	// dark scenes and the grid. Leave viewport input with the camera.
-	surface := matrix.NewColor(.145, .14, .135, 1)
+	surface := editor_theme.Panel
 	back := m.Add().ToPanel()
 	back.Init(nil, ui.ElementTypePanel)
 	back.DontFitContent()
@@ -38,7 +40,7 @@ func newViewportCaption(m *ui.Manager, text string) viewportCaption {
 }
 
 func (c viewportCaption) layout(b stageWorkspaceUIBounds, scale float32, visible bool) {
-	inset, pad, height := 10*scale, 8*scale, 24*scale
+	inset, pad, height := 8*scale, 6*scale, 22*scale
 	available := b.width - 2*inset
 	visible = visible && available > 2*pad+16*scale && b.height >= height+2*inset
 	c.back.Base().SetVisibility(visible)
@@ -48,7 +50,7 @@ func (c viewportCaption) layout(b stageWorkspaceUIBounds, scale float32, visible
 	}
 	c.label.SetFontSize(12 * scale)
 	width := min(available, matrix.Ceil(c.label.Measure().X())+2*pad+1)
-	r := 5 * scale
+	r := 2 * scale
 	c.back.SetBorderRadius(r, r, r, r)
 	box := stageWorkspaceUIBounds{b.left + inset, b.top + inset, width, height}
 	applyStageWorkspaceUIBounds(c.back.Base(), box, 3)
@@ -175,7 +177,7 @@ func (w *StageWorkspace) viewportArea() stageWorkspaceUIBounds {
 	pos, size := bar.Entity().Transform.WorldPosition(), bar.Layout().PixelSize()
 	left := width/2 + pos.X() - size.X()/2
 	top := height/2 - pos.Y() + size.Y()/2
-	bottom := height - 20.8*w.Host.UIScale()
+	bottom := height - common_workspace.StatusBarHeight*w.Host.UIScale()
 	if elementIsActive(w.contentUI.contentArea) {
 		shelf := w.contentUI.contentArea.UI
 		bottom = height/2 - shelf.Entity().Transform.WorldPosition().Y() - shelf.Layout().PixelSize().Y()/2

@@ -64,6 +64,32 @@ func TestAuthorFromPalette(t *testing.T) {
 	}
 }
 
+func TestComponentEditsAndVectorPaste(t *testing.T) {
+	original := []matrix.Float{1, 2, 3}
+	first, err := editedVector(original, 1, "-2e-1")
+	if err != nil || !slices.Equal(first, []matrix.Float{1, -0.2, 3}) {
+		t.Fatal(first, err)
+	}
+	next, err := editedVector(first, 0, "4")
+	if err != nil || !slices.Equal(next, []matrix.Float{4, -0.2, 3}) {
+		t.Fatal(next, err)
+	}
+	if !slices.Equal(original, []matrix.Float{1, 2, 3}) || first[0] != 1 {
+		t.Fatal("edit mutated previous values", original, first)
+	}
+	for _, text := range []string{"3 4 5", "3, 4, 5e0"} {
+		got, err := editedVector(next, 2, text)
+		if err != nil || !slices.Equal(got, []matrix.Float{3, 4, 5}) {
+			t.Fatal(text, got, err)
+		}
+	}
+	for _, text := range []string{"", "4 5", "1 2 3 4", "Inf", "0 NaN 1"} {
+		if _, err := editedVector(next, 0, text); err == nil {
+			t.Fatal("accepted invalid edit", text)
+		}
+	}
+}
+
 func TestStudioNumbersAndBounds(t *testing.T) {
 	for _, v := range []string{"1 2 3", "1, 2, 3", "1e0 2.0 3"} {
 		if got, err := numbers(v, 3); err != nil || !slices.Equal(got, []matrix.Float{1, 2, 3}) {

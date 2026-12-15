@@ -1,6 +1,7 @@
 package material_workspace
 
 import (
+	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/matrix"
 )
 
@@ -15,7 +16,7 @@ func (v *graphView) walkWires(test *matrix.Vec2) graphHit {
 			a, b := v.screen(v.point(graphHit{src, -1})), v.screen(v.point(h))
 			c := graphTone(v.model.Types[src])
 			if v.selected[id] || v.selected[src] {
-				c = 0xf8dfad
+				c = graphRGB(editor_theme.Hot)
 			}
 			route, ok := v.routes[h]
 			if v.drag == "route" && h == v.grab {
@@ -28,7 +29,7 @@ func (v *graphView) walkWires(test *matrix.Vec2) graphHit {
 				}
 				if test == nil {
 					v.dot(mid, 5, c)
-					v.dot(mid, 2, 0x171b22)
+					v.dot(mid, 2, graphRGB(editor_theme.Base))
 				}
 			} else if v.curve(a, b, c, test) {
 				return h
@@ -122,14 +123,14 @@ func (v *graphView) drawMap() {
 	}
 	origin := v.mapOrigin()
 	x, y := int(origin[0]), int(origin[1])
-	v.box(x, y, 126, 74, 0x10151d)
+	v.box(x, y, 126, 74, graphRGB(editor_theme.Panel))
 	v.outline(x, y, 126, 74, 0x4b5d71)
 	shift, scale := v.mapTransform()
 	for _, id := range v.model.Order {
 		p := shift.Add(v.position(id).Scale(scale))
 		c := uint32(0x6b829b)
 		if v.selected[id] {
-			c = 0xffcf78
+			c = graphRGB(editor_theme.Hot)
 		}
 		v.box(int(p[0]), int(p[1]), max(1, int(cardWidth*scale)), max(1, int(v.height(id)*scale)), c)
 	}

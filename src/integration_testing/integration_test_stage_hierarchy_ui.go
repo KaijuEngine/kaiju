@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"os"
 
+	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
@@ -257,16 +258,17 @@ func assertStageHierarchyScreenshot(img image.Image) error {
 	headerPixels := 0
 	accentPixels := 0
 	textPixels := 0
+	header, selected := editor_theme.Header.AsColor8(), editor_theme.Selected.AsColor8()
 	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
 		for x := bounds.Min.X; x < bounds.Max.X; x++ {
 			r16, g16, b16, _ := img.At(x, y).RGBA()
 			r := int(r16 >> 8)
 			g := int(g16 >> 8)
 			b := int(b16 >> 8)
-			if r >= 28 && r <= 52 && g >= 28 && g <= 52 && b >= 28 && b <= 58 {
+			if r == int(header[0]) && g == int(header[1]) && b == int(header[2]) {
 				headerPixels++
 			}
-			if r >= 76 && r <= 80 && g >= 48 && g <= 52 && b >= 42 && b <= 46 {
+			if r == int(selected[0]) && g == int(selected[1]) && b == int(selected[2]) {
 				accentPixels++
 			}
 			if r > 175 && g > 175 && b > 175 {

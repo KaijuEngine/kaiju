@@ -29,8 +29,17 @@ func integrationTestEditorTemplates(host *engine.Host) {
 		panic(err)
 	}
 	var templates []string
-	err := fs.WalkDir(os.DirFS(root), ".", func(name string, e fs.DirEntry, err error) error {
+	studio, err := os.ReadFile(filepath.Join(root, "editor/ui/workspace/ui_workspace.go.html"))
+	if err != nil {
+		panic(err)
+	}
+	err = fs.WalkDir(os.DirFS(root), ".", func(name string, e fs.DirEntry, err error) error {
 		if err == nil && !e.IsDir() && strings.HasSuffix(name, ".html") {
+			// UI Studio's included panels share a single head and stylesheet.
+			// Render them inside their owner, where layout and event bindings live.
+			if path.Dir(name) == "editor/ui/workspace" && strings.Contains(string(studio), `<kaiju-include src="`+path.Base(name)+`"`) {
+				return nil
+			}
 			templates = append(templates, name)
 		}
 		return err
