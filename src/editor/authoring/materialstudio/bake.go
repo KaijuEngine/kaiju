@@ -32,7 +32,49 @@ func (r BakeRecipe) bounded() bool {
 	return r.Mesh != "" || r.Frames > 1 || r.Tiles != [2]int{} || r.Origin != [2]int{}
 }
 
+// MeshPadding preserves the two-texel gutter of older recipes while allowing
+// an explicit zero for data maps whose uncovered pixels must stay empty.
+func (r BakeRecipe) MeshPadding() int {
+	if r.Padding == nil {
+		return 2
+	}
+	return *r.Padding
+}
+
+// FrameTime is the original source time of a stored frame. Playback time
+// starts at zero even when the artist captured partway through a clip.
+func (r BakeRecipe) FrameTime(frame int) float64 {
+	start := 0.0
+	if r.Time != nil {
+		start = float64(*r.Time)
+	}
+	if r.Frames > 1 && r.FPS > 0 {
+		start += float64(min(max(frame, 0), r.Frames-1)) / float64(r.FPS)
+	}
+	return start
+}
+
+func (r BakeRecipe) PlaybackFrame(clock matrix.Float) int {
+	if r.Frames < 2 {
+		return 0
+	}
+	frame := matrix.Floor(clock * r.FPS)
+	return int(frame - matrix.Floor(frame/matrix.Float(r.Frames))*matrix.Float(r.Frames))
+}
+
 func (r *BakeRecipe) Normalize() error {
+	if r.Padding != nil && (r.Mesh == "" || *r.Padding < 0 || *r.Padding > 32) {
+		return errors.New("padding requires a mesh and 0..32 texels")
+	}
+	if len(r.Clip) > 512 {
+		return errors.New("clip name exceeds 512 bytes")
+	}
+	if r.Clip != "" && r.Mesh == "" {
+		return errors.New("choose a project mesh for the animation clip")
+	}
+	if r.Clip == "" && (r.RootMotion || r.LoopClip) {
+		return errors.New("root motion and clip looping require an animation clip")
+	}
 	if r.Filter == "" {
 		r.Filter = "linear"
 	}
@@ -89,12 +131,29 @@ func (r *BakeRecipe) Normalize() error {
 		}
 		if r.Columns == 0 {
 			r.Columns = int(matrix.Ceil(matrix.Sqrt(matrix.Float(r.Frames))))
+			// Keep the familiar square layout when it fits. Wide or tall
+			// frames can require a different grid to fit the same budget.
+			if !r.atlasFits() {
+				best := 0
+				candidate := *r
+				for c := 1; c <= r.Frames; c++ {
+					candidate.Columns = c
+					w, h := candidate.AtlasSize()
+					if candidate.atlasFits() && (best == 0 || max(w, h) < best) {
+						best = max(w, h)
+						r.Columns = c
+					}
+				}
+			}
 		}
 	} else if r.FPS != 0 || r.Columns > 1 {
 		return errors.New("use at least two frames for playback")
 	}
-	if w, h := r.AtlasSize(); w > 4096 || h > 4096 || w*h > 2048*2048 {
+	if !r.atlasFits() {
 		return errors.New("flipbook including unused cells exceeds 4096 per side or 4194304 total texels")
+	}
+	if r.Clip != "" && r.FrameTime(r.Frames-1) > 86400 {
+		return errors.New("last clip frame exceeds the 86400 second preview limit")
 	}
 	switch r.Kind {
 	case "uv", "lut":
@@ -119,6 +178,11 @@ func (r *BakeRecipe) Normalize() error {
 		return errors.New("choose uv, lut, pack, resize or optional")
 	}
 	return nil
+}
+
+func (r BakeRecipe) atlasFits() bool {
+	w, h := r.AtlasSize()
+	return w <= 4096 && h <= 4096 && w*h <= 2048*2048
 }
 
 // BakeCompute extracts the chosen wire and fully binds function inputs at
@@ -319,7 +383,7 @@ func BakeCompute(s State, r BakeRecipe) (m.Program, m.Type, error) {
 	if lut && !axisSeen {
 		return empty, "", errors.New("lookup axis must feed the selected node")
 	}
-	if !timeSeen && r.Frames > 1 {
+	if !timeSeen && r.Frames > 1 && r.Clip == "" {
 		return empty, "", errors.New("flipbook output must depend on time")
 	}
 	if !meshSeen && r.Mesh != "" {
@@ -343,6 +407,11 @@ func BakeCompute(s State, r BakeRecipe) (m.Program, m.Type, error) {
 	}
 	d.Outputs["value"] = value
 	p, err := m.Compile(d)
+	if err == nil && r.Clip != "" && !slices.ContainsFunc(p.Reflection.Fields, func(f m.Field) bool {
+		return f.Type == m.ObjectPosition || f.Type == m.WorldNormal
+	}) {
+		return empty, "", errors.New("a clip bake requires a position or normal input")
+	}
 	return p, typ, err
 }
 

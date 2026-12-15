@@ -52,6 +52,15 @@ func bakedGPUFormat(d *textures.TextureData) (gpu_types.Format, error) {
 	return 0, errors.New("invalid baked texture upload layout")
 }
 
+// Texture.Filter retains the requested filter for cache lookups. Resolve its
+// device fallback identically on initial upload and subsequent mip rebuilds.
+func supportedTextureFilter(filter gpu_types.Filter, features gpu_types.FormatFeatureFlags) gpu_types.Filter {
+	if filter == gpu_types.FilterLinear && features&gpu_types.FormatFeatureSampledImageFilterLinearBit == 0 {
+		return gpu_types.FilterNearest
+	}
+	return filter
+}
+
 func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureData, batch *TextureUploadBatch) error {
 	defer tracing.NewRegion("GPUDevice.setupTextureImpl").End()
 	width := max(data.Width, texture.Width)
@@ -137,8 +146,8 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 		}
 		// Float32 filtering and blit support are optional on some devices.
 		// Preserve authored precision even when a full mip chain isn't possible.
-		if filter == gpu_types.FilterLinear && features&gpu_types.FormatFeatureSampledImageFilterLinearBit == 0 {
-			filter = gpu_types.FilterNearest
+		if supported := supportedTextureFilter(filter, features); supported != filter {
+			filter = supported
 			slog.Warn("Baked texture format requires nearest filtering on this device", "format", format)
 		}
 		const blit = gpu_types.FormatFeatureBlitSrcBit | gpu_types.FormatFeatureBlitDstBit
@@ -260,11 +269,17 @@ func (g *GPUDevice) generateMipMapsImpl(texId *TextureId, imageFormat gpu_types.
 
 func (g *GPUDevice) generateMipMapsWithCommand(cmd *CommandRecorder, texId *TextureId, imageFormat gpu_types.Format, texWidth, texHeight, mipLevels uint32, filter gpu_types.Filter) error {
 	defer tracing.NewRegion("GPUDevice.generateMipMapsWithCommand").End()
-	fp := g.PhysicalDevice.FormatProperties(imageFormat)
-	if mipLevels > 1 && filter == gpu_types.FilterLinear && (fp.OptimalTilingFeatures&gpu_types.FormatFeatureSampledImageFilterLinearBit) == 0 {
-		slog.Error("Texture image format does not support linear blitting")
-		return fmt.Errorf("Texture image format does not support linear blitting")
+	if mipLevels > 1 {
+		features := g.PhysicalDevice.FormatProperties(imageFormat).OptimalTilingFeatures
+		const blit = gpu_types.FormatFeatureBlitSrcBit | gpu_types.FormatFeatureBlitDstBit
+		if features&blit != blit {
+			return fmt.Errorf("texture format %v does not support mip blits", imageFormat)
+		}
+		filter = supportedTextureFilter(filter, features)
 	}
+	// Graphs can also sample these textures for vertex displacement and compute.
+	const consumers = vk.PipelineStageFlags(vulkan_const.PipelineStageVertexShaderBit |
+		vulkan_const.PipelineStageFragmentShaderBit | vulkan_const.PipelineStageComputeShaderBit)
 	barrier := vk.ImageMemoryBarrier{
 		SType:               vulkan_const.StructureTypeImageMemoryBarrier,
 		Image:               vk.Image(texId.Image.Handle),
@@ -316,7 +331,7 @@ func (g *GPUDevice) generateMipMapsWithCommand(cmd *CommandRecorder, texId *Text
 		barrier.SrcAccessMask = vk.AccessFlags(vulkan_const.AccessTransferReadBit)
 		barrier.DstAccessMask = vk.AccessFlags(vulkan_const.AccessShaderReadBit)
 		vk.CmdPipelineBarrier(cmd.buffer, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit),
-			vk.PipelineStageFlags(vulkan_const.PipelineStageFragmentShaderBit), 0, 0, nil, 0, nil, 1, &barrier)
+			consumers, 0, 0, nil, 0, nil, 1, &barrier)
 		if mipWidth > 1 {
 			mipWidth /= 2
 		}
@@ -330,7 +345,7 @@ func (g *GPUDevice) generateMipMapsWithCommand(cmd *CommandRecorder, texId *Text
 	barrier.SrcAccessMask = vk.AccessFlags(vulkan_const.AccessTransferWriteBit)
 	barrier.DstAccessMask = vk.AccessFlags(vulkan_const.AccessShaderReadBit)
 	vk.CmdPipelineBarrier(cmd.buffer, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit),
-		vk.PipelineStageFlags(vulkan_const.PipelineStageFragmentShaderBit), 0, 0, nil, 0, nil, 1, &barrier)
+		consumers, 0, 0, nil, 0, nil, 1, &barrier)
 	texId.Layout.FromVulkan(barrier.NewLayout)
 	texId.Access = gpu_types.AccessShaderReadBit
 	return nil

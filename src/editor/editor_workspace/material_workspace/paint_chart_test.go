@@ -44,6 +44,43 @@ func TestPaintConcaveChartAndWrappedSeam(t *testing.T) {
 	}
 }
 
+func TestPaintCrossCornerAndClipVerticalSeam(t *testing.T) {
+	hits := []ms.ProbeResult{{Hit: true, UV: matrix.Vec2{.975, .975}}, {Hit: true, UV: matrix.Vec2{.025, .025}}}
+	brush := ms.Stroke{Radius: .01, Hardness: 1, Spacing: .25, Strength: 1, WrapU: true, WrapV: true}
+	info := (&studioPreview{shape: &rendering.Mesh{}, meshID: "bottle"}).checkUV()
+	info.prepare(ms.PaintMask{Resolution: 4096})
+	first := info.atlas
+	info.prepare(ms.PaintMask{Resolution: 512})
+	if !info.available || first == nil || first != info.atlas {
+		t.Fatal("unit tile lookup should be reusable across all brush resolutions")
+	}
+	strokes := projectStrokes(hits, brush, info.atlas)
+	if len(strokes) != 1 {
+		t.Fatal("split a diagonal seam crossing")
+	}
+	img, err := (ms.PaintMask{Resolution: 512, Strokes: strokes}).Rasterize()
+	if err != nil || img.GrayAt(0, 0).Y == 0 || img.GrayAt(511, 511).Y == 0 || img.GrayAt(256, 256).Y != 0 {
+		t.Fatal("diagonal seam crossing", err)
+	}
+	brush.WrapV = false
+	if len(projectStrokes(hits, brush, info.atlas)) != 2 {
+		t.Fatal("connected the vertical seam when Wrap V was off")
+	}
+	brush.WrapV = true
+	// Top and bottom edges now belong to distinct islands.
+	uv := []matrix.Vec2{{0, 0}, {0, .5}, {1, 0}, {1, .5}, {0, .5}, {0, 1}, {1, .5}, {1, 1}}
+	atlas, warnings := ms.BuildUVAtlas(uv, []uint32{0, 1, 2, 1, 2, 3, 4, 5, 6, 5, 6, 7})
+	brush.Radius = .06
+	strokes = projectStrokes(hits, brush, atlas)
+	if atlas == nil || len(strokes) != 2 {
+		t.Fatal("connected different UV charts", warnings)
+	}
+	img, err = (ms.PaintMask{Strokes: strokes[:1]}).Rasterize()
+	if err != nil || img.GrayAt(0, 0).Y != 0 || img.GrayAt(0, 255).Y == 0 {
+		t.Fatal("wrapped paint leaked onto the other island", err)
+	}
+}
+
 func TestPaintLongGestureCoalescing(t *testing.T) {
 	x := explorationState{pressure: make([]matrix.Float, 0, 1024)}
 	for i := range 1850 {

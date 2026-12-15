@@ -172,6 +172,98 @@ func TestPaintPressureWrapAndBudgets(t *testing.T) {
 	}
 }
 
+func TestPaintWrapCornersAndVerticalPressure(t *testing.T) {
+	// Asymmetric, offset tiles catch both accidental wrapping per tile and
+	// code that uses the U period on the V axis.
+	mask := paintedMask()
+	mask.Resolution, mask.Origin, mask.Tiles = 128, [2]int{-1, -2}, [2]int{2, 3}
+	s := &mask.Strokes[0]
+	s.Points = []matrix.Vec2{{-.995, -1.995}}
+	s.Strength = .5
+	for _, u := range []bool{false, true} {
+		for _, v := range []bool{false, true} {
+			s.WrapU, s.WrapV = u, v
+			img, err := mask.Rasterize()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range []struct {
+				x, y int
+				want bool
+			}{{0, 0, true}, {255, 0, u}, {0, 383, v}, {255, 383, u && v}, {128, 128, false}} {
+				want := byte(0)
+				if p.want {
+					want = 128
+				}
+				if got := img.GrayAt(p.x, p.y).Y; got != want {
+					t.Fatalf("wrap %v,%v at %d,%d got %d, want %d", u, v, p.x, p.y, got, want)
+				}
+			}
+		}
+	}
+	s.Points, s.Pressure = []matrix.Vec2{{0, .91}, {0, -1.91}}, []matrix.Float{.1, 1}
+	s.Strength = 1
+	img, err := mask.Rasterize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.GrayAt(128, 0).Y < 120 || img.GrayAt(128, 383).Y < 120 || img.GrayAt(128, 192).Y != 0 || img.GrayAt(128, 372).Y >= img.GrayAt(128, 11).Y {
+		t.Fatal("pressure ramp didn't follow vertical seam")
+	}
+}
+
+func TestPaintBigWrappedBrushReplaysOnce(t *testing.T) {
+	mask := paintedMask()
+	s := &mask.Strokes[0]
+	s.WrapU, s.WrapV, s.Radius, s.Strength = true, true, 1, .5
+	s.Points = []matrix.Vec2{{1, 1}}
+	var painter MaskPainter
+	if _, err := painter.texture(mask); err != nil {
+		t.Fatal(err)
+	}
+	erase := *s
+	erase.Erase = true
+	mask.Strokes = append(mask.Strokes, erase)
+	asset, err := painter.texture(mask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(mask)
+	var reopened PaintMask
+	if err := json.Unmarshal(raw, &reopened); err != nil {
+		t.Fatal(err)
+	}
+	if want, err := new(MaskPainter).texture(reopened); err != nil || want != asset {
+		t.Fatal("corner replay differs after save", err)
+	}
+	for i, value := range painter.pixels.Pix {
+		if value != 64 {
+			t.Fatalf("overlapping stamps applied strength more than once at %d: %d", i, value)
+		}
+	}
+}
+
+func TestPaintCompactChartPreservesBounds(t *testing.T) {
+	mask := paintedMask()
+	atlas, warnings := BuildUVAtlas([]matrix.Vec2{{0, 0}, {0, 1}, {1, 0}, {1, 1}}, []uint32{0, 1, 2, 1, 2, 3})
+	if atlas == nil {
+		t.Fatal(warnings)
+	}
+	chart, ok := atlas.ChartAt(matrix.Vec2{.5, .5})
+	clip, err := decodeChart(chart, true)
+	if !ok || err != nil || clip.bits != nil || clip.end != 256*256 {
+		t.Fatal("full chart should use a single range", err)
+	}
+	mask.Strokes[0].Chart = chart
+	mask.Strokes[0].Points = []matrix.Vec2{{.995, .5}}
+	mask.Resolution = 512
+	mask.Tiles = [2]int{2, 1}
+	img, err := mask.Rasterize()
+	if err != nil || img.GrayAt(511, 256).Y != 255 || img.GrayAt(512, 256).Y != 0 {
+		t.Fatal("expanded tile grid lost the original chart bounds", err)
+	}
+}
+
 func TestMaskPainterIncrementalMatchesReplay(t *testing.T) {
 	cache := new(MaskPainter)
 	s, _ := FromPreset("toon-glass")

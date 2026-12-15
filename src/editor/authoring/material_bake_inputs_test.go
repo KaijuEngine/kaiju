@@ -126,11 +126,109 @@ func TestBakeMeshCoverage(t *testing.T) {
 			}
 		}
 	}
-	if err := padUVIslands(t.Context(), data, mask, 8, 8, 16, 8); err != nil {
+	if err := padUVIslands(t.Context(), data, mask, 8, 8, 16, 8, 2); err != nil {
 		t.Fatal(err)
 	}
 	if data[(16+7)*4] != 1 || data[(16+15)*4] != 2 || data[(7*16+7)*4] != 0 {
 		t.Fatal("gutter crossed atlas frames or was not limited to the island")
+	}
+}
+
+func TestBakeMeshPadding(t *testing.T) {
+	// Compare the distance transform to exhaustive nearest-neighbor lookup.
+	// Texels have unique signed HDR values, including RGB under zero alpha.
+	check := func(w, h int, mask []byte, radius int) {
+		t.Helper()
+		data := make([]float32, w*h*4)
+		for i, covered := range mask {
+			if covered == 0 {
+				data[4*i] = float32(math.NaN())
+				continue
+			}
+			n := float32(i + 1)
+			copy(data[4*i:], []float32{n, -n, 2 * n, 0})
+		}
+		before := slices.Clone(mask)
+		if err := padUVIslands(t.Context(), data, mask, w, h, w, h, radius); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(mask, before) {
+			t.Fatal("coverage was modified")
+		}
+		for i := range mask {
+			best, owner := radius*radius+1, -1
+			for j, covered := range mask {
+				dx, dy := i%w-j%w, i/w-j/w
+				if d := dx*dx + dy*dy; covered != 0 && d < best {
+					best, owner = d, j
+				}
+			}
+			n := float32(owner + 1)
+			if got := data[4*i : 4*i+4]; !slices.Equal(got, []float32{n, -n, 2 * n, 0}) {
+				t.Fatalf("%dx%d mask %v radius %d at %d: got %v, want source %d", w, h, mask, radius, i, got, owner)
+			}
+		}
+	}
+	for bits := range 1 << 9 {
+		mask := make([]byte, 9)
+		for i := range mask {
+			mask[i] = byte((bits >> i) & 1)
+		}
+		for radius := range 4 {
+			check(3, 3, mask, radius)
+		}
+	}
+	const w, h = 73, 13
+	mask := make([]byte, w*h)
+	mask[0], mask[w*h-1], mask[5*w+3] = 1, 1, 1
+	check(w, h, mask, 32)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := padUVIslands(ctx, nil, mask, w, h, w, h, 32); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}
+
+func TestBakeMeshPaddingFlipbookVulkan(t *testing.T) {
+	d := m.New("Padded mesh", m.DomainUnlit)
+	d.Nodes = []m.Node{
+		m.Apply("p", "position"), m.Apply("x", "x", "p"), m.Apply("y", "y", "p"),
+		m.Apply("clock", "time"), m.Apply("out", "color", "x", "y", "clock"),
+	}
+	d.Outputs["color"] = "out"
+	// The reference plane covers only the left tile in each frame.
+	for _, radius := range []*int{new(0), nil, new(3)} {
+		r := ms.BakeRecipe{Kind: "uv", Mesh: "plane", Node: "out", Format: "rgba16f",
+			Tiles: [2]int{2, 1}, Padding: radius, Width: 10, Height: 4, Frames: 3, FPS: 2,
+			Columns: 2, Time: new(matrix.Float(4))}
+		out, pixels, w, h := runBake(t, ms.State{Doc: d, Blend: "opaque"}, r)
+		padding := 2
+		if radius != nil {
+			padding = *radius
+		}
+		if out.Quality.Recipe.MeshPadding() != padding || w != 20 || h != 8 {
+			t.Fatal(out.Quality.Recipe, w, h)
+		}
+		for y := range h {
+			for cell := range 2 {
+				start := (y*w + 10*cell) * 4
+				edge := pixels[start+16 : start+20]
+				frame := min(2, (y/4)*2+cell)
+				if edge[2] != 4+float32(frame)*.5 || edge[3] != 1 {
+					t.Fatal("wrong mesh frame", frame, edge)
+				}
+				for distance := 1; distance <= 5; distance++ {
+					want := edge
+					if distance > padding {
+						want = []float32{0, 0, 0, 0}
+					}
+					at := start + (4+distance)*4
+					if got := pixels[at : at+4]; !slices.Equal(got, want) {
+						t.Fatalf("frame %d row %d distance %d padding %d: got %v want %v", frame, y, distance, padding, got, want)
+					}
+				}
+			}
+		}
 	}
 }
 

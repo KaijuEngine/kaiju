@@ -9,8 +9,6 @@ import (
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	m "kaijuengine.com/materials"
-	"kaijuengine.com/matrix"
-	"kaijuengine.com/rendering"
 )
 
 // evaluateBake stages only the resources that survived graph optimization.
@@ -22,14 +20,12 @@ func (d *Document) evaluateBake(ctx context.Context, p m.Program, r ms.BakeRecip
 	var inputs [][]float32
 	var covered []byte
 	if len(p.Reflection.Fields) > 0 {
-		verts, idx, err := d.StudioBakeMesh(r.Mesh, deps)
+		var err error
+		inputs, covered, err = d.bakeMeshInputs(ctx, r, deps, p.Reflection.Fields)
 		if err != nil {
 			return nil, err
 		}
-		inputs, covered, err = bakeGeometry(ctx, verts, idx, r, p.Reflection.Fields)
-		if err != nil {
-			return nil, err
-		}
+		target.AnimatedMesh = r.Clip != "" && r.Frames > 1
 	}
 	assets := map[string]string{}
 	for _, res := range p.Reflection.Resources {
@@ -96,146 +92,106 @@ func (d *Document) evaluateBake(ctx context.Context, p m.Program, r ms.BakeRecip
 		return nil, err
 	}
 	if covered != nil {
-		if err := padUVIslands(ctx, pixels, covered, r.Width, r.Height, w, h); err != nil {
+		if err := padUVIslands(ctx, pixels, covered, r.Width, r.Height, w, h, r.MeshPadding()); err != nil {
 			return nil, err
 		}
 	}
 	return pixels, nil
 }
 
-// bakeGeometry evaluates attributes at texel centers in the imported mesh's
-// rest pose, using an identity model matrix. Overlaps choose the first
-// covering triangle, matching Studio's UV painting ownership convention.
-func bakeGeometry(ctx context.Context, verts []rendering.Vertex, idx []uint32, r ms.BakeRecipe, fields []m.Field) ([][]float32, []byte, error) {
-	w, h := r.Width, r.Height
-	origin, tiles := r.UVRegion()
-	local := func(p matrix.Vec2) matrix.Vec2 {
-		return matrix.Vec2{(p[0] - matrix.Float(origin[0])) / matrix.Float(tiles[0]), (p[1] - matrix.Float(origin[1])) / matrix.Float(tiles[1])}
+// padUVIslands copies each gutter texel from its nearest covered texel.
+// A separable squared Euclidean distance transform keeps the work linear
+// in the frame area even for a wide gutter. Only ownership is shared by
+// the frames. RGBA always comes from the current frame, without blending.
+func padUVIslands(ctx context.Context, pixels []float32, mask []byte, w, h, aw, ah, radius int) error {
+	if !slices.Contains(mask, 0) {
+		return ctx.Err()
 	}
-	if len(idx) == 0 || len(idx)%3 != 0 || len(idx) > 3*524288 {
-		return nil, nil, errors.New("mesh bake requires 1..524288 triangles")
-	}
-	channels := make([][]float32, len(fields))
-	for i := range fields {
-		channels[i] = make([]float32, w*h*4)
-	}
-	covered := make([]byte, w*h)
-	total, budget := 0, 128<<20
-	cross := func(a, b, c matrix.Vec2) matrix.Float { return (b[0]-a[0])*(c[1]-a[1]) - (b[1]-a[1])*(c[0]-a[0]) }
-	bounds := func(a, b, c matrix.Float, n int) (int, int) {
-		size := matrix.Float(n)
-		return int(min(1, max(0, min(a, b, c))) * size), int(matrix.Ceil(max(0, min(1, max(a, b, c))) * size))
-	}
-	for t := 0; t < len(idx); t += 3 {
-		if uint64(max(idx[t], idx[t+1], idx[t+2])) >= uint64(len(verts)) {
-			return nil, nil, errors.New("mesh bake index out of range")
+	// Distance to coverage above, capped one pixel outside the gutter.
+	// The recipe limits the radius to 32, so one byte per pixel suffices.
+	above := make([]byte, len(mask))
+	for y := range h {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		a, b, c := &verts[idx[t]], &verts[idx[t+1]], &verts[idx[t+2]]
-		u, v, z := local(a.UV0), local(b.UV0), local(c.UV0)
-		if !(min(u[0], v[0], z[0], u[1], v[1], z[1]) >= -65536 && max(u[0], v[0], z[0], u[1], v[1], z[1]) <= 65536) {
-			return nil, nil, errors.New("invalid or extreme mesh UVs")
-		}
-		area := cross(u, v, z)
-		if matrix.Abs(area) < 1e-10 {
-			continue
-		}
-		x0, x1 := bounds(u[0], v[0], z[0], w)
-		y0, y1 := bounds(u[1], v[1], z[1], h)
-		budget -= (x1 - x0) * (y1 - y0)
-		if budget < 0 {
-			return nil, nil, errors.New("mesh bake UV coverage budget exceeded")
-		}
-		for y := y0; y < y1; y++ {
-			if err := ctx.Err(); err != nil {
-				return nil, nil, err
-			}
-			for x := x0; x < x1; x++ {
-				i := y*w + x
-				if covered[i] != 0 {
-					continue
-				}
-				p := matrix.Vec2{(matrix.Float(x) + .5) / matrix.Float(w), (matrix.Float(y) + .5) / matrix.Float(h)}
-				f, g, k := cross(v, z, p)/area, cross(z, u, p)/area, cross(u, v, p)/area
-				if min(f, g, k) < -1e-6 {
-					continue
-				}
-				// Roundoff near shared edges must not push a unit vertex
-				// tint above one during UNORM encoding.
-				f, g, k = max(0, f), max(0, g), max(0, k)
-				sum := f + g + k
-				f, g, k = f/sum, g/sum, k/sum
-				covered[i] = 1
-				total++
-				for j, field := range fields {
-					var value matrix.Vec4
-					switch field.Type {
-					case m.ObjectPosition:
-						pos := a.Position.Scale(f).Add(b.Position.Scale(g)).Add(c.Position.Scale(k))
-						copy(value[:], pos[:])
-					case m.WorldNormal:
-						n := a.Normal.Scale(f).Add(b.Normal.Scale(g)).Add(c.Normal.Scale(k))
-						if n.Dot(n) < 1e-16 {
-							n = b.Position.Subtract(a.Position).Cross(c.Position.Subtract(a.Position))
-							if n.Dot(n) < 1e-16 {
-								return nil, nil, errors.New("mesh bake encountered an undefined surface normal")
-							}
-						}
-						n = n.Normal()
-						copy(value[:], n[:])
-					case m.Vec4:
-						for ch := range value {
-							ac, bc, cc := matrix.Float(a.Color[ch]), matrix.Float(b.Color[ch]), matrix.Float(c.Color[ch])
-							value[ch] = min(max(ac, bc, cc), max(min(ac, bc, cc), ac*f+bc*g+cc*k))
-						}
-					default:
-						return nil, nil, fmt.Errorf("unsupported geometry input %q", field.Name)
-					}
-					for n, v := range value {
-						channels[j][4*i+n] = float32(v)
-					}
+		for x := range w {
+			i := y*w + x
+			if mask[i] == 0 {
+				if y == 0 || int(above[i-w]) >= radius {
+					above[i] = byte(radius + 1)
+				} else {
+					above[i] = above[i-w] + 1
 				}
 			}
 		}
 	}
-	if total == 0 {
-		return nil, nil, errors.New("mesh bake has no covered UV texels, check the unwrap or increase the resolution")
+	below := make([]int, w)
+	for x := range below {
+		below[x] = h + radius
 	}
-	return channels, covered, nil
-}
-
-// Uncovered texels can have undefined intermediate values (e.g. normalize(0)).
-// Fill a two-texel gutter from neighboring surfaces, without crossing frames.
-func padUVIslands(ctx context.Context, pixels []float32, mask []byte, w, h, aw, ah int) error {
-	for pass := byte(1); pass <= 2; pass++ {
-		for i, v := range mask {
-			if i%w == 0 {
-				if err := ctx.Err(); err != nil {
-					return err
-				}
+	type site struct{ x, y, cost, start int }
+	row := make([]site, 0, w)
+	for y := h - 1; y >= 0; y-- {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		row = row[:0]
+		for x := range w {
+			dy := -int(above[y*w+x])
+			if dy == 0 {
+				below[x] = y
+			} else if below[x]-y < -dy {
+				dy = below[x] - y
 			}
-			if v != 0 {
+			if dy < -radius {
 				continue
 			}
-			x, y := i%w, i/w
-			srcX, srcY := -1, -1
-			for _, d := range [8][2]int{{0, 1}, {1, 0}, {0, -1}, {-1, 0}, {1, 1}, {-1, -1}, {1, -1}, {-1, 1}} {
-				nx, ny := x+d[0], y+d[1]
-				if nx < 0 || nx >= w || ny < 0 || ny >= h || mask[ny*w+nx] != pass {
-					continue
+			// At column u the squared distance is u² - 2*x*u + cost.
+			// Keep only the sites winning some interval of this row.
+			s := site{x: x, y: y + dy, cost: x*x + dy*dy}
+			for len(row) > 0 {
+				last := row[len(row)-1]
+				delta, divisor := s.cost-last.cost, 2*(x-last.x)
+				if s.y >= last.y {
+					delta++ // Prefer the first source in row-major order on ties.
 				}
-				srcX, srcY = nx, ny
-				mask[i] = pass + 1
-				break
+				first := (delta + divisor - 1) / divisor
+				if first > last.start {
+					s.start = first
+					break
+				}
+				row = row[:len(row)-1]
+			}
+			if s.start < w {
+				row = append(row, s)
+			}
+		}
+		current := 0
+		for x := range w {
+			if mask[y*w+x] != 0 {
+				continue
+			}
+			for current+1 < len(row) && row[current+1].start <= x {
+				current++
+			}
+			offset := 0
+			if len(row) > 0 {
+				dx, dy := row[current].x-x, row[current].y-y
+				if dx*dx+dy*dy <= radius*radius {
+					offset = (dy*aw + dx) * 4
+				}
 			}
 			for fy := 0; fy < ah; fy += h {
 				for fx := 0; fx < aw; fx += w {
 					start := ((fy+y)*aw + fx + x) * 4
 					dst := pixels[start : start+4]
-					if srcX < 0 {
+					if offset == 0 {
+						// Even with zero padding, discard undefined results
+						// such as normalize(0) outside the mesh.
 						clear(dst)
 						continue
 					}
-					src := ((fy+srcY)*aw + fx + srcX) * 4
+					src := start + offset
 					copy(dst, pixels[src:src+4])
 				}
 			}

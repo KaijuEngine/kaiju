@@ -87,6 +87,25 @@ func checkBakedFormats(host *engine.Host) {
 				}
 				fmt.Printf("material-formats %s read %d bytes, last texel %v\n", s.format, len(raw), got)
 			}
+			// Queue all formats together before the first read flushes them.
+			// The R8 writes would misalign subsequent HDR copies in an unpadded batch.
+			for _, s := range samples {
+				stride := len(s.data) / (width * height)
+				last := s.data[len(s.data)-stride:]
+				g.TextureWritePixels(s.texture, []rendering.GPUImageWriteRequest{
+					{Region: matrix.Vec4i{0, 0, 1, 1}, Pixels: last},
+					{Region: matrix.Vec4i{1, 1, 1, 1}, Pixels: last},
+				})
+				copy(s.data, last)
+				copy(s.data[(width+1)*stride:], last)
+			}
+			for _, s := range samples {
+				raw, err := g.TextureRead(s.texture)
+				if err != nil || !bytes.Equal(raw, s.data) {
+					panic(fmt.Sprintf("mixed-format write failed for %s: %v", s.format, err))
+				}
+			}
+			fmt.Println("material-formats mixed texture writes passed")
 		})
 		os.Exit(0)
 	})

@@ -24,7 +24,8 @@ Choose **Paint** and select the Painted highlight layer. Drag on the mesh to rev
 - **Hardness** adjusts the solid center of the stamp. **Strength** controls how much one stroke adds or removes.
 - Enable **Erase** to reduce coverage. Select a previous stroke and choose **Load brush from stroke** or change the settings and click **Apply brush**. Delete the last stroke to restore the original mask connection.
 
-- Enable **Pen pressure** on platforms that supply stylus input. Pressure scales stroke strength from zero to full. **Wrap U** paints across the left and right edges of the whole atlas, useful for a bottle or sphere. It respects chart boundaries.
+- Enable **Pen pressure** on platforms that supply stylus input. Pressure scales stroke strength from zero to full.
+- Use **Wrap U** to continue a stroke across the left and right edges of the atlas, or **Wrap V** to cross the top and bottom. Enable both to paint across a corner. A stroke follows the shorter path across a wrapped seam within the same UV chart. Wrapping spans the whole atlas. Brush and eraser strength apply once where copies overlap.
 
 ## Select the UV tiles and resolution
 
@@ -59,7 +60,7 @@ m.paint{mask={
 m.preview{}
 ```
 
-By default the paint operation replaces the complete stroke list for that layer. Retain the opaque `chart` string on previously projected strokes. Explicit UV strokes without a chart paint across the selected grid. Use optional `wrapU=true` for a horizontal seam and `pressure` for a strength multiplier in [0, 1] per point. A mask holds up to 1,024 strokes and 65,536 points, with a work budget for large or closely spaced stamps.
+By default the paint operation replaces the complete stroke list for that layer. Retain the opaque `chart` string on previously projected strokes. Explicit UV strokes without a chart paint across the selected grid. Set `wrapU=true`, `wrapV=true` or both on a stroke and use `pressure` for a strength multiplier in [0, 1] per point. A mask holds up to 1,024 strokes and 65,536 points, with a work budget for large or closely spaced stamps.
 
 To extend the existing mask without resending earlier strokes, use `mode="append"`. Use `mode="resize"` to change only the resolution. Preserve the draft revision and respect layer locks. For example, after opening the previous material in a fresh script, run the following before preview.
 

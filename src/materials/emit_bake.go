@@ -11,9 +11,11 @@ import (
 // BakeGLSL specializes a checked compute graph for the offscreen storage-
 // buffer runner. The caller supplies float buffers in this order: output,
 // one mesh channel per reflected field, then one pyramid per texture in
-// reflected order. Mesh channels are shared by every frame. Texture levels
+// reflected order. Posed mesh sequences have one set of channels per atlas
+// texel. Static mesh channels are shared by every frame. Texture levels
 // are tightly packed, largest first. Only integers enter generated code.
 type BakeGLSL struct {
+	AnimatedMesh              bool
 	Width, Height, AtlasWidth int // frame dimensions and row stride
 	Images                    map[string]BakeImage
 	Nearest                   map[[2]string]bool // texture + sampler
@@ -113,7 +115,9 @@ func (b BakeGLSL) Emit(p Program) ([]Source, error) {
 	e.write("void main() {")
 	e.write("    uint i = gl_GlobalInvocationID.x;")
 	e.write("    if (i >= uint(results.data.length())) return;")
-	if len(e.Fields) > 0 {
+	if len(e.Fields) > 0 && b.AnimatedMesh {
+		e.write("    uint meshIndex = i;")
+	} else if len(e.Fields) > 0 {
 		e.write("    uint meshIndex = i %% %du + ((i / %du) %% %du) * %du;", b.Width, b.AtlasWidth, b.Height, b.Width)
 	}
 	err := e.emitInstructions(func(ins Instruction, a []string) (string, error) {

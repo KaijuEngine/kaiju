@@ -25,6 +25,12 @@ Use `time` for a snapshot, add `frames` and `fps` for looping playback,
 and choose `format="rgba16f"` for signed or HDR color. Inspect the result
 with `material.profile` before proposing publication.
 
+Use stroke `wrapU` and `wrapV` independently or together for corner seams.
+Mesh UV bakes accept `padding=0..32` in texels (default 2). For a posed
+position or normal wire, select a project `mesh` and a `clip` from
+`material.clips`. Optional `loopClip` and `rootMotion` control sampling.
+Both the pose and shader use the bake's `time` and `fps`.
+
 For [character diagnostics](../../docs/engine/material_diagnostics.md#inspect-a-moving-character),
 list `kaiju.material.clips{mesh=id}`. Match `pose={clip=name,time=seconds}`,
 shader `time`, `shadows` and `ground` across preview, probe and GPU profile.

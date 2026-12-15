@@ -123,6 +123,22 @@ func (w *Workspace) changePose(pose authoring.StudioPose, play bool) {
 func (w *Workspace) updateMotion(dt float64) {
 	p := &w.preview
 	m := &p.motion
+	// Pin both preview meshes to the exact pose that produced this atlas
+	// cell. The audition playhead must not advance while the atlas is paused.
+	if w.inspector == "explore" && w.exploration.tool == "Quality" && m.palette != nil && p.shape != nil {
+		if candidate := w.previewSource(); candidate.IsAlternative() {
+			r := candidate.Quality.Recipe
+			if r.Clip != "" && r.Mesh == p.replayMesh() && m.pose().Clip == r.Clip {
+				pose := authoring.StudioPose{Clip: r.Clip, Time: r.FrameTime(r.PlaybackFrame(w.exploration.clock)), Loop: r.LoopClip, RootMotion: r.RootMotion}
+				if pose != m.pose() {
+					if err := m.sample(w.ed, p.meshID, p.shape, pose); err != nil {
+						w.report(err)
+					}
+				}
+				return
+			}
+		}
+	}
 	if !m.playing || w.IsBlurred || w.surfaceTool() || w.diagnostics.cancel != nil || p.pending != nil {
 		return
 	}

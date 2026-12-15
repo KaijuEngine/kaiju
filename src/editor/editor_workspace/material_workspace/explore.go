@@ -194,11 +194,6 @@ func (w *Workspace) updateExploration(dt float64) {
 		return
 	}
 	if p.view != nil {
-		// Advance the comparison from the scrubbed time. Both sides share
-		// one view, so pausing can keep the exact frame on screen.
-		if !x.frozen && x.tool == "Quality" {
-			x.clock += matrix.Float(dt)
-		}
 		if x.frozen || x.tool == "Quality" {
 			p.view.SetShaderTime(x.clock)
 		} else {
@@ -379,7 +374,7 @@ func pressureStrokes(samples []ms.ProbeResult, brush ms.Stroke, atlas *ms.UVAtla
 			last = ms.ProbeResult{}
 			continue
 		}
-		if !last.Hit || brush.Chart != clip || !atlas.Connected(last.UV, s.UV, brush.WrapU, max(.08, brush.Radius*2)) || s.Normal.Dot(last.Normal) < 0 {
+		if !last.Hit || brush.Chart != clip || !atlas.Connected(last.UV, s.UV, brush.WrapU, brush.WrapV, max(.08, brush.Radius*2)) || s.Normal.Dot(last.Normal) < 0 {
 			brush.Chart = clip
 			brush.Points, brush.Pressure = nil, nil
 			out = append(out, brush)

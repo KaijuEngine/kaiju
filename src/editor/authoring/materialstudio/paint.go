@@ -32,6 +32,7 @@ type Stroke struct {
 	Spacing  matrix.Float   `json:"spacing"`
 	Erase    bool           `json:"erase,omitempty"`
 	WrapU    bool           `json:"wrapU,omitempty"`
+	WrapV    bool           `json:"wrapV,omitempty"`
 }
 
 const DefaultMaskResolution = 256
@@ -72,6 +73,38 @@ func (g maskGrid) contains(p matrix.Vec2) bool {
 		p[1] >= matrix.Float(g.origin[1]) && p[1] <= matrix.Float(g.origin[1]+g.height/g.size)
 }
 
+// Choose the same path for visibility checks and replay. The period spans
+// the whole atlas, so an internal tile boundary never creates a second dab.
+func wrappedDelta(d, period matrix.Float, wrap bool) matrix.Float {
+	if wrap {
+		if d > period*.5 {
+			return d - period
+		}
+		if d < -period*.5 {
+			return d + period
+		}
+	}
+	return d
+}
+
+// A radius is at most one tile. Only the adjacent copies can overlap this
+// atlas, including when interpolation takes a center just beyond an edge.
+func stampCenters(center, radius, extent matrix.Float, wrap bool) ([3]matrix.Float, int) {
+	c := [3]matrix.Float{center}
+	n := 1
+	if wrap {
+		if center < radius {
+			c[n] = center + extent
+			n++
+		}
+		if center > extent-radius {
+			c[n] = center - extent
+			n++
+		}
+	}
+	return c, n
+}
+
 func (m PaintMask) clone() PaintMask {
 	m.Strokes = slices.Clone(m.Strokes)
 	for i := range m.Strokes {
@@ -102,7 +135,9 @@ func (m PaintMask) validate() error {
 			}
 			// Consecutive strokes on a chart share the same lookup. Bound
 			// the cost of alternating between highly compressed footprints.
-			expanded += clip.grid.width * clip.grid.height / 8
+			if clip.end == 0 {
+				expanded += clip.grid.width * clip.grid.height / 8
+			}
 			if expanded > 256<<20 {
 				return fmt.Errorf("UV chart replay budget exceeded")
 			}
@@ -215,7 +250,7 @@ func (b *brushCanvas) stamp(x, y, radius, hardness, strength matrix.Float, clip 
 func (b *brushCanvas) stroke(s Stroke, clip chartClip) bool {
 	g := b.grid
 	size := matrix.Float(g.size)
-	width := matrix.Float(g.width)
+	width, height := matrix.Float(g.width), matrix.Float(g.height)
 	radius := s.Radius * size
 	pressure := func(i int) matrix.Float {
 		if len(s.Pressure) > 0 {
@@ -226,8 +261,18 @@ func (b *brushCanvas) stroke(s Stroke, clip chartClip) bool {
 	stamp := func(p matrix.Vec2, a matrix.Float) bool {
 		x := (p[0] - matrix.Float(g.origin[0])) * size
 		y := (p[1] - matrix.Float(g.origin[1])) * size
-		hit := func(u matrix.Float) bool { return b.stamp(u, y, radius, s.Hardness, s.Strength*a, clip) }
-		return hit(x) && (!s.WrapU || ((x >= radius || hit(x+width)) && (x <= width-radius || hit(x-width))))
+		xs, nx := stampCenters(x, radius, width, s.WrapU)
+		ys, ny := stampCenters(y, radius, height, s.WrapV)
+		// All copies composite through the same peak-coverage blocks, so a
+		// soft brush or eraser crossing a corner applies strength only once.
+		for _, cy := range ys[:ny] {
+			for _, cx := range xs[:nx] {
+				if !b.stamp(cx, cy, radius, s.Hardness, s.Strength*a, clip) {
+					return false
+				}
+			}
+		}
+		return true
 	}
 	prev := s.Points[0]
 	if !stamp(prev, pressure(0)) {
@@ -236,14 +281,8 @@ func (b *brushCanvas) stroke(s Stroke, clip chartClip) bool {
 	spacing := s.Spacing * s.Radius
 	offset := spacing
 	for i, point := range s.Points[1:] {
-		dx, dy := point[0]-prev[0], point[1]-prev[1]
-		if s.WrapU && matrix.Abs(dx) > matrix.Float(g.width/g.size)*.5 {
-			if dx > 0 {
-				dx -= width / size
-			} else {
-				dx += width / size
-			}
-		}
+		dx := wrappedDelta(point[0]-prev[0], width/size, s.WrapU)
+		dy := wrappedDelta(point[1]-prev[1], height/size, s.WrapV)
 		if matrix.Abs(dx) > .5 || matrix.Abs(dy) > .5 {
 			if !stamp(prev, pressure(i)) || !stamp(point, pressure(i+1)) {
 				return false
@@ -295,6 +334,12 @@ func (b *brushCanvas) replay(strokes []Stroke) error {
 			clip, err = decodeChart(s.Chart, true)
 			if err != nil {
 				return err
+			}
+			// A full chart remains unrestricted only within its saved UV
+			// bounds. Expanding the grid must still clip its old strokes.
+			if g := clip.grid; g.size != 0 && clip.lo == 0 && clip.end == g.width*g.height &&
+				g.origin == b.grid.origin && g.width/g.size == b.grid.width/b.grid.size && g.height/g.size == b.grid.height/b.grid.size {
+				clip = chartClip{}
 			}
 			prev = s.Chart
 		}

@@ -35,6 +35,7 @@ type paintUVCheck struct {
 	uv        []matrix.Vec2
 	indices   []uint32
 	atlas     *ms.UVAtlas
+	unitTile  bool
 	available bool
 	warnings  []string
 }
@@ -49,7 +50,7 @@ func (p *studioPreview) checkUV() paintUVCheck {
 		return paintUVCheck{warnings: []string{"Choose a preview mesh first."}}
 	}
 	if p.meshID == "sphere" || p.meshID == "capsule" || p.meshID == "bottle" {
-		return paintUVCheck{available: true, uv: []matrix.Vec2{{0, 0}, {0, 1}, {1, 0}, {1, 1}}, indices: []uint32{0, 1, 2, 1, 2, 3}}
+		return paintUVCheck{available: true, unitTile: true, uv: []matrix.Vec2{{0, 0}, {0, 1}, {1, 0}, {1, 1}}, indices: []uint32{0, 1, 2, 1, 2, 3}}
 	}
 	key := p.shape.Key()
 	vertices, indices, builtin := rendering.BuiltInMeshData(key)
@@ -71,6 +72,22 @@ func (p *studioPreview) checkUV() paintUVCheck {
 	atlas, warnings := ms.BuildUVAtlas(uv, indices)
 	p.paintUV = &paintUVCheck{available: atlas != nil, warnings: warnings, atlas: atlas, setup: setupFor(ms.PaintMask{}), uv: uv, indices: slices.Clone(indices)}
 	return *p.paintUV
+}
+
+func (info *paintUVCheck) prepare(mask ms.PaintMask) {
+	// The three procedural shapes occupy exactly [0,1]². Their edges are
+	// aligned at every resolution, even on an offset multi-tile grid. Keep
+	// the chart lookup small while rasterizing the actual brush at full size.
+	if info.unitTile {
+		mask.Resolution = 128
+	}
+	setup := setupFor(mask)
+	setup.layer = ""
+	if info.setup == setup {
+		return
+	}
+	info.atlas, info.warnings = ms.BuildMaskUVAtlas(info.uv, info.indices, mask)
+	info.available, info.setup = info.atlas != nil, setup
 }
 
 // Fit the integer UV range of indexed geometry. Ignore unused vertices and
@@ -119,8 +136,6 @@ func (w *Workspace) commitPaint(mask ms.PaintMask, samples []ms.ProbeResult, bru
 	painter := x.painter
 	x.painter = ms.MaskPainter{}
 	snapshot, revision, shape, host := w.state.Clone(), ms.Revision(w.state), w.preview.shape, w.Host
-	setup := setupFor(mask)
-	setup.layer = ""
 	var check paintUVCheck
 	if len(samples) > 0 {
 		check = w.preview.checkUV()
@@ -132,10 +147,7 @@ func (w *Workspace) commitPaint(mask ms.PaintMask, samples []ms.ProbeResult, bru
 	go func() {
 		var err error
 		if len(samples) > 0 {
-			if check.setup != setup {
-				check.atlas, check.warnings = ms.BuildMaskUVAtlas(check.uv, check.indices, mask)
-				check.available, check.setup = check.atlas != nil, setup
-			}
+			check.prepare(mask)
 			if !check.available {
 				err = fmt.Errorf("choose a usable UV grid. %s", strings.Join(check.warnings, " "))
 			} else {

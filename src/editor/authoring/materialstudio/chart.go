@@ -103,44 +103,43 @@ func (a *UVAtlas) cache(id uint32, bytes []byte) (string, bool) {
 // Connected rejects a segment through a hole or another island, even if
 // both endpoints lie on the same concave chart. Projected samples are sparse
 // on fast gestures; tracing the segment avoids dragging paint over a UV gap.
-func (a *UVAtlas) Connected(start, end matrix.Vec2, wrapU bool, limit matrix.Float) bool {
-	width := matrix.Float(1)
+func (a *UVAtlas) Connected(start, end matrix.Vec2, wrapU, wrapV bool, limit matrix.Float) bool {
+	g := maskGrid{size: 1, width: 1, height: 1}
 	if a != nil {
-		width = matrix.Float(a.grid.width / a.grid.size)
+		g = a.grid
 	}
-	d := end.Subtract(start)
-	if wrapU && matrix.Abs(d[0]) > width*.5 {
-		if d[0] > 0 {
-			d[0] -= width
-		} else {
-			d[0] += width
-		}
+	if !g.contains(start) || !g.contains(end) {
+		return false
 	}
-	if d.Length() > limit {
+	d := matrix.Vec2{
+		wrappedDelta(end[0]-start[0], matrix.Float(g.width/g.size), wrapU),
+		wrappedDelta(end[1]-start[1], matrix.Float(g.height/g.size), wrapV),
+	}
+	length := d.Length()
+	if length > limit {
 		return false
 	}
 	if a == nil {
 		return true
 	}
-	g := a.grid
-	if !g.contains(start) || !g.contains(end) {
-		return false
-	}
-	steps := max(1, int(matrix.Ceil(2*d.Length()*matrix.Float(g.size))))
-	var id uint32
-	for i := 0; i <= steps; i++ {
-		p := start.Add(d.Scale(matrix.Float(i) / matrix.Float(steps)))
-		x := (p[0] - matrix.Float(g.origin[0])) * matrix.Float(g.size)
-		y := (p[1] - matrix.Float(g.origin[1])) * matrix.Float(g.size)
-		if wrapU {
+	coord := func(x matrix.Float, extent int, wrap bool) int {
+		if wrap {
 			if x < 0 {
-				x += matrix.Float(g.width)
-			}
-			if x > matrix.Float(g.width) {
-				x -= matrix.Float(g.width)
+				x += matrix.Float(extent)
+			} else if x > matrix.Float(extent) {
+				x -= matrix.Float(extent)
 			}
 		}
-		next := a.owner[min(max(int(y), 0), g.height-1)*g.width+min(max(int(x), 0), g.width-1)]
+		return min(max(int(x), 0), extent-1)
+	}
+	// Trace in local texels, retaining sub-texel precision at distant tiles.
+	base := start.Subtract(matrix.Vec2{matrix.Float(g.origin[0]), matrix.Float(g.origin[1])}).Scale(matrix.Float(g.size))
+	steps := max(1, int(matrix.Ceil(2*length*matrix.Float(g.size))))
+	var id uint32
+	for i := 0; i <= steps; i++ {
+		p := base.Add(d.Scale(matrix.Float(i*g.size) / matrix.Float(steps)))
+		x, y := coord(p[0], g.width, wrapU), coord(p[1], g.height, wrapV)
+		next := a.owner[y*g.width+x]
 		if next == 0 || i > 0 && next != id {
 			return false
 		}
@@ -152,10 +151,13 @@ func (a *UVAtlas) Connected(start, end matrix.Vec2, wrapU bool, limit matrix.Flo
 type chartClip struct {
 	grid maskGrid
 	bits []byte
+	// Single-span footprints include full charts and tiny islands. Keep
+	// their half-open range instead of expanding an entire 4K bitmap.
+	lo, end int
 }
 
 func (c chartClip) contains(g maskGrid, x, y int) bool {
-	if c.bits == nil {
+	if c.grid.size == 0 {
 		return true
 	}
 	if c.grid != g {
@@ -167,6 +169,9 @@ func (c chartClip) contains(g maskGrid, x, y int) bool {
 		}
 	}
 	i := y*c.grid.width + x
+	if c.end != 0 {
+		return c.lo <= i && i < c.end
+	}
 	return c.bits[i/8]&(1<<(i%8)) != 0
 }
 
@@ -207,7 +212,7 @@ func decodeChart(clip string, expand bool) (chartClip, error) {
 		if len(b) != pixels/8 {
 			return empty, invalid
 		}
-		return chartClip{g, b}, nil
+		return chartClip{grid: g, bits: b}, nil
 	}
 	n := 2
 	if tag == chartSpans {
@@ -219,9 +224,6 @@ func decodeChart(clip string, expand bool) (chartClip, error) {
 		return empty, invalid
 	}
 	var bits []byte
-	if expand {
-		bits = make([]byte, pixels/8)
-	}
 	last := -1
 	read := func(b []byte) int {
 		if n == 4 {
@@ -234,7 +236,13 @@ func decodeChart(clip string, expand bool) (chartClip, error) {
 		if lo <= last || hi < lo || hi >= pixels {
 			return empty, invalid
 		}
+		if len(b) == 2*n {
+			return chartClip{grid: g, lo: lo, end: hi + 1}, nil
+		}
 		if expand {
+			if bits == nil {
+				bits = make([]byte, pixels/8)
+			}
 			for lo <= hi && lo%8 != 0 {
 				bits[lo/8] |= 1 << (lo % 8)
 				lo++
@@ -250,5 +258,5 @@ func decodeChart(clip string, expand bool) (chartClip, error) {
 		}
 		last = hi
 	}
-	return chartClip{g, bits}, nil
+	return chartClip{grid: g, bits: bits}, nil
 }

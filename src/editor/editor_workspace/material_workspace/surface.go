@@ -198,6 +198,7 @@ func (w *Workspace) paintPanel(r controls) {
 	r.hint("Brush and eraser stay inside the touched UV chart. Overlapping surfaces share marks.")
 	r.check("Erase", x.brush.Erase, func(b bool) { x.brush.Erase = b })
 	r.check("Wrap U", x.brush.WrapU, func(b bool) { x.brush.WrapU = b })
+	r.check("Wrap V", x.brush.WrapV, func(b bool) { x.brush.WrapV = b })
 	r.check("Pen pressure", x.penPressure, func(b bool) { x.penPressure = b })
 	for _, control := range []struct {
 		name   string

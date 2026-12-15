@@ -13,7 +13,6 @@ import (
 
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
-	"kaijuengine.com/rendering/textures"
 	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
 )
@@ -204,22 +203,20 @@ func (g *GPUDevice) copyBufferToImageImpl(buffer gpu_types.Buffer, image gpu_typ
 
 func (g *GPUDevice) copyBufferToImageWithCommand(cmd *CommandRecorder, buffer gpu_types.Buffer, image gpu_types.Image, width, height uint32, layerCount int) {
 	defer tracing.NewRegion("Vulkan.copyBufferToImageWithCommand").End()
-	offset := vk.DeviceSize(0)
-	for i := range layerCount {
-		region := vk.BufferImageCopy{}
-		region.BufferOffset = offset
-		region.BufferRowLength = 0
-		region.BufferImageHeight = 0
-		region.ImageSubresource.AspectMask = vk.ImageAspectFlags(vulkan_const.ImageAspectColorBit)
-		region.ImageSubresource.MipLevel = 0
-		region.ImageSubresource.BaseArrayLayer = uint32(i)
-		region.ImageSubresource.LayerCount = 1
-		region.ImageOffset = vk.Offset3D{X: 0, Y: 0, Z: 0}
-		region.ImageExtent = vk.Extent3D{Width: width, Height: height, Depth: 1}
-		vk.CmdCopyBufferToImage(cmd.buffer, vk.Buffer(buffer.Handle), vk.Image(image.Handle),
-			vulkan_const.ImageLayoutTransferDstOptimal, 1, &region)
-		offset += vk.DeviceSize(width * height * textures.BytesInPixel)
+	if layerCount <= 0 {
+		return
 	}
+	// The staging buffer is tightly packed. Let Vulkan derive layer strides
+	// from the destination format, including narrow and floating-point texels.
+	region := vk.BufferImageCopy{
+		ImageSubresource: vk.ImageSubresourceLayers{
+			AspectMask: vk.ImageAspectFlags(vulkan_const.ImageAspectColorBit),
+			LayerCount: uint32(layerCount),
+		},
+		ImageExtent: vk.Extent3D{Width: width, Height: height, Depth: 1},
+	}
+	vk.CmdCopyBufferToImage(cmd.buffer, vk.Buffer(buffer.Handle), vk.Image(image.Handle),
+		vulkan_const.ImageLayoutTransferDstOptimal, 1, &region)
 }
 
 func (g *GPUDevice) writeBufferToImageRegionImpl(image gpu_types.Image, requests []GPUImageWriteRequest) error {

@@ -28,6 +28,9 @@ type qualityState struct {
 	width, height                                                    int
 	storage, clock                                                   string
 	geometry                                                         bool
+	padding                                                          int
+	clip                                                             string
+	loopClip, rootMotion                                             bool
 	tiled                                                            bool
 	origin, tiles                                                    [2]int
 	start, fps                                                       matrix.Float
@@ -127,7 +130,63 @@ func (w *Workspace) bakeInputs(r controls) {
 	if q.kind == "uv" {
 		r.check("Bake mesh inputs", q.geometry, func(on bool) { q.geometry = on; w.refresh() })
 		if q.geometry {
-			r.hint("Uses the preview mesh in its rest pose. Overlapping UVs share texels.")
+			r.hint("Overlapping UVs share texels. Extend island edges to prevent filtering seams.")
+			r.field("Padding (px)", strconv.Itoa(q.padding), func(value string) {
+				n, err := strconv.Atoi(value)
+				if err != nil || n < 0 || n > 32 {
+					w.status("Enter a whole number from 0 to 32 for mesh padding.")
+					w.refresh()
+					return
+				}
+				q.padding = n
+			})
+			motion := &w.preview.motion
+			poses := []string{"Rest pose"}
+			for _, clip := range motion.clips {
+				poses = append(poses, "Clip · "+clip.Name)
+			}
+			current := poses[0]
+			if q.clip != "" {
+				current = "Clip · " + q.clip
+				if !slices.Contains(poses, current) {
+					q.clip, current = "", poses[0]
+				}
+			}
+			if len(poses) > 1 {
+				r.choose("Mesh pose", poses, current, func(label string) {
+					clip, animated := strings.CutPrefix(label, "Clip · ")
+					if w.preview.pinned != nil && animated != (motion.palette != nil) {
+						w.status("Dismiss the comparison before switching between rest and animated poses.")
+						w.refresh()
+						return
+					}
+					var pose authoring.StudioPose
+					q.clip = ""
+					if animated {
+						q.clip = clip
+						pose = authoring.StudioPose{Clip: clip, Time: float64(q.start), Loop: q.loopClip, RootMotion: q.rootMotion}
+					}
+					w.changePose(pose, false)
+				})
+				if motion.pose().Clip != "" {
+					r.button("Use audition pose", func() {
+						pose := motion.pose()
+						q.clip, q.start = pose.Clip, matrix.Float(pose.Time)
+						q.loopClip, q.rootMotion = pose.Loop, pose.RootMotion
+						q.clock = "Snapshot"
+						w.refresh()
+					})
+				}
+			}
+			if q.clip != "" {
+				clocks = []string{"Snapshot"}
+				if q.clock == "Static" {
+					q.clock = "Snapshot"
+				}
+				r.check("Loop clip", q.loopClip, func(on bool) { q.loopClip = on })
+				r.check("Root motion", q.rootMotion, func(on bool) { q.rootMotion = on })
+				r.hint("Clip and shader share the same start time and frame rate.")
+			}
 		}
 		r.check("UV tile region", q.tiled, func(on bool) { q.tiled = on; w.refresh() })
 		if q.tiled {
@@ -187,6 +246,17 @@ func bakeSummary(r controls, recipe ms.BakeRecipe, playback bool) {
 	r.hint(fmt.Sprintf("%.2f MiB before mipmaps", float64(size)/(1<<20)))
 	if recipe.Mesh != "" {
 		r.hint("Mesh · " + recipe.Mesh)
+		r.hint(fmt.Sprintf("Island padding · %d px", recipe.MeshPadding()))
+		if recipe.Clip != "" {
+			label := "Clip · " + recipe.Clip
+			if recipe.LoopClip {
+				label += " · loop"
+			}
+			if recipe.RootMotion {
+				label += " · root motion"
+			}
+			r.hint(label)
+		}
 	}
 	if recipe.Tiles != [2]int{} || recipe.Origin != [2]int{} {
 		r.hint(fmt.Sprintf("UV origin %d, %d · %dx%d tiles", recipe.Origin[0], recipe.Origin[1], recipe.Tiles[0], recipe.Tiles[1]))
@@ -203,9 +273,7 @@ func bakeSummary(r controls, recipe ms.BakeRecipe, playback bool) {
 		r.check("Play flipbook", !x.frozen, func(on bool) { x.frozen = !on; r.w.refresh() })
 		if x.frozen {
 			r.hint("Preview frame")
-			frame := matrix.Floor(x.clock * recipe.FPS)
-			frame -= matrix.Floor(frame/matrix.Float(recipe.Frames)) * matrix.Float(recipe.Frames)
-			r.slider(frame, 0, matrix.Float(recipe.Frames-1), true, func(v matrix.Float, _ bool) {
+			r.slider(matrix.Float(recipe.PlaybackFrame(x.clock)), 0, matrix.Float(recipe.Frames-1), true, func(v matrix.Float, _ bool) {
 				// Move just inside the frame to avoid a rounded boundary.
 				x.clock = (v + .001) / recipe.FPS
 			})
@@ -222,6 +290,7 @@ func (w *Workspace) qualityPanel(r controls) {
 		q.profile, q.kind, q.width, q.height, q.filter, q.file = "Mobile", "uv", 256, 256, "linear", "Content/Alternative.material"
 		q.storage, q.clock, q.fps, q.frames = "rgba8", "Static", 24, 16
 		q.tiles = [2]int{1, 1}
+		q.padding = (ms.BakeRecipe{}).MeshPadding()
 	}
 	if q.job != nil {
 		r.hint("Preparing candidate…")
@@ -376,6 +445,10 @@ func (w *Workspace) qualityPanel(r controls) {
 						return
 					}
 					recipe.Mesh = w.preview.replayMesh()
+					recipe.Padding = new(q.padding)
+					if q.clip != "" {
+						recipe.Clip, recipe.RootMotion, recipe.LoopClip = q.clip, q.rootMotion, q.loopClip
+					}
 				}
 				if q.clock != "Static" {
 					start := q.start

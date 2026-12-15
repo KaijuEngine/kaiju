@@ -109,10 +109,21 @@ scene reads, screen derivatives and lighting outside the baked region. The
 result replaces just the chosen wire, so downstream effects can stay live.
 
 - Use **Bake mesh inputs** for positions, normals or vertex colors. Select
-  the intended preview mesh first. Studio interpolates its rest pose in the
-  primary UV set at an identity transform. The first triangle owns overlapping
-  texels. A two-texel border extends islands into empty space. Meshes are
-  limited to 524,288 triangles.
+  the intended preview mesh first. Studio interpolates the primary UV set
+  at an identity model transform. The first triangle owns overlapping
+  texels. **Padding (px)** extends each island into empty space by copying
+  the nearest covered texel within a radius of 0–32 pixels. The default is
+  two pixels. Use zero to clear all uncovered pixels. Padding stays inside
+  each frame. Meshes are limited to 524,288 triangles.
+- **Mesh pose** defaults to the rest pose. On a rigged project mesh, choose
+  a clip to bake skinned positions or normals. **Use audition pose** copies
+  the current clip, time, loop and root motion settings into a snapshot.
+  Switch to **Flipbook** to sample a sequence from that point. Both clip
+  and shader use the same source clock. **Loop clip** wraps the pose at
+  the end of the clip. Otherwise the pose holds its last key. **Root motion**
+  includes root translation. The clip must have linear or step keys and fit
+  Studio's joint palette. A sequence can sample up to 33,554,432 vertices
+  across all frames. Live Stage transforms are excluded from saved recipes.
 - Enable **UV tile region** for offset or multi-tile surfaces. Match the
   [paint mask](../editor/material_sculpting.md) origin and tile counts.
   The frame covers the entire rectangle. Each dimension must divide evenly
@@ -123,9 +134,13 @@ result replaces just the chosen wire, so downstream effects can stay live.
   This also works for LUTs. **Flipbook** samples frame `i` at
   `start + i / fps`. Playback loops from frame zero on the runtime shader clock.
   The start offset is already in the pixels. Pause **Play flipbook** to scrub
-  individual frames. This records shader animation on fixed geometry.
+  individual frames. When the matching mesh and clip are active in the
+  preview, scrubbing selects the corresponding pose on both sides. The
+  texture stores the chosen wire's values. It does not animate the skeleton
+  in the game.
 - Use **Width** and **Height** for one frame (2–2048 by 1–2048). Choose
-  2–256 frames at 0.01–240 FPS. Zero columns chooses a nearly square grid.
+  2–256 frames at 0.01–240 FPS. Zero columns chooses a nearly square grid
+  and tries other layouts if rectangular frames would exceed the limits.
   The atlas including empty cells must fit 4096 per side and 4,194,304
   texels total. For example, 64 frames at 256 × 256 fill a 2048 × 2048 atlas.
 
@@ -211,3 +226,21 @@ local b = m.bake{revision=d.revision, recipe={
 }}
 return {revision=b.revision, textures=b.after.textures}
 ```
+
+For a rigged character, inspect `material.clips{mesh=id}` first. This example
+assumes the current draft has a wire named `heightTint` driven by mesh
+position. Supply the project mesh ID and clip name through script parameters.
+
+```lua
+local m, args = kaiju.material, kaiju.params()
+local d = m.current{compact=true}
+local b = m.bake{revision=d.revision, recipe={
+    kind="uv", node="heightTint", mesh=args.mesh, clip=args.clip,
+    time=0.5, frames=16, fps=12, width=256, height=256,
+    format="rgba16f", padding=6, rootMotion=true, loopClip=true
+}}
+return {revision=b.revision, recipe=b.recipe}
+```
+
+Omit `frames` and `fps` for a single posed snapshot. The stored recipe
+keeps an explicit `padding=0` when published and regenerated.

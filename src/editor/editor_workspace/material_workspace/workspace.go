@@ -16,6 +16,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/materials"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/rendering/materialbuild"
 )
@@ -158,6 +159,10 @@ func (w *Workspace) Update(dt float64) {
 	}
 	w.layout()
 	w.render()
+	if x := &w.exploration; w.inspector == "explore" && x.camera != nil && !x.frozen && x.tool == "Quality" && !w.IsBlurred {
+		// Motion sampling and the render view must see the same scrub time.
+		x.clock += matrix.Float(dt)
+	}
 	w.updateMotion(dt)
 	w.preview.update(dt, !w.IsBlurred && !w.expanded && !w.surfaceTool())
 	w.updateExploration(dt)

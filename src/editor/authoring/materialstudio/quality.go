@@ -30,23 +30,27 @@ type Approval struct {
 	Digest    string `json:"digest"`
 }
 type BakeRecipe struct {
-	Kind     string                    `json:"kind"`
-	Node     string                    `json:"node,omitempty"`
-	Axis     string                    `json:"axis,omitempty"`
-	Width    int                       `json:"width,omitempty"`
-	Height   int                       `json:"height,omitempty"`
-	Filter   string                    `json:"filter,omitempty"`
-	Format   string                    `json:"format,omitempty"`
-	Mesh     string                    `json:"mesh,omitempty"`
-	Origin   [2]int                    `json:"origin,omitzero"`
-	Tiles    [2]int                    `json:"tiles,omitzero"`
-	Time     *matrix.Float             `json:"time,omitempty"`
-	Frames   int                       `json:"frames,omitempty"`
-	FPS      matrix.Float              `json:"fps,omitempty"`
-	Columns  int                       `json:"columns,omitempty"`
-	Frozen   map[string][]matrix.Float `json:"frozen,omitempty"`
-	Channels []string                  `json:"channels,omitempty"`
-	Layers   []string                  `json:"layers,omitempty"`
+	Kind       string                    `json:"kind"`
+	Node       string                    `json:"node,omitempty"`
+	Axis       string                    `json:"axis,omitempty"`
+	Width      int                       `json:"width,omitempty"`
+	Height     int                       `json:"height,omitempty"`
+	Filter     string                    `json:"filter,omitempty"`
+	Format     string                    `json:"format,omitempty"`
+	Mesh       string                    `json:"mesh,omitempty"`
+	Padding    *int                      `json:"padding,omitempty"`
+	Clip       string                    `json:"clip,omitempty"`
+	RootMotion bool                      `json:"rootMotion,omitempty"`
+	LoopClip   bool                      `json:"loopClip,omitempty"`
+	Origin     [2]int                    `json:"origin,omitzero"`
+	Tiles      [2]int                    `json:"tiles,omitzero"`
+	Time       *matrix.Float             `json:"time,omitempty"`
+	Frames     int                       `json:"frames,omitempty"`
+	FPS        matrix.Float              `json:"fps,omitempty"`
+	Columns    int                       `json:"columns,omitempty"`
+	Frozen     map[string][]matrix.Float `json:"frozen,omitempty"`
+	Channels   []string                  `json:"channels,omitempty"`
+	Layers     []string                  `json:"layers,omitempty"`
 }
 type QualitySettings struct {
 	Budgets      map[string]Budget   `json:"budgets,omitempty"`
@@ -57,6 +61,9 @@ type QualitySettings struct {
 }
 
 func (r BakeRecipe) clone() *BakeRecipe {
+	if r.Padding != nil {
+		r.Padding = new(*r.Padding)
+	}
 	if r.Time != nil {
 		r.Time = new(*r.Time)
 	}

@@ -51,7 +51,9 @@ func BuildMaskUVAtlas(uv []matrix.Vec2, indices []uint32, mask PaintMask) (*UVAt
 		return i
 	}
 	edges := make(map[[2]uint32]uint32)
-	seen := make([]bool, len(atlas.owner))
+	// The first texel owner includes edges. Track strict interior coverage
+	// separately for overlap warnings, with one bit per texel on large masks.
+	seen := make([]uint64, (len(atlas.owner)+63)/64)
 	var warnings []string
 	var outside, degenerate, overlap bool
 	count := 0
@@ -115,10 +117,12 @@ func BuildMaskUVAtlas(uv []matrix.Vec2, indices []uint32, mask PaintMask) (*UVAt
 				if dist <= 1e-8 {
 					continue
 				}
-				if seen[j*g.width+k] {
+				i := j*g.width + k
+				bit := uint64(1) << (i % 64)
+				if seen[i/64]&bit != 0 {
 					overlap = true
 				}
-				seen[j*g.width+k] = true
+				seen[i/64] |= bit
 			}
 		}
 	}

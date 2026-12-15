@@ -18,6 +18,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
@@ -96,6 +97,15 @@ func testMaterialCharacter(host *engine.Host) {
 		}
 		fail("missing " + label + " selector")
 	}
+	check := func(label string, on bool) {
+		for _, row := range el("properties").Children {
+			if len(row.Children) == 2 && row.Children[1].UI.IsType(ui.ElementTypeCheckbox) && row.Children[0].InnerLabel().Text() == label {
+				row.Children[1].UI.ToCheckbox().SetChecked(on)
+				return
+			}
+		}
+		fail("missing checkbox " + label)
+	}
 	snapshot := func() *authoring.StudioPalette {
 		f, err := w.DiagnosticSnapshot()
 		must(err)
@@ -116,7 +126,7 @@ func testMaterialCharacter(host *engine.Host) {
 		if time.Since(start) > 45*time.Second {
 			fail(fmt.Sprintf("timeout at step %d: %v / %s", step, readyErr, el("message").InnerLabel().Text()))
 		}
-		if readyErr != nil {
+		if readyErr != nil && step < 85 {
 			host.RunAfterFrames(1, tick)
 			return
 		}
@@ -164,12 +174,7 @@ func testMaterialCharacter(host *engine.Host) {
 			if before.Pose.Clip != "Walk" || before.Pose.Time <= 0 || before.Pose.Stage {
 				fail(fmt.Sprintf("clip is not playing: %+v", before.Pose))
 			}
-			for _, row := range el("properties").Children {
-				if len(row.Children) == 2 && row.Children[1].UI.IsType(ui.ElementTypeCheckbox) && row.Children[0].InnerLabel().Text() == "Root motion" {
-					row.Children[1].UI.ToCheckbox().SetChecked(true)
-					break
-				}
-			}
+			check("Root motion", true)
 		case 40:
 			p := snapshot()
 			if p.Pose.Time <= before.Pose.Time || !p.Pose.RootMotion || matrix.Abs(p.Joints[0][12]-matrix.Float(.5*p.Pose.Time)) > .0001 {
@@ -204,7 +209,53 @@ func testMaterialCharacter(host *engine.Host) {
 			if f.Palette != nil || f.Playing || !f.Lighting.Enabled {
 				fail("rest pose retained animation or lost the lighting study")
 			}
-			fmt.Println("material-character: Stage, playback, root motion, shadow study, paint hold and automation passed")
+			// A position-driven graph has no shader time node. The selected
+			// animation alone must be enough to author an HDR flipbook.
+			d := materials.New("Walking tint", materials.DomainUnlit)
+			d.Nodes = []materials.Node{materials.Apply("point", "position"), materials.Apply("coord", "xyz", "point"), materials.Apply("tint", "rgb", "coord")}
+			d.Outputs["color"] = "tint"
+			must(w.Publish(ms.State{Doc: d, Blend: "opaque"}, "", ms.Revision(s), "", studio.PreviewOptions{}))
+		case 76:
+			choose("Explore", "Quality")
+		case 78:
+			choose("Wire", "tint")
+			check("Bake mesh inputs", true)
+		case 80:
+			choose("Mesh pose", "Clip · Walk")
+		case 82:
+			check("Root motion", true)
+			choose("Shader time", "Flipbook")
+		case 84:
+			choose("Format", "rgba16f")
+		case 85:
+			for _, row := range el("properties").Children {
+				if label := row.InnerLabel(); label != nil && label.Text() == "Generate and compare" {
+					row.UI.ExecuteEvent(ui.EventTypeClick)
+					host.RunAfterFrames(1, tick)
+					return
+				}
+			}
+			fail("missing bake button")
+		case 86:
+			info, e := w.AutomationState()
+			must(e)
+			if info["compare"] != true || info["build"] != "Live" {
+				step--
+				break
+			}
+			if pose := info["pose"].(authoring.StudioPose); pose.Time != 0 || !pose.RootMotion {
+				fail(fmt.Sprintf("wrong initial bake pose %+v", pose))
+			}
+			check("Play flipbook", true)
+		case 102:
+			check("Play flipbook", false)
+		case 105:
+			info, e := w.AutomationState()
+			must(e)
+			if pose := info["pose"].(authoring.StudioPose); pose.Time != 6.0/24 || pose.Clip != "Walk" {
+				fail(fmt.Sprintf("paused atlas and pose diverged: %+v", pose))
+			}
+			fmt.Println("material-character: Stage, playback, root motion, shadow study, paint hold, automation and clip baking passed")
 			w.Shutdown()
 			ed.cleanup()
 			os.Exit(0)

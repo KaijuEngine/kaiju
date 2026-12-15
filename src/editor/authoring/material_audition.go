@@ -118,26 +118,32 @@ func (d *Document) StudioBakeMesh(key string, deps map[string]string) ([]renderi
 	}); ok {
 		return v, i, nil
 	}
+	mesh, err := d.bakeProjectMesh(key, deps)
+	return mesh.Verts, mesh.Indexes, err
+}
+
+// Keep rig, geometry and the recorded dependency tied to one mesh load.
+func (d *Document) bakeProjectMesh(key string, deps map[string]string) (kaiju_mesh.KaijuMesh, error) {
 	if d == nil || d.Cache == nil || d.Files == nil {
-		return nil, nil, errors.New("choose a Studio shape or a project mesh ID")
+		return kaiju_mesh.KaijuMesh{}, errors.New("choose a Studio shape or a project mesh ID")
 	}
 	id := kaiju_mesh.ParseMeshRef(key).Asset
 	cc, err := d.Cache.Read(id)
 	if err != nil || cc.Missing || cc.Config.Type != "Mesh" {
-		return nil, nil, errors.New("expected a project mesh ID with an optional submesh key")
+		return kaiju_mesh.KaijuMesh{}, errors.New("expected a project mesh ID with an optional submesh key")
 	}
 	digest, err := db.BakeDependencyDigest(d.Files, d.Cache, id)
 	if err != nil {
-		return nil, nil, err
+		return kaiju_mesh.KaijuMesh{}, err
 	}
 	mesh, err := d.projectMesh(key)
 	if err != nil {
-		return nil, nil, err
+		return kaiju_mesh.KaijuMesh{}, err
 	}
 	if deps != nil {
 		deps[id] = digest
 	}
-	return mesh.Verts, mesh.Indexes, nil
+	return mesh, nil
 }
 
 // The basic checker shader uses fixed illumination and cannot receive shadows.
