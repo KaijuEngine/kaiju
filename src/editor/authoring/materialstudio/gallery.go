@@ -160,7 +160,7 @@ type Generation struct {
 func (g Generation) Generate(s State, locks []Lock) (State, error) {
 	protectedParams := map[string]bool{}
 	all := append(slices.Clone(locks), g.Protect...)
-	for _, l := range all {
+	for _, l := range slices.Concat(s.Protections, all) {
 		values, err := protected(s, l)
 		if err != nil {
 			return State{}, err

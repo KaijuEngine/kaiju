@@ -124,7 +124,8 @@ func materialCommand(b *batch, name string, a Args) (any, error) {
 			if v, _ := val.(string); v == "" {
 				return nil, errors.New("expected mesh name or asset ID")
 			}
-		case "rig", "node", "scope", "compare", "exposure":
+		case "pose", "ground", "shadows":
+		case "rig", "node", "scope", "compare", "exposure", "playing", "speed":
 			if !b.live {
 				return nil, fmt.Errorf("%s requires live Material Studio", key)
 			}
@@ -134,6 +135,24 @@ func materialCommand(b *batch, name string, a Args) (any, error) {
 		opts[key] = val
 	}
 	mesh, _ := opts["mesh"].(string)
+	prior := s.study
+	if mesh != "" && mesh != s.mesh {
+		prior.Pose = nil
+	}
+	study, err := studioSettingsFor(opts, prior)
+	if err != nil {
+		return nil, err
+	}
+	if !b.live && study.Pose != nil {
+		key := mesh
+		if key == "" {
+			key = s.mesh
+		}
+		frame := StudioFrame{Mesh: key}
+		if err := configureStudioFrame(b.doc, &frame, opts, *s); err != nil {
+			return nil, err
+		}
+	}
 	if !b.live && mesh != "" {
 		if _, err := studioMesh(b.doc, mesh); err != nil {
 			return nil, err
@@ -157,6 +176,7 @@ func materialCommand(b *batch, name string, a Args) (any, error) {
 			opts["id"], opts["path"] = d.ID, d.Path
 			return b.a.Invoke(b.ctx, "material.preview", opts)
 		}
+		s.study = study
 		s.preview = d
 		if mesh != "" {
 			s.mesh = mesh
@@ -168,7 +188,9 @@ func materialCommand(b *batch, name string, a Args) (any, error) {
 
 func (b *batch) checkMaterialCommit(d materialDraft) error {
 	locks := b.studio.locks[d.ID]
-	if len(locks) == 0 && d.EditorRevision == "" {
+	// Even without session locks, an older variation can predate an
+	// artist protection saved on disk. Re-read the authoritative source.
+	if len(locks) == 0 && d.EditorRevision == "" && d.ID == "" {
 		return nil
 	}
 	before := d.origin

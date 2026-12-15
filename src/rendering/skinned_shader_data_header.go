@@ -26,6 +26,20 @@ type BoneTransform struct {
 
 func (h *SkinnedShaderDataHeader) HasBones() bool { return len(h.bones) > 0 }
 
+// SetSkinPalette supplies final world-space joint matrices for a draw with
+// externally sampled poses. A live skeleton owns its palette and cannot be
+// overwritten. Always reset unused slots when switching to a smaller rig.
+func (h *SkinnedShaderDataHeader) SetSkinPalette(world []matrix.Mat4) bool {
+	if h == nil || h.HasBones() || len(world) > len(h.jointTransforms) {
+		return false
+	}
+	copy(h.jointTransforms[:], world)
+	for i := len(world); i < len(h.jointTransforms); i++ {
+		h.jointTransforms[i].Reset()
+	}
+	return true
+}
+
 func (h *SkinnedShaderDataHeader) resetJoints() {
 	for i := range h.jointTransforms {
 		h.jointTransforms[i].Reset()

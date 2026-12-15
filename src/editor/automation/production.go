@@ -200,8 +200,7 @@ func RunProductionWorker() error {
 	v, _ := host.RenderViews.Default()
 	host.ApplyStageLighting(r.Stage.Id)
 	if r.Studio != nil {
-		v.SetSkyLightOnly(true)
-		v.SetSkyEnvironment(r.Studio.Sky)
+		v.SetIsolatedSky(host.Window.GpuInstance.PrimaryDevice(), r.Studio.Sky)
 		if r.Studio.Time != nil {
 			v.SetShaderTime(*r.Studio.Time)
 		}
@@ -285,11 +284,31 @@ func RunProductionWorker() error {
 	device := host.Window.GpuInstance.PrimaryDevice()
 	device.SetGPUTimingEnabled(true)
 	var samples []rendering.GPUFrameTiming
-	for i := 0; i < r.Settle+4+r.Frames; i++ {
-		host.Update(1.0 / 60)
-		host.Render()
-		if i >= r.Settle+4 {
-			samples = append(samples, device.GPUTiming())
+	if r.Studio != nil && r.Studio.Replay != nil && r.Studio.Replay.Timing {
+		if r.Frames < 1 || r.Frames > 240 || r.Settle < 0 || r.Settle > 240 {
+			return errors.New("invalid Studio profiling window")
+		}
+		// This worker renders synchronously. Capture only submissions after
+		// warmup and recycle each fence before reading the timestamp slots.
+		// Polling GPUTiming here can count the tail of warmup as samples.
+		for range r.Settle + 4 {
+			host.Update(1.0 / 60)
+			host.Render()
+		}
+		samples = make([]rendering.GPUFrameTiming, r.Frames)
+		device.CaptureGPUTimings(samples)
+		for range r.Frames + len(device.LogicalDevice.SwapChain.Images) {
+			host.Update(1.0 / 60)
+			host.Render()
+		}
+		device.CaptureGPUTimings(nil)
+	} else {
+		for i := 0; i < r.Settle+4+r.Frames; i++ {
+			host.Update(1.0 / 60)
+			host.Render()
+			if i >= r.Settle+4 {
+				samples = append(samples, device.GPUTiming())
+			}
 		}
 	}
 	pixels, err := device.ScreenshotRGBA()

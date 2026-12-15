@@ -17,6 +17,9 @@ import (
 )
 
 type qualityState struct {
+	samples                                                          int
+	bypass                                                           string
+	change                                                           *ms.FrameChange
 	overlay                                                          bool
 	nodes, layers                                                    map[string]int
 	wirePage                                                         int

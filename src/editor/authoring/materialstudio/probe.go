@@ -41,17 +41,33 @@ type LayerDifference struct {
 }
 
 type GPUProfile struct {
+	Clip          string                 `json:"clip,omitempty"`
+	PoseTime      float64                `json:"poseTime,omitempty"`
+	StagePose     bool                   `json:"stagePose,omitempty"`
+	Shadows       bool                   `json:"shadows"`
+	Ground        bool                   `json:"ground"`
+	Device        string                 `json:"device"`
+	Driver        uint32                 `json:"driverVersion"`
+	Requested     int                    `json:"requestedFrames"`
+	Warmup        int                    `json:"warmupFrames"`
+	Mesh          string                 `json:"mesh"`
+	Width         int                    `json:"width"`
+	Height        int                    `json:"height"`
+	Time          matrix.Float           `json:"time"`
 	Supported     bool                   `json:"supported"`
 	Reason        string                 `json:"reason,omitempty"`
 	Frames        int                    `json:"frames"`
 	DroppedPasses int                    `json:"droppedPasses"`
 	Skipped       int                    `json:"skipped"`
 	MedianMS      float64                `json:"medianMS"`
+	MADMS         float64                `json:"madMS"`
 	P95MS         float64                `json:"p95MS"`
 	Passes        map[string]PassTimings `json:"passes,omitempty"`
+	Comparison    *LayerProfile          `json:"comparison,omitempty"`
 }
 type PassTimings struct {
 	Samples  int     `json:"samples"`
 	MedianMS float64 `json:"medianMS"`
+	MADMS    float64 `json:"madMS"`
 	P95MS    float64 `json:"p95MS"`
 }

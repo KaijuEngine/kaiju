@@ -26,6 +26,9 @@ func TestStudioTimingPercentiles(t *testing.T) {
 	if !r.Supported || r.Frames != 4 || r.Skipped != 1 || r.MedianMS != 7 || r.P95MS != 10 || r.Passes["opaque"].MedianMS != 3.5 {
 		t.Fatal(r)
 	}
+	if r.MADMS != 2 || r.Passes["opaque"].MADMS != 1 || r.Passes["opaque"].Samples != 4 {
+		t.Fatal(r)
+	}
 	if s := summarizeGPU(nil); s.Supported || s.Reason == "" {
 		t.Fatal(s)
 	}
@@ -114,12 +117,15 @@ func TestStudioProbeVulkan(t *testing.T) {
 	if r.Statistics["maxCoverage"] != float64(1) {
 		t.Fatal(r.Statistics)
 	}
-	r, err = RunStudioJob(t.Context(), root, s, StudioJob{Frame: f, Frames: 5})
+	r, err = RunStudioJob(t.Context(), root, s, StudioJob{Frame: f, Frames: 5, IncludeImage: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if r.Profile.Supported && (r.Profile.Frames < 1 || r.Profile.P95MS < r.Profile.MedianMS) {
 		t.Fatal(r.Profile)
+	}
+	if r.Image == nil || !bytes.Equal(clean.Pix, r.Image.Pix) {
+		t.Fatal("timed replay must preserve the quality comparison image")
 	}
 }
 
@@ -240,6 +246,9 @@ func TestStudioDiagnosticsMCP(t *testing.T) {
  assert(not pcall(m.probe,{x=-1}))
  assert(not pcall(m.probe,{time=-1}))
  assert(not pcall(m.gpu_profile,{frames=241}))
+ assert(not pcall(m.gpu_profile,{withoutLayer=false}))
+ assert(not pcall(m.gpu_profile,{withoutLayer='missing'}))
+ assert(not pcall(m.probe,{withoutLayer='layer.highlight'}))
  assert(not pcall(m.overdraw,{revision="stale"}))`)
 	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {
 		return
@@ -249,8 +258,17 @@ func TestStudioDiagnosticsMCP(t *testing.T) {
  local s=m.create{preset="toon-glass"}
  local p=m.probe{width=96,height=96,origin="nodes/tint"}
  assert(p.hit and p.revision==s.revision and p.value[2]>.55)
- local profile=m.gpu_profile{width=96,height=96,frames=8}
+ local profile=m.gpu_profile{width=96,height=96,frames=8,withoutLayer="layer.highlight"}
  assert((profile.supported and profile.frames>0 and profile.p95MS>=profile.medianMS) or #profile.reason>0)
+ assert(profile.requestedFrames==8 and profile.warmupFrames==12 and #profile.device>0)
+ if profile.supported then
+   local c=profile.comparison
+   assert(c.withoutLayer=="layer.highlight" and c.bypassed.requestedFrames==8)
+   assert(c.bypassed.time==profile.time and c.bypassed.width==profile.width)
+   assert(c.bypassed.supported and c.change and c.change.medianMS==c.bypassed.medianMS-profile.medianMS)
+   assert(profile.madMS>=0 and profile.passes.opaque.samples>0)
+ end
+ assert(m.inspect().revision==s.revision)
  local h=m.overdraw{width=96,height=96}
  assert(h.coveredPixels>0 and h.maxCoverage==1)`)
 }

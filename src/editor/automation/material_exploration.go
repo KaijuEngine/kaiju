@@ -258,7 +258,7 @@ func materialGallery(b *batch, name string, a Args) (any, error) {
 			next, err = ms.BlendControls(d.State, source, weight, locks)
 		}
 	default:
-		next = source.Clone()
+		next, err = ms.Accept(d.State, source, nil, locks)
 	}
 	if err != nil {
 		return nil, err

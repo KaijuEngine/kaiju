@@ -88,6 +88,9 @@ func (w *Workspace) control(r controls, p m.Parameter) {
 		name = p.ID
 	}
 	r.heading(name)
+	if lock, ok := w.graph.protections[ms.Lock{Kind: "parameter", ID: p.ID}]; ok {
+		r.hint("Protected by " + lock.Kind + " " + lock.ID)
+	}
 	if p.Description != "" {
 		r.hint(p.Description)
 	}
@@ -145,6 +148,7 @@ func (w *Workspace) parameterEditor(r controls, id string) {
 		r.hint("Select a parameter in Controls.")
 		return
 	}
+	w.protectionToggle(r, "Protect value", ms.Lock{Kind: "parameter", ID: id})
 	w.control(r, *p)
 	r.heading("Control layout")
 	edit := func(fn func(*m.Parameter)) { w.changeParam(id, "", fn) }
@@ -200,6 +204,7 @@ func (w *Workspace) parameterEditor(r controls, id string) {
 }
 func (w *Workspace) settings(r controls) {
 	s := w.state
+	w.protectionSettings(r)
 	r.heading("Runtime")
 	r.choose("Domain", []string{"surface", "unlit", "lighting"}, string(s.Doc.Domain), func(v string) {
 		w.edit(func(s *ms.State) error { s.Doc.Domain = m.Domain(v); return nil })
@@ -271,6 +276,13 @@ func (w *Workspace) nodeControls(r controls) {
 			})
 		}
 		r.heading(n.ID + "  /  " + n.Op)
+		w.protectionToggle(r, "Protect node", ms.Lock{Kind: "node", ID: id, Scope: scope})
+		for _, frame := range w.state.Frames {
+			if frame.Scope == scope && slices.Contains(frame.Nodes, id) {
+				r.hint("Group · " + frame.Label)
+				w.protectionToggle(r, "Protect group", ms.Lock{Kind: "group", ID: frame.Label, Scope: scope})
+			}
+		}
 		if op, ok := m.Lookup(n.Op); ok {
 			r.hint(op.Description)
 		}
@@ -313,12 +325,15 @@ func (w *Workspace) nodeControls(r controls) {
 		case "param":
 			w.parameterEditor(r, n.Ref)
 		case "call":
+			w.protectionToggle(r, "Protect code", ms.Lock{Kind: "function", ID: n.Ref})
 			r.button("Edit "+n.Ref, func() { w.enter(n.Ref) })
 		}
 	}
 	if scope != "" {
 		for _, f := range w.state.Doc.Functions {
 			if f.ID == scope {
+				r.heading("Function · " + scope)
+				w.protectionToggle(r, "Protect code", ms.Lock{Kind: "function", ID: scope})
 				r.field("Function", f.Label, func(v string) {
 					w.edit(func(s *ms.State) error {
 						for i := range s.Doc.Functions {

@@ -16,13 +16,10 @@ import (
 	"kaijuengine.com/editor/authoring"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	"kaijuengine.com/engine"
-	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/matrix"
-	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
-	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
 
 const (
@@ -35,6 +32,7 @@ const (
 // StudioFrame is a value snapshot of the view. Never pass live render resources
 // or project code to the worker. X and Y increase from the top left.
 type StudioFrame struct {
+	Palette              *authoring.StudioPalette `json:",omitempty"`
 	Revision, Mesh       string
 	Model                matrix.Mat4
 	Eye, At, Up          matrix.Vec3
@@ -43,9 +41,11 @@ type StudioFrame struct {
 	Sky                  rendering.SkyEnvironment
 	Lighting             lighting.Profile
 	Board, Fit, Frozen   bool
+	Playing              bool `json:"-"`
 }
 
 type studioReplay struct {
+	Timing                  bool
 	Frame                   StudioFrame
 	Points                  []image.Point
 	Coverage, Masked, Scene bool
@@ -131,30 +131,9 @@ func setupStudioReplay(h *engine.Host, cam *cameras.StandardCamera, r *studioRep
 	}
 	cam.SetProperties(f.FOV, f.Near, f.Far, float32(f.Width), float32(f.Height))
 	cam.SetPositionAndLookAtWithUp(f.Eye, f.At, f.Up)
-	cache := h.MeshCache()
-	var mesh *rendering.Mesh
-	switch f.Mesh {
-	case "sphere":
-		mesh = rendering.NewMeshSphere(cache, 1, 64, 96)
-	case "cube":
-		mesh = rendering.NewMeshTexturableCube(cache)
-	case "plane":
-		mesh = rendering.NewMeshQuad(cache)
-	case "capsule":
-		mesh = rendering.NewMeshCapsule(cache, .55, 1, 48, 24)
-	case "bottle":
-		mesh = authoring.StudioBottle(cache)
-	default:
-		verts, idx, ok := rendering.BuiltInMeshData(f.Mesh)
-		if ok {
-			mesh = cache.Mesh(f.Mesh, verts, idx)
-		} else {
-			km, err := kaiju_mesh.ReadMesh(f.Mesh, h)
-			if err != nil {
-				return err
-			}
-			mesh = cache.MeshWithGeometry(f.Mesh, km.Verts, km.Indexes, km.VirtualizedGeometry)
-		}
+	mesh, _, err := authoring.StudioMesh(h, f.Mesh)
+	if err != nil {
+		return err
 	}
 	if f.Fit {
 		bounds := mesh.Bounds()
@@ -163,13 +142,9 @@ func setupStudioReplay(h *engine.Host, cam *cameras.StandardCamera, r *studioRep
 		f.Model.SetTranslation(bounds.Center.Scale(-scale))
 	}
 	if f.Board {
-		mat, err := h.MaterialCache().Material(assets.MaterialDefinitionBasic)
-		if err != nil {
+		if _, err := authoring.StudioGround(h, 0, f.Lighting.Enabled); err != nil {
 			return err
 		}
-		data := shader_data_registry.Create("basic")
-		data.SetModel(matrix.Mat4Identity())
-		h.Drawings.AddDrawing(rendering.Drawing{Mesh: authoring.StudioBoard(cache), Material: mat, ShaderData: data, SkipShadows: true})
 	}
 	if r.Diagnostic != nil && h.Window.GpuInstance.PrimaryDevice().PhysicalDevice.Properties.Limits.MaxColorAttachments < probeAttachments && !r.Coverage {
 		return errors.New("pixel probes need seven color attachments on this device")
@@ -187,13 +162,18 @@ func setupStudioReplay(h *engine.Host, cam *cameras.StandardCamera, r *studioRep
 			return err
 		}
 		data.SetModel(f.Model)
-		h.Drawings.AddDrawing(rendering.Drawing{Mesh: mesh, Material: mat, ShaderData: data, SkipShadows: true})
+		if f.Palette != nil {
+			if err := authoring.StudioBindPose(data.SkinningHeader(), f.Palette.Joints, f.Model); err != nil {
+				return err
+			}
+		}
+		h.Drawings.AddDrawing(rendering.Drawing{Mesh: mesh, Material: mat, ShaderData: data, SkipShadows: key == probeMaterial || !f.Lighting.Enabled})
 	}
 	return nil
 }
 
 func summarizeGPU(samples []rendering.GPUFrameTiming) ms.GPUProfile {
-	report := ms.GPUProfile{Passes: map[string]ms.PassTimings{}}
+	report := ms.GPUProfile{Passes: map[string]ms.PassTimings{}, Requested: len(samples)}
 	passes := map[string][]float64{}
 	var times []float64
 	var seq uint64
@@ -217,13 +197,23 @@ func summarizeGPU(samples []rendering.GPUFrameTiming) ms.GPUProfile {
 		report.Reason = "No completed Vulkan timestamp samples on this device"
 		return report
 	}
+	median := func(t []float64) float64 {
+		n := len(t)
+		return (t[n/2] + t[(n-1)/2]) / 2
+	}
 	summary := func(t []float64) ms.PassTimings {
 		slices.Sort(t)
 		n := len(t)
-		return ms.PassTimings{Samples: n, MedianMS: (t[n/2] + t[(n-1)/2]) / 2, P95MS: t[(n*95-1)/100]}
+		p := ms.PassTimings{Samples: n, MedianMS: median(t), P95MS: t[(n*95-1)/100]}
+		for i, v := range t {
+			t[i] = math.Abs(v - p.MedianMS)
+		}
+		slices.Sort(t)
+		p.MADMS = median(t)
+		return p
 	}
 	s := summary(times)
-	report.MedianMS, report.P95MS = s.MedianMS, s.P95MS
+	report.MedianMS, report.P95MS, report.MADMS = s.MedianMS, s.P95MS, s.MADMS
 	for name, t := range passes {
 		report.Passes[name] = summary(t)
 	}
@@ -232,7 +222,16 @@ func summarizeGPU(samples []rendering.GPUFrameTiming) ms.GPUProfile {
 
 func finishStudioReplay(h *engine.Host, r *studioReplay, samples []rendering.GPUFrameTiming, out Args, buf *bytes.Buffer) error {
 	if r.Diagnostic == nil {
-		out["gpu"] = summarizeGPU(samples)
+		report := summarizeGPU(samples)
+		props := &h.Window.GpuInstance.PrimaryDevice().PhysicalDevice.Properties
+		report.Device, report.Driver = props.DeviceName, props.DriverVersion
+		report.Mesh, report.Time = r.Frame.Mesh, r.Frame.Time
+		report.Shadows, report.Ground = r.Frame.Lighting.Enabled, r.Frame.Board
+		if p := r.Frame.Palette; p != nil {
+			report.Clip, report.PoseTime, report.StagePose = p.Pose.Clip, p.Pose.Time, p.Pose.Stage
+		}
+		report.Width, report.Height = r.Frame.Width, r.Frame.Height
+		out["gpu"] = report
 		return nil
 	}
 	mat, ok := h.MaterialCache().FindMaterial(probeMaterial)

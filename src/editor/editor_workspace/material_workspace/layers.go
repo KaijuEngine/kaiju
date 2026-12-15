@@ -47,6 +47,9 @@ func (w *Workspace) layers() {
 		if w.quality.overlay {
 			title = fmt.Sprintf("%d IR  %s", w.quality.layers[l.ID], l.Name)
 		}
+		if _, ok := w.graph.protections[ms.Lock{Kind: "layer", ID: l.ID}]; ok {
+			title = "Protected · " + title
+		}
 		b[0].InnerLabel().SetText(title)
 		if l.ID == w.layer {
 			w.Doc.SetElementClassesWithoutApply(b[0], "layerName", "active")
@@ -105,6 +108,7 @@ func (w *Workspace) layerControls(r controls) {
 	}
 	l := ls[i]
 	r.heading("Layer  /  " + l.Name)
+	w.protectionToggle(r, "Protect layer", ms.Lock{Kind: "layer", ID: l.ID})
 	r.field("Name", l.Name, func(v string) { l.Name = v; w.saveLayer(l) })
 	r.choose("Blend", []string{"mix", "add", "multiply"}, l.Blend, func(v string) { l.Blend = v; w.saveLayer(l) })
 	r.heading("Amount")

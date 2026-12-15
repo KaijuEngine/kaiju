@@ -49,6 +49,21 @@ func TestArtistLocks(t *testing.T) {
 			if _, err := Patch(base, []Edit{{Op: "set", ID: "falloff", Value: []matrix.Float{1.7}}}, locks, nil); err != nil {
 				t.Fatal(err)
 			}
+			guarded := base.Clone()
+			guarded.Protections = locks
+			if _, err := Patch(guarded, []Edit{test.edit}, nil, nil); err == nil || !strings.Contains(err.Error(), "artist protection") {
+				t.Fatal("patch bypassed protection", err)
+			}
+			if _, err := Accept(guarded, proposal, nil, nil); err == nil {
+				t.Fatal("accepted proposal predating protection")
+			}
+			if _, err := Review(base, guarded, proposal).Merge(guarded, proposal, nil, nil); err == nil {
+				t.Fatal("merged proposal predating protection")
+			}
+			other := studioPatch(t, base, Edit{Op: "set", ID: "falloff", Value: []matrix.Float{1.7}})
+			if got, err := Accept(guarded, other, nil, nil); err != nil || !slices.Equal(got.Protections, locks) {
+				t.Fatal("unrelated acceptance lost the protection", err)
+			}
 		})
 	}
 	for _, lock := range []Lock{{Kind: "bogus", ID: "tint"}, {Kind: "parameter", ID: "unknown"}, {Kind: "layer", ID: "unknown"}, {Kind: "group", ID: "unknown"}, {Kind: "node", ID: "tint", Scope: "missing"}, {Kind: "function", ID: "missing"}} {

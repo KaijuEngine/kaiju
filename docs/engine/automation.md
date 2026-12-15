@@ -580,11 +580,12 @@ m.preview(options)
 
 `m.variations()` lists up to eight session snapshots. Reopen one with
 `m.open{variation="Lagoon"}`, compare two using `against`, or remove it
-with `m.discard{name="Lagoon"}`. Locks belong to the automation session
-and material asset ID. Unsaved drafts share the session's unbound slot.
-Unlock with `m.current()` and `m.unlock{all=true}` in a separate script.
-Manual editor edits stay available. Reload `m.current()` after an artist
-edit. The editor rejects stale publication.
+with `m.discard{name="Lagoon"}`. Session locks belong to the automation
+session and material asset ID. Unsaved drafts share the session's unbound
+slot. Clear session locks with `m.current()` and `m.unlock{all=true}` in
+a separate script. Saved [artist protections](material_edits.md#artist-protections-and-session-locks)
+apply to manual and automated edits and can only be released in Studio.
+Reload `m.current()` after an artist edit. The editor rejects stale publication.
 
 ### Render, diagnose and refine
 
@@ -593,8 +594,16 @@ Use MCP `capture` with `{"target":"studio"}` or request capture in the
 place. Inspect the current revision before retrying. Pass `revision` to
 capture to reject stale images.
 
+Use `m.clips{mesh=id}` to list playable clips and `unsupportedCubic`.
+Pass `pose={clip="Walk",time=0.5,loop=true}`, `shadows=true` and
+`ground=true` to preview a specific instant. See
+[diagnostic replay](material_diagnostics.md#inspect-a-moving-character)
+for matching pixel and GPU measurements.
+
 - **Attached editor** — `m.preview{mesh="selected",rig="daylight",exposure=1.2}`
-  shows the last selected Stage mesh. Other choices include sphere, cube,
+  shows the last selected Stage mesh. Add `pose={stage=true}` to follow its
+  bones. For a clip, add `playing=true` and `speed=1` to animate the view.
+  Use `playing=false` to hold the current pose. Other choices include sphere, cube,
   plane, capsule or project mesh ID. Rigs include studio, daylight, night
   and stage. Use `node` and optional function `scope` to isolate a branch.
   Call preview without a node to restore the full graph. After the current
@@ -602,7 +611,7 @@ capture to reject stale images.
   releases it. The graph change is one Studio undo step. Capture waits for
   the current build and rejects the fallback image from an earlier build.
 - **Headless** — capture the preview or specify a private `variation`.
-  The production Vulkan worker renders the compiled material at rest on
+  The production Vulkan worker renders the compiled material on
   an isolated mesh without writing an asset. Configure `mesh`, `eye`,
   `lookAt`, `rig` (studio, daylight or night) and `exposure` on capture.
   Compare up to eight shots on a contact sheet. Each frame reports its

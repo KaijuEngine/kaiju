@@ -49,7 +49,8 @@
  .caption {width:94px;height:20px;font-size:12px;color:#CDC7C4;}
  .value {width:calc(100% - 101px);}
  .line {width:100%;height:18px;font-size:12px;color:#B8D9D6;}
- .check {width:19px;height:19px;}
+ .checkCaption {width:calc(100% - 28px);height:20px;font-size:12px;color:#CDC7C4;}
+.check {width:19px;height:19px;}
  .chip {width:57px;}
  input.slider {width:calc(100% - 78px);height:15px;background-color:#443F3F;border:0;padding:0;}
  #leftGrip,#rightGrip {position:absolute;top:calc(var(--ed-menu-bar-height) + 37px);height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - 75px);width:5px;background-color:#181718;}
@@ -117,7 +118,7 @@
   <div id="hintTemplate" class="muted">Hint</div>
   <div id="lineTemplate" class="line">Line</div>
   <div id="fieldTemplate" class="row"><label class="caption">Name</label><input type="text" class="value"/></div>
-  <div id="checkTemplate" class="row"><label class="caption">Name</label><input class="check" type="checkbox"/></div>
+  <div id="checkTemplate" class="row"><label class="checkCaption">Name</label><input class="check" type="checkbox"/></div>
   <div id="selectTemplate" class="row"><label class="caption">Name</label><select class="value"></select></div>
   <div id="sliderTemplate" class="row"><input class="slider" type="range"/><input type="text"/></div>
   <div id="colorTemplate" class="row"><button class="chip">RGB</button><input type="text" style="width:calc(100% - 66px)"/></div>

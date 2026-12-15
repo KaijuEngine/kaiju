@@ -16,13 +16,14 @@ import (
 )
 
 var materialMethods = []method{
+	table("material.clips", session.Read, "kaiju.material.clips{mesh='meshID'} lists skeletal clip names and durations in seconds. Use pose={clip='Walk',time=0.5,loop=true,rootMotion=false} in preview, studio capture, probe or gpu_profile.", materialClips),
 	table("material.library", session.Read, "kaiju.material.library{query='glass'} searches presets, layer effects and project materials. Use material.style for reusable controls, palettes and functions.", materialLibrary),
 	table("material.style", session.Read, "kaiju.material.style{id='Content/Ice.material'} lists reusable functions, layers, palette and controls. Also accepts preset, variation or draft.", materialCall),
 	table("material.operations", session.Read, "kaiju.material.operations{query='noise'} searches portable graph operations, pins, overloads and stage requirements.", materialLibrary),
 	table("material.create", session.Draft, "kaiju.material.create{preset='toon-glass',name='Potion'} creates a private draft for this script. Omit preset for a new solid color, or pass source from inspect.", materialCall),
 	table("material.open", session.Draft, "kaiju.material.open{path='Content/Glass.material'} loads a draft by path, id, variation or preset.", materialCall),
-	table("material.current", session.Read, "kaiju.material.current() loads the unsaved Studio state or headless preview into this script, including revision, locks and source.", materialCall),
-	table("material.inspect", session.Read, "kaiju.material.inspect{preset='toon-glass'} or {id='Content/Glass.material'} returns source, layers, locks and revision. Also accepts variation, path or open draft.", materialCall),
+	table("material.current", session.Read, "kaiju.material.current() loads the unsaved Studio state or headless preview into this script, including revision, session locks, artist protections and source.", materialCall),
+	table("material.inspect", session.Read, "kaiju.material.inspect{preset='toon-glass'} or {id='Content/Glass.material'} returns source, layers, locks, protections and revision. Artist protections persist in the material. Also accepts variation, path or open draft.", materialCall),
 	table("material.graph", session.Read, "kaiju.material.graph{scope='functionID'} inspects semantic nodes, pins and connections. Omit scope for root. Accepts inspect selectors.", materialCall),
 	table("material.patch", session.Draft, "kaiju.material.patch{revision=d.revision,edits={{op='set',id='tint',value={0.1,0.6,1}},{op='layer.add',effect='rim'}}} edits a draft atomically. See material.edits for the operation list. Returns changes and revision.", materialCall),
 	table("material.edits", session.Read, "kaiju.material.edits() lists graph, function, parameter, layer, layout and renderer commands for material.patch.", materialCall),
@@ -31,9 +32,9 @@ var materialMethods = []method{
 	table("material.validate", session.Read, "kaiju.material.validate{preset='toon-glass'} checks graph, textures and renderer variants. Check valid and diagnostics. Also accepts path, id, variation, open draft or source (including incomplete proposals).", materialBuild),
 	table("material.compile", session.Read, "kaiju.material.compile{backend='mesh',stage='fragment'} returns generated source with line mappings. Backends mesh (default), glsl or wgsl. Omit stage for all. Mesh pass: surface (default), picking or enabled shadow.", materialBuild),
 	table("material.profile", session.Read, "kaiju.material.profile{} reports optimized operations, texture samples, parameter bytes and renderer variants (static analysis).", materialBuild),
-	table("material.preview", session.Command, "kaiju.material.preview{mesh='sphere'} publishes the draft or named variation. Capture target studio. Live options rig='daylight', exposure, node, scope, compare=true and mesh='selected'.", materialCommand),
+	table("material.preview", session.Command, "kaiju.material.preview{mesh='sphere'} publishes the draft or named variation. Capture target studio. Options shadows, ground, pose={clip=...,time=...}. Live pose={stage=true} on selected mesh or playing=true and speed=1 for a clip. Live options rig='daylight', exposure, node, scope, compare=true and mesh='selected'.", materialCommand),
 	table("material.lock", session.Command, "kaiju.material.lock{locks={{kind='parameter',id='tint'}}} adds session protections for the opened material. Kinds node, group, layer, function or parameter. Optional scope per node and revision.", materialCommand),
-	table("material.unlock", session.Command, "kaiju.material.unlock{locks={{kind='parameter',id='tint'}}} removes session locks in a separate script. Use all=true to clear.", materialCommand),
+	table("material.unlock", session.Command, "kaiju.material.unlock{locks={{kind='parameter',id='tint'}}} removes session locks in a separate script. Use all=true to clear session locks. Only the artist can release protections in Studio.", materialCommand),
 	table("material.variation", session.Command, "kaiju.material.variation{name='Frost'} stores a private named proposal with its baseline. Use material.open to branch, compare or accept to review.", materialCommand),
 	table("material.variations", session.Read, "kaiju.material.variations() lists private named snapshots and revisions.", materialCall),
 	table("material.discard", session.Command, "kaiju.material.discard{name='Frost'} removes a private proposal. Optional revision.", materialCommand),
@@ -67,6 +68,7 @@ type materialDraft struct {
 	fromCurrent                            bool
 }
 type materialSession struct {
+	study    studioSettings
 	preview  materialDraft
 	mesh     string
 	variants map[string]materialDraft
@@ -140,7 +142,8 @@ func materialInfo(d materialDraft, locks []ms.Lock) Args {
 	for _, l := range ms.Layers(d.State.Doc) {
 		layers = append(layers, Args{"id": l.ID, "name": l.Name, "function": l.Function, "enabled": l.Enabled, "solo": l.Solo, "blend": l.Blend, "amount": l.Amount, "mask": l.Mask, "local": l.Local})
 	}
-	return Args{"source": d.State, "layers": layers, "revision": ms.Revision(d.State), "id": d.ID, "path": d.Path, "locks": append([]ms.Lock{}, locks...)}
+	return Args{"source": d.State, "layers": layers, "revision": ms.Revision(d.State), "id": d.ID, "path": d.Path,
+		"locks": append([]ms.Lock{}, locks...), "protections": append([]ms.Lock{}, d.State.Protections...)}
 }
 
 func (b *batch) currentMaterial() (materialDraft, Args, error) {
@@ -151,7 +154,16 @@ func (b *batch) currentMaterial() (materialDraft, Args, error) {
 		}
 		d.origin = d.State
 		d.fromCurrent = true
-		return d, nil, nil
+		study := b.studio.study
+		ground := study.Shadows
+		if study.Ground != nil {
+			ground = *study.Ground
+		}
+		meta := Args{"mesh": b.studio.mesh, "shadows": study.Shadows, "ground": ground}
+		if study.Pose != nil {
+			meta["pose"] = *study.Pose
+		}
+		return d, meta, nil
 	}
 	raw, err := b.a.Invoke(b.ctx, "material.current", nil)
 	if err != nil {
@@ -177,7 +189,7 @@ func (b *batch) currentMaterial() (materialDraft, Args, error) {
 	d.Path, _ = info["path"].(string)
 	d.BaseRevision, _ = info["baseRevision"].(string)
 	meta := Args{}
-	for _, key := range []string{"dirty", "build", "active", "mesh", "rig", "exposure", "compare", "node", "scope"} {
+	for _, key := range []string{"dirty", "build", "active", "mesh", "rig", "exposure", "compare", "node", "scope", "pose", "playing", "speed", "ground", "shadows", "clips"} {
 		meta[key] = info[key]
 	}
 	return d, meta, nil

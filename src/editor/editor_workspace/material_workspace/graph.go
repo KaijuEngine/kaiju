@@ -25,6 +25,7 @@ const (
 type graphView struct {
 	w           *Workspace
 	model       *studio.Graph
+	protections map[studio.Lock]studio.Lock
 	path        []string
 	selected    map[string]bool
 	clipboard   []m.Node
@@ -82,6 +83,7 @@ func (v *graphView) Refresh() {
 		v.fit = true
 	}
 	v.model = model
+	v.protections = v.w.state.ProtectionOwners()
 	if model.Nodes[v.grab.id] == nil && (v.drag == "wire" || v.drag == "route" || v.drag == "scrub") {
 		v.drag = ""
 	}
@@ -194,13 +196,20 @@ func (v *graphView) Select(id string) {
 }
 
 func (v *graphView) edit(fn func(*studio.Graph, *studio.State) error) bool {
-	return v.w.edit(func(s *studio.State) error {
+	// Paste, delete and collapse replace the selection optimistically.
+	// Keep the original cards selected if a protection rejects the edit.
+	selected, primary := v.selected, v.w.selected
+	changed := v.w.edit(func(s *studio.State) error {
 		g, err := studio.OpenGraph(&s.Doc, v.Scope())
 		if err != nil {
 			return err
 		}
 		return fn(g, s)
 	})
+	if !changed {
+		v.selected, v.w.selected = selected, primary
+	}
+	return changed
 }
 
 func (v *graphView) Add(n m.Node) {

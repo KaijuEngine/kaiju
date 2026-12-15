@@ -224,6 +224,15 @@ func SetLighting(s *State, c LightingCurve) error {
 }
 
 func validateExploration(s State) error {
+	if len(s.Protections) > 0 {
+		targets, err := NormalizeLocks(s, s.Protections)
+		if err != nil {
+			return fmt.Errorf("invalid artist protection: %w", err)
+		}
+		if len(targets) != len(s.Protections) {
+			return fmt.Errorf("duplicate artist protection")
+		}
+	}
 	if err := validateResponses(s); err != nil {
 		return err
 	}

@@ -359,9 +359,10 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 	d.setCaptureRounds(true)
 	defer d.setCaptureRounds(false)
 	d.uiNodes.capture()
-	shadowLightIndex := lights.directionalShadowLightIndex()
 	retireShadows := false
 	for i := range views {
+		viewLights := views[i].Options.localLights(lights)
+		shadowLightIndex := viewLights.directionalShadowLightIndex()
 		layerMask := views[i].LayerMask()
 		cascades := views[i].shadowCascadeCount()
 		var scene *skyScene
@@ -385,7 +386,7 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 					group := &draw.instanceGroups[g]
 					if group.MatchesLayer(layerMask) {
 						before := len(group.Instances)
-						group.CaptureDataForView(lights, views[i])
+						group.CaptureDataForView(viewLights, views[i])
 						if scene != nil && !step.shadow {
 							scene.add(group)
 						}
@@ -545,10 +546,22 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 	views = scratch.views
 	defer clear(views)
 	shadows := scratch.shadows[:]
-	shadowLightIndex := lights.directionalShadowLightIndex()
+	// The scene key is shared across normal views. An isolated preview
+	// can also need the shadow pass when the scene has no caster.
+	sceneShadow := lights.directionalShadowLightIndex()
+	hasShadows := sceneShadow >= 0
+	if !hasShadows {
+		for i := range views {
+			o := &views[i].Options
+			if o.SkyLightOnly && o.skyKey != nil && views[i].shadowCascadeCount() > 0 {
+				hasShadows = true
+				break
+			}
+		}
+	}
 	for _, step := range d.plan {
 		rp := d.renderPassGroups[step.group].renderPass
-		if step.shadow && shadowLightIndex < 0 {
+		if step.shadow && !hasShadows {
 			continue
 		}
 		if !rp.Buffer.IsValid() {
@@ -571,7 +584,11 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 		clear(shadows)
 		scratch.geometry = GeometryStats{}
 		device.collectShadowFeedback(view.Key(), &scratch.geometry)
-		viewLights := lights
+		viewLights, shadowLightIndex := lights, sceneShadow
+		if view.Options.SkyLightOnly {
+			viewLights = view.Options.localLights(lights)
+			shadowLightIndex = viewLights.directionalShadowLightIndex()
+		}
 		if state := device.globalUniformsForView(view.Key()); state != nil {
 			viewLights.Lights = state.lights.values[:state.lights.count]
 			device.prepareSkylight(state, view)

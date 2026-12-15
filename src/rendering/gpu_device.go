@@ -426,9 +426,7 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	if profile.OverrideSun {
 		state.lights.sunOverride = profile.Sun()
 	}
-	if view.Options.SkyLightOnly {
-		lights = LightsForRender{}
-	}
+	lights = view.Options.localLights(lights)
 	state.lights.atmosphere.prepare(profile, runtime, lights, &state.lights.sunOverride)
 	viewLights := state.lights.captureGrid(viewCamera, lights, view.incrementalShadowView())
 	ubo := globalShaderDataForCamera(viewCamera, uiCamera, viewLights, runtime, screenSize)
@@ -450,7 +448,7 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 			env = SkyEnvironment{Exposure: 1, Transmission: .3, Zenith: matrix.Vec3{.15, .18, .24}, Horizon: matrix.Vec3{.25, .26, .28}, Ground: matrix.Vec3{.07, .06, .05}}
 		}
 		ubo.setSky(env)
-		if view.Options.SkyLightOnly {
+		if view.Options.SkyLightOnly && view.Options.skyKey == nil {
 			ubo.setSkyKey(env)
 		}
 		state.lights.atmosphere.apply(&ubo)

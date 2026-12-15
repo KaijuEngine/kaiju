@@ -2,10 +2,23 @@
 package material_workspace
 
 import (
+	"slices"
+	"testing"
+
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	m "kaijuengine.com/materials"
-	"testing"
 )
+
+func TestProfilePassOrder(t *testing.T) {
+	passes := map[string]ms.PassTimings{
+		"combine": {MedianMS: .2},
+		"sky":     {MedianMS: .2},
+		"opaque":  {MedianMS: 1},
+	}
+	if got := sortedPasses(passes); !slices.Equal(got, []string{"opaque", "combine", "sky"}) {
+		t.Fatal(got)
+	}
+}
 
 func TestMaterialCostOverlay(t *testing.T) {
 	s, err := ms.FromPreset("toon-glass")

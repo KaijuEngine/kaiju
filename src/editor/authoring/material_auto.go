@@ -72,6 +72,7 @@ func (d *Document) OptimizeStudio(ctx context.Context, s ms.State, profile strin
 }
 
 func (d *Document) autoRecipes(s ms.State, cost MaterialCost, locks []ms.Lock) []ms.BakeRecipe {
+	locks = slices.Concat(s.Protections, locks)
 	// Only raw, independently sampled data channels are safe to repack.
 	// Never reinterpret a color texture's premultiplied RGB as straight data.
 	data := map[string]ImageCost{}

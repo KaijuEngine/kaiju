@@ -49,7 +49,7 @@ func (l *liveAdapter) invokeMaterial(name string, a session.Args) (any, error) {
 		return nil, errors.New("material preview requires a Studio source")
 	}
 	options := session.Args{}
-	for _, key := range []string{"mesh", "rig", "exposure", "node", "scope", "compare"} {
+	for _, key := range []string{"mesh", "rig", "exposure", "node", "scope", "compare", "shadows", "ground", "pose", "playing", "speed"} {
 		options[key] = a[key]
 	}
 	raw, err := json.Marshal(options)

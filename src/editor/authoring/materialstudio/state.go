@@ -17,18 +17,19 @@ import (
 // State contains authored data only. Selection, preview, and undo history
 // belong to the editing session. Every published material embeds this source.
 type State struct {
-	Doc       materials.Document `json:"document"`
-	Blend     string             `json:"blend"`
-	PBR       bool               `json:"pbr,omitempty"`
-	Skinned   bool               `json:"skinned,omitempty"`
-	Shadows   bool               `json:"shadows,omitempty"`
-	Cutoff    matrix.Float       `json:"cutoff,omitempty"`
-	Frames    []GraphFrame       `json:"frames,omitempty"`
-	Routes    []GraphRoute       `json:"routes,omitempty"`
-	Lighting  []LightingCurve    `json:"lighting,omitempty"`
-	Masks     []PaintMask        `json:"masks,omitempty"`
-	Responses []Response         `json:"responses,omitempty"`
-	Quality   *QualitySettings   `json:"quality,omitempty"`
+	Doc         materials.Document `json:"document"`
+	Blend       string             `json:"blend"`
+	PBR         bool               `json:"pbr,omitempty"`
+	Skinned     bool               `json:"skinned,omitempty"`
+	Shadows     bool               `json:"shadows,omitempty"`
+	Cutoff      matrix.Float       `json:"cutoff,omitempty"`
+	Frames      []GraphFrame       `json:"frames,omitempty"`
+	Routes      []GraphRoute       `json:"routes,omitempty"`
+	Lighting    []LightingCurve    `json:"lighting,omitempty"`
+	Masks       []PaintMask        `json:"masks,omitempty"`
+	Responses   []Response         `json:"responses,omitempty"`
+	Protections []Lock             `json:"protections,omitempty"`
+	Quality     *QualitySettings   `json:"quality,omitempty"`
 }
 
 func FromPreset(id string) (State, error) {
@@ -111,6 +112,7 @@ func (s State) clone() State {
 		f.Nodes = cloneNodes(f.Nodes)
 	}
 	s.Routes = slices.Clone(s.Routes)
+	s.Protections = slices.Clone(s.Protections)
 	s.Quality = s.Quality.clone()
 	s.Lighting = slices.Clone(s.Lighting)
 	for i := range s.Lighting {
@@ -136,6 +138,36 @@ func (h *History) Edit(s *State, merge string, fn func(*State) error) (bool, err
 	if err := fn(&next); err != nil {
 		return false, err
 	}
+	if err := CheckLocks(*s, next, nil); err != nil {
+		return false, err
+	}
+	return h.record(s, next, merge)
+}
+
+// SetProtection is the artist-only history operation. It cannot combine a
+// release with a graph mutation, including during a drag or a branch checkout.
+func (h *History) SetProtection(s *State, target Lock, on bool) (bool, error) {
+	index := slices.Index(s.Protections, target)
+	if (index >= 0) == on {
+		return false, nil
+	}
+	next := *s
+	next.Protections = slices.Clone(s.Protections)
+	if on {
+		if _, err := protected(*s, target); err != nil {
+			return false, err
+		}
+		next.Protections = append(next.Protections, target)
+	} else {
+		next.Protections = slices.Delete(next.Protections, index, index+1)
+		if len(next.Protections) == 0 {
+			next.Protections = nil
+		}
+	}
+	return h.record(s, next, "")
+}
+
+func (h *History) record(s *State, next State, merge string) (bool, error) {
 	if reflect.DeepEqual(*s, next) {
 		return false, nil
 	}

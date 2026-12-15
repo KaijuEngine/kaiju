@@ -22,11 +22,13 @@ import (
 var probeMethods = []method{
 	table("material.probe", session.Read, "kaiju.material.probe{x=192,y=192,width=384,height=384} measures the nearest surviving fragment, linear HDR and composed display pixel. Top-left coordinates. Optional origin='nodes/call/function/node', mesh, time, rig, exposure, preset, variation, revision or differences=true.", materialProbe),
 	table("material.trace", session.Read, "kaiju.material.trace{origin='nodes/baseColor'} returns optimized paths and source dependencies. Omit origin to list selectable paths.", materialTrace),
-	table("material.gpu_profile", session.Read, "kaiju.material.gpu_profile{frames=30} measures an isolated production Vulkan replay. Optional mesh, width, height, rig, exposure, time, variation or preset.", materialProbe),
+	table("material.gpu_profile", session.Read, "kaiju.material.gpu_profile{frames=60,withoutLayer='layer.highlight'} measures 1..240 isolated Vulkan frames (default 30). Optional withoutLayer adds a second run bypassing that layer. comparison.change is bypassed minus original in ms. Optional mesh, width, height, rig, exposure, time, variation or preset.", materialProbe),
 	table("material.overdraw", session.Read, "kaiju.material.overdraw{} reports depth-disabled fragment coverage. Capture studio with overdraw=true for the heatmap.", materialProbe),
 }
 
 type StudioJob struct {
+	IncludeImage          bool // return the profiling replay's final frame for visual comparisons
+	WithoutLayer          string
 	Frame                 StudioFrame
 	Points                []image.Point
 	Origin                string
@@ -123,12 +125,12 @@ func studioFrame(a Args, rev string) (StudioFrame, error) {
 }
 
 func materialProbe(b *batch, name string, a Args) (any, error) {
-	allowed := []string{"path", "id", "preset", "variation", "revision", "width", "height", "rig", "mesh", "exposure", "time", "eye", "lookAt"}
+	allowed := []string{"path", "id", "preset", "variation", "revision", "width", "height", "rig", "mesh", "exposure", "time", "eye", "lookAt", "pose", "shadows", "ground"}
 	switch name {
 	case "material.probe":
 		allowed = append(allowed, "x", "y", "origin", "differences")
 	case "material.gpu_profile":
-		allowed = append(allowed, "frames")
+		allowed = append(allowed, "frames", "withoutLayer")
 	}
 	if err := materialOptions(name, a, allowed...); err != nil {
 		return nil, err
@@ -149,7 +151,7 @@ func materialProbe(b *batch, name string, a Args) (any, error) {
 		f.Mesh = b.studio.mesh
 	}
 	attached := b.live && d.fromCurrent
-	for _, key := range []string{"mesh", "width", "height", "rig", "exposure", "eye", "lookAt", "time"} {
+	for _, key := range []string{"mesh", "width", "height", "rig", "exposure", "eye", "lookAt", "time", "pose", "shadows", "ground"} {
 		if a[key] != nil {
 			attached = false
 		}
@@ -167,9 +169,20 @@ func materialProbe(b *batch, name string, a Args) (any, error) {
 	} else if _, err = studioMesh(b.doc, f.Mesh); err != nil {
 		return nil, err
 	}
+	if !attached {
+		if err := configureStudioFrame(b.doc, &f, a, b.studio); err != nil {
+			return nil, err
+		}
+	}
 	j := StudioJob{Frame: f, Coverage: name == "material.overdraw"}
 	if name == "material.gpu_profile" {
 		j.Frames = 30
+		if v, supplied := a["withoutLayer"]; supplied {
+			j.WithoutLayer, _ = v.(string)
+			if j.WithoutLayer == "" {
+				return nil, errors.New("withoutLayer needs an active layer ID")
+			}
+		}
 		if a["frames"] != nil {
 			if err = materialDecode(a["frames"], &j.Frames); err != nil || j.Frames < 1 {
 				return nil, errors.New("expected 1..240 frames")
@@ -199,15 +212,13 @@ func materialProbe(b *batch, name string, a Args) (any, error) {
 			return nil, e
 		}
 		now := raw.(StudioFrame)
-		if !f.Frozen {
-			now.Time = f.Time
-		}
 		now.Revision = ms.Revision(state)
-		if raw.(StudioFrame).Revision != d.displayRevision || now != f {
+		if raw.(StudioFrame).Revision != d.displayRevision || !f.sameStudy(now) {
 			return nil, errors.New("preview changed while inspecting")
 		}
 	}
 	report := result.Statistics
+	f.describe(report)
 	report["revision"], report["mesh"], report["time"], report["width"], report["height"] = ms.Revision(d.State), f.Mesh, f.Time, f.Width, f.Height
 	if len(result.Probes) > 0 {
 		if err := materialDecode(result.Probes[0], &report); err != nil {
@@ -238,6 +249,20 @@ func RunStudioJob(ctx context.Context, root string, s ms.State, j StudioJob) (St
 	if j.Frames < 0 || j.Frames > 240 || len(j.Points) > 1024 || j.Frames == 0 && !j.Coverage && len(j.Points) == 0 {
 		return result, errors.New("expected 1..1024 points or 1..240 timing frames")
 	}
+	if j.Frames > 0 && (len(j.Points) != 0 || j.Origin != "" || j.Coverage || j.Differences) {
+		return result, errors.New("profile separately from probes and coverage")
+	}
+	var control ms.State
+	if j.WithoutLayer != "" {
+		if j.Frames == 0 {
+			return result, errors.New("withoutLayer requires a timing job")
+		}
+		var err error
+		control, err = s.BypassLayer(j.WithoutLayer)
+		if err != nil {
+			return result, err
+		}
+	}
 	for _, p := range j.Points {
 		if !p.In(image.Rect(0, 0, f.Width, f.Height)) {
 			return result, errors.New("point outside the preview")
@@ -253,7 +278,7 @@ func RunStudioJob(ctx context.Context, root string, s ms.State, j StudioJob) (St
 		}
 	}
 	opt := authoring.StudioOptions(s, "replay")
-	opt.Picking, opt.Skinned, opt.CastShadows = false, false, false
+	opt.Picking, opt.Skinned, opt.CastShadows = false, f.Palette != nil, f.Lighting.Enabled && opt.Blend != "transparent"
 	data, err := authoring.BuildStudio(ctx, s.Doc, opt)
 	if err != nil {
 		return result, err
@@ -266,6 +291,7 @@ func RunStudioJob(ctx context.Context, root string, s ms.State, j StudioJob) (St
 	var fragment m.Module
 	if j.Frames == 0 {
 		opt.ID = "probe"
+		opt.CastShadows = false
 		opt.Diagnostic = &m.DiagnosticOutput{Origin: j.Origin, Coverage: j.Coverage}
 		diag, err := authoring.BuildStudio(ctx, s.Doc, opt)
 		if err != nil {
@@ -287,6 +313,7 @@ func RunStudioJob(ctx context.Context, root string, s ms.State, j StudioJob) (St
 			}
 		}
 	}
+	replay.Timing = j.Frames > 0
 	req := studioRequest(root, raw, &replay, max(1, j.Frames))
 	capture, err := runProduction(ctx, req)
 	if err != nil {
@@ -294,20 +321,35 @@ func RunStudioJob(ctx context.Context, root string, s ms.State, j StudioJob) (St
 	}
 	out := capture.Data.(Args)
 	result.Statistics = Args{"renderer": "Vulkan"}
-	if j.Frames > 0 {
-		err = materialDecode(out["gpu"], &result.Profile)
-		result.Statistics["measurement"] = "Isolated preview frame and overlapping pass samples in milliseconds, after 12 warmup frames"
-		if err == nil {
-			err = materialDecode(result.Profile, &result.Statistics)
+	if j.Frames == 0 || j.IncludeImage {
+		img, err := png.Decode(bytes.NewReader(capture.PNG))
+		if err != nil {
+			return result, err
 		}
+		result.Image = image.NewRGBA(img.Bounds())
+		draw.Draw(result.Image, img.Bounds(), img, image.Point{}, draw.Src)
+	}
+	if j.Frames > 0 {
+		if err = materialDecode(out["gpu"], &result.Profile); err != nil {
+			return result, err
+		}
+		result.Profile.Warmup = req.Settle + 4
+		if j.WithoutLayer != "" && result.Profile.Supported {
+			alt := j
+			alt.IncludeImage = false
+			alt.WithoutLayer = ""
+			alt.Frame.Revision = ms.Revision(control)
+			bypassed, err := RunStudioJob(ctx, root, control, alt)
+			if err != nil {
+				return result, fmt.Errorf("profile without %s: %w", j.WithoutLayer, err)
+			}
+			result.Profile.Comparison = &ms.LayerProfile{WithoutLayer: j.WithoutLayer,
+				Bypassed: bypassed.Profile, Change: result.Profile.ChangeTo(bypassed.Profile)}
+		}
+		result.Statistics["measurement"] = "Isolated Vulkan view in milliseconds. Passes overlap. Layer deltas are bypassed minus original, including all downstream effects."
+		err = materialDecode(result.Profile, &result.Statistics)
 		return result, err
 	}
-	img, err := png.Decode(bytes.NewReader(capture.PNG))
-	if err != nil {
-		return result, err
-	}
-	result.Image = image.NewRGBA(img.Bounds())
-	draw.Draw(result.Image, img.Bounds(), img, image.Point{}, draw.Src)
 	if j.Coverage {
 		for _, k := range []string{"coveredPixels", "maxCoverage", "fragmentCoverage"} {
 			result.Statistics[k] = out[k]
@@ -345,12 +387,8 @@ func RunStudioJob(ctx context.Context, root string, s ms.State, j StudioJob) (St
 	if j.Differences && slices.ContainsFunc(result.Probes, func(p ms.ProbeResult) bool { return p.Hit }) {
 		replay.Diagnostic = nil
 		opt.Diagnostic = nil
-		layers := ms.Layers(s.Doc)
-		solo := slices.ContainsFunc(layers, func(l ms.Layer) bool { return l.Solo })
-		for _, l := range layers {
-			if !l.Enabled || l.Amount == 0 || solo && !l.Solo {
-				continue
-			}
+		opt.CastShadows = f.Lighting.Enabled && opt.Blend != "transparent"
+		for _, l := range s.ProfileLayers() {
 			path := "nodes/" + l.ID
 			// A completely folded layer still has an editable graph path.
 			// Trace the retained inputs when the optimizer kept its result.
@@ -358,9 +396,8 @@ func RunStudioJob(ctx context.Context, root string, s ms.State, j StudioJob) (St
 			if traceErr == nil {
 				dependencies = dependencies[len(fragment.Instructions[id].Origins):]
 			}
-			alt := s.Clone()
-			l.Amount = 0
-			if err := ms.SetLayer(&alt.Doc, l); err != nil {
+			alt, err := s.BypassLayer(l.ID)
+			if err != nil {
 				return result, err
 			}
 			data, err := authoring.BuildStudio(ctx, alt.Doc, opt)
@@ -410,11 +447,19 @@ func StudioThumbnail(ctx context.Context, root string, s ms.State, width, height
 	if err != nil {
 		return nil, err
 	}
+	return StudioFrameThumbnail(ctx, root, s, f)
+}
+
+func StudioFrameThumbnail(ctx context.Context, root string, s ms.State, f StudioFrame) (*image.RGBA, error) {
+	width, height, seconds := f.Width, f.Height, f.Time
+	if f.Revision != ms.Revision(s) {
+		return nil, errors.New("stale material revision")
+	}
 	if width < 64 || height < 64 || width > 4096 || height > 4096 || width*height > 4200000 || !(seconds >= 0 && seconds <= 86400) {
 		return nil, errors.New("invalid thumbnail size or shader time")
 	}
 	opt := authoring.StudioOptions(s, "thumbnail")
-	opt.Picking, opt.Skinned, opt.CastShadows = false, false, false
+	opt.Picking, opt.Skinned, opt.CastShadows = false, f.Palette != nil, f.Lighting.Enabled && opt.Blend != "transparent"
 	data, err := authoring.BuildStudio(ctx, s.Doc, opt)
 	if err != nil {
 		return nil, err

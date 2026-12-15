@@ -25,6 +25,40 @@ This script only checks the result. Use `m.variation`, `m.preview` or
 Use `m.edits()` for a compact reference and `m.operations{query="color"}`
 for node types and signatures.
 
+## Artist protections and session locks
+
+In Studio, choose **Edit control** for an exposed parameter or inspect a
+layer, graph node, group member or function. Check **Protect value**,
+**Protect layer**, **Protect node**, **Protect group** or **Protect code**.
+**Settings → Artist protections** also lets you lock the material output
+connections and release individual protections. Save the material to keep
+them across sessions and share them with the project. Changes to protections
+have their own undo steps.
+
+Gold padlocks in the graph mark protected nodes. Hover over one to identify
+its owner. A protected group covers its members. Protecting a call or a layer
+also protects its shared function and referenced controls. A protected control
+includes the response track and input mapping that drive it. Ordinary data
+wires do not extend protection to every upstream node. Protect those inputs
+separately if you want to preserve them too.
+
+Check both lists before editing. Each entry has a `kind`, an `id` and an
+optional function `scope` for nodes and groups.
+
+```lua
+local m = kaiju.material
+local d = m.current()
+return {artist=d.protections, session=d.locks, revision=d.revision}
+```
+
+`material.open`, `inspect`, `graph` and `style` expose the same lists.
+`m.unlock{all=true}` clears only session locks. The artist must release
+saved protections in Studio. Manual edits, patches, branch checkouts,
+proposal acceptance and quality alternatives all honor the working
+material's protections. Automatic variation generation skips protected
+controls. Previewing a response or animating an instance can still change
+the displayed values without changing the protected source.
+
 ## Controls and renderer
 
 | Edit | Fields |

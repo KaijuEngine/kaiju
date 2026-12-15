@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"kaijuengine.com/editor/authoring"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -14,6 +15,10 @@ import (
 // All Studio automation runs on the editor thread. Source crossing that
 // boundary is detached so a subsequent Lua edit cannot mutate Studio history.
 type PreviewOptions struct {
+	Playing                *bool
+	Speed                  *float64
+	Pose                   *authoring.StudioPose
+	Ground, Shadows        *bool
 	DisplayRevision        string
 	Input                  string
 	Fraction               matrix.Float
@@ -41,6 +46,9 @@ func (w *Workspace) AutomationState() (map[string]any, error) {
 		"exposure": w.preview.exposure, "compare": w.preview.pinned != nil, "node": w.soloID, "scope": w.soloScope,
 	}
 	x := &w.exploration
+	info["pose"], info["shadows"], info["ground"] = w.preview.motion.pose(), w.preview.shadows, !w.preview.hideGround
+	info["clips"] = w.preview.motion.clips
+	info["playing"], info["speed"] = w.preview.motion.playing, w.preview.motion.speed
 	info["displayRevision"] = info["revision"]
 	if x.sampling || x.audition != nil && x.tool == "Responses" {
 		sample := w.previewSource().Clone()
@@ -147,6 +155,18 @@ func (w *Workspace) Publish(s ms.State, id, revision, baseRevision string, o Pre
 		}
 		switchDocument = true
 	}
+	// Reject a protected edit before switching meshes, changing the rig
+	// or pinning the previous preview.
+	before := w.state
+	if switchDocument {
+		before = baseline
+	}
+	if before.Doc.Version != 0 {
+		if err := ms.CheckLocks(before, s, nil); err != nil {
+			return err
+		}
+	}
+	motion := w.preview.motion
 	var mesh *rendering.Mesh
 	index := 6
 	if o.Mesh != "" {
@@ -161,9 +181,45 @@ func (w *Workspace) Publish(s ms.State, id, revision, baseRevision string, o Pre
 				return errors.New("choose sphere, cube, plane, capsule, bottle, selected or a project mesh ID")
 			}
 		}
-		if mesh, err = previewMesh(w.ed, o.Mesh); err != nil {
+		if mesh, motion, err = previewMesh(w.ed, o.Mesh); err != nil {
 			return err
 		}
+	}
+	idMesh, targetMesh := w.preview.meshID, w.preview.shape
+	if mesh != nil {
+		idMesh, targetMesh = o.Mesh, mesh
+	}
+	if o.Pose != nil {
+		if err := motion.sample(w.ed, idMesh, targetMesh, *o.Pose); err != nil {
+			return err
+		}
+		motion.playing = o.Pose.Stage
+	}
+	if o.Speed != nil {
+		if !(*o.Speed >= .1 && *o.Speed <= 3) || motion.pose().Clip == "" {
+			return errors.New("choose a clip and playback speed from 0.1 to 3")
+		}
+		motion.speed = *o.Speed
+	}
+	if o.Playing != nil {
+		if *o.Playing && motion.palette == nil {
+			return errors.New("choose a clip or Stage pose before starting playback")
+		}
+		motion.playing = *o.Playing
+	}
+	shadows, hidden := w.preview.shadows, w.preview.hideGround
+	if o.Shadows != nil {
+		shadows = *o.Shadows
+	}
+	if o.Ground != nil {
+		hidden = !*o.Ground
+	}
+	pinned := w.preview.pinned != nil
+	if o.Compare != nil {
+		pinned = *o.Compare
+	}
+	if pinned && (shadows != w.preview.shadows || (motion.palette == nil) != (w.preview.motion.palette == nil) || mesh != nil && w.preview.motion.palette != nil) {
+		return errors.New("release Compare before changing shadow or skinning variants")
 	}
 	if !w.active {
 		if err := w.ed.SelectWorkspace(ID); err != nil {
@@ -177,10 +233,16 @@ func (w *Workspace) Publish(s ms.State, id, revision, baseRevision string, o Pre
 		}
 	}
 	if mesh != nil {
-		if err := p.setMesh(o.Mesh, mesh); err != nil {
+		if err := p.setMesh(o.Mesh, mesh, motion); err != nil {
 			return err
 		}
 		w.el("mesh").UI.ToSelect().PickOptionWithoutEvent(index)
+	}
+	if mesh == nil && (o.Pose != nil || o.Playing != nil || o.Speed != nil) {
+		p.motion = motion
+	}
+	if err := p.setStudy(shadows, hidden); err != nil {
+		return err
 	}
 	exposure := p.exposure
 	if o.Exposure != nil {

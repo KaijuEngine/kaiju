@@ -233,6 +233,9 @@ func (v *graphView) draw() {
 		case v.zoom < .7:
 			tip = h.id + "    " + n.Op + "    " + string(v.model.Types[h.id])
 		}
+		if owner, ok := v.nodeProtection(h.id); ok {
+			tip = "Protected by " + owner.Kind + " " + owner.ID + "    Release in Settings"
+		}
 	}
 	if v.issue == outputID {
 		tip = "Check output connections    Home to center output    " + tip
@@ -294,6 +297,14 @@ func (v *graphView) card(id string) {
 		v.label(x+4, y+min(h-2, 12), 10, w-8, title, 0xf2f6fa, true)
 		return
 	}
+	start := matrix.Float(10)
+	if _, locked := v.nodeProtection(id); locked {
+		// Draw the padlock directly so the graph needs no icon font.
+		const gold = 0xffd495
+		v.outline(x+unit(9), y+unit(5), unit(8), unit(10), gold)
+		v.box(x+unit(7), y+unit(11), unit(12), unit(8), gold)
+		start = 24
+	}
 	if q := &v.w.quality; q.overlay && id != outputID {
 		ops := q.nodes[id]
 		shade := uint32(0xb0c0d0)
@@ -306,10 +317,10 @@ func (v *graphView) card(id string) {
 		if ops >= 24 {
 			shade = 0xff9578
 		}
-		text(10, 17, 13, 110, title, 0xf2f6fa, true)
+		text(start, 17, 13, 120-start, title, 0xf2f6fa, true)
 		text(122, 17, 12, 49, fmt.Sprintf("%d IR", ops), shade, true)
 	} else {
-		text(10, 17, 13, 153, title, 0xf2f6fa, true)
+		text(start, 17, 13, 163-start, title, 0xf2f6fa, true)
 	}
 	if id != outputID {
 		text(10, v.height(id)-8, 11, 154, n.Op+"   "+string(kind), tone, false)

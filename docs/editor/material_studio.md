@@ -195,8 +195,35 @@ path to remove it. The **Stage** rig uses the stage lighting profile.
 
 Choose **Project** to preview a project mesh or **Selected** to use the
 last mesh selected in Stage. The preview isolates the mesh against a
-checker floor. It shows the mesh at rest. Check skinning and cast shadows
-on the actual stage.
+checker floor. Open **Explore → Audition** for motion and lighting controls.
+
+### Audition a character
+
+Choose a clip under **Character pose** to start playback. Scrub to pause,
+rewind, loop or change speed from 0.1× to 3×. **Root motion** lets the
+character travel. Leave it off to hold the root at its initial position.
+The shader clock can be frozen while the character moves, or vice versa.
+With **Selected**, choose **Stage pose** to follow the character's live
+bones. Turn off **Follow Stage pose** to hold the pose. The preview removes
+the entity's world transform and leaves the Stage animation untouched.
+
+**Inspect**, **Sculpt** and **Paint** hold the character still while you work.
+Compare keeps both versions on the same pose. Release it before switching
+between rigid and skinned geometry or changing shadow variants. Clip sampling
+supports linear and step keys. Clips with missing cubic tangents are listed
+separately. Weighted vertices must fit the renderer's 50 joint slots.
+
+### Study cast shadows
+
+Enable **Directional shadows** with Studio, Daylight or Night lighting.
+Rotate the sun and toggle **Checker ground** to separate self-shadowing
+from the cast silhouette. Opaque and masked surfaces cast shadows in this
+study. Transparent glass can receive lighting without casting an opaque
+silhouette. The study is temporary. Use **Cast shadows** on the material
+to enable casting in the game. Verify final lighting in Stage.
+
+See [Vulkan diagnostics](../engine/material_diagnostics.md) to inspect a
+fragment, compare layer timings or reproduce a pose through automation.
 
 Graph swatches show simple values and UV patterns. For textures, lighting
 or motion, select a card and click **Preview node** to render that branch

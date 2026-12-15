@@ -7,18 +7,15 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
-	"time"
 
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_workspace"
-	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
-	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
@@ -27,6 +24,9 @@ import (
 // Share the editor's viewport target and resize management, but isolate every
 // studio drawing, the turntable and its illumination from the active stage.
 type studioPreview struct {
+	motion                    previewMotion
+	shadows, hideGround       bool
+	onChange                  func()
 	ed                        editor_workspace.WorkspaceEditorInterface
 	panel                     *ui.UI
 	previous                  editor_stage_view.StageViewportKind
@@ -41,7 +41,6 @@ type studioPreview struct {
 	live, pinned              *previewSample
 	cancel                    context.CancelFunc
 	pending                   <-chan previewResult
-	pendingSince              time.Time
 	status                    string
 	rig                       int
 	exposure, azimuth         matrix.Float
@@ -90,6 +89,7 @@ func (p *studioPreview) open(ed editor_workspace.WorkspaceEditorInterface, panel
 	if p.shape == nil {
 		p.shape = rendering.NewMeshSphere(ed.Host().MeshCache(), 1, 64, 96)
 		p.meshID = "sphere"
+		p.motion.speed = 1
 	}
 	if err := p.createFloor(); err != nil {
 		p.status = err.Error()
@@ -112,6 +112,8 @@ func (p *studioPreview) close() {
 	view := p.ed.StageView()
 	// Stage saves these modes between render target activations.
 	if p.view != nil {
+		p.view.SetSkyLightOnly(false)
+		p.view.SetSkyEnvironment(rendering.SkyEnvironment{})
 		p.view.SetViewMode(p.previousMode)
 		p.view.SetGeometryView(p.previousGeometry)
 		p.view = nil
@@ -127,7 +129,11 @@ func (p *studioPreview) frame() {
 	if p.camera == nil {
 		return
 	}
-	p.camera.SetYawPitchZoom(0, -10, 3.85)
+	if p.meshID == "cube" {
+		p.camera.SetYawPitchZoom(32, -23, 5.45)
+	} else {
+		p.camera.SetYawPitchZoom(0, -10, 3.85)
+	}
 	p.camera.SetLookAt(matrix.Vec3Zero())
 }
 
@@ -152,52 +158,68 @@ func (p *studioPreview) compare() error {
 }
 
 func (p *studioPreview) mesh(id string) error {
-	shape, err := previewMesh(p.ed, id)
+	shape, motion, err := previewMesh(p.ed, id)
 	if err != nil {
 		return err
 	}
-	return p.setMesh(id, shape)
+	return p.setMesh(id, shape, motion)
 }
 
-func previewMesh(ed editor_workspace.WorkspaceEditorInterface, id string) (*rendering.Mesh, error) {
-	host := ed.Host()
-	cache := host.MeshCache()
+func previewMesh(ed editor_workspace.WorkspaceEditorInterface, id string) (*rendering.Mesh, previewMotion, error) {
+	m := previewMotion{speed: 1, key: id}
 	var mesh *rendering.Mesh
-	switch id {
-	case "sphere":
-		mesh = rendering.NewMeshSphere(cache, 1, 64, 96)
-	case "cube":
-		mesh = rendering.NewMeshTexturableCube(cache)
-	case "plane":
-		mesh = rendering.NewMeshQuad(cache)
-	case "capsule":
-		mesh = rendering.NewMeshCapsule(cache, .55, 1, 48, 24)
-	case "bottle":
-		mesh = authoring.StudioBottle(cache)
-	case "selected":
+	var src *kaiju_mesh.KaijuMesh
+	if id == "selected" {
 		man := ed.StageView().Manager()
-		if man.HasSelection() {
-			mesh = man.LastSelected().StageData.Mesh
+		if !man.HasSelection() || man.LastSelected().StageData.Mesh == nil {
+			return nil, m, fmt.Errorf("select a mesh in Stage first")
 		}
-		if mesh == nil {
-			return nil, fmt.Errorf("select a mesh in Stage first")
+		selected := man.LastSelected().StageData
+		mesh = selected.Mesh
+		m.key = selected.Description.Mesh
+		if m.key == "" {
+			m.key = mesh.Key()
 		}
-	default:
-		src, err := kaiju_mesh.ReadMesh(id, host)
+		if km, err := kaiju_mesh.ReadMesh(m.key, ed.Host()); err == nil {
+			src = &km
+		}
+	} else {
+		var err error
+		mesh, src, err = authoring.StudioMesh(ed.Host(), id)
 		if err != nil {
-			return nil, err
+			return nil, m, err
 		}
-		mesh = cache.MeshWithGeometry(id, src.Verts, src.Indexes, src.VirtualizedGeometry)
 	}
 	if mesh.Bounds().Extent.Length() == 0 {
-		return nil, fmt.Errorf("empty preview mesh")
+		return nil, m, fmt.Errorf("empty preview mesh")
 	}
-	return mesh, nil
+	if src != nil && len(src.Joints) > 0 {
+		rig, err := authoring.NewStudioRig(src)
+		if err != nil {
+			m.warning = err.Error()
+		} else {
+			m.rig = rig
+			m.clips = rig.Clips()
+		}
+	}
+	return mesh, m, nil
 }
 
-func (p *studioPreview) setMesh(id string, mesh *rendering.Mesh) error {
+func (p *studioPreview) setMesh(id string, mesh *rendering.Mesh, motion previewMotion) error {
+	if p.pinned != nil && p.motion.palette != nil {
+		return fmt.Errorf("release Compare before switching animated meshes")
+	}
+	changeVariant := (p.motion.palette != nil) != (motion.palette != nil)
+	p.motion = motion
 	p.paintUV = nil
 	p.shape, p.meshID = mesh, id
+	if changeVariant {
+		p.live.destroy()
+		p.live = nil
+	}
+	if p.onChange != nil {
+		p.onChange()
+	}
 	for _, sample := range []*previewSample{p.live, p.pinned} {
 		if sample != nil {
 			if err := p.draw(sample); err != nil {
@@ -227,7 +249,7 @@ func (p *studioPreview) draw(s *previewSample) error {
 	}
 	p.ed.Host().Drawings.AddDrawing(rendering.Drawing{
 		Mesh: p.shape, Material: s.mat, ShaderData: data,
-		Layer: rendering.RenderLayerMaterialPreview, SkipShadows: true,
+		Layer: rendering.RenderLayerMaterialPreview, SkipShadows: !s.mat.CastsShadows,
 	})
 	return nil
 }
@@ -250,15 +272,15 @@ func (p *studioPreview) position() {
 	aspect := p.camera.Width() / max(1, p.camera.Height())
 	size := min(1, aspect)
 	if p.pinned == nil {
-		p.live.data.SetModel(sampleModel(p.shape, matrix.Vec3Zero(), size))
+		p.place(p.live, matrix.Vec3Zero(), size)
 		return
 	}
 	// Keep the two objects side by side even as the camera orbits.
 	size = min(1, aspect*.53)
 	right := p.camera.Position().Subtract(p.camera.LookAt()).Cross(matrix.Vec3Up()).Normal().Negative()
 	offset := right.Scale(size * 1.16)
-	p.live.data.SetModel(sampleModel(p.shape, offset, size))
-	p.pinned.data.SetModel(sampleModel(p.shape, offset.Negative(), size))
+	p.place(p.live, offset, size)
+	p.place(p.pinned, offset.Negative(), size)
 }
 
 func (p *studioPreview) lighting(rig int, exposure matrix.Float) {
@@ -315,13 +337,13 @@ func (p *studioPreview) update(dt float64, allowCamera bool) {
 	local := rigs[p.rig] != "Stage"
 	view.SetSkyLightOnly(local)
 	if local {
-		profile := authoring.StudioLighting()
+		profile := authoring.StudioRigLighting(p.shadows)
 		profile.Reflections.Map = p.panorama
 		if view.Lighting() != profile {
 			_ = view.SetLighting(profile)
 		}
 		env, _ := authoring.StudioEnvironment(rigs[p.rig], p.exposure, p.azimuth)
-		view.SetSkyEnvironment(env)
+		view.SetIsolatedSky(p.ed.Host().Window.GpuInstance.PrimaryDevice(), env)
 	} else {
 		cfg := p.ed.Host().LightingProfiles
 		profile := cfg.Resolve(stage.Manager().StageId(), runtime.GOOS)
@@ -360,18 +382,18 @@ func (p *studioPreview) control(m *hid.Mouse, hover bool, dt matrix.Float) {
 // An opaque checker gives translucent surfaces depth and a pattern to distort,
 // and guarantees the opaque pass runs even for transparent-only materials.
 func (p *studioPreview) createFloor() error {
-	host := p.ed.Host()
-	mat, err := host.MaterialCache().Material(assets.MaterialDefinitionBasic)
-	if err != nil {
-		return err
+	var next rendering.DrawInstance
+	if !p.hideGround {
+		var err error
+		next, err = authoring.StudioGround(p.ed.Host(), rendering.RenderLayerMaterialPreview, p.shadows)
+		if err != nil {
+			return err
+		}
 	}
-	data := shader_data_registry.Create("basic")
-	data.SetModel(matrix.Mat4Identity())
-	p.floor = data
-	host.Drawings.AddDrawing(rendering.Drawing{
-		Mesh: previewBoard(host.MeshCache()), Material: mat, ShaderData: data,
-		Layer: rendering.RenderLayerMaterialPreview, SkipShadows: true,
-	})
+	if p.floor != nil {
+		p.floor.Destroy()
+	}
+	p.floor = next
 	return nil
 }
 

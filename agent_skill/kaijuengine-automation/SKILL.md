@@ -17,6 +17,12 @@ the artist requests `share`. Recheck the gallery revision before sharing.
 Publishing, binding a stage component and approving a profile are separate
 actions. See [quality profiles](../../docs/engine/material_quality.md).
 
+For [character diagnostics](../../docs/engine/material_diagnostics.md#inspect-a-moving-character),
+list `kaiju.material.clips{mesh=id}`. Match `pose={clip=name,time=seconds}`,
+shader `time`, `shadows` and `ground` across preview, probe and GPU profile.
+Use `withoutLayer` to measure a paired change. Only the artist releases saved
+protections in Studio.
+
 ## Identify the target
 
 If connected through MCP, call `inspect` with `{"query":"session"}`. Check

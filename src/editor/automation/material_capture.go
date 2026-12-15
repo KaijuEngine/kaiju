@@ -56,7 +56,7 @@ func (w *workspace) captureStudio(ctx context.Context, a Args) (mcp.Result, erro
 	var empty mcp.Result
 	for k := range a {
 		switch k {
-		case "target", "variation", "mesh", "width", "height", "eye", "lookAt", "frames", "settle", "rig", "exposure", "revision", "time", "overdraw":
+		case "target", "variation", "mesh", "width", "height", "eye", "lookAt", "frames", "settle", "rig", "exposure", "revision", "time", "overdraw", "pose", "shadows", "ground":
 		default:
 			return empty, fmt.Errorf("unsupported studio capture option %q", k)
 		}
@@ -99,6 +99,9 @@ func (w *workspace) captureStudio(ctx context.Context, a Args) (mcp.Result, erro
 	if mesh == "" {
 		f.Mesh = "sphere"
 	}
+	if err := configureStudioFrame(d, &f, a, w.studio); err != nil {
+		return empty, err
+	}
 	frames, settle := 1, 12
 	for k, dst := range map[string]*int{"frames": &frames, "settle": &settle} {
 		if a[k] != nil {
@@ -120,11 +123,13 @@ func (w *workspace) captureStudio(ctx context.Context, a Args) (mcp.Result, erro
 			if err != nil {
 				return empty, err
 			}
+			f.describe(result.Statistics)
 			result.Statistics["target"], result.Statistics["revision"], result.Statistics["mesh"] = "studio", f.Revision, f.Mesh
 			return encodeSheet(ctx, result.Image, result.Statistics)
 		}
 	}
-	state.Skinned = false // Studio previews meshes at rest
+	state.Skinned = f.Palette != nil
+	state.Shadows = f.Lighting.Enabled && state.Blend != "transparent"
 	raw, err := cookMaterial(ctx, d, state)
 	if err != nil {
 		return empty, err
@@ -136,6 +141,7 @@ func (w *workspace) captureStudio(ctx context.Context, a Args) (mcp.Result, erro
 		return empty, err
 	}
 	meta := result.Data.(Args)
+	f.describe(meta)
 	meta["target"], meta["revision"], meta["mesh"] = "studio", ms.Revision(draft.State), key
 	rig, _ := a["rig"].(string)
 	if rig == "" {
@@ -190,7 +196,7 @@ func (w *workspace) studioSheet(ctx context.Context, a Args) (mcp.Result, error)
 		opts := maps.Clone(base)
 		for k, v := range shot {
 			switch k {
-			case "variation", "rig", "mesh", "exposure", "revision", "time", "overdraw":
+			case "variation", "rig", "mesh", "exposure", "revision", "time", "overdraw", "pose", "shadows", "ground":
 				opts[k] = v
 			default:
 				return empty, fmt.Errorf("unexpected studio shot option %q", k)

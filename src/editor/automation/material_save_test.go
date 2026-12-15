@@ -149,6 +149,57 @@ func TestStudioSaveCanceled(t *testing.T) {
 	}
 }
 
+func TestStudioPersistentArtistProtections(t *testing.T) {
+	studioSDK(t)
+	root, o := contentProject(t)
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	const open = `local m=kaiju.material; local d=m.open{path="Content/Hero.material"}; `
+	const edit = `m.patch{edits={{op="set",id="opacity",value=.22}}}; `
+	run(t, h, `local m=kaiju.material; m.create{preset="toon-glass"}; m.save{path="Content/Hero.material"}`)
+	run(t, h, open+edit+`m.variation{name="Earlier"}`)
+	run(t, h, open+edit+`m.fork{name="Old gallery"}`)
+	doc := o.Current
+	s, id, path, err := doc.OpenStudio("Content/Hero.material")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := ms.Revision(s)
+	var history ms.History
+	if _, err = history.SetProtection(&s, ms.Lock{Kind: "parameter", ID: "opacity"}, true); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := cookStudioAsset(t.Context(), doc, s, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := doc.WriteStudio(t.Context(), path, id, base, raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, script := range []string{
+		`m.preview{variation="Earlier"}`,
+		`m.open{variation="Earlier"}; m.save{}`,
+		`m.share{variation="Earlier"}`,
+	} {
+		studioMustFail(t, h, open+script, "artist protections")
+	}
+	studioMustFail(t, h, open+`m.accept{variation="Earlier"}`, "locked")
+	run(t, h, open+`m.lock{locks={{kind="parameter",id="tint"}}}`)
+	run(t, h, open+`assert(#d.locks==1 and #d.protections==1); m.unlock{all=true}`)
+	run(t, h, open+`assert(#d.locks==0 and d.protections[1].id=="opacity")
+ assert(m.graph{}.protections[1].id=="opacity")
+ m.patch{edits={{op="set",id="tint",value={.3,.6,.9}}}}
+ m.save{}`)
+	fresh, err := authoring.Open(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fresh.Close()
+	h = Session("headless", &Offline{Current: fresh}, Permissions{}).Handler()
+	run(t, h, open+`assert(#d.locks==0 and #d.protections==1 and d.source.protections[1].kind=="parameter")`)
+	studioMustFail(t, h, open+edit, "locked")
+	studioMustFail(t, h, open+`m.checkout{branch="Old gallery"}`, "locked")
+}
+
 func TestStudioSaveCurrentKeepsIdentityAndProtections(t *testing.T) {
 	studioSDK(t)
 	_, o := contentProject(t)

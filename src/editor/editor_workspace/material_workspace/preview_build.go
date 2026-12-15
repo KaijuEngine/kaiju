@@ -46,12 +46,12 @@ func previewPlan(doc materials.Document, opt materialbuild.Options, slot int) (p
 		layout.Attributes[i].Default = nil
 	}
 	opt.ID = ""
-	// Preview the mesh at rest. Stage-specific permutations are built on save.
-	opt.Picking, opt.CastShadows, opt.Skinned = false, false, false
+	// Picking is Stage-only. Pose and caster variants are shared with replay.
+	opt.Picking = false
 	if opt.Blend == "" {
 		opt.Blend = "opaque"
 	}
-	abi, err := json.Marshal([]any{program.Domain, layout, opt.Textures, opt.Filters})
+	abi, err := json.Marshal([]any{program.Domain, layout, opt.Textures, opt.Filters, opt.CastShadows})
 	if err != nil {
 		r.err = err
 		return r, opt
@@ -76,9 +76,6 @@ func (p *studioPreview) stopBuild() {
 }
 
 func (p *studioPreview) request(doc materials.Document, opt materialbuild.Options) {
-	if p.pending == nil {
-		p.pendingSince = time.Now()
-	}
 	p.stopBuild()
 	// Take a deep snapshot before the worker starts. Its only communication
 	// with the host is this job's buffered reply, detached on cancellation.
@@ -101,9 +98,7 @@ func (p *studioPreview) request(doc materials.Document, opt materialbuild.Option
 	ctx, cancel := context.WithCancel(context.Background())
 	reply := make(chan previewResult, 1)
 	p.cancel, p.pending = cancel, reply
-	if p.live == nil {
-		p.status = "Building preview"
-	}
+	p.status = "Building preview"
 	go func() {
 		doc, err := materials.Decode(source)
 		if err != nil {
@@ -138,9 +133,6 @@ func (p *studioPreview) poll() {
 			p.status = "Live"
 		}
 	default:
-		if p.pending != nil && time.Since(p.pendingSince) > 90*time.Millisecond {
-			p.status = "Building preview"
-		}
 	}
 }
 

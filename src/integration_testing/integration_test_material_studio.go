@@ -44,6 +44,15 @@ func testMaterialStudio(host *engine.Host) {
 		return e
 	}
 	click := func(id string) { get(id).UI.ExecuteEvent(ui.EventTypeClick) }
+	layerGuard := func() *ui.Checkbox {
+		for _, row := range get("properties").Children {
+			if len(row.Children) == 2 && row.Children[1].Attribute("data-protection") == "layer" {
+				return row.Children[1].UI.ToCheckbox()
+			}
+		}
+		fail("missing layer protection")
+		return nil
+	}
 	capture := func(mode string) {
 		img, err := captureScreenshotImage(host)
 		must(err)
@@ -143,7 +152,12 @@ func testMaterialStudio(host *engine.Host) {
 				fail("undo did not restore layer")
 			}
 			click("redo")
+		case 29:
+			layerGuard().SetChecked(true)
 		case 32:
+			if !layerGuard().IsChecked() || !strings.HasPrefix(get("layerRows").Children[0].Children[0].InnerLabel().Text(), "Protected") {
+				fail("protected layer is not marked")
+			}
 			capture("layers")
 			click("graph")
 			click("expand")
@@ -180,6 +194,9 @@ func testMaterialStudio(host *engine.Host) {
 			if len(layers) != 3 || layers[2].Enabled {
 				fail("changed layer was not persisted")
 			}
+			if len(source.Protections) != 1 || source.Protections[0] != (ms.Lock{Kind: "layer", ID: layers[2].ID}) {
+				fail("layer protection missing from material source")
+			}
 			var cooked rendering.MaterialData
 			must(json.Unmarshal(data, &cooked))
 			must(cooked.ValidateProgram())
@@ -199,8 +216,28 @@ func testMaterialStudio(host *engine.Host) {
 			if get("layerRows").Children[0].Children[1].InnerLabel().Text() != "Off" {
 				fail("fresh workspace lost layer state")
 			}
+			if !layerGuard().IsChecked() {
+				fail("fresh workspace lost the protection")
+			}
+			get("layerRows").Children[0].Children[1].UI.ExecuteEvent(ui.EventTypeClick)
+		case 59:
+			if get("layerRows").Children[0].Children[1].InnerLabel().Text() != "Off" || !strings.Contains(get("message").InnerLabel().Text(), "locked layer") {
+				fail("protected layer accepted an edit")
+			}
+			layerGuard().SetChecked(false)
+		case 61:
+			if layerGuard().IsChecked() {
+				fail("release left protection enabled")
+			}
+			get("layerRows").Children[0].Children[1].UI.ExecuteEvent(ui.EventTypeClick)
+		case 62:
+			if get("layerRows").Children[0].Children[1].InnerLabel().Text() != "On" {
+				fail("released layer still protected")
+			}
+			click("undo")
+			click("undo")
 			click("new")
-		case 63:
+		case 65:
 			if get("name").UI.ToInput().Text() != "New Material" {
 				fail("New did not reset the graph")
 			}

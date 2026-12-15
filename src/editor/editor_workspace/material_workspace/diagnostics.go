@@ -39,15 +39,12 @@ func (w *Workspace) DiagnosticSnapshot() (automation.StudioFrame, error) {
 		clock = matrix.Float(w.Host.Runtime())
 	}
 	size := p.panel.Layout().PixelSize()
-	mesh := p.meshID
-	if mesh == "selected" {
-		mesh = p.shape.Key()
-	}
+	mesh := p.replayMesh()
 	return automation.StudioFrame{
 		Revision: ms.Revision(w.previewSource()), Mesh: mesh, Model: p.live.data.Base().Model(),
 		Eye: p.camera.Position(), At: p.camera.LookAt(), Up: p.camera.Up(), FOV: 40,
 		Near: p.camera.NearPlane(), Far: p.camera.FarPlane(), Time: clock,
-		Width: int(size[0]), Height: int(size[1]), Lighting: o.Lighting, Sky: o.Sky, Board: true, Frozen: o.OverrideShaderTime,
+		Width: int(size[0]), Height: int(size[1]), Lighting: o.Lighting, Sky: o.Sky, Palette: p.motion.palette, Playing: p.motion.playing && !w.surfaceTool(), Board: !p.hideGround, Frozen: o.OverrideShaderTime,
 	}, nil
 }
 

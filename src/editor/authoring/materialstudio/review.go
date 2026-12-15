@@ -107,7 +107,11 @@ func protected(s State, lock Lock) (map[Lock]any, error) {
 			for _, r := range s.Responses {
 				for _, track := range r.Tracks {
 					if track.Parameter == k.ID {
-						values[Lock{Kind: "response", Scope: r.ID, ID: k.ID}] = track
+						// The response range, default and type affect this track.
+						// Other controls driven by the same input remain editable.
+						driver := r
+						driver.Tracks = []ResponseTrack{track}
+						values[Lock{Kind: "response", Scope: r.ID, ID: k.ID}] = driver
 					}
 				}
 			}
@@ -189,9 +193,38 @@ func NormalizeLocks(s State, locks []Lock) ([]Lock, error) {
 	return out, nil
 }
 
+// ProtectionOwners maps each affected declaration to a protection the
+// artist can release. Prefer direct protections over inherited ones.
+func (s State) ProtectionOwners() map[Lock]Lock {
+	if len(s.Protections) == 0 {
+		return nil
+	}
+	out := map[Lock]Lock{}
+	for _, target := range s.Protections {
+		out[target] = target
+		values, _ := protected(s, target)
+		for k := range values {
+			if _, ok := out[k]; !ok {
+				out[k] = target
+			}
+		}
+	}
+	return out
+}
+
 // CheckLocks compares complete snapshots, including the indirect effects of
 // operations such as rewiring a layer or editing a shared effect definition.
 func CheckLocks(before, after State, locks []Lock) error {
+	if !slices.Equal(before.Protections, after.Protections) {
+		return fmt.Errorf("change artist protections in Material Studio")
+	}
+	if err := checkTargets(before, after, before.Protections); err != nil {
+		return fmt.Errorf("%w. Release the artist protection in Settings", err)
+	}
+	return checkTargets(before, after, locks)
+}
+
+func checkTargets(before, after State, locks []Lock) error {
 	for _, lock := range locks {
 		a, err := protected(before, lock)
 		if err != nil {
@@ -381,6 +414,9 @@ func Compare(a, b State) []Change {
 // A nil selection means the whole proposal. No data aliases either input.
 func Accept(base, proposal State, paths []string, locks []Lock) (State, error) {
 	if paths == nil {
+		// Policies belong to the working material, not the proposal's
+		// historical snapshot. The resulting content still has to match.
+		proposal.Protections = base.Protections
 		return checkedEdit(base, proposal.clone(), locks)
 	}
 	if len(paths) == 0 {

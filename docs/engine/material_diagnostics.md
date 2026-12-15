@@ -6,6 +6,37 @@ game. Studio renders the same camera, mesh, model transform, sky and material
 in a private production worker. Changing the view or material invalidates a
 pending result. Release Compare or node preview before inspecting.
 
+## Inspect a moving character
+
+In **Explore → Audition**, choose a character clip or a selected Stage
+pose. Enter Inspect to hold that pose. Replay uses the frozen joint matrices
+for the material, shadow, pixel and coverage draws. For a Stage character,
+choose local lighting to keep the replay isolated from other entities.
+The shader clock and clip time are independent.
+
+Use `material.clips` with a project mesh ID to discover names and durations.
+The following Lua assumes an open material draft. Replace `meshID` with the
+mesh reference for your character.
+
+```lua
+local m = kaiju.material
+local meshID = "your-character-mesh-id"
+local clips = m.clips{mesh=meshID}
+local clip = assert(clips.clips[1], "Choose a mesh with a linear or step clip")
+local pose = {clip=clip.name, time=clip.duration/2, rootMotion=false}
+local pixel = m.probe{mesh=meshID, pose=pose, shadows=true, ground=true,
+                      time=0, width=512, height=512, x=256, y=256}
+local cost = m.gpu_profile{mesh=meshID, pose=pose, shadows=true, ground=true,
+                           time=0, width=512, height=512, frames=60}
+return {pixel=pixel, timing=cost}
+```
+
+Pass the same `pose`, `shadows` and `ground` to `preview`, `overdraw` or
+a headless Studio shot. Add `withoutLayer` with an active layer ID to
+`gpu_profile` to compare the full frame with that layer bypassed.
+Keep the shot identical between measurements. The reported difference
+includes downstream effects, shader pruning and timing noise.
+
 ## Read the fragment
 
 The inspector reports the nearest surviving material fragment after vertex

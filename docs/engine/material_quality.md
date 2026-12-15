@@ -14,6 +14,47 @@ four per bilinear sample before caching. Vertex and fragment invocations occur
 at different rates. Use the frame profiler to assess actual performance.
 Compiled byte sizes are available for an unchanged, saved program.
 
+## Measure a layer on the GPU
+
+In **Explore → Performance**, choose 30, 60, 120 or 240 frames. Select
+an active layer under **Bypass layer** and choose **Measure with and without
+layer**. The first run uses the complete stack. The second replays the
+same frozen view with that layer bypassed. Soloed layers keep all other
+muted effects silent. Neither run edits the material. Choose **None** to
+measure just the full view.
+
+The timing panel shows the GPU, resolution, shader time, completed frames
+and a list of passes ordered by median duration. Each run starts collecting
+timestamp samples **after** 12 warmup frames. A pass can appear several times
+in one frame or be absent in others. Its sample count covers individual
+occurrences. Passes overlap, so adding their medians can overstate frame time.
+
+Use the same operation from an automation session with a saved project open.
+
+```lua
+local m = kaiju.material
+local d = m.create{preset="toon-glass"}
+local p = m.gpu_profile{revision=d.revision, mesh="bottle", time=0.5,
+                        width=960, height=540, frames=60,
+                        withoutLayer="layer.highlight"}
+return {timing=p, estimates=m.profile{}}
+```
+
+`frames` accepts 1–240, default 30. Check `supported`, `frames` against
+`requestedFrames`, `droppedPasses` and `skipped`. An unavailable device
+timer supplies a `reason`. With a paired run, `comparison.bypassed` holds
+the second report. When both views have comparable timestamps,
+`comparison.change.medianMS` and `p95MS` are the second view minus the
+original. A negative change means the second view ran faster. This includes
+changes downstream of the layer and compiler pruning. Lighting, the ground
+and composition all contribute to the view. The measured change can be
+negative or positive even when an edit reduces the static instruction count.
+
+`madMS` is the median absolute deviation from the median. The
+`withinSpread` flag marks a median change no larger than the sum of both
+deviations. Repeat measurements under stable GPU load before acting on a
+small difference. This flag gives a rough indication of timing noise.
+
 ## Compare an alternative
 
 1. Open **Explore → Quality**. Pick Desktop, Handheld or Mobile. Adjust the
@@ -22,7 +63,10 @@ Compiled byte sizes are available for an unchanged, saved program.
 2. Choose **Find cheaper alternative** or select a recipe and choose
    **Generate and compare**. The master stays
    on the left. Inspect the candidate on the right. Adjust resolution or
-   the recipe to generate another option.
+   the recipe to generate another option. Choose a frame count and click
+   **Measure visual and GPU changes** to compare the two 640 × 360 replays.
+   The images and timing results come from the same workers. The difference
+   image compares displayed RGB. Timing changes use candidate minus source.
 3. Choose a new path under `Content/` and click **Publish as new asset**.
    Publication creates an editable material and the necessary PNGs. A path
    conflict aborts publication without replacing existing files.

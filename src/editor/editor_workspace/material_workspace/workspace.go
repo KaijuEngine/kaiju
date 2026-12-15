@@ -118,6 +118,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 func (w *Workspace) Open() {
 	w.CommonOpen()
 	w.active = true
+	w.preview.onChange = func() { w.requestPreview(); w.refresh() }
 	w.preview.open(w.ed, w.el("preview").UI)
 	if w.state.Doc.Version == 0 {
 		w.preset("toon-glass")
@@ -157,10 +158,11 @@ func (w *Workspace) Update(dt float64) {
 	}
 	w.layout()
 	w.render()
+	w.updateMotion(dt)
 	w.preview.update(dt, !w.IsBlurred && !w.expanded && !w.surfaceTool())
 	w.updateExploration(dt)
-	if w.build != w.preview.status {
-		w.build = w.preview.status
+	if status := w.previewStatus(); w.build != status {
+		w.build = status
 		w.el("build").InnerLabel().SetText(w.build)
 	}
 	if w.IsBlurred {
@@ -190,14 +192,17 @@ func (w *Workspace) requestPreview() {
 	if w.soloID != "" {
 		node, err := previewNode(w.state.Doc, w.soloScope, w.soloID)
 		if err == nil {
-			w.preview.request(node, materialbuild.Options{Blend: "transparent"})
+			w.preview.request(node, materialbuild.Options{Blend: "transparent", Skinned: w.preview.motion.palette != nil})
 			w.status("Solo preview · " + w.soloID + " · Appearance restores the full material")
 			return
 		}
 		w.soloID = ""
 	}
 	s := w.previewSource()
-	w.preview.request(s.Doc, authoring.StudioOptions(s, "studio"))
+	opt := authoring.StudioOptions(s, "studio")
+	opt.Skinned = w.preview.motion.palette != nil
+	opt.CastShadows = w.preview.shadows && opt.Blend != "transparent"
+	w.preview.request(s.Doc, opt)
 }
 func (w *Workspace) changed() {
 	w.clearAudition()
@@ -214,6 +219,9 @@ func (w *Workspace) gesture(key string, fn func(*ms.State) error) bool {
 	ok, err := w.history.Edit(&w.state, key, fn)
 	if err != nil {
 		w.report(err)
+		// Undo optimistic control display changes such as a slider dragged
+		// against a protected value.
+		w.refresh()
 		return false
 	}
 	if ok {

@@ -60,7 +60,7 @@ func TestPreviewProgramIdentity(t *testing.T) {
 	d := materials.StockPBR()
 	o := materialbuild.Options{ID: "editor", PBR: true, Skinned: true, Picking: true, CastShadows: true}
 	first, opt := previewPlan(d, o, 0)
-	if first.err != nil || opt.Skinned || opt.Picking || opt.CastShadows || !opt.PBR {
+	if first.err != nil || !opt.Skinned || opt.Picking || !opt.CastShadows || !opt.PBR {
 		t.Fatalf("preview options %+v, %v", opt, first.err)
 	}
 	d.Parameters[2].Default[0] = .3

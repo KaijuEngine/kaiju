@@ -181,6 +181,8 @@ Set-Location ..
 .\kaijuengine.com.exe -integrationtest=material-studio
 .\kaijuengine.com.exe -integrationtest=material-studio-view
 .\kaijuengine.com.exe -integrationtest=material-studio-apply
+.\kaijuengine.com.exe -integrationtest=material-character
+.\kaijuengine.com.exe -integrationtest=material-audition
 .\kaijuengine.com.exe -integrationtest=vfx-materials
 ```
 

@@ -105,17 +105,13 @@ func (w *Workspace) galleryPanel(r controls) {
 	}
 	r.heading("Project branches")
 	r.button("Render branch comparisons", func() {
-		mesh := w.preview.meshID
-		if mesh == "selected" {
-			mesh = w.preview.shape.Key()
-		}
 		rig := []string{"studio", "daylight", "night", "studio"}[w.preview.rig]
-		shots := []studyShot{{"Working copy", mesh, rig, w.exploration.clock, w.state}}
+		shots := []studyShot{{"Working copy", rig, w.state}}
 		for _, b := range g.data.Branches {
 			if g.selected != "" && g.selected != b.Name {
 				continue
 			}
-			shots = append(shots, studyShot{b.Name, mesh, rig, w.exploration.clock, g.data.Sources[b.Revision]})
+			shots = append(shots, studyShot{b.Name, rig, g.data.Sources[b.Revision]})
 			if len(shots) == 8 {
 				break
 			}
@@ -298,6 +294,7 @@ func (w *Workspace) restoreStudy() {
 }
 func (w *Workspace) useStudy(s ms.State) bool {
 	w.restoreStudy()
+	s.Protections = w.state.Protections
 	return w.edit(func(dst *ms.State) error { *dst = s.Clone(); return nil })
 }
 func (g *galleryView) cancelSheet() {
@@ -308,14 +305,14 @@ func (g *galleryView) cancelSheet() {
 }
 
 type studyShot struct {
-	label, mesh, rig string
-	time             matrix.Float
-	source           ms.State
+	label, rig string
+	source     ms.State
 }
 
 func (w *Workspace) auditionPanel(r controls) {
 	x, p := &w.exploration, &w.preview
-	r.heading("Synchronized preview")
+	w.motionPanel(r)
+	r.heading("Shader clock")
 	r.check("Freeze time", x.frozen, func(v bool) { x.frozen = v })
 	r.slider(x.clock, 0, 30, false, func(v matrix.Float, _ bool) { x.clock = v; x.frozen = true })
 	r.heading("Exposure")
@@ -342,12 +339,7 @@ func (w *Workspace) auditionPanel(r controls) {
 	r.button("Render lighting contact sheet", func() {
 		var shots []studyShot
 		for _, rig := range []string{"studio", "daylight", "night"} {
-			mesh := p.meshID
-			if mesh == "selected" {
-				w.status("Choose a project mesh or primitive for a contact sheet.")
-				return
-			}
-			shots = append(shots, studyShot{rig, mesh, rig, x.clock, w.state})
+			shots = append(shots, studyShot{rig, rig, w.state})
 		}
 		w.renderSheet(shots, false)
 	})
@@ -373,13 +365,30 @@ func (w *Workspace) renderSheet(shots []studyShot, diff bool) {
 	g.images = nil
 	g.evaluation = ""
 	root, host, exposure := w.ed.ProjectFileSystem().Root.Name(), w.Host, w.preview.exposure
+	frames := make([]automation.StudioFrame, len(shots))
+	frame, err := w.studyFrame(w.state, 240, 134)
+	if err != nil {
+		g.cancelSheet()
+		w.report(err)
+		return
+	}
+	for i, shot := range shots {
+		frame.Revision = ms.Revision(shot.source)
+		frame.Sky, err = authoring.StudioEnvironment(shot.rig, exposure, w.preview.azimuth)
+		if err != nil {
+			g.cancelSheet()
+			w.report(err)
+			return
+		}
+		frames[i] = frame
+	}
 	w.status("Rendering isolated Vulkan studies…")
 	w.refresh()
 	go func() {
 		var cards []studyImage
 		var failure error
-		for _, s := range shots {
-			img, err := automation.StudioThumbnail(ctx, root, s.source, 240, 134, s.mesh, s.time, s.rig, exposure)
+		for i, s := range shots {
+			img, err := automation.StudioFrameThumbnail(ctx, root, s.source, frames[i])
 			if err != nil {
 				failure = err
 				break
@@ -445,47 +454,27 @@ func (w *Workspace) studyImage(r controls, img *image.RGBA, slot int) *element {
 }
 func (w *Workspace) perfPanel(r controls) {
 	x := &w.exploration
-	r.heading("GPU measurements")
-	r.hint("Isolated Vulkan preview. Frame times include lighting and compositing.")
-	r.button("Measure 30 frames", func() {
-		w.status("Measuring GPU time…")
-		w.RequestProfile(30, func(p ms.GPUProfile, err error) {
-			if err != nil {
-				w.report(err)
-				return
-			}
-			x.profile = &p
-			w.status("Profile ready")
+	r.heading("Vulkan frame timings")
+	if w.diagnostics.cancel != nil {
+		r.button("Cancel measurement", func() {
+			w.cancelDiagnostics()
+			w.status("Measurement canceled")
 			w.refresh()
 		})
-	})
-	if p := x.profile; p != nil {
-		if !p.Supported {
-			r.hint(p.Reason)
-		} else {
-			r.hint(fmt.Sprintf("%d frames · %d skipped · %d dropped passes", p.Frames, p.Skipped, p.DroppedPasses))
-			r.heading(fmt.Sprintf("Median %.3f ms · p95 %.3f ms", p.MedianMS, p.P95MS))
-			var names []string
-			for k := range p.Passes {
-				names = append(names, k)
-			}
-			slices.Sort(names)
-			for _, name := range names {
-				t := p.Passes[name]
-				r.hint(fmt.Sprintf("%s  %.3f / %.3f ms", name, t.MedianMS, t.P95MS))
-			}
-		}
+		return
 	}
+	w.gpuPanel(r)
 	r.button("Show fragment coverage", func() {
 		w.status("Replaying geometry…")
+		w.refresh()
 		w.RequestOverdraw(func(img *image.RGBA, err error) {
+			w.refresh()
 			if err != nil {
 				w.report(err)
 				return
 			}
 			x.coverage = img
 			w.status("Coverage ready")
-			w.refresh()
 		})
 	})
 	if x.coverage != nil {

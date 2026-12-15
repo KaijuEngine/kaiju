@@ -17,6 +17,7 @@ var tools = []string{"Inspect", "Sculpt", "Paint", "Gallery", "Audition", "Respo
 var modes = []string{"step", "linear", "smooth"}
 
 type studyCamera struct {
+	motion                          previewMotion
 	mesh                            *rendering.Mesh
 	id                              string
 	rig                             int
@@ -54,7 +55,7 @@ func (w *Workspace) startExploration() {
 		return
 	}
 	w.expanded = false
-	x.camera = &studyCamera{p.shape, p.meshID, p.rig, p.exposure, p.azimuth, matrix.Rad2Deg(p.camera.Yaw()), matrix.Rad2Deg(p.camera.Pitch()), p.camera.Zoom(), p.orbit, p.spin}
+	x.camera = &studyCamera{p.motion, p.shape, p.meshID, p.rig, p.exposure, p.azimuth, matrix.Rad2Deg(p.camera.Yaw()), matrix.Rad2Deg(p.camera.Pitch()), p.camera.Zoom(), p.orbit, p.spin}
 	p.spin, p.orbit = false, false
 	x.frozen = true
 	if x.tool == "" {
@@ -124,7 +125,7 @@ func (w *Workspace) endExploration() {
 	}
 	if p.camera != nil {
 		if p.shape != c.mesh && c.mesh != nil {
-			w.report(p.setMesh(c.id, c.mesh))
+			w.report(p.setMesh(c.id, c.mesh, c.motion))
 		}
 		p.rig, p.exposure, p.azimuth, p.orbit, p.spin = c.rig, c.exposure, c.sun, c.orbit, c.spin
 		p.camera.SetYawPitchZoom(c.yaw, c.pitch, c.zoom)

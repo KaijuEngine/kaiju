@@ -196,6 +196,7 @@ func (s State) SourceMaterial() (State, error) {
 	if err := json.Unmarshal(s.Quality.Source, &base); err != nil {
 		return State{}, err
 	}
+	base.Protections = slices.Clone(s.Protections)
 	return base, ValidateSource(base)
 }
 func (s State) Candidate(recipe BakeRecipe, deps map[string]string, edit func(*State) error, locks []Lock) (State, error) {
