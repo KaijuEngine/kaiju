@@ -203,10 +203,14 @@ type fbxAnimationChannel struct {
 	Curve     *Object
 }
 
-type fbxAnimationSample struct {
-	Values        [3]matrix.Float
-	Set           [3]bool
-	Interpolation load_result.AnimationInterpolation
+type fbxAxisKey struct {
+	time           float32
+	value, in, out matrix.Float
+}
+
+type fbxAxisCurve struct {
+	keys []fbxAxisKey
+	mode load_result.AnimationInterpolation
 }
 
 func fbxAnimations(index SceneIndex, nodeIndexByObjectID map[int64]int, converter fbxBasisConverter, unitScale matrix.Float) []load_result.Animation {
@@ -280,53 +284,45 @@ func fbxBuildAnimation(name string, channels []fbxAnimationChannel, index SceneI
 		NodeIndex int
 		PathType  load_result.AnimationPathType
 	}
-	grouped := make(map[channelKey]map[float32]*fbxAnimationSample)
+	grouped := make(map[channelKey][3]fbxAxisCurve)
 	for _, channel := range channels {
-		times, values := fbxAnimationCurveKeys(channel.Curve)
-		interpolation := fbxAnimationCurveInterpolation(channel.Curve, len(times))
 		key := channelKey{NodeIndex: channel.NodeIndex, PathType: channel.PathType}
-		if grouped[key] == nil {
-			grouped[key] = make(map[float32]*fbxAnimationSample)
+		axes := grouped[key]
+		scale := matrix.Float(1)
+		if channel.PathType == load_result.AnimPathTranslation {
+			scale = unitScale
 		}
-		defaults := fbxAnimationDefaultValues(index, nodeIndexByObjectID, channel.NodeIndex, channel.PathType, unitScale)
-		for i := 0; i < len(times) && i < len(values); i++ {
-			seconds := fbxKTimeToSeconds(times[i])
-			sample := grouped[key][seconds]
-			if sample == nil {
-				sample = &fbxAnimationSample{
-					Values:        defaults,
-					Interpolation: interpolation,
-				}
-				grouped[key][seconds] = sample
-			}
-			value := matrix.Float(values[i])
-			if channel.PathType == load_result.AnimPathTranslation {
-				value *= unitScale
-			}
-			sample.Values[channel.Axis] = value
-			sample.Set[channel.Axis] = true
-			if sample.Interpolation != load_result.AnimInterpolateCubicSpline {
-				sample.Interpolation = interpolation
-			}
-		}
+		axes[channel.Axis] = fbxReadAxis(channel.Curve, scale)
+		grouped[key] = axes
 	}
 	framesByTime := make(map[float32]*load_result.AnimKeyFrame)
-	for key, samples := range grouped {
-		for seconds, sample := range samples {
+	for key, axes := range grouped {
+		times := make(map[float32]struct{})
+		mode := load_result.AnimInterpolateStep
+		for _, axis := range axes {
+			if len(axis.keys) > 0 && axis.mode != load_result.AnimInterpolateStep && mode != load_result.AnimInterpolateCubicSpline {
+				mode = axis.mode
+			}
+			for _, k := range axis.keys {
+				times[k.time] = struct{}{}
+			}
+		}
+		defaults := fbxAnimationDefaultValues(index, nodeIndexByObjectID, key.NodeIndex, key.PathType, unitScale)
+		for seconds := range times {
 			frame := framesByTime[seconds]
 			if frame == nil {
-				frame = &load_result.AnimKeyFrame{
-					Time:  seconds,
-					Bones: make([]load_result.AnimBone, 0),
-				}
+				frame = &load_result.AnimKeyFrame{Time: seconds}
 				framesByTime[seconds] = frame
 			}
-			bone := load_result.AnimBone{
-				NodeIndex:     key.NodeIndex,
-				PathType:      key.PathType,
-				Interpolation: sample.Interpolation,
+			bone := load_result.AnimBone{NodeIndex: key.NodeIndex, PathType: key.PathType, Interpolation: mode}
+			values := matrix.Vec3(defaults)
+			var in, out matrix.Vec3
+			for i, axis := range axes {
+				if len(axis.keys) > 0 {
+					s := axis.sample(seconds)
+					values[i], in[i], out[i] = s.value, s.in, s.out
+				}
 			}
-			values := matrix.NewVec3(sample.Values[0], sample.Values[1], sample.Values[2])
 			switch key.PathType {
 			case load_result.AnimPathTranslation:
 				bone.Data = converter.ConvertPosition(values).AsAligned16()
@@ -336,6 +332,12 @@ func fbxBuildAnimation(name string, channels []fbxAnimationChannel, index SceneI
 				bone.Data = converter.ConvertScale(values).AsAligned16()
 			default:
 				continue
+			}
+			if mode == load_result.AnimInterpolateCubicSpline {
+				bone.Tangents = &load_result.AnimTangents{
+					In:  converter.animationDerivative(key.PathType, values, in),
+					Out: converter.animationDerivative(key.PathType, values, out),
+				}
 			}
 			frame.Bones = append(frame.Bones, bone)
 		}
@@ -403,29 +405,107 @@ func fbxCurveNodeTarget(index SceneIndex, curveNodeID int64, nodeIndexByObjectID
 	return 0, load_result.AnimPathInvalid, false
 }
 
-func fbxAnimationCurveKeys(curve *Object) ([]int64, []float64) {
+func fbxReadAxis(curve *Object, scale matrix.Float) fbxAxisCurve {
 	times, _ := childInt64Array(curve.Node, "KeyTime")
 	values, _ := childFloat64Array(curve.Node, "KeyValueFloat")
-	return times, values
-}
-
-func fbxAnimationCurveInterpolation(curve *Object, keyCount int) load_result.AnimationInterpolation {
 	flags, _ := childInt32Array(curve.Node, "KeyAttrFlags")
-	for _, flag := range flags {
-		if flag&8 != 0 {
-			if data, ok := childFloat64Array(curve.Node, "KeyAttrDataFloat"); ok && len(data) >= keyCount*4 {
-				return load_result.AnimInterpolateCubicSpline
+	attrs, _ := childFloat64Array(curve.Node, "KeyAttrDataFloat")
+	refs, _ := childInt32Array(curve.Node, "KeyAttrRefCount")
+	count := min(len(times), len(values))
+	keys := make([]fbxAxisKey, 0, count)
+	for i := range count {
+		seconds := fbxKTimeToSeconds(times[i])
+		if len(keys) > 0 && seconds <= keys[len(keys)-1].time {
+			continue
+		}
+		keys = append(keys, fbxAxisKey{time: seconds, value: matrix.Float(values[i]) * scale})
+	}
+	if len(flags) > 0 && flags[0]&2 != 0 {
+		return fbxAxisCurve{keys, load_result.AnimInterpolateStep}
+	}
+	mode := load_result.AnimInterpolateLinear
+	// FBX run-length encodes attribute records. Each record holds the
+	// current outgoing slope and the next incoming slope, in units/second.
+	record := 0
+	var remaining int32
+	for i := 0; i+1 < len(keys); i++ {
+		a, b := &keys[i], &keys[i+1]
+		slope := (b.value - a.value) / matrix.Float(b.time-a.time)
+		a.out, b.in = slope, slope
+		if record >= len(flags) {
+			continue
+		}
+		if remaining <= 0 {
+			remaining = 1
+			if record < len(refs) {
+				remaining = refs[record]
 			}
-			return load_result.AnimInterpolateLinear
 		}
-		if flag&2 != 0 {
-			return load_result.AnimInterpolateStep
+		flag := flags[record]
+		// Automatic/TCB and weighted/velocity controls are not Hermite slopes.
+		const unsupported = 0x100 | 0x200 | 0x03000000 | 0x30000000
+		if flag&8 != 0 && flag&unsupported == 0 && 4*record+1 < len(attrs) && len(keys) == len(times) {
+			mode = load_result.AnimInterpolateCubicSpline
+			a.out = matrix.Float(attrs[4*record]) * scale
+			b.in = matrix.Float(attrs[4*record+1]) * scale
 		}
-		if flag&4 != 0 {
-			return load_result.AnimInterpolateLinear
+		remaining--
+		if remaining <= 0 {
+			record++
 		}
 	}
-	return load_result.AnimInterpolateLinear
+	return fbxAxisCurve{keys, mode}
+}
+
+// Split a scalar segment at an intervening key from another axis. Preserving
+// its derivative at the split reproduces the original cubic on both sides.
+func (c fbxAxisCurve) sample(seconds float32) fbxAxisKey {
+	i := sort.Search(len(c.keys), func(i int) bool { return c.keys[i].time >= seconds })
+	if i == len(c.keys) {
+		return fbxAxisKey{value: c.keys[i-1].value}
+	}
+	b := &c.keys[i]
+	if b.time == seconds {
+		return *b
+	}
+	if i == 0 {
+		return fbxAxisKey{value: b.value}
+	}
+	a := &c.keys[i-1]
+	if c.mode == load_result.AnimInterpolateStep {
+		return fbxAxisKey{value: a.value}
+	}
+	dt := matrix.Float(b.time - a.time)
+	t := matrix.Float(seconds-a.time) / dt
+	// Cubic polynomial coefficients in normalized segment time.
+	d := b.value - a.value
+	c1 := dt * a.out
+	c2 := 3*d - dt*(2*a.out+b.in)
+	c3 := dt*(a.out+b.in) - 2*d
+	slope := (c1 + t*(2*c2+3*t*c3)) / dt
+	return fbxAxisKey{value: a.value + t*(c1+t*(c2+t*c3)), in: slope, out: slope}
+}
+
+func (c fbxBasisConverter) animationDerivative(path load_result.AnimationPathType, value, slope matrix.Vec3) matrix.Vec4 {
+	switch path {
+	case load_result.AnimPathTranslation:
+		return c.ConvertPosition(slope).AsAligned16()
+	case load_result.AnimPathScale:
+		return c.ConvertScale(slope).AsAligned16()
+	}
+	// Differentiate the Euler-to-quaternion product. Adding 180 degrees
+	// advances a half-angle by pi/2, differentiating that axis's sin/cos.
+	angles := c.ConvertPosition(value)
+	var derivative matrix.Vec4
+	for i, rate := range c.ConvertPosition(slope) {
+		if rate != 0 {
+			shifted := angles
+			shifted[i] += 180
+			term := matrix.Vec4(matrix.QuaternionFromEuler(shifted))
+			derivative = derivative.Add(term.Scale(matrix.Deg2Rad(rate) / 2))
+		}
+	}
+	return derivative
 }
 
 func fbxAnimationDefaultValues(index SceneIndex, nodeIndexByObjectID map[int64]int, nodeIndex int, pathType load_result.AnimationPathType, unitScale matrix.Float) [3]matrix.Float {

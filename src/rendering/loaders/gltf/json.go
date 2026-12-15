@@ -72,7 +72,7 @@ type AnimationSampler struct {
 
 func (a *AnimationSampler) Interpolation() load_result.AnimationInterpolation {
 	switch a.InterpolationStr {
-	case "LINEAR":
+	case "", "LINEAR":
 		return load_result.AnimInterpolateLinear
 	case "STEP":
 		return load_result.AnimInterpolateStep

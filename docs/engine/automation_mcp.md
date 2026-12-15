@@ -118,6 +118,8 @@ Use `help` to look up a method's `effect` and usage. For example, ask for `anima
 | `capture` | `{"target":"production"}` renders a clean stage snapshot independently of the session display. |
 | [Lighting](lighting.md) in a headless session | Use `inspect` with `{"query":"render.settings"}` and `capture` with `{"target":"production"}` for a lit Vulkan preview. |
 | `capture` in a headless session | `{"target":"material","time":0.5,"width":800,"height":500}` |
+| `inspect` [Material Studio](automation.md#author-materials-through-mcp) | `{"query":"material.style","params":{"preset":"toon-glass"}}` |
+| `execute` with a Vulkan preview | `{"script":"local m=kaiju.material; m.create{preset='toon-glass'}; m.preview{}","capture":{"target":"studio"}}` |
 
 Pass inputs as a JSON object in `params` to keep data separate from Lua source. Only operations marked `read` are available for general inspection. Session discovery is always available. See [project imports](automation_assets.md) for reviewing source files and [UI authoring](automation_ui.md) for previewing a draft and returning the `ui` image with `execute`.
 

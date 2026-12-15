@@ -68,7 +68,7 @@ var handleOperations = []session.Operation{
 }
 
 func Session(mode string, a Adapter, p Permissions) session.Session {
-	caps := []string{"lighting", "viewport.display", "stage", "assets", "history", "animation", "ui", "vfx", components.Capability}
+	caps := []string{"lighting", "viewport.display", "stage", "assets", "history", "animation", "ui", "vfx", "material", components.Capability}
 	if p.Save {
 		caps = append(caps, "save")
 	}
@@ -93,6 +93,11 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	for _, m := range documentMethods {
 		register(m)
 	}
+	for _, methods := range [][]method{materialMethods, explorationMethods, probeMethods, qualityMethods, bindingMethods} {
+		for _, m := range methods {
+			register(m)
+		}
+	}
 	for _, m := range vfxMethods {
 		register(m)
 	}
@@ -100,6 +105,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 		register(method{op, inspectComponents})
 	}
 	if mode == "editor" {
+		caps = append(caps, "material.live")
 		caps = append(caps, "viewport", "capture", "actions", "ui.preview", "vfx.live")
 		register(previewLayout)
 		register(table("vfx.context", session.Command, "kaiju.vfx.context{entity='stage-entity-id',joint='12',volume=true} follows an entity or animated joint in the active VFX workspace. Omit entity to use world origin. Joint ID is an optional string. Volume defaults to false. Preview only.", effectCall))
@@ -110,11 +116,11 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 		ops = append(ops, editorOperations...)
 	}
 	w := &workspace{a: a, p: p, variants: map[string]variation{}, methods: methods, display: rendering.DefaultViewportDisplay()}
-	w.fx.live = mode == "editor"
+	w.live = mode == "editor"
 	s := session.Session{Mode: mode, Capabilities: caps, Operations: ops, Begin: func(ctx context.Context) session.Batch { return &batch{workspace: w, ctx: ctx} }}
 	if live, ok := a.(interface {
 		Capture(context.Context, Args) (mcp.Result, error)
-	}); ok && w.fx.live {
+	}); ok && w.live {
 		s.Capture = func(ctx context.Context, a Args) (mcp.Result, error) {
 			if _, supplied := a["variationData"]; supplied {
 				return mcp.Result{}, errors.New("use a named variation")
@@ -140,9 +146,11 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 		s.Operations = append(s.Operations, session.Operation{Name: "capture", Usage: "Use target viewport for a Vulkan scene with the session grid and environment, production for the clean scene, or a windowless Vulkan geometry preview. Choose target geometry, material (first texture and tint), depth, object_ids, normals, lighting or wireframe. Optional width, height, camera, eye, lookAt, variation and time in clip seconds. Target vfx gives a CPU sprite diagnostic of the current preview, path or variation. Use time or times and columns, optional layer, parameters table or trigger at tick zero."})
 	}
 	if capture := s.Capture; capture != nil {
+		s.Capabilities = append(s.Capabilities, "material.capture")
 		s.Capabilities = append(s.Capabilities, "vfx.direction", "vfx.temporal")
 		for i := range s.Operations {
 			if s.Operations[i].Name == "capture" {
+				s.Operations[i].Usage += " Target studio captures the live Material Studio preview. Headless renders the preview or a named material variation on a temporary Vulkan stage. Use shots={{rig='daylight'},{variation='Frost',rig='night'}} and columns for up to eight headless studio views."
 				s.Operations[i].Usage += " With vfx.direction, kaiju.render.capture{target='vfx',time=1,autoFrame=true,shots={{yaw=0},{yaw=90,studio='day'}}} compares 1..16 views, parameter overrides or variations. Use flipbook={start=1,duration=2,frames=16,blend=3} instead to bake a loop. Live shots support profileFrames and gpuBudgetMs."
 				s.Operations[i].Usage += " Use temporal={loop=true,compare='Mobile'} with increasing times to check motion, flicker, brightness, loop transitions and optional variation differences. Use temporal={loop=true} on a flipbook to measure the baked atlas."
 			}
@@ -162,6 +170,8 @@ type variation struct {
 	source, version string
 }
 type workspace struct {
+	live          bool
+	studio        materialSession
 	display       rendering.ViewportDisplay
 	previewLights *lightDraft
 	fx            effectSession
@@ -171,6 +181,9 @@ type workspace struct {
 	methods       map[string]method
 }
 type batch struct {
+	material materialDraft
+	// A draft can queue one publication, executed only after a successful script.
+	publish        func() (any, error)
 	viewport       *viewportDraft
 	light          *lightDraft
 	savingLighting bool
@@ -207,7 +220,7 @@ func (b *batch) Call(name string, a Args) (any, error) {
 		b.aborted = true
 		return true, nil
 	}
-	if b.action != "" || b.discard != "" || b.write != nil || b.effect.commit != nil {
+	if b.action != "" || b.discard != "" || b.write != nil || b.publish != nil {
 		return nil, errors.New("queue the content, UI or history action last in its own script")
 	}
 	switch name {
@@ -321,10 +334,10 @@ func (b *batch) Commit() error {
 		return errors.New("transaction aborted")
 	}
 	if d := b.viewport; d != nil && d.display != d.before.Configured {
-		if b.fx.live {
+		if b.live {
 			// A live display and a stage edit have different commit points.
 			// Refuse to partially apply either if the other could fail.
-			if b.independent() != nil || b.write != nil || b.action != "" || b.discard != "" || b.effect.commit != nil || (b.light != nil && b.light.changed) {
+			if b.independent() != nil || b.write != nil || b.action != "" || b.discard != "" || b.publish != nil || (b.light != nil && b.light.changed) {
 				return errors.New("preview the editor viewport separately from other changes")
 			}
 			_, err := b.a.Invoke(b.ctx, "viewport.configure", Args{"before": d.before, "display": d.display})
@@ -347,23 +360,23 @@ func (b *batch) commitChanges() error {
 		if err := b.independent(); err != nil {
 			return err
 		}
-		if b.action != "" || b.effect.commit != nil {
+		if b.action != "" || b.publish != nil {
 			return errors.New("preview lighting separately")
 		}
-		if b.fx.live {
+		if b.live {
 			if _, err := b.a.Invoke(b.ctx, "render.configure", Args{"lighting": b.light.config, "before": b.base.Lighting}); err != nil {
 				return err
 			}
 		}
-		if !b.fx.live {
+		if !b.live {
 			b.previewLights = b.light
 		}
 	}
-	if b.effect.commit != nil {
+	if b.publish != nil {
 		if err := b.ctx.Err(); err != nil {
 			return err
 		}
-		v, err := b.effect.commit()
+		v, err := b.publish()
 		b.result = v
 		return err
 	}

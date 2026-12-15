@@ -77,3 +77,14 @@ return {state=g.timeline{id=clip.id},entity=g.find(clip.id)}
 `game.timeline` reports the ID, clip name, duration, playhead time, mode, speed and playing state. `game.seek` pauses on the requested clip time, including its exact endpoint. `game.play` resumes or restarts a completed `once` clip. `game.pause_timeline` pauses that clip alone. The global simulation pause overrides playback. Use `game.step` to advance by fixed ticks, then `game.resume` to return to real time. Input recordings include steps and input events. Reissue timeline controls separately before replay.
 
 Transform keyframes are stored in the stage's `TimelineEntityData` binding. The same sampler runs in exported games and in the authoring API. Game code can retrieve the player with `engine_entity_data_tween_transform.TimelineFor(entity)` on the host thread. Embedded skeletal tracks remain part of the source mesh. The `animation` component selects a mesh animation using `MeshId` and `AnimName`. The transform timeline API leaves those bone tracks intact.
+
+Stage, Material Studio and game playback share the skeletal channel sampler.
+glTF and GLB imports preserve `STEP`, `LINEAR` and `CUBICSPLINE` translation,
+rotation and scale keys. Each channel follows its own key times and holds its
+nearest endpoint outside that range. Cubic tangents are derivatives per second.
+Rotation splines interpolate the four authored quaternion components and
+normalize the resulting rotation.
+
+If a mesh was imported before cubic support, reimport the original source to
+recover its tangents. Older archives may contain only linear keys or may have
+lost the original derivatives. Saving those archives again cannot restore them.

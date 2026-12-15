@@ -21,7 +21,7 @@ import (
 func init() { tests["vfx-gallery"] = testVFXGallery }
 
 func testVFXGallery(host *engine.Host) {
-	ed, err := newRenderGraphWorkspaceTestEditor(host)
+	ed, err := newWorkspaceTestEditorWithStageView(host)
 	if err != nil {
 		panic(err)
 	}

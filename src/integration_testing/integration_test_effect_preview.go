@@ -17,7 +17,7 @@ func init() { tests["effect-preview"] = testEffectPreview }
 
 // Exercise the actual workspace and its file watcher using an isolated project.
 func testEffectPreview(host *engine.Host) {
-	ed, err := newRenderGraphWorkspaceTestEditor(host)
+	ed, err := newWorkspaceTestEditorWithStageView(host)
 	if err != nil {
 		panic(err)
 	}

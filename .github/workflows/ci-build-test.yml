@@ -133,7 +133,11 @@ jobs:
           Write-Host "✅ Added C:\msys64\mingw64\bin to PATH"
 
 
-      - name: Test desktop bindings and optional packages
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Test desktop bindings, materials and optional packages
         working-directory: src
         shell: bash
         run: bash ../.github/scripts/test-desktop.sh
@@ -263,6 +267,7 @@ jobs:
           ./setup-env.sh
           echo "VULKAN_SDK=$HOME/VulkanSDK/${VULKAN_SDK_VERSION}/macOS" >> $GITHUB_ENV
           echo "VK_SDK_PATH=$HOME/VulkanSDK/${VULKAN_SDK_VERSION}" >> $GITHUB_ENV
+          echo "$HOME/VulkanSDK/${VULKAN_SDK_VERSION}/macOS/bin" >> "$GITHUB_PATH"
 
       - name: Verify Vulkan SDK installation
         run: |
@@ -271,7 +276,11 @@ jobs:
           echo "VK_SDK_PATH: $VK_SDK_PATH"
           echo "VULKAN_SDK: $VULKAN_SDK"
 
-      - name: Test desktop bindings and optional packages
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Test desktop bindings, materials and optional packages
         working-directory: src
         shell: bash
         run: bash ../.github/scripts/test-desktop.sh
@@ -371,10 +380,21 @@ jobs:
           echo "VK_SDK_PATH: $VK_SDK_PATH"
           echo "VULKAN_SDK: $VULKAN_SDK"
 
-      - name: Test desktop bindings and optional packages
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Test desktop bindings, materials and optional packages
         working-directory: src
         shell: bash
         run: bash ../.github/scripts/test-desktop.sh
+
+      - name: Cross-compile material and rendering packages for Android ARM64
+        working-directory: src
+        env:
+          GOOS: android
+          GOARCH: arm64
+        run: go build ./materials ./rendering/materialbuild ./rendering
 
       - name: Test Vulkan without CGO
         working-directory: ./src

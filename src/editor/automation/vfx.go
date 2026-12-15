@@ -49,7 +49,6 @@ type effectSnapshot struct {
 }
 
 type effectSession struct {
-	live     bool
 	preview  effectSnapshot
 	options  Args
 	variants map[string]effectSnapshot
@@ -59,11 +58,10 @@ type effectBatch struct {
 	effectSnapshot
 	project     *Document
 	fromPreview bool
-	commit      func() (any, error)
 }
 
 func (b *batch) currentEffect() (Args, error) {
-	if !b.fx.live {
+	if !b.live {
 		if b.fx.preview.Data == nil {
 			return nil, errors.New("no VFX preview, use vfx.create or vfx.open and vfx.preview first")
 		}
@@ -249,7 +247,7 @@ func effectCall(b *batch, name string, a Args) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		e.commit = func() (any, error) {
+		b.publish = func() (any, error) {
 			if !b.p.Save {
 				return nil, errors.New("save permission required")
 			}
@@ -297,7 +295,7 @@ func effectCall(b *batch, name string, a Args) (any, error) {
 		if !found || a["revision"] != nil && a["revision"] != snap.Revision() {
 			return nil, errors.New("unknown or changed VFX variation")
 		}
-		e.commit = func() (any, error) { delete(b.fx.variants, k); return Args{"discarded": k}, nil }
+		b.publish = func() (any, error) { delete(b.fx.variants, k); return Args{"discarded": k}, nil }
 	} else {
 		if found || len(b.fx.variants) >= 8 {
 			return nil, errors.New("discard an existing VFX variation first (8 unique names maximum)")
@@ -305,7 +303,7 @@ func effectCall(b *batch, name string, a Args) (any, error) {
 		if e.Data == nil {
 			return nil, errors.New("load a VFX draft before storing a variation")
 		}
-		e.commit = func() (any, error) {
+		b.publish = func() (any, error) {
 			if b.fx.variants == nil {
 				b.fx.variants = map[string]effectSnapshot{}
 			}
@@ -324,7 +322,7 @@ func (b *batch) previewEffect(name string, a Args) (any, error) {
 		case "time", "playing", "solo", "moving", "trigger", "parameters":
 			opts[key] = value
 		case "resolution", "overdraw", "qualityPercent":
-			if !b.fx.live {
+			if !b.live {
 				return nil, fmt.Errorf("VFX %s requires a live editor preview", key)
 			}
 			opts[key] = value
@@ -354,7 +352,7 @@ func (b *batch) previewEffect(name string, a Args) (any, error) {
 	if e.Data == nil {
 		return nil, errors.New("use vfx.create, vfx.open or vfx.current before previewing")
 	}
-	if b.fx.live {
+	if b.live {
 		opts["data"], opts["baseline"], opts["revision"] = e.Data, e.Baseline, e.editorRevision
 		opts["path"], opts["id"] = e.Path, e.ID
 		b.action, b.params = name, opts
@@ -404,7 +402,7 @@ func (b *batch) previewEffect(name string, a Args) (any, error) {
 			moving, _ = b.fx.options["moving"].(bool)
 		}
 		opts["moving"], opts["trigger"] = moving, trigger
-		e.commit = func() (any, error) {
+		b.publish = func() (any, error) {
 			b.fx.preview, b.fx.options = e.effectSnapshot, opts
 			return Args{"target": "vfx", "time": opts["time"], "moving": moving, "trigger": trigger, "overrides": values.Clone(), "revision": e.Revision()}, nil
 		}

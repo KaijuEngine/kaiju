@@ -18,7 +18,7 @@ import (
 
 func init() {
 	tests["lighting-workspace"] = func(host *engine.Host) {
-		ed, err := newRenderGraphWorkspaceTestEditor(host)
+		ed, err := newWorkspaceTestEditorWithStageView(host)
 		if err != nil {
 			panic(err)
 		}

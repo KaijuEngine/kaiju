@@ -83,7 +83,12 @@ func (d *Document) propertyInstance(e *entity) (*rendering.PropertyDrawInstance,
 		return nil, err
 	}
 	var sh rendering.ShaderData
-	if err := lookup(m.Shader, "Shader", &sh); err != nil {
+	if m.Program != nil {
+		if err := m.ValidateProgram(); err != nil {
+			return nil, err
+		}
+		sh = m.Program.Surface.Shader
+	} else if err := lookup(m.Shader, "Shader", &sh); err != nil {
 		return nil, err
 	}
 	if len(sh.Properties) == 0 {

@@ -9,11 +9,14 @@ import (
 	"image"
 	"image/draw"
 	"io"
+	"strings"
 
+	ms "kaijuengine.com/editor/authoring/materialstudio"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/textures"
 )
 
 // The preview uses the first material sampler, with a stage texture override
@@ -33,7 +36,7 @@ func (s *previewScene) material(d *Document, e *stages.EntityDescription) (previ
 			}
 			defer file.Close()
 			var data rendering.MaterialData
-			if err := json.NewDecoder(io.LimitReader(file, 1<<20)).Decode(&data); err != nil {
+			if err := json.NewDecoder(io.LimitReader(file, 128<<20)).Decode(&data); err != nil {
 				return mat, err
 			}
 			mat.lit = data.IsLit
@@ -102,11 +105,32 @@ func (s *previewScene) textures(ctx context.Context, d *Document) ([]uint32, err
 }
 
 func appendTexture(d *Document, atlas []uint32, key string) ([]uint32, error) {
-	file, err := sourceFile(d, key, "Texture")
+	if textures.IsEmbeddedBaked(key) {
+		raw, err := textures.EmbeddedBaked(key)
+		if err != nil {
+			return nil, err
+		}
+		return appendBakedTexture(atlas, raw)
+	}
+	file, err := sourceFile(d, ms.TextureID(key), "Texture")
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
+	var prefix [12]byte
+	if _, err = io.ReadFull(file, prefix[:]); err != nil {
+		return nil, err
+	}
+	if _, err = file.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	if strings.HasPrefix(key, textures.BakedData) || textures.IsKTX(prefix[:]) {
+		raw, err := io.ReadAll(io.LimitReader(file, (128<<20)+256))
+		if err != nil {
+			return nil, err
+		}
+		return appendBakedTexture(atlas, raw)
+	}
 	cfg, _, err := image.DecodeConfig(io.LimitReader(file, 1<<20))
 	if err != nil {
 		return nil, err
@@ -126,9 +150,28 @@ func appendTexture(d *Document, atlas []uint32, key string) ([]uint32, error) {
 	}
 	img := image.NewNRGBA(image.Rect(0, 0, cfg.Width, cfg.Height))
 	draw.Draw(img, img.Bounds(), src, src.Bounds().Min, draw.Src)
-	atlas = append(atlas, uint32(cfg.Width), uint32(cfg.Height))
+	return appendPreviewPixels(atlas, img), nil
+}
+
+func appendBakedTexture(atlas []uint32, raw []byte) ([]uint32, error) {
+	w, h, _, err := textures.BakedInfo(raw)
+	if err != nil {
+		return nil, err
+	}
+	if w*h > 8<<20-len(atlas)-2 {
+		return nil, errors.New("preview exceeds the 8 megapixel texture budget")
+	}
+	img, err := textures.BakedThumbnail(raw)
+	if err != nil {
+		return nil, err
+	}
+	return appendPreviewPixels(atlas, img), nil
+}
+
+func appendPreviewPixels(atlas []uint32, img *image.NRGBA) []uint32 {
+	atlas = append(atlas, uint32(img.Rect.Dx()), uint32(img.Rect.Dy()))
 	for i := 0; i < len(img.Pix); i += 4 {
 		atlas = append(atlas, binary.LittleEndian.Uint32(img.Pix[i:]))
 	}
-	return atlas, nil
+	return atlas
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -26,7 +27,14 @@ type ShaderProperty struct {
 	Color    bool
 	Default  []float64
 	Active   bool
+	// Parameter IDs come from the material document. Legacy shader properties
+	// use their vertex locations as IDs. Booleans travel as uint attributes.
+	Parameter bool `json:",omitempty"`
+	Boolean   bool `json:",omitempty"`
 }
+
+// Matrix columns use an unambiguous suffix outside the document ID alphabet.
+var parameterID = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]*(\[[0-3]\])?$`)
 
 func cloneProperties(src []ShaderProperty) []ShaderProperty {
 	out := slices.Clone(src)
@@ -82,9 +90,6 @@ func (d *ShaderData) resolveProperties() error {
 	}
 	d.PropertyVersion = ShaderPropertyVersion
 	data := d.Compile()
-	if len(data.DrawBuffers()) != 0 {
-		return fmt.Errorf("custom storage buffers require an explicit draw instance type")
-	}
 	fields := data.Properties
 	for i := range fields {
 		fields[i].Active = false
@@ -126,6 +131,11 @@ func (d *ShaderData) resolveProperties() error {
 }
 
 func (sd *ShaderDataCompiled) validateProperties() error {
+	if len(sd.Responses) > 0 {
+		if err := sd.validateResponses(); err != nil {
+			return err
+		}
+	}
 	if !sd.UsesProperties() {
 		return nil
 	}
@@ -133,8 +143,12 @@ func (sd *ShaderDataCompiled) validateProperties() error {
 	// draw record of the original material.
 	if sd.PropertyVersion != ShaderPropertyVersion || sd.LayoutVersion != ShaderLayoutVersion ||
 		stockInstanceLayout(sd.DrawInstanceDataName()) != nil ||
-		sd.IsCompute() || sd.SelectLayout("Vertex") == nil || len(sd.DrawBuffers()) != 0 {
+		sd.IsCompute() || sd.SelectLayout("Vertex") == nil {
 		return fmt.Errorf("unsupported property schema version %d or draw type %q", sd.PropertyVersion, sd.DrawInstanceDataName())
+	}
+	if b := sd.DrawBuffers(); len(b) != 0 && (len(b) != 1 || b[0].Binding != jointBinding ||
+		!b[0].NonWritable || b[0].Count != 1 || !isJointBlock(b[0].Block)) {
+		return fmt.Errorf("custom storage buffers require an explicit draw instance type")
 	}
 	r := sd.InstanceLayout
 	// Bound the allocation even for an asset with forged offsets or stride.
@@ -145,12 +159,15 @@ func (sd *ShaderDataCompiled) validateProperties() error {
 		return err
 	}
 	var seen [maxAttributeSlots]bool
+	ids := make(map[string]bool, len(sd.Properties))
 	for _, p := range sd.Properties {
-		if p.Location < 12 || p.Location >= maxAttributeSlots || seen[p.Location] || p.ID != fmt.Sprintf("loc%d", p.Location) {
+		validID := p.Parameter && parameterID.MatchString(p.ID) || !p.Parameter && p.ID == fmt.Sprintf("loc%d", p.Location)
+		if p.Location < 12 || p.Location >= maxAttributeSlots || seen[p.Location] || !validID || ids[p.ID] {
 			return fmt.Errorf("invalid or duplicate shader property %q at location %d", p.ID, p.Location)
 		}
+		ids[p.ID] = true
 		seen[p.Location] = true
-		if strings.TrimSpace(p.Label) == "" || p.Color && p.Type != "vec4" {
+		if strings.TrimSpace(p.Label) == "" || p.Color && p.Type != "vec4" && p.Type != "vec3" || p.Boolean && p.Type != "uint" {
 			return fmt.Errorf("invalid label or control for %s", p.ID)
 		}
 		if !slices.ContainsFunc(r.Attributes, func(a ShaderInstanceAttribute) bool { return a.Location == p.Location && a.Type == p.Type }) {
@@ -162,6 +179,9 @@ func (sd *ShaderDataCompiled) validateProperties() error {
 		}
 		if p.Active != (l != nil) {
 			return fmt.Errorf("property %s activity does not match the vertex interface", p.ID)
+		}
+		if len(p.Default) != propertyWidth(p.Type) {
+			return fmt.Errorf("default for %s does not match %s", p.ID, p.Type)
 		}
 		if _, err := p.encode(p.Default); err != nil {
 			return fmt.Errorf("default for %s: %w", p.ID, err)
@@ -185,7 +205,10 @@ func (p ShaderProperty) encode(raw any) ([4]uint32, error) {
 	width := propertyWidth(p.Type)
 	v := reflect.ValueOf(raw)
 	array := v.Kind() == reflect.Array || v.Kind() == reflect.Slice
-	if width == 0 || (array && v.Len() != width) || (!array && width != 1) {
+	// A material Color stores linear RGB. Editor colors and their serialized
+	// form include alpha, which belongs to the separate opacity input.
+	rgba := p.Color && width == 3 && array && v.Len() == 4
+	if width == 0 || (array && v.Len() != width && !rgba) || (!array && width != 1) {
 		return words, fmt.Errorf("%s expects %s with %d components", p.ID, p.Type, width)
 	}
 	for i := range width {
@@ -198,6 +221,13 @@ func (p ShaderProperty) encode(raw any) ([4]uint32, error) {
 		}
 		var n float64
 		switch item.Kind() {
+		case reflect.Bool:
+			if !p.Boolean {
+				return words, fmt.Errorf("%s component %d must be numeric", p.ID, i)
+			}
+			if item.Bool() {
+				n = 1
+			}
 		case reflect.Float32, reflect.Float64:
 			n = item.Float()
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -214,6 +244,9 @@ func (p ShaderProperty) encode(raw any) ([4]uint32, error) {
 			}
 			words[i] = uint32(int32(n))
 		case "uint":
+			if p.Boolean && n != 0 && n != 1 {
+				return words, fmt.Errorf("%s expects a boolean", p.ID)
+			}
 			if n < 0 || n > math.MaxUint32 || n != math.Trunc(n) {
 				return words, fmt.Errorf("%s expects an unsigned 32-bit integer", p.ID)
 			}
@@ -245,6 +278,9 @@ func (p ShaderProperty) decode(words []uint32) any {
 	case "vec2":
 		return matrix.Vec2{v[0], v[1]}
 	case "vec3":
+		if p.Color {
+			return matrix.Color{float32(v[0]), float32(v[1]), float32(v[2]), 1}
+		}
 		return matrix.Vec3{v[0], v[1], v[2]}
 	}
 	if p.Color {

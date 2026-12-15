@@ -12,6 +12,7 @@ import (
 	"image"
 	"image/draw"
 	"io"
+	"strings"
 	"sync"
 	"uuid"
 
@@ -42,6 +43,7 @@ type Texture struct {
 	pendingDataMutex  sync.Mutex
 	pendingData       *textures.TextureData
 	hasTransparency   transparencyReadState
+	grayView          bool
 }
 
 func TextureKeys(textures []*Texture) []string {
@@ -57,24 +59,18 @@ func NewTexture(assetDb assets.Database, key string, filter textures.Filter) (*T
 	defer tracing.NewRegion("rendering.NewTexture").End()
 	key = selectKey(key)
 	tex := &Texture{Key: key, Filter: filter}
-	if assetDb.Exists(key) {
-		if imgBuff, err := assetDb.Read(key); err != nil {
-			return nil, err
-		} else if len(imgBuff) == 0 {
-			return nil, errors.New("no data in texture")
-		} else {
-			tex.create(imgBuff)
-			return tex, nil
-		}
-	} else {
-		return nil, errors.New("texture does not exist")
+	if err := tex.Reload(assetDb); err != nil {
+		return nil, err
 	}
+	return tex, nil
 }
 
 func NewTextureFromImage(key string, data []byte, filter textures.Filter) (*Texture, error) {
 	defer tracing.NewRegion("rendering.NewTextureFromImage").End()
 	tex := &Texture{Key: key, Filter: filter}
-	tex.create(data)
+	if err := tex.create(data); err != nil {
+		return nil, err
+	}
 	return tex, nil
 }
 
@@ -82,7 +78,9 @@ func NewTextureFromMemory(key string, data []byte, width, height int, filter tex
 	defer tracing.NewRegion("rendering.NewTextureFromMemory").End()
 	key = selectKey(key)
 	tex := &Texture{Key: key, Filter: filter}
-	tex.create(data)
+	if err := tex.create(data); err != nil {
+		return nil, err
+	}
 	if tex.Width == 0 {
 		tex.Width = width
 	}
@@ -95,6 +93,19 @@ func NewTextureFromMemory(key string, data []byte, width, height int, filter tex
 func TexturePixelsFromAsset(assetDb assets.Database, key string) (textures.TextureData, error) {
 	defer tracing.NewRegion("rendering.TexturePixelsFromAsset").End()
 	key = selectKey(key)
+	if textures.IsEmbeddedBaked(key) || strings.HasPrefix(key, textures.BakedData) {
+		var raw []byte
+		var err error
+		if id, ok := strings.CutPrefix(key, textures.BakedData); ok {
+			raw, err = assetDb.Read(id)
+		} else {
+			raw, err = textures.EmbeddedBaked(key)
+		}
+		if err != nil {
+			return textures.TextureData{}, err
+		}
+		return textures.ReadBaked(raw)
+	}
 	if assetDb.Exists(key) {
 		if imgBuff, err := assetDb.Read(key); err != nil {
 			return textures.TextureData{}, err
@@ -110,18 +121,17 @@ func TexturePixelsFromAsset(assetDb assets.Database, key string) (textures.Textu
 
 func (t *Texture) Reload(assetDb assets.Database) error {
 	defer tracing.NewRegion("Texture.Reload").End()
-	t.TextureId = TextureId{}
-	if assetDb.Exists(t.Key) {
-		if imgBuff, err := assetDb.Read(t.Key); err != nil {
-			return err
-		} else if len(imgBuff) == 0 {
-			return errors.New("no data in texture")
-		} else {
-			t.create(imgBuff)
-			return nil
-		}
+	d, err := TexturePixelsFromAsset(assetDb, t.Key)
+	if err != nil {
+		return err
 	}
-	return errors.New("texture does not exist")
+	t.pendingDataMutex.Lock()
+	defer t.pendingDataMutex.Unlock()
+	t.TextureId = TextureId{Width: d.Width, Height: d.Height}
+	t.grayView = false
+	t.hasTransparency = transparencyReadStateNone
+	t.pendingData = &d
+	return nil
 }
 
 func (t *Texture) ReadPendingDataForTransparency() bool {
@@ -135,6 +145,10 @@ func (t *Texture) ReadPendingDataForTransparency() bool {
 		return false
 	}
 	t.hasTransparency = transparencyReadStateRead
+	if t.pendingData.InputType == textures.FileFormatKTX || t.pendingData.Format == textures.TextureColorFormatLuminance {
+		// Baked data and painted masks do not encode UI coverage.
+		return false
+	}
 	for i := 0; i < len(t.pendingData.Mem); i += 4 {
 		if t.pendingData.Mem[i] != 255 {
 			t.hasTransparency = transparencyReadStateFound
@@ -167,6 +181,7 @@ func (t *Texture) ReadPixel(app *GPUApplication, x, y int) matrix.Color {
 	return app.FirstInstance().PrimaryDevice().TextureReadPixel(t, x, y)
 }
 
+// ReadAllPixels returns tightly packed texels in the device format, like ReadPixelRegion.
 func (t *Texture) ReadAllPixels(app *GPUApplication) ([]byte, error) {
 	defer tracing.NewRegion("Texture.ReadPixel").End()
 	return app.FirstInstance().PrimaryDevice().TextureRead(t)
@@ -180,6 +195,47 @@ func (t *Texture) ReadPixelRegion(app *GPUApplication, rect matrix.Vec4i) ([]byt
 func (t *Texture) WritePixels(device *GPUDevice, requests []GPUImageWriteRequest) {
 	defer tracing.NewRegion("Texture.WritePixels").End()
 	device.TextureWritePixels(t, requests)
+}
+
+// WriteMask applies a tightly packed, one-byte-per-texel rectangle. The first
+// upload may still be waiting for the frame's texture budget when another
+// stroke arrives. In that case patch the pending pixels before submission.
+func (t *Texture) WriteMask(device *GPUDevice, rect image.Rectangle, pixels []byte) error {
+	t.pendingDataMutex.Lock()
+	defer t.pendingDataMutex.Unlock()
+	if rect.Empty() || !rect.In(image.Rect(0, 0, t.Width, t.Height)) || len(pixels) != rect.Dx()*rect.Dy() {
+		return errors.New("invalid mask update")
+	}
+	if d := t.pendingData; d != nil && d.Format == textures.TextureColorFormatLuminance {
+		for y := rect.Min.Y; y < rect.Max.Y; y++ {
+			copy(d.Mem[y*t.Width+rect.Min.X:], pixels[:rect.Dx()])
+			pixels = pixels[rect.Dx():]
+		}
+		return nil
+	}
+	if !t.grayView || !t.TextureId.IsValid() || device == nil {
+		return errors.New("mask texture unavailable")
+	}
+	t.WritePixels(device, []GPUImageWriteRequest{{
+		Region: matrix.Vec4i{int32(rect.Min.X), int32(rect.Min.Y), int32(rect.Dx()), int32(rect.Dy())},
+		Pixels: pixels,
+	}})
+	return nil
+}
+
+// NewMaskTexture takes ownership of a complete grayscale upload. The cache
+// key can stay constant as the mask changes independently of saved assets.
+func NewMaskTexture(key string, width, height int, filter textures.Filter, pixels []byte) (*Texture, error) {
+	if width <= 0 || height <= 0 || len(pixels)/width != height || len(pixels)%width != 0 {
+		return nil, errors.New("invalid mask dimensions")
+	}
+	return &Texture{
+		Key: key, Filter: filter, TextureId: TextureId{Width: width, Height: height},
+		pendingData: &textures.TextureData{
+			Width: width, Height: height, Mem: pixels, InputType: textures.FileFormatPng,
+			Format: textures.TextureColorFormatLuminance, InternalFormat: textures.TextureInputTypeR8, Type: textures.TextureMemTypeUnsignedByte,
+		},
+	}, nil
 }
 
 func (t *Texture) Size() matrix.Vec2 {
@@ -217,26 +273,18 @@ func readImageTextureData(mem []byte, inputType textures.TextureFileFormat, deco
 	return res
 }
 
-func (t *Texture) createData(imgBuff []byte, overrideWidth, overrideHeight int, key string) textures.TextureData {
-	inputType := textures.InferFileFormat(key, imgBuff)
-	data, _ := textures.ReadImage(imgBuff, inputType)
-	if data.Width == 0 {
-		data.Width = overrideWidth
+func (t *Texture) create(imgBuff []byte) error {
+	data, err := textures.ReadImage(imgBuff, textures.InferFileFormat(t.Key, imgBuff))
+	if err != nil {
+		return err
 	}
-	if data.Height == 0 {
-		data.Height = overrideHeight
-	}
-	return data
-}
-
-func (t *Texture) create(imgBuff []byte) {
-	data := t.createData(imgBuff, 0, 0, t.Key)
 	t.pendingDataMutex.Lock()
 	t.pendingData = &data
 	t.hasTransparency = transparencyReadStateNone
 	t.pendingDataMutex.Unlock()
 	t.Width = data.Width
 	t.Height = data.Height
+	return nil
 }
 
 func (t *Texture) delayedCreate(device *GPUDevice, batch *TextureUploadBatch) {

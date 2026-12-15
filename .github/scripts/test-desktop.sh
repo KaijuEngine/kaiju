@@ -1,6 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Keep Naga outside the checkout and require real SPIR-V validation on each OS.
+# The standalone WGSL and GLSL compute outputs both run through Vulkan here.
+cp -R ../.github/scripts/naga "$RUNNER_TEMP/material-naga"
+npm ci --prefix "$RUNNER_TEMP/material-naga" --ignore-scripts --no-audit --no-fund
+
+# Git Bash prepends its UCRT runtime DLLs to PATH. Loading those alongside
+# MSYS2's MinGW64 lavapipe can corrupt the heap on the first compute dispatch.
+vulkan_path="$PATH"
+if [[ "$RUNNER_OS" == Windows ]]; then
+  loader="$(cygpath -u "$KAIJU_VULKAN_LOADER")"
+  vulkan_path="${loader%/*}:$PATH"
+fi
+PATH="$vulkan_path" NAGA_WASI="$RUNNER_TEMP/material-naga/node_modules/naga-wasi-cli/bin/naga.mjs" \
+  KAIJU_REQUIRE_SHADER_TOOLS=1 KAIJU_TEST_VULKAN=1 \
+  go test -count=1 -v ./materials ./rendering/materialbuild ./rendering/offscreen ./editor/authoring/materialstudio
+
+# Exercise the shared clip sampler, skin buffer layout and Studio preview
+# on native desktop runners, including hosts without a physical stylus.
+go test -count=1 ./rendering/loaders/... ./framework ./rendering ./registry/shader_data_registry
+go test -count=1 -tags=debug,editor,filedrop,rawsrc \
+  -run 'TestStudioPose|TestPaintFit|TestPreviewMask|TestMaterialPaintRegionMCP' \
+  ./editor/authoring ./editor/editor_workspace/material_workspace ./editor/automation
+
 go test -tags=filedrop ./editor/internal/gobuild ./platform/windowing/... ./platform/filesystem ./platform/chrono ./platform/hid ./localization ./platform/power
 # Headless UI tests: layout, input, and the guards that keep idle and
 # layout-only frames free of heap allocations.

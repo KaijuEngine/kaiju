@@ -1,0 +1,77 @@
+package automation
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func TestStudioBuildInspection(t *testing.T) {
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{}).Handler()
+	run(t, h, `
+ local m=kaiju.material
+ for _,p in ipairs(m.library().presets) do
+  local check=m.validate{preset=p.id}
+  assert(check.valid and #check.diagnostics==0,p.id)
+ end
+ local p=m.profile{preset="pbr"}
+ assert(p.instructions>0 and p.textureSamples==4 and p.uniformBytes>0)
+ assert(p.stages.fragment.operations.sample==4 and #p.variants==2)
+ assert(m.profile{preset="heat"}.stages.fragment.operations.scene_color>0)
+ for _,backend in ipairs({"glsl","wgsl","mesh"}) do
+  local c=m.compile{backend=backend,preset="unlit",stage="fragment"}
+  assert(c.backend==backend and not c.stages.vertex)
+  assert(#c.stages.fragment.code>20 and next(c.stages.fragment.lines))
+ end
+ assert(not pcall(m.compile,{preset="pbr",backend="bogus"}))
+ assert(not pcall(m.compile,{preset="toon",stage="compute"}))
+ assert(not pcall(m.compile,{preset="toon",pass="shadow"}))
+ assert(not pcall(m.compile,{preset="toon",backend="wgsl",pass="picking"}))
+ m.create{preset="toon"}
+ m.patch{edits={{op="settings",settings={shadows=true}}}}
+ assert(#m.profile().variants==3)
+ local fragment=m.compile{}.stages.fragment.code
+ for _,pass in ipairs({"picking","shadow"}) do
+  local c=m.compile{pass=pass}
+  assert(c.pass==pass and c.stages.fragment.code~=fragment and c.stages.vertex)
+ end
+ assert(not pcall(m.validate,{preset="pbr",bogus=true}))
+ m.create{preset="toon-glass"}
+ m.patch{edits={{op="settings",settings={shadows=true}}}}
+ local v=m.validate()
+ assert(not v.valid and v.diagnostics[1].path=="shadows")
+ m.create{preset="unlit"}
+ m.patch{edits={{op="set",id="baseMap",asset="missing-id"}}}
+ v=m.validate()
+ assert(not v.valid and v.diagnostics[1].path=="parameters/baseMap")`)
+	// The read-only MCP endpoint must expose the same source and stage keys.
+	raw, _ := json.Marshal(Args{"query": "material.compile", "params": Args{"preset": "unlit", "backend": "wgsl"}})
+	r, err := h(t.Context(), "inspect", raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := json.Marshal(r.Data)
+	for _, key := range []string{"@fragment", "@vertex", "nodes/base", "revision"} {
+		if !strings.Contains(string(data), key) {
+			t.Fatalf("missing %s in WGSL response: %s", key, data)
+		}
+	}
+}
+
+func TestStudioBuildDiagnosticOrigins(t *testing.T) {
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{}).Handler()
+	run(t, h, `local m=kaiju.material
+ local d=m.create{preset="unlit"}
+ local source=d.source
+ assert(m.validate{source=source}.valid)
+ source.routes={{target="missing",pin=0,position={2,3}}}
+ assert(not m.validate{source=source}.valid and not pcall(m.create,{source=source}))
+ source.routes=nil
+ table.insert(source.document.nodes,{id="broken",op="add",args={"unknown","other"}})
+ local v=m.validate{source=source}
+ assert(not v.valid and string.find(v.diagnostics[1].path,"broken") and #v.diagnostics[1].message>0)
+ assert(not pcall(m.validate,{source=source,preset="toon"}))
+ assert(m.validate().valid and m.inspect().revision==d.revision)`)
+}

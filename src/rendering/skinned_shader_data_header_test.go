@@ -48,10 +48,14 @@ func TestSkinnedShaderDataHeaderNamedData(t *testing.T) {
 	if header.HasBones() {
 		t.Fatalf("empty header should not have bones")
 	}
-	if header.SkinNamedDataInstanceSize() != int(unsafe.Sizeof(header.jointTransforms)) {
+	if header.SkinNamedDataInstanceSize() != 0 || header.SkinNamedDataPointer() != nil {
+		t.Fatal("empty rig should have no matrix data")
+	}
+	header.CreateBones([]int32{1, 2, 3})
+	if header.SkinNamedDataInstanceSize() != 3*mat4Size {
 		t.Fatalf("SkinNamedDataInstanceSize = %d", header.SkinNamedDataInstanceSize())
 	}
-	if header.SkinNamedDataPointer() != unsafe.Pointer(&header.jointTransforms) {
+	if header.SkinNamedDataPointer() != unsafe.Pointer(&header.jointTransforms[0]) {
 		t.Fatalf("SkinNamedDataPointer should point at jointTransforms")
 	}
 }

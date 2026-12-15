@@ -1,5 +1,5 @@
 // Package shader_output publishes validated shader builds to a project's
-// content database. Shader Designer and Render Graph share one rollback path.
+// content database with rollback on failure.
 package shader_output
 
 import (

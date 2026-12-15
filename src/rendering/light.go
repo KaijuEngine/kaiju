@@ -33,9 +33,10 @@ const (
 )
 
 var (
-	lightDepthMaterial       [MaxCascades]weak.Pointer[Material]
-	lightMaskedDepthMaterial [MaxCascades]weak.Pointer[Material]
-	lightCubeDepthMaterial   weak.Pointer[Material]
+	lightDepthMaterial        [MaxCascades]weak.Pointer[Material]
+	lightMaskedDepthMaterial  [MaxCascades]weak.Pointer[Material]
+	lightSkinnedDepthMaterial [MaxCascades]weak.Pointer[Material]
+	lightCubeDepthMaterial    weak.Pointer[Material]
 )
 
 type LightType int
@@ -144,6 +145,7 @@ func SetupShadowCapacity(materialCache *MaterialCache, capacity int) error {
 	materialCache.device.shadowCapacity = capacity
 	clear(lightDepthMaterial[:])
 	clear(lightMaskedDepthMaterial[:])
+	clear(lightSkinnedDepthMaterial[:])
 	setupMat := func(matKey string, materialCache *MaterialCache) (*Material, error) {
 		mat, err := materialCache.Material(matKey)
 		if err != nil {
@@ -162,8 +164,14 @@ func SetupShadowCapacity(materialCache *MaterialCache, capacity int) error {
 		assets.MaterialDefinitionMaskedDepthCSM1,
 		assets.MaterialDefinitionMaskedDepthCSM2,
 	}
-	// Older asset packs have no masked materials or depth variants.
+	skinned := [...]string{
+		assets.MaterialDefinitionSkinnedDepth,
+		assets.MaterialDefinitionSkinnedDepthCSM1,
+		assets.MaterialDefinitionSkinnedDepthCSM2,
+	}
+	// Older asset packs may lack specialized depth variants.
 	hasMasked := materialCache.assetDatabase.Exists(masked[0])
+	hasSkinned := materialCache.assetDatabase.Exists(skinned[0])
 	for i := range capacity {
 		if mat, err := setupMat(mats[i], materialCache); err != nil {
 			return err
@@ -177,6 +185,13 @@ func SetupShadowCapacity(materialCache *MaterialCache, capacity int) error {
 				return err
 			}
 			lightMaskedDepthMaterial[i] = weak.Make(mat)
+		}
+		if hasSkinned {
+			mat, err := setupMat(skinned[i], materialCache)
+			if err != nil {
+				return err
+			}
+			lightSkinnedDepthMaterial[i] = weak.Make(mat)
 		}
 	}
 	//if lightCubeDepthMaterial, err = setupMat(assets.MaterialDefinitionLightCubeDepth, materialCache); err != nil {
@@ -267,7 +282,27 @@ func lightTransformDrawingToDepth(drawing *Drawing, cascade uint8, shared DrawIn
 		copy.Static = copy.Static.shadowSection(cascade)
 		copy.Mesh = copy.Static.mesh
 	}
+	// Compiled materials share the surface record, including skinning and
+	// displacement inputs. The shadow program recomputes the same coverage.
+	if variant := drawing.Material.SelectRoot().shadowVariants[cascade]; variant != nil {
+		copy.Material = variant.CreateInstance(drawing.Material.Textures)
+		copy.SkipShadows = true
+		return copy
+	}
 	copy.Material = lightDepthMaterial[cascade].Value()
+	skin := drawing.ShaderData.SkinningHeader()
+	skinned := lightSkinnedDepthMaterial[cascade].Value()
+	if skin != nil && skinned != nil {
+		copy.Material = skinned
+		if pose, ok := shared.(*skinnedPassInstance); ok && pose.skin == skin {
+			copy.ShaderData = pose
+			return copy
+		}
+		base := NewShaderDataBase()
+		copy.ShaderData = WithSkinning(&LightShadowShaderData{ShaderDataBase: base, LightIndex: -1}, skin)
+		drawing.ShaderData.addShadow(copy.ShaderData)
+		return copy
+	}
 	masked := lightMaskedDepthMaterial[cascade].Value()
 	cutout := masked != nil && drawing.Material.shaderInfo.Name == "pbr_masked" && len(drawing.Material.Textures) > 0
 	if cutout {
@@ -275,7 +310,7 @@ func lightTransformDrawingToDepth(drawing *Drawing, cascade uint8, shared DrawIn
 	}
 	// Older asset packs may have only some of the cutout passes. Never
 	// share a masked instance buffer layout with an opaque depth shader.
-	if _, isMasked := shared.(*maskedShadowShaderData); shared != nil && isMasked == cutout {
+	if _, isMasked := shared.(*maskedShadowShaderData); shared != nil && shared.SkinningHeader() == nil && isMasked == cutout {
 		copy.ShaderData = shared
 		return copy
 	}

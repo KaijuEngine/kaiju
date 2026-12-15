@@ -166,6 +166,9 @@ func validateImport(name string, data []byte) error {
 		return errors.New("empty file")
 	}
 	switch ext := strings.ToLower(path.Ext(name)); ext {
+	case ".ktx":
+		_, err := textureData(ext, data)
+		return err
 	case ".png", ".jpg", ".jpeg", ".webp", ".bmp":
 		cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 		if err != nil {
@@ -187,6 +190,11 @@ func validateImport(name string, data []byte) error {
 		var m *rendering.MaterialData
 		if err := json.Unmarshal(data, &m); err != nil || m == nil {
 			return errors.New("expected a material object")
+		}
+		if m.Program != nil {
+			if err := m.ValidateProgram(); err != nil {
+				return err
+			}
 		}
 		refs := []string{m.Shader, m.RenderPass, m.ShaderPipeline, m.PrepassMaterial}
 		for _, v := range m.Textures {

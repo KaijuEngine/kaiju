@@ -109,6 +109,14 @@ func ReflectDuplicateDrawInstance(target DrawInstance) DrawInstance {
 	if dynamic, ok := dupe.(*PropertyDrawInstance); ok {
 		dynamic.record = slices.Clone(dynamic.record)
 		dynamic.shadows = nil
+		if dynamic.skin != nil {
+			dynamic.skin = &SkinnedShaderDataHeader{}
+		}
+	}
+	// Native records embed the header, property records own it by pointer.
+	// Preserve the pose until the receiving mesh installs its own hierarchy.
+	if dst, src := dupe.SkinningHeader(), target.SkinningHeader(); dst != nil && dst != src {
+		*dst = SkinnedShaderDataHeader{jointTransforms: slices.Clone(src.jointTransforms)}
 	}
 	base := dupe.Base()
 	base.viewCullStates = nil
@@ -426,6 +434,7 @@ type DrawInstanceGroup struct {
 	destroyed         bool
 	hasOrderedUI      bool
 	shadowCaster      bool
+	skipShadows       bool
 	spriteBatch       bool
 	spriteSurface     *VFXSurface
 	spriteLighting    *VFXLighting
@@ -569,7 +578,7 @@ func (d *DrawInstanceGroup) VisibleSize() int {
 // has a stride. Never read beyond the CPU payload or write a vacant slot.
 func (d *DrawInstanceGroup) updateBoundData(state *DrawInstanceViewState, index, binding int, instance DrawInstance, frame int) {
 	nb := &state.boundBuffers[binding]
-	if nb.stride == 0 || index >= nb.capacity || instance.InstanceBoundDataSize() != nb.stride {
+	if nb.stride == 0 || packedJoints(binding, nb.stride) || index >= nb.capacity || instance.InstanceBoundDataSize() != nb.stride {
 		return
 	}
 	base := state.boundInstanceData[binding].byteMapping[frame]
@@ -695,6 +704,16 @@ func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, ligh
 	state.upload.invalidate()
 	isolated := d.hasOrderedUI && view != nil && view.Options().UIIsolation
 	d.collectVisibleInstancesForView(state, view, isolated, viewCuller, lights)
+	if state.generatedSets && len(state.boundBuffers) > jointBinding {
+		b := &state.boundBuffers[jointBinding]
+		if b.stride == jointHeaderSize {
+			base := state.boundInstanceData[jointBinding].byteMapping[frame]
+			if base == nil || !packJointBuffer(unsafe.Slice((*byte)(base), b.size), state.visible) {
+				d.visibleCount = 0
+				return
+			}
+		}
+	}
 	for _, instance := range state.visible {
 		instanceBase := instance.Base()
 		if state.generatedSets {
@@ -786,23 +805,42 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 func (d *DrawInstanceGroup) captureAll(state *DrawInstanceViewState, view *RenderView,
 	isolated bool, viewCuller ViewCuller, lights LightsForRender) {
 	size := d.instanceSize
-	count := len(d.Instances)
 	state.frameData.uiOrder = state.frameData.uiOrder[:0]
 	state.frameData.uiMoved = state.frameData.uiMoved[:0]
 	state.frameData.uiMovedAll = true
 	state.frameData.models = state.frameData.models[:0]
+	state.visibleCount = 0
+	retainable := d.collectVisibleInstancesForView(state, view, isolated, viewCuller, lights)
 	if len(state.frameData.bound) < len(state.boundInstanceData) {
 		state.frameData.bound = make([][]byte, len(state.boundInstanceData))
 	}
 	for i := range state.boundInstanceData {
-		need := count * state.boundInstanceData[i].length
+		stride := state.boundInstanceData[i].length
+		if packedJoints(i, stride) {
+			need := jointBufferBytes(state.visible)
+			if need < 0 {
+				slog.Error("invalid joint palette size")
+				state.frameData.visibleCount, state.frameData.ready = 0, true
+				return
+			}
+			buf := state.frameData.bound[i]
+			if cap(buf) < need {
+				buf = make([]byte, need)
+			}
+			state.frameData.bound[i] = buf[:need]
+			if !packJointBuffer(buf[:need], state.visible) {
+				slog.Error("joint palette size changed during capture")
+				state.frameData.visibleCount, state.frameData.ready = 0, true
+				return
+			}
+			continue
+		}
+		need := len(state.visible) * stride
 		if cap(state.frameData.bound[i]) < need {
 			state.frameData.bound[i] = make([]byte, 0, need)
 		}
 		state.frameData.bound[i] = state.frameData.bound[i][:0]
 	}
-	state.visibleCount = 0
-	retainable := d.collectVisibleInstancesForView(state, view, isolated, viewCuller, lights)
 	need := len(state.visible) * size
 	previous := state.frameData.raw
 	changed := len(previous) != need
@@ -882,7 +920,7 @@ func (d *DrawInstanceGroup) syncCapturePadding(state *DrawInstanceViewState) {
 
 func (d *DrawInstanceGroup) captureBoundData(state *DrawInstanceViewState, binding int, instance DrawInstance) {
 	size := state.boundInstanceData[binding].length
-	if size == 0 {
+	if size == 0 || packedJoints(binding, size) {
 		return
 	}
 	// Preserve instance order even if a draw cannot supply its record.
@@ -906,15 +944,19 @@ func (d *DrawInstanceGroup) applyCapturedDataForView(device *GPUDevice, frame in
 			if b.stride == 0 {
 				continue
 			}
-			if binding >= len(state.frameData.bound) || state.frameData.visibleCount > b.capacity ||
-				len(state.frameData.bound[binding]) != b.stride*state.frameData.visibleCount {
+			if binding >= len(state.frameData.bound) || state.frameData.visibleCount > b.capacity {
 				state.visibleCount, d.visibleCount = 0, 0
 				return
 			}
+			payload := state.frameData.bound[binding]
+			minimum := b.stride * state.frameData.visibleCount
 			base := state.boundInstanceData[binding].byteMapping[frame]
-			if base != nil && len(state.frameData.bound[binding]) > 0 {
-				copyToPointer(base, state.frameData.bound[binding])
+			if base == nil || uintptr(len(payload)) > b.size || len(payload) < minimum ||
+				(len(payload) != minimum && !packedJoints(binding, b.stride)) {
+				state.visibleCount, d.visibleCount = 0, 0
+				return
 			}
+			copyToPointer(base, payload)
 		}
 	}
 	state.visibleCount = state.frameData.visibleCount

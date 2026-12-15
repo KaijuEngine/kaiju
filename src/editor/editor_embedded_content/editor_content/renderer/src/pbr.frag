@@ -29,25 +29,7 @@ layout(location = 8) in flat ivec4 fragLightIds;
 
 vec3 pbrNormal(vec3 n, vec3 dpdx, vec3 dpdy, vec2 duvdx, vec2 duvdy, inout float variance) {
 	vec3 normalSample = textureGrad(textures[1], fragTexCoords, duvdx, duvdy).rgb;
-	vec3 tangentNormal = normalSample * 2.0 - 1.0;
-	if (all(greaterThanEqual(normalSample, vec3(0.999))) || dot(tangentNormal, tangentNormal) <= 0.0001) {
-		return n;
-	}
-	// A filtered average of unit normals shortens proportionally to
-	// subpixel disagreement. Account for this variance before normalization.
-	variance += max(0.0, 1.0 - dot(tangentNormal, tangentNormal));
-	// Solve dp = T du + B dv. Only the determinant sign survives normalization.
-	// Recover handedness from B to support mirrored islands and back faces.
-	float orientation = sign(duvdx.x * duvdy.y - duvdx.y * duvdy.x);
-	vec3 t = (dpdx * duvdy.y - dpdy * duvdx.y) * orientation;
-	vec3 b = (dpdy * duvdx.x - dpdx * duvdy.x) * orientation;
-	t -= n * dot(n, t);
-	float t2 = dot(t, t);
-	if (t2 < 1e-30) return n;
-	t *= inversesqrt(t2);
-	vec3 perpendicular = cross(n, t);
-	b = perpendicular * sign(dot(perpendicular, b));
-	return pbrSafeNormalize(mat3(t, b, n) * tangentNormal, n);
+	#include "pbr_tangent_frame.glsl"
 }
 
 void main() {
@@ -107,33 +89,7 @@ void main() {
 	vec3 V = pbrSafeNormalize(cameraPosition.xyz - fragPos, N);
 
 	processGBuffer(N);
-
-	vec3 Lo = vec3(0.0);
-	vec3 ambient = pbrEnvironment(albedo, N, V, metallic, roughness, occlusion, transmission);
-
-	pbrAccumulateLights(fragLightIds, albedo, N, V,
-		metallic, roughness, occlusion, transmission, Lo, ambient);
-
-	float localResponse = 1.0;
-	vec3 diagnostic = vec3(0);
-	if (skyParams.x > 0.0) {
-		vec4 field = skyVisibility(fragPos, N);
-		vec3 bent = normalize(field.xyz * 2.0 - 1.0);
-		float directional = clamp(field.w + dot(N.xz, bent.xz) * min(field.w, 1.0 - field.w), 0.0, 1.0);
-		float visibility = mix(1.0, directional, skyParams.y);
-		float light = mix(skyParams.z, skyParams.w, visibility);
-		// Material AO already attenuated ambient. For overlapping blockers
-		// use the stronger attenuation and leave direct lights and emission alone.
-		float gain = light >= skyParams.w ? light : min(skyParams.w, light / max(occlusion, 1e-5));
-		ambient *= skyTint.rgb * gain;
-		localResponse = min(visibility, occlusion);
-		diagnostic = skyTint.w == 1.0 ? vec3(field.w) :
-			skyTint.w == 2.0 ? bent * 0.5 + 0.5 : vec3(1.0 - localResponse);
-	}
-	vec3 color = skyTint.w > 0.0 ? diagnostic : pbrFinalColor(ambient, Lo, emission);
-#ifndef OIT
-	outNormal.w = indirectMaterial(ambient, color, albedo * ((1.0 - metallic) * occlusion), localResponse);
-#endif
+	#include "pbr_shade.glsl"
 #ifdef KAIJU_OPAQUE
 	outColor = vec4(color, 1.0);
 #else

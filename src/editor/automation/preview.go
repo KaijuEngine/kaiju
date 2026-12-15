@@ -276,6 +276,9 @@ func (s *previewScene) render(ctx context.Context, o previewOptions, mode uint32
 }
 
 func (w *workspace) capture(ctx context.Context, args Args) (mcp.Result, error) {
+	if args["target"] == "studio" {
+		return w.captureStudio(ctx, args)
+	}
 	if args["target"] == "production" || args["target"] == "viewport" {
 		d, err := w.a.Snapshot(ctx)
 		if err != nil {

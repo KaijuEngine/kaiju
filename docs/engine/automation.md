@@ -488,6 +488,160 @@ return kaiju.editor.tool{
 
 Run the definition alone. Then call `return kaiju.editor.run_tool("Steps",{count=8})` in the same session. In the editor, the command palette opens a parameter form with editable defaults. Session tools live in memory. Package a [Lua extension](../editor/plugins.md) to keep a tool across editor restarts. Registered tools can query state, work with temporary drafts and make reversible edits. Supported parameters are `int`, `float`, `bool`, `string` and `material`.
 
+## Author materials through MCP
+
+Try [Enchanted Glass](../examples/automation/material_exploration.lua) to
+shape a lighting response, paint a mask and preview a gameplay input.
+The [exploration guide](../editor/material_exploration.md) covers gallery
+permissions, transient previews, Vulkan measurements and publishing.
+
+Inspect `session`, search `help` for `material`, then use `execute` with Lua.
+Both session modes share [Material Studio](../editor/material_studio.md)
+source, typed graph edits, the compiler and project assets. To try
+[Sea Glass](../examples/automation/material.lua) in an isolated Vulkan preview,
+run the following command from the engine checkout. Set `$project` to the
+directory containing `database/project.json`. Preview and save require
+`glslc` on PATH.
+
+```powershell
+.\kaijuengine.com.exe run docs/examples/automation/material.lua --project $project --target studio --out glass.png
+```
+
+### Find the project's style
+
+Inspect `material.library` with optional `filter` to search preset,
+effect and project material names. Use `material.style` to find functions,
+palette colors and exposed controls. For example, send
+`{"query":"material.style","params":{"path":"Content/Ice.material"}}`
+to MCP `inspect`. Native shader assets lack Studio source.
+For a Studio material, use `stack.import` or `function.import` to copy the
+actual implementation into another draft. Shared functions inside one
+document affect all their callers. Use `layer.local` before customizing one.
+
+```lua
+local library = kaiju.material.library()
+local glass = kaiju.material.inspect{preset="toon-glass"}
+-- For a project asset use kaiju.material.inspect{id="Content/Glass.material"}
+return {effects=library.effects, layers=glass.layers, controls=glass.source.document.parameters}
+```
+
+### Propose and review changes
+
+A draft lasts one script. Start with `m.create{name="Vial"}` for a blank
+material, `m.create{preset="toon-glass"}`, `m.open{path=...}`, or
+`m.current()` for unsaved work. Inspect `material.operations` for portable
+node signatures, `material.edits` for commands and `material.graph` for
+typed connections. See the [patch reference](material_edits.md) for all
+edits. Use one batch for interdependent operations. A failed patch leaves
+the draft unchanged.
+
+After previewing Sea Glass, run the following scripts separately in the
+same persistent session. First protect the artist's painted reflection.
+
+```lua
+local m = kaiju.material
+local d = m.current()
+m.lock{revision=d.revision, locks={{kind="layer",id="layer.highlight"}}}
+```
+
+Create a private proposal. Preview, variation, lock, unlock, discard and
+save commands commit only after the script succeeds. Queue one as the last
+action in its script, separately from stage changes.
+
+```lua
+local m = kaiju.material
+local d = m.current()
+m.patch{revision=d.revision, edits={
+    {op="set",id="tint",value={0.25,0.55,0.9}},
+    {op="set",id="opacity",value=0.85}
+}}
+assert(m.validate().valid)
+m.variation{name="Lagoon"}
+```
+
+Inspect `material.compare` with `params={"variation":"Lagoon"}` for the
+original proposal. To compare against intervening edits, call `m.current()`
+and then `m.compare` in one script. Accept just the tint below. The review
+retains unrelated changes since the proposal was created. A conflict on a
+selected path requires a new decision. Omit `paths` to accept all proposed
+changes when there are no conflicts. Acceptance changes only the draft.
+
+```lua
+local m = kaiju.material
+local d = m.current()
+local diff = m.compare{variation="Lagoon"}
+assert(#diff.conflicts == 0)
+m.accept{variation="Lagoon", revision=d.revision,
+    proposalRevision=diff.proposalRevision, paths={"parameter/tint"}}
+local options = {}
+if kaiju.supports("material.live") then options.compare = true end
+m.preview(options)
+```
+
+`m.variations()` lists up to eight session snapshots. Reopen one with
+`m.open{variation="Lagoon"}`, compare two using `against`, or remove it
+with `m.discard{name="Lagoon"}`. Session locks belong to the automation
+session and material asset ID. Unsaved drafts share the session's unbound
+slot. Clear session locks with `m.current()` and `m.unlock{all=true}` in
+a separate script. Saved [artist protections](material_edits.md#artist-protections-and-session-locks)
+apply to manual and automated edits and can only be released in Studio.
+Reload `m.current()` after an artist edit. The editor rejects stale publication.
+
+### Render, diagnose and refine
+
+Use MCP `capture` with `{"target":"studio"}` or request capture in the
+`execute` envelope. A capture failure after commit leaves the edit in
+place. Inspect the current revision before retrying. Pass `revision` to
+capture to reject stale images.
+
+Use `m.clips{mesh=id}` to list playable clips and `unsupportedCubic`.
+Pass `pose={clip="Walk",time=0.5,loop=true}`, `shadows=true` and
+`ground=true` to preview a specific instant. See
+[diagnostic replay](material_diagnostics.md#inspect-a-moving-character)
+for matching pixel and GPU measurements.
+
+- **Attached editor** — `m.preview{mesh="selected",rig="daylight",exposure=1.2}`
+  shows the last selected Stage mesh. Add `pose={stage=true}` to follow its
+  bones. For a clip, add `playing=true` and `speed=1` to animate the view.
+  Use `playing=false` to hold the current pose. Other choices include sphere, cube,
+  plane, capsule or project mesh ID. Rigs include studio, daylight, night
+  and stage. Use `node` and optional function `scope` to isolate a branch.
+  Call preview without a node to restore the full graph. After the current
+  build is live, `compare=true` pins it beside the edit and `compare=false`
+  releases it. The graph change is one Studio undo step. Capture waits for
+  the current build and rejects the fallback image from an earlier build.
+- **Headless** — capture the preview or specify a private `variation`.
+  The production Vulkan worker renders the compiled material on
+  an isolated mesh without writing an asset. Configure `mesh`, `eye`,
+  `lookAt`, `rig` (studio, daylight or night) and `exposure` on capture.
+  Compare up to eight shots on a contact sheet. Each frame reports its
+  revision and normalized RGBA difference from the first cell, including
+  background. The existing `material` target is a simplified stage pass.
+
+```json
+{"target":"studio","width":960,"height":320,"columns":3,
+ "shots":[{"rig":"studio"},{"variation":"Lagoon"},{"variation":"Lagoon","rig":"night"}]}
+```
+
+Check `m.validate().diagnostics` or pass `source` to diagnose a candidate
+before opening it. `m.compile{backend="mesh",stage="fragment"}` emits
+source and line mappings. Choose mesh pass `surface`, `picking` or
+`shadow` where enabled. Portable backends are `glsl` and `wgsl`.
+`m.profile()` counts optimized operations, samples, uniform bytes and
+variants. These are static counts. Compare images and GPU timings under
+matching capture conditions before choosing a cheaper proposal.
+
+### Save and apply
+
+With save permission, use `m.current()` followed by
+`m.save{path="Content/Lagoon.material"}` for a new asset. Omit the path
+to update the opened asset against its disk revision. Check `action.id`
+and any reload warning. Headless writes require `--allow-save`.
+Inspect the saved ID again in a fresh session. In a separate script,
+use `kaiju.material.apply{entity="Bottle",path="Content/Lagoon.material"}`
+to change a mesh in Stage. Stage history and stage persistence are separate
+from saving the material.
+
 ## Extend automation
 
 Keep the four MCP tools stable. `src/automation/mcp` handles the protocol and transports, `automation/session` serializes requests and builds Lua bindings, and `automation/scripting` limits the VM and converts values.

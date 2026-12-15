@@ -140,12 +140,17 @@ func (g *GPULogicalDevice) imageMemoryRequirementsImpl(image gpu_types.Image) gp
 }
 
 func (g *GPULogicalDevice) createImageViewImpl(id *TextureId, aspectFlags gpu_types.ImageAspectFlags, viewType gpu_types.ImageViewType) error {
+	return g.createMappedImageView(id, aspectFlags, viewType, vk.ComponentMapping{})
+}
+
+func (g *GPULogicalDevice) createMappedImageView(id *TextureId, aspectFlags gpu_types.ImageAspectFlags, viewType gpu_types.ImageViewType, components vk.ComponentMapping) error {
 	defer tracing.NewRegion("GPULogicalDevice.createImageViewImpl").End()
 	viewInfo := vk.ImageViewCreateInfo{
-		SType:    vulkan_const.StructureTypeImageViewCreateInfo,
-		Image:    vk.Image(id.Image.Handle),
-		ViewType: viewType.ToVulkan(),
-		Format:   id.Format.ToVulkan(),
+		SType:      vulkan_const.StructureTypeImageViewCreateInfo,
+		Image:      vk.Image(id.Image.Handle),
+		ViewType:   viewType.ToVulkan(),
+		Format:     id.Format.ToVulkan(),
+		Components: components,
 		SubresourceRange: vk.ImageSubresourceRange{
 			AspectMask:     aspectFlags.ToVulkan(),
 			BaseMipLevel:   0,

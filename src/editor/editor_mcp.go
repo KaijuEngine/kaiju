@@ -332,6 +332,8 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 			return true, nil
 		case "vfx.current", "vfx.preview", "vfx.share", "vfx.context":
 			return l.invokeVFX(name, args)
+		case "material.current", "material.preview", "material.snapshot":
+			return l.invokeMaterial(name, args)
 		case "ui.preview":
 			w, ok := ed.Workspace("ui")
 			previewer, available := w.(interface{ PreviewLayout(string) error })
@@ -434,12 +436,11 @@ func (l *liveAdapter) authorize(id editor_action.ActionID) error {
 			return errors.New("build permission required")
 		}
 		fallthrough
-	case ActionEditorSaveStage, ActionVFXSave, ActionStageCreateTemplate, ActionStageSetGridVisible, "renderGraph.save", ActionEditorOpenWorkspace:
+	case ActionEditorSaveStage, ActionVFXSave, ActionStageCreateTemplate, ActionStageSetGridVisible, ActionEditorOpenWorkspace:
 		if !p.Save {
 			return errors.New("save permission required")
 		}
 	case ActionEditorUndo, ActionEditorRedo, ActionEditorOpenPalette,
-		"renderGraph.showCreateNodeMenu", "renderGraph.centerView", "renderGraph.focusSelection", "renderGraph.createNode", "renderGraph.createComment", "renderGraph.deleteSelection",
 		ActionStageSpawnEntity, ActionStageSpawnLight, ActionStageSpawnCamera, ActionStageSpawnPrimitive,
 		ActionStageSpawnCube, ActionStageSpawnSphere, ActionStageSpawnPlane, ActionStageSpawnCapsule, ActionStageSpawnCylinder, ActionStageSpawnCone, ActionStageSpawnArrow,
 		ActionStageSelectAll, ActionStageClearSelection, ActionStageSelectByID, ActionStageDeleteSelection, ActionStageDuplicate, ActionStageRemoveFromParent,
@@ -467,11 +468,14 @@ func (l *liveAdapter) Capture(ctx context.Context, a session.Args) (mcp.Result, 
 	if target == "vfx" {
 		return l.captureVFX(ctx, a)
 	}
+	if target == "studio" {
+		return l.captureMaterial(ctx, a)
+	}
 	if target == "" || target == "editor" || target == "window" {
 		return aidriver.Capture(ctx, ed.host, a)
 	}
 	if target != "viewport" && target != "ui" {
-		return mcp.Result{}, errors.New("choose editor, viewport, ui or vfx")
+		return mcp.Result{}, errors.New("choose editor, viewport, ui, studio or vfx")
 	}
 	if a["settle"] == nil {
 		a["settle"] = 3

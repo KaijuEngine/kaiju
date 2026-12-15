@@ -307,6 +307,33 @@ type testMaskedCaster struct{ ShaderDataCombine }
 
 func (s *testMaskedCaster) ShadowOpacity() float32 { return s.Color[3] }
 
+func TestNativeSkinnedShadowFollowsSurfaceAcrossCascades(t *testing.T) {
+	old := lightSkinnedDepthMaterial
+	defer func() { lightSkinnedDepthMaterial = old }()
+	surface := &jointTestInstance{ShaderDataBase: NewShaderDataBase()}
+	d := Drawing{Material: &Material{}, ShaderData: surface}
+	var variants [MaxCascades]Material
+	var shared DrawInstance
+	for i := range variants {
+		lightSkinnedDepthMaterial[i] = weak.Make(&variants[i])
+		depth := lightTransformDrawingToDepth(&d, uint8(i), shared)
+		if depth.Material != &variants[i] || depth.ShaderData.SkinningHeader() != surface.SkinningHeader() ||
+			(shared != nil && shared != depth.ShaderData) {
+			t.Fatalf("cascade %d failed to follow the surface rig", i)
+		}
+		shared = depth.ShaderData
+	}
+	surface.SetSkinPalette(make([]matrix.Mat4, 200))
+	if shared.InstanceBoundDataSize() != 200*mat4Size || shared.BoundDataPointer() != surface.BoundDataPointer() {
+		t.Fatal("late-bound palette not visible to depth pass")
+	}
+	surface.Destroy()
+	if !shared.IsDestroyed() {
+		t.Fatal("orphaned skinned shadow pass")
+	}
+	runtime.KeepAlive(variants)
+}
+
 func TestShadowCascadeWithoutMaskedMaterialUsesOpaqueLayout(t *testing.T) {
 	old, oldMasked := lightDepthMaterial, lightMaskedDepthMaterial
 	defer func() { lightDepthMaterial, lightMaskedDepthMaterial = old, oldMasked }()

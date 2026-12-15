@@ -43,12 +43,19 @@ type Mesh struct {
 	MaterialDoubleSided bool
 }
 
+// AnimTangents are component derivatives per second, in the same order as
+// AnimBone.Data. Quaternion derivatives are WXYZ and must not be normalized.
+type AnimTangents struct {
+	In, Out matrix.Vec4
+}
+
 type AnimBone struct {
 	NodeIndex     int
 	PathType      AnimationPathType
 	Interpolation AnimationInterpolation
 	// Could be Vec3 or Quaternion, doing this because Go doesn't have a union
-	Data [4]matrix.Float
+	Data     [4]matrix.Float
+	Tangents *AnimTangents
 }
 
 type AnimKeyFrame struct {

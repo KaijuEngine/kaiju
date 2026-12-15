@@ -1,0 +1,193 @@
+package materialbuild
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"kaijuengine.com/materials"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
+)
+
+const renderer = "../../editor/editor_embedded_content/editor_content/renderer"
+
+func readAsset(t *testing.T, name string, target any) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(renderer, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, target); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func verifyModule(t *testing.T, m rendering.MaterialModule, pass, pipeline string) {
+	t.Helper()
+	var rp rendering.RenderPassData
+	var sp rendering.ShaderPipelineData
+	readAsset(t, "passes/"+pass, &rp)
+	readAsset(t, "pipelines/"+pipeline, &sp)
+	sd := m.Shader.Compile()
+	if err := sd.ValidatePipeline(&sp, &rp); err != nil {
+		t.Fatal(err)
+	}
+	if path, err := exec.LookPath("spirv-val"); err == nil {
+		for _, code := range [][]byte{m.Vertex, m.Fragment} {
+			cmd := exec.Command(path, "-")
+			cmd.Stdin = bytes.NewReader(code)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("spirv-val: %v: %s", err, out)
+			}
+		}
+	}
+}
+
+func testSurface() materials.Document {
+	d := materials.New("Fabric", materials.DomainSurface)
+	d.Parameters = []materials.Parameter{
+		{ID: "tint", Type: materials.Color, Default: []matrix.Float{1, .2, .5}},
+		{ID: "fabric.roughness", Type: materials.Float, Default: []matrix.Float{.7}, Label: "Roughness"},
+		{ID: "albedo", Type: materials.Texture2D, Asset: "square.png"},
+		{ID: "filter", Type: materials.Sampler},
+	}
+	for _, p := range d.Parameters {
+		d.Nodes = append(d.Nodes, materials.Node{ID: p.ID, Op: "param", Ref: p.ID})
+	}
+	d.Nodes = append(d.Nodes, materials.Apply("uv", "uv"), materials.Apply("sample", "sample", "albedo", "filter", "uv"),
+		materials.Apply("albedoRGB", "rgb", "sample"), materials.Apply("color", "mul", "albedoRGB", "tint"), materials.Apply("alpha", "w", "sample"))
+	d.Outputs = map[string]string{"color": "color", "opacity": "alpha", "roughness": "fabric.roughness"}
+	return d
+}
+
+func TestCookedMeshVariants(t *testing.T) {
+	if _, err := exec.LookPath("glslc"); err != nil {
+		t.Skip("requires glslc")
+	}
+	for _, blend := range []string{"opaque", "masked", "transparent"} {
+		for _, skinned := range []bool{false, true} {
+			name := blend
+			if skinned {
+				name += "/skin"
+			}
+			t.Run(name, func(t *testing.T) {
+				opt := Options{ID: "cloth", IncludeDir: renderer + "/src", Blend: blend, Skinned: skinned, PBR: true, Picking: true, CastShadows: blend != "transparent",
+					Textures: map[string]string{"albedo": "fabric.png"}, Filters: map[string]string{"filter": "Nearest"}}
+				d, err := Build(t.Context(), testSurface(), opt)
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw, err := json.Marshal(d)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var saved rendering.MaterialData
+				if err := json.Unmarshal(raw, &saved); err != nil {
+					t.Fatal(err)
+				}
+				if err := saved.ValidateProgram(); err != nil {
+					t.Fatal(err)
+				}
+				if got := saved.Textures; len(got) != 1 || got[0].Texture != "fabric.png" || got[0].Filter != "Nearest" || got[0].Label != "albedo" {
+					t.Fatalf("texture slots %+v", got)
+				}
+				m := saved.Program.Surface
+				verifyModule(t, *saved.Program.Picking, "editor_picking.renderpass", "editor_picking.shaderpipeline")
+				verifyModule(t, m, saved.RenderPass, saved.ShaderPipeline)
+				s := rendering.NewShader(m.Shader.Compile())
+				inst := s.NewPropertyDrawInstance()
+				if inst == nil || (inst.SkinningHeader() != nil) != skinned {
+					t.Fatal("incorrect draw schema")
+				}
+				if value, ok := inst.Property("fabric.roughness"); !ok || value != float32(.7) {
+					t.Fatalf("roughness=%v", value)
+				}
+				if err := inst.SetColor("tint", matrix.ColorGreen()); err != nil {
+					t.Fatal(err)
+				}
+				shadow := saved.Program.Shadow
+				if (shadow != nil) != opt.CastShadows {
+					t.Fatal("wrong shadow permutation")
+				}
+				if shadow != nil {
+					if !reflect.DeepEqual(m.Shader.InstanceLayout, shadow.Shader.InstanceLayout) {
+						t.Fatal("different shadow ABI")
+					}
+					verifyModule(t, *shadow, "light_depth.renderpass", "light_depth_masked.shaderpipeline")
+				}
+				m.Vertex[0] ^= 1
+				if err := saved.ValidateProgram(); err == nil {
+					t.Fatal("accepted damaged asset")
+				}
+			})
+		}
+	}
+}
+
+func TestReceiverPlanePBR(t *testing.T) {
+	if _, err := exec.LookPath("glslc"); err != nil {
+		t.Skip("requires glslc")
+	}
+	opt := Options{ID: "opaque", IncludeDir: renderer + "/src", ReceiverPlane: true,
+		PBR: true, CastShadows: true, Picking: true}
+	data, err := Build(t.Context(), materials.StockPBR(), opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data.ShaderPipeline != "pbr_opaque.shaderpipeline" || data.Program.Shadow == nil || data.Program.Picking == nil {
+		t.Fatal("missing unblended surface or auxiliary pass")
+	}
+	verifyModule(t, data.Program.Surface, data.RenderPass, data.ShaderPipeline)
+}
+
+func TestCookToonGlass(t *testing.T) {
+	if _, err := exec.LookPath("glslc"); err != nil {
+		t.Skip("requires glslc")
+	}
+	b, err := os.ReadFile("../../../docs/examples/materials/toon_glass.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := materials.Decode(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{ID: "glass", IncludeDir: renderer + "/src", Blend: "transparent"}
+	d, err := Build(t.Context(), doc, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifyModule(t, d.Program.Surface, d.RenderPass, d.ShaderPipeline)
+	inst, err := rendering.NewPropertyDrawInstance(d.Program.Surface.Shader.Compile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	power, err := inst.FloatParameter("rim.power")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := power.Set(5); err != nil {
+		t.Fatal(err)
+	}
+	if value, _ := inst.Property("rim.power"); value != float32(5) {
+		t.Fatal(value)
+	}
+	doc.Name = "Display label"
+	next, err := Build(t.Context(), doc, opts)
+	if err != nil || !reflect.DeepEqual(d, next) {
+		t.Fatalf("display edit changed program: %v", err)
+	}
+}
+
+func TestRejectInvalidBuild(t *testing.T) {
+	for _, opt := range []Options{{}, {ID: "a", IncludeDir: ".", Blend: "transparent", CastShadows: true}, {ID: "a", IncludeDir: ".", Textures: map[string]string{"albedo": ""}}, {ID: "a", IncludeDir: ".", Filters: map[string]string{"filter": "typo"}}} {
+		if d, err := Build(t.Context(), testSurface(), opt); err == nil || d.Program != nil {
+			t.Fatalf("unexpected partial program: %+v, %v", opt, err)
+		}
+	}
+}

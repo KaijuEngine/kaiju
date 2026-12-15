@@ -7,10 +7,6 @@
 	#extension GL_EXT_control_flow_attributes : require
 #endif
 
-#ifndef MAX_JOINTS
-	#define MAX_JOINTS 50
-#endif
-
 #ifndef NR_LIGHTS
 	#define NR_LIGHTS 4
 #endif
@@ -146,7 +142,9 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 #ifdef VERTEX_SHADER
 	#ifdef SKINNING
 		layout(set = 0, binding = 4) readonly buffer SkinnedSSBO {
-			mat4 jointTransforms[][MAX_JOINTS];
+			// One (first column, joint count, 0, 0) per visible instance,
+			// then the packed world matrices as four columns each.
+			uvec4 skinData[];
 		};
 	#endif
 
@@ -278,12 +276,24 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 		return v3 / -res.w;
 	}
 
+	#ifdef SKINNING
+	mat4 skinJoint(uvec2 palette, int id) {
+		// Unbound rigs and invalid (including negative) indices must never
+		// address an adjacent instance, even in a zero-weight channel.
+		if (uint(id) >= palette.y) return mat4(1.0);
+		uint at = palette.x + 4u * uint(id);
+		return mat4(uintBitsToFloat(skinData[at]), uintBitsToFloat(skinData[at + 1u]),
+			uintBitsToFloat(skinData[at + 2u]), uintBitsToFloat(skinData[at + 3u]));
+	}
+	#endif
+
 	mat4 skinMatrix() {
 	#ifdef SKINNING
-		return JointWeights.x * jointTransforms[gl_InstanceIndex][JointIds.x]
-			+ JointWeights.y * jointTransforms[gl_InstanceIndex][JointIds.y]
-			+ JointWeights.z * jointTransforms[gl_InstanceIndex][JointIds.z]
-			+ JointWeights.w * jointTransforms[gl_InstanceIndex][JointIds.w];
+		uvec2 palette = skinData[gl_InstanceIndex].xy;
+		return JointWeights.x * skinJoint(palette, JointIds.x)
+			+ JointWeights.y * skinJoint(palette, JointIds.y)
+			+ JointWeights.z * skinJoint(palette, JointIds.z)
+			+ JointWeights.w * skinJoint(palette, JointIds.w);
 	#else
 		return mat4(1.0);
 	#endif
@@ -530,14 +540,6 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 			taps -= vec4(dz.y, dz.x + dz.y, dz.x, 0.0) - dot(weight, dz);
 			#endif
 			return shadowBilinearPCF(taps, coords.z - bias, weight);
-		}
-
-		float directShadowCalculation(vec3 normal, vec3 lightDir, int lightIdx, int shadowIndex);
-
-		// Existing render graphs supplied the light far plane. Cascade
-		// distances now come from the view and use orthographic depth.
-		float directShadowCalculation(vec3 normal, vec3 lightDir, int lightIdx, int shadowIndex, float farPlane) {
-			return directShadowCalculation(normal, lightDir, lightIdx, shadowIndex);
 		}
 
 		float sampleCascade(vec3 normal, vec3 lightDir, int lightIdx, int shadowIndex, int layer) {

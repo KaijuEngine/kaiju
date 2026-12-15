@@ -35,6 +35,7 @@ import (
 	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_light"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_physics"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
@@ -440,12 +441,14 @@ func (p *Project) packageWithBindings(reader content_archive.FileReader, binding
 	byID := bindingsByID(bindings)
 	toc := content_database.TableOfContents{}
 	outPath := p.packagePath()
-	allReferencedContent, err := p.packageContent()
+	materials := &archiveMaterials{reader: reader, programs: map[string][]byte{}, embedded: map[string][]byte{}}
+	allReferencedContent, err := p.collectMaterials(materials)
 	if err != nil {
 		return err
 	}
 	files := make([]content_archive.SourceContent, 0, len(allReferencedContent))
 	aliases := map[string]string{}
+	embedded := map[string]bool{}
 	for i := range allReferencedContent {
 		relPath := allReferencedContent[i].ContentPath()
 		sc := content_archive.SourceContent{
@@ -453,6 +456,16 @@ func (p *Project) packageWithBindings(reader content_archive.FileReader, binding
 			FullPath: filepath.Join(p.fileSystem.FullPath(relPath)),
 		}
 		switch allReferencedContent[i].Config.Type {
+		case "Material":
+			sc.RawData = materials.programs[sc.Key]
+			if len(sc.RawData) > 0 {
+				for _, key := range materials.references[sc.Key] {
+					if raw, ok := materials.embedded[key]; ok && !embedded[key] {
+						files = append(files, content_archive.SourceContent{Key: key, RawData: raw})
+						embedded[key] = true
+					}
+				}
+			}
 		case (content_database.Stage{}).TypeName():
 			sc.CustomSerializer = byID.stageArchiveSerializer
 		case toc.TypeName():
@@ -534,7 +547,7 @@ func (p *Project) packageWithBindings(reader content_archive.FileReader, binding
 		Key:     stages.EntryPointAssetKey,
 		RawData: []byte(p.Settings.EntryPointStage),
 	})
-	err = content_archive.CreateArchiveFromFiles(reader, outPath,
+	err = content_archive.CreateArchiveFromFiles(materials, outPath,
 		files, []byte(p.Settings.ArchiveEncryptionKey))
 	if err != nil {
 		slog.Error("failed to package game content", "error", err)
@@ -672,6 +685,7 @@ func (p *Project) ensureBuiltInEntityDataBindings() {
 	builtIns := []codegen.GeneratedType{
 		codegen.GeneratedTypeFromValue(engine_entity_data_camera.BindingKey(), engine_entity_data_camera.CameraEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_light.BindingKey(), engine_entity_data_light.LightEntityData{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_material.BindingKey(), engine_entity_data_material.MaterialResponse{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_effect.BindingKey(), engine_entity_data_effect.EffectEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_physics.BindingKey(), engine_entity_data_physics.Box3DBodyEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_tween_transform.TimelineBindingKey(), engine_entity_data_tween_transform.TimelineEntityData{}),

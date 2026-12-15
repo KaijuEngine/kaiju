@@ -419,6 +419,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 	frame := g.Painter.currentFrame
 	sd := &material.Shader.data
 	bindings := sd.drawInputs
+	if sd.samplesScene {
+		inputs = material.renderPass.sceneInputs[:]
+	}
 	hasGlobal := sd.DescriptorCount(0, vulkan_const.DescriptorTypeUniformBuffer) > 0
 	texCount := sd.DescriptorCount(1, vulkan_const.DescriptorTypeCombinedImageSampler)
 	shadowCounts := [2]int{sd.DescriptorCount(2, vulkan_const.DescriptorTypeCombinedImageSampler), sd.DescriptorCount(3, vulkan_const.DescriptorTypeCombinedImageSampler)}
@@ -431,7 +434,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		return false
 	}
 	for _, b := range bindings {
-		if b.index < 0 || b.index >= len(inputs) || inputs[b.index].ImageView == nil {
+		if b.index < 0 || b.index >= len(inputs) || inputs[b.index].ImageView == nil || (sd.samplesScene && inputs[b.index].Sampler == nil) {
 			slog.Error("skipping draw with missing input attachment", "material", material.Id, "input", b.index)
 			return false
 		}

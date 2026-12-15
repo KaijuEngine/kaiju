@@ -32,9 +32,18 @@ type FuncPipeline func(device *GPUDevice, shader *Shader, shaderStages []vk.Pipe
 // Check the content we are about to pass to Vulkan, including after live
 // edits. Older assets and the hand-built compute pipelines have no hashes.
 func (sd *ShaderDataCompiled) readStage(db assets.Database, stage, path string) ([]byte, error) {
-	data, err := db.Read(path)
-	if err != nil {
-		return nil, err
+	var data []byte
+	switch {
+	case sd.modules != nil && stage == "Vertex":
+		data = sd.modules.vertex
+	case sd.modules != nil && stage == "Fragment" && !sd.standaloneFragment:
+		data = sd.modules.fragment
+	default:
+		var err error
+		data, err = db.Read(path)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if len(data) < 20 || len(data)%4 != 0 {
 		return nil, fmt.Errorf("%s: invalid SPIR-V size for %s", sd.Name, stage)
@@ -274,8 +283,14 @@ func (g *GPUDevice) createSpvModule(mem []byte) (vk.ShaderModule, bool) {
 
 func (g *GPUDevice) destroyShaderHandleImpl(id ShaderId) {
 	defer tracing.NewRegion("GPUDevice.destroyShaderHandleImpl").End()
-	vkDevice := vk.Device(g.LogicalDevice.Handle)
 	g.LogicalDevice.WaitIdle()
+	g.releaseShaderHandle(id)
+}
+
+// releaseShaderHandle is also used for whole programs after a single
+// device drain, and for private pipelines that were never submitted.
+func (g *GPUDevice) releaseShaderHandle(id ShaderId) {
+	vkDevice := vk.Device(g.LogicalDevice.Handle)
 	vk.DestroyPipeline(vkDevice, vk.Pipeline(id.graphicsPipeline.Handle), nil)
 	g.LogicalDevice.dbg.remove(id.graphicsPipeline.Handle)
 	for _, p := range [...]gpu_types.Pipeline{id.staticPipeline, id.pagedPipeline, id.pagedShadowPipeline} {

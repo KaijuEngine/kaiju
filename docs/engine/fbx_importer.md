@@ -40,6 +40,9 @@ zlib-compressed, and nested records terminate with null sentinels.
 - Skin clusters with up to four normalized influences per vertex.
 - Blend shape vertex offsets.
 - Animation curves for local translation, rotation, and scale channels.
+  Explicit unweighted cubic slopes are converted to mesh tangents. The importer
+  samples all three axes at their combined key times and converts Euler rates
+  to quaternion derivatives for rotations.
 
 ## Known Limitations
 
@@ -53,8 +56,10 @@ zlib-compressed, and nested records terminate with null sentinels.
   semantics.
 - Texture usage is mapped to Kaiju slots by common FBX property names. Unknown
   texture usages are assigned fallback slots.
-- Animation import samples raw keyed curves. Advanced FBX interpolation modes
-  and animation layer blending are not evaluated.
+- Automatic, TCB, weighted and velocity tangent modes use linear segments.
+  Each output channel has a single interpolation mode, so mixing step and
+  continuous axes can smooth a step. Bake complex curves and animation
+  layer blending in the source application for exact control.
 - FBX V texture coordinates are flipped during import to match Kaiju's texture
   sampling convention.
 

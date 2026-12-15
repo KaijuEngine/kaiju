@@ -13,7 +13,6 @@ import (
 	"log/slog"
 	"strings"
 	"unsafe"
-	"weak"
 
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
@@ -28,6 +27,7 @@ type RenderPass struct {
 	Buffer       gpu_types.FrameBuffer
 	textures     []Texture
 	drawInputs   []vk.DescriptorImageInfo
+	sceneInputs  [2]vk.DescriptorImageInfo
 	reduction    vfxReduction
 	construction RenderPassDataCompiled
 	subpasses    []RenderPassSubpass
@@ -197,14 +197,11 @@ func (r *RenderPass) setupSubpass(c *RenderPassSubpassDataCompiled, device *GPUD
 		}
 		sp.shaderPipeline = pipe.Compile(&device.PhysicalDevice)
 		shaderCache := device.Painter.caches.ShaderCache()
-		// A shader cache entry owns a graphics pipeline. The scene and UI
-		// transparency resolves use the same shader modules but incompatible
-		// destination formats. Never reuse one pass's pipeline in the other.
 		shader := rawSD.Compile()
-		shader.Name = fmt.Sprintf("%s@%s/%d", shader.Name, r.construction.Name, index)
-		sp.shader, _ = shaderCache.Shader(shader)
-		sp.shader.pipelineInfo = &sp.shaderPipeline
-		sp.shader.renderPass = weak.Make(r)
+		sp.shader, err = shaderCache.pipelineShader(shader, r, sp.shaderPipeline)
+		if err != nil {
+			return err
+		}
 		shaderCache.CreatePending()
 		if !sp.shader.RenderId.IsValid() {
 			return fmt.Errorf("failed to create shader %s for subpass %d", shader.Name, index)
@@ -735,6 +732,9 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 			return err
 		}
 		p.setDrawInputs(imageViews)
+		if r.Name == "transparent" || r.Name == "studio-probe" {
+			p.setSceneInputs(device.LogicalDevice.renderPassCache["opaque"])
+		}
 		if r.Name == reducedPass {
 			opaque := device.LogicalDevice.renderPassCache["opaque"]
 			if !opaque.SupportsVFXReduction() || len(p.drawInputs) != 1 {
@@ -786,6 +786,7 @@ func (p *RenderPass) Destroy(device *GPUDevice) {
 	device.LogicalDevice.dbg.remove(p.Buffer.Handle)
 	p.Buffer.Reset()
 	p.drawInputs = nil
+	clear(p.sceneInputs[:])
 	for i := range p.textures {
 		device.LogicalDevice.FreeTexture(&p.textures[i].TextureId)
 		p.textures[i].TextureId = TextureId{}

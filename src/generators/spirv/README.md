@@ -35,7 +35,7 @@ and optional GPU checks.
 ## Migrating custom shaders
 
 Existing unversioned definitions load through the legacy metadata path.
-Rebuild from source in Shader Designer or Render Graph to generate
+Rebuild from source in Shader Designer to generate
 `LayoutVersion: 1`. Keep the definition and its compiled stages together.
 The runtime checks each stage's SHA-256 against the definition when loading it.
 If they disagree, rebuild the bundle from the original sources.

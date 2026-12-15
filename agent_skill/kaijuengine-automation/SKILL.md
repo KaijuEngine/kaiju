@@ -8,6 +8,37 @@ description: >-
 
 # Automate a Kaiju project
 
+For [visual material authoring](../../docs/editor/material_exploration.md),
+try [Enchanted Glass](../../docs/examples/automation/material_exploration.lua).
+Inspect the revision and locks first. Use `material.trace` and `probe` with
+the same mesh and time. Use `sample` for values or `audition` for a temporary
+preview. Capture `studio`. Keep proposals private with `variation` until
+the artist requests `share`. Recheck the gallery revision before sharing.
+Publishing, binding a stage component and approving a profile are separate
+actions. See [quality profiles](../../docs/engine/material_quality.md).
+
+Use `compact=true` with `material.current`, `open` or `inspect` to read mask
+sizes, page parameter IDs and stroke counts without image data. Follow the [paint examples](../../docs/editor/material_sculpting.md)
+for `material.paint` with `mode="append"` or `mode="resize"`. Resize takes a
+resolution and optional origin and tile counts. Each mask fits up to four
+4096 × 4096 pages. For a UV bake,
+match the mask's `origin` and `tiles`, and size the frame for the full region.
+Use `time` for a snapshot, add `frames` and `fps` for looping playback,
+and choose `format="rgba16f"` for signed or HDR color. Inspect the result
+with `material.profile` before proposing publication.
+
+Use stroke `wrapU` and `wrapV` independently or together for corner seams.
+Mesh UV bakes accept `padding=0..32` in texels (default 2). For a posed
+position or normal wire, select a project `mesh` and a `clip` from
+`material.clips`. Optional `loopClip` and `rootMotion` control sampling.
+Both the pose and shader use the bake's `time` and `fps`.
+
+For [character diagnostics](../../docs/engine/material_diagnostics.md#inspect-a-moving-character),
+list `kaiju.material.clips{mesh=id}`. Match `pose={clip=name,time=seconds}`,
+shader `time`, `shadows` and `ground` across preview, probe and GPU profile.
+Use `withoutLayer` to measure a paired change. Only the artist releases saved
+protections in Studio.
+
 ## Identify the target
 
 If connected through MCP, call `inspect` with `{"query":"session"}`. Check
@@ -63,6 +94,7 @@ return {id=box.id, summary=stage:summary()}
 
 | Goal | Operations and verification |
 | --- | --- |
+| Materials | Inspect `material.library`, `material.style`, `material.operations` and `material.edits`. Use `kaiju.material.current()` for unsaved work, `open{path=...}` for project assets or `create{preset="toon-glass"}`. Preserve locks and manual layout. [Patch](../../docs/engine/material_edits.md) against the revision, validate and profile. Store a private variation for review. Use `compare` and `accept` on the current draft, then `preview`. Capture `studio` for a real Vulkan image. See [Sea Glass](../../docs/examples/automation/material.lua) and [review and saving](../../docs/engine/automation.md#author-materials-through-mcp). |
 | Stage | Search `stage.components`, `stage.create` and `stage.set`. Read back IDs with `stage.get`. |
 | Import | Review `assets.plan_import` with a project-relative source. Pass its revision to `assets.import`. Use the returned `action.id` in the next script. |
 | Lighting | Inspect `render.settings`. Preview shadows or skylight with `render.configure`. Use `render.bake` for a fixed stage volume. Capture `production` headlessly or `viewport` in Stage or Lighting. Measure with `render.profile` and persist with `render.save` when authorized. |

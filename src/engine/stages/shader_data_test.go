@@ -116,6 +116,67 @@ func TestBadPropertySnapshotDoesNotMutateDraw(t *testing.T) {
 	}
 }
 
+func TestDocumentParameterStageOverrides(t *testing.T) {
+	data := rendering.ShaderData{
+		Name: "material/test", LayoutVersion: rendering.ShaderLayoutVersion, PropertyVersion: rendering.ShaderPropertyVersion,
+		LayoutGroups: []rendering.ShaderLayoutGroup{{Type: "Vertex", Layouts: []rendering.ShaderLayout{
+			{Source: "in", Location: 12, Type: "float", Binding: -1},
+			{Source: "in", Location: 13, Type: "vec3", Binding: -1},
+		}}},
+		Properties: []rendering.ShaderProperty{
+			{ID: "power", Type: "float", Location: 12, Label: "Power", Parameter: true, Active: true, Default: []float64{0.5}},
+			{ID: "coat.tint", Type: "vec3", Location: 13, Label: "Tint", Parameter: true, Active: true, Color: true, Default: []float64{1, 1, 1}},
+		},
+	}
+	if err := data.ResolveInstanceLayout(); err != nil {
+		t.Fatal(err)
+	}
+	root, err := rendering.NewPropertyDrawInstance(data.Compile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := root.NewChild()
+	if fields := DescribeShaderData(child); len(fields) != 0 {
+		t.Fatalf("saved inherited defaults %v", fields)
+	}
+	if err := child.SetColor("coat.tint", matrix.ColorRed()); err != nil {
+		t.Fatal(err)
+	}
+	fields := DescribeShaderData(child)
+	if len(fields) != 1 || fields[0].Name != "coat.tint" {
+		t.Fatalf("unexpected fields %v", fields)
+	}
+	raw, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored []EntityDescriptionShaderDataField
+	if err = json.Unmarshal(raw, &restored); err != nil {
+		t.Fatal(err)
+	}
+	if err = root.SetFloat("power", 1); err != nil {
+		t.Fatal(err)
+	}
+	if err = root.SetColor("coat.tint", matrix.ColorBlue()); err != nil {
+		t.Fatal(err)
+	}
+	if err = ApplyShaderData(child, restored); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := child.Property("power"); v != float32(1) || child.PropertyOverridden("power") {
+		t.Fatal("inherited power became pinned")
+	}
+	if v, _ := child.Property("coat.tint"); v != matrix.ColorRed() {
+		t.Fatalf("RGB color didn't round trip %v", v)
+	}
+	if err = ApplyShaderData(child, nil); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := child.Property("coat.tint"); v != matrix.ColorBlue() || len(DescribeShaderData(child)) != 0 {
+		t.Fatal("undo did not resume live inheritance")
+	}
+}
+
 func TestLegacyShaderData(t *testing.T) {
 	draw := shader_data_registry.Create("basic").(*shader_data_registry.ShaderDataStandard)
 	fields := DescribeShaderData(draw)

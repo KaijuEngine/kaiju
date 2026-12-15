@@ -70,7 +70,6 @@ func testMenuBar(host *engine.Host) {
 	h.bar.RebuildWorkspaceTabs([]menu_bar.WorkspaceTab{
 		{ID: "stage", DisplayName: "Stage"},
 		{ID: "content", DisplayName: "Content"},
-		{ID: "graph", DisplayName: "Render Graph"},
 		{ID: "vfx", DisplayName: "VFX"},
 		{ID: "ui", DisplayName: "UI"},
 		{ID: "vulkan", DisplayName: "Vulkan"},

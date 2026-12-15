@@ -25,7 +25,6 @@ import (
 	"kaijuengine.com/editor/editor_overlay/input_prompt"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
-	"kaijuengine.com/editor/editor_workspace/render_graph_workspace"
 	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
@@ -791,12 +790,6 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 				Call:  func() { w.editor.Events().OnRequestViewHtmlUi.Execute(id) },
 			})
 		}
-		if cc.Config.Type == (content_database.RenderGraph{}).TypeName() {
-			options = append(options, context_menu.ContextMenuOption{
-				Label: "Open in Render Graph",
-				Call:  func() { w.openInRenderGraph(id) },
-			})
-		}
 		if isEditableText {
 			options = append(options, context_menu.ContextMenuOption{
 				Label: "Open in editor",
@@ -817,25 +810,6 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 	if _, err := context_menu.Show(w.Host, options, w.Host.Window.Cursor.ScreenPosition(), w.editor.FocusInterface); err != nil {
 		slog.Error("failed to show content menu", "error", err)
 	}
-}
-
-func (w *ContentWorkspace) openInRenderGraph(id string) {
-	defer tracing.NewRegion("ContentWorkspace.openInRenderGraph").End()
-	workspace, ok := w.editor.Workspace(render_graph_workspace.ID)
-	if !ok {
-		slog.Warn("render graph workspace is not available")
-		return
-	}
-	renderGraph, ok := workspace.(*render_graph_workspace.RenderGraphWorkspace)
-	if !ok {
-		slog.Warn("workspace is not a render graph workspace", "id", render_graph_workspace.ID)
-		return
-	}
-	if err := w.editor.SelectWorkspace(render_graph_workspace.ID); err != nil {
-		slog.Error("failed to open render graph workspace", "error", err)
-		return
-	}
-	renderGraph.LoadRenderGraphID(id)
 }
 
 func (w *ContentWorkspace) clickClearSelection(e *document.Element) {
@@ -1031,6 +1005,11 @@ func (w *ContentWorkspace) openInEditor(cc content_database.CachedContent) {
 		w.editor.Events().OnRequestOpenEffect.Execute(cc.Id())
 		return
 	case content_database.Material{}.TypeName():
+		if studio, ok := w.editor.Workspace("material"); ok {
+			if opener, ok := studio.(interface{ OpenMaterial(string) bool }); ok && opener.OpenMaterial(cc.Id()) {
+				return
+			}
+		}
 		fallthrough
 	case content_database.RenderPass{}.TypeName():
 		fallthrough
@@ -1038,9 +1017,6 @@ func (w *ContentWorkspace) openInEditor(cc content_database.CachedContent) {
 		fallthrough
 	case content_database.Shader{}.TypeName():
 		w.editor.Events().OnRequestOpenVulkanSpec.Execute(cc.Id())
-		return
-	case content_database.RenderGraph{}.TypeName():
-		w.openInRenderGraph(cc.Id())
 		return
 	case content_database.Stage{}.TypeName():
 		w.editor.Events().OnRequestOpenStage.Execute(cc.Id())

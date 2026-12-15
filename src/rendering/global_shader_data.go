@@ -11,11 +11,6 @@ import (
 	"kaijuengine.com/matrix"
 )
 
-const (
-	MaxJoints        = 50
-	MaxSkinInstances = 50
-)
-
 type PointShadow struct {
 	Point    matrix.Vec2 // X,Z
 	Radius   float32
@@ -58,6 +53,20 @@ func (ubo *GlobalShaderData) setSky(env SkyEnvironment) {
 	ubo.SceneGround = env.Ground.AsVec4WithW(min(1, max(0, env.Transmission)))
 	ubo.SceneSun = env.SunDirection.AsVec4WithW(max(0, env.AerialDensity))
 	ubo.SceneSunRadiance = env.SunRadiance.AsVec4WithW(0)
+}
+
+// Material shaders query incident light independently of the background.
+// Supplying the key here avoids creating or temporarily replacing stage
+// entities, including when other views render simultaneously.
+func (ubo *GlobalShaderData) setSkyKey(env SkyEnvironment) {
+	ubo.CascadeCount = 0
+	if env.SunDirection.Length() > 0 {
+		ubo.LightInfos[0] = GPULightInfo{
+			Type: int32(LightTypeDirectional), Direction: env.SunDirection.Normal().Negative(),
+			Diffuse: env.SunRadiance, Specular: env.SunRadiance,
+			Intensity: 1, ShadowIndex: -1,
+		}
+	}
 }
 
 // Snapshots can move between slots, be reused at a new pose or belong to

@@ -21,7 +21,19 @@ const defaultImageWriteRingBytes = uintptr(4 * 1024 * 1024)
 
 type pendingImageWrite struct {
 	texture  *Texture
-	requests []GPUImageWriteRequest
+	image    gpu_types.Image
+	requests []stagedImageWrite
+}
+
+type stagedImageWrite struct {
+	GPUImageWriteRequest
+	offset uintptr
+}
+
+func (w *pendingImageWrite) current() bool {
+	// Reloading a texture may replace its size and texel format before the
+	// render thread drains this queue. Old pixels belong to the old image.
+	return w.texture != nil && w.image.IsValid() && w.texture.Image == w.image
 }
 
 type imageWriteFrameRing struct {
@@ -37,73 +49,88 @@ func (g *GPUDevice) queueTextureWritePixels(texture *Texture, requests []GPUImag
 		return nil
 	}
 	bpp := uintptr(textureReadBytesPerPixel(texture.Format))
-	if bpp == 0 {
-		bpp = BytesInPixel
-	}
 	totalBytes := uintptr(0)
-	validCount := 0
+	cloned := make([]stagedImageWrite, 0, len(requests))
 	for i := range requests {
-		w := requests[i].Region.Width()
-		h := requests[i].Region.Height()
-		if w <= 0 || h <= 0 {
+		rect := requests[i].Region
+		w, h := rect.Width(), rect.Height()
+		if w <= 0 || h <= 0 || rect.X() < 0 || rect.Y() < 0 ||
+			int(rect.X()) > texture.Width-int(w) || int(rect.Y()) > texture.Height-int(h) {
 			continue
 		}
 		need := uintptr(w) * uintptr(h) * bpp
 		if uintptr(len(requests[i].Pixels)) < need {
 			continue
 		}
+		cloned = append(cloned, stagedImageWrite{GPUImageWriteRequest: GPUImageWriteRequest{
+			Region: rect, Pixels: requests[i].Pixels[:need],
+		}})
 		totalBytes += need
-		validCount++
 	}
-	if totalBytes == 0 || validCount == 0 {
+	if totalBytes == 0 {
 		return nil
 	}
 	slab := make([]byte, totalBytes)
-	cloned := make([]GPUImageWriteRequest, 0, validCount)
-	off := uintptr(0)
-	for i := range requests {
-		w := requests[i].Region.Width()
-		h := requests[i].Region.Height()
-		if w <= 0 || h <= 0 {
-			continue
-		}
-		need := uintptr(w) * uintptr(h) * bpp
-		if uintptr(len(requests[i].Pixels)) < need {
-			continue
-		}
-		dst := slab[off : off+need]
-		copy(dst, requests[i].Pixels[:need])
-		cloned = append(cloned, GPUImageWriteRequest{
-			Region: requests[i].Region,
-			Pixels: dst,
-		})
-		off += need
+	for i := range cloned {
+		n := copy(slab, cloned[i].Pixels)
+		cloned[i].Pixels = slab[:n:n]
+		slab = slab[n:]
 	}
 	for i := range g.pendingImageWrites {
-		if g.pendingImageWrites[i].texture == texture {
+		if g.pendingImageWrites[i].texture == texture && g.pendingImageWrites[i].current() {
 			g.pendingImageWrites[i].requests = append(g.pendingImageWrites[i].requests, cloned...)
 			return nil
 		}
 	}
 	g.pendingImageWrites = append(g.pendingImageWrites, pendingImageWrite{
 		texture:  texture,
+		image:    texture.Image,
 		requests: cloned,
 	})
 	return nil
 }
 
+// Plan once so the frame ring, synchronous flush and Vulkan copy regions
+// agree on padding. A one-byte R8 update can precede a 16-byte RGBA32F one.
 func (g *GPUDevice) pendingImageWriteBytes() uintptr {
 	total := uintptr(0)
 	for i := range g.pendingImageWrites {
 		pw := &g.pendingImageWrites[i]
-		if pw.texture == nil || !pw.texture.TextureId.IsValid() {
+		if !pw.current() {
 			continue
 		}
+		alignment := uintptr(textureReadBytesPerPixel(pw.texture.Format))
+		// The offset must be both word- and texel-aligned, including RGB8.
+		for alignment%4 != 0 {
+			alignment *= 2
+		}
 		for j := range pw.requests {
+			if rem := total % alignment; rem != 0 {
+				total += alignment - rem
+			}
+			pw.requests[j].offset = total
 			total += uintptr(len(pw.requests[j].Pixels))
 		}
 	}
 	return total
+}
+
+func (g *GPUDevice) stagePendingImageWrites(data unsafe.Pointer) {
+	for i := range g.pendingImageWrites {
+		pw := &g.pendingImageWrites[i]
+		if !pw.current() {
+			continue
+		}
+		for _, req := range pw.requests {
+			g.Memcopy(unsafe.Add(data, req.offset), req.Pixels)
+		}
+	}
+}
+
+func (g *GPUDevice) clearPendingImageWrites() {
+	// Keep the queue capacity without pinning the last frame's textures or slabs.
+	clear(g.pendingImageWrites)
+	g.pendingImageWrites = g.pendingImageWrites[:0]
 }
 
 func (g *GPUDevice) recordPendingImageWrites(frame int) {
@@ -113,7 +140,7 @@ func (g *GPUDevice) recordPendingImageWrites(frame int) {
 	}
 	totalBytes := g.pendingImageWriteBytes()
 	if totalBytes == 0 {
-		g.pendingImageWrites = g.pendingImageWrites[:0]
+		g.clearPendingImageWrites()
 		return
 	}
 	ring := &g.imageWriteRing[frame]
@@ -163,35 +190,20 @@ func (g *GPUDevice) recordPendingImageWrites(frame int) {
 		g.flushPendingImageWritesSync()
 		return
 	}
-	off := uintptr(0)
-	for i := range g.pendingImageWrites {
-		pw := &g.pendingImageWrites[i]
-		if pw.texture == nil || !pw.texture.TextureId.IsValid() {
-			continue
-		}
-		for j := range pw.requests {
-			px := pw.requests[j].Pixels
-			if len(px) == 0 {
-				continue
-			}
-			g.Memcopy(unsafe.Pointer(uintptr(stageData)+off), px)
-			off += uintptr(len(px))
-		}
-	}
+	g.stagePendingImageWrites(stageData)
 	g.UnmapMemory(ring.memory)
 
 	ring.cmd.Begin()
 	g.recordImageWriteCommands(&ring.cmd, ring.buffer, g.pendingImageWrites)
 	ring.cmd.End()
 	g.Painter.forceQueueCommand(ring.cmd, true)
-	g.pendingImageWrites = g.pendingImageWrites[:0]
+	g.clearPendingImageWrites()
 }
 
 func (g *GPUDevice) recordImageWriteCommands(cmd *CommandRecorder, stagingBuf gpu_types.Buffer, writes []pendingImageWrite) {
-	bufOffset := vk.DeviceSize(0)
 	for i := range writes {
 		pw := &writes[i]
-		if pw.texture == nil || !pw.texture.TextureId.IsValid() || len(pw.requests) == 0 {
+		if !pw.current() || len(pw.requests) == 0 {
 			continue
 		}
 		id := &pw.texture.TextureId
@@ -202,7 +214,7 @@ func (g *GPUDevice) recordImageWriteCommands(cmd *CommandRecorder, stagingBuf gp
 				continue
 			}
 			regions = append(regions, vk.BufferImageCopy{
-				BufferOffset:      bufOffset,
+				BufferOffset:      vk.DeviceSize(req.offset),
 				BufferRowLength:   0,
 				BufferImageHeight: 0,
 				ImageSubresource: vk.ImageSubresourceLayers{
@@ -222,7 +234,6 @@ func (g *GPUDevice) recordImageWriteCommands(cmd *CommandRecorder, stagingBuf gp
 					Depth:  1,
 				},
 			})
-			bufOffset += vk.DeviceSize(len(req.Pixels))
 		}
 		if len(regions) == 0 {
 			continue
@@ -252,7 +263,7 @@ func (g *GPUDevice) flushPendingImageWritesSync() {
 	}
 	totalBytes := g.pendingImageWriteBytes()
 	if totalBytes == 0 {
-		g.pendingImageWrites = g.pendingImageWrites[:0]
+		g.clearPendingImageWrites()
 		return
 	}
 	buf, mem, err := g.CreateBuffer(totalBytes,
@@ -260,7 +271,7 @@ func (g *GPUDevice) flushPendingImageWritesSync() {
 		gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
 	if err != nil {
 		slog.Error("failed to allocate sync image write staging buffer", "error", err)
-		g.pendingImageWrites = g.pendingImageWrites[:0]
+		g.clearPendingImageWrites()
 		return
 	}
 	defer g.DestroyBuffer(buf)
@@ -268,29 +279,15 @@ func (g *GPUDevice) flushPendingImageWritesSync() {
 	var stageData unsafe.Pointer
 	if err = g.MapMemory(mem, 0, totalBytes, 0, &stageData); err != nil {
 		slog.Error("failed to map sync image write staging buffer", "error", err)
-		g.pendingImageWrites = g.pendingImageWrites[:0]
+		g.clearPendingImageWrites()
 		return
 	}
-	off := uintptr(0)
-	for i := range g.pendingImageWrites {
-		pw := &g.pendingImageWrites[i]
-		if pw.texture == nil || !pw.texture.TextureId.IsValid() {
-			continue
-		}
-		for j := range pw.requests {
-			px := pw.requests[j].Pixels
-			if len(px) == 0 {
-				continue
-			}
-			g.Memcopy(unsafe.Pointer(uintptr(stageData)+off), px)
-			off += uintptr(len(px))
-		}
-	}
+	g.stagePendingImageWrites(stageData)
 	g.UnmapMemory(mem)
 	cmd := g.beginSingleTimeCommands()
 	g.recordImageWriteCommands(cmd, buf, g.pendingImageWrites)
 	g.endSingleTimeCommands(cmd)
-	g.pendingImageWrites = g.pendingImageWrites[:0]
+	g.clearPendingImageWrites()
 }
 
 func (g *GPUDevice) destroyImageWriteRing() {

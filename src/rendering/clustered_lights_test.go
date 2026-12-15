@@ -125,6 +125,35 @@ func TestClusteredLightingViewUpdate(t *testing.T) {
 	}
 }
 
+func TestMaterialLightMask(t *testing.T) {
+	if MaxLocalLights > 24 {
+		t.Fatal("the global mask requires exact float32 integer representation")
+	}
+	var u GlobalShaderData
+	u.LightInfos[1].Intensity = 1
+	u.LightInfos[5].Ambient[0] = 0.1
+	u.LightInfos[8].Ambient[1] = 0.1
+	u.LightInfos[13].Ambient[2] = 0.1
+	u.LightInfos[MaxLocalLights-1].Intensity = 2
+	u.materialLightMask()
+	if got := clusterTestMask(&u, matrix.Vec3Zero()); got != 1<<1|1<<5|1<<8|1<<13 {
+		t.Fatalf("legacy slots including ambient and holes: %#x", got)
+	}
+	u.LightInfos[8] = GPULightInfo{}
+	u.materialLightMask()
+	if got := clusterTestMask(&u, matrix.Vec3Zero()); got != 1<<1|1<<5|1<<13|1<<(MaxLocalLights-1) {
+		t.Fatalf("legacy slots after removal: %#x", got)
+	}
+	for _, mode := range []matrix.Float{1, 2} {
+		u.ClusterParams = matrix.Vec4{mode, 4, 5, 17}
+		before := u.ClusteredLights
+		u.materialLightMask()
+		if u.ClusteredLights != before {
+			t.Fatal("overwrote clustered view")
+		}
+	}
+}
+
 func BenchmarkBuildLightClusters(b *testing.B) {
 	cam := cameras.NewStandardCamera(1920, 1080, 1920, 1080, matrix.Vec3{0, 0, 4})
 	cam.SetLookAt(matrix.Vec3Zero())

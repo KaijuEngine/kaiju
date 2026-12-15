@@ -1,0 +1,297 @@
+---
+title: Material Studio | Kaiju Engine Editor
+---
+
+# Material Studio
+
+Use [Explore](material_exploration.md) to paint a bottle, inspect its
+shading, compare branches and audition a gameplay response. The
+[sculpting guide](material_sculpting.md) covers lighting and editable masks.
+
+Open **Materials** to start with an editable copy of **Toon Glass**.
+Wait for **Live** at the bottom of the workspace. Click **Compare**, then
+open **Painted highlight** in **Controls** and increase **Width** from
+0.11 to 0.25. Turn on **Sun** and watch the broader streak travel across
+the glass. The original and edited versions share the same mesh, camera
+and lighting. Click **Compare** again to release the original.
+
+Preview and save use the Vulkan SDK's `glslc`. Make sure it is on the
+editor's PATH. Games load the compiled shaders from the material asset.
+
+![Toon Glass in the live preview with exposed controls](../img/material-studio.png)
+
+Drag either sidebar divider to resize the library or inspector. In split
+view, drag the divider above the tab strip to change the preview height.
+
+## Choose a starting point
+
+Choose **Materials** in the library on the left. Search by name or
+description, hover over an entry for a summary, or use the arrows below
+the library to browse more entries. Choosing a preset opens a new copy.
+Save your current work first if you want to keep it.
+
+| Starting point | What to try |
+| --- | --- |
+| PBR, Unlit | Replace **Base Color and Alpha** with your texture. PBR also accepts normal, packed occlusion/roughness/metallic and emission maps. |
+| Glass, Metal, Plastic, Fabric, Clear Coat | Switch between **Daylight** and **Night** while tuning roughness. Inspect the weave on a plane or the brushed finish on a sphere. |
+| Toon Glass, Toon Lighting, Painted Highlight, Cel Shading | Rotate the sun to check the boundaries between bands. Adjust feathering to keep a highlight readable at a distance. |
+| Halftone, Cross Hatching | Change **Density** to match the size of the mesh's UV islands. |
+| Stylized Water | Use a subdivided mesh to see displacement. **Wave height** moves vertices while **Water ripples** shades the crests. |
+| Snow, Moss, Wetness, Dust, Rain, Ice | Try a capsule or a project mesh with broad faces and sloped sides. Snow and dust respond to the world-space normal. |
+| Dissolve | Scrub **Progress** through its range to reveal the bright edge of the masked cutout. |
+| Hologram, Force Field, Energy Shield, Magical Emission | Tune animation speed and tint. Numeric RGB values above one can drive bright emission. |
+| Heat Distortion | Use a screen-aligned quad with UVs matching screen coordinates. The effect samples the opaque scene behind it. |
+
+## Build a gradient material from scratch
+
+This example colors a mesh along its horizontal UV axis, then adds an
+adjustable glow near the silhouette.
+
+1. Choose **New** and name the material *Dusk Glaze*. The graph opens
+   with a single **Base color** constant wired to **Material output**.
+   Click the color swatch under **Selection** to try a solid color first.
+2. Choose **Nodes** in the library. Add `uv`, leave it selected, then
+   add `x`. Studio connects compatible pins on the selected card when
+   adding a node. The result of `x` is the horizontal coordinate.
+3. Leave `x` selected. Switch the library to **Values** and choose
+   **Gradient** under **Ramps**. Drag the new card's right pin to
+   **color** on **Material output**. This replaces the solid color
+   connection. Use **Arrange** to spread the cards out if necessary.
+4. Open **Appearance**. Under **Gradient**, pick colors for **Start**,
+   **Middle** and **End**. Move **Middle position** toward zero to
+   compress the first transition. **Smoothness** blends from straight
+   segments to eased transitions. Choose **Plane** for a flat view.
+5. Choose **Layers**, click **Fresnel rim** in **Effects**, then switch
+   the preview to **Sphere**. Increase **Falloff** to narrow the rim.
+   Under **Selection**, set **Mask** to the `x` node. The glow now fades
+   toward the low end of the gradient.
+
+The **Curve** entry in **Values** works the same way as **Gradient** and
+returns a scalar. Feed it a mask and adjust the three values to control
+the strength of an effect. The lowercase `gradient` operation under
+**Nodes** simply extracts a horizontal gradient from UVs.
+
+## Shape the controls a teammate will see
+
+**Appearance** gives the preview the entire center panel. **Controls** on
+the right lists the material's exposed parameters. Click a group heading
+to fold it. Enter three linear RGB numbers or click a color swatch. For
+texture inputs, use **Choose texture** to select a project asset.
+
+To add a texture to a new graph, choose **Values** → **Texture from
+Content**. Add **+ sampler** under **Parameters**, then add `uv` and
+`sample` under **Nodes**. Connect the texture, sampler and UV coordinates
+to the matching inputs of `sample`. The result is a linear color. For raw
+data such as a packed mask, create **+ texture2d** under **Parameters** and
+use `x`, `y`, `z` or `w` to extract a channel from the sampled value.
+
+Select a constant in **Graph** and choose **Expose in Controls** to make
+it adjustable. **Edit control** lets you change its label, group, description
+and order. For a scalar, enter two increasing numbers such as `0 5` in
+**Min Max** to give it a slider. Clear the range to use a numeric field.
+**Use in graph** adds another reference to the same value. Remove every
+reference before deleting a parameter.
+
+**Reset** returns a control to its saved value, or its original value in
+a new preset. **Reset all to saved defaults** affects controls with a
+matching original parameter. Use **Undo** and **Redo** for structural
+edits, including deleted layers. A continuous slider drag is one edit.
+
+## Stack effects
+
+![The original glass on the left and a more opaque version with the rim disabled on the right](../img/material-layers.png)
+
+The base runs first. Read the stack from the bottom up. Click an effect
+in the library to add it on top or drag one onto a layer name. Drag a
+layer by its name or use **Up** and **Dn** to change the order. Try placing
+a painted highlight before and after a halftone layer to see how the order
+changes the print pattern.
+
+Select a layer to edit its name, controls, blend, amount and mask.
+**Amount** sets the strength. **Mask** multiplies it by a scalar graph
+value clamped to the range from zero to one. A black mask preserves the
+incoming color. A white mask uses the full amount.
+
+| Blend | Result at full strength |
+| --- | --- |
+| mix | Use the effect's color. |
+| add | Add the effect's color to the incoming color. |
+| multiply | Multiply the two colors channel by channel. |
+
+**On** toggles a layer. **Solo** isolates one or more layers over the base.
+These choices affect the saved shader. Clear Solo before saving if you
+want the entire stack. **X** removes a layer. If another branch uses its
+outputs, reconnect that branch first.
+
+**Edit effect graph** opens the function shared by matching layers in
+the document. Each layer has its own control values. Choose **Make local
+copy** before editing the function to change just one layer.
+
+**Import effect stack from material** copies a saved Studio material's
+layers, masks, functions and required controls above your existing stack.
+Your base, opacity and renderer settings stay in place. The copy is
+independent of the source asset. Effects that need scene color or depth
+require the source's transparent setup. Start with a copy of that
+material instead.
+
+Layers are ordinary graph operations. Editing the effect function is the
+easiest way to preserve the stack. Changing the structural mix wires or
+layer roles can turn part of the stack into a custom base. Use **Undo**
+if a layer disappears after rewiring.
+
+## Work in the graph
+
+![The Fresnel rim function and glass coverage connected to the material output](../img/material-graph.png)
+
+Choose **Expand** for a larger canvas and **Split** to bring the preview
+back. The **Nodes** library puts compatible operations first when a card
+is selected. Drag between an output on the right and an input on the
+left. If types disagree, check the message along the bottom for a
+suggested conversion. Drop a single compatible card on a wire to insert
+it between two operations.
+
+To create a function, select connected operations with a single outgoing
+result and choose **Function**. Connections coming into the selection
+become typed inputs. Double-click the resulting call to edit its contents.
+In **Functions**, choose **+ Call** to reuse the definition or **Import
+from material** to copy definitions from another saved Studio asset.
+A function can call other functions. Recursive calls are rejected.
+
+For a visual group, set **Frame label** under **Selection** and click
+**Group**. Drag the frame header to move its contents. **Align** stacks
+selected nodes vertically. **Arrange** lays out the current graph and
+clears manual wire bends in that graph.
+
+### Canvas controls
+
+Keep the pointer over the canvas and leave text fields before using
+shortcuts. Use Command in place of Ctrl on macOS.
+
+| Action | Gesture |
+| --- | --- |
+| Pan and zoom | Drag empty space or use the middle or right mouse button. Scroll to zoom around the pointer. |
+| Jump to a region | Click or drag in the minimap. |
+| Frame the graph | **F** |
+| Center the output card | **Home** |
+| Toggle cards or select a region | Shift-click a card or Shift-drag from empty space. |
+| Select all | **Ctrl+A** |
+| Copy, paste or duplicate | **Ctrl+C**, **Ctrl+V**, **Ctrl+D**. Paste within the same graph or function. |
+| Group or ungroup | **Ctrl+G**, **Ctrl+Shift+G** |
+| Remove selected cards | **Delete** |
+| Open a selected call or go up one level | **Enter**, **Backspace** |
+| Adjust a scalar constant | Drag horizontally across its value. Drag its header to move the card. |
+| Disconnect an input | Alt-click its pin. |
+| Route a wire | Alt-drag the wire to add a bend. Drag the bend to move it or Alt-click to remove it. |
+| Cancel a drag | **Esc** |
+
+## Check the result
+
+Drag in the preview to orbit, scroll to zoom, and click **Reset** to
+restore the camera. **Orbit** moves the camera automatically. **Sun**
+rotates the light in **Studio**, **Daylight** and **Night**. In **Settings**,
+adjust preview exposure or enter a project path such as
+`Content/Lighting/Workshop.hdr` for a reflection environment. Clear the
+path to remove it. The **Stage** rig uses the stage lighting profile.
+
+Choose **Project** to preview a project mesh or **Selected** to use the
+last mesh selected in Stage. The preview isolates the mesh against a
+checker floor. Open **Explore → Audition** for motion and lighting controls.
+
+### Audition a character
+
+Choose a clip under **Character pose** to start playback. Scrub to pause,
+rewind, loop or change speed from 0.1× to 3×. **Root motion** lets the
+character travel. Leave it off to hold the root at its initial position.
+The shader clock can be frozen while the character moves, or vice versa.
+With **Selected**, choose **Stage pose** to follow the character's live
+bones. Turn off **Follow Stage pose** to hold the pose. The preview removes
+the entity's world transform and leaves the Stage animation untouched.
+
+**Inspect**, **Sculpt** and **Paint** hold the character still while you work.
+Compare keeps both versions on the same pose. Release it before switching
+between rigid and skinned geometry or changing shadow variants. Clip sampling
+uses the same linear, step and cubic spline curves as Stage and game playback.
+Reimport the original glTF or GLB if Studio reports missing cubic tangents
+on a previously imported mesh. The saved key values alone cannot recover them.
+
+Studio sizes the joint palette to the skeleton. A vertex's joint indices
+address that mesh's joint list. On Vulkan each visible group must fit the
+device's storage buffer range, using 16 bytes per instance plus 64 bytes
+per joint. Rebuild existing skinned materials and custom shaders with the
+current renderer headers. Binding 4 now contains a table of offsets and
+joint counts followed by the active matrices. Use `skinMatrix()` in custom
+vertex shaders to share the renderer's lookup and bounds checks.
+
+### Study cast shadows
+
+Enable **Directional shadows** with Studio, Daylight or Night lighting.
+Rotate the sun and toggle **Checker ground** to separate self-shadowing
+from the cast silhouette. Opaque and masked surfaces cast shadows in this
+study. Transparent glass can receive lighting without casting an opaque
+silhouette. The study is temporary. Use **Cast shadows** on the material
+to enable casting in the game. Verify final lighting in Stage.
+
+See [Vulkan diagnostics](../engine/material_diagnostics.md) to inspect a
+fragment, compare layer timings or reproduce a pose through automation.
+
+Graph swatches show simple values and UV patterns. For textures, lighting
+or motion, select a card and click **Preview node** to render that branch
+on the mesh. Inside a function, the preview uses the first call path in
+document order. Choose **Return to full material** or **Appearance** to
+leave the node preview.
+
+### Renderer settings
+
+| Setting | When to use it |
+| --- | --- |
+| Domain | Choose **surface** for PBR, **unlit** for a final color, or **lighting** for a custom lighting response. |
+| PBR lighting | Enable for a surface with separate **color** and optional roughness, metallic, normal and emission outputs. Leave it off when the graph shades its own final color. |
+| Blend | Use **opaque** for solid surfaces, **masked** for cutouts and **transparent** for partial opacity. Scene color and depth reads require transparent blending. |
+| Alpha cutoff | In masked mode, pixels below the cutoff disappear. Start at 0.5. |
+| Skinned | Build for meshes animated with bones. |
+| Cast shadows | Include a shadow pass for opaque or masked geometry. Transparent materials cannot cast solid shadows. |
+
+A combined **surface** output replaces separate color, opacity and lighting
+channels. The **position** output can still drive vertex deformation.
+
+If **Last valid preview** appears, the mesh still shows the last successful
+build. Check **Settings** → **Build diagnostics**. Use **Show node** or
+**Show function** where available. A disconnected card with incomplete
+inputs also needs fixing or deleting. **Code** shows the generated shader
+by stage. Choose **Mesh GLSL** for renderer-specific lighting. The portable
+**GLSL** and **WGSL** views report unsupported capabilities when a graph
+requires engine PBR.
+
+![The generated vertex shader in the Mesh GLSL view](../img/material-code.png)
+
+## Save and apply
+
+**Save** builds an editable `.material` asset in the current Content
+folder. Subsequent saves update the open asset. **Save copy** creates a
+separate asset with its own identity. The source graph, controls, layout,
+renderer settings and compiled shaders travel together. Save before
+closing the editor. Open the asset from Content or use **Open** in
+Materials. Native materials still open in **Vulkan**.
+
+Select one mesh in **Stage**, return to **Materials**, and choose **Apply
+to Stage** after the material finishes saving. Review the change in
+Stage, where you can undo it or save the stage. Subsequent saves update
+objects using the material, even when you add parameters, change texture
+slots or switch blend modes. Existing overrides survive when their IDs
+and types still match. Review the log for removed overrides and save the
+stage to keep the updated bindings.
+
+If live replacement fails, Studio keeps the previous material on screen
+and reports the error separately from the file save. Correct the problem
+and save again. Changing a mesh between rigid and skinned rendering needs
+a skeleton rebind. See [runtime constraints](../engine/material_runtime.md#development-and-reload).
+
+To review an AI-authored variation, see
+[Author materials through MCP](../engine/automation.md#author-materials-through-mcp).
+The agent can start from your unsaved graph, protect a layer, and preview
+selected edits as one Studio undo step. Session locks constrain automation
+and leave your manual controls editable.
+
+See the [material language](../engine/material_language.md) for the type
+system and the [material runtime](../engine/material_runtime.md) for
+gameplay parameters and renderer limits.

@@ -18,7 +18,8 @@ import (
 	"kaijuengine.com/rendering"
 )
 
-const nativeMeshVersion = uint16(1)
+// v2 appends in/out derivatives to cubic keys only. Other keys keep the v1 layout.
+const nativeMeshVersion = uint16(2)
 
 var nativeMeshMagic = [8]byte{'K', 'A', 'I', 'J', 'U', 'M', 'S', 'H'}
 
@@ -66,7 +67,7 @@ func deserializeNative(data []byte) (KaijuMesh, error) {
 	if err != nil {
 		return KaijuMesh{}, err
 	}
-	if version != nativeMeshVersion {
+	if version != 1 && version != nativeMeshVersion {
 		return KaijuMesh{}, fmt.Errorf("unsupported kaiju mesh native version %d", version)
 	}
 	floatSize, err := r.u8()
@@ -103,7 +104,7 @@ func deserializeNative(data []byte) (KaijuMesh, error) {
 	if err != nil {
 		return KaijuMesh{}, err
 	}
-	animations, err := r.meshAnimations()
+	animations, err := r.meshAnimations(version)
 	if err != nil {
 		return KaijuMesh{}, err
 	}
@@ -267,6 +268,13 @@ func (w *nativeMeshWriter) meshAnimations(animations []KaijuMeshAnimation) {
 				w.i32(int32(bone.PathType))
 				w.i32(int32(bone.Interpolation))
 				writeRaw(w, &bone.Data)
+				if bone.Interpolation == AnimInterpolateCubicSpline {
+					if bone.Tangents == nil {
+						w.err = fmt.Errorf("animation %q lacks cubic tangents, reimport the source mesh", animations[i].Name)
+						return
+					}
+					writeRaw(w, bone.Tangents)
+				}
 			}
 		}
 	}
@@ -446,7 +454,7 @@ func (r *nativeMeshReader) meshJoints() ([]KaijuMeshJoint, error) {
 	return joints, nil
 }
 
-func (r *nativeMeshReader) meshAnimations() ([]KaijuMeshAnimation, error) {
+func (r *nativeMeshReader) meshAnimations(version uint16) ([]KaijuMeshAnimation, error) {
 	count, err := r.u32()
 	if err != nil {
 		return nil, err
@@ -499,6 +507,12 @@ func (r *nativeMeshReader) meshAnimations() ([]KaijuMeshAnimation, error) {
 				bone.Interpolation = AnimationInterpolation(interpolation)
 				if err = readRaw(r, &bone.Data); err != nil {
 					return nil, err
+				}
+				if version >= 2 && bone.Interpolation == AnimInterpolateCubicSpline {
+					bone.Tangents = new(AnimTangents)
+					if err = readRaw(r, bone.Tangents); err != nil {
+						return nil, err
+					}
 				}
 			}
 		}

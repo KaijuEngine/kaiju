@@ -130,6 +130,9 @@ func (w *guidFields) visit(root map[string]any, kind string, own bool) {
 	case "Template":
 		w.entity(root)
 	case "Material":
+		studio, _ := root["Studio"].(map[string]any)
+		doc, _ := studio["document"].(map[string]any)
+		objects(doc["parameters"], func(p map[string]any) { w.fields(p, "asset") })
 		w.fields(root, "Shader", "ShaderPipeline", "RenderPass", "PrepassMaterial")
 		overrides, _ := root["ViewModeOverrides"].(map[string]any)
 		for k, v := range overrides {
@@ -213,9 +216,7 @@ func unsupportedGuidReference(kind string, data []byte, id string) (bool, error)
 		return slices.Contains(report.Textures, id) || slices.ContainsFunc(report.Meshes, func(ref string) bool {
 			return kaiju_mesh.ParseMeshRef(ref).Asset == id
 		}), nil
-	case "RenderGraph", "RenderPass":
-		// The editor graph package imports project. Inspect its serialized fields
-		// here without depending on that workspace or instantiating any UI.
+	case "RenderPass":
 		var doc any
 		if err := json.Unmarshal(data, &doc); err != nil {
 			return false, err

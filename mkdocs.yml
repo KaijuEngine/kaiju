@@ -20,6 +20,9 @@ nav:
       - Table of contents: editor/content/table_of_contents.md
     - Shading: editor/shading.md
     - VFX (particles): editor/vfx.md
+    - Material Studio: editor/material_studio.md
+    - Visual authoring and exploration: editor/material_exploration.md
+    - Sculpting and masks: editor/material_sculpting.md
     - UI: editor/ui.md
     - Settings: editor/settings.md
     - Programming:
@@ -36,6 +39,13 @@ nav:
     - MCP and gameplay testing: engine/automation_mcp.md
     - Build tags: engine/build_tags.md
     - Render targets and views: engine/render_targets.md
+    - Material language and compiler: engine/material_language.md
+    - Material graph edits: engine/material_edits.md
+    - Material runtime: engine/material_runtime.md
+    - Profiling generated PBR: engine/material_pbr_profile.md
+    - Gameplay responses: engine/material_responses.md
+    - Material diagnostics: engine/material_diagnostics.md
+    - Quality profiles and baking: engine/material_quality.md
     - World markers: engine/world_markers.md
     - FBX importer: engine/fbx_importer.md
     - Physics constraints: engine/physics_constraints.md

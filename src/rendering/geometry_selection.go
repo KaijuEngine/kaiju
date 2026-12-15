@@ -358,7 +358,7 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 		}
 	}
 	var stats GeometryStats
-	if mode == GeometryOriginal || material.HasTransparentSuffix() || group.EffectiveLayer() == RenderLayerUI || p.pixelScale <= 0 || len(s.models) != state.visibleCount {
+	if mode == GeometryOriginal || material.IsTransparent() || group.EffectiveLayer() == RenderLayerUI || p.pixelScale <= 0 || len(s.models) != state.visibleCount {
 		if a.original == nil {
 			if !a.ensureSource() {
 				return

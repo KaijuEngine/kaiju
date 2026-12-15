@@ -23,17 +23,25 @@ func (d *Document) Geometry(key string) ([]rendering.Vertex, []uint32, error) {
 	if vertices, indices, ok := rendering.BuiltInMeshData(key); ok {
 		return vertices, indices, nil
 	}
-	ref := kaiju_mesh.ParseMeshRef(key)
-	cc, err := d.asset(ref.Asset, "Mesh")
+	mesh, err := d.projectMesh(key)
 	if err != nil {
 		return nil, nil, err
 	}
+	return mesh.Verts, mesh.Indexes, nil
+}
+
+func (d *Document) projectMesh(key string) (kaiju_mesh.KaijuMesh, error) {
+	ref := kaiju_mesh.ParseMeshRef(key)
+	cc, err := d.asset(ref.Asset, "Mesh")
+	if err != nil {
+		return kaiju_mesh.KaijuMesh{}, err
+	}
 	if d.Files == nil {
-		return nil, nil, errors.New("mesh requires a project filesystem")
+		return kaiju_mesh.KaijuMesh{}, errors.New("mesh requires a project filesystem")
 	}
 	set, err := d.meshSet(cc)
 	if err != nil {
-		return nil, nil, fmt.Errorf("load mesh %s: %w", cc.Path, err)
+		return kaiju_mesh.KaijuMesh{}, fmt.Errorf("load mesh %s: %w", cc.Path, err)
 	}
 	mesh, ok := set.MeshByKey(ref.Key)
 	if !ok && cc.Config.Mesh != nil {
@@ -52,17 +60,17 @@ func (d *Document) Geometry(key string) ([]rendering.Vertex, []uint32, error) {
 		}
 	}
 	if !ok {
-		return nil, nil, fmt.Errorf("mesh %q not found in %q", ref.Key, cc.Path)
+		return kaiju_mesh.KaijuMesh{}, fmt.Errorf("mesh %q not found in %q", ref.Key, cc.Path)
 	}
 	if len(mesh.Indexes) == 0 || len(mesh.Indexes)%3 != 0 {
-		return nil, nil, errors.New("expected triangle mesh")
+		return kaiju_mesh.KaijuMesh{}, errors.New("expected triangle mesh")
 	}
 	for _, idx := range mesh.Indexes {
 		if uint64(idx) >= uint64(len(mesh.Verts)) {
-			return nil, nil, errors.New("mesh index out of bounds")
+			return kaiju_mesh.KaijuMesh{}, errors.New("mesh index out of bounds")
 		}
 	}
-	return mesh.Verts, mesh.Indexes, nil
+	return mesh, nil
 }
 
 func (d *Document) meshSet(cc db.CachedContent) (set kaiju_mesh.KaijuMeshSet, err error) {

@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/editor/editor_embedded_content"
 	"kaijuengine.com/editor/editor_plugin"
 	"kaijuengine.com/editor/editor_workspace"
+	"kaijuengine.com/editor/editor_workspace/material_workspace"
 	"kaijuengine.com/editor/editor_workspace/scripting_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/editor/editor_workspace/ui_workspace"
@@ -16,7 +17,7 @@ import (
 	"kaijuengine.com/engine"
 )
 
-// IntegrationAutomation opens the Stage, VFX and UI workspaces against a temporary
+// IntegrationAutomation opens Stage, Materials, VFX and UI against a temporary
 // project. It never loads the user's settings, plugins, or recent projects.
 func IntegrationAutomation(host *engine.Host, root string) (mcp.Handler, func(), error) {
 	ed, cleanup, err := integrationEditor(host, root)
@@ -29,8 +30,16 @@ func IntegrationAutomation(host *engine.Host, root string) (mcp.Handler, func(),
 		return nil, nil, err
 	}
 	ed.activeWorkspaces[w.ID()] = w
+	studio := new(material_workspace.Workspace)
+	if err := studio.Initialize(ed); err != nil {
+		cleanup()
+		w.Shutdown()
+		return nil, nil, err
+	}
+	ed.activeWorkspaces[studio.ID()] = studio
 	return ed.automationSession().Handler(), func() {
 		cleanup()
+		studio.Shutdown()
 		w.Shutdown()
 	}, nil
 }

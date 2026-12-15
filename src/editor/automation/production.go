@@ -20,7 +20,7 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_embedded_content"
 	"kaijuengine.com/engine"
-	"kaijuengine.com/engine/assets"
+	engineassets "kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/markers"
 	"kaijuengine.com/engine/stages"
@@ -41,6 +41,7 @@ type productionRequest struct {
 	Eye, At, Up                   matrix.Vec3
 	FOV                           matrix.Float
 	Width, Height, Frames, Settle int
+	Studio                        *studioShot `json:",omitempty"`
 }
 type productionReply struct {
 	Data Args
@@ -89,7 +90,12 @@ func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Co
 		Eye: scene.eye, At: scene.at, Up: scene.up, FOV: scene.fov,
 		Width: o.Width, Height: o.Height, Frames: o.Frames, Settle: o.Settle,
 	}
-	data, err = json.Marshal(req)
+	return runProduction(ctx, req)
+}
+
+func runProduction(ctx context.Context, req productionRequest) (mcp.Result, error) {
+	var empty mcp.Result
+	data, err := json.Marshal(req)
 	if err != nil {
 		return empty, err
 	}
@@ -123,9 +129,21 @@ func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Co
 type previewAssets struct {
 	editor_embedded_content.EditorContent
 	config lighting.Config
+	studio *studioShot
 }
 
 func (a *previewAssets) Read(k string) ([]byte, error) {
+	if a.studio != nil && a.studio.Replay != nil && a.studio.Replay.Diagnostic != nil {
+		switch k {
+		case probeMaterial:
+			return a.studio.Replay.Diagnostic, nil
+		case probePass, probePipeline:
+			return a.probeResource(k)
+		}
+	}
+	if k == studioPreviewAsset && a.studio != nil {
+		return a.studio.Material, nil
+	}
 	if k == lighting.AssetKey {
 		return json.Marshal(a.config)
 	}
@@ -136,7 +154,10 @@ func (a *previewAssets) Read(k string) ([]byte, error) {
 }
 func (a *previewAssets) ReadText(k string) (string, error) { b, e := a.Read(k); return string(b), e }
 func (a *previewAssets) Exists(k string) bool {
-	return k == lighting.AssetKey || filepath.IsLocal(k) && a.EditorContent.Exists(k)
+	if a.studio != nil && a.studio.Replay != nil && a.studio.Replay.Diagnostic != nil && (k == probePass || k == probePipeline || k == probeMaterial) {
+		return true
+	}
+	return k == studioPreviewAsset && a.studio != nil || k == lighting.AssetKey || filepath.IsLocal(k) && a.EditorContent.Exists(k)
 }
 
 func RunProductionWorker() error {
@@ -164,10 +185,10 @@ func RunProductionWorker() error {
 		cfg.Default.Skylight.Mode = "off"
 		cfg = cfg.With(r.Stage.Id, "", r.Profile, false).WithBake(r.Stage.Id, "", r.Bake)
 	}
-	db := &previewAssets{config: cfg}
-	db.Pfs = d.Files
-	db.SetProjectContentIndex(d.Cache.List())
-	host := engine.NewHost("Kaiju lighting capture", nil, db)
+	assets := &previewAssets{config: cfg, studio: r.Studio}
+	assets.Pfs = d.Files
+	assets.SetProjectContentIndex(d.Cache.List())
+	host := engine.NewHost("Kaiju lighting capture", nil, assets)
 	host.HiddenWindow = true
 	if err = host.Initialize(r.Width, r.Height, 0, 0, nil); err != nil {
 		return err
@@ -178,6 +199,12 @@ func RunProductionWorker() error {
 	defer host.Teardown()
 	v, _ := host.RenderViews.Default()
 	host.ApplyStageLighting(r.Stage.Id)
+	if r.Studio != nil {
+		v.SetIsolatedSky(host.Window.GpuInstance.PrimaryDevice(), r.Studio.Sky)
+		if r.Studio.Time != nil {
+			v.SetShaderTime(*r.Studio.Time)
+		}
+	}
 	if v.Lighting() != r.Profile {
 		return errors.New("renderer did not load the requested lighting profile")
 	}
@@ -188,7 +215,7 @@ func RunProductionWorker() error {
 	}
 	// The sky and viewport grid still need a color and depth attachment
 	// when the stage is empty or contains only light and camera entities.
-	base, err := host.MaterialCache().Material(assets.MaterialDefinitionBasic)
+	base, err := host.MaterialCache().Material(engineassets.MaterialDefinitionBasic)
 	if err != nil {
 		return err
 	}
@@ -196,6 +223,11 @@ func RunProductionWorker() error {
 	cam := host.PrimaryCamera().(*cameras.StandardCamera)
 	cam.SetProperties(r.FOV, .05, max(1000, r.Profile.Distance*2), float32(r.Width), float32(r.Height))
 	cam.SetPositionAndLookAtWithUp(r.Eye, r.At, r.Up)
+	if r.Studio != nil && r.Studio.Replay != nil {
+		if err := setupStudioReplay(host, cam, r.Studio.Replay); err != nil {
+			return err
+		}
+	}
 	var add func([]stages.EntityDescription, *engine.Entity) error
 	count := 0
 	var markerKinds map[string]markers.Kind
@@ -252,11 +284,31 @@ func RunProductionWorker() error {
 	device := host.Window.GpuInstance.PrimaryDevice()
 	device.SetGPUTimingEnabled(true)
 	var samples []rendering.GPUFrameTiming
-	for i := 0; i < r.Settle+4+r.Frames; i++ {
-		host.Update(1.0 / 60)
-		host.Render()
-		if i >= r.Settle+4 {
-			samples = append(samples, device.GPUTiming())
+	if r.Studio != nil && r.Studio.Replay != nil && r.Studio.Replay.Timing {
+		if r.Frames < 1 || r.Frames > 240 || r.Settle < 0 || r.Settle > 240 {
+			return errors.New("invalid Studio profiling window")
+		}
+		// This worker renders synchronously. Capture only submissions after
+		// warmup and recycle each fence before reading the timestamp slots.
+		// Polling GPUTiming here can count the tail of warmup as samples.
+		for range r.Settle + 4 {
+			host.Update(1.0 / 60)
+			host.Render()
+		}
+		samples = make([]rendering.GPUFrameTiming, r.Frames)
+		device.CaptureGPUTimings(samples)
+		for range r.Frames + len(device.LogicalDevice.SwapChain.Images) {
+			host.Update(1.0 / 60)
+			host.Render()
+		}
+		device.CaptureGPUTimings(nil)
+	} else {
+		for i := 0; i < r.Settle+4+r.Frames; i++ {
+			host.Update(1.0 / 60)
+			host.Render()
+			if i >= r.Settle+4 {
+				samples = append(samples, device.GPUTiming())
+			}
 		}
 	}
 	pixels, err := device.ScreenshotRGBA()
@@ -273,6 +325,11 @@ func RunProductionWorker() error {
 		return err
 	}
 	data := LightingTimings(samples)
+	if r.Studio != nil && r.Studio.Replay != nil {
+		if err := finishStudioReplay(host, r.Studio.Replay, samples, data, &buf); err != nil {
+			return err
+		}
+	}
 	data["target"], data["renderer"], data["width"], data["height"], data["lights"], data["profile"] = "production", "Vulkan", w, h, count, lightingReport(r.Profile)
 	if r.Display != nil {
 		data["target"], data["display"] = "viewport", *r.Display

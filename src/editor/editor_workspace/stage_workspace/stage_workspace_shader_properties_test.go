@@ -94,6 +94,11 @@ func TestShaderPropertyInspector(t *testing.T) {
 		t.Fatalf("color edit failed: %v", got)
 	}
 	input := rows[1].Children[1].Children[0].UI
+	input.ToInput().SetTextWithoutEvent("1.0")
+	input.ExecuteEvent(ui.EventTypeChange)
+	if draw.PropertyOverridden("loc13") {
+		t.Fatal("formatting an inherited value created an override")
+	}
 	input.ToInput().SetTextWithoutEvent("0.125")
 	input.ExecuteEvent(ui.EventTypeChange)
 	if value, _ := draw.Property("loc13"); value != float32(0.125) {
@@ -116,11 +121,15 @@ func TestShaderPropertyInspector(t *testing.T) {
 	if y.ToInput().Text() != "2" || input.ToInput().Text() != "1" {
 		t.Fatal("undo failed to refresh the inspector")
 	}
+	if draw.PropertyOverridden("loc13") || draw.PropertyOverridden("loc15") {
+		t.Fatal("undo did not resume inheritance")
+	}
 	editor.history.Redo()
-	if input.ToInput().Text() != "0.125" {
+	if input.ToInput().Text() != "0.125" || !draw.PropertyOverridden("loc13") {
 		t.Fatal("redo failed to refresh the inspector")
 	}
 	asset.Properties[1].Label = "Brightness"
+	asset.Properties[1].Default[0] = 2
 	asset.Properties[2].Visible = true
 	asset.Properties[3].Active = false
 	asset.LayoutGroups[0].Layouts = asset.LayoutGroups[0].Layouts[:3]
@@ -135,6 +144,10 @@ func TestShaderPropertyInspector(t *testing.T) {
 	if len(rows) != 3 || rows[1].Children[0].InnerLabel().Text() != "Brightness" ||
 		rows[1].Children[1].Children[0].UI.ToInput().Text() != "0.125" || rows[2].Attribute("data-property") != "loc14" {
 		t.Fatal("inspector lost values or exposed an inactive field after recompile")
+	}
+	editor.history.Undo()
+	if draw.PropertyOverridden("loc13") || rows[1].Children[1].Children[0].UI.ToInput().Text() != "2" {
+		t.Fatal("undo pinned an obsolete value after reload")
 	}
 	count := rows[2].Children[1].Children[0].UI
 	count.ToInput().SetTextWithoutEvent("-1")

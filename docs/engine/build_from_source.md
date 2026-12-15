@@ -77,7 +77,7 @@ CGO_ENABLED=0 KAIJU_TEST_WINDOW=1 KAIJU_TEST_SCALE_EDITOR="$(realpath ../kaiju)"
 
 On GNOME Wayland, compare the editor with a desktop application at 100%,
 150%, 175% and 200%. Change scale in both directions with the editor open,
-including while maximized. Check menu clicks, stage and render graph edges,
+including while maximized. Check menu clicks, stage viewport edges,
 drag previews, and moving between monitors. Repeat with the override set to
 `1` and check for unintended extra scaling by the application.
 

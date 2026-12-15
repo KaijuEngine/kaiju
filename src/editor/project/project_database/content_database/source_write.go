@@ -64,7 +64,19 @@ func writeNew(root *pfs.FileSystem, name string, data []byte) error {
 // CreateDocumentAt persists an editor-authored document at an exact path.
 // Unlike SaveDocument, a conflicting name must fail instead of being suffixed.
 func CreateDocumentAt(root *pfs.FileSystem, c *Cache, name string, data []byte) (CachedContent, error) {
+	return CreateDocumentAtWithID(root, c, name, newID(), data)
+}
+
+// CreateDocumentAtWithID reserves an exact path for a document already
+// compiled against its new content ID (for example, material shader names).
+func CreateDocumentAtWithID(root *pfs.FileSystem, c *Cache, name, id string, data []byte) (CachedContent, error) {
 	var cc CachedContent
+	if !validName(id) || strings.Contains(id, "#") {
+		return cc, fmt.Errorf("invalid content ID %q", id)
+	}
+	if _, err := c.Read(id); err == nil {
+		return cc, fmt.Errorf("content ID %q already exists", id)
+	}
 	if err := ValidateSourcePath(root, name); err != nil {
 		return cc, err
 	}
@@ -92,7 +104,7 @@ func CreateDocumentAt(root *pfs.FileSystem, c *Cache, name string, data []byte) 
 	if err != nil {
 		return cc, err
 	}
-	cc = sourceEntry(name, ContentConfig{ID: newID()}, defaults, cat)
+	cc = sourceEntry(name, ContentConfig{ID: id}, defaults, cat)
 	raw, err := documentBytes(cat.TypeName(), cc.Id(), data)
 	if err != nil {
 		return cc, err

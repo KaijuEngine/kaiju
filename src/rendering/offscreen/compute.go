@@ -25,7 +25,16 @@ func Run(spirv []byte, words []uint32, groupsX, groupsY uint32) error {
 // per slice at consecutive bindings of set 0. All bindings are copied back
 // on success, so callers can inspect results and replay persistent state.
 func RunBindings(spirv []byte, bindings [][]uint32, groupsX, groupsY uint32) error {
-	return runSequence([]Pass{{spirv, groupsX, groupsY}}, bindings, nil, nil)
+	return runSequence([]Pass{{spirv, groupsX, groupsY}}, bindings, len(bindings), nil, nil)
+}
+
+// RunFloatKernel dispatches a trusted kernel with output at set 0 binding 0
+// and read-only inputs at consecutive bindings starting at 1. Preserve the
+// native float representation and avoid reading entire texture pyramids and
+// geometry buffers back across the bus after a material bake.
+func RunFloatKernel(spirv []byte, output []float32, inputs [][]float32, groupsX, groupsY uint32) error {
+	bindings := append([][]float32{output}, inputs...)
+	return runSequence([]Pass{{spirv, groupsX, groupsY}}, bindings, 1, nil, nil)
 }
 
 // RunBindingsPushed dispatches ordered passes sharing the storage buffers
@@ -35,7 +44,7 @@ func RunBindingsPushed(passes []Pass, bindings [][]uint32, pushes []uint32) erro
 	if len(pushes) == 0 || len(pushes) != len(passes) {
 		return errors.New("expected one compute push constant per pass")
 	}
-	return runSequence(passes, bindings, pushes, nil)
+	return runSequence(passes, bindings, len(bindings), pushes, nil)
 }
 
 // Pass supplies one compute shader and its dispatch size. All passes share
@@ -53,10 +62,10 @@ type Replay func(submit func() error) error
 // A nil replay submits once. Each submission waits for completion.
 // words is uploaded once before replay and read back once after the last frame.
 func RunSequence(passes []Pass, words []uint32, replay Replay) error {
-	return runSequence(passes, [][]uint32{words}, nil, replay)
+	return runSequence(passes, [][]uint32{words}, 1, nil, replay)
 }
 
-func runSequence(passes []Pass, bindings [][]uint32, pushes []uint32, replay Replay) error {
+func runSequence[T uint32 | float32](passes []Pass, bindings [][]T, readback int, pushes []uint32, replay Replay) error {
 	if len(bindings) == 0 || len(passes) == 0 {
 		return errors.New("empty compute buffer or dispatch")
 	}
@@ -132,7 +141,7 @@ func runSequence(passes []Pass, bindings [][]uint32, pushes []uint32, replay Rep
 			if q.QueueCount == 0 || q.QueueFlags&vk.QueueFlags(c.QueueComputeBit) == 0 {
 				continue
 			}
-			last = runDevice(pd, uint32(i), passes, bindings, limits.MinStorageBufferOffsetAlignment, pushes, replay)
+			last = runDevice(pd, uint32(i), passes, bindings, readback, limits.MinStorageBufferOffsetAlignment, pushes, replay)
 			if last == nil || started {
 				return last
 			}
@@ -142,7 +151,7 @@ func runSequence(passes []Pass, bindings [][]uint32, pushes []uint32, replay Rep
 	return fmt.Errorf("offscreen compute: %w", last)
 }
 
-func runDevice(pd vk.PhysicalDevice, family uint32, passes []Pass, bindings [][]uint32, alignment vk.DeviceSize, pushes []uint32, replay Replay) error {
+func runDevice[T uint32 | float32](pd vk.PhysicalDevice, family uint32, passes []Pass, bindings [][]T, readback int, alignment vk.DeviceSize, pushes []uint32, replay Replay) error {
 	priority := float32(1)
 	info := vk.DeviceCreateInfo{
 		SType: c.StructureTypeDeviceCreateInfo, QueueCreateInfoCount: 1,
@@ -217,7 +226,7 @@ func runDevice(pd vk.PhysicalDevice, family uint32, passes []Pass, bindings [][]
 		return err
 	}
 	defer vk.UnmapMemory(dev, memory)
-	mapped := unsafe.Slice((*uint32)(ptr), size/4)
+	mapped := unsafe.Slice((*T)(ptr), size/4)
 	for i, words := range bindings {
 		infos[i].Buffer = buffer
 		copy(mapped[infos[i].Offset/4:], words)
@@ -225,7 +234,7 @@ func runDevice(pd vk.PhysicalDevice, family uint32, passes []Pass, bindings [][]
 	if err := runPipeline(dev, family, passes, infos, pushes, replay); err != nil {
 		return err
 	}
-	for i, words := range bindings {
+	for i, words := range bindings[:readback] {
 		copy(words, mapped[infos[i].Offset/4:])
 	}
 	return nil

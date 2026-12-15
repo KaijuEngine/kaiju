@@ -231,7 +231,8 @@ func (d *Drawings) matchGroup(sd *ShaderDraw, dg *Drawing) int {
 			(!sprites || g.spriteResolution == batch.Resolution && g.spriteMotion == batch.Motion &&
 				g.spriteLighting == batch.Lighting && g.spriteSurface.matches(batch.Surface)) &&
 			g.EffectiveLayer() == dg.EffectiveLayer() &&
-			(g.MaterialInstance == dg.Material || g.MaterialInstance.Root.Value() == dg.Material) {
+			g.skipShadows == dg.SkipShadows &&
+			g.MaterialInstance == dg.Material {
 			idx = i
 		}
 	}
@@ -274,7 +275,7 @@ func (d *Drawings) addToRenderPassGroup(drawing *Drawing, rpGroup *RenderPassGro
 		rpGroup.draws = append(rpGroup.draws, newDraw)
 		draw = &rpGroup.draws[len(rpGroup.draws)-1]
 	}
-	if drawing.Static != nil && (drawing.Static.mesh != drawing.Mesh || drawing.Transform != nil || drawing.ShaderData.InstanceBoundDataSize() != 0 || drawing.EffectiveLayer() == RenderLayerUI || drawing.Material.HasTransparentSuffix()) {
+	if drawing.Static != nil && (drawing.Static.mesh != drawing.Mesh || drawing.Transform != nil || drawing.ShaderData.SkinningHeader() != nil || drawing.ShaderData.InstanceBoundDataSize() != 0 || drawing.EffectiveLayer() == RenderLayerUI || drawing.Material.IsTransparent()) {
 		panic("static instances require their original mesh and an opaque or masked world drawing with no transform or per-instance bound data")
 	}
 	drawing.ShaderData.setTransform(drawing.Transform)
@@ -284,6 +285,7 @@ func (d *Drawings) addToRenderPassGroup(drawing *Drawing, rpGroup *RenderPassGro
 	} else {
 		group := NewDrawInstanceGroup(drawing.Mesh, drawing.ShaderData.Size(), drawing.ViewCuller)
 		group.static = drawing.Static
+		group.skipShadows = drawing.SkipShadows
 		group.Layer = drawing.EffectiveLayer()
 		group.MaterialInstance = drawing.Material
 		group.AddInstance(drawing.ShaderData)
@@ -357,9 +359,10 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 	d.setCaptureRounds(true)
 	defer d.setCaptureRounds(false)
 	d.uiNodes.capture()
-	shadowLightIndex := lights.directionalShadowLightIndex()
 	retireShadows := false
 	for i := range views {
+		viewLights := views[i].Options.localLights(lights)
+		shadowLightIndex := viewLights.directionalShadowLightIndex()
 		layerMask := views[i].LayerMask()
 		cascades := views[i].shadowCascadeCount()
 		var scene *skyScene
@@ -383,7 +386,7 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 					group := &draw.instanceGroups[g]
 					if group.MatchesLayer(layerMask) {
 						before := len(group.Instances)
-						group.CaptureDataForView(lights, views[i])
+						group.CaptureDataForView(viewLights, views[i])
 						if scene != nil && !step.shadow {
 							scene.add(group)
 						}
@@ -464,10 +467,33 @@ func (d *Drawings) setCaptureRounds(begin bool) {
 	}
 }
 
+// A program replacement cannot migrate a draw that hasn't been submitted yet.
+// Never register such an old record against the replacement GPU layout. Check
+// under pendingMu so a swap cannot intervene between validation and enqueue.
+func (drawing *Drawing) prepareRegistration() bool {
+	switch v := drawing.ShaderData.(type) {
+	case *PropertyDrawInstance:
+		if shader := drawing.Material.Shader; shader != nil && v.source != shader.properties && drawing.Material.SelectRoot().programConfig != nil {
+			slog.Error("Skipping stale material instance, create it from the current program", "material", drawing.Material.Id)
+			return false
+		}
+	case *materialPickingInstance:
+		if v.surface.picking != drawing.Material {
+			slog.Error("Skipping stale picking instance, recreate it from the current surface", "material", drawing.Material.Id)
+			return false
+		}
+	}
+	drawing.bindPicking()
+	drawing.Layer = drawing.EffectiveLayer()
+	return true
+}
+
 func (d *Drawings) AddDrawing(drawing Drawing) {
 	d.pendingMu.Lock()
 	defer d.pendingMu.Unlock()
-	drawing.Layer = drawing.EffectiveLayer()
+	if !drawing.prepareRegistration() {
+		return
+	}
 	if p := drawing.Material.PrepassMaterial.Value(); p != nil {
 		cpy := drawing
 		cpy.Material = p
@@ -483,15 +509,21 @@ func (d *Drawings) AddDrawings(drawings []Drawing) {
 	d.pendingMu.Lock()
 	defer d.pendingMu.Unlock()
 	normalized := make([]Drawing, len(drawings))
+	n := 0
 	for i := range drawings {
-		normalized[i] = drawings[i]
-		normalized[i].Layer = normalized[i].EffectiveLayer()
-		if p := normalized[i].Material.PrepassMaterial.Value(); p != nil {
-			cpy := normalized[i]
+		normalized[n] = drawings[i]
+		drawing := &normalized[n]
+		if !drawing.prepareRegistration() {
+			continue
+		}
+		n++
+		if p := drawing.Material.PrepassMaterial.Value(); p != nil {
+			cpy := *drawing
 			cpy.Material = p
 			d.backDraws = append(d.backDraws, cpy)
 		}
 	}
+	normalized = normalized[:n]
 	d.backDraws = append(d.backDraws, normalized...)
 	for i := range normalized {
 		if normalized[i].Mesh == nil || normalized[i].Material == nil {
@@ -514,10 +546,22 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 	views = scratch.views
 	defer clear(views)
 	shadows := scratch.shadows[:]
-	shadowLightIndex := lights.directionalShadowLightIndex()
+	// The scene key is shared across normal views. An isolated preview
+	// can also need the shadow pass when the scene has no caster.
+	sceneShadow := lights.directionalShadowLightIndex()
+	hasShadows := sceneShadow >= 0
+	if !hasShadows {
+		for i := range views {
+			o := &views[i].Options
+			if o.SkyLightOnly && o.skyKey != nil && views[i].shadowCascadeCount() > 0 {
+				hasShadows = true
+				break
+			}
+		}
+	}
 	for _, step := range d.plan {
 		rp := d.renderPassGroups[step.group].renderPass
-		if step.shadow && shadowLightIndex < 0 {
+		if step.shadow && !hasShadows {
 			continue
 		}
 		if !rp.Buffer.IsValid() {
@@ -540,7 +584,11 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 		clear(shadows)
 		scratch.geometry = GeometryStats{}
 		device.collectShadowFeedback(view.Key(), &scratch.geometry)
-		viewLights := lights
+		viewLights, shadowLightIndex := lights, sceneShadow
+		if view.Options.SkyLightOnly {
+			viewLights = view.Options.localLights(lights)
+			shadowLightIndex = viewLights.directionalShadowLightIndex()
+		}
 		if state := device.globalUniformsForView(view.Key()); state != nil {
 			viewLights.Lights = state.lights.values[:state.lights.count]
 			device.prepareSkylight(state, view)

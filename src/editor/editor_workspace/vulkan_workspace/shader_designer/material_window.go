@@ -186,6 +186,10 @@ func loadMaterialData(path string) (rendering.MaterialData, bool) {
 }
 
 func (win *ShaderDesigner) materialSave(e *document.Element) {
+	if win.material.Program != nil {
+		slog.Warn("Compiled materials must be edited from their source in Material Studio or materialc")
+		return
+	}
 	win.syncMaterialNameFromInput()
 	win.material.RenderPass = filepath.ToSlash(win.material.RenderPass)
 	win.material.Shader = filepath.ToSlash(win.material.Shader)
@@ -217,7 +221,12 @@ func (win *ShaderDesigner) materialSave(e *document.Element) {
 		return
 	}
 	// Replace the cached material so it updates instances in the viewport
-	win.host.MaterialCache().ReplaceMaterial(win.material.id)
+	cache := win.host.MaterialCache()
+	if _, loaded := cache.FindMaterial(win.material.id); loaded {
+		if err := cache.ReplaceMaterial(win.material.id); err != nil {
+			slog.Warn("material saved, keeping the previous viewport material", "error", err)
+		}
+	}
 	slog.Info("material successfully saved")
 	// TODO:  Show an in-window popup for prompting that things saved
 	if len(e.Children) > 0 {

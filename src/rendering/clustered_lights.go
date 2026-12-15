@@ -17,8 +17,32 @@ const (
 type ClusteredLights struct {
 	// Mode (0 legacy, 1 global only, 2 clustered), depth scale and bias,
 	// global light mask (all 20 bits are exact integers in a float32).
+	// In legacy mode W holds the four-light fallback for graph materials.
 	ClusterParams matrix.Vec4
 	ClusterMasks  [clusterColumns + clusterRows + clusterSlices]uint32
+}
+
+// Graph materials have no per-object light IDs. Preserve their original
+// first-four luminous slots in ascending order, once per view instead of
+// scanning the entire light array at every vertex. Read the final uniforms
+// so Studio sky keys and atmosphere overrides participate as before.
+func (ubo *GlobalShaderData) materialLightMask() {
+	if ubo.ClusterParams[0] != 0 {
+		return // The cluster builder already supplied the global bits.
+	}
+	var mask uint32
+	count := 0
+	for i := range ubo.LightInfos {
+		l := &ubo.LightInfos[i]
+		if l.Intensity > 0 || l.Ambient[0] > 0 || l.Ambient[1] > 0 || l.Ambient[2] > 0 {
+			mask |= 1 << i
+			count++
+			if count == 4 {
+				break
+			}
+		}
+	}
+	ubo.ClusterParams[3] = matrix.Float(mask)
 }
 
 func (ubo *GlobalShaderData) buildLightClusters(camera cameras.Camera, lights LightsForRender) {

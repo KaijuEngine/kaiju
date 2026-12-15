@@ -32,7 +32,7 @@ func (w *workspace) captureDisplay(a Args) *rendering.ViewportDisplay {
 func (b *batch) viewportCall(name string, a Args) (any, error) {
 	if b.viewport == nil {
 		state := ViewportState{Configured: b.workspace.display, Saved: rendering.DefaultViewportDisplay()}
-		if b.fx.live {
+		if b.live {
 			value, err := b.a.Invoke(b.ctx, "viewport.display", nil)
 			if err != nil {
 				return nil, err

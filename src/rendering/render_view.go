@@ -53,11 +53,17 @@ type RenderViewOptions struct {
 	ViewMode    RenderViewMode
 	// WorldBackground overrides the opaque pass clear color for views without
 	// a sky. Zero alpha preserves the render pass default.
-	WorldBackground     matrix.Color
-	Sky                 SkyEnvironment
+	WorldBackground matrix.Color
+	Sky             SkyEnvironment
+	// SkyLightOnly replaces the scene lights with one directional
+	// key matching Sky. Intended for isolated, non-clustered preview views.
+	SkyLightOnly        bool
+	skyKey              *[1]Light // Immutable per-view key shared by capture and render.
 	IndirectLighting    IndirectLighting
 	ClusteredLighting   bool
 	TemporalAA          bool
+	ShaderTime          matrix.Float
+	OverrideShaderTime  bool
 	temporalRevision    uint64
 	incrementalShadows  bool
 	shadowRing          bool
@@ -178,12 +184,70 @@ func (v *RenderView) SetCamera(camera any) {
 	v.options.Camera = camera
 }
 
+// SetShaderTime freezes this view's shader clock without pausing simulation.
+func (v *RenderView) SetShaderTime(seconds matrix.Float) {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	v.options.ShaderTime, v.options.OverrideShaderTime = seconds, true
+}
+
+func (v *RenderView) ClearShaderTime() {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	v.options.ShaderTime, v.options.OverrideShaderTime = 0, false
+}
+
 // SetSkyEnvironment enables linear PBR shading and sky composition for this
 // view when Exposure is positive. A zero value restores legacy output.
 func (v *RenderView) SetSkyEnvironment(env SkyEnvironment) {
 	v.mutex.Lock()
 	defer v.mutex.Unlock()
 	v.options.Sky = env
+	v.options.skyKey = nil
+}
+
+// SetIsolatedSky supplies a local directional light without adding it to
+// the scene. Snapshots retain their own key as the artist rotates the sun.
+func (v *RenderView) SetIsolatedSky(device *GPUDevice, env SkyEnvironment) {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	o := &v.options
+	o.SkyLightOnly = true
+	o.Sky = env
+	if env.SunDirection.LengthSquared() == 0 || device == nil {
+		o.skyKey = nil
+		return
+	}
+	dir := env.SunDirection.Normal().Negative()
+	if o.skyKey != nil && o.skyKey[0].direction == dir && o.skyKey[0].diffuse == env.SunRadiance && o.skyKey[0].device == device {
+		return
+	}
+	var key Light
+	if o.skyKey != nil && o.skyKey[0].device == device {
+		key = o.skyKey[0]
+	} else {
+		key = NewLight(device, nil, nil, LightTypeDirectional)
+	}
+	key.direction, key.ambient = dir, matrix.Vec3Zero()
+	key.diffuse, key.specular = env.SunRadiance, env.SunRadiance
+	key.castsShadows = true
+	o.skyKey = &[1]Light{key}
+}
+
+func (v *RenderViewOptions) localLights(scene LightsForRender) LightsForRender {
+	if !v.SkyLightOnly {
+		return scene
+	}
+	if v.skyKey == nil {
+		return LightsForRender{}
+	}
+	return LightsForRender{Lights: v.skyKey[:], HasChanges: true}
+}
+
+func (v *RenderView) SetSkyLightOnly(enabled bool) {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	v.options.SkyLightOnly = enabled
 }
 
 func (v *RenderView) SetIndirectLighting(lighting IndirectLighting) {

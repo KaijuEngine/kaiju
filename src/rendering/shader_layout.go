@@ -118,28 +118,22 @@ func (l *ShaderLayout) FullName() string {
 	return l.Type
 }
 
-// Each uploaded record is a fixed array of column-major float32 matrices.
-// An unrelated storage buffer can have the same record stride.
+// Binding 4 is a runtime uvec4 stream. Each visible instance has a header
+// followed, after the header table, by its column-major matrix data.
 func isJointBlock(b *spirv.Block) bool {
-	if b == nil || b.RuntimeOffset != 0 || b.RuntimeStride != uint64(MaxJoints*mat4Size) ||
+	if b == nil || b.RuntimeOffset != 0 || b.RuntimeStride != jointHeaderSize ||
 		b.Type == nil || b.Type.Kind != spirv.Struct || len(b.Type.Members) != 1 {
 		return false
 	}
 	m := b.Type.Members[0]
 	outer := m.Type
-	if m.Offset == nil || *m.Offset != 0 || m.RowMajor || m.MatrixStride != 16 ||
+	if m.Offset == nil || *m.Offset != 0 || m.RowMajor || m.MatrixStride != 0 ||
 		outer == nil || outer.Kind != spirv.Array || !outer.Length.Runtime || uint64(outer.ArrayStride) != b.RuntimeStride {
 		return false
 	}
-	joints := outer.Element
-	if joints == nil || joints.Kind != spirv.Array || joints.Length.Value != MaxJoints || joints.Length.Runtime ||
-		joints.ArrayStride != uint32(mat4Size) {
-		return false
-	}
-	mat := joints.Element
-	return mat != nil && mat.Kind == spirv.Matrix && mat.Length.Value == 4 &&
-		mat.Element != nil && mat.Element.Kind == spirv.Vector && mat.Element.Length.Value == 4 &&
-		mat.Element.Element != nil && mat.Element.Element.Kind == spirv.Float && mat.Element.Element.Width == 32
+	word := outer.Element
+	return word != nil && word.Kind == spirv.Vector && word.Length.Value == 4 &&
+		word.Element != nil && word.Element.Kind == spirv.Uint && word.Element.Width == 32
 }
 
 const (

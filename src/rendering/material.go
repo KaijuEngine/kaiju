@@ -9,6 +9,7 @@ package rendering
 import (
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -21,17 +22,23 @@ import (
 )
 
 type Material struct {
-	orderedUI                 *Material
-	Id                        string
-	shaderInfo                ShaderDataCompiled
-	renderPass                *RenderPass
-	pipelineInfo              ShaderPipelineDataCompiled
-	Shader                    *Shader
-	Textures                  []*Texture
-	Instances                 map[MaterialInstanceKey]*Material
+	orderedUI     *Material
+	programConfig *materialProgramConfig
+	Id            string
+	shaderInfo    ShaderDataCompiled
+	renderPass    *RenderPass
+	pipelineInfo  ShaderPipelineDataCompiled
+	Shader        *Shader
+	Textures      []*Texture
+	Instances     map[MaterialInstanceKey]*Material
+	// A removed slot can leave multiple live objects with the same key.
+	// Keep their bindings current without retaining abandoned instances.
+	aliases                   map[weak.Pointer[Material]]MaterialInstanceKey
 	ViewModeOverrides         map[RenderViewMode]*Material
 	Root                      weak.Pointer[Material]
 	PrepassMaterial           weak.Pointer[Material]
+	shadowVariants            [MaxCascades]*Material
+	pickingVariant            *Material
 	viewModePipelineMaterials map[RenderViewMode]*Material
 	mutex                     sync.Mutex
 	IsLit                     bool
@@ -39,10 +46,41 @@ type Material struct {
 	CastsShadows              bool
 }
 
+// Keep only the external bindings. Retaining MaterialData here would also
+// keep every old copy of the inline shader modules alive after hot reload.
+type materialProgramConfig struct {
+	pass, pipeline, prepass string
+	textures                []MaterialTextureData
+	overrides               map[string]string
+}
+
+func (m *Material) matchesProgram(d MaterialData) bool {
+	c := m.programConfig
+	return c != nil && c.pass == d.RenderPass && c.pipeline == d.ShaderPipeline &&
+		c.prepass == d.PrepassMaterial && slices.Equal(c.textures, d.Textures) &&
+		maps.Equal(c.overrides, d.ViewModeOverrides)
+}
+
 func (m *Material) RenderPass() *RenderPass { return m.renderPass }
 
-func (m *Material) HasTransparentSuffix() bool {
-	return strings.Contains(m.Id, "_transparent")
+// IsTransparent uses the actual render target, including for materials stored
+// by UUID. Only unresolved references have to rely on the legacy asset name.
+func (m *Material) IsTransparent() bool {
+	if m.renderPass == nil {
+		return strings.Contains(m.Id, "_transparent")
+	}
+	switch m.renderPass.construction.Name {
+	case "transparent", "ui_transparent", "ui_css", "vfx_reduced", "vfx_additive", "vfx_distortion":
+		return true
+	case "opaque", "ui_opaque":
+		return false
+	}
+	for _, attachment := range m.pipelineInfo.ColorBlendAttachments {
+		if attachment.BlendEnable {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Material) SelectRoot() *Material {
@@ -59,9 +97,10 @@ type MaterialTextureData struct {
 }
 
 type MaterialData struct {
-	Shader            string `options:""`                  // Blank = fallback
-	RenderPass        string `options:""`                  // Blank = fallback
-	ShaderPipeline    string `options:"" label:"Pipeline"` // Blank = fallback
+	Program           *MaterialProgram `visible:"false" json:",omitempty"`
+	Shader            string           `options:""`                  // Blank = fallback
+	RenderPass        string           `options:""`                  // Blank = fallback
+	ShaderPipeline    string           `options:"" label:"Pipeline"` // Blank = fallback
 	Textures          []MaterialTextureData
 	PrepassMaterial   string
 	ViewModeOverrides map[string]string
@@ -88,13 +127,26 @@ type MaterialInstanceKey struct {
 	overflow string
 }
 
-func newMaterialInstanceKey(textures []*Texture) MaterialInstanceKey {
+// A default slot follows edits to the definition. Its identity must stay
+// distinct from an override even when a reload temporarily makes them equal.
+var inheritedTextureSlot Texture
+
+func newMaterialInstanceKey(textures, defaults []*Texture) MaterialInstanceKey {
 	key := MaterialInstanceKey{count: len(textures)}
 	held := copy(key.textures[:], textures)
+	for i := range min(held, len(defaults)) {
+		if textures[i] == defaults[i] {
+			key.textures[i] = &inheritedTextureSlot
+		}
+	}
 	if rest := textures[held:]; len(rest) > 0 {
 		var overflow strings.Builder
-		for _, t := range rest {
-			fmt.Fprintf(&overflow, "%p;", t)
+		for i, t := range rest {
+			if held+i < len(defaults) && t == defaults[held+i] {
+				overflow.WriteString("default;")
+			} else {
+				fmt.Fprintf(&overflow, "%p;", t)
+			}
 		}
 		key.overflow = overflow.String()
 	}
@@ -107,9 +159,9 @@ func newMaterialInstanceKey(textures []*Texture) MaterialInstanceKey {
 func (m *Material) CreateInstance(textures []*Texture) *Material {
 	defer tracing.NewRegion("Material.CreateInstance").End()
 	m = m.SelectRoot()
-	key := newMaterialInstanceKey(textures)
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
+	key := newMaterialInstanceKey(textures, m.Textures)
 	if found := m.Instances[key]; found != nil && slices.Equal(found.Textures, textures) {
 		return found
 	}
@@ -151,6 +203,34 @@ func (d *MaterialData) Compile(assets assets.Database, device *GPUDevice) (*Mate
 
 func (d *MaterialData) CompileExt(assets assets.Database, device *GPUDevice, copyShader bool) (*Material, error) {
 	defer tracing.NewRegion("MaterialData.CompileExt").End()
+	if d.Program != nil {
+		// Stage all variants privately. A missing shadow pass must not leave
+		// half a program queued or reserve the program name on failure.
+		m, err := d.compileProgram(assets, device, true)
+		if err != nil {
+			return nil, err
+		}
+		if !copyShader {
+			if err := device.Painter.caches.ShaderCache().registerProgram(m); err != nil {
+				return nil, err
+			}
+		}
+		m.programConfig = &materialProgramConfig{
+			pass: d.RenderPass, pipeline: d.ShaderPipeline, prepass: d.PrepassMaterial,
+			textures: slices.Clone(d.Textures), overrides: maps.Clone(d.ViewModeOverrides),
+		}
+		return m, nil
+	}
+	var sd ShaderData
+	if err := unmarshallJsonFile(assets, d.Shader, &sd); err != nil {
+		return nil, err
+	}
+	return d.CompileShader(assets, device, sd, copyShader)
+}
+
+// CompileShader binds a prebuilt shader to the same pass and resource contract
+// as an asset-backed material. copyShader leaves creation to the caller.
+func (d *MaterialData) CompileShader(assets assets.Database, device *GPUDevice, sd ShaderData, copyShader bool) (*Material, error) {
 	c := &Material{
 		Textures:          make([]*Texture, len(d.Textures)),
 		Instances:         make(map[MaterialInstanceKey]*Material),
@@ -159,12 +239,8 @@ func (d *MaterialData) CompileExt(assets assets.Database, device *GPUDevice, cop
 		ReceivesShadows:   d.ReceivesShadows,
 		CastsShadows:      d.CastsShadows,
 	}
-	sd := ShaderData{}
 	rp := RenderPassData{}
 	sp := ShaderPipelineData{}
-	if err := unmarshallJsonFile(assets, d.Shader, &sd); err != nil {
-		return c, err
-	}
 	if err := unmarshallJsonFile(assets, d.RenderPass, &rp); err != nil {
 		return c, err
 	}
@@ -173,9 +249,9 @@ func (d *MaterialData) CompileExt(assets assets.Database, device *GPUDevice, cop
 	}
 	c.shaderInfo = sd.Compile()
 	if err := c.shaderInfo.ValidatePipeline(&sp, &rp); err != nil {
-		return c, fmt.Errorf("shader %q: %w", d.Shader, err)
+		return c, fmt.Errorf("shader %q: %w", sd.Name, err)
 	}
-	lp := device.LogicalDevice
+	lp := &device.LogicalDevice
 	if pass, ok := lp.renderPassCache[rp.Name]; !ok {
 		rpc := rp.Compile(device)
 		if p, err := rpc.ConstructRenderPass(device); err == nil {
@@ -194,13 +270,6 @@ func (d *MaterialData) CompileExt(assets assets.Database, device *GPUDevice, cop
 			return c, err
 		}
 	}
-	if copyShader {
-		c.Shader = NewShader(c.shaderInfo)
-	} else {
-		c.Shader, _ = device.Painter.caches.ShaderCache().Shader(c.shaderInfo)
-	}
-	c.Shader.pipelineInfo = &c.pipelineInfo
-	c.Shader.renderPass = weak.Make(c.renderPass)
 	for i := range d.Textures {
 		tex, err := device.Painter.caches.TextureCache().Texture(
 			d.Textures[i].Texture, d.Textures[i].FilterToVK())
@@ -209,6 +278,20 @@ func (d *MaterialData) CompileExt(assets assets.Database, device *GPUDevice, cop
 		}
 		c.Textures[i] = tex
 	}
+	if copyShader {
+		c.Shader = NewShader(c.shaderInfo)
+		c.Shader.pipelineInfo = &c.pipelineInfo
+		c.Shader.renderPass = weak.Make(c.renderPass)
+	} else {
+		var err error
+		c.Shader, err = device.Painter.caches.ShaderCache().pipelineShader(c.shaderInfo, c.renderPass, c.pipelineInfo)
+		if err != nil {
+			return nil, err
+		}
+	}
+	// The shared shader owns the binary payload. Instance copies of material
+	// metadata must not pin superseded SPIR-V after a successful reload.
+	c.shaderInfo.modules = nil
 	return c, nil
 }
 
@@ -229,14 +312,36 @@ func (m *Material) validateVFXDepth() error {
 	return fmt.Errorf("VFX pass %q requires opaque.depth as read-only depth and input attachment 0 with depth writes disabled", r.Name)
 }
 
-func (m *Material) Destroy(device *GPUDevice) {
+// A material borrows its pass, pipeline and textures. Only their owning
+// device/cache tears down GPU handles, after all draws have drained.
+func (m *Material) Destroy(_ *GPUDevice) {
 	defer tracing.NewRegion("Material.Destroy").End()
-	m.renderPass.Destroy(device)
+	if root := m.Root.Value(); root != nil {
+		root.mutex.Lock()
+		defer root.mutex.Unlock()
+		delete(root.aliases, weak.Make(m))
+		for key, instance := range root.Instances {
+			if instance == m {
+				delete(root.Instances, key)
+				break
+			}
+		}
+	}
+	m.mutex.Lock()
+	defer m.mutex.Unlock()
 	m.renderPass = nil
 	m.Shader = nil
-	m.Textures = make([]*Texture, 0)
+	m.shaderInfo = ShaderDataCompiled{}
+	m.pipelineInfo = ShaderPipelineDataCompiled{}
+	m.Textures = nil
+	m.orderedUI = nil
+	m.programConfig = nil
+	m.PrepassMaterial = weak.Pointer[Material]{}
+	clear(m.shadowVariants[:])
+	m.pickingVariant = nil
 	clear(m.Instances)
-	clear(m.ViewModeOverrides)
+	clear(m.aliases)
+	m.ViewModeOverrides = nil
 	clear(m.viewModePipelineMaterials)
 }
 
@@ -247,13 +352,14 @@ func (m *Material) OrderedUIVariant(template *Material, shaders *ShaderCache) *M
 	root.mutex.Lock()
 	defer root.mutex.Unlock()
 	if root.orderedUI == nil {
-		info := root.shaderInfo
-		info.Name = "css-material:" + root.Id
-		v := &Material{Id: info.Name, shaderInfo: info, renderPass: template.renderPass, pipelineInfo: template.pipelineInfo, Instances: make(map[MaterialInstanceKey]*Material)}
-		v.Shader = NewShader(info)
-		v.Shader.pipelineInfo = &v.pipelineInfo
-		v.Shader.renderPass = weak.Make(v.renderPass)
-		shaders.AddShader(v.Shader)
+		info := root.currentShaderInfo()
+		v := &Material{Id: "css-material:" + root.Id, shaderInfo: info, renderPass: template.renderPass, pipelineInfo: template.pipelineInfo, Instances: make(map[MaterialInstanceKey]*Material)}
+		var err error
+		v.Shader, err = shaders.pipelineShader(info, v.renderPass, v.pipelineInfo)
+		if err != nil {
+			slog.Error("Failed to create ordered UI pipeline", "material", root.Id, "error", err)
+			return template
+		}
 		root.orderedUI = v
 	}
 	return root.orderedUI.CreateInstance(m.Textures)

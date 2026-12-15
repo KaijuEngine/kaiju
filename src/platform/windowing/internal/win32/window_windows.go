@@ -112,6 +112,7 @@ var (
 const (
 	// Window styles
 	wsOverlappedWindow = 0x00CF0000
+	wsPopup            = 0x80000000
 	wsCaption          = 0x00C00000
 	wsThickFrame       = 0x00040000
 	wsMinimizeBox      = 0x00020000
@@ -885,6 +886,16 @@ var registerClass = sync.OnceValues(func() (uintptr, error) {
 // New creates a hidden window. Install the event handler with Show once
 // the owner has stored both handles.
 func New(name string, clientWidth, clientHeight, x, y int) (*Window, error) {
+	return newSurface(name, clientWidth, clientHeight, x, y, wsOverlappedWindow)
+}
+
+// NewOffscreen omits the caption so Windows does not force small render
+// tiles up to the minimum tracking width of a decorated window.
+func NewOffscreen(name string, clientWidth, clientHeight, x, y int) (*Window, error) {
+	return newSurface(name, clientWidth, clientHeight, x, y, wsPopup)
+}
+
+func newSurface(name string, clientWidth, clientHeight, x, y int, style uintptr) (*Window, error) {
 	hInstance, err := registerClass()
 	if err != nil {
 		return nil, err
@@ -896,7 +907,7 @@ func New(name string, clientWidth, clientHeight, x, y int) (*Window, error) {
 	title := utf16Ptr(name)
 	clientArea := rect{0, 0, int32(clientWidth), int32(clientHeight)}
 	procAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&clientArea)),
-		wsOverlappedWindow, 0, 0)
+		style, 0, 0)
 	width := int(clientArea.right - clientArea.left)
 	height := int(clientArea.bottom - clientArea.top)
 	s.requestedTrackSize = point{int32(width), int32(height)}
@@ -912,7 +923,7 @@ func New(name string, clientWidth, clientHeight, x, y int) (*Window, error) {
 		0,                                  // Optional window styles.
 		uintptr(unsafe.Pointer(className)), // Window class
 		uintptr(unsafe.Pointer(title)),     // Window text
-		wsOverlappedWindow,                 // Window style
+		style,                              // Window style
 		uintptr(int32(x)), uintptr(int32(y)),
 		uintptr(int32(width)), uintptr(int32(height)),
 		0, // Parent window

@@ -9,6 +9,14 @@ description: >-
 
 # Kaiju game automation
 
+For [gameplay-driven materials](../../docs/engine/material_responses.md),
+sample the low, middle and high response values in an editor or headless
+session. In game, drive the bound component through actual gameplay and
+compare fixed-camera captures at those values. Verify a second instance
+retains its own overrides and that detaching or destroying the source
+restores the previous values. Repeat on the selected packaged quality
+profile. Studio diagnostics are available in authoring sessions only.
+
 For stage, asset and layout authoring, see the `kaijuengine-automation` skill
 or run the editor executable with `guide`.
 

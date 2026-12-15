@@ -1,0 +1,7 @@
+{
+  "name": "kaiju-material-naga",
+  "private": true,
+  "dependencies": {
+    "naga-wasi-cli": "0.1.0"
+  }
+}

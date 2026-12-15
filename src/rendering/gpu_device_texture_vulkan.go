@@ -27,12 +27,50 @@ type TextureCleanup struct {
 	device weak.Pointer[GPUDevice]
 }
 
+// A bake's file, host and device layouts must agree. No implicit gamma or
+// channel expansion is applied during staging or readback.
+var bakedGPUFormats = [...]struct {
+	input textures.InputType
+	gpu   gpu_types.Format
+	name  string
+}{
+	{textures.TextureInputTypeR8, gpu_types.FormatR8Unorm, "r8"},
+	{textures.TextureInputTypeRg8, gpu_types.FormatR8g8Unorm, "rg8"},
+	{textures.TextureInputTypeRgba8, gpu_types.FormatR8g8b8a8Unorm, "rgba8"},
+	{textures.TextureInputTypeR16F, gpu_types.FormatR16Sfloat, "r16f"},
+	{textures.TextureInputTypeRg16F, gpu_types.FormatR16g16Sfloat, "rg16f"},
+	{textures.TextureInputTypeRgba16F, gpu_types.FormatR16g16b16a16Sfloat, "rgba16f"},
+	{textures.TextureInputTypeRgba32F, gpu_types.FormatR32g32b32a32Sfloat, "rgba32f"},
+}
+
+func bakedGPUFormat(d *textures.TextureData) (gpu_types.Format, error) {
+	for _, f := range bakedGPUFormats {
+		if d.InternalFormat == f.input && len(d.Mem) == d.Width*d.Height*textureReadBytesPerPixel(f.gpu) {
+			return f.gpu, nil
+		}
+	}
+	return 0, errors.New("invalid baked texture upload layout")
+}
+
+// Texture.Filter retains the requested filter for cache lookups. Resolve its
+// device fallback identically on initial upload and subsequent mip rebuilds.
+func supportedTextureFilter(filter gpu_types.Filter, features gpu_types.FormatFeatureFlags) gpu_types.Filter {
+	if filter == gpu_types.FilterLinear && features&gpu_types.FormatFeatureSampledImageFilterLinearBit == 0 {
+		return gpu_types.FilterNearest
+	}
+	return filter
+}
+
 func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureData, batch *TextureUploadBatch) error {
 	defer tracing.NewRegion("GPUDevice.setupTextureImpl").End()
 	width := max(data.Width, texture.Width)
 	height := max(data.Height, texture.Height)
 	format := gpu_types.FormatR8g8b8a8Srgb
+	baked := data.InputType == textures.FileFormatKTX
 	switch data.InternalFormat {
+	case textures.TextureInputTypeR8, textures.TextureInputTypeRg8, textures.TextureInputTypeR16F,
+		textures.TextureInputTypeRg16F, textures.TextureInputTypeRgba16F, textures.TextureInputTypeRgba32F:
+		baked = true
 	case textures.TextureInputTypeRgba8:
 		switch data.Format {
 		case textures.TextureColorFormatRgbaSrgb:
@@ -92,6 +130,31 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 	if mip <= 0 {
 		w, h := float32(width), float32(height)
 		mip = uint32(matrix.Floor(matrix.Log2(max(w, h)))) + 1
+	}
+	if baked {
+		if width != data.Width || height != data.Height || width <= 0 || height <= 0 {
+			return errors.New("baked texture dimensions do not match payload")
+		}
+		var err error
+		format, err = bakedGPUFormat(data)
+		if err != nil {
+			return err
+		}
+		features := g.PhysicalDevice.FormatProperties(format).OptimalTilingFeatures
+		if features&gpu_types.FormatFeatureSampledImageBit == 0 {
+			return fmt.Errorf("device cannot sample baked texture format %v", format)
+		}
+		// Float32 filtering and blit support are optional on some devices.
+		// Preserve authored precision even when a full mip chain isn't possible.
+		if supported := supportedTextureFilter(filter, features); supported != filter {
+			filter = supported
+			slog.Warn("Baked texture format requires nearest filtering on this device", "format", format)
+		}
+		const blit = gpu_types.FormatFeatureBlitSrcBit | gpu_types.FormatFeatureBlitDstBit
+		if mip > 1 && features&blit != blit {
+			mip = 1
+			slog.Warn("Baked texture format doesn't support mip generation on this device", "format", format)
+		}
 	}
 	layerCount := uintptr(1)
 	flags := gpu_types.ImageCreateFlags(0)
@@ -170,8 +233,13 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 	if err != nil {
 		return err
 	}
-	err = g.LogicalDevice.CreateImageView(&texture.TextureId,
-		gpu_types.ImageAspectColorBit, viewTypeFromDimensions(data))
+	var components vk.ComponentMapping
+	texture.grayView = data.Format == textures.TextureColorFormatLuminance
+	if texture.grayView {
+		components.G, components.B = vulkan_const.ComponentSwizzleR, vulkan_const.ComponentSwizzleR
+	}
+	err = g.LogicalDevice.createMappedImageView(&texture.TextureId,
+		gpu_types.ImageAspectColorBit, viewTypeFromDimensions(data), components)
 	if err != nil {
 		return err
 	}
@@ -201,11 +269,17 @@ func (g *GPUDevice) generateMipMapsImpl(texId *TextureId, imageFormat gpu_types.
 
 func (g *GPUDevice) generateMipMapsWithCommand(cmd *CommandRecorder, texId *TextureId, imageFormat gpu_types.Format, texWidth, texHeight, mipLevels uint32, filter gpu_types.Filter) error {
 	defer tracing.NewRegion("GPUDevice.generateMipMapsWithCommand").End()
-	fp := g.PhysicalDevice.FormatProperties(imageFormat)
-	if (fp.OptimalTilingFeatures & gpu_types.FormatFeatureSampledImageFilterLinearBit) == 0 {
-		slog.Error("Texture image format does not support linear blitting")
-		return fmt.Errorf("Texture image format does not support linear blitting")
+	if mipLevels > 1 {
+		features := g.PhysicalDevice.FormatProperties(imageFormat).OptimalTilingFeatures
+		const blit = gpu_types.FormatFeatureBlitSrcBit | gpu_types.FormatFeatureBlitDstBit
+		if features&blit != blit {
+			return fmt.Errorf("texture format %v does not support mip blits", imageFormat)
+		}
+		filter = supportedTextureFilter(filter, features)
 	}
+	// Graphs can also sample these textures for vertex displacement and compute.
+	const consumers = vk.PipelineStageFlags(vulkan_const.PipelineStageVertexShaderBit |
+		vulkan_const.PipelineStageFragmentShaderBit | vulkan_const.PipelineStageComputeShaderBit)
 	barrier := vk.ImageMemoryBarrier{
 		SType:               vulkan_const.StructureTypeImageMemoryBarrier,
 		Image:               vk.Image(texId.Image.Handle),
@@ -257,7 +331,7 @@ func (g *GPUDevice) generateMipMapsWithCommand(cmd *CommandRecorder, texId *Text
 		barrier.SrcAccessMask = vk.AccessFlags(vulkan_const.AccessTransferReadBit)
 		barrier.DstAccessMask = vk.AccessFlags(vulkan_const.AccessShaderReadBit)
 		vk.CmdPipelineBarrier(cmd.buffer, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit),
-			vk.PipelineStageFlags(vulkan_const.PipelineStageFragmentShaderBit), 0, 0, nil, 0, nil, 1, &barrier)
+			consumers, 0, 0, nil, 0, nil, 1, &barrier)
 		if mipWidth > 1 {
 			mipWidth /= 2
 		}
@@ -271,7 +345,7 @@ func (g *GPUDevice) generateMipMapsWithCommand(cmd *CommandRecorder, texId *Text
 	barrier.SrcAccessMask = vk.AccessFlags(vulkan_const.AccessTransferWriteBit)
 	barrier.DstAccessMask = vk.AccessFlags(vulkan_const.AccessShaderReadBit)
 	vk.CmdPipelineBarrier(cmd.buffer, vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit),
-		vk.PipelineStageFlags(vulkan_const.PipelineStageFragmentShaderBit), 0, 0, nil, 0, nil, 1, &barrier)
+		consumers, 0, 0, nil, 0, nil, 1, &barrier)
 	texId.Layout.FromVulkan(barrier.NewLayout)
 	texId.Access = gpu_types.AccessShaderReadBit
 	return nil
@@ -398,35 +472,29 @@ func textureReadFullBufferSize(id *TextureId) (matrix.Vec4i, uintptr, error) {
 		return matrix.Vec4i{}, 0, errors.New("texture id is nil")
 	}
 	rect := matrix.Vec4i{0, 0, int32(id.Width), int32(id.Height)}
-	rect, err := clampTextureReadRegion(id, rect)
-	if err != nil {
-		return matrix.Vec4i{}, 0, err
-	}
-	size := uintptr(rect.Width()) * uintptr(rect.Height()) * uintptr(BytesInPixel)
-	return rect, size, nil
+	return textureReadRegionBufferSize(id, rect)
 }
 
 func (g *GPUDevice) textureReadImpl(id *TextureId) ([]byte, error) {
 	defer tracing.NewRegion("GPUDevice.textureReadImpl").End()
-	rect, _, err := textureReadFullBufferSize(id)
+	rect, size, err := textureReadFullBufferSize(id)
 	if err != nil {
 		return []byte{}, err
 	}
-	return g.textureReadRegionImplWithBytesPerPixel(id, rect, BytesInPixel)
+	return g.readTextureBytes(id, rect, size)
 }
 
 func (g *GPUDevice) textureReadRegionImpl(id *TextureId, rect matrix.Vec4i) ([]byte, error) {
 	defer tracing.NewRegion("GPUDevice.textureReadRegionImpl").End()
-	return g.textureReadRegionImplWithBytesPerPixel(id, rect, textureReadBytesPerPixel(id.Format))
-}
-
-func (g *GPUDevice) textureReadRegionImplWithBytesPerPixel(id *TextureId, rect matrix.Vec4i, bytesPerPixel int) ([]byte, error) {
-	defer tracing.NewRegion("GPUDevice.textureReadRegionImplWithBytesPerPixel").End()
-	g.flushPendingImageWritesSync()
-	rect, err := clampTextureReadRegion(id, rect)
+	rect, size, err := textureReadRegionBufferSize(id, rect)
 	if err != nil {
 		return []byte{}, err
 	}
+	return g.readTextureBytes(id, rect, size)
+}
+
+func (g *GPUDevice) readTextureBytes(id *TextureId, rect matrix.Vec4i, bufferSize uintptr) ([]byte, error) {
+	g.flushPendingImageWritesSync()
 	origLayout := id.Layout
 	origAccess := id.Access
 	const transferSrcLayout = gpu_types.ImageLayoutTransferSrcOptimal
@@ -434,7 +502,6 @@ func (g *GPUDevice) textureReadRegionImplWithBytesPerPixel(id *TextureId, rect m
 		g.TransitionImageLayout(id, transferSrcLayout, gpu_types.ImageAspectColorBit, gpu_types.AccessTransferReadBit, nil)
 	}
 	width, height := int(rect.Width()), int(rect.Height())
-	bufferSize := uintptr(width * height * bytesPerPixel)
 	stagingBuf, stagingMem, err := g.CreateBuffer(bufferSize,
 		gpu_types.BufferUsageTransferDstBit,
 		gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
@@ -477,7 +544,7 @@ func (g *GPUDevice) textureReadRegionImplWithBytesPerPixel(id *TextureId, rect m
 		return []byte{}, fmt.Errorf("failed to map staging memory")
 	}
 	data := make([]byte, bufferSize)
-	src := (*[1 << 30]byte)(mapped)[:bufferSize:bufferSize]
+	src := unsafe.Slice((*byte)(mapped), bufferSize)
 	copy(data, src)
 	g.UnmapMemory(stagingMem)
 	g.DestroyBuffer(stagingBuf)
@@ -492,75 +559,27 @@ func (g *GPUDevice) textureReadRegionImplWithBytesPerPixel(id *TextureId, rect m
 
 func (g *GPUDevice) textureReadPixelImpl(texture *Texture, x, y int) matrix.Color {
 	defer tracing.NewRegion("GPUDevice.textureReadPixelImpl").End()
-	g.flushPendingImageWritesSync()
-	var zero matrix.Color
-	id := &texture.TextureId
-	origLayout := id.Layout
-	origAccess := id.Access
-	const transferSrcLayout = gpu_types.ImageLayoutTransferSrcOptimal
-	if origLayout != transferSrcLayout {
-		g.TransitionImageLayout(id, transferSrcLayout, gpu_types.ImageAspectColorBit, id.Access, nil)
+	if texture == nil || x < 0 || y < 0 || x >= texture.Width || y >= texture.Height {
+		return matrix.Color{}
 	}
-	stagingBuf, stagingMem, err := g.CreateBuffer(4,
-		gpu_types.BufferUsageTransferDstBit,
-		gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
+	raw, err := g.textureReadRegionImpl(&texture.TextureId, matrix.Vec4i{int32(x), int32(y), 1, 1})
 	if err != nil {
-		if origLayout != transferSrcLayout {
-			g.TransitionImageLayout(id, origLayout, gpu_types.ImageAspectColorBit, origAccess, nil)
+		return matrix.Color{}
+	}
+	for _, f := range bakedGPUFormats {
+		if texture.Format == f.gpu {
+			p := textures.BakedPixel(f.name, raw)
+			if texture.grayView {
+				p[1], p[2] = p[0], p[0]
+			}
+			return matrix.Color{matrix.Float(p[0]), matrix.Float(p[1]), matrix.Float(p[2]), matrix.Float(p[3])}
 		}
-		return zero
 	}
-	cmd := g.beginSingleTimeCommands()
-	region := vk.BufferImageCopy{
-		BufferOffset:      0,
-		BufferRowLength:   0,
-		BufferImageHeight: 0,
-		ImageSubresource: vk.ImageSubresourceLayers{
-			AspectMask:     vk.ImageAspectFlags(vulkan_const.ImageAspectColorBit),
-			MipLevel:       0,
-			BaseArrayLayer: 0,
-			LayerCount:     1,
-		},
-		ImageOffset: vk.Offset3D{
-			X: int32(x),
-			Y: int32(y),
-			Z: 0,
-		},
-		ImageExtent: vk.Extent3D{
-			Width:  1,
-			Height: 1,
-			Depth:  1,
-		},
+	var pixel matrix.Color
+	for i := range min(len(raw), 4) {
+		pixel[i] = matrix.Float(raw[i]) / 255
 	}
-	vk.CmdCopyImageToBuffer(cmd.buffer, vk.Image(id.Image.Handle),
-		transferSrcLayout.ToVulkan(), vk.Buffer(stagingBuf.Handle), 1, &region)
-	g.endSingleTimeCommands(cmd)
-	var pixelData unsafe.Pointer
-	if err = g.MapMemory(stagingMem, 0, 4, 0, &pixelData); err != nil {
-		g.DestroyBuffer(stagingBuf)
-		g.LogicalDevice.dbg.remove(stagingBuf.Handle)
-		g.FreeMemory(stagingMem)
-		g.LogicalDevice.dbg.remove(stagingMem.Handle)
-		if origLayout != transferSrcLayout {
-			g.TransitionImageLayout(id, origLayout, gpu_types.ImageAspectColorBit, origAccess, nil)
-		}
-		return zero
-	}
-	raw := *(*[4]byte)(pixelData)
-	g.UnmapMemory(stagingMem)
-	g.DestroyBuffer(stagingBuf)
-	g.LogicalDevice.dbg.remove(stagingBuf.Handle)
-	g.FreeMemory(stagingMem)
-	g.LogicalDevice.dbg.remove(stagingMem.Handle)
-	if origLayout != transferSrcLayout {
-		g.TransitionImageLayout(id, origLayout, gpu_types.ImageAspectColorBit, origAccess, nil)
-	}
-	return matrix.Color{
-		matrix.Float(raw[0]) / 255.0,
-		matrix.Float(raw[1]) / 255.0,
-		matrix.Float(raw[2]) / 255.0,
-		matrix.Float(raw[3]) / 255.0,
-	}
+	return pixel
 }
 
 func (g *GPUDevice) textureWritePixelsImpl(texture *Texture, requests []GPUImageWriteRequest) error {

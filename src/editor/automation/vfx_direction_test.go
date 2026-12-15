@@ -14,7 +14,7 @@ import (
 )
 
 func TestVFXShotBudget(t *testing.T) {
-	w := workspace{fx: effectSession{live: true}}
+	w := workspace{live: true}
 	shots := []any{Args{"label": "original"}, Args{"label": "incomplete"}, Args{"label": "invisible"}, Args{"label": "match"}}
 	capture := func(ctx context.Context, a Args) (mcp.Result, error) {
 		img := image.NewRGBA(image.Rect(0, 0, 1, 1))
