@@ -10,6 +10,7 @@ type paneLayout struct {
 	drag                      string
 	left, right, split, width int
 	expanded, appearance      bool
+	inspectorLeft             bool
 }
 
 func (p *paneLayout) fit(width int) {
@@ -35,9 +36,17 @@ func (w *Workspace) layout() {
 		x := int(mouse.ScreenPosition().X() / scale)
 		switch p.drag {
 		case "leftGrip":
-			p.left = x
+			if p.inspectorLeft {
+				p.right = x
+			} else {
+				p.left = x
+			}
 		case "rightGrip":
-			p.right = width - x
+			if p.inspectorLeft {
+				p.left = width - x
+			} else {
+				p.right = width - x
+			}
 		case "splitGrip":
 			if point, ok := w.el("center").UI.CursorPositionInBox(); ok {
 				p.split = int(matrix.Round(100 * point[1]))
@@ -55,10 +64,19 @@ func (w *Workspace) layout() {
 	px := func(x int) string { return fmt.Sprintf("%dpx", x) }
 	set("library", "width", px(p.left))
 	set("inspector", "width", px(p.right))
-	set("center", "left", px(p.left))
+	left, right := p.left, p.right
+	if p.inspectorLeft {
+		left, right = right, left
+		set("inspector", "left", "0px")
+		set("library", "left", "calc(100% - "+px(right)+")")
+	} else {
+		set("inspector", "left", "calc(100% - "+px(right)+")")
+		set("library", "left", "0px")
+	}
+	set("center", "left", px(left))
 	set("center", "width", fmt.Sprintf("calc(100%% - %dpx)", p.left+p.right))
-	set("leftGrip", "left", px(p.left-4))
-	set("rightGrip", "right", px(p.right-4))
+	set("leftGrip", "left", px(left-4))
+	set("rightGrip", "right", px(right-4))
 	w.class("splitGrip", !p.expanded && !p.appearance)
 	top := fmt.Sprintf("%d%%", p.split)
 	set("splitGrip", "top", "calc("+top+" - 5px)")

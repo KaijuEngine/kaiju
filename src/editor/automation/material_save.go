@@ -38,6 +38,15 @@ func materialSave(b *batch, _ string, a Args) (any, error) {
 	if id != "" && base == "" {
 		return nil, errors.New("missing material baseline, reopen the asset or save a copy")
 	}
+	if id != "" && draft.State.IsAlternative() {
+		current, _, _, err := b.doc.OpenStudio(id)
+		if err != nil {
+			return nil, err
+		}
+		if !current.IsAlternative() {
+			return nil, errors.New("use material.publish to create a separate quality alternative")
+		}
+	}
 	if id == "" && b.doc.Files.FileExists(file) {
 		return nil, errors.New("material already exists, use material.open before editing it")
 	}

@@ -23,6 +23,16 @@ var contentTokens = regexp.MustCompile("[a-zA-Z0-9_.-]+|[\"'`][^\"'`\n]+[\"'`]")
 var bareTokens = regexp.MustCompile("[a-zA-Z0-9_.-]+")
 
 func (p *Project) packageContent() ([]db.CachedContent, error) {
+	return p.collectMaterials(&archiveMaterials{programs: map[string][]byte{}, embedded: map[string][]byte{}})
+}
+
+func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedContent, error) {
+	switch p.Settings.MaterialQuality {
+	case "", "Desktop", "Handheld", "Mobile":
+	default:
+		return nil, fmt.Errorf("invalid MaterialQuality %q, choose Desktop, Handheld, Mobile or blank", p.Settings.MaterialQuality)
+	}
+	materialErrors := map[string]error{}
 	list, err := p.cacheDatabase.Snapshot()
 	if err != nil {
 		return nil, err
@@ -98,6 +108,23 @@ func (p *Project) packageContent() ([]db.CachedContent, error) {
 		if err != nil {
 			return nil, err
 		}
+		if cc.Config.Type == "Material" {
+			data, err = p.materialForArchive(materials, cc, data)
+			if err != nil {
+				materialErrors[cc.Id()] = err
+				continue
+			}
+			if keys, ok := materials.references[cc.Id()]; ok {
+				// Studio's runtime slots are authoritative. Do not mistake
+				// asset names inside shader binaries or UI labels for dependencies.
+				for _, key := range keys {
+					if id := ids[key]; id != "" {
+						refs[id] = true
+					}
+				}
+				continue
+			}
+		}
 		scan(data, refs)
 	}
 	err = fs.WalkDir(p.fileSystem.FS(), pfs.ProjectCodeFolder, func(path string, d fs.DirEntry, err error) error {
@@ -138,6 +165,9 @@ func (p *Project) packageContent() ([]db.CachedContent, error) {
 	for _, cc := range list {
 		if !seen[cc.Id()] {
 			continue
+		}
+		if err := materialErrors[cc.Id()]; err != nil {
+			return nil, fmt.Errorf("package material %s: %w", cc.Path, err)
 		}
 		if cc.Missing {
 			return nil, fmt.Errorf("required content missing or invalid: %s (%s)", cc.Path, cc.Id())

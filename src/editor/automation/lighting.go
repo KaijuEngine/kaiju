@@ -133,7 +133,7 @@ func (b *batch) lightingCall(name string, a Args) (any, error) {
 			return b.a.Invoke(b.ctx, name, a)
 		}
 
-		result, err := productionPreview(b.ctx, b.doc, a, draft.config, nil)
+		result, err := productionPreview(b.ctx, b.doc, a, draft.config)
 		return result.Data, err
 	}
 	if err := b.independent(); err != nil {

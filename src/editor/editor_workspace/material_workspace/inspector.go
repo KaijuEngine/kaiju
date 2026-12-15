@@ -14,6 +14,8 @@ import (
 func (w *Workspace) properties() {
 	r := w.rows("properties")
 	switch w.inspector {
+	case "explore":
+		w.explorePanel(r)
 	case "parameter":
 		w.parameterEditor(r, w.paramID)
 	case "settings":
@@ -276,18 +278,28 @@ func (w *Workspace) nodeControls(r controls) {
 		if !strings.Contains(n.Role, ":") {
 			r.field("Role", n.Role, func(v string) { edit(func(n *m.Node) { n.Role = v }) })
 		}
-		if w.soloID == id && w.soloScope == scope {
+		paths := previewScopes(w.state.Doc, scope)
+		if w.soloID == id && (w.soloScope == scope || slices.Contains(paths, w.soloScope)) {
 			r.button("Return to full material", func() { w.soloID = ""; w.changed() })
 		} else {
-			r.button("Preview node", func() {
-				if _, err := previewNode(w.state.Doc, scope, id); err != nil {
-					w.report(err)
-					return
+			if len(paths) == 0 {
+				r.hint("Add a call to preview this function.")
+			}
+			for _, path := range paths {
+				label := "Preview node"
+				if len(paths) > 1 {
+					label = "Preview " + strings.TrimPrefix(path, "nodes/")
 				}
-				w.soloID, w.soloScope = id, scope
-				w.expanded = false
-				w.changed()
-			})
+				r.button(label, func() {
+					if _, err := previewNode(w.state.Doc, path, id); err != nil {
+						w.report(err)
+						return
+					}
+					w.soloID, w.soloScope = id, path
+					w.expanded = false
+					w.changed()
+				})
+			}
 		}
 		switch n.Op {
 		case "const":

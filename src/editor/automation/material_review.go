@@ -45,50 +45,17 @@ func materialReview(b *batch, name string, a Args) (any, error) {
 	if err := materialRevision(a, d); err != nil {
 		return nil, err
 	}
-	proposed := ms.Compare(v.origin, v.State)
-	local := map[string]bool{}
-	for _, c := range ms.Compare(v.origin, d.State) {
-		local[c.Path] = true
-	}
-	allowed := map[string]bool{}
-	for _, c := range proposed {
-		allowed[c.Path] = true
-	}
-	changes := ms.Compare(d.State, v.State)
-	conflicts, available := []string{}, []string{}
-	for _, c := range changes {
-		if !allowed[c.Path] {
-			continue
-		}
-		if local[c.Path] {
-			conflicts = append(conflicts, c.Path)
-		} else {
-			available = append(available, c.Path)
-		}
-	}
+	review := ms.Review(v.origin, d.State, v.State)
 	if name == "material.compare" {
-		return Args{"changes": changes, "proposed": proposed, "available": available, "conflicts": conflicts, "revision": ms.Revision(d.State), "proposalRevision": ms.Revision(v.State)}, nil
+		return Args{"changes": review.Changes, "proposed": review.Proposed, "available": review.Available, "conflicts": review.Conflicts, "revision": ms.Revision(d.State), "proposalRevision": ms.Revision(v.State)}, nil
 	}
-	paths := available
+	var paths []string
 	if a["paths"] != nil {
 		if err := materialDecode(a["paths"], &paths); err != nil {
 			return nil, err
 		}
-		for _, path := range paths {
-			if !allowed[path] {
-				return nil, fmt.Errorf("not a proposed change: %s", path)
-			}
-			if slices.Contains(conflicts, path) {
-				return nil, fmt.Errorf("material conflict at %s", path)
-			}
-		}
-	} else if len(conflicts) > 0 {
-		return nil, fmt.Errorf("material conflicts at %v, select nonconflicting paths", conflicts)
 	}
-	if len(paths) == 0 {
-		return nil, errors.New("no changes selected")
-	}
-	next, err := ms.Accept(d.State, v.State, paths, b.studio.locks[d.ID])
+	next, err := review.Merge(d.State, v.State, paths, b.studio.locks[d.ID])
 	if err != nil {
 		return nil, err
 	}
@@ -178,6 +145,14 @@ func materialCommand(b *batch, name string, a Args) (any, error) {
 		}
 		if b.live {
 			opts["origin"] = d.origin
+			opts["displayRevision"] = d.displayRevision
+			if d.audition != nil && d.auditionBase == ms.Revision(d.State) {
+				if opts["node"] != nil || opts["compare"] == true {
+					return nil, errors.New("audition requires a single material view")
+				}
+				opts["audition"] = d.audition
+				opts["input"], opts["fraction"] = d.input, d.fraction
+			}
 			opts["state"], opts["revision"], opts["baseRevision"] = d.State, d.EditorRevision, d.BaseRevision
 			opts["id"], opts["path"] = d.ID, d.Path
 			return b.a.Invoke(b.ctx, "material.preview", opts)

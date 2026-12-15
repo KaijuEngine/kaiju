@@ -131,6 +131,11 @@ func (d *ShaderData) resolveProperties() error {
 }
 
 func (sd *ShaderDataCompiled) validateProperties() error {
+	if len(sd.Responses) > 0 {
+		if err := sd.validateResponses(); err != nil {
+			return err
+		}
+	}
 	if !sd.UsesProperties() {
 		return nil
 	}

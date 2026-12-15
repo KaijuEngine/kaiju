@@ -1,6 +1,7 @@
 package material_workspace
 
 import (
+	"fmt"
 	"slices"
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
@@ -42,7 +43,11 @@ func (w *Workspace) layers() {
 	for i := len(ls) - 1; i >= 0; i-- {
 		l := ls[i]
 		b := r.add("layer").Children
-		b[0].InnerLabel().SetText(l.Name)
+		title := l.Name
+		if w.quality.overlay {
+			title = fmt.Sprintf("%d IR  %s", w.quality.layers[l.ID], l.Name)
+		}
+		b[0].InnerLabel().SetText(title)
 		if l.ID == w.layer {
 			w.Doc.SetElementClassesWithoutApply(b[0], "layerName", "active")
 		}
@@ -68,7 +73,7 @@ func (w *Workspace) layers() {
 		b[4].UI.SetDisabled(i == 0)
 		click(b[3], func() { w.moveLayer(l.ID, i+1) })
 		click(b[4], func() { w.moveLayer(l.ID, i-1) })
-		click(b[5], func() { w.edit(func(s *ms.State) error { return ms.RemoveLayer(&s.Doc, l.ID) }) })
+		click(b[5], func() { w.edit(func(s *ms.State) error { return ms.RemoveStudioLayer(s, l.ID) }) })
 	}
 	r.heading("Base  /  " + w.state.Doc.Name)
 	r.button("Import effect stack from material", func() {

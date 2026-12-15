@@ -80,6 +80,7 @@ type Window struct {
 	isFullScreen             bool
 	displayScale             float32
 	automaticScaling         bool
+	hidden                   bool
 	lastResize               atomic.Pointer[time.Time]
 }
 
@@ -147,6 +148,7 @@ func NewWithOptions(windowName string, width, height, x, y int, adb assets.Datab
 		windowSync: make(chan struct{}),
 
 		automaticScaling: options.AutomaticScaling && runtime.GOOS == "linux",
+		hidden:           options.Hidden,
 		rawMouseEnabled:  true,
 	}
 	activeWindows = slices.Insert(activeWindows, 0, w)

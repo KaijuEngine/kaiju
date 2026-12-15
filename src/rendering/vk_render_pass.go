@@ -732,7 +732,7 @@ func (p *RenderPass) Recontstruct(device *GPUDevice) error {
 			return err
 		}
 		p.setDrawInputs(imageViews)
-		if r.Name == "transparent" {
+		if r.Name == "transparent" || r.Name == "studio-probe" {
 			p.setSceneInputs(device.LogicalDevice.renderPassCache["opaque"])
 		}
 		if r.Name == reducedPass {

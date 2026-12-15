@@ -21,7 +21,7 @@ func (sd *ShaderDataCompiled) validateTarget(p *ShaderPipelineDataCompiled, r *R
 		return nil
 	}
 	if sd.samplesScene {
-		if r.construction.Name != "transparent" || p.GraphicsPipeline.Subpass != 0 {
+		if (r.construction.Name != "transparent" && r.construction.Name != "studio-probe") || p.GraphicsPipeline.Subpass != 0 {
 			return fmt.Errorf("%s: scene sampling requires the transparent accumulation pass", sd.Name)
 		}
 		// The transparent pipeline can precede the opaque framebuffer.
@@ -181,7 +181,7 @@ func (sd *ShaderDataCompiled) ValidatePipeline(p *ShaderPipelineData, r *RenderP
 	}
 	sub := &r.SubpassDescriptions[index]
 	if sd.samplesScene {
-		if r.Name != "transparent" || index != 0 {
+		if (r.Name != "transparent" && r.Name != "studio-probe") || index != 0 {
 			return fmt.Errorf("%s: scene sampling requires the transparent accumulation pass", sd.Name)
 		}
 		for _, b := range sd.drawInputs {

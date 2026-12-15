@@ -22,6 +22,7 @@ import (
 	camera "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	effect "kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	light "kaijuengine.com/engine_entity_data/engine_entity_data_light"
+	response "kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	physics "kaijuengine.com/engine_entity_data/engine_entity_data_physics"
 	animation "kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	tween "kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
@@ -32,14 +33,15 @@ import (
 // The original shorthand names remain available independently of source
 // discovery. Gameplay components are addressed by stable schema ID.
 var componentTypes = map[string]engine.EntityData{
-	"camera":    camera.CameraEntityData{},
-	"light":     light.LightEntityData{},
-	"effect":    effect.EffectEntityData{},
-	"rigidbody": physics.Box3DBodyEntityData{},
-	"sound":     audio.PlaySoundEntityData{},
-	"music":     audio.PlayMusicEntityData{},
-	"animation": animation.SkinAnimationEntityData{},
-	"tween":     tween.TweenTransformEntityData{},
+	"camera":           camera.CameraEntityData{},
+	"light":            light.LightEntityData{},
+	"materialResponse": response.MaterialResponse{},
+	"effect":           effect.EffectEntityData{},
+	"rigidbody":        physics.Box3DBodyEntityData{},
+	"sound":            audio.PlaySoundEntityData{},
+	"music":            audio.PlayMusicEntityData{},
+	"animation":        animation.SkinAnimationEntityData{},
+	"tween":            tween.TweenTransformEntityData{},
 }
 var componentNames = map[string]string{}
 

@@ -12,6 +12,7 @@ import (
 	"kaijuengine.com/automation/session"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	"kaijuengine.com/materials"
+	"kaijuengine.com/matrix"
 )
 
 var materialMethods = []method{
@@ -44,7 +45,22 @@ var materialMethods = []method{
 
 // Snapshots in a session are immutable. Edits return new values and only
 // commands publish them, after the entire Lua script and its result succeed.
+// A sampled response belongs to the displayed frame only. Edits invalidate it
+// automatically, and all save, review and variation paths use State.
+func (d materialDraft) previewState() ms.State {
+	if d.audition != nil && d.auditionBase == ms.Revision(d.State) {
+		return *d.audition
+	}
+	return d.State
+}
+
 type materialDraft struct {
+	displayRevision                        string
+	input                                  string
+	fraction                               matrix.Float
+	audition                               *ms.State
+	auditionBase                           string
+	recipe                                 *ms.Generation
 	State                                  ms.State
 	ID, Path, BaseRevision, EditorRevision string
 	origin                                 ms.State
@@ -147,6 +163,16 @@ func (b *batch) currentMaterial() (materialDraft, Args, error) {
 		return materialDraft{}, nil, errors.New("missing Studio source")
 	}
 	d := materialDraft{State: state, origin: state, EditorRevision: ms.Revision(state), fromCurrent: true}
+	d.displayRevision, _ = info["displayRevision"].(string)
+	if d.displayRevision == "" {
+		d.displayRevision = d.EditorRevision
+	}
+	if sample, ok := info["sample"].(ms.State); ok {
+		d.audition = &sample
+		d.auditionBase = d.EditorRevision
+		d.input, _ = info["input"].(string)
+		d.fraction, _ = info["fraction"].(matrix.Float)
+	}
 	d.ID, _ = info["id"].(string)
 	d.Path, _ = info["path"].(string)
 	d.BaseRevision, _ = info["baseRevision"].(string)
@@ -324,6 +350,9 @@ func materialPatch(b *batch, name string, a Args) (any, error) {
 }
 
 var materialEditGuide = Args{
+	"lighting.set":                      "lighting={layer,axis,stops}",
+	"mask.set":                          "mask={layer,strokes}",
+	"response.set":                      "response={id,tracks}",
 	"settings":                          "settings={name,domain,blend,pbr,shadows,skinned,cutoff} (partial)",
 	"set":                               "id, value=number or array, or asset for a texture",
 	"parameter.add / parameter.replace": "parameter={id,type,default,asset,label,group,description,range}",

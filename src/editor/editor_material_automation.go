@@ -14,6 +14,7 @@ import (
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	"kaijuengine.com/editor/automation"
 	studio "kaijuengine.com/editor/editor_workspace/material_workspace"
+	"kaijuengine.com/matrix"
 )
 
 // invokeMaterial runs on the editor thread at script commit. A background
@@ -26,6 +27,9 @@ func (l *liveAdapter) invokeMaterial(name string, a session.Args) (any, error) {
 	}
 	if name == "material.current" {
 		return w.AutomationState()
+	}
+	if name == "material.snapshot" {
+		return w.DiagnosticSnapshot()
 	}
 	if ed.history.IsInTransaction() {
 		return nil, errors.New("finish the current editor operation first")
@@ -57,6 +61,10 @@ func (l *liveAdapter) invokeMaterial(name string, a session.Args) (any, error) {
 		return nil, err
 	}
 	o.Origin, _ = a["origin"].(ms.State)
+	o.DisplayRevision, _ = a["displayRevision"].(string)
+	o.Audition, _ = a["audition"].(*ms.State)
+	o.Input, _ = a["input"].(string)
+	o.Fraction, _ = a["fraction"].(matrix.Float)
 	id, _ := a["id"].(string)
 	revision, _ := a["revision"].(string)
 	base, _ := a["baseRevision"].(string)
@@ -68,6 +76,7 @@ func (l *liveAdapter) invokeMaterial(name string, a session.Args) (any, error) {
 		return nil, err
 	}
 	delete(info, "state")
+	delete(info, "sample")
 	info["target"] = "studio"
 	return info, nil
 }
@@ -107,7 +116,7 @@ func (l *liveAdapter) captureMaterial(ctx context.Context, a session.Args) (mcp.
 	var zero mcp.Result
 	for key := range a {
 		switch key {
-		case "target", "settle", "revision":
+		case "target", "settle", "revision", "overdraw":
 		default:
 			return zero, errors.New("studio captures the active preview, choose mesh and lighting with material.preview first")
 		}
@@ -137,6 +146,66 @@ func (l *liveAdapter) captureMaterial(ctx context.Context, a session.Args) (mcp.
 	}
 	if revision := a["revision"]; revision != nil && revision != meta["revision"] {
 		return zero, errors.New("Material Studio changed, inspect material.current and retry")
+	}
+	coverage, ok := a["overdraw"].(bool)
+	if a["overdraw"] != nil && !ok {
+		return zero, errors.New("overdraw must be true or false")
+	}
+	if coverage {
+		var frame automation.StudioFrame
+		var state ms.State
+		var root string
+		_, err := l.main(ctx, func() (any, error) {
+			w, ok := l.ed.currentWorkspace.(*studio.Workspace)
+			if !ok {
+				return nil, errors.New("open Material Studio for coverage")
+			}
+			var err error
+			frame, err = w.DiagnosticSnapshot()
+			if err != nil {
+				return nil, err
+			}
+			src, err := w.AutomationState()
+			if err != nil {
+				return nil, err
+			}
+			state = src["state"].(ms.State)
+			if sample, ok := src["sample"].(ms.State); ok {
+				state = sample
+			}
+			root = l.ed.ProjectFileSystem().Root.Name()
+			return nil, nil
+		})
+		if err != nil {
+			return zero, err
+		}
+		if frame.Revision != meta["displayRevision"] {
+			return zero, errors.New("material preview changed before coverage capture")
+		}
+		r, err := automation.RunStudioJob(ctx, root, state, automation.StudioJob{Frame: frame, Coverage: true})
+		if err != nil {
+			return zero, err
+		}
+		raw, err := l.Invoke(ctx, "material.snapshot", nil)
+		if err != nil {
+			return zero, err
+		}
+		current := raw.(automation.StudioFrame)
+		if !frame.Frozen {
+			current.Time = frame.Time
+		}
+		if current != frame {
+			return zero, errors.New("material preview changed during coverage capture")
+		}
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, r.Image); err != nil {
+			return zero, err
+		}
+		for k, v := range r.Statistics {
+			meta[k] = v
+		}
+		meta["target"], meta["width"], meta["height"], meta["time"] = "studio", frame.Width, frame.Height, frame.Time
+		return mcp.Result{Data: meta, PNG: buf.Bytes()}, ctx.Err()
 	}
 	img, err := l.capturePreviewViewport(ctx, settle)
 	if err != nil {

@@ -20,6 +20,7 @@ type Settings struct {
 	Name                 string
 	EntryPointStage      string
 	ArchiveEncryptionKey string
+	MaterialQuality      string // Blank ships the authored material. See Studio > Quality.
 	VirtualizedGeometry  vg.Settings
 	EditorSettings       EditorSettings `visible:"false"`
 	Android              AndroidSettings

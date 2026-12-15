@@ -1,5 +1,10 @@
 # Material runtime
 
+Use [gameplay responses](material_responses.md) to drive parameters with
+resolved Go handles and entity fields. [Quality profiles](material_quality.md)
+choose approved programs during packaging. [Vulkan diagnostics](material_diagnostics.md)
+run in a disposable editor worker.
+
 The [Materials workspace](../editor/material_studio.md) embeds editable
 source in the same asset as its compiled program. It uses the builder
 described below. Native materials and CLI builds without a Studio section

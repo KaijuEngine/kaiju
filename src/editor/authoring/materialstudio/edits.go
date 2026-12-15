@@ -45,6 +45,9 @@ type Edit struct {
 	Function  *m.Function      `json:"function,omitempty"`
 	Settings  *SettingsEdit    `json:"settings,omitempty"`
 	Layer     *LayerEdit       `json:"layer,omitempty"`
+	Lighting  *LightingCurve   `json:"lighting,omitempty"`
+	Mask      *PaintMask       `json:"mask,omitempty"`
+	Response  *Response        `json:"response,omitempty"`
 }
 
 // Use pointers for optional properties so zero, false and the empty mask
@@ -107,6 +110,9 @@ func ValidateSource(next State) error {
 
 // ValidateMetadata checks editor-only fields after the graph has compiled.
 func ValidateMetadata(next State) error {
+	if err := validateExploration(next); err != nil {
+		return err
+	}
 	if err := ValidateName(next.Doc.Name); err != nil {
 		return err
 	}
@@ -128,6 +134,21 @@ func ValidateMetadata(next State) error {
 func (e Edit) apply(s *State, resolve func(string) (State, error)) error {
 	d := &s.Doc
 	switch e.Op {
+	case "lighting.set":
+		if e.Lighting == nil {
+			return errors.New("missing lighting")
+		}
+		return SetLighting(s, *e.Lighting)
+	case "mask.set":
+		if e.Mask == nil {
+			return errors.New("missing mask")
+		}
+		return SetMask(s, *e.Mask)
+	case "response.set":
+		if e.Response == nil {
+			return errors.New("missing response")
+		}
+		return SetResponse(s, *e.Response)
 	case "settings":
 		p := e.Settings
 		if p == nil {
@@ -245,7 +266,7 @@ func (e Edit) apply(s *State, resolve func(string) (State, error)) error {
 	case "layer.local":
 		return MakeLocal(d, e.ID)
 	case "layer.remove":
-		if err := RemoveLayer(d, e.ID); err != nil {
+		if err := RemoveStudioLayer(s, e.ID); err != nil {
 			return err
 		}
 		cleanLayout(s)

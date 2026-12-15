@@ -12,6 +12,7 @@ import (
 	"image"
 	"image/draw"
 	"io"
+	"strings"
 	"sync"
 	"uuid"
 
@@ -57,6 +58,15 @@ func NewTexture(assetDb assets.Database, key string, filter textures.Filter) (*T
 	defer tracing.NewRegion("rendering.NewTexture").End()
 	key = selectKey(key)
 	tex := &Texture{Key: key, Filter: filter}
+	if strings.HasPrefix(key, textures.BakedPNG) || strings.HasPrefix(key, textures.BakedData) {
+		data, err := TexturePixelsFromAsset(assetDb, key)
+		if err != nil {
+			return nil, err
+		}
+		tex.pendingData = &data
+		tex.Width, tex.Height = data.Width, data.Height
+		return tex, nil
+	}
 	if assetDb.Exists(key) {
 		if imgBuff, err := assetDb.Read(key); err != nil {
 			return nil, err
@@ -95,6 +105,19 @@ func NewTextureFromMemory(key string, data []byte, width, height int, filter tex
 func TexturePixelsFromAsset(assetDb assets.Database, key string) (textures.TextureData, error) {
 	defer tracing.NewRegion("rendering.TexturePixelsFromAsset").End()
 	key = selectKey(key)
+	if strings.HasPrefix(key, textures.BakedPNG) || strings.HasPrefix(key, textures.BakedData) {
+		var raw []byte
+		var err error
+		if id, ok := strings.CutPrefix(key, textures.BakedData); ok {
+			raw, err = assetDb.Read(id)
+		} else {
+			raw, err = textures.EmbeddedPNG(key)
+		}
+		if err != nil {
+			return textures.TextureData{}, err
+		}
+		return textures.ReadDataPNG(raw)
+	}
 	if assetDb.Exists(key) {
 		if imgBuff, err := assetDb.Read(key); err != nil {
 			return textures.TextureData{}, err
@@ -110,6 +133,18 @@ func TexturePixelsFromAsset(assetDb assets.Database, key string) (textures.Textu
 
 func (t *Texture) Reload(assetDb assets.Database) error {
 	defer tracing.NewRegion("Texture.Reload").End()
+	if strings.HasPrefix(t.Key, textures.BakedData) || strings.HasPrefix(t.Key, textures.BakedPNG) {
+		d, err := TexturePixelsFromAsset(assetDb, t.Key)
+		if err != nil {
+			return err
+		}
+		t.pendingDataMutex.Lock()
+		defer t.pendingDataMutex.Unlock()
+		t.TextureId = TextureId{}
+		t.Width, t.Height = d.Width, d.Height
+		t.pendingData = &d
+		return nil
+	}
 	t.TextureId = TextureId{}
 	if assetDb.Exists(t.Key) {
 		if imgBuff, err := assetDb.Read(t.Key); err != nil {

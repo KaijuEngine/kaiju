@@ -426,6 +426,9 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	state.lights.atmosphere.prepare(profile, runtime, lights, &state.lights.sunOverride)
 	viewLights := state.lights.captureGrid(viewCamera, lights, view.incrementalShadowView())
 	ubo := globalShaderDataForCamera(viewCamera, uiCamera, viewLights, runtime, screenSize)
+	if view.Options.OverrideShaderTime {
+		ubo.Time = float32(view.Options.ShaderTime)
+	}
 	state.request = postRequest{}
 	if state.post != nil {
 		state.post.recorded = false

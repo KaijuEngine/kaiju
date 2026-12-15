@@ -88,8 +88,10 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	for _, m := range documentMethods {
 		register(m)
 	}
-	for _, m := range materialMethods {
-		register(m)
+	for _, methods := range [][]method{materialMethods, explorationMethods, probeMethods, qualityMethods, bindingMethods} {
+		for _, m := range methods {
+			register(m)
+		}
 	}
 	for _, m := range vfxMethods {
 		register(m)

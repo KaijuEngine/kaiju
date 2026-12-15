@@ -294,7 +294,23 @@ func (v *graphView) card(id string) {
 		v.label(x+4, y+min(h-2, 12), 10, w-8, title, 0xf2f6fa, true)
 		return
 	}
-	text(10, 17, 13, 153, title, 0xf2f6fa, true)
+	if q := &v.w.quality; q.overlay && id != outputID {
+		ops := q.nodes[id]
+		shade := uint32(0xb0c0d0)
+		if ops > 0 {
+			shade = 0x8fe3bf
+		}
+		if ops >= 8 {
+			shade = 0xffd279
+		}
+		if ops >= 24 {
+			shade = 0xff9578
+		}
+		text(10, 17, 13, 110, title, 0xf2f6fa, true)
+		text(122, 17, 12, 49, fmt.Sprintf("%d IR", ops), shade, true)
+	} else {
+		text(10, 17, 13, 153, title, 0xf2f6fa, true)
+	}
 	if id != outputID {
 		text(10, v.height(id)-8, 11, 154, n.Op+"   "+string(kind), tone, false)
 		if v.drag == "wire" && v.grab.pin >= 0 {

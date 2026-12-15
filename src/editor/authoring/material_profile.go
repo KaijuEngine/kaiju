@@ -1,0 +1,211 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package authoring
+
+import (
+	"encoding/base64"
+	"fmt"
+	"image"
+	"image/png"
+	"strings"
+
+	ms "kaijuengine.com/editor/authoring/materialstudio"
+	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/assets"
+	m "kaijuengine.com/materials"
+	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/textures"
+)
+
+type StageCost struct {
+	Instructions int            `json:"instructions"`
+	Samples      int            `json:"textureSamples"`
+	Operations   map[string]int `json:"operations"`
+}
+type WireCost struct {
+	Stage   m.Stage  `json:"stage"`
+	Op      string   `json:"operation"`
+	Origins []string `json:"origins"`
+}
+type ImageCost struct {
+	Parameter string `json:"parameter"`
+	Width     int    `json:"width"`
+	Height    int    `json:"height"`
+	Mips      int    `json:"mips"`
+	Bytes     int64  `json:"bytes"`
+	Format    string `json:"format"`
+}
+type MaterialCost struct {
+	Profile      string                 `json:"profile"`
+	Stages       map[m.Stage]*StageCost `json:"stages"`
+	Wires        []WireCost             `json:"wires"`
+	Instructions int                    `json:"instructions"`
+	Samples      int                    `json:"textureSamples"`
+	Instance     int                    `json:"instanceBytes"`
+	Slots        int                    `json:"samplers"`
+	Textures     []ImageCost            `json:"textures"`
+	Bytes        int64                  `json:"textureBytes"`
+	Traffic      int                    `json:"textureBytesPerEvaluation"`
+	Programs     map[string]int         `json:"cookedBytes,omitempty"`
+	Budget       ms.Budget              `json:"budget"`
+	Warnings     []string               `json:"warnings"`
+	Suggestions  []string               `json:"suggestions"`
+}
+
+// The inspector can refresh on every gesture. Decode headers only, even for
+// large project images or a temporary in-memory bake.
+func (d *Document) textureHeader(key string) (image.Config, error) {
+	if encoded, ok := strings.CutPrefix(key, textures.BakedPNG); ok {
+		return png.DecodeConfig(base64.NewDecoder(base64.StdEncoding, strings.NewReader(encoded)))
+	}
+	if d == nil || d.Files == nil || d.Cache == nil {
+		return image.Config{}, fmt.Errorf("no texture database")
+	}
+	var path string
+	switch key {
+	case assets.TextureSquare, assets.TextureBlankSquare, assets.TexturePBRDefaultNormal, assets.TexturePBRDefaultMetallicRough:
+		path = pfs.StockFolder + "/" + key
+	default:
+		cc, err := d.Cache.Read(ms.TextureID(key))
+		if err != nil || cc.Missing || cc.Config.Type != "Texture" {
+			return image.Config{}, fmt.Errorf("missing texture %s", key)
+		}
+		path = cc.ContentPath()
+	}
+	f, err := d.Files.Open(path)
+	if err != nil {
+		return image.Config{}, err
+	}
+	defer f.Close()
+	return png.DecodeConfig(f)
+}
+
+func (d *Document) effectiveFilter(id, requested string) string {
+	if d != nil && d.Cache != nil && !strings.HasPrefix(id, textures.BakedPNG) && !strings.HasPrefix(id, textures.BakedData) {
+		if cc, err := d.Cache.Read(id); err == nil && cc.Filter() != "" {
+			requested = cc.Filter()
+		}
+	}
+	if strings.EqualFold(requested, "nearest") {
+		return "nearest"
+	}
+	return "linear"
+}
+
+func (d *Document) MaterialProfile(s ms.State, p m.Program, profile string, cooked *rendering.MaterialProgram) (MaterialCost, error) {
+	c := MaterialCost{Profile: profile, Stages: map[m.Stage]*StageCost{}}
+	b, err := s.Budget(profile)
+	if err != nil {
+		return c, err
+	}
+	c.Budget = b
+	l, err := p.RendererLayout()
+	if err != nil {
+		return c, err
+	}
+	fields := []rendering.ShaderProperty{}
+	for _, a := range l.Attributes {
+		fields = append(fields, rendering.ShaderProperty{ID: a.Name, Type: a.Type, Location: a.Location})
+	}
+	record, err := rendering.MaterialRecord(fields)
+	if err != nil {
+		return c, err
+	}
+	c.Instance = int(record.Stride)
+	c.Slots = len(l.Samplers)
+	if cooked != nil {
+		c.Programs = map[string]int{}
+		for name, pass := range map[string]*rendering.MaterialModule{"surface": &cooked.Surface, "shadow": cooked.Shadow, "picking": cooked.Picking} {
+			if pass != nil {
+				c.Programs[name] = len(pass.Vertex) + len(pass.Fragment)
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for _, slot := range l.Samplers {
+		id := slot.Texture.Asset
+		key := id + "|" + d.effectiveFilter(id, slot.Sampler.Asset)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		t := ImageCost{Parameter: slot.Texture.Name, Format: "RGBA8 UNORM"}
+		cfg, err := d.textureHeader(id)
+		if err == nil && cfg.Width <= 16384 && cfg.Height <= 16384 {
+			t.Width, t.Height = cfg.Width, cfg.Height
+			for w, h := t.Width, t.Height; ; w, h = max(1, w/2), max(1, h/2) {
+				t.Mips++
+				t.Bytes += int64(w) * int64(h) * 4
+				if w == 1 && h == 1 {
+					break
+				}
+			}
+		} else {
+			c.Warnings = append(c.Warnings, "Unknown texture dimensions: "+t.Parameter)
+		}
+		c.Bytes += t.Bytes
+		c.Textures = append(c.Textures, t)
+	}
+	for _, mod := range p.Modules {
+		stage := &StageCost{Operations: map[string]int{}}
+		c.Stages[mod.Stage] = stage
+		for _, ins := range mod.Instructions {
+			c.Instructions++
+			stage.Instructions++
+			stage.Operations[ins.Op]++
+			c.Wires = append(c.Wires, WireCost{mod.Stage, ins.Op, ins.Origins})
+			switch ins.Op {
+			case "sample", "sample_level", "scene_color", "scene_depth":
+				c.Samples++
+				stage.Samples++
+				traffic := 4
+				if ins.Op == "scene_color" {
+					traffic = 8
+				}
+				if len(ins.Args) > 1 {
+					sampler := mod.Instructions[ins.Args[1]]
+					texture := ms.Parameter(&s.Doc, mod.Instructions[ins.Args[0]].Name)
+					if param := ms.Parameter(&s.Doc, sampler.Name); texture != nil && param != nil && d.effectiveFilter(texture.Asset, param.Asset) != "nearest" {
+						traffic *= 4
+					}
+				}
+				c.Traffic += traffic
+			}
+		}
+	}
+	for _, item := range []struct {
+		desc         string
+		value, limit int64
+	}{
+		{"instructions", int64(c.Instructions), int64(b.Instructions)}, {"samples", int64(c.Samples), int64(b.Samples)}, {"instance bytes", int64(c.Instance), int64(b.InstanceBytes)}, {"texture bytes", c.Bytes, int64(b.TextureMiB) << 20},
+	} {
+		if item.value > item.limit {
+			c.Warnings = append(c.Warnings, fmt.Sprintf("%s %d > %d", item.desc, item.value, item.limit))
+		}
+	}
+	if c.Samples > 1 {
+		c.Suggestions = append(c.Suggestions, "Pack raw mask channels with matching UVs and filters.")
+	}
+	if c.Bytes > int64(b.TextureMiB)<<20 {
+		c.Suggestions = append(c.Suggestions, "Reduce the largest data texture and compare at game distance.")
+	}
+	if len(ms.Layers(s.Doc)) > 0 {
+		c.Suggestions = append(c.Suggestions, "Compare without an optional layer. Check gameplay tracks before approval.")
+	}
+	for _, stage := range c.Stages {
+		if stage.Operations["noise"]+stage.Operations["smoothstep"]+stage.Operations["pow"] > 0 {
+			c.Suggestions = append(c.Suggestions, "Bake static UV patterns or a single-axis response into a lookup texture.")
+			break
+		}
+	}
+	return c, nil
+}
+
+// Validate generated texture keys through the same decoder as runtime.
+func CheckEmbeddedTexture(key string) error {
+	raw, err := ms.EmbeddedPNG(key)
+	if err != nil {
+		return err
+	}
+	_, err = textures.ReadDataPNG(raw)
+	return err
+}

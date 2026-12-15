@@ -110,7 +110,12 @@ func (v *graphView) Refresh() {
 	}
 	model.Nodes[outputID].Position = matrix.Vec2{right, -v.height(outputID) / 2}
 	v.issue = ""
-	if _, err := m.Compile(v.w.state.Doc); err != nil {
+	program, err := m.Compile(v.w.state.Doc)
+	q := &v.w.quality
+	if q.overlay {
+		q.nodes, q.layers = costOverlay(program, v.Scope(), v.w.state.Doc)
+	}
+	if err != nil {
 		var diag *m.Diagnostic
 		if errors.As(err, &diag) {
 			head := "nodes/"

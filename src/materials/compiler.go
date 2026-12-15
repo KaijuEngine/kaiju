@@ -205,6 +205,11 @@ func (m *stageBuilder) intern(ins Instruction) int {
 func (b *builder) reflect() Reflection {
 	var r Reflection
 	used := map[string]bool{}
+	for _, p := range b.doc.Parameters {
+		if p.KeepBinding && !resourceType(p.Type) {
+			used[p.ID] = true
+		}
+	}
 	required := map[Capability]bool{}
 	next := 1
 	if b.doc.Domain == DomainCompute {

@@ -453,6 +453,11 @@ Run the definition alone. Then call `return kaiju.editor.run_tool("Steps",{count
 
 ## Author materials through MCP
 
+Try [Enchanted Glass](../examples/automation/material_exploration.lua) to
+shape a lighting response, paint a mask and preview a gameplay input.
+The [exploration guide](../editor/material_exploration.md) covers gallery
+permissions, transient previews, Vulkan measurements and publishing.
+
 Inspect `session`, search `help` for `material`, then use `execute` with Lua.
 Both session modes share [Material Studio](../editor/material_studio.md)
 source, typed graph edits, the compiler and project assets. To try

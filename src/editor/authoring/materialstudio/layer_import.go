@@ -14,6 +14,10 @@ import (
 // settings and hand-authored graph. Shared functions stay linked within the
 // copy. Masks, local functions and controls follow their graph dependencies.
 func AppendStack(dst *materials.Document, src materials.Document) error {
+	return appendEffects(dst, src, "")
+}
+
+func appendEffects(dst *materials.Document, src materials.Document, layer string) error {
 	source, err := materials.Link(src, nil)
 	if err != nil {
 		return err
@@ -30,6 +34,13 @@ func AppendStack(dst *materials.Document, src materials.Document) error {
 	}
 	// Detach only the structural wire. A custom mask may still refer to
 	// nodes in the original body, which should travel with the mask.
+	if layer != "" {
+		i, err := from.find(layer)
+		if err != nil {
+			return err
+		}
+		from.layers = from.layers[i : i+1]
+	}
 	from.base = ""
 	from.wire()
 	return editStack(dst, func(s *layerStack) error {
@@ -73,6 +84,9 @@ func AppendStack(dst *materials.Document, src materials.Document) error {
 			}
 			nodes[id] = true
 			n := from.nodes[id]
+			if n == nil {
+				return fmt.Errorf("missing layer dependency %q", id)
+			}
 			for i, arg := range n.Args {
 				if err := collect(arg); err != nil {
 					return err

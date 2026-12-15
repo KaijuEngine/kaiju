@@ -25,6 +25,10 @@ const ID = "material"
 func init() { editor_workspace_registry.Register(&Workspace{}) }
 
 type Workspace struct {
+	exploration explorationState
+	diagnostics diagnosticJobs
+	quality     qualityState
+	binding     bindingState
 	common_workspace.CommonWorkspace
 	panes                                       paneLayout
 	ed                                          editor_workspace.WorkspaceEditorInterface
@@ -105,7 +109,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		return err
 	}
 	options(w.el("catalog"), catalogs, w.catalog)
-	options(w.el("mesh"), []string{"Sphere", "Cube", "Plane", "Capsule", "Selected", "Project"}, "Sphere")
+	options(w.el("mesh"), []string{"Sphere", "Cube", "Plane", "Capsule", "Selected", "Bottle", "Project"}, "Sphere")
 	options(w.el("rig"), rigs, "Studio")
 	options(w.el("backend"), []string{"Mesh GLSL", "GLSL", "WGSL"}, "Mesh GLSL")
 	w.graph.Bind(w)
@@ -128,6 +132,12 @@ func (w *Workspace) Close() {
 	if !w.active {
 		return
 	}
+	w.endExploration()
+	if w.inspector == "explore" {
+		w.inspector = "controls"
+		w.refresh()
+	}
+	w.cancelDiagnostics()
 	w.active = false
 	w.preview.close()
 	w.CommonClose()
@@ -147,7 +157,8 @@ func (w *Workspace) Update(dt float64) {
 	}
 	w.layout()
 	w.render()
-	w.preview.update(dt, !w.IsBlurred && !w.expanded)
+	w.preview.update(dt, !w.IsBlurred && !w.expanded && !w.surfaceTool())
+	w.updateExploration(dt)
 	if w.build != w.preview.status {
 		w.build = w.preview.status
 		w.el("build").InnerLabel().SetText(w.build)
@@ -185,9 +196,11 @@ func (w *Workspace) requestPreview() {
 		}
 		w.soloID = ""
 	}
-	w.preview.request(w.state.Doc, authoring.StudioOptions(w.state, "studio"))
+	s := w.previewSource()
+	w.preview.request(s.Doc, authoring.StudioOptions(s, "studio"))
 }
 func (w *Workspace) changed() {
+	w.clearAudition()
 	w.dirty = !reflect.DeepEqual(w.baseline, w.state)
 	w.graph.Refresh()
 	w.refresh()
@@ -205,6 +218,7 @@ func (w *Workspace) gesture(key string, fn func(*ms.State) error) bool {
 	}
 	if ok {
 		if key != "" {
+			w.clearAudition()
 			w.dirty = true
 			w.requestPreview()
 			w.graph.Refresh()
@@ -238,6 +252,9 @@ func (w *Workspace) category(c string) {
 	w.repalette = true
 }
 func (w *Workspace) inspect(name string) {
+	if name != "explore" {
+		w.endExploration()
+	}
 	w.inspector = name
 	w.el("properties").UIPanel.ResetScroll()
 	w.refresh()
@@ -262,6 +279,9 @@ func (w *Workspace) showTab(t string) {
 	case "appearance":
 		w.inspect("controls")
 	case "code":
+		if w.inspector == "explore" {
+			w.inspect("controls")
+		}
 		w.codePage = 0
 	}
 	w.refresh()
@@ -315,6 +335,7 @@ func (w *Workspace) render() {
 			w.activeButton(id, w.tab == id)
 		}
 		w.activeButton("appearance", w.tab == "appearance", "medium")
+		w.activeButton("explore", w.inspector == "explore", "medium")
 		w.activeButton("orbit", w.preview.orbit)
 		w.activeButton("spin", w.preview.spin)
 		w.activeButton("compare", w.preview.pinned != nil, "medium")
@@ -350,6 +371,12 @@ func (w *Workspace) render() {
 }
 func (w *Workspace) action(id string) {
 	switch id {
+	case "explore":
+		if w.inspector == "explore" {
+			w.inspect("controls")
+		} else {
+			w.startExploration()
+		}
 	case "open":
 		w.pick("Material", func(id string) {
 			if !w.OpenMaterial(id) {

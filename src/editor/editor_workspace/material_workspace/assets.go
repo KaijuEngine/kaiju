@@ -57,6 +57,9 @@ func (w *Workspace) preset(id string) {
 	w.install(s, "", nil)
 }
 func (w *Workspace) install(s ms.State, id string, raw []byte) {
+	w.endExploration()
+	w.quality = qualityState{}
+	w.exploration = explorationState{}
 	w.state, w.baseline, w.assetID, w.original = s, s, id, raw
 	w.history = ms.History{}
 	w.selected, w.layer = "", ""
@@ -122,6 +125,9 @@ func (w *Workspace) Save(asCopy bool) error {
 	}
 	id := w.assetID
 	create := asCopy || id == ""
+	if !create && snapshot.IsAlternative() && !w.baseline.IsAlternative() {
+		return errors.New("publish the alternative as a separate material to keep the master editable")
+	}
 	if create {
 		id = uuid.NewV7().String()
 	}

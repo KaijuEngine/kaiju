@@ -1,0 +1,202 @@
+// Copyright (c) 2026 Brent Farris. MIT License.
+package material_workspace
+
+import (
+	"fmt"
+	"slices"
+
+	ms "kaijuengine.com/editor/authoring/materialstudio"
+	m "kaijuengine.com/materials"
+	"kaijuengine.com/matrix"
+)
+
+func (w *Workspace) response() ms.Response {
+	for _, r := range w.state.Responses {
+		if r.ID == w.exploration.response {
+			return r
+		}
+	}
+	return ms.Response{ID: w.exploration.response, Type: "float"}
+}
+
+func (w *Workspace) scrubPosition(r ms.Response) matrix.Float {
+	value := w.exploration.value
+	if r.Type == "int" || r.Type == "bool" {
+		lo, hi := r.Bounds()
+		value = (matrix.Round(lo+(hi-lo)*value) - lo) / (hi - lo)
+	}
+	return value
+}
+
+// Scrub the live draw instead of sending a graph rebuild for each frame.
+func (w *Workspace) scrub() {
+	x := &w.exploration
+	if w.preview.pending != nil || w.preview.live == nil {
+		return
+	}
+	r := w.response()
+	if len(r.Tracks) == 0 {
+		return
+	}
+	x.sampling = true
+	value := w.scrubPosition(r)
+	for _, track := range r.Tracks {
+		v := track.Sample(value)
+		if err := w.preview.live.data.SetProperty(track.Parameter, v[:len(track.Keys[0].Value)]); err != nil {
+			w.report(err)
+			w.clearAudition()
+			w.requestPreview()
+			return
+		}
+	}
+}
+func (w *Workspace) responsePanel(r controls) {
+	x := &w.exploration
+	var inputs []string
+	for _, response := range w.state.Responses {
+		inputs = append(inputs, response.ID)
+	}
+	if x.response == "" {
+		if len(inputs) > 0 {
+			x.response = inputs[0]
+		} else {
+			x.response = "charge"
+		}
+	}
+	choose := func(id string) { w.clearAudition(); x.response = id; x.value = 0; w.requestPreview(); w.refresh() }
+	if len(inputs) > 0 {
+		r.choose("Edit input", inputs, x.response, choose)
+	}
+	r.field("New input", "", func(name string) {
+		if name != "" {
+			choose(name)
+		}
+	})
+	r.heading("Input · " + x.response)
+	response := w.response().Clone()
+	save := func() { w.edit(func(s *ms.State) error { return ms.SetResponse(s, response) }) }
+	if len(response.Tracks) > 0 {
+		lo, hi := response.Bounds()
+		discrete := response.Type == "int" || response.Type == "bool"
+		r.slider(lo+(hi-lo)*x.value, lo, hi, discrete, func(v matrix.Float, _ bool) {
+			x.playing = false
+			x.value = (v - lo) / (hi - lo)
+			w.scrub()
+		})
+		row := r.root.Children[len(r.root.Children)-1]
+		x.updateSlider = func(t matrix.Float) {
+			value := lo + (hi-lo)*t
+			if discrete {
+				value = matrix.Round(value)
+			}
+			row.Children[0].UI.ToSlider().SetValueWithoutEvent((value - lo) / (hi - lo))
+			row.Children[1].UI.ToInput().SetTextWithoutEvent(format(value))
+		}
+		r.pair(map[bool]string{true: "Pause", false: "Loop"}[x.playing], func() { x.playing = !x.playing; w.refresh() }, "Restore", func() { w.clearAudition(); w.requestPreview(); w.refresh() })
+		tracks := make([]string, len(response.Tracks))
+		selected := 0
+		for i, t := range response.Tracks {
+			tracks[i] = t.Parameter
+			if x.plotTarget == t.Parameter {
+				selected = i
+			}
+		}
+		r.choose("Plot", tracks, tracks[selected], func(id string) { x.plotTarget = id; w.refresh() })
+		param := ms.Parameter(&w.state.Doc, tracks[selected])
+		w.plot(r, response.Tracks[selected], param != nil && param.Type == m.Color, x.value, func(t matrix.Float) {
+			x.playing = false
+			x.value = t
+			w.scrub()
+			w.refresh()
+		})
+		typ := response.Type
+		if typ == "" {
+			typ = "float"
+		}
+		r.choose("Type", []string{"float", "int", "bool"}, typ, func(v string) { response.Type = v; save() })
+		r.field("Description", response.Description, func(v string) { response.Description = v; save() })
+		r.vector("Min / max", []matrix.Float{lo, hi}, func(v []matrix.Float) { bounds := [2]matrix.Float(v); response.Range = &bounds; save() })
+		r.vector("Default", []matrix.Float{response.Default}, func(v []matrix.Float) { response.Default = v[0]; save() })
+		w.responseBindingPanel(r, response.ID)
+	}
+	var controls []string
+	for _, p := range w.state.Doc.Parameters {
+		switch p.Type {
+		case m.Bool, m.Int, m.Float, m.Color, m.Vec2, m.Vec3, m.Vec4:
+			if len(p.Default) > 0 {
+				controls = append(controls, p.ID)
+			}
+		}
+	}
+	if len(controls) > 0 {
+		if !slices.Contains(controls, x.target) {
+			x.target = controls[0]
+		}
+		r.choose("Target", controls, x.target, func(id string) { x.target = id })
+		r.button("Add parameter track", func() {
+			p := ms.Parameter(&w.state.Doc, x.target)
+			if p == nil {
+				return
+			}
+			v := slices.Clone(p.Default)
+			mode := "smooth"
+			if p.Type == m.Int || p.Type == m.Bool {
+				mode = "step"
+			}
+			response.Tracks = append(response.Tracks, ms.ResponseTrack{Parameter: p.ID, Keys: []ms.ResponseKey{{Position: 0, Value: p.Default, Mode: mode}, {Position: 1, Value: v, Mode: mode}}})
+			save()
+		})
+	}
+	r.choose("Example", []string{"charge", "freeze", "wetness", "damage", "corruption"}, x.preset, func(v string) { x.preset = v })
+	r.button("Add example input", func() {
+		if slices.Contains(inputs, x.preset) {
+			w.status("That example already exists.")
+			return
+		}
+		ex, err := ms.ResponsePreset(w.state, x.preset)
+		if err != nil {
+			w.report(err)
+			return
+		}
+		x.response = ex.ID
+		response = ex
+		save()
+	})
+	for i := range response.Tracks {
+		t := &response.Tracks[i]
+		r.heading(t.Parameter)
+		for j := range t.Keys {
+			k := &t.Keys[j]
+			r.vector(fmt.Sprintf("Key %d", j+1), []matrix.Float{k.Position}, func(v []matrix.Float) { k.Position = v[0]; save() })
+			if j > 0 {
+				r.choose("Mode", modes, k.Mode, func(v string) { k.Mode = v; save() })
+			}
+			if len(k.Value) == 3 && ms.Parameter(&w.state.Doc, t.Parameter).Type == m.Color {
+				r.color(k.Value, func(v []matrix.Float) { k.Value = v; save() })
+			} else {
+				r.vector("Value", k.Value, func(v []matrix.Float) { k.Value = v; save() })
+			}
+			if len(t.Keys) > 2 {
+				r.button("Remove key", func() { t.Keys = slices.Delete(t.Keys, j, j+1); save() })
+			}
+		}
+		r.pair("Key at playhead", func() {
+			for j, k := range t.Keys {
+				if k.Position == x.value {
+					w.status("A key already exists at this point.")
+					return
+				}
+				if k.Position > x.value || j == len(t.Keys)-1 {
+					v := t.Sample(x.value)
+					key := ms.ResponseKey{Position: x.value, Mode: k.Mode, Value: v[:len(k.Value)]}
+					if k.Position < x.value {
+						j++
+					}
+					t.Keys = slices.Insert(t.Keys, j, key)
+					save()
+					return
+				}
+			}
+		}, "Remove track", func() { response.Tracks = slices.Delete(response.Tracks, i, i+1); save() })
+	}
+}

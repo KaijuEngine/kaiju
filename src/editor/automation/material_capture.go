@@ -11,12 +11,9 @@ import (
 	"maps"
 
 	"kaijuengine.com/automation/mcp"
-	"kaijuengine.com/editor/authoring"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
-	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
-	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
 
@@ -25,6 +22,8 @@ const studioPreviewAsset = "__kaiju_studio_preview.material"
 type studioShot struct {
 	Material []byte
 	Sky      rendering.SkyEnvironment
+	Time     *matrix.Float
+	Replay   *studioReplay
 }
 
 func studioMesh(d *Document, mesh string) (string, error) {
@@ -37,13 +36,15 @@ func studioMesh(d *Document, mesh string) (string, error) {
 		return string(rendering.PrimitiveMeshPlane), nil
 	case "capsule":
 		return string(rendering.PrimitiveMeshCapsule), nil
+	case "bottle":
+		return "bottle", nil
 	}
 	if d.Cache != nil {
 		if cc, err := d.Cache.Read(kaiju_mesh.ParseMeshRef(mesh).Asset); err == nil && !cc.Missing && cc.Config.Type == "Mesh" {
 			return mesh, nil
 		}
 	}
-	return "", errors.New("choose sphere, cube, plane, capsule or a project mesh ID")
+	return "", errors.New("choose sphere, cube, plane, capsule, bottle or a project mesh ID")
 }
 
 // Use the production renderer on an isolated stage. The shader asset travels
@@ -55,7 +56,7 @@ func (w *workspace) captureStudio(ctx context.Context, a Args) (mcp.Result, erro
 	var empty mcp.Result
 	for k := range a {
 		switch k {
-		case "target", "variation", "mesh", "width", "height", "eye", "lookAt", "frames", "settle", "rig", "exposure", "revision":
+		case "target", "variation", "mesh", "width", "height", "eye", "lookAt", "frames", "settle", "rig", "exposure", "revision", "time", "overdraw":
 		default:
 			return empty, fmt.Errorf("unsupported studio capture option %q", k)
 		}
@@ -89,38 +90,58 @@ func (w *workspace) captureStudio(ctx context.Context, a Args) (mcp.Result, erro
 	if err != nil {
 		return empty, err
 	}
-	rig := "studio"
-	if a["rig"] != nil {
-		rig, _ = a["rig"].(string)
-		if rig == "" {
-			return empty, errors.New("choose studio, daylight or night")
-		}
-	}
-	exposure := matrix.Float(1)
-	if a["exposure"] != nil {
-		if err := readNumber(a["exposure"], &exposure); err != nil {
-			return empty, err
-		}
-	}
-	sky, err := authoring.StudioEnvironment(rig, exposure, 0)
+	state := draft.previewState()
+	f, err := studioFrame(a, ms.Revision(state))
 	if err != nil {
 		return empty, err
 	}
-	state := draft.State
+	f.Mesh = mesh
+	if mesh == "" {
+		f.Mesh = "sphere"
+	}
+	frames, settle := 1, 12
+	for k, dst := range map[string]*int{"frames": &frames, "settle": &settle} {
+		if a[k] != nil {
+			if err := readNumber(a[k], dst); err != nil {
+				return empty, err
+			}
+		}
+	}
+	if frames < 1 || frames > 240 || settle < 0 || settle > 240 {
+		return empty, errors.New("expected 1..240 frames and 0..240 settle frames")
+	}
+	if a["overdraw"] != nil {
+		on, ok := a["overdraw"].(bool)
+		if !ok {
+			return empty, errors.New("overdraw must be true or false")
+		}
+		if on {
+			result, err := RunStudioJob(ctx, d.Files.Root.Name(), state, StudioJob{Frame: f, Coverage: true})
+			if err != nil {
+				return empty, err
+			}
+			result.Statistics["target"], result.Statistics["revision"], result.Statistics["mesh"] = "studio", f.Revision, f.Mesh
+			return encodeSheet(ctx, result.Image, result.Statistics)
+		}
+	}
 	state.Skinned = false // Studio previews meshes at rest
 	raw, err := cookMaterial(ctx, d, state)
 	if err != nil {
 		return empty, err
 	}
-	scene := &Document{Cache: d.Cache, Files: d.Files}
-	scene.Stage.Entities = []stages.EntityDescription{{Id: "preview", Name: "Material Studio", Material: studioPreviewAsset, Scale: matrix.Vec3One(), Mesh: key}}
-	result, err := productionPreview(ctx, scene, a, lighting.Config{Default: authoring.StudioLighting()}, &studioShot{raw, sky})
+	req := studioRequest(d.Files.Root.Name(), raw, &studioReplay{Frame: f}, frames)
+	req.Settle = settle
+	result, err := runProduction(ctx, req)
 	if err != nil {
 		return empty, err
 	}
 	meta := result.Data.(Args)
 	meta["target"], meta["revision"], meta["mesh"] = "studio", ms.Revision(draft.State), key
-	meta["rig"], meta["exposure"] = rig, exposure
+	rig, _ := a["rig"].(string)
+	if rig == "" {
+		rig = "studio"
+	}
+	meta["rig"], meta["exposure"], meta["time"] = rig, f.Sky.Exposure, f.Time
 	return result, nil
 }
 
@@ -169,7 +190,7 @@ func (w *workspace) studioSheet(ctx context.Context, a Args) (mcp.Result, error)
 		opts := maps.Clone(base)
 		for k, v := range shot {
 			switch k {
-			case "variation", "rig", "mesh", "exposure", "revision":
+			case "variation", "rig", "mesh", "exposure", "revision", "time", "overdraw":
 				opts[k] = v
 			default:
 				return empty, fmt.Errorf("unexpected studio shot option %q", k)

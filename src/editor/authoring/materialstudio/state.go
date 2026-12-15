@@ -17,14 +17,18 @@ import (
 // State contains authored data only. Selection, preview, and undo history
 // belong to the editing session. Every published material embeds this source.
 type State struct {
-	Doc     materials.Document `json:"document"`
-	Blend   string             `json:"blend"`
-	PBR     bool               `json:"pbr,omitempty"`
-	Skinned bool               `json:"skinned,omitempty"`
-	Shadows bool               `json:"shadows,omitempty"`
-	Cutoff  matrix.Float       `json:"cutoff,omitempty"`
-	Frames  []GraphFrame       `json:"frames,omitempty"`
-	Routes  []GraphRoute       `json:"routes,omitempty"`
+	Doc       materials.Document `json:"document"`
+	Blend     string             `json:"blend"`
+	PBR       bool               `json:"pbr,omitempty"`
+	Skinned   bool               `json:"skinned,omitempty"`
+	Shadows   bool               `json:"shadows,omitempty"`
+	Cutoff    matrix.Float       `json:"cutoff,omitempty"`
+	Frames    []GraphFrame       `json:"frames,omitempty"`
+	Routes    []GraphRoute       `json:"routes,omitempty"`
+	Lighting  []LightingCurve    `json:"lighting,omitempty"`
+	Masks     []PaintMask        `json:"masks,omitempty"`
+	Responses []Response         `json:"responses,omitempty"`
+	Quality   *QualitySettings   `json:"quality,omitempty"`
 }
 
 func FromPreset(id string) (State, error) {
@@ -59,6 +63,9 @@ func ReadSource(raw []byte) (State, error) {
 		return State{}, errors.New("Unsupported or incomplete Material Studio source")
 	}
 	if _, err := materials.Compile(s.Doc); err != nil {
+		return State{}, err
+	}
+	if err := validateExploration(s); err != nil {
 		return State{}, err
 	}
 	return s, nil
@@ -104,6 +111,19 @@ func (s State) clone() State {
 		f.Nodes = cloneNodes(f.Nodes)
 	}
 	s.Routes = slices.Clone(s.Routes)
+	s.Quality = s.Quality.clone()
+	s.Lighting = slices.Clone(s.Lighting)
+	for i := range s.Lighting {
+		s.Lighting[i].Stops = slices.Clone(s.Lighting[i].Stops)
+	}
+	s.Masks = slices.Clone(s.Masks)
+	for i := range s.Masks {
+		s.Masks[i] = s.Masks[i].clone()
+	}
+	s.Responses = slices.Clone(s.Responses)
+	for i := range s.Responses {
+		s.Responses[i] = s.Responses[i].Clone()
+	}
 	s.Frames = slices.Clone(s.Frames)
 	for i := range s.Frames {
 		s.Frames[i].Nodes = slices.Clone(s.Frames[i].Nodes)

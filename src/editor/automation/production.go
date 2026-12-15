@@ -46,7 +46,7 @@ type productionReply struct {
 
 // The production renderer owns thread-affine native state. Keep it out of
 // the long-running MCP server, and send the private stage over stdin.
-func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Config, studio *studioShot) (mcp.Result, error) {
+func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Config) (mcp.Result, error) {
 	var empty mcp.Result
 	o := struct {
 		previewOptions
@@ -80,8 +80,18 @@ func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Co
 	if err = scene.frameCamera(o.previewOptions); err != nil {
 		return empty, err
 	}
-	req := productionRequest{d.Files.Root.Name(), d.Stage, cfg.Resolve(d.Stage.Id, runtime.GOOS), cfg.BakeFor(d.Stage.Id, runtime.GOOS), scene.eye, scene.at, scene.up, scene.fov, o.Width, o.Height, o.Frames, o.Settle, studio}
-	data, err = json.Marshal(req)
+	req := productionRequest{
+		Root: d.Files.Root.Name(), Stage: d.Stage,
+		Profile: cfg.Resolve(d.Stage.Id, runtime.GOOS), Bake: cfg.BakeFor(d.Stage.Id, runtime.GOOS),
+		Eye: scene.eye, At: scene.at, Up: scene.up, FOV: scene.fov,
+		Width: o.Width, Height: o.Height, Frames: o.Frames, Settle: o.Settle,
+	}
+	return runProduction(ctx, req)
+}
+
+func runProduction(ctx context.Context, req productionRequest) (mcp.Result, error) {
+	var empty mcp.Result
+	data, err := json.Marshal(req)
 	if err != nil {
 		return empty, err
 	}
@@ -119,6 +129,14 @@ type previewAssets struct {
 }
 
 func (a *previewAssets) Read(k string) ([]byte, error) {
+	if a.studio != nil && a.studio.Replay != nil && a.studio.Replay.Diagnostic != nil {
+		switch k {
+		case probeMaterial:
+			return a.studio.Replay.Diagnostic, nil
+		case probePass, probePipeline:
+			return a.probeResource(k)
+		}
+	}
 	if k == studioPreviewAsset && a.studio != nil {
 		return a.studio.Material, nil
 	}
@@ -132,6 +150,9 @@ func (a *previewAssets) Read(k string) ([]byte, error) {
 }
 func (a *previewAssets) ReadText(k string) (string, error) { b, e := a.Read(k); return string(b), e }
 func (a *previewAssets) Exists(k string) bool {
+	if a.studio != nil && a.studio.Replay != nil && a.studio.Replay.Diagnostic != nil && (k == probePass || k == probePipeline || k == probeMaterial) {
+		return true
+	}
 	return k == studioPreviewAsset && a.studio != nil || k == lighting.AssetKey || filepath.IsLocal(k) && a.EditorContent.Exists(k)
 }
 
@@ -183,6 +204,9 @@ func RunProductionWorker() error {
 		host.Drawings.RequireWorldPass(base)
 		v.SetSkyLightOnly(true)
 		v.SetSkyEnvironment(r.Studio.Sky)
+		if r.Studio.Time != nil {
+			v.SetShaderTime(*r.Studio.Time)
+		}
 	}
 	if v.Lighting() != r.Profile {
 		return errors.New("renderer did not load the requested lighting profile")
@@ -190,6 +214,11 @@ func RunProductionWorker() error {
 	cam := host.PrimaryCamera().(*cameras.StandardCamera)
 	cam.SetProperties(r.FOV, .05, max(1000, r.Profile.Distance*2), float32(r.Width), float32(r.Height))
 	cam.SetPositionAndLookAtWithUp(r.Eye, r.At, r.Up)
+	if r.Studio != nil && r.Studio.Replay != nil {
+		if err := setupStudioReplay(host, cam, r.Studio.Replay); err != nil {
+			return err
+		}
+	}
 	var add func([]stages.EntityDescription, *engine.Entity) error
 	count := 0
 	add = func(list []stages.EntityDescription, parent *engine.Entity) error {
@@ -255,6 +284,11 @@ func RunProductionWorker() error {
 		return err
 	}
 	data := LightingTimings(samples)
+	if r.Studio != nil && r.Studio.Replay != nil {
+		if err := finishStudioReplay(host, r.Studio.Replay, samples, data, &buf); err != nil {
+			return err
+		}
+	}
 	data["target"], data["renderer"], data["width"], data["height"], data["lights"], data["profile"] = "production", "Vulkan", w, h, count, lightingReport(r.Profile)
 	return json.NewEncoder(writer).Encode(productionReply{data, buf.Bytes()})
 }

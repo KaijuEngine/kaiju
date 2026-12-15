@@ -104,6 +104,13 @@ func protected(s State, lock Lock) (map[Lock]any, error) {
 				return missing
 			}
 			values[k] = p
+			for _, r := range s.Responses {
+				for _, track := range r.Tracks {
+					if track.Parameter == k.ID {
+						values[Lock{Kind: "response", Scope: r.ID, ID: k.ID}] = track
+					}
+				}
+			}
 		case "function":
 			f := (&Graph{doc: &s.Doc}).function(k.ID)
 			if f == nil {
@@ -141,6 +148,16 @@ func protected(s State, lock Lock) (map[Lock]any, error) {
 				return err
 			}
 			values[k] = stack.layers[i]
+			for _, c := range s.Lighting {
+				if c.Layer == k.ID {
+					values[Lock{Kind: "lighting", ID: k.ID}] = c
+				}
+			}
+			for _, m := range s.Masks {
+				if m.Layer == k.ID {
+					values[Lock{Kind: "mask", ID: k.ID}] = m
+				}
+			}
 			for _, n := range s.Doc.Nodes {
 				if n.ID == k.ID || strings.HasPrefix(n.ID, k.ID+".") || n.Role == "control:"+k.ID {
 					if err := visit(Lock{Kind: "node", ID: n.ID}); err != nil {
@@ -309,6 +326,21 @@ func (r *review) merge(a, b State) State {
 	if r.choose("routes", a.Routes, b.Routes) {
 		a.Routes = b.Routes
 	}
+	if !reflect.DeepEqual(a.Quality, b.Quality) {
+		var from, to any
+		if a.Quality != nil {
+			from = a.Quality
+		}
+		if b.Quality != nil {
+			to = b.Quality
+		}
+		if r.choose("quality", from, to) {
+			a.Quality = b.Quality
+		}
+	}
+	a.Lighting = declarations(r, "lighting", a.Lighting, b.Lighting, func(c LightingCurve) string { return c.Layer })
+	a.Masks = declarations(r, "mask", a.Masks, b.Masks, func(m PaintMask) string { return m.Layer })
+	a.Responses = declarations(r, "response", a.Responses, b.Responses, func(v Response) string { return v.ID })
 	a.Doc.Parameters = declarations(r, "parameter", a.Doc.Parameters, b.Doc.Parameters, func(p m.Parameter) string { return p.ID })
 	a.Doc.Functions = declarations(r, "function", a.Doc.Functions, b.Doc.Functions, func(f m.Function) string { return f.ID })
 	a.Doc.Nodes = declarations(r, "node", a.Doc.Nodes, b.Doc.Nodes, func(n m.Node) string { return n.ID })

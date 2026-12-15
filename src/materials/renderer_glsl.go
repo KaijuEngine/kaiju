@@ -15,13 +15,14 @@ import (
 // builder resolves the same includes as the native shaders. A zero value
 // produces an opaque, rigid mesh with author-supplied final color.
 type RendererGLSL struct {
-	Skinned     bool
-	Blend       string       // opaque (default), masked or transparent (weighted OIT)
-	PBR         bool         // apply stock lighting to a surface document's linear base color
-	AlphaCutoff matrix.Float // zero selects the stock masked threshold (0.5)
-	DepthOnly   bool         // camera depth prepass
-	Shadow      bool         // depth only, directional cascade selected by push constant
-	Picking     bool         // camera coverage with uint editor object ID appended to the host record
+	Skinned          bool
+	Blend            string       // opaque (default), masked or transparent (weighted OIT)
+	PBR              bool         // apply stock lighting to a surface document's linear base color
+	AlphaCutoff      matrix.Float // zero selects the stock masked threshold (0.5)
+	DepthOnly        bool         // camera depth prepass
+	Shadow           bool         // depth only, directional cascade selected by push constant
+	Picking          bool         // camera coverage with uint editor object ID appended to the host record
+	DiagnosticOutput *DiagnosticOutput
 }
 
 func (b RendererGLSL) coverageOnly() bool { return b.DepthOnly || b.Shadow || b.Picking }
@@ -66,6 +67,9 @@ func (b RendererGLSL) Emit(p Program) ([]Source, error) {
 		return nil, problem("material", "mesh shaders require vertex and fragment modules")
 	}
 	fragment := p.Modules[1]
+	if b.DiagnosticOutput != nil && b.coverageOnly() {
+		return nil, problem("material", "diagnostics require a surface pass")
+	}
 	if b.PBR {
 		if _, ok := fragment.Outputs["color"]; !ok || p.Domain != DomainSurface {
 			return nil, problem("outputs", "PBR requires a surface material with a color output")
@@ -89,9 +93,9 @@ func (b RendererGLSL) Emit(p Program) ([]Source, error) {
 	_, normalMap := fragment.Outputs["normal_map"]
 	active := meshInterface{
 		fields: map[string]bool{},
-		world:  !b.coverageOnly() && (b.Blend != "transparent" || b.PBR),
+		world:  !b.coverageOnly() && (b.Blend != "transparent" || b.PBR || b.DiagnosticOutput != nil),
 		normal: !b.coverageOnly(),
-		uv:     normalMap,
+		uv:     normalMap || b.DiagnosticOutput != nil,
 	}
 	for _, ins := range fragment.Instructions {
 		switch ins.Op {
@@ -212,7 +216,7 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		e.write("#define FRAGMENT_SHADER")
 		e.write("#define HAS_GBUFFER")
 		e.write("#define fragFlags 0u")
-		if e.Blend == "transparent" {
+		if e.Blend == "transparent" && e.DiagnosticOutput == nil {
 			e.write("#define OIT")
 		}
 		if lit {
@@ -237,6 +241,12 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		location++
 	}
 	e.write("#include \"kaiju.glsl\"")
+	if !vertex && e.DiagnosticOutput != nil && !e.DiagnosticOutput.Coverage {
+		e.write("layout(location = 3) out vec4 probeMaterial;")
+		e.write("layout(location = 4) out vec4 probeTangent;")
+		e.write("layout(location = 5) out vec4 probeValue;")
+		e.write("layout(location = 6) out vec4 probeLight;")
+	}
 	inputs := e.RendererInputs()
 	if inputs.SceneColor {
 		e.write("layout(set = 0, binding = 10) uniform sampler2D sceneColor;")
@@ -280,6 +290,12 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 	}
 	if active.uv {
 		e.write("layout(location = 2) FRAG_INOUT vec2 uv0;")
+	}
+	if e.DiagnosticOutput != nil && !e.DiagnosticOutput.Coverage {
+		// The UV optimizer may have moved a material-specific rotation into
+		// the vertex shader. Painting always needs the original mesh channel.
+		e.write("layout(location = %d) FRAG_INOUT vec2 probeUV;", location)
+		location++
 	}
 	for _, v := range e.Varyings {
 		flat := ""
@@ -336,7 +352,7 @@ func (e *rendererEmitter) stage(active meshInterface) error {
 	if slices.ContainsFunc(e.Instructions, func(i Instruction) bool { return i.Op == "noise" }) {
 		e.noiseHelpers()
 	}
-	if slices.ContainsFunc(e.Instructions, func(i Instruction) bool { return i.Op == "light" }) {
+	if (e.Stage == Fragment && e.DiagnosticOutput != nil) || slices.ContainsFunc(e.Instructions, func(i Instruction) bool { return i.Op == "light" }) {
 		e.block(meshLight)
 	}
 	if slices.ContainsFunc(e.Instructions, func(i Instruction) bool { return (i.Op == "sample" || i.Op == "sample_level") && i.Type == Color }) {
@@ -374,6 +390,9 @@ func (e *rendererEmitter) stage(active meshInterface) error {
 		}
 		if active.uv {
 			e.write("    uv0 = %s;", e.output("uv", "meshUV"))
+		}
+		if e.DiagnosticOutput != nil && !e.DiagnosticOutput.Coverage {
+			e.write("    probeUV = meshUV;")
 		}
 		e.write("    vec4 point = world * vec4(%s, 1.0);", pos)
 		if active.world {
@@ -453,6 +472,9 @@ func (e *rendererEmitter) fragment() error {
 	// The tangent frame and normal spread require quad derivatives. Compute
 	// both before the first potentially nonuniform branch (alpha rejection).
 	e.write("    vec3 N = normalize(%s);", e.output("normal", "worldNormal"))
+	if e.DiagnosticOutput != nil && !e.DiagnosticOutput.Coverage {
+		e.block(probeFrame)
+	}
 	if e.PBR {
 		e.write("    vec3 dx = dFdx(N), dy = dFdy(N);")
 		e.write("    float variance = (dot(dx, dx) + dot(dy, dy)) / 12.0;")
@@ -473,6 +495,9 @@ func (e *rendererEmitter) fragment() error {
 		e.block(meshLighting)
 	} else {
 		e.write("    processGBuffer(N);")
+	}
+	if e.DiagnosticOutput != nil {
+		return e.emitDiagnostic()
 	}
 	if e.Blend == "transparent" {
 		e.write("    processFinalColor(vec4(materialValue.rgb, clamp(materialValue.a, 0.0, 1.0)));")

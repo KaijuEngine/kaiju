@@ -4,6 +4,10 @@ title: Material Studio | Kaiju Engine Editor
 
 # Material Studio
 
+Use [Explore](material_exploration.md) to paint a bottle, inspect its
+shading, compare branches and audition a gameplay response. The
+[sculpting guide](material_sculpting.md) covers lighting and editable masks.
+
 Open **Materials** to start with an editable copy of **Toon Glass**.
 Wait for **Live** at the bottom of the workspace. Click **Compare**, then
 open **Painted highlight** in **Controls** and increase **Width** from

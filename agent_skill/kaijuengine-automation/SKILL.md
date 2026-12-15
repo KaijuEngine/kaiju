@@ -8,6 +8,15 @@ description: >-
 
 # Automate a Kaiju project
 
+For [visual material authoring](../../docs/editor/material_exploration.md),
+try [Enchanted Glass](../../docs/examples/automation/material_exploration.lua).
+Inspect the revision and locks first. Use `material.trace` and `probe` with
+the same mesh and time. Use `sample` for values or `audition` for a temporary
+preview. Capture `studio`. Keep proposals private with `variation` until
+the artist requests `share`. Recheck the gallery revision before sharing.
+Publishing, binding a stage component and approving a profile are separate
+actions. See [quality profiles](../../docs/engine/material_quality.md).
+
 ## Identify the target
 
 If connected through MCP, call `inspect` with `{"query":"session"}`. Check

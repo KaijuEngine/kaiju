@@ -39,6 +39,9 @@ type Document struct {
 }
 
 type Parameter struct {
+	// KeepBinding reserves a numeric field across quality variants even
+	// when a static optimization eliminates its last shader reference.
+	KeepBinding bool             `json:"keepBinding,omitempty"`
 	ID          string           `json:"id"`
 	Type        Type             `json:"type"`
 	Default     []matrix.Float   `json:"default,omitempty"`

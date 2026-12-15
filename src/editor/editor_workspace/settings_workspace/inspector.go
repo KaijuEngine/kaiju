@@ -54,6 +54,7 @@ func projectGroups(p *project.Settings) []inspectorGroup {
 			{"Name", "Project name", "The display name for this project.", p.Name, ""},
 			{"EntryPointStage", "Entry point stage", "The stage to load when the game starts.", p.EntryPointStage, ""},
 			{"ArchiveEncryptionKey", "Archive encryption key", "Optional key used to encrypt the game archive.", p.ArchiveEncryptionKey, ""},
+			{"MaterialQuality", "Material quality", "Leave blank for authored materials. Enter Desktop, Handheld or Mobile to package approved alternatives.", p.MaterialQuality, ""},
 		}},
 		{"virtualizedGeometry", "Virtualized Geometry", []inspectorField{
 			{"VirtualizedGeometry.Enabled", "Enabled by default", "Prepare supported static meshes automatically. Change individual assets in Content. Closing Settings rebuilds affected meshes.", p.VirtualizedGeometry.Enabled, ""},

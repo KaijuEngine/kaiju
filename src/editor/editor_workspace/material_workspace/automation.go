@@ -14,10 +14,14 @@ import (
 // All Studio automation runs on the editor thread. Source crossing that
 // boundary is detached so a subsequent Lua edit cannot mutate Studio history.
 type PreviewOptions struct {
+	DisplayRevision        string
+	Input                  string
+	Fraction               matrix.Float
 	Mesh, Rig, Scope, Node string
 	Exposure               *matrix.Float
 	Compare                *bool
 	Origin                 ms.State
+	Audition               *ms.State
 }
 
 func (w *Workspace) AutomationState() (map[string]any, error) {
@@ -30,12 +34,20 @@ func (w *Workspace) AutomationState() (map[string]any, error) {
 		base = ms.Revision(w.baseline)
 		path = w.ed.Cache().SourcePath(w.assetID)
 	}
-	return map[string]any{
+	info := map[string]any{
 		"state": source, "id": w.assetID, "path": path, "revision": ms.Revision(source),
 		"baseRevision": base, "dirty": w.dirty, "active": w.active, "build": w.previewStatus(),
 		"mesh": w.preview.meshID, "rig": strings.ToLower(rigs[w.preview.rig]),
 		"exposure": w.preview.exposure, "compare": w.preview.pinned != nil, "node": w.soloID, "scope": w.soloScope,
-	}, nil
+	}
+	x := &w.exploration
+	info["displayRevision"] = info["revision"]
+	if x.sampling || x.audition != nil && x.tool == "Responses" {
+		sample := w.previewSource().Clone()
+		info["input"], info["fraction"] = x.response, x.value
+		info["sample"], info["displayRevision"] = sample, ms.Revision(sample)
+	}
+	return info, nil
 }
 
 func (w *Workspace) previewStatus() string {
@@ -48,7 +60,17 @@ func (w *Workspace) previewStatus() string {
 	return w.preview.status
 }
 
-func (w *Workspace) checkEdit(revision string) error {
+func (w *Workspace) checkEdit(revision, displayRevision string) error {
+	x := &w.exploration
+	// An automation audition can be replaced or dismissed from its own
+	// snapshot. A manual scrub, a branch comparison or a pending gesture
+	// still owns the artist's view.
+	if x.drag != nil || x.busy || x.sampling || x.audition != nil && (x.tool != "Responses" || revision == "" || displayRevision != ms.Revision(*x.audition)) {
+		return errors.New("finish the active surface edit or audition first")
+	}
+	if displayRevision != "" && displayRevision != ms.Revision(w.previewSource()) {
+		return errors.New("Material Studio preview changed, refresh material.current")
+	}
 	if w.cancelSave != nil || w.graph.drag != "" || w.dragEffect != "" || w.dragLayer != "" ||
 		w.active && (w.IsBlurred || w.IsFocusedOnInput()) {
 		return errors.New("finish the current Material Studio operation first")
@@ -60,7 +82,7 @@ func (w *Workspace) checkEdit(revision string) error {
 }
 
 func (w *Workspace) validatePreview(s ms.State, id, revision string, o PreviewOptions) (int, error) {
-	if err := w.checkEdit(revision); err != nil {
+	if err := w.checkEdit(revision, o.DisplayRevision); err != nil {
 		return 0, err
 	}
 	if w.dirty && (w.assetID != id || (revision == "" && ms.Revision(w.state) != ms.Revision(s))) {
@@ -71,6 +93,9 @@ func (w *Workspace) validatePreview(s ms.State, id, revision string, o PreviewOp
 	}
 	if o.Compare != nil && *o.Compare && w.preview.pinned == nil && (!w.active || w.previewStatus() != "Live" || w.preview.live == nil) {
 		return 0, errors.New("wait for a live studio preview before using compare")
+	}
+	if o.Audition != nil && (w.preview.pinned != nil || o.Node != "" || o.Compare != nil && *o.Compare) {
+		return 0, errors.New("release Compare and node preview before auditioning")
 	}
 	if o.Node != "" {
 		if _, err := previewNode(s.Doc, o.Scope, o.Node); err != nil {
@@ -123,17 +148,17 @@ func (w *Workspace) Publish(s ms.State, id, revision, baseRevision string, o Pre
 		switchDocument = true
 	}
 	var mesh *rendering.Mesh
-	index := 5
+	index := 6
 	if o.Mesh != "" {
-		for i, name := range []string{"sphere", "cube", "plane", "capsule", "selected"} {
+		for i, name := range []string{"sphere", "cube", "plane", "capsule", "selected", "bottle"} {
 			if name == o.Mesh {
 				index = i
 			}
 		}
-		if index == 5 {
+		if index == 6 {
 			c, err := w.ed.Cache().Read(kaiju_mesh.ParseMeshRef(o.Mesh).Asset)
 			if err != nil || c.Config.Type != "Mesh" || c.Missing {
-				return errors.New("choose sphere, cube, plane, capsule, selected or a project mesh ID")
+				return errors.New("choose sphere, cube, plane, capsule, bottle, selected or a project mesh ID")
 			}
 		}
 		if mesh, err = previewMesh(w.ed, o.Mesh); err != nil {
@@ -179,6 +204,15 @@ func (w *Workspace) Publish(s ms.State, id, revision, baseRevision string, o Pre
 	}
 	w.status("Material preview")
 	w.changed()
+	if o.Audition != nil {
+		w.startExploration()
+		w.exploration.tool = "Responses"
+		w.exploration.response, w.exploration.value = o.Input, o.Fraction
+		sample := o.Audition.Clone()
+		w.exploration.audition = &sample
+		w.requestPreview()
+		w.status("Temporary response preview · Escape to restore")
+	}
 	return nil
 }
 
@@ -189,7 +223,7 @@ func (w *Workspace) CheckSave(id, revision string) error {
 		return errors.New("Material Studio switched documents, inspect material.current and retry")
 	}
 	if revision != "" || (id != "" && id == w.assetID) {
-		if err := w.checkEdit(revision); err != nil {
+		if err := w.checkEdit(revision, ""); err != nil {
 			return err
 		}
 		if revision == "" && w.dirty {
@@ -237,5 +271,6 @@ func (w *Workspace) CaptureState() (map[string]any, error) {
 		return nil, err
 	}
 	delete(meta, "state")
+	delete(meta, "sample")
 	return meta, nil
 }

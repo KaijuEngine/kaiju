@@ -35,6 +35,7 @@ type studioPreview struct {
 	previousGeometry          rendering.GeometryViewMode
 	camera                    *cameras.TurntableCamera
 	shape                     *rendering.Mesh
+	paintUV                   *paintUVCheck
 	meshID                    string
 	floor                     rendering.DrawInstance
 	live, pinned              *previewSample
@@ -171,6 +172,8 @@ func previewMesh(ed editor_workspace.WorkspaceEditorInterface, id string) (*rend
 		mesh = rendering.NewMeshQuad(cache)
 	case "capsule":
 		mesh = rendering.NewMeshCapsule(cache, .55, 1, 48, 24)
+	case "bottle":
+		mesh = authoring.StudioBottle(cache)
 	case "selected":
 		man := ed.StageView().Manager()
 		if man.HasSelection() {
@@ -193,6 +196,7 @@ func previewMesh(ed editor_workspace.WorkspaceEditorInterface, id string) (*rend
 }
 
 func (p *studioPreview) setMesh(id string, mesh *rendering.Mesh) error {
+	p.paintUV = nil
 	p.shape, p.meshID = mesh, id
 	for _, sample := range []*previewSample{p.live, p.pinned} {
 		if sample != nil {
@@ -372,32 +376,5 @@ func (p *studioPreview) createFloor() error {
 }
 
 func previewBoard(cache *rendering.MeshCache) *rendering.Mesh {
-	const key = "editor:material-studio-floor"
-	if m, ok := cache.FindMesh(key); ok {
-		return m
-	}
-	const cells = 48
-	quad, order := rendering.MeshPlaneData()
-	verts := make([]rendering.Vertex, 0, cells*cells*4)
-	indices := make([]uint32, 0, cells*cells*6)
-	for row := range cells {
-		for col := range cells {
-			tint := matrix.Color{.135, .15, .18, 1}
-			if (row+col)%2 == 0 {
-				tint = matrix.Color{.20, .225, .26, 1}
-			}
-			pos := matrix.Vec3{matrix.Float(col) - (cells-1)*.5, 0, matrix.Float(row) - (cells-1)*.5}
-			start := uint32(len(verts))
-			for _, v := range quad {
-				v.Position = v.Position.Add(pos).Scale(.46)
-				v.Position[1] = -1.035
-				v.Color = tint
-				verts = append(verts, v)
-			}
-			for _, i := range order {
-				indices = append(indices, i+start)
-			}
-		}
-	}
-	return cache.Mesh(key, verts, indices)
+	return authoring.StudioBoard(cache)
 }

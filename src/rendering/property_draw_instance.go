@@ -17,12 +17,13 @@ type propertySource struct {
 }
 
 type propertySchema struct {
-	revision uint64
-	fields   []ShaderProperty
-	offsets  []int // in 32-bit words
-	defaults []uint32
-	byID     map[string]int
-	skinned  bool
+	revision  uint64
+	fields    []ShaderProperty
+	offsets   []int // in 32-bit words
+	defaults  []uint32
+	byID      map[string]int
+	skinned   bool
+	responses []Response
 }
 
 func (sd *ShaderDataCompiled) propertySchema() (*propertySchema, error) {
@@ -33,12 +34,13 @@ func (sd *ShaderDataCompiled) propertySchema() (*propertySchema, error) {
 		return nil, err
 	}
 	schema := &propertySchema{
-		revision: 1,
-		fields:   cloneProperties(sd.Properties),
-		offsets:  make([]int, len(sd.Properties)),
-		defaults: make([]uint32, sd.InstanceLayout.Stride/4),
-		byID:     make(map[string]int, len(sd.Properties)),
-		skinned:  len(sd.DrawBuffers()) != 0,
+		responses: sd.Responses,
+		revision:  1,
+		fields:    cloneProperties(sd.Properties),
+		offsets:   make([]int, len(sd.Properties)),
+		defaults:  make([]uint32, sd.InstanceLayout.Stride/4),
+		byID:      make(map[string]int, len(sd.Properties)),
+		skinned:   len(sd.DrawBuffers()) != 0,
 	}
 	for i, p := range schema.fields {
 		schema.byID[p.ID] = i

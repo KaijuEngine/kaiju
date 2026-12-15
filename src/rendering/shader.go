@@ -58,6 +58,7 @@ type ShaderData struct {
 	InstanceLayout              *ShaderInstanceLayout `visible:"false" json:",omitempty"`
 	PropertyVersion             int                   `visible:"false" json:",omitempty"`
 	Properties                  []ShaderProperty      `visible:"false" json:",omitempty"`
+	Responses                   []Response            `visible:"false" json:",omitempty"`
 	LayoutGroups                []ShaderLayoutGroup   `visible:"false"`
 	SamplerLabels               []string
 	VertexSpv                   string
@@ -82,6 +83,7 @@ type ShaderDataCompiled struct {
 	InstanceLayout         *ShaderInstanceLayout
 	PropertyVersion        int
 	Properties             []ShaderProperty
+	Responses              []Response
 	LayoutGroups           []ShaderLayoutGroup
 	drawBuffers            []ShaderLayout
 	descriptors            DescriptorSetLayoutStructure
@@ -184,6 +186,7 @@ func (d *ShaderData) Compile() ShaderDataCompiled {
 		InstanceLayout:         d.InstanceLayout,
 		PropertyVersion:        d.PropertyVersion,
 		Properties:             cloneProperties(d.Properties),
+		Responses:              cloneResponses(d.Responses),
 		LayoutGroups:           d.LayoutGroups,
 		SamplerLabels:          d.SamplerLabels,
 	}

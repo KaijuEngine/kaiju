@@ -6,13 +6,51 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	m "kaijuengine.com/materials"
 )
 
+// previewScopes identifies concrete invocations by the same paths as the IR.
+// Bound enumeration for menus. A complete path can still be requested directly.
+func previewScopes(doc m.Document, scope string) []string {
+	if scope == "" || strings.HasPrefix(scope, "nodes/") {
+		return []string{scope}
+	}
+	fn := map[string][]m.Node{}
+	for _, f := range doc.Functions {
+		fn[f.ID] = f.Nodes
+	}
+	var paths []string
+	active := map[string]bool{}
+	remaining := 100000
+	var visit func([]m.Node, string)
+	visit = func(nodes []m.Node, prefix string) {
+		for _, n := range nodes {
+			if remaining <= 0 || len(paths) >= 64 {
+				return
+			}
+			remaining--
+			if n.Op != "call" || active[n.Ref] {
+				continue
+			}
+			path := prefix + "/" + n.ID + "/" + n.Ref
+			if n.Ref == scope {
+				paths = append(paths, path)
+				continue
+			}
+			active[n.Ref] = true
+			visit(fn[n.Ref], path)
+			delete(active, n.Ref)
+		}
+	}
+	visit(doc.Nodes, "nodes")
+	return paths
+}
+
 // previewNode constructs a disposable shader for a selected wire. Bind function
-// inputs against the first call path in document order. Leave ordinary calls
+// inputs against an explicit invocation path. Leave ordinary calls
 // as calls, so the shader compiler retains its normal recursion and work limits.
 // Unconnected operations elsewhere in the draft need not be complete.
 func previewNode(doc m.Document, scope, id string) (m.Document, error) {
@@ -23,41 +61,39 @@ func previewNode(doc m.Document, scope, id string) (m.Document, error) {
 		bindings map[string]string
 		copied   map[string]string
 	}
-	visited := map[string]bool{}
-	var find func(*frame, string, map[string]string) *frame
-	find = func(caller *frame, name string, bindings map[string]string) *frame {
-		if visited[name] {
-			return nil
+	paths := previewScopes(doc, scope)
+	if len(paths) == 0 {
+		return out, fmt.Errorf("add a call to %s before previewing its inputs", scope)
+	}
+	if len(paths) > 1 {
+		return out, fmt.Errorf("choose an invocation of %s, for example %s", scope, paths[0])
+	}
+	local, err := ms.OpenGraph(&doc, "")
+	if err != nil {
+		return out, err
+	}
+	root := &frame{graph: local, copied: map[string]string{}}
+	tokens := strings.Split(paths[0], "/")
+	if len(tokens)%2 != 1 || len(tokens) > 2*len(doc.Functions)+1 {
+		return out, fmt.Errorf("invalid call path %q", scope)
+	}
+	for i := 1; i < len(tokens); i += 2 {
+		key, name := tokens[i], tokens[i+1]
+		n := root.graph.Nodes[key]
+		if n == nil || n.Op != "call" || n.Ref != name {
+			return out, fmt.Errorf("unknown invocation %q", scope)
 		}
-		visited[name] = true
+		inputs := map[string]string{}
+		for j, pin := range root.graph.Pins[key] {
+			if j < len(n.Args) {
+				inputs[pin] = n.Args[j]
+			}
+		}
 		local, err := ms.OpenGraph(&doc, name)
 		if err != nil {
-			return nil
+			return out, err
 		}
-		f := &frame{caller, local, bindings, map[string]string{}}
-		if name == scope {
-			return f
-		}
-		for _, key := range local.Order {
-			n := local.Nodes[key]
-			if n.Op != "call" {
-				continue
-			}
-			inputs := map[string]string{}
-			for i, pin := range local.Pins[key] {
-				if i < len(n.Args) {
-					inputs[pin] = n.Args[i]
-				}
-			}
-			if child := find(f, n.Ref, inputs); child != nil {
-				return child
-			}
-		}
-		return nil
-	}
-	root := find(nil, "", nil)
-	if root == nil {
-		return out, fmt.Errorf("add a call to %s before previewing its inputs", scope)
+		root = &frame{root, local, inputs, map[string]string{}}
 	}
 	if id == ms.GraphOutput || root.graph.Nodes[id] == nil {
 		return out, fmt.Errorf("select a node to preview")

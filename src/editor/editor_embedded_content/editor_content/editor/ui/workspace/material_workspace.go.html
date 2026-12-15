@@ -28,7 +28,7 @@
  #palette,#properties,#layerRows,#codeRows {overflow-y:auto; width:100%;}
  #palette {height:calc(100% - 118px);}
  #properties {height:calc(100% - 37px);}
- #inspector {right:0;width:288px;}
+ #inspector {left:calc(100% - 288px);width:288px;}
  #center {left:226px; width:calc(100% - 514px);background-color:#191819;}
  #preview {position:absolute;top:37px;left:0;width:100%;height:calc(100% - 74px);}
  #center.split #preview {height:calc(40% - 37px);}
@@ -87,7 +87,7 @@
   <div id="tabs" class="strip">
    <button id="appearance" class="medium" onclick="tab">Appearance</button>
    <button id="layers" onclick="tab">Layers</button><button id="graph" onclick="tab">Graph</button>
-   <button id="code" onclick="tab">Code</button><button id="expand" class="medium" onclick="action">Expand</button>
+   <button id="code" onclick="tab">Code</button><button id="explore" class="medium" onclick="action">Explore</button><button id="expand" class="medium" onclick="action">Expand</button>
   </div>
   <div id="lower">
    <div class="strip" id="graphBar">
@@ -110,6 +110,7 @@
  <div id="footer"><div id="message">Ready</div><div id="build">Preview</div></div>
  <div id="leftGrip" onmousedown="resize"></div><div id="rightGrip" onmousedown="resize"></div>
  <div class="hide">
+  <img id="studyTemplate" src="square.png" style="width:100%;height:134px;" />
   <button id="entryTemplate" class="entry">Entry</button>
   <button id="groupTemplate" class="group">Group</button>
   <div id="headingTemplate" class="heading">Heading</div>

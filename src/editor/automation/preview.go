@@ -300,7 +300,7 @@ func (w *workspace) capture(ctx context.Context, args Args) (mcp.Result, error) 
 		} else if w.previewLights != nil {
 			cfg = w.previewLights.config
 		}
-		return productionPreview(ctx, d, args, cfg, nil)
+		return productionPreview(ctx, d, args, cfg)
 	}
 	if args["target"] == "vfx" {
 		return w.captureEffect(ctx, args)

@@ -20,7 +20,8 @@ type Options struct {
 	ID, IncludeDir            string
 	Blend                     string // opaque (default), masked, transparent
 	Skinned, PBR, CastShadows bool
-	Picking                   bool // include a coverage-aware editor selection pass
+	Picking                   bool                        // include a coverage-aware editor selection pass
+	Diagnostic                *materials.DiagnosticOutput // private Studio replay only
 	AlphaCutoff               matrix.Float
 	Textures                  map[string]string // texture parameter ID -> asset
 	Filters                   map[string]string // sampler ID -> Linear or Nearest
@@ -118,6 +119,13 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 		data.Textures = append(data.Textures, rendering.MaterialTextureData{Label: slot, Texture: asset, Filter: filter})
 	}
 	target := materials.RendererGLSL{Skinned: opt.Skinned, Blend: opt.Blend, PBR: opt.PBR, AlphaCutoff: opt.AlphaCutoff}
+	if opt.Diagnostic != nil {
+		if opt.CastShadows || opt.Picking {
+			return empty, fmt.Errorf("diagnostic builds cannot include production variants")
+		}
+		target.DiagnosticOutput = opt.Diagnostic
+		data.RenderPass, data.ShaderPipeline = "studio-probe.renderpass", "studio-probe.shaderpipeline"
+	}
 	payload := &rendering.MaterialProgram{Version: rendering.MaterialProgramVersion}
 	payload.Surface, err = compile(ctx, program, target, sd, opt.IncludeDir)
 	if err != nil {

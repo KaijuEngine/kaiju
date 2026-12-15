@@ -1,0 +1,159 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package project
+
+import (
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+
+	ms "kaijuengine.com/editor/authoring/materialstudio"
+	db "kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/engine/assets/content_archive"
+	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/textures"
+)
+
+// Resolve the chosen program once, before chasing its references. Stage
+// serialization must use the exact same reflection that the game will load.
+type archiveMaterials struct {
+	reader     content_archive.FileReader
+	programs   map[string][]byte
+	embedded   map[string][]byte
+	references map[string][]string
+}
+
+func (a *archiveMaterials) Read(key string) ([]byte, error) {
+	if raw := a.programs[key]; len(raw) > 0 {
+		return raw, nil
+	}
+	if a.reader == nil {
+		return nil, fmt.Errorf("missing reader for %q", key)
+	}
+	return a.reader.Read(key)
+}
+
+func (p *Project) materialForArchive(a *archiveMaterials, cc db.CachedContent, raw []byte) ([]byte, error) {
+	var src struct {
+		rendering.MaterialData
+		Studio *ms.State
+	}
+	if err := json.Unmarshal(raw, &src); err != nil {
+		return nil, err
+	}
+	if src.Studio == nil || src.Program == nil {
+		return raw, nil
+	}
+	profile := p.Settings.MaterialQuality
+	if src.Studio.Quality != nil && profile != "" {
+		if approval, ok := src.Studio.Quality.Approved[profile]; ok {
+			if approval.Source != ms.QualityRevision(*src.Studio) {
+				return nil, fmt.Errorf("%s source changed, regenerate and approve %s again", cc.Path, profile)
+			}
+			alt, err := p.cacheDatabase.Read(approval.Asset)
+			if err != nil || alt.Missing || alt.Config.Type != "Material" || alt.Id() == cc.Id() {
+				return nil, fmt.Errorf("%s missing approved %s material %s", cc.Path, profile, approval.Asset)
+			}
+			data, err := p.fileSystem.ReadFile(alt.ContentPath())
+			if err != nil {
+				return nil, err
+			}
+			if ms.Digest(data) != approval.Digest {
+				return nil, fmt.Errorf("%s changed, review the %s candidate again", alt.Path, profile)
+			}
+			candidate, err := ms.ReadSource(data)
+			if err != nil {
+				return nil, err
+			}
+			if ms.Revision(candidate) != approval.Candidate {
+				return nil, fmt.Errorf("stale approval for %s", alt.Path)
+			}
+			if err = ms.CheckQuality(*src.Studio, candidate, nil); err != nil {
+				return nil, fmt.Errorf("%s: %w", alt.Path, err)
+			}
+			var target rendering.MaterialData
+			if err = json.Unmarshal(data, &target); err != nil {
+				return nil, err
+			}
+			if err = target.ValidateProgram(); err != nil {
+				return nil, err
+			}
+			prev, next := src.Program.Surface.Shader, target.Program.Surface.Shader
+			// Activity reflects driver optimization of an individual program.
+			// Inactive fields still reserve the same CPU slot for stage overrides.
+			compatible := slices.EqualFunc(prev.Properties, next.Properties, func(a, b rendering.ShaderProperty) bool {
+				a.Active, b.Active = false, false
+				return reflect.DeepEqual(a, b)
+			})
+			if !compatible || !reflect.DeepEqual(prev.Responses, next.Responses) || !reflect.DeepEqual(prev.InstanceLayout, next.InstanceLayout) {
+				return nil, fmt.Errorf("%s: incompatible cooked parameter or gameplay layout", alt.Path)
+			}
+			// The archived material and internal shader cache identity belong
+			// to the master even when the candidate is separately exported.
+			for _, module := range []*rendering.MaterialModule{&target.Program.Surface, target.Program.Shadow} {
+				if module == nil {
+					continue
+				}
+				shader := &module.Shader
+				shader.Name = prev.Name + strings.TrimPrefix(shader.Name, next.Name)
+				shader.VertexSpv = shader.Name + ".vert.spv"
+				shader.FragmentSpv = shader.Name + ".frag.spv"
+			}
+			src.MaterialData = target
+			src.Studio = &candidate
+		}
+	}
+	if src.Studio.Quality != nil {
+		for id, digest := range src.Studio.Quality.Dependencies {
+			dep, err := p.cacheDatabase.Read(id)
+			if err != nil || dep.Missing {
+				return nil, fmt.Errorf("%s missing bake dependency %q", cc.Path, id)
+			}
+			data, err := p.fileSystem.ReadFile(dep.ContentPath())
+			if err != nil || ms.Digest(data) != digest {
+				return nil, fmt.Errorf("%s bake dependency %s changed, rebake before export", cc.Path, dep.Path)
+			}
+		}
+	}
+	if src.RenderPass == "studio-probe.renderpass" {
+		return nil, fmt.Errorf("%s contains a diagnostic shader", cc.Path)
+	}
+	src.Program.Picking = nil
+	if err := src.ValidateProgram(); err != nil {
+		return nil, err
+	}
+	// A private painted mask is a valid in-memory texture. Deduplicate it in
+	// the archive instead of making the game parse base64 for every draw.
+	for i, t := range src.Textures {
+		if strings.HasPrefix(t.Texture, textures.BakedPNG) {
+			png, err := ms.EmbeddedPNG(t.Texture)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := textures.ReadDataPNG(png); err != nil {
+				return nil, err
+			}
+			key := "#baked/" + ms.Digest(png)
+			a.embedded[key] = png
+			src.Textures[i].Texture = textures.BakedData + key
+		}
+	}
+	if a.references == nil {
+		a.references = map[string][]string{}
+	}
+	a.references[cc.Id()] = []string{src.ShaderPipeline, src.RenderPass, src.PrepassMaterial}
+	for _, v := range src.ViewModeOverrides {
+		a.references[cc.Id()] = append(a.references[cc.Id()], v)
+	}
+	for _, slot := range src.Textures {
+		a.references[cc.Id()] = append(a.references[cc.Id()], ms.TextureID(slot.Texture))
+	}
+	data, err := json.Marshal(src.MaterialData)
+	if err == nil {
+		a.programs[cc.Id()] = data
+		a.programs[cc.Path] = data
+		a.programs[strings.TrimPrefix(cc.Path, "Content/")] = data
+	}
+	return data, err
+}

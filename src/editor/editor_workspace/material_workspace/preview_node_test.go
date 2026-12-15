@@ -72,3 +72,22 @@ func TestNodePreviewTypedOutputs(t *testing.T) {
 		})
 	}
 }
+
+func TestNodePreviewSelectsExactInvocation(t *testing.T) {
+	d := materials.StockUnlit()
+	d.Functions = []materials.Function{{ID: "f", Inputs: []materials.Port{{ID: "x", Type: materials.Float}}, Output: materials.Float, Result: "in", Nodes: []materials.Node{{ID: "in", Op: "input", Ref: "x"}}}}
+	d.Nodes = append(d.Nodes, materials.Constant("other", materials.Float, .33), materials.Node{ID: "one", Op: "call", Ref: "f", Args: []string{"opacity"}}, materials.Node{ID: "two", Op: "call", Ref: "f", Args: []string{"other"}})
+	if _, err := previewNode(d, "f", "in"); err == nil {
+		t.Fatal("accepted ambiguous invocation")
+	}
+	for path, want := range map[string]int{"nodes/one/f": 1, "nodes/two/f": 0} {
+		out, err := previewNode(d, path, "in")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := materials.Compile(out)
+		if err != nil || len(p.Reflection.Fields) != want {
+			t.Fatalf("path %s: %v, %v", path, p.Reflection, err)
+		}
+	}
+}

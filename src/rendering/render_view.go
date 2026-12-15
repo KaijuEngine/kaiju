@@ -60,6 +60,8 @@ type RenderViewOptions struct {
 	IndirectLighting    IndirectLighting
 	ClusteredLighting   bool
 	TemporalAA          bool
+	ShaderTime          matrix.Float
+	OverrideShaderTime  bool
 	temporalRevision    uint64
 	incrementalShadows  bool
 	shadowRing          bool
@@ -174,6 +176,19 @@ func (v *RenderView) SetCamera(camera any) {
 	v.mutex.Lock()
 	defer v.mutex.Unlock()
 	v.options.Camera = camera
+}
+
+// SetShaderTime freezes this view's shader clock without pausing simulation.
+func (v *RenderView) SetShaderTime(seconds matrix.Float) {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	v.options.ShaderTime, v.options.OverrideShaderTime = seconds, true
+}
+
+func (v *RenderView) ClearShaderTime() {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	v.options.ShaderTime, v.options.OverrideShaderTime = 0, false
 }
 
 // SetSkyEnvironment enables linear PBR shading and sky composition for this

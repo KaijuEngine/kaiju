@@ -2,6 +2,7 @@ package automation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -12,6 +13,8 @@ import (
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	"kaijuengine.com/engine/assets"
 	m "kaijuengine.com/materials"
+	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/textures"
 )
 
 // Emission and analysis only use the portable compiler. Native compilation
@@ -21,6 +24,10 @@ func materialBuild(b *batch, name string, a Args) (any, error) {
 		switch key {
 		case "path", "id", "variation", "preset":
 			continue
+		case "profile":
+			if name == "material.profile" {
+				continue
+			}
 		case "source":
 			if name == "material.validate" && len(a) == 1 {
 				continue
@@ -33,6 +40,7 @@ func materialBuild(b *batch, name string, a Args) (any, error) {
 		return nil, fmt.Errorf("unexpected %s option %q", name, key)
 	}
 	var s ms.State
+	var savedID string
 	if source, ok := a["source"]; ok {
 		// A proposal may not compile yet. Inspect its diagnostics without
 		// replacing the last valid draft or invoking an external compiler.
@@ -45,6 +53,7 @@ func materialBuild(b *batch, name string, a Args) (any, error) {
 			return nil, err
 		}
 		s = d.State
+		savedID = d.ID
 	}
 	out := Args{"revision": ms.Revision(s)}
 	p, err := m.Compile(s.Doc)
@@ -68,26 +77,29 @@ func materialBuild(b *batch, name string, a Args) (any, error) {
 		return nil, err
 	}
 	if name == "material.profile" {
-		stages := Args{}
-		samples, total := 0, 0
-		for _, mod := range p.Modules {
-			counts := Args{}
-			n := 0
-			for _, ins := range mod.Instructions {
-				count, _ := counts[ins.Op].(int)
-				counts[ins.Op] = count + 1
-				switch ins.Op {
-				case "sample", "sample_level", "scene_color", "scene_depth":
-					n++
-				}
+		profile, _ := a["profile"].(string)
+		if profile == "" {
+			profile = "Desktop"
+		}
+		var cooked *rendering.MaterialProgram
+		if savedID != "" {
+			raw, _, _, e := b.doc.StudioSource(savedID)
+			var asset struct {
+				rendering.MaterialData
+				Studio ms.State
 			}
-			stages[string(mod.Stage)] = Args{"instructions": len(mod.Instructions), "textureSamples": n, "operations": counts}
-			total += len(mod.Instructions)
-			samples += n
+			if e == nil && json.Unmarshal(raw, &asset) == nil && ms.Revision(asset.Studio) == ms.Revision(s) {
+				cooked = asset.Program
+			}
+		}
+		cost, err := b.doc.MaterialProfile(s, p, profile, cooked)
+		if err != nil {
+			return nil, err
 		}
 		variants := studioPasses(s)
 		out["analysis"] = "optimized graph IR, excludes renderer lighting and driver optimizations"
-		out["stages"], out["instructions"], out["textureSamples"] = stages, total, samples
+		out["stages"], out["instructions"], out["textureSamples"] = cost.Stages, cost.Instructions, cost.Samples
+		out["cost"], out["instanceBytes"], out["textureBytes"] = cost, cost.Instance, cost.Bytes
 		out["variants"], out["uniformBytes"], out["requirements"] = variants, p.Reflection.UniformSize, p.Reflection.Requirements
 		return out, nil
 	}
@@ -176,6 +188,10 @@ func validateStudio(doc *Document, s ms.State, p m.Program) error {
 }
 
 func checkStudioTexture(doc *Document, id string) error {
+	if strings.HasPrefix(id, textures.BakedPNG) {
+		return authoring.CheckEmbeddedTexture(id)
+	}
+	id = ms.TextureID(id)
 	switch id {
 	case assets.TextureSquare, assets.TextureBlankSquare, assets.TexturePBRDefaultNormal, assets.TexturePBRDefaultMetallicRough:
 		return nil

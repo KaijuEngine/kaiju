@@ -318,7 +318,7 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 			return true, nil
 		case "vfx.current", "vfx.preview", "vfx.share", "vfx.context":
 			return l.invokeVFX(name, args)
-		case "material.current", "material.preview":
+		case "material.current", "material.preview", "material.snapshot":
 			return l.invokeMaterial(name, args)
 		case "ui.preview":
 			w, ok := ed.Workspace("ui")

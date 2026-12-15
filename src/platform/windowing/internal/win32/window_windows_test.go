@@ -10,6 +10,20 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+func TestSmallRenderSurface(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	w, err := NewOffscreen("Studio thumbnail", 64, 64, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Destroy()
+	var r rect
+	if !getClientRect(w.hwnd, &r) || r.right-r.left != 64 || r.bottom-r.top != 64 {
+		t.Fatalf("expected 64x64 client, got %+v", r)
+	}
+}
+
 func TestInitialWindowPosition(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

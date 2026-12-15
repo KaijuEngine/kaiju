@@ -22,7 +22,11 @@ func (w *Window) native() *win32.Window {
 }
 
 func (w *Window) createWindow(name string, x, y int, _ any) {
-	native, err := win32.New(name, w.width, w.height, x, y)
+	create := win32.New
+	if w.hidden {
+		create = win32.NewOffscreen
+	}
+	native, err := create(name, w.width, w.height, x, y)
 	if err != nil {
 		slog.Error("Failed to create Win32 window", "error", err)
 		w.fatalFromNativeAPI = true
@@ -136,39 +140,43 @@ func (w *Window) unlockCursor() {
 	w.native().UnlockCursor()
 }
 
-func (w *Window) confineCursor()                    {}
-func (w *Window) releaseCursor()                    {}
-func (w *Window) cHandle() unsafe.Pointer           { return w.handle }
-func (w *Window) cInstance() unsafe.Pointer         { return w.instance }
-func (w *Window) invalidateMonitorCache()           {}
-func (w *Window) getTitleBarMode() TitleBarMode     { return w.titleBarMode }
-func (w *Window) setTitleBarMode(mode TitleBarMode) { w.native().SetTitleBarMode(int(mode)) }
-func (w *Window) cursorStandard()                   { w.native().CursorStandard() }
-func (w *Window) cursorHand()                       { w.native().CursorHand() }
-func (w *Window) cursorIbeam()                      { w.native().CursorIbeam() }
-func (w *Window) cursorSizeAll()                    { w.native().CursorSizeAll() }
-func (w *Window) cursorSizeNS()                     { w.native().CursorSizeNS() }
-func (w *Window) cursorSizeWE()                     { w.native().CursorSizeWE() }
-func (w *Window) copyToClipboard(text string)       { w.native().CopyToClipboard(text) }
-func (w *Window) clipboardContents() string         { return w.native().ClipboardContents() }
-func (w *Window) dotsPerMillimeter() float64        { return w.native().DotsPerMillimeter() }
-func (w *Window) monitorCount() int                 { return w.native().MonitorCount() }
-func (w *Window) screenSizeMM() (int, int, error)   { return w.native().ScreenSizeMM() }
-func (w *Window) focus()                            { w.native().Focus() }
-func (w *Window) position() (x, y int)              { return w.native().Position() }
-func (w *Window) setPosition(x, y int)              { w.native().SetPosition(x, y) }
-func (w *Window) setSize(width, height int)         { w.native().SetSize(width, height) }
-func (w *Window) removeBorder()                     { w.native().RemoveBorder() }
-func (w *Window) addBorder()                        { w.native().AddBorder() }
-func (w *Window) showCursor()                       { w.native().ShowCursor() }
-func (w *Window) hideCursor()                       { w.native().HideCursor() }
-func (w *Window) setFullscreen()                    { w.native().SetFullscreen() }
-func (w *Window) setWindowed(width, height int)     { w.native().SetWindowed(width, height) }
-func (w *Window) enableRawMouse()                   { w.native().EnableRawMouse() }
-func (w *Window) disableRawMouse()                  { w.native().DisableRawMouse() }
-func (w *Window) setTitle(newTitle string)          { w.native().SetTitle(newTitle) }
-func (w *Window) setCursorPosition(x, y int)        { w.native().SetCursorPosition(x, y) }
-func (w *Window) setIcon(img image.Image)           { w.native().SetIcon(img) }
+func (w *Window) confineCursor()                {}
+func (w *Window) releaseCursor()                {}
+func (w *Window) cHandle() unsafe.Pointer       { return w.handle }
+func (w *Window) cInstance() unsafe.Pointer     { return w.instance }
+func (w *Window) invalidateMonitorCache()       {}
+func (w *Window) getTitleBarMode() TitleBarMode { return w.titleBarMode }
+func (w *Window) setTitleBarMode(mode TitleBarMode) {
+	if !w.hidden {
+		w.native().SetTitleBarMode(int(mode))
+	}
+}
+func (w *Window) cursorStandard()                 { w.native().CursorStandard() }
+func (w *Window) cursorHand()                     { w.native().CursorHand() }
+func (w *Window) cursorIbeam()                    { w.native().CursorIbeam() }
+func (w *Window) cursorSizeAll()                  { w.native().CursorSizeAll() }
+func (w *Window) cursorSizeNS()                   { w.native().CursorSizeNS() }
+func (w *Window) cursorSizeWE()                   { w.native().CursorSizeWE() }
+func (w *Window) copyToClipboard(text string)     { w.native().CopyToClipboard(text) }
+func (w *Window) clipboardContents() string       { return w.native().ClipboardContents() }
+func (w *Window) dotsPerMillimeter() float64      { return w.native().DotsPerMillimeter() }
+func (w *Window) monitorCount() int               { return w.native().MonitorCount() }
+func (w *Window) screenSizeMM() (int, int, error) { return w.native().ScreenSizeMM() }
+func (w *Window) focus()                          { w.native().Focus() }
+func (w *Window) position() (x, y int)            { return w.native().Position() }
+func (w *Window) setPosition(x, y int)            { w.native().SetPosition(x, y) }
+func (w *Window) setSize(width, height int)       { w.native().SetSize(width, height) }
+func (w *Window) removeBorder()                   { w.native().RemoveBorder() }
+func (w *Window) addBorder()                      { w.native().AddBorder() }
+func (w *Window) showCursor()                     { w.native().ShowCursor() }
+func (w *Window) hideCursor()                     { w.native().HideCursor() }
+func (w *Window) setFullscreen()                  { w.native().SetFullscreen() }
+func (w *Window) setWindowed(width, height int)   { w.native().SetWindowed(width, height) }
+func (w *Window) enableRawMouse()                 { w.native().EnableRawMouse() }
+func (w *Window) disableRawMouse()                { w.native().DisableRawMouse() }
+func (w *Window) setTitle(newTitle string)        { w.native().SetTitle(newTitle) }
+func (w *Window) setCursorPosition(x, y int)      { w.native().SetCursorPosition(x, y) }
+func (w *Window) setIcon(img image.Image)         { w.native().SetIcon(img) }
 
 func (w *Window) readApplicationAsset(path string) ([]byte, error) {
 	return []byte{}, errors.New("windows doesn't support application assets")

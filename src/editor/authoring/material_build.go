@@ -16,11 +16,15 @@ import (
 
 // CookStudio publishes the editable source and its runtime programs together.
 func CookStudio(ctx context.Context, state ms.State, id string) ([]byte, error) {
-	if err := ms.ValidateName(state.Doc.Name); err != nil {
+	if err := ms.ValidateMetadata(state); err != nil {
 		return nil, err
 	}
 	data, err := BuildStudio(ctx, state.Doc, StudioOptions(state, id))
 	if err != nil {
+		return nil, err
+	}
+	data.Program.Surface.Shader.Responses = state.Responses
+	if err := data.ValidateProgram(); err != nil {
 		return nil, err
 	}
 	return json.Marshal(struct {
