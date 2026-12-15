@@ -8,6 +8,7 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_enums"
 	"kaijuengine.com/rendering/gpu_types"
+	"kaijuengine.com/rendering/lighting"
 	vk "kaijuengine.com/rendering/vulkan"
 	vc "kaijuengine.com/rendering/vulkan_const"
 )
@@ -255,6 +256,13 @@ func rayPush(u *GlobalShaderData, settings RayTracingSettings, phase int) rayEff
 		return p // Preserve the raster debug views.
 	}
 	p.camera = u.CameraPosition.AsVec3().AsVec4WithW(settings.MaxDistance)
+	// The last filter component is unused by the normal resolve.
+	switch settings.Debug {
+	case lighting.RayDebugShadows:
+		p.filter[3] = 1
+	case lighting.RayDebugAO:
+		p.filter[3] = 2
+	}
 	if settings.DirectionalShadows && settings.ShadowDistance > .001 || settings.ContactShadows && settings.ContactDistance > 0.001 {
 		idx := int(u.SceneSunRadiance[3]) - 1
 		if idx >= 0 && idx < len(u.LightInfos) && u.LightInfos[idx].Type == int32(LightTypeDirectional) && u.LightInfos[idx].Direction.Length() > 0 {
@@ -386,7 +394,7 @@ func (e *rayEffects) recordPass(g *GPUDevice, cmd vk.CommandBuffer, key *RenderV
 	if indirect != nil {
 		e.push = indirectPush(u, &state.lights, settings, data, phase)
 		prepareIndirectReceiver(u, settings)
-		indirect.pipelineActive = indirect.pipeline.supports(w, h)
+		indirect.pipelineActive = indirect.selectPipeline(g, settings.Backend, w, h)
 	} else {
 		e.prepareLights(u, &state.lights, settings, data)
 		if !e.directional && !e.local && e.push.sunlight[3] == 0 && e.push.ao[0] == 0 {

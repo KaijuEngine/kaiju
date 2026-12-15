@@ -187,6 +187,43 @@ MCP `capture` accepts `{"target":"production","width":1280,"height":720,"frames"
 
 Headless `render.profile` measures the same worker. Mean GPU and shadow times are milliseconds. Page and cascade counts are totals. Check `timestamps` and the sample count. In the editor, commit a preview in one script, then use `render.profile{frames=30}` in a second. This reports completed editor GPU frame and pass percentiles in nanoseconds, including other visible views. Use `capture` with `target="viewport"` for the live image.
 
+### Lighting diagnostics
+
+Use MCP `execute` or the [Lua comparison example](../examples/automation/lighting-diagnostics.lua). Start with `kaiju.render.capabilities{}`. Inspect `deviceName`, `queryExtensions`, `pipelineExtension`, `deviceEnabled`, `pipelineEnabled`, `requestedBackend`, `activeBackend` and `fallbackReason`. An advertised extension alone cannot establish support. A headless check negotiates the draft's requested features in a hidden worker without drawing. Use `kaiju.render.capabilities{probe=true}` headlessly to try Advanced even on a raster project. Check the actual dispatch in a production capture or profile. Live capabilities describe the running device and its latest dispatch.
+
+| Operation | Headless | Attached editor | Instrumented game |
+|---|---|---|---|
+| `render.configure` | Session draft | Editor preview | Immediate, temporary change to the default view |
+| `render.profile` | Private production render | Live editor frames | Live frames, even while simulation is paused |
+| `render.traverse`, `render.compare` | Stage snapshot | Stage snapshot with unsaved changes | Unavailable |
+| `render.reset` | Unavailable | Unavailable | Restore the view from before the first live patch |
+
+A game reserves device features, geometry capture and shadow memory at launch. Use `render.settings` to check its effective profile. A legacy view starts edits from Balanced. Apply only the fields you want to change. The game rejects unavailable requests before applying a patch. Reset skips a profile replaced by the game. Live edits never save the project. See [ray debug views](ray_tracing.md#diagnostic-views) to isolate a pass.
+
+```lua
+local r = kaiju.render.traverse{
+    poses={
+        {eye={4,2,6}, lookAt={0,1,0}, hold=12},
+        {camera="Overview", hold=8},
+        {eye={4,2,6}, lookAt={0,1,0}, hold=4}
+    },
+    settle=16, budgets={recordMaxMS=6, gpuP95MS=16.67}
+}
+return {passed=r.budgetPassed, violations=r.violations,
+        peak=r.metrics.recordMaxMS, firstReturn=r.samples[21]}
+```
+
+A route warms up once and cuts directly between poses in a single renderer. Use a camera name or ID, or supply both vectors. Each pose lasts `hold` frames, defaulting to `frames` (one headlessly). Use 1–240 measured frames in total and 0–240 settling frames. A live profile accepts only `frames`, `settle` and `budgets`, defaulting to 30 samples after four settling frames.
+
+Each entry in `samples` pairs a submission's CPU and GPU times with its `rayTracing` counters, including builds, warm hits and memory. Frames and route poses start at 1. A missing timestamp or sequence gap fails the request. Check `droppedPasses` before using pass times. The `metrics` keys also name the available inclusive upper bounds in `budgets`.
+
+- Append `MeanMS`, `P50MS`, `P95MS`, `P99MS` or `MaxMS` to `record`, `wall`, `gpu`, `fence`, `submit`, `present`, `rayBuild`, `rayEffects` or `rayIndirect`. Percentiles use nearest rank. Wall time sums CPU phases including pacing.
+- `accelerationBytes` is peak resident acceleration memory. `builds`, `refits` and `compactions` count BLAS operations. `missedDispatches` counts every frame without a ray dispatch, including disabled lighting and views with no eligible geometry.
+
+`render.compare` accepts the same route or a single production view. The optional `before` and required `after` patches each start from the current profile, in separate workers. Neither changes the draft. The result includes both reports, metric differences in `delta` (after minus before), and the last frame's RGB `image.rmse`, `image.maxError` and `image.changedPixels`. Set `maxRMSE` in 0–255 to gate the image. Top-level `passed` checks the candidate budgets and the image threshold. Inspect `after.capabilities` or budget `missedDispatches` to catch raster fallback.
+
+### Runtime overrides
+
 ```go
 view, _ := host.RenderViews.Default()
 p := view.Lighting()

@@ -38,6 +38,9 @@ type rayRenderer struct {
 	defaults                    RayTracingSettings
 	production, forced, foliage bool
 	advanced, indirectFailed    bool
+	indirectRequested           bool
+	driverOverride              string
+	failure, indirectFailure    string
 	materials                   rayMaterials
 	indirect                    rayIndirect
 	target                      *RenderTarget
@@ -53,6 +56,7 @@ type rayRenderer struct {
 	failed  bool
 	mu      sync.Mutex
 	stats   RayTracingStats
+	outcome rayOutcome
 }
 
 // InitRayTracing links capture and recording under the existing Drawings
@@ -72,7 +76,8 @@ func (d *Drawings) InitRayTracingApplication(g *GPUDevice, app *GPUApplication) 
 		return
 	}
 	s := rayTracingSettings()
-	forced := os.Getenv("KAIJU_RAY_TRACING") != ""
+	override := os.Getenv("KAIJU_RAY_TRACING")
+	forced := override != ""
 	profiles := app.RequestRayQueries && !forced
 	if !s.active() && !profiles {
 		return
@@ -80,6 +85,8 @@ func (d *Drawings) InitRayTracingApplication(g *GPUDevice, app *GPUApplication) 
 	advanced := s.indirect() || (profiles && app.requestIndirect)
 	r := &rayRenderer{settings: s, defaults: s, forced: forced, advanced: advanced,
 		production: advanced || profiles || s.DirectionalShadows || s.LocalShadows, foliage: profiles || s.Foliage}
+	r.driverOverride = override
+	r.outcome.backend = s.Backend
 	d.rays, g.rays = r, r
 }
 
@@ -104,10 +111,12 @@ func (r *rayRenderer) selectSettings(v *RenderViewFrame) bool {
 	if p := v.Options.Lighting.RayTracing; !r.forced && p != (lighting.RayTracing{}) {
 		settings = RayTracingProfile(p)
 	}
+	indirectRequested := settings.indirect()
 	if !r.advanced || r.indirectFailed {
 		settings.Reflections, settings.GlobalIllumination = false, false
 	}
-	if r.settings != settings || r.view != v.Key() || r.target != v.Target() || r.revision != v.Options.temporalRevision {
+	if r.settings != settings || r.indirectRequested != indirectRequested || r.view != v.Key() || r.target != v.Target() || r.revision != v.Options.temporalRevision {
+		r.indirectRequested = indirectRequested
 		r.effects.resetHistory()
 		r.indirect.resetHistory()
 		r.revision = v.Options.temporalRevision
@@ -120,6 +129,7 @@ func (r *rayRenderer) selectSettings(v *RenderViewFrame) bool {
 			r.rayScene = rayScene{}
 			r.mu.Lock()
 			r.stats = RayTracingStats{}
+			r.outcome = r.dispatchOutcome()
 			r.mu.Unlock()
 		}
 	}
@@ -197,6 +207,7 @@ func (r *rayRenderer) publish(dispatched, indirect bool) {
 			r.stats.IndirectOutputBytes = uint64(r.indirect.output.capacity)
 		}
 	}
+	r.outcome = r.dispatchOutcome()
 	r.mu.Unlock()
 }
 
@@ -234,10 +245,12 @@ func (r *rayRenderer) record(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView
 	if indirectErr != nil {
 		slog.Warn("Ray reflections and GI unavailable, preserving direct lighting", "error", indirectErr)
 		r.indirectFailed = true
+		r.indirectFailure = "indirect dispatch failed: " + indirectErr.Error()
 	}
 	if err != nil {
 		slog.Warn("Ray queries unavailable, keeping raster lighting", "error", err)
 		r.failed = true
+		r.failure = "ray dispatch failed: " + err.Error()
 	}
 	r.publish(visibility, indirect)
 }
@@ -254,5 +267,6 @@ func (r *rayRenderer) destroy(g *GPUDevice) {
 	r.accel.destroy(g)
 	r.masks.destroy(g)
 	r.failed, r.indirectFailed = false, false
+	r.failure = ""
 	r.publish(false, false)
 }

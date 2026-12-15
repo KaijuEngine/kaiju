@@ -108,7 +108,12 @@ func integrationAutomationEditor(host *engine.Host) {
 			check(run(`assert(kaiju.stage.current():get('Moved').position.x==-1)`))
 			check(run(`kaiju.render.configure{stage=true,preset="balanced",shadows={distance=333},skylight={resolution=16,interval=3}}`))
 			check(run(`assert(kaiju.render.settings().effective.distance==333)
- local r=kaiju.render.profile{frames=3}
+ local caps=kaiju.render.capabilities{}
+ assert(caps.deviceName~="" and caps.activeBackend~=nil)
+ local r=kaiju.render.profile{frames=3,budgets={recordMaxMS=0}}
+ assert(#r.samples==3 and r.samples[3].sequence==r.samples[1].sequence+2)
+ assert(r.samples[1].rayTracing and r.metrics.recordMaxMS>0)
+ assert(not r.budgetPassed and r.violations[1]=="recordMaxMS")
  assert(r.frame.samples==3 and r.skyBufferBytes>0)`))
 			check(run(`kaiju.render.bake{center={0,1,2}}`))
 			check(run(`assert(kaiju.render.settings().bake.matches)`))

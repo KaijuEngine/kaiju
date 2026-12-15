@@ -6,6 +6,7 @@ import (
 	"unsafe"
 
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/rendering/lighting"
 	vk "kaijuengine.com/rendering/vulkan"
 	vc "kaijuengine.com/rendering/vulkan_const"
 )
@@ -32,6 +33,14 @@ func testRayPipelineDriver(t *testing.T, g *GPUDevice, db assets.Database) {
 	}
 	defer pass.destroy(g)
 	p := &pass.pipeline
+	if pass.selectPipeline(g, lighting.RayBackendQuery, 64, 8) || p.handle != nil {
+		t.Fatal("forced query created a dedicated pipeline")
+	}
+	if !pass.selectPipeline(g, lighting.RayBackendPipeline, 64, 8) ||
+		pass.selectPipeline(g, lighting.RayBackendQuery, 64, 8) ||
+		!pass.selectPipeline(g, lighting.RayBackendAuto, 64, 8) {
+		t.Fatal("could not switch between dedicated and query backends")
+	}
 	if !p.supports(64, 8) || p.sbt.mapped == nil || pass.id.computePipeline.Handle == nil {
 		t.Fatal("failed to create dedicated or fallback pipeline")
 	}

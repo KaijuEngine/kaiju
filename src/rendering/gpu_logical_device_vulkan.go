@@ -84,6 +84,10 @@ func (g *GPULogicalDevice) setupImpl(inst *GPUApplicationInstance, physicalDevic
 	defer createInfo.Free()
 	var limits *rayQueryLimits
 	var pipeline *rayPipelineLimits
+	// Preserve startup decisions for on-demand reports. Never repeat a
+	// Vulkan feature probe on an instance that skipped the extension set.
+	g.rayNegotiation = rayNegotiation{requested: inst.rayRequested, forced: inst.rayForced,
+		instance: inst.requestRayQueries, pipeline: inst.requestRayPipeline, blocked: inst.pipelineBlocked}
 	if inst.requestRayQueries {
 		limits = physicalDevice.queryRayTracingLimits()
 		if limits == nil {
@@ -95,6 +99,8 @@ func (g *GPULogicalDevice) setupImpl(inst *GPUApplicationInstance, physicalDevic
 			}
 		}
 	}
+	g.rayNegotiation.queryAvailable = limits != nil
+	g.rayNegotiation.pipelineAvailable = pipeline != nil
 	device, code := g.createDevice(vk.PhysicalDevice(physicalDevice.handle), createInfo, extensions, limits, pipeline, vk.CreateDevice)
 	if code != vulkan_const.Success {
 		slog.Error("Vulkan failed to create the logical device", "code", code)

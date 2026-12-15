@@ -63,6 +63,11 @@ func TestExtensionAPI(t *testing.T) {
 	if !strings.Contains(lua, "---@field quality? 'off'|'low'|'medium'|'high'|'advanced'") {
 		t.Fatal("missing ray tracing quality options")
 	}
+	for _, field := range []string{"backend? 'auto'|'query'|'pipeline'", "debug? 'off'|'shadows'|'ao'|'reflections'|'gi'|'raw'|'filtered'", "poses? KaijuRenderPose[]", "budgets? table<string, number>", "maxRMSE? number"} {
+		if !strings.Contains(lua, "---@field "+field) {
+			t.Errorf("missing render declaration %s", field)
+		}
+	}
 	rays := reflect.TypeFor[lighting.RayTracing]()
 	declared := map[string]bool{}
 	for _, field := range api.Classes["KaijuRayTracing"] {

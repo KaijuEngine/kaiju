@@ -31,6 +31,8 @@ type RayTracing struct {
 	MaxLights          int          `json:"maxLights"`
 	Reflections        bool         `json:"reflections"`
 	GlobalIllumination bool         `json:"globalIllumination"`
+	Backend            RayBackend   `json:"backend"`
+	Debug              RayDebug     `json:"debug"`
 	ReflectionDistance matrix.Float `json:"reflectionDistance"`
 	ReflectionStrength matrix.Float `json:"reflectionStrength"`
 	MaxRoughness       matrix.Float `json:"maxRoughness"`
@@ -79,8 +81,14 @@ func RayTracingPreset(quality string) (RayTracing, error) {
 }
 
 func (r RayTracing) Validate() error {
+	if r.Backend > RayBackendPipeline {
+		return fmt.Errorf("invalid ray tracing backend %d", r.Backend)
+	}
 	if r == (RayTracing{}) {
 		return nil
+	}
+	if err := r.validateDebug(); err != nil {
+		return err
 	}
 	switch r.Quality {
 	case "off":

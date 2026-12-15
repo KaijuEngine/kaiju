@@ -95,7 +95,7 @@ kaiju.render.configure{platform="windows",rayTracing={quality="high",samples=5}}
 kaiju.render.configure{platform="windows",rayTracing={localShadows=false}}
 kaiju.render.configure{stage=true,platform="windows",rayTracing={quality="off"}}
 kaiju.render.configure{platform="linux",rayTracing={enabled=true}}
-kaiju.render.configure{platform="darwin",rayTracing={quality="advanced",giDistance=3,indirectSamples=3}}
+kaiju.render.configure{platform="darwin",rayTracing={quality="advanced",giDistance=3,indirectSamples=3,backend="query",debug="gi"}}
 kaiju.render.configure{platform="darwin",rayTracing={reflectionStrength=1.2,maxRoughness=.4}}
 local r=kaiju.render.settings{platform="windows"}
 assert(r.config.overrides["@windows"].rayTracing.samples==5)
@@ -109,7 +109,7 @@ kaiju.render.save{}`)
 	}
 	defer d.Close()
 	h = Session("headless", &Offline{Current: d}, Permissions{}).Handler()
-	for _, patch := range []string{`samples=9`, `quality="unknown"`, `historyWeight=1`, `quality="off",enabled=true`, `maxLights=1.5`, `other=true`, `indirectSamples=0`, `giStrength=-1`, `reflectionDistance=-1`, `maxRoughness=2`} {
+	for _, patch := range []string{`backend="invalid"`, `debug="invalid"`, `samples=9`, `quality="unknown"`, `historyWeight=1`, `quality="off",enabled=true`, `maxLights=1.5`, `other=true`, `indirectSamples=0`, `giStrength=-1`, `reflectionDistance=-1`, `maxRoughness=2`} {
 		raw, _ := json.Marshal(Args{"script": `kaiju.render.configure{platform="windows",rayTracing={` + patch + `}}`})
 		if _, err := h(t.Context(), "execute", raw); err == nil {
 			t.Errorf("accepted %s", patch)
@@ -118,6 +118,7 @@ kaiju.render.save{}`)
 	run(t, h, `
 local r=kaiju.render.settings{platform="windows"}.effective.rayTracing
 local advanced=kaiju.render.settings{platform="darwin"}.effective.rayTracing
+assert(advanced.backend=="query" and advanced.debug=="gi")
 assert(advanced.reflections and advanced.globalIllumination and advanced.indirectSamples==3)
 assert(advanced.giDistance==3 and math.abs(advanced.reflectionStrength-1.2)<.001 and math.abs(advanced.maxRoughness-.4)<.001)
 assert(r.quality=="off" and not r.enabled)

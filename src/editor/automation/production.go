@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"kaijuengine.com/automation/mcp"
+	"kaijuengine.com/automation/renderdiag"
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_embedded_content"
 	"kaijuengine.com/engine"
@@ -34,6 +35,9 @@ import (
 )
 
 type productionRequest struct {
+	CapabilitiesOnly              bool         `json:",omitempty"`
+	Shots                         []renderShot `json:",omitempty"`
+	Budgets                       Args         `json:",omitempty"`
 	Display                       *rendering.ViewportDisplay
 	Root                          string
 	Stage                         stages.Stage
@@ -74,16 +78,8 @@ func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Co
 			return empty, err
 		}
 	}
-	scene := previewScene{meshes: map[string]meshData{}, up: matrix.Vec3Up(), fov: 55}
-	if o.Camera != "" {
-		scene.meshes = nil
-	}
-	if o.Camera != "" || o.Eye == nil || o.LookAt == nil {
-		if err = scene.collect(ctx, d, d.Stage.Entities, matrix.Mat4Identity(), o.Camera); err != nil {
-			return empty, err
-		}
-	}
-	if err = scene.frameCamera(o.previewOptions); err != nil {
+	scene, err := productionCamera(ctx, d, o.previewOptions)
+	if err != nil {
 		return empty, err
 	}
 	req := productionRequest{
@@ -93,6 +89,22 @@ func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Co
 		Width: o.Width, Height: o.Height, Frames: o.Frames, Settle: o.Settle,
 	}
 	return runProduction(ctx, req)
+}
+
+func productionCamera(ctx context.Context, d *Document, o previewOptions) (previewScene, error) {
+	scene := previewScene{meshes: map[string]meshData{}, up: matrix.Vec3Up(), fov: 55}
+	if o.Camera != "" {
+		scene.meshes = nil
+	}
+	if o.Camera != "" || o.Eye == nil || o.LookAt == nil {
+		if err := scene.collect(ctx, d, d.Stage.Entities, matrix.Mat4Identity(), o.Camera); err != nil {
+			return scene, err
+		}
+	}
+	if err := scene.frameCamera(o); err != nil {
+		return scene, err
+	}
+	return scene, nil
 }
 
 func runProduction(ctx context.Context, req productionRequest) (mcp.Result, error) {
@@ -178,6 +190,9 @@ func RunProductionWorker() error {
 	if r.UI != nil {
 		return renderUIWorker(r, writer)
 	}
+	if len(r.Shots) > 0 && (r.Frames < len(r.Shots) || r.Frames > 240 || r.Settle < 0 || r.Settle > 240) {
+		return errors.New("invalid traversal profiling window")
+	}
 	d, err := authoring.Open(r.Root, "")
 	if err != nil {
 		return err
@@ -206,6 +221,15 @@ func RunProductionWorker() error {
 		return err
 	}
 	defer host.Teardown()
+	if r.CapabilitiesOnly {
+		caps := host.Window.GpuInstance.PrimaryDevice().RayTracingCapabilities()
+		if !caps.Forced {
+			caps.RequestedBackend = r.Profile.RayTracing.Backend.String()
+		}
+		return json.NewEncoder(writer).Encode(struct {
+			Data rendering.RayTracingCapabilities
+		}{caps})
+	}
 	v, _ := host.RenderViews.Default()
 	host.ApplyStageLighting(r.Stage.Id)
 	if r.Studio != nil {
@@ -293,7 +317,40 @@ func RunProductionWorker() error {
 	device := host.Window.GpuInstance.PrimaryDevice()
 	device.SetGPUTimingEnabled(true)
 	var samples []rendering.GPUFrameTiming
-	if r.Studio != nil && r.Studio.Replay != nil && r.Studio.Replay.Timing {
+	var rays []rendering.RayTracingStats
+	if len(r.Shots) > 0 {
+		// Submit without intermediate readbacks so cuts preserve in-flight
+		// history. Drain the timestamp ring only after the last measured pose.
+		samples = make([]rendering.GPUFrameTiming, r.Frames)
+		rays = make([]rendering.RayTracingStats, r.Frames)
+		for range r.Settle + 4 {
+			host.Update(1.0 / 60)
+			host.Render()
+		}
+		device.CaptureGPUTimings(samples)
+		index := 0
+		for pose, shot := range r.Shots {
+			if shot.Hold < 1 || shot.Hold > len(samples)-index {
+				return errors.New("invalid camera hold")
+			}
+			if pose > 0 {
+				if shot.FOV != r.Shots[pose-1].FOV {
+					cam.SetProperties(shot.FOV, .05, max(1000, r.Profile.Distance*2), float32(r.Width), float32(r.Height))
+				}
+				cam.SetPositionAndLookAtWithUp(shot.Eye, shot.At, shot.Up)
+			}
+			for range shot.Hold {
+				host.Update(1.0 / 60)
+				host.Render()
+				rays[index] = device.RayTracingStats()
+				index++
+			}
+		}
+		device.CaptureGPUTimings(nil)
+		if index != len(samples) {
+			return errors.New("incomplete camera traversal")
+		}
+	} else if r.Studio != nil && r.Studio.Replay != nil && r.Studio.Replay.Timing {
 		if r.Frames < 1 || r.Frames > 240 || r.Settle < 0 || r.Settle > 240 {
 			return errors.New("invalid Studio profiling window")
 		}
@@ -333,14 +390,40 @@ func RunProductionWorker() error {
 	if err = png.Encode(&buf, &image.RGBA{Pix: pixels, Stride: w * 4, Rect: image.Rect(0, 0, w, h)}); err != nil {
 		return err
 	}
+	latest := RayTracingReport(device)
+	caps := device.RayTracingCapabilities()
+	if len(r.Shots) > 0 {
+		for range len(device.LogicalDevice.SwapChain.Images) {
+			host.Update(1.0 / 60)
+			host.Render()
+		}
+	}
 	data := LightingTimings(samples)
-	data["rayTracing"] = RayTracingReport(device)
+	data["rayTracing"] = latest
+	data["capabilities"] = caps
+	if len(r.Shots) > 0 {
+		report, err := renderdiag.Report(samples, rays, r.Budgets)
+		if err != nil {
+			return err
+		}
+		frames := report["samples"].([]any)
+		index := 0
+		for pose, shot := range r.Shots {
+			for range shot.Hold {
+				frames[index].(Args)["pose"] = pose + 1
+				index++
+			}
+		}
+		for k, v := range report {
+			data[k] = v
+		}
+	}
 	if r.Studio != nil && r.Studio.Replay != nil {
 		if err := finishStudioReplay(host, r.Studio.Replay, samples, data, &buf); err != nil {
 			return err
 		}
 	}
-	data["target"], data["renderer"], data["width"], data["height"], data["lights"], data["profile"] = "production", "Vulkan", w, h, count, lightingReport(r.Profile)
+	data["target"], data["renderer"], data["width"], data["height"], data["lights"], data["profile"] = "production", "Vulkan", w, h, count, renderdiag.Settings(r.Profile)
 	if r.Display != nil {
 		data["target"], data["display"] = "viewport", *r.Display
 	}
@@ -350,21 +433,7 @@ func RunProductionWorker() error {
 // RayTracingReport describes the latest primary view recording. Its counters
 // are independent of the sampled GPU timing window.
 func RayTracingReport(device *rendering.GPUDevice) Args {
-	s := device.RayTracingStats()
-	return Args{
-		"deviceEnabled": device.LogicalDevice.RayQueriesEnabled(), "dispatched": s.Dispatched,
-		"reflections": s.Reflections, "globalIllumination": s.GlobalIllumination, "dedicatedPipeline": s.DedicatedPipeline,
-		"materials": s.Materials, "materialBytes": s.MaterialBytes, "indirectHistoryBytes": s.IndirectHistoryBytes, "indirectOutputBytes": s.IndirectOutputBytes,
-		"directionalShadows": s.DirectionalShadows, "localShadows": s.LocalShadows,
-		"contactShadows": s.ContactShadows, "ambientOcclusion": s.AmbientOcclusion, "denoised": s.Denoised,
-		"instances": s.Instances, "animatedInstances": s.AnimatedInstances, "maskedInstances": s.MaskedInstances,
-		"warmHits": s.WarmHits, "warmBytes": s.WarmBytes,
-		"blasCompactions": s.BLASCompactions, "compactionBytes": s.CompactionBytes,
-		"retirementBytes": s.RetirementBytes,
-		"localLights":     s.LocalLights, "blasCount": s.BLASCount, "blasBuilds": s.BLASBuilds,
-		"blasRefits": s.BLASRefits, "tlasBuilds": s.TLASBuilds, "accelerationBytes": s.AccelerationBytes,
-		"outputBytes": s.OutputBytes, "historyBytes": s.HistoryBytes, "maskBytes": s.MaskBytes,
-	}
+	return renderdiag.Rays(device)
 }
 
 func LightingTimings(samples []rendering.GPUFrameTiming) Args {

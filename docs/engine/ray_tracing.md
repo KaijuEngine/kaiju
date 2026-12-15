@@ -76,6 +76,31 @@ stats := device.RayTracingStats()
 
 An opt-in launch negotiates Vulkan 1.2 on a compatible 64-bit system with buffer device addresses, KHR acceleration structures, deferred host operations and ray queries. Unsupported adapters retain raster lighting. A failed optional device creation retries with the normal extensions. Incompatible G-buffer layouts, shader failures and allocation errors leave raster lighting in place and log a warning. The renderer retries after swapchain recreation. A launch with the feature off keeps Vulkan 1.1, skips ray-query procedure lookup, uses the original mesh buffer flags and allocates no ray scene, acceleration buffers, output buffer, descriptor pool or compute pipeline.
 
+### Diagnostic views
+
+For [lighting diagnostics](lighting.md#lighting-diagnostics), choose `rayTracing.backend` with `render.configure`. Use `query` for compute ray queries or `pipeline` to request a dedicated pipeline for reflections and GI. The default `auto` prefers the pipeline when available. Shadows and AO always use queries. A saved pipeline preference falls back to queries when necessary. A running game rejects an explicit pipeline request if the device lacks that reservation. Check `activeBackend`, `dispatched` and `fallbackReason` after rendering. Use `render.capabilities{probe=true}` headlessly to test feature negotiation without loading the stage.
+
+In a headless MCP session on a saved stage, check for the `lighting` capability and use `execute` to preview a ray tracing profile. Leave `KAIJU_RAY_TRACING` unset so the profile controls the preview.
+
+```lua
+kaiju.render.configure{stage=true, rayTracing={quality="advanced", debug="gi"}}
+return kaiju.render.settings().effective.rayTracing
+```
+
+Use MCP `capture` with `{"target":"production","frames":8}` for the rendered image. Check `rayTracing.dispatched` and the requested effect in the capture result. If the device or scene cannot run the pass, the view can still show raster lighting. A plain `lighting` capture uses a simplified preview.
+
+| `rayTracing.debug` | Output before camera post-processing |
+| --- | --- |
+| `off` | Normal composition and the profile's denoise setting |
+| `shadows` | Grayscale visibility from the strongest directional, local or contact shadow at each receiver. White is unobstructed. |
+| `ao` | Grayscale ambient visibility after AO strength. White is unoccluded. |
+| `reflections` | Reflected light alone against black |
+| `gi` | Diffuse bounce alone against black |
+| `raw` | Lit scene with the ray denoisers bypassed |
+| `filtered` | Lit scene with the ray denoisers enabled |
+
+For another view, patch only `debug` at the same scope. For example, use `kaiju.render.configure{stage=true, rayTracing={debug="off"}}` before saving. Selecting a quality again resets the ray settings. Isolated views require the corresponding effect and respect `denoise`. Changing views resets ray history. Use matching camera positions and settling frames for comparisons. Camera grading and temporal AA can still affect the displayed pixels.
+
 ## Scope and tradeoffs
 
 ### Lighting
@@ -222,6 +247,21 @@ $env:KAIJU_JUNGLE_RECORD_RUN = "$PWD\..\.cache\jungle-rays\after"
 go test -tags="debug,editor,filedrop,rawsrc" ./integration_testing -run '^TestJungleRayRecordingReports$' -count=1 -v
 go run ./tools/jungle/cmd/junglecheck -baseline $env:KAIJU_JUNGLE_RECORD_BASELINE -candidate $env:KAIJU_JUNGLE_RECORD_RUN -require-zero
 ```
+
+## Lighting diagnostics benchmark
+
+Set `KAIJU_JUNGLE_DIAGNOSTICS=1` before the traversal to export `render-diagnostics.json` using the same per-frame report as MCP. The traversal reuses its existing captures and computes the report after the measured window. From `src`, set `KAIJU_JUNGLE_DIAGNOSTICS_RUN` to the completed run directory and run `go test -tags="debug,editor,filedrop,rawsrc" ./integration_testing -run '^TestJungleRenderDiagnostics$' -count=1` to compare each sample and the summaries with the traversal log.
+
+These are medians across three launches per build and mode against commit `046f28dd0`. Each 1920 × 1080 run on an RTX 4080 SUPER used 24 Go workers, adaptive Hi-Z, temporal AA, 180 warmup frames, 360 idle frames and 144 timed poses. Validation and additional moving readbacks were off during timing.
+
+| Mode | Build | CPU recording p50, ms | GPU p50, ms | GPU p95, ms | FPS |
+|---|---|---:|---:|---:|---:|
+| Disabled | Control | 3.108 | 8.394 | 16.885 | 106.47 |
+| Disabled | Diagnostics | 3.045 | 8.343 | 16.886 | 108.27 |
+| Advanced | Control | 6.185 | 13.080 | 24.233 | 70.55 |
+| Advanced | Diagnostics | 6.284 | 13.004 | 24.046 | 70.70 |
+
+Disabled runs reported zero ray passes, acceleration bytes and idle allocations. Advanced restored 158 cached structures at the return cut in every run. Mean acceleration storage at poses 116–135 stayed at 89.667 MiB. Aerial recording peaks varied from 4.91 to 6.68 ms with diagnostics and 6.00 to 7.18 ms on the control. A separate 1280 × 720 Advanced query run with validation passed all 144 moving and six still comparisons with maximum RGB RMSE 0.311 on the 0–255 scale.
 
 ## Recording peaks during idle compaction
 

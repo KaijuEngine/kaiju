@@ -27,7 +27,7 @@ layout(push_constant) uniform Settings {
     vec4 ao;       // radius, strength, sample phase, indirect material encoding
     vec4 camera;   // world position, receiver cutoff
     vec4 shadows;  // directional reach, angular radius, local radius, disk samples
-    vec4 filters;  // local light count, temporal weight, pass (0 immediate, 1 trace, 2 filter)
+    vec4 filters;  // local lights, history weight, pass (0 immediate, 1 trace, 2 filter), debug (1 shadows, 2 AO)
 };
 
 float shadow(vec3 origin, vec3 direction, float reach, bool anyHit) {
@@ -213,7 +213,12 @@ void main() {
         }
     }
     vec4 hdr = texelFetch(scene[0], pixel, 0);
-    if (receiver) {
+    if (filters.w != 0.0) {
+        // Show the strongest directional, local or contact blocker, or
+        // the AO signal alone. Black outside the traced receiver range.
+        float blocked = filters.w == 1.0 ? max(max(signal.x, signal.y), signal.z) : signal.w;
+        hdr.rgb = vec3(receiver ? 1.0 - blocked : 0.0);
+    } else if (receiver) {
         float fade = 1.0 - smoothstep(camera.w * 0.9, camera.w, d);
         float dim = dot(energy, signal.xy) + indirectShadow(normal.w, signal) * fade;
         hdr.rgb *= 1.0 - clamp(dim, 0.0, 1.0);

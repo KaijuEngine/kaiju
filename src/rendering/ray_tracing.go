@@ -13,6 +13,8 @@ import (
 // Configure before starting the engine. A zero value keeps the raster path.
 type RayTracingSettings struct {
 	Reflections, GlobalIllumination                              bool
+	Backend                                                      lighting.RayBackend
+	Debug                                                        lighting.RayDebug
 	ReflectionDistance, ReflectionStrength, MaxRoughness         matrix.Float
 	GIDistance, GIStrength                                       matrix.Float
 	IndirectSamples                                              int
@@ -40,6 +42,8 @@ func RayTracingProfile(p lighting.RayTracing) RayTracingSettings {
 		return RayTracingSettings{}
 	}
 	return RayTracingSettings{
+		Debug:       p.Debug,
+		Backend:     p.Backend,
 		Reflections: p.Reflections, GlobalIllumination: p.GlobalIllumination,
 		ReflectionDistance: p.ReflectionDistance, ReflectionStrength: p.ReflectionStrength, MaxRoughness: p.MaxRoughness,
 		GIDistance: p.GIDistance, GIStrength: p.GIStrength, IndirectSamples: p.IndirectSamples,
@@ -60,12 +64,18 @@ func RayTracingForPlatform(c lighting.Config, platform string) bool {
 }
 
 func rayProfileRequests(c lighting.Config, platform string) (active, indirect bool) {
-	p := RayTracingProfile(c.Resolve("", platform).RayTracing)
-	active, indirect = p.active(), p.indirect()
+	// A temporary visibility debug view suppresses indirect dispatch,
+	// but leaving that view must still permit reflections and GI.
+	request := func(r lighting.RayTracing) {
+		if r.Enabled {
+			indirect = indirect || r.Reflections || r.GlobalIllumination
+			active = active || indirect || r.DirectionalShadows || r.LocalShadows || r.ContactShadows || r.AmbientOcclusion
+		}
+	}
+	request(c.Resolve("", platform).RayTracing)
 	for key := range c.Overrides {
 		stage, _, _ := strings.Cut(key, "@")
-		p = RayTracingProfile(c.Resolve(stage, platform).RayTracing)
-		active, indirect = active || p.active(), indirect || p.indirect()
+		request(c.Resolve(stage, platform).RayTracing)
 	}
 	return
 }
@@ -115,6 +125,20 @@ func rayTracingSettings() RayTracingSettings {
 }
 
 func (s RayTracingSettings) normalized() RayTracingSettings {
+	// Isolate lobes before allocating their resources or integrating them
+	// into shared history. Preserve the authored profile for debug="off".
+	switch s.Debug {
+	case lighting.RayDebugShadows, lighting.RayDebugAO:
+		s.Reflections, s.GlobalIllumination = false, false
+	case lighting.RayDebugReflections:
+		s.GlobalIllumination = false
+	case lighting.RayDebugGI:
+		s.Reflections = false
+	case lighting.RayDebugRaw:
+		s.Denoise = false
+	case lighting.RayDebugFiltered:
+		s.Denoise = true
+	}
 	defaults := DefaultRayTracingSettings()
 	if !(s.ReflectionDistance >= .01 && s.ReflectionDistance <= 100000) {
 		s.ReflectionDistance = defaults.ReflectionDistance

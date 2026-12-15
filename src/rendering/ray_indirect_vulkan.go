@@ -4,6 +4,7 @@ import (
 	"log/slog"
 
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/lighting"
 	vk "kaijuengine.com/rendering/vulkan"
 	vc "kaijuengine.com/rendering/vulkan_const"
 )
@@ -16,8 +17,9 @@ const rayIndirectShader = "ray_indirect.comp.spv"
 
 type rayIndirect struct {
 	rayEffects
-	pipeline       rayPipeline
-	pipelineActive bool
+	pipeline        rayPipeline
+	pipelineActive  bool
+	pipelineFailure string
 }
 
 func rayIndirectBindings(stages vk.ShaderStageFlags) [10]vk.DescriptorSetLayoutBinding {
@@ -35,21 +37,31 @@ func rayIndirectBindings(stages vk.ShaderStageFlags) [10]vk.DescriptorSetLayoutB
 
 func (e *rayIndirect) initIndirect(g *GPUDevice, size int, stages vk.ShaderStageFlags) error {
 	bindings := rayIndirectBindings(stages)
-	if err := e.init(g, size, rayIndirectShader, bindings[:]); err != nil {
-		return err
+	return e.init(g, size, rayIndirectShader, bindings[:])
+}
+
+// The shared layout supports both paths. Delay the dedicated shader groups
+// and binding table until a view actually requests their use, then retain
+// them for earlier in-flight slots even if the next view forces queries.
+func (e *rayIndirect) selectPipeline(g *GPUDevice, backend lighting.RayBackend, w, h uint32) bool {
+	if backend == lighting.RayBackendQuery || !g.LogicalDevice.RayPipelineEnabled() || e.pipelineFailure != "" {
+		return false
 	}
-	if g.LogicalDevice.RayPipelineEnabled() {
+	if e.pipeline.handle == nil {
 		if err := e.pipeline.init(g, vk.PipelineLayout(e.id.pipelineLayout.Handle)); err != nil {
+			e.pipelineFailure = "dedicated pipeline initialization failed: " + err.Error()
 			slog.Warn("Ray tracing pipeline unavailable, using indirect ray queries", "error", err)
+			return false
 		}
 	}
-	return nil
+	return e.pipeline.supports(w, h)
 }
 
 func (e *rayIndirect) destroy(g *GPUDevice) {
 	e.pipeline.destroy(g)
 	e.rayEffects.destroy(g)
 	e.pipelineActive = false
+	e.pipelineFailure = ""
 }
 
 func (e *rayIndirect) record(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView, textures []*Texture, tlas vk.AccelerationStructureKHR, s RayTracingSettings) error {
@@ -74,6 +86,9 @@ func prepareIndirectReceiver(u *GlobalShaderData, s RayTracingSettings) {
 // vectors as ambient light, reflection settings and GI settings respectively.
 func indirectPush(u *GlobalShaderData, lights *viewLights, s RayTracingSettings, data *rayLighting, phase int) rayEffectPush {
 	p := rayEffectPush{camera: u.CameraPosition.AsVec3().AsVec4WithW(s.MaxDistance)}
+	if s.Debug == lighting.RayDebugReflections || s.Debug == lighting.RayDebugGI {
+		p.filter[3] = 1 // Resolve the isolated lobe against black.
+	}
 	if s.Reflections {
 		p.ao = matrix.Vec4{s.ReflectionDistance, s.ReflectionStrength, s.MaxRoughness, 0}
 	}

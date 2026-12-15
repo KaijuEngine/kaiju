@@ -22,7 +22,7 @@ layout(push_constant) uniform Settings {
     vec4 reflection; // distance, strength, max roughness, samples
     vec4 camera;     // position and receiver cutoff
     vec4 gi;         // distance, strength, sample phase, reserved
-    vec4 tuning;     // lights, history weight, pass
+    vec4 tuning;     // lights, history weight, pass, isolate traced contribution
 };
 
 const float pi = 3.14159265;
@@ -228,6 +228,9 @@ void main() {
             return;
         }
     }
+    // Keep the receiver tint intact through integration, then remove the
+    // lit base only for the isolated reflection or GI view.
+    if (tuning.w != 0.0) hdr.rgb=vec3(0);
     hdr.rgb=min(hdr.rgb + value*(1.0-smoothstep(0.9*camera.w,camera.w,d)),vec3(65504.0));
     color[index]=uvec2(packHalf2x16(hdr.rg),packHalf2x16(hdr.ba));
 }

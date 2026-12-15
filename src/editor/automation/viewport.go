@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"kaijuengine.com/automation/renderdiag"
 	"kaijuengine.com/rendering"
 )
 
@@ -89,7 +90,7 @@ func (b *batch) viewportCall(name string, a Args) (any, error) {
 			default:
 				return nil, fmt.Errorf("unknown viewport setting %q", key)
 			}
-			if err := patchLighting(key, group, target); err != nil {
+			if err := renderdiag.PatchGroup(key, group, target); err != nil {
 				return nil, err
 			}
 		}

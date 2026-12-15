@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"kaijuengine.com/automation/renderdiag"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/geometry"
@@ -647,6 +648,27 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 				report.Frames[i].GPU = t
 			}
 			w.profile.finish(w.output, c.Width, c.Height, gpu)
+			// Exercise the same report as MCP after the final sample has retired.
+			// No additional capture, storage or instrumentation during traversal.
+			if os.Getenv("KAIJU_JUNGLE_DIAGNOSTICS") == "1" {
+				rays := make([]rendering.RayTracingStats, len(report.Frames))
+				for i, f := range report.Frames {
+					if f.RayTracing != nil {
+						rays[i] = *f.RayTracing
+					}
+				}
+				data, err := renderdiag.Report(gpu, rays, nil)
+				if err != nil {
+					panic(err)
+				}
+				encoded, err := json.Marshal(data)
+				if err != nil {
+					panic(err)
+				}
+				if err = os.WriteFile(filepath.Join(w.output, "render-diagnostics.json"), encoded, 0644); err != nil {
+					panic(err)
+				}
+			}
 			var err error
 			report.Legs, err = summarizeTraversal(report.Frames, w.legs, w.pool, w.upload, !w.custom && w.pool <= 32)
 			w.write(&report)
