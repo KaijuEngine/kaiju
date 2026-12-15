@@ -94,5 +94,13 @@ vec3 atmosphereScene(vec4 scene, vec4 position, vec3 ray, vec2 uv) {
 		float scattering = atmosphereShafts(uv,depth);
 		linear += sceneSunRadiance.rgb * (atmoControls.x * scattering * atmospherePhase(mu) / (4.0*PI));
 	}
+#ifdef KAIJU_VIEWPORT_DISPLAY
+	// Recover the full backdrop by removing the premultiplied OIT term and
+	// restoring the sky it obscured. Only the exposed fraction gets the gain.
+	if (!hit && viewportBackground.w != 1.0) {
+		vec3 backdrop = linear + ((sky+disc)*scene.a - scene.rgb)*transmittance;
+		linear += backdrop*((1.0-scene.a)*(viewportBackground.w-1.0));
+	}
+#endif
 	return linear;
 }

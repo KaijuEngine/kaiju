@@ -133,6 +133,9 @@ func (w *SettingsWorkspace) Open() {
 		w.reloadedUI()
 	}
 	w.CommonOpen()
+	grid := w.element("ShowGrid")
+	grid.UI.ToCheckbox().SetCheckedWithoutEvent(w.editorSettings.ShowGrid)
+	w.syncToggle(grid)
 	w.refreshMCPStatus()
 	w.refreshStages()
 	w.showPage(w.element("navProject"))
@@ -250,6 +253,10 @@ func (w *SettingsWorkspace) valueChanged(e *document.Element) {
 		}
 	} else {
 		common_workspace.SetObjectValueFromUI(w.editorSettings, e)
+		if path == "ShowGrid" {
+			w.editorSettings.ViewportGrid.Visible = w.editorSettings.ShowGrid
+			w.editor.StageView().SetGridVisible(w.editorSettings.ShowGrid)
+		}
 	}
 	if e.UI.Type() == ui.ElementTypeCheckbox {
 		w.syncToggle(e)

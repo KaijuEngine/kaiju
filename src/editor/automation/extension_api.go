@@ -76,6 +76,10 @@ func extensionClasses() map[string][]luaField {
 		opt("name", "string"), opt("locked", "boolean"), opt("parent", "string|KaijuEntity"), opt("material", "string|table"), opt("mesh", "string|table"),
 		opt("components", "table"), opt("fields", "table"), opt("shader", "table"), opt("textures", "table"))
 	return map[string][]luaField{
+		"KaijuDisplayOptions":      {opt("grid", "KaijuViewportGrid"), opt("environment", "KaijuViewportEnvironment"), opt("helpers", "boolean")},
+		"KaijuViewportGrid":        {opt("visible", "boolean"), opt("contrast", "'auto'|'light'|'dark'|'custom'"), opt("color", "number[]"), opt("opacity", "number"), opt("scale", "'adaptive'|'fixed'|'snap'"), opt("spacing", "number"), opt("majorDivisions", "integer"), opt("thickness", "number"), opt("axes", "boolean"), opt("axisOpacity", "number")},
+		"KaijuViewportEnvironment": {opt("background", "'sky'|'neutral'|'custom'|'hidden'"), opt("color", "number[]"), opt("brightness", "number"), opt("fog", "boolean"), opt("shafts", "boolean"), opt("cameraEffects", "boolean")},
+
 		"KaijuTool":           {field("name", "string"), opt("parameters", "table<string, KaijuParameter>"), field("execute", "fun(p: table): any"), opt("ui", "KaijuExtensionUI"), opt("onEvent", "fun(event: KaijuEditorEvent): KaijuEventResult?")},
 		"KaijuExtensionUI":    {opt("menu", "string"), opt("contextMenu", "boolean"), opt("inspector", "boolean"), opt("workspace", "string"), opt("html", "string"), opt("css", "string"), opt("viewport", "boolean"), opt("events", "('selectionChanged'|'contentSaved'|'actionExecuted')[]")},
 		"KaijuEditorEvent":    {field("kind", "'panel'|'viewport'|'draw'|'selectionChanged'|'contentSaved'|'actionExecuted'"), field("preferences", "table"), opt("action", "string"), opt("values", "table"), opt("ids", "string[]"), opt("id", "string"), opt("source", "string"), opt("x", "number"), opt("y", "number"), opt("view", "string"), opt("origin", "number[]"), opt("direction", "number[]"), opt("position", "number[]"), opt("hit", "string"), opt("ctrl", "boolean"), opt("shift", "boolean")},
@@ -149,6 +153,10 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuImport", "table", false
 		case "render.configure":
 			options, result = "KaijuLighting", "table"
+		case "viewport.configure":
+			options, result, optional = "KaijuDisplayOptions", "table", false
+		case "viewport.display", "viewport.reset":
+			return []luaFunction{fn("kaiju."+op.Name, "table")}
 		case "render.environment":
 			options, result, optional = "KaijuEnvironment", "table", false
 		case "render.lut":
@@ -237,6 +245,8 @@ func extensionSignatures(op session.Operation) []luaFunction {
 		return []luaFunction{fn("kaiju.viewport.selection", "string[]")}
 	case "viewport.pick":
 		return []luaFunction{fn("kaiju.viewport.pick", "table|nil", field("x", "number"), field("y", "number"))}
+	case "viewport.preset":
+		return []luaFunction{fn("kaiju.viewport.preset", "table", field("name", "'editing'|'modeling'|'production'"))}
 	case "actions.list":
 		return []luaFunction{fn("actions.list", "table[]", query)}
 	case "actions.definitions":

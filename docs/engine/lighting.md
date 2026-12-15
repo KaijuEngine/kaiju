@@ -169,6 +169,21 @@ if err := view.SetLighting(p); err != nil {
 
 Runtime overrides last until another profile is applied. A packaged game rejects a request above its startup reservation. For a custom host without a packaged profile, start from `lighting.Default().Default` in `kaijuengine.com/rendering/lighting`. A view without a configured profile uses the camera's own cascade settings.
 
+## Viewport grid measurements
+
+The editor composites the grid in the scene combine shader after camera effects and before selection outlines. Game builds use the original shader and uniform buffer size. [Viewport Display](../editor/settings.md#viewport-display) controls are independent of lighting profiles.
+
+These measurements compare the same 120 camera poses with the grid off and on, following 48 warmup frames per case on a Windows RTX 4080 SUPER. Each sample sums GPU time for the combine passes of all visible panes. The benchmark uses an empty stage to maximize grid coverage. Quad view renders each pane at the shared attachment resolution and scales it to half the width and height for display.
+
+| Resolution | Panes | Median off (ms) | Median on (ms) | Added median (ms) | Added p95 (ms) |
+|---|---:|---:|---:|---:|---:|
+| 1920 × 1080 | 1 | 0.112 | 0.121 | 0.009 | 0.012 |
+| 1920 × 1080 | 4 | 0.441 | 0.479 | 0.038 | 0.045 |
+| 3840 × 2160 | 1 | 0.375 | 0.411 | 0.035 | 0.040 |
+| 3840 × 2160 | 4 | 1.490 | 1.673 | 0.183 | 0.204 |
+
+Run the editor integration executable with `-integrationtest=viewport-benchmark`, GPU timestamps available and Vulkan validation disabled. Set `KAIJU_VIEWPORT_RESOLUTION` to `1920x1080` or `3840x2160`. Use `-integrationtest=viewport-display` for image checks and `-integrationtest=viewport-display-editor` for workspace switching and controls.
+
 ## Milestone 3 measurements
 
 Balanced includes atmospheric scattering, height fog, filtered sky reflections and ACES. Ultra adds volumetric shafts, automatic exposure and bloom. The atmosphere caches 32 elevation samples for each of the Rayleigh and Mie terms. Shafts and bloom run at a quarter of the width and height. Balanced skips both compute effects. The compact prefiltered reflection maps favor rough surfaces over sharp mirror detail.

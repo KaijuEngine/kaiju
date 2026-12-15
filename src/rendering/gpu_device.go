@@ -13,6 +13,7 @@ import (
 	"time"
 	"unsafe"
 
+	"kaijuengine.com/build"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/pooling"
 	"kaijuengine.com/matrix"
@@ -204,7 +205,12 @@ func (g *GPUDevice) createGlobalUniforms() error {
 }
 
 func (g *GPUDevice) createGlobalUniformBufferSet() (*globalUniformBufferSet, error) {
-	bufferSize := unsafe.Sizeof(*(*GlobalShaderData)(nil))
+	// The editor composite reads a 64-byte extension. The regular scene
+	// shaders and the game upload only the original GlobalShaderData prefix.
+	bufferSize := unsafe.Sizeof(GlobalShaderData{})
+	if build.Editor {
+		bufferSize = unsafe.Sizeof(viewportShaderData{})
+	}
 	state := &globalUniformBufferSet{}
 	for i := range g.LogicalDevice.SwapChain.Images {
 		b, m, err := g.CreateBuffer(bufferSize, gpu_types.BufferUsageUniformBufferBit|gpu_types.BufferUsageStorageBufferBit,
@@ -463,13 +469,21 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 			}
 		}
 	}
+	frame := g.Painter.currentFrame
+	if display := view.Options.viewportDisplay(); display != nil {
+		display.apply(&ubo, &state.request)
+		uniforms := display.uniforms
+		if bg := view.Options.WorldBackground; bg[3] > 0 && uniforms.Background[3] >= 0 {
+			copy(uniforms.Background[:3], bg[:3])
+		}
+		(*viewportShaderData)(state.mapped[frame]).display = uniforms
+	}
 	if state.post != nil && !(state.request.shafts || state.request.meter || state.request.bloom) {
 		g.releasePost(state, true)
 	}
 	if view.Options.ClusteredLighting {
 		ubo.buildLightClusters(viewCamera, viewLights)
 	}
-	frame := g.Painter.currentFrame
 	// Host-coherent memory remains mapped for the slot's lifetime. The
 	// frame fence has completed before this write.
 	*(*GlobalShaderData)(state.mapped[frame]) = ubo

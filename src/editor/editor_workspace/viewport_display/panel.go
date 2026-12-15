@@ -1,0 +1,310 @@
+// Package viewport_display owns the editor's shared display controls. It
+// intentionally has no connection to the lighting profile or stage history.
+package viewport_display
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+
+	"kaijuengine.com/editor/editor_overlay/color_picker"
+	"kaijuengine.com/editor/editor_workspace"
+	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/engine/ui/markup"
+	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/rendering"
+)
+
+type Panel struct {
+	Document                *document.Document
+	ed                      editor_workspace.WorkspaceEditorInterface
+	trigger                 *document.Element
+	lighting, open, invalid bool
+	shown                   rendering.ViewportDisplay
+}
+
+var contrast = []string{"auto", "light", "dark", "custom"}
+var scales = []string{"adaptive", "fixed", "snap"}
+var backgrounds = []string{"sky", "neutral", "custom", "hidden"}
+
+func (p *Panel) el(id string) *document.Element {
+	el, _ := p.Document.GetElementById(id)
+	return el
+}
+
+func (p *Panel) Init(ed editor_workspace.WorkspaceEditorInterface, man *ui.Manager, trigger *document.Element, lighting bool) error {
+	p.ed, p.trigger, p.lighting = ed, trigger, lighting
+	callbacks := map[string]func(*document.Element){
+		"close":     func(*document.Element) { p.Close() },
+		"edit":      func(*document.Element) { p.edit() },
+		"pickColor": p.pickColor,
+		"preset": func(e *document.Element) {
+			if d, err := rendering.ViewportPreset(e.Attribute("data-preset")); err == nil {
+				p.apply(d)
+			}
+		},
+		"gridTab": func(*document.Element) { p.tab(false) },
+		"skyTab":  func(*document.Element) { p.tab(true) },
+		"resetEnvironment": func(*document.Element) {
+			d := ed.StageView().ViewportDisplay()
+			d.Environment = rendering.DefaultViewportDisplay().Environment
+			p.apply(d)
+		},
+		"resetGrid": func(*document.Element) {
+			d := ed.StageView().ViewportDisplay()
+			d.Grid = ed.StageView().SavedViewportDisplay().Grid
+			p.apply(d)
+		},
+		"saveGrid": func(*document.Element) {
+			if p.invalid {
+				return
+			}
+			g := ed.StageView().ViewportDisplay().Grid
+			ed.Settings().ShowGrid, ed.Settings().ViewportGrid = g.Visible, g
+			ed.UpdateSettings()
+			p.status("Grid saved in editor preferences.")
+		},
+	}
+	doc, err := markup.DocumentFromHTMLAsset(man, "editor/ui/workspace/viewport_display.go.html", struct{ Lighting bool }{lighting}, callbacks)
+	if err != nil {
+		return err
+	}
+	p.Document = doc
+	doc.Deactivate()
+	options := func(id string, labels, values []string) {
+		s := p.el(id).UI.ToSelect()
+		for i, label := range labels {
+			s.AddOption(label, values[i])
+		}
+	}
+	options("contrast", []string{"Automatic", "Light", "Dark", "Custom RGB"}, contrast)
+	options("scale", []string{"Adaptive", "Fixed", "Translate snap"}, scales)
+	if !lighting {
+		options("background", []string{"Sky", "Neutral", "Custom RGB", "Hidden"}, backgrounds)
+	}
+	return nil
+}
+
+func (p *Panel) tab(environment bool) {
+	if p.lighting {
+		return
+	}
+	active, hidden := "grid", "environment"
+	if environment {
+		active, hidden = hidden, active
+	}
+	p.Document.SetElementClasses(p.el(active+"Tab"), "wide", "active")
+	p.Document.SetElementClasses(p.el(hidden+"Tab"), "wide")
+	p.Document.SetElementClasses(p.el(active+"Fields"), "section")
+	p.Document.SetElementClasses(p.el(hidden+"Fields"), "section", "hidden")
+	p.el("displayPanel").UIPanel.SetScrollY(0)
+	if p.invalid {
+		p.refresh()
+	}
+}
+
+func (p *Panel) Toggle(wide bool) {
+	if p.open {
+		p.Close()
+		return
+	}
+	p.Document.Activate()
+	p.open = true
+	if !p.lighting {
+		if wide {
+			p.Document.SetElementClasses(p.el("displayPanel"), "wide")
+		} else {
+			p.Document.SetElementClasses(p.el("displayPanel"))
+		}
+	}
+	p.refresh()
+	p.Document.MarkDirty()
+}
+
+func (p *Panel) Close() {
+	if p.open {
+		p.Document.Deactivate()
+		p.open = false
+	}
+}
+
+func (p *Panel) Destroy() {
+	if p.Document != nil {
+		p.Document.Destroy()
+	}
+	*p = Panel{}
+}
+
+func (p *Panel) IsOpen() bool { return p.open }
+
+func (p *Panel) contains(e *document.Element) bool {
+	win := p.ed.Host().Window
+	pos, size := e.UI.Entity().Transform.WorldPosition(), e.UI.Layout().PixelSize()
+	cursor := win.Mouse.ScreenPosition()
+	return matrix.Abs(cursor.X()-float32(win.Width())*.5-pos.X()) <= size.X()*.5 &&
+		matrix.Abs(cursor.Y()-float32(win.Height())*.5+pos.Y()) <= size.Y()*.5
+}
+
+// Consume dismissal presses before a click can select geometry behind the panel.
+func (p *Panel) Update() bool {
+	if !p.open {
+		return false
+	}
+	if p.shown != p.ed.StageView().ViewportDisplay() {
+		p.refresh()
+	}
+	win := p.ed.Host().Window
+	switch {
+	case win.Keyboard.KeyDown(hid.KeyboardKeyEscape):
+		p.Close()
+	case win.Mouse.Pressed(hid.MouseButtonLeft) || win.Mouse.Pressed(hid.MouseButtonRight):
+		if !p.contains(p.el("displayPanel")) && !p.contains(p.trigger) &&
+			!p.el("scale").UI.ToSelect().IsOpen() && !p.el("contrast").UI.ToSelect().IsOpen() &&
+			(p.lighting || !p.el("background").UI.ToSelect().IsOpen()) {
+			p.Close()
+		}
+	}
+	return true
+}
+
+func (p *Panel) status(msg string) { p.el("displayState").InnerLabel().SetText(msg) }
+
+func (p *Panel) pickColor(el *document.Element) {
+	grid := el == p.el("gridSwatch")
+	p.ed.BlurInterface()
+	_, err := color_picker.Show(p.ed.Host(), color_picker.Config{
+		Color:    el.UIPanel.Color(),
+		OnCancel: p.ed.FocusInterface,
+		OnAccept: func(c matrix.Color) {
+			p.ed.FocusInterface()
+			d := p.ed.StageView().ViewportDisplay()
+			rgb := matrix.Vec3{c.R(), c.G(), c.B()}
+			if grid {
+				d.Grid.Contrast, d.Grid.Color = "custom", rgb
+			} else {
+				d.Environment.Background, d.Environment.Color = "custom", rgb
+			}
+			p.apply(d)
+		},
+	})
+	if err != nil {
+		p.ed.FocusInterface()
+		p.status(err.Error())
+	}
+}
+
+func (p *Panel) apply(d rendering.ViewportDisplay) {
+	if err := p.ed.StageView().SetViewportDisplay(d); err != nil {
+		p.invalid = true
+		p.status(err.Error())
+		return
+	}
+	p.refresh()
+}
+
+func (p *Panel) refresh() {
+	p.shown = p.ed.StageView().ViewportDisplay()
+	p.invalid = false
+	g, e := p.shown.Grid, p.shown.Environment
+	check := func(id string, v bool) { p.el(id).UI.ToCheckbox().SetCheckedWithoutEvent(v) }
+	num := func(id string, x float32) {
+		// Input changes fire on each keystroke. Preserve a trailing decimal
+		// point and cursor position while the artist is typing.
+		input := p.el(id).UI.ToInput()
+		if !input.IsFocused() {
+			input.SetTextWithoutEvent(strconv.FormatFloat(float64(x), 'f', -1, 32))
+		}
+	}
+	check("helpers", p.shown.Helpers)
+	check("gridVisible", g.Visible)
+	check("axes", g.Axes)
+	num("opacity", g.Opacity)
+	num("axisOpacity", g.AxisOpacity)
+	num("spacing", g.Spacing)
+	num("majorDivisions", float32(g.MajorDivisions))
+	num("thickness", g.Thickness)
+	p.el("contrast").UI.ToSelect().PickOptionWithoutEvent(slices.Index(contrast, g.Contrast))
+	p.el("scale").UI.ToSelect().PickOptionWithoutEvent(slices.Index(scales, g.Scale))
+	p.el("gridSwatch").UIPanel.SetColor(matrix.ColorFromVec3(g.Color))
+	for i := range 3 {
+		num("gridColor"+strconv.Itoa(i), g.Color[i])
+		if !p.lighting {
+			num("skyColor"+strconv.Itoa(i), e.Color[i])
+		}
+	}
+	if !p.lighting {
+		p.el("background").UI.ToSelect().PickOptionWithoutEvent(slices.Index(backgrounds, e.Background))
+		p.el("skySwatch").UIPanel.SetColor(matrix.ColorFromVec3(e.Color))
+		num("brightness", e.Brightness*100)
+		check("fog", e.Fog)
+		check("shafts", e.Shafts)
+		check("cameraEffects", e.CameraEffects)
+	}
+	switch {
+	case p.lighting:
+		p.status("Authored environment · Stage overrides paused.")
+	case e != rendering.DefaultViewportDisplay().Environment:
+		p.status("Stage override active · Editor only")
+	default:
+		p.status("Authored environment · Editor only")
+	}
+}
+
+func (p *Panel) edit() {
+	d := p.ed.StageView().ViewportDisplay()
+	g, e := &d.Grid, &d.Environment
+	var err error
+	number := func(id string) float32 {
+		if err != nil {
+			return 0
+		}
+		x, parseErr := strconv.ParseFloat(p.el(id).UI.ToInput().Text(), 32)
+		if parseErr != nil {
+			err = fmt.Errorf("Enter a number for %s.", id)
+		}
+		return float32(x)
+	}
+	checked := func(id string) bool { return p.el(id).UI.ToCheckbox().IsChecked() }
+	d.Helpers = checked("helpers")
+	g.Visible, g.Axes = checked("gridVisible"), checked("axes")
+	g.Contrast = p.el("contrast").UI.ToSelect().Value()
+	g.Scale = p.el("scale").UI.ToSelect().Value()
+	g.Opacity, g.AxisOpacity = number("opacity"), number("axisOpacity")
+	g.Spacing, g.Thickness = number("spacing"), number("thickness")
+	for i := range 3 {
+		g.Color[i] = number("gridColor" + strconv.Itoa(i))
+		if !p.lighting {
+			e.Color[i] = number("skyColor" + strconv.Itoa(i))
+		}
+	}
+	if !p.lighting {
+		e.Background = p.el("background").UI.ToSelect().Value()
+		if e.Color != p.shown.Environment.Color {
+			e.Background = "custom"
+		}
+		if percent := number("brightness"); percent != e.Brightness*100 {
+			if percent < 0 || percent > 200 {
+				err = fmt.Errorf("Sky brightness must be 0–200%%.")
+			}
+			e.Brightness = percent / 100
+		}
+		e.Fog, e.Shafts, e.CameraEffects = checked("fog"), checked("shafts"), checked("cameraEffects")
+	}
+	if g.Color != p.shown.Grid.Color {
+		g.Contrast = "custom"
+	}
+	if err != nil {
+		p.invalid = true
+		p.status(err.Error())
+		return
+	}
+	g.MajorDivisions, err = strconv.Atoi(p.el("majorDivisions").UI.ToInput().Text())
+	if err != nil {
+		p.invalid = true
+		p.status("Enter a whole number of divisions.")
+		return
+	}
+	p.apply(d)
+}

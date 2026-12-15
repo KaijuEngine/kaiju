@@ -146,7 +146,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		c := &renderPass.construction.ImageClears[i]
 		if c.IsDepth {
 			clears[i].SetDepthStencil(c.Depth, c.Stencil)
-		} else if i == 0 && renderPass.construction.Name == "opaque" && view.hasSky() {
+		} else if i == 0 && renderPass.construction.Name == "opaque" && (view.hasSky() || view.Options.viewportDisplay() != nil) {
 			// Uncovered HDR pixels must contribute no light before OIT
 			// resolves against them and the compositor supplies the sky.
 			clears[i] = vk.ClearValue{}
@@ -282,7 +282,7 @@ func colorBlitRegion(src *TextureId, dstWidth, dstHeight int32) (vk.ImageBlit, b
 	return region, true
 }
 
-func (g *GPUDevice) blitTargetsImpl(passes []*RenderPass) {
+func (g *GPUDevice) blitTargetsImpl(passes []*RenderPass, view RenderViewFrame) {
 	defer tracing.NewRegion("GPUDevice.blitTargetsImpl").End()
 	frame := g.Painter.currentFrame
 	idxSF := g.Painter.imageIndex[frame]
@@ -290,8 +290,8 @@ func (g *GPUDevice) blitTargetsImpl(passes []*RenderPass) {
 	if !swapChain.IsValid() || idxSF >= uint32(len(swapChain.Images)) || !swapChain.Images[idxSF].IsValid() {
 		return
 	}
-	combined := g.prepCombinedTargets(passes)
-	img := g.combineTargets(combined, RenderViewFrame{})
+	combined := g.prepCombinedTargets(passes, view)
+	img := g.combineTargets(combined, view)
 	if img == nil {
 		return
 	}
@@ -340,7 +340,7 @@ func (g *GPUDevice) blitTargetsToRenderTargetImpl(passes []*RenderPass, target *
 			img = &color.TextureId
 		}
 	} else {
-		combined = g.prepCombinedTargets(passes)
+		combined = g.prepCombinedTargets(passes, view)
 		img = g.combineTargets(combined, view)
 	}
 	if img == nil {
@@ -572,8 +572,12 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			batch.addBuffer(ds, skyProbeBinding, vulkan_const.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(skyBuffer.Handle), vk.DeviceSize(skySize)))
 		}
 		if hasGlobal {
+			size := unsafe.Sizeof(GlobalShaderData{})
+			if view.Options.viewportDisplay() != nil {
+				size = unsafe.Sizeof(viewportShaderData{})
+			}
 			batch.addBuffer(ds, 0, vulkan_const.DescriptorTypeUniformBuffer, bufferInfo(
-				vk.Buffer(globalBuffer.Handle), vk.DeviceSize(unsafe.Sizeof(GlobalShaderData{}))))
+				vk.Buffer(globalBuffer.Handle), vk.DeviceSize(size)))
 		}
 		for _, b := range bindings {
 			kind := vulkan_const.DescriptorTypeInputAttachment
@@ -1033,7 +1037,7 @@ func appendCombinedTargetSignature(dst []byte, specs []combinedTargetSpec) []byt
 	return dst
 }
 
-func (g *GPUDevice) prepCombinedTargets(passes []*RenderPass) *combinedTargetDrawEntry {
+func (g *GPUDevice) prepCombinedTargets(passes []*RenderPass, view RenderViewFrame) *combinedTargetDrawEntry {
 	defer tracing.NewRegion("Vulkan.prepCombinedTargets").End()
 	scratch := &g.Painter.drawScratch
 	specs := g.combinedTargetSpecs(passes)
@@ -1042,11 +1046,21 @@ func (g *GPUDevice) prepCombinedTargets(passes []*RenderPass) *combinedTargetDra
 	}
 	scratch.specs = specs
 	defer clear(specs)
-	scratch.signature = appendCombinedTargetSignature(scratch.signature[:0], specs)
+	scratch.signature = scratch.signature[:0]
 	id := assets.MaterialDefinitionCombine
 	if specs[0].distortion != nil {
 		id = assets.MaterialDefinitionCombineDistortion
 	}
+	if view.Options.viewportDisplay() != nil {
+		// Targets are reused by editor and production views. Keep the
+		// distortion suffix intact for the alternate pipeline cache.
+		scratch.signature = append(scratch.signature, "viewport/"...)
+		id = "viewport_" + assets.MaterialDefinitionCombine
+		if specs[0].distortion != nil {
+			id = "viewport_" + assets.MaterialDefinitionCombineDistortion
+		}
+	}
+	scratch.signature = appendCombinedTargetSignature(scratch.signature, specs)
 	combineMat, err := g.Painter.caches.MaterialCache().Material(id)
 	if err != nil {
 		slog.Error("failed to load the combine material", "error", err)

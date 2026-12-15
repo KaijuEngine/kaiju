@@ -20,6 +20,7 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_embedded_content"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/stages"
 	lights "kaijuengine.com/engine_entity_data/engine_entity_data_light"
@@ -29,6 +30,7 @@ import (
 )
 
 type productionRequest struct {
+	Display                       *rendering.ViewportDisplay
 	Root                          string
 	Stage                         stages.Stage
 	Profile                       lighting.Profile
@@ -44,7 +46,7 @@ type productionReply struct {
 
 // The production renderer owns thread-affine native state. Keep it out of
 // the long-running MCP server, and send the private stage over stdin.
-func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Config) (mcp.Result, error) {
+func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Config, display *rendering.ViewportDisplay) (mcp.Result, error) {
 	var empty mcp.Result
 	o := struct {
 		previewOptions
@@ -78,7 +80,12 @@ func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Co
 	if err = scene.frameCamera(o.previewOptions); err != nil {
 		return empty, err
 	}
-	req := productionRequest{d.Files.Root.Name(), d.Stage, cfg.Resolve(d.Stage.Id, runtime.GOOS), cfg.BakeFor(d.Stage.Id, runtime.GOOS), scene.eye, scene.at, scene.up, scene.fov, o.Width, o.Height, o.Frames, o.Settle}
+	req := productionRequest{
+		Display: display, Root: d.Files.Root.Name(), Stage: d.Stage,
+		Profile: cfg.Resolve(d.Stage.Id, runtime.GOOS), Bake: cfg.BakeFor(d.Stage.Id, runtime.GOOS),
+		Eye: scene.eye, At: scene.at, Up: scene.up, FOV: scene.fov,
+		Width: o.Width, Height: o.Height, Frames: o.Frames, Settle: o.Settle,
+	}
 	data, err = json.Marshal(req)
 	if err != nil {
 		return empty, err
@@ -154,10 +161,10 @@ func RunProductionWorker() error {
 		cfg.Default.Skylight.Mode = "off"
 		cfg = cfg.With(r.Stage.Id, "", r.Profile, false).WithBake(r.Stage.Id, "", r.Bake)
 	}
-	assets := &previewAssets{config: cfg}
-	assets.Pfs = d.Files
-	assets.SetProjectContentIndex(d.Cache.List())
-	host := engine.NewHost("Kaiju lighting capture", nil, assets)
+	db := &previewAssets{config: cfg}
+	db.Pfs = d.Files
+	db.SetProjectContentIndex(d.Cache.List())
+	host := engine.NewHost("Kaiju lighting capture", nil, db)
 	host.HiddenWindow = true
 	if err = host.Initialize(r.Width, r.Height, 0, 0, nil); err != nil {
 		return err
@@ -171,6 +178,18 @@ func RunProductionWorker() error {
 	if v.Lighting() != r.Profile {
 		return errors.New("renderer did not load the requested lighting profile")
 	}
+	if r.Display != nil {
+		if err := v.SetViewportDisplay(*r.Display, rendering.GridXZ, 1); err != nil {
+			return err
+		}
+	}
+	// The sky and viewport grid still need a color and depth attachment
+	// when the stage is empty or contains only light and camera entities.
+	base, err := host.MaterialCache().Material(assets.MaterialDefinitionBasic)
+	if err != nil {
+		return err
+	}
+	host.Drawings.RequireWorldPass(base)
 	cam := host.PrimaryCamera().(*cameras.StandardCamera)
 	cam.SetProperties(r.FOV, .05, max(1000, r.Profile.Distance*2), float32(r.Width), float32(r.Height))
 	cam.SetPositionAndLookAtWithUp(r.Eye, r.At, r.Up)
@@ -240,6 +259,9 @@ func RunProductionWorker() error {
 	}
 	data := LightingTimings(samples)
 	data["target"], data["renderer"], data["width"], data["height"], data["lights"], data["profile"] = "production", "Vulkan", w, h, count, lightingReport(r.Profile)
+	if r.Display != nil {
+		data["target"], data["display"] = "viewport", *r.Display
+	}
 	return json.NewEncoder(writer).Encode(productionReply{data, buf.Bytes()})
 }
 

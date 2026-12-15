@@ -39,6 +39,7 @@ type IndirectLighting struct {
 }
 
 type RenderViewOptions struct {
+	viewport    *viewportState
 	skyBake     *lighting.Bake
 	skyVersion  uint64
 	Lighting    lighting.Profile
@@ -125,7 +126,11 @@ func (v RenderViewFrame) Name() string {
 func (v RenderViewFrame) Target() *RenderTarget { return v.Options.Target }
 func (v RenderViewFrame) Camera() any           { return v.Options.Camera }
 func (v RenderViewFrame) LayerMask() RenderLayerMask {
-	return normalizeRenderLayerMask(v.Options.LayerMask)
+	mask := normalizeRenderLayerMask(v.Options.LayerMask)
+	if s := v.Options.viewportDisplay(); s != nil && s.hideHelpers {
+		mask &^= RenderLayerEditor | RenderLayerEditorCollision | RenderLayerEditorNavigation
+	}
+	return mask
 }
 func (v RenderViewFrame) Clear() bool              { return v.Options.Clear }
 func (v RenderViewFrame) Sort() int                { return v.Options.Sort }

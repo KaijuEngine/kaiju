@@ -139,16 +139,22 @@ func (b *MenuBar) renderDocument() error {
 	}
 	doc, err := markup.DocumentFromHTMLAsset(&b.uiMan, "editor/ui/global/menu_bar.go.html",
 		tplData, map[string]func(*document.Element){
-			"clickLogo":                b.openMenuTarget,
-			"clickFile":                b.openMenuTarget,
-			"clickEdit":                b.openMenuTarget,
-			"clickCreate":              b.openMenuTarget,
-			"clickView":                b.openMenuTarget,
-			"clickTools":               b.openMenuTarget,
-			"openExtension":            b.openExtension,
-			"clickHelp":                b.openMenuTarget,
-			"hoverMenuTarget":          b.hoverMenuTarget,
-			"clickToggleGrid":          b.clickToggleGrid,
+			"clickLogo":       b.openMenuTarget,
+			"clickFile":       b.openMenuTarget,
+			"clickEdit":       b.openMenuTarget,
+			"clickCreate":     b.openMenuTarget,
+			"clickView":       b.openMenuTarget,
+			"clickTools":      b.openMenuTarget,
+			"openExtension":   b.openExtension,
+			"clickHelp":       b.openMenuTarget,
+			"hoverMenuTarget": b.hoverMenuTarget,
+			"clickToggleGrid": b.clickToggleGrid,
+			"clickViewportDisplay": func(*document.Element) {
+				b.hidePopups()
+				if open := b.handler.StageView().OnOpenDisplay; open != nil {
+					open()
+				}
+			},
 			"clickScreenshot":          b.clickScreenshot,
 			"clickWorkspace":           b.clickWorkspace,
 			"clickNewStage":            b.clickNewStage,
@@ -272,9 +278,11 @@ func (b *MenuBar) showPopup(target, pop *document.Element) {
 		entry.InnerLabel().SetText(label)
 	}
 	if pop.Attribute("id") == "viewPopup" {
+		display, _ := b.doc.GetElementById("viewportDisplay")
+		display.UI.SetVisibility(b.handler.StageView().OnOpenDisplay != nil)
 		grid, _ := b.doc.GetElementById("toggleGrid")
 		label := "Show Grid"
-		if b.handler.Settings().ShowGrid {
+		if b.handler.StageView().IsGridVisible() {
 			label = "Hide Grid"
 		}
 		grid.InnerLabel().SetText(label)
@@ -633,7 +641,7 @@ func (b *MenuBar) clickCloseEditor(*document.Element) {
 
 func (b *MenuBar) clickToggleGrid(e *document.Element) {
 	defer tracing.NewRegion("MenuBar.clickToggleGrid").End()
-	visible := !b.handler.Settings().ShowGrid
+	visible := !b.handler.StageView().IsGridVisible()
 	b.handler.SetGridVisible(visible)
 	if lbl := e.InnerLabel(); lbl != nil {
 		if visible {

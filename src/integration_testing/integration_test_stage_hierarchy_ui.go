@@ -219,8 +219,8 @@ func stageHierarchyToggleIcon(hasChildren bool) string {
 func stageHierarchyNoopFuncs() map[string]func(*document.Element) {
 	noop := func(*document.Element) {}
 	names := []string{
-		"setTool", "toggleGrid", "toggleSplit", "maximizeViewport", "openContent",
-		"toggleViewMenu", "toggleCompare", "viewAction", "previewView", "leaveView",
+		"setTool", "stopViewportTool", "toggleGrid", "toggleSplit", "maximizeViewport", "openContent",
+		"toggleViewMenu", "toggleDisplay", "toggleCompare", "viewAction", "previewView", "leaveView",
 		"togglePropertyGroup", "pinDetails", "foldHierarchy", "addEntity", "toggleShelf",
 		"toggleFilters", "closeFilters", "setShelfView", "toggleMeshEntry",
 		"openLogWindow", "closePopup", "rightClickLogEntry",

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+<head>
+ <link rel="stylesheet" href="kaiju:theme" />
+ <link rel="stylesheet" href="editor/ui/workspace/stage_workspace_panels.css" />
+ <style>
+ body {color:#F4F4F5;font-size:13px;}
+ #displayPanel {position:absolute;top:82px;right:calc(var(--stage-details) + 8px);width:308px;height:calc(100% - var(--stage-shelf) - 106px);max-height:434px;overflow-y:auto;
+   background-color:#272523;border:1px solid #595451;border-radius:8px;padding:12px;z-index:22;}
+ #displayPanel.wide {right:12px;}
+ #displayPanel.lighting {left:324px;top:52px;height:calc(100% - 110px);max-height:378px;}
+ .row {display:flex;align-items:center;width:100%;height:27px;gap:5px;}
+ label {width:133px;}
+ .checks label {width:65px;}
+ .title {font-size:16px;width:222px;font-weight:600;}
+ .hint {width:100%;color:#D8BCAB;font-size:12px;height:36px;}
+ #displayState {height:20px;}
+ button {width:89px;height:24px;padding:0;font-size:12px;}
+ button.wide {width:136px;}
+ button.active {background-color:#682A2D;border-color:#A4544B;}
+ button.active:hover {background-color:#881E1E;}
+ #displayClose {width:50px;}
+ input[type="number"],select {width:137px;height:24px;color:#F4F4F5;font-size:12px;border:1px solid #494644;padding:3px;background-color:#1B1A1A;}
+ input[type="checkbox"] {width:17px;height:17px;}
+ .rgb label {width:66px;}
+ .rgb input {width:55px;}
+ .swatch {width:26px;height:23px;cursor:pointer;border:1px solid #908680;border-radius:4px;}
+ .section {width:100%;height:auto;margin-top:6px;}
+ .hidden {display:none;}
+ </style>
+</head>
+<body>
+ <div id="displayPanel" {{if .Lighting}}class="lighting"{{end}}>
+ <div class="row"><label class="title">Viewport Display</label><button id="displayClose" onclick="close">Close</button></div>
+ <div class="hint" id="displayState">Editor only</div>
+ {{if not .Lighting}}
+ <div class="row"><button onclick="preset" data-preset="editing" id="editing">Editing</button><button onclick="preset" data-preset="modeling" id="modeling">Modeling</button><button onclick="preset" data-preset="production" id="production">Production</button></div>
+ <div class="row"><button class="wide active" onclick="gridTab" id="gridTab">Grid</button><button class="wide" onclick="skyTab" id="environmentTab">Environment</button></div>
+ {{end}}
+ <div class="section" id="gridFields">
+ <div class="row checks"><input type="checkbox" id="gridVisible" onchange="edit" /><label>Grid</label><input type="checkbox" id="axes" onchange="edit" /><label>Axes</label><input type="checkbox" id="helpers" onchange="edit" /><label>Helpers</label></div>
+ <div class="row"><label>Contrast</label><select id="contrast" onchange="edit"></select></div>
+ <div class="row rgb"><label>Grid RGB</label><div class="swatch" onclick="pickColor" id="gridSwatch" title="Pick custom grid color"></div>{{range $i := count 3}}<input type="number" id="gridColor{{$i}}" onchange="edit" />{{end}}</div>
+ <div class="row"><label>Opacity (0–1)</label><input id="opacity" type="number" onchange="edit" /></div>
+ <div class="row"><label>Spacing mode</label><select id="scale" onchange="edit"></select></div>
+ <div class="row"><label>Fixed step (m)</label><input id="spacing" type="number" onchange="edit" /></div>
+ <div class="row"><label>Major divisions</label><input id="majorDivisions" type="number" onchange="edit" /></div>
+ <div class="row"><label>Width (px)</label><input id="thickness" type="number" onchange="edit" /></div>
+ <div class="row"><label>Axis opacity (0–1)</label><input id="axisOpacity" type="number" onchange="edit" /></div>
+ <div class="row"><button class="wide" id="gridSave" onclick="saveGrid">Save grid defaults</button><button class="wide" id="gridReset" onclick="resetGrid">Restore grid</button></div>
+ </div>
+ {{if not .Lighting}}
+ <div class="section hidden" id="environmentFields">
+ <div class="row"><label>Background</label><select id="background" onchange="edit"></select></div>
+ <div class="row rgb"><label>Color RGB</label><div class="swatch" onclick="pickColor" id="skySwatch" title="Pick custom background"></div>{{range $i := count 3}}<input type="number" id="skyColor{{$i}}" onchange="edit" />{{end}}</div>
+ <div class="row"><label>Sky brightness (%)</label><input id="brightness" type="number" onchange="edit" /></div>
+ <div class="row"><label>Fog</label><input type="checkbox" id="fog" onchange="edit" /></div>
+ <div class="row"><label>Sun shafts</label><input type="checkbox" id="shafts" onchange="edit" /></div>
+ <div class="row"><label>Camera effects</label><input type="checkbox" id="cameraEffects" onchange="edit" /></div>
+ <div class="row"><button class="wide" id="resetEnvironment" onclick="resetEnvironment">Reset environment</button></div>
+ <div class="hint">These overrides only affect Stage. Lighting always shows the authored environment.</div>
+ </div>
+ {{end}}
+ </div>
+</body>
+</html>

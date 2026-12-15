@@ -113,6 +113,9 @@ Use `help` to look up a method's `effect` and usage. For example, ask for `anima
 | --- | --- |
 | `inspect` | `{"query":"animation.sample","params":{"id":"Lift","time":0.5}}` |
 | `execute` | `{"script":"return kaiju.animation.sample(kaiju.params())","params":{"id":"Lift","time":0.5}}` |
+| `inspect` in a session with `viewport.display` | `{"query":"viewport.display"}` returns configured and effective [display settings](automation.md#viewport-display). |
+| `execute` | `{"script":"kaiju.viewport.preset('modeling') return kaiju.viewport.configure{grid={opacity=.5}}","capture":{"target":"viewport"}}` |
+| `capture` | `{"target":"production"}` renders a clean stage snapshot independently of the session display. |
 | [Lighting](lighting.md) in a headless session | Use `inspect` with `{"query":"render.settings"}` and `capture` with `{"target":"production"}` for a lit Vulkan preview. |
 | `capture` in a headless session | `{"target":"material","time":0.5,"width":800,"height":500}` |
 

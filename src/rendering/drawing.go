@@ -618,7 +618,11 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 		if target != nil {
 			device.BlitTargetsToRenderTarget(drawnPasses, target, view)
 		} else {
-			device.BlitTargets(drawnPasses)
+			if view.Options.viewportDisplay() != nil {
+				device.blitViewTargets(drawnPasses, view)
+			} else {
+				device.BlitTargets(drawnPasses)
+			}
 		}
 		clear(drawnPasses)
 		scratch.drawn = drawnPasses[:0]
