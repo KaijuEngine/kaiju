@@ -9,7 +9,7 @@ import (
 	"kaijuengine.com/editor/authoring"
 )
 
-func TestStudioProductionExamples(t *testing.T) {
+func TestUIStudioProductionExamples(t *testing.T) {
 	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {
 		t.Skip("set KAIJU_TEST_VULKAN=1")
 	}

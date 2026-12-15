@@ -10,7 +10,7 @@ const reviewFixture = `<kui version="1">
 @media (max-width: 800px){.card:hover{ color: silver !important; }}</style>
 <body key="root"><div key="item" class="card" style="width:54px"><span key="text">Hello</span></div><div key="other">Other</div></body></kui>`
 
-func TestStudioReviewProtections(t *testing.T) {
+func TestUIStudioReviewProtections(t *testing.T) {
 	key := StudioProtection{Key: "item"}
 	prop := StudioProtection{Key: "item", Property: "color"}
 	rule := StudioProtection{Selector: ".card:hover"}
@@ -44,7 +44,7 @@ func TestStudioReviewProtections(t *testing.T) {
 	}
 }
 
-func TestStudioReviewChanges(t *testing.T) {
+func TestUIStudioReviewChanges(t *testing.T) {
 	after := strings.NewReplacer("Hello", "World", "silver", "red", "54px", "19px").Replace(reviewFixture)
 	changes, err := StudioChanges(reviewFixture, after)
 	if err != nil || len(changes) != 3 {

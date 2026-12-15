@@ -12,7 +12,7 @@ import (
 	"kaijuengine.com/editor/authoring"
 )
 
-func TestStudioSuitePersistence(t *testing.T) {
+func TestUIStudioSuitePersistence(t *testing.T) {
 	_, o := contentProject(t)
 	files := o.Current.Files
 	const asset = "screen"
@@ -70,7 +70,7 @@ u.scenario{revision=d.revision,suiteRevision=suite.suiteRevision,scenario={
 name="Small",view={width=320,height=180,dpr=1},data={label="Inventory"},
 requirements={{kind="visible",path="root/title"}}}}`
 
-func TestStudioScenarioSession(t *testing.T) {
+func TestUIStudioScenarioSession(t *testing.T) {
 	root, o := contentProject(t)
 	h := Session("headless", o, Permissions{Save: true}).Handler()
 	run(t, h, studioCreate+`ui.save{data={label="Demo"}}`)
@@ -117,7 +117,7 @@ func TestStudioScenarioSession(t *testing.T) {
 	}
 }
 
-func TestStudioScenarioVulkan(t *testing.T) {
+func TestUIStudioScenarioVulkan(t *testing.T) {
 	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {
 		t.Skip("set KAIJU_TEST_VULKAN=1")
 	}

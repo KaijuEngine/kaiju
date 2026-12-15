@@ -7,7 +7,7 @@ import (
 	"kaijuengine.com/engine/ui/kui"
 )
 
-func TestStudioComponentNavigation(t *testing.T) {
+func TestUIStudioComponentNavigation(t *testing.T) {
 	root := fixture(t)
 	write(t, root, "Content/.kaiju.json", `{"id":"content","files":{"Card.kui":{"id":"c"},"Base.css":{"id":"b"}}}`)
 	write(t, root, "Content/Base.css", "body{color:red}")
@@ -58,7 +58,7 @@ func TestStudioComponentNavigation(t *testing.T) {
 	}
 }
 
-func TestStudioNestedSave(t *testing.T) {
+func TestUIStudioNestedSave(t *testing.T) {
 	root := fixture(t)
 	write(t, root, "Content/.kaiju.json", `{"id":"content","files":{"Parts.kui":{"id":"p"},"Badge.kui":{"id":"b"},"Ink.css":{"id":"ink"}}}`)
 	write(t, root, "Content/Parts.kui", `<kui version="1"><prop name="label" type="string"/><body key="parts"><use key="badge" src="b" text="{label}"/></body></kui>`)

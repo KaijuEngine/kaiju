@@ -17,7 +17,7 @@ const studioCreate = `local ui=kaiju.ui
   <body key="root"><div key="title" class="heading">{label}</div></body></kui>]]}
 `
 
-func TestStudioLayerSession(t *testing.T) {
+func TestUIStudioLayerSession(t *testing.T) {
 	_, o := contentProject(t)
 	h := Session("headless", o, Permissions{}).Handler()
 	run(t, h, studioCreate+`local updated=ui.patch{revision=d.revision,edits={
@@ -29,7 +29,7 @@ func TestStudioLayerSession(t *testing.T) {
     assert(ui.undo{revision=updated.revision}.revision==d.revision)`)
 }
 
-func TestStudioSession(t *testing.T) {
+func TestUIStudioSession(t *testing.T) {
 	root, o := contentProject(t)
 	h := Session("headless", o, Permissions{}).Handler()
 	run(t, h, studioCreate+`assert(ui.inspect{key="title"}.nodes[1].tag=="div")
@@ -77,7 +77,7 @@ func TestStudioSession(t *testing.T) {
 	}
 }
 
-func TestStudioMCPPersistence(t *testing.T) {
+func TestUIStudioMCPPersistence(t *testing.T) {
 	root, o := contentProject(t)
 	h := Session("headless", o, Permissions{Save: true}).Handler()
 	run(t, h, studioCreate+`ui.save{revision=d.revision,data={label="Test"}}`)

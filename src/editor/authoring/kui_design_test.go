@@ -7,7 +7,7 @@ import (
 	"kaijuengine.com/engine/ui/kui"
 )
 
-func TestDesignScopes(t *testing.T) {
+func TestUIStudioDesignScopes(t *testing.T) {
 	s := studioFixture(t, open(t, fixture(t), ""), kui.Blank)
 	edits := []StudioEdit{
 		{Op: "rule", Key: "root", Name: "padding", MaxWidth: 720, Value: "8px"},
@@ -41,7 +41,7 @@ func TestDesignScopes(t *testing.T) {
 	}
 }
 
-func TestDesignPreservesSource(t *testing.T) {
+func TestUIStudioDesignPreservesSource(t *testing.T) {
 	const source = `<kui version="1"><style>/*a*/ @media (max-width:720px) { .team:hover { color: /*brand*/ blue !important; } }</style><body key="root" style="opacity:.4; gap:8px"></body></kui>`
 	s := studioFixture(t, open(t, fixture(t), ""), source)
 	edits := []StudioEdit{
@@ -67,7 +67,7 @@ func TestDesignPreservesSource(t *testing.T) {
 	}
 }
 
-func TestDesignPromotesInlineForState(t *testing.T) {
+func TestUIStudioDesignPromotesInlineForState(t *testing.T) {
 	const source = `<kui version="1"><body key="root"><button key="shop" style="opacity:.5; padding:10px">Buy</button></body></kui>`
 	s := studioFixture(t, open(t, fixture(t), ""), source)
 	if err := s.Patch(s.Revision(), []StudioEdit{{Op: "rule", Key: "shop", Name: "opacity", State: "hover", Value: "1"}}); err != nil {
@@ -82,7 +82,7 @@ func TestDesignPromotesInlineForState(t *testing.T) {
 	}
 }
 
-func TestDesignReusedLayerKeys(t *testing.T) {
+func TestUIStudioDesignReusedLayerKeys(t *testing.T) {
 	for _, duplicate := range []bool{false, true} {
 		key := "card"
 		makeCard := StudioEdit{Op: "insert", Parent: "root", Value: `<div key="card"/>`}

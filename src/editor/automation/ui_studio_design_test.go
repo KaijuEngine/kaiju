@@ -2,7 +2,7 @@ package automation
 
 import "testing"
 
-func TestStudioDesignSession(t *testing.T) {
+func TestUIStudioDesignSession(t *testing.T) {
 	_, o := contentProject(t)
 	h := Session("headless", o, Permissions{}).Handler()
 	run(t, h, studioCreate+`local next=ui.patch{revision=d.revision,edits={

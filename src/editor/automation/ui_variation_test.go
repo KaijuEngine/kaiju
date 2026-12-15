@@ -9,7 +9,7 @@ import (
 	"kaijuengine.com/editor/authoring"
 )
 
-func TestStudioVariationSession(t *testing.T) {
+func TestUIStudioVariationSession(t *testing.T) {
 	_, o := contentProject(t)
 	h := Session("headless", o, Permissions{}).Handler()
 	fail := func(script, part string) {
@@ -59,7 +59,7 @@ func TestStudioVariationSession(t *testing.T) {
 	run(t, other, `assert(#kaiju.ui.variations()==0)`)
 }
 
-func TestStudioVariationProtection(t *testing.T) {
+func TestUIStudioVariationProtection(t *testing.T) {
 	_, o := contentProject(t)
 	h := Session("headless", o, Permissions{Save: true}).Handler()
 	run(t, h, studioCreate+`ui.save{data={label="Hello"}}`)
@@ -111,7 +111,7 @@ func (l *studioLiveReview) Invoke(ctx context.Context, name string, args Args) (
 	}
 	return l.Offline.Invoke(ctx, name, args)
 }
-func TestStudioVariationLive(t *testing.T) {
+func TestUIStudioVariationLive(t *testing.T) {
 	_, o := contentProject(t)
 	doc, err := authoring.NewStudio(o.Current, "Content/UI/Menu.kui", `<kui version="1"><body key="root"><div key="title">Hello</div></body></kui>`)
 	if err != nil {

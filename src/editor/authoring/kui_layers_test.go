@@ -8,7 +8,7 @@ import (
 	"kaijuengine.com/engine/ui/kui"
 )
 
-func TestStudioDuplicateLayers(t *testing.T) {
+func TestUIStudioDuplicateLayers(t *testing.T) {
 	const source = `<kui version="1"><prop name="text" type="string" default="hello"/>
 <body key="root">
 <div key="card" title=" key='fake'" id="panel">
@@ -45,7 +45,7 @@ func TestStudioDuplicateLayers(t *testing.T) {
 	}
 }
 
-func TestStudioLayerEditAtomicity(t *testing.T) {
+func TestUIStudioLayerEditAtomicity(t *testing.T) {
 	const source = `<kui version="1"><body key="root"><span key="title"/></body></kui>`
 	s := studioFixture(t, open(t, fixture(t), ""), source)
 	duplicate := StudioEdit{Op: "duplicate", Keys: []string{"title"}}
@@ -66,7 +66,7 @@ func TestStudioLayerEditAtomicity(t *testing.T) {
 	}
 }
 
-func TestStudioDuplicatePrivateStyles(t *testing.T) {
+func TestUIStudioDuplicatePrivateStyles(t *testing.T) {
 	s := studioFixture(t, open(t, fixture(t), ""), `<kui version="1"><style>.shared {font-size: 22px}</style><body key="root"><span key="title" class="shared"/></body></kui>`)
 	if err := s.Patch(s.Revision(), []StudioEdit{
 		{Op: "rule", Key: "title", Name: "color", Value: "red"},
@@ -85,7 +85,7 @@ func TestStudioDuplicatePrivateStyles(t *testing.T) {
 	}
 }
 
-func TestStudioGroupLayers(t *testing.T) {
+func TestUIStudioGroupLayers(t *testing.T) {
 	const source = `<kui version="1"><body key="root"><b key="a"/><div key="b"><span key="nested"/></div><i key="c"/><div key="group"/></body></kui>`
 	tree, err := kui.Parse(source)
 	if err != nil {

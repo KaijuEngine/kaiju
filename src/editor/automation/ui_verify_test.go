@@ -18,7 +18,7 @@ func verificationCase() StudioScenario {
 	return StudioScenario{Name: "Small", View: StudioView{Width: 320, Height: 180, DPR: 1.5}}
 }
 
-func TestStudioVerifyGuards(t *testing.T) {
+func TestUIStudioVerifyGuards(t *testing.T) {
 	base := verificationCase()
 	if err := base.Validate(); err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestStudioVerifyGuards(t *testing.T) {
 	}
 }
 
-func TestStudioVerifyRequirements(t *testing.T) {
+func TestUIStudioVerifyRequirements(t *testing.T) {
 	m := func(x float64) Args {
 		return Args{"rect": Args{"x": x, "y": 20.0, "width": 60.0, "height": 30.0}, "styles": Args{"opacity": "1"}, "hit": true, "opacity": 1.0, "control": true, "named": true, "active": true, "reachable": true}
 	}
@@ -89,7 +89,7 @@ func TestStudioVerifyRequirements(t *testing.T) {
 	}
 }
 
-func TestStudioVerifyImage(t *testing.T) {
+func TestUIStudioVerifyImage(t *testing.T) {
 	encode := func(width int, rgba color.NRGBA) []byte {
 		img := image.NewNRGBA(image.Rect(0, 0, width, 1))
 		img.SetNRGBA(0, 0, rgba)
@@ -120,7 +120,7 @@ func TestStudioVerifyImage(t *testing.T) {
 	}
 }
 
-func TestStudioVerifyVulkan(t *testing.T) {
+func TestUIStudioVerifyVulkan(t *testing.T) {
 	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {
 		t.Skip("set KAIJU_TEST_VULKAN=1")
 	}

@@ -9,7 +9,7 @@ import (
 	"kaijuengine.com/engine/ui/kui"
 )
 
-func TestStudioUIArchive(t *testing.T) {
+func TestUIStudioArchive(t *testing.T) {
 	p := guidProject(t)
 	root := p.FileSystem()
 	t.Chdir(root.Name())

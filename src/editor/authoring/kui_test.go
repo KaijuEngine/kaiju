@@ -20,7 +20,7 @@ func studioFixture(t *testing.T, d *Document, source string) *StudioDocument {
 	return s
 }
 
-func TestStudioSourcePatch(t *testing.T) {
+func TestUIStudioSourcePatch(t *testing.T) {
 	const original = `<kui version="1">
 <style>/* token */ .cost { color: pink; color : /*use*/ red !important; --X: 1; }
 @media (max-width: 600px) { .cost { color: blue } }</style>
@@ -67,7 +67,7 @@ func TestStudioSourcePatch(t *testing.T) {
 	}
 }
 
-func TestStudioRejectsBrokenTransactions(t *testing.T) {
+func TestUIStudioRejectsBrokenTransactions(t *testing.T) {
 	s := studioFixture(t, open(t, fixture(t), ""), kui.Blank)
 	for _, edit := range []StudioEdit{
 		{Op: "remove", Key: "root"},
@@ -87,7 +87,7 @@ func TestStudioRejectsBrokenTransactions(t *testing.T) {
 	}
 }
 
-func TestStudioSaveReopen(t *testing.T) {
+func TestUIStudioSaveReopen(t *testing.T) {
 	root := fixture(t)
 	d := open(t, root, "")
 	for _, name := range []string{"Content/../file.kui", "Content/file.html", "database/Hud.kui", "Content/Name:stream.kui"} {
@@ -143,7 +143,7 @@ func TestStudioSaveReopen(t *testing.T) {
 	}
 }
 
-func TestStudioDependencySnapshot(t *testing.T) {
+func TestUIStudioDependencySnapshot(t *testing.T) {
 	root := fixture(t)
 	write(t, root, "Content/.kaiju.json", `{"id":"content","files":{"Card.kui":{"id":"c"},"Base.css":{"id":"b"},"Icon.png":{"id":"i"}}}`)
 	write(t, root, "Content/Base.css", `body{color:red}`)
@@ -186,7 +186,7 @@ func TestStudioDependencySnapshot(t *testing.T) {
 	}
 }
 
-func TestStudioAssetImport(t *testing.T) {
+func TestUIStudioAssetImport(t *testing.T) {
 	root := fixture(t)
 	d := open(t, root, "")
 	write(t, root, "Card.kui", `<kui version="1"><body key="root"><script key="a"/></body></kui>`)

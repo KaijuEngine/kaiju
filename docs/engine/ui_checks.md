@@ -29,9 +29,9 @@ Pop-Location
 
 | Evidence | What to verify |
 | --- | --- |
-| `TestStudioProductionExamples` | Seven cases across five screens, rejection of a click attributed to the wrong inventory item, and exact source restoration after editing, saving, reopening and undoing a further edit on each screen. |
-| `TestStudioScenarioSession`, `TestStudioScenarioVulkan` | Run pinned fixtures, compare images and check the CI script's response to missing evidence. |
-| `TestStudioVariationSession`, `TestStudioVariationProtection`, `TestStudioVariationLive` | Review candidate changes, check protections and reject stale edits. |
+| `TestUIStudioProductionExamples` | Seven cases across five screens, rejection of a click attributed to the wrong inventory item, and exact source restoration after editing, saving, reopening and undoing a further edit on each screen. |
+| `TestUIStudioScenarioSession`, `TestUIStudioScenarioVulkan` | Run pinned fixtures, compare images and check the CI script's response to missing evidence. |
+| `TestUIStudioVariationSession`, `TestUIStudioVariationProtection`, `TestUIStudioVariationLive` | Review candidate changes, check protections and reject stale edits. |
 | `ui-studio` | Drive the live workspace with controller input, replay a pinned case, share an agent proposal, accept it and undo. |
 | `ui-game` | Click the route control in a running development fixture and match the action receipt to exactly one completed Go callback. |
 

@@ -410,9 +410,11 @@ jobs:
           KAIJU_TEST_VULKAN: '1'
         run: |
           go test -count=1 -tags=ai_driver ./engine/aidriver ./engine/ui/kui
+          go test -count=1 -tags=debug,editor,filedrop,rawsrc ./editor/editor_workspace/ui_workspace
+          # Shared editor packages use TestUIStudio for UI and TestStudio for materials.
           xvfb-run -a --server-args="-screen 0 1920x1080x24 -noreset" \
-            go test -count=1 -tags=debug,editor,filedrop,rawsrc -run '^Test(Studio|UIRender|UIPlay|Scenario)' \
-            ./editor/authoring ./editor/automation ./editor/editor_workspace/ui_workspace
+            go test -count=1 -tags=debug,editor,filedrop,rawsrc -run '^TestUI' \
+            ./editor/authoring ./editor/automation ./editor/project ./editor
 
       - name: Test VFX simulation, allocation budgets and preset validation
         working-directory: src
@@ -478,6 +480,31 @@ jobs:
           name: kaiju-editor-linux
           path: kaiju
           retention-days: 7
+
+  # Run production material probes on the newer Mesa stack independently of UI Studio.
+  material-studio:
+    name: Material Studio (Linux Vulkan)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: src/go.sum
+      - name: Install software Vulkan and shader tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y glslc spirv-tools mesa-vulkan-drivers libvulkan1 vulkan-validationlayers \
+            libx11-6 libxcursor1 libxrandr2 xvfb xauth
+      - name: Test Material Studio authoring, automation and production probes
+        working-directory: src
+        env:
+          KAIJU_TEST_VULKAN: '1'
+        run: |
+          glslc --version
+          xvfb-run -a --server-args="-screen 0 1920x1080x24 -noreset" \
+            go test -count=1 -tags=debug,editor,filedrop,rawsrc -run '^TestStudio' \
+            ./editor/authoring ./editor/automation
 
   # Multi-GPU scenario testing - tests with different GPU profiles using Lavapipe
   gpu-scenario-matrix:
