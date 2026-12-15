@@ -3,6 +3,7 @@ package rendering
 import (
 	"runtime"
 	"testing"
+	"unsafe"
 
 	vk "kaijuengine.com/rendering/vulkan"
 )
@@ -56,6 +57,46 @@ func TestRayIdleTopSlotRetirement(t *testing.T) {
 	empty(1, 0)
 	empty(0, 0)
 	runtime.KeepAlive(mesh)
+}
+
+func TestRayIdleTopSeparateBuildBuffers(t *testing.T) {
+	g := new(GPUDevice)
+	g.LogicalDevice.Handle = unsafe.Pointer(new(byte))
+	var s rayAccel
+	defer s.destroy(g)
+	const top = rayCompactBudget
+	const input, scratch = 5 << 20, 6 << 20
+	f := &s.frames[0]
+	f.top.backing.allocated, f.input.allocated, f.scratch.allocated = top, input, scratch
+	f.previous = make([]vk.AccelerationStructureInstanceKHR, 1, 8)
+	s.frames[1].input.allocated = 256
+	empty := func() {
+		t.Helper()
+		if handle, err := s.build(g, nil, 0, nil); handle != nil || err != nil {
+			t.Fatalf("empty build returned %v, %v", handle, err)
+		}
+	}
+	empty()
+	if f.top.backing.allocated != top || f.input != (rayBuffer{}) || f.scratch != (rayBuffer{}) ||
+		s.stats.RetirementBytes != input+scratch || s.stats.Bytes != top+input+scratch+256 {
+		t.Fatal("first visit did not isolate the build buffers", s.stats)
+	}
+	if f.canRefit(f.previous[:1]) || len(f.previous) != 0 || cap(f.previous) != 8 {
+		t.Fatal("return could bypass build buffer allocation, or lost CPU capacity")
+	}
+	s.retirement.drain()
+	if s.bytes() != top+256 {
+		t.Fatal("first batch released another slot or retained detached storage")
+	}
+	empty()
+	if f.top != (rayStructure{}) || s.stats.RetirementBytes != top || s.stats.Bytes != top+256 {
+		t.Fatal("second visit did not retire the TLAS", s.stats)
+	}
+	s.retirement.drain()
+	empty()
+	if s.stats.Bytes != 256 || s.stats.RetirementBytes != 0 || s.frames[1].input.allocated != 256 {
+		t.Fatal("repeated visit touched the wrong slot or retained memory", s.stats)
+	}
 }
 
 func TestRayIdleTopSteadyState(t *testing.T) {

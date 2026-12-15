@@ -354,6 +354,13 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 
 	// A cold cut builds a full batch and a short tail in one command
 	// buffer. Distinct mesh identities share the test input buffers.
+	// Reserve an oversized TLAS to exercise a quick return between the
+	// two stages of retirement without requiring a huge test scene.
+	frame := &accel.frames[slot]
+	if err := frame.top.ensure(g, rayCompactBudget, vulkan_const.AccelerationStructureTypeTopLevelKHR); err != nil {
+		t.Fatal(err)
+	}
+	reserved := frame.top.handle
 	batch := make([]rayInstance, rayBLASBatchLimit+3)
 	for i := range batch {
 		batch[i] = rayInstance{mesh: &Mesh{MeshId: mesh.MeshId}, model: matrix.Mat4Identity()}
@@ -362,8 +369,14 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 	record(batch, len(batch), 1)
 	record(batch, 0, 0)
 	record(nil, 0, 0)
+	if frame.top.handle != reserved || frame.input.handle != nil || frame.scratch.handle != nil {
+		t.Fatal("expected only the large TLAS to survive the first empty visit")
+	}
 	batch[0].model[12] = -1
 	record(batch, 0, 1)
+	if frame.top.handle != reserved || frame.input.mapped == nil || frame.scratch.address == 0 {
+		t.Fatal("return did not repopulate TLAS build buffers")
+	}
 	if accel.stats.WarmHits != len(batch) {
 		t.Fatalf("expected all %d batched structures on return, got %+v", len(batch), accel.stats)
 	}

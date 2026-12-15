@@ -4,6 +4,7 @@ package integration_testing
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
@@ -30,7 +31,44 @@ func TestJungleRayRecordingReports(t *testing.T) {
 			t.Fatal("KAIJU_JUNGLE_RECORD_TARGET_MS must be a positive finite number")
 		}
 	}
-	a, b := readJungleRayRun(t, base), readJungleRayRun(t, run)
+	checkJungleRecording(t, readJungleRayRun(t, base), readJungleRayRun(t, run), target)
+}
+
+// KAIJU_JUNGLE_RECORD_SERIES is a native path list containing one control
+// followed by at least two launches of the same candidate. No launch or
+// individual frame may be hidden by averaging or taking the median.
+func TestJungleRayRecordingSeries(t *testing.T) {
+	dirs := filepath.SplitList(os.Getenv("KAIJU_JUNGLE_RECORD_SERIES"))
+	if len(dirs) == 0 {
+		t.Skip("set KAIJU_JUNGLE_RECORD_SERIES to the control and candidate traversal directories")
+	}
+	if len(dirs) < 3 {
+		t.Fatal("expected a control and at least two independent candidate launches")
+	}
+	control := readJungleRayRun(t, dirs[0])
+	// Reject duplicate reports even if they were copied to separate paths.
+	timings := func(r *jungleWalkReport) (record [144]float64) {
+		for i := range r.Frames {
+			record[i] = r.Frames[i].GPU.RecordMS
+		}
+		return record
+	}
+	seen := map[[144]float64]string{timings(control): dirs[0]}
+	for _, dir := range dirs[1:] {
+		t.Run(filepath.Base(dir), func(t *testing.T) {
+			run := readJungleRayRun(t, dir)
+			record := timings(run)
+			if other, ok := seen[record]; ok {
+				t.Fatalf("repeated recording timings in %q and %q", dir, other)
+			}
+			seen[record] = dir
+			checkJungleRecording(t, control, run, 6)
+		})
+	}
+}
+
+func checkJungleRecording(t *testing.T, a, b *jungleWalkReport, target float64) {
+	t.Helper()
 	checkJungleRaySettings(t, a, b)
 	if a.SourceSHA256 == "" || a.SourceSHA256 != b.SourceSHA256 || a.Lighting != b.Lighting ||
 		a.ShadowMode != b.ShadowMode || a.ClusteredLighting != b.ClusteredLighting || a.Warmup != b.Warmup ||
@@ -95,9 +133,18 @@ func TestJungleRayRecordingReports(t *testing.T) {
 				t.Fatalf("run %d pose %d: incomplete warm return %+v", k, i, s)
 			}
 		}
-		worst := logJungleRecording(t, k, r.Frames[aerial-1].RayTracing, r.Frames[aerial:revisit])
-		if k == 1 && target > 0 && worst.GPU.RecordMS >= target {
-			t.Errorf("candidate aerial recording peaked at %g ms at pose %d, expected under %g ms", worst.GPU.RecordMS, worst.Pose, target)
+		frames := r.Frames[aerial:revisit]
+		logJungleRecording(t, k, r.Frames[aerial-1].RayTracing, frames)
+		if k == 1 && target > 0 {
+			for _, i := range jungleRecordingOverruns(frames, target) {
+				f := &frames[i]
+				t.Errorf("candidate pose %d recorded in %g ms, expected under %g ms (fence %.3f, submit %.3f, GPU %.3f, wall %.3f)",
+					f.Pose, f.GPU.RecordMS, target, f.GPU.FenceMS, f.GPU.SubmitMS, f.GPU.GPUMS, f.WallMS)
+				if s := f.RayTracing; s != nil {
+					t.Logf("pose %d: %d copies, %d pending copy bytes, %d retirement bytes, %d acceleration bytes",
+						f.Pose, s.BLASCompactions, s.CompactionBytes, s.RetirementBytes, s.AccelerationBytes)
+				}
+			}
 		}
 		if enabled {
 			last := r.Frames[revisit-1].RayTracing
@@ -150,7 +197,17 @@ func jungleMaintenancePeak(previous *rendering.RayTracingStats, frames []jungleT
 	return peak
 }
 
-func logJungleRecording(t *testing.T, run int, previous *rendering.RayTracingStats, frames []jungleTraversalFrame) *jungleTraversalFrame {
+func jungleRecordingOverruns(frames []jungleTraversalFrame, target float64) []int {
+	var over []int
+	for i := range frames {
+		if frames[i].GPU.RecordMS >= target {
+			over = append(over, i)
+		}
+	}
+	return over
+}
+
+func logJungleRecording(t *testing.T, run int, previous *rendering.RayTracingStats, frames []jungleTraversalFrame) {
 	n := len(frames)
 	record, wall := make([]float64, n), make([]float64, n)
 	var peakRecord, peakWall int
@@ -184,7 +241,22 @@ func logJungleRecording(t *testing.T, run int, previous *rendering.RayTracingSta
 	if peak := jungleMaintenancePeak(previous, frames); peak != nil {
 		logPeak("maintenance or following frame recording peak", peak)
 	}
-	return &frames[peakRecord]
+}
+
+func TestJungleRecordingOverruns(t *testing.T) {
+	var frames [40]jungleTraversalFrame
+	for i := range frames {
+		frames[i].GPU.RecordMS = 5.999999
+	}
+	if over := jungleRecordingOverruns(frames[:], 6); len(over) != 0 {
+		t.Fatal("rounded a passing time up to the limit", over)
+	}
+	frames[0].GPU.RecordMS = 6
+	frames[4].GPU.RecordMS = 6.000001
+	frames[39].GPU.RecordMS = 6.5
+	if over := jungleRecordingOverruns(frames[:], 6); !slices.Equal(over, []int{0, 4, 39}) {
+		t.Fatal("expected every overrun including the cut, equality and the final idle pose", over)
+	}
 }
 
 func TestJungleMaintenancePeak(t *testing.T) {

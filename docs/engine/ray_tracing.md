@@ -139,7 +139,9 @@ Idle storage is capped at the smaller of 256 MiB and 1/48 of the largest device-
 
 On supported devices the renderer queries compact sizes for up to 512 static BLAS per submission. It reads the results after the existing frame fence without an additional wait. Once the last active reference retires, a frame with no BLAS builds or refits can attempt up to 12 compact copies with at most 8 MiB of destination storage. Missing commands, unavailable results, oversized copies and allocation failures leave the original geometry usable. A returning camera can use the compact address on the next submission. The old allocation remains alive until the copy fence passes.
 
-After two consecutive visits with no ray instances, a frame slot releases its top-level structure, instance buffer and scratch buffer. The CPU keeps capacity for repacking on return. Once the owning GPU fence passes, the render thread can hand those allocations, completed copy sources and any remaining mesh upload and scratch buffers from an empty slot to a background worker for destruction. Only the render thread changes scene ownership, records copies and publishes new addresses. A camera return never needs to wait for the worker to prepare geometry.
+After two consecutive visits with no ray instances, a frame slot releases its top-level structure. For a TLAS of at least 8 MiB the slot releases its instance and scratch buffers on the first empty visit. Smaller slots release all three allocations together on the second visit. A quick return between visits to a large slot reuses the TLAS storage and reacquires the build buffers. An empty visit clears the previous instance list, so this return always builds a fresh TLAS from the cached mesh addresses. The CPU keeps capacity for repacking.
+
+Once the owning GPU fence passes, the render thread can hand those allocations, completed copy sources and any remaining mesh upload and scratch buffers from an empty slot to a background worker for destruction. Only the render thread changes scene ownership, records copies and publishes new addresses. A camera return never needs to wait for the worker to prepare geometry.
 
 The worker starts on the first eligible release. It accepts up to 32 queued allocations with a 64 MiB limit across queued and in-progress frees. Larger releases and overflow run synchronously. The render thread signals the batch after the presentation call returns. Starting frees earlier can stall recording or presentation on the driver. If the previous batch is still busy when recording starts, the renderer defers optional compaction. It skips a large batch on the first empty visit to a slot. When the slot's top-level structure alone occupies at least the 8 MiB copy budget, the renderer defers copies on both the grace visit and the release visit. The original mesh structures stay available for immediate reuse. Under allocation pressure, required allocations can drain pending frees and retry before evicting reusable geometry. Device teardown joins the worker before releasing the Vulkan device. Raster-only launches skip the compaction entry points, queries, worker and maintenance.
 
@@ -247,6 +249,38 @@ $env:KAIJU_JUNGLE_RECORD_RUN = "$PWD\..\.cache\jungle-rays\after"
 go test -tags="debug,editor,filedrop,rawsrc" ./integration_testing -run '^TestJungleRayRecordingReports$' -count=1 -v
 go run ./tools/jungle/cmd/junglecheck -baseline $env:KAIJU_JUNGLE_RECORD_BASELINE -candidate $env:KAIJU_JUNGLE_RECORD_RUN -require-zero
 ```
+
+For a repeated 6 ms check, use `c2623b5e9` as the control and supply two or more independent candidate launches. The series fails on any aerial frame at or above 6 ms. It also checks memory and reuse on every launch and rejects repeated copies of a timing log.
+
+```powershell
+$runs = "$PWD\..\.cache\jungle-rays"
+$env:KAIJU_JUNGLE_RECORD_SERIES = @("$runs\before", "$runs\after1", "$runs\after2", "$runs\after3") -join [IO.Path]::PathSeparator
+go test -tags="debug,editor,filedrop,rawsrc" ./integration_testing -run '^TestJungleRayRecordingSeries$' -count=1 -v
+```
+
+## Splitting large TLAS releases
+
+During the Jungle Ruins aerial cut, the control handed the driver about 27.11 MiB per slot at once. Instrumented runs showed individual memory frees lasting over 9 ms and overlapping command recording on the next frame. The split release hands off about 11.72 MiB of build buffers on the first empty visit and 15.39 MiB of TLAS storage on the second. Both batches use the existing worker after presentation. This adds no new waits, timing boundaries or work to the raster path.
+
+The control was `c2623b5e9`. The 1920 × 1080 tests used an RTX 4080 SUPER, 24 Go workers, adaptive Hi-Z, temporal AA, 180 warmup frames, 360 idle frames and 144 moving poses. Validation, pacing and extra moving captures were off. The CPU recording target covers poses 96–135, including the initial cut. Other legs include active geometry builds and can exceed 6 ms.
+
+| Advanced with dedicated pipeline | Control | Split release |
+|---|---:|---:|
+| Launches | 3 | 5 |
+| Aerial frames at or above 6 ms | 2 of 120 | 0 of 200 |
+| Worst recording across all aerial frames | 7.294 ms | 5.174 ms |
+| Median per-run recording peak | 6.521 ms | 4.881 ms |
+| Median recording at pose 100 | 6.521 ms | 1.647 ms |
+| Median aerial wall time p95 | 8.692 ms | 8.282 ms |
+| Median per-run aerial wall peak | 10.534 ms | 10.568 ms |
+| Median GPU acceleration time on return | 0.656 ms | 0.657 ms |
+| Settled acceleration storage at poses 116–135 | 89.667 MiB | 89.667 MiB |
+
+The five recording peaks were 5.1483, 4.8809, 4.5101, 4.7357 and 5.1737 ms. A Medium pair went from 6.0122 to 4.6549 ms and an Advanced compute-query run peaked at 5.2998 ms. Each traced run built 59 BLAS, compacted 217 and reused all 158 meshes on return at pose 136 with no rebuilds. Transient storage varies with driver completion. The median Advanced peak was 350.07 MiB on the control and 351.60 MiB with the split. Settled storage counts queued frees and excludes driver-private memory.
+
+All 13 timed launches recorded zero idle Go allocations and collections. The disabled pair reported no ray scene or ray GPU work. The compiled frame capture, compositing and presentation functions matched after normalizing relocation addresses.
+
+All 42 paired 1080p checkpoints and all 150 moving and still comparisons with Vulkan validation at 1280 × 720 passed. Maximum RGB RMSE was 0.327 on the 0–255 scale. The Vulkan tests on NVIDIA and AMD also checked a return between releases, including reuse of the original TLAS storage and recreation of both build buffers.
 
 ## Lighting diagnostics benchmark
 
