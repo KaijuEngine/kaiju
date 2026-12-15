@@ -105,6 +105,27 @@ func TestSelectionOutlineGroupsJoinHierarchiesAndSeparateObjects(t *testing.T) {
 	}
 }
 
+func TestRefreshSelectionOutlineAfterMeshChange(t *testing.T) {
+	manager := StageManager{}
+	parent := newSelectionOutlineTestEntity()
+	child := newSelectionOutlineTestEntity()
+	child.SetParent(&parent.Entity)
+	manager.SelectEntity(parent)
+	group := selectionOutlineGroup(parent)
+
+	for _, e := range []*StageEntity{parent, child} {
+		e.StageData.ShaderData = &shader_data_registry.ShaderDataStandard{}
+		manager.RefreshSelectionOutline(e)
+		if !shader_data_registry.StandardShaderDataFlagsTest(e.StageData.ShaderData,
+			shader_data_registry.ShaderDataStandardFlagOutline) || selectionOutlineGroup(e) != group {
+			t.Fatal("replacement mesh lost the selected hierarchy's outline")
+		}
+	}
+	if len(manager.Selection()) != 1 || !manager.IsSelected(parent) {
+		t.Fatal("refreshing the outline changed the selection")
+	}
+}
+
 func newSelectionOutlineTestEntity() *StageEntity {
 	entity := &StageEntity{}
 	entity.Init(nil)

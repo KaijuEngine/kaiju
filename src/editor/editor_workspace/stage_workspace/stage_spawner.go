@@ -631,6 +631,7 @@ func (w *StageWorkspace) setEntityMesh(e *editor_stage_manager.StageEntity, mesh
 	man.AddBVH(e)
 	man.RefitBVH(e)
 	e.StageData.ShaderData = newShaderData
+	man.RefreshSelectionOutline(e)
 	if !e.IsActive() {
 		e.StageData.ShaderData.Deactivate()
 	}
@@ -774,6 +775,7 @@ func (w *StageWorkspace) setEntityMaterial(e *editor_stage_manager.StageEntity, 
 		return true
 	}
 	e.StageData.ShaderData = next
+	w.stageView.Manager().RefreshSelectionOutline(e)
 	w.stageView.Manager().ClearPickingDrawing(e)
 	if !e.IsActive() {
 		e.StageData.ShaderData.Deactivate()

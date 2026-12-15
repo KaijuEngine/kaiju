@@ -308,6 +308,21 @@ func (m *StageManager) outlineGroupRoot(e *StageEntity) *StageEntity {
 	return root
 }
 
+// RefreshSelectionOutline restores the outline on a replacement mesh or
+// material without changing selection or recording a selection history entry.
+func (m *StageManager) RefreshSelectionOutline(e *StageEntity) {
+	root := m.outlineGroupRoot(e)
+	if m.IsSelected(root) {
+		e.setOutlineGroup(m.AssignPickID(root))
+	}
+}
+
+func (e *StageEntity) setOutlineGroup(group uint32) {
+	shader_data_registry.StandardShaderDataFlagsSet(
+		e.StageData.ShaderData, shader_data_registry.ShaderDataStandardFlagOutline)
+	shader_data_registry.StandardShaderDataOutlineGroupSet(e.StageData.ShaderData, group)
+}
+
 func (m *StageManager) setShaderDataFlag(root *StageEntity) {
 	for _, icon := range m.markers.byEntity[root] {
 		icon.SetSelected(true)
@@ -315,10 +330,7 @@ func (m *StageManager) setShaderDataFlag(root *StageEntity) {
 	group := m.AssignPickID(m.outlineGroupRoot(root))
 	var procChildren func(e *StageEntity)
 	procChildren = func(e *StageEntity) {
-		shader_data_registry.StandardShaderDataFlagsSet(
-			e.StageData.ShaderData, shader_data_registry.ShaderDataStandardFlagOutline)
-		shader_data_registry.StandardShaderDataOutlineGroupSet(
-			e.StageData.ShaderData, group)
+		e.setOutlineGroup(group)
 		for i := range e.Children {
 			procChildren(EntityToStageEntity(e.Children[i]))
 		}

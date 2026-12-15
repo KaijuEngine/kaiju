@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"kaijuengine.com/editor/editor_controls"
+	"kaijuengine.com/editor/editor_settings"
+	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/matrix"
@@ -48,6 +50,40 @@ func TestStageViewportBoundsConvertsScreenBoxToLocalBottomArea(t *testing.T) {
 	want := matrix.NewVec4(50, 170, 150, 270)
 	if got != want {
 		t.Fatalf("local bottom area = %v, want %v", got, want)
+	}
+}
+
+func TestViewportIgnoresMeshPickerRelease(t *testing.T) {
+	view := stageViewWithTestWindow()
+	view.host = engine.NewHost("viewport selection", nil, nil)
+	view.host.Window = windowing.NewHeadless(800, 600)
+	view.transformMan.snapSettings = &editor_settings.SnapSettings{}
+	view.selectTool.Init(view.host, view)
+	view.stagePicking.Initialize(view)
+	entity := &editor_stage_manager.StageEntity{}
+	view.manager.SelectEntity(entity)
+	mouse := &view.host.Window.Mouse
+	mouse.MoveTo(400, 300, 800, 600)
+
+	// The picker handles the press while the workspace is blurred, then
+	// restores focus before the stage processes the release.
+	mouse.SetDown(hid.MouseButtonLeft)
+	mouse.EndUpdate()
+	mouse.SetUp(hid.MouseButtonLeft)
+	view.processViewportInteractions(nil)
+	if !view.manager.IsSelected(entity) {
+		t.Fatal("closing the mesh picker cleared the stage selection")
+	}
+
+	// An ordinary click on the empty viewport should still deselect.
+	mouse.EndUpdate()
+	mouse.SetDown(hid.MouseButtonLeft)
+	view.processViewportInteractions(nil)
+	mouse.EndUpdate()
+	mouse.SetUp(hid.MouseButtonLeft)
+	view.processViewportInteractions(nil)
+	if view.manager.HasSelection() {
+		t.Fatal("clicking empty space did not clear the stage selection")
 	}
 }
 
