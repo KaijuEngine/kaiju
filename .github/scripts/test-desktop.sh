@@ -5,7 +5,15 @@ set -euo pipefail
 # The standalone WGSL and GLSL compute outputs both run through Vulkan here.
 cp -R ../.github/scripts/naga "$RUNNER_TEMP/material-naga"
 npm ci --prefix "$RUNNER_TEMP/material-naga" --ignore-scripts --no-audit --no-fund
-NAGA_WASI="$RUNNER_TEMP/material-naga/node_modules/naga-wasi-cli/bin/naga.mjs" \
+
+# Git Bash prepends its UCRT runtime DLLs to PATH. Loading those alongside
+# MSYS2's MinGW64 lavapipe can corrupt the heap on the first compute dispatch.
+vulkan_path="$PATH"
+if [[ "$RUNNER_OS" == Windows ]]; then
+  loader="$(cygpath -u "$KAIJU_VULKAN_LOADER")"
+  vulkan_path="${loader%/*}:$PATH"
+fi
+PATH="$vulkan_path" NAGA_WASI="$RUNNER_TEMP/material-naga/node_modules/naga-wasi-cli/bin/naga.mjs" \
   KAIJU_REQUIRE_SHADER_TOOLS=1 KAIJU_TEST_VULKAN=1 \
   go test -count=1 -v ./materials ./rendering/materialbuild ./rendering/offscreen ./editor/authoring/materialstudio
 
