@@ -1,10 +1,10 @@
-# Optional hardware ray queries
+# Optional hardware ray tracing
 
-Kaiju uses Vulkan ray queries for soft directional, point and spot shadows, contact shadows and ambient occlusion (AO). Games use raster lighting by default.
+Kaiju uses Vulkan ray queries for soft directional, point and spot shadows, contact shadows and ambient occlusion (AO). Reflections and diffuse global illumination (GI) can use a dedicated Vulkan ray tracing pipeline or compute ray queries. Games use raster lighting by default.
 
 ## Enable in a game
 
-In [Lighting → Rays](lighting.md#rays), select a platform and optionally a stage, enable the effect and choose Low, Medium or High. Save and relaunch the game. The editor requests device support at startup so the main stage pane can preview changes live. A game requests support when a reachable profile on its platform needs it or when its startup settings request it. Profiles for other platforms do not cause a device upgrade.
+In [Lighting → Rays](lighting.md#rays), select a platform and optionally a stage, enable the effect and choose Low, Medium, High or Advanced. Save and relaunch the game. The editor requests device support at startup so the main stage pane can preview changes live. A game requests support when a reachable profile on its platform needs it or when its startup settings request it. Profiles for other platforms do not cause a device upgrade.
 
 For a code-only game, start with a preset and customize it before device creation.
 
@@ -15,11 +15,13 @@ import (
 )
 
 func init() {
-    profile, err := lighting.RayTracingPreset("medium")
+    profile, err := lighting.RayTracingPreset("advanced")
     if err != nil {
         panic(err)
     }
     settings := rendering.RayTracingProfile(profile)
+    settings.IndirectSamples = 1
+    settings.GIDistance = 6
     settings.MaxLights = 2
     settings.SunRadius = 0.005
     rendering.SetRayTracingDefaults(settings)
@@ -57,9 +59,10 @@ For a launch override set `KAIJU_RAY_TRACING` before starting the game.
 | `0` or `off` | Force raster lighting |
 | `1` or `auto` | Request contact shadows and AO at the short-range defaults |
 | `contact` or `ao` | Request just that effect with defaults |
-| `low`, `medium`, `high` | Request a production preset from the [quality table](lighting.md#rays) |
+| `low`, `medium`, `high`, `advanced` | Request a production preset from the [quality table](lighting.md#rays) |
+| `reflections` or `gi` | Enable just the named effect with denoising, animated geometry and foliage |
 
-Other nonempty values disable ray tracing.
+Other nonempty values disable ray tracing. Set `KAIJU_RAY_PIPELINE=0` to force compute queries for comparison. By default a game that requests reflections or GI tries `VK_KHR_ray_tracing_pipeline` if supported. If device negotiation, shader setup or the dispatch limits rule it out, the same effects run with queries. The pipeline setting alone never enables ray tracing.
 
 ## Check the result
 
@@ -69,7 +72,7 @@ enabled := device.LogicalDevice.RayQueriesEnabled()
 stats := device.RayTracingStats()
 ```
 
-`enabled` reports successful device negotiation. Read `stats` after rendering. It reports the latest recorded scene's instance count, unique bottom-level acceleration structures (BLAS), new BLAS builds, top-level builds or refits, allocated acceleration buffer bytes across all slots, output bytes and which effects were dispatched. `AnimatedInstances` and `BLASRefits` track deformation. `MaskedInstances` counts foliage placements. `MaskBytes` is the packed mask payload for one slot. `HistoryBytes` includes the raw visibility signal and both history buffers. These counters exclude driver-private allocations. Use `SetGPUTimingEnabled(true)` and `GPUTiming()` to inspect the completed `ray_build` and `ray_effects` pass intervals. The build interval includes synchronization and can be near zero on a cache hit.
+`enabled` reports successful device negotiation. Read `stats` after rendering. It reports the latest recorded scene's instance count, unique bottom-level acceleration structures (BLAS), new BLAS builds, top-level builds or refits, allocated acceleration buffer bytes across all slots, output bytes and which effects were dispatched. `AnimatedInstances` and `BLASRefits` track deformation. `MaskedInstances` counts foliage placements. `MaskBytes` is the packed mask payload for one slot. `HistoryBytes` includes the raw visibility signal and both history buffers. These counters exclude driver-private allocations. Use `SetGPUTimingEnabled(true)` and `GPUTiming()` to inspect the completed `ray_build`, `ray_effects` and `ray_indirect` pass intervals. The indirect interval covers both secondary effects and their filter. `stats.DedicatedPipeline` reports actual use for this frame. `device.LogicalDevice.RayPipelineEnabled()` reports device capability after negotiation. `Materials` counts packed records, which can be shared across consecutive identical placements. `MaterialBytes` counts a slot's index table, records, joint palettes and texture atlas. `IndirectHistoryBytes` and `IndirectOutputBytes` track the separate HDR filter. The build interval includes synchronization and can be near zero on a cache hit.
 
 An opt-in launch negotiates Vulkan 1.2 on a compatible 64-bit system with buffer device addresses, KHR acceleration structures, deferred host operations and ray queries. Unsupported adapters retain raster lighting. A failed optional device creation retries with the normal extensions. Incompatible G-buffer layouts, shader failures and allocation errors leave raster lighting in place and log a warning. The renderer retries after swapchain recreation. A launch with the feature off keeps Vulkan 1.1, skips ray-query procedure lookup, uses the original mesh buffer flags and allocates no ray scene, acceleration buffers, output buffer, descriptor pool or compute pipeline.
 
@@ -77,12 +80,22 @@ An opt-in launch negotiates Vulkan 1.2 on a compatible 64-bit system with buffer
 
 ### Lighting
 
-The primary game view or main editor stage pane resolves into opaque HDR color before temporal AA and post-processing. Other offscreen views and isolated UI keep raster lighting. Without nearby casters the pass is skipped. Effects fade over the last 10% of the receiver range. Dispatch replaces the corresponding screen-space terms to avoid applying them twice.
+The primary game view or main editor stage pane resolves into opaque HDR color before temporal AA and post-processing. Other offscreen views and isolated UI keep raster lighting. Without nearby casters the pass is skipped. Effects fade over the last 10% of the receiver range. Dispatch replaces the corresponding screen-space contact, AO and diffuse bounce terms to avoid applying them twice.
 
 - Set **Casts Shadows** on the lights. The first eligible directional light uses disk samples out to **Shadow reach**, then blends back to cascaded shadows near the receiver cutoff. A full directional shadow takes priority over a contact ray for the same sun. A caster beyond the ray reach may be absent from the near-field result.
 - Point and spot lights trace toward their source, with softness controlled by **Light radius**. The first eligible shadow-casting lights without a raster shadow map participate, up to **Max lights**. Other lights keep their existing lighting. A zero radius needs only one ray.
 - Stock PBR variants store six-bit shares of directional and local luminance in the existing G-buffer. Overlapping local lights share a visibility term weighted by their incident diffuse contribution. Colored or glossy lights can therefore lose tint accuracy. AO uses four hemisphere rays and the packed ambient share when available, otherwise an estimate of half the radiance.
 - **Denoise** combines nearby samples on compatible surfaces, reprojects history using the previous camera, rejects depth and normal mismatches and clamps old values to the current neighborhood. The history advances only on submission. Camera resets, view changes, profile changes and skipped frames invalidate it. Call `view.ResetTemporalHistory()` on a cut. Fast-moving objects can retain some noise because reprojection has no per-object motion vectors. The filter uses 20 bytes per pixel plus the 8-byte HDR resolve.
+
+### Reflections and global illumination
+
+Advanced starts with Medium lighting and adds both secondary effects. Each stock PBR receiver can trace a rough GGX reflection out to 12 m for roughness up to 0.65, and a cosine-weighted diffuse ray out to 6 m. Each defaults to strength 1 and one sample. Adjust `ReflectionDistance`, `ReflectionStrength`, `MaxRoughness`, `GIDistance`, `GIStrength` and `IndirectSamples` on the settings. Clear `Reflections` or `GlobalIllumination` to skip that effect.
+
+At the closest accepted triangle, the shader reads indexed vertex attributes and interpolates UVs, vertex colors and normals using barycentric coordinates. It reconstructs the tangent frame, applies the material tint and factors, and samples base color, normal, occlusion/roughness/metallic and emissive maps. Secondary textures use repeating bilinear RGBA8 tiles capped at 128 texels per dimension. Missing or unsupported formats use neutral defaults. Masked geometry uses the same cutout test as direct shadows.
+
+The hit contributes emission, approximate sky and ambient radiance, plus direct GGX lighting from the view's directional and selected local lights. Lights that cast shadows use inline visibility queries against the captured scene. Secondary shadows can miss blockers beyond that scene's bounds. The dedicated path uses ray generation, any-hit, closest-hit and miss shaders with one level of traversal. The compute path shares the material and lighting code.
+
+This is a one-bounce approximation. It adds nearby hit radiance to the raster result, so misses keep the environment and reflection probes. Bright probes can make a surface too bright when combined with a nearby hit. Reduce reflection strength in those scenes. The receiver uses five bits of roughness and four of metallic in the FP16 normal buffer and estimates its tint from resolved HDR color. Secondary radiance is capped at 64 per channel to limit bright outliers. A separate surface-aware temporal filter uses 20 bytes per pixel plus 8 bytes per pixel for the HDR output. If the indirect pass fails, direct lighting can still run.
 
 ### Geometry
 
@@ -113,13 +126,21 @@ $env:KAIJU_RAY_TRACING = "medium"
 .\kaijuengine.com.exe -integrationtest=ray-local
 .\kaijuengine.com.exe -integrationtest=ray-foliage
 .\kaijuengine.com.exe -integrationtest=ray-motion
+foreach ($pipeline in "0", "1") {
+    $env:KAIJU_RAY_PIPELINE = $pipeline
+    foreach ($effect in "reflections", "gi") {
+        $env:KAIJU_RAY_TRACING = $effect
+        .\kaijuengine.com.exe -integrationtest=ray-indirect
+        if ($LASTEXITCODE) { throw "Indirect lighting check failed" }
+    }
+}
 $env:KAIJU_RAY_TRACING = "contact"
 .\kaijuengine.com.exe -integrationtest=ray-motion
 $env:KAIJU_RAY_TRACING = "ao"
 .\kaijuengine.com.exe -integrationtest=ray-motion
 ```
 
-The profile test switches from a raster stage to a stage with a platform-specific override and back twice. The workspace test exercises the saved profile in the editor pane. The motion tests disable raster shadow casting, measure the stationary wall before and after rigid motion and check that a cutout lets light through. The enabled tests require a supported adapter.
+The profile test switches between raster, Advanced and Medium stages with platform-specific overrides. The indirect test moves red and green emissive cards behind the camera and checks the receiver before, during and after each hit. The workspace test exercises the saved profile in the editor pane. The motion tests disable raster shadow casting, measure the stationary wall before and after rigid motion and check that a cutout lets light through. The enabled tests require a supported adapter.
 
 For [Jungle Ruins](jungle_ruins_gpu_profile.md), run the same executable with each mode and a distinct output directory. Compare disabled launches against a pre-change executable with `junglecheck`. Keep validation and image capture separate from timing runs.
 
@@ -131,26 +152,52 @@ $env:KAIJU_HIZ_CURRENT = "adaptive"
 $env:KAIJU_GPU_STATS = "0"
 $env:KAIJU_JUNGLE_REQUIRE_ZERO = "1"
 $env:KAIJU_VULKAN_VALIDATION = "0"
-foreach ($mode in "0", "medium") {
-    $env:KAIJU_RAY_TRACING = $mode
+foreach ($mode in "0", "medium", "queries", "pipeline") {
+    $env:KAIJU_RAY_PIPELINE = if ($mode -eq "queries") {"0"} else {"1"}
+    $env:KAIJU_RAY_TRACING = if ($mode -in "queries", "pipeline") {"advanced"} else {$mode}
     $env:KAIJU_JUNGLE_OUTPUT = "$PWD\.cache\jungle-rays\$mode"
     .\kaijuengine.com.exe -integrationtest=jungle-traversal
     if ($LASTEXITCODE) { throw "Traversal failed" }
     $report = Get-Content -Raw "$env:KAIJU_JUNGLE_OUTPUT\traversal-report.json" | ConvertFrom-Json
     $active = @($report.Frames | Where-Object { $_.RayTracing.Dispatched })
-    if (!$report.Complete -or ($mode -eq "medium") -ne ($active.Count -gt 0)) { throw "Unexpected ray coverage" }
-    if ($active.Count) { $active.GPU | Measure-Object RayEffectsMS, RayBuildMS -Average -Maximum }
+    if (!$report.Complete -or ($mode -ne "0") -ne ($active.Count -gt 0)) { throw "Unexpected ray coverage" }
+    if ($active.Count) { $active.GPU | Measure-Object RayEffectsMS, RayBuildMS, RayIndirectMS -Average -Maximum }
 }
 ```
 
-Check the two completed reports from the repository root. The report test requires a supported device. It checks the disabled path, ray coverage, history and output sizes, foliage, aerial fallback, camera return and idle allocations.
+Check the four completed reports from the repository root. The Advanced report test requires actual dedicated pipeline support. Omit both Advanced report variables on a query-only device. It checks the disabled path, ray coverage, history and output sizes, foliage, aerial fallback, camera return and idle allocations.
 
 ```powershell
 $env:KAIJU_JUNGLE_RASTER_RUN = "$PWD\.cache\jungle-rays\0"
 $env:KAIJU_JUNGLE_MEDIUM_RUN = "$PWD\.cache\jungle-rays\medium"
+$env:KAIJU_JUNGLE_QUERY_RUN = "$PWD\.cache\jungle-rays\queries"
+$env:KAIJU_JUNGLE_PIPELINE_RUN = "$PWD\.cache\jungle-rays\pipeline"
 Set-Location src
-go test -tags="debug,editor,filedrop,rawsrc" ./integration_testing -run TestJungleRayReports -count=1 -v
+go test -tags="debug,editor,filedrop,rawsrc" ./integration_testing -run "TestJungle(Ray|Advanced)Reports" -count=1 -v
 ```
+
+## Advanced rendering results
+
+The Windows benchmarks used a Ryzen 9 7900X, RTX 4080 SUPER, 24 logical processors, Go 1.27.0 and the same build tags as the production lighting measurements. Each 1920 × 1080 launch used cached textures, adaptive Hi-Z, temporal AA, 180 warmup frames, 360 idle frames and 144 unpaced camera poses. Validation was off during timing. Results show the median of the per-launch metrics. FPS includes the cuts. The last column averages the indirect interval over the 104 poses with nearby geometry before taking the median across launches.
+
+| Build and setting | Runs | GPU p50 ms | GPU p95 ms | FPS | Idle p50 ms | Indirect ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original engine `a7c45ce5f` | 5 | 8.535 | 17.772 | 104.68 | 7.744 | 0 |
+| Phase 3 `60a75263e`, disabled | 3 | 8.663 | 17.034 | 101.50 | 7.759 | 0 |
+| Phase 4, disabled | 5 | 8.564 | 17.334 | 103.18 | 7.742 | 0 |
+| Medium | 1 | 11.910 | 20.544 | 72.13 | 9.018 | 0 |
+| Reflections only, queries | 1 | 10.467 | 18.872 | 79.76 | 8.402 | 1.015 |
+| GI only, queries | 1 | 11.352 | 20.769 | 72.72 | 9.301 | 2.479 |
+| Advanced, queries | 3 | 13.386 | 27.273 | 64.61 | 9.902 | 2.896 |
+| Advanced, dedicated pipeline | 3 | 13.516 | 24.730 | 65.60 | 10.027 | 2.543 |
+
+All 22 timed launches recorded zero Go heap allocations, bytes allocated and collections during idle. With ray tracing disabled, all 720 poses across five launches had no ray scene or ray GPU intervals. The disabled median GPU time was within 0.03 ms of the original engine. Median throughput was 1.4% lower than the original and 1.7% higher than Phase 3. Disabled throughput ranged from 80.86 to 107.06 FPS, compared with 102.14 to 105.03 FPS on the original engine. The slowest disabled launch averaged 7.50 ms of CPU recording and 9.37 ms on the GPU. That outlier is included. These measurements show no consistent GPU penalty. They cannot rule out a small CPU cost. All 48 paired 1080p checkpoint comparisons with the original engine and Phase 3 passed, with maximum RGB RMSE 0.281 or less.
+
+The dedicated pipeline reduced the mean indirect interval by 12.2% on this adapter and lowered the GPU p95. The whole-frame GPU median was slightly higher. Choose the backend using measurements on the target hardware. Both paths traced 104 poses and skipped all 40 aerial poses. All 18 paired checkpoint comparisons between backends passed with maximum RGB RMSE 0.247 or less.
+
+Advanced reached 86,360 instances including 44,864 masked placements. The opening pose needed 158 packed material records. Peak material data was 3.91 MiB per slot, in addition to the existing mask payload. Peak sampled acceleration storage was 346.3 MiB. The indirect pass added 39.6 MiB of filter storage and 15.8 MiB of output. These values exclude driver-private memory. The most expensive build interval was 33.93 ms when the camera returned from the aerial view at pose 136.
+
+A separate 1080p validation traversal selected the dedicated pipeline automatically and recovered the opening image with RGB RMSE 0.038 on the 0–255 scale. The disabled 720p validation run passed all 144 moving and six still comparisons against the original renderer. Maximum RGB RMSE was 0.354, with at most 47 of 921,600 pixels per frame differing by more than eight levels in any channel.
 
 ## Production lighting results
 

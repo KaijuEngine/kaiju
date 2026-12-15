@@ -100,10 +100,10 @@ type rayEffects struct {
 	// Reuse the storage passed to the native calls on every dispatch.
 	push         rayEffectPush
 	images       [3]vk.DescriptorImageInfo
-	buffers      [6]vk.DescriptorBufferInfo
+	buffers      [8]vk.DescriptorBufferInfo
 	tlas         vk.AccelerationStructureKHR
 	asWrite      vk.WriteDescriptorSetAccelerationStructureKHR
-	writes       [8]vk.WriteDescriptorSet
+	writes       [10]vk.WriteDescriptorSet
 	barrier      vk.MemoryBarrier
 	imageBarrier vk.ImageMemoryBarrier
 	region       vk.BufferImageCopy
@@ -123,7 +123,7 @@ func rayEffectBindings() [8]vk.DescriptorSetLayoutBinding {
 	}
 }
 
-func (e *rayEffects) init(g *GPUDevice, size int) (err error) {
+func (e *rayEffects) init(g *GPUDevice, size int, module string, bindings []vk.DescriptorSetLayoutBinding) (err error) {
 	count := uint32(len(g.LogicalDevice.SwapChain.Images))
 	if count == 0 || count > maxFramesInFlight || g.Painter.caches == nil {
 		return errors.New("ray queries require a swapchain and renderer assets")
@@ -134,7 +134,7 @@ func (e *rayEffects) init(g *GPUDevice, size int) (err error) {
 		}
 	}()
 	data := ShaderDataCompiled{Name: "Ray query lighting"}
-	code, err := data.readStage(g.Painter.caches.AssetDatabase(), "Compute", rayEffectsShader)
+	code, err := data.readStage(g.Painter.caches.AssetDatabase(), "Compute", module)
 	if err != nil {
 		return err
 	}
@@ -144,7 +144,6 @@ func (e *rayEffects) init(g *GPUDevice, size int) (err error) {
 	}
 	e.id.compModule.Handle = unsafe.Pointer(mod)
 	device := vk.Device(g.LogicalDevice.Handle)
-	bindings := rayEffectBindings()
 	info := vk.DescriptorSetLayoutCreateInfo{
 		SType: vc.StructureTypeDescriptorSetLayoutCreateInfo, BindingCount: uint32(len(bindings)), PBindings: &bindings[0],
 	}
@@ -155,11 +154,11 @@ func (e *rayEffects) init(g *GPUDevice, size int) (err error) {
 	e.id.descriptorSetLayout.Handle = unsafe.Pointer(layout)
 	g.LogicalDevice.dbg.track(unsafe.Pointer(layout))
 	if err := g.createComputePipeline(&e.id, ShaderPipelinePushConstantCompiled{
-		Size: rayPushBytes, StageFlags: gpu_enums.ShaderStageComputeBit,
+		Size: rayPushBytes, StageFlags: gpu_enums.ShaderStageFlags(bindings[0].StageFlags),
 	}); err != nil {
 		return err
 	}
-	var sizes [len(bindings)]vk.DescriptorPoolSize
+	sizes := make([]vk.DescriptorPoolSize, len(bindings))
 	for i, b := range bindings {
 		sizes[i] = vk.DescriptorPoolSize{Type: b.DescriptorType, DescriptorCount: b.DescriptorCount * count}
 	}
@@ -324,6 +323,12 @@ func (e *rayEffects) prepareLights(u *GlobalShaderData, lights *viewLights, sett
 }
 
 func (e *rayEffects) record(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView, textures []*Texture, tlas vk.AccelerationStructureKHR, settings RayTracingSettings) error {
+	return e.recordPass(g, cmd, key, textures, tlas, settings, nil)
+}
+
+// Both passes share the same HDR resolve, history buffers, and fenced
+// descriptor lifetime. Only the indirect pass needs hit material data.
+func (e *rayEffects) recordPass(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView, textures []*Texture, tlas vk.AccelerationStructureKHR, settings RayTracingSettings, indirect *rayIndirect) error {
 	e.dispatched, e.filtered, e.recorded = false, false, false
 	if tlas == nil || !rayEffectsCompatible(g.LogicalDevice.renderPassCache["opaque"], textures) {
 		return errors.New("ray queries require a TLAS and compatible opaque G-buffer")
@@ -336,20 +341,35 @@ func (e *rayEffects) record(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView,
 	u := (*GlobalShaderData)(state.mapped[slot])
 	phase := e.samplePhase(u, &g.temporal, g.rays.target, settings.Denoise)
 	e.push = rayPush(u, settings, phase)
-	if e.push.camera[3] == 0 || e.push.sunlight[3] == 0 && e.push.shadows[0] == 0 && e.push.ao[0] == 0 && !settings.LocalShadows {
+	if e.push.camera[3] == 0 || indirect == nil && e.push.sunlight[3] == 0 && e.push.shadows[0] == 0 && e.push.ao[0] == 0 && !settings.LocalShadows {
 		return nil
 	}
 	color := textures[0]
 	w, h := uint32(color.Width), uint32(color.Height)
 	size := uint64(w) * uint64(h) * 8
 	limits := &g.PhysicalDevice.Properties.Limits
-	if w == 0 || h == 0 || limits.MaxPerStageDescriptorStorageBuffers < 5 || size > uint64(limits.MaxStorageBufferRange) || (w+7)/8 > limits.MaxComputeWorkGroupCount[0] ||
+	stages := vk.ShaderStageFlags(vc.ShaderStageComputeBit)
+	storageCount := uint32(5)
+	if indirect != nil {
+		storageCount += 2
+		if g.LogicalDevice.RayPipelineEnabled() {
+			stages |= rayPipelineStages
+		}
+	}
+	if w == 0 || h == 0 || limits.MaxPerStageDescriptorStorageBuffers < storageCount || size > uint64(limits.MaxStorageBufferRange) || (w+7)/8 > limits.MaxComputeWorkGroupCount[0] ||
 		(h+7)/8 > limits.MaxComputeWorkGroupCount[1] || !g.PhysicalDevice.FindGraphicsFamiliy().IsCompute {
 		return errors.New("ray query dispatch exceeds device limits")
 	}
 	if e.output == nil {
-		if err := e.init(g, int(size)); err != nil {
-			return err
+		if indirect != nil {
+			if err := indirect.initIndirect(g, int(size), stages); err != nil {
+				return err
+			}
+		} else {
+			bindings := rayEffectBindings()
+			if err := e.init(g, int(size), rayEffectsShader, bindings[:]); err != nil {
+				return err
+			}
 		}
 	}
 	if e.output.capacity != int(size) || e.sets[slot] == nil {
@@ -363,17 +383,23 @@ func (e *rayEffects) record(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView,
 	// Only after all fallible setup, replace screen-space terms to avoid
 	// double darkening. The host-coherent view slot has not yet been submitted.
 	data := (*rayLighting)(unsafe.Pointer(&e.uniforms[slot].mapped[0]))
-	e.prepareLights(u, &state.lights, settings, data)
-	if !e.directional && !e.local && e.push.sunlight[3] == 0 && e.push.ao[0] == 0 {
-		return nil
+	if indirect != nil {
+		e.push = indirectPush(u, &state.lights, settings, data, phase)
+		prepareIndirectReceiver(u, settings)
+		indirect.pipelineActive = indirect.pipeline.supports(w, h)
+	} else {
+		e.prepareLights(u, &state.lights, settings, data)
+		if !e.directional && !e.local && e.push.sunlight[3] == 0 && e.push.ao[0] == 0 {
+			return nil
+		}
+		if e.directional || e.push.sunlight[3] > 0 {
+			u.SceneIndirect[3] = 0
+		}
+		if e.push.ao[0] > 0 {
+			u.SceneIndirect[1] = 0
+		}
+		e.push.ao[2] = matrix.Float(phase)
 	}
-	if e.directional || e.push.sunlight[3] > 0 {
-		u.SceneIndirect[3] = 0
-	}
-	if e.push.ao[0] > 0 {
-		u.SceneIndirect[1] = 0
-	}
-	e.push.ao[2] = matrix.Float(phase)
 	e.filtered, e.dispatched = settings.Denoise, true
 	if e.filtered {
 		data.previous = e.previous
@@ -410,23 +436,44 @@ func (e *rayEffects) record(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView,
 			e.writes[i] = prepareSetWriteBuffer(set, e.buffers[i-2:i-1], uint32(i), b.DescriptorType)
 		}
 	}
-	vk.UpdateDescriptorSets(vk.Device(g.LogicalDevice.Handle), uint32(len(e.writes)), &e.writes[0], 0, nil)
+	count := uint32(8)
+	if indirect != nil {
+		info := g.rays.materialBuffers(slot)
+		for i, b := range info {
+			e.buffers[6+i] = b
+			e.writes[8+i] = prepareSetWriteBuffer(set, e.buffers[6+i:7+i], uint32(8+i), vc.DescriptorTypeStorageBuffer)
+		}
+		count += 2
+	}
+	vk.UpdateDescriptorSets(vk.Device(g.LogicalDevice.Handle), count, &e.writes[0], 0, nil)
 	const compute = vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit)
 	const transfer = vk.PipelineStageFlags(vc.PipelineStageTransferBit)
 	// Serialize output buffer reuse with the prior copy, and sample this
 	// frame's opaque attachments after their color writes and transitions.
-	e.barrier = vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vc.AccessMemoryWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessShaderReadBit | vc.AccessShaderWriteBit)}
-	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vc.PipelineStageAllCommandsBit), compute, 0, 1, &e.barrier, 0, nil, 0, nil)
+	trace := compute
+	if indirect != nil && indirect.pipelineActive {
+		trace |= vc.PipelineStageRayTracingShaderBitKHR
+	}
+	e.barrier = vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vc.AccessMemoryWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessShaderReadBit|vc.AccessShaderWriteBit) | rayRead}
+	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vc.PipelineStageAllCommandsBit), trace, 0, 1, &e.barrier, 0, nil, 0, nil)
 	layout := vk.PipelineLayout(e.id.pipelineLayout.Handle)
-	vk.CmdBindPipeline(cmd, vc.PipelineBindPointCompute, vk.Pipeline(e.id.computePipeline.Handle))
-	vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointCompute, layout, 0, 1, &e.sets[slot], 0, nil)
-	vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vc.ShaderStageComputeBit), 0, rayPushBytes, unsafe.Pointer(&e.push))
-	vk.CmdDispatch(cmd, (w+7)/8, (h+7)/8, 1)
+	if trace == compute || e.filtered {
+		vk.CmdBindPipeline(cmd, vc.PipelineBindPointCompute, vk.Pipeline(e.id.computePipeline.Handle))
+		vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointCompute, layout, 0, 1, &e.sets[slot], 0, nil)
+	}
+	vk.CmdPushConstants(cmd, layout, stages, 0, rayPushBytes, unsafe.Pointer(&e.push))
+	if trace != compute {
+		vk.CmdBindPipeline(cmd, vc.PipelineBindPointRayTracingKHR, indirect.pipeline.handle)
+		vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointRayTracingKHR, layout, 0, 1, &e.sets[slot], 0, nil)
+		indirect.pipeline.trace(cmd, w, h)
+	} else {
+		vk.CmdDispatch(cmd, (w+7)/8, (h+7)/8, 1)
+	}
 	if e.filtered {
 		e.barrier.SrcAccessMask = vk.AccessFlags(vc.AccessShaderWriteBit)
-		vk.CmdPipelineBarrier(cmd, compute, compute, 0, 1, &e.barrier, 0, nil, 0, nil)
+		vk.CmdPipelineBarrier(cmd, trace, compute, 0, 1, &e.barrier, 0, nil, 0, nil)
 		e.push.filter[2] = 2
-		vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vc.ShaderStageComputeBit), 0, rayPushBytes, unsafe.Pointer(&e.push))
+		vk.CmdPushConstants(cmd, layout, stages, 0, rayPushBytes, unsafe.Pointer(&e.push))
 		vk.CmdDispatch(cmd, (w+7)/8, (h+7)/8, 1)
 	}
 
@@ -439,7 +486,7 @@ func (e *rayEffects) record(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView,
 		SrcAccessMask: vk.AccessFlags(vc.AccessShaderReadBit), DstAccessMask: vk.AccessFlags(vc.AccessTransferWriteBit)}
 	e.barrier.SrcAccessMask = vk.AccessFlags(vc.AccessShaderWriteBit)
 	e.barrier.DstAccessMask = vk.AccessFlags(vc.AccessTransferReadBit)
-	vk.CmdPipelineBarrier(cmd, compute, transfer, 0, 1, &e.barrier, 0, nil, 1, ib)
+	vk.CmdPipelineBarrier(cmd, trace, transfer, 0, 1, &e.barrier, 0, nil, 1, ib)
 	e.region = vk.BufferImageCopy{
 		ImageSubresource: vk.ImageSubresourceLayers{AspectMask: vk.ImageAspectFlags(vc.ImageAspectColorBit), LayerCount: 1},
 		ImageExtent:      vk.Extent3D{Width: w, Height: h, Depth: 1},

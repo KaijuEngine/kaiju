@@ -24,6 +24,7 @@ func TestRayTracingSnapshots(t *testing.T) {
 		{"high", "temple", "", 4},
 		{"low", "temple", "linux", 1},
 		{"off", "temple", "android", 2},
+		{"advanced", "gallery", "windows", 2},
 	} {
 		r, err := RayTracingPreset(tc.quality)
 		if err != nil || r.Samples != tc.samples || r.Enabled != (tc.quality != "off") {
@@ -43,6 +44,7 @@ func TestRayTracingSnapshots(t *testing.T) {
 	for _, tc := range []struct{ stage, platform, quality string }{
 		{"", "windows", "medium"}, {"", "linux", ""}, {"temple", "windows", "high"},
 		{"temple", "linux", "low"}, {"temple", "android", "off"}, {"other", "android", ""},
+		{"gallery", "windows", "advanced"},
 	} {
 		r := got.Resolve(tc.stage, tc.platform).RayTracing
 		if r != cfg.Resolve(tc.stage, tc.platform).RayTracing || r.Quality != tc.quality {
@@ -80,18 +82,24 @@ func TestInvalidRayTracing(t *testing.T) {
 		t.Fatal("invalid ray preset accepted")
 	}
 	for name, mutate := range map[string]func(*RayTracing){
-		"quality":  func(r *RayTracing) { r.Quality = "ultra" },
-		"conflict": func(r *RayTracing) { r.Quality = "off" },
-		"lights":   func(r *RayTracing) { r.MaxLights = 9 },
-		"samples":  func(r *RayTracing) { r.Samples = 0 },
-		"history":  func(r *RayTracing) { r.HistoryWeight = 1 },
-		"ao":       func(r *RayTracing) { r.AOStrength = matrix.NaN() },
-		"range":    func(r *RayTracing) { r.MaxDistance = 0 },
-		"contact":  func(r *RayTracing) { r.ContactDistance = -.1 },
-		"radius":   func(r *RayTracing) { r.AORadius = matrix.NaN() },
-		"shadow":   func(r *RayTracing) { r.ShadowDistance = matrix.NaN() },
-		"sun":      func(r *RayTracing) { r.SunRadius = matrix.NaN() },
-		"local":    func(r *RayTracing) { r.LocalRadius = -1 },
+		"quality":             func(r *RayTracing) { r.Quality = "ultra" },
+		"conflict":            func(r *RayTracing) { r.Quality = "off" },
+		"lights":              func(r *RayTracing) { r.MaxLights = 9 },
+		"samples":             func(r *RayTracing) { r.Samples = 0 },
+		"history":             func(r *RayTracing) { r.HistoryWeight = 1 },
+		"ao":                  func(r *RayTracing) { r.AOStrength = matrix.NaN() },
+		"range":               func(r *RayTracing) { r.MaxDistance = 0 },
+		"contact":             func(r *RayTracing) { r.ContactDistance = -.1 },
+		"radius":              func(r *RayTracing) { r.AORadius = matrix.NaN() },
+		"shadow":              func(r *RayTracing) { r.ShadowDistance = matrix.NaN() },
+		"roughness":           func(r *RayTracing) { r.MaxRoughness = 1.01 },
+		"reflection length":   func(r *RayTracing) { r.ReflectionDistance = 0 },
+		"reflection strength": func(r *RayTracing) { r.ReflectionStrength = matrix.Inf(1) },
+		"GI distance":         func(r *RayTracing) { r.GIDistance = matrix.NaN() },
+		"GI strength":         func(r *RayTracing) { r.GIStrength = -1 },
+		"indirect samples":    func(r *RayTracing) { r.IndirectSamples = 5 },
+		"sun":                 func(r *RayTracing) { r.SunRadius = matrix.NaN() },
+		"local":               func(r *RayTracing) { r.LocalRadius = -1 },
 	} {
 		p := Default().Default
 		p.RayTracing, _ = RayTracingPreset("medium")

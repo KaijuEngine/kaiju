@@ -102,7 +102,10 @@ func extensionClasses() map[string][]luaField {
 		"KaijuImport":         {field("source", "string"), field("path", "string"), opt("revision", "string")},
 		"KaijuLighting":       {opt("stage", "boolean"), opt("platform", "string"), opt("preset", "'off'|'performance'|'balanced'|'ultra'"), opt("remove", "boolean"), opt("shadows", "table"), opt("skylight", "table"), opt("atmosphere", "table"), opt("reflections", "table"), opt("post", "table"), opt("rayTracing", "KaijuRayTracing")},
 		"KaijuRayTracing": {
-			opt("enabled", "boolean"), opt("quality", "'off'|'low'|'medium'|'high'"),
+			opt("enabled", "boolean"), opt("quality", "'off'|'low'|'medium'|'high'|'advanced'"),
+			opt("reflections", "boolean"), opt("globalIllumination", "boolean"),
+			opt("reflectionDistance", "number"), opt("reflectionStrength", "number"), opt("maxRoughness", "number"),
+			opt("giDistance", "number"), opt("giStrength", "number"), opt("indirectSamples", "integer"),
 			opt("directionalShadows", "boolean"), opt("localShadows", "boolean"),
 			opt("contactShadows", "boolean"), opt("ambientOcclusion", "boolean"),
 			opt("animated", "boolean"), opt("foliage", "boolean"), opt("denoise", "boolean"),

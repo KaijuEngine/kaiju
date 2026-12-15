@@ -252,15 +252,14 @@ func (host *Host) InitializeRenderer() error {
 		}
 		host.LightingProfiles = cfg
 	}
-	request := host.RayTracingPreview || rendering.RayTracingForPlatform(host.LightingProfiles, runtime.GOOS)
-	host.Window.GpuHost.RequestRayQueries = request
+	host.Window.GpuHost.ConfigureRayTracing(host.LightingProfiles, runtime.GOOS, host.RayTracingPreview)
 	if err := host.Window.InitializeGPU(host.assetDatabase); err != nil {
 		slog.Error("failed to initialize the GPU", "error", err)
 		return err
 	}
 	host.applySwapChainClearColorToRenderer()
 	gpuDevice := host.Window.GpuInstance.PrimaryDevice()
-	host.Drawings.InitRayTracingProfiles(gpuDevice, request)
+	host.Drawings.InitRayTracingApplication(gpuDevice, &host.Window.GpuHost)
 	host.shaderCache = rendering.NewShaderCache(gpuDevice, host.assetDatabase)
 	host.textureCache = rendering.NewTextureCache(gpuDevice, host.assetDatabase)
 	host.meshCache = rendering.NewMeshCache(gpuDevice, host.assetDatabase)

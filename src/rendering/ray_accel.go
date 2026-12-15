@@ -141,7 +141,7 @@ func (s *rayAccel) collect(g *GPUDevice, slot int, instances []rayInstance, limi
 		}
 		if last == nil || m != last.mesh || last.pose != item.pose || (last.mask == 0) != (item.mask == 0) {
 			id := m.MeshId
-			if !id.IsValid() || id.vertexCount == 0 || id.indexCount < 3 || id.indexCount%3 != 0 {
+			if !id.rayTriangles() {
 				continue
 			}
 			if uint64(id.indexCount/3) > limits.MaxPrimitiveCount {

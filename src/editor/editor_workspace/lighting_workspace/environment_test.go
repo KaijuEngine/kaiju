@@ -82,6 +82,8 @@ func TestLightingInspectorControls(t *testing.T) {
 		t.Fatal("wrong selected slot or import target")
 	}
 	if bindings["rayEnabled"] != &p.RayTracing.Enabled || bindings["rayQuality"] != &p.RayTracing.Quality ||
+		bindings["rayReflections"] != &p.RayTracing.Reflections || bindings["rayGI"] != &p.RayTracing.GlobalIllumination ||
+		bindings["rayGIStrength"] != &p.RayTracing.GIStrength || bindings["rayIndirectSamples"] != &p.RayTracing.IndirectSamples ||
 		bindings["rayAnimated"] != &p.RayTracing.Animated || bindings["rayLocal"] != &p.RayTracing.LocalShadows ||
 		bindings["rayHistory"] != &p.RayTracing.HistoryWeight || bindings["rayMaxLights"] != &p.RayTracing.MaxLights {
 		t.Fatal("ray tracing controls must edit the selected profile")
@@ -99,6 +101,12 @@ func TestRayTracingInspectorDefaults(t *testing.T) {
 	high.Samples, high.Enabled = 7, false
 	if editableRays(high) != high {
 		t.Fatal("disabled profiles should retain custom settings")
+	}
+	legacy := high
+	legacy.IndirectSamples, legacy.ReflectionDistance, legacy.ReflectionStrength = 0, 0, 0
+	legacy.GIDistance, legacy.GIStrength, legacy.MaxRoughness = 0, 0, 0
+	if legacy.Validate() != nil || editableRays(legacy) != high {
+		t.Fatal("legacy profile should load with indirect controls off")
 	}
 }
 

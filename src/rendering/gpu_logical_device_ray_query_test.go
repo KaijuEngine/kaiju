@@ -101,7 +101,7 @@ func TestRayQueryDeviceCreationFallback(t *testing.T) {
 				}
 				return vulkan_const.Success
 			}
-			_, code := gpu.createDevice(nil, base, []string{"VK_KHR_swapchain"}, tc.limits, create)
+			_, code := gpu.createDevice(nil, base, []string{"VK_KHR_swapchain"}, tc.limits, nil, create)
 			enabled := tc.limits != nil && !tc.failRT
 			want := vulkan_const.Success
 			if tc.failRaster {
@@ -142,7 +142,7 @@ func TestRayQueryDriver(t *testing.T) {
 	var instance vk.Instance
 	check(vk.CreateInstance(&ci, nil, &instance))
 	defer vk.DestroyInstance(instance, nil)
-	if err := vk.InitInstanceWithRayQueries(instance, true); err != nil {
+	if err := vk.InitInstanceWithRayTracing(instance, true, true); err != nil {
 		t.Fatal(err)
 	}
 	var count uint32
@@ -187,7 +187,8 @@ func TestRayQueryDriver(t *testing.T) {
 			QueueCreateInfoCount: 1, PQueueCreateInfos: &queue,
 		}
 		g := &GPUDevice{PhysicalDevice: gpu}
-		dev, code := g.LogicalDevice.createDevice(pd, &info, nil, limits, vk.CreateDevice)
+		pipeline := gpu.queryRayPipelineLimits()
+		dev, code := g.LogicalDevice.createDevice(pd, &info, nil, limits, pipeline, vk.CreateDevice)
 		check(code)
 		defer vk.DestroyDevice(dev, nil)
 		if !g.LogicalDevice.RayQueriesEnabled() {
@@ -195,6 +196,12 @@ func TestRayQueryDriver(t *testing.T) {
 		}
 		g.LogicalDevice.Handle = unsafe.Pointer(dev)
 		t.Run(vk.ToString(props.DeviceName[:]), func(t *testing.T) {
+			if pipeline != nil && !g.LogicalDevice.RayPipelineEnabled() {
+				t.Fatal("advertised pipeline device failed creation")
+			}
+			if pipeline != nil {
+				t.Logf("dedicated ray pipeline properties: %+v", *pipeline)
+			}
 			testRayQueryBuilds(t, g, queue.QueueFamilyIndex)
 		})
 		tested++
@@ -300,6 +307,9 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	if g.LogicalDevice.RayPipelineEnabled() && g.PhysicalDevice.Properties.Limits.MaxPerStageDescriptorStorageBuffers >= 7 {
+		t.Run("DedicatedPipeline", func(t *testing.T) { testRayPipelineDriver(t, g, db) })
+	}
 	accel.skin = newBuiltinComputeShader(raySkinShader)
 	if err := g.CreateShader(accel.skin, db); err != nil {
 		t.Fatal(err)

@@ -92,7 +92,10 @@ func TestShaderCorpus(t *testing.T) {
 // Normalize only the overlap between the two APIs. SPIRV-Cross synthesizes
 // missing names, omits built-ins and reports only the outermost array stride.
 func corpusInterface(t *testing.T, r *Interface) []string {
-	mode := map[ExecutionModel]string{Vertex: "vert", Fragment: "frag", Compute: "comp", Geometry: "geom"}[r.EntryPoint.Model]
+	mode := map[ExecutionModel]string{
+		Vertex: "vert", Fragment: "frag", Compute: "comp", Geometry: "geom",
+		RayGeneration: "rgen", AnyHit: "rahit", ClosestHit: "rchit", Miss: "rmiss",
+	}[r.EntryPoint.Model]
 	size := r.LocalSize
 	lines := []string{fmt.Sprintf("%s %s %dx%dx%d", mode, r.EntryPoint.Name, size[0].Value, size[1].Value, size[2].Value)}
 	for label, vars := range map[string][]Variable{"in": r.Inputs, "out": r.Outputs} {
@@ -223,7 +226,7 @@ type crossModule struct {
 
 func referenceInterface(t *testing.T, path string) []string {
 	target := "vulkan1.1"
-	if filepath.Base(path) == "ray_effects.comp.spv" || filepath.Base(path) == "ray_skin.comp.spv" {
+	if name := filepath.Base(path); name == "ray_effects.comp.spv" || name == "ray_skin.comp.spv" || strings.HasPrefix(name, "ray_indirect.") {
 		target = "vulkan1.2"
 	}
 	if data, err := exec.Command("spirv-val", "--target-env", target, path).CombinedOutput(); err != nil {

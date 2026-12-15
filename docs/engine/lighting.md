@@ -1,6 +1,6 @@
 # Lighting, atmosphere and camera
 
-Games can opt into [hardware ray queries](ray_tracing.md) for soft shadows, contact shadows and ambient occlusion at startup.
+Games can opt into [hardware ray tracing](ray_tracing.md) for shadows, ambient occlusion, reflections and one bounce of diffuse light at startup.
 
 Open **Lighting** in the editor with a stage loaded. The workspace shares the stage camera. Select **Shadows** to adjust the sun. Use a PBR surface and a directional light with **Casts Shadows** enabled. The first eligible light owns the maps. Changing the sun angles requires **Override stage sun**. It changes the light direction for the view without rewriting the stage entity.
 
@@ -19,21 +19,24 @@ Presets replace the complete selected profile, including debug mode and the sun 
 
 Choose the platform and stage first. Open **Rays**, check **Enabled**, and select **Base quality**. Changing quality resets the ray controls below it. Clearing **Enabled** preserves custom values. Preview in Lighting, then save and relaunch the game to request hardware support. Unsupported devices keep the raster path. Existing lighting profiles leave ray tracing unconfigured.
 
-The **Rays** footer shows the latest instance counts and local lights. When GPU timestamps are available, it also shows the most recently measured build and effects times. In Lua, `kaiju.render.profile{frames=30}.rayTracing` reports whether the device enabled ray queries (`deviceEnabled`) and the latest primary view ran the effects (`dispatched`). Its counts and buffer sizes describe that recording. Use the timing report for measurements across frames.
+The **Rays** footer shows the latest instance counts and local lights. When GPU timestamps are available, it also shows separate times for building geometry, direct effects and indirect lighting. The backend label identifies the indirect pass. In Lua, `kaiju.render.profile{frames=30}.rayTracing` reports whether the device enabled ray queries (`deviceEnabled`) and the latest primary view ran the effects (`dispatched`). `reflections`, `globalIllumination` and `dedicatedPipeline` show which features ran. Its counts and buffer sizes describe that recording. Use the timing report for measurements across frames.
 
 | Base quality | Samples | View range | Shadow reach | Local lights | Animated meshes and foliage |
 |---|---:|---:|---:|---|---|
 | Low | 1 | 16 m | 6 m | Off | Off |
 | Medium | 2 | 24 m | 10 m | Up to 4 | On |
 | High | 4 | 48 m | 20 m | Up to 8 | On |
+| Advanced | 2 | 24 m | 10 m | Up to 4 | On |
+
+**Advanced** adds reflections and global illumination to Medium. The other presets keep both off. Set each effect's reach and strength independently. Strength must be above zero and at most 4. Clear its checkbox to disable it. **Max roughness** skips reflections on rougher surfaces. The separate indirect sample count sets 1–4 samples per enabled effect per pixel. Start with 1 and denoising on. See [how secondary hits are shaded](ray_tracing.md#reflections-and-global-illumination) for material limits.
 
 **View range** limits which surfaces receive the effects. **Shadow reach** controls directional ray length. Adjust **Sun radius** in radians and **Light radius** in metres to vary softness. Contact shadows and ambient occlusion have separate reach controls. Samples and maximum lights each accept 1 through 8. When denoising, higher **History** weights give previous frames more influence.
 
-In automation, setting `quality` loads a full preset before other fields are applied. Use `"off"` to disable tracing or `"low"`, `"medium"`, or `"high"` to enable it. Omit `quality` to preserve previous edits. The following draft affects only Windows.
+In automation, setting `quality` loads a full preset before other fields are applied. Use `"off"` to disable tracing or `"low"`, `"medium"`, `"high"` or `"advanced"` to enable it. Omit `quality` to preserve previous edits. The following draft affects only Windows.
 
 ```lua
-kaiju.render.configure{platform="windows", rayTracing={quality="medium", maxLights=2}}
-kaiju.render.configure{platform="windows", rayTracing={historyWeight=.8, aoRadius=.75}}
+kaiju.render.configure{platform="windows", rayTracing={quality="advanced", maxLights=2}}
+kaiju.render.configure{platform="windows", rayTracing={historyWeight=.8, aoRadius=.75, giDistance=4, reflectionStrength=.7}}
 local settings = kaiju.render.settings{platform="windows"}
 assert(settings.config.overrides["@windows"].rayTracing.maxLights == 2)
 -- With save permission, call kaiju.render.save{} to persist the draft.

@@ -31,8 +31,10 @@ func (a *rayProfileAssets) Read(key string) ([]byte, error) {
 	}
 	c := lighting.Default()
 	p := c.Default
+	p.RayTracing, _ = lighting.RayTracingPreset("advanced")
+	c = c.With("forest", runtime.GOOS, p, false)
 	p.RayTracing, _ = lighting.RayTracingPreset("medium")
-	return json.Marshal(c.With("forest", runtime.GOOS, p, false))
+	return json.Marshal(c.With("courtyard", runtime.GOOS, p, false))
 }
 
 func init() { tests["ray-profile"] = testRayProfile }
@@ -54,15 +56,18 @@ func testRayProfile(host *engine.Host) {
 	light.SetCastsShadows(true)
 	light.SetIntensity(3)
 	host.Lighting().Lights.Add(&sun.Transform, light)
-	stages := []string{"", "forest", "", "forest", ""}
+	stages := []string{"", "forest", "courtyard", "forest", "", "courtyard", ""}
 	var check func(int)
 	check = func(i int) {
 		if err := host.WaitForRenderThread(); err != nil {
 			panic(err)
 		}
 		stats := device.RayTracingStats()
-		enabled := stages[i] == "forest" && mode == ""
+		enabled := stages[i] != "" && mode == ""
+		advanced := enabled && stages[i] == "forest"
 		if enabled && (!stats.DirectionalShadows || !stats.Denoised || stats.Instances != 1 || stats.HistoryBytes == 0) ||
+			advanced && (!stats.Reflections || !stats.GlobalIllumination || stats.Materials != 1 || stats.MaterialBytes == 0 || stats.IndirectHistoryBytes == 0) ||
+			!advanced && (stats.Reflections || stats.GlobalIllumination || stats.Materials != 0 || stats.IndirectHistoryBytes != 0 || stats.DedicatedPipeline) ||
 			!enabled && stats != (rendering.RayTracingStats{}) {
 			panic(fmt.Sprintf("stage %q expected ray tracing %t, got %+v", stages[i], enabled, stats))
 		}

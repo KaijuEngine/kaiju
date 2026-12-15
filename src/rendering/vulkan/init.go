@@ -22,6 +22,7 @@ const (
 	core
 	optional
 	rayQuery
+	rayPipeline
 )
 
 type dispatch [commandCount]uintptr
@@ -162,6 +163,12 @@ func InitInstance(instance Instance) error {
 // InitInstanceWithRayQueries looks up additional optional entry points only
 // for instances created with ray queries requested.
 func InitInstanceWithRayQueries(instance Instance, requested bool) error {
+	return InitInstanceWithRayTracing(instance, requested, false)
+}
+
+// InitInstanceWithRayTracing keeps optional pipeline entry points out of
+// both the raster and the query-only dispatch tables.
+func InitInstanceWithRayTracing(instance Instance, requested, pipeline bool) error {
 	loaderMu.Lock()
 	defer loaderMu.Unlock()
 	base := globals.Load()
@@ -173,7 +180,7 @@ func InitInstanceWithRayQueries(instance Instance, requested bool) error {
 	}
 	table := *base
 	for i, cmd := range commands {
-		if cmd.kind == global || (cmd.kind == rayQuery && !requested) {
+		if cmd.kind == global || (cmd.kind == rayQuery && !requested) || (cmd.kind == rayPipeline && !(requested && pipeline)) {
 			continue
 		}
 		table[i] = resolve(instance, cmd.name)

@@ -13,6 +13,10 @@ const (
 	Geometry               ExecutionModel = executionModelGeometry
 	Fragment               ExecutionModel = executionModelFragment
 	Compute                ExecutionModel = executionModelGLCompute
+	RayGeneration          ExecutionModel = 5313
+	AnyHit                 ExecutionModel = 5315
+	ClosestHit             ExecutionModel = 5316
+	Miss                   ExecutionModel = 5317
 )
 
 // EntryPoint identifies one function and the global IDs in its interface list.

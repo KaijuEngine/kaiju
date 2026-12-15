@@ -83,13 +83,19 @@ func (g *GPULogicalDevice) setupImpl(inst *GPUApplicationInstance, physicalDevic
 	// enabled at the instance level instead.
 	defer createInfo.Free()
 	var limits *rayQueryLimits
+	var pipeline *rayPipelineLimits
 	if inst.requestRayQueries {
 		limits = physicalDevice.queryRayTracingLimits()
 		if limits == nil {
 			slog.Info("Ray queries unavailable on selected GPU, using raster lighting")
+		} else if inst.requestRayPipeline {
+			pipeline = physicalDevice.queryRayPipelineLimits()
+			if pipeline == nil {
+				slog.Info("Ray tracing pipelines unavailable on selected GPU, using ray queries")
+			}
 		}
 	}
-	device, code := g.createDevice(vk.PhysicalDevice(physicalDevice.handle), createInfo, extensions, limits, vk.CreateDevice)
+	device, code := g.createDevice(vk.PhysicalDevice(physicalDevice.handle), createInfo, extensions, limits, pipeline, vk.CreateDevice)
 	if code != vulkan_const.Success {
 		slog.Error("Vulkan failed to create the logical device", "code", code)
 		return errors.New("failed to create logical device")
@@ -269,5 +275,6 @@ func (g *GPULogicalDevice) destroyImpl() {
 	defer tracing.NewRegion("GPULogicalDevice.Destroy").End()
 	vk.DestroyDevice(vk.Device(g.Handle), nil)
 	g.rayLimits = nil
+	g.rayPipelineLimits = nil
 	g.dbg.remove(g.Handle)
 }

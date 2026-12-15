@@ -96,7 +96,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	options("skyDebug", []string{"Shaded", "Sky visibility", "Bent normals", "Occlusion"}, skyDebugModes)
 	options("skyResolution", []string{"16³ × 2", "24³ × 2", "32³ × 2", "40³ × 2", "48³ × 2"}, []string{"16", "24", "32", "40", "48"})
 	options("toneMap", []string{"ACES", "Reinhard", "Neutral"}, toneMaps)
-	options("rayQuality", []string{"Low", "Medium", "High"}, rayQualities)
+	options("rayQuality", []string{"Low", "Medium", "High", "Advanced"}, rayQualities)
 	for _, form := range forms {
 		if form.Slots == 0 {
 			continue
@@ -421,12 +421,21 @@ func rayTiming(enabled bool, stats rendering.RayTracingStats, passes []rendering
 	}
 	msg := fmt.Sprintf("Ray tracing   /   %d instances   /   %d animated   /   %d masked   /   %d local lights",
 		stats.Instances, stats.AnimatedInstances, stats.MaskedInstances, stats.LocalLights)
+	if stats.Reflections || stats.GlobalIllumination {
+		backend := "Ray queries"
+		if stats.DedicatedPipeline {
+			backend = "Ray pipeline"
+		}
+		msg = fmt.Sprintf("%s   /   %d instances   /   %d materials", backend, stats.Instances, stats.Materials)
+	}
 	for _, p := range passes {
 		switch p.Name {
 		case "ray_build":
 			msg += fmt.Sprintf("   /   %.2f ms build", float64(p.Duration)/1e6)
 		case "ray_effects":
 			msg += fmt.Sprintf("   /   %.2f ms effects", float64(p.Duration)/1e6)
+		case "ray_indirect":
+			msg += fmt.Sprintf("   /   %.2f ms indirect", float64(p.Duration)/1e6)
 		}
 	}
 	return msg

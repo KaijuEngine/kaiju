@@ -70,10 +70,11 @@ type rayMaskKey struct {
 }
 
 type rayMaskGroup struct {
-	group *DrawInstanceGroup
-	key   rayMaskKey
-	field *StaticInstances
-	uv    *matrix.Vec2
+	material rayMaterialSource
+	group    *DrawInstanceGroup
+	key      rayMaskKey
+	field    *StaticInstances
+	uv       *matrix.Vec2
 }
 
 type rayMasks struct {
@@ -134,7 +135,7 @@ func (m *rayMasks) pack(key rayMaskKey) uint32 {
 	return i
 }
 
-func (m *rayMasks) add(group *DrawInstanceGroup) {
+func (m *rayMasks) add(group *DrawInstanceGroup, shadeHits bool) {
 	mesh, mat := group.Mesh, group.MaterialInstance
 	if group.destroyed || group.shadowCaster || group.spriteBatch || mesh == nil || mesh.dynamic || mesh.sky == nil ||
 		len(mesh.sky.rayUV) == 0 || len(mesh.sky.indices) != int(mesh.MeshId.indexCount) || mat == nil || mat.Shader == nil ||
@@ -149,7 +150,11 @@ func (m *rayMasks) add(group *DrawInstanceGroup) {
 	for _, item := range group.Instances {
 		b := item.Base()
 		if !b.deactivated && !b.destroyed && item.SkinningHeader() == nil {
-			m.groups = append(m.groups, rayMaskGroup{group, rayMaskKey{mesh.sky, mat.Textures[0].rayMask}, field, &mesh.sky.rayUV[0]})
+			g := rayMaskGroup{group: group, key: rayMaskKey{mesh.sky, mat.Textures[0].rayMask}, field: field, uv: &mesh.sky.rayUV[0]}
+			if shadeHits && field != nil {
+				g.material = raySource(mat, item)
+			}
+			m.groups = append(m.groups, g)
 			return
 		}
 	}
@@ -177,7 +182,7 @@ func (r *rayRenderer) captureFoliage(d *Drawings, view *RenderViewFrame, p *geom
 			groups := pass.draws[j].instanceGroups
 			for k := range groups {
 				if groups[k].MatchesLayer(view.LayerMask()) {
-					m.add(&groups[k])
+					m.add(&groups[k], r.shadeHits)
 				}
 			}
 		}
@@ -205,7 +210,11 @@ func (r *rayRenderer) captureFoliage(d *Drawings, view *RenderViewFrame, p *geom
 				if offset == 0 {
 					offset = m.pack(g.key)
 				}
+				n := len(m.static)
 				m.static = appendMaskedRay(m.static, f.mesh, f.models[id], offset)
+				if r.shadeHits && len(m.static) > n {
+					m.static[n].material = g.material
+				}
 			})
 		}
 	}
@@ -222,7 +231,11 @@ func (r *rayRenderer) captureFoliage(d *Drawings, view *RenderViewFrame, p *geom
 			}
 			delta := b.aabb.Center.Subtract(p.eye)
 			if matrix.Abs(delta[0]) <= reach+b.aabb.Extent[0] && matrix.Abs(delta[1]) <= reach+b.aabb.Extent[1] && matrix.Abs(delta[2]) <= reach+b.aabb.Extent[2] {
+				n := len(r.instances)
 				r.instances = appendMaskedRay(r.instances, g.group.Mesh, b.model, m.pack(g.key))
+				if r.shadeHits && len(r.instances) > n {
+					r.instances[n].material = raySource(g.group.MaterialInstance, item)
+				}
 			}
 		}
 	}

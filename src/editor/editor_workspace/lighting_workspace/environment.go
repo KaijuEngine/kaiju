@@ -12,7 +12,7 @@ import (
 )
 
 var toneMaps = []string{"aces", "reinhard", "neutral"}
-var rayQualities = []string{"low", "medium", "high"}
+var rayQualities = []string{"low", "medium", "high", "advanced"}
 
 // Bind the markup and edits to the same fields on a temporary profile copy.
 // Only the currently selected volume in each tab needs a set of controls.
@@ -112,11 +112,20 @@ func (w *Workspace) environmentForms(p *lighting.Profile) [4]form {
 			{Kind: "heading", Label: "Hardware ray tracing"},
 			control("rayEnabled", "Enabled", &rt.Enabled),
 			control("rayQuality", "Base quality", &rt.Quality),
-			{Kind: "help", Label: "Changing quality resets the values below. Save and relaunch to request ray tracing on supported GPUs."},
+			{Kind: "help", Label: "Changing quality resets the values below. Advanced adds reflections and indirect light to Medium. Save and relaunch the game to apply."},
 			control("rayMaxDistance", "View range (m)", &rt.MaxDistance),
 			control("raySamples", "Samples (1–8)", &rt.Samples),
 			control("rayAnimated", "Animated meshes", &rt.Animated),
 			control("rayFoliage", "Foliage", &rt.Foliage),
+			{Kind: "heading", Label: "Reflections and indirect light"},
+			control("rayReflections", "Reflections", &rt.Reflections),
+			control("rayReflectionDistance", "Reach (m)", &rt.ReflectionDistance),
+			control("rayReflectionStrength", "Strength (0–4)", &rt.ReflectionStrength),
+			control("rayMaxRoughness", "Max roughness", &rt.MaxRoughness),
+			control("rayGI", "Global illumination", &rt.GlobalIllumination),
+			control("rayGIDistance", "GI reach (m)", &rt.GIDistance),
+			control("rayGIStrength", "GI strength (0–4)", &rt.GIStrength),
+			control("rayIndirectSamples", "Samples (1–4)", &rt.IndirectSamples),
 			{Kind: "heading", Label: "Soft shadows"},
 			control("rayDirectional", "Directional lights", &rt.DirectionalShadows),
 			control("rayShadowDistance", "Shadow reach (m)", &rt.ShadowDistance),
@@ -145,7 +154,7 @@ func editableRays(r lighting.RayTracing) lighting.RayTracing {
 	if r.Quality == "off" {
 		r.Quality = "medium"
 	}
-	return r
+	return r.WithIndirectDefaults()
 }
 
 func (w *Workspace) refreshEnvironment(p lighting.Profile) {

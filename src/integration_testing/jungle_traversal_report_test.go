@@ -13,12 +13,13 @@ import (
 )
 
 func TestJungleRayTimers(t *testing.T) {
-	frames := []rendering.GPUFrameTiming{{Sequence: 1}, {Sequence: 2, Count: 3}}
+	frames := []rendering.GPUFrameTiming{{Sequence: 1}, {Sequence: 2, Count: 4}}
 	frames[1].Passes[0] = rendering.GPUPassTiming{Name: "ray_build", Duration: 250 * time.Microsecond}
 	frames[1].Passes[1] = rendering.GPUPassTiming{Name: "ray_effects", Duration: 1500 * time.Microsecond}
 	frames[1].Passes[2] = rendering.GPUPassTiming{Name: "combine", Duration: time.Millisecond}
+	frames[1].Passes[3] = rendering.GPUPassTiming{Name: "ray_indirect", Duration: 3 * time.Millisecond}
 	rows := junglePoseTimings([]time.Duration{0, 0}, frames)
-	if rows[0].RayBuildMS != 0 || rows[0].RayEffectsMS != 0 || rows[1].RayBuildMS != .25 || rows[1].RayEffectsMS != 1.5 || rows[1].CombineMS != 1 {
+	if rows[0].RayBuildMS != 0 || rows[0].RayEffectsMS != 0 || rows[0].RayIndirectMS != 0 || rows[1].RayIndirectMS != 3 || rows[1].RayBuildMS != .25 || rows[1].RayEffectsMS != 1.5 || rows[1].CombineMS != 1 {
 		t.Fatalf("incorrect ray pass timings: %+v", rows)
 	}
 }

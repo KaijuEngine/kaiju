@@ -15,7 +15,10 @@ import (
 func TestRayEffectsInGamePackages(t *testing.T) {
 	modules := make(map[string][]byte)
 	fixture := engineFixture(t)
-	for _, key := range []string{"ray_effects.comp.spv", "ray_skin.comp.spv", "ray_pbr.frag.spv", "ray_pbr_opaque.frag.spv", "ray_pbr_masked.frag.spv"} {
+	for _, key := range []string{
+		"ray_effects.comp.spv", "ray_skin.comp.spv", "ray_pbr.frag.spv", "ray_pbr_opaque.frag.spv", "ray_pbr_masked.frag.spv",
+		"ray_indirect.comp.spv", "ray_indirect.rgen.spv", "ray_indirect.rchit.spv", "ray_indirect.rahit.spv", "ray_indirect.rmiss.spv",
+	} {
 		source := "editor/editor_embedded_content/editor_content/renderer/spv/" + key
 		data, err := os.ReadFile(filepath.Join("../..", source))
 		if err != nil {

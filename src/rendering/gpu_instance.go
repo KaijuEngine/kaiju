@@ -13,9 +13,10 @@ import (
 )
 
 type GPUInstance struct {
-	handle            unsafe.Pointer
-	validationEnabled bool
-	requestRayQueries bool
+	handle             unsafe.Pointer
+	validationEnabled  bool
+	requestRayQueries  bool
+	requestRayPipeline bool
 }
 
 func (g *GPUInstance) IsValid() bool { return g.handle != nil }

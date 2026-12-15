@@ -60,6 +60,9 @@ func TestExtensionAPI(t *testing.T) {
 	if !strings.Contains(lua, "---@field rayTracing? KaijuRayTracing") {
 		t.Fatal("missing ray tracing configuration")
 	}
+	if !strings.Contains(lua, "---@field quality? 'off'|'low'|'medium'|'high'|'advanced'") {
+		t.Fatal("missing ray tracing quality options")
+	}
 	rays := reflect.TypeFor[lighting.RayTracing]()
 	declared := map[string]bool{}
 	for _, field := range api.Classes["KaijuRayTracing"] {

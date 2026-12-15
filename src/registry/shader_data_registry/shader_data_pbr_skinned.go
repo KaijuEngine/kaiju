@@ -50,6 +50,10 @@ func (s *ShaderDataPbrSkinned) SelectLights(lights rendering.LightsForRender) {
 	selectPBRLights(&s.ShaderDataBase, &s.LightIds, lights)
 }
 
+func (s *ShaderDataPbrSkinned) RayPBRFactors() (matrix.Color, matrix.Vec4) {
+	return s.VertColors, s.MeRoEmAo
+}
+
 func (t *ShaderDataPbrSkinned) InstanceBoundDataSize() int {
 	return t.SkinNamedDataInstanceSize()
 }

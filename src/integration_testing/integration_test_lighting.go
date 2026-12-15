@@ -170,14 +170,23 @@ func init() {
 						takeScreenshotToFile(host, ".cache/lighting/workspace.png")
 						click("rayTracingTab")
 						pick("platform", 1)
+						pick("rayQuality", 3)
+						edit("rayIndirectSamples", "2")
+						edit("rayGIDistance", "4")
+						click("save")
+						cfg, err = lighting.ReadProject(ed.ProjectFileSystem())
+						advanced := cfg.Resolve("", "windows").RayTracing
+						if err != nil || !advanced.Reflections || !advanced.GlobalIllumination || advanced.IndirectSamples != 2 || advanced.GIDistance != 4 {
+							panic("advanced lighting profile did not persist")
+						}
 						host.RunAfterFrames(16, func() {
 							takeScreenshotToFile(host, ".cache/lighting/rays.png")
 							device := host.Window.GpuInstance.PrimaryDevice()
 							stats := device.RayTracingStats()
 							fmt.Printf("Lighting preview %+v\n", stats)
 							verify := device.LogicalDevice.RayQueriesEnabled() && os.Getenv("KAIJU_RAY_TRACING") == ""
-							if verify && (!stats.Dispatched || !stats.Denoised) {
-								panic("saved high profile did not render in stage viewport")
+							if verify && (!stats.Dispatched || !stats.Denoised || !stats.Reflections || !stats.GlobalIllumination || stats.Materials == 0) {
+								panic("saved advanced profile did not render in stage viewport")
 							}
 							pick("platform", 0)
 							host.RunAfterFrames(8, func() {

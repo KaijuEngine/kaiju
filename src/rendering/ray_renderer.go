@@ -12,6 +12,9 @@ import (
 // RayTracingStats describes the most recent primary-view recording. Timings
 // are published separately through GPUFrameTiming after the slot fence.
 type RayTracingStats struct {
+	Reflections, GlobalIllumination, DedicatedPipeline          bool
+	Materials                                                   int
+	MaterialBytes, IndirectHistoryBytes, IndirectOutputBytes    uint64
 	BLASCount, BLASBuilds, TLASBuilds, Instances                int
 	AccelerationBytes, OutputBytes                              uint64
 	Dispatched                                                  bool
@@ -24,10 +27,14 @@ type RayTracingStats struct {
 type rayRenderer struct {
 	defaults                    RayTracingSettings
 	production, forced, foliage bool
+	advanced, indirectFailed    bool
+	materials                   rayMaterials
+	indirect                    rayIndirect
 	target                      *RenderTarget
 	view                        *RenderView
 	revision                    uint64
 	inFlight                    uint16
+	indirectSlots               uint16
 	settings                    RayTracingSettings
 	rayScene
 	accel   rayAccel
@@ -46,16 +53,23 @@ func (d *Drawings) InitRayTracing(g *GPUDevice) {
 
 // InitRayTracingProfiles also permits changes to settings between stages.
 func (d *Drawings) InitRayTracingProfiles(g *GPUDevice, profiles bool) {
+	d.InitRayTracingApplication(g, &GPUApplication{RequestRayQueries: profiles, requestIndirect: profiles})
+}
+
+// InitRayTracingApplication keeps hit data capture off for shadow-only games.
+func (d *Drawings) InitRayTracingApplication(g *GPUDevice, app *GPUApplication) {
 	if !g.LogicalDevice.RayQueriesEnabled() {
 		return
 	}
 	s := rayTracingSettings()
 	forced := os.Getenv("KAIJU_RAY_TRACING") != ""
-	profiles = profiles && !forced
+	profiles := app.RequestRayQueries && !forced
 	if !s.active() && !profiles {
 		return
 	}
-	r := &rayRenderer{settings: s, defaults: s, forced: forced, production: profiles || s.DirectionalShadows || s.LocalShadows, foliage: profiles || s.Foliage}
+	advanced := s.indirect() || (profiles && app.requestIndirect)
+	r := &rayRenderer{settings: s, defaults: s, forced: forced, advanced: advanced,
+		production: advanced || profiles || s.DirectionalShadows || s.LocalShadows, foliage: profiles || s.Foliage}
 	d.rays, g.rays = r, r
 }
 
@@ -80,8 +94,12 @@ func (r *rayRenderer) selectSettings(v *RenderViewFrame) bool {
 	if p := v.Options.Lighting.RayTracing; !r.forced && p != (lighting.RayTracing{}) {
 		settings = RayTracingProfile(p)
 	}
+	if !r.advanced || r.indirectFailed {
+		settings.Reflections, settings.GlobalIllumination = false, false
+	}
 	if r.settings != settings || r.view != v.Key() || r.target != v.Target() || r.revision != v.Options.temporalRevision {
 		r.effects.resetHistory()
+		r.indirect.resetHistory()
 		r.revision = v.Options.temporalRevision
 		if !settings.Foliage && r.settings.Foliage {
 			// Retain only the buffers that may still be bound by older slots.
@@ -103,10 +121,23 @@ func (r *rayRenderer) selectSettings(v *RenderViewFrame) bool {
 // and submitted a frame without ray commands.
 func (r *rayRenderer) submitted(g *GPUDevice) {
 	r.effects.submitted()
+	r.indirect.submitted()
 	if r.inFlight != 0 && !r.settings.active() {
 		r.inFlight &^= 1 << g.Painter.currentFrame
 		if r.inFlight == 0 {
+			// A failed indirect-only pass should not enter a retry loop
+			// every time its last slot retires. Resize still retries it.
+			failed := r.indirectFailed
 			r.destroy(g)
+			r.indirectFailed = failed
+		}
+	} else if r.indirectSlots != 0 && !r.settings.indirect() {
+		// A shadow-only stage can keep the shared acceleration structures
+		// while releasing the indirect history and material atlas.
+		r.indirectSlots &^= 1 << g.Painter.currentFrame
+		if r.indirectSlots == 0 {
+			r.indirect.destroy(g)
+			r.materials.destroy(g)
 		}
 	}
 }
@@ -122,12 +153,12 @@ func (g *GPUDevice) RayTracingStats() RayTracingStats {
 	return r.stats
 }
 
-func (r *rayRenderer) publish(dispatched bool) {
+func (r *rayRenderer) publish(dispatched, indirect bool) {
 	s := r.accel.stats
 	r.mu.Lock()
 	r.stats = RayTracingStats{
 		BLASCount: s.BLASCount, BLASBuilds: s.BLASBuilds, TLASBuilds: s.TLASBuilds,
-		Instances: s.Instances, AccelerationBytes: s.Bytes, Dispatched: dispatched,
+		Instances: s.Instances, AccelerationBytes: s.Bytes, Dispatched: dispatched || indirect,
 	}
 	if r.effects.output != nil {
 		r.stats.OutputBytes = uint64(r.effects.output.capacity)
@@ -141,6 +172,16 @@ func (r *rayRenderer) publish(dispatched bool) {
 	r.stats.MaskedInstances, r.stats.MaskBytes = r.masks.count, uint64(len(r.masks.words))*4
 	if dispatched {
 		r.stats.LocalLights, r.stats.HistoryBytes = r.effects.lightCount, r.effects.historyBytes
+	}
+	if indirect {
+		r.stats.Reflections, r.stats.GlobalIllumination = r.settings.Reflections, r.settings.GlobalIllumination
+		r.stats.DedicatedPipeline = r.indirect.pipelineActive
+		r.stats.Denoised = r.stats.Denoised || r.indirect.filtered
+		r.stats.Materials, r.stats.MaterialBytes = r.materials.count, r.materials.bytes
+		r.stats.IndirectHistoryBytes = r.indirect.historyBytes
+		if r.indirect.output != nil {
+			r.stats.IndirectOutputBytes = uint64(r.indirect.output.capacity)
+		}
 	}
 	r.mu.Unlock()
 }
@@ -157,17 +198,34 @@ func (r *rayRenderer) record(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView
 	if err == nil && top != nil {
 		err = r.masks.upload(g, g.Painter.currentFrame)
 	}
+	var indirectErr error
+	if err == nil && top != nil && r.settings.indirect() {
+		r.indirectSlots |= 1 << g.Painter.currentFrame
+		indirectErr = r.materials.upload(g, g.Painter.currentFrame, r.instances)
+	}
 	timer.end()
-	if err == nil && top != nil {
+	visibility, indirect := false, false
+	if err == nil && top != nil && r.settings.visibility() {
 		timer = g.beginGPUTiming(cmd, "ray_effects")
 		err = r.effects.record(g, cmd, key, textures, top, r.settings)
 		timer.end()
+		visibility = err == nil && r.effects.dispatched
+	}
+	if err == nil && indirectErr == nil && top != nil && r.settings.indirect() {
+		timer = g.beginGPUTiming(cmd, "ray_indirect")
+		indirectErr = r.indirect.record(g, cmd, key, textures, top, r.settings)
+		timer.end()
+		indirect = indirectErr == nil && r.indirect.dispatched
+	}
+	if indirectErr != nil {
+		slog.Warn("Ray reflections and GI unavailable, preserving direct lighting", "error", indirectErr)
+		r.indirectFailed = true
 	}
 	if err != nil {
 		slog.Warn("Ray queries unavailable, keeping raster lighting", "error", err)
 		r.failed = true
 	}
-	r.publish(err == nil && top != nil && r.effects.dispatched)
+	r.publish(visibility, indirect)
 }
 
 // Global uniforms are retired only after draining the device, including
@@ -175,9 +233,12 @@ func (r *rayRenderer) record(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView
 func (r *rayRenderer) destroy(g *GPUDevice) {
 	r.pending = false
 	r.inFlight = 0
+	r.indirectSlots = 0
 	r.effects.destroy(g)
+	r.indirect.destroy(g)
+	r.materials.destroy(g)
 	r.accel.destroy(g)
 	r.masks.destroy(g)
-	r.failed = false
-	r.publish(false)
+	r.failed, r.indirectFailed = false, false
+	r.publish(false, false)
 }

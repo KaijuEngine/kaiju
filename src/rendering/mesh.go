@@ -58,6 +58,7 @@ const (
 )
 
 type Mesh struct {
+	rayData          *rayMeshData
 	sky              *skySurface
 	MeshId           MeshId
 	key              string

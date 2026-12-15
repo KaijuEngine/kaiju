@@ -353,6 +353,8 @@ func RayTracingReport(device *rendering.GPUDevice) Args {
 	s := device.RayTracingStats()
 	return Args{
 		"deviceEnabled": device.LogicalDevice.RayQueriesEnabled(), "dispatched": s.Dispatched,
+		"reflections": s.Reflections, "globalIllumination": s.GlobalIllumination, "dedicatedPipeline": s.DedicatedPipeline,
+		"materials": s.Materials, "materialBytes": s.MaterialBytes, "indirectHistoryBytes": s.IndirectHistoryBytes, "indirectOutputBytes": s.IndirectOutputBytes,
 		"directionalShadows": s.DirectionalShadows, "localShadows": s.LocalShadows,
 		"contactShadows": s.ContactShadows, "ambientOcclusion": s.AmbientOcclusion, "denoised": s.Denoised,
 		"instances": s.Instances, "animatedInstances": s.AnimatedInstances, "maskedInstances": s.MaskedInstances,
