@@ -14,13 +14,17 @@ import (
 // StudioEdit addresses authored nodes, never a rendered instance of a repeat.
 // Insert accepts a KUI fragment. Text and attribute values are unescaped.
 type StudioEdit struct {
-	Op       string `json:"op"`
-	Key      string `json:"key,omitempty"`
-	Name     string `json:"name,omitempty"`
-	Value    string `json:"value,omitempty"`
-	Parent   string `json:"parent,omitempty"`
-	Before   string `json:"before,omitempty"`
-	Selector string `json:"selector,omitempty"`
+	Op       string   `json:"op"`
+	Key      string   `json:"key,omitempty"`
+	Keys     []string `json:"keys,omitempty"`
+	Name     string   `json:"name,omitempty"`
+	Value    string   `json:"value,omitempty"`
+	Parent   string   `json:"parent,omitempty"`
+	Before   string   `json:"before,omitempty"`
+	Selector string   `json:"selector,omitempty"`
+	State    string   `json:"state,omitempty"`
+	MaxWidth int      `json:"maxWidth,omitempty"`
+	Timeline string   `json:"timeline,omitempty"`
 }
 
 func (s *StudioDocument) expect(revision string) error {
@@ -40,11 +44,21 @@ func (s *StudioDocument) Patch(revision string, edits []StudioEdit) error {
 		return errors.New("expected 1 to 128 UI edits")
 	}
 	source := s.Source()
+	remaining := 128
 	for i, e := range edits {
-		var err error
-		source, err = e.apply(source)
+		batch, err := e.expandLayers(source)
 		if err != nil {
 			return fmt.Errorf("edit %d (%s): %w", i+1, e.Op, err)
+		}
+		remaining -= len(batch)
+		if remaining < 0 {
+			return errors.New("UI transaction exceeds 128 edits after expanding layer operations")
+		}
+		for _, op := range batch {
+			source, err = op.apply(source, s.Path())
+			if err != nil {
+				return fmt.Errorf("edit %d (%s): %w", i+1, e.Op, err)
+			}
 		}
 	}
 	if source == s.Source() {
@@ -82,7 +96,7 @@ func (s *StudioDocument) travel(revision string, from, to *[]studioSnapshot) err
 func (s *StudioDocument) Undo(revision string) error { return s.travel(revision, &s.undo, &s.redo) }
 func (s *StudioDocument) Redo(revision string) error { return s.travel(revision, &s.redo, &s.undo) }
 
-func (e StudioEdit) apply(source string) (string, error) {
+func (e StudioEdit) apply(source, path string) (string, error) {
 	if e.Op == "replace" {
 		return e.Value, nil
 	}
@@ -92,6 +106,9 @@ func (e StudioEdit) apply(source string) (string, error) {
 	}
 	if e.Op == "css" {
 		return e.sheet(source, doc)
+	}
+	if e.Op == "rule" || e.Op == "erase" {
+		return e.designRule(source, path, doc)
 	}
 	var node, parent, before *kui.Element
 	for _, n := range doc.Nodes {

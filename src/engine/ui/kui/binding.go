@@ -169,7 +169,7 @@ func (s scope) interpolate(text string) (string, error) {
 // Check contracts even when a conditional is false or a repeat has no rows.
 func (doc *Document) checkUse(n *Element) error {
 	unused := maps.Clone(n.Attrs)
-	reserved := []string{"key", "src", "variant", "slot", "repeat", "by", "if"}
+	reserved := []string{"key", "src", "variant", "slot", "repeat", "by", "if", "class", "style"}
 	for _, k := range reserved {
 		delete(unused, k)
 	}

@@ -1,0 +1,113 @@
+<div id="dsPanel">
+    <div id="dsTools">
+        <div class="line"><button id="dsTabLayout" class="active">Layout</button><button id="dsTabPaint">Paint</button><button id="dsTabStyles">Styles</button><button id="dsTabMotion">Motion</button></div>
+        <div class="line"><button id="dsScope" title="Return to local editing">Local</button><button id="dsAt" title="Toggle max-width breakpoint">Max W</button><input id="dsWidth" type="text" value="720" title="Width breakpoint in logical pixels"/></div>
+        <div class="line"><button id="dsBase" class="active">Base</button><button id="dsHover">Hover</button><button id="dsPress">Press</button><button id="dsFocus">Focus</button><button id="dsMore" title="Cycle through disabled, checked and focus-visible">More</button></div>
+    </div>
+    <div id="dsScroll">
+      <div id="dsLayout" class="dsBody">
+        <div class="dsHeading">Arrange</div>
+        <div class="line dsRow"><button id="dsRow">Row</button><button id="dsStack">Column</button><button id="dsGrid">Grid</button><button id="dsBlock">Block</button></div>
+        <div class="line dsRow"><button id="dsHug">Hug</button><button id="dsFill">Fill</button><button id="dsWrap">Wrap</button><button id="dsCenter">Center</button></div>
+        <div class="dsHeading">Dimensions</div>
+        <div class="line dsField"><span class="dsName">Width</span><input type="text" id="ds-width" title="width • Enter to apply" placeholder="auto"/><button class="dsReset" id="dsReset-width" title="Remove width override">x</button></div>
+        <div class="line dsField"><span class="dsName">Height</span><input type="text" id="ds-height" title="height • Enter to apply" placeholder="auto"/><button class="dsReset" id="dsReset-height" title="Remove height override">x</button></div>
+        <div class="line dsField"><span class="dsName">Min W</span><input type="text" id="ds-min-width" title="min-width • Enter to apply" placeholder=""/><button class="dsReset" id="dsReset-min-width" title="Remove min-width override">x</button></div>
+        <div class="line dsField"><span class="dsName">Max W</span><input type="text" id="ds-max-width" title="max-width • Enter to apply" placeholder=""/><button class="dsReset" id="dsReset-max-width" title="Remove max-width override">x</button></div>
+        <div class="line dsField"><span class="dsName">Min H</span><input type="text" id="ds-min-height" title="min-height • Enter to apply" placeholder=""/><button class="dsReset" id="dsReset-min-height" title="Remove min-height override">x</button></div>
+        <div class="line dsField"><span class="dsName">Max H</span><input type="text" id="ds-max-height" title="max-height • Enter to apply" placeholder=""/><button class="dsReset" id="dsReset-max-height" title="Remove max-height override">x</button></div>
+        <div class="dsHeading">Flow and spacing</div>
+        <div class="line dsField"><span class="dsName">Display</span><input type="text" id="ds-display" title="display • Enter to apply" placeholder="block"/><button class="dsReset" id="dsReset-display" title="Remove display override">x</button></div>
+        <div class="line dsField"><span class="dsName">Gap</span><input type="text" id="ds-gap" title="gap • Enter to apply" placeholder="0px"/><button class="dsReset" id="dsReset-gap" title="Remove gap override">x</button></div>
+        <div class="line dsField"><span class="dsName">Padding</span><input type="text" id="ds-padding" title="padding • Enter to apply" placeholder="0px"/><button class="dsReset" id="dsReset-padding" title="Remove padding override">x</button></div>
+        <div class="line dsField"><span class="dsName">Margin</span><input type="text" id="ds-margin" title="margin • Enter to apply" placeholder="0px"/><button class="dsReset" id="dsReset-margin" title="Remove margin override">x</button></div>
+        <div class="line dsField"><span class="dsName">Justify</span><input type="text" id="ds-justify-content" title="justify-content • Enter to apply" placeholder="start"/><button class="dsReset" id="dsReset-justify-content" title="Remove justify-content override">x</button></div>
+        <div class="line dsField"><span class="dsName">Align</span><input type="text" id="ds-align-items" title="align-items • Enter to apply" placeholder="stretch"/><button class="dsReset" id="dsReset-align-items" title="Remove align-items override">x</button></div>
+        <div class="line dsField"><span class="dsName">Wrap</span><input type="text" id="ds-flex-wrap" title="flex-wrap • Enter to apply" placeholder="nowrap"/><button class="dsReset" id="dsReset-flex-wrap" title="Remove flex-wrap override">x</button></div>
+        <div class="line dsField"><span class="dsName">Columns</span><input type="text" id="ds-grid-template-columns" title="grid-template-columns • Enter to apply" placeholder="1fr 1fr"/><button class="dsReset" id="dsReset-grid-template-columns" title="Remove grid-template-columns override">x</button></div>
+        <div class="dsHeading">Position</div>
+        <div class="line dsRow"><button id="dsPinLeft">Top left</button><button id="dsPinRight">Top right</button><button id="dsPinBottom">Bottom</button></div>
+        <div class="line dsField"><span class="dsName">Position</span><input type="text" id="ds-position" title="position • Enter to apply" placeholder="static"/><button class="dsReset" id="dsReset-position" title="Remove position override">x</button></div>
+        <div class="line dsField"><span class="dsName">Left</span><input type="text" id="ds-left" title="left • Enter to apply" placeholder="auto"/><button class="dsReset" id="dsReset-left" title="Remove left override">x</button></div>
+        <div class="line dsField"><span class="dsName">Top</span><input type="text" id="ds-top" title="top • Enter to apply" placeholder="auto"/><button class="dsReset" id="dsReset-top" title="Remove top override">x</button></div>
+        <div class="line dsField"><span class="dsName">Right</span><input type="text" id="ds-right" title="right • Enter to apply" placeholder="auto"/><button class="dsReset" id="dsReset-right" title="Remove right override">x</button></div>
+        <div class="line dsField"><span class="dsName">Bottom</span><input type="text" id="ds-bottom" title="bottom • Enter to apply" placeholder="auto"/><button class="dsReset" id="dsReset-bottom" title="Remove bottom override">x</button></div>
+        <div class="line dsField"><span class="dsName">Z order</span><input type="text" id="ds-z-index" title="z-index • Enter to apply" placeholder="auto"/><button class="dsReset" id="dsReset-z-index" title="Remove z-index override">x</button></div>
+        <div class="line dsField"><span class="dsName">Overflow</span><input type="text" id="ds-overflow" title="overflow • Enter to apply" placeholder="visible"/><button class="dsReset" id="dsReset-overflow" title="Remove overflow override">x</button></div>
+      </div>
+      <div id="dsPaint" class="dsBody dsHidden">
+        <div class="dsHeading">Surface</div>
+        <div class="line dsRow"><button id="drawSample" title="Click on the canvas to sample a fill color. Shift samples text color.">Sample</button><button id="drawSlices" title="Drag the four slice guides on the canvas. Press Escape to exit.">Slices</button></div>
+        <div class="line dsField"><span class="dsName">Fill</span><input type="text" id="ds-background-color" title="background-color • Enter to apply" placeholder="#121923"/><button id="dsColor-background-color" title="Pick color">+</button><button class="dsReset" id="dsReset-background-color" title="Remove background-color override">x</button></div>
+        <div class="line dsField"><span class="dsName">Image</span><input type="text" id="ds-background-image" title="background-image • Enter to apply" placeholder="linear-gradient(...)"/><button class="dsReset" id="dsReset-background-image" title="Remove background-image override">x</button></div>
+        <div class="line dsField"><span class="dsName">Opacity</span><input type="text" id="ds-opacity" title="opacity • Enter to apply" placeholder="1"/><button class="dsReset" id="dsReset-opacity" title="Remove opacity override">x</button></div>
+        <div class="dsHeading">Linear gradient</div>
+        <div class="line dsField"><span class="dsName">Start</span><input id="dsStart" type="text" value="#314962"/><button id="dsPickStart">+</button></div>
+        <div class="line dsField"><span class="dsName">End</span><input id="dsEnd" type="text" value="#142537"/><button id="dsPickEnd">+</button></div>
+        <div class="line dsRow"><span class="dsName">Degrees</span><input id="dsDegrees" type="text" value="120"/><button id="dsGradient">Apply</button></div>
+        <div class="dsHeading">Frame and depth</div>
+        <div class="line dsField"><span class="dsName">Border</span><input type="text" id="ds-border" title="border • Enter to apply" placeholder="1px solid #405568"/><button class="dsReset" id="dsReset-border" title="Remove border override">x</button></div>
+        <div class="line dsField"><span class="dsName">Radius</span><input type="text" id="ds-border-radius" title="border-radius • Enter to apply" placeholder="0px"/><button class="dsReset" id="dsReset-border-radius" title="Remove border-radius override">x</button></div>
+        <div class="line dsField"><span class="dsName">Shadow</span><input type="text" id="ds-box-shadow" title="box-shadow • Enter to apply" placeholder="0 3px 0 #121923"/><button class="dsReset" id="dsReset-box-shadow" title="Remove box-shadow override">x</button></div>
+        <div class="line dsField"><span class="dsName">Frame</span><input type="text" id="ds-border-image-source" title="border-image-source • Enter to apply" placeholder="url(texture-id)"/><button class="dsReset" id="dsReset-border-image-source" title="Remove border-image-source override">x</button></div>
+        <div class="line dsField"><span class="dsName">Slices</span><input type="text" id="ds-border-image-slice" title="border-image-slice • Enter to apply" placeholder="8 fill"/><button class="dsReset" id="dsReset-border-image-slice" title="Remove border-image-slice override">x</button></div>
+        <div class="line dsField"><span class="dsName">Width</span><input type="text" id="ds-border-image-width" title="border-image-width • Enter to apply" placeholder="8px"/><button class="dsReset" id="dsReset-border-image-width" title="Remove border-image-width override">x</button></div>
+        <div class="line dsField"><span class="dsName">Repeat</span><input type="text" id="ds-border-image-repeat" title="border-image-repeat • Enter to apply" placeholder="stretch"/><button class="dsReset" id="dsReset-border-image-repeat" title="Remove border-image-repeat override">x</button></div>
+        <div class="dsHeading">Typography</div>
+        <div class="line dsField"><span class="dsName">Text</span><input type="text" id="ds-color" title="color • Enter to apply" placeholder="#f5f7fc"/><button id="dsColor-color" title="Pick color">+</button><button class="dsReset" id="dsReset-color" title="Remove color override">x</button></div>
+        <div class="line dsField"><span class="dsName">Family</span><input type="text" id="ds-font-family" title="font-family • Enter to apply" placeholder=""/><button class="dsReset" id="dsReset-font-family" title="Remove font-family override">x</button></div>
+        <div class="line dsField"><span class="dsName">Size</span><input type="text" id="ds-font-size" title="font-size • Enter to apply" placeholder="16px"/><button class="dsReset" id="dsReset-font-size" title="Remove font-size override">x</button></div>
+        <div class="line dsField"><span class="dsName">Weight</span><input type="text" id="ds-font-weight" title="font-weight • Enter to apply" placeholder="normal"/><button class="dsReset" id="dsReset-font-weight" title="Remove font-weight override">x</button></div>
+        <div class="line dsField"><span class="dsName">Leading</span><input type="text" id="ds-line-height" title="line-height • Enter to apply" placeholder="normal"/><button class="dsReset" id="dsReset-line-height" title="Remove line-height override">x</button></div>
+        <div class="line dsField"><span class="dsName">Tracking</span><input type="text" id="ds-letter-spacing" title="letter-spacing • Enter to apply" placeholder="0px"/><button class="dsReset" id="dsReset-letter-spacing" title="Remove letter-spacing override">x</button></div>
+        <div class="line dsField"><span class="dsName">Align</span><input type="text" id="ds-text-align" title="text-align • Enter to apply" placeholder="left"/><button class="dsReset" id="dsReset-text-align" title="Remove text-align override">x</button></div>
+        <div class="line dsField"><span class="dsName">Wrapping</span><input type="text" id="ds-white-space" title="white-space • Enter to apply" placeholder="normal"/><button class="dsReset" id="dsReset-white-space" title="Remove white-space override">x</button></div>
+        <div class="line dsField"><span class="dsName">Transform</span><input type="text" id="ds-transform" title="transform • Enter to apply" placeholder="rotate(5deg)"/><button class="dsReset" id="dsReset-transform" title="Remove transform override">x</button></div>
+      </div>
+      <div id="dsStyles" class="dsBody dsHidden">
+        <div class="dsHeading">Style brush</div>
+        <div class="line dsRow"><button id="dsPreview">Preview state</button><button id="dsRestore">Restore</button></div>
+        <div class="line dsRow"><button id="dsSurface" class="active">Surface</button><button id="dsType">Type</button><button id="dsSpace">Layout</button><button id="dsTime">Motion</button></div>
+        <div class="line dsRow"><button id="dsPick">Pick up</button><button id="dsStamp">Apply</button><button id="dsStop">Clear</button></div>
+        <div class="dsInfo" id="dsBrushInfo">Pick a style to paint other layers</div>
+        <div class="dsHeading">Shared styles</div>
+        <div class="line dsRow"><input id="dsSelector" type="text" placeholder=".class"/><button id="dsEdit">Edit</button><button id="dsAttach" title="Add the named class to the selection">Link</button></div>
+        <div class="line dsRow"><button id="dsSaveStyle" title="Store the brush as a class in this document">Brush to class</button><button id="dsTestClass" title="Temporarily link the selected class">Try class</button></div>
+        <div class="line dsRow"><input id="dsFilter" type="text" placeholder="Search rules"/><button id="dsPrevious">Prev</button><button id="dsNext">Next</button></div>
+        <div class="line dsRow"><button id="dsSwatch" title="Style color sample. Click to temporarily link the class.">Sample</button></div>
+        <textarea id="dsReport"></textarea>
+        <div class="dsHeading">Theme tokens</div>
+        <div class="dsInfo" id="dsThemeStatus">Default</div>
+        <div class="line dsRow"><input type="text" id="dsTheme" placeholder="Default theme" title="Leave blank for root tokens"/><button id="dsCycle">Next</button><button id="dsActivateTheme">Activate</button></div>
+        <div class="line dsRow"><button id="dsChip0">-</button><button id="dsChip1">-</button><button id="dsChip2">-</button><button id="dsPage" title="More tokens">...</button></div>
+        <div class="line dsRow"><input type="text" id="dsToken" placeholder="--accent"/><input type="text" id="dsTokenValue" placeholder="#79dfce"/><button id="dsTokenColor" title="Pick token color">+</button></div>
+        <div class="line dsRow"><button id="dsSetToken">Set token</button><button id="dsUseToken">Use below</button></div>
+        <div class="dsHeading">Custom property</div>
+        <div class="line dsRow"><input type="text" id="dsProperty" value="color"/><input type="text" id="dsValue" placeholder="Value"/></div>
+        <div class="line dsRow"><button id="dsSetProperty">Set</button><button id="dsRemoveProperty">Reset</button><button id="dsWhy">Why?</button></div>
+        <textarea id="dsTrace"></textarea>
+      </div>
+      <div id="dsMotion" class="dsBody dsHidden">
+        <div class="dsHeading">Playback</div>
+        <div class="line dsRow"><button id="dsBeginning">Start</button><button id="dsMiddle">Middle</button><button id="dsFinish">End</button></div>
+        <input type="range" id="dsSeek"/>
+        <div id="dsRail"><div id="dsMarkers"></div></div>
+        <div class="dsHidden"><button class="dsMark" id="dsMarkTemplate"></button></div>
+        <div id="dsClock" class="dsInfo">0 ms</div>
+        <div class="dsHeading">Transition</div>
+        <div class="line dsRow"><input type="text" id="dsDuration" value="240" title="Duration in milliseconds"/><input type="text" id="dsEase" value="ease-out" title="CSS easing function"/></div>
+        <div class="line dsRow"><button id="dsFade">Opacity</button><button id="dsMove">Transform</button><button id="dsTint">Color</button></div>
+        <div class="line dsField"><span class="dsName">Transition</span><input type="text" id="ds-transition" title="transition • Enter to apply" placeholder="opacity 140ms ease"/><button class="dsReset" id="dsReset-transition" title="Remove transition override">x</button></div>
+        <div class="line dsField"><span class="dsName">Animation</span><input type="text" id="ds-animation" title="animation • Enter to apply" placeholder="entrance .24s both"/><button class="dsReset" id="dsReset-animation" title="Remove animation override">x</button></div>
+        <div class="dsHeading">Keyframes</div>
+        <div class="line dsField"><span class="dsName">Timeline</span><input type="text" id="dsTimeline" value="entrance"/></div>
+        <div class="line dsField"><span class="dsName">Offset</span><input type="text" id="dsOffset" value="0%"/></div>
+        <div class="line dsRow"><button id="dsPrevKey">Previous key</button><button id="dsNextKey">Next key</button></div>
+        <div class="line dsRow"><input type="text" id="dsTrack" value="opacity"/><input type="text" id="dsKeyValue" value="0"/></div>
+        <div class="line dsRow"><button id="dsRecord">Set key</button><button id="dsDropKey">Delete key</button><button id="dsBind">Bind</button></div>
+        <div class="line dsRow"><button id="dsReveal">Fade in</button><button id="dsRise">Rise in</button><button id="dsPop">Pop in</button></div>
+        <textarea id="dsKeys"></textarea>
+      </div>
+      <div class="dsBottom"></div>
+    </div>
+</div>

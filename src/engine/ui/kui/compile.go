@@ -41,6 +41,7 @@ type Result struct {
 }
 
 type compiler struct {
+	owner                string
 	result               Result
 	resolve              func(id, ext string) (string, error)
 	docs                 map[string]*Document
@@ -48,6 +49,7 @@ type compiler struct {
 	assets, actions, ids map[string]bool
 	out                  strings.Builder
 	steps, bytes         int
+	observeUse           func(string, map[string]any)
 }
 
 func newCompiler() *compiler {
@@ -82,6 +84,28 @@ func StaticAssets(source string, resolve func(id, ext string) (string, error)) (
 // Compile validates every component dependency and produces static Kaiju
 // markup. Bindings only read JSON data. No project code runs here.
 func Compile(source string, data map[string]any, resolve Resolver) (*Result, error) {
+	return compileComponent(source, data, resolve, nil)
+}
+
+// InstanceData returns the bound properties of one rendered use. Resolve
+// repeats, defaults and slots through the same expansion as the game.
+func InstanceData(source string, data map[string]any, resolve Resolver, path string) (map[string]any, error) {
+	var found map[string]any
+	_, err := compileComponent(source, data, resolve, func(p string, values map[string]any) {
+		if p == path {
+			found = values
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	if found == nil {
+		return nil, fmt.Errorf("no rendered component at %q", path)
+	}
+	return found, nil
+}
+
+func compileComponent(source string, data map[string]any, resolve Resolver, observe func(string, map[string]any)) (*Result, error) {
 	d, err := Parse(source)
 	if err != nil {
 		return nil, err
@@ -95,6 +119,7 @@ func Compile(source string, data map[string]any, resolve Resolver) (*Result, err
 		return nil, err
 	}
 	c := newCompiler()
+	c.observeUse = observe
 	if resolve != nil {
 		c.resolve = func(id, _ string) (string, error) { return resolve(id) }
 	}
@@ -134,7 +159,7 @@ func (c *compiler) load(d *Document, source string) error {
 				return err
 			}
 		} else {
-			c.style(source[n.Inner:n.Close])
+			c.style(source[n.Inner:n.Close], c.owner)
 		}
 	}
 	for _, n := range d.Nodes {
@@ -156,8 +181,12 @@ func (c *compiler) load(d *Document, source string) error {
 	return nil
 }
 
-func (c *compiler) style(css string) {
-	c.out.WriteString("<style>")
+func (c *compiler) style(css, owner string) {
+	if owner == "" {
+		c.out.WriteString("<style>")
+	} else {
+		c.out.WriteString(`<style data-kui-source="` + escape(owner) + `">`)
+	}
 	c.out.WriteString(css)
 	c.out.WriteString("</style>")
 }
@@ -191,14 +220,18 @@ func (c *compiler) dependency(id, kind string) error {
 		if err = validateCSS(source, false, c.assets); err != nil {
 			return fmt.Errorf("stylesheet %q: %w", id, err)
 		}
-		c.style(source)
+		c.style(source, id)
 		return nil
 	}
 	doc, err := Parse(source)
 	if err != nil {
 		return fmt.Errorf("component %q: %w", id, err)
 	}
-	if err = c.load(doc, source); err != nil {
+	previous := c.owner
+	c.owner = id
+	err = c.load(doc, source)
+	c.owner = previous
+	if err != nil {
 		return fmt.Errorf("component %q: %w", id, err)
 	}
 	c.docs[id] = doc
@@ -297,6 +330,9 @@ func (c *compiler) instance(n *Element, ctx scope, path string, depth int) error
 		if err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
+		if c.observeUse != nil {
+			c.observeUse(path, child.values)
+		}
 		children = doc.Nodes[:1]
 		tag = "div"
 	} else if tag == "slot" {
@@ -327,7 +363,7 @@ func (c *compiler) instance(n *Element, ctx scope, path string, depth int) error
 
 func (c *compiler) attributes(n *Element, ctx scope) error {
 	for _, k := range slices.Sorted(maps.Keys(n.Attrs)) {
-		if n.Tag == "use" && k != "variant" {
+		if n.Tag == "use" && k != "variant" && k != "class" && k != "style" {
 			continue
 		}
 		v := n.Attrs[k]

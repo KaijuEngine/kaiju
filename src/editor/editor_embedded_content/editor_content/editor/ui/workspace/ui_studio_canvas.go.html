@@ -1,0 +1,33 @@
+<div class="bar" id="canvasTools">
+    <button id="drawPanel" title="Draw a free-positioned panel on the screen (R). Escape cancels.">Draw</button>
+    <button id="drawGradient" title="Drag to set the gradient direction using your inspector colors">Fill</button>
+    <button id="drawRadius" title="Drag to set the corner radius">Round</button>
+    <button id="drawBorder" title="Drag to set the outline thickness">Rim</button>
+    <button id="drawShadow" title="Drag a hard shadow away from the surface">Shadow</button>
+    <button id="drawGap" title="Drag on the selected layout to set spacing">Gap</button>
+    <span class="grow"></span>
+    <button id="canvasSnap" title="Align with siblings and viewport edges. Alt temporarily disables snapping.">Snap</button>
+    <button id="canvasFit" title="Fit (F). Zoom with the wheel and pan with the middle button or Space + drag.">Fit</button>
+    <button id="zoomOut" title="Zoom out">−</button>
+    <button id="canvasZoom" title="Actual size (1)">100%</button>
+    <button id="zoomIn" title="Zoom in">+</button>
+</div>
+<div id="canvas">
+    <div id="frame"></div>
+    {{range $i := count 12}}
+        <div class="cvTick topTick" id="tickX{{$i}}">0</div>
+        <div class="cvTick sideTick" id="tickY{{$i}}">0</div>
+        <div class="cvBox cvExtra" id="extraPick{{$i}}"></div>
+    {{end}}
+    <div class="cvBox cvHover" id="hoverPick"></div>
+    <div class="cvBox cvGuide" id="guideX"></div>
+    <div class="cvBox cvGuide" id="guideY"></div>
+    <div class="cvBox cvFocus" id="activePick"></div>
+    <div class="cvBox cvGuide" id="insertMark"></div>
+    <div class="cvBox cvGrip" id="viewportGrip"></div>
+    {{range $i := count 3}}<div class="cvBox cvHandle" id="resizeHandle{{$i}}"></div>{{end}}
+    <div class="cvBox" id="sliceMatte"></div>
+    <div class="cvBox" id="sliceSource"></div>
+    {{range $i := count 4}}<div class="cvBox cvGuide" id="sliceLine{{$i}}"></div>{{end}}
+    <div id="canvasReadout">Select an element</div>
+</div>

@@ -3,12 +3,57 @@ package automation
 import (
 	"bytes"
 	"encoding/json"
+	"image"
+	"image/color"
 	"image/png"
 	"math"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestUIRenderBackdrop(t *testing.T) {
+	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {
+		t.Skip("set KAIJU_TEST_VULKAN=1")
+	}
+	root, o := contentProject(t)
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	var buf bytes.Buffer
+	img := image.NewNRGBA(image.Rect(0, 0, 4, 4))
+	for y := range 4 {
+		for x := range 4 {
+			img.SetNRGBA(x, y, color.NRGBA{0, 255, 0, 255})
+		}
+	}
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "View.png"), buf.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run(t, h, `kaiju.assets.import{source="View.png"}`)
+	run(t, h, `kaiju.ui.create{path="Content/Test.kui",source=[[<kui version="1"><style>body{margin:0}div{width:50%;height:100%;background-color:red}</style><body key="root"><div key="panel"></div></body></kui>]]}
+	kaiju.ui.preview{}`)
+	items := uiLibrary(o.Current, "View.png")
+	if len(items) != 1 {
+		t.Fatal(items)
+	}
+	raw, _ := json.Marshal(Args{"target": "ui", "width": 160, "height": 100, "dpr": 2, "backdrop": items[0]["id"]})
+	result, err := h(t.Context(), "capture", raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, err := png.Decode(bytes.NewReader(result.PNG))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, g, _, _ := frame.At(40, 40).RGBA()
+	r2, g2, _, _ := frame.At(280, 160).RGBA()
+	if r <= g || g2 <= r2 || len(result.Data.(Args)["metrics"].(Args)) != 2 {
+		t.Fatalf("unexpected foreground and backdrop %x/%x %x/%x", r, g, r2, g2)
+	}
+}
 
 const uiRenderFixture = `<kui version="1"><prop name="title" type="string"/><style>
 	body { margin: 0; background-color: #001155; }

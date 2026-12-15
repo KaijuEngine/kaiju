@@ -4,79 +4,115 @@
     <link rel="stylesheet" href="kaiju:theme" />
     <style>
         #studio {
-            position: absolute; top: var(--ed-menu-bar-height);
-            width: 100%; height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height));
-            background-color: #201f20; color: #eeeae9; font-size: 13px;
-            display: flex; flex-direction: column;
+            position: absolute; top: var(--ed-menu-bar-height); width: 100%;
+            height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height));
+            display: flex; flex-direction: column; background-color: #201f21;
+            font-size: 13px; color: #e9e6e6;
         }
-        .tools, .row, .head { display: flex; align-items: center; width: 100%; }
-        .tools { height: 50px; padding: 0 14px; background-color: #282628; border-bottom: 1px solid #403d40; }
-        .head { height: 40px; color: #d5cbc8; }
-        .row { height: calc(100% - 104px); }
-        .left, .right { height: 100%; padding: 0 14px 12px 14px; display: flex; flex-direction: column; }
-        .left { width: 42%; border-right: 1px solid #403d40; }
-        .right { width: 58%; background-color: #1b191b; }
-        #studio input, #studio textarea {
-            color: #e1e4e7; background-color: #141315; border: 1px solid #403d40;
-            border-radius: 4px; padding: 6px; font-size: 14px;
-        }
-        #studio input { width: 64px; height: 28px; margin-right: 8px; }
-        #studio button { width: 64px; height: 28px; border-radius: 4px; background-color: #383538;
-            border: 1px solid #4b464a; margin-right: 6px; cursor: pointer; color: #f6f3f2; }
-        #studio button:hover { background-color: #514b4e; }
-        #studio #render { background-color: #682a2d; border-color: #995254; width: 86px; }
-        #studio #render:hover { background-color: #881e1e; }
-        #studio #path { width: 24%; }
-        #studio #search { width: 40%; }
-        #studio textarea { width: 100%; }
-        #source { height: calc(72% - 40px); }
-        #sample { height: calc(28% - 40px); }
-        #canvas { width: 100%; height: calc(76% - 40px); position: relative; background-color: #101012; overflow: hidden; }
-        #frame { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
-        #catalog { height: calc(24% - 40px); }
-        #status { height: 54px; padding: 8px 14px; background-color: #282628; color: #ecd8cc; overflow-y: auto; }
-        .label { margin-right: 8px; }
+        .bar, .line { display: flex; width: 100%; height: 32px; align-items: center; gap: 4px; }
         .grow { flex: 1; }
-        #title { color: #f4d1c9; overflow: hidden; white-space: nowrap; }
+        .muted { color: #b5afb4; }
+        button, input, textarea, select {
+            background-color: #161518; color: #f2eeee; border: 1px solid #433f44;
+            border-radius: 4px; font-size: 13px; height: 26px; padding: 0 6px;
+        }
+        textarea { padding: 8px; width: 100%; }
+        button { background-color: #343136; cursor: pointer; padding: 0 7px; white-space: nowrap; }
+        button:hover { background-color: #4b464d; }
+        button.active, .active { background-color: #682a2d; border-color: #995254; color: #fff; }
+        button.active:hover { background-color: #881e1e; }
+        input:focus, textarea:focus { border-color: #b86665; }
+        .studioTop, .studioBottom, .viewTools { padding: 0 10px; gap: 6px; background-color: #28262a; }
+        .studioTop { height: 42px; border-bottom: 1px solid #413e43; }
+        #title { color: #f4d1c9; overflow: hidden; white-space: nowrap; flex: 1; }
+        #path { width: 186px; }
+        .studioBottom { height: 30px; border-top: 1px solid #413e43; }
+        #status { flex: 1; height: 22px; overflow-y: auto; color: #c5c0c3; }
+        #selection { width: 26%; white-space: nowrap; overflow: hidden; color: #79dfce; }
+        #studioBody { display: flex; width: 100%; height: calc(100% - 72px); }
+        #leftDock, #rightDock { height: 100%; overflow: hidden; }
+        #leftDock { width: 246px; }
+        #rightDock { width: 282px; }
+        .divider { width: 5px; height: 100%; background-color: #302e32; cursor: ew-resize; }
+        .divider:hover { background-color: #975457; }
+        #centerDock { flex: 1; height: 100%; background-color: #161518; overflow: hidden; }
+        .viewTools { height: 36px; background-color: #211f23; }
+        .viewTools input { width: 50px; }
+        #dpr { width: 38px; }
+        #surface { width: 100%; height: calc(100% - 36px); position: relative; }
+        #codeDock { width: 100%; height: 100%; display: flex; padding: 8px; gap: 8px; }
+        #codeMain { width: 63%; height: 100%; }
+        #codeSide { flex: 1; height: 100%; }
+        #source { height: calc(100% - 32px); }
+        #sample { height: calc(58% - 32px); }
+        #catalog { height: calc(42% - 32px); }
+        #search { width: 48%; }
+        #quickEdit { position: absolute; top: 8px; left: 5%; width: 90%; height: 46px; padding: 8px;
+            border: 1px solid #867678; background-color: #28262a; z-index: 20; }
+        #quickText { flex: 1; }
+        <kaiju-include src="ui_studio_canvas.css"/>
+        <kaiju-include src="ui_studio_design.css"/>
+        <kaiju-include src="ui_studio_layers.css"/>
     </style>
 </head>
 <body>
     <div id="studio">
-        <div class="tools">
-            <input type="text" id="path" value="Content/UI/Screen.kui" title="Destination for a new document" />
-            <button id="create" onclick="create">New</button>
+        <div class="bar studioTop">
+            <button id="leftToggle" title="Show or hide layers">Layers</button>
+            <button id="back" title="Return to the containing screen">Back</button>
+            <input type="text" id="path" value="Content/UI/Screen.kui" title="Destination for New and Blank" />
+            <button id="create" onclick="create" title="Create a starter card at this path">New</button>
+            <button id="blank" title="Create an empty screen at this path">Blank</button>
             <button id="open" onclick="open">Open</button>
-            <button id="save" onclick="save">Save</button>
-            <span class="grow"></span>
-            <button id="undo" onclick="undo">Undo</button>
-            <button id="redo" onclick="redo">Redo</button>
-            <button id="render" onclick="render">Render</button>
+            <button id="save" onclick="save" title="Save document (Ctrl+S)">Save</button>
+            <span id="title">New UI document</span>
+            <button id="undo" onclick="undo" title="Undo (Ctrl+Z)">Undo</button>
+            <button id="redo" onclick="redo" title="Redo (Ctrl+Y)">Redo</button>
+            <button id="designMode" class="active">Design</button>
+            <button id="playMode" title="Interact with the native preview (F5)">Play</button>
+            <button id="codeMode" title="Edit source and sample data">Source</button>
+            <button id="rightToggle" title="Show or hide inspector">Inspector</button>
         </div>
-        <div class="row">
-            <div class="left">
-                <div class="head"><span id="title">New UI document</span></div>
-                <textarea id="source"></textarea>
-                <div class="head">Sample data (JSON)</div>
-                <textarea id="sample"></textarea>
+        <div id="studioBody">
+            <div id="leftDock"><kaiju-include src="ui_studio_layers.go.html"/></div>
+            <div id="leftSplit" class="divider"></div>
+            <div id="centerDock">
+                <div class="bar viewTools">
+                    <button id="preset" title="Cycle through desktop, handheld, phone and ultrawide">Size</button>
+                    <input type="text" id="width" value="1280" title="Viewport width" />
+                    <button id="swap" title="Swap width and height">x</button>
+                    <input type="text" id="height" value="720" title="Viewport height" />
+                    <span class="muted">DPR</span><input type="text" id="dpr" value="1" />
+                    <span class="muted">Time</span><input type="text" id="seconds" value="0" title="Seconds" />
+                    <button id="render" onclick="render" title="Apply source and sample data, refresh preview">Render</button>
+                    <span class="grow"></span>
+                    <button id="zen" title="Toggle panels (F4)">Focus</button>
+                </div>
+                <div id="surface">
+                    <kaiju-include src="ui_studio_canvas.go.html"/>
+                    <div class="line" id="quickEdit">
+                        <span id="quickName">Text</span><input type="text" id="quickText"/>
+                        <button id="acceptText" class="active">Apply</button>
+                        <button id="cancelText">Cancel</button>
+                    </div>
+                </div>
             </div>
-            <div class="right">
-                <div class="head">
-                    <span class="label">Viewport</span>
-                    <input type="text" id="width" value="1280" />
-                    <input type="text" id="height" value="720" />
-                    <span class="label">DPR</span><input type="text" id="dpr" value="1" />
-                    <span class="label">Time (s)</span><input type="text" id="seconds" value="0" />
+            <div id="rightSplit" class="divider"></div>
+            <div id="rightDock"><kaiju-include src="ui_studio_design.go.html"/></div>
+            <div id="codeDock">
+                <div id="codeMain">
+                    <div class="line">Document<span class="grow"></span><button id="applyCode" class="active">Apply and preview</button></div>
+                    <textarea id="source"></textarea>
                 </div>
-                <div id="canvas"><div id="frame"></div></div>
-                <div class="head">
-                    <span class="label">Native CSS</span>
-                    <input type="text" id="search" placeholder="Property name" onsubmit="styles" />
-                    <button id="styles" onclick="styles">Find</button>
+                <div id="codeSide">
+                    <div class="line">Sample data (JSON)</div>
+                    <textarea id="sample"></textarea>
+                    <div class="line">Native CSS<input type="text" id="search" placeholder="Property" onsubmit="styles" /><button id="styles" onclick="styles">Find</button></div>
+                    <textarea id="catalog" placeholder="Search CSS properties, examples and limits"></textarea>
                 </div>
-                <textarea id="catalog" placeholder="Search for a property to see verified examples and limits."></textarea>
             </div>
         </div>
-        <div id="status">Edit the starter or open a .kui file. Render to check the layout with your sample data.</div>
+        <div class="bar studioBottom"><span id="selection">Screen</span><div id="status">Preparing UI Studio</div></div>
     </div>
 </body>
 </html>

@@ -103,7 +103,9 @@ func extensionClasses() map[string][]luaField {
 		"KaijuLighting":       {opt("stage", "boolean"), opt("platform", "string"), opt("preset", "'off'|'performance'|'balanced'|'ultra'"), opt("remove", "boolean"), opt("shadows", "table"), opt("skylight", "table"), opt("atmosphere", "table"), opt("reflections", "table"), opt("post", "table")},
 		"KaijuEnvironment":    {opt("stage", "boolean"), opt("platform", "string"), opt("path", "string"), opt("remove", "boolean"), opt("probe", "integer")},
 		"KaijuLUT":            {opt("stage", "boolean"), opt("platform", "string"), opt("path", "string"), opt("remove", "boolean")},
-		"KaijuUIEdit":         {field("op", "string"), opt("key", "string"), opt("value", "string"), opt("name", "string"), opt("selector", "string"), opt("parent", "string"), opt("before", "string")},
+		"KaijuUIEdit":         {field("op", "string"), opt("key", "string"), opt("keys", "string[]"), opt("value", "string"), opt("name", "string"), opt("selector", "string"), opt("parent", "string"), opt("before", "string"), opt("state", "string"), opt("maxWidth", "integer"), opt("timeline", "string")},
+		"KaijuUIInputStep":    {field("op", "'move'|'click'|'scroll'|'wait'|'Tab'|'Shift+Tab'|'Enter'|'Escape'|'Space'"), opt("x", "number"), opt("y", "number"), opt("delta", "number"), opt("seconds", "number")},
+		"KaijuUIPlay":         {field("revision", "string"), opt("width", "integer"), opt("height", "integer"), opt("dpr", "number"), opt("time", "number"), opt("backdrop", "string"), opt("data", "table"), opt("measure", "string[]"), opt("steps", "KaijuUIInputStep[]")},
 		"KaijuUIPatch":        {field("revision", "string"), field("edits", "KaijuUIEdit[]")},
 		"KaijuLayout":         {field("path", "string"), opt("source", "string"), opt("html", "string"), opt("css", "string")},
 		"KaijuLayoutSource":   {opt("html", "string"), opt("css", "string")},
@@ -166,6 +168,8 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuLUT", "table", false
 		case "ui.patch":
 			options, result, optional = "KaijuUIPatch", "table", false
+		case "ui.play":
+			options, result, optional = "KaijuUIPlay", "table", false
 		case "ui.create":
 			options, result, optional = "KaijuLayout", "table", false
 		case "ui.open", "ui.inspect", "ui.source":

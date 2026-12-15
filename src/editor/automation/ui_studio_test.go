@@ -17,6 +17,18 @@ const studioCreate = `local ui=kaiju.ui
   <body key="root"><div key="title" class="heading">{label}</div></body></kui>]]}
 `
 
+func TestStudioLayerSession(t *testing.T) {
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{}).Handler()
+	run(t, h, studioCreate+`local updated=ui.patch{revision=d.revision,edits={
+        {op="duplicate",keys={"title"}},
+        {op="group",keys={"title","title2"},value="Row"}
+    }}
+    assert(ui.validate{data={label="Item"}}.count==4)
+    assert(ui.inspect{key="title2"}.nodes[1].parent=="group")
+    assert(ui.undo{revision=updated.revision}.revision==d.revision)`)
+}
+
 func TestStudioSession(t *testing.T) {
 	root, o := contentProject(t)
 	h := Session("headless", o, Permissions{}).Handler()

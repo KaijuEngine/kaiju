@@ -14,11 +14,12 @@ import (
 )
 
 var uiStudioMethods = []method{
+	table("ui.play", session.Draft, "kaiju.ui.play{revision=d.revision,width=1280,height=720,steps={{op='click',x=100,y=40}},measure={'root/button'}} plays a private .kui preview. Steps: move, click, scroll, Tab, Shift+Tab, Enter, Space, Escape or wait. Returns simulated actions, focus and measured controls. Requires Vulkan.", studioUI),
 	table("ui.capabilities", session.Read, "kaiju.ui.capabilities{query='shadow'} lists registered native styles, processor-tested examples and limits. Registration does not guarantee rendering.", studioUI),
 	table("ui.library", session.Read, "kaiju.ui.library{query='inventory'} lists project .kui, CSS, font and texture IDs.", studioUI),
 	table("ui.context", session.Read, "kaiju.ui.context() inspects the private preview snapshot. Use ui.resume() to edit it in a later script.", studioUI),
 	table("ui.resume", session.Draft, "kaiju.ui.resume() clones the last .kui private preview, preserving its undo history and sample data.", studioUI),
-	table("ui.patch", session.Draft, "kaiju.ui.patch{revision=d.revision,edits={{op='text',key='title',value='Ready'}}} edits keyed .kui source atomically. Ops text, attr/unset/style (name), css (selector,name), insert/move (parent,before?), remove, replace.", studioUI),
+	table("ui.patch", session.Draft, "kaiju.ui.patch{revision=d.revision,edits={{op='rule',key='title',state='hover',maxWidth=720,name='color',value='white'}}} edits .kui atomically. rule/erase accept key or selector, optional state and maxWidth, or timeline with offset selector. Also text, attr/unset/style (name), css (selector,name), insert/move (parent,before?), duplicate (keys), group (keys,value='Row'|'Column'|'Grid'), remove, replace.", studioUI),
 	table("ui.undo", session.Draft, "kaiju.ui.undo{revision=d.revision} reverses one .kui transaction. Publish with ui.preview().", studioUI),
 	table("ui.redo", session.Draft, "kaiju.ui.redo{revision=d.revision} replays one undone .kui transaction.", studioUI),
 }
@@ -64,7 +65,7 @@ func studioUI(b *batch, name string, a Args) (any, error) {
 	var err error
 	switch name {
 	case "ui.capabilities":
-		return Args{"version": kui.Version, "styleVersion": css.CatalogVersion, "styles": css.Catalog(query), "blank": kui.Blank, "edits": []string{"text", "attr", "unset", "style", "css", "insert", "move", "remove", "replace"}}, nil
+		return Args{"version": kui.Version, "styleVersion": css.CatalogVersion, "styles": css.Catalog(query), "blank": kui.Blank, "edits": []string{"text", "attr", "unset", "style", "css", "rule", "erase", "insert", "move", "duplicate", "group", "remove", "replace"}}, nil
 	case "ui.library":
 		return uiLibrary(b.doc, query), nil
 	case "ui.current":
@@ -154,6 +155,8 @@ func studioUI(b *batch, name string, a Args) (any, error) {
 		return info, nil
 	case "ui.source":
 		return s.Source(), nil
+	case "ui.play":
+		return b.playUI(a)
 	case "ui.patch":
 		var patch struct {
 			Revision string
@@ -250,12 +253,12 @@ type UIState struct {
 func (w *workspace) captureUI(ctx context.Context, a Args) (mcp.Result, error) {
 	var empty mcp.Result
 	opts := struct {
-		Path, Revision string
-		Width, Height  int
-		Time, DPR      float64
-		Data           Args
-		Target         string
-		Settle         int
+		Path, Revision, Backdrop string
+		Width, Height            int
+		Time, DPR                float64
+		Data                     Args
+		Target                   string
+		Settle                   int
 	}{Width: 1280, Height: 720, DPR: 1}
 	if err := materialDecode(a, &opts); err != nil {
 		return empty, err
@@ -285,7 +288,8 @@ func (w *workspace) captureUI(ctx context.Context, a Args) (mcp.Result, error) {
 	if e != nil {
 		return empty, e
 	}
-	capture, err := RenderStudioScaled(ctx, project.Files.Root.Name(), result.HTML, opts.Width, opts.Height, opts.Time, opts.DPR)
+	view := StudioView{Width: opts.Width, Height: opts.Height, Seconds: opts.Time, DPR: opts.DPR, Backdrop: opts.Backdrop}
+	capture, err := view.Render(ctx, project.Files.Root.Name(), result.HTML)
 	if err != nil {
 		return empty, err
 	}

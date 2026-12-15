@@ -123,6 +123,7 @@ var tools = []tool{
 		"mesh":           {"string", "Headless studio preview mesh: sphere, cube, capsule, plane or project mesh ID."},
 		"time":           {"number", "Sample UI, VFX or offscreen transform clips at this time in seconds."},
 		"dpr":            {"number", "UI pixels per logical pixel (0.5..4). Width and height are logical UI dimensions."},
+		"backdrop":       {"string", "Optional project texture ID behind a UI capture. Preview only."},
 		"data":           {"object", "Binding data for a .kui capture."},
 		"times":          {"array", "VFX contact sheet sample times in seconds, in row-major order (up to 16)."},
 		"shots":          {"array", "Headless studio cells (1..8) with variation, revision, rig, exposure or mesh. VFX cells (1..16) with label, time, yaw, pitch, studio, exposure, variation, parameters, layer, solo, moving, trigger, overdraw, qualityPercent or resolution."},

@@ -1,6 +1,9 @@
 package properties
 
 import (
+	"fmt"
+	"strings"
+
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/css/style"
@@ -17,8 +20,20 @@ func applyBorderImage(panel *ui.Panel, e *document.Element, host *engine.Host, p
 	switch property {
 	case "border-image-source":
 		b.Source = nil
-		if v.URL != "" {
+		if strings.HasPrefix(v.URL, "data:") {
 			b.Source, err = paint.DecodeCSSImage(v.URL)
+			if err != nil {
+				return err
+			}
+		} else if v.URL != "" {
+			if host == nil || host.AssetDatabase() == nil || strings.ContainsAny(v.URL, "/\\:") || v.URL == "." || v.URL == ".." {
+				return fmt.Errorf("border-image-source requires an indexed texture ID or a data URL")
+			}
+			data, err := host.AssetDatabase().Read(v.URL)
+			if err != nil {
+				return err
+			}
+			b.Source, err = paint.DecodeBorderTexture(data)
 			if err != nil {
 				return err
 			}

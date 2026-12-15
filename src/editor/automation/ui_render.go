@@ -27,14 +27,26 @@ import (
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
+	"kaijuengine.com/rendering/textures"
 )
 
 // uiShot carries only the compiled document. The worker has its own window,
 // input, clock and asset index, independent of any editor preview panel.
 type uiShot struct {
+	Play          bool
+	Actions       []string
 	HTML          string
+	Backdrop      string
 	Width, Height int
 	DPR, Seconds  float64
+}
+
+// StudioView describes preview-only inputs. A gameplay reference is drawn
+// beneath the document and cannot participate in its CSS or input handling.
+type StudioView struct {
+	Width, Height int
+	Seconds, DPR  float64
+	Backdrop      string
 }
 
 func (s uiShot) dimensions() (int, int, error) {
@@ -63,7 +75,11 @@ func RenderStudio(ctx context.Context, root, html string, width, height int, sec
 
 // RenderStudioScaled measures in CSS pixels and captures in physical pixels.
 func RenderStudioScaled(ctx context.Context, root, html string, width, height int, seconds, dpr float64) (mcp.Result, error) {
-	s := &uiShot{HTML: html, Width: width, Height: height, DPR: dpr, Seconds: seconds}
+	return (StudioView{Width: width, Height: height, Seconds: seconds, DPR: dpr}).Render(ctx, root, html)
+}
+
+func (v StudioView) Render(ctx context.Context, root, html string) (mcp.Result, error) {
+	s := &uiShot{HTML: html, Width: v.Width, Height: v.Height, DPR: v.DPR, Seconds: v.Seconds, Backdrop: v.Backdrop}
 	w, h, err := s.dimensions()
 	if err != nil {
 		return mcp.Result{}, err
@@ -117,6 +133,28 @@ func renderUIWorker(r productionRequest, writer io.Writer) error {
 	host.Drawings.RequireWorldPass(base)
 	man := new(ui.Manager)
 	man.Init(host)
+	if s.Backdrop != "" {
+		asset, err := cache.Read(s.Backdrop)
+		if err != nil || asset.Missing || asset.Virtual || asset.Id() != s.Backdrop || asset.Config.Type != "Texture" {
+			return errors.New("backdrop requires an indexed project texture ID")
+		}
+		if err := db.ValidateSourcePath(files, asset.Path); err != nil {
+			return err
+		}
+		texture, err := host.TextureCache().Texture(s.Backdrop, textures.TextureFilterLinear)
+		if err != nil {
+			return err
+		}
+		panel := man.Add().ToPanel()
+		panel.Init(texture, ui.ElementTypePanel)
+		panel.DontFitContent()
+		panel.SetPointerEvents(-1)
+		panel.Base().Layout().SetZ(-1)
+		panel.Base().Layout().Scale(float32(w), float32(h))
+	}
+	if s.Play {
+		return playWorker(host, man, s, writer, w, h)
+	}
 	doc := markup.DocumentFromHTMLStringStandard(man, s.HTML, "", "preview.kui", nil, nil, nil)
 	if len(doc.Elements) == 0 {
 		return errors.New("UI document did not create a body")
@@ -150,6 +188,7 @@ func renderUIWorker(r productionRequest, writer io.Writer) error {
 		return err
 	}
 	metrics := Args{}
+	trace := doc.NewStyleInspector()
 	for _, e := range doc.Elements {
 		if e.UIPanel == nil {
 			continue
@@ -158,7 +197,7 @@ func renderUIWorker(r productionRequest, writer io.Writer) error {
 			if _, found := metrics[path]; found {
 				return fmt.Errorf("duplicate rendered UI path %q", path)
 			}
-			metrics[path] = e.RenderMetrics(w, h)
+			metrics[path] = trace.Measure(e, w, h)
 		}
 	}
 	var buf bytes.Buffer
@@ -174,6 +213,9 @@ func renderUIWorker(r productionRequest, writer io.Writer) error {
 	mu.Unlock()
 	slices.Sort(diagnostics)
 	data["diagnostics"] = diagnostics
+	if s.Backdrop != "" {
+		data["backdrop"] = s.Backdrop
+	}
 	return json.NewEncoder(writer).Encode(productionReply{data, buf.Bytes()})
 }
 

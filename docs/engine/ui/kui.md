@@ -120,6 +120,8 @@ The card receives only its declared props. A supplied slot child keeps the
 caller's bindings. Omit `name` on a slot to accept children without a
 `slot` attribute. A slot's contents provide the fallback when nothing is
 supplied. The instance, component body and slot each produce a `div`.
+The `class` and `style` attributes on `use` style its instance wrapper.
+They are reserved and cannot be used as component property names.
 Style the instance variant with a descendant selector such as
 `[data-variant="leader"] .member`.
 

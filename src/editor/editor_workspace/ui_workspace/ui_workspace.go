@@ -7,10 +7,14 @@
 package ui_workspace
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/draw"
+	"image/png"
 	"reflect"
 	"strconv"
 	"strings"
@@ -25,9 +29,12 @@ import (
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/engine/ui/kui"
 	"kaijuengine.com/engine/ui/markup/css"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/textures"
 )
 
@@ -45,14 +52,28 @@ type UIWorkspace struct {
 	cancel         context.CancelFunc
 	ready          chan frame
 	texture        string
-	aspect         float32
+	canvas         canvasState
+	design         designState
+	layers         layersState
+	tree           *kui.Document
+	nodes          []kui.Node
+	selected       []string
+	metrics        map[string]any
+	viewport       [2]int
+	playing        bool
+	shell          studioShell
+	play           playback
 }
 
 type frame struct {
+	pixels        *image.RGBA
 	image         []byte
 	diagnostic    string
 	width, height int
 	err           error
+	metrics       map[string]any
+	nodes         []kui.Node
+	audition      bool
 }
 
 func (*UIWorkspace) ID() string          { return ID }
@@ -81,8 +102,13 @@ func (w *UIWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) e
 	w.element("frame").UIPanel.DontFitContent()
 	w.element("frame").UI.Hide()
 	w.source.SetTextWithoutEvent(starter)
+	w.initStudio()
 	for _, id := range []string{"source", "sample", "width", "height", "dpr", "seconds"} {
-		w.element(id).UI.AddEvent(ui.EventTypeChange, func() { w.stop(); w.status("Preview out of date. Render to refresh.") })
+		w.element(id).UI.AddEvent(ui.EventTypeChange, func() {
+			w.stop()
+			w.shell.stale = true
+			w.status("Preview out of date. Render to refresh.")
+		})
 	}
 	w.subscription = ed.Events().OnRequestOpenUI.Add(func(id string) {
 		if e := ed.SelectWorkspace(ID); e == nil {
@@ -102,13 +128,31 @@ func (w *UIWorkspace) input(id string) string {
 	return strings.TrimSpace(w.element(id).UI.ToInput().Text())
 }
 func (w *UIWorkspace) status(msg string) { w.element("status").InnerLabel().SetText(msg) }
-func (w *UIWorkspace) Open()             { w.CommonOpen() }
-func (w *UIWorkspace) Close()            { w.CommonClose() }
+func (w *UIWorkspace) Open() {
+	w.CommonOpen()
+	if w.draft == nil && w.source.Text() == starter {
+		// An existing Screen.kui must not block the first preview in a project.
+		name := w.input("path")
+		for i := 2; w.ed.ProjectFileSystem().FileExists(name); i++ {
+			name = fmt.Sprintf("Content/UI/Screen%d.kui", i)
+		}
+		w.setInput("path", name)
+	}
+	if w.texture == "" || w.shell.stale && !w.shell.code {
+		w.render()
+	}
+}
+func (w *UIWorkspace) Close() {
+	if w.playing || w.ready != nil {
+		w.shell.stale = true
+	}
+	w.stop()
+	w.CommonClose()
+}
 func (w *UIWorkspace) Shutdown() {
 	w.stop()
 	w.ed.Events().OnRequestOpenUI.Remove(w.subscription)
 	w.CommonShutdown()
-	w.release()
 	*w = UIWorkspace{}
 }
 func (w *UIWorkspace) Hotkeys() []common_workspace.HotKey {
@@ -134,15 +178,12 @@ func (w *UIWorkspace) styles() {
 }
 
 func (w *UIWorkspace) replace(s *authoring.StudioDocument) {
+	if len(w.shell.parents) != 0 {
+		w.status("Return to the screen before opening another document.")
+		return
+	}
 	apply := func() {
-		w.stop()
-		w.draft = s
-		w.source.SetTextWithoutEvent(s.Source())
-		w.sample.SetTextWithoutEvent("{}")
-		w.element("path").UI.ToInput().SetTextWithoutEvent(s.Path())
-		w.element("title").InnerLabel().SetText(s.Path())
-		w.element("frame").UI.Hide()
-		w.render()
+		w.activate(s, "{}", nil)
 	}
 	if !w.unsaved() {
 		apply()
@@ -160,6 +201,11 @@ func (w *UIWorkspace) replace(s *authoring.StudioDocument) {
 	}
 }
 func (w *UIWorkspace) EditingUI(path string) bool {
+	for _, parent := range w.shell.parents {
+		if strings.EqualFold(parent.doc.Path(), path) {
+			return true
+		}
+	}
 	if w.draft == nil {
 		return w.unsaved() && strings.EqualFold(w.input("path"), path)
 	}
@@ -170,10 +216,16 @@ func (w *UIWorkspace) unsaved() bool {
 	if w.draft == nil {
 		return w.source.Text() != starter
 	}
+	if w.draft.ID() == "" && w.draft.Source() == starter && w.source.Text() == starter && w.sample.Text() == "{}" {
+		return false
+	}
 	return w.draft.Dirty() || w.draft.Source() != w.source.Text()
 }
 func (w *UIWorkspace) create() {
-	s, err := authoring.NewStudio(w.project(), w.input("path"), starter)
+	w.newDocument(starter)
+}
+func (w *UIWorkspace) newDocument(source string) {
+	s, err := authoring.NewStudio(w.project(), w.input("path"), source)
 	if err != nil {
 		w.status(err.Error())
 		return
@@ -245,23 +297,23 @@ func (w *UIWorkspace) ApplyStudio(base string, next *authoring.StudioDocument, d
 	}
 	w.draft = s
 	w.source.SetTextWithoutEvent(s.Source())
-	w.element("title").InnerLabel().SetText(s.Path())
-	w.launchPreview(compiled.HTML)
+	w.refreshStudio()
+	w.launchPreview(compiled, false)
 	return nil
 }
-func (w *UIWorkspace) syncSource() (string, error) {
+func (w *UIWorkspace) syncSource() (*kui.Result, error) {
 	snap, err := w.StudioSnapshot()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	s := snap.Document
 	compiled, err := s.Compile(w.project(), snap.Data)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	w.draft = s
-	w.element("title").InnerLabel().SetText(s.Path())
-	return compiled.HTML, nil
+	w.refreshStudio()
+	return compiled, nil
 }
 func (w *UIWorkspace) save() {
 	_, err := w.syncSource()
@@ -270,6 +322,10 @@ func (w *UIWorkspace) save() {
 		return
 	}
 	s := w.draft
+	if err = w.validateComponentSave(s); err != nil {
+		w.status(err.Error())
+		return
+	}
 	fresh := s.ID() == ""
 	id, err := s.Save(w.project(), s.Revision())
 	if err != nil {
@@ -281,6 +337,7 @@ func (w *UIWorkspace) save() {
 	} else {
 		w.ed.Events().OnContentChangesSaved.Execute(id)
 	}
+	w.updateTitle()
 	w.status("Saved " + s.Path())
 }
 func (w *UIWorkspace) travel(redo bool) {
@@ -308,6 +365,7 @@ func (w *UIWorkspace) travel(redo bool) {
 }
 
 func (w *UIWorkspace) stop() {
+	w.stopPlayback()
 	if w.cancel != nil {
 		w.cancel()
 		w.cancel = nil
@@ -316,15 +374,18 @@ func (w *UIWorkspace) stop() {
 }
 func (w *UIWorkspace) render() {
 	w.stop()
-	html, err := w.syncSource()
+	compiled, err := w.syncSource()
 	if err != nil {
+		w.shell.stale = true
 		w.status("Preview out of date. " + err.Error())
 		return
 	}
-	w.launchPreview(html)
+	w.launchPreview(compiled, false)
 }
-func (w *UIWorkspace) launchPreview(html string) {
+func (w *UIWorkspace) launchPreview(compiled *kui.Result, audition bool) {
 	w.stop()
+	w.shell.audition = audition
+	w.shell.stale = true
 	width, e1 := strconv.Atoi(w.input("width"))
 	height, e2 := strconv.Atoi(w.input("height"))
 	dpr, e3 := strconv.ParseFloat(w.input("dpr"), 64)
@@ -338,10 +399,20 @@ func (w *UIWorkspace) launchPreview(html string) {
 	ch := make(chan frame, 1)
 	w.ready, w.cancel = ch, cancel
 	w.status("Rendering native preview...")
+	view := automation.StudioView{Width: width, Height: height, Seconds: seconds, DPR: dpr, Backdrop: w.shell.backdrop}
 	go func() {
-		result, err := automation.RenderStudioScaled(ctx, root, html, width, height, seconds, dpr)
-		out := frame{image: result.PNG, width: width, height: height, err: err}
+		result, err := view.Render(ctx, root, compiled.HTML)
+		out := frame{image: result.PNG, width: width, height: height, err: err, nodes: compiled.Nodes, audition: audition}
+		if err == nil {
+			var decoded image.Image
+			decoded, out.err = png.Decode(bytes.NewReader(result.PNG))
+			if out.err == nil {
+				out.pixels = image.NewRGBA(decoded.Bounds())
+				draw.Draw(out.pixels, out.pixels.Bounds(), decoded, image.Point{}, draw.Src)
+			}
+		}
 		if meta, ok := result.Data.(automation.Args); ok {
+			out.metrics, _ = meta["metrics"].(map[string]any)
 			if issues, ok := meta["diagnostics"].([]any); ok && len(issues) > 0 {
 				out.diagnostic = fmt.Sprintf("    %d style issue(s)    %v", len(issues), issues[0])
 			}
@@ -349,15 +420,52 @@ func (w *UIWorkspace) launchPreview(html string) {
 		ch <- out
 	}()
 }
-func (w *UIWorkspace) release() {
-	if w.texture != "" {
-		w.Host.TextureCache().ForceRemoveTexture(w.texture, textures.TextureFilterLinear)
-		w.texture = ""
+
+// The retained painter and in-flight frames can still reference a previous
+// material. Use a bounded set of host-owned backing textures, as the material
+// graph does, and update only the occupied rectangle on each presentation.
+func (w *UIWorkspace) present(pixels []byte, width, height int) error {
+	tw, th := 512, 512
+	for tw < width {
+		tw *= 2
 	}
+	for th < height {
+		th *= 2
+	}
+	key := fmt.Sprintf("__editor/ui/preview/%dx%d", tw, th)
+	cache := w.Host.TextureCache()
+	tex, ok := cache.Find(key, textures.TextureFilterLinear)
+	if !ok {
+		img := image.NewRGBA(image.Rect(0, 0, tw, th))
+		for y := 0; y < height; y++ {
+			copy(img.Pix[y*img.Stride:], pixels[y*width*4:(y+1)*width*4])
+		}
+		var err error
+		tex, err = cache.InsertRawTexture(key, img.Pix, tw, th, textures.TextureFilterLinear)
+		if err != nil {
+			return err
+		}
+	} else {
+		tex.WritePixels(w.Host.Window.GpuInstance.PrimaryDevice(), []rendering.GPUImageWriteRequest{{
+			Region: matrix.Vec4i{0, 0, int32(width), int32(height)}, Pixels: pixels,
+		}})
+	}
+	view := w.element("frame")
+	view.UI.Show()
+	if view.UIPanel.Background() != tex {
+		view.UIPanel.SetBackground(tex)
+	}
+	uvH := float32(height) / float32(th)
+	view.UI.ShaderData().UVs = matrix.Vec4{0, 1 - uvH, float32(width) / float32(tw), uvH}
+	w.texture = key
+	return nil
 }
-func (w *UIWorkspace) Update(float64) {
+func (w *UIWorkspace) Update(dt float64) {
 	if !w.Doc.IsActive() {
 		return
+	}
+	if !w.IsBlurred {
+		w.updateStudio(dt)
 	}
 	select {
 	case f := <-w.ready:
@@ -370,48 +478,76 @@ func (w *UIWorkspace) Update(float64) {
 			w.status(err.Error())
 			return
 		}
-		tex, err := w.Host.TextureCache().InsertImageTexture(textures.GenerateUniqueTextureKey, f.image, textures.TextureFilterLinear)
-		if err != nil {
+		if err := w.present(f.pixels.Pix, f.pixels.Rect.Dx(), f.pixels.Rect.Dy()); err != nil {
 			w.status(err.Error())
 			return
 		}
-		view := w.element("frame")
-		view.UI.Show()
-		view.UIPanel.SetBackground(tex)
-		w.release()
-		w.texture = tex.Key
-		w.aspect = float32(f.width) / float32(f.height)
+		w.viewport = [2]int{f.width, f.height}
+		w.nodes, w.metrics = f.nodes, f.metrics
+		w.canvas.png = f.image
+		w.shell.stale = false
+		w.frameCanvas()
+		w.refreshDesign()
+		if f.audition {
+			w.status("Preview only. Apply to keep or move away to restore.")
+			return
+		}
 		w.status(fmt.Sprintf("Vulkan    %d x %d    %s", f.width, f.height, w.draft.Revision()[:10]) + f.diagnostic)
 	default:
-	}
-	if w.aspect > 0 {
-		space := w.element("canvas").UI.Layout().PixelSize()
-		width := min(space[0], space[1]*w.aspect)
-		if width > 0 {
-			w.element("frame").UI.Layout().Scale(width, width/w.aspect)
-		}
 	}
 }
 
 const starter = `<kui version="1">
   <prop name="location" type="string" default="North station"/>
+  <action name="viewRoute"/>
   <style>
-    body { margin: 0; background-color: #121923; }
+    :root { --accent: #79e0cf; --ink: #11202d; }
+    body { margin: 0; color: #e8f1fa; background-color: #101823; }
     .panel {
-      margin: 12vh 10vw; padding: 52px;
-      background-image: linear-gradient(120deg, #203447, #243048);
-      border: 1px solid #405568; border-radius: 16px;
+      margin: 15vh 10vw; padding: 54px;
+      background-image: linear-gradient(125deg, #203c51, #1c283c);
+      border: 1px solid #405568; border-radius: 22px;
+      box-shadow: 0 14px 0 0 #0b111a;
     }
-    .caption { font-size: 20px; color: #79e0cf; }
-    .title { font-size: 52px; color: #f5f7fc; margin: 14px 0 42px; }
-    .detail { border-top: 1px solid #526073; padding-top: 24px;
-      font-size: 22px; color: #c0cfdf; }
+    .caption { font-size: 21px; color: var(--accent); }
+    .title { font-size: 68px; margin-top: 12px; }
+    .row { display: flex; align-items: center; justify-content: space-between; }
+    .time { color: #abc6df; font-size: 24px; }
+    .line { display: flex; align-items: center; margin: 54px 0; }
+    .stop { width: 24px; height: 24px; border-radius: 12px; background-color: var(--accent); }
+    .track { flex: 1; height: 4px; background-color: var(--accent); }
+    .next { background-color: #506b81; }
+    .detail { font-size: 24px; color: #c0cfdf; }
+    .route { padding: 16px 32px; border: 0; border-radius: 8px; font-size: 24px;
+      background-color: var(--accent); color: var(--ink); transition: transform 140ms ease; }
+    .route:hover, .route:focus { transform: translateY(-4px); background-color: #c1f7eb; }
+    .route:active { transform: translateY(2px); }
+    @media (max-width: 760px) {
+      .panel { margin: 8vh 5vw; padding: 24px; }
+      .title { font-size: 38px; }
+      .line { margin: 32px 0; }
+      .caption, .time, .route, .detail { font-size: 16px; }
+      .footer { flex-direction: column; gap: 24px; }
+    }
   </style>
   <body key="root">
     <div key="panel" class="panel">
-      <div key="caption" class="caption">ARRIVAL</div>
+      <div key="header" class="row">
+        <div key="caption" class="caption">ARRIVAL</div>
+        <div key="time" class="time">18:42</div>
+      </div>
       <div key="title" class="title">{location}</div>
-      <div key="detail" class="detail">Platform 04   /   Coastal line</div>
+      <div key="line" class="line">
+        <div key="start" class="stop"></div>
+        <div key="past" class="track"></div>
+        <div key="current" class="stop"></div>
+        <div key="future" class="track next"></div>
+        <div key="end" class="stop next"></div>
+      </div>
+      <div key="footer" class="row footer">
+        <div key="detail" class="detail">Platform 04   /   Coastal line</div>
+        <button key="route" class="route" onclick="viewRoute">View route</button>
+      </div>
     </div>
   </body>
 </kui>`
