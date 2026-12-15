@@ -85,6 +85,7 @@ local function action(name)
 end
 actions={
     list=function(q) return call("actions.list",{query=q}) end,
+    status=action("status"),
     definitions=op("actions.definitions"), run=action("run"),can_run=action("can_run")
 }
 local function help(q) return call("help",{query=q}) end
@@ -130,7 +131,7 @@ kaiju={
           end,
           replay=function(tape)
               for _,event in ipairs(tape) do
-                  assert(event.name=="game.input" or event.name=="game.step","invalid recording")
+                  assert(event.name=="game.input" or event.name=="game.step" or event.name=="game.checkpoint","invalid recording")
                   call(event.name,event.args)
               end
               return #tape

@@ -201,6 +201,7 @@ func (cui *WorkspaceContentUI) addContentBatch(ids []string) {
 	w := cui.workspace.Value()
 	w.removeFtde()
 	ccAll := make([]content_database.CachedContent, 0, len(ids))
+	var previews []string
 	for i := range ids {
 		if _, ok := cui.doc.GetElementById(ids[i]); !ok {
 			cc, err := w.ed.Cache().Read(ids[i])
@@ -210,6 +211,7 @@ func (cui *WorkspaceContentUI) addContentBatch(ids []string) {
 			}
 			if !cc.Missing {
 				ccAll = append(ccAll, cc)
+				previews = append(previews, cc.Id())
 			}
 		}
 	}
@@ -241,7 +243,7 @@ func (cui *WorkspaceContentUI) addContentBatch(ids []string) {
 	cui.doc.ApplyStyles()
 	cui.runFilter()
 	cui.deactivateDocumentWhenWorkspaceClosed()
-	w.ed.ContentPreviewer().GeneratePreviews(ids)
+	w.ed.ContentPreviewer().GeneratePreviews(previews)
 }
 
 func (cui *WorkspaceContentUI) setupSubmeshEntry(e *document.Element, cc *content_database.CachedContent, submesh content_database.MeshSubmeshConfig) {
@@ -287,18 +289,8 @@ func (cui *WorkspaceContentUI) removeContent(ids []string) {
 		slog.Warn("WorkspaceContentUI.removeContent called but workspace is nil")
 		return
 	}
-	for _, id := range ids {
-		if el, ok := cui.doc.GetElementById(id); ok {
-			cui.doc.RemoveElement(el)
-		} else {
-			slog.Error("failed to find element to remove", "id", id)
-		}
-		for _, entry := range slices.Clone(cui.doc.GetElementsByGroup("entry")) {
-			if entry != nil && entry.Attribute("data-parent-id") == id {
-				cui.doc.RemoveElement(entry)
-			}
-		}
-	}
+	content_workspace.RemoveContentEntries(cui.doc.GetElementsByGroup("entry"), ids, cui.doc.RemoveElementWithoutApplyStyles)
+	cui.doc.ApplyStyles()
 	cui.runFilter()
 }
 
@@ -315,8 +307,6 @@ func (cui *WorkspaceContentUI) renameContent(id string) {
 	}
 	if e, ok := cui.doc.GetElementById(id); ok {
 		e.Children[1].Children[0].UI.ToLabel().SetText(cc.Config.Name)
-	} else {
-		slog.Error("failed to find element to remove", "id", id)
 	}
 }
 

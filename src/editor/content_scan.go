@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"fmt"
 	"log/slog"
 	"reflect"
 
@@ -21,7 +22,7 @@ type contentScan struct {
 // exporter replacing a file or a checkout does not publish intermediate data.
 func (ed *Editor) pollContent(dt float64) {
 	scan := &ed.contentScan
-	if !scan.ready {
+	if !scan.ready || ed.buildJobs.active() {
 		return
 	}
 	root := ed.project.FileSystem()
@@ -53,67 +54,72 @@ func (ed *Editor) pollContent(dt float64) {
 			return
 		}
 		scan.pending = ""
-		cache := ed.project.CacheDatabase()
-		before := map[string]db.CachedContent{}
-		hashes := cache.Hashes()
-		for _, cc := range cache.List() {
-			before[cc.Id()] = cc
-		}
-		if err := cache.Build(root); err != nil {
+		if err := ed.refreshBuildContent(); err != nil {
 			slog.Error("refreshing Content", "error", err)
-			scan.stamp = stamp
 			return
 		}
 		scan.stamp = stamp
-		if err := ed.project.PackageDebug(); err != nil {
-			slog.Warn("refreshing debug index", "error", err)
-		}
-		after := cache.List()
-		ed.host.AssetDatabase().(*editor_embedded_content.EditorContent).SetProjectContentIndex(after)
-		hashesNow := cache.Hashes()
-		var added, removed, changed []string
-		for _, cc := range after {
-			id := cc.Id()
-			old, ok := before[id]
-			delete(before, id)
-			if !ok {
-				added = append(added, id)
-				continue
-			}
-			if reflect.DeepEqual(old, cc) && hashes[id] == hashesNow[id] {
-				continue
-			}
-			changed = append(changed, id)
-			if old.Path != cc.Path {
-				ed.events.OnContentRenamed.Execute(id)
-			}
-			if cc.Missing {
-				continue
-			}
-			if cc.Config.Type == (db.Mesh{}).TypeName() {
-				editor_workspace.RefreshParticleMeshes(ed.host, cc)
-			} else if cc.Config.Type == "Texture" {
-				for _, filter := range []textures.Filter{textures.TextureFilterLinear, textures.TextureFilterNearest} {
-					if err := ed.host.TextureCache().ReloadTexture(id, filter); err != nil {
-						slog.Warn("reloading texture", "path", cc.Path, "error", err)
-					}
-					if cc.Filter() != "" {
-						break
-					}
-				}
-			}
-			ed.events.OnContentChangesSaved.Execute(id)
-		}
-		for id := range before {
-			removed = append(removed, id)
-		}
-		if len(removed) > 0 {
-			ed.events.OnContentRemoved.Execute(removed)
-		}
-		if len(added) > 0 {
-			ed.events.OnContentAdded.Execute(added)
-		}
-		ed.events.OnContentRefreshed.Execute(changed)
 	default:
 	}
+}
+
+// Builds cannot wait for the poller's two stable observations.
+func (ed *Editor) refreshBuildContent() error {
+	root := ed.project.FileSystem()
+	cache := ed.project.CacheDatabase()
+	before := map[string]db.CachedContent{}
+	hashes := cache.Hashes()
+	for _, cc := range cache.List() {
+		before[cc.Id()] = cc
+	}
+	if err := cache.Build(root); err != nil {
+		return fmt.Errorf("refresh Content: %w", err)
+	}
+	after := cache.List()
+	ed.host.AssetDatabase().(*editor_embedded_content.EditorContent).SetProjectContentIndex(after)
+	hashesNow := cache.Hashes()
+	var added, removed, changed []string
+	for _, cc := range after {
+		id := cc.Id()
+		old, ok := before[id]
+		delete(before, id)
+		if !ok {
+			added = append(added, id)
+			continue
+		}
+		if reflect.DeepEqual(old, cc) && hashes[id] == hashesNow[id] {
+			continue
+		}
+		changed = append(changed, id)
+		if old.Path != cc.Path {
+			ed.events.OnContentRenamed.Execute(id)
+		}
+		if cc.Missing {
+			continue
+		}
+		if cc.Config.Type == (db.Mesh{}).TypeName() {
+			editor_workspace.RefreshParticleMeshes(ed.host, cc)
+		} else if cc.Config.Type == "Texture" {
+			for _, filter := range []textures.Filter{textures.TextureFilterLinear, textures.TextureFilterNearest} {
+				if err := ed.host.TextureCache().ReloadTexture(id, filter); err != nil {
+					slog.Warn("reloading texture", "path", cc.Path, "error", err)
+				}
+				if cc.Filter() != "" {
+					break
+				}
+			}
+		}
+		ed.events.OnContentChangesSaved.Execute(id)
+	}
+	for id := range before {
+		removed = append(removed, id)
+	}
+	if len(removed) > 0 {
+		ed.events.OnContentRemoved.Execute(removed)
+	}
+	if len(added) > 0 {
+		ed.events.OnContentAdded.Execute(added)
+	}
+	ed.events.OnContentRefreshed.Execute(changed)
+	return ed.project.PackageDebug()
 }

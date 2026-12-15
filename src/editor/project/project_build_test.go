@@ -321,6 +321,84 @@ func main() {
 	return p
 }
 
+func TestPublishDesktopRollsBackOnExecutableFailure(t *testing.T) {
+	dir := t.TempDir()
+	old := filepath.Join(dir, "game.dat")
+	stage := filepath.Join(dir, "staged.dat")
+	exe := filepath.Join(dir, "game")
+	for file, data := range map[string]string{old: "old archive", stage: "new archive", exe: "old executable"} {
+		if err := os.WriteFile(file, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := publishDesktop(filepath.Join(dir, "absent"), exe, stage, old)
+	if err == nil || !strings.Contains(err.Error(), "publish game executable") {
+		t.Fatal(err)
+	}
+	for file, want := range map[string]string{old: "old archive", exe: "old executable"} {
+		if got, err := os.ReadFile(file); err != nil || string(got) != want {
+			t.Fatalf("%s lost after failure: %s %v", file, got, err)
+		}
+	}
+}
+
+func TestBuildInputRevision(t *testing.T) {
+	p := buildTestProject(t)
+	root := p.FileSystem()
+	for _, dir := range []string{"database", "Content"} {
+		if err := root.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(path, body string) {
+		t.Helper()
+		if err := root.WriteFile(path, []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	revision := func() string {
+		t.Helper()
+		rev, err := p.buildRevision()
+		if err != nil || len(rev) != 64 {
+			t.Fatal(rev, err)
+		}
+		return rev
+	}
+	first := revision()
+	write(pfs.EntityDataBindingInit, "different per target")
+	if revision() != first {
+		t.Fatal("target-specific bindings changed revision")
+	}
+	write("database/lighting.json", "{}")
+	second := revision()
+	if second == first {
+		t.Fatal("ignored lighting change")
+	}
+	const material = "Content/Gold.material"
+	write(material, `{"ContentID":"gold"}`)
+	if err := p.cacheDatabase.Build(root); err != nil {
+		t.Fatal(err)
+	}
+	third := revision()
+	if third == second {
+		t.Fatal("ignored material change")
+	}
+	write(material, `{"ContentID":"gold","label":"new"}`)
+	if _, err := p.buildRevision(); err == nil || !strings.Contains(err.Error(), material) {
+		t.Fatalf("stale asset was not identified: %v", err)
+	}
+	if err := p.cacheDatabase.Build(root); err != nil {
+		t.Fatal(err)
+	}
+	if revision() == third {
+		t.Fatal("did not pick up the new material")
+	}
+	p.Settings.EntryPointStage = "missing"
+	if err := p.packageDebugBuild(nil); err == nil || !strings.Contains(err.Error(), "missing entry stage") {
+		t.Fatal(err)
+	}
+}
+
 func TestBuildDesktopLaunchesOnlyTheSuccessfulBuild(t *testing.T) {
 	p := buildTestProject(t)
 	want := p.fileSystem.FullPath(filepath.Join("build", "game"))

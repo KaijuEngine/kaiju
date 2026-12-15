@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	db "kaijuengine.com/editor/project/project_database/content_database"
@@ -49,6 +50,46 @@ func call(t *testing.T, d *Document, name string, a args) any {
 		t.Fatalf("%s(%v): %v", name, a, err)
 	}
 	return result
+}
+
+func TestExistingStageRefreshesDebugAndFillsOnlyEmptyEntry(t *testing.T) {
+	root := fixture(t)
+	d := open(t, root, "")
+	d.Name = "Velvet"
+	if err := d.Save(); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []string{"", "other"} {
+		write(t, root, "database/project.json", fmt.Sprintf(`{"entryPointStage":%q,"future":42}`, entry))
+		write(t, root, "Content/Stone.material", `{"ContentID":"wall"}`)
+		write(t, root, ".kaiju/debug/entryPointStage", "stale")
+		existing := open(t, root, "Velvet")
+		if err := existing.Save(); err != nil {
+			t.Fatal(err)
+		}
+		want := entry
+		if want == "" {
+			want = d.Stage.Id
+		}
+		got, err := d.Files.ReadFile(".kaiju/debug/entryPointStage")
+		if err != nil || string(got) != want {
+			t.Fatalf("entry %q, want %q: %v", got, want, err)
+		}
+		data, err := d.Files.ReadFile("database/project.json")
+		var settings map[string]any
+		if err != nil || json.Unmarshal(data, &settings) != nil || settings["entryPointStage"] != want || settings["future"] != float64(42) {
+			t.Fatalf("settings overwritten: %s, %v", data, err)
+		}
+		data, err = d.Files.ReadFile(".kaiju/debug/paths.json")
+		var paths map[string]string
+		if err != nil || json.Unmarshal(data, &paths) != nil || paths["wall"] != "Content/Stone.material" || paths[d.Stage.Id] != d.source.path {
+			t.Fatalf("stale paths: %s, %v", data, err)
+		}
+	}
+	write(t, root, "database/lighting.json", "{")
+	if err := d.Save(); err == nil || !strings.Contains(err.Error(), "lighting.json") {
+		t.Fatalf("missing stale asset diagnostic: %v", err)
+	}
 }
 
 func TestHeadlessOpenSaveAndConflict(t *testing.T) {

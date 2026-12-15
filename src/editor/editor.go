@@ -62,6 +62,7 @@ import (
 // internally.
 type Editor struct {
 	contentScan           contentScan
+	buildJobs             buildJobs
 	host                  *engine.Host
 	settings              editor_settings.Settings
 	project               project.Project

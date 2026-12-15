@@ -53,6 +53,42 @@ For a direct local run, paste Lua in **Scripting** and choose **Run**. The works
 
 Use `--attach --port 1337` to direct calls to an existing server. With `mcp --attach`, stdio forwards requests to that server. The server owns permissions. Ordinary stage commands run before window, audio and renderer startup. Only captures use a GPU in a headless session. Build and launch commands execute project code, so use trusted projects.
 
+## Gameplay checkpoints
+
+Use `test` with `--launch` or `--attach` to compare a route against reviewed game states and screenshots. The [Velvet example](../examples/automation/velvet.lua) requires the Velvet / The Jade Job project. It pauses during movement, deliberately gets caught, retries, collects both keys and all three rubies, opens the vault and escapes with the opal. To use it, set `$project` to the Velvet project directory.
+
+```powershell
+$route = ".\docs\examples\automation\velvet.lua"
+$previous = $env:AI_DRIVER_PAUSED
+try {
+    $env:AI_DRIVER_PAUSED = "1"
+    & $kaiju test $route --project $project --launch --checkpoints .\baselines\velvet --update-checkpoints
+    # Review checkpoints.json and the PNGs before accepting them.
+    & $kaiju test $route --project $project --launch --checkpoints .\baselines\velvet --checkpoint-tolerance 0.01
+} finally {
+    $env:AI_DRIVER_PAUSED = $previous
+}
+```
+
+Start a fresh instrumented game paused (`AI_DRIVER_PAUSED=1` in the game environment or `startPaused=true` for an editor launch) to avoid startup timing differences. In each script call `pause()` to set tick zero, even if already paused. Gameplay and physics advance on fixed steps. Host callbacks, UI and rendering continue independently. Seed any game randomness and drive animations from simulation time if they must repeat exactly.
+
+```lua
+local g = kaiju.game
+g.pause()
+g.resize{width=1280, height=720}
+g.hold("W", 59) -- 59 ticks held, one tick released
+local snap = g.checkpoint{name="door", tick=60, width=1280, height=720,
+                          entities={"Hero", "Door"}, fields={"position", "active"}}
+assert(snap.entities.Hero.active)
+return snap.tick
+```
+
+Each checkpoint captures the window PNG and returns the tick, fixed timestep, framebuffer size, primary camera view and projection matrices, and selected entity fields. Optional `tick` and `width`/`height` assert the expected tick and framebuffer pixels. The OS can clamp or scale the logical size requested by `resize`. Choose entities by unique name or ID. Fields default to `active`, `position`, `rotation` and `scale` in world space. You can also select `children`, or `velocity` and `awake` for bodies. Use distinct names of 1–64 ASCII letters, digits, hyphens or underscores. A script can capture 16 checkpoints, 64 entities each, up to 4096 pixels per side and 16 MiB of PNGs total.
+
+`game.record` records input, step and checkpoint calls. To replay the tape, start from the same state in a fresh script, pause, set the same viewport and call `game.replay(tape)`. Restore the original pause state when attaching to an existing game. MCP returns PNGs as base64 under `checkpoints[name].png`. The CLI prints the states without the PNG payload. Only the CLI writes files.
+
+Use one baseline directory per route. Only `--update-checkpoints` creates or replaces baselines. Comparison requires the same names and exact state in `checkpoints.json`. Each PNG must match dimensions and stay within `--checkpoint-tolerance`, the normalized RGBA root mean square error from 0 to 1 (default 0.01, use 0 for exact pixels). On a mismatch the command fails and saves `checkpoints.actual.json`, the affected `NAME.actual.png` and, when dimensions match, a highlighted `NAME.diff.png` for review.
+
 ## Write a script
 
 ```lua

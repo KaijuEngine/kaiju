@@ -1,0 +1,158 @@
+package editor
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+
+	"kaijuengine.com/automation/mcp"
+	"kaijuengine.com/editor/automation"
+	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/editor/memento"
+)
+
+func TestBuildJobPreflight(t *testing.T) {
+	ed := &Editor{mcpServer: &editorMCP{}, actions: editor_action.NewService()}
+	registerBuildActions(ed, ed.mustRegisterAction)
+	ed.project.Settings.EntryPointStage = "entry"
+	ed.settings.MCP.APIKey = "test-key"
+	ed.history.Initialize(8)
+	req := editor_action.Request{ID: ActionEditorBuildAndRun, Source: editor_action.SourceMCP}
+	check := func(want string) editor_action.Result {
+		t.Helper()
+		r := ed.actions.CanRun(req)
+		if r.OK != (want == "") || !strings.Contains(r.Error, want) {
+			t.Fatalf("request %+v: got %+v, want %q", req, r, want)
+		}
+		return r
+	}
+	check("write lock")
+	ed.mcpServer.unlock = func() {}
+	if data := check("").Data; data["stage"] != "entry" || data["mode"] != "debug" || data["willSave"] != false {
+		t.Fatal(data)
+	}
+	req.Params = map[string]any{"mode": "invalid"}
+	check("mode")
+	req.Params = map[string]any{"mode": "release", "aiDriver": true}
+	check("debug")
+	req.Params = map[string]any{"startPaused": true}
+	check("aiDriver")
+	req.ID, req.Params = ActionEditorBuildRelease, nil
+	if data := check("").Data; data["play"] != false || data["mode"] != "release" {
+		t.Fatal(data)
+	}
+	req.ID = ActionEditorRunCurrentStage
+	check("save a stage")
+	ed.history.Add(&memento.HistoryTransaction{})
+	check("save the new stage")
+	if err := ed.saveStage(""); err == nil || !ed.history.HasPendingChanges() || !ed.stageView.Manager().IsNew() {
+		t.Fatal("a failed stage save must leave edits pending")
+	}
+	sm := ed.stageView.Manager()
+	if err := sm.SetStageId("Alternate", ed.Cache()); err != nil {
+		t.Fatal(err)
+	}
+	req.Params = map[string]any{"aiDriver": true, "startPaused": true}
+	if data := check("").Data; data["stage"] != sm.StageId() || data["willSave"] != true || data["startPaused"] != true || data["aiDriver"] != true {
+		t.Fatal(data)
+	}
+	if !ed.history.HasPendingChanges() || ed.buildJobs.active() {
+		t.Fatal("preflight should neither save nor start work")
+	}
+	ed.history.BeginTransaction()
+	check("operation")
+	ed.history.CancelTransaction()
+	ed.buildJobs.publish(buildJob{ID: "work", State: "building"})
+	check("in progress")
+}
+
+func TestBuildJobProgressAndRetention(t *testing.T) {
+	var jobs buildJobs
+	job := buildJob{ID: "first", State: "building"}
+	jobs.publish(job)
+	job.State = "launching"
+	jobs.publish(job)
+	if got, ok := jobs.lookup(job.ID); !ok || got.State != "launching" || !jobs.active() {
+		t.Fatal(got)
+	}
+	jobs.finish(job, errors.New("failed to start"))
+	if got, ok := jobs.lookup(job.ID); !ok || got.State != "failed" || got.Error != "failed to start" || jobs.active() {
+		t.Fatal(got)
+	}
+	for i := 0; i < 32; i++ {
+		jobs.finish(buildJob{ID: fmt.Sprint(i), Revision: "rev", Executable: "path"}, nil)
+	}
+	if _, ok := jobs.lookup("first"); ok {
+		t.Fatal("expired job remained accessible")
+	}
+	if got, ok := jobs.lookup("31"); !ok || got.State != "succeeded" || got.Revision != "rev" || got.Executable != "path" {
+		t.Fatal(got)
+	}
+}
+
+type buildJobAdapter struct{ automation.Adapter }
+
+func (buildJobAdapter) Invoke(_ context.Context, name string, args automation.Args) (any, error) {
+	switch name {
+	case "actions.run":
+		return editor_action.Result{OK: true, Data: map[string]any{"jobId": "123"}}, nil
+	case "actions.status":
+		return buildJob{ID: args["id"].(string), State: "succeeded", Port: 1338}, nil
+	}
+	return nil, errors.New("unexpected invocation")
+}
+
+func TestBuildJobLuaAndInspect(t *testing.T) {
+	h := automation.Session("editor", buildJobAdapter{}, automation.Permissions{Save: true, Build: true, Launch: true}).Handler()
+	for _, tc := range []struct{ tool, raw, want string }{
+		{"execute", `{"script":"actions.run('editor.buildAndRun',{aiDriver=true})"}`, `"jobId":"123"`},
+		{"inspect", `{"query":"actions.status","params":{"id":"123"}}`, `"id":"123"`},
+		{"execute", `{"script":"local s=actions.status('123'); assert(s.id=='123' and s.state=='succeeded'); return s.port"}`, "1338"},
+	} {
+		r, err := h(t.Context(), tc.tool, json.RawMessage(tc.raw))
+		data, _ := json.Marshal(r.Data)
+		if err != nil || !bytes.Contains(data, []byte(tc.want)) {
+			t.Fatalf("%s: %s, %v", tc.raw, data, err)
+		}
+	}
+}
+
+func TestBuildJobAttachment(t *testing.T) {
+	const key = "editor-key"
+	t.Setenv("KAIJU_MCP_TOKEN", key)
+	token := gameJobToken(key, "one")
+	if token == key || token == gameJobToken(key, "two") {
+		t.Fatal("expected an independent credential per job")
+	}
+	srv := httptest.NewServer(mcp.HTTPHandler(token, func(_ context.Context, _ string, _ json.RawMessage) (mcp.Result, error) {
+		return mcp.Result{Data: map[string]any{"frame": 17}}, nil
+	}))
+	defer srv.Close()
+	port := strconv.Itoa(srv.Listener.Addr().(*net.TCPAddr).Port)
+	for _, args := range [][]string{{"game.state", "--job", "one", "--attach"}, {"game.state", "--job", "one", "--port", port}} {
+		if err := runAutomationCLI("inspect", args, nil, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "--job requires") {
+			t.Fatalf("accepted incomplete game attachment %v: %v", args, err)
+		}
+	}
+	for _, job := range []string{"one", "two", ""} {
+		var out bytes.Buffer
+		err := runAutomationCLI("inspect", []string{"game.state", "--attach", "--port", port, "--job", job}, nil, &out)
+		if job == "one" {
+			if err != nil || !strings.Contains(out.String(), `"frame":17`) {
+				t.Fatalf("attachment failed: %s, %v", out.String(), err)
+			}
+		} else if err == nil {
+			t.Fatalf("accepted wrong credentials for job %q", job)
+		}
+		if strings.Contains(out.String(), key) || strings.Contains(out.String(), token) {
+			t.Fatal("credentials leaked into output")
+		}
+	}
+}

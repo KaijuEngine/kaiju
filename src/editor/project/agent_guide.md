@@ -99,6 +99,11 @@ Save, build and launch only with authorization. For a new stage add
 `--allow-save` on that headless run. For an existing stage use `s:save()`.
 Reopen the saved stage with `kaiju inspect stage.summary --project . --stage Main`.
 For an open editor use its connection and grants. The editor holds the write lock.
+Check `actions.can_run` for pending saves, then use
+`actions.run('editor.runCurrentStage',{aiDriver=true,startPaused=true})`.
+Poll `actions.status(id)` with the returned `action.data.jobId` in a new call.
+After success use `test checks.lua --attach --port PORT --job ID` with the editor key.
+Compare the revision to a subsequent `editor.build` job in release mode.
 
 Gameplay code lives in `src/`. If the project embeds an engine copy in
 `kaiju/`, upgrades can replace it. Use `kaiju test checks.lua --project .`

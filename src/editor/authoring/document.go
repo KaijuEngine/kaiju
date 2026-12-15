@@ -175,7 +175,6 @@ func (d *Document) Save() error {
 			return fmt.Errorf("save conflict: %s changed on disk, reopen the stage", f.path)
 		}
 	}
-	fresh := f.path == ""
 	cc, err := db.SaveDocument(d.Name, d.Stage.Id, raw, db.Stage{}, d.Files, d.Cache)
 	if err != nil {
 		return err
@@ -187,15 +186,42 @@ func (d *Document) Save() error {
 		return err
 	}
 	f.digest = sha256.Sum256(data)
-	if fresh {
-		if err := d.setEntryPoint(); err != nil {
-			return fmt.Errorf("stage saved but project entry point update failed: %w", err)
-		}
+	if err := d.setEntryPoint(); err != nil {
+		return fmt.Errorf("stage saved but project entry point update failed: %w", err)
+	}
+	return d.refreshDebugLocked()
+}
+
+// RefreshDebug reloads the committed sources. An import may have replaced a
+// whole mesh family and the authoring snapshot deliberately uses raw sources.
+func (d *Document) RefreshDebug() error {
+	if d.source == nil {
+		return nil
+	}
+	release, err := acquireLock(d.Files.Root)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return d.refreshDebugLocked()
+}
+
+func (d *Document) refreshDebugLocked() error {
+	var settings struct{ EntryPointStage string }
+	data, err := d.Files.ReadFile(pfs.ProjectConfigFile)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		return err
+	}
+	if err := db.RefreshDebugIndex(d.Files, stages.EntryPointAssetKey, settings.EntryPointStage); err != nil {
+		return fmt.Errorf("content saved but debug assets are stale: %w", err)
 	}
 	return nil
 }
 
-// Preserve unrelated and future settings on initial stage creation.
+// Preserve unrelated and future settings when filling an empty entry point.
 func (d *Document) setEntryPoint() error {
 	raw, err := d.Files.ReadFile(pfs.ProjectConfigFile)
 	if err != nil {

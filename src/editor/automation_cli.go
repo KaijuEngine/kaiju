@@ -37,6 +37,8 @@ func AutomationUsage() {
   render --project DIR --effect Content/Fire.vfx --out clip.mp4 --frames 48 --fps 24
   mcp --project DIR                 Serve a headless project over stdio
   mcp --attach                      Bridge stdio to an authenticated local editor
+  inspect game.state --attach --port PORT --job ID
+                                    Connect to a game launched by editor MCP
   test FILE.lua --project DIR       Run Lua assertions (--launch builds and runs a game)
   build --project DIR               Build and package a game
 
@@ -76,12 +78,14 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 		return err
 	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	checks := checkpointFlags(fs)
 	launch := fs.Bool("launch", false, "build and launch an instrumented game for this command")
 	root := fs.String("project", ".", "project directory")
 	paramJSON := fs.String("params", "", "JSON object for inspect, UI render data or kaiju.params() in scripts")
 	selector := fs.String("stage", "", "stage name or ID")
 	attach := fs.Bool("attach", false, "connect to a running Kaiju MCP session")
 	port := fs.Int("port", 1337, "localhost MCP port")
+	job := fs.String("job", "", "attach to an editor-launched game by job ID and port using the editor key")
 	transport := fs.String("transport", "stdio", "stdio or http")
 	save := fs.Bool("allow-save", false, "permit stage, UI and VFX saves and asset imports")
 	release := fs.Bool("release", false, "package a release build")
@@ -109,6 +113,9 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	} else if err != nil {
 		return err
 	}
+	if err := checks.validate(cmd, *attach || *launch); err != nil {
+		return err
+	}
 	if fs.NArg() == 1 && arg == "" {
 		arg = fs.Arg(0)
 	} else if fs.NArg() != 0 {
@@ -120,8 +127,11 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	if *launch && (*attach || *release || *save || cmd == "build") {
 		return errors.New("--launch requires a standalone debug session")
 	}
-	hasTime, hasDPR, hasSize, video := false, false, false, false
+	hasTime, hasDPR, hasSize, video, hasPort := false, false, false, false, false
 	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "port" {
+			hasPort = true
+		}
 		if f.Name == "width" || f.Name == "height" {
 			hasSize = true
 		}
@@ -135,6 +145,9 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 			video = true
 		}
 	})
+	if *job != "" && (!*attach || !hasPort) {
+		return errors.New("--job requires --attach and the game's --port")
+	}
 	if *effect != "" {
 		if *attach || *launch || cmd != "render" || (*target != "" && *target != "vfx") {
 			return errors.New("--effect requires headless render with target vfx")
@@ -230,6 +243,9 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 		if *transport != "stdio" || *save {
 			return errors.New("attachment uses stdio and the server's permissions")
 		}
+		if *job != "" {
+			token = gameJobToken(token, *job)
+		}
 		h = mcp.Client(fmt.Sprintf("http://127.0.0.1:%d/mcp", *port), token)
 	} else {
 		var adapter automation.Adapter
@@ -321,6 +337,9 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	}
 	r, err := h(ctx, cmd, data)
 	if err != nil {
+		return err
+	}
+	if err := checks.process(r.Data); err != nil {
 		return err
 	}
 	if cmd == "capture" || cmd == "execute" && *path != "" {

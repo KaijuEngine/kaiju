@@ -36,7 +36,8 @@ var editorOperations = []session.Operation{
 	{Name: "actions.list", Effect: session.Read, Usage: "actions.list(query) searches the editor action registry."},
 	{Name: "actions.definitions", Effect: session.Read, Usage: "actions.definitions() returns action parameters and metadata."},
 	{Name: "actions.can_run", Effect: session.Read, Usage: "actions.can_run(id,params) checks current permissions and availability."},
-	{Name: "actions.run", Effect: session.Command, Usage: "actions.run(id,params) queues one editor action. Read action on the completed response."},
+	{Name: "actions.run", Effect: session.Command, Usage: "actions.run(id,params) queues one editor action. Builds save pending stage changes first. Check actions.can_run(id,params).data.willSave before dispatch. Use actions.run('editor.build',{mode='release'}), actions.run('editor.buildAndRun',{mode='debug',aiDriver=true}) or actions.run('editor.runCurrentStage',{aiDriver=true,startPaused=true}). Poll action.data.jobId with actions.status."},
+	{Name: "actions.status", Effect: session.Read, Usage: "actions.status(jobId) or inspect actions.status with params.id returns the build state (saving, building, launching, succeeded or failed), revision, paths and error. For an instrumented launch use --attach --job ID --port PORT with the editor's KAIJU_MCP_TOKEN."},
 	{Name: "selection", Effect: session.Read, Usage: "kaiju.viewport.selection() returns selected IDs."},
 	{Name: "viewport.pick", Effect: session.Read, Usage: "kaiju.viewport.pick(x,y) resolves a pick ID at a viewport pixel."},
 	{Name: "viewport.mode", Effect: session.Command, Usage: "kaiju.viewport.mode('wireframe') in its own script. Also normal, unlit or profile."},
@@ -249,7 +250,7 @@ func (b *batch) Call(name string, a Args) (any, error) {
 			out = append(out, Args{"name": k, "version": v.version, "stage": info, "changes": authoring.Changes(v.base, v.doc), "script": v.source})
 		}
 		return out, nil
-	case "selection", "actions.list", "actions.definitions", "actions.can_run", "viewport.pick":
+	case "selection", "actions.list", "actions.definitions", "actions.can_run", "actions.status", "viewport.pick":
 		return b.a.Invoke(b.ctx, name, a)
 	case "actions.run", "history.undo", "history.redo", "viewport.mode":
 		if b.base != nil || b.frame {
@@ -472,7 +473,14 @@ func (o *Offline) WriteContent(ctx context.Context, before *Document, write Cont
 	if o.Current != before {
 		return nil, errors.New("project changed during script")
 	}
-	return write(ctx, before)
+	v, err := write(ctx, before)
+	if err != nil {
+		return nil, err
+	}
+	if err := before.RefreshDebug(); err != nil {
+		return nil, err
+	}
+	return v, nil
 }
 
 func (o *Offline) Invoke(_ context.Context, k string, _ Args) (any, error) {

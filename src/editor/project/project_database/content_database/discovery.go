@@ -300,6 +300,7 @@ func (c *Cache) Build(root *pfs.FileSystem) error {
 		if _, err := process(cc, cat, root, &next); err != nil {
 			slog.Warn("failed to process content", "path", cc.Path, "error", err)
 			cc.Missing = true
+			cc.conversionErr = err
 			next.IndexCachedContent(cc)
 			continue
 		}
@@ -355,4 +356,31 @@ func (c *Cache) Hashes() map[string]string {
 		out[id] = fp.Hash
 	}
 	return out
+}
+
+// SourceHashes returns the same hashes the importers used, indexed by path.
+// Refuse a stale snapshot instead of labelling old products with a new revision.
+// Reuse the scan's fingerprints so Play need not reread every GLB and texture.
+func (c *Cache) SourceHashes(root *pfs.FileSystem) (map[string]string, error) {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
+	out := make(map[string]string, len(c.history))
+	for _, cc := range c.cache {
+		if cc.Virtual || cc.Missing {
+			continue
+		}
+		fp := c.history[cc.Id()]
+		if fp.Hash == "" {
+			continue
+		}
+		info, err := root.Stat(cc.Path)
+		if err != nil {
+			return nil, err
+		}
+		if fp.Path != cc.Path || info.Size() != fp.Size || info.ModTime().UnixNano() != fp.Modified {
+			return nil, fmt.Errorf("%s changed after import, refresh and retry", cc.Path)
+		}
+		out[cc.Path] = fp.Hash
+	}
+	return out, nil
 }

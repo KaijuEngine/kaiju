@@ -210,7 +210,7 @@ func (p *ProjectImport) publish(ctx context.Context, cache *Cache, tmp *pfs.File
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := recordEmbeddedTextures(root, entries); err != nil {
+	if err := recordImportedProducts(root, entries); err != nil {
 		return err
 	}
 	cache.mutex.Lock()
@@ -230,11 +230,10 @@ func (p *ProjectImport) publish(ctx context.Context, cache *Cache, tmp *pfs.File
 	return nil
 }
 
-// Embedded textures have no source files of their own. Retain their conversion
-// record in the same local index the editor writes on its next full rescan.
-func recordEmbeddedTextures(root *pfs.FileSystem, entries []CachedContent) error {
-	model := entries[0]
-	if model.Config.Type != "Mesh" || !slices.ContainsFunc(entries, func(e CachedContent) bool { return e.Virtual }) {
+// Retain completed conversions so a later headless save can refresh the
+// runtime index without reimporting content or rewriting manifests.
+func recordImportedProducts(root *pfs.FileSystem, entries []CachedContent) error {
+	if !slices.ContainsFunc(entries, func(e CachedContent) bool { return !e.Virtual && e.Product != "" }) {
 		return nil
 	}
 	data, err := optionalBytes(root, historyPath)
@@ -245,22 +244,27 @@ func recordEmbeddedTextures(root *pfs.FileSystem, entries []CachedContent) error
 	if data != nil && (json.Unmarshal(data, &history) != nil || history == nil) {
 		return errors.New("invalid content index, rebuild it in the editor")
 	}
-	m, err := ReadManifest(root, path.Dir(model.Path))
-	if err != nil {
-		return err
-	}
-	fp, err := fingerprintFile(root, model.Path, fingerprint{})
-	if err != nil {
-		return err
-	}
-	fp.Folder = m.ID
 	byPath := map[string]string{}
 	for _, e := range entries {
 		if !e.Virtual {
 			byPath[e.Path] = e.Id()
 		}
 	}
-	fp.Conversion = conversionRecord(root, model, fp.Hash, byPath, entries)
-	history[model.Id()] = fp
+	for _, model := range entries {
+		if model.Virtual || model.Product == "" {
+			continue
+		}
+		m, err := ReadManifest(root, path.Dir(model.Path))
+		if err != nil {
+			return err
+		}
+		fp, err := fingerprintFile(root, model.Path, fingerprint{})
+		if err != nil {
+			return err
+		}
+		fp.Folder = m.ID
+		fp.Conversion = conversionRecord(root, model, fp.Hash, byPath, entries)
+		history[model.Id()] = fp
+	}
 	return writeJSON(root, historyPath, history)
 }

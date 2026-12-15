@@ -18,6 +18,7 @@ var LaunchParams = LaunchParameters{}
 type LaunchParameters struct {
 	Generate        string
 	SchemaOutput    string
+	OpenProject     string
 	NewProject      string
 	UpgradeProject  string
 	EngineProject   string
@@ -38,6 +39,7 @@ type LaunchParameters struct {
 func LoadLaunchParams() {
 	flag.StringVar(&LaunchParams.Generate, "generate", "", "The generator to run: 'pluginapi' or 'schema' (debug builds)")
 	flag.StringVar(&LaunchParams.SchemaOutput, "schema-output", "", "Write generated component schema JSON to this file instead of stdout")
+	flag.StringVar(&LaunchParams.OpenProject, "openproject", "", "Open this project in the editor at startup")
 	flag.StringVar(&LaunchParams.NewProject, "newproject", "", "Create a new blank project at the specified path")
 	flag.StringVar(&LaunchParams.UpgradeProject, "upgradeproject", "", "Upgrade a project and refresh stock content")
 	flag.StringVar(&LaunchParams.EngineProject, "engineproject", "", "Configure the engine of an existing project at this path")

@@ -83,7 +83,13 @@ func (EditorGame) Launch(host *engine.Host) {
 		// editorPluginRegistry. On match it invokes the onResolved callback
 		// (newProjectOverlay) synchronously; on mismatch it shows a modal
 		// that owns the resolution flow and calls onResolved itself.
-		ed.validateCompiledPlugins(ed.newProjectOverlay)
+		ed.validateCompiledPlugins(func() {
+			if path := engine.LaunchParams.OpenProject; path != "" {
+				ed.openProject(path, nil)
+				return
+			}
+			ed.newProjectOverlay()
+		})
 	})
 	console.For(host).OnOpen.Add(func() { ed.BlurInterface() })
 	console.For(host).OnClose.Add(func() { ed.FocusInterface() })

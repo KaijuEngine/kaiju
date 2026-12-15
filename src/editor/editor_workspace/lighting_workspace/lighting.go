@@ -374,6 +374,10 @@ func (w *Workspace) save() {
 	w.base = w.config
 	w.ed.StageView().SavedLighting = w.config
 	w.Host.LightingProfiles = w.config
+	if err := w.ed.Project().PackageDebug(); err != nil {
+		w.status("Saved lighting, debug assets are stale: " + err.Error())
+		return
+	}
 	w.status("Saved game lighting")
 }
 func (w *Workspace) Update(dt float64) {

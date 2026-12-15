@@ -285,12 +285,14 @@ func stableMeshKey(name string, index int, used map[string]int) string {
 	if key == "" {
 		key = fmt.Sprintf("mesh_%d", index)
 	}
-	if count := used[key]; count > 0 {
-		used[key] = count + 1
-		key = fmt.Sprintf("%s_%d", key, count+1)
-	} else {
-		used[key] = 1
+	// A generated suffix may also be a real node name (e.g. "Guard 2").
+	// Reserve both the base and every emitted key.
+	base := key
+	for used[key] > 0 {
+		used[base]++
+		key = fmt.Sprintf("%s_%d", base, used[base])
 	}
+	used[key] = 1
 	return key
 }
 

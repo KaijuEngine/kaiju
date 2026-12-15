@@ -39,6 +39,11 @@ func Start(host *engine.Host) {
 		slog.Error("Game MCP disabled", "error", err)
 		return
 	}
+	// Bootstrap starts us before the game registers its first update. Pause
+	// only after a controller can connect, so failed startup can't strand it.
+	if os.Getenv("AI_DRIVER_PAUSED") == "1" {
+		host.SetSimulationPaused(true)
+	}
 	slog.Info("Game MCP listening", "address", srv.Addr)
 	if port == 0 {
 		// Only the parent launcher uses an ephemeral listener. Never print its token.
@@ -53,7 +58,8 @@ func NewSession(host *engine.Host) session.Session {
 	d := &driver{host: host, focused: true}
 	host.Window.OnActivate.Add(func() { d.focused = true })
 	host.Window.OnDeactivate.Add(func() { d.focused = false })
-	s := session.Session{Mode: "game", Capabilities: []string{"game", "capture", "input", "simulation", "gamepad", "timeline"}, Operations: []session.Operation{
+	s := session.Session{Mode: "game", Capabilities: []string{"game", "capture", "input", "simulation", "gamepad", "timeline", "game.checkpoint"}, Operations: []session.Operation{
+		{Name: "game.checkpoint", Effect: session.Command, Bind: true, Usage: "After kaiju.game.pause(), kaiju.game.checkpoint{name='vault',entities={'Hero','Door'},fields={'active'},width=1280,height=720} returns relative tick, step, framebuffer size, camera and entities. Optional tick, width and height assert expected values. Defaults to active, position, rotation and scale. The execute response includes PNGs. Compare with test --checkpoints DIR."},
 		{Name: "game.timeline", Effect: session.Read, Bind: true, Usage: "kaiju.game.timeline{id='Player'} returns clip name, duration, playing state, time, mode and speed."},
 		{Name: "game.play", Effect: session.Command, Bind: true, Usage: "kaiju.game.play{id='Player'} plays or resumes an entity timeline. A completed once clip restarts."},
 		{Name: "game.pause_timeline", Effect: session.Command, Bind: true, Usage: "kaiju.game.pause_timeline{id='Player'} pauses just the entity's transform timeline."},
@@ -65,7 +71,7 @@ func NewSession(host *engine.Host) session.Session {
 		{Name: "game.entity", Effect: session.Read, Usage: "kaiju.game.find(idOrUniqueName) returns transform, name and physics state where available"},
 		{Name: "game.list", Effect: session.Read, Usage: "kaiju.game.list({query='Player',limit=100}) lists registered entities by name or ID substring"},
 		{Name: "game.input", Usage: "kaiju.game.input({actions={{type='key_press',key='Space'}}}) or kaiju.game.press(key), hold(key,frames). While paused each input frame advances the simulation one fixed tick."},
-		{Name: "game.record", Usage: "local tape=kaiju.game.record(function() kaiju.game.press('W') end) records input and step calls. Use kaiju.game.replay(tape) to repeat them."},
+		{Name: "game.record", Usage: "local tape=kaiju.game.record(function() kaiju.game.press('W') end) records input, step and checkpoint calls. Use kaiju.game.replay(tape) in a fresh script to repeat them."},
 		{Name: "game.gamepad", Usage: "kaiju.game.input({actions={{type='gamepad_press',button='bottom',device=0},{type='gamepad_axis',axis='left_x',value=1}}})"},
 		{Name: "game.resize", Usage: "kaiju.game.resize({width=1280,height=720})"},
 		{Name: "game.quit", Usage: "kaiju.game.quit() closes this game"},
@@ -85,9 +91,12 @@ func NewSession(host *engine.Host) session.Session {
 }
 
 type batch struct {
-	ctx       context.Context
-	d         *driver
-	recording []event
+	ctx         context.Context
+	d           *driver
+	recording   []event
+	pausedAt    *simulationStatus
+	checkpoints map[string]checkpoint
+	imageBytes  int
 }
 
 func (*batch) Commit() error { return nil }
@@ -129,11 +138,18 @@ func (b *batch) execute(name string, a session.Args) (any, error) {
 		}
 	case "game.state":
 		return dispatch(b.ctx, h, func(ch chan stateResponse) { (&stateCommand{reply: ch}).apply(b.d) })
+	case "game.checkpoint":
+		return b.checkpoint(data)
 	case "game.pause", "game.resume":
-		return dispatch(b.ctx, h, func(ch chan simulationStatus) {
+		status, err := dispatch(b.ctx, h, func(ch chan simulationStatus) {
 			h.SetSimulationPaused(name == "game.pause")
 			ch <- simulationState(h)
 		})
+		b.pausedAt = nil
+		if err == nil && status.Paused {
+			b.pausedAt = &status
+		}
+		return status, err
 	case "game.step":
 		var req struct{ Frames int }
 		if err = json.Unmarshal(data, &req); err != nil {

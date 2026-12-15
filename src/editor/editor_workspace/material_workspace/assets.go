@@ -184,6 +184,9 @@ func (w *Workspace) publish(snapshot ms.State, id string, create bool, raw []byt
 		w.ed.Events().OnContentAdded.Execute([]string{id})
 	}
 	w.ed.Events().OnContentChangesSaved.Execute(id)
+	if err := w.ed.Project().PackageDebug(); err != nil {
+		return fmt.Errorf("saved %s, debug assets are stale: %w", cc.Path, err)
+	}
 	if err := w.reloadMaterial(id); err != nil {
 		return err
 	}

@@ -8,7 +8,22 @@ import (
 
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/lighting"
 )
+
+func TestOfflineLightingRefreshesDebugBeforeReply(t *testing.T) {
+	root, o := contentProject(t)
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	run(t, h, `kaiju.render.configure{atmosphere={hour=16}} kaiju.render.save{}`)
+	raw, err := os.ReadFile(filepath.Join(root, ".kaiju", "debug", lighting.AssetKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := lighting.Decode(raw)
+	if err != nil || cfg.Default.Atmosphere.Hour != 16 {
+		t.Fatalf("stale lighting: %v, %v", cfg.Default.Atmosphere.Hour, err)
+	}
+}
 
 func TestLightingEnvironmentAuthoring(t *testing.T) {
 	root, o := contentProject(t)

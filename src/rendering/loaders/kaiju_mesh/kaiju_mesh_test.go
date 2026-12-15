@@ -18,6 +18,17 @@ import (
 	meshloaders "kaijuengine.com/rendering/loaders"
 )
 
+func TestStableMeshKeyReservesSuffixes(t *testing.T) {
+	used := map[string]int{}
+	names := []string{"Guard", "Guard 2", "Guard!", "Guard.3", "Roof"}
+	want := []string{"guard", "guard_2", "guard_3", "guard_3_2", "roof"}
+	for i, name := range names {
+		if got := StableMeshKey(name, i, used); got != want[i] {
+			t.Errorf("%s: got %s, want %s", name, got, want[i])
+		}
+	}
+}
+
 func TestKaijuMeshSerializeOmitsTriangleBVH(t *testing.T) {
 	km := KaijuMesh{
 		Name: "triangle",

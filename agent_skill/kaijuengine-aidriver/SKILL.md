@@ -146,5 +146,12 @@ return player
 - Record input and step calls with
   `local tape=kaiju.game.record(function() kaiju.game.press("W") end)`.
   Replay from a comparable state with `kaiju.game.replay(tape)`.
+- For repeatable visual checks, use a fresh instrumented game launched with
+  `startPaused=true` from the editor or `AI_DRIVER_PAUSED=1` for standalone tests.
+  Call `kaiju.game.pause()`, fix the viewport and call
+  `kaiju.game.checkpoint{name="gate",entities={"Player"},width=1280,height=720}`.
+  Use `test route.lua --checkpoints DIR` with the launch or attach options.
+  Only add `--update-checkpoints` to intentionally replace baselines.
+  See [gameplay checkpoints](../../docs/engine/automation.md#gameplay-checkpoints).
 - Close a game only when authorized using `kaiju.game.quit()`. An existing
   user's game should remain running after inspection.

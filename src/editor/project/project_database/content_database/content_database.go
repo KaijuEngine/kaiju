@@ -222,6 +222,8 @@ func needsProduct(cat ContentCategory, path string) bool {
 }
 
 func process(cc CachedContent, cat ContentCategory, root *pfs.FileSystem, c *Cache) ([]ImportResult, error) {
+	cc.Missing = false
+	cc.conversionErr = nil
 	res := ImportResult{Id: cc.Id(), Category: cat, path: cc.Path}
 	if !needsProduct(cat, cc.Path) {
 		c.IndexCachedContent(cc)
@@ -315,6 +317,10 @@ func Reimport(id string, root *pfs.FileSystem, c *Cache) (ImportResult, error) {
 	}
 	items, err := process(cc, cat, root, c)
 	if err != nil {
+		// A converter may already have indexed a provisional mesh. Restore
+		// the previous binding and surface the failure to build callers.
+		cc.conversionErr = err
+		c.IndexCachedContent(cc)
 		return ImportResult{}, err
 	}
 	return items[0], nil

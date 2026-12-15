@@ -7,6 +7,8 @@
 package content_database
 
 import (
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -31,13 +33,14 @@ type Cache struct {
 // CachedContent is the content entry in the cache that is returned from lookups
 // and searches.
 type CachedContent struct {
-	Path         string // Project-relative source. Never point this at a processed file.
-	Dependencies []string
-	Product      string // Empty for pass-through content.
-	Config       ContentConfig
-	Defaults     FolderDefaults
-	Virtual      bool
-	Missing      bool
+	Path          string // Project-relative source. Never point this at a processed file.
+	Dependencies  []string
+	Product       string // Empty for pass-through content.
+	Config        ContentConfig
+	Defaults      FolderDefaults
+	Virtual       bool
+	Missing       bool
+	conversionErr error
 }
 
 func (cc CachedContent) ContentPath() string {
@@ -71,6 +74,21 @@ func (c *Cache) List() []CachedContent {
 	c.mutex.RLock()
 	defer c.mutex.RUnlock()
 	return slices.Clone(c.cache)
+}
+
+// CheckConversions reports failed imports of present sources. Keep these
+// separate from deleted files whose IDs stay in the manifest for recovery.
+// A scan still publishes usable assets so the editor can repair the project.
+func (c *Cache) CheckConversions() error {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
+	var failures []error
+	for _, cc := range c.cache {
+		if cc.conversionErr != nil {
+			failures = append(failures, fmt.Errorf("convert %s: %w", cc.Path, cc.conversionErr))
+		}
+	}
+	return errors.Join(failures...)
 }
 
 // Read uses the previous snapshot until a scan succeeds.

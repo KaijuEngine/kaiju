@@ -2,6 +2,7 @@ package content_database
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"go/format"
 	"go/token"
@@ -13,7 +14,51 @@ import (
 	vg "kaijuengine.com/rendering/virtual_geometry"
 )
 
+// RefreshDebugIndex rebuilds only the derived debug files. A source-only
+// document must never replace a converted runtime product with its raw file.
+func RefreshDebugIndex(root *pfs.FileSystem, entryKey, stage string) error {
+	c, err := ReadSources(root)
+	if err != nil {
+		return err
+	}
+	data, err := optionalBytes(root, historyPath)
+	if err != nil {
+		return err
+	}
+	var history map[string]fingerprint
+	if len(data) > 0 {
+		if err := json.Unmarshal(data, &history); err != nil {
+			return fmt.Errorf("read %s: %w", historyPath, err)
+		}
+	}
+	sources := c.List()
+	byPath := map[string]string{}
+	for _, cc := range sources {
+		if !cc.Virtual {
+			byPath[cc.Path] = cc.Id()
+		}
+	}
+	for _, cc := range sources {
+		cat, ok := CategoryFromTypeName(cc.Config.Type)
+		if cc.Virtual || !ok || !needsProduct(cat, cc.Path) {
+			continue
+		}
+		fp, err := fingerprintFile(root, cc.Path, fingerprint{})
+		if err != nil {
+			return err
+		}
+		if !history[cc.Id()].Conversion.restore(root, c, cc, fp.Hash, byPath) {
+			return fmt.Errorf("%s needs conversion, reimport it or rebuild the project", cc.Path)
+		}
+	}
+	return c.WriteDebugIndex(root, entryKey, stage)
+}
+
 func (c *Cache) WriteDebugIndex(root *pfs.FileSystem, entryKey, stage string) error {
+	lights, err := lighting.ReadProject(root)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", lighting.ProjectPath, err)
+	}
 	paths := map[string]string{}
 	for _, cc := range c.List() {
 		if cc.Missing {
@@ -34,10 +79,6 @@ func (c *Cache) WriteDebugIndex(root *pfs.FileSystem, entryKey, stage string) er
 	}
 	paths[entryKey] = pfs.DebugFolder + "/" + entryKey
 	if err := atomicWrite(root, paths[entryKey], []byte(stage)); err != nil {
-		return err
-	}
-	lights, err := lighting.ReadProject(root)
-	if err != nil {
 		return err
 	}
 	paths[lighting.AssetKey] = pfs.DebugFolder + "/" + lighting.AssetKey

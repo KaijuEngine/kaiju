@@ -3,7 +3,10 @@ package editor
 import (
 	"bufio"
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +25,7 @@ import (
 
 type automationGame struct {
 	Handler mcp.Handler
+	port    int
 	exit    chan error
 	cmd     *exec.Cmd
 }
@@ -54,7 +58,18 @@ func launchAutomationGame(ctx context.Context, root, stage string) (*automationG
 }
 
 func startAutomationGame(ctx context.Context, cmd *exec.Cmd) (*automationGame, error) {
-	token := rand.Text()
+	return startInstrumentedGame(ctx, cmd, rand.Text())
+}
+
+// The CLI and editor derive a per-launch key independently. Neither the
+// editor key nor the game's key travels in job metadata or command arguments.
+func gameJobToken(editorKey, jobID string) string {
+	mac := hmac.New(sha256.New, []byte(editorKey))
+	io.WriteString(mac, "kaiju.game.job:"+jobID)
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func startInstrumentedGame(ctx context.Context, cmd *exec.Cmd, token string) (*automationGame, error) {
 	cmd.Env = append(cmd.Environ(), "KAIJU_MCP_TOKEN="+token, "AI_DRIVER_PORT=0")
 	cmd.Stderr = os.Stderr
 	stdout, writer, err := os.Pipe()
@@ -106,6 +121,7 @@ func startAutomationGame(ctx context.Context, cmd *exec.Cmd) (*automationGame, e
 			return nil, fmt.Errorf("game readiness: %w", err)
 		}
 		game.Handler = call
+		game.port = n
 		return game, nil
 	case err := <-game.exit:
 		if err != nil {

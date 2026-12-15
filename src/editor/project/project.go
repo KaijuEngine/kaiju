@@ -18,7 +18,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -297,7 +296,7 @@ func (p *Project) CompileChecked(tags ...string) error {
 	if _, err := p.prepareBindings(tags, gobuild.Environment()); err != nil {
 		return err
 	}
-	_, err := p.compile(tags...)
+	_, err := p.buildOutputs(nil, nil, nil, tags...)
 	return err
 }
 
@@ -305,44 +304,29 @@ func (p *Project) CompileChecked(tags ...string) error {
 // the exact executable produced by this build while the output is still
 // protected from concurrent builds. It should return once the process starts.
 func (p *Project) BuildDesktop(reader content_archive.FileReader, start func(string) error, tags ...string) error {
+	_, err := p.BuildDesktopResult(reader, start, tags...)
+	return err
+}
+
+func (p *Project) BuildDesktopResult(reader content_archive.FileReader, start func(string) error, tags ...string) (BuildResult, error) {
 	p.buildMu.Lock()
 	defer p.buildMu.Unlock()
+	if err := p.cacheDatabase.CheckConversions(); err != nil {
+		return BuildResult{}, err
+	}
 	bindings, err := p.prepareBindings(tags, gobuild.Environment())
 	if err != nil {
-		return err
+		return BuildResult{}, err
 	}
-	packaged := make(chan error, 1)
-	go func() {
-		if slices.Contains(tags, "debug") {
-			packaged <- p.PackageDebug()
-		} else {
-			packaged <- p.packageWithBindings(reader, bindings)
-		}
-	}()
-	path, compileErr := p.compile(tags...)
-	packageErr := <-packaged
-	if packageErr != nil {
-		packageErr = fmt.Errorf("package game content: %w", packageErr)
-	}
-	if err := errors.Join(compileErr, packageErr); err != nil {
-		return err
-	}
-	if start != nil {
-		// Running a game to inspect it executes package initializers. Only
-		// do this for an explicitly requested debug launch.
-		if slices.Contains(tags, "debug") {
-			if err := p.verifyCompiledBindings(path, bindings); err != nil {
-				return fmt.Errorf("verify game component registry: %w", err)
-			}
-		}
-		return start(path)
-	}
-	return nil
+	return p.buildOutputs(reader, &bindings, start, tags...)
 }
 
 // Discover again for the exact target before both packaging and compilation.
 // A cached inspector snapshot may be stale or include debug-only components.
 func (p *Project) prepareBindings(tags, env []string) ([]codegen.GeneratedType, error) {
+	if err := p.CheckEngineCompatibility(); err != nil {
+		return nil, err
+	}
 	if p.fileSystem.Exists(project_file_system.EngineConfigFile) {
 		cfg, err := p.EngineConfig()
 		if err != nil {
@@ -375,28 +359,8 @@ func (p *Project) prepareBindings(tags, env []string) ([]codegen.GeneratedType, 
 	return data, nil
 }
 
-func (p *Project) compile(tags ...string) (string, error) {
+func (p *Project) compileTo(output string, tags ...string) error {
 	defer tracing.NewRegion("Project.CompileWithTags").End()
-	name := "game"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	path, err := filepath.Abs(p.fileSystem.FullPath(filepath.Join(project_file_system.ProjectBuildFolder, name)))
-	if err != nil {
-		return "", fmt.Errorf("resolve game executable: %w", err)
-	}
-	// A successful command can still omit its output (e.g. GOFLAGS=-n).
-	// Publish only an executable created by this invocation.
-	if err := p.fileSystem.MkdirAll(project_file_system.ProjectBuildFolder, 0755); err != nil {
-		return "", fmt.Errorf("prepare game build folder: %w", err)
-	}
-	temp, err := os.MkdirTemp(filepath.Dir(path), ".kaiju-build-")
-	if err != nil {
-		return "", fmt.Errorf("prepare game build: %w", err)
-	}
-	defer os.Remove(temp)
-	output := filepath.Join(temp, name)
-	defer os.Remove(output)
 	args := []string{"build", "-o", output}
 	if len(tags) > 0 {
 		tagList := strings.Join(tags, ",")
@@ -415,32 +379,50 @@ func (p *Project) compile(tags ...string) (string, error) {
 	var stderr, stdout bytes.Buffer
 	cmd.Stderr, cmd.Stdout = &stderr, &stdout
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("compile: %w\n%s%s", err, stdout.String(), stderr.String())
+		return fmt.Errorf("compile: %w\n%s%s", err, stdout.String(), stderr.String())
 	}
-	if err := os.Rename(output, path); err != nil {
-		return "", fmt.Errorf("publish game executable: %w", err)
+	if _, err := os.Stat(output); err != nil {
+		return fmt.Errorf("publish game executable: %w", err)
 	}
-	slog.Info("project executable successfully compiled", "path", path)
-	return path, nil
+	return nil
 }
 
 func (p *Project) packagePath() string {
 	return filepath.Join(p.fileSystem.FullPath(project_file_system.ProjectBuildFolder), "game.dat")
 }
 
+// StageSaved updates the startup stage only when none was chosen.
+func (p *Project) StageSaved(id string) error {
+	if id == "" {
+		return errors.New("a saved stage must have an ID")
+	}
+	previous := p.Settings
+	p.Settings.EditorSettings.LatestOpenStage = id
+	if p.Settings.EntryPointStage == "" {
+		p.Settings.EntryPointStage = id
+	}
+	if err := p.Settings.Save(&p.fileSystem); err != nil {
+		p.Settings = previous
+		return fmt.Errorf("save stage settings: %w", err)
+	}
+	return p.PackageDebug()
+}
+
 func (p *Project) PackageDebug() error {
+	if err := p.cacheDatabase.CheckConversions(); err != nil {
+		return err
+	}
 	return p.cacheDatabase.WriteDebugIndex(&p.fileSystem, stages.EntryPointAssetKey, p.Settings.EntryPointStage)
 }
 
 func (p *Project) Package(reader content_archive.FileReader) error {
-	return p.packageWithBindings(reader, p.EntityData())
+	return p.packageTo(reader, p.EntityData(), p.packagePath())
 }
 
-func (p *Project) packageWithBindings(reader content_archive.FileReader, bindings []codegen.GeneratedType) error {
+func (p *Project) packageTo(reader content_archive.FileReader, bindings []codegen.GeneratedType, outPath string) error {
 	defer tracing.NewRegion("Project.Package").End()
 	byID := bindingsByID(bindings)
 	toc := content_database.TableOfContents{}
-	outPath := p.packagePath()
 	materials := &archiveMaterials{reader: reader, programs: map[string][]byte{}, embedded: map[string][]byte{}}
 	allReferencedContent, err := p.collectMaterials(materials)
 	if err != nil {
@@ -569,24 +551,24 @@ func (p *Project) BuildGame(mode GameBuildMode, reader content_archive.FileReade
 	}
 	var start func(string) error
 	if play {
-		start = func(path string) error { return p.startGame(path, args...) }
+		start = func(path string) error { _, err := p.StartGame(path, args...); return err }
 	}
 	return p.BuildDesktop(reader, start, tags...)
 }
 
-func (p *Project) startGame(path string, args ...string) error {
+func (p *Project) StartGame(path string, args ...string) (int, error) {
 	defer tracing.NewRegion("Project.startGame").End()
 	cmd := exec.Command(path, args...)
 	cmd.Dir = p.fileSystem.Name()
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		return fmt.Errorf("open game stderr: %w", err)
+		return 0, fmt.Errorf("open game stderr: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("start game: %w", err)
+		return 0, fmt.Errorf("start game: %w", err)
 	}
 	go monitorGame(cmd, stderr)
-	return nil
+	return cmd.Process.Pid, nil
 }
 
 func monitorGame(cmd *exec.Cmd, stderr io.Reader) {

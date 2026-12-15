@@ -313,6 +313,8 @@ func extensionSignatures(op session.Operation) []luaFunction {
 		return []luaFunction{fn("actions.definitions", "table[]")}
 	case "actions.can_run":
 		return []luaFunction{fn("actions.can_run", "table", field("id", "string"), opt("params", "table"))}
+	case "actions.status":
+		return []luaFunction{fn("actions.status", "table", field("id", "string"))}
 	}
 	return nil
 }

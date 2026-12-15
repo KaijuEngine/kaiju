@@ -156,7 +156,7 @@ func (b *batch) Call(name string, a session.Args) (any, error) {
 		b.recording = nil
 		return events, nil
 	}
-	record := b.recording != nil && (name == "game.input" || name == "game.step")
+	record := b.recording != nil && (name == "game.input" || name == "game.step" || name == "game.checkpoint")
 	if record && len(b.recording) >= 512 {
 		return nil, errors.New("input recording exceeds 512 events")
 	}

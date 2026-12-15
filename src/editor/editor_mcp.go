@@ -221,37 +221,21 @@ func (l *liveAdapter) Apply(ctx context.Context, before, after *authoring.Docume
 			return nil, err
 		}
 		if save {
-			fresh := m.IsNew()
-			if fresh {
-				name := strings.TrimSpace(after.Name)
-				if name == "" {
-					name = "Main"
-				}
-				if err := m.SetStageId(name, ed.Cache()); err != nil {
-					return nil, err
-				}
+			name := strings.TrimSpace(after.Name)
+			if name == "" {
+				name = "Main"
 			}
-			if err := m.SaveStage(ed.Cache(), ed.ProjectFileSystem()); err != nil {
-				if fresh {
-					m.ResetUnsavedIdentity()
-				}
+			if err := ed.writeStage(name); err != nil {
 				return nil, err
 			}
-			if fresh {
-				ed.events.OnContentAdded.Execute([]string{m.StageId()})
-			}
-			settings := &ed.project.Settings
-			settings.EditorSettings.LatestOpenStage = m.StageId()
-			if settings.EntryPointStage == "" {
-				settings.EntryPointStage = m.StageId()
-			}
-			if err := settings.Save(ed.ProjectFileSystem()); err != nil {
-				slog.Error("Stage saved but project settings failed", "error", err)
-			}
 		}
+		// The stage itself has been written. Even if updating the project or
+		// debug index fails, keep history aligned with the persisted stage.
 		ed.history.CommitTransaction()
 		if save {
-			ed.history.SetSavePosition()
+			if err := ed.recordStageSave(); err != nil {
+				return nil, err
+			}
 		}
 		if frame && len(m.List()) > 0 {
 			ed.stageView.Camera().FrameBounds(m.StageBounds())
@@ -300,6 +284,9 @@ func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Docume
 		if updated, _ := result["updated"].(bool); updated {
 			id, _ := result["id"].(string)
 			ed.events.OnContentChangesSaved.Execute(id)
+		}
+		if err := ed.project.PackageDebug(); err != nil {
+			return nil, fmt.Errorf("content saved, refreshing debug assets: %w", err)
 		}
 		return result, nil
 	})
@@ -407,6 +394,16 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 		case "actions.list":
 			q, _ := args["query"].(string)
 			return ed.Actions().Search(q), nil
+		case "actions.status":
+			id, _ := args["id"].(string)
+			job, ok := ed.buildJobs.lookup(id)
+			if !ok {
+				return nil, errors.New("unknown or expired build job")
+			}
+			if err := l.authorize(job.action); err != nil {
+				return nil, err
+			}
+			return job, nil
 		case "selection":
 			return stageEntityIDs(m.Selection()), nil
 		case "viewport.mode":

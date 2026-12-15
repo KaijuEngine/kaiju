@@ -375,6 +375,7 @@ func meshConfigSubmeshes(set kaiju_mesh.KaijuMeshSet, materials map[string]strin
 			}
 			submesh.Missing = true
 			out = append(out, submesh)
+			seen[submesh.Key] = true
 		}
 	}
 	return out
@@ -575,45 +576,59 @@ func preserveMeshSetKeys(set *kaiju_mesh.KaijuMeshSet, old *MeshConfig) {
 	if set == nil || old == nil || len(old.Submeshes) == 0 {
 		return
 	}
-	oldByKey := make(map[string]MeshSubmeshConfig, len(old.Submeshes))
-	oldByName := make(map[string]MeshSubmeshConfig, len(old.Submeshes))
-	oldByNodeName := make(map[string]MeshSubmeshConfig, len(old.Submeshes))
+	type identity struct{ node, mesh string }
+	oldByPair := make(map[identity]string, len(old.Submeshes))
+	oldByKey := make(map[string]bool, len(old.Submeshes))
+	oldByName := make(map[string]string, len(old.Submeshes))
+	oldByNodeName := make(map[string]string, len(old.Submeshes))
 	for i := range old.Submeshes {
 		sub := old.Submeshes[i]
-		if sub.Key != "" {
-			oldByKey[sub.Key] = sub
-		}
-		if sub.Name != "" {
-			if _, exists := oldByName[sub.Name]; !exists {
-				oldByName[sub.Name] = sub
-			}
-		}
-		if sub.NodeName != "" {
-			if _, exists := oldByNodeName[sub.NodeName]; !exists {
-				oldByNodeName[sub.NodeName] = sub
-			}
-		}
-	}
-	used := make(map[string]bool, len(set.Meshes))
-	for i := range set.Meshes {
-		if _, ok := oldByKey[set.Meshes[i].Key]; ok {
-			used[set.Meshes[i].Key] = true
-		}
-	}
-	for i := range set.Meshes {
-		if used[set.Meshes[i].Key] {
+		if sub.Key == "" {
 			continue
 		}
-		oldSubmesh, ok := oldByName[set.Meshes[i].Name]
-		if !ok && set.Meshes[i].Node.Name != "" {
-			oldSubmesh, ok = oldByNodeName[set.Meshes[i].Node.Name]
+		oldByKey[sub.Key] = true
+		pair := identity{sub.NodeName, sub.Name}
+		if _, ok := oldByPair[pair]; ok {
+			oldByPair[pair] = "" // Ambiguous, prefer the existing key.
+		} else {
+			oldByPair[pair] = sub.Key
 		}
-		if !ok || oldSubmesh.Key == "" || used[oldSubmesh.Key] {
-			used[set.Meshes[i].Key] = true
-			continue
+		if sub.Name != "" && oldByName[sub.Name] == "" {
+			oldByName[sub.Name] = sub.Key
 		}
-		set.Meshes[i].Key = oldSubmesh.Key
-		used[oldSubmesh.Key] = true
+		if sub.NodeName != "" && oldByNodeName[sub.NodeName] == "" {
+			oldByNodeName[sub.NodeName] = sub.Key
+		}
+	}
+	used := make(map[string]int, len(set.Meshes))
+	matched := make([]bool, len(set.Meshes))
+	assign := func(i int, key string) {
+		if !matched[i] && key != "" && used[key] == 0 {
+			used[key] = 1
+			matched[i] = true
+			set.Meshes[i].Key = key
+		}
+	}
+	// A re-export can reorder nodes with colliding normalized names.
+	// Reserve exact identities before looking at order-dependent suffixes.
+	for i := range set.Meshes {
+		mesh := &set.Meshes[i]
+		assign(i, oldByPair[identity{mesh.Node.Name, mesh.Name}])
+	}
+	for i := range set.Meshes {
+		if key := set.Meshes[i].Key; oldByKey[key] {
+			assign(i, key)
+		}
+	}
+	for i := range set.Meshes {
+		mesh := &set.Meshes[i]
+		assign(i, oldByName[mesh.Name])
+		assign(i, oldByNodeName[mesh.Node.Name])
+	}
+	for i := range set.Meshes {
+		if !matched[i] {
+			set.Meshes[i].Key = kaiju_mesh.StableMeshKey(set.Meshes[i].Key, i, used)
+		}
 	}
 }
 

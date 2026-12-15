@@ -7,6 +7,8 @@
 package editor
 
 import (
+	"errors"
+	"fmt"
 	"log/slog"
 	"os/exec"
 	"path/filepath"
@@ -50,23 +52,17 @@ func (ed *Editor) BuildAndRunCurrentStage() {
 }
 
 func (ed *Editor) requestBuild(mode project.GameBuildMode, play, currentStage bool) {
-	ed.SaveCurrentStageWithCallback(func(saved bool) {
-		if !saved {
-			return
-		}
-		var args []string
-		if currentStage {
-			args = []string{"-startStage", ed.stageView.Manager().StageId()}
-		} else if !ed.ensureMainStageExists() {
-			return
-		}
-		reader := ed.host.AssetDatabase()
-		go func() {
-			if err := ed.project.BuildGame(mode, reader, play, args...); err != nil {
-				slog.Error("project build failed", "error", err)
-			}
-		}()
-	})
+	id := ActionEditorBuild
+	if play {
+		id = ActionEditorBuildAndRun
+	}
+	args := buildActionArgs{Mode: "debug", CurrentStage: currentStage}
+	if mode == project.GameBuildModeRelease {
+		args.Mode = "release"
+	}
+	if r := ed.Actions().Run(editor_action.Request{ID: id, Source: editor_action.SourceMenu, Params: args}); !r.OK {
+		slog.Error("cannot start build", "error", r.Error)
+	}
 }
 
 // OpenCodeEditor will run a command specified in CodeEditor settings entry
@@ -103,60 +99,48 @@ func (ed *Editor) CreateNewStage() {
 // SaveCurrentStage will save the currently open stage file. This is an exposed
 // function to meet the interface needs of [menu_bar.MenuBarHandler].
 func (ed *Editor) SaveCurrentStage() {
-	defer tracing.NewRegion("Editor.SaveCurrentStage").End()
-	if !ed.history.HasPendingChanges() {
-		return
-	}
-	sm := ed.stageView.Manager()
-	if sm.IsNew() {
-		ed.BlurInterface()
-		input_prompt.Show(ed.host, input_prompt.Config{
-			Title:       "Name stage",
-			Description: "What would you like to name your stage?",
-			Placeholder: "Stage name...",
-			Value:       "New Stage",
-			ConfirmText: "Save",
-			CancelText:  "Cancel",
-			OnConfirm: func(name string) {
-				ed.FocusInterface()
-				ed.saveNewStage(strings.TrimSpace(name))
-			},
-			OnCancel: func() { ed.FocusInterface() },
-		})
-	} else {
-		ed.saveCurrentStageWithoutNameInput()
-	}
+	ed.SaveCurrentStageWithCallback(func(bool) {})
 }
 
 func (ed *Editor) SaveCurrentStageWithCallback(cb func(bool)) {
+	ed.saveForAction(func(err error) {
+		if err != nil && err != errSaveCancelled {
+			slog.Error("failed to save the current stage", "error", err)
+		}
+		cb(err == nil)
+	})
+}
+
+var errSaveCancelled = errors.New("stage save cancelled")
+
+func (ed *Editor) saveForAction(done func(error)) {
 	defer tracing.NewRegion("Editor.SaveCurrentStage").End()
 	if !ed.history.HasPendingChanges() {
-		cb(true)
+		done(nil)
 		return
 	}
 	sm := ed.stageView.Manager()
-	if sm.IsNew() {
-		ed.BlurInterface()
-		input_prompt.Show(ed.host, input_prompt.Config{
-			Title:       "Name stage",
-			Description: "What would you like to name your stage?",
-			Placeholder: "Stage name...",
-			Value:       "New Stage",
-			ConfirmText: "Save",
-			CancelText:  "Cancel",
-			OnConfirm: func(name string) {
-				ed.FocusInterface()
-				ed.saveNewStage(strings.TrimSpace(name))
-				cb(true)
-			},
-			OnCancel: func() {
-				ed.FocusInterface()
-				cb(false)
-			},
-		})
-	} else {
-		ed.saveCurrentStageWithoutNameInput()
-		cb(true)
+	if !sm.IsNew() {
+		done(ed.saveStage(""))
+		return
+	}
+	ed.BlurInterface()
+	_, err := input_prompt.Show(ed.host, input_prompt.Config{
+		Title: "Name stage", Description: "What would you like to name your stage?",
+		Placeholder: "Stage name...", Value: "New Stage",
+		ConfirmText: "Save", CancelText: "Cancel",
+		OnConfirm: func(name string) {
+			ed.FocusInterface()
+			done(ed.saveStage(strings.TrimSpace(name)))
+		},
+		OnCancel: func() {
+			ed.FocusInterface()
+			done(errSaveCancelled)
+		},
+	})
+	if err != nil {
+		ed.FocusInterface()
+		done(err)
 	}
 }
 
@@ -275,48 +259,50 @@ func (ed *Editor) CreateCssStylesheetFile(name string) {
 	}
 }
 
-func (ed *Editor) saveCurrentStageWithoutNameInput() {
-	sm := ed.stageView.Manager()
-	if err := sm.SaveStage(ed.project.CacheDatabase(), ed.project.FileSystem()); err == nil {
-		ed.history.SetSavePosition()
-		ed.Project().Settings.EditorSettings.LatestOpenStage = sm.StageId()
-		ed.Project().Settings.Save(ed.ProjectFileSystem())
-	} else {
-		slog.Error("failed to save the current stage", "error", err)
+func (ed *Editor) saveStage(name string) error {
+	if err := ed.writeStage(name); err != nil {
+		return err
 	}
+	return ed.recordStageSave()
 }
 
-func (ed *Editor) ensureMainStageExists() bool {
-	if ed.project.Settings.EntryPointStage == "" {
-		slog.Error("failed to build, 'main stage' not set in project settings")
-		return false
+// An automation transaction can roll back until the stage is on disk. Record
+// its history position only after the caller commits that transaction.
+func (ed *Editor) writeStage(name string) error {
+	sm := ed.stageView.Manager()
+	fresh := sm.IsNew()
+	if fresh {
+		if name == "" {
+			return errors.New("stage name cannot be empty")
+		}
+		if err := sm.SetStageId(name, ed.Cache()); err != nil {
+			return err
+		}
 	}
-	return true
+	if err := sm.SaveStage(ed.Cache(), ed.ProjectFileSystem()); err != nil {
+		if fresh {
+			sm.ResetUnsavedIdentity()
+		}
+		return err
+	}
+	if fresh {
+		ed.events.OnContentAdded.Execute([]string{sm.StageId()})
+	}
+	return nil
 }
 
-func (ed *Editor) saveNewStage(name string) {
-	if name == "" {
-		slog.Error("name was blank for the stage, can't save")
-		return
+func (ed *Editor) recordStageSave() error {
+	ed.history.SetSavePosition()
+	first := ed.project.Settings.EntryPointStage == ""
+	if err := ed.project.StageSaved(ed.stageView.Manager().StageId()); err != nil {
+		return fmt.Errorf("stage saved, refreshing project: %w", err)
 	}
-	sm := ed.stageView.Manager()
-	if err := sm.SetStageId(name, ed.Cache()); err != nil {
-		slog.Error("failed to save stage", "error", err)
-		return
-	}
-	ed.saveCurrentStageWithoutNameInput()
-	id := sm.StageId()
-	ed.events.OnContentAdded.Execute([]string{id})
-	// If the entry point stage hasn't yet been created in the
-	// settings, assume that this stage will be the one.
-	ps := &ed.project.Settings
-	if ps.EntryPointStage == "" {
-		ps.EntryPointStage = id
-		ps.Save(ed.project.FileSystem())
+	if first {
 		if s, ok := workspaceAs[*settings_workspace.SettingsWorkspace](ed, settings_workspace.ID); ok {
 			s.RequestReload()
 		}
 	}
+	return nil
 }
 
 func (ed *Editor) OpenCodeEditorAt(path string) {

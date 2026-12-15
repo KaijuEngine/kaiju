@@ -711,12 +711,14 @@ func (w *ContentWorkspace) removeContentView(ids []string) {
 		w.clearSelection()
 	}
 	defer tracing.NewRegion("ContentWorkspace.removeContentView").End()
-	removeContentEntries(w.Doc.GetElementsByGroup("entry"), ids, w.Doc.RemoveElementWithoutApplyStyles)
+	RemoveContentEntries(w.Doc.GetElementsByGroup("entry"), ids, w.Doc.RemoveElementWithoutApplyStyles)
 	w.refreshFilters()
 	w.runFilter()
 }
 
-func removeContentEntries(entries []*document.Element, ids []string, remove func(*document.Element)) {
+// RemoveContentEntries removes matching asset and submesh rows in either
+// browser. An asset awaiting reimport may have no rows in the Stage panel.
+func RemoveContentEntries(entries []*document.Element, ids []string, remove func(*document.Element)) {
 	targets := klib.NewSet[string]()
 	for _, id := range ids {
 		if id != "" {

@@ -21,7 +21,7 @@ func TestRemoveContentEntriesDuringMeshRefresh(t *testing.T) {
 		child.SetAttribute("data-mesh-key", key)
 		entries = append(entries, child)
 	}
-	removeContentEntries(entries, []string{"mesh", "material", ""}, func(e *document.Element) {
+	RemoveContentEntries(entries, []string{"mesh", "material", "missing", "mesh", ""}, func(e *document.Element) {
 		// Document.removeIndexedElement compacts the same backing array.
 		i := slices.Index(entries, e)
 		entries = slices.Delete(entries, i, i+1)

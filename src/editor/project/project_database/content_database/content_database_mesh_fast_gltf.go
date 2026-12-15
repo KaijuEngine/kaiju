@@ -230,7 +230,7 @@ func meshFastReadGLTFBuffers(doc map[string]any, src string, binChunk []byte) ([
 			buffers[i] = nil
 			continue
 		}
-		if binOffset+byteLen > len(binChunk) {
+		if byteLen > len(binChunk)-binOffset {
 			return nil, fmt.Errorf("buffer %d exceeds glb BIN chunk", i)
 		}
 		buffers[i] = binChunk[binOffset : binOffset+byteLen]
@@ -379,11 +379,10 @@ func meshFastGLTFBufferViewBytes(doc map[string]any, buffers [][]byte, viewIndex
 	if bufferIndex < 0 || bufferIndex >= len(buffers) {
 		return nil, fmt.Errorf("bufferView %d references invalid buffer %d", viewIndex, bufferIndex)
 	}
-	end := byteOffset + byteLength
-	if byteOffset < 0 || byteLength < 0 || end > len(buffers[bufferIndex]) {
+	if byteOffset < 0 || byteLength < 0 || byteLength > len(buffers[bufferIndex])-byteOffset {
 		return nil, fmt.Errorf("bufferView %d exceeds buffer bounds", viewIndex)
 	}
-	return buffers[bufferIndex][byteOffset:end], nil
+	return buffers[bufferIndex][byteOffset : byteOffset+byteLength], nil
 }
 
 func meshFastGLTFCompactBuffers(
@@ -478,7 +477,7 @@ func meshFastGLTFCanReuseGLBBIN(
 		byteOffset, _ := meshFastIntField(view, "byteOffset")
 		byteLength, _ := meshFastIntField(view, "byteLength")
 		if bufferIndex != 0 || byteOffset < 0 || byteLength < 0 ||
-			byteOffset+byteLength > len(buffers[0]) {
+			byteLength > len(buffers[0])-byteOffset {
 			return false
 		}
 		if skipBufferViews[i] {
@@ -666,7 +665,7 @@ func meshFastGLTFAnimatedNodes(doc map[string]any) map[int]bool {
 			if !ok || nodeIndex < 0 || nodeIndex >= len(parent) {
 				continue
 			}
-			for nodeIndex >= 0 {
+			for nodeIndex >= 0 && !animated[nodeIndex] {
 				animated[nodeIndex] = true
 				nodeIndex = parent[nodeIndex]
 			}

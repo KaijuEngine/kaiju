@@ -58,6 +58,51 @@ For clients that use an `mcpServers` configuration, register the executable dire
 
 To connect to the editor instead, change `args` to `["mcp", "--attach", "--port", "1337"]` and give the client process the editor key as `KAIJU_MCP_TOKEN` through its environment or secret store. For direct HTTP, configure the client with the loopback URL and an `Authorization: Bearer <token>` header. Keep credentials out of shared configuration files. Editor settings control save, build and launch permissions. Migrating old Web API settings preserves the key and port and leaves MCP disabled until enabled explicitly.
 
+### Build and play from the attached editor
+
+Use a trusted project. Enable **Save** and **Build** in the editor's MCP settings. Playing also requires **Launch**. Both the session and the current editor settings must grant these permissions for preflight, dispatch and status queries. Inspect the editor session first and check `mode` and `capabilities`. Supply the editor key through `KAIJU_MCP_TOKEN`.
+
+Start the editor with `kaijuengine.com.exe -openproject=C:\Games\Demo` or attach to the project already open. The editor saves pending stage changes before compiling. Check `data.willSave` with `actions.can_run` before dispatch. A new stage with unsaved edits needs a name. Save it separately with `kaiju.stage.current():save('Main')`. An existing entry point stays selected. Saving a new or existing stage fills an empty entry point.
+
+| Lua request in the editor | Result |
+|---|---|
+| `actions.run('editor.build',{mode='release'})` | Build a release package. The default mode is `debug`. |
+| `actions.run('editor.buildAndRun',{mode='debug'})` | Build and play the project entry point. |
+| `actions.run('editor.runCurrentStage',{aiDriver=true,startPaused=true})` | Launch the current stage with a local game MCP endpoint and the simulation paused. |
+| `return actions.status(id)` | Read a job in a separate request. MCP clients can also use `inspect` with `{"query":"actions.status","params":{"id":"..."}}` and read `result`. |
+
+Stage overrides and `aiDriver` require debug mode. Use `startPaused` only with an instrumented launch. Run one build at a time. Each `actions.run` queues an action until the script commits. Read `action.data.jobId` from the execution response. The editor retains the last 32 jobs in memory. States are `saving`, `building`, `launching`, `succeeded` and `failed`. Check `error` on failure. Successful jobs report the revision and executable path. Release builds also report an archive path. Launches include the process ID and instrumented launches report the loopback port once a game state query succeeds.
+
+```powershell
+& $kaiju inspect session --attach
+$request = "'editor.runCurrentStage',{aiDriver=true,startPaused=true}"
+$plan = (& $kaiju eval "return actions.can_run($request)" --attach | ConvertFrom-Json).value
+if (!$plan.ok) { throw $plan.error }
+if ($plan.data.willSave) { Write-Host "The editor will save pending changes before compiling." }
+$id = (& $kaiju eval "actions.run($request)" --attach | ConvertFrom-Json).action.data.jobId
+if (!$id) { throw "Build request failed" }
+do {
+    Start-Sleep -Milliseconds 500
+    $job = (& $kaiju eval "return actions.status('$id')" --attach | ConvertFrom-Json).value
+    if (!$job) { throw "Could not read build job" }
+} until ($job.state -in 'succeeded','failed')
+if ($job.state -eq 'failed') { throw $job.error }
+& $kaiju inspect game.state --attach --port $job.port --job $id
+& $kaiju eval "kaiju.game.quit()" --attach --port $job.port --job $id
+```
+
+The game stays open across CLI calls. Keep the editor key in your shell environment. With `--job`, the CLI derives the game's separate key from the editor key and job ID. The editor supplies the derived key to the game through its environment. Neither secret appears in the job response.
+
+To replay a route, run `& $kaiju test $route --attach --port $job.port --job $id --checkpoints $directory` before quitting. See [gameplay checkpoints](automation.md#gameplay-checkpoints) for recording reviewed baselines. On Windows, close a running game before replacing its executable.
+
+### Check the build revision and recover failures
+
+Compare the debug and release jobs' `revision` values to check that both used the same saved project inputs. The SHA-256 digest covers game source, Content, project resource sources, project and lighting settings, the engine pin and Go workspace files. It excludes generated binding code and build products. Changes to the compiler or a custom engine checkout can still change the output. A failed compile, import or package operation leaves the previous executable and archive in place. Debug games read live assets, so their appearance can still change.
+
+The editor refreshes Content before dispatch, including exports made since its last scan. A failed conversion identifies the source file. Finish the export or reimport it, then retry the build. A headless save refreshes debug paths using existing conversions. If a cache is absent or from an older importer, open the project or run an authorized `build --project DIR` once to regenerate it. A message that content was saved but debug assets are stale means the source edit already succeeded.
+
+For managed SDKs with strict lighting decoders, a build checks the serialized fields against the pinned SDK before launching. If the diagnostic names a field such as `default.rayTracing`, use a matching editor or explicitly upgrade the project with `kaijuengine.com.exe -upgradeproject=DIR` after reviewing the changes. Building never upgrades the pin. This check covers the lighting schema and does not test every Go API.
+
 ### Standalone HTTP service and instrumented games
 
 Start a persistent project session for local tools with a fresh secret. Stop it with Ctrl+C.
