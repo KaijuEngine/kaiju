@@ -150,6 +150,7 @@ func (input *Input) Init(placeholderText string) {
 	data.cursor.DontFitContent()
 	data.cursor.SetColor(matrix.ColorBlack())
 	data.cursor.layout.SetPositioning(PositioningAbsolute)
+	data.cursor.AllowClickThrough()
 	p.AddChild((*UI)(data.cursor))
 
 	// Create the highlight
@@ -164,12 +165,12 @@ func (input *Input) Init(placeholderText string) {
 	data.highlight.entity.Deactivate()
 
 	base := input.Base()
-	base.AddEvent(EventTypeEnter, input.onEnter)
-	base.AddEvent(EventTypeExit, input.onExit)
+	base.AddEvent(EventTypeEnter, base.enterTextCursor)
+	base.AddEvent(EventTypeExit, base.releaseTextCursor)
 	base.AddEvent(EventTypeDown, input.onDown)
 	base.AddEvent(EventTypeClick, input.onClick)
 	base.AddEvent(EventTypeDoubleClick, input.onDoubleClick)
-	base.AddStateMissEvent(input.onMiss)
+	base.AddStateMissEvent(input.RemoveFocus)
 	base.AddEvent(EventTypeRebuild, input.onRebuild)
 	input.SetFGColor(matrix.ColorBlack())
 	input.SetBGColor(matrix.ColorWhite())
@@ -180,7 +181,6 @@ func (input *Input) Init(placeholderText string) {
 	input.entity.OnDeactivate.Add(input.deactivated)
 	input.entity.OnActivate.Add(input.activated)
 	input.hideCursor()
-	base.syncCursorReset()
 }
 
 func (input *Input) SetFontFace(face rendering.FontFace) {
@@ -561,25 +561,28 @@ func (input *Input) onRebuild() {
 	input.updateCursorPosition()
 }
 
-func (input *Input) onEnter() {
-	if input.IsDisabled() {
-		return
-	}
-	input.Base().Host().Window.CursorIbeam()
-}
-
-func (input *Input) onExit() {
-	input.Base().Host().Window.CursorStandard()
-}
-
 func (input *Input) onDown() {
 	if input.IsDisabled() {
 		return
 	}
-	input.Focus()
-	input.resetSelect()
+	// Hit-test the visible text before focus can scroll to the old caret.
 	offset := input.pointerPosWithin()
-	input.showCursorAtOffset(offset)
+	if input.IsFocused() {
+		input.resetSelect()
+		input.showCursorAtOffset(offset)
+	} else {
+		input.moveCursor(offset)
+		input.Focus()
+	}
+	placePressedCaret(input.Cursor())
+}
+
+// Down runs after layout. Place the caret and its clip before this frame's
+// paint, without forcing a second layout of the entire document.
+func placePressedCaret(cursor *Panel) {
+	layoutFloating(&cursor.layout)
+	cursor.Base().GenerateScissor()
+	cursor.Base().paintChanged()
 }
 
 func (input *Input) onClick() {
@@ -621,16 +624,6 @@ func (input *Input) detectDoubleClick() bool {
 
 	data.lastClickTime = now
 	return false
-}
-
-// onMiss blurs a focused input and resets the window's cursor. A press
-// updates an input it is not on only while the input has the focus, which is
-// when the blur acts (see AddStateMissEvent); the manager makes the cursor
-// resets of the other inputs a press is a miss to (see
-// Manager.cursorResetters).
-func (input *Input) onMiss() {
-	input.RemoveFocus()
-	input.Base().Host().Window.CursorStandard()
 }
 
 func (input *Input) deactivated() {
@@ -916,7 +909,6 @@ func (input *Input) removeFocusWithoutEvents() {
 		if man.Group.focus == input.Base() {
 			man.Group.focus = nil
 		}
-		man.Host.Window.CursorStandard()
 	}
 }
 
@@ -941,7 +933,6 @@ func (input *Input) RemoveFocus() {
 		}
 		man := input.man.Value()
 		if man != nil {
-			man.Host.Window.CursorStandard()
 			man.Group.setFocus(nil)
 		}
 		input.blur()

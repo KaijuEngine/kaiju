@@ -318,14 +318,27 @@ func (d *Document) FocusElement(e *Element) {
 	d.uiMan.Group.Focus(e.UI)
 }
 
+var textCursor = windowing.CSSCursor{CSS: "text", Fallback: "text"}
+
 func (e *Element) inheritedCursor() *windowing.CSSCursor {
+	var cursor *windowing.CSSCursor
 	for p := e; p != nil; p = p.Parent.Value() {
 		if p.cursor != nil {
-			return p.cursor
+			cursor = p.cursor
+			break
 		}
 	}
-	return nil
+	// The markup enter handler runs after the widget's own hover handler.
+	// Resolve auto on the hovered control so it keeps its editing cursor.
+	if cursor == nil || cursor.Fallback == "auto" && cursor.Pixels == nil {
+		if e != nil && e.UI != nil && !e.UI.IsDisabled() &&
+			(e.UI.IsType(ui.ElementTypeInput) || e.UI.IsType(ui.ElementTypeTextArea)) {
+			return &textCursor
+		}
+	}
+	return cursor
 }
+
 func (e *Element) SetCursorStyle(values style.Values) error {
 	d := e.doc.Value()
 	if d == nil || d.uiMan == nil {

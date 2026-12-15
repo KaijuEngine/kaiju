@@ -56,7 +56,6 @@ func (label *Label) SetSelectable(selectable bool) {
 		label.removeSelectionHooks()
 	}
 	label.syncSelectionWatch()
-	label.Base().syncCursorReset()
 }
 
 func (label *Label) IsSelectable() bool { return label.LabelData().selectable }
@@ -125,7 +124,7 @@ func (label *Label) setSelection(start, end int) {
 
 // syncSelectionWatch has a selectable label watch the misses of presses
 // while its selection is not the cleared one, 0 to 0, which is when its miss
-// handler changes it (see onSelectMiss).
+// handler changes it.
 func (label *Label) syncSelectionWatch() {
 	ld := label.LabelData()
 	label.Base().setMissWatch(missWatchSelection, ld.selectable && (ld.selStart != 0 || ld.selEnd != 0))
@@ -141,10 +140,10 @@ func (label *Label) installSelectionHooks() {
 	}
 	ld.selHooksSet = true
 	base := label.Base()
-	ld.selEvtIds.enter = base.AddEvent(EventTypeEnter, label.onSelectEnter)
-	ld.selEvtIds.exit = base.AddEvent(EventTypeExit, label.onSelectExit)
+	ld.selEvtIds.enter = base.AddEvent(EventTypeEnter, base.enterTextCursor)
+	ld.selEvtIds.exit = base.AddEvent(EventTypeExit, base.releaseTextCursor)
 	ld.selEvtIds.down = base.AddEvent(EventTypeDown, label.onSelectDown)
-	ld.selEvtIds.miss = base.AddStateMissEvent(label.onSelectMiss)
+	ld.selEvtIds.miss = base.AddStateMissEvent(label.ClearSelection)
 	// An empty click handler consumes Click so a selectable label inside a
 	// button (or any interactive parent) does not activate it on release
 	// while the user is selecting text.
@@ -167,6 +166,7 @@ func (label *Label) removeSelectionHooks() {
 	}
 	ld.selHooksSet = false
 	base := label.Base()
+	base.releaseTextCursor()
 	base.RemoveEvent(EventTypeEnter, ld.selEvtIds.enter)
 	base.RemoveEvent(EventTypeExit, ld.selEvtIds.exit)
 	base.RemoveEvent(EventTypeDown, ld.selEvtIds.down)
@@ -195,21 +195,6 @@ func (label *Label) update(deltaTime float64) {
 	}
 }
 
-func (label *Label) onSelectEnter() {
-	if label.Base().IsDisabled() {
-		return
-	}
-	if man := label.man.Value(); man != nil {
-		man.Host.Window.CursorIbeam()
-	}
-}
-
-func (label *Label) onSelectExit() {
-	if man := label.man.Value(); man != nil {
-		man.Host.Window.CursorStandard()
-	}
-}
-
 func (label *Label) onSelectDown() {
 	if label.Base().IsDisabled() {
 		return
@@ -234,17 +219,6 @@ func (label *Label) onSelectDown() {
 	default:
 		ld.dragAnchorStart, ld.dragAnchorEnd = idx, idx
 		label.setSelection(idx, idx)
-	}
-}
-
-// onSelectMiss clears the selection and resets the window's cursor. A press
-// updates a label it is not on only while the label has a selection (see
-// syncSelectionWatch); the manager makes the cursor resets of the other
-// selectable labels a press is a miss to (see Manager.cursorResetters).
-func (label *Label) onSelectMiss() {
-	label.ClearSelection()
-	if man := label.man.Value(); man != nil {
-		man.Host.Window.CursorStandard()
 	}
 }
 

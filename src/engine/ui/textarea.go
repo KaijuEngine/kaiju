@@ -205,8 +205,8 @@ func (textarea *TextArea) Init(placeholderText string) {
 	textarea.updatePlaceholderVisibility()
 
 	base := textarea.Base()
-	base.AddEvent(EventTypeEnter, textarea.onEnter)
-	base.AddEvent(EventTypeExit, textarea.onExit)
+	base.AddEvent(EventTypeEnter, base.enterTextCursor)
+	base.AddEvent(EventTypeExit, base.releaseTextCursor)
 	base.AddEvent(EventTypeDown, textarea.onDown)
 	base.AddEvent(EventTypeDoubleClick, textarea.onDoubleClick)
 	base.AddStateMissEvent(textarea.onMiss)
@@ -1205,17 +1205,6 @@ func (textarea *TextArea) blur()   { textarea.Base().requestEvent(EventTypeBlur)
 func (textarea *TextArea) submit() { textarea.Base().requestEvent(EventTypeSubmit) }
 func (textarea *TextArea) change() { textarea.Base().requestEvent(EventTypeChange) }
 
-func (textarea *TextArea) onEnter() {
-	if textarea.IsDisabled() {
-		return
-	}
-	textarea.Base().Host().Window.CursorIbeam()
-}
-
-func (textarea *TextArea) onExit() {
-	textarea.Base().Host().Window.CursorStandard()
-}
-
 func (textarea *TextArea) onDown() {
 	if textarea.IsDisabled() {
 		return
@@ -1227,6 +1216,7 @@ func (textarea *TextArea) onDown() {
 	data.dragAnchor = pos
 	data.hasPreferredCursorX = false
 	textarea.showCursor()
+	placePressedCaret(data.cursor)
 	textarea.requestEnsureCursorVisible()
 }
 
@@ -1287,7 +1277,6 @@ func (textarea *TextArea) removeFocusWithoutEvents() {
 		if man.Group.focus == textarea.Base() {
 			man.Group.focus = nil
 		}
-		man.Host.Window.CursorStandard()
 	}
 }
 
@@ -1306,7 +1295,6 @@ func (textarea *TextArea) RemoveFocus() {
 	}
 	man := textarea.man.Value()
 	if man != nil {
-		man.Host.Window.CursorStandard()
 		if man.Group.focus == textarea.Base() {
 			man.Group.setFocus(nil)
 		}

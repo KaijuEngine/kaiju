@@ -90,12 +90,6 @@ type Manager struct {
 	// press, which drops them (see appendMissWatchers).
 	missMu       sync.Mutex
 	missWatchers []*UI
-	// cursorResetters counts the live, active and enabled inputs and
-	// selectable labels, whose miss handlers reset the window's cursor on
-	// every press away from them (see UI.syncCursorReset). A press makes the
-	// resets of the ones it does not update in one go (see
-	// queueCursorResets).
-	cursorResetters atomic.Int32
 	// holders follow the pointer while the left button is held, in a way
 	// their engaged flags do not record (see holdPointer).
 	holdMu  sync.Mutex
@@ -318,8 +312,7 @@ func (man *Manager) updateAll(threads *concurrent.Threads) {
 //
 // Any other element is where it was at its last update and so is the
 // cursor over it, and no input this frame reaches it, so its update would
-// change nothing, but for the cursor resets that a press queues for them
-// (see queueCursorResets). The targets are updated in the order of itrAll,
+// change nothing. The targets are updated in the order of itrAll,
 // like a full update, so the events they request reach the group in the
 // same order: among elements at the same depth, the first to request a click
 // is the one that gets it.
@@ -360,9 +353,6 @@ func (man *Manager) updateTargets(threads *concurrent.Threads, in pointerInput) 
 	}
 	if in.probes() || man.rehover {
 		targets = man.appendUnderCursor(threads, targets)
-	}
-	if in.pressed {
-		man.queueCursorResets(targets)
 	}
 	slices.SortFunc(targets, man.compareItrOrderFn)
 	man.targets = targets
@@ -736,6 +726,9 @@ func (man *Manager) refreshScale() {
 }
 
 func (man *Manager) Clear() {
+	if owner := man.Group.textCursor.Load(); owner != nil {
+		owner.releaseTextCursor()
+	}
 	man.clearPaint()
 	defer tracing.NewRegion("ui.Manager.Clear").End()
 	man.pools.Each(func(ui *UI) { man.Host.DestroyEntity(ui.Entity()) })
@@ -793,11 +786,7 @@ func (man *Manager) Remove(ui *UI) {
 	if man.Group.focus == ui {
 		man.Group.focus = nil
 	}
-	if ui.missWatch&missWatchCursor != 0 {
-		// Presses no longer reach ui, so its miss handler resets no cursor.
-		ui.missWatch &^= missWatchCursor
-		man.cursorResetters.Add(-1)
-	}
+	ui.releaseTextCursor()
 	man.membersChanged.Store(true)
 	man.updateMu.Lock()
 	man.hits.forget(ui)

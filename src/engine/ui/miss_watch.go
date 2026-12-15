@@ -23,12 +23,7 @@ import "kaijuengine.com/engine/systems/events"
 //     (see AddStateMissEvent), which watch misses while in it.
 //
 // An element with only state miss handlers and in none of their states
-// would get a miss that changes nothing, so the press skips it. One part of
-// those handlers depends on no state: the miss handlers of inputs and
-// selectable labels reset the window's cursor (see Input.onMiss), which
-// recovers a cursor that an element removed while hovered left changed. The
-// manager counts those controls and makes the resets of the ones a press
-// skips itself, all at once (see Manager.cursorResetters).
+// would get a miss that changes nothing, so the press skips it.
 
 // missWatch records why a press that is not on an element must update it,
 // and the element's place in its manager's miss bookkeeping.
@@ -49,9 +44,6 @@ const (
 	missWatchExternal
 	// missWatchListed marks an element in its manager's missWatchers.
 	missWatchListed
-	// missWatchCursor marks an element counted in its manager's
-	// cursorResetters.
-	missWatchCursor
 )
 
 // missWatchReasons are the reasons a press must update an element it is
@@ -96,46 +88,6 @@ func (ui *UI) setMissWatch(reason missWatch, on bool) {
 	}
 }
 
-// syncCursorReset keeps ui counted in its manager's cursorResetters exactly
-// while a press that is not on it resets the window's cursor through its
-// miss handler. Every change to what resetsCursorOnMiss reads calls it, but
-// for the destruction of ui, after which its manager uncounts it as it
-// removes it (see Manager.Remove).
-func (ui *UI) syncCursorReset() {
-	counted := ui.missWatch&missWatchCursor != 0
-	if ui.resetsCursorOnMiss() == counted {
-		return
-	}
-	man := ui.man.Value()
-	if man == nil {
-		return
-	}
-	ui.missWatch ^= missWatchCursor
-	if counted {
-		man.cursorResetters.Add(-1)
-	} else {
-		man.cursorResetters.Add(1)
-	}
-}
-
-// resetsCursorOnMiss reports whether ui is a live, active and enabled input
-// or selectable label: an element that a press updates gets a miss only
-// when it is active and enabled, and the miss handlers of inputs and
-// selectable labels reset the window's cursor (see Input.onMiss and
-// Label.onSelectMiss).
-func (ui *UI) resetsCursorOnMiss() bool {
-	if !ui.IsValid() || ui.entity.IsDestroyed() || !ui.IsActive() || ui.IsDisabled() {
-		return false
-	}
-	switch ui.elmType {
-	case ElementTypeInput:
-		return true
-	case ElementTypeLabel:
-		return ui.ToLabel().LabelData().selectable
-	}
-	return false
-}
-
 // addMissWatcher adds elm to the elements that a press updates wherever it
 // is (see appendMissWatchers). elm must not be listed already.
 func (man *Manager) addMissWatcher(elm *UI) {
@@ -169,19 +121,4 @@ func (man *Manager) appendMissWatchers(targets []*UI) []*UI {
 	clear(man.missWatchers[len(live):])
 	man.missWatchers = live
 	return targets
-}
-
-// queueCursorResets has the group make, when it next dispatches miss
-// events, the cursor resets of the inputs and selectable labels that this
-// press is a miss to but that targets, the elements it updates, leave out:
-// an element that is not targeted is neither hovered nor held, so the press
-// is a miss to every counted element outside targets.
-func (man *Manager) queueCursorResets(targets []*UI) {
-	n := int(man.cursorResetters.Load())
-	for _, elm := range targets {
-		if elm.missWatch&missWatchCursor != 0 {
-			n--
-		}
-	}
-	man.Group.addCursorResets(man.Host.Window, n)
 }

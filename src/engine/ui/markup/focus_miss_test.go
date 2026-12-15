@@ -15,6 +15,33 @@ import (
 	"kaijuengine.com/platform/hid"
 )
 
+func TestEditableControlCursor(t *testing.T) {
+	host := newStylePerfHost(t)
+	man := &ui.Manager{}
+	man.Init(host)
+	doc := DocumentFromHTMLString(man, `<!DOCTYPE html><html><body>
+		<input id="plain" type="text">
+		<textarea id="area" style="cursor: auto"></textarea>
+		<input id="custom" type="number" style="cursor: pointer">
+		<input id="disabled" type="text" disabled>
+	</body></html>`, "", nil, nil, nil)
+	scene := stylePerfScene{host: host}
+	for range stylePerfWarmupFrames {
+		scene.frame()
+	}
+	for id, want := range map[string]string{"plain": "text", "area": "text", "custom": "pointer", "disabled": ""} {
+		e, ok := doc.GetElementById(id)
+		if !ok {
+			t.Fatalf("missing #%s", id)
+		}
+		metrics := e.RenderMetrics(stylePerfWindowWidth, stylePerfWindowHeight)
+		cursor, _ := metrics["cursor"].(map[string]any)
+		if got, _ := cursor["fallback"].(string); got != want {
+			t.Errorf("#%s cursor = %q, want %q", id, got, want)
+		}
+	}
+}
+
 // focusMissCSS styles a box red while it has :focus. Outside standards mode a
 // click switches :focus on and a press elsewhere switches it off.
 const focusMissCSS = `

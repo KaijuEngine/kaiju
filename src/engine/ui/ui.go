@@ -371,7 +371,6 @@ func (ui *UI) init(textureSize matrix.Vec2) {
 		ui.flags.resetHidden()
 		ui.noteChange()
 		ui.paintChanged()
-		ui.syncCursorReset()
 	})
 	ui.entity.OnDeactivate.Add(func() {
 		if !ui.flags.locallyHidden() && !ui.hasInactiveParent() {
@@ -379,7 +378,7 @@ func (ui *UI) init(textureSize matrix.Vec2) {
 		}
 		ui.noteChange()
 		ui.paintChanged()
-		ui.syncCursorReset()
+		ui.releaseTextCursor()
 	})
 	ui.shaderData.Scissor = matrix.Vec4{-matrix.FloatMax, -matrix.FloatMax, matrix.FloatMax, matrix.FloatMax}
 	ui.entity.SetOwner(ui)
@@ -445,6 +444,29 @@ func (ui *UI) SetDontClean(val bool) {
 	}
 }
 
+// Text cursors follow hover independently of keyboard focus and selection.
+func (ui *UI) enterTextCursor() {
+	if ui.IsDisabled() || !ui.IsActive() {
+		return
+	}
+	if man := ui.man.Value(); man != nil {
+		if man.Group.textCursor.Swap(ui) == nil {
+			man.Host.Window.CursorIbeam()
+		}
+	}
+}
+
+// An obscured element can get an exit without ever receiving an enter.
+func (ui *UI) releaseTextCursor() {
+	if man := ui.man.Value(); man != nil && man.Group.textCursor.Load() == ui &&
+		man.Group.textCursor.CompareAndSwap(ui, nil) {
+		ui.Host().Window.CursorStandard()
+		if !ui.IsActive() {
+			ui.flags.resetHovering()
+		}
+	}
+}
+
 func (ui *UI) IsDisabled() bool {
 	return ui.flags.disabled()
 }
@@ -460,9 +482,7 @@ func (ui *UI) SetDisabled(disabled bool) {
 		ui.flags.resetDrag()
 		ui.flags.resetCantMiss()
 		ui.flags.resetHovering()
-		if man := ui.man.Value(); man != nil && man.Host != nil && man.Host.Window != nil {
-			man.Host.Window.CursorStandard()
-		}
+		ui.releaseTextCursor()
 		switch ui.Type() {
 		case ElementTypeInput:
 			ui.ToInput().removeFocusWithoutEvents()
@@ -474,7 +494,6 @@ func (ui *UI) SetDisabled(disabled bool) {
 	} else {
 		ui.flags.resetDisabled()
 	}
-	ui.syncCursorReset()
 	if ui.IsValid() {
 		if ui.IsType(ElementTypeCheckbox) {
 			ui.ToCheckbox().updateAppearance()

@@ -470,16 +470,6 @@ func setSelectable(name string, selectable bool) pointerStep {
 	return func(sc *pointerScene) { sc.elems[name].ToLabel().SetSelectable(selectable) }
 }
 
-// leakCursor changes the window's cursor n times without undoing it, as
-// elements removed while hovered leave it.
-func leakCursor(n int) pointerStep {
-	return func(sc *pointerScene) {
-		for range n {
-			sc.host.Window.CursorHand()
-		}
-	}
-}
-
 // setDisabled disables or enables the element called name.
 func setDisabled(name string, disabled bool) pointerStep {
 	return func(sc *pointerScene) { sc.elems[name].SetDisabled(disabled) }
@@ -490,6 +480,74 @@ func setDisabled(name string, disabled bool) pointerStep {
 func addLate(sc *pointerScene) {
 	sc.panel(sc.root, "late", 110, 22, 60, 30)
 	sc.watch("late", append(pointerClickEvents, EventTypeMiss)...)
+}
+
+func TestTextCursorFollowsHover(t *testing.T) {
+	sc := newPointerScene(t, false)
+	check := func(step pointerStep, want int) {
+		t.Helper()
+		sc.step(step)
+		if got := sc.host.Window.CursorChanges(); got != want {
+			t.Errorf("frame %d: got %d cursor changes, want %d", sc.frame, got, want)
+		}
+	}
+	check(over("inputA", 0, 0), 1)
+	check(leftDown, 1)
+	check(leftUp, 1)
+	check(over("inputB", 0, 0), 1)
+	check(leftDown, 1)
+	check(leftUp, 1)
+	check(hide("inputB"), 0)
+	check(show("inputB"), 1)
+	check(setDisabled("inputB", true), 0)
+	// The label stretches beyond the root. Hover its visible left edge.
+	check(overWindow(720, 535), 1)
+	check(setSelectable("text", false), 0)
+	check(over("inputA", 0, 0), 1)
+	check(destroy("inputA"), 0)
+	sc.host.Window.CursorHand()
+	check(both(outside, leftDown), 1)
+	sc.host.Window.CursorStandard()
+}
+
+func TestCaretPlacedOnPressFrame(t *testing.T) {
+	sc := newPointerScene(t, false)
+	input := sc.elems["inputA"].ToInput()
+	input.layout.SetPadding(7, 2, 7, 2)
+	input.layout.SetBorder(2, 2, 2, 2)
+	sc.step(over("inputA", 0, 0))
+	checkCaretOnPress(t, sc, input.Base(), input.Cursor())
+}
+
+func TestTextAreaCaretPlacedOnPressFrame(t *testing.T) {
+	sc := newPointerScene(t, false)
+	area := sc.man.Add().ToTextArea()
+	area.Init("")
+	sc.place(sc.root, area.Base(), 470, 680, 240, 80)
+	sc.name(area.Base(), "area")
+	sc.step(nil)
+	sc.step(over("area", 0, 0))
+	checkCaretOnPress(t, sc, area.Base(), area.Data().cursor)
+}
+
+func checkCaretOnPress(t *testing.T, sc *pointerScene, control *UI, cursor *Panel) {
+	t.Helper()
+	sc.step(leftDown)
+	if !cursor.entity.IsActive() || sc.man.Group.Focused() != control {
+		t.Fatal("press did not show the caret")
+	}
+	if sc.host.Window.CursorChanges() != 1 {
+		t.Error("press lost the text cursor")
+	}
+	first := cursor.entity.Transform.WorldPosition()
+	clip := cursor.Base().selfScissor()
+	sc.step(leftUp)
+	if settled := cursor.entity.Transform.WorldPosition(); first != settled {
+		t.Errorf("caret moved from %v to %v after press", first, settled)
+	}
+	if settled := cursor.Base().selfScissor(); clip != settled {
+		t.Errorf("caret clip changed from %v to %v after press", clip, settled)
+	}
 }
 
 func TestPointerFramesMatchFullUpdates(t *testing.T) {
@@ -628,16 +686,14 @@ func TestPointerFramesMatchFullUpdates(t *testing.T) {
 			over("select", 0, 0), leftDown, leftUp, both(destroy("select"), destroy("selectList")),
 			outside, leftDown, leftUp,
 		}},
-		{"cursor resets of controls a press does not update", []pointerStep{
-			over("inputA", 0, 0), over("inputB", 0, 0), over("text", 0, 0),
-			// Removed while hovered, inputA leaves its cursor change behind.
+		{"text cursor after removing or disabling controls", []pointerStep{
+			over("inputA", 0, 0), over("inputB", 0, 0), overWindow(720, 535),
 			over("inputA", 0, 0), destroy("inputA"), idle,
-			leakCursor(3), outside, leftDown, leftUp,
-			// Only text resets the cursor now, fewer times than it changed.
-			both(hide("inputB"), setDisabled("inputC", true), leakCursor(3)), leftDown, leftUp,
+			outside, leftDown, leftUp,
+			both(hide("inputB"), setDisabled("inputC", true)), leftDown, leftUp,
 			both(show("inputB"), setDisabled("inputC", false)), leftDown, leftUp,
-			setSelectable("text", false), leakCursor(2), leftDown, leftUp,
-			over("inputB", 0, 0), leakCursor(2), leftDown, leftUp,
+			setSelectable("text", false), leftDown, leftUp,
+			over("inputB", 0, 0), leftDown, leftUp,
 		}},
 	}
 	for _, script := range scripts {
