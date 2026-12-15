@@ -39,6 +39,9 @@ func testContentLibrary(host *engine.Host) {
 		must(fs.MkdirAll("Content/"+folder, 0755))
 	}
 	must(ed.Cache().SetFolder("Content/Environment"))
+	must(content_database.WriteManifest(fs, "Content", content_database.Manifest{
+		ID: "root", Defaults: content_database.FolderDefaults{Filter: "Nearest"},
+	}))
 	const icons = "src/editor/editor_embedded_content/editor_content/editor/textures/icons"
 	files := []string{"Texture", "Material", "Mesh", "Shader", "Stage", "Music", "Sound", "Html", "Template", "Font", "Css", "ShaderPipeline", "RenderPass", "Spv", "Effect"}
 	var first string
@@ -142,6 +145,15 @@ func testContentLibrary(host *engine.Host) {
 		if !el("rightBody").UI.IsActive() || el("entryName").UI.ToInput().Text() != "Css" {
 			fail("selecting a tile did not populate Details")
 		}
+		filter := el("textureFilterMode").UI.ToSelect()
+		if !el("textureFilterSettings").UI.IsActive() || filter.Value() != "Inherit" ||
+			el("textureFilterStatus").InnerLabel().Text() != "Nearest from folder settings" {
+			fail("missing inherited texture filter")
+		}
+		filter.PickOptionByLabel("Linear")
+		if db.ContentFilter(first) != "Linear" {
+			fail("texture override did not reach the editor index")
+		}
 		if el("contentList").UIPanel.GridColumns() < 2 || el("contentList").Children[1] != el(first) {
 			fail("grid or default order")
 		}
@@ -151,6 +163,14 @@ func testContentLibrary(host *engine.Host) {
 	host.RunAfterFrames(40, func() {
 		shot("list")
 		checkBadges(1)
+		filter := el("textureFilterMode").UI.ToSelect()
+		if filter.Value() != "Linear" {
+			fail("lost texture override after switching views")
+		}
+		filter.PickOptionByLabel("Inherit")
+		if db.ContentFilter(first) != "Nearest" {
+			fail("clearing the texture override did not restore the folder filter")
+		}
 		if el("contentList").UIPanel.GridColumns() != 1 || el("contentList").Children[len(files)] != el(first) {
 			fail("list or reverse order")
 		}

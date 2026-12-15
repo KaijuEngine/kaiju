@@ -136,6 +136,51 @@ func TestLayoutPermissionAndCommit(t *testing.T) {
 	run(t, h, `assert(kaiju.ui.inspect{path="Content/Menu.html",id="test"}.text=="ok")`)
 }
 
+func TestTextureFilterSession(t *testing.T) {
+	root, o := contentProject(t)
+	d := o.Current
+	if err := d.Files.WriteFile("Content/icon.png", []byte("pixels"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const manifest = `{"id":"root","defaults":{"filter":"Nearest"},"files":{"icon.png":{"id":"icon","tags":["ui"]}}}`
+	if err := d.Files.WriteFile("Content/.kaiju.json", []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Cache.Build(d.Files); err != nil {
+		t.Fatal(err)
+	}
+	readonly := Session("headless", o, Permissions{}).Handler()
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	const save = `kaiju.assets.set_texture_filter{id="icon",mode="Linear"}`
+	for _, tc := range []struct {
+		call         mcp.Handler
+		script, want string
+	}{
+		{readonly, save, "permission"},
+		{h, save + `; error("abort")`, "abort"},
+		{h, `kaiju.assets.set_texture_filter{id="icon",mode="Auto"}`, "invalid texture filter"},
+	} {
+		raw, _ := json.Marshal(Args{"script": tc.script})
+		if _, err := tc.call(t.Context(), "execute", raw); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatal(tc.script, err)
+		}
+	}
+	const inherited = `local a=kaiju.assets.get("icon")
+ assert(a.filterMode=="Inherit" and a.filter=="Nearest")`
+	run(t, readonly, inherited)
+	run(t, h, save)
+	reopened, err := authoring.Open(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	h = Session("headless", &Offline{Current: reopened}, Permissions{Save: true}).Handler()
+	run(t, h, `local a=kaiju.assets.get("icon")
+ assert(a.filterMode=="Linear" and a.filter=="Linear" and a.inheritedFilter=="Nearest" and a.tags[1]=="ui")
+ kaiju.assets.set_texture_filter{id=a.id,mode="Inherit"}`)
+	run(t, h, inherited)
+}
+
 func TestMaterialAndTimelinePreview(t *testing.T) {
 	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {
 		t.Skip("set KAIJU_TEST_VULKAN=1")

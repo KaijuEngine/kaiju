@@ -128,6 +128,7 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 			"submitName":          w.submitName,
 			"clickReimport":       w.clickReimport,
 			"changeGeometry":      w.changeVirtualizedGeometry,
+			"changeTextureFilter": w.changeTextureFilter,
 			"entryMouseEnter":     w.tooltip.Enter,
 			"entryMouseMove":      w.tooltip.Move,
 			"entryMouseLeave":     w.tooltip.Leave,
@@ -164,6 +165,7 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 	edEvts := w.editor.Events()
 	edEvts.OnContentAdded.Add(w.addContent)
 	edEvts.OnContentRefreshed.Add(w.refreshContent)
+	edEvts.OnContentChangesSaved.Add(w.refreshTextureFilter)
 	edEvts.OnContentRemoved.Add(w.removeContentView)
 	edEvts.OnFocusContent.Add(w.focusContent)
 	edEvts.OnContentPreviewGenerated.Add(w.contentPreviewGenerated)
@@ -415,6 +417,10 @@ func (w *ContentWorkspace) loadEntryImage(e *document.Element, cc *content_datab
 			isTransparent := tex.ReadPendingDataForTransparency()
 			w.Host.RunOnMainThread(func() {
 				if current, ok := w.Doc.GetElementById(cc.Id()); ok && current == e {
+					// An earlier filter's preview may finish after a new selection.
+					if latest, _ := w.Host.TextureCache().Find(cc.Id(), textures.TextureFilterLinear); latest != tex {
+						return
+					}
 					w.setPreview(e, tex)
 					if isTransparent {
 						entryPreview(e).UIPanel.SetUseBlending(true)

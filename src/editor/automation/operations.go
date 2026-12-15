@@ -26,6 +26,7 @@ func table(name string, effect session.Effect, usage string, run func(*batch, st
 var documentMethods = []method{
 	table("assets.plan_import", session.Read, "kaiju.assets.plan_import{source='Imports/box.obj',path='Content/Models/box.obj'} checks project sources and destination without writing.", importAsset),
 	table("assets.import", session.Save, "kaiju.assets.import{source='Imports/box.obj',path='Content/Models/box.obj',revision=plan.revision} queues import. Read action.id after commit.", importAsset),
+	table("assets.set_texture_filter", session.Save, "kaiju.assets.set_texture_filter{id=asset.id,mode='Nearest'} saves Linear, Nearest or Inherit for a texture file. assets.get reports filterMode, inheritedFilter and filter.", setTextureFilter),
 
 	table("animation.list", session.Read, "kaiju.animation.list{query='Player',limit=10} lists transform timelines.", animate),
 	table("animation.get", session.Read, "kaiju.animation.get{id=e.id} returns the entity timeline.", animate),
@@ -88,6 +89,21 @@ func importAsset(b *batch, name string, a Args) (any, error) {
 		return nil, err
 	}
 	b.write = func(ctx context.Context, d *Document) (Args, error) { return d.ImportAsset(ctx, a) }
+	return true, nil
+}
+
+func setTextureFilter(b *batch, _ string, a Args) (any, error) {
+	if err := b.independent(); err != nil {
+		return nil, err
+	}
+	id, _ := a["id"].(string)
+	mode, _ := a["mode"].(string)
+	b.write = func(ctx context.Context, d *Document) (Args, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return d.SetTextureFilter(id, mode)
+	}
 	return true, nil
 }
 

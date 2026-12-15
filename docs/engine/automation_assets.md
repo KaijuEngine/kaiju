@@ -32,6 +32,19 @@ return stage:summary()
 
 Run the two Lua snippets in separate MCP `execute` calls for a live project. Omit `stage:save('Gallery')` to leave placement as an unsaved undoable edit. For a mesh with multiple parts, use a mesh reference ending in `#mesh=<key>` for a specific submesh. Pass `material` to override the basic fallback material.
 
+## Override a texture filter
+
+For a standalone texture, `kaiju.assets.get` reports the file's `filterMode`,
+the folder's `inheritedFilter` and the effective `filter`. An empty effective
+filter leaves the choice to the caller. Run this as a separate save operation.
+
+```lua
+local icon = kaiju.assets.get("Content/UI/Icon.png")
+kaiju.assets.set_texture_filter{id=icon.id, mode="Nearest"}
+```
+
+Use `Linear` for smooth sampling or `Inherit` to clear the override.
+
 ## Review an import
 
 The MCP `inspect` tool also accepts this request.
