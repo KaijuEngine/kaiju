@@ -13,8 +13,18 @@ import (
 // part of a stage or the game's authored lighting configuration.
 type ViewportDisplay struct {
 	Grid        ViewportGrid        `json:"grid"`
+	Markers     ViewportMarkers     `json:"markers"`
 	Environment ViewportEnvironment `json:"environment"`
 	Helpers     bool                `json:"helpers"`
+}
+
+type ViewportMarkers struct {
+	Enabled   bool    `json:"enabled"`
+	Size      float32 `json:"size"` // logical pixels
+	Occlusion string  `json:"occlusion"`
+	Lights    bool    `json:"lights"`
+	Cameras   bool    `json:"cameras"`
+	Effects   bool    `json:"effects"`
 }
 
 type ViewportGrid struct {
@@ -50,6 +60,10 @@ const (
 func DefaultViewportDisplay() ViewportDisplay {
 	return ViewportDisplay{
 		Helpers: true,
+		Markers: ViewportMarkers{
+			Enabled: true, Size: 24, Occlusion: "ghost",
+			Lights: true, Cameras: true, Effects: true,
+		},
 		Grid: ViewportGrid{
 			Visible: true, Contrast: "auto", Color: matrix.Vec3{.65, .65, .65}, Opacity: .65,
 			Scale: "adaptive", Spacing: 1, MajorDivisions: 10, Thickness: 1, Axes: true, AxisOpacity: .9,
@@ -84,8 +98,23 @@ func (d ViewportDisplay) Effective(lighting bool) ViewportDisplay {
 	return d
 }
 
+func (m ViewportMarkers) Validate() error {
+	if !(m.Size >= 12 && m.Size <= 96) {
+		return errors.New("marker size must be in [12,96]")
+	}
+	switch m.Occlusion {
+	case "ghost", "visible", "occluded":
+		return nil
+	default:
+		return errors.New("marker occlusion must be ghost, visible or occluded")
+	}
+}
+
 func (d ViewportDisplay) Validate() error {
 	g, e := d.Grid, d.Environment
+	if err := d.Markers.Validate(); err != nil {
+		return err
+	}
 	switch g.Contrast {
 	case "auto", "light", "dark", "custom":
 	default:

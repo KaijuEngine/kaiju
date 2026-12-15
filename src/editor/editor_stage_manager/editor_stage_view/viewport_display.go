@@ -79,6 +79,7 @@ func (v *StageView) ViewportSnap() float32 {
 }
 
 func (v *StageView) refreshViewportDisplay() {
+	v.manager.SetMarkerDisplay(v.paneDisplaySettings())
 	for i := range v.stageViewports {
 		v.applyViewportDisplay(&v.stageViewports[i])
 	}
@@ -90,15 +91,20 @@ type paneDisplay struct {
 	snap    float32
 }
 
-func (v *StageView) applyViewportDisplay(p *stageRenderViewport) {
-	if p.renderView == nil || p.camera == nil || !v.open {
-		return
-	}
+func (v *StageView) paneDisplaySettings() rendering.ViewportDisplay {
 	d := v.EffectiveViewportDisplay()
 	if v.displayContext == otherDisplay {
 		d = rendering.DefaultViewportDisplay()
 		d.Grid = v.display.Grid
 	}
+	return d
+}
+
+func (v *StageView) applyViewportDisplay(p *stageRenderViewport) {
+	if p.renderView == nil || p.camera == nil || !v.open {
+		return
+	}
+	d := v.paneDisplaySettings()
 	next := paneDisplay{d, cameraGridPlane(p.camera.Mode()), v.ViewportSnap()}
 	if next != p.applied {
 		if err := p.renderView.SetViewportDisplay(d, next.plane, next.snap); err == nil {

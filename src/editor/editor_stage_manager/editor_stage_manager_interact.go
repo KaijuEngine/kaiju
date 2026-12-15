@@ -309,6 +309,9 @@ func (m *StageManager) outlineGroupRoot(e *StageEntity) *StageEntity {
 }
 
 func (m *StageManager) setShaderDataFlag(root *StageEntity) {
+	for _, icon := range m.markers.byEntity[root] {
+		icon.SetSelected(true)
+	}
 	group := m.AssignPickID(m.outlineGroupRoot(root))
 	var procChildren func(e *StageEntity)
 	procChildren = func(e *StageEntity) {
@@ -324,6 +327,9 @@ func (m *StageManager) setShaderDataFlag(root *StageEntity) {
 }
 
 func (m *StageManager) clearShaderDataFlag(root *StageEntity) {
+	for _, icon := range m.markers.byEntity[root] {
+		icon.SetSelected(false)
+	}
 	var procChildren func(e *StageEntity)
 	procChildren = func(e *StageEntity) {
 		if !m.IsSelected(e) {

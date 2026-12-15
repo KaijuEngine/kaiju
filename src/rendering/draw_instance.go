@@ -654,7 +654,10 @@ func (d *DrawInstanceGroup) UpdateData(device *GPUDevice, frame int, lights Ligh
 // candidates that may lie outside the camera's own frustum.
 func (d *DrawInstanceGroup) bypassCameraCulling() bool {
 	mat := d.MaterialInstance
-	return d.static != nil || (mat != nil && mat.renderPass != nil && mat.renderPass.IsShadowPass())
+	// A marker expands in clip space. Its world-space mesh bounds can be
+	// outside a pane while part of the icon is still visible.
+	return d.static != nil || (mat != nil && (mat.shaderInfo.DrawInstanceData == "world_marker" ||
+		(mat.renderPass != nil && mat.renderPass.IsShadowPass())))
 }
 
 func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, lights LightsForRender, view *RenderView) {

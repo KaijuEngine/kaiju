@@ -15,6 +15,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/engine/markers"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -44,13 +45,11 @@ type CameraEntityDataRenderer struct {
 type cameraDataBindingDrawing struct {
 	key     string
 	sd      rendering.DrawInstance
-	icon    rendering.DrawInstance
 	arrowSd rendering.DrawInstance
 }
 
 func (c *CameraEntityDataRenderer) Attached(host *engine.Host, manager *editor_stage_manager.StageManager, target *editor_stage_manager.StageEntity, data *entity_data_binding.EntityDataEntry) {
 	defer tracing.NewRegion("CameraEntityDataRenderer.Attached").End()
-	icon := commonAttached(host, manager, target, "camera.png")
 	if _, ok := c.Frustums[target]; ok {
 		slog.Error("there is an internal error in state for the editor's CameraEntityDataRenderer, show was called before any hide happened. Double selected the same target?")
 		c.Detatched(host, manager, target, data)
@@ -134,17 +133,16 @@ func (c *CameraEntityDataRenderer) Attached(host *engine.Host, manager *editor_s
 		ViewCuller: &host.Cameras.Primary,
 	})
 	sd.Deactivate()
-	c.Frustums[target] = cameraDataBindingDrawing{frustum.Key(), sd, icon, arrowSd}
+	manager.AttachMarker(target, markers.Camera)
+	c.Frustums[target] = cameraDataBindingDrawing{frustum.Key(), sd, arrowSd}
 	target.OnActivate.Add(func() {
 		if d, ok := c.Frustums[target]; ok {
-			d.icon.Activate()
 			d.sd.Activate()
 			d.arrowSd.Activate()
 		}
 	})
 	target.OnDeactivate.Add(func() {
 		if d, ok := c.Frustums[target]; ok {
-			d.icon.Deactivate()
 			d.arrowSd.Deactivate()
 			d.sd.Deactivate()
 		}
@@ -158,7 +156,7 @@ func (c *CameraEntityDataRenderer) Detatched(host *engine.Host, manager *editor_
 	defer tracing.NewRegion("CameraEntityDataRenderer.Detatched").End()
 	if d, ok := c.Frustums[target]; ok {
 		d.sd.Destroy()
-		d.icon.Destroy()
+		manager.DetachMarker(target, markers.Camera)
 		d.arrowSd.Destroy()
 		host.MeshCache().RemoveMesh(d.key)
 		delete(c.Frustums, target)

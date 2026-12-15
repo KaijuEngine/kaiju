@@ -311,6 +311,7 @@ func (v *StageView) syncStageViewport() {
 	if v.host == nil {
 		return
 	}
+	v.manager.SetMarkerDisplay(v.paneDisplaySettings())
 	if !v.hasActiveStageViewportDocument() {
 		v.disableStageRenderViews()
 		v.restoreDefaultRenderView()

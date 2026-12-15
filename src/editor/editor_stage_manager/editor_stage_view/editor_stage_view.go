@@ -41,6 +41,7 @@ type StageView struct {
 	vertexSnap       VertexSnapTool
 	selectTool       select_tool.SelectTool
 	stagePicking     StagePicking
+	markerTip        markerTooltip
 	transformMan     TransformationManager
 	toolOwner        ViewportToolOwner
 	stageViewports   []stageRenderViewport
@@ -149,6 +150,7 @@ func (v *StageView) Initialize(host *engine.Host, ed EditorStageViewWorkspaceInt
 	host.OnClose.Add(v.StopInteractiveTool)
 	v.settings = ed.Settings()
 	v.display = v.SavedViewportDisplay()
+	v.manager.SetMarkerDisplay(v.display)
 	v.manager.NewStage()
 	v.transformTool.Initialize(host, v, ed.History(), &ed.Settings().Snapping)
 	v.transformMan.Initialize(v, ed.History(), ed.Settings())
@@ -184,6 +186,7 @@ func (v *StageView) Close() {
 	defer tracing.NewRegion("StageView.Close").End()
 	v.StopInteractiveTool()
 	v.open = false
+	v.hideMarkerHover()
 	v.hideCameraPreview()
 	v.disableStageRenderViews()
 	v.stagePicking.Close()
@@ -204,6 +207,7 @@ func (v *StageView) Update(deltaTime float64, proj *project.Project) bool {
 	}
 	v.syncCameraPreview()
 	v.stagePicking.Update()
+	v.updateMarkerHover()
 	if v.toolOwner != nil && v.host.Window.Keyboard.KeyDown(hid.KeyboardKeyEscape) {
 		v.StopInteractiveTool()
 	}

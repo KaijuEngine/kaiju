@@ -36,10 +36,11 @@ type Settings struct {
 	ImageEditor           string
 	MeshEditor            string
 	AudioEditor           string
-	UIScrollSpeed         float32                `default:"20" label:"UI Scroll Speed"`
-	ShowGrid              bool                   `default:"true" label:"Show Viewport Grid"`
-	ViewportGrid          rendering.ViewportGrid `visible:"false"`
-	UseSystemFileBrowser  bool                   `default:"false" label:"Use System File Browser"`
+	UIScrollSpeed         float32                   `default:"20" label:"UI Scroll Speed"`
+	ShowGrid              bool                      `default:"true" label:"Show Viewport Grid"`
+	ViewportGrid          rendering.ViewportGrid    `visible:"false"`
+	ViewportMarkers       rendering.ViewportMarkers `visible:"false"`
+	UseSystemFileBrowser  bool                      `default:"false" label:"Use System File Browser"`
 	// ShowFirstTimePopups toggles the first-time developer experience prompts
 	// (ftde) shown in the stage and content workspaces for new projects.
 	ShowFirstTimePopups bool `default:"true" label:"Show First Time Popups"`
@@ -106,6 +107,7 @@ func (s *Settings) setDefaults() {
 	s.UIScrollSpeed = 20
 	s.ShowGrid = true
 	s.ViewportGrid = rendering.DefaultViewportDisplay().Grid
+	s.ViewportMarkers = rendering.DefaultViewportDisplay().Markers
 	s.UseSystemFileBrowser = false
 	s.ShowFirstTimePopups = true
 	s.EditorCamera.ZoomSpeed = 120
@@ -209,7 +211,8 @@ func (s *Settings) decodeSettings(decoder *json.Decoder) error {
 	if stored.WebAPI != nil {
 		s.MCP = MCPSettings{Port: stored.WebAPI.Port, APIKey: stored.WebAPI.APIKey}
 	}
-	s.ViewportGrid = s.SavedViewportDisplay().Grid
+	display := s.SavedViewportDisplay()
+	s.ViewportGrid, s.ViewportMarkers = display.Grid, display.Markers
 	s.NormalizeMCP()
 	return nil
 }
@@ -223,6 +226,9 @@ func (s *Settings) SavedViewportDisplay() rendering.ViewportDisplay {
 		d = rendering.DefaultViewportDisplay()
 	}
 	d.Grid.Visible = s.ShowGrid
+	if s.ViewportMarkers.Validate() == nil {
+		d.Markers = s.ViewportMarkers
+	}
 	return d
 }
 

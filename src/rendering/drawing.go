@@ -82,7 +82,7 @@ func (d *RenderPassGroup) activeForView(view *RenderViewFrame) bool {
 	return d.MatchesLayer(view.LayerMask()) && (!view.Options.UIIsolation || d.renderPass.construction.Name == "ui_css")
 }
 
-// Avoid clearing and sampling an optional VFX pass when no sprites survived
+// Avoid clearing and sampling an optional pass when no instances survived
 // capture. Retire destroyed batches even when the draw is skipped.
 func (d *RenderPassGroup) hasVisibleSprites(view RenderViewFrame, device *GPUDevice) bool {
 	for i := range d.draws {
@@ -572,7 +572,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 			if !rpGroup.activeForView(&view) {
 				continue
 			}
-			if (rp.construction.Name == distortionPass || rp.construction.Name == reducedPass) && !rpGroup.hasVisibleSprites(view, device) {
+			if (rp.construction.Name == distortionPass || rp.construction.Name == reducedPass || rp.construction.Name == "gizmo_overlay") && !rpGroup.hasVisibleSprites(view, device) {
 				continue
 			}
 			if step.shadow && step.cascade >= 0 && step.cascade < MaxCascades {

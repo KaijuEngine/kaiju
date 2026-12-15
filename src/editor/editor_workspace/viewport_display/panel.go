@@ -28,6 +28,7 @@ type Panel struct {
 var contrast = []string{"auto", "light", "dark", "custom"}
 var scales = []string{"adaptive", "fixed", "snap"}
 var backgrounds = []string{"sky", "neutral", "custom", "hidden"}
+var occlusion = []string{"ghost", "visible", "occluded"}
 
 func (p *Panel) el(id string) *document.Element {
 	el, _ := p.Document.GetElementById(id)
@@ -45,8 +46,7 @@ func (p *Panel) Init(ed editor_workspace.WorkspaceEditorInterface, man *ui.Manag
 				p.apply(d)
 			}
 		},
-		"gridTab": func(*document.Element) { p.tab(false) },
-		"skyTab":  func(*document.Element) { p.tab(true) },
+		"tab": func(e *document.Element) { p.tab(e.Attribute("data-tab")) },
 		"resetEnvironment": func(*document.Element) {
 			d := ed.StageView().ViewportDisplay()
 			d.Environment = rendering.DefaultViewportDisplay().Environment
@@ -66,6 +66,19 @@ func (p *Panel) Init(ed editor_workspace.WorkspaceEditorInterface, man *ui.Manag
 			ed.UpdateSettings()
 			p.status("Grid saved in editor preferences.")
 		},
+		"resetMarkers": func(*document.Element) {
+			d := ed.StageView().ViewportDisplay()
+			d.Markers = ed.StageView().SavedViewportDisplay().Markers
+			p.apply(d)
+		},
+		"saveMarkers": func(*document.Element) {
+			if p.invalid {
+				return
+			}
+			ed.Settings().ViewportMarkers = ed.StageView().ViewportDisplay().Markers
+			ed.UpdateSettings()
+			p.status("Markers saved in editor preferences.")
+		},
 	}
 	doc, err := markup.DocumentFromHTMLAsset(man, "editor/ui/workspace/viewport_display.go.html", struct{ Lighting bool }{lighting}, callbacks)
 	if err != nil {
@@ -81,28 +94,45 @@ func (p *Panel) Init(ed editor_workspace.WorkspaceEditorInterface, man *ui.Manag
 	}
 	options("contrast", []string{"Automatic", "Light", "Dark", "Custom RGB"}, contrast)
 	options("scale", []string{"Adaptive", "Fixed", "Translate snap"}, scales)
+	options("markerOcclusion", []string{"Ghost", "Visible", "Hidden"}, occlusion)
 	if !lighting {
 		options("background", []string{"Sky", "Neutral", "Custom RGB", "Hidden"}, backgrounds)
 	}
 	return nil
 }
 
-func (p *Panel) tab(environment bool) {
-	if p.lighting {
-		return
+func (p *Panel) tab(active string) {
+	for _, name := range []string{"grid", "markers", "environment"} {
+		if name == "environment" && p.lighting {
+			continue
+		}
+		tab, fields := p.el(name+"Tab"), p.el(name+"Fields")
+		if name == active {
+			p.Document.SetElementClasses(tab, "tab", "active")
+			p.Document.SetElementClasses(fields, "section")
+		} else {
+			p.Document.SetElementClasses(tab, "tab")
+			p.Document.SetElementClasses(fields, "section", "hidden")
+		}
 	}
-	active, hidden := "grid", "environment"
-	if environment {
-		active, hidden = hidden, active
-	}
-	p.Document.SetElementClasses(p.el(active+"Tab"), "wide", "active")
-	p.Document.SetElementClasses(p.el(hidden+"Tab"), "wide")
-	p.Document.SetElementClasses(p.el(active+"Fields"), "section")
-	p.Document.SetElementClasses(p.el(hidden+"Fields"), "section", "hidden")
+	p.panelClasses(p.el("displayPanel").HasClass("wide"))
 	p.el("displayPanel").UIPanel.SetScrollY(0)
 	if p.invalid {
 		p.refresh()
 	}
+}
+
+func (p *Panel) panelClasses(wide bool) {
+	var classes []string
+	if p.lighting {
+		classes = append(classes, "lighting")
+	} else if wide {
+		classes = append(classes, "wide")
+	}
+	if p.el("markersTab").HasClass("active") {
+		classes = append(classes, "compact")
+	}
+	p.Document.SetElementClasses(p.el("displayPanel"), classes...)
 }
 
 func (p *Panel) Toggle(wide bool) {
@@ -112,13 +142,7 @@ func (p *Panel) Toggle(wide bool) {
 	}
 	p.Document.Activate()
 	p.open = true
-	if !p.lighting {
-		if wide {
-			p.Document.SetElementClasses(p.el("displayPanel"), "wide")
-		} else {
-			p.Document.SetElementClasses(p.el("displayPanel"))
-		}
-	}
+	p.panelClasses(wide)
 	p.refresh()
 	p.Document.MarkDirty()
 }
@@ -162,6 +186,7 @@ func (p *Panel) Update() bool {
 	case win.Mouse.Pressed(hid.MouseButtonLeft) || win.Mouse.Pressed(hid.MouseButtonRight):
 		if !p.contains(p.el("displayPanel")) && !p.contains(p.trigger) &&
 			!p.el("scale").UI.ToSelect().IsOpen() && !p.el("contrast").UI.ToSelect().IsOpen() &&
+			!p.el("markerOcclusion").UI.ToSelect().IsOpen() &&
 			(p.lighting || !p.el("background").UI.ToSelect().IsOpen()) {
 			p.Close()
 		}
@@ -218,6 +243,28 @@ func (p *Panel) refresh() {
 		}
 	}
 	check("helpers", p.shown.Helpers)
+	m := p.shown.Markers
+	check("markersEnabled", m.Enabled)
+	check("markerLights", m.Lights)
+	check("markerCameras", m.Cameras)
+	check("markerEffects", m.Effects)
+	num("markerSize", m.Size)
+	p.el("markerOcclusion").UI.ToSelect().PickOptionWithoutEvent(slices.Index(occlusion, m.Occlusion))
+	hint := p.el("markerHint").InnerLabel()
+	switch {
+	case !p.shown.Helpers:
+		hint.SetText("Turn on Helpers to see markers.")
+	case !m.Enabled:
+		hint.SetText("Turn on Show markers to see icons.")
+	case !m.Lights && !m.Cameras && !m.Effects:
+		hint.SetText("Choose at least one type to show.")
+	case m.Occlusion == "ghost":
+		hint.SetText("Markers fade to 25% behind geometry.")
+	case m.Occlusion == "visible":
+		hint.SetText("Markers stay visible through geometry.")
+	default:
+		hint.SetText("Geometry blocks markers behind it.")
+	}
 	check("gridVisible", g.Visible)
 	check("axes", g.Axes)
 	num("opacity", g.Opacity)
@@ -268,6 +315,11 @@ func (p *Panel) edit() {
 	}
 	checked := func(id string) bool { return p.el(id).UI.ToCheckbox().IsChecked() }
 	d.Helpers = checked("helpers")
+	d.Markers = rendering.ViewportMarkers{
+		Enabled: checked("markersEnabled"), Size: number("markerSize"),
+		Occlusion: p.el("markerOcclusion").UI.ToSelect().Value(),
+		Lights:    checked("markerLights"), Cameras: checked("markerCameras"), Effects: checked("markerEffects"),
+	}
 	g.Visible, g.Axes = checked("gridVisible"), checked("axes")
 	g.Contrast = p.el("contrast").UI.ToSelect().Value()
 	g.Scale = p.el("scale").UI.ToSelect().Value()

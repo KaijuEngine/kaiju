@@ -22,7 +22,10 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/engine/markers"
 	"kaijuengine.com/engine/stages"
+	cameraData "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
+	effectData "kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	lights "kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -195,6 +198,11 @@ func RunProductionWorker() error {
 	cam.SetPositionAndLookAtWithUp(r.Eye, r.At, r.Up)
 	var add func([]stages.EntityDescription, *engine.Entity) error
 	count := 0
+	var markerKinds map[string]markers.Kind
+	if r.Display != nil && r.Display.Helpers && r.Display.Markers.Enabled {
+		markerKinds = map[string]markers.Kind{lights.BindingKey(): markers.Light,
+			cameraData.BindingKey(): markers.Camera, effectData.BindingKey(): markers.Effect}
+	}
 	add = func(list []stages.EntityDescription, parent *engine.Entity) error {
 		for i := range list {
 			s := &list[i]
@@ -211,6 +219,13 @@ func RunProductionWorker() error {
 				}
 			}
 			for _, b := range s.DataBinding {
+				if kind, ok := markerKinds[b.RegistraionKey]; ok && markers.Enabled(kind, r.Display.Markers) {
+					m := markers.AttachEditor(host, e, kind, 0)
+					if m == nil {
+						return fmt.Errorf("failed to attach viewport marker to %s", s.Name)
+					}
+					m.SetDisplay(r.Display.Markers)
+				}
 				if b.RegistraionKey != lights.BindingKey() {
 					continue
 				}

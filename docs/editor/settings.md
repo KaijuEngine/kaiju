@@ -44,7 +44,21 @@ In Stage, click the grid icon to toggle the grid. Click the arrow beside it to o
 
 Adaptive spacing uses one scale across each pane and blends between steps of 1, 2 and 5 as you zoom. Lines fade together toward the horizon. Choose **Fixed** for a constant distance, or **Snap** to follow the translation increment. Changing the display leaves transform snapping untouched. Each pane projects its grid onto the corresponding world plane. Raised objects hide the grid while a floor on the plane still shows it.
 
-**Lighting always shows the authored environment**, including unsaved lighting edits. Its display panel still lets you adjust the grid. Switching back to Stage restores your temporary environment overrides. Those overrides stay out of the project and expire when you close the editor.
+**Lighting always shows the authored environment**, including unsaved lighting edits. Its display panel still lets you adjust the grid and markers. Switching back to Stage restores your temporary environment overrides. Those overrides stay out of the project and expire when you close the editor.
+
+#### World markers
+
+Open **Viewport Display → Markers** in Stage or Lighting. Turn on **Helpers** and **Show markers**, then choose which lights, cameras and effects to show. Icons stay the same size when zooming and remain readable in fog and bright sky. The default size is 24 logical pixels. Choose a size from 12 to 96.
+
+Use **Behind geometry** to decide how walls and other surfaces affect icons.
+
+| Mode | When geometry blocks the marker |
+| --- | --- |
+| Ghost (default) | Fade the icon to 25% opacity so its location remains visible. |
+| Visible | Keep the icon at full strength. |
+| Hidden | Hide the icon. |
+
+**Save marker defaults** keeps the size, visibility, filters and occlusion mode in your editor preferences. **Restore markers** retrieves them. The shared **Helpers** toggle only affects the current session.
 
 ### File Browser
 Kaiju opens its own file browser by default. Choose **Use System Browser…** in the browser header to open your system's picker in the current folder. Cancelling that picker returns you to Kaiju with your selection intact.

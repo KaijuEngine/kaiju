@@ -4,13 +4,21 @@ package integration_testing
 
 import (
 	"os"
+	"weak"
 
+	"kaijuengine.com/editor/codegen"
+	"kaijuengine.com/editor/codegen/entity_data_binding"
+	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_workspace/lighting_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
+	lights "kaijuengine.com/engine_entity_data/engine_entity_data_light"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
 )
@@ -125,6 +133,25 @@ func testViewportDisplayEditor(host *engine.Host) {
 	})
 	host.RunAfterFrames(20, func() {
 		screenshot("environment")
+		click(s, "markersTab")
+		edit(s, "markerSize", "5")
+		if view.ViewportDisplay().Markers.Size != 24 {
+			panic("invalid marker size applied")
+		}
+		edit(s, "markerSize", "36")
+		mode, _ := s.GetElementById("markerOcclusion")
+		mode.UI.ToSelect().PickOptionWithoutEvent(2)
+		mode.UI.ExecuteEvent(ui.EventTypeChange)
+		click(s, "markersSave")
+		configured.Markers.Size, configured.Markers.Occlusion = 36, "occluded"
+		edit(s, "markerSize", "24")
+		click(s, "markersReset")
+		if ed.settings.ViewportMarkers != configured.Markers || view.ViewportDisplay() != configured {
+			panic("marker defaults were not saved and restored")
+		}
+	})
+	host.RunAfterFrames(26, func() {
+		screenshot("markers")
 		stage.Close()
 		light.Open()
 		active = light.Update
@@ -133,12 +160,15 @@ func testViewportDisplayEditor(host *engine.Host) {
 		}
 		click(light.Doc, "lightingDisplay")
 		if _, ok := light.DisplayPanel.Document.GetElementById("background"); ok || !light.DisplayPanel.IsOpen() {
-			panic("Lighting should show grid controls only")
+			panic("Lighting should hide environment controls")
 		}
 		edit(light.DisplayPanel.Document, "opacity", "0.4")
 		configured.Grid.Opacity = .4
+		click(light.DisplayPanel.Document, "markersTab")
+		edit(light.DisplayPanel.Document, "markerSize", "28")
+		configured.Markers.Size = 28
 	})
-	host.RunAfterFrames(28, func() {
+	host.RunAfterFrames(34, func() {
 		screenshot("lighting")
 		light.Close()
 		stage.Open()
@@ -150,9 +180,36 @@ func testViewportDisplayEditor(host *engine.Host) {
 			panic(err)
 		}
 		view.SetLightingProfiles(lighting.Default(), false)
-		stage.ToggleViewportSplitFocus()
+		m := view.Manager()
+		key := m.AddEntity("Key Light", matrix.Vec3Zero())
+		g := codegen.GeneratedTypeFromValue(lights.BindingKey(), lights.LightEntityData{})
+		binding := new(entity_data_binding.EntityDataEntry).ReadEntityDataBindingType(g)
+		key.AddDataBinding(binding)
+		data_binding_renderer.Attached(binding, weak.Make(host), m, key)
+		m.ClearSelection()
+		cam := view.Camera().Camera().(*cameras.TurntableCamera)
+		cam.SetLookAt(matrix.Vec3Zero())
+		host.RunAfterFrames(7, func() {
+			screenshot("light")
+			x, y, w, h := view.ViewportRect()
+			win := host.Window
+			win.Mouse.SetPosition(x+w*.5, y+h*.5, float32(win.Width()), float32(win.Height()))
+		})
+		host.RunAfterFrames(13, func() {
+			screenshot("hover")
+			host.Window.Mouse.SetDown(hid.MouseButtonLeft)
+		})
+		host.RunAfterFrames(15, func() { host.Window.Mouse.SetUp(hid.MouseButtonLeft) })
+		host.RunAfterFrames(23, func() {
+			screenshot("selected")
+			if !m.IsSelected(key) {
+				panic("clicking the light marker failed to select its entity")
+			}
+			m.ClearSelection()
+			stage.ToggleViewportSplitFocus()
+		})
 	})
-	host.RunAfterFrames(38, func() {
+	host.RunAfterFrames(68, func() {
 		screenshot("quad")
 		ed.cleanup()
 		os.Exit(0)

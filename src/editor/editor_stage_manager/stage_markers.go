@@ -1,0 +1,161 @@
+package editor_stage_manager
+
+import (
+	"slices"
+
+	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/engine/markers"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
+)
+
+// Markers are independent of the mesh. A light binding on a mesh must leave
+// its BVH, selection bounds, and geometry picking drawing intact.
+type stageMarker struct {
+	*markers.Marker
+	kind markers.Kind
+}
+
+type stageMarkers struct {
+	byEntity map[*StageEntity][]stageMarker
+	display  rendering.ViewportMarkers
+	hovered  *StageEntity
+}
+
+func markerPickID(e *StageEntity) uint32 {
+	if e.IsLocked() {
+		return 0
+	}
+	return e.PickID
+}
+
+func (m *StageManager) AttachMarker(e *StageEntity, kind markers.Kind) {
+	s := &m.markers
+	for _, icon := range s.byEntity[e] {
+		if icon.kind == kind {
+			return
+		}
+	}
+	icon := markers.AttachEditor(m.host, &e.Entity, kind, m.AssignPickID(e))
+	if icon == nil {
+		return
+	}
+	icon.SetDisplay(s.display)
+	icon.SetPickID(markerPickID(e))
+	icon.SetSelected(m.IsSelected(e))
+	if s.byEntity == nil {
+		s.byEntity = make(map[*StageEntity][]stageMarker)
+	}
+	s.byEntity[e] = append(s.byEntity[e], stageMarker{icon, kind})
+}
+
+func (m *StageManager) DetachMarker(e *StageEntity, kind markers.Kind) {
+	s := &m.markers
+	icons := s.byEntity[e]
+	for i, icon := range icons {
+		if icon.kind == kind {
+			icon.Destroy()
+			if len(icons) == 1 {
+				delete(s.byEntity, e)
+				if s.hovered == e {
+					s.hovered = nil
+				}
+			} else {
+				s.byEntity[e] = slices.Delete(icons, i, i+1)
+			}
+			return
+		}
+	}
+}
+
+func (s *stageMarkers) clear() {
+	for _, icons := range s.byEntity {
+		for _, icon := range icons {
+			icon.Destroy()
+		}
+	}
+	clear(s.byEntity)
+	s.hovered = nil
+}
+
+// SetMarkerDisplay converts logical pixels once for both marker rendering
+// and pointer tests. The picking view has no editor-layer visibility mask.
+func (m *StageManager) SetMarkerDisplay(d rendering.ViewportDisplay) {
+	next := d.Markers
+	next.Enabled = d.Helpers && next.Enabled
+	if m.host != nil && m.host.Window != nil {
+		next.Size = m.host.Window.ScalePixels(next.Size)
+	}
+	s := &m.markers
+	if s.display == next {
+		return
+	}
+	s.display = next
+	m.HoverMarker(nil)
+	for _, icons := range s.byEntity {
+		for _, icon := range icons {
+			icon.SetDisplay(next)
+		}
+	}
+}
+
+func (m *StageManager) HoverMarker(e *StageEntity) {
+	s := &m.markers
+	if s.hovered != e {
+		for _, icon := range s.byEntity[s.hovered] {
+			icon.SetHovered(false)
+		}
+		for _, icon := range s.byEntity[e] {
+			icon.SetHovered(true)
+		}
+		s.hovered = e
+	}
+}
+
+// MarkerAtPoint uses the same atlas coverage as the picking pass. Hovering
+// needs no GPU readback, and only a hit in occluded mode needs a scene ray.
+// point is local to the pane, measured from its top left.
+func (m *StageManager) MarkerAtPoint(cam cameras.Camera, point matrix.Vec2) *StageEntity {
+	s := &m.markers
+	d := s.display
+	if !d.Enabled || len(s.byEntity) == 0 || cam == nil {
+		return nil
+	}
+	view, proj, viewport := cam.View(), cam.Projection(), cam.Viewport()
+	var nearest *StageEntity
+	bestZ := float32(1)
+	for e, icons := range s.byEntity {
+		if !e.IsActive() || e.IsDeleted() || e.IsLocked() || e.IsDestroyed() {
+			continue
+		}
+		screen, ok := matrix.Mat4ToScreenSpace(e.Transform.WorldPosition(), view, proj, viewport)
+		if !ok || screen.Z() < 0 || screen.Z() > bestZ {
+			continue
+		}
+		offset := point.Subtract(screen.AsVec2())
+		if matrix.Abs(offset.X()) > d.Size*.675 || matrix.Abs(offset.Y()) > d.Size*.675 {
+			continue
+		}
+		for _, icon := range icons {
+			if markers.Enabled(icon.kind, d) && markers.HitSelected(icon.kind, offset, d.Size, m.IsSelected(e)) {
+				if nearest == nil || screen.Z() < bestZ || e.PickID < nearest.PickID {
+					nearest, bestZ = e, screen.Z()
+				}
+				break
+			}
+		}
+	}
+	if nearest != nil && d.Occlusion == "occluded" && m.worldBVH != nil {
+		// Perspective rays use a bottom-left origin. Orthographic rays
+		// start at the cursor's position on the camera plane.
+		if !cam.IsOrthographic() {
+			point[1] = viewport.W() - point.Y()
+		}
+		if _, hit, ok := m.worldBVH.RayIntersect(cam.RayCast(point), cam.FarPlane()); ok {
+			if front, ok := matrix.Mat4ToScreenSpace(hit, view, proj, viewport); ok && front.Z() < bestZ {
+				return nil
+			}
+		}
+	}
+	return nearest
+}

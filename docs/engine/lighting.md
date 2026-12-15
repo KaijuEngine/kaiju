@@ -173,6 +173,8 @@ Runtime overrides last until another profile is applied. A packaged game rejects
 
 The editor composites the grid in the scene combine shader after camera effects and before selection outlines. Game builds use the original shader and uniform buffer size. [Viewport Display](../editor/settings.md#viewport-display) controls are independent of lighting profiles.
 
+[World markers](world_markers.md) draw light, camera and effect icons over the graded scene. Toggle them in Viewport Display to inspect authored lighting without the icons.
+
 These measurements compare the same 120 camera poses with the grid off and on, following 48 warmup frames per case on a Windows RTX 4080 SUPER. Each sample sums GPU time for the combine passes of all visible panes. The benchmark uses an empty stage to maximize grid coverage. Quad view renders each pane at the shared attachment resolution and scales it to half the width and height for display.
 
 | Resolution | Panes | Median off (ms) | Median on (ms) | Added median (ms) | Added p95 (ms) |

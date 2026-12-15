@@ -9,10 +9,12 @@ viewport.configure{
         thickness=1.2, axes=true, axisOpacity=0.9
     },
     environment={background="custom", color={0.12,0.16,0.20}},
-    helpers=false
+    markers={enabled=true, size=28, occlusion="ghost", lights=true, cameras=false, effects=true},
+    helpers=true
 }
 local x = viewport.display()
 assert(x.effective.grid.spacing == 0.5)
+assert(x.effective.markers.size == 28 and not x.effective.markers.cameras)
 if x.lighting then
     assert(x.effective.environment.background == "sky")
 else

@@ -56,7 +56,7 @@ const (
 
 	MaterialDefinitionEdTransformWire = "ed_transform_wire.material"
 	MaterialDefinitionEdFrustumWire   = "ed_frustum_wire.material"
-	MaterialDefinitionEdGizmo         = "ed_gizmo.material"
+	MaterialDefinitionWorldMarker     = "world_marker.material"
 	MaterialDefinitionEditorPicking   = "editor_pick.material"
-	MaterialDefinitionEditorGizmoPick = "editor_gizmo_pick.material"
+	MaterialDefinitionMarkerPick      = "world_marker_pick.material"
 )

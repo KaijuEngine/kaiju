@@ -75,12 +75,19 @@ func (b *batch) viewportCall(name string, a Args) (any, error) {
 				continue
 			}
 			group, ok := v.(Args)
-			if !ok || (key != "grid" && key != "environment") {
-				return nil, errors.New("expected grid or environment settings or helpers")
+			if !ok {
+				return nil, fmt.Errorf("expected a settings table for %s", key)
 			}
-			var target any = &next.Grid
-			if key == "environment" {
+			var target any
+			switch key {
+			case "grid":
+				target = &next.Grid
+			case "markers":
+				target = &next.Markers
+			case "environment":
 				target = &next.Environment
+			default:
+				return nil, fmt.Errorf("unknown viewport setting %q", key)
 			}
 			if err := patchLighting(key, group, target); err != nil {
 				return nil, err

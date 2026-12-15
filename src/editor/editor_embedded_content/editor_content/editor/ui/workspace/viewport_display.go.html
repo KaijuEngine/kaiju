@@ -8,13 +8,18 @@
  #displayPanel {position:absolute;top:82px;right:calc(var(--stage-details) + 8px);width:308px;height:calc(100% - var(--stage-shelf) - 106px);max-height:434px;overflow-y:auto;
    background-color:#272523;border:1px solid #595451;border-radius:8px;padding:12px;z-index:22;}
  #displayPanel.wide {right:12px;}
- #displayPanel.lighting {left:324px;top:52px;height:calc(100% - 110px);max-height:378px;}
+ #displayPanel.lighting {left:324px;top:52px;height:calc(100% - 110px);max-height:407px;}
+ #displayPanel.lighting .tab {width:136px;}
+ #displayPanel.compact {max-height:311px;}
+ #displayPanel.lighting.compact {max-height:284px;}
  .row {display:flex;align-items:center;width:100%;height:27px;gap:5px;}
  label {width:133px;}
  .checks label {width:65px;}
- .title {font-size:16px;width:222px;font-weight:600;}
+ .title {font-size:16px;width:138px;font-weight:600;}
+ .helpers {width:55px;}
  .hint {width:100%;color:#D8BCAB;font-size:12px;height:36px;}
  #displayState {height:20px;}
+ #markerHint {height:20px;margin-top:6px;}
  button {width:89px;height:24px;padding:0;font-size:12px;}
  button.wide {width:136px;}
  button.active {background-color:#682A2D;border-color:#A4544B;}
@@ -31,14 +36,18 @@
 </head>
 <body>
  <div id="displayPanel" {{if .Lighting}}class="lighting"{{end}}>
- <div class="row"><label class="title">Viewport Display</label><button id="displayClose" onclick="close">Close</button></div>
+ <div class="row"><label class="title">Viewport Display</label><input type="checkbox" id="helpers" onchange="edit" /><label class="helpers">Helpers</label><button id="displayClose" onclick="close">Close</button></div>
  <div class="hint" id="displayState">Editor only</div>
  {{if not .Lighting}}
  <div class="row"><button onclick="preset" data-preset="editing" id="editing">Editing</button><button onclick="preset" data-preset="modeling" id="modeling">Modeling</button><button onclick="preset" data-preset="production" id="production">Production</button></div>
- <div class="row"><button class="wide active" onclick="gridTab" id="gridTab">Grid</button><button class="wide" onclick="skyTab" id="environmentTab">Environment</button></div>
  {{end}}
+ <div class="row">
+  <button class="tab active" onclick="tab" data-tab="grid" id="gridTab">Grid</button>
+  <button class="tab" onclick="tab" data-tab="markers" id="markersTab">Markers</button>
+  {{if not .Lighting}}<button class="tab" onclick="tab" data-tab="environment" id="environmentTab">Environment</button>{{end}}
+ </div>
  <div class="section" id="gridFields">
- <div class="row checks"><input type="checkbox" id="gridVisible" onchange="edit" /><label>Grid</label><input type="checkbox" id="axes" onchange="edit" /><label>Axes</label><input type="checkbox" id="helpers" onchange="edit" /><label>Helpers</label></div>
+ <div class="row checks"><input type="checkbox" id="gridVisible" onchange="edit" /><label>Grid</label><input type="checkbox" id="axes" onchange="edit" /><label>Axes</label></div>
  <div class="row"><label>Contrast</label><select id="contrast" onchange="edit"></select></div>
  <div class="row rgb"><label>Grid RGB</label><div class="swatch" onclick="pickColor" id="gridSwatch" title="Pick custom grid color"></div>{{range $i := count 3}}<input type="number" id="gridColor{{$i}}" onchange="edit" />{{end}}</div>
  <div class="row"><label>Opacity (0–1)</label><input id="opacity" type="number" onchange="edit" /></div>
@@ -48,6 +57,14 @@
  <div class="row"><label>Width (px)</label><input id="thickness" type="number" onchange="edit" /></div>
  <div class="row"><label>Axis opacity (0–1)</label><input id="axisOpacity" type="number" onchange="edit" /></div>
  <div class="row"><button class="wide" id="gridSave" onclick="saveGrid">Save grid defaults</button><button class="wide" id="gridReset" onclick="resetGrid">Restore grid</button></div>
+ </div>
+ <div class="section hidden" id="markersFields">
+ <div class="row"><label>Show markers</label><input type="checkbox" id="markersEnabled" onchange="edit" /></div>
+ <div class="row"><label>Size (12–96 px)</label><input type="number" id="markerSize" onchange="edit" /></div>
+ <div class="row"><label>Behind geometry</label><select id="markerOcclusion" onchange="edit"></select></div>
+ <div class="row checks"><input type="checkbox" id="markerLights" onchange="edit" /><label>Lights</label><input type="checkbox" id="markerCameras" onchange="edit" /><label>Cameras</label><input type="checkbox" id="markerEffects" onchange="edit" /><label>Effects</label></div>
+ <div class="row"><button class="wide" id="markersSave" onclick="saveMarkers">Save marker defaults</button><button class="wide" id="markersReset" onclick="resetMarkers">Restore markers</button></div>
+ <div class="hint" id="markerHint">Markers fade to 25% behind geometry.</div>
  </div>
  {{if not .Lighting}}
  <div class="section hidden" id="environmentFields">

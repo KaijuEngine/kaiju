@@ -33,4 +33,16 @@ func TestGridPreferences(t *testing.T) {
 	if got := decode(data); got != d {
 		t.Errorf("expected %#v, got %#v", d, got)
 	}
+	d.Markers.Cameras = false
+	d.Markers.Occlusion, d.Markers.Size = "occluded", 36
+	data, err = json.Marshal(Settings{ShowGrid: false, ViewportGrid: d.Grid, ViewportMarkers: d.Markers})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := decode(data); got != d {
+		t.Errorf("marker preferences lost, got %#v", got)
+	}
+	if got := decode([]byte(`{"ViewportGrid":{"spacing":0},"ViewportMarkers":{"size":32}}`)); got.Markers.Size != 32 {
+		t.Fatal("invalid grid discarded valid marker preferences")
+	}
 }
