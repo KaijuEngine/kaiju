@@ -9,6 +9,7 @@ package rendering
 import (
 	"log/slog"
 
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_enums"
 )
 
@@ -88,6 +89,24 @@ func applyRenderViewPipelineOverride(pipeline ShaderPipelineDataCompiled, overri
 	return pipeline
 }
 
+// The debug fragment shader undoes the perspective divide with gl_FragCoord.w.
+// Its input is therefore the first three rows of viewport * projection * view
+// applied to a world point, with an implicit fourth coordinate of one.
+func geometryRasterToWorld(view, projection matrix.Mat4, width, height matrix.Float) matrix.Mat4 {
+	viewport := matrix.Mat4Identity()
+	viewport[0], viewport[5] = width/2, height/2
+	viewport[12], viewport[13] = width/2, height/2
+	m := matrix.Mat4Multiply(matrix.Mat4Multiply(view, projection), viewport)
+	m[3], m[7], m[11], m[15] = 0, 0, 0, 1
+	m.Inverse()
+	return m
+}
+
+const (
+	geometryColorBytes  = 16
+	geometryMatrixBytes = 64
+)
+
 // Keep the original vertex program, descriptors and instance stride. Only
 // the fragment stage is replaced, so debug colors never mutate materials.
 func (g *GPUDevice) geometryDebugShader(base *Shader) *Shader {
@@ -105,7 +124,7 @@ func (g *GPUDevice) geometryDebugShader(base *Shader) *Shader {
 	// bindings. It is built independently of the material's fragment stage.
 	data.standaloneFragment = true
 	pipeline := *base.pipelineInfo
-	pipeline.PushConstant = ShaderPipelinePushConstantCompiled{Size: 16, StageFlags: gpu_enums.ShaderStageFragmentBit}
+	pipeline.PushConstant = ShaderPipelinePushConstantCompiled{Size: geometryColorBytes + geometryMatrixBytes, StageFlags: gpu_enums.ShaderStageFragmentBit}
 	shader := NewShader(data)
 	shader.pipelineInfo = &pipeline
 	shader.renderPass = base.renderPass

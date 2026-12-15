@@ -8,6 +8,26 @@ import (
 	vg "kaijuengine.com/rendering/virtual_geometry"
 )
 
+func TestGeometryDebugWorldPosition(t *testing.T) {
+	const width, height = 1440, 900
+	view := matrix.Mat4LookAt(matrix.Vec3{6, 5, 15}, matrix.Vec3{1, 3, 0}, matrix.Vec3Up())
+	var perspective, ortho matrix.Mat4
+	perspective.Perspective(matrix.Deg2Rad(60), width/matrix.Float(height), .01, 1000)
+	ortho.Orthographic(-10, 10, -6, 6, .01, 1000)
+	for _, projection := range []matrix.Mat4{perspective, ortho} {
+		toWorld := geometryRasterToWorld(view, projection, width, height)
+		for _, point := range []matrix.Vec3{{3, 4, -2}, {-1, -.5, 2}} {
+			clip := matrix.Mat4MultiplyVec4(projection, matrix.Mat4MultiplyVec4(view, point.AsVec4()))
+			// Reproduce gl_FragCoord.xyz / gl_FragCoord.w in the debug shader.
+			w := 1 / clip[3]
+			pixel := matrix.Vec3{(clip[0]*w + 1) * width / 2, (clip[1]*w + 1) * height / 2, clip[2] * w}
+			if got := toWorld.TransformPoint(pixel.Scale(1 / w)); !matrix.Vec3ApproxTo(got, point, .0001) {
+				t.Errorf("reconstructed %v, want %v", got, point)
+			}
+		}
+	}
+}
+
 func TestGeometryProjectedError(t *testing.T) {
 	p := geometryProjection{forward: matrix.Vec3{0, 0, -1}, near: .5, pixelScale: 100}
 	g := vg.Group{Center: matrix.Vec3{20, 0, -12}, Radius: 2, Error: .5}

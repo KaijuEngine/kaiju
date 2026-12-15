@@ -25,6 +25,7 @@ import (
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/textures"
 	vg "kaijuengine.com/rendering/virtual_geometry"
 	"kaijuengine.com/rendering/virtual_geometry/fixture"
@@ -71,6 +72,8 @@ func testStageVirtualizedGeometry(host *engine.Host) {
 	hideStageHierarchyElement(status, "logPopup")
 	must(ed.stage.Initialize(ed))
 	ed.stage.Open()
+	// Empty G-buffer pixels receive sky-distance fog in the editor.
+	ed.StageView().SetLightingProfiles(lighting.Default(), false)
 	host.Updater.AddUpdate(ed.stage.Update)
 	cam := ed.StageView().Camera().Camera().(*cameras.TurntableCamera)
 	cam.SetYawPitchZoom(22, -16, 21)
@@ -164,17 +167,33 @@ func testStageVirtualizedGeometry(host *engine.Host) {
 		}
 		img := shot("virtualized_geometry")
 		w, h := img.Bounds().Dx(), img.Bounds().Dy()
-		if countSaturatedPixels(img, image.Rect(w/4, h/5, 3*w/4, 3*h/5)) < 500 {
-			fail("no colored patches in stage view")
+		// The sky and grid can be saturated too. Compare the arch's crown
+		// against the unobstructed sky at the same height.
+		crown := image.Rect(w*2/5, h/4, w/2, h*3/10)
+		visible := 0
+		for y := crown.Min.Y; y < crown.Max.Y; y++ {
+			sky := img.RGBAAt(w/4, y)
+			for x := crown.Min.X; x < crown.Max.X; x++ {
+				if !isColorNear(img.RGBAAt(x, y), sky, 35) {
+					visible++
+				}
+			}
+		}
+		if visible < crown.Dx()*crown.Dy()/2 {
+			fail("cluster colors obscured by the atmosphere")
 		}
 	})
 	click(87, "stageCompare")
 	var comparison *image.RGBA
-	host.RunAfterFrames(96, func() {
+	host.RunAfterFrames(94, func() {
 		ref, ok := host.RenderViews.View(primary().Name() + "-shaded")
 		if !ok || ref.Camera() != primary().Camera() || ref.GeometryView() != rendering.GeometryShaded {
 			fail("missing synchronized shaded reference")
 		}
+		// Keep streamed detail from changing the reference during the pixel comparison.
+		ref.SetGeometryFrozen(true)
+	})
+	host.RunAfterFrames(96, func() {
 		comparison = shot("comparison")
 	})
 	mouse := func(fraction float32) {

@@ -13,6 +13,7 @@ import (
 	"unsafe"
 
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/textures"
@@ -763,6 +764,12 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 			if special := g.geometryDebugShader(s); special != nil {
 				groupLayout = special.RenderId.pipelineLayout
 				vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointGraphics, vk.Pipeline(special.RenderId.graphicsPipeline.Handle))
+				// The shared raster attachment can be larger than the editor pane.
+				extent := s.renderPass.Value().beginInfo.RenderArea.Extent
+				u := (*GlobalShaderData)(g.globalUniformsForView(view.Key()).mapped[frame])
+				toWorld := geometryRasterToWorld(u.View, u.Projection, matrix.Float(extent.Width), matrix.Float(extent.Height))
+				vk.CmdPushConstants(cmd, vk.PipelineLayout(groupLayout.Handle), vk.ShaderStageFlags(vulkan_const.ShaderStageFragmentBit),
+					geometryColorBytes, geometryMatrixBytes, unsafe.Pointer(&toWorld))
 			} else {
 				debug = false
 			}
@@ -931,7 +938,7 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 			r := &state.geometry.ranges[j]
 			bindPage(r.page)
 			if debug {
-				vk.CmdPushConstants(cmd, vk.PipelineLayout(groupLayout.Handle), vk.ShaderStageFlags(vulkan_const.ShaderStageFragmentBit), 0, 16, unsafe.Pointer(&r.color[0]))
+				vk.CmdPushConstants(cmd, vk.PipelineLayout(groupLayout.Handle), vk.ShaderStageFlags(vulkan_const.ShaderStageFragmentBit), 0, geometryColorBytes, unsafe.Pointer(&r.color[0]))
 			}
 			vk.CmdDrawIndexed(cmd, r.count, r.instances, r.first, 0, r.instance)
 		}
