@@ -46,6 +46,12 @@ func testVFXWorkspace(host *engine.Host) {
 	must(err)
 	item, err := content_database.CreateDocumentAt(fs, ed.Cache(), "Content/ascension.vfx", raw)
 	must(err)
+	// A stationary emitter far from the origin cannot be seen with a fixed camera.
+	offset, err := content_database.CreateDocumentAt(fs, ed.Cache(), "Content/offset.vfx", []byte(`{
+		"version":1,"name":"Offset","layers":[{"name":"Glow","capacity":20,"rate":10,
+		"lifetime":[1,1],"offset":[15,6,-4],"appearance":{"shape":"glow","size":[0.5],"color":["#ffffff"]}}]
+	}`))
+	must(err)
 	w := new(vfx_workspace.Workspace)
 	must(w.Initialize(ed))
 	// Leave a selected red sphere and a move gizmo in the preview camera's path.
@@ -63,15 +69,43 @@ func testVFXWorkspace(host *engine.Host) {
 	})
 	view.Manager().SelectEntity(selected)
 	view.EnableTransformTool(editor_stage_view.ToolStateMove)
+	view.SetGridVisible(true)
 	view.Close()
+	stageCamera := host.PrimaryCamera()
+	stageCamera.SetLookAt(matrix.Vec3{9, 8, 7})
+	stagePose := stageCamera.View()
+	mainView, _ := host.RenderViews.Default()
+	mainMask := mainView.LayerMask()
 	w.Open()
-	checkLayersInView := func(want rendering.RenderLayerMask) {
-		v := view.ViewportRenderView(editor_stage_view.StageViewportPerspective)
+	checkStage := func() {
+		if host.PrimaryCamera() != stageCamera || stageCamera.View() != stagePose || !view.IsGridVisible() {
+			fail("VFX changed the Stage camera or grid")
+		}
+	}
+	checkPreview := func(want rendering.RenderLayerMask) {
+		checkStage()
+		v := w.PreviewRenderView()
 		if v == nil || v.LayerMask() != want {
 			fail(fmt.Sprintf("expected viewport layers %d", want))
 		}
+		if v.Target() == nil || view.ViewportRenderView(editor_stage_view.StageViewportPerspective) != nil ||
+			mainView.LayerMask() != rendering.RenderLayerUI {
+			fail("VFX did not isolate its render target from Stage")
+		}
+		if cam := w.PreviewCamera(); cam == nil || v.Camera() != cam || stageCamera == cam {
+			fail("VFX is missing its own camera")
+		}
 	}
-	ed.Events().OnRequestOpenEffect.Execute(item.Id())
+	closePreview := func() {
+		v := w.PreviewRenderView()
+		target := v.Target().Name()
+		w.Close()
+		if _, ok := host.RenderTargets.Target(target); ok || !v.Destroyed() || mainView.LayerMask() != mainMask {
+			fail("closing VFX left a preview target or changed the default view")
+		}
+		checkStage()
+	}
+	ed.Events().OnRequestOpenEffect.Execute(offset.Id())
 	get := func(id string) *document.Element {
 		e, ok := w.Doc.GetElementById(id)
 		if !ok {
@@ -80,6 +114,31 @@ func testVFXWorkspace(host *engine.Host) {
 		return e
 	}
 	click := func(id string) { get(id).UI.ExecuteEvent(ui.EventTypeClick) }
+	environment := func() *ui.Select { return get("previewEnvironment").UI.ToSelect() }
+	previewPixels := func(path string) (violet, red int) {
+		img, err := captureScreenshotImage(host)
+		must(err)
+		must(writeScreenshotImage(img, path))
+		area := elementBoundsRectangle(host, img.Bounds(), get("vfxView").UI)
+		for y := area.Min.Y; y < area.Max.Y; y++ {
+			for x := area.Min.X; x < area.Max.X; x++ {
+				c := img.RGBAAt(x, y)
+				if c.R > 160 && c.G < 60 && c.B < 60 {
+					red++
+				}
+				if c.B > 160 && int(c.B) > int(c.G)+50 {
+					violet++
+				}
+			}
+		}
+		return violet, red
+	}
+	checkOffsetFraming := func() {
+		cam := w.PreviewCamera()
+		if !(cam.LookAt().Subtract(matrix.Vec3{15, 6, -4}).Length() < .5 && cam.Zoom() > 0 && cam.Zoom() < 10) {
+			fail(fmt.Sprintf("offset effect not framed: %v, zoom %v", cam.LookAt(), cam.Zoom()))
+		}
+	}
 	submit := func(id, text string) {
 		field := get(id).UI
 		field.ToInput().SetTextWithoutEvent(text)
@@ -115,8 +174,27 @@ func testVFXWorkspace(host *engine.Host) {
 		}
 		w.Update(vfx.Tick)
 		switch frame {
+		case 3:
+			checkPreview(rendering.RenderLayerVFXPreview)
+			if environment().Name() != "Empty" || get("grid").HasClass("accent") {
+				fail("VFX did not start with an empty preview")
+			}
+			checkOffsetFraming()
+			w.PreviewCamera().SetLookAt(matrix.Vec3Zero())
+			w.PreviewCamera().SetZoom(30)
+		case 4:
+			if w.PreviewCamera().LookAt() != matrix.Vec3Zero() {
+				fail("automatic framing overrode a manual camera adjustment")
+			}
+			click("frameEffect")
+		case 5:
+			checkOffsetFraming()
+			ed.Events().OnRequestOpenEffect.Execute(item.Id())
 		case 8:
-			checkLayersInView(rendering.RenderLayerVFXPreview)
+			checkPreview(rendering.RenderLayerVFXPreview)
+			if matrix.Abs(w.PreviewCamera().LookAt().X()) > 5 {
+				fail("opening a different effect retained the previous framing")
+			}
 			checkLayers(layers)
 			click("playback")
 		case 10:
@@ -162,7 +240,7 @@ func testVFXWorkspace(host *engine.Host) {
 			if !edited {
 				fail("size curve key was not saved")
 			}
-			w.Close()
+			closePreview()
 			if !view.Manager().IsSelected(selected) || view.TransformToolState() != editor_stage_view.ToolStateMove {
 				fail("leaving VFX lost the stage selection or transform tool")
 			}
@@ -178,22 +256,8 @@ func testVFXWorkspace(host *engine.Host) {
 			}
 			get("scrub").UI.ToSlider().SetValue(.34)
 		case 42:
-			checkLayersInView(rendering.RenderLayerVFXPreview)
-			img, err := captureScreenshotImage(host)
-			must(err)
-			must(writeScreenshotImage(img, "integration_test_vfx_workspace.png"))
-			violet, red := 0, 0
-			for y := img.Bounds().Dy() / 4; y < img.Bounds().Dy()*2/3; y++ {
-				for x := img.Bounds().Dx() / 3; x < img.Bounds().Dx()*2/3; x++ {
-					c := img.RGBAAt(x, y)
-					if c.R > 160 && c.G < 60 && c.B < 60 {
-						red++
-					}
-					if c.B > 160 && int(c.B) > int(c.G)+50 {
-						violet++
-					}
-				}
-			}
+			checkPreview(rendering.RenderLayerVFXPreview)
+			violet, red := previewPixels("integration_test_vfx_workspace.png")
 			if violet < 200 {
 				fail("no violet emission in preview")
 			}
@@ -363,18 +427,26 @@ func testVFXWorkspace(host *engine.Host) {
 			get("scrub").UI.ToSlider().SetValue(.34)
 			get("vfxSide").UIPanel.ScrollToChild(get("showVolume").UI)
 		case 120:
+			checkPreview(rendering.RenderLayerVFXPreview)
 			joint.SetLocalPosition(matrix.Vec3{.25, .2, 0})
 			click("playback")
+			environment().PickOptionByLabel("Stage")
+		case 123:
+			checkPreview(rendering.RenderLayerVFXPreview | rendering.RenderLayerWorld)
+			if _, red := previewPixels("integration_test_vfx_stage.png"); red < 100 {
+				fail("stage environment did not render the sphere with the VFX camera")
+			}
+			environment().PickOptionByLabel("Empty")
 		case 128:
-			checkLayersInView(rendering.RenderLayerVFXPreview | rendering.RenderLayerWorld)
+			checkPreview(rendering.RenderLayerVFXPreview)
 			state, err := w.AutomationState(false)
 			must(err)
 			if state["stageJoint"] != int32(7) || state["sourcePosition"] != (matrix.Vec3{2.25, .2, 0}) || state["volume"] != true {
 				fail(fmt.Sprintf("follow joint failed: %v", state))
 			}
-			img, err := captureScreenshotImage(host)
-			must(err)
-			must(writeScreenshotImage(img, "integration_test_vfx_production.png"))
+			if _, red := previewPixels("integration_test_vfx_production.png"); red > 100 {
+				fail("following the joint brought the stage back into the empty preview")
+			}
 		case 134, 140:
 			state, err := w.AutomationState(true)
 			must(err)
@@ -389,13 +461,27 @@ func testVFXWorkspace(host *engine.Host) {
 			click("detachStage")
 			click("showVolume")
 		case 145:
-			checkLayersInView(rendering.RenderLayerVFXPreview)
+			checkPreview(rendering.RenderLayerVFXPreview)
 			state, err := w.AutomationState(false)
 			must(err)
 			if state["stageEntity"] != "" || state["volume"] != false {
 				fail("stage source still bound")
 			}
-			w.Close()
+			environment().PickOptionByLabel("Stage")
+			click("grid")
+		case 147:
+			checkPreview(rendering.RenderLayerVFXPreview | rendering.RenderLayerWorld)
+			if !get("grid").HasClass("accent") {
+				fail("preview grid did not turn on")
+			}
+			closePreview()
+			w.Open()
+		case 151:
+			checkPreview(rendering.RenderLayerVFXPreview)
+			if environment().Name() != "Empty" || get("grid").HasClass("accent") {
+				fail("reopening VFX kept the previous preview environment")
+			}
+			closePreview()
 			w.Shutdown()
 			ed.cleanup()
 			os.Exit(0)

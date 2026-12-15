@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"kaijuengine.com/editor/authoring/vfxdoc"
-	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
@@ -160,43 +159,42 @@ func (w *Workspace) updateVolume() {
 	g.data.MarkDataChanged()
 }
 
-// Consume stage selection even when the gizmo is hidden. Alt stays available
-// for camera navigation. Use a fixed view plane for the entire drag.
-func (w *Workspace) UpdateViewportTool(v *editor_stage_view.StageView) bool {
+// Use a fixed view plane for the entire drag. Alt is reserved for navigation.
+func (w *Workspace) handleVolumeInput() {
 	g := &w.scene.wire
 	l := w.inspectedLayer()
 	if g.data == nil || g.index != w.selected || g.plan != w.player.plan || l == nil || l.Locked || w.original.preview != nil {
-		return true
+		return
 	}
 	m, k := &w.Host.Window.Mouse, &w.Host.Window.Keyboard
 	if k.HasAlt() || k.KeyDown(hid.KeyboardKeyEscape) {
 		g.drag = nil
-		return true
+		return
 	}
 	if !m.Pressed(hid.MouseButtonLeft) && g.drag == nil {
-		return true
+		return
 	}
-	ray := v.Camera().RayCast(m)
+	ray := w.viewport.camera.RayCast(m)
 	if m.Pressed(hid.MouseButtonLeft) {
 		resize := k.HasShift()
 		if resize && !radial(l.Emission.Shape) {
 			w.message("Resize paths and surfaces in Spawn")
-			return true
+			return
 		}
 		for _, b := range l.Bindings {
 			if !resize && b.Target == "offset" {
 				w.message("Offset is driven by " + b.Parameter)
-				return true
+				return
 			}
 		}
-		d := &volumeDrag{center: g.frame.ExtractPosition(), normal: w.Host.PrimaryCamera().Forward(), inverse: g.frame, resize: resize, radius: l.Radius}
+		d := &volumeDrag{center: g.frame.ExtractPosition(), normal: w.PreviewCamera().Forward(), inverse: g.frame, resize: resize, radius: l.Radius}
 		p, ok := ray.PlaneHit(d.center, d.normal)
 		if !ok {
-			return true
+			return
 		}
 		s := g.frame.ExtractScale()
 		if min(s[0], s[1], s[2]) < 1e-6 {
-			return true
+			return
 		}
 		d.inverse.Inverse()
 		d.start = d.inverse.TransformPoint(p)
@@ -217,5 +215,4 @@ func (w *Workspace) UpdateViewportTool(v *editor_stage_view.StageView) bool {
 			w.editLayer(func(l *vfx.Layer) { l.Offset = l.Offset.Add(d.delta); l.Radius = d.radius })
 		}
 	}
-	return true
 }

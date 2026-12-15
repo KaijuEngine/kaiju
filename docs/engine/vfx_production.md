@@ -80,8 +80,9 @@ changes to a locked layer.
 1. Open the stage and select an entity. For a character, choose the
    skinned entity with its animation active.
 2. In **VFX**, scroll to **Stage preview**. Optionally enter the numeric
-   joint ID from the skin. Choose **Follow selection**. The camera frames
-   the source and the synthetic preview floor disappears.
+   joint ID from the skin. Choose **Follow selection**. The VFX camera frames
+   the effect at that source. Keep **Empty** to see just the effect, or
+   select **Stage** in the toolbar to show the scene without editor gizmos.
 3. Select a layer and enable **Show volume**. Drag in the viewport to
    move the offset in the camera plane. Shift-drag to set the radius or
    box half extent. Release to commit one undo step. Escape cancels.
@@ -89,7 +90,7 @@ changes to a locked layer.
    the offset, change the parameter. Amber guides indicate a locked layer.
 4. **Reset source** returns to world origin. **Move source** switches to
    a repeatable circular path. Leaving the workspace detaches the live
-   source and restores the Stage camera.
+   source. The Stage camera keeps its original position throughout.
 
 The workspace samples the current world transform each update. Local
 layers and layers with `inheritTransform` follow orientation and scale.
@@ -102,11 +103,13 @@ An attached agent can set the same context in the active VFX workspace.
 Use an ID from the current stage and pass the optional joint as a string.
 
 ```lua
-kaiju.vfx.context{entity="stage-entity-id",joint="7",volume=true}
+kaiju.vfx.context{entity="stage-entity-id",joint="7",volume=true,environment="empty"}
 ```
 
-Read `stageEntity`, `stageJoint`, `sourcePosition` and `volume` on the next
-`kaiju.vfx.current()`. Use `kaiju.vfx.context{}` to clear the context.
+Read `stageEntity`, `stageJoint`, `sourcePosition`, `volume` and `environment`
+on the next `kaiju.vfx.current()`. The environment accepts `empty`, `floor`,
+`auto` or `stage`. Omitting it keeps the current choice. Use
+`kaiju.vfx.context{}` to detach the source and hide its volume.
 The live report also includes `gpuScheduledLayers`, the layers whose
 [events and dispatch](vfx_gpu_events.md) the device schedules.
 

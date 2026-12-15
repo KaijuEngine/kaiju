@@ -139,6 +139,7 @@ func (w *Workspace) AutomationState(source bool) (map[string]any, error) {
 		}
 	}
 	state := map[string]any{
+		"environment":        w.environment,
 		"gpuScheduledLayers": scheduled,
 		"stageEntity":        w.scene.entity, "volume": w.scene.volume, "sourcePosition": w.origin,
 		"target": "vfx", "id": w.assetID, "path": w.sourcePath(),

@@ -120,6 +120,7 @@ func (w *Workspace) installSource(id string, model *vfxdoc.Document, baseline []
 	w.model = model
 	w.baseline = baseline
 	if reset {
+		w.frameEffect()
 		w.production.filter = ""
 		w.selected = 0
 		w.revealSelection = false

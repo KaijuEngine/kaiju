@@ -21,7 +21,7 @@
  .section { height:30px; display:flex; align-items:center; font-size:14px; font-weight:600; color:#F2D0C5; width:100%; }
  .faint { color:#BFB7B0; font-size:12px; }
  #vfxTools { left:0; top:var(--ed-menu-bar-height); width:calc(100% - var(--vfx-right)); height:42px; padding:0 9px; border-bottom:1px solid #484340; }
- #vfxTools #floor { width: 84px; }
+ #previewEnvironment { width: 102px; }
  #vfxSide, #vfxView { top:calc(var(--ed-menu-bar-height) + 42px); height:calc(100% - var(--ed-menu-bar-height) - 42px - var(--ed-status-bar-height) - var(--vfx-track)); }
  #vfxSide { left:0; width:var(--vfx-left); padding:6px 10px; overflow-y:auto; border-right:1px solid #484340; }
  #previewResolution { width:116px; }
@@ -124,8 +124,10 @@
   <div class="grow"></div>
   <button id="wind" class="wideOnly" onclick="wind">Reverse wind</button>
   <button id="studio" onclick="studio" title="Cycle preview background">Night</button>
-  <button id="floor" onclick="floor" title="Preview floor only. Auto shows a lit surface for decals, lights and distortion. Click to cycle off, on and auto.">Floor auto</button>
-  <button onclick="grid">Grid</button><button onclick="frameEffect" title="Recenter camera">Frame</button>
+  <select id="previewEnvironment" onchange="previewEnvironment" title="Preview environment. Auto floor adds a surface for decals, lights, distortion and depth collisions. Stage shows the current scene.">
+   <option value="empty" selected>Empty</option><option value="floor">Floor</option><option value="auto">Auto floor</option><option value="stage">Stage</option>
+  </select>
+  <button id="grid" onclick="grid" title="Toggle preview grid">Grid</button><button id="frameEffect" onclick="frameEffect" title="Fit the effect to the preview">Frame</button>
  </div>
  <img id="vfxView" src="square.png" />
  <div id="vfxSide" class="vfxPanel">

@@ -19,8 +19,23 @@ type scenePreview struct {
 	wire   volumeWire
 }
 
+const (
+	environmentEmpty = "empty"
+	environmentFloor = "floor"
+	environmentAuto  = "auto"
+	environmentStage = "stage"
+)
+
+// Following a source samples its transform independently of the preview backdrop.
 func (w *Workspace) showStage() bool {
-	return w.scene.entity != "" && !w.gallery.open
+	return w.environment == environmentStage && !w.gallery.open
+}
+
+func (w *Workspace) setEnvironment(environment string) {
+	w.environment = environment
+	w.element("previewEnvironment").UI.ToSelect().PickOptionByLabelWithoutEvent(environment)
+	w.floor.failed = false
+	w.syncFloor()
 }
 
 func (w *Workspace) sceneFuncs() map[string]func(*document.Element) {
@@ -64,11 +79,21 @@ func stagePose(e *editor_stage_manager.StageEntity, joint int32) (matrix.Mat4, e
 	return matrix.Mat4{}, fmt.Errorf("selected entity has no animated joint %d", joint)
 }
 
-// PreviewContext affects only the workspace transport. Never reparent or edit
-// the stage entity. Resolve the ID again on each frame in case of a reload.
+// PreviewContext follows a source without changing the environment.
 func (w *Workspace) PreviewContext(id, joint string, volume bool) error {
+	return w.PreviewContextWithEnvironment(id, joint, volume, "")
+}
+
+// PreviewContextWithEnvironment validates the source and environment together
+// before updating the preview. The stage entity is never reparented or edited.
+func (w *Workspace) PreviewContextWithEnvironment(id, joint string, volume bool, environment string) error {
 	if w.model == nil || w.capture != nil || w.gallery.open || w.IsBlurred || w.scene.wire.drag != nil {
 		return errors.New("return to the working VFX preview first")
+	}
+	switch environment {
+	case "", environmentEmpty, environmentFloor, environmentAuto, environmentStage:
+	default:
+		return errors.New("VFX environment must be empty, floor, auto or stage")
 	}
 	if id == "" {
 		if joint != "" {
@@ -104,6 +129,9 @@ func (w *Workspace) PreviewContext(id, joint string, volume bool) error {
 	}
 	w.element("previewJoint").UI.ToInput().SetTextWithoutEvent(joint)
 	w.setVolume(volume)
+	if environment != "" {
+		w.setEnvironment(environment)
+	}
 	return nil
 }
 

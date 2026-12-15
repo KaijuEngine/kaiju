@@ -120,7 +120,7 @@ func extensionClasses() map[string][]luaField {
 		"KaijuVFXPlatform":    {field("platform", "'desktop'|'handheld'|'mobile'"), opt("revision", "string")},
 		"KaijuVFXCompose":     {field("group", "string"), opt("path", "string"), opt("source", "string|table"), opt("preset", "string"), opt("layer", "string"), opt("revision", "string")},
 		"KaijuVFXRecipe":      {field("layer", "string"), field("action", "'create'|'update'|'detach'"), opt("name", "string"), opt("revision", "string")},
-		"KaijuVFXContext":     {opt("entity", "string"), opt("joint", "string"), opt("volume", "boolean")},
+		"KaijuVFXContext":     {opt("entity", "string"), opt("joint", "string"), opt("volume", "boolean"), opt("environment", "string")},
 	}
 }
 

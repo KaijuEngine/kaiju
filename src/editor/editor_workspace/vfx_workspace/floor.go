@@ -12,24 +12,12 @@ import (
 // receiver, and refraction a pattern to displace even in an empty project.
 // It never enters the stage hierarchy, asset database or document history.
 type previewFloor struct {
-	mode   int
 	failed bool
 	data   *shader_data_registry.ShaderDataPBR
+	origin matrix.Vec3
 }
 
-const (
-	floorAuto = iota
-	floorOff
-	floorOn
-)
-
-func (f *previewFloor) visible(plan *vfx.Plan) bool {
-	if plan == nil || f.mode == floorOff {
-		return false
-	}
-	if f.mode == floorOn {
-		return true
-	}
+func needsFloor(plan *vfx.Plan) bool {
 	for i := range plan.Layers() {
 		if plan.Decal(i) || plan.Light(i) || plan.Distortion(i) || plan.UsesDepthCollision(i) {
 			return true
@@ -52,7 +40,8 @@ func (w *Workspace) syncFloor() {
 		plan = w.original.plan
 	}
 	f := &w.floor
-	if w.showStage() || !f.visible(plan) {
+	visible := plan != nil && (w.environment == environmentFloor || w.environment == environmentAuto && needsFloor(plan))
+	if !visible {
 		f.hide()
 		return
 	}
@@ -72,13 +61,15 @@ func (w *Workspace) syncFloor() {
 			Mesh: floorMesh(w.Host.MeshCache()), Material: mat,
 			ShaderData: f.data, Layer: rendering.RenderLayerVFXPreview, SkipShadows: true,
 		})
-	} else if f.data.IsInView() {
+	} else if f.data.IsInView() && f.origin == w.origin {
 		return
 	}
-	// Let a real floor or the viewport grid at the origin win the depth test.
+	// Keep the surface just below the grid as a followed source moves.
+	f.origin = w.origin
 	m := matrix.Mat4Identity()
 	m.Translate(w.origin.Add(matrix.Vec3{0, -.002, 0}))
 	f.data.SetModel(m)
+	f.data.MarkDataChanged()
 	f.data.Activate()
 }
 
