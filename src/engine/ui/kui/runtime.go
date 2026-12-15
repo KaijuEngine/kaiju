@@ -1,0 +1,42 @@
+package kui
+
+import (
+	"fmt"
+
+	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/engine/ui/markup"
+	"kaijuengine.com/engine/ui/markup/document"
+)
+
+// Load reads a .kui asset using the game's normal asset database. All action
+// names and texture dependencies are checked before any controls are allocated.
+func Load(manager *ui.Manager, id string, data map[string]any, actions map[string]func(*document.Element)) (*document.Document, error) {
+	db := manager.Host.AssetDatabase()
+	source, err := db.ReadText(id)
+	if err != nil {
+		return nil, err
+	}
+	r, err := Compile(source, data, db.ReadText)
+	if err != nil {
+		return nil, fmt.Errorf("load %q: %w", id, err)
+	}
+	if err = r.ValidateActions(actions); err != nil {
+		return nil, err
+	}
+	for _, asset := range r.Assets {
+		if !db.Exists(asset) {
+			return nil, fmt.Errorf("missing KUI texture %q", asset)
+		}
+	}
+	return markup.DocumentFromHTMLStringStandard(manager, r.HTML, "", "", nil, actions, nil), nil
+}
+
+// ValidateActions checks the entire component graph, including hidden branches.
+func (r *Result) ValidateActions(actions map[string]func(*document.Element)) error {
+	for _, name := range r.Actions {
+		if actions[name] == nil {
+			return fmt.Errorf("missing Go handler for KUI action %q", name)
+		}
+	}
+	return nil
+}

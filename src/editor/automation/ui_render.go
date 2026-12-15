@@ -1,0 +1,239 @@
+package automation
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/png"
+	"io"
+	"math"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+
+	"kaijuengine.com/automation/mcp"
+	db "kaijuengine.com/editor/project/project_database/content_database"
+	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/engine/ui/markup"
+	"kaijuengine.com/engine/ui/markup/css/style"
+	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/lighting"
+)
+
+// uiShot carries only the compiled document. The worker has its own window,
+// input, clock and asset index, independent of any editor preview panel.
+type uiShot struct {
+	HTML          string
+	Width, Height int
+	DPR, Seconds  float64
+}
+
+func (s uiShot) dimensions() (int, int, error) {
+	if s.Width < 64 || s.Height < 64 || s.Width > 4096 || s.Height > 4096 ||
+		!(s.DPR >= .5 && s.DPR <= 4 && s.Seconds >= 0 && s.Seconds <= 86400) {
+		return 0, 0, errors.New("UI capture requires 64..4096 logical pixels, DPR 0.5..4 and time 0..86400")
+	}
+	w, h := float64(s.Width)*s.DPR, float64(s.Height)*s.DPR
+	if w != math.Round(w) || h != math.Round(h) || w > 4096 || h > 4096 {
+		return 0, 0, errors.New("UI capture dimensions times DPR must be whole pixels up to 4096")
+	}
+	// Only kui.Compile output belongs here. Never run template actions or
+	// document scripts while generating a preview.
+	lower := strings.ToLower(s.HTML)
+	if !strings.HasPrefix(lower, "<!doctype html>") || strings.Contains(lower, "{{") ||
+		strings.Contains(lower, "<script") || strings.Contains(lower, "<link") {
+		return 0, 0, errors.New("UI capture requires a static compiled .kui document with embedded styles")
+	}
+	return int(w), int(h), nil
+}
+
+// RenderStudio captures a compiled .kui document in a hidden Vulkan worker.
+func RenderStudio(ctx context.Context, root, html string, width, height int, seconds float64) (mcp.Result, error) {
+	return RenderStudioScaled(ctx, root, html, width, height, seconds, 1)
+}
+
+// RenderStudioScaled measures in CSS pixels and captures in physical pixels.
+func RenderStudioScaled(ctx context.Context, root, html string, width, height int, seconds, dpr float64) (mcp.Result, error) {
+	s := &uiShot{HTML: html, Width: width, Height: height, DPR: dpr, Seconds: seconds}
+	w, h, err := s.dimensions()
+	if err != nil {
+		return mcp.Result{}, err
+	}
+	return runProduction(ctx, productionRequest{Root: root, Width: w, Height: h, UI: s})
+}
+
+func renderUIWorker(r productionRequest, writer io.Writer) error {
+	s := r.UI
+	w, h, err := s.dimensions()
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(r.Root)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	files := &pfs.FileSystem{Root: root}
+	cache, err := db.ReadSources(files)
+	if err != nil {
+		return err
+	}
+	// Do not load the project's entry point, materials, scripts or shaders.
+	adb := &previewAssets{config: lighting.Default()}
+	adb.Pfs = files
+	var resources []db.CachedContent
+	for _, asset := range cache.List() {
+		if asset.Config.Type == "Texture" || asset.Config.Type == "Font" {
+			resources = append(resources, asset)
+		}
+	}
+	adb.SetProjectContentIndex(resources)
+	host := engine.NewHost("Kaiju UI capture", nil, adb)
+	host.HiddenWindow = true
+	if err = host.Initialize(w, h, 0, 0, nil); err != nil {
+		return err
+	}
+	defer host.Teardown()
+	if err = host.InitializeRenderer(); err != nil {
+		return err
+	}
+	if host.UIScale() != float32(s.DPR) {
+		return fmt.Errorf("UI scale %v differs from requested %v", host.UIScale(), s.DPR)
+	}
+	// Even an empty screen needs a color attachment for the final composite.
+	base, err := host.MaterialCache().Material(assets.MaterialDefinitionBasic)
+	if err != nil {
+		return err
+	}
+	host.Drawings.RequireWorldPass(base)
+	man := new(ui.Manager)
+	man.Init(host)
+	doc := markup.DocumentFromHTMLStringStandard(man, s.HTML, "", "preview.kui", nil, nil, nil)
+	if len(doc.Elements) == 0 {
+		return errors.New("UI document did not create a body")
+	}
+	defer doc.Destroy()
+	// Include failures from active author rules alongside the pixels. A
+	// settled frame alone does not prove every CSS value took effect.
+	var mu sync.Mutex
+	problems := map[string]bool{}
+	doc.StyleTrace = func(rule style.Rule, err error) {
+		if err == nil {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if len(problems) < 64 {
+			problems[fmt.Sprintf("%s: %.128s (%v)", rule.Property, rule.RawValue, err)] = true
+		}
+	}
+	doc.ApplyStyles()
+	doc.SeekAnimations(0)
+	if s.Seconds != 0 {
+		// Resolve layout-dependent animation endpoints at the starting frame.
+		if _, _, err = settleUI(host, doc, w, h); err != nil {
+			return err
+		}
+		doc.SeekAnimations(s.Seconds)
+	}
+	pixels, frames, err := settleUI(host, doc, w, h)
+	if err != nil {
+		return err
+	}
+	metrics := Args{}
+	for _, e := range doc.Elements {
+		if e.UIPanel == nil {
+			continue
+		}
+		if path := e.Attribute("data-kui-path"); path != "" {
+			if _, found := metrics[path]; found {
+				return fmt.Errorf("duplicate rendered UI path %q", path)
+			}
+			metrics[path] = e.RenderMetrics(w, h)
+		}
+	}
+	var buf bytes.Buffer
+	if err = png.Encode(&buf, &image.RGBA{Pix: pixels, Stride: 4 * w, Rect: image.Rect(0, 0, w, h)}); err != nil {
+		return err
+	}
+	data := Args{"target": "ui", "renderer": "Vulkan", "width": w, "height": h, "viewportWidth": s.Width, "viewportHeight": s.Height, "dpr": s.DPR, "time": s.Seconds, "readinessFrames": frames, "metrics": metrics}
+	mu.Lock()
+	diagnostics := make([]string, 0, len(problems))
+	for message := range problems {
+		diagnostics = append(diagnostics, message)
+	}
+	mu.Unlock()
+	slices.Sort(diagnostics)
+	data["diagnostics"] = diagnostics
+	return json.NewEncoder(writer).Encode(productionReply{data, buf.Bytes()})
+}
+
+// Require three consecutive clean, identical presented frames at the selected
+// animation time. A skipped presentation or an unsettled document cannot pass.
+func settleUI(host *engine.Host, doc *document.Document, w, h int) ([]byte, int, error) {
+	device := host.Window.GpuInstance.PrimaryDevice()
+	var previous [32]byte
+	stable := 0
+	presented := false
+	hook := func(*rendering.GPUDevice, engine.RenderFrame) { presented = true }
+	host.RunAfterRender(hook)
+	for frame := 1; frame <= 60; frame++ {
+		host.RunNextFrame(func() { host.Window.Mouse.TeleportTo(-1, -1, float32(w), float32(h)) })
+		host.Update(1.0 / 60)
+		host.Render()
+		if !presented {
+			stable = 0
+			continue
+		}
+		extent := device.LogicalDevice.SwapChain.Extent
+		if host.Window.Width() != w || host.Window.Height() != h || int(extent.X()) != w || int(extent.Y()) != h {
+			return nil, frame, fmt.Errorf("expected UI viewport %dx%d, got %dx%d on swapchain %v", w, h, host.Window.Width(), host.Window.Height(), extent)
+		}
+		if !uiStylePending(doc) {
+			pixels, err := device.ScreenshotRGBA()
+			if err != nil {
+				return nil, frame, err
+			}
+			if len(pixels) != 4*w*h {
+				return nil, frame, errors.New("incomplete UI screenshot")
+			}
+			signature := sha256.Sum256(pixels)
+			if signature != previous {
+				stable = 0
+			}
+			stable++
+			previous = signature
+			if stable >= 3 {
+				return pixels, frame, nil
+			}
+		} else {
+			stable = 0
+		}
+		presented = false
+		host.RunAfterRender(hook)
+	}
+	return nil, 60, errors.New("UI did not settle in 60 frames")
+}
+
+func uiStylePending(doc *document.Document) bool {
+	for _, e := range doc.Elements {
+		if e.UI != nil && e.UI.IsActive() && e.Stylizer.HasPendingStyle() {
+			return true
+		}
+		for _, g := range e.Generated {
+			if g != nil && g.UI != nil && g.UI.IsActive() && g.Stylizer.HasPendingStyle() {
+				return true
+			}
+		}
+	}
+	return false
+}

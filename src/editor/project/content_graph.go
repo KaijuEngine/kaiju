@@ -10,6 +10,7 @@ import (
 
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/ui/kui"
 )
 
 // Read each owner once, including code literals and nested submesh references.
@@ -33,6 +34,7 @@ func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedCont
 		return nil, fmt.Errorf("invalid MaterialQuality %q, choose Desktop, Handheld, Mobile or blank", p.Settings.MaterialQuality)
 	}
 	materialErrors := map[string]error{}
+	uiErrors := map[string]error{}
 	list, err := p.cacheDatabase.Snapshot()
 	if err != nil {
 		return nil, err
@@ -108,6 +110,28 @@ func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedCont
 		if err != nil {
 			return nil, err
 		}
+		if cc.Config.Type == "Kui" {
+			// Resolve authored component and stylesheet IDs, including inactive
+			// branches. Only reachable documents can fail a game build.
+			textures, validationErr := kui.StaticAssets(string(data), func(id, ext string) (string, error) {
+				dep, err := p.cacheDatabase.Read(id)
+				if err != nil || dep.Missing || filepath.Ext(dep.Path) != ext {
+					return "", fmt.Errorf("missing %s dependency %s", ext, id)
+				}
+				refs[id] = true
+				raw, err := p.fileSystem.ReadFile(dep.ContentPath())
+				return string(raw), err
+			})
+			for _, id := range textures {
+				dep, e := p.cacheDatabase.Read(id)
+				if e != nil || dep.Missing || dep.Config.Type != "Texture" {
+					validationErr = fmt.Errorf("missing UI texture %q", id)
+					break
+				}
+				refs[id] = true
+			}
+			uiErrors[cc.Id()] = validationErr
+		}
 		if cc.Config.Type == "Material" {
 			data, err = p.materialForArchive(materials, cc, data)
 			if err != nil {
@@ -168,6 +192,9 @@ func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedCont
 		}
 		if err := materialErrors[cc.Id()]; err != nil {
 			return nil, fmt.Errorf("package material %s: %w", cc.Path, err)
+		}
+		if err := uiErrors[cc.Id()]; err != nil {
+			return nil, fmt.Errorf("package UI %s: %w", cc.Path, err)
 		}
 		if cc.Missing {
 			return nil, fmt.Errorf("required content missing or invalid: %s (%s)", cc.Path, cc.Id())

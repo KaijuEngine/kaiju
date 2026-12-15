@@ -103,9 +103,11 @@ func extensionClasses() map[string][]luaField {
 		"KaijuLighting":       {opt("stage", "boolean"), opt("platform", "string"), opt("preset", "'off'|'performance'|'balanced'|'ultra'"), opt("remove", "boolean"), opt("shadows", "table"), opt("skylight", "table"), opt("atmosphere", "table"), opt("reflections", "table"), opt("post", "table")},
 		"KaijuEnvironment":    {opt("stage", "boolean"), opt("platform", "string"), opt("path", "string"), opt("remove", "boolean"), opt("probe", "integer")},
 		"KaijuLUT":            {opt("stage", "boolean"), opt("platform", "string"), opt("path", "string"), opt("remove", "boolean")},
-		"KaijuLayout":         {field("path", "string"), opt("html", "string"), opt("css", "string")},
+		"KaijuUIEdit":         {field("op", "string"), opt("key", "string"), opt("value", "string"), opt("name", "string"), opt("selector", "string"), opt("parent", "string"), opt("before", "string")},
+		"KaijuUIPatch":        {field("revision", "string"), field("edits", "KaijuUIEdit[]")},
+		"KaijuLayout":         {field("path", "string"), opt("source", "string"), opt("html", "string"), opt("css", "string")},
 		"KaijuLayoutSource":   {opt("html", "string"), opt("css", "string")},
-		"KaijuLayoutTarget":   {opt("path", "string"), opt("id", "string")},
+		"KaijuLayoutTarget":   {opt("key", "string"), opt("path", "string"), opt("id", "string")},
 		"KaijuChild":          {opt("parent", "string"), field("tag", "string"), opt("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
 		"KaijuElement":        {field("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
 		"KaijuTemplateData":   {opt("data", "table")},
@@ -162,6 +164,8 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuEnvironment", "table", false
 		case "render.lut":
 			options, result, optional = "KaijuLUT", "table", false
+		case "ui.patch":
+			options, result, optional = "KaijuUIPatch", "table", false
 		case "ui.create":
 			options, result, optional = "KaijuLayout", "table", false
 		case "ui.open", "ui.inspect", "ui.source":

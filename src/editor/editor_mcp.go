@@ -260,6 +260,17 @@ func (l *liveAdapter) Apply(ctx context.Context, before, after *authoring.Docume
 	})
 	return err
 }
+
+// CheckUIWrite runs on the editor main thread inside WriteContent, immediately
+// before persistence. Never invalidate the artist's open document from MCP.
+func (l *liveAdapter) CheckUIWrite(path string) error {
+	w, _ := l.ed.Workspace("ui")
+	if studio, ok := w.(interface{ EditingUI(string) bool }); ok && studio.EditingUI(path) {
+		return errors.New("document is open in UI Studio, use ui.current and ui.apply")
+	}
+	return nil
+}
+
 func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Document, write automation.ContentWrite) (session.Args, error) {
 	v, err := l.main(ctx, func() (any, error) {
 		ed := l.ed
@@ -334,30 +345,25 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 			return l.invokeVFX(name, args)
 		case "material.current", "material.preview", "material.snapshot":
 			return l.invokeMaterial(name, args)
-		case "ui.preview":
+		case "ui.current", "ui.apply":
 			w, ok := ed.Workspace("ui")
-			previewer, available := w.(interface{ PreviewLayout(string) error })
-			if !ok || !available {
-				return nil, errors.New("enable the UI workspace before previewing a layout")
+			studio, available := w.(interface {
+				StudioSnapshot() (automation.UIState, error)
+				ApplyStudio(string, *authoring.StudioDocument, session.Args) error
+			})
+			if !ok || !available || ed.currentWorkspace != w {
+				return nil, errors.New("open UI Studio first")
 			}
-			if ed.currentWorkspace != w {
-				// Closing Settings or a plugin workspace may persist changes.
-				switch ed.workspaceState {
-				case "stage", "scripting":
-				default:
-					if !l.permissions.Save || !ed.settings.MCP.AllowSave {
-						return nil, errors.New("switch to Stage, Scripting or UI before previewing")
-					}
-				}
-				if err := ed.SelectWorkspace("ui"); err != nil {
-					return nil, err
-				}
+			if name == "ui.current" {
+				return studio.StudioSnapshot()
 			}
-			source, _ := args["source"].(string)
-			if err := previewer.PreviewLayout(source); err != nil {
+			base, _ := args["base"].(string)
+			doc, _ := args["document"].(*authoring.StudioDocument)
+			data, _ := args["data"].(session.Args)
+			if err := studio.ApplyStudio(base, doc, data); err != nil {
 				return nil, err
 			}
-			return session.Args{"target": "ui"}, nil
+			return session.Args{"revision": doc.Revision(), "path": doc.Path()}, nil
 		case "actions.definitions":
 			return ed.Actions().Definitions(), nil
 		case "actions.list":
@@ -474,7 +480,7 @@ func (l *liveAdapter) Capture(ctx context.Context, a session.Args) (mcp.Result, 
 	if target == "" || target == "editor" || target == "window" {
 		return aidriver.Capture(ctx, ed.host, a)
 	}
-	if target != "viewport" && target != "ui" {
+	if target != "viewport" {
 		return mcp.Result{}, errors.New("choose editor, viewport, ui, studio or vfx")
 	}
 	if a["settle"] == nil {
@@ -490,21 +496,10 @@ func (l *liveAdapter) Capture(ctx context.Context, a session.Args) (mcp.Result, 
 		return mcp.Result{}, err
 	}
 	box, err := l.main(ctx, func() (any, error) {
-		var x, y, w, h float32
-		if target == "ui" {
-			view, ok := ed.currentWorkspace.(interface {
-				PreviewRect() (float32, float32, float32, float32)
-			})
-			if !ok || ed.currentWorkspace.ID() != "ui" {
-				return nil, errors.New("preview a layout in the UI workspace first")
-			}
-			x, y, w, h = view.PreviewRect()
-		} else {
-			if ed.currentWorkspace == nil || (ed.currentWorkspace.ID() != "stage" && ed.currentWorkspace.ID() != "lighting") {
-				return nil, errors.New("open the Stage or Lighting workspace first")
-			}
-			x, y, w, h = ed.stageView.ViewportRect()
+		if ed.currentWorkspace == nil || (ed.currentWorkspace.ID() != "stage" && ed.currentWorkspace.ID() != "lighting") {
+			return nil, errors.New("open the Stage or Lighting workspace first")
 		}
+		x, y, w, h := ed.stageView.ViewportRect()
 		if w <= 0 || h <= 0 {
 			return nil, fmt.Errorf("%s capture area is empty", target)
 		}

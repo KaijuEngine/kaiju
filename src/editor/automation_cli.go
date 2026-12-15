@@ -32,6 +32,7 @@ func AutomationUsage() {
   eval "return kaiju.session()" --project DIR
   run FILE.lua --project DIR [--out preview.png]
   render --project DIR --stage NAME --out image.png
+  render --project DIR --ui Content/Menu.kui --width 960 --height 540 --dpr 2 --out menu.png
   render --project DIR --effect Content/Fire.vfx --out clip.mp4 --frames 48 --fps 24
   mcp --project DIR                 Serve a headless project over stdio
   mcp --attach                      Bridge stdio to an authenticated local editor
@@ -76,7 +77,7 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	launch := fs.Bool("launch", false, "build and launch an instrumented game for this command")
 	root := fs.String("project", ".", "project directory")
-	paramJSON := fs.String("params", "", "JSON object for inspect or kaiju.params() in scripts")
+	paramJSON := fs.String("params", "", "JSON object for inspect, UI render data or kaiju.params() in scripts")
 	selector := fs.String("stage", "", "stage name or ID")
 	attach := fs.Bool("attach", false, "connect to a running Kaiju MCP session")
 	port := fs.Int("port", 1337, "localhost MCP port")
@@ -86,11 +87,13 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	instrument := fs.Bool("ai-driver", false, "include game MCP in a development build")
 	target := fs.String("target", "", "editor, viewport, ui, studio, vfx, game or a headless pass such as production, geometry or material")
 	effect := fs.String("effect", "", "headless VFX source under Content/ to capture")
+	uiPath := fs.String("ui", "", "render a .kui source under Content/ with optional --params binding data")
+	dpr := fs.Float64("dpr", 1, "UI capture pixels per logical pixel (0.5..4)")
 	frames := fs.Int("frames", 0, "number of VFX frames for a short MP4 (1..300)")
 	fps := fs.Int("fps", 24, "VFX clip frames per second (1..60)")
 	width := fs.Int("width", 960, "offscreen preview width")
 	height := fs.Int("height", 540, "offscreen preview height")
-	clipTime := fs.Float64("time", -1, "sample VFX or headless transform timelines at this time in seconds")
+	clipTime := fs.Float64("time", -1, "sample UI, VFX or headless transform timelines at this time in seconds")
 	camera := fs.String("camera", "", "offscreen camera name or id")
 	path := fs.String("out", "", "output PNG or new VFX MP4 path")
 	var arg string
@@ -114,10 +117,13 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	if *launch && (*attach || *release || *save || cmd == "build") {
 		return errors.New("--launch requires a standalone debug session")
 	}
-	hasTime, video := false, false
+	hasTime, hasDPR, video := false, false, false
 	fs.Visit(func(f *flag.Flag) {
 		if f.Name == "time" {
 			hasTime = true
+		}
+		if f.Name == "dpr" {
+			hasDPR = true
 		}
 		if f.Name == "frames" || f.Name == "fps" {
 			video = true
@@ -129,8 +135,17 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 		}
 		*target = "vfx"
 	}
-	if hasTime && (*attach && *target != "vfx" || *launch || *path == "" || !(*clipTime >= 0 && *clipTime <= 86400)) {
-		return errors.New("--time requires headless or attached VFX output via --out and 0 to 86400 seconds")
+	if *uiPath != "" {
+		if *launch || cmd != "render" || (*target != "" && *target != "ui") {
+			return errors.New("--ui requires render with target ui")
+		}
+		*target = "ui"
+	}
+	if hasDPR && (*target != "ui" || *launch || *path == "" || !(*dpr >= .5 && *dpr <= 4)) {
+		return errors.New("--dpr requires UI capture via --out and a value between 0.5 and 4")
+	}
+	if hasTime && (*attach && *target != "vfx" && *target != "ui" || *launch || *path == "" || !(*clipTime >= 0 && *clipTime <= 86400)) {
+		return errors.New("--time requires headless or attached VFX/UI output via --out and 0 to 86400 seconds")
 	}
 	mp4 := strings.HasSuffix(strings.ToLower(*path), ".mp4")
 	if (video || mp4) && (!mp4 || cmd != "render" || *target != "vfx" || *launch || !*attach && *effect == "") {
@@ -138,8 +153,8 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	}
 	var options session.Args
 	if *paramJSON != "" {
-		if cmd != "inspect" && cmd != "run" && cmd != "eval" && cmd != "test" {
-			return errors.New("--params requires inspect, run, eval or test")
+		if cmd != "inspect" && cmd != "run" && cmd != "eval" && cmd != "test" && !(cmd == "render" && *target == "ui") {
+			return errors.New("--params requires inspect, run, eval, test or UI render")
 		}
 		if json.Unmarshal([]byte(*paramJSON), &options) != nil || options == nil {
 			return errors.New("expected a JSON object for --params")
@@ -225,13 +240,23 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	if *effect != "" {
 		captureOptions["path"] = *effect
 	}
+	if *uiPath != "" {
+		captureOptions["path"] = *uiPath
+	}
+	if hasDPR {
+		captureOptions["dpr"] = *dpr
+	}
+	if cmd == "render" && *target == "ui" && options != nil {
+		captureOptions["data"] = options
+		options = nil
+	}
 	if hasTime {
 		captureOptions["time"] = *clipTime
 	}
 	if *target != "" {
 		captureOptions["target"] = *target
 	}
-	if !*attach && !*launch {
+	if (!*attach || *target == "ui") && !*launch {
 		captureOptions["width"] = *width
 		captureOptions["height"] = *height
 		if *camera != "" {

@@ -59,9 +59,9 @@ type EditorEvents struct {
 	// requests instead of a hard-coded method on the editor.
 	OnRequestOpenStage events.EventWithArg[string]
 
-	// OnRequestViewHtmlUi asks the UI workspace to load the given HTML
+	// OnRequestOpenUI asks UI Studio to load the given .kui
 	// content id and switch itself active.
-	OnRequestViewHtmlUi events.EventWithArg[string]
+	OnRequestOpenUI events.EventWithArg[string]
 
 	// OnRequestOpenEffect asks the VFX workspace to open the given
 	// effect content id and switch itself active.

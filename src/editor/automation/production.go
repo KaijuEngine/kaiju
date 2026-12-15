@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -42,6 +43,7 @@ type productionRequest struct {
 	FOV                           matrix.Float
 	Width, Height, Frames, Settle int
 	Studio                        *studioShot `json:",omitempty"`
+	UI                            *uiShot     `json:",omitempty"`
 }
 type productionReply struct {
 	Data Args
@@ -106,6 +108,10 @@ func runProduction(ctx context.Context, req productionRequest) (mcp.Result, erro
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, "production-worker")
+	if req.UI != nil {
+		// UI scale is initialized before main. Pin only the isolated worker.
+		cmd.Env = append(os.Environ(), "KAIJU_UI_SCALE="+strconv.FormatFloat(req.UI.DPR, 'g', -1, 64))
+	}
 	cmd.Stdin = bytes.NewReader(data)
 	var logs bytes.Buffer
 	cmd.Stderr = &logs
@@ -168,6 +174,9 @@ func RunProductionWorker() error {
 	var r productionRequest
 	if err := json.NewDecoder(io.LimitReader(os.Stdin, 128<<20)).Decode(&r); err != nil {
 		return err
+	}
+	if r.UI != nil {
+		return renderUIWorker(r, writer)
 	}
 	d, err := authoring.Open(r.Root, "")
 	if err != nil {

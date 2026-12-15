@@ -38,9 +38,9 @@ var documentMethods = []method{
 	table("animation.seek", session.Edit, "kaiju.animation.seek{id=e.id,time=0.5} applies a sampled pose to the stage.", animate),
 	table("animation.delete", session.Edit, "kaiju.animation.delete{id=e.id} removes the timeline.", animate),
 
-	table("ui.create", session.Draft, `kaiju.ui.create{path="Content/UI/Hud.html",html='<div id="hud">Score</div>'} or use path and css. Drafts last one script.`, layout),
-	table("ui.open", session.Draft, "kaiju.ui.open{path='Content/UI/Hud.html'} opens a script-local draft by path or asset id.", layout),
-	table("ui.inspect", session.Read, "kaiju.ui.inspect{path='Content/UI/Hud.html',id='hud'} inspects a saved layout. Omit path for the open draft.", layout),
+	table("ui.create", session.Draft, `kaiju.ui.create{path="Content/UI/Hud.kui",source='<kui version="1"><body key="root"></body></kui>'} creates a private native draft. Omit source for a blank screen. HTML/CSS also accepted via html or css.`, layout),
+	table("ui.open", session.Draft, "kaiju.ui.open{path='Content/UI/Hud.kui'} opens a script-local draft by path or asset id.", layout),
+	table("ui.inspect", session.Read, "kaiju.ui.inspect{path='Content/UI/Hud.kui',key='root'} inspects a saved layout. Omit path for the open draft.", layout),
 	table("ui.source", session.Read, "kaiju.ui.source{} returns the draft source or pass path to read a saved layout.", layout),
 	table("ui.replace", session.Draft, "kaiju.ui.replace{html=source} or kaiju.ui.replace{css=source}", layout),
 	table("ui.append", session.Draft, "kaiju.ui.append{parent='hud',tag='span',id='score',text='0'}", layout),
@@ -50,7 +50,7 @@ var documentMethods = []method{
 	table("ui.save", session.Save, "kaiju.ui.save{} queues the draft for writing. Read action.id after commit.", layout),
 }
 
-var previewLayout = table("ui.preview", session.Command, "kaiju.ui.preview{data={Score=10}} shows the draft in the editor UI workspace. Capture target ui after commit.", layout)
+var previewLayout = table("ui.preview", session.Command, "kaiju.ui.preview{data={Score=10}} publishes a private preview. Capture target ui after commit. Use ui.resume to continue .kui work.", layout)
 
 func animate(b *batch, name string, a Args) (any, error) { return b.doc.Animation(name, a) }
 
@@ -103,7 +103,18 @@ func layout(b *batch, name string, a Args) (any, error) {
 			return nil, err
 		}
 	}
+	path, _ := a["path"].(string)
+	if name == "ui.open" && path == "" {
+		id, _ := a["id"].(string)
+		path = b.doc.Cache.SourcePath(id)
+	}
+	if strings.HasSuffix(path, ".kui") || (path == "" && name != "ui.create" && name != "ui.open" && b.ui.doc != nil) {
+		return studioUI(b, name, a)
+	}
 	v, err := b.layout.Call(b.doc, name, a)
+	if err == nil && (name == "ui.create" || name == "ui.open") {
+		b.ui = uiDraft{}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -124,12 +135,7 @@ func layout(b *batch, name string, a Args) (any, error) {
 			return result, nil
 		}
 	case "ui.preview":
-		source, err := b.layout.Preview()
-		if err != nil {
-			return nil, err
-		}
-		b.action = name
-		b.params = Args{"source": source}
+		return nil, errors.New("native previews require a .kui source")
 	}
 	return v, nil
 }

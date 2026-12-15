@@ -39,8 +39,8 @@ func (p *Project) guidReferenceEdit(cc db.CachedContent, change ContentGuidChang
 	}
 	var out []byte
 	switch cc.Config.Type {
-	case "Html", "Css":
-		out = change.rewriteMarkup(data, cc.Config.Type == "Html")
+	case "Html", "Kui", "Css":
+		out = change.rewriteMarkup(data, cc.Config.Type != "Css")
 	case "Stage", "Template", "Shader", "Material", "TableOfContents", "ShaderPipeline", "RenderPass":
 		var root map[string]any
 		dec := json.NewDecoder(bytes.NewReader(data))

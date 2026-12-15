@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/ui/kui"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/fbx"
 	"kaijuengine.com/vfx"
@@ -182,6 +183,9 @@ func validateImport(name string, data []byte) error {
 		}
 	case ".svg":
 		return validateStaticSVG(data)
+	case ".kui":
+		_, err := kui.Parse(string(data))
+		return err
 	case ".html", ".css", ".obj":
 		if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 			return errors.New("invalid UTF-8 text")

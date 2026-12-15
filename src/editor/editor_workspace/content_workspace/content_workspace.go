@@ -771,6 +771,7 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 			}
 		}
 		isEditableText := cc.Config.Type == (content_database.Html{}).TypeName() ||
+			cc.Config.Type == (content_database.Kui{}).TypeName() ||
 			cc.Config.Type == (content_database.Css{}).TypeName()
 		if cc.Config.Type == (content_database.TableOfContents{}).TypeName() {
 			options = append(options, context_menu.ContextMenuOption{
@@ -784,10 +785,10 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 				Label: "View",
 				Call:  func() { w.showTableOfContents(id) },
 			})
-		} else if cc.Config.Type == (content_database.Html{}).TypeName() {
+		} else if cc.Config.Type == (content_database.Kui{}).TypeName() {
 			options = append(options, context_menu.ContextMenuOption{
-				Label: "View in UI workspace",
-				Call:  func() { w.editor.Events().OnRequestViewHtmlUi.Execute(id) },
+				Label: "Open in UI Studio",
+				Call:  func() { w.editor.Events().OnRequestOpenUI.Execute(id) },
 			})
 		}
 		if isEditableText {
@@ -989,9 +990,7 @@ func (w *ContentWorkspace) openInEditor(cc content_database.CachedContent) {
 	ed := ""
 	path, ok := w.contentSourcePath(cc)
 	switch cc.Config.Type {
-	case content_database.Html{}.TypeName():
-		fallthrough
-	case content_database.Css{}.TypeName():
+	case content_database.Html{}.TypeName(), content_database.Css{}.TypeName(), content_database.Kui{}.TypeName():
 		ed = w.editor.Settings().CodeEditor
 	case content_database.Mesh{}.TypeName():
 		ed = w.editor.Settings().MeshEditor

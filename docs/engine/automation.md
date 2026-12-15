@@ -424,7 +424,7 @@ persist to disk. Gameplay callbacks run when the game loads the stage.
 | Task | Start here | How changes persist |
 | --- | --- | --- |
 | [Import assets](automation_assets.md) | Review `kaiju.assets.plan_import`. Use the revision when calling `kaiju.assets.import`. | Read `action.id` after a successful import. In the next script create a mesh with `s:create("mesh",{mesh=id})`. |
-| [Create a HUD](automation_ui.md) | Build a layout with `kaiju.ui.create`, edit elements and validate HTML or CSS. | A draft lasts one execution. Finish with `ui.preview{}` in the editor or `ui.save{}` to write its source. |
+| [Create a HUD](automation_ui.md) | Create and patch native `.kui` documents with revision checks and typed bindings. | Use `ui.preview{}` then `ui.resume()` across calls, `ui.apply` to update unsaved work, or `ui.save` for disk. |
 | [Animate a platform](automation_animation.md) | Add transform keyframes, sample a pose and test playback in a game. | Timelines are stage edits. Use the same undo, variations and save flow as other entity changes. |
 
 A UI save or import requires save permission. Run one content write per script, separately from stage changes and variations. The adapter checks permission again before the write. A script error discards the queued write. The stage undo stack covers stage edits only.
@@ -465,7 +465,7 @@ Use MCP `capture` or include `capture` options alongside `script` in `execute`. 
 
 | Session | Capture targets |
 | --- | --- |
-| Editor | `editor` for the window or `viewport` for the live Stage or Lighting area. Use `ui` after `kaiju.ui.preview{}` for the cropped UI preview. |
+| Editor | `editor` for the window or `viewport` for the live Stage or Lighting area. In both editor and headless sessions use `ui` after `kaiju.ui.preview{}` for an isolated native render with per-element metrics. |
 | Instrumented game | `game` for a presented frame. |
 | Vulkan scene | `production` renders the stage snapshot with authored lighting on a hidden desktop surface, free of viewport adjustments. It accepts an explicit camera or automatically frames the scene, even when attached. Headless `viewport` uses the same renderer with the session display, [world markers](world_markers.md), XZ grid and a one-unit snap increment. Headless scenes omit transform gizmos. See [Lighting](lighting.md) for limits and timing options. |
 | Headless | `geometry`, `material`, `object_ids`, `normals`, `wireframe`, `depth` or `lighting`. Choose `width` and `height` from 1 to 2048, `camera` by ID or name, or `eye` and `lookAt` vectors. A named `variation` can be rendered before acceptance. |
