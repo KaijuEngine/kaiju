@@ -2,23 +2,59 @@ package rendering
 
 import (
 	"os"
+	"strings"
 	"sync/atomic"
 
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/lighting"
 )
 
 // RayTracingSettings opts the primary game view into hardware ray queries.
 // Configure before starting the engine. A zero value keeps the raster path.
 type RayTracingSettings struct {
-	ContactShadows, AmbientOcclusion                   bool
-	ContactDistance, AORadius, AOStrength, MaxDistance matrix.Float
+	DirectionalShadows, LocalShadows, Denoise, Animated, Foliage bool
+	ShadowDistance, SunRadius, LocalRadius, HistoryWeight        matrix.Float
+	Samples, MaxLights                                           int
+	ContactShadows, AmbientOcclusion                             bool
+	ContactDistance, AORadius, AOStrength, MaxDistance           matrix.Float
 }
 
 // DefaultRayTracingSettings enables both short-range effects. Distances are
 // world units. MaxDistance limits receivers, not the length of each ray.
 func DefaultRayTracingSettings() RayTracingSettings {
 	return RayTracingSettings{ContactShadows: true, AmbientOcclusion: true,
+		ShadowDistance: 10, Samples: 1, MaxLights: 4,
 		ContactDistance: .35, AORadius: 1, AOStrength: .75, MaxDistance: 32}
+}
+
+// RayTracingProfile converts a saved lighting snapshot to runtime controls.
+func RayTracingProfile(p lighting.RayTracing) RayTracingSettings {
+	if !p.Enabled {
+		return RayTracingSettings{}
+	}
+	return RayTracingSettings{
+		DirectionalShadows: p.DirectionalShadows, LocalShadows: p.LocalShadows,
+		Denoise: p.Denoise, Animated: p.Animated, Foliage: p.Foliage,
+		ShadowDistance: p.ShadowDistance, SunRadius: p.SunRadius, LocalRadius: p.LocalRadius,
+		HistoryWeight: p.HistoryWeight, Samples: p.Samples, MaxLights: p.MaxLights,
+		ContactShadows: p.ContactShadows, AmbientOcclusion: p.AmbientOcclusion,
+		ContactDistance: p.ContactDistance, AORadius: p.AORadius, AOStrength: p.AOStrength, MaxDistance: p.MaxDistance,
+	}.normalized()
+}
+
+// RayTracingForPlatform includes reachable stage overrides, even when the
+// default stage is rasterized. Device features must be chosen before launch.
+func RayTracingForPlatform(c lighting.Config, platform string) bool {
+	if RayTracingProfile(c.Resolve("", platform).RayTracing).active() {
+		return true
+	}
+	for key := range c.Overrides {
+		stage, _, _ := strings.Cut(key, "@")
+		if RayTracingProfile(c.Resolve(stage, platform).RayTracing).active() {
+			return true
+		}
+	}
+	return false
 }
 
 var rayDefaults atomic.Pointer[RayTracingSettings]
@@ -31,7 +67,10 @@ func SetRayTracingDefaults(settings RayTracingSettings) {
 
 func rayTracingSettings() RayTracingSettings {
 	s := DefaultRayTracingSettings()
-	switch os.Getenv("KAIJU_RAY_TRACING") {
+	switch mode := os.Getenv("KAIJU_RAY_TRACING"); mode {
+	case "low", "medium", "high":
+		p, _ := lighting.RayTracingPreset(mode)
+		return RayTracingProfile(p)
 	case "1", "auto":
 	case "contact":
 		s.AmbientOcclusion = false
@@ -51,6 +90,24 @@ func rayTracingSettings() RayTracingSettings {
 
 func (s RayTracingSettings) normalized() RayTracingSettings {
 	defaults := DefaultRayTracingSettings()
+	if !(s.ShadowDistance >= .01 && s.ShadowDistance <= 100000) {
+		s.ShadowDistance = defaults.ShadowDistance
+	}
+	if !(s.SunRadius >= 0 && s.SunRadius <= 1) {
+		s.SunRadius = 0
+	}
+	if !(s.LocalRadius >= 0 && s.LocalRadius <= 100000) {
+		s.LocalRadius = 0
+	}
+	if !(s.HistoryWeight >= 0 && s.HistoryWeight <= .98) {
+		s.HistoryWeight = 0
+	}
+	if s.Samples < 1 || s.Samples > 8 {
+		s.Samples = defaults.Samples
+	}
+	if s.MaxLights < 1 || s.MaxLights > 8 {
+		s.MaxLights = defaults.MaxLights
+	}
 	if !(s.ContactDistance >= .01 && s.ContactDistance <= matrix.FloatMax) {
 		s.ContactDistance = defaults.ContactDistance
 	}
@@ -67,13 +124,18 @@ func (s RayTracingSettings) normalized() RayTracingSettings {
 }
 
 func rayTracingRequested() bool {
-	s := rayTracingSettings()
-	return s.ContactShadows || s.AmbientOcclusion
+	return rayTracingSettings().active()
+}
+
+func (s RayTracingSettings) active() bool {
+	return s.ContactShadows || s.AmbientOcclusion || s.DirectionalShadows || s.LocalShadows
 }
 
 func (m *Mesh) rayRevision() uint64 { return uint64(m.geometryRevision) }
 
 type rayInstance struct {
+	mask  uint32
+	pose  *rayPose
 	mesh  *Mesh
 	model matrix.Mat4
 }

@@ -105,6 +105,13 @@ float pbrLightVisibility(int lightType, int lightIndex, vec3 normal, vec3 lightD
 	return 1.0;
 }
 
+#ifdef KAIJU_RAY_SHADOWS
+// Track just the direct energy handed to the ray pass. Preserve the original
+// ambient, emission, non-shadowing lights and the distant cascades.
+vec2 rayDirect = vec2(0.0);
+const vec3 rayLuma = vec3(0.2126, 0.7152, 0.0722);
+#endif
+
 void pbrAccumulateLight(int lightIndex, vec3 albedo, vec3 normal,
 	vec3 viewDirection, float metallic, float roughness, float occlusion, float transmission,
 	inout vec3 directLighting, inout vec3 ambientLighting) {
@@ -153,8 +160,18 @@ void pbrAccumulateLight(int lightIndex, vec3 albedo, vec3 normal,
 		return;
 	}
 #endif
+#ifdef KAIJU_RAY_SHADOWS
+	// Only the primary view marks selected lights, after a successful
+	// recording. Their far plane is unused by directional CSM and by
+	// local lights without raster maps.
+	float rayWeight = light.farPlane < 0.0 ? 1.0 - smoothstep(-0.9 * light.farPlane,
+		-light.farPlane, distance(cameraPosition.xyz, fragPos)) : 0.0;
+	float visibility = rayWeight == 1.0 ? 1.0 : mix(pbrLightVisibility(
+		light.type, lightIndex, shadowNormal, lightDirection, light), 1.0, rayWeight);
+#else
 	float visibility = pbrLightVisibility(light.type, lightIndex, shadowNormal,
 		lightDirection, light);
+#endif
 	// Ambient light has already been accumulated. A fully occluded light
 	// contributes neither transmitted diffuse nor the direct GGX lobe.
 	if (visibility == 0.0) return;
@@ -167,7 +184,13 @@ void pbrAccumulateLight(int lightIndex, vec3 albedo, vec3 normal,
 		float phase = dot(-lightDirection, viewDirection)
 			+ (2.0/3.0) * nDotL * max(0.0, dot(normal, viewDirection));
 		transmitted *= max(0.0, 1.0 + reflectionSettings.z * phase);
+#ifdef KAIJU_RAY_SHADOWS
+		vec3 energy = max(light.diffuse, vec3(0.0)) * albedo * (attenuation * transmitted);
+		rayDirect[light.type == 0 ? 0 : 1] += rayWeight * dot(rayLuma, energy);
+		directLighting += energy * visibility;
+#else
 		directLighting += max(light.diffuse, vec3(0.0)) * albedo * (attenuation * visibility * transmitted);
+#endif
 		return;
 	}
 #endif
@@ -179,7 +202,13 @@ void pbrAccumulateLight(int lightIndex, vec3 albedo, vec3 normal,
 	vec3 diffuseFactor = (vec3(1.0) - fresnel) * (1.0 - metallic) * (1.0 - transmission);
 	vec3 specular = pbrGGX(nDotV, nDotL, nDotH, roughness) * fresnel;
 	vec3 radiance = max(light.diffuse, vec3(0.0)) * attenuation;
+#ifdef KAIJU_RAY_SHADOWS
+	vec3 energy = (diffuseFactor * albedo / PI + specular) * radiance * nDotL;
+	rayDirect[light.type == 0 ? 0 : 1] += rayWeight * dot(rayLuma, energy);
+	directLighting += energy * visibility;
+#else
 	directLighting += (diffuseFactor * albedo / PI + specular) * radiance * nDotL * visibility;
+#endif
 }
 
 uint pbrClusterAxis(int index) {

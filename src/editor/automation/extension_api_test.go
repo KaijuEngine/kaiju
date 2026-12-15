@@ -8,6 +8,7 @@ import (
 
 	"kaijuengine.com/automation/scripting"
 	"kaijuengine.com/automation/session"
+	"kaijuengine.com/rendering/lighting"
 )
 
 func TestExtensionAPI(t *testing.T) {
@@ -55,5 +56,18 @@ func TestExtensionAPI(t *testing.T) {
 	}
 	if !strings.Contains(lua, "---@field parameters? table<string, KaijuParameter>") {
 		t.Fatal("tool field declarations missing")
+	}
+	if !strings.Contains(lua, "---@field rayTracing? KaijuRayTracing") {
+		t.Fatal("missing ray tracing configuration")
+	}
+	rays := reflect.TypeFor[lighting.RayTracing]()
+	declared := map[string]bool{}
+	for _, field := range api.Classes["KaijuRayTracing"] {
+		declared[field.Name] = field.Optional
+	}
+	for i := range rays.NumField() {
+		if key := rays.Field(i).Tag.Get("json"); !declared[key] {
+			t.Errorf("missing optional ray tracing setting %q", key)
+		}
 	}
 }

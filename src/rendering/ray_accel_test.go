@@ -41,7 +41,7 @@ func TestRayScratchAlignedInBounds(t *testing.T) {
 
 func TestRayTriangleGeometry(t *testing.T) {
 	b := rayBuild{mesh: MeshId{vertexCount: 8, indexCount: 36}}
-	info := b.info(0x100000000)
+	info := b.info(0x100000000, new(vk.AccelerationStructureGeometryKHR))
 	tri := info.PGeometries.Geometry.Triangles
 	if info.Type != vc.AccelerationStructureTypeBottomLevelKHR || info.GeometryCount != 1 ||
 		info.PGeometries.GeometryType != vc.GeometryTypeTrianglesKHR || info.PGeometries.Flags != vc.GeometryOpaqueBitKHR ||
@@ -61,7 +61,7 @@ func cachedRayScene(n int) (*GPUDevice, *rayAccel, []rayInstance) {
 	m.MeshId.vertexBuffer.Handle = unsafe.Pointer(new(int))
 	m.MeshId.indexBuffer.Handle = unsafe.Pointer(new(int))
 	const address = 0x100000000
-	key := rayMeshKey{m, vk.Buffer(m.MeshId.vertexBuffer.Handle), vk.Buffer(m.MeshId.indexBuffer.Handle), m.rayRevision()}
+	key := (&rayInstance{mesh: m}).meshKey(0)
 	s := &rayAccel{cache: map[rayMeshKey]*rayBLAS{key: {address: address, built: true, slots: 1}}, packed: make([]vk.AccelerationStructureInstanceKHR, 0, n)}
 	s.frames[0].top.handle = vk.AccelerationStructureKHR(unsafe.Pointer(new(int)))
 	items := make([]rayInstance, n)
@@ -148,7 +148,7 @@ func TestRayAccelerationLimitsAndInvalidInput(t *testing.T) {
 	if handle, err := s.build(g, nil, 0, items[:1]); err == nil || handle != nil {
 		t.Fatal("missing primitive overflow fallback")
 	}
-	items[0].mesh.dynamic = true
+	items[0].mesh.MeshId.indexCount = 4
 	items[1].mesh = nil
 	items[2].mesh = &Mesh{}
 	if handle, err := s.build(g, nil, 0, items[:3]); err != nil || handle != nil || s.stats.Instances != 0 {

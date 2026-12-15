@@ -76,8 +76,9 @@ func (c *hostCameras) NewFrame() {
 // global state. You can have multiple hosts in a program to isolate things like
 // windows and game state.
 type Host struct {
-	LightingProfiles profiles.Config
-	HiddenWindow     bool
+	LightingProfiles  profiles.Config
+	RayTracingPreview bool
+	HiddenWindow      bool
 	// AutomaticWindowScaling must be set before Initialize.
 	AutomaticWindowScaling      bool
 	name                        string
@@ -239,13 +240,27 @@ func (host *Host) StartPhysics() {
 }
 
 func (host *Host) InitializeRenderer() error {
+	hasProfiles := host.assetDatabase.Exists(profiles.AssetKey)
+	if hasProfiles {
+		data, err := host.assetDatabase.Read(profiles.AssetKey)
+		if err != nil {
+			return err
+		}
+		cfg, err := profiles.Decode(data)
+		if err != nil {
+			return err
+		}
+		host.LightingProfiles = cfg
+	}
+	request := host.RayTracingPreview || rendering.RayTracingForPlatform(host.LightingProfiles, runtime.GOOS)
+	host.Window.GpuHost.RequestRayQueries = request
 	if err := host.Window.InitializeGPU(host.assetDatabase); err != nil {
 		slog.Error("failed to initialize the GPU", "error", err)
 		return err
 	}
 	host.applySwapChainClearColorToRenderer()
 	gpuDevice := host.Window.GpuInstance.PrimaryDevice()
-	host.Drawings.InitRayTracing(gpuDevice)
+	host.Drawings.InitRayTracingProfiles(gpuDevice, request)
 	host.shaderCache = rendering.NewShaderCache(gpuDevice, host.assetDatabase)
 	host.textureCache = rendering.NewTextureCache(gpuDevice, host.assetDatabase)
 	host.meshCache = rendering.NewMeshCache(gpuDevice, host.assetDatabase)
@@ -266,17 +281,8 @@ func (host *Host) InitializeRenderer() error {
 		return err
 	}
 	capacity := rendering.MaxCascades
-	if host.assetDatabase.Exists(profiles.AssetKey) {
-		data, err := host.assetDatabase.Read(profiles.AssetKey)
-		if err != nil {
-			return err
-		}
-		cfg, err := profiles.Decode(data)
-		if err != nil {
-			return err
-		}
-		host.LightingProfiles = cfg
-		capacity = cfg.CapacityFor(runtime.GOOS)
+	if hasProfiles {
+		capacity = host.LightingProfiles.CapacityFor(runtime.GOOS)
 		host.RenderViews.SetShadowCapacity(capacity)
 		host.ApplyStageLighting("")
 	}

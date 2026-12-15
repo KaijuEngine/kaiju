@@ -16,10 +16,12 @@ type rayScene struct {
 	eye            matrix.Vec3
 	scale, reach   matrix.Float
 	moving         []rayInstance
+	animated       bool
+	poses          map[*SkinnedShaderDataHeader]*rayPose
 }
 
 // Capture after normal instance capture has resolved transforms, before
-// gameplay can modify them again. appendDrawViews puts the swapchain last.
+// gameplay can modify them again.
 func (r *rayRenderer) capture(d *Drawings, views []RenderViewFrame) {
 	clear(r.moving)
 	r.moving = r.moving[:0]
@@ -29,13 +31,18 @@ func (r *rayRenderer) capture(d *Drawings, views []RenderViewFrame) {
 	if r.failed || len(views) == 0 {
 		return
 	}
-	view := &views[len(views)-1]
-	if view.Target() != nil || view.ViewMode() != RenderViewModeNormal || view.Options.UIIsolation {
+	view := rayPrimaryView(views)
+	if view == nil || !r.selectSettings(view) {
 		return
 	}
+	r.animated = r.settings.Animated
 	r.pending = true
 	p := view.geometryProjection()
-	reach := r.settings.MaxDistance + max(r.settings.ContactDistance, r.settings.AORadius)
+	length := max(r.settings.ContactDistance, r.settings.AORadius)
+	if r.settings.DirectionalShadows || r.settings.LocalShadows {
+		length = max(length, r.settings.ShadowDistance)
+	}
+	reach := r.settings.MaxDistance + length
 	for i := range d.renderPassGroups {
 		pass := &d.renderPassGroups[i]
 		if pass.renderPass.construction.Name != "opaque" || !pass.activeForView(view) {
@@ -52,6 +59,10 @@ func (r *rayRenderer) capture(d *Drawings, views []RenderViewFrame) {
 		}
 	}
 	r.resolve(&p, reach)
+	if r.settings.Foliage {
+		r.captureFoliage(d, view, &p)
+	}
+	r.retirePoses()
 }
 
 // The stock pbr.material has color blending enabled even for solid surfaces.
@@ -61,7 +72,8 @@ func (m *Material) rayCaster() bool {
 		return false
 	}
 	s, p := &m.Shader.data, m.Shader.pipelineInfo
-	return s.staticPBR() && s.Fragment != "pbr_masked.frag.spv" &&
+	return (s.Vertex == "pbr.vert.spv" || s.Vertex == "pbr_skinned.vert.spv") &&
+		(s.Fragment == "pbr.frag.spv" || s.Fragment == "pbr_opaque.frag.spv") &&
 		s.Geometry == "" && s.TessellationControl == "" && s.TessellationEvaluation == "" &&
 		p.InputAssembly.Topology == gpu_enums.PrimitiveTopologyTriangleList &&
 		p.Rasterization.PolygonMode == gpu_enums.PolygonModeFill && p.DepthStencil.DepthWriteEnable
@@ -69,12 +81,15 @@ func (m *Material) rayCaster() bool {
 
 func (s *rayScene) add(group *DrawInstanceGroup, p *geometryProjection, reach matrix.Float) {
 	mesh := group.Mesh
-	if group.destroyed || group.shadowCaster || group.spriteBatch || mesh == nil || mesh.dynamic {
+	if group.destroyed || group.shadowCaster || group.spriteBatch || mesh == nil || (mesh.dynamic && !s.animated) {
 		return
 	}
+	mat := group.MaterialInstance
+	skinned := mat != nil && mat.Shader != nil && mat.Shader.data.Vertex == "pbr_skinned.vert.spv"
 	for _, item := range group.Instances {
 		b := item.Base()
-		if b.deactivated || b.destroyed || item.SkinningHeader() != nil {
+		skin := item.SkinningHeader()
+		if b.deactivated || b.destroyed || skinned != (skin != nil) || (skinned && !s.animated) {
 			continue
 		}
 		if field := group.static; field != nil {
@@ -90,7 +105,12 @@ func (s *rayScene) add(group *DrawInstanceGroup, p *geometryProjection, reach ma
 		// of streamed pages, and never filter by camera visibility.
 		delta := b.aabb.Center.Subtract(p.eye)
 		if matrix.Abs(delta[0]) <= reach+b.aabb.Extent[0] && matrix.Abs(delta[1]) <= reach+b.aabb.Extent[1] && matrix.Abs(delta[2]) <= reach+b.aabb.Extent[2] {
-			s.moving = appendRay(s.moving, mesh, b.model)
+			if skinned {
+				// Skinning already produces world-space positions.
+				s.moving = append(s.moving, rayInstance{mesh: mesh, model: matrix.Mat4Identity(), pose: s.capturePose(skin)})
+			} else {
+				s.moving = appendRay(s.moving, mesh, b.model)
+			}
 		}
 	}
 }
@@ -131,5 +151,5 @@ func appendRay(dst []rayInstance, mesh *Mesh, m matrix.Mat4) []rayInstance {
 			return dst
 		}
 	}
-	return append(dst, rayInstance{mesh, m})
+	return append(dst, rayInstance{mesh: mesh, model: m})
 }

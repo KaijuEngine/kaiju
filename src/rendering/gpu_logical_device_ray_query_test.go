@@ -6,6 +6,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
 	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
@@ -243,13 +244,18 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 	scene[1].model[12] = 1
 	var accel rayAccel
 	defer accel.destroy(g)
+	slot := 0
 	record := func(instances []rayInstance, blas, tlas int) {
 		t.Helper()
 		check(vk.ResetCommandPool(dev, pool, 0))
 		check(vk.BeginCommandBuffer(cmd, &vk.CommandBufferBeginInfo{SType: vulkan_const.StructureTypeCommandBufferBeginInfo}))
-		top, err := accel.build(g, cmd, 0, instances)
+		top, err := accel.build(g, cmd, slot, instances)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if accel.frames[slot].staging.mapped != nil {
+			accel.frames[slot].sync(cmd, vk.PipelineStageFlags(vulkan_const.PipelineStageComputeShaderBit|vulkan_const.PipelineStageTransferBit),
+				vk.PipelineStageFlags(vulkan_const.PipelineStageHostBit), vk.AccessFlags(vulkan_const.AccessShaderWriteBit|vulkan_const.AccessTransferWriteBit), vk.AccessFlags(vulkan_const.AccessHostReadBit))
 		}
 		check(vk.EndCommandBuffer(cmd))
 		check(vk.QueueSubmit(queue, 1, &vk.SubmitInfo{SType: vulkan_const.StructureTypeSubmitInfo, CommandBufferCount: 1, PCommandBuffers: &cmd}, nil))
@@ -265,4 +271,71 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 	record(scene[:1], 0, 1)
 	record(nil, 0, 0)
 	record(scene, 1, 1) // after last use, geometry must be built again
+	scene[1].mask = 7
+	record(scene, 1, 1) // masked and opaque need distinct geometry flags
+	scene[1].mask = 9
+	record(scene, 0, 1)
+	record(nil, 0, 0)
+
+	// Host-visible staging lets the test inspect exactly the vertex data
+	// consumed by each build, without changing the renderer's buffers.
+	f := &accel.frames[slot]
+	if err := f.staging.ensure(g, 3*rayVertexSize+12, rayInput|vk.BufferUsageFlags(vulkan_const.BufferUsageTransferDstBit), true); err != nil {
+		t.Fatal(err)
+	}
+	scene = scene[:1]
+	mesh.dynamic = true
+	record(scene, 1, 1)
+	vertices := (*[3]Vertex)(verts.mapped)
+	vertices[1].Position[0] = 2
+	mesh.geometryRevision++
+	record(scene, 0, 1)
+	if accel.stats.BLASRefits != 1 || (*[3]Vertex)(f.staging.mapped)[1].Position[0] != 2 {
+		t.Fatal("dynamic BLAS did not refit with new vertex data")
+	}
+	record(scene, 0, 0)
+
+	db, err := assets.NewFileDatabase("../editor/editor_embedded_content/editor_content/renderer/spv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	accel.skin = newBuiltinComputeShader(raySkinShader)
+	if err := g.CreateShader(accel.skin, db); err != nil {
+		t.Fatal(err)
+	}
+	mesh.dynamic = false
+	for i := range vertices {
+		vertices[i].JointIds = matrix.Vec4i{0, 1, -1, 2}
+		vertices[i].JointWeights = matrix.Vec4{.5, .25, .125, .125}
+	}
+	pose := &rayPose{world: []matrix.Mat4{matrix.Mat4Identity(), matrix.Mat4Identity()}}
+	pose.world[0][12], pose.world[1][13] = 8, 4
+	scene[0].pose = pose
+	record(scene, 1, 1)
+	if got := (*[3]Vertex)(f.staging.mapped)[1].Position; got != (matrix.Vec3{6, 1, 0}) {
+		t.Fatalf("GPU world pose %v", got)
+	}
+	record(scene, 0, 0)
+	slot = maxFramesInFlight - 1
+	record(scene, 1, 1)
+	slot = 0
+	pose.world[1][14] = 12
+	pose.revision++
+	record(scene, 0, 1)
+	if got := (*[3]Vertex)(f.staging.mapped)[1].Position; got != (matrix.Vec3{6, 1, 3}) || accel.stats.BLASRefits != 1 {
+		t.Fatalf("GPU pose refit %v, %+v", got, accel.stats)
+	}
+	if vertices[1].Position != (matrix.Vec3{2, 0, 0}) {
+		t.Fatal("skinning modified raster vertex data")
+	}
+	record(nil, 0, 0)
+	if len(accel.cache) != 1 || f.palette.handle != nil {
+		t.Fatal("wrong lifetime after first slot retired")
+	}
+	slot = maxFramesInFlight - 1
+	record(nil, 0, 0)
+	if len(accel.cache) != 0 {
+		t.Fatal("last slot retained animated geometry")
+	}
 }

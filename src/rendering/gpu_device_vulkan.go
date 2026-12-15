@@ -358,6 +358,9 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 	}
 	g.geometry.depthPyramid.submitted(g)
 	g.temporal.submitted()
+	if g.rays != nil {
+		g.rays.submitted(g)
+	}
 	for _, state := range g.globalUniforms {
 		if p := state.post; p != nil {
 			p.ready = p.recorded

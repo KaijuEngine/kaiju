@@ -334,6 +334,7 @@ func RunProductionWorker() error {
 		return err
 	}
 	data := LightingTimings(samples)
+	data["rayTracing"] = RayTracingReport(device)
 	if r.Studio != nil && r.Studio.Replay != nil {
 		if err := finishStudioReplay(host, r.Studio.Replay, samples, data, &buf); err != nil {
 			return err
@@ -344,6 +345,21 @@ func RunProductionWorker() error {
 		data["target"], data["display"] = "viewport", *r.Display
 	}
 	return json.NewEncoder(writer).Encode(productionReply{data, buf.Bytes()})
+}
+
+// RayTracingReport describes the latest primary view recording. Its counters
+// are independent of the sampled GPU timing window.
+func RayTracingReport(device *rendering.GPUDevice) Args {
+	s := device.RayTracingStats()
+	return Args{
+		"deviceEnabled": device.LogicalDevice.RayQueriesEnabled(), "dispatched": s.Dispatched,
+		"directionalShadows": s.DirectionalShadows, "localShadows": s.LocalShadows,
+		"contactShadows": s.ContactShadows, "ambientOcclusion": s.AmbientOcclusion, "denoised": s.Denoised,
+		"instances": s.Instances, "animatedInstances": s.AnimatedInstances, "maskedInstances": s.MaskedInstances,
+		"localLights": s.LocalLights, "blasCount": s.BLASCount, "blasBuilds": s.BLASBuilds,
+		"blasRefits": s.BLASRefits, "tlasBuilds": s.TLASBuilds, "accelerationBytes": s.AccelerationBytes,
+		"outputBytes": s.OutputBytes, "historyBytes": s.HistoryBytes, "maskBytes": s.MaskBytes,
+	}
 }
 
 func LightingTimings(samples []rendering.GPUFrameTiming) Args {

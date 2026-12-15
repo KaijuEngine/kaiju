@@ -9,6 +9,7 @@ package rendering
 import (
 	"fmt"
 	"log/slog"
+	"os"
 	"unsafe"
 
 	"kaijuengine.com/platform/profiler/tracing"
@@ -32,7 +33,8 @@ func (g *GPUInstance) setupImpl(window RenderingContainer, app *GPUApplication) 
 		EngineVersion:      engineVersion,
 		ApiVersion:         vulkan_const.ApiVersion11,
 	}
-	g.requestRayQueries = rayTracingRequested() && vk.LoaderSupports12()
+	request := rayTracingRequested() || (app.RequestRayQueries && os.Getenv("KAIJU_RAY_TRACING") == "")
+	g.requestRayQueries = request && vk.LoaderSupports12()
 	if g.requestRayQueries {
 		info.ApiVersion = vulkan_const.ApiVersion12
 	}

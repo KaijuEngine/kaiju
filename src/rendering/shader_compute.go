@@ -19,6 +19,8 @@ func newBuiltinComputeShader(path string) *Shader {
 	var images, imageBinding int
 	var buffers []int
 	switch path {
+	case raySkinShader:
+		name, local, push = "Ray-query skinning", [3]uint32{64, 1, 1}, uint32(unsafe.Sizeof(raySkinPush{}))
 	case "atmosphere.comp.spv":
 		name, local, push = "Volumetric sunlight", [3]uint32{8, 8, 1}, shaftPushBytes
 		images, imageBinding, buffers = 4, 1, []int{2, 3}

@@ -1,6 +1,6 @@
 # Lighting, atmosphere and camera
 
-Games can opt into [hardware ray queries](ray_tracing.md) for contact shadows and ambient occlusion at startup.
+Games can opt into [hardware ray queries](ray_tracing.md) for soft shadows, contact shadows and ambient occlusion at startup.
 
 Open **Lighting** in the editor with a stage loaded. The workspace shares the stage camera. Select **Shadows** to adjust the sun. Use a PBR surface and a directional light with **Casts Shadows** enabled. The first eligible light owns the maps. Changing the sun angles requires **Override stage sun**. It changes the light direction for the view without rewriting the stage entity.
 
@@ -14,6 +14,30 @@ Choose the game default, one platform, the current saved stage, or a stage on on
 | Disabled (`off` or clear Enabled) | — | — | 0 | — | — | — |
 
 Presets replace the complete selected profile, including debug mode and the sun override. Each override is a snapshot. Precedence runs from stage and platform together, to stage, to platform, to game default. Keys use `stageID@platform`, `stageID@` and `@platform`. Supported platforms are `windows`, `linux`, `darwin` and `android`. The debug build and release archive both package the resolved configuration as the asset `lighting.json`. The last stage loaded on the host determines default-view lighting.
+
+## Rays
+
+Choose the platform and stage first. Open **Rays**, check **Enabled**, and select **Base quality**. Changing quality resets the ray controls below it. Clearing **Enabled** preserves custom values. Preview in Lighting, then save and relaunch the game to request hardware support. Unsupported devices keep the raster path. Existing lighting profiles leave ray tracing unconfigured.
+
+The **Rays** footer shows the latest instance counts and local lights. When GPU timestamps are available, it also shows the most recently measured build and effects times. In Lua, `kaiju.render.profile{frames=30}.rayTracing` reports whether the device enabled ray queries (`deviceEnabled`) and the latest primary view ran the effects (`dispatched`). Its counts and buffer sizes describe that recording. Use the timing report for measurements across frames.
+
+| Base quality | Samples | View range | Shadow reach | Local lights | Animated meshes and foliage |
+|---|---:|---:|---:|---|---|
+| Low | 1 | 16 m | 6 m | Off | Off |
+| Medium | 2 | 24 m | 10 m | Up to 4 | On |
+| High | 4 | 48 m | 20 m | Up to 8 | On |
+
+**View range** limits which surfaces receive the effects. **Shadow reach** controls directional ray length. Adjust **Sun radius** in radians and **Light radius** in metres to vary softness. Contact shadows and ambient occlusion have separate reach controls. Samples and maximum lights each accept 1 through 8. When denoising, higher **History** weights give previous frames more influence.
+
+In automation, setting `quality` loads a full preset before other fields are applied. Use `"off"` to disable tracing or `"low"`, `"medium"`, or `"high"` to enable it. Omit `quality` to preserve previous edits. The following draft affects only Windows.
+
+```lua
+kaiju.render.configure{platform="windows", rayTracing={quality="medium", maxLights=2}}
+kaiju.render.configure{platform="windows", rayTracing={historyWeight=.8, aoRadius=.75}}
+local settings = kaiju.render.settings{platform="windows"}
+assert(settings.config.overrides["@windows"].rayTracing.maxLights == 2)
+-- With save permission, call kaiju.render.save{} to persist the draft.
+```
 
 ## Air & fog
 

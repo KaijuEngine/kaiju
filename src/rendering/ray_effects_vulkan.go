@@ -15,37 +15,111 @@ import (
 const rayEffectsShader = "ray_effects.comp.spv"
 
 type rayEffectPush struct {
-	sunlight, ao, camera matrix.Vec4
+	sunlight, ao, camera, shadows, filter matrix.Vec4
 }
 
 const rayPushBytes = uint32(unsafe.Sizeof(rayEffectPush{}))
 
+// Only these native materials write the packed ray receiver energy.
+func rayShadowVariant(fragment string) string {
+	switch fragment {
+	case "pbr.frag.spv", "pbr_opaque.frag.spv", "pbr_masked.frag.spv":
+		return "ray_" + fragment
+	}
+	return ""
+}
+
+// Matches the std140 Lighting block in ray_effects.comp. Compact the selected
+// local lights once per frame rather than scanning all scene lights per pixel.
+type rayLocalLight struct {
+	position, radiation, falloff, cone matrix.Vec4
+}
+
+type rayLighting struct {
+	previous matrix.Mat4
+	depth    matrix.Vec4
+	lights   [MaxLocalLights]rayLocalLight
+}
+
+type rayHistory struct {
+	previous, next, projection matrix.Mat4
+	ready, recorded            bool
+	dst, phase                 int
+}
+
+func (h *rayHistory) resetHistory() { *h = rayHistory{} }
+
+// The editor's stage-main pane renders through the full opaque G-buffer,
+// then blits to a resizable target. Its own projection changes with the pane
+// aspect ratio. The swapchain view's TAA jitter is unrelated to this view.
+func (h *rayHistory) samplePhase(u *GlobalShaderData, temporal *gpuTemporal, target *RenderTarget, denoise bool) int {
+	if target == nil && temporal.active {
+		if temporal.push.valid == 0 {
+			h.resetHistory()
+		}
+		return temporal.phase
+	}
+	if !denoise {
+		return 0
+	}
+	if h.projection != u.Projection {
+		h.resetHistory()
+		h.projection = u.Projection
+	}
+	return h.phase
+}
+
+// History follows graphics queue submission order, not swapchain image order.
+// A skipped frame invalidates the sequence, including on a non-ray view.
+func (h *rayHistory) submitted() {
+	if !h.recorded {
+		h.resetHistory()
+		return
+	}
+	h.ready, h.recorded = true, false
+	h.previous = h.next
+	h.dst ^= 1
+	h.phase = (h.phase + 1) % 8
+}
+
 // The ordinary descriptor pools must work on devices without acceleration
 // structures. Allocate a separate pool and one set per in-flight slot on demand.
 type rayEffects struct {
-	id     ShaderId
-	pool   vk.DescriptorPool
-	sets   [maxFramesInFlight]vk.DescriptorSet
-	output *geometryBlock
+	id       ShaderId
+	pool     vk.DescriptorPool
+	sets     [maxFramesInFlight]vk.DescriptorSet
+	output   *geometryBlock
+	uniforms [maxFramesInFlight]*geometryBlock
+	raw      *geometryBlock
+	history  [2]*geometryBlock
+	rayHistory
+	directional, local, filtered, dispatched bool
+	lightCount                               int
+	historyBytes                             uint64
 
 	// Reuse the storage passed to the native calls on every dispatch.
 	push         rayEffectPush
 	images       [3]vk.DescriptorImageInfo
-	buffer       vk.DescriptorBufferInfo
+	buffers      [6]vk.DescriptorBufferInfo
 	tlas         vk.AccelerationStructureKHR
 	asWrite      vk.WriteDescriptorSetAccelerationStructureKHR
-	writes       [3]vk.WriteDescriptorSet
+	writes       [8]vk.WriteDescriptorSet
 	barrier      vk.MemoryBarrier
 	imageBarrier vk.ImageMemoryBarrier
 	region       vk.BufferImageCopy
 }
 
-func rayEffectBindings() [3]vk.DescriptorSetLayoutBinding {
+func rayEffectBindings() [8]vk.DescriptorSetLayoutBinding {
 	const compute = vk.ShaderStageFlags(vc.ShaderStageComputeBit)
-	return [3]vk.DescriptorSetLayoutBinding{
+	return [8]vk.DescriptorSetLayoutBinding{
 		{Binding: 0, DescriptorType: vc.DescriptorTypeCombinedImageSampler, DescriptorCount: 3, StageFlags: compute},
 		{Binding: 1, DescriptorType: vc.DescriptorTypeAccelerationStructureKHR, DescriptorCount: 1, StageFlags: compute},
 		{Binding: 2, DescriptorType: vc.DescriptorTypeStorageBuffer, DescriptorCount: 1, StageFlags: compute},
+		{Binding: 3, DescriptorType: vc.DescriptorTypeStorageBuffer, DescriptorCount: 1, StageFlags: compute},
+		{Binding: 4, DescriptorType: vc.DescriptorTypeStorageBuffer, DescriptorCount: 1, StageFlags: compute},
+		{Binding: 5, DescriptorType: vc.DescriptorTypeStorageBuffer, DescriptorCount: 1, StageFlags: compute},
+		{Binding: 6, DescriptorType: vc.DescriptorTypeUniformBuffer, DescriptorCount: 1, StageFlags: compute},
+		{Binding: 7, DescriptorType: vc.DescriptorTypeStorageBuffer, DescriptorCount: 1, StageFlags: compute},
 	}
 }
 
@@ -110,6 +184,28 @@ func (e *rayEffects) init(g *GPUDevice, size int) (err error) {
 	if e.output == nil {
 		return errors.New("allocating ray query output")
 	}
+	for i := range count {
+		e.uniforms[i] = allocateGeometryBlock(g, int(unsafe.Sizeof(rayLighting{})), gpu_types.BufferUsageUniformBufferBit,
+			gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
+		if e.uniforms[i] == nil {
+			return errors.New("allocating ray query light uniforms")
+		}
+	}
+	return nil
+}
+
+func (e *rayEffects) initHistory(g *GPUDevice, size int) error {
+	for _, b := range [...]**geometryBlock{&e.raw, &e.history[0], &e.history[1]} {
+		bytes := size
+		if b == &e.raw {
+			bytes /= 2 // raw signal is one packed unorm4x8 per pixel
+		}
+		*b = allocateGeometryBlock(g, bytes, gpu_types.BufferUsageStorageBufferBit, gpu_types.MemoryPropertyDeviceLocalBit)
+		if *b == nil {
+			return errors.New("allocating ray query history")
+		}
+		e.historyBytes += uint64(bytes)
+	}
 	return nil
 }
 
@@ -119,8 +215,15 @@ func (e *rayEffects) destroy(g *GPUDevice) {
 		vk.DestroyDescriptorPool(vk.Device(g.LogicalDevice.Handle), e.pool, nil)
 		g.LogicalDevice.dbg.remove(unsafe.Pointer(e.pool))
 	}
-	if e.output != nil {
-		e.output.destroy(g)
+	for _, b := range [...]*geometryBlock{e.output, e.raw, e.history[0], e.history[1]} {
+		if b != nil {
+			b.destroy(g)
+		}
+	}
+	for _, b := range e.uniforms {
+		if b != nil {
+			b.destroy(g)
+		}
 	}
 	if e.id.compModule.IsValid() {
 		g.releaseShaderHandle(e.id)
@@ -153,10 +256,15 @@ func rayPush(u *GlobalShaderData, settings RayTracingSettings, phase int) rayEff
 		return p // Preserve the raster debug views.
 	}
 	p.camera = u.CameraPosition.AsVec3().AsVec4WithW(settings.MaxDistance)
-	if settings.ContactShadows && settings.ContactDistance > 0.001 {
+	if settings.DirectionalShadows && settings.ShadowDistance > .001 || settings.ContactShadows && settings.ContactDistance > 0.001 {
 		idx := int(u.SceneSunRadiance[3]) - 1
-		if idx >= 0 && idx < len(u.LightInfos) && u.LightInfos[idx].Direction.Length() > 0 {
-			p.sunlight = u.LightInfos[idx].Direction.Negative().Normal().AsVec4WithW(settings.ContactDistance)
+		if idx >= 0 && idx < len(u.LightInfos) && u.LightInfos[idx].Type == int32(LightTypeDirectional) && u.LightInfos[idx].Direction.Length() > 0 {
+			p.sunlight = u.LightInfos[idx].Direction.Negative().Normal().AsVec4WithW(0)
+			if settings.DirectionalShadows {
+				p.shadows[0] = settings.ShadowDistance
+			} else {
+				p.sunlight[3] = settings.ContactDistance
+			}
 		}
 	}
 	if settings.AmbientOcclusion && settings.AORadius > 0.001 && settings.AOStrength > 0 {
@@ -173,7 +281,50 @@ func rayPush(u *GlobalShaderData, settings RayTracingSettings, phase int) rayEff
 	return p
 }
 
+// Mutate the mapped view slot only after successful resource setup. A negative
+// farPlane asks the ray-aware PBR variant to hand off the near-field shadow,
+// with a smooth transition back to CSM over the last 10% of MaxDistance.
+func (e *rayEffects) prepareLights(u *GlobalShaderData, lights *viewLights, settings RayTracingSettings, data *rayLighting) {
+	e.directional = e.push.shadows[0] > .001
+	e.lightCount = 0
+	if e.directional {
+		u.LightInfos[int(u.SceneSunRadiance[3])-1].FarPlane = -settings.MaxDistance
+	}
+	if settings.LocalShadows {
+		for i := range lights.count {
+			if e.lightCount >= settings.MaxLights {
+				break
+			}
+			l := &u.LightInfos[i]
+			if !lights.values[i].CastsShadows() || l.ShadowIndex >= 0 || l.Intensity <= 0 ||
+				(l.Type != int32(LightTypePoint) && l.Type != int32(LightTypeSpot)) {
+				continue
+			}
+			radius := matrix.Float(0)
+			if u.ClusterParams[0] > 0 {
+				radius = l.ClusterRange
+			}
+			dst := &data.lights[e.lightCount]
+			dst.position = l.Position.AsVec4WithW(radius)
+			dst.radiation = l.Diffuse.Scale(l.Intensity).AsVec4WithW(l.Constant)
+			dst.falloff = matrix.Vec4{l.Linear, l.Quadratic, l.Cutoff, l.OuterCutoff}
+			dst.cone = matrix.Vec4{}
+			if l.Type == int32(LightTypeSpot) && l.Direction.Length() > 0 {
+				dst.cone = l.Direction.Normal().AsVec4WithW(1)
+			}
+			l.FarPlane = -settings.MaxDistance
+			e.lightCount++
+		}
+	}
+	e.local = e.lightCount > 0
+	e.push.shadows[1] = settings.SunRadius
+	e.push.shadows[2] = settings.LocalRadius
+	e.push.shadows[3] = matrix.Float(max(1, min(8, settings.Samples)))
+	e.push.filter[0] = matrix.Float(e.lightCount)
+}
+
 func (e *rayEffects) record(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView, textures []*Texture, tlas vk.AccelerationStructureKHR, settings RayTracingSettings) error {
+	e.dispatched, e.filtered, e.recorded = false, false, false
 	if tlas == nil || !rayEffectsCompatible(g.LogicalDevice.renderPassCache["opaque"], textures) {
 		return errors.New("ray queries require a TLAS and compatible opaque G-buffer")
 	}
@@ -183,19 +334,16 @@ func (e *rayEffects) record(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView,
 		return errors.New("missing ray query view uniforms")
 	}
 	u := (*GlobalShaderData)(state.mapped[slot])
-	phase := 0
-	if g.temporal.active {
-		phase = g.temporal.phase
-	}
+	phase := e.samplePhase(u, &g.temporal, g.rays.target, settings.Denoise)
 	e.push = rayPush(u, settings, phase)
-	if e.push.sunlight[3] == 0 && e.push.ao[0] == 0 {
+	if e.push.camera[3] == 0 || e.push.sunlight[3] == 0 && e.push.shadows[0] == 0 && e.push.ao[0] == 0 && !settings.LocalShadows {
 		return nil
 	}
 	color := textures[0]
 	w, h := uint32(color.Width), uint32(color.Height)
 	size := uint64(w) * uint64(h) * 8
 	limits := &g.PhysicalDevice.Properties.Limits
-	if w == 0 || h == 0 || size > uint64(limits.MaxStorageBufferRange) || (w+7)/8 > limits.MaxComputeWorkGroupCount[0] ||
+	if w == 0 || h == 0 || limits.MaxPerStageDescriptorStorageBuffers < 5 || size > uint64(limits.MaxStorageBufferRange) || (w+7)/8 > limits.MaxComputeWorkGroupCount[0] ||
 		(h+7)/8 > limits.MaxComputeWorkGroupCount[1] || !g.PhysicalDevice.FindGraphicsFamiliy().IsCompute {
 		return errors.New("ray query dispatch exceeds device limits")
 	}
@@ -207,13 +355,35 @@ func (e *rayEffects) record(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView,
 	if e.output.capacity != int(size) || e.sets[slot] == nil {
 		return errors.New("ray query output does not match current swapchain")
 	}
+	if settings.Denoise && e.raw == nil {
+		if err := e.initHistory(g, int(size)); err != nil {
+			return err
+		}
+	}
 	// Only after all fallible setup, replace screen-space terms to avoid
 	// double darkening. The host-coherent view slot has not yet been submitted.
-	if e.push.sunlight[3] > 0 {
+	data := (*rayLighting)(unsafe.Pointer(&e.uniforms[slot].mapped[0]))
+	e.prepareLights(u, &state.lights, settings, data)
+	if !e.directional && !e.local && e.push.sunlight[3] == 0 && e.push.ao[0] == 0 {
+		return nil
+	}
+	if e.directional || e.push.sunlight[3] > 0 {
 		u.SceneIndirect[3] = 0
 	}
 	if e.push.ao[0] > 0 {
 		u.SceneIndirect[1] = 0
+	}
+	e.push.ao[2] = matrix.Float(phase)
+	e.filtered, e.dispatched = settings.Denoise, true
+	if e.filtered {
+		data.previous = e.previous
+		data.depth = matrix.Vec4{-u.View[2], -u.View[6], -u.View[10], -u.View[14]}
+		if e.ready && u.CameraPosition[3] == 0 {
+			e.push.filter[1] = settings.HistoryWeight
+		}
+		e.push.filter[2] = 1
+		e.next = matrix.Mat4Multiply(u.View, u.Projection)
+		e.ready, e.recorded = false, true
 	}
 	set := e.sets[slot]
 	for i := range e.images {
@@ -223,15 +393,22 @@ func (e *rayEffects) record(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView,
 	e.asWrite = vk.WriteDescriptorSetAccelerationStructureKHR{
 		SType: vc.StructureTypeWriteDescriptorSetAccelerationStructureKHR, AccelerationStructureCount: 1, PAccelerationStructures: &e.tlas,
 	}
-	e.buffer = bufferInfo(vk.Buffer(e.output.buffer.Handle), vk.DeviceSize(size))
 	e.writes[0] = prepareSetWriteImage(set, e.images[:], 0, false)
 	e.writes[1] = vk.WriteDescriptorSet{
 		SType: vc.StructureTypeWriteDescriptorSet, PNext: unsafe.Pointer(&e.asWrite), DstSet: set, DstBinding: 1,
 		DescriptorType: vc.DescriptorTypeAccelerationStructureKHR, DescriptorCount: 1,
 	}
-	e.writes[2] = vk.WriteDescriptorSet{
-		SType: vc.StructureTypeWriteDescriptorSet, DstSet: set, DstBinding: 2, DescriptorType: vc.DescriptorTypeStorageBuffer,
-		DescriptorCount: 1, PBufferInfo: &e.buffer,
+	for i, b := range [...]*geometryBlock{e.output, e.raw, e.history[e.dst^1], e.history[e.dst], e.uniforms[slot]} {
+		if b == nil {
+			b = e.output // disabled filter bindings are statically referenced
+		}
+		e.buffers[i] = bufferInfo(vk.Buffer(b.buffer.Handle), vk.DeviceSize(b.capacity))
+	}
+	e.buffers[5] = g.rays.maskBuffer(slot)
+	for i, b := range rayEffectBindings() {
+		if i >= 2 {
+			e.writes[i] = prepareSetWriteBuffer(set, e.buffers[i-2:i-1], uint32(i), b.DescriptorType)
+		}
 	}
 	vk.UpdateDescriptorSets(vk.Device(g.LogicalDevice.Handle), uint32(len(e.writes)), &e.writes[0], 0, nil)
 	const compute = vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit)
@@ -245,6 +422,13 @@ func (e *rayEffects) record(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView,
 	vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointCompute, layout, 0, 1, &e.sets[slot], 0, nil)
 	vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vc.ShaderStageComputeBit), 0, rayPushBytes, unsafe.Pointer(&e.push))
 	vk.CmdDispatch(cmd, (w+7)/8, (h+7)/8, 1)
+	if e.filtered {
+		e.barrier.SrcAccessMask = vk.AccessFlags(vc.AccessShaderWriteBit)
+		vk.CmdPipelineBarrier(cmd, compute, compute, 0, 1, &e.barrier, 0, nil, 0, nil)
+		e.push.filter[2] = 2
+		vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vc.ShaderStageComputeBit), 0, rayPushBytes, unsafe.Pointer(&e.push))
+		vk.CmdDispatch(cmd, (w+7)/8, (h+7)/8, 1)
+	}
 
 	// Resolve packed RGBA16F into opaque.color before temporal AA, metering and composition.
 	ib := &e.imageBarrier
@@ -260,7 +444,7 @@ func (e *rayEffects) record(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView,
 		ImageSubresource: vk.ImageSubresourceLayers{AspectMask: vk.ImageAspectFlags(vc.ImageAspectColorBit), LayerCount: 1},
 		ImageExtent:      vk.Extent3D{Width: w, Height: h, Depth: 1},
 	}
-	vk.CmdCopyBufferToImage(cmd, e.buffer.Buffer, ib.Image, ib.NewLayout, 1, &e.region)
+	vk.CmdCopyBufferToImage(cmd, e.buffers[0].Buffer, ib.Image, ib.NewLayout, 1, &e.region)
 	ib.OldLayout, ib.NewLayout = ib.NewLayout, ib.OldLayout
 	ib.SrcAccessMask, ib.DstAccessMask = ib.DstAccessMask, ib.SrcAccessMask
 	vk.CmdPipelineBarrier(cmd, transfer, compute|vk.PipelineStageFlags(vc.PipelineStageFragmentShaderBit), 0, 0, nil, 0, nil, 1, ib)

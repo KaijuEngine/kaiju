@@ -149,6 +149,7 @@ func (b *batch) lightingCall(name string, a Args) (any, error) {
 		Atmosphere  Args   `json:"atmosphere"`
 		Reflections Args   `json:"reflections"`
 		Post        Args   `json:"post"`
+		RayTracing  Args   `json:"rayTracing"`
 	}
 	if err := decodeLighting(a, &opts); err != nil {
 		return nil, err
@@ -177,12 +178,27 @@ func (b *batch) lightingCall(name string, a Args) (any, error) {
 	if opts.Skylight != nil && p.Skylight.Resolution == 0 {
 		p.Skylight = lighting.SkyPreset("balanced")
 	}
+	if len(opts.RayTracing) > 0 {
+		if quality, ok := opts.RayTracing["quality"].(string); ok {
+			preset, err := lighting.RayTracingPreset(quality)
+			if err != nil {
+				return nil, err
+			}
+			p.RayTracing = preset
+		} else if p.RayTracing == (lighting.RayTracing{}) {
+			p.RayTracing, _ = lighting.RayTracingPreset("medium")
+			p.RayTracing.Enabled = false
+		} else if p.RayTracing.Quality == "off" && opts.RayTracing["enabled"] == true {
+			p.RayTracing.Quality = "medium"
+		}
+	}
 	for _, block := range []struct {
 		key   string
 		patch Args
 		dst   any
 	}{
 		{"shadows", opts.Shadows, &p}, {"skylight", opts.Skylight, &p.Skylight},
+		{"rayTracing", opts.RayTracing, &p.RayTracing},
 		{"atmosphere", opts.Atmosphere, &p.Atmosphere}, {"reflections", opts.Reflections, &p.Reflections}, {"post", opts.Post, &p.Post},
 	} {
 		if err := patchLighting(block.key, block.patch, block.dst); err != nil {
@@ -293,9 +309,11 @@ func lightingReport(p lighting.Profile) profileReport {
 
 const environmentHelp = `New sections accept partial edits. Example:
 kaiju.render.configure{
+ rayTracing={quality="medium",enabled=true,directionalShadows=true,localShadows=true,contactShadows=true,ambientOcclusion=true,animated=true,foliage=true,denoise=true,samples=2,maxLights=4,maxDistance=24,shadowDistance=10,sunRadius=.008,localRadius=.06,historyWeight=.85,contactDistance=.35,aoRadius=1,aoStrength=.75},
  atmosphere={enabled=true,clock=true,hour=16,daySeconds=0,air=1,haze=1,strength=1,fogDensity=.002,fogHeight=0,fogFalloff=.03,fogStart=5,fogColor={.34,.43,.54},shafts=.5,samples=8,volumes={{center={0,1,0},radius=7,color={.4,.5,.6},density=.02}}},
  reflections={enabled=true,intensity=1,rotation=0,normalFilter=.5,foliage=.45,probes={{center={1,2,3},radius=4,intensity=1,rotation=0}}},
  post={enabled=true,autoExposure=false,toneMap="neutral",exposure=1,bloom=.1,threshold=1,saturation=1,contrast=1,vignette=.15,tint={1,1,1},lutStrength=1,volumes={{center={0,1,0},radius=4,exposure=1.5,saturation=.8,tint={1,.94,.85}}}}}
+Ray tracing quality (off, low, medium, high) resets ray settings before overrides. Omit quality to patch individual fields. Save and relaunch to request hardware support.
 Up to 4 fog volumes, 2 reflection probes and 2 post volumes. Use {} to skip a slot, radius=0 to disable. Use render.environment and render.lut to import maps. Tone maps are aces, neutral and reinhard.`
 
 var lightMethods = []method{
@@ -305,5 +323,5 @@ var lightMethods = []method{
 	table("render.configure", session.Draft, "kaiju.render.configure{preset='balanced',shadows={near=44,distance=320,memoryMiB=64,enabled=true,cache=true,stable=false,minRadius=18,detail=0.65,blend=0.1,contact=0.2,pages=0,overrideSun=true,azimuth=45,elevation=35,debug='cascades'}}. Also accepts skylight={mode='dynamic',distance=24,resolution=32,interval=1,color={1,1,1},intensity=1,strength=.85,transmission=.72,indoor=.18,outdoor=1,screenRadius=1.2,screenStrength=.9,debug='off'}. Modes off/dynamic/static/baked, debug off/sky_visibility/bent_normals/occlusion. Optional stage=true, platform='windows', remove=true. Presets off/performance/balanced/ultra. Preview until saved. "+environmentHelp, (*batch).lightingCall),
 	table("render.bake", session.Draft, "kaiju.render.bake{center={0,0,0}} bakes world visibility into the current stage override and selects baked mode. Optional platform, remove=true. Use render.save to persist.", (*batch).lightingCall),
 	table("render.save", session.Save, "kaiju.render.save{} commits lighting to the project. Requires save permission.", (*batch).lightingCall),
-	table("render.profile", session.Read, "kaiju.render.profile{frames=16} measures production Vulkan frames. In the editor samples the active viewport after preview commit.", (*batch).lightingCall),
+	table("render.profile", session.Read, "kaiju.render.profile{frames=16} measures production Vulkan frames. In the editor samples the active viewport after preview commit. rayTracing reports deviceEnabled, dispatched, effects, geometry and memory for the latest primary view.", (*batch).lightingCall),
 }

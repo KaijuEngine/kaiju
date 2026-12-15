@@ -12,6 +12,7 @@ import (
 )
 
 var toneMaps = []string{"aces", "reinhard", "neutral"}
+var rayQualities = []string{"low", "medium", "high"}
 
 // Bind the markup and edits to the same fields on a temporary profile copy.
 // Only the currently selected volume in each tab needs a set of controls.
@@ -39,10 +40,11 @@ func control(id, label string, value any) field {
 	return field{ID: id, Label: label, Kind: kind, value: value}
 }
 
-func (w *Workspace) environmentForms(p *lighting.Profile) [3]form {
+func (w *Workspace) environmentForms(p *lighting.Profile) [4]form {
 	a, r, c := &p.Atmosphere, &p.Reflections, &p.Post
+	rt := &p.RayTracing
 	fog, probe, grade := &a.Volumes[w.slots[0]], &r.Probes[w.slots[1]], &c.Volumes[w.slots[2]]
-	return [3]form{
+	return [4]form{
 		{"atmosphere", "Air & fog", "Fog", len(a.Volumes), []field{
 			{Kind: "heading", Label: "Atmosphere"},
 			control("airEnabled", "Enabled", &a.Enabled),
@@ -106,14 +108,52 @@ func (w *Workspace) environmentForms(p *lighting.Profile) [3]form {
 			control("localSaturation", "Saturation", &grade.Saturation),
 			control("localTint", "Tint RGB", &grade.Tint),
 		}},
+		{"rayTracing", "Rays", "", 0, []field{
+			{Kind: "heading", Label: "Hardware ray tracing"},
+			control("rayEnabled", "Enabled", &rt.Enabled),
+			control("rayQuality", "Base quality", &rt.Quality),
+			{Kind: "help", Label: "Changing quality resets the values below. Save and relaunch to request ray tracing on supported GPUs."},
+			control("rayMaxDistance", "View range (m)", &rt.MaxDistance),
+			control("raySamples", "Samples (1–8)", &rt.Samples),
+			control("rayAnimated", "Animated meshes", &rt.Animated),
+			control("rayFoliage", "Foliage", &rt.Foliage),
+			{Kind: "heading", Label: "Soft shadows"},
+			control("rayDirectional", "Directional lights", &rt.DirectionalShadows),
+			control("rayShadowDistance", "Shadow reach (m)", &rt.ShadowDistance),
+			control("raySunRadius", "Sun radius (rad)", &rt.SunRadius),
+			control("rayLocal", "Local lights", &rt.LocalShadows),
+			control("rayMaxLights", "Max lights (1–8)", &rt.MaxLights),
+			control("rayLocalRadius", "Light radius (m)", &rt.LocalRadius),
+			{Kind: "heading", Label: "Contact and ambient occlusion"},
+			control("rayContact", "Contact shadows", &rt.ContactShadows),
+			control("rayContactDistance", "Contact reach (m)", &rt.ContactDistance),
+			control("rayAO", "Ambient occlusion", &rt.AmbientOcclusion),
+			control("rayAORadius", "AO radius (m)", &rt.AORadius),
+			control("rayAOStrength", "AO strength", &rt.AOStrength),
+			{Kind: "heading", Label: "Filtering"},
+			control("rayDenoise", "Denoise", &rt.Denoise),
+			control("rayHistory", "History (0–0.98)", &rt.HistoryWeight),
+		}},
 	}
 }
 
-func (w *Workspace) refreshEnvironment(p *lighting.Profile) {
+// Show editable defaults without opting in or dirtying a legacy profile.
+func editableRays(r lighting.RayTracing) lighting.RayTracing {
+	if r == (lighting.RayTracing{}) {
+		r, _ = lighting.RayTracingPreset("off")
+	}
+	if r.Quality == "off" {
+		r.Quality = "medium"
+	}
+	return r
+}
+
+func (w *Workspace) refreshEnvironment(p lighting.Profile) {
+	p.RayTracing = editableRays(p.RayTracing)
 	set := func(id string, x matrix.Float) {
 		w.el(id).UI.ToInput().SetTextWithoutEvent(strconv.FormatFloat(float64(x), 'f', -1, 32))
 	}
-	for _, panel := range w.environmentForms(p) {
+	for _, panel := range w.environmentForms(&p) {
 		for _, f := range panel.Fields {
 			switch v := f.value.(type) {
 			case *matrix.Float:
@@ -133,6 +173,8 @@ func (w *Workspace) refreshEnvironment(p *lighting.Profile) {
 						state = "baked"
 					}
 					w.el(f.ID + "State").InnerLabel().SetText(f.Label + " · " + state)
+				} else if f.ID == "rayQuality" {
+					w.el(f.ID).UI.ToSelect().PickOptionWithoutEvent(slices.Index(rayQualities, *v))
 				} else {
 					w.el(f.ID).UI.ToSelect().PickOptionWithoutEvent(slices.Index(toneMaps, *v))
 				}
@@ -187,6 +229,20 @@ func (w *Workspace) readField(f field) error {
 func (w *Workspace) editEnvironment(id string) {
 	w.invalid = true
 	p := w.config.Resolve(w.scope())
+	if id == "rayTracing" {
+		r := editableRays(p.RayTracing)
+		if quality := w.el("rayQuality").UI.ToSelect().Value(); quality != r.Quality {
+			preset, err := lighting.RayTracingPreset(quality)
+			if err != nil {
+				w.status(err.Error())
+				return
+			}
+			preset.Enabled = r.Enabled
+			p.RayTracing = preset
+			w.change(p, false)
+			return
+		}
+	}
 	for _, panel := range w.environmentForms(&p) {
 		if id != panel.ID {
 			continue

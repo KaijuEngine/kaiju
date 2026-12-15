@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"kaijuengine.com/automation/session"
+	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/editor/editor_workspace/vfx_workspace"
 	"kaijuengine.com/rendering"
 )
@@ -97,6 +98,7 @@ func (l *liveAdapter) profileGPU(ctx context.Context, a session.Args, vfx bool) 
 	result := session.Args{"frame": summarize(frames), "passes": report, "skippedFrames": skipped, "droppedPasses": dropped,
 		"measurement": "Completed Vulkan timestamps across editor views. Passes may overlap. Shared transparency includes non-VFX draws."}
 	if !vfx {
+		result["rayTracing"] = automation.RayTracingReport(gpu)
 		result["measurement"] = "Completed Vulkan timestamps across editor views. Shadow counters are totals for sampled frames."
 		result["skyUpdated"], result["skyUploadBytes"], result["skyBufferBytes"] = probes, upload, skyBytes
 		result["pages"], result["fullCascades"], result["cachedCascades"], result["deferredCascades"] = pages, full, cached, deferred

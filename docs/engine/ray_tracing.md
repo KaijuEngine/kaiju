@@ -1,8 +1,34 @@
 # Optional hardware ray queries
 
-Kaiju can trace contact shadows toward the first shadow-casting directional light and ambient occlusion around visible surfaces. Games opt in at startup. Leave these settings unset for the existing raster renderer.
+Kaiju uses Vulkan ray queries for soft directional, point and spot shadows, contact shadows and ambient occlusion (AO). Games use raster lighting by default.
 
 ## Enable in a game
+
+In [Lighting → Rays](lighting.md#rays), select a platform and optionally a stage, enable the effect and choose Low, Medium or High. Save and relaunch the game. The editor requests device support at startup so the main stage pane can preview changes live. A game requests support when a reachable profile on its platform needs it or when its startup settings request it. Profiles for other platforms do not cause a device upgrade.
+
+For a code-only game, start with a preset and customize it before device creation.
+
+```go
+import (
+    "kaijuengine.com/rendering"
+    "kaijuengine.com/rendering/lighting"
+)
+
+func init() {
+    profile, err := lighting.RayTracingPreset("medium")
+    if err != nil {
+        panic(err)
+    }
+    settings := rendering.RayTracingProfile(profile)
+    settings.MaxLights = 2
+    settings.SunRadius = 0.005
+    rendering.SetRayTracingDefaults(settings)
+}
+```
+
+An explicit view profile, including a disabled one, overrides game defaults. A legacy profile leaves defaults intact. An environment override takes precedence over both. Changing stages or enabling a different profile in a running game requires that the device was created with ray support. The engine retires the previous stage's ray buffers once the in-flight frames finish.
+
+### Short-range effects only
 
 Call `rendering.SetRayTracingDefaults` before the engine creates a window. A game package initializer works. By the time `Launch` runs the Vulkan device already exists.
 
@@ -21,18 +47,19 @@ func init() {
 }
 ```
 
-The example shows the defaults returned by the helper. Set either boolean to false to omit that effect. Both false disables the feature. Radii and the receiver cutoff use world units. Strength is in (0, 1]. Nonpositive or nonfinite values, radii below 0.01 and strengths above 1 use the corresponding defaults. Changes apply on the next device creation.
+The example shows the defaults returned by the helper. Set either boolean to false to omit that effect. With this helper, clearing both booleans disables the feature. Radii and the receiver cutoff use world units. Strength is in (0, 1]. Nonpositive or nonfinite values, radii below 0.01 and strengths above 1 use the corresponding defaults. Changes apply on the next device creation.
 
 For a launch override set `KAIJU_RAY_TRACING` before starting the game.
 
 | Value | Result |
 | --- | --- |
-| Unset or empty | Use the game's settings, off unless requested |
+| Unset or empty | Use the applicable profile or game defaults |
 | `0` or `off` | Force raster lighting |
-| `1` or `auto` | Request both effects with the default distances and strength |
+| `1` or `auto` | Request contact shadows and AO at the short-range defaults |
 | `contact` or `ao` | Request just that effect with defaults |
+| `low`, `medium`, `high` | Request a production preset from the [quality table](lighting.md#rays) |
 
-Other nonempty values disable ray tracing. This is a game startup option. The Lighting workspace still controls raster lighting.
+Other nonempty values disable ray tracing.
 
 ## Check the result
 
@@ -42,17 +69,27 @@ enabled := device.LogicalDevice.RayQueriesEnabled()
 stats := device.RayTracingStats()
 ```
 
-`enabled` reports successful device negotiation. Read `stats` after rendering. It reports the latest recorded scene's instance count, unique bottom-level acceleration structures (BLAS), new BLAS builds, top-level builds or refits, allocated acceleration buffer bytes across all slots, output bytes and which effects were dispatched. These counters exclude driver-private allocations. Use `SetGPUTimingEnabled(true)` and `GPUTiming()` to inspect the completed `ray_build` and `ray_effects` pass intervals. The build interval includes synchronization and can be near zero on a cache hit.
+`enabled` reports successful device negotiation. Read `stats` after rendering. It reports the latest recorded scene's instance count, unique bottom-level acceleration structures (BLAS), new BLAS builds, top-level builds or refits, allocated acceleration buffer bytes across all slots, output bytes and which effects were dispatched. `AnimatedInstances` and `BLASRefits` track deformation. `MaskedInstances` counts foliage placements. `MaskBytes` is the packed mask payload for one slot. `HistoryBytes` includes the raw visibility signal and both history buffers. These counters exclude driver-private allocations. Use `SetGPUTimingEnabled(true)` and `GPUTiming()` to inspect the completed `ray_build` and `ray_effects` pass intervals. The build interval includes synchronization and can be near zero on a cache hit.
 
 An opt-in launch negotiates Vulkan 1.2 on a compatible 64-bit system with buffer device addresses, KHR acceleration structures, deferred host operations and ray queries. Unsupported adapters retain raster lighting. A failed optional device creation retries with the normal extensions. Incompatible G-buffer layouts, shader failures and allocation errors leave raster lighting in place and log a warning. The renderer retries after swapchain recreation. A launch with the feature off keeps Vulkan 1.1, skips ray-query procedure lookup, uses the original mesh buffer flags and allocates no ray scene, acceleration buffers, output buffer, descriptor pool or compute pipeline.
 
 ## Scope and tradeoffs
 
-- The primary swapchain view traces one short sun ray and four cosine-weighted AO rays per eligible pixel when both effects apply. It resolves into the opaque HDR buffer before temporal AA and post-processing. With TAA enabled the AO sample directions rotate. There is no dedicated denoiser.
-- Effects fade over the last 10% of the receiver range. The corresponding screen-space terms are disabled for a dispatch to avoid applying them twice, including beyond that range. The existing directional cascades remain active. AO uses the packed PBR ambient share when available and estimates half the radiance otherwise. This is an approximation on composed lighting.
-- Solid stock PBR meshes, rigid transforms and static placement fields contribute. The scene includes nearby off-camera geometry and uses the same radial detail bands as the camera. Spatial sections use the whole mesh once. Virtual meshes use the pinned root geometry, so fine streamed details can differ. Skinned, dynamic, masked, transparent and custom displaced geometry does not contribute as ray casters. Ordinary PBR triangles are treated as solid. `SkipShadows` controls the raster cascades.
-- A unique mesh shares a BLAS across placements. A transform change can refit the current frame slot's top-level structure. Unchanged placements reuse the built structures. Scene capture reads the immutable spatial index independently of the current raster page selection. Larger cutoffs increase CPU work, memory and rebuild cost. Camera cuts can briefly cost substantially more than steady motion.
-- If no nearby geometry qualifies, no ray pass runs and the existing lighting applies. Offscreen render targets and isolated UI views retain their original rendering.
+### Lighting
+
+The primary game view or main editor stage pane resolves into opaque HDR color before temporal AA and post-processing. Other offscreen views and isolated UI keep raster lighting. Without nearby casters the pass is skipped. Effects fade over the last 10% of the receiver range. Dispatch replaces the corresponding screen-space terms to avoid applying them twice.
+
+- Set **Casts Shadows** on the lights. The first eligible directional light uses disk samples out to **Shadow reach**, then blends back to cascaded shadows near the receiver cutoff. A full directional shadow takes priority over a contact ray for the same sun. A caster beyond the ray reach may be absent from the near-field result.
+- Point and spot lights trace toward their source, with softness controlled by **Light radius**. The first eligible shadow-casting lights without a raster shadow map participate, up to **Max lights**. Other lights keep their existing lighting. A zero radius needs only one ray.
+- Stock PBR variants store six-bit shares of directional and local luminance in the existing G-buffer. Overlapping local lights share a visibility term weighted by their incident diffuse contribution. Colored or glossy lights can therefore lose tint accuracy. AO uses four hemisphere rays and the packed ambient share when available, otherwise an estimate of half the radiance.
+- **Denoise** combines nearby samples on compatible surfaces, reprojects history using the previous camera, rejects depth and normal mismatches and clamps old values to the current neighborhood. The history advances only on submission. Camera resets, view changes, profile changes and skipped frames invalidate it. Call `view.ResetTemporalHistory()` on a cut. Fast-moving objects can retain some noise because reprojection has no per-object motion vectors. The filter uses 20 bytes per pixel plus the 8-byte HDR resolve.
+
+### Geometry
+
+- Solid stock PBR meshes, rigid transforms and static placements contribute, including nearby off-camera geometry. Static fields use the camera's radial detail bands. Virtual meshes use the pinned root geometry, so finer streamed details can differ. `SkipShadows` controls the raster cascades.
+- Placements share a bottom-level structure per immutable mesh and opacity class. Rigid motion updates the top-level structure. **Animated meshes** also enables dynamic vertex buffers and skinned PBR casters. GPU skinning uses the captured world-space joint palette. Each in-flight slot can refit its own deformed geometry without modifying a previous pose.
+- **Foliage** includes rigid and static `pbr_masked` triangles within a camera-centered box of up to 12 m per axis in each direction. The shader interpolates UV0 at the candidate hit and tests the nearest repeating base-level RGBA8 alpha bit at 0.5. This assumes white vertex and material alpha. Mip filtering, compressed alpha, skinned cutouts, transparency and custom shader displacement are outside this approximation. Only nearby mesh and texture combinations enter the mask buffer.
+- Larger view and shadow distances increase capture, memory and build costs. Camera cuts and new geometry can take considerably longer than a settled frame.
 
 ## Test and benchmark
 
@@ -67,13 +104,22 @@ go test -tags="debug,editor,filedrop,rawsrc" ./integration_testing ./editor/proj
 go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
 Set-Location ..
 $env:KAIJU_VULKAN_VALIDATION = "1"
+$env:KAIJU_RAY_TRACING = ""
+.\kaijuengine.com.exe -integrationtest=lighting-workspace
+.\kaijuengine.com.exe -integrationtest=ray-profile
+$env:KAIJU_RAY_TRACING = "0"
+.\kaijuengine.com.exe -integrationtest=ray-profile
+$env:KAIJU_RAY_TRACING = "medium"
+.\kaijuengine.com.exe -integrationtest=ray-local
+.\kaijuengine.com.exe -integrationtest=ray-foliage
+.\kaijuengine.com.exe -integrationtest=ray-motion
 $env:KAIJU_RAY_TRACING = "contact"
 .\kaijuengine.com.exe -integrationtest=ray-motion
 $env:KAIJU_RAY_TRACING = "ao"
 .\kaijuengine.com.exe -integrationtest=ray-motion
 ```
 
-The motion test disables raster shadow casting on both objects, measures the stationary wall before and after rigid motion, removes the sphere and checks the settled scene. It requires a supported adapter.
+The profile test switches from a raster stage to a stage with a platform-specific override and back twice. The workspace test exercises the saved profile in the editor pane. The motion tests disable raster shadow casting, measure the stationary wall before and after rigid motion and check that a cutout lets light through. The enabled tests require a supported adapter.
 
 For [Jungle Ruins](jungle_ruins_gpu_profile.md), run the same executable with each mode and a distinct output directory. Compare disabled launches against a pre-change executable with `junglecheck`. Keep validation and image capture separate from timing runs.
 
@@ -85,19 +131,53 @@ $env:KAIJU_HIZ_CURRENT = "adaptive"
 $env:KAIJU_GPU_STATS = "0"
 $env:KAIJU_JUNGLE_REQUIRE_ZERO = "1"
 $env:KAIJU_VULKAN_VALIDATION = "0"
-foreach ($mode in "0", "1") {
+foreach ($mode in "0", "medium") {
     $env:KAIJU_RAY_TRACING = $mode
     $env:KAIJU_JUNGLE_OUTPUT = "$PWD\.cache\jungle-rays\$mode"
     .\kaijuengine.com.exe -integrationtest=jungle-traversal
     if ($LASTEXITCODE) { throw "Traversal failed" }
     $report = Get-Content -Raw "$env:KAIJU_JUNGLE_OUTPUT\traversal-report.json" | ConvertFrom-Json
     $active = @($report.Frames | Where-Object { $_.RayTracing.Dispatched })
-    if (!$report.Complete -or ($mode -eq "1") -ne ($active.Count -gt 0)) { throw "Unexpected ray coverage" }
+    if (!$report.Complete -or ($mode -eq "medium") -ne ($active.Count -gt 0)) { throw "Unexpected ray coverage" }
     if ($active.Count) { $active.GPU | Measure-Object RayEffectsMS, RayBuildMS -Average -Maximum }
 }
 ```
 
-## Jungle Ruins results
+Check the two completed reports from the repository root. The report test requires a supported device. It checks the disabled path, ray coverage, history and output sizes, foliage, aerial fallback, camera return and idle allocations.
+
+```powershell
+$env:KAIJU_JUNGLE_RASTER_RUN = "$PWD\.cache\jungle-rays\0"
+$env:KAIJU_JUNGLE_MEDIUM_RUN = "$PWD\.cache\jungle-rays\medium"
+Set-Location src
+go test -tags="debug,editor,filedrop,rawsrc" ./integration_testing -run TestJungleRayReports -count=1 -v
+```
+
+## Production lighting results
+
+The 1920 × 1080 Jungle Ruins traversal used the same Ryzen 9 7900X, RTX 4080 SUPER and Go 1.27.0 as the earlier measurements below. All builds used debug, editor, filedrop and rawsrc tags. Phase 3 and the previous commit were built with CGO disabled. Each launch used the same cooked textures, 24 logical processors, adaptive Hi-Z, temporal AA and no pacing or validation. Each warmed up for 180 frames, recorded 360 idle frames and visited 144 poses. GPU and wall times overlap.
+
+The first four rows show the median of three launches for each metric. Low and High are single runs. FPS is 144 divided by traversal time in seconds, including camera cuts.
+
+| Build and setting | GPU p50 ms | GPU p95 ms | Wall p50 ms | Wall p95 ms | FPS | Idle p50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original engine `a7c45ce5f` | 8.803 | 17.370 | 8.598 | 18.266 | 102.75 | 7.741 |
+| Phases 1–2 `34a9d2979`, disabled | 8.679 | 17.248 | 8.554 | 17.776 | 103.91 | 7.749 |
+| Phase 3, disabled | 8.508 | 17.269 | 8.552 | 17.361 | 103.32 | 7.373 |
+| Phase 3, Medium | 11.832 | 20.481 | 13.383 | 24.773 | 72.45 | 8.914 |
+| Phase 3, Low | 10.147 | 18.461 | 10.388 | 20.397 | 91.62 | 8.270 |
+| Phase 3, High | 13.170 | 22.994 | 20.821 | 31.947 | 51.71 | 11.959 |
+
+All 14 idle windows recorded zero Go heap allocations, bytes allocated and garbage collections. The disabled build ran at 103.09–108.09 FPS across launches, compared with 100.94–106.08 FPS on the prior commit. There was no measurable slowdown in this test. Background work, including editor tests during one prior-commit launch, can affect individual timings. All disabled poses had zero ray build and effect time. All 36 paired still-image comparisons against the two controls passed, with a maximum RGB RMSE of 0.259 or less on the 0–255 scale. With validation enabled at 1280 × 720, all 144 moving poses and six still images passed against the original engine. The maximum RGB RMSE was 0.3471, with at most 63 of 921,600 pixels differing by more than eight levels in any channel.
+
+On Medium, the opening view contained 82,204 instances including 44,864 masked casters. The renderer dispatched directional shadows, AO and denoising on 104 poses, including all 104 with foliage. The 40 aerial poses had no nearby casters. Across active poses the median launch averaged 1.01 ms for building and synchronization and 3.13 ms for lighting. **Medium peaked at 35.47 ms** in the build interval on return from the aerial leg at pose 136. Peak sampled acceleration storage was 342.4 MiB, with a mask payload of up to 42.1 MiB per slot, 39.6 MiB for filtering and 15.8 MiB for HDR output. These figures exclude driver-private allocations.
+
+High kept tracing through the aerial leg and reached 185,442 instances. Its largest build interval was 44.41 ms. Low skipped foliage and animation and peaked at 17,286 instances.
+
+A separate Medium run with validation enabled passed the opening-image recovery test at 0.056 RGB RMSE. Both untimed opening and return captures accumulate 32 frames when the denoiser is active so the disk sampling phase matches. The usual RMSE and large-error limits still apply.
+
+Jungle Ruins exercised static foliage and directional light. Separate tests moved point and spot shadows over a fixed wall, verified a clear gap between two shadow bands, checked per-platform stage changes and confirmed the live editor preview. The Vulkan driver test checked skinned vertex positions by GPU readback and refitted animated structures on the RTX 4080 SUPER and AMD Radeon Graphics.
+
+## Earlier contact and AO results
 
 The Windows test machine used a Ryzen 9 7900X, 24 logical processors, an RTX 4080 SUPER and Go 1.27.0. The baseline was built from `a7c45ce5f` before the renderer edits. Both timing builds used the same debug/editor/filedrop/rawsrc tags and shell defaults. The shell allowed CGO but the dependency graph contained no CGO source files. A separate build and test pass explicitly set `CGO_ENABLED=0`.
 

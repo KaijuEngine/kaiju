@@ -1,0 +1,43 @@
+#version 460
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// Reuse the ray build's private copy of the raster vertex stream. The
+// original stream is shared by every character and remains in bind pose.
+layout(local_size_x = 64) in;
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Vertices {
+	uint words[];
+};
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Palette {
+	mat4 joints[];
+};
+layout(push_constant) uniform Skin {
+	uvec2 vertexAddress;
+	uvec2 paletteAddress;
+	uint count;
+	uint stride;
+	uint ids;
+	uint paletteSize;
+} pc;
+
+void main() {
+	uint i = gl_GlobalInvocationID.x;
+	if (i >= pc.count) return;
+	Vertices data = Vertices(pc.vertexAddress);
+	Palette palette = Palette(pc.paletteAddress);
+	uint base = i * pc.stride;
+	vec4 pos = vec4(uintBitsToFloat(data.words[base]), uintBitsToFloat(data.words[base+1]),
+		uintBitsToFloat(data.words[base+2]), 1.0);
+	// Match skinMatrix() in kaiju.glsl, including invalid or unbound joints.
+	mat4 skin = mat4(0.0);
+	for (uint j = 0; j < 4; ++j) {
+		uint id = data.words[base + pc.ids + j];
+		float weight = uintBitsToFloat(data.words[base + pc.ids + j + 4]);
+		mat4 joint = mat4(1.0);
+		if (id < pc.paletteSize) joint = palette.joints[id];
+		skin += weight * joint;
+	}
+	vec3 world = (skin * pos).xyz;
+	data.words[base] = floatBitsToUint(world.x);
+	data.words[base + 1] = floatBitsToUint(world.y);
+	data.words[base + 2] = floatBitsToUint(world.z);
+}

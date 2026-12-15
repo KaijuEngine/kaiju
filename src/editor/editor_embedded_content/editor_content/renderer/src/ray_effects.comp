@@ -1,82 +1,237 @@
 #version 460
 #extension GL_EXT_ray_query : require
+#include "ray_masked.glsl"
 
-// One primary-view pass over the existing opaque G-buffer. Leave the original
-// render pass and its image usage unchanged on devices without ray queries.
+// The first dispatch traces a four-channel shadow signal. Without filtering,
+// write the final result immediately and leave the scratch buffers untouched.
 layout(local_size_x=8, local_size_y=8) in;
 layout(binding=0) uniform sampler2D scene[3]; // HDR, world position + flags, world normal
 layout(binding=1) uniform accelerationStructureEXT geometry;
 layout(std430, binding=2) writeonly buffer Resolved { uvec2 color[]; };
+layout(std430, binding=3) buffer Signal { uint raw[]; };
+layout(std430, binding=4) readonly buffer History { uvec2 history[]; };
+layout(std430, binding=5) writeonly buffer Next { uvec2 nextHistory[]; };
+struct LocalLight {
+    vec4 position; // xyz, cluster range
+    vec4 radiation; // diffuse * intensity, constant
+    vec4 falloff; // linear, quadratic, cutoff, outer cutoff
+    vec4 cone; // normalized direction, is spot
+};
+layout(std140, binding=6) uniform Lighting {
+    mat4 previousVP;
+    vec4 cameraDepth;
+    LocalLight lamps[20];
+};
 layout(push_constant) uniform Settings {
     vec4 sunlight; // toward the sun, contact distance
-    vec4 ao;       // radius, strength, TAA phase, indirect material encoding
+    vec4 ao;       // radius, strength, sample phase, indirect material encoding
     vec4 camera;   // world position, receiver cutoff
+    vec4 shadows;  // directional reach, angular radius, local radius, disk samples
+    vec4 filters;  // local light count, temporal weight, pass (0 immediate, 1 trace, 2 filter)
 };
 
-float shadow(vec3 origin, vec3 direction, float reach) {
+float shadow(vec3 origin, vec3 direction, float reach, bool anyHit) {
     rayQueryEXT q;
-    rayQueryInitializeEXT(q, geometry, gl_RayFlagsOpaqueEXT, 0xff, origin, 0.001, direction, reach);
-    while (rayQueryProceedEXT(q)) {}
+    uint flags = anyHit ? gl_RayFlagsTerminateOnFirstHitEXT : gl_RayFlagsNoneEXT;
+    rayQueryInitializeEXT(q, geometry, flags, 0xff, origin, 0.001, direction, reach);
+    while (rayQueryProceedEXT(q)) {
+        if (rayQueryGetIntersectionTypeEXT(q, false) == gl_RayQueryCandidateIntersectionTriangleEXT &&
+            rayMaskedHit(rayQueryGetIntersectionInstanceCustomIndexEXT(q, false),
+                         rayQueryGetIntersectionPrimitiveIndexEXT(q, false),
+                         rayQueryGetIntersectionBarycentricsEXT(q, false))) {
+            rayQueryConfirmIntersectionEXT(q);
+        }
+    }
     if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT)
         return 0.0;
+    if (anyHit) return 1.0;
     float d = rayQueryGetIntersectionTEXT(q, true) / reach;
     return 1.0 - d * d;
 }
 
-// Rotate four stratified cosine-weighted samples around each receiver. The
-// sequence stays fixed without temporal AA and repeats with its jitter cycle.
-float occlusion(vec3 origin, vec3 n, ivec2 pixel) {
+vec3 perpendicular(vec3 n) {
     vec3 axis = abs(n.y) < 0.95 ? vec3(0,1,0) : vec3(1,0,0);
-    vec3 tangent = normalize(cross(axis, n));
+    return normalize(cross(axis, n));
+}
+
+// Stratify the disk by area, rotating both the angle and the radial offset.
+// A point source needs only one traversal, regardless of quality settings.
+float diskShadow(vec3 origin, vec3 n, vec3 direction, float reach, float radius, float noise) {
+    origin += faceforward(n, -direction, n) * max(0.002, length(origin) * 0.000002);
+    if (radius == 0.0) return shadow(origin, direction, reach, true);
+    vec3 tangent = perpendicular(direction);
+    vec3 bitangent = cross(direction, tangent);
+    float blocked = 0.0;
+    for (int i = 0; i < int(shadows.w); ++i) {
+        float r = radius * sqrt((float(i) + fract(noise * 17.71)) / shadows.w);
+        float angle = 6.2831853 * fract(noise + float(i) * 0.618034);
+        vec3 ray = direction + (tangent * cos(angle) + bitangent * sin(angle)) * r;
+        blocked += shadow(origin, normalize(ray), reach, true);
+    }
+    return blocked / shadows.w;
+}
+
+// The PBR pass supplies the total local direct-light share including BRDF.
+// For overlapping sources partition its shadow by incident diffuse energy,
+// matching the PBR distance attenuation, spot cutoff and cluster falloff.
+float localShadows(vec3 pos, vec3 n, float noise) {
+    float total = 0.0, blocked = 0.0;
+    for (int i = 0; i < int(filters.x); ++i) {
+        LocalLight l = lamps[i];
+        vec3 delta = l.position.xyz - pos;
+        float d = length(delta);
+        float range = l.position.w;
+        if (d < 0.004 || (range > 0.0 && d >= range)) continue;
+        vec3 dir = delta / d;
+        float strength = max(0.0, dot(l.radiation.rgb, vec3(0.2126,0.7152,0.0722)));
+        if (range > 0.0) strength *= 1.0 - smoothstep(range * 0.9, range, d);
+        if (l.cone.w > 0.0) {
+            float cone = dot(l.cone.xyz, -dir) - l.falloff.w;
+            strength *= clamp(cone / max(l.falloff.z - l.falloff.w, 0.0001), 0.0, 1.0);
+        }
+        strength *= abs(dot(dir, n)) / max(l.radiation.w + d*(l.falloff.x + d*l.falloff.y), 0.0001);
+        if (strength <= 0.0) continue;
+        total += strength;
+        blocked += strength * diskShadow(pos, n, dir, d - 0.002,
+            shadows.z / d, fract(noise + float(i) * 0.618034));
+    }
+    return total > 0.0 ? blocked / total : 0.0;
+}
+
+float occlusion(vec3 origin, vec3 n, float noise) {
+    vec3 tangent = perpendicular(n);
     vec3 bitangent = cross(n, tangent);
-    float noise = fract(52.982 * fract(dot(vec2(pixel), vec2(0.06711056, 0.00583715))));
-    float angle = 6.2831853 * fract(noise + ao.z * 0.375);
+    float angle = 6.2831853 * noise;
     vec2 dir = vec2(cos(angle), sin(angle));
     float blocked = 0.0;
     for (int i = 0; i < 4; ++i) {
         float r2 = (float(i) + 0.5) * 0.25;
         vec3 hemi = n * sqrt(1.0 - r2) + (dir.x * tangent + dir.y * bitangent) * sqrt(r2);
-        blocked += shadow(origin, hemi, ao.x);
+        blocked += shadow(origin, hemi, ao.x, false);
         dir = vec2(-dir.y, dir.x);
     }
     return blocked * 0.25 * ao.y;
+}
+
+vec4 traceSignal(ivec2 pixel, vec3 pos, vec3 n, vec2 energy) {
+    float noise = fract(52.982 * fract(dot(vec2(pixel), vec2(0.06711056, 0.00583715))));
+    noise = fract(noise + ao.z * 0.375);
+    vec3 origin = pos + n * max(0.002, length(pos) * 0.000002);
+    vec4 result = vec4(0.0);
+    if (energy.x > 0.0 && shadows.x > 0.001)
+        result.x = diskShadow(pos, n, sunlight.xyz, shadows.x, tan(shadows.y), noise);
+    if (energy.y > 0.0 && filters.x > 0.0)
+        result.y = localShadows(pos, n, noise);
+    if (sunlight.w > 0.001 && dot(sunlight.xyz, n) > 0.0)
+        result.z = shadow(origin, sunlight.xyz, sunlight.w, false);
+    if (ao.x > 0.001)
+        result.w = occlusion(origin, n, noise);
+    return result;
+}
+
+// One word each for the visibility signal and disocclusion test. Store the
+// normal on an octahedron to leave sixteen bits for linear depth.
+vec2 octWrap(vec2 v) {
+    return (1.0 - abs(v.yx)) * mix(vec2(-1.0), vec2(1.0), greaterThanEqual(v, vec2(0.0)));
+}
+uint surfaceKey(vec3 n, float depth) {
+    vec2 p = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
+    if (n.z < 0.0) p = octWrap(p);
+    return (packSnorm4x8(vec4(p,0,0)) << 16u) | packHalf2x16(vec2(depth,0));
+}
+bool sameSurface(uint key, vec3 n, float depth) {
+    float oldDepth = unpackHalf2x16(key & 65535u).x;
+    if (key == 0u || abs(oldDepth - depth) > max(0.01, 0.01 * depth)) return false;
+    vec2 p = unpackSnorm4x8(key >> 16u).xy;
+    vec3 old = vec3(p, 1.0 - abs(p.x) - abs(p.y));
+    if (old.z < 0.0) old.xy = octWrap(p);
+    return dot(n, normalize(old)) > 0.9;
+}
+
+// Cross-bilateral spatial resolve on the current surface. Clamp reprojected
+// history to that same neighborhood so moving blockers do not leave trails.
+vec4 denoise(ivec2 pixel, ivec2 size, vec3 pos, vec3 n) {
+    vec4 sum = unpackUnorm4x8(raw[pixel.y * size.x + pixel.x]);
+    vec4 lo = sum, hi = sum;
+    float weights = 1.0;
+    float threshold = max(0.01, distance(camera.xyz, pos) * 0.004);
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            ivec2 p = pixel + ivec2(x,y);
+            if ((x == 0 && y == 0) || any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, size))) continue;
+            vec4 neighbor = texelFetch(scene[1], p, 0);
+            if ((floatBitsToUint(neighbor.w) & 0x40000000u) == 0u) continue;
+            float plane = abs(dot(n, pos - neighbor.xyz));
+            if (plane >= threshold) continue;
+            float cosine = dot(n, texelFetch(scene[2], p, 0).xyz);
+            if (cosine <= 0.8) continue;
+            float weight = smoothstep(0.8, 1.0, cosine) * (1.0 - plane / threshold);
+            weight *= x*y == 0 ? 0.5 : 0.25;
+            vec4 value = unpackUnorm4x8(raw[p.y * size.x + p.x]);
+            sum += value * weight;
+            weights += weight;
+            lo = min(lo, value);
+            hi = max(hi, value);
+        }
+    }
+    vec4 current = sum / weights;
+    if (filters.y > 0.0) {
+        vec4 clip = previousVP * vec4(pos, 1.0);
+        if (clip.w > 0.0 && all(lessThan(abs(clip.xy), vec2(clip.w)))) {
+            ivec2 p = min(size - 1, ivec2((clip.xy / clip.w * 0.5 + 0.5) * vec2(size)));
+            uvec2 old = history[p.y * size.x + p.x];
+            if (sameSurface(old.y, n, clip.w))
+                return mix(current, clamp(unpackUnorm4x8(old.x), lo, hi), filters.y);
+        }
+    }
+    return current;
+}
+
+float indirectShadow(float material, vec4 signal) {
+    float direct = 1.0, ambient = 0.5, visible = 1.0;
+    if (ao.w > 0.0) {
+        if (ao.w == 1.0) {
+            ambient = floor(material / 32.0) / 63.0;
+        } else {
+            uint bits = max(packHalf2x16(vec2(material,0)), 1024u) - 1024u;
+            ambient = float((bits >> 5) & 31u) / 31.0;
+            visible = float(bits >> 10) / 15.0;
+        }
+        direct = 1.0 - ambient;
+    }
+    float extra = max(0.0, signal.w - (1.0 - visible));
+    return 0.65 * direct * signal.z + ambient * extra / max(visible, 1.0 / 15.0);
 }
 
 void main() {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
     ivec2 size = textureSize(scene[0], 0);
     if (any(greaterThanEqual(pixel, size))) return;
-    vec4 hdr = texelFetch(scene[0], pixel, 0);
+    int index = pixel.y * size.x + pixel.x;
     vec4 pos = texelFetch(scene[1], pixel, 0);
     vec4 normal = texelFetch(scene[2], pixel, 0);
-    float distanceToEye = distance(pos.xyz, camera.xyz);
-    if ((floatBitsToUint(pos.w) & 0x40000000u) != 0u && dot(normal.xyz,normal.xyz) > 0.25 &&
-        distanceToEye < camera.w) {
-        vec3 n = normalize(normal.xyz);
-        float scale = max(max(abs(pos.x), abs(pos.y)), abs(pos.z));
-        vec3 origin = pos.xyz + n * max(0.002, scale * 0.000002);
-        // Prefer the packed PBR response when available (scene_indirect.glsl).
-        // Otherwise apply a conservative post-lighting approximation.
-        float direct = 1.0, ambient = 0.5, visible = 1.0;
-        if (ao.w > 0.0) {
-            if (ao.w == 1.0) {
-                ambient = floor(normal.w / 32.0) / 63.0;
-            } else {
-                uint bits = max(packHalf2x16(vec2(normal.w,0)), 1024u) - 1024u;
-                ambient = float((bits >> 5) & 31u) / 31.0;
-                visible = float(bits >> 10) / 15.0;
-            }
-            direct = 1.0 - ambient;
+    float d = distance(pos.xyz, camera.xyz);
+    uint flags = floatBitsToUint(pos.w);
+    bool receiver = (flags & 0x40000000u) != 0u && dot(normal.xyz, normal.xyz) > 0.25 && d < camera.w;
+    vec2 energy = (flags & 0x80000000u) == 0u ? vec2(0) :
+        vec2((flags >> 2u) & 63u, (flags >> 23u) & 63u) / 63.0;
+    vec3 n = receiver ? normalize(normal.xyz) : vec3(0,1,0);
+    vec4 signal = vec4(0);
+    if (filters.z == 2.0) {
+        if (receiver) signal = denoise(pixel, size, pos.xyz, n);
+        nextHistory[index] = receiver ? uvec2(packUnorm4x8(signal), surfaceKey(n, dot(cameraDepth, vec4(pos.xyz,1)))) : uvec2(0);
+    } else {
+        if (receiver) signal = traceSignal(pixel, pos.xyz, n, energy);
+        if (filters.z == 1.0) {
+            raw[index] = packUnorm4x8(signal);
+            return;
         }
-        float dim = 0.0;
-        if (sunlight.w > 0.001 && direct > 0.0 && dot(sunlight.xyz,n) > 0.0)
-            dim += 0.65 * direct * shadow(origin, sunlight.xyz, sunlight.w);
-        if (ao.x > 0.001 && ambient > 0.0) {
-            float extra = max(0.0, occlusion(origin, n, pixel) - (1.0 - visible));
-            dim += ambient * extra / max(visible, 1.0 / 15.0);
-        }
-        float fade = 1.0 - smoothstep(camera.w * 0.9, camera.w, distanceToEye);
-        hdr.rgb *= 1.0 - min(dim, 1.0) * fade;
     }
-    color[pixel.y * size.x + pixel.x] = uvec2(packHalf2x16(hdr.rg), packHalf2x16(hdr.ba));
+    vec4 hdr = texelFetch(scene[0], pixel, 0);
+    if (receiver) {
+        float fade = 1.0 - smoothstep(camera.w * 0.9, camera.w, d);
+        float dim = dot(energy, signal.xy) + indirectShadow(normal.w, signal) * fade;
+        hdr.rgb *= 1.0 - clamp(dim, 0.0, 1.0);
+    }
+    color[index] = uvec2(packHalf2x16(hdr.rg), packHalf2x16(hdr.ba));
 }

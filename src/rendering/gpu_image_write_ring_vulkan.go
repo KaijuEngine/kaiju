@@ -70,6 +70,9 @@ func (g *GPUDevice) queueTextureWritePixels(texture *Texture, requests []GPUImag
 	if totalBytes == 0 {
 		return nil
 	}
+	if texture.rayMask != nil && bpp == 4 {
+		texture.rayMask = texture.rayMask.updated(cloned)
+	}
 	slab := make([]byte, totalBytes)
 	for i := range cloned {
 		n := copy(slab, cloned[i].Pixels)

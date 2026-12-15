@@ -36,6 +36,7 @@ const (
 )
 
 type Texture struct {
+	rayMask *rayCoverage
 	TextureId
 	Key               string
 	TexturePixelCache []byte

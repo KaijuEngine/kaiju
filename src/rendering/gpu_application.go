@@ -19,9 +19,10 @@ const (
 )
 
 type GPUApplication struct {
-	Name      string
-	Version   GPUApplicationVersion
-	Instances []*GPUApplicationInstance
+	RequestRayQueries bool
+	Name              string
+	Version           GPUApplicationVersion
+	Instances         []*GPUApplicationInstance
 }
 
 type GPUApplicationVersion struct {

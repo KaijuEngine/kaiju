@@ -105,6 +105,15 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 		slog.Error("Failed to load fragment shader", "module", shader.data.Fragment, "error", err)
 		return err
 	}
+	if g.rays != nil && g.rays.production {
+		if variant := rayShadowVariant(shader.data.Fragment); variant != "" {
+			// Old game packages without the optional modules retain raster
+			// shadows. Only these variants mark receivers for replacement.
+			if code, err := (&ShaderDataCompiled{Name: variant}).readStage(assetDB, "Fragment", variant); err == nil {
+				fMem = code
+			}
+		}
+	}
 	frag, ok = g.createSpvModule(fMem)
 	if !ok {
 		return fmt.Errorf("failed to load fragment module %s", shader.data.Fragment)

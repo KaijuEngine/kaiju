@@ -466,7 +466,7 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		}
 	}
 	// Two unused std140 components keep existing material layouts stable.
-	if profile.MemoryMiB == 0 && g.rays != nil && g.rays.settings.ContactShadows {
+	if profile.MemoryMiB == 0 && g.rays != nil && (g.rays.defaults.ContactShadows || g.rays.defaults.DirectionalShadows) {
 		// Legacy views can have a shadow-casting sun without a lighting
 		// profile. Leave explicitly disabled profiles and contact reach alone.
 		ubo.SceneSunRadiance[3] = matrix.Float(viewLights.directionalShadowLightIndex() + 1)

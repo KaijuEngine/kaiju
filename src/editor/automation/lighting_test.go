@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/rendering"
 )
 
 func TestLightingEnvironmentAuthoring(t *testing.T) {
@@ -74,6 +75,54 @@ kaiju.render.environment{stage=true,probe=2,remove=true}
 kaiju.render.lut{stage=true,remove=true}
 local q=kaiju.render.settings().effective
 assert(q.reflections.map and not q.reflections.probes[2].map and not q.post.lut)`)
+}
+
+func TestLightingRayTracingReport(t *testing.T) {
+	report := RayTracingReport(new(rendering.GPUDevice))
+	if report["deviceEnabled"] != false || report["dispatched"] != false || report["instances"] != 0 ||
+		report["accelerationBytes"] != uint64(0) || report["historyBytes"] != uint64(0) {
+		t.Fatalf("disabled device: %+v", report)
+	}
+}
+
+func TestLightingRayTracing(t *testing.T) {
+	root, o := contentProject(t)
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	run(t, h, `kaiju.stage.current():save("TestRayLighting")`)
+	run(t, h, `
+assert(not kaiju.render.settings().effective.rayTracing.enabled)
+kaiju.render.configure{platform="windows",rayTracing={quality="high",samples=5}}
+kaiju.render.configure{platform="windows",rayTracing={localShadows=false}}
+kaiju.render.configure{stage=true,platform="windows",rayTracing={quality="off"}}
+kaiju.render.configure{platform="linux",rayTracing={enabled=true}}
+local r=kaiju.render.settings{platform="windows"}
+assert(r.config.overrides["@windows"].rayTracing.samples==5)
+assert(not r.config.overrides["@windows"].rayTracing.localShadows)
+assert(not r.effective.rayTracing.enabled and r.effective.rayTracing.quality=="off")
+assert(kaiju.render.settings{platform="linux"}.effective.rayTracing.samples==2)
+kaiju.render.save{}`)
+	d, err := authoring.Open(root, "TestRayLighting")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	h = Session("headless", &Offline{Current: d}, Permissions{}).Handler()
+	for _, patch := range []string{`samples=9`, `quality="unknown"`, `historyWeight=1`, `quality="off",enabled=true`, `maxLights=1.5`, `other=true`} {
+		raw, _ := json.Marshal(Args{"script": `kaiju.render.configure{platform="windows",rayTracing={` + patch + `}}`})
+		if _, err := h(t.Context(), "execute", raw); err == nil {
+			t.Errorf("accepted %s", patch)
+		}
+	}
+	run(t, h, `
+local r=kaiju.render.settings{platform="windows"}.effective.rayTracing
+assert(r.quality=="off" and not r.enabled)
+kaiju.render.configure{stage=true,platform="windows",remove=true}
+r=kaiju.render.settings{platform="windows"}.effective.rayTracing
+assert(r.enabled and r.quality=="high" and r.samples==5 and not r.localShadows)
+assert(not kaiju.render.settings{platform="android"}.effective.rayTracing.enabled)
+kaiju.render.configure{platform="windows",rayTracing={quality="low"}}
+r=kaiju.render.settings{platform="windows"}.effective.rayTracing
+assert(r.samples==1 and not r.animated and not r.foliage)`)
 }
 
 func TestLightingExample(t *testing.T) {

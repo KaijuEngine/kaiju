@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"html/template"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/net/html"
+	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
 )
 
@@ -42,6 +45,9 @@ func TestLightingInspectorControls(t *testing.T) {
 	bindings := map[string]any{}
 	for _, panel := range forms {
 		for _, suffix := range []string{"Panel", "Slot", "Tab", "Center"} {
+			if panel.Slots == 0 && (suffix == "Slot" || suffix == "Center") {
+				continue
+			}
 			if ids[panel.ID+suffix] == nil {
 				t.Fatal(panel.ID + suffix)
 			}
@@ -74,5 +80,41 @@ func TestLightingInspectorControls(t *testing.T) {
 	if bindings["localFog"] != &p.Atmosphere.Volumes[3].Center || bindings["local"] != &p.Reflections.Probes[1].Map ||
 		bindings["localTint"] != &p.Post.Volumes[1].Tint || bindings["grade"] != &p.Post.LUT || bindings["world"] != &p.Reflections.Map {
 		t.Fatal("wrong selected slot or import target")
+	}
+	if bindings["rayEnabled"] != &p.RayTracing.Enabled || bindings["rayQuality"] != &p.RayTracing.Quality ||
+		bindings["rayAnimated"] != &p.RayTracing.Animated || bindings["rayLocal"] != &p.RayTracing.LocalShadows ||
+		bindings["rayHistory"] != &p.RayTracing.HistoryWeight || bindings["rayMaxLights"] != &p.RayTracing.MaxLights {
+		t.Fatal("ray tracing controls must edit the selected profile")
+	}
+}
+
+func TestRayTracingInspectorDefaults(t *testing.T) {
+	medium, _ := lighting.RayTracingPreset("medium")
+	medium.Enabled = false
+	off, _ := lighting.RayTracingPreset("off")
+	if editableRays(lighting.RayTracing{}) != medium || editableRays(off) != medium {
+		t.Fatal("unconfigured and off should display medium values with tracing disabled")
+	}
+	high, _ := lighting.RayTracingPreset("high")
+	high.Samples, high.Enabled = 7, false
+	if editableRays(high) != high {
+		t.Fatal("disabled profiles should retain custom settings")
+	}
+}
+
+func TestRayTracingFooter(t *testing.T) {
+	stats := rendering.RayTracingStats{}
+	if !strings.Contains(rayTiming(false, stats, nil), "raster") || !strings.Contains(rayTiming(true, stats, nil), "No ray tracing pass") {
+		t.Fatal("indicate the difference between fallback and an idle device")
+	}
+	stats.Dispatched, stats.Instances, stats.LocalLights = true, 25, 2
+	label := rayTiming(true, stats, []rendering.GPUPassTiming{
+		{Name: "ray_build", Duration: time.Millisecond / 4},
+		{Name: "ray_effects", Duration: 2 * time.Millisecond},
+	})
+	for _, expected := range []string{"25 instances", "2 local lights", "0.25 ms build", "2.00 ms effects"} {
+		if !strings.Contains(label, expected) {
+			t.Errorf("missing %q in %q", expected, label)
+		}
 	}
 }

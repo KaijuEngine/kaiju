@@ -542,6 +542,9 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 				switch frame {
 				case -80:
 					view.SetTemporalAA(false)
+					if device.RayTracingStats().Denoised {
+						view.ResetTemporalHistory()
+					}
 				case -48:
 					var err error
 					w.opening, err = captureScreenshotImage(host)
@@ -721,7 +724,10 @@ func (w *jungleWalk) checkpoints(host *engine.Host, v *rendering.RenderView, c j
 			v.ResetTemporalHistory()
 		}
 		hold++
-		if hold < 24 {
+		// The opening readback follows exactly 32 non-jittered frames.
+		// Give the returning denoiser the same number of samples and the
+		// same disk-sampling phase. Keep this out of the timed path.
+		if hold < 24 || (i == 0 && hold <= 32 && host.Window.GpuInstance.PrimaryDevice().RayTracingStats().Denoised) {
 			return
 		}
 		stats := v.GeometryStats()

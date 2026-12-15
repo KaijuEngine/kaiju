@@ -223,7 +223,7 @@ type crossModule struct {
 
 func referenceInterface(t *testing.T, path string) []string {
 	target := "vulkan1.1"
-	if filepath.Base(path) == "ray_effects.comp.spv" {
+	if filepath.Base(path) == "ray_effects.comp.spv" || filepath.Base(path) == "ray_skin.comp.spv" {
 		target = "vulkan1.2"
 	}
 	if data, err := exec.Command("spirv-val", "--target-env", target, path).CombinedOutput(); err != nil {

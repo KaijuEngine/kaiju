@@ -55,6 +55,9 @@ func (g *GPUDevice) UpdateMeshVertices(mesh *Mesh, verts []Vertex) {
 	mesh.MeshId.shadow.offset = 0
 	if err := g.updateVertexBufferImpl(mesh.MeshId.vertexBuffer, verts); err == nil {
 		mesh.geometryRevision++
+		if g.rays != nil && g.rays.foliage && mesh.sky != nil {
+			mesh.sky.captureUV(verts)
+		}
 	}
 }
 
@@ -87,10 +90,16 @@ func (g *GPUDevice) UpdateDynamicMeshVertices(mesh *Mesh, verts []Vertex) {
 		return
 	}
 	g.updateDynamicVertexBufferImpl(mesh.MeshId.vertexBufferMemory, verts)
+	if g.rays != nil {
+		mesh.geometryRevision++
+	}
 }
 
 func (g *GPUDevice) CreateMesh(mesh *Mesh, verts []Vertex, indices []uint32) {
 	defer tracing.NewRegion("GPUDevice.CreateMesh").End()
+	if g.rays != nil && g.rays.foliage && mesh.sky != nil {
+		mesh.sky.captureUV(verts)
+	}
 	id := &mesh.MeshId
 	vNum := uint32(len(verts))
 	iNum := uint32(len(indices))
