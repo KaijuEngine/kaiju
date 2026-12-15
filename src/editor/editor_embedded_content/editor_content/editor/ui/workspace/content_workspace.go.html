@@ -2,13 +2,14 @@
 <html data-kaiju-trim-indent>
 <head>
 	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/base.css" />
 	<link rel="stylesheet" href="editor/ui/workspace/content_workspace.css" />
 </head>
 <body>
 	<div class="library">
 		<div class="sidebar">
-			<div class="title"><span class="icon">&#xE2C8;</span><span>Content</span></div>
-			<div class="search">
+			<div class="edPanelTitle"><span class="icon">&#xE2C8;</span><span>Content</span></div>
+			<div class="edSearch inset">
 				<input id="contentSearch" type="text" placeholder="Search content" onchange="inputFilter" />
 				<span class="icon">&#xE8B6;</span>
 			</div>
@@ -22,7 +23,7 @@
 			<div class="row" group="type" data-type="{{$name}}" onclick="clickFilter"><span class="icon">&#xE24D;</span><span class="rowName">{{$name}}</span><span class="count">0</span></div>
 			{{end}}
 			<div class="section ruled"><span>Tags</span><button class="icon bare" onclick="toggleTagSearch" title="Find tag">&#xE8B6;</button></div>
-			<input id="tagSearch" type="text" placeholder="Find tag" onchange="tagFilter" />
+			<input id="tagSearch" class="edSearch inset" type="text" placeholder="Find tag" onchange="tagFilter" />
 			<div id="tagFilterList">
 				<div id="tagFilterTemplate" class="row" group="tag" onclick="clickFilter" onrightclick="rightClickTag"><span class="icon">&#xE892;</span><span class="rowName">Tag</span><span class="count">0</span></div>
 			</div>
@@ -36,8 +37,8 @@
 					<button id="folderSettings" class="icon bare" onclick="folderSettings" onmouseenter="showFolderHint" onmouseleave="hideFolderHint" title="Folder settings">&#xE429;</button>
 					<div id="folderHint">Folder settings</div>
 				</div>
-				<div class="action" onclick="newFolder" title="New folder"><span class="icon">&#xE2CC;</span><span class="actionLabel">New folder</span></div>
-				<div id="addFiles" class="action primary" onclick="clickImport"><span class="icon">&#xE145;</span><span>Add files</span></div>
+				<div class="button action" onclick="newFolder" title="New folder"><span class="icon">&#xE2CC;</span><span class="actionLabel">New folder</span></div>
+				<div id="addFiles" class="button action primary" onclick="clickImport"><span class="icon">&#xE145;</span><span>Add files</span></div>
 			</div>
 			<div class="viewBar" id="viewBar">
 				<div id="assetCount">0 assets</div>
@@ -73,8 +74,8 @@
 			</div>
 		</div>
 		<div id="rightBody">
-			<div class="detailsTitle"><span>Details</span><button class="icon bare" onclick="clickClearSelection" title="Clear selection">&#xE5CD;</button></div>
-			<div class="properties">
+			<div class="edPanelTitle detailsTitle"><span>Details</span><button class="icon bare" onclick="clickClearSelection" title="Clear selection">&#xE5CD;</button></div>
+			<div class="properties edFields">
 				<div id="multiSelectNote">Multiple assets selected</div>
 				<div id="identity">
 					<div id="hero" class="hero">
@@ -86,9 +87,9 @@
 					<div class="label">Source</div>
 					<div id="sourcePath">Source</div>
 					<div class="stats">
-						<div class="stat"><span>Type</span><span id="entryType">Type</span></div>
-						<div class="stat"><span>Size</span><span id="entrySize">Size</span></div>
-						<div class="stat"><span>Modified</span><span id="entryModified">Date</span></div>
+						<div class="propertyRow stat"><span>Type</span><span id="entryType">Type</span></div>
+						<div class="propertyRow stat"><span>Size</span><span id="entrySize">Size</span></div>
+						<div class="propertyRow stat"><span>Modified</span><span id="entryModified">Date</span></div>
 					</div>
 					<div id="textureFilterSettings" style="width: 100%;">
 						<div class="label">Texture filter</div>
@@ -125,7 +126,7 @@
 				</div>
 			</div>
 			<div class="actions">
-				<div class="action" onclick="clickOpenInEditor"><span class="icon">&#xE89E;</span><span>Open in editor</span></div>
+				<div class="button action" onclick="clickOpenInEditor"><span class="icon">&#xE89E;</span><span>Open in editor</span></div>
 				<button class="icon reload" onclick="clickReimport" title="Reload">&#xE5D5;</button>
 				<button class="icon more" onclick="moreActions" title="More actions">&#xE5D3;</button>
 			</div>

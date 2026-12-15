@@ -3,13 +3,13 @@
 	{{range .Groups}}
 	{{$group := .}}
 	<div class="inspectorGroup" id="{{.ID}}">
-		<div id="{{.ID}}Header" class="groupHeader" data-group="{{.ID}}" onclick="toggleGroup">
+		<div id="{{.ID}}Header" class="propertyHeading groupHeader" data-group="{{.ID}}" onclick="toggleGroup">
 			<span class="icon" id="{{.ID}}Arrow">&#xE5CF;</span>
 			<span{{if eq .ID "api"}} id="mcpStatus"{{end}}>{{.Title}}</span>
 		</div>
 		<div class="rows" id="{{.ID}}Rows">
 			{{range .Fields}}
-			<div class="settingRow" data-search="{{$.ID}} {{$group.Title}} {{.Label}} {{.Path}} {{.Help}}"
+			<div class="propertyRow settingRow" data-search="{{$.ID}} {{$group.Title}} {{.Label}} {{.Path}} {{.Help}}"
 				data-label="{{.Label}}" data-help="{{.Help}}" onmouseenter="fieldHelp">
 				<label class="fieldLabel" for="{{.Path}}">{{.Label}}</label>
 				<div class="control">
@@ -54,141 +54,87 @@
 <html data-kaiju-trim-indent>
 <head>
 	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/base.css" />
 	<style>
-		body { color: #F4F4F5; }
 		.content {
-			position: absolute;
-			display: flex;
-			top: var(--ed-menu-bar-height);
-			width: 100%;
-			height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height));
-			background-color: #211F1E;
-			font-size: 13px;
+			position: absolute; display: flex; top: var(--ed-menu-bar-height);
+			width: 100%; height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height));
+			background-color: var(--panel);
 		}
-		.sidebar {
-			width: 240px;
-			height: 100%;
-			padding: 24px 16px;
-			background-color: #1C1B1A;
-			border-right: 1px solid #413E3C;
-			overflow-y: auto;
+		.sidebar { width: 224px; height: 100%; border-right: 1px solid var(--line); overflow-y: auto; }
+		.navItem, .control, .toolbar, .listRow, .shortcutRow, .shortcutBindings {
+			display: flex; align-items: center; width: 100%;
 		}
-		.icon { font-family: 'MaterialIcons-Regular'; font-size: 18px; font-weight: normal; }
-		.title, .navItem, .groupHeader, .settingRow, .control, .toolbar, .listRow, .shortcutRow, .shortcutBindings {
-			display: flex;
-			align-items: center;
-			width: 100%;
-		}
-		.title, #pageTitle { font-size: 21px; font-weight: 600; }
-		.title { height: 32px; padding-left: 6px; }
-		.title .icon { font-size: 22px; color: #E7B4A5; margin-right: 10px; }
-		.search { position: relative; width: 100%; height: 35px; margin: 18px 0 20px; }
-		.search .icon, .unit { position: absolute; pointer-events: none; color: #B9B3AF; }
-		.search .icon { top: 4px; left: 10px; }
-		#settingsSearch { height: 35px; padding-left: 34px; border-radius: 5px; }
 		.navItem, .jump, .groupHeader { cursor: pointer; }
-		.navItem { height: 35px; margin-top: 4px; border-radius: 6px; color: #D0CAC6; padding: 0 12px; }
-		.navItem .icon, .groupHeader .icon { margin-right: 10px; }
-		.navItem:hover, .jump:hover, .groupHeader:hover { background-color: #393532; color: #FFF; }
-		.navItem.selected { background-color: #38302C; color: #E7B4A5; font-weight: 600; }
-		.links { width: calc(100% - 21px); margin-left: 21px; border-left: 1px solid #484441; }
-		.jump { width: 100%; height: 30px; padding: 6px 0 0 20px; color: #B9B3AF; font-size: 12px; }
-		.main { display: flex; flex-direction: column; width: calc(100% - 240px); height: 100%; }
+		.navItem { height: var(--row); padding: 0 8px; }
+		.navItem .icon, .groupHeader .icon { margin-right: 6px; color: var(--subtle); }
+		.navItem:hover, .jump:hover, .groupHeader:hover { background-color: var(--hover); color: white; }
+		.navItem.selected { background-color: var(--selected); box-shadow: inset 2px 0 0 var(--hot); color: white; }
+		.navItem.selected .icon { color: var(--hot); }
+		.links { width: calc(100% - 16px); margin-left: 16px; border-left: 1px solid var(--line); }
+		.jump { width: 100%; height: var(--row); padding: 3px 0 0 12px; color: var(--subtle); }
+		.main { display: flex; flex-direction: column; flex: 1; min-width: 0; height: 100%; }
 		#settingsScroll { width: 100%; flex: 1; overflow-y: auto; }
-		.inner { width: 100%; max-width: 1028px; margin: 0 auto; padding: 24px 36px; }
-		.toolbar { height: 32px; margin-bottom: 18px; justify-content: space-between; }
-		#extensionScope { display: flex; align-items: center; width: 100%; height: 24px; margin-bottom: 8px; }
-		#scope, .muted, .unit, .actionId { color: #B9B3AF; font-size: 12px; }
+		.inner { width: 100%; }
+		.toolbar { height: var(--bar); justify-content: space-between; padding: 0 8px; }
+		#settingsScroll > .inner > .toolbar { background-color: var(--header); border-bottom: 1px solid var(--line); }
+		#pageTitle { font-size: 13px; font-weight: 600; }
+		#extensionScope { display: flex; align-items: center; width: 100%; height: var(--field); }
+		#scope, .muted, .unit, .actionId { color: var(--subtle); }
 		#scope { max-width: 48%; }
 		#scope, .fieldLabel, .actionId, .actionName { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-		.page, .rows, .shortcutSection, .shortcutList { width: 100%; }
-		.inspectorGroup, .pluginEntry {
-			width: 100%;
-			border-radius: 6px;
-			border: 1px solid #413E3C;
-			background-color: #252423;
-			margin-bottom: 16px;
-		}
-		.groupHeader { height: 37px; padding: 0 13px; color: #F2D0C5; background-color: #302D2B; font-weight: 600; border-radius: 5px 5px 0 0; }
-		.settingRow { height: 40px; border-top: 1px solid #363331; padding: 0 15px; }
-		.settingRow:hover, .settingRow:focus-within, .shortcutRow:hover, .listRow:hover { background-color: #2C2927; }
-		.fieldLabel { width: 38%; color: #DCD7D4; }
-		.control { position: relative; width: calc(62% - 14px); margin-left: 14px; height: 28px; }
-		.content input[type="text"], .content input[type="password"], .content input[type="number"], .content select {
-			width: 100%;
-			height: 28px;
-			background-color: #191919;
-			border: 1px solid #494644;
-			color: #F4F4F5;
-			font-size: 13px;
-			padding: 0 10px;
-			border-radius: 4px;
-		}
-		.content select.stagePicker { padding-left: 38px; }
-		.stageIcon { position: absolute; pointer-events: none; left: 11px; top: 0; height: 28px; display: flex; align-items: center; color: #C8BFBA; font-size: 16px; }
-		.content select:hover { border-color: #756E68; }
-		.content input:focus, .content select:focus { border: 1px solid #ABA7A5; }
-		.content input:disabled { color: #928C87; background-color: #211F1E; }
-		.content input[type="checkbox"] { width: 17px; height: 17px; cursor: pointer; accent-color: #B44733; }
-		.state { cursor: pointer; color: #C8C3C1; margin-left: 9px; }
-		.number, .secret { position: relative; width: 100%; height: 28px; }
-		.number { width: 126px; max-width: 100%; }
-		.content .number input, .content .secret input { padding-right: 34px; }
-		.unit { top: 5px; right: 10px; }
-		.withAction { width: calc(100% - 84px); }
-		#help { width: 100%; background-color: #252321; border-top: 1px solid #413E3C; }
-		#help .inner { padding: 16px 36px; }
-		#helpTitle { font-weight: 600; margin-bottom: 4px; }
-		#helpText, .hint { color: #B9B3AF; }
+		.page, .rows, .shortcutSection, .shortcutList, .inspectorGroup { width: 100%; }
+		.groupHeader { margin-top: 0; }
+		.settingRow { padding: 0 8px; }
+		.settingRow:focus-within, .shortcutRow:hover, .listRow:hover { background-color: var(--hover); }
+		.fieldLabel { width: 32%; max-width: 280px; }
+		.control { position: relative; flex: 1; min-width: 0; height: var(--property-control); }
+		.content select.stagePicker { padding-left: 26px; }
+		.stageIcon { position: absolute; pointer-events: none; left: 5px; top: 0; height: 100%; display: flex; align-items: center; color: var(--subtle); }
+		.state { cursor: pointer; margin-left: 6px; }
+		.number, .secret { position: relative; width: 100%; height: var(--property-control); }
+		.number { width: 116px; max-width: 100%; }
+		.content .number input, .content .secret input { padding-right: 32px; }
+		.unit { position: absolute; pointer-events: none; top: 2px; right: 6px; }
+		.withAction { width: calc(100% - 72px); }
+		#help { width: 100%; background-color: var(--header); border-top: 1px solid var(--line); }
+		#help .inner { padding: 6px 8px; }
+		#helpTitle { font-weight: 600; margin-bottom: 2px; }
+		#helpText, .hint { color: var(--subtle); }
 		#helpTitle, #helpText, .hint { width: 100%; }
-		.hint { margin-bottom: 16px; }
-		.content button {
-			height: 28px;
-			padding: 0 10px;
-			border-radius: 4px;
-			background-color: #32302E;
-			border: 1px solid #504D4A;
-			color: #F4F4F5;
-			cursor: pointer;
-			font-size: 13px;
-			margin-left: 6px;
-		}
-		.content button:hover { background-color: #423E3A; }
-		.content button.icon { width: 28px; padding: 0; background-color: transparent; border: none; color: #C8BFBA; font-size: 17px; }
-		.content button.icon:hover { background-color: #423E3A; color: white; }
-		.content button.reveal { position: absolute; top: 0; right: 2px; }
-		.rotate { width: 78px; }
-		.listRow, .shortcutRow { min-height: 40px; padding: 6px 10px; border-bottom: 1px solid #393634; }
+		.hint { padding: 4px 8px; }
+		.content button { margin-left: 4px; }
+		.content button.reveal { position: absolute; top: 0; right: 2px; height: 100%; }
+		.rotate { width: 68px; }
+		.listRow, .shortcutRow { min-height: 28px; padding: 2px 8px; border-bottom: 1px solid var(--line); }
 		.listName, .action, .toolbarText { flex: 1; min-width: 0; }
 		.actionName { width: 100%; }
-		.actionId { font-size: 11px; }
-		.subheading { font-size: 15px; color: #F2D0C5; font-weight: 600; margin: 16px 0 8px; }
+		.actionId { font-size: 11px; font-family: 'JetBrainsMono-Regular'; }
+		.subheading { font-weight: 600; width: 100%; padding: 4px 8px; background-color: var(--header); }
 		.shortcutBindings { width: 56%; justify-content: flex-end; flex-wrap: wrap; }
-		.content .shortcutKeyButton { min-width: 105px; font-size: 12px; }
-		.content .shortcutUnset { color: #B9B3AF; }
-		.content .shortcutCaptureActive { background-color: #49312B; border-color: #C75D48; }
-		.pluginEntry { padding: 14px; }
-		.pluginName { font-weight: 600; font-size: 15px; }
-		.pluginWebsite { color: #E7B4A5; cursor: pointer; }
-		.content #gitPluginUrl, .content #luaPluginUrl { width: calc(100% - 110px); }
-		.extensionError { color: #FFAE9D; width: 100%; margin-bottom: 12px; }
-		.content .addPlugin { background-color: #B44733; border-color: #C75D48; width: 104px; }
+		.shortcutKeyButton { min-width: 98px; }
+		.shortcutUnset { color: var(--subtle); }
+		.shortcutCaptureActive { background-color: var(--selected); border-color: var(--hot); }
+		.pluginEntry { padding: 6px 8px; }
+		.pluginName { font-weight: 600; font-size: 13px; }
+		.pluginWebsite { color: var(--hot); cursor: pointer; }
+		.content #gitPluginUrl, .content #luaPluginUrl { width: calc(100% - 100px); }
+		.extensionError { color: var(--hot); width: 100%; padding: 4px 8px; }
+		.addPlugin { width: 96px; }
 		@media (max-width: 950px) {
-			.sidebar { width: 204px; padding: 18px 12px; }
-			.main { width: calc(100% - 204px); }
-			.inner, #help .inner { padding: 16px; }
+			.sidebar { width: 192px; }
+			.fieldLabel { width: 40%; }
 		}
 		@media (max-width: 730px) {
 			.content { flex-direction: column; }
-			.sidebar { width: 100%; height: 94px; padding: 8px 12px; }
-			.title, .navItem .icon, .links { display: none; }
-			.search { margin: 0 0 6px; }
+			.sidebar { width: 100%; height: 64px; }
+			.edPanelTitle, .navItem .icon, .links { display: none; }
 			.nav { display: flex; width: 100%; overflow-x: auto; }
-			.navItem { width: auto; margin-top: 0; padding: 0 8px; }
-			.main { width: 100%; height: calc(100% - 94px); }
-			.settingRow { height: 68px; padding: 6px 10px; flex-direction: column; align-items: flex-start; }
-			.control, .fieldLabel { width: 100%; margin-left: 0; }
-			.fieldLabel { height: 24px; }
+			.navItem { width: auto; }
+			.main { width: 100%; height: calc(100% - 64px); flex: none; }
+			.settingRow { height: 46px; padding: 2px 8px; flex-direction: column; align-items: flex-start; gap: 0; }
+			.control, .fieldLabel { width: 100%; flex: none; }
+			.fieldLabel { height: 19px; }
 			.toolbar { flex-wrap: wrap; height: auto; }
 			.toolbarText { width: 100%; flex: none; }
 			.actionId { display: none; }
@@ -198,8 +144,8 @@
 <body>
 	<div class="content">
 		<div class="sidebar">
-			<div class="title"><span class="icon">&#xE429;</span><span>Settings</span></div>
-			<div class="search">
+			<div class="edPanelTitle"><span class="icon">&#xE429;</span><span>Settings</span></div>
+			<div class="edSearch inset">
 				<input type="text" id="settingsSearch" placeholder="Search settings" onchange="filterSettings" />
 				<span class="icon">&#xE8B6;</span>
 			</div>
@@ -223,7 +169,7 @@
 				</div>
 			</div>
 		</div>
-		<div class="main">
+		<div class="main edFields">
 			<div id="settingsScroll">
 				<div class="inner">
 					<div class="toolbar">
@@ -289,7 +235,7 @@
 							<div class="listName">
 								<div class="toolbar">
 									<input id="luaPluginUrl" type="text" placeholder="https://github.com/author/extension" />
-									<button class="addPlugin" onclick="installLua">Install Lua</button>
+									<button class="primary addPlugin" onclick="installLua">Install Lua</button>
 								</div>
 								<div id="extensionScope">
 									<input id="projectLua" type="checkbox" />
@@ -333,7 +279,7 @@
 								<div class="subheading">Add a native Go plugin from Git</div>
 								<div class="toolbar">
 									<input id="gitPluginUrl" type="text" placeholder="Public repository URL" />
-									<button class="addPlugin" onclick="addPluginFromGit">Add plugin</button>
+									<button class="primary addPlugin" onclick="addPluginFromGit">Add plugin</button>
 								</div>
 								<div id="pluginDownloadStatus" class="hint">Adding a native plugin rebuilds and restarts the editor.</div>
 							</div>

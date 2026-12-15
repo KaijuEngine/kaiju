@@ -2,29 +2,27 @@
 <html data-kaiju-trim-indent>
 <head>
 	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/base.css" />
 	<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
 	<link rel="stylesheet" href="editor/ui/overlay/picker.css" />
 	<style>
 		body { z-index: 97; }
-		.modal { width: 860px; height: 560px; }
-		.columns {
-			display: flex; align-items: center; gap: 12px; width: 100%; height: 38px;
-			padding: 0 20px; color: #C6C0BC; background-color: #302D2B; font-size: 12px; font-weight: 600;
-		}
-		.pickerRow { height: 38px; }
+		.modal { width: 760px; height: 460px; }
+		.columns { gap: 6px; padding: 0 10px; }
+		.pickerRow { height: var(--field); }
 		.key { width: 37%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-		.pickerText { color: #C6C0BC; }
-		button.removeBtn:hover { background-color: #482B2B; color: #FFAA99; }
+		.pickerText { color: var(--subtle); }
+		button.removeBtn:hover { background-color: var(--selected); color: var(--hot); }
 	</style>
 </head>
 <body>
 	<div class="backdrop"></div>
 	<div class="modal" onmiss="clickMiss">
-		<div class="modalHeader">
+		<div class="edPanelTitle modalHeader">
 			<div class="modalTitle">Table of contents</div>
-			<button class="modalClose" title="Close" onclick="clickMiss">&#xE5CD;</button>
+			<button class="icon modalClose" title="Close" onclick="clickMiss">&#xE5CD;</button>
 		</div>
-		<div class="columns">
+		<div class="propertyHeading columns">
 			<span class="key">Key</span>
 			<span class="pickerText">Asset ID</span>
 		</div>
@@ -33,7 +31,7 @@
 			<div class="pickerRow">
 				<span class="key" title="{{$k}}">{{$k}}</span>
 				<span class="pickerText" title="{{$v.Id}}">{{$v.Id}}</span>
-				<button data-key="{{$k}}" class="modalClose removeBtn" title="Remove entry" onclick="clickRemove">&#xE872;</button>
+				<button data-key="{{$k}}" class="icon modalClose removeBtn" title="Remove entry" onclick="clickRemove">&#xE872;</button>
 			</div>
 			{{end}}
 			<div id="empty" class="pickerMessage{{if .Entries}} hidden{{end}}">No entries</div>

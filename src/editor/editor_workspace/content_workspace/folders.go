@@ -79,7 +79,7 @@ func (w *ContentWorkspace) refreshFolders() {
 			icon = "\ue2c8"
 		}
 		row.Children[0].InnerLabel().SetText(icon)
-		w.Doc.SetElementStylePropertyWithoutApply(row, "padding-left", fmt.Sprintf("%dpx", 10+min(5, strings.Count(path, "/"))*17))
+		w.Doc.SetElementStylePropertyWithoutApply(row, "padding-left", fmt.Sprintf("%dpx", 8+min(5, strings.Count(path, "/"))*14))
 		w.setActive(row, "row", "selected", path == dest)
 	}
 }

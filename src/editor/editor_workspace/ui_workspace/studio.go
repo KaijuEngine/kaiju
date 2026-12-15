@@ -26,7 +26,7 @@ type studioShell struct {
 
 func (w *UIWorkspace) initStudio() {
 	w.viewport = [2]int{1280, 720}
-	w.shell.widths = [2]int{246, 282}
+	w.shell.widths = [2]int{224, 282}
 	w.tree, _ = kui.Parse(starter)
 	w.selected = []string{"panel"}
 	w.shell.stale = true

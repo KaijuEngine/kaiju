@@ -2,54 +2,51 @@
 <html data-kaiju-trim-indent>
 <head>
     <link rel="stylesheet" href="kaiju:theme" />
+    <link rel="stylesheet" href="editor/ui/base.css" />
     <style>
+        :root { --studio-row: 27px; }
         #studio {
-            position: absolute; top: var(--ed-menu-bar-height); width: 100%;
-            height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height));
-            display: flex; flex-direction: column; background-color: #201f21;
-            font-size: 13px; color: #e9e6e6;
+            position:absolute; top:var(--ed-menu-bar-height); width:100%;
+            height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height));
+            display:flex; flex-direction:column; background-color:var(--panel);
         }
-        .bar, .line { display: flex; width: 100%; height: 32px; align-items: center; gap: 4px; }
-        .grow { flex: 1; }
-        .muted { color: #b5afb4; }
-        button, input, textarea, select {
-            background-color: #161518; color: #f2eeee; border: 1px solid #433f44;
-            border-radius: 4px; font-size: 13px; height: 26px; padding: 0 6px;
+        .bar, .line { display:flex; width:100%; height:var(--studio-row); align-items:center; gap:4px; }
+        .grow { flex:1; }
+        .muted { color:var(--subtle); }
+        textarea { width:100%; }
+        button { padding:0 6px; white-space:nowrap; }
+        .studioTop, .studioBottom, .viewTools {
+            padding:0 7px; gap:4px; background-color:var(--header); border-bottom:1px solid var(--line);
         }
-        textarea { padding: 8px; width: 100%; }
-        button { background-color: #343136; cursor: pointer; padding: 0 7px; white-space: nowrap; }
-        button:hover { background-color: #4b464d; }
-        button.active, .active { background-color: #682a2d; border-color: #995254; color: #fff; }
-        button.active:hover { background-color: #881e1e; }
-        input:focus, textarea:focus { border-color: #b86665; }
-        .studioTop, .studioBottom, .viewTools { padding: 0 10px; gap: 6px; background-color: #28262a; }
-        .studioTop { height: 42px; border-bottom: 1px solid #413e43; }
-        #title { color: #f4d1c9; overflow: hidden; white-space: nowrap; flex: 1; }
-        #path { width: 186px; }
-        .studioBottom { height: 30px; border-top: 1px solid #413e43; }
-        #status { flex: 1; height: 22px; overflow-y: auto; color: #c5c0c3; }
-        #selection { width: 26%; white-space: nowrap; overflow: hidden; color: #79dfce; }
-        #studioBody { display: flex; width: 100%; height: calc(100% - 72px); }
-        #leftDock, #rightDock { height: 100%; overflow: hidden; }
-        #leftDock { width: 246px; }
-        #rightDock { width: 282px; }
-        .divider { width: 5px; height: 100%; background-color: #302e32; cursor: ew-resize; }
-        .divider:hover { background-color: #975457; }
-        #centerDock { flex: 1; height: 100%; background-color: #161518; overflow: hidden; }
-        .viewTools { height: 36px; background-color: #211f23; }
-        .viewTools input { width: 50px; }
-        #dpr { width: 38px; }
-        #surface { width: 100%; height: calc(100% - 36px); position: relative; }
-        #codeDock { width: 100%; height: 100%; display: flex; padding: 8px; gap: 8px; }
-        #codeMain { width: 63%; height: 100%; }
-        #codeSide { flex: 1; height: 100%; }
-        #source { height: calc(100% - 32px); }
-        #sample { height: calc(58% - 32px); }
-        #catalog { height: calc(42% - 32px); }
-        #search { width: 48%; }
-        #quickEdit { position: absolute; top: 8px; left: 5%; width: 90%; height: 46px; padding: 8px;
-            border: 1px solid #867678; background-color: #28262a; z-index: 20; }
-        #quickText { flex: 1; }
+        .studioTop { height:var(--bar); }
+        #title { overflow:hidden; white-space:nowrap; flex:1; }
+        #path { width:186px; }
+        .studioBottom { border-top:1px solid var(--line); }
+        .studioBottom button { height:var(--control); }
+        #status { flex:1; height:var(--row); overflow-y:auto; color:var(--subtle); }
+        #selection { width:26%; white-space:nowrap; overflow:hidden; }
+        #studioBody { display:flex; width:100%; height:calc(100% - var(--bar) - var(--studio-row)); }
+        #leftDock, #rightDock { height:100%; overflow:hidden; }
+        #leftDock { width:224px; }
+        #rightDock { width:282px; }
+        .divider { width:5px; height:100%; background-color:var(--line); cursor:ew-resize; }
+        .divider:hover { background-color:var(--hot); }
+        #centerDock { flex:1; height:100%; background-color:var(--base); overflow:hidden; }
+        .viewTools { height:var(--bar); background-color:var(--panel); }
+        .viewTools input { width:50px; }
+        #dpr { width:38px; }
+        #surface { width:100%; height:calc(100% - var(--bar)); position:relative; }
+        #codeDock { width:100%; height:100%; display:flex; padding:6px; gap:6px; }
+        #codeMain { width:63%; height:100%; }
+        #codeSide { flex:1; height:100%; }
+        #source, #sample, #catalog { font-family:'JetBrainsMono-Regular'; }
+        #source { height:calc(100% - var(--studio-row)); }
+        #sample { height:calc(58% - var(--studio-row)); }
+        #catalog { height:calc(42% - var(--studio-row)); }
+        #search { width:48%; }
+        #quickEdit { position:absolute; top:8px; left:5%; width:90%; height:36px; padding:5px;
+            border:1px solid var(--edge); background-color:var(--header); z-index:20; }
+        #quickText { flex:1; }
         <kaiju-include src="ui_studio_canvas.css"/>
         <kaiju-include src="ui_studio_design.css"/>
         <kaiju-include src="ui_studio_layers.css"/>
@@ -65,7 +62,7 @@
             <button id="create" onclick="create" title="Create a starter card at this path">New</button>
             <button id="blank" title="Create an empty screen at this path">Blank</button>
             <button id="open" onclick="open">Open</button>
-            <button id="save" onclick="save" title="Save document (Ctrl+S)">Save</button>
+            <button id="save" class="primary" onclick="save" title="Save document (Ctrl+S)">Save</button>
             <span id="title">New UI document</span>
             <button id="undo" onclick="undo" title="Undo (Ctrl+Z)">Undo</button>
             <button id="redo" onclick="redo" title="Redo (Ctrl+Y)">Redo</button>
@@ -93,7 +90,7 @@
                     <kaiju-include src="ui_studio_canvas.go.html"/>
                     <div class="line" id="quickEdit">
                         <span id="quickName">Text</span><input type="text" id="quickText"/>
-                        <button id="acceptText" class="active">Apply</button>
+                        <button id="acceptText" class="primary">Apply</button>
                         <button id="cancelText">Cancel</button>
                     </div>
                 </div>
@@ -105,7 +102,7 @@
             </div>
             <div id="codeDock">
                 <div id="codeMain">
-                    <div class="line">Document<span class="grow"></span><button id="applyCode" class="active">Apply and preview</button></div>
+                    <div class="line">Document<span class="grow"></span><button id="applyCode" class="primary">Apply and preview</button></div>
                     <textarea id="source"></textarea>
                 </div>
                 <div id="codeSide">

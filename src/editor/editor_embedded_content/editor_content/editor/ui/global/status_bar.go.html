@@ -2,66 +2,42 @@
 <html data-kaiju-trim-indent>
 	<head>
 		<link rel="stylesheet" href="kaiju:theme" />
+		<link rel="stylesheet" href="editor/ui/base.css" />
 		<style>
 			#bar {
-				position: absolute;
-				bottom: 0;
-				width: 100%;
-				height: var(--ed-status-bar-height);
-				color: #BCB6B1;
-				background-color: #1C1B1A;
-				z-index: 90;
+				position: absolute; bottom: 0; width: 100%; height: var(--ed-status-bar-height);
+				color: var(--subtle); background-color: var(--base); z-index: 90;
 			}
 			.msg {
-				display: flex; align-items: center; font-size: 12px; padding: 0 10px;
-				background-color: #1C1B1A;
-				width:100%;
-				height: 100%;
-				border-top: 1px solid #413E3C;
-			}
-			.msg span {
-				margin-left: 5px;
+				display: flex; align-items: center; font-size: 11px; padding: 0 10px; gap: 5px;
+				width: 100%; height: 100%; border-top: 1px solid var(--line);
 			}
 			#logPopup {
-				position: absolute; bottom: calc(var(--ed-status-bar-height) + 6px);
-				left: 50%; transform: translateX(-50%); width: 760px; max-width: 96vw;
-				height: 320px; max-height: 65vh; z-index: 90;
-				display: flex; flex-direction: column;
-				background-color: #252423; color: #F4F4F5; font-size: 13px;
-				border: 1px solid #504D4A; border-radius: 10px;
+				position: absolute; bottom: var(--ed-status-bar-height); left: 50%; transform: translateX(-50%);
+				width: 760px; max-width: 96vw; height: 320px; max-height: 65vh; z-index: 90;
+				display: flex; flex-direction: column; background-color: var(--panel);
+				border: 1px solid var(--edge); border-radius: var(--radius);
 			}
-			.logHeader {
-				display: flex; align-items: center; width: 100%; height: 46px;
-				padding: 0 12px 0 16px; border-bottom: 1px solid #413E3C;
-			}
-			.logTitle { flex: 1; font-size: 15px; font-weight: 600; }
-			.logHeader button {
-				font-family: 'MaterialIcons-Regular'; font-size: 17px; width: 28px; height: 28px;
-				background-color: transparent; color: #BCB6B1; border: none; border-radius: 5px; padding: 0;
-			}
-			.logHeader button:hover { background-color: #423E3A; color: white; }
-			#logList { flex: 1; width: 100%; min-height: 0; overflow-y: auto; padding: 6px; }
-			.logLine {
-				width: 100%; padding: 6px 10px; border-radius: 5px; line-height: 1.4;
-				color: #DAD5D1; overflow-wrap: anywhere;
-			}
-			.logLine:hover { background-color: #393532; }
-			.logLine.error { background-color: #482B2B; }
+			.logTitle { flex: 1; }
+			#logList { flex: 1; width: 100%; min-height: 0; overflow-y: auto; padding: 3px; }
+			.logLine { width: 100%; padding: 3px 6px; line-height: 1.4; overflow-wrap: anywhere; }
+			.logLine:hover { background-color: var(--hover); }
+			.logLine.error { background-color: var(--selected); }
 			.logLine.warn { background-color: #403522; }
-			.logLine.error, .errorStatus { color: #FFAA99; }
+			.logLine.error, .errorStatus { color: var(--error); }
 			.logLine.warn, .warnStatus { color: #F6CC87; }
 		</style>
 	</head>
 	<body>
 		<div id="bar">
 			<div class="msg">
-				<span style="font-family: 'MaterialIcons-Regular';">&#xE5CC;</span><span id="log" onclick="openLogWindow">No logs</span>
+				<span class="icon">&#xE5CC;</span><span id="log" onclick="openLogWindow">No logs</span>
 			</div>
 		</div>
 		<div id="logPopup" onclick="closePopup" onmiss="closePopup">
-			<div class="logHeader">
+			<div class="edPanelTitle">
 				<span class="logTitle">Editor log</span>
-				<button title="Close" onclick="closePopup">&#xE5CD;</button>
+				<button class="icon" title="Close" onclick="closePopup">&#xE5CD;</button>
 			</div>
 			<div id="logList">
 				<div id="logEntryTemplate" class="logLine" oncontextmenu="rightClickLogEntry">Logs...</div>

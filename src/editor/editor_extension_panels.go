@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"kaijuengine.com/automation/session"
+	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace_registry"
@@ -130,6 +131,7 @@ func (w *extensionPanel) Open() {
 		w.UiMan.Init(w.Host)
 		source := fmt.Sprintf(panelDocument, panel.CSS, panel.HTML)
 		doc = markup.DocumentFromHTMLString(&w.UiMan, source, "", nil, handlers, nil)
+		editor_theme.StyleNativeControls(doc)
 		w.Doc = doc
 		w.Doc.GetElementsByTagName("body")[0].UIPanel.SetSortKey(-1)
 		w.Doc.SetupInputTabIndexs()
@@ -227,21 +229,18 @@ func (w *extensionPanel) click(button *document.Element) {
 const panelDocument = `<!DOCTYPE html>
 <html data-kaiju-trim-indent>
 <head><link rel="stylesheet" href="kaiju:theme" />
+<link rel="stylesheet" href="editor/ui/base.css" />
 <style>
 #_panel {
 	position: absolute; top: var(--ed-menu-bar-height);
 	width: 100%%; height: calc(100%% - var(--ed-menu-bar-height) - var(--ed-status-bar-height));
-	color: #F4F4F5; background-color: #211F1E; font-size: 14px;
+	background-color: var(--panel);
 }
-#_panelFields { height: calc(100%% - 36px); width: 100%%; overflow-y: auto; padding: 18px; }
-#_panelFields button {
-	width: 140px; height: 30px; background-color: #682A2D; border: 1px solid #995254;
-	border-radius: 4px; color: #F4F4F5; cursor: pointer;
-}
-#_panelFields button:hover { background-color: #881E1E; }
-#_panelFields input[type="text"] { width: 200px; height: 30px; }
-#_panelFields input[type="checkbox"] { width: 18px; height: 18px; accent-color: #B44733; }
-#_panelStatus { height: 36px; width: 100%%; padding: 8px 18px; color: #C6BFBA; background-color: #1C1B1A; }
+#_panelFields { height: calc(100%% - var(--field)); width: 100%%; overflow-y: auto; padding: 8px; }
+#_panelFields button { width: 140px; background-color: var(--red); color: white; border: none; }
+#_panelFields button:hover { background-color: var(--red-hover); }
+#_panelFields input[type="text"] { width: 200px; }
+#_panelStatus { height: var(--field); width: 100%%; padding: 4px 8px; color: var(--subtle); background-color: var(--base); }
 %s
 </style></head>
 <body><div id="_panel"><div id="_panelFields">%s</div><div id="_panelStatus">Ready</div></div></body>

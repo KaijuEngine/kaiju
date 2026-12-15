@@ -40,7 +40,6 @@ type Workspace struct {
 	draftRecorded           bool
 	recording               *recording
 	recorded                bool
-	referenceWidth          float32
 	variations              []variation
 	selected                int
 }
@@ -114,7 +113,8 @@ func (w *Workspace) Open() {
 		w.code.SetTextWithoutEvent(starter)
 		w.result.SetReadOnly(true)
 		w.reference.SetReadOnly(true)
-		w.reference.SetWrap(false)
+		// Let the reference wrap long Lua examples at the actual pane width.
+		w.reference.SetWrap(true)
 		w.result.SetWrap(false)
 		w.controls()
 	}
@@ -151,6 +151,8 @@ func (w *Workspace) controls() {
 		button.UI.SetDisabled(state)
 		if state {
 			w.Doc.SetElementClasses(button, "disabled")
+		} else if id == "run" {
+			w.Doc.SetElementClasses(button, "primary")
 		} else {
 			w.Doc.SetElementClasses(button)
 		}
@@ -293,6 +295,30 @@ func (w *Workspace) browse(delta int) {
 	w.controls()
 }
 
+// Give compact Lua argument lists and tables natural wrap points without
+// changing commas in quoted arguments or inserting hard line breaks.
+func wrapHelpArgs(usage string) string {
+	var out strings.Builder
+	var quote byte
+	for i := 0; i < len(usage); i++ {
+		ch := usage[i]
+		out.WriteByte(ch)
+		if quote != 0 {
+			if ch == '\\' && i+1 < len(usage) {
+				i++
+				out.WriteByte(usage[i])
+			} else if ch == quote {
+				quote = 0
+			}
+		} else if ch == '"' || ch == '\'' {
+			quote = ch
+		} else if ch == ',' && i+1 < len(usage) && usage[i+1] != ' ' {
+			out.WriteByte(' ')
+		}
+	}
+	return out.String()
+}
+
 func (w *Workspace) search(e *document.Element) {
 	if w.runner == nil {
 		w.reference.SetTextWithoutEvent("Automation is unavailable in this session.")
@@ -300,31 +326,11 @@ func (w *Workspace) search(e *document.Element) {
 	}
 	query := strings.ToLower(strings.TrimSpace(e.UI.ToInput().Text()))
 	lines := strings.Split(strings.TrimSpace(w.runner.AutomationHelp()), "\n")
-	w.referenceWidth = w.reference.Base().Layout().PixelSize().Width()
-	width := w.referenceWidth
-	if width < 80 {
-		width = float32(w.Host.Window.Width()) * 0.30
-	}
-	fit := func(text string) bool {
-		return w.Host.FontCache().MeasureString(w.reference.FontFace(), text, w.reference.FontSize()) < width-36
-	}
 	var matches []string
 	for _, line := range lines {
 		if strings.Contains(strings.ToLower(line), query) {
 			name, usage, _ := strings.Cut(line, "  ")
-			matches = append(matches, name)
-			var text string
-			for _, word := range strings.Fields(usage) {
-				if text != "" && !fit(text+" "+word) {
-					matches = append(matches, text)
-					text = ""
-				}
-				if text != "" {
-					text += " "
-				}
-				text += word
-			}
-			matches = append(matches, text, "")
+			matches = append(matches, name, wrapHelpArgs(usage), "")
 		}
 	}
 	if len(matches) == 0 {
@@ -332,10 +338,4 @@ func (w *Workspace) search(e *document.Element) {
 	}
 	w.reference.SetTextWithoutEvent(strings.Join(matches, "\n"))
 	w.reference.SetScrollY(0)
-}
-
-func (w *Workspace) Update(float64) {
-	if w.Doc != nil && w.runner != nil && w.reference.Base().Layout().PixelSize().Width() != w.referenceWidth {
-		w.search(w.element("search"))
-	}
 }

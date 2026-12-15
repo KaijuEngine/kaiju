@@ -2,78 +2,60 @@
 <html data-kaiju-trim-indent>
 <head>
 	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/base.css" />
+	<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
 	<style>
-		body { z-index: 100; font-size: 13px; color: #F4F4F5; }
-		.backdrop { width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.48); }
-		#dialog {
-			position: absolute; top: 50%; left: 50%; transform: translate(-50% -50%);
-			width: 480px; max-width: 94vw; height: 494px; max-height: 94vh;
-			display: flex; flex-direction: column;
-			background-color: #252423; border: 1px solid #504D4A; border-radius: 10px;
-		}
-		.header, .footer, .path, .options, .tagEditor, .chip {
-			display: flex; align-items: center;
-		}
-		.header, .footer, .fields, .path, .label, .help, .options, .tagEditor, #tags, #saveError { width: 100%; }
-		.header { height: 78px; padding: 0 20px; border-bottom: 1px solid #413E3C; }
-		.heading, .pathName, #tagInput, .options button, .scope { flex: 1; min-width: 0; }
-		.title { font-size: 20px; font-weight: 600; }
-		.path { color: #C6C0BC; margin-top: 4px; gap: 6px; }
-		.icon { font-family: 'MaterialIcons-Regular'; font-size: 17px; font-weight: normal; line-height: 1; }
-		.path .icon { color: #EFB09D; }
+		body { z-index: 100; }
+		#dialog { width: 460px; height: 360px; }
+		.path, .chip { display: flex; align-items: center; gap: 4px; }
+		.path, .help, #tags, #saveError { width: 100%; }
+		.modalHeader { height: 49px; }
+		.heading, .pathName, .options button, .scope { flex: 1; min-width: 0; }
+		.path { color: var(--subtle); margin-top: 2px; font-weight: normal; font-size: 12px; }
+		.path .icon { color: var(--hot); }
 		.pathName, .chip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-		button, #tagInput { height: 34px; border-radius: 6px; color: #F4F4F5; font-size: 13px; }
-		button { background-color: #32302E; border: 1px solid #504D4A; padding: 0 14px; cursor: pointer; }
-		button.icon { border: none; padding: 0; width: 30px; height: 30px; color: #BCB6B1; background-color: transparent; }
-		button:hover, button.icon:hover { background-color: #423E3A; color: white; }
-		.fields { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 22px 14px; }
-		.label { font-weight: 600; margin-bottom: 8px; }
-		.help, .scope { font-size: 12px; color: #BCB6B1; }
-		.help { margin-top: 6px; margin-bottom: 20px; }
-		.options { background-color: #1B1A1A; border-radius: 7px; padding: 3px; gap: 3px; }
-		.options button { height: 30px; background-color: transparent; border: none; color: #C6C0BC; border-radius: 5px; }
-		.options button:hover { background-color: #393532; color: white; }
-		.options button.selected { background-color: #4E322C; border: 1px solid #D58066; color: white; }
-		.tagEditor, .footer { gap: 8px; }
-		#tagInput { padding: 0 10px; background-color: #1B1A1A; border: 1px solid #494644; }
-		#tagInput:focus { border-color: #ABA7A5; }
-		#tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
-		.chip { max-width: 100%; height: 26px; padding-left: 8px; font-size: 12px; border-radius: 5px; background-color: #34312F; border: 1px solid #4A4643; }
+		.modalFields { flex: 1; min-height: 0; }
+		.help, .scope { color: var(--subtle); }
+		.help { margin: 4px 0 6px; }
+		.options { gap: 2px; }
+		.options button.selected { background-color: var(--selected); border-color: var(--red); color: white; }
+		#tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+		.chip {
+			max-width: 100%; height: var(--row); padding-left: 6px; border-radius: var(--radius);
+			background-color: var(--header); border: 1px solid var(--line);
+		}
 		.chip span { min-width: 0; }
-		.chip button.icon { width: 24px; height: 24px; font-size: 13px; }
-		#saveError { padding: 8px 22px; color: #FFAA99; }
-		.footer { height: 66px; padding: 0 22px; border-top: 1px solid #413E3C; }
-		#save { background-color: #B44733; border-color: #C75A43; font-weight: 600; }
-		#save:hover { background-color: #CA523D; }
+		.chip button.icon { width: 18px; height: 18px; font-size: 13px; }
+		#saveError { padding: 4px 12px; color: var(--hot); }
 	</style>
 </head>
 <body>
 	<div class="backdrop"></div>
-	<div id="dialog">
-		<div class="header">
+	<div id="dialog" class="modal">
+		<div class="edPanelTitle modalHeader">
 			<div class="heading">
-				<div class="title">Folder settings</div>
+				<div class="modalTitle">Folder settings</div>
 				<div class="path"><span class="icon">&#xE2C8;</span><span class="pathName">{{.Path}}</span></div>
 			</div>
 			<button class="icon" onclick="cancel" title="Close">&#xE5CD;</button>
 		</div>
-		<div class="fields">
-			<div class="label">Texture filter</div>
-			<div id="filterOptions" class="options">
+		<div class="modalFields">
+			<div class="propertyHeading">Texture filter</div>
+			<div id="filterOptions" class="propertyRow options">
 				<button data-filter="" data-help="Use the parent folder’s filter or the engine default." onclick="selectFilter">Inherit</button>
 				<button data-filter="Linear" data-help="Blend neighboring pixels for smoother textures." onclick="selectFilter">Linear</button>
 				<button data-filter="Nearest" data-help="Keep pixel edges sharp for pixel art." onclick="selectFilter">Nearest</button>
 			</div>
 			<div id="filterHelp" class="help">Use the parent folder’s filter or the engine default.</div>
-			<div class="label">Virtualized Geometry</div>
-			<div id="geometryOptions" class="options">
+			<div class="propertyHeading">Virtualized Geometry</div>
+			<div id="geometryOptions" class="propertyRow options">
 				<button data-geometry="" data-help="Use the parent folder’s setting or the project default." onclick="selectGeometry">Inherit</button>
 				<button data-geometry="Enabled" data-help="Enable supported meshes of any size. Asset overrides take priority." onclick="selectGeometry">Enabled</button>
 				<button data-geometry="Disabled" data-help="Use original geometry unless a subfolder or asset overrides this." onclick="selectGeometry">Disabled</button>
 			</div>
 			<div id="geometryHelp" class="help">Use the parent folder’s setting or the project default.</div>
-			<div class="label">Default tags</div>
-			<div class="tagEditor">
+			<div class="propertyHeading">Default tags</div>
+			<div class="propertyRow">
 				<input id="tagInput" type="text" placeholder="Enter a tag" onsubmit="addTag" />
 				<button id="addTag" onclick="addTag">Add</button>
 			</div>
@@ -82,10 +64,10 @@
 			</div>
 		</div>
 		<div id="saveError">Couldn’t save settings. Check the folder and try again.</div>
-		<div class="footer">
+		<div class="modalFooter">
 			<span class="scope">Applies to subfolders</span>
 			<button id="cancel" onclick="cancel">Cancel</button>
-			<button id="save" onclick="save">Save changes</button>
+			<button id="save" class="primary" onclick="save">Save changes</button>
 		</div>
 	</div>
 </body>

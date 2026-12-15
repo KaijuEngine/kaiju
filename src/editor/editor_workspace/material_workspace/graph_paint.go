@@ -13,6 +13,7 @@ import (
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
 
+	"kaijuengine.com/editor/editor_theme"
 	m "kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -86,6 +87,10 @@ func (f *graphFonts) face(size int, bold bool) font.Face {
 	} // embedded, immutable fonts and bounded integer sizes
 	f.sizes[key] = face
 	return face
+}
+func graphRGB(c matrix.Color) uint32 {
+	r, g, b, _ := c.AsColor8().RGBA()
+	return uint32(r)<<16 | uint32(g)<<8 | uint32(b)
 }
 func graphColor(rgb uint32) color.RGBA {
 	return color.RGBA{uint8(rgb >> 16), uint8(rgb >> 8), uint8(rgb), 255}
@@ -168,14 +173,15 @@ func (v *graphView) draw() {
 	if v.img == nil || v.img.Rect.Dx() != width || v.img.Rect.Dy() != height {
 		v.img = image.NewRGBA(image.Rect(0, 0, width, height))
 	}
-	v.box(0, 0, width, height, 0x171b22)
+	v.box(0, 0, width, height, graphRGB(editor_theme.Base))
 	spacing := 24 * v.zoom
 	for spacing < 14 {
 		spacing *= 2
 	}
+	grid := graphColor(graphRGB(editor_theme.Edge))
 	for y := matrix.Mod(v.pan[1], spacing); y < v.size[1]; y += spacing {
 		for x := matrix.Mod(v.pan[0], spacing); x < v.size[0]; x += spacing {
-			v.img.SetRGBA(int(x), int(y), graphColor(0x474c57))
+			v.img.SetRGBA(int(x), int(y), grid)
 		}
 	}
 	for _, f := range v.w.state.Frames {
@@ -202,19 +208,19 @@ func (v *graphView) draw() {
 		if v.grab.pin >= 0 {
 			src, dst = dst, src
 		}
-		v.curve(src, dst, 0xffedc1, nil)
+		v.curve(src, dst, graphRGB(editor_theme.Hot), nil)
 	case "box":
 		a, b := matrix.Vec2Min(v.start, v.last), matrix.Vec2Max(v.start, v.last)
-		v.outline(int(a[0]), int(a[1]), int(b[0]-a[0]), int(b[1]-a[1]), 0x8ee9ff)
+		v.outline(int(a[0]), int(a[1]), int(b[0]-a[0]), int(b[1]-a[1]), graphRGB(editor_theme.Hot))
 	}
 	v.drawMap()
 	title := v.w.state.Doc.Name
 	if len(v.path) > 0 {
 		title += "   /   " + strings.Join(v.path, "   /   ")
 	}
-	v.box(0, 0, width, 22, 0x20262f)
-	v.label(10, 15, 11, width-80, title, 0xdce6f1, true)
-	v.label(width-55, 15, 11, 50, fmt.Sprintf("%.0f%%", 100*v.zoom), 0xb5c6db, false)
+	v.box(0, 0, width, 22, graphRGB(editor_theme.Header))
+	v.label(10, 15, 11, width-80, title, graphRGB(editor_theme.Text), true)
+	v.label(width-55, 15, 11, 50, fmt.Sprintf("%.0f%%", 100*v.zoom), graphRGB(editor_theme.Subtle), false)
 	tip := "Wheel zoom    Drag pan    Shift select    Alt + pin disconnect    Alt + wire bend    Home output"
 	if v.drag == "wire" {
 		tip = "Drop on a highlighted pin to connect    Esc cancel"
@@ -242,8 +248,8 @@ func (v *graphView) draw() {
 	} else if v.issue != "" {
 		tip = "Check " + v.issue + "    " + tip
 	}
-	v.box(0, height-20, width, 20, 0x20262f)
-	v.label(10, height-6, 11, width-20, tip, 0xacbcd1, false)
+	v.box(0, height-20, width, 20, graphRGB(editor_theme.Header))
+	v.label(10, height-6, 11, width-20, tip, graphRGB(editor_theme.Subtle), false)
 }
 
 func (v *graphView) card(id string) {
@@ -268,13 +274,13 @@ func (v *graphView) card(id string) {
 		bar = 0x773a45
 	}
 	if v.selected[id] {
-		edge = 0x8fd9ff
+		edge = graphRGB(editor_theme.Hot)
 	}
 	if v.issue == id {
-		edge = 0xff5252
+		edge = 0xffce70
 	}
-	v.box(x+2, y+3, w, h, 0x0f1117)
-	v.box(x, y, w, h, 0x242c38)
+	v.box(x+2, y+3, w, h, graphRGB(editor_theme.Input))
+	v.box(x, y, w, h, graphRGB(editor_theme.Header))
 	v.box(x, y, w, unit(25), bar)
 	v.outline(x, y, w, h, edge)
 	if v.selected[id] || v.issue == id {
@@ -349,7 +355,7 @@ func (v *graphView) card(id string) {
 		}
 		v.dot(v.screen(v.point(ph)), max(2, 5*v.zoom), c)
 		if src == "" {
-			v.dot(v.screen(v.point(ph)), max(1, 2*v.zoom), 0x171b22)
+			v.dot(v.screen(v.point(ph)), max(1, 2*v.zoom), graphRGB(editor_theme.Base))
 		}
 		text(12, pinStart+4+matrix.Float(pin*rowHeight), 12, 146, name, 0xd6e0eb, false)
 	}
@@ -376,10 +382,10 @@ func (v *graphView) card(id string) {
 			if v.drag == "scrub" && v.grab.id == id {
 				f = v.scrub(n)
 			}
-			v.box(x+unit(10), y+unit(31), unit(144), unit(20), 0x19212a)
-			text(16, 45, 12, 132, fmt.Sprintf("%.5g", f), 0xebf1f8, false)
+			v.box(x+unit(10), y+unit(31), unit(144), unit(20), graphRGB(editor_theme.Input))
+			text(16, 45, 12, 132, fmt.Sprintf("%.5g", f), graphRGB(editor_theme.Text), false)
 		} else {
-			text(10, 44, 12, 144, fmt.Sprint(value), 0xd8e5f3, false)
+			text(10, 44, 12, 144, fmt.Sprint(value), graphRGB(editor_theme.Text), false)
 		}
 	}
 }

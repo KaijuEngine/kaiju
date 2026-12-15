@@ -2,11 +2,14 @@ package material_workspace
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
 	"kaijuengine.com/editor/editor_overlay/color_picker"
+	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/engine/ui"
+	m "kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 )
 
@@ -77,6 +80,7 @@ func (r controls) choose(name string, opts []string, v string, fn func(string)) 
 	row := r.add("select")
 	row.Children[0].InnerLabel().SetText(name)
 	e := row.Children[1]
+	editor_theme.StyleSelect(e.UI.ToSelect())
 	options(e, opts, v)
 	e.UI.AddEvent(ui.EventTypeChange, func() { fn(e.UI.ToSelect().Value()) })
 }
@@ -103,7 +107,65 @@ func format(v ...matrix.Float) string {
 	}
 	return strings.Join(ss, " ")
 }
+
+// A component accepts either one number or a paste of the entire vector.
+// Keep the old slice intact because it can belong to a history entry.
+func editedVector(v []matrix.Float, component int, text string) ([]matrix.Float, error) {
+	if len(strings.Fields(strings.ReplaceAll(text, ",", " "))) > 1 {
+		return numbers(text, len(v))
+	}
+	value, err := numbers(text, 1)
+	if err != nil {
+		return nil, err
+	}
+	next := slices.Clone(v)
+	next[component] = value[0]
+	return next, nil
+}
+
+func (r controls) components(group *element, v []matrix.Float, fn func([]matrix.Float)) {
+	for i := 1; i < len(v); i++ {
+		r.w.Doc.DuplicateElementWithoutApplyStyles(group.Children[0])
+	}
+	syncFields := func() {
+		for i, field := range group.Children {
+			field.UI.ToInput().SetTextWithoutEvent(format(v[i]))
+		}
+	}
+	syncFields()
+	for i, field := range group.Children {
+		commit := func() {
+			text := strings.TrimSpace(field.UI.ToInput().Text())
+			if text == format(v[i]) {
+				return
+			}
+			next, err := editedVector(v, i, text)
+			if err != nil {
+				r.w.report(err)
+				syncFields()
+				return
+			}
+			v = next
+			syncFields()
+			fn(next)
+		}
+		field.UI.AddEvent(ui.EventTypeSubmit, commit)
+		field.UI.AddEvent(ui.EventTypeBlur, commit)
+	}
+}
+
 func (r controls) vector(name string, v []matrix.Float, fn func([]matrix.Float)) {
+	if len(v) >= 2 && len(v) <= 4 {
+		row := r.add("vector")
+		row.Children[0].InnerLabel().SetText(name)
+		group := row.Children[1]
+		switch m.Type(name) {
+		case m.Vec2, m.Vec3, m.Vec4:
+			r.w.Doc.SetElementClassesWithoutApply(group, "edVector", "axes")
+		}
+		r.components(group, v, fn)
+		return
+	}
 	r.field(name, format(v...), func(text string) {
 		vals, err := numbers(text, len(v))
 		if err != nil {
@@ -118,8 +180,7 @@ func (r controls) slider(v, lo, hi matrix.Float, whole bool, fn func(matrix.Floa
 	row := r.add("slider")
 	track, input := row.Children[0], row.Children[1]
 	s := track.UI.ToSlider()
-	s.SetBGColor(matrix.ColorRGBInt(68, 63, 63))
-	s.SetFGColor(matrix.ColorRGBInt(235, 183, 133))
+	editor_theme.StyleSlider(s)
 	if hi > lo {
 		s.SetValueWithoutEvent((v - lo) / (hi - lo))
 	}
@@ -166,13 +227,9 @@ func (r controls) color(vals []matrix.Float, fn func([]matrix.Float)) {
 			w.report(err)
 		}
 	})
-	submit(row.Children[1], format(vals...), func(text string) {
-		v, err := numbers(text, 3)
-		if err != nil {
-			r.w.report(err)
-			r.w.refresh()
-			return
-		}
+	r.components(row.Children[1], vals, func(v []matrix.Float) {
+		c = matrix.NewColor(v[0], v[1], v[2], 1)
+		chip.EnforceColor(c)
 		fn(v)
 	})
 }

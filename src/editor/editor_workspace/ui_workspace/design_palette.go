@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/matrix"
@@ -20,7 +21,6 @@ type designPalette struct {
 
 func (w *UIWorkspace) initDesignPalette() {
 	w.designClick("Swatch", func() { w.linkClass(true) })
-	w.designClick("TokenColor", func() { w.designPicker("dsTokenValue") })
 	w.designClick("Cycle", func() {
 		p := &w.design.palette
 		if len(p.themes) == 0 {
@@ -43,6 +43,7 @@ func (w *UIWorkspace) initDesignPalette() {
 			name := p.names[i+p.offset]
 			w.setInput("dsToken", name)
 			w.setInput("dsTokenValue", p.tokens[name])
+			w.designSwatch("dsTokenColor", "+", p.tokens[name], "")
 			w.setInput("dsValue", "var("+name+")")
 		})
 	}
@@ -85,6 +86,7 @@ func (w *UIWorkspace) refreshPalette() {
 		w.setInput("dsTheme", active)
 	}
 	p.themes, p.tokens = designTokens(w.design.rules, w.input("dsTheme"))
+	w.designSwatch("dsTokenColor", "+", w.input("dsTokenValue"), "")
 	p.names = slices.Sorted(maps.Keys(p.tokens))
 	if p.offset >= len(p.names) {
 		p.offset = 0
@@ -142,7 +144,7 @@ func designColor(raw string, tokens map[string]string, fallback matrix.Color) ma
 }
 
 func (w *UIWorkspace) designSwatch(id, label, fill, ink string) {
-	bg := designColor(fill, w.design.palette.tokens, matrix.Color{.20, .19, .21, 1})
+	bg := designColor(fill, w.design.palette.tokens, editor_theme.Header)
 	fg := matrix.ColorWhite()
 	if bg[0]*.3+bg[1]*.59+bg[2]*.11 > .6 {
 		fg = matrix.ColorBlack()

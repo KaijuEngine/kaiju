@@ -26,6 +26,38 @@ for the developer to interact with the editor. For this reason, no external
 popup windows will be permitted. Virtual overlays like confirmations, progress
 bars, and other "obstructive" elements will be presented within the main window.
 
+## Workbench styles
+
+Load [base.css](editor_embedded_content/editor_content/editor/ui/base.css)
+after `kaiju:theme` in each editor document. Included fragments inherit the
+parent stylesheet. Keep panel placement and label widths in the workspace.
+Use `edPanelTitle`, `propertyHeading` and `propertyRow` for inspector sections.
+Text, numeric, password, checkbox, slider and select controls pick up their
+styles from their types. Use `edInput` for custom fields such as asset pickers,
+`edSwatch` for colors and `edSearch` for a search input with an icon.
+
+For a vector, put two to four inputs directly in one `edVector`. Adding
+`axes` paints the axis labels without changing the child indices used by Go.
+Leave it off for ranges and RGB values.
+
+```html
+<div class="propertyRow">
+    <label>Position</label>
+    <div class="edVector axes">
+        <input type="number" title="X" onchange="setPosX" />
+        <input type="number" title="Y" onchange="setPosY" />
+        <input type="number" title="Z" onchange="setPosZ" />
+    </div>
+</div>
+```
+
+Keep component classes when changing state with `SetElementClasses`.
+`CommonWorkspace` calls [editor_theme.StyleNativeControls](editor_theme/palette.go)
+for detached select menus and slider parts. For controls cloned later, call
+`StyleSelect` or `StyleSlider` when creating the clone. The `stage-workbench`
+integration test captures an open enum alongside the vector and checkbox
+fields and checks a single-axis edit on a pinned component.
+
 ## Workspaces
 Developers will be presented with "workspaces" for the different tasks that
 they are focused on. For example, an "Animation", or "Stage", or "Content" work
@@ -43,6 +75,12 @@ template. The back arrow returns to the picker without clearing the form.
 **Show first-time tips** controls the introductory prompts in the stage and
 content workspaces.
 
+To update release artwork, replace [project_terrain.png](editor_embedded_content/editor_content/editor/textures/project_terrain.png)
+with a 384 × 200 PNG. Both picker states use the same slot. The red tint and
+matching background live in [new_project_overlay.go.html](editor_embedded_content/editor_content/editor/ui/overlay/new_project_overlay.go.html).
+Use white for the image tint to display full-color artwork. Run the
+`new-project-overlay` integration test to preview both states.
+
 ### Stage workspace
 The stage workspace presents developers with an asset browser, a hierarchy, and
 a details panel. When selecting an entity in the hierarchy or within the stage
@@ -58,7 +96,7 @@ The hierarchy shows all of the entities within a stage with their parent/child
 relationship apparent. It also allows developers to select entities directly
 within the hierarchy, rather than needing to navigate to it on the stage.
 Entites can be parented, re-parented, selected, and deleted from within the
-hierarchy. The hierarchy will be positioned along the right of the window.
+hierarchy. The hierarchy appears on the left of the window.
 
 #### Stage - Details panel
 The details panel shows information about the selected entity or the selected

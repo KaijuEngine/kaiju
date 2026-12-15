@@ -2,64 +2,55 @@
 <html data-kaiju-trim-indent>
 <head>
  <link rel="stylesheet" href="kaiju:theme" />
+ <link rel="stylesheet" href="editor/ui/base.css" />
  <style>
- body { color:#EBE8E6; font-size:13px; }
- .strip,.row {display:flex; align-items:center; width:100%; height:32px;}
- .strip {background-color:#272525; padding-left:7px; height:37px;}
- button,input,select {height:25px; width:62px; margin-right:4px; font-size:12px;}
- input[type="text"],input[type="number"] {background-color:#171617; border:1px solid #454142; color:#FFFFFF; padding:4px;}
- button {background-color:#3A3738; border-radius:3px;}
- button:hover {background-color:#524B4A;}
- .active, .primary {background-color:#881E1E;}
- .active:hover,.primary:hover {background-color:#A22F33;}
- .mini {width:37px;}
- .medium {width:84px;}
- .wide {width:112px;}
- .title {color:#E7B98D;font-size:14px; height:22px;width:100%;}
- .muted {font-size:12px;color:#BDB8B8; width:100%;height:34px;}
- .heading {width:100%;height:27px;padding-top:6px;color:#E7B98D;}
- .full {width:100%; margin-right:0;}
- #bar {position:absolute; top:var(--ed-menu-bar-height); left:0;}
- #name {width:185px;}
- #source {width:calc(100% - 686px); height:20px;color:#BFB9B6;font-size:12px;}
- #library,#inspector,#center {position:absolute;top:calc(var(--ed-menu-bar-height) + 37px); height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - 75px);}
- #library,#inspector {background-color:#211F1F; padding:10px;}
- #library {width:226px;left:0;}
- #palette,#properties,#layerRows,#codeRows {overflow-y:auto; width:100%;}
- #palette {height:calc(100% - 118px);}
- #properties {height:calc(100% - 37px);}
- #inspector {left:calc(100% - 288px);width:288px;}
- #center {left:226px; width:calc(100% - 514px);background-color:#191819;}
- #preview {position:absolute;top:37px;left:0;width:100%;height:calc(100% - 74px);}
- #center.split #preview {height:calc(40% - 37px);}
- #center.focus #preview {height:1px;}
- #tabs {position:absolute;bottom:0;left:0;}
- #center.split #tabs {top:40%;}
- #center.focus #tabs {top:37px;}
- #lower {position:absolute;left:0;top:calc(40% + 37px);height:calc(60% - 37px);width:100%;}
- #center.focus #lower {top:74px;height:calc(100% - 74px);}
- #canvas {width:100%;height:calc(100% - 37px);background-color:#FFFFFF;}
- #layerRows,#codeRows {height:calc(100% - 37px);padding:8px;}
- #footer {position:absolute;bottom:var(--ed-status-bar-height);left:0;height:38px;width:100%;background-color:#141314;display:flex;align-items:center;padding-left:10px;}
- #message,#build {width:50%;height:32px;color:#CCC6C2;font-size:12px;}
- #build {color:#B4CECC;}
- #search,#catalog {width:100%;}
- .entry {width:100%;height:29px;margin-bottom:2px;background-color:#302D2E;text-align:left;padding-left:7px;}
- .group {width:100%;height:27px;margin-top:6px;margin-bottom:3px;text-align:left;background-color:#393132;color:#FFD0A5;padding-left:5px;}
- .caption {width:94px;height:20px;font-size:12px;color:#CDC7C4;}
- .value {width:calc(100% - 101px);}
- .line {width:100%;height:18px;font-size:12px;color:#B8D9D6;}
- .checkCaption {width:calc(100% - 28px);height:20px;font-size:12px;color:#CDC7C4;}
-.check {width:19px;height:19px;}
- .chip {width:57px;}
- input.slider {width:calc(100% - 78px);height:15px;background-color:#443F3F;border:0;padding:0;}
- #leftGrip,#rightGrip {position:absolute;top:calc(var(--ed-menu-bar-height) + 37px);height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - 75px);width:5px;background-color:#181718;}
- #splitGrip {position:absolute;left:0;width:100%;height:5px;background-color:#181718;}
- #leftGrip:hover,#rightGrip:hover,#splitGrip:hover {background-color:#9E544C;}
- #codeRows {overflow:auto;}
- #codeRows .line {width:2048px;}
- .layerName {width:calc(100% - 252px); text-align:left; padding-left:5px;}
- .hide {display:none;}
+ :root { --material-footer: 34px; }
+ .strip,.row { display:flex; align-items:center; width:100%; height:27px; gap:4px; }
+ .strip { background-color:var(--header); padding-left:6px; height:var(--bar); border-bottom:1px solid var(--line); }
+ button { width:62px; padding:0 4px; }
+ .mini { width:37px; }
+ .medium { width:84px; }
+ .wide { width:112px; }
+ .muted { color:var(--subtle); width:100%; min-height:var(--field); padding:3px 0; }
+ #bar { position:absolute; top:var(--ed-menu-bar-height); left:0; }
+ #name { width:185px; }
+ #source { flex:1; min-width:0; height:20px; color:var(--subtle); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+ #library,#inspector,#center,#leftGrip,#rightGrip {
+    position:absolute; top:calc(var(--ed-menu-bar-height) + var(--bar));
+    height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - var(--bar) - var(--material-footer));
+ }
+ #library,#inspector { background-color:var(--panel); padding:4px 8px; }
+ #library { width:226px; left:0; }
+ #palette,#properties,#layerRows,#codeRows { overflow-y:auto; width:100%; }
+ #palette { height:calc(100% - var(--bar) - 81px); }
+ #properties { height:calc(100% - 27px); }
+ #inspector { left:calc(100% - 288px); width:288px; }
+ #center { left:226px; width:calc(100% - 514px); background-color:var(--base); }
+ #preview { position:absolute; top:var(--bar); left:0; width:100%; height:calc(100% - var(--bar) - var(--bar)); }
+ #tabs { position:absolute; bottom:0; left:0; }
+ #lower { position:absolute; left:0; width:100%; }
+ #canvas { width:100%; height:calc(100% - var(--bar)); background-color:white; }
+ #layerRows,#codeRows { height:calc(100% - var(--bar)); padding:6px; }
+ #footer {
+    position:absolute; bottom:var(--ed-status-bar-height); left:0; height:var(--material-footer); width:100%;
+    background-color:var(--base); display:flex; align-items:center; padding-left:8px; border-top:1px solid var(--line);
+ }
+ #message,#build { width:50%; height:32px; color:var(--subtle); overflow:hidden; }
+ #catalog, #library .edSearch { width:100%; }
+ .entry { width:100%; height:var(--row); background-color:var(--panel); text-align:left; padding-left:7px; border:none; }
+ .group { width:100%; height:var(--field); margin-top:4px; text-align:left; padding-left:5px; }
+ .caption { width:94px; }
+ .value, .checkCaption, .layerName, .pair button { flex:1; min-width:0; }
+ .line { width:100%; height:18px; color:var(--text); font-family:'JetBrainsMono-Regular'; }
+ .chip { width:57px; }
+ #leftGrip,#rightGrip { width:5px; background-color:var(--line); }
+ #splitGrip { position:absolute; left:0; width:100%; height:5px; background-color:var(--line); }
+ #leftGrip:hover,#rightGrip:hover,#splitGrip:hover { background-color:var(--hot); }
+ #codeRows { overflow:auto; }
+ #codeRows .line { width:2048px; }
+ .layerName { text-align:left; }
+ .layerName.active { background-color:var(--red); color:white; }
+ .hide { display:none; }
  </style>
 </head>
 <body>
@@ -71,9 +62,9 @@
   <button id="apply" class="wide" onclick="action">Apply to Stage</button><div id="source">New material</div>
  </div>
  <div id="library">
-  <div class="title">Material library</div>
+  <div class="edPanelTitle">Material library</div>
   <div class="row"><select id="catalog" onchange="category"></select></div>
-  <div class="row"><input id="search" type="text" placeholder="Search library" onchange="search" /></div>
+  <div class="row"><div class="edSearch"><input id="search" type="text" placeholder="Search library" onchange="search" /><span class="icon">&#xE8B6;</span></div></div>
   <div id="palette"></div>
   <div class="row"><button id="back" class="mini" onclick="action">&lt;</button><label id="page" class="wide">Page 1</label><button id="next" class="mini" onclick="action">&gt;</button></div>
  </div>
@@ -114,16 +105,17 @@
   <img id="studyTemplate" src="square.png" style="width:100%;height:134px;" />
   <button id="entryTemplate" class="entry">Entry</button>
   <button id="groupTemplate" class="group">Group</button>
-  <div id="headingTemplate" class="heading">Heading</div>
+  <div id="headingTemplate" class="propertyHeading">Heading</div>
   <div id="hintTemplate" class="muted">Hint</div>
   <div id="lineTemplate" class="line">Line</div>
-  <div id="fieldTemplate" class="row"><label class="caption">Name</label><input type="text" class="value"/></div>
-  <div id="checkTemplate" class="row"><label class="checkCaption">Name</label><input class="check" type="checkbox"/></div>
-  <div id="selectTemplate" class="row"><label class="caption">Name</label><select class="value"></select></div>
-  <div id="sliderTemplate" class="row"><input class="slider" type="range"/><input type="text"/></div>
-  <div id="colorTemplate" class="row"><button class="chip">RGB</button><input type="text" style="width:calc(100% - 66px)"/></div>
-  <div id="pairTemplate" class="row"><button style="width:48%">A</button><button style="width:48%">B</button></div>
-  <div id="layerTemplate" class="row"><button class="layerName">Layer</button><button class="chip">On</button><button class="chip">Solo</button><button class="mini">Up</button><button class="mini">Dn</button><button class="mini">X</button></div>
+  <div id="fieldTemplate" class="propertyRow"><label class="caption">Name</label><input type="text" class="value"/></div>
+  <div id="checkTemplate" class="propertyRow"><label class="checkCaption">Name</label><input type="checkbox"/></div>
+  <div id="selectTemplate" class="propertyRow"><label class="caption">Name</label><select></select></div>
+  <div id="sliderTemplate" class="propertyRow"><input type="range"/><input type="text" class="sliderValue"/></div>
+  <div id="vectorTemplate" class="propertyRow"><label class="caption">Name</label><div class="edVector"><input type="text"/></div></div>
+  <div id="colorTemplate" class="propertyRow"><button class="edSwatch" title="Pick color"></button><div class="edVector"><input type="text"/></div></div>
+  <div id="pairTemplate" class="propertyRow pair"><button>A</button><button>B</button></div>
+  <div id="layerTemplate" class="propertyRow"><button class="layerName">Layer</button><button class="chip">On</button><button class="chip">Solo</button><button class="mini">Up</button><button class="mini">Dn</button><button class="mini">X</button></div>
  </div>
 </body>
 </html>

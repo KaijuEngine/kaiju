@@ -59,6 +59,11 @@ func (e *EditorContent) ContentFilter(key string) string {
 func toEmbedPath(key string) string {
 	const prefix = "editor/editor_embedded_content/editor_content"
 	key = filepath.ToSlash(key)
+	// The engine requests the same key in the editor and in a running game.
+	// Keep Workbench styles out of the stock console copied to game projects.
+	if key == "console.html" {
+		key = "editor/ui/global/console.go.html"
+	}
 	if strings.HasPrefix(key, "editor/") {
 		return filepath.ToSlash(filepath.Join(prefix, key))
 	}

@@ -8,6 +8,7 @@ package stage_workspace
 
 import (
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
+	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/matrix"
 )
@@ -27,12 +28,8 @@ func (p *stageWorkspaceCameraPreview) init(uiMan *ui.Manager, stageView *editor_
 	image.Base().Layout().SetZ(3)
 	image.Base().ToPanel().AllowClickThrough()
 	image.Base().ToPanel().SetBorderSize(2, 2, 2, 2)
-	image.Base().ToPanel().SetBorderColor(
-		matrix.NewColor(0.67, 0.67, 0.67, 1),
-		matrix.NewColor(0.67, 0.67, 0.67, 1),
-		matrix.NewColor(0.67, 0.67, 0.67, 1),
-		matrix.NewColor(0.67, 0.67, 0.67, 1),
-	)
+	edge := editor_theme.Edge
+	image.Base().ToPanel().SetBorderColor(edge, edge, edge, edge)
 	p.image = image
 	stageView.SetCameraPreviewUI(image.Base())
 	p.updatePlacement(w)

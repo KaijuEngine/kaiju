@@ -38,7 +38,12 @@ func headlessWorkspace(t *testing.T) *Workspace {
 	if err != nil {
 		t.Fatal(err)
 	}
-	host := engine.NewHost("VFX inspector", nil, assets.NewMockDB(map[string][]byte{path: html}))
+	const base = "editor/ui/base.css"
+	css, err := os.ReadFile("../../editor_embedded_content/editor_content/" + base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := engine.NewHost("VFX inspector", nil, assets.NewMockDB(map[string][]byte{path: html, base: css}))
 	*host.TextureCache() = rendering.NewTextureCache(nil, host.AssetDatabase())
 	if _, err := host.TextureCache().InsertRawTexture("editor/ui/workspace/square.png", []byte{255, 255, 255, 255}, 1, 1, textures.TextureFilterLinear); err != nil {
 		t.Fatal(err)

@@ -2,33 +2,33 @@
 <html data-kaiju-trim-indent>
 <head>
 	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/base.css" />
 	<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
 	<link rel="stylesheet" href="editor/ui/overlay/picker.css" />
 	<style>
 		body { z-index: 130; }
-		.modal { width: 590px; height: 448px; }
-		#list { padding: 0 10px 10px; }
-		.actionEntry { height: 36px; cursor: pointer; }
+		.modal { width: 540px; height: 352px; }
+		.modal.shortList { height: 188px; }
+		#list { padding: 0 4px 4px; }
+		.actionEntry { height: var(--row); cursor: pointer; }
 		.actionEntry span { pointer-events: none; }
-		.actionEntry.selected { background-color: #4E322C; color: white; }
-		.selected .pickerMeta { color: #EFB09D; }
 		.pickerMeta { max-width: 40%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 		.shortcuts {
-			display: flex; width: 100%; height: 40px; padding: 0 20px; gap: 18px;
-			align-items: center; border-top: 1px solid #413E3C; color: #BCB6B1; font-size: 12px;
+			display: flex; width: 100%; height: 26px; padding: 0 10px; gap: 14px;
+			align-items: center; border-top: 1px solid var(--line); color: var(--subtle); font-size: 11px;
 		}
 		@media (max-width: 400px), (max-height: 340px) { .shortcuts { display: none; } }
 	</style>
 </head>
 <body>
 	<div class="backdrop"></div>
-	<div class="modal" onmiss="clickMiss">
-		<div class="modalHeader">
+	<div class="modal{{if and .Entries (le (len .Entries) 4)}} shortList{{end}}" onmiss="clickMiss">
+		<div class="edPanelTitle modalHeader">
 			<div class="modalTitle">Action palette</div>
-			<button class="modalClose" title="Close" onclick="clickMiss">&#xE5CD;</button>
+			<button class="icon modalClose" title="Close" onclick="clickMiss">&#xE5CD;</button>
 		</div>
-		<div class="pickerSearch">
-			<input class="modalInput" id="search" type="text" placeholder="Search actions..." onchange="search" />
+		<div class="edSearch pickerSearch">
+			<input id="search" type="text" placeholder="Search actions..." onchange="search" />
 			<span class="icon">&#xE8B6;</span>
 		</div>
 		<div id="empty" class="pickerMessage{{if .Entries}} hidden{{end}}">No matching actions</div>

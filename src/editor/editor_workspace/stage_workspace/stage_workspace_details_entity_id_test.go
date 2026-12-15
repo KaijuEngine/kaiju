@@ -30,11 +30,11 @@ func TestStageDetailsTemplateIncludesEntityIdControl(t *testing.T) {
 	}
 	html := string(bin)
 	for _, needle := range []string{
-		`class="dataEntityId"`,
+		`class="edInput dataEntityId"`,
 		`onclick="clickSelectEntityId"`,
 		`ondrop="entityIdDrop"`,
 		`onclick="clearEntityId"`,
-		`class="dataContentId"`,
+		`class="edInput dataContentId"`,
 		`onclick="clickSelectContentId"`,
 		`id="detailsMaterialBlock"`,
 		`onclick="clickSelectMaterial"`,

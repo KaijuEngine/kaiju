@@ -130,13 +130,13 @@ func (np *NewProject) Close() {
 
 func (np *NewProject) showCreate(*document.Element) {
 	np.doc.SetElementClassesWithoutApply(np.errorBox, "error", "hidden")
-	np.doc.SetElementClasses(np.panel, "panel", "creating")
+	np.doc.SetElementClasses(np.panel, "modalPanel", "creating")
 	np.nameInput.UI.ToInput().Focus()
 }
 
 func (np *NewProject) showProjects(e *document.Element) {
 	np.backgroundClick(e)
-	np.doc.SetElementClasses(np.panel, "panel", "selecting")
+	np.doc.SetElementClasses(np.panel, "modalPanel", "selecting")
 }
 
 func (np *NewProject) openProject(e *document.Element) {

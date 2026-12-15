@@ -10,14 +10,11 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/css/syntax"
-	"kaijuengine.com/matrix"
 )
 
 func (w *UIWorkspace) initMotion() {
 	w.element("dsKeys").UI.ToTextArea().SetReadOnly(true)
 	slider := w.element("dsSeek").UI.ToSlider()
-	slider.SetFGColor(matrix.Color{.48, .88, .81, 1})
-	slider.SetBGColor(matrix.Color{.17, .16, .18, 1})
 	slider.Base().AddEvent(ui.EventTypeChange, func() {
 		if !w.playing {
 			w.motionSeek(float64(slider.Value()))

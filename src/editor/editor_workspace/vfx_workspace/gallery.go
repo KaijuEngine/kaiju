@@ -186,9 +186,6 @@ func (w *Workspace) initGallery() {
 	}
 	w.galleryPanels(false)
 	w.element("galleryName").UI.ToInput().SetSubmitOnBlur(false)
-	s := w.element("galleryScrub").UI.ToSlider()
-	s.SetBGColor(matrix.NewColor(.16, .15, .15, 1))
-	s.SetFGColor(matrix.NewColor(1, .55, .35, 1))
 }
 
 func (w *Workspace) galleryPanels(open bool) {
@@ -305,8 +302,8 @@ func (w *Workspace) galleryList(variations bool, index int) {
 	}
 	w.element("galleryPresets").UI.SetDisabled(!variations)
 	w.element("galleryVariants").UI.SetDisabled(variations)
-	w.highlight(w.element("galleryPresets"), "grow", "accent", !variations)
-	w.highlight(w.element("galleryVariants"), "grow", "accent", variations)
+	w.highlight(w.element("galleryPresets"), "grow", "active", !variations)
+	w.highlight(w.element("galleryVariants"), "grow", "active", variations)
 	w.element("galleryCount").InnerLabel().SetText(fmt.Sprintf("%d effects · %d/%d pinned", len(g.list), len(g.variants), galleryLimit))
 	w.element("galleryDiscard").UI.SetDisabled(!variations || len(g.list) == 0)
 	w.element("galleryUse").UI.SetDisabled(len(g.list) == 0)
