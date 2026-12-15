@@ -16,6 +16,8 @@ import (
 // MinPercent is the lowest requested percentage of the capped population
 // under load (default 25). CPU layers always retain their authored density.
 type Budget struct {
+	// RenderLayer selects the views that draw this effect. Zero uses the world layer.
+	RenderLayer rendering.RenderLayerMask
 	// Resolution is independent of simulation backend and particle count.
 	Resolution rendering.VFXResolution
 	// MotionVectors enables velocity reprojection of full-resolution cinematic

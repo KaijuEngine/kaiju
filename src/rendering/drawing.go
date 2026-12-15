@@ -58,13 +58,14 @@ func (d *Drawing) MatchesLayer(mask RenderLayerMask) bool {
 }
 
 type RenderPassGroup struct {
-	renderPass *RenderPass
-	draws      []ShaderDraw
-	layers     RenderLayerMask
+	renderPass     *RenderPass
+	draws          []ShaderDraw
+	layers         RenderLayerMask
+	requiredLayers RenderLayerMask // Attachment clears needed even without geometry.
 }
 
 func (d *RenderPassGroup) MatchesLayer(mask RenderLayerMask) bool {
-	return d.layers&mask != 0
+	return (d.layers|d.requiredLayers)&mask != 0
 }
 
 // A group can acquire new layer bindings without changing its pass order.
@@ -196,14 +197,21 @@ func (d *Drawings) HasDrawings() bool { return len(d.renderPassGroups) > 0 }
 // only transparent effects. An empty shader draw runs the pass clears without
 // submitting any geometry. Later opaque drawings join the same pass.
 func (d *Drawings) RequireWorldPass(material *Material) {
+	d.RequireWorldPassForLayer(material, RenderLayerWorld)
+}
+
+// RequireWorldPassForLayer supplies color and depth to isolated views without
+// making the world's opaque drawings visible in those views.
+func (d *Drawings) RequireWorldPassForLayer(material *Material, layer RenderLayerMask) {
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
+	layer = normalizeRenderLayerMask(layer)
 	if g, ok := d.findRenderPassGroup(material.renderPass); ok {
-		g.layers |= RenderLayerWorld
+		g.requiredLayers |= layer
 		return
 	}
 	d.renderPassGroups = append(d.renderPassGroups, RenderPassGroup{
-		renderPass: material.renderPass, layers: RenderLayerWorld,
+		renderPass: material.renderPass, requiredLayers: layer,
 		draws: []ShaderDraw{NewShaderDraw(material)},
 	})
 	d.compilePasses()

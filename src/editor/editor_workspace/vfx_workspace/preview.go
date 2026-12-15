@@ -66,6 +66,7 @@ func (*Workspace) Hotkeys() []common_workspace.HotKey { return nil }
 func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error {
 	w.ed = ed
 	w.player.cacheEnabled = true
+	w.player.budget.RenderLayer = rendering.RenderLayerVFXPreview
 	w.exposure = 1
 	actions := map[string]func(*document.Element){
 		"restart":       func(_ *document.Element) { w.player.restart() },
@@ -184,6 +185,7 @@ func (w *Workspace) Open() {
 	view.FocusViewportKind(editor_stage_view.StageViewportPerspective)
 	view.SetViewportToolOwner(w)
 	view.Open()
+	w.syncPreviewView()
 	if w.restoreCamera == nil {
 		w.grid = view.IsGridVisible()
 		// World-space colliders and headless samples share a fixed origin.
@@ -283,13 +285,10 @@ func (w *Workspace) Update(dt float64) {
 	} else {
 		w.ed.StageView().SyncStageViewport()
 	}
-	// The HDR compositor adds emission even over empty sky. With a
-	// transparent background, those pixels have zero coverage in the UI.
-	if v := w.ed.StageView().ViewportRenderView(editor_stage_view.StageViewportPerspective); v != nil {
-		env := studios[w.studio]
-		env.Exposure = w.exposure
-		v.SetSkyEnvironment(env)
+	if w.model != nil && w.capture == nil {
+		w.followStage()
 	}
+	w.syncPreviewView()
 	if w.model == nil {
 		return
 	}
@@ -298,7 +297,6 @@ func (w *Workspace) Update(dt float64) {
 		w.capture.player.update(0, w.origin)
 		return
 	}
-	w.followStage()
 	if w.original.preview != nil {
 		if !w.player.paused {
 			w.endComparison()
@@ -316,6 +314,25 @@ func (w *Workspace) Update(dt float64) {
 		w.refreshPlayback()
 		w.readout = .075
 	}
+}
+
+// The shared viewport can be recreated after layout changes. Only an explicit
+// stage preview needs world geometry. Stage tools stay on the editor layer.
+func (w *Workspace) syncPreviewView() {
+	v := w.ed.StageView().ViewportRenderView(editor_stage_view.StageViewportPerspective)
+	if v == nil {
+		return
+	}
+	mask := rendering.RenderLayerVFXPreview
+	if w.showStage() {
+		mask |= rendering.RenderLayerWorld
+	}
+	v.SetLayerMask(mask)
+	// The HDR compositor adds emission even over empty sky. With a
+	// transparent background, those pixels have zero coverage in the UI.
+	env := studios[w.studio]
+	env.Exposure = w.exposure
+	v.SetSkyEnvironment(env)
 }
 
 var studios = [...]rendering.SkyEnvironment{

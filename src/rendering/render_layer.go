@@ -18,6 +18,7 @@ const (
 	RenderLayerIndexEditorCollision
 	RenderLayerIndexEditorNavigation
 	RenderLayerIndexMaterialPreview
+	RenderLayerIndexVFXPreview
 )
 
 const (
@@ -29,6 +30,7 @@ const (
 	RenderLayerEditorCollision    RenderLayerMask = 1 << RenderLayerIndexEditorCollision
 	RenderLayerEditorNavigation   RenderLayerMask = 1 << RenderLayerIndexEditorNavigation
 	RenderLayerMaterialPreview    RenderLayerMask = 1 << RenderLayerIndexMaterialPreview
+	RenderLayerVFXPreview         RenderLayerMask = 1 << RenderLayerIndexVFXPreview
 	RenderLayerAll                RenderLayerMask = RenderLayerWorld | RenderLayerUI | RenderLayerEditor
 )
 

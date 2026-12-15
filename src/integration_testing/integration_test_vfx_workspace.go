@@ -7,14 +7,17 @@ import (
 	"fmt"
 	"os"
 
+	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_workspace/vfx_workspace"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/registry/shader_data_registry"
+	"kaijuengine.com/rendering"
 	"kaijuengine.com/vfx"
 )
 
@@ -45,7 +48,29 @@ func testVFXWorkspace(host *engine.Host) {
 	must(err)
 	w := new(vfx_workspace.Workspace)
 	must(w.Initialize(ed))
+	// Leave a selected red sphere and a move gizmo in the preview camera's path.
+	view := ed.StageView()
+	view.OpenStage()
+	selected := view.Manager().AddEntity("Stage sphere", matrix.Vec3{0, 1, 0})
+	selected.StageData.Mesh = rendering.NewMeshSphere(host.MeshCache(), 1, 32, 32)
+	selected.StageData.ShaderData = shader_data_registry.Create("basic")
+	selected.StageData.ShaderData.(*shader_data_registry.ShaderDataStandard).Color = matrix.ColorRed()
+	mat, err := host.MaterialCache().Material(assets.MaterialDefinitionBasic)
+	must(err)
+	host.Drawings.AddDrawing(rendering.Drawing{
+		Mesh: selected.StageData.Mesh, Material: mat, ShaderData: selected.StageData.ShaderData,
+		Transform: &selected.Transform, ViewCuller: &host.Cameras.Primary,
+	})
+	view.Manager().SelectEntity(selected)
+	view.EnableTransformTool(editor_stage_view.ToolStateMove)
+	view.Close()
 	w.Open()
+	checkLayersInView := func(want rendering.RenderLayerMask) {
+		v := view.ViewportRenderView(editor_stage_view.StageViewportPerspective)
+		if v == nil || v.LayerMask() != want {
+			fail(fmt.Sprintf("expected viewport layers %d", want))
+		}
+	}
 	ed.Events().OnRequestOpenEffect.Execute(item.Id())
 	get := func(id string) *document.Element {
 		e, ok := w.Doc.GetElementById(id)
@@ -91,6 +116,7 @@ func testVFXWorkspace(host *engine.Host) {
 		w.Update(vfx.Tick)
 		switch frame {
 		case 8:
+			checkLayersInView(rendering.RenderLayerVFXPreview)
 			checkLayers(layers)
 			click("playback")
 		case 10:
@@ -137,6 +163,9 @@ func testVFXWorkspace(host *engine.Host) {
 				fail("size curve key was not saved")
 			}
 			w.Close()
+			if !view.Manager().IsSelected(selected) || view.TransformToolState() != editor_stage_view.ToolStateMove {
+				fail("leaving VFX lost the stage selection or transform tool")
+			}
 			w.Shutdown()
 			w = new(vfx_workspace.Workspace)
 			must(w.Initialize(ed))
@@ -149,13 +178,17 @@ func testVFXWorkspace(host *engine.Host) {
 			}
 			get("scrub").UI.ToSlider().SetValue(.34)
 		case 42:
+			checkLayersInView(rendering.RenderLayerVFXPreview)
 			img, err := captureScreenshotImage(host)
 			must(err)
 			must(writeScreenshotImage(img, "integration_test_vfx_workspace.png"))
-			violet := 0
+			violet, red := 0, 0
 			for y := img.Bounds().Dy() / 4; y < img.Bounds().Dy()*2/3; y++ {
 				for x := img.Bounds().Dx() / 3; x < img.Bounds().Dx()*2/3; x++ {
 					c := img.RGBAAt(x, y)
+					if c.R > 160 && c.G < 60 && c.B < 60 {
+						red++
+					}
 					if c.B > 160 && int(c.B) > int(c.G)+50 {
 						violet++
 					}
@@ -163,6 +196,9 @@ func testVFXWorkspace(host *engine.Host) {
 			}
 			if violet < 200 {
 				fail("no violet emission in preview")
+			}
+			if red > 100 {
+				fail("stage sphere or move gizmo visible in VFX")
 			}
 			get("scrub").UI.ToSlider().SetValue(.46)
 		case 52:
@@ -311,6 +347,7 @@ func testVFXWorkspace(host *engine.Host) {
 				fail("folder selection missing")
 			}
 			m := ed.StageView().Manager()
+			m.ClearSelection()
 			actor := m.AddEntity("Animated source", matrix.Vec3{2, 0, 0})
 			actor.StageData.ShaderData = shader_data_registry.Create("pbr_skinned")
 			skin := actor.StageData.ShaderData.SkinningHeader()
@@ -329,6 +366,7 @@ func testVFXWorkspace(host *engine.Host) {
 			joint.SetLocalPosition(matrix.Vec3{.25, .2, 0})
 			click("playback")
 		case 128:
+			checkLayersInView(rendering.RenderLayerVFXPreview | rendering.RenderLayerWorld)
 			state, err := w.AutomationState(false)
 			must(err)
 			if state["stageJoint"] != int32(7) || state["sourcePosition"] != (matrix.Vec3{2.25, .2, 0}) || state["volume"] != true {
@@ -351,6 +389,7 @@ func testVFXWorkspace(host *engine.Host) {
 			click("detachStage")
 			click("showVolume")
 		case 145:
+			checkLayersInView(rendering.RenderLayerVFXPreview)
 			state, err := w.AutomationState(false)
 			must(err)
 			if state["stageEntity"] != "" || state["volume"] != false {

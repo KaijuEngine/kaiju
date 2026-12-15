@@ -19,6 +19,10 @@ type scenePreview struct {
 	wire   volumeWire
 }
 
+func (w *Workspace) showStage() bool {
+	return w.scene.entity != "" && !w.gallery.open
+}
+
 func (w *Workspace) sceneFuncs() map[string]func(*document.Element) {
 	return map[string]func(*document.Element){
 		"showVolume": func(*document.Element) {

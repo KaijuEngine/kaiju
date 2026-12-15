@@ -11,6 +11,22 @@ import (
 	"kaijuengine.com/vfx"
 )
 
+func TestVFXPreviewRequiresOpaquePassWithoutWorldGeometry(t *testing.T) {
+	d := NewDrawings()
+	mat := &Material{renderPass: &RenderPass{}}
+	d.RequireWorldPassForLayer(mat, RenderLayerVFXPreview)
+	g := &d.renderPassGroups[0]
+	if !g.MatchesLayer(RenderLayerVFXPreview) || g.MatchesLayer(RenderLayerAll) {
+		t.Fatal("an isolated preview should schedule its own attachment clears")
+	}
+	d.RequireWorldPass(mat)
+	// Recycling an instance slot recomputes the layers that have geometry.
+	g.rebuildLayers()
+	if !g.MatchesLayer(RenderLayerVFXPreview) || !g.MatchesLayer(RenderLayerWorld) || g.MatchesLayer(RenderLayerUI) {
+		t.Fatal("rebuilding the shared opaque pass lost its required layers")
+	}
+}
+
 func TestVFXPassAttachments(t *testing.T) {
 	t.Setenv("KAIJU_HIZ_CURRENT", "")
 	t.Setenv("KAIJU_HIZ", "")

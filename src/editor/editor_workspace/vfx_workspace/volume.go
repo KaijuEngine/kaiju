@@ -139,7 +139,7 @@ func (w *Workspace) updateVolume() {
 			g.data.Color = matrix.Color{1, .64, .16, 1}
 		}
 		mesh := rendering.NewMeshGrid(w.Host.MeshCache(), volumeMeshKey(g.data), volumeLines(l.Emission), matrix.ColorWhite())
-		w.Host.Drawings.AddDrawing(rendering.Drawing{Material: mat, Mesh: mesh, ShaderData: g.data, Layer: rendering.RenderLayerEditor, SkipShadows: true})
+		w.Host.Drawings.AddDrawing(rendering.Drawing{Material: mat, Mesh: mesh, ShaderData: g.data, Layer: rendering.RenderLayerVFXPreview, SkipShadows: true})
 	}
 	g.frame = frame
 	radius := l.Radius

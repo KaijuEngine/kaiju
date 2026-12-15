@@ -52,7 +52,7 @@ func (w *Workspace) syncFloor() {
 		plan = w.original.plan
 	}
 	f := &w.floor
-	if w.scene.entity != "" || !f.visible(plan) {
+	if w.showStage() || !f.visible(plan) {
 		f.hide()
 		return
 	}
@@ -70,7 +70,7 @@ func (w *Workspace) syncFloor() {
 		f.data.MeRoEmAo = matrix.Vec4{0, .92, 0, 1}
 		w.Host.Drawings.AddDrawing(rendering.Drawing{
 			Mesh: floorMesh(w.Host.MeshCache()), Material: mat,
-			ShaderData: f.data, SkipShadows: true,
+			ShaderData: f.data, Layer: rendering.RenderLayerVFXPreview, SkipShadows: true,
 		})
 	} else if f.data.IsInView() {
 		return

@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"kaijuengine.com/editor/automation"
-	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/engine/effects"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
@@ -590,11 +589,7 @@ func (w *Workspace) updateGallery(dt float64) bool {
 	default:
 	}
 	w.ed.StageView().SyncStageViewport()
-	if v := w.ed.StageView().ViewportRenderView(editor_stage_view.StageViewportPerspective); v != nil {
-		env := studios[w.studio]
-		env.Exposure = w.exposure
-		v.SetSkyEnvironment(env)
-	}
+	w.syncPreviewView()
 	w.syncFloor()
 	if w.capture == nil {
 		return true

@@ -155,7 +155,7 @@ func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int, budget B
 				}
 			}
 		}
-		draws[i] = rendering.Drawing{Mesh: mesh, Material: mat.CreateInstance(maps), SkipShadows: true}
+		draws[i] = rendering.Drawing{Mesh: mesh, Material: mat.CreateInstance(maps), Layer: budget.RenderLayer, SkipShadows: true}
 	}
 	supported := false
 	if gpuMinCapacity > 0 && p.HasGPULayers(count, gpuMinCapacity) {
@@ -196,8 +196,8 @@ func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int, budget B
 	// its budget after binding the surfaces and before grouping the draws.
 	pool.configureBudget(host.Window.GpuInstance.PrimaryDevice(), p, budget)
 	draws = pool.combineDrawings(draws, p.Layers())
+	host.Drawings.RequireWorldPassForLayer(base, budget.RenderLayer)
 	if len(draws) != 0 {
-		host.Drawings.RequireWorldPass(base)
 		host.Drawings.AddDrawings(draws)
 	}
 	pool.cancel = host.AddPoseFollower(pool.update)
