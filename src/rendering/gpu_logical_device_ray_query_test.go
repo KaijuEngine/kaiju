@@ -276,13 +276,81 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 	scene[1].model[12] = 2
 	record(scene, 0, 1) // rigid motion refits the TLAS
 	record(scene[:1], 0, 1)
-	record(nil, 0, 0)
-	record(scene, 1, 1) // after last use, geometry must be built again
+	opaque := accel.cache[scene[0].meshKey(slot)]
+	if opaque == nil || opaque.structure.handle == nil {
+		t.Fatal("missing opaque BLAS")
+	}
 	scene[1].mask = 7
 	record(scene, 1, 1) // masked and opaque need distinct geometry flags
 	scene[1].mask = 9
 	record(scene, 0, 1)
+	masked := accel.cache[scene[1].meshKey(slot)]
+	if masked == nil || masked == opaque || masked.structure.handle == nil {
+		t.Fatal("missing masked BLAS")
+	}
+
+	// Visit an area with no nearby geometry long enough to retire every
+	// slot. Preserve the two immutable BLAS, but draw nothing while away.
+	slot = maxFramesInFlight - 1
+	record(scene, 0, 1)
+	for i := range maxFramesInFlight {
+		slot = i
+		record(nil, 0, 0)
+	}
+	if opaque.slots != 0 || masked.slots != 0 || opaque.structure.handle == nil || masked.structure.handle == nil {
+		t.Fatal("static geometry did not survive the cut independently of slot ownership")
+	}
+	if want := uint64(opaque.structure.backing.allocated + masked.structure.backing.allocated); want == 0 || accel.stats.WarmBytes != want {
+		t.Fatalf("idle BLAS bytes = %d, want %d", accel.stats.WarmBytes, want)
+	}
+	slot = 0
+	scene[0].model[12] = -1
+	record(scene, 0, 1)
+	if accel.stats.WarmHits != 2 || accel.stats.WarmBytes != 0 {
+		t.Fatalf("expected both immutable structures to leave the idle cache, got %+v", accel.stats)
+	}
+	if accel.packed[0].AccelerationStructureReference != opaque.address || accel.packed[1].AccelerationStructureReference != masked.address {
+		t.Fatal("returning instances lost their original BLAS references")
+	}
+	record(scene, 0, 0)
 	record(nil, 0, 0)
+
+	// A vertex edit while away must invalidate both opacity classes even
+	// when the original mesh and backing Vulkan buffers are reused.
+	vertices := (*[3]Vertex)(verts.mapped)
+	vertices[1].Position[0] = 1.5
+	mesh.geometryRevision++
+	record(scene, 2, 1)
+	if accel.stats.WarmHits != 0 {
+		t.Fatal("stale warm geometry reused after an edit")
+	}
+	record(scene, 0, 0)
+	edited := accel.cache[scene[0].meshKey(slot)]
+	if edited == nil || edited.meshRevision != mesh.rayRevision() {
+		t.Fatal("edited geometry was not built at the new revision")
+	}
+	record(nil, 0, 0)
+	accel.destroy(g)
+	if accel.bytes() != 0 || opaque.structure.handle != nil || masked.structure.handle != nil || edited.structure.handle != nil {
+		t.Fatal("device reset leaked retained acceleration structures")
+	}
+
+	// A cold cut builds a full batch and a short tail in one command
+	// buffer. Distinct mesh identities share the test input buffers.
+	batch := make([]rayInstance, rayBLASBatchLimit+3)
+	for i := range batch {
+		batch[i] = rayInstance{mesh: &Mesh{MeshId: mesh.MeshId}, model: matrix.Mat4Identity()}
+		batch[i].model[12] = matrix.Float(i)
+	}
+	record(batch, len(batch), 1)
+	record(batch, 0, 0)
+	record(nil, 0, 0)
+	batch[0].model[12] = -1
+	record(batch, 0, 1)
+	if accel.stats.WarmHits != len(batch) {
+		t.Fatalf("expected all %d batched structures on return, got %+v", len(batch), accel.stats)
+	}
+	accel.destroy(g)
 
 	// Host-visible staging lets the test inspect exactly the vertex data
 	// consumed by each build, without changing the renderer's buffers.
@@ -293,7 +361,6 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 	scene = scene[:1]
 	mesh.dynamic = true
 	record(scene, 1, 1)
-	vertices := (*[3]Vertex)(verts.mapped)
 	vertices[1].Position[0] = 2
 	mesh.geometryRevision++
 	record(scene, 0, 1)

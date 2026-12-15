@@ -77,7 +77,14 @@ func (b *rayBuffer) ensure(g *GPUDevice, size vk.DeviceSize, usage vk.BufferUsag
 		AllocationSize: req.Size, MemoryTypeIndex: uint32(index),
 	}
 	var memory vk.DeviceMemory
-	if r := vk.AllocateMemory(device, &alloc, nil, &memory); r != vc.Success {
+	r := vk.AllocateMemory(device, &alloc, nil, &memory)
+	if (r == vc.ErrorOutOfDeviceMemory || r == vc.ErrorOutOfHostMemory || r == vc.ErrorTooManyObjects) &&
+		g.rays != nil && g.rays.accel.warm.bytes != 0 {
+		// Give current geometry priority over optional, fence-retired BLAS.
+		g.rays.accel.warm.flush(device)
+		r = vk.AllocateMemory(device, &alloc, nil, &memory)
+	}
+	if r != vc.Success {
 		return fmt.Errorf("allocate ray buffer (%d bytes): %d", req.Size, r)
 	}
 	b.memory = memory

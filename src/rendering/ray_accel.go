@@ -15,6 +15,8 @@ import (
 )
 
 type rayAccelStats struct {
+	WarmHits                                     int
+	WarmBytes                                    uint64
 	BLASCount, BLASBuilds, TLASBuilds, Instances int
 	BLASRefits, AnimatedInstances                int
 	Bytes                                        uint64
@@ -44,6 +46,9 @@ func (item *rayInstance) meshKey(slot int) rayMeshKey {
 }
 
 type rayBLAS struct {
+	idleKey                    rayIdleKey
+	older, newer               *rayBLAS
+	idleSince                  uint64
 	structure                  rayStructure
 	address                    vk.DeviceAddress
 	slots                      uint16
@@ -76,12 +81,12 @@ type rayFrame struct {
 	buildRange     vk.AccelerationStructureBuildRangeInfoKHR
 	ranges         *vk.AccelerationStructureBuildRangeInfoKHR
 	barrier        vk.MemoryBarrier
-	bottomInfo     vk.AccelerationStructureBuildGeometryInfoKHR
-	triangles      vk.AccelerationStructureGeometryKHR
+	bottom         rayBLASBatch
 	verts, indices vk.BufferCopy
 }
 
 type rayAccel struct {
+	warm    rayWarmCache
 	cache   map[rayMeshKey]*rayBLAS
 	frames  [maxFramesInFlight]rayFrame
 	pending []rayBuild
@@ -104,6 +109,7 @@ func rayPlacement(model matrix.Mat4, address uint64) vk.AccelerationStructureIns
 }
 
 func (s *rayAccel) beginSlot(slot int) {
+	s.warm.frame++
 	s.stats = rayAccelStats{}
 	clear(s.pending)
 	s.pending = s.pending[:0]
@@ -121,10 +127,14 @@ func (s *rayAccel) beginSlot(slot int) {
 func (s *rayAccel) retire(device vk.Device) {
 	for k, b := range s.cache {
 		if b.slots == 0 {
-			b.structure.free(device)
+			if !s.warm.keep(k, b) {
+				b.structure.free(device)
+			}
 			delete(s.cache, k)
 		}
 	}
+	s.warm.trim(device)
+	s.stats.WarmBytes = s.warm.bytes
 }
 
 func (s *rayAccel) collect(g *GPUDevice, slot int, instances []rayInstance, limits vk.PhysicalDeviceAccelerationStructurePropertiesKHR) (inputSize, scratchSize vk.DeviceSize, err error) {
@@ -150,7 +160,12 @@ func (s *rayAccel) collect(g *GPUDevice, slot int, instances []rayInstance, limi
 			key := item.meshKey(slot)
 			b := s.cache[key]
 			if b == nil {
-				b = new(rayBLAS)
+				b = s.warm.take(key)
+				if b == nil {
+					b = new(rayBLAS)
+				} else {
+					s.stats.WarmHits++
+				}
 				s.cache[key] = b
 			}
 			if b.slots&(1<<slot) == 0 {
@@ -189,11 +204,12 @@ func (s *rayAccel) bytes() uint64 {
 		total += f.top.backing.allocated + f.input.allocated + f.scratch.allocated + f.staging.allocated + f.bottomScratch.allocated
 		total += f.palette.allocated
 	}
-	return uint64(total)
+	return uint64(total) + s.warm.bytes
 }
 
 func (s *rayAccel) destroy(g *GPUDevice) {
 	device := vk.Device(g.LogicalDevice.Handle)
+	s.warm.flush(device)
 	for i := range s.frames {
 		f := &s.frames[i]
 		f.top.free(device)
@@ -303,28 +319,6 @@ func (b *rayBuild) prepare(g *GPUDevice) (vk.DeviceSize, error) {
 	return b.blas.scratch, nil
 }
 
-func (b *rayBuild) record(cmd vk.CommandBuffer, f *rayFrame, scratch vk.DeviceAddress, skin *Shader) {
-	input := &f.staging
-	f.verts = vk.BufferCopy{Size: b.vertexBytes()}
-	f.indices = vk.BufferCopy{DstOffset: f.verts.Size, Size: vk.DeviceSize(b.mesh.indexCount) * 4}
-	vk.CmdCopyBuffer(cmd, vk.Buffer(b.mesh.vertexBuffer.Handle), input.handle, 1, &f.verts)
-	vk.CmdCopyBuffer(cmd, vk.Buffer(b.mesh.indexBuffer.Handle), input.handle, 1, &f.indices)
-	stage, write := rayTransferStage, vk.AccessFlags(vc.AccessTransferWriteBit)
-	if b.pose != nil {
-		const compute = vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit)
-		f.sync(cmd, stage, compute, write, vk.AccessFlags(vc.AccessShaderReadBit|vc.AccessShaderWriteBit))
-		b.skinVertices(cmd, skin)
-		stage |= compute
-		write |= vk.AccessFlags(vc.AccessShaderWriteBit)
-		b.blas.poseRevision = b.pose.revision
-	}
-	f.sync(cmd, stage, rayBuildStage, write, vk.AccessFlags(vc.AccessShaderReadBit))
-	f.bottomInfo = b.info(input.address, &f.triangles)
-	f.record(cmd, &f.bottomInfo, b.mesh.indexCount/3, b.blas.structure.handle, scratch)
-	b.blas.meshRevision = b.meshRevision
-	b.blas.built = true
-}
-
 // Refit only transform changes. Rebuilding on a changed BLAS list lets us
 // retire the previous slot's meshes without reading the old TLAS again.
 func (f *rayFrame) canRefit(next []vk.AccelerationStructureInstanceKHR) bool {
@@ -374,6 +368,9 @@ func (f *rayFrame) prepareTop(g *GPUDevice, packed []vk.AccelerationStructureIns
 // can never leave a partially recorded BLAS batch.
 func (s *rayAccel) build(g *GPUDevice, cmd vk.CommandBuffer, slot int, instances []rayInstance) (result vk.AccelerationStructureKHR, err error) {
 	s.beginSlot(slot)
+	if s.warm.frame == 1 && g.PhysicalDevice.handle != nil {
+		s.warm.configure(&g.PhysicalDevice)
+	}
 	f := &s.frames[slot]
 	device := vk.Device(g.LogicalDevice.Handle)
 	defer func() {
@@ -408,10 +405,7 @@ func (s *rayAccel) build(g *GPUDevice, cmd vk.CommandBuffer, slot int, instances
 			return f.top.handle, nil
 		}
 	} else {
-		if err := f.staging.ensure(g, inputBytes, rayInput|vk.BufferUsageFlags(vc.BufferUsageTransferDstBit), false); err != nil {
-			return nil, err
-		}
-		if err := f.bottomScratch.ensure(g, scratchBytes+vk.DeviceSize(alignment)-1, rayScratchUsage, false); err != nil {
+		if err := f.prepareBottom(g, s.pending, alignment, inputBytes, scratchBytes); err != nil {
 			return nil, err
 		}
 		if err := s.prepareSkin(g, f); err != nil {
@@ -428,24 +422,16 @@ func (s *rayAccel) build(g *GPUDevice, cmd vk.CommandBuffer, slot int, instances
 
 	if len(s.pending) != 0 {
 		f.sync(cmd, rayTransferStage, rayTransferStage, vk.AccessFlags(vc.AccessTransferWriteBit), vk.AccessFlags(vc.AccessTransferReadBit))
-		for i := range s.pending {
-			if i != 0 {
-				// Reuse one staging region and one scratch region across the
-				// complete batch, even when the scene has many unique meshes.
-				f.sync(cmd, rayBuildStage, rayTransferStage|rayBuildStage, rayWrite|rayRead, rayRead|rayWrite)
-			}
-			if s.pending[i].blas.built {
-				s.stats.BLASRefits++
-			} else {
-				s.stats.BLASBuilds++
-			}
-			s.pending[i].record(cmd, f, rayScratch(f.bottomScratch.address, alignment), s.skin)
-		}
+		f.recordBottom(cmd, s, alignment)
 	}
 	// Also covers BLAS built by an earlier submission and TLAS refits.
 	f.sync(cmd, rayBuildStage, rayBuildStage, rayWrite, rayRead|rayWrite)
 	f.record(cmd, top, count, f.top.handle, rayScratch(f.scratch.address, alignment))
-	f.sync(cmd, rayBuildStage, vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit|vc.PipelineStageFragmentShaderBit), rayWrite, rayRead)
+	trace := vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit | vc.PipelineStageFragmentShaderBit)
+	if g.LogicalDevice.RayPipelineEnabled() {
+		trace |= vc.PipelineStageRayTracingShaderBitKHR
+	}
+	f.sync(cmd, rayBuildStage, trace, rayWrite, rayRead)
 	s.stats.TLASBuilds = 1
 	return f.top.handle, nil
 }

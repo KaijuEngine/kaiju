@@ -28,7 +28,7 @@ func init() {
 }
 ```
 
-An explicit view profile, including a disabled one, overrides game defaults. A legacy profile leaves defaults intact. An environment override takes precedence over both. Changing stages or enabling a different profile in a running game requires that the device was created with ray support. The engine retires the previous stage's ray buffers once the in-flight frames finish.
+An explicit view profile, including a disabled one, overrides game defaults. A legacy profile leaves defaults intact. An environment override takes precedence over both. Changing stages or enabling a different profile in a running game requires that the device was created with ray support. Switching to raster lighting releases the ray buffers and cached structures once the in-flight frames finish.
 
 ### Short-range effects only
 
@@ -104,6 +104,16 @@ This is a one-bounce approximation. It adds nearby hit radiance to the raster re
 - **Foliage** includes rigid and static `pbr_masked` triangles within a camera-centered box of up to 12 m per axis in each direction. The shader interpolates UV0 at the candidate hit and tests the nearest repeating base-level RGBA8 alpha bit at 0.5. This assumes white vertex and material alpha. Mip filtering, compressed alpha, skinned cutouts, transparency and custom shader displacement are outside this approximation. Only nearby mesh and texture combinations enter the mask buffer.
 - Larger view and shadow distances increase capture, memory and build costs. Camera cuts and new geometry can take considerably longer than a settled frame.
 
+### Camera cuts
+
+After a mesh leaves the view, its bottom-level acceleration structure (BLAS) stays active until the last frame that references it passes its fence. Kaiju then caches immutable structures for up to 300 ray scene updates. Returning to a location can reuse its BLAS immediately. The renderer still updates the top-level instance structure for the current view. A camera cut should reset temporal history as usual.
+
+The idle cache keeps weak references to meshes and checks mesh identity, buffer handles, geometry revision and opacity class. A change of position or material tint can reuse a BLAS. Vertex edits, mesh replacement and changes between opaque and masked geometry require a matching structure. Animated and mutable meshes continue to use per-slot refits.
+
+Idle storage is capped at the smaller of 256 MiB and 1/48 of the largest device-local heap. The entry count is capped at 512 or one eighth of the device allocation limit, whichever is smaller. The oldest retired entries leave first. If a ray buffer allocation runs out of memory, the renderer releases idle structures and retries. `RayTracingStats.WarmHits` counts reclaimed structures on the current frame. `WarmBytes` is the idle portion of `AccelerationBytes`. Lua exposes the same values as `rayTracing.warmHits` and `rayTracing.warmBytes` in the render profile.
+
+For newly visible geometry, the renderer builds up to 32 independent static BLAS per Vulkan call. Each batch uses separate aligned regions of shared input and scratch buffers, with up to 8 MiB per buffer or the largest single mesh's requirement. The renderer can fall back to smaller groups if the preferred allocations fail. A new area with many distinct meshes can still take longer than a return to a cached view. Raster-only launches never create the cache or the batch buffers.
+
 ## Test and benchmark
 
 From `src` in PowerShell, run the driver checks on a Vulkan machine and the CPU benchmarks separately.
@@ -175,6 +185,35 @@ $env:KAIJU_JUNGLE_PIPELINE_RUN = "$PWD\.cache\jungle-rays\pipeline"
 Set-Location src
 go test -tags="debug,editor,filedrop,rawsrc" ./integration_testing -run "TestJungle(Ray|Advanced)Reports" -count=1 -v
 ```
+
+To check cuts, save two unpaced Advanced traversals using the same GPU and backend. Use the previous build without caching for the baseline. From `src`, point `KAIJU_JUNGLE_CUT_BASELINE` and `KAIJU_JUNGLE_CUT_RUN` at their respective report directories and run the following commands.
+
+```powershell
+go test -tags="debug,editor,filedrop,rawsrc" ./integration_testing -run '^TestJungleRayCutReports$' -count=1 -v
+go run ./tools/jungle/cmd/junglecheck -baseline $env:KAIJU_JUNGLE_CUT_BASELINE -candidate $env:KAIJU_JUNGLE_CUT_RUN -require-zero
+```
+
+The replay test checks scene coverage, lighting, build counts, idle allocations and reuse on return. It expects enough cache capacity to retain at least half the opening structures. It reports build and frame intervals separately because GPU timestamps include synchronization and wall time also depends on CPU load.
+
+## Camera cut results
+
+The control was Phase 4 commit `04abd981a`. Each build traversed the same Jungle Ruins route at 1920 × 1080 on a Ryzen 9 7900X and RTX 4080 SUPER, with 24 logical processors, adaptive Hi-Z, temporal AA and validation off. Each launch recorded 360 idle frames after 180 warmup frames and visited all 144 camera poses. Advanced used the dedicated pipeline. The first two optimized Advanced launches and the Medium launch used an earlier 320 MiB ceiling. The final ceiling is 256 MiB. Idle storage peaked at 223.61 MiB, below both ceilings, and the final Advanced run reproduced the same build counts.
+
+The table shows median GPU build intervals across three Advanced launches per build. All three pairs produced the same counts. The opening view was already resident at the start of timing.
+
+| Camera cut | Original builds | Optimized builds | Restored | Original ms | Optimized ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Canopy, pose 32 | 46 | 46 | 0 | 12.79 | 8.46 |
+| Foliage, pose 72 | 68 | 6 | 62 | 13.59 | 1.97 |
+| Return, pose 136 | 158 | 0 | 158 | 34.26 | 0.74 |
+
+Across the route, mesh builds fell from 319 to 59 and total GPU build time fell from 107.58 to 46.72 ms. The median of each run's worst build fell 75.3%, from 34.26 to 8.46 ms. Peak total GPU frame time fell from 55.34 to 28.37 ms. On the return frame GPU time fell from 55.34 to 21.28 ms, including tracing and raster work. Typical GPU frame times stayed close at 13.53 and 13.54 ms. GPU p95 rose from 25.37 to 26.13 ms. One additional Medium pair reduced return builds from 158 to zero and the return interval from 34.84 to 0.65 ms.
+
+The main tradeoff is idle memory. By pose 135 the renderer held 223.61 MiB of reusable geometry in addition to the other acceleration allocations. Over the full Advanced route, peak measured acceleration storage went from 346.32 to 348.35 MiB. The cache shares structures with the active scene as they move in and out of use. The figures exclude driver-private memory.
+
+Over five launches per build with tracing disabled, median GPU frame time changed from 8.60 to 8.56 ms, GPU p95 from 17.23 to 17.60 ms and throughput from 104.04 to 105.04 FPS. CPU load varied widely. Some early launches overlapped compilation or tests. The final two disabled pairs ran in opposite orders without other builds or tests. Treat the small differences in medians as run variation. The three compiled frame functions that gate ray work had the same instruction sequences apart from relocated addresses. No optimized disabled pose reported a ray scene or any ray intervals. All 18 timing runs recorded zero idle Go allocations and collections.
+
+All 54 paired 1080p checkpoint comparisons passed against Phase 4 across Advanced, Medium and disabled launches. A separate validation run using compute ray queries at 1280 × 720 passed all 144 moving and six still comparisons. The maximum RGB RMSE was 0.325 or less on the 0–255 scale. Vulkan driver tests on the RTX 4080 SUPER and AMD Radeon Graphics exercised a full batch with a partial tail, both opacity classes, reuse after all slots retired, vertex edits and teardown.
 
 ## Advanced rendering results
 
