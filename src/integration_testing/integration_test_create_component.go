@@ -1,4 +1,4 @@
-//go:build editor
+//go:build editor && debug
 
 package integration_testing
 
@@ -10,6 +10,8 @@ import (
 	"kaijuengine.com/editor/editor_overlay/create_entity_data"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/ui/markup"
+	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/platform/hid"
 )
 
@@ -29,24 +31,27 @@ func testCreateComponent(host *engine.Host) {
 	}
 	project.SetActiveEngineRoot(project_file_system.EngineConfig{Mode: "embedded"}, "src")
 	var created string
+	var doc *document.Document
+	previous := markup.InspectDocument
+	defer func() { markup.InspectDocument = previous }()
+	markup.InspectDocument = func(_ string, d *document.Document) { doc = d }
 	_, err = create_entity_data.Show(host, &project, create_entity_data.Config{OnCreate: func(path string) { created = path }})
 	if err != nil {
 		panic(err)
 	}
-	win := host.Window
-	w, h, scale := float32(win.Width()), float32(win.Height()), host.UIScale()
-	click := func(frame int, dx, dy float32) {
-		host.RunAfterFrames(frame, func() { win.Mouse.SetPosition(w/2+dx*scale, h/2+dy*scale, w, h) })
-		host.RunAfterFrames(frame+2, func() { win.Mouse.SetDown(hid.MouseButtonLeft) })
-		host.RunAfterFrames(frame+4, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
+	if len(doc.GetElementsByClass("language")) != 0 {
+		panic("unexpected component language selector")
 	}
+	win := host.Window
 	host.RunAfterFrames(10, func() {
-		for _, key := range []hid.KeyboardKey{hid.KeyboardKeyS, hid.KeyboardKeyP, hid.KeyboardKeyI, hid.KeyboardKeyN} {
+		win.Keyboard.SetKeyDown(hid.KeyboardKeyLeftShift)
+		win.Keyboard.SetKeyDownUp(hid.KeyboardKeyS)
+		win.Keyboard.SetKeyUp(hid.KeyboardKeyLeftShift)
+		for _, key := range []hid.KeyboardKey{hid.KeyboardKeyP, hid.KeyboardKeyI, hid.KeyboardKeyN} {
 			win.Keyboard.SetKeyDownUp(key)
 		}
 	})
-	click(14, 108, -50) // Lua
-	host.RunAfterFrames(35, func() {
+	host.RunAfterFrames(16, func() {
 		img, err := captureScreenshotImage(host)
 		if err != nil {
 			panic(err)
@@ -54,13 +59,15 @@ func testCreateComponent(host *engine.Host) {
 		if err := writeScreenshotImage(img, "integration_test_create_component.png"); err != nil {
 			panic(err)
 		}
+		moveToPaintedCenter(host, doc.GetElementsByClass("confirm")[0].UI)
 	})
-	click(39, 184, 170) // Create
-	host.RunAfterFrames(49, func() {
+	host.RunAfterFrames(18, func() { win.Mouse.SetDown(hid.MouseButtonLeft) })
+	host.RunAfterFrames(20, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
+	host.RunAfterFrames(26, func() {
 		project.Close()
 		os.RemoveAll(dir)
-		if !strings.HasSuffix(created, filepath.Join("src", "gameplay", "spin.component.lua")) {
-			panic("expected Lua component, got " + created)
+		if !strings.HasSuffix(created, filepath.Join("src", "gameplay", "spin.go")) {
+			panic("expected Go component, got " + created)
 		}
 		os.Exit(0)
 	})

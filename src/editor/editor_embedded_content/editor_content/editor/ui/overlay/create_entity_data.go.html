@@ -5,17 +5,7 @@
 	<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
 	<style>
 		body { z-index: 98; }
-		.modalDescription, button.language, button.modalButton { font-weight: 600; }
-		.languages {
-			display: flex; width: 100%; padding: 3px; gap: 3px;
-			background-color: #1B1A1A; border-radius: 7px;
-		}
-		button.language {
-			flex: 1; height: 30px; border: none; border-radius: 5px; cursor: pointer;
-			font-size: 13px; color: #C6C0BC; background-color: transparent;
-		}
-		button.language:hover { background-color: #393532; color: white; }
-		button.language.active { background-color: #4E322C; border: 1px solid #D58066; color: white; }
+		.modalDescription, button.modalButton { font-weight: 600; }
 		.fieldLabel, #nameInput, .folderRow, #error { width: 100%; }
 		.fieldLabel { margin: 16px 0 7px; font-weight: 600; }
 		.folderRow { display: flex; align-items: center; gap: 8px; }
@@ -31,12 +21,7 @@
 			<button class="modalClose" onclick="cancel" title="Close">&#xE5CD;</button>
 		</div>
 		<div class="modalFields">
-			<p class="modalDescription">Choose a language and a folder under src.</p>
-			<div class="fieldLabel">Language</div>
-			<div class="languages">
-				<button id="go" data-language="go" class="language active" onclick="chooseLanguage">Go</button>
-				<button id="lua" data-language="lua" class="language" onclick="chooseLanguage">Lua</button>
-			</div>
+			<p class="modalDescription">Name your Go component and choose a folder under src.</p>
 			<div class="fieldLabel">Component name</div>
 			<input id="nameInput" class="modalInput" type="text" placeholder="e.g. Spinner" onsubmit="confirm" />
 			<div class="fieldLabel">Folder</div>
