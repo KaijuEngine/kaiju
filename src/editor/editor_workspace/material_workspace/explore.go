@@ -29,6 +29,11 @@ type explorationState struct {
 	tool, layer, axis, origin string
 	stop, stroke              int
 	brush                     ms.Stroke
+	paint                     paintSetup
+	pressure                  []matrix.Float
+	penPressure               bool
+	paintJob                  *paintJob
+	painter                   ms.MaskPainter
 	drag                      []image.Point
 	busy                      bool
 	probe                     ms.ProbeResult
@@ -95,6 +100,7 @@ func (w *Workspace) surfaceTool() bool {
 }
 func (w *Workspace) clearAudition() {
 	x := &w.exploration
+	w.quality.candidate, w.quality.cost = nil, nil
 	x.gallery.cancelSheet()
 	x.gallery.images = nil
 	x.gallery.evaluation = ""
@@ -109,6 +115,7 @@ func (w *Workspace) clearAudition() {
 	x.profile, x.coverage = nil, nil
 }
 func (w *Workspace) endExploration() {
+	w.quality.cancelJob()
 	x, p := &w.exploration, &w.preview
 	if x.camera == nil {
 		return
@@ -117,7 +124,9 @@ func (w *Workspace) endExploration() {
 	w.cancelDiagnostics()
 	restore := x.audition != nil || x.sampling
 	w.clearAudition()
-	x.drag, x.busy = nil, false
+	x.drag, x.busy, x.paintJob = nil, false, nil
+	x.painter = ms.MaskPainter{}
+	w.preview.paintUV = nil
 	c := x.camera
 	x.camera = nil
 	if p.view != nil {
@@ -147,8 +156,9 @@ func (w *Workspace) syncStudyMenus() {
 func (w *Workspace) explorePanel(r controls) {
 	x := &w.exploration
 	r.choose("Explore", tools, x.tool, func(tool string) {
+		w.quality.cancelJob()
 		w.cancelDiagnostics()
-		x.drag, x.busy = nil, false
+		x.drag, x.busy, x.paintJob = nil, false, nil
 		w.clearAudition()
 		x.tool = tool
 		if w.surfaceTool() {
@@ -184,7 +194,12 @@ func (w *Workspace) updateExploration(dt float64) {
 		return
 	}
 	if p.view != nil {
-		if x.frozen {
+		// Advance the comparison from the scrubbed time. Both sides share
+		// one view, so pausing can keep the exact frame on screen.
+		if !x.frozen && x.tool == "Quality" {
+			x.clock += matrix.Float(dt)
+		}
+		if x.frozen || x.tool == "Quality" {
 			p.view.SetShaderTime(x.clock)
 		} else {
 			p.view.ClearShaderTime()
@@ -211,10 +226,12 @@ func (w *Workspace) updateExploration(dt float64) {
 	if !w.surfaceTool() || w.expanded || x.busy || p.panel == nil {
 		return
 	}
-	mouse := &w.Host.Window.Mouse
+	window := w.Host.Window
+	cursor := &window.Cursor
+	pos := cursor.Position().Subtract(matrix.Vec2{matrix.Float(window.Width()) * .5, matrix.Float(window.Height()) * .5})
 	pt, ok := p.panel.CursorPositionInBox()
-	inside := ok && p.panel.PaintContainsPoint(mouse.CenteredPosition()) && pt[0] >= 0 && pt[1] >= 0 && pt[0] < 1 && pt[1] < 1
-	if inside && mouse.Pressed(hid.MouseButtonLeft) && w.panes.drag == "" {
+	inside := ok && p.panel.PaintContainsPoint(pos) && pt[0] >= 0 && pt[1] >= 0 && pt[0] < 1 && pt[1] < 1
+	if inside && cursor.Pressed() && w.panes.drag == "" {
 		if p.pinned != nil {
 			w.status("Release Compare before editing the surface.")
 			return
@@ -224,6 +241,10 @@ func (w *Workspace) updateExploration(dt float64) {
 			return
 		}
 		x.drag = make([]image.Point, 0, 64)
+		x.pressure = nil
+		if x.tool == "Paint" && x.penPressure && window.Stylus.IsActive() {
+			x.pressure = make([]matrix.Float, 0, 64)
+		}
 	}
 	if x.drag == nil {
 		return
@@ -231,16 +252,9 @@ func (w *Workspace) updateExploration(dt float64) {
 	if inside {
 		size := p.panel.Layout().PixelSize()
 		point := image.Pt(int(pt[0]*size[0]), int(pt[1]*size[1]))
-		n := len(x.drag)
-		if n == 0 || point != x.drag[n-1] {
-			if n < 1024 {
-				x.drag = append(x.drag, point)
-			} else {
-				x.drag[n-1] = point
-			}
-		}
+		x.addPoint(point, matrix.Clamp(matrix.Float(window.Stylus.Pressure), 0, 1))
 	}
-	if mouse.Held(hid.MouseButtonLeft) || mouse.Pressed(hid.MouseButtonLeft) {
+	if cursor.Held() || cursor.Pressed() {
 		return
 	}
 	points := x.drag
@@ -251,6 +265,36 @@ func (w *Workspace) updateExploration(dt float64) {
 	}
 	w.sampleGesture(points)
 }
+
+// A GPU diagnostic gathers at most 1,024 pixels. Keep long gestures in one
+// frozen capture and one undo action. Thin older samples together with their
+// pressure values instead of losing all motion after the buffer fills.
+func (x *explorationState) addPoint(point image.Point, pressure matrix.Float) {
+	n := len(x.drag)
+	if n > 0 && point == x.drag[n-1] {
+		if x.pressure != nil {
+			x.pressure[n-1] = max(x.pressure[n-1], pressure)
+		}
+		return
+	}
+	if n == 1024 {
+		for i := 1; i < n/2; i++ {
+			x.drag[i] = x.drag[i*2]
+			if x.pressure != nil {
+				x.pressure[i] = x.pressure[i*2]
+			}
+		}
+		x.drag = x.drag[:n/2]
+		if x.pressure != nil {
+			x.pressure = x.pressure[:n/2]
+		}
+	}
+	x.drag = append(x.drag, point)
+	if x.pressure != nil {
+		x.pressure = append(x.pressure, pressure)
+	}
+}
+
 func (w *Workspace) sampleGesture(points []image.Point) {
 	x := &w.exploration
 	x.busy = true
@@ -275,11 +319,7 @@ func (w *Workspace) sampleGesture(points []image.Point) {
 	}
 	tool, layer, brush, curve, stop := x.tool, x.layer, x.brush, w.currentCurve(), x.stop
 	shape := w.preview.shape
-	if tool == "Paint" && !w.preview.checkUV().available {
-		x.busy = false
-		w.status("Choose a mesh with usable UVs in the first tile.")
-		return
-	}
+	mask, pressure := w.currentMask(), x.pressure
 	revision := ms.Revision(w.state)
 	if tool == "Sculpt" {
 		points = points[len(points)-1:]
@@ -312,17 +352,7 @@ func (w *Workspace) sampleGesture(points []image.Point) {
 			w.setCurve(curve)
 			return
 		}
-		mask := w.currentMask()
-		strokes := projectStrokes(samples, brush, w.preview.checkUV().atlas)
-		if len(strokes) == 0 {
-			w.status("No paintable UVs. Choose a mesh with UVs in the first tile.")
-			return
-		}
-		mask.Strokes = append(mask.Strokes, strokes...)
-		if w.edit(func(s *ms.State) error { return ms.SetMask(s, mask) }) {
-			x.stroke = len(mask.Strokes) - 1
-			w.status("Painted " + layer)
-		}
+		w.commitPaint(mask, samples, brush, pressure)
 	})
 }
 
@@ -333,10 +363,14 @@ func projectStrokes(samples []ms.ProbeResult, brush ms.Stroke, atlases ...*ms.UV
 	if len(atlases) > 0 {
 		atlas = atlases[0]
 	}
+	return pressureStrokes(samples, brush, atlas, nil)
+}
+
+func pressureStrokes(samples []ms.ProbeResult, brush ms.Stroke, atlas *ms.UVAtlas, pressure []matrix.Float) []ms.Stroke {
 	var out []ms.Stroke
 	var last ms.ProbeResult
-	for _, s := range samples {
-		if !s.Hit || !(s.UV[0] >= 0 && s.UV[1] >= 0 && s.UV[0] <= 1 && s.UV[1] <= 1) {
+	for i, s := range samples {
+		if !s.Hit {
 			last = ms.ProbeResult{}
 			continue
 		}
@@ -345,13 +379,16 @@ func projectStrokes(samples []ms.ProbeResult, brush ms.Stroke, atlases ...*ms.UV
 			last = ms.ProbeResult{}
 			continue
 		}
-		if !last.Hit || brush.Chart != clip || s.UV.Subtract(last.UV).Length() > max(.08, brush.Radius*2) || s.Normal.Dot(last.Normal) < 0 {
+		if !last.Hit || brush.Chart != clip || !atlas.Connected(last.UV, s.UV, brush.WrapU, max(.08, brush.Radius*2)) || s.Normal.Dot(last.Normal) < 0 {
 			brush.Chart = clip
-			brush.Points = nil
+			brush.Points, brush.Pressure = nil, nil
 			out = append(out, brush)
 		}
 		stroke := &out[len(out)-1]
 		stroke.Points = append(stroke.Points, s.UV)
+		if len(pressure) == len(samples) {
+			stroke.Pressure = append(stroke.Pressure, pressure[i])
+		}
 		last = s
 	}
 	return out

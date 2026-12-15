@@ -253,14 +253,55 @@ func TestTextureReadRegionBufferSizeValidates(t *testing.T) {
 	}
 }
 
-func TestTextureReadRegionFullReadByteSizeUnchanged(t *testing.T) {
-	id := TextureId{Width: 7, Height: 3, Format: gpu_types.FormatR8Unorm}
-	_, size, err := textureReadFullBufferSize(&id)
-	if err != nil {
-		t.Fatalf("textureReadFullBufferSize returned error: %v", err)
+func TestTextureReadRegionFullReadByteSize(t *testing.T) {
+	for _, f := range bakedGPUFormats {
+		id := TextureId{Width: 7, Height: 3, Format: f.gpu}
+		_, size, err := textureReadFullBufferSize(&id)
+		if err != nil {
+			t.Fatalf("textureReadFullBufferSize returned error: %v", err)
+		}
+		if want := uintptr(id.Width * id.Height * textures.BakedPixelBytes(f.name)); size != want {
+			t.Fatalf("%s full read size = %d, want %d", f.name, size, want)
+		}
 	}
-	if size != uintptr(id.Width*id.Height*BytesInPixel) {
-		t.Fatalf("full read size = %d, want %d", size, id.Width*id.Height*BytesInPixel)
+}
+
+func TestBakedTextureCache(t *testing.T) {
+	raw, err := textures.EncodeBaked("rg16f", 1, 1, []float32{8, -2, 0, 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "36b48162-ae7b-4905-b6d5-86585d2fdf8a"
+	db := assets.NewMockDB(map[string][]byte{id: raw})
+	cache := NewTextureCache(nil, &filterDatabase{Database: db, filter: "Nearest"})
+	for _, key := range []string{id, textures.BakedData + id, textures.EmbedBaked(raw)} {
+		tex, err := cache.Texture(key, textures.TextureFilterLinear)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tex.Filter == textures.TextureFilterNearest && key != id {
+			t.Fatal("bake filter overridden")
+		}
+		for range 2 {
+			d, err := cache.TexturePixels(key, textures.TextureFilterLinear)
+			if err != nil || d.InternalFormat != textures.TextureInputTypeRg16F || !bytes.Equal(d.Mem, []byte{0, 72, 0, 192}) {
+				t.Fatal("unexpected KTX payload", d, err)
+			}
+			tex.takePendingData()
+		}
+		if err = cache.ReloadTexture(key, textures.TextureFilterLinear); err != nil {
+			t.Fatal(err)
+		}
+		if tex.pendingDataSize() != 4 {
+			t.Fatal("unexpected staging size after reload")
+		}
+	}
+	db.AddFile(id, raw[:len(raw)-1])
+	if err := cache.ReloadTexture(id, textures.TextureFilterLinear); err == nil {
+		t.Fatal("accepted truncated KTX")
+	}
+	if tex, ok := cache.Find(id, textures.TextureFilterLinear); !ok || tex.pendingDataSize() != 4 {
+		t.Fatal("invalid reload dropped previous content")
 	}
 }
 

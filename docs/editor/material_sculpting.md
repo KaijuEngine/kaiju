@@ -24,9 +24,17 @@ Choose **Paint** and select the Painted highlight layer. Drag on the mesh to rev
 - **Hardness** adjusts the solid center of the stamp. **Strength** controls how much one stroke adds or removes.
 - Enable **Erase** to reduce coverage. Select a previous stroke and choose **Load brush from stroke** or change the settings and click **Apply brush**. Delete the last stroke to restore the original mask connection.
 
-Strokes use mesh UVs on the first tile. Studio splits gestures when they cross a chart boundary and clips each stamp, including the eraser, to the touched chart. A chart consists of triangles joined along shared indexed edges. A stroke keeps that footprint when you change the brush, reopen the material or switch preview meshes.
+- Enable **Pen pressure** on platforms that supply stylus input. Pressure scales stroke strength from zero to full. **Wrap U** paints across the left and right edges of the whole atlas, useful for a bottle or sphere. It respects chart boundaries.
 
-Each mask stores its replayable strokes and a generated 256 by 256 linear texture in the material. Footprints use the same texel grid. Islands smaller than one texel can be missed. Shared UVs repeat marks on overlapping surfaces, with the first triangle in index order resolving ambiguous texels. Missing or collapsed UVs need a different mesh or a new unwrap. A mesh over 524,288 triangles or exceeding the chart inspection budget needs a simpler preview mesh.
+## Select the UV tiles and resolution
+
+Choose **Fit to mesh** to cover the UVs used by the preview mesh. Studio ignores unreferenced vertices, rounds outward to tile boundaries and reduces the selected resolution if necessary. Alternatively, enter the integer lower-left tile in **UV origin** and the columns and rows in **Tiles U / V**. A grid starting at `[-1, 0]` with dimensions `[3, 1]` covers U from −1 to 2 and V from 0 to 1. Mesh UVs stay in their original coordinates.
+
+**Texels / tile** offers powers of two from 128 through 4096. The grid uses one texture up to 4096 × 4096 texels. Four tiles across allow up to 1024 texels per tile. Changing resolution replays the original UV gestures. Shrinking the region cannot discard a point from an existing stroke. To move a region, expand it first or use **Fit to mesh**. With one tile at the default origin the graph preserves the original repeating texture sampling. Multi-tile or offset grids add a UV transform and contribute zero coverage outside their bounds.
+
+Studio splits gestures when they cross a chart boundary and clips each stamp, including the eraser, to the touched chart. A chart consists of triangles joined along shared indexed edges. A stroke keeps its footprint when you change the brush, reopen the material or switch preview meshes. Resizing remaps existing footprints at their original precision. Paint new details at the target resolution for the best edge accuracy.
+
+Each mask stores its replayable strokes and a generated linear grayscale texture in the material. Older masks default to 256 × 256. Studio processes high-resolution strokes in the background. Appending a stroke updates touched blocks of the last mask before encoding the texture. Islands smaller than one texel can be missed. Shared UVs repeat marks on overlapping surfaces, with the first triangle in index order resolving ambiguous texels. Missing or collapsed UVs need a different mesh or a new unwrap. A mesh over 524,288 triangles or exceeding the chart inspection budget needs a simpler preview mesh.
 
 ## Repeat an edit through Lua
 
@@ -41,13 +49,29 @@ m.response{lighting={
     }
 }}
 m.paint{mask={
-    layer="layer.highlight",
+    layer="layer.highlight", resolution=1024,
+    origin={0,0}, tiles={2,1},
     strokes={{
-        points={{0.4,0.52},{0.6,0.58}},
+        points={{0.4,0.52},{0.6,0.58}}, pressure={0.3,1},
         radius=0.07, spacing=0.2, hardness=0.6, strength=1
     }}
 }}
 m.preview{}
 ```
 
-The paint operation replaces the complete stroke list for that layer. Read the current source first when extending an existing mask. Retain the opaque `chart` string on previously projected strokes. Explicit UV strokes without a chart paint across the full tile. Preserve the draft revision and respect layer locks. Use [gameplay responses](../engine/material_responses.md) to animate other exposed controls.
+By default the paint operation replaces the complete stroke list for that layer. Retain the opaque `chart` string on previously projected strokes. Explicit UV strokes without a chart paint across the selected grid. Use optional `wrapU=true` for a horizontal seam and `pressure` for a strength multiplier in [0, 1] per point. A mask holds up to 1,024 strokes and 65,536 points, with a work budget for large or closely spaced stamps.
+
+To extend the existing mask without resending earlier strokes, use `mode="append"`. Use `mode="resize"` to change only the resolution. Preserve the draft revision and respect layer locks. For example, after opening the previous material in a fresh script, run the following before preview.
+
+```lua
+local m = kaiju.material
+local d = m.current()
+local change = m.paint{revision=d.revision, mode="append", mask={
+    layer="layer.highlight",
+    strokes={{points={{1.2,0.4}},radius=0.04,spacing=0.25,hardness=0.5,strength=1}}
+}}
+m.paint{revision=change.revision, mode="resize", mask={layer="layer.highlight",resolution=2048}}
+m.preview{}
+```
+
+Use [gameplay responses](../engine/material_responses.md) to animate other exposed controls.

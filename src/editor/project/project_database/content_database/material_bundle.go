@@ -16,7 +16,7 @@ type MaterialFile struct {
 	Data     []byte
 }
 
-// CommitMaterialBundle publishes a material and generated PNGs under a single
+// CommitMaterialBundle publishes a material and generated textures under a single
 // folder manifest lock. Every file is create-only. Nothing enters the cache
 // before the manifest rename succeeds.
 func CommitMaterialBundle(ctx context.Context, root *pfs.FileSystem, c *Cache, files []MaterialFile) error {
@@ -46,8 +46,14 @@ func CommitMaterialBundle(ctx context.Context, root *pfs.FileSystem, c *Cache, f
 			return err
 		}
 		cat, ok := selectCategoryForFile(file.Path)
-		if !ok || !inContent(file.Path) || path.Dir(file.Path) != dir || (path.Ext(file.Path) != ".material" && path.Ext(file.Path) != ".png") || !validName(file.ID) || strings.Contains(file.ID, "#") || ids[file.ID] {
+		ext := path.Ext(file.Path)
+		if !ok || !inContent(file.Path) || path.Dir(file.Path) != dir || (ext != ".material" && ext != ".png" && ext != ".ktx") || !validName(file.ID) || strings.Contains(file.ID, "#") || ids[file.ID] {
 			return fmt.Errorf("invalid bundle entry %s", file.Path)
+		}
+		if ext == ".ktx" {
+			if _, err := textureData(ext, file.Data); err != nil {
+				return fmt.Errorf("%s: %w", file.Path, err)
+			}
 		}
 		if _, err := c.Read(file.ID); err == nil {
 			return fmt.Errorf("content id already used: %s", file.ID)

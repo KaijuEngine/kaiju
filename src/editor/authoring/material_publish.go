@@ -28,18 +28,22 @@ func PrepareStudioPublication(ctx context.Context, s ms.State, file string) (Stu
 		candidate.Quality.Dependencies = map[string]string{}
 	}
 	for i, p := range candidate.Doc.Parameters {
-		if !strings.HasPrefix(p.Asset, textures.BakedPNG) || strings.HasSuffix(p.ID, ".paint.texture") {
+		if !textures.IsEmbeddedBaked(p.Asset) || strings.HasSuffix(p.ID, ".paint.texture") {
 			continue
 		}
-		raw, err := ms.EmbeddedPNG(p.Asset)
+		raw, err := textures.EmbeddedBaked(p.Asset)
 		if err != nil {
 			return out, err
 		}
-		if _, err = textures.ReadDataPNG(raw); err != nil {
+		if _, err = textures.ReadBaked(raw); err != nil {
 			return out, err
 		}
+		ext := ".png"
+		if strings.HasPrefix(p.Asset, textures.BakedKTX) {
+			ext = ".ktx"
+		}
 		id := uuid.NewV7().String()
-		path := fmt.Sprintf("%s-bake-%d.png", strings.TrimSuffix(file, ".material"), len(out.Files)+1)
+		path := fmt.Sprintf("%s-bake-%d%s", strings.TrimSuffix(file, ".material"), len(out.Files)+1, ext)
 		candidate.Quality.Dependencies[id] = ms.Digest(raw)
 		candidate.Doc.Parameters[i].Asset = textures.BakedData + id
 		out.Files = append(out.Files, db.MaterialFile{ID: id, Path: path, Data: raw})
@@ -79,8 +83,7 @@ func (d *Document) PublishStudio(ctx context.Context, p StudioPublication, sourc
 		if staged[id] {
 			continue
 		}
-		data, err := d.StudioTexture(id)
-		if err != nil || ms.Digest(data) != digest {
+		if !db.MatchesBakeDependency(d.Files, d.Cache, id, digest) {
 			return fmt.Errorf("bake dependency %q changed during publication", id)
 		}
 	}
@@ -98,8 +101,7 @@ func (d *Document) ApproveStudio(s *ms.State, profile, key string, locks []ms.Lo
 	}
 	if candidate.Quality != nil {
 		for key, digest := range candidate.Quality.Dependencies {
-			data, err := d.StudioTexture(key)
-			if err != nil || ms.Digest(data) != digest {
+			if !db.MatchesBakeDependency(d.Files, d.Cache, key, digest) {
 				return fmt.Errorf("bake dependency %s changed, regenerate before approval", key)
 			}
 		}

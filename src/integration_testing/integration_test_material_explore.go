@@ -200,6 +200,48 @@ func testSurfaceTools(h *engine.Host, name string) {
 			if !w.OpenMaterial(cc.Id()) || ms.Revision(state()) != edited {
 				check(fmt.Errorf("painted material did not round-trip"))
 			}
+			id = cc.Id()
+			click("explore")
+			frame = 90
+		case 93:
+			choose(0, "Paint")
+		case 96:
+			choose(1, "layer.highlight")
+		case 99:
+			found := false
+			for _, row := range el("properties").Children {
+				if len(row.Children) == 2 && row.Children[1].UI.IsType(ui.ElementTypeSelect) && row.Children[0].InnerLabel().Text() == "Texels / tile" {
+					row.Children[1].UI.ToSelect().PickOptionByLabel("1024")
+					found = true
+					break
+				}
+			}
+			if !found {
+				check(fmt.Errorf("missing paint resolution control"))
+			}
+		case 103:
+			s := state()
+			if len(s.Masks) != 1 || s.Masks[0].Resolution != 1024 || el("build").InnerLabel().Text() != "Live" {
+				frame--
+				break
+			}
+			data, e := ms.EmbeddedPNG(ms.Parameter(&s.Doc, "layer.highlight.paint.texture").Asset)
+			check(e)
+			cfg, e := png.DecodeConfig(bytes.NewReader(data))
+			check(e)
+			if cfg.Width != 1024 || cfg.Height != 1024 || len(s.Masks[0].Strokes) == 0 {
+				check(fmt.Errorf("resolution edit did not replay the mask"))
+			}
+			edited = ms.Revision(s)
+			click("save")
+		case 107:
+			if !strings.HasPrefix(message, "Saved ") {
+				frame--
+				break
+			}
+			if !w.OpenMaterial(id) || ms.Revision(state()) != edited {
+				check(fmt.Errorf("resized mask did not round-trip"))
+			}
 			finish()
 			return
 		case 61:
@@ -324,14 +366,17 @@ func testExploreAutomation(host *engine.Host) {
  m.generate{seed=17,ranges={opacity={.8,.98}}};m.variation{name="Bright"}`)
 			run(`m.current();assert(#m.gallery().branches==0);m.share{variation="Bright"}`)
 			run(`m.current();assert(#m.gallery().branches==1);m.checkout{branch='Bright'}
- m.paint{mask={layer='layer.highlight',strokes={{points={{.5,.5}},radius=.1,hardness=.5,strength=1,spacing=.2}}}}
+ local p=m.paint{mask={layer='layer.highlight',origin={-1,0},tiles={2,1},resolution=512,
+    strokes={{points={{-.02,.5},{.5,.5}},pressure={.2,1},radius=.1,hardness=.5,strength=1,spacing=.2}}}}
+ m.paint{mode='resize',revision=p.revision,mask={layer='layer.highlight',resolution=1024}}
  m.preview{}`)
 			edited := capture()
 			if bytes.Equal(original, edited) {
 				panic("unchanged rendered material")
 			}
 			check(os.WriteFile("integration_test_automation-exploration.png", edited, 0644))
-			run(`m.current();local v=m.probe{};assert(v.hit and #v.uv==2);assert(m.profile().instructions>0)`)
+			run(`local s=m.current{compact=true};assert(s.source==nil and s.masks[1].width==2048)
+ local v=m.probe{};assert(v.hit and #v.uv==2);assert(m.profile().instructions>0)`)
 			run(`kaiju.history.undo()`)
 			run(`local d=m.current();assert(not d.dirty and #m.gallery().branches==1)
  local opt=m.optimize{profile="Mobile",recipe={kind="optional",layers={"layer.highlight"}}}
@@ -340,6 +385,22 @@ func testExploreAutomation(host *engine.Host) {
 			run(`m.current();local approval=m.approve{profile="Mobile",asset="Content/GlassMobile.material"}
  m.save{revision=approval.revision}`)
 			run(`m.open{path="Content/Glass.material"};assert(m.quality{profile="Mobile"}.approved.Mobile)`)
+			run(`m.create{name="Animated wash"}
+ m.patch{edits={
+    {op='node.add',node={id='clock',op='time'}},
+    {op='node.add',node={id='coords',op='uv'}},
+    {op='node.add',node={id='u',op='x',args={'coords'}}},
+    {op='node.add',node={id='wash',op='color',args={'u','clock','u'}}},
+    {op='connect',target='@output',pin='color',source='wash'}
+ }}
+ local b=m.bake{recipe={kind='uv',node='wash',width=256,height=128,origin={-1,0},tiles={2,1},
+     format='rgba16f',time=0,frames=16,fps=12,columns=4}}
+ assert(b.after.textures[1].storage=='rgba16f')
+ m.preview{mesh="bottle"}`)
+			check(os.WriteFile("integration_test_automation-flipbook.png", capture(), 0644))
+			run(`m.current{compact=true};assert(m.quality().recipe.frames==16)
+ m.bake{restore=true};assert(m.profile().textureSamples==0);m.preview{}`)
+			_ = capture()
 			host.RunOnMainThread(func() {
 				cleanup()
 				os.RemoveAll(root)

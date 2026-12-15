@@ -82,19 +82,28 @@ func (d *Document) autoRecipes(s ms.State, cost MaterialCost, locks []ms.Lock) [
 		if p == nil || strings.HasSuffix(t.Parameter, ".paint.texture") || t.Width < 2 || t.Height < 1 ||
 			t.Width > 2048 || t.Height > 2048 ||
 			slices.ContainsFunc(locks, func(lock ms.Lock) bool { return lock.Kind == "parameter" && lock.ID == t.Parameter }) ||
-			(!strings.HasPrefix(p.Asset, textures.BakedPNG) && !strings.HasPrefix(p.Asset, textures.BakedData)) {
+			(!textures.IsEmbeddedBaked(p.Asset) && !strings.HasPrefix(p.Asset, textures.BakedData)) {
 			continue
 		}
 		if _, seen := data[t.Parameter]; seen {
 			continue
+		}
+		if t.Storage == "r8" && !strings.HasPrefix(p.Asset, textures.BakedKTX) {
+			// Grayscale PNG replicates RGB. Keep that swizzle when downsampling.
+			t.Storage = "rgba8"
+			if d != nil && d.Cache != nil && !textures.IsEmbeddedBaked(p.Asset) {
+				if cc, err := d.Cache.Read(ms.TextureID(p.Asset)); err == nil && strings.HasSuffix(strings.ToLower(cc.Path), ".ktx") {
+					t.Storage = "r8"
+				}
+			}
 		}
 		data[t.Parameter] = t
 		sizes = append(sizes, t)
 	}
 	var recipes []ms.BakeRecipe
 	type group struct {
-		uv, filter    string
-		width, height int
+		uv, filter, storage string
+		width, height       int
 	}
 	var order []group
 	channels := map[group][]string{}
@@ -116,7 +125,7 @@ func (d *Document) autoRecipes(s ms.State, cost MaterialCost, locks []ms.Lock) [
 		if !ok || tex.Op != "param" || sampler.Op != "param" || filter == nil || t.Width*t.Height > 1024*1024 {
 			continue
 		}
-		g := group{sample.Args[2], d.effectiveFilter(ms.Parameter(&s.Doc, tex.Ref).Asset, filter.Asset), t.Width, t.Height}
+		g := group{sample.Args[2], d.effectiveFilter(ms.Parameter(&s.Doc, tex.Ref).Asset, filter.Asset), t.Storage, t.Width, t.Height}
 		if len(channels[g]) == 0 {
 			order = append(order, g)
 		}
@@ -126,7 +135,19 @@ func (d *Document) autoRecipes(s ms.State, cost MaterialCost, locks []ms.Lock) [
 	}
 	for _, g := range order {
 		if len(channels[g]) >= 2 {
-			recipes = append(recipes, ms.BakeRecipe{Kind: "pack", Channels: channels[g], Width: g.width, Height: g.height, Filter: g.filter})
+			format := "rgba8"
+			switch {
+			case strings.HasSuffix(g.storage, "32f"):
+				format = "rgba32f"
+			case strings.HasSuffix(g.storage, "16f"):
+				format = "rgba16f"
+				if len(channels[g]) == 2 {
+					format = "rg16f"
+				}
+			case len(channels[g]) == 2:
+				format = "rg8"
+			}
+			recipes = append(recipes, ms.BakeRecipe{Kind: "pack", Channels: channels[g], Width: g.width, Height: g.height, Filter: g.filter, Format: format})
 			if len(recipes) == 2 {
 				break
 			}
@@ -134,7 +155,7 @@ func (d *Document) autoRecipes(s ms.State, cost MaterialCost, locks []ms.Lock) [
 	}
 	slices.SortStableFunc(sizes, func(a, b ImageCost) int { return int(b.Bytes - a.Bytes) })
 	for _, t := range sizes[:min(2, len(sizes))] {
-		recipes = append(recipes, ms.BakeRecipe{Kind: "resize", Node: t.Parameter, Width: max(2, t.Width/2), Height: max(1, t.Height/2)})
+		recipes = append(recipes, ms.BakeRecipe{Kind: "resize", Node: t.Parameter, Width: max(2, t.Width/2), Height: max(1, t.Height/2), Format: t.Storage})
 	}
 	layers := ms.Layers(s.Doc)
 	if slices.ContainsFunc(layers, func(l ms.Layer) bool { return l.Solo }) {

@@ -14,10 +14,10 @@ import (
 var qualityMethods = []method{
 	table("material.quality", session.Read, "kaiju.material.quality{profile='Mobile'} returns profile limits, published approvals and bake recipe for the draft or a preset, variation, id or path.", materialQuality),
 	table("material.budget", session.Draft, "kaiju.material.budget{profile='Mobile',budget={instructions=128,samples=4,textureMiB=32,instanceBytes=128}} sets the limits for this material.", materialQuality),
-	table("material.bake", session.Draft, "kaiju.material.bake{recipe={kind='uv',node='noise',width=256,height=256,filter='linear',frozen={scale={2}}}} makes an editable candidate. Use kind='lut' with a scalar axis node, pack with channels={'r','g'}, resize with a data texture parameter, or restore=true.", materialQuality),
+	table("material.bake", session.Draft, "kaiju.material.bake{recipe={kind='uv',node='noise',width=256,height=256,format='rgba16f',time=0,frames=8,fps=12,columns=4}} makes a looping atlas. Use time alone for a snapshot. Set mesh='sphere' or a mesh ID for rest-pose inputs. Optional origin={-1,0},tiles={2,1} covers two tiles per frame. Formats r8, rg8, rgba8, r16f, rg16f, rgba16f, rgba32f. Optional filter and frozen={scale={2}}. Other kinds lut (axis), pack (channels), resize (texture parameter), optional (layers). Use restore=true or rebake=true on a candidate.", materialQuality),
 	table("material.optimize", session.Draft, "kaiju.material.optimize{profile='Mobile'} finds a cheaper compatible candidate and returns recipe, before and after. Supply an explicit recipe as in material.bake to choose the transformation.", materialQuality),
 	table("material.approve", session.Draft, "kaiju.material.approve{profile='Mobile',asset='Content/Low.material'} approves a published candidate in the original draft. clear=true removes an approval. Save the original to persist.", materialQuality),
-	table("material.publish", session.Save, "kaiju.material.publish{path='Content/Low.material',revision=d.revision} writes a candidate and its generated PNGs as a new asset set. Use action.id to approve the alternative.", materialPublish),
+	table("material.publish", session.Save, "kaiju.material.publish{path='Content/Low.material',revision=d.revision} writes a candidate and its PNG or KTX textures as a new asset set. Use action.id to approve the alternative.", materialPublish),
 }
 
 func materialQuality(b *batch, name string, a Args) (any, error) {
@@ -104,7 +104,7 @@ func materialQuality(b *batch, name string, a Args) (any, error) {
 			}
 			recipe = *d.State.Quality.Recipe
 		} else if name != "material.optimize" || a["recipe"] != nil {
-			if err = materialDecode(a["recipe"], &recipe); err != nil {
+			if err = materialGridDecode(a["recipe"], &recipe); err != nil {
 				return nil, err
 			}
 			if recipe.Kind == "" {

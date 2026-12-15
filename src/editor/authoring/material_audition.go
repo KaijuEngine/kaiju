@@ -4,6 +4,7 @@ package authoring
 import (
 	"errors"
 
+	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
@@ -80,26 +81,63 @@ func StudioRigLighting(shadows bool) lighting.Profile {
 // no extra asset read. Stage selections already have GPU geometry.
 func StudioMesh(h *engine.Host, key string) (*rendering.Mesh, *kaiju_mesh.KaijuMesh, error) {
 	cache := h.MeshCache()
-	switch key {
-	case "sphere":
-		return rendering.NewMeshSphere(cache, 1, 64, 96), nil, nil
-	case "cube":
-		return rendering.NewMeshTexturableCube(cache), nil, nil
-	case "plane":
-		return rendering.NewMeshQuad(cache), nil, nil
-	case "capsule":
-		return rendering.NewMeshCapsule(cache, .55, 1, 48, 24), nil, nil
-	case "bottle":
-		return StudioBottle(cache), nil, nil
-	}
-	if verts, idx, ok := rendering.BuiltInMeshData(key); ok {
-		return cache.Mesh(key, verts, idx), nil, nil
+	if mesh := studioShape(cache, key); mesh != nil {
+		return mesh, nil, nil
 	}
 	src, err := kaiju_mesh.ReadMesh(key, h)
 	if err != nil {
 		return nil, nil, err
 	}
 	return cache.MeshWithGeometry(key, src.Verts, src.Indexes, src.VirtualizedGeometry), &src, nil
+}
+
+func studioShape(cache *rendering.MeshCache, key string) *rendering.Mesh {
+	switch key {
+	case "sphere":
+		return rendering.NewMeshSphere(cache, 1, 64, 96)
+	case "cube":
+		return rendering.NewMeshTexturableCube(cache)
+	case "plane":
+		return rendering.NewMeshQuad(cache)
+	case "capsule":
+		return rendering.NewMeshCapsule(cache, .55, 1, 48, 24)
+	case "bottle":
+		return StudioBottle(cache)
+	}
+	if verts, idx, ok := rendering.BuiltInMeshData(key); ok {
+		return cache.Mesh(key, verts, idx)
+	}
+	return nil
+}
+
+// StudioBakeMesh uses the same tessellation, object axes and UVs as the
+// audition room. Only imported geometry adds an asset dependency.
+func (d *Document) StudioBakeMesh(key string, deps map[string]string) ([]rendering.Vertex, []uint32, error) {
+	if v, i, ok := rendering.GeneratedMeshData(func(c *rendering.MeshCache) *rendering.Mesh {
+		return studioShape(c, key)
+	}); ok {
+		return v, i, nil
+	}
+	if d == nil || d.Cache == nil || d.Files == nil {
+		return nil, nil, errors.New("choose a Studio shape or a project mesh ID")
+	}
+	id := kaiju_mesh.ParseMeshRef(key).Asset
+	cc, err := d.Cache.Read(id)
+	if err != nil || cc.Missing || cc.Config.Type != "Mesh" {
+		return nil, nil, errors.New("expected a project mesh ID with an optional submesh key")
+	}
+	digest, err := db.BakeDependencyDigest(d.Files, d.Cache, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	mesh, err := d.projectMesh(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	if deps != nil {
+		deps[id] = digest
+	}
+	return mesh.Verts, mesh.Indexes, nil
 }
 
 // The basic checker shader uses fixed illumination and cannot receive shadows.

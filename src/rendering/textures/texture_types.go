@@ -13,6 +13,7 @@ const (
 	FileFormatPng  = pngExtension
 	FileFormatJpeg = jpegExtension
 	FileFormatRaw  = rawFileFormat
+	FileFormatKTX  = ".ktx"
 )
 
 type Filter = int
@@ -67,6 +68,12 @@ const (
 	TextureInputTypeRgba8
 	TextureInputTypeRgb8
 	TextureInputTypeLuminance
+	TextureInputTypeR8
+	TextureInputTypeRg8
+	TextureInputTypeR16F
+	TextureInputTypeRg16F
+	TextureInputTypeRgba16F
+	TextureInputTypeRgba32F
 )
 
 const (
@@ -75,6 +82,11 @@ const (
 	TextureColorFormatRgbaSrgb
 	TextureColorFormatRgbSrgb
 	TextureColorFormatLuminance
+	TextureColorFormatRUnorm
+	TextureColorFormatRgUnorm
+	TextureColorFormatRFloat
+	TextureColorFormatRgFloat
+	TextureColorFormatRgbaFloat
 )
 
 const (
@@ -85,6 +97,8 @@ const (
 
 const (
 	TextureMemTypeUnsignedByte MemType = iota
+	TextureMemTypeHalfFloat
+	TextureMemTypeFloat
 )
 
 const (

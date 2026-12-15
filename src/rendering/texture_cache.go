@@ -7,6 +7,7 @@
 package rendering
 
 import (
+	"strings"
 	"sync"
 
 	"kaijuengine.com/engine/assets"
@@ -94,12 +95,17 @@ func (t *TextureCache) TexturePixels(textureKey string, filter textures.Filter) 
 	filter = t.contentFilter(textureKey, filter)
 	textureKey = selectKey(textureKey)
 	t.mutex.Lock()
-	if texture, ok := t.textures[filter][textureKey]; ok && texture.pendingData != nil {
-		data := *texture.pendingData
-		t.mutex.Unlock()
-		return data, nil
-	}
+	texture := t.textures[filter][textureKey]
 	t.mutex.Unlock()
+	if texture != nil {
+		texture.pendingDataMutex.Lock()
+		if texture.pendingData != nil {
+			data := *texture.pendingData
+			texture.pendingDataMutex.Unlock()
+			return data, nil
+		}
+		texture.pendingDataMutex.Unlock()
+	}
 	return TexturePixelsFromAsset(t.assetDatabase, textureKey)
 }
 
@@ -433,6 +439,11 @@ func textureUploadBudgetExceeded(budget TextureUploadBudget, selected int, bytes
 }
 
 func (t *TextureCache) contentFilter(key string, filter textures.Filter) textures.Filter {
+	// A data bake owns its filter. Avoid querying the project database with
+	// a potentially large embedded payload or a namespaced publication ID.
+	if textures.IsEmbeddedBaked(key) || strings.HasPrefix(key, textures.BakedData) {
+		return filter
+	}
 	if db := t.filterSource; db != nil {
 		switch db.ContentFilter(key) {
 		case "Nearest":

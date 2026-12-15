@@ -4,6 +4,7 @@ package material_workspace
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
@@ -32,7 +33,11 @@ func (w *Workspace) currentMask() ms.PaintMask {
 			return m
 		}
 	}
-	return ms.PaintMask{Layer: w.exploration.layer}
+	mask := ms.PaintMask{Layer: w.exploration.layer}
+	if p := w.exploration.paint; p.layer == mask.Layer {
+		mask.Resolution, mask.Origin, mask.Tiles = p.resolution, p.origin, p.tiles
+	}
+	return mask
 }
 func (w *Workspace) chooseSurfaceLayer(id string) {
 	x := &w.exploration
@@ -127,23 +132,83 @@ func (w *Workspace) surfacePanel(r controls) {
 
 func (w *Workspace) paintPanel(r controls) {
 	x := &w.exploration
-	r.heading("UV brush")
-	for _, warning := range w.preview.checkUV().warnings {
-		r.hint(warning)
+	mask := w.currentMask()
+	setup := setupFor(mask)
+	r.heading("Mask tiles")
+	update := func(next ms.PaintMask) {
+		if x.busy {
+			w.status("Wait for the previous brush stroke.")
+			w.refresh()
+			return
+		}
+		if _, _, err := next.Dimensions(); err != nil {
+			w.report(err)
+			w.refresh()
+			return
+		}
+		if len(next.Strokes) == 0 && len(mask.Strokes) == 0 {
+			x.paint = setupFor(next)
+			w.refresh()
+			return
+		}
+		w.commitPaint(next, nil, ms.Stroke{}, nil)
 	}
+	options := []string{}
+	for _, n := range []int{128, 256, 512, 1024, 2048, 4096} {
+		if n*max(setup.tiles[0], setup.tiles[1]) <= ms.MaxMaskDimension {
+			options = append(options, strconv.Itoa(n))
+		}
+	}
+	r.choose("Texels / tile", options, strconv.Itoa(setup.resolution), func(s string) {
+		next := mask
+		next.Resolution, _ = strconv.Atoi(s)
+		update(next)
+	})
+	grid := func(label string, pair [2]int, set func(*ms.PaintMask, [2]int)) {
+		r.vector(label, []matrix.Float{matrix.Float(pair[0]), matrix.Float(pair[1])}, func(v []matrix.Float) {
+			if len(v) != 2 || v[0] != matrix.Floor(v[0]) || v[1] != matrix.Floor(v[1]) {
+				w.status("Use integer UV tiles.")
+				w.refresh()
+				return
+			}
+			next := mask
+			set(&next, [2]int{int(v[0]), int(v[1])})
+			update(next)
+		})
+	}
+	grid("UV origin", setup.origin, func(m *ms.PaintMask, v [2]int) { m.Origin = v })
+	grid("Tiles U / V", setup.tiles, func(m *ms.PaintMask, v [2]int) { m.Tiles = v })
+	width, height, _ := mask.Dimensions()
+	r.hint(fmt.Sprintf("%d × %d texels", width, height))
+	info := w.preview.checkUV()
+	r.button("Fit to mesh", func() {
+		next, err := info.fit(mask)
+		if err != nil {
+			w.report(err)
+			return
+		}
+		update(next)
+	})
+	if info.setup.origin == setup.origin && info.setup.tiles == setup.tiles {
+		for _, warning := range info.warnings {
+			r.hint(warning)
+		}
+	}
+	r.heading("UV brush")
 	r.hint("Brush and eraser stay inside the touched UV chart. Overlapping surfaces share marks.")
 	r.check("Erase", x.brush.Erase, func(b bool) { x.brush.Erase = b })
+	r.check("Wrap U", x.brush.WrapU, func(b bool) { x.brush.WrapU = b })
+	r.check("Pen pressure", x.penPressure, func(b bool) { x.penPressure = b })
 	for _, control := range []struct {
 		name   string
 		target *matrix.Float
 		lo, hi matrix.Float
 	}{
-		{"Radius", &x.brush.Radius, 1.0 / 256, 1}, {"Hardness", &x.brush.Hardness, 0, 1}, {"Strength", &x.brush.Strength, 0, 1}, {"Spacing", &x.brush.Spacing, .05, 2},
+		{"Radius", &x.brush.Radius, 1.0 / matrix.Float(setup.resolution), 1}, {"Hardness", &x.brush.Hardness, 0, 1}, {"Strength", &x.brush.Strength, 0, 1}, {"Spacing", &x.brush.Spacing, .05, 2},
 	} {
 		r.heading(control.name)
 		r.slider(*control.target, control.lo, control.hi, false, func(v matrix.Float, _ bool) { *control.target = v })
 	}
-	mask := w.currentMask()
 	if len(mask.Strokes) == 0 {
 		return
 	}
@@ -158,13 +223,19 @@ func (w *Workspace) paintPanel(r controls) {
 	x.stroke = min(max(0, x.stroke), len(labels)-1)
 	idx := x.stroke
 	r.heading("Stroke history")
-	load := func() { x.brush = mask.Strokes[x.stroke]; x.brush.Points = nil; x.brush.Chart = ""; w.refresh() }
+	load := func() {
+		x.brush = mask.Strokes[x.stroke]
+		x.brush.Points, x.brush.Pressure = nil, nil
+		x.brush.Chart = ""
+		w.refresh()
+	}
 	r.choose("Stroke", labels, labels[idx], func(v string) { x.stroke = slices.Index(labels, v); load() })
 	r.button("Load brush from stroke", load)
-	save := func() { w.edit(func(s *ms.State) error { return ms.SetMask(s, mask) }) }
+	save := func() { w.commitPaint(mask, nil, ms.Stroke{}, nil) }
 	r.pair("Apply brush", func() {
 		stroke := x.brush
 		stroke.Points = mask.Strokes[idx].Points
+		stroke.Pressure = mask.Strokes[idx].Pressure
 		stroke.Chart = mask.Strokes[idx].Chart
 		mask.Strokes[idx] = stroke
 		save()

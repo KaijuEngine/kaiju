@@ -9,6 +9,7 @@ import (
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	m "kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/textures"
 )
 
 func (w *Workspace) properties() {
@@ -67,6 +68,10 @@ func (w *Workspace) properties() {
 	}
 }
 func resetParam(p *m.Parameter, base *m.Document) {
+	// The strokes and their generated texture form a single edit.
+	if strings.HasSuffix(p.ID, ".paint.texture") && textures.IsEmbeddedBaked(p.Asset) {
+		return
+	}
 	if old := ms.Parameter(base, p.ID); old != nil && old.Type == p.Type {
 		p.Default, p.Asset = slices.Clone(old.Default), old.Asset
 	}
@@ -104,10 +109,35 @@ func (w *Workspace) control(r controls, p m.Parameter) {
 	case m.Color:
 		r.color(values, set)
 	case m.Texture2D, m.ColorTexture:
+		if textures.IsEmbeddedBaked(p.Asset) {
+			if layer, ok := strings.CutSuffix(p.ID, ".paint.texture"); ok {
+				for _, mask := range w.state.Masks {
+					if mask.Layer != layer {
+						continue
+					}
+					width, height, _ := mask.Dimensions()
+					r.hint(fmt.Sprintf("%dx%d · %d brush strokes", width, height, len(mask.Strokes)))
+					r.button("Edit painted mask", func() {
+						w.layer = layer
+						w.startExploration()
+						if w.inspector == "explore" {
+							w.exploration.tool = "Paint"
+							w.exploration.layer = layer
+							w.refresh()
+						}
+					})
+					return
+				}
+			}
+		}
 		r.button("Choose texture", func() {
 			w.pick("Texture", func(id string) { update(func(p *m.Parameter) { p.Asset = id }) })
 		})
-		r.field("Asset", p.Asset, func(id string) { update(func(p *m.Parameter) { p.Asset = id }) })
+		if textures.IsEmbeddedBaked(p.Asset) {
+			r.hint("Embedded texture · publish to create a project asset.")
+		} else {
+			r.field("Asset", p.Asset, func(id string) { update(func(p *m.Parameter) { p.Asset = id }) })
+		}
 	case m.Sampler:
 		r.choose("Filter", []string{"Linear", "Nearest"}, p.Asset, func(v string) { update(func(p *m.Parameter) { p.Asset = v }) })
 	case m.Bool:

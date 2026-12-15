@@ -215,7 +215,8 @@ func needsProduct(cat ContentCategory, path string) bool {
 	case Mesh, Font:
 		return true
 	case Texture:
-		return !strings.EqualFold(filepath.Ext(path), ".png")
+		ext := filepath.Ext(path)
+		return !strings.EqualFold(ext, ".png") && !strings.EqualFold(ext, ".ktx")
 	}
 	return false
 }

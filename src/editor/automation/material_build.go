@@ -188,7 +188,7 @@ func validateStudio(doc *Document, s ms.State, p m.Program) error {
 }
 
 func checkStudioTexture(doc *Document, id string) error {
-	if strings.HasPrefix(id, textures.BakedPNG) {
+	if textures.IsEmbeddedBaked(id) {
 		return authoring.CheckEmbeddedTexture(id)
 	}
 	id = ms.TextureID(id)

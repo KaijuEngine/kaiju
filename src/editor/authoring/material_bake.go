@@ -7,58 +7,84 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/png"
-	"math"
 	"os/exec"
 	"slices"
 	"strings"
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
+	db "kaijuengine.com/editor/project/project_database/content_database"
+	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/assets"
 	m "kaijuengine.com/materials"
 	"kaijuengine.com/rendering/offscreen"
 	"kaijuengine.com/rendering/textures"
 )
 
 func (d *Document) StudioTexture(key string) ([]byte, error) {
-	if strings.HasPrefix(key, textures.BakedPNG) {
-		return ms.EmbeddedPNG(key)
-	}
-	if d == nil || d.Cache == nil || d.Files == nil {
-		return nil, errors.New("missing texture database")
-	}
-	cc, err := d.Cache.Read(ms.TextureID(key))
-	if err != nil || cc.Config.Type != "Texture" || cc.Missing {
-		return nil, fmt.Errorf("missing texture %s", key)
-	}
-	return d.Files.ReadFile(cc.ContentPath())
+	raw, _, err := d.studioTextureSource(key, nil)
+	return raw, err
 }
 
+// Capture the sampler override together with the content hash. Reusing a
+// project image with another filter changes the baked pixels, even when
+// its PNG bytes have not changed.
+func (d *Document) studioTextureSource(key string, deps map[string]string) ([]byte, string, error) {
+	if textures.IsEmbeddedBaked(key) {
+		raw, err := textures.EmbeddedBaked(key)
+		return raw, "", err
+	}
+	if d == nil || d.Files == nil {
+		return nil, "", errors.New("missing texture database")
+	}
+	id := ms.TextureID(key)
+	var path, filter string
+	var sampled bool
+	switch id {
+	case assets.TextureSquare, assets.TextureBlankSquare, assets.TexturePBRDefaultNormal, assets.TexturePBRDefaultMetallicRough:
+		path = pfs.StockFolder + "/" + id
+	default:
+		if d.Cache == nil {
+			return nil, "", errors.New("missing texture database")
+		}
+		cc, err := d.Cache.Read(id)
+		if err != nil || cc.Config.Type != "Texture" || cc.Missing {
+			return nil, "", fmt.Errorf("missing texture %s", key)
+		}
+		path = cc.ContentPath()
+		if !strings.HasPrefix(key, textures.BakedData) {
+			sampled, filter = true, cc.Filter()
+		}
+	}
+	raw, err := d.Files.ReadFile(path)
+	if err != nil {
+		return nil, "", err
+	}
+	if deps != nil {
+		var digest string
+		if sampled {
+			digest = "sampled:" + db.BakeTextureDigest(raw, filter)
+		} else {
+			digest = ms.Digest(raw)
+		}
+		if prev, ok := deps[id]; ok && prev != digest {
+			return nil, "", fmt.Errorf("conflicting reads of bake input %s", id)
+		}
+		deps[id] = digest
+	}
+	return raw, filter, nil
+}
+
+// BakeImage is the standalone RGBA8 helper for resource-free programs.
 func BakeImage(ctx context.Context, p m.Program, width, height int) (*image.NRGBA, error) {
-	if width < 1 || height < 1 || width > 2048 || height > 2048 || width*height > 65535*64 || p.Domain != m.DomainCompute || len(p.Reflection.Fields)+len(p.Reflection.Resources) != 0 {
+	if width < 1 || height < 1 || width > 2048 || height > 2048 || len(p.Reflection.Fields)+len(p.Reflection.Resources) != 0 {
 		return nil, errors.New("invalid bake dimensions or unbound inputs")
 	}
-	code, err := p.Emit(m.GLSL{})
+	pixels, err := dispatchBake(ctx, p, m.BakeGLSL{Width: width, Height: height, AtlasWidth: width}, height, nil)
 	if err != nil {
-		return nil, err
-	}
-	cmd := exec.CommandContext(ctx, "glslc", "-fshader-stage=compute", "-O", "-", "-o", "-")
-	cmd.Stdin = strings.NewReader(code[0].Code)
-	var log bytes.Buffer
-	cmd.Stderr = &log
-	spv, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("compile bake: %w %s", err, log.String())
-	}
-	words := make([]uint32, 4*width*height)
-	if err := offscreen.Run(spv, words, uint32((width*height+63)/64), 1); err != nil {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	out := image.NewNRGBA(image.Rect(0, 0, width, height))
-	for i, bits := range words {
-		value := math.Float32frombits(bits)
+	for i, value := range pixels {
 		if !(value >= 0 && value <= 1) {
 			return nil, fmt.Errorf("texel %d channel %d (%g) outside linear RGBA8, normalize before baking", i/4, i%4, value)
 		}
@@ -67,56 +93,181 @@ func BakeImage(ctx context.Context, p m.Program, width, height int) (*image.NRGB
 	return out, nil
 }
 
-func (d *Document) textureTransform(s ms.State, r ms.BakeRecipe, deps map[string]string) (*image.NRGBA, error) {
-	load := func(id string) (textures.TextureData, error) {
+func dispatchBake(ctx context.Context, p m.Program, target m.BakeGLSL, height int, inputs [][]float32) ([]float32, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	code, err := p.Emit(target)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, "glslc", "-fshader-stage=compute", "-O", "-", "-o", "-")
+	cmd.Stdin = strings.NewReader(code[0].Code)
+	var log bytes.Buffer
+	cmd.Stderr = &log
+	spv, err := cmd.Output()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("compile bake: %w %s", err, log.String())
+	}
+	count := target.AtlasWidth * height
+	pixels := make([]float32, 4*count)
+	if err := offscreen.RunFloatKernel(spv, pixels, inputs, uint32((count+m.BakeThreads-1)/m.BakeThreads), 1); err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return pixels, nil
+}
+
+type bakeTexture struct {
+	pixels        []float32
+	width, height int
+	format        string
+	filter        string
+}
+
+func (src bakeTexture) sampling(requested string) string {
+	if src.filter != "" {
+		requested = src.filter
+	}
+	if strings.EqualFold(requested, "nearest") {
+		return "nearest"
+	}
+	return "linear"
+}
+
+func (src bakeTexture) components() int {
+	if src.format == "gray" {
+		return 1
+	}
+	return 4
+}
+
+// The staging budget is measured in RGBA32F texels. Painted grayscale
+// masks get one float per texel so a 4K mask fits even with mipmaps.
+func (d *Document) bakeTexture(asset string, deps map[string]string, maxPixels int, sampled bool) (bakeTexture, error) {
+	raw, filter, err := d.studioTextureSource(asset, deps)
+	if err != nil {
+		return bakeTexture{}, err
+	}
+	w, h, format, err := textures.BakedInfo(raw)
+	if err != nil {
+		return bakeTexture{}, fmt.Errorf("bake inputs require PNG or a Studio KTX image: %w", err)
+	}
+	baked := textures.IsEmbeddedBaked(asset) || strings.HasPrefix(asset, textures.BakedData)
+	if sampled && baked && format == "r8" && !textures.IsKTX(raw) && w*h <= maxPixels*4 {
+		img, err := textures.ReadBaked(raw)
+		if err != nil || img.Format != textures.TextureColorFormatLuminance || len(img.Mem) != w*h {
+			return bakeTexture{}, errors.New("invalid grayscale mask")
+		}
+		values := make([]float32, len(img.Mem))
+		for i, component := range img.Mem {
+			values[i] = float32(component) / 255
+		}
+		return bakeTexture{values, w, h, "gray", filter}, nil
+	}
+	if w*h > maxPixels {
+		return bakeTexture{}, errors.New("bake exceeds input texel budget, downsize the source textures")
+	}
+	// Single-channel PNGs have a grayscale swizzle. A raw R8 texture
+	// doesn't, so resizing one must preserve its replicated G and B.
+	if !textures.IsKTX(raw) {
+		format = "rgba8"
+		// Match the renderer's premultiplied PNG upload only when evaluating
+		// a graph. Independent channels in pack/resize and baked data must
+		// survive even when the alpha channel is zero.
+		if sampled && !baked {
+			image := textures.ImagePng{}.Read(raw)
+			if len(image.Mem) != w*h*4 {
+				return bakeTexture{}, errors.New("could not decode project PNG")
+			}
+			values := make([]float32, len(image.Mem))
+			for i, component := range image.Mem {
+				values[i] = float32(component) / 255
+			}
+			return bakeTexture{values, w, h, format, filter}, nil
+		}
+	}
+	data, _, _, err := textures.DecodeBaked(raw)
+	return bakeTexture{data, w, h, format, filter}, err
+}
+
+// Downsample independent data channels, including RGB under zero alpha.
+// Integer overlap lengths give a box filter for non-integral ratios too.
+func (src bakeTexture) resize(ctx context.Context, w, h int) (bakeTexture, error) {
+	n := src.components()
+	out := bakeTexture{make([]float32, w*h*n), w, h, src.format, src.filter}
+	for y := range h {
+		if err := ctx.Err(); err != nil {
+			return bakeTexture{}, err
+		}
+		y0, y1 := y*src.height, (y+1)*src.height
+		for x := range w {
+			x0, x1 := x*src.width, (x+1)*src.width
+			var sum [4]float64
+			for j := y0 / h; j*h < y1; j++ {
+				dy := min(y1, (j+1)*h) - max(y0, j*h)
+				for i := x0 / w; i*w < x1; i++ {
+					dx := min(x1, (i+1)*w) - max(x0, i*w)
+					for k := range n {
+						sum[k] += float64(src.pixels[n*(j*src.width+i)+k]) * float64(dx*dy)
+					}
+				}
+			}
+			for k := range n {
+				out.pixels[(y*w+x)*n+k] = float32(sum[k] / float64(src.width*src.height))
+			}
+		}
+	}
+	return out, nil
+}
+
+func (d *Document) textureTransform(ctx context.Context, s ms.State, r ms.BakeRecipe, deps map[string]string) ([]float32, error) {
+	limit := 16 << 20
+	if r.Kind == "pack" {
+		limit = r.Width * r.Height
+	}
+	load := func(id string) (bakeTexture, error) {
 		p := ms.Parameter(&s.Doc, id)
 		if p == nil || p.Type != m.Texture2D {
-			return textures.TextureData{}, fmt.Errorf("%s must be a raw data texture", id)
+			return bakeTexture{}, fmt.Errorf("%s must be a raw data texture", id)
 		}
-		raw, err := d.StudioTexture(p.Asset)
-		if err != nil {
-			return textures.TextureData{}, err
-		}
-		if !strings.HasPrefix(p.Asset, textures.BakedPNG) {
-			deps[ms.TextureID(p.Asset)] = ms.Digest(raw)
-		}
-		return textures.ReadDataPNG(raw)
+		return d.bakeTexture(p.Asset, deps, limit, false)
 	}
-	out := image.NewNRGBA(image.Rect(0, 0, r.Width, r.Height))
 	if r.Kind == "resize" {
 		src, err := load(r.Node)
 		if err != nil {
 			return nil, err
 		}
-		if r.Width > src.Width || r.Height > src.Height || r.Width == src.Width && r.Height == src.Height {
+		if r.Width > src.width || r.Height > src.height || r.Width == src.width && r.Height == src.height {
 			return nil, errors.New("choose a lower resolution")
 		}
-		for y := 0; y < r.Height; y++ {
-			for x := 0; x < r.Width; x++ {
-				var sum [4]int
-				count := 0
-				for j := y * src.Height / r.Height; j < (y+1)*src.Height/r.Height; j++ {
-					for i := x * src.Width / r.Width; i < (x+1)*src.Width/r.Width; i++ {
-						for k := range sum {
-							sum[k] += int(src.Mem[4*(j*src.Width+i)+k])
-						}
-						count++
-					}
-				}
-				for k, v := range sum {
-					out.Pix[4*(y*r.Width+x)+k] = byte((v + count/2) / count)
-				}
-			}
+		// Do not silently drop meaningful channels on an existing data texture.
+		if textures.BakedChannels(r.Format) < textures.BakedChannels(src.format) {
+			return nil, fmt.Errorf("resize from %s to %s would discard channels", src.format, r.Format)
 		}
-		return out, nil
+		dst, err := src.resize(ctx, r.Width, r.Height)
+		return dst.pixels, err
 	}
-	for i := 3; i < len(out.Pix); i += 4 {
-		out.Pix[i] = 255
+	out := make([]float32, 4*r.Width*r.Height)
+	for i := 3; i < len(out); i += 4 {
+		out[i] = 1
 	}
 	uv := ""
 	for k, id := range r.Channels {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		n := ms.FindNode(&s.Doc, "", id)
-		if n == nil || len(n.Args) != 1 || !slices.Contains([]string{"x", "y", "z", "w"}, n.Op) || slices.Contains(r.Channels[:k], id) {
+		if n == nil || len(n.Args) != 1 || slices.Contains(r.Channels[:k], id) {
+			return nil, errors.New("pack distinct scalar x/y/z/w graph nodes")
+		}
+		c := slices.Index([]string{"x", "y", "z", "w"}, n.Op)
+		if c < 0 {
 			return nil, errors.New("pack distinct scalar x/y/z/w graph nodes")
 		}
 		sample := ms.FindNode(&s.Doc, "", n.Args[0])
@@ -128,26 +279,27 @@ func (d *Document) textureTransform(s ms.State, r ms.BakeRecipe, deps map[string
 		if input == nil || sampler == nil || input.Op != "param" || sampler.Op != "param" {
 			return nil, errors.New("pack requires texture and sampler parameters")
 		}
-		filter := d.effectiveFilter(ms.Parameter(&s.Doc, input.Ref).Asset, ms.Parameter(&s.Doc, sampler.Ref).Asset)
-		if filter != r.Filter {
-			return nil, errors.New("packed channels require a shared filter")
-		}
 		src, err := load(input.Ref)
 		if err != nil {
 			return nil, err
 		}
-		if src.Width != r.Width || src.Height != r.Height {
+		if src.width != r.Width || src.height != r.Height {
 			return nil, errors.New("all source channels must match the output resolution")
 		}
-		c := strings.Index("xyzw", n.Op)
-		for i := 0; i < len(out.Pix); i += 4 {
-			out.Pix[i+k] = src.Mem[i+c]
+		if src.sampling(ms.Parameter(&s.Doc, sampler.Ref).Asset) != r.Filter {
+			return nil, errors.New("packed channels require a shared filter")
+		}
+		for i := 0; i < len(out); i += 4 {
+			out[i+k] = src.pixels[i+c]
 		}
 	}
 	return out, nil
 }
 
 func (d *Document) BakeStudio(ctx context.Context, s ms.State, r ms.BakeRecipe, locks []ms.Lock) (ms.State, error) {
+	if err := ctx.Err(); err != nil {
+		return ms.State{}, err
+	}
 	if err := r.Normalize(); err != nil {
 		return ms.State{}, err
 	}
@@ -173,28 +325,33 @@ func (d *Document) BakeStudio(ctx context.Context, s ms.State, r ms.BakeRecipe, 
 			}
 			return nil
 		}
-		var img *image.NRGBA
+
+		var pixels []float32
 		var typ m.Type
 		var err error
 		if r.Kind == "pack" || r.Kind == "resize" {
-			img, err = d.textureTransform(s, r, deps)
+			pixels, err = d.textureTransform(ctx, s, r, deps)
 		} else {
 			var p m.Program
 			p, typ, err = ms.BakeCompute(s, r)
 			if err == nil {
-				img, err = BakeImage(ctx, p, r.Width, r.Height)
+				pixels, err = d.evaluateBake(ctx, p, r, deps)
 			}
 		}
 		if err != nil {
 			return err
 		}
-		if err := ctx.Err(); err != nil {
+		if err = ctx.Err(); err != nil {
 			return err
 		}
-		var encoded bytes.Buffer
-		if err = png.Encode(&encoded, img); err != nil {
+		w, h := r.AtlasSize()
+		encoded, err := textures.EncodeBaked(r.Format, w, h, pixels)
+		if err != nil {
 			return err
 		}
-		return ms.InsertBake(next, r, ms.EmbeddedTexture(encoded.Bytes()), typ)
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		return ms.InsertBake(next, r, textures.EmbedBaked(encoded), typ)
 	}, locks)
 }

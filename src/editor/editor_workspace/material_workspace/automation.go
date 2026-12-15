@@ -79,7 +79,7 @@ func (w *Workspace) checkEdit(revision, displayRevision string) error {
 	if displayRevision != "" && displayRevision != ms.Revision(w.previewSource()) {
 		return errors.New("Material Studio preview changed, refresh material.current")
 	}
-	if w.cancelSave != nil || w.graph.drag != "" || w.dragEffect != "" || w.dragLayer != "" ||
+	if w.cancelSave != nil || w.quality.job != nil || w.graph.drag != "" || w.dragEffect != "" || w.dragLayer != "" ||
 		w.active && (w.IsBlurred || w.IsFocusedOnInput()) {
 		return errors.New("finish the current Material Studio operation first")
 	}

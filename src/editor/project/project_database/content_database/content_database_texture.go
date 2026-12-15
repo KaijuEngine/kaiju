@@ -19,6 +19,7 @@ import (
 
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/rendering/textures"
 
 	"golang.org/x/image/bmp"
 	"golang.org/x/image/webp"
@@ -26,15 +27,14 @@ import (
 
 func init() { addCategory(Texture{}) }
 
-// Texture is a [ContentCategory] represented by a file with a ".png", ".jpg",
-// ".jpeg" or ".webp extension. Textures are as they seem.
+// Texture includes lossless Studio bake outputs and ordinary source images.
 type Texture struct{}
 
 // See the documentation for the interface [ContentCategory] to learn more about
 // the following functions
 
 func (Texture) TypeName() string   { return "Texture" }
-func (Texture) ExtNames() []string { return []string{".png", ".jpg", ".jpeg", ".bmp", ".webp"} }
+func (Texture) ExtNames() []string { return []string{".png", ".jpg", ".jpeg", ".bmp", ".webp", ".ktx"} }
 
 func (Texture) Import(src string, _ *project_file_system.FileSystem) (ProcessedImport, error) {
 	defer tracing.NewRegion("Texture.Import").End()
@@ -51,6 +51,12 @@ func (Texture) Import(src string, _ *project_file_system.FileSystem) (ProcessedI
 func textureData(ext string, data []byte) ([]byte, error) {
 	var decoder func(io.Reader) (image.Image, error)
 	switch ext {
+	case ".ktx":
+		if !textures.IsKTX(data) {
+			return nil, errors.New("expected a KTX data texture")
+		}
+		_, err := textures.ReadBaked(data)
+		return data, err
 	case ".png":
 		_, err := png.DecodeConfig(bytes.NewReader(data))
 		return data, err

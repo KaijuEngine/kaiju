@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/assets"
 	vg "kaijuengine.com/rendering/virtual_geometry"
 )
 
@@ -75,30 +77,105 @@ func productInput(root *pfs.FileSystem, cc CachedContent, hash string, dependenc
 		} else if cc.Config.Mesh == nil || cc.Config.Mesh.VirtualizedGeometry == "" {
 			fmt.Fprintln(h, mode)
 		}
-		switch strings.ToLower(filepath.Ext(cc.Path)) {
-		case ".gltf", ".glb":
-			buffers, err := meshBufferReferences(root, cc.Path)
-			if err != nil {
-				return ""
-			}
-			for _, buf := range buffers {
-				if buf.URI == "" || strings.HasPrefix(buf.URI, "data:") {
-					continue
-				}
-				path := meshFastExternalURIPath(cc.Path, buf.URI)
-				name := filepath.ToSlash(path)
-				if !inContent(name) || !strings.EqualFold(filepath.Ext(name), ".bin") || ValidateSourcePath(root, name) != nil {
-					return ""
-				}
-				data, err := root.ReadFile(path)
-				if err != nil {
-					return ""
-				}
-				fmt.Fprintln(h, path, sha256.Sum256(data))
-			}
+		if err := hashMeshBuffers(h, root, cc.Path); err != nil {
+			return ""
 		}
 	}
 	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+func hashMeshBuffers(h io.Writer, root *pfs.FileSystem, source string) error {
+	switch strings.ToLower(filepath.Ext(source)) {
+	case ".gltf", ".glb":
+	default:
+		return nil
+	}
+	buffers, err := meshBufferReferences(root, source)
+	if err != nil {
+		return err
+	}
+	for _, buf := range buffers {
+		if buf.URI == "" || strings.HasPrefix(buf.URI, "data:") {
+			continue
+		}
+		path := meshFastExternalURIPath(source, buf.URI)
+		name := filepath.ToSlash(path)
+		if !inContent(name) || !strings.EqualFold(filepath.Ext(name), ".bin") || ValidateSourcePath(root, name) != nil {
+			return errors.New("invalid external geometry buffer")
+		}
+		data, err := root.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		// Approvals travel with the material across host operating systems.
+		fmt.Fprintln(h, name, sha256.Sum256(data))
+	}
+	return nil
+}
+
+func BakeTextureDigest(raw []byte, filter string) string {
+	return withFilter(fmt.Sprintf("%x", sha256.Sum256(raw)), filter)
+}
+
+func withFilter(digest, filter string) string {
+	if filter == "" {
+		return digest
+	}
+	return fmt.Sprintf("filtered:%x", sha256.Sum256([]byte(digest+"|"+strings.ToLower(filter))))
+}
+
+// Only graph samples using the project texture filter depend on that
+// metadata. Legacy digests and published data textures describe bytes alone.
+func MatchesBakeDependency(root *pfs.FileSystem, cache *Cache, id, expected string) bool {
+	got, err := BakeDependencyDigest(root, cache, id)
+	if err != nil {
+		return false
+	}
+	if want, ok := strings.CutPrefix(expected, "sampled:"); ok {
+		cc, err := cache.Read(id)
+		return err == nil && cc.Config.Type == "Texture" && withFilter(got, cc.Filter()) == want
+	}
+	return got == expected
+}
+
+// BakeDependencyDigest is shared by bake, publish, approval and packaging.
+// Geometry depends on the source and its binary companions, independent of
+// which platform's processed mesh cache happens to be present.
+func BakeDependencyDigest(root *pfs.FileSystem, cache *Cache, id string) (string, error) {
+	if root == nil || cache == nil {
+		return "", errors.New("missing bake asset database")
+	}
+	var path string
+	mesh := false
+	switch id {
+	case assets.TextureSquare, assets.TextureBlankSquare, assets.TexturePBRDefaultNormal, assets.TexturePBRDefaultMetallicRough:
+		path = pfs.StockFolder + "/" + id
+	default:
+		cc, err := cache.Read(id)
+		if err != nil || cc.Missing || (cc.Config.Type != "Texture" && cc.Config.Type != "Mesh") {
+			return "", fmt.Errorf("missing bake dependency %q", id)
+		}
+		path = cc.ContentPath()
+		if cc.Config.Type == "Mesh" {
+			mesh = true
+			path = cc.Path
+		}
+	}
+	f, err := root.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err = io.Copy(h, f); err != nil {
+		return "", err
+	}
+	if mesh {
+		if err = hashMeshBuffers(h, root, path); err != nil {
+			return "", err
+		}
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 
 // GLB can reference external buffers just like glTF. Read only the JSON

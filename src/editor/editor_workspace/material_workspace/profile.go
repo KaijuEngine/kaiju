@@ -17,7 +17,7 @@ func (q *qualityState) samplePicker(r controls) {
 	if q.samples == 0 {
 		q.samples = 30
 	}
-	r.choose("Frames", []string{"30", "60", "120", "240"}, strconv.Itoa(q.samples), func(v string) {
+	r.choose("GPU frames", []string{"30", "60", "120", "240"}, strconv.Itoa(q.samples), func(v string) {
 		q.samples, _ = strconv.Atoi(v)
 	})
 }

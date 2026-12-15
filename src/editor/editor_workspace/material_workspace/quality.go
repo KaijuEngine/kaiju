@@ -14,6 +14,7 @@ import (
 	m "kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/textures"
 )
 
 type qualityState struct {
@@ -25,10 +26,29 @@ type qualityState struct {
 	wirePage                                                         int
 	profile, kind, node, axis, channels, layer, filter, file, frozen string
 	width, height                                                    int
+	storage, clock                                                   string
+	geometry                                                         bool
+	tiled                                                            bool
+	origin, tiles                                                    [2]int
+	start, fps                                                       matrix.Float
+	frames, columns                                                  int
 	candidate                                                        *ms.State
 	master                                                           string
 	cost                                                             *authoring.MaterialCost
-	busy                                                             bool
+	job                                                              context.Context
+	cancel                                                           context.CancelFunc
+}
+
+func (q *qualityState) startJob() context.Context {
+	q.job, q.cancel = context.WithCancel(context.Background())
+	return q.job
+}
+
+func (q *qualityState) cancelJob() {
+	if q.cancel != nil {
+		q.cancel()
+	}
+	q.job, q.cancel = nil, nil
 }
 
 func (w *Workspace) costPanel(r controls) {
@@ -101,13 +121,111 @@ func (w *Workspace) costPanel(r controls) {
 	}
 }
 
+func (w *Workspace) bakeInputs(r controls) {
+	q := &w.quality
+	clocks := []string{"Static", "Snapshot"}
+	if q.kind == "uv" {
+		r.check("Bake mesh inputs", q.geometry, func(on bool) { q.geometry = on; w.refresh() })
+		if q.geometry {
+			r.hint("Uses the preview mesh in its rest pose. Overlapping UVs share texels.")
+		}
+		r.check("UV tile region", q.tiled, func(on bool) { q.tiled = on; w.refresh() })
+		if q.tiled {
+			r.hint("Each frame covers the full UV region.")
+			for _, input := range []struct {
+				label string
+				pair  *[2]int
+			}{{"Origin U / V", &q.origin}, {"Tiles U / V", &q.tiles}} {
+				r.vector(input.label, []matrix.Float{matrix.Float(input.pair[0]), matrix.Float(input.pair[1])}, func(v []matrix.Float) {
+					if v[0] != matrix.Round(v[0]) || v[1] != matrix.Round(v[1]) || matrix.Abs(v[0]) > 4096 || matrix.Abs(v[1]) > 4096 {
+						w.status("Enter whole numbers within 4096 tiles of the origin.")
+						w.refresh()
+						return
+					}
+					*input.pair = [2]int{int(v[0]), int(v[1])}
+				})
+			}
+		}
+		clocks = append(clocks, "Flipbook")
+	}
+	r.choose("Shader time", clocks, q.clock, func(v string) { q.clock = v; w.refresh() })
+	if q.clock == "Static" {
+		return
+	}
+	r.vector("Start (s)", []matrix.Float{q.start}, func(v []matrix.Float) { q.start = v[0] })
+	if q.clock == "Flipbook" {
+		r.hint("Set the size of one frame below. Use 0 columns for automatic layout.")
+		r.vector("FPS", []matrix.Float{q.fps}, func(v []matrix.Float) { q.fps = v[0] })
+		for _, field := range []struct {
+			name  string
+			value *int
+		}{{"Frames", &q.frames}, {"Columns", &q.columns}} {
+			r.field(field.name, strconv.Itoa(*field.value), func(value string) {
+				n, err := strconv.Atoi(value)
+				if err != nil {
+					w.report(err)
+					return
+				}
+				*field.value = n
+			})
+		}
+	}
+}
+
+func bakeSummary(r controls, recipe ms.BakeRecipe, playback bool) {
+	r.hint("Recipe · " + recipe.Kind + " " + recipe.Node + " " + strings.Join(recipe.Layers, " ") + strings.Join(recipe.Channels, " "))
+	if recipe.Kind == "optional" {
+		return
+	}
+	if err := recipe.Normalize(); err != nil {
+		r.hint(err.Error())
+		return
+	}
+	width, height := recipe.AtlasSize()
+	size := int64(width) * int64(height) * int64(textures.BakedPixelBytes(recipe.Format))
+	r.hint(fmt.Sprintf("%dx%d · %s · %s", width, height, strings.ToUpper(recipe.Format), recipe.Filter))
+	r.hint(fmt.Sprintf("%.2f MiB before mipmaps", float64(size)/(1<<20)))
+	if recipe.Mesh != "" {
+		r.hint("Mesh · " + recipe.Mesh)
+	}
+	if recipe.Tiles != [2]int{} || recipe.Origin != [2]int{} {
+		r.hint(fmt.Sprintf("UV origin %d, %d · %dx%d tiles", recipe.Origin[0], recipe.Origin[1], recipe.Tiles[0], recipe.Tiles[1]))
+	}
+	if recipe.Time != nil {
+		r.hint("Start · " + format(*recipe.Time) + " s")
+	}
+	if recipe.Frames > 1 {
+		r.hint(fmt.Sprintf("%d frames · %dx%d each · %s FPS", recipe.Frames, recipe.Width, recipe.Height, format(recipe.FPS)))
+		if !playback {
+			return
+		}
+		x := &r.w.exploration
+		r.check("Play flipbook", !x.frozen, func(on bool) { x.frozen = !on; r.w.refresh() })
+		if x.frozen {
+			r.hint("Preview frame")
+			frame := matrix.Floor(x.clock * recipe.FPS)
+			frame -= matrix.Floor(frame/matrix.Float(recipe.Frames)) * matrix.Float(recipe.Frames)
+			r.slider(frame, 0, matrix.Float(recipe.Frames-1), true, func(v matrix.Float, _ bool) {
+				// Move just inside the frame to avoid a rounded boundary.
+				x.clock = (v + .001) / recipe.FPS
+			})
+		}
+		if recipe.Time != nil && *recipe.Time != 0 {
+			r.hint("The source clock starts at zero. Frame zero includes the bake offset.")
+		}
+	}
+}
+
 func (w *Workspace) qualityPanel(r controls) {
 	q := &w.quality
 	if q.profile == "" {
 		q.profile, q.kind, q.width, q.height, q.filter, q.file = "Mobile", "uv", 256, 256, "linear", "Content/Alternative.material"
+		q.storage, q.clock, q.fps, q.frames = "rgba8", "Static", 24, 16
+		q.tiles = [2]int{1, 1}
 	}
-	if q.busy {
+	if q.job != nil {
 		r.hint("Preparing candidate…")
+		r.button("Cancel", func() { q.cancelJob(); w.refresh() })
 		return
 	}
 	w.costToggle(r)
@@ -142,8 +260,10 @@ func (w *Workspace) qualityPanel(r controls) {
 			w.edit(func(s *ms.State) error { return s.SetBudget(q.profile, budget) })
 		})
 	}
-	if w.state.Quality != nil && w.state.Quality.Recipe != nil {
+	comparing := q.candidate != nil && q.master == ms.Revision(w.state)
+	if w.state.IsAlternative() {
 		r.heading("Published alternative")
+		bakeSummary(r, *w.state.Quality.Recipe, !comparing)
 		r.button("Restore editable source", func() {
 			w.edit(func(s *ms.State) error {
 				src, e := s.SourceMaterial()
@@ -164,7 +284,7 @@ func (w *Workspace) qualityPanel(r controls) {
 	} else {
 		r.heading("Make an alternative")
 		r.button("Find cheaper alternative", func() { w.makeAlternative(w.state, ms.BakeRecipe{}) })
-		r.choose("Operation", []string{"uv", "lut", "pack", "resize", "optional"}, q.kind, func(v string) { q.kind = v; q.node = ""; w.refresh() })
+		r.choose("Operation", []string{"uv", "lut", "pack", "resize", "optional"}, q.kind, func(v string) { q.kind = v; q.node = ""; q.clock = "Static"; q.geometry = false; w.refresh() })
 		nodes, axes := []string{}, []string{}
 		if g, e := ms.OpenGraph(&w.state.Doc, ""); e == nil {
 			for _, id := range g.Order {
@@ -172,7 +292,7 @@ func (w *Workspace) qualityPanel(r controls) {
 				case m.Float:
 					axes = append(axes, id)
 					fallthrough
-				case m.Color, m.Vec3, m.Vec4:
+				case m.Color, m.Vec2, m.UV, m.Vec3, m.Vec4, m.ObjectPosition, m.WorldNormal:
 					nodes = append(nodes, id)
 				}
 			}
@@ -192,7 +312,7 @@ func (w *Workspace) qualityPanel(r controls) {
 		case "resize":
 			tex := []string{""}
 			for _, p := range w.state.Doc.Parameters {
-				if p.Type == m.Texture2D {
+				if p.Type == m.Texture2D && !strings.HasSuffix(p.ID, ".paint.texture") {
 					tex = append(tex, p.ID)
 				}
 			}
@@ -204,8 +324,16 @@ func (w *Workspace) qualityPanel(r controls) {
 			}
 			r.hint("Freeze current values by parameter ID")
 			r.field("Freeze", q.frozen, func(v string) { q.frozen = v })
+			w.bakeInputs(r)
 		}
 		if q.kind != "optional" {
+			r.heading("Texture output")
+			r.choose("Format", []string{"r8", "rg8", "rgba8", "r16f", "rg16f", "rgba16f", "rgba32f"}, q.storage, func(v string) { q.storage = v; w.refresh() })
+			if strings.HasSuffix(q.storage, "f") {
+				r.hint("Linear floating point · KTX")
+			} else {
+				r.hint("Linear data · values from 0 to 1")
+			}
 			r.field("Width", strconv.Itoa(q.width), func(v string) {
 				n, e := strconv.Atoi(v)
 				if e != nil {
@@ -229,12 +357,37 @@ func (w *Workspace) qualityPanel(r controls) {
 			}
 		}
 		r.button("Generate and compare", func() {
-			recipe := ms.BakeRecipe{Kind: q.kind, Node: q.node, Width: q.width, Height: q.height, Filter: q.filter}
+			recipe := ms.BakeRecipe{Kind: q.kind, Node: q.node, Width: q.width, Height: q.height, Filter: q.filter, Format: q.storage}
 			switch q.kind {
 			case "lut":
 				recipe.Axis = q.axis
 				fallthrough
 			case "uv":
+				if q.kind == "uv" && q.tiled {
+					if q.tiles[0] < 1 || q.tiles[1] < 1 {
+						w.status("Enter positive tile counts.")
+						return
+					}
+					recipe.Origin, recipe.Tiles = q.origin, q.tiles
+				}
+				if q.geometry && q.kind == "uv" {
+					if w.preview.shape == nil {
+						w.status("Choose a mesh in Preview first.")
+						return
+					}
+					recipe.Mesh = w.preview.replayMesh()
+				}
+				if q.clock != "Static" {
+					start := q.start
+					recipe.Time = &start
+					if q.clock == "Flipbook" {
+						if q.frames < 2 {
+							w.status("A flipbook needs at least two frames.")
+							return
+						}
+						recipe.FPS, recipe.Frames, recipe.Columns = q.fps, q.frames, q.columns
+					}
+				}
 				recipe.Frozen = map[string][]matrix.Float{}
 				for _, id := range strings.Fields(q.frozen) {
 					p := ms.Parameter(&w.state.Doc, id)
@@ -242,24 +395,24 @@ func (w *Workspace) qualityPanel(r controls) {
 						w.status("No parameter " + id)
 						return
 					}
-					recipe.Frozen[id] = p.Default
+					recipe.Frozen[id] = slices.Clone(p.Default)
 				}
 			case "pack":
 				recipe.Channels = strings.Fields(q.channels)
 			case "optional":
-				recipe.Layers = []string{q.layer}
+				recipe = ms.BakeRecipe{Kind: "optional", Layers: []string{q.layer}}
+			}
+			if err := recipe.Normalize(); err != nil {
+				w.report(err)
+				return
 			}
 			w.makeAlternative(w.state, recipe)
 		})
 	}
-	if q.candidate != nil && q.master == ms.Revision(w.state) {
+	if comparing {
 		r.heading("Candidate")
 		if q.candidate.IsAlternative() {
-			recipe := q.candidate.Quality.Recipe
-			r.hint("Recipe · " + recipe.Kind + " " + recipe.Node + " " + strings.Join(recipe.Layers, " ") + strings.Join(recipe.Channels, " "))
-			if recipe.Kind != "optional" {
-				r.hint(fmt.Sprintf("%dx%d · %s", recipe.Width, recipe.Height, recipe.Filter))
-			}
+			bakeSummary(r, *q.candidate.Quality.Recipe, true)
 		}
 		w.evaluatePanel(r, *q.candidate)
 		if q.cost != nil {
@@ -291,7 +444,7 @@ func (w *Workspace) qualityPanel(r controls) {
 }
 func (w *Workspace) makeAlternative(source ms.State, recipe ms.BakeRecipe) {
 	q := &w.quality
-	if q.busy {
+	if q.job != nil {
 		return
 	}
 	if w.previewStatus() != "Live" {
@@ -305,18 +458,19 @@ func (w *Workspace) makeAlternative(source ms.State, recipe ms.BakeRecipe) {
 	locks := slices.Clone(w.exploration.gallery.protect)
 	doc := &authoring.Document{Cache: w.ed.Cache(), Files: w.ed.ProjectFileSystem()}
 	rev, profile, host := ms.Revision(w.state), q.profile, w.Host
-	q.busy = true
+	source = source.Clone()
+	ctx := q.startJob()
 	w.refresh()
 	go func() {
 		var candidate ms.State
 		var err error
 		if recipe.Kind == "" {
-			candidate, err = doc.OptimizeStudio(context.Background(), source, profile, locks)
+			candidate, err = doc.OptimizeStudio(ctx, source, profile, locks)
 		} else {
-			candidate, err = doc.BakeStudio(context.Background(), source, recipe, locks)
+			candidate, err = doc.BakeStudio(ctx, source, recipe, locks)
 		}
 		var cost authoring.MaterialCost
-		if err == nil {
+		if err == nil && ctx.Err() == nil {
 			var program m.Program
 			program, err = m.Compile(candidate.Doc)
 			if err == nil {
@@ -324,11 +478,14 @@ func (w *Workspace) makeAlternative(source ms.State, recipe ms.BakeRecipe) {
 			}
 		}
 		host.RunOnMainThread(func() {
-			q.busy = false
+			if q.job != ctx {
+				return
+			}
+			q.cancelJob()
+			w.refresh()
 			if !w.active || w.inspector != "explore" || w.exploration.tool != "Quality" || rev != ms.Revision(w.state) {
 				return
 			}
-			w.refresh()
 			if err != nil {
 				w.report(err)
 				return
@@ -343,6 +500,14 @@ func (w *Workspace) makeAlternative(source ms.State, recipe ms.BakeRecipe) {
 			q.master = rev
 			q.candidate = &candidate
 			q.cost = &cost
+			if candidate.IsAlternative() {
+				rec := candidate.Quality.Recipe
+				if rec.Frames > 1 {
+					w.exploration.clock, w.exploration.frozen = 0, true
+				} else if rec.Time != nil {
+					w.exploration.clock, w.exploration.frozen = *rec.Time, true
+				}
+			}
 			w.exploration.audition = &candidate
 			w.exploration.gallery.comparing = true
 			w.requestPreview()
@@ -352,7 +517,7 @@ func (w *Workspace) makeAlternative(source ms.State, recipe ms.BakeRecipe) {
 }
 func (w *Workspace) publishAlternative() {
 	q := &w.quality
-	if q.busy || q.candidate == nil || q.master != ms.Revision(w.state) {
+	if q.job != nil || q.candidate == nil || q.master != ms.Revision(w.state) {
 		return
 	}
 	doc := &authoring.Document{Cache: w.ed.Cache(), Files: w.ed.ProjectFileSystem()}
@@ -361,18 +526,21 @@ func (w *Workspace) publishAlternative() {
 		return
 	}
 	file, host, source, rev, candidate := q.file, w.Host, w.assetID, ms.Revision(w.baseline), *q.candidate
-	q.busy = true
+	ctx := q.startJob()
 	w.refresh()
 	go func() {
-		p, err := authoring.PrepareStudioPublication(context.Background(), candidate, file)
+		p, err := authoring.PrepareStudioPublication(ctx, candidate, file)
 		host.RunOnMainThread(func() {
-			q.busy = false
+			if q.job != ctx {
+				return
+			}
+			defer q.cancelJob()
 			if !w.active || w.inspector != "explore" || w.exploration.tool != "Quality" || w.assetID != source || q.master != ms.Revision(w.state) || doc.Files != w.ed.ProjectFileSystem() {
 				return
 			}
 			w.refresh()
 			if err == nil {
-				err = doc.PublishStudio(context.Background(), p, source, rev)
+				err = doc.PublishStudio(ctx, p, source, rev)
 			}
 			if err != nil {
 				w.report(err)

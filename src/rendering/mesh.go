@@ -172,31 +172,31 @@ func BuiltInMeshData(key string) ([]Vertex, []uint32, bool) {
 		verts, indexes := MeshPlaneData()
 		return verts, slices.Clone(indexes), true
 	case "cube":
-		return builtInGeneratedMeshData(func(cache *MeshCache) *Mesh {
+		return GeneratedMeshData(func(cache *MeshCache) *Mesh {
 			return NewMeshCube(cache)
 		})
 	case string(PrimitiveMeshSphere):
-		return builtInGeneratedMeshData(func(cache *MeshCache) *Mesh {
+		return GeneratedMeshData(func(cache *MeshCache) *Mesh {
 			return NewMeshSphere(cache, 1, 32, 32)
 		})
 	case string(PrimitiveMeshTexturableCube):
-		return builtInGeneratedMeshData(func(cache *MeshCache) *Mesh {
+		return GeneratedMeshData(func(cache *MeshCache) *Mesh {
 			return NewMeshTexturableCube(cache)
 		})
 	case string(PrimitiveMeshCapsule):
-		return builtInGeneratedMeshData(func(cache *MeshCache) *Mesh {
+		return GeneratedMeshData(func(cache *MeshCache) *Mesh {
 			return NewMeshCapsule(cache, 0.5, 1, 32, 8)
 		})
 	case string(PrimitiveMeshCylinder):
-		return builtInGeneratedMeshData(func(cache *MeshCache) *Mesh {
+		return GeneratedMeshData(func(cache *MeshCache) *Mesh {
 			return NewMeshCylinder(cache, 1, 0.5, 32, true)
 		})
 	case string(PrimitiveMeshCone):
-		return builtInGeneratedMeshData(func(cache *MeshCache) *Mesh {
+		return GeneratedMeshData(func(cache *MeshCache) *Mesh {
 			return NewMeshCone(cache, 1, 0.5, 32, true)
 		})
 	case string(PrimitiveMeshArrow):
-		return builtInGeneratedMeshData(func(cache *MeshCache) *Mesh {
+		return GeneratedMeshData(func(cache *MeshCache) *Mesh {
 			return NewMeshArrow(cache, 0.75, 0.05, 0.25, 0.15, 32)
 		})
 	default:
@@ -204,9 +204,14 @@ func BuiltInMeshData(key string) ([]Vertex, []uint32, bool) {
 	}
 }
 
-func builtInGeneratedMeshData(create func(*MeshCache) *Mesh) ([]Vertex, []uint32, bool) {
+// GeneratedMeshData evaluates a mesh factory without creating a GPU device.
+// The returned geometry is independent of the temporary cache.
+func GeneratedMeshData(create func(*MeshCache) *Mesh) ([]Vertex, []uint32, bool) {
 	cache := NewMeshCache(nil, nil)
 	mesh := create(&cache)
+	if mesh == nil {
+		return nil, nil, false
+	}
 	return slices.Clone(mesh.pendingVerts), slices.Clone(mesh.pendingIndexes), true
 }
 

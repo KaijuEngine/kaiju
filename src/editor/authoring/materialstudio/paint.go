@@ -6,165 +6,406 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"reflect"
 	"slices"
 
 	m "kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 )
 
+// PaintMask stores UVs in mesh space. The grid is a rectangular region of
+// equally sized tiles. Omitted dimensions keep old single-tile materials exact.
 type PaintMask struct {
-	Layer   string   `json:"layer"`
-	Strokes []Stroke `json:"strokes"`
+	Layer      string   `json:"layer"`
+	Resolution int      `json:"resolution,omitempty"`
+	Origin     [2]int   `json:"origin,omitzero"`
+	Tiles      [2]int   `json:"tiles,omitzero"`
+	Strokes    []Stroke `json:"strokes"`
 }
 type Stroke struct {
-	Chart    string        `json:"chart,omitempty"`
-	Points   []matrix.Vec2 `json:"points"`
-	Radius   matrix.Float  `json:"radius"`
-	Hardness matrix.Float  `json:"hardness"`
-	Strength matrix.Float  `json:"strength"`
-	Spacing  matrix.Float  `json:"spacing"`
-	Erase    bool          `json:"erase,omitempty"`
+	Chart    string         `json:"chart,omitempty"`
+	Points   []matrix.Vec2  `json:"points"`
+	Pressure []matrix.Float `json:"pressure,omitempty"`
+	Radius   matrix.Float   `json:"radius"`
+	Hardness matrix.Float   `json:"hardness"`
+	Strength matrix.Float   `json:"strength"`
+	Spacing  matrix.Float   `json:"spacing"`
+	Erase    bool           `json:"erase,omitempty"`
+	WrapU    bool           `json:"wrapU,omitempty"`
 }
 
-const maskSize = 256
+const DefaultMaskResolution = 256
+const MaxMaskDimension = 4096
+
+type maskGrid struct {
+	origin              [2]int
+	size, width, height int
+}
+
+func (m PaintMask) grid() (maskGrid, error) {
+	r := m.Resolution
+	if r == 0 {
+		r = DefaultMaskResolution
+	}
+	tiles := m.Tiles
+	if tiles == [2]int{} {
+		tiles = [2]int{1, 1}
+	}
+	if r < 128 || r > MaxMaskDimension || r&(r-1) != 0 {
+		return maskGrid{}, fmt.Errorf("use a power of two from 128 to 4096 texels per tile")
+	}
+	for i, n := range tiles {
+		if n < 1 || n > MaxMaskDimension/r || m.Origin[i] < -4096 || m.Origin[i] > 4096 {
+			return maskGrid{}, fmt.Errorf("use a positive grid up to 4096 × 4096 texels, UV origin between -4096 and 4096")
+		}
+	}
+	return maskGrid{m.Origin, r, tiles[0] * r, tiles[1] * r}, nil
+}
+
+func (m PaintMask) Dimensions() (width, height int, err error) {
+	g, err := m.grid()
+	return g.width, g.height, err
+}
+
+func (g maskGrid) contains(p matrix.Vec2) bool {
+	return p[0] >= matrix.Float(g.origin[0]) && p[0] <= matrix.Float(g.origin[0]+g.width/g.size) &&
+		p[1] >= matrix.Float(g.origin[1]) && p[1] <= matrix.Float(g.origin[1]+g.height/g.size)
+}
 
 func (m PaintMask) clone() PaintMask {
 	m.Strokes = slices.Clone(m.Strokes)
 	for i := range m.Strokes {
 		m.Strokes[i].Points = slices.Clone(m.Strokes[i].Points)
+		m.Strokes[i].Pressure = slices.Clone(m.Strokes[i].Pressure)
 	}
 	return m
 }
 
 func (m PaintMask) validate() error {
+	grid, err := m.grid()
+	if err != nil {
+		return err
+	}
 	if len(m.Strokes) == 0 || len(m.Strokes) > 1024 {
 		return fmt.Errorf("a mask requires 1..1024 strokes")
 	}
-	var total int
+	var total, clipBytes, expanded int
 	for i, s := range m.Strokes {
-		if _, err := decodeChart(s.Chart); err != nil {
-			return fmt.Errorf("stroke %d: %w", i+1, err)
+		clipBytes += len(s.Chart)
+		if clipBytes > 32<<20 {
+			return fmt.Errorf("UV chart footprints exceed 32 MiB")
+		}
+		if s.Chart != "" && (i == 0 || m.Strokes[i-1].Chart != s.Chart) {
+			clip, err := decodeChart(s.Chart, false)
+			if err != nil {
+				return fmt.Errorf("stroke %d: %w", i+1, err)
+			}
+			// Consecutive strokes on a chart share the same lookup. Bound
+			// the cost of alternating between highly compressed footprints.
+			expanded += clip.grid.width * clip.grid.height / 8
+			if expanded > 256<<20 {
+				return fmt.Errorf("UV chart replay budget exceeded")
+			}
 		}
 		total += len(s.Points)
-		if len(s.Points) == 0 || total > 65536 || !(s.Radius >= 1.0/maskSize && s.Radius <= 1 && s.Hardness >= 0 && s.Hardness <= 1 && s.Strength >= 0 && s.Strength <= 1 && s.Spacing >= .05 && s.Spacing <= 2) {
-			return fmt.Errorf("stroke %d needs UV points, radius in [1/256,1], hardness and strength in [0,1], spacing in [0.05,2] radii and at most 65536 points per mask", i+1)
+		if len(s.Points) == 0 || total > 65536 || !(s.Radius >= 1.0/MaxMaskDimension && s.Radius <= 1 && s.Hardness >= 0 && s.Hardness <= 1 && s.Strength >= 0 && s.Strength <= 1 && s.Spacing >= .05 && s.Spacing <= 2) {
+			return fmt.Errorf("stroke %d needs UV points, radius in [1/4096,1], hardness and strength in [0,1], spacing in [0.05,2] radii and at most 65536 points per mask", i+1)
+		}
+		if len(s.Pressure) != 0 && len(s.Pressure) != len(s.Points) {
+			return fmt.Errorf("stroke %d needs one pressure value per point", i+1)
+		}
+		for _, v := range s.Pressure {
+			if !(v >= 0 && v <= 1) {
+				return fmt.Errorf("stroke %d pressure outside [0,1]", i+1)
+			}
 		}
 		for _, p := range s.Points {
-			if !(p[0] >= 0 && p[0] <= 1 && p[1] >= 0 && p[1] <= 1) {
-				return fmt.Errorf("stroke %d leaves the [0,1] UV tile", i+1)
+			if !grid.contains(p) {
+				return fmt.Errorf("stroke %d leaves the selected UV tiles", i+1)
 			}
 		}
 	}
 	return nil
 }
 
-// Rasterize stamps at fixed arc-length intervals. A gesture has one opacity
-// even under slow motion or repeated input samples. UV seams start a new run.
+// A stamp touches only a few of these blocks even on a 4K mask. Accumulate
+// peak pressure once per stroke, then composite and reuse the touched blocks.
+const blockSide = 32
+
+type coverageBlock [blockSide * blockSide]matrix.Float
+type brushCanvas struct {
+	grid   maskGrid
+	image  *image.Gray
+	blocks []*coverageBlock
+	dirty  []int
+	free   []*coverageBlock
+	budget int64
+}
+
+func (b *brushCanvas) flush(erase bool) {
+	target := matrix.Float(255)
+	if erase {
+		target = 0
+	}
+	stride := b.grid.width / blockSide
+	for _, idx := range b.dirty {
+		block := b.blocks[idx]
+		for row := range blockSide {
+			off := (idx/stride*blockSide+row)*b.grid.width + idx%stride*blockSide
+			for x, a := range block[row*blockSide : (row+1)*blockSide] {
+				if a != 0 {
+					v := matrix.Float(b.image.Pix[off+x])
+					b.image.Pix[off+x] = uint8(v + (target-v)*a + .5)
+				}
+			}
+		}
+		clear(block[:])
+		b.free = append(b.free, block)
+		b.blocks[idx] = nil
+	}
+	b.dirty = b.dirty[:0]
+}
+
+func (b *brushCanvas) stamp(x, y, radius, hardness, strength matrix.Float, clip chartClip) bool {
+	g := b.grid
+	x0, x1 := max(0, int(x-radius)), min(g.width, int(x+radius)+1)
+	y0, y1 := max(0, int(y-radius)), min(g.height, int(y+radius)+1)
+	if x0 >= x1 || y0 >= y1 {
+		return true
+	}
+	b.budget -= int64((x1 - x0) * (y1 - y0))
+	if b.budget < 0 {
+		return false
+	}
+	for by := y0 / blockSide; by <= (y1-1)/blockSide; by++ {
+		for bx := x0 / blockSide; bx <= (x1-1)/blockSide; bx++ {
+			idx := by*(g.width/blockSide) + bx
+			block := b.blocks[idx]
+			if block == nil {
+				if n := len(b.free); n > 0 {
+					block = b.free[n-1]
+					b.free = b.free[:n-1]
+				} else {
+					block = new(coverageBlock)
+				}
+				b.blocks[idx] = block
+				b.dirty = append(b.dirty, idx)
+			}
+			for j := max(y0, by*blockSide); j < min(y1, (by+1)*blockSide); j++ {
+				dy := matrix.Float(j) + .5 - y
+				for i := max(x0, bx*blockSide); i < min(x1, (bx+1)*blockSide); i++ {
+					dx := matrix.Float(i) + .5 - x
+					dist := matrix.Sqrt(dx*dx+dy*dy) / radius
+					if dist >= 1 || !clip.contains(g, i, j) {
+						continue
+					}
+					alpha := strength
+					if dist > hardness {
+						alpha *= (1 - dist) / (1 - hardness)
+					}
+					k := j%blockSide*blockSide + i%blockSide
+					block[k] = max(block[k], alpha)
+				}
+			}
+		}
+	}
+	return true
+}
+
+func (b *brushCanvas) stroke(s Stroke, clip chartClip) bool {
+	g := b.grid
+	size := matrix.Float(g.size)
+	width := matrix.Float(g.width)
+	radius := s.Radius * size
+	pressure := func(i int) matrix.Float {
+		if len(s.Pressure) > 0 {
+			return s.Pressure[i]
+		}
+		return 1
+	}
+	stamp := func(p matrix.Vec2, a matrix.Float) bool {
+		x := (p[0] - matrix.Float(g.origin[0])) * size
+		y := (p[1] - matrix.Float(g.origin[1])) * size
+		hit := func(u matrix.Float) bool { return b.stamp(u, y, radius, s.Hardness, s.Strength*a, clip) }
+		return hit(x) && (!s.WrapU || ((x >= radius || hit(x+width)) && (x <= width-radius || hit(x-width))))
+	}
+	prev := s.Points[0]
+	if !stamp(prev, pressure(0)) {
+		return false
+	}
+	spacing := s.Spacing * s.Radius
+	offset := spacing
+	for i, point := range s.Points[1:] {
+		dx, dy := point[0]-prev[0], point[1]-prev[1]
+		if s.WrapU && matrix.Abs(dx) > matrix.Float(g.width/g.size)*.5 {
+			if dx > 0 {
+				dx -= width / size
+			} else {
+				dx += width / size
+			}
+		}
+		if matrix.Abs(dx) > .5 || matrix.Abs(dy) > .5 {
+			if !stamp(prev, pressure(i)) || !stamp(point, pressure(i+1)) {
+				return false
+			}
+			offset = spacing
+		} else {
+			dist := matrix.Sqrt(dx*dx + dy*dy)
+			for offset <= dist && dist > 0 {
+				u := offset / dist
+				if !stamp(matrix.Vec2{prev[0] + dx*u, prev[1] + dy*u}, pressure(i)+(pressure(i+1)-pressure(i))*u) {
+					return false
+				}
+				offset += spacing
+			}
+			offset -= dist
+		}
+		prev = point
+	}
+	if len(s.Points) > 1 && !stamp(prev, pressure(len(s.Points)-1)) {
+		return false
+	}
+	b.flush(s.Erase)
+	return true
+}
+
+const replayBudget = 256 << 20
+
 func (m PaintMask) Rasterize() (*image.Gray, error) {
 	if err := m.validate(); err != nil {
 		return nil, err
 	}
-	out := image.NewGray(image.Rect(0, 0, maskSize, maskSize))
-	coverage := make([]matrix.Float, len(out.Pix))
-	budget := int64(128 << 20)
-	for _, s := range m.Strokes {
-		clip, err := decodeChart(s.Chart)
-		if err != nil {
-			return nil, err
-		}
-		clear(coverage)
-		radius := s.Radius * maskSize
-		stamp := func(uv matrix.Vec2) bool {
-			x, y := uv[0]*maskSize, uv[1]*maskSize
-			x0, x1 := max(0, int(x-radius)), min(maskSize, int(x+radius)+1)
-			y0, y1 := max(0, int(y-radius)), min(maskSize, int(y+radius)+1)
-			budget -= int64((x1 - x0) * (y1 - y0))
-			if budget < 0 {
-				return false
-			}
-			for j := y0; j < y1; j++ {
-				dy := matrix.Float(j) + .5 - y
-				for i := x0; i < x1; i++ {
-					k := j*maskSize + i
-					if clip != nil && clip[k/8]&(1<<(k%8)) == 0 {
-						continue
-					}
-					dx := matrix.Float(i) + .5 - x
-					dist := matrix.Sqrt(dx*dx+dy*dy) / radius
-					if dist >= 1 {
-						continue
-					}
-					alpha := s.Strength
-					if dist > s.Hardness {
-						alpha *= (1 - dist) / (1 - s.Hardness)
-					}
-					coverage[k] = max(coverage[k], alpha)
-				}
-			}
-			return true
-		}
-		spacing := s.Spacing * s.Radius
-		offset := spacing
-		prev := s.Points[0]
-		if !stamp(prev) {
-			return nil, fmt.Errorf("mask replay budget exceeded")
-		}
-		for _, point := range s.Points[1:] {
-			dx, dy := point[0]-prev[0], point[1]-prev[1]
-			if matrix.Abs(dx) > .5 || matrix.Abs(dy) > .5 {
-				if !stamp(prev) || !stamp(point) {
-					return nil, fmt.Errorf("mask replay budget exceeded")
-				}
-				offset = spacing
-			} else {
-				dist := matrix.Sqrt(dx*dx + dy*dy)
-				for offset <= dist && dist > 0 {
-					u := offset / dist
-					if !stamp(matrix.Vec2{prev[0] + dx*u, prev[1] + dy*u}) {
-						return nil, fmt.Errorf("mask replay budget exceeded")
-					}
-					offset += spacing
-				}
-				offset -= dist
-			}
-			prev = point
-		}
-		if len(s.Points) > 1 && !stamp(prev) {
-			return nil, fmt.Errorf("mask replay budget exceeded")
-		}
-		target := matrix.Float(255)
-		if s.Erase {
-			target = 0
-		}
-		for i, a := range coverage {
-			v := matrix.Float(out.Pix[i])
-			out.Pix[i] = uint8(v + (target-v)*a + .5)
-		}
+	g, _ := m.grid()
+	canvas := newBrushCanvas(g)
+	if err := canvas.replay(m.Strokes); err != nil {
+		return nil, err
 	}
-	return out, nil
+	return canvas.image, nil
+}
+func newBrushCanvas(g maskGrid) brushCanvas {
+	return brushCanvas{grid: g, image: image.NewGray(image.Rect(0, 0, g.width, g.height)), blocks: make([]*coverageBlock, g.width*g.height/(blockSide*blockSide)), budget: replayBudget}
 }
 
-func (m PaintMask) texture() (string, error) {
-	img, err := m.Rasterize()
-	if err != nil {
+func (b *brushCanvas) replay(strokes []Stroke) error {
+	var clip chartClip
+	var prev string
+	for _, s := range strokes {
+		if s.Chart != prev {
+			var err error
+			clip, err = decodeChart(s.Chart, true)
+			if err != nil {
+				return err
+			}
+			prev = s.Chart
+		}
+		if !b.stroke(s, clip) {
+			return fmt.Errorf("mask replay budget exceeded")
+		}
+	}
+	return nil
+}
+
+// MaskPainter caches at most one layer's pixels outside the undo history.
+// Append-only gestures composite onto the previous result. Edits, erasures
+// of history and changes of scale or grid fall back to deterministic replay.
+// The same budget applies with or without a cache. Use one painter per worker.
+type MaskPainter struct {
+	prior     PaintMask
+	pixels    *image.Gray
+	asset     string
+	remaining int64
+}
+
+func (p *MaskPainter) texture(m PaintMask) (string, error) {
+	if err := m.validate(); err != nil {
+		return "", err
+	}
+	grid, _ := m.grid()
+	prior, _ := p.prior.grid()
+	var b brushCanvas
+	strokes := m.Strokes
+	n := len(p.prior.Strokes)
+	if p.pixels != nil && m.Layer == p.prior.Layer && grid == prior && n <= len(strokes) && reflect.DeepEqual(strokes[:n], p.prior.Strokes) {
+		if n == len(strokes) {
+			return p.asset, nil
+		}
+		b = brushCanvas{grid: grid, image: p.pixels, budget: p.remaining, blocks: make([]*coverageBlock, grid.width*grid.height/(blockSide*blockSide))}
+		// Invalidate before mutation, including a partial replay on failure.
+		*p = MaskPainter{}
+		strokes = strokes[n:]
+	} else {
+		b = newBrushCanvas(grid)
+	}
+	if err := b.replay(strokes); err != nil {
 		return "", err
 	}
 	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
+	if err := png.Encode(&buf, b.image); err != nil {
 		return "", err
 	}
-	return EmbeddedTexture(buf.Bytes()), nil
+	*p = MaskPainter{prior: m.clone(), pixels: b.image, asset: EmbeddedTexture(buf.Bytes()), remaining: b.budget}
+	return p.asset, nil
 }
 
-func brushNodes(key string) []m.Node {
+// A compact atlas uses one sampler at runtime. Reject UVs outside its bounds
+// before they can repeat onto other tiles. Preserve legacy single-tile graphs.
+func (mask PaintMask) brushNodes(key string) []m.Node {
+	g, _ := mask.grid()
 	id := key + "texture"
-	return []m.Node{{ID: id, Op: "param", Ref: id}, {ID: key + "sampler", Op: "param", Ref: key + "sampler"},
-		m.Apply(key+"uv", "uv"), m.Apply(key+"sample", "sample", id, key+"sampler", key+"uv"), m.Apply(key+"value", "x", key+"sample")}
+	nodes := []m.Node{{ID: id, Op: "param", Ref: id}, {ID: key + "sampler", Op: "param", Ref: key + "sampler"}, m.Apply(key+"uv", "uv")}
+	if g.origin == [2]int{} && g.width == g.size && g.height == g.size {
+		return append(nodes, m.Apply(key+"sample", "sample", id, key+"sampler", key+"uv"), m.Apply(key+"value", "x", key+"sample"))
+	}
+	nodes = append(nodes, m.Constant(key+"zero", m.Float, 0), m.Constant(key+"one", m.Float, 1))
+	for axis, name := range []string{"x", "y"} {
+		k := key + name
+		extent := [2]int{g.width, g.height}[axis]
+		nodes = append(nodes, m.Apply(k, name, key+"uv"), m.Constant(k+"Origin", m.Float, matrix.Float(g.origin[axis])),
+			m.Constant(k+"Scale", m.Float, matrix.Float(g.size)/matrix.Float(extent)),
+			m.Apply(k+"Offset", "sub", k, k+"Origin"), m.Apply(k+"Unit", "mul", k+"Offset", k+"Scale"),
+			m.Apply(k+"Lower", "step", key+"zero", k+"Unit"), m.Apply(k+"Upper", "step", k+"Unit", key+"one"),
+			m.Apply(k+"Valid", "mul", k+"Lower", k+"Upper"), m.Constant(k+"Min", m.Float, .5/matrix.Float(extent)),
+			m.Apply(k+"Max", "one_minus", k+"Min"), m.Apply(k+"Coord", "clamp", k+"Unit", k+"Min", k+"Max"))
+	}
+	return append(nodes, m.Apply(key+"atlas", "make_uv", key+"xCoord", key+"yCoord"), m.Apply(key+"sample", "sample", id, key+"sampler", key+"atlas"),
+		m.Apply(key+"coverage", "x", key+"sample"), m.Apply(key+"valid", "mul", key+"xValid", key+"yValid"), m.Apply(key+"value", "mul", key+"coverage", key+"valid"))
+}
+
+// Resize an existing graph without moving the artist's arranged nodes.
+func (s *layerStack) updateBrush(key string, prior, next PaintMask) error {
+	old := map[string]bool{}
+	for _, n := range prior.brushNodes(key) {
+		old[n.ID] = true
+	}
+	start := len(s.doc.Nodes)
+	for _, n := range next.brushNodes(key) {
+		if cur := s.nodes[n.ID]; cur != nil {
+			if !old[n.ID] {
+				return fmt.Errorf("paint node %s already exists", n.ID)
+			}
+			cur.Op, cur.Args, cur.Value, cur.Type = n.Op, n.Args, n.Value, n.Type
+			delete(old, n.ID)
+		}
+	}
+	for _, n := range next.brushNodes(key) {
+		if s.nodes[n.ID] == nil {
+			s.doc.Nodes = append(s.doc.Nodes, n)
+		}
+	}
+	if len(s.doc.Nodes) > start {
+		s.placeLayerNodes(start, false)
+	}
+	s.doc.Nodes = slices.DeleteFunc(s.doc.Nodes, func(n m.Node) bool { return old[n.ID] })
+	return nil
 }
 
 // SetMask multiplies the painted coverage by any existing graph mask. Removing
 // the last stroke restores the exact original connection.
 func SetMask(s *State, mask PaintMask) error {
+	return new(MaskPainter).SetMask(s, mask)
+}
+
+func (painter *MaskPainter) SetMask(s *State, mask PaintMask) error {
 	next := s.clone()
 	d := &next.Doc
 	stack := readStack(d)
@@ -177,9 +418,9 @@ func SetMask(s *State, mask PaintMask) error {
 	id := key + "texture"
 	j := slices.IndexFunc(next.Masks, func(x PaintMask) bool { return x.Layer == mask.Layer })
 	if j >= 0 {
-		for _, want := range brushNodes(key) {
+		for _, want := range next.Masks[j].brushNodes(key) {
 			n := stack.nodes[want.ID]
-			if n == nil || n.Op != want.Op || n.Ref != want.Ref || !slices.Equal(n.Args, want.Args) {
+			if n == nil || n.Op != want.Op || n.Ref != want.Ref || n.Type != want.Type || !slices.Equal(n.Value, want.Value) || !slices.Equal(n.Args, want.Args) {
 				return fmt.Errorf("paint node %s was customized, preserve it and paint a separate layer", want.ID)
 			}
 		}
@@ -187,7 +428,7 @@ func SetMask(s *State, mask PaintMask) error {
 		if p == nil || (l.Mask != key+"value" && l.Mask != key+"mix") {
 			return fmt.Errorf("the painted connection on %s has been customized", l.Name)
 		}
-		old, err := next.Masks[j].texture()
+		old, err := painter.texture(next.Masks[j])
 		if err != nil {
 			return err
 		}
@@ -208,17 +449,26 @@ func SetMask(s *State, mask PaintMask) error {
 				return err
 			}
 			owned := map[string]bool{key + "mix": restore != ""}
-			for _, n := range brushNodes(key) {
+			for _, n := range next.Masks[j].brushNodes(key) {
 				owned[n.ID] = true
 			}
 			d.Nodes = slices.DeleteFunc(d.Nodes, func(n m.Node) bool { return owned[n.ID] })
 			d.Parameters = slices.DeleteFunc(d.Parameters, func(p m.Parameter) bool { return p.ID == id || p.ID == key+"sampler" })
 			next.Masks = slices.Delete(next.Masks, j, j+1)
+			*painter = MaskPainter{}
 			cleanLayout(&next)
 		} else {
-			p.Asset, err = mask.texture()
+			p.Asset, err = painter.texture(mask)
 			if err != nil {
 				return err
+			}
+			before, _ := next.Masks[j].grid()
+			after, _ := mask.grid()
+			if before != after {
+				if err := stack.updateBrush(key, next.Masks[j], mask); err != nil {
+					return err
+				}
+				cleanLayout(&next)
 			}
 			next.Masks[j] = mask.clone()
 		}
@@ -226,7 +476,7 @@ func SetMask(s *State, mask PaintMask) error {
 		if stack.namespaceTaken(mask.Layer + ".paint") {
 			return fmt.Errorf("paint node namespace already occupied for %s", mask.Layer)
 		}
-		asset, err := mask.texture()
+		asset, err := painter.texture(mask)
 		if err != nil {
 			return err
 		}
@@ -234,7 +484,7 @@ func SetMask(s *State, mask PaintMask) error {
 		d.Parameters = append(d.Parameters,
 			m.Parameter{ID: id, Label: l.Name + " mask", Type: m.Texture2D, Asset: asset},
 			m.Parameter{ID: key + "sampler", Label: l.Name + " mask sampler", Type: m.Sampler})
-		d.Nodes = append(d.Nodes, brushNodes(key)...)
+		d.Nodes = append(d.Nodes, mask.brushNodes(key)...)
 		if l.Mask != "" {
 			d.Nodes = append(d.Nodes, m.Apply(key+"mix", "mul", l.Mask, key+"value"))
 			l.Mask = key + "mix"

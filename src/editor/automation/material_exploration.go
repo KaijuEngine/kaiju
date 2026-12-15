@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/authoring"
@@ -19,7 +20,7 @@ var explorationMethods = []method{
 	table("material.checkout", session.Draft, "kaiju.material.checkout{branch='Warm'} opens a complete snapshot in the draft. Set merge=true for a three-way merge with optional paths, or blend=0.5 for numeric controls.", materialGallery),
 	table("material.transplant", session.Draft, "kaiju.material.transplant{branch='Warm',layer='layer.highlight'} appends one independent effect with its dependencies.", materialGallery),
 	table("material.generate", session.Draft, "kaiju.material.generate{seed=29,ranges={opacity={0.3,0.8}},protect={{kind='layer',id='layer.highlight'}}} randomizes eligible controls in a draft.", materialExplore),
-	table("material.paint", session.Draft, "kaiju.material.paint{mask={layer='layer.highlight',strokes={{points={{0.5,0.5}},radius=0.08,hardness=0.7,strength=1,spacing=0.2}}}} replaces the editable UV strokes.", materialExplore),
+	table("material.paint", session.Draft, "kaiju.material.paint{mask={layer='layer.highlight',resolution=512,origin={0,0},tiles={2,1},strokes={{points={{0.9,0.5},{1.1,0.5}},pressure={0.5,1},radius=0.08,hardness=0.7,strength=1,spacing=0.2}}}} replaces UV strokes. mode='append' keeps previous strokes and grid, mode='resize' replays them at a new resolution. Optional stroke.wrapU and erase.", materialExplore),
 	table("material.response", session.Draft, "kaiju.material.response{preset='charge'} adds an editable gameplay response. Or pass response={id,tracks} or lighting={layer,axis,stops}.", materialExplore),
 	table("material.sample", session.Read, "kaiju.material.sample{input='charge',value=0.5} returns the response parameters without modifying defaults.", materialExplore),
 	table("material.audition", session.Draft, "kaiju.material.audition{input='charge',value=0.5} samples preview and diagnostic shots without editing defaults. Call audition{} to clear.", materialExplore),
@@ -75,13 +76,10 @@ func materialExplore(b *batch, name string, a Args) (any, error) {
 		}
 		return Args{"parameters": s.Doc.Parameters, "revision": ms.Revision(d.State)}, nil
 	case "material.paint":
-		if err = materialOptions(name, a, "mask"); err != nil {
+		if err = materialOptions(name, a, "mask", "mode"); err != nil {
 			return nil, err
 		}
-		var m ms.PaintMask
-		if err = materialDecode(a["mask"], &m); err == nil {
-			err = ms.SetMask(&s, m)
-		}
+		err = paintDraft(&s, a)
 	case "material.response":
 		if err = materialOptions(name, a, "preset", "response", "lighting"); err != nil {
 			return nil, err
@@ -131,7 +129,49 @@ func replaceDraft(b *batch, next ms.State) (Args, error) {
 		return nil, err
 	}
 	b.material.State = next
-	return Args{"revision": ms.Revision(next), "changes": ms.Compare(d.State, next)}, nil
+	return Args{"revision": ms.Revision(next), "changes": materialChanges(ms.Compare(d.State, next))}, nil
+}
+
+func maskSummary(m ms.PaintMask) Args {
+	w, h, _ := m.Dimensions()
+	res := m.Resolution
+	if res == 0 {
+		res = ms.DefaultMaskResolution
+	}
+	return Args{"layer": m.Layer, "width": w, "height": h, "resolution": res, "origin": m.Origin, "tiles": [2]int{w / res, h / res}, "strokes": len(m.Strokes)}
+}
+
+func paintDraft(s *ms.State, a Args) error {
+	var mask ms.PaintMask
+	if err := materialGridDecode(a["mask"], &mask); err != nil {
+		return err
+	}
+	existing := slices.IndexFunc(s.Masks, func(m ms.PaintMask) bool { return m.Layer == mask.Layer })
+	switch a["mode"] {
+	case nil, "replace":
+	case "append":
+		if len(mask.Strokes) == 0 {
+			return errors.New("append requires strokes")
+		}
+		if existing >= 0 {
+			old := s.Masks[existing]
+			if mask.Resolution != 0 || mask.Origin != [2]int{} || mask.Tiles != [2]int{} {
+				return errors.New("append uses the existing mask grid, resize it separately")
+			}
+			old.Strokes = slices.Concat(old.Strokes, mask.Strokes)
+			mask = old
+		}
+	case "resize":
+		if existing < 0 || mask.Resolution == 0 || len(mask.Strokes) != 0 || mask.Origin != [2]int{} || mask.Tiles != [2]int{} {
+			return errors.New("resize needs an existing layer and resolution only")
+		}
+		res := mask.Resolution
+		mask = s.Masks[existing]
+		mask.Resolution = res
+	default:
+		return errors.New("choose replace, append or resize")
+	}
+	return ms.SetMask(s, mask)
 }
 
 func materialGallery(b *batch, name string, a Args) (any, error) {
@@ -230,6 +270,8 @@ func materialGallery(b *batch, name string, a Args) (any, error) {
 	source := g.Sources[v.Revision]
 	review := ms.Review(g.Sources[v.Base], d.State, source)
 	if name == "material.gallery" {
+		review.Changes = materialChanges(review.Changes)
+		review.Proposed = materialChanges(review.Proposed)
 		output["review"] = review
 		return output, nil
 	}

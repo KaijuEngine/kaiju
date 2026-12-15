@@ -7,7 +7,34 @@ import (
 	"strings"
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
+	"kaijuengine.com/materials"
+	"kaijuengine.com/rendering/textures"
 )
+
+// Review and merge operate on complete values. Keep generated binary payloads
+// and nested source snapshots out of Lua's bounded result arena.
+func materialChanges(changes []ms.Change) []ms.Change {
+	summarize := func(value any) any {
+		switch v := value.(type) {
+		case materials.Parameter:
+			if textures.IsEmbeddedBaked(v.Asset) {
+				return Args{"id": v.ID, "type": v.Type, "label": v.Label, "embedded": true, "digest": ms.Digest([]byte(v.Asset))}
+			}
+		case ms.PaintMask:
+			return maskSummary(v)
+		case *ms.QualitySettings:
+			if v != nil && len(v.Source) > 0 {
+				return Args{"recipe": v.Recipe, "dependencies": v.Dependencies, "sourceDigest": ms.Digest(v.Source), "approved": v.Approved, "budgets": v.Budgets}
+			}
+		}
+		return value
+	}
+	for i, c := range changes {
+		changes[i].Before = summarize(c.Before)
+		changes[i].After = summarize(c.After)
+	}
+	return changes
+}
 
 // A proposal remembers the version the author started with. Only paths
 // changed by the proposal may be accepted. A more recent manual change to
@@ -47,7 +74,7 @@ func materialReview(b *batch, name string, a Args) (any, error) {
 	}
 	review := ms.Review(v.origin, d.State, v.State)
 	if name == "material.compare" {
-		return Args{"changes": review.Changes, "proposed": review.Proposed, "available": review.Available, "conflicts": review.Conflicts, "revision": ms.Revision(d.State), "proposalRevision": ms.Revision(v.State)}, nil
+		return Args{"changes": materialChanges(review.Changes), "proposed": materialChanges(review.Proposed), "available": review.Available, "conflicts": review.Conflicts, "revision": ms.Revision(d.State), "proposalRevision": ms.Revision(v.State)}, nil
 	}
 	var paths []string
 	if a["paths"] != nil {
@@ -60,7 +87,7 @@ func materialReview(b *batch, name string, a Args) (any, error) {
 		return nil, err
 	}
 	b.material.State = next
-	return Args{"revision": ms.Revision(next), "changes": ms.Compare(d.State, next)}, nil
+	return Args{"revision": ms.Revision(next), "changes": materialChanges(ms.Compare(d.State, next))}, nil
 }
 
 func materialCommand(b *batch, name string, a Args) (any, error) {

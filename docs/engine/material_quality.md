@@ -8,7 +8,7 @@ Shared work is charged once to the first compiler origin. A zero can indicate a
 shared value, a folded expression or unreachable work.
 
 **Instance bytes** includes the model matrix and the host record for parameter
-overrides. **Texture bytes** estimates RGBA8 residency including the complete
+overrides. **Texture bytes** estimates residency for each storage format including the complete
 mip chain. Sampling traffic assumes one uncompressed read per nearest sample or
 four per bilinear sample before caching. Vertex and fragment invocations occur
 at different rates. Use the frame profiler to assess actual performance.
@@ -68,7 +68,7 @@ small difference. This flag gives a rough indication of timing noise.
    The images and timing results come from the same workers. The difference
    image compares displayed RGB. Timing changes use candidate minus source.
 3. Choose a new path under `Content/` and click **Publish as new asset**.
-   Publication creates an editable material and the necessary PNGs. A path
+   Publication creates an editable material and its PNG or KTX textures. A path
    conflict aborts publication without replacing existing files.
 4. On the master, choose **Approve published material**, select the candidate
    for the requested profile and save the master.
@@ -79,7 +79,7 @@ small difference. This flag gives a rough indication of timing noise.
 
 | Recipe | Inputs |
 | --- | --- |
-| `uv` | Choose a scalar, color, Vec3 or Vec4 root graph wire. Supply the IDs of static parameters whose current values should be frozen. |
+| `uv` | Choose a scalar, vector, color, UV, position or normal wire in the root graph. Supply the IDs of numeric parameters whose current values should be frozen. |
 | `lut` | Choose an output wire and an upstream scalar axis. Values from 0 through 1 index a one-dimensional lookup table. The axis itself can depend on view or lighting. |
 | `pack` | Enter two to four scalar channel node IDs in RGBA order. Source samples must use the same UV wire, resolution and filter. |
 | `resize` | Pick a raw data texture and reduce one or both dimensions. Channels are averaged independently. |
@@ -100,18 +100,54 @@ count, sampling traffic or instance size. Review the chosen recipe and the
 visual difference before publishing. A cheaper candidate may still exceed a
 budget. If no compatible improvement is found, the draft stays unchanged.
 
-A bake evaluates a selected root wire including any functions it calls. The
-portable compiler generates a compute shader for Vulkan. The output must fit
-linear RGBA8. Explicitly freeze numeric inputs that may be treated as constants.
-Time, geometry, light, implicit derivatives, scene reads and texture reads
-inside a procedural bake are rejected. Gameplay-driven inputs must stay live.
-Texture packing and reduction use the independent PNG data channels directly,
-including RGB where alpha is zero. Editable paint masks keep their original
-stroke resolution.
+## Bake a textured surface or an animation
+
+Select **uv** and a **Wire** in **Explore → Quality**. Studio compiles that
+wire and its upstream functions for Vulkan compute. Texture reads use mip
+zero unless the graph specifies a level. Keep gameplay parameters, the camera,
+scene reads, screen derivatives and lighting outside the baked region. The
+result replaces just the chosen wire, so downstream effects can stay live.
+
+- Use **Bake mesh inputs** for positions, normals or vertex colors. Select
+  the intended preview mesh first. Studio interpolates its rest pose in the
+  primary UV set at an identity transform. The first triangle owns overlapping
+  texels. A two-texel border extends islands into empty space. Meshes are
+  limited to 524,288 triangles.
+- Enable **UV tile region** for offset or multi-tile surfaces. Match the
+  [paint mask](../editor/material_sculpting.md) origin and tile counts.
+  The frame covers the entire rectangle. Each dimension must divide evenly
+  by its tile count. Use 1–32 tiles per axis with origins from −4096 to 4096.
+  Mesh, region and flipbook lookups stay inside the frame at mip zero.
+  An ordinary single-tile UV bake repeats.
+- Choose **Snapshot** to freeze shader time at **Start (s)**, including zero.
+  This also works for LUTs. **Flipbook** samples frame `i` at
+  `start + i / fps`. Playback loops from frame zero on the runtime shader clock.
+  The start offset is already in the pixels. Pause **Play flipbook** to scrub
+  individual frames. This records shader animation on fixed geometry.
+- Use **Width** and **Height** for one frame (2–2048 by 1–2048). Choose
+  2–256 frames at 0.01–240 FPS. Zero columns chooses a nearly square grid.
+  The atlas including empty cells must fit 4096 per side and 4,194,304
+  texels total. For example, 64 frames at 256 × 256 fill a 2048 × 2048 atlas.
+
+| Storage | Use |
+| --- | --- |
+| `r8`, `rg8` | One or two linear channels in [0, 1], stored as KTX |
+| `rgba8` | Four linear channels in [0, 1], stored as PNG by default |
+| `r16f`, `rg16f`, `rgba16f` | Signed values and HDR in half precision, stored as KTX |
+| `rgba32f` | Four full-precision channels at 16 bytes per texel, stored as KTX |
+
+Choose enough channels for the wire. Studio encodes normal wires into [0, 1]
+and decodes them on playback. Use floating point for signed positions or
+emissive values above one. Packing and resizing treat channels independently,
+including RGB where alpha is zero. Verify filter support on the target GPU.
+Texture staging including mipmaps is limited to 128 MiB per image and 256 MiB
+in total. Painted grayscale masks use four bytes per texel during baking,
+so a full 4096 × 4096 mask fits. Other inputs use 16 bytes per texel.
 
 The candidate stores the original graph, recipe and dependency revisions.
 Open the candidate to **Restore editable source** or **Regenerate from recipe**.
-Review and approve a fresh publication after source or texture changes. The
+Review and approve a fresh publication after source, texture, sampling filter
+or mesh changes, including changes to external glTF buffers. The
 packer checks the selected material's instance and gameplay interface, resolves
 the selected textures, then serializes stage overrides against that program.
 A stale approval for the selected profile fails the build. The archive uses
@@ -159,3 +195,19 @@ freezes a scalar parameter called `scale`. `material.bake{restore=true}`
 restores the candidate's source into the draft. `material.bake{rebake=true}`
 evaluates the stored recipe again. A private variation can hold the draft
 while you review it. Publishing requires save permission.
+
+For a wire named `wash` covering two horizontal tiles, the following produces
+a 1024 × 512 half-precision atlas. Omit `frames`, `fps` and `columns` to
+capture a single snapshot. Add `mesh="sphere"` or a project mesh ID to
+supply geometry inputs.
+
+```lua
+local m = kaiju.material
+local d = m.current{compact=true}
+local b = m.bake{revision=d.revision, recipe={
+    kind="uv", node="wash", width=256, height=128,
+    origin={-1,0}, tiles={2,1}, format="rgba16f",
+    time=0, frames=16, fps=12, columns=4
+}}
+return {revision=b.revision, textures=b.after.textures}
+```

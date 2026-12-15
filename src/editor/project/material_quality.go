@@ -106,13 +106,8 @@ func (p *Project) materialForArchive(a *archiveMaterials, cc db.CachedContent, r
 	}
 	if src.Studio.Quality != nil {
 		for id, digest := range src.Studio.Quality.Dependencies {
-			dep, err := p.cacheDatabase.Read(id)
-			if err != nil || dep.Missing {
-				return nil, fmt.Errorf("%s missing bake dependency %q", cc.Path, id)
-			}
-			data, err := p.fileSystem.ReadFile(dep.ContentPath())
-			if err != nil || ms.Digest(data) != digest {
-				return nil, fmt.Errorf("%s bake dependency %s changed, rebake before export", cc.Path, dep.Path)
+			if !db.MatchesBakeDependency(p.FileSystem(), p.CacheDatabase(), id, digest) {
+				return nil, fmt.Errorf("%s bake dependency %s missing or changed, rebake before export", cc.Path, id)
 			}
 		}
 	}
@@ -126,16 +121,16 @@ func (p *Project) materialForArchive(a *archiveMaterials, cc db.CachedContent, r
 	// A private painted mask is a valid in-memory texture. Deduplicate it in
 	// the archive instead of making the game parse base64 for every draw.
 	for i, t := range src.Textures {
-		if strings.HasPrefix(t.Texture, textures.BakedPNG) {
-			png, err := ms.EmbeddedPNG(t.Texture)
+		if textures.IsEmbeddedBaked(t.Texture) {
+			data, err := textures.EmbeddedBaked(t.Texture)
 			if err != nil {
 				return nil, err
 			}
-			if _, err := textures.ReadDataPNG(png); err != nil {
+			if _, err := textures.ReadBaked(data); err != nil {
 				return nil, err
 			}
-			key := "#baked/" + ms.Digest(png)
-			a.embedded[key] = png
+			key := "#baked/" + ms.Digest(data)
+			a.embedded[key] = data
 			src.Textures[i].Texture = textures.BakedData + key
 		}
 	}

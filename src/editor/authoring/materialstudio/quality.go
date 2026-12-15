@@ -36,6 +36,14 @@ type BakeRecipe struct {
 	Width    int                       `json:"width,omitempty"`
 	Height   int                       `json:"height,omitempty"`
 	Filter   string                    `json:"filter,omitempty"`
+	Format   string                    `json:"format,omitempty"`
+	Mesh     string                    `json:"mesh,omitempty"`
+	Origin   [2]int                    `json:"origin,omitzero"`
+	Tiles    [2]int                    `json:"tiles,omitzero"`
+	Time     *matrix.Float             `json:"time,omitempty"`
+	Frames   int                       `json:"frames,omitempty"`
+	FPS      matrix.Float              `json:"fps,omitempty"`
+	Columns  int                       `json:"columns,omitempty"`
 	Frozen   map[string][]matrix.Float `json:"frozen,omitempty"`
 	Channels []string                  `json:"channels,omitempty"`
 	Layers   []string                  `json:"layers,omitempty"`
@@ -48,6 +56,19 @@ type QualitySettings struct {
 	Dependencies map[string]string   `json:"dependencies,omitempty"`
 }
 
+func (r BakeRecipe) clone() *BakeRecipe {
+	if r.Time != nil {
+		r.Time = new(*r.Time)
+	}
+	r.Channels = slices.Clone(r.Channels)
+	r.Layers = slices.Clone(r.Layers)
+	r.Frozen = maps.Clone(r.Frozen)
+	for k, v := range r.Frozen {
+		r.Frozen[k] = slices.Clone(v)
+	}
+	return &r
+}
+
 func (q *QualitySettings) clone() *QualitySettings {
 	if q == nil {
 		return nil
@@ -58,14 +79,7 @@ func (q *QualitySettings) clone() *QualitySettings {
 	copied.Approved = maps.Clone(q.Approved)
 	copied.Dependencies = maps.Clone(q.Dependencies)
 	if q.Recipe != nil {
-		r := *q.Recipe
-		r.Channels = slices.Clone(r.Channels)
-		r.Layers = slices.Clone(r.Layers)
-		r.Frozen = maps.Clone(r.Frozen)
-		for k, v := range r.Frozen {
-			r.Frozen[k] = slices.Clone(v)
-		}
-		copied.Recipe = &r
+		copied.Recipe = q.Recipe.clone()
 	}
 	return &copied
 }
@@ -215,7 +229,7 @@ func (s State) Candidate(recipe BakeRecipe, deps map[string]string, edit func(*S
 	if out.Quality == nil {
 		out.Quality = &QualitySettings{}
 	}
-	out.Quality.Recipe = &recipe
+	out.Quality.Recipe = recipe.clone()
 	out.Quality.Dependencies = deps
 	out.Quality.Source = raw
 	if err := edit(&out); err != nil {

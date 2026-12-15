@@ -17,6 +17,14 @@ the artist requests `share`. Recheck the gallery revision before sharing.
 Publishing, binding a stage component and approving a profile are separate
 actions. See [quality profiles](../../docs/engine/material_quality.md).
 
+Use `compact=true` with `material.current`, `open` or `inspect` to read mask
+sizes and stroke counts without image data. Follow the [paint examples](../../docs/editor/material_sculpting.md)
+for `material.paint` with `mode="append"` or `mode="resize"`. For a UV bake,
+match the mask's `origin` and `tiles`, and size the frame for the full region.
+Use `time` for a snapshot, add `frames` and `fps` for looping playback,
+and choose `format="rgba16f"` for signed or HDR color. Inspect the result
+with `material.profile` before proposing publication.
+
 For [character diagnostics](../../docs/engine/material_diagnostics.md#inspect-a-moving-character),
 list `kaiju.material.clips{mesh=id}`. Match `pose={clip=name,time=seconds}`,
 shader `time`, `shadows` and `ground` across preview, probe and GPU profile.

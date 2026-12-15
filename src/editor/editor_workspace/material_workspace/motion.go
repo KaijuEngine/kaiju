@@ -280,7 +280,7 @@ func (w *Workspace) studyFrame(s ms.State, width, height int) (automation.Studio
 		f.Eye, f.At, f.Up = p.camera.Position(), p.camera.LookAt(), p.camera.Up()
 		f.Near, f.Far = p.camera.NearPlane(), p.camera.FarPlane()
 	}
-	if !w.exploration.frozen {
+	if !w.exploration.frozen && w.exploration.tool != "Quality" {
 		f.Time = matrix.Float(w.Host.Runtime())
 	}
 	f.Palette = p.motion.palette

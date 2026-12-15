@@ -21,7 +21,7 @@ var materialMethods = []method{
 	table("material.style", session.Read, "kaiju.material.style{id='Content/Ice.material'} lists reusable functions, layers, palette and controls. Also accepts preset, variation or draft.", materialCall),
 	table("material.operations", session.Read, "kaiju.material.operations{query='noise'} searches portable graph operations, pins, overloads and stage requirements.", materialLibrary),
 	table("material.create", session.Draft, "kaiju.material.create{preset='toon-glass',name='Potion'} creates a private draft for this script. Omit preset for a new solid color, or pass source from inspect.", materialCall),
-	table("material.open", session.Draft, "kaiju.material.open{path='Content/Glass.material'} loads a draft by path, id, variation or preset.", materialCall),
+	table("material.open", session.Draft, "kaiju.material.open{path='Content/Glass.material',compact=true} loads a draft by path, id, variation or preset. Use compact=true on open, current or inspect to omit the full source and large paint textures from the reply.", materialCall),
 	table("material.current", session.Read, "kaiju.material.current() loads the unsaved Studio state or headless preview into this script, including revision, session locks, artist protections and source.", materialCall),
 	table("material.inspect", session.Read, "kaiju.material.inspect{preset='toon-glass'} or {id='Content/Glass.material'} returns source, layers, locks, protections and revision. Artist protections persist in the material. Also accepts variation, path or open draft.", materialCall),
 	table("material.graph", session.Read, "kaiju.material.graph{scope='functionID'} inspects semantic nodes, pins and connections. Omit scope for root. Accepts inspect selectors.", materialCall),
@@ -83,6 +83,29 @@ func materialDecode(x, dst any) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	return dec.Decode(dst)
+}
+
+// JSON decoding into [2]int silently pads or truncates arrays. Reject
+// malformed UV rectangles before they can move a brush or a bake.
+func materialGridDecode(x, dst any) error {
+	obj, ok := x.(Args)
+	if !ok {
+		return errors.New("expected a mask or recipe table")
+	}
+	for key, value := range obj {
+		tiles := strings.EqualFold(key, "tiles")
+		if !tiles && !strings.EqualFold(key, "origin") {
+			continue
+		}
+		var pair []int
+		if err := materialDecode(value, &pair); err != nil || len(pair) != 2 {
+			return fmt.Errorf("%s needs two integers for U and V", key)
+		}
+		if tiles && (pair[0] < 1 || pair[1] < 1) {
+			return errors.New("tile counts must both be positive")
+		}
+	}
+	return materialDecode(x, dst)
 }
 
 // Reject misspelled selectors and review options instead of silently editing
@@ -247,6 +270,12 @@ func materialCall(b *batch, name string, a Args) (any, error) {
 	case "material.arrange":
 		keys = []string{"scope", "nodes"}
 	}
+	if name == "material.open" || name == "material.current" || name == "material.inspect" {
+		keys = append(keys, "compact")
+		if _, ok := a["compact"].(bool); !ok && a["compact"] != nil {
+			return nil, errors.New("compact must be a boolean")
+		}
+	}
 	if err = materialOptions(name, a, keys...); err != nil {
 		return nil, err
 	}
@@ -276,6 +305,14 @@ func materialCall(b *batch, name string, a Args) (any, error) {
 		return nil, err
 	}
 	info := materialInfo(d, b.studio.locks[d.ID])
+	if a["compact"] == true {
+		delete(info, "source")
+		masks := []Args{}
+		for _, mask := range d.State.Masks {
+			masks = append(masks, maskSummary(mask))
+		}
+		info["masks"] = masks
+	}
 	switch name {
 	case "material.graph":
 		scope, _ := a["scope"].(string)
@@ -358,12 +395,12 @@ func materialPatch(b *batch, name string, a Args) (any, error) {
 		return nil, err
 	}
 	b.material.State = next
-	return Args{"revision": ms.Revision(next), "changes": ms.Compare(d.State, next)}, nil
+	return Args{"revision": ms.Revision(next), "changes": materialChanges(ms.Compare(d.State, next))}, nil
 }
 
 var materialEditGuide = Args{
 	"lighting.set":                      "lighting={layer,axis,stops}",
-	"mask.set":                          "mask={layer,strokes}",
+	"mask.set":                          "mask={layer,resolution=512,origin={0,0},tiles={2,1},strokes={{points={{0.9,0.5},{1.1,0.5}},pressure={0.5,1},radius=0.05,hardness=0.7,strength=1,spacing=0.2}}}",
 	"response.set":                      "response={id,tracks}",
 	"settings":                          "settings={name,domain,blend,pbr,shadows,skinned,cutoff} (partial)",
 	"set":                               "id, value=number or array, or asset for a texture",

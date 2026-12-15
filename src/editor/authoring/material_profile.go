@@ -4,8 +4,6 @@ package authoring
 import (
 	"encoding/base64"
 	"fmt"
-	"image"
-	"image/png"
 	"strings"
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
@@ -33,6 +31,7 @@ type ImageCost struct {
 	Mips      int    `json:"mips"`
 	Bytes     int64  `json:"bytes"`
 	Format    string `json:"format"`
+	Storage   string `json:"storage,omitempty"`
 }
 type MaterialCost struct {
 	Profile      string                 `json:"profile"`
@@ -53,12 +52,13 @@ type MaterialCost struct {
 
 // The inspector can refresh on every gesture. Decode headers only, even for
 // large project images or a temporary in-memory bake.
-func (d *Document) textureHeader(key string) (image.Config, error) {
-	if encoded, ok := strings.CutPrefix(key, textures.BakedPNG); ok {
-		return png.DecodeConfig(base64.NewDecoder(base64.StdEncoding, strings.NewReader(encoded)))
+func (d *Document) textureHeader(key string) (int, int, string, error) {
+	if textures.IsEmbeddedBaked(key) {
+		_, encoded, _ := strings.Cut(key, ":")
+		return textures.BakedHeader(base64.NewDecoder(base64.StdEncoding, strings.NewReader(encoded)))
 	}
 	if d == nil || d.Files == nil || d.Cache == nil {
-		return image.Config{}, fmt.Errorf("no texture database")
+		return 0, 0, "", fmt.Errorf("no texture database")
 	}
 	var path string
 	switch key {
@@ -67,20 +67,26 @@ func (d *Document) textureHeader(key string) (image.Config, error) {
 	default:
 		cc, err := d.Cache.Read(ms.TextureID(key))
 		if err != nil || cc.Missing || cc.Config.Type != "Texture" {
-			return image.Config{}, fmt.Errorf("missing texture %s", key)
+			return 0, 0, "", fmt.Errorf("missing texture %s", key)
 		}
 		path = cc.ContentPath()
 	}
 	f, err := d.Files.Open(path)
 	if err != nil {
-		return image.Config{}, err
+		return 0, 0, "", err
 	}
 	defer f.Close()
-	return png.DecodeConfig(f)
+	w, h, format, err := textures.BakedHeader(f)
+	// Ordinary PNGs go through the editor's color loader. Packed grayscale
+	// data has a separate cache identity and a replicated red channel.
+	if format == "r8" && !strings.HasPrefix(key, textures.BakedData) && !strings.HasSuffix(strings.ToLower(path), ".ktx") {
+		format = "rgba8"
+	}
+	return w, h, format, err
 }
 
 func (d *Document) effectiveFilter(id, requested string) string {
-	if d != nil && d.Cache != nil && !strings.HasPrefix(id, textures.BakedPNG) && !strings.HasPrefix(id, textures.BakedData) {
+	if d != nil && d.Cache != nil && !textures.IsEmbeddedBaked(id) && !strings.HasPrefix(id, textures.BakedData) {
 		if cc, err := d.Cache.Read(id); err == nil && cc.Filter() != "" {
 			requested = cc.Filter()
 		}
@@ -120,21 +126,28 @@ func (d *Document) MaterialProfile(s ms.State, p m.Program, profile string, cook
 			}
 		}
 	}
-	seen := map[string]bool{}
+	type binding struct{ asset, filter string }
+	pixelBytes := map[binding]int{}
 	for _, slot := range l.Samplers {
 		id := slot.Texture.Asset
-		key := id + "|" + d.effectiveFilter(id, slot.Sampler.Asset)
-		if seen[key] {
+		key := binding{id, d.effectiveFilter(id, slot.Sampler.Asset)}
+		if pixelBytes[key] != 0 {
 			continue
 		}
-		seen[key] = true
-		t := ImageCost{Parameter: slot.Texture.Name, Format: "RGBA8 UNORM"}
-		cfg, err := d.textureHeader(id)
-		if err == nil && cfg.Width <= 16384 && cfg.Height <= 16384 {
-			t.Width, t.Height = cfg.Width, cfg.Height
+		t := ImageCost{Parameter: slot.Texture.Name, Format: "Unknown"}
+		pixelBytes[key] = 4
+		width, height, format, err := d.textureHeader(id)
+		if err == nil {
+			t.Width, t.Height = width, height
+			t.Storage = format
+			t.Format = strings.ToUpper(format)
+			if strings.HasSuffix(format, "8") {
+				t.Format += " UNORM"
+			}
+			pixelBytes[key] = textures.BakedPixelBytes(format)
 			for w, h := t.Width, t.Height; ; w, h = max(1, w/2), max(1, h/2) {
 				t.Mips++
-				t.Bytes += int64(w) * int64(h) * 4
+				t.Bytes += int64(w) * int64(h) * int64(pixelBytes[key])
 				if w == 1 && h == 1 {
 					break
 				}
@@ -164,8 +177,14 @@ func (d *Document) MaterialProfile(s ms.State, p m.Program, profile string, cook
 				if len(ins.Args) > 1 {
 					sampler := mod.Instructions[ins.Args[1]]
 					texture := ms.Parameter(&s.Doc, mod.Instructions[ins.Args[0]].Name)
-					if param := ms.Parameter(&s.Doc, sampler.Name); texture != nil && param != nil && d.effectiveFilter(texture.Asset, param.Asset) != "nearest" {
-						traffic *= 4
+					if param := ms.Parameter(&s.Doc, sampler.Name); texture != nil && param != nil {
+						filter := d.effectiveFilter(texture.Asset, param.Asset)
+						if n := pixelBytes[binding{texture.Asset, filter}]; n != 0 {
+							traffic = n
+						}
+						if filter != "nearest" {
+							traffic *= 4
+						}
 					}
 				}
 				c.Traffic += traffic
@@ -202,10 +221,10 @@ func (d *Document) MaterialProfile(s ms.State, p m.Program, profile string, cook
 
 // Validate generated texture keys through the same decoder as runtime.
 func CheckEmbeddedTexture(key string) error {
-	raw, err := ms.EmbeddedPNG(key)
+	raw, err := textures.EmbeddedBaked(key)
 	if err != nil {
 		return err
 	}
-	_, err = textures.ReadDataPNG(raw)
+	_, err = textures.ReadBaked(raw)
 	return err
 }

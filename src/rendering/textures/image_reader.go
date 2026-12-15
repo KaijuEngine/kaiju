@@ -6,7 +6,11 @@
 
 package textures
 
-import "kaijuengine.com/platform/profiler/tracing"
+import (
+	"strings"
+
+	"kaijuengine.com/platform/profiler/tracing"
+)
 
 var imageReaders = []ImageReader{
 	ImageAstc{},
@@ -36,6 +40,9 @@ type TextureData struct {
 func (t *TextureData) IsValid() bool { return len(t.Mem) == 0 }
 
 func ReadImage(mem []byte, pathOrFileFormat string) (TextureData, error) {
+	if pathOrFileFormat == FileFormatKTX || IsKTX(mem) {
+		return readKTX(mem)
+	}
 	// Project content IDs are opaque and can name converted textures.
 	if len(mem) >= 8 && string(mem[:8]) == "\x89PNG\r\n\x1a\n" {
 		pathOrFileFormat = ".png"
@@ -54,6 +61,9 @@ func ReadImage(mem []byte, pathOrFileFormat string) (TextureData, error) {
 }
 
 func InferFileFormat(nameOrKey string, imgBuff []byte) string {
+	if IsKTX(imgBuff) || strings.HasSuffix(strings.ToLower(nameOrKey), FileFormatKTX) {
+		return FileFormatKTX
+	}
 	for i := range imageReaders {
 		if imageReaders[i].IsMyType(nameOrKey, imgBuff) {
 			return imageReaders[i].FileFormat()
