@@ -200,6 +200,29 @@ func TestLayoutClearStylesRemovesBoxModelSize(t *testing.T) {
 	}
 }
 
+func TestLayoutRemovesInsetsFromUndersizedBoxes(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		size, want matrix.Vec2
+		remove     func(*Layout)
+	}{
+		{"clear styles", matrix.Vec2{1, 46}, matrix.Vec2{1, 28}, (*Layout).ClearStyles},
+		{"remove padding", matrix.Vec2{46, 1}, matrix.Vec2{30, 1}, func(l *Layout) { l.SetPadding(0, 0, 0, 0) }},
+		{"remove border", matrix.Vec2{1, 1}, matrix.Vec2{1, 1}, func(l *Layout) { l.SetBorder(0, 0, 0, 0) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := testLayoutUI(100, 40).Layout()
+			l.SetPadding(8, 8, 8, 8)
+			l.SetBorder(1, 1, 1, 1)
+			l.Scale(tc.size.X(), tc.size.Y())
+			tc.remove(l)
+			if got := l.PixelSize(); got != tc.want {
+				t.Fatalf("size after removal = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestLayoutPaddingReapplyDoesNotAccumulateAfterClearStyles(t *testing.T) {
 	t.Parallel()
 

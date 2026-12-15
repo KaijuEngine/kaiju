@@ -64,16 +64,19 @@ type Layout struct {
 	runningStylizer  bool
 }
 
-func (l *Layout) ClearStyles() {
+// A hidden box can still be one pixel wide or tall when its styles change.
+// Removing its old padding or border can give it a negative scale and
+// leave descendants mirrored even after the box is laid out again.
+func (l *Layout) adjustBoxSize(dx, dy float32) {
 	ps := l.PixelSize()
+	l.Scale(max(1, ps.Width()+dx), max(1, ps.Height()+dy))
+}
+
+func (l *Layout) ClearStyles() {
 	if l.padding.Horizontal() != 0 || l.padding.Vertical() != 0 ||
 		l.border.Horizontal() != 0 || l.border.Vertical() != 0 {
-		ps.SetX(ps.X() - l.padding.Horizontal() - l.border.Horizontal())
-		ps.SetY(ps.Y() - l.padding.Vertical() - l.border.Vertical())
-		// Write the box-model-stripped size back to the transform, mirroring how
-		// SetPadding/SetBorder apply it. Without this the inflated scale persists
-		// and re-applying padding after ClearStyles accumulates.
-		l.Scale(ps.Width(), ps.Height())
+		insets := l.padding.Add(l.border)
+		l.adjustBoxSize(-insets.Horizontal(), -insets.Vertical())
 	}
 	l.offset = matrix.Vec2{}
 	l.rowLayoutOffset = matrix.Vec2{}
@@ -406,14 +409,9 @@ func (l *Layout) SetBorder(left, top, right, bottom float32) {
 	if matrix.Vec4ApproxTo(l.border, b, fractionOfPixel) {
 		return
 	}
-	ps := l.PixelSize()
-	// Undo last border applied to the size
-	ps.SetX(ps.X() - l.border.Horizontal())
-	ps.SetY(ps.Y() - l.border.Vertical())
+	old := l.border
 	l.border = b
-	ps.SetX(ps.X() + l.border.Horizontal())
-	ps.SetY(ps.Y() + l.border.Vertical())
-	l.Scale(ps.Width(), ps.Height())
+	l.adjustBoxSize(b.Horizontal()-old.Horizontal(), b.Vertical()-old.Vertical())
 	l.ui.layoutChanged(DirtyTypeResize)
 }
 
@@ -422,14 +420,9 @@ func (l *Layout) SetPadding(left, top, right, bottom float32) {
 	if matrix.Vec4ApproxTo(l.padding, newPadding, fractionOfPixel) {
 		return
 	}
-	ps := l.PixelSize()
-	// Undo last padding applied to the size
-	ps.SetX(ps.X() - l.padding.Horizontal())
-	ps.SetY(ps.Y() - l.padding.Vertical())
+	old := l.padding
 	l.padding = newPadding
-	ps.SetX(ps.X() + l.padding.Horizontal())
-	ps.SetY(ps.Y() + l.padding.Vertical())
-	l.Scale(ps.Width(), ps.Height())
+	l.adjustBoxSize(newPadding.Horizontal()-old.Horizontal(), newPadding.Vertical()-old.Vertical())
 	l.ui.layoutChanged(DirtyTypeResize)
 }
 

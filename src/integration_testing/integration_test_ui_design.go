@@ -208,6 +208,30 @@ func integrationUIDesign(host *engine.Host) {
 			panic("gesture undo failed")
 		}
 	})
+	// Double-click the title. A hidden quick editor used to mirror its labels
+	// even though their text and the buttons' bounds were correct.
+	pointer(.3, .36, "move")
+	for range 2 {
+		pointer(.3, .36, "down")
+		pointer(.3, .36, "up")
+	}
+	shot("quick-edit")
+	do(func() {
+		input := element("quickText").UI.ToInput()
+		if !element("quickEdit").UI.IsActive() || input.Text() != "{location}" {
+			panic("double-click did not open the title editor")
+		}
+		for _, label := range []*ui.Label{
+			element("quickName").InnerLabel(), input.Label(),
+			element("acceptText").InnerLabel(), element("cancelText").InnerLabel(),
+		} {
+			m := label.Base().Entity().Transform.WorldMatrix()
+			if m.Right().X() <= 0 || m.Up().Y() <= 0 {
+				panic("mirrored quick editor label: " + label.Text())
+			}
+		}
+	})
+	click("cancelText")
 	click("codeMode")
 	shot("source")
 	click("applyCode")
