@@ -2,105 +2,52 @@
 <html data-kaiju-trim-indent>
 <head>
 	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/base.css" />
 	<style>
 		#scripting {
-			position: absolute;
-			top: var(--ed-menu-bar-height);
-			width: 100%;
+			position: absolute; top: var(--ed-menu-bar-height); width: 100%;
 			height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height));
-			display: flex;
-			color: #F4F4F5;
-			background-color: #211F1E;
-			font-size: 13px;
+			display: flex; background-color: var(--panel);
 		}
-		.scriptColumn {
-			display: flex;
-			flex-direction: column;
-			width: 68%;
-			height: 100%;
-			padding: 0 12px 12px 12px;
+		.scriptColumn { display: flex; flex-direction: column; width: 68%; height: 100%; }
+		#api { width: 32%; border-left: 1px solid var(--line); }
+		.scriptToolbar { gap: 4px; }
+		.scriptTitle { margin-right: 6px; }
+		#status { flex: 1; min-width: 0; color: var(--subtle); font-size: 12px; font-weight: normal; }
+		#scripting button { font-weight: normal; white-space: nowrap; }
+		#scripting textarea {
+			width: 100%; font-size: 13px; font-family: 'JetBrainsMono-Regular';
+			border-radius: 0; padding: 6px 8px;
 		}
-		#api {
-			width: 32%;
-			background-color: #1C1B1A;
-			border-left: 1px solid #413E3C;
-		}
-		.scriptToolbar { display: flex; align-items: center; width: 100%; height: 46px; }
-		.scriptTitle { font-weight: 600; color: #F2D0C5; margin-right: 16px; }
-		#status { flex: 1; color: #C6BFBA; }
-		#scripting button {
-			height: 28px;
-			width: 65px;
-			margin-right: 5px;
-			color: #F4F4F5;
-			background-color: #353230;
-			border: 1px solid #484441;
-			border-radius: 4px;
-			cursor: pointer;
-		}
-		#scripting button:hover { background-color: #484441; }
-		#scripting #run, #scripting #record.active { background-color: #682A2D; border-color: #995254; }
-		#scripting #run:hover { background-color: #881E1E; }
-		#scripting #record, #scripting #previous { width: 82px; }
-		#scripting #saveExtension { width: 140px; }
-		#scripting #preview, #scripting #discard { width: 76px; }
-		#scripting #previousVariation, #scripting #nextVariation { width: 50px; }
-		#scripting button.disabled { color: #8F8884; background-color: #282625; }
-		#scripting input[type="text"], #scripting textarea {
-			width: 100%;
-			color: #E4E7EC;
-			background-color: #151414;
-			border: 1px solid #413E3C;
-			border-radius: 4px;
-			padding: 6px;
-			font-size: 14px;
-		}
-		#script, #toolForm { height: calc(60% - 46px); }
-		#toolForm {
-			width: 100%;
-			background-color: #252423;
-			border: 1px solid #413E3C;
-			border-radius: 4px;
-		}
-		#toolForm .scriptToolbar { background-color: #302D2B; padding: 0 8px 0 14px; }
-		#toolTitle, .toolLabel, .toolHint { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+		#script, #toolForm { height: calc(60% - var(--bar)); }
+		#toolForm { width: 100%; }
+		#toolTitle, .toolLabel, .toolHint, #status { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 		#toolTitle { flex: 1; }
-		#scripting #editTool { width: 84px; }
-		#toolFields { width: 100%; height: calc(100% - 46px); overflow-y: auto; }
-		.toolField {
-			display: flex;
-			align-items: center;
-			width: 100%;
-			height: 42px;
-			padding: 0 14px;
-			border-bottom: 1px solid #363331;
-		}
-		.toolLabel { width: 30%; color: #DCD7D4; }
-		.toolHint { flex: 1; margin-left: 12px; color: #C6BFBA; }
-		#scripting #toolFields input[type="text"] { width: 45%; height: 28px; }
-		#scripting #toolFields input[type="checkbox"] { width: 17px; height: 17px; cursor: pointer; accent-color: #B44733; }
-		#toolEmpty { width: 100%; padding: 14px; color: #C6BFBA; }
-		#result { height: calc(40% - 46px); }
-		#search { height: 30px; margin-bottom: 10px; }
-		#reference { height: calc(100% - 86px); }
-		@media (max-width: 1120px) {
-			#scriptHeading { display: none; }
-			#scripting #record, #scripting #previous, #scripting #preview { width: 68px; }
-			#scripting #run, #scripting #next { width: 45px; }
-			#scripting #cancel, #scripting #copyScript { width: 58px; }
-		}
+		#toolFields { width: 100%; height: calc(100% - var(--bar)); overflow-y: auto; }
+		.toolField { padding: 0 8px; }
+		.toolLabel { width: 30%; }
+		.toolHint { flex: 1; color: var(--subtle); }
+		#toolFields input[type="text"] { width: 45%; }
+		#toolEmpty { width: 100%; padding: 8px; color: var(--subtle); }
+		#result { height: calc(40% - var(--bar)); }
+		#reference { flex: 1; min-height: 0; }
 		@media (max-width: 930px) {
 			.scriptColumn { width: 100%; }
 			#api { display: none; }
+		}
+		@media (max-width: 640px) {
+			#scriptHeading { display: none; }
+			.scriptToolbar { padding: 0 4px; gap: 2px; overflow-x: auto; }
+			#scripting button { padding: 0 4px; }
 		}
 	</style>
 </head>
 <body>
 	<div id="scripting">
 		<div class="scriptColumn">
-			<div class="scriptToolbar">
+			<div class="edPanelTitle scriptToolbar">
 				<span class="scriptTitle" id="scriptHeading">Lua</span>
-				<button id="run" onclick="runScript">Run</button>
+				<button id="run" class="primary" onclick="runScript">Run</button>
 				<button id="preview" onclick="previewScript">Preview</button>
 				<button id="cancel" onclick="cancelScript">Cancel</button>
 				<button id="record" onclick="recordScript">Record</button>
@@ -111,22 +58,22 @@
 			</div>
 			<textarea id="script" placeholder="Enter Lua here"></textarea>
 			<div id="toolForm">
-				<div class="scriptToolbar">
+				<div class="edPanelTitle scriptToolbar">
 					<span id="toolTitle" class="scriptTitle">Tool</span>
 					<button id="editTool" onclick="editTool">Edit Lua</button>
 					<button id="closeTool" onclick="closeTool">Close</button>
 				</div>
 				<div id="toolFields">
 					<div id="toolEmpty">This tool has no parameters. Choose Preview or Run.</div>
-					<div id="toolField" class="toolField">
-						<span class="toolLabel">Parameter</span>
+					<div id="toolField" class="propertyRow toolField">
+						<label class="toolLabel">Parameter</label>
 						<input type="text" />
 						<input type="checkbox" />
 						<span class="toolHint">Type</span>
 					</div>
 				</div>
 			</div>
-			<div class="scriptToolbar">
+			<div class="edPanelTitle scriptToolbar">
 				<span class="scriptTitle">Output</span>
 				<span id="status">Ready</span>
 				<button id="review" onclick="review">Review</button>
@@ -139,8 +86,11 @@
 			<textarea id="result" placeholder="Print output and return values appear here"></textarea>
 		</div>
 		<div id="api" class="scriptColumn">
-			<div class="scriptToolbar"><span class="scriptTitle">API reference</span></div>
-			<input id="search" type="text" placeholder="Search functions and examples" onchange="searchHelp" />
+			<div class="edPanelTitle scriptToolbar"><span class="scriptTitle">API reference</span></div>
+			<div class="edSearch inset">
+				<input id="search" type="text" placeholder="Search functions and examples" onchange="searchHelp" />
+				<span class="icon">&#xE8B6;</span>
+			</div>
 			<textarea id="reference"></textarea>
 		</div>
 	</div>

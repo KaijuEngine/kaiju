@@ -26,6 +26,7 @@ import (
 	"kaijuengine.com/editor/editor_overlay/context_menu"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
+	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/editor/memento"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
@@ -551,9 +552,8 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		nameSpan.UI.Show()
 		textInput := fields[i].Children[1]
 		checkInput := fields[i].Children[2]
-		vec2Input := fields[i].Children[3]
-		vec3Input := fields[i].Children[4]
-		vec4Input := fields[i].Children[5]
+		// propertyInputs emits Vec2, Vec3 and Vec4 controls in that order.
+		vectors := fields[i].Children[3:6]
 		colorInput := fields[i].Children[6]
 		selectInput := fields[i].Children[7]
 		var contentIdInput *document.Element
@@ -570,8 +570,9 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		var valReload func()
 		if len(optionsSelect) > 0 || len(field.Enum) > 0 {
 			selectInput.UI.Show()
+			sel := selectInput.Children[0].UI.ToSelect()
+			editor_theme.StyleSelect(sel)
 			valReload = func() {
-				sel := selectInput.Children[0].UI.ToSelect()
 				sel.ClearOptions()
 				opts := []ui.SelectOption{}
 				if len(optionsSelect) > 0 {
@@ -635,31 +636,15 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 			valReload = func() {
 				checkInput.Children[0].UI.ToCheckbox().SetCheckedWithoutEvent(g.FieldBool(slot))
 			}
-		} else if g.Fields[i].IsVec2() {
-			vec2Input.UI.Show()
-			valReload = func() {
-				for j := range 2 {
-					c := vec2Input.Children[j].UI.ToInput()
-					c.SetTextWithoutEvent(g.FieldVectorComponentAsString(slot, j))
-					vec2Input.Children[j].SetAttribute("data-inneridx", strconv.Itoa(j))
-				}
+		} else if g.Fields[i].IsVec2() || g.Fields[i].IsVec3() || g.Fields[i].IsVec4() {
+			vector := vectors[v.Len()-2]
+			vector.UI.Show()
+			for j, input := range vector.Children {
+				input.SetAttribute("data-inneridx", strconv.Itoa(j))
 			}
-		} else if g.Fields[i].IsVec3() {
-			vec3Input.UI.Show()
 			valReload = func() {
-				for j := range 3 {
-					c := vec3Input.Children[j].UI.ToInput()
-					c.SetTextWithoutEvent(g.FieldVectorComponentAsString(slot, j))
-					vec3Input.Children[j].SetAttribute("data-inneridx", strconv.Itoa(j))
-				}
-			}
-		} else if g.Fields[i].IsVec4() {
-			vec4Input.UI.Show()
-			valReload = func() {
-				for j := range 4 {
-					c := vec4Input.Children[j].UI.ToInput()
-					c.SetTextWithoutEvent(g.FieldVectorComponentAsString(slot, j))
-					vec4Input.Children[j].SetAttribute("data-inneridx", strconv.Itoa(j))
+				for j, input := range vector.Children {
+					input.UI.ToInput().SetTextWithoutEvent(g.FieldVectorComponentAsString(slot, j))
 				}
 			}
 		} else if g.Fields[i].IsColor() {
@@ -783,9 +768,18 @@ func (dui *WorkspaceDetailsUI) clearEntityId(e *document.Element) {
 	dui.commonChangeData(target, false)
 }
 
+// Keep the shared field style and binding role when drag or validation state changes.
+func (dui *WorkspaceDetailsUI) setReferenceState(e *document.Element, state ...string) {
+	role := "dataContentId"
+	if e.HasClass("dataEntityId") {
+		role = "dataEntityId"
+	}
+	dui.doc.SetElementClasses(e, append([]string{"edInput", role}, state...)...)
+}
+
 func (dui *WorkspaceDetailsUI) entityIdDrop(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.entityIdDrop").End()
-	dui.doc.SetElementClasses(e, "dataEntityId")
+	dui.setReferenceState(e)
 	id, ok := dui.firstDraggedEntityId()
 	if !ok {
 		return
@@ -799,7 +793,7 @@ func (dui *WorkspaceDetailsUI) entityIdDragEnter(e *document.Element) {
 	if _, ok := dui.firstDraggedEntityId(); !ok {
 		return
 	}
-	dui.doc.SetElementClasses(e, "dataEntityId", "dragHover")
+	dui.setReferenceState(e, "dragHover")
 }
 
 func (dui *WorkspaceDetailsUI) entityIdDragExit(e *document.Element) {
@@ -807,11 +801,11 @@ func (dui *WorkspaceDetailsUI) entityIdDragExit(e *document.Element) {
 	w := dui.workspace.Value()
 	if id := engine.EntityId(e.Attribute("data-entityid")); id != "" {
 		if entity, ok := w.stageView.Manager().EntityById(string(id)); !ok || entity.IsDeleted() {
-			dui.doc.SetElementClasses(e, "dataEntityId", "dataEntityIdInvalid")
+			dui.setReferenceState(e, "dataEntityIdInvalid")
 			return
 		}
 	}
-	dui.doc.SetElementClasses(e, "dataEntityId")
+	dui.setReferenceState(e)
 }
 
 func (dui *WorkspaceDetailsUI) firstDraggedEntityId() (engine.EntityId, bool) {
@@ -834,9 +828,9 @@ func (dui *WorkspaceDetailsUI) setEntityIdInputValue(e *document.Element, id eng
 	label, valid := dui.entityIdLabel(id)
 	e.InnerLabel().SetText(label)
 	if valid {
-		dui.doc.SetElementClasses(e, "dataEntityId")
+		dui.setReferenceState(e)
 	} else {
-		dui.doc.SetElementClasses(e, "dataEntityId", "dataEntityIdInvalid")
+		dui.setReferenceState(e, "dataEntityIdInvalid")
 	}
 }
 
@@ -941,7 +935,7 @@ func entityIdInputElement(e *document.Element) *document.Element {
 func (dui *WorkspaceDetailsUI) contentIdDrop(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.contentIdDrop").End()
 	w := dui.workspace.Value()
-	dui.doc.SetElementClasses(e, "dataContentId")
+	dui.setReferenceState(e)
 	dd, ok := windowing.DragData().(StageDragContent)
 	if !ok {
 		return
@@ -981,18 +975,18 @@ func (dui *WorkspaceDetailsUI) contentIdDragEnter(e *document.Element) {
 	if cc.Config.Type == (content_database.Mesh{}).TypeName() && !meshDragAccepted(cc, dd.key) {
 		return
 	}
-	dui.doc.SetElementClasses(e, "dataContentId", "dragHover")
+	dui.setReferenceState(e, "dragHover")
 }
 
 func (dui *WorkspaceDetailsUI) contentIdDragExit(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.contentIdDragExit").End()
-	dui.doc.SetElementClasses(e, "dataContentId")
+	dui.setReferenceState(e)
 }
 
 func (dui *WorkspaceDetailsUI) meshIdDrop(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.meshIdDrop").End()
 	w := dui.workspace.Value()
-	dui.doc.SetElementClasses(e, "dataContentId")
+	dui.setReferenceState(e)
 	dd, ok := windowing.DragData().(StageDragContent)
 	if !ok {
 		return
@@ -1027,18 +1021,18 @@ func (dui *WorkspaceDetailsUI) meshIdDragEnter(e *document.Element) {
 	if !meshDragAccepted(cc, dd.key) {
 		return
 	}
-	dui.doc.SetElementClasses(e, "dataContentId", "dragHover")
+	dui.setReferenceState(e, "dragHover")
 }
 
 func (dui *WorkspaceDetailsUI) meshIdDragExit(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.meshIdDragExit").End()
-	dui.doc.SetElementClasses(e, "dataContentId")
+	dui.setReferenceState(e)
 }
 
 func (dui *WorkspaceDetailsUI) materialIdDrop(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.materialIdDrop").End()
 	w := dui.workspace.Value()
-	dui.doc.SetElementClasses(e, "dataContentId")
+	dui.setReferenceState(e)
 	dd, ok := windowing.DragData().(StageDragContent)
 	if !ok {
 		return
@@ -1067,12 +1061,12 @@ func (dui *WorkspaceDetailsUI) materialIdDragEnter(e *document.Element) {
 	if cc.Config.Type != (content_database.Material{}).TypeName() {
 		return
 	}
-	dui.doc.SetElementClasses(e, "dataContentId", "dragHover")
+	dui.setReferenceState(e, "dragHover")
 }
 
 func (dui *WorkspaceDetailsUI) materialIdDragExit(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.materialIdDragExit").End()
-	dui.doc.SetElementClasses(e, "dataContentId")
+	dui.setReferenceState(e)
 }
 
 func (dui *WorkspaceDetailsUI) changeMesh(meshId string) {

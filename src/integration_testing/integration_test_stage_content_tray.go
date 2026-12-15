@@ -80,14 +80,7 @@ func integrationTestStageContentTray(host *engine.Host) {
 			tile := rect(entry)
 			preview, caption := rect(entry.Children[0]), rect(entry.Children[1])
 			badge, expand := rect(entry.Children[2]), rect(entry.Children[3])
-			side := 70
-			switch width := float32(host.Window.Width()) / host.UIScale(); {
-			case width <= 1050:
-				side = 56
-			case width >= 1400:
-				side = 94
-			}
-			if want := int(float32(side) * host.UIScale()); !near(preview.Dx(), want) || !near(preview.Dy(), want) {
+			if want := int(46 * host.UIScale()); !near(preview.Dx(), want) || !near(preview.Dy(), want) {
 				panic(fmt.Errorf("%s preview %v, expected a %dpx square", names[i], preview, want))
 			}
 			if entry.Children[1].InnerLabel().Text() != names[i] || !caption.In(tile.Inset(-1)) || !near(caption.Min.Y, preview.Max.Y+int(2*host.UIScale())) || !stageTrayHasInk(img, caption) {

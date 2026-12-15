@@ -1,82 +1,44 @@
-#detailsArea { right: 0; width: var(--stage-details); border-left: 1px solid #413E3C; background-color: #211F1E; }
-#detailsEmpty { padding: 8px 18px; width: 100%; color: #BCB6B1; }
-#detailsBody { width: 100%; height: calc(100% - 48px); padding: 0 14px 14px; overflow-y: auto; }
-.identity, .groupTitle, .groupHeader, .dataControls, .field, .dataActions, .components, .entityDataField, #entityDataSelectorHeader {
-	display: flex; align-items: center;
-}
-.identity, .dataTable, .dataBindingBlock, .groupHeader, .groupRows, .field, .entityDataField,
-#boundEntityDataList, #shaderInstanceDataList, .dataActions, #entityDataSelectorHeader { width: 100%; }
-.identity { gap: 10px; height: 34px; margin-bottom: 13px; }
-.identity .icon { color: #DAD5D1; font-size: 21px; }
-#detailsName { flex: 1; height: 34px; font-size: 14px; font-weight: 600; }
-#detailsMultiSelect { color: #BCB6B1; margin-bottom: 10px; }
-#extensionRows { padding: 4px 10px; }
-.extensionTool { width: 100%; margin: 4px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dataBindingBlock {
-	background-color: #252423; border: 1px solid #413E3C;
-	border-radius: 6px; margin-bottom: 12px;
-}
-.groupHeader { height: 35px; background-color: #302D2B; border-radius: 5px 5px 0 0; padding: 0 8px 0 11px; }
-.groupTitle { flex: 1; min-width: 0; height: 100%; gap: 8px; font-weight: 600; color: #F2D0C5; cursor: pointer; }
+#detailsArea { right: 0; width: var(--stage-details); border-left: 1px solid var(--line); }
+#detailsEmpty { padding: 8px; width: 100%; color: var(--subtle); }
+#detailsBody { width: 100%; height: calc(100% - var(--bar)); padding-bottom: 8px; overflow-y: auto; }
+.identity, .groupTitle, .dataControls, .dataActions, .entityLink { display: flex; align-items: center; }
+.identity, .dataTable, .dataBindingBlock, .groupRows, #boundEntityDataList, #shaderInstanceDataList, .dataActions { width: 100%; }
+.identity { padding: 0 6px; gap: 6px; height: 30px; }
+.identity .icon, .groupTitle .icon { color: var(--subtle); }
+#detailsName { flex: 1; font-size: 13px; font-weight: 600; }
+#detailsMultiSelect { color: var(--subtle); margin: 0 8px 4px; }
+#extensionRows { padding: 3px 8px; }
+.extensionTool { width: 100%; margin: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.propertyHeading { height: 23px; margin-top: 0; border-top: 1px solid var(--line); }
+.groupTitle { flex: 1; min-width: 0; height: 100%; gap: 4px; cursor: pointer; }
 .titleText { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.groupTitle:hover { color: white; }
-.field, .entityDataField {
-	height: 40px; padding: 0 10px; border-top: 1px solid #363331; gap: 6px; color: #DAD5D1;
+.groupTitle:hover .icon { color: var(--hot); }
+.propertyRow { padding: 0 4px 0 9px; gap: 1px; color: var(--subtle); }
+.label { width: 64px; }
+.asset { flex: 1; min-width: 0; position: relative; height: var(--property-control); }
+.asset .icon { display: flex; align-items: center; position: absolute; height: 100%; left: 5px; top: 0; pointer-events: none; }
+.asset .arrow { left: calc(100% - 20px); }
+.asset .dataContentId { padding: 0 22px 0 25px; }
+.dataContentId, .dataEntityId {
+	width: 100%; cursor: pointer;
+	white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.field:hover, .entityDataField:hover { background-color: #2C2927; }
-.label { width: 60px; }
-.axis, .asset { flex: 1; min-width: 0; position: relative; height: 29px; }
-.axis input[type="text"] { height: 100%; font-size: 12px; padding: 0 3px 0 21px; }
-.axis span, .asset .icon { display: flex; align-items: center; position: absolute; height: 100%; left: 7px; top: 0; pointer-events: none; }
-.axis span { font-size: 11px; font-weight: 600; }
-.axisX { color: #EE9989; }
-.axisY { color: #A2CF92; }
-.axisZ { color: #94B6FB; }
-.asset .arrow { left: calc(100% - 24px); }
-.asset .dataContentId { padding: 0 26px 0 31px; }
-.dataContentId, .dataEntityId, .colorField {
-	display: flex; align-items: center; height: 29px; width: 100%; padding: 0 8px;
-	background-color: #1B1A1A; border: 1px solid #494644; color: #F4F4F5;
-	border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
-}
-.dataContentId:hover, .dataEntityId:hover, .edColorPickInput:hover { border-color: #ABA7A5; }
-.dataContentId.dragHover, .dataEntityId.dragHover { background-color: #4E322C; border-color: #D58066; }
-.dataEntityIdInvalid { color: #FFB3B3; border-color: #A33; }
-.entityDataField > span { width: 36%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.entityDataField > div { flex: 1; min-width: 0; }
-.components { gap: 4px; }
-.components input[type="text"], .components .dataEntityId { flex: 1; min-width: 0; padding: 0 4px; font-size: 12px; }
-.dataCheck { width: 16px; height: 16px; }
-.colorField { gap: 9px; font-size: 12px; }
-.edColorPickInput { width: 30px; height: 19px; border-radius: 3px; cursor: pointer; }
-.dataActions { gap: 8px; }
+.dataContentId:hover, .dataEntityId:hover { border-bottom: 1px solid var(--hot); }
+.dataEntityIdInvalid { color: var(--error); }
+.entityDataField > span { width: 32%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.entityDataField > div { flex: 1; min-width: 0; height: var(--property-control); }
+.entityLink { gap: 1px; }
+.entityLink .dataEntityId { flex: 1; min-width: 0; padding: 0 4px; }
+.colorField { width: 100%; gap: 6px; font-family: 'JetBrainsMono-Regular'; }
+.dataActions { padding: 5px; gap: 4px; }
 .addEntityDataButton { flex: 1; }
-.dataEntityIdClear, .deleteButton, .copyIcon, .pasteIcon, #entityDataSelectorHeader button {
-	width: 26px; height: 26px; padding: 0; font-size: 16px; font-family: 'MaterialIcons-Regular';
-	color: #BCB6B1; background-color: transparent; border: none;
-}
-.dataActions .pasteIcon { width: 32px; height: 31px; border: 1px solid #504D4A; background-color: #32302E; }
-.deleteButton:hover { color: #FFAA99; }
-#entityDataSelectorOverlay {
-	position: absolute; left: 0; top: 0; width: 100%; height: 100%;
-	background-color: rgba(0, 0, 0, 0.6); z-index: 80;
-}
-#entityDataSelectorWindow {
-	position: absolute; width: 50%; height: 65%; left: 50%; top: 50%; transform: translate(-50%, -50%);
-	color: #F4F4F5; background-color: #252423; border: 1px solid #504D4A; border-radius: 9px; padding: 18px;
-}
-#entityDataSelectorHeader { height: 30px; margin-bottom: 10px; }
-#entityDataSelectorHeader span { flex: 1; font-size: 17px; font-weight: 600; }
-#entityDataSearch { margin-bottom: 10px; }
-#entityDataList { width: 100%; height: calc(100% - 80px); overflow-y: auto; }
-.entityDataListEntry { width: 100%; padding: 7px 10px; border-radius: 5px; color: #DAD5D1; }
-.entityDataListEntry:hover { background-color: #393532; color: white; }
-@media (max-width: 1050px) {
-	#detailsBody { padding: 0 9px 10px; }
-	.field, .entityDataField { padding: 0 7px; gap: 4px; }
-}
-@media (max-height: 800px) {
-	.identity, .dataBindingBlock { margin-bottom: 8px; }
-	.groupHeader { height: 31px; }
-	.field, .entityDataField { height: 36px; }
-}
+.dataActions .pasteIcon { width: 26px; border: 1px solid var(--edge); background-color: var(--header); }
+.propertyRow button.icon, .propertyHeading button.icon { width: 21px; height: 20px; }
+button.deleteButton:hover { color: var(--hot); }
+#entityDataSelectorOverlay { z-index: 80; }
+#entityDataSelectorWindow { width: 50%; height: 65%; }
+#entityDataSelectorHeader span { flex: 1; }
+#entityDataSearch { margin: 6px; width: calc(100% - 12px); }
+#entityDataList { width: 100%; height: calc(100% - var(--bar) - var(--control) - 12px); overflow-y: auto; }
+.entityDataListEntry { width: 100%; padding: 4px 8px; }
+.entityDataListEntry:hover { background-color: var(--hover); color: white; }

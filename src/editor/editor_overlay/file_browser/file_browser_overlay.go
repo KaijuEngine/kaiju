@@ -384,7 +384,8 @@ func (fb *FileBrowser) updateTrail() {
 		host := fb.uiMan.Host
 		scale := host.UIScale()
 		width := func(name string) matrix.Float {
-			return host.FontCache().MeasureString(rendering.FontRegular, name, 13*scale) + 28*scale
+			// .crumb has 4px leading padding and 16px for its separator.
+			return host.FontCache().MeasureString(rendering.FontRegular, name, 12*scale) + 20*scale
 		}
 		available := fb.trailWidth
 		for i := len(trail) - 1; i >= 0; i-- {

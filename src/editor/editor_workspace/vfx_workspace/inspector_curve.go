@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 
+	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
@@ -256,7 +257,7 @@ func (w *Workspace) drawCurve(l *vfx.Layer) {
 	for i, bar := range bars {
 		t := matrix.Float(i) / matrix.Float(len(bars)-1)
 		left, right, f := vfx.CurveSegment(timing, n, t)
-		color := matrix.ColorRGBInt(185, 98, 74)
+		color := editor_theme.Red
 		height := matrix.Float(1)
 		if colorChannel {
 			color = matrix.ColorMix(colors[left], colors[right], f)
@@ -267,7 +268,7 @@ func (w *Workspace) drawCurve(l *vfx.Layer) {
 			if colorChannel {
 				height = .82
 			} else {
-				color = matrix.ColorRGBInt(251, 183, 132)
+				color = editor_theme.Hot
 			}
 			next++
 		}

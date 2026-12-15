@@ -1,10 +1,10 @@
 package editor_stage_view
 
 import (
+	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/matrix"
 )
 
 // A single, lazily created label serves every marker and every pane.
@@ -46,18 +46,18 @@ func (t *markerTooltip) show(host *engine.Host, name string) {
 		t.panel.Init(nil, ui.ElementTypePanel)
 		t.panel.EnableMarkupOrder()
 		t.panel.SetPointerEvents(-1)
-		t.panel.SetColor(matrix.ColorRGBInt(0x24, 0x23, 0x22))
+		t.panel.SetColor(editor_theme.Header)
 		t.panel.Base().Layout().SetPositioning(ui.PositioningAbsolute)
 		t.panel.Base().Layout().SetZ(20)
 		t.label = t.man.Add().ToLabel()
 		t.label.Init("")
-		t.label.SetColor(matrix.ColorWhite())
+		t.label.SetColor(editor_theme.Text)
 		t.panel.AddChild(t.label.Base())
 	}
 	panel := t.panel.Base()
 	if !panel.IsActive() || name != t.label.Text() {
 		win := host.Window
-		r := win.ScalePixels(5)
+		r := win.ScalePixels(2)
 		t.panel.SetBorderRadius(r, r, r, r)
 		pad := win.ScalePixels(8)
 		panel.Layout().SetPadding(pad, r, pad, r)

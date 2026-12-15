@@ -87,7 +87,8 @@ func integrationExtensionMenus(host *engine.Host) {
 	})
 	host.RunAfterFrames(18, checkForm)
 	host.RunAfterFrames(22, func() {
-		element("stage_workspace_hierarchy", entityID).UI.ExecuteEvent(ui.EventTypeRightClick)
+		// The row contains its children. Only its header owns the context menu.
+		element("stage_workspace_hierarchy", entityID).Children[0].UI.ExecuteEvent(ui.EventTypeRightClick)
 		for _, el := range element("context_menu", "window").Children {
 			if el.HasClass("contextOption") && el.InnerLabel().Text() == "Selection Tool" {
 				el.UI.ExecuteEvent(ui.EventTypeClick)

@@ -2,11 +2,12 @@
 <html data-kaiju-trim-indent>
 <head>
 	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/base.css" />
 	<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
 	<style>
 		body { z-index: 100; }
-		.modal { width: 520px; }
-		.modalHeader { height: auto; min-height: 56px; padding: 13px 20px; }
+		.modal { width: 460px; }
+		.modalHeader { height: auto; min-height: var(--bar); padding: 4px 10px; }
 		.modalTitle { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 		.modalFields { max-height: 55vh; }
 	</style>
@@ -14,9 +15,9 @@
 <body>
 	<div class="backdrop"></div>
 	<div class="modal">
-		<div class="modalHeader">
+		<div class="edPanelTitle modalHeader">
 			<h1 class="modalTitle">{{.Title}}</h1>
-			<button class="modalClose" onclick="cancel" title="Close">&#xE5CD;</button>
+			<button class="icon modalClose" onclick="cancel" title="Close">&#xE5CD;</button>
 		</div>
 		<div class="modalFields">
 			<p class="modalDescription">{{.Description}}</p>

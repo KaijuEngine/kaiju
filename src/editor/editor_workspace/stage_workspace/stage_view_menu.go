@@ -26,7 +26,7 @@ type viewMenuPage struct {
 }
 
 func stageViewPages() []viewMenuPage {
-	const tint = "#C8C2BD"
+	const tint = "" // Standard glyphs inherit the editor palette.
 	stats := viewMenuRow{"Stats", "Geometry statistics", "\uE24B", tint, ""}
 	main := viewMenuPage{"viewMain", []viewMenuRow{
 		{"Shaded", "Shaded", "\uE40A", tint, "View mode"},

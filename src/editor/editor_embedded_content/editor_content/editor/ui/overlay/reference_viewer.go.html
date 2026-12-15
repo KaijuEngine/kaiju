@@ -2,25 +2,26 @@
 <html data-kaiju-trim-indent>
 <head>
 	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/base.css" />
 	<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
 	<link rel="stylesheet" href="editor/ui/overlay/picker.css" />
 	<style>
 		body { z-index: 97; }
-		.modal { width: 660px; height: 440px; }
+		.modal { width: 600px; height: 380px; }
 		.entry { width: 100%; }
-		.entryChild { width: calc(100% - 18px); margin-left: 18px; border-left: 1px solid #504D4A; }
-		.pickerRow { min-height: 36px; padding: 8px 10px; }
+		.entryChild { width: calc(100% - 14px); margin-left: 14px; border-left: 1px solid var(--edge); }
+		.pickerRow { min-height: var(--row); padding: 3px 6px; }
 		.name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-		.pickerMeta { max-width: 50%; color: #EFB09D; overflow-wrap: anywhere; text-align: right; }
+		.pickerMeta { max-width: 50%; overflow-wrap: anywhere; text-align: right; }
 		#entryTemplate { display: none; }
 	</style>
 </head>
 <body>
 	<div class="backdrop"></div>
 	<div class="modal" onmiss="clickMiss">
-		<div class="modalHeader">
+		<div class="edPanelTitle modalHeader">
 			<div class="modalTitle">References</div>
-			<button class="modalClose" title="Close" onclick="clickMiss">&#xE5CD;</button>
+			<button class="icon modalClose" title="Close" onclick="clickMiss">&#xE5CD;</button>
 		</div>
 		<div id="entryList" class="pickerList">
 			<div id="status" class="pickerMessage">Searching for references...</div>

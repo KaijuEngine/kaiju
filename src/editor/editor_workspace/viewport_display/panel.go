@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"kaijuengine.com/editor/editor_overlay/color_picker"
+	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
@@ -85,6 +86,7 @@ func (p *Panel) Init(ed editor_workspace.WorkspaceEditorInterface, man *ui.Manag
 		return err
 	}
 	p.Document = doc
+	editor_theme.StyleNativeControls(doc)
 	doc.Deactivate()
 	options := func(id string, labels, values []string) {
 		s := p.el(id).UI.ToSelect()

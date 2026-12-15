@@ -2,12 +2,14 @@
 <html data-kaiju-trim-indent>
 <head>
 	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/base.css" />
 	<link rel="stylesheet" href="editor/ui/workspace/stage_workspace_panels.css" />
+	<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
 	<link rel="stylesheet" href="editor/ui/workspace/stage_workspace_details.css" />
 </head>
 <body>
-	<div id="detailsArea">
-		<div class="panelTitle"><span class="icon">&#xE429;</span><span class="heading">Details</span><button id="pinDetails" class="icon" title="Pin details to this entity" onclick="pinDetails">&#xF10D;</button></div>
+	<div id="detailsArea" class="edFields">
+		<div class="edPanelTitle"><span class="icon">&#xE429;</span><span class="heading">Details</span><button id="pinDetails" class="icon" title="Pin details to this entity" onclick="pinDetails">&#xF10D;</button></div>
 		<div id="detailsEmpty">Select an entity to edit its properties.</div>
 		<div id="detailsBody">
 			<div class="identity"><span class="icon">&#xE9FE;</span>
@@ -15,47 +17,53 @@
 			</div>
 			<div id="detailsMultiSelect">Multiple objects selected</div>
 			<div class="dataBindingBlock">
-				<div class="groupHeader">
+				<div class="propertyHeading">
 					<div class="groupTitle" onclick="togglePropertyGroup"><span class="icon">&#xE5CF;</span><span class="titleText">Transform</span></div>
 				</div>
 				<div class="groupRows">
-					<div class="field">
+					<div class="field propertyRow">
 						<span class="label" data-copypaste="entityPosition" onrightclick="onRightClick">Position</span>
-						<div class="axis"><input id="detailsPosX" type="text" placeholder="X" onchange="setPosX" /><span class="axisX">X</span></div>
-						<div class="axis"><input id="detailsPosY" type="text" placeholder="Y" onchange="setPosY" /><span class="axisY">Y</span></div>
-						<div class="axis"><input id="detailsPosZ" type="text" placeholder="Z" onchange="setPosZ" /><span class="axisZ">Z</span></div>
+						<div class="edVector axes">
+							<input id="detailsPosX" type="text" title="X" onchange="setPosX" />
+							<input id="detailsPosY" type="text" title="Y" onchange="setPosY" />
+							<input id="detailsPosZ" type="text" title="Z" onchange="setPosZ" />
+						</div>
 					</div>
-					<div class="field">
+					<div class="field propertyRow">
 						<span class="label" data-copypaste="entityRotation" onrightclick="onRightClick">Rotation</span>
-						<div class="axis"><input id="detailsRotX" type="text" placeholder="X" onchange="setRotX" /><span class="axisX">X</span></div>
-						<div class="axis"><input id="detailsRotY" type="text" placeholder="Y" onchange="setRotY" /><span class="axisY">Y</span></div>
-						<div class="axis"><input id="detailsRotZ" type="text" placeholder="Z" onchange="setRotZ" /><span class="axisZ">Z</span></div>
+						<div class="edVector axes">
+							<input id="detailsRotX" type="text" title="X" onchange="setRotX" />
+							<input id="detailsRotY" type="text" title="Y" onchange="setRotY" />
+							<input id="detailsRotZ" type="text" title="Z" onchange="setRotZ" />
+						</div>
 					</div>
-					<div class="field">
+					<div class="field propertyRow">
 						<span class="label" data-copypaste="entityScale" onrightclick="onRightClick">Scale</span>
-						<div class="axis"><input id="detailsScaleX" type="text" placeholder="X" onchange="setScaleX" /><span class="axisX">X</span></div>
-						<div class="axis"><input id="detailsScaleY" type="text" placeholder="Y" onchange="setScaleY" /><span class="axisY">Y</span></div>
-						<div class="axis"><input id="detailsScaleZ" type="text" placeholder="Z" onchange="setScaleZ" /><span class="axisZ">Z</span></div>
+						<div class="edVector axes">
+							<input id="detailsScaleX" type="text" title="X" onchange="setScaleX" />
+							<input id="detailsScaleY" type="text" title="Y" onchange="setScaleY" />
+							<input id="detailsScaleZ" type="text" title="Z" onchange="setScaleZ" />
+						</div>
 					</div>
 				</div>
 			</div>
 			<div class="dataBindingBlock" id="renderingGroup">
-				<div class="groupHeader">
+				<div class="propertyHeading">
 					<div class="groupTitle" onclick="togglePropertyGroup"><span class="icon">&#xE5CF;</span><span class="titleText">Rendering</span></div>
 				</div>
 				<div class="groupRows">
-					<div id="detailsMeshBlock" class="field">
+					<div id="detailsMeshBlock" class="field propertyRow">
 						<span class="label">Mesh</span>
-						<div class="asset"><div id="detailsMesh" class="dataContentId" data-type="Mesh" onclick="clickSelectMesh" ondrop="meshIdDrop" ondragenter="meshIdDragEnter" ondragleave="meshIdDragExit">empty &lpar;Mesh&rpar;</div><span class="icon">&#xE9FE;</span><span class="icon arrow">&#xE5CF;</span></div>
+						<div class="asset"><div id="detailsMesh" class="edInput dataContentId" data-type="Mesh" onclick="clickSelectMesh" ondrop="meshIdDrop" ondragenter="meshIdDragEnter" ondragleave="meshIdDragExit">empty &lpar;Mesh&rpar;</div><span class="icon">&#xE9FE;</span><span class="icon arrow">&#xE5CF;</span></div>
 					</div>
-					<div id="detailsMaterialBlock" class="field">
+					<div id="detailsMaterialBlock" class="field propertyRow">
 						<span class="label">Material</span>
-						<div class="asset"><div id="detailsMaterial" class="dataContentId" data-type="Material" onclick="clickSelectMaterial" ondrop="materialIdDrop" ondragenter="materialIdDragEnter" ondragleave="materialIdDragExit">empty &lpar;Material&rpar;</div><span class="icon">&#xE40A;</span><span class="icon arrow">&#xE5CF;</span></div>
+						<div class="asset"><div id="detailsMaterial" class="edInput dataContentId" data-type="Material" onclick="clickSelectMaterial" ondrop="materialIdDrop" ondragenter="materialIdDragEnter" ondragleave="materialIdDragExit">empty &lpar;Material&rpar;</div><span class="icon">&#xE40A;</span><span class="icon arrow">&#xE5CF;</span></div>
 					</div>
 				</div>
 			</div>
 			<div id="extensionGroup" class="dataBindingBlock">
-				<div class="groupHeader">
+				<div class="propertyHeading">
 					<div class="groupTitle" onclick="togglePropertyGroup"><span class="icon">&#xE5CF;</span><span class="titleText">Selection tools</span></div>
 				</div>
 				<div id="extensionRows" class="groupRows">
@@ -63,48 +71,30 @@
 				</div>
 			</div>
 			<div id="shaderInstanceData" class="dataTable">
+				{{define "propertyInputs"}}
+				<div><input type="text" placeholder="Input..." onchange="{{if .}}changeShaderData{{else}}changeData{{end}}" /></div>
+				<div><input type="checkbox" onchange="{{if .}}changeShaderData{{else}}changeData{{end}}" /></div>
+				{{range $n := count 3}}
+				<div class="edVector axes">
+					{{range $i := count (add $n 2)}}
+					<input type="text" title="{{slice "XYZW" $i (add $i 1)}}" onchange="{{if $}}changeShaderData{{else}}changeData{{end}}" />
+					{{end}}
+				</div>
+				{{end}}
+				<div class="colorField edInput">
+					<div class="edColorPickInput edSwatch" data-shader="{{.}}" onclick="showColorPicker"></div><span>#FFFFFFFF</span>
+				</div>
+				<div><select onchange="{{if .}}changeShaderData{{else}}changeData{{end}}"></select></div>
+				{{end}}
 				<div id="shaderInstanceDataList">
 					<div id="shaderInstanceDataTemplate" class="dataBindingBlock">
-						<div class="groupHeader">
+						<div class="propertyHeading">
 							<div class="groupTitle" onclick="togglePropertyGroup"><span class="icon">&#xE5CF;</span><span class="titleText">Shader data</span></div>
 						</div>
 						<div class="groupRows">
-							<div class="entityDataField" data-fieldidx="" data-bindidx="">
+							<div class="entityDataField propertyRow" data-fieldidx="" data-bindidx="">
 								<span>Field name...</span>
-								<!-- Text input -->
-								<div>
-									<input class="dataInput" type="text" placeholder="Input..." onchange="changeShaderData" />
-								</div>
-								<!-- Checkbox input -->
-								<div>
-									<input class="dataCheck" type="checkbox" onchange="changeShaderData" />
-								</div>
-								<!-- Vec2 -->
-								<div class="components">
-									<input class="smallInput" type="text" placeholder="X..." onchange="changeShaderData" />
-									<input class="smallInput" type="text" placeholder="Y..." onchange="changeShaderData" />
-								</div>
-								<!-- Vec3 -->
-								<div class="components">
-									<input class="smallInput" type="text" placeholder="X..." onchange="changeShaderData" />
-									<input class="smallInput" type="text" placeholder="Y..." onchange="changeShaderData" />
-									<input class="smallInput" type="text" placeholder="Z..." onchange="changeShaderData" />
-								</div>
-								<!-- Vec4 -->
-								<div class="components">
-									<input class="smallerInput" type="text" placeholder="X..." onchange="changeShaderData" />
-									<input class="smallerInput" type="text" placeholder="Y..." onchange="changeShaderData" />
-									<input class="smallerInput" type="text" placeholder="Z..." onchange="changeShaderData" />
-									<input class="smallerInput" type="text" placeholder="W..." onchange="changeShaderData" />
-								</div>
-								<!-- Color -->
-								<div class="colorField">
-									<div class="edColorPickInput" data-shader="true" onclick="showColorPicker"></div><span>#FFFFFFFF</span>
-								</div>
-								<!-- Select input -->
-								<div>
-									<select class="dataInput" onchange="changeShaderData"></select>
-								</div>
+								{{template "propertyInputs" true}}
 							</div>
 						</div>
 					</div>
@@ -113,77 +103,44 @@
 			<div id="detailsEntityDataTable" class="dataTable">
 				<div id="boundEntityDataList">
 					<div id="boundEntityDataTemplate" class="dataBindingBlock">
-						<div class="groupHeader">
+						<div class="propertyHeading">
 							<div class="groupTitle" onclick="togglePropertyGroup"><span class="icon">&#xE5CF;</span><span class="titleText">Data name...</span></div>
 							<div class="dataControls">
-								<button class="pasteIcon" data-bindidx="" onclick="pasteEntityData">&#xE14F;</button>
-								<button class="copyIcon" data-bindidx="" onclick="copyEntityData">&#xE14D;</button>
-								<button class="deleteButton" data-bindidx="" onclick="removeEntityData">&#xE872;</button>
+								<button class="pasteIcon icon" data-bindidx="" onclick="pasteEntityData">&#xE14F;</button>
+								<button class="copyIcon icon" data-bindidx="" onclick="copyEntityData">&#xE14D;</button>
+								<button class="deleteButton icon" data-bindidx="" onclick="removeEntityData">&#xE872;</button>
 							</div>
 						</div>
 						<div class="groupRows">
-							<div class="entityDataField" data-fieldidx="" data-bindidx="">
+							<div class="entityDataField propertyRow" data-fieldidx="" data-bindidx="">
 								<span>Field name...</span>
-								<!-- Text input -->
-								<div>
-									<input class="dataInput" type="text" placeholder="Input..." onchange="changeData" />
-								</div>
-								<!-- Checkbox input -->
-								<div>
-									<input class="dataCheck" type="checkbox" onchange="changeData" />
-								</div>
-								<!-- Vec2 -->
-								<div class="components">
-									<input class="smallInput" type="text" placeholder="X..." onchange="changeData" />
-									<input class="smallInput" type="text" placeholder="Y..." onchange="changeData" />
-								</div>
-								<!-- Vec3 -->
-								<div class="components">
-									<input class="smallInput" type="text" placeholder="X..." onchange="changeData" />
-									<input class="smallInput" type="text" placeholder="Y..." onchange="changeData" />
-									<input class="smallInput" type="text" placeholder="Z..." onchange="changeData" />
-								</div>
-								<!-- Vec4 -->
-								<div class="components">
-									<input class="smallerInput" type="text" placeholder="X..." onchange="changeData" />
-									<input class="smallerInput" type="text" placeholder="Y..." onchange="changeData" />
-									<input class="smallerInput" type="text" placeholder="Z..." onchange="changeData" />
-									<input class="smallerInput" type="text" placeholder="W..." onchange="changeData" />
-								</div>
-								<!-- Color -->
-								<div class="colorField">
-									<div class="edColorPickInput" onclick="showColorPicker"></div><span>#FFFFFFFF</span>
-								</div>
-								<!-- Select input -->
-								<div>
-									<select class="dataInput" onchange="changeData"></select>
-								</div>
+								{{template "propertyInputs" false}}
 								<!-- ContentId input -->
 								<div>
-									<div class="dataContentId" data-type="" onclick="clickSelectContentId" ondrop="contentIdDrop" ondragenter="contentIdDragEnter" ondragleave="contentIdDragExit">empty &lpar;TypeName&rpar;</div>
+									<div class="edInput dataContentId" data-type="" onclick="clickSelectContentId" ondrop="contentIdDrop" ondragenter="contentIdDragEnter" ondragleave="contentIdDragExit">empty &lpar;TypeName&rpar;</div>
 								</div>
 								<!-- EntityId input -->
-								<div class="components">
-									<div class="dataEntityId" data-entityid="" onclick="clickSelectEntityId" ondrop="entityIdDrop" ondragenter="entityIdDragEnter" ondragleave="entityIdDragExit">empty &lpar;Entity&rpar;</div>
-									<button class="dataEntityIdClear" onclick="clearEntityId">&#xE14C;</button>
+								<div class="entityLink">
+									<div class="edInput dataEntityId" data-entityid="" onclick="clickSelectEntityId" ondrop="entityIdDrop" ondragenter="entityIdDragEnter" ondragleave="entityIdDragExit">empty &lpar;Entity&rpar;</div>
+									<button class="dataEntityIdClear icon" onclick="clearEntityId">&#xE14C;</button>
 								</div>
-								<button class="dataEntityIdClear" title="Restore effect default" onclick="resetEffectParameter">&#xE042;</button>
+								<button class="dataEntityIdClear icon" title="Restore effect default" onclick="resetEffectParameter">&#xE042;</button>
 							</div>
 						</div>
 					</div>
 				</div>
 				<div class="dataActions">
 					<button class="addEntityDataButton" onclick="showEntityDataSelector">+   Add component</button>
-					<button class="pasteIcon" onclick="pasteEntityDataAsNew">&#xE14F;</button>
+					<button class="pasteIcon icon" onclick="pasteEntityDataAsNew">&#xE14F;</button>
 				</div>
 			</div>
 		</div>
 	</div>
-	<div id="entityDataSelectorOverlay">
-		<div id="entityDataSelectorWindow">
-			<div id="entityDataSelectorHeader">
+	<div id="entityDataSelectorOverlay" class="backdrop">
+		<div id="entityDataSelectorWindow" class="modalPanel edFields">
+			<div id="entityDataSelectorHeader" class="edPanelTitle">
 				<span>Add component</span>
-				<button onclick="closeEntityDataSelector">&#xE14C;</button>
+				<button class="icon" onclick="closeEntityDataSelector">&#xE14C;</button>
 			</div>
 			<input id="entityDataSearch" type="text" placeholder="Search by name, language or ID" onchange="searchEntityData" onkeyup="searchEntityData" />
 			<div id="entityDataList">

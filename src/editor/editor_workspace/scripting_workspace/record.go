@@ -83,7 +83,7 @@ func (w *Workspace) record(button *document.Element) {
 		r.subscription = actions.OnExecuted.Add(r.observe)
 		w.recording = r
 		button.InnerLabel().SetText("Stop")
-		w.Doc.SetElementClasses(button, "active")
+		w.Doc.SetElementClasses(button, "primary")
 		w.status("Recording")
 		w.controls()
 		w.result.SetTextWithoutEvent("Switch to Stage and use Spawn actions. Return here and press Stop to generate Lua with the final names and transforms.")

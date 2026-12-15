@@ -1,55 +1,16 @@
 :root {
-	--stage-tree: 240px;
-	--stage-details: 336px;
-	--stage-shelf: 176px;
+	--stage-tree: 224px;
+	--stage-details: 316px;
+	--stage-shelf: 128px;
 }
-@media (min-width: 1400px) {
-	:root { --stage-tree: 264px; --stage-details: 352px; --stage-shelf: 200px; }
-}
-@media (max-width: 1050px) {
-	:root { --stage-tree: 200px; --stage-details: 300px; --stage-shelf: 162px; }
+@media (max-width: 1100px) {
+	:root { --stage-tree: 192px; --stage-details: 296px; }
 }
 #hierarchyArea, #detailsArea, #contentArea, #stageToolbar {
-	position: absolute;
-	font-size: 13px;
-	color: #F4F4F5;
-	z-index: 4;
+	position: absolute; z-index: 4; background-color: var(--panel);
 }
 #hierarchyArea, #detailsArea, #stageToolbar { top: var(--ed-menu-bar-height); }
 #hierarchyArea, #detailsArea { height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height)); }
 #hierarchyArea.sideBarStandard { height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - var(--stage-shelf)); }
-.icon, button.icon {
-	font-family: 'MaterialIcons-Regular';
-	font-weight: normal;
-	font-size: 17px;
-	line-height: 1;
-}
-.panelTitle, .search {
-	display: flex;
-	align-items: center;
-	width: 100%;
-}
-.panelTitle { height: 48px; padding: 0 12px 0 17px; gap: 8px; }
-.panelTitle .heading { flex: 1; font-size: 17px; font-weight: 600; }
-.panelTitle .icon, .accent { color: #EFB09D; font-size: 20px; }
-button {
-	height: 31px; padding: 0 10px; border-radius: 5px;
-	font-size: 13px; color: #F4F4F5;
-	background-color: #32302E; border: 1px solid #504D4A; cursor: pointer;
-}
-button.icon, .panelTitle button.icon {
-	padding: 0; width: 28px; height: 28px; font-size: 17px;
-	background-color: transparent; border: none; color: #BCB6B1;
-}
-button:hover, button.icon:hover, .panelTitle button.icon:hover { color: white; background-color: #423E3A; }
-button.icon.active, .panelTitle button.icon.active { background-color: #4E322C; color: #EFB09D; }
-input[type="text"], select {
-	width: 100%; height: 30px; padding: 0 8px;
-	background-color: #1B1A1A; border: 1px solid #494644;
-	color: #F4F4F5; font-size: 13px; border-radius: 5px;
-}
-input[type="text"]:focus, select:focus { border-color: #D58066; }
-.search { position: relative; height: 32px; }
-.search input[type="text"] { height: 100%; padding-left: 32px; }
-.search .icon { position: absolute; left: 9px; top: 0; height: 100%; display: flex; align-items: center; pointer-events: none; color: #BCB6B1; }
-#hierarchyArea.sideBarClosed { height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - 46px); }
+#hierarchyArea.sideBarClosed { height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - var(--bar)); }
+.edPanelTitle .heading { flex: 1; }

@@ -340,11 +340,7 @@ func (w *Workspace) placeClip(rail *document.Element, l *vfx.Layer, markers map[
 	clip := rail.Children[0]
 	set(clip, "left", pct(start))
 	set(clip, "width", pct(end-start))
-	color := "#986950"
-	if l.Appearance.Blend == "additive" {
-		color = "#765D93"
-	}
-	set(clip, "background-color", color)
+	w.highlight(clip, "clip", "additive", l.Appearance.Blend == "additive")
 	// Bound the number of UI elements even for a 4,096-burst layer.
 	em := &l.Emission
 	n := min(32, len(em.Bursts))

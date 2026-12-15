@@ -81,21 +81,21 @@ func (w *Workspace) layout() {
 	top := fmt.Sprintf("%d%%", p.split)
 	set("splitGrip", "top", "calc("+top+" - 5px)")
 	if p.appearance {
-		top = "calc(100% - 37px)"
+		top = "calc(100% - var(--bar))"
 	} else if p.expanded {
-		top = "37px"
+		top = "var(--bar)"
 	}
 	set("tabs", "top", top)
 	if p.appearance {
-		set("preview", "height", "calc(100% - 74px)")
+		set("preview", "height", "calc(100% - var(--bar) - var(--bar))")
 	} else if p.expanded {
 		set("preview", "height", "1px")
-		set("lower", "top", "74px")
-		set("lower", "height", "calc(100% - 74px)")
+		set("lower", "top", "calc(var(--bar) + var(--bar))")
+		set("lower", "height", "calc(100% - var(--bar) - var(--bar))")
 	} else {
-		set("preview", "height", "calc("+top+" - 37px)")
-		set("lower", "top", "calc("+top+" + 37px)")
-		set("lower", "height", fmt.Sprintf("calc(%d%% - 37px)", 100-p.split))
+		set("preview", "height", "calc("+top+" - var(--bar))")
+		set("lower", "top", "calc("+top+" + var(--bar))")
+		set("lower", "height", fmt.Sprintf("calc(%d%% - var(--bar))", 100-p.split))
 	}
 	if !w.rebuild && !w.repalette {
 		w.Doc.ApplyStyles()

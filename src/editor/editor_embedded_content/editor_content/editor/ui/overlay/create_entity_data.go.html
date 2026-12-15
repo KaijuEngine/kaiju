@@ -2,31 +2,29 @@
 <html data-kaiju-trim-indent>
 <head>
 	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/base.css" />
 	<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
 	<style>
 		body { z-index: 98; }
-		.modalDescription, button.modalButton { font-weight: 600; }
-		.fieldLabel, #nameInput, .folderRow, #error { width: 100%; }
-		.fieldLabel { margin: 16px 0 7px; font-weight: 600; }
-		.folderRow { display: flex; align-items: center; gap: 8px; }
-		#folder { flex: 1; min-width: 0; }
-		#error { margin-top: 12px; color: #FFAA99; line-height: 1.5; overflow-wrap: anywhere; }
+		#error { width: 100%; margin-top: 6px; color: var(--hot); line-height: 1.5; overflow-wrap: anywhere; }
 	</style>
 </head>
 <body>
 	<div class="backdrop"></div>
 	<div class="modal">
-		<div class="modalHeader">
+		<div class="edPanelTitle modalHeader">
 			<h1 class="modalTitle">Create gameplay component</h1>
-			<button class="modalClose" onclick="cancel" title="Close">&#xE5CD;</button>
+			<button class="icon modalClose" onclick="cancel" title="Close">&#xE5CD;</button>
 		</div>
 		<div class="modalFields">
 			<p class="modalDescription">Name your Go component and choose a folder under src.</p>
-			<div class="fieldLabel">Component name</div>
-			<input id="nameInput" class="modalInput" type="text" placeholder="e.g. Spinner" onsubmit="confirm" />
-			<div class="fieldLabel">Folder</div>
-			<div class="folderRow">
-				<input id="folder" class="modalInput" type="text" value="src/gameplay" onsubmit="confirm" />
+			<div class="propertyHeading">Component name</div>
+			<div class="propertyRow">
+				<input id="nameInput" type="text" placeholder="e.g. Spinner" onsubmit="confirm" />
+			</div>
+			<div class="propertyHeading">Folder</div>
+			<div class="propertyRow">
+				<input id="folder" type="text" value="src/gameplay" onsubmit="confirm" />
 				<button class="modalButton" onclick="browse">Browse...</button>
 			</div>
 			<div id="error">Enter a component name such as PlayerController</div>

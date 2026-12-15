@@ -2,23 +2,24 @@
 <html data-kaiju-trim-indent>
 <head>
 	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/base.css" />
 	<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
 	<style>
 		body { z-index: 100; }
-		.modalDescription { margin-bottom: 12px; }
+		.modalDescription { margin-bottom: 6px; }
 		#input { width: 100%; }
 	</style>
 </head>
 <body>
 	<div class="backdrop"></div>
 	<div class="modal">
-		<div class="modalHeader">
+		<div class="edPanelTitle modalHeader">
 			<h1 class="modalTitle">{{.Title}}</h1>
-			<button class="modalClose" onclick="cancel" title="Close">&#xE5CD;</button>
+			<button class="icon modalClose" onclick="cancel" title="Close">&#xE5CD;</button>
 		</div>
 		<div class="modalFields">
 			{{if .Description}}<p class="modalDescription">{{.Description}}</p>{{end}}
-			<input id="input" class="modalInput" type="text" placeholder="{{.Placeholder}}" value="{{.Value}}" onsubmit="confirm" />
+			<input id="input" type="text" placeholder="{{.Placeholder}}" value="{{.Value}}" onsubmit="confirm" />
 		</div>
 		<div class="modalFooter">
 			<button class="modalButton cancel" onclick="cancel">{{.CancelText}}</button>
