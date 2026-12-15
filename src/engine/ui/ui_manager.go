@@ -36,7 +36,7 @@ type Manager struct {
 	modalLayerChanged          bool
 	Host                       *engine.Host
 	Group                      Group
-	pools                      pooling.PoolGroup[UI]
+	pools                      pooling.AtomicPoolGroup[UI] // Parallel layout roots can allocate controls such as scrollbars.
 	itrRoots                   []*UI
 	itrAll                     []*UI
 	updateId                   engine.UpdateId

@@ -2,13 +2,51 @@ package ui
 
 import (
 	"fmt"
+	"sync"
 	"testing"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/pooling"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/windowing"
 )
+
+func TestConcurrentManagerAdd(t *testing.T) {
+	// Independent layout roots can create controls in the same manager.
+	// Cross a pool boundary, then allocate again as the hierarchy does.
+	man := &Manager{Host: &engine.Host{}}
+	man.Host.WorkGroup().Init()
+	const workers = 8
+	const perWorker = pooling.ElementsInPool / workers
+	man.Reserve(pooling.ElementsInPool)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	var allocated [workers][perWorker]*UI
+	for i := range workers {
+		wg.Go(func() {
+			<-start
+			for j := range perWorker {
+				allocated[i][j] = man.Add()
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	next := man.Add()
+	live := make(map[*UI]bool)
+	man.pools.Each(func(elm *UI) { live[elm] = true })
+	if len(live) != pooling.ElementsInPool+1 || !live[next] {
+		t.Fatalf("got %d distinct live elements after filling one pool and adding another element", len(live))
+	}
+	for i := range allocated {
+		for _, elm := range allocated[i] {
+			if !live[elm] {
+				t.Fatal("allocation missing from manager")
+			}
+		}
+	}
+}
 
 func idlePanelManager(t testing.TB, count int) *Manager {
 	host := engine.NewHost("idle panels", nil, assets.NewMockDB(nil))
