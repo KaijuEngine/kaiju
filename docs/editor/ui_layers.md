@@ -16,6 +16,14 @@ Open [UI Studio](ui.md) and choose **Design**. The left dock edits the source tr
 
 **Data** also accepts bindings like `Score {points}` in text fields. Click or drag a scalar field onto a text layer, input or progress bar. Drag a boolean onto a checkbox to bind its checked state or onto another layer to control visibility. Repeated field paths refer to the innermost item. The list of suggestions uses the first sample item. Use **Source** for deeper or uncommon expressions.
 
+## Add an enum with multi-word options
+
+1. In **Design**, open **Data** and scroll to **Declare a field**. Enter `difficulty` in **Name** and select **enum** as the **Type**.
+2. Enter `Easy, Medium, Hard, Hell on Earth` in **Options**. The **Default** dropdown starts on the first option. Choose **Hell on Earth** and click **Add field**.
+3. Select a text layer and click **difficulty / enum** to bind it. The layer displays **Hell on Earth**. To try another option, set `{"difficulty":"Medium"}` in **Source** under **Sample data (JSON)** and click **Apply and preview**.
+
+Studio keeps the selected default when you edit the list if the label still exists. Each option must be unique and nonempty.
+
 ## Arrange and reuse layers
 
 - Click a layer name to select it. Use Shift or Ctrl to toggle membership in a selection. The control at the left folds a subtree. The tag at the right opens its bindings or enters the component.

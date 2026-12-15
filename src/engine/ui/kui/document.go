@@ -39,6 +39,33 @@ type Prop struct {
 	Values  []string `json:"values,omitempty"`
 }
 
+// ParseEnumValues reads comma-separated options, preserving spaces within a
+// label. Declarations without a comma retain the original whitespace syntax.
+func ParseEnumValues(raw string) ([]string, error) {
+	var values []string
+	if strings.Contains(raw, ",") {
+		values = strings.Split(raw, ",")
+	} else {
+		values = strings.Fields(raw)
+	}
+	if len(values) == 0 {
+		return nil, fmt.Errorf("provide at least one enum option")
+	}
+	seen := make(map[string]bool, len(values))
+	for i, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return nil, fmt.Errorf("enum option %d is empty", i+1)
+		}
+		if seen[value] {
+			return nil, fmt.Errorf("duplicate enum option %q", value)
+		}
+		seen[value] = true
+		values[i] = value
+	}
+	return values, nil
+}
+
 type Document struct {
 	Nodes, Styles []*Element
 	Props         []Prop
@@ -197,9 +224,10 @@ func (d *Document) declare(source string, n *Element) error {
 		switch p.Type {
 		case "string", "number", "integer", "bool", "texture", "object", "list":
 		case "enum":
-			p.Values = strings.Fields(a["values"])
-			if len(p.Values) == 0 {
-				return fmt.Errorf("empty enumeration %q", name)
+			var err error
+			p.Values, err = ParseEnumValues(a["values"])
+			if err != nil {
+				return fmt.Errorf("enum %q: %w", name, err)
 			}
 		default:
 			return fmt.Errorf("unknown type %q", p.Type)

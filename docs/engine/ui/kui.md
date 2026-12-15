@@ -72,10 +72,17 @@ not run game handlers.
   hyphens. Use separate, globally unique HTML `id` attributes only where
   needed. Duplicate HTML IDs in expanded content fail compilation.
 - Props accept `string`, `integer`, `number`, `bool`, `texture`, `object`, `list`,
-  or `enum`. Set enum options with `values="small medium large"`. A scalar
+  or `enum`. A scalar
   `default` is optional. Other inputs are required. Data must be JSON
   serializable and object keys are case sensitive. Use JSON field tags on
   Go structs to match your bindings.
+- Separate enum options with commas, as in
+  `<prop name="difficulty" type="enum" values="Easy, Medium, Hard, Hell on Earth" default="Hell on Earth"/>`.
+  Surrounding whitespace is trimmed and internal spaces are preserved. Each
+  option must be nonempty and unique. Defaults and supplied values must match
+  an option exactly, including case. A comma always separates options.
+  Without a comma, KUI reads whitespace-separated options for compatibility
+  with declarations such as `values="small medium large"`.
 - Use `{field}` or `{field.nested}` in text and attributes. A boolean attribute
   such as `disabled="{busy}"` is omitted when false. Names after `if`,
   `repeat` and `by` are plain field paths without braces. CSS stays static.

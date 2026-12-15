@@ -101,6 +101,48 @@ func integrationUIDesign(host *engine.Host) {
 	click("dsTabPaint")
 	shot("paint")
 	click("layerData")
+	field := func(label string) *ui.UI {
+		for _, row := range element("layerRows").Children {
+			if row.HasClass("layerField") && row.UI.IsActive() && row.Children[0].InnerLabel().Text() == label {
+				return row.Children[1].UI
+			}
+		}
+		panic("missing data field " + label)
+	}
+	do(func() {
+		field("Name").ToInput().SetTextWithoutEvent("difficulty")
+		field("Type").ToSelect().PickOptionByLabel("enum")
+	})
+	do(func() { field("Options").ToInput().SetText("Easy, Medium, Hell on Earth") })
+	do(func() {
+		choice := field("Default").ToSelect()
+		if choice.Value() != "Easy" {
+			panic("enum did not select the first option")
+		}
+		choice.PickOptionByLabel("Hell on Earth")
+		field("Options").ToInput().SetText("Easy, Medium, Hell on Earth,")
+	})
+	do(func() { field("Options").ToInput().SetText("Easy, Medium, Hard, Hell on Earth") })
+	do(func() {
+		if field("Default").ToSelect().Value() != "Hell on Earth" {
+			panic("editing options lost the enum default")
+		}
+		for _, row := range element("layerRows").Children {
+			if row.HasClass("layerAction") && row.InnerLabel().Text() == "+ Add field" {
+				row.UI.ExecuteEvent(ui.EventTypeClick)
+				return
+			}
+		}
+		panic("missing Add field")
+	})
+	do(func() {
+		if !strings.Contains(source(), `name="difficulty" type="enum" values="Easy, Medium, Hard, Hell on Earth" default="Hell on Earth"`) {
+			panic("enum declaration failed: " + status())
+		}
+	})
+	wait("Vulkan")
+	click("undo")
+	wait("Vulkan")
 	click("dsTabStyles")
 	shot("styles")
 	do(func() {

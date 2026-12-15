@@ -139,10 +139,13 @@ func (r layerPanel) drag(e *document.Element, drop func(string)) {
 		r.w.status("Drop on a layer or an element on the canvas")
 	})
 }
+func (r layerPanel) labeledRow(kind, label string) *document.Element {
+	row := r.add(kind)
+	row.Children[0].InnerLabel().SetText(label)
+	return row
+}
 func (r layerPanel) field(label, value string, apply func(string)) *ui.Input {
-	row := r.add("Field").Children
-	row[0].InnerLabel().SetText(label)
-	i := row[1].UI.ToInput()
+	i := r.labeledRow("Field", label).Children[1].UI.ToInput()
 	i.SetTextWithoutEvent(value)
 	if apply != nil {
 		commit := func() {
@@ -151,21 +154,24 @@ func (r layerPanel) field(label, value string, apply func(string)) *ui.Input {
 				apply(value)
 			}
 		}
-		row[1].UI.AddEvent(ui.EventTypeSubmit, commit)
-		row[1].UI.AddEvent(ui.EventTypeBlur, commit)
+		i.Base().AddEvent(ui.EventTypeSubmit, commit)
+		i.Base().AddEvent(ui.EventTypeBlur, commit)
 	}
 	return i
 }
 func (r layerPanel) choose(label string, opts []string, value string) *ui.Select {
-	row := r.add("Select").Children
-	row[0].InnerLabel().SetText(label)
-	s := row[1].UI.ToSelect()
+	s := r.labeledRow("Select", label).Children[1].UI.ToSelect()
+	setLayerOptions(s, opts, value)
+	return s
+}
+func setLayerOptions(s *ui.Select, opts []string, value string) {
 	s.ClearOptions()
 	for _, opt := range opts {
 		s.AddOption(opt, opt)
 	}
-	s.PickOptionWithoutEvent(max(0, slices.Index(opts, value)))
-	return s
+	if len(opts) > 0 {
+		s.PickOptionWithoutEvent(max(0, slices.Index(opts, value)))
+	}
 }
 
 func (w *UIWorkspace) newLayerKey(base string) string { return authoring.StudioKey(w.tree, base) }

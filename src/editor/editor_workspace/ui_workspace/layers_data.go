@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/kui"
 )
 
@@ -122,17 +123,59 @@ func (r layerPanel) data() {
 		b := r.button(field.path+"   /   "+field.kind, func() { add(w.primary()) })
 		r.drag(b, add)
 	}
+	r.fieldDeclaration()
+}
+
+func (r layerPanel) fieldDeclaration() {
 	r.title("Declare a field")
 	name := r.field("Name", "", nil)
 	kind := r.choose("Type", []string{"string", "integer", "number", "bool", "texture", "object", "list", "enum"}, "string")
-	value := r.field("Default", "", nil)
-	r.hint("Use an asset ID for textures. Enter enum options separated by spaces.")
+	valueRow := r.labeledRow("Field", "Default")
+	optionsRow := r.labeledRow("Field", "Options")
+	options := optionsRow.Children[1].UI.ToInput()
+	defaultRow := r.labeledRow("Select", "Default")
+	choice := defaultRow.Children[1].UI.ToSelect()
+	hint := r.add("Hint").InnerLabel()
+	const example = "Separate options with commas, e.g. Easy, Very Hard"
+	enumHint := example
+	choice.SetDisabled(true)
+	updateType := func() {
+		enum := kind.Value() == "enum"
+		valueRow.UI.SetVisibility(!enum)
+		optionsRow.UI.SetVisibility(enum)
+		defaultRow.UI.SetVisibility(enum)
+		if enum {
+			hint.SetText(enumHint)
+		} else {
+			hint.SetText("Use an asset ID for textures.")
+		}
+	}
+	kind.Base().AddEvent(ui.EventTypeChange, updateType)
+	updateType()
+
+	// Keep an explicit choice through intermediate edits such as a trailing comma.
+	var preferred string
+	choice.Base().AddEvent(ui.EventTypeChange, func() { preferred = choice.Value() })
+	options.Base().AddEvent(ui.EventTypeChange, func() {
+		values, err := kui.ParseEnumValues(options.Text())
+		enumHint = example
+		if err != nil && options.Text() != "" {
+			enumHint = err.Error()
+		}
+		hint.SetText(enumHint)
+		choice.SetDisabled(err != nil)
+		setLayerOptions(choice, values, preferred)
+	})
 	r.button("+ Add field", func() {
-		w.declareField(strings.TrimSpace(name.Text()), kind.Value(), value.Text())
+		value := valueRow.Children[1].UI.ToInput().Text()
+		if kind.Value() == "enum" {
+			value = choice.Value()
+		}
+		r.w.declareField(strings.TrimSpace(name.Text()), kind.Value(), value, options.Text())
 	})
 }
 
-func (w *UIWorkspace) declareField(name, kind, value string) {
+func (w *UIWorkspace) declareField(name, kind, value, options string) {
 	decl := `<prop name="` + html.EscapeString(name) + `" type="` + html.EscapeString(kind) + `"`
 	before := w.sample.Text()
 	switch kind {
@@ -152,13 +195,12 @@ func (w *UIWorkspace) declareField(name, kind, value string) {
 		}
 	default:
 		if kind == "enum" {
-			opts := strings.Fields(value)
-			if len(opts) == 0 {
-				w.status("Provide enum options in Default")
+			opts, err := kui.ParseEnumValues(options)
+			if err != nil {
+				w.status(err.Error())
 				return
 			}
-			decl += ` values="` + html.EscapeString(value) + `"`
-			value = opts[0]
+			decl += ` values="` + html.EscapeString(strings.Join(opts, ", ")) + `"`
 		}
 		if value == "" {
 			switch kind {

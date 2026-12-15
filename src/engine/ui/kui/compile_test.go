@@ -118,6 +118,48 @@ func TestComponentExpansion(t *testing.T) {
 	}
 }
 
+func TestEnumOptions(t *testing.T) {
+	const source = `<kui version="1">
+	<prop name="difficulty" type="enum" values=" Easy,Medium , Hard,  Hell on Earth " default="Hell on Earth"/>
+	<body key="root">{difficulty}</body></kui>`
+	doc, err := Parse(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.Props[0].Values; !slices.Equal(got, []string{"Easy", "Medium", "Hard", "Hell on Earth"}) {
+		t.Fatal(got)
+	}
+	for _, value := range []string{"Hell on Earth", "Medium"} {
+		data := map[string]any{}
+		if value == "Medium" {
+			data["difficulty"] = value
+		}
+		result, err := Compile(source, data, nil)
+		if err != nil || !strings.Contains(result.HTML, ">"+value+"</body>") {
+			t.Fatal(result, err)
+		}
+	}
+	if _, err := Compile(source, map[string]any{"difficulty": "Hell"}, nil); err == nil {
+		t.Fatal("accepted part of an enum option")
+	}
+	if _, err := Parse(strings.Replace(source, `default="Hell on Earth"`, `default="hell on earth"`, 1)); err == nil {
+		t.Fatal("accepted an undeclared default")
+	}
+	for _, raw := range []string{"", "  ", ",Easy", "Easy, ", "Easy, ,Hard", "Easy, Easy ", "Easy Easy"} {
+		if _, err := ParseEnumValues(raw); err == nil {
+			t.Errorf("accepted invalid options %q", raw)
+		}
+	}
+	for raw, want := range map[string][]string{
+		" Easy\tMedium  Hard ": {"Easy", "Medium", "Hard"},
+		"Easy, Very  Hard":     {"Easy", "Very  Hard"},
+	} {
+		if got, err := ParseEnumValues(raw); err != nil || !slices.Equal(got, want) {
+			t.Errorf("options %q: got %q, %v", raw, got, err)
+		}
+	}
+}
+
 func TestBindingsEscapingAndValidation(t *testing.T) {
 	source := `<kui version="1">
     <prop name="flag" type="bool" default="false"/>
