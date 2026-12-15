@@ -706,23 +706,30 @@ func (w *ContentWorkspace) clickDelete(*document.Element) {
 	})
 }
 
-func (w *ContentWorkspace) removeContentView(id []string) {
+func (w *ContentWorkspace) removeContentView(ids []string) {
 	if len(w.selectedContent) > 0 {
 		w.clearSelection()
 	}
 	defer tracing.NewRegion("ContentWorkspace.removeContentView").End()
-	for i := range id {
-		if elm, ok := w.Doc.GetElementById(id[i]); ok {
-			w.Doc.RemoveElementWithoutApplyStyles(elm)
-		}
-		for _, entry := range w.Doc.GetElementsByGroup("entry") {
-			if entry.Attribute("data-parent-id") == id[i] {
-				w.Doc.RemoveElementWithoutApplyStyles(entry)
-			}
-		}
-	}
+	removeContentEntries(w.Doc.GetElementsByGroup("entry"), ids, w.Doc.RemoveElementWithoutApplyStyles)
 	w.refreshFilters()
 	w.runFilter()
+}
+
+func removeContentEntries(entries []*document.Element, ids []string, remove func(*document.Element)) {
+	targets := klib.NewSet[string]()
+	for _, id := range ids {
+		if id != "" {
+			targets.Add(id)
+		}
+	}
+	// Both the asset and its submeshes carry the same content ID. The group
+	// is a live slice that shrinks in place on removal, so visit it backwards.
+	for _, entry := range slices.Backward(entries) {
+		if targets.Contains(entry.Attribute("data-content-id")) {
+			remove(entry)
+		}
+	}
 }
 
 func (w *ContentWorkspace) completeDeleteOfSelectedContent() {
