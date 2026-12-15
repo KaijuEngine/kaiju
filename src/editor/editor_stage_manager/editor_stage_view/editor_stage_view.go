@@ -7,11 +7,11 @@
 package editor_stage_view
 
 import (
-	"kaijuengine.com/rendering/lighting"
 	"log/slog"
 	"weak"
 
 	"kaijuengine.com/editor/editor_controls"
+	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view/select_tool"
@@ -22,24 +22,26 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
-	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/lighting"
 )
 
 type StageView struct {
 	lightingStage    string
 	SavedLighting    lighting.Config
 	OnLightingChange func(lighting.Config, bool)
+	OnOpenDisplay    func()
 	host             *engine.Host
 	camera           editor_controls.EditorCamera
-	gridTransform    matrix.Transform
-	gridShader       *shader_data_registry.ShaderDataGrid
-	gridVisible      bool
+	settings         *editor_settings.Settings
+	display          rendering.ViewportDisplay
+	displayContext   displayContext
 	manager          editor_stage_manager.StageManager
 	transformTool    transform_tools.TransformTool
 	vertexSnap       VertexSnapTool
 	selectTool       select_tool.SelectTool
 	stagePicking     StagePicking
+	markerTip        markerTooltip
 	transformMan     TransformationManager
 	toolOwner        ViewportToolOwner
 	stageViewports   []stageRenderViewport
@@ -146,15 +148,22 @@ func (v *StageView) Initialize(host *engine.Host, ed EditorStageViewWorkspaceInt
 	v.manager.Initialize(host, ed.History(), ed)
 	v.host = host
 	host.OnClose.Add(v.StopInteractiveTool)
-	v.gridVisible = ed.Settings().ShowGrid
+	v.settings = ed.Settings()
+	v.display = v.SavedViewportDisplay()
+	v.manager.SetMarkerDisplay(v.display)
 	v.manager.NewStage()
 	v.transformTool.Initialize(host, v, ed.History(), &ed.Settings().Snapping)
 	v.transformMan.Initialize(v, ed.History(), ed.Settings())
 	v.vertexSnap.Initialize(host, v, &v.transformMan)
 	v.selectTool.Init(host, v)
 	v.stagePicking.Initialize(v)
-	v.createViewportGrid()
-	v.applyGridVisibility()
+	// The grid is composited after shading. Keep the world attachments live
+	// even before the first entity is placed in an empty viewport.
+	if base, err := host.MaterialCache().Material(assets.MaterialDefinitionBasic); err == nil {
+		host.Drawings.RequireWorldPass(base)
+	} else {
+		slog.Error("failed to initialize viewport world pass", "error", err)
+	}
 	v.setupCamera(ed)
 	v.setupStageViewports(&ed.Settings().EditorCamera)
 	// Data binding visualizers
@@ -171,41 +180,19 @@ func (v *StageView) Open() {
 	defer tracing.NewRegion("StageView.Open").End()
 	v.open = true
 	v.syncStageViewport()
-	v.applyGridVisibility()
 }
 
 func (v *StageView) Close() {
 	defer tracing.NewRegion("StageView.Close").End()
 	v.StopInteractiveTool()
 	v.open = false
+	v.hideMarkerHover()
 	v.hideCameraPreview()
 	v.disableStageRenderViews()
 	v.stagePicking.Close()
 	v.restoreDefaultRenderView()
-	if v.gridShader != nil {
-		v.gridShader.Deactivate()
-	}
-}
-
-// IsGridVisible returns whether the editor viewport grid is currently shown.
-func (v *StageView) IsGridVisible() bool { return v.gridVisible }
-
-// SetGridVisible toggles the editor viewport grid. The change is applied
-// immediately to the live drawing; persistence is the caller's responsibility.
-func (v *StageView) SetGridVisible(visible bool) {
-	v.gridVisible = visible
-	v.applyGridVisibility()
-}
-
-func (v *StageView) applyGridVisibility() {
-	if v.gridShader == nil {
-		return
-	}
-	if v.gridVisible {
-		v.gridShader.Activate()
-	} else {
-		v.gridShader.Deactivate()
-	}
+	v.displayContext = otherDisplay
+	v.OnOpenDisplay = nil
 }
 
 // Update will update the stage view and return `true` if the view is taking
@@ -220,7 +207,7 @@ func (v *StageView) Update(deltaTime float64, proj *project.Project) bool {
 	}
 	v.syncCameraPreview()
 	v.stagePicking.Update()
-	v.gridTransform.ResetDirty()
+	v.updateMarkerHover()
 	if v.toolOwner != nil && v.host.Window.Keyboard.KeyDown(hid.KeyboardKeyEscape) {
 		v.StopInteractiveTool()
 	}
@@ -235,7 +222,6 @@ func (v *StageView) Update(deltaTime float64, proj *project.Project) bool {
 		return true
 	}
 	if v.activeCamera().Update(v.host, deltaTime) {
-		v.updateGridPosition()
 		v.transformTool.Cancel()
 		v.selectTool.Cancel()
 		return true
@@ -249,6 +235,7 @@ func (v *StageView) SetCameraMode(mode editor_controls.EditorCameraMode) {
 	defer tracing.NewRegion("StageView.SetCameraMode").End()
 	v.activeCamera().SetMode(mode, v.host)
 	v.bindActiveViewportCamera()
+	v.refreshViewportDisplay()
 }
 
 func (v *StageView) FocusSelection() bool {
@@ -303,74 +290,13 @@ func (v *StageView) CanUseTransformToolKeybinding() bool {
 	return true
 }
 
-func (v *StageView) updateGridPosition() {
-	defer tracing.NewRegion("StageView.updateGridPosition").End()
-	cam := v.host.PrimaryCamera()
-	camPos := cam.Position()
-	switch v.activeCamera().Mode() {
-	case editor_controls.EditorCameraMode2d, editor_controls.EditorCameraModeFront:
-		v.gridTransform.SetPosition(matrix.NewVec3(
-			matrix.Floor(camPos.X()), matrix.Floor(camPos.Y()), -cam.FarPlane()*0.45))
-	case editor_controls.EditorCameraModeSide, editor_controls.EditorCameraModeLeft,
-		editor_controls.EditorCameraModeRight:
-		v.gridTransform.SetPosition(matrix.NewVec3(
-			cam.FarPlane()*0.45, matrix.Floor(camPos.Y()), matrix.Floor(camPos.Z())))
-	case editor_controls.EditorCameraMode3d, editor_controls.EditorCameraModeTop:
-		v.gridTransform.SetPosition(matrix.NewVec3(
-			matrix.Floor(camPos.X()), 0, matrix.Floor(camPos.Z())))
-	}
-}
-
-func (v *StageView) createViewportGrid() {
-	defer tracing.NewRegion("StageView.createViewportGrid").End()
-	const gridCount = 100
-	const halfGridCount = gridCount / 2
-	material, err := v.host.MaterialCache().Material(assets.MaterialDefinitionGrid)
-	if err != nil {
-		slog.Error("failed to load the grid material", "error", err)
-		return
-	}
-	points := make([]matrix.Vec3, 0, gridCount*4)
-	for i := -halfGridCount; i <= halfGridCount; i++ {
-		fi := float32(i)
-		points = append(points, matrix.NewVec3(fi, 0, -halfGridCount))
-		points = append(points, matrix.NewVec3(fi, 0, halfGridCount))
-		points = append(points, matrix.NewVec3(-halfGridCount, 0, fi))
-		points = append(points, matrix.NewVec3(halfGridCount, 0, fi))
-	}
-	grid := rendering.NewMeshGrid(v.host.MeshCache(), "viewport_grid",
-		points, matrix.Color{0.5, 0.5, 0.5, 1})
-	v.gridTransform.Initialize(v.host.WorkGroup())
-	sd := shader_data_registry.Create(material.Shader.DrawInstanceDataName())
-	v.gridShader = sd.(*shader_data_registry.ShaderDataGrid)
-	v.gridShader.Color = matrix.NewColor(0.5, 0.5, 0.5, 1)
-	v.host.Drawings.AddDrawing(rendering.Drawing{
-		Material:   material,
-		Mesh:       grid,
-		ShaderData: v.gridShader,
-		Transform:  &v.gridTransform,
-		Layer:      rendering.RenderLayerEditor,
-		ViewCuller: &v.host.Cameras.Primary,
-	})
-	v.gridTransform.ResetDirty()
-}
-
 func (v *StageView) setupCamera(ed EditorStageViewWorkspaceInterface) {
 	defer tracing.NewRegion("StageView.setupCamera").End()
 	pjs := &ed.Project().Settings
 	v.camera.OnModeChange.Add(func(mode editor_controls.EditorCameraMode) {
-		switch mode {
-		case editor_controls.EditorCameraMode3d:
-			// Identity matrix is fine
-			v.gridShader.Color.SetA(1)
-			v.gridTransform.SetRotation(matrix.Vec3Zero())
-			pjs.EditorSettings.CameraMode = editor_controls.EditorCameraMode3d
-		case editor_controls.EditorCameraMode2d:
-			v.gridShader.Color.SetA(0)
-			v.gridTransform.SetRotation(matrix.NewVec3(90, 0, 0))
-			pjs.EditorSettings.CameraMode = editor_controls.EditorCameraMode2d
+		if mode == editor_controls.EditorCameraMode3d || mode == editor_controls.EditorCameraMode2d {
+			pjs.EditorSettings.CameraMode = mode
 		}
-		v.updateGridPosition()
 		if err := pjs.Save(ed.ProjectFileSystem()); err != nil {
 			slog.Error("there was an error saving the project settings during setupCamera", "error", err)
 		}

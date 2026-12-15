@@ -306,6 +306,20 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 		ed := l.ed
 		m := ed.stageView.Manager()
 		switch name {
+		case "viewport.display", "viewport.configure":
+			view := &ed.stageView
+			state := automation.ViewportState{Configured: view.ViewportDisplay(), Saved: view.SavedViewportDisplay(), Lighting: view.IsLighting()}
+			if name == "viewport.display" {
+				return state, nil
+			}
+			if before, ok := args["before"].(automation.ViewportState); !ok || before != state {
+				return nil, errors.New("viewport changed while script ran, inspect and retry")
+			}
+			display, ok := args["display"].(rendering.ViewportDisplay)
+			if !ok {
+				return nil, errors.New("invalid viewport display")
+			}
+			return true, view.SetViewportDisplay(display)
 		case "render.configure":
 			if !reflect.DeepEqual(args["before"], ed.host.LightingProfiles) {
 				return nil, errors.New("lighting changed while script ran, inspect and retry")
@@ -463,7 +477,7 @@ func (l *liveAdapter) Capture(ctx context.Context, a session.Args) (mcp.Result, 
 	if target != "viewport" && target != "ui" {
 		return mcp.Result{}, errors.New("choose editor, viewport, ui, studio or vfx")
 	}
-	if target == "ui" && a["settle"] == nil {
+	if a["settle"] == nil {
 		a["settle"] = 3
 	}
 	a["target"] = "window"

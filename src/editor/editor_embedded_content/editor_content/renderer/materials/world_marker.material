@@ -1,0 +1,1 @@
+{"Name":"world_marker","Shader":"world_marker.shader","RenderPass":"gizmo_overlay.renderpass","ShaderPipeline":"world_marker.shaderpipeline","Textures":[{"Texture":"world_markers.png","Filter":"Linear"}]}

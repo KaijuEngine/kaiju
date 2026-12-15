@@ -36,11 +36,15 @@ func (g *GPUDevice) DrawView(renderPass *RenderPass, drawings []ShaderDraw, ligh
 }
 
 func (g *GPUDevice) BlitTargets(passes []*RenderPass) {
+	g.blitViewTargets(passes, RenderViewFrame{})
+}
+
+func (g *GPUDevice) blitViewTargets(passes []*RenderPass, view RenderViewFrame) {
 	defer tracing.NewRegion("GPUDevice.BlitTargets").End()
 	if !g.LogicalDevice.SwapChain.IsValid() {
 		return
 	}
-	g.blitTargetsImpl(passes)
+	g.blitTargetsImpl(passes, view)
 }
 
 func (g *GPUDevice) BlitTargetsToRenderTarget(passes []*RenderPass, target *RenderTarget, view RenderViewFrame) {

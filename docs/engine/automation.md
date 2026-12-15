@@ -79,6 +79,43 @@ Each execute call uses a fresh restricted Lua VM. Scripts can grow a stage to 10
 
 Saving, building and launching through the editor require separate grants. Editor builds save the stage first, so they also need the save grant. Launch actions require all three. Switching workspaces can write settings and requires the save grant. The editor locks the project against simultaneous headless writes. A stale offline save reports a conflict. Reopen the stage and reapply the change after inspection.
 
+### Viewport display
+
+Check `kaiju.supports("viewport.display")` in attached and headless sessions. The separate `viewport` capability covers live camera, selection and picking operations.
+
+```lua
+local v = kaiju.viewport
+v.preset("modeling")
+v.configure{
+    grid={scale="fixed", spacing=0.5, contrast="light", opacity=0.55},
+    markers={size=28, occlusion="ghost", cameras=false},
+    environment={background="custom", color={0.12,0.16,0.20}},
+    helpers=true
+}
+return v.display()
+```
+
+Each call returns `configured`, `effective` and `lighting`. In Lighting, the grid and markers stay editable while the workspace shows the authored environment. Returning to Stage restores the configured environment. A patch changes only supplied fields. The changes last for the session without altering stage history, artist preferences, lighting profiles or exported games. In an attached editor, submit display changes separately from stage or asset edits.
+
+| Setting | Values |
+| --- | --- |
+| `grid` | `visible`, `axes`, `contrast` (auto, light, dark, custom), `color` (RGB 0–1), `opacity` and `axisOpacity` (0–1) |
+| Grid spacing and weight | `scale` (adaptive, fixed, snap), positive `spacing`, `majorDivisions` (2–100), `thickness` (0.5–3) |
+| `environment` | `background` (sky, neutral, custom, hidden), `color` (RGB 0–1), `brightness` (0–2), `fog`, `shafts`, `cameraEffects` |
+| `markers` | `enabled`, `lights`, `cameras`, `effects` (all default to true), `size` (12–96 logical pixels, default 24), `occlusion` (ghost, visible, occluded) |
+| `helpers` | Boolean toggle for editor helpers, including markers |
+
+For [world markers](../editor/settings.md#world-markers) behind geometry, `"ghost"` fades the icon, `"visible"` keeps it visible and `"occluded"` hides it. Turning off `helpers` hides all markers and preserves their individual settings.
+
+`viewport.preset("editing")` returns to the adaptive grid with authored lighting. `"modeling"` uses a neutral background and disables fog, shafts and camera effects. `"production"` hides the grid and helpers. `viewport.reset()` restores the artist's saved display in an attached editor and editing defaults headlessly.
+
+Run the [viewport example](../examples/automation/viewport.lua) with a fresh PNG path. Omit `--out` to check the settings without rendering.
+
+```powershell
+& $kaiju run docs/examples/automation/viewport.lua --project $project --target viewport --out work.png
+& $kaiju render --project $project --target production --out clean.png
+```
+
 ### Custom shader properties
 
 For a mesh using a [custom shader](../editor/shading.md), `e:describe()`
@@ -428,9 +465,9 @@ Use MCP `capture` or include `capture` options alongside `script` in `execute`. 
 
 | Session | Capture targets |
 | --- | --- |
-| Editor | `editor` for the window or `viewport` for the stage area. Open Stage for a viewport capture. Use `ui` after `kaiju.ui.preview{}` for the cropped UI preview. |
+| Editor | `editor` for the window or `viewport` for the live Stage or Lighting area. Use `ui` after `kaiju.ui.preview{}` for the cropped UI preview. |
 | Instrumented game | `game` for a presented frame. |
-| Headless Vulkan scene | `production` runs the scene renderer with PBR materials and directional shadows on a hidden desktop surface. See [Lighting](lighting.md) for limits and timing options. |
+| Vulkan scene | `production` renders the stage snapshot with authored lighting on a hidden desktop surface, free of viewport adjustments. It accepts an explicit camera or automatically frames the scene, even when attached. Headless `viewport` uses the same renderer with the session display, [world markers](world_markers.md), XZ grid and a one-unit snap increment. Headless scenes omit transform gizmos. See [Lighting](lighting.md) for limits and timing options. |
 | Headless | `geometry`, `material`, `object_ids`, `normals`, `wireframe`, `depth` or `lighting`. Choose `width` and `height` from 1 to 2048, `camera` by ID or name, or `eye` and `lookAt` vectors. A named `variation` can be rendered before acceptance. |
 
 Windowless previews use Vulkan compute to rasterize project mesh triangles and basic colors. The response lists visible IDs, pixel bounds and object indices. The `object_ids` image encodes indices in RGB, least significant byte first. `lighting` shows a neutral directional light. Use `material` to sample the first texture with a color tint and basic lighting. Supply `time` in seconds to sample transform timelines on a temporary stage copy for any headless pass. These previews omit skeletal deformation, shadows and custom shader evaluation. Triangles crossing the camera plane can disappear. Use a live capture for final appearance.

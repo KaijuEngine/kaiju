@@ -99,13 +99,14 @@ func (p *StagePicking) Update() {
 
 func (p *StagePicking) RequestClick(point matrix.Vec2, mode editor_stage_manager.SelectionMode, ray geometry.Ray) bool {
 	defer tracing.NewRegion("StagePicking.RequestClick").End()
-	return p.request(stagePickingRequest{
+	req := stagePickingRequest{
 		kind:         stagePickingRequestClick,
 		point:        point,
 		viewportSize: p.view.ViewportSize(),
 		mode:         mode,
 		ray:          ray,
-	})
+	}
+	return p.request(req) || p.tryMarker(req)
 }
 
 func (p *StagePicking) RequestBox(area matrix.Vec4, mode editor_stage_manager.SelectionMode) bool {
@@ -318,6 +319,21 @@ func (p *StagePicking) requestRegion(req stagePickingRequest, texWidth, texHeigh
 	}
 }
 
+// A marker has no world BVH. If GPU picking isn't available, use the same
+// screen-space test as hover before trying the geometry ray.
+func (p *StagePicking) tryMarker(req stagePickingRequest) bool {
+	if p.view == nil || p.view.host == nil {
+		return false
+	}
+	point := matrix.Vec2{req.point.X(), req.viewportSize.Y() - req.point.Y()}
+	e := p.view.manager.MarkerAtPoint(p.view.activeCamera().Camera(), point)
+	if e == nil {
+		return false
+	}
+	p.view.manager.SelectEntities([]*editor_stage_manager.StageEntity{e}, req.mode)
+	return true
+}
+
 func (p *StagePicking) fallback(req stagePickingRequest) {
 	if p.view == nil {
 		return
@@ -326,6 +342,9 @@ func (p *StagePicking) fallback(req stagePickingRequest) {
 	case stagePickingRequestBox:
 		p.view.manager.TryBoxSelectWithMode(req.area, req.mode)
 	default:
+		if p.tryMarker(req) {
+			return
+		}
 		switch req.mode {
 		case editor_stage_manager.SelectionModeAppend:
 			p.view.manager.TryAppendSelect(req.ray)

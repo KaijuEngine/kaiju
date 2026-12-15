@@ -242,14 +242,15 @@ func (ed *Editor) CreateHtmlUiFile(name string) {
 // the live stage view if one is initialized.
 func (ed *Editor) SetGridVisible(visible bool) {
 	defer tracing.NewRegion("Editor.SetGridVisible").End()
+	ed.stageView.SetGridVisible(visible)
 	if ed.settings.ShowGrid == visible {
 		return
 	}
 	ed.settings.ShowGrid = visible
+	ed.settings.ViewportGrid.Visible = visible
 	if err := ed.settings.Save(); err != nil {
 		slog.Error("failed to save editor settings after grid toggle", "error", err)
 	}
-	ed.stageView.SetGridVisible(visible)
 }
 
 func (ed *Editor) CreateCssStylesheetFile(name string) {

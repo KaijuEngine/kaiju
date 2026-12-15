@@ -439,21 +439,6 @@
     "set 0 binding 0 uniform buffer x1 [0,16224) {0:mat4/m16 64:mat4/m16 128:mat4/m16 192:mat4/m16 256:vec4 272:vec3 284:float 288:vec2 296:int 300:uint 304:vec4 320:[20]{0:[6]mat4/a64/m16 384:vec3 400:vec3}/a416 8640:[20]{0:vec3 12:float 16:vec3 28:float 32:vec3 44:float 48:vec3 60:float 64:vec3 76:float 80:float 84:float 88:float 92:int 96:int 100:float}/a112 10880:vec4 10896:vec4 10912:vec4 10928:vec4 10944:vec4 10960:vec4 10976:vec4 10992:[8]uvec4/a16 11120:[2]vec4/a16 11152:vec4 11168:vec4 11184:vec4 11200:vec4 11216:[2]vec4/a16 11248:[2]vec4/a16 11280:[144]uvec4/a16 13584:[32]uvec4/a16 14096:vec4 14112:vec4 14128:vec4 14144:[4]vec4/a16 14208:[4]vec4/a16 14272:[32]vec4/a16 14784:[32]vec4/a16 15296:vec4 15312:vec4 15328:vec4 15344:vec4 15360:[54]uvec4/a16}",
     "vert main 0x0x0"
   ],
-  "editor_gizmo_pick.vert.spv": [
-    "in 0+1 vec3",
-    "in 1+1 vec3",
-    "in 12+1 uint",
-    "in 2+1 vec4",
-    "in 3+1 vec2",
-    "in 4+1 vec4",
-    "in 5+1 ivec4",
-    "in 6+1 vec4",
-    "in 7+1 vec3",
-    "in 8+4 mat4",
-    "out 0+1 uint",
-    "set 0 binding 0 uniform buffer x1 [0,16224) {0:mat4/m16 64:mat4/m16 128:mat4/m16 192:mat4/m16 256:vec4 272:vec3 284:float 288:vec2 296:int 300:uint 304:vec4 320:[20]{0:[6]mat4/a64/m16 384:vec3 400:vec3}/a416 8640:[20]{0:vec3 12:float 16:vec3 28:float 32:vec3 44:float 48:vec3 60:float 64:vec3 76:float 80:float 84:float 88:float 92:int 96:int 100:float}/a112 10880:vec4 10896:vec4 10912:vec4 10928:vec4 10944:vec4 10960:vec4 10976:vec4 10992:[8]uvec4/a16 11120:[2]vec4/a16 11152:vec4 11168:vec4 11184:vec4 11200:vec4 11216:[2]vec4/a16 11248:[2]vec4/a16 11280:[144]uvec4/a16 13584:[32]uvec4/a16 14096:vec4 14112:vec4 14128:vec4 14144:[4]vec4/a16 14208:[4]vec4/a16 14272:[32]vec4/a16 14784:[32]vec4/a16 15296:vec4 15312:vec4 15328:vec4 15344:vec4 15360:[54]uvec4/a16}",
-    "vert main 0x0x0"
-  ],
   "editor_pick.frag.spv": [
     "frag main 0x0x0",
     "in 0+1 uint",
@@ -1105,27 +1090,6 @@
     "set 0 binding 0 uniform buffer x1 [0,16224) {0:mat4/m16 64:mat4/m16 128:mat4/m16 192:mat4/m16 256:vec4 272:vec3 284:float 288:vec2 296:int 300:uint 304:vec4 320:[20]{0:[6]mat4/a64/m16 384:vec3 400:vec3}/a416 8640:[20]{0:vec3 12:float 16:vec3 28:float 32:vec3 44:float 48:vec3 60:float 64:vec3 76:float 80:float 84:float 88:float 92:int 96:int 100:float}/a112 10880:vec4 10896:vec4 10912:vec4 10928:vec4 10944:vec4 10960:vec4 10976:vec4 10992:[8]uvec4/a16 11120:[2]vec4/a16 11152:vec4 11168:vec4 11184:vec4 11200:vec4 11216:[2]vec4/a16 11248:[2]vec4/a16 11280:[144]uvec4/a16 13584:[32]uvec4/a16 14096:vec4 14112:vec4 14128:vec4 14144:[4]vec4/a16 14208:[4]vec4/a16 14272:[32]vec4/a16 14784:[32]vec4/a16 15296:vec4 15312:vec4 15328:vec4 15344:vec4 15360:[54]uvec4/a16}",
     "vert main 0x0x0"
   ],
-  "unlit_ed_gizmo.vert.spv": [
-    "in 0+1 vec3",
-    "in 1+1 vec3",
-    "in 12+1 vec4",
-    "in 13+1 vec4",
-    "in 14+1 uint",
-    "in 2+1 vec4",
-    "in 3+1 vec2",
-    "in 4+1 vec4",
-    "in 5+1 ivec4",
-    "in 6+1 vec4",
-    "in 7+1 vec3",
-    "in 8+4 mat4",
-    "out 0+1 vec4",
-    "out 1+1 vec2",
-    "out 2+1 uint",
-    "out 3+1 vec3",
-    "out 4+1 vec3",
-    "set 0 binding 0 uniform buffer x1 [0,16224) {0:mat4/m16 64:mat4/m16 128:mat4/m16 192:mat4/m16 256:vec4 272:vec3 284:float 288:vec2 296:int 300:uint 304:vec4 320:[20]{0:[6]mat4/a64/m16 384:vec3 400:vec3}/a416 8640:[20]{0:vec3 12:float 16:vec3 28:float 32:vec3 44:float 48:vec3 60:float 64:vec3 76:float 80:float 84:float 88:float 92:int 96:int 100:float}/a112 10880:vec4 10896:vec4 10912:vec4 10928:vec4 10944:vec4 10960:vec4 10976:vec4 10992:[8]uvec4/a16 11120:[2]vec4/a16 11152:vec4 11168:vec4 11184:vec4 11200:vec4 11216:[2]vec4/a16 11248:[2]vec4/a16 11280:[144]uvec4/a16 13584:[32]uvec4/a16 14096:vec4 14112:vec4 14128:vec4 14144:[4]vec4/a16 14208:[4]vec4/a16 14272:[32]vec4/a16 14784:[32]vec4/a16 15296:vec4 15312:vec4 15328:vec4 15344:vec4 15360:[54]uvec4/a16}",
-    "vert main 0x0x0"
-  ],
   "unlit_transparent_unlit.frag.spv": [
     "frag main 0x0x0",
     "in 0+1 vec4",
@@ -1390,6 +1354,24 @@
     "set 0 binding 1 storage buffer x1 read=true write=true [0,32) {0:uint 4:uint 8:uint 12:uint 16:uint 32:[]{0:vec4 16:vec4 32:vec4 48:vec4}/a64} runtime=32/64",
     "set 0 binding 2 storage buffer x1 read=true write=true [0,0) {0:[]{0:uvec4 16:vec3 28:uint 32:vec3 44:uint}/a48} runtime=0/48"
   ],
+  "viewport_combine.frag.spv": [
+    "frag main 0x0x0",
+    "in 0+1 vec4",
+    "in 1+1 vec2",
+    "out 0+1 vec4",
+    "set 0 binding 0 uniform buffer x1 [0,16288) {0:mat4/m16 64:mat4/m16 128:mat4/m16 192:mat4/m16 256:vec4 272:vec3 284:float 288:vec2 296:int 300:uint 304:vec4 320:[20]{0:[6]mat4/a64/m16 384:vec3 400:vec3}/a416 8640:[20]{0:vec3 12:float 16:vec3 28:float 32:vec3 44:float 48:vec3 60:float 64:vec3 76:float 80:float 84:float 88:float 92:int 96:int 100:float}/a112 10880:vec4 10896:vec4 10912:vec4 10928:vec4 10944:vec4 10960:vec4 10976:vec4 10992:[8]uvec4/a16 11120:[2]vec4/a16 11152:vec4 11168:vec4 11184:vec4 11200:vec4 11216:[2]vec4/a16 11248:[2]vec4/a16 11280:[144]uvec4/a16 13584:[32]uvec4/a16 14096:vec4 14112:vec4 14128:vec4 14144:[4]vec4/a16 14208:[4]vec4/a16 14272:[32]vec4/a16 14784:[32]vec4/a16 15296:vec4 15312:vec4 15328:vec4 15344:vec4 15360:[54]uvec4/a16 16224:vec4 16240:vec4 16256:vec4 16272:vec4}",
+    "set 0 binding 1 combined image sampler x3[3] 2D",
+    "set 0 binding 9 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4"
+  ],
+  "viewport_combine_distortion.frag.spv": [
+    "frag main 0x0x0",
+    "in 0+1 vec4",
+    "in 1+1 vec2",
+    "out 0+1 vec4",
+    "set 0 binding 0 uniform buffer x1 [0,16288) {0:mat4/m16 64:mat4/m16 128:mat4/m16 192:mat4/m16 256:vec4 272:vec3 284:float 288:vec2 296:int 300:uint 304:vec4 320:[20]{0:[6]mat4/a64/m16 384:vec3 400:vec3}/a416 8640:[20]{0:vec3 12:float 16:vec3 28:float 32:vec3 44:float 48:vec3 60:float 64:vec3 76:float 80:float 84:float 88:float 92:int 96:int 100:float}/a112 10880:vec4 10896:vec4 10912:vec4 10928:vec4 10944:vec4 10960:vec4 10976:vec4 10992:[8]uvec4/a16 11120:[2]vec4/a16 11152:vec4 11168:vec4 11184:vec4 11200:vec4 11216:[2]vec4/a16 11248:[2]vec4/a16 11280:[144]uvec4/a16 13584:[32]uvec4/a16 14096:vec4 14112:vec4 14128:vec4 14144:[4]vec4/a16 14208:[4]vec4/a16 14272:[32]vec4/a16 14784:[32]vec4/a16 15296:vec4 15312:vec4 15328:vec4 15344:vec4 15360:[54]uvec4/a16 16224:vec4 16240:vec4 16256:vec4 16272:vec4}",
+    "set 0 binding 1 combined image sampler x4[4] 2D",
+    "set 0 binding 9 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4"
+  ],
   "virtual_geometry.comp.spv": [
     "comp main 64x1x1",
     "push [0,4) {0:uint}",
@@ -1403,5 +1385,62 @@
     "out 1+1 vec4",
     "out 2+1 vec4",
     "push [0,16) {0:vec4}"
+  ],
+  "world_marker.frag.spv": [
+    "frag main 0x0x0",
+    "in 0+1 vec2",
+    "in 1+1 vec4",
+    "in 2+1 vec4",
+    "out 0+1 vec4",
+    "set 0 binding 1 combined image sampler x1[1] 2D",
+    "set 0 binding 2 input attachment x1 SubpassData index=0"
+  ],
+  "world_marker.vert.spv": [
+    "in 0+1 vec3",
+    "in 1+1 vec3",
+    "in 12+1 vec4",
+    "in 13+1 vec4",
+    "in 14+1 uint",
+    "in 2+1 vec4",
+    "in 3+1 vec2",
+    "in 4+1 vec4",
+    "in 5+1 ivec4",
+    "in 6+1 vec4",
+    "in 7+1 vec3",
+    "in 8+4 mat4",
+    "out 0+1 vec2",
+    "out 1+1 vec4",
+    "out 2+1 vec4",
+    "set 0 binding 0 uniform buffer x1 [0,16224) {0:mat4/m16 64:mat4/m16 128:mat4/m16 192:mat4/m16 256:vec4 272:vec3 284:float 288:vec2 296:int 300:uint 304:vec4 320:[20]{0:[6]mat4/a64/m16 384:vec3 400:vec3}/a416 8640:[20]{0:vec3 12:float 16:vec3 28:float 32:vec3 44:float 48:vec3 60:float 64:vec3 76:float 80:float 84:float 88:float 92:int 96:int 100:float}/a112 10880:vec4 10896:vec4 10912:vec4 10928:vec4 10944:vec4 10960:vec4 10976:vec4 10992:[8]uvec4/a16 11120:[2]vec4/a16 11152:vec4 11168:vec4 11184:vec4 11200:vec4 11216:[2]vec4/a16 11248:[2]vec4/a16 11280:[144]uvec4/a16 13584:[32]uvec4/a16 14096:vec4 14112:vec4 14128:vec4 14144:[4]vec4/a16 14208:[4]vec4/a16 14272:[32]vec4/a16 14784:[32]vec4/a16 15296:vec4 15312:vec4 15328:vec4 15344:vec4 15360:[54]uvec4/a16}",
+    "vert main 0x0x0"
+  ],
+  "world_marker_pick.frag.spv": [
+    "frag main 0x0x0",
+    "in 0+1 vec2",
+    "in 1+1 vec4",
+    "in 2+1 vec4",
+    "in 3+1 uint",
+    "out 0+1 uint",
+    "set 0 binding 1 combined image sampler x1[1] 2D"
+  ],
+  "world_marker_pick.vert.spv": [
+    "in 0+1 vec3",
+    "in 1+1 vec3",
+    "in 12+1 vec4",
+    "in 13+1 vec4",
+    "in 14+1 uint",
+    "in 2+1 vec4",
+    "in 3+1 vec2",
+    "in 4+1 vec4",
+    "in 5+1 ivec4",
+    "in 6+1 vec4",
+    "in 7+1 vec3",
+    "in 8+4 mat4",
+    "out 0+1 vec2",
+    "out 1+1 vec4",
+    "out 2+1 vec4",
+    "out 3+1 uint",
+    "set 0 binding 0 uniform buffer x1 [0,16224) {0:mat4/m16 64:mat4/m16 128:mat4/m16 192:mat4/m16 256:vec4 272:vec3 284:float 288:vec2 296:int 300:uint 304:vec4 320:[20]{0:[6]mat4/a64/m16 384:vec3 400:vec3}/a416 8640:[20]{0:vec3 12:float 16:vec3 28:float 32:vec3 44:float 48:vec3 60:float 64:vec3 76:float 80:float 84:float 88:float 92:int 96:int 100:float}/a112 10880:vec4 10896:vec4 10912:vec4 10928:vec4 10944:vec4 10960:vec4 10976:vec4 10992:[8]uvec4/a16 11120:[2]vec4/a16 11152:vec4 11168:vec4 11184:vec4 11200:vec4 11216:[2]vec4/a16 11248:[2]vec4/a16 11280:[144]uvec4/a16 13584:[32]uvec4/a16 14096:vec4 14112:vec4 14128:vec4 14144:[4]vec4/a16 14208:[4]vec4/a16 14272:[32]vec4/a16 14784:[32]vec4/a16 15296:vec4 15312:vec4 15328:vec4 15344:vec4 15360:[54]uvec4/a16}",
+    "vert main 0x0x0"
   ]
 }

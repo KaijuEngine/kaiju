@@ -22,7 +22,10 @@ import (
 	"kaijuengine.com/engine"
 	engineassets "kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/engine/markers"
 	"kaijuengine.com/engine/stages"
+	cameraData "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
+	effectData "kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	lights "kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -30,6 +33,7 @@ import (
 )
 
 type productionRequest struct {
+	Display                       *rendering.ViewportDisplay
 	Root                          string
 	Stage                         stages.Stage
 	Profile                       lighting.Profile
@@ -46,7 +50,7 @@ type productionReply struct {
 
 // The production renderer owns thread-affine native state. Keep it out of
 // the long-running MCP server, and send the private stage over stdin.
-func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Config) (mcp.Result, error) {
+func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Config, display *rendering.ViewportDisplay) (mcp.Result, error) {
 	var empty mcp.Result
 	o := struct {
 		previewOptions
@@ -81,7 +85,7 @@ func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Co
 		return empty, err
 	}
 	req := productionRequest{
-		Root: d.Files.Root.Name(), Stage: d.Stage,
+		Display: display, Root: d.Files.Root.Name(), Stage: d.Stage,
 		Profile: cfg.Resolve(d.Stage.Id, runtime.GOOS), Bake: cfg.BakeFor(d.Stage.Id, runtime.GOOS),
 		Eye: scene.eye, At: scene.at, Up: scene.up, FOV: scene.fov,
 		Width: o.Width, Height: o.Height, Frames: o.Frames, Settle: o.Settle,
@@ -196,12 +200,6 @@ func RunProductionWorker() error {
 	v, _ := host.RenderViews.Default()
 	host.ApplyStageLighting(r.Stage.Id)
 	if r.Studio != nil {
-		// A glass-only scene still needs the opaque color and depth attachments.
-		base, err := host.MaterialCache().Material(engineassets.MaterialDefinitionBasic)
-		if err != nil {
-			return err
-		}
-		host.Drawings.RequireWorldPass(base)
 		v.SetSkyLightOnly(true)
 		v.SetSkyEnvironment(r.Studio.Sky)
 		if r.Studio.Time != nil {
@@ -211,6 +209,18 @@ func RunProductionWorker() error {
 	if v.Lighting() != r.Profile {
 		return errors.New("renderer did not load the requested lighting profile")
 	}
+	if r.Display != nil {
+		if err := v.SetViewportDisplay(*r.Display, rendering.GridXZ, 1); err != nil {
+			return err
+		}
+	}
+	// The sky and viewport grid still need a color and depth attachment
+	// when the stage is empty or contains only light and camera entities.
+	base, err := host.MaterialCache().Material(engineassets.MaterialDefinitionBasic)
+	if err != nil {
+		return err
+	}
+	host.Drawings.RequireWorldPass(base)
 	cam := host.PrimaryCamera().(*cameras.StandardCamera)
 	cam.SetProperties(r.FOV, .05, max(1000, r.Profile.Distance*2), float32(r.Width), float32(r.Height))
 	cam.SetPositionAndLookAtWithUp(r.Eye, r.At, r.Up)
@@ -221,6 +231,11 @@ func RunProductionWorker() error {
 	}
 	var add func([]stages.EntityDescription, *engine.Entity) error
 	count := 0
+	var markerKinds map[string]markers.Kind
+	if r.Display != nil && r.Display.Helpers && r.Display.Markers.Enabled {
+		markerKinds = map[string]markers.Kind{lights.BindingKey(): markers.Light,
+			cameraData.BindingKey(): markers.Camera, effectData.BindingKey(): markers.Effect}
+	}
 	add = func(list []stages.EntityDescription, parent *engine.Entity) error {
 		for i := range list {
 			s := &list[i]
@@ -237,6 +252,13 @@ func RunProductionWorker() error {
 				}
 			}
 			for _, b := range s.DataBinding {
+				if kind, ok := markerKinds[b.RegistraionKey]; ok && markers.Enabled(kind, r.Display.Markers) {
+					m := markers.AttachEditor(host, e, kind, 0)
+					if m == nil {
+						return fmt.Errorf("failed to attach viewport marker to %s", s.Name)
+					}
+					m.SetDisplay(r.Display.Markers)
+				}
 				if b.RegistraionKey != lights.BindingKey() {
 					continue
 				}
@@ -290,6 +312,9 @@ func RunProductionWorker() error {
 		}
 	}
 	data["target"], data["renderer"], data["width"], data["height"], data["lights"], data["profile"] = "production", "Vulkan", w, h, count, lightingReport(r.Profile)
+	if r.Display != nil {
+		data["target"], data["display"] = "viewport", *r.Display
+	}
 	return json.NewEncoder(writer).Encode(productionReply{data, buf.Bytes()})
 }
 

@@ -45,6 +45,7 @@ nav:
     - Gameplay responses: engine/material_responses.md
     - Material diagnostics: engine/material_diagnostics.md
     - Quality profiles and baking: engine/material_quality.md
+    - World markers: engine/world_markers.md
     - FBX importer: engine/fbx_importer.md
     - Physics constraints: engine/physics_constraints.md
     - Performance profiling: engine/performance_profiling.md

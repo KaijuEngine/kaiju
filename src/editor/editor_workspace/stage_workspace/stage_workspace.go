@@ -12,6 +12,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
+	"kaijuengine.com/editor/editor_workspace/viewport_display"
 	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine/systems/events"
@@ -19,6 +20,7 @@ import (
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/platform/windowing"
+	"kaijuengine.com/rendering"
 )
 
 const (
@@ -53,6 +55,7 @@ type StageWorkspace struct {
 	detailsUI        WorkspaceDetailsUI
 	stageViewport    stageWorkspaceStageViewport
 	viewMenu         stageViewMenu
+	DisplayPanel     viewport_display.Panel
 	cameraPreview    stageWorkspaceCameraPreview
 	isOpen           bool
 	toolbar          *document.Element
@@ -76,7 +79,8 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 	w.pageData.SetupUIData(w.ed.Cache(), ed.StageView().Camera().ModeString())
 	funcs := map[string]func(*document.Element){
 		"stopViewportTool": func(*document.Element) { w.stageView.StopInteractiveTool() },
-		"toggleViewMenu":   func(*document.Element) { w.toggleViewMenu() },
+		"toggleViewMenu":   func(*document.Element) { w.DisplayPanel.Close(); w.toggleViewMenu() },
+		"toggleDisplay":    func(*document.Element) { w.toggleDisplay() },
 		"toggleCompare":    func(*document.Element) { w.toggleCompare() },
 		"viewAction":       w.viewAction,
 		"previewView":      w.previewView,
@@ -105,6 +109,11 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 		return err
 	}
 	w.toolbar, _ = w.Doc.GetElementById("stageToolbar")
+	if err := w.DisplayPanel.Init(ed, &w.UiMan, w.viewElement("stageDisplay"), false); err != nil {
+		w.destroyPanelDocuments()
+		w.CommonShutdown()
+		return err
+	}
 	w.initViewMenu()
 	w.stageViewport.init(w)
 	w.cameraPreview.init(&w.UiMan, w.stageView, w)
@@ -208,6 +217,7 @@ func (w *StageWorkspace) Shutdown() {
 		w.ed.Events().OnContentChangesSaved.Remove(w.effectSavedSubID)
 	}
 	w.destroyPanelDocuments()
+	w.DisplayPanel.Destroy()
 	w.CommonShutdown()
 }
 
@@ -237,7 +247,8 @@ func (w *StageWorkspace) Open() {
 	w.detailsUI.open()
 	w.stageViewport.bind(w.stageView)
 	w.layoutPanels()
-	w.stageView.Open()
+	w.stageView.OpenStage()
+	w.stageView.OnOpenDisplay = w.toggleDisplay
 	w.updateToolbar()
 	if !w.ed.Settings().ShowFirstTimePopups {
 		w.removeFtde()
@@ -251,6 +262,7 @@ func (w *StageWorkspace) Close() {
 	w.closeDiagnostics()
 	w.isOpen = false
 	w.contentUI.tooltip.Hide()
+	w.DisplayPanel.Close()
 	w.stageView.Close()
 	w.hideManualRenderTargetUI()
 	w.deactivatePanelDocuments()
@@ -294,6 +306,9 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 		return
 	}
 	w.stageView.SyncStageViewport()
+	if w.DisplayPanel.Update() {
+		return
+	}
 	if w.updateDiagnostics(deltaTime) {
 		return
 	}
@@ -396,7 +411,13 @@ func (w *StageWorkspace) setGridVisible(visible bool) {
 	}
 }
 
+func (w *StageWorkspace) toggleDisplay() {
+	w.closeViewMenu()
+	w.DisplayPanel.Toggle(w.hideDetails || w.maximized)
+}
+
 func (w *StageWorkspace) layoutPanels() {
+	w.DisplayPanel.Close()
 	w.closeViewMenu()
 	tree, details := !w.hideTree && !w.maximized, !w.hideDetails && !w.maximized
 	w.hierarchyUI.hierarchyArea.UI.SetVisibility(tree)
@@ -468,6 +489,17 @@ func (w *StageWorkspace) updateToolbar() {
 	split, _ := w.Doc.GetElementById("stageSplit")
 	expand, _ := w.Doc.GetElementById("stageExpand")
 	setActive(grid, w.stageView.IsGridVisible())
+	d := w.stageView.ViewportDisplay()
+	display := w.viewElement("stageDisplay")
+	overridden := d.Environment != rendering.DefaultViewportDisplay().Environment || !d.Helpers
+	setActive(display, w.DisplayPanel.IsOpen() || overridden)
+	title := "Viewport Display"
+	if overridden {
+		title += " · Override active"
+	}
+	if display.Attribute("title") != title {
+		display.SetAttribute("title", title)
+	}
 	setActive(split, w.stageViewport.layoutMode == stageViewportLayoutQuad)
 	setActive(expand, w.maximized)
 	w.updateViewToolbar(setActive)
@@ -475,7 +507,7 @@ func (w *StageWorkspace) updateToolbar() {
 		w.Doc.ApplyStyles()
 	}
 	name, _ := w.Doc.GetElementById("stageName")
-	title := w.stageView.Manager().StageName()
+	title = w.stageView.Manager().StageName()
 	if title == "" {
 		title = "Untitled"
 	}

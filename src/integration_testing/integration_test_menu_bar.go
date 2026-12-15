@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"kaijuengine.com/editor/editor_settings"
+	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/global_interface/menu_bar"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
@@ -22,15 +23,17 @@ type menuTestHandler struct {
 	menu_bar.MenuBarHandler
 	project   project.Project
 	bar       menu_bar.MenuBar
+	stage     editor_stage_view.StageView
 	workspace ui.Manager
 	blurDepth int
 	newStages int
 }
 
-func (h *menuTestHandler) Project() *project.Project           { return &h.project }
-func (h *menuTestHandler) Settings() *editor_settings.Settings { return &editor_settings.Settings{} }
-func (h *menuTestHandler) WorkspaceSelected(id string)         { h.bar.SetActiveTab(id) }
-func (h *menuTestHandler) CreateNewStage()                     { h.newStages++ }
+func (h *menuTestHandler) Project() *project.Project               { return &h.project }
+func (h *menuTestHandler) StageView() *editor_stage_view.StageView { return &h.stage }
+func (h *menuTestHandler) Settings() *editor_settings.Settings     { return &editor_settings.Settings{} }
+func (h *menuTestHandler) WorkspaceSelected(id string)             { h.bar.SetActiveTab(id) }
+func (h *menuTestHandler) CreateNewStage()                         { h.newStages++ }
 func (h *menuTestHandler) BlurInterface() {
 	h.blurDepth++
 	if h.blurDepth == 1 {
@@ -179,6 +182,22 @@ func testMenuBar(host *engine.Host) {
 	host.RunAfterFrames(34, func() { win.Mouse.SetDown(hid.MouseButtonLeft) })
 	host.RunAfterFrames(36, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
 	host.RunAfterFrames(42, func() {
+		opened := false
+		h.stage.OnOpenDisplay = func() { opened = true }
+		for _, el := range menu.Elements {
+			if el.Attribute("data-target") == "viewPopup" {
+				el.UI.ExecuteEvent(ui.EventTypeClick)
+				break
+			}
+		}
+		display, ok := menu.GetElementById("viewportDisplay")
+		if !ok || !display.UI.Entity().IsActive() {
+			panic("missing Viewport Display menu entry")
+		}
+		display.UI.ExecuteEvent(ui.EventTypeClick)
+		if !opened {
+			panic("View menu did not open Viewport Display")
+		}
 		h.project.FileSystem().Close()
 		os.Remove(dir)
 		if idle >= 235 || int(hovered) <= int(idle)+20 || exited != idle || !coversHierarchy || !coversTray || h.newStages != 1 || h.blurDepth != 0 {

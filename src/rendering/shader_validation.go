@@ -102,7 +102,11 @@ func validateDrawBinding(stage, drawType string, l ShaderLayout) error {
 			return nil
 		}
 	case spirv.UniformBuffer:
-		if l.Binding == 0 && l.Count == 1 && l.Block != nil && l.Block.End <= uint64(unsafe.Sizeof(GlobalShaderData{})) {
+		size := unsafe.Sizeof(GlobalShaderData{})
+		if stage == "Fragment" && (drawType == "viewport_combine" || drawType == "viewport_combine_distortion") {
+			size = unsafe.Sizeof(viewportShaderData{})
+		}
+		if l.Binding == 0 && l.Count == 1 && l.Block != nil && l.Block.End <= uint64(size) {
 			return nil
 		}
 	case spirv.CombinedImageSampler:

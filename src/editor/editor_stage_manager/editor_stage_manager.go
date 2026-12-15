@@ -56,6 +56,7 @@ type StageManager struct {
 	nextPickID            uint32
 	pickIDToEntity        map[uint32]*StageEntity
 	worldBVH              *geometry.BVH
+	markers               stageMarkers
 }
 
 // StageEntityEditorData is the structure holding all the uniquely identifiable
@@ -76,6 +77,7 @@ func (m *StageManager) Initialize(host *engine.Host, history *memento.History, e
 	m.host = host
 	m.history = history
 	m.editorUI = editorUI
+	m.SetMarkerDisplay(rendering.DefaultViewportDisplay())
 }
 
 func (m *StageManager) NewStage() {
@@ -163,6 +165,9 @@ func (m *StageManager) SetEntityLocked(e *StageEntity, locked bool) {
 		m.DeselectEntity(e)
 	}
 	e.SetLocked(locked)
+	for _, icon := range m.markers.byEntity[e] {
+		icon.SetPickID(markerPickID(e))
+	}
 	m.OnEntityLockChanged.Execute(e)
 }
 
@@ -383,6 +388,7 @@ func (m *StageManager) Clear() {
 	// function is used right before a map load, so having a dirty entity list
 	// at that point is not good.
 	m.entities = klib.WipeSlice(m.entities)
+	m.markers.clear()
 	clear(m.pickIDToEntity)
 	m.nextPickID = 0
 	m.worldBVH = nil

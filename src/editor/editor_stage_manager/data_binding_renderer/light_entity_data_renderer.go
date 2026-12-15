@@ -14,6 +14,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/lighting"
+	"kaijuengine.com/engine/markers"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -32,19 +33,18 @@ type LightEntityDataRenderer struct {
 }
 
 type lightEntityDataDrawing struct {
-	icon  rendering.DrawInstance
 	lines rendering.DrawInstance
 	light *lighting.LightEntry
 }
 
 func (c *LightEntityDataRenderer) Attached(host *engine.Host, manager *editor_stage_manager.StageManager, target *editor_stage_manager.StageEntity, data *entity_data_binding.EntityDataEntry) {
 	defer tracing.NewRegion("LightEntityDataRenderer.Attached").End()
-	icon := commonAttached(host, manager, target, "light.png")
 	if _, ok := c.Lights[target]; ok {
 		return
 	}
+	manager.AttachMarker(target, markers.Light)
 	normalizeLegacyLightColors(data)
-	lightType := rendering.LightType(data.FieldValueByName("Type").(int))
+	lightType := bindingLightType(data)
 	l := rendering.NewLight(host.Window.GpuInstance.PrimaryDevice(),
 		host.AssetDatabase(), host.MaterialCache(), lightType)
 	l.SetPosition(target.Transform.WorldPosition())
@@ -62,20 +62,17 @@ func (c *LightEntityDataRenderer) Attached(host *engine.Host, manager *editor_st
 	lines := c.createLines(host, &target.Transform)
 	lines.Deactivate()
 	c.Lights[target] = lightEntityDataDrawing{
-		icon:  icon,
 		lines: lines,
 		light: host.Lighting().Lights.Add(&target.Transform, l),
 	}
 	target.OnActivate.Add(func() {
 		if d, ok := c.Lights[target]; ok {
-			d.icon.Activate()
 			d.light = host.Lighting().Lights.Add(&target.Transform, l)
 			c.Lights[target] = d
 		}
 	})
 	target.OnDeactivate.Add(func() {
 		if d, ok := c.Lights[target]; ok {
-			d.icon.Deactivate()
 			host.Lighting().Lights.Remove(d.light)
 			d.light = nil
 			c.Lights[target] = d
@@ -84,6 +81,16 @@ func (c *LightEntityDataRenderer) Attached(host *engine.Host, manager *editor_st
 	target.OnDestroy.Add(func() {
 		c.Detatched(host, manager, target, data)
 	})
+}
+
+// Reflected engine bindings retain their named enum. Generated stage
+// bindings store its underlying integer.
+func bindingLightType(data *entity_data_binding.EntityDataEntry) rendering.LightType {
+	value := data.FieldValueByName("Type")
+	if kind, ok := value.(engine_entity_data_light.LightType); ok {
+		return rendering.LightType(kind)
+	}
+	return rendering.LightType(value.(int))
 }
 
 func normalizeLegacyLightColors(data *entity_data_binding.EntityDataEntry) {
@@ -109,7 +116,7 @@ func (c *LightEntityDataRenderer) Detatched(host *engine.Host, manager *editor_s
 		if d.light != nil {
 			host.Lighting().Lights.Remove(d.light)
 		}
-		d.icon.Destroy()
+		manager.DetachMarker(target, markers.Light)
 		d.lines.Destroy()
 		delete(c.Lights, target)
 	}
@@ -134,7 +141,7 @@ func (c *LightEntityDataRenderer) Update(host *engine.Host, target *editor_stage
 	if !ok || l.light == nil {
 		return
 	}
-	lightType := rendering.LightType(data.FieldValueByName("Type").(int))
+	lightType := bindingLightType(data)
 	if l.light.Type() != lightType {
 		l.light.Light = rendering.NewLight(host.Window.GpuInstance.PrimaryDevice(),
 			host.AssetDatabase(), host.MaterialCache(), lightType)

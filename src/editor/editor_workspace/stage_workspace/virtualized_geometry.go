@@ -248,7 +248,8 @@ func (w *StageWorkspace) updateDiagnostics(dt float64) bool {
 		} else if v.layoutMode == stageViewportLayoutQuad {
 			caption += "   " + viewModeName(view.GeometryView(), view.ViewMode())
 		}
-		label := v.labels[kind]
+		tag := v.captions[kind]
+		label := tag.label
 		if v.layoutMode == stageViewportLayoutQuad && kind == v.focusedView {
 			label.SetColor(matrix.NewColor(1, .69, .55, 1))
 		} else {
@@ -256,6 +257,7 @@ func (w *StageWorkspace) updateDiagnostics(dt float64) bool {
 		}
 		if label.Text() != caption {
 			label.SetText(caption)
+			tag.layout(b, scale, true)
 		}
 	}
 	if v.statsDelay <= 0 {

@@ -10,11 +10,57 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
 )
 
-const (
-	stageViewportLabelInset = 10.0
-)
+type viewportCaption struct {
+	label *ui.Label
+	back  *ui.Panel
+}
+
+func newViewportCaption(m *ui.Manager, text string) viewportCaption {
+	// Glyph edges blend against the same opaque surface across bright skies,
+	// dark scenes and the grid. Leave viewport input with the camera.
+	surface := matrix.NewColor(.145, .14, .135, 1)
+	back := m.Add().ToPanel()
+	back.Init(nil, ui.ElementTypePanel)
+	back.DontFitContent()
+	back.AllowClickThrough()
+	back.SetColor(surface)
+	label := m.Add().ToLabel()
+	label.Init(text)
+	label.SetColor(matrix.ColorWhite())
+	label.SetBGColor(surface)
+	label.SetWrap(false)
+	label.SetTextOverflowEllipsis(true)
+	label.SetBaseline(rendering.FontBaselineCenter)
+	return viewportCaption{label, back}
+}
+
+func (c viewportCaption) layout(b stageWorkspaceUIBounds, scale float32, visible bool) {
+	inset, pad, height := 10*scale, 8*scale, 24*scale
+	available := b.width - 2*inset
+	visible = visible && available > 2*pad+16*scale && b.height >= height+2*inset
+	c.back.Base().SetVisibility(visible)
+	c.label.Base().SetVisibility(visible)
+	if !visible {
+		return
+	}
+	c.label.SetFontSize(12 * scale)
+	width := min(available, matrix.Ceil(c.label.Measure().X())+2*pad+1)
+	r := 5 * scale
+	c.back.SetBorderRadius(r, r, r, r)
+	box := stageWorkspaceUIBounds{b.left + inset, b.top + inset, width, height}
+	applyStageWorkspaceUIBounds(c.back.Base(), box, 3)
+	box.left += pad
+	box.width -= 2 * pad
+	// Center the visible glyphs within the font's taller line box.
+	box.top += 3 * scale
+	box.height -= 3 * scale
+	applyStageWorkspaceUIBounds(c.label.Base(), box, 4)
+	c.back.Base().Clean()
+	c.label.Base().Clean()
+}
 
 type stageViewportLayoutMode int
 
@@ -25,7 +71,7 @@ const (
 
 type stageWorkspaceStageViewport struct {
 	viewports   map[editor_stage_view.StageViewportKind]*ui.Image
-	labels      map[editor_stage_view.StageViewportKind]*ui.Label
+	captions    map[editor_stage_view.StageViewportKind]viewportCaption
 	geometry    map[editor_stage_view.StageViewportKind]*geometryOverlay
 	overlays    stageDiagnosticDrawings
 	area        stageWorkspaceUIBounds
@@ -37,7 +83,7 @@ type stageWorkspaceStageViewport struct {
 func (v *stageWorkspaceStageViewport) init(w *StageWorkspace) {
 	uiMan := &w.UiMan
 	v.viewports = make(map[editor_stage_view.StageViewportKind]*ui.Image, len(editor_stage_view.StageViewportKinds()))
-	v.labels = make(map[editor_stage_view.StageViewportKind]*ui.Label, len(editor_stage_view.StageViewportKinds()))
+	v.captions = make(map[editor_stage_view.StageViewportKind]viewportCaption, len(editor_stage_view.StageViewportKinds()))
 	v.geometry = make(map[editor_stage_view.StageViewportKind]*geometryOverlay)
 	v.layoutMode = stageViewportLayoutSingle
 	v.focusedView = editor_stage_view.StageViewportPerspective
@@ -50,14 +96,7 @@ func (v *stageWorkspaceStageViewport) init(w *StageWorkspace) {
 		viewport.Base().ToPanel().AllowClickThrough()
 		v.viewports[kind] = viewport
 
-		label := uiMan.Add().ToLabel()
-		label.Init(kind.Label())
-		label.SetColor(matrix.ColorWhite())
-		label.SetBGColor(matrix.NewColor(0.16, 0.16, 0.16, 1))
-		label.SetWrap(false)
-		label.Base().Layout().SetPositioning(ui.PositioningAbsolute)
-		label.Base().Layout().SetZ(3)
-		v.labels[kind] = label
+		v.captions[kind] = newViewportCaption(uiMan, kind.Label())
 		v.geometry[kind] = newGeometryOverlay(w, kind)
 	}
 	v.bind(w.stageView)
@@ -100,16 +139,8 @@ func (v *stageWorkspaceStageViewport) applyLayout(w *StageWorkspace, area stageW
 				viewport.Base().Clean()
 			}
 		}
-		if label := v.labels[kind]; label != nil {
-			scale := w.Host.UIScale()
-			label.SetFontSize(12 * scale)
-			label.Base().Layout().Scale(min(195*scale, bounds.width), 18*scale)
-			inset := stageViewportLabelInset * scale
-			applyStageWorkspaceUILabelPosition(label, matrix.NewVec2(bounds.left+inset, bounds.top+inset), 3)
-			label.Base().SetVisibility(visible)
-			if visible {
-				label.Base().Clean()
-			}
+		if c, ok := v.captions[kind]; ok {
+			c.layout(bounds, w.Host.UIScale(), visible)
 		}
 	}
 }
@@ -123,10 +154,9 @@ func (v *stageWorkspaceStageViewport) hide() {
 			viewport.Base().Hide()
 		}
 	}
-	for _, label := range v.labels {
-		if label != nil {
-			label.Base().Hide()
-		}
+	for _, c := range v.captions {
+		c.back.Base().Hide()
+		c.label.Base().Hide()
 	}
 }
 
@@ -193,15 +223,5 @@ func applyStageWorkspaceUIBounds(target *ui.UI, bounds stageWorkspaceUIBounds, z
 	layout.SetPositioning(ui.PositioningAbsolute)
 	layout.Scale(bounds.width, bounds.height)
 	layout.SetOffset(bounds.left, bounds.top)
-	layout.SetZ(z)
-}
-
-func applyStageWorkspaceUILabelPosition(target *ui.Label, pos matrix.Vec2, z float32) {
-	if target == nil {
-		return
-	}
-	layout := target.Base().Layout()
-	layout.SetPositioning(ui.PositioningAbsolute)
-	layout.SetOffset(pos.X(), pos.Y())
 	layout.SetZ(z)
 }

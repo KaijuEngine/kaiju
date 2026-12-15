@@ -279,7 +279,7 @@ func (w *workspace) capture(ctx context.Context, args Args) (mcp.Result, error) 
 	if args["target"] == "studio" {
 		return w.captureStudio(ctx, args)
 	}
-	if args["target"] == "production" {
+	if args["target"] == "production" || args["target"] == "viewport" {
 		d, err := w.a.Snapshot(ctx)
 		if err != nil {
 			return mcp.Result{}, err
@@ -291,16 +291,21 @@ func (w *workspace) capture(ctx context.Context, args Args) (mcp.Result, error) 
 			}
 			d = v.doc
 		}
-		cfg, err := lighting.ReadProject(d.Files)
-		if err != nil {
-			return mcp.Result{}, err
+		if d.Files == nil {
+			return mcp.Result{}, errors.New("scene capture requires a project")
 		}
+		var cfg lighting.Config
 		if d.Lighting.Default.MemoryMiB > 0 {
 			cfg = d.Lighting
 		} else if w.previewLights != nil {
 			cfg = w.previewLights.config
+		} else {
+			cfg, err = lighting.ReadProject(d.Files)
+			if err != nil {
+				return mcp.Result{}, err
+			}
 		}
-		return productionPreview(ctx, d, args, cfg)
+		return productionPreview(ctx, d, args, cfg, w.captureDisplay(args))
 	}
 	if args["target"] == "vfx" {
 		return w.captureEffect(ctx, args)
@@ -319,7 +324,7 @@ func (w *workspace) capture(ctx context.Context, args Args) (mcp.Result, error) 
 	modes := map[string]uint32{"geometry": 0, "object_ids": 1, "depth": 2, "normals": 3, "wireframe": 4, "lighting": 5, "material": 6}
 	mode, ok := modes[o.Target]
 	if !ok {
-		return mcp.Result{}, errors.New("choose geometry, material, object_ids, depth, normals, wireframe or lighting")
+		return mcp.Result{}, errors.New("choose viewport, production, geometry, material, object_ids, depth, normals, wireframe or lighting")
 	}
 	d, err := w.a.Snapshot(ctx)
 	if err != nil {

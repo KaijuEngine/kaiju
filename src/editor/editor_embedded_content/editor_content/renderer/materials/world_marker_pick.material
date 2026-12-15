@@ -1,0 +1,1 @@
+{"Name":"world_marker_pick","Shader":"world_marker_pick.shader","RenderPass":"editor_pick.renderpass","ShaderPipeline":"editor_pick.shaderpipeline","Textures":[{"Texture":"world_markers.png","Filter":"Linear"}]}

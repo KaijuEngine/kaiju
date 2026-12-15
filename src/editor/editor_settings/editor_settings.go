@@ -19,6 +19,7 @@ import (
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/rendering"
 )
 
 const (
@@ -35,9 +36,11 @@ type Settings struct {
 	ImageEditor           string
 	MeshEditor            string
 	AudioEditor           string
-	UIScrollSpeed         float32 `default:"20" label:"UI Scroll Speed"`
-	ShowGrid              bool    `default:"true" label:"Show Viewport Grid"`
-	UseSystemFileBrowser  bool    `default:"false" label:"Use System File Browser"`
+	UIScrollSpeed         float32                   `default:"20" label:"UI Scroll Speed"`
+	ShowGrid              bool                      `default:"true" label:"Show Viewport Grid"`
+	ViewportGrid          rendering.ViewportGrid    `visible:"false"`
+	ViewportMarkers       rendering.ViewportMarkers `visible:"false"`
+	UseSystemFileBrowser  bool                      `default:"false" label:"Use System File Browser"`
 	// ShowFirstTimePopups toggles the first-time developer experience prompts
 	// (ftde) shown in the stage and content workspaces for new projects.
 	ShowFirstTimePopups bool `default:"true" label:"Show First Time Popups"`
@@ -103,6 +106,8 @@ func (s *Settings) setDefaults() {
 	s.CodeEditor = "code"
 	s.UIScrollSpeed = 20
 	s.ShowGrid = true
+	s.ViewportGrid = rendering.DefaultViewportDisplay().Grid
+	s.ViewportMarkers = rendering.DefaultViewportDisplay().Markers
 	s.UseSystemFileBrowser = false
 	s.ShowFirstTimePopups = true
 	s.EditorCamera.ZoomSpeed = 120
@@ -206,8 +211,25 @@ func (s *Settings) decodeSettings(decoder *json.Decoder) error {
 	if stored.WebAPI != nil {
 		s.MCP = MCPSettings{Port: stored.WebAPI.Port, APIKey: stored.WebAPI.APIKey}
 	}
+	display := s.SavedViewportDisplay()
+	s.ViewportGrid, s.ViewportMarkers = display.Grid, display.Markers
 	s.NormalizeMCP()
 	return nil
+}
+
+// Environment overrides and helper visibility belong to the editor session.
+// ShowGrid remains authoritative for the View menu and the general settings UI.
+func (s *Settings) SavedViewportDisplay() rendering.ViewportDisplay {
+	d := rendering.DefaultViewportDisplay()
+	d.Grid = s.ViewportGrid
+	if d.Validate() != nil {
+		d = rendering.DefaultViewportDisplay()
+	}
+	d.Grid.Visible = s.ShowGrid
+	if s.ViewportMarkers.Validate() == nil {
+		d.Markers = s.ViewportMarkers
+	}
+	return d
 }
 
 func (s *Settings) tryFindAndroidNDKPath() {

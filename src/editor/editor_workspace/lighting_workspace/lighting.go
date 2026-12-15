@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
+	"kaijuengine.com/editor/editor_workspace/viewport_display"
 	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
@@ -28,6 +29,7 @@ type Workspace struct {
 	delay        float64
 	invalid      bool
 	slots        [3]int
+	DisplayPanel viewport_display.Panel
 }
 
 func (*Workspace) ID() string                         { return "lighting" }
@@ -50,12 +52,13 @@ var numbers = []struct{ ID, Label string }{
 func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error {
 	w.ed = ed
 	callbacks := map[string]func(*document.Element){
-		"preset": func(e *document.Element) { p, _ := lighting.Preset(e.Attribute("data-preset")); w.change(p, false) },
-		"edit":   func(*document.Element) { w.edit() },
-		"scope":  func(*document.Element) { w.refresh() },
-		"undo":   func(*document.Element) { w.restore(&w.undo, &w.redo) },
-		"redo":   func(*document.Element) { w.restore(&w.redo, &w.undo) },
-		"save":   func(*document.Element) { w.save() },
+		"toggleDisplay": func(*document.Element) { w.DisplayPanel.Toggle(false) },
+		"preset":        func(e *document.Element) { p, _ := lighting.Preset(e.Attribute("data-preset")); w.change(p, false) },
+		"edit":          func(*document.Element) { w.edit() },
+		"scope":         func(*document.Element) { w.refresh() },
+		"undo":          func(*document.Element) { w.restore(&w.undo, &w.redo) },
+		"redo":          func(*document.Element) { w.restore(&w.redo, &w.undo) },
+		"save":          func(*document.Element) { w.save() },
 		"reset": func(*document.Element) {
 			s, t := w.scope()
 			if s == "" && t == "" {
@@ -99,7 +102,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		}
 		s.PickOptionWithoutEvent(0)
 	}
-	return nil
+	return w.DisplayPanel.Init(ed, &w.UiMan, w.el("lightingDisplay"), true)
 }
 func (w *Workspace) panel(active string) {
 	for _, name := range []string{"profile", "sky", "shadow", "atmosphere", "reflections", "post"} {
@@ -196,7 +199,8 @@ func (w *Workspace) Open() {
 	w.panel("sky")
 	v := w.ed.StageView()
 	v.SetViewportUI(w.el("view").UI)
-	v.Open()
+	v.OpenLighting()
+	v.OnOpenDisplay = func() { w.DisplayPanel.Toggle(false) }
 	w.stop = w.Host.Window.GpuInstance.PrimaryDevice().ObserveGPUTiming()
 	w.undo = nil
 	w.redo = nil
@@ -234,6 +238,7 @@ func (w *Workspace) reload() {
 	w.status("Preview live. Save to apply to the game.")
 }
 func (w *Workspace) Close() {
+	w.DisplayPanel.Close()
 	if w.stop != nil {
 		w.stop()
 		w.stop = nil
@@ -249,6 +254,7 @@ func (w *Workspace) Shutdown() {
 	if w.stop != nil {
 		w.Close()
 	}
+	w.DisplayPanel.Destroy()
 	w.CommonShutdown()
 }
 func (w *Workspace) selectEffective(c lighting.Config) {
@@ -370,7 +376,9 @@ func (w *Workspace) Update(dt float64) {
 		return
 	}
 	v := w.ed.StageView()
-	if !w.UiMan.Group.HasRequests() && !w.IsFocusedOnInput() {
+	if w.DisplayPanel.Update() || w.UiMan.Group.HasRequests() || w.IsFocusedOnInput() {
+		v.SyncStageViewport()
+	} else {
 		v.Update(dt, w.ed.Project())
 	}
 	w.delay -= dt

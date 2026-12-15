@@ -37,11 +37,11 @@ func stockInstanceLayout(name string) *ShaderInstanceLayout {
 		return modelRecord("vec4", "vec4", "uint", "int", "int", "int", "int")
 	case "ocean":
 		return modelRecord("vec4", "vec4", "vec4", "uint", "ivec4", "vec4", "vec4", "vec4")
-	case "unlit", "unlit_transparent", "unlit_wire", "ed_gizmo":
+	case "unlit", "unlit_transparent", "unlit_wire", "world_marker":
 		return modelRecord("vec4", "vec4", "uint")
-	case "editor_pick", "editor_picking", "editor_gizmo_pick":
+	case "editor_pick", "editor_picking":
 		return modelRecord("uint")
-	case "grid", "combine", "combine_distortion", "ed_transform_wire":
+	case "grid", "combine", "combine_distortion", "viewport_combine", "viewport_combine_distortion", "ed_transform_wire":
 		return modelRecord("vec4")
 	case "ed_frustum_wire":
 		return modelRecord("vec4", "mat4")

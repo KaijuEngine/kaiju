@@ -131,6 +131,12 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
  vec4 postTint;
  vec4 postLens;
  uvec4 postCube[54];
+#ifdef KAIJU_VIEWPORT_DISPLAY
+	vec4 viewportGrid;
+	vec4 viewportScale;
+	vec4 viewportColor;
+	vec4 viewportBackground;
+#endif
 };
 
 ////////////////////////////////////////////////////////////////////////////////

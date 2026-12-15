@@ -7,9 +7,9 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/effects"
+	"kaijuengine.com/engine/markers"
 	"kaijuengine.com/engine_entity_data/content_id"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_effect"
-	"kaijuengine.com/rendering"
 	"kaijuengine.com/vfx"
 )
 
@@ -18,7 +18,6 @@ type effectPreview struct {
 	id         content_id.Effect
 	parameters string
 	plan       *vfx.Plan
-	icon       rendering.DrawInstance
 	playback   *effects.Playback
 }
 type effectRenderer struct {
@@ -33,14 +32,15 @@ func (r *effectRenderer) Attached(host *engine.Host, m *editor_stage_manager.Sta
 	if r.previews[e] != nil {
 		return
 	}
-	r.previews[e] = &effectPreview{manager: m, icon: commonAttached(host, m, e, "particles.png")}
+	m.AttachMarker(e, markers.Effect)
+	r.previews[e] = &effectPreview{manager: m}
 	e.OnDestroy.Add(func() { r.Detatched(host, m, e, d) })
 	r.Update(host, e, d)
 }
 
 func (r *effectRenderer) Detatched(_ *engine.Host, _ *editor_stage_manager.StageManager, e *editor_stage_manager.StageEntity, _ *entity_data_binding.EntityDataEntry) {
 	if p := r.previews[e]; p != nil {
-		p.icon.Destroy()
+		p.manager.DetachMarker(e, markers.Effect)
 		if p.playback != nil {
 			p.playback.Close()
 		}

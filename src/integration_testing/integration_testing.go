@@ -25,6 +25,16 @@ type IntegrationGame struct {
 func IntegrationTestGame(testName string) (*IntegrationGame, error) {
 	if test, ok := tests[testName]; ok {
 		g := &IntegrationGame{test: test, scaleWindow: testName == "display-scale"}
+		if testName == "viewport-benchmark" {
+			switch size := os.Getenv("KAIJU_VIEWPORT_RESOLUTION"); size {
+			case "", "1920x1080":
+				g.width, g.height = 1920, 1080
+			case "3840x2160":
+				g.width, g.height = 3840, 2160
+			default:
+				return nil, fmt.Errorf("unsupported KAIJU_VIEWPORT_RESOLUTION %q", size)
+			}
+		}
 		if testName == "jungle-traversal" || testName == "jungle-scene" {
 			switch size := os.Getenv("KAIJU_JUNGLE_RESOLUTION"); size {
 			case "":

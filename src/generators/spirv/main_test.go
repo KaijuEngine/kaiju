@@ -147,9 +147,17 @@ func checkGlobalLayout(t *testing.T, name string, block *spirv.Block) {
 			offsets = append(offsets, f.Offset)
 		}
 	}
-	if block.End != uint64(unsafe.Sizeof(g)) || len(block.Type.Members) != len(offsets) {
+	size := unsafe.Sizeof(g)
+	if name == "viewport_combine Fragment" || name == "viewport_combine_distortion Fragment" {
+		extra := reflect.TypeFor[rendering.ViewportUniforms]()
+		for i := range extra.NumField() {
+			offsets = append(offsets, size+extra.Field(i).Offset)
+		}
+		size += extra.Size()
+	}
+	if block.End != uint64(size) || len(block.Type.Members) != len(offsets) {
 		t.Fatalf("%s: global layout spans %d bytes and %d members, expected %d and %d",
-			name, block.End, len(block.Type.Members), unsafe.Sizeof(g), len(offsets))
+			name, block.End, len(block.Type.Members), size, len(offsets))
 	}
 	for i, m := range block.Type.Members {
 		if m.Offset == nil || uintptr(*m.Offset) != offsets[i] {

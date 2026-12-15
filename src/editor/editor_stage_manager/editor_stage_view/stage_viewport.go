@@ -100,6 +100,7 @@ type stageRenderViewport struct {
 	ui             *ui.UI
 	target         *rendering.RenderTarget
 	renderView     *rendering.RenderView
+	applied        paneDisplay
 	geometryMode   rendering.GeometryViewMode
 	viewMode       rendering.RenderViewMode
 	geometryFrozen bool
@@ -310,6 +311,7 @@ func (v *StageView) syncStageViewport() {
 	if v.host == nil {
 		return
 	}
+	v.manager.SetMarkerDisplay(v.paneDisplaySettings())
 	if !v.hasActiveStageViewportDocument() {
 		v.disableStageRenderViews()
 		v.restoreDefaultRenderView()
@@ -334,6 +336,7 @@ func (v *StageView) syncStageViewport() {
 			}
 		}
 		v.ensureStageRenderTarget(viewport)
+		v.applyViewportDisplay(viewport)
 		if resizeStageTargetToViewport(viewport.target, bounds.Size()) {
 			v.setViewportPlaceholderTexture(viewport)
 			continue
@@ -367,6 +370,8 @@ func (v *StageView) disableStageRenderView(viewport *stageRenderViewport) {
 	viewport.geometryMode = viewport.renderView.GeometryView()
 	viewport.viewMode = viewport.renderView.ViewMode()
 	viewport.geometryFrozen = viewport.renderView.GeometryFrozen()
+	viewport.renderView.ClearViewportDisplay()
+	viewport.applied = paneDisplay{}
 	if err := v.host.RenderViews.Destroy(name); err != nil {
 		slog.Error("failed to destroy hidden stage render view", "view", name, "error", err)
 	}

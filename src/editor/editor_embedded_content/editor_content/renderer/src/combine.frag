@@ -133,11 +133,24 @@ bool isVisibleOver(vec4 frontPos, ivec2 frontTexel, vec4 backPos, ivec2 backTexe
 layout(std430,binding=9) readonly buffer PostBuffer { uint postData[]; };
 #include "post.glsl"
 #include "atmosphere.glsl"
+#ifdef KAIJU_VIEWPORT_DISPLAY
+#include "viewport_grid.glsl"
+#endif
 
 // The forward pass writes linear light into the floating-point scene target.
 // Apply aerial perspective and the display transform once, after OIT resolve
 // and before the selection outline or any display-referred UI layers.
 vec3 displayScene(vec4 scene, vec4 position, vec2 uv) {
+#ifdef KAIJU_VIEWPORT_DISPLAY
+	// An editor swatch is already in display space. Keep it out of exposure,
+	// the color grade and fog, retaining any OIT coverage over the background.
+	if (viewportBackground.w < 0.0 && !isOccupied(gBufferFlags(position))) {
+		float a = clamp(scene.a, 0.0, 1.0);
+		if (a == 0.0 && all(equal(scene.rgb,vec3(0)))) return viewportBackground.rgb;
+		float weight = a > 0.0 ? a : 1.0;
+		return viewportBackground.rgb*(1.0-a) + cameraDisplay(scene.rgb/weight,uv)*weight;
+	}
+#endif
 	vec2 ndc = uv * 2.0 - 1.0;
 	vec2 slope = (ndc + projection[2].xy) / vec2(projection[0][0], projection[1][1]);
 	vec3 ray = normalize(transpose(mat3(view)) * vec3(slope * (1.0 - cameraPosition.w), -1.0));
@@ -156,6 +169,9 @@ vec3 displayScene(vec4 scene, vec4 position, vec2 uv) {
 	} else {
 		float disc = smoothstep(0.999983, 0.999994, mu);
 		sky += sceneSunRadiance.rgb * (disc * 16.0);
+#ifdef KAIJU_VIEWPORT_DISPLAY
+		sky *= viewportBackground.w;
+#endif
 		// The OIT resolve can cover sky without writing opaque depth.
 		linear = scene.rgb + sky * (1.0 - scene.a);
 	}
@@ -242,6 +258,9 @@ void main() {
 	}
 	float outlineAlpha = max(
 		clamp(outlineWidth + 1.0 - sqrt(nearest), 0.0, 1.0), innerCoverage);
+#ifdef KAIJU_VIEWPORT_DISPLAY
+	if (viewportScale.w > 0.0) outlineAlpha = 0.0;
+#endif
 #ifdef VFX_DISTORTION
 	vec4 sceneColor = texture(textures[0], uv);
 #else
@@ -276,6 +295,14 @@ void main() {
 			sceneColor = vec4(displayScene(sceneColor, centerPos, gl_FragCoord.xy / vec2(gBufferMax + 1)), 1.0);
 #endif
 		}
+#ifdef KAIJU_VIEWPORT_DISPLAY
+		else if (!isOccupied(gBufferFlags(centerPos))) {
+			float brightness = viewportBackground.w < 0.0 ? 1.0 : viewportBackground.w;
+			sceneColor.rgb += viewportBackground.rgb * (brightness * (1.0-sceneColor.a));
+			sceneColor.a = 1.0;
+		}
+		sceneColor.rgb = viewportGridOverlay(sceneColor.rgb,centerPos,vec2(gBufferMax + 1));
+#endif
 	} else {
 		sceneColor *= fragColor;
 	}

@@ -17,6 +17,7 @@ import (
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/project"
+	"kaijuengine.com/rendering"
 )
 
 type Args = session.Args
@@ -43,6 +44,10 @@ var editorOperations = []session.Operation{
 }
 
 var workspaceOperations = []session.Operation{
+	{Name: "viewport.display", Effect: session.Read, Bind: true, Usage: "kaiju.viewport.display() returns configured and effective display settings. Lighting suspends Stage environment overrides."},
+	{Name: "viewport.configure", Effect: session.Draft, Bind: true, Usage: "kaiju.viewport.configure{grid={visible=true,contrast='auto',color={1,1,1},opacity=.65,scale='adaptive',spacing=1,majorDivisions=10,thickness=1,axes=true,axisOpacity=.9},markers={enabled=true,size=24,occlusion='ghost',lights=true,cameras=true,effects=true},environment={background='sky',color={.1,.1,.1},brightness=1,fog=true,shafts=true,cameraEffects=true},helpers=true} patches session display only. Contrast auto/light/dark/custom, scale adaptive/fixed/snap, marker size 12–96 logical px, occlusion ghost/visible/occluded, background sky/neutral/custom/hidden. Helpers must be on to see markers. Capture target viewport to see changes."},
+	{Name: "viewport.preset", Effect: session.Draft, Usage: "kaiju.viewport.preset('modeling') selects editing, modeling or production for this session. Production hides helpers and grid."},
+	{Name: "viewport.reset", Effect: session.Draft, Bind: true, Usage: "kaiju.viewport.reset() restores saved artist display preferences or headless editing defaults."},
 	{Name: "session", Usage: "kaiju.session(), kaiju.supports('viewport'), kaiju.help.search('stage')"},
 	{Name: "stage.save", Effect: session.Save, Usage: "s:save('Main') requests persistence on success, requires save permission"},
 	{Name: "history", Usage: "kaiju.history.transaction('label',function() ... end). Stage edits commit once per script. Use undo() or redo() separately."},
@@ -63,7 +68,7 @@ var handleOperations = []session.Operation{
 }
 
 func Session(mode string, a Adapter, p Permissions) session.Session {
-	caps := []string{"lighting", "stage", "assets", "history", "animation", "ui", "vfx", "material", components.Capability}
+	caps := []string{"lighting", "viewport.display", "stage", "assets", "history", "animation", "ui", "vfx", "material", components.Capability}
 	if p.Save {
 		caps = append(caps, "save")
 	}
@@ -107,10 +112,10 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 		register(table("vfx.share", session.Command, "kaiju.vfx.share{name='Windy'} copies a private named variation into the artist's live VFX gallery for review. Optional revision. No preview change or save. Use a separate script after vfx.variation.", effectCall))
 		register(table("vfx.seek", session.Command, "kaiju.vfx.seek{time=1.2,playing=false} moves the live playhead without editing. Optional solo layer name, parameters table, trigger to fire at tick zero, resolution='full'|'half'|'quarter'|'adaptive', qualityPercent=25|50|75|100 or overdraw=true|false.", effectCall))
 		register(table("vfx.gpu_profile", session.Command, "kaiju.vfx.gpu_profile{frames=30} samples Vulkan frame and pass timings in the active VFX workspace. Read action after commit. Includes other editor rendering. KAIJU_GPU_STATS=1 adds VFX vertex and fragment invocation counts when supported.", effectCall))
-		ops = append(ops, session.Operation{Name: "capture", Usage: "Capture editor, viewport, ui or vfx. For vfx use time in seconds or times and columns for a contact sheet. Optional parameters table or trigger at tick zero."})
+		ops = append(ops, session.Operation{Name: "capture", Usage: "Capture editor, live viewport, ui or vfx. Use production to render the Stage snapshot separately without viewport overrides. For vfx use time in seconds or times and columns for a contact sheet. Optional parameters table or trigger at tick zero."})
 		ops = append(ops, editorOperations...)
 	}
-	w := &workspace{a: a, p: p, variants: map[string]variation{}, methods: methods}
+	w := &workspace{a: a, p: p, variants: map[string]variation{}, methods: methods, display: rendering.DefaultViewportDisplay()}
 	w.live = mode == "editor"
 	s := session.Session{Mode: mode, Capabilities: caps, Operations: ops, Begin: func(ctx context.Context) session.Batch { return &batch{workspace: w, ctx: ctx} }}
 	if live, ok := a.(interface {
@@ -119,6 +124,9 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 		s.Capture = func(ctx context.Context, a Args) (mcp.Result, error) {
 			if _, supplied := a["variationData"]; supplied {
 				return mcp.Result{}, errors.New("use a named variation")
+			}
+			if a["target"] == "production" {
+				return w.capture(ctx, a)
 			}
 			if a["target"] == "vfx" && a["variation"] != nil {
 				snap, err := w.fx.variant(a)
@@ -135,7 +143,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	if mode == "headless" {
 		s.Capture = w.capture
 		s.Capabilities = append(s.Capabilities, "capture")
-		s.Operations = append(s.Operations, session.Operation{Name: "capture", Usage: "Use target production for the Vulkan scene renderer with lights and shadows, or a windowless Vulkan geometry preview. Choose target geometry, material (first texture and tint), depth, object_ids, normals, lighting or wireframe. Optional width, height, camera, eye, lookAt, variation and time in clip seconds. Target vfx gives a CPU sprite diagnostic of the current preview, path or variation. Use time or times and columns, optional layer, parameters table or trigger at tick zero."})
+		s.Operations = append(s.Operations, session.Operation{Name: "capture", Usage: "Use target viewport for a Vulkan scene with the session grid and environment, production for the clean scene, or a windowless Vulkan geometry preview. Choose target geometry, material (first texture and tint), depth, object_ids, normals, lighting or wireframe. Optional width, height, camera, eye, lookAt, variation and time in clip seconds. Target vfx gives a CPU sprite diagnostic of the current preview, path or variation. Use time or times and columns, optional layer, parameters table or trigger at tick zero."})
 	}
 	if capture := s.Capture; capture != nil {
 		s.Capabilities = append(s.Capabilities, "material.capture")
@@ -164,6 +172,7 @@ type variation struct {
 type workspace struct {
 	live          bool
 	studio        materialSession
+	display       rendering.ViewportDisplay
 	previewLights *lightDraft
 	fx            effectSession
 	a             Adapter
@@ -175,6 +184,7 @@ type batch struct {
 	material materialDraft
 	// A draft can queue one publication, executed only after a successful script.
 	publish        func() (any, error)
+	viewport       *viewportDraft
 	light          *lightDraft
 	savingLighting bool
 	effect         effectBatch
@@ -214,6 +224,8 @@ func (b *batch) Call(name string, a Args) (any, error) {
 		return nil, errors.New("queue the content, UI or history action last in its own script")
 	}
 	switch name {
+	case "viewport.display", "viewport.configure", "viewport.preset", "viewport.reset":
+		return b.viewportCall(name, a)
 	case "history.label":
 		return true, nil
 	case "history.list":
@@ -321,6 +333,26 @@ func (b *batch) Commit() error {
 	if b.aborted {
 		return errors.New("transaction aborted")
 	}
+	if d := b.viewport; d != nil && d.display != d.before.Configured {
+		if b.live {
+			// A live display and a stage edit have different commit points.
+			// Refuse to partially apply either if the other could fail.
+			if b.independent() != nil || b.write != nil || b.action != "" || b.discard != "" || b.publish != nil || (b.light != nil && b.light.changed) {
+				return errors.New("preview the editor viewport separately from other changes")
+			}
+			_, err := b.a.Invoke(b.ctx, "viewport.configure", Args{"before": d.before, "display": d.display})
+			return err
+		}
+		if err := b.commitChanges(); err != nil {
+			return err
+		}
+		b.workspace.display = d.display
+		return nil
+	}
+	return b.commitChanges()
+}
+
+func (b *batch) commitChanges() error {
 	if b.light != nil && b.light.changed && !b.savingLighting {
 		if b.write != nil {
 			return errors.New("preview lighting separately from content writes")

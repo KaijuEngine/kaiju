@@ -48,7 +48,6 @@ func init() {
 
 func (c *RigidBodyEntityDataRenderer) Attached(host *engine.Host, manager *editor_stage_manager.StageManager, target *editor_stage_manager.StageEntity, data *entity_data_binding.EntityDataEntry) {
 	// defer tracing.NewRegion("RigidBodyEntityDataRenderer.Attached").End()
-	// icon := commonAttached(host, manager, target, "light.png")
 	if _, ok := c.Wireframes[target]; ok {
 		slog.Error("there is an internal error in state for the editor's RigidBodyEntityDataRenderer, show was called before any hide happened. Double selected the same target?")
 		c.Detatched(host, manager, target, data)
