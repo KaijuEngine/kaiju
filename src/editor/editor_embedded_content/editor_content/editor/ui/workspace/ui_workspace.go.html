@@ -53,6 +53,7 @@
         <kaiju-include src="ui_studio_canvas.css"/>
         <kaiju-include src="ui_studio_design.css"/>
         <kaiju-include src="ui_studio_layers.css"/>
+        <kaiju-include src="ui_studio_scenarios.css"/>
     </style>
 </head>
 <body>
@@ -98,7 +99,10 @@
                 </div>
             </div>
             <div id="rightSplit" class="divider"></div>
-            <div id="rightDock"><kaiju-include src="ui_studio_design.go.html"/></div>
+            <div id="rightDock">
+                <kaiju-include src="ui_studio_design.go.html"/>
+                <kaiju-include src="ui_studio_scenarios.go.html"/>
+            </div>
             <div id="codeDock">
                 <div id="codeMain">
                     <div class="line">Document<span class="grow"></span><button id="applyCode" class="active">Apply and preview</button></div>
@@ -112,7 +116,11 @@
                 </div>
             </div>
         </div>
-        <div class="bar studioBottom"><span id="selection">Screen</span><div id="status">Preparing UI Studio</div></div>
+        <div class="bar studioBottom">
+            <button id="scToggle" title="Pin this view, replay recorded input and compare approved images">Scenarios</button>
+            <button id="scReview" title="Review agent proposals and protect parts of the design">Review</button>
+            <span id="selection">Screen</span><div id="status">Preparing UI Studio</div>
+        </div>
     </div>
 </body>
 </html>

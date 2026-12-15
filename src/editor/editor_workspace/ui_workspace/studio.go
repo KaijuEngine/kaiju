@@ -59,6 +59,7 @@ func (w *UIWorkspace) initStudio() {
 	w.initCanvas()
 	w.initLayers()
 	w.initDesign()
+	w.initScenarios()
 }
 
 func (w *UIWorkspace) label(id, value string) {
@@ -116,8 +117,11 @@ func (w *UIWorkspace) codeView(code bool) {
 		return
 	}
 	w.closeText()
+	if code {
+		w.stopScenarios()
+		w.stopPlayback()
+	}
 	w.UiMan.Group.ClearFocus()
-	w.stopPlayback()
 	if !code && w.shell.code {
 		w.render()
 		if w.ready == nil {
@@ -130,6 +134,10 @@ func (w *UIWorkspace) codeView(code bool) {
 func (w *UIWorkspace) toggleDock(i int) {
 	if w.shell.code {
 		w.codeView(false)
+		return
+	}
+	if i == 1 && w.sc.open {
+		w.showScenarios(false, false)
 		return
 	}
 	w.shell.collapsed[i] = !w.shell.collapsed[i]
@@ -223,6 +231,7 @@ func (w *UIWorkspace) selectKeys(keys ...string) {
 		}
 	}
 	w.label("selection", msg)
+	w.scenarioTarget()
 	w.refreshCanvas()
 	w.refreshLayers()
 	w.refreshDesign()
@@ -248,7 +257,7 @@ func (w *UIWorkspace) refreshStudio() {
 	w.updateTitle()
 	w.selectKeys(w.selected...)
 }
-func (w *UIWorkspace) busy() bool   { return w.shell.stale || w.ready != nil }
+func (w *UIWorkspace) busy() bool   { return w.shell.stale || w.ready != nil || w.sc.run != nil }
 func (w *UIWorkspace) typing() bool { return w.shell.quick != "" || w.IsFocusedOnInput() }
 
 // A gesture never edits a painted occurrence, or leaves a partially applied

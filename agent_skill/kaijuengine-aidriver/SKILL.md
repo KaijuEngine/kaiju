@@ -67,6 +67,8 @@ configured port, matching token and development build before continuing.
 
 ## Inspect, act, and verify
 
+For a screen loaded through `kui.Load`, look for the `game.ui` capability. Read the active control by asset, instance and occurrence path. Pass its center to `game.input` with `coordinate_space="window"`, then inspect completed actions after the previous cursor. Confirm the intended game state changed too. See the [route example](../../docs/examples/automation/ui_game.lua). Studio replays simulate callbacks.
+
 1. Call `inspect` with `{"query":"game.state"}` to check the frame, window
    dimensions, framebuffer dimensions, scale, focus and simulation status.
 2. Call `capture` with `{"target":"window","settle":1}` to view a PNG.

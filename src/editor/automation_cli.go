@@ -33,6 +33,7 @@ func AutomationUsage() {
   run FILE.lua --project DIR [--out preview.png]
   render --project DIR --stage NAME --out image.png
   render --project DIR --ui Content/Menu.kui --width 960 --height 540 --dpr 2 --out menu.png
+  render --project DIR --ui Content/Menu.kui --scenario Normal --image diff --out diff.png
   render --project DIR --effect Content/Fire.vfx --out clip.mp4 --frames 48 --fps 24
   mcp --project DIR                 Serve a headless project over stdio
   mcp --attach                      Bridge stdio to an authenticated local editor
@@ -88,6 +89,8 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	target := fs.String("target", "", "editor, viewport, ui, studio, vfx, game or a headless pass such as production, geometry or material")
 	effect := fs.String("effect", "", "headless VFX source under Content/ to capture")
 	uiPath := fs.String("ui", "", "render a .kui source under Content/ with optional --params binding data")
+	scenario := fs.String("scenario", "", "name of a pinned UI scenario to replay with --ui")
+	uiImage := fs.String("image", "", "UI scenario image: actual, baseline or diff")
 	dpr := fs.Float64("dpr", 1, "UI capture pixels per logical pixel (0.5..4)")
 	frames := fs.Int("frames", 0, "number of VFX frames for a short MP4 (1..300)")
 	fps := fs.Int("fps", 24, "VFX clip frames per second (1..60)")
@@ -117,8 +120,11 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	if *launch && (*attach || *release || *save || cmd == "build") {
 		return errors.New("--launch requires a standalone debug session")
 	}
-	hasTime, hasDPR, video := false, false, false
+	hasTime, hasDPR, hasSize, video := false, false, false, false
 	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "width" || f.Name == "height" {
+			hasSize = true
+		}
 		if f.Name == "time" {
 			hasTime = true
 		}
@@ -140,6 +146,17 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 			return errors.New("--ui requires render with target ui")
 		}
 		*target = "ui"
+	}
+	if *scenario != "" || *uiImage != "" {
+		if *scenario == "" || *uiPath == "" || *path == "" {
+			return errors.New("--scenario requires render --ui PATH --scenario NAME --out PNG")
+		}
+		if hasSize || hasDPR || hasTime || *paramJSON != "" || *camera != "" {
+			return errors.New("a pinned scenario owns its view, data and time")
+		}
+		if *uiImage != "" && *uiImage != "actual" && *uiImage != "baseline" && *uiImage != "diff" {
+			return errors.New("choose --image actual, baseline or diff")
+		}
 	}
 	if hasDPR && (*target != "ui" || *launch || *path == "" || !(*dpr >= .5 && *dpr <= 4)) {
 		return errors.New("--dpr requires UI capture via --out and a value between 0.5 and 4")
@@ -256,7 +273,9 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	if *target != "" {
 		captureOptions["target"] = *target
 	}
-	if (!*attach || *target == "ui") && !*launch {
+	if *scenario != "" {
+		captureOptions["scenario"], captureOptions["image"] = *scenario, *uiImage
+	} else if (!*attach || *target == "ui") && !*launch {
 		captureOptions["width"] = *width
 		captureOptions["height"] = *height
 		if *camera != "" {

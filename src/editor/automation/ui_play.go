@@ -18,6 +18,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/platform/chrono"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/rendering"
 )
@@ -25,12 +26,17 @@ import (
 // StudioInput represents a native UI frame. Coordinates are logical CSS
 // pixels. Press and release are distinct frames, even on slow machines.
 type StudioInput struct {
-	X, Y, ScrollX, ScrollY float32
-	Down, Up               bool
-	Keys, Releases         []int
-	Navigate               string
-	Delta                  float64
-	Pause                  bool
+	X        float32 `json:"x"`
+	Y        float32 `json:"y"`
+	ScrollX  float32 `json:"scrollX,omitempty"`
+	ScrollY  float32 `json:"scrollY,omitempty"`
+	Down     bool    `json:"down,omitempty"`
+	Up       bool    `json:"up,omitempty"`
+	Keys     []int   `json:"keys,omitempty"`
+	Releases []int   `json:"releases,omitempty"`
+	Navigate string  `json:"navigate,omitempty"`
+	Delta    float64 `json:"delta"`
+	Pause    bool    `json:"pause,omitempty"`
 }
 
 type UIPlayFrame struct {
@@ -165,7 +171,7 @@ func playWorker(host *engine.Host, man *ui.Manager, s *uiShot, out io.Writer, w,
 	for _, name := range s.Actions {
 		handlers[name] = func(e *document.Element) {
 			mu.Lock()
-			if len(events) < 64 {
+			if len(events) < 64 || s.Verify && len(events) == 64 {
 				events = append(events, name+"  /  "+e.Attribute("data-kui-path"))
 			}
 			mu.Unlock()
@@ -173,9 +179,18 @@ func playWorker(host *engine.Host, man *ui.Manager, s *uiShot, out io.Writer, w,
 	}
 	doc := markup.DocumentFromHTMLStringStandard(man, s.HTML, "", "preview.kui", nil, handlers, nil)
 	defer doc.Destroy()
-	doc.SeekAnimations(s.Seconds)
-	if _, _, err := settleUI(host, doc, w, h); err != nil {
+	problems := traceUIStyles(doc)
+	if _, _, err := startUI(host, doc, w, h, s.Seconds); err != nil {
 		return err
+	}
+	if s.Verify {
+		return verifyUIWorker(host, doc, s, out, w, h, problems, func() []string {
+			mu.Lock()
+			defer mu.Unlock()
+			result := events
+			events = nil
+			return result
+		})
 	}
 	doc.ResumeAnimations()
 	if _, err := out.Write([]byte{1}); err != nil {
@@ -190,18 +205,8 @@ func playWorker(host *engine.Host, man *ui.Manager, s *uiShot, out io.Writer, w,
 		if err := commands.Decode(&cmd); err != nil {
 			return err
 		}
-		dt := max(0, min(.25, cmd.Delta))
-		if cmd.Pause {
-			dt = 0
-		}
-		clock += dt
-		host.RunNextFrame(func() { applyStudioInput(host, doc, cmd, float32(s.DPR)) })
-		presented := false
-		host.RunAfterRender(func(*rendering.GPUDevice, engine.RenderFrame) { presented = true })
-		host.Update(dt)
-		host.Render()
-		if !presented || host.Window.Width() != w || host.Window.Height() != h {
-			return fmt.Errorf("native playback failed to present %dx%d", w, h)
+		if err := playUIInput(host, doc, cmd, w, h, &clock, nil); err != nil {
+			return err
 		}
 		pixels, err := device.ScreenshotRGBA()
 		if err != nil {
@@ -254,4 +259,39 @@ func playWorker(host *engine.Host, man *ui.Manager, s *uiShot, out io.Writer, w,
 			}
 		}
 	}
+}
+
+// Both the Studio play stream and private scenario replay drive one native
+// update and presentation per recorded frame. Never use wall time for motion.
+func playUIInput(host *engine.Host, doc *document.Document, cmd StudioInput, w, h int, clock *float64, profile *StudioProfile) error {
+	dt := max(0, min(.25, cmd.Delta))
+	if cmd.Pause {
+		dt = 0
+	}
+	*clock += dt
+	host.RunNextFrame(func() { applyStudioInput(host, doc, cmd, host.UIScale()) })
+	presented := false
+	host.RunAfterRender(func(*rendering.GPUDevice, engine.RenderFrame) { presented = true })
+	var timer chrono.HighResolutionTimer
+	if profile != nil {
+		timer.Start()
+	}
+	host.Update(dt)
+	var updateMS float64
+	if profile != nil {
+		updateMS = timer.Stop() * 1000
+	}
+	host.Render()
+	if profile != nil {
+		total := timer.Stop() * 1000
+		profile.Frames++
+		profile.UpdateMs += updateMS
+		profile.FrameMs += total
+		profile.PeakMs = max(profile.PeakMs, total)
+	}
+	extent := host.Window.GpuInstance.PrimaryDevice().LogicalDevice.SwapChain.Extent
+	if !presented || host.Window.Width() != w || host.Window.Height() != h || int(extent.X()) != w || int(extent.Y()) != h {
+		return fmt.Errorf("native playback failed to present %dx%d", w, h)
+	}
+	return nil
 }

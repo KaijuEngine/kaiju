@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"kaijuengine.com/editor"
+	"kaijuengine.com/editor/editor_workspace/ui_workspace"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/platform/hid"
 )
 
 func init() { tests["ui-studio"] = integrationUIStudio }
@@ -97,15 +99,118 @@ func integrationUIStudio(host *engine.Host) {
 						if err != nil || saved.Document.Dirty() || saved.Document.ID() == "" {
 							panic("Studio save did not create an indexed document")
 						}
-						cancel()
-						cleanup()
-						os.RemoveAll(root)
-						fmt.Println("ui-studio passed")
-						os.Exit(0)
+						integrationStudioReview(ctx, host, studio, run, func() {
+							cancel()
+							cleanup()
+							os.RemoveAll(root)
+							fmt.Println("ui-studio passed")
+							os.Exit(0)
+						})
 					})
 				}
 				wait()
 			})
 		}()
+	})
+}
+
+// Pin through the artist's dock, read the same fixture through attached Lua,
+// then review and undo a proposal without touching the saved source.
+func integrationStudioReview(ctx context.Context, host *engine.Host, studio *ui_workspace.UIWorkspace, run func(string) error, finish func()) {
+	click := func(id string) {
+		e, ok := studio.Doc.GetElementById(id)
+		if !ok || !e.UI.IsActive() {
+			panic("missing or inactive Studio control " + id)
+		}
+		e.UI.ExecuteEvent(ui.EventTypeClick)
+	}
+	status, _ := studio.Doc.GetElementById("status")
+	var wait func(string, func())
+	wait = func(prefix string, next func()) {
+		message := status.InnerLabel().Text()
+		if ctx.Err() != nil || strings.HasPrefix(message, "Failed") || strings.HasPrefix(message, "Unverified") {
+			panic("expected " + prefix + ", got " + message)
+		}
+		if strings.HasPrefix(message, prefix) {
+			host.RunAfterFrames(5, next)
+			return
+		}
+		host.RunAfterFrames(2, func() { wait(prefix, next) })
+	}
+	pin := func() {
+		click("scPin")
+		click("scVisible")
+		click("scSafe")
+		click("scAction")
+		click("scRun")
+		wait("Passed    Normal", func() {
+			shot, err := captureScreenshotImage(host)
+			if err != nil {
+				panic(err)
+			}
+			if err = writeScreenshotImage(shot, "integration_test.png"); err != nil {
+				panic(err)
+			}
+			go func() {
+				if err := run(`local u=kaiju.ui
+						local d=u.current()
+						local c=u.scenarios().scenarios[1]
+						assert(c.name=="Normal" and c.frames>0 and c.requirements==3)
+						local proposed=u.patch{revision=d.revision,edits={{op="text",key="caption",value="EN ROUTE"}}}
+						u.variation{name="Journey",revision=proposed.revision}`); err != nil {
+					panic(err)
+				}
+				if err := run(`local u=kaiju.ui
+						local v=u.variations()[1]
+						assert(u.current().source:find("ARRIVAL"))
+						u.share{name=v.name,version=v.version}`); err != nil {
+					panic(err)
+				}
+				host.RunOnMainThread(func() {
+					click("scReview")
+					host.RunAfterFrames(5, func() {
+						shot, err := captureScreenshotImage(host)
+						if err != nil {
+							panic(err)
+						}
+						if err = writeScreenshotImage(shot, "integration_test_ui_review.png"); err != nil {
+							panic(err)
+						}
+						click("scAccept")
+						accepted, err := studio.StudioSnapshot()
+						if err != nil || !strings.Contains(accepted.Document.Source(), "EN ROUTE") {
+							panic("accept failed: " + status.InnerLabel().Text())
+						}
+						click("undo")
+						restored, err := studio.StudioSnapshot()
+						if err != nil || restored.Document.Dirty() {
+							panic("proposal undo did not restore the saved screen")
+						}
+						wait("Vulkan", finish)
+					})
+				})
+			}()
+		})
+	}
+	press := func(button hid.GamepadButton) {
+		pad := &host.Window.Gamepad
+		pad.Connected(0)
+		pad.SetButtonDown(0, button)
+		host.RunNextFrame(func() { pad.SetButtonUp(0, button) })
+	}
+	click("render")
+	wait("Vulkan", func() {
+		click("scToggle")
+		click("playMode")
+		host.RunAfterFrames(4, func() {
+			press(hid.GamepadButtonRight)
+			wait("Play    Focus", func() {
+				press(hid.GamepadButtonActionBottom)
+				wait("Action    viewRoute", func() {
+					click("playMode")
+					wait("Paused", pin)
+				})
+			})
+		})
 	})
 }

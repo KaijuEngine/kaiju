@@ -165,6 +165,9 @@ func TestUIRenderCLI(t *testing.T) {
 		want string
 	}{
 		{[]string{"--target", "geometry"}, "--ui requires"},
+		{[]string{"--scenario", "Normal", "--width", "320"}, "owns its view"},
+		{[]string{"--image", "diff"}, "--scenario requires"},
+		{[]string{"--scenario", "Unknown", "--image", "actual"}, "unknown UI scenario"},
 		{[]string{"--dpr", "0"}, "--dpr requires"},
 		{[]string{"--params", "[]"}, "JSON object"},
 		{[]string{"--params", `{"title":"Shop"}`, "--width", "321", "--height", "128", "--time", "0.25", "--dpr", "1.25"}, "whole pixels"},

@@ -24,6 +24,7 @@ var uiStudioMethods = []method{
 	table("ui.redo", session.Draft, "kaiju.ui.redo{revision=d.revision} replays one undone .kui transaction.", studioUI),
 }
 var liveUIMethods = []method{
+	table("ui.share", session.Command, "kaiju.ui.share{name='Amber',version=v.version} sends one reviewed ui.current variation to the artist in UI Studio. Does not apply or save.", studioVariation),
 	table("ui.current", session.Read, "kaiju.ui.current() takes a private copy of the open UI Studio document with unsaved source and example data.", studioUI),
 	table("ui.apply", session.Command, "kaiju.ui.apply{revision=d.revision} applies the checked ui.current draft to the unchanged editor as one undoable edit. Does not save.", studioUI),
 }
@@ -34,11 +35,16 @@ type uiDraft struct {
 	doc        *authoring.StudioDocument
 	data       Args
 	editorBase string
+	review     studioReviewBase
 }
 
 func (u uiDraft) info() Args {
 	s := u.doc
-	return Args{"path": s.Path(), "asset": s.ID(), "revision": s.Revision(), "dirty": s.Dirty(), "dependencies": s.Dependencies(), "bytes": len(s.Source())}
+	return Args{
+		"path": s.Path(), "asset": s.ID(), "revision": s.Revision(), "dirty": s.Dirty(),
+		"dependencies": s.Dependencies(), "bytes": len(s.Source()),
+		"protections": u.review.protections, "suiteRevision": u.review.suiteRevision, "base": u.review.revision,
+	}
 }
 
 func uiLibrary(d *Document, query string) []Args {
@@ -77,7 +83,9 @@ func studioUI(b *batch, name string, a Args) (any, error) {
 		if !ok || snap.Document == nil {
 			return nil, errors.New("UI Studio has no active document")
 		}
-		*u = uiDraft{doc: snap.Document, data: snap.Data, editorBase: snap.Document.Revision()}
+		if err := u.startReview(b.doc, snap.Document, snap.Data, snap.Document.Revision()); err != nil {
+			return nil, err
+		}
 		info := u.info()
 		info["source"] = u.doc.Source()
 		info["data"] = u.data
@@ -89,6 +97,9 @@ func studioUI(b *batch, name string, a Args) (any, error) {
 		}
 		last.doc = last.doc.Clone()
 		if err := last.doc.Check(b.doc); err != nil {
+			return nil, err
+		}
+		if err := last.checkProtections(b.doc); err != nil {
 			return nil, err
 		}
 		if name == "ui.resume" {
@@ -115,7 +126,9 @@ func studioUI(b *batch, name string, a Args) (any, error) {
 			if e != nil {
 				return nil, e
 			}
-			*u = uiDraft{doc: doc}
+			if err := u.startReview(b.doc, doc, nil, ""); err != nil {
+				return nil, err
+			}
 		} else if name == "ui.open" || path != "" {
 			doc, e := authoring.OpenStudio(b.doc, path)
 			if e != nil {
@@ -124,12 +137,19 @@ func studioUI(b *batch, name string, a Args) (any, error) {
 			if name != "ui.open" {
 				u = &uiDraft{}
 			}
-			*u = uiDraft{doc: doc}
+			if err := u.startReview(b.doc, doc, nil, ""); err != nil {
+				return nil, err
+			}
 		}
 	}
 	s := u.doc
 	if s == nil {
 		return nil, errors.New("open, create or resume a .kui draft first")
+	}
+	if name == "ui.patch" || name == "ui.undo" || name == "ui.redo" {
+		// Stage edits first. A failed protection check must leave history
+		// intact even if the script catches the error and continues.
+		s = s.Clone()
 	}
 	switch name {
 	case "ui.open", "ui.create":
@@ -176,6 +196,9 @@ func studioUI(b *batch, name string, a Args) (any, error) {
 		if _, provided := a["revision"]; provided && (rev == "" || rev != s.Revision()) {
 			return nil, errors.New("stale UI revision")
 		}
+		if err := u.checkProtections(b.doc); err != nil {
+			return nil, err
+		}
 		if raw, ok := a["data"]; ok {
 			data, ok := raw.(Args)
 			if !ok {
@@ -207,7 +230,7 @@ func studioUI(b *batch, name string, a Args) (any, error) {
 				return nil, errors.New("use ui.current and supply the edited revision")
 			}
 			b.action = name
-			b.params = Args{"base": u.editorBase, "document": s, "data": u.data}
+			b.params = Args{"base": u.editorBase, "document": s, "data": u.data, "suiteRevision": u.review.suiteRevision}
 		case "ui.save":
 			if u.editorBase != "" {
 				return nil, errors.New("use ui.apply to update unsaved editor work")
@@ -219,6 +242,14 @@ func studioUI(b *batch, name string, a Args) (any, error) {
 					}
 				}
 				fresh := s.ID() == ""
+				if !fresh {
+					key := suitePath(s.ID())
+					d.Files.Lock(key)
+					defer d.Files.Unlock(key)
+					if err := u.checkProtections(d); err != nil {
+						return nil, err
+					}
+				}
 				id, e := s.Save(d, s.Revision())
 				if e != nil {
 					return nil, e
@@ -230,7 +261,8 @@ func studioUI(b *batch, name string, a Args) (any, error) {
 				} else {
 					out["updated"] = true
 				}
-				b.uiPreview = uiDraft{doc: s, data: u.data}
+				b.uiPreview = *u
+				b.uiPreview.review.source, b.uiPreview.review.revision = s.Source(), s.Revision()
 				return out, nil
 			}
 		}
@@ -241,6 +273,12 @@ func studioUI(b *batch, name string, a Args) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	next := *u
+	next.doc = s
+	if err := next.checkProtections(b.doc); err != nil {
+		return nil, err
+	}
+	*u = next
 	return u.info(), nil
 }
 
@@ -251,9 +289,13 @@ type UIState struct {
 }
 
 func (w *workspace) captureUI(ctx context.Context, a Args) (mcp.Result, error) {
+	if _, ok := a["scenario"]; ok {
+		return w.captureScenario(ctx, a)
+	}
 	var empty mcp.Result
 	opts := struct {
 		Path, Revision, Backdrop string
+		Variation                string
 		Width, Height            int
 		Time, DPR                float64
 		Data                     Args
@@ -268,7 +310,18 @@ func (w *workspace) captureUI(ctx context.Context, a Args) (mcp.Result, error) {
 		return empty, err
 	}
 	u := w.uiPreview
-	if opts.Path != "" {
+	if opts.Variation != "" {
+		if opts.Path != "" {
+			return empty, errors.New("choose a variation or saved UI path")
+		}
+		u, err = w.uiVariationDraft(opts.Variation)
+		if err != nil {
+			return empty, err
+		}
+		if err := u.checkProtections(project); err != nil {
+			return empty, err
+		}
+	} else if opts.Path != "" {
 		s, e := authoring.OpenStudio(project, opts.Path)
 		if e != nil {
 			return empty, e

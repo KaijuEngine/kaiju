@@ -345,7 +345,7 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 			return l.invokeVFX(name, args)
 		case "material.current", "material.preview", "material.snapshot":
 			return l.invokeMaterial(name, args)
-		case "ui.current", "ui.apply":
+		case "ui.current", "ui.apply", "ui.share":
 			w, ok := ed.Workspace("ui")
 			studio, available := w.(interface {
 				StudioSnapshot() (automation.UIState, error)
@@ -357,9 +357,42 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 			if name == "ui.current" {
 				return studio.StudioSnapshot()
 			}
+			if name == "ui.share" {
+				proposal, _ := args["proposal"].(automation.StudioProposal)
+				review, ok := w.(interface {
+					ShareStudio(automation.StudioProposal) error
+				})
+				if !ok || proposal.Document == nil {
+					return nil, errors.New("UI review is unavailable")
+				}
+				if err := review.ShareStudio(proposal); err != nil {
+					return nil, err
+				}
+				return session.Args{"name": proposal.Name, "revision": proposal.Document.Revision(), "path": proposal.Document.Path()}, nil
+			}
 			base, _ := args["base"].(string)
 			doc, _ := args["document"].(*authoring.StudioDocument)
 			data, _ := args["data"].(session.Args)
+			suiteRevision, _ := args["suiteRevision"].(string)
+			// The artist may have edited the source, sample or protections
+			// since the calling script checked the private copy.
+			current, err := studio.StudioSnapshot()
+			if err != nil {
+				return nil, err
+			}
+			if doc == nil || current.Document == nil || base != current.Document.Revision() || current.Document.ID() != doc.ID() || !reflect.DeepEqual(data, current.Data) {
+				return nil, errors.New("UI Studio changed, refresh ui.current")
+			}
+			suite, err := automation.LoadStudioSuite(ed.ProjectFileSystem(), doc.ID())
+			if err != nil {
+				return nil, err
+			}
+			if suite.Revision != suiteRevision {
+				return nil, errors.New("UI suite changed, refresh ui.current")
+			}
+			if err := authoring.CheckStudioProtections(current.Document.Source(), doc.Source(), suite.Protections); err != nil {
+				return nil, err
+			}
 			if err := studio.ApplyStudio(base, doc, data); err != nil {
 				return nil, err
 			}

@@ -80,6 +80,14 @@ reuse them. Check the stage before retrying if a post-edit capture fails.
   `ui.preview{}`. Resume that private copy with `ui.resume()` in the same
   session. Apply live edits with `ui.apply{revision=...}` or persist a
   separately opened file with `ui.save{}` when authorized.
+- For UI verification, read `ui.scenarios()` and run
+  `ui.check{revision=d.revision,suiteRevision=d.suiteRevision}` on the draft.
+  Inspect failures and unverified cases. Use a private `scenario` for an
+  unpinned design. Capture `ui` with a pinned scenario name for its actual
+  image or difference. Compare private drafts with `ui.variation` and
+  `ui.compare`. Share only on request. The artist owns approved references
+  and protections. Check real callback completion separately with `game.ui`
+  in an instrumented game.
 - MCP `capture` returns a PNG. Use `viewport` in the editor's Stage workspace,
   `ui` after `kaiju.ui.preview{}`, or `game` for a live frame. The headless
   `material` pass approximates stage materials. Use `studio` for custom shaders.

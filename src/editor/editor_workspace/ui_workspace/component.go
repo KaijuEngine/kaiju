@@ -43,6 +43,7 @@ func (w *UIWorkspace) restoreDocument(s *authoring.StudioDocument, sample string
 	w.shell.code = false
 	w.docks()
 	w.draft = s
+	w.resetScenarios()
 	w.designDocChanged()
 	w.metrics, w.nodes = nil, nil
 	w.canvas.png = nil
@@ -65,6 +66,10 @@ func (w *UIWorkspace) restoreDocument(s *authoring.StudioDocument, sample string
 	}
 }
 func (w *UIWorkspace) enterComponent(id string) {
+	if w.sc.pending {
+		w.status("Save pinned scenarios before opening a component.")
+		return
+	}
 	if w.busy() || w.playing {
 		w.status("Wait for a design preview to inspect its component.")
 		return

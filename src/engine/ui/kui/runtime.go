@@ -3,6 +3,7 @@ package kui
 import (
 	"fmt"
 
+	"kaijuengine.com/build"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
@@ -27,6 +28,9 @@ func Load(manager *ui.Manager, id string, data map[string]any, actions map[strin
 		if !db.Exists(asset) {
 			return nil, fmt.Errorf("missing KUI texture %q", asset)
 		}
+	}
+	if build.Ai_driver {
+		return loadInstrumented(manager, id, r, actions), nil
 	}
 	return markup.DocumentFromHTMLStringStandard(manager, r.HTML, "", "", nil, actions, nil), nil
 }

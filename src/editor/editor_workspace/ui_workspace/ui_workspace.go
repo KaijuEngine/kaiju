@@ -63,6 +63,7 @@ type UIWorkspace struct {
 	playing        bool
 	shell          studioShell
 	play           playback
+	sc             scenarioState
 }
 
 type frame struct {
@@ -143,7 +144,9 @@ func (w *UIWorkspace) Open() {
 	}
 }
 func (w *UIWorkspace) Close() {
-	if w.playing || w.ready != nil {
+	if w.play.cancel != nil || w.sc.replay != nil || w.ready != nil {
+		// Closing discards paused input history. Rebuild before allowing a
+		// static pin so it can never claim to reproduce a paused frame.
 		w.shell.stale = true
 	}
 	w.stop()
@@ -213,6 +216,9 @@ func (w *UIWorkspace) EditingUI(path string) bool {
 }
 
 func (w *UIWorkspace) unsaved() bool {
+	if w.sc.pending {
+		return true
+	}
 	if w.draft == nil {
 		return w.source.Text() != starter
 	}
@@ -338,6 +344,14 @@ func (w *UIWorkspace) save() {
 		w.ed.Events().OnContentChangesSaved.Execute(id)
 	}
 	w.updateTitle()
+	if w.sc.pending {
+		if err := w.persistSuite(w.sc.suite, w.sc.name); err != nil {
+			w.status("Screen saved. Retry Save to retain scenarios. " + err.Error())
+			return
+		}
+	} else if fresh && w.sc.open {
+		w.reloadSuite()
+	}
 	w.status("Saved " + s.Path())
 }
 func (w *UIWorkspace) travel(redo bool) {
@@ -365,6 +379,7 @@ func (w *UIWorkspace) travel(redo bool) {
 }
 
 func (w *UIWorkspace) stop() {
+	w.stopScenarios()
 	w.stopPlayback()
 	if w.cancel != nil {
 		w.cancel()
@@ -466,6 +481,7 @@ func (w *UIWorkspace) Update(dt float64) {
 	}
 	if !w.IsBlurred {
 		w.updateStudio(dt)
+		w.updateScenarios()
 	}
 	select {
 	case f := <-w.ready:
@@ -487,6 +503,7 @@ func (w *UIWorkspace) Update(dt float64) {
 		w.canvas.png = f.image
 		w.shell.stale = false
 		w.frameCanvas()
+		w.scenarioTarget()
 		w.refreshDesign()
 		if f.audition {
 			w.status("Preview only. Apply to keep or move away to restore.")

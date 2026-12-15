@@ -68,7 +68,7 @@ var handleOperations = []session.Operation{
 }
 
 func Session(mode string, a Adapter, p Permissions) session.Session {
-	caps := []string{"lighting", "viewport.display", "stage", "assets", "history", "animation", "ui", "ui.studio", "ui.preview", "vfx", "material", components.Capability}
+	caps := []string{"lighting", "viewport.display", "stage", "assets", "history", "animation", "ui", "ui.studio", "ui.preview", "ui.scenarios", "ui.variations", "vfx", "material", components.Capability}
 	if p.Save {
 		caps = append(caps, "save")
 	}
@@ -93,7 +93,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	for _, m := range documentMethods {
 		register(m)
 	}
-	for _, methods := range [][]method{uiStudioMethods, materialMethods, explorationMethods, probeMethods, qualityMethods, bindingMethods} {
+	for _, methods := range [][]method{uiStudioMethods, uiScenarioMethods, uiVariationMethods, materialMethods, explorationMethods, probeMethods, qualityMethods, bindingMethods} {
 		for _, m := range methods {
 			register(m)
 		}
@@ -153,7 +153,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 		s.Capabilities = append(s.Capabilities, "vfx.direction", "vfx.temporal")
 		for i := range s.Operations {
 			if s.Operations[i].Name == "capture" {
-				s.Operations[i].Usage += " Target ui renders a private ui.preview or saved .kui path with data at width, height, dpr and time in seconds."
+				s.Operations[i].Usage += " Target ui renders a private ui.preview, named variation or saved .kui path. Use a saved scenario or data at width, height, dpr and time in seconds."
 				s.Operations[i].Usage += " Target studio captures the live Material Studio preview. Headless renders the preview or a named material variation on a temporary Vulkan stage. Use shots={{rig='daylight'},{variation='Frost',rig='night'}} and columns for up to eight headless studio views."
 				s.Operations[i].Usage += " With vfx.direction, kaiju.render.capture{target='vfx',time=1,autoFrame=true,shots={{yaw=0},{yaw=90,studio='day'}}} compares 1..16 views, parameter overrides or variations. Use flipbook={start=1,duration=2,frames=16,blend=3} instead to bake a loop. Live shots support profileFrames and gpuBudgetMs."
 				s.Operations[i].Usage += " Use temporal={loop=true,compare='Mobile'} with increasing times to check motion, flicker, brightness, loop transitions and optional variation differences. Use temporal={loop=true} on a flipbook to measure the baked atlas."
@@ -179,6 +179,7 @@ type variation struct {
 type workspace struct {
 	live          bool
 	uiPreview     uiDraft
+	uiVariations  map[string]uiVariation
 	studio        materialSession
 	display       rendering.ViewportDisplay
 	previewLights *lightDraft

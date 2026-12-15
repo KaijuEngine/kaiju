@@ -2,6 +2,8 @@
 
 Inspect `session` first. Look for `ui.studio`, `ui.capture`, `ui.live` and `save`. Search `help` for `ui.`. Read the [native document format](ui/kui.md) for typed properties, keyed repetitions, slots, project resources and Go actions.
 
+Use [scenario checks](ui_checks.md) to measure a design, [proposals and protections](ui_variations.md) to review changes, and the [artist guide](../editor/ui_scenarios.md) to record and approve references.
+
 ## Render a draft
 
 Run the [HUD example](../examples/automation/hud.lua) against a project with an unused `Content/UI/Status.kui` path. The first command creates a temporary preview. The second explicitly saves when authorized. The third opens that saved file in a new process.
@@ -102,3 +104,52 @@ Send `move`, `click` or `scroll` with logical `x` and `y` inside the viewport. S
 The `ui` capture accepts `path` for a saved document or uses the private preview. Optional `data` overrides the sample for this capture. Pass `revision` to reject stale requests. Width and height are logical pixels in 64–4096, DPR is 0.5–4, and each physical dimension must be integral and at most 4096. Time is in seconds. The worker requires three matching, settled Vulkan presentations within 60 frames. It returns a PNG, physical and logical dimensions, the revision, per-path metrics in CSS pixels and `diagnostics` for errors reported by active style processors. An unavailable GPU, incorrect viewport, unsettled render or stale input fails the capture. These measurements do not verify callback behavior.
 
 Use a path's `declarations` for the active matched declaration, including selector, origin, source asset, authored value and resolved value where available. Compare with `styles` and the measured `rect` to check what actually changed. The old HTML/CSS source helpers remain script-local. Preview and capture require `.kui`.
+
+## Pin and check a screen
+
+Look for `ui.scenarios` and `ui.variations` in session capabilities. Start with a saved arrival card. The following script needs save permission and creates a new case in the screen's suite. Review the sample data and input first. A new case cannot replace a case of the same name.
+
+```lua
+local u = kaiju.ui
+local d = u.open{path="Content/UI/Screen.kui"}
+local suite = u.scenarios()
+return u.scenario{revision=d.revision, suiteRevision=suite.suiteRevision, scenario={
+    name="Route by keyboard", view={width=1280,height=720,dpr=1},
+    data={location="North station"}, steps={{op="Tab"},{op="Enter"}},
+    requirements={
+        {kind="safe",path="root/panel",min=24},
+        {kind="focus",path="root/panel/footer/route"},
+        {kind="action",path="root/panel/footer/route",value="viewRoute"}
+    }
+}}
+```
+
+Read `action.suiteRevision` on successful commit. Keep this write separate from other saves. The artist can manage existing cases, requirements, protections and approved images in the workspace. Track the entire `database/ui-scenarios` directory in source control. Each screen's JSON filename hashes its asset ID. PNGs are named by their content digest and can be shared between screens. Replacing a reference leaves earlier PNGs intact.
+
+Inspect `ui.scenarios{path=...}` or call `ui.scenarios()` on a draft for the index. Supply `name` to retrieve one fixture. Use a fresh script to check it.
+
+```lua
+local u = kaiju.ui
+local d = u.open{path="Content/UI/Screen.kui"}
+return u.check{revision=d.revision, suiteRevision=d.suiteRevision,
+    name="Route by keyboard", measure={"root/panel/footer/route"}}
+```
+
+Omit `name` to verify all saved cases. Each `reports[i]` matches `views[i]`. A missing or changed reference file, an unavailable worker or a compilation error produces an unverified result or an operation error. A changed project snapshot invalidates the run. Only accept a successful call with `passed=true` and `unverified=0`. An empty suite is an error. Use `widths={760,761}` for a separate layout sweep of one fixture. Use `requireBaseline=true` for a pinned run that must compare against an approved image.
+
+For MCP capture supply `{"target":"ui","path":"Content/UI/Screen.kui","scenario":"Route by keyboard","image":"diff"}`. Choose `actual`, `baseline` or `diff`. Omit the path to use a private preview, or supply `variation` instead. Optional `revision` and `suiteRevision` guard against stale requests. For a proposal, `image="review"` puts the original, proposal and heat map side by side. Use `against` to substitute another proposal from the same base on the left. The review sheet is limited to 8 megapixels per view. It reports differences between proposals independently of approved references.
+
+## Run in CI
+
+Use the [CI script](../examples/automation/ui_ci.lua) from the repository root with a saved project, Vulkan and a working window system. On Linux use Xvfb for a headless runner. A failing or unverified case exits with a Lua error. Pass `name` to split larger suites into one job per scenario within the script time limit.
+
+```powershell
+.\kaijuengine.com.exe run docs/examples/automation/ui_ci.lua --project C:\Games\Demo --params '{"path":"Content/UI/Screen.kui","requireBaseline":true}'
+.\kaijuengine.com.exe render --project C:\Games\Demo --ui Content/UI/Screen.kui --scenario "Route by keyboard" --image diff --out route-diff.png
+```
+
+## Verify a game action
+
+In a development build tagged `ai_driver`, load the screen with `kui.Load`. Inspect `game.ui` with optional `asset`, `instance`, `path`, `limit` (1–500) and `after` (sequence cursor). Controls include their occurrence path and candidate center in window coordinates. Use the returned input coordinate space, drive the actual control and check the completed handler name, path and instance. The last 64 completions remain available even when a button closes its own screen. `historyLost` means the requested interval is incomplete. Also assert the gameplay effect separately.
+
+The [native route test](../examples/automation/ui_game.lua) accepts `asset`, `instance`, `path` and `action` parameters. The repository's `ui-game` integration fixture runs it against an instrumented host and verifies a real Go callback. It requires an editor build with the additional `ai_driver` tag. Regular games have no UI recording overhead.

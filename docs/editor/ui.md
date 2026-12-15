@@ -21,6 +21,7 @@ Open **UI Studio** to edit a native [`.kui` screen or component](../engine/ui/ku
 | Draw, select, snap, resize, reorder, sample a color or edit a nine-slice frame | [Canvas tools and gestures](ui_canvas.md) |
 | Build a hierarchy, reuse components, bind a list or wire an action | [Layers, components and bindings](ui_layers.md) |
 | Adjust layout, paint a surface, copy styles, manage themes or animate a layer | [Inspector, Style Brush and motion](ui_design.md) |
+| Record a moment, check responsiveness, approve a reference or review agent changes | [Scenarios and review](ui_scenarios.md) |
 | Inspect, edit and exercise a draft with Lua or MCP | [UI automation](../engine/automation_ui.md) |
 
 Use Ctrl+D to duplicate and Delete to remove a selection. Enter edits a selected text leaf. Use Ctrl+Z and Ctrl+Y for document history outside text fields. **Source** exposes the full file and a searchable Native CSS catalog with tested values and known limits.
@@ -29,7 +30,7 @@ Use Ctrl+D to duplicate and Delete to remove a selection. Enter edits a selected
 
 Design renders a still when you commit a gesture. Play keeps the same private native document running between frames. A supported Vulkan GPU and a hidden native window are required. Click inside the viewport and use the mouse, keyboard or controller. The first gamepad maps D-pad directions to previous and next, the bottom action button to Enter and the right button to Escape.
 
-**Pause** keeps focus, scroll and animation state for inspection. Play again to resume. Editing or explicitly rendering rebuilds the preview from source. Actions report the handler and rendered path. To exercise project Go callbacks, load the document in the game using [`kui.Load`](../engine/ui/kui.md).
+**Pause** keeps focus, scroll and animation state for inspection. Play again to resume. Editing or explicitly rendering rebuilds the preview from source. Actions report the handler and rendered path. Choose **Scenarios** and **Pin** to keep the sample and recorded inputs in the project. Use a development game to [exercise project Go callbacks](../engine/automation_ui.md#verify-a-game-action).
 
 To check a HUD over gameplay, import a screenshot as a project texture and Alt-click it in **Assets**. The image stretches behind the screen in Design and Play. An opaque body hides the backdrop. Choose **Clear preview backdrop** to remove it.
 

@@ -92,6 +92,8 @@ return {id=box.id, summary=stage:summary()}
 
 ## Choose a workflow
 
+For [UI Studio checks](../../docs/engine/ui_checks.md), inspect `ui.scenarios` with the screen path. Use `ui.check` on the exact draft revision and distinguish failed requirements from unverified cases. A private trial or width sweep skips the approved image. Recheck pinned cases before proposing acceptance. Artist-owned references and protections are managed in Studio. Use [UI proposals](../../docs/engine/ui_variations.md) to compare private edits. Only share a proposal with the artist when requested. Review recordings for typed data before pinning or sharing them.
+
 | Goal | Operations and verification |
 | --- | --- |
 | Materials | Inspect `material.library`, `material.style`, `material.operations` and `material.edits`. Use `kaiju.material.current()` for unsaved work, `open{path=...}` for project assets or `create{preset="toon-glass"}`. Preserve locks and manual layout. [Patch](../../docs/engine/material_edits.md) against the revision, validate and profile. Store a private variation for review. Use `compare` and `accept` on the current draft, then `preview`. Capture `studio` for a real Vulkan image. See [Sea Glass](../../docs/examples/automation/material.lua) and [review and saving](../../docs/engine/automation.md#author-materials-through-mcp). |

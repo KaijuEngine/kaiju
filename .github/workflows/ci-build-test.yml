@@ -403,6 +403,17 @@ jobs:
           KAIJU_TEST_VULKAN: '1'
         run: go test -count=1 ./platform/dynlib ./rendering/vulkan ./rendering
 
+      - name: Test UI Studio scenarios, agent review and game callbacks
+        working-directory: src
+        env:
+          CGO_ENABLED: '0'
+          KAIJU_TEST_VULKAN: '1'
+        run: |
+          go test -count=1 -tags=ai_driver ./engine/aidriver ./engine/ui/kui
+          xvfb-run -a --server-args="-screen 0 1920x1080x24 -noreset" \
+            go test -count=1 -tags=debug,editor,filedrop,rawsrc -run '^Test(Studio|UIRender|UIPlay|Scenario)' \
+            ./editor/authoring ./editor/automation ./editor/editor_workspace/ui_workspace
+
       - name: Test VFX simulation, allocation budgets and preset validation
         working-directory: src
         run: |

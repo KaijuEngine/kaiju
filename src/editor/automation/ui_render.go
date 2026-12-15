@@ -34,6 +34,8 @@ import (
 // input, clock and asset index, independent of any editor preview panel.
 type uiShot struct {
 	Play          bool
+	Verify        bool
+	Inputs        []StudioInput
 	Actions       []string
 	HTML          string
 	Backdrop      string
@@ -44,12 +46,25 @@ type uiShot struct {
 // StudioView describes preview-only inputs. A gameplay reference is drawn
 // beneath the document and cannot participate in its CSS or input handling.
 type StudioView struct {
-	Width, Height int
-	Seconds, DPR  float64
-	Backdrop      string
+	Width    int     `json:"width"`
+	Height   int     `json:"height"`
+	Seconds  float64 `json:"seconds"`
+	DPR      float64 `json:"dpr"`
+	Backdrop string  `json:"backdrop,omitempty"`
 }
 
 func (s uiShot) dimensions() (int, int, error) {
+	// Only kui.Compile output belongs here. Never run template actions or
+	// document scripts while generating a preview.
+	lower := strings.ToLower(s.HTML)
+	if !strings.HasPrefix(lower, "<!doctype html>") || strings.Contains(lower, "{{") ||
+		strings.Contains(lower, "<script") || strings.Contains(lower, "<link") {
+		return 0, 0, errors.New("UI capture requires a static compiled .kui document with embedded styles")
+	}
+	return (StudioView{Width: s.Width, Height: s.Height, DPR: s.DPR, Seconds: s.Seconds}).dimensions()
+}
+
+func (s StudioView) dimensions() (int, int, error) {
 	if s.Width < 64 || s.Height < 64 || s.Width > 4096 || s.Height > 4096 ||
 		!(s.DPR >= .5 && s.DPR <= 4 && s.Seconds >= 0 && s.Seconds <= 86400) {
 		return 0, 0, errors.New("UI capture requires 64..4096 logical pixels, DPR 0.5..4 and time 0..86400")
@@ -57,13 +72,6 @@ func (s uiShot) dimensions() (int, int, error) {
 	w, h := float64(s.Width)*s.DPR, float64(s.Height)*s.DPR
 	if w != math.Round(w) || h != math.Round(h) || w > 4096 || h > 4096 {
 		return 0, 0, errors.New("UI capture dimensions times DPR must be whole pixels up to 4096")
-	}
-	// Only kui.Compile output belongs here. Never run template actions or
-	// document scripts while generating a preview.
-	lower := strings.ToLower(s.HTML)
-	if !strings.HasPrefix(lower, "<!doctype html>") || strings.Contains(lower, "{{") ||
-		strings.Contains(lower, "<script") || strings.Contains(lower, "<link") {
-		return 0, 0, errors.New("UI capture requires a static compiled .kui document with embedded styles")
 	}
 	return int(w), int(h), nil
 }
@@ -152,7 +160,7 @@ func renderUIWorker(r productionRequest, writer io.Writer) error {
 		panel.Base().Layout().SetZ(-1)
 		panel.Base().Layout().Scale(float32(w), float32(h))
 	}
-	if s.Play {
+	if s.Play || s.Verify {
 		return playWorker(host, man, s, writer, w, h)
 	}
 	doc := markup.DocumentFromHTMLStringStandard(man, s.HTML, "", "preview.kui", nil, nil, nil)
@@ -160,30 +168,8 @@ func renderUIWorker(r productionRequest, writer io.Writer) error {
 		return errors.New("UI document did not create a body")
 	}
 	defer doc.Destroy()
-	// Include failures from active author rules alongside the pixels. A
-	// settled frame alone does not prove every CSS value took effect.
-	var mu sync.Mutex
-	problems := map[string]bool{}
-	doc.StyleTrace = func(rule style.Rule, err error) {
-		if err == nil {
-			return
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		if len(problems) < 64 {
-			problems[fmt.Sprintf("%s: %.128s (%v)", rule.Property, rule.RawValue, err)] = true
-		}
-	}
-	doc.ApplyStyles()
-	doc.SeekAnimations(0)
-	if s.Seconds != 0 {
-		// Resolve layout-dependent animation endpoints at the starting frame.
-		if _, _, err = settleUI(host, doc, w, h); err != nil {
-			return err
-		}
-		doc.SeekAnimations(s.Seconds)
-	}
-	pixels, frames, err := settleUI(host, doc, w, h)
+	problems := traceUIStyles(doc)
+	pixels, frames, err := startUI(host, doc, w, h, s.Seconds)
 	if err != nil {
 		return err
 	}
@@ -205,18 +191,49 @@ func renderUIWorker(r productionRequest, writer io.Writer) error {
 		return err
 	}
 	data := Args{"target": "ui", "renderer": "Vulkan", "width": w, "height": h, "viewportWidth": s.Width, "viewportHeight": s.Height, "dpr": s.DPR, "time": s.Seconds, "readinessFrames": frames, "metrics": metrics}
-	mu.Lock()
-	diagnostics := make([]string, 0, len(problems))
-	for message := range problems {
-		diagnostics = append(diagnostics, message)
-	}
-	mu.Unlock()
-	slices.Sort(diagnostics)
-	data["diagnostics"] = diagnostics
+	data["diagnostics"] = problems()
 	if s.Backdrop != "" {
 		data["backdrop"] = s.Backdrop
 	}
 	return json.NewEncoder(writer).Encode(productionReply{data, buf.Bytes()})
+}
+
+// Observe active processor errors through initial styles and any later input.
+func traceUIStyles(doc *document.Document) func() []string {
+	var mu sync.Mutex
+	problems := map[string]bool{}
+	doc.StyleTrace = func(rule style.Rule, err error) {
+		if err != nil {
+			mu.Lock()
+			if len(problems) < 64 {
+				problems[fmt.Sprintf("%s: %.128s (%v)", rule.Property, rule.RawValue, err)] = true
+			}
+			mu.Unlock()
+		}
+	}
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		diagnostics := make([]string, 0, len(problems))
+		for message := range problems {
+			diagnostics = append(diagnostics, message)
+		}
+		slices.Sort(diagnostics)
+		return diagnostics
+	}
+}
+
+func startUI(host *engine.Host, doc *document.Document, w, h int, seconds float64) ([]byte, int, error) {
+	doc.ApplyStyles()
+	doc.SeekAnimations(0)
+	if seconds != 0 {
+		// Resolve layout-dependent animation endpoints at the starting frame.
+		if _, _, err := settleUI(host, doc, w, h); err != nil {
+			return nil, 0, err
+		}
+		doc.SeekAnimations(seconds)
+	}
+	return settleUI(host, doc, w, h)
 }
 
 // Require three consecutive clean, identical presented frames at the selected

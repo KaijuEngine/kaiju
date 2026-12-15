@@ -14,12 +14,15 @@ type studioSequence struct {
 	Width, Height int
 	DPR, Time     float64
 	Measure       []string
-	Steps         []struct {
-		Op      string
-		X, Y    *float32
-		Delta   float32
-		Seconds float64
-	}
+	Steps         []StudioStep
+}
+
+type StudioStep struct {
+	Op      string   `json:"op"`
+	X       *float32 `json:"x,omitempty"`
+	Y       *float32 `json:"y,omitempty"`
+	Delta   float32  `json:"delta,omitempty"`
+	Seconds float64  `json:"seconds,omitempty"`
 }
 
 // Only navigation keys and pointer samples inside the private surface are

@@ -21,7 +21,10 @@ type playback struct {
 	queue                     []automation.StudioInput
 	elapsed                   float64
 	last                      string
+	action                    string
 	pixels                    []byte
+	view                      automation.StudioView
+	recording                 []automation.StudioInput
 }
 
 func (w *UIWorkspace) stopPlayback() {
@@ -59,7 +62,9 @@ func (w *UIWorkspace) togglePlay() {
 		ctx, cancel := context.WithCancel(context.Background())
 		input := make(chan automation.StudioInput, 1)
 		output := make(chan automation.UIPlayFrame, 1)
-		w.play = playback{cancel: cancel, inputs: input, results: output}
+		w.clearReport()
+		w.sc.replay, w.sc.lastAction = nil, ""
+		w.play = playback{cancel: cancel, inputs: input, results: output, view: view}
 		go func() {
 			err := view.Play(ctx, root, compiled.HTML, compiled.Actions, input, output)
 			if err != nil && ctx.Err() == nil {
@@ -179,7 +184,8 @@ func (w *UIWorkspace) updatePlayback(dt float64) {
 			}
 		}
 		if len(f.Actions) > 0 {
-			p.last = "Action    " + f.Actions[len(f.Actions)-1]
+			p.action = f.Actions[len(f.Actions)-1]
+			p.last = "Action    " + p.action
 		}
 		if f.Paused {
 			if len(p.pixels) == 4*f.Width*f.Height {
@@ -193,6 +199,7 @@ func (w *UIWorkspace) updatePlayback(dt float64) {
 			w.frameCanvas()
 			w.playing = false
 			p.pausing = false
+			w.scenarioTarget()
 			w.modes()
 			w.refreshDesign()
 			w.setInput("seconds", strconv.FormatFloat(f.Seconds, 'f', 3, 64))
@@ -225,8 +232,21 @@ func (w *UIWorkspace) updatePlayback(dt float64) {
 	} else if p.pausing {
 		input.Pause = true
 	}
-	input.Delta = p.elapsed
+	input.Delta = min(.25, max(0, p.elapsed))
 	p.elapsed = 0
+	p.record(input)
+	if len(p.recording) == automation.StudioRecordingLimit {
+		w.status("Recording limit reached. Render to start a new recording.")
+	}
 	p.inputs <- input
 	p.waiting = true
+}
+
+// Preserve the initial clock and every frame actually sent to the worker,
+// including idle animation frames and pause/resume boundaries. One excess
+// entry signals overflow so Pin never saves a silently truncated replay.
+func (p *playback) record(input automation.StudioInput) {
+	if len(p.recording) <= automation.StudioRecordingLimit {
+		p.recording = append(p.recording, input)
+	}
 }
