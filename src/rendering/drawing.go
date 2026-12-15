@@ -275,7 +275,7 @@ func (d *Drawings) addToRenderPassGroup(drawing *Drawing, rpGroup *RenderPassGro
 		rpGroup.draws = append(rpGroup.draws, newDraw)
 		draw = &rpGroup.draws[len(rpGroup.draws)-1]
 	}
-	if drawing.Static != nil && (drawing.Static.mesh != drawing.Mesh || drawing.Transform != nil || drawing.ShaderData.InstanceBoundDataSize() != 0 || drawing.EffectiveLayer() == RenderLayerUI || drawing.Material.IsTransparent()) {
+	if drawing.Static != nil && (drawing.Static.mesh != drawing.Mesh || drawing.Transform != nil || drawing.ShaderData.SkinningHeader() != nil || drawing.ShaderData.InstanceBoundDataSize() != 0 || drawing.EffectiveLayer() == RenderLayerUI || drawing.Material.IsTransparent()) {
 		panic("static instances require their original mesh and an opaque or masked world drawing with no transform or per-instance bound data")
 	}
 	drawing.ShaderData.setTransform(drawing.Transform)

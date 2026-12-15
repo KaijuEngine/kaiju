@@ -15,7 +15,7 @@ import (
 type SkinnedShaderDataHeader struct {
 	bones           []BoneTransform
 	boneMap         map[int32]*BoneTransform
-	jointTransforms [MaxJoints]matrix.Mat4
+	jointTransforms []matrix.Mat4
 }
 
 type BoneTransform struct {
@@ -24,32 +24,45 @@ type BoneTransform struct {
 	Skin      matrix.Mat4
 }
 
+// WithSkinning lets a depth or picking pass use the surface's current pose
+// without changing its own vertex record, visibility or instance order.
+func WithSkinning(pass DrawInstance, skin *SkinnedShaderDataHeader) DrawInstance {
+	if pass == nil || skin == nil {
+		return pass
+	}
+	return &skinnedPassInstance{DrawInstance: pass, skin: skin}
+}
+
+type skinnedPassInstance struct {
+	DrawInstance
+	skin *SkinnedShaderDataHeader
+}
+
+func (d *skinnedPassInstance) SkinningHeader() *SkinnedShaderDataHeader { return d.skin }
+func (d *skinnedPassInstance) UpdateBoundData() bool                    { return d.skin.SkinUpdateNamedData() }
+func (d *skinnedPassInstance) InstanceBoundDataSize() int               { return d.skin.SkinNamedDataInstanceSize() }
+func (d *skinnedPassInstance) BoundDataPointer() unsafe.Pointer         { return d.skin.SkinNamedDataPointer() }
+
 func (h *SkinnedShaderDataHeader) HasBones() bool { return len(h.bones) > 0 }
 
 // SetSkinPalette supplies final world-space joint matrices for a draw with
 // externally sampled poses. A live skeleton owns its palette and cannot be
-// overwritten. Always reset unused slots when switching to a smaller rig.
+// overwritten. Only the active prefix is visible to the shader.
 func (h *SkinnedShaderDataHeader) SetSkinPalette(world []matrix.Mat4) bool {
-	if h == nil || h.HasBones() || len(world) > len(h.jointTransforms) {
+	if h == nil || h.HasBones() {
 		return false
 	}
-	copy(h.jointTransforms[:], world)
-	for i := len(world); i < len(h.jointTransforms); i++ {
-		h.jointTransforms[i].Reset()
-	}
+	h.jointTransforms = append(h.jointTransforms[:0], world...)
 	return true
 }
 
-func (h *SkinnedShaderDataHeader) resetJoints() {
+func (h *SkinnedShaderDataHeader) CreateBones(ids []int32) {
+	h.jointTransforms = make([]matrix.Mat4, len(ids))
 	for i := range h.jointTransforms {
 		h.jointTransforms[i].Reset()
 	}
-}
-
-func (h *SkinnedShaderDataHeader) CreateBones(ids []int32) {
-	h.resetJoints()
 	h.bones = make([]BoneTransform, len(ids))
-	h.boneMap = make(map[int32]*BoneTransform)
+	h.boneMap = make(map[int32]*BoneTransform, len(ids))
 	for i := range ids {
 		h.bones[i].Id = ids[i]
 		h.boneMap[ids[i]] = &h.bones[i]
@@ -71,17 +84,15 @@ func (h *SkinnedShaderDataHeader) FindBone(id int32) *BoneTransform {
 }
 
 func (h *SkinnedShaderDataHeader) SkinNamedDataInstanceSize() int {
-	return int(unsafe.Sizeof(h.jointTransforms))
+	return len(h.jointTransforms) * mat4Size
 }
 
 func (h *SkinnedShaderDataHeader) SkinNamedDataPointer() unsafe.Pointer {
-	return unsafe.Pointer(&h.jointTransforms)
+	return unsafe.Pointer(unsafe.SliceData(h.jointTransforms))
 }
 
 func (h *SkinnedShaderDataHeader) SkinUpdateNamedData() bool {
-	// A rig may retain additional transforms for attachments. The GPU
-	// descriptor only contains the first MaxJoints matrices.
-	for i := range min(len(h.bones), len(h.jointTransforms)) {
+	for i := range h.bones {
 		b := &h.bones[i]
 		h.jointTransforms[i] = matrix.Mat4Multiply(b.Skin, b.Transform.WorldMatrix())
 	}

@@ -94,6 +94,36 @@ func TestFBXAnimationKTimeConversionAndKeyMerging(t *testing.T) {
 	}
 }
 
+func TestFBXCubicAxisUnion(t *testing.T) {
+	const second = int64(fbxKTimeTicksPerSecond)
+	curve := testAnimationCurveObject(1, "X", []int64{0, 2 * second, 4 * second}, []float64{0, 0, 0}, []int32{0x408})
+	curve.Node.Children = append(curve.Node.Children,
+		testNodeWithProperty("KeyAttrDataFloat", []float64{4, -2, 0, 0}),
+		testNodeWithProperty("KeyAttrRefCount", []int32{3}))
+	y := testAnimationCurveObject(2, "Y", []int64{second}, []float64{5}, []int32{4})
+	channels := []fbxAnimationChannel{
+		{PathType: load_result.AnimPathTranslation, Curve: curve},
+		{PathType: load_result.AnimPathTranslation, Axis: 1, Curve: y},
+	}
+	converter := newFBXBasisConverter(DefaultGlobalSettings())
+	clip := fbxBuildAnimation("spline", channels, SceneIndex{}, nil, converter, 2)
+	if len(clip.Frames) != 4 {
+		t.Fatalf("wrong frame count: %d", len(clip.Frames))
+	}
+	mid := clip.Frames[1].Bones[0]
+	if mid.Interpolation != load_result.AnimInterpolateCubicSpline || mid.Data != ([4]matrix.Float{-3, 10, 0, 0}) ||
+		mid.Tangents == nil || mid.Tangents.In[0] != 1 || mid.Tangents.Out[0] != 1 {
+		t.Fatalf("wrong inserted key or derivative: %+v %+v", mid, mid.Tangents)
+	}
+	if got := clip.Frames[2].Bones[0].Tangents; got == nil || got.In[0] != 4 || got.Out[0] != -8 {
+		t.Fatalf("wrong repeated tangent record: %+v", got)
+	}
+	q := converter.animationDerivative(load_result.AnimPathRotation, matrix.Vec3Zero(), matrix.Vec3{180, 0, 0})
+	if !matrix.Vec4ApproxTo(q, matrix.Vec4{0, -matrix.Deg2Rad(matrix.Float(90)), 0, 0}, 1e-6) {
+		t.Fatalf("Euler derivative = %v", q)
+	}
+}
+
 func TestFBXAnimationChannelMappingToTRS(t *testing.T) {
 	model := testFBXObject(10, "Bone", "Model", map[string]matrix.Vec3{
 		"Lcl Scaling": {1, 1, 1},

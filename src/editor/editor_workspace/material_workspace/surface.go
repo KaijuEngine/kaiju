@@ -155,7 +155,9 @@ func (w *Workspace) paintPanel(r controls) {
 	}
 	options := []string{}
 	for _, n := range []int{128, 256, 512, 1024, 2048, 4096} {
-		if n*max(setup.tiles[0], setup.tiles[1]) <= ms.MaxMaskDimension {
+		candidate := mask
+		candidate.Resolution = n
+		if _, _, err := candidate.Dimensions(); err == nil {
 			options = append(options, strconv.Itoa(n))
 		}
 	}
@@ -179,7 +181,7 @@ func (w *Workspace) paintPanel(r controls) {
 	grid("UV origin", setup.origin, func(m *ms.PaintMask, v [2]int) { m.Origin = v })
 	grid("Tiles U / V", setup.tiles, func(m *ms.PaintMask, v [2]int) { m.Tiles = v })
 	width, height, _ := mask.Dimensions()
-	r.hint(fmt.Sprintf("%d × %d texels", width, height))
+	r.hint(fmt.Sprintf("%d × %d texels · %d/%d pages", width, height, len(mask.TextureIDs()), ms.MaxMaskPages))
 	info := w.preview.checkUV()
 	r.button("Fit to mesh", func() {
 		next, err := info.fit(mask)

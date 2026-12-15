@@ -262,6 +262,9 @@ func serializeGLBSet(set KaijuMeshSet, options SerializeOptions) ([]byte, error)
 	w.doc.Buffers = []glbBuffer{{}}
 	skeletonMesh := firstAnimatedMesh(set.Meshes)
 	w.buildSkeletonNodes(skeletonMesh)
+	if err := w.addAnimations(skeletonMesh); err != nil {
+		return nil, err
+	}
 	extras := glbKaijuExtras{
 		Version: 1,
 		Meshes:  make([]glbKaijuMeshExtra, 0, len(set.Meshes)),
@@ -383,63 +386,6 @@ func (w *glbWriter) meshPrimitive(k KaijuMesh, options SerializeOptions) (glbPri
 	return primitive, nil
 }
 
-func (w *glbWriter) buildNodes(k KaijuMesh) int {
-	maxNode := -1
-	for i := range k.Joints {
-		maxNode = max(maxNode, int(k.Joints[i].Id), int(k.Joints[i].Parent))
-	}
-	for i := range k.Animations {
-		for j := range k.Animations[i].Frames {
-			for b := range k.Animations[i].Frames[j].Bones {
-				maxNode = max(maxNode, k.Animations[i].Frames[j].Bones[b].NodeIndex)
-			}
-		}
-	}
-	meshNode := maxNode + 1
-	if meshNode < 0 {
-		meshNode = 0
-	}
-	w.doc.Nodes = make([]glbNode, meshNode+1)
-	for i := 0; i < meshNode; i++ {
-		w.doc.Nodes[i].Name = fmt.Sprintf("Node_%d", i)
-	}
-	w.doc.Nodes[meshNode].Name = k.Name
-	for i := range k.Joints {
-		j := &k.Joints[i]
-		if j.Id < 0 || int(j.Id) >= len(w.doc.Nodes) {
-			continue
-		}
-		node := &w.doc.Nodes[j.Id]
-		node.Name = fmt.Sprintf("Joint_%d", j.Id)
-		node.Translation = vec3JSON(j.Position)
-		node.Scale = vec3JSON(j.Scale)
-		q := matrix.QuaternionFromEuler(j.Rotation)
-		node.Rotation = quatXYZWJSON(q)
-		if j.Parent >= 0 && int(j.Parent) < len(w.doc.Nodes) {
-			w.doc.Nodes[j.Parent].Children = appendUniqueInt(w.doc.Nodes[j.Parent].Children, int(j.Id))
-		}
-	}
-	if len(k.Joints) > 0 {
-		invBind := make([]byte, 0, len(k.Joints)*16*4)
-		jointNodes := make([]int, len(k.Joints))
-		for i := range k.Joints {
-			jointNodes[i] = int(k.Joints[i].Id)
-			for _, v := range k.Joints[i].Skin {
-				invBind = appendF32(invBind, float32(v))
-			}
-		}
-		ibm := w.addAccessor(w.addBufferView(invBind, glbArrayBufferTarget),
-			glbComponentFloat, len(k.Joints), glbTypeMat4, nil, nil)
-		w.doc.Skins = []glbSkin{{
-			Name:                "Skin",
-			InverseBindMatrices: ibm,
-			Joints:              jointNodes,
-		}}
-	}
-	w.addAnimations(k)
-	return meshNode
-}
-
 func (w *glbWriter) buildSkeletonNodes(k KaijuMesh) {
 	maxNode := -1
 	for i := range k.Joints {
@@ -491,95 +437,87 @@ func (w *glbWriter) buildSkeletonNodes(k KaijuMesh) {
 			Joints:              jointNodes,
 		}}
 	}
-	w.addAnimations(k)
 }
 
-func (w *glbWriter) addAnimations(k KaijuMesh) {
+func (w *glbWriter) addAnimations(k KaijuMesh) error {
 	for i := range k.Animations {
 		anim := &k.Animations[i]
 		out := glbAnimation{Name: anim.Name}
-		absTimes := animationAbsoluteTimes(anim)
-		type channelKey struct {
-			node          int
-			path          AnimationPathType
-			interpolation AnimationInterpolation
-		}
-		groups := make(map[channelKey][]int)
-		for f := range anim.Frames {
-			for b := range anim.Frames[f].Bones {
-				bone := &anim.Frames[f].Bones[b]
-				key := channelKey{
-					node:          bone.NodeIndex,
-					path:          bone.PathType,
-					interpolation: bone.Interpolation,
-				}
-				groups[key] = append(groups[key], f)
+		tracks := anim.Tracks()
+		sort.Slice(tracks, func(a, b int) bool {
+			if tracks[a].NodeIndex == tracks[b].NodeIndex {
+				return tracks[a].PathType < tracks[b].PathType
 			}
-		}
-		keys := make([]channelKey, 0, len(groups))
-		for key := range groups {
-			keys = append(keys, key)
-		}
-		sort.Slice(keys, func(a, b int) bool {
-			if keys[a].node == keys[b].node {
-				return keys[a].path < keys[b].path
-			}
-			return keys[a].node < keys[b].node
+			return tracks[a].NodeIndex < tracks[b].NodeIndex
 		})
-		for _, key := range keys {
-			frames := groups[key]
-			if len(frames) == 0 {
-				continue
-			}
-			timeBytes := make([]byte, 0, len(frames)*4)
-			valueBytes := make([]byte, 0, len(frames)*16)
-			for _, frameIndex := range frames {
-				timeBytes = appendF32(timeBytes, absTimes[frameIndex])
-				bone := findAnimationBone(&anim.Frames[frameIndex], key.node, key.path, key.interpolation)
-				if bone == nil {
-					continue
-				}
-				switch key.path {
-				case AnimPathTranslation, AnimPathScale:
-					valueBytes = appendF32(valueBytes, float32(bone.Data[0]))
-					valueBytes = appendF32(valueBytes, float32(bone.Data[1]))
-					valueBytes = appendF32(valueBytes, float32(bone.Data[2]))
-				case AnimPathRotation:
-					q := matrix.Quaternion(bone.Data)
-					valueBytes = appendF32(valueBytes, float32(q.X()))
-					valueBytes = appendF32(valueBytes, float32(q.Y()))
-					valueBytes = appendF32(valueBytes, float32(q.Z()))
-					valueBytes = appendF32(valueBytes, float32(q.W()))
-				default:
-					continue
-				}
-			}
-			path, accessorType := animationPathString(key.path)
+		for _, track := range tracks {
+			path, accessorType := animationPathString(track.PathType)
 			if path == "" {
 				continue
 			}
-			input := w.addAccessor(w.addBufferView(timeBytes, glbArrayBufferTarget),
-				glbComponentFloat, len(frames), glbTypeScalar, nil, nil)
-			output := w.addAccessor(w.addBufferView(valueBytes, glbArrayBufferTarget),
-				glbComponentFloat, len(frames), accessorType, nil, nil)
+			keys := track.Keys
+			mode := animationInterpolationString(keys[0].Bone.Interpolation)
+			count := len(keys)
+			if mode == "CUBICSPLINE" {
+				if count < 2 {
+					return fmt.Errorf("animation %q node %d %s needs at least two cubic keys", anim.Name, track.NodeIndex, path)
+				}
+				count *= 3
+			}
+			timeBytes := make([]byte, 0, len(keys)*4)
+			valueBytes := make([]byte, 0, count*16)
+			previous := float32(-1)
+			for _, key := range keys {
+				t := float32(key.Time)
+				if !(t >= 0 && t > previous) || matrix.IsInf(t, 0) {
+					return fmt.Errorf("animation %q node %d %s has invalid key time %g", anim.Name, track.NodeIndex, path, t)
+				}
+				previous = t
+				timeBytes = appendF32(timeBytes, t)
+				bone := key.Bone
+				if animationInterpolationString(bone.Interpolation) != mode {
+					return fmt.Errorf("animation %q node %d %s mixes interpolation modes", anim.Name, track.NodeIndex, path)
+				}
+				if mode == "CUBICSPLINE" {
+					if bone.Tangents == nil {
+						return fmt.Errorf("animation %q lacks cubic tangents, reimport the source mesh", anim.Name)
+					}
+					valueBytes = appendAnimationValue(valueBytes, track.PathType, bone.Tangents.In)
+					valueBytes = appendAnimationValue(valueBytes, track.PathType, bone.Data)
+					valueBytes = appendAnimationValue(valueBytes, track.PathType, bone.Tangents.Out)
+				} else {
+					valueBytes = appendAnimationValue(valueBytes, track.PathType, bone.Data)
+				}
+			}
+			input := w.addAccessor(w.addBufferView(timeBytes, 0),
+				glbComponentFloat, len(keys), glbTypeScalar, []float32{float32(keys[0].Time)}, []float32{previous})
+			output := w.addAccessor(w.addBufferView(valueBytes, 0),
+				glbComponentFloat, count, accessorType, nil, nil)
 			sampler := len(out.Samplers)
-			out.Samplers = append(out.Samplers, glbAnimationSampler{
-				Input:         input,
-				Interpolation: animationInterpolationString(key.interpolation),
-				Output:        output,
-			})
+			out.Samplers = append(out.Samplers, glbAnimationSampler{Input: input, Interpolation: mode, Output: output})
 			out.Channels = append(out.Channels, glbAnimationChannel{
 				Sampler: sampler,
-				Target: glbAnimationChannelTarget{
-					Node: key.node,
-					Path: path,
-				},
+				Target:  glbAnimationChannelTarget{Node: track.NodeIndex, Path: path},
 			})
 		}
 		if len(out.Channels) > 0 {
 			w.doc.Animations = append(w.doc.Animations, out)
 		}
 	}
+	return nil
+}
+
+func appendAnimationValue(dst []byte, path AnimationPathType, value matrix.Vec4) []byte {
+	n := 3
+	if path == AnimPathRotation {
+		q := matrix.Quaternion(value)
+		value = matrix.Vec4{q.X(), q.Y(), q.Z(), q.W()}
+		n = 4
+	}
+	for _, x := range value[:n] {
+		dst = appendF32(dst, float32(x))
+	}
+	return dst
 }
 
 func (w *glbWriter) addMaterial(k KaijuMesh, options SerializeOptions) *int {
@@ -1120,26 +1058,6 @@ func glbRootNodes(nodes []glbNode) []int {
 
 func ptrInt(v int) *int { return &v }
 
-func animationAbsoluteTimes(anim *KaijuMeshAnimation) []float32 {
-	out := make([]float32, len(anim.Frames))
-	var total float32
-	for i := range anim.Frames {
-		out[i] = total
-		total += anim.Frames[i].Time
-	}
-	return out
-}
-
-func findAnimationBone(frame *AnimKeyFrame, node int, path AnimationPathType, interpolation AnimationInterpolation) *AnimBone {
-	for i := range frame.Bones {
-		bone := &frame.Bones[i]
-		if bone.NodeIndex == node && bone.PathType == path && bone.Interpolation == interpolation {
-			return bone
-		}
-	}
-	return nil
-}
-
 func animationPathString(path AnimationPathType) (string, string) {
 	switch path {
 	case AnimPathTranslation:
@@ -1155,6 +1073,8 @@ func animationPathString(path AnimationPathType) (string, string) {
 
 func animationInterpolationString(interpolation AnimationInterpolation) string {
 	switch interpolation {
+	case AnimInterpolateCubicSpline:
+		return "CUBICSPLINE"
 	case AnimInterpolateStep:
 		return "STEP"
 	default:

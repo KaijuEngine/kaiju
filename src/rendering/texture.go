@@ -197,6 +197,47 @@ func (t *Texture) WritePixels(device *GPUDevice, requests []GPUImageWriteRequest
 	device.TextureWritePixels(t, requests)
 }
 
+// WriteMask applies a tightly packed, one-byte-per-texel rectangle. The first
+// upload may still be waiting for the frame's texture budget when another
+// stroke arrives. In that case patch the pending pixels before submission.
+func (t *Texture) WriteMask(device *GPUDevice, rect image.Rectangle, pixels []byte) error {
+	t.pendingDataMutex.Lock()
+	defer t.pendingDataMutex.Unlock()
+	if rect.Empty() || !rect.In(image.Rect(0, 0, t.Width, t.Height)) || len(pixels) != rect.Dx()*rect.Dy() {
+		return errors.New("invalid mask update")
+	}
+	if d := t.pendingData; d != nil && d.Format == textures.TextureColorFormatLuminance {
+		for y := rect.Min.Y; y < rect.Max.Y; y++ {
+			copy(d.Mem[y*t.Width+rect.Min.X:], pixels[:rect.Dx()])
+			pixels = pixels[rect.Dx():]
+		}
+		return nil
+	}
+	if !t.grayView || !t.TextureId.IsValid() || device == nil {
+		return errors.New("mask texture unavailable")
+	}
+	t.WritePixels(device, []GPUImageWriteRequest{{
+		Region: matrix.Vec4i{int32(rect.Min.X), int32(rect.Min.Y), int32(rect.Dx()), int32(rect.Dy())},
+		Pixels: pixels,
+	}})
+	return nil
+}
+
+// NewMaskTexture takes ownership of a complete grayscale upload. The cache
+// key can stay constant as the mask changes independently of saved assets.
+func NewMaskTexture(key string, width, height int, filter textures.Filter, pixels []byte) (*Texture, error) {
+	if width <= 0 || height <= 0 || len(pixels)/width != height || len(pixels)%width != 0 {
+		return nil, errors.New("invalid mask dimensions")
+	}
+	return &Texture{
+		Key: key, Filter: filter, TextureId: TextureId{Width: width, Height: height},
+		pendingData: &textures.TextureData{
+			Width: width, Height: height, Mem: pixels, InputType: textures.FileFormatPng,
+			Format: textures.TextureColorFormatLuminance, InternalFormat: textures.TextureInputTypeR8, Type: textures.TextureMemTypeUnsignedByte,
+		},
+	}, nil
+}
+
 func (t *Texture) Size() matrix.Vec2 {
 	return matrix.NewVec2(t.Width, t.Height)
 }

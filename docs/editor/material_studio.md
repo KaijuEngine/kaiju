@@ -210,8 +210,17 @@ the entity's world transform and leaves the Stage animation untouched.
 **Inspect**, **Sculpt** and **Paint** hold the character still while you work.
 Compare keeps both versions on the same pose. Release it before switching
 between rigid and skinned geometry or changing shadow variants. Clip sampling
-supports linear and step keys. Clips with missing cubic tangents are listed
-separately. Weighted vertices must fit the renderer's 50 joint slots.
+uses the same linear, step and cubic spline curves as Stage and game playback.
+Reimport the original glTF or GLB if Studio reports missing cubic tangents
+on a previously imported mesh. The saved key values alone cannot recover them.
+
+Studio sizes the joint palette to the skeleton. A vertex's joint indices
+address that mesh's joint list. On Vulkan each visible group must fit the
+device's storage buffer range, using 16 bytes per instance plus 64 bytes
+per joint. Rebuild existing skinned materials and custom shaders with the
+current renderer headers. Binding 4 now contains a table of offsets and
+joint counts followed by the active matrices. Use `skinMatrix()` in custom
+vertex shaders to share the renderer's lookup and bounds checks.
 
 ### Study cast shadows
 

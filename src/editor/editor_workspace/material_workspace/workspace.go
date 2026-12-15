@@ -207,7 +207,7 @@ func (w *Workspace) requestPreview() {
 	opt := authoring.StudioOptions(s, "studio")
 	opt.Skinned = w.preview.motion.palette != nil
 	opt.CastShadows = w.preview.shadows && opt.Blend != "transparent"
-	w.preview.request(s.Doc, opt)
+	w.preview.request(s.Doc, opt, w.exploration.painter.Updates()...)
 }
 func (w *Workspace) changed() {
 	w.clearAudition()

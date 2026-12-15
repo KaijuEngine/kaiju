@@ -17,7 +17,48 @@ import (
 
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/loaders/gltf"
+	"kaijuengine.com/rendering/loaders/load_result"
 )
+
+func TestGLTFAnimationAccessorValidation(t *testing.T) {
+	doc := fullGLTF{
+		glTF: gltf.GLTF{
+			Animations: []gltf.Animation{{
+				Channels: []gltf.AnimationChannel{{Target: gltf.ChannelTarget{PathStr: "scale"}}},
+				Samplers: []gltf.AnimationSampler{{Input: 0, Output: 1, InterpolationStr: "CUBICSPLINE"}},
+			}},
+			Accessors: []gltf.Accessor{
+				{ComponentType: gltf.FLOAT, Type: gltf.SCALAR, Count: 2},
+				{ComponentType: gltf.FLOAT, Type: gltf.VEC3, Count: 6, BufferView: 1},
+			},
+			BufferViews: []gltf.BufferView{{ByteLength: 8}, {ByteOffset: 8, ByteLength: 72}},
+		},
+		bins: [][]byte{make([]byte, 80)},
+	}
+	binary.LittleEndian.PutUint32(doc.bins[0][4:], math.Float32bits(1))
+	if _, err := gltfReadAnimation(&doc, 0); err != nil {
+		t.Fatal(err)
+	}
+	binary.LittleEndian.PutUint32(doc.bins[0][8:], math.Float32bits(float32(math.NaN())))
+	if _, err := gltfReadAnimation(&doc, 0); err == nil {
+		t.Fatal("accepted non-finite cubic derivative")
+	}
+	binary.LittleEndian.PutUint32(doc.bins[0][8:], 0)
+	doc.glTF.Accessors[1].Count = 2
+	if _, err := gltfReadAnimation(&doc, 0); err == nil {
+		t.Fatal("accepted cubic channel missing derivatives")
+	}
+	doc.glTF.Animations[0].Samplers[0].InterpolationStr = ""
+	anim, err := gltfReadAnimation(&doc, 0)
+	if err != nil || anim.Frames[0].Bones[0].Interpolation != load_result.AnimInterpolateLinear {
+		t.Fatalf("missing interpolation should default to linear: %v", err)
+	}
+	binary.LittleEndian.PutUint32(doc.bins[0][4:], 0)
+	if _, err := gltfReadAnimation(&doc, 0); err == nil {
+		t.Fatal("accepted duplicate key times")
+	}
+}
 
 type gltfTestBuilder struct {
 	data        []byte

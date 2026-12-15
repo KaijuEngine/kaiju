@@ -148,6 +148,17 @@ func (m *StageManager) NewPickingDrawing(e *StageEntity, material *rendering.Mat
 	if sd == nil {
 		sd = shader_data_registry.Create(editorPickingShaderDataName)
 		sd.(*shader_data_registry.ShaderDataEditorPicking).PickID = pickID
+		// Only the entity mesh shares the surface palette. Editor handles
+		// and other proxy meshes keep their own rigid transforms.
+		if source := e.StageData.ShaderData; m.host != nil && source != nil && mesh == e.StageData.Mesh && source.SkinningHeader() != nil {
+			variant, err := m.host.MaterialCache().Material(assets.MaterialDefinitionSkinnedPicking)
+			if err != nil {
+				slog.Warn("failed to load skinned picking material", "error", err)
+				return rendering.Drawing{}, nil, false
+			}
+			material = variant
+			sd = rendering.WithSkinning(sd, source.SkinningHeader())
+		}
 	}
 	var culler rendering.ViewCuller
 	if m.host != nil {

@@ -44,6 +44,9 @@ const (
 	MaterialDefinitionMaskedDepth            = "light_depth_masked.material"
 	MaterialDefinitionMaskedDepthCSM1        = "light_depth_masked_csm1.material"
 	MaterialDefinitionMaskedDepthCSM2        = "light_depth_masked_csm2.material"
+	MaterialDefinitionSkinnedDepth           = "light_depth_skinned.material"
+	MaterialDefinitionSkinnedDepthCSM1       = "light_depth_skinned_csm1.material"
+	MaterialDefinitionSkinnedDepthCSM2       = "light_depth_skinned_csm2.material"
 	MaterialDefinitionLightCubeDepth         = "light_cube_depth.material"
 	MaterialDefinitionVFX                    = "vfx_transparent.material"
 	MaterialDefinitionVFXMotion              = "vfx_motion.material"
@@ -58,5 +61,6 @@ const (
 	MaterialDefinitionEdFrustumWire   = "ed_frustum_wire.material"
 	MaterialDefinitionWorldMarker     = "world_marker.material"
 	MaterialDefinitionEditorPicking   = "editor_pick.material"
+	MaterialDefinitionSkinnedPicking  = "editor_pick_skinned.material"
 	MaterialDefinitionMarkerPick      = "world_marker_pick.material"
 )

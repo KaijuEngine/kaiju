@@ -381,7 +381,7 @@ func (w *Workspace) qualityPanel(r controls) {
 		case "resize":
 			tex := []string{""}
 			for _, p := range w.state.Doc.Parameters {
-				if p.Type == m.Texture2D && !strings.HasSuffix(p.ID, ".paint.texture") {
+				if p.Type == m.Texture2D && !ms.IsPaintTexture(p.ID) {
 					tex = append(tex, p.ID)
 				}
 			}

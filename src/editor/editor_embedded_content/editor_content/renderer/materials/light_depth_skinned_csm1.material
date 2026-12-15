@@ -1,0 +1,1 @@
+{"Name":"light_depth_skinned","Shader":"light_depth_skinned.shader","RenderPass":"light_depth_csm1.renderpass","ShaderPipeline":"light_depth.shaderpipeline","Textures":null}

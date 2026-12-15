@@ -181,7 +181,7 @@ func decodeChart(clip string, expand bool) (chartClip, error) {
 		return empty, nil
 	}
 	invalid := errors.New("invalid UV chart footprint")
-	if len(clip) > base64.StdEncoding.EncodedLen(chartHeader+MaxMaskDimension*MaxMaskDimension/8) {
+	if len(clip) > base64.StdEncoding.EncodedLen(chartHeader+MaxMaskPages*MaxMaskDimension*MaxMaskDimension/8) {
 		return empty, invalid
 	}
 	b, err := base64.StdEncoding.DecodeString(clip)

@@ -24,6 +24,8 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/textures"
 )
 
 func init() {
@@ -61,6 +63,31 @@ func testSurfaceTools(h *engine.Host, name string) {
 		el("properties").Children[i].Children[1].UI.ToSelect().PickOptionByLabel(label)
 	}
 	state := func() ms.State { d, e := w.AutomationState(); check(e); return d["state"].(ms.State) }
+	// Compare the live R8 image with the replayable document after each
+	// transition. A correct screenshot before erasing can hide stale pixels
+	// from a dropped incremental upload or a cancelled undo build.
+	var liveMask *rendering.Texture
+	verifyMask := func(s ms.State) {
+		mask := s.Masks[0]
+		width, height, err := mask.Dimensions()
+		check(err)
+		key := fmt.Sprintf("__editor/materials/mask/0/0/%dx%d", width, height)
+		tex, ok := h.TextureCache().Find(key, textures.TextureFilterLinear)
+		if !ok || liveMask != nil && liveMask != tex {
+			check(fmt.Errorf("missing or replaced live mask %s", key))
+		}
+		liveMask = tex
+		var actual []byte
+		h.RunOnRenderThread(func(device *rendering.GPUDevice) {
+			actual, err = device.TextureRead(tex)
+		})
+		check(err)
+		want, err := mask.Rasterize()
+		check(err)
+		if !bytes.Equal(actual, want.Pix) {
+			check(fmt.Errorf("live mask does not match %d strokes", len(mask.Strokes)))
+		}
+	}
 	finish := func() { w.Shutdown(); ed.cleanup(); fmt.Println(name, "passed"); os.Exit(0) }
 	mouse := &h.Window.Mouse
 	point := func(dx float32) {
@@ -135,11 +162,11 @@ func testSurfaceTools(h *engine.Host, name string) {
 						frame--
 						break
 					}
-					click("undo")
-					if ms.Revision(state()) != edited {
-						check(fmt.Errorf("erase undo failed"))
+					if _, err := w.DiagnosticSnapshot(); err != nil {
+						frame--
+						break
 					}
-					frame = 49
+					frame = 109
 					break
 				}
 			} else if len(s.Lighting) != 1 {
@@ -168,6 +195,9 @@ func testSurfaceTools(h *engine.Host, name string) {
 				check(fmt.Errorf("surface unchanged after gesture (%d pixels)", changed))
 			}
 			fmt.Println(name, "changed pixels", changed)
+			if name == "material-paint" {
+				verifyMask(state())
+			}
 			click("undo")
 			if ms.Revision(state()) != original {
 				check(fmt.Errorf("gesture did not undo in one step"))
@@ -191,6 +221,20 @@ func testSurfaceTools(h *engine.Host, name string) {
 			frame = 23
 		case 50:
 			click("save")
+		case 112:
+			verifyMask(state())
+			click("undo")
+			if ms.Revision(state()) != edited {
+				check(fmt.Errorf("erase undo failed"))
+			}
+		case 115:
+			if _, err := w.DiagnosticSnapshot(); err != nil {
+				frame--
+				break
+			}
+		case 118:
+			verifyMask(state())
+			frame = 49
 		case 54:
 			if !strings.HasPrefix(message, "Saved ") {
 				frame--

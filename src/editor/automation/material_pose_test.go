@@ -27,8 +27,10 @@ func studioMovingQuad(t *testing.T) *Offline {
 	mesh := km.KaijuMesh{Name: "Walking", Verts: verts, Indexes: indices,
 		Joints: []km.KaijuMeshJoint{{Id: 1, Parent: -1, Scale: matrix.Vec3One(), Skin: matrix.Mat4Identity()}},
 		Animations: []km.KaijuMeshAnimation{{Name: "Walk", Frames: []km.AnimKeyFrame{
-			{Time: 1, Bones: []km.AnimBone{{NodeIndex: 1, PathType: km.AnimPathTranslation}}},
-			{Bones: []km.AnimBone{{NodeIndex: 1, PathType: km.AnimPathTranslation, Data: [4]matrix.Float{.8, 0, .5}}}},
+			{Time: 1, Bones: []km.AnimBone{{NodeIndex: 1, PathType: km.AnimPathTranslation,
+				Interpolation: km.AnimInterpolateCubicSpline, Tangents: &km.AnimTangents{}}}},
+			{Bones: []km.AnimBone{{NodeIndex: 1, PathType: km.AnimPathTranslation, Data: [4]matrix.Float{.8, 0, .5},
+				Interpolation: km.AnimInterpolateCubicSpline, Tangents: &km.AnimTangents{}}}},
 		}}},
 	}
 	raw, err := mesh.Serialize()

@@ -123,7 +123,6 @@ func (s *propertySource) instance() *PropertyDrawInstance {
 	}
 	if schema.skinned {
 		d.skin = &SkinnedShaderDataHeader{}
-		d.skin.resetJoints()
 	}
 	return d
 }

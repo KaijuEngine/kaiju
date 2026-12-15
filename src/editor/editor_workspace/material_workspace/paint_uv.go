@@ -99,7 +99,7 @@ func (info paintUVCheck) fit(mask ms.PaintMask) (ms.PaintMask, error) {
 			return mask, fmt.Errorf("invalid mesh UV indices")
 		}
 		for k, v := range info.uv[i] {
-			if !(v >= -4096 && v <= 4128) {
+			if !(v >= -4096 && v <= 4096+ms.MaxMaskPages*ms.MaxMaskDimension/128) {
 				return mask, fmt.Errorf("mesh UVs exceed the supported tile range")
 			}
 			low[k] = min(low[k], int(matrix.Floor(v)))
@@ -112,7 +112,10 @@ func (info paintUVCheck) fit(mask ms.PaintMask) (ms.PaintMask, error) {
 	mask.Origin = low
 	mask.Tiles = [2]int{max(1, high[0]-low[0]), max(1, high[1]-low[1])}
 	mask.Resolution = setupFor(mask).resolution
-	for mask.Resolution > 128 && max(mask.Tiles[0], mask.Tiles[1]) > ms.MaxMaskDimension/mask.Resolution {
+	for mask.Resolution > 128 {
+		if _, _, err := mask.Dimensions(); err == nil {
+			break
+		}
 		mask.Resolution /= 2
 	}
 	_, _, err := mask.Dimensions()
@@ -182,9 +185,9 @@ func (w *Workspace) commitPaint(mask ms.PaintMask, samples []ms.ProbeResult, bru
 			if len(samples) > 0 {
 				x.stroke = len(mask.Strokes) - 1
 			}
+			x.painter = painter
 			if w.edit(func(s *ms.State) error { *s = snapshot; return nil }) {
 				x.paint = setupFor(mask)
-				x.painter = painter
 				w.status("Updated mask on " + mask.Layer)
 			}
 		})

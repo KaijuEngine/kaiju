@@ -68,6 +68,7 @@ type materialDraft struct {
 	fromCurrent                            bool
 }
 type materialSession struct {
+	painter  ms.MaskPainter // disposable replay cache, never part of a draft or variation
 	study    studioSettings
 	preview  materialDraft
 	mesh     string

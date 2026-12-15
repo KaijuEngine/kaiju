@@ -11,11 +11,6 @@ import (
 	"kaijuengine.com/matrix"
 )
 
-const (
-	MaxJoints        = 50
-	MaxSkinInstances = 50
-)
-
 type PointShadow struct {
 	Point    matrix.Vec2 // X,Z
 	Radius   float32

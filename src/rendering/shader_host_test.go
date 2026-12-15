@@ -1,8 +1,10 @@
 package rendering
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"os"
+	"slices"
 	"testing"
 	"unsafe"
 
@@ -108,7 +110,10 @@ type jointTestInstance struct {
 	updates int
 }
 
-func (i *jointTestInstance) Size() int                        { return int(ShaderBaseDataSize) }
+func (i *jointTestInstance) Size() int { return int(ShaderBaseDataSize) }
+func (i *jointTestInstance) SkinningHeader() *SkinnedShaderDataHeader {
+	return &i.SkinnedShaderDataHeader
+}
 func (i *jointTestInstance) InstanceBoundDataSize() int       { return i.SkinNamedDataInstanceSize() }
 func (i *jointTestInstance) BoundDataPointer() unsafe.Pointer { return i.SkinNamedDataPointer() }
 func (i *jointTestInstance) UpdateBoundData() bool            { i.updates++; return true }
@@ -124,35 +129,36 @@ func TestSkinnedStorageUpload(t *testing.T) {
 	}
 	sd := shader.Compile()
 	buf := sd.DrawBuffers()
-	if len(buf) != 1 || buf[0].Binding != 4 || buf[0].Stride() != 3200 || buf[0].Capacity() != 0 {
+	if len(buf) != 1 || buf[0].Binding != 4 || buf[0].Stride() != jointHeaderSize || buf[0].Capacity() != 0 {
 		t.Fatalf("bad joint buffer metadata: %+v", buf)
 	}
 	member := &buf[0].Block.Type.Members[0]
-	member.RowMajor = true
+	member.Type.Element.Element.Width = 16
 	if err := validateDrawBinding("Vertex", sd.DrawInstanceDataName(), buf[0]); err == nil {
-		t.Fatal("accepted row-major joints with the same record size")
+		t.Fatal("accepted wrong scalar width with the same record size")
 	}
-	member.RowMajor = false
+	member.Type.Element.Element.Width = 32
 	group := NewDrawInstanceGroup(NewMesh("skin", testVerts(), []uint32{0, 1}), int(ShaderBaseDataSize), nil)
 	group.MaterialInstance = &Material{Shader: NewShader(sd)}
 	var instances [2]jointTestInstance
 	for i := range instances {
 		inst := &instances[i]
 		inst.ShaderDataBase = NewShaderDataBase()
+		inst.jointTransforms = make([]matrix.Mat4, 1+i*255)
 		inst.jointTransforms[0][0] = matrix.Float(i + 1)
-		inst.jointTransforms[MaxJoints-1][15] = matrix.Float(10 + i)
+		inst.jointTransforms[len(inst.jointTransforms)-1][15] = matrix.Float(10 + i)
 		group.AddInstance(inst)
 	}
 	view := newRenderViewFrame(newRenderView(RenderViewOptions{}, 0))
 	state := group.viewStateForView(view.Key())
 	var models [2]matrix.Mat4
-	var joints [2][MaxJoints]matrix.Mat4
+	joints := make([]byte, 2*jointHeaderSize+257*mat4Size)
 	state.generatedSets = true
 	state.instanceCapacity.Commit(2)
 	state.instanceBuffer.size = ShaderBaseDataSize
 	state.rawData.byteMapping[0] = unsafe.Pointer(&models[0])
 	state.boundBuffers = make([]ShaderBuffer, 5)
-	state.boundBuffers[4] = ShaderBuffer{bindingId: 4, stride: 3200, capacity: 2, size: 6400}
+	state.boundBuffers[4] = ShaderBuffer{bindingId: 4, stride: jointHeaderSize, capacity: 2, size: uintptr(len(joints))}
 	state.boundInstanceData[4].byteMapping[0] = unsafe.Pointer(&joints[0])
 	for step := 1; step <= 2; step++ {
 		clear(joints[:])
@@ -160,16 +166,71 @@ func TestSkinnedStorageUpload(t *testing.T) {
 			group.CaptureDataForView(LightsForRender{}, view)
 		}
 		group.UpdateDataForView(nil, 0, LightsForRender{}, view.Key())
+		offset := 2 * jointHeaderSize
 		for i := range instances {
-			if instances[i].updates != step || joints[i] != instances[i].jointTransforms {
+			header := joints[i*jointHeaderSize:]
+			want := instances[i].jointTransforms
+			if int(binary.NativeEndian.Uint32(header))*16 != offset || int(binary.NativeEndian.Uint32(header[4:])) != len(want) {
+				t.Fatalf("instance %d header %v", i, header[:jointHeaderSize])
+			}
+			got := unsafe.Slice((*matrix.Mat4)(unsafe.Pointer(&joints[offset])), len(want))
+			if instances[i].updates != step || !slices.Equal(got, want) {
 				t.Fatalf("upload step %d instance %d, update count %d", step, i, instances[i].updates)
 			}
+			offset += len(want) * mat4Size
 		}
 	}
 	var batch descriptorBatch
 	batch.addDrawResources(nil, state, 0, nil, [2]int{}, false)
 	if len(batch.writes) != 1 || batch.writes[0].DstBinding != 4 ||
-		batch.writes[0].DescriptorType != vulkan_const.DescriptorTypeStorageBuffer || batch.buffers[0].Range != 6400 {
+		batch.writes[0].DescriptorType != vulkan_const.DescriptorTypeStorageBuffer || int(batch.buffers[0].Range) != len(joints) {
 		t.Fatal("storage descriptor missing without a texture")
+	}
+	// Compact the first draw out. Capture owns the palette even when the
+	// live instance switches rigs before its render-thread upload.
+	instances[0].Deactivate()
+	group.CaptureDataForView(LightsForRender{}, view)
+	instances[1].SetSkinPalette(nil)
+	group.UpdateDataForView(nil, 0, LightsForRender{}, view.Key())
+	if state.visibleCount != 1 || binary.NativeEndian.Uint32(joints) != 1 || binary.NativeEndian.Uint32(joints[4:]) != 256 {
+		t.Fatalf("compacted capture header = %v", joints[:16])
+	}
+	group.CaptureDataForView(LightsForRender{}, view)
+	group.UpdateDataForView(nil, 0, LightsForRender{}, view.Key())
+	if len(state.frameData.bound[jointBinding]) != jointHeaderSize || binary.NativeEndian.Uint32(joints[4:]) != 0 {
+		t.Fatal("smaller rig retained access to previous joints")
+	}
+}
+
+func TestJointBufferGrowthTracksPaletteBytes(t *testing.T) {
+	inst := &jointTestInstance{}
+	instances := []DrawInstance{inst}
+	state := DrawInstanceViewState{boundInstanceData: make([]InstanceCopyData, jointBinding+1)}
+	state.boundInstanceData[jointBinding].length = jointHeaderSize
+	state.boundBuffers = make([]ShaderBuffer, jointBinding+1)
+	buf := &state.boundBuffers[jointBinding]
+	buf.size = uintptr(jointHeaderSize + 128*mat4Size)
+	inst.SetSkinPalette(make([]matrix.Mat4, 129))
+	const size = uint32(jointHeaderSize + 129*mat4Size)
+	if _, _, err := state.jointAllocation(instances, size-1); err == nil {
+		t.Fatal("accepted palette exceeding device range")
+	}
+	n, grow, err := state.jointAllocation(instances, size)
+	if err != nil || !grow || n != uintptr(size) {
+		t.Fatalf("growth at constant draw count = (%d, %t, %v)", n, grow, err)
+	}
+	buf.size = n
+	if _, grow, err := state.jointAllocation(instances, size); err != nil || grow {
+		t.Fatal("unnecessary reallocation for unchanged pose length")
+	}
+	if packJointBuffer(make([]byte, size-1), instances) {
+		t.Fatal("accepted undersized destination")
+	}
+	state.frameData.ready = true
+	state.frameData.bound = make([][]byte, jointBinding+1)
+	state.frameData.bound[jointBinding] = make([]byte, size)
+	inst.SetSkinPalette(make([]matrix.Mat4, 512))
+	if _, grow, err := state.jointAllocation(instances, size); err != nil || grow {
+		t.Fatal("captured allocation read the live rig")
 	}
 }

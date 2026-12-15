@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"sort"
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -30,13 +29,7 @@ type StudioClip struct {
 	Duration float64 `json:"duration"`
 }
 
-type jointTracks [3][]studioKey
-
-type studioKey struct {
-	time  float64
-	value matrix.Vec4
-	step  bool
-}
+type jointTracks [3]km.AnimationTrack
 
 // StudioRig uses the same submesh resolution as Geometry, including the
 // source fallback used by a read-only automation session.
@@ -85,8 +78,8 @@ func NewStudioRig(src *km.KaijuMesh) (*StudioRig, error) {
 		return nil, errors.New("cycle in mesh skeleton")
 	}
 	for i := range src.Verts {
-		if !validInfluences(&src.Verts[i], min(len(r.joints), rendering.MaxJoints)) {
-			return nil, fmt.Errorf("vertex %d has invalid skin weights or joint slots (GPU limit %d)", i, rendering.MaxJoints)
+		if !validInfluences(&src.Verts[i], len(r.joints)) {
+			return nil, fmt.Errorf("vertex %d has invalid skin weights or joint slots (%d joints)", i, len(r.joints))
 		}
 	}
 	names := make(map[string]bool)
@@ -114,24 +107,31 @@ clips:
 				if b.PathType < km.AnimPathTranslation || b.PathType > km.AnimPathScale || !poseFinite(b.Data[:]) {
 					return nil, fmt.Errorf("%q has invalid joint key", clip.Name)
 				}
-				// Missing glTF interpolation (-1) defaults to LINEAR. The
-				// mesh format cannot reproduce cubic in/out tangents.
+				// Older meshes discarded the derivatives. Never quietly play
+				// a different curve when the original needs reimporting.
 				if b.Interpolation == km.AnimInterpolateCubicSpline {
-					r.unsupported = append(r.unsupported, clip.Name)
-					continue clips
+					if b.Tangents == nil {
+						r.unsupported = append(r.unsupported, clip.Name)
+						continue clips
+					}
+					if !poseFinite(b.Tangents.In[:]) || !poseFinite(b.Tangents.Out[:]) {
+						return nil, fmt.Errorf("%q has invalid cubic tangents", clip.Name)
+					}
+					b.Tangents = new(*b.Tangents)
 				}
-				if b.Interpolation < km.AnimInterpolateInvalid || b.Interpolation > km.AnimInterpolateStep {
-					return nil, fmt.Errorf("%q requires linear or step joint keys", clip.Name)
+				if b.Interpolation < km.AnimInterpolateInvalid || b.Interpolation > km.AnimInterpolateCubicSpline {
+					return nil, fmt.Errorf("%q has unknown interpolation", clip.Name)
 				}
-				key := studioKey{clip.Duration, b.Data, b.Interpolation == km.AnimInterpolateStep}
 				if b.PathType == km.AnimPathRotation {
-					if n := matrix.Vec4Dot(key.value, key.value); !(n > 0) || matrix.IsInf(n, 0) {
+					if n := matrix.Vec4Dot(b.Data, b.Data); !(n > 0) || matrix.IsInf(n, 0) {
 						return nil, fmt.Errorf("%q has invalid joint rotation", clip.Name)
 					}
-					key.value = matrix.Vec4(matrix.Quaternion(key.value).Normal())
+					b.Data = matrix.Quaternion(b.Data).Normal()
 				}
 				ch := tracks[slot]
-				ch[b.PathType] = append(ch[b.PathType], key)
+				track := &ch[b.PathType]
+				track.NodeIndex, track.PathType = b.NodeIndex, b.PathType
+				track.Keys = append(track.Keys, km.AnimationKey{Time: clip.Duration, Bone: &b})
 				tracks[slot] = ch
 			}
 			clip.Duration += float64(f.Time)
@@ -159,7 +159,7 @@ func (r *StudioRig) Sample(clip string, seconds float64, loop, rootMotion bool) 
 	tracks := r.tracks[clip]
 	if clip != "" && tracks == nil {
 		if slices.Contains(r.unsupported, clip) {
-			return nil, fmt.Errorf("clip %q requires cubic tangents absent from the imported mesh", clip)
+			return nil, fmt.Errorf("clip %q lacks cubic tangents, reimport the original mesh", clip)
 		}
 		return nil, fmt.Errorf("mesh has no skeletal clip %q", clip)
 	}
@@ -175,15 +175,15 @@ func (r *StudioRig) Sample(clip string, seconds float64, loop, rootMotion bool) 
 	for _, index := range r.order {
 		j, parent := r.joints[index], r.parent[index]
 		pos, rot, scale := j.Position, matrix.QuaternionFromEuler(j.Rotation), j.Scale
-		for path, keys := range tracks[index] {
-			if len(keys) == 0 {
+		for path, track := range tracks[index] {
+			if len(track.Keys) == 0 {
 				continue
 			}
-			v := sampleJoint(keys, seconds, path == km.AnimPathRotation)
+			v := track.Sample(seconds)
 			switch path {
 			case km.AnimPathTranslation:
 				if !rootMotion && parent < 0 {
-					v = keys[0].value
+					v = track.Keys[0].Bone.Data
 				}
 				pos = matrix.Vec3FromSlice(v[:])
 			case km.AnimPathRotation:
@@ -201,9 +201,6 @@ func (r *StudioRig) Sample(clip string, seconds float64, loop, rootMotion bool) 
 		}
 		pose[index] = world
 	}
-	// Keep attachment joints for hierarchy evaluation, but only upload
-	// the slots that fit the skinning descriptor.
-	pose = pose[:min(len(pose), rendering.MaxJoints)]
 	for i := range pose {
 		pose[i] = matrix.Mat4Multiply(r.joints[i].Skin, pose[i])
 		if !poseFinite(pose[i][:]) {
@@ -211,23 +208,6 @@ func (r *StudioRig) Sample(clip string, seconds float64, loop, rootMotion bool) 
 		}
 	}
 	return pose, nil
-}
-
-func sampleJoint(keys []studioKey, t float64, rotation bool) matrix.Vec4 {
-	i := sort.Search(len(keys), func(i int) bool { return keys[i].time > t })
-	if i == 0 {
-		return keys[0].value
-	}
-	l := keys[i-1]
-	if i == len(keys) || l.step {
-		return l.value
-	}
-	h := keys[i]
-	f := matrix.Float((t - l.time) / (h.time - l.time))
-	if rotation {
-		return matrix.Vec4(matrix.QuaternionSlerp(matrix.Quaternion(l.value), matrix.Quaternion(h.value), f).Normal())
-	}
-	return matrix.Vec4Lerp(l.value, h.value, f)
 }
 
 // Stage snapshots a live skeleton on the editor thread without changing its
@@ -240,7 +220,7 @@ func (r *StudioRig) Stage(skin *rendering.SkinnedShaderDataHeader, model matrix.
 	if !poseFinite(model[:]) {
 		return nil, errors.New("Stage mesh transform is singular")
 	}
-	pose := make([]matrix.Mat4, min(len(r.joints), rendering.MaxJoints))
+	pose := make([]matrix.Mat4, len(r.joints))
 	for i := range pose {
 		id := r.joints[i].Id
 		b := skin.FindBone(id)
@@ -260,17 +240,17 @@ func (r *StudioRig) Stage(skin *rendering.SkinnedShaderDataHeader, model matrix.
 // instance, including offset side-by-side comparisons. The skinned shader
 // receives world matrices and does not apply the model a second time.
 func StudioBindPose(skin *rendering.SkinnedShaderDataHeader, palette []matrix.Mat4, model matrix.Mat4) error {
-	var world [rendering.MaxJoints]matrix.Mat4
-	if len(palette) == 0 || len(palette) > len(world) {
+	if len(palette) == 0 || skin == nil {
 		return errors.New("invalid pose size")
 	}
+	world := make([]matrix.Mat4, len(palette))
 	for i, joint := range palette {
 		world[i] = matrix.Mat4Multiply(joint, model)
 		if !poseFinite(world[i][:]) {
 			return fmt.Errorf("invalid preview joint %d", i)
 		}
 	}
-	if !skin.SetSkinPalette(world[:len(palette)]) {
+	if !skin.SetSkinPalette(world) {
 		return errors.New("preview needs a skinned instance without a live skeleton")
 	}
 	return nil
@@ -300,7 +280,7 @@ func validInfluences(v *rendering.Vertex, n int) bool {
 // asset or its UVs. Use the inverse-transpose of the blended linear transform
 // for normals, matching the generated skinned vertex shader.
 func StudioSkin(dst, src []rendering.Vertex, palette []matrix.Mat4) ([]rendering.Vertex, error) {
-	if len(palette) == 0 || len(palette) > rendering.MaxJoints {
+	if len(palette) == 0 {
 		return nil, errors.New("invalid pose size")
 	}
 	for i := range palette {

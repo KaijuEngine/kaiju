@@ -113,13 +113,18 @@ func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, 
 		return nil
 	}
 	capacity, shouldResize := state.InstanceDriverData.instanceCapacity.Next(currentCount)
-	if !shouldResize {
+	jointBytes, growJoints, err := state.jointAllocation(group.Instances, g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange)
+	if err != nil {
+		return err
+	}
+	if !shouldResize && !growJoints {
 		return nil
 	}
 	defer tracing.NewRegion("Vulkan.resizeUniformBuffer.DoResize").End()
 	// The new buffers hold nothing captured yet: every slot is rewritten
 	// whole, at the new stride, before it draws again.
 	state.upload.invalidate()
+	state.instanceCapacity.Reset()
 	for i := range maxFramesInFlight {
 		if state.instanceBuffer.memories[i].IsValid() {
 			g.UnmapMemory(state.instanceBuffer.memories[i])
@@ -165,7 +170,7 @@ func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, 
 		for _, b := range material.drawBuffers() {
 			stride := b.Stride()
 			if b.Binding >= len(state.boundInstanceData) || stride <= 0 || state.boundInstanceData[b.Binding].length != stride ||
-				uint64(capacity) > uint64(g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange)/uint64(stride) {
+				(!packedJoints(b.Binding, stride) && uint64(capacity) > uint64(g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange)/uint64(stride)) {
 				return fmt.Errorf("invalid storage binding %d for %d records of %d bytes", b.Binding, capacity, stride)
 			}
 		}
@@ -201,6 +206,9 @@ func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, 
 			nid := &state.boundInstanceData[binding]
 			buff.capacity = capacity
 			buff.size = uintptr(buff.stride * capacity)
+			if packedJoints(binding, buff.stride) {
+				buff.size = jointBytes
+			}
 			for j := range maxFramesInFlight {
 				buff.buffers[j], buff.memories[j], err = g.CreateBuffer(buff.size,
 					gpu_types.BufferUsageStorageBufferBit,

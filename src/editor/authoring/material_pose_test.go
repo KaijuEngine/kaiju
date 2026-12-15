@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"unsafe"
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -126,13 +127,13 @@ func TestStudioPoseStageAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	preview.SkinUpdateNamedData()
-	gpu := (*[rendering.MaxJoints]matrix.Mat4)(preview.SkinNamedDataPointer())
+	gpu := (*matrix.Mat4)(preview.SkinNamedDataPointer())
 	for i, joint := range stagePose {
 		if !matrix.Mat4ApproxTo(joint, clipPose[i], 1e-4) {
 			t.Errorf("joint %d: live %v, clip %v", i, joint, clipPose[i])
 		}
 	}
-	if p := gpu[0].TransformPoint(mesh.Verts[0].Position); !matrix.Vec3ApproxTo(p, matrix.Vec3{3.5, 2, 0}, 1e-4) {
+	if p := gpu.TransformPoint(mesh.Verts[0].Position); !matrix.Vec3ApproxTo(p, matrix.Vec3{3.5, 2, 0}, 1e-4) {
 		t.Fatal(p)
 	}
 	if err := StudioBindPose(&stage, clipPose, model); err == nil {
@@ -141,8 +142,38 @@ func TestStudioPoseStageAndReplay(t *testing.T) {
 	if _, err := rig.Stage(&stage, matrix.Mat4Zero()); err == nil {
 		t.Fatal("singular model")
 	}
-	if err := StudioBindPose(&preview, clipPose[:1], model); err != nil || gpu[1] != matrix.Mat4Identity() {
+	if err := StudioBindPose(&preview, clipPose[:1], model); err != nil || preview.SkinNamedDataInstanceSize() != int(unsafe.Sizeof(*gpu)) {
 		t.Fatal("stale palette", err)
+	}
+}
+
+func TestStudioPoseCubicLargeRig(t *testing.T) {
+	mesh := studioRigFixture()
+	for i := 2; i < 256; i++ {
+		mesh.Joints = append(mesh.Joints, km.KaijuMeshJoint{Id: int32(i + 100), Parent: 9, Skin: matrix.Mat4Identity(), Scale: matrix.Vec3One()})
+	}
+	mesh.Verts[0].JointIds[0] = 255
+	frames := mesh.Animations[0].Frames
+	a, b := &frames[0].Bones[0], &frames[2].Bones[0]
+	a.Interpolation, b.Interpolation = km.AnimInterpolateCubicSpline, km.AnimInterpolateCubicSpline
+	a.Tangents = &km.AnimTangents{Out: matrix.Vec4{4}}
+	b.Tangents = &km.AnimTangents{}
+	rig, err := NewStudioRig(&mesh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Tangents.Out[0] = matrix.Inf(1)
+	if _, err := NewStudioRig(&mesh); err == nil {
+		t.Fatal("invalid derivative accepted")
+	}
+	// At the midpoint, the tangent contributes 4 * 2 seconds * 1/8.
+	pose, err := rig.Sample("Move", 1, false, true)
+	if err != nil || len(pose) != 256 {
+		t.Fatal(len(pose), err)
+	}
+	verts, err := StudioSkin(nil, mesh.Verts, pose)
+	if err != nil || !matrix.Vec3ApproxTo(verts[0].Position, matrix.Vec3{3, 2, 0}, 1e-5) {
+		t.Fatal(verts, err)
 	}
 }
 
@@ -172,7 +203,7 @@ func TestStudioPoseInvalidData(t *testing.T) {
 		func(m *km.KaijuMesh) { m.Joints[1].Id = 41 },
 		func(m *km.KaijuMesh) { m.Animations[0].Frames[0].Time = -1 },
 		func(m *km.KaijuMesh) { m.Animations[0].Frames[0].Bones[1].Data = [4]matrix.Float{} },
-		func(m *km.KaijuMesh) { m.Verts[0].JointIds[1] = rendering.MaxJoints },
+		func(m *km.KaijuMesh) { m.Verts[0].JointIds[1] = int32(len(m.Joints)) },
 		func(m *km.KaijuMesh) { m.Verts[0].JointWeights[0] = matrix.Inf(1) },
 	} {
 		mesh := studioRigFixture()

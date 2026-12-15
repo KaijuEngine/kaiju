@@ -207,15 +207,15 @@ func TestMaterialSkinnedRecord(t *testing.T) {
 	}
 	shader := NewShader(data.Compile())
 	d := shader.NewPropertyDrawInstance()
-	if d == nil || d.SkinningHeader() == nil || d.InstanceBoundDataSize() != MaxJoints*64 || d.BoundDataPointer() == nil {
-		t.Fatal("missing joint record")
-	}
-	joints := (*[MaxJoints]matrix.Mat4)(d.BoundDataPointer())
-	if joints[0] != matrix.Mat4Identity() || joints[MaxJoints-1] != matrix.Mat4Identity() {
-		t.Fatal("uninitialized skin should render at rest")
+	if d == nil || d.SkinningHeader() == nil || d.InstanceBoundDataSize() != 0 {
+		t.Fatal("unbound joint record")
 	}
 	h := d.SkinningHeader()
 	h.CreateBones([]int32{7})
+	joints := unsafe.Slice((*matrix.Mat4)(d.BoundDataPointer()), 1)
+	if joints[0] != matrix.Mat4Identity() {
+		t.Fatal("uninitialized skin should render at rest")
+	}
 	bone := h.FindBone(7)
 	bone.Transform.SetupRawTransform()
 	bone.Transform.SetPosition(matrix.Vec3{1, 2, 3})
@@ -224,16 +224,21 @@ func TestMaterialSkinnedRecord(t *testing.T) {
 		t.Fatal("joint pose was not uploaded")
 	}
 	copy := ReflectDuplicateDrawInstance(d).(*PropertyDrawInstance)
-	if copy.BoundDataPointer() == d.BoundDataPointer() || copy.SkinningHeader().jointTransforms != *joints || d.NewChild().SkinningHeader() == h {
+	if copy.BoundDataPointer() == d.BoundDataPointer() || !slices.Equal(copy.SkinningHeader().jointTransforms, joints) || d.NewChild().SkinningHeader() == h {
 		t.Fatal("unexpectedly shared skeleton or lost pose")
 	}
-	ids := make([]int32, MaxJoints+1)
+	ids := make([]int32, 513)
 	for i := range ids {
 		ids[i] = int32(i)
 	}
 	h.CreateBones(ids)
-	if !d.UpdateBoundData() || h.FindBone(MaxJoints) == nil || d.InstanceBoundDataSize() != MaxJoints*64 {
-		t.Fatal("non-rendered joints must remain addressable without extending the GPU record")
+	last := h.FindBone(512)
+	last.Transform.SetupRawTransform()
+	last.Transform.SetPosition(matrix.Vec3{4, 5, 6})
+	last.Skin = matrix.Mat4Identity()
+	if !d.UpdateBoundData() || d.InstanceBoundDataSize() != len(ids)*mat4Size ||
+		unsafe.Slice((*matrix.Mat4)(d.BoundDataPointer()), len(ids))[512] != last.Transform.WorldMatrix() {
+		t.Fatal("last joint pose missing from the GPU record")
 	}
 }
 

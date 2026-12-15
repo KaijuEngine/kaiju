@@ -12,17 +12,20 @@ import (
 	"time"
 
 	"kaijuengine.com/editor/authoring"
+	ms "kaijuengine.com/editor/authoring/materialstudio"
 	"kaijuengine.com/materials"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/materialbuild"
 )
 
 type previewResult struct {
-	key   [32]byte
-	slot  int
-	attrs []materials.RendererAttribute
-	data  rendering.MaterialData
-	err   error
+	masks  map[maskBinding]string
+	writes []maskWrite
+	key    [32]byte
+	slot   int
+	attrs  []materials.RendererAttribute
+	data   rendering.MaterialData
+	err    error
 }
 
 // The cache identity tracks the renderer ABI, not slider values or graph
@@ -75,8 +78,18 @@ func (p *studioPreview) stopBuild() {
 	p.pending = nil
 }
 
-func (p *studioPreview) request(doc materials.Document, opt materialbuild.Options) {
+func (p *studioPreview) request(doc materials.Document, opt materialbuild.Options, updates ...ms.MaskUpdate) {
 	p.stopBuild()
+	var active [32]byte
+	var masks map[maskBinding]string
+	slot := 0
+	if p.live != nil {
+		active, masks, slot = p.live.key, p.live.masks, p.live.slot
+	}
+	if p.pinned != nil {
+		slot = 1 - p.pinned.slot
+	}
+	pages := snapshotMasks(&doc, slot, masks, updates)
 	// Take a deep snapshot before the worker starts. Its only communication
 	// with the host is this job's buffered reply, detached on cancellation.
 	source, err := json.Marshal(doc)
@@ -86,15 +99,6 @@ func (p *studioPreview) request(doc materials.Document, opt materialbuild.Option
 	}
 	opt.Textures = maps.Clone(opt.Textures)
 	opt.Filters = maps.Clone(opt.Filters)
-	var active [32]byte
-	slot := 0
-	if p.live != nil {
-		active = p.live.key
-		slot = p.live.slot
-	}
-	if p.pinned != nil {
-		slot = 1 - p.pinned.slot
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	reply := make(chan previewResult, 1)
 	p.cancel, p.pending = cancel, reply
@@ -115,6 +119,9 @@ func (p *studioPreview) request(doc materials.Document, opt materialbuild.Option
 			case <-time.After(90 * time.Millisecond):
 			}
 			r.data, r.err = authoring.BuildStudio(ctx, doc, opt)
+		}
+		if r.err == nil && len(pages) > 0 {
+			r.err = r.prepareMasks(ctx, pages, masks)
 		}
 		reply <- r
 	}()
@@ -140,7 +147,15 @@ func (p *studioPreview) apply(r previewResult) error {
 	if r.err != nil {
 		return r.err
 	}
+	upload, err := p.stageMasks(r.writes)
+	if err != nil {
+		return err
+	}
 	if p.live != nil && p.live.key == r.key {
+		if err := upload(); err != nil {
+			return err
+		}
+		p.live.masks = r.masks
 		return p.live.parameters(r.attrs)
 	}
 	if r.data.Program == nil {
@@ -150,7 +165,6 @@ func (p *studioPreview) apply(r previewResult) error {
 	cache := host.MaterialCache()
 	name := r.data.Program.Surface.Shader.Name
 	mat, installed := cache.FindMaterial(name)
-	var err error
 	if installed {
 		err = mat.ReloadProgram(host.ShaderCache(), r.data)
 	} else {
@@ -159,8 +173,12 @@ func (p *studioPreview) apply(r previewResult) error {
 	if err != nil {
 		return err
 	}
-	next := &previewSample{key: r.key, mat: mat, attrs: r.attrs, slot: r.slot}
+	next := &previewSample{key: r.key, mat: mat, attrs: r.attrs, slot: r.slot, masks: r.masks}
 	if err := p.draw(next); err != nil {
+		return err
+	}
+	if err := upload(); err != nil {
+		next.destroy()
 		return err
 	}
 	p.live.destroy()

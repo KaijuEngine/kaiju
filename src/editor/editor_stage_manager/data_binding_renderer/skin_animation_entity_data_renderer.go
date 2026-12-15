@@ -17,11 +17,9 @@ import (
 	"kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	"kaijuengine.com/framework"
 	"kaijuengine.com/klib"
-	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
-	"kaijuengine.com/rendering/loaders/load_result"
 )
 
 type skinAnimationGizmo struct {
@@ -168,27 +166,6 @@ func (c *SkinAnimationEntityDataRenderer) update(deltaTime float64) {
 			continue
 		}
 		v.anim.Update(deltaTime)
-		frame := v.anim.CurrentFrame()
-		for i := range frame.Key.Bones {
-			frame.Bone = &frame.Key.Bones[i]
-			bone := skin.FindBone(int32(frame.Bone.NodeIndex))
-			if bone == nil {
-				continue
-			}
-			nextFrame, ok := v.anim.FindNextFrameForBone(bone.Id, frame.Bone.PathType)
-			if !ok {
-				nextFrame = frame
-				nextFrame.Bone = frame.Bone
-			}
-			data := v.anim.Interpolate(frame, nextFrame)
-			switch frame.Bone.PathType {
-			case load_result.AnimPathTranslation:
-				bone.Transform.SetLocalPosition(matrix.Vec3FromSlice(data[:]))
-			case load_result.AnimPathRotation:
-				bone.Transform.SetRotation(matrix.Quaternion(data).ToEuler())
-			case load_result.AnimPathScale:
-				bone.Transform.SetScale(matrix.Vec3FromSlice(data[:]))
-			}
-		}
+		v.anim.Apply(skin)
 	}
 }

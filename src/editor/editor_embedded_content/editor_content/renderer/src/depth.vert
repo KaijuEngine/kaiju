@@ -22,7 +22,9 @@ void main() {
 		return;
 	}
 	mat4 fragLightSpaceMatrix = vertLights[lightIndex].matrix[CascadeIndex];
-#ifdef KAIJU_PAGED_VERTEX
+#ifdef SKINNING
+	gl_Position = fragLightSpaceMatrix * skinWorldPosition();
+#elif defined(KAIJU_PAGED_VERTEX)
 	// Transform one position instead of composing two matrices per vertex.
 	gl_Position = fragLightSpaceMatrix * (model * vec4(Position, 1.0));
 #else

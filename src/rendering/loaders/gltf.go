@@ -7,6 +7,7 @@
 package loaders
 
 import (
+	"cmp"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -973,6 +974,7 @@ func gltfReadAnimations(doc *fullGLTF, workers int) ([]load_result.Animation, er
 
 func gltfReadAnimation(doc *fullGLTF, index int) (load_result.Animation, error) {
 	a := &doc.glTF.Animations[index]
+	frameAt := make(map[matrix.Float]int)
 	anim := load_result.Animation{
 		Name:   a.Name,
 		Frames: make([]load_result.AnimKeyFrame, 0),
@@ -1014,60 +1016,86 @@ func gltfReadAnimation(doc *fullGLTF, index int) (load_result.Animation, error) 
 		default:
 			continue
 		}
-		if outAcc.accessor.Count < inAcc.accessor.Count {
-			return anim, errors.New("animation output count is smaller than input count")
+		if boneTemplate.Interpolation == load_result.AnimInterpolateInvalid {
+			return anim, fmt.Errorf("animation %d channel %d has invalid interpolation %q", index, j, sampler.InterpolationStr)
 		}
+		cubic := boneTemplate.Interpolation == load_result.AnimInterpolateCubicSpline
+		want := int64(inAcc.accessor.Count)
+		if cubic {
+			if want < 2 {
+				return anim, fmt.Errorf("animation %d channel %d needs at least two cubic keys", index, j)
+			}
+			want *= 3
+		}
+		if want == 0 || int64(outAcc.accessor.Count) != want {
+			return anim, fmt.Errorf("animation %d channel %d has %d output values, expected %d", index, j, outAcc.accessor.Count, want)
+		}
+		previous := matrix.Float(-1)
 		for k := 0; k < int(inAcc.accessor.Count); k++ {
 			time := inAcc.float(k, 0)
-			key := gltfAnimationFrame(&anim, time)
-			bone := boneTemplate
-			switch bone.PathType {
-			case load_result.AnimPathTranslation:
-				bone.Data = matrix.Vec3{
-					outAcc.float(k, 0),
-					outAcc.float(k, 1),
-					outAcc.float(k, 2),
-				}.AsAligned16()
-			case load_result.AnimPathRotation:
-				// glTF stores quaternions as XYZW.
-				bone.Data = matrix.QuaternionFromXYZW([4]matrix.Float{
-					outAcc.float(k, 0),
-					outAcc.float(k, 1),
-					outAcc.float(k, 2),
-					outAcc.float(k, 3),
-				})
-			case load_result.AnimPathScale:
-				bone.Data = matrix.Vec3{
-					outAcc.float(k, 0),
-					outAcc.float(k, 1),
-					outAcc.float(k, 2),
-				}.AsAligned16()
+			if !(time >= 0 && time > previous) || matrix.IsInf(time, 0) {
+				return anim, fmt.Errorf("animation %d channel %d has invalid time at key %d", index, j, k)
 			}
-			key.Bones = append(key.Bones, bone)
+			previous = time
+			bone := boneTemplate
+			if cubic {
+				// glTF packs three vectors per key, including unused endpoint tangents.
+				bone.Tangents = &load_result.AnimTangents{
+					In:  gltfAnimationValue(outAcc, 3*k),
+					Out: gltfAnimationValue(outAcc, 3*k+2),
+				}
+				bone.Data = gltfAnimationValue(outAcc, 3*k+1)
+				if !finiteAnimationVector(bone.Tangents.In) || !finiteAnimationVector(bone.Tangents.Out) {
+					return anim, fmt.Errorf("animation %d channel %d key %d has non-finite tangents", index, j, k)
+				}
+			} else {
+				bone.Data = gltfAnimationValue(outAcc, k)
+			}
+			if !finiteAnimationVector(bone.Data) {
+				return anim, fmt.Errorf("animation %d channel %d key %d has non-finite value", index, j, k)
+			}
+			frameIndex, ok := frameAt[time]
+			if !ok {
+				frameIndex = len(anim.Frames)
+				frameAt[time] = frameIndex
+				anim.Frames = append(anim.Frames, load_result.AnimKeyFrame{Time: float32(time)})
+			}
+			frame := &anim.Frames[frameIndex]
+			frame.Bones = append(frame.Bones, bone)
 		}
 	}
 	if len(anim.Frames) == 0 {
 		return anim, nil
 	}
+	// Frame.Time stores the interval to the next key. Preserve an initial
+	// delay even when every channel starts after the clip origin.
+	if _, ok := frameAt[0]; !ok {
+		anim.Frames = append(anim.Frames, load_result.AnimKeyFrame{})
+	}
 	slices.SortFunc(anim.Frames, func(a, b load_result.AnimKeyFrame) int {
-		return int((a.Time - b.Time) * 10000)
+		return cmp.Compare(a.Time, b.Time)
 	})
 	for j := range anim.Frames[:len(anim.Frames)-1] {
 		anim.Frames[j].Time = anim.Frames[j+1].Time - anim.Frames[j].Time
 	}
-	anim.Frames[len(anim.Frames)-1].Time = 0.0
+	anim.Frames[len(anim.Frames)-1].Time = 0
 	return anim, nil
 }
 
-func gltfAnimationFrame(anim *load_result.Animation, time matrix.Float) *load_result.AnimKeyFrame {
-	for i := range anim.Frames {
-		if matrix.Approx(anim.Frames[i].Time, time) {
-			return &anim.Frames[i]
+func gltfAnimationValue(acc gltfAccessorView, index int) matrix.Vec4 {
+	v := matrix.Vec4{acc.float(index, 0), acc.float(index, 1), acc.float(index, 2)}
+	if acc.componentCount == 4 {
+		v[3] = acc.float(index, 3)
+		return matrix.Vec4(matrix.QuaternionFromXYZW(v))
+	}
+	return v
+}
+
+func finiteAnimationVector(v matrix.Vec4) bool {
+	for _, x := range v {
+		if matrix.IsNaN(x) || matrix.IsInf(x, 0) {
+			return false
 		}
 	}
-	anim.Frames = append(anim.Frames, load_result.AnimKeyFrame{
-		Bones: make([]load_result.AnimBone, 0),
-		Time:  float32(time),
-	})
-	return &anim.Frames[len(anim.Frames)-1]
+	return true
 }

@@ -50,8 +50,15 @@ func TestRegisteredShaderHostRecords(t *testing.T) {
 			if next != len(host.Attributes) {
 				t.Fatalf("unexpected extra attributes %v", host.Attributes[next:])
 			}
-			if h := instance.SkinningHeader(); h != nil && h.SkinNamedDataInstanceSize() != int(rendering.MaxJoints*unsafe.Sizeof(instance.Base().Model())) {
-				t.Fatal("incorrect skinned payload size")
+			if h := instance.SkinningHeader(); h != nil {
+				h.CreateBones(make([]int32, 128))
+				if h.SkinNamedDataInstanceSize() != int(128*unsafe.Sizeof(instance.Base().Model())) {
+					t.Fatal("incorrect skinned payload size")
+				}
+				clone := rendering.ReflectDuplicateDrawInstance(instance)
+				if clone.BoundDataPointer() == instance.BoundDataPointer() || clone.SkinningHeader().HasBones() {
+					t.Fatal("duplicated draw shares palette or live skeleton")
+				}
 			}
 		})
 	}

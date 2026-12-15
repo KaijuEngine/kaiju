@@ -28,7 +28,7 @@ func PrepareStudioPublication(ctx context.Context, s ms.State, file string) (Stu
 		candidate.Quality.Dependencies = map[string]string{}
 	}
 	for i, p := range candidate.Doc.Parameters {
-		if !textures.IsEmbeddedBaked(p.Asset) || strings.HasSuffix(p.ID, ".paint.texture") {
+		if !textures.IsEmbeddedBaked(p.Asset) || ms.IsPaintTexture(p.ID) {
 			continue
 		}
 		raw, err := textures.EmbeddedBaked(p.Asset)

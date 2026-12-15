@@ -148,7 +148,7 @@ func TestPaintUVChartClip(t *testing.T) {
 func TestPaintFitAndSplitPressure(t *testing.T) {
 	info := paintUVCheck{indices: []uint32{0, 1, 2, 1, 2, 3}, uv: []matrix.Vec2{{-1, 0}, {-1, 1}, {2, 0}, {2, 1}, {4, 9}}}
 	mask, err := info.fit(ms.PaintMask{Resolution: 4096})
-	if err != nil || mask.Resolution != 1024 || mask.Origin != [2]int{-1, 0} || mask.Tiles != [2]int{3, 1} {
+	if err != nil || mask.Resolution != 4096 || mask.Origin != [2]int{-1, 0} || mask.Tiles != [2]int{3, 1} {
 		t.Fatal(mask, err)
 	}
 	mask.Resolution = 128

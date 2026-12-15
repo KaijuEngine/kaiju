@@ -2,10 +2,8 @@
 package materialstudio
 
 import (
-	"bytes"
 	"fmt"
 	"image"
-	"image/png"
 	"reflect"
 	"slices"
 
@@ -36,7 +34,11 @@ type Stroke struct {
 }
 
 const DefaultMaskResolution = 256
+
+// MaxMaskDimension is the per-texture and per-tile limit. A mask can span
+// multiple pages while keeping each image usable by the runtime texture path.
 const MaxMaskDimension = 4096
+const MaxMaskPages = 4
 
 type maskGrid struct {
 	origin              [2]int
@@ -56,11 +58,15 @@ func (m PaintMask) grid() (maskGrid, error) {
 		return maskGrid{}, fmt.Errorf("use a power of two from 128 to 4096 texels per tile")
 	}
 	for i, n := range tiles {
-		if n < 1 || n > MaxMaskDimension/r || m.Origin[i] < -4096 || m.Origin[i] > 4096 {
-			return maskGrid{}, fmt.Errorf("use a positive grid up to 4096 × 4096 texels, UV origin between -4096 and 4096")
+		if n < 1 || n > MaxMaskPages*MaxMaskDimension/r || m.Origin[i] < -4096 || m.Origin[i] > 4096 {
+			return maskGrid{}, fmt.Errorf("use positive tile counts fitting %d texture pages, UV origin between -4096 and 4096", MaxMaskPages)
 		}
 	}
-	return maskGrid{m.Origin, r, tiles[0] * r, tiles[1] * r}, nil
+	g := maskGrid{m.Origin, r, tiles[0] * r, tiles[1] * r}
+	if g.columns()*pageCount(g.height) > MaxMaskPages {
+		return maskGrid{}, fmt.Errorf("paint grid exceeds %d texture pages of %d × %d texels", MaxMaskPages, MaxMaskDimension, MaxMaskDimension)
+	}
+	return g, nil
 }
 
 func (m PaintMask) Dimensions() (width, height int, err error) {
@@ -175,6 +181,7 @@ type brushCanvas struct {
 	dirty  []int
 	free   []*coverageBlock
 	budget int64
+	pages  []maskPage
 }
 
 func (b *brushCanvas) flush(erase bool) {
@@ -185,14 +192,22 @@ func (b *brushCanvas) flush(erase bool) {
 	stride := b.grid.width / blockSide
 	for _, idx := range b.dirty {
 		block := b.blocks[idx]
+		bx, by := idx%stride*blockSide, idx/stride*blockSide
+		changed := false
 		for row := range blockSide {
-			off := (idx/stride*blockSide+row)*b.grid.width + idx%stride*blockSide
+			off := (by+row)*b.grid.width + bx
 			for x, a := range block[row*blockSide : (row+1)*blockSide] {
 				if a != 0 {
 					v := matrix.Float(b.image.Pix[off+x])
-					b.image.Pix[off+x] = uint8(v + (target-v)*a + .5)
+					out := uint8(v + (target-v)*a + .5)
+					changed = changed || out != b.image.Pix[off+x]
+					b.image.Pix[off+x] = out
 				}
 			}
+		}
+		if changed && b.pages != nil {
+			page := &b.pages[by/MaxMaskDimension*b.grid.columns()+bx/MaxMaskDimension]
+			page.invalidate(bx%MaxMaskDimension, by%MaxMaskDimension)
 		}
 		clear(block[:])
 		b.free = append(b.free, block)
@@ -357,11 +372,14 @@ func (b *brushCanvas) replay(strokes []Stroke) error {
 type MaskPainter struct {
 	prior     PaintMask
 	pixels    *image.Gray
-	asset     string
+	pages     []maskPage
+	updates   []MaskUpdate
+	encoder   stripEncoder
 	remaining int64
 }
 
 func (p *MaskPainter) texture(m PaintMask) (string, error) {
+	p.updates = nil
 	if err := m.validate(); err != nil {
 		return "", err
 	}
@@ -372,48 +390,108 @@ func (p *MaskPainter) texture(m PaintMask) (string, error) {
 	n := len(p.prior.Strokes)
 	if p.pixels != nil && m.Layer == p.prior.Layer && grid == prior && n <= len(strokes) && reflect.DeepEqual(strokes[:n], p.prior.Strokes) {
 		if n == len(strokes) {
-			return p.asset, nil
+			return p.pages[0].asset, nil
 		}
-		b = brushCanvas{grid: grid, image: p.pixels, budget: p.remaining, blocks: make([]*coverageBlock, grid.width*grid.height/(blockSide*blockSide))}
-		// Invalidate before mutation, including a partial replay on failure.
-		*p = MaskPainter{}
+		b = brushCanvas{grid: grid, image: p.pixels, pages: p.pages, budget: p.remaining, blocks: make([]*coverageBlock, grid.width*grid.height/(blockSide*blockSide))}
 		strokes = strokes[n:]
 	} else {
 		b = newBrushCanvas(grid)
+		b.pages = grid.pages(b.image)
 	}
+	// Invalidate before mutation, including a partial replay on failure.
+	*p = MaskPainter{encoder: p.encoder}
 	if err := b.replay(strokes); err != nil {
 		return "", err
 	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, b.image); err != nil {
-		return "", err
+	ids := m.TextureIDs()
+	var updates []MaskUpdate
+	for i := range b.pages {
+		page := &b.pages[i]
+		if page.dirty.Empty() {
+			continue
+		}
+		asset, err := page.encode(&p.encoder)
+		if err != nil {
+			return "", err
+		}
+		if asset != page.asset {
+			updates = append(updates, MaskUpdate{ID: ids[i], Previous: page.asset, Asset: asset, Pixels: page.pixels, Dirty: page.dirty})
+			page.asset = asset
+		}
+		page.dirty = image.Rectangle{}
 	}
-	*p = MaskPainter{prior: m.clone(), pixels: b.image, asset: EmbeddedTexture(buf.Bytes()), remaining: b.budget}
-	return p.asset, nil
+	*p = MaskPainter{prior: m.clone(), pixels: b.image, pages: b.pages, updates: updates, encoder: p.encoder, remaining: b.budget}
+	return p.pages[0].asset, nil
 }
 
 // A compact atlas uses one sampler at runtime. Reject UVs outside its bounds
 // before they can repeat onto other tiles. Preserve legacy single-tile graphs.
 func (mask PaintMask) brushNodes(key string) []m.Node {
 	g, _ := mask.grid()
-	id := key + "texture"
-	nodes := []m.Node{{ID: id, Op: "param", Ref: id}, {ID: key + "sampler", Op: "param", Ref: key + "sampler"}, m.Apply(key+"uv", "uv")}
-	if g.origin == [2]int{} && g.width == g.size && g.height == g.size {
-		return append(nodes, m.Apply(key+"sample", "sample", id, key+"sampler", key+"uv"), m.Apply(key+"value", "x", key+"sample"))
+	count := g.columns() * pageCount(g.height)
+	var nodes []m.Node
+	sum := ""
+	for i := range count {
+		k := pageKey(key, i)
+		id := k + "texture"
+		nodes = append(nodes, m.Node{ID: id, Op: "param", Ref: id})
+		if i == 0 {
+			nodes = append(nodes, m.Node{ID: key + "sampler", Op: "param", Ref: key + "sampler"}, m.Apply(key+"uv", "uv"))
+		}
+		if g.origin == [2]int{} && g.width == g.size && g.height == g.size {
+			return append(nodes, m.Apply(key+"sample", "sample", id, key+"sampler", key+"uv"), m.Apply(key+"value", "x", key+"sample"))
+		}
+		out := k + "weighted"
+		if count == 1 {
+			out = key + "value"
+		}
+		nodes = append(nodes, g.pageNodes(key, k, out, g.pageBounds(i))...)
+		if sum == "" {
+			sum = out
+		} else {
+			next := k + "sum"
+			if i == count-1 {
+				next = key + "value"
+			}
+			nodes = append(nodes, m.Apply(next, "add", sum, out))
+			sum = next
+		}
 	}
-	nodes = append(nodes, m.Constant(key+"zero", m.Float, 0), m.Constant(key+"one", m.Float, 1))
+	return nodes
+}
+
+// Clamp each page to texel centers. Across internal page edges, cross-fade
+// for precisely one texel to match bilinear filtering of a contiguous mask.
+func (g maskGrid) pageNodes(root, key, out string, page image.Rectangle) []m.Node {
+	nodes := []m.Node{m.Constant(key+"zero", m.Float, 0), m.Constant(key+"one", m.Float, 1)}
 	for axis, name := range []string{"x", "y"} {
 		k := key + name
-		extent := [2]int{g.width, g.height}[axis]
-		nodes = append(nodes, m.Apply(k, name, key+"uv"), m.Constant(k+"Origin", m.Float, matrix.Float(g.origin[axis])),
+		start := [2]int{page.Min.X, page.Min.Y}[axis]
+		extent := [2]int{page.Dx(), page.Dy()}[axis]
+		end := [2]int{g.width, g.height}[axis]
+		nodes = append(nodes, m.Apply(k, name, root+"uv"), m.Constant(k+"Origin", m.Float, matrix.Float(g.origin[axis]+start/g.size)),
 			m.Constant(k+"Scale", m.Float, matrix.Float(g.size)/matrix.Float(extent)),
-			m.Apply(k+"Offset", "sub", k, k+"Origin"), m.Apply(k+"Unit", "mul", k+"Offset", k+"Scale"),
-			m.Apply(k+"Lower", "step", key+"zero", k+"Unit"), m.Apply(k+"Upper", "step", k+"Unit", key+"one"),
-			m.Apply(k+"Valid", "mul", k+"Lower", k+"Upper"), m.Constant(k+"Min", m.Float, .5/matrix.Float(extent)),
+			m.Apply(k+"Offset", "sub", k, k+"Origin"), m.Apply(k+"Unit", "mul", k+"Offset", k+"Scale"))
+		if start > 0 || start+extent < end {
+			nodes = append(nodes, m.Constant(k+"Size", m.Float, matrix.Float(extent)), m.Constant(k+"Half", m.Float, .5))
+		}
+		if start == 0 {
+			nodes = append(nodes, m.Apply(k+"Lower", "step", key+"zero", k+"Unit"))
+		} else {
+			nodes = append(nodes, m.Apply(k+"Left", "mul", k+"Unit", k+"Size"), m.Apply(k+"LeftWeight", "add", k+"Left", k+"Half"),
+				m.Apply(k+"Lower", "clamp", k+"LeftWeight", key+"zero", key+"one"))
+		}
+		if start+extent == end {
+			nodes = append(nodes, m.Apply(k+"Upper", "step", k+"Unit", key+"one"))
+		} else {
+			nodes = append(nodes, m.Apply(k+"Remaining", "one_minus", k+"Unit"), m.Apply(k+"Right", "mul", k+"Remaining", k+"Size"),
+				m.Apply(k+"RightWeight", "add", k+"Right", k+"Half"), m.Apply(k+"Upper", "clamp", k+"RightWeight", key+"zero", key+"one"))
+		}
+		nodes = append(nodes, m.Apply(k+"Valid", "mul", k+"Lower", k+"Upper"), m.Constant(k+"Min", m.Float, .5/matrix.Float(extent)),
 			m.Apply(k+"Max", "one_minus", k+"Min"), m.Apply(k+"Coord", "clamp", k+"Unit", k+"Min", k+"Max"))
 	}
-	return append(nodes, m.Apply(key+"atlas", "make_uv", key+"xCoord", key+"yCoord"), m.Apply(key+"sample", "sample", id, key+"sampler", key+"atlas"),
-		m.Apply(key+"coverage", "x", key+"sample"), m.Apply(key+"valid", "mul", key+"xValid", key+"yValid"), m.Apply(key+"value", "mul", key+"coverage", key+"valid"))
+	return append(nodes, m.Apply(key+"atlas", "make_uv", key+"xCoord", key+"yCoord"), m.Apply(key+"sample", "sample", key+"texture", root+"sampler", key+"atlas"),
+		m.Apply(key+"coverage", "x", key+"sample"), m.Apply(key+"valid", "mul", key+"xValid", key+"yValid"), m.Apply(out, "mul", key+"coverage", key+"valid"))
 }
 
 // Resize an existing graph without moving the artist's arranged nodes.
@@ -444,13 +522,44 @@ func (s *layerStack) updateBrush(key string, prior, next PaintMask) error {
 	return nil
 }
 
+func (painter *MaskPainter) setTextures(d *m.Document, name string, mask PaintMask, previous []string) error {
+	if _, err := painter.texture(mask); err != nil {
+		return err
+	}
+	ids := mask.TextureIDs()
+	for i, id := range ids {
+		if i < len(previous) {
+			Parameter(d, id).Asset = painter.pages[i].asset
+			continue
+		}
+		if Parameter(d, id) != nil {
+			return fmt.Errorf("paint parameter %s already exists", id)
+		}
+		label := name + " mask"
+		if i > 0 {
+			label += fmt.Sprintf(" page %d", i+1)
+		}
+		d.Parameters = append(d.Parameters, m.Parameter{ID: id, Label: label, Type: m.Texture2D, Asset: painter.pages[i].asset})
+	}
+	if len(previous) > len(ids) {
+		d.Parameters = slices.DeleteFunc(d.Parameters, func(p m.Parameter) bool { return slices.Contains(previous[len(ids):], p.ID) })
+	}
+	return nil
+}
+
 // SetMask multiplies the painted coverage by any existing graph mask. Removing
 // the last stroke restores the exact original connection.
 func SetMask(s *State, mask PaintMask) error {
 	return new(MaskPainter).SetMask(s, mask)
 }
 
-func (painter *MaskPainter) SetMask(s *State, mask PaintMask) error {
+func (painter *MaskPainter) SetMask(s *State, mask PaintMask) (err error) {
+	painter.updates = nil
+	defer func() {
+		if err != nil {
+			painter.updates = nil
+		}
+	}()
 	next := s.clone()
 	d := &next.Doc
 	stack := readStack(d)
@@ -460,7 +569,6 @@ func (painter *MaskPainter) SetMask(s *State, mask PaintMask) error {
 	}
 	l := stack.layers[i]
 	key := mask.Layer + ".paint."
-	id := key + "texture"
 	j := slices.IndexFunc(next.Masks, func(x PaintMask) bool { return x.Layer == mask.Layer })
 	if j >= 0 {
 		for _, want := range next.Masks[j].brushNodes(key) {
@@ -469,16 +577,20 @@ func (painter *MaskPainter) SetMask(s *State, mask PaintMask) error {
 				return fmt.Errorf("paint node %s was customized, preserve it and paint a separate layer", want.ID)
 			}
 		}
-		p := Parameter(d, id)
-		if p == nil || (l.Mask != key+"value" && l.Mask != key+"mix") {
+		if l.Mask != key+"value" && l.Mask != key+"mix" {
 			return fmt.Errorf("the painted connection on %s has been customized", l.Name)
 		}
-		old, err := painter.texture(next.Masks[j])
+		_, err := painter.texture(next.Masks[j])
 		if err != nil {
 			return err
 		}
-		if old != p.Asset {
-			return fmt.Errorf("the painted texture on %s was replaced manually", l.Name)
+		previous := next.Masks[j].TextureIDs()
+		for i, id := range previous {
+			p := Parameter(d, id)
+			if p == nil || p.Type != m.Texture2D || !painter.pages[i].matches(p.Asset) {
+				return fmt.Errorf("the painted texture %s on %s was replaced manually", id, l.Name)
+			}
+			painter.pages[i].asset = p.Asset
 		}
 		if len(mask.Strokes) == 0 {
 			restore := ""
@@ -498,13 +610,12 @@ func (painter *MaskPainter) SetMask(s *State, mask PaintMask) error {
 				owned[n.ID] = true
 			}
 			d.Nodes = slices.DeleteFunc(d.Nodes, func(n m.Node) bool { return owned[n.ID] })
-			d.Parameters = slices.DeleteFunc(d.Parameters, func(p m.Parameter) bool { return p.ID == id || p.ID == key+"sampler" })
+			d.Parameters = slices.DeleteFunc(d.Parameters, func(p m.Parameter) bool { return slices.Contains(previous, p.ID) || p.ID == key+"sampler" })
 			next.Masks = slices.Delete(next.Masks, j, j+1)
 			*painter = MaskPainter{}
 			cleanLayout(&next)
 		} else {
-			p.Asset, err = painter.texture(mask)
-			if err != nil {
+			if err := painter.setTextures(d, l.Name, mask, previous); err != nil {
 				return err
 			}
 			before, _ := next.Masks[j].grid()
@@ -521,14 +632,11 @@ func (painter *MaskPainter) SetMask(s *State, mask PaintMask) error {
 		if stack.namespaceTaken(mask.Layer + ".paint") {
 			return fmt.Errorf("paint node namespace already occupied for %s", mask.Layer)
 		}
-		asset, err := painter.texture(mask)
-		if err != nil {
+		if err := painter.setTextures(d, l.Name, mask, nil); err != nil {
 			return err
 		}
 		start := len(d.Nodes)
-		d.Parameters = append(d.Parameters,
-			m.Parameter{ID: id, Label: l.Name + " mask", Type: m.Texture2D, Asset: asset},
-			m.Parameter{ID: key + "sampler", Label: l.Name + " mask sampler", Type: m.Sampler})
+		d.Parameters = append(d.Parameters, m.Parameter{ID: key + "sampler", Label: l.Name + " mask sampler", Type: m.Sampler})
 		d.Nodes = append(d.Nodes, mask.brushNodes(key)...)
 		if l.Mask != "" {
 			d.Nodes = append(d.Nodes, m.Apply(key+"mix", "mul", l.Mask, key+"value"))

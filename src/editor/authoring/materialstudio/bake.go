@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	m "kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
@@ -168,7 +167,7 @@ func (r *BakeRecipe) Normalize() error {
 			return errors.New("format has too few channels for this pack")
 		}
 	case "resize":
-		if strings.HasSuffix(r.Node, ".paint.texture") {
+		if IsPaintTexture(r.Node) {
 			return errors.New("editable paint masks retain their original stroke resolution")
 		}
 		if r.Node == "" {

@@ -24,16 +24,16 @@ func TestMaterialPaintRegionMCP(t *testing.T) {
 	assert(a.revision~=d.revision)
 	local b=m.paint{mode='append',revision=a.revision,mask={layer='layer.highlight',strokes={s}}}
 	assert(not pcall(m.paint,{mode='resize',revision=a.revision,mask={layer='layer.highlight',resolution=128}}))
-	local c=m.paint{mode='resize',revision=b.revision,mask={layer='layer.highlight',resolution=256}}
+	local c=m.paint{mode='resize',revision=b.revision,mask={layer='layer.highlight',resolution=256,tiles={17,1}}}
 	local info=m.inspect{compact=true}
 	assert(info.source==nil and info.revision==c.revision)
 	local mask=info.masks[1]
-	assert(mask.width==512 and mask.height==256 and mask.strokes==2 and mask.origin[1]==-1)
+	assert(mask.width==4352 and mask.height==256 and mask.strokes==2 and mask.origin[1]==-1 and #mask.pages==2)
 	assert(m.validate().valid)
 	m.save{path='Content/Paint.material'}`)
 	run(t, h, `local m=kaiju.material
 	local d=m.open{path='Content/Paint.material',compact=true}
-	assert(d.masks[1].strokes==2 and d.source==nil)
+	assert(d.masks[1].strokes==2 and #d.masks[1].pages==2 and d.source==nil)
 	assert(m.validate().valid)`)
 }
 
@@ -82,11 +82,11 @@ func TestMaterialClipBakeMCP(t *testing.T) {
 		if err != nil || w != 14 || h != 10 {
 			t.Fatal(w, h, err)
 		}
-		// Root moves 0.5 units per second in Z. The third frame loops and
+		// Z follows half a cubic smoothstep. The third frame loops and
 		// the unused fourth cell must repeat it rather than advance again.
 		for y := range h {
 			for x := range w {
-				want := [4]float32{.125, .375, .125, .125}[(y/5)*2+x/7]
+				want := [4]float32{.078125, .421875, .078125, .078125}[(y/5)*2+x/7]
 				if got := pixels[(y*w+x)*4+2]; got != want {
 					t.Fatalf("at %d,%d Z = %g, want %g", x, y, got, want)
 				}

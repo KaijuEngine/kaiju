@@ -49,6 +49,7 @@ type studioPreview struct {
 }
 
 type previewSample struct {
+	masks map[maskBinding]string
 	key   [32]byte
 	slot  int
 	mat   *rendering.Material

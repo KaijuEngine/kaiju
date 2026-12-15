@@ -254,11 +254,16 @@ func validateExploration(s State) error {
 	clear(seen)
 	for _, m := range s.Masks {
 		_, err := layers.find(m.Layer)
-		if err != nil || seen[m.Layer] || Parameter(&s.Doc, m.Layer+".paint.texture") == nil {
+		if err != nil || seen[m.Layer] {
 			return fmt.Errorf("duplicate or missing painted layer %q", m.Layer)
 		}
 		if err := m.validate(); err != nil {
 			return err
+		}
+		for _, id := range m.TextureIDs() {
+			if Parameter(&s.Doc, id) == nil {
+				return fmt.Errorf("missing painted texture %q", id)
+			}
 		}
 		seen[m.Layer] = true
 	}

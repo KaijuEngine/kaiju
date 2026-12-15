@@ -121,8 +121,8 @@ result replaces just the chosen wire, so downstream effects can stay live.
   Switch to **Flipbook** to sample a sequence from that point. Both clip
   and shader use the same source clock. **Loop clip** wraps the pose at
   the end of the clip. Otherwise the pose holds its last key. **Root motion**
-  includes root translation. The clip must have linear or step keys and fit
-  Studio's joint palette. A sequence can sample up to 33,554,432 vertices
+  includes root translation. Baking samples the same linear, step and cubic
+  curves as Studio. A sequence can sample up to 33,554,432 vertices
   across all frames. Live Stage transforms are excluded from saved recipes.
 - Enable **UV tile region** for offset or multi-tile surfaces. Match the
   [paint mask](../editor/material_sculpting.md) origin and tile counts.

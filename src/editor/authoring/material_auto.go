@@ -79,7 +79,7 @@ func (d *Document) autoRecipes(s ms.State, cost MaterialCost, locks []ms.Lock) [
 	var sizes []ImageCost
 	for _, t := range cost.Textures {
 		p := ms.Parameter(&s.Doc, t.Parameter)
-		if p == nil || strings.HasSuffix(t.Parameter, ".paint.texture") || t.Width < 2 || t.Height < 1 ||
+		if p == nil || ms.IsPaintTexture(t.Parameter) || t.Width < 2 || t.Height < 1 ||
 			t.Width > 2048 || t.Height > 2048 ||
 			slices.ContainsFunc(locks, func(lock ms.Lock) bool { return lock.Kind == "parameter" && lock.ID == t.Parameter }) ||
 			(!textures.IsEmbeddedBaked(p.Asset) && !strings.HasPrefix(p.Asset, textures.BakedData)) {

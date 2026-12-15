@@ -28,7 +28,7 @@ import (
 func init() { tests["material-character"] = testMaterialCharacter }
 
 // Exercise Stage synchronization and independent playback through the actual
-// Studio inspector. The disposable mesh has one joint moving along X.
+// Studio inspector. Only the last joint in a large skin deforms the quad.
 func testMaterialCharacter(host *engine.Host) {
 	ed, err := newWorkspaceTestEditorWithStageView(host)
 	if err != nil {
@@ -41,15 +41,26 @@ func testMaterialCharacter(host *engine.Host) {
 		}
 	}
 	const id, path = "walking", "Content/Walking.glb"
+	const slot = 95
+	joints := make([]km.KaijuMeshJoint, slot+1)
+	for i := range joints {
+		joints[i] = km.KaijuMeshJoint{Id: int32(i + 1), Parent: -1, Scale: matrix.Vec3One(), Skin: matrix.Mat4Identity()}
+	}
 	v, idx := rendering.MeshQuadData()
 	for i := range v {
+		v[i].JointIds[0] = slot
 		v[i].JointWeights = matrix.Vec4{1, 0, 0, 0}
 	}
+	// Zero derivatives produce a smoothstep curve distinguishable from linear.
+	key := func(x matrix.Float) km.AnimBone {
+		return km.AnimBone{NodeIndex: slot + 1, PathType: km.AnimPathTranslation, Data: matrix.Vec4{x},
+			Interpolation: km.AnimInterpolateCubicSpline, Tangents: &km.AnimTangents{}}
+	}
 	mesh := km.KaijuMesh{Name: "Walking", Verts: v, Indexes: idx,
-		Joints: []km.KaijuMeshJoint{{Id: 1, Parent: -1, Scale: matrix.Vec3One(), Skin: matrix.Mat4Identity()}},
+		Joints: joints,
 		Animations: []km.KaijuMeshAnimation{{Name: "Walk", Frames: []km.AnimKeyFrame{
-			{Time: 1, Bones: []km.AnimBone{{NodeIndex: 1, PathType: km.AnimPathTranslation}}},
-			{Bones: []km.AnimBone{{NodeIndex: 1, PathType: km.AnimPathTranslation, Data: [4]matrix.Float{.5, 0, 0}}}},
+			{Time: 1, Bones: []km.AnimBone{key(0)}},
+			{Bones: []km.AnimBone{key(.5)}},
 		}}},
 	}
 	raw, err := mesh.Serialize()
@@ -69,12 +80,19 @@ func testMaterialCharacter(host *engine.Host) {
 	entity.StageData.Mesh = host.MeshCache().Mesh(id, src.Verts, src.Indexes)
 	entity.StageData.ShaderData = shader_data_registry.Create("pbr_skinned")
 	skin := entity.StageData.ShaderData.SkinningHeader()
-	skin.CreateBones([]int32{src.Joints[0].Id})
-	bone := skin.BoneByIndex(0)
-	bone.Transform.Initialize(host.WorkGroup())
-	bone.Transform.SetParent(&entity.Transform)
+	ids := make([]int32, len(src.Joints))
+	for i, j := range src.Joints {
+		ids[i] = j.Id
+	}
+	skin.CreateBones(ids)
+	for i, j := range src.Joints {
+		b := skin.BoneByIndex(i)
+		b.Transform.Initialize(host.WorkGroup())
+		b.Transform.SetParent(&entity.Transform)
+		b.Skin = j.Skin
+	}
+	bone := skin.BoneByIndex(slot)
 	bone.Transform.SetLocalPosition(matrix.Vec3{-.25, 0, 0})
-	bone.Skin = src.Joints[0].Skin
 	manager.SelectEntity(entity)
 	w := new(studio.Workspace)
 	must(w.Initialize(ed))
@@ -109,7 +127,7 @@ func testMaterialCharacter(host *engine.Host) {
 	snapshot := func() *authoring.StudioPalette {
 		f, err := w.DiagnosticSnapshot()
 		must(err)
-		if f.Palette == nil || len(f.Palette.Joints) != 1 || f.Mesh != id || !f.Board || !f.Lighting.Enabled {
+		if f.Palette == nil || len(f.Palette.Joints) != len(joints) || f.Mesh != id || !f.Board || !f.Lighting.Enabled {
 			fail(fmt.Sprintf("incorrect character snapshot: %+v", f))
 		}
 		return f.Palette
@@ -136,7 +154,7 @@ func testMaterialCharacter(host *engine.Host) {
 			must(w.Publish(s, "", "", "", studio.PreviewOptions{Mesh: "selected", Pose: &authoring.StudioPose{Stage: true}, Ground: &on, Shadows: &on}))
 		case 15:
 			before = snapshot()
-			if !before.Pose.Stage || matrix.Abs(before.Joints[0][12]+.25) > .0001 {
+			if !before.Pose.Stage || matrix.Abs(before.Joints[slot][12]+.25) > .0001 {
 				fail("Stage transform was not removed from pose")
 			}
 			still, err = captureScreenshotImage(host)
@@ -144,7 +162,7 @@ func testMaterialCharacter(host *engine.Host) {
 			bone.Transform.SetLocalPosition(matrix.Vec3{.25, 0, 0})
 		case 19:
 			p := snapshot()
-			if matrix.Abs(p.Joints[0][12]-.25) > .0001 || p == before || before.Joints[0][12] != -.25 {
+			if matrix.Abs(p.Joints[slot][12]-.25) > .0001 || p == before || before.Joints[slot][12] != -.25 {
 				fail("Stage changes must create a detached pose")
 			}
 			// A changing diagnostic snapshot alone would not catch a skinned
@@ -177,7 +195,8 @@ func testMaterialCharacter(host *engine.Host) {
 			check("Root motion", true)
 		case 40:
 			p := snapshot()
-			if p.Pose.Time <= before.Pose.Time || !p.Pose.RootMotion || matrix.Abs(p.Joints[0][12]-matrix.Float(.5*p.Pose.Time)) > .0001 {
+			t := p.Pose.Time
+			if t <= before.Pose.Time || !p.Pose.RootMotion || matrix.Abs(p.Joints[slot][12]-matrix.Float(.5*t*t*(3-2*t))) > .0001 {
 				fail(fmt.Sprintf("root motion and pose time diverged: %+v", p))
 			}
 			choose("Explore", "Paint")
