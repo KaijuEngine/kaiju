@@ -8,16 +8,17 @@ package editor
 
 import (
 	"fmt"
+	gobuildctx "go/build"
 	"io"
 	"io/fs"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/module"
 	"kaijuengine.com/build"
 	"kaijuengine.com/editor/editor_plugin"
 	"kaijuengine.com/editor/internal/gobuild"
@@ -162,13 +163,63 @@ func modulePathFromInfo(info editor_plugin.PluginInfo) (string, error) {
 	return parsePluginModule(info.Path, info.Config.PackageName)
 }
 
-// pluginSourceMaxMtime walks root (a plugin's source-tree folder) and
-// returns the latest mtime among files that influence the compiled binary:
-// any file with extension ".go", and the bare names "go.mod" / "go.sum".
-// Other files (HTML, CSS, images) are ignored — they are pulled into the
-// binary via go:embed directives whose timestamps already propagate to
-// the embedding .go file's mtime, so a real source change that affects the
-// build is always represented by a touched .go/.mod/.sum file.
+func pluginBuildTags() []string {
+	if build.Debug {
+		return []string{"debug", "editor", "filedrop"}
+	}
+	return []string{"editor", "filedrop"}
+}
+
+// Editing an embedded file does not touch the Go source that embeds it.
+// Let go/build parse the active package's directives, including quoted globs.
+func pluginEmbedMtime(dir string) time.Time {
+	ctx := gobuildctx.Default
+	ctx.BuildTags = pluginBuildTags()
+	ctx.CgoEnabled = os.Getenv("CGO_ENABLED") == "1"
+	pkg, _ := ctx.ImportDir(dir, gobuildctx.IgnoreVendor)
+	if pkg == nil || len(pkg.EmbedPatterns) == 0 {
+		return time.Time{}
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return time.Time{}
+	}
+	defer root.Close()
+	tree := root.FS()
+	var newest time.Time
+	for _, pattern := range pkg.EmbedPatterns {
+		glob, all := strings.CutPrefix(pattern, "all:")
+		matches, _ := fs.Glob(tree, glob)
+		for _, match := range matches {
+			fs.WalkDir(tree, match, func(path string, d fs.DirEntry, err error) error {
+				if err != nil {
+					return nil
+				}
+				name := d.Name()
+				if path != match && !all && (name[0] == '.' || name[0] == '_') {
+					if d.IsDir() {
+						return fs.SkipDir
+					}
+					return nil
+				}
+				if d.IsDir() {
+					if name == ".git" || name == ".hg" || name == ".svn" || name == ".bzr" {
+						return fs.SkipDir
+					}
+					if _, err := fs.Stat(tree, path+"/go.mod"); err == nil {
+						return fs.SkipDir
+					}
+				} else if info, err := d.Info(); err == nil && info.Mode().IsRegular() && info.ModTime().After(newest) {
+					newest = info.ModTime()
+				}
+				return nil
+			})
+		}
+	}
+	return newest
+}
+
+// pluginSourceMaxMtime checks Go sources, module files and embedded assets.
 //
 // The walk skips directories named "vendor", "node_modules", ".git",
 // ".cache", and any dir whose name starts with "." (broad dot-dir
@@ -191,6 +242,7 @@ func modulePathFromInfo(info editor_plugin.PluginInfo) (string, error) {
 func pluginSourceMaxMtime(root string) (time.Time, error) {
 	defer tracing.NewRegion("editor.pluginSourceMaxMtime").End()
 	var maxMtime time.Time
+	scanned := make(map[string]bool)
 	walkErr := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			// Per-entry walk error — log + continue. Returning the error
@@ -218,6 +270,12 @@ func pluginSourceMaxMtime(root string) (time.Time, error) {
 		if ext != ".go" && name != "go.mod" && name != "go.sum" {
 			return nil
 		}
+		if dir := filepath.Dir(path); ext == ".go" && !scanned[dir] {
+			scanned[dir] = true
+			if mt := pluginEmbedMtime(dir); mt.After(maxMtime) {
+				maxMtime = mt
+			}
+		}
 		info, statErr := os.Stat(path)
 		if statErr != nil {
 			slog.Warn("editor: pluginSourceMaxMtime failed to stat candidate; continuing",
@@ -234,7 +292,7 @@ func pluginSourceMaxMtime(root string) (time.Time, error) {
 }
 
 // StalePlugins returns the enabled plugins from editor_plugin.AvailablePlugins()
-// whose source folder contains a .go / go.mod / go.sum file newer than the
+// whose source folder contains a source, module or embedded file newer than the
 // running editor binary's mtime — i.e., plugins the user has edited since
 // the last `go build` of the editor. The set is used by the
 // startup-validation modal (validateCompiledPlugins) alongside
@@ -440,12 +498,7 @@ func (ed *Editor) RecompileWithPlugins(plugins []editor_plugin.PluginInfo, onCom
 		slog.Warn("go mod tidy emitted diagnostics on plugin-augmented editor build", "output", out)
 	}
 
-	var cmd *exec.Cmd
-	if build.Debug {
-		cmd = gobuild.Command("build", "-tags=debug,editor,filedrop", "-o", filepath.Base(exe), ".")
-	} else {
-		cmd = gobuild.Command("build", "-tags=editor,filedrop", "-o", filepath.Base(exe), ".")
-	}
+	cmd := gobuild.Command("build", "-tags="+strings.Join(pluginBuildTags(), ","), "-o", filepath.Base(exe), ".")
 	cmd.Dir = to
 
 	var buildOutput strings.Builder
@@ -606,8 +659,12 @@ func appendPluginRequiresToEngineGoMod(engineGoModPath, pluginsFolderPath string
 	// Add step: append (or upsert) one require + replace per currently
 	// enabled source-tree plugin, pointing the replace at the plugin's
 	// absolute source folder under editor_plugin.PluginsFolder().
-	const pluginZeroVersion = "v0.0.0-00010101000000-000000000000"
 	for modulePath, sourcePath := range enabledPluginSourcePaths {
+		_, major, ok := module.SplitPathVersion(modulePath)
+		if !ok {
+			return fmt.Errorf("invalid plugin module path %q", modulePath)
+		}
+		pluginZeroVersion := module.ZeroPseudoVersion(module.PathMajorPrefix(major))
 		if err := file.AddRequire(modulePath, pluginZeroVersion); err != nil {
 			slog.Error("failed to add require to engine go.mod",
 				"module", modulePath, "path", engineGoModPath, "error", err)

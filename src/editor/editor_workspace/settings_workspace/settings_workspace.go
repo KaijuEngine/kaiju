@@ -62,7 +62,6 @@ type SettingsWorkspace struct {
 	plugins             []editor_plugin.PluginInfo
 	extensions          []editor_plugin.LuaExtension
 	luaInstallStatus    string
-	pluginInitStates    map[string]bool
 	reloadRequested     bool
 	recompiling         bool
 	downloadingPlugin   bool
@@ -341,19 +340,8 @@ func (w *SettingsWorkspace) recompileEditor(*document.Element) {
 		slog.Warn("the editor is already in the process of recompiling, please wait")
 		return
 	}
-	pluginsChanged := len(w.plugins) != len(w.pluginInitStates)
-	if !pluginsChanged {
-		for _, p := range w.plugins {
-			if enabled, ok := w.pluginInitStates[p.Path]; !ok || enabled != p.Config.Enabled {
-				pluginsChanged = true
-				break
-			}
-		}
-	}
-	if !pluginsChanged {
-		slog.Warn("plugin settings have not changed, no reason to recompile")
-		return
-	}
+	// An explicit rebuild also picks up source edits and retries failed builds
+	// without requiring a change to the enabled set.
 	r, ok := w.editor.(editorRecompiler)
 	if !ok {
 		slog.Error("editor does not support plugin recompilation")
@@ -469,13 +457,6 @@ func (w *SettingsWorkspace) addPluginFromGit(e *document.Element) {
 func (w *SettingsWorkspace) uiData() settingsWorkspaceData {
 	defer tracing.NewRegion("SettingsWorkspace.uiData").End()
 	w.plugins = editor_plugin.AvailablePlugins()
-	// Refreshing Lua extensions must not discard pending native plugin changes.
-	if w.pluginInitStates == nil {
-		w.pluginInitStates = make(map[string]bool, len(w.plugins))
-		for _, p := range w.plugins {
-			w.pluginInitStates[p.Path] = p.Config.Enabled
-		}
-	}
 	var problem string
 	if controller, ok := w.editor.(extensionController); ok {
 		w.extensions, problem = controller.LuaExtensions()

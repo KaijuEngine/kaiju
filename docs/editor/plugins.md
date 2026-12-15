@@ -173,7 +173,7 @@ Each local native plugin lives in its own folder under the **plugins** directory
 
 * `plugin.json` – a JSON configuration describing the plugin.
 * `plugin.go` – the Go entry point that implements the `editor_plugin.EditorPlugin` interface.
-* `go.mod` – the module declaration. Add this file after running **Create Plugin Project**.
+* `go.mod` – the module declaration. **Create plugin project** generates all three files.
 
 The remaining sections describe native Go plugins.
 
@@ -205,10 +205,10 @@ The remaining sections describe native Go plugins.
 
 ## `plugin.go` – the entry point
 
-When a new plugin project is created via **Create Plugin Project** (see below) a stub file is generated from the constant `editorPluginGo` in `editor_plugin_manager.go`. The stub looks like this:
+For a folder named `My Awesome Plugin`, **Create plugin project** generates an entry point like this.
 
 ```go
-package rename_me
+package my_awesome_plugin
 
 import (
 	"kaijuengine.com/editor"
@@ -216,7 +216,7 @@ import (
 )
 
 // Match the module line in go.mod.
-const pluginKey = "github.com/example/my-plugin"
+const pluginKey = "example.com/kaiju-my_awesome_plugin"
 
 type Plugin struct {}
 
@@ -230,7 +230,7 @@ func (p *Plugin) Launch(ed editor_plugin.EditorInterface) error {
 
 ### Required parts
 
-1. **Package name** – replace `rename_me` with the `PackageName` from `plugin.json`.
+1. **Package name** – keep the Go package name and `PackageName` in `plugin.json` in sync.
 2. **`pluginKey`** – use the exact module path declared in `go.mod` so startup validation recognizes it.
 3. **`init` function** – registers the plugin with the editor via `editor.RegisterPlugin`.
 4. **`Launch` method** – receives an `EditorInterface` that gives access to the host, settings, events, project, history, etc. Implement your plugin logic here.
@@ -252,11 +252,12 @@ func (p *Plugin) Launch(ed editor_plugin.EditorInterface) error {
 
 ## Creating a new plugin project
 
-The editor UI provides a **Create plugin project** command (found under the *Kaiju engine logo* popup). Internally it calls `editor_plugin.CreatePluginProject(path)` which:
+1. Install Go 1.27 or later and make sure the editor can find `go` on your `PATH`.
+2. Click the Kaiju logo and choose **Create plugin project**. Create and select an empty subfolder directly inside the global plugins folder that opens.
+3. Implement `Launch` in `plugin.go` and update the description and author in `plugin.json`. The generated module path works locally. Before publishing, change both the `module` line in `go.mod` and `pluginKey` to your repository's module path, including any major version suffix such as `/v2`.
+4. In **Settings → Plugins**, enable the new plugin and click **Recompile editor**. Open a project after the editor restarts to run `Launch`.
 
-1. Creates an empty folder.
-2. Writes a default `plugin.json`.
-3. Writes the stub `plugin.go`.
+If you choose a folder elsewhere, move the plugin directory into the **Global folder** for automatic discovery. Each plugin needs a unique module path.
 
 You can also invoke the function programmatically:
 
@@ -272,13 +273,15 @@ err := editor_plugin.CreatePluginProject("C:/path/to/your/plugin")
 
 Plugins are listed in the **Plugin Settings** pane of the editor (accessed via the *Plugin Settings* button in the workspace UI). Each entry shows the name, description, author, version and a checkbox to enable the plugin.
 
-After toggling a checkbox you must click **Recompile Editor**. The editor will rebuild itself with the selected plugins compiled in. The UI prevents recompilation if no plugin state has changed.
+Click **Recompile editor** after toggling a checkbox, editing plugin files or fixing a build failure. You can rebuild with the same plugins enabled. A successful build replaces and restarts the editor.
 
 ---
 
 ## Loading plugins at runtime
 
-When the editor starts it loads all plugins whose `Enabled` flag is `true` in their `plugin.json`. The registration performed in the plugin’s `init` function adds the plugin to the global registry. The editor then calls the plugin’s `Launch` method, passing the `EditorInterface`.
+Each compiled plugin registers itself in `init`. When a project opens, the editor calls its `Launch` method with the `EditorInterface`.
+
+At startup, the editor offers to rebuild if an enabled plugin is missing or a local Go source, module file or `//go:embed` asset is newer than the editor binary. **Continue** keeps the current binary. If the startup build fails, the project picker reopens with an error. Check the log for compiler diagnostics, fix the plugin and retry from Settings.
 
 ---
 
@@ -320,24 +323,30 @@ Corresponding `plugin.json`:
 }
 ```
 
-Place both files in a folder under the editor’s `plugins` directory, enable it in the UI, and recompile the editor.
+Use the following `go.mod` alongside those two files. Enable the plugin in Settings and recompile the editor.
+
+```go
+module github.com/yourname/kaiju-hello
+
+go 1.27.0
+```
 
 ---
 
 ## Working with a locally built editor (or debugging)
-The standard plugin directory is meant for a pre-built and distributed editor, which requires you to enable the plugin in-editor and click the compile button. If you are building/debugging the editor locally, the `src/editor/editor_plugin` folder is where you can place your plugins to be compiled into the editor.
+The editor rebuild resolves local plugin modules from their own directories. To use Go tooling with the full editor API, create a Go workspace in the plugin directory with `go work init . /path/to/kaiju/src`. If you already use a workspace, add both modules with `go work use`.
 
-Since plugins are actual Go code, that means that the editor needs to be compiled with the plugin code embedded into it. Thus, if you build locally (like a debug build), it will not have the plugin code built in from the external folder.
-
-Once you place your plugin into `src/editor/editor_plugin`, you'll want to add an import somewhere (like main) to call the `init()` of your plugin.
+For a manual build from the engine checkout, include both modules in the build's Go workspace and add a blank import in a local editor-only Go file under `src`. Use the path from the plugin's `go.mod`.
 
 ```go
-import (
-	_ "kaijuengine.com/editor/editor_plugin/developer_plugins/my_plugin"
-)
+//go:build editor
+
+package main
+
+import _ "github.com/yourname/kaiju-hello"
 ```
 
-**WARNING**: *The `/editor/editor_plugin/developer_plugins/` folder has a `.gitignore` that will exclude everything. Modify this as needed.*
+Remove the manual import when you return to managing plugins through Settings.
 
 ---
 

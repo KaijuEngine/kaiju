@@ -21,6 +21,7 @@ import (
 	"kaijuengine.com/editor/editor_overlay/create_entity_data"
 	"kaijuengine.com/editor/editor_overlay/file_browser"
 	"kaijuengine.com/editor/editor_overlay/input_prompt"
+	"kaijuengine.com/editor/editor_plugin"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/systems/logging"
@@ -605,32 +606,32 @@ func (b *MenuBar) clickMailArchives(*document.Element) {
 }
 
 func (b *MenuBar) clickCreatePluginProject(*document.Element) {
-	const pathA = "editor/editor_plugin/developer_plugins"
-	const pathB = "src/" + pathA
 	defer tracing.NewRegion("MenuBar.clickCreatePluginProject").End()
 	b.hidePopups()
+	folder, err := editor_plugin.PluginsFolder()
+	if err != nil {
+		slog.Error("failed to open plugins folder", "error", err)
+		return
+	}
 	b.handler.BlurInterface()
-	exePath, _ := os.Executable()
-	startPaths := [...]string{
-		filepath.Join(filepath.Dir(exePath), pathB),
-		filepath.Join(filepath.Dir(exePath), pathA),
-	}
-	for i := range startPaths {
-		if s, err := os.Stat(startPaths[i]); err == nil && s.IsDir() {
-			exePath = startPaths[i]
-			break
-		}
-	}
-	file_browser.Show(b.uiMan.Host, file_browser.Config{
-		Title:        "Select plugin project path",
-		StartingPath: exePath,
+	_, err = file_browser.Show(b.uiMan.Host, file_browser.Config{
+		Title:        "Choose an empty folder inside the plugins folder",
+		StartingPath: folder,
 		OnlyFolders:  true,
 		OnConfirm: func(paths []string) {
 			b.handler.FocusInterface()
+			if len(paths) == 0 || filepath.Clean(paths[0]) == filepath.Clean(folder) {
+				slog.Error("select a new subfolder for the plugin")
+				return
+			}
 			b.handler.CreatePluginProject(paths[0])
 		},
 		OnCancel: b.handler.FocusInterface,
 	})
+	if err != nil {
+		b.handler.FocusInterface()
+		slog.Error("failed to show plugin folder picker", "error", err)
+	}
 }
 
 func (b *MenuBar) clickCloseEditor(*document.Element) {

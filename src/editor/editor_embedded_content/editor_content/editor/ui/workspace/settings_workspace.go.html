@@ -315,7 +315,7 @@
 							<div class="toolbarText">Native Go plugins</div>
 							<button onclick="recompileEditor">Recompile editor</button>
 						</div>
-						<div class="hint">Native plugins run with full editor access. Recompile after changing which native plugins are enabled.</div>
+						<div class="hint">Native plugins run with full editor access. Recompile after editing a plugin or changing which plugins are enabled.</div>
 						{{range $i, $p := .Plugins}}
 						<div class="listRow pluginEntry" data-search="Plugins {{$p.Config.Name}} {{$p.Config.Author}} {{$p.Config.Description}}">
 							<div class="listName">

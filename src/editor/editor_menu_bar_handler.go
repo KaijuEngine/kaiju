@@ -202,9 +202,14 @@ func (ed *Editor) ConnectSelectedAsHingeChain() {
 }
 
 func (ed *Editor) CreatePluginProject(path string) {
-	if err := editor_plugin.CreatePluginProject(path); err == nil {
-		ed.OpenCodeEditorAt(path)
+	if err := editor_plugin.CreatePluginProject(path); err != nil {
+		slog.Error("failed to create plugin project", "path", path, "error", err)
+		return
 	}
+	if s, ok := workspaceAs[*settings_workspace.SettingsWorkspace](ed, settings_workspace.ID); ok {
+		s.RequestReload()
+	}
+	ed.OpenCodeEditorAt(path)
 }
 
 func (ed *Editor) CreateHtmlUiFile(name string) {

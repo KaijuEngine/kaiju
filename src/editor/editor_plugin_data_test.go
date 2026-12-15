@@ -8,6 +8,7 @@ package editor
 
 import (
 	"bytes"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -15,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/module"
 	"kaijuengine.com/editor/editor_plugin"
 )
 
@@ -492,9 +495,7 @@ func TestStalePlugins_NonGoExtensionsIgnored(t *testing.T) {
 		t.Fatalf("chtimes go.mod: %v", err)
 	}
 	writeFileWithMtime(t, filepath.Join(pluginPath, "plugin.go"), "package html_plugin\n", past)
-	// Newer .html / .css / .png — must be ignored (only .go/go.mod/go.sum
-	// count for mtime comparison; embedded assets propagate via their
-	// embedding .go file's mtime).
+	// These assets are not referenced by any embed directive.
 	writeFileWithMtime(t, filepath.Join(pluginPath, "ui", "page.html"), "<html></html>\n", time.Now())
 	writeFileWithMtime(t, filepath.Join(pluginPath, "ui", "style.css"), "body {}\n", time.Now())
 	writeFileWithMtime(t, filepath.Join(pluginPath, "ui", "icon.png"), "fake-png-bytes\n", time.Now())
@@ -515,6 +516,124 @@ func TestStalePlugins_NonGoExtensionsIgnored(t *testing.T) {
 	}
 	if len(got) != 0 {
 		t.Fatalf("expected empty result (non-Go extensions ignored), got %d entries: %+v", len(got), got)
+	}
+}
+
+func TestStalePlugins_EmbeddedAssets(t *testing.T) {
+	const key = "example.org/embedded"
+	dir := t.TempDir()
+	now := time.Now()
+	past, future := now.Add(-time.Hour), now.Add(time.Hour)
+	writeFileWithMtime(t, filepath.Join(dir, "go.mod"), "module "+key+"\n", past)
+	pkg := filepath.Join(dir, "panel")
+	writeFileWithMtime(t, filepath.Join(pkg, "panel.go"), `//go:build editor
+
+package panel
+import "embed"
+
+//go:embed "my templates/*.html" styles all:icons
+var files embed.FS
+`, past)
+	withRegistryEntry(t, key)
+	withBinaryMtimeFn(t, func() (time.Time, error) { return now, nil })
+	withAvailablePluginsFn(t, func() []editor_plugin.PluginInfo {
+		return []editor_plugin.PluginInfo{{Path: dir, Config: editor_plugin.PluginConfig{Enabled: true}}}
+	})
+	for _, tc := range []struct {
+		file  string
+		stale bool
+	}{
+		{"my templates/row.html", true},
+		{"styles/nested/theme.css", true},
+		{"icons/.hidden/icon.png", true},
+		{"my templates/notes.txt", false},
+		{"styles/_scratch/unused.css", false},
+		{"notes.md", false},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			path := filepath.Join(pkg, tc.file)
+			writeFileWithMtime(t, path, "asset", future)
+			got, err := new(Editor).StalePlugins()
+			if err != nil || (len(got) != 0) != tc.stale {
+				t.Errorf("stale plugins = %v, %v", got, err)
+			}
+			if err := os.Chtimes(path, past, past); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestLocalPluginModuleVersions(t *testing.T) {
+	dir := t.TempDir()
+	modPath := filepath.Join(dir, "go.mod")
+	if err := os.WriteFile(modPath, []byte("module kaijuengine.com\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plugins := map[string]string{
+		"example.org/hello":    filepath.Join(dir, "hello"),
+		"example.org/tools/v2": filepath.Join(dir, "tools"),
+		"gopkg.in/other.v3":    filepath.Join(dir, "other"),
+	}
+	for _, enabled := range []map[string]string{plugins, plugins, nil} {
+		if err := appendPluginRequiresToEngineGoMod(modPath, dir, enabled); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(modPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mod, err := modfile.Parse(modPath, data, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(mod.Require) != len(enabled) || len(mod.Replace) != len(enabled) {
+			t.Fatalf("unexpected module contents: %s", data)
+		}
+		for _, req := range mod.Require {
+			if err := module.Check(req.Mod.Path, req.Mod.Version); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func TestStartupPluginRebuildRecovery(t *testing.T) {
+	withAvailablePluginsFn(t, func() []editor_plugin.PluginInfo { return nil })
+	failure := errors.New("build failed")
+	for _, mode := range []string{"start failure", "async failure", "success"} {
+		t.Run(mode, func(t *testing.T) {
+			var done func(error)
+			start := func(_ []editor_plugin.PluginInfo, callback func(error)) error {
+				if mode == "start failure" {
+					return failure
+				}
+				done = callback
+				return nil
+			}
+			var queued []func()
+			var reopened []error
+			recompileStartupPlugins(start, func(f func()) { queued = append(queued, f) },
+				func(err error) { reopened = append(reopened, err) })
+			if mode == "async failure" {
+				done(failure)
+			} else if mode == "success" {
+				done(nil)
+			}
+			if len(reopened) != 0 {
+				t.Fatal("picker opened before main thread dispatch")
+			}
+			for _, f := range queued {
+				f()
+			}
+			if mode == "success" {
+				if len(reopened) != 0 {
+					t.Fatal("picker opened during restart")
+				}
+			} else if len(reopened) != 1 || !errors.Is(reopened[0], failure) {
+				t.Fatalf("picker errors = %v", reopened)
+			}
+		})
 	}
 }
 

@@ -26,7 +26,7 @@ import (
 //     (i.e. the user enabled a plugin since the last editor build, so
 //     this binary cannot load it).
 //   - StalePlugins: enabled plugins that ARE compiled in but whose source
-//     tree contains a .go/go.mod/go.sum file with an mtime newer than the
+//     tree contains a source, module or embedded file newer than the
 //     editor binary's mtime (i.e. the user edited the plugin source since
 //     the last build, so this binary is running the previous compile).
 //
@@ -42,14 +42,8 @@ import (
 //     flow — validateCompiledPlugins does NOT call onResolved on the
 //     modal path; the OnConfirm/OnCancel closures handle it.
 //
-// OnConfirm calls ed.RecompileWithPlugins(<all currently enabled>, onComplete)
-// where onComplete is a slog.Error-logging closure (NOT nil — passing nil
-// crashes the async build goroutine; see editor_plugin_data.go's
-// onComplete dispatch). The existing recompile flow closes the host and
-// re-launches the editor via generators/plugin_installer, so onResolved
-// is never reached on the success path. Recompile-start failure logs an
-// error and invokes onResolved so the user is not stranded on a frozen
-// modal.
+// OnConfirm restarts the editor on success. Both immediate and asynchronous
+// failures reopen the project picker with the error.
 //
 // OnCancel records each MISSING plugin's module path in
 // ed.sessionDisabledPlugins so the validator does not re-fire within the
@@ -86,34 +80,7 @@ func (ed *Editor) validateCompiledPlugins(onResolved func()) {
 		ConfirmText: "Recompile now",
 		CancelText:  "Continue",
 		OnConfirm: func() {
-			all := availablePluginsFn()
-			enabled := make([]editor_plugin.PluginInfo, 0, len(all))
-			for _, p := range all {
-				if p.Config.Enabled {
-					enabled = append(enabled, p)
-				}
-			}
-			// Pass a logger closure (not nil) so the async build/wait
-			// goroutine can surface failures. The restart path closes
-			// the host on success; on failure the user is already past
-			// the startup window and the project picker is gone, so the
-			// log is the only signal they get.
-			onComplete := func(buildErr error) {
-				if buildErr != nil {
-					slog.Error("editor: async build for startup-modal recompile failed",
-						"error", buildErr)
-				}
-			}
-			if rerr := ed.RecompileWithPlugins(enabled, onComplete); rerr != nil {
-				slog.Error("editor: recompile from startup-modal failed to start; proceeding to project picker",
-					"error", rerr)
-				onResolved()
-				return
-			}
-			// On success, RecompileWithPlugins schedules an async restart
-			// (host.Close + plugin_installer goroutine). Do NOT call
-			// onResolved here — the project picker for THIS process must
-			// not appear; the new process boots and re-runs validation.
+			recompileStartupPlugins(ed.RecompileWithPlugins, ed.host.RunOnMainThread, ed.retryNewProjectOverlay)
 		},
 		OnCancel: func() {
 			// Session-disable only the MISSING plugins so the modal does
@@ -136,6 +103,22 @@ func (ed *Editor) validateCompiledPlugins(onResolved func()) {
 		slog.Error("editor: failed to show startup-validation modal; proceeding to project picker",
 			"error", err)
 		onResolved()
+	}
+}
+
+// The prompt has already closed. Only the main thread may open its replacement.
+func recompileStartupPlugins(start func([]editor_plugin.PluginInfo, func(error)) error,
+	runOnMainThread func(func()), reopen func(error)) {
+	finish := func(err error) {
+		if err != nil {
+			slog.Error("startup plugin rebuild failed", "error", err)
+			runOnMainThread(func() {
+				reopen(fmt.Errorf("Plugin rebuild failed. Continuing with the current editor. See the log for details. %w", err))
+			})
+		}
+	}
+	if err := start(availablePluginsFn(), finish); err != nil {
+		finish(err)
 	}
 }
 

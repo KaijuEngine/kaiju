@@ -9,6 +9,7 @@ package editor_plugin
 import (
 	"encoding/json"
 	"fmt"
+	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,7 +41,7 @@ const (
 // authors notice and fix the convention violation without bricking the
 // editor.
 //
-// Example call (taken from the scaffold body below):
+// Example call:
 //
 //	const pluginKey = "github.com/example/my-plugin"
 //	editor.RegisterPlugin(pluginKey, &Plugin{})
@@ -48,10 +49,7 @@ const (
 // Where `"github.com/example/my-plugin"` exactly matches the plugin's
 // go.mod module declaration. See editor.RegisterPlugin's doc for the
 // reasoning and how the validator surfaces mismatches.
-const editorPluginGo = `package rename_me
-
-// If you would like to debug your plugin and are working from the editor source
-// code, stub your plugin import "_" in the editor_plugin_registry.go file.
+const editorPluginGo = `package %s
 
 import (
 	"kaijuengine.com/editor"
@@ -64,9 +62,9 @@ import (
 // path; a mismatched key here will produce a false-positive modal on
 // every launch. editor.RegisterPlugin emits a slog.Warn if the key does
 // not look like a module path (no "/") — that warning is advisory.
-const pluginKey = "github.com/example/my-plugin"
+const pluginKey = %q
 
-type Plugin struct {}
+type Plugin struct{}
 
 func init() {
 	editor.RegisterPlugin(pluginKey, &Plugin{})
@@ -108,10 +106,22 @@ func CreatePluginProject(path string) error {
 	if err := createPluginFolder(path); err != nil {
 		return err
 	}
-	if err := createConfigFile(path); err != nil {
+	name := filepath.Base(filepath.Clean(path))
+	pkg := strings.ToLower(strings.Join(scaffoldWords.FindAllString(name, -1), "_"))
+	if !token.IsIdentifier(pkg) || pkg == "main" {
+		pkg = "plugin_" + pkg
+	}
+	modulePath := "example.com/kaiju-" + pkg
+	mod := fmt.Sprintf("module %s\n\ngo 1.27.0\n", modulePath)
+	if err := os.WriteFile(filepath.Join(path, "go.mod"), []byte(mod), 0o644); err != nil {
 		return err
 	}
-	return createEntryPointFile(path)
+	source := fmt.Sprintf(editorPluginGo, pkg, modulePath)
+	if err := os.WriteFile(filepath.Join(path, pluginEntryPointFile), []byte(source), 0o644); err != nil {
+		return err
+	}
+	// Publish the manifest last so discovery only sees complete projects.
+	return createConfigFile(path, name, pkg)
 }
 
 func IsPluginFolder(path string) bool {
@@ -218,25 +228,26 @@ func UpdatePluginConfigState(info PluginInfo) error {
 
 func createPluginFolder(path string) error {
 	defer tracing.NewRegion("editor_plugin.createPluginFolder").End()
-	if s, err := os.Stat(path); err == nil && !s.IsDir() {
-		return fmt.Errorf("failed to create the plugin folder '%s', it's a file", path)
+	if err := os.MkdirAll(path, os.ModePerm); err != nil {
+		return err
 	}
-	if dir, _ := os.ReadDir(path); len(dir) > 0 {
+	dir, err := os.ReadDir(path)
+	if err != nil {
+		return err
+	}
+	if len(dir) > 0 {
 		return fmt.Errorf("failed to create the plugin folder, '%s' is not an empty folder", path)
 	}
-	os.MkdirAll(path, os.ModePerm)
 	return nil
 }
 
-func createConfigFile(path string) error {
+func createConfigFile(path, name, pkg string) error {
 	defer tracing.NewRegion("editor_plugin.createConfigFile").End()
 	cfg := PluginConfig{
-		Name:        "RENAME ME",
-		PackageName: "rename_me",
+		Name:        name,
+		PackageName: pkg,
 		Description: "My cool plugin does things",
 		Version:     0.001,
-		Author:      "Brent Farris",
-		Website:     "https://github.com/KaijuEngine/kaiju",
 		Enabled:     false,
 	}
 	f, err := os.Create(filepath.Join(path, pluginConfigFile))
@@ -245,15 +256,4 @@ func createConfigFile(path string) error {
 	}
 	defer f.Close()
 	return json.NewEncoder(f).Encode(cfg)
-}
-
-func createEntryPointFile(path string) error {
-	defer tracing.NewRegion("editor_plugin.createEntryPointFile").End()
-	f, err := os.Create(filepath.Join(path, pluginEntryPointFile))
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	_, err = f.WriteString(editorPluginGo)
-	return err
 }
