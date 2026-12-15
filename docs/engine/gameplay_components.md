@@ -1,11 +1,11 @@
 # Gameplay components
 
-Choose **Create → Gameplay component...**, pick Go or Lua, enter a name
-such as `Spinner` and keep the default `src/gameplay` folder. Kaiju writes
-a unique ID into the new source file. Commit that file with the project.
+Choose **Create → Gameplay component...**, enter a name such as `Spinner`
+and keep the default `src/gameplay` folder. Kaiju writes a unique ID into
+the new Go source file. Commit that file with the project.
 Select an entity in Stage, choose **Add component**, and search by name,
 language or ID. Edit the fields in the inspector and press Play. Rebuild
-through Kaiju after changing either language's source.
+through Kaiju after changing the component's source.
 
 Kaiju discovers exported, non-generic Go structs and generates a typed loop
 for each update phase they implement. Use pointer receivers for mutable state.

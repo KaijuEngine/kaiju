@@ -10,7 +10,7 @@ a method of easily binding arbitrary data for your game code.
 
 ## Creating a component
 
-Use **Create → Gameplay component...** for either Go or Lua. The editor
+Use **Create → Gameplay component...** to create a Go component. The editor
 generates a stable ID in the file. See [gameplay components](../../engine/gameplay_components.md)
 for lifecycle methods, Lua declarations and migration examples.
 

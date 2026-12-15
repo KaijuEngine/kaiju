@@ -24,7 +24,6 @@ type CreateEntityDataOverlay struct {
 	uiMan     ui.Manager
 	config    Config
 	nameInput *document.Element
-	language  string
 	folder    *document.Element
 	errorElm  *document.Element
 }
@@ -37,18 +36,16 @@ type Config struct {
 func Show(host *engine.Host, fs *project_file_system.FileSystem, config Config) (*CreateEntityDataOverlay, error) {
 	defer tracing.NewRegion("create_entity_data.Show").End()
 	c := &CreateEntityDataOverlay{
-		fs:       fs,
-		config:   config,
-		language: "go",
+		fs:     fs,
+		config: config,
 	}
 	c.uiMan.Init(host)
 	var err error
 	c.doc, err = markup.DocumentFromHTMLAsset(&c.uiMan, "editor/ui/overlay/create_entity_data.go.html",
 		c.config, map[string]func(*document.Element){
-			"browse":         c.browse,
-			"confirm":        c.confirm,
-			"cancel":         c.cancel,
-			"chooseLanguage": c.chooseLanguage,
+			"browse":  c.browse,
+			"confirm": c.confirm,
+			"cancel":  c.cancel,
 		})
 	if err != nil {
 		return c, err
@@ -57,7 +54,7 @@ func Show(host *engine.Host, fs *project_file_system.FileSystem, config Config) 
 	c.folder, _ = c.doc.GetElementById("folder")
 	c.errorElm, _ = c.doc.GetElementById("error")
 	c.errorElm.UI.Hide()
-	// Changing language, browsing, and cancelling all blur the active input.
+	// Browsing and cancelling both blur the active input.
 	c.nameInput.UI.ToInput().SetSubmitOnBlur(false)
 	c.folder.UI.ToInput().SetSubmitOnBlur(false)
 	c.nameInput.UI.ToInput().Focus()
@@ -83,23 +80,9 @@ func (c *CreateEntityDataOverlay) browse(e *document.Element) {
 	})
 }
 
-func (c *CreateEntityDataOverlay) chooseLanguage(e *document.Element) {
-	c.language = e.Attribute("data-language")
-	for _, lang := range []string{"go", "lua"} {
-		button, _ := c.doc.GetElementById(lang)
-		classes := []string{"language"}
-		if lang == c.language {
-			classes = append(classes, "active")
-		}
-		c.doc.SetElementClasses(button, classes...)
-	}
-	c.errorElm.UI.Hide()
-	c.nameInput.UI.ToInput().Focus()
-}
-
 func (c *CreateEntityDataOverlay) confirm(e *document.Element) {
 	defer tracing.NewRegion("CreateEntityDataOverlay.confirm").End()
-	path, err := createComponent(c.fs, c.language,
+	path, err := createComponent(c.fs, "go",
 		c.nameInput.UI.ToInput().Text(), c.folder.UI.ToInput().Text())
 	if err != nil {
 		slog.Error("failed to create gameplay component", "error", err)
