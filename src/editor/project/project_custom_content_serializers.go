@@ -96,7 +96,12 @@ func packShaderFields(reader content_archive.FileReader, desc *stages.EntityDesc
 		return err
 	}
 	var shader rendering.ShaderData
-	if err := read(mat.Shader, &shader); err != nil {
+	if mat.Program != nil {
+		if err := mat.ValidateProgram(); err != nil {
+			return err
+		}
+		shader = mat.Program.Surface.Shader
+	} else if err := read(mat.Shader, &shader); err != nil {
 		return err
 	}
 	draw := shader_data_registry.CreateForData(shader.Compile())

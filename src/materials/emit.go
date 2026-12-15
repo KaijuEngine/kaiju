@@ -35,18 +35,20 @@ func (WGSL) Emit(p Program) ([]Source, error) { return emitModules(p, true) }
 type emitter struct {
 	Module
 	Reflection
-	wgsl   bool
-	code   strings.Builder
-	lines  map[int][]string
-	line   int
-	values []string
-	params map[string]string
+	wgsl        bool
+	vertexColor bool
+	code        strings.Builder
+	lines       map[int][]string
+	line        int
+	values      []string
+	params      map[string]string
 }
 
 func emitModules(p Program, wgsl bool) ([]Source, error) {
 	sources := make([]Source, 0, len(p.Modules))
+	vertexColor := p.UsesVertexColor()
 	for _, m := range p.Modules {
-		e := emitter{Module: m, Reflection: p.Reflection, wgsl: wgsl,
+		e := emitter{Module: m, Reflection: p.Reflection, wgsl: wgsl, vertexColor: vertexColor,
 			lines: make(map[int][]string), params: make(map[string]string)}
 		if err := e.module(); err != nil {
 			return nil, fmt.Errorf("%s: %w", m.Stage, err)
@@ -54,6 +56,19 @@ func emitModules(p Program, wgsl bool) ([]Source, error) {
 		sources = append(sources, Source{Stage: m.Stage, Code: e.code.String(), Lines: e.lines})
 	}
 	return sources, nil
+}
+
+// UsesVertexColor reports whether the graph requires the optional per-vertex
+// color stream. Standalone backends reserve mesh location 3 when needed.
+func (p Program) UsesVertexColor() bool {
+	for _, m := range p.Modules {
+		for _, ins := range m.Instructions {
+			if ins.Op == "vertex_color" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (e *emitter) write(format string, args ...any) {
@@ -216,6 +231,9 @@ func (e *emitter) interfaceDecl() {
 		e.write("layout(location = 0) in vec3 meshPosition;")
 		e.write("layout(location = 1) in vec3 meshNormal;")
 		e.write("layout(location = 2) in vec2 meshUV;")
+		if e.vertexColor {
+			e.write("layout(location = 3) in vec4 meshColor;")
+		}
 	}
 	declare := func(loc int, name string, t Type) {
 		flat := ""
@@ -238,10 +256,17 @@ func (e *emitter) interfaceDecl() {
 	for _, v := range e.Varyings {
 		declare(v.Location, "io"+strconv.Itoa(v.Location), v.Type)
 	}
+	if e.vertexColor {
+		declare(3+len(e.Varyings), "meshTint", Vec4)
+	}
 	if e.wgsl {
 		e.write("}")
 		if vertex {
-			e.write("@vertex fn main(@location(0) meshPosition: vec3f, @location(1) meshNormal: vec3f, @location(2) meshUV: vec2f) -> Interstage {")
+			color := ""
+			if e.vertexColor {
+				color = ", @location(3) meshColor: vec4f"
+			}
+			e.write("@vertex fn main(@location(0) meshPosition: vec3f, @location(1) meshNormal: vec3f, @location(2) meshUV: vec2f%s) -> Interstage {", color)
 			e.write("    var vout: Interstage;")
 		} else {
 			e.write("@fragment fn main(fin: Interstage) -> @location(0) vec4f {")
@@ -260,6 +285,13 @@ func (e *emitter) module() error {
 	}
 	e.declarations()
 	e.interfaceDecl()
+	if err := e.emitInstructions(e.expression); err != nil {
+		return err
+	}
+	return e.emitOutputs()
+}
+
+func (e *emitter) emitInstructions(expression func(Instruction, []string) (string, error)) error {
 	for i, ins := range e.Instructions {
 		if op, ok := operationTable[ins.Op]; ok && len(op.Inputs) != len(ins.Args) {
 			return fmt.Errorf("%v: %s expects %d inputs, received %d", ins.Origins, ins.Op, len(op.Inputs), len(ins.Args))
@@ -271,7 +303,7 @@ func (e *emitter) module() error {
 			}
 			args[j] = e.values[ref]
 		}
-		expr, err := e.expression(ins, args)
+		expr, err := expression(ins, args)
 		if err != nil {
 			return fmt.Errorf("%v (%s): %w", ins.Origins, ins.Op, err)
 		}
@@ -300,47 +332,63 @@ func (e *emitter) module() error {
 			return fmt.Errorf("invalid %s output %d", k, id)
 		}
 	}
+	return nil
+}
+
+func (e *emitter) output(name, fallback string) string {
+	if id, ok := e.Outputs[name]; ok {
+		return e.values[id]
+	}
+	return fallback
+}
+
+func (e *emitter) emitVaryings(prefix string) error {
+	if e.vertexColor {
+		e.write("    %smeshTint = meshColor;", prefix)
+	}
+	for _, v := range e.Varyings {
+		id, ok := e.Outputs[v.Name]
+		if !ok {
+			return fmt.Errorf("missing varying %q", v.Name)
+		}
+		val := e.values[id]
+		if v.Type == Bool {
+			val = e.syntax("("+val+" ? 1u : 0u)", "select(0u, 1u, "+val+")")
+		}
+		e.write("    %sio%d = %s;", prefix, v.Location, val)
+	}
+	return nil
+}
+
+func (e *emitter) fragmentValue() (string, error) {
+	if id, ok := e.Outputs["surface"]; ok {
+		return e.values[id], nil
+	}
+	if id, ok := e.Outputs["color"]; ok {
+		return fmt.Sprintf("%s(%s, %s)", e.typ(Vec4), e.values[id], e.output("opacity", "1.0")), nil
+	}
+	return "", fmt.Errorf("missing fragment output")
+}
+
+func (e *emitter) emitOutputs() error {
 	switch e.Stage {
 	case Vertex:
 		prefix := e.syntax("", "vout.")
-		pos := "meshPosition"
-		if id, ok := e.Outputs["position"]; ok {
-			pos = e.values[id]
-		}
+		pos := e.output("position", "meshPosition")
 		e.write("    %sobjPos = %s;", prefix, pos)
 		e.write("    %sworldNormal = normalize(frame.normalMatrix * meshNormal);", prefix)
-		uv := "meshUV"
-		if id, ok := e.Outputs["uv"]; ok {
-			uv = e.values[id]
-		}
-		e.write("    %suv0 = %s;", prefix, uv)
+		e.write("    %suv0 = %s;", prefix, e.output("uv", "meshUV"))
 		e.write("    %s = frame.viewProjection * frame.model * %s(%s, 1.0);", e.syntax("gl_Position", "vout.clip"), e.typ(Vec4), pos)
-		for _, v := range e.Varyings {
-			id, ok := e.Outputs[v.Name]
-			if !ok {
-				return fmt.Errorf("missing varying %q", v.Name)
-			}
-			val := e.values[id]
-			if v.Type == Bool {
-				val = e.syntax("("+val+" ? 1u : 0u)", "select(0u, 1u, "+val+")")
-			}
-			e.write("    %sio%d = %s;", prefix, v.Location, val)
+		if err := e.emitVaryings(prefix); err != nil {
+			return err
 		}
 		if e.wgsl {
 			e.write("    return vout;")
 		}
 	case Fragment:
-		var val string
-		if id, ok := e.Outputs["surface"]; ok {
-			val = e.values[id]
-		} else if id, ok := e.Outputs["color"]; ok {
-			opacity := "1.0"
-			if a, ok := e.Outputs["opacity"]; ok {
-				opacity = e.values[a]
-			}
-			val = fmt.Sprintf("%s(%s, %s)", e.typ(Vec4), e.values[id], opacity)
-		} else {
-			return fmt.Errorf("missing fragment output")
+		val, err := e.fragmentValue()
+		if err != nil {
+			return err
 		}
 		e.write("    %s%s;", e.syntax("fragColor = ", "return "), val)
 	case Compute:

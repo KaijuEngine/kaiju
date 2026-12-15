@@ -26,10 +26,14 @@ type BoneTransform struct {
 
 func (h *SkinnedShaderDataHeader) HasBones() bool { return len(h.bones) > 0 }
 
-func (h *SkinnedShaderDataHeader) CreateBones(ids []int32) {
+func (h *SkinnedShaderDataHeader) resetJoints() {
 	for i := range h.jointTransforms {
 		h.jointTransforms[i].Reset()
 	}
+}
+
+func (h *SkinnedShaderDataHeader) CreateBones(ids []int32) {
+	h.resetJoints()
 	h.bones = make([]BoneTransform, len(ids))
 	h.boneMap = make(map[int32]*BoneTransform)
 	for i := range ids {
@@ -61,7 +65,9 @@ func (h *SkinnedShaderDataHeader) SkinNamedDataPointer() unsafe.Pointer {
 }
 
 func (h *SkinnedShaderDataHeader) SkinUpdateNamedData() bool {
-	for i := range h.bones {
+	// A rig may retain additional transforms for attachments. The GPU
+	// descriptor only contains the first MaxJoints matrices.
+	for i := range min(len(h.bones), len(h.jointTransforms)) {
 		b := &h.bones[i]
 		h.jointTransforms[i] = matrix.Mat4Multiply(b.Skin, b.Transform.WorldMatrix())
 	}

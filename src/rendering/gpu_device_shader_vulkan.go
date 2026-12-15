@@ -32,9 +32,18 @@ type FuncPipeline func(device *GPUDevice, shader *Shader, shaderStages []vk.Pipe
 // Check the content we are about to pass to Vulkan, including after live
 // edits. Older assets and the hand-built compute pipelines have no hashes.
 func (sd *ShaderDataCompiled) readStage(db assets.Database, stage, path string) ([]byte, error) {
-	data, err := db.Read(path)
-	if err != nil {
-		return nil, err
+	var data []byte
+	switch {
+	case sd.modules != nil && stage == "Vertex":
+		data = sd.modules.vertex
+	case sd.modules != nil && stage == "Fragment" && !sd.standaloneFragment:
+		data = sd.modules.fragment
+	default:
+		var err error
+		data, err = db.Read(path)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if len(data) < 20 || len(data)%4 != 0 {
 		return nil, fmt.Errorf("%s: invalid SPIR-V size for %s", sd.Name, stage)

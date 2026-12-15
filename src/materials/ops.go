@@ -148,6 +148,8 @@ func buildOperations() map[string]Operation {
 		return op
 	}
 	define("uv", "UV", "Primary mesh texture coordinates.", "", sig(UV)).stages(Vertex, Fragment).aliases("texcoord")
+	define("vertex_color", "Geometry", "Mesh vertex tint and opacity.", "", sig(Vec4)).stages(Vertex, Fragment)
+	define("srgb_to_linear", "Color", "Convert sRGB channels from a raw texture to linear RGB.", "rgb", sig(Color, Color))
 	define("normal", "Geometry", "World-space surface normal.", "", sig(WorldNormal)).stages(Vertex, Fragment)
 	define("view", "Camera", "World-space direction toward the viewer.", "", sig(WorldDirection)).stages(Vertex, Fragment)
 	define("position", "Geometry", "Object-space mesh position.", "", sig(ObjectPosition)).stages(Vertex, Fragment)

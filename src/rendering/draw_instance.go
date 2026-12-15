@@ -109,6 +109,11 @@ func ReflectDuplicateDrawInstance(target DrawInstance) DrawInstance {
 	if dynamic, ok := dupe.(*PropertyDrawInstance); ok {
 		dynamic.record = slices.Clone(dynamic.record)
 		dynamic.shadows = nil
+		if dynamic.skin != nil {
+			// The receiving mesh installs its own bone hierarchy. Keep the
+			// current pose for rendering until the new rig is initialized.
+			dynamic.skin = &SkinnedShaderDataHeader{jointTransforms: dynamic.skin.jointTransforms}
+		}
 	}
 	base := dupe.Base()
 	base.viewCullStates = nil

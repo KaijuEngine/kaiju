@@ -3,6 +3,7 @@ package automation
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -11,9 +12,71 @@ import (
 	"kaijuengine.com/editor/memento"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/materialbuild"
 )
+
+func TestMaterialProgramPropertiesLua(t *testing.T) {
+	if _, err := exec.LookPath("glslc"); err != nil {
+		t.Skip("requires glslc")
+	}
+	docBytes, err := os.ReadFile("../../../docs/examples/materials/toon_glass.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := materials.Decode(docBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := materialbuild.Build(t.Context(), source, materialbuild.Options{
+		ID: "glass", IncludeDir: "../editor_embedded_content/editor_content/renderer/src", Blend: "transparent",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	write := func(name string, value any) {
+		t.Helper()
+		raw, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(root, name)
+		if err = os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(path, raw, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("database/project.json", struct{}{})
+	write("Content/Glass.material", struct {
+		ContentID string
+		rendering.MaterialData
+	}{"glass", data})
+	doc, err := authoring.Open(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer doc.Close()
+	offline := &Offline{Current: doc}
+	h := Session("headless", offline, Permissions{}).Handler()
+	run(t, h, `
+local e=kaiju.stage.current():create("cube",{name="Bottle",material="glass"})
+assert(#e.shaderProperties==4 and e.shader["rim.power"]==4)
+e.shader={["rim.power"]=6,tint={0,1,0}}
+assert(e.shader["rim.power"]==6 and e.shader.tint[2]==1)
+`)
+	if len(offline.Current.Stage.Entities) != 1 {
+		t.Fatal("missing bottle in committed stage")
+	}
+	fields := offline.Current.Stage.Entities[0].ShaderData
+	if len(fields) != 2 {
+		t.Fatalf("persisted %d fields, expected only the two overrides", len(fields))
+	}
+}
 
 func TestShaderPropertiesLua(t *testing.T) {
 	root := t.TempDir()

@@ -101,6 +101,13 @@ func (e *emitter) expression(ins Instruction, a []string) (string, error) {
 			return "meshUV", nil
 		}
 		return prefix + "uv0", nil
+	case "vertex_color":
+		if e.Stage == Vertex {
+			return "meshColor", nil
+		}
+		return prefix + "meshTint", nil
+	case "srgb_to_linear":
+		return e.decodeColor(a[0]), nil
 	case "normal":
 		if e.Stage == Vertex {
 			return "normalize(frame.normalMatrix * meshNormal)", nil
@@ -184,6 +191,20 @@ func (e *emitter) expression(ins Instruction, a []string) (string, error) {
 		return callExpr("dot", a[0], e.typ(Vec3)+"(0.2126, 0.7152, 0.0722)"), nil
 	}
 	return "", fmt.Errorf("unsupported operation")
+}
+
+// Kaiju stores the native color and alpha map in a single UNORM image.
+// Leave alpha untouched and decode just the RGB portion of that sample.
+func (e *emitter) decodeColor(rgb string) string {
+	zero := callExpr(e.typ(Vec3), "0.0")
+	v := func(s string) string { return callExpr(e.typ(Vec3), s) }
+	c := callExpr("max", rgb, zero)
+	low := c + " / " + v("12.92")
+	high := callExpr("pow", "("+c+" + "+v("0.055")+") / "+v("1.055"), v("2.4"))
+	if e.wgsl {
+		return callExpr("select", high, low, c+" <= "+v("0.04045"))
+	}
+	return callExpr("mix", high, low, callExpr("lessThanEqual", c, v("0.04045")))
 }
 
 // Smoothly interpolate four integer lattice hashes. A uint hash avoids

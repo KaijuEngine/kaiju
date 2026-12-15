@@ -137,14 +137,24 @@ func (dui *WorkspaceDetailsUI) changeProperty(entity *editor_stage_manager.Stage
 			return false
 		}
 	}
+	overridden := draw.PropertyOverridden(id)
 	if err := draw.SetProperty(id, next); err != nil {
 		return false
 	}
 	to, _ := draw.Property(id)
 	if reflect.DeepEqual(from, to) {
+		// Formatting an unchanged input must not pin a material default.
+		if !overridden {
+			return draw.ResetProperty(id) == nil
+		}
 		return true
 	}
 	history := dui.workspace.Value().ed.History()
+	if !overridden {
+		// A nil history value restores inheritance, even when the parent
+		// or the shader's authored default has changed since the edit.
+		from = nil
+	}
 	h := &detailsDataChangeHistory{From: from, To: to}
 	h.ValueChangeProcedure = func(value reflect.Value) {
 		// Material, mesh or automation undo may have rebuilt the draw.
@@ -152,7 +162,13 @@ func (dui *WorkspaceDetailsUI) changeProperty(entity *editor_stage_manager.Stage
 		if !ok {
 			return
 		}
-		if err := target.SetProperty(id, value.Interface()); err != nil {
+		var err error
+		if value.IsValid() {
+			err = target.SetProperty(id, value.Interface())
+		} else {
+			err = target.ResetProperty(id)
+		}
+		if err != nil {
 			slog.Warn("failed to restore shader property", "property", id, "error", err)
 			return
 		}

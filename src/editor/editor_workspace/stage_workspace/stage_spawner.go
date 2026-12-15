@@ -774,6 +774,7 @@ func (w *StageWorkspace) setEntityMaterial(e *editor_stage_manager.StageEntity, 
 		return true
 	}
 	e.StageData.ShaderData = next
+	w.stageView.Manager().ClearPickingDrawing(e)
 	if !e.IsActive() {
 		e.StageData.ShaderData.Deactivate()
 	}

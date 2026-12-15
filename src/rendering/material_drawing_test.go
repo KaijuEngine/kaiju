@@ -14,11 +14,11 @@ import (
 	"kaijuengine.com/rendering/textures"
 )
 
-func TestMaterialHasTransparentSuffix(t *testing.T) {
-	if !(&Material{Id: "ui_transparent"}).HasTransparentSuffix() {
+func TestMaterialIsTransparent(t *testing.T) {
+	if !(&Material{Id: "ui_transparent"}).IsTransparent() {
 		t.Fatalf("expected transparent suffix")
 	}
-	if (&Material{Id: "transparent_ui"}).HasTransparentSuffix() {
+	if (&Material{Id: "transparent_ui"}).IsTransparent() {
 		t.Fatalf("suffix check should require _transparent")
 	}
 }

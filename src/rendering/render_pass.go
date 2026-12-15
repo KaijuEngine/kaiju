@@ -235,6 +235,11 @@ func (d *RenderPassData) Compile(device *GPUDevice) RenderPassDataCompiled {
 			a.Image.MemoryProperty = b.Image.MemoryPropertyToGpu()
 			a.Image.Aspect = b.Image.AspectToGpu()
 			a.Image.Access = b.Image.AccessToGpu()
+			if d.Name == "opaque" && a.Image.Name == "opaque.color" {
+				// OIT reads the opaque image before the composite subpass
+				// blends into it. This also upgrades older opaque passes.
+				a.Image.Usage |= gpu_types.ImageUsageInputAttachmentBit | gpu_types.ImageUsageSampledBit
+			}
 			if d.Name == "opaque" && a.Image.Name == "opaque.depth" {
 				// Project copies of the opaque producer can predate depth
 				// inputs in the built-in transparency passes.

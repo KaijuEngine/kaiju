@@ -3,7 +3,7 @@
 The `kaijuengine.com/materials` package compiles a versioned
 material document into typed instructions. GLSL and WGSL are separate outputs of the same
 program. The compiler has no editor, device, filesystem or native shader tool dependency.
-Renderer integration and the Material Studio workspace are separate work.
+See [Material runtime](material_runtime.md) to build and render a document on Vulkan.
 
 ## Compile a material
 
@@ -28,8 +28,9 @@ func shaders(data []byte, target materials.Backend) ([]materials.Source, error) 
 }
 ```
 
-Pass `materials.GLSL{}` or `materials.WGSL{}`. Each returned source is an independent
-module with entry point `main`. Reuse the compiled program to emit another language.
+Pass `materials.GLSL{}` or `materials.WGSL{}` for standalone modules with entry point
+`main`. Reuse the compiled program to emit another language. For Kaiju mesh draws use
+[`materials.RendererGLSL{}`](#kaiju-mesh-shaders).
 
 Constructing a graph in Go is also supported.
 
@@ -93,8 +94,8 @@ The caller supplies unit normals and valid mathematical inputs.
 | `compute` | `value` (Vec4) | None |
 
 Graphics domains share a mesh interface. A domain identifies the intended use for the
-renderer. Lighting operations read a single supplied light. The compiler does not
-schedule render passes, accumulate scene lights or implement a particular BRDF.
+renderer. Lighting operations read a single supplied light. Renderer backends can
+implement additional lighting models and control how they accumulate scene lights.
 Compute dispatch is one-dimensional with 64 invocations per workgroup. The output
 array length guards the last workgroup. `index` returns global X as f32.
 
@@ -114,7 +115,7 @@ origins. For example, the nested threshold in Toon Glass maps to
 
 ## Resource layout
 
-Both built-in backends use the following contract. Vulkan sets correspond to WGSL
+The standalone GLSL and WGSL backends use the following contract. Vulkan sets correspond to WGSL
 groups. `Program.Reflection` contains only live material bindings, offsets, sizes,
 defaults, additional varyings and required capabilities. `Module.RendererInputs()`
 identifies the renderer resources each stage uses.
@@ -139,9 +140,84 @@ In the default build, use integers exactly representable in float32.
 Frame offsets in bytes are model Mat4 (0), view-projection Mat4 (64), inverse-transpose
 normal Mat3 (128), world eye XYZ and elapsed seconds (176), direction towards the light
 (192) and linear RGB intensity (208). The last three fields are Vec4. Mesh locations
-0, 1 and 2 carry object position, object normal and UV. The corresponding interstage
+0, 1 and 2 carry object position, object normal and UV. When `Program.UsesVertexColor()`
+is true, `vertex_color` adds a Vec4 mesh input at 3. The first three interstage
 locations carry displaced object position, world normal and UV. Custom varying
-locations begin at 3. Integers and booleans use flat interpolation.
+locations begin at 3. Vertex tint follows any custom varyings.
+Integers and booleans use flat interpolation.
+
+## Kaiju mesh shaders
+
+`materials.RendererGLSL` targets Kaiju's rigid and skinned world meshes in the
+`surface`, `unlit` and `lighting` domains. It uses the engine's shader includes,
+global uniforms and mesh bindings. The [runtime builder](material_runtime.md)
+resolves includes and compiles the selected stages. Applications can inspect
+the stages before building.
+
+```go
+doc := materials.StockPBR()
+p, err := materials.Compile(doc)
+if err != nil {
+    return err
+}
+src, err := p.Emit(materials.RendererGLSL{
+    PBR: true, Skinned: true, Blend: "masked", AlphaCutoff: 0.4,
+})
+```
+
+`StockPBR()` and `StockUnlit()` return independent, editable documents.
+Both multiply `baseMap` by the mesh vertex color and instance `tint`. They
+decode sRGB bytes using `srgb_to_linear` and combine texture and vertex
+alpha with `opacity`. The PBR document adds `normalMap`, `emissiveMap`
+and `ormMap` (R occlusion, G roughness, B metallic). Its numeric multipliers
+are `emissive`, `occlusion`, `roughness` and `metallic`. The shared sampler
+parameter is `linear`.
+
+Choose `Blend` from `opaque` (default), `masked` (default cutoff 0.5) and
+`transparent` (weighted order-independent transparency). The transparent
+pass may sample opaque scene color and depth at the UV supplied to
+`scene_color` and `scene_depth`. These reads require renderer-owned 2D
+samplers at set 0, bindings 10 and 11. Opaque and masked passes reject them
+to prevent reading the current attachments while writing them. `Shadow`
+selects directional cascade depth with a cascade index push constant.
+`DepthOnly` uses camera depth. Both variants retain vertex deformation
+and masked coverage. Transparent surfaces cannot write depth.
+
+For editor selection, set `Picking` on the mesh variant. This pass appends
+a uint object ID to the draw record at vertex location
+`12 + len(layout.Attributes)`, including any columns omitted by optimization.
+It preserves skinning, vertex deformation and masked alpha rejection, then
+writes the flat ID to uint output 0. Transparent surfaces remain selectable
+across their full geometry and require no scene textures for selection.
+Use a separate pass for `Shadow` or `DepthOnly`.
+
+By default the graph supplies final color. `light` uses the first active
+light's incident direction and intensity. Enable `PBR` to interpret a
+`surface` document's `color` as linear albedo and use the engine's
+direct lighting, environment reflections, indirect lighting and shadows.
+This mode accepts these optional outputs.
+
+| Output | Type | Default |
+| --- | --- | --- |
+| `normal` | WorldNormal | Transformed mesh normal |
+| `normal_map` | Vec4 | No map. Supply raw tangent-space normal texture bytes normalized to [0, 1]. The tangent frame uses the primary UV derivatives. |
+| `roughness` | Float | 0.5 |
+| `metallic` | Float | 0 |
+| `occlusion` | Float | 1 |
+| `emission` | Color | Black |
+| `transmission` | Float | 0, thin-sheet lighting is available on masked surfaces only |
+
+These outputs require the `surface_lighting` capability. Standalone targets
+reject them so an unsupported lighting model cannot silently disappear.
+
+`Program.RendererLayout()` describes the mesh ABI before driver optimization.
+Instance inputs start at location 12 after the model matrix. Each matrix
+column has a distinct ID such as `basis[1]`. Booleans use uint and colors
+use vec3. Parameters consumed by the fragment stage use flat varyings.
+Unique texture and sampler pairs occupy the combined sampler array at set 0,
+binding 1 in sorted ID order. Kaiju's color texture assets use UNORM views.
+The mesh backend decodes `texture2d.srgb` samples automatically. Use raw
+`texture2d` and `srgb_to_linear` when a graph also needs the alpha channel.
 
 ## Extend and test
 

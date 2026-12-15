@@ -19,6 +19,11 @@ func DescribeShaderData(sd rendering.DrawInstance) []EntityDescriptionShaderData
 		properties := draw.Properties()
 		fields := make([]EntityDescriptionShaderDataField, 0, len(properties))
 		for _, p := range properties {
+			// Material documents own their defaults. Saving a snapshot of
+			// every value would freeze inheritance on the next stage load.
+			if p.Parameter && !draw.PropertyOverridden(p.ID) {
+				continue
+			}
 			if value, ok := draw.Property(p.ID); ok {
 				fields = append(fields, EntityDescriptionShaderDataField{Name: p.ID, Index: -1, Value: value})
 			}
@@ -47,25 +52,35 @@ func ApplyShaderData(sd rendering.DrawInstance, fields []EntityDescriptionShader
 	if draw, ok := sd.(*rendering.PropertyDrawInstance); ok {
 		properties := draw.Properties()
 		values := make(map[string]any, len(properties))
-		for _, p := range properties {
-			values[p.ID] = p.Default
-		}
 		for _, f := range fields {
-			if _, ok := values[f.Name]; !ok {
+			if _, ok := draw.Property(f.Name); !ok {
 				return fmt.Errorf("unknown shader property %q", f.Name)
+			}
+			if _, duplicate := values[f.Name]; duplicate {
+				return fmt.Errorf("duplicate shader property %q", f.Name)
 			}
 			values[f.Name] = f.Value
 		}
 		// Validate the entire snapshot before mutating a live draw.
 		for _, p := range properties {
-			value, err := p.Value(values[p.ID])
+			raw, present := values[p.ID]
+			if !present {
+				continue
+			}
+			value, err := p.Value(raw)
 			if err != nil {
 				return fmt.Errorf("shader property %q: %w", p.ID, err)
 			}
 			values[p.ID] = value
 		}
 		for _, p := range properties {
-			if err := draw.SetProperty(p.ID, values[p.ID]); err != nil {
+			var err error
+			if value, present := values[p.ID]; present {
+				err = draw.SetProperty(p.ID, value)
+			} else {
+				err = draw.ResetProperty(p.ID)
+			}
+			if err != nil {
 				return err
 			}
 		}

@@ -37,6 +37,8 @@ type Shader struct {
 }
 
 type ShaderData struct {
+	// Bound only by MaterialProgram. Ordinary shader assets read stages by ID.
+	modules                     *materialModules `visible:"false"`
 	Name                        string
 	DrawInstanceData            string `label:"Draw Instance Data"`
 	EnableDebug                 bool
@@ -67,6 +69,7 @@ type ShaderData struct {
 }
 
 type ShaderDataCompiled struct {
+	modules                *materialModules
 	Name                   string
 	DrawInstanceData       string
 	Vertex                 string
@@ -86,6 +89,7 @@ type ShaderDataCompiled struct {
 	standaloneFragment     bool
 	SamplerLabels          []string
 	drawInputs             []shaderDrawInput
+	samplesScene           bool
 	skyField               bool
 	postField              bool
 }
@@ -167,6 +171,7 @@ func (sd *ShaderDataCompiled) ToDescriptorSetLayoutStructure() DescriptorSetLayo
 func (d *ShaderData) Compile() ShaderDataCompiled {
 	defer tracing.NewRegion("Shader.Compile").End()
 	compiled := ShaderDataCompiled{
+		modules:                d.modules,
 		Name:                   d.Name,
 		DrawInstanceData:       d.DrawInstanceDataName(),
 		Vertex:                 d.VertexSpv,
@@ -193,7 +198,10 @@ func (d *ShaderData) Compile() ShaderDataCompiled {
 			if l.isPostField() {
 				compiled.postField = true
 			}
-			if l.Type == "subpassInput" && l.Binding >= 0 && l.Set <= 0 {
+			if index, ok := sceneInputIndex(*l); ok {
+				compiled.samplesScene = true
+				compiled.drawInputs = append(compiled.drawInputs, shaderDrawInput{index, uint32(l.Binding)})
+			} else if l.Type == "subpassInput" && l.Binding >= 0 && l.Set <= 0 {
 				compiled.drawInputs = append(compiled.drawInputs, shaderDrawInput{l.InputAttachment, uint32(l.Binding)})
 			} else if compiled.Fragment == reducedFragment && l.Set <= 0 && l.Binding == 2 && l.Type == "sampler2D" {
 				// The first input reference is sampled in full-resolution

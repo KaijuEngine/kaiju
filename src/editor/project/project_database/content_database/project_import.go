@@ -188,6 +188,11 @@ func validateImport(name string, data []byte) error {
 		if err := json.Unmarshal(data, &m); err != nil || m == nil {
 			return errors.New("expected a material object")
 		}
+		if m.Program != nil {
+			if err := m.ValidateProgram(); err != nil {
+				return err
+			}
+		}
 		refs := []string{m.Shader, m.RenderPass, m.ShaderPipeline, m.PrepassMaterial}
 		for _, v := range m.Textures {
 			refs = append(refs, v.Texture)

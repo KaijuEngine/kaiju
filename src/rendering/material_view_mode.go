@@ -46,7 +46,7 @@ func (m *Material) compatibleRenderViewModeOverride(mode RenderViewMode) *Materi
 }
 
 func (m *Material) RenderViewModeOverrideCompatible(override *Material) bool {
-	if m == nil || override == nil {
+	if m == nil || override == nil || m.renderPass != override.renderPass {
 		return false
 	}
 	return m.currentShaderInfo().RenderViewModeCompatible(override.currentShaderInfo())

@@ -40,10 +40,11 @@ const (
 type Capability string
 
 const (
-	Derivatives Capability = "derivatives"
-	SceneColor  Capability = "scene_color"
-	SceneDepth  Capability = "scene_depth"
-	Storage     Capability = "storage"
+	Derivatives     Capability = "derivatives"
+	SceneColor      Capability = "scene_color"
+	SceneDepth      Capability = "scene_depth"
+	Storage         Capability = "storage"
+	SurfaceLighting Capability = "surface_lighting"
 )
 
 // Instruction is a single typed result. Args are indices into the same

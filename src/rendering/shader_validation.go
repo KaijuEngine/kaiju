@@ -20,6 +20,13 @@ func (sd *ShaderDataCompiled) validateTarget(p *ShaderPipelineDataCompiled, r *R
 	if sd.IsCompute() || r == nil {
 		return nil
 	}
+	if sd.samplesScene {
+		if r.construction.Name != "transparent" || p.GraphicsPipeline.Subpass != 0 {
+			return fmt.Errorf("%s: scene sampling requires the transparent accumulation pass", sd.Name)
+		}
+		// The transparent pipeline can precede the opaque framebuffer.
+		// Check the live views when descriptors are written, after rebuild.
+	}
 	index := p.GraphicsPipeline.Subpass
 	if index >= uint32(len(r.construction.SubpassDescriptions)) {
 		return fmt.Errorf("%s: no subpass %d in %s", sd.Name, index, r.construction.Name)
@@ -99,6 +106,9 @@ func validateDrawBinding(stage, drawType string, l ShaderLayout) error {
 			return nil
 		}
 	case spirv.CombinedImageSampler:
+		if _, ok := sceneInputIndex(l); ok && stage == "Fragment" {
+			return nil
+		}
 		if l.Image != nil && !l.Image.Arrayed && !l.Image.Multisampled {
 			if l.Binding == 1 && (l.Image.Dim == "2D" || l.Image.Dim == "Cube") {
 				return nil
@@ -170,6 +180,20 @@ func (sd *ShaderDataCompiled) ValidatePipeline(p *ShaderPipelineData, r *RenderP
 		return fmt.Errorf("%s: pass %s has no subpass %d", sd.Name, r.Name, index)
 	}
 	sub := &r.SubpassDescriptions[index]
+	if sd.samplesScene {
+		if r.Name != "transparent" || index != 0 {
+			return fmt.Errorf("%s: scene sampling requires the transparent accumulation pass", sd.Name)
+		}
+		for _, b := range sd.drawInputs {
+			if b.index < 0 || b.index >= len(sub.InputAttachmentReferences) || b.index >= len(sceneInputNames) || (b.binding != 10 && b.binding != 11) {
+				return fmt.Errorf("%s: missing or incompatible scene attachment for binding %d", sd.Name, b.binding)
+			}
+			ref := sub.InputAttachmentReferences[b.index]
+			if int(ref.Attachment) >= len(r.AttachmentDescriptions) || r.AttachmentDescriptions[ref.Attachment].Image.ExistingImage != sceneInputNames[b.index] {
+				return fmt.Errorf("%s: expected %s for binding %d", sd.Name, sceneInputNames[b.index], b.binding)
+			}
+		}
+	}
 	if len(p.ColorBlendAttachments) != len(sub.ColorAttachmentReferences) {
 		return fmt.Errorf("%s: pipeline %s color blend count does not match pass %s subpass %d", sd.Name, p.Name, r.Name, index)
 	}

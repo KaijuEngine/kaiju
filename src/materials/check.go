@@ -216,6 +216,13 @@ func (c *checked) infer(g *graph, path string, n Node, args []Type) (Type, error
 	return t, nil
 }
 
+// These outputs extend color (linear albedo) with a renderer-supplied
+// lighting model. A pre-shaded surface already contains its final radiance.
+var lightingOutputs = map[string]Type{
+	"normal": WorldNormal, "roughness": Float, "metallic": Float,
+	"occlusion": Float, "emission": Color, "transmission": Float, "normal_map": Vec4,
+}
+
 func (c *checked) checkOutputs() error {
 	outputs := c.doc.Outputs
 	allowed := map[string]Type{"position": ObjectPosition, "surface": Surface, "color": Color, "opacity": Float}
@@ -233,6 +240,8 @@ func (c *checked) checkOutputs() error {
 			delete(allowed, "opacity")
 		} else if outputs["color"] == "" {
 			return problem("outputs", "expected surface or color")
+		} else if c.doc.Domain == DomainSurface {
+			maps.Copy(allowed, lightingOutputs)
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(outputs)) {

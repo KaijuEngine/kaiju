@@ -217,7 +217,12 @@ func (win *ShaderDesigner) materialSave(e *document.Element) {
 		return
 	}
 	// Replace the cached material so it updates instances in the viewport
-	win.host.MaterialCache().ReplaceMaterial(win.material.id)
+	cache := win.host.MaterialCache()
+	if _, loaded := cache.FindMaterial(win.material.id); loaded {
+		if err := cache.ReplaceMaterial(win.material.id); err != nil {
+			slog.Warn("material saved, keeping the previous viewport material", "error", err)
+		}
+	}
 	slog.Info("material successfully saved")
 	// TODO:  Show an in-window popup for prompting that things saved
 	if len(e.Children) > 0 {

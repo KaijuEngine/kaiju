@@ -212,6 +212,11 @@ func (b *builder) reflect() Reflection {
 		r.UniformBinding = 1
 		next++
 	}
+	for output := range b.doc.Outputs {
+		if _, ok := lightingOutputs[output]; ok {
+			required[SurfaceLighting] = true
+		}
+	}
 	for _, s := range b.stages {
 		for _, ins := range s.Instructions {
 			if ins.Op == "param" {

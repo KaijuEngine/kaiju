@@ -63,7 +63,11 @@ func TestVFXPassAttachments(t *testing.T) {
 			t.Fatalf("%s accepted a custom pass missing depth input", p.Name)
 		}
 		s.InputAttachmentReferences = refs
-		if !p.SkipCombine || len(s.InputAttachmentReferences) != 1 || len(s.DepthStencilAttachment) != 1 {
+		inputs := 1
+		if pass == transparent {
+			inputs = 2
+		}
+		if !p.SkipCombine || len(s.InputAttachmentReferences) != inputs || len(s.DepthStencilAttachment) != 1 {
 			t.Fatalf("%s must composite into the existing scene and share depth", p.Name)
 		}
 		ref := s.InputAttachmentReferences[0]

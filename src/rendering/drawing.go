@@ -231,7 +231,7 @@ func (d *Drawings) matchGroup(sd *ShaderDraw, dg *Drawing) int {
 			(!sprites || g.spriteResolution == batch.Resolution && g.spriteMotion == batch.Motion &&
 				g.spriteLighting == batch.Lighting && g.spriteSurface.matches(batch.Surface)) &&
 			g.EffectiveLayer() == dg.EffectiveLayer() &&
-			(g.MaterialInstance == dg.Material || g.MaterialInstance.Root.Value() == dg.Material) {
+			g.MaterialInstance == dg.Material {
 			idx = i
 		}
 	}
@@ -274,7 +274,7 @@ func (d *Drawings) addToRenderPassGroup(drawing *Drawing, rpGroup *RenderPassGro
 		rpGroup.draws = append(rpGroup.draws, newDraw)
 		draw = &rpGroup.draws[len(rpGroup.draws)-1]
 	}
-	if drawing.Static != nil && (drawing.Static.mesh != drawing.Mesh || drawing.Transform != nil || drawing.ShaderData.InstanceBoundDataSize() != 0 || drawing.EffectiveLayer() == RenderLayerUI || drawing.Material.HasTransparentSuffix()) {
+	if drawing.Static != nil && (drawing.Static.mesh != drawing.Mesh || drawing.Transform != nil || drawing.ShaderData.InstanceBoundDataSize() != 0 || drawing.EffectiveLayer() == RenderLayerUI || drawing.Material.IsTransparent()) {
 		panic("static instances require their original mesh and an opaque or masked world drawing with no transform or per-instance bound data")
 	}
 	drawing.ShaderData.setTransform(drawing.Transform)
@@ -465,6 +465,7 @@ func (d *Drawings) setCaptureRounds(begin bool) {
 }
 
 func (d *Drawings) AddDrawing(drawing Drawing) {
+	drawing.bindPicking()
 	d.pendingMu.Lock()
 	defer d.pendingMu.Unlock()
 	drawing.Layer = drawing.EffectiveLayer()
@@ -485,6 +486,7 @@ func (d *Drawings) AddDrawings(drawings []Drawing) {
 	normalized := make([]Drawing, len(drawings))
 	for i := range drawings {
 		normalized[i] = drawings[i]
+		normalized[i].bindPicking()
 		normalized[i].Layer = normalized[i].EffectiveLayer()
 		if p := normalized[i].Material.PrepassMaterial.Value(); p != nil {
 			cpy := normalized[i]

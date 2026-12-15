@@ -206,7 +206,7 @@ func (s *Sprite) SetFrame(frame int) {
 
 func (s *Sprite) SetTexture(texture *rendering.Texture) {
 	if s.drawings[0].IsValid() {
-		s.recreateDrawing(0, s.drawings[0].Material.HasTransparentSuffix())
+		s.recreateDrawing(0, s.drawings[0].Material.IsTransparent())
 		s.drawings[0].Material = s.drawings[0].Material.SelectRoot().CreateInstance([]*rendering.Texture{texture})
 		host := s.host.Value()
 		debug.EnsureNotNil(host)
@@ -281,7 +281,7 @@ func (s *Sprite) SwapMaterial(mat *rendering.Material) {
 	debug.EnsureNotNil(host)
 	for i := range s.drawings {
 		s.drawings[i].Material = mat
-		s.recreateDrawing(i, mat.HasTransparentSuffix())
+		s.recreateDrawing(i, mat.IsTransparent())
 		host.Drawings.AddDrawing(s.drawings[i])
 	}
 }
@@ -312,7 +312,7 @@ func (s *Sprite) recreateDrawing(drawingIndex int, blended bool) {
 	sd = &shader_data_registry.ShaderDataUnlit{}
 	*sd = proxy
 	d.ShaderData = sd
-	if d.Material.HasTransparentSuffix() != blended {
+	if d.Material.IsTransparent() != blended {
 		host := s.host.Value()
 		debug.EnsureNotNil(host)
 		mat, err := host.MaterialCache().Material(assets.MaterialDefinitionUnlitTransparent)
@@ -418,7 +418,7 @@ func (s *Sprite) setBlendingInternal(blended bool) {
 	host := s.host.Value()
 	debug.EnsureNotNil(host)
 	for i := range s.drawings {
-		if s.drawings[i].Material.HasTransparentSuffix() != blended {
+		if s.drawings[i].Material.IsTransparent() != blended {
 			s.recreateDrawing(i, blended)
 			host.Drawings.AddDrawing(s.drawings[i])
 		}

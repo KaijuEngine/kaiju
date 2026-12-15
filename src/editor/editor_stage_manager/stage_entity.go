@@ -143,6 +143,8 @@ func (e *StageEntity) SetMaterial(mat *rendering.Material, manager *StageManager
 		ViewCuller: &manager.host.Cameras.Primary,
 	}
 	manager.host.Drawings.AddDrawing(draw)
+	manager.ClearPickingDrawing(e)
+	manager.AddPickingDrawing(e)
 }
 
 // NewMaterialDraw applies Go field tags only to registered draw records.
