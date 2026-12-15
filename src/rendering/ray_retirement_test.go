@@ -154,6 +154,71 @@ func TestRayRetirementAccounting(t *testing.T) {
 	}
 }
 
+func TestRayRetirementBuildBuffers(t *testing.T) {
+	var s rayAccel
+	g := new(GPUDevice)
+	g.LogicalDevice.Handle = unsafe.Pointer(new(byte))
+	defer s.destroy(g)
+	f := &s.frames[0]
+	f.staging.allocated, f.bottomScratch.allocated = 4096, 8192
+	// A different slot may still be in flight.
+	s.frames[1].staging.allocated = 512
+	if top, err := s.build(g, nil, 0, nil); err != nil || top != nil {
+		t.Fatal("empty slot recorded a build", top, err)
+	}
+	w := s.retirement.worker
+	if f.staging != (rayBuffer{}) || f.bottomScratch != (rayBuffer{}) ||
+		w == nil || w.staged != 2 || len(w.jobs) != 2 {
+		t.Fatal("build inputs and scratch were not transferred together")
+	}
+	if s.stats.RetirementBytes != 4096+8192 || s.stats.Bytes != 4096+8192+512 {
+		t.Fatal("incorrect allocation ownership during retirement", s.stats)
+	}
+	s.retirement.drain()
+	s.updateMemoryStats()
+	if s.stats.Bytes != 512 || s.stats.RetirementBytes != 0 || s.frames[1].staging.allocated != 512 {
+		t.Fatal("retirement did not release exactly the cleared slot's buffers", s.stats)
+	}
+}
+
+func TestRayRetirementLargeTopDefersCopies(t *testing.T) {
+	g, s, items := cachedRayScene(1)
+	g.LogicalDevice.Handle = unsafe.Pointer(new(byte))
+	f := &s.frames[0]
+	f.top.handle = nil // Drop the dummy handle before retirement.
+	defer s.destroy(g)
+	f.top.backing.allocated = rayCompactBudget
+	f.previous = nil // The empty slot's grace visit already passed.
+	s.warm.limit, s.warm.maxEntries = 4096, 2
+	key := items[0].meshKey(0)
+	b := s.cache[key]
+	b.structure.backing.allocated, b.compactSize = 1024, 512
+	if top, err := s.build(g, nil, 0, nil); err != nil || top != nil {
+		t.Fatal("unexpected work retiring a large TLAS", top, err)
+	}
+	if f.top != (rayStructure{}) || s.stats.RetirementBytes != rayCompactBudget ||
+		s.stats.WarmBytes != 1024 || s.stats.Bytes != rayCompactBudget+1024 ||
+		s.stats.BLASCompactions != 0 || f.compaction != nil || s.warm.nextCompact != b || b.compactSize != 512 {
+		t.Fatal("large TLAS retirement should leave the compact candidate untouched", s.stats)
+	}
+	// Return through normal scene collection before the worker runs. Stop
+	// before the new TLAS would require a real device.
+	s.beginSlot(1)
+	if _, _, err := s.collect(g, 1, items, g.LogicalDevice.RayTracingLimits()); err != nil {
+		t.Fatal(err)
+	}
+	s.updateMemoryStats()
+	if s.stats.WarmHits != 1 || len(s.pending) != 0 || s.cache[key] != b ||
+		s.warm.nextCompact != nil || s.stats.WarmBytes != 0 || s.stats.Bytes != rayCompactBudget+1024 {
+		t.Fatal("early return did not reclaim the original BLAS", s.stats)
+	}
+	s.retirement.drain()
+	s.updateMemoryStats()
+	if s.stats.Bytes != 1024 || s.stats.RetirementBytes != 0 || b.structure.backing.allocated != 1024 {
+		t.Fatal("retirement lost the reactivated BLAS", s.stats)
+	}
+}
+
 func TestRayRetirementDefersCopies(t *testing.T) {
 	var s rayAccel
 	g := new(GPUDevice)

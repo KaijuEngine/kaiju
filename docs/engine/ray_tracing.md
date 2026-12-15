@@ -114,9 +114,9 @@ Idle storage is capped at the smaller of 256 MiB and 1/48 of the largest device-
 
 On supported devices the renderer queries compact sizes for up to 512 static BLAS per submission. It reads the results after the existing frame fence without an additional wait. Once the last active reference retires, a frame with no BLAS builds or refits can attempt up to 12 compact copies with at most 8 MiB of destination storage. Missing commands, unavailable results, oversized copies and allocation failures leave the original geometry usable. A returning camera can use the compact address on the next submission. The old allocation remains alive until the copy fence passes.
 
-After two consecutive visits with no ray instances, a frame slot releases its top-level structure, instance buffer and scratch buffer. The CPU keeps capacity for repacking on return. Once the owning GPU fence passes, the render thread can hand those allocations and completed copy sources to a background worker for destruction. Only the render thread changes scene ownership, records copies and publishes new addresses. A camera return never needs to wait for the worker to prepare geometry.
+After two consecutive visits with no ray instances, a frame slot releases its top-level structure, instance buffer and scratch buffer. The CPU keeps capacity for repacking on return. Once the owning GPU fence passes, the render thread can hand those allocations, completed copy sources and any remaining mesh upload and scratch buffers from an empty slot to a background worker for destruction. Only the render thread changes scene ownership, records copies and publishes new addresses. A camera return never needs to wait for the worker to prepare geometry.
 
-The worker starts on the first eligible release. It accepts up to 32 queued allocations with a 64 MiB limit across queued and in-progress frees. Larger releases and overflow run synchronously. The render thread signals the batch after the presentation call returns. Starting frees earlier can stall recording or presentation on the driver. If the previous batch is still busy when recording starts, the renderer defers optional compaction. It also skips a large batch on the first empty visit to a slot. Under allocation pressure, required allocations can drain pending frees and retry before evicting reusable geometry. Device teardown joins the worker before releasing the Vulkan device. Raster-only launches skip the compaction entry points, queries, worker and maintenance.
+The worker starts on the first eligible release. It accepts up to 32 queued allocations with a 64 MiB limit across queued and in-progress frees. Larger releases and overflow run synchronously. The render thread signals the batch after the presentation call returns. Starting frees earlier can stall recording or presentation on the driver. If the previous batch is still busy when recording starts, the renderer defers optional compaction. It skips a large batch on the first empty visit to a slot. When the slot's top-level structure alone occupies at least the 8 MiB copy budget, the renderer defers copies on both the grace visit and the release visit. The original mesh structures stay available for immediate reuse. Under allocation pressure, required allocations can drain pending frees and retry before evicting reusable geometry. Device teardown joins the worker before releasing the Vulkan device. Raster-only launches skip the compaction entry points, queries, worker and maintenance.
 
 `RayTracingStats.WarmHits` counts restored structures and `BLASCompactions` counts copies recorded this frame. `AccelerationBytes` includes the idle cache (`WarmBytes`), temporary storage awaiting copy fences (`CompactionBytes`) and detached storage awaiting driver release (`RetirementBytes`). Lua exposes these counters as `rayTracing.warmHits`, `blasCompactions`, `accelerationBytes`, `warmBytes`, `compactionBytes` and `retirementBytes` in the render profile.
 
@@ -212,7 +212,9 @@ go test -tags="debug,editor,filedrop,rawsrc" ./integration_testing -run '^TestJu
 go run ./tools/jungle/cmd/junglecheck -baseline $env:KAIJU_JUNGLE_MEMORY_BASELINE -candidate $env:KAIJU_JUNGLE_MEMORY_RUN -require-zero
 ```
 
-For CPU recording comparisons, use `f882841be` as the control. Compare matched pairs with the same backend and preset. The replay checks that compaction still finishes, the settled footprint stays within the control, camera cuts keep their cache hits and no pose adds a mesh build or refit. It also accepts two disabled runs and checks for unexpected ray work. Compare timing distributions across multiple launches.
+For CPU recording comparisons, use `76976b2a1` as the control for peak recording time or `f882841be` for the original synchronous cleanup. Compare matched pairs with the same backend and preset. The replay checks that compaction still finishes, the settled footprint stays within the control, camera cuts keep their cache hits and no pose adds a mesh build or refit. It also accepts two disabled runs and checks for unexpected ray work. Compare timing distributions across multiple launches.
+
+Set `KAIJU_JUNGLE_RECORD_TARGET_MS=6` to require every candidate aerial pose (96–135) to record in strictly less than 6 ms. The check includes the initial cut and compares unrounded CPU recording times. The log also identifies the slowest frame during or immediately after compaction or retirement and lists fence, submission, presentation and wall times. Leave the variable unset for diagnostic runs.
 
 ```powershell
 $env:KAIJU_JUNGLE_RECORD_BASELINE = "$PWD\..\.cache\jungle-rays\before"
@@ -220,6 +222,31 @@ $env:KAIJU_JUNGLE_RECORD_RUN = "$PWD\..\.cache\jungle-rays\after"
 go test -tags="debug,editor,filedrop,rawsrc" ./integration_testing -run '^TestJungleRayRecordingReports$' -count=1 -v
 go run ./tools/jungle/cmd/junglecheck -baseline $env:KAIJU_JUNGLE_RECORD_BASELINE -candidate $env:KAIJU_JUNGLE_RECORD_RUN -require-zero
 ```
+
+## Recording peaks during idle compaction
+
+The control for this comparison is `76976b2a1`, which already freed acceleration storage after presentation. The test used Jungle Ruins at 1920 × 1080 on the Ryzen 9 7900X and RTX 4080 SUPER with adaptive Hi-Z, temporal AA, 180 warmup frames and 360 idle frames. Timing runs used cached textures and disabled validation. Advanced used the dedicated ray pipeline. The figures below are medians of three launches per build. Each launch measures all 40 aerial poses, including the cut at pose 96.
+
+| Advanced metric | Control | Deferred compaction |
+| --- | ---: | ---: |
+| Peak CPU recording | 8.87 ms | 5.29 ms |
+| CPU recording p95 | 5.76 ms | 4.25 ms |
+| Mean CPU recording | 2.49 ms | 2.38 ms |
+| Worst aerial wall time | 10.36 ms | 10.41 ms |
+| Aerial wall time p95 | 9.54 ms | 8.60 ms |
+| GPU acceleration on return | 0.655 ms | 0.652 ms |
+| Peak acceleration storage | 351.85 MiB | 351.72 MiB |
+| Mean acceleration storage at poses 116–135 | 89.67 MiB | 89.67 MiB |
+
+The optimized recording peaks were 5.1634, 6.1584 and 5.2904 ms. The strict 6 ms check failed at pose 100 in the second run. Across the three launches, frames at or above 6 ms fell from six to one out of 120. The peak at pose 100 came with no copies recorded and 33.56 MiB still awaiting release. Starting large releases before the usual grace period ended or waiting for compaction to finish produced higher peaks in exploratory runs. Deferring compaction alone, with the final upload buffers still released inline, peaked at 5.33, 5.92 and 9.55 ms.
+
+Every Advanced run recorded 217 copies and built 59 mesh structures. Settled storage includes outstanding frees and excludes driver-private memory. The optimized runs reached 94,022,144 bytes by poses 113–114, compared with 109–112 in the controls. At pose 136, all 158 meshes returned without a rebuild. One optimized return took 30.01 ms wall time, including 19.03 ms of CPU recording and 0.652 ms of GPU acceleration work. The median return wall time rose from 20.63 to 22.30 ms. Across all poses the worst wall time moved from 44.39 to 44.09 ms. The 6 ms target applies only to the aerial leg.
+
+One Medium pair reduced the recording peak from 6.85 to 4.92 ms, with peak aerial wall time rising from 9.55 to 11.20 ms. One Advanced run using compute ray queries peaked at 5.46 ms. Both retained the same settled geometry and all 158 warm hits.
+
+The three raster-only launches per build had no ray scene or ray GPU intervals. Median GPU time moved from 8.58 to 8.71 ms, median wall time from 8.50 to 8.36 ms and throughput from 105.88 to 104.66 FPS. The compiled frame capture, compositing and presentation functions matched after normalizing relocation addresses. The changes run only inside the ray acceleration builder. All 15 timed launches recorded zero Go heap allocations and collections during the idle sample.
+
+All 42 paired 1080p checkpoints and 150 moving and still comparisons at 720p passed. The largest RGB RMSE was 0.285 on the 0–255 scale. The 720p captures used Vulkan validation. Synchronization validation on NVIDIA and AMD and the Go race tests passed.
 
 ## CPU recording results
 

@@ -5,18 +5,30 @@ package integration_testing
 import (
 	"os"
 	"slices"
+	"strconv"
 	"testing"
+
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
 )
 
 // Compare the same preset and backend against a build with idle compaction
 // already enabled. For the disabled control use two raster-only traversals.
-// Report timings for repeated comparisons, but gate on work and retention
-// because a single scheduling delay can dominate the maximum recording time.
+// Timings are diagnostic by default. Set KAIJU_JUNGLE_RECORD_TARGET_MS
+// for an exclusive upper bound on the candidate's entire aerial leg.
 func TestJungleRayRecordingReports(t *testing.T) {
 	base := os.Getenv("KAIJU_JUNGLE_RECORD_BASELINE")
 	run := os.Getenv("KAIJU_JUNGLE_RECORD_RUN")
 	if base == "" && run == "" {
 		t.Skip("set KAIJU_JUNGLE_RECORD_BASELINE and KAIJU_JUNGLE_RECORD_RUN to traversal directories")
+	}
+	var target float64
+	if value := os.Getenv("KAIJU_JUNGLE_RECORD_TARGET_MS"); value != "" {
+		var err error
+		target, err = strconv.ParseFloat(value, 64)
+		if err != nil || !(target > 0) || matrix.IsInf(target, 0) {
+			t.Fatal("KAIJU_JUNGLE_RECORD_TARGET_MS must be a positive finite number")
+		}
 	}
 	a, b := readJungleRayRun(t, base), readJungleRayRun(t, run)
 	checkJungleRaySettings(t, a, b)
@@ -83,7 +95,10 @@ func TestJungleRayRecordingReports(t *testing.T) {
 				t.Fatalf("run %d pose %d: incomplete warm return %+v", k, i, s)
 			}
 		}
-		logJungleRecording(t, k, r.Frames[aerial:revisit])
+		worst := logJungleRecording(t, k, r.Frames[aerial-1].RayTracing, r.Frames[aerial:revisit])
+		if k == 1 && target > 0 && worst.GPU.RecordMS >= target {
+			t.Errorf("candidate aerial recording peaked at %g ms at pose %d, expected under %g ms", worst.GPU.RecordMS, worst.Pose, target)
+		}
 		if enabled {
 			last := r.Frames[revisit-1].RayTracing
 			if copies == 0 || last.CompactionBytes != 0 || last.RetirementBytes != 0 || last.WarmBytes != last.AccelerationBytes {
@@ -118,7 +133,24 @@ func TestJungleRayRecordingReports(t *testing.T) {
 	}
 }
 
-func logJungleRecording(t *testing.T, run int, frames []jungleTraversalFrame) {
+// Retirement starts after presentation, so include the frame immediately
+// following any copy or pending release. Keep this subset diagnostic only.
+func jungleMaintenancePeak(previous *rendering.RayTracingStats, frames []jungleTraversalFrame) *jungleTraversalFrame {
+	active := func(s *rendering.RayTracingStats) bool {
+		return s != nil && (s.BLASCompactions > 0 || s.CompactionBytes != 0 || s.RetirementBytes != 0)
+	}
+	var peak *jungleTraversalFrame
+	for i := range frames {
+		f := &frames[i]
+		if (active(previous) || active(f.RayTracing)) && (peak == nil || f.GPU.RecordMS > peak.GPU.RecordMS) {
+			peak = f
+		}
+		previous = f.RayTracing
+	}
+	return peak
+}
+
+func logJungleRecording(t *testing.T, run int, previous *rendering.RayTracingStats, frames []jungleTraversalFrame) *jungleTraversalFrame {
 	n := len(frames)
 	record, wall := make([]float64, n), make([]float64, n)
 	var peakRecord, peakWall int
@@ -140,4 +172,37 @@ func logJungleRecording(t *testing.T, run int, frames []jungleTraversalFrame) {
 		run, sum/float64(n), record[p50], record[p95], record[n-1], frames[peakRecord].Pose)
 	t.Logf("run %d aerial wall: p50 %.3f ms, p95 %.3f ms, peak %.3f ms at pose %d",
 		run, wall[p50], wall[p95], wall[n-1], frames[peakWall].Pose)
+	logPeak := func(label string, f *jungleTraversalFrame) {
+		g := &f.GPU
+		t.Logf("run %d %s pose %d: record %.4f ms, fence %.3f, setup %.3f, submit %.3f, present %.3f, GPU %.3f, wall %.3f",
+			run, label, f.Pose, g.RecordMS, g.FenceMS, g.SetupMS, g.SubmitMS, g.PresentMS, g.GPUMS, f.WallMS)
+	}
+	logPeak("recording peak", &frames[peakRecord])
+	if peakWall != peakRecord {
+		logPeak("wall peak", &frames[peakWall])
+	}
+	if peak := jungleMaintenancePeak(previous, frames); peak != nil {
+		logPeak("maintenance or following frame recording peak", peak)
+	}
+	return &frames[peakRecord]
+}
+
+func TestJungleMaintenancePeak(t *testing.T) {
+	var frames [4]jungleTraversalFrame
+	for i := range frames {
+		frames[i].GPU.RecordMS = float64(i + 1)
+	}
+	if jungleMaintenancePeak(nil, frames[:]) != nil {
+		t.Fatal("disabled frames reported maintenance")
+	}
+	last := &rendering.RayTracingStats{RetirementBytes: 1024}
+	if jungleMaintenancePeak(last, frames[:]) != &frames[0] {
+		t.Fatal("lost the first frame after a release at the end of the preceding leg")
+	}
+	for _, stats := range []rendering.RayTracingStats{{BLASCompactions: 1}, {CompactionBytes: 512}, *last} {
+		frames[1].RayTracing = &stats
+		if jungleMaintenancePeak(nil, frames[:2]) != &frames[1] || jungleMaintenancePeak(nil, frames[:]) != &frames[2] {
+			t.Fatalf("expected the active frame and exactly one following frame for %+v", stats)
+		}
+	}
 }

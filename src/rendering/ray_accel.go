@@ -435,16 +435,21 @@ func (s *rayAccel) build(g *GPUDevice, cmd vk.CommandBuffer, slot int, instances
 		f.palette.free(device)
 	}
 	if len(s.pending) == 0 {
+		if len(s.packed) == 0 {
+			// The final mesh upload can come due on the cut itself.
+			// Hand its buffers to the same worker as the idle TLAS.
+			s.retirement.buffer(device, &f.staging)
+			s.retirement.buffer(device, &f.bottomScratch)
+			// Leave the candidates intact during the grace visit and
+			// while releasing a TLAS as large as a full copy budget.
+			busy = busy || f.top.backing.allocated >= rayCompactBudget ||
+				len(f.previous) != 0 && len(s.cache) > rayCompactCopies
+			f.retireIdleTop(device, &s.retirement)
+			return nil, nil
+		}
 		if s.stats.AnimatedInstances == 0 {
 			f.staging.free(device)
 			f.bottomScratch.free(device)
-		}
-		if len(s.packed) == 0 {
-			// Give a newly empty slot its grace visit before allocating a
-			// whole batch of destinations. Short gaps often end here.
-			busy = busy || len(f.previous) != 0 && len(s.cache) > rayCompactCopies
-			f.retireIdleTop(device, &s.retirement)
-			return nil, nil
 		}
 		if slices.Equal(f.previous, s.packed) {
 			return f.top.handle, nil
