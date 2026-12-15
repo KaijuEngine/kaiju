@@ -71,8 +71,8 @@ func testMenuBar(host *engine.Host) {
 		{ID: "stage", DisplayName: "Stage"},
 		{ID: "content", DisplayName: "Content"},
 		{ID: "vfx", DisplayName: "VFX"},
+		{ID: "material", DisplayName: "Materials"},
 		{ID: "ui", DisplayName: "UI"},
-		{ID: "vulkan", DisplayName: "Vulkan"},
 		{ID: "settings", DisplayName: "Settings"},
 		{ID: "scripting", DisplayName: "Scripting"},
 	}, "stage")

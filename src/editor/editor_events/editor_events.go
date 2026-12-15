@@ -66,10 +66,6 @@ type EditorEvents struct {
 	// OnRequestOpenEffect asks the VFX workspace to open the given
 	// effect content id and switch itself active.
 	OnRequestOpenEffect events.EventWithArg[string]
-
-	// OnRequestOpenVulkanSpec asks the Vulkan workspace to open the given
-	// shader / material / render pass content id and switch itself active.
-	OnRequestOpenVulkanSpec events.EventWithArg[string]
 }
 
 type TagEvent struct {

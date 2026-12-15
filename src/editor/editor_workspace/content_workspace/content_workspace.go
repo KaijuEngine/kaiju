@@ -989,9 +989,15 @@ func (w *ContentWorkspace) openInEditor(cc content_database.CachedContent) {
 	ed := ""
 	path, ok := w.contentSourcePath(cc)
 	switch cc.Config.Type {
-	case content_database.Html{}.TypeName():
+	case content_database.Material{}.TypeName():
+		if studio, ok := w.editor.Workspace("material"); ok {
+			if opener, ok := studio.(interface{ OpenMaterial(string) bool }); ok && opener.OpenMaterial(cc.Id()) {
+				return
+			}
+		}
 		fallthrough
-	case content_database.Css{}.TypeName():
+	case content_database.RenderPass{}.TypeName(), content_database.ShaderPipeline{}.TypeName(),
+		content_database.Shader{}.TypeName(), content_database.Html{}.TypeName(), content_database.Css{}.TypeName():
 		ed = w.editor.Settings().CodeEditor
 	case content_database.Mesh{}.TypeName():
 		ed = w.editor.Settings().MeshEditor
@@ -1003,20 +1009,6 @@ func (w *ContentWorkspace) openInEditor(cc content_database.CachedContent) {
 		ed = w.editor.Settings().ImageEditor
 	case content_database.Effect{}.TypeName():
 		w.editor.Events().OnRequestOpenEffect.Execute(cc.Id())
-		return
-	case content_database.Material{}.TypeName():
-		if studio, ok := w.editor.Workspace("material"); ok {
-			if opener, ok := studio.(interface{ OpenMaterial(string) bool }); ok && opener.OpenMaterial(cc.Id()) {
-				return
-			}
-		}
-		fallthrough
-	case content_database.RenderPass{}.TypeName():
-		fallthrough
-	case content_database.ShaderPipeline{}.TypeName():
-		fallthrough
-	case content_database.Shader{}.TypeName():
-		w.editor.Events().OnRequestOpenVulkanSpec.Execute(cc.Id())
 		return
 	case content_database.Stage{}.TypeName():
 		w.editor.Events().OnRequestOpenStage.Execute(cc.Id())

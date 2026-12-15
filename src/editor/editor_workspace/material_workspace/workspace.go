@@ -393,7 +393,7 @@ func (w *Workspace) action(id string) {
 	case "open":
 		w.pick("Material", func(id string) {
 			if !w.OpenMaterial(id) {
-				w.status("Choose a Material Studio asset. Native materials open in Vulkan.")
+				w.status("Choose a material with a Studio graph. Open native sources from Content.")
 			}
 		})
 	case "new":

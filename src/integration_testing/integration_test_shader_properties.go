@@ -5,27 +5,26 @@ package integration_testing
 import (
 	"encoding/json"
 	"fmt"
-	"image"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_embedded_content"
-	"kaijuengine.com/editor/editor_workspace/vulkan_workspace/shader_designer"
+	"kaijuengine.com/editor/editor_workspace/shader_output"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/stages"
-	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/shaderbuild"
 )
 
 func init() { tests["shader-properties"] = testShaderProperties }
 
-// Exercise the real form, compiler, asset publisher, editor save, game archive
+// Exercise the compiler, asset publisher, editor save, game archive
 // and Vulkan upload with two instances of one custom material. Requires glslc.
 func testShaderProperties(host *engine.Host) {
 	check := func(err error) {
@@ -74,61 +73,33 @@ void main() {
 }`), 0644))
 	db := host.AssetDatabase().(*editor_embedded_content.EditorContent)
 	db.Pfs = fs
-	man := new(ui.Manager)
-	man.Init(host)
-	designer := new(shader_designer.ShaderDesigner)
-	designer.Initialize(host, man, ed)
-	designer.ShowShaderWindow("", rendering.ShaderData{Name: "CustomTint", Vertex: vert, Fragment: frag, VertexFlags: "-O"})
-	control := func(id string) *ui.UI {
-		e, ok := designer.Document().GetElementById(id)
-		if !ok {
-			panic("missing shader form control " + id)
+	var shaderID string
+	save := func(data rendering.ShaderData) error {
+		next, binaries, err := shaderbuild.Build(data, fs.FullPath)
+		if err != nil {
+			return err
 		}
-		return e.UI
+		if err := shader_output.ValidateReload(host.ShaderCache(), next); err != nil {
+			return err
+		}
+		err = shader_output.Publish(ed, func(b *shader_output.Bundle) error {
+			var err error
+			shaderID, err = b.Shader(shaderID, "", &next, binaries)
+			return err
+		})
+		if err == nil {
+			host.ShaderCache().ReloadShader(next.Compile())
+		}
+		return err
 	}
-	save := func() {
-		control("shaderSave").ExecuteEvent(ui.EventTypeClick)
-		status, _ := designer.Document().GetElementById("shaderStatus")
-		if msg := status.InnerLabel().Text(); msg != "Shader saved" {
-			panic(msg)
-		}
-	}
-	host.RunAfterFrames(5, save)
-	host.RunAfterFrames(11, func() {
-		control("property-loc12-label").ToInput().SetText("Tint")
-		control("property-loc12-color").ToCheckbox().SetChecked(true)
-		for i := range 4 {
-			control(fmt.Sprintf("property-loc12-default-%d", i)).ToInput().SetText("1")
-		}
-		control("property-loc13-label").ToInput().SetText("Intensity")
-		control("property-loc13-default-0").ToInput().SetText("1")
-		save()
-		list := designer.Document().GetElementsByClass("topFields")[0]
-		bounds := image.Rect(0, 0, host.Window.Width(), host.Window.Height())
-		_, top, _, _ := elementBoundsPixels(host, bounds, control("property-loc12-label"))
-		list.UIPanel.SetScrollY(max(0, top-165))
-	})
-	host.RunAfterFrames(19, func() {
-		img, err := captureScreenshotImage(host)
-		check(err)
-		status, _ := designer.Document().GetElementById("shaderStatus")
-		if status.InnerLabel().Text() != "Shader saved" {
-			panic("delayed property event marked a saved shader dirty")
-		}
-		list := designer.Document().GetElementsByClass("topFields")[0]
-		view := elementBoundsRectangle(host, img.Bounds(), list.UI)
-		for _, id := range []string{"property-loc12-label", "property-loc12-default-3", "property-loc12-color", "property-loc13-default-0"} {
-			box := elementBoundsRectangle(host, img.Bounds(), control(id))
-			if box.Empty() || !box.In(view) {
-				panic(fmt.Sprintf("%s at %v clipped by %v", id, box, view))
-			}
-		}
-		shaders := ed.Cache().ListByType("Shader")
-		if len(shaders) != 1 {
-			panic("shader identity changed after saving")
-		}
-		shaderID := shaders[0].Id()
-		designer.Destroy()
+	host.RunAfterFrames(5, func() {
+		check(save(rendering.ShaderData{
+			Name: "CustomTint", Vertex: vert, Fragment: frag, VertexFlags: "-O",
+			Properties: []rendering.ShaderProperty{
+				{ID: "loc12", Location: 12, Type: "vec4", Label: "Tint", Color: true, Visible: true, Default: []float64{1, 1, 1, 1}},
+				{ID: "loc13", Location: 13, Type: "float", Label: "Intensity", Visible: true, Default: []float64{1}},
+			},
+		}))
 		raw, err := json.Marshal(rendering.MaterialData{Shader: shaderID, RenderPass: "opaque.renderpass", ShaderPipeline: "basic.shaderpipeline",
 			Textures: []rendering.MaterialTextureData{{Texture: assets.TextureSquare, Filter: "Linear"}}})
 		check(err)
@@ -199,9 +170,7 @@ void main() {
 		reload := func(flags string, active bool, done func()) {
 			before := left.PropertyRevision()
 			sh.VertexFlags = flags
-			designer.ShowShaderWindow(shaderID, sh)
-			save()
-			designer.Destroy()
+			check(save(sh))
 			host.RunAfterFrames(12, func() {
 				if left.PropertyRevision() <= before || left.Properties()[1].Active != active {
 					panic("live property schema did not follow the recompiled shader")
@@ -216,20 +185,16 @@ void main() {
 		rejectTypeChange := func() {
 			before := left.PropertyRevision()
 			sh.VertexFlags = "-O -DCHANGE_TYPE"
-			designer.ShowShaderWindow(shaderID, sh)
-			control("shaderSave").ExecuteEvent(ui.EventTypeClick)
-			status, _ := designer.Document().GetElementById("shaderStatus")
-			if msg := status.InnerLabel().Text(); !strings.HasPrefix(msg, "Save failed.") || !strings.Contains(msg, "13") {
-				panic("expected a location-specific type error, got " + msg)
+			if err := save(sh); err == nil || !strings.Contains(err.Error(), "13") {
+				panic(fmt.Sprintf("expected a location-specific type error, got %v", err))
 			}
-			designer.Destroy()
 			host.RunAfterFrames(10, func() {
 				if left.PropertyRevision() != before {
 					panic("incompatible edit replaced the live shader")
 				}
 				checkPixels(true)
 				ed.cleanup()
-				fmt.Println("Shader properties passed with Shader Designer, archived stage, independent edits and live reload")
+				fmt.Println("Shader properties passed with archived stage, independent edits and live reload")
 				os.Exit(0)
 			})
 		}

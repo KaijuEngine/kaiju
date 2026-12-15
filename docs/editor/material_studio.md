@@ -271,7 +271,8 @@ folder. Subsequent saves update the open asset. **Save copy** creates a
 separate asset with its own identity. The source graph, controls, layout,
 renderer settings and compiled shaders travel together. Save before
 closing the editor. Open the asset from Content or use **Open** in
-Materials. Native materials still open in **Vulkan**.
+Materials. For [native materials](shading.md) without a Studio graph,
+open the source from **Content** in your configured code editor.
 
 Select one mesh in **Stage**, return to **Materials**, and choose **Apply
 to Stage** after the material finishes saving. Review the change in

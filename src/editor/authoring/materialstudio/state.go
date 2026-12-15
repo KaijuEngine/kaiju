@@ -57,7 +57,7 @@ func ReadSource(raw []byte) (State, error) {
 		return State{}, err
 	}
 	if asset.Studio == nil {
-		return State{}, errors.New("This material has no Studio graph. Open native shaders in Vulkan.")
+		return State{}, errors.New("This material has no Studio graph. Choose a Material Studio asset.")
 	}
 	s := *asset.Studio
 	if s.Doc.Version != materials.Version || s.Doc.Outputs == nil {
